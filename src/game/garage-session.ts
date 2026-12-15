@@ -65,7 +65,6 @@ import {
 import {
   ease,
   easeBack,
-  easeOut,
   type Stage,
   type Step,
   span,
@@ -1134,6 +1133,7 @@ export class GarageSession {
     this.props.update(dt)
     if (site) {
       const under = site.worldToLocal(this.point.set(this.pose.x, this.pose.y, this.pose.z))
+      const floorHeight = under.y
       this.props.shade(
         0,
         under.x,
@@ -1160,6 +1160,42 @@ export class GarageSession {
         this.props.shade(index + 3, trolley.x, carryLayout.floor, trolley.z, 0, 0.7, 0.7, 0.7)
       }
       let shade = 5
+      for (const member of this.crew) {
+        for (const side of ['L', 'R'] as const) {
+          const foot = member.foot(side, this.point)
+          if (!foot) continue
+          site.worldToLocal(foot)
+          const weight = 1 - span(foot.y - carryLayout.floor, 0.1, 0.32)
+          this.props.shade(
+            shade++,
+            foot.x,
+            carryLayout.floor,
+            foot.z,
+            member.facing,
+            0.26,
+            0.49,
+            1.3 * weight,
+          )
+        }
+      }
+      if (this.lift < 0.32) {
+        for (const [wheel, place] of this.wheelPlaces.entries()) {
+          if (place.held) continue
+          const hub = this.hub(wheel, this.point)
+          const size = this.hooks.wheelSize(wheel)
+          const weight = 1 - span(this.lift, liftGeometry.droop, 0.32)
+          this.props.shade(
+            shade++,
+            hub.x,
+            floorHeight,
+            hub.z,
+            this.pose.yaw - site.rotation.y,
+            size.width + 0.32,
+            size.radius * 1.7,
+            1.84 * weight,
+          )
+        }
+      }
       for (const props of this.wheelProps)
         for (const prop of [props.fresh, props.spent]) {
           if (!prop.visible || !prop.parent || shade >= this.props.shades.length) continue
@@ -1182,8 +1218,8 @@ export class GarageSession {
     this.mist.update(dt, floor)
     this.water.update(dt, floor)
     this.splash.update(dt, floor)
-    if (!this.drying) this.wetFloor = Math.max(0, this.wetFloor - dt / 26)
-    this.props.wet(this.wetFloor, this.side * this.centre, -bay.u, 7.4, 4.6)
+    if (!this.drying) this.wetFloor = Math.max(0, this.wetFloor - dt / 62)
+    this.props.wet(this.wetFloor, this.side * this.centre, -bay.u, 8.6, 6.4)
     const within =
       this.side * (site?.worldToLocal(this.point.set(this.pose.x, 0, this.pose.z)).x ?? 0)
     const lit = this.phase === 'ready' || this.phase === 'working' || within > front + 1.5
@@ -1507,8 +1543,7 @@ export class GarageSession {
     const member = this.crew[index] as CrewMember
     const at = this.spotOf(member.root.position, this.spot)
     const wide: Shot = this.shot === 'bow' || this.shot === 'quarter' ? this.shot : 'quarter'
-    const next: Shot =
-      at.v > this.centre + 0.25 ? 'bow' : at.v < this.centre - 0.25 ? 'quarter' : wide
+    const next: Shot = at.v > bay.v + 0.08 ? 'bow' : at.v < bay.v - 0.08 ? 'quarter' : wide
     this.shot = tight ? 'hub' : next
     this.focus.u = (at.u + bay.u + this.car.halfWidth) / 2
     this.focus.v = at.v
@@ -1679,7 +1714,7 @@ export class GarageSession {
       this.props.jet(index, tip, struck.point, 0.11, 0.2)
       this.hooks.hiss(0.5, 900)
       this.land('foam', struck)
-      this.wetFloor = Math.min(0.5, this.wetFloor + dt * 0.03)
+      this.wetFloor = Math.min(0.5, this.wetFloor + dt * 0.12)
       return true
     }
     this.water.cone(nozzle, landed, 1100, dt, 0.06, 9)
@@ -1695,7 +1730,7 @@ export class GarageSession {
     this.hooks.hiss(0.85, 2400)
     this.hooks.sheen(1)
     this.land('rinse', struck)
-    this.wetFloor = Math.min(1, this.wetFloor + dt * 0.11)
+    this.wetFloor = Math.min(1, this.wetFloor + dt * 0.26)
     return true
   }
   private rangePass(
@@ -2238,7 +2273,7 @@ export class GarageSession {
       member.lean = 0.08
     }
     const tight = () => {
-      if (index !== 0 || fore !== left < 0) return
+      if (index !== 0) return
       this.frame('hub', face, hub.y)
     }
     const wide = () => {
@@ -2480,6 +2515,7 @@ export class GarageSession {
           this.hub(wheel, hub)
           from.copy(place.position)
           fromYaw = place.yaw
+          tight()
         },
         run: (t) => {
           to.copy(hub).addScaledVector(out, this.offHub(member, measured, carryLayout.pull))
@@ -2520,9 +2556,9 @@ export class GarageSession {
         },
       },
       {
-        time: 0.4,
+        time: 0.69,
         run: (t) => {
-          place.position.copy(hub).addScaledVector(out, carryLayout.pull * (1 - easeOut(t)))
+          place.position.copy(hub).addScaledVector(out, carryLayout.pull * (1 - ease(t)))
           place.yaw = onHub
           this.hands(member, place.position, size.radius)
         },
@@ -2816,6 +2852,7 @@ export class GarageSession {
     const mountAt = (drop: number) => this.place(mount.u, mount.v, mountHeight() - drop, target)
     const faceMount = this.facingTo(mount.u - below.u, mount.v - below.v)
     const partYaw = headroom ? this.facingTo(1, 0) : this.facingTo(0, 1)
+    const mountedYaw = this.facingTo(0, 1)
     const crouch = () => clamp((1.25 - (mountHeight() - carryLayout.floor)) * 0.9, 0, 1)
     const stoop = () =>
       Math.max(
@@ -2847,7 +2884,7 @@ export class GarageSession {
       fitter.lean = 0.08
       this.follow(lead, 1, false, true)
     }
-    const watch = () => this.frame('quarter', mount, mountHeight() - carryLayout.floor - 0.1)
+    const watch = () => this.frame('tips', mount, mountHeight() - carryLayout.floor - 0.1)
     const bolts = (label: number): Step[] => {
       const list: Step[] = []
       for (let burst = 0; burst < 3; burst++)
@@ -2909,11 +2946,12 @@ export class GarageSession {
         time: 0.8,
         begin: () => {
           old.visible = true
-          old.rotation.set(0, partYaw, 0)
+          old.rotation.set(0, mountedYaw, 0)
           this.partCarrier[0] = lead
         },
         run: (t) => {
-          old.position.copy(mountAt(0.3 * ease(t)))
+          old.rotation.y = turnToward(mountedYaw, partYaw, ease(span(t, 0, 0.5)))
+          old.position.copy(mountAt(0.3 * ease(span(t, 0.32, 1))))
           hold(fitter, old)
           fitter.look(old.position)
         },
@@ -2999,15 +3037,22 @@ export class GarageSession {
         until: () => !fitter.walking,
       },
       {
-        time: 1,
+        time: 1.65,
         begin: () => {
           from.copy(fresh.position)
           fromYaw = fresh.rotation.y
           watch()
         },
         run: (t) => {
-          fresh.position.lerpVectors(from, mountAt(0), ease(t))
-          fresh.rotation.y = turnToward(fromYaw, partYaw, ease(t))
+          fresh.position.lerpVectors(
+            from,
+            mountAt(0.22 * (1 - ease(span(t, 0.62, 1)))),
+            ease(span(t, 0, 0.62)),
+          )
+          fresh.rotation.y =
+            t < 0.62
+              ? turnToward(fromYaw, partYaw, ease(span(t, 0, 0.62)))
+              : turnToward(partYaw, mountedYaw, ease(span(t, 0.62, 1)))
           fitter.kneel = stoop() * ease(t)
           fitter.lean = 0.08 + 0.17 * ease(t)
           hold(fitter, fresh)
@@ -3076,15 +3121,15 @@ export class GarageSession {
         this.aim.set(this.side * -1, 0.14, 0)
         if (site) this.aim.transformDirection(site.matrixWorld)
         this.aim.multiplyScalar(0.9).add(pipe)
-        this.mist.emit(pipe, this.aim, 36 * strength, dt, 0.28, 0.63, 1.95 * strength)
+        this.mist.emit(pipe, this.aim, 72 * strength, dt, 0.32, 0.84, 2.45 * strength)
       }
     }
     const blips: Step[] = [
       {
-        time: 0.8,
+        time: 0.45,
         begin: () => {
           this.frame('tips')
-          this.mist.style('#adb5bc', 0.19, 0.14, -0.42, 2.2)
+          this.mist.style('#d9e1e5', 0.34, 0.24, -0.42, 1.8)
         },
       },
     ]
@@ -3188,7 +3233,12 @@ export class GarageSession {
     if (shot !== this.shown) {
       const through = shotIndoors[shot] !== shotIndoors[this.shown]
       this.shown = shot
-      if (calm || through || this.camera.distanceTo(this.cameraGoal) > cameraRoom.cut) {
+      if (
+        calm ||
+        through ||
+        shot === 'hub' ||
+        this.camera.distanceTo(this.cameraGoal) > cameraRoom.cut
+      ) {
         this.camera.copy(this.cameraGoal)
         this.look.copy(this.lookGoal)
         this.fov = framed.fov

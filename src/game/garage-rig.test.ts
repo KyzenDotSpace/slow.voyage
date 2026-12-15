@@ -104,7 +104,7 @@ describe('garage rig', () => {
     expect(positions.count).toBe((hoseLayout.segments + 1) * hoseLayout.sides)
     for (let index = 0; index < positions.count; index++) {
       expect(Number.isFinite(positions.getX(index) + positions.getY(index))).toBe(true)
-      expect(positions.getY(index)).toBeGreaterThan(-0.4)
+      expect(positions.getY(index)).toBeGreaterThanOrEqual(garageLayout.slab - 1e-6)
       expect(positions.getY(index)).toBeLessThan(3.6)
     }
     hose.hide()

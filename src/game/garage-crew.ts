@@ -791,6 +791,9 @@ export class CrewMember {
     if (this.rightWeight > 0.01) this.arm('R', this.rightGoal, this.rightWeight)
     if (this.leftWeight > 0.01) this.arm('L', this.leftGoal, this.leftWeight)
   }
+  foot(side: 'L' | 'R', target: THREE.Vector3) {
+    return this.bones.get(`Foot${side}`)?.getWorldPosition(target)
+  }
   private sink(drop: number) {
     const body = this.body
     if (!body) return
