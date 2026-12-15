@@ -19,7 +19,13 @@ import { ExhaustVapour, exhaustSeats, type Tip } from './exhaust'
 import { ExhaustCrackle } from './exhaust-crackle'
 import { exitsForward, frontierLayout, retireLine } from './frontier'
 import { type BayCar, liftGeometry, liftReach } from './garage-plan'
-import { type GarageJob, GarageSession, type GarageStatus, type SurfaceHit } from './garage-session'
+import {
+  exhaustLayout,
+  type GarageJob,
+  GarageSession,
+  type GarageStatus,
+  type SurfaceHit,
+} from './garage-session'
 import { GarageSites } from './garage-sites'
 import { type Garage, garageFrame, garageLayout, garageSpot, nearestGarage } from './garages'
 import {
@@ -166,6 +172,9 @@ export class Workshop {
   gate = new EntryGate()
   onCustomize?: (changes: Partial<Settings>) => void
   private flames = new THREE.Group()
+  private silencer = new THREE.Group()
+  private junctions: THREE.BufferGeometry[] = []
+  private suspensionTurn = new THREE.Quaternion()
   outlets: Tip[] = []
   vapour = new ExhaustVapour()
   private flameMaterial: THREE.MeshBasicMaterial
@@ -277,7 +286,11 @@ export class Workshop {
         if (style) styleSpin(copy, outward, style, finish)
         return holder
       },
-      exhaustFitted: (exhaust) => this.onCustomize?.({ exhaust }),
+      exhaustRemoved: () => this.disconnect(),
+      exhaustFitted: (exhaust) => {
+        this.connect()
+        this.onCustomize?.({ exhaust })
+      },
       hiss: (level, band) => this.audio.workshopHiss(level, band),
       ratchet: () => this.audio.ratchet(),
       blip: (strength) => {
@@ -291,7 +304,7 @@ export class Workshop {
         const holder = spin?.parent?.parent
         if (!spin || !rest || !holder) return target.set(0, 0, 0)
         target.set(rest.x, rest.radius - Math.min(liftGeometry.droop, this.session.lift), rest.z)
-        return holder.localToWorld(target)
+        return holder.localToWorld(target.applyQuaternion(this.suspensionTurn))
       },
       wheelSize: (index) => ({
         radius: this.rests[index]?.radius ?? this.tyre.radius,
@@ -372,6 +385,7 @@ export class Workshop {
     })
   }
   dressed(model: VehicleModel) {
+    this.disconnect()
     const settings = this.settings()
     this.finish(model, settings)
     model.group.updateMatrixWorld(true)
@@ -561,7 +575,9 @@ export class Workshop {
     return entered
   }
   choose(job: GarageJob) {
-    return this.session.choose(job)
+    const accepted = this.session.choose(job)
+    if (accepted && job.kind === 'exhaust' && !this.silencer.parent) this.connect(0)
+    return accepted
   }
   leave() {
     const garage = this.session.garage
@@ -705,10 +721,50 @@ export class Workshop {
     car.group.updateMatrixWorld(true)
     return true
   }
+  private disconnect() {
+    this.silencer.removeFromParent()
+    this.silencer.clear()
+    for (const geometry of this.junctions) geometry.dispose()
+    this.junctions = []
+  }
+  private connect(index = 1) {
+    this.disconnect()
+    const part = this.session.props.parts[index]
+    if (!part || !this.bayCar.lifts) return
+    const fitted = part.clone()
+    fitted.visible = true
+    fitted.position.set(0, this.bayCar.clearance, this.bayCar.rear - exhaustLayout.inset)
+    fitted.rotation.set(0, Math.PI, 0)
+    this.silencer.add(fitted)
+    for (const [x, y, z] of this.outlets) {
+      const start = new THREE.Vector3(
+        Math.sign(x || 1) * 0.2,
+        fitted.position.y - 0.02,
+        fitted.position.z + 0.365,
+      )
+      const end = new THREE.Vector3(x, y, z - 0.075)
+      const path = new THREE.CubicBezierCurve3(
+        start,
+        start.clone().add(new THREE.Vector3(0, 0, 0.07)),
+        end.clone().sub(new THREE.Vector3(0, 0, 0.13)),
+        end,
+      )
+      const geometry = new THREE.TubeGeometry(path, 12, 0.034, 12, false)
+      this.junctions.push(geometry)
+      const pipe = new THREE.Mesh(geometry, this.session.props.steel)
+      pipe.castShadow = true
+      this.silencer.add(pipe)
+    }
+    this.car().group.add(this.silencer)
+  }
   private pose(car: VehicleModel) {
     const { pose, lift, pitch, slope, lean } = this.session
     car.group.position.set(pose.x, pose.y + lift, pose.z - originAlong())
     car.group.rotation.set(pitch + slope, pose.yaw, lean, 'YXZ')
+    this.suspensionTurn
+      .copy(car.group.quaternion)
+      .invert()
+      .multiply(this.upright.setFromEuler(this.euler.set(slope, pose.yaw, 0, 'YXZ')))
     car.group.updateMatrixWorld(true)
   }
   private placeWheels(car: VehicleModel) {
@@ -731,8 +787,11 @@ export class Workshop {
         this.upright.setFromEuler(this.euler.set(0, place.yaw + site.rotation.y, place.tilt, 'YXZ'))
         pivot.quaternion.copy(holder.getWorldQuaternion(this.turn).invert().multiply(this.upright))
       } else {
-        pivot.position.set(rest.x, rest.radius - Math.min(liftGeometry.droop, session.lift), rest.z)
+        pivot.position
+          .set(rest.x, rest.radius - Math.min(liftGeometry.droop, session.lift), rest.z)
+          .applyQuaternion(this.suspensionTurn)
         pivot.rotation.set(0, rest.z < 0 ? session.steer : 0, 0)
+        pivot.quaternion.premultiply(this.suspensionTurn)
       }
     }
   }
@@ -763,6 +822,7 @@ export class Workshop {
   }
   dispose() {
     this.keep()
+    this.disconnect()
     this.session.dispose()
     this.sites.dispose()
     this.flames.removeFromParent()

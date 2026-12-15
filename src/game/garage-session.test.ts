@@ -171,6 +171,7 @@ function bench(side: 1 | -1, car: TestCar) {
     wheelSwap: (index, style) => log.push(`swap ${index} ${style}`),
     wheelsFitted: (style, finish) => log.push(`fitted ${style} ${finish}`),
     wheelProp: () => new THREE.Group(),
+    exhaustRemoved: () => log.push('disconnected'),
     exhaustFitted: (exhaust) => log.push(`exhaust ${exhaust}`),
     hiss: (level) => {
       state.hiss = level
@@ -371,6 +372,9 @@ describe('garage session', () => {
           if (job.kind === 'exhaust') {
             expect(highest).toBeCloseTo(liftRise(car, liftGeometry.high), 4)
             expect(log.filter((entry) => entry.startsWith('blip')).length).toBe(3)
+            expect(log.filter((entry) => entry === 'exhaust sport')).toHaveLength(1)
+            expect(log.indexOf('disconnected')).toBeGreaterThanOrEqual(0)
+            expect(log.indexOf('disconnected')).toBeLessThan(log.indexOf('exhaust sport'))
             expect(log.indexOf('exhaust sport')).toBeLessThan(log.indexOf('blip 0.75'))
           }
           if (job.kind === 'wash') {

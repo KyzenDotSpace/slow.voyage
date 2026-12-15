@@ -345,7 +345,7 @@ export class GarageProps {
   nuts: THREE.InstancedMesh
   trays: THREE.Mesh[] = []
   hubs: THREE.Mesh[] = []
-  private steel = new THREE.MeshStandardMaterial({
+  readonly steel = new THREE.MeshStandardMaterial({
     color: '#c9ced2',
     roughness: 0.28,
     metalness: 0.9,

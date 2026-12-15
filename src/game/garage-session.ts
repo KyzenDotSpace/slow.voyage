@@ -126,6 +126,7 @@ export interface GarageHooks {
   wheelSwap(index: number, style: WheelStyle, finish: RimFinish): void
   wheelsFitted(style: WheelStyle, finish: RimFinish): void
   wheelProp(index: number, style: WheelStyle | null, finish: RimFinish): THREE.Object3D
+  exhaustRemoved(): void
   exhaustFitted(exhaust: Exhaust): void
   hiss(level: number, band: number): void
   ratchet(): void
@@ -211,7 +212,7 @@ export const workLayout = {
   aim: { car: 0.08, post: 0.12 },
 } as const
 
-export const exhaustLayout = { stand: 0.6, bolt: 0.24 } as const
+export const exhaustLayout = { stand: 0.6, bolt: 0.24, inset: 0.59 } as const
 
 export const partLayout = {
   pieces: [
@@ -996,7 +997,7 @@ export class GarageSession {
       if (skipped) this.stackSpent()
     }
     if (job.kind === 'exhaust') {
-      hooks.exhaustFitted(job.exhaust)
+      if (skipped) hooks.exhaustFitted(job.exhaust)
       if (skipped && this.scrapAt) this.dropScrap(this.scrapAt)
     }
     hooks.washing(false)
@@ -2273,7 +2274,7 @@ export class GarageSession {
       member.lean = 0.08
     }
     const tight = () => {
-      if (index !== 0) return
+      if (index !== 0 || fore !== left < 0) return
       this.frame('hub', face, hub.y)
     }
     const wide = () => {
@@ -2849,7 +2850,13 @@ export class GarageSession {
     this.scrapAt = scrap
     const under = carryLayout.floor + car.clearance
     const mountHeight = () => under + this.lift - 0.115
-    const mountAt = (drop: number) => this.place(mount.u, mount.v, mountHeight() - drop, target)
+    const mountAt = (drop: number, seated = 0) =>
+      this.place(
+        mount.u,
+        mount.v + (exhaustLayout.inset - 0.2) * seated,
+        mountHeight() - drop + 0.115 * seated,
+        target,
+      )
     const faceMount = this.facingTo(mount.u - below.u, mount.v - below.v)
     const partYaw = headroom ? this.facingTo(1, 0) : this.facingTo(0, 1)
     const mountedYaw = this.facingTo(0, 1)
@@ -2945,13 +2952,15 @@ export class GarageSession {
       {
         time: 0.8,
         begin: () => {
+          this.hooks.exhaustRemoved()
           old.visible = true
           old.rotation.set(0, mountedYaw, 0)
-          this.partCarrier[0] = lead
+          this.partCarrier[0] = null
         },
         run: (t) => {
           old.rotation.y = turnToward(mountedYaw, partYaw, ease(span(t, 0, 0.5)))
-          old.position.copy(mountAt(0.3 * ease(span(t, 0.32, 1))))
+          old.position.copy(mountAt(0.3 * ease(span(t, 0.32, 1)), 1 - ease(span(t, 0, 0.43))))
+          if (t >= 0.43) this.partCarrier[0] = lead
           hold(fitter, old)
           fitter.look(old.position)
         },
@@ -3068,14 +3077,15 @@ export class GarageSession {
         time: 0.3,
         begin: () => {
           fitter.look(null)
-          fresh.visible = false
-          this.hooks.exhaustFitted(exhaust)
         },
         run: (t) => {
+          fresh.position.copy(mountAt(0, ease(t)))
           fitter.kneel = stoop() * (1 - ease(t))
           fitter.lean = 0.25 * (1 - ease(t))
         },
         end: () => {
+          fresh.visible = false
+          this.hooks.exhaustFitted(exhaust)
           fitter.kneel = 0
           fitter.lean = 0
           this.touches[lead] = []
@@ -3138,8 +3148,8 @@ export class GarageSession {
         time: garageTiming.blip,
         begin: () => {
           this.hooks.blip(strength)
-          this.pitchPace -= 0.55 * strength
-          this.leanPace += 0.42 * strength
+          this.pitchPace -= 0.19 * strength
+          this.leanPace += 0.25 * strength
         },
         run: (t, dt) => {
           if (t < 0.4) {

@@ -417,8 +417,8 @@ export const shotFov: Record<Shot, number> = {
 }
 
 export const shotLayout = {
-  flank: 4.6,
-  rise: 2.6,
+  flank: 6.1,
+  rise: 3.2,
   back: 7.4,
   leave: 1.5,
   arrive: 2.5,
