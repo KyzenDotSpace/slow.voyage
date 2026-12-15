@@ -89,6 +89,7 @@ import { Precipitation } from './precipitation'
 import { ProgramKeeper } from './program-keeper'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { ReflectionProbe } from './reflection-probe'
+import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { puddleLevel } from './road-condition'
 import { fitShadowsToSurfaces } from './shadow-filter'
@@ -101,7 +102,7 @@ import { keepBumpsFinite } from './steady-bump'
 import { Terrain } from './terrain'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
-import { SkidMarks, trailLayout } from './tyre-trail'
+import { impression, SkidMarks } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
 import { Wake, wakeStrength } from './wake'
 import { Water } from './water'
@@ -1116,7 +1117,7 @@ export class RoadEngine {
     this.settings = { ...settings }
     this.world.settings = this.settings
     if (roadChange) this.minimap.found.clear()
-    if (roadChange) this.skids.clear()
+    if (roadChange || groundChange || vehicleChange) this.skids.clear()
     if (roadChange) this.workshop.refresh()
     if (groundChange && !vehicleChange) this.workshop.matchVehicle()
     if (roadChange) {
@@ -1445,9 +1446,33 @@ export class RoadEngine {
     const speed = Math.abs(p.speed)
     const active = this.started && !this.paused && !this.photo
     for (const [index, wheel] of p.suspension.wheels.entries()) {
-      const sliding =
-        active && wheel.contact && wheel.onRoad && wheel.slip > trailLayout.markSlip && speed > 3
-      this.skids.trace(index, sliding, wheel.x, wheel.ground + 0.03, worldZ(wheel.s))
+      const surface =
+        this.settings.season === 'winter'
+          ? 'snow'
+          : wheel.onRoad
+            ? 'asphalt'
+            : wheel.sand
+              ? 'sand'
+              : this.wetRoad
+                ? 'mud'
+                : Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
+                    this.world.roadway.halfWidth + roadLayout.verge
+                  ? 'dirt'
+                  : 'grass'
+      const alpha = active && !p.wading ? impression(wheel, surface, speed, this.wetRoad) : 0
+      const tire = p.suspension.body?.tyres[wheel.front ? 0 : 1] ?? p.suspension.tire
+      this.skids.trace(
+        index,
+        alpha > 0.005,
+        wheel.x,
+        wheel.ground + 0.008,
+        worldZ(wheel.s),
+        tire.width,
+        surface,
+        alpha,
+        wheel.slopeX,
+        wheel.slopeS,
+      )
     }
     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
     if (this.wake) {

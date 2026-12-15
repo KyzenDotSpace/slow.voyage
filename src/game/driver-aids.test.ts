@@ -167,6 +167,19 @@ describe('real car drivetrains', () => {
 })
 
 describe('traction control', () => {
+  test('torque cut on a straight winter launch does not report a burnout', () => {
+    const settings: Settings = { ...defaults, season: 'winter', vehicle: 'pickup' }
+    const body = car(settings)
+    let limited = false
+    let slip = 0
+    for (let frame = 0; frame < 360; frame++) {
+      body.update(step, { ...coast, throttle: 1, boost: true }, settings)
+      limited ||= body.telemetry().traction
+      slip = Math.max(slip, ...body.suspension.wheels.map((w) => w.slip))
+    }
+    expect(limited).toBe(true)
+    expect(slip).toBeLessThan(0.1)
+  })
   test.each(vehicles)('%s never spins a wheel with traction control on', (vehicle) => {
     for (const weather of ['clear', 'rain'] as const) {
       const result = launch({ ...defaults, vehicle, weather })

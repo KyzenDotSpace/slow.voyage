@@ -115,8 +115,8 @@ export function wheelPlume(
     wheel.locked && speed > 4 ? 0.7 : 0,
   )
   if (spin > 0 && !ground.wet) {
-    out.kind = 'smoke'
-    out.strength = Math.min(1, spin)
+    out.kind = ground.snowy ? 'dust' : 'smoke'
+    out.strength = Math.min(1, spin) * (ground.snowy ? 0.24 : 0.65)
     return out
   }
   if (ground.wet) {

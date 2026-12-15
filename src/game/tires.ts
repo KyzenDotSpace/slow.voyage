@@ -339,7 +339,6 @@ export function solveTires(
       wheel.slip = 1
     } else {
       wheel.longitudinalImpulse = clamp(requested, -held, held)
-      wheel.slip = Math.max(0, (Math.abs(requested) - held) / Math.max(1, capacity))
     }
     applyImpulse(pose, wheel, 0, wheel.longitudinalImpulse, inverseMass, inverseInertia)
   }
