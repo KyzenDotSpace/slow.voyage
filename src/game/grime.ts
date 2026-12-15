@@ -359,7 +359,7 @@ float grimeRinsed = smoothstep(0.3, 0.55, grimeCovered.b + grimeEdge);
 float grimeDried = smoothstep(0.3, 0.6, grimeCovered.a + grimeEdge);
 float grimeKept = 1.0 - max(grimeRinsed, grimeDried);
 float grimeBubbles = grimeNoise(vGrimePosition * 16.0) * 0.6 + grimeNoise(vGrimePosition * 47.0) * 0.4;
-float grimeLather = smoothstep(0.18, 0.4, max(grimeCovered.g, grimeFoamed * 0.9));
+float grimeLather = smoothstep(0.13, 0.62, max(grimeCovered.g, grimeFoamed * 0.9)+grimeEdge*0.48+(grimeBubbles-0.5)*0.24);
 grimeLather *= 1.0 - grimeRinsed;
 float grimeWiped = grimeScrub * smoothstep(0.2, 0.7, grimeCovered.r);
 float grimeStreak = grimeNoise(vec3(vGrimePosition.z * 3.0, vGrimePosition.y * 46.0 + vGrimePosition.x * 46.0, 7.0));
@@ -371,7 +371,7 @@ grimeCaked *= grimeKept;
 float grimeMask = max(grimeFilmed, max(grimeFlung * 0.9, grimeCaked));
 float grimeDull = max(grimeFilmed, max(grimeFlung * 0.9, grimeCaked * (0.55 + 0.45 * grimeCrusted)));
 float grimeThick = grimeLather;
-float grimeSprayed = (1.0 - grimeScrub) * smoothstep(0.08, 0.5, grimeCovered.r);
+float grimeSprayed = grimePaintable * (1.0 - grimeScrub) * smoothstep(0.04, 0.64, grimeCovered.r + (grimeFleck-0.5)*0.06);
 float grimeHosed = grimeWet * (1.0 - grimeDried);
 float grimeDamp = max(grimeHosed, grimeSoak);
 float grimeBeads = smoothstep(0.74, 0.86, grimeNoise(vGrimePosition * 70.0)) * max(grimeHosed * grimeRinsed, 0.35 * grimeSoak * (1.0 - grimeMask));
@@ -389,14 +389,14 @@ vec3 grimeDryMud = mix(grimeDry, vec3(0.88, 0.85, 0.8), ${f(grimeSeat.chalk)}) *
 diffuseColor.rgb = mix(diffuseColor.rgb, grimeFilm, grimeFilmed);
 diffuseColor.rgb = mix(diffuseColor.rgb, grimeSpat, grimeFlung * 0.92);
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(grimeWetMud, grimeDryMud, grimeCrusted), grimeCaked * 0.97);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 1.0) * (0.9 + 0.1 * grimeBubbles), grimeThick);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.7, 0.73) * (0.58 + 0.52 * grimeBubbles+0.13*grimeFleck), grimeThick);
 diffuseColor.rgb += vec3(0.1, 0.11, 0.12) * grimeBeads;`
 
 const grimeFinish = `
 float grimeGloss = grimeCaked * (1.0 - grimeCrusted) * (0.6 + 0.4 * grimeSoak);
 roughnessFactor = mix(roughnessFactor, 0.93, max(grimeFilmed, max(grimeFlung * 0.9, grimeCaked * grimeCrusted)));
 roughnessFactor = mix(roughnessFactor, 0.22 + 0.2 * grimeClump, grimeGloss);
-roughnessFactor = mix(roughnessFactor, 0.32, grimeLather);
+roughnessFactor = mix(roughnessFactor, 0.47+grimeBubbles*0.28, grimeLather);
 roughnessFactor = mix(roughnessFactor, roughnessFactor * mix(0.6, 0.4, grimeHosed), grimeDamp * (1.0 - grimeMask) * (1.0 - grimeLather));`
 
 const glassSurface = `
@@ -457,7 +457,11 @@ export function grimeVehicle(root: THREE.Object3D, uniforms: GrimeUniforms) {
   })
 }
 
-export function applyGrime(material: THREE.MeshStandardMaterial, uniforms: GrimeUniforms) {
+export function applyGrime(
+  material: THREE.MeshStandardMaterial,
+  uniforms: GrimeUniforms,
+  paintable = false,
+) {
   if (grimed.has(material)) return
   grimed.add(material)
   const compile = material.onBeforeCompile
@@ -476,6 +480,7 @@ export function applyGrime(material: THREE.MeshStandardMaterial, uniforms: Grime
         '#include <color_fragment>',
         `#include <color_fragment>
 vec4 grimeBase = diffuseColor;
+const float grimePaintable = ${paintable ? '1.0' : '0.0'};
 ${grimeSurface}${grimeColour}
 if (grimeBroken(diffuseColor)) diffuseColor = grimeBase;`,
       )
@@ -509,7 +514,7 @@ if (!grimeBroken(vec4(grimeEnvKept, grimeShineKept, 0.0, 0.0))) {
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-if (!grimeBroken(vec4(grimeThick))) totalEmissiveRadiance += vec3(0.2, 0.21, 0.22) * grimeThick;`,
+if (!grimeBroken(vec4(grimeThick))) totalEmissiveRadiance += vec3(0.035, 0.038, 0.04) * grimeThick;`,
       )
       .replace(
         '#include <lights_physical_fragment>',
@@ -526,7 +531,7 @@ if (grimeBroken(vec4(material.clearcoat))) material.clearcoat = grimeCoatBase;
       )
   }
   steadyBeforeRender(material, uniforms.steady, steadySurface(material))
-  material.customProgramCacheKey = () => `${key}-grime-seated`
+  material.customProgramCacheKey = () => `${key}-grime-seated-${paintable ? 'body' : 'trim'}`
   material.needsUpdate = true
 }
 

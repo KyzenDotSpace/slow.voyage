@@ -1,6 +1,37 @@
 export const supercarModels = ['classic', 'grand', 'longtail', 'track'] as const
 export type SupercarModel = (typeof supercarModels)[number]
 
+export const supercarChassis = {
+  classic: {
+    mass: 1550,
+    drag: 0.0008,
+    brakeReach: 1,
+    centerOfMassHeight: 0.32,
+    treads: [0.264, 0.319],
+  },
+  grand: {
+    mass: 1725,
+    drag: 0.00079,
+    brakeReach: 0.93,
+    centerOfMassHeight: 0.41,
+    treads: [0.25, 0.29],
+  },
+  longtail: {
+    mass: 1460,
+    drag: 0.00072,
+    brakeReach: 1.02,
+    centerOfMassHeight: 0.33,
+    treads: [0.245, 0.31],
+  },
+  track: {
+    mass: 1370,
+    drag: 0.00098,
+    brakeReach: 1.08,
+    centerOfMassHeight: 0.31,
+    treads: [0.255, 0.32],
+  },
+} as const
+
 export interface SupercarTrim {
   name: string
   engine: string

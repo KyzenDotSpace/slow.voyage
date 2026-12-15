@@ -273,7 +273,8 @@ export function solveTires(
     const lever = wheel.localX * Math.cos(wheel.steering) + wheel.localS * Math.sin(wheel.steering)
     const effectiveInverseMass = inverseMass + lever * lever * inverseInertia
     const ground = velocity(pose, wheel).longitudinal
-    const sink = quarterMass * groundResistance(wheel, Math.abs(ground), quarterMass * 9.81) * dt
+    const supportedMass = metrics.trackWidth ? quarterMass : (wheel.load * pulled) / 9.81
+    const sink = supportedMass * groundResistance(wheel, Math.abs(ground), quarterMass * 9.81) * dt
     if (sink)
       applyImpulse(
         pose,
@@ -298,7 +299,7 @@ export function solveTires(
         : capacity * antilock.reach * antilock.valveShare,
     )
     const holding = Math.abs(motion.longitudinal) < longitudinalShare.holdSpeed
-    const clamping = quarterMass * rolling * dt + brakeDemand - Math.abs(driveImpulse)
+    const clamping = supportedMass * rolling * dt + brakeDemand - Math.abs(driveImpulse)
     wheel.skidding =
       brake > 0 &&
       !settings.antilock &&
@@ -310,7 +311,7 @@ export function solveTires(
       (brake > 0 ? holding : Math.sign(drive) * motion.longitudinal < 0)
     const resistance = rollback
       ? brakeLimit
-      : Math.min(quarterMass * rolling * dt + brakeDemand, brakeLimit)
+      : Math.min(supportedMass * rolling * dt + brakeDemand, brakeLimit)
     wheel.locked ||= wheel.skidding || (brake > 0 && holding && clamping >= hold)
     if (wheel.locked) {
       wheel.spinning = false

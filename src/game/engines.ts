@@ -1,3 +1,4 @@
+import { bikeGeometry } from './bike-geometry'
 import { type BrakeType, brakeSpecs, vehicleBrakes } from './brakes'
 import { type BodyChoice, bodyFor, bodyMetrics, type CarBody } from './car-bodies'
 import { forwardDriveForce } from './drive'
@@ -6,7 +7,7 @@ import type { EngineSound } from './engine-sound'
 import { engineSounds, supercarSounds } from './engine-sound'
 import { type BikeId, type BikeSpec, bikes, defaultBike } from './motorcycles'
 import { type EngineProfile, engineProfiles, supercarProfiles } from './powertrain'
-import type { SupercarModel } from './supercars'
+import { type SupercarModel, supercarChassis } from './supercars'
 import { type VehicleMetrics, vehicleMetrics } from './vehicles'
 import type { EngineId, Settings, Vehicle } from './world'
 
@@ -174,8 +175,9 @@ function fitBody(vehicle: Vehicle, engine: SwapEngine | null, body: CarBody): Fi
 
 export const bikeTune = { power: 70, mass: 300, rider: 80, wheelie: 11.5 } as const
 
-function fitBike(bike: BikeSpec): Fitted {
+function fitBike(bike: BikeSpec, id: BikeId): Fitted {
   const stock = vehicleMetrics.motorcycle
+  const { wheelbase } = bikeGeometry(id)
   const perMass = bike.power / (bike.mass + bikeTune.rider) / (bikeTune.power / bikeTune.mass)
   const share = Math.min(
     engineSwap.most,
@@ -192,6 +194,8 @@ function fitBike(bike: BikeSpec): Fitted {
     metrics: {
       ...stock,
       mass: bike.mass + bikeTune.rider,
+      wheelbase,
+      brakeBias: Math.min(0.92, 0.5 + stock.centerOfMassHeight / wheelbase),
       acceleration,
       rollingResistance,
       drag,
@@ -220,7 +224,7 @@ export function fitEngine(
     const key = `motorcycle:${bike}`
     const known = fittings.get(key)
     if (known) return known
-    const fitted = fitBike(bikes[bike])
+    const fitted = fitBike(bikes[bike], bike)
     fittings.set(key, fitted)
     return fitted
   }
@@ -229,7 +233,19 @@ export function fitEngine(
   const key = `${vehicle}:${engine ?? 'stock'}:${body?.id ?? ''}:${variant}`
   const known = fittings.get(key)
   if (known) return known
-  const stock = bodyMetrics(vehicleMetrics[vehicle], body)
+  const base = bodyMetrics(vehicleMetrics[vehicle], body)
+  const { mass, drag, brakeReach, centerOfMassHeight } = supercarChassis[variant]
+  const stock =
+    variant === 'classic'
+      ? base
+      : {
+          ...base,
+          mass,
+          drag,
+          brakeReach,
+          centerOfMassHeight,
+          acceleration: (base.acceleration * base.mass) / mass,
+        }
   const original = vehicle === 'supercar' ? supercarProfiles[variant] : engineProfiles[vehicle]
   let fitted: Fitted
   if (body) fitted = fitBody(vehicle, engine, body)

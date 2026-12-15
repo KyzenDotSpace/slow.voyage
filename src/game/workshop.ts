@@ -15,6 +15,7 @@ import {
   washDirt,
 } from './dirt'
 import { engineSoundFor } from './engine-sound'
+import { ExhaustVapour, exhaustSeats, type Tip } from './exhaust'
 import { ExhaustCrackle } from './exhaust-crackle'
 import { exitsForward, frontierLayout, retireLine } from './frontier'
 import { type BayCar, liftGeometry, liftReach } from './garage-plan'
@@ -165,6 +166,8 @@ export class Workshop {
   gate = new EntryGate()
   onCustomize?: (changes: Partial<Settings>) => void
   private flames = new THREE.Group()
+  outlets: Tip[] = []
+  vapour = new ExhaustVapour()
   private flameMaterial: THREE.MeshBasicMaterial
   private flameGeometry: THREE.PlaneGeometry
   private flameLife = 0
@@ -301,9 +304,7 @@ export class Workshop {
           const target = targets[count] ?? new THREE.Vector3()
           targets[count++] = target.set(x, y, z).applyMatrix4(group.matrixWorld)
         }
-        if (this.flames.children.length)
-          for (const flame of this.flames.children)
-            place(flame.position.x, flame.position.y, flame.position.z)
+        if (this.outlets.length) for (const [x, y, z] of this.outlets) place(x, y, z)
         else
           for (const side of [-1, 1])
             place(side * this.bayCar.halfWidth * 0.55, 0.3, this.bayCar.rear)
@@ -351,7 +352,7 @@ export class Workshop {
     this.paintHold = 0
   }
   outfit(model: VehicleModel) {
-    applyGrime(model.body, this.grime)
+    applyGrime(model.body, this.grime, true)
     grimeVehicle(model.exterior ?? model.group, this.grime)
   }
   exhaustSpecimens(): Specimen[] {
@@ -420,11 +421,20 @@ export class Workshop {
       }
     })
     this.flames.removeFromParent()
+    this.vapour.reset()
+    this.outlets = exhaustSeats(
+      model,
+      settings,
+      inverse,
+      this.bayCar.rear,
+      body?.id,
+      tailpipes[settings.supercarModel],
+    )
     for (const flame of [...this.flames.children]) flame.removeFromParent()
     if (settings.vehicle === 'supercar')
-      for (const [x, y, z] of tailpipes[settings.supercarModel]) {
+      for (const [x, y, z] of this.outlets) {
         const flame = new THREE.Mesh(this.flameGeometry, this.flameMaterial)
-        flame.position.set(x, y, Math.min(z, bounds.isEmpty() ? z : bounds.max.z + 0.02))
+        flame.position.set(x, y, z)
         flame.renderOrder = 4
         this.flames.add(flame)
       }
@@ -607,7 +617,14 @@ export class Workshop {
         : 0
     if (strength > 0) {
       this.audio.backfire(strength)
-      if (strength > 0.45 && this.flames.children.length) {
+      if (
+        strength > 0.78 &&
+        this.crackle.heat > 0.5 &&
+        settings.exhaust === 'sport' &&
+        this.flames.children.length
+      ) {
+        const bank = Math.floor(Math.random() * this.flames.children.length)
+        for (const [index, flame] of this.flames.children.entries()) flame.visible = index === bank
         this.flameLife = 0.035 + strength * 0.04
         this.flamePower = strength
       }
@@ -616,7 +633,7 @@ export class Workshop {
     const lit = this.flameLife > 0
     this.flames.visible = lit
     if (lit) {
-      this.flameMaterial.opacity = Math.min(1, this.flamePower * 1.2)
+      this.flameMaterial.opacity = Math.min(0.58, this.flamePower * 0.62)
       for (const flame of this.flames.children)
         flame.scale.set(
           0.8 + Math.random() * 0.4,

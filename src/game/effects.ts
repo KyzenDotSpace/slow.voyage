@@ -361,12 +361,12 @@ export class RoadEffects {
         moveX * keep + rightX * fan + r1 * 1.6,
         (1.2 + Math.random() * 4.2) * throwing * (1 + water * 0.3),
         moveZ * keep + rightZ * fan + r2 * 1.6,
-        0.55 + Math.random() * 0.95,
-        (0.17 + water * 0.04) * Math.sqrt(fill),
-        3.6,
+        0.34 + Math.random() * (0.46 + water * 0.42),
+        (0.115 + water * 0.075) * Math.sqrt(fill),
+        2.4 + water,
         lift,
         tone,
-        Math.min(1, (0.45 + strength * 0.3) * fill),
+        Math.min(1, (0.28 + strength * 0.25 + water * 0.12) * fill),
         seconds - lag,
       )
     }

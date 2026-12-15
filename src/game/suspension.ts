@@ -1,9 +1,11 @@
 import { aero, downforce } from './aero'
+import { bikeGeometry } from './bike-geometry'
 import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
 import { moundAt, type Trunk } from './collision'
-import { fitEngine } from './engines'
+import { bikeTune, fitEngine } from './engines'
 import { roadCoordinates } from './road'
 import { puddleDepth } from './road-condition'
+import { supercarChassis } from './supercars'
 import { type TireDimensions, tireDimensions } from './tire-dimensions'
 import { type VehicleMetrics, vehicleMetrics } from './vehicles'
 import { clamp, type Vehicle, type World } from './world'
@@ -71,6 +73,15 @@ export class Suspension {
   body: CarBody | null = null
   metrics: VehicleMetrics
   tire: TireDimensions
+  private bike: ReturnType<typeof bikeGeometry> | null = null
+  private treads: readonly [number, number] = [0, 0]
+  tread(front: boolean) {
+    return this.dimensions(front)?.width ?? this.treads[front ? 0 : 1]
+  }
+  dimensions(front: boolean) {
+    if (this.bike) return front ? this.bike.front : this.bike.rear
+    return this.body?.tyres[front ? 0 : 1]
+  }
   constructor(
     public world: World,
     vehicle = world.settings.vehicle,
@@ -84,11 +95,22 @@ export class Suspension {
   configure(vehicle: Vehicle, body: CarBody | null = null) {
     this.vehicle = vehicle
     this.body = body
+    this.bike = vehicle === 'motorcycle' ? bikeGeometry(this.world.settings.bike) : null
     this.metrics =
-      vehicle === 'motorcycle'
-        ? fitEngine(vehicle, 'stock', null, 'classic', this.world.settings.bike).metrics
+      vehicle === 'motorcycle' || (vehicle === 'supercar' && !body)
+        ? fitEngine(
+            vehicle,
+            'stock',
+            null,
+            this.world.settings.supercarModel,
+            this.world.settings.bike,
+          ).metrics
         : bodyMetrics(vehicleMetrics[vehicle], body)
     this.tire = bodyTire(vehicle, body)
+    this.treads =
+      vehicle === 'supercar'
+        ? supercarChassis[this.world.settings.supercarModel].treads
+        : [this.tire.width, this.tire.width]
     const metrics = this.metrics
     this.wheels = []
     for (const localS of [-metrics.wheelbase * 0.5, metrics.wheelbase * 0.5])
@@ -158,9 +180,14 @@ export class Suspension {
       backY = -sp,
       backZ = cy * cp
     for (const wheel of this.wheels) {
-      const fitted = this.body?.tyres[wheel.front ? 0 : 1]
+      const fitted = this.dimensions(wheel.front)
       const wheelRadius = fitted?.radius ?? metrics.wheelRadius
-      const tube = fitted ? (fitted.radius - fitted.rim) / 2 : tire.tube
+      const tube =
+        this.bike && fitted
+          ? fitted.width * 0.44
+          : this.body
+            ? (wheelRadius - this.body.tyres[wheel.front ? 0 : 1].rim) / 2
+            : tire.tube
       const hub = wheelRadius - tube
       const halfWidth = (fitted?.width ?? tire.width) / 2
       const side = Math.sign(wheel.localX)
@@ -379,7 +406,8 @@ export class Suspension {
       pitchTorque += wheel.load * wheel.localS
       rollTorque += wheel.load * wheel.localX
     }
-    const pitchInertia = (metrics.mass * (metrics.wheelbase * 1.5) ** 2) / 12
+    const riderInertia = this.bike ? bikeTune.rider * (0.48 ** 2 + 0.72 ** 2 / 12) : 0
+    const pitchInertia = (metrics.mass * (metrics.wheelbase * 1.5) ** 2) / 12 + riderInertia
     const rollInertia =
       metrics.mass * ((metrics.trackWidth * 1.25) ** 2 / 12 + metrics.centerOfMassHeight ** 2)
     pose.verticalSpeed += (verticalForce / metrics.mass) * dt
@@ -419,7 +447,7 @@ export class Suspension {
       if (!wheel.locked && !(handbrake && !wheel.front))
         wheel.rotation -=
           ((wheel.rollingSpeed + wheel.spin) * dt) /
-          (this.body?.tyres[wheel.front ? 0 : 1].radius ?? metrics.wheelRadius)
+          (this.dimensions(wheel.front)?.radius ?? metrics.wheelRadius)
     }
   }
 }

@@ -167,6 +167,17 @@ describe('real car drivetrains', () => {
 })
 
 describe('traction control', () => {
+  test('the stock Bullet can put its power down on wet pavement without spinning', () => {
+    const result = launch({
+      ...defaults,
+      vehicle: 'motorcycle',
+      bike: 'bullet350',
+      weather: 'rain',
+      tractionControl: false,
+    })
+    expect(result.spinning).toBe(0)
+    expect(result.time).toBeLessThan(30)
+  })
   test('torque cut on a straight winter launch does not report a burnout', () => {
     const settings: Settings = { ...defaults, season: 'winter', vehicle: 'pickup' }
     const body = car(settings)
@@ -191,7 +202,7 @@ describe('traction control', () => {
   test.each(vehicles.filter((vehicle) => vehicle !== 'pickup'))(
     '%s spins its driven wheels on a wet launch without traction control and gets away slower',
     (vehicle) => {
-      const settings: Settings = { ...defaults, vehicle, weather: 'rain' }
+      const settings: Settings = { ...defaults, vehicle, weather: 'rain', bike: 'panigalev4' }
       const controlled = launch(settings)
       const loose = launch({ ...settings, tractionControl: false })
       expect(controlled.traction).toBeGreaterThan(0)

@@ -14,6 +14,7 @@ import type { VehicleModel } from './model'
 import { MotorcycleModel } from './motorcycle'
 import { glassFace, reflectSkyline } from './skyline'
 import type { SupercarModel } from './supercars'
+import { lampLens, rubber } from './vehicle-finish'
 import { vehicleMetrics } from './vehicles'
 import type { Settings, Vehicle } from './world'
 
@@ -25,7 +26,7 @@ interface Coachwork {
   body?: CarBody
 }
 
-export const lensGlow = { tail: 0.32, head: 0.22 }
+export const lensGlow = { tail: 0.21, head: 0.11 }
 
 export const coachworks: Partial<Record<Vehicle, Coachwork>> = {
   touring: { url: touringUrl, wheel: /^Wheel_[FR][LR]$/, front: /_F[LR]$/, paint: ['body'] },
@@ -287,14 +288,31 @@ export function dressVehicle(
           if (owned.has(material)) return material
           owned.add(material)
           if (material instanceof THREE.MeshStandardMaterial) {
-            if (/^Plate/.test(part.name) && part.geometry.hasAttribute('uv')) {
+            if (/^Plate/.test(part.name) || material.name === 'plate') {
+              if (!part.geometry.hasAttribute('uv')) {
+                const geometry = part.geometry as THREE.BufferGeometry
+                const positions = geometry.getAttribute('position')
+                geometry.computeBoundingBox()
+                const box = geometry.boundingBox
+                if (box) {
+                  const uv = new THREE.BufferAttribute(new Float32Array(positions.count * 2), 2)
+                  for (let i = 0; i < positions.count; i++) {
+                    const x =
+                      (positions.getX(i) - box.min.x) / Math.max(0.001, box.max.x - box.min.x)
+                    const y =
+                      (positions.getY(i) - box.min.y) / Math.max(0.001, box.max.y - box.min.y)
+                    uv.setXY(i, positions.getZ(i) < 0 ? 1 - x : x, 1 - y)
+                  }
+                  geometry.setAttribute('uv', uv)
+                }
+              }
               material.map = plateFace(plateText(spec.body?.id ?? vehicle))
               material.color.set('#ffffff')
               material.roughness = 0.42
             } else if (material.metalness >= 0.5 && !material.transparent) {
               const shine = material.color.getHSL({ h: 0, s: 0, l: 0 }).l
-              material.roughness = Math.max(material.roughness, 0.16)
-              reflectSkyline(material, 0.5 + 1.3 * shine, 0.25 + 0.5 * material.metalness)
+              material.roughness = Math.max(material.roughness, 0.23)
+              reflectSkyline(material, 0.35 + 0.87 * shine, 0.18 + 0.38 * material.metalness)
             } else if (material.name === 'cover') {
               material.opacity = 0.22
               material.roughness = 0.07
@@ -320,7 +338,7 @@ export function dressVehicle(
           ) {
             material.userData.glass = true
             if (spec.body) {
-              material.opacity = 0.74
+              material.opacity = 0.56
               material.roughness = 0.07
               reflectSkyline(material, 1.1, 0.07)
             } else {
@@ -338,7 +356,16 @@ export function dressVehicle(
         spin.traverse((part) => {
           if (!(part instanceof THREE.Mesh)) return
           part.castShadow = true
-          if (!Array.isArray(part.material)) owned.add(part.material)
+          if (!Array.isArray(part.material)) {
+            const material = part.material
+            if (
+              !owned.has(material) &&
+              material instanceof THREE.MeshStandardMaterial &&
+              material.name === 'tyre'
+            )
+              rubber(material)
+            owned.add(material)
+          }
         })
       const tails: THREE.MeshStandardMaterial[] = []
       const heads: THREE.MeshStandardMaterial[] = []
@@ -352,6 +379,8 @@ export function dressVehicle(
         glow.emissive.set(rear ? '#ff2a1a' : '#fff1d6')
         glow.emissiveMap = glow.map
         glow.emissiveIntensity = 0
+        lampLens(glow, rear)
+        reflectSkyline(glow, 0.8, 0.06)
         part.material = glow
         ;(rear ? tails : heads).push(glow)
       })

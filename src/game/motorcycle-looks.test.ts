@@ -17,12 +17,12 @@ test('bike looks warm every shader a dressed bike draws', () => {
   })
   expect(variants.sort()).toEqual(
     [
-      'false false false -grime-seated',
-      'true false false -grime-seated',
+      'false false false -grime-seated-trim',
+      'true false false -grime-seated-body',
       'true true false ',
-      'true true false -grime-seated',
+      'true true false -grime-seated-body',
       'true true false -skyline-detailed',
-      'true true false -skyline-detailed-grime-seated',
+      'true true false -skyline-detailed-grime-seated-trim',
       'true true true ',
       'false false false ',
       'false false true ',

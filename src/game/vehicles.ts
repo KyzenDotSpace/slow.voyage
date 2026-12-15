@@ -98,7 +98,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     driveReach: 1,
     drag: 0.001,
     rollingResistance: 0.04,
-    wheelbase: 1.95,
+    wheelbase: 1.39,
     trackWidth: 0,
     wheelRadius: 0.26,
     mass: 275,

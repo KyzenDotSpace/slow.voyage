@@ -332,7 +332,7 @@ def aventador(name, svj=False):
         car.patch(back, hexagon((0.0, 0.47), 0.26, 0.42), "steel", lift=-0.03, thickness=0.03, mirror=False)
         car.patch(back, hexagon((0.0, 0.47), 0.225, 0.38), "seam", lift=-0.022, mirror=False)
         car.pipes((0.11, 0.0, -0.11), stern + 0.045, 0.47, radius=0.045, length=0.1)
-        car.patch(back, [(-0.26, 0.6), (0.26, 0.6), (0.26, 0.71), (-0.26, 0.71)], "plate", lift=-0.012, mirror=False)
+        car.patch(back, [(-0.26, 0.6), (0.26, 0.6), (0.26, 0.71), (-0.26, 0.71)], "plate", lift=0.012, mirror=False)
     strakes(car, 10 if svj else 6, 1.3 if svj else 1.16, stern + 0.34, stern + 0.07, (0.29, 0.38), (0.2, 0.27), material="carbon" if svj else "trim_black")
     car.lip(nose - 0.14, car.sheet.clearance + 0.012, 1.7 if svj else 1.56, depth=0.26 if svj else 0.18, thickness=0.02, material="carbon" if svj else "trim_black", sweep_back=0.26)
     if svj:

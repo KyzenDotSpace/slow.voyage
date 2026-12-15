@@ -2,16 +2,16 @@ import * as THREE from 'three'
 import { reflectSkyline } from './skyline'
 
 export const paintFinish = {
-  metalness: 0.38,
-  roughness: 0.42,
+  metalness: 0.31,
+  roughness: 0.33,
   clearcoat: 1,
-  clearcoatRoughness: 0.035,
+  clearcoatRoughness: 0.065,
   environment: 1,
-  skyline: 2.2,
+  skyline: 1.18,
   chase: 0.42,
   bonnet: 0.3,
-  live: 1.7,
-  liveSkyline: 0.55,
+  live: 1.18,
+  liveSkyline: 0.26,
 }
 
 export const paintTone = { depth: 0.7, saturation: 0.86, floor: 0.012 }

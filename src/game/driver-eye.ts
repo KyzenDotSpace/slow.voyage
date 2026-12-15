@@ -13,10 +13,15 @@ export interface DriverEye {
   pitch: number
 }
 
-const carEye = { tilt: -0.06, roll: 0.85, pitch: 1 }
+const carEye = { tilt: -0.102, roll: 0.85, pitch: 1 }
 
 function seat(vehicle: Vehicle, bike: BikeId): DriverEye {
-  if (isLoftVehicle(vehicle)) return { ...loftVehicles[vehicle].seat, ...carEye }
+  if (isLoftVehicle(vehicle))
+    return {
+      ...loftVehicles[vehicle].seat,
+      ...carEye,
+      tilt: vehicle === 'supercar' ? -0.06 : carEye.tilt,
+    }
   if (vehicle === 'touring') return { x: -0.34, y: 1.13, z: 0.14, ...carEye }
   if (vehicle === 'roadster') return { x: -0.34, y: 1.09, z: 0.1, ...carEye }
   if (vehicle === 'bus') return { ...busLayout.driver, tilt: -0.09, roll: 0.9, pitch: 1 }

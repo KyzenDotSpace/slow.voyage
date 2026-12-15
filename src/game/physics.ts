@@ -316,13 +316,23 @@ export class CarPhysics {
         Math.max(v * v, 1),
     )
     this.tireSteeringLimit = Math.atan(Math.tan(gripSteering) * gripSteeringShare)
+    const balance =
+      settings.vehicle === 'motorcycle' &&
+      input.steeringSource === 'digital' &&
+      settings.steeringAssist !== 'off'
+        ? this.suspension.wheels.reduce(
+            (least, wheel) =>
+              Math.min(least, (Math.max(0, wheel.load) * 2) / (vehicle.mass * 9.81)),
+            1,
+          )
+        : 1
     this.steeringControl.update(
       dt,
       input.steer,
       input.steeringSource,
       this.speed,
       settings.vehicle,
-      gripSteering,
+      balance < 1 ? Math.atan(Math.tan(gripSteering) * balance) : gripSteering,
       settings.steeringAssist,
     )
     this.trim = this.hold.trim(

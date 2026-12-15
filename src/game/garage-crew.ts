@@ -35,6 +35,47 @@ export const crewUniforms = [
   { shirt: '#c45a23', pants: '#33383c' },
 ] as const
 
+function workwear(material: THREE.MeshStandardMaterial) {
+  const face = material.name === 'Skin'
+  const shirt = material.name === 'Shirt'
+  if (!face && !shirt && material.name !== 'Pants') return
+  material.customProgramCacheKey = () => `workwear-${material.name}`
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying vec3 restPoint;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+restPoint=position;`,
+    )
+    shader.fragmentShader = `varying vec3 restPoint;\n${shader.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+vec3 p=restPoint;
+${
+  face
+    ? `
+float cheek=smoothstep(0.005,0.049,p.z);
+float stubble=smoothstep(0.69,0.74,p.y)*(1.0-smoothstep(0.766,0.795,p.y));
+float brow=1.0-smoothstep(0.65,1.0,length(vec2((abs(p.x)-0.038)*32.0,(p.y-0.878)*92.0)));
+float lip=1.0-smoothstep(0.4,1.0,length(vec2(p.x*33.0,(p.y-0.765)*135.0)));
+diffuseColor.rgb*=1.0-cheek*(0.46*brow+0.17*stubble);
+diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.73,0.41,0.39),lip*cheek);
+`
+    : `float seam=1.0-smoothstep(0.002,0.006,abs(p.x));
+float crease=sin(p.y*126.0+sin(p.x*22.0)*2.0+p.z*21.0);
+diffuseColor.rgb*=0.91+0.09*crease-0.28*seam;
+${
+  shirt
+    ? `float band=smoothstep(0.458,0.463,p.y)*(1.0-smoothstep(0.481,0.485,p.y));
+float badge=(1.0-smoothstep(0.041,0.045,abs(p.x-0.083)))*(1.0-smoothstep(0.015,0.019,abs(p.y-0.532)))*step(0.01,p.z);
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.58,0.61,0.57),max(band*0.66,badge));`
+    : ''
+}`
+}
+`,
+    )
+  }
+}
+
 export const toolReach: Record<CrewTool, number> = {
   none: 0.08,
   lance: 0.86,
@@ -65,7 +106,7 @@ interface Template {
 
 let template: Promise<Template> | null = null
 
-function load() {
+export function loadPerson() {
   template ??= new Promise((resolve, reject) => {
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(
       manUrl,
@@ -328,7 +369,7 @@ export class CrewMember {
     this.root.visible = false
     this.root.position.y = crewLayout.floor
     this.clock = index * 1.7
-    void load()
+    void loadPerson()
       .then((made) => this.dress(made, index))
       .catch(() => {})
   }
@@ -354,6 +395,11 @@ export class CrewMember {
           copy.roughness = 0.9
           if (material.name === 'Shirt') copy.color.set(uniform.shirt)
           if (material.name === 'Pants') copy.color.set(uniform.pants)
+          if (material.name === 'Skin') {
+            copy.roughness = 0.64
+            copy.color.set(index % 2 ? '#ad7757' : '#cd9774')
+          }
+          workwear(copy)
           copies.set(material, copy)
           this.owned.push(copy)
         }
@@ -834,7 +880,9 @@ export class CrewMember {
       return site ? site.localToWorld(target) : target
     }
     mesh.updateWorldMatrix(true, false)
-    return target.set(0, 0.02, toolReach[this.tool]).applyMatrix4(mesh.matrixWorld)
+    const mouth =
+      this.tool === 'lance' ? 0.81 : this.tool === 'spray' ? 0.158 : toolReach[this.tool]
+    return target.set(0, 0.02, mouth).applyMatrix4(mesh.matrixWorld)
   }
   dispose() {
     this.root.removeFromParent()

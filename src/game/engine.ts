@@ -90,6 +90,7 @@ import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
+import { SeatedDriver } from './seated'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky } from './sky'
@@ -211,6 +212,7 @@ export class RoadEngine {
   life: Life | null = null
   cast: Cast | null = null
   contact = contactShadow()
+  seated = new SeatedDriver()
   wheelShade = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     this.contact.material.clone(),
@@ -722,9 +724,9 @@ export class RoadEngine {
     await this.settleGraphics()
     if (this.disposed) return warming.dispose()
     this.onProgress?.(1, 'light')
-    this.drawScene()
+    if (!this.software) this.drawScene()
     warming.dispose()
-    this.renderer.getContext().finish()
+    if (!this.software) this.renderer.getContext().finish()
     if (this.ultra) {
       this.cinema?.warm()
       if (this.probe() > ultraReach.probe) this.easeQuality('high')
@@ -1267,13 +1269,14 @@ export class RoadEngine {
     this.canvas.dataset.bodyShown = bodyFor(this.settings)?.id ?? ''
     this.strainGauge.hold()
     this.scene.remove(this.car.group)
+    this.seated.detach()
     this.keeper.hold(this.car.group)
     this.car.dispose()
     this.car = next
     this.scene.add(next.group)
     this.configureHeadlights()
     this.reflect(next.group, this.scene.environment)
-    this.arrival = 0
+    this.arrival = this.software && this.controlsBlocked ? vehicleArrival.duration : 0
   }
   reflect(
     group: THREE.Object3D,
@@ -1481,20 +1484,31 @@ export class RoadEngine {
                   : 'grass'
       const alpha =
         active && !p.wading ? impression(wheel, surface, speed, this.world.film.wetness > 0.32) : 0
-      const tire = p.suspension.body?.tyres[wheel.front ? 0 : 1] ?? p.suspension.tire
       this.skids.trace(
         index,
         alpha > 0.005,
         wheel.x,
         wheel.ground + 0.008,
         worldZ(wheel.s),
-        tire.width,
+        p.suspension.tread(wheel.front),
         surface,
         alpha,
         wheel.slopeX,
         wheel.slopeS,
       )
     }
+    if (this.effects && active && !this.workshop.session.active)
+      this.workshop.vapour.emit(
+        this.effects.particles,
+        this.workshop.outlets,
+        this.car.group,
+        this.settings,
+        p.gearbox.rpm,
+        p.gearbox.load,
+        p.speed,
+        seconds,
+        dt,
+      )
     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
     if (this.wake) {
       const rear = p.suspension.wheels.filter(
@@ -1607,6 +1621,23 @@ export class RoadEngine {
     if (this.disposed) return
     this.frame = requestAnimationFrame(this.render)
     const settled = this.arrival >= vehicleArrival.duration && this.incoming === null
+    if (
+      this.software &&
+      this.controlsBlocked &&
+      this.started &&
+      settled &&
+      this.rendered &&
+      !this.redraw &&
+      !this.terrain.rebuilding &&
+      !this.workshop.session.active &&
+      !this.photo &&
+      this.assistance === 'off' &&
+      Math.abs(this.physics.speed) < 0.01
+    ) {
+      this.lastTime = time
+      this.crossfade.rendered()
+      return
+    }
     const wait = renderWait(this.paused, this.software && this.controlsBlocked && settled)
     this.terrain.unhurried = wait > 0 && !this.paused
     if (wait > 0 && !this.photo && !this.redraw && this.rendered && time - this.lastTime < wait)
@@ -1782,8 +1813,8 @@ export class RoadEngine {
     let count = 0
     for (const wheel of p.suspension.wheels) {
       if (!wheel.contact || wheel.load <= 0) continue
-      const tire = p.suspension.body?.tyres[wheel.front ? 0 : 1]
-      const width = tire?.width ?? p.suspension.tire.width
+      const tire = p.suspension.dimensions(wheel.front)
+      const width = p.suspension.tread(wheel.front)
       const radius = tire?.radius ?? p.suspension.metrics.wheelRadius
       layShade(
         this.wheelMatrix,
@@ -1884,6 +1915,14 @@ export class RoadEngine {
     const cameraMode = this.photo ? 'chase' : this.started ? this.settings.camera : 'cinematic'
     this.car.setExteriorVisible(cameraMode !== 'cockpit' || garaged)
     this.car.setRiderVisible?.(cameraMode !== 'bonnet' || garaged)
+    this.seated.update(
+      this.car.group,
+      this.settings,
+      !this.software && !garaged && cameraMode !== 'cockpit' && cameraMode !== 'bonnet',
+      p.steering,
+      braking,
+      dt,
+    )
     const live = this.mirror?.ready === true
     this.car.body.envMapIntensity = live
       ? paintFinish.live
@@ -2150,6 +2189,7 @@ export class RoadEngine {
     this.life?.dispose()
     this.cast?.dispose()
     this.atmosphere.dispose()
+    this.seated.dispose()
     this.car.dispose()
     this.incoming?.dispose()
     this.bikeLooks.dispose()

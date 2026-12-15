@@ -164,7 +164,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   }
 
   const wheel = style.wheel
-  const wheelCentre: Point = [eye.x, eye.y - style.wheelDrop, eye.z - style.wheelReach]
+  const wheelCentre: Point = [eye.x, eye.y - style.wheelDrop - 0.057, eye.z - style.wheelReach]
   const lipZ = wheelCentre[2] - 0.16
   const lipY = eye.y - style.lipDrop
   const frontZ = base.z + 0.03
@@ -415,7 +415,10 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     group.add(sail)
     const housing = new THREE.Group()
     housing.position.set(side * (base.half + 0.15), base.y + 0.09, base.z + 0.17)
-    housing.rotation.y = side * 0.18
+    housing.rotation.y =
+      Math.atan2(eye.x - housing.position.x, eye.z - housing.position.z) * 0.5 + side * 0.085
+    housing.rotation.x =
+      -0.5 * Math.atan2(eye.y - housing.position.y, eye.z - housing.position.z) + 0.038
     group.add(housing)
     add(new RoundedBoxGeometry(0.19, 0.11, 0.07, 4, 0.034), parts.paint, [0, 0, 0], housing)
     add(new RoundedBoxGeometry(0.17, 0.09, 0.01, 2, 0.004), black, [0, 0, 0.033], housing)
@@ -454,9 +457,9 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     )
   if (frame.roof) {
     beam(
-      [-top.half + 0.03, top.y - 0.03, top.z + 0.04],
-      [top.half - 0.03, top.y - 0.03, top.z + 0.04],
-      0.07,
+      [-top.half + 0.03, top.y - 0.016, top.z + 0.04],
+      [top.half - 0.03, top.y - 0.016, top.z + 0.04],
+      0.038,
       0.05,
       pillar,
     )
@@ -479,7 +482,11 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   const rear = new THREE.Group()
   const toward = Math.sign(eye.x) || -1
   rear.position.set(-toward * 0.03, foot[1] - 0.06, foot[2] + 0.045)
-  rear.rotation.set(-0.06, toward * 0.24, 0)
+  rear.rotation.set(
+    0.035 - 0.5 * Math.atan2(eye.y - rear.position.y, eye.z - rear.position.z),
+    0.5 * Math.atan2(eye.x - rear.position.x, eye.z - rear.position.z),
+    0,
+  )
   group.add(rear)
   add(new RoundedBoxGeometry(0.22, 0.062, 0.032, 4, 0.015), black, [0, 0, 0], rear)
   add(new THREE.PlaneGeometry(0.2, 0.047), mirror, [0, 0, 0.0165], rear)
