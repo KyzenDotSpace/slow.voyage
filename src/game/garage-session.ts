@@ -1142,7 +1142,7 @@ export class GarageSession {
         this.pose.yaw - site.rotation.y,
         this.car.halfWidth * 2 + 0.7,
         this.car.front + this.car.rear + 0.7,
-        1 / (1 + this.lift * 1.6),
+        1.42 / (1 + this.lift * 1.6),
       )
       for (const [index, member] of this.crew.entries()) {
         const { x, z } = member.root.position
@@ -1154,7 +1154,7 @@ export class GarageSession {
           member.facing,
           0.59,
           0.38 + member.kneel * 0.15,
-          0.52,
+          0.87,
         )
         const trolley = (this.trolleys[index] as THREE.Group).position
         this.props.shade(index + 3, trolley.x, carryLayout.floor, trolley.z, 0, 0.7, 0.7, 0.7)

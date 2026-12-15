@@ -487,6 +487,11 @@ float sandRelief = 0.0;
 float fieldPatch = 1.0 - fieldDrift;
 float fieldClump = fieldGrainAt(fieldPosition * 0.011, vec2(0.0, 0.011)) * 0.6
   + fieldGrainAt(fieldPosition * 0.23 + vec2(31.0, 7.0), vec2(0.0, 0.23)) * 0.4;
+float fieldHearth = fieldGrainAt(fieldPosition*0.052+vec2(17.0,63.0),vec2(0.0,0.052));
+float fieldFold = fieldGrainAt(fieldPosition*0.47+fieldHearth*1.7,vec2(0.0,0.47));
+float fieldRough = smoothstep(0.38,0.74,fieldHearth*0.51+fieldClump*0.24+fieldFold*0.25);
+float middleGround=smoothstep(30.0,105.0,fieldReach)*(1.0-smoothstep(520.0,1100.0,fieldReach));
+diffuseColor.rgb *= mix(vec3(1.0),mix(vec3(0.64,0.67,0.61),vec3(1.21,1.14,1.03),fieldRough),middleGround);
 float fieldTuft = fieldVariation;
 float fieldScrub = smoothstep(0.5, 0.6, fieldPatch * 0.5 + fieldClump * 0.4 + fieldTuft * 0.1);
 diffuseColor.rgb *= mix(vec3(1.0), fieldScrubTint, fieldScrub * fieldBreakup);
@@ -655,18 +660,22 @@ if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
   float retention = 1.0 - smoothstep(0.16,0.61,fieldSlope - drift*0.38 - shelter*0.26);
   float alpine = smoothstep(fieldSnowLine-30.0,fieldSnowLine+78.0,fieldHeight);
   float cover = max(alpine,fieldFrost*0.66 + 0.15*smoothstep(5.0,165.0,fieldHeight));
-  float pack = smoothstep(0.29,0.56,cover+drift+shelter-fieldSlope*0.68-0.14*fieldBare) * retention;
+  float plow=(1.0-smoothstep(0.1,2.4,fieldRoadDistance))*fieldFrost;
+  float pack = smoothstep(0.29,0.56,cover+drift+shelter-fieldSlope*0.68-0.14*fieldBare+plow*0.25) * retention;
   pack *= smoothstep(0.25,2.3,fieldHeight);
   vec3 bare = fieldThaw * sampledDiffuseColor.rgb * (0.48+fieldLush*0.55+scud*0.48+crust*0.26);
   bare = mix(bare,fieldRock * sampledDiffuseColor.rgb * (0.55+fieldVariation),rockBlend);
   vec3 snow = mix(vec3(0.37,0.45,0.54),vec3(0.76,0.81,0.85),clamp(cover+drift,0.0,1.0));
-  snow *= (0.82+crust*0.17+fieldVariation*0.09) * (1.0-0.16*fieldSlope);
+  snow *= (0.82+crust*0.17+fieldVariation*0.09) * (1.0-0.16*fieldSlope) * (1.0-plow*(0.13+0.24*crust));
   float substrate = max(step(0.001,fieldFrost),alpine);
   diffuseColor.rgb = mix(mix(diffuseColor.rgb,bare,substrate*(1.0-rockBlend*0.86)),snow,pack);
 }
 diffuseColor.rgb *= 1.0 - fieldGroveCover * (1.0 - smoothstep(0.4, 0.65, fieldSlope)) * 0.32;
 float fieldHeightWidth = fwidth(fieldHeight);
 if (fieldHeight < 1.4) {
+  float bankPebble=fieldGrainAt(fieldPosition*2.65,vec2(0.0,2.65));
+  float silt=(1.0-smoothstep(0.08,0.75,fieldHeight+(fieldVariation-0.5)*0.89+(bankPebble-0.5)*0.23));
+  diffuseColor.rgb=mix(diffuseColor.rgb,mix(fieldSoil,fieldRock,bankPebble)*(0.63+bankPebble*0.54),silt*0.8);
   float shoreWet = (1.0 - smoothstep(0.04, 0.85 + fieldVariation * 0.5, fieldHeight)) * step(-0.4, fieldHeight);
   diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * sampledDiffuseColor.rgb * 0.55, shoreWet * 0.7);
   float foamWidth = min(0.035, max(fieldHeightWidth * 1.5, 0.004) * (1.0 + fieldVariationAt(fieldPosition * 6.0 + vec2(2.9, 7.3), vec2(0.0, 6.0))));

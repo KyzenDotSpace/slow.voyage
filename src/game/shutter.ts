@@ -70,11 +70,15 @@ export function expose(texture: string, uv: string, depth: string) {
     point /= point.w;
     vec3 local = (subjectFrame * point).xyz;
     vec4 last = previousClip * point;
-    if (last.w > 0.0 && any(greaterThan(abs(local),subjectBounds))) {
+    vec3 beyond = abs(local) - subjectBounds;
+    float outside = smoothstep(-0.12,0.08,max(max(beyond.x,beyond.y),beyond.z));
+    float pavement = 1.0 - smoothstep(0.018,0.11,local.y);
+    float moving = max(pavement,outside);
+    if (last.w > 0.0 && moving > 0.01) {
       vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
       float travel = length(flow);
       if (travel > 0.00055 && travel < 0.16) {
-        vec2 stride = flow * min(1.0,rushReach/travel) / 7.0;
+        vec2 stride = flow * min(1.0,rushReach/travel) * moving / 7.0;
         float jitter = grain(gl_FragCoord.xy);
         for(int i=0;i<7;i++) color += texture2D(${texture},${uv}+stride*(float(i)+jitter-3.5)).rgb;
         color *= 0.125;

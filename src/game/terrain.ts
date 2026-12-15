@@ -323,6 +323,7 @@ export class Terrain {
     this.bladeMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.windTime = this.windTime
       shader.uniforms.groveWind = this.foliage.wind
+      shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
       shader.uniforms.grassDead = this.grassDead
       shader.uniforms.fieldDryGrass = this.grassMaterial.fieldUniforms.fieldDryGrass
       shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness

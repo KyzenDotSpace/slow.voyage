@@ -2100,6 +2100,7 @@ export class RoadEngine {
   }
   mirrorScene() {
     const mirror = this.mirror
+    this.water.reflect(null)
     if (!mirror || this.software || this.settings.quality === 'low') return
     const unlit = (group: THREE.Object3D) =>
       group.children.filter((part) => !(part instanceof THREE.Light))
@@ -2111,6 +2112,7 @@ export class RoadEngine {
     const centre = this.mirrorCentre.copy(this.car.group.position)
     centre.z += originAlong()
     mirror.update(this.renderer, this.scene, centre, hidden, this.ultra ? 1 : 2)
+    if (mirror.ready) this.water.reflect(mirror.texture)
     if (mirror.ready && !this.mirrored) {
       this.mirrored = true
       this.reflect(this.car.group, this.scene.environment)

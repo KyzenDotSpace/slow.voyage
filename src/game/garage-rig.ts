@@ -287,7 +287,7 @@ export function shadeTexture() {
   if (context) {
     const fade = context.createRadialGradient(32, 32, 6, 32, 32, 32)
     fade.addColorStop(0, '#ffffff')
-    fade.addColorStop(0.55, '#757575')
+    fade.addColorStop(0.55, '#aaaaaa')
     fade.addColorStop(1, '#000000')
     context.fillStyle = fade
     context.fillRect(0, 0, 64, 64)

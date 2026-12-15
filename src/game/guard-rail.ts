@@ -20,7 +20,7 @@ export const railProfile: readonly (readonly [height: number, offset: number])[]
 ]
 
 export const railLook = {
-  color: '#a2a6a8',
+  color: '#948d80',
   metalness: 0.73,
   roughness: 0.58,
   reflection: 0.6,
