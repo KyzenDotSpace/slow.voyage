@@ -7,7 +7,7 @@ import { groundSurface } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
 import { type BikeId, defaultBike } from './motorcycles'
 import { openSurface } from './open-grid'
-import { type RoadWidth, roadCoordinates, roadLayout, roadways } from './road'
+import { type RoadSample, type RoadWidth, roadCoordinates, roadLayout, roadways } from './road'
 import { potholeDepth, type RoadWear } from './road-condition'
 import { RoadFilm } from './road-film'
 import type { Exhaust, RimFinish, WheelStyle } from './styling'
@@ -231,8 +231,24 @@ export class World {
   natural(position: number, s: number) {
     return this.ground(position, s, false)
   }
-  private ground(position: number, s: number, padded: boolean) {
-    const center = this.road(s)
+  heightRow(s: number, center = this.road(s)) {
+    const seed = this.shapeSeed
+    const profile = landscapeProfiles[this.settings.landscape]
+    const row = {
+      center,
+      datum: terrainField(center.x, s, seed),
+      coast: roadCurve(s, 2600, seed + 1029).value,
+      easing: passEasing(s, profile.passSpacing, seed, smoothStep),
+    }
+    return (x: number) => this.ground(x, s, true, row)
+  }
+  private ground(
+    position: number,
+    s: number,
+    padded: boolean,
+    row?: { center: RoadSample; datum: number; coast: number; easing: number },
+  ) {
+    const center = row?.center ?? this.road(s)
     const x = position
     const offset = x - center.x
     const { halfWidth, widening } = this.roadway
@@ -245,8 +261,8 @@ export class World {
     if (distance <= halfWidth + roadLayout.verge) return level - roadLayout.surfaceRecess
     const profile = landscapeProfiles[this.settings.landscape]
     const seed = this.shapeSeed
-    const hills = terrainField(x, s, seed) - terrainField(center.x, s, seed)
-    const coastDirection = roadCurve(s, 2600, seed + 1029).value
+    const hills = terrainField(x, s, seed) - (row?.datum ?? terrainField(center.x, s, seed))
+    const coastDirection = row?.coast ?? roadCurve(s, 2600, seed + 1029).value
     const coastFactor =
       profile.coast === 'side'
         ? clamp(0.5 + coastDirection * Math.sign(d), 0, 1)
@@ -255,7 +271,7 @@ export class World {
           : 0
     const basin = 1 - smoothStep(clamp((distance - coastBasin.start) / coastBasin.fade, 0, 1))
     const coast = Math.min(110, Math.max(0, distance - halfWidth) * 0.26) * coastFactor * basin
-    const easing = passEasing(s, profile.passSpacing, seed, smoothStep)
+    const easing = row?.easing ?? passEasing(s, profile.passSpacing, seed, smoothStep)
     const shaped = terraced(hills * profile.relief * easing, profile.terrace, smoothStep) - coast
     const relief = profile.landform?.(shaped, x, s, d, seed) ?? shaped
     const cut = smoothStep(clamp((relief - 0.6) / 3, 0, 1))

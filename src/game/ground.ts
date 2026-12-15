@@ -77,22 +77,45 @@ export class GroundWriter {
     this.shore = new THREE.Color(world.settings.season === 'winter' ? '#dde3dc' : '#c5c1a3')
   }
 
-  vertex(x: number, s: number, road: RoadSample, distance: number) {
+  private forward: number[] = []
+  private backward: number[] = []
+  private forwardAt = Number.NaN
+  private columns?: readonly number[]
+
+  row(s: number, road: RoadSample, columns: readonly number[], offsets?: readonly number[]) {
+    const span = this.span
+    const ahead = this.world.heightRow(s + span)
+    const height = this.world.heightRow(s, road)
+    const previous = this.forward
+    this.forward = this.backward
+    this.backward = previous
+    if (this.columns !== columns || this.forwardAt !== s - span) {
+      const behind = this.world.heightRow(s - span)
+      for (const [i, x] of columns.entries()) this.backward[i] = behind(x)
+    }
+    for (const [i, x] of columns.entries()) this.forward[i] = ahead(x)
+    this.forwardAt = s + span
+    this.columns = columns
+    let edge = Number.NaN
+    let right = 0
+    for (const [i, x] of columns.entries()) {
+      const left = edge === x - span ? right : height(x - span)
+      edge = x + span
+      right = height(edge)
+      const rise = (this.forward[i] ?? 0) - (this.backward[i] ?? 0)
+      this.normal.set(-(right - left) / (2 * span), 1, rise / (2 * span)).normalize()
+      this.vertex(x, s, road, offsets?.[i] ?? x - road.x, height(x))
+    }
+  }
+
+  private vertex(x: number, s: number, road: RoadSample, distance: number, elevation: number) {
     const world = this.world
     const settings = world.settings
     const profile = landscapeProfiles[settings.landscape]
-    const elevation = world.height(x, s)
     this.positions.push(x, elevation, this.anchor - s)
-    const span = this.span
     const normal = this.normal
-      .set(
-        -(world.height(x + span, s) - world.height(x - span, s)) / (span * 2),
-        1,
-        (world.height(x, s + span) - world.height(x, s - span)) / (span * 2),
-      )
-      .normalize()
     this.normals.push(normal.x, normal.y, normal.z)
-    const frame = Math.abs(distance) < 20 ? roadCoordinates(world, x, s) : null
+    const frame = Math.abs(distance) < 20 ? roadCoordinates(world, x, s, road) : null
     this.roadDistances.push(Math.abs(frame?.distance ?? distance) - world.roadway.halfWidth)
     this.bankHeights.push(elevation - (frame?.road.y ?? road.y))
     this.uv.push(x / 7, s / 7 - Math.floor(this.anchor / 7))
@@ -170,10 +193,14 @@ export function* groundRows(
     if (row && row % batch === 0) yield
     const s = start + (row * groundLayout.tileLength) / rows
     const road = world.road(s)
-    for (let col = 0; col < columns; col++) {
-      const distance = offsets[col] ?? 0
-      writer.vertex(road.x + distance, s, road, distance)
-      if (row < rows && col < columns - 1) {
+    writer.row(
+      s,
+      road,
+      offsets.map((distance) => road.x + distance),
+      offsets,
+    )
+    if (row < rows) {
+      for (let col = 0; col < columns - 1; col++) {
         const n = row * columns + col
         indices.push(n, n + 1, n + columns, n + 1, n + columns + 1, n + columns)
       }

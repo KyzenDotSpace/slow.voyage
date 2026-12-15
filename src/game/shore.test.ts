@@ -229,7 +229,7 @@ test('ground normals are measured across the span of the mesh they shade', () =>
   const ripple = {
     settings: { ...defaults, landscape: 'desert' as const },
     roadway: roadways[defaults.roadWidth],
-    height: (x: number) => Math.sin(x * 9) * 0.05,
+    heightRow: () => (x: number) => Math.sin(x * 9) * 0.05,
   }
   const road = { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
   const tilt = (span: number) => {
@@ -240,7 +240,7 @@ test('ground normals are measured across the span of the mesh they shade', () =>
       0,
     )
     writer.span = span
-    writer.vertex((Math.PI * 114) / 9, 0, road, 40)
+    writer.row(0, road, [(Math.PI * 114) / 9])
     const normal = writer.geometry([]).getAttribute('normal')
     return Math.abs(normal.getX(0))
   }

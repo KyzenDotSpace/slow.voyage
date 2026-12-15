@@ -47,6 +47,7 @@ export function* openGeometry(
   const indices: number[] = []
   const banks: (number[] | null)[] = []
   const line = cells + 1
+  const columns = Array.from({ length: line }, (_, i) => left + i * step)
   for (let row = 0; row <= cells; row++) {
     if (row && row % batch === 0) yield
     const s = near + row * step
@@ -54,9 +55,9 @@ export function* openGeometry(
     const crossing =
       left - road.x < groundLayout.reach && left + size - road.x > -groundLayout.reach
     banks.push(crossing ? corridorEdges.map((edge) => world.height(road.x + edge, s)) : null)
+    writer.row(s, road, columns)
     for (let column = 0; column <= cells; column++) {
       const x = left + column * step
-      writer.vertex(x, s, road, x - road.x)
       offsets.push(x - road.x)
       if (row < cells && column < cells) {
         const n = row * line + column
