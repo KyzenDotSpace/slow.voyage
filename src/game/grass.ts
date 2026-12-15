@@ -42,6 +42,7 @@ outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunli
 #include <opaque_fragment>`
 
 export const grassVertexHead = `uniform float windTime;
+uniform vec2 groveWind;
 varying vec3 fieldGrassField;
 varying float fieldGrassVariation;
 varying vec3 fieldGrassNormal;
@@ -72,7 +73,8 @@ grassLush = clamp(grassPatch(root.xz * 0.29, vec2(0.0, 0.29)) * 0.6 + grassPatch
 grassHeight = position.y * 2.0;
 transformed.y *= mix(${grassLook.rise.low.toFixed(2)}, ${grassLook.rise.high.toFixed(2)}, grassLush) * mix(0.82, 1.18, fract(fieldGrassVariation * 5.37));
 float wind = sin(root.x * 0.3 + root.z * 0.15 + originPhase(0.15) + windTime * 1.8);
-transformed.xz += vec2(wind, wind * 0.6) * position.y * position.y * 0.18;
+float flutter=sin(root.z*1.43+originPhase(1.43)+windTime*3.7+fieldGrassVariation*4.0);
+transformed.xz += vec2(wind + flutter*0.36, wind * 0.6) * position.y * position.y * 0.15 * groveWind.y;
 float grassDistance = length((viewMatrix * vec4(root, 1.0)).xyz);
 transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);`
 }

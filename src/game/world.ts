@@ -1,7 +1,7 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
 import type { EngineId } from './engine-catalog'
-import { roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
+import { drainage, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
 import { levelled } from './garages'
 import { groundSurface } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
@@ -9,6 +9,7 @@ import { type BikeId, defaultBike } from './motorcycles'
 import { openSurface } from './open-grid'
 import { type RoadWidth, roadCoordinates, roadLayout, roadways } from './road'
 import { potholeDepth, type RoadWear } from './road-condition'
+import { RoadFilm } from './road-film'
 import type { Exhaust, RimFinish, WheelStyle } from './styling'
 import type { SupercarModel } from './supercars'
 
@@ -148,6 +149,15 @@ export function shelved(height: number) {
   return above >= 1 ? height : fordDepth + fordShelf * Math.exp(above - 1)
 }
 export const coastBasin = { start: 700, fade: 600 }
+const erosion: Record<Landscape, number> = {
+  highlands: 49,
+  alpine: 72,
+  forest: 22,
+  desert: 0,
+  canyon: 0,
+  fjord: 53,
+  jungle: 28,
+}
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const damp = (a: number, b: number, rate: number, dt: number) =>
   a + (b - a) * (1 - Math.exp(-rate * dt))
@@ -169,7 +179,10 @@ export function random(seed: number) {
   }
 }
 export class World {
-  constructor(public settings: Settings) {}
+  film: RoadFilm
+  constructor(public settings: Settings) {
+    this.film = new RoadFilm(settings)
+  }
   get roadway() {
     return roadways[this.settings.roadWidth]
   }
@@ -247,7 +260,11 @@ export class World {
     const blend = smoothStep(
       clamp((distance - halfWidth - roadLayout.verge) / (13.2 - cut * 6.5), 0, 1),
     )
-    const natural = shelved(level - roadLayout.surfaceRecess + blend * relief)
+    const exposed =
+      smoothStep(clamp((distance - 98) / 220, 0, 1)) * smoothStep(clamp((relief - 12) / 115, 0, 1))
+    const incision = exposed * erosion[this.settings.landscape]
+    const eroded = incision > 0 ? incision * (drainage(x, s, seed) - 0.42) : 0
+    const natural = shelved(level - roadLayout.surfaceRecess + blend * (relief + eroded))
     return padded ? levelled(this, x, s, distance, natural) : natural
   }
 

@@ -1,5 +1,6 @@
 import { gravityShare } from './aero'
 import { surfaceGrip } from './grip'
+import { snowPack } from './snow'
 import type { ChassisPose, WheelState } from './suspension'
 import { type Drivetrain, type VehicleMetrics, vehicleMetrics, yawInertia } from './vehicles'
 import { clamp, type Settings } from './world'
@@ -42,8 +43,8 @@ export function crawlHold(wheel: Pick<WheelState, 'onRoad' | 'slopeX' | 'slopeS'
   )
 }
 
-function slidingGrip(settings: Pick<Settings, 'season' | 'weather'>) {
-  if (settings.season === 'winter') return lockedGrip.snow
+function slidingGrip(settings: Settings) {
+  if (snowPack(settings) > 0.15) return lockedGrip.snow
   return settings.weather === 'rain' || settings.weather === 'storm'
     ? lockedGrip.wet
     : lockedGrip.dry
@@ -182,6 +183,7 @@ export function solveTires(
   brake: number,
   handbrake: boolean,
   metrics: VehicleMetrics = vehicleMetrics[settings.vehicle],
+  residualGrip = 1,
 ): TireResult {
   const inverseMass = 1 / metrics.mass
   const inverseInertia = 1 / yawInertia(metrics)
@@ -199,6 +201,7 @@ export function solveTires(
     const planing = clamp(Math.abs(pose.speed) / standingWater.planing, 0, 1)
     const friction =
       surfaceGrip(settings, wheel.onRoad, wheel.sand) *
+      (wheel.onRoad ? residualGrip : 1) *
       (1 - standingWater.grip * wheel.puddle * planing)
     const capacity = wheel.contact ? friction * wheel.load * dt : 0
     capacities.push(capacity)

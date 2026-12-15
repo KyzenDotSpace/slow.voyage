@@ -1,3 +1,4 @@
+import { snowPack } from './snow'
 import { vehicleMetrics } from './vehicles'
 import type { Settings, Weather } from './world'
 
@@ -12,11 +13,18 @@ const weatherGrip: Record<Weather, number> = {
 export const groundGrip = { road: 1, grass: 0.64, sand: 0.5 }
 
 export function surfaceGrip(
-  settings: Pick<Settings, 'grip' | 'season' | 'weather' | 'vehicle'>,
+  settings: Pick<Settings, 'grip' | 'season' | 'weather' | 'vehicle' | 'landscape' | 'daylight'>,
   onRoad: boolean,
   sand = false,
 ) {
-  const condition = settings.season === 'winter' ? 0.58 : weatherGrip[settings.weather]
+  const pack = snowPack(settings)
+  const condition =
+    pack > 0
+      ? Math.min(
+          weatherGrip[settings.weather],
+          1 - Math.min(1, pack / 0.4) * 0.42 - (settings.weather === 'storm' ? 0.14 * pack : 0),
+        )
+      : weatherGrip[settings.weather]
   const metrics = vehicleMetrics[settings.vehicle]
   return (
     settings.grip *

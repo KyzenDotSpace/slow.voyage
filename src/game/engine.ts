@@ -19,7 +19,7 @@ import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { CinematicPipeline } from './cinema'
 import { coachworkFor, dressVehicle } from './coachwork'
-import { contactPatch, contactShade } from './contact-shadow'
+import { contactPatch, contactShade, layShade, restingShade } from './contact-shadow'
 import {
   automaticTarget,
   mergeManualInput,
@@ -31,7 +31,6 @@ import {
 } from './controls'
 import { crossfadeTiming, SceneCrossfade } from './crossfade'
 import { effectsLevel, RoadEffects } from './effects'
-import { fitCar } from './engines'
 import { developOnFilm, undevelop } from './film'
 import { Frontier } from './frontier'
 import { type ControllerLook, type ControllerStatus, GamepadControls } from './gamepad'
@@ -91,11 +90,11 @@ import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
-import { puddleLevel } from './road-condition'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky } from './sky'
 import { skyline } from './skyline'
+import { snowPack } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { keepBumpsFinite } from './steady-bump'
@@ -212,6 +211,12 @@ export class RoadEngine {
   life: Life | null = null
   cast: Cast | null = null
   contact = contactShadow()
+  wheelShade = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    this.contact.material.clone(),
+    4,
+  )
+  wheelMatrix = new THREE.Matrix4()
   effects: RoadEffects | null = null
   lamps: Lamps
   lampLevel = 0
@@ -641,6 +646,10 @@ export class RoadEngine {
     if (budget.software || !dressVehicle(this.car, this.settings, dressed, this.bodyMissing))
       this.workshop.dressed(this.car)
     tintPaint(this.car.body.color, this.settings.color)
+    this.wheelShade.material.opacity = 0.84
+    this.wheelShade.frustumCulled = false
+    this.wheelShade.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    this.contact.add(this.wheelShade)
     this.scene.add(this.car.group, this.contact, this.bayFill)
     this.canvas.dataset.vehicleShown = this.settings.vehicle
     this.canvas.dataset.bodyShown = bodyFor(this.settings)?.id ?? ''
@@ -1116,6 +1125,8 @@ export class RoadEngine {
     this.cast?.expect(castKinds(settings))
     this.settings = { ...settings }
     this.world.settings = this.settings
+    if (roadChange || groundChange) this.world.film.reset(this.settings)
+    else this.world.film.advance(this.settings, 0)
     if (roadChange) this.minimap.found.clear()
     if (roadChange || groundChange || vehicleChange) this.skids.clear()
     if (roadChange) this.workshop.refresh()
@@ -1397,10 +1408,13 @@ export class RoadEngine {
       )
       .multiplyScalar(bounceLevel(profile))
     this.renderer.toneMappingExposure = profile.exposure
-    this.terrain.roadWetness.value = profile.wet ? 1 : 0
+    const snow = snowPack(this.settings)
+    this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
+    this.terrain.roadSurface.uniforms.roadSnow.value = snow
+    this.terrain.roadWetness.value = this.world.film.wetness
     this.terrain.roadSurface.setCondition(
       this.settings.roadWear,
-      profile.wet ? puddleLevel(this.settings.weather) : 2,
+      this.world.film.level,
       profile.wet,
       fieldTone(this.settings, 'soil', '#7d6a4f', '#b9bcb8'),
       this.skyTone.set(profile.horizon).multiplyScalar(clamp(profile.ambient / 2.6, 0.12, 1) * 0.9),
@@ -1420,6 +1434,12 @@ export class RoadEngine {
   }
   advanceSky(dt: number) {
     this.dayClock += dt
+    const film = this.world.film
+    if (!this.wetRoad && film.wetness > 0) {
+      film.advance(this.settings, dt)
+      this.terrain.roadWetness.value = film.wetness
+      this.terrain.roadSurface.uniforms.roadPuddleLevel.value = film.level
+    }
     if (
       this.settings.daylight === 'cycle' &&
       this.dayClock - this.lightingAt >= lightingPace.step
@@ -1447,7 +1467,7 @@ export class RoadEngine {
     const active = this.started && !this.paused && !this.photo
     for (const [index, wheel] of p.suspension.wheels.entries()) {
       const surface =
-        this.settings.season === 'winter'
+        this.terrain.roadSurface.uniforms.roadSnow.value > 0.15
           ? 'snow'
           : wheel.onRoad
             ? 'asphalt'
@@ -1459,7 +1479,8 @@ export class RoadEngine {
                     this.world.roadway.halfWidth + roadLayout.verge
                   ? 'dirt'
                   : 'grass'
-      const alpha = active && !p.wading ? impression(wheel, surface, speed, this.wetRoad) : 0
+      const alpha =
+        active && !p.wading ? impression(wheel, surface, speed, this.world.film.wetness > 0.32) : 0
       const tire = p.suspension.body?.tyres[wheel.front ? 0 : 1] ?? p.suspension.tire
       this.skids.trace(
         index,
@@ -1758,6 +1779,30 @@ export class RoadEngine {
     const outline = this.contact.geometry.getAttribute('position')
     const patch = contactPatch(this.world, p, footprint, outline.array as Float32Array)
     this.contact.position.z = -p.s
+    let count = 0
+    for (const wheel of p.suspension.wheels) {
+      if (!wheel.contact || wheel.load <= 0) continue
+      const tire = p.suspension.body?.tyres[wheel.front ? 0 : 1]
+      const width = tire?.width ?? p.suspension.tire.width
+      const radius = tire?.radius ?? p.suspension.metrics.wheelRadius
+      layShade(
+        this.wheelMatrix,
+        {
+          x: wheel.x,
+          s: wheel.s,
+          y: wheel.ground - restingShade.lift + 0.012,
+          slopeX: wheel.slopeX,
+          slopeS: wheel.slopeS,
+          yaw: p.yaw + wheel.steering,
+        },
+        width * 2.35,
+        radius * 1.85,
+        p.s,
+      )
+      this.wheelShade.setMatrixAt(count++, this.wheelMatrix)
+    }
+    this.wheelShade.count = count
+    this.wheelShade.instanceMatrix.needsUpdate = true
     outline.needsUpdate = true
     this.contact.material.opacity =
       (contactShade.opacity * patch.strength * grounded) / Math.max(1, p.suspension.wheels.length)
@@ -2039,10 +2084,23 @@ export class RoadEngine {
         air.hazeColor.copy(this.scene.fog.color)
         air.scatter.fromArray(scatterFor(this.scene.fog.density))
       }
-      const pace = Math.abs(this.physics.speed) / fitCar(this.settings).metrics.maxSpeed
+      const footprint = bodyFootprint(this.settings)
+      pipeline.shutter.track(
+        this.car.group,
+        originAlong(),
+        footprint.halfWidth + 0.12,
+        footprint.front + 0.42,
+        footprint.rear + 0.42,
+        this.settings.vehicle === 'bus' ? 3 : 2,
+        this.physics.suspension,
+      )
       pipeline.rush =
-        this.started && this.view.motion
-          ? clamp(this.view.rush * 0.85 + clamp((pace - 0.8) / 0.4, 0, 1) * 0.4, 0, 1)
+        this.started &&
+        this.view.motion &&
+        !this.photo &&
+        !this.paused &&
+        !this.workshop.session.active
+          ? clamp(0.009 / Math.max(0.008, this.framePace), 0.12, 0.7)
           : 0
       pipeline.lensRain =
         this.wetRoad && this.view.motion
@@ -2102,6 +2160,9 @@ export class RoadEngine {
     this.wake?.dispose()
     this.skids.dispose()
     this.contact.geometry.dispose()
+    this.wheelShade.geometry.dispose()
+    this.wheelShade.material.dispose()
+    this.wheelShade.dispose()
     this.contact.material.map?.dispose()
     this.contact.material.dispose()
     for (const light of this.headlights) light.dispose()

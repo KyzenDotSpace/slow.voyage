@@ -251,7 +251,7 @@ describe('body geometry', () => {
     expect(bodyMetrics(vehicleMetrics.supercar, formula).suspensionTravel).toBeCloseTo(0.032, 3)
   })
 
-  test('a body brings its own wheelbase, track, wheel size and travel and nothing else', () => {
+  test('a body supplies its own mass, wheelbase, track, wheel size and travel', () => {
     const settings = car('Ferrari F8 Tributo')
     const body = bodyFor(settings)
     if (!body) throw new Error('no body')
@@ -260,7 +260,8 @@ describe('body geometry', () => {
     expect(fitted.wheelbase).toBeCloseTo(2.65, 3)
     expect(fitted.trackWidth).toBeCloseTo((1.677 + 1.646) / 2, 3)
     expect(fitted.wheelRadius).toBeCloseTo((0.33975 + 0.3455) / 2, 4)
-    const plain = { wheelbase: 0, trackWidth: 0, wheelRadius: 0, suspensionTravel: 0 }
+    expect(fitted.mass).toBe(body.mass)
+    const plain = { wheelbase: 0, trackWidth: 0, wheelRadius: 0, suspensionTravel: 0, mass: 0 }
     expect({ ...fitted, ...plain }).toEqual({ ...stock, ...plain })
     expect(bodyMetrics(stock, null)).toBe(stock)
   })
@@ -357,7 +358,7 @@ describe('body geometry', () => {
     expect(suspension.wheels.length).toBe(4)
     for (const wheel of suspension.wheels) {
       expect(Math.abs(wheel.localS)).toBeCloseTo(body.wheelbase / 2, 5)
-      expect(Math.abs(wheel.localX)).toBeCloseTo((body.track[0] + body.track[1]) / 4, 5)
+      expect(Math.abs(wheel.localX)).toBeCloseTo(body.track[wheel.front ? 0 : 1] / 2, 5)
     }
     suspension.configure('pickup')
     expect(suspension.body).toBeNull()

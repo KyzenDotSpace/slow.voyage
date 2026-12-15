@@ -6,6 +6,7 @@ import { worldZ } from './origin'
 import { type EffectsLevel, Particles, particleKind } from './particles'
 import type { CarPhysics } from './physics'
 import { roadCoordinates, roadLayout } from './road'
+import { snowPack } from './snow'
 import type { WheelState } from './suspension'
 import type { Settings, World } from './world'
 
@@ -171,7 +172,7 @@ export class RoadEffects {
   }
 
   setScene(settings: Settings, wet: boolean) {
-    const winter = settings.season === 'winter'
+    const winter = snowPack(settings) > 0.15
     const landscape = landscapeProfiles[settings.landscape]
     this.wet = wet
     this.snowy = winter

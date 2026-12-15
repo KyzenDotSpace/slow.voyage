@@ -1,6 +1,7 @@
 import { aero, downforce } from './aero'
 import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
 import { moundAt, type Trunk } from './collision'
+import { fitEngine } from './engines'
 import { roadCoordinates } from './road'
 import { puddleDepth } from './road-condition'
 import { type TireDimensions, tireDimensions } from './tire-dimensions'
@@ -83,14 +84,17 @@ export class Suspension {
   configure(vehicle: Vehicle, body: CarBody | null = null) {
     this.vehicle = vehicle
     this.body = body
-    this.metrics = bodyMetrics(vehicleMetrics[vehicle], body)
+    this.metrics =
+      vehicle === 'motorcycle'
+        ? fitEngine(vehicle, 'stock', null, 'classic', this.world.settings.bike).metrics
+        : bodyMetrics(vehicleMetrics[vehicle], body)
     this.tire = bodyTire(vehicle, body)
     const metrics = this.metrics
     this.wheels = []
     for (const localS of [-metrics.wheelbase * 0.5, metrics.wheelbase * 0.5])
       for (const side of metrics.trackWidth ? [-1, 1] : [0])
         this.wheels.push({
-          localX: side * metrics.trackWidth * 0.5,
+          localX: side * (body?.track[localS > 0 ? 0 : 1] ?? metrics.trackWidth) * 0.5,
           localS,
           front: localS > 0,
           x: 0,
@@ -153,9 +157,12 @@ export class Suspension {
     const backX = sy * cp,
       backY = -sp,
       backZ = cy * cp
-    const hub = metrics.wheelRadius - tire.tube
-    const halfWidth = tire.width / 2
     for (const wheel of this.wheels) {
+      const fitted = this.body?.tyres[wheel.front ? 0 : 1]
+      const wheelRadius = fitted?.radius ?? metrics.wheelRadius
+      const tube = fitted ? (fitted.radius - fitted.rim) / 2 : tire.tube
+      const hub = wheelRadius - tube
+      const halfWidth = (fitted?.width ?? tire.width) / 2
       const side = Math.sign(wheel.localX)
       const steerSin = Math.sin(wheel.steering),
         steerCos = Math.cos(wheel.steering)
@@ -172,11 +179,11 @@ export class Suspension {
       let sample = 0
       for (const across of tireSupportWidths) {
         const axle = across * halfWidth - side * tire.inset
-        const radius = hub + tire.tube * Math.sqrt(1 - across * across)
+        const radius = hub + tube * Math.sqrt(1 - across * across)
         for (const angle of tireSupportAngles) {
           const forward = radius * Math.sin(angle)
           const localX = wheel.localX + axle * steerCos - forward * steerSin
-          const localY = metrics.wheelRadius - radius * Math.cos(angle)
+          const localY = wheelRadius - radius * Math.cos(angle)
           const localZ = -wheel.localS - axle * steerSin - forward * steerCos
           const baseX = pose.x + localX * rightX + localY * upX + localZ * backX
           const baseY = pose.y + localX * rightY + localY * upY + localZ * backY
@@ -233,15 +240,16 @@ export class Suspension {
       wheel.s = contactS
       wheel.onRoad = governing.onRoad
       wheel.sand = governing.sand
-      const { weather, season } = this.world.settings
+      const { weather } = this.world.settings
       wheel.puddle =
-        governing.onRoad && season !== 'winter' && (weather === 'rain' || weather === 'storm')
+        governing.onRoad && this.world.film.level < 1
           ? puddleDepth(
               weather,
               this.world.settings.seed,
               this.world.roadway,
               contactS,
               roadCoordinates(this.world, contactX, contactS).distance,
+              this.world.film.level,
             )
           : 0
       wheel.slopeX = governing.slopeX
@@ -409,7 +417,9 @@ export class Suspension {
           rightSpeed * Math.cos(wheel.steering) + forwardSpeed * Math.sin(wheel.steering)
       }
       if (!wheel.locked && !(handbrake && !wheel.front))
-        wheel.rotation -= ((wheel.rollingSpeed + wheel.spin) * dt) / metrics.wheelRadius
+        wheel.rotation -=
+          ((wheel.rollingSpeed + wheel.spin) * dt) /
+          (this.body?.tyres[wheel.front ? 0 : 1].radius ?? metrics.wheelRadius)
     }
   }
 }

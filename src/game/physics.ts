@@ -346,6 +346,9 @@ export class CarPhysics {
       this.brakeForce,
       handbrake,
       vehicle,
+      settings.weather === 'rain' || settings.weather === 'storm'
+        ? 1
+        : this.world.film.residualGrip,
     )
     const skidding = this.suspension.wheels.some((wheel) => wheel.skidding)
     const grounded = this.suspension.wheels.filter((wheel) => wheel.contact)

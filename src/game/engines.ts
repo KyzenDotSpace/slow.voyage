@@ -191,6 +191,7 @@ function fitBike(bike: BikeSpec): Fitted {
     engine: null,
     metrics: {
       ...stock,
+      mass: bike.mass + bikeTune.rider,
       acceleration,
       rollingResistance,
       drag,

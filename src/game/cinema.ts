@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { expose, Shutter, shutterUniforms } from './shutter'
 
 export const cinemaLook = {
   samples: 4,
@@ -16,7 +17,7 @@ export const cinemaLook = {
   contrast: 0.05,
   saturation: 1,
   vignette: 0.26,
-  rushReach: 0.05,
+  rushReach: 0.015,
 } as const
 
 export function brightFragment(sampler: string) {
@@ -92,6 +93,7 @@ export class CinematicPipeline {
   private dark = blank(0)
   private clear = blank(255)
   rush = 0
+  shutter = new Shutter()
   lensRain = 0
   lensTime = 0
   air = {
@@ -238,6 +240,7 @@ uniform float vignette;
 uniform float aspect;
 uniform float rush;
 uniform float rushReach;
+${shutterUniforms}
 uniform sampler2D depth;
 uniform mat4 unprojection;
 uniform mat4 cameraWorld;
@@ -284,16 +287,8 @@ void main() {
   vec4 scene = texture2D(source, sight);
   float solid = clamp(scene.a, 0.0, 1.0);
   vec3 color = scene.rgb;
-  if (rush > 0.002) {
-    vec2 toward = vec2(0.5, 0.44) - vUv;
-    float edge = smoothstep(0.16, 0.7, length(toward * vec2(aspect, 1.0)));
-    vec2 stride = toward * rush * rushReach * edge / 5.0;
-    float jitter = grain(gl_FragCoord.xy);
-    for (int index = 1; index <= 8; index++)
-      color += texture2D(source, sight + stride * (float(index) - jitter) * 0.625).rgb;
-    color /= 9.0;
-  }
   float depthValue = texture2D(depth, sight).x;
+  ${expose('source', 'sight', 'depthValue')}
   float mirror = clamp(scene.a - 1.0, 0.0, 1.0);
   if (mirror > 0.01 && depthValue < 1.0) {
     vec4 start = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
@@ -368,6 +363,12 @@ void main() {
       vignette: { value: cinemaLook.vignette },
       aspect: { value: 1 },
       rush: { value: 0 },
+      previousClip: { value: this.shutter.previousClip },
+      subjectFrame: { value: this.shutter.subjectFrame },
+      wheelFrame: { value: this.shutter.wheelFrame },
+      hubData: { value: this.shutter.hubData },
+      spin: { value: this.shutter.spin },
+      subjectBounds: { value: this.shutter.bounds },
       depth: { value: null },
       unprojection: { value: new THREE.Matrix4() },
       cameraWorld: { value: new THREE.Matrix4() },
@@ -506,7 +507,7 @@ void main() {
     this.bind(this.develop, 'glow', glow)
     this.bind(this.develop, 'shade', shade)
     if (develop.aspect) develop.aspect.value = this.scene.width / this.scene.height
-    if (develop.rush) develop.rush.value = this.rush
+    if (develop.rush) develop.rush.value = this.shutter.sample(camera, this.rush)
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
     develop.projection?.value.copy(camera.projectionMatrix)

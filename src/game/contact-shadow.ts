@@ -2,8 +2,8 @@ import type { Matrix4 } from 'three'
 import type { Footprint } from './collision'
 
 export const contactShade = {
-  opacity: 0.86,
-  margin: 1.25,
+  opacity: 0.61,
+  margin: 1.15,
   lift: 0.045,
   columns: 4,
   rows: 8,

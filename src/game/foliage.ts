@@ -494,6 +494,21 @@ export class Foliage {
   ready: Promise<void>
   private season: Season
   private disposed = false
+  wind = { value: new THREE.Vector2() }
+  private bend(shader: THREE.WebGLProgramParametersWithUniforms) {
+    shader.uniforms.groveWind = this.wind
+    shader.vertexShader = `uniform vec2 groveWind;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+#ifdef USE_INSTANCING
+float phase = dot(instanceMatrix[3].xz,vec2(0.21,0.13));
+float gust = sin(groveWind.x*1.12+phase)*0.53 + sin(groveWind.x*2.31+phase*1.42)*0.29;
+vec3 breeze=vec3(0.94,0.0,0.33)*(0.35+gust)*groveWind.y;
+float flex=clamp(position.y,0.0,1.0);
+transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(normalize(instanceMatrix[2].xyz),breeze))*0.012;
+#endif`,
+    )
+  }
   tile: number
   constructor(season: Season, coarse = false) {
     this.tile = coarse ? atlasTile.coarse : atlasTile.full
@@ -528,6 +543,7 @@ export class Foliage {
       roughness: 1,
     })
     this.treeMaterial.onBeforeCompile = (shader) => {
+      this.bend(shader)
       shader.uniforms.leafNormals = this.leafNormals
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
@@ -632,6 +648,7 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
       side: THREE.DoubleSide,
     })
     this.shadowMaterial.onBeforeCompile = (shader) => {
+      this.bend(shader)
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 cluster;')
         .replace(

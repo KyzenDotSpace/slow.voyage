@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { landscapeProfiles } from './landscapes'
 import type { Air } from './scenes/scene'
+import { snowPack } from './snow'
 import type { Daylight, Settings, Weather } from './world'
 
 export const sunOffset = { x: -90, z: -80 }
@@ -287,22 +288,26 @@ export function atmosphereProfile(
   clock = 0,
 ): AtmosphereProfile {
   const air = settings.landscape ? landscapeProfiles[settings.landscape].air : undefined
+  const season =
+    settings.landscape && snowPack({ ...settings, landscape: settings.landscape }) < 0.35
+      ? 'summer'
+      : settings.season
   if (settings.daylight !== 'cycle')
     return aired(
-      phaseProfile(settings.daylight, settings.weather, settings.season),
+      phaseProfile(settings.daylight, settings.weather, season),
       phaseAir(air, settings.daylight),
     )
   const stage = cycleStage(clock)
-  const from = phaseProfile(stage.from, settings.weather, settings.season)
+  const from = phaseProfile(stage.from, settings.weather, season)
   if (air?.low || air?.night) {
     const lit = aired(from, phaseAir(air, stage.from))
     if (!stage.blend) return lit
-    const next = phaseProfile(stage.to, settings.weather, settings.season)
+    const next = phaseProfile(stage.to, settings.weather, season)
     return mixProfiles(lit, aired(next, phaseAir(air, stage.to)), stage.blend)
   }
   return aired(
     stage.blend
-      ? mixProfiles(from, phaseProfile(stage.to, settings.weather, settings.season), stage.blend)
+      ? mixProfiles(from, phaseProfile(stage.to, settings.weather, season), stage.blend)
       : from,
     air,
   )

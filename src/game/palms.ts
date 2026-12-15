@@ -63,10 +63,20 @@ function leaf(
   }
 }
 
-function finish(positions: number[], colors: number[]) {
+function finish(positions: number[], colors: number[], trunk = 0) {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  const blades = new Float32Array((positions.length / 3) * 2)
+  for (let vertex = trunk; vertex < positions.length / 3; vertex++) {
+    const n = vertex - trunk
+    const corner = n % 6
+    const tip = corner === 2 || corner === 4 || corner === 5
+    blades[vertex * 2] = ((Math.floor(n / 12) % 7) + Number(tip)) / 7
+    blades[vertex * 2 + 1] =
+      corner === 0 || corner === 2 || corner === 5 ? (n % 12 < 6 ? -1 : 1) : 0
+  }
+  geometry.setAttribute('frond', new THREE.BufferAttribute(blades, 2))
   geometry.computeVertexNormals()
   return geometry
 }
@@ -133,7 +143,7 @@ export function palmGeometry(seed: number) {
       tone,
     )
   }
-  const geometry = finish(positions, colors)
+  const geometry = finish(positions, colors, outward.length)
   const normals = geometry.getAttribute('normal')
   for (const [index, facing] of outward.entries())
     normals.setXYZ(index, facing.x, facing.y, facing.z)
@@ -161,10 +171,36 @@ export function fernGeometry(seed: number) {
   return finish(positions, colors)
 }
 
-export function palmMaterial() {
-  return new THREE.MeshStandardMaterial({
+export function palmMaterial(wind: THREE.IUniform) {
+  const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     side: THREE.DoubleSide,
     roughness: 0.82,
   })
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.palmWind = wind
+    shader.vertexShader = `attribute vec2 frond;
+varying vec2 palmLeaf;
+uniform vec2 palmWind;
+${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+palmLeaf=frond;
+#ifdef USE_INSTANCING
+float gust=sin(1.5*palmWind.x+dot(instanceMatrix[3].xz,vec2(0.19,0.13))+position.x*0.65);
+transformed.y += frond.x*gust*palmWind.y*0.043;
+#endif`,
+    )
+    shader.fragmentShader = `varying vec2 palmLeaf;\n${shader.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+float spread=abs(palmLeaf.y);
+float rib=palmLeaf.x*28.0-spread*1.32+palmLeaf.y*0.37;
+float focus=1.0-smoothstep(0.2,0.85,fwidth(rib));
+float split=abs(fract(rib)-0.5);
+if (spread>0.065 && split<focus*spread*0.29) discard;
+diffuseColor.rgb*=1.0+focus*spread*(0.19*sin(rib*6.2832)-0.12);`,
+    )
+  }
+  return material
 }

@@ -225,7 +225,7 @@ export class Terrain {
   fallShade = { value: 1 }
   fallMaterial: THREE.MeshStandardMaterial
   fallWarmUp: THREE.Mesh
-  palmMaterial = palmMaterial()
+  palmMaterial: THREE.MeshStandardMaterial
   palms = [palmGeometry(1), palmGeometry(2), palmGeometry(3)]
   fern = fernGeometry(1)
   shadeMaterial: THREE.MeshBasicMaterial | null = null
@@ -296,6 +296,7 @@ export class Terrain {
     this.open.group.userData.label = 'open-ground'
     scene.add(this.open.group)
     this.foliage = new Foliage(world.settings.season, software)
+    this.palmMaterial = palmMaterial(this.foliage.wind)
     this.foliage.use(landscapeProfiles[world.settings.landscape].trees)
     this.tintFoliage(world.settings)
     this.boulders = software ? null : new Boulders(world.settings.landscape)
@@ -321,6 +322,7 @@ export class Terrain {
     })
     this.bladeMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.windTime = this.windTime
+      shader.uniforms.groveWind = this.foliage.wind
       shader.uniforms.grassDead = this.grassDead
       shader.uniforms.fieldDryGrass = this.grassMaterial.fieldUniforms.fieldDryGrass
       shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
@@ -685,7 +687,7 @@ export class Terrain {
       (tree) =>
         !waterfallClearing(falls, tree.x, tree.s) && !garageClearing(this.world, tree.x, tree.s),
     )
-    if (profile.palms && settings.season !== 'winter') {
+    if (profile.palms && (settings.season !== 'winter' || settings.landscape === 'jungle')) {
       const palmCount = low ? Math.round(profile.palms / 2) : profile.palms
       const fernCount = Math.round(palmCount * palmLayout.ferns)
       const pose = new THREE.Object3D()
@@ -889,6 +891,20 @@ export class Terrain {
   }
   update(s: number, time: number, cameraS: number, x = this.world.road(s).x) {
     this.windTime.value = time
+    const breeze = this.foliage.wind.value
+    const weather = this.world.settings.weather
+    const strength =
+      weather === 'storm'
+        ? 4.5
+        : weather === 'rain'
+          ? 2.2
+          : weather === 'overcast'
+            ? 1.4
+            : weather === 'fog'
+              ? 0.2
+              : 0.82
+    breeze.y = THREE.MathUtils.damp(breeze.y, strength, 0.9, Math.max(0, time - breeze.x))
+    breeze.x = time
     this.roadSurface.update(this.world.settings.seed, this.world.roadway, s)
     const light = this.quality === 'low'
     const ahead = this.software ? lightReach.softwareAhead : light ? lightReach.ahead : 14

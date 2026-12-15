@@ -13,6 +13,7 @@ import {
 import * as THREE from 'three'
 import { brightFragment, cinemaLook } from './cinema'
 import { reliefLevels } from './governor'
+import { expose, Shutter, shutterUniforms } from './shutter'
 
 export const ultraLook = {
   samples: 4,
@@ -89,6 +90,12 @@ class GlowEffect extends BloomEffect {
 
 class LensEffect extends Effect {
   rush = new THREE.Uniform(0)
+  previousClip = new THREE.Uniform(new THREE.Matrix4())
+  subjectFrame = new THREE.Uniform(new THREE.Matrix4())
+  wheelFrame = new THREE.Uniform(new THREE.Matrix4())
+  hubData = new THREE.Uniform(new THREE.Matrix4())
+  spin = new THREE.Uniform(new THREE.Vector4())
+  subjectBounds = new THREE.Uniform(new THREE.Vector3())
   lensRain = new THREE.Uniform(0)
   lensTime = new THREE.Uniform(0)
   unprojection = new THREE.Uniform(new THREE.Matrix4())
@@ -106,6 +113,7 @@ class LensEffect extends Effect {
       `
 uniform float rush;
 uniform float rushReach;
+${shutterUniforms}
 uniform float lensRain;
 uniform float lensTime;
 uniform mat4 unprojection;
@@ -153,15 +161,7 @@ void mainUv(inout vec2 uv) {
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   float solid = clamp(inputColor.a, 0.0, 1.0);
   vec3 color = inputColor.rgb;
-  if (rush > 0.002) {
-    vec2 toward = vec2(0.5, 0.44) - vUv;
-    float edge = smoothstep(0.16, 0.7, length(toward * vec2(aspect, 1.0)));
-    vec2 stride = toward * rush * rushReach * edge / 5.0;
-    float jitter = grain(gl_FragCoord.xy);
-    for (int index = 1; index <= 8; index++)
-      color += texture2D(inputBuffer, uv + stride * (float(index) - jitter) * 0.625).rgb;
-    color /= 9.0;
-  }
+  ${expose('inputBuffer', 'uv', 'depth')}
   float mirror = clamp(inputColor.a - 1.0, 0.0, 1.0);
   if (mirror > 0.01 && depth < 1.0) {
     vec4 start = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
@@ -212,6 +212,12 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     )
     for (const name of [
       'rush',
+      'previousClip',
+      'subjectFrame',
+      'wheelFrame',
+      'hubData',
+      'spin',
+      'subjectBounds',
       'lensRain',
       'lensTime',
       'unprojection',
@@ -270,6 +276,7 @@ export class UltraPipeline {
     depthTexture: new THREE.DepthTexture(1, 1),
   })
   rush = 0
+  shutter = new Shutter()
   lensRain = 0
   lensTime = 0
   air = {
@@ -359,7 +366,13 @@ export class UltraPipeline {
         source = this.shaded
       }
       const lens = this.lens
-      lens.rush.value = this.rush
+      lens.rush.value = this.shutter.sample(camera, this.rush)
+      lens.previousClip.value.copy(this.shutter.previousClip)
+      lens.subjectFrame.value.copy(this.shutter.subjectFrame)
+      lens.wheelFrame.value.copy(this.shutter.wheelFrame)
+      lens.hubData.value.copy(this.shutter.hubData)
+      lens.spin.value.copy(this.shutter.spin)
+      lens.subjectBounds.value.copy(this.shutter.bounds)
       lens.lensRain.value = this.lensRain
       lens.lensTime.value = this.lensTime
       lens.unprojection.value.copy(camera.projectionMatrixInverse)

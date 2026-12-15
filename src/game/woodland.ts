@@ -103,7 +103,9 @@ export function woodlandTrees(
       const choice = rng()
       const evergreen = woodland.evergreen
       const variant = choice < evergreen ? 4 : choice < evergreen + 0.15 ? 5 : rng() < 0.5 ? 0 : 1
-      const height = 7 + rng() * 6
+      const exposure =
+        profile.treeLine === null ? 1 : clamp((profile.treeLine - surface.height) / 80, 0.62, 1)
+      const height = (5.2 + rng() ** 0.86 * 8.7) * exposure * (0.86 + coverage * 0.19)
       const width =
         height *
         (variant === 4

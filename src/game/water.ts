@@ -229,11 +229,14 @@ void main() {
   float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
   vec3 bounce = reflect(-viewDirection, normal);
   vec3 skyline = mix(horizonColor, zenithColor, smoothstep(${waterOptics.low.toFixed(2)}, ${waterOptics.high.toFixed(2)}, bounce.y + ${waterOptics.waveLift.toFixed(2)}));
-  skyline = mix(skyline, skyColor, 0.25);
+  skyline = mix(skyline, skyColor, 0.36);
+  float shoreShade = (1.0-smoothstep(0.0,5.0,depth))*liquid;
+  skyline *= 1.0 - 0.27 * shoreShade - 0.14 * liquid * smoothstep(-0.35,0.45,swell.x);
   float fresnel = min(${waterOptics.sheen.toFixed(2)}, 0.02 + 0.98 * pow(1.0 - facing, 5.0));
   vec3 body = deepColor * (${waterBody.deep.toFixed(2)} + ${waterBody.deepFacing.toFixed(2)} * facing);
   vec3 clear = exp(-depth * vec3(${waterBody.absorption.map((value) => value.toFixed(2)).join(', ')})) * ${waterBody.clarity.toFixed(2)} * (1.0 - smoothstep(${(shoreMap.deepest / 2).toFixed(1)}, ${shoreMap.deepest.toFixed(1)}, depth)) * mix(1.0, 0.25, frozen);
   body = mix(body, bedColor, clear);
+  body *= mix(vec3(1.0),vec3(0.65,0.86,0.81),shoreShade);
   float film = smoothstep(0.0, ${waterBody.edge.toFixed(2)}, depth);
   fresnel *= mix(1.0, film, liquid);
   vec3 color = mix(body, skyline, fresnel * mix(1.0, 0.86, frozen));

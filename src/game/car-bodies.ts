@@ -204,6 +204,7 @@ export function bodyMetrics(stock: VehicleMetrics, body: CarBody | null): Vehicl
   if (!body) return stock
   return {
     ...stock,
+    mass: body.mass,
     wheelbase: body.wheelbase,
     trackWidth: (body.track[0] + body.track[1]) / 2,
     wheelRadius: (body.tyres[0].radius + body.tyres[1].radius) / 2,

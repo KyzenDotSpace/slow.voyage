@@ -271,8 +271,8 @@ export function puddleDepth(
   roadway: Roadway,
   s: number,
   distance: number,
+  level = puddleLevel(weather),
 ) {
-  const level = puddleLevel(weather)
   if (level > 1) return 0
   return band(roadConditionAt(seed, roadway, s, distance).water, level - 0.03, level + 0.05)
 }
