@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { loadPerson, solveLimb } from './garage-crew'
+import { steeringRatio } from './steering-wheel'
 import type { Settings } from './world'
 
 export class SeatedDriver {
@@ -12,6 +13,19 @@ export class SeatedDriver {
   private rest = new THREE.Quaternion()
   private glance = 0
   private fitted: THREE.Object3D | null = null
+  private arms: {
+    shoulder: THREE.Object3D
+    elbow: THREE.Object3D
+    wrist: THREE.Object3D
+    sign: number
+  }[] = []
+  private target = new THREE.Vector3()
+  private pole = new THREE.Vector3()
+  private hub = new THREE.Vector3()
+  private pivot: THREE.Object3D | null = null
+  private axis = new THREE.Vector3(0, 0.42, 1).normalize()
+  private columnAxis = new THREE.Vector3()
+  private gripAngle = Number.NaN
 
   private async prepare() {
     this.pending = true
@@ -52,6 +66,10 @@ export class SeatedDriver {
         new THREE.Vector3(sign * 0.115, 0.63, 0.65),
         new THREE.Vector3(sign * 0.1, 1, 0),
       )
+      const shoulder = body.getObjectByName(`UpperArm${side}`)
+      const elbow = body.getObjectByName(`LowerArm${side}`)
+      const wrist = body.getObjectByName(`Hand${side}`)
+      if (shoulder && elbow && wrist) this.arms.push({ shoulder, elbow, wrist, sign })
     }
     this.head = body.getObjectByName('Head') ?? null
     if (this.head) this.rest.copy(this.head.quaternion)
@@ -61,23 +79,26 @@ export class SeatedDriver {
   }
   private fit(group: THREE.Group, body: THREE.Object3D, column: THREE.Object3D) {
     group.updateWorldMatrix(true, true)
-    const hub = group.worldToLocal(column.getWorldPosition(new THREE.Vector3()))
+    const hub = group.worldToLocal(column.getWorldPosition(this.hub))
     body.position.set(hub.x, hub.y - 1.22, Math.max(0.175, hub.z + 0.39))
-    body.updateWorldMatrix(true, true)
-    for (const [side, sign] of [
-      ['L', 1],
-      ['R', -1],
-    ] as const) {
-      const shoulder = body.getObjectByName(`UpperArm${side}`)
-      const elbow = body.getObjectByName(`LowerArm${side}`)
-      const wrist = body.getObjectByName(`Hand${side}`)
-      if (!shoulder || !elbow || !wrist) continue
-      const target = group.localToWorld(
-        new THREE.Vector3(hub.x - sign * 0.159, hub.y + 0.038, hub.z + 0.087),
+    hub.z += 0.1216
+    this.columnAxis
+      .copy(this.axis)
+      .transformDirection(group.matrixWorld)
+      .transformDirection(column.matrixWorld.clone().invert())
+    let pivot = column.getObjectByName('RimPivot')
+    if (!pivot) {
+      const rim = column.children.find(
+        (part) => part instanceof THREE.Mesh && part.material.name === 'trim_black',
       )
-      const bend = new THREE.Vector3(-sign * 0.24, -1, 0).transformDirection(group.matrixWorld)
-      solveLimb(shoulder, elbow, wrist, target, bend, 1)
+      pivot = new THREE.Group()
+      pivot.name = 'RimPivot'
+      column.add(pivot)
+      pivot.position.copy(column.worldToLocal(group.localToWorld(this.target.copy(hub))))
+      if (rim) pivot.attach(rim)
     }
+    this.pivot = pivot
+    this.gripAngle = Number.NaN
     this.fitted = group
   }
   update(
@@ -102,6 +123,22 @@ export class SeatedDriver {
       group.add(body)
       this.fit(group, body, column)
     }
+    const turn = steering * steeringRatio
+    this.pivot?.quaternion.setFromAxisAngle(this.columnAxis, turn)
+    const grip = THREE.MathUtils.clamp(turn, -1.07, 1.07)
+    if (!Number.isFinite(this.gripAngle) || Math.abs(this.gripAngle - grip) > 0.001) {
+      this.gripAngle = grip
+      body.updateWorldMatrix(true, true)
+      for (const { shoulder, elbow, wrist, sign } of this.arms) {
+        this.target
+          .set(-sign * 0.156, 0.046, -0.019)
+          .applyAxisAngle(this.axis, grip)
+          .add(this.hub)
+        group.localToWorld(this.target)
+        this.pole.set(-sign * 0.24, -1, 0).transformDirection(group.matrixWorld)
+        solveLimb(shoulder, elbow, wrist, this.target, this.pole, 1)
+      }
+    }
     this.glance = THREE.MathUtils.damp(
       this.glance,
       THREE.MathUtils.clamp(steering * 2, -0.46, 0.46),
@@ -116,6 +153,7 @@ export class SeatedDriver {
   }
   detach() {
     this.fitted = null
+    this.pivot = null
     this.body?.removeFromParent()
   }
   dispose() {

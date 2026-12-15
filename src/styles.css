@@ -479,6 +479,7 @@ svg {
   display: flex;
   gap: 10px;
   font-size: 10px;
+  white-space: nowrap;
   background: #101b249c;
   border-radius: 5px;
   padding: 5px 9px;
@@ -1907,6 +1908,15 @@ input[type="range"] {
   }
   .telemetry {
     bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+}
+@media (pointer: coarse) {
+  .auto-button kbd {
+    display: none;
+  }
+  .minimap-caption {
+    letter-spacing: 0.6px;
+    font-size: 9px;
   }
 }
 @media (max-height: 520px) and (orientation: landscape) {

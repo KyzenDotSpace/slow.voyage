@@ -11,7 +11,7 @@ import {
   instrumentPalettes,
 } from './gauges'
 import { batchUntexturedMeshes } from './mesh-batch'
-import { createSteeringWheel } from './steering-wheel'
+import { createSteeringWheel, steeringRatio } from './steering-wheel'
 import { stitchLine, trimMaterial } from './trim'
 import { boxUv } from './trim-textures'
 
@@ -583,7 +583,6 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   group.traverse((object) => {
     if (object instanceof THREE.Mesh) object.receiveShadow = true
   })
-  const steeringRatio = 2.2
   for (const material of theme.materials)
     if (!materials.includes(material)) materials.push(material)
   return {

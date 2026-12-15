@@ -19,6 +19,7 @@ import { surfaceGrip } from './grip'
 import { HeadingHold, handsOff } from './heading-hold'
 import { NitroTank, nitroForce } from './nitro'
 import { engineProfiles, Gearbox } from './powertrain'
+import { roadPoint } from './road'
 import { stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
 import { Suspension, type WheelState } from './suspension'
@@ -133,14 +134,19 @@ export class CarPhysics {
       clamp(this.steeringControl.angle, -this.tireSteeringLimit, this.tireSteeringLimit) + this.trim
     )
   }
-  reset(s = this.s) {
+  get lane() {
+    return (this.world.settings.rightHandDrive ? -1 : 1) * this.world.roadway.lane
+  }
+  reset(s = this.s, offset = 0) {
     this.s = s
     this.driveForce = this.brakeForce = this.brakeHeat = 0
     this.spool = 0
     this.boosting = false
     this.nitro.reset()
     const road = this.world.road(s)
-    this.x = road.x
+    const position = roadPoint(road, s, offset)
+    this.x = position.x
+    this.s = position.s
     this.y = road.y
     this.yaw = road.yaw
     this.speed = this.yawRate = this.lateralSpeed = this.verticalSpeed = 0
@@ -186,15 +192,18 @@ export class CarPhysics {
     }
     return direction * limit
   }
-  autoInput(targetSpeed: number): Input {
+  autoInput(targetSpeed: number, offset = 0): Input {
     const requested = clamp(targetSpeed, -cruiseLimits.reverse, reachableSpeed(this.world.settings))
     const direction =
       Math.abs(this.speed) > 0.05 ? Math.sign(this.speed) : Math.sign(requested) || 1
-    const lookahead = direction * (13 + Math.abs(this.speed) * 0.8)
+    const lookahead =
+      direction * (offset ? 8 + Math.abs(this.speed) * 0.52 : 13 + Math.abs(this.speed) * 0.8)
     const target = this.world.road(this.s + lookahead)
-    const targetX = target.x - this.x
-    const targetRight = targetX * Math.cos(this.yaw) + lookahead * Math.sin(this.yaw)
-    const curvature = (-2 * targetRight) / (targetX * targetX + lookahead * lookahead)
+    const point = roadPoint(target, this.s + lookahead, offset)
+    const targetX = point.x - this.x
+    const targetS = point.s - this.s
+    const targetRight = targetX * Math.cos(this.yaw) + targetS * Math.sin(this.yaw)
+    const curvature = (-2 * targetRight) / (targetX * targetX + targetS * targetS)
     const metrics = fitCar(this.world.settings).metrics
     const steer =
       Math.atan(metrics.wheelbase * curvature) /

@@ -570,6 +570,7 @@ export class RoadEngine {
     this.settings = { ...settings }
     this.world = new World(this.settings)
     this.physics = new CarPhysics(this.world)
+    if (!settings.racingLine) this.physics.reset(this.physics.s, this.physics.lane)
     this.physics.wall = this.frontier.restart(this.physics.s)
     this.closure = new RoadClosure(this.world)
     this.scene.add(this.closure.group)
@@ -992,7 +993,7 @@ export class RoadEngine {
     this.skids.rebase(shift)
   }
   travelTo(s: number) {
-    this.physics.reset(s)
+    this.physics.reset(s, this.settings.racingLine ? 0 : this.physics.lane)
     this.physics.wall = this.frontier.restart(s)
     this.view.center()
     this.view.snap()
@@ -1077,7 +1078,7 @@ export class RoadEngine {
     this.neutral = false
     this.handover.cancel()
     this.mouse.reset()
-    this.physics.reset()
+    this.physics.reset(this.physics.s, this.settings.racingLine ? 0 : this.physics.lane)
     this.view.center()
     this.view.snap()
   }
@@ -1135,7 +1136,7 @@ export class RoadEngine {
     if (groundChange && !vehicleChange) this.workshop.matchVehicle()
     if (roadChange) {
       const speed = this.physics.speed
-      this.physics.reset()
+      this.physics.reset(this.physics.s, this.settings.racingLine ? 0 : this.physics.lane)
       this.physics.speed = speed
       this.physics.wall = this.frontier.restart(this.physics.s)
       this.closure.invalidate()
@@ -1750,7 +1751,7 @@ export class RoadEngine {
         held.roll = body.roll
         const automatic =
           this.started && this.assistance === 'full' && this.settings.cruiseSpeed > 0
-            ? this.pilot.drive(body, step)
+            ? this.pilot.drive(body, step, this.settings.racingLine ? 0 : body.lane)
             : this.physics.autoInput(
                 this.started
                   ? automaticTarget(
@@ -1760,6 +1761,7 @@ export class RoadEngine {
                       this.settings.engine,
                     )
                   : 10,
+                this.settings.racingLine ? 0 : body.lane,
               )
         const manual = this.manualInput()
         input = !this.started

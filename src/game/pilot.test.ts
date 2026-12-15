@@ -42,6 +42,32 @@ class Corner extends World {
 }
 
 describe('pilot', () => {
+  test.each([false, true])(
+    'lane following respects the chosen side through bends with right hand drive %s',
+    (rightHandDrive) => {
+      const settings: Settings = {
+        ...defaults,
+        rightHandDrive,
+        landscape: 'alpine',
+        vehicle: 'bus',
+        season: 'winter',
+        weather: 'storm',
+      }
+      const car = new CarPhysics(new World(settings))
+      const pilot = new Pilot(7)
+      car.reset(1200, car.lane)
+      let worst = 0
+      for (let i = 0; i < 40 / step; i++) {
+        const input = pilot.drive(car, step, car.lane)
+        car.update(step, input, settings)
+        const offset = roadCoordinates(car.world, car.x, car.s).distance
+        worst = Math.max(worst, Math.abs(offset - (rightHandDrive ? -2 : 2)))
+      }
+      expect(car.distance).toBeGreaterThan(400)
+      expect(worst).toBeLessThan(0.6)
+      expect(car.hits).toBe(0)
+    },
+  )
   test.each(vehicles)(
     '%s races the winding road far quicker than cruise and stays on it',
     (vehicle) => {

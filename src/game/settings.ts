@@ -106,6 +106,7 @@ export function decodeSettings(stored: unknown): Settings {
       }
     for (const key of [
       'onePedal',
+      'racingLine',
       'antilock',
       'brakeDistribution',
       'tractionControl',
