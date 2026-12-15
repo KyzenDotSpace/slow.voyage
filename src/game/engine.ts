@@ -1063,6 +1063,14 @@ export class RoadEngine {
       this.spill.penumbra = 0.8
       this.spill.distance = 9
       this.spill.intensity = garageLight.spot * level
+      const technician = this.workshop.session.crew.find((member) => member.tool === 'lamp')
+      if (technician?.ready) {
+        technician.toolTip(this.spill.position)
+        this.car.group.worldToLocal(this.spill.position)
+        this.spill.target.position.set(0, 0.14, (this.workshop.outlets[0]?.[2] ?? 2.17) - 0.52)
+        this.spill.angle = 0.88
+        this.spill.intensity = 1.8 * level
+      }
     }
     if (inside === this.bayLit) return
     this.bayLit = inside

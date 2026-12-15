@@ -735,21 +735,22 @@ export class Workshop {
     fitted.visible = true
     fitted.position.set(0, this.bayCar.clearance, this.bayCar.rear - exhaustLayout.inset)
     fitted.rotation.set(0, Math.PI, 0)
+    for (const child of fitted.children) if (child.name === 'outlet-socket') child.visible = false
     this.silencer.add(fitted)
     for (const [x, y, z] of this.outlets) {
       const start = new THREE.Vector3(
         Math.sign(x || 1) * 0.2,
         fitted.position.y - 0.02,
-        fitted.position.z + 0.365,
+        fitted.position.z + 0.05,
       )
       const end = new THREE.Vector3(x, y, z - 0.075)
       const path = new THREE.CubicBezierCurve3(
         start,
-        start.clone().add(new THREE.Vector3(0, 0, 0.07)),
-        end.clone().sub(new THREE.Vector3(0, 0, 0.13)),
+        start.clone().add(new THREE.Vector3(0, 0, 0.22)),
+        end.clone().sub(new THREE.Vector3(0, 0, 0.26)),
         end,
       )
-      const geometry = new THREE.TubeGeometry(path, 12, 0.034, 12, false)
+      const geometry = new THREE.TubeGeometry(path, 18, 0.039, 16, false)
       this.junctions.push(geometry)
       const pipe = new THREE.Mesh(geometry, this.session.props.steel)
       pipe.castShadow = true

@@ -212,7 +212,7 @@ export const workLayout = {
   aim: { car: 0.08, post: 0.12 },
 } as const
 
-export const exhaustLayout = { stand: 0.6, bolt: 0.24, inset: 0.59 } as const
+export const exhaustLayout = { stand: 0.6, inset: 0.59 } as const
 
 export const partLayout = {
   pieces: [
@@ -1573,13 +1573,16 @@ export class GarageSession {
       member.root.position.z + Math.cos(facing) * ahead,
     )
   }
-  private hands(member: CrewMember, centre: THREE.Vector3, radius: number) {
+  private hands(member: CrewMember, centre: THREE.Vector3, radius: number, flat = 0) {
     const facing = member.facing
     const sx = Math.cos(facing)
     const sz = -Math.sin(facing)
-    const wide = radius * 0.94
-    this.other.set(centre.x + sx * wide, centre.y, centre.z + sz * wide)
-    this.third.set(centre.x - sx * wide, centre.y, centre.z - sz * wide)
+    const wide = radius * (0.94 - flat * 0.33)
+    const x = centre.x + sz * flat * radius * 0.56
+    const z = centre.z - sx * flat * radius * 0.56
+    const y = centre.y + flat * 0.15
+    this.other.set(x + sx * wide, y, z + sz * wide)
+    this.third.set(x - sx * wide, y, z - sz * wide)
     member.grip(this.other, this.third)
   }
   private probe(from: THREE.Vector3, toward: THREE.Vector3, hit: SurfaceHit) {
@@ -2459,8 +2462,9 @@ export class GarageSession {
           this.arc(from, spentAt, ease(span(t, 0, 0.6)), ease(span(t, 0.35, 1)), place.position)
           place.yaw = turnToward(fromYaw, layYaw, ease(t))
           place.tilt = this.flat(index) * ease(span(t, 0.2, 0.85))
-          member.lean = 0.08 + 0.4 * Math.sin(t * Math.PI * 0.85)
-          this.hands(member, place.position, size.radius)
+          member.crouch = ease(span(t, 0, 0.55))
+          member.lean = 0.08 + 0.42 * ease(span(t, 0, 0.64))
+          this.hands(member, place.position, size.radius, Math.abs(Math.sin(place.tilt)))
         },
         end: () => {
           const props = this.wheelProps[wheel]
@@ -2477,7 +2481,7 @@ export class GarageSession {
           place.tilt = this.flat(index)
           this.wheelCarrier[wheel] = null
           member.grip(null, null)
-          member.lean = 0.1
+          member.lean = 0.5
         },
       },
       {
@@ -2500,8 +2504,9 @@ export class GarageSession {
             ease(span(t, 0.4, 0.9)),
           )
           place.tilt = this.flat(index) * (1 - ease(span(t, 0.35, 0.8)))
-          member.lean = 0.1 + 0.3 * Math.sin(t * Math.PI) - 0.02 * t
-          this.hands(member, place.position, size.radius)
+          member.crouch = 1 - ease(span(t, 0.22, 0.87))
+          member.lean = 0.08 + 0.42 * member.crouch
+          this.hands(member, place.position, size.radius, Math.abs(Math.sin(place.tilt)))
         },
       },
       {
@@ -2908,8 +2913,8 @@ export class GarageSession {
             },
             run: () => {
               this.place(
-                mount.u + (burst - 1) * 0.06,
-                mount.v + exhaustLayout.bolt,
+                mount.u + (burst === 1 ? 1 : -1) * 0.166,
+                tail + exhaustLayout.inset,
                 mountHeight() - 0.02,
                 to,
               )
@@ -3046,7 +3051,7 @@ export class GarageSession {
         until: () => !fitter.walking,
       },
       {
-        time: 1.65,
+        time: 1.24,
         begin: () => {
           from.copy(fresh.position)
           fromYaw = fresh.rotation.y
@@ -3072,6 +3077,19 @@ export class GarageSession {
           this.partCarrier[1] = null
         },
       },
+      {
+        time: 0.41,
+        run: (t) => {
+          fresh.position.copy(mountAt(0, ease(t)))
+          hold(fitter, fresh)
+          fitter.look(fresh.position)
+        },
+        end: () => {
+          fitter.grip(null, null)
+          fresh.visible = false
+          this.hooks.exhaustFitted(exhaust)
+        },
+      },
       ...bolts(-1),
       {
         time: 0.3,
@@ -3079,13 +3097,10 @@ export class GarageSession {
           fitter.look(null)
         },
         run: (t) => {
-          fresh.position.copy(mountAt(0, ease(t)))
           fitter.kneel = stoop() * (1 - ease(t))
           fitter.lean = 0.25 * (1 - ease(t))
         },
         end: () => {
-          fresh.visible = false
-          this.hooks.exhaustFitted(exhaust)
           fitter.kneel = 0
           fitter.lean = 0
           this.touches[lead] = []

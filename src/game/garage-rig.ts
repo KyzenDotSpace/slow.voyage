@@ -394,6 +394,9 @@ export class GarageProps {
         strap.rotation.z = Math.PI / 2
         strap.position.x = side * 0.166
         part.add(strap)
+        const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.023, 6), this.steel)
+        stud.position.set(side * 0.166, -0.11, 0)
+        part.add(stud)
         const pipe = new THREE.Mesh(
           new THREE.CylinderGeometry(
             fresh ? 0.05 : 0.036,
@@ -418,7 +421,10 @@ export class GarageProps {
         )
         bore.rotation.y = Math.PI
         bore.position.set(side * 0.2, -0.02, -0.356)
-        part.add(pipe, joint, bore)
+        const socket = new THREE.Group()
+        socket.name = 'outlet-socket'
+        socket.add(pipe, joint, bore)
+        part.add(socket)
       }
       const inlet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 10), skin)
       inlet.rotation.x = Math.PI / 2
