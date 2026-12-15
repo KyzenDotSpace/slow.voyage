@@ -120,11 +120,12 @@ void main() {
   float across = abs(wakeShape.x - 0.5) * 2.0;
   float churn = texture2D(fieldNoiseMap, vec2(along * 0.13 - wakeTime * 0.21 + wakeShape.x * 0.09, rise * 0.06 + wakeShape.x * 0.11)).r * 0.6
     + texture2D(fieldNoiseMap, vec2(along * 0.37 - wakeTime * 0.47 + 0.4 - wakeShape.x * 0.23, rise * 0.17 - wakeTime * 0.05)).r * 0.4;
-  float fade = smoothstep(0.0, 0.12, along) * pow(clamp(1.0 - along, 0.0, 1.0), 1.3);
+  float trailing = smoothstep(0.42, 1.0, along + (0.5 - churn) * 0.42);
+  float fade = smoothstep(0.0, 0.12, along) * pow(clamp(1.0 - along, 0.0, 1.0), 1.3) * (1.0 - trailing);
   float dome = wakeShape.w < 0.5
     ? (1.0 - smoothstep(0.3, 1.0, across)) * (1.0 - smoothstep(0.08, 1.0, rise)) * smoothstep(0.0, 0.06, rise)
     : (1.0 - smoothstep(0.1, 1.0, rise)) * 0.9;
-  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.25, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.62;
+  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.44;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(vec3(0.82, 0.87, 0.9) * wakeLight, alpha);
   #include <tonemapping_fragment>
@@ -170,6 +171,11 @@ void main() {
     if (!plume.visible) return
     plume.position.set(x, y, z)
     plume.rotation.y = yaw
+    plume.scale.set(
+      0.72 + uniform.value * 0.28,
+      0.52 + uniform.value * 0.48,
+      0.55 + uniform.value * 0.45,
+    )
     const clock = plume.material.uniforms.wakeTime
     if (clock) clock.value = time + index * 3.1
   }

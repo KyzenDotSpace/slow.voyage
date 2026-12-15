@@ -195,14 +195,15 @@ export class ExhaustVapour {
     this.heat += (1 - this.heat) * (1 - Math.exp((-dt * (1 + effort * 2 + revs)) / 85))
     const density = condensation(airTemperature(settings), this.heat, speed, effort)
     if (density < 0.035 || !particles.capacity) return
-    this.carry += particles.rate * Math.min(dt, 0.1) * (14 + revs * 32) * Math.sqrt(tips.length)
-    const pulse = 1 + Math.sin((seconds * rpm) / 30) * 0.07
+    this.carry +=
+      Math.sqrt(particles.rate) * Math.min(dt, 0.1) * (36 + revs * 34) * Math.sqrt(tips.length)
+    const pulse = 1 + Math.sin((seconds * rpm) / 30) * 0.13
     while (this.carry >= 1) {
       this.carry--
       const tip = tips[this.cursor++ % tips.length]
       if (!tip) continue
       const [x, y, z, pitch = 0] = tip
-      const velocity = (0.76 + revs * 1.9 + effort) * pulse
+      const velocity = (1.32 + revs * 2.3 + effort) * pulse
       this.origin
         .set(x, y, z)
         .multiply(group.scale)
@@ -210,25 +211,25 @@ export class ExhaustVapour {
         .add(group.position)
       this.jet
         .set(
-          (Math.random() - 0.5) * 0.19,
-          Math.sin(pitch) * velocity + Math.random() * 0.12,
+          (Math.random() - 0.5) * 0.36,
+          Math.sin(pitch) * velocity + (Math.random() - 0.55) * 0.23,
           Math.cos(pitch) * velocity - speed,
         )
         .applyQuaternion(group.quaternion)
       particles.emit(
-        particleKind.mist,
+        particleKind.vapour,
         this.origin.x,
         this.origin.y,
         this.origin.z + originAlong(),
         this.jet.x,
         this.jet.y,
         this.jet.z,
-        0.48 + density * 0.55,
+        0.57 + density * (0.54 + Math.random() * 0.32),
         0.075 + Math.random() * 0.045,
         3.4,
         0.75,
         this.color,
-        density * 0.46,
+        density * (0.17 / Math.sqrt(particles.rate)),
         seconds,
       )
     }

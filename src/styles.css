@@ -1939,7 +1939,8 @@ input[type="range"] {
 @media (max-height: 520px) and (min-width: 740px) and (pointer: coarse) {
   .drive:not([data-camera="bonnet"], [data-camera="cockpit"]) .drive-toolbar {
     position: fixed;
-    bottom: calc(24px + env(safe-area-inset-bottom));
+    top: calc(16px + env(safe-area-inset-top));
+    bottom: auto;
     left: 50%;
     transform: translateX(-50%);
     max-width: calc(100vw - 364px);

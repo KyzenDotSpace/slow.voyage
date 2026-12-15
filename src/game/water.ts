@@ -257,11 +257,13 @@ void main() {
   body = mix(body, bedColor, clear);
   body *= mix(vec3(1.0),vec3(0.65,0.86,0.81),shoreShade);
   if (frozen > 0.0) {
-    float fracture = abs(crossSea.x + swell.x*0.48);
+    vec2 drift = vec2(p.x*0.024+p.y*0.009,p.y*0.15-p.x*0.056) + 512.0*originCarry(vec2(0.009,0.15)/512.0);
+    float blown = rippleNoise(drift + crossSea.yz*0.75).x;
+    float fracture = abs(crossSea.x + swell.x*0.48 + blown*0.12);
     float seam = 1.0-smoothstep(0.002,0.01+fwidth(fracture),fracture);
-    float powder = smoothstep(-0.22,0.26,swell.x + crossSea.x*0.74);
-    body *= mix(vec3(0.46,0.58,0.68),vec3(1.12),powder) + 0.24*seam;
-    fresnel *= 0.44-0.32*powder;
+    float powder = smoothstep(-0.44,0.46,swell.x + crossSea.x*0.41 + blown*0.65);
+    body *= mix(vec3(0.69,0.77,0.82),vec3(1.05),powder) + 0.07*seam;
+    fresnel *= 0.46-0.18*powder;
   } else {
     float shallows = smoothstep(0.05,1.2,depth) * (1.0-smoothstep(1.2,6.5,depth));
     body *= mix(vec3(1.0),vec3(0.74,1.24,1.18),shallows);
