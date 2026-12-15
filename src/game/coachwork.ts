@@ -168,7 +168,7 @@ function shadePaint(model: VehicleModel, shell: THREE.Object3D) {
 
 export function dressVehicle(
   model: VehicleModel,
-  settings: CoachworkChoice,
+  settings: CoachworkChoice & Pick<Settings, 'rightHandDrive'>,
   onReady?: () => void,
   onMissing?: (body: CarBody) => void,
 ) {
@@ -257,6 +257,8 @@ export function dressVehicle(
         .multiplyScalar(scale)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), turn)
       shell.position.set(-placed.x, radius * scale - placed.y, -placed.z)
+      const column = shell.getObjectByName('SteeringColumn')
+      if (column && settings.rightHandDrive) column.position.x *= -1
       shell.updateMatrixWorld(true)
       for (const wheel of wheels) {
         const box = new THREE.Box3().setFromObject(wheel.node)

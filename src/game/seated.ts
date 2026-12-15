@@ -11,6 +11,7 @@ export class SeatedDriver {
   private head: THREE.Object3D | null = null
   private rest = new THREE.Quaternion()
   private glance = 0
+  private fitted: THREE.Object3D | null = null
 
   private async prepare() {
     this.pending = true
@@ -51,18 +52,33 @@ export class SeatedDriver {
         new THREE.Vector3(sign * 0.115, 0.63, 0.65),
         new THREE.Vector3(sign * 0.1, 1, 0),
       )
-      reach(
-        'Arm',
-        'Hand',
-        new THREE.Vector3(sign * 0.174, 1.26, 0.435),
-        new THREE.Vector3(sign * 0.28, -1, 0),
-      )
     }
     this.head = body.getObjectByName('Head') ?? null
     if (this.head) this.rest.copy(this.head.quaternion)
     body.rotation.y = Math.PI
     body.scale.setScalar(0.9)
     this.body = body
+  }
+  private fit(group: THREE.Group, body: THREE.Object3D, column: THREE.Object3D) {
+    group.updateWorldMatrix(true, true)
+    const hub = group.worldToLocal(column.getWorldPosition(new THREE.Vector3()))
+    body.position.set(hub.x, hub.y - 1.22, Math.max(0.175, hub.z + 0.39))
+    body.updateWorldMatrix(true, true)
+    for (const [side, sign] of [
+      ['L', 1],
+      ['R', -1],
+    ] as const) {
+      const shoulder = body.getObjectByName(`UpperArm${side}`)
+      const elbow = body.getObjectByName(`LowerArm${side}`)
+      const wrist = body.getObjectByName(`Hand${side}`)
+      if (!shoulder || !elbow || !wrist) continue
+      const target = group.localToWorld(
+        new THREE.Vector3(hub.x - sign * 0.159, hub.y + 0.038, hub.z + 0.087),
+      )
+      const bend = new THREE.Vector3(-sign * 0.24, -1, 0).transformDirection(group.matrixWorld)
+      solveLimb(shoulder, elbow, wrist, target, bend, 1)
+    }
+    this.fitted = group
   }
   update(
     group: THREE.Group,
@@ -72,7 +88,7 @@ export class SeatedDriver {
     braking: boolean,
     dt: number,
   ) {
-    const open = settings.vehicle === 'roadster' || settings.engineCar === 'Ferrari 458 Spider'
+    const open = settings.vehicle === 'roadster'
     if (!open || !visible) {
       this.detach()
       return
@@ -80,12 +96,12 @@ export class SeatedDriver {
     if (!this.pending) void this.prepare().catch(() => {})
     const body = this.body
     if (!body) return
-    if (body.parent !== group) group.add(body)
-    body.position.set(
-      settings.rightHandDrive ? 0.3 : -0.3,
-      settings.engineCar ? -0.365 : -0.316,
-      settings.engineCar ? 0.19 : 0.28,
-    )
+    if (this.fitted !== group) {
+      const column = group.getObjectByName('SteeringColumn')
+      if (!column) return
+      group.add(body)
+      this.fit(group, body, column)
+    }
     this.glance = THREE.MathUtils.damp(
       this.glance,
       THREE.MathUtils.clamp(steering * 2, -0.46, 0.46),
@@ -99,6 +115,7 @@ export class SeatedDriver {
     }
   }
   detach() {
+    this.fitted = null
     this.body?.removeFromParent()
   }
   dispose() {

@@ -413,7 +413,7 @@ export const shotFov: Record<Shot, number> = {
   tips: 30,
   quarter: 34,
   bow: 34,
-  hub: 20,
+  hub: 16,
 }
 
 export const shotLayout = {

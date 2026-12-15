@@ -280,7 +280,7 @@ export class RoadEngine {
   ambient = new THREE.HemisphereLight('#dae9ec', '#9ba47c', 1.9)
   headlights: THREE.SpotLight[] = []
   spill = new THREE.SpotLight('#ffe6c2', 0, 60, 0.4, 1, 0)
-  tailGlow = new THREE.PointLight('#ff2812', 0, 7, 1.7)
+  tailGlow = [new THREE.PointLight('#ff2812', 0, 5, 2), new THREE.PointLight('#ff2812', 0, 5, 2)]
   sky: ScenicSky
   frame = 0
   arrival = vehicleArrival.duration
@@ -1327,13 +1327,17 @@ export class RoadEngine {
     const reach = bodyFootprint(this.settings)
     this.spill.position.set(0, 1.5, nose[2] + 1)
     this.spill.target.position.set(0, -1.2, nose[2] - 24)
-    this.tailGlow.position.set(0, 0.14, reach.rear - 0.15)
-    this.car.group.add(this.spill, this.spill.target, this.tailGlow)
+    this.car.group.add(this.spill, this.spill.target, ...this.tailGlow)
     const heads = this.car.headlightPositions
     const tails =
       this.car.tailLightPositions ??
       heads.map(([x, y]) => [x * 0.92, y + 0.06, reach.rear - 0.06] as [number, number, number])
     this.lamps.fit(heads, tails)
+    for (const [index, light] of this.tailGlow.entries()) {
+      const spot = tails[index] ?? tails[0]
+      if (spot) light.position.set(spot[0], spot[1], spot[2] + 0.09)
+      else light.position.set(0, 0.72, reach.rear)
+    }
     this.lampFront.set(0, nose[1], nose[2] - 0.3)
     this.lampBack.set(0, tails[0]?.[1] ?? 0.8, (tails[0]?.[2] ?? reach.rear) + 0.3)
     this.lampSpread = Math.abs(tails[0]?.[0] ?? 0)
@@ -1887,7 +1891,7 @@ export class RoadEngine {
     )
     const beams = (this.headlights[0]?.intensity ?? 0) / 210
     this.spill.intensity = beams * 2.4
-    this.tailGlow.intensity = beams * (braking ? 4 : 1.1)
+    for (const light of this.tailGlow) light.intensity = beams * (braking ? 1.55 : 0.36)
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = braking ? 0.5 + lamps * 0.5 : lamps * 0.4
@@ -2207,7 +2211,7 @@ export class RoadEngine {
     this.contact.material.dispose()
     for (const light of this.headlights) light.dispose()
     this.spill.dispose()
-    this.tailGlow.dispose()
+    for (const light of this.tailGlow) light.dispose()
     this.sky.geometry.dispose()
     this.sky.material.dispose()
     this.sun.shadow.dispose()

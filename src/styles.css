@@ -345,6 +345,14 @@ svg {
   align-items: center;
   gap: 9px;
 }
+.is-driving .top-actions .icon-button {
+  background: #101b24a6;
+  border-color: #ffffff38;
+  backdrop-filter: blur(8px);
+}
+.is-driving .top-actions .icon-button:hover {
+  background: #111b23e6;
+}
 .offline-status {
   font-size: 9px;
   display: flex;
@@ -452,7 +460,7 @@ svg {
   position: absolute;
   top: 24px;
   left: 34px;
-  width: 188px;
+  width: 166px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -462,14 +470,18 @@ svg {
   filter: drop-shadow(0 6px 18px #0f1a1440);
 }
 .minimap canvas {
-  width: 188px;
-  height: 188px;
+  width: 166px;
+  height: 166px;
+  filter: saturate(0.66) contrast(1.08);
   display: block;
 }
 .minimap-caption {
   display: flex;
   gap: 10px;
-  font-size: 9px;
+  font-size: 10px;
+  background: #101b249c;
+  border-radius: 5px;
+  padding: 5px 9px;
   letter-spacing: 1.2px;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 6px #0f1a1480;
@@ -477,6 +489,9 @@ svg {
 .minimap-caption > span:last-child {
   opacity: 0.72;
   text-transform: none;
+}
+.minimap-caption:empty {
+  display: none;
 }
 .road-finder {
   font-size: 9px;
@@ -563,9 +578,12 @@ svg {
 }
 .telemetry {
   position: absolute;
-  bottom: 85px;
-  left: 7%;
-  right: 7%;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  left: 4%;
+  right: 4%;
+  text-shadow:
+    0 1px 4px #080e15cf,
+    0 2px 14px #080e1599;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -821,8 +839,8 @@ svg {
   text-align: right;
 }
 .speed-unit {
-  font-size: 9px;
-  color: #f4f5e5ba;
+  font-size: 11px;
+  color: #f4f5e5;
   letter-spacing: 0.7px;
 }
 .gear-shift {
@@ -883,9 +901,9 @@ svg {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #263a2b22;
-  border: 1px solid #ffffff36;
-  border-radius: 7px;
+  background: #101b249c;
+  border: 1px solid #ffffff26;
+  border-radius: 12px;
   padding: 6px 9px;
   backdrop-filter: blur(15px);
 }
@@ -1892,17 +1910,31 @@ input[type="range"] {
   }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  .drive:has(.cluster) .minimap {
+  .drive .minimap {
     top: 14px;
     left: 14px;
     width: 124px;
   }
-  .drive:has(.cluster) .minimap canvas {
+  .drive .minimap canvas {
     width: 124px;
     height: 124px;
   }
   .cluster {
     --dial: clamp(88px, min(calc((100dvh - 268px) * 1.06), calc(31.6vw - 150px)), 112px);
+  }
+  .speed-value {
+    font-size: 40px;
+  }
+}
+@media (max-height: 520px) and (min-width: 740px) and (pointer: coarse) {
+  .drive:not([data-camera="bonnet"], [data-camera="cockpit"]) .drive-toolbar {
+    position: fixed;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 364px);
+    gap: 4px;
+    justify-content: center;
   }
 }
 
@@ -2112,6 +2144,16 @@ html:has(.drive[data-daylight="night"]) {
 }
 .garage-prompt:hover {
   background: #26352cdd;
+}
+.is-driving:has(.garage-prompt) .toast,
+.is-driving.is-garage .toast {
+  top: auto;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  white-space: normal;
+  max-width: 85vw;
+}
+.is-driving:has(.garage-prompt) .toast {
+  bottom: calc(125px + env(safe-area-inset-bottom));
 }
 .is-garage .telemetry,
 .is-garage .touch-controls,

@@ -935,7 +935,7 @@ def roadster():
     car.lamp(front, ellipse((0.5, 0.42), (0.04, 0.026), 10), "amber")
     for t in (0.42, 0.56):
         car.lamp(back, ellipse((t, 0.66), (0.048, 0.048), 12), "tail")
-    car.patch(back, [(-0.16, 0.5), (0.16, 0.5), (0.16, 0.6), (-0.16, 0.6)], "plate", lift=0.006, mirror=False)
+    car.patch(back, [(-0.16, 0.5), (0.16, 0.5), (0.16, 0.6), (-0.16, 0.6)], "plate", lift=0.017, mirror=False)
     car.tub(0.22, -0.86, 0.56)
     car.arches(0.05)
     car.cut()
@@ -949,7 +949,7 @@ def roadster():
     car.windscreen(0.46, -0.04, car.height, 0.62, 0.52, bow=0.12, material="chrome", side_glass=0.26)
     floor = car.cabin_floor
     car.seats(-0.46, floor, 0.3, height=0.4, width=0.42, material="seat")
-    car.dashboard(0.08, floor + 0.2, 1.1, 0.3, height=0.1)
+    car.dashboard(0.19, floor + 0.2, 1.1, 0.3, height=0.1)
     return car.finish("#8f1d1a")
 
 

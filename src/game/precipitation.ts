@@ -127,9 +127,10 @@ diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.3
   setAppearance(settings: Settings, profile: AtmosphereProfile) {
     this.rain.visible = profile.wet
     this.snow.visible = profile.snow
+    this.rain.material.opacity = 0.3 - profile.night * 0.13
     this.rain.material.color
       .set('#c2d5df')
-      .multiplyScalar(Math.max(0.16, Math.min(1, profile.ambient / 2.4) ** 1.4))
+      .multiplyScalar(Math.max(0.07, Math.min(1, profile.ambient / 2.4) ** 1.4))
     const share =
       (profile.downpour > 0.5 ? 1 : precipitationLayout.calm) / (settings.quality === 'low' ? 3 : 1)
     this.rain.geometry.setDrawRange(0, Math.round(precipitationLayout.drops * share) * 6)

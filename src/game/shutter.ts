@@ -86,15 +86,14 @@ export function expose(texture: string, uv: string, depth: string) {
         vec3 delta=local-hub.xyz;
         float radius=length(delta.yz);
         if(abs(delta.x)>0.2 || radius>hub.w*0.98) continue;
-        float exposure=spin[wheel]*(1.0-smoothstep(0.78,0.98,radius/hub.w));
-        float jitter=grain(gl_FragCoord.xy);
-        for (int sampleIndex=0;sampleIndex<7;sampleIndex++) {
-          float turn=exposure*((float(sampleIndex)+jitter)/7.0-0.5);
+        float exposure=spin[wheel]*0.69*(1.0-smoothstep(0.78,0.98,radius/hub.w));
+        for (int sampleIndex=0;sampleIndex<11;sampleIndex++) {
+          float turn=exposure*((float(sampleIndex)+0.5)/11.0-0.5);
           vec2 turned=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*delta.yz;
           vec4 clip=wheelFrame*vec4(local.x,hub.yz+turned,1.0);
           color+=texture2D(${texture},clip.xy/clip.w*0.5+0.5).rgb;
         }
-        color*=0.125;
+        color/=12.0;
         break;
       }
     }

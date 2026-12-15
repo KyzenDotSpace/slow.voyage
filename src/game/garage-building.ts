@@ -146,8 +146,54 @@ export interface GarageMaterials {
 
 export function garageMaterials(): GarageMaterials {
   const sign = garageSign()
+  const body = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.83,
+    metalness: 0.045,
+  })
+  body.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying vec3 shopPoint;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+shopPoint=position;`,
+    )
+    shader.fragmentShader = `varying vec3 shopPoint;
+float shopHash(vec2 p){
+  vec3 v=fract(vec3(p.xyx)*vec3(0.1031,0.103,0.0973));
+  v+=dot(v,v.yzx+33.33);
+  return fract((v.x+v.y)*v.z);
+}
+float shopNoise(vec2 p){
+  vec2 q=floor(p);
+  vec2 f=fract(p);
+  f=f*f*(3.0-2.0*f);
+  return mix(mix(shopHash(q),shopHash(q+vec2(1.0,0.0)),f.x),mix(shopHash(q+vec2(0.0,1.0)),shopHash(q+1.0),f.x),f.y);
+}
+${shader.fragmentShader}`
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+vec2 surface=shopPoint.xz+shopPoint.y*vec2(0.63,0.81);
+float wear=shopNoise(surface*1.8)*0.62+shopNoise(surface*8.6)*0.25+shopNoise(surface*41.0)*0.13;
+float aggregate=shopNoise(surface*125.0);
+float slab=1.0-smoothstep(0.07,0.09,abs(shopPoint.y));
+float rubbed=1.0-smoothstep(0.0,0.42,shopPoint.y);
+diffuseColor.rgb*=0.83+wear*0.27+aggregate*0.07-rubbed*0.17;
+if(slab>0.0){
+  vec2 joint=abs(fract(shopPoint.xz/2.4)-0.5)*2.4;
+  float seam=1.0-smoothstep(0.001,0.009,min(joint.x,joint.y));
+  float stain=smoothstep(0.58,0.81,wear);
+  diffuseColor.rgb*=1.0-slab*(0.28*seam+0.34*stain);
+}`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor=mix(roughnessFactor,0.32+0.36*wear,slab);`,
+      )
+  }
   return {
-    body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 }),
+    body,
     apron: new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.9,
@@ -203,6 +249,17 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
   kit.box(garagePalette.wall, 0, 0, back - 0.15, 2 * half, wallHeight, 0.3)
   for (const end of [-half, half])
     kit.box(garagePalette.wall, end, 0, middle, 0.3, wallHeight, depth)
+  for (const sign of [-1, 1]) {
+    const end = sign * (half - 0.16)
+    kit.box(garagePalette.plinth, end, 0.06, middle, 0.04, 0.86, depth)
+    kit.box(garagePalette.stripe, end, 0.96, middle, 0.045, 0.09, depth)
+    kit.box(garagePalette.steel, end, 2.86, middle, 0.05, 0.038, depth)
+    for (let v = front + 1; v < back; v += 2.35) {
+      kit.box(garagePalette.frame, end, 0.06, v, 0.08, wallHeight - 0.1, 0.075)
+      kit.box(garagePalette.steel, end - sign * 0.05, 1.1, v, 0.025, 1.8, 0.025)
+      kit.box(garagePalette.rubber, end - sign * 0.05, 1.04, v, 0.08, 0.16, 0.12)
+    }
+  }
   for (const [from, to] of [
     [-half - 0.15, door.from - 0.24],
     [door.to + 0.24, half + 0.15],
@@ -278,16 +335,35 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
   kit.box(garagePalette.bench, -1.2, 0.95, back - 0.6, 3.2, 0.08, 0.9)
   for (const leg of [-2.6, 0.2]) kit.box(garagePalette.frame, leg, 0.06, back - 0.6, 0.08, 0.9, 0.8)
   kit.box(garagePalette.frame, -1.2, 1.2, back - 0.33, 3.2, 1.3, 0.04)
-  for (let tool = 0; tool < 7; tool++)
+  for (let tool = 0; tool < 14; tool++) {
+    const u = -2.52 + tool * 0.19
+    const high = 0.19 + (tool % 7) * 0.042
+    kit.box(garagePalette.steel, u, 2.14 - high, back - 0.37, 0.027, high, 0.024)
+    kit.box(garagePalette.steel, u, 2.12, back - 0.37, 0.086, 0.046, 0.029)
     kit.box(
-      garagePalette.steel,
-      -2.5 + tool * 0.42,
-      1.55 + (tool % 3) * 0.18,
+      tool < 7 ? garagePalette.rubber : garagePalette.stripe,
+      u,
+      2.07 - high,
       back - 0.37,
-      0.05,
-      0.38,
-      0.03,
+      0.043,
+      0.115,
+      0.041,
     )
+  }
+  for (let bottle = 0; bottle < 6; bottle++) {
+    const u = -2.4 + bottle * 0.15
+    const high = 0.18 + (bottle % 3) * 0.04
+    kit.drum(
+      bottle % 2 ? garagePalette.drum : garagePalette.cabinet,
+      u,
+      1.03,
+      back - 0.58,
+      0.05,
+      high,
+    )
+    kit.drum(garagePalette.line, u, 1.08, back - 0.58, 0.051, 0.085)
+    kit.drum(garagePalette.frame, u, 1.03 + high, back - 0.58, 0.029, 0.038)
+  }
   for (let layer = 0; layer < 5; layer++)
     kit.tyre(1.4 + 0.02 * layer, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
   for (let layer = 0; layer < 4; layer++) kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)

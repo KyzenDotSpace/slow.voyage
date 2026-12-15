@@ -131,7 +131,8 @@ export function useDrive() {
         engine.current.assistance === 'off' ? settingsRef.current.autodriveMode : 'off',
       )
     const mode = engine.current.assistance
-    announce(mode === 'off' ? 'Manual driving' : `${assistanceLabels[mode]} on`)
+    if (mode === 'off') announce('Manual driving')
+    else setToast('')
   }
   const cycleAssistance = () => {
     const modes = ['full', 'steer', 'speed'] as const

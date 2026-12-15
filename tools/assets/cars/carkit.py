@@ -1076,16 +1076,17 @@ class Car:
             self.model.absorb(box((rear_bench, 0, floor + height * 0.35), (0.11, spread * 2 + width, height * 0.8), material, rotation=tilt, bevel=0.025))
 
     def dashboard(self, x, floor, width, wheel_y, height=0.06, depth=0.24):
+        group = "SteeringColumn" if getattr(self, "open_top", False) else "Body"
         self.model.absorb(box((x, 0, floor + height / 2), (depth, width, height), "interior", bevel=0.02))
-        self.model.absorb(box((x - 0.04, wheel_y, floor + height + 0.015), (0.16, 0.3, 0.04), "interior", bevel=0.012))
+        self.model.absorb(box((x - 0.04, wheel_y, floor + height + 0.015), (0.16, 0.3, 0.04), "interior", bevel=0.012), group)
         column = Vector((x - depth / 2 - 0.16, wheel_y, floor + height * 0.75))
         axis = Vector((-1, 0, 0.42)).normalized()
-        self.model.absorb(cylinder(column + axis * -0.2, column, 0.022, "trim_black", segments=8))
+        self.model.absorb(cylinder(column + axis * -0.2, column, 0.022, "trim_black", segments=8), group)
         ring = [(0.165 + 0.014 * math.cos(a), 0.014 * math.sin(a)) for a in [2 * math.pi * k / 6 for k in range(6)]]
-        self.model.absorb(lathe(ring, "trim_black", origin=column, axis=axis, segments=18))
+        self.model.absorb(lathe(ring, "trim_black", origin=column, axis=axis, segments=18), group)
         _, u, v = frame(axis)
         for spoke in (u, -u, v):
-            self.model.absorb(cylinder(column, column + spoke * 0.16, 0.011, "trim_black", segments=6))
+            self.model.absorb(cylinder(column, column + spoke * 0.16, 0.011, "trim_black", segments=6), group)
 
     def mirrors(self, x, z, material="body", size=(0.07, 0.17, 0.105), reach=0.07, stalk="trim_black"):
         hit = self.side(x, z)[0]

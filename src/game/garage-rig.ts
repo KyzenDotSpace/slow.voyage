@@ -286,9 +286,9 @@ export function shadeTexture() {
   const context = canvas.getContext('2d')
   if (context) {
     const fade = context.createRadialGradient(32, 32, 6, 32, 32, 32)
-    fade.addColorStop(0, 'rgba(255,255,255,1)')
-    fade.addColorStop(0.55, 'rgba(255,255,255,0.72)')
-    fade.addColorStop(1, 'rgba(255,255,255,0)')
+    fade.addColorStop(0, '#ffffff')
+    fade.addColorStop(0.55, '#757575')
+    fade.addColorStop(1, '#000000')
     context.fillStyle = fade
     context.fillRect(0, 0, 64, 64)
   }
@@ -301,6 +301,8 @@ export function puddleTexture() {
   canvas.width = canvas.height = 128
   const context = canvas.getContext('2d')
   if (context) {
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, 128, 128)
     let seed = 91
     const next = () => {
       seed = (seed * 16807) % 2147483647

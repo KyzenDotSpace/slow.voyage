@@ -1146,7 +1146,16 @@ export class GarageSession {
       )
       for (const [index, member] of this.crew.entries()) {
         const { x, z } = member.root.position
-        this.props.shade(index + 1, x, carryLayout.floor, z, 0, 0.8, 0.8, 0.8)
+        this.props.shade(
+          index + 1,
+          x,
+          carryLayout.floor,
+          z,
+          member.facing,
+          0.59,
+          0.38 + member.kneel * 0.15,
+          0.52,
+        )
         const trolley = (this.trolleys[index] as THREE.Group).position
         this.props.shade(index + 3, trolley.x, carryLayout.floor, trolley.z, 0, 0.7, 0.7, 0.7)
       }
@@ -1660,7 +1669,7 @@ export class GarageSession {
     const nozzle = site.localToWorld(this.other.copy(tip))
     const landed = site.localToWorld(this.third.copy(struck.point))
     if (kind === 'paint') {
-      this.mist.cone(nozzle, landed, 1500, dt, 0.2, 3.4)
+      this.mist.cone(nozzle, landed, 1500, dt, 0.32, 3.4)
       this.hooks.hiss(0.42, 3200)
       this.land('paint', struck, workLayout.gain.paint)
       return true
@@ -1932,7 +1941,7 @@ export class GarageSession {
           this.hooks.washing(false)
           this.hooks.paintTint(color)
           this.hooks.coverFill('paint', 0)
-          this.mist.style(this.tint.set(color).lerp(this.white, 0.12), 0.08, 0.5, 0.5, 2.4)
+          this.mist.style(this.tint.set(color).lerp(this.white, 0.23), 0.115, 0.56, 0.5, 2.4)
         },
       },
     ])
@@ -2499,6 +2508,7 @@ export class GarageSession {
           from.copy(place.position)
           fromYaw = place.yaw
           member.look(hub)
+          tight()
         },
         run: (t) => {
           to.copy(hub).addScaledVector(out, carryLayout.pull)
@@ -3066,7 +3076,7 @@ export class GarageSession {
         this.aim.set(this.side * -1, 0.14, 0)
         if (site) this.aim.transformDirection(site.matrixWorld)
         this.aim.multiplyScalar(0.9).add(pipe)
-        this.mist.emit(pipe, this.aim, 70 * strength, dt, 0.5, 1.5, 1.5 * strength)
+        this.mist.emit(pipe, this.aim, 36 * strength, dt, 0.28, 0.63, 1.95 * strength)
       }
     }
     const blips: Step[] = [
@@ -3074,7 +3084,7 @@ export class GarageSession {
         time: 0.8,
         begin: () => {
           this.frame('tips')
-          this.mist.style('#7f8387', 0.46, 0.38, -0.7, 2.2)
+          this.mist.style('#adb5bc', 0.19, 0.14, -0.42, 2.2)
         },
       },
     ]
@@ -3156,8 +3166,9 @@ export class GarageSession {
       this.point.copy(this.lookGoal).sub(this.cameraGoal)
       const far = this.point.length()
       this.point.cross(this.other.set(0, 1, 0)).normalize()
-      this.lookGoal.addScaledVector(this.point, far * cameraRoom.aside)
-      this.lookGoal.y += far * cameraRoom.aside * 0.3
+      const offset = far * cameraRoom.aside * (shot === 'hub' ? 0.4 : 1)
+      this.lookGoal.addScaledVector(this.point, offset)
+      this.lookGoal.y += offset * 0.3
     }
     return framed
   }

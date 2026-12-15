@@ -40,13 +40,6 @@ async function sample(page: Page, duration: number) {
   }, duration)
 }
 
-async function gameTime(page: Page, duration: number) {
-  const now = await page.evaluate(() => Date.now())
-  await page.clock.pauseAt(now + 1)
-  await page.clock.runFor(duration)
-  await page.clock.resume()
-}
-
 async function drive(
   run: (page: Page, directory: string) => Promise<void>,
   options: { touch?: boolean; controller?: 'standard'; clock?: boolean } = {},
@@ -86,22 +79,26 @@ async function drive(
 test('held boost increases acceleration and preserves braking and assisted speed control', async () => {
   await drive(
     async (page, directory) => {
+      const now = await page.evaluate(() => Date.now())
+      await page.clock.pauseAt(now + 2000)
       await page.keyboard.down('Shift')
-      await page.waitForTimeout(250)
+      await page.clock.runFor(250)
       expect((await readout(page)).speed).toBe(0)
       expect(await page.locator('.drive').getAttribute('data-boost')).toBe('false')
       await page.keyboard.up('Shift')
       await page.keyboard.down('w')
-      await gameTime(page, 4000)
+      await page.clock.runFor(4000)
       const normal = await readout(page)
       await page.keyboard.up('w')
       await page.keyboard.press('r')
-      await page.waitForTimeout(250)
+      await page.clock.runFor(250)
       await page.keyboard.down('Shift')
       await page.keyboard.down('w')
-      await page.waitForSelector('[data-boost="true"]')
-      await gameTime(page, 4000)
+      await page.clock.runFor(250)
+      expect(await page.locator('.drive').getAttribute('data-boost')).toBe('true')
+      await page.clock.runFor(3750)
       const boosted = await readout(page)
+      await page.clock.resume()
       expect(boosted.speed).toBeGreaterThan(normal.speed + 3)
       await page.screenshot({ path: resolve(directory, 'boost-driving.png') })
       await page.keyboard.down('s')
