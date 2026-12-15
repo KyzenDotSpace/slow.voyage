@@ -11,7 +11,7 @@ import {
   VignetteEffect,
 } from 'postprocessing'
 import * as THREE from 'three'
-import { brightFragment, cinemaLook } from './cinema'
+import { brightFragment, cinemaLook, reflectionTrace } from './cinema'
 import { reliefLevels } from './governor'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
@@ -162,38 +162,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   float solid = clamp(inputColor.a, 0.0, 1.0);
   vec3 color = inputColor.rgb;
   ${expose('inputBuffer', 'uv', 'depth')}
-  float mirror = clamp(inputColor.a - 1.0, 0.0, 1.0);
-  if (mirror > 0.01 && depth < 1.0) {
-    vec4 start = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    vec3 origin = start.xyz / start.w;
-    vec3 bounce = reflect(normalize(origin), viewUp);
-    float stride = 0.3;
-    float travelled = stride * (0.35 + 0.3 * grain(gl_FragCoord.xy));
-    for (int index = 0; index < 30; index++) {
-      travelled += stride;
-      stride *= 1.2;
-      vec3 point = origin + bounce * travelled;
-      vec4 clip = projection * vec4(point, 1.0);
-      if (clip.w <= 0.0) break;
-      vec2 spot = clip.xy / clip.w * 0.5 + 0.5;
-      if (spot.x < 0.0 || spot.x > 1.0 || spot.y < 0.0 || spot.y > 1.0) break;
-      float gap = viewDepth(readDepth(spot)) - point.z;
-      if (gap > 0.0 && gap < 1.2 + travelled * 0.3) {
-        vec2 border = smoothstep(vec2(0.0), vec2(0.08), spot) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), spot));
-        vec4 seen = texture2D(inputBuffer, spot);
-        vec2 smear = vec2(0.0025, 0.004) * (1.0 + travelled * 0.12);
-        vec3 glint = min(seen.rgb, vec3(12.0)) * 2.0;
-        glint += min(texture2D(inputBuffer, spot + smear * vec2(1.0, 0.6)).rgb, vec3(12.0));
-        glint += min(texture2D(inputBuffer, spot + smear * vec2(-1.0, 0.4)).rgb, vec3(12.0));
-        glint += min(texture2D(inputBuffer, spot + smear * vec2(0.5, -1.0)).rgb, vec3(12.0));
-        glint += min(texture2D(inputBuffer, spot + smear * vec2(-0.6, -0.8)).rgb, vec3(12.0));
-        glint += min(texture2D(inputBuffer, spot + smear * vec2(0.0, 1.6)).rgb, vec3(12.0));
-        glint += min(texture2D(inputBuffer, spot + smear * vec2(0.0, -1.7)).rgb, vec3(12.0));
-        color = mix(color, glint / 8.0, mirror * border.x * border.y * step(seen.a, 1.01));
-        break;
-      }
-    }
-  }
+  ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
   if (depth < 1.0) {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     view /= view.w;

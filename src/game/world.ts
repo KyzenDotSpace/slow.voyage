@@ -152,12 +152,12 @@ export function shelved(height: number) {
 }
 export const coastBasin = { start: 700, fade: 600 }
 const erosion: Record<Landscape, number> = {
-  highlands: 49,
-  alpine: 72,
+  highlands: 72,
+  alpine: 116,
   forest: 22,
   desert: 0,
   canyon: 0,
-  fjord: 53,
+  fjord: 68,
   jungle: 28,
 }
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
@@ -279,7 +279,7 @@ export class World {
       clamp((distance - halfWidth - roadLayout.verge) / (13.2 - cut * 6.5), 0, 1),
     )
     const exposed =
-      smoothStep(clamp((distance - 98) / 220, 0, 1)) * smoothStep(clamp((relief - 12) / 115, 0, 1))
+      smoothStep(clamp((distance - 52) / 176, 0, 1)) * smoothStep(clamp((relief - 8) / 104, 0, 1))
     const incision = exposed * erosion[this.settings.landscape]
     const eroded = incision > 0 ? incision * (drainage(x, s, seed) - 0.42) : 0
     const natural = shelved(level - roadLayout.surfaceRecess + blend * (relief + eroded))

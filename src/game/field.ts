@@ -35,9 +35,13 @@ export function drainage(x: number, s: number, seed: number) {
   const v = (s * 0.83 + x * 0.56) / 143 + warp * 0.52
   const spur = fault(u, v, seed + 3121)
   const tributary = fault(u * 2.15 + spur * 0.44, v * 2.73, seed + 736)
-  const runnel = fault(u * 4.91, v * 6.17 + tributary * 0.53, seed + 165)
-  const channel = Math.abs(spur + tributary * 0.23 + runnel * 0.07)
-  return Math.min(1, channel * 1.45) * 0.66 + Math.abs(tributary) * 0.24 + Math.abs(runnel) * 0.1
+  const runnel = fault(u * 4.91, v * 5.37 + tributary * 0.21, seed + 165)
+  const channel = Math.sqrt((spur + tributary * 0.23 + runnel * 0.04) ** 2 + 0.0064)
+  const fork = Math.sqrt((tributary + runnel * 0.14) ** 2 + 0.0144)
+  const split = 0.19 + fork * 0.64
+  const cut = (channel + split - Math.sqrt((channel - split) ** 2 + 0.008)) * 0.5
+  const shoulders = cut / Math.sqrt(0.32 + cut * cut)
+  return shoulders * 0.67 + fork * 0.2 + runnel * 0.072 + 0.04
 }
 
 export function terrainField(x: number, s: number, seed: number) {

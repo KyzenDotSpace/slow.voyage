@@ -220,28 +220,34 @@ void main() {
   vec2 p = waterPosition.xz;
   float liquid = 1.0 - frozen;
   float depth = max(waterDepthAt(p), 0.0);
-  float clock = mod(time, 2048.0);
+  float clock = mod(time, 2048.0) * liquid;
   vec3 swell = rippleNoise(vec2(p.x * 0.008 + p.y * 0.004, p.y * 0.022 - p.x * 0.006) + vec2(0.021, -0.013) * clock + 512.0 * originCarry(vec2(0.004, 0.022) / 512.0));
   float gust = mix(${waterBody.slick.toFixed(2)}, 1.2, smoothstep(-0.25, 0.25, swell.x));
   vec2 q = p + swell.yz * 2.5;
   vec3 crossSea=rippleNoise(vec2(p.x*0.032-p.y*0.019,p.y*0.027+p.x*0.014)+vec2(-0.017,0.029)*clock+512.0*originCarry(vec2(-0.019,0.027)/512.0));
   q+=crossSea.yz*1.4;
-  vec2 tilt = rippleOctave(q, 0.09, 0.3, vec2(0.05, 0.03)) * 0.8
+  float footprint = length(fwidth(p));
+  vec2 tilt = vec2(0.0);
+  if (liquid > 0.0) {
+    tilt = rippleOctave(q, 0.09, 0.3, vec2(0.05, 0.03)) * 0.8
     + rippleOctave(q, 0.27, 1.7, vec2(-0.12, 0.08)) * 0.75
     + rippleOctave(p, 0.83, 2.9, vec2(0.31, -0.22)) * 0.5
     + rippleOctave(p, 2.6, 4.4, vec2(-0.6, 0.45)) * 0.3
     + rippleOctave(p, 7.1, 5.6, vec2(0.9, 0.7)) * 0.16;
-  tilt = (tilt+crossSea.yz*0.27) * liquid * gust * mix(0.35, 1.0, smoothstep(0.0, ${waterBody.calmDepth.toFixed(1)}, depth));
+    tilt = (tilt+crossSea.yz*0.16) * gust * mix(0.35, 1.0, smoothstep(0.0, ${waterBody.calmDepth.toFixed(1)}, depth));
+    tilt *= 1.0 - 0.78 * smoothstep(0.6, 8.0, footprint);
+  }
   vec3 normal = normalize(vec3(tilt.x * 0.09, 1.0, tilt.y * 0.09));
   vec3 viewDirection = normalize(cameraPosition - waterPosition);
   float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
   vec3 bounce = reflect(-viewDirection, normal);
   vec3 skyline = mix(horizonColor, zenithColor, smoothstep(${waterOptics.low.toFixed(2)}, ${waterOptics.high.toFixed(2)}, bounce.y + ${waterOptics.waveLift.toFixed(2)}));
   skyline = mix(skyline, skyColor, 0.36);
-  if (waterReflectionStrength>0.0) {
-    vec3 reflected=textureCube(waterReflection,normalize(vec3(bounce.x,max(bounce.y,0.006),bounce.z)),1.0+gust*1.7).rgb;
-    float horizon=(1.0-smoothstep(0.07,0.48,bounce.y))*(1.0-smoothstep(350.0,1250.0,length(cameraPosition-waterPosition)));
-    skyline=mix(skyline,min(reflected,skyline*1.65),waterReflectionStrength*horizon*mix(0.73,0.39,frozen));
+  if (waterReflectionStrength>0.0 && liquid>0.0) {
+    float blur = 1.25 + gust * 1.4 + smoothstep(1.0, 8.0, footprint);
+    vec3 reflected=textureLod(waterReflection,normalize(vec3(bounce.x,max(bounce.y,0.006),bounce.z)),blur).rgb;
+    float horizon=(1.0-smoothstep(0.07,0.48,bounce.y))*(1.0-smoothstep(120.0,560.0,length(cameraPosition-waterPosition)));
+    skyline=mix(skyline,min(reflected,skyline*1.65),waterReflectionStrength*horizon*0.69);
   }
   float shoreShade = (1.0-smoothstep(0.0,5.0,depth))*liquid;
   skyline *= 1.0 - 0.27 * shoreShade - 0.14 * liquid * smoothstep(-0.35,0.45,swell.x);
@@ -250,7 +256,17 @@ void main() {
   vec3 clear = exp(-depth * vec3(${waterBody.absorption.map((value) => value.toFixed(2)).join(', ')})) * ${waterBody.clarity.toFixed(2)} * (1.0 - smoothstep(${(shoreMap.deepest / 2).toFixed(1)}, ${shoreMap.deepest.toFixed(1)}, depth)) * mix(1.0, 0.25, frozen);
   body = mix(body, bedColor, clear);
   body *= mix(vec3(1.0),vec3(0.65,0.86,0.81),shoreShade);
-  body*=1.0+frozen*(0.28*swell.x+0.16*crossSea.x-0.19);
+  if (frozen > 0.0) {
+    float fracture = abs(crossSea.x + swell.x*0.48);
+    float seam = 1.0-smoothstep(0.002,0.01+fwidth(fracture),fracture);
+    float powder = smoothstep(-0.22,0.26,swell.x + crossSea.x*0.74);
+    body *= mix(vec3(0.46,0.58,0.68),vec3(1.12),powder) + 0.24*seam;
+    fresnel *= 0.44-0.32*powder;
+  } else {
+    float shallows = smoothstep(0.05,1.2,depth) * (1.0-smoothstep(1.2,6.5,depth));
+    body *= mix(vec3(1.0),vec3(0.74,1.24,1.18),shallows);
+    body *= 0.88 + 0.12*gust;
+  }
   float film = smoothstep(0.0, ${waterBody.edge.toFixed(2)}, depth);
   fresnel *= mix(1.0, film, liquid);
   vec3 color = mix(body, skyline, fresnel * mix(1.0, 0.86, frozen));

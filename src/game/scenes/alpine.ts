@@ -94,7 +94,7 @@ const massif = {
   over: 330,
   foot: 25,
   shoulder: 115,
-  ridge: 168,
+  ridge: 205,
   rugged: 105,
   craggy: 90,
   rough: 150,
@@ -300,10 +300,15 @@ export const alpine: Scene = {
     const coarse = (1 - Math.abs(wave(strike, dip * 1.55, massif.jag[0], seed + 947))) ** 2
     const fine =
       (1 - Math.abs(wave(strike + coarse * 31, dip * 1.64, massif.jag[1], seed + 829))) ** 2
+    const spur = wave(strike + dip * 0.28, dip * 1.75 + coarse * 19, 112, seed + 811)
+    const fluting = 1 - Math.sqrt((spur + 0.45 * fine - 0.15) ** 2 + 0.009)
     const rugged = share((relief - massif.craggy) / massif.rough) * massif.rugged
     return (
       relief +
-      lift * range * (ridge * ridge * massif.ridge + (coarse * 0.62 + fine * 0.38) * rugged)
+      lift *
+        range *
+        (ridge * ridge * massif.ridge +
+          (coarse * 0.56 + fine * 0.34 + (fluting * fluting - 0.22) * 0.32) * rugged)
     )
   },
   herds: { species: ['cow', 'cow', 'goat', 'cow', 'deer'], ceiling: 150 },

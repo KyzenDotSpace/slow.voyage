@@ -623,7 +623,10 @@ if (rockBlend > 0.0) {
   float fault=fieldGrainAt(fieldPosition*0.036+vec2(fieldHeight*0.004,3.7),vec2(0.0,0.036));
   float bedding = fieldHeight * 0.37 + fieldPosition.x * 0.052 + fieldPosition.y * 0.036 + originPhase(0.036) + fieldVariation * 4.0 + rockGrain * 0.7 + fault*6.3;
   float shale = smoothstep(0.38,0.91,sin(bedding)+0.18*sin(bedding*3.0))*(1.0-smoothstep(0.35,1.55,fwidth(bedding)));
-  rockColor *= mix(vec3(0.72,0.77,0.81), vec3(1.14,1.07,0.97),fieldDrift) * (0.78+fault*0.44-0.18*shale);
+  float cleft = abs(fieldGrainAt(fieldPosition*vec2(0.063,0.048)+vec2(fieldHeight*0.008+fault,fieldHeight*0.003),vec2(0.0,0.048))-0.49);
+  float rib = smoothstep(0.02,0.21,cleft + (fieldFold-0.5)*0.08);
+  rockColor *= mix(vec3(0.72,0.77,0.81), vec3(1.14,1.07,0.97),fieldDrift) * (0.78+fault*0.44-0.11*shale);
+  rockColor *= mix(1.0,0.64+0.45*rib,fieldRockFar*smoothstep(0.11,0.52,fieldSlope));
   if (sheerFace > 0.0) {
     float sheerSide = rockWeights.x;
     float sheerSlab = sheerOn(sheerPoint, vec2(0.035), vec2(11.0, 5.0), sheerSide) * 0.55
