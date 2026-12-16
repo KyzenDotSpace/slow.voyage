@@ -308,6 +308,8 @@ function meadowNoiseTexture() {
   texture.needsUpdate = true
   return texture
 }
+export const snowScour = { scale: 0.012, warp: 18, calm: 0.4, exposed: 1.4 } as const
+
 export const sheerLook = {
   span: 2.5,
   reach: 6,
@@ -688,9 +690,12 @@ if (fieldRoadDistance < ${vergeReach.toFixed(2)}) {
   diffuseColor.rgb = mix(diffuseColor.rgb, gravelTone, gravelBlend);
 }
 if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
-  float scud = fieldGrainAt(fieldPosition*0.089 + vec2(13.0,41.0),vec2(0.0,0.089));
+  float scour = fieldVariationAt(fieldPosition*${snowScour.scale.toFixed(4)} + vec2(5.1,33.7),vec2(0.0,${snowScour.scale.toFixed(4)}));
+  vec2 scudWarp = (vec2(fieldVariationAt(fieldPosition*0.031 + vec2(9.7,2.3),vec2(0.0,0.031)),fieldWorn)-0.5)*${snowScour.warp.toFixed(1)};
+  float scud = fieldGrainAt((fieldPosition+scudWarp)*0.089 + vec2(13.0,41.0),vec2(0.0,0.089));
   float crust = fieldGrainAt(fieldPosition*0.92,vec2(0.0,0.92));
-  float drift = (fieldDrift-0.5)*0.46 + (scud-0.5)*0.48 + (crust-0.5)*0.22 + (fieldWorn-0.5)*0.38;
+  float windblown = mix(${snowScour.calm.toFixed(2)},${snowScour.exposed.toFixed(2)},smoothstep(0.2,0.8,scour));
+  float drift = ((fieldDrift-0.5)*0.46 + (scud-0.5)*0.48)*windblown + (crust-0.5)*0.22 + (fieldWorn-0.5)*0.38;
   float lee = dot(fieldNormal.xz,vec2(-0.84,0.34));
   float shelter = fieldGroveCover*0.13 + lee*0.23;
   float retention = 1.0 - smoothstep(0.16,0.61,fieldSlope - drift*0.38 - shelter*0.26);
