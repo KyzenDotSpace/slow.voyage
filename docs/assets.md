@@ -123,4 +123,10 @@ Rock, asphalt, and ground detail maps are built from periodic noise, Worley cell
 and Poisson-disk aggregate so they tile without seams. Normals come from height by
 wrapped finite differences. The rock albedo mean matches the colour divisor in
 `src/game/ground.ts`, and asphalt and ground detail keep the brightness the
-shaders expect.
+shaders expect. The rock maps are 1024 pixels square, written as lossy WebP
+(albedo at quality 86, normals at 90). Over the bedding and the broad joints
+they carry a finer fractured scale: Worley blocks that each sit at their own
+height and bulge a little, split by ragged cracks that break off in places
+instead of closing into a mesh, with a soft occlusion halo darkening the stone
+around every crack so the 3.6 metre tile reads as broken rock rather than
+smooth strata.

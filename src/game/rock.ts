@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import asphaltAlbedoUrl from '../assets/asphalt-albedo.webp'
 import asphaltNormalUrl from '../assets/asphalt-normal.webp'
 import groundDetailUrl from '../assets/ground-detail.webp'
-import albedoUrl from '../assets/rock-albedo.jpg'
-import normalUrl from '../assets/rock-normal.png'
+import albedoUrl from '../assets/rock-albedo.webp'
+import normalUrl from '../assets/rock-normal.webp'
 import { sharpness } from './graphics'
 
 export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {

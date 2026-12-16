@@ -18,8 +18,8 @@ def grey_image(tone):
 
 def write_rock(folder):
     colour, normal = rock.surface()
-    Image.fromarray(encode_colour(colour), 'RGB').save(folder / 'rock-albedo.jpg', quality=82, optimize=True)
-    Image.fromarray(encode_normal(normal), 'RGB').save(folder / 'rock-normal.png', optimize=True)
+    Image.fromarray(encode_colour(colour), 'RGB').save(folder / 'rock-albedo.webp', quality=86, method=6)
+    Image.fromarray(encode_normal(normal), 'RGB').save(folder / 'rock-normal.webp', quality=90, method=6)
 
 
 def write_asphalt(folder):
@@ -39,8 +39,8 @@ def main():
     write_asphalt(folder)
     write_ground_detail(folder)
     for name in (
-        'rock-albedo.jpg',
-        'rock-normal.png',
+        'rock-albedo.webp',
+        'rock-normal.webp',
         'asphalt-albedo.webp',
         'asphalt-normal.webp',
         'ground-detail.webp',
