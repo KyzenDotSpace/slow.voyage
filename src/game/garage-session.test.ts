@@ -280,6 +280,11 @@ function rested(rigged: Bench) {
   expect(session.standing.every((state) => state === 'parked')).toBe(true)
   expect(session.trolleys.every((trolley) => trolley.parent !== null)).toBe(true)
   expect(session.stands.every((stand) => stand.parent !== null)).toBe(true)
+  for (const [index, stand] of session.stands.entries()) {
+    const tray = session.props.trays[index]
+    expect(tray?.parent).toBe(stand)
+    expect(tray?.visible).toBe(true)
+  }
   expect(session.guns.every((gun) => gun.visible)).toBe(true)
   expect(session.splash.active).toBe(false)
   expect(rigged.state.hiss).toBe(0)

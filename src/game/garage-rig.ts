@@ -644,7 +644,7 @@ export class GarageProps {
     this.falling.fill(-1)
     for (let slot = 0; slot < this.count; slot++) this.nuts.setMatrixAt(slot, hidden)
     this.nuts.instanceMatrix.needsUpdate = true
-    for (const tray of this.trays) tray.visible = false
+    for (const tray of this.trays) if (tray.parent === this.group) tray.visible = false
     for (const hub of this.hubs) hub.visible = false
     for (const hose of this.hoses) hose.hide()
     for (const jet of this.jets) jet.visible = false
