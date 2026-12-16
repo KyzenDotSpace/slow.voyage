@@ -167,6 +167,23 @@ export function plantTint(color: THREE.Color, shade: number, x: number, s: numbe
   return color
 }
 
+export function plantPose(
+  pose: THREE.Object3D,
+  x: number,
+  s: number,
+  yaw: number,
+  width: number,
+  height: number,
+) {
+  const skew = Math.sin(2.19 * x - 0.57 * s)
+  const reach = Math.cos(0.73 * x + 1.93 * s)
+  const lean = height < 5 ? 0.07 : 0.038
+  pose.rotation.set(reach * lean, yaw, skew * lean, 'YXZ')
+  pose.scale.set(width * (1 + 0.14 * reach), height, width * (1 + 0.17 * skew))
+  pose.updateMatrix()
+  return pose.matrix
+}
+
 export const evergreenTone = { kept: 0.25 }
 
 export function evergreenRelief(tint: string | null, relief = new THREE.Color()) {

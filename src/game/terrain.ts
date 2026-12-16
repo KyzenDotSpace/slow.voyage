@@ -4,7 +4,7 @@ import { asphaltTexture } from './asphalt'
 import { type Boulder, Boulders, planBoulders, planFlora } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { clearance, type Trunk, trunkRadius } from './collision'
-import { evergreenRelief, evergreenTile, Foliage, plantTint } from './foliage'
+import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { garageClearing, prepareGarages } from './garages'
 import {
@@ -786,7 +786,7 @@ export class Terrain {
         if (elevation === null) continue
         const h = shrub ? 2 + rng() * 4 : variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4
         matrix.position.set(x, groundSurface.sample(x, s) - plantRootRecess, start - s)
-        matrix.rotation.set(0, rng() * Math.PI, 0)
+        const yaw = rng() * Math.PI
         const width =
           h *
           (shrub
@@ -796,12 +796,10 @@ export class Terrain {
               : variant === 5
                 ? 0.42 + rng() * 0.13
                 : 0.9 + rng() * 0.2)
-        matrix.scale.set(width, h, width)
         if (!shrub) trunks.push({ x, s, radius: trunkRadius(width), top: matrix.position.y + h })
         else softs.push(bush(trees, placed, x, s, width, matrix.position.y + h * bushBody))
         shades.push(x, s, width)
-        matrix.updateMatrix()
-        trees.setMatrixAt(placed, matrix.matrix)
+        trees.setMatrixAt(placed, plantPose(matrix, x, s, yaw, width, h))
         const tone = 0.88 + rng() * 0.24
         rng()
         rng()

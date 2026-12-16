@@ -621,13 +621,17 @@ if (rockBlend > 0.0) {
   float earthBlend = cutFace * (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * bankPatch;
   vec3 rockColor = mix(fieldRock, fieldSoil, earthBlend) * rockAlbedo / vec3(0.2314, 0.1465, 0.0838) * (0.8 + rockGrain * 0.2);
   float fault=fieldGrainAt(fieldPosition*0.036+vec2(fieldHeight*0.004,3.7),vec2(0.0,0.036));
-  float bedding = fieldHeight * 0.37 + fieldPosition.x * 0.052 + fieldPosition.y * 0.036 + originPhase(0.036) + fieldVariation * 4.0 + rockGrain * 0.7 + fault*6.3;
+  float bedding = fieldHeight * 0.26 + fieldPosition.x * 0.052 + fieldPosition.y * 0.036 + originPhase(0.036) + fieldVariation * 4.0 + rockGrain * 0.7 + fault*6.3;
   float shale = smoothstep(0.38,0.91,sin(bedding)+0.18*sin(bedding*3.0))*(1.0-smoothstep(0.35,1.55,fwidth(bedding)));
   rockColor *= mix(vec3(0.72,0.77,0.81), vec3(1.14,1.07,0.97),fieldDrift) * (0.78+fault*0.44-0.11*shale);
 #ifndef FIELD_PLAIN
   float cleft = abs(fieldGrainAt(fieldPosition*vec2(0.063,0.048)+vec2(fieldHeight*0.008+fault,fieldHeight*0.003),vec2(0.0,0.048))-0.49);
   float rib = smoothstep(0.02,0.21,cleft + (fieldFold-0.5)*0.08);
-  rockColor *= mix(1.0,0.64+0.45*rib,fieldRockFar*smoothstep(0.11,0.52,fieldSlope));
+  float faceWeight=fieldRockFar*smoothstep(0.08,0.48,fieldSlope);
+  float spine=fieldGrainAt(fieldPosition*0.014+vec2(fieldHeight*0.006+fieldClump*0.36,fieldHeight*0.0017),vec2(0.0,0.014));
+  float seam=abs(spine-0.48+(fault-0.5)*0.27);
+  float fissure=1.0-smoothstep(0.018,0.14,seam);
+  rockColor *= mix(1.0,(0.68+0.50*rib)*(1.16-0.44*fissure),faceWeight);
 #endif
   if (sheerFace > 0.0) {
     float sheerSide = rockWeights.x;

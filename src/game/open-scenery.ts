@@ -2,7 +2,14 @@ import * as THREE from 'three'
 import { type Boulder, type Boulders, planFarFlora } from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
-import { atlasShift, evergreenRelief, evergreenTile, type Foliage, plantTint } from './foliage'
+import {
+  atlasShift,
+  evergreenRelief,
+  evergreenTile,
+  type Foliage,
+  plantPose,
+  plantTint,
+} from './foliage'
 import { instances } from './instances'
 import { landscapeProfiles } from './landscapes'
 import { LodField } from './lod-field'
@@ -167,10 +174,7 @@ export class OpenScenery {
       height: number
     }) => {
       pose.position.set(tree.x, tree.ground - sceneryLayout.rootRecess, near - tree.s)
-      pose.rotation.set(0, tree.yaw, 0)
-      pose.scale.set(tree.width, tree.height, tree.width)
-      pose.updateMatrix()
-      return pose.matrix
+      return plantPose(pose, tree.x, tree.s, tree.yaw, tree.width, tree.height)
     }
     for (const variant of [2, 3] as const) {
       const brush = shrubs.filter((shrub) => shrub.variant === variant)

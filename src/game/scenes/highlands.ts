@@ -34,11 +34,11 @@ const kinds: Record<string, RoadsideKind> = {
   ...stockRocks,
   smallBush,
   heather: {
-    ...part(heatherUrl, 'heather_bloom', [1.1, 2.2], 3),
+    ...part(heatherUrl, 'heather_bloom', [0.55, 2.05], 3),
     looks: { autumn: 'heatherBrown', winter: 'heatherFrost' },
   },
   heatherDark: {
-    ...part(heatherUrl, 'heather_green', [1, 2], 2),
+    ...part(heatherUrl, 'heather_green', [0.65, 2.25], 2.5),
     looks: { autumn: 'heatherBrown', winter: 'heatherFrost' },
   },
   heatherBrown: part(heatherUrl, 'heather_rust', [1.1, 2.2], 2),
@@ -72,12 +72,13 @@ const flora: FloraGroup[] = [
   },
   {
     ...dry,
-    kinds: ['heather', 'heather', 'heather', 'heatherDark', 'deerGrass', 'deerGrass'],
+    kinds: ['heather', 'heather', 'heatherDark', 'heatherDark', 'deerGrass', 'deerGrass'],
     count: 180,
+    patchSize: 16,
     band: [6, 56],
     bias: 1.8,
   },
-  { ...dry, kinds: ['deerGrass'], count: 30, band: [6, 50], bias: 1.2, slope: 0.4 },
+  { ...dry, kinds: ['deerGrass'], count: 30, band: [6, 50], bias: 1.2, slope: 0.4, patchSize: 8 },
   {
     kinds: ['bracken'],
     count: 24,

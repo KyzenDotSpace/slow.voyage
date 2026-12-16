@@ -21,6 +21,7 @@ export interface FloraGroup {
   count: number
   band?: readonly [nearest: number, farthest: number]
   bias?: number
+  patchSize?: number
   slope?: number
   altitude?: readonly [lowest: number, highest: number]
   seasons?: readonly Season[]

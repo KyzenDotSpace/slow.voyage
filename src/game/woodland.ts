@@ -4,7 +4,7 @@ import { clamp, type Landscape, random, type World } from './world'
 
 export const coniferBuild = { slim: 0.6, spread: 0.2 }
 
-export const woodlandLattice = { cell: 8, jitter: 5 } as const
+export const woodlandLattice = { cell: 8, jitter: 7.35 } as const
 
 export const sheerReach = 4
 
@@ -101,11 +101,11 @@ export function woodlandTrees(
       )
         continue
       const choice = rng()
-      const evergreen = woodland.evergreen
+      const evergreen = clamp(woodland.evergreen + noise(x, s, 74, seed + 317) * 0.24, 0, 1)
       const variant = choice < evergreen ? 4 : choice < evergreen + 0.15 ? 5 : rng() < 0.5 ? 0 : 1
       const exposure =
         profile.treeLine === null ? 1 : clamp((profile.treeLine - surface.height) / 80, 0.62, 1)
-      const height = (5.2 + rng() ** 0.86 * 8.7) * exposure * (0.86 + coverage * 0.19)
+      const height = (4.1 + rng() ** 0.82 * 9.8) * exposure * (0.7 + coverage * 0.35)
       const width =
         height *
         (variant === 4
