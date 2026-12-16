@@ -42,8 +42,8 @@ test('auto exposure stays within its range and adapts faster to darkness than to
 test('the low beam is dark above its cutoff and brightest just below it', () => {
   expect(lowBeam(0, 0.05, 1)).toBeLessThan(0.05)
   expect(lowBeam(0, headBeam.peak, 1)).toBeGreaterThan(0.6)
-  expect(lowBeam(0.2, headBeam.cutoff + 0.02, 1)).toBeGreaterThan(
-    lowBeam(-0.2, headBeam.cutoff + 0.02, 1),
+  expect(lowBeam(0.2, headBeam.cutoff + headBeam.kickTop * 0.6, 1)).toBeGreaterThan(
+    lowBeam(-0.2, headBeam.cutoff + headBeam.kickTop * 0.6, 1),
   )
 })
 

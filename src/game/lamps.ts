@@ -16,7 +16,7 @@ export const headBeam = {
   cookie: 256,
   cutoff: -0.011,
   kick: Math.tan((15 * Math.PI) / 180),
-  kickTop: 0.03,
+  kickTop: 0.012,
   edge: 0.005,
   peak: -0.014,
   peakSpread: 0.026,
