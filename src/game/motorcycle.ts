@@ -70,6 +70,12 @@ export function bikeLooks(grime: GrimeUniforms) {
 
 export const bikeLamps = { head: 0.35, night: 2.6, tail: 0.3, tailNight: 0.9, brake: 3.2 }
 
+export const riderHelmet = { scale: 0.82 } as const
+
+function helmetShell(part: THREE.Mesh) {
+  return !Array.isArray(part.material) && /helmet|trim_black/.test(part.material.name)
+}
+
 export class MotorcycleModel {
   group = new THREE.Group()
   exterior = new THREE.Group()
@@ -268,7 +274,7 @@ export class MotorcycleModel {
       this.rider.visible = this.riderVisible
       const head = this.rider.children.filter(
         (part): part is THREE.Mesh =>
-          part instanceof THREE.Mesh && /helmet|visor|lining/.test(part.material.name),
+          part instanceof THREE.Mesh && /helmet|visor|lining|trim_black/.test(part.material.name),
       )
       const bounds = new THREE.Box3()
       for (const part of head) {
@@ -277,6 +283,17 @@ export class MotorcycleModel {
         if (part.geometry.boundingBox)
           bounds.union(part.geometry.boundingBox.clone().applyMatrix4(part.matrix))
       }
+      const shell = new THREE.Box3()
+      for (const part of head)
+        if (helmetShell(part) && part.geometry.boundingBox)
+          shell.union(part.geometry.boundingBox.clone().applyMatrix4(part.matrix))
+      const crown = shell.isEmpty() ? null : shell.getCenter(new THREE.Vector3())
+      if (crown)
+        for (const part of head)
+          if (helmetShell(part)) {
+            part.position.sub(crown).multiplyScalar(riderHelmet.scale).add(crown)
+            part.scale.multiplyScalar(riderHelmet.scale)
+          }
       if (!bounds.isEmpty()) {
         bounds.getCenter(this.neck)
         this.neck.y -= 0.11 / this.rider.scale.y
