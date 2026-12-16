@@ -30,6 +30,7 @@ import {
   steers,
 } from './controls'
 import { crossfadeTiming, SceneCrossfade } from './crossfade'
+import { canvasRatio, limitedHardware } from './device'
 import { effectsLevel, RoadEffects } from './effects'
 import { developOnFilm, undevelop } from './film'
 import { Frontier } from './frontier'
@@ -91,6 +92,7 @@ import { ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { SeatedDriver } from './seated'
+import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky } from './sky'
@@ -118,14 +120,6 @@ import {
 } from './world'
 
 const paintBudget = 30
-
-function storage() {
-  try {
-    return window.localStorage
-  } catch {
-    return null
-  }
-}
 const retireDelay = 90
 
 function contactShadow() {
@@ -309,7 +303,8 @@ export class RoadEngine {
   neutral = false
   lastPace = 0
   workshop: Workshop
-  bikeLooks: ReturnType<typeof bikeLooks>
+  private readonly limited = limitedHardware()
+  bikeLooks: ReturnType<typeof bikeLooks> | null = null
   keeper: ProgramKeeper
   prefetch: GaragePrefetch<GarageStep> | null = null
   prefetchOpen = false
@@ -317,7 +312,7 @@ export class RoadEngine {
   private prefetchLook = ''
   private inputSteady = 0
   private inputHeld = ''
-  cockpitLooks = cockpitLooks()
+  cockpitLooks: ReturnType<typeof cockpitLooks> | null = null
   bayLit = false
   bayFill = new THREE.PointLight('#fff1dc', 0, 26, 1.1)
   handLook = new THREE.Vector3()
@@ -367,8 +362,13 @@ export class RoadEngine {
   resize = () => {
     this.redraw = true
     this.viewShift.x = this.viewShift.y = -1
-    this.renderer.setSize(window.innerWidth, window.innerHeight)
-    this.camera.aspect = window.innerWidth / window.innerHeight
+    const width = Math.max(1, window.innerWidth)
+    const height = Math.max(1, window.innerHeight)
+    const ratio = this.pixelRatio(graphicsBudget(this.renderer, this.settings.quality))
+    this.renderer.setDrawingBufferSize(width, height, ratio)
+    this.canvas.style.width = `${width}px`
+    this.canvas.style.height = `${height}px`
+    this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
   }
   keyDown = (event: KeyboardEvent) => {
@@ -586,8 +586,6 @@ export class RoadEngine {
     this.antialiasing = budget.software ? new SoftwareAntialias() : null
     this.software = budget.software
     withholdBodies(budget.software)
-    if (budget.cinematic) this.mirror = new ReflectionProbe()
-    this.renderer.setPixelRatio(this.pixelRatio(budget))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.CustomToneMapping
@@ -603,7 +601,7 @@ export class RoadEngine {
     this.sky = new ScenicSky(budget.software)
     this.scene.add(this.sky)
     this.water = new Water(this.scene, (x, s) => this.world.height(x, s))
-    this.terrain = new Terrain(this.scene, this.world, budget.detail, budget.software)
+    this.terrain = new Terrain(this.scene, this.world, budget.detail, budget.software, this.limited)
     this.terrain.wallAt = () => this.physics.wall
     if (!budget.software) {
       this.life = new Life(this.world)
@@ -635,7 +633,10 @@ export class RoadEngine {
       () => this.settings,
       storage(),
     )
-    this.bikeLooks = bikeLooks(this.workshop.grime)
+    if (!this.limited || budget.software) {
+      this.bikeLooks = bikeLooks(this.workshop.grime)
+      this.cockpitLooks = cockpitLooks()
+    }
     this.keeper = new ProgramKeeper(this.renderer.properties)
     this.car = createVehicleModel(this.settings, budget.software)
     this.workshop.outfit(this.car)
@@ -686,14 +687,17 @@ export class RoadEngine {
   async prepare() {
     this.canvas.style.visibility = 'hidden'
     this.onProgress?.(0.04, 'stone')
-    await this.ultraPending
-    await this.terrain.grassMaterial.rock.ready
-    await this.terrain.boulders?.ready
-    await this.terrain.foliage.ready
+    await Promise.resolve()
     if (this.disposed) return
     const p = this.physics
     this.follow(p.s)
-    await this.paint()
+    await Promise.all([
+      this.ultraPending,
+      this.terrain.grassMaterial.rock.ready,
+      this.terrain.boulders?.ready,
+      this.terrain.foliage.ready,
+      this.paint(),
+    ])
     if (this.disposed) return
     this.terrain.update(p.s, 0, p.s, p.x)
     this.car.group.position.set(p.x, p.y, -p.s)
@@ -714,13 +718,14 @@ export class RoadEngine {
     const warming = specimens([
       ...this.terrain.specimens(),
       ...(this.terrain.boulders?.specimens() ?? []),
-      ...this.workshop.specimens(),
-      ...this.cockpitLooks.specimens(),
+      ...(this.limited && !this.software ? [] : this.workshop.specimens()),
+      ...(this.cockpitLooks?.specimens() ?? []),
     ])
     warming.group.position.set(p.x, p.y, -p.s)
     this.scene.add(warming.group)
     await this.renderer.compileAsync(this.scene, this.camera)
-    for (const texture of allTrimTextures()) this.renderer.initTexture(texture)
+    if (this.cockpitLooks)
+      for (const texture of allTrimTextures()) this.renderer.initTexture(texture)
     this.renderer.setRenderTarget(null)
     await this.settleGraphics()
     if (this.disposed) return warming.dispose()
@@ -749,6 +754,7 @@ export class RoadEngine {
     return compiled
   }
   warmBikes() {
+    if (!this.bikeLooks) return
     const warming = specimens(this.bikeLooks.specimens())
     void this.compileAside(warming.group)
       .then(() => (this.lowered() ? this.compileAside(warming.group, true) : undefined))
@@ -771,9 +777,11 @@ export class RoadEngine {
     return `${this.settings.quality}|${pipeline}`
   }
   startPrefetch() {
-    if (this.software || savingData()) return
     this.prefetch?.stop()
+    this.prefetch = null
     this.prefetchLook = this.lookKey()
+    delete this.canvas.dataset.garagePrefetch
+    if (this.software || this.limited || this.settings.quality === 'low' || savingData()) return
     this.prefetchShown = -1
     this.prefetch = new GaragePrefetch(garagePlan(this.settings, carPictureIds()), (step) =>
       step.kind === 'picture' ? this.warmPicture(step.picture) : this.warmVehicle(step.choice),
@@ -845,14 +853,16 @@ export class RoadEngine {
     const collect = (value: unknown) => {
       if (value instanceof THREE.Texture && !value.isRenderTargetTexture) textures.add(value)
     }
-    this.scene.traverse((object) => {
+    const collectTextures = (object: THREE.Object3D) => {
       if (!(object instanceof THREE.Mesh)) return
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
         for (const value of Object.values(material)) collect(value)
         if (material instanceof THREE.ShaderMaterial)
           for (const uniform of Object.values(material.uniforms)) collect(uniform.value)
       }
-    })
+    }
+    if (this.limited && !this.software) this.scene.traverseVisible(collectTextures)
+    else this.scene.traverse(collectTextures)
     const steps = [
       ...(this.renderer.info.programs ?? []).map((program) => () => program.getUniforms()),
       ...[...textures].map((texture) => () => this.renderer.initTexture(texture)),
@@ -874,7 +884,10 @@ export class RoadEngine {
     return new Promise<void>((resolve) => {
       const channel = new MessageChannel()
       const stroke = () => {
-        if (this.disposed) return resolve()
+        if (this.disposed) {
+          channel.port1.close()
+          return resolve()
+        }
         const painted = this.software
           ? 1
           : this.terrain.prime(this.physics.s, paintBudget, this.physics.x)
@@ -1189,9 +1202,15 @@ export class RoadEngine {
     tintPaint(next.body.color, settings.color)
   }
   pixelRatio(budget: ReturnType<typeof graphicsBudget>) {
-    if (budget.software) return budget.pixelRatio * (softwareRelief.scales[this.renderScale] ?? 1)
-    if (budget.cinematic) return budget.pixelRatio
-    return budget.pixelRatio * (cinemaRelief.scales[this.renderScale] ?? 1)
+    const base = canvasRatio(
+      budget.pixelRatio,
+      window.innerWidth,
+      window.innerHeight,
+      this.limited,
+      this.renderer.capabilities.maxTextureSize,
+    )
+    const scales = budget.software ? softwareRelief.scales : cinemaRelief.scales
+    return budget.cinematic ? base : base * (scales[this.renderScale] ?? 1)
   }
   applyRenderScale(budget: ReturnType<typeof graphicsBudget>) {
     const ratio = this.pixelRatio(budget)
@@ -1199,6 +1218,15 @@ export class RoadEngine {
     if (this.cinema) this.cinema.scale = cinemaRelief.scales[this.renderScale] ?? 1
   }
   configureCinema(budget: ReturnType<typeof graphicsBudget>) {
+    if (budget.cinematic && !this.mirror) this.mirror = new ReflectionProbe()
+    if (!budget.cinematic && this.mirror) {
+      this.water.reflect(null)
+      this.reflect(this.car.group, this.scene.environment, null)
+      if (this.incoming) this.reflect(this.incoming.group, this.scene.environment, null)
+      this.mirror.dispose()
+      this.mirror = null
+      this.mirrored = false
+    }
     if (budget.ultra && !this.ultra && this.ultraKit) {
       this.ultra = new this.ultraKit.UltraPipeline(this.renderer, this.scene, this.camera)
       this.gpuClock ??= new GpuClock(this.renderer.getContext() as WebGL2RenderingContext)
@@ -1281,7 +1309,7 @@ export class RoadEngine {
     this.strainGauge.hold()
     this.scene.remove(this.car.group)
     this.seated.detach()
-    this.keeper.hold(this.car.group)
+    if (!this.limited || this.software) this.keeper.hold(this.car.group)
     this.car.dispose()
     this.car = next
     this.scene.add(next.group)
@@ -1667,14 +1695,18 @@ export class RoadEngine {
     const running = !this.paused && !this.photo
     const changing = this.terrain.rebuilding || this.crossfade.active || this.incoming !== null
     const busy = changing || (this.prefetch?.working ?? false)
-    if (this.prefetch && !this.prefetch.working && this.lookKey() !== this.prefetchLook)
-      this.startPrefetch()
+    if (!this.prefetch?.working && this.lookKey() !== this.prefetchLook) this.startPrefetch()
     if (this.prefetch) {
       const arriving = this.arrival < vehicleArrival.duration
       const calm = !running || this.strainGauge.strain < cinemaRelief.patience * garagePace.strain
       this.prefetch.frame(
         elapsed,
-        this.prefetchOpen && !changing && !arriving && calm,
+        this.prefetchOpen &&
+          !changing &&
+          !arriving &&
+          calm &&
+          !document.hidden &&
+          (!running || !strained),
         this.inputSteady >= garagePace.steady,
       )
       if (this.prefetch.done !== this.prefetchShown) {
@@ -2210,8 +2242,8 @@ export class RoadEngine {
     this.seated.dispose()
     this.car.dispose()
     this.incoming?.dispose()
-    this.bikeLooks.dispose()
-    this.cockpitLooks.dispose()
+    this.bikeLooks?.dispose()
+    this.cockpitLooks?.dispose()
     this.effects?.dispose()
     this.workshop.dispose()
     this.lamps.dispose()

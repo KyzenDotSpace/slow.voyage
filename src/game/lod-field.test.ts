@@ -59,6 +59,19 @@ test('a build that takes several steps resumes where it stopped', () => {
   expect(live.size).toBe(wanted)
 })
 
+test('startup can yield between rows and cover the first view without building hidden fallback tiles', () => {
+  const { lod, live, builds } = field()
+  while (!lod.prime(34, 380, -40, performance.now() - 1)) {}
+  lod.update(34, 380, -40)
+  expect(lod.at(34, 380)).not.toBeNull()
+  expect(lod.waiting).toBe(false)
+  expect(lod.covering).toBe(false)
+  expect([...lod.visible()]).toHaveLength(builds())
+  expect([...live.values()].every((item) => item.visible)).toBe(true)
+  lod.update(34, 3800, 3380)
+  expect(lod.covering).toBe(true)
+})
+
 test('ground left behind is dropped after a short wait and the rest is kept', () => {
   const { lod, live } = field()
   lod.linger = 5

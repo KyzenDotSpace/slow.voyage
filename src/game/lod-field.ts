@@ -60,6 +60,11 @@ export class LodField<T> {
     return this.tiles.size
   }
 
+  prime(x: number, s: number, floor: number, deadline: number) {
+    if (!this.queue.length) this.queue = selectNodes(x, s, this.layout, floor, this.rear)
+    return this.work(deadline)
+  }
+
   update(x: number, s: number, floor = Number.NEGATIVE_INFINITY) {
     const wanted = selectNodes(x, s, this.layout, floor, this.rear)
     const { show, build, cover } = chooseShown(wanted, this.nodes, this.shown, this.layout.levels)

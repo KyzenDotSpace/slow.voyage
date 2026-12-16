@@ -257,6 +257,7 @@ export class Terrain {
     public world: World,
     public quality: Settings['quality'],
     public software: boolean,
+    limited = false,
   ) {
     this.groundTexture = groundTexture()
     const view = viewLayouts(quality, software)
@@ -295,7 +296,7 @@ export class Terrain {
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
     this.open.group.userData.label = 'open-ground'
     scene.add(this.open.group)
-    this.foliage = new Foliage(world.settings.season, software)
+    this.foliage = new Foliage(world.settings.season, software || limited)
     this.palmMaterial = palmMaterial(this.foliage.wind)
     this.foliage.use(landscapeProfiles[world.settings.landscape].trees)
     this.tintFoliage(world.settings)
@@ -308,6 +309,10 @@ export class Terrain {
       view.scenery,
       this.boulders,
     )
+    if (limited) {
+      this.open.field.linger = 20
+      this.scenery.field.linger = 20
+    }
     this.scenery.group.userData.label = 'open-scenery'
     scene.add(this.scenery.group)
     this.bladeTexture = grassTexture()
@@ -1087,9 +1092,8 @@ export class Terrain {
     const strips = last - first + 1
     if (ready < strips) return ready / (strips + 1)
     const floor = retireLine(this.wallAt())
-    this.open.field.update(x, s, floor)
-    this.scenery.update(x, s, floor)
-    return this.open.field.work(deadline) && this.scenery.field.work(deadline)
+    return this.open.field.prime(x, s, floor, deadline) &&
+      this.scenery.field.prime(x, s, floor, deadline)
       ? 1
       : strips / (strips + 1)
   }

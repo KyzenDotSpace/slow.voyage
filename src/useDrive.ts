@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsTab } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { assistanceLabels } from './game/controls'
@@ -10,7 +10,7 @@ import { nextJourney } from './game/journeys'
 import { landmarkNames } from './game/landmarks'
 import { bikeName } from './game/motorcycles'
 import { Odometer } from './game/odometer'
-import { cameraNames, cameras, loadSettings } from './game/settings'
+import { cameraNames, cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
 import { supercarModelName } from './game/supercars'
 import { vehicleNames } from './game/vehicles'
@@ -252,17 +252,10 @@ export function useDrive() {
     skipGarage,
     applySettings,
   }
-  useEffect(() => {
-    if (!canvas.current) return
-    let rendered = false
-    let shown = ''
-    setReady(false)
-    const odometer = new Odometer(window.localStorage)
-    setLifetime(odometer.shown)
-    const keepOdometer = () => odometer.keep()
-    window.addEventListener('pagehide', keepOdometer)
-    document.addEventListener('visibilitychange', keepOdometer)
+  const startingDistance = useRef<number | null>(null)
+  useLayoutEffect(() => {
     const spot = decodeSpot(location.hash)
+    startingDistance.current = spot?.distance ?? null
     const loaded = {
       ...loadSettings(),
       ...(spot && {
@@ -273,11 +266,22 @@ export function useDrive() {
     }
     setSettings(loaded)
     settingsRef.current = loaded
+  }, [])
+  useEffect(() => {
+    if (!canvas.current) return
+    let rendered = false
+    let shown = ''
+    setReady(false)
+    const odometer = new Odometer(storage())
+    setLifetime(odometer.shown)
+    const keepOdometer = () => odometer.keep()
+    window.addEventListener('pagehide', keepOdometer)
+    document.addEventListener('visibilitychange', keepOdometer)
     try {
-      const instance = new RoadEngine(canvas.current, loaded)
+      const instance = new RoadEngine(canvas.current, settingsRef.current)
       engine.current = instance
       if (import.meta.env.DEV) Reflect.set(window, 'voyage', instance)
-      if (spot) instance.travelTo(spot.distance)
+      if (startingDistance.current !== null) instance.travelTo(startingDistance.current)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
       instance.onDiscover = (kind, found) =>
@@ -285,7 +289,11 @@ export function useDrive() {
       instance.onClosure = () => announce('The road only goes forward.')
       instance.onQuality = (quality) => {
         handlers.current.update('quality', quality)
-        announce('Ultra detail eased to Full beauty to keep the drive smooth.')
+        announce(
+          quality === 'low'
+            ? 'Switched to Easy on the engine to keep the drive smooth.'
+            : 'Ultra detail eased to Full beauty to keep the drive smooth.',
+        )
       }
       instance.onError = () =>
         setError('The renderer could not prepare the road. Reload to try again.')
@@ -331,6 +339,19 @@ export function useDrive() {
     connection()
     window.addEventListener('online', connection)
     window.addEventListener('offline', connection)
+    return () => {
+      odometer.keep()
+      window.removeEventListener('pagehide', keepOdometer)
+      document.removeEventListener('visibilitychange', keepOdometer)
+      engine.current?.dispose()
+      engine.current = null
+      window.removeEventListener('online', connection)
+      window.removeEventListener('offline', connection)
+      if (toastTimer.current) clearTimeout(toastTimer.current)
+    }
+  }, [announce, telemetry.set])
+  useEffect(() => {
+    if (!ready) return
     const prefetch = () => engine.current?.openPrefetch()
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       void navigator.serviceWorker
@@ -352,17 +373,7 @@ export function useDrive() {
           announce('Offline download unavailable. You can still drive online.')
         })
     } else prefetch()
-    return () => {
-      odometer.keep()
-      window.removeEventListener('pagehide', keepOdometer)
-      document.removeEventListener('visibilitychange', keepOdometer)
-      engine.current?.dispose()
-      engine.current = null
-      window.removeEventListener('online', connection)
-      window.removeEventListener('offline', connection)
-      if (toastTimer.current) clearTimeout(toastTimer.current)
-    }
-  }, [announce, telemetry.set])
+  }, [announce, ready])
   useEffect(() => {
     engine.current?.setControlsBlocked(panel || help)
   }, [panel, help])
