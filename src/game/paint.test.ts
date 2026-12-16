@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { paintFinish, paintTone, tintPaint } from './paint'
+import { finishPaint, paintFinish, paintKind, paintLooks, paintTone, tintPaint } from './paint'
 import { probeFace } from './reflection-probe'
 
 describe('paint', () => {
@@ -24,12 +24,37 @@ describe('paint', () => {
     expect(green.g).toBeGreaterThan(green.b)
   })
 
-  test('the finish is a glossy clearcoat over a part-metallic base', () => {
-    expect(paintFinish.clearcoat).toBe(1)
-    expect(paintFinish.clearcoatRoughness).toBeLessThan(0.08)
-    expect(paintFinish.metalness).toBeGreaterThan(0.2)
-    expect(paintFinish.metalness).toBeLessThan(0.8)
+  test('gloss finishes sit under a hard clearcoat and matte paint does not', () => {
+    for (const kind of ['solid', 'metallic', 'pearl'] as const) {
+      expect(paintLooks[kind].clearcoat).toBe(1)
+      expect(paintLooks[kind].clearcoatRoughness).toBeLessThan(0.08)
+    }
+    expect(paintLooks.matte.clearcoat).toBeLessThan(0.3)
+    expect(paintLooks.matte.roughness).toBeGreaterThan(paintLooks.metallic.roughness)
     expect(paintFinish.live).toBeGreaterThan(paintFinish.chase)
+  })
+
+  test('only metallic and pearl paint carries flakes, and only pearl shifts colour', () => {
+    expect(paintLooks.solid.flakes).toBe(0)
+    expect(paintLooks.metallic.flakes).toBe(1)
+    expect(paintLooks.pearl.flakes).toBeGreaterThan(0)
+    expect(paintLooks.pearl.iridescence).toBeGreaterThan(0)
+    expect(paintLooks.metallic.iridescence).toBe(0)
+  })
+
+  test('named swatches keep their finish and custom colours get a plausible one', () => {
+    expect(paintKind('#c81e1e')).toBe('solid')
+    expect(paintKind('#9a9c9e')).toBe('metallic')
+    expect(paintKind('#f8f8f8')).toBe('pearl')
+    expect(paintKind('#fefefe')).toBe('solid')
+    expect(paintKind('#0a0a0b')).toBe('metallic')
+  })
+
+  test('finishing a paint applies its look to the material', () => {
+    const paint = new THREE.MeshPhysicalMaterial()
+    finishPaint(paint, '#343b39')
+    expect(paint.roughness).toBe(paintLooks.matte.roughness)
+    expect(paint.clearcoat).toBe(paintLooks.matte.clearcoat)
   })
 })
 

@@ -4,6 +4,9 @@ import { lensGlow } from './coachwork'
 import {
   cloudCover,
   glassFace,
+  HorizonTracer,
+  horizonLayout,
+  horizonRise,
   paintFloor,
   reflectSkyline,
   skyline,
@@ -34,7 +37,7 @@ test('bodywork reflects clouds and a ragged skyline instead of a plain gradient'
   expect(shader.uniforms.skylineClouds).toBe(skyline.clouds)
   expect(shader.uniforms.skylineCloud).toBe(skyline.cloud)
   expect(shader.uniforms.skylineFloor?.value).toBe(paintFloor)
-  expect(paint.customProgramCacheKey()).toContain('skyline-detailed')
+  expect(paint.customProgramCacheKey()).toContain('skyline-ridged')
 })
 
 test('cloud cover follows the weather: clear sky shows few, overcast shows all', () => {
@@ -85,7 +88,7 @@ test('the skyline reflection reaches the shader finite and drops out rather than
   draw.call(paint, null, null, null, null, null, null)
   const kept = Object.fromEntries(
     Object.entries(shader.uniforms)
-      .filter(([name]) => name.startsWith('skyline'))
+      .filter(([name, uniform]) => name.startsWith('skyline') && !Array.isArray(uniform.value))
       .map(([name, uniform]) => [
         name,
         typeof uniform.value === 'number' ? uniform.value : (uniform.value as THREE.Color).clone(),
@@ -94,7 +97,7 @@ test('the skyline reflection reaches the shader finite and drops out rather than
   expect(Object.keys(kept).length).toBe(8)
   for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
     for (const [name, uniform] of Object.entries(shader.uniforms)) {
-      if (!name.startsWith('skyline')) continue
+      if (!name.startsWith('skyline') || Array.isArray(uniform.value)) continue
       if (typeof uniform.value === 'number') uniform.value = bad
       else (uniform.value as THREE.Color).setRGB(bad, 0, bad)
     }
@@ -107,4 +110,25 @@ test('the skyline reflection reaches the shader finite and drops out rather than
   }
   expect(skyline.strength.value).toBe(kept.skylineStrength as number)
   paint.dispose()
+})
+
+test('the reflected ridge rises where real ground climbs above the car and stays flat on open land', () => {
+  const flat = () => 0
+  const valley = (x: number) => Math.abs(x) * 0.6
+  expect(horizonRise(flat, 0, 0, 0, 4)).toBe(0)
+  const wall = horizonRise(valley, 0, 0, 0, horizonLayout.sectors / 4)
+  expect(wall).toBeGreaterThan(0.4)
+  expect(wall).toBeLessThan(1)
+  expect(horizonRise(valley, 0, 0, 0, 0)).toBe(0)
+})
+
+test('the horizon tracer fills every sector over a few frames and ignores broken heights', () => {
+  for (const group of skyline.ridges.value) group.set(0, 0, 0, 0)
+  const tracer = new HorizonTracer()
+  const frames = horizonLayout.sectors / horizonLayout.perFrame
+  for (let frame = 0; frame < frames * 6; frame++) tracer.trace(() => 40, 0, 0, 0)
+  for (const group of skyline.ridges.value) expect(group.x).toBeGreaterThan(0.5)
+  tracer.trace(() => Number.NaN, 0, 0, 0)
+  for (const group of skyline.ridges.value) expect(Number.isFinite(group.x)).toBe(true)
+  for (const group of skyline.ridges.value) group.set(0, 0, 0, 0)
 })

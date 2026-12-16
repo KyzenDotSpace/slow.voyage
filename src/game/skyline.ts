@@ -8,6 +8,51 @@ export const skyline = {
   cloud: { value: new THREE.Color('#f4f6f5') },
   clouds: { value: 0.5 },
   strength: { value: 1 },
+  ridges: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+}
+
+export const horizonLayout = {
+  sectors: 16,
+  reach: [3, 6, 10, 16, 25, 38, 56, 80, 115, 160],
+  lift: 0.9,
+  perFrame: 4,
+  ease: 6,
+}
+
+export function horizonRise(
+  heightAt: (x: number, s: number) => number,
+  x: number,
+  y: number,
+  s: number,
+  sector: number,
+) {
+  const turn = (sector / horizonLayout.sectors) * Math.PI * 2
+  const across = Math.sin(turn)
+  const along = -Math.cos(turn)
+  const eye = y + horizonLayout.lift
+  let steepest = 0
+  for (const reach of horizonLayout.reach) {
+    const rise = (heightAt(x + across * reach, s + along * reach) - eye) / reach
+    if (rise > steepest) steepest = rise
+  }
+  return steepest / Math.hypot(1, steepest)
+}
+
+const lanes = ['x', 'y', 'z', 'w'] as const
+
+export class HorizonTracer {
+  private next = 0
+  trace(heightAt: (x: number, s: number) => number, x: number, y: number, s: number) {
+    for (let step = 0; step < horizonLayout.perFrame; step++) {
+      const sector = this.next
+      this.next = (this.next + 1) % horizonLayout.sectors
+      const rise = horizonRise(heightAt, x, y, s, sector)
+      const group = skyline.ridges.value[Math.floor(sector / 4)]
+      const lane = lanes[sector % 4]
+      if (!group || !lane || !Number.isFinite(rise)) continue
+      group[lane] += (rise - group[lane]) * 0.5
+    }
+  }
 }
 
 export const glassFace = { floor: 0.3, solid: 0.07, opacity: 0.5 }
@@ -54,6 +99,7 @@ export function reflectSkyline(material: THREE.MeshStandardMaterial, gain = 1, f
     shader.uniforms.skylineStrength = skyline.strength
     shader.uniforms.skylineGain = share
     shader.uniforms.skylineFloor = facing
+    shader.uniforms.skylineRidges = skyline.ridges
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -66,6 +112,13 @@ uniform float skylineClouds;
 uniform float skylineStrength;
 uniform float skylineGain;
 uniform float skylineFloor;
+uniform vec4 skylineRidges[4];
+float skylineRidgeAt(float sector) {
+  int slot = int(mod(sector, ${horizonLayout.sectors.toFixed(1)}));
+  vec4 group = skylineRidges[slot / 4];
+  int lane = slot - (slot / 4) * 4;
+  return lane == 0 ? group.x : lane == 1 ? group.y : lane == 2 ? group.z : group.w;
+}
 bool skylineBroken(vec3 value) {
   return any(isnan(value)) || any(isinf(value)) || any(greaterThan(abs(value), vec3(65000.0)));
 }
@@ -100,9 +153,12 @@ float skylineFrom = ${skylineDetail.clear.toFixed(2)} - skylineClouds * ${skylin
 float skylineCover = smoothstep(skylineFrom, skylineFrom + ${skylineDetail.soft.toFixed(2)}, skylineBillow);
 skylineAbove = mix(skylineAbove, skylineCloud, skylineCover * smoothstep(0.03, 0.25, skylineRise));
 vec2 skylineRound = normalize(skylineBounce.xz + vec2(0.00001)) * 2.6;
-float skylineRidge = ${skylineDetail.ridge.toFixed(3)} + ${skylineDetail.relief.toFixed(3)} * skylineNoise(skylineRound + 5.0);
+float skylineTurn = atan(skylineBounce.x, skylineBounce.z) / 6.2831853 * ${horizonLayout.sectors.toFixed(1)};
+float skylineSector = floor(skylineTurn);
+float skylineCliff = mix(skylineRidgeAt(skylineSector + ${horizonLayout.sectors.toFixed(1)}), skylineRidgeAt(skylineSector + ${(horizonLayout.sectors + 1).toFixed(1)}), smoothstep(0.0, 1.0, skylineTurn - skylineSector));
+float skylineRidge = max(${skylineDetail.ridge.toFixed(3)} + ${skylineDetail.relief.toFixed(3)} * skylineNoise(skylineRound + 5.0), skylineCliff + (skylineNoise(skylineRound * 3.0 + 2.0) - 0.5) * 0.04 * smoothstep(0.05, 0.3, skylineCliff));
 float skylineHills = 1.0 - smoothstep(skylineRidge - 0.012, skylineRidge + 0.012, skylineRise);
-skylineAbove = mix(skylineAbove, mix(skylineGround, skylineHorizon, 0.3), skylineHills);
+skylineAbove = mix(skylineAbove, mix(skylineGround, skylineHorizon, 0.3 * (1.0 - smoothstep(0.1, 0.5, skylineCliff))), skylineHills);
 vec3 skylineBelow = mix(skylineHorizon * 0.5, skylineGround, smoothstep(0.0, 0.3, -skylineRise));
 vec3 skylineSeen = mix(skylineBelow, skylineAbove, smoothstep(-0.012, 0.012, skylineRise));
 float skylineGlance = skylineFloor + (1.0 - skylineFloor) * pow(1.0 - clamp(dot(normal, skylineView), 0.0, 1.0), 5.0);
@@ -112,5 +168,5 @@ outgoingLight += skylineSettled(skylineLight, skylineShade);
 #include <opaque_fragment>`,
       )
   }
-  material.customProgramCacheKey = () => `${key}-skyline-detailed`
+  material.customProgramCacheKey = () => `${key}-skyline-ridged`
 }

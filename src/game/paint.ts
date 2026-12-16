@@ -1,11 +1,8 @@
 import * as THREE from 'three'
 import { reflectSkyline } from './skyline'
+import { paintSwatches } from './styling'
 
 export const paintFinish = {
-  metalness: 0.31,
-  roughness: 0.33,
-  clearcoat: 1,
-  clearcoatRoughness: 0.065,
   environment: 1,
   skyline: 1.18,
   chase: 0.42,
@@ -13,6 +10,64 @@ export const paintFinish = {
   live: 1.18,
   liveSkyline: 0.26,
 }
+
+export const paintKinds = ['solid', 'metallic', 'pearl', 'matte'] as const
+export type PaintKind = (typeof paintKinds)[number]
+
+export interface PaintLook {
+  metalness: number
+  roughness: number
+  clearcoat: number
+  clearcoatRoughness: number
+  flakes: number
+  iridescence: number
+}
+
+export const paintLooks: Record<PaintKind, PaintLook> = {
+  solid: {
+    metalness: 0,
+    roughness: 0.35,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+    flakes: 0,
+    iridescence: 0,
+  },
+  metallic: {
+    metalness: 0.5,
+    roughness: 0.32,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    flakes: 1,
+    iridescence: 0,
+  },
+  pearl: {
+    metalness: 0.22,
+    roughness: 0.3,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+    flakes: 0.45,
+    iridescence: 0.3,
+  },
+  matte: {
+    metalness: 0.08,
+    roughness: 0.55,
+    clearcoat: 0.1,
+    clearcoatRoughness: 0.45,
+    flakes: 0,
+    iridescence: 0,
+  },
+}
+
+export const paintFlakes = {
+  scale: 900,
+  glint: 9,
+  sharpness: 900,
+  sheen: 0.22,
+  spread: 0.5,
+  coverage: 0.12,
+}
+export const orangePeel = { scale: 70, amplitude: 0.00007 }
+export const pearlFilm: [number, number] = [250, 400]
 
 export const paintTone = { depth: 0.7, saturation: 0.86, floor: 0.012 }
 
@@ -27,15 +82,139 @@ export function tintPaint(paint: THREE.Color, color: THREE.ColorRepresentation) 
   return paint
 }
 
+const swatchKinds = new Map<string, PaintKind>(
+  paintSwatches.map((swatch) => [swatch.color.toLowerCase(), swatch.finish]),
+)
+const probe = new THREE.Color()
+const shade = { h: 0, s: 0, l: 0 }
+
+export function paintKind(color: THREE.ColorRepresentation): PaintKind {
+  probe.set(color)
+  const known = swatchKinds.get(`#${probe.getHexString()}`)
+  if (known) return known
+  probe.getHSL(shade, THREE.SRGBColorSpace)
+  if (shade.l > 0.86) return 'solid'
+  if (shade.l < 0.12 || shade.s < 0.16) return 'metallic'
+  if (shade.s > 0.55 && shade.l > 0.3) return 'solid'
+  return 'metallic'
+}
+
+const flakeShare = new WeakMap<THREE.Material, { value: number }>()
+
+export function finishPaint(paint: THREE.MeshStandardMaterial, color: THREE.ColorRepresentation) {
+  tintPaint(paint.color, color)
+  const look = paintLooks[paintKind(color)]
+  paint.metalness = look.metalness
+  paint.roughness = look.roughness
+  if (paint instanceof THREE.MeshPhysicalMaterial) {
+    paint.clearcoat = look.clearcoat
+    paint.clearcoatRoughness = look.clearcoatRoughness
+    paint.iridescence = look.iridescence
+    paint.iridescenceThicknessMinimum = pearlFilm[0]
+    paint.iridescenceThicknessMaximum = pearlFilm[1]
+  }
+  const share = flakeShare.get(paint)
+  if (share) share.value = look.flakes
+  return paint
+}
+
+const flakeCommon = `
+uniform float paintFlakes;
+varying vec3 paintSpot;
+varying mat3 paintTurn;
+vec3 paintFlakeNormal = vec3(0.0, 0.0, 1.0);
+float paintFlakeShare = 0.0;
+vec3 paintHash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+float paintNoise(vec3 p) {
+  vec3 cell = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = paintHash(cell).x;
+  float b = paintHash(cell + vec3(1.0, 0.0, 0.0)).x;
+  float c = paintHash(cell + vec3(0.0, 1.0, 0.0)).x;
+  float d = paintHash(cell + vec3(1.0, 1.0, 0.0)).x;
+  float e = paintHash(cell + vec3(0.0, 0.0, 1.0)).x;
+  float g = paintHash(cell + vec3(1.0, 0.0, 1.0)).x;
+  float h = paintHash(cell + vec3(0.0, 1.0, 1.0)).x;
+  float k = paintHash(cell + vec3(1.0, 1.0, 1.0)).x;
+  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
+}
+vec3 paintBump(vec3 surface, vec3 n, float height) {
+  vec3 across = dFdx(surface);
+  vec3 down = dFdy(surface);
+  vec3 r1 = cross(down, n);
+  vec3 r2 = cross(n, across);
+  float det = dot(across, r1);
+  vec3 grad = sign(det) * (dFdx(height) * r1 + dFdy(height) * r2);
+  return normalize(abs(det) * n - grad);
+}`
+
+const flakeLight = `
+void RE_Direct_Flaked(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
+  RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  if (paintFlakes <= 0.0) return;
+  float paintLit = saturate(dot(geometryNormal, directLight.direction));
+  vec3 paintHalf = normalize(directLight.direction + geometryViewDir);
+  vec3 paintTint = material.specularColor / max(max(material.specularColor.r, max(material.specularColor.g, material.specularColor.b)), 0.001);
+  float paintGlint = pow(saturate(dot(paintFlakeNormal, paintHalf)), ${paintFlakes.sharpness.toFixed(1)}) * ${paintFlakes.glint.toFixed(2)} * paintFlakeShare;
+  float paintSheen = pow(saturate(dot(geometryNormal, paintHalf)), 18.0) * ${paintFlakes.sheen.toFixed(2)} * (paintFlakes - paintFlakeShare);
+  reflectedLight.directSpecular += directLight.color * paintLit * (paintGlint + paintSheen) * mix(vec3(1.0), paintTint, 0.65);
+}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Flaked`
+
+const flakeSurface = `
+vec3 paintCell = floor(paintSpot * ${paintFlakes.scale.toFixed(1)});
+vec3 paintRoll = paintHash(paintCell + 17.0);
+float paintFoot = length(fwidth(paintSpot)) * ${paintFlakes.scale.toFixed(1)};
+paintFlakeShare = paintFlakes * step(${(1 - paintFlakes.coverage).toFixed(2)}, paintRoll.z) * (1.0 - smoothstep(0.7, 2.2, paintFoot));
+paintFlakeNormal = normalize(normal + paintTurn * ((paintHash(paintCell) - 0.5) * ${(paintFlakes.spread * 2).toFixed(2)}));`
+
+const peelSurface = `
+#ifdef USE_CLEARCOAT
+float paintPeelFade = 1.0 - smoothstep(0.25, 0.9, length(fwidth(paintSpot)) * ${orangePeel.scale.toFixed(1)});
+if (paintPeelFade > 0.0) {
+  float paintPeel = paintNoise(paintSpot * ${orangePeel.scale.toFixed(1)}) * 0.65 + paintNoise(paintSpot * ${(orangePeel.scale * 2.3).toFixed(1)} + 7.0) * 0.35;
+  clearcoatNormal = paintBump(-vViewPosition, clearcoatNormal, paintPeel * ${orangePeel.amplitude.toFixed(6)} * paintPeelFade);
+}
+#endif`
+
+function flakePaint(material: THREE.MeshPhysicalMaterial) {
+  const share = { value: 0 }
+  flakeShare.set(material, share)
+  const compile = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.uniforms.paintFlakes = share
+    shader.vertexShader =
+      `varying vec3 paintSpot;\nvarying mat3 paintTurn;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\npaintSpot = position;\npaintTurn = normalMatrix;',
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${flakeCommon}`)
+      .replace(
+        '#include <lights_physical_pars_fragment>',
+        `#include <lights_physical_pars_fragment>${flakeLight}`,
+      )
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${flakeSurface}`)
+      .replace(
+        '#include <clearcoat_normal_fragment_maps>',
+        `#include <clearcoat_normal_fragment_maps>${peelSurface}`,
+      )
+  }
+  material.customProgramCacheKey = () => `${key}-paint-flaked`
+}
+
 export function createPaint(color: THREE.ColorRepresentation) {
-  const paint = new THREE.MeshPhysicalMaterial({
-    color,
-    metalness: paintFinish.metalness,
-    roughness: paintFinish.roughness,
-    clearcoat: paintFinish.clearcoat,
-    clearcoatRoughness: paintFinish.clearcoatRoughness,
-    envMapIntensity: paintFinish.environment,
-  })
+  const paint = new THREE.MeshPhysicalMaterial({ envMapIntensity: paintFinish.environment })
+  flakePaint(paint)
+  finishPaint(paint, color)
   reflectSkyline(paint, paintFinish.skyline)
   return paint
 }

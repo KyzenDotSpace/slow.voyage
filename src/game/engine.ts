@@ -93,7 +93,7 @@ import { bikeLooks, bikeUrl } from './motorcycle'
 import { MouseControls } from './mouse'
 import { easyOpenLayout, fogHiding } from './open-grid'
 import { nextOrigin, originAlong, originLayout, originSteps, worldZ } from './origin'
-import { paintFinish, tintPaint } from './paint'
+import { finishPaint, paintFinish } from './paint'
 import { CarPhysics, type Input, type Telemetry } from './physics'
 import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
@@ -107,7 +107,7 @@ import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky } from './sky'
-import { skyline } from './skyline'
+import { HorizonTracer, skyline } from './skyline'
 import { snowPack } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
@@ -203,6 +203,7 @@ export class RoadEngine {
     bend: null,
   }
   wake: Wake | null = null
+  horizon = new HorizonTracer()
   wetRoad = false
   private travel = new THREE.Vector3()
   private skyTone = new THREE.Color()
@@ -627,7 +628,7 @@ export class RoadEngine {
     }
     if (budget.software || !dressVehicle(this.car, this.settings, dressed, this.bodyMissing))
       this.workshop.dressed(this.car)
-    tintPaint(this.car.body.color, this.settings.color)
+    finishPaint(this.car.body, this.settings.color)
     this.contact.add(this.wheelShade)
     this.scene.add(this.car.group, this.contact, this.bayFill)
     this.canvas.dataset.vehicleShown = this.settings.vehicle
@@ -1150,7 +1151,7 @@ export class RoadEngine {
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
-    tintPaint((this.incoming ?? this.car).body.color, settings.color)
+    finishPaint((this.incoming ?? this.car).body, settings.color)
     if (wheelChange && !vehicleChange) this.workshop.restyle()
     this.configureCinema(budget)
     this.applyRenderScale(budget)
@@ -1176,7 +1177,7 @@ export class RoadEngine {
     if (!dressing) ready()
     this.physics.suspension.configure(settings.vehicle, bodyFor(settings))
     this.physics.suspension.reset(this.physics)
-    tintPaint(next.body.color, settings.color)
+    finishPaint(next.body, settings.color)
   }
   pixelRatio(budget: ReturnType<typeof graphicsBudget>) {
     const base = canvasRatio(
@@ -1986,10 +1987,11 @@ export class RoadEngine {
     )
     const beams = (this.headlights[0]?.intensity ?? 0) / (headBeam.intensity * 1.4)
     this.spill.intensity = beams * 2.4
-    for (const light of this.tailGlow) light.intensity = beams * (braking ? 1.55 : 0.36)
+    const stop = this.car.brakeGlow ?? (braking ? 1 : 0)
+    for (const light of this.tailGlow) light.intensity = beams * (0.36 + 1.19 * stop)
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
-    const tail = braking ? 0.5 + lamps * 0.5 : lamps * 0.4
+    const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
     this.lamps.update(
       lamps,
       tail,
@@ -2027,6 +2029,7 @@ export class RoadEngine {
       ? paintFinish.live
       : (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) * this.atmosphere.level
     skyline.strength.value = live ? paintFinish.liveSkyline : cameraMode === 'cockpit' ? 0.3 : 0.38
+    this.horizon.trace((x: number, s: number) => this.world.height(x, s), p.x, p.y, p.s)
     this.view.motion = this.settings.motion === 'calm' ? 0 : 1
     this.view.controllerLook(this.controllerLook, cameraMode, dt)
     this.view.impact = p.impact

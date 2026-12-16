@@ -15,6 +15,7 @@ export interface VehicleModel {
   body: THREE.MeshStandardMaterial
   headlightPositions: [number, number, number][]
   tailLightPositions?: [number, number, number][]
+  brakeGlow?: number
   setExteriorVisible(visible: boolean): void
   setRiderVisible?(visible: boolean): void
   update(

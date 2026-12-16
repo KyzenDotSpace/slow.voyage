@@ -1,4 +1,5 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
+import lampLensUrl from '../assets/lamp-lens.webp'
 
 function relief(material: THREE.MeshStandardMaterial, pattern: string) {
   const compile = material.onBeforeCompile
@@ -39,19 +40,64 @@ diffuseColor.rgb *= 1.0 + fine*(0.25*bead - 0.68*max(channel,slots)*tread) + 0.1
   )
 }
 
+export const lampReflector = {
+  tile: 0.06,
+  depth: 0.55,
+  metalness: 0.88,
+  tailMetalness: 0.18,
+  tail: '#9c120b',
+}
+
+let reflector: THREE.Texture | null = null
+
+function reflectorMap() {
+  if (reflector) return reflector
+  reflector = new THREE.TextureLoader().load(lampLensUrl)
+  reflector.wrapS = reflector.wrapT = THREE.RepeatWrapping
+  reflector.colorSpace = THREE.NoColorSpace
+  reflector.anisotropy = 4
+  return reflector
+}
+
 export function lampLens(material: THREE.MeshStandardMaterial, rear: boolean) {
-  material.roughness = 0.19
-  if (rear) material.color.set('#7b1010')
-  relief(
-    material,
-    `
-vec2 ribs = casting.xy * vec2(54.0,42.0);
-vec2 bevel = abs(fract(ribs)-0.5);
-float detail = 1.0-smoothstep(0.15,0.82,max(fwidth(ribs.x),fwidth(ribs.y)));
-float prism = smoothstep(0.24,0.45,max(bevel.x,bevel.y));
-float inset = clamp(0.58+casting.y*1.4,0.22,1.0);
-float lens = inset*(1.0+detail*(0.36-prism*0.72));
-diffuseColor.rgb *= lens;
-totalEmissiveRadiance *= lens;`,
-  )
+  material.roughness = rear ? 0.2 : 0.14
+  material.metalness = rear ? lampReflector.tailMetalness : lampReflector.metalness
+  material.color.set(rear ? lampReflector.tail : '#d9dcde')
+  const compile = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  const map = { value: reflectorMap() }
+  material.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.uniforms.lampReflector = map
+    shader.vertexShader =
+      `varying vec3 casting;\nvarying vec3 lampFacing;\nvarying mat3 lampTurn;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+casting = position;
+lampFacing = objectNormal;
+lampTurn = normalMatrix;`,
+      )
+    shader.fragmentShader =
+      `varying vec3 casting;\nvarying vec3 lampFacing;\nvarying mat3 lampTurn;\nuniform sampler2D lampReflector;\n${shader.fragmentShader}`
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+vec3 lampAxis = abs(lampFacing);
+bool lampSide = lampAxis.x > max(lampAxis.y, lampAxis.z);
+bool lampFlat = !lampSide && lampAxis.y > lampAxis.z;
+vec2 lampAt = lampSide ? casting.zy : lampFlat ? casting.xz : casting.xy;
+vec3 lampU = lampSide ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+vec3 lampV = lampFlat ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+vec3 lampTilt = texture2D(lampReflector, lampAt / ${lampReflector.tile.toFixed(3)}).xyz * 2.0 - 1.0;
+vec3 lampBent = lampTurn * (lampU * lampTilt.x + lampV * lampTilt.y);
+normal = normalize(normal * max(lampTilt.z, 0.2) + lampBent * ${lampReflector.depth.toFixed(2)});
+float lampCore = clamp(lampTilt.z, 0.0, 1.0);`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+totalEmissiveRadiance *= 0.6 + 0.55 * pow(lampCore, 4.0);`,
+        )
+  }
+  material.customProgramCacheKey = () => `${key}-lamp-reflector-${rear ? 'tail' : 'head'}`
 }
