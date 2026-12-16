@@ -20,7 +20,7 @@ interface CameraSubject {
   boosting?: boolean
 }
 
-export const cameraRush = { fov: 5, fastShare: 0.4, distance: 0.5, rise: 2.2, fall: 0.9 }
+export const cameraRush = { fov: 3.2, fastShare: 0.4, distance: 0.12, rise: 1.65, fall: 0.8 }
 export const cameraReach = { fastest: 90 }
 export const cameraSlope = { road: 0.1 }
 export const cockpitWidening = 0.35

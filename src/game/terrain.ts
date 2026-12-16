@@ -1222,7 +1222,7 @@ export class Terrain {
     this.builds.clear()
     for (const group of this.retired.splice(0)) this.disposeGroup(group)
   }
-  refresh(settings: Settings, quality: Settings['quality']) {
+  setDetail(quality: Settings['quality']) {
     this.quality = quality
     this.scenery.quality = quality
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
@@ -1230,7 +1230,16 @@ export class Terrain {
     this.open.field.layout = view.open
     this.scenery.field.layout = view.scenery
     this.fogFloor = view.fog
+    if (quality === 'low') {
+      for (const tile of this.tiles.values()) {
+        const grass = tile.userData.grass
+        if (grass instanceof THREE.InstancedMesh) grass.count = Math.min(grass.count, 2800)
+      }
+    }
+  }
+  refresh(settings: Settings, quality: Settings['quality']) {
     this.clear()
+    this.setDetail(quality)
     this.rebuilding = true
     this.boulders?.use(settings.landscape)
     this.foliage.use(landscapeProfiles[settings.landscape].trees)

@@ -29,7 +29,7 @@ import {
   SteeringHandover,
   steers,
 } from './controls'
-import { crossfadeTiming, SceneCrossfade } from './crossfade'
+import { SceneCrossfade } from './crossfade'
 import { canvasRatio, limitedHardware } from './device'
 import { effectsLevel, RoadEffects } from './effects'
 import { developOnFilm, undevelop } from './film'
@@ -1113,10 +1113,7 @@ export class RoadEngine {
     const refresh =
       roadChange ||
       settings.season !== this.settings.season ||
-      settings.rocks !== this.settings.rocks ||
-      settings.landscape !== this.settings.landscape ||
-      budget.detail !== this.terrain.quality ||
-      settings.seed !== this.settings.seed
+      settings.rocks !== this.settings.rocks
     const vehicleChange =
       settings.vehicle !== this.settings.vehicle ||
       settings.rightHandDrive !== this.settings.rightHandDrive ||
@@ -1170,7 +1167,9 @@ export class RoadEngine {
       this.physics.steeringControl.releaseInput()
       this.cancelLook()
     }
-    if (refresh) this.terrain.refresh(this.settings, budget.detail)
+    if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
+      this.terrain.refresh(this.settings, budget.detail)
+    else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
     tintPaint((this.incoming ?? this.car).body.color, settings.color)
@@ -1276,7 +1275,6 @@ export class RoadEngine {
   }
   easeQuality(quality: 'high' | 'low', governed = false) {
     if (governed) this.carriedScale = cinemaStepFor(this.governor.scale)
-    else if (this.rendered) this.crossfade.capture(crossfadeTiming.reducedDuration * 2)
     this.setSettings({ ...this.settings, quality })
     this.onQuality?.(quality)
   }

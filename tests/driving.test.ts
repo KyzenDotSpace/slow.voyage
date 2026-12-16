@@ -241,11 +241,13 @@ test('a small device can race from a saved drive, switch to lane cruise and resu
     await page.reload()
     await start.click({ timeout: 60000 })
     await page.waitForSelector('[data-assistance="full"]')
+    expect(await page.locator('.auto-button').textContent()).toContain('Lane cruise')
     await open.click()
     await controls.click()
     expect(await cruise.isChecked()).toBe(true)
     await cruise.uncheck()
     await close.click()
+    expect(await page.locator('.auto-button').textContent()).toContain('Autodrive')
     await page.waitForFunction(
       () => Number(document.querySelector('.speed-value')?.textContent) > 80,
     )
@@ -266,6 +268,19 @@ test('a small device can race from a saved drive, switch to lane cruise and resu
     expect(graphics.prefetch).toBeUndefined()
     expect(graphics.error).toBe(0)
     expect(graphics.lost).toBe(false)
+    await open.click()
+    await page.getByRole('tab', { name: 'display', exact: true }).click()
+    await page.getByRole('button', { name: 'Full beauty', exact: true }).click()
+    await page.locator('.scene-veil').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Easy on the engine', exact: true }).click()
+    expect(await page.locator('.scene-veil').count()).toBe(0)
+    await close.click()
+    await page.waitForSelector('[data-assistance="full"]')
+    expect(
+      await page
+        .locator('.drive > canvas')
+        .evaluate((canvas: HTMLCanvasElement) => canvas.getContext('webgl2')?.getError()),
+    ).toBe(0)
     expect(errors).toEqual([])
   } finally {
     await browser.close()
