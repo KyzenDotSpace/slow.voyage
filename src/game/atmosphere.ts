@@ -20,7 +20,7 @@ const clearSkies: Record<DayPhase, string> = {
   night: '#0c1626',
 }
 const clearHorizons: Record<DayPhase, string> = {
-  dawn: '#f1c9b4',
+  dawn: '#e6cbbf',
   day: '#c6dbea',
   sunset: '#f3b47c',
   dusk: '#bd8c84',
@@ -142,7 +142,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     fill: ambient * (covered && !night ? coveredFill : clearFill[phase]),
     exposure: night ? exposures.night : storm ? 0.9 : raining ? 0.94 : exposures[phase],
     fog: Math.max(
-      night ? 0.0018 : phase === 'dawn' ? 0.0013 : phase === 'dusk' ? 0.0012 : 0.0009,
+      night ? 0.0018 : phase === 'dawn' ? 0.00102 : phase === 'dusk' ? 0.0012 : 0.0009,
       weather === 'fog' ? 0.008 : storm ? 0.004 : raining ? 0.0032 : covered ? 0.0018 : 0,
     ),
     clouds: night ? (covered ? 0.8 : 0.05) : covered ? 1 : phase === 'dusk' ? 0.4 : 0.5,
