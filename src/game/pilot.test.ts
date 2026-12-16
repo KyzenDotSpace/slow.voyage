@@ -93,6 +93,38 @@ describe('pilot', () => {
     },
   )
 
+  test.each([
+    ['panigalev4', 'alpine', 18, 1527, 'summer', 'fog'],
+    ['streettriple765', 'forest', 20, 2191, 'autumn', 'overcast'],
+  ] as const)(
+    '%s keeps both wheels on the route through fast successive bends',
+    (bike, landscape, seed, start, season, weather) => {
+      const settings: Settings = {
+        ...defaults,
+        vehicle: 'motorcycle',
+        bike,
+        landscape,
+        seed,
+        season,
+        weather,
+      }
+      const car = new CarPhysics(new World(settings))
+      car.reset(start)
+      const pilot = new Pilot(1)
+      let peak = 0
+      let departures = 0
+      for (let i = 0; i < 45 / step; i++) {
+        car.update(step, pilot.drive(car, step), settings)
+        peak = Math.max(peak, car.speed)
+        if (car.offroad) departures++
+      }
+      expect(car.hits).toBe(0)
+      expect(departures).toBe(0)
+      expect(pilot.rescues).toBe(0)
+      expect(peak).toBeGreaterThan(45)
+    },
+  )
+
   test('takes a corner wide, clips the apex and runs out again', () => {
     const car = new CarPhysics(new Corner({ ...defaults }))
     car.reset(200)
