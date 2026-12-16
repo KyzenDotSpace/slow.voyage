@@ -308,6 +308,17 @@ function meadowNoiseTexture() {
   texture.needsUpdate = true
   return texture
 }
+export const strataLook = {
+  bed: 1.7,
+  dip: 0.06,
+  warp: 9,
+  parting: 0.24,
+  swell: 3,
+  package: 6.5,
+  cool: '0.8, 0.86, 0.95',
+  warm: '1.3, 1.1, 0.86',
+} as const
+
 export const snowScour = { scale: 0.012, warp: 18, calm: 0.4, exposed: 1.4 } as const
 
 export const sheerLook = {
@@ -644,6 +655,17 @@ if (rockBlend > 0.0) {
     float sheerGully = smoothstep(0.56, 0.78, sheerSeep);
     float sheerStreak = sheerOn(sheerPoint, vec2(0.45, 0.035), vec2(13.0, 71.0), sheerSide);
     rockColor *= mix(1.0, (0.7 + sheerSlab * 0.6) * (0.9 + sheerStreak * 0.2) * (1.0 - sheerGully * ${sheerLook.gully.toFixed(2)}), sheerFace);
+    float strataLift = fieldHeight + (fieldVariationAt(fieldPosition * 0.017 + vec2(41.0, 3.0), vec2(0.0, 0.017)) - 0.5) * ${strataLook.warp.toFixed(1)} + fieldPosition.x * ${strataLook.dip.toFixed(3)};
+    float strataCourse = strataLift / ${strataLook.bed.toFixed(2)} + (fieldVariationAt(vec2(strataLift * 0.045, 13.0), vec2(0.0)) - 0.5) * ${strataLook.swell.toFixed(1)};
+    float strataPackage = fract(sin(floor(strataLift / ${strataLook.package.toFixed(1)} + 0.3) * 31.7) * 43758.5453);
+    float strataIndex = floor(strataCourse);
+    float strataHash = fract(sin(strataIndex * 12.9898 + 4.1) * 43758.5453);
+    float strataHashNext = fract(sin(strataIndex * 78.233 + 1.7) * 43758.5453);
+    float strataInside = fract(strataCourse);
+    float strataParting = (1.0 - smoothstep(0.0, 0.08 + strataHashNext * 0.1, min(strataInside, 1.0 - strataInside))) * (0.3 + 0.7 * step(0.6, strataHashNext));
+    float strataFade = 1.0 - smoothstep(0.2, 0.7, fwidth(strataCourse));
+    vec3 strataTint = mix(vec3(${strataLook.cool}), vec3(${strataLook.warm}), mix(strataHash, strataPackage, 0.65)) * (0.86 + mix(strataHashNext, strataPackage, 0.5) * 0.28);
+    rockColor *= mix(vec3(1.0), strataTint * (1.0 - ${strataLook.parting.toFixed(2)} * strataParting), sheerFace * strataFade);
     float sheerTuft = sheerOn(sheerPoint, vec2(0.09), vec2(71.0, 5.0), sheerSide) * 0.7 + sheerOn(sheerPoint, vec2(0.4), vec2(3.0, 41.0), sheerSide) * 0.3;
     float sheerGreen = smoothstep(0.52, 0.64, sheerTuft + sheerGully * 0.25) * mix(${sheerLook.cliffGreen.toFixed(2)}, 1.0, 1.0 - smoothstep(0.86, 1.0, fieldSlope))
       * (1.0 - smoothstep(${(sheerLook.green - 80).toFixed(1)}, ${sheerLook.green.toFixed(1)}, fieldHeight));
