@@ -145,8 +145,8 @@ export const garageTiming = {
   swing: 1,
   raise: 1.7,
   loosen: 0.13,
-  pick: 0.17,
-  thread: 0.19,
+  pick: 0.16,
+  thread: 0.15,
   tighten: 0.12,
   station: 1.1,
   cure: 2.4,
@@ -189,7 +189,7 @@ export const standLayout = {
 export const wheelLayout = {
   out: 0.62,
   along: 0.22,
-  pace: 1.8,
+  pace: 2.08,
   tempo: 0.8,
   back: 0.18,
   fresh: 0.6,
@@ -2138,7 +2138,7 @@ export class GarageSession {
         () => this.facingTo(0, -1),
       ),
       {
-        time: 0.5,
+        time: 0.35,
         begin: () => {
           from.copy(stand.position)
           this.standing[index] = 'lifting'
@@ -2172,7 +2172,7 @@ export class GarageSession {
         true,
       ),
       {
-        time: 0.5,
+        time: 0.35,
         begin: () => {
           from.copy(stand.position)
           this.standRest(index, to)
@@ -2274,6 +2274,20 @@ export class GarageSession {
       steady.y += size.radius * 0.86
       member.reachLeft(steady)
     }
+    const palm = new THREE.Vector3()
+    const gathered = new THREE.Vector3()
+    const collect = (order: number, target: THREE.Vector3) =>
+      target.copy(palm).add(this.aim.set(((order % 3) - 1) * 0.034, 0, (order % 2) * 0.034))
+    const transfer = (t: number) => {
+      for (let order = 0; order < nutLayout.perWheel; order++) {
+        hand.lerpVectors(collect(order, gathered), inTray(order, to), t)
+        hand.y += Math.sin(t * Math.PI) * 0.09
+        this.props.nut(this.props.slot(wheel, order), hand, nutYaw * (1 - t))
+      }
+      hand.lerpVectors(palm, standAt, t)
+      hand.y += (pedestal.height + 0.08) * t + Math.sin(t * Math.PI) * 0.09
+      member.reachLeft(hand)
+    }
     const carried = () => {
       this.carryPoint(member, place.position)
       place.yaw = carryYaw(member.facing, axleOut)
@@ -2294,7 +2308,7 @@ export class GarageSession {
         () => faceWheel,
       ),
       {
-        time: 0.5,
+        time: 0.36,
         begin: () => {
           from.copy(stand.position)
           this.standing[index] = 'lifting'
@@ -2324,6 +2338,9 @@ export class GarageSession {
         time: 0.5,
         begin: () => {
           this.hub(wheel, hub)
+          palm.copy(hub).addScaledVector(out, size.width * 0.5 + 0.16)
+          palm.x += this.side * left * 0.17
+          palm.y -= 0.11
           this.touches[index] = ['wheel', 'car', 'held', 'stand']
           for (let order = 0; order < nutLayout.perWheel; order++)
             this.props.nut(this.props.slot(wheel, order), nutAt(order, 0, nut), nutYaw)
@@ -2333,6 +2350,8 @@ export class GarageSession {
         run: (t) => {
           member.kneel = ease(t)
           member.lean = 0.3 * ease(span(t, 0.1, 1))
+          if (t > 0.1) member.work(nutAt(0, 0.12 * (1 - ease(t)), nut), true)
+          member.reachLeft(palm)
         },
       },
     ]
@@ -2344,7 +2363,6 @@ export class GarageSession {
             if (order % 2 === 0) this.hooks.ratchet()
             member.spin = 46
             member.effort = 0.7
-            steadied()
           },
           run: (t) => {
             const backed = 0.045 * ease(t)
@@ -2360,30 +2378,37 @@ export class GarageSession {
           time: garageTiming.pick,
           begin: () => {
             from.copy(nutAt(order, 0.045, nut))
-            inTray(order, to)
+            collect(order, to)
           },
           run: (t) => {
-            const grab = ease(span(t, 0, 0.3))
-            const carry = ease(span(t, 0.3, 1))
-            member.work(nutAt(order, 0.1, nut), true)
+            const carry = ease(t)
+            const next = Math.min(order + 1, nutLayout.perWheel - 1)
+            member.work(
+              nutAt(
+                order + (next - order) * carry,
+                0.045 * (1 - carry) + 0.08 * Math.sin(t * Math.PI),
+                nut,
+              ),
+              true,
+            )
             hand.lerpVectors(from, to, carry)
-            hand.y += Math.sin(carry * Math.PI) * 0.08
-            member.reachLeft(grab < 1 ? this.point.copy(steady).lerp(from, grab) : hand)
-            if (grab >= 1)
-              this.props.nut(this.props.slot(wheel, order), hand, nutYaw + carry * 1.4, carry * 2)
+            this.props.nut(this.props.slot(wheel, order), hand, nutYaw, carry * 2)
           },
-          end: () => this.props.nut(this.props.slot(wheel, order), inTray(order, to), 0, 0),
         },
       )
     steps.push(
       {
-        time: 0.25,
-        begin: () => {
-          member.work(null)
-          member.stow(stand, 0.02, pedestal.height + 0.05, -0.02, 0.4)
-        },
+        time: 0.57,
+        begin: () => member.work(null),
         run: (t) => {
-          if (t > 0.4) this.hands(member, hub, size.radius)
+          transfer(ease(span(t, 0, 0.68)))
+          if (t > 0.68) {
+            to.copy(hub).addScaledVector(out, size.width * 0.55)
+            const offset = this.side * left * size.radius * 0.88
+            this.other.copy(to).setX(to.x + offset)
+            this.third.copy(to).setX(to.x - offset)
+            member.grip(hand.lerp(this.other, ease(span(t, 0.68, 1))), this.third)
+          }
         },
       },
       {
@@ -2511,6 +2536,11 @@ export class GarageSession {
           member.crouch = 1 - ease(span(t, 0.22, 0.87))
           member.lean = 0.08 + 0.42 * member.crouch
           this.hands(member, place.position, size.radius, Math.abs(Math.sin(place.tilt)))
+          if (t < 0.3) {
+            hand.subVectors(spentAt, freshAt).multiplyScalar(1 - ease(t / 0.3))
+            hand.y += 0.14 * (1 - ease(span(t, 0.14, 0.3)))
+            member.grip(this.other.add(hand), this.third.add(hand))
+          }
         },
       },
       {
@@ -2566,7 +2596,7 @@ export class GarageSession {
         },
       },
       {
-        time: 0.69,
+        time: 0.57,
         run: (t) => {
           place.position.copy(hub).addScaledVector(out, carryLayout.pull * (1 - ease(t)))
           place.yaw = onHub
@@ -2581,23 +2611,29 @@ export class GarageSession {
         },
       },
     )
+    steps.push({
+      time: 0.42,
+      run: (t) => {
+        transfer(1 - ease(span(t, 0.32, 1)))
+        if (t < 0.32) member.reachLeft(hand.lerp(steady, 1 - ease(t / 0.32)))
+      },
+    })
     for (let order = 0; order < nutLayout.perWheel; order++)
       steps.push({
         time: garageTiming.thread,
         begin: () => {
-          inTray(order, from)
+          collect(order, from)
           nutAt(order, 0.03, to)
-          steadied()
         },
         run: (t) => {
-          const grab = ease(span(t, 0, 0.3))
-          const carry = ease(span(t, 0.3, 0.8))
-          const twist = span(t, 0.8, 1)
+          const grab = ease(span(t, 0, 0.38))
+          const carry = ease(span(t, 0.38, 0.86))
+          const twist = span(t, 0.86, 1)
           hand.lerpVectors(from, to, carry)
-          hand.y += Math.sin(carry * Math.PI) * 0.07
-          this.point.copy(grab < 1 ? from : hand)
+          if (grab < 1) this.point.lerpVectors(nutAt(Math.max(0, order - 1), 0.03, nut), from, grab)
+          else this.point.copy(hand)
           this.point.addScaledVector(out, 0.03)
-          member.grip(steady, this.point)
+          member.grip(palm, this.point)
           if (grab >= 1)
             this.props.nut(
               this.props.slot(wheel, order),
@@ -2608,10 +2644,9 @@ export class GarageSession {
         },
       })
     steps.push({
-      time: 0.25,
+      time: 0.45,
       begin: () => {
         member.grip(null, null)
-        member.unstow()
         steadied()
       },
       run: () => member.work(nutAt(0, 0.02, nut), true),
@@ -2660,7 +2695,7 @@ export class GarageSession {
         until: () => !member.walking,
       },
       {
-        time: 0.5,
+        time: 0.36,
         begin: () => {
           from.copy(stand.position)
           this.obstacles.delete(`stand${index}`)
@@ -2929,7 +2964,6 @@ export class GarageSession {
         {
           time: 0.48,
           begin: () => {
-            fitter.hold('wrench')
             fitter.kneel = stoop()
             fitter.lean = 0.25
           },
@@ -2943,10 +2977,12 @@ export class GarageSession {
         drive(1),
         {
           time: 0.58,
-          run: (t) => reach(1, 0.49 * ease(t)),
+          run: (t) => {
+            if (t < 0.4) reach(1, 0.15 * ease(t / 0.4))
+            else fitter.work(null)
+          },
           end: () => {
             fitter.work(null)
-            fitter.hold('none')
           },
         },
       ]
@@ -2955,6 +2991,7 @@ export class GarageSession {
       {
         time: 0,
         begin: () => {
+          fitter.hold('wrench')
           this.touches[lead] = ['car', 'part']
           this.touches[aide] = ['car']
           watch()
@@ -3146,7 +3183,6 @@ export class GarageSession {
         end: () => {
           helper.work(null)
           helper.look(null)
-          helper.hold('none')
           helper.kneel = 0
           helper.lean = 0
           this.touches[aide] = []

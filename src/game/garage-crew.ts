@@ -335,6 +335,11 @@ export class CrewMember {
   private playing = ''
   private bones = new Map<string, THREE.Bone>()
   private holder = new THREE.Group()
+  private belt = new THREE.Group()
+  private wrenchAngle = new THREE.Quaternion()
+  private wrenchGrip = new THREE.Vector3()
+  private wrists = { L: new THREE.Vector3(), R: new THREE.Vector3() }
+  private tracking = false
   private palm = new THREE.Vector3()
   private socketError = new THREE.Vector3()
   private nod = 0
@@ -373,6 +378,8 @@ export class CrewMember {
   private joint = new THREE.Vector3()
   private grasp = new THREE.Vector3()
   constructor(index: number) {
+    this.root.add(this.belt)
+    this.belt.rotation.x = Math.PI / 2
     this.root.visible = false
     this.root.position.y = crewLayout.floor
     this.clock = index * 1.7
@@ -481,35 +488,19 @@ export class CrewMember {
     this.playing = name
   }
   hold(tool: CrewTool) {
-    this.unstow()
+    this.stowed = tool === 'wrench'
     this.leaving = false
     this.shrink = 1
     for (const mesh of this.tools.values()) mesh.scale.setScalar(1)
     this.tool = tool
+    this.tracking = false
     if (tool !== 'none' && !this.tools.has(tool)) {
       const mesh = toolMesh(tool)
       this.tools.set(tool, mesh)
-      this.holder.add(mesh)
+      if (tool === 'wrench') this.belt.add(mesh)
+      else this.holder.add(mesh)
     }
     for (const [kind, mesh] of this.tools) mesh.visible = kind === tool
-  }
-  stow(parent: THREE.Object3D, x: number, y: number, z: number, yaw: number) {
-    const mesh = this.tools.get(this.tool)
-    this.stowed = true
-    if (!mesh) return
-    parent.add(mesh)
-    mesh.scale.setScalar(1)
-    mesh.position.set(x, y, z)
-    mesh.rotation.set(0, yaw, Math.PI / 2)
-  }
-  unstow() {
-    if (!this.stowed) return
-    this.stowed = false
-    const mesh = this.tools.get(this.tool)
-    if (!mesh) return
-    this.holder.add(mesh)
-    mesh.position.set(0, 0, 0)
-    mesh.rotation.set(0, 0, 0)
   }
   get resting() {
     return this.stowed
@@ -763,7 +754,15 @@ export class CrewMember {
     this.leant = approach(this.leant, this.lean, rate * 0.7, dt)
     this.rightWeight = approach(this.rightWeight, this.rightHeld ? 1 : 0, rate, dt)
     this.leftWeight = approach(this.leftWeight, this.leftHeld ? 1 : 0, rate, dt)
-    this.workWeight = approach(this.workWeight, this.working ? 1 : 0, rate, dt)
+    if (this.tool === 'wrench') {
+      this.workWeight = THREE.MathUtils.clamp(
+        this.workWeight + (this.working ? dt : -dt) / 0.34,
+        0,
+        1,
+      )
+      this.stowed = this.workWeight === 0
+      this.belt.position.set(-0.27, 0.96 - this.sunk, 0.08)
+    } else this.workWeight = approach(this.workWeight, this.working ? 1 : 0, rate, dt)
     this.lookWeight = approach(this.lookWeight, this.looking ? 1 : 0, rate * 0.5, dt)
     if (this.mixer) {
       this.play(moving ? 'Walk' : 'Idle')
@@ -774,6 +773,11 @@ export class CrewMember {
           : 1
       this.mixer.update(dt)
       this.pose(dt)
+      if (this.tool === 'wrench' || this.tool === 'lamp') {
+        this.followWrist('L', dt)
+        this.followWrist('R', dt)
+        this.tracking = true
+      }
     }
     this.measure()
   }
@@ -846,7 +850,8 @@ export class CrewMember {
     if (drop < 0.004 && !fine) return
     root.updateWorldMatrix(true, true)
     if (drop >= 0.004) this.sink(drop)
-    if (this.workWeight > 0.01) this.aim(shake, dt)
+    if (this.tool === 'wrench') this.driveSocket(dt)
+    else if (this.workWeight > 0.01) this.aim(shake)
     if (this.rightWeight > 0.01) this.arm('R', this.rightGoal, this.rightWeight)
     if (this.leftWeight > 0.01) this.arm('L', this.leftGoal, this.leftWeight)
   }
@@ -896,7 +901,51 @@ export class CrewMember {
       .addScaledVector(facing, -0.25)
     solveLimb(upper, lower, hand, reach, pole, weight)
   }
-  private aim(shake: number, dt: number) {
+  private followWrist(side: 'L' | 'R', dt: number) {
+    const site = this.root.parent
+    const hand = this.bones.get(`Hand${side}`)
+    if (!site || !hand) return
+    const last = this.wrists[side]
+    site.worldToLocal(hand.getWorldPosition(goal))
+    const distance = goal.distanceTo(last)
+    const step = 3.4 * dt
+    if (this.tracking && distance > step) {
+      last.lerp(goal, step / distance)
+      this.arm(side, last, 1)
+      site.worldToLocal(hand.getWorldPosition(last))
+    } else last.copy(goal)
+  }
+  private driveSocket(dt: number) {
+    const wrench = this.tools.get('wrench')
+    if (!wrench) return
+    const travel = THREE.MathUtils.smoothstep(this.workWeight, 0, 1)
+    const site = this.root.parent
+    aimAt.copy(this.workGoal)
+    if (site) site.localToWorld(aimAt)
+    this.belt.worldToLocal(aimAt)
+    this.shoulder(-1, shoulder)
+    shoulder.y -= 0.1
+    if (site) site.localToWorld(shoulder)
+    this.belt.worldToLocal(shoulder)
+    along.subVectors(aimAt, shoulder).normalize()
+    across.set(1, 0, 0).addScaledVector(along, -along.x).normalize()
+    pole.crossVectors(along, across)
+    this.wrenchAngle.setFromRotationMatrix(matrix.makeBasis(across, pole, along))
+    wrench.quaternion.copy(still).slerp(this.wrenchAngle, travel)
+    wrench.position
+      .set(0, -0.025, -0.26)
+      .applyQuaternion(this.wrenchAngle)
+      .add(aimAt)
+      .multiplyScalar(travel)
+    wrench.position.x -= Math.sin(travel * Math.PI) * 0.1
+    const socket = wrench.userData.socket as THREE.Object3D
+    socket.rotation.z += this.spin * dt
+    if (this.stowed) return
+    wrench.localToWorld(this.wrenchGrip.set(0, -0.072, -0.044))
+    if (site) site.worldToLocal(this.wrenchGrip)
+    this.arm('R', this.wrenchGrip, THREE.MathUtils.smoothstep(this.workWeight, 0, 0.32))
+  }
+  private aim(shake: number) {
     const upper = this.bones.get('UpperArmR')
     const lower = this.bones.get('LowerArmR')
     const hand = this.bones.get('HandR')
@@ -932,8 +981,6 @@ export class CrewMember {
       this.holder.position.copy(hand.worldToLocal(reach.add(this.socketError)))
       this.holder.updateWorldMatrix(false, true)
     }
-    const socket = this.tools.get('wrench')?.userData.socket as THREE.Object3D | undefined
-    if (socket && this.spin) socket.rotation.z += this.spin * dt
     if (this.brace && !this.leftHeld && !this.stowed) {
       const mesh = this.tools.get(this.tool)
       if (mesh) {
