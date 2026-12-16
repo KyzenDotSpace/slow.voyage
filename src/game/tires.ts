@@ -1,5 +1,6 @@
 import { gravityShare } from './aero'
 import { surfaceGrip } from './grip'
+import { snowPack } from './snow'
 import type { ChassisPose, WheelState } from './suspension'
 import { type Drivetrain, type VehicleMetrics, vehicleMetrics, yawInertia } from './vehicles'
 import { clamp, type Settings } from './world'
@@ -42,8 +43,8 @@ export function crawlHold(wheel: Pick<WheelState, 'onRoad' | 'slopeX' | 'slopeS'
   )
 }
 
-function slidingGrip(settings: Pick<Settings, 'season' | 'weather'>) {
-  if (settings.season === 'winter') return lockedGrip.snow
+function slidingGrip(settings: Settings) {
+  if (snowPack(settings) > 0.15) return lockedGrip.snow
   return settings.weather === 'rain' || settings.weather === 'storm'
     ? lockedGrip.wet
     : lockedGrip.dry
@@ -182,6 +183,7 @@ export function solveTires(
   brake: number,
   handbrake: boolean,
   metrics: VehicleMetrics = vehicleMetrics[settings.vehicle],
+  residualGrip = 1,
 ): TireResult {
   const inverseMass = 1 / metrics.mass
   const inverseInertia = 1 / yawInertia(metrics)
@@ -199,6 +201,7 @@ export function solveTires(
     const planing = clamp(Math.abs(pose.speed) / standingWater.planing, 0, 1)
     const friction =
       surfaceGrip(settings, wheel.onRoad, wheel.sand) *
+      (wheel.onRoad ? residualGrip : 1) *
       (1 - standingWater.grip * wheel.puddle * planing)
     const capacity = wheel.contact ? friction * wheel.load * dt : 0
     capacities.push(capacity)
@@ -270,7 +273,8 @@ export function solveTires(
     const lever = wheel.localX * Math.cos(wheel.steering) + wheel.localS * Math.sin(wheel.steering)
     const effectiveInverseMass = inverseMass + lever * lever * inverseInertia
     const ground = velocity(pose, wheel).longitudinal
-    const sink = quarterMass * groundResistance(wheel, Math.abs(ground), quarterMass * 9.81) * dt
+    const supportedMass = metrics.trackWidth ? quarterMass : (wheel.load * pulled) / 9.81
+    const sink = supportedMass * groundResistance(wheel, Math.abs(ground), quarterMass * 9.81) * dt
     if (sink)
       applyImpulse(
         pose,
@@ -295,7 +299,7 @@ export function solveTires(
         : capacity * antilock.reach * antilock.valveShare,
     )
     const holding = Math.abs(motion.longitudinal) < longitudinalShare.holdSpeed
-    const clamping = quarterMass * rolling * dt + brakeDemand - Math.abs(driveImpulse)
+    const clamping = supportedMass * rolling * dt + brakeDemand - Math.abs(driveImpulse)
     wheel.skidding =
       brake > 0 &&
       !settings.antilock &&
@@ -307,7 +311,7 @@ export function solveTires(
       (brake > 0 ? holding : Math.sign(drive) * motion.longitudinal < 0)
     const resistance = rollback
       ? brakeLimit
-      : Math.min(quarterMass * rolling * dt + brakeDemand, brakeLimit)
+      : Math.min(supportedMass * rolling * dt + brakeDemand, brakeLimit)
     wheel.locked ||= wheel.skidding || (brake > 0 && holding && clamping >= hold)
     if (wheel.locked) {
       wheel.spinning = false
@@ -339,7 +343,6 @@ export function solveTires(
       wheel.slip = 1
     } else {
       wheel.longitudinalImpulse = clamp(requested, -held, held)
-      wheel.slip = Math.max(0, (Math.abs(requested) - held) / Math.max(1, capacity))
     }
     applyImpulse(pose, wheel, 0, wheel.longitudinalImpulse, inverseMass, inverseInertia)
   }

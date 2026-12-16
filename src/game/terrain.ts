@@ -4,7 +4,7 @@ import { asphaltTexture } from './asphalt'
 import { type Boulder, Boulders, planBoulders, planFlora } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { clearance, type Trunk, trunkRadius } from './collision'
-import { evergreenRelief, evergreenTile, Foliage, plantTint } from './foliage'
+import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { garageClearing, prepareGarages } from './garages'
 import {
@@ -74,7 +74,7 @@ import { clamp, random, type Settings, type World } from './world'
 const grassViewDistance = { full: 45, end: 120 }
 const grassSway = 1.5
 const canopyReach = 64
-const stoneReach = { behind: 1, ahead: 5 }
+const stoneReach = { behind: 1, ahead: 5, lowAhead: 3 }
 const poolReach = { behind: 1, ahead: 3 }
 
 const plantRootRecess = 0.1
@@ -225,7 +225,7 @@ export class Terrain {
   fallShade = { value: 1 }
   fallMaterial: THREE.MeshStandardMaterial
   fallWarmUp: THREE.Mesh
-  palmMaterial = palmMaterial()
+  palmMaterial: THREE.MeshStandardMaterial
   palms = [palmGeometry(1), palmGeometry(2), palmGeometry(3)]
   fern = fernGeometry(1)
   shadeMaterial: THREE.MeshBasicMaterial | null = null
@@ -233,7 +233,11 @@ export class Terrain {
   chevronMaterial: THREE.MeshStandardMaterial
   foliage: Foliage
   bladeMaterial: THREE.MeshStandardMaterial
-  blade: THREE.BufferGeometry
+  private fullBlade = grassGeometry()
+  private lightBlade = grassGeometry(1)
+  get blade() {
+    return this.quality === 'low' ? this.lightBlade : this.fullBlade
+  }
   bladeTexture: THREE.DataTexture
   bladeFootprint: number
   asphalt: THREE.CanvasTexture
@@ -257,6 +261,7 @@ export class Terrain {
     public world: World,
     public quality: Settings['quality'],
     public software: boolean,
+    limited = false,
   ) {
     this.groundTexture = groundTexture()
     const view = viewLayouts(quality, software)
@@ -295,7 +300,8 @@ export class Terrain {
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
     this.open.group.userData.label = 'open-ground'
     scene.add(this.open.group)
-    this.foliage = new Foliage(world.settings.season, software)
+    this.foliage = new Foliage(world.settings.season, software || limited)
+    this.palmMaterial = palmMaterial(this.foliage.wind)
     this.foliage.use(landscapeProfiles[world.settings.landscape].trees)
     this.tintFoliage(world.settings)
     this.boulders = software ? null : new Boulders(world.settings.landscape)
@@ -307,6 +313,10 @@ export class Terrain {
       view.scenery,
       this.boulders,
     )
+    if (limited) {
+      this.open.field.linger = 20
+      this.scenery.field.linger = 20
+    }
     this.scenery.group.userData.label = 'open-scenery'
     scene.add(this.scenery.group)
     this.bladeTexture = grassTexture()
@@ -321,6 +331,8 @@ export class Terrain {
     })
     this.bladeMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.windTime = this.windTime
+      shader.uniforms.groveWind = this.foliage.wind
+      shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
       shader.uniforms.grassDead = this.grassDead
       shader.uniforms.fieldDryGrass = this.grassMaterial.fieldUniforms.fieldDryGrass
       shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
@@ -378,7 +390,6 @@ export class Terrain {
     this.roadMaterial = this.roadSurface.material
     this.edgeMaterial = this.roadSurface.marking.material
     this.roadWetness = this.roadSurface.uniforms.roadWetness
-    this.blade = grassGeometry()
     const bounds = this.blade.boundingBox
     if (!bounds) throw new Error('Grass bounds are unavailable')
     this.bladeFootprint =
@@ -405,7 +416,8 @@ export class Terrain {
     this.sharedGeometries = [
       ...this.foliage.treeGeometries,
       ...this.foliage.winterShrubGeometries,
-      this.blade,
+      this.fullBlade,
+      this.lightBlade,
       this.shadeDisc,
       ...this.palms,
       this.fern,
@@ -685,7 +697,7 @@ export class Terrain {
       (tree) =>
         !waterfallClearing(falls, tree.x, tree.s) && !garageClearing(this.world, tree.x, tree.s),
     )
-    if (profile.palms && settings.season !== 'winter') {
+    if (profile.palms && (settings.season !== 'winter' || settings.landscape === 'jungle')) {
       const palmCount = low ? Math.round(profile.palms / 2) : profile.palms
       const fernCount = Math.round(palmCount * palmLayout.ferns)
       const pose = new THREE.Object3D()
@@ -778,7 +790,7 @@ export class Terrain {
         if (elevation === null) continue
         const h = shrub ? 2 + rng() * 4 : variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4
         matrix.position.set(x, groundSurface.sample(x, s) - plantRootRecess, start - s)
-        matrix.rotation.set(0, rng() * Math.PI, 0)
+        const yaw = rng() * Math.PI
         const width =
           h *
           (shrub
@@ -788,12 +800,10 @@ export class Terrain {
               : variant === 5
                 ? 0.42 + rng() * 0.13
                 : 0.9 + rng() * 0.2)
-        matrix.scale.set(width, h, width)
         if (!shrub) trunks.push({ x, s, radius: trunkRadius(width), top: matrix.position.y + h })
         else softs.push(bush(trees, placed, x, s, width, matrix.position.y + h * bushBody))
         shades.push(x, s, width)
-        matrix.updateMatrix()
-        trees.setMatrixAt(placed, matrix.matrix)
+        trees.setMatrixAt(placed, plantPose(matrix, x, s, yaw, width, h))
         const tone = 0.88 + rng() * 0.24
         rng()
         rng()
@@ -879,6 +889,7 @@ export class Terrain {
       grass.setColorAt(placedGrass++, color)
     }
     grass.count = placedGrass
+    grass.geometry = this.blade
     grass.computeBoundingSphere()
     if (grass.boundingSphere) grass.boundingSphere.radius += grassSway
     group.add(grass)
@@ -889,6 +900,20 @@ export class Terrain {
   }
   update(s: number, time: number, cameraS: number, x = this.world.road(s).x) {
     this.windTime.value = time
+    const breeze = this.foliage.wind.value
+    const weather = this.world.settings.weather
+    const strength =
+      weather === 'storm'
+        ? 4.5
+        : weather === 'rain'
+          ? 2.2
+          : weather === 'overcast'
+            ? 1.4
+            : weather === 'fog'
+              ? 0.2
+              : 0.82
+    breeze.y = THREE.MathUtils.damp(breeze.y, strength, 0.9, Math.max(0, time - breeze.x))
+    breeze.x = time
     this.roadSurface.update(this.world.settings.seed, this.world.roadway, s)
     const light = this.quality === 'low'
     const ahead = this.software ? lightReach.softwareAhead : light ? lightReach.ahead : 14
@@ -1070,9 +1095,8 @@ export class Terrain {
     const strips = last - first + 1
     if (ready < strips) return ready / (strips + 1)
     const floor = retireLine(this.wallAt())
-    this.open.field.update(x, s, floor)
-    this.scenery.update(x, s, floor)
-    return this.open.field.work(deadline) && this.scenery.field.work(deadline)
+    return this.open.field.prime(x, s, floor, deadline) &&
+      this.scenery.field.prime(x, s, floor, deadline)
       ? 1
       : strips / (strips + 1)
   }
@@ -1161,18 +1185,33 @@ export class Terrain {
   }
   settleStones(id: number, group: THREE.Group) {
     const stones = group.userData.stones as
-      | { list: Boulder[]; ground: (x: number, s: number) => number; near?: boolean | null }
+      | {
+          list: Boulder[]
+          ground: (x: number, s: number) => number
+          near?: boolean | null
+          sparse?: boolean
+        }
       | undefined
     const gap = id - this.current
-    const behind = this.quality === 'low' ? lightReach.behind : stoneReach.behind
-    const near = gap < -behind || gap > stoneReach.ahead ? null : Math.abs(gap) <= 1
-    const settled = stones?.near === near && group.userData.loaded === this.boulders?.revision
+    const low = this.quality === 'low'
+    const behind = low ? lightReach.behind : stoneReach.behind
+    const ahead = low ? stoneReach.lowAhead : stoneReach.ahead
+    const near = gap < -behind || gap > ahead ? null : Math.abs(gap) <= 1
+    const sparse = low && near === false
+    const settled =
+      stones?.near === near &&
+      stones.sparse === sparse &&
+      group.userData.loaded === this.boulders?.revision
     if (!stones || !this.boulders || settled) return
     group.userData.release?.()
     stones.near = near
+    stones.sparse = sparse
     group.userData.loaded = this.boulders.revision
+    const visible = sparse
+      ? stones.list.filter((plant) => plant.radius > 0 || plant.size >= 2)
+      : stones.list
     group.userData.release =
-      near === null ? undefined : this.boulders.add(stones.list, stones.ground, near)
+      near === null ? undefined : this.boulders.add(visible, stones.ground, near)
   }
   disposeGroup(group: THREE.Group) {
     group.userData.release?.()
@@ -1201,15 +1240,32 @@ export class Terrain {
     this.builds.clear()
     for (const group of this.retired.splice(0)) this.disposeGroup(group)
   }
-  refresh(settings: Settings, quality: Settings['quality']) {
+  setDetail(quality: Settings['quality']) {
+    const previous = this.blade
     this.quality = quality
+    if (previous !== this.blade) {
+      if (this.meadow) this.meadow.mesh.geometry = this.blade
+      for (const tile of this.tiles.values()) {
+        const grass = tile.userData.grass
+        if (grass instanceof THREE.InstancedMesh) grass.geometry = this.blade
+      }
+    }
     this.scenery.quality = quality
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
     const view = viewLayouts(quality, this.software)
     this.open.field.layout = view.open
     this.scenery.field.layout = view.scenery
     this.fogFloor = view.fog
+    if (quality === 'low') {
+      for (const tile of this.tiles.values()) {
+        const grass = tile.userData.grass
+        if (grass instanceof THREE.InstancedMesh) grass.count = Math.min(grass.count, 2800)
+      }
+    }
+  }
+  refresh(settings: Settings, quality: Settings['quality']) {
     this.clear()
+    this.setDetail(quality)
     this.rebuilding = true
     this.boulders?.use(settings.landscape)
     this.foliage.use(landscapeProfiles[settings.landscape].trees)
@@ -1234,7 +1290,8 @@ export class Terrain {
     this.shadeMaterial?.dispose()
     this.shadeDisc.dispose()
     this.chevronMaterial.map?.dispose()
-    this.blade.dispose()
+    this.fullBlade.dispose()
+    this.lightBlade.dispose()
     this.bladeTexture.dispose()
     this.foliage.dispose()
     this.asphalt.dispose()

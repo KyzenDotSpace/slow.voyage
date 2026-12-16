@@ -135,6 +135,28 @@ describe('saved preferences', () => {
 })
 
 describe('fresh drives', () => {
+  test('constrained devices start light, keep a chosen preset and tolerate unavailable storage', () => {
+    const previous = Reflect.get(globalThis, 'localStorage')
+    try {
+      Reflect.set(globalThis, 'localStorage', { getItem: () => null })
+      expect(loadSettings(() => 0.25, true).quality).toBe('low')
+      Reflect.set(globalThis, 'localStorage', {
+        getItem: () => JSON.stringify({ quality: 'high', laneCruise: true }),
+      })
+      const saved = loadSettings(() => 0.25, true)
+      expect(saved.quality).toBe('high')
+      expect(saved.laneCruise).toBe(true)
+      Reflect.set(globalThis, 'localStorage', {
+        getItem: () => {
+          throw new Error('unavailable')
+        },
+      })
+      expect(loadSettings(() => 0.25, true).quality).toBe('low')
+      expect(loadSettings(() => 0.25, false).quality).toBe('ultra')
+    } finally {
+      Reflect.set(globalThis, 'localStorage', previous)
+    }
+  })
   test('a fresh seed can land anywhere in the seed range', () => {
     expect(freshSeed(() => 0)).toBe(0)
     expect(freshSeed(() => 0.5)).toBe(50000)

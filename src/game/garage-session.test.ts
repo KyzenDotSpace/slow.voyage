@@ -171,6 +171,7 @@ function bench(side: 1 | -1, car: TestCar) {
     wheelSwap: (index, style) => log.push(`swap ${index} ${style}`),
     wheelsFitted: (style, finish) => log.push(`fitted ${style} ${finish}`),
     wheelProp: () => new THREE.Group(),
+    exhaustRemoved: () => log.push('disconnected'),
     exhaustFitted: (exhaust) => log.push(`exhaust ${exhaust}`),
     hiss: (level) => {
       state.hiss = level
@@ -279,6 +280,11 @@ function rested(rigged: Bench) {
   expect(session.standing.every((state) => state === 'parked')).toBe(true)
   expect(session.trolleys.every((trolley) => trolley.parent !== null)).toBe(true)
   expect(session.stands.every((stand) => stand.parent !== null)).toBe(true)
+  for (const [index, stand] of session.stands.entries()) {
+    const tray = session.props.trays[index]
+    expect(tray?.parent).toBe(stand)
+    expect(tray?.visible).toBe(true)
+  }
   expect(session.guns.every((gun) => gun.visible)).toBe(true)
   expect(session.splash.active).toBe(false)
   expect(rigged.state.hiss).toBe(0)
@@ -299,7 +305,7 @@ const outcome: Record<GarageJob['kind'], string> = {
   exhaust: 'exhaust sport',
 }
 
-const longest: Record<GarageJob['kind'], number> = { wash: 35, paint: 30, wheels: 36, exhaust: 37 }
+const longest: Record<GarageJob['kind'], number> = { wash: 35, paint: 30, wheels: 38, exhaust: 39 }
 
 describe('garage session', () => {
   for (const side of [1, -1] as const)
@@ -371,6 +377,9 @@ describe('garage session', () => {
           if (job.kind === 'exhaust') {
             expect(highest).toBeCloseTo(liftRise(car, liftGeometry.high), 4)
             expect(log.filter((entry) => entry.startsWith('blip')).length).toBe(3)
+            expect(log.filter((entry) => entry === 'exhaust sport')).toHaveLength(1)
+            expect(log.indexOf('disconnected')).toBeGreaterThanOrEqual(0)
+            expect(log.indexOf('disconnected')).toBeLessThan(log.indexOf('exhaust sport'))
             expect(log.indexOf('exhaust sport')).toBeLessThan(log.indexOf('blip 0.75'))
           }
           if (job.kind === 'wash') {

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { landscapeProfiles } from './landscapes'
 import type { Air } from './scenes/scene'
+import { snowPack } from './snow'
 import type { Daylight, Settings, Weather } from './world'
 
 export const sunOffset = { x: -90, z: -80 }
@@ -19,7 +20,7 @@ const clearSkies: Record<DayPhase, string> = {
   night: '#0c1626',
 }
 const clearHorizons: Record<DayPhase, string> = {
-  dawn: '#f1c9b4',
+  dawn: '#e6cbbf',
   day: '#c6dbea',
   sunset: '#f3b47c',
   dusk: '#bd8c84',
@@ -141,7 +142,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     fill: ambient * (covered && !night ? coveredFill : clearFill[phase]),
     exposure: night ? exposures.night : storm ? 0.9 : raining ? 0.94 : exposures[phase],
     fog: Math.max(
-      night ? 0.0018 : phase === 'dawn' ? 0.0013 : phase === 'dusk' ? 0.0012 : 0.0009,
+      night ? 0.0018 : phase === 'dawn' ? 0.00102 : phase === 'dusk' ? 0.0012 : 0.0009,
       weather === 'fog' ? 0.008 : storm ? 0.004 : raining ? 0.0032 : covered ? 0.0018 : 0,
     ),
     clouds: night ? (covered ? 0.8 : 0.05) : covered ? 1 : phase === 'dusk' ? 0.4 : 0.5,
@@ -287,22 +288,26 @@ export function atmosphereProfile(
   clock = 0,
 ): AtmosphereProfile {
   const air = settings.landscape ? landscapeProfiles[settings.landscape].air : undefined
+  const season =
+    settings.landscape && snowPack({ ...settings, landscape: settings.landscape }) < 0.35
+      ? 'summer'
+      : settings.season
   if (settings.daylight !== 'cycle')
     return aired(
-      phaseProfile(settings.daylight, settings.weather, settings.season),
+      phaseProfile(settings.daylight, settings.weather, season),
       phaseAir(air, settings.daylight),
     )
   const stage = cycleStage(clock)
-  const from = phaseProfile(stage.from, settings.weather, settings.season)
+  const from = phaseProfile(stage.from, settings.weather, season)
   if (air?.low || air?.night) {
     const lit = aired(from, phaseAir(air, stage.from))
     if (!stage.blend) return lit
-    const next = phaseProfile(stage.to, settings.weather, settings.season)
+    const next = phaseProfile(stage.to, settings.weather, season)
     return mixProfiles(lit, aired(next, phaseAir(air, stage.to)), stage.blend)
   }
   return aired(
     stage.blend
-      ? mixProfiles(from, phaseProfile(stage.to, settings.weather, settings.season), stage.blend)
+      ? mixProfiles(from, phaseProfile(stage.to, settings.weather, season), stage.blend)
       : from,
     air,
   )

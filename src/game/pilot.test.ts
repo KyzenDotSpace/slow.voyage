@@ -3,6 +3,7 @@ import { reachableSpeed } from './engines'
 import { CarPhysics } from './physics'
 import { judgement, Pilot, racecraft } from './pilot'
 import { roadCoordinates } from './road'
+import { decodeSettings } from './settings'
 import { angleDifference, defaults, type Settings, vehicles, World } from './world'
 
 const step = 1 / 120
@@ -42,6 +43,97 @@ class Corner extends World {
 }
 
 describe('pilot', () => {
+  test.each(['rain', 'storm'] as const)(
+    'keeps grip through a fast bend after %s clears',
+    (weather) => {
+      const settings: Settings = {
+        ...defaults,
+        landscape: 'jungle',
+        seed: 19,
+        vehicle: 'supercar',
+        engineCar: 'Bugatti Veyron',
+        engine: 'w1680',
+        daylight: 'cycle',
+        season: 'winter',
+        weather,
+      }
+      const world = new World(settings)
+      const car = new CarPhysics(world)
+      const pilot = new Pilot(1)
+      car.reset(7830, car.drivingOffset)
+      car.speed = 44
+      const wet = car.drivingGrip(true)
+      settings.weather = 'clear'
+      expect(car.drivingGrip(true)).toBeCloseTo(wet)
+      let departed = false
+      for (let tick = 0; tick < 12 / step; tick++) {
+        world.film.advance(settings, step)
+        car.update(step, pilot.drive(car, step), settings)
+        departed ||= car.offroad
+      }
+      expect(car.hits).toBe(0)
+      expect(departed).toBe(false)
+      expect(car.s).toBeGreaterThan(8290)
+      const drying = car.drivingGrip(true)
+      expect(drying).toBeGreaterThan(wet)
+      world.film.advance(settings, 600)
+      expect(car.drivingGrip(true)).toBeGreaterThan(drying)
+    },
+  )
+  test.each([true, false])(
+    'fast Autodrive clears the divider on a straight with right hand drive %s',
+    (rightHandDrive) => {
+      const settings: Settings = { ...defaults, rightHandDrive, roadMode: 'straight' }
+      const car = new CarPhysics(new World(settings))
+      const pilot = new Pilot(11)
+      car.reset(200, car.drivingOffset)
+      let nearest = Infinity
+      let peak = 0
+      for (let tick = 0; tick < 45 / step; tick++) {
+        car.update(step, pilot.drive(car, step), settings)
+        nearest = Math.min(nearest, car.x * (rightHandDrive ? -1 : 1))
+        peak = Math.max(peak, car.speed)
+      }
+      expect(nearest).toBeGreaterThan(1)
+      expect(peak).toBeGreaterThan(reachableSpeed(settings) * 0.98)
+    },
+  )
+  test('saved cruise speeds do not limit full Autodrive unless lane cruise is selected', () => {
+    const settings = decodeSettings({ racingLine: false, cruiseSpeed: 12, roadMode: 'straight' })
+    const fast = race(settings, 25)
+    const cruise = race({ ...settings, laneCruise: true }, 25)
+    expect(fast.boosted).toBeGreaterThan(0)
+    expect(fast.car.speed).toBeGreaterThan(settings.cruiseSpeed * 2)
+    expect(cruise.boosted).toBe(0)
+    expect(cruise.car.speed).toBeCloseTo(settings.cruiseSpeed, 0)
+  })
+  test.each([false, true])(
+    'lane following respects the chosen side through bends with right hand drive %s',
+    (rightHandDrive) => {
+      const settings: Settings = {
+        ...defaults,
+        rightHandDrive,
+        laneCruise: true,
+        landscape: 'alpine',
+        vehicle: 'bus',
+        season: 'winter',
+        weather: 'storm',
+      }
+      const car = new CarPhysics(new World(settings))
+      const pilot = new Pilot(7)
+      car.reset(1200, car.drivingOffset)
+      let worst = 0
+      for (let i = 0; i < 40 / step; i++) {
+        const input = pilot.drive(car, step)
+        car.update(step, input, settings)
+        const offset = roadCoordinates(car.world, car.x, car.s).distance
+        worst = Math.max(worst, Math.abs(offset - (rightHandDrive ? -2 : 2)))
+      }
+      expect(car.distance).toBeGreaterThan(400)
+      expect(worst).toBeLessThan(0.6)
+      expect(car.hits).toBe(0)
+    },
+  )
   test.each(vehicles)(
     '%s races the winding road far quicker than cruise and stays on it',
     (vehicle) => {
@@ -53,6 +145,38 @@ describe('pilot', () => {
       expect({ offroad: offroad > 0.5, hard }).toEqual({ offroad: false, hard: 0 })
       expect(car.distance).toBeGreaterThan(follower.distance * 1.3)
       expect(Number.isFinite(car.x + car.s + car.speed)).toBe(true)
+    },
+  )
+
+  test.each([
+    ['panigalev4', 'alpine', 18, 1527, 'summer', 'fog'],
+    ['streettriple765', 'forest', 20, 2191, 'autumn', 'overcast'],
+  ] as const)(
+    '%s keeps both wheels on the route through fast successive bends',
+    (bike, landscape, seed, start, season, weather) => {
+      const settings: Settings = {
+        ...defaults,
+        vehicle: 'motorcycle',
+        bike,
+        landscape,
+        seed,
+        season,
+        weather,
+      }
+      const car = new CarPhysics(new World(settings))
+      car.reset(start)
+      const pilot = new Pilot(1)
+      let peak = 0
+      let departures = 0
+      for (let i = 0; i < 45 / step; i++) {
+        car.update(step, pilot.drive(car, step), settings)
+        peak = Math.max(peak, car.speed)
+        if (car.offroad) departures++
+      }
+      expect(car.hits).toBe(0)
+      expect(departures).toBe(0)
+      expect(pilot.rescues).toBe(0)
+      expect(peak).toBeGreaterThan(45)
     },
   )
 

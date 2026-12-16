@@ -199,6 +199,15 @@ describe('garage floor', () => {
         slope: () => 0,
         calm: () => false,
         wheelCount: () => 4,
+        wheelSize: () => ({ radius: 0.32, width: 0.21 }),
+        wheelHub: (wheel: number, target: THREE.Vector3) => {
+          const { pose } = session
+          const side = wheel % 2 === 0 ? -1 : 1
+          return target
+            .set(side * (car.halfWidth - 0.12), 0.32, ((wheel < 2 ? -1 : 1) * car.wheelbase) / 2)
+            .applyAxisAngle(new THREE.Vector3(0, 1, 0), pose.yaw)
+            .add(new THREE.Vector3(pose.x, pose.y, pose.z))
+        },
         hiss: () => {},
         washing: () => {},
       } as unknown as GarageHooks
@@ -237,6 +246,14 @@ describe('garage floor', () => {
       )
       expect(parked.y).toBeCloseTo(carryLayout.floor, 3)
       expect(-parked.z).toBeCloseTo(bay.u, 2)
+      for (let wheel = 0; wheel < 4; wheel++) {
+        const hub = group.worldToLocal(hooks.wheelHub(wheel, local))
+        const patch = session.props.shades.find(
+          (mesh) =>
+            mesh.visible && Math.hypot(mesh.position.x - hub.x, mesh.position.z - hub.z) < 0.01,
+        )
+        expect(patch?.position.y).toBeCloseTo(carryLayout.floor, 1)
+      }
       session.dispose()
     }
   })

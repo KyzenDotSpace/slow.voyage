@@ -289,10 +289,50 @@ export function createBusBody(materials: BusMaterials) {
     return mesh
   }
   for (const sign of [-1, 1]) {
+    for (const z of [-3.48, -2.15, -0.81, 0.53, 1.87, 3.21]) {
+      const sill = z === -3.48 ? 1.02 : z === -2.15 ? 1.68 : 1.74
+      box([0.045, 2.73 - sill, 0.075], [sign * (halfWidth + 0.019), (2.73 + sill) / 2, z], trim)
+    }
+    box([0.026, 0.043, 8.38], [sign * (halfWidth + 0.019), 2.42, 0.35], trim)
+    box([0.036, 0.06, 7.4], [sign * (halfWidth + 0.018), 1.63, 0.94], metal)
+    for (const z of [-1.52, 0, 1.52]) {
+      box([0.018, 0.91, 0.014], [sign * (halfWidth + 0.005), 0.87, z], trim)
+      box([0.028, 0.044, 0.19], [sign * (halfWidth + 0.017), 1.21, z + 0.72], trim)
+    }
+    box([0.05, 0.045, 0.47], [sign * 1.09, 2.45, -4.22], trim)
+    box([0.05, 0.45, 0.05], [sign * 1.09, 2.24, -4.44], trim)
+    box([0.19, 0.4, 0.085], [sign * 1.12, 1.97, -4.44], trim)
+    box([0.16, 0.36, 0.015], [sign * 1.12, 1.97, -4.39], metal)
+    const blade = box(
+      [0.88, 0.024, 0.025],
+      [sign * 0.52, 1.13, depth(frontProfile, 1.13) - 0.049],
+      trim,
+    )
+    blade.rotation.x = -0.245
+    const arm = box(
+      [0.018, 0.29, 0.022],
+      [sign * 0.64, 1.035, depth(frontProfile, 1.035) - 0.066],
+      trim,
+    )
+    arm.rotation.set(0.243, 0, sign * 0.51)
+    frontPane(sign * 0.51, sign * 0.99, 0.65, 0.85, trim, 0.027)
     frontPane(sign * 0.55, sign * 0.95, 0.69, 0.81, lights, 0.04)
+    box([0.32, 0.32, 0.024], [sign * 0.91, 0.95, 4.845], trim)
     box([0.28, 0.12, 0.028], [sign * 0.91, 1.02, 4.86], brake)
     box([0.28, 0.1, 0.028], [sign * 0.91, 0.87, 4.86], metal)
   }
+  for (let i = 0; i < 8; i++) {
+    box([1.37, 0.026, 0.045], [0, 1.07 + i * 0.064, 4.85], trim)
+    if (i < 5) box([0.92, 0.024, 0.025], [0, 0.61 + i * 0.057, -4.47], trim)
+  }
+  box([0.62, 0.052, 0.03], [0, 2.72, 4.775], brake)
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.32, 24, 1, true), metal)
+  pipe.rotation.x = Math.PI / 2
+  pipe.position.set(-0.86, 0.235, 4.7)
+  group.add(pipe)
+  const bore = new THREE.Mesh(new THREE.CircleGeometry(0.059, 24), well)
+  bore.position.set(-0.86, 0.235, 4.846)
+  group.add(bore)
   box([2.13, 0.13, 0.06], [0, 0.45, -4.46], trim)
   box([2.13, 0.13, 0.06], [0, 0.45, 4.85], trim)
   box([0.42, 0.13, 0.028], [0, 0.75, 4.86], plate)

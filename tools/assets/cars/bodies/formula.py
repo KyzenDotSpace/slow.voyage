@@ -162,6 +162,10 @@ def grand_prix(
         both=True,
     )
     car.add(box((pod_inlet + 0.006, 0.5, 0.34), (0.02, 0.3, pod_height * 1.5), "grille", bevel=0.03), both=True)
+    outlet = (-0.89, 0.405, 0.485)
+    axis = (0.8, 0, -0.6)
+    car.add(lathe([(0.033, 0), (0.041, 0), (0.041, 0.21), (0.033, 0.21)], "steel", origin=outlet, axis=axis, segments=24), both=True)
+    car.add(cylinder((-0.866, 0.405, 0.467), (-0.73, 0.405, 0.365), 0.034, "interior", segments=20), both=True)
     if chimney:
         car.add(box((-0.72, 0.53, 0.56), (0.2, 0.07, 0.16), pods, bevel=0.025, taper=0.8), both=True)
     if flicks:

@@ -19,6 +19,39 @@ export function smoothStep(value: number) {
   return value * value * value * (value * (value * 6 - 15) + 10)
 }
 
+export function fault(x: number, s: number, seed: number) {
+  const i = Math.floor(x)
+  const j = Math.floor(s)
+  const u = smoothStep(x - i)
+  const v = smoothStep(s - j)
+  const a = latticeValue(i, j, seed) * (1 - u) + latticeValue(i + 1, j, seed) * u
+  const b = latticeValue(i, j + 1, seed) * (1 - u) + latticeValue(i + 1, j + 1, seed) * u
+  return a + (b - a) * v
+}
+
+export function drainage(x: number, s: number, seed: number) {
+  const warp = fault(x / 265, s / 207, seed + 811)
+  const u = (x * 0.83 - s * 0.56) / 312 + warp * 0.31
+  const v = (s * 0.83 + x * 0.56) / 143 + warp * 0.52
+  const spur = fault(u, v, seed + 3121)
+  const tributary = fault(u * 2.15 + spur * 0.44, v * 2.73, seed + 736)
+  const runnel = fault(u * 4.91, v * 5.37 + tributary * 0.21, seed + 165)
+  const channel = Math.sqrt((spur + tributary * 0.23 + runnel * 0.04) ** 2 + 0.0064)
+  const fork = Math.sqrt((tributary + runnel * 0.14) ** 2 + 0.0144)
+  const split = 0.19 + fork * 0.64
+  const cut = (channel + split - Math.sqrt((channel - split) ** 2 + 0.008)) * 0.5
+  const shoulders = cut / Math.sqrt(0.32 + cut * cut)
+  const branch = fault(
+    (x - s * 0.41) / 64 + warp * 0.24,
+    (s + x * 0.41) / 51 + spur * 0.22,
+    seed + 9157,
+  )
+  const fan = fault(x / 38 + branch * 0.19, (s + x * 0.17) / 32 + warp * 0.31, seed + 571)
+  const ravine = 1 / (1 + 8 * (branch + fan * 0.19) ** 2)
+  const rib = (0.4 + 0.6 * shoulders) * (0.046 * fan + 0.11 * (0.4 - ravine))
+  return shoulders * 0.67 + fork * 0.2 + runnel * 0.072 + 0.04 + rib
+}
+
 export function terrainField(x: number, s: number, seed: number) {
   let height = 0
   for (let layer = 0; layer < terrainScales.length; layer++) {

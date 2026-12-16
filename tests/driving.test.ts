@@ -40,13 +40,6 @@ async function sample(page: Page, duration: number) {
   }, duration)
 }
 
-async function gameTime(page: Page, duration: number) {
-  const now = await page.evaluate(() => Date.now())
-  await page.clock.pauseAt(now + 1)
-  await page.clock.runFor(duration)
-  await page.clock.resume()
-}
-
 async function drive(
   run: (page: Page, directory: string) => Promise<void>,
   options: { touch?: boolean; controller?: 'standard'; clock?: boolean } = {},
@@ -86,22 +79,26 @@ async function drive(
 test('held boost increases acceleration and preserves braking and assisted speed control', async () => {
   await drive(
     async (page, directory) => {
+      const now = await page.evaluate(() => Date.now())
+      await page.clock.pauseAt(now + 2000)
       await page.keyboard.down('Shift')
-      await page.waitForTimeout(250)
+      await page.clock.runFor(250)
       expect((await readout(page)).speed).toBe(0)
       expect(await page.locator('.drive').getAttribute('data-boost')).toBe('false')
       await page.keyboard.up('Shift')
       await page.keyboard.down('w')
-      await gameTime(page, 4000)
+      await page.clock.runFor(4000)
       const normal = await readout(page)
       await page.keyboard.up('w')
       await page.keyboard.press('r')
-      await page.waitForTimeout(250)
+      await page.clock.runFor(250)
       await page.keyboard.down('Shift')
       await page.keyboard.down('w')
-      await page.waitForSelector('[data-boost="true"]')
-      await gameTime(page, 4000)
+      await page.clock.runFor(250)
+      expect(await page.locator('.drive').getAttribute('data-boost')).toBe('true')
+      await page.clock.runFor(3750)
       const boosted = await readout(page)
+      await page.clock.resume()
       expect(boosted.speed).toBeGreaterThan(normal.speed + 3)
       await page.screenshot({ path: resolve(directory, 'boost-driving.png') })
       await page.keyboard.down('s')
@@ -193,6 +190,103 @@ test('touch boost supports simultaneous accelerator input and releases captured 
     { touch: true },
   )
 }, 90000)
+
+test('a small device can race from a saved drive, switch to lane cruise and resume full pace', async () => {
+  const fixture = productionFixture()
+  const browser = await chromium.launch({ executablePath: browserExecutable(), headless: true })
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 720 },
+      deviceScaleFactor: 2,
+    })
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    await page.addInitScript(() => {
+      Object.defineProperties(navigator, {
+        deviceMemory: { value: 2 },
+        hardwareConcurrency: { value: 2 },
+      })
+      if (!localStorage.getItem('slow-voyage-settings'))
+        localStorage.setItem(
+          'slow-voyage-settings',
+          JSON.stringify({ volume: 0, cruiseSpeed: 10, racingLine: false }),
+        )
+    })
+    await page.goto(`${fixture.url}#highlands-42-straight@0.4`)
+    const start = page.locator('.intro .text-button')
+    const open = page.getByRole('button', { name: 'Open settings', exact: true })
+    const close = page.getByRole('button', { name: 'Close settings', exact: true })
+    const controls = page.getByRole('tab', { name: 'controls', exact: true })
+    const cruise = page.getByRole('checkbox', { name: 'Lane cruise' })
+    await start.click({ timeout: 60000 })
+    await page.waitForSelector('[data-assistance="full"]')
+    await page.waitForSelector('[data-boost="true"]')
+    await page.waitForFunction(
+      () => Number(document.querySelector('.speed-value')?.textContent) > 80,
+    )
+    await open.click()
+    await page.getByRole('tab', { name: 'display', exact: true }).click()
+    expect(
+      await page
+        .getByRole('button', { name: 'Easy on the engine', exact: true })
+        .getAttribute('aria-pressed'),
+    ).toBe('true')
+    await controls.click()
+    expect(await cruise.isChecked()).toBe(false)
+    await cruise.check()
+    await close.click()
+    await page.reload()
+    await start.click({ timeout: 60000 })
+    await page.waitForSelector('[data-assistance="full"]')
+    expect(await page.locator('.auto-button').textContent()).toContain('Lane cruise')
+    await open.click()
+    await controls.click()
+    expect(await cruise.isChecked()).toBe(true)
+    await cruise.uncheck()
+    await close.click()
+    expect(await page.locator('.auto-button').textContent()).toContain('Autodrive')
+    await page.waitForFunction(
+      () => Number(document.querySelector('.speed-value')?.textContent) > 80,
+    )
+    const graphics = await page
+      .locator('.drive > canvas')
+      .evaluate((element: HTMLCanvasElement) => {
+        const gl = element.getContext('webgl2')
+        return {
+          pixels: element.width * element.height,
+          full: element.clientWidth === innerWidth && element.clientHeight === innerHeight,
+          prefetch: element.dataset.garagePrefetch,
+          error: gl?.getError(),
+          lost: gl?.isContextLost(),
+        }
+      })
+    expect(graphics.pixels).toBeLessThanOrEqual(960 * 600)
+    expect(graphics.full).toBe(true)
+    expect(graphics.prefetch).toBeUndefined()
+    expect(graphics.error).toBe(0)
+    expect(graphics.lost).toBe(false)
+    await open.click()
+    await page.getByRole('tab', { name: 'display', exact: true }).click()
+    await page.getByRole('button', { name: 'Full beauty', exact: true }).click()
+    await page.locator('.scene-veil').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Easy on the engine', exact: true }).click()
+    expect(await page.locator('.scene-veil').count()).toBe(0)
+    await close.click()
+    await page.waitForSelector('[data-assistance="full"]')
+    expect(
+      await page
+        .locator('.drive > canvas')
+        .evaluate((canvas: HTMLCanvasElement) => canvas.getContext('webgl2')?.getError()),
+    ).toBe(0)
+    expect(errors).toEqual([])
+  } finally {
+    await browser.close()
+    fixture.stop()
+  }
+}, 180000)
 
 test('reverse cruise stops, persists, and releases speed control to the driver', async () => {
   await drive(async (page, directory) => {

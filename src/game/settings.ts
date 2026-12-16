@@ -1,6 +1,7 @@
 import { bikeExhausts } from './bike-exhausts'
 import { decodeBindings } from './controller-bindings'
 import { cruiseLimits } from './cruise'
+import { limitedHardware } from './device'
 import { engineCars } from './engine-catalog'
 import { landscapeIds } from './landscapes'
 import { bikeIds } from './motorcycles'
@@ -106,6 +107,7 @@ export function decodeSettings(stored: unknown): Settings {
       }
     for (const key of [
       'onePedal',
+      'laneCruise',
       'antilock',
       'brakeDistribution',
       'tractionControl',
@@ -150,15 +152,29 @@ export function drivesOnTheLeft(
   return rightHandZones.includes(zone) || languages.some((language) => /-IN$/i.test(language))
 }
 
-export function loadSettings(roll = Math.random): Settings {
+export function storage() {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+export function loadSettings(roll = Math.random, limited = limitedHardware()): Settings {
+  const fallback = { ...defaults, seed: freshSeed(roll) }
+  if (limited) fallback.quality = 'low'
   try {
     const stored = JSON.parse(localStorage.getItem('slow-voyage-settings') ?? 'null')
     const settings = decodeSettings(stored)
     if (typeof stored?.rightHandDrive !== 'boolean') settings.rightHandDrive = drivesOnTheLeft()
+    if (limited) {
+      if (!['low', 'high', 'ultra'].includes(stored?.quality)) settings.quality = 'low'
+      return { ...settings, seed: fallback.seed }
+    }
     const offered = localStorage.getItem('slow-voyage-ultra') !== null
     if (!offered) localStorage.setItem('slow-voyage-ultra', 'offered')
-    return { ...offerUltra(settings, offered), seed: freshSeed(roll) }
+    return { ...offerUltra(settings, offered), seed: fallback.seed }
   } catch {
-    return { ...defaults, seed: freshSeed(roll) }
+    return fallback
   }
 }

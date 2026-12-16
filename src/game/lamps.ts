@@ -122,7 +122,7 @@ void main() {
   haloColor = lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
   vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  float size = lamp < 0.5 ? 0.75 : 0.5 + tailLevel * 0.3;
+  float size = lamp < 0.5 ? 0.65 : 0.33 + tailLevel * 0.22;
   gl_PointSize = shown > 0.002 ? haloScale * size * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z) : 0.0;
 }`
 

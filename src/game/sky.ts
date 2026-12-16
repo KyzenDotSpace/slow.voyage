@@ -102,8 +102,10 @@ float cloudShape(vec2 p, vec2 wind) {
   #ifdef LEAN_SKY
     return mass * 0.74 + 0.13;
   #else
-    float detail = wisp(p * 2.6 + wind * 2.3 + mass * 1.4);
-    return mass * 0.74 + detail * 0.26;
+    vec2 fold = p * 3.4 + wind * 2.3 + mass * 1.8;
+    float detail = billow(fold);
+    float fringe = wisp(turn * fold * 6.3 + detail * 3.1 + wind);
+    return mass * 0.64 + detail * 0.26 + fringe * 0.10;
   #endif
 }
 void main() {
@@ -132,9 +134,9 @@ void main() {
     color += tint * field * stars * smoothstep(0.02, 0.28, height) * (1.0 - near);
   }
   vec2 wind = vec2(time * 0.0016, time * 0.0006);
-  vec2 plane = ray.xz / (max(ray.y, 0.0) + 0.14) * 1.25;
-  float cut = mix(0.7, 0.33, clouds);
-  float soft = mix(0.06, 0.24, clouds);
+  vec2 plane = ray.xz / (height + 0.075) * 1.65;
+  float cut = mix(0.79, 0.28, clouds);
+  float soft = mix(0.035, 0.17, clouds);
   float shape = cloudShape(plane, wind);
   float cover = smoothstep(cut, cut + soft, shape) * smoothstep(0.015, 0.16, height);
   if (cover > 0.001) {
@@ -142,11 +144,12 @@ void main() {
     #ifdef LEAN_SKY
       float behind = 0.5;
     #else
-      float behind = smoothstep(cut, cut + soft, cloudShape(plane + toward * 0.55, wind));
+      float behind = smoothstep(cut, cut + soft, billow((plane + toward * 0.68) * 0.6 + wind));
     #endif
     float core = smoothstep(cut + soft * 0.4, cut + soft * 2.4, shape);
     float lit = (1.0 - core * ${skyLook.cloudShade.toFixed(2)}) * (1.0 - behind * 0.3) * mix(1.0, 0.62 + shape * 0.55, clouds * clouds);
-    vec3 shade = mix(top, cloudColor, 0.55) * 0.6;
+    vec3 shade = mix(top, cloudColor, 0.45) * 0.46;
+    lit = clamp(lit + (shape - behind * 0.1 - 0.54) * 0.7,0.0,1.0);
     vec3 body = mix(shade, cloudColor * ${skyLook.cloudLift.toFixed(2)}, lit);
     body += halo * (0.35 + (1.0 - core) * 1.4);
     body = mix(body, horizon, low * 0.85);

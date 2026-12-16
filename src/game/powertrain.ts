@@ -183,6 +183,7 @@ export class Gearbox {
   lug = 0
   private holding = 0
   private clock = 0
+  private previousSpeed = 0
   constructor(public profile: EngineProfile) {
     this.rpm = profile.idle
   }
@@ -197,6 +198,7 @@ export class Gearbox {
     this.neutral = false
     this.lug = 0
     this.holding = 0
+    this.previousSpeed = 0
   }
   engagedRpm(speed: number, gear = this.gear) {
     const top = this.profile.gearTops[Math.max(1, gear) - 1] ?? 1
@@ -268,6 +270,8 @@ export class Gearbox {
   }
   update(speed: number, throttle: number, dt: number, manual = false, neutral = false) {
     const profile = this.profile
+    const slowing = speed < this.previousSpeed - dt * 0.5
+    this.previousSpeed = speed
     const drive = clamp(throttle, 0, 1)
     this.shifting = Math.max(0, this.shifting - dt)
     this.clock += dt
@@ -286,7 +290,7 @@ export class Gearbox {
     }
     if (!manual) {
       if (speed < -0.1) this.gear = 1
-      else if (this.shifting === 0) this.selectGear(speed, drive)
+      else if (this.shifting === 0) this.selectGear(speed, drive, slowing)
     }
     const first = Math.abs(this.gear) === 1
     const launching = first && Math.abs(speed) < (profile.gearTops[0] ?? 1) * 0.35
@@ -354,11 +358,11 @@ export class Gearbox {
     this.shifting = profile.shiftSeconds * 0.7
     this.shifts++
   }
-  private selectGear(speed: number, throttle: number) {
+  private selectGear(speed: number, throttle: number, slowing: boolean) {
     const profile = this.profile
     const engaged = this.engagedRpm(speed)
     const upshiftAt = profile.cruiseShift + (profile.upshift - profile.cruiseShift) * this.demand
-    if (this.gear < profile.gearTops.length && engaged > upshiftAt) {
+    if (this.gear < profile.gearTops.length && engaged > (slowing ? profile.redline : upshiftAt)) {
       this.shift(1)
     } else if (this.gear > 1) {
       const lower = this.engagedRpm(speed, this.gear - 1)

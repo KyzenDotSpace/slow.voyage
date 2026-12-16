@@ -302,8 +302,8 @@ def challenger():
 
     def lamps(sunk):
         floor = -0.026 if sunk else 0.004
-        if not sunk:
-            car.patch(back, panel, "trim_black", lift=0.002, mirror=False)
+        surround = band(-0.889, 0.889, 0.84, 1.018) if sunk else panel
+        car.patch(back, surround, "trim_black", lift=-0.03 if sunk else 0.002, mirror=False)
         car.patch(back, oval((0.52, 0.9275), 0.29, 0.052), "lens_smoke", lift=floor, thickness=0.004)
         for half in racetrack((0.52, 0.9275), 0.29, 0.052, 0.016):
             car.patch(back, half, "lens_ember", lift=floor + 0.006, thickness=0.006, group="Taillights")

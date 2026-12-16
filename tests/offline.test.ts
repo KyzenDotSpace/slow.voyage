@@ -17,6 +17,7 @@ const handlers = new Map<string, (event: WorkerEvent) => void>()
 const stores = new Map<string, Map<string, Response>>()
 const origin = 'https://roads.example'
 let online = false
+let full = false
 let claimed = false
 let activated = false
 const key = (request: string | RequestLike) =>
@@ -82,6 +83,7 @@ beforeAll(async () => {
           },
           match: async (value: string | RequestLike) => cache.get(key(value))?.clone(),
           put: async (value: string | RequestLike, response: Response) => {
+            if (full) throw new Error('Cache quota exceeded')
             cache.set(key(value), response)
           },
         }
@@ -187,6 +189,22 @@ test('downloads and keeps a car body on request without a page fetch', async () 
 test('removes obsolete game caches and preserves unrelated storage', () => {
   expect(stores.has('slow-voyage-obsolete')).toBe(false)
   expect(stores.has('unrelated-cache')).toBe(true)
+})
+test('a full cache still lets the driver load an uncached car over the network', async () => {
+  const [body] = new Bun.Glob('assets/ferrari-f2004-*.glb').scanSync({ cwd: 'dist/client' })
+  if (!body) throw Error('Missing test vehicle')
+  const path = `/${body}`
+  online = true
+  full = true
+  try {
+    const live = await request(path)
+    expect(live?.status).toBe(200)
+    expect((await live?.arrayBuffer())?.byteLength).toBeGreaterThan(100)
+  } finally {
+    online = false
+    full = false
+  }
+  expect((await request(path))?.status).toBe(0)
 })
 test('leaves external and non-GET requests untouched', async () => {
   expect(await request('https://external.example/')).toBeUndefined()

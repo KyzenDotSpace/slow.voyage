@@ -167,6 +167,23 @@ export function plantTint(color: THREE.Color, shade: number, x: number, s: numbe
   return color
 }
 
+export function plantPose(
+  pose: THREE.Object3D,
+  x: number,
+  s: number,
+  yaw: number,
+  width: number,
+  height: number,
+) {
+  const skew = Math.sin(2.19 * x - 0.57 * s)
+  const reach = Math.cos(0.73 * x + 1.93 * s)
+  const lean = height < 5 ? 0.07 : 0.038
+  pose.rotation.set(reach * lean, yaw, skew * lean, 'YXZ')
+  pose.scale.set(width * (1 + 0.14 * reach), height, width * (1 + 0.17 * skew))
+  pose.updateMatrix()
+  return pose.matrix
+}
+
 export const evergreenTone = { kept: 0.25 }
 
 export function evergreenRelief(tint: string | null, relief = new THREE.Color()) {
@@ -494,6 +511,21 @@ export class Foliage {
   ready: Promise<void>
   private season: Season
   private disposed = false
+  wind = { value: new THREE.Vector2() }
+  private bend(shader: THREE.WebGLProgramParametersWithUniforms) {
+    shader.uniforms.groveWind = this.wind
+    shader.vertexShader = `uniform vec2 groveWind;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+#ifdef USE_INSTANCING
+float phase = dot(instanceMatrix[3].xz,vec2(0.21,0.13));
+float gust = sin(groveWind.x*1.12+phase)*0.53 + sin(groveWind.x*2.31+phase*1.42)*0.29;
+vec3 breeze=vec3(0.94,0.0,0.33)*(0.35+gust)*groveWind.y;
+float flex=clamp(position.y,0.0,1.0);
+transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(normalize(instanceMatrix[2].xyz),breeze))*0.012;
+#endif`,
+    )
+  }
   tile: number
   constructor(season: Season, coarse = false) {
     this.tile = coarse ? atlasTile.coarse : atlasTile.full
@@ -528,6 +560,7 @@ export class Foliage {
       roughness: 1,
     })
     this.treeMaterial.onBeforeCompile = (shader) => {
+      this.bend(shader)
       shader.uniforms.leafNormals = this.leafNormals
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
@@ -632,6 +665,7 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
       side: THREE.DoubleSide,
     })
     this.shadowMaterial.onBeforeCompile = (shader) => {
+      this.bend(shader)
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 cluster;')
         .replace(

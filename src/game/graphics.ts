@@ -1,4 +1,5 @@
 import { WebGLRenderer } from 'three'
+import { limitedHardware } from './device'
 import type { Settings } from './world'
 
 function softwareRendering(context: WebGLRenderingContext | WebGL2RenderingContext | null) {
@@ -8,15 +9,15 @@ function softwareRendering(context: WebGLRenderingContext | WebGL2RenderingConte
 }
 
 export function createGraphicsRenderer(canvas: HTMLCanvasElement) {
-  const probe = document
-    .createElement('canvas')
-    .getContext('webgl2', { powerPreference: 'high-performance' })
+  const limited = limitedHardware()
+  const powerPreference = limited ? 'default' : 'high-performance'
+  const probe = document.createElement('canvas').getContext('webgl2', { powerPreference })
   const software = softwareRendering(probe)
   probe?.getExtension('WEBGL_lose_context')?.loseContext()
   return new WebGLRenderer({
     canvas,
-    antialias: !software,
-    powerPreference: 'high-performance',
+    antialias: !software && !limited,
+    powerPreference,
     preserveDrawingBuffer: true,
   })
 }
@@ -28,19 +29,23 @@ export function sharpness(wanted: number) {
   return Math.max(1, Math.min(wanted, textureDetail.anisotropy))
 }
 
-export function shadowOffset(shadowSize: number) {
-  return (shadowReach.span / shadowSize) * shadowReach.texels
+export function shadowOffset(shadowSize: number, span = shadowReach.span) {
+  return (span / shadowSize) * shadowReach.texels
 }
 
 export const ultraReach = { pixelRatio: 2, samples: 4, textureSize: 8192, probe: 1 / 45 }
 
 export function graphicsBudget(renderer: WebGLRenderer, quality: Settings['quality']) {
   const software = softwareRendering(renderer.getContext())
+  const limited = limitedHardware()
   const full = quality !== 'low'
   const shadowSize = Math.min(
     renderer.capabilities.maxTextureSize,
-    software ? (full ? 256 : 128) : full ? 4096 : 1024,
+    software ? (full ? 256 : 128) : limited ? (full ? 1024 : 512) : full ? 4096 : 1024,
   )
+  const shadowSpan = software
+    ? shadowReach.span
+    : Math.min(shadowReach.span, Math.max(40, shadowSize / 18))
   const cinematic =
     !software &&
     full &&
@@ -62,10 +67,11 @@ export function graphicsBudget(renderer: WebGLRenderer, quality: Settings['quali
         : 0.375
       : Math.min(devicePixelRatio, ultra ? ultraReach.pixelRatio : full ? 1.7 : 1),
     shadowSize,
-    anisotropy: software ? 1 : 8,
-    shadowRadius: software ? 1 : 2.5,
+    shadowSpan,
+    anisotropy: software ? 1 : limited ? 2 : 8,
+    shadowRadius: software ? 1 : Math.min(2.5, (shadowSize * 0.095) / shadowSpan),
     shadowBias: software ? -0.00015 : -0.000025,
-    shadowNormalBias: software ? 0.05 : shadowOffset(shadowSize),
+    shadowNormalBias: software ? 0.05 : shadowOffset(shadowSize, shadowSpan),
   }
 }
 

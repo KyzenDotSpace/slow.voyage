@@ -105,6 +105,7 @@ export function Drive() {
     garageJob,
   } = useDrive()
   const garaged = state.garage.phase !== 'idle'
+  const assistance = state.assistance === 'off' ? settings.autodriveMode : state.assistance
   const VehicleIcon = vehicleIcons[settings.vehicle]
   const root = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -282,11 +283,9 @@ export function Drive() {
               >
                 <Route size={16} />
                 <span>
-                  {
-                    assistanceLabels[
-                      state.assistance === 'off' ? settings.autodriveMode : state.assistance
-                    ]
-                  }{' '}
+                  {assistance === 'full' && settings.laneCruise
+                    ? 'Lane cruise'
+                    : assistanceLabels[assistance]}{' '}
                   <b>{state.assistance !== 'off' ? 'on' : 'off'}</b>
                 </span>
                 <kbd>F</kbd>

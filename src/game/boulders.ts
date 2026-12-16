@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { latticeValue } from './field'
+import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
@@ -147,9 +147,21 @@ function sitePlants(
     const yaw = rng() * Math.PI * 2
     const spec = kinds[kind]
     const [least, most] = spec?.size ?? [1, 1]
-    const size = least + rng() * (most - least)
+    const growth = rng()
     if (!spec) continue
     const point = roadPoint(world.road(s), s, side * reach)
+    let vigor = 1
+    if (group.patchSize) {
+      const across = point.x / group.patchSize
+      const along = point.s / group.patchSize
+      const seed = world.shapeSeed
+      const soil =
+        fault(across, along, seed + 6721) * 0.72 +
+        fault(across * 3.1, along * 2.37, seed + 157) * 0.28
+      if (soil < -0.08 && rng() > 0.13) continue
+      vigor = Math.min(1, Math.max(0.15, soil + 0.55))
+    }
+    const size = least + growth * vigor * (most - least)
     if (world.height(point.x, point.s) < shoreHeight + 0.3) continue
     const surface = world.surface(point.x, point.s)
     if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
@@ -339,12 +351,9 @@ interface Pool {
   model: PlantModel
   shadowed: boolean
   meshes: THREE.InstancedMesh[]
-  free: number[]
-  used: number
+  slots: { index: number }[]
   capacity: number
 }
-
-const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
 
 export class Boulders {
   group = new StaticGroup()
@@ -506,7 +515,7 @@ export class Boulders {
       for (const pool of pair.values())
         for (const mesh of pool.meshes) {
           const values = mesh.instanceMatrix.array
-          for (let slot = 0; slot < pool.used; slot++)
+          for (let slot = 0; slot < pool.slots.length; slot++)
             values[slot * 16 + 14] = (values[slot * 16 + 14] ?? 0) + shift
           mesh.instanceMatrix.needsUpdate = true
         }
@@ -524,28 +533,40 @@ export class Boulders {
     return this.pose.matrix
   }
   add(list: Boulder[], ground: (x: number, s: number) => number, shadowed: boolean) {
-    const held: [Pool, number][] = []
+    const held: [Pool, { index: number }][] = []
     if (!this.loaded) return () => {}
     for (const boulder of list) {
       const model = this.model(boulder.kind)
       if (!model) continue
       const matrix = this.placed(boulder, model, ground(boulder.x, boulder.s), this.anchor)
       const pool = this.pool(model, shadowed)
-      const slot = pool.free.pop() ?? pool.used++
-      if (slot >= pool.capacity) this.grow(pool)
+      const slot = { index: pool.slots.length }
+      if (slot.index >= pool.capacity) this.grow(pool)
+      pool.slots.push(slot)
       for (const mesh of pool.meshes) {
-        mesh.setMatrixAt(slot, matrix)
-        mesh.count = pool.used
+        mesh.setMatrixAt(slot.index, matrix)
+        mesh.count = pool.slots.length
         mesh.instanceMatrix.needsUpdate = true
       }
       held.push([pool, slot])
     }
     return () => {
       for (const [pool, slot] of held.splice(0)) {
-        pool.free.push(slot)
+        const last = pool.slots.pop()
+        if (last && last !== slot) {
+          pool.slots[slot.index] = last
+          last.index = slot.index
+        }
         for (const mesh of pool.meshes) {
-          mesh.setMatrixAt(slot, hidden)
-          mesh.instanceMatrix.needsUpdate = true
+          mesh.count = pool.slots.length
+          if (slot.index < mesh.count) {
+            mesh.instanceMatrix.array.copyWithin(
+              slot.index * 16,
+              mesh.count * 16,
+              (mesh.count + 1) * 16,
+            )
+            mesh.instanceMatrix.needsUpdate = true
+          }
         }
       }
     }
@@ -580,7 +601,7 @@ export class Boulders {
     }
     let pool = pair.get(shadowed)
     if (!pool) {
-      pool = { model, shadowed, meshes: [], free: [], used: 0, capacity: 0 }
+      pool = { model, shadowed, meshes: [], slots: [], capacity: 0 }
       pair.set(shadowed, pool)
       this.grow(pool)
     }
@@ -596,7 +617,7 @@ export class Boulders {
         this.group.remove(before)
         before.dispose()
       }
-      mesh.count = pool.used
+      mesh.count = pool.slots.length
       mesh.castShadow = pool.shadowed
       mesh.receiveShadow = true
       mesh.frustumCulled = false

@@ -417,8 +417,8 @@ export const shotFov: Record<Shot, number> = {
 }
 
 export const shotLayout = {
-  flank: 6.5,
-  rise: 3.4,
+  flank: 6.1,
+  rise: 3.2,
   back: 7.4,
   leave: 1.5,
   arrive: 2.5,
@@ -477,8 +477,14 @@ export function shotFrame(
     aim(eye, bay.u + 0.5, Math.min(front - 2.2, tail - 3.6), 3)
     aim(look, bay.u, centre - 0.2, 0.55 + lift)
   } else if (shot === 'tips') {
-    aim(eye, bay.u + 1.5, tail - 3.4, 0.6)
+    aim(eye, bay.u + 1.5, tail - 3.4, 0.82)
     aim(look, bay.u, tail + 0.2, 0.45 + lift)
+    if (lift > 0.5) {
+      eye.u = bay.u + 2.45
+      eye.y = 0.66
+      target.fov = 24
+      look.y = lift - 0.05
+    }
   } else if (shot === 'quarter') {
     aim(eye, bay.u + Math.max(car.halfWidth + shotLayout.flank, apart), front + 1, shotLayout.rise)
     aim(look, focus.u, focus.v, scene.height)

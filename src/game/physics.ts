@@ -19,6 +19,7 @@ import { surfaceGrip } from './grip'
 import { HeadingHold, handsOff } from './heading-hold'
 import { NitroTank, nitroForce } from './nitro'
 import { engineProfiles, Gearbox } from './powertrain'
+import { roadPoint } from './road'
 import { stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
 import { Suspension, type WheelState } from './suspension'
@@ -60,9 +61,6 @@ export interface Telemetry {
   antilock: boolean
   traction: boolean
   stability: boolean
-}
-function tractionAcceleration(settings: Settings, onRoad: boolean, sand = false) {
-  return surfaceGrip(settings, onRoad, sand) * 9.81
 }
 const directionChangeSpeed = 0.05
 const brakeResponseSeconds = 0.1
@@ -133,14 +131,23 @@ export class CarPhysics {
       clamp(this.steeringControl.angle, -this.tireSteeringLimit, this.tireSteeringLimit) + this.trim
     )
   }
-  reset(s = this.s) {
+  get lane() {
+    return (this.world.settings.rightHandDrive ? -1 : 1) * this.world.roadway.lane
+  }
+  get drivingOffset() {
+    const settings = this.world.settings
+    return settings.laneCruise || settings.roadMode === 'straight' ? this.lane : 0
+  }
+  reset(s = this.s, offset = 0) {
     this.s = s
     this.driveForce = this.brakeForce = this.brakeHeat = 0
     this.spool = 0
     this.boosting = false
     this.nitro.reset()
     const road = this.world.road(s)
-    this.x = road.x
+    const position = roadPoint(road, s, offset)
+    this.x = position.x
+    this.s = position.s
     this.y = road.y
     this.yaw = road.yaw
     this.speed = this.yawRate = this.lateralSpeed = this.verticalSpeed = 0
@@ -159,12 +166,16 @@ export class CarPhysics {
     this.gearbox.reset()
     this.suspension.reset(this)
   }
+  drivingGrip(onRoad: boolean, sand = false) {
+    const { settings, film } = this.world
+    return surfaceGrip(settings, onRoad, sand) * (onRoad ? film.gripFactor(settings.weather) : 1)
+  }
   routeSpeed(targetSpeed: number) {
     const direction = targetSpeed < 0 ? -1 : 1
     const settings = this.world.settings
     const metrics = fitCar(settings).metrics
     const surface = this.world.surface(this.x, this.s)
-    const traction = tractionAcceleration(settings, surface.onRoad, surface.sand)
+    const traction = this.drivingGrip(surface.onRoad, surface.sand) * 9.81
     const lateralAcceleration = Math.min(4, traction * 0.6)
     const speed = Math.abs(this.speed)
     const braking = Math.max(
@@ -186,15 +197,18 @@ export class CarPhysics {
     }
     return direction * limit
   }
-  autoInput(targetSpeed: number): Input {
+  autoInput(targetSpeed: number, offset = 0): Input {
     const requested = clamp(targetSpeed, -cruiseLimits.reverse, reachableSpeed(this.world.settings))
     const direction =
       Math.abs(this.speed) > 0.05 ? Math.sign(this.speed) : Math.sign(requested) || 1
-    const lookahead = direction * (13 + Math.abs(this.speed) * 0.8)
+    const lookahead =
+      direction * (offset ? 8 + Math.abs(this.speed) * 0.52 : 13 + Math.abs(this.speed) * 0.8)
     const target = this.world.road(this.s + lookahead)
-    const targetX = target.x - this.x
-    const targetRight = targetX * Math.cos(this.yaw) + lookahead * Math.sin(this.yaw)
-    const curvature = (-2 * targetRight) / (targetX * targetX + lookahead * lookahead)
+    const point = roadPoint(target, this.s + lookahead, offset)
+    const targetX = point.x - this.x
+    const targetS = point.s - this.s
+    const targetRight = targetX * Math.cos(this.yaw) + targetS * Math.sin(this.yaw)
+    const curvature = (-2 * targetRight) / (targetX * targetX + targetS * targetS)
     const metrics = fitCar(this.world.settings).metrics
     const steer =
       Math.atan(metrics.wheelbase * curvature) /
@@ -204,12 +218,12 @@ export class CarPhysics {
     const surface = this.world.surface(this.x, this.s)
     const totalLoad = metrics.mass * 9.81
     const traction = Math.min(
-      tractionAcceleration(settings, surface.onRoad, surface.sand),
+      this.drivingGrip(surface.onRoad, surface.sand) * 9.81,
       this.suspension.wheels.reduce(
         (sum, wheel) =>
           sum +
           (wheel.contact
-            ? (tractionAcceleration(settings, wheel.onRoad, wheel.sand) * wheel.load) / totalLoad
+            ? (this.drivingGrip(wheel.onRoad, wheel.sand) * 9.81 * wheel.load) / totalLoad
             : 0),
         0,
       ),
@@ -312,17 +326,26 @@ export class CarPhysics {
         : 0
     this.brakeHeat = heatBrakes(this.brakeHeat, brake ? this.brakeForce : 0, this.speed, dt)
     const gripSteering = Math.atan(
-      (vehicle.wheelbase * surfaceGrip(settings, !this.offroad, this.sand) * 9.81) /
-        Math.max(v * v, 1),
+      (vehicle.wheelbase * this.drivingGrip(!this.offroad, this.sand) * 9.81) / Math.max(v * v, 1),
     )
     this.tireSteeringLimit = Math.atan(Math.tan(gripSteering) * gripSteeringShare)
+    const balance =
+      settings.vehicle === 'motorcycle' &&
+      input.steeringSource === 'digital' &&
+      settings.steeringAssist !== 'off'
+        ? this.suspension.wheels.reduce(
+            (least, wheel) =>
+              Math.min(least, (Math.max(0, wheel.load) * 2) / (vehicle.mass * 9.81)),
+            1,
+          )
+        : 1
     this.steeringControl.update(
       dt,
       input.steer,
       input.steeringSource,
       this.speed,
       settings.vehicle,
-      gripSteering,
+      balance < 1 ? Math.atan(Math.tan(gripSteering) * balance) : gripSteering,
       settings.steeringAssist,
     )
     this.trim = this.hold.trim(
@@ -346,11 +369,12 @@ export class CarPhysics {
       this.brakeForce,
       handbrake,
       vehicle,
+      this.world.film.gripFactor(settings.weather),
     )
     const skidding = this.suspension.wheels.some((wheel) => wheel.skidding)
     const grounded = this.suspension.wheels.filter((wheel) => wheel.contact)
     const traction = grounded.length
-      ? (grounded.reduce((sum, wheel) => sum + surfaceGrip(settings, wheel.onRoad, wheel.sand), 0) /
+      ? (grounded.reduce((sum, wheel) => sum + this.drivingGrip(wheel.onRoad, wheel.sand), 0) /
           this.suspension.wheels.length) *
         9.81
       : 0

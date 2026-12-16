@@ -1,5 +1,44 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { expose, Shutter, shutterUniforms } from './shutter'
+
+export function reflectionTrace(buffer: string, depth: string, uv: string, sample: string) {
+  return `
+  float mirror = clamp(${sample}.a - 1.0, 0.0, 1.0);
+  if (mirror > 0.01 && ${depth} < 1.0) {
+    vec4 start = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth} * 2.0 - 1.0, 1.0);
+    vec3 origin = start.xyz / start.w;
+    vec3 bounce = reflect(normalize(origin), viewUp);
+    float reach = length(origin);
+    float distant = smoothstep(36.0, 180.0, reach);
+    float stride = clamp(reach * 0.019, 0.26, 9.0);
+    float travelled = stride * (0.35 + 0.3 * grain(gl_FragCoord.xy));
+    for (int index = 0; index < 24; index++) {
+      travelled += stride;
+      vec3 point = origin + bounce * travelled;
+      vec4 clip = projection * vec4(point, 1.0);
+      if (clip.w <= 0.0) break;
+      vec2 spot = clip.xy / clip.w * 0.5 + 0.5;
+      if (spot.x < 0.0 || spot.x > 1.0 || spot.y < 0.0 || spot.y > 1.0) break;
+      float gap = viewDepth(${buffer === 'source' ? 'texture2D(depth, spot).x' : 'readDepth(spot)'}) - point.z;
+      float limit = 1.0 + stride * 1.8;
+      stride *= 1.24;
+      if (gap <= 0.0 || gap >= limit) continue;
+      vec4 seen = texture2D(${buffer}, spot);
+      if (seen.a > 1.01) continue;
+      vec2 border = smoothstep(vec2(0.0), vec2(0.08), spot) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), spot));
+      vec2 smear = vec2(0.002, 0.0045) * (1.0 + min(3.0, travelled * 0.11));
+      vec3 glint = min(seen.rgb, vec3(12.0)) * 2.0;
+      glint += min(texture2D(${buffer}, spot + smear * vec2(1.0, 0.6)).rgb, vec3(12.0));
+      glint += min(texture2D(${buffer}, spot + smear * vec2(-1.0, 0.4)).rgb, vec3(12.0));
+      glint += min(texture2D(${buffer}, spot + smear * vec2(0.5, -1.0)).rgb, vec3(12.0));
+      glint += min(texture2D(${buffer}, spot + smear * vec2(-0.6, -0.8)).rgb, vec3(12.0));
+      float blend = mirror * border.x * border.y * mix(0.72, 0.94, distant);
+      color = mix(color, glint / 6.0, blend * (1.0 - smoothstep(0.68, 1.0, gap / limit)));
+      break;
+    }
+  }`
+}
 
 export const cinemaLook = {
   samples: 4,
@@ -16,7 +55,7 @@ export const cinemaLook = {
   contrast: 0.05,
   saturation: 1,
   vignette: 0.26,
-  rushReach: 0.05,
+  rushReach: 0.015,
 } as const
 
 export function brightFragment(sampler: string) {
@@ -88,10 +127,12 @@ export class CinematicPipeline {
   private size = new THREE.Vector2()
   scale = 1
   bare = false
+  finish = 1
   private laidBare = false
   private dark = blank(0)
   private clear = blank(255)
   rush = 0
+  shutter = new Shutter()
   lensRain = 0
   lensTime = 0
   air = {
@@ -238,6 +279,7 @@ uniform float vignette;
 uniform float aspect;
 uniform float rush;
 uniform float rushReach;
+${shutterUniforms}
 uniform sampler2D depth;
 uniform mat4 unprojection;
 uniform mat4 cameraWorld;
@@ -284,48 +326,9 @@ void main() {
   vec4 scene = texture2D(source, sight);
   float solid = clamp(scene.a, 0.0, 1.0);
   vec3 color = scene.rgb;
-  if (rush > 0.002) {
-    vec2 toward = vec2(0.5, 0.44) - vUv;
-    float edge = smoothstep(0.16, 0.7, length(toward * vec2(aspect, 1.0)));
-    vec2 stride = toward * rush * rushReach * edge / 5.0;
-    float jitter = grain(gl_FragCoord.xy);
-    for (int index = 1; index <= 8; index++)
-      color += texture2D(source, sight + stride * (float(index) - jitter) * 0.625).rgb;
-    color /= 9.0;
-  }
   float depthValue = texture2D(depth, sight).x;
-  float mirror = clamp(scene.a - 1.0, 0.0, 1.0);
-  if (mirror > 0.01 && depthValue < 1.0) {
-    vec4 start = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
-    vec3 origin = start.xyz / start.w;
-    vec3 bounce = reflect(normalize(origin), viewUp);
-    float stride = 0.3;
-    float travelled = stride * (0.35 + 0.3 * grain(gl_FragCoord.xy));
-    for (int index = 0; index < 30; index++) {
-      travelled += stride;
-      stride *= 1.2;
-      vec3 point = origin + bounce * travelled;
-      vec4 clip = projection * vec4(point, 1.0);
-      if (clip.w <= 0.0) break;
-      vec2 spot = clip.xy / clip.w * 0.5 + 0.5;
-      if (spot.x < 0.0 || spot.x > 1.0 || spot.y < 0.0 || spot.y > 1.0) break;
-      float gap = viewDepth(texture2D(depth, spot).x) - point.z;
-      if (gap > 0.0 && gap < 1.2 + travelled * 0.3) {
-        vec2 border = smoothstep(vec2(0.0), vec2(0.08), spot) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), spot));
-        vec4 seen = texture2D(source, spot);
-        vec2 smear = vec2(0.0025, 0.004) * (1.0 + travelled * 0.12);
-        vec3 glint = min(seen.rgb, vec3(12.0)) * 2.0;
-        glint += min(texture2D(source, spot + smear * vec2(1.0, 0.6)).rgb, vec3(12.0));
-        glint += min(texture2D(source, spot + smear * vec2(-1.0, 0.4)).rgb, vec3(12.0));
-        glint += min(texture2D(source, spot + smear * vec2(0.5, -1.0)).rgb, vec3(12.0));
-        glint += min(texture2D(source, spot + smear * vec2(-0.6, -0.8)).rgb, vec3(12.0));
-        glint += min(texture2D(source, spot + smear * vec2(0.0, 1.6)).rgb, vec3(12.0));
-        glint += min(texture2D(source, spot + smear * vec2(0.0, -1.7)).rgb, vec3(12.0));
-        color = mix(color, glint / 8.0, mirror * border.x * border.y * step(seen.a, 1.01));
-        break;
-      }
-    }
-  }
+  ${expose('source', 'sight', 'depthValue')}
+  ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
   float open = texture2D(shade, sight).r;
   color *= mix(1.0, pow(open, shadeStrength), solid);
   if (depthValue < 1.0 && haze > 0.0) {
@@ -368,6 +371,12 @@ void main() {
       vignette: { value: cinemaLook.vignette },
       aspect: { value: 1 },
       rush: { value: 0 },
+      previousClip: { value: this.shutter.previousClip },
+      subjectFrame: { value: this.shutter.subjectFrame },
+      wheelFrame: { value: this.shutter.wheelFrame },
+      hubData: { value: this.shutter.hubData },
+      spin: { value: this.shutter.spin },
+      subjectBounds: { value: this.shutter.bounds },
       depth: { value: null },
       unprojection: { value: new THREE.Matrix4() },
       cameraWorld: { value: new THREE.Matrix4() },
@@ -506,12 +515,15 @@ void main() {
     this.bind(this.develop, 'glow', glow)
     this.bind(this.develop, 'shade', shade)
     if (develop.aspect) develop.aspect.value = this.scene.width / this.scene.height
-    if (develop.rush) develop.rush.value = this.rush
+    if (develop.rush) develop.rush.value = this.shutter.sample(camera, this.rush * this.finish)
+    if (develop.haze) develop.haze.value = this.finish
+    if (develop.vignette) develop.vignette.value = cinemaLook.vignette * this.finish
+    if (develop.contrast) develop.contrast.value = cinemaLook.contrast * this.finish
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
     develop.projection?.value.copy(camera.projectionMatrix)
     develop.viewUp?.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse)
-    if (develop.lensRain) develop.lensRain.value = this.lensRain
+    if (develop.lensRain) develop.lensRain.value = this.lensRain * this.finish
     if (develop.lensTime) develop.lensTime.value = this.lensTime
     develop.cameraWorld?.value.copy(camera.matrixWorld)
     develop.sunDirection?.value.copy(this.air.sunDirection)

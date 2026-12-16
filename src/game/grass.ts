@@ -42,6 +42,8 @@ outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunli
 #include <opaque_fragment>`
 
 export const grassVertexHead = `uniform float windTime;
+uniform vec2 groveWind;
+uniform float fieldFrost;
 varying vec3 fieldGrassField;
 varying float fieldGrassVariation;
 varying vec3 fieldGrassNormal;
@@ -71,8 +73,10 @@ fieldGrassVariation = fract(sin(dot(instanceMatrix[0].xz, vec2(12.9898, 78.233))
 grassLush = clamp(grassPatch(root.xz * 0.29, vec2(0.0, 0.29)) * 0.6 + grassPatch(root.xz * 0.073 + vec2(13.7, 4.1), vec2(0.0, 0.073)) * 0.6 - 0.1, 0.0, 1.0);
 grassHeight = position.y * 2.0;
 transformed.y *= mix(${grassLook.rise.low.toFixed(2)}, ${grassLook.rise.high.toFixed(2)}, grassLush) * mix(0.82, 1.18, fract(fieldGrassVariation * 5.37));
+transformed.y*=1.0-fieldFrost*smoothstep(0.28,0.65,fieldGrassField.x+fieldGrassVariation*0.25)*0.93;
 float wind = sin(root.x * 0.3 + root.z * 0.15 + originPhase(0.15) + windTime * 1.8);
-transformed.xz += vec2(wind, wind * 0.6) * position.y * position.y * 0.18;
+float flutter=sin(root.z*1.43+originPhase(1.43)+windTime*3.7+fieldGrassVariation*4.0);
+transformed.xz += vec2(wind + flutter*0.36, wind * 0.6) * position.y * position.y * 0.15 * groveWind.y;
 float grassDistance = length((viewMatrix * vec4(root, 1.0)).xyz);
 transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);`
 }
@@ -113,9 +117,13 @@ export function grassTexture() {
   const blades = 116
   for (let blade = 0; blade < blades; blade++) {
     const stalk = blade >= blades - 9
-    const baseX = 256 + (rng() - 0.5) * 390
+    const baseX = 256 + (rng() + rng() - 1) * 220
     const tipX = clampPixel(baseX + (rng() - 0.5) * (stalk ? 70 : 190))
-    const tipY = stalk ? 14 + rng() * 120 : blade < 60 ? 270 + rng() * 200 : 60 + rng() * 300
+    const tipY = stalk
+      ? 14 + rng() * 120
+      : blade < 60
+        ? 270 + rng() * 200
+        : 60 + rng() * 300 + Math.abs(baseX - 256) * 0.53
     const width = stalk ? 1.6 : 1.4 + rng() * 3.2
     const controlX = baseX + (tipX - baseX) * (0.1 + rng() * 0.35)
     const controlY = 512 - (512 - tipY) * 0.6
@@ -161,10 +169,10 @@ function clampPixel(value: number) {
   return Math.max(24, Math.min(488, value))
 }
 
-export function grassGeometry() {
+export function grassGeometry(segments = 3) {
   const cards: THREE.PlaneGeometry[] = []
   for (let side = 0; side < 3; side++) {
-    const card = new THREE.PlaneGeometry(0.75, 0.5, 1, 3)
+    const card = new THREE.PlaneGeometry(0.75, 0.5, 1, segments)
     card.translate(0, 0.25, 0)
     card.rotateY((side * Math.PI) / 3)
     const positions = card.getAttribute('position')

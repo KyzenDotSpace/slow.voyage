@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { applyGlassFilm, type GrimeUniforms } from './grime'
 import type { Specimen } from './specimens'
 import { type TrimGrain, trimTextures } from './trim-textures'
 
@@ -7,13 +8,16 @@ export interface TrimFinish {
   grain: TrimGrain
 }
 
-const surface: Record<TrimGrain, { roughness: number; metalness: number; tile: number }> = {
-  leather: { roughness: 0.62, metalness: 0, tile: 0.14 },
-  suede: { roughness: 1, metalness: 0, tile: 0.09 },
-  carbon: { roughness: 0.28, metalness: 0.25, tile: 0.07 },
-  wood: { roughness: 0.22, metalness: 0, tile: 0.6 },
-  brushed: { roughness: 0.34, metalness: 0.85, tile: 0.35 },
-  plastic: { roughness: 0.82, metalness: 0, tile: 0.1 },
+const surface: Record<
+  TrimGrain,
+  { roughness: number; metalness: number; tile: number; relief: number }
+> = {
+  leather: { roughness: 0.55, metalness: 0, tile: 0.07, relief: 0.22 },
+  suede: { roughness: 1, metalness: 0, tile: 0.09, relief: 0.6 },
+  carbon: { roughness: 0.28, metalness: 0.25, tile: 0.07, relief: 0.6 },
+  wood: { roughness: 0.22, metalness: 0, tile: 0.6, relief: 0.6 },
+  brushed: { roughness: 0.34, metalness: 0.85, tile: 0.35, relief: 0.6 },
+  plastic: { roughness: 0.82, metalness: 0, tile: 0.1, relief: 0.6 },
 }
 
 export function trimMaterial(finish: TrimFinish, glow: number, side: THREE.Side = THREE.FrontSide) {
@@ -25,7 +29,7 @@ export function trimMaterial(finish: TrimFinish, glow: number, side: THREE.Side 
     metalness: look.metalness,
     map,
     normalMap: normal,
-    normalScale: new THREE.Vector2(0.6, 0.6),
+    normalScale: new THREE.Vector2(look.relief, look.relief),
     emissive: finish.color,
     emissiveMap: map,
     emissiveIntensity: glow * glowShare(finish.color),
@@ -86,7 +90,22 @@ export function stitchLine(
   return line
 }
 
-export function cockpitLooks() {
+export const cockpitGlass = { inset: 0.02, tint: '#9fb0b8', opacity: 0.05 } as const
+
+export function cockpitGlazing() {
+  const glazing = new THREE.MeshStandardMaterial({
+    color: cockpitGlass.tint,
+    transparent: true,
+    opacity: cockpitGlass.opacity,
+    roughness: 0.05,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+  glazing.userData.glass = true
+  return glazing
+}
+
+export function cockpitLooks(grime: GrimeUniforms) {
   const grains: TrimGrain[] = ['leather', 'suede', 'carbon', 'wood', 'brushed', 'plastic']
   const trims = grains.flatMap((grain) =>
     [THREE.FrontSide, THREE.DoubleSide].map((side) =>
@@ -97,13 +116,16 @@ export function cockpitLooks() {
   const plain = new THREE.MeshStandardMaterial()
   const lens = new THREE.MeshStandardMaterial({ transparent: true })
   const tint = new THREE.MeshStandardMaterial({ transparent: true, side: THREE.DoubleSide })
-  const materials = [...trims, thread, plain, lens, tint]
+  const glazing = cockpitGlazing()
+  applyGlassFilm(glazing, grime)
+  const materials = [...trims, thread, plain, lens, tint, glazing]
   return {
     specimens: (): Specimen[] => [
       ...[...trims, plain].map((material) => ({ material, shadowed: true })),
       { material: thread, instanced: true, shadowed: true },
       { material: lens },
       { material: tint },
+      { material: glazing },
     ],
     dispose: () => {
       for (const material of materials) material.dispose()

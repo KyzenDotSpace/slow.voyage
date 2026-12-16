@@ -259,7 +259,8 @@ const bluff = (relief: number, x: number, s: number, away: number, along: Along,
   if (standing <= 0) return relief
   const edge =
     along.edge + cliffs.knuckle * (terrainField(x * 4.7 + 610, s * 4.7 - 830, seed + 9311) / 60)
-  const climb = away - edge
+  const fractures = terrainField(x * 12.3 + s * 4.1, s * 17.6, seed + 8341)
+  const climb = away - edge - fractures * 0.042 * standing * share(away / 40)
   const floor = along.datum - fjordDatum + cliffs.meadow
   const lawn = standing * (1 - share((-climb - cliffs.lawn) / cliffs.lawnSoft))
   const ground = relief < floor ? relief + lawn * (floor - relief) : relief
@@ -278,7 +279,10 @@ const bluff = (relief: number, x: number, s: number, away: number, along: Along,
   const ramp = steep * (climb - start)
   const gentle = steep * fit(rock, toe, brow)
   const single = steps(gentle * (climb - start), rock, toe, brow, gentle)
-  const shelf = along.ledge * share((rock - cliffs.ledgeLeast) / cliffs.ledgeSoft)
+  const shelf =
+    along.ledge *
+    share((rock - cliffs.ledgeLeast) / cliffs.ledgeSoft) *
+    share(0.63 + fractures * 0.011)
   const tread = cliffs.ledge * shelf
   let risen = single
   if (shelf > 0) {

@@ -1,5 +1,30 @@
 import { expect, test } from 'bun:test'
-import { SkidMarks, trailLayout } from './tyre-trail'
+import { impression, SkidMarks, trailLayout } from './tyre-trail'
+
+test('rubber needs slip, but soft ground compacts under load', () => {
+  const wheel = { contact: true, slip: 0, load: 3700, locked: false, spinning: false, puddle: 0 }
+  expect(impression(wheel, 'asphalt', 22, false)).toBe(0)
+  for (const surface of ['snow', 'dirt', 'grass', 'mud', 'sand'] as const) {
+    const mark = impression(wheel, surface, 12, false)
+    expect(mark).toBeGreaterThan(0)
+    expect(impression({ ...wheel, load: 1500 }, surface, 12, false)).toBeLessThan(mark)
+    expect(impression({ ...wheel, contact: false }, surface, 12, false)).toBe(0)
+  }
+  wheel.locked = true
+  expect(impression(wheel, 'asphalt', 22, true)).toBeLessThan(
+    impression(wheel, 'asphalt', 22, false),
+  )
+  expect(impression({ ...wheel, puddle: 1 }, 'asphalt', 22, true)).toBe(0)
+})
+
+test('the print spans the fitted tire and follows the cross slope', () => {
+  const marks = new SkidMarks()
+  for (const z of [0, -1]) marks.trace(0, true, 0, 0, z, 0.27, 'mud', 0.25, 0.3, 0)
+  const position = marks.mesh.geometry.getAttribute('position')
+  expect(position.getX(1) - position.getX(0)).toBeCloseTo(0.27)
+  expect(position.getY(1) - position.getY(0)).toBeCloseTo(0.081)
+  marks.dispose()
+})
 
 test('skid marks join steady slides and break on gaps, lifts and jumps', () => {
   const marks = new SkidMarks()

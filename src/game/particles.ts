@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { pinToWorld } from './origin'
 
-export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4 } as const
+export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4, vapour: 5 } as const
 export type ParticleKind = (typeof particleKind)[keyof typeof particleKind]
 export type EffectsLevel = 'ultra' | 'high' | 'off'
 
@@ -45,9 +45,12 @@ void main() {
     return;
   }
   float kind = floor(shape.z);
+  bool vapour = kind == ${particleKind.vapour.toFixed(1)};
+  if (vapour) kind = ${particleKind.mist.toFixed(1)};
   float seed = fract(shape.z);
   bool streak = kind > 2.5;
   float drag = kind < 0.5 ? 1.4 : kind < 1.5 ? 1.3 : kind < 2.5 ? 4.5 : kind < 3.5 ? 0.9 : 0.35;
+  if (vapour) drag = 1.85;
   vec3 settle = streak ? vec3(0.0) : wind;
   float carried = (1.0 - exp(-drag * age)) / drag;
   vec3 place = start.xyz + settle * age + (motion.xyz - settle) * carried;
@@ -73,7 +76,7 @@ void main() {
       fade = 0.0;
     }
   } else {
-    float lift = kind < 0.5 ? 0.7 : kind < 1.5 ? 0.22 : 0.35;
+    float lift = vapour ? 0.16 : kind < 0.5 ? 0.7 : kind < 1.5 ? 0.22 : 0.35;
     place.y += lift * age;
   }
   vec4 centre = modelViewMatrix * vec4(place, 1.0);
@@ -107,7 +110,13 @@ void main() {
     radius = reach;
   } else {
     radius = shape.x * (0.45 + shape.y * (kind < 0.5 ? sqrt(spent) : 1.0 - exp(-age * 2.2)));
-    if (kind > 1.5) {
+    if (vapour) {
+      float turn = seed * 6.2832 + age * (seed - 0.5) * 2.2;
+      float c = cos(turn);
+      float s = sin(turn);
+      offset = mat2(c, s, -s, c) * corner * radius;
+      fine = 1.0 / (1.0 + age * 1.6);
+    } else if (kind > 1.5) {
       float smear = min(pace * 0.03 * exp(-age * 4.0), radius * 6.0);
       offset = aim * (corner.y * (radius + smear)) + vec2(aim.y, -aim.x) * (corner.x * radius);
       puffSmear = smear / (radius + smear);
@@ -143,12 +152,13 @@ void main() {
       ? smoothstep(0.0, 0.03, spent) * pow(1.0 - spent, 1.2)
       : kind < 3.5 ? (1.0 - spent) * (1.0 - spent) : (1.0 - spent);
   float near = streak ? 1.0 : kind > 1.5 ? smoothstep(0.6, 3.2, -centre.z) : smoothstep(0.4, 3.0, -centre.z - radius * 0.3);
+  if (vapour) near = smoothstep(0.22, 1.1, -centre.z - radius);
   puffTone = vec4(tone.rgb, tone.a * bloom * fade * near * fine);
   if (puffTone.a < 0.003) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  puffShape = vec4(corner, kind, seed + age * 0.05);
+  puffShape = vec4(corner, vapour ? ${particleKind.vapour.toFixed(1)} : kind, seed + age * 0.05);
   vec3 fromLamp = place - lampOrigin;
   float lampReach = length(fromLamp);
   float beam = smoothstep(0.8, 0.96, dot(fromLamp / max(lampReach, 0.001), lampAim));
@@ -183,6 +193,8 @@ varying float puffSmear;
 void main() {
   vec2 corner = puffShape.xy;
   float kind = puffShape.z;
+  bool vapour = kind == ${particleKind.vapour.toFixed(1)};
+  if (vapour) kind = ${particleKind.mist.toFixed(1)};
   vec3 color;
   float alpha;
   float glow = 0.0;
@@ -203,12 +215,13 @@ void main() {
     float spread = dot(corner, corner);
     if (spread > 1.0) discard;
     vec2 swirl = corner * 0.025 + vec2(puffShape.w * 1.7, puffShape.w * 0.9);
-    float grain = texture2D(noiseMap, kind > 1.5 ? vec2(corner.x * 0.11, corner.y * 0.012) + swirl.yx * 3.0 : swirl * 2.7 + 0.31).r;
+    float grain = texture2D(noiseMap, kind > 1.5 && !vapour ? vec2(corner.x * 0.11, corner.y * 0.012) + swirl.yx * 3.0 : swirl * 2.7 + 0.31).r;
     float billow = texture2D(noiseMap, swirl).r * 0.62 + grain * 0.38;
     float body = (1.0 - spread) * (0.2 + billow * 1.6);
     float dense = kind > 1.5
       ? (1.0 - spread) * (1.0 - spread) * mix(0.5 + billow, 0.35 + grain * grain * 1.9, puffSmear)
       : smoothstep(0.12 + 0.25 * puffSmear * step(0.5, kind), 0.85, body);
+    if (vapour) dense *= smoothstep(0.13, 0.68, billow);
     alpha = puffTone.a * dense * smoothstep(0.15 + 0.3 * fract(puffShape.w * 7.31), puffRest.y * (0.9 + 0.6 * fract(puffShape.w * 3.17)), puffWorld.y - puffRest.x);
     if (kind < 1.5 && puffWorld.y - puffRest.x < 5.0) {
       vec3 fromCar = puffWorld - carOrigin;

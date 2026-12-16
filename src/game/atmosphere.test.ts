@@ -118,7 +118,12 @@ test('weather changes visibility and direct light rather than only recoloring th
 })
 
 test('winter precipitation becomes snow and night preserves reduced exposure', () => {
-  const snow = atmosphereProfile({ ...stock, season: 'winter', weather: 'rain' })
+  const snow = atmosphereProfile({
+    ...defaults,
+    landscape: 'alpine',
+    season: 'winter',
+    weather: 'rain',
+  })
   expect(snow.snow).toBe(true)
   expect(snow.wet).toBe(false)
   expect(atmosphereProfile({ ...stock, daylight: 'night' }).exposure).toBeLessThan(
@@ -149,7 +154,8 @@ test('a storm is darker, wetter and foggier than rain', () => {
   expect(storm.wet).toBe(true)
   expect(storm.downpour).toBe(1)
   expect(rain.downpour).toBe(0)
-  expect(atmosphereProfile({ ...stock, weather: 'storm', season: 'winter' }).snow).toBe(true)
+  expect(atmosphereProfile({ ...defaults, weather: 'storm', season: 'winter' }).snow).toBe(true)
+  expect(atmosphereProfile({ ...stock, weather: 'storm', season: 'winter' }).wet).toBe(true)
 })
 
 test('the live sky passes through every phase and never jumps', () => {

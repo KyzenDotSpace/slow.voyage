@@ -15,10 +15,18 @@ import {
   washDirt,
 } from './dirt'
 import { engineSoundFor } from './engine-sound'
+import { ExhaustVapour, exhaustSeats, type Tip } from './exhaust'
 import { ExhaustCrackle } from './exhaust-crackle'
 import { exitsForward, frontierLayout, retireLine } from './frontier'
 import { type BayCar, liftGeometry, liftReach } from './garage-plan'
-import { type GarageJob, GarageSession, type GarageStatus, type SurfaceHit } from './garage-session'
+import { exhaustJoint } from './garage-rig'
+import {
+  exhaustLayout,
+  type GarageJob,
+  GarageSession,
+  type GarageStatus,
+  type SurfaceHit,
+} from './garage-session'
 import { GarageSites } from './garage-sites'
 import { type Garage, garageFrame, garageLayout, garageSpot, nearestGarage } from './garages'
 import {
@@ -165,6 +173,12 @@ export class Workshop {
   gate = new EntryGate()
   onCustomize?: (changes: Partial<Settings>) => void
   private flames = new THREE.Group()
+  private silencer = new THREE.Group()
+  private fittedCan: THREE.Group | null = null
+  private junctions: THREE.BufferGeometry[] = []
+  private suspensionTurn = new THREE.Quaternion()
+  outlets: Tip[] = []
+  vapour = new ExhaustVapour()
   private flameMaterial: THREE.MeshBasicMaterial
   private flameGeometry: THREE.PlaneGeometry
   private flameLife = 0
@@ -274,7 +288,14 @@ export class Workshop {
         if (style) styleSpin(copy, outward, style, finish)
         return holder
       },
-      exhaustFitted: (exhaust) => this.onCustomize?.({ exhaust }),
+      exhaustRemoved: () => {
+        this.fittedCan?.removeFromParent()
+        this.fittedCan = null
+      },
+      exhaustFitted: (exhaust) => {
+        this.connect()
+        this.onCustomize?.({ exhaust })
+      },
       hiss: (level, band) => this.audio.workshopHiss(level, band),
       ratchet: () => this.audio.ratchet(),
       blip: (strength) => {
@@ -288,7 +309,7 @@ export class Workshop {
         const holder = spin?.parent?.parent
         if (!spin || !rest || !holder) return target.set(0, 0, 0)
         target.set(rest.x, rest.radius - Math.min(liftGeometry.droop, this.session.lift), rest.z)
-        return holder.localToWorld(target)
+        return holder.localToWorld(target.applyQuaternion(this.suspensionTurn))
       },
       wheelSize: (index) => ({
         radius: this.rests[index]?.radius ?? this.tyre.radius,
@@ -301,9 +322,7 @@ export class Workshop {
           const target = targets[count] ?? new THREE.Vector3()
           targets[count++] = target.set(x, y, z).applyMatrix4(group.matrixWorld)
         }
-        if (this.flames.children.length)
-          for (const flame of this.flames.children)
-            place(flame.position.x, flame.position.y, flame.position.z)
+        if (this.outlets.length) for (const [x, y, z] of this.outlets) place(x, y, z)
         else
           for (const side of [-1, 1])
             place(side * this.bayCar.halfWidth * 0.55, 0.3, this.bayCar.rear)
@@ -351,7 +370,7 @@ export class Workshop {
     this.paintHold = 0
   }
   outfit(model: VehicleModel) {
-    applyGrime(model.body, this.grime)
+    applyGrime(model.body, this.grime, true)
     grimeVehicle(model.exterior ?? model.group, this.grime)
   }
   exhaustSpecimens(): Specimen[] {
@@ -363,7 +382,7 @@ export class Workshop {
   finish(model: VehicleModel, settings: Settings) {
     styleWheels(model, settings.vehicle, settings.wheelStyle, settings.rimFinish)
     this.outfit(model)
-    ;(model.exterior ?? model.group).traverse((part) => {
+    model.group.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return
       for (const look of Array.isArray(part.material) ? part.material : [part.material])
         if (look.userData.glass === true && look instanceof THREE.MeshStandardMaterial)
@@ -371,6 +390,7 @@ export class Workshop {
     })
   }
   dressed(model: VehicleModel) {
+    this.disconnect()
     const settings = this.settings()
     this.finish(model, settings)
     model.group.updateMatrixWorld(true)
@@ -420,11 +440,20 @@ export class Workshop {
       }
     })
     this.flames.removeFromParent()
+    this.vapour.reset()
+    this.outlets = exhaustSeats(
+      model,
+      settings,
+      inverse,
+      this.bayCar.rear,
+      body?.id,
+      tailpipes[settings.supercarModel],
+    )
     for (const flame of [...this.flames.children]) flame.removeFromParent()
     if (settings.vehicle === 'supercar')
-      for (const [x, y, z] of tailpipes[settings.supercarModel]) {
+      for (const [x, y, z] of this.outlets) {
         const flame = new THREE.Mesh(this.flameGeometry, this.flameMaterial)
-        flame.position.set(x, y, Math.min(z, bounds.isEmpty() ? z : bounds.max.z + 0.02))
+        flame.position.set(x, y, z)
         flame.renderOrder = 4
         this.flames.add(flame)
       }
@@ -551,7 +580,9 @@ export class Workshop {
     return entered
   }
   choose(job: GarageJob) {
-    return this.session.choose(job)
+    const accepted = this.session.choose(job)
+    if (accepted && job.kind === 'exhaust' && !this.silencer.parent) this.connect(0)
+    return accepted
   }
   leave() {
     const garage = this.session.garage
@@ -607,7 +638,14 @@ export class Workshop {
         : 0
     if (strength > 0) {
       this.audio.backfire(strength)
-      if (strength > 0.45 && this.flames.children.length) {
+      if (
+        strength > 0.78 &&
+        this.crackle.heat > 0.5 &&
+        settings.exhaust === 'sport' &&
+        this.flames.children.length
+      ) {
+        const bank = Math.floor(Math.random() * this.flames.children.length)
+        for (const [index, flame] of this.flames.children.entries()) flame.visible = index === bank
         this.flameLife = 0.035 + strength * 0.04
         this.flamePower = strength
       }
@@ -616,7 +654,7 @@ export class Workshop {
     const lit = this.flameLife > 0
     this.flames.visible = lit
     if (lit) {
-      this.flameMaterial.opacity = Math.min(1, this.flamePower * 1.2)
+      this.flameMaterial.opacity = Math.min(0.58, this.flamePower * 0.62)
       for (const flame of this.flames.children)
         flame.scale.set(
           0.8 + Math.random() * 0.4,
@@ -688,10 +726,65 @@ export class Workshop {
     car.group.updateMatrixWorld(true)
     return true
   }
+  private disconnect() {
+    this.silencer.removeFromParent()
+    this.silencer.clear()
+    this.fittedCan = null
+    for (const geometry of this.junctions) geometry.dispose()
+    this.junctions = []
+  }
+  private connect(index = 1) {
+    const part = this.session.props.parts[index]
+    if (!part || !this.bayCar.lifts) return
+    this.fittedCan?.removeFromParent()
+    const fitted = part.clone()
+    fitted.visible = true
+    fitted.position.set(0, this.bayCar.clearance, this.bayCar.rear - exhaustLayout.inset)
+    fitted.rotation.set(0, Math.PI, 0)
+    this.fittedCan = fitted
+    this.silencer.add(fitted)
+    if (this.silencer.parent) return
+    const steel = (geometry: THREE.BufferGeometry, point: THREE.Vector3) => {
+      this.junctions.push(geometry)
+      const pipe = new THREE.Mesh(geometry, this.session.props.steel)
+      pipe.castShadow = true
+      pipe.position.copy(point)
+      this.silencer.add(pipe)
+      return pipe
+    }
+    for (const side of [-1, 1]) {
+      const start = new THREE.Vector3(
+        side * exhaustJoint.side,
+        fitted.position.y + exhaustJoint.height,
+        fitted.position.z + exhaustJoint.depth,
+      )
+      const collar = steel(new THREE.CylinderGeometry(0.053, 0.053, 0.073, 20, 1, true), start)
+      collar.rotation.x = Math.PI / 2
+      const bracket = steel(new THREE.BoxGeometry(0.035, 0.145, 0.055), fitted.position)
+      bracket.position.x = side * exhaustJoint.strap
+      bracket.position.y += 0.114
+      const outlets = this.outlets.filter(([x]) => x * side >= 0)
+      for (const [x, y, z] of outlets.length ? outlets : this.outlets.slice(0, 1)) {
+        const end = new THREE.Vector3(x, y, z - 0.065).sub(start)
+        const path = new THREE.CubicBezierCurve3(
+          new THREE.Vector3(),
+          new THREE.Vector3(0, 0, 0.13),
+          end.clone().sub(new THREE.Vector3(0, 0, 0.17)),
+          end,
+        )
+        steel(new THREE.TubeGeometry(path, 14, exhaustJoint.radius, 12, false), start)
+      }
+    }
+    this.car().group.add(this.silencer)
+  }
   private pose(car: VehicleModel) {
     const { pose, lift, pitch, slope, lean } = this.session
     car.group.position.set(pose.x, pose.y + lift, pose.z - originAlong())
     car.group.rotation.set(pitch + slope, pose.yaw, lean, 'YXZ')
+    this.suspensionTurn
+      .copy(car.group.quaternion)
+      .invert()
+      .multiply(this.upright.setFromEuler(this.euler.set(slope, pose.yaw, 0, 'YXZ')))
     car.group.updateMatrixWorld(true)
   }
   private placeWheels(car: VehicleModel) {
@@ -714,8 +807,11 @@ export class Workshop {
         this.upright.setFromEuler(this.euler.set(0, place.yaw + site.rotation.y, place.tilt, 'YXZ'))
         pivot.quaternion.copy(holder.getWorldQuaternion(this.turn).invert().multiply(this.upright))
       } else {
-        pivot.position.set(rest.x, rest.radius - Math.min(liftGeometry.droop, session.lift), rest.z)
+        pivot.position
+          .set(rest.x, rest.radius - Math.min(liftGeometry.droop, session.lift), rest.z)
+          .applyQuaternion(this.suspensionTurn)
         pivot.rotation.set(0, rest.z < 0 ? session.steer : 0, 0)
+        pivot.quaternion.premultiply(this.suspensionTurn)
       }
     }
   }
@@ -746,6 +842,7 @@ export class Workshop {
   }
   dispose() {
     this.keep()
+    this.disconnect()
     this.session.dispose()
     this.sites.dispose()
     this.flames.removeFromParent()

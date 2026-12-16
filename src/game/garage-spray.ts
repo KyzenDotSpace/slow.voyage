@@ -126,9 +126,8 @@ export class GarageSpray {
       const index = this.next
       this.next = (this.next + 1) % this.count
       const at = index * 3
-      this.ages[index] = 0
+      this.ages[index] = -this.rng() * dt
       this.lives[index] = life * (0.85 + this.rng() * 0.3)
-      const start = this.rng() * 0.06
       const pace = reach * (0.82 + this.rng() * 0.36)
       const vx = (direction.x + (this.rng() - 0.5) * spread) * pace
       const vy = (direction.y + (this.rng() - 0.5) * spread) * pace
@@ -136,9 +135,9 @@ export class GarageSpray {
       this.velocities[at] = vx
       this.velocities[at + 1] = vy
       this.velocities[at + 2] = vz
-      this.positions[at] = from.x + vx * start * 0.2
-      this.positions[at + 1] = from.y + vy * start * 0.2
-      this.positions[at + 2] = from.z + vz * start * 0.2
+      this.positions[at] = from.x
+      this.positions[at + 1] = from.y
+      this.positions[at + 2] = from.z
     }
     this.live = Math.max(this.live, life * 1.2)
     this.points.visible = true
@@ -160,17 +159,19 @@ export class GarageSpray {
         shades[index * 4 + 3] = 0
         continue
       }
-      const share = age / life
+      const share = Math.max(0, age / life)
       shades[index * 4 + 3] = Math.min(1, share * 8) * (1 - share) ** 1.4
-      velocities[at] = (velocities[at] as number) * slow
-      velocities[at + 1] = (velocities[at + 1] as number) * slow - gravity * dt
-      velocities[at + 2] = (velocities[at + 2] as number) * slow
-      positions[at] = (positions[at] as number) + (velocities[at] as number) * dt
+      const step = Math.max(0, Math.min(age, dt))
+      const dragFactor = step === dt ? slow : Math.exp(-drag * step)
+      velocities[at] = (velocities[at] as number) * dragFactor
+      velocities[at + 1] = (velocities[at + 1] as number) * dragFactor - gravity * step
+      velocities[at + 2] = (velocities[at + 2] as number) * dragFactor
+      positions[at] = (positions[at] as number) + (velocities[at] as number) * step
       positions[at + 1] = Math.max(
         floor,
-        (positions[at + 1] as number) + (velocities[at + 1] as number) * dt,
+        (positions[at + 1] as number) + (velocities[at + 1] as number) * step,
       )
-      positions[at + 2] = (positions[at + 2] as number) + (velocities[at + 2] as number) * dt
+      positions[at + 2] = (positions[at + 2] as number) + (velocities[at + 2] as number) * step
     }
     this.points.geometry.getAttribute('position').needsUpdate = true
     this.points.geometry.getAttribute('color').needsUpdate = true

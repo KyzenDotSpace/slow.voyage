@@ -25,6 +25,20 @@ export const jungle: Scene = {
   coast: 'none',
   sand: false,
   shore: true,
+  ice: false,
+  seasons: {
+    winter: {
+      ground: { base: '#465e32', light: '#809949' },
+      field: {
+        dry: '#927e45',
+        dryness: 0.23,
+        shade: [0.66, 0.77, 0.58],
+        rock: '#555c50',
+        soil: '#574132',
+        gravel: '#776953',
+      },
+    },
+  },
   snowLine: null,
   treeLine: null,
   woodland: { threshold: -0.6, evergreen: 0.04, start: 16 },

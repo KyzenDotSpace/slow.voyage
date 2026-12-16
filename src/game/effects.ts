@@ -6,6 +6,7 @@ import { worldZ } from './origin'
 import { type EffectsLevel, Particles, particleKind } from './particles'
 import type { CarPhysics } from './physics'
 import { roadCoordinates, roadLayout } from './road'
+import { snowPack } from './snow'
 import type { WheelState } from './suspension'
 import type { Settings, World } from './world'
 
@@ -31,11 +32,14 @@ export const effectsLayout = {
   dustSunlit: 0.18,
   shroud: 0.15,
   waist: 0.85,
-  sprayStart: 7,
-  sprayFull: 30,
+  sprayStart: 5,
+  sprayFull: 24,
   dropStart: 10,
   dropFull: 22,
   frontSpray: 0.4,
+  wakeLife: 0.35,
+  wakeSize: 0.07,
+  wakeOpacity: 0.14,
   sparkScrape: 2,
   sparkHold: 0.35,
 } as const
@@ -115,8 +119,8 @@ export function wheelPlume(
     wheel.locked && speed > 4 ? 0.7 : 0,
   )
   if (spin > 0 && !ground.wet) {
-    out.kind = 'smoke'
-    out.strength = Math.min(1, spin)
+    out.kind = ground.snowy ? 'dust' : 'smoke'
+    out.strength = Math.min(1, spin) * (ground.snowy ? 0.24 : 0.65)
     return out
   }
   if (ground.wet) {
@@ -171,7 +175,7 @@ export class RoadEffects {
   }
 
   setScene(settings: Settings, wet: boolean) {
-    const winter = settings.season === 'winter'
+    const winter = snowPack(settings) > 0.15
     const landscape = landscapeProfiles[settings.landscape]
     this.wet = wet
     this.snowy = winter
@@ -360,12 +364,15 @@ export class RoadEffects {
         moveX * keep + rightX * fan + r1 * 1.6,
         (1.2 + Math.random() * 4.2) * throwing * (1 + water * 0.3),
         moveZ * keep + rightZ * fan + r2 * 1.6,
-        0.55 + Math.random() * 0.95,
-        (0.17 + water * 0.04) * Math.sqrt(fill),
-        3.6,
+        0.34 + pace * effectsLayout.wakeLife + Math.random() * (0.46 + water * 0.42),
+        (0.115 + pace * effectsLayout.wakeSize + water * 0.075) * Math.sqrt(fill),
+        2.4 + water,
         lift,
         tone,
-        Math.min(1, (0.45 + strength * 0.3) * fill),
+        Math.min(
+          1,
+          (0.28 + strength * 0.25 + pace * effectsLayout.wakeOpacity + water * 0.12) * fill,
+        ),
         seconds - lag,
       )
     }

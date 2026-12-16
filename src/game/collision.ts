@@ -29,7 +29,7 @@ export interface Obstacle {
 export const footprints: Record<Vehicle, Footprint> = {
   touring: { front: 2.12, rear: 2.01, halfWidth: 0.85 },
   roadster: { front: 2.12, rear: 2.03, halfWidth: 0.85 },
-  motorcycle: { front: 1.24, rear: 1.28, halfWidth: 0.38 },
+  motorcycle: { front: 1.04, rear: 1.12, halfWidth: 0.38 },
   bus: { front: 4.5, rear: 4.88, halfWidth: 1.18 },
   pickup: { front: 2.68, rear: 2.79, halfWidth: 1.04 },
   hatchback: { front: 1.89, rear: 1.85, halfWidth: 0.88 },

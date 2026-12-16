@@ -345,6 +345,14 @@ svg {
   align-items: center;
   gap: 9px;
 }
+.is-driving .top-actions .icon-button {
+  background: #101b24a6;
+  border-color: #ffffff38;
+  backdrop-filter: blur(8px);
+}
+.is-driving .top-actions .icon-button:hover {
+  background: #111b23e6;
+}
 .offline-status {
   font-size: 9px;
   display: flex;
@@ -452,7 +460,7 @@ svg {
   position: absolute;
   top: 24px;
   left: 34px;
-  width: 188px;
+  width: 166px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -462,14 +470,19 @@ svg {
   filter: drop-shadow(0 6px 18px #0f1a1440);
 }
 .minimap canvas {
-  width: 188px;
-  height: 188px;
+  width: 166px;
+  height: 166px;
+  filter: saturate(0.66) contrast(1.08);
   display: block;
 }
 .minimap-caption {
   display: flex;
   gap: 10px;
-  font-size: 9px;
+  font-size: 10px;
+  white-space: nowrap;
+  background: #101b249c;
+  border-radius: 5px;
+  padding: 5px 9px;
   letter-spacing: 1.2px;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 6px #0f1a1480;
@@ -477,6 +490,9 @@ svg {
 .minimap-caption > span:last-child {
   opacity: 0.72;
   text-transform: none;
+}
+.minimap-caption:empty {
+  display: none;
 }
 .road-finder {
   font-size: 9px;
@@ -563,9 +579,12 @@ svg {
 }
 .telemetry {
   position: absolute;
-  bottom: 85px;
-  left: 7%;
-  right: 7%;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  left: 4%;
+  right: 4%;
+  text-shadow:
+    0 1px 4px #080e15cf,
+    0 2px 14px #080e1599;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -764,9 +783,10 @@ svg {
   justify-content: flex-end;
 }
 .boost-indicator {
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 1.5px;
   color: #e2edc7;
+  text-shadow: 0 0 4px #0f1a14cc;
   visibility: hidden;
 }
 .boost-indicator[data-on="true"] {
@@ -777,7 +797,7 @@ svg {
   gap: 4px;
 }
 .aid-lamp {
-  font-size: 8px;
+  font-size: 9px;
   line-height: 1;
   letter-spacing: 1px;
   padding: 2px 3px;
@@ -791,7 +811,8 @@ svg {
 }
 .aid-lamp[data-state="off"] {
   color: #f2c14e;
-  background: transparent;
+  background: #0f1a1440;
+  text-shadow: 0 0 3px #0f1a14cc;
   border: 1px solid #f2c14e8c;
   box-shadow: none;
   padding: 1px 3px;
@@ -802,7 +823,7 @@ svg {
 }
 @keyframes aid-flash {
   50% {
-    opacity: 0.25;
+    opacity: 0.55;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -821,31 +842,33 @@ svg {
   text-align: right;
 }
 .speed-unit {
-  font-size: 9px;
-  color: #f4f5e5ba;
+  font-size: 11px;
+  color: #f4f5e5;
   letter-spacing: 0.7px;
+  text-shadow: 0 0 4px #0f1a14b3;
 }
-.gear-shift {
+.gear.gear-shift {
   color: #1c1a12;
   background: #f2c14e;
   border-color: #f2c14e;
 }
-.gear-limit {
+.gear.gear-limit {
   color: #fff;
   background: #d8402f;
   border-color: #d8402f;
 }
 .gear {
   padding: 0;
-  background: transparent;
   color: inherit;
   cursor: pointer;
   pointer-events: auto;
   font:
     400 12px "Manrope",
     sans-serif;
-  border: 1px solid #f0f4e95c;
+  border: 1px solid #f0f4e985;
   border-radius: 3px;
+  background: #0f1a1438;
+  text-shadow: 0 0 4px #0f1a14b3;
   width: 23px;
   height: 24px;
   display: flex;
@@ -883,9 +906,9 @@ svg {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #263a2b22;
-  border: 1px solid #ffffff36;
-  border-radius: 7px;
+  background: #101b249c;
+  border: 1px solid #ffffff26;
+  border-radius: 12px;
   padding: 6px 9px;
   backdrop-filter: blur(15px);
 }
@@ -961,6 +984,7 @@ kbd {
   font-size: 9px;
   letter-spacing: 0.7px;
   color: #f4f5e5d0;
+  text-shadow: 0 0 4px #0f1a14b3;
   white-space: nowrap;
 }
 .distance-value {
@@ -974,7 +998,8 @@ kbd {
 .distance > span:last-child {
   font-size: 9px;
   letter-spacing: 0.6px;
-  opacity: 0.65;
+  opacity: 0.78;
+  text-shadow: 0 0 4px #0f1a14b3;
 }
 .settings-panel {
   position: absolute;
@@ -1891,18 +1916,42 @@ input[type="range"] {
     bottom: calc(100px + env(safe-area-inset-bottom));
   }
 }
+@media (pointer: coarse) {
+  .auto-button kbd {
+    display: none;
+  }
+  .minimap-caption {
+    letter-spacing: 0.6px;
+    font-size: 9px;
+  }
+}
 @media (max-height: 520px) and (orientation: landscape) {
-  .drive:has(.cluster) .minimap {
+  .drive .minimap {
     top: 14px;
     left: 14px;
     width: 124px;
   }
-  .drive:has(.cluster) .minimap canvas {
+  .drive .minimap canvas {
     width: 124px;
     height: 124px;
   }
   .cluster {
     --dial: clamp(88px, min(calc((100dvh - 268px) * 1.06), calc(31.6vw - 150px)), 112px);
+  }
+  .speed-value {
+    font-size: 40px;
+  }
+}
+@media (min-width: 850px), (max-height: 520px) and (min-width: 740px) {
+  .drive:not([data-camera="bonnet"], [data-camera="cockpit"]) .drive-toolbar {
+    position: fixed;
+    top: calc(16px + env(safe-area-inset-top));
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 364px);
+    gap: 4px;
+    justify-content: center;
   }
 }
 
@@ -2113,6 +2162,16 @@ html:has(.drive[data-daylight="night"]) {
 .garage-prompt:hover {
   background: #26352cdd;
 }
+.is-driving:has(.garage-prompt) .toast,
+.is-driving.is-garage .toast {
+  top: auto;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  white-space: normal;
+  max-width: 85vw;
+}
+.is-driving:has(.garage-prompt) .toast {
+  bottom: calc(125px + env(safe-area-inset-bottom));
+}
 .is-garage .telemetry,
 .is-garage .touch-controls,
 .is-garage .minimap,
@@ -2295,7 +2354,17 @@ html:has(.drive[data-daylight="night"]) {
   color: #6f8a56;
 }
 .garage-panel.is-done .panel-heading h2 {
-  animation: appear 0.3s;
+  animation: garage-done-in 0.3s ease-out;
+}
+@keyframes garage-done-in {
+  from {
+    opacity: 0.55;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 .settings-panel.garage-panel.is-open {
   animation: garage-unfold 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);

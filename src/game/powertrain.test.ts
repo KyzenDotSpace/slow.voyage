@@ -127,6 +127,16 @@ describe('gearbox', () => {
     expect(gearbox.gear).toBe(1)
   })
 
+  test('lifting into a braking zone does not trigger a series of cruise upshifts', () => {
+    const box = new Gearbox(bikes.panigalev4.profile)
+    for (let v = 0; v <= 53; v += 0.1) box.update(v, 1, step)
+    const gear = box.gear
+    for (let i = 0; i < 120; i++) {
+      box.update(53 - i * step * 3, 0, step)
+      expect(box.gear).toBeLessThanOrEqual(gear)
+    }
+  })
+
   it.each([
     ...vehicles.map((vehicle) => [vehicle, engineProfiles[vehicle]] as const),
     ...Object.entries(supercarProfiles),

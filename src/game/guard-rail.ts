@@ -20,8 +20,8 @@ export const railProfile: readonly (readonly [height: number, offset: number])[]
 ]
 
 export const railLook = {
-  color: '#a2a6a8',
-  metalness: 0.86,
+  color: '#948d80',
+  metalness: 0.73,
   roughness: 0.58,
   reflection: 0.6,
   recessShade: 0.3,
@@ -82,6 +82,22 @@ export function guardRails(world: RailWorld, start: number, length: number) {
       const near = world.road(s)
       const far = world.road(s + span)
       parts.push(beam(near, s, far, s + span, offset, side, 0, 0, side < 0, start))
+      for (const y of [0.515, 0.695]) {
+        const point = roadPoint(near, s, offset + side * 0.001)
+        const head = new THREE.CylinderGeometry(0.016, 0.021, 0.013, 8)
+        head.rotateZ((side * Math.PI) / 2)
+        head.rotateY(near.yaw)
+        head.translate(point.x, near.y + y, start - point.s)
+        head.deleteAttribute('uv')
+        head.setAttribute(
+          'color',
+          new THREE.Float32BufferAttribute(
+            new Float32Array(head.getAttribute('position').count * 3).fill(0.76),
+            3,
+          ),
+        )
+        parts.push(head)
+      }
       for (const [open, anchor, along, reach] of [
         [!guardrailAt(world, s - span, side), near, s, -terminal.reach],
         [!guardrailAt(world, s + span, side), far, s + span, terminal.reach],

@@ -94,39 +94,12 @@ const massif = {
   over: 330,
   foot: 25,
   shoulder: 115,
-  ridge: 80,
-  horn: 240,
-  cell: 340,
-  spread: 0.7,
-  sharp: 2,
-  arete: 0.3,
-  rugged: 140,
+  ridge: 205,
+  rugged: 105,
   craggy: 90,
   rough: 150,
   jag: [260, 120],
 } as const
-
-function horns(x: number, s: number, seed: number) {
-  const u = x / massif.cell
-  const v = s / massif.cell
-  const column = Math.floor(u)
-  const row = Math.floor(v)
-  let top = 0
-  for (let across = -1; across <= 1; across++)
-    for (let along = -1; along <= 1; along++) {
-      const c = column + across
-      const r = row + along
-      const lift = latticeValue(c, r, seed + 31)
-      if (lift < -0.4) continue
-      const du = u - (c + 0.5 + latticeValue(c, r, seed + 41) * 0.3)
-      const dv = v - (r + 0.5 + latticeValue(c, r, seed + 53) * 0.3)
-      const turn = latticeValue(c, r, seed + 67) * Math.PI
-      const reach = massif.spread * (1 + massif.arete * Math.cos(3 * Math.atan2(dv, du) + turn))
-      const fall = 1 - Math.hypot(du, dv) / reach
-      if (fall > 0) top = Math.max(top, (0.6 + 0.4 * lift) * fall ** massif.sharp)
-    }
-  return top
-}
 
 export const alpine: Scene = {
   title: 'Alpine Pass',
@@ -319,18 +292,23 @@ export const alpine: Scene = {
     if (away === 0 || relief <= 0) return relief
     const lift = away * share((relief - massif.foot) / massif.shoulder)
     if (lift === 0) return relief
-    const range = share(wave(x, s, 900, seed + 311) * 0.9 + 0.4)
-    const ridge = 1 - Math.abs(wave(x, s, 420, seed + 733))
-    const coarse = (1 - Math.abs(wave(x, s, massif.jag[0], seed + 947))) ** 2.5
-    const fine = (1 - Math.abs(wave(x, s, massif.jag[1], seed + 829))) ** 2.5
+    const warp = wave(x, s, 387, seed + 231) * 102 + wave(x, s, 126, seed + 292) * 24
+    const strike = x * 0.84 + s * 0.54 + warp
+    const dip = s * 0.84 - x * 0.54 - warp * 0.43
+    const range = 0.38 + 0.62 * share(wave(strike, dip, 900, seed + 311) * 0.9 + 0.4)
+    const ridge = 1 - Math.abs(wave(strike * 0.61, dip, 420, seed + 733))
+    const coarse = (1 - Math.abs(wave(strike, dip * 1.55, massif.jag[0], seed + 947))) ** 2
+    const fine =
+      (1 - Math.abs(wave(strike + coarse * 31, dip * 1.64, massif.jag[1], seed + 829))) ** 2
+    const spur = wave(strike + dip * 0.28, dip * 1.75 + coarse * 19, 112, seed + 811)
+    const fluting = 1 - Math.sqrt((spur + 0.45 * fine - 0.15) ** 2 + 0.009)
     const rugged = share((relief - massif.craggy) / massif.rough) * massif.rugged
     return (
       relief +
       lift *
         range *
         (ridge * ridge * massif.ridge +
-          horns(x, s, seed) * massif.horn +
-          (coarse * 0.65 + fine * 0.35) * rugged)
+          (coarse * 0.56 + fine * 0.34 + (fluting * fluting - 0.22) * 0.32) * rugged)
     )
   },
   herds: { species: ['cow', 'cow', 'goat', 'cow', 'deer'], ceiling: 150 },

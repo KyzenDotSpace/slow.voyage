@@ -4,6 +4,8 @@ import { type BadgeSpec, createBadge } from './gauges'
 import { stitchLine, trimMaterial } from './trim'
 import { boxUv } from './trim-textures'
 
+export const steeringRatio = 13.2
+
 export type SpokeLayout = 'three' | 'two' | 'four' | 'sport'
 
 export interface WheelStyle {

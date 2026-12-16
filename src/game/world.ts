@@ -1,14 +1,15 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
 import type { EngineId } from './engine-catalog'
-import { roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
+import { drainage, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
 import { levelled } from './garages'
 import { groundSurface } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
 import { type BikeId, defaultBike } from './motorcycles'
 import { openSurface } from './open-grid'
-import { type RoadWidth, roadCoordinates, roadLayout, roadways } from './road'
+import { type RoadSample, type RoadWidth, roadCoordinates, roadLayout, roadways } from './road'
 import { potholeDepth, type RoadWear } from './road-condition'
+import { RoadFilm } from './road-film'
 import type { Exhaust, RimFinish, WheelStyle } from './styling'
 import type { SupercarModel } from './supercars'
 
@@ -80,6 +81,7 @@ export interface Settings {
   seed: number
   autodriveMode: Exclude<AssistanceMode, 'off'>
   cruiseSpeed: number
+  laneCruise: boolean
   onePedal: boolean
   antilock: boolean
   brakeDistribution: boolean
@@ -127,6 +129,7 @@ export const defaults: Settings = {
   seed: 42,
   autodriveMode: 'full',
   cruiseSpeed: 22,
+  laneCruise: false,
   onePedal: false,
   antilock: true,
   brakeDistribution: true,
@@ -148,6 +151,15 @@ export function shelved(height: number) {
   return above >= 1 ? height : fordDepth + fordShelf * Math.exp(above - 1)
 }
 export const coastBasin = { start: 700, fade: 600 }
+const erosion: Record<Landscape, number> = {
+  highlands: 72,
+  alpine: 116,
+  forest: 22,
+  desert: 0,
+  canyon: 0,
+  fjord: 68,
+  jungle: 28,
+}
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const damp = (a: number, b: number, rate: number, dt: number) =>
   a + (b - a) * (1 - Math.exp(-rate * dt))
@@ -169,7 +181,10 @@ export function random(seed: number) {
   }
 }
 export class World {
-  constructor(public settings: Settings) {}
+  film: RoadFilm
+  constructor(public settings: Settings) {
+    this.film = new RoadFilm(settings)
+  }
   get roadway() {
     return roadways[this.settings.roadWidth]
   }
@@ -216,8 +231,24 @@ export class World {
   natural(position: number, s: number) {
     return this.ground(position, s, false)
   }
-  private ground(position: number, s: number, padded: boolean) {
-    const center = this.road(s)
+  heightRow(s: number, center = this.road(s)) {
+    const seed = this.shapeSeed
+    const profile = landscapeProfiles[this.settings.landscape]
+    const row = {
+      center,
+      datum: terrainField(center.x, s, seed),
+      coast: roadCurve(s, 2600, seed + 1029).value,
+      easing: passEasing(s, profile.passSpacing, seed, smoothStep),
+    }
+    return (x: number) => this.ground(x, s, true, row)
+  }
+  private ground(
+    position: number,
+    s: number,
+    padded: boolean,
+    row?: { center: RoadSample; datum: number; coast: number; easing: number },
+  ) {
+    const center = row?.center ?? this.road(s)
     const x = position
     const offset = x - center.x
     const { halfWidth, widening } = this.roadway
@@ -230,8 +261,8 @@ export class World {
     if (distance <= halfWidth + roadLayout.verge) return level - roadLayout.surfaceRecess
     const profile = landscapeProfiles[this.settings.landscape]
     const seed = this.shapeSeed
-    const hills = terrainField(x, s, seed) - terrainField(center.x, s, seed)
-    const coastDirection = roadCurve(s, 2600, seed + 1029).value
+    const hills = terrainField(x, s, seed) - (row?.datum ?? terrainField(center.x, s, seed))
+    const coastDirection = row?.coast ?? roadCurve(s, 2600, seed + 1029).value
     const coastFactor =
       profile.coast === 'side'
         ? clamp(0.5 + coastDirection * Math.sign(d), 0, 1)
@@ -240,14 +271,18 @@ export class World {
           : 0
     const basin = 1 - smoothStep(clamp((distance - coastBasin.start) / coastBasin.fade, 0, 1))
     const coast = Math.min(110, Math.max(0, distance - halfWidth) * 0.26) * coastFactor * basin
-    const easing = passEasing(s, profile.passSpacing, seed, smoothStep)
+    const easing = row?.easing ?? passEasing(s, profile.passSpacing, seed, smoothStep)
     const shaped = terraced(hills * profile.relief * easing, profile.terrace, smoothStep) - coast
     const relief = profile.landform?.(shaped, x, s, d, seed) ?? shaped
     const cut = smoothStep(clamp((relief - 0.6) / 3, 0, 1))
     const blend = smoothStep(
       clamp((distance - halfWidth - roadLayout.verge) / (13.2 - cut * 6.5), 0, 1),
     )
-    const natural = shelved(level - roadLayout.surfaceRecess + blend * relief)
+    const exposed =
+      smoothStep(clamp((distance - 52) / 176, 0, 1)) * smoothStep(clamp((relief - 8) / 104, 0, 1))
+    const incision = exposed * erosion[this.settings.landscape]
+    const eroded = incision > 0 ? incision * (drainage(x, s, seed) - 0.42) : 0
+    const natural = shelved(level - roadLayout.surfaceRecess + blend * (relief + eroded))
     return padded ? levelled(this, x, s, distance, natural) : natural
   }
 

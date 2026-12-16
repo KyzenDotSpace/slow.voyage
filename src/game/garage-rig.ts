@@ -233,12 +233,14 @@ export class Hose {
     ]
     const f2 = f * f
     const f3 = f2 * f
-    return target
+    target
       .copy(a)
       .multiplyScalar(-0.5 * f3 + f2 - 0.5 * f)
       .addScaledVector(b, 1.5 * f3 - 2.5 * f2 + 1)
       .addScaledVector(c, -1.5 * f3 + 2 * f2 + 0.5 * f)
       .addScaledVector(d, 0.5 * f3 - 0.5 * f2)
+    target.y = Math.max(garageLayout.slab + hoseLayout.radius, target.y)
+    return target
   }
   run(from: THREE.Vector3, drop: THREE.Vector3, beside: THREE.Vector3, to: THREE.Vector3) {
     const { segments, sides, radius } = hoseLayout
@@ -286,9 +288,9 @@ export function shadeTexture() {
   const context = canvas.getContext('2d')
   if (context) {
     const fade = context.createRadialGradient(32, 32, 6, 32, 32, 32)
-    fade.addColorStop(0, 'rgba(255,255,255,1)')
-    fade.addColorStop(0.55, 'rgba(255,255,255,0.72)')
-    fade.addColorStop(1, 'rgba(255,255,255,0)')
+    fade.addColorStop(0, '#ffffff')
+    fade.addColorStop(0.55, '#aaaaaa')
+    fade.addColorStop(1, '#000000')
     context.fillStyle = fade
     context.fillRect(0, 0, 64, 64)
   }
@@ -301,18 +303,20 @@ export function puddleTexture() {
   canvas.width = canvas.height = 128
   const context = canvas.getContext('2d')
   if (context) {
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, 128, 128)
     let seed = 91
     const next = () => {
       seed = (seed * 16807) % 2147483647
       return seed / 2147483647
     }
     for (let blot = 0; blot < 46; blot++) {
-      const x = 64 + (next() - 0.5) * 78
-      const y = 64 + (next() - 0.5) * 96
-      const radius = 9 + next() * 20
+      const x = 64 + (next() - 0.5) * 96
+      const y = 64 + (next() - 0.5) * 94
+      const radius = Math.min(9 + next() * 20, x, y, 128 - x, 128 - y)
       const fade = context.createRadialGradient(x, y, 1, x, y, radius)
-      fade.addColorStop(0, 'rgba(255,255,255,0.55)')
-      fade.addColorStop(0.7, 'rgba(255,255,255,0.3)')
+      fade.addColorStop(0, 'rgba(255,255,255,0.85)')
+      fade.addColorStop(0.7, 'rgba(255,255,255,0.6)')
       fade.addColorStop(1, 'rgba(255,255,255,0)')
       context.fillStyle = fade
       context.fillRect(0, 0, 128, 128)
@@ -323,9 +327,19 @@ export function puddleTexture() {
 
 export const trayLayout = { long: 0.3, high: 0.035, wide: 0.2 } as const
 
-export const shadeLayout = { count: 9 } as const
+export const shadeLayout = { count: 17 } as const
 
-export const nutLayout = { perWheel: 5, wheels: 4, ring: 0.057, fall: 0.42, trays: 4 } as const
+export const nutLayout = {
+  perWheel: 5,
+  wheels: 4,
+  ring: 0.057,
+  fall: 0.42,
+  trays: 4,
+  palm: 0.075,
+  grasp: 0.07,
+  handoff: 0.12,
+} as const
+export const exhaustJoint = { side: 0.2, depth: 0.215, height: -0.02, radius: 0.043, strap: 0.166 }
 
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
 const placing = new THREE.Matrix4()
@@ -341,7 +355,7 @@ export class GarageProps {
   nuts: THREE.InstancedMesh
   trays: THREE.Mesh[] = []
   hubs: THREE.Mesh[] = []
-  private steel = new THREE.MeshStandardMaterial({
+  readonly steel = new THREE.MeshStandardMaterial({
     color: '#c9ced2',
     roughness: 0.28,
     metalness: 0.9,
@@ -386,13 +400,33 @@ export class GarageProps {
       can.rotation.z = Math.PI / 2
       part.add(can)
       for (const side of [-1, 1]) {
+        const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.109, 0.109, 0.028, 24), this.dark)
+        strap.rotation.z = Math.PI / 2
+        strap.position.x = side * exhaustJoint.strap
+        part.add(strap)
+        const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.023, 6), this.steel)
+        stud.position.set(side * exhaustJoint.strap, -0.11, 0)
+        part.add(stud)
+        const { side: offset, depth, height, radius } = exhaustJoint
+        const socket = new THREE.Group()
+        socket.name = 'outlet-socket'
+        socket.position.set(side * offset, height, -depth)
         const pipe = new THREE.Mesh(
-          new THREE.CylinderGeometry(fresh ? 0.05 : 0.036, fresh ? 0.045 : 0.036, 0.34, 14),
+          new THREE.CylinderGeometry(radius, radius, depth, 24, 1, true),
           skin,
         )
         pipe.rotation.x = Math.PI / 2
-        pipe.position.set(side * 0.2, -0.02, -0.2)
-        part.add(pipe)
+        pipe.position.z = depth / 2
+        const joint = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.005, 6, 24), skin)
+        const bore = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), this.rubber)
+        bore.rotation.y = Math.PI
+        bore.position.z = 0.022
+        socket.add(pipe, joint, bore)
+        part.add(socket)
+        const seam = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.005, 6, 28), skin)
+        seam.rotation.y = Math.PI / 2
+        seam.position.x = side * 0.243
+        part.add(seam)
       }
       const inlet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 10), skin)
       inlet.rotation.x = Math.PI / 2
@@ -541,6 +575,7 @@ export class GarageProps {
     const look = this.shadeLooks[index]
     if (!mesh || !look) return
     mesh.position.set(x, y + 0.008, z)
+    mesh.visible = strength > 0.001
     mesh.rotation.y = yaw
     mesh.scale.set(wide, 1, long)
     look.opacity = 0.5 * strength
@@ -618,7 +653,7 @@ export class GarageProps {
     this.falling.fill(-1)
     for (let slot = 0; slot < this.count; slot++) this.nuts.setMatrixAt(slot, hidden)
     this.nuts.instanceMatrix.needsUpdate = true
-    for (const tray of this.trays) tray.visible = false
+    for (const tray of this.trays) if (tray.parent === this.group) tray.visible = false
     for (const hub of this.hubs) hub.visible = false
     for (const hose of this.hoses) hose.hide()
     for (const jet of this.jets) jet.visible = false
