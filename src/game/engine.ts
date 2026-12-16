@@ -2132,7 +2132,8 @@ export class RoadEngine {
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel)
     const grime = this.workshop.grime
-    grime.rain.value = this.workshop.session.active ? 0 : this.rainfall
+    grime.rain.value =
+      this.workshop.session.active || this.settings.quality === 'low' ? 0 : this.rainfall
     grime.clock.value = (time / 1000) % (wiperLayout.period * 600)
     if (this.effects) {
       const light = this.effects.particles.light
