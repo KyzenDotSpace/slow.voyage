@@ -12,7 +12,7 @@ import {
 } from './gauges'
 import { batchUntexturedMeshes } from './mesh-batch'
 import { createSteeringWheel, steeringRatio } from './steering-wheel'
-import { stitchLine, trimMaterial } from './trim'
+import { cockpitGlass, cockpitGlazing, stitchLine, trimMaterial } from './trim'
 import { boxUv } from './trim-textures'
 
 type Point = readonly [number, number, number]
@@ -71,8 +71,6 @@ function sheet(rows: readonly (readonly Point[])[]) {
   geometry.computeVertexNormals()
   return geometry
 }
-
-export const cockpitGlass = { inset: 0.02, tint: '#9fb0b8', opacity: 0.05 } as const
 
 export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts: CockpitParts) {
   const group = new THREE.Group()
@@ -606,15 +604,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   )
   pane.setIndex([0, 2, 1, 0, 3, 2])
   pane.computeVertexNormals()
-  const glazing = new THREE.MeshStandardMaterial({
-    color: cockpitGlass.tint,
-    transparent: true,
-    opacity: cockpitGlass.opacity,
-    roughness: 0.05,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  })
-  glazing.userData.glass = true
+  const glazing = cockpitGlazing()
   materials.push(glazing)
   const screen = new THREE.Mesh(pane, glazing)
   screen.name = 'cockpit-windscreen'

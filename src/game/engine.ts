@@ -636,7 +636,7 @@ export class RoadEngine {
     )
     if (!this.limited || budget.software) {
       this.bikeLooks = bikeLooks(this.workshop.grime)
-      this.cockpitLooks = cockpitLooks()
+      this.cockpitLooks = cockpitLooks(this.workshop.grime)
     }
     this.keeper = new ProgramKeeper(this.renderer.properties)
     this.car = createVehicleModel(this.settings, budget.software)
