@@ -76,7 +76,7 @@ void main() {
       fade = 0.0;
     }
   } else {
-    float lift = kind < 0.5 ? 0.7 : kind < 1.5 ? 0.22 : 0.35;
+    float lift = vapour ? 0.16 : kind < 0.5 ? 0.7 : kind < 1.5 ? 0.22 : 0.35;
     place.y += lift * age;
   }
   vec4 centre = modelViewMatrix * vec4(place, 1.0);

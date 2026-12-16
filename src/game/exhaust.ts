@@ -168,7 +168,7 @@ export function condensation(temperature: number, heat: number, speed: number, l
   )
 }
 
-export const vapourPlume = { spread: 0.2, size: 0.038, growth: 7.5 } as const
+export const vapourPlume = { spread: 0.2, size: 0.038, growth: 7.5, exit: 2.6 } as const
 
 export class ExhaustVapour {
   private heat = 0
@@ -205,7 +205,7 @@ export class ExhaustVapour {
       const tip = tips[this.cursor++ % tips.length]
       if (!tip) continue
       const [x, y, z, pitch = 0] = tip
-      const velocity = (1.32 + revs * 2.3 + effort) * pulse
+      const velocity = (vapourPlume.exit + revs * 2.3 + effort) * pulse
       this.origin
         .set(x, y, z)
         .multiply(group.scale)
