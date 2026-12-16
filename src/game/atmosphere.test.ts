@@ -29,10 +29,10 @@ function keyToFill(settings: typeof defaults) {
   return key / (profile.fill * lightBalance.fillLevel)
 }
 
-test('clear midday ground takes several times more light from the sun than from the sky', () => {
+test('clear midday sun outweighs the sky about two to three times, so shadows stay open', () => {
   const ratio = keyToFill({ ...stock, daylight: 'day', weather: 'clear' })
-  expect(ratio).toBeGreaterThan(4)
-  expect(ratio).toBeLessThan(9)
+  expect(ratio).toBeGreaterThan(1.8)
+  expect(ratio).toBeLessThan(3.5)
 })
 
 test('cloud cover hands the lighting from the sun to the sky', () => {

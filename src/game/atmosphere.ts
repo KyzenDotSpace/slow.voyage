@@ -48,11 +48,11 @@ const sunHeights: Record<DayPhase, number> = {
   night: 80,
 }
 const clearSunlight: Record<DayPhase, number> = {
-  dawn: 2.6,
-  day: 3.9,
-  sunset: 3.3,
+  dawn: 2.4,
+  day: 3.4,
+  sunset: 3,
   dusk: 0.6,
-  night: 1.4,
+  night: 0.9,
 }
 export const daylight = { sun: clearSunlight.day, sky: 2.6 }
 export const lightBalance = {
@@ -60,15 +60,17 @@ export const lightBalance = {
   fillLevel: 0.6,
   fillWhitening: 0.25,
   bounce: 0.5,
-  environment: 0.07,
+  environment: 0.16,
 }
 const clearFill: Record<DayPhase, number> = {
-  dawn: 0.26,
-  day: 0.2,
-  sunset: 0.26,
+  dawn: 0.42,
+  day: 0.44,
+  sunset: 0.4,
   dusk: 0.6,
   night: 0.28,
 }
+export const nightAir = { ambient: 0.42 }
+export const veiledSun = { overcast: 0.34, rain: 0.2, storm: 0.09, fog: 0.1 }
 const exposures: Record<DayPhase, number> = {
   dawn: 1.05,
   day: 1,
@@ -106,7 +108,13 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
   const covered = weather !== 'clear'
   const dim = dimming[phase]
   const shaded = (color: string, dark: string) => mixColor(color, dark, dim)
-  const coveredLight = storm ? 0.15 : weather === 'fog' ? 0.12 : raining ? 0.25 : 0.4
+  const coveredLight = storm
+    ? veiledSun.storm
+    : weather === 'fog'
+      ? veiledSun.fog
+      : raining
+        ? veiledSun.rain
+        : veiledSun.overcast
   const coveredFill = storm ? 0.5 : raining || weather === 'fog' ? 0.8 : 0.95
   const twilight = phase === 'dawn' ? 0.8 : phase === 'dusk' ? 0.35 : 1
   const sky = covered
@@ -119,7 +127,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
       )
     : clearHorizons[phase]
   const ambient = night
-    ? 0.8
+    ? nightAir.ambient
     : (covered ? 2.2 : daylight.sky) * (phase === 'dawn' ? 0.86 : phase === 'dusk' ? 0.5 : 1)
   return {
     sunHeight: sunHeights[phase],
@@ -216,6 +224,26 @@ export function fillColor(target: THREE.Color, shown: string) {
   const level = 0.2126 * target.r + 0.7152 * target.g + 0.0722 * target.b
   target.multiplyScalar(lightBalance.fillLevel / Math.max(level, 1e-4))
   return target.lerp(scratch.setScalar(lightBalance.fillLevel), lightBalance.fillWhitening)
+}
+
+export const groundBounce = { asphalt: '#6d6c68', winter: '#c8d1cc', field: '#556c3c' }
+
+export function fieldBounce(settings: Pick<Settings, 'season' | 'landscape'>) {
+  return settings.season === 'winter'
+    ? groundBounce.winter
+    : (landscapeProfiles[settings.landscape].reflection ?? groundBounce.field)
+}
+
+export function bounceTint(
+  target: THREE.Color,
+  field: THREE.Color,
+  roadShare: number,
+  level: number,
+) {
+  return target
+    .copy(field)
+    .lerp(scratchTarget.set(groundBounce.asphalt), Math.min(1, Math.max(0, roadShare)))
+    .multiplyScalar(level)
 }
 
 export function sunElevation(height: number) {
@@ -334,10 +362,7 @@ export class Atmosphere {
     this.width = coarse ? reflectionSize.coarse : reflectionSize.full
   }
   setAppearance(settings: Settings, profile: AtmosphereProfile) {
-    const groundColor =
-      settings.season === 'winter'
-        ? '#c8d1cc'
-        : (landscapeProfiles[settings.landscape].reflection ?? '#556c3c')
+    const groundColor = fieldBounce(settings)
     const key = `${profile.sky}/${profile.horizon}/${profile.sun}/${profile.sunlight}/${profile.ambient}/${groundColor}/${profile.sunHeight}`
     if (key === this.key && this.reflection) return this.reflection.texture
     if (this.coarse && this.reflection) {

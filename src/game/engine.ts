@@ -3,7 +3,9 @@ import {
   Atmosphere,
   atmosphereProfile,
   bounceLevel,
+  bounceTint,
   daylight,
+  fieldBounce,
   fillColor,
   lightBalance,
   scatterAir,
@@ -19,7 +21,15 @@ import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { CinematicPipeline } from './cinema'
 import { coachworkFor, dressVehicle } from './coachwork'
-import { contactPatch, contactShade, layShade, restingShade } from './contact-shadow'
+import {
+  contactPatch,
+  contactShade,
+  contactShadow,
+  layShade,
+  restingShade,
+  tyreShade,
+  tyreShadow,
+} from './contact-shadow'
 import {
   automaticTarget,
   mergeManualInput,
@@ -67,9 +77,9 @@ import {
 import { wiperLayout } from './grime'
 import { railLook } from './guard-rail'
 import { HoodGauge } from './hood'
-import { beamHaze, Lamps } from './lamps'
+import { beamGloom, beamHaze, headBeam, headlightCookie, Lamps, lampDemand } from './lamps'
 import { type LandmarkKind, landmarkLayout, landmarksBetween } from './landmarks'
-import { fieldTone, landscapeProfiles } from './landscapes'
+import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
 import { Minimap, mapReach, roadGuide } from './minimap'
 import {
@@ -123,38 +133,6 @@ import {
 const paintBudget = 30
 const retireDelay = 90
 
-function contactShadow() {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
-  const context = canvas.getContext('2d')
-  if (context) {
-    const fade = context.createRadialGradient(32, 32, 6, 32, 32, 32)
-    fade.addColorStop(0, 'rgba(0, 0, 0, 1)')
-    fade.addColorStop(0.55, 'rgba(0, 0, 0, 0.62)')
-    fade.addColorStop(1, 'rgba(0, 0, 0, 0)')
-    context.fillStyle = fade
-    context.fillRect(0, 0, 64, 64)
-  }
-  const geometry = new THREE.PlaneGeometry(1, 1, contactShade.columns, contactShade.rows)
-  geometry.rotateX(-Math.PI / 2)
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(canvas),
-      color: '#000000',
-      transparent: true,
-      opacity: contactShade.opacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      fog: false,
-    }),
-  )
-  mesh.renderOrder = 1
-  mesh.frustumCulled = false
-  return mesh
-}
 export const garageFraming = {
   narrow: 640,
   side: 190,
@@ -208,11 +186,10 @@ export class RoadEngine {
   cast: Cast | null = null
   contact = contactShadow()
   seated = new SeatedDriver()
-  wheelShade = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    this.contact.material.clone(),
-    4,
-  )
+  wheelShade = tyreShadow(4)
+  groundShare = 1
+  groundField = new THREE.Color()
+  groundLevel = 1
   wheelMatrix = new THREE.Matrix4()
   effects: RoadEffects | null = null
   lamps: Lamps
@@ -651,9 +628,6 @@ export class RoadEngine {
     if (budget.software || !dressVehicle(this.car, this.settings, dressed, this.bodyMissing))
       this.workshop.dressed(this.car)
     tintPaint(this.car.body.color, this.settings.color)
-    this.wheelShade.material.opacity = 0.84
-    this.wheelShade.frustumCulled = false
-    this.wheelShade.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.contact.add(this.wheelShade)
     this.scene.add(this.car.group, this.contact, this.bayFill)
     this.canvas.dataset.vehicleShown = this.settings.vehicle
@@ -1361,13 +1335,32 @@ export class RoadEngine {
     if (!this.headlights.length)
       this.headlights = Array.from(
         { length: 2 },
-        () => new THREE.SpotLight('#fff3df', 40, 120, 0.34, 0.95, 1.2),
+        () =>
+          new THREE.SpotLight(
+            '#fff3df',
+            0,
+            headBeam.reach,
+            headBeam.angle,
+            headBeam.penumbra,
+            headBeam.decay,
+          ),
       )
+    const kerb = this.settings.rightHandDrive ? -1 : 1
+    if (this.headlights[0]?.map?.userData.kerb !== kerb) {
+      const cookie = headlightCookie(kerb)
+      cookie.userData.kerb = kerb
+      this.headlights[0]?.map?.dispose()
+      for (const light of this.headlights) light.map = cookie
+    }
     for (const [index, light] of this.headlights.entries()) {
       const position = this.car.headlightPositions[index] ??
         this.car.headlightPositions[0] ?? [0, 0, 0]
       light.position.set(...position)
-      light.target.position.set(position[0] * 1.3, -0.9, position[2] - 34)
+      light.target.position.set(
+        position[0] * headBeam.toeOut,
+        position[1],
+        position[2] - headBeam.aim,
+      )
       this.car.group.add(light, light.target)
     }
     const nose = this.car.headlightPositions[0] ?? [0, 0.6, -2]
@@ -1430,7 +1423,9 @@ export class RoadEngine {
         .multiplyScalar(1.5)
         .addScalar(0.06)
     }
-    this.beamHaze = beamHaze(profile.fog, profile.wet || profile.snow, night)
+    this.beamHaze =
+      beamHaze(profile.fog, profile.wet || profile.snow, night) *
+      beamGloom(profile.sunlight, profile.ambient, night)
     this.terrain.setNight(night)
     this.minimap.dim = clamp(0.3 + (profile.ambient / 2.6) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
@@ -1456,13 +1451,9 @@ export class RoadEngine {
     skyline.ground.value.set('#3b4034').multiplyScalar(glow)
     skyline.cloud.value.set(profile.cloudColor).multiplyScalar(glow)
     skyline.clouds.value = profile.clouds
-    this.ambient.groundColor
-      .set(
-        this.settings.season === 'winter'
-          ? '#c8d1cc'
-          : (landscapeProfiles[this.settings.landscape].reflection ?? '#556c3c'),
-      )
-      .multiplyScalar(bounceLevel(profile))
+    this.groundField.set(fieldBounce(this.settings))
+    this.groundLevel = bounceLevel(profile)
+    bounceTint(this.ambient.groundColor, this.groundField, this.groundShare, this.groundLevel)
     this.renderer.toneMappingExposure = profile.exposure
     const snow = snowPack(this.settings)
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
@@ -1479,14 +1470,10 @@ export class RoadEngine {
     this.terrain.roadMaterial.color.set(profile.wet ? '#a9b1b6' : '#cbc9c4')
     this.terrain.roadMaterial.envMapIntensity = (profile.wet ? 0.8 : 0.2) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
-    this.lampLevel =
-      night || profile.wet || profile.snow || this.settings.weather === 'fog'
-        ? night
-          ? 1
-          : clamp(1 - profile.sunlight * 1.2 - profile.ambient * 0.25, 0.08, 1)
-        : 0
+    this.lampLevel = lampDemand(profile, this.settings.weather)
     for (const [index, light] of this.headlights.entries())
-      light.intensity = index < this.car.headlightPositions.length ? 150 * this.lampLevel : 0
+      light.intensity =
+        index < this.car.headlightPositions.length ? headBeam.intensity * this.lampLevel : 0
   }
   advanceSky(dt: number) {
     this.dayClock += dt
@@ -1910,6 +1897,14 @@ export class RoadEngine {
     this.trailTyres(dt, time / 1000)
     const footprint = bodyFootprint(this.settings)
     const grounded = p.suspension.wheels.filter((wheel) => wheel.contact).length
+    const paved = p.suspension.wheels.filter((wheel) => wheel.onRoad).length
+    this.groundShare = damp(
+      this.groundShare,
+      paved / Math.max(1, p.suspension.wheels.length),
+      2,
+      dt,
+    )
+    bounceTint(this.ambient.groundColor, this.groundField, this.groundShare, this.groundLevel)
     const outline = this.contact.geometry.getAttribute('position')
     const patch = contactPatch(this.world, p, footprint, outline.array as Float32Array)
     this.contact.position.z = -p.s
@@ -1929,8 +1924,8 @@ export class RoadEngine {
           slopeS: wheel.slopeS,
           yaw: p.yaw + wheel.steering,
         },
-        width * 2.35,
-        radius * 1.85,
+        width * tyreShade.width,
+        radius * tyreShade.length,
         p.s,
       )
       this.wheelShade.setMatrixAt(count++, this.wheelMatrix)
@@ -1989,7 +1984,7 @@ export class RoadEngine {
       input,
       this.started && !this.paused && !this.photo && !garaged,
     )
-    const beams = (this.headlights[0]?.intensity ?? 0) / 210
+    const beams = (this.headlights[0]?.intensity ?? 0) / (headBeam.intensity * 1.4)
     this.spill.intensity = beams * 2.4
     for (const light of this.tailGlow) light.intensity = beams * (braking ? 1.55 : 0.36)
     this.lightBay(garaged ? this.workshop.session.light : 0)
