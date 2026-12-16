@@ -169,10 +169,10 @@ function clampPixel(value: number) {
   return Math.max(24, Math.min(488, value))
 }
 
-export function grassGeometry() {
+export function grassGeometry(segments = 3) {
   const cards: THREE.PlaneGeometry[] = []
   for (let side = 0; side < 3; side++) {
-    const card = new THREE.PlaneGeometry(0.75, 0.5, 1, 3)
+    const card = new THREE.PlaneGeometry(0.75, 0.5, 1, segments)
     card.translate(0, 0.25, 0)
     card.rotateY((side * Math.PI) / 3)
     const positions = card.getAttribute('position')
