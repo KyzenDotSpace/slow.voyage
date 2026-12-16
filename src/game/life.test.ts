@@ -74,6 +74,28 @@ test('walkers step further from the road as a car draws near', () => {
   expect(offset(passing)).toBeGreaterThan(offset(away) + 1)
 })
 
+test('walkers in a group drift apart and together and keep their pace honest', () => {
+  const world = new World({ ...defaults })
+  const plan = plans(world, 'lively').find(
+    (candidate) => candidate.walkers && candidate.members.length > 1,
+  )
+  const [first, second] = plan?.members ?? []
+  if (!plan || !first || !second) throw new Error('No walking group was planned')
+  const far = { x: world.road(0).x + 900, s: -900 }
+  const gaps: number[] = []
+  const tick = 0.05
+  for (let time = 0; time < 40; time += 0.5) {
+    const a = placeMember(world, plan, first, time, far)
+    const b = placeMember(world, plan, second, time, far)
+    gaps.push(Math.hypot(a.x - b.x, a.s - b.s))
+    const later = placeMember(world, plan, first, time + tick, far)
+    const covered = Math.hypot(later.x - a.x, later.s - a.s) / tick
+    if (stroll(time * first.pace + first.phase - first.along).headOut === 0)
+      expect(Math.abs(covered - a.pace)).toBeLessThan(0.2)
+  }
+  expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.3)
+})
+
 const roamers = Array.from({ length: 60 }, (_, index) => ({
   phase: (index * 7.31) % 100,
   roam: 1.5 + ((index * 0.37) % 1) * 2.5,

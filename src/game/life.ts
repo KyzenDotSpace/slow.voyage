@@ -72,6 +72,8 @@ const herdSize: Record<Species, [fewest: number, most: number]> = {
   elephant: [2, 4],
 }
 
+export const walkerDrift = { surge: 0.45, surgeRate: 0.23, weave: 0.16, weaveRate: 0.31 } as const
+
 interface Member {
   kind: Creature
   along: number
@@ -82,6 +84,7 @@ interface Member {
   scale: number
   roam: number
   grazer: number
+  gait: number
   tints: [THREE.Color, THREE.Color, THREE.Color]
 }
 
@@ -264,14 +267,15 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
         const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)] as T
         members.push({
           kind: 'person',
-          along: Math.floor(index / 3) * 1.15 + (index % 3) * (0.2 + rng() * 0.4),
-          across: verge + (index % 3) * 0.72,
+          along: Math.floor(index / 3) * (0.9 + rng() * 0.9) + (index % 3) * (0.2 + rng() * 0.6),
+          across: verge + (index % 3) * (0.6 + rng() * 0.3),
           pace,
           phase,
           heading,
           scale: 0.92 + rng() * 0.14,
           roam: 0,
           grazer: 0,
+          gait: rng() * Math.PI * 2,
           tints: [
             new THREE.Color(pick(outfits.shirts)),
             new THREE.Color(pick(outfits.trousers)),
@@ -327,6 +331,7 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
           scale: 0.88 + rng() * 0.22,
           roam: 1.5 + rng() * 2.5,
           grazer: kind === 'elephant' ? 0.12 : rng() < 0.78 ? 1 : 0.15,
+          gait: 0,
           tints: [new THREE.Color(coat), new THREE.Color(patch), new THREE.Color(coat)],
         })
       }
@@ -483,11 +488,17 @@ export function placeMember(
   solids: ((s: number, x: number) => Iterable<Trunk>) | null = null,
 ): Placed {
   if (member.kind === 'person') {
-    const travelled = time * member.pace + member.phase
+    const surgeAt = time * walkerDrift.surgeRate + member.gait
+    const surge = Math.sin(surgeAt) * walkerDrift.surge
+    const pace = member.pace + Math.cos(surgeAt) * walkerDrift.surge * walkerDrift.surgeRate
+    const travelled = time * member.pace + member.phase + surge
     const walk = stroll(travelled - member.along)
     const s = plan.base + 8 + walk.along
     const road = world.road(s)
-    const out = member.across + walk.out
+    const out =
+      member.across +
+      walk.out +
+      Math.sin(time * walkerDrift.weaveRate + member.gait * 1.7) * walkerDrift.weave
     const centre = roadPoint(road, s, plan.side * out)
     const near = Math.hypot(centre.x - car.x, centre.s - car.s)
     const aside = ease(1 - near / lifeLayout.aside) * 1.3
@@ -519,7 +530,7 @@ export function placeMember(
       mood: 0,
       tip: 0,
       age: 0,
-      pace: member.pace,
+      pace,
       member,
     }
   }
