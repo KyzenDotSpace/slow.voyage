@@ -71,6 +71,7 @@ export function bikeLooks(grime: GrimeUniforms) {
 export const bikeLamps = { head: 0.35, night: 2.6, tail: 0.3, tailNight: 0.9, brake: 3.2 }
 
 export const riderHelmet = { scale: 0.82 } as const
+export const riderPose = { hang: 0.26, look: 1, lookLimit: 0.5, lookRate: 4 } as const
 
 function helmetShell(part: THREE.Mesh) {
   return !Array.isArray(part.material) && /helmet|trim_black/.test(part.material.name)
@@ -104,6 +105,7 @@ export class MotorcycleModel {
   private riderVisible = true
   private riderLoad = new THREE.Vector2()
   private helmet = new THREE.Group()
+  private riderLook = 0
   private neck = new THREE.Vector3()
   loaded: Promise<boolean>
   private owned = new Set<THREE.Material>()
@@ -371,7 +373,13 @@ transformed.y-=abs(riderLoad.y)*torso*grip*0.52;`,
     const steering = wheels.find((wheel) => wheel.front)?.steering ?? 0
     const bank = this.group.rotation.z
     const tuck = THREE.MathUtils.smoothstep(Math.abs(speed), 9, 46)
-    this.riderLoad.x = THREE.MathUtils.damp(this.riderLoad.x, -bank * 0.19, 6, dt)
+    this.riderLoad.x = THREE.MathUtils.damp(this.riderLoad.x, -bank * riderPose.hang, 6, dt)
+    this.riderLook = THREE.MathUtils.damp(
+      this.riderLook,
+      THREE.MathUtils.clamp(bank * riderPose.look, -riderPose.lookLimit, riderPose.lookLimit),
+      riderPose.lookRate,
+      dt,
+    )
     this.riderLoad.y = THREE.MathUtils.damp(
       this.riderLoad.y,
       -tuck * 0.15 + (braking ? 0.065 : 0),
@@ -382,7 +390,7 @@ transformed.y-=abs(riderLoad.y)*torso*grip*0.52;`,
     this.helmet.position.x += this.riderLoad.x
     this.helmet.position.y -= Math.abs(this.riderLoad.y) * 0.52
     this.helmet.position.z += this.riderLoad.y
-    this.helmet.rotation.set(this.riderLoad.y * 0.38, bank * 0.38, -bank * 0.64, 'ZXY')
+    this.helmet.rotation.set(this.riderLoad.y * 0.38, this.riderLook, -bank * 0.64, 'ZXY')
     this.bonnet.update({ speed, rpm, gear, steering, night })
     for (let i = 0; i < wheels.length; i++) {
       const state = wheels[i],
