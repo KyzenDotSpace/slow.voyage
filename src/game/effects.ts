@@ -37,6 +37,9 @@ export const effectsLayout = {
   dropStart: 10,
   dropFull: 22,
   frontSpray: 0.4,
+  wakeLife: 0.35,
+  wakeSize: 0.07,
+  wakeOpacity: 0.14,
   sparkScrape: 2,
   sparkHold: 0.35,
 } as const
@@ -361,12 +364,15 @@ export class RoadEffects {
         moveX * keep + rightX * fan + r1 * 1.6,
         (1.2 + Math.random() * 4.2) * throwing * (1 + water * 0.3),
         moveZ * keep + rightZ * fan + r2 * 1.6,
-        0.34 + Math.random() * (0.46 + water * 0.42),
-        (0.115 + water * 0.075) * Math.sqrt(fill),
+        0.34 + pace * effectsLayout.wakeLife + Math.random() * (0.46 + water * 0.42),
+        (0.115 + pace * effectsLayout.wakeSize + water * 0.075) * Math.sqrt(fill),
         2.4 + water,
         lift,
         tone,
-        Math.min(1, (0.28 + strength * 0.25 + water * 0.12) * fill),
+        Math.min(
+          1,
+          (0.28 + strength * 0.25 + pace * effectsLayout.wakeOpacity + water * 0.12) * fill,
+        ),
         seconds - lag,
       )
     }
