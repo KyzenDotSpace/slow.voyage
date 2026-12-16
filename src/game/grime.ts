@@ -153,6 +153,15 @@ export function dustSeat(point: SeatPoint, top: number, dust = 0) {
 }
 
 export const grimeBounds = { reach: 50 } as const
+export const wiperLayout = {
+  period: 1.3,
+  rest: 0.05,
+  reach: 1.78,
+  cover: 0.55,
+  fine: 52,
+  coarse: 27,
+  drizzle: 0.6,
+} as const
 
 export class GrimeUniforms {
   layers = { value: new THREE.Vector4() }
@@ -173,6 +182,8 @@ export class GrimeUniforms {
     this.rise.value.set(sill, Math.min(grimeReach.tallest, Math.max(grimeReach.shortest, band)))
   }
   wet = { value: 0 }
+  rain = { value: 0 }
+  clock = { value: 0 }
   paintNext = { value: new THREE.Color() }
   cover = new Coverage()
   coverMap = { value: this.cover.texture }
@@ -193,6 +204,8 @@ export class GrimeUniforms {
     .keep(this.screen, 'value', -grimeBounds.reach, grimeBounds.reach)
     .keep(this.screenHalf, 'value', 0, grimeBounds.reach)
     .keep(this.wet, 'value', 0, 1)
+    .keep(this.rain, 'value', 0, 1)
+    .keep(this.clock, 'value', 0, wiperLayout.period * 600)
     .keep(this.paintNext, 'value', 0, 1)
     .keep(this.slide, 'value', 0, 1)
     .keep(this.scrub, 'value', 0, 1)
@@ -265,6 +278,20 @@ uniform float grimeScrub;
 const glassCommon = `${grimeShared}
 uniform vec4 grimeScreen;
 uniform float grimeScreenHalf;
+uniform float grimeRain;
+uniform float grimeClock;
+float grimeBead(vec2 face, float scale, float salt, float fill, out float shine) {
+  vec2 grid = face * scale;
+  vec2 cell = floor(grid);
+  vec2 local = fract(grid) - 0.5;
+  float present = step(grimeHash(vec3(cell, salt)), fill);
+  vec2 centre = (vec2(grimeHash(vec3(cell, salt + 1.3)), grimeHash(vec3(cell, salt + 2.9))) - 0.5) * 0.5;
+  float size = 0.14 + 0.2 * grimeHash(vec3(cell, salt + 4.1));
+  float reach = length(local - centre) / size;
+  float bead = (1.0 - smoothstep(0.78, 1.0, reach)) * present;
+  shine = (1.0 - smoothstep(0.0, 0.32, length(local - centre - vec2(-0.28, 0.34) * size) / size)) * bead;
+  return bead;
+}
 `
 
 const grimeVertex = `
@@ -405,24 +432,56 @@ float grimeBlotch = grimeCloud(vGrimePosition * 3.4);
 float grimeSoil = min(1.0, grimeLayers.x * 1.0 + (grimeLayers.z + grimeLayers.w) * 0.5 + grimeLayers.y * 0.15);
 float grimeRearward = smoothstep(0.2, 0.7, grimeFacing.z);
 float grimePane = min(${f(grimeSeat.pane)}, grimeSoil * 1.4 * (0.6 + 0.5 * grimeBlotch) * (0.75 + 0.5 * grimeRearward));
+float grimeFresh = 1.0;
+float grimeWiper = 0.0;
 if (grimeScreenHalf > 0.05) {
   vec2 grimeLean = grimeScreen.zw - grimeScreen.xy;
   float grimeTall = max(0.05, length(grimeLean));
   float grimeUp = dot(vec2(vGrimePosition.y, vGrimePosition.z) - grimeScreen.xy, grimeLean) / grimeTall;
   float grimeBlade = min(grimeTall * 0.8, grimeScreenHalf * 0.78);
   float grimeSwept = 0.0;
+  float grimeCycle = fract(grimeClock / ${f(wiperLayout.period)});
+  float grimeSweep = 0.5 - 0.5 * cos(6.2831853 * grimeCycle);
+  float grimeAt = mix(${f(wiperLayout.rest)}, ${f(wiperLayout.reach)}, grimeSweep);
   for (int arm = 0; arm < 2; arm++) {
     vec2 grimeArm = vec2(vGrimePosition.x - (arm == 0 ? -0.84 : -0.06) * grimeScreenHalf, grimeUp + 0.04);
     float grimeOut = length(grimeArm);
     float grimeSwing = atan(grimeArm.y, grimeArm.x);
-    grimeSwept = max(grimeSwept, smoothstep(0.08, 0.2, grimeOut / grimeBlade) * (1.0 - smoothstep(0.82, 1.08, grimeOut / grimeBlade)) * smoothstep(0.02, 0.3, grimeSwing) * (1.0 - smoothstep(1.6, 2.0, grimeSwing)));
+    float grimeSector = smoothstep(0.08, 0.2, grimeOut / grimeBlade) * (1.0 - smoothstep(0.82, 1.08, grimeOut / grimeBlade)) * smoothstep(0.02, 0.3, grimeSwing) * (1.0 - smoothstep(1.6, 2.0, grimeSwing));
+    grimeSwept = max(grimeSwept, grimeSector);
+    if (grimeRain > 0.01 && grimeSector > 0.5) {
+      float grimeTrack = clamp((grimeSwing - ${f(wiperLayout.rest)}) / ${f(wiperLayout.reach - wiperLayout.rest)}, 0.0, 1.0);
+      float grimePass = acos(1.0 - 2.0 * grimeTrack) / 6.2831853;
+      float grimeSince = min(fract(grimeCycle - grimePass), fract(grimeCycle - 1.0 + grimePass)) * ${f(wiperLayout.period)};
+      grimeFresh = min(grimeFresh, smoothstep(0.0, ${f(wiperLayout.period)}, grimeSince));
+      float grimeEdge = abs(grimeSwing - grimeAt) * grimeOut;
+      float grimeOnBlade = step(0.1, grimeOut / grimeBlade) * (1.0 - step(1.0, grimeOut / grimeBlade));
+      grimeWiper = max(grimeWiper, (1.0 - smoothstep(0.006, 0.011, grimeEdge)) * grimeOnBlade);
+    }
   }
   float grimeAhead = smoothstep(0.15, 0.5, -grimeFacing.z) * (1.0 - step(0.0, vGrimePosition.z - grimeScreen.w - 0.3));
   grimePane *= 1.0 - 0.85 * grimeSwept * grimeAhead;
+  grimeFresh = mix(1.0, grimeFresh, grimeAhead);
+  grimeWiper *= grimeAhead;
 }
 if (grimeBroken(vec4(grimePane))) grimePane = 0.0;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(grimeTint, vec3(0.9), 0.5) * (0.95 + 0.15 * grimeBlotch), grimePane);
 diffuseColor.a = mix(diffuseColor.a, 1.0, grimePane * 0.85);
+if (grimeRain > 0.01) {
+  vec2 grimeFace = abs(grimeFacing.x) > 0.6 ? vGrimePosition.zy : vGrimePosition.xy;
+  float grimeFill = grimeRain * grimeFresh * ${f(wiperLayout.cover)};
+  float grimeGlint = 0.0;
+  float grimeSmall = grimeBead(grimeFace, ${f(wiperLayout.fine)}, 3.7, grimeFill, grimeGlint);
+  float grimeGlintLarge = 0.0;
+  float grimeLarge = grimeBead(grimeFace + 0.37, ${f(wiperLayout.coarse)}, 11.3, grimeFill * 0.7, grimeGlintLarge);
+  float grimeWater = max(grimeSmall, grimeLarge);
+  float grimeShine = max(grimeGlint, grimeGlintLarge);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.62) * (0.7 + 0.3 * grimeBlotch), grimeWater * 0.45);
+  diffuseColor.rgb += vec3(0.85, 0.9, 0.95) * grimeShine * 0.6;
+  diffuseColor.a = max(diffuseColor.a, grimeWater * 0.32 + grimeShine * 0.4);
+}
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.037, 0.04), grimeWiper);
+diffuseColor.a = max(diffuseColor.a, grimeWiper);
 if (grimeBroken(diffuseColor)) diffuseColor = grimeGlassBase;`
 
 function bindShared(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: GrimeUniforms) {
@@ -547,6 +606,8 @@ export function applyGlassFilm(material: THREE.MeshStandardMaterial, uniforms: G
     bindShared(shader, uniforms)
     shader.uniforms.grimeScreen = uniforms.screen
     shader.uniforms.grimeScreenHalf = uniforms.screenHalf
+    shader.uniforms.grimeRain = uniforms.rain
+    shader.uniforms.grimeClock = uniforms.clock
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${glassCommon}`)
       .replace(

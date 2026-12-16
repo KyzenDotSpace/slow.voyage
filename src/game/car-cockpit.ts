@@ -72,6 +72,8 @@ function sheet(rows: readonly (readonly Point[])[]) {
   return geometry
 }
 
+export const cockpitGlass = { inset: 0.02, tint: '#9fb0b8', opacity: 0.05 } as const
+
 export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts: CockpitParts) {
   const group = new THREE.Group()
   group.name = 'cockpit'
@@ -580,6 +582,45 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
       boxUv(object.geometry, material.userData.tile)
   })
   batchUntexturedMeshes(group, animated)
+  const inset = cockpitGlass.inset
+  const pane = new THREE.BufferGeometry()
+  pane.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        -base.half + inset,
+        base.y,
+        base.z,
+        base.half - inset,
+        base.y,
+        base.z,
+        top.half - inset,
+        top.y,
+        top.z,
+        -top.half + inset,
+        top.y,
+        top.z,
+      ],
+      3,
+    ),
+  )
+  pane.setIndex([0, 2, 1, 0, 3, 2])
+  pane.computeVertexNormals()
+  const glazing = new THREE.MeshStandardMaterial({
+    color: cockpitGlass.tint,
+    transparent: true,
+    opacity: cockpitGlass.opacity,
+    roughness: 0.05,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+  glazing.userData.glass = true
+  materials.push(glazing)
+  const screen = new THREE.Mesh(pane, glazing)
+  screen.name = 'cockpit-windscreen'
+  screen.renderOrder = 2
+  screen.raycast = () => {}
+  group.add(screen)
   group.traverse((object) => {
     if (object instanceof THREE.Mesh) object.receiveShadow = true
   })

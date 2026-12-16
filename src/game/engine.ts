@@ -64,6 +64,7 @@ import {
   textureDetail,
   ultraReach,
 } from './graphics'
+import { wiperLayout } from './grime'
 import { railLook } from './guard-rail'
 import { HoodGauge } from './hood'
 import { beamHaze, Lamps } from './lamps'
@@ -217,6 +218,7 @@ export class RoadEngine {
   lamps: Lamps
   lampLevel = 0
   beamHaze = 0
+  rainfall = 0
   skids = new SkidMarks()
   bendWatch: { s: number; course: string; bend: Bend | null } = {
     s: Number.NaN,
@@ -1405,6 +1407,7 @@ export class RoadEngine {
     const night = profile.night > 0.5
     this.dark = night
     this.wetRoad = profile.wet
+    this.rainfall = profile.wet ? (profile.downpour > 0.5 ? 1 : wiperLayout.drizzle) : 0
     this.wake?.setLight(
       clamp(
         (profile.sunlight / daylight.sun) * 0.55 + (profile.ambient / daylight.sky) * 0.45,
@@ -2128,6 +2131,9 @@ export class RoadEngine {
     }
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel)
+    const grime = this.workshop.grime
+    grime.rain.value = this.workshop.session.active ? 0 : this.rainfall
+    grime.clock.value = (time / 1000) % (wiperLayout.period * 600)
     if (this.effects) {
       const light = this.effects.particles.light
       light.drift.value.copy(this.travel)

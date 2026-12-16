@@ -382,7 +382,7 @@ export class Workshop {
   finish(model: VehicleModel, settings: Settings) {
     styleWheels(model, settings.vehicle, settings.wheelStyle, settings.rimFinish)
     this.outfit(model)
-    ;(model.exterior ?? model.group).traverse((part) => {
+    model.group.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return
       for (const look of Array.isArray(part.material) ? part.material : [part.material])
         if (look.userData.glass === true && look instanceof THREE.MeshStandardMaterial)
