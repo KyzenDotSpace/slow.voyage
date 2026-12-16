@@ -161,6 +161,8 @@ export const wiperLayout = {
   fine: 52,
   coarse: 27,
   drizzle: 0.6,
+  blur: 0.14,
+  refill: 1.8,
 } as const
 
 export class GrimeUniforms {
@@ -288,9 +290,10 @@ float grimeBead(vec2 face, float scale, float salt, float fill, out float shine)
   vec2 centre = (vec2(grimeHash(vec3(cell, salt + 1.3)), grimeHash(vec3(cell, salt + 2.9))) - 0.5) * 0.5;
   float size = 0.14 + 0.2 * grimeHash(vec3(cell, salt + 4.1));
   float reach = length(local - centre) / size;
+  float resolved = 1.0 - smoothstep(${f(wiperLayout.blur)}, ${f(wiperLayout.blur * 2.5)}, max(fwidth(grid.x), fwidth(grid.y)));
   float bead = (1.0 - smoothstep(0.78, 1.0, reach)) * present;
-  shine = (1.0 - smoothstep(0.0, 0.32, length(local - centre - vec2(-0.28, 0.34) * size) / size)) * bead;
-  return bead;
+  shine = (1.0 - smoothstep(0.0, 0.32, length(local - centre - vec2(-0.28, 0.34) * size) / size)) * bead * resolved;
+  return mix(fill * 0.18, bead, resolved);
 }
 `
 
@@ -453,7 +456,7 @@ if (grimeScreenHalf > 0.05) {
       float grimeTrack = clamp((grimeSwing - ${f(wiperLayout.rest)}) / ${f(wiperLayout.reach - wiperLayout.rest)}, 0.0, 1.0);
       float grimePass = acos(1.0 - 2.0 * grimeTrack) / 6.2831853;
       float grimeSince = min(fract(grimeCycle - grimePass), fract(grimeCycle - 1.0 + grimePass)) * ${f(wiperLayout.period)};
-      grimeFresh = min(grimeFresh, smoothstep(0.0, ${f(wiperLayout.period)}, grimeSince));
+      grimeFresh = min(grimeFresh, smoothstep(0.0, ${f(wiperLayout.period * wiperLayout.refill)}, grimeSince));
       float grimeEdge = abs(grimeSwing - grimeAt) * grimeOut;
       float grimeOnBlade = step(0.1, grimeOut / grimeBlade) * (1.0 - step(1.0, grimeOut / grimeBlade));
       grimeWiper = max(grimeWiper, (1.0 - smoothstep(0.006, 0.011, grimeEdge)) * grimeOnBlade);
