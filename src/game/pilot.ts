@@ -884,7 +884,11 @@ export class Pilot {
         racecraft.marginSway * (0.5 + 0.5 * smoothNoise(this.seed + 3, s / racecraft.lineCell))
       const bound = Math.max(0.1, room - margin)
       this.bound[i] = bound
-      this.bias[i] = smoothNoise(this.seed + 5, s / racecraft.lineCell) * racecraft.lineSway * bound
+      const drift = smoothNoise(this.seed + 5, s / racecraft.lineCell)
+      this.bias[i] =
+        settings.roadMode === 'straight'
+          ? car.lane + drift * 0.12
+          : drift * racecraft.lineSway * bound
       this.fixed[i] = 0
     }
     this.fixed[0] = 1
@@ -1133,7 +1137,10 @@ export class Pilot {
     const rules = racecraft.pursuit
     const reach = clamp(rules.base + rules.perSpeed * v, rules.least, rules.most)
     const aim = this.pointAt(travelled + reach)
-    const wobble = car.world.settings.vehicle === 'motorcycle' ? this.wobble * 0.45 : this.wobble
+    const settings = car.world.settings
+    const wobble =
+      this.wobble *
+      (settings.roadMode === 'straight' ? 0.25 : settings.vehicle === 'motorcycle' ? 0.45 : 1)
     const aimX = aim.x + aim.normalX * wobble - car.x
     const aimS = aim.s + aim.normalS * wobble - car.s
     const right = aimX * Math.cos(car.yaw) + aimS * Math.sin(car.yaw)

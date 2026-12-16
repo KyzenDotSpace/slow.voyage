@@ -69,10 +69,10 @@ export function useDrive() {
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const announce = useCallback((message: string) => {
+  const announce = useCallback((message: string, duration = 2800) => {
     setToast(message)
     if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(''), 2800)
+    toastTimer.current = setTimeout(() => setToast(''), duration)
   }, [])
   const settingsRef = useRef(settings)
   const applySettings = (changes: Partial<Settings>) => {
@@ -289,11 +289,7 @@ export function useDrive() {
       instance.onClosure = () => announce('The road only goes forward.')
       instance.onQuality = (quality) => {
         handlers.current.update('quality', quality)
-        announce(
-          quality === 'low'
-            ? 'Switched to Easy on the engine to keep the drive smooth.'
-            : 'Ultra detail eased to Full beauty to keep the drive smooth.',
-        )
+        announce(quality === 'low' ? 'Scenery detail reduced' : 'Graphics set to Full beauty', 1400)
       }
       instance.onError = () =>
         setError('The renderer could not prepare the road. Reload to try again.')

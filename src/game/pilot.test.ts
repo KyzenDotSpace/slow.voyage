@@ -43,6 +43,24 @@ class Corner extends World {
 }
 
 describe('pilot', () => {
+  test.each([true, false])(
+    'fast Autodrive clears the divider on a straight with right hand drive %s',
+    (rightHandDrive) => {
+      const settings: Settings = { ...defaults, rightHandDrive, roadMode: 'straight' }
+      const car = new CarPhysics(new World(settings))
+      const pilot = new Pilot(11)
+      car.reset(200, car.drivingOffset)
+      let nearest = Infinity
+      let peak = 0
+      for (let tick = 0; tick < 45 / step; tick++) {
+        car.update(step, pilot.drive(car, step), settings)
+        nearest = Math.min(nearest, car.x * (rightHandDrive ? -1 : 1))
+        peak = Math.max(peak, car.speed)
+      }
+      expect(nearest).toBeGreaterThan(1)
+      expect(peak).toBeGreaterThan(reachableSpeed(settings) * 0.98)
+    },
+  )
   test('saved cruise speeds do not limit full Autodrive unless lane cruise is selected', () => {
     const settings = decodeSettings({ racingLine: false, cruiseSpeed: 12, roadMode: 'straight' })
     const fast = race(settings, 25)

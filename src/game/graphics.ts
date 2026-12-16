@@ -29,8 +29,8 @@ export function sharpness(wanted: number) {
   return Math.max(1, Math.min(wanted, textureDetail.anisotropy))
 }
 
-export function shadowOffset(shadowSize: number) {
-  return (shadowReach.span / shadowSize) * shadowReach.texels
+export function shadowOffset(shadowSize: number, span = shadowReach.span) {
+  return (span / shadowSize) * shadowReach.texels
 }
 
 export const ultraReach = { pixelRatio: 2, samples: 4, textureSize: 8192, probe: 1 / 45 }
@@ -43,6 +43,9 @@ export function graphicsBudget(renderer: WebGLRenderer, quality: Settings['quali
     renderer.capabilities.maxTextureSize,
     software ? (full ? 256 : 128) : limited ? (full ? 1024 : 512) : full ? 4096 : 1024,
   )
+  const shadowSpan = software
+    ? shadowReach.span
+    : Math.min(shadowReach.span, Math.max(40, shadowSize / 18))
   const cinematic =
     !software &&
     full &&
@@ -64,10 +67,11 @@ export function graphicsBudget(renderer: WebGLRenderer, quality: Settings['quali
         : 0.375
       : Math.min(devicePixelRatio, ultra ? ultraReach.pixelRatio : full ? 1.7 : 1),
     shadowSize,
+    shadowSpan,
     anisotropy: software ? 1 : limited ? 2 : 8,
-    shadowRadius: software ? 1 : 2.5,
+    shadowRadius: software ? 1 : Math.min(2.5, (shadowSize * 0.095) / shadowSpan),
     shadowBias: software ? -0.00015 : -0.000025,
-    shadowNormalBias: software ? 0.05 : shadowOffset(shadowSize),
+    shadowNormalBias: software ? 0.05 : shadowOffset(shadowSize, shadowSpan),
   }
 }
 

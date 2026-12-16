@@ -60,7 +60,6 @@ import {
   renderWait,
   SoftwareGauge,
   StrainGauge,
-  shadowReach,
   softwareRelief,
   textureDetail,
   ultraReach,
@@ -570,7 +569,7 @@ export class RoadEngine {
     this.settings = { ...settings }
     this.world = new World(this.settings)
     this.physics = new CarPhysics(this.world)
-    if (settings.laneCruise) this.physics.reset(this.physics.s, this.physics.lane)
+    if (this.physics.drivingOffset) this.physics.reset(this.physics.s, this.physics.drivingOffset)
     this.physics.wall = this.frontier.restart(this.physics.s)
     this.closure = new RoadClosure(this.world)
     this.scene.add(this.closure.group)
@@ -593,8 +592,6 @@ export class RoadEngine {
     this.scene.fog = new THREE.FogExp2('#d3ddd2', 0.00095)
     this.scene.add(this.ambient, this.sun, this.sun.target)
     this.sun.castShadow = true
-    this.sun.shadow.camera.left = this.sun.shadow.camera.bottom = -shadowReach.span / 2
-    this.sun.shadow.camera.right = this.sun.shadow.camera.top = shadowReach.span / 2
     this.sun.shadow.camera.near = 1
     this.sun.shadow.camera.far = 350
     this.configureShadows(budget)
@@ -1292,6 +1289,12 @@ export class RoadEngine {
   }
   configureShadows(budget: ReturnType<typeof graphicsBudget>) {
     const shadow = this.sun.shadow
+    const radius = budget.shadowSpan / 2
+    if (shadow.camera.right !== radius) {
+      shadow.camera.left = shadow.camera.bottom = -radius
+      shadow.camera.right = shadow.camera.top = radius
+      shadow.camera.updateProjectionMatrix()
+    }
     shadow.radius = budget.shadowRadius
     shadow.bias = budget.shadowBias
     shadow.normalBias = budget.shadowNormalBias
@@ -1899,6 +1902,7 @@ export class RoadEngine {
       p.speed,
       p.gearbox.rpm,
       p.gearbox.neutral ? 0 : p.gearbox.gear,
+      dt,
     )
     const garaged = this.workshop.update(
       this.paused ? 0 : Math.min(elapsed, 0.25),
@@ -1973,7 +1977,7 @@ export class RoadEngine {
     this.car.body.envMapIntensity = live
       ? paintFinish.live
       : (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) * this.atmosphere.level
-    skyline.strength.value = live ? paintFinish.liveSkyline : cameraMode === 'cockpit' ? 0.3 : 0.7
+    skyline.strength.value = live ? paintFinish.liveSkyline : cameraMode === 'cockpit' ? 0.3 : 0.38
     this.view.motion = this.settings.motion === 'calm' ? 0 : 1
     this.view.controllerLook(this.controllerLook, cameraMode, dt)
     this.view.impact = p.impact
@@ -2111,6 +2115,7 @@ export class RoadEngine {
     const upward = this.sunUpward.crossVectors(toward, across)
     const shadow = this.sun.shadow
     const texel = (shadow.camera.right - shadow.camera.left) / shadow.mapSize.x
+    z += 15 - Math.min(15, shadow.camera.right * 0.32)
     const centre = this.sun.target.position.set(x, y, z)
     const along = centre.dot(toward)
     const sideways = Math.round(centre.dot(across) / texel) * texel

@@ -97,6 +97,8 @@ export class MotorcycleModel {
   private rider: THREE.Object3D | null = null
   private riderVisible = true
   private riderLoad = new THREE.Vector2()
+  private helmet = new THREE.Group()
+  private neck = new THREE.Vector3()
   loaded: Promise<boolean>
   private owned = new Set<THREE.Material>()
   private placeholder = new THREE.Group()
@@ -264,9 +266,30 @@ export class MotorcycleModel {
     this.rider = shell.getObjectByName('Rider') ?? null
     if (this.rider) {
       this.rider.visible = this.riderVisible
+      const head = this.rider.children.filter(
+        (part): part is THREE.Mesh =>
+          part instanceof THREE.Mesh && /helmet|visor|lining/.test(part.material.name),
+      )
+      const bounds = new THREE.Box3()
+      for (const part of head) {
+        part.updateMatrix()
+        part.geometry.computeBoundingBox()
+        if (part.geometry.boundingBox)
+          bounds.union(part.geometry.boundingBox.clone().applyMatrix4(part.matrix))
+      }
+      if (!bounds.isEmpty()) {
+        bounds.getCenter(this.neck)
+        this.neck.y -= 0.11 / this.rider.scale.y
+        this.helmet.position.copy(this.neck)
+        this.rider.add(this.helmet)
+        for (const part of head) {
+          part.position.sub(this.neck)
+          this.helmet.add(part)
+        }
+      }
       const leathers = new Map<THREE.Material, THREE.Material>()
       this.rider.traverse((part) => {
-        if (!(part instanceof THREE.Mesh)) return
+        if (!(part instanceof THREE.Mesh) || part.parent === this.helmet) return
         const flex = (original: THREE.Material) => {
           const known = leathers.get(original)
           if (known) return known
@@ -277,10 +300,10 @@ export class MotorcycleModel {
             shader.vertexShader = `uniform vec2 riderLoad;\n${shader.vertexShader}`.replace(
               '#include <begin_vertex>',
               `#include <begin_vertex>
-float torso=smoothstep(-0.29,0.87,position.y);
+float torso=smoothstep(-0.17,0.52,position.y);
 float grip=1.0-smoothstep(0.27,0.58,-position.z)*(1.0-smoothstep(0.35,0.58,position.y));
 transformed.xz+=riderLoad*torso*grip;
-transformed.y-=abs(riderLoad.y)*torso*0.52;`,
+transformed.y-=abs(riderLoad.y)*torso*grip*0.52;`,
             )
           }
           leathers.set(original, jacket)
@@ -326,11 +349,23 @@ transformed.y-=abs(riderLoad.y)*torso*0.52;`,
     speed: number,
     rpm = 0,
     gear = 1,
+    dt = 1 / 60,
   ) {
     const steering = wheels.find((wheel) => wheel.front)?.steering ?? 0
-    this.riderLoad.x = -this.group.rotation.z * 0.17
-    this.riderLoad.y =
-      -THREE.MathUtils.smoothstep(Math.abs(speed), 9, 46) * 0.124 + (braking ? 0.034 : 0)
+    const bank = this.group.rotation.z
+    const tuck = THREE.MathUtils.smoothstep(Math.abs(speed), 9, 46)
+    this.riderLoad.x = THREE.MathUtils.damp(this.riderLoad.x, -bank * 0.19, 6, dt)
+    this.riderLoad.y = THREE.MathUtils.damp(
+      this.riderLoad.y,
+      -tuck * 0.15 + (braking ? 0.065 : 0),
+      7,
+      dt,
+    )
+    this.helmet.position.copy(this.neck)
+    this.helmet.position.x += this.riderLoad.x
+    this.helmet.position.y -= Math.abs(this.riderLoad.y) * 0.52
+    this.helmet.position.z += this.riderLoad.y
+    this.helmet.rotation.set(this.riderLoad.y * 0.38, bank * 0.38, -bank * 0.64, 'ZXY')
     this.bonnet.update({ speed, rpm, gear, steering, night })
     for (let i = 0; i < wheels.length; i++) {
       const state = wheels[i],

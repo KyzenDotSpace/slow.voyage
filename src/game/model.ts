@@ -24,6 +24,7 @@ export interface VehicleModel {
     speed: number,
     rpm?: number,
     gear?: number,
+    dt?: number,
   ): void
   dispose(): void
 }
@@ -61,7 +62,7 @@ export function positionVehicle(
       ? damp(
           model.group.rotation.z,
           clamp(Math.atan((pose.yawRate * pose.speed) / 9.81), -0.65, 0.65),
-          9,
+          5.5,
           dt,
         )
       : pose.roll
