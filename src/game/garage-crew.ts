@@ -34,6 +34,8 @@ export const crewLayout = {
   grasp: 0.3,
   seated: 0.86,
   clearance: 0.26,
+  handed: 0.005,
+  drawReach: 6,
   near: 0.025,
 } as const
 
@@ -349,6 +351,8 @@ export class CrewMember {
   private belt = new THREE.Group()
   private wrenchAngle = new THREE.Quaternion()
   private wrenchGrip = new THREE.Vector3()
+  private workBefore = 0
+  private drawingOut = false
   private wrists = { L: new THREE.Vector3(), R: new THREE.Vector3() }
   private elbows = { L: new THREE.Vector3(), R: new THREE.Vector3() }
   private tracking = false
@@ -790,6 +794,9 @@ export class CrewMember {
       this.mixer.update(dt)
       this.pose(dt)
       if (this.tool === 'wrench' || this.tool === 'lamp') {
+        this.drawingOut =
+          this.tool === 'wrench' && this.workWeight > this.workBefore && this.workWeight < 1
+        this.workBefore = this.workWeight
         this.followWrist('L', dt)
         this.followWrist('R', dt)
         if (this.tool === 'wrench') this.seatWrench()
@@ -927,7 +934,7 @@ export class CrewMember {
     site.worldToLocal(hand.getWorldPosition(goal))
     site.worldToLocal(upper.getWorldPosition(shoulder))
     const distance = goal.distanceTo(last)
-    const step = 3.4 * dt
+    const step = (this.drawingOut ? crewLayout.drawReach : 3.4) * dt
     const room = crewLayout.clearance
     if (this.tracking && (distance > step || last.distanceTo(shoulder) < room)) {
       bendAt.subVectors(goal, last).divideScalar(Math.max(distance, 1e-6))
@@ -1008,14 +1015,20 @@ export class CrewMember {
   private seatWrench() {
     const wrench = this.tools.get('wrench')
     const hand = this.bones.get('HandR')
-    const weight =
-      THREE.MathUtils.smoothstep(this.workWeight, 0, crewLayout.grasp) *
-      (1 - THREE.MathUtils.smoothstep(this.workWeight, crewLayout.seated, 1))
-    if (!wrench || !hand || this.stowed || weight <= 0) return
+    const drawn = THREE.MathUtils.smoothstep(this.workWeight, 0, crewLayout.grasp)
+    if (!wrench || !hand || this.stowed || drawn <= 0) return
     wrench.updateWorldMatrix(true, false)
     this.belt.worldToLocal(hand.getWorldPosition(gripAt))
     this.belt.worldToLocal(wrench.localToWorld(heldAt.set(0, -0.072, -0.044)))
-    wrench.position.addScaledVector(gripAt.sub(heldAt), weight)
+    gripAt.sub(heldAt)
+    const weight =
+      drawn *
+      Math.max(
+        1 - THREE.MathUtils.smoothstep(this.workWeight, crewLayout.seated, 1),
+        THREE.MathUtils.smoothstep(gripAt.length(), crewLayout.handed, crewLayout.handed * 6),
+      )
+    if (weight <= 0) return
+    wrench.position.addScaledVector(gripAt, weight)
     wrench.updateWorldMatrix(false, false)
     wrench.localToWorld(this.wrenchGrip.set(0, -0.072, -0.044))
     const site = this.root.parent
