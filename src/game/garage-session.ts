@@ -437,6 +437,7 @@ export class GarageSession {
   private focusHeight = 0.8
   private wheelProps: WheelProps[] = []
   private wheelCarrier: (number | null)[] = []
+  private cradles: (() => void)[] = []
   private partCarrier: (number | null)[] = [null, null]
   private obstacles = new Map<string, Rect>()
   private touches: string[][] = [[], []]
@@ -1131,6 +1132,8 @@ export class GarageSession {
       member.animate(dt)
       ;(this.guns[index] as THREE.Group).visible = member.tool !== 'wrench'
     }
+    for (const cradle of this.cradles) cradle()
+    this.cradles.length = 0
     this.props.update(dt)
     if (site) {
       const under = site.worldToLocal(this.point.set(this.pose.x, this.pose.y, this.pose.z))
@@ -2275,18 +2278,40 @@ export class GarageSession {
       member.reachLeft(steady)
     }
     const palm = new THREE.Vector3()
-    const gathered = new THREE.Vector3()
     const collect = (order: number, target: THREE.Vector3) =>
       target.copy(palm).add(this.aim.set(((order % 3) - 1) * 0.034, 0, (order % 2) * 0.034))
-    const transfer = (t: number) => {
-      for (let order = 0; order < nutLayout.perWheel; order++) {
-        hand.lerpVectors(collect(order, gathered), inTray(order, to), t)
-        hand.y += Math.sin(t * Math.PI) * 0.09
-        this.props.nut(this.props.slot(wheel, order), hand, nutYaw * (1 - t))
-      }
+    const grasp = new THREE.Vector3()
+    const shoulderAt = new THREE.Vector3()
+    const elbowAt = new THREE.Vector3()
+    const trayHand = (t: number) => {
       hand.lerpVectors(palm, standAt, t)
       hand.y += (pedestal.height + 0.08) * t + Math.sin(t * Math.PI) * 0.09
       member.reachLeft(hand)
+    }
+    const palmAt = new THREE.Vector3()
+    const trayAt = new THREE.Vector3()
+    const nutSpot = new THREE.Vector3()
+    const cupAt = new THREE.Vector3()
+    let held = 1
+    const nestle = (want: 0 | 1, open: boolean, cupped: number, dt: number) => {
+      this.cradles.push(() => {
+        member.limb(1, shoulderAt, elbowAt, grasp)
+        palmAt.subVectors(grasp, elbowAt).setLength(nutLayout.palm).add(grasp)
+        const reached = palmAt.distanceTo(inTray(2, trayAt)) < nutLayout.grasp * 2
+        if (held !== want && (open || reached))
+          held = want
+            ? Math.min(1, held + dt / nutLayout.handoff)
+            : Math.max(0, held - dt / nutLayout.handoff)
+        const seated = 1 - ease(held)
+        for (let order = 0; order < nutLayout.perWheel; order++) {
+          nutSpot
+            .copy(palmAt)
+            .add(this.aim.set(((order % 3) - 1) * 0.03, -0.02, ((order % 2) - 0.5) * 0.03))
+          if (cupped > 0) nutSpot.lerp(collect(order, cupAt), cupped)
+          nutSpot.lerp(inTray(order, trayAt), seated)
+          this.props.nut(this.props.slot(wheel, order), nutSpot, nutYaw * (1 - seated))
+        }
+      })
     }
     const carried = () => {
       this.carryPoint(member, place.position)
@@ -2398,11 +2423,14 @@ export class GarageSession {
       )
     steps.push(
       {
-        time: 0.57,
+        time: 0.86,
         begin: () => member.work(null),
-        run: (t) => {
-          transfer(ease(span(t, 0, 0.68)))
-          if (t > 0.68) {
+        run: (t, dt) => {
+          if (t < 0.36) held = 1
+          if (t <= 0.68) {
+            trayHand(ease(span(t, 0, 0.42)))
+            nestle(t < 0.36 ? 1 : 0, t > 0.56, 1 - ease(span(t, 0, 0.12)), dt)
+          } else {
             to.copy(hub).addScaledVector(out, size.width * 0.55)
             const offset = this.side * left * size.radius * 0.88
             this.other.copy(to).setX(to.x + offset)
@@ -2612,10 +2640,17 @@ export class GarageSession {
       },
     )
     steps.push({
-      time: 0.42,
-      run: (t) => {
-        transfer(1 - ease(span(t, 0.32, 1)))
-        if (t < 0.32) member.reachLeft(hand.lerp(steady, 1 - ease(t / 0.32)))
+      time: 0.82,
+      run: (t, dt) => {
+        if (t < 0.24) {
+          held = 0
+          trayHand(1)
+          member.reachLeft(hand.lerp(steady, 1 - ease(t / 0.24)))
+          nestle(0, false, 0, dt)
+          return
+        }
+        trayHand(1 - ease(span(t, 0.56, 0.88)))
+        nestle(1, t > 0.5, ease(span(t, 0.88, 1)), dt)
       },
     })
     for (let order = 0; order < nutLayout.perWheel; order++)
@@ -2914,20 +2949,13 @@ export class GarageSession {
           1,
         ),
       )
-    const hold = (member: CrewMember, part: THREE.Group) => {
+    const holdAt = (member: CrewMember, at: THREE.Vector3) => {
       const facing = member.facing
-      this.other.set(
-        part.position.x + Math.cos(facing) * 0.2,
-        part.position.y,
-        part.position.z - Math.sin(facing) * 0.2,
-      )
-      this.third.set(
-        part.position.x - Math.cos(facing) * 0.2,
-        part.position.y,
-        part.position.z + Math.sin(facing) * 0.2,
-      )
+      this.other.set(at.x + Math.cos(facing) * 0.2, at.y, at.z - Math.sin(facing) * 0.2)
+      this.third.set(at.x - Math.cos(facing) * 0.2, at.y, at.z + Math.sin(facing) * 0.2)
       member.grip(this.other, this.third)
     }
+    const hold = (member: CrewMember, part: THREE.Group) => holdAt(member, part.position)
     const carry = (part: THREE.Group) => {
       this.carryPoint(fitter, part.position, 1, partLayout.ahead)
       part.rotation.y = fitter.facing + Math.PI / 2
@@ -3003,6 +3031,13 @@ export class GarageSession {
         () => faceMount,
       ),
       ...bolts(1),
+      {
+        time: 0.55,
+        run: () => {
+          holdAt(fitter, mountAt(0, 1))
+          fitter.look(target)
+        },
+      },
       {
         time: 0.8,
         begin: () => {
@@ -3122,7 +3157,6 @@ export class GarageSession {
           fitter.look(fresh.position)
         },
         end: () => {
-          fitter.grip(null, null)
           this.partCarrier[1] = null
         },
       },

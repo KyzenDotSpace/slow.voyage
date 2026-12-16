@@ -329,7 +329,16 @@ export const trayLayout = { long: 0.3, high: 0.035, wide: 0.2 } as const
 
 export const shadeLayout = { count: 17 } as const
 
-export const nutLayout = { perWheel: 5, wheels: 4, ring: 0.057, fall: 0.42, trays: 4 } as const
+export const nutLayout = {
+  perWheel: 5,
+  wheels: 4,
+  ring: 0.057,
+  fall: 0.42,
+  trays: 4,
+  palm: 0.075,
+  grasp: 0.07,
+  handoff: 0.12,
+} as const
 export const exhaustJoint = { side: 0.2, depth: 0.215, height: -0.02, radius: 0.043, strap: 0.166 }
 
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0)

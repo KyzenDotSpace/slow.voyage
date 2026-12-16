@@ -27,6 +27,9 @@ export const crewLayout = {
   reach: 0.53,
   drop: 0.46,
   settle: 9,
+  elbow: 2.6,
+  draw: 0.34,
+  clearance: 0.26,
   near: 0.025,
 } as const
 
@@ -248,6 +251,8 @@ const facing = new THREE.Vector3()
 const sideways = new THREE.Vector3()
 const aimAt = new THREE.Vector3()
 const shoulder = new THREE.Vector3()
+const elbowAt = new THREE.Vector3()
+const bendAt = new THREE.Vector3()
 const footLeft = new THREE.Vector3()
 const footRight = new THREE.Vector3()
 const legs = [
@@ -339,6 +344,7 @@ export class CrewMember {
   private wrenchAngle = new THREE.Quaternion()
   private wrenchGrip = new THREE.Vector3()
   private wrists = { L: new THREE.Vector3(), R: new THREE.Vector3() }
+  private elbows = { L: new THREE.Vector3(), R: new THREE.Vector3() }
   private tracking = false
   private palm = new THREE.Vector3()
   private socketError = new THREE.Vector3()
@@ -904,16 +910,57 @@ export class CrewMember {
   private followWrist(side: 'L' | 'R', dt: number) {
     const site = this.root.parent
     const hand = this.bones.get(`Hand${side}`)
-    if (!site || !hand) return
+    const upper = this.bones.get(`UpperArm${side}`)
+    if (!site || !hand || !upper) return
     const last = this.wrists[side]
     site.worldToLocal(hand.getWorldPosition(goal))
+    site.worldToLocal(upper.getWorldPosition(shoulder))
     const distance = goal.distanceTo(last)
     const step = 3.4 * dt
-    if (this.tracking && distance > step) {
-      last.lerp(goal, step / distance)
+    const room = crewLayout.clearance
+    if (this.tracking && (distance > step || last.distanceTo(shoulder) < room)) {
+      bendAt.subVectors(goal, last).divideScalar(Math.max(distance, 1e-6))
+      elbowAt.subVectors(last, shoulder)
+      const gap = elbowAt.length()
+      const near = 1 - THREE.MathUtils.smoothstep(gap, room, room * 1.7)
+      if (near > 0 && gap > 1e-4) {
+        elbowAt.divideScalar(gap)
+        const inward = bendAt.dot(elbowAt)
+        if (inward < 0) bendAt.addScaledVector(elbowAt, -inward * near)
+        bendAt
+          .addScaledVector(
+            elbowAt.set(Math.sin(this.heading), 0, Math.cos(this.heading)),
+            near * 0.6,
+          )
+          .normalize()
+      }
+      last.addScaledVector(bendAt, Math.min(step, distance + step * near))
+      elbowAt.subVectors(last, shoulder)
+      if (elbowAt.length() < room * 0.8)
+        last.copy(shoulder).addScaledVector(elbowAt.normalize(), room * 0.8)
       this.arm(side, last, 1)
       site.worldToLocal(hand.getWorldPosition(last))
     } else last.copy(goal)
+    this.followElbow(side, dt)
+  }
+  private followElbow(side: 'L' | 'R', dt: number) {
+    const site = this.root.parent
+    const upper = this.bones.get(`UpperArm${side}`)
+    const lower = this.bones.get(`LowerArm${side}`)
+    const hand = this.bones.get(`Hand${side}`)
+    if (!site || !upper || !lower || !hand) return
+    const previous = this.elbows[side]
+    site.worldToLocal(lower.getWorldPosition(elbowAt))
+    const distance = elbowAt.distanceTo(previous)
+    const step = crewLayout.elbow * dt
+    if (this.tracking && distance > step) {
+      bendAt.copy(previous).lerp(elbowAt, step / distance)
+      site.localToWorld(bendAt)
+      upper.getWorldPosition(shoulder)
+      hand.getWorldPosition(reach)
+      solveLimb(upper, lower, hand, reach, bendAt.sub(shoulder), 1)
+      site.worldToLocal(lower.getWorldPosition(previous))
+    } else previous.copy(elbowAt)
   }
   private driveSocket(dt: number) {
     const wrench = this.tools.get('wrench')
@@ -937,7 +984,9 @@ export class CrewMember {
       .applyQuaternion(this.wrenchAngle)
       .add(aimAt)
       .multiplyScalar(travel)
-    wrench.position.x -= Math.sin(travel * Math.PI) * 0.1
+    const bow = Math.sin(travel * Math.PI)
+    wrench.position.x -= bow * 0.12
+    wrench.position.y += bow * crewLayout.draw
     const socket = wrench.userData.socket as THREE.Object3D
     socket.rotation.z += this.spin * dt
     if (this.stowed) return
