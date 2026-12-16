@@ -786,6 +786,7 @@ svg {
   font-size: 8px;
   letter-spacing: 1.5px;
   color: #e2edc7;
+  text-shadow: 0 0 4px #0f1a14cc;
   visibility: hidden;
 }
 .boost-indicator[data-on="true"] {
@@ -810,7 +811,8 @@ svg {
 }
 .aid-lamp[data-state="off"] {
   color: #f2c14e;
-  background: transparent;
+  background: #0f1a1440;
+  text-shadow: 0 0 3px #0f1a14cc;
   border: 1px solid #f2c14e8c;
   box-shadow: none;
   padding: 1px 3px;
@@ -843,28 +845,30 @@ svg {
   font-size: 11px;
   color: #f4f5e5;
   letter-spacing: 0.7px;
+  text-shadow: 0 0 4px #0f1a14b3;
 }
-.gear-shift {
+.gear.gear-shift {
   color: #1c1a12;
   background: #f2c14e;
   border-color: #f2c14e;
 }
-.gear-limit {
+.gear.gear-limit {
   color: #fff;
   background: #d8402f;
   border-color: #d8402f;
 }
 .gear {
   padding: 0;
-  background: transparent;
   color: inherit;
   cursor: pointer;
   pointer-events: auto;
   font:
     400 12px "Manrope",
     sans-serif;
-  border: 1px solid #f0f4e95c;
+  border: 1px solid #f0f4e985;
   border-radius: 3px;
+  background: #0f1a1438;
+  text-shadow: 0 0 4px #0f1a14b3;
   width: 23px;
   height: 24px;
   display: flex;
@@ -980,6 +984,7 @@ kbd {
   font-size: 9px;
   letter-spacing: 0.7px;
   color: #f4f5e5d0;
+  text-shadow: 0 0 4px #0f1a14b3;
   white-space: nowrap;
 }
 .distance-value {
@@ -993,7 +998,8 @@ kbd {
 .distance > span:last-child {
   font-size: 9px;
   letter-spacing: 0.6px;
-  opacity: 0.65;
+  opacity: 0.78;
+  text-shadow: 0 0 4px #0f1a14b3;
 }
 .settings-panel {
   position: absolute;
