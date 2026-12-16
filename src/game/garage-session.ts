@@ -3135,7 +3135,7 @@ export class GarageSession {
         until: () => !fitter.walking,
       },
       {
-        time: 1.24,
+        time: 1.6,
         begin: () => {
           from.copy(fresh.position)
           fromYaw = fresh.rotation.y
@@ -3144,13 +3144,13 @@ export class GarageSession {
         run: (t) => {
           fresh.position.lerpVectors(
             from,
-            mountAt(0.22 * (1 - ease(span(t, 0.62, 1)))),
-            ease(span(t, 0, 0.62)),
+            mountAt(0.22 * (1 - ease(span(t, 0.5, 1)))),
+            ease(span(t, 0, 0.5)),
           )
           fresh.rotation.y =
-            t < 0.62
-              ? turnToward(fromYaw, partYaw, ease(span(t, 0, 0.62)))
-              : turnToward(partYaw, mountedYaw, ease(span(t, 0.62, 1)))
+            t < 0.5
+              ? turnToward(fromYaw, partYaw, ease(span(t, 0, 0.5)))
+              : turnToward(partYaw, mountedYaw, ease(span(t, 0.5, 0.85)))
           fitter.kneel = stoop() * ease(t)
           fitter.lean = 0.08 + 0.17 * ease(t)
           hold(fitter, fresh)
@@ -3161,17 +3161,24 @@ export class GarageSession {
         },
       },
       {
-        time: 0.41,
+        time: 0.62,
         run: (t) => {
           fresh.position.copy(mountAt(0, ease(t)))
           hold(fitter, fresh)
           fitter.look(fresh.position)
         },
         end: () => {
-          fitter.grip(null, null)
           fresh.visible = false
           this.hooks.exhaustFitted(exhaust)
         },
+      },
+      {
+        time: 0.45,
+        run: () => {
+          holdAt(fitter, mountAt(0, 1))
+          fitter.look(target)
+        },
+        end: () => fitter.grip(null, null),
       },
       ...bolts(-1),
       {

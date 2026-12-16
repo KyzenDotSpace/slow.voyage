@@ -305,7 +305,7 @@ const outcome: Record<GarageJob['kind'], string> = {
   exhaust: 'exhaust sport',
 }
 
-const longest: Record<GarageJob['kind'], number> = { wash: 35, paint: 30, wheels: 38, exhaust: 38 }
+const longest: Record<GarageJob['kind'], number> = { wash: 35, paint: 30, wheels: 38, exhaust: 39 }
 
 describe('garage session', () => {
   for (const side of [1, -1] as const)
