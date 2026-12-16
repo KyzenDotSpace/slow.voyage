@@ -794,7 +794,7 @@ export class Pilot {
     const settings = car.world.settings
     const metrics = fitCar(settings).metrics
     const surface = car.world.surface(car.x, car.s)
-    const grip = surfaceGrip(settings, surface.onRoad, surface.sand) * gravity
+    const grip = car.drivingGrip(surface.onRoad, surface.sand) * gravity
     const grade = -Math.sin(car.yaw) * surface.slopeX + Math.cos(car.yaw) * surface.slopeS
     const pedals = cruisePedals(
       car.speed,
@@ -1062,7 +1062,7 @@ export class Pilot {
       curvature[i] = (previous + 2 * here + (curvature[i + 1] as number)) / 4
       previous = here
     }
-    const grip = Math.min(surfaceGrip(settings, true), racecraft.ceiling) * gravity
+    const grip = Math.min(car.drivingGrip(true), racecraft.ceiling) * gravity
     const limits = settings.vehicle === 'motorcycle' ? racecraft.rider : racecraft
     const confidence = this.confidence
     const bike = settings.vehicle === 'motorcycle'
@@ -1188,7 +1188,7 @@ export class Pilot {
       needed = Math.max(needed, (v * v - allowed * allowed) / (2 * room))
     }
     const surface = car.world.surface(car.x, car.s)
-    const grip = surfaceGrip(settings, surface.onRoad, surface.sand) * gravity
+    const grip = car.drivingGrip(surface.onRoad, surface.sand) * gravity
     const turning = Math.abs(car.yawRate * v)
     const bike = settings.vehicle === 'motorcycle'
     const spare = bike

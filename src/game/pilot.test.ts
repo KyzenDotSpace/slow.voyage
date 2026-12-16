@@ -43,6 +43,43 @@ class Corner extends World {
 }
 
 describe('pilot', () => {
+  test.each(['rain', 'storm'] as const)(
+    'keeps grip through a fast bend after %s clears',
+    (weather) => {
+      const settings: Settings = {
+        ...defaults,
+        landscape: 'jungle',
+        seed: 19,
+        vehicle: 'supercar',
+        engineCar: 'Bugatti Veyron',
+        engine: 'w1680',
+        daylight: 'cycle',
+        season: 'winter',
+        weather,
+      }
+      const world = new World(settings)
+      const car = new CarPhysics(world)
+      const pilot = new Pilot(1)
+      car.reset(7830, car.drivingOffset)
+      car.speed = 44
+      const wet = car.drivingGrip(true)
+      settings.weather = 'clear'
+      expect(car.drivingGrip(true)).toBeCloseTo(wet)
+      let departed = false
+      for (let tick = 0; tick < 12 / step; tick++) {
+        world.film.advance(settings, step)
+        car.update(step, pilot.drive(car, step), settings)
+        departed ||= car.offroad
+      }
+      expect(car.hits).toBe(0)
+      expect(departed).toBe(false)
+      expect(car.s).toBeGreaterThan(8290)
+      const drying = car.drivingGrip(true)
+      expect(drying).toBeGreaterThan(wet)
+      world.film.advance(settings, 600)
+      expect(car.drivingGrip(true)).toBeGreaterThan(drying)
+    },
+  )
   test.each([true, false])(
     'fast Autodrive clears the divider on a straight with right hand drive %s',
     (rightHandDrive) => {

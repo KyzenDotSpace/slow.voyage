@@ -37,4 +37,7 @@ export class RoadFilm {
   get residualGrip() {
     return 1 - this.loss * this.wetness
   }
+  gripFactor(weather: Settings['weather']) {
+    return weather === 'rain' || weather === 'storm' ? 1 : this.residualGrip
+  }
 }
