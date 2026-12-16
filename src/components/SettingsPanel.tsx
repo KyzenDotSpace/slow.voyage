@@ -386,19 +386,21 @@ export function SettingsPanel({
                 ))}
               </div>
               <p>
-                Autodrive follows the {settings.rightHandDrive ? 'left' : 'right'} lane at your
-                cruise speed and slows for bends. Autosteer follows the road while you use the
-                pedals. Autospeed holds your cruise speed while you steer.
+                Autodrive uses the full road, boosts on straights and brakes for bends. Autosteer
+                steers while you use the pedals. Autospeed holds your cruise speed while you steer.
               </p>
               <label className="check-option">
                 <input
                   type="checkbox"
-                  checked={settings.racingLine}
-                  onChange={(event) => update('racingLine', event.target.checked)}
+                  checked={settings.laneCruise}
+                  onChange={(event) => update('laneCruise', event.target.checked)}
                 />
-                Racing line
+                Lane cruise
               </label>
-              <p>Use the full road in bends and let Autodrive choose its own forward speed.</p>
+              <p>
+                Stay in the {settings.rightHandDrive ? 'left' : 'right'} lane and limit Autodrive to
+                your cruise speed.
+              </p>
             </section>
             <section className="setting-section">
               <h3>Cruise direction</h3>
@@ -461,7 +463,7 @@ export function SettingsPanel({
               />
               <p>
                 Use + and - while driving, up to this vehicle's top speed. Decrease through Stop to
-                select reverse.
+                select reverse. With lane cruise off, forward Autodrive aims for top speed.
               </p>
             </section>
             <section className="setting-section">

@@ -3,6 +3,7 @@ import { reachableSpeed } from './engines'
 import { CarPhysics } from './physics'
 import { judgement, Pilot, racecraft } from './pilot'
 import { roadCoordinates } from './road'
+import { decodeSettings } from './settings'
 import { angleDifference, defaults, type Settings, vehicles, World } from './world'
 
 const step = 1 / 120
@@ -42,12 +43,22 @@ class Corner extends World {
 }
 
 describe('pilot', () => {
+  test('saved cruise speeds do not limit full Autodrive unless lane cruise is selected', () => {
+    const settings = decodeSettings({ racingLine: false, cruiseSpeed: 12, roadMode: 'straight' })
+    const fast = race(settings, 25)
+    const cruise = race({ ...settings, laneCruise: true }, 25)
+    expect(fast.boosted).toBeGreaterThan(0)
+    expect(fast.car.speed).toBeGreaterThan(settings.cruiseSpeed * 2)
+    expect(cruise.boosted).toBe(0)
+    expect(cruise.car.speed).toBeCloseTo(settings.cruiseSpeed, 0)
+  })
   test.each([false, true])(
     'lane following respects the chosen side through bends with right hand drive %s',
     (rightHandDrive) => {
       const settings: Settings = {
         ...defaults,
         rightHandDrive,
+        laneCruise: true,
         landscape: 'alpine',
         vehicle: 'bus',
         season: 'winter',
@@ -55,10 +66,10 @@ describe('pilot', () => {
       }
       const car = new CarPhysics(new World(settings))
       const pilot = new Pilot(7)
-      car.reset(1200, car.lane)
+      car.reset(1200, car.drivingOffset)
       let worst = 0
       for (let i = 0; i < 40 / step; i++) {
-        const input = pilot.drive(car, step, car.lane)
+        const input = pilot.drive(car, step)
         car.update(step, input, settings)
         const offset = roadCoordinates(car.world, car.x, car.s).distance
         worst = Math.max(worst, Math.abs(offset - (rightHandDrive ? -2 : 2)))

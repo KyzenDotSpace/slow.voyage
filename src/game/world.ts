@@ -81,7 +81,7 @@ export interface Settings {
   seed: number
   autodriveMode: Exclude<AssistanceMode, 'off'>
   cruiseSpeed: number
-  racingLine: boolean
+  laneCruise: boolean
   onePedal: boolean
   antilock: boolean
   brakeDistribution: boolean
@@ -129,7 +129,7 @@ export const defaults: Settings = {
   seed: 42,
   autodriveMode: 'full',
   cruiseSpeed: 22,
-  racingLine: false,
+  laneCruise: false,
   onePedal: false,
   antilock: true,
   brakeDistribution: true,

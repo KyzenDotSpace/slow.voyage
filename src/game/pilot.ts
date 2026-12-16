@@ -285,7 +285,7 @@ export class Pilot {
     }
   }
 
-  drive(car: CarPhysics, dt: number, lane = 0): Input {
+  drive(car: CarPhysics, dt: number): Input {
     const settings = car.world.settings
     if (!Number.isNaN(this.lastS) && Math.abs(car.s - this.lastS) > 40) this.reset()
     this.lastS = car.s
@@ -296,9 +296,9 @@ export class Pilot {
     if (this.shouldRoam(car, frame.distance, heading)) return this.roam(car, dt)
     const recovery = this.recover(car, heading, dt)
     if (recovery) return recovery
-    if (lane) {
+    if (settings.laneCruise) {
       this.line.count = 0
-      return car.autoInput(settings.cruiseSpeed, lane)
+      return car.autoInput(settings.cruiseSpeed, car.lane)
     }
     this.wait -= dt
     if (this.wait <= 0 || this.line.count === 0) {

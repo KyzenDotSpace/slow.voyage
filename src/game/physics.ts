@@ -137,6 +137,9 @@ export class CarPhysics {
   get lane() {
     return (this.world.settings.rightHandDrive ? -1 : 1) * this.world.roadway.lane
   }
+  get drivingOffset() {
+    return this.world.settings.laneCruise ? this.lane : 0
+  }
   reset(s = this.s, offset = 0) {
     this.s = s
     this.driveForce = this.brakeForce = this.brakeHeat = 0

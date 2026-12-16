@@ -570,7 +570,7 @@ export class RoadEngine {
     this.settings = { ...settings }
     this.world = new World(this.settings)
     this.physics = new CarPhysics(this.world)
-    if (!settings.racingLine) this.physics.reset(this.physics.s, this.physics.lane)
+    if (settings.laneCruise) this.physics.reset(this.physics.s, this.physics.lane)
     this.physics.wall = this.frontier.restart(this.physics.s)
     this.closure = new RoadClosure(this.world)
     this.scene.add(this.closure.group)
@@ -993,7 +993,7 @@ export class RoadEngine {
     this.skids.rebase(shift)
   }
   travelTo(s: number) {
-    this.physics.reset(s, this.settings.racingLine ? 0 : this.physics.lane)
+    this.physics.reset(s, this.physics.drivingOffset)
     this.physics.wall = this.frontier.restart(s)
     this.view.center()
     this.view.snap()
@@ -1086,7 +1086,7 @@ export class RoadEngine {
     this.neutral = false
     this.handover.cancel()
     this.mouse.reset()
-    this.physics.reset(this.physics.s, this.settings.racingLine ? 0 : this.physics.lane)
+    this.physics.reset(this.physics.s, this.physics.drivingOffset)
     this.view.center()
     this.view.snap()
   }
@@ -1116,6 +1116,8 @@ export class RoadEngine {
     const groundChange =
       settings.landscape !== this.settings.landscape || settings.season !== this.settings.season
     const assistanceChange = settings.autodriveMode !== this.settings.autodriveMode
+    if (roadChange || vehicleChange || settings.laneCruise !== this.settings.laneCruise)
+      this.pilot.reset()
     const mouseChange = settings.mouseEnabled !== this.settings.mouseEnabled
     const cameraChange = settings.camera !== this.settings.camera
     const environmentChange =
@@ -1144,7 +1146,7 @@ export class RoadEngine {
     if (groundChange && !vehicleChange) this.workshop.matchVehicle()
     if (roadChange) {
       const speed = this.physics.speed
-      this.physics.reset(this.physics.s, this.settings.racingLine ? 0 : this.physics.lane)
+      this.physics.reset(this.physics.s, this.physics.drivingOffset)
       this.physics.speed = speed
       this.physics.wall = this.frontier.restart(this.physics.s)
       this.closure.invalidate()
@@ -1759,7 +1761,7 @@ export class RoadEngine {
         held.roll = body.roll
         const automatic =
           this.started && this.assistance === 'full' && this.settings.cruiseSpeed > 0
-            ? this.pilot.drive(body, step, this.settings.racingLine ? 0 : body.lane)
+            ? this.pilot.drive(body, step)
             : this.physics.autoInput(
                 this.started
                   ? automaticTarget(
@@ -1769,7 +1771,7 @@ export class RoadEngine {
                       this.settings.engine,
                     )
                   : 10,
-                this.settings.racingLine ? 0 : body.lane,
+                body.drivingOffset,
               )
         const manual = this.manualInput()
         input = !this.started
