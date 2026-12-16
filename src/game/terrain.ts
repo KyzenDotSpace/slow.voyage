@@ -58,6 +58,7 @@ import { receiveUnbiasedShadows } from './shadow-receiver'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
+import { utilityLayout, utilityLine, wireMaterial } from './utility'
 import {
   cragFootprint,
   cragGeometry,
@@ -210,6 +211,7 @@ export class Terrain {
   edgeMaterial: THREE.MeshStandardMaterial
   railMaterial: THREE.MeshStandardMaterial
   furnitureMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
+  wireMaterial = wireMaterial()
   reflectorMaterial = new THREE.MeshStandardMaterial({
     color: '#ffd27a',
     emissive: '#ffb84d',
@@ -405,6 +407,7 @@ export class Terrain {
       this.edgeMaterial,
       this.railMaterial,
       this.furnitureMaterial,
+      this.wireMaterial,
       this.reflectorMaterial,
       this.landmarkMaterial,
       this.fallMaterial,
@@ -456,12 +459,14 @@ export class Terrain {
       this.edgeMaterial,
       this.railMaterial,
       this.furnitureMaterial,
+      this.wireMaterial,
       this.reflectorMaterial,
       this.chevronMaterial,
       this.glowMaterial,
     ].map((material) => ({ material }))
     return [
       ...plain,
+      { material: this.furnitureMaterial, shadowed: true },
       { material: this.landmarkMaterial, shadowed: true },
       { material: this.palmMaterial, instanced: true, shadowed: true },
       { material: this.palmMaterial, instanced: true },
@@ -585,6 +590,12 @@ export class Terrain {
     const signs = chevrons(this.world, start, groundLayout.tileLength)
     const frame = [...posts.posts, ...signs.posts]
     for (const foot of signs.feet) trunks.push({ ...foot, radius: 0.09 })
+    const line = utilityLine(this.world, start, groundLayout.tileLength)
+    for (const pole of line.poles)
+      trunks.push({ x: pole.x, s: pole.s, top: pole.y + utilityLayout.height, radius: 0.16 })
+    const poles = this.addBatch(group, line.frames, this.furnitureMaterial)
+    if (poles) poles.castShadow = true
+    this.addBatch(group, line.wires, this.wireMaterial)
     const softs: Soft[] = []
     const stakes = this.addBatch(group, frame, this.furnitureMaterial)
     const studs = this.addBatch(group, posts.reflectors, this.reflectorMaterial)
