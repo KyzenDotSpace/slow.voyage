@@ -19,6 +19,7 @@ import { ExhaustVapour, exhaustSeats, type Tip } from './exhaust'
 import { ExhaustCrackle } from './exhaust-crackle'
 import { exitsForward, frontierLayout, retireLine } from './frontier'
 import { type BayCar, liftGeometry, liftReach } from './garage-plan'
+import { exhaustJoint } from './garage-rig'
 import {
   exhaustLayout,
   type GarageJob,
@@ -173,6 +174,7 @@ export class Workshop {
   onCustomize?: (changes: Partial<Settings>) => void
   private flames = new THREE.Group()
   private silencer = new THREE.Group()
+  private fittedCan: THREE.Group | null = null
   private junctions: THREE.BufferGeometry[] = []
   private suspensionTurn = new THREE.Quaternion()
   outlets: Tip[] = []
@@ -286,7 +288,10 @@ export class Workshop {
         if (style) styleSpin(copy, outward, style, finish)
         return holder
       },
-      exhaustRemoved: () => this.disconnect(),
+      exhaustRemoved: () => {
+        this.fittedCan?.removeFromParent()
+        this.fittedCan = null
+      },
       exhaustFitted: (exhaust) => {
         this.connect()
         this.onCustomize?.({ exhaust })
@@ -724,37 +729,51 @@ export class Workshop {
   private disconnect() {
     this.silencer.removeFromParent()
     this.silencer.clear()
+    this.fittedCan = null
     for (const geometry of this.junctions) geometry.dispose()
     this.junctions = []
   }
   private connect(index = 1) {
-    this.disconnect()
     const part = this.session.props.parts[index]
     if (!part || !this.bayCar.lifts) return
+    this.fittedCan?.removeFromParent()
     const fitted = part.clone()
     fitted.visible = true
     fitted.position.set(0, this.bayCar.clearance, this.bayCar.rear - exhaustLayout.inset)
     fitted.rotation.set(0, Math.PI, 0)
-    for (const child of fitted.children) if (child.name === 'outlet-socket') child.visible = false
+    this.fittedCan = fitted
     this.silencer.add(fitted)
-    for (const [x, y, z] of this.outlets) {
-      const start = new THREE.Vector3(
-        Math.sign(x || 1) * 0.2,
-        fitted.position.y - 0.02,
-        fitted.position.z + 0.05,
-      )
-      const end = new THREE.Vector3(x, y, z - 0.075)
-      const path = new THREE.CubicBezierCurve3(
-        start,
-        start.clone().add(new THREE.Vector3(0, 0, 0.22)),
-        end.clone().sub(new THREE.Vector3(0, 0, 0.26)),
-        end,
-      )
-      const geometry = new THREE.TubeGeometry(path, 18, 0.039, 16, false)
+    if (this.silencer.parent) return
+    const steel = (geometry: THREE.BufferGeometry, point: THREE.Vector3) => {
       this.junctions.push(geometry)
       const pipe = new THREE.Mesh(geometry, this.session.props.steel)
       pipe.castShadow = true
+      pipe.position.copy(point)
       this.silencer.add(pipe)
+      return pipe
+    }
+    for (const side of [-1, 1]) {
+      const start = new THREE.Vector3(
+        side * exhaustJoint.side,
+        fitted.position.y + exhaustJoint.height,
+        fitted.position.z + exhaustJoint.depth,
+      )
+      const collar = steel(new THREE.CylinderGeometry(0.053, 0.053, 0.073, 20, 1, true), start)
+      collar.rotation.x = Math.PI / 2
+      const bracket = steel(new THREE.BoxGeometry(0.035, 0.145, 0.055), fitted.position)
+      bracket.position.x = side * exhaustJoint.strap
+      bracket.position.y += 0.114
+      const outlets = this.outlets.filter(([x]) => x * side >= 0)
+      for (const [x, y, z] of outlets.length ? outlets : this.outlets.slice(0, 1)) {
+        const end = new THREE.Vector3(x, y, z - 0.065).sub(start)
+        const path = new THREE.CubicBezierCurve3(
+          new THREE.Vector3(),
+          new THREE.Vector3(0, 0, 0.13),
+          end.clone().sub(new THREE.Vector3(0, 0, 0.17)),
+          end,
+        )
+        steel(new THREE.TubeGeometry(path, 14, exhaustJoint.radius, 12, false), start)
+      }
     }
     this.car().group.add(this.silencer)
   }

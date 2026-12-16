@@ -330,6 +330,7 @@ export const trayLayout = { long: 0.3, high: 0.035, wide: 0.2 } as const
 export const shadeLayout = { count: 17 } as const
 
 export const nutLayout = { perWheel: 5, wheels: 4, ring: 0.057, fall: 0.42, trays: 4 } as const
+export const exhaustJoint = { side: 0.2, depth: 0.215, height: -0.02, radius: 0.043, strap: 0.166 }
 
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
 const placing = new THREE.Matrix4()
@@ -392,39 +393,31 @@ export class GarageProps {
       for (const side of [-1, 1]) {
         const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.109, 0.109, 0.028, 24), this.dark)
         strap.rotation.z = Math.PI / 2
-        strap.position.x = side * 0.166
+        strap.position.x = side * exhaustJoint.strap
         part.add(strap)
         const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.023, 6), this.steel)
-        stud.position.set(side * 0.166, -0.11, 0)
+        stud.position.set(side * exhaustJoint.strap, -0.11, 0)
         part.add(stud)
+        const { side: offset, depth, height, radius } = exhaustJoint
+        const socket = new THREE.Group()
+        socket.name = 'outlet-socket'
+        socket.position.set(side * offset, height, -depth)
         const pipe = new THREE.Mesh(
-          new THREE.CylinderGeometry(
-            fresh ? 0.05 : 0.036,
-            fresh ? 0.045 : 0.036,
-            0.34,
-            24,
-            1,
-            true,
-          ),
+          new THREE.CylinderGeometry(radius, radius, depth, 24, 1, true),
           skin,
         )
         pipe.rotation.x = Math.PI / 2
-        pipe.position.set(side * 0.2, -0.02, -0.2)
-        const joint = new THREE.Mesh(
-          new THREE.TorusGeometry(fresh ? 0.045 : 0.036, 0.005, 6, 24),
-          skin,
-        )
-        joint.position.set(side * 0.2, -0.02, -0.37)
-        const bore = new THREE.Mesh(
-          new THREE.CircleGeometry(fresh ? 0.046 : 0.036, 24),
-          this.rubber,
-        )
+        pipe.position.z = depth / 2
+        const joint = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.005, 6, 24), skin)
+        const bore = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), this.rubber)
         bore.rotation.y = Math.PI
-        bore.position.set(side * 0.2, -0.02, -0.356)
-        const socket = new THREE.Group()
-        socket.name = 'outlet-socket'
+        bore.position.z = 0.022
         socket.add(pipe, joint, bore)
         part.add(socket)
+        const seam = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.005, 6, 28), skin)
+        seam.rotation.y = Math.PI / 2
+        seam.position.x = side * 0.243
+        part.add(seam)
       }
       const inlet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 10), skin)
       inlet.rotation.x = Math.PI / 2

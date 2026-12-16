@@ -59,6 +59,9 @@ float brow=1.0-smoothstep(0.65,1.0,length(vec2((abs(p.x)-0.038)*32.0,(p.y-0.878)
 float lip=1.0-smoothstep(0.4,1.0,length(vec2(p.x*33.0,(p.y-0.765)*135.0)));
 diffuseColor.rgb*=1.0-cheek*(0.46*brow+0.17*stubble);
 diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.73,0.41,0.39),lip*cheek);
+float cuff = 1.0-smoothstep(-0.044,-0.034,p.y);
+float knuckle = smoothstep(0.41,0.45,abs(p.x));
+diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(0.027,0.035,0.046),vec3(0.068,0.078,0.092),knuckle),cuff);
 `
     : `float seam=1.0-smoothstep(0.002,0.006,abs(p.x));
 float crease=sin(p.y*126.0+sin(p.x*22.0)*2.0+p.z*21.0);
@@ -332,6 +335,10 @@ export class CrewMember {
   private playing = ''
   private bones = new Map<string, THREE.Bone>()
   private holder = new THREE.Group()
+  private palm = new THREE.Vector3()
+  private socketError = new THREE.Vector3()
+  private nod = 0
+  private equipment = new THREE.Group()
   private holderRest = new THREE.Quaternion()
   private tools = new Map<CrewTool, THREE.Group>()
   private owned: THREE.Material[] = []
@@ -416,6 +423,48 @@ export class CrewMember {
     this.holder.rotation.set(-Math.PI / 2, 0, 0)
     this.holderRest.copy(this.holder.quaternion)
     this.holder.position.set(0, 0.06 / Math.max(0.01, made.scale), 0)
+    this.palm.copy(this.holder.position)
+    const head = this.bones.get('Head')
+    if (head) {
+      const cap = new THREE.MeshStandardMaterial({
+        color: index % 2 ? '#242932' : '#2a3c4b',
+        roughness: 0.86,
+      })
+      const frame = new THREE.MeshStandardMaterial({ color: '#232524', roughness: 0.5 })
+      const lens = new THREE.MeshStandardMaterial({
+        color: '#859da6',
+        transparent: true,
+        opacity: 0.36,
+        roughness: 0.2,
+        depthWrite: false,
+      })
+      this.owned.push(cap, frame, lens)
+      const crown = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI * 0.54),
+        cap,
+      )
+      crown.scale.set(0.111, 0.107, 0.132)
+      crown.position.set(0, 0.134, -0.015)
+      const peak = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 6), cap)
+      peak.scale.set(0.108, 0.009, 0.084)
+      peak.position.set(0, 0.129, index % 2 ? -0.117 : 0.109)
+      peak.rotation.x = index % 2 ? -0.12 : 0.08
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.009, 0.011), frame)
+      brow.position.set(0, 0.112, 0.103)
+      this.equipment.add(crown, peak, brow)
+      for (const side of [-1, 1]) {
+        const shield = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), lens)
+        shield.scale.set(0.046, 0.029, 0.009)
+        shield.position.set(side * 0.044, 0.086, 0.105)
+        shield.rotation.y = side * 0.24
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.011, 0.139), frame)
+        arm.position.set(side * 0.095, 0.098, 0.037)
+        arm.rotation.y = -side * 0.15
+        arm.rotation.x = -0.18
+        this.equipment.add(shield, arm)
+      }
+      head.add(this.equipment)
+    }
     this.root.add(body)
     this.body = body
     this.ready = true
@@ -529,7 +578,7 @@ export class CrewMember {
   settle() {
     this.rest()
     this.rightWeight = this.leftWeight = this.workWeight = this.lookWeight = 0
-    this.bent = this.knelt = this.leant = this.glance = 0
+    this.bent = this.knelt = this.leant = this.glance = this.nod = 0
     this.measure()
   }
   grip(left: THREE.Vector3 | null, right: THREE.Vector3 | null) {
@@ -758,6 +807,7 @@ export class CrewMember {
     facing.set(Math.sin(this.heading), 0, Math.cos(this.heading))
     if (site) facing.transformDirection(site.matrixWorld)
     sideways.crossVectors(up, facing).normalize()
+    let nod = 0
     if (this.lookWeight > 0.01) {
       goal.copy(this.lookGoal)
       if (site) site.localToWorld(goal)
@@ -766,7 +816,15 @@ export class CrewMember {
       const offset = Math.atan2(goal.dot(sideways), goal.dot(facing))
       const wanted = Math.max(-1.1, Math.min(1.1, offset)) * this.lookWeight
       this.glance = approach(this.glance, wanted, 5, dt)
+      const elevation = Math.atan2(
+        goal.y - this.stature + 0.14,
+        Math.max(0.16, Math.hypot(goal.x, goal.z)),
+      )
+      nod = THREE.MathUtils.clamp(-elevation - fold * 0.55, -0.74, 0.5) * this.lookWeight
     } else this.glance = approach(this.glance, 0, 5, dt)
+    this.nod = approach(this.nod, nod, 6, dt)
+    this.bend('Neck', this.nod * 0.42)
+    this.bend('Head', this.nod * 0.58)
     if (Math.abs(this.glance) > 0.004) {
       this.bend('Neck', 0, this.glance * 0.45, 0)
       this.bend('Head', 0, this.glance * 0.45, 0)
@@ -783,6 +841,7 @@ export class CrewMember {
       this.bend('Chest', 0, twist * 0.32, 0)
     }
     const fine = this.rightWeight > 0.01 || this.leftWeight > 0.01 || this.workWeight > 0.01
+    this.holder.position.copy(this.palm)
     if (this.workWeight <= 0.01) this.holder.quaternion.copy(this.holderRest)
     if (drop < 0.004 && !fine) return
     root.updateWorldMatrix(true, true)
@@ -862,6 +921,17 @@ export class CrewMember {
     turn.copy(parent.invert().multiply(world))
     this.holder.quaternion.copy(this.holderRest).slerp(turn, this.workWeight)
     this.holder.updateWorldMatrix(false, true)
+    if (this.touching && !this.stowed) {
+      this.socketError.copy(this.workGoal)
+      if (site) site.localToWorld(this.socketError)
+      this.socketError
+        .sub(this.toolTip(reach))
+        .clampLength(0, 0.085)
+        .multiplyScalar(this.workWeight)
+      this.holder.getWorldPosition(reach)
+      this.holder.position.copy(hand.worldToLocal(reach.add(this.socketError)))
+      this.holder.updateWorldMatrix(false, true)
+    }
     const socket = this.tools.get('wrench')?.userData.socket as THREE.Object3D | undefined
     if (socket && this.spin) socket.rotation.z += this.spin * dt
     if (this.brace && !this.leftHeld && !this.stowed) {
@@ -885,10 +955,14 @@ export class CrewMember {
     mesh.updateWorldMatrix(true, false)
     const mouth =
       this.tool === 'lance' ? 0.81 : this.tool === 'spray' ? 0.158 : toolReach[this.tool]
+    if (this.tool === 'wrench') return target.set(0, 0.025, 0.26).applyMatrix4(mesh.matrixWorld)
     return target.set(0, 0.02, mouth).applyMatrix4(mesh.matrixWorld)
   }
   dispose() {
     this.root.removeFromParent()
+    this.equipment.traverse((part) => {
+      if (part instanceof THREE.Mesh) part.geometry.dispose()
+    })
     this.mixer?.stopAllAction()
     for (const material of this.owned) material.dispose()
     for (const tool of this.tools.values()) {

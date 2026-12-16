@@ -51,7 +51,7 @@ import {
   shotFrame,
   shotIndoors,
 } from './garage-plan'
-import { type BayRig, GarageProps, nutLayout, setDoor, setLift } from './garage-rig'
+import { type BayRig, exhaustJoint, GarageProps, nutLayout, setDoor, setLift } from './garage-rig'
 import {
   crewClear,
   exitLane,
@@ -217,8 +217,8 @@ export const exhaustLayout = { stand: 0.6, inset: 0.59 } as const
 export const partLayout = {
   pieces: [
     [-0.25, 0.25, -0.105, 0.105, -0.105, 0.105],
-    [-0.25, -0.15, -0.07, 0.03, -0.37, -0.03],
-    [0.15, 0.25, -0.07, 0.03, -0.37, -0.03],
+    [-0.25, -0.15, -0.07, 0.03, -exhaustJoint.depth - 0.005, 0],
+    [0.15, 0.25, -0.07, 0.03, -exhaustJoint.depth - 0.005, 0],
     [-0.03, 0.03, -0.03, 0.03, 0.05, 0.35],
   ],
   ahead: 0.62,
@@ -1866,16 +1866,18 @@ export class GarageSession {
           time: garageTiming.station,
           begin: () => {
             this.touches[index] = ['car', 'wheel']
+            member.lean = 0.22
+            member.crouch = 0.24
           },
           run: (t) => {
             const arm =
               this.side * member.shoulder(-1, this.third).x - this.side * member.root.position.x
-            const sweep = arm + Math.sin(t * Math.PI * 3) * 0.42
+            const sweep = arm + Math.sin(t * Math.PI * 3) * 0.32
             const wave = 0.5 - 0.5 * Math.cos(t * Math.PI * 2.5 + station)
             this.follow(index, 0.9)
             const goal = this.hit.point
             let found = false
-            for (const pick of [wave, wave * workLayout.side]) {
+            for (const pick of [wave, wave * workLayout.side, workLayout.side * 0.78]) {
               if (!this.panel(index, sweep, true, pick, this.hit, 0.5)) continue
               member.shoulder(-1, this.third)
               this.third.y -= 0.1
@@ -1893,8 +1895,10 @@ export class GarageSession {
               break
             }
             if (!found) return
-            if (member.reached || member.tip.distanceTo(goal) < workLayout.contact) {
-              this.site?.localToWorld(this.fourth.copy(member.tip))
+            const contact = member.toolTip(this.fourth)
+            this.site?.worldToLocal(contact)
+            if (member.reached && contact.distanceTo(member.tip) < workLayout.contact) {
+              this.site?.localToWorld(contact)
               const { normal } = this.hit
               const top = Math.max(normal.y, Math.abs(normal.x) * 0.9) > Math.abs(normal.z)
               this.hooks.cover(kind, this.fourth, radius, top)
@@ -1906,8 +1910,8 @@ export class GarageSession {
             member.work(goal, true)
             member.look(goal)
             const height = goal.y - carryLayout.floor
-            member.crouch = clamp((0.95 - height) * 0.9, 0, 0.5)
-            member.lean = 0.16
+            member.crouch = clamp((1.15 - height) * 0.95, 0.08, 0.55)
+            member.lean = 0.22
           },
           end: () => {
             member.work(null)
@@ -1959,7 +1963,7 @@ export class GarageSession {
             'paint',
             () => this.bandRun(index, true),
             'side',
-            [0.75, 0.5],
+            [0.75, 0.5, 0.25, -0.25],
             false,
           ),
           ...this.rangePass(
@@ -1968,7 +1972,7 @@ export class GarageSession {
             'paint',
             () => this.bandRun(index, false),
             'top',
-            [0.75, 0.5],
+            [0.75, 0.5, 0.25, -0.25],
             false,
           ),
         ]),
@@ -2841,7 +2845,7 @@ export class GarageSession {
     const mount: Spot = { u: bay.u, v: tail + 0.2 }
     const headroom = carryLayout.floor + car.clearance + rise > crewLayout.height + 0.1
     const below: Spot = headroom
-      ? { u: bay.u, v: tail + 0.2 + exhaustLayout.stand }
+      ? { u: bay.u - this.side * crewLayout.shoulder, v: tail + 0.2 + exhaustLayout.stand }
       : { u: bay.u + this.side * 0.2, v: tail - 0.62 }
     const out = this.memberSide(lead)
     const beside: Spot = { u: bay.u - out * 1.3, v: tail - 0.46 }
@@ -2898,46 +2902,54 @@ export class GarageSession {
     }
     const watch = () => this.frame('tips', mount, mountHeight() - carryLayout.floor - 0.1)
     const bolts = (label: number): Step[] => {
-      const list: Step[] = []
-      for (let burst = 0; burst < 3; burst++)
-        list.push(
-          {
-            time: garageTiming.bolt,
-            begin: () => {
-              this.hooks.ratchet()
-              fitter.hold('wrench')
-              fitter.spin = 40 * label
-              fitter.effort = 0.8
-              fitter.kneel = stoop()
-              fitter.lean = 0.25
-            },
-            run: () => {
-              this.place(
-                mount.u + (burst === 1 ? 1 : -1) * 0.166,
-                tail + exhaustLayout.inset,
-                mountHeight() - 0.02,
-                to,
-              )
-              fitter.work(to, true)
-              fitter.look(to)
-            },
-          },
-          {
-            time: 0.25,
-            begin: () => {
-              fitter.spin = 0
-              fitter.effort = 0
-            },
-          },
+      const reach = (side: number, drop: number) => {
+        this.place(
+          mount.u + side * exhaustJoint.strap,
+          tail + exhaustLayout.inset,
+          mountHeight() - 0.01 - drop,
+          to,
         )
-      list.push({
-        time: 0.25,
+        fitter.work(to, true)
+        fitter.look(to)
+      }
+      const drive = (side: number): Step => ({
+        time: garageTiming.bolt,
         begin: () => {
-          fitter.work(null)
-          fitter.hold('none')
+          this.hooks.ratchet()
+          fitter.spin = 40 * label
+          fitter.effort = 0.8
+        },
+        run: () => reach(side, 0),
+        end: () => {
+          fitter.spin = 0
+          fitter.effort = 0
         },
       })
-      return list
+      return [
+        {
+          time: 0.48,
+          begin: () => {
+            fitter.hold('wrench')
+            fitter.kneel = stoop()
+            fitter.lean = 0.25
+          },
+          run: (t) => reach(-1, 0.47 * (1 - ease(t))),
+        },
+        drive(-1),
+        {
+          time: 0.49,
+          run: (t) => reach(2 * ease(span(t, 0.16, 0.84)) - 1, 0.12 * Math.sin(Math.PI * t)),
+        },
+        drive(1),
+        {
+          time: 0.58,
+          run: (t) => reach(1, 0.49 * ease(t)),
+          end: () => {
+            fitter.work(null)
+            fitter.hold('none')
+          },
+        },
+      ]
     }
     const fit: Step[] = [
       {
@@ -2963,9 +2975,9 @@ export class GarageSession {
           this.partCarrier[0] = null
         },
         run: (t) => {
-          old.rotation.y = turnToward(mountedYaw, partYaw, ease(span(t, 0, 0.5)))
-          old.position.copy(mountAt(0.3 * ease(span(t, 0.32, 1)), 1 - ease(span(t, 0, 0.43))))
-          if (t >= 0.43) this.partCarrier[0] = lead
+          old.rotation.y = turnToward(mountedYaw, partYaw, ease(span(t, 0.46, 0.9)))
+          old.position.copy(mountAt(0.3 * ease(span(t, 0.55, 1)), 1 - ease(span(t, 0.18, 0.6))))
+          if (t >= 0.6) this.partCarrier[0] = lead
           hold(fitter, old)
           fitter.look(old.position)
         },
@@ -3127,7 +3139,11 @@ export class GarageSession {
       },
       {
         time: 0.3,
-        begin: () => {
+        run: (t) => {
+          this.place(mount.u - 0.3, mount.v - 0.1, mountHeight() - 0.12 - 0.5 * ease(t), lamp)
+          helper.work(lamp, false, 0.3)
+        },
+        end: () => {
           helper.work(null)
           helper.look(null)
           helper.hold('none')
@@ -3257,10 +3273,13 @@ export class GarageSession {
     }
     if (shot !== this.shown) {
       const through = shotIndoors[shot] !== shotIndoors[this.shown]
+      const crossing =
+        (shot === 'quarter' && this.shown === 'bow') || (shot === 'bow' && this.shown === 'quarter')
       this.shown = shot
       if (
         calm ||
         through ||
+        crossing ||
         shot === 'hub' ||
         this.camera.distanceTo(this.cameraGoal) > cameraRoom.cut
       ) {

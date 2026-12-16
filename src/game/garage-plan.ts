@@ -480,6 +480,8 @@ export function shotFrame(
     aim(eye, bay.u + 1.5, tail - 3.4, 0.82)
     aim(look, bay.u, tail + 0.2, 0.45 + lift)
     if (lift > 0.5) {
+      eye.u = bay.u + 2.45
+      eye.y = 0.66
       target.fov = 24
       look.y = lift - 0.05
     }
