@@ -73,8 +73,10 @@ export const roaming = {
   turnLongest: 14,
   eitherWay: 2.6,
   sweep: 6,
+  turnGrade: 0.15,
   backDone: 1.2,
   backSpeed: 2.5,
+  retreatSpeed: 3,
   backFarthest: 60,
   leg: { longest: 3, farthest: 4.5, stall: 0.5, settle: 0.6, check: 0.2 },
   creep: 2,
@@ -193,6 +195,7 @@ export class Pilot {
   private turning = 0
   private leg = 1
   private backing = false
+  private retreating = false
   private turnSide = 1
   private backFrom = { x: 0, s: 0 }
   private legSteer = 0
@@ -256,6 +259,7 @@ export class Pilot {
     this.wayAge = 0
     this.turning = 0
     this.backing = false
+    this.retreating = false
     this.escape = 0
     this.stillFor = 0
     this.trail = []
@@ -498,6 +502,10 @@ export class Pilot {
     const boxed = !this.aheadClear && Math.abs(v) < 2 && this.clear(car, -1)
     if (boxed && Math.abs(bearing) <= roaming.boxed) return this.startEscape(car, dt)
     const behind = Math.abs(bearing) > roaming.turnBack
+    if (behind && !this.backing && !this.retreating && car.s - way.joinS > roaming.backFarthest) {
+      const ground = car.world.surface(car.x, car.s)
+      this.retreating = Math.hypot(ground.slopeX, ground.slopeS) > roaming.steepDown
+    }
     if (this.backing) {
       const backed = Math.hypot(car.x - this.backFrom.x, car.s - this.backFrom.s)
       this.legCheck -= dt
@@ -505,9 +513,10 @@ export class Pilot {
         this.legCheck = roaming.leg.check * 2
         if (
           Math.abs(bearing) < roaming.backDone ||
-          backed > roaming.backFarthest ||
+          (backed > roaming.backFarthest &&
+            (!this.retreating || car.s - way.joinS < roaming.sweep)) ||
           !this.clear(car, -1, steer) ||
-          this.roomToTurn(car, right)
+          ((!this.retreating || car.s - way.joinS < reach) && this.roomToTurn(car, right))
         )
           this.backing = false
       }
@@ -519,7 +528,7 @@ export class Pilot {
     if (this.backing) {
       this.mode = 'back'
       this.pushing = -1
-      return this.creep(car, -1, roaming.backSpeed, steer)
+      return this.creep(car, -1, this.retreating ? roaming.retreatSpeed : roaming.backSpeed, steer)
     }
     if (this.turning > 0 || (Math.abs(v) < 3 && (behind || boxed))) {
       if (this.turning <= 0) {
@@ -598,6 +607,10 @@ export class Pilot {
     const side = Math.sign(right) || 1
     const footprint = bodyFootprint(car.world.settings)
     const sweep = Math.max(roaming.sweep, footprint.front + footprint.rear)
+    if (this.retreating) {
+      const ground = car.world.surface(car.x, car.s)
+      if (Math.hypot(ground.slopeX, ground.slopeS) > roaming.turnGrade) return false
+    }
     return this.room(car, -1, side, sweep) >= sweep && this.room(car, 1, -side, sweep) >= sweep
   }
 

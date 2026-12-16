@@ -19,6 +19,7 @@ describe('autodrive finds its way back to the road', () => {
     ['bus', 'behind a garage, facing away'],
     ['bus', 'ringed by rocks with one gap behind'],
     ['bus', 'outside a guardrail'],
+    ['bus', 'across a steep slope'],
     ['motorcycle', 'behind a garage, facing away'],
     ['motorcycle', 'on a steep slope, facing uphill'],
     ['supercar', 'in shallow water by the shore'],
