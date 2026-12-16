@@ -168,6 +168,8 @@ export function condensation(temperature: number, heat: number, speed: number, l
   )
 }
 
+export const vapourPlume = { spread: 0.2, size: 0.038, growth: 7.5 } as const
+
 export class ExhaustVapour {
   private heat = 0
   private carry = 0
@@ -211,8 +213,8 @@ export class ExhaustVapour {
         .add(group.position)
       this.jet
         .set(
-          (Math.random() - 0.5) * 0.36,
-          Math.sin(pitch) * velocity + (Math.random() - 0.55) * 0.23,
+          (Math.random() - 0.5) * vapourPlume.spread,
+          Math.sin(pitch) * velocity + (Math.random() - 0.55) * vapourPlume.spread * 0.6,
           Math.cos(pitch) * velocity - speed,
         )
         .applyQuaternion(group.quaternion)
@@ -225,8 +227,8 @@ export class ExhaustVapour {
         this.jet.y,
         this.jet.z,
         0.57 + density * (0.54 + Math.random() * 0.32),
-        0.075 + Math.random() * 0.045,
-        3.4,
+        vapourPlume.size + Math.random() * vapourPlume.size * 0.6,
+        vapourPlume.growth,
         0.75,
         this.color,
         density * (0.17 / Math.sqrt(particles.rate)),
