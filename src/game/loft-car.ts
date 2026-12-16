@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { type BodyLean, wheelDrop } from './body-lean'
 import { bonnetGeometry, createBonnet } from './bonnet'
 import { type CarBody, wheelGeometry } from './car-bodies'
 import { createCarWheel } from './car-wheel'
@@ -56,6 +57,7 @@ export function loftShell(id: LoftVehicleId) {
 
 export class LoftCarModel {
   group = new THREE.Group()
+  lean?: BodyLean
   exterior = new THREE.Group()
   firstPerson: THREE.Group
   cabin: ReturnType<typeof createBonnet>
@@ -201,7 +203,10 @@ export class LoftCarModel {
         pivot = this.wheelPivots[i],
         wheel = this.wheels[i]
       if (!state || !pivot || !wheel) continue
-      pivot.position.y = (this.wheelRadii[i] ?? this.wheelRadius) + state.offset
+      pivot.position.y =
+        (this.wheelRadii[i] ?? this.wheelRadius) +
+        state.offset +
+        (this.lean ? wheelDrop(this.lean, pivot.position.z) : 0)
       pivot.rotation.y = state.steering
       wheel.rotation.x = state.rotation
     }

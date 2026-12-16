@@ -6,6 +6,7 @@ from PIL import Image
 
 import asphalt
 import ground_detail
+import lamp_lens
 import rock
 from tiling import encode_colour, encode_normal
 
@@ -18,14 +19,18 @@ def grey_image(tone):
 
 def write_rock(folder):
     colour, normal = rock.surface()
-    Image.fromarray(encode_colour(colour), 'RGB').save(folder / 'rock-albedo.jpg', quality=82, optimize=True)
-    Image.fromarray(encode_normal(normal), 'RGB').save(folder / 'rock-normal.png', optimize=True)
+    Image.fromarray(encode_colour(colour), 'RGB').save(folder / 'rock-albedo.webp', quality=86, method=6)
+    Image.fromarray(encode_normal(normal), 'RGB').save(folder / 'rock-normal.webp', quality=90, method=6)
 
 
 def write_asphalt(folder):
     tone, normal = asphalt.surface()
     grey_image(tone).save(folder / 'asphalt-albedo.webp', quality=78, method=6)
     Image.fromarray(encode_normal(normal), 'RGB').save(folder / 'asphalt-normal.webp', quality=84, method=6)
+
+
+def write_lamp_lens(folder):
+    Image.fromarray(encode_normal(lamp_lens.surface()), 'RGB').save(folder / 'lamp-lens.webp', lossless=True, method=6)
 
 
 def write_ground_detail(folder):
@@ -38,12 +43,14 @@ def main():
     write_rock(folder)
     write_asphalt(folder)
     write_ground_detail(folder)
+    write_lamp_lens(folder)
     for name in (
-        'rock-albedo.jpg',
-        'rock-normal.png',
+        'rock-albedo.webp',
+        'rock-normal.webp',
         'asphalt-albedo.webp',
         'asphalt-normal.webp',
         'ground-detail.webp',
+        'lamp-lens.webp',
     ):
         print(name, (folder / name).stat().st_size)
 

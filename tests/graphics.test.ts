@@ -37,11 +37,11 @@ test('bundled terrain images finish loading before driving becomes available', a
   })
   try {
     const page = await browser.newPage()
-    await page.route(/\/assets\/rock-.*\.(?:png|jpg)$/, async (route) => {
+    await page.route(/\/assets\/rock-.*\.webp$/, async (route) => {
       await pending
       await route.continue()
     })
-    const requested = page.waitForRequest(/\/assets\/rock-normal[^/]*\.png$/, {
+    const requested = page.waitForRequest(/\/assets\/rock-normal[^/]*\.webp$/, {
       timeout: 60000,
     })
     await page.goto(fixture.url, { waitUntil: 'domcontentloaded' })
@@ -73,7 +73,7 @@ test('bundled terrain image failures surface a recoverable startup error', async
   const browser = await chromium.launch({ executablePath: browserExecutable(), headless: true })
   try {
     const page = await browser.newPage()
-    await page.route(/\/assets\/rock-normal[^/]*\.png$/, (route) => route.abort())
+    await page.route(/\/assets\/rock-normal[^/]*\.webp$/, (route) => route.abort())
     await page.goto(fixture.url)
     await page.getByText('The renderer could not prepare the road. Reload to try again.').waitFor({
       timeout: 60000,
@@ -82,7 +82,7 @@ test('bundled terrain image failures surface a recoverable startup error', async
     expect(
       await page.locator('.drive > canvas').evaluate((canvas) => canvas.style.visibility),
     ).toBe('hidden')
-    await page.unroute(/\/assets\/rock-normal[^/]*\.png$/)
+    await page.unroute(/\/assets\/rock-normal[^/]*\.webp$/)
     await page.reload()
     await page.locator('.intro .text-button').click({ timeout: 60000 })
     await page.waitForSelector('[data-assistance="full"]')

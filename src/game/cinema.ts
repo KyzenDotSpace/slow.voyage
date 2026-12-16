@@ -1,8 +1,27 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { ExposureMeter, exposureChunk } from './exposure'
+import { gradeChunk, gradeLut } from './grade'
+import { fringeChunk, lensChunk, sunOnScreen } from './lens'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
+export const mirrorTrace = {
+  steps: 24,
+  refine: 5,
+  growth: 1.24,
+  thickness: 0.15,
+  smear: 6,
+  streak: 0.035,
+  facing: 0.25,
+} as const
+
 export function reflectionTrace(buffer: string, depth: string, uv: string, sample: string) {
+  const read = buffer === 'source' ? 'texture2D(depth, SPOT).x' : 'readDepth(SPOT)'
+  const sceneDepth = (spot: string) => read.replace('SPOT', spot)
+  const taps = Array.from({ length: mirrorTrace.smear }, (_, index) => {
+    const place = (index / (mirrorTrace.smear - 1)) * 2 - 1
+    return `glint += min(texture2D(${buffer}, hitSpot + streak * ${place.toFixed(3)}).rgb, vec3(12.0));`
+  }).join('\n      ')
   return `
   float mirror = clamp(${sample}.a - 1.0, 0.0, 1.0);
   if (mirror > 0.01 && ${depth} < 1.0) {
@@ -11,40 +30,142 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
     vec3 bounce = reflect(normalize(origin), viewUp);
     float reach = length(origin);
     float distant = smoothstep(36.0, 180.0, reach);
-    float stride = clamp(reach * 0.019, 0.26, 9.0);
+    float stride = clamp(reach * 0.016, 0.18, 9.0);
     float travelled = stride * (0.35 + 0.3 * grain(gl_FragCoord.xy));
-    for (int index = 0; index < 24; index++) {
+    for (int index = 0; index < ${mirrorTrace.steps}; index++) {
+      float last = travelled;
       travelled += stride;
       vec3 point = origin + bounce * travelled;
       vec4 clip = projection * vec4(point, 1.0);
       if (clip.w <= 0.0) break;
       vec2 spot = clip.xy / clip.w * 0.5 + 0.5;
       if (spot.x < 0.0 || spot.x > 1.0 || spot.y < 0.0 || spot.y > 1.0) break;
-      float gap = viewDepth(${buffer === 'source' ? 'texture2D(depth, spot).x' : 'readDepth(spot)'}) - point.z;
-      float limit = 1.0 + stride * 1.8;
-      stride *= 1.24;
-      if (gap <= 0.0 || gap >= limit) continue;
-      vec4 seen = texture2D(${buffer}, spot);
+      float gap = viewDepth(${sceneDepth('spot')}) - point.z;
+      float span = stride;
+      stride *= ${mirrorTrace.growth.toFixed(2)};
+      if (gap <= 0.0) continue;
+      float near = last;
+      float far = travelled;
+      vec2 hitSpot = spot;
+      float hitGap = gap;
+      for (int refine = 0; refine < ${mirrorTrace.refine}; refine++) {
+        float middle = (near + far) * 0.5;
+        vec3 probe = origin + bounce * middle;
+        vec4 probeClip = projection * vec4(probe, 1.0);
+        vec2 probeSpot = probeClip.xy / probeClip.w * 0.5 + 0.5;
+        float probeGap = viewDepth(${sceneDepth('probeSpot')}) - probe.z;
+        if (probeGap > 0.0) {
+          far = middle;
+          hitSpot = probeSpot;
+          hitGap = probeGap;
+        } else near = middle;
+      }
+      float thickness = max(${mirrorTrace.thickness.toFixed(2)}, span * 0.5);
+      if (hitGap >= thickness) continue;
+      vec4 seen = texture2D(${buffer}, hitSpot);
       if (seen.a > 1.01) continue;
-      vec2 border = smoothstep(vec2(0.0), vec2(0.08), spot) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), spot));
-      vec2 smear = vec2(0.002, 0.0045) * (1.0 + min(3.0, travelled * 0.11));
-      vec3 glint = min(seen.rgb, vec3(12.0)) * 2.0;
-      glint += min(texture2D(${buffer}, spot + smear * vec2(1.0, 0.6)).rgb, vec3(12.0));
-      glint += min(texture2D(${buffer}, spot + smear * vec2(-1.0, 0.4)).rgb, vec3(12.0));
-      glint += min(texture2D(${buffer}, spot + smear * vec2(0.5, -1.0)).rgb, vec3(12.0));
-      glint += min(texture2D(${buffer}, spot + smear * vec2(-0.6, -0.8)).rgb, vec3(12.0));
-      float blend = mirror * border.x * border.y * mix(0.72, 0.94, distant);
-      color = mix(color, glint / 6.0, blend * (1.0 - smoothstep(0.68, 1.0, gap / limit)));
+      vec2 sideStep = vec2(0.0015, 0.0);
+      vec2 upStep = vec2(0.0, 0.0015);
+      vec4 hitView = unprojection * vec4(hitSpot * 2.0 - 1.0, ${sceneDepth('hitSpot')} * 2.0 - 1.0, 1.0);
+      vec4 sideView = unprojection * vec4((hitSpot + sideStep) * 2.0 - 1.0, ${sceneDepth('(hitSpot + sideStep)')} * 2.0 - 1.0, 1.0);
+      vec4 upView = unprojection * vec4((hitSpot + upStep) * 2.0 - 1.0, ${sceneDepth('(hitSpot + upStep)')} * 2.0 - 1.0, 1.0);
+      vec3 hitPoint = hitView.xyz / hitView.w;
+      vec3 face = normalize(cross(sideView.xyz / sideView.w - hitPoint, upView.xyz / upView.w - hitPoint));
+      if (dot(face, hitPoint) > 0.0) face = -face;
+      if (dot(face, bounce) > ${mirrorTrace.facing.toFixed(2)}) break;
+      vec2 border = smoothstep(vec2(0.0), vec2(0.08), hitSpot) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), hitSpot));
+      vec4 aheadClip = projection * vec4(origin + bounce * (travelled + 1.0), 1.0);
+      vec2 along = aheadClip.w > 0.0 ? aheadClip.xy / aheadClip.w * 0.5 + 0.5 - hitSpot : vec2(0.0, 1.0);
+      along = normalize(along + vec2(0.0, 1e-5));
+      float rough = 1.0 - mirror * 0.85;
+      vec2 streak = along * ${mirrorTrace.streak.toFixed(3)} * rough * clamp(travelled * 0.12, 0.08, 1.0);
+      vec3 glint = vec3(0.0);
+      ${taps}
+      float fade = 1.0 - smoothstep(${(mirrorTrace.steps * 0.6).toFixed(1)}, ${mirrorTrace.steps.toFixed(1)}, float(index));
+      float blend = mirror * border.x * border.y * mix(0.72, 0.94, distant) * fade;
+      color = mix(color, glint / ${mirrorTrace.smear.toFixed(1)}, blend * (1.0 - smoothstep(0.5, 1.0, hitGap / thickness)));
       break;
     }
   }`
 }
 
+export const airLook = {
+  density: 0.00032,
+  falloff: 1 / 650,
+  mie: 0.75,
+  broad: 0.3,
+  sharpShare: 0.6,
+  mieShare: 0.55,
+  sunGlow: 0.5,
+  floor: 0.2,
+  cloudScale: 1 / 900,
+  cloudSoft: 0.22,
+  cloudShade: 0.42,
+} as const
+
+function lobe(g: number, share: number) {
+  const scale = (share * (1 - g) ** 3) / (1 - g * g)
+  return `${scale.toFixed(5)} * ${(1 - g * g).toFixed(4)} / pow(${(1 + g * g).toFixed(4)} - ${(2 * g).toFixed(3)} * cosine, 1.5)`
+}
+
+export const airChunk = `
+uniform vec3 sunDirection;
+uniform vec3 sunColor;
+uniform vec3 hazeColor;
+uniform vec3 scatter;
+uniform vec3 cloudShadow;
+float airHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float airNoise(vec2 p) {
+  vec2 cell = floor(p);
+  vec2 fraction = fract(p);
+  fraction = fraction * fraction * (3.0 - 2.0 * fraction);
+  return mix(
+    mix(airHash(cell), airHash(cell + vec2(1.0, 0.0)), fraction.x),
+    mix(airHash(cell + vec2(0.0, 1.0)), airHash(cell + vec2(1.0, 1.0)), fraction.x),
+    fraction.y
+  );
+}
+float cloudCover(vec2 ground) {
+  vec2 p = ground * ${airLook.cloudScale.toFixed(6)} + vec2(cloudShadow.z * 0.0016, cloudShadow.z * 0.0006) * 0.6;
+  const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+  float total = airNoise(p) * 0.5;
+  p = turn * p * 2.03;
+  total += airNoise(p) * 0.25;
+  p = turn * p * 2.01;
+  total += airNoise(p) * 0.125;
+  total /= 0.875;
+  float cut = mix(0.79, 0.28, cloudShadow.x);
+  return smoothstep(cut - 0.04, cut + ${airLook.cloudSoft.toFixed(2)}, total);
+}
+vec3 airLight(vec3 color, vec3 view, float solid) {
+  vec3 world = (cameraWorld * vec4(view, 1.0)).xyz;
+  vec3 eye = cameraWorld[3].xyz;
+  vec3 offset = world - eye;
+  float reach = length(offset);
+  vec3 ray = offset / max(reach, 1e-4);
+  if (cloudShadow.y > 0.0 && sunDirection.y > 0.02) {
+    vec2 aloft = world.xz + sunDirection.xz / sunDirection.y * 1500.0;
+    color *= 1.0 - cloudCover(aloft) * cloudShadow.y * solid;
+  }
+  float fall = ${airLook.falloff.toFixed(6)};
+  float rise = offset.y * fall;
+  float layer = abs(rise) > 1e-3 ? (1.0 - exp(-rise)) / rise : 1.0;
+  float thickness = ${airLook.density.toFixed(6)} * reach * exp(-max(eye.y, 0.0) * fall) * max(layer, ${airLook.floor.toFixed(2)});
+  float cosine = dot(ray, sunDirection);
+  float lobe = ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
+  vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
+  vec3 air = hazeColor + sunColor * lobe * ${airLook.sunGlow.toFixed(2)};
+  return mix(color, air, clamp(thick, 0.0, 1.0) * solid);
+}
+`
+
 export const cinemaLook = {
   samples: 4,
   bloomLevels: 5,
-  bloomThreshold: 3,
-  bloomKnee: 0.8,
+  bloomThreshold: 1.6,
+  bloomKnee: 0.5,
   bloomStrength: 0.5,
   bloomSkyCeiling: 32,
   bloomSolidCeiling: 10,
@@ -135,12 +256,10 @@ export class CinematicPipeline {
   shutter = new Shutter()
   lensRain = 0
   lensTime = 0
-  air = {
-    sunDirection: new THREE.Vector3(0, 1, 0),
-    sunColor: new THREE.Color(),
-    hazeColor: new THREE.Color(),
-    scatter: new THREE.Vector3(1, 1, 1),
-  }
+  air = skyAir()
+  exposure = new ExposureMeter()
+  private lut = gradeLut()
+  private frame = 0
   private bright = pass(brightFragment('source'), {
     source: { value: null },
     texel: { value: new THREE.Vector2() },
@@ -283,16 +402,17 @@ ${shutterUniforms}
 uniform sampler2D depth;
 uniform mat4 unprojection;
 uniform mat4 cameraWorld;
-uniform vec3 sunDirection;
-uniform vec3 sunColor;
-uniform vec3 hazeColor;
-uniform vec3 scatter;
 uniform float haze;
 uniform mat4 projection;
 uniform vec3 viewUp;
 uniform float lensRain;
 uniform float lensTime;
 varying vec2 vUv;
+${airChunk}
+${exposureChunk}
+${gradeChunk}
+${fringeChunk}
+${lensChunk}
 float grain(vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
@@ -325,7 +445,7 @@ void main() {
   vec2 sight = vUv + drops.xy;
   vec4 scene = texture2D(source, sight);
   float solid = clamp(scene.a, 0.0, 1.0);
-  vec3 color = scene.rgb;
+  vec3 color = fringed(source, sight, scene.rgb);
   float depthValue = texture2D(depth, sight).x;
   ${expose('source', 'sight', 'depthValue')}
   ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
@@ -333,18 +453,11 @@ void main() {
   color *= mix(1.0, pow(open, shadeStrength), solid);
   if (depthValue < 1.0 && haze > 0.0) {
     vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
-    view /= view.w;
-    float reach = length(view.xyz);
-    vec3 ray = normalize((cameraWorld * vec4(view.xyz, 0.0)).xyz);
-    float height = (cameraWorld * vec4(view.xyz, 1.0)).y - cameraWorld[3].y;
-    vec3 thick = 1.0 - exp(-reach * 0.0006 * scatter);
-    float low = exp(-max(height + 25.0, 0.0) * 0.011);
-    float toward = pow(max(dot(ray, sunDirection), 0.0), 5.0);
-    vec3 air = hazeColor + sunColor * toward * 0.45;
-    color = mix(color, air, clamp(thick * (0.22 + 0.42 * low) * haze, 0.0, 1.0) * solid);
+    color = airLight(color, view.xyz / view.w, solid * haze);
   }
   color += texture2D(glow, sight).rgb * glowStrength;
-  color *= 1.0 + drops.z * 0.06;
+  color += sunFlare(source, sight) * haze;
+  color *= (1.0 + drops.z * 0.06) * mix(1.0, exposureScale(), haze);
   vec3 mapped = color;
   #ifdef TONE_MAPPING
   mapped = toneMapping(color);
@@ -354,9 +467,10 @@ void main() {
   display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
   display = mix(vec3(luma), display, saturation);
+  display = mix(display, graded(display), haze);
   vec2 lens = (vUv - 0.5) * vec2(aspect, 1.0);
   display *= 1.0 - vignette * smoothstep(0.42, 1.05, length(lens));
-  display += (grain(gl_FragCoord.xy) - 0.5) / 255.0;
+  display = mix(display + (grain(gl_FragCoord.xy) - 0.5) / 255.0, grained(display, lensFrame), haze);
   gl_FragColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
   #include <colorspace_fragment>
 }`,
@@ -384,6 +498,12 @@ void main() {
       sunColor: { value: new THREE.Color() },
       hazeColor: { value: new THREE.Color() },
       scatter: { value: new THREE.Vector3(1, 1, 1) },
+      cloudShadow: { value: new THREE.Vector3() },
+      exposureMap: this.exposure.uniform,
+      gradeLut: { value: this.lut },
+      sunSpot: { value: new THREE.Vector3() },
+      flareColor: { value: new THREE.Color() },
+      lensFrame: { value: 0 },
       haze: { value: 1 },
       rushReach: { value: cinemaLook.rushReach },
       projection: { value: new THREE.Matrix4() },
@@ -530,6 +650,12 @@ void main() {
     develop.sunColor?.value.copy(this.air.sunColor)
     develop.hazeColor?.value.copy(this.air.hazeColor)
     develop.scatter?.value.copy(this.air.scatter)
+    develop.cloudShadow?.value.copy(cloudShading(this.air))
+    sunOnScreen(develop.sunSpot?.value, camera, this.air.sunDirection)
+    develop.flareColor?.value.copy(this.air.sunColor)
+    if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
+    this.exposure.aim(this.air.sunColor, this.air.sunDirection, this.air.hazeColor)
+    this.exposure.measure(this.renderer, this.scene.texture)
     this.draw(this.develop, null)
   }
 
@@ -547,9 +673,30 @@ void main() {
     ])
       material.dispose()
     this.quad.dispose()
+    this.exposure.dispose()
+    this.lut.dispose()
     this.dark.dispose()
     this.clear.dispose()
   }
+}
+
+export function skyAir() {
+  return {
+    sunDirection: new THREE.Vector3(0, 1, 0),
+    sunColor: new THREE.Color(),
+    hazeColor: new THREE.Color(),
+    scatter: new THREE.Vector3(1, 1, 1),
+    clouds: 0.5,
+    time: 0,
+  }
+}
+
+const shading = new THREE.Vector3()
+
+export function cloudShading(air: ReturnType<typeof skyAir>) {
+  const sun = 0.2126 * air.sunColor.r + 0.7152 * air.sunColor.g + 0.0722 * air.sunColor.b
+  const strength = airLook.cloudShade * Math.min(1, Math.max(0, sun * 2.2 - 0.1))
+  return shading.set(air.clouds, strength * Math.min(1, air.clouds * 2), air.time)
 }
 
 function blank(level: number) {

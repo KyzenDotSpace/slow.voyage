@@ -10,6 +10,15 @@ export default defineConfig({
     strictPort: true,
     watch: { ignored: ['**/.review/**'] },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ }],
+        },
+      },
+    },
+  },
   plugins: [
     reviewFiles(),
     tanstackStart({

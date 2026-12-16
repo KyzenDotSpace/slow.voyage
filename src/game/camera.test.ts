@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { cameraSlope, DrivingCamera } from './camera'
+import { cameraSlope, chaseFraming, DrivingCamera } from './camera'
 import { driverEye, hoodEye } from './driver-eye'
 import { hillGrade, swellGrade } from './field'
 import { renderedGround } from './ground-fixture'
@@ -119,10 +119,11 @@ test('speed field of view is smooth, bounded, and symmetric in reverse', () => {
     for (let i = 0; i < rate * 3; i++) view.update(subject, world, 'chase', 1 / rate)
     return camera.fov
   }
-  expect(result(0, 60)).toBe(68)
-  expect(result(45, 60)).toBeCloseTo(76, 3)
+  const widest = chaseFraming.fov + chaseFraming.widening
+  expect(result(0, 60)).toBeCloseTo(chaseFraming.fov, 3)
+  expect(result(45, 60)).toBeCloseTo(widest, 3)
   expect(result(-45, 60)).toBeCloseTo(result(45, 60), 6)
-  expect(result(1000, 60)).toBeLessThanOrEqual(76)
+  expect(result(1000, 60)).toBeLessThanOrEqual(widest + 1e-4)
   expect(result(25, 30)).toBeCloseTo(result(25, 144), 6)
 })
 

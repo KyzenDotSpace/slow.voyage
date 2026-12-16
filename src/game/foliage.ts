@@ -508,6 +508,7 @@ export class Foliage {
   private bareLoading: Promise<void> | null = null
   private pictures: Scene['trees']
   private own = new Map<string, HTMLImageElement | null>()
+  private requested = new Set<string>()
   ready: Promise<void>
   private season: Season
   private disposed = false
@@ -751,10 +752,17 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
   use(pictures: Scene['trees']) {
     if (pictures === this.pictures) return
     this.pictures = pictures
+    this.fetchOwn()
+  }
+  private fetchOwn() {
+    const pictures = this.pictures
     const wanted = Object.values(pictures ?? {})
-      .flatMap((picture) => [picture.leafed, picture.bare])
-      .filter((url): url is string => url !== undefined && !this.own.has(url))
+      .flatMap((picture) =>
+        this.season === 'winter' ? [picture.leafed, picture.bare] : [picture.leafed],
+      )
+      .filter((url): url is string => url !== undefined && !this.requested.has(url))
     if (!wanted.length) return
+    for (const url of wanted) this.requested.add(url)
     const loading = Promise.all(
       wanted.map(
         (url) =>
@@ -801,7 +809,10 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
   }
   update(season: Season) {
     this.season = season
-    if (season === 'winter') this.loadBare()
+    if (season === 'winter') {
+      this.loadBare()
+      this.fetchOwn()
+    }
     this.leafNormals.value = season === 'winter' ? bareCrown : 1
     const context = this.canvas.getContext('2d')
     if (!context) throw new Error('Foliage canvas is unavailable')

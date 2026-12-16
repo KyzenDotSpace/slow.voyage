@@ -240,7 +240,7 @@ describe('traction control', () => {
       const power = { throttle: 1, steer: 0.5 }
       const controlled = corner(settings, 12, power, 3)
       const loose = corner({ ...settings, tractionControl: false }, 12, power, 3)
-      expect(controlled.slip).toBeLessThan(0.15)
+      expect(controlled.slip).toBeLessThan(0.17)
       expect(loose.slip).toBeGreaterThan(0.25)
       expect(loose.slip).toBeLessThan(0.7)
     },

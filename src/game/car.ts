@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { type BodyLean, wheelDrop } from './body-lean'
 import { createBonnet } from './bonnet'
 import { createBusBody } from './bus-body'
 import { busLayout } from './bus-layout'
@@ -18,6 +19,7 @@ import type { Settings } from './world'
 
 export class CarModel {
   group = new THREE.Group()
+  lean?: BodyLean
   exterior = new THREE.Group()
   firstPerson: THREE.Group
   bonnet: ReturnType<typeof createBonnet>
@@ -309,7 +311,10 @@ export class CarModel {
         pivot = this.wheelPivots[i],
         wheel = this.wheels[i]
       if (!state || !pivot || !wheel) continue
-      pivot.position.y = (this.wheelRadii[i] ?? this.wheelRadius) + state.offset
+      pivot.position.y =
+        (this.wheelRadii[i] ?? this.wheelRadius) +
+        state.offset +
+        (this.lean ? wheelDrop(this.lean, pivot.position.z) : 0)
       pivot.rotation.y = state.steering
       wheel.rotation.x = state.rotation
     }

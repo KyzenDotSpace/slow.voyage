@@ -111,6 +111,7 @@ export class CarPhysics {
   offroad = false
   sand = false
   stability = 0
+  forwardLoad = 0
   antilockLamp = 0
   tractionLamp = 0
   stabilityLamp = 0
@@ -381,6 +382,10 @@ export class CarPhysics {
     if (!handbrake && !skidding) {
       this.stability = stabilize(this, traction, vehicle.wheelbase, dt, {
         braking: brake > 0,
+        assist:
+          settings.vehicle === 'motorcycle' || input.steeringSource === 'automatic'
+            ? 'strong'
+            : settings.steeringAssist,
         sport: this.suspension.wheels.some((wheel) => wheel.spinning),
       })
     } else this.stability = 0
@@ -482,6 +487,7 @@ export class CarPhysics {
         Math.sign(this.lateralSpeed) * Math.min(Math.abs(this.lateralSpeed), slowdown)
     }
     this.suspension.update(dt, this, acceleration.forward, acceleration.lateral, handbrake)
+    this.forwardLoad = acceleration.forward
     const climber = this.suspension.wheels.reduce<WheelState | null>(
       (highest, wheel) => (wheel.contact && wheel.lift > (highest?.lift ?? 0) ? wheel : highest),
       null,

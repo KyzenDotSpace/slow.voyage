@@ -10,6 +10,8 @@ import supercarLongtailUrl from '../assets/models/cars/supercar-longtail.glb?url
 import supercarTrackUrl from '../assets/models/cars/supercar-track.glb?url'
 import touringUrl from '../assets/models/cars/touring.glb?url'
 import { type BodyChoice, bodyFor, type CarBody } from './car-bodies'
+import { fitCar } from './engines'
+import { lampGlow, lampKind, rampLamp, tailGlow } from './lamp-glow'
 import type { VehicleModel } from './model'
 import { MotorcycleModel } from './motorcycle'
 import { glassFace, reflectSkyline } from './skyline'
@@ -26,7 +28,7 @@ interface Coachwork {
   body?: CarBody
 }
 
-export const lensGlow = { tail: 0.21, head: 0.11 }
+export const lensGlow = { tail: lampGlow.tail, head: lampGlow.head }
 
 export const coachworks: Partial<Record<Vehicle, Coachwork>> = {
   touring: { url: touringUrl, wheel: /^Wheel_[FR][LR]$/, front: /_F[LR]$/, paint: ['body'] },
@@ -396,11 +398,16 @@ export function dressVehicle(
       }
       if (tailSpots) model.tailLightPositions = tailSpots
       const drive = model.update.bind(model)
-      model.update = (wheelStates, braking, night, speed, rpm, gear) => {
-        drive(wheelStates, braking, night, speed, rpm, gear)
-        for (const glow of tails)
-          glow.emissiveIntensity = braking ? 3.2 : night ? 0.9 : lensGlow.tail
-        for (const glow of heads) glow.emissiveIntensity = night ? 2.4 : lensGlow.head
+      const kind = lampKind(fitCar(settings).brakes)
+      let brakeLevel = 0
+      model.update = (wheelStates, braking, night, speed, rpm, gear, dt = 1 / 60) => {
+        drive(wheelStates, braking, night, speed, rpm, gear, dt)
+        brakeLevel = rampLamp(brakeLevel, braking, kind, dt)
+        model.brakeGlow = brakeLevel
+        const tail = tailGlow(brakeLevel, night, kind)
+        for (const glow of tails) glow.emissiveIntensity = tail
+        for (const glow of heads)
+          glow.emissiveIntensity = night ? lampGlow.headNight : lensGlow.head
       }
       for (const mesh of generated) mesh.visible = false
       shadePaint(model, shell)

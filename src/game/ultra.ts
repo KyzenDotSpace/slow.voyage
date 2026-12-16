@@ -11,8 +11,18 @@ import {
   VignetteEffect,
 } from 'postprocessing'
 import * as THREE from 'three'
-import { brightFragment, cinemaLook, reflectionTrace } from './cinema'
+import {
+  airChunk,
+  brightFragment,
+  cinemaLook,
+  cloudShading,
+  reflectionTrace,
+  skyAir,
+} from './cinema'
+import { ExposureMeter, exposureChunk } from './exposure'
 import { reliefLevels } from './governor'
+import { gradeChunk, gradeLut } from './grade'
+import { fringeChunk, lensChunk, sunOnScreen } from './lens'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
 export const ultraLook = {
@@ -106,6 +116,7 @@ class LensEffect extends Effect {
   sunColor = new THREE.Uniform(new THREE.Color())
   hazeColor = new THREE.Uniform(new THREE.Color())
   scatter = new THREE.Uniform(new THREE.Vector3(1, 1, 1))
+  cloudShadow = new THREE.Uniform(new THREE.Vector3())
 
   constructor() {
     super(
@@ -120,10 +131,8 @@ uniform mat4 unprojection;
 uniform mat4 projection;
 uniform mat4 cameraWorld;
 uniform vec3 viewUp;
-uniform vec3 sunDirection;
-uniform vec3 sunColor;
-uniform vec3 hazeColor;
-uniform vec3 scatter;
+${airChunk}
+${fringeChunk}
 vec3 lensBend = vec3(0.0);
 float grain(const in vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -160,20 +169,12 @@ void mainUv(inout vec2 uv) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   float solid = clamp(inputColor.a, 0.0, 1.0);
-  vec3 color = inputColor.rgb;
+  vec3 color = fringed(inputBuffer, uv, inputColor.rgb);
   ${expose('inputBuffer', 'uv', 'depth')}
   ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
   if (depth < 1.0) {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    view /= view.w;
-    float reach = length(view.xyz);
-    vec3 ray = normalize((cameraWorld * vec4(view.xyz, 0.0)).xyz);
-    float height = (cameraWorld * vec4(view.xyz, 1.0)).y - cameraWorld[3].y;
-    vec3 thick = 1.0 - exp(-reach * 0.0006 * scatter);
-    float low = exp(-max(height + 25.0, 0.0) * 0.011);
-    float toward = pow(max(dot(ray, sunDirection), 0.0), 5.0);
-    vec3 air = hazeColor + sunColor * toward * 0.45;
-    color = mix(color, air, clamp(thick * (0.22 + 0.42 * low), 0.0, 1.0) * solid);
+    color = airLight(color, view.xyz / view.w, solid);
   }
   outputColor = vec4(color * (1.0 + lensBend.z * 0.06), inputColor.a);
 }`,
@@ -197,6 +198,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'sunColor',
       'hazeColor',
       'scatter',
+      'cloudShadow',
     ] as const)
       this.uniforms.set(name, this[name])
     this.uniforms.set('rushReach', new THREE.Uniform(cinemaLook.rushReach))
@@ -204,28 +206,42 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 }
 
 class GradeEffect extends Effect {
-  constructor() {
+  exposureMap: THREE.Uniform<THREE.Texture | null>
+  sunSpot = new THREE.Uniform(new THREE.Vector3())
+  flareColor = new THREE.Uniform(new THREE.Color())
+  lensFrame = new THREE.Uniform(0)
+
+  constructor(exposure: ExposureMeter, lut: THREE.Data3DTexture) {
     super(
       'GradeEffect',
       `
 #include <tonemapping_pars_fragment>
 uniform float contrast;
 uniform float saturation;
+${exposureChunk}
+${gradeChunk}
+${lensChunk}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 color = clamp(CustomToneMapping(inputColor.rgb), 0.0, 1.0);
+  vec3 light = (inputColor.rgb + sunFlare(inputBuffer, uv)) * exposureScale();
+  vec3 color = clamp(CustomToneMapping(light), 0.0, 1.0);
   vec3 display = pow(color, vec3(0.4545));
   display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
   display = mix(vec3(luma), display, saturation);
+  display = grained(graded(display), lensFrame);
   outputColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
 }`,
       {
         uniforms: new Map<string, THREE.Uniform>([
           ['contrast', new THREE.Uniform(ultraLook.contrast)],
           ['saturation', new THREE.Uniform(ultraLook.saturation)],
+          ['gradeLut', new THREE.Uniform(lut)],
         ]),
       },
     )
+    this.exposureMap = exposure.uniform as THREE.Uniform<THREE.Texture | null>
+    for (const name of ['exposureMap', 'sunSpot', 'flareColor', 'lensFrame'] as const)
+      this.uniforms.set(name, this[name])
   }
 }
 
@@ -248,13 +264,12 @@ export class UltraPipeline {
   shutter = new Shutter()
   lensRain = 0
   lensTime = 0
-  air = {
-    sunDirection: new THREE.Vector3(0, 1, 0),
-    sunColor: new THREE.Color(),
-    hazeColor: new THREE.Color(),
-    scatter: new THREE.Vector3(1, 1, 1),
-  }
+  air = skyAir()
+  exposure = new ExposureMeter()
   scale = 1
+  private lut = gradeLut()
+  private grade = new GradeEffect(this.exposure, this.lut)
+  private frame = 0
   private shaded = buffer()
   private graded = buffer()
   private size = new THREE.Vector2()
@@ -284,7 +299,7 @@ export class UltraPipeline {
       camera,
       this.lens,
       this.glow,
-      new GradeEffect(),
+      this.grade,
       new VignetteEffect({
         offset: ultraLook.vignetteOffset,
         darkness: ultraLook.vignetteDarkness,
@@ -352,6 +367,13 @@ export class UltraPipeline {
       lens.sunColor.value.copy(this.air.sunColor)
       lens.hazeColor.value.copy(this.air.hazeColor)
       lens.scatter.value.copy(this.air.scatter)
+      lens.cloudShadow.value.copy(cloudShading(this.air))
+      const grade = this.grade
+      sunOnScreen(grade.sunSpot.value, camera, this.air.sunDirection)
+      grade.flareColor.value.copy(this.air.sunColor)
+      grade.lensFrame.value = this.frame++ % 64
+      this.exposure.aim(this.air.sunColor, this.air.sunDirection, this.air.hazeColor)
+      this.exposure.measure(renderer, source.texture)
       this.develop.render(renderer, source, this.graded, 0)
       this.smooth.render(renderer, this.graded, this.shaded, 0)
     } finally {
@@ -366,6 +388,8 @@ export class UltraPipeline {
     this.shaded.dispose()
     this.graded.dispose()
     this.glow.bright.dispose()
+    this.exposure.dispose()
+    this.lut.dispose()
     this.occlusion.depthMipAtlas.dispose()
     for (const pass of [this.occlusion, this.develop, this.smooth]) pass.dispose()
   }

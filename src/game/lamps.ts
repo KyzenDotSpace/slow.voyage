@@ -1,10 +1,86 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { EffectsLevel } from './particles'
+import type { Weather } from './world'
 
 export const beamLayout = { reach: 24, spread: 3, drop: 0.045, segments: 28 } as const
 
+export const headBeam = {
+  intensity: 520,
+  reach: 150,
+  angle: 0.5,
+  penumbra: 0.2,
+  decay: 1.2,
+  aim: 40,
+  toeOut: 1.12,
+  cookie: 256,
+  cutoff: -0.011,
+  kick: Math.tan((15 * Math.PI) / 180),
+  kickTop: 0.012,
+  edge: 0.005,
+  peak: -0.014,
+  peakSpread: 0.026,
+  floor: 0.07,
+  width: 0.36,
+  glare: 0.035,
+} as const
+
+interface LampWeather {
+  night: number
+  wet: boolean
+  snow: boolean
+}
+
+export function lampDemand(profile: LampWeather, weather: Weather) {
+  return profile.night > 0.5 || profile.wet || profile.snow || weather === 'fog' ? 1 : 0
+}
+
+export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
+  const { cutoff, kick, kickTop, edge, peak, peakSpread, floor, width, glare } = headBeam
+  const kerbward = Math.max(0, across * kerb)
+  const line = cutoff + Math.min(kerbward * kick, kickTop)
+  const below = Math.min(1, Math.max(0, (line + edge - upward) / (2 * edge)))
+  const lit = below * below * (3 - 2 * below)
+  const toward = (upward - peak) / peakSpread
+  const spot = floor + (1 - floor) * Math.exp(-toward * toward)
+  const centre = across - 0.04 * kerb
+  const spread = Math.exp(-(centre * centre) / (width * width))
+  const fringe = Math.exp(-(across * across) / (width * width * 4))
+  return Math.min(1, lit * spot * (0.25 * fringe + 0.75 * spread) + glare * fringe)
+}
+
+export function headlightCookiePixels(size: number, kerb: 1 | -1) {
+  const pixels = new Uint8Array(size * size * 4)
+  const reach = Math.tan(headBeam.angle)
+  for (let row = 0; row < size; row++) {
+    const upward = Math.atan((((row + 0.5) / size) * 2 - 1) * reach)
+    for (let column = 0; column < size; column++) {
+      const across = Math.atan((((column + 0.5) / size) * 2 - 1) * reach)
+      const level = lowBeam(across, upward, kerb)
+      const index = (row * size + column) * 4
+      pixels[index] = Math.round(255 * level)
+      pixels[index + 1] = Math.round(250 * level)
+      pixels[index + 2] = Math.round(238 * level)
+      pixels[index + 3] = 255
+    }
+  }
+  return pixels
+}
+
+export function headlightCookie(kerb: 1 | -1) {
+  const size = headBeam.cookie
+  const texture = new THREE.DataTexture(headlightCookiePixels(size, kerb), size, size)
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearFilter
+  texture.needsUpdate = true
+  return texture
+}
+
 type Spot = readonly [number, number, number]
+
+export function beamGloom(sunlight: number, ambient: number, night: boolean) {
+  return night ? 1 : Math.min(1, Math.max(0.08, 1 - sunlight * 1.2 - ambient * 0.25))
+}
 
 export function beamHaze(fog: number, wet: boolean, night: boolean) {
   const thick = Math.min(1, Math.max(0, (fog - 0.0012) / 0.0068))
