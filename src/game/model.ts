@@ -1,4 +1,5 @@
 import type * as THREE from 'three'
+import { BodyLean } from './body-lean'
 import { CarModel } from './car'
 import { bodyFor } from './car-bodies'
 import { LoftCarModel } from './loft-car'
@@ -16,6 +17,7 @@ export interface VehicleModel {
   headlightPositions: [number, number, number][]
   tailLightPositions?: [number, number, number][]
   brakeGlow?: number
+  lean?: BodyLean
   setExteriorVisible(visible: boolean): void
   setRiderVisible?(visible: boolean): void
   update(
@@ -53,11 +55,14 @@ export function positionVehicle(
   pose: ChassisPose,
   vehicle: Vehicle,
   dt: number,
+  forwardLoad = 0,
 ) {
+  if (vehicle !== 'motorcycle') model.lean ??= new BodyLean()
+  const lean = model.lean?.step(forwardLoad, vehicle, dt)
   model.group.position.set(pose.x, pose.y, -pose.s)
   model.group.rotation.order = 'YXZ'
   model.group.rotation.y = pose.yaw
-  model.group.rotation.x = pose.pitch
+  model.group.rotation.x = pose.pitch + (lean?.pitch ?? 0)
   model.group.rotation.z =
     vehicle === 'motorcycle'
       ? damp(

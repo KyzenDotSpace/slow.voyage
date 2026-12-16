@@ -54,3 +54,23 @@ test('braking tightens the yaw correction so a hard stop cannot swing the tail o
   expect(Math.abs(braking.yawRate)).toBeLessThan(Math.abs(coasting.yawRate))
   expect(Math.abs(braking.yawRate)).toBeGreaterThan(stabilityLimits.yawDeadband)
 })
+
+test('the default sport tuning lets the car rotate further than full stability control before it acts', () => {
+  const sideways = (assist: 'off' | 'light' | 'strong') => {
+    const state = { speed: 16, lateralSpeed: 2.2, yawRate: 0, steering: 0 }
+    stabilize(state, 9, 2.7, 1 / 120, { assist })
+    return state.lateralSpeed
+  }
+  expect(sideways('off')).toBeCloseTo(sideways('light'), 6)
+  expect(sideways('light')).toBeGreaterThan(sideways('strong'))
+  expect(Math.atan2(sideways('off'), 16)).toBeLessThan(0.15)
+})
+
+test('at motorway speed every assist setting is as firm as full stability control', () => {
+  const sideways = (assist: 'off' | 'strong') => {
+    const state = { speed: 40, lateralSpeed: 5, yawRate: 0, steering: 0 }
+    stabilize(state, 9, 2.7, 1 / 120, { assist })
+    return state.lateralSpeed
+  }
+  expect(sideways('off')).toBeCloseTo(sideways('strong'), 6)
+})

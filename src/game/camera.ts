@@ -25,6 +25,7 @@ export const cameraReach = { fastest: 90 }
 export const cameraSlope = { road: 0.1 }
 export const cockpitWidening = 0.35
 export const hoodView = { fov: 56 }
+export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
 export const impactShake = { pitch: 0.025, roll: 0.035 }
 export const cameraFeel = {
   lean: 0.0032,
@@ -236,7 +237,7 @@ export class DrivingCamera {
         ? 9 + 2 * clamp(Math.abs(subject.speed) / 32, 0, 1)
         : bike
           ? 3.5 + clamp(Math.abs(subject.speed) / 50, 0, 1)
-          : (loft?.chase.distance ?? 4.2) +
+          : (loft?.chase.distance ?? 4.2) * chaseFraming.reach +
             Math.min(Math.abs(subject.speed), cameraReach.fastest) * (0.01 + 0.02 * this.motion)
       const distance =
         (baseDistance + cameraRush.distance * this.rush) * Math.max(1, 0.9 / camera.aspect)
@@ -316,11 +317,12 @@ export class DrivingCamera {
       camera.rotateX(Math.sin(this.clock * 41 + 1.3) * this.impact * impactShake.pitch)
       camera.rotateZ(Math.sin(this.clock * 53) * this.impact * impactShake.roll)
     }
+    const framed = mode === 'chase' && !bike && !bus
     const fov =
-      (mode === 'bonnet' && !bike ? hoodView.fov : 68) +
+      (mode === 'bonnet' && !bike ? hoodView.fov : framed ? chaseFraming.fov : 68) +
       (mode === 'cinematic'
         ? 0
-        : (8 *
+        : ((framed ? chaseFraming.widening : 8) *
             (mode === 'cockpit' ? cockpitWidening : 1) *
             fraction *
             fraction *
