@@ -363,7 +363,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.26, 0.59, surfaceWetness), roadWetn
 roughnessFactor = mix(roughnessFactor, mix(1.0, 0.5, roadWetness), roadDirt * 0.7);
 roughnessFactor = mix(roughnessFactor,0.29+0.16*roadVariation,roadIce);
 roughnessFactor = mix(roughnessFactor,0.83,roadSlush);
-roughnessFactor = mix(roughnessFactor, 0.07+roadGrit*0.09, roadPuddle);
+roughnessFactor = mix(roughnessFactor, 0.07+roadGrit*0.09+roadRain*0.11, roadPuddle);
 roughnessFactor = mix(roughnessFactor,0.52,roadWetness*roadPath);`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
