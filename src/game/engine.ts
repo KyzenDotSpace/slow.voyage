@@ -1150,7 +1150,10 @@ export class RoadEngine {
     if (roadChange || groundChange) this.world.film.reset(this.settings)
     else this.world.film.advance(this.settings, 0)
     if (roadChange) this.minimap.found.clear()
-    if (roadChange || groundChange || vehicleChange) this.skids.clear()
+    if (roadChange || groundChange || vehicleChange) {
+      this.skids.clear()
+      this.terrain.roadSurface.paths.clear()
+    }
     if (roadChange) this.workshop.refresh()
     if (groundChange && !vehicleChange) this.workshop.matchVehicle()
     if (roadChange) {
@@ -1515,20 +1518,57 @@ export class RoadEngine {
     const p = this.physics
     const speed = Math.abs(p.speed)
     const active = this.started && !this.paused && !this.photo
+    const road = this.terrain.roadSurface
+    const snow = road.uniforms.roadSnow.value > 0.15
+    const pressing =
+      active && !this.workshop.session.active && (snow || this.world.film.wetness > 0)
+    road.uniforms.roadPathCenter.value = -worldZ(p.s)
+    if (pressing) road.paths.advance(p.s, dt, snow)
+    let spray = 0
     for (const [index, wheel] of p.suspension.wheels.entries()) {
-      const surface =
-        this.terrain.roadSurface.uniforms.roadSnow.value > 0.15
-          ? 'snow'
-          : wheel.onRoad
-            ? 'asphalt'
-            : wheel.sand
-              ? 'sand'
-              : this.wetRoad
-                ? 'mud'
-                : Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
-                    this.world.roadway.halfWidth + roadLayout.verge
-                  ? 'dirt'
-                  : 'grass'
+      const width = p.suspension.tread(wheel.front)
+      if (pressing) {
+        const contact = wheel.contact && wheel.onRoad && wheel.load > 0 && speed > 0.2
+        const pressure = contact
+          ? Math.min(1, Math.sqrt(wheel.load / 3800)) * Math.min(1, speed / (snow ? 1 : 8))
+          : 0
+        road.paths.trace(
+          index,
+          wheel.s,
+          pressure ? roadCoordinates(this.world, wheel.x, wheel.s).distance : 0,
+          width,
+          this.world.roadway.halfWidth,
+          pressure,
+        )
+      }
+      if (this.wake && !wheel.front) {
+        const level =
+          active && wheel.contact
+            ? wakeStrength(p.speed, this.wetRoad, wheel.onRoad, wheel.puddle)
+            : 0
+        this.wake.place(
+          spray++,
+          wheel.x,
+          wheel.ground + 0.02,
+          -wheel.s,
+          p.yaw + (p.speed < 0 ? Math.PI : 0),
+          level,
+          seconds,
+          dt,
+        )
+      }
+      const surface = snow
+        ? 'snow'
+        : wheel.onRoad
+          ? 'asphalt'
+          : wheel.sand
+            ? 'sand'
+            : this.wetRoad
+              ? 'mud'
+              : Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
+                  this.world.roadway.halfWidth + roadLayout.verge
+                ? 'dirt'
+                : 'grass'
       const alpha =
         active && !p.wading ? impression(wheel, surface, speed, this.world.film.wetness > 0.32) : 0
       this.skids.trace(
@@ -1537,7 +1577,7 @@ export class RoadEngine {
         wheel.x,
         wheel.ground + 0.008,
         worldZ(wheel.s),
-        p.suspension.tread(wheel.front),
+        width,
         surface,
         alpha,
         wheel.slopeX,
@@ -1557,23 +1597,7 @@ export class RoadEngine {
         dt,
       )
     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
-    if (this.wake) {
-      const rear = p.suspension.wheels.filter(
-        (wheel) => !wheel.front || p.suspension.wheels.length <= 2,
-      )
-      let x = 0
-      let ground = 0
-      let s = 0
-      let level = 0
-      for (const wheel of rear) {
-        x += wheel.x / rear.length
-        ground += wheel.ground / rear.length
-        s += wheel.s / rear.length
-        if (active && wheel.contact)
-          level += wakeStrength(p.speed, this.wetRoad, wheel.onRoad, wheel.puddle) / rear.length
-      }
-      this.wake.place(0, x, ground + 0.02, -s, p.yaw, level, seconds, dt)
-    }
+    this.wake?.hide(spray)
   }
   stickDriven() {
     return (

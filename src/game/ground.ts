@@ -698,6 +698,12 @@ if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
   float cover = max(alpine,fieldFrost*0.66 + 0.15*smoothstep(5.0,165.0,fieldHeight));
   float plow=(1.0-smoothstep(0.1,2.4,fieldRoadDistance))*fieldFrost;
   float pack = smoothstep(0.29,0.56,cover+drift+shelter-fieldSlope*0.68-0.14*fieldBare+plow*0.25) * retention;
+  float bankSnow=fieldFrost*(1.0-smoothstep(4.0,18.0,fieldRoadDistance))*smoothstep(0.1,1.5,fieldBankHeight);
+  float pockets=0.54*scud+0.28*fieldDrift+0.18*crust;
+  float shelves=fieldGrainAt(fieldPosition*0.16+vec2(fieldHeight*0.85,fieldHeight*0.21),vec2(0.0,0.16));
+  float ledge=smoothstep(0.26,0.68,pockets*0.61+shelves*0.39+0.12*lee);
+  float resting=smoothstep(0.16,0.82,fieldNormal.y+0.27*(shelves-0.5));
+  pack=max(pack,bankSnow*ledge*(0.15+0.82*resting));
   pack *= smoothstep(0.25,2.3,fieldHeight);
   vec3 bare = fieldThaw * sampledDiffuseColor.rgb * (0.48+fieldLush*0.55+scud*0.48+crust*0.26);
   bare = mix(bare,fieldRock * sampledDiffuseColor.rgb * (0.55+fieldVariation),rockBlend);

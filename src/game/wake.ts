@@ -1,13 +1,13 @@
 import * as THREE from 'three'
 
 export const wakeLayout = {
-  wheels: 1,
-  slices: 11,
-  reach: 9.5,
+  wheels: 2,
+  slices: 8,
+  reach: 7.5,
   startSpeed: 7,
   fullSpeed: 30,
-  width: [1.75, 4.8],
-  height: [0.42, 2.2],
+  width: [0.3, 2.45],
+  height: [0.18, 1.34],
 } as const
 
 function plumeGeometry() {
@@ -52,7 +52,7 @@ function plumeGeometry() {
         [to, 0],
         [to, 1],
       ] as const) {
-        positions.push(offset * (1 + along * 1.6), top ? lift(along) : 0, along * reach)
+        positions.push(offset * (0.18 + along * 1.15), top ? lift(along) : 0, along * reach)
         shape.push(0.5 + offset * 0.3, top, along, 1)
       }
       indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3)
@@ -125,7 +125,7 @@ void main() {
   float dome = wakeShape.w < 0.5
     ? (1.0 - smoothstep(0.3, 1.0, across)) * (1.0 - smoothstep(0.08, 1.0, rise)) * smoothstep(0.0, 0.06, rise)
     : (1.0 - smoothstep(0.1, 1.0, rise)) * 0.9;
-  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.44;
+  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.31;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(vec3(0.82, 0.87, 0.9) * wakeLight, alpha);
   #include <tonemapping_fragment>
