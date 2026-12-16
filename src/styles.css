@@ -1936,7 +1936,7 @@ input[type="range"] {
     font-size: 40px;
   }
 }
-@media (min-width: 850px), (max-height: 520px) and (min-width: 740px) and (pointer: coarse) {
+@media (min-width: 850px), (max-height: 520px) and (min-width: 740px) {
   .drive:not([data-camera="bonnet"], [data-camera="cockpit"]) .drive-toolbar {
     position: fixed;
     top: calc(16px + env(safe-area-inset-top));

@@ -127,6 +127,7 @@ export class CinematicPipeline {
   private size = new THREE.Vector2()
   scale = 1
   bare = false
+  finish = 1
   private laidBare = false
   private dark = blank(0)
   private clear = blank(255)
@@ -514,12 +515,15 @@ void main() {
     this.bind(this.develop, 'glow', glow)
     this.bind(this.develop, 'shade', shade)
     if (develop.aspect) develop.aspect.value = this.scene.width / this.scene.height
-    if (develop.rush) develop.rush.value = this.shutter.sample(camera, this.rush)
+    if (develop.rush) develop.rush.value = this.shutter.sample(camera, this.rush * this.finish)
+    if (develop.haze) develop.haze.value = this.finish
+    if (develop.vignette) develop.vignette.value = cinemaLook.vignette * this.finish
+    if (develop.contrast) develop.contrast.value = cinemaLook.contrast * this.finish
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
     develop.projection?.value.copy(camera.projectionMatrix)
     develop.viewUp?.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse)
-    if (develop.lensRain) develop.lensRain.value = this.lensRain
+    if (develop.lensRain) develop.lensRain.value = this.lensRain * this.finish
     if (develop.lensTime) develop.lensTime.value = this.lensTime
     develop.cameraWorld?.value.copy(camera.matrixWorld)
     develop.sunDirection?.value.copy(this.air.sunDirection)

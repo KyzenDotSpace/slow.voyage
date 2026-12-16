@@ -80,6 +80,7 @@ import {
 } from './model'
 import { bikeLooks, bikeUrl } from './motorcycle'
 import { MouseControls } from './mouse'
+import { easyOpenLayout, fogHiding } from './open-grid'
 import { nextOrigin, originAlong, originLayout, originSteps, worldZ } from './origin'
 import { paintFinish, tintPaint } from './paint'
 import { CarPhysics, type Input, type Telemetry } from './physics'
@@ -245,6 +246,7 @@ export class RoadEngine {
   dark = false
   lightning = { next: 6, flash: 0, base: 0 }
   cinemaBlocked = false
+  private skyDensity = 0
   budgetReadout = {
     quality: 'high',
     target: governorPlan.frame * 1000,
@@ -1429,7 +1431,8 @@ export class RoadEngine {
     this.sky.setAppearance(profile)
     if (this.scene.fog instanceof THREE.FogExp2) {
       undevelop(this.scene.fog.color.set(profile.horizon), profile.exposure)
-      this.scene.fog.density = Math.max(profile.fog, this.terrain.fogFloor)
+      this.skyDensity = profile.fog
+      this.scene.fog.density = Math.max(this.skyDensity, this.terrain.fogFloor)
       this.closure.setLight(this.scene.fog.color, night, this.terrain.quality === 'low')
     }
     this.sun.color.set(profile.sun)
@@ -1742,8 +1745,20 @@ export class RoadEngine {
         const crawling = this.framePace > governorPlan.frame * governorPlan.crawling
         if (verdict === 'raise') {
           this.renderScale--
-        } else if (crawling && this.settings.quality !== 'low') {
+          if (this.cinemaBlocked) {
+            this.cinemaBlocked = false
+            this.configureCinema(budget)
+          }
+        } else if (
+          crawling &&
+          this.settings.quality !== 'low' &&
+          (!this.cinema || this.cinemaBlocked || this.limited)
+        ) {
+          this.carriedScale = this.renderScale
           this.easeQuality('low')
+        } else if (crawling && this.cinema && this.renderScale > 0) {
+          this.cinemaBlocked = true
+          this.configureCinema(budget)
         } else if (this.renderScale < cinemaRelief.scales.length - 1) {
           this.renderScale++
         } else if (this.cinema && !this.cinemaBlocked) {
@@ -1849,6 +1864,18 @@ export class RoadEngine {
     )
     if (this.idle > away.idle) this.rest()
     if (this.started && !this.paused && !this.photo && !document.hidden) this.advanceSky(dt)
+    if (this.cinema && !this.ultra) {
+      const simplifying =
+        this.cinemaBlocked && this.framePace > governorPlan.frame * governorPlan.crawling
+      const transition = simplifying
+        ? THREE.MathUtils.smoothstep(this.strainGauge.strain, 0.35, cinemaRelief.patience - 0.15)
+        : 0
+      this.cinema.finish = damp(this.cinema.finish, 1 - transition, 5, dt)
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        const horizon = Math.max(this.skyDensity, fogHiding(easyOpenLayout.reach))
+        this.scene.fog.density = THREE.MathUtils.lerp(horizon, this.skyDensity, this.cinema.finish)
+      }
+    }
     const p = this.present()
     this.follow(p.s)
     this.water.update(p.x, p.s, time / 1000)
@@ -2156,7 +2183,13 @@ export class RoadEngine {
     if (this.cast) hidden.push(this.cast.group)
     const centre = this.mirrorCentre.copy(this.car.group.position)
     centre.z += originAlong()
-    mirror.update(this.renderer, this.scene, centre, hidden, this.ultra ? 1 : 2)
+    mirror.update(
+      this.renderer,
+      this.scene,
+      centre,
+      hidden,
+      this.ultra ? 1 : this.cinemaBlocked ? 6 : 2 + this.renderScale,
+    )
     if (mirror.ready) this.water.reflect(mirror.texture)
     if (mirror.ready && !this.mirrored) {
       this.mirrored = true
