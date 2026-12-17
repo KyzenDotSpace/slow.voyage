@@ -41,7 +41,7 @@ export const trafficLayout = {
   clearance: 0.35,
   centreLine: 0.1,
   watch: 160,
-  courtesy: { follow: 6, range: 45, alongside: 6, room: 1, calm: 0.85 },
+  courtesy: { follow: 6, range: 45, alongside: 6, room: 1, calm: 0.85, wary: 0.9, aside: 0.6 },
   stall: 6,
   stuck: 8,
   pitch: 0.007,
@@ -724,8 +724,9 @@ export class Traffic {
       }
       this.stream(-1, rates.oncoming, frame.s, rates.speed, view.wet)
       this.stream(1, rates.same, frame.s, rates.speed, view.wet)
-      const dt = Math.min(view.dt, 0.1)
-      this.drive(view, frame, dt)
+      const slices = Math.ceil(Math.min(view.dt, 0.25) / 0.05)
+      for (let slice = 0; slice < slices; slice++)
+        this.drive(view, frame, Math.min(view.dt, 0.25) / slices)
       this.retire(view, frame.s)
     }
     this.findParked(frame.s, view.wall)
@@ -800,9 +801,21 @@ export class Traffic {
         car.tailing = Math.min(car.tailing + dt, courtesy.follow * 2)
       else car.tailing = Math.max(0, car.tailing - dt * 2)
       const yielding = car.tailing > courtesy.follow
+      const overtaken =
+        car.direction > 0 &&
+        !inLane &&
+        playerSpeed > car.speed &&
+        Math.sign(car.lane) * frame.distance < player.halfWidth + clearance &&
+        lead > -(car.halfLength + player.front + 30) &&
+        lead < car.halfLength + player.rear + 15
+      const wary = car.direction < 0 && across && lead > 0 && lead < watch * 2
       const room = kerbRoom(roadHalf, car.lane, car.halfWidth)
-      car.shift = damp(car.shift, threat || yielding ? room : 0, threat || yielding ? 1.5 : 3, dt)
-      const desired = car.cruise * (yielding ? courtesy.calm : 1)
+      const easing = threat || yielding ? room : overtaken ? room * courtesy.aside : 0
+      car.shift = damp(car.shift, easing, easing > 0 ? 1.5 : 3, dt)
+      const desired = Math.min(
+        car.cruise * (yielding ? courtesy.calm : wary ? courtesy.wary : 1),
+        overtaken ? car.speed : Number.POSITIVE_INFINITY,
+      )
       const limit = cornerLimit(
         (at) => Math.abs(this.curvature(at)),
         car.s,
@@ -1083,6 +1096,10 @@ export class Traffic {
         load: clamp(car.accel / trafficLayout.accel, -1, 1),
       })
     }
+  }
+
+  nearby(): readonly TrafficCar[] {
+    return this.ready && this.group.visible ? this.cars : []
   }
 
   leaderFor(

@@ -641,8 +641,10 @@ export class RoadEngine {
       if (traffic) yield* traffic.parkedNear(s)
     }
     this.physics.fences = (s, out, reach) => terrain.fencesNear(s, out, reach)
-    if (traffic)
+    if (traffic) {
       this.physics.leader = () => traffic.leaderFor(this.physics, bodyFootprint(this.settings))
+      this.physics.traffic = () => traffic.nearby()
+    }
     this.atmosphere = new Atmosphere(this.renderer, budget.software)
     this.precipitation = new Precipitation(this.scene, budget.software)
     this.workshop = new Workshop(
@@ -1888,6 +1890,7 @@ export class RoadEngine {
     this.inputSteady = held === this.inputHeld ? this.inputSteady + elapsed : 0
     this.inputHeld = held
     let input = controls
+    let simulated = 0
     if (
       !this.paused &&
       !this.photo &&
@@ -1895,54 +1898,56 @@ export class RoadEngine {
       !this.workshop.session.active &&
       (!this.controlsBlocked || !this.started || this.assistance === 'full')
     ) {
-      this.simulation.advance(elapsed, (step) => {
-        const body = this.physics
-        const held = this.held
-        held.x = body.x
-        held.y = body.y
-        held.s = body.s
-        held.yaw = body.yaw
-        held.pitch = body.pitch
-        held.roll = body.roll
-        const automatic =
-          this.started && this.assistance === 'full' && this.settings.cruiseSpeed > 0
-            ? this.pilot.drive(body, step)
-            : this.physics.autoInput(
-                this.started
-                  ? automaticTarget(
-                      this.assistance,
-                      this.settings.cruiseSpeed,
-                      this.settings.vehicle,
-                      this.settings.engine,
-                    )
-                  : 10,
-                body.drivingOffset,
+      simulated =
+        this.simulation.step *
+        this.simulation.advance(elapsed, (step) => {
+          const body = this.physics
+          const held = this.held
+          held.x = body.x
+          held.y = body.y
+          held.s = body.s
+          held.yaw = body.yaw
+          held.pitch = body.pitch
+          held.roll = body.roll
+          const automatic =
+            this.started && this.assistance === 'full' && this.settings.cruiseSpeed > 0
+              ? this.pilot.drive(body, step)
+              : this.physics.autoInput(
+                  this.started
+                    ? automaticTarget(
+                        this.assistance,
+                        this.settings.cruiseSpeed,
+                        this.settings.vehicle,
+                        this.settings.engine,
+                      )
+                    : 10,
+                  body.drivingOffset,
+                )
+          const manual = this.manualInput()
+          input = !this.started
+            ? automatic
+            : resolveInput(
+                steers(this.assistance)
+                  ? manual
+                  : this.handover.blend(manual, automatic, this.physics.speed, step),
+                automatic,
+                this.assistance,
+                this.settings.onePedal,
               )
-        const manual = this.manualInput()
-        input = !this.started
-          ? automatic
-          : resolveInput(
-              steers(this.assistance)
-                ? manual
-                : this.handover.blend(manual, automatic, this.physics.speed, step),
-              automatic,
-              this.assistance,
-              this.settings.onePedal,
-            )
-        if (this.assistance === 'full' || this.assistance === 'speed') this.neutral = false
-        if (this.stickDriven()) {
-          input = { ...input, manual: true, shift: Math.sign(this.shiftQueue) }
-          this.shiftQueue -= Math.sign(this.shiftQueue)
-        } else this.shiftQueue = 0
-        if (this.neutral && this.started) input = { ...input, neutral: true }
-        this.physics.update(step, input, this.settings)
-        this.traffic?.collide(this.physics, bodyFootprint(this.settings))
-        body.wall = this.frontier.reach(body.s)
-        if (body.walled && !this.closureTold) {
-          this.closureTold = true
-          this.onClosure?.()
-        }
-      })
+          if (this.assistance === 'full' || this.assistance === 'speed') this.neutral = false
+          if (this.stickDriven()) {
+            input = { ...input, manual: true, shift: Math.sign(this.shiftQueue) }
+            this.shiftQueue -= Math.sign(this.shiftQueue)
+          } else this.shiftQueue = 0
+          if (this.neutral && this.started) input = { ...input, neutral: true }
+          this.physics.update(step, input, this.settings)
+          this.traffic?.collide(this.physics, bodyFootprint(this.settings))
+          body.wall = this.frontier.reach(body.s)
+          if (body.walled && !this.closureTold) {
+            this.closureTold = true
+            this.onClosure?.()
+          }
+        })
       if (this.pilot.rescues !== this.towed) {
         this.towed = this.pilot.rescues
         this.view.center()
@@ -2097,6 +2102,9 @@ export class RoadEngine {
       p.y,
       this.canvas.height,
       this.settings.camera !== 'cockpit' || this.photo,
+      this.assistance === 'full' && Math.floor(performance.now() / 380) % 2 === 0
+        ? this.pilot.overtake.indicator
+        : 0,
     )
     const retro = this.terrain.roadSurface.marking.lamp
     retro.origin.value.copy(this.lampFront).applyMatrix4(this.car.group.matrixWorld)
@@ -2253,7 +2261,7 @@ export class RoadEngine {
           driver.speed,
         )
     }
-    this.driveTraffic(p, footprint, garaged, dt)
+    this.driveTraffic(p, footprint, garaged, simulated)
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel, this.world)
     const grime = this.workshop.grime

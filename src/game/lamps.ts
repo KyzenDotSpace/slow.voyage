@@ -188,17 +188,19 @@ attribute float lamp;
 uniform float headLevel;
 uniform float tailLevel;
 uniform float haloScale;
+uniform float indicator;
 varying vec3 haloColor;
 void main() {
   vec3 world = (modelMatrix * vec4(position, 1.0)).xyz;
   vec3 facing = normalize(mat3(modelMatrix) * aim);
   float toward = dot(facing, normalize(cameraPosition - world));
-  float level = lamp < 0.5 ? headLevel : tailLevel;
-  float shown = level * smoothstep(-0.05, 0.55, toward);
-  haloColor = lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
+  bool blinker = lamp > 1.5;
+  float level = blinker ? step(0.5, indicator * sign(position.x)) : lamp < 0.5 ? headLevel : tailLevel;
+  float shown = level * smoothstep(blinker ? -0.45 : -0.05, 0.55, toward);
+  haloColor = blinker ? vec3(1.0, 0.42, 0.03) * shown * 3.2 : lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
   vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  float size = lamp < 0.5 ? 0.65 : 0.33 + tailLevel * 0.22;
+  float size = blinker ? 0.4 : lamp < 0.5 ? 0.65 : 0.33 + tailLevel * 0.22;
   gl_PointSize = shown > 0.002 ? haloScale * size * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z) : 0.0;
 }`
 
@@ -221,6 +223,18 @@ const additive = {
   blendDstAlpha: THREE.OneFactor,
 } as const
 
+function blinkers(spots: Spot[]): Spot[] {
+  const outboard: Spot[] = []
+  for (const side of [-1, 1]) {
+    const outer = spots.reduce<Spot | null>(
+      (best, spot) => (side * spot[0] > (best ? side * best[0] : 0) ? spot : best),
+      null,
+    )
+    if (outer) outboard.push([outer[0] + side * 0.08, outer[1], outer[2]])
+  }
+  return outboard
+}
+
 export class Lamps {
   group = new THREE.Group()
   level: EffectsLevel = 'off'
@@ -231,6 +245,7 @@ export class Lamps {
     headLevel: { value: 0 },
     tailLevel: { value: 0 },
     haloScale: { value: 400 },
+    indicator: { value: 0 },
   }
   private heads: Spot[] = []
 
@@ -259,10 +274,10 @@ export class Lamps {
     const position: number[] = []
     const aim: number[] = []
     const lamp: number[] = []
-    for (const [kind, spots] of [heads, tails].entries())
+    for (const [kind, spots] of [heads, tails, blinkers(heads), blinkers(tails)].entries())
       for (const spot of spots) {
         position.push(...spot)
-        aim.push(0, 0, kind ? 1 : -1)
+        aim.push(0, 0, kind % 2 ? 1 : -1)
         lamp.push(kind)
       }
     const geometry = new THREE.BufferGeometry()
@@ -312,7 +327,9 @@ export class Lamps {
     floor: number,
     viewportHeight: number,
     beamsShown: boolean,
+    indicator: number,
   ) {
+    this.haloUniforms.indicator.value = indicator
     this.haloUniforms.headLevel.value = headLevel * (0.55 + haze * 0.6)
     this.haloUniforms.tailLevel.value = tailLevel
     this.haloUniforms.haloScale.value = viewportHeight * 0.5

@@ -63,12 +63,12 @@ export interface TrafficDensity {
 }
 
 export const trafficDensity: Record<Landscape, TrafficDensity> = {
-  highlands: { oncoming: 4, same: 2, speed: 23 },
-  alpine: { oncoming: 4.5, same: 2.2, speed: 19 },
+  highlands: { oncoming: 2.5, same: 2, speed: 23 },
+  alpine: { oncoming: 3, same: 2.2, speed: 19 },
   desert: { oncoming: 1.6, same: 0.8, speed: 28 },
   forest: { oncoming: 3, same: 1.4, speed: 22 },
   canyon: { oncoming: 2, same: 1, speed: 25 },
-  fjord: { oncoming: 3.5, same: 1.6, speed: 21 },
+  fjord: { oncoming: 2.5, same: 1.6, speed: 21 },
   jungle: { oncoming: 3, same: 1.5, speed: 18 },
 }
 

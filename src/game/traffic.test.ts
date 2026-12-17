@@ -312,7 +312,7 @@ test('passing cars rise in pitch and fade with distance', () => {
 })
 
 test.each([true, false])(
-  'autodrive keeps its own half and its pace past oncoming traffic, left side %p',
+  'autodrive keeps its own half outside overtakes and its pace past oncoming traffic, left side %p',
   async (rightHandDrive) => {
     const { world, traffic } = await running({ rightHandDrive, traffic: 'normal' })
     const settings = world.settings
@@ -321,8 +321,11 @@ test.each([true, false])(
     car.reset(300, car.lane)
     car.speed = 20
     car.leader = () => traffic.leaderFor(car, footprint)
+    car.traffic = () => traffic.nearby()
     const pilot = new Pilot(3)
     const side = Math.sign(car.lane)
+    const overtaking = new Set(['out', 'pass', 'back', 'abort'])
+    let soonest = Number.POSITIVE_INFINITY
     const top = reachableSpeed(settings)
     const dt = 1 / 60
     const player: TrafficDriver = { x: 0, s: 0, yaw: 0, speed: 0, ...footprint }
@@ -341,7 +344,7 @@ test.each([true, false])(
       traffic.update(view(world, player, dt, step * dt), true)
       if (step * dt < 5) continue
       const frame = roadCoordinates(world, car.x, car.s)
-      nearest = Math.min(nearest, side * frame.distance)
+      if (!overtaking.has(pilot.overtake.phase)) nearest = Math.min(nearest, side * frame.distance)
       const limit = Math.min(
         top,
         cornerLimit((at) => Math.abs(signedCurvature(world, at)), frame.s, 1, car.speed, 7),
@@ -352,6 +355,9 @@ test.each([true, false])(
         const lead = other.s - frame.s
         if (other.direction < 0 && lead > -5 && lead < 80) oncoming = true
         if (other.direction > 0 && lead > 0 && lead < 120) following = true
+        const reach = other.halfWidth + footprint.halfWidth + 0.3
+        if (other.direction < 0 && lead > 0 && Math.abs(other.offset - frame.distance) < reach)
+          soonest = Math.min(soonest, lead / Math.max(0.1, car.speed + other.speed))
         if (other.direction < 0 && Math.abs(lead) < 5 && !counted.has(other)) {
           counted.add(other)
           passed++
@@ -363,6 +369,7 @@ test.each([true, false])(
     expect(passed).toBeGreaterThan(3)
     expect(longest).toBeLessThan(2)
     expect(nearest).toBeGreaterThan(footprint.halfWidth - 0.2)
+    expect(soonest).toBeGreaterThan(1.5)
     expect(car.hits).toBe(0)
   },
 )
