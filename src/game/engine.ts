@@ -336,7 +336,6 @@ export class RoadEngine {
   chaseTurn = new THREE.Quaternion()
   departing = 1
   garageFov = 0
-  private defocus = 0
   garageCuts = 0
   viewShift = { x: 0, y: 0 }
   sunReach = new THREE.Vector3()
@@ -1819,7 +1818,7 @@ export class RoadEngine {
     }
     const governed = this.governor.step(
       elapsed,
-      busy || !running,
+      busy || !running || !this.started,
       displayCapped(this.framePace, this.frameJitter),
       this.ultra !== null,
       this.gpuClock?.read(),
@@ -1837,7 +1836,7 @@ export class RoadEngine {
       this.retired.dispose()
       this.retired = null
     }
-    if (!this.software && !this.ultra && running) {
+    if (!this.software && !this.ultra && running && this.started) {
       const verdict = this.strainGauge.step(elapsed, strained, changing, this.renderScale)
       if (verdict) {
         const budget = graphicsBudget(this.renderer, this.settings.quality)
@@ -2170,12 +2169,6 @@ export class RoadEngine {
     this.view.mount = this.car.group
     if (cameraMode === 'bonnet') this.view.hood = this.hood.measure(this.car, this.settings.vehicle)
     this.view.update(p, this.world, cameraMode, dt)
-    this.defocus = damp(
-      this.defocus,
-      cameraMode === 'cinematic' && !garaged && !this.photo && this.view.motion ? 1 : 0,
-      2.5,
-      dt,
-    )
     if (garaged) {
       const along = originAlong()
       this.camera.position.copy(this.workshop.session.camera)
@@ -2426,7 +2419,6 @@ export class RoadEngine {
     }
   }
   drawScene() {
-    const focus = this.camera.position.distanceTo(this.car.group.position)
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
     this.mirrorScene()
@@ -2466,7 +2458,6 @@ export class RoadEngine {
               : 0.35
           : 0
       pipeline.lensTime = this.dayClock
-      pipeline.focus.set(focus, this.defocus > 0.01 ? this.defocus : 0)
       if (this.ultra) this.gpuClock?.begin()
       pipeline.render(this.scene, this.camera)
       this.gpuClock?.end()
