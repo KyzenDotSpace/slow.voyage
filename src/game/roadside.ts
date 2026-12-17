@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Trunk } from './collision'
 import { garageClearing } from './garages'
 import { sharpness } from './graphics'
 import { guardrailAt, roadPoint } from './road'
@@ -149,14 +150,20 @@ export function chevronSpots(world: World, start: number, length: number) {
   return spots
 }
 
-export const chevronPanel = { top: 1.65, height: 0.6 }
+export const chevronPanel = { top: 1.65, height: 0.6, foot: 0.09 }
 
 export function chevrons(world: World, start: number, length: number) {
   const posts: THREE.BufferGeometry[] = []
   const panels: THREE.BufferGeometry[] = []
-  const feet: { x: number; s: number; top: number }[] = []
+  const feet: Trunk[] = []
   for (const spot of chevronSpots(world, start, length)) {
-    feet.push({ x: spot.x, s: spot.s, top: spot.ground + chevronPanel.top })
+    feet.push({
+      x: spot.x,
+      s: spot.s,
+      top: spot.ground + chevronPanel.top,
+      radius: chevronPanel.foot,
+      material: 'metal',
+    })
     posts.push(
       placed(
         tinted(new THREE.BoxGeometry(0.06, 1.5, 0.06), delineatorLook.steel),

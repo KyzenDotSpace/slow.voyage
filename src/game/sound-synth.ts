@@ -2,7 +2,7 @@ import { AirVoice } from './air-sound'
 import { CabinBoom } from './cabin-boom'
 import { engineCatalog, engineIds } from './engine-catalog'
 import { EngineVoice, engineSounds, engineVoices } from './engine-sound'
-import { RoadVoice } from './road-sound'
+import { type GrindKind, RoadVoice } from './road-sound'
 
 export const soundParams = [
   'vehicle',
@@ -37,7 +37,7 @@ export const soundParams = [
   'bumpStrength',
   'heft',
   'scrape',
-  'metal',
+  'grind',
   'wade',
   'brake',
   'rush',
@@ -175,7 +175,7 @@ export class SoundSynth {
     road.bumpStrength = p[at.bumpStrength] as number
     road.heft = p[at.heft] as number
     road.scrape = p[at.scrape] as number
-    road.metal = p[at.metal] as number
+    road.grind = p[at.grind] as GrindKind
     road.wade = p[at.wade] as number
     road.brake = p[at.brake] as number
     const air = this.air

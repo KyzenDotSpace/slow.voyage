@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { type Boulder, type Boulders, planFarFlora } from './boulders'
+import { type Boulder, type Boulders, boulderMaterial, planFarFlora } from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { farmClearing } from './farmsteads'
@@ -184,6 +184,7 @@ export class OpenScenery {
               radius: plant.radius,
               rise: plant.rise,
               top: (plant.ground ?? 0) + plant.rise,
+              material: boulderMaterial(this.world.settings.landscape, plant.kind),
             })
     }
     const cardGeometry = this.foliage.distantTreeGeometries[0]
@@ -286,6 +287,7 @@ export class OpenScenery {
         s: tree.s,
         radius: trunkRadius(tree.width),
         top: tree.ground - sceneryLayout.rootRecess + tree.height,
+        material: 'tree',
       })
       grove.pools.push(tree.x, tree.s, tree.width)
     }

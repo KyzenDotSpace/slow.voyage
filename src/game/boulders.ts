@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import type { ObstacleMaterial } from './collision'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nextOrigin } from './origin'
@@ -87,6 +88,10 @@ export interface Boulder {
   radius: number
   rise: number
   ground?: number
+}
+
+export function boulderMaterial(landscape: Landscape, kind: string): ObstacleMaterial {
+  return landscapeProfiles[landscape].kinds[kind]?.rock ? 'rock' : 'tree'
 }
 
 function risen(spec: RoadsideKind | undefined, size: number) {

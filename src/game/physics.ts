@@ -3,6 +3,10 @@ import { brakeShare, heatBrakes } from './brakes'
 import { bodyFootprint, bodyFor } from './car-bodies'
 import {
   boundaryObstacle,
+  type FenceSpan,
+  fenceContact,
+  fenceObstacle,
+  type Obstacle,
   type ObstacleMaterial,
   railObstacles,
   rideable,
@@ -21,6 +25,7 @@ import {
   spoolBoost,
   terminalSpeed,
 } from './engines'
+import { fenceSpring, remainingSpeed, spanStrength } from './fence-damage'
 import { followLimit, type Leader } from './following'
 import { wallObstacle } from './frontier'
 import { surfaceGrip } from './grip'
@@ -73,6 +78,8 @@ export interface Telemetry {
 const directionChangeSpeed = 0.05
 const brakeResponseSeconds = 0.1
 export const collisionSound = { minimumApproach: 0.8, fullApproach: 10 }
+export const fenceDrag = 0.85
+export const fencePush = { strength: 0.3, gap: 0.4, memory: 8, impact: 0.5, hold: 0.3, creep: 0.5 }
 const gripSteeringShare = 1.5
 const shudder = 0.12
 export const aidLamps = { hold: 0.3, stability: 0.6 }
@@ -102,6 +109,8 @@ export class CarPhysics {
   hits = 0
   hitStrength = 0
   hitMaterial: ObstacleMaterial = 'rail'
+  hitMass = 0
+  hitBroke = false
   scrape = 0
   scrapeMaterial: ObstacleMaterial = 'rail'
   scrapeX = 0
@@ -132,6 +141,13 @@ export class CarPhysics {
   wall = Number.NEGATIVE_INFINITY
   walled = 0
   trunks: (s: number, x: number) => Iterable<Trunk> = () => []
+  fences: (s: number, out: FenceSpan[], reach?: number) => void = () => {}
+  private spans: FenceSpan[] = []
+  private pressed = 0
+  private released = 0
+  get leaning() {
+    return this.released === 0
+  }
   leader: () => Leader | null = () => null
   suspension: Suspension
   private summitFor: Fitted | null = null
@@ -473,6 +489,22 @@ export class CarPhysics {
       const obstacle = trunkObstacle(this, footprint, trunk)
       if (obstacle) obstacles.push(obstacle)
     }
+    const spans = this.spans
+    spans.length = 0
+    this.fences(this.s, spans)
+    let pressing = false
+    this.pressed *= Math.exp(-dt / fencePush.memory)
+    if (spans.length) {
+      const damage = this.world.fences
+      for (const span of spans) {
+        if (damage.broken(span.key)) continue
+        const obstacle = fenceObstacle(this, footprint, span)
+        if (!obstacle || this.breakFence(span, obstacle, vehicle.mass)) continue
+        pressing = true
+        if (!this.pushFence(span, obstacle, vehicle.mass, dt)) obstacles.push(obstacle)
+      }
+    }
+    this.released = pressing ? 0 : this.released + dt
     const boundary = boundaryObstacle(this.world, this, footprint)
     if (boundary) obstacles.push(boundary)
     const closed = wallObstacle(this.wall, this, footprint)
@@ -487,17 +519,21 @@ export class CarPhysics {
       }
       const deepest = obstacles.reduce((a, b) => (b.penetration > a.penetration ? b : a))
       const share = impactShare(this, deepest.normalX, deepest.normalS)
+      const springy = deepest.material === 'wire'
       const approach = resolveBarrierImpulse(
         this,
         obstacles.flatMap((obstacle) => obstacle.contacts),
         vehicle,
+        undefined,
+        springy ? fenceSpring.restitution : undefined,
+        springy ? fenceSpring.bounceLimit : undefined,
       )
-      if (approach > collisionSound.minimumApproach) {
+      if (approach > collisionSound.minimumApproach && !springy) {
         this.speed *= share
         this.lateralSpeed *= share
       }
       this.impact = Math.max(this.impact, clamp(approach / 8, 0, 1))
-      if (deepest.material !== 'trunk') {
+      if (deepest.glances) {
         const aim = glance(
           { yaw: this.yaw + this.deflection, speed: this.speed },
           deepest.normalX,
@@ -519,6 +555,8 @@ export class CarPhysics {
         this.hits++
         this.hitStrength = clamp(approach / collisionSound.fullApproach, 0, 1)
         this.hitMaterial = deepest.material
+        this.hitMass = deepest.mass ?? 0
+        this.hitBroke = false
       }
     } else {
       this.scrape = 0
@@ -548,6 +586,8 @@ export class CarPhysics {
           this.hits++
           this.hitStrength = jolt
           this.hitMaterial = 'rock'
+          this.hitMass = 0
+          this.hitBroke = false
         }
         this.scrape = Math.min(Math.abs(this.speed), rocks.grind)
         this.scrapeMaterial = 'rock'
@@ -573,6 +613,66 @@ export class CarPhysics {
       manual,
       neutral,
     )
+  }
+  private pushFence(span: FenceSpan, obstacle: Obstacle, mass: number, dt: number) {
+    const sin = Math.sin(this.yaw)
+    const cos = Math.cos(this.yaw)
+    const facing = -sin * obstacle.normalX + cos * obstacle.normalS
+    const into =
+      (-sin * this.speed + cos * this.lateralSpeed) * obstacle.normalX +
+      (cos * this.speed + sin * this.lateralSpeed) * obstacle.normalS
+    this.pressed +=
+      Math.max(0, this.driveForce * mass * facing) *
+        fencePush.hold *
+        (dt + (this.released < fencePush.gap ? this.released : 0)) +
+      Math.max(0, into - fencePush.creep) * mass * fencePush.impact
+    if (this.pressed < spanStrength(span).push) return false
+    this.pressed = 0
+    const touch = fenceContact(this, obstacle)
+    this.world.fences.breakSpan(span, touch.x, touch.s, obstacle.normalX, obstacle.normalS, 1)
+    this.hits++
+    this.hitStrength = fencePush.strength
+    this.hitMaterial = span.material
+    this.hitMass = 0
+    this.hitBroke = true
+    this.impact = Math.max(this.impact, fencePush.strength)
+    this.scrapeX = touch.x
+    this.scrapeS = touch.s
+    this.scrapeNormalX = obstacle.normalX
+    this.scrapeNormalS = obstacle.normalS
+    return true
+  }
+  private breakFence(span: FenceSpan, obstacle: Obstacle, mass: number) {
+    const cos = Math.cos(this.yaw)
+    const sin = Math.sin(this.yaw)
+    const velocityX = -sin * this.speed + cos * this.lateralSpeed
+    const velocityS = cos * this.speed + sin * this.lateralSpeed
+    const into = velocityX * obstacle.normalX + velocityS * obstacle.normalS
+    if (into <= 0) return false
+    const left = remainingSpeed(into, mass, span)
+    if (left === null) return false
+    const loss = into - left
+    const keep = left / into
+    const alongX = velocityX - into * obstacle.normalX
+    const alongS = velocityS - into * obstacle.normalS
+    const nextX = alongX * Math.max(keep, fenceDrag) + obstacle.normalX * left
+    const nextS = alongS * Math.max(keep, fenceDrag) + obstacle.normalS * left
+    this.speed = -sin * nextX + cos * nextS
+    this.lateralSpeed = cos * nextX + sin * nextS
+    const touch = fenceContact(this, obstacle)
+    this.world.fences.breakSpan(span, touch.x, touch.s, velocityX, velocityS, into)
+    this.hits++
+    this.hitStrength = clamp(into / collisionSound.fullApproach, 0, 1)
+    this.hitMaterial = span.material
+    this.hitMass = 0
+    this.hitBroke = true
+    this.impact = Math.max(this.impact, clamp(loss / 5 + 0.2, 0, 1))
+    this.scrapeX = touch.x
+    this.scrapeS = touch.s
+    this.scrapeNormalX = obstacle.normalX
+    this.scrapeNormalS = obstacle.normalS
+    this.hold.reset()
+    return true
   }
   revs() {
     return clamp(this.gearbox.rpm / this.gearbox.profile.redline, 0, 1)

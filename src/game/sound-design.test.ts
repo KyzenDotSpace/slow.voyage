@@ -1,4 +1,6 @@
 import { describe, expect, it, test } from 'bun:test'
+import { obstacleMaterials } from './collision'
+import { grindKinds } from './road-sound'
 import {
   boostSound,
   boostVoice,
@@ -18,6 +20,7 @@ import {
   mixLevels,
   passing,
   roadLevel,
+  scrapeGrind,
   scrapeLevel,
   scrubLevel,
   skidLevel,
@@ -82,9 +85,20 @@ describe('tire and road sounds', () => {
 
   it('scrapes metal loudest and never scrapes water', () => {
     expect(scrapeLevel('rail', 15)).toBeCloseTo(1, 6)
-    expect(scrapeLevel('trunk', 15)).toBeLessThan(scrapeLevel('rail', 15))
+    expect(scrapeLevel('tree', 15)).toBeLessThan(scrapeLevel('rail', 15))
+    expect(scrapeLevel('bale', 15)).toBeLessThan(scrapeLevel('rock', 15))
     expect(scrapeLevel('water', 15)).toBe(0)
     expect(scrapeLevel('rail', 0)).toBe(0)
+  })
+
+  it('grinds each scraped material with its own texture', () => {
+    expect(scrapeGrind.rail).toBe(grindKinds.metal)
+    expect(scrapeGrind.car).toBe(grindKinds.metal)
+    expect(scrapeGrind.fence).toBe(grindKinds.wood)
+    expect(scrapeGrind.pole).toBe(grindKinds.wood)
+    expect(scrapeGrind.rock).toBe(grindKinds.stone)
+    expect(scrapeGrind.masonry).toBe(grindKinds.stone)
+    expect(scrapeGrind.bale).toBe(grindKinds.soft)
   })
 
   it('splashes only when moving through water', () => {
@@ -95,42 +109,77 @@ describe('tire and road sounds', () => {
 })
 
 describe('impact voices', () => {
-  it('rings a metal rail with inharmonic partials', () => {
-    const voice = impactVoice('rail', 0.6, 'touring')
-    expect(voice.partials.length).toBeGreaterThanOrEqual(3)
-    const ratios = voice.partials.map((p) => p.frequency / (voice.partials[0]?.frequency ?? 1))
-    for (const ratio of ratios.slice(1))
-      expect(Math.abs(ratio - Math.round(ratio))).toBeGreaterThan(0.05)
-  })
+  const kinds = (material: Parameters<typeof impactVoice>[0], ...rest: [number, boolean?]) =>
+    impactVoice(material, 0.8, 'touring', rest[0], rest[1]).layers.map((layer) => layer.kind)
 
-  it('knocks a tree with a short woody thud and splashes water without ringing', () => {
-    const trunk = impactVoice('trunk', 0.6, 'touring')
-    const rail = impactVoice('rail', 0.6, 'touring')
-    expect(trunk.thump).toBeGreaterThan(rail.thump)
-    expect(Math.max(...trunk.partials.map((p) => p.decay))).toBeLessThan(
-      Math.min(...rail.partials.map((p) => p.decay)),
+  it('builds every material from its own layers', () => {
+    const recipes = new Set(
+      obstacleMaterials.map((material) => JSON.stringify(impactVoice(material, 0.8, 'touring'))),
     )
-    const water = impactVoice('water', 0.6, 'touring')
-    expect(water.partials).toHaveLength(0)
-    expect(water.noiseDecay).toBeGreaterThan(rail.noiseDecay)
-    expect(water.crunch).toBe(0)
+    expect(recipes.size).toBe(obstacleMaterials.length)
   })
 
-  it('hits harder and crunches only in strong collisions', () => {
-    const tap = impactVoice('rail', 0.1, 'touring')
-    const crash = impactVoice('rail', 1, 'touring')
-    expect(crash.thump).toBeGreaterThan(tap.thump * 2)
-    expect(tap.crunch).toBe(0)
-    expect(crash.crunch).toBeGreaterThan(0.5)
+  it('rings a metal rail with long inharmonic modes and a scrape', () => {
+    const voice = impactVoice('rail', 0.6, 'touring')
+    const modes = voice.layers.filter((layer) => layer.kind === 'mode')
+    expect(modes.length).toBeGreaterThanOrEqual(4)
+    const base = modes[1]?.frequency ?? 1
+    for (const partial of modes.slice(2))
+      expect(
+        Math.abs(partial.frequency / base - Math.round(partial.frequency / base)),
+      ).toBeGreaterThan(0.05)
+    const scrape = voice.layers.find((layer) => layer.kind === 'noise' && layer.hold > 0.2)
+    expect(scrape).toBeDefined()
+    expect(voice.length).toBeGreaterThan(1.2)
+  })
+
+  it('rustles leaves after a tree thud and creaks only when struck hard', () => {
+    const soft = impactVoice('tree', 0.3, 'touring')
+    const hard = impactVoice('tree', 1, 'touring')
+    const rustle = soft.layers.find(
+      (layer) => layer.kind === 'noise' && layer.filter === 'highpass',
+    )
+    expect(rustle?.at).toBeGreaterThanOrEqual(0.08)
+    expect(rustle?.at).toBeLessThanOrEqual(0.2)
+    expect(soft.layers.some((layer) => layer.kind === 'creak')).toBe(false)
+    expect(hard.layers.some((layer) => layer.kind === 'creak')).toBe(true)
+  })
+
+  it('splinters a fence only when it breaks', () => {
+    expect(kinds('fence', 0, true)).toContain('creak')
+    expect(kinds('fence', 0, false)).not.toContain('creak')
+    const broke = impactVoice('fence', 1, 'touring', 0, true)
+    const knock = impactVoice('fence', 1, 'touring', 0, false)
+    expect(broke.length).toBeGreaterThan(knock.length)
+  })
+
+  it('adds glass to a car crash only at high energy', () => {
+    const ring = (strength: number) =>
+      impactVoice('car', strength, 'touring', 1400).layers.some(
+        (layer) => layer.kind === 'grains' && layer.ring,
+      )
+    expect(ring(0.3)).toBe(false)
+    expect(ring(0.6)).toBe(false)
+    expect(ring(1)).toBe(true)
+  })
+
+  it('thumps a car deeper when the other car is heavier', () => {
+    const thump = (other: number) => {
+      const layer = impactVoice('car', 0.7, 'touring', other).layers[0]
+      return layer?.kind === 'thump' ? layer : null
+    }
+    expect(thump(9400)?.to ?? 0).toBeLessThan(thump(1000)?.to ?? 0)
+    expect(thump(9400)?.gain ?? 0).toBeGreaterThan(thump(1000)?.gain ?? 0)
   })
 
   it('sounds deeper for the heavy bus and lighter for the motorcycle', () => {
-    const bus = impactVoice('trunk', 0.7, 'bus')
-    const car = impactVoice('trunk', 0.7, 'touring')
-    const bike = impactVoice('trunk', 0.7, 'motorcycle')
-    expect(bus.thumpPitch).toBeLessThan(car.thumpPitch)
-    expect(bike.thumpPitch).toBeGreaterThan(car.thumpPitch)
-    expect(bus.thump).toBeGreaterThan(bike.thump)
+    const first = (vehicle: Parameters<typeof impactVoice>[2]) => {
+      const layer = impactVoice('pole', 0.7, vehicle).layers[0]
+      return layer?.kind === 'thump' ? layer : null
+    }
+    expect(first('bus')?.from ?? 0).toBeLessThan(first('touring')?.from ?? 0)
+    expect(first('motorcycle')?.from ?? 0).toBeGreaterThan(first('touring')?.from ?? 0)
+    expect(first('bus')?.gain ?? 0).toBeGreaterThan(first('motorcycle')?.gain ?? 0)
   })
 })
 
@@ -216,18 +265,14 @@ describe('wind', () => {
   })
 })
 
-describe('crash body and debris', () => {
-  it('adds a deep boom to every strike and scatters debris only in hard ones', () => {
-    const tap = impactVoice('rail', 0.2, 'touring')
-    const crash = impactVoice('rail', 1, 'touring')
-    expect(tap.debris).toBe(0)
-    expect(crash.debris).toBeGreaterThanOrEqual(5)
-    expect(crash.boom).toBeGreaterThan(tap.boom * 2)
-    expect(impactVoice('trunk', 1, 'touring').debris).toBeGreaterThan(0)
-    expect(impactVoice('water', 1, 'touring').debris).toBe(0)
-    expect(impactVoice('rock', 1, 'bus').boom).toBeGreaterThan(
-      impactVoice('rock', 1, 'motorcycle').boom,
-    )
+describe('crash debris', () => {
+  it('scatters more grains the harder the strike', () => {
+    const count = (strength: number) =>
+      impactVoice('rock', strength, 'touring').layers.reduce(
+        (sum, layer) => sum + (layer.kind === 'grains' ? layer.count : 0),
+        0,
+      )
+    expect(count(1)).toBeGreaterThan(count(0.2) * 2)
   })
 })
 

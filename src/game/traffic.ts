@@ -85,6 +85,8 @@ export interface TrafficView {
   wet: boolean
 }
 
+export const trafficMass = 1400
+
 export interface TrafficBody {
   x: number
   s: number
@@ -95,6 +97,8 @@ export interface TrafficBody {
   hits: number
   hitStrength: number
   hitMaterial: ObstacleMaterial
+  hitMass: number
+  hitBroke: boolean
 }
 
 export interface TrafficShape {
@@ -1156,7 +1160,7 @@ export class Traffic {
         (velocityX - theirs[0] * car.speed) * normalX +
         (velocityS - theirs[1] * car.speed) * normalS
       if (approach >= 0) continue
-      const share = 1400 / (1400 + this.mass)
+      const share = trafficMass / (trafficMass + this.mass)
       const kick = -(1 + 0.15) * approach
       const nextX = velocityX + normalX * kick * share
       const nextS = velocityS + normalS * kick * share
@@ -1170,7 +1174,9 @@ export class Traffic {
       if (strength > 0.8) {
         body.hits++
         body.hitStrength = clamp(strength / 10, 0, 1)
-        body.hitMaterial = 'rail'
+        body.hitMaterial = 'car'
+        body.hitMass = trafficMass
+        body.hitBroke = false
       }
     }
   }

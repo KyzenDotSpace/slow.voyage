@@ -42,6 +42,7 @@ import {
   steers,
 } from './controls'
 import { SceneCrossfade } from './crossfade'
+import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { DiscGlow } from './disc-glow'
 import { effectsLevel, RoadEffects } from './effects'
@@ -228,6 +229,7 @@ export class RoadEngine {
   discGlow = new DiscGlow()
   calipers = new Calipers()
   wake: Wake | null = null
+  debris = new FenceDebris()
   horizon = new HorizonTracer()
   skyOpen = 1
   private skyWatch = Number.POSITIVE_INFINITY
@@ -638,6 +640,7 @@ export class RoadEngine {
       if (life) yield* life.obstacles(s)
       if (traffic) yield* traffic.parkedNear(s)
     }
+    this.physics.fences = (s, out, reach) => terrain.fencesNear(s, out, reach)
     if (traffic)
       this.physics.leader = () => traffic.leaderFor(this.physics, bodyFootprint(this.settings))
     this.atmosphere = new Atmosphere(this.renderer, budget.software)
@@ -671,7 +674,7 @@ export class RoadEngine {
     finishPaint(this.car.body, this.settings.color)
     this.shadeUnderside(this.car)
     this.contact.add(this.wheelShade)
-    this.scene.add(this.car.group, this.contact, this.bayFill)
+    this.scene.add(this.car.group, this.contact, this.bayFill, this.debris.mesh)
     this.canvas.dataset.vehicleShown = this.settings.vehicle
     this.canvas.dataset.bodyShown = bodyFor(this.settings)?.id ?? ''
     if (!budget.software) {
@@ -1657,6 +1660,18 @@ export class RoadEngine {
     this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.photo ? 0 : dt)
     this.wake?.hide(spray)
   }
+  breakFences(dt: number, seconds: number) {
+    const damage = this.world.fences
+    const debris = this.debris
+    debris.sync(this.world.course)
+    const pending = damage.pending
+    if (pending.length) {
+      this.terrain.refreshFences(pending.map((event) => event.s))
+      for (const event of pending) debris.spawn(event, this.effects?.particles, seconds)
+      pending.length = 0
+    }
+    debris.update(this.paused || this.photo ? 0 : dt, this.world)
+  }
   stickDriven() {
     return (
       this.started &&
@@ -1964,6 +1979,7 @@ export class RoadEngine {
     this.water.update(p.x, p.s, time / 1000)
     positionVehicle(this.car, p, this.settings.vehicle, dt, p.forwardLoad)
     this.trailTyres(dt, time / 1000)
+    this.breakFences(dt, time / 1000)
     const footprint = bodyFootprint(this.settings)
     const grounded = p.suspension.wheels.filter((wheel) => wheel.contact).length
     const paved = p.suspension.wheels.filter((wheel) => wheel.onRoad).length
@@ -2492,6 +2508,7 @@ export class RoadEngine {
     this.workshop.dispose()
     this.lamps.dispose()
     this.wake?.dispose()
+    this.debris.dispose()
     this.skids.dispose()
     this.discGlow.dispose()
     this.calipers.dispose()

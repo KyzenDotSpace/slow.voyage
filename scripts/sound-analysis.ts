@@ -190,3 +190,55 @@ export function spectrogram(signal: Float32Array, rate: number, width = 1100, he
   }
   return PNG.sync.write(png)
 }
+
+export const impactBands = [250, 1000, 4000] as const
+
+export function impactMetrics(signal: Float32Array, rate: number) {
+  const window = Math.max(1, Math.round(rate * 0.005))
+  const count = Math.ceil(signal.length / window)
+  const envelope = new Float64Array(count)
+  let loudest = 0
+  let peak = 0
+  for (let block = 0; block < count; block++) {
+    let squares = 0
+    const end = Math.min(signal.length, (block + 1) * window)
+    for (let i = block * window; i < end; i++) {
+      const value = signal[i] as number
+      squares += value * value
+      peak = Math.max(peak, Math.abs(value))
+    }
+    envelope[block] = Math.sqrt(squares / Math.max(1, end - block * window))
+    loudest = Math.max(loudest, envelope[block] as number)
+  }
+  const floor = loudest * 10 ** (-30 / 20)
+  let last = 0
+  for (let block = 0; block < count; block++) if ((envelope[block] as number) > floor) last = block
+  const active = Math.min(signal.length, (last + 1) * window)
+  let squares = 0
+  for (let i = 0; i < active; i++) squares += (signal[i] as number) ** 2
+  let size = 1
+  while (size < signal.length) size <<= 1
+  const real = new Float64Array(size)
+  const imaginary = new Float64Array(size)
+  for (let i = 0; i < signal.length; i++) real[i] = signal[i] as number
+  transform(real, imaginary)
+  let total = 0
+  let weighted = 0
+  const bands = new Float64Array(impactBands.length + 1)
+  for (let bin = 1; bin < size / 2; bin++) {
+    const power = (real[bin] as number) ** 2 + (imaginary[bin] as number) ** 2
+    const frequency = (bin * rate) / size
+    total += power
+    weighted += power * frequency
+    let band = 0
+    while (band < impactBands.length && frequency >= (impactBands[band] as number)) band++
+    bands[band] = (bands[band] as number) + power
+  }
+  return {
+    peak: decibels(peak),
+    rms: decibels(Math.sqrt(squares / Math.max(1, active))),
+    centroid: total > 0 ? weighted / total : 0,
+    decay: (active / rate) * 1000,
+    bands: [...bands].map((power) => (total > 0 ? power / total : 0)),
+  }
+}

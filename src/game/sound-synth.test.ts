@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { grindKinds } from './road-sound'
 import {
   channelIndex,
   freshParams,
@@ -166,10 +167,34 @@ describe('tyres and road', () => {
   })
 
   it('rings a rail brighter than it grinds on rock', () => {
-    const rail = render({ speed: 15, scrape: 0.28, metal: 1 })('debris')
-    const rock = render({ speed: 15, scrape: 0.28, metal: 0 })('debris')
+    const rail = render({ speed: 15, scrape: 0.28, grind: grindKinds.metal })('debris')
+    const rock = render({ speed: 15, scrape: 0.28, grind: grindKinds.stone })('debris')
     expect(band(rail, 1820) / loudness(rail)).toBeGreaterThan(band(rock, 1820) / loudness(rock))
     expect(loudness(rail)).toBeGreaterThan(0.01)
+  })
+
+  it('scrapes wood low and chattering, and grinds stone with grit', () => {
+    const scrape = (grind: number) => render({ speed: 12, scrape: 0.2, grind }, 2)('debris')
+    const wood = scrape(grindKinds.wood)
+    const stone = scrape(grindKinds.stone)
+    const metal = scrape(grindKinds.metal)
+    const low = (signal: Float32Array) => band(signal, 300) / loudness(signal)
+    expect(low(wood)).toBeGreaterThan(low(stone) * 2)
+    expect(low(wood)).toBeGreaterThan(low(metal) * 2)
+    const crest = (signal: Float32Array) => {
+      let peak = 0
+      for (let i = Math.round(0.3 * rate); i < signal.length; i++)
+        peak = Math.max(peak, Math.abs(signal[i] as number))
+      return peak / loudness(signal)
+    }
+    expect(crest(stone)).toBeGreaterThan(crest(metal))
+    expect(band(stone, 3800) / loudness(stone)).toBeGreaterThan(band(wood, 3800) / loudness(wood))
+    const swing = (signal: Float32Array) => {
+      const windows: number[] = []
+      for (let at = 0.4; at + 0.05 <= 2; at += 0.05) windows.push(loudness(signal, at, at + 0.05))
+      return Math.max(...windows) / Math.min(...windows)
+    }
+    expect(swing(wood)).toBeGreaterThan(swing(metal))
   })
 })
 

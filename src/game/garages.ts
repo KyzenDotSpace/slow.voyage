@@ -111,7 +111,7 @@ export function garageSolids(frame: GarageFrame): Trunk[] {
   const top = frame.y + garageLayout.wall + garageLayout.roof
   const block = (u: number, v: number, radius: number) => {
     const point = garagePoint(frame, u, v)
-    trunks.push({ x: point.x, s: point.s, radius, top })
+    trunks.push({ x: point.x, s: point.s, radius, top, material: 'masonry' })
   }
   for (let u = -half; u <= half; u += 1.6) {
     block(u, front + 0.6, 0.9)

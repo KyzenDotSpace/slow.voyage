@@ -114,23 +114,33 @@ describe('tree trunks', () => {
     const footprint = footprints.touring
     const pose = { x: 0, s: 0, yaw: 0 }
     expect(
-      trunkObstacle(pose, footprint, { x: 0, s: footprint.front + 0.5, radius: 0.4, top: 10 }),
+      trunkObstacle(pose, footprint, {
+        x: 0,
+        s: footprint.front + 0.5,
+        radius: 0.4,
+        top: 10,
+        material: 'tree',
+      }),
     ).toBeNull()
-    expect(trunkObstacle(pose, footprint, { x: 3, s: 0, radius: 0.4, top: 10 })).toBeNull()
+    expect(
+      trunkObstacle(pose, footprint, { x: 3, s: 0, radius: 0.4, top: 10, material: 'tree' }),
+    ).toBeNull()
     const ahead = trunkObstacle(pose, footprint, {
       x: 0,
       s: footprint.front + 0.3,
       radius: 0.4,
       top: 10,
+      material: 'tree',
     })
     expect(ahead?.penetration).toBeCloseTo(0.1, 6)
     expect(ahead?.normalS).toBeCloseTo(1, 6)
-    expect(ahead?.material).toBe('trunk')
+    expect(ahead?.material).toBe('tree')
     const corner = trunkObstacle(pose, footprint, {
       x: footprint.halfWidth + 0.2,
       s: footprint.front + 0.2,
       radius: 0.4,
       top: 10,
+      material: 'tree',
     })
     expect(corner?.normalX).toBeCloseTo(Math.SQRT1_2, 6)
     expect(corner?.contacts[0]?.localX).toBe(footprint.halfWidth)
@@ -143,6 +153,7 @@ describe('tree trunks', () => {
       s: 0.2,
       radius: 0.3,
       top: 10,
+      material: 'tree',
     })
     expect(obstacle?.normalX).toBe(1)
     expect(obstacle?.penetration).toBeCloseTo(footprint.halfWidth - 0.6 + 0.3, 6)
@@ -150,7 +161,7 @@ describe('tree trunks', () => {
 
   test.each(vehicles)('%s stops dead against a tree it drives straight into', (vehicle) => {
     for (const speed of [8, 20, 45]) {
-      const trunk = { x: 0, s: 15, radius: trunkRadius(6), top: 10 }
+      const trunk: Trunk = { x: 0, s: 15, radius: trunkRadius(6), top: 10, material: 'tree' }
       const { car, closest, impact } = driveAt(vehicle, speed, trunk)
       expect(closest).toBeGreaterThan(-0.05)
       expect(Math.abs(car.speed)).toBeLessThan(2)
@@ -162,8 +173,14 @@ describe('tree trunks', () => {
 
   test.each(vehicles)('%s clipping a tree with its flank glances off and slows', (vehicle) => {
     const footprint = footprints[vehicle]
-    const trunk = { x: footprint.halfWidth + 0.33, s: 40, radius: 0.4, top: 10 }
-    const free = driveAt(vehicle, 20, { x: 50, s: 40, radius: 0.4, top: 10 }, 4)
+    const trunk: Trunk = {
+      x: footprint.halfWidth + 0.33,
+      s: 40,
+      radius: 0.4,
+      top: 10,
+      material: 'tree',
+    }
+    const free = driveAt(vehicle, 20, { x: 50, s: 40, radius: 0.4, top: 10, material: 'tree' }, 4)
     const { car, closest, impact } = driveAt(vehicle, 20, trunk, 4)
     expect(closest).toBeGreaterThan(-0.05)
     expect(impact).toBeGreaterThan(0)
@@ -179,7 +196,7 @@ describe('tree trunks', () => {
     car.suspension.reset(car)
     car.y = 12
     car.speed = 32
-    const tree: Trunk = { x: 0, s: 12, radius: trunkRadius(6), top: 9 }
+    const tree: Trunk = { x: 0, s: 12, radius: trunkRadius(6), top: 9, material: 'tree' }
     car.trunks = () => [tree]
     let impact = 0
     let lowest = car.y
@@ -195,8 +212,13 @@ describe('tree trunks', () => {
   })
 
   test('the car keeps driving past trees beside the road', () => {
-    const free = driveAt('touring', 25, { x: 50, s: 40, radius: 0.5, top: 10 }, 3)
-    const { car, impact } = driveAt('touring', 25, { x: 3.5, s: 40, radius: 0.5, top: 10 }, 3)
+    const free = driveAt('touring', 25, { x: 50, s: 40, radius: 0.5, top: 10, material: 'tree' }, 3)
+    const { car, impact } = driveAt(
+      'touring',
+      25,
+      { x: 3.5, s: 40, radius: 0.5, top: 10, material: 'tree' },
+      3,
+    )
     expect(impact).toBe(0)
     expect(car.s).toBeCloseTo(free.car.s, 9)
   })
@@ -405,14 +427,14 @@ describe('obstacles have a height', () => {
   })
 
   test('a rock stops a car on the ground and lets a car above its top through', () => {
-    const rock: Trunk = { x: 0, s: footprint.front + 0.2, radius: 0.5, top: 0.6 }
+    const rock: Trunk = { x: 0, s: footprint.front + 0.2, radius: 0.5, top: 0.6, material: 'rock' }
     expect(trunkObstacle({ x: 0, s: 0, yaw: 0, y: 0 }, footprint, rock)).not.toBeNull()
     expect(trunkObstacle({ x: 0, s: 0, yaw: 0, y: 0.4 }, footprint, rock)).not.toBeNull()
     expect(trunkObstacle({ x: 0, s: 0, yaw: 0, y: 0.5 }, footprint, rock)).toBeNull()
   })
 
   test('a tree stops the body up to its crown and lets it fly clear above', () => {
-    const tree: Trunk = { x: 0, s: footprint.front + 0.2, radius: 0.5, top: 9 }
+    const tree: Trunk = { x: 0, s: footprint.front + 0.2, radius: 0.5, top: 9, material: 'tree' }
     expect(trunkObstacle({ x: 0, s: 0, yaw: 0, y: 0 }, footprint, tree)).not.toBeNull()
     expect(trunkObstacle({ x: 0, s: 0, yaw: 0, y: 8.5 }, footprint, tree)).not.toBeNull()
     expect(trunkObstacle({ x: 0, s: 0, yaw: 0, y: 9 }, footprint, tree)).toBeNull()
@@ -422,7 +444,7 @@ describe('obstacles have a height', () => {
   test('a car thrown over a rock at speed lands beyond it untouched', () => {
     const settings: Settings = { ...defaults }
     const car = new CarPhysics(new OpenWorld(settings))
-    const rock: Trunk = { x: 0, s: 12, radius: 0.6, top: 0.7 }
+    const rock: Trunk = { x: 0, s: 12, radius: 0.6, top: 0.7, material: 'rock' }
     car.trunks = () => [rock]
     car.reset(0)
     car.speed = 30
@@ -436,7 +458,7 @@ describe('obstacles have a height', () => {
   test('the same rock stops a car that drives into it', () => {
     const settings: Settings = { ...defaults }
     const car = new CarPhysics(new OpenWorld(settings))
-    car.trunks = () => [{ x: 0, s: 12, radius: 0.6, top: 0.7 }]
+    car.trunks = () => [{ x: 0, s: 12, radius: 0.6, top: 0.7, material: 'rock' }]
     car.reset(0)
     car.speed = 30
     for (let step = 0; step < 120; step++) car.update(1 / 120, neutralInput, settings)

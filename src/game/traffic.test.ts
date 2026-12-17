@@ -282,14 +282,17 @@ test('the player rams a car ahead and both lose speed', async () => {
     impact: 0,
     hits: 0,
     hitStrength: 0,
-    hitMaterial: 'trunk',
+    hitMaterial: 'tree',
+    hitMass: 0,
+    hitBroke: false,
   }
   traffic.collide(body, { front: 2.1, rear: 2, halfWidth: 0.85 })
   expect(body.hits).toBe(1)
   expect(body.speed).toBeLessThan(25)
   expect(body.speed).toBeGreaterThan(10)
   expect(body.s).toBeLessThan(start.s)
-  expect(body.hitMaterial).toBe('rail')
+  expect(body.hitMaterial).toBe('car')
+  expect(body.hitMass).toBe(1400)
   expect(car.stall).toBeGreaterThan(0)
   expect(car.speed).toBeGreaterThan(10)
   const leader = traffic.leaderFor({ ...body, speed: 20 }, { front: 2.1, rear: 2, halfWidth: 0.85 })

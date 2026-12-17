@@ -1,4 +1,5 @@
 import type { ObstacleMaterial } from './collision'
+import { renderImpact } from './impact-sound'
 import { type Caller, type Flyer, LifeSounds, type Listener } from './life-sound'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
@@ -52,6 +53,8 @@ export const masterBus = {
   faint: 0.02,
   fallback: 1024,
 }
+
+export const impactCache = { steps: 8, massStep: 700, variants: 2, most: 96 }
 
 export const reflectionMix = { send: 0.6, ease: 0.05 }
 
@@ -136,6 +139,7 @@ export class DriveAudio {
   private surveyed = Number.POSITIVE_INFINITY
   private vehicle?: Vehicle
   private hits = -1
+  private impacts = new Map<string, AudioBuffer>()
   private lastHitAt = 0
   private brakeHeld = 0
   private boostHeld = 0
@@ -599,7 +603,7 @@ export class DriveAudio {
       this.hits = car.hits
       if (!paused && t - this.lastHitAt > 0.08) {
         this.lastHitAt = t
-        this.impact(car.hitMaterial, car.hitStrength, vehicle)
+        this.impact(car.hitMaterial, car.hitStrength, vehicle, car.hitMass, car.hitBroke)
       }
     }
     if (vehicle === 'bus') {
@@ -746,37 +750,49 @@ export class DriveAudio {
     oscillator.stop(t + decay * 7 + 0.05)
   }
 
-  private impact(material: ObstacleMaterial, strength: number, vehicle: Vehicle) {
+  private impact(
+    material: ObstacleMaterial,
+    strength: number,
+    vehicle: Vehicle,
+    other: number,
+    broke: boolean,
+  ) {
     const { rig } = this
     if (!rig) return
-    const t = rig.context.currentTime
-    const voice = impactVoice(material, strength, vehicle)
-    const level = mixLevels.impact
-    this.tone(t, voice.thumpPitch * 2, voice.thumpPitch, voice.thump * level, 0.09)
-    this.tone(t, voice.thumpPitch * 1.3, voice.thumpPitch * 0.5, voice.boom * level, 0.17)
-    this.burst(t, 170, 0.7, voice.boom * level * 0.8, 0.12, 'lowpass')
-    for (let piece = 0; piece < voice.debris; piece++) {
-      const at = t + 0.03 + Math.random() * 0.4
-      const ring = 2300 + Math.random() * 4300
-      const loud = level * 0.1 * (0.4 + Math.random() * 0.6)
-      this.tone(at, ring, ring * 0.97, loud, 0.03)
-      this.burst(at, 5200, 2, loud * 0.8, 0.012)
-    }
-    for (const partial of voice.partials)
-      this.tone(
-        t,
-        partial.frequency * 1.02,
-        partial.frequency,
-        partial.gain * level * 0.6,
-        partial.decay / 3,
+    const { context } = rig
+    const force = Math.max(1, Math.round(clamp(strength, 0, 1) * impactCache.steps))
+    const heavy = Math.round(Math.max(0, other) / impactCache.massStep)
+    const variant = Math.floor(Math.random() * impactCache.variants)
+    const key = `${material}/${broke ? 1 : 0}/${force}/${vehicle}/${heavy}/${variant}`
+    let buffer = this.impacts.get(key)
+    if (!buffer) {
+      const voice = impactVoice(
+        material,
+        force / impactCache.steps,
+        vehicle,
+        heavy * impactCache.massStep,
+        broke,
       )
-    this.burst(t, voice.noiseBand, 1.1, voice.noiseGain * level, voice.noiseDecay / 3)
-    if (voice.crunch > 0) {
-      this.burst(t + 0.01, 1400, 0.6, voice.crunch * level * 0.7, 0.07)
-      this.burst(t + 0.05, 3200, 0.8, voice.crunch * level * 0.35, 0.05)
+      const samples = renderImpact(
+        voice,
+        context.sampleRate,
+        variant * 7919 + force * 131 + heavy * 17 + 1,
+      )
+      for (let i = 0; i < samples.length; i++)
+        samples[i] = (samples[i] as number) * mixLevels.impact
+      buffer = context.createBuffer(1, samples.length, context.sampleRate)
+      buffer.getChannelData(0).set(samples)
+      if (this.impacts.size >= impactCache.most) {
+        const oldest = this.impacts.keys().next().value
+        if (oldest !== undefined) this.impacts.delete(oldest)
+      }
+      this.impacts.set(key, buffer)
     }
-    if (material === 'trunk')
-      this.burst(t + 0.03, 5200, 0.5, voice.noiseGain * level * 0.25, 0.18, 'highpass')
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(rig.outside)
+    source.connect(rig.echo)
+    source.start(context.currentTime)
   }
 
   private airBrake() {

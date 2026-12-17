@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import type { FenceSpan, Trunk } from './collision'
+import { fenceKey } from './fence-damage'
 import { garageClearing } from './garages'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
@@ -209,6 +211,7 @@ export interface FencePost {
   broken: boolean
   gate: boolean
   tone: number
+  snapped: boolean
 }
 
 export function fencePost(
@@ -251,7 +254,28 @@ export function fencePost(
     broken,
     gate,
     tone: 0.78 + hash(seed, bay, side, 53) * 0.4,
+    snapped: false,
   }
+}
+
+export const stump = { height: 0.24, rest: 0.05 }
+
+export function damagedPost(world: World, post: FencePost): FencePost {
+  const fall = world.fences.post(post.side, post.bay)
+  if (!fall) return post
+  if (fall.snapped) return { ...post, snapped: true, lean: 0, tilt: 0, height: stump.height }
+  const cos = Math.cos(post.yaw)
+  const sin = Math.sin(post.yaw)
+  return {
+    ...post,
+    lean: post.lean - fall.amount * (fall.fallX * cos + fall.fallS * sin),
+    tilt: post.tilt + fall.amount * (fall.fallX * sin - fall.fallS * cos),
+  }
+}
+
+function railEnd(post: FencePost, level: number, anchor: number) {
+  if (post.snapped) return new THREE.Vector3(post.x, post.y + stump.rest, anchor - post.s)
+  return postPoint(post, Math.min(level, post.height - 0.05), anchor)
 }
 
 const frame = new THREE.Matrix4()
@@ -292,7 +316,7 @@ function span(
   kit.box(matrix, length, height, depth, tone)
 }
 
-function gateLeaf(kit: ClutterKit, hinge: FencePost, latch: FencePost, anchor: number) {
+export function gateShape(hinge: FencePost, latch: FencePost) {
   const seed = hinge.bay * 31 + hinge.side
   const width = Math.hypot(latch.x - hinge.x, latch.s - hinge.s) - 0.18
   const open = hash(seed, 59) < fenceLayout.gate.open ? 0.2 + hash(seed, 61) * 1.1 : 0
@@ -301,6 +325,13 @@ function gateLeaf(kit: ClutterKit, hinge: FencePost, latch: FencePost, anchor: n
   const tone = timber
     ? scaled(clutterTones.silver, 0.85 + hash(seed, 71) * 0.3)
     : clutterTones.galvanised
+  return { width, open, toward, timber, tone, bar: timber ? 0.09 : 0.045 }
+}
+
+export const gateLeafRise = { low: 0.18, span: 0.92 }
+
+function gateLeaf(kit: ClutterKit, hinge: FencePost, latch: FencePost, anchor: number) {
+  const { width, open, toward, tone, bar } = gateShape(hinge, latch)
   const base = new THREE.Matrix4().makeRotationY(toward - open)
   base.setPosition(hinge.x, hinge.y, anchor - hinge.s)
   const piece = new THREE.Matrix4()
@@ -309,9 +340,8 @@ function gateLeaf(kit: ClutterKit, hinge: FencePost, latch: FencePost, anchor: n
       .copy(base)
       .multiply(twist.makeTranslation(0.09 + x, y, 0))
       .multiply(twist.makeRotationZ(turn))
-  const bar = timber ? 0.09 : 0.045
   for (let index = 0; index < fenceLayout.gate.bars; index++) {
-    const rise = 0.18 + (index / (fenceLayout.gate.bars - 1)) * 0.92
+    const rise = gateLeafRise.low + (index / (fenceLayout.gate.bars - 1)) * gateLeafRise.span
     kit.box(place(width / 2, rise), width, bar, bar * 0.8, tone)
   }
   for (const end of [0.03, width - 0.03]) kit.box(place(end, 0.64), bar, 1, bar, tone)
@@ -321,14 +351,37 @@ function gateLeaf(kit: ClutterKit, hinge: FencePost, latch: FencePost, anchor: n
 
 export interface Clutter {
   geometry: THREE.BufferGeometry | null
-  feet: { x: number; s: number; top: number }[]
+  feet: Trunk[]
+  spans: FenceSpan[]
   posts: number
   gates: number
   signs: number
 }
 
+function gateSpan(hinge: FencePost, latch: FencePost, key: number): FenceSpan {
+  const shape = gateShape(hinge, latch)
+  const angle = shape.toward - shape.open
+  const dirX = Math.cos(angle)
+  const dirS = Math.sin(angle)
+  return {
+    key,
+    side: hinge.side,
+    bay: Math.min(hinge.bay, latch.bay),
+    ax: hinge.x + dirX * 0.09,
+    as: hinge.s + dirS * 0.09,
+    bx: hinge.x + dirX * (0.09 + shape.width),
+    bs: hinge.s + dirS * (0.09 + shape.width),
+    length: shape.width,
+    top: hinge.y + gateLeafRise.low + gateLeafRise.span + shape.bar,
+    ground: Math.min(hinge.y, latch.y),
+    material: shape.timber ? 'fence' : 'gate',
+    gate: true,
+    timber: shape.timber,
+  }
+}
+
 export function fenceLine(
-  kit: ClutterKit,
+  kit: ClutterKit | null,
   world: World,
   start: number,
   length: number,
@@ -336,43 +389,67 @@ export function fenceLine(
 ) {
   let posts = 0
   let gates = 0
+  const spans: FenceSpan[] = []
+  const lone: Trunk[] = []
   const seed = world.settings.seed
+  const damage = world.fences
   const first = Math.ceil(start / fenceLayout.bay)
   const last = Math.ceil((start + length) / fenceLayout.bay)
   const { width } = fenceLayout.post
+  const kin = (a: FencePost | null, b: FencePost | null) =>
+    !!a && !!b && a.stretch === b.stretch && a.kind === b.kind
   for (const side of [-1, 1]) {
+    let previous = fencePost(world, side, first - 1, clear)
     for (let bay = first; bay < last; bay++) {
       const post = fencePost(world, side, bay, clear)
       const next = post ? fencePost(world, side, bay + 1, clear) : null
       if (post) {
         posts++
-        const wood = faded(scaled(clutterTones.wood, post.tone), post.broken)
+        const shown = kit ? damagedPost(world, post) : post
         const thick = post.gate ? fenceLayout.post.gatePost : width
-        kit.box(
-          postFrame(post, start, frame).multiply(
-            twist.makeTranslation(0, post.height / 2 - 0.05, 0),
+        kit?.box(
+          postFrame(shown, start, frame).multiply(
+            twist.makeTranslation(0, shown.height / 2 - 0.05, 0),
           ),
           thick,
-          post.height + 0.1,
+          shown.height + 0.1,
           thick,
-          wood,
+          faded(scaled(clutterTones.wood, post.tone), post.broken),
         )
-        if (next && next.stretch === post.stretch && next.kind === post.kind) {
+        if (!kin(previous, post) && !kin(post, next))
+          lone.push({
+            x: post.x,
+            s: post.s,
+            radius: thick / 2,
+            top: post.y + post.height,
+            material: post.kind === 'wire' ? 'wire' : 'fence',
+          })
+        if (next && kin(post, next)) {
+          const key = fenceKey(side, bay)
+          const broken = !kit || damage.broken(key)
+          const after = kit ? damagedPost(world, next) : next
           if (post.gate && next.gate) {
             gates++
-            gateLeaf(kit, side > 0 ? post : next, side > 0 ? next : post, start)
+            const hinge = side > 0 ? post : next
+            const latch = side > 0 ? next : post
+            const leaf = gateSpan(hinge, latch, key)
+            spans.push(leaf)
+            if (kit && !broken) gateLeaf(kit, hinge, latch, start)
           } else {
             const levels = post.kind === 'rail' ? fenceLayout.rails : fenceLayout.wires
             const rail = post.kind === 'rail'
+            const low = Math.min(post.height, next.height) - 0.06
+            let highest = -1
             for (const [index, level] of levels.entries()) {
               const dropped = hash(seed, bay, side, 79 + index) < fenceLayout.fallen
               if (!rail && dropped) continue
-              const low = Math.min(post.height, next.height) - 0.06
               if (level > low && !dropped) continue
-              const from = postPoint(post, Math.min(level, post.height - 0.05), start)
+              if (!dropped) highest = Math.max(highest, level)
+              if (!kit || broken) continue
+              const from = railEnd(shown, level, start)
               const to = dropped
                 ? new THREE.Vector3(next.x, next.y + 0.05, start - next.s)
-                : postPoint(next, Math.min(level, next.height - 0.05), start)
+                : railEnd(after, level, start)
               if (rail)
                 span(
                   kit,
@@ -392,12 +469,39 @@ export function fenceLine(
                   span(kit, a, b, fenceLayout.wire, fenceLayout.wire, clutterTones.wire)
               }
             }
+            const reach = Math.hypot(next.x - post.x, next.s - post.s)
+            if (highest > 0 && reach > 0.2)
+              spans.push({
+                key,
+                side,
+                bay,
+                ax: post.x,
+                as: post.s,
+                bx: next.x,
+                bs: next.s,
+                length: reach,
+                top: Math.min(post.y, next.y) + highest + fenceLayout.rail.height,
+                ground: Math.min(post.y, next.y),
+                material: rail ? 'fence' : 'wire',
+                gate: false,
+                timber: rail,
+              })
           }
         }
       }
+      previous = post
     }
   }
-  return { posts, gates }
+  return { posts, gates, spans, lone }
+}
+
+export function fenceSpans(
+  world: World,
+  start: number,
+  length: number,
+  clear?: (x: number, s: number) => boolean,
+) {
+  return fenceLine(null, world, start, length, clear)
 }
 
 export interface SignSpot {
@@ -537,9 +641,18 @@ export function roadsideClutter(
   const fences = fenceLine(kit, world, start, length, clear)
   const spots = signSpots(world, start, length, clear)
   for (const spot of spots) signPanel(kit, spot, start)
+  const feet: Trunk[] = spots.map((spot) => ({
+    x: spot.x,
+    s: spot.s,
+    radius: signLayout.post,
+    top: spot.y + signFace.top,
+    material: 'metal',
+  }))
+  feet.push(...fences.lone)
   return {
     geometry: kit.geometry(),
-    feet: spots.map((spot) => ({ x: spot.x, s: spot.s, top: spot.y + signFace.top })),
+    feet,
+    spans: fences.spans,
     posts: fences.posts,
     gates: fences.gates,
     signs: spots.length,

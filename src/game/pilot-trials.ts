@@ -1,13 +1,14 @@
-import { planBoulders, planFlora } from './boulders'
+import { boulderMaterial, planBoulders, planFlora } from './boulders'
 import { bodyFootprint } from './car-bodies'
-import { type Trunk, terrainBounds, trunkRadius } from './collision'
+import { type FenceSpan, fenceSamples, type Trunk, terrainBounds, trunkRadius } from './collision'
+import { fenceSpans } from './fences'
 import { garageClearing, garageFrame, garageSolids, garagesNear } from './garages'
 import { surfaceGrip } from './grip'
 import { groundLayout } from './ground-grid'
 import { landmarkSolid, landmarksBetween } from './landmarks'
 import { type Landscape, landscapeIds } from './landscapes'
 import { CarPhysics } from './physics'
-import { Pilot, roaming } from './pilot'
+import { fenceSolids, Pilot, roaming } from './pilot'
 import { guardrailAt, roadCoordinates, roadPoint } from './road'
 import { cragFootprint, waterfallClearing, waterfallsNear } from './waterfalls'
 import { Wayfinder, wayfinding } from './wayfinder'
@@ -47,10 +48,22 @@ export function obstacleField(world: World) {
       top: world.height(solid.x, solid.s) + solid.rise,
     })
     for (const boulder of scattered)
-      trunks.push({ x: boulder.x, s: boulder.s, radius: boulder.radius, ...standing(boulder) })
+      trunks.push({
+        x: boulder.x,
+        s: boulder.s,
+        radius: boulder.radius,
+        material: boulderMaterial(world.settings.landscape, boulder.kind),
+        ...standing(boulder),
+      })
     for (const plant of planFlora(world, start, groundLayout.tileLength, id))
       if (plant.radius > 0 && clear(plant.x, plant.s))
-        trunks.push({ x: plant.x, s: plant.s, radius: plant.radius, ...standing(plant) })
+        trunks.push({
+          x: plant.x,
+          s: plant.s,
+          radius: plant.radius,
+          material: boulderMaterial(world.settings.landscape, plant.kind),
+          ...standing(plant),
+        })
     const rng = random(Math.imul(id, 7351) + seed * 977 + 11)
     for (let cluster = 0; cluster < 6; cluster++) {
       const centreS = start + rng() * groundLayout.tileLength
@@ -62,7 +75,13 @@ export function obstacleField(world: World) {
         const x = world.road(s).x + d
         if (!clear(x, s)) continue
         const width = 5 + rng() * 6
-        trunks.push({ x, s, radius: trunkRadius(width), top: world.height(x, s) + width })
+        trunks.push({
+          x,
+          s,
+          radius: trunkRadius(width),
+          top: world.height(x, s) + width,
+          material: 'tree',
+        })
       }
     }
     for (const garage of garagesNear(world, start, groundLayout.tileLength))
@@ -83,6 +102,27 @@ export function obstacleField(world: World) {
   }
 }
 
+export function fenceField(world: World) {
+  const tiles = new Map<number, FenceSpan[]>()
+  return (s: number, out: FenceSpan[], reach = 12) => {
+    const tile = Math.floor(s / groundLayout.tileLength)
+    for (let id = tile - 1; id <= tile + 1; id++) {
+      let list = tiles.get(id)
+      if (!list) {
+        const start = id * groundLayout.tileLength
+        const falls = waterfallsNear(world, start + groundLayout.tileLength / 2)
+        list = fenceSpans(world, start, groundLayout.tileLength, (x, at) =>
+          waterfallClearing(falls, x, at),
+        ).spans
+        tiles.set(id, list)
+      }
+      for (const span of list)
+        if (Math.min(span.as, span.bs) - reach < s && Math.max(span.as, span.bs) + reach > s)
+          out.push(span)
+    }
+  }
+}
+
 export interface Placement {
   x: number
   s: number
@@ -95,6 +135,7 @@ export interface Trial {
   settings?: Partial<Settings>
   seconds?: number
   extra?: Trunk[]
+  fences?: boolean
   wall?: number
   place(world: World): Placement
 }
@@ -152,7 +193,11 @@ export function sideSpot(world: World, s: number, across: number, facing: number
 function routeLength(car: CarPhysics) {
   const settings = car.world.settings
   const finder = new Wayfinder()
-  const solids = [...car.trunks(car.s - 200, car.x), ...car.trunks(car.s + 200, car.x)]
+  const solids = [
+    ...car.trunks(car.s - 200, car.x),
+    ...car.trunks(car.s + 200, car.x),
+    ...fenceSolids(car, car.s - 200, car.s + 200),
+  ]
   for (const span of wayfinding.spans) {
     const way = finder.find({
       world: car.world,
@@ -181,6 +226,7 @@ export function runTrial(trial: Trial, pilot = new Pilot(5)): Outcome {
     yield* field(s)
     yield* extra
   }
+  if (trial.fences !== false) car.fences = fenceField(world)
   const spot = trial.place(world)
   place(car, spot)
   car.wall = trial.wall ?? spot.s - 250
@@ -334,6 +380,7 @@ const ring = (
       s: s + Math.cos(angle) * radius,
       radius: 1.1,
       top,
+      material: 'rock' as const,
     }))
 
 export const trials: Trial[] = [
@@ -481,7 +528,10 @@ export function randomTrials(count: number, seed = 1): Trial[] {
     const field = obstacleField(world)
     const reachOut = Math.max(footprint.front, footprint.rear) + 0.5
     let inside = false
-    for (const solid of field(spot.s))
+    const spans: FenceSpan[] = []
+    fenceField(world)(spot.s, spans)
+    const fences = spans.flatMap((span) => fenceSamples(span, []))
+    for (const solid of [...field(spot.s), ...fences])
       if (Math.hypot(solid.x - spot.x, solid.s - spot.s) < solid.radius + reachOut) inside = true
     if (inside) continue
     list.push({

@@ -140,6 +140,7 @@ export function walkPosts(world: World, base: number, side: number): Trunk[] {
         s: spot.s,
         radius: lifeLayout.sign,
         top: spot.ground + chevronPanel.top,
+        material: 'metal',
       })
   const { postSpacing } = roadsideLayout
   const postOffset = roadsideLayout.postOffset + world.roadway.widening
@@ -150,6 +151,7 @@ export function walkPosts(world: World, base: number, side: number): Trunk[] {
       s: point.s,
       radius: 0.07,
       top: world.height(point.x, point.s) + roadsideLayout.postHeight,
+      material: 'metal',
     })
   }
   return posts
@@ -1133,6 +1135,7 @@ export class Life {
           s: spot.s,
           radius: creatureRadius[spot.kind] * spot.member.scale,
           top: spot.y + creatureStature[spot.kind] * spot.member.scale,
+          material: 'animal',
         }
   }
   dispose() {

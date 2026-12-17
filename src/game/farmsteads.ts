@@ -1218,20 +1218,49 @@ export function farmGeometry(kit: ClutterKit, farm: Farmstead, anchor: number) {
   for (const machine of farm.machines) machineGeometry(kit, machine, anchor)
 }
 
+export const farmSolidity = {
+  wall: 0.8,
+  inset: 0.56,
+  pitch: 1,
+  bale: { radius: 0.75, height: 1.44 },
+  machine: { tractor: 4200, trailer: 2600 },
+}
+
 export function farmSolids(farm: Farmstead): Trunk[] {
   const solids: Trunk[] = []
+  const { wall, inset, pitch } = farmSolidity
   for (const building of farm.buildings) {
     const radius = building.width / 2
     const top = building.floor + building.wall + building.rise
     const count = Math.max(1, Math.ceil(building.length / building.width))
-    for (let index = 0; index < count; index++) {
-      const bx =
-        -building.length / 2 +
-        radius +
-        (index * (building.length - radius * 2)) / Math.max(1, count - 1)
-      const { lx, lz } = localPoint(building, count > 1 ? bx : 0, 0)
+    const place = (bx: number, bz: number, size: number) => {
+      const { lx, lz } = localPoint(building, bx, bz)
       const point = framePoint(farm.x, farm.s, farm.yaw, lx, lz)
-      solids.push({ x: point.x, s: point.s, radius, top })
+      solids.push({ x: point.x, s: point.s, radius: size, top, material: 'masonry' })
+    }
+    for (let index = 0; index < count; index++)
+      place(
+        count > 1
+          ? -building.length / 2 +
+              radius +
+              (index * (building.length - radius * 2)) / Math.max(1, count - 1)
+          : 0,
+        0,
+        radius,
+      )
+    const halfLength = Math.max(0, building.length / 2 - inset)
+    const halfWidth = Math.max(0, building.width / 2 - inset)
+    const along = Math.max(1, Math.ceil((halfLength * 2) / pitch))
+    const across = Math.max(1, Math.ceil((halfWidth * 2) / pitch))
+    for (let step = 0; step <= along; step++) {
+      const bx = -halfLength + (step / along) * halfLength * 2
+      place(bx, -halfWidth, wall)
+      place(bx, halfWidth, wall)
+    }
+    for (let step = 1; step < across; step++) {
+      const bz = -halfWidth + (step / across) * halfWidth * 2
+      place(-halfLength, bz, wall)
+      place(halfLength, bz, wall)
     }
   }
   if (farm.silo) {
@@ -1241,17 +1270,37 @@ export function farmSolids(farm: Farmstead): Trunk[] {
       s: point.s,
       radius: farm.silo.radius,
       top: farm.silo.base + farm.silo.height,
+      material: 'masonry',
     })
   }
+  for (const bale of farm.bales)
+    solids.push({
+      x: bale.x,
+      s: bale.s,
+      radius: farmSolidity.bale.radius,
+      top: bale.y + farmSolidity.bale.height,
+      material: 'bale',
+    })
   for (const machine of farm.machines) solids.push(...machineSolids(machine))
   return solids
 }
 
 export function machineSolids(machine: Machine): Trunk[] {
-  const { length } = machineSize[machine.kind]
-  return [-1, 1].map((end) => {
-    const point = framePoint(machine.x, machine.s, machine.yaw, 0, end * length * 0.25)
-    return { x: point.x, s: point.s, radius: 1.05, top: machine.y + 2.6 }
+  const { length, width } = machineSize[machine.kind]
+  const radius = width / 2
+  const count = Math.max(2, Math.ceil(length / width))
+  const reach = Math.max(0, length / 2 - radius)
+  return Array.from({ length: count }, (_, index) => {
+    const along = -reach + (index / (count - 1)) * reach * 2
+    const point = framePoint(machine.x, machine.s, machine.yaw, 0, along)
+    return {
+      x: point.x,
+      s: point.s,
+      radius,
+      top: machine.y + 2.6,
+      material: 'car' as const,
+      mass: farmSolidity.machine[machine.kind],
+    }
   })
 }
 
