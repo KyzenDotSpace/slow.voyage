@@ -2,6 +2,8 @@ import { cycleStage, type DayPhase } from './atmosphere'
 import { Noise } from './dsp'
 import { smoothStep } from './field'
 import { iced, landscapeProfiles } from './landscapes'
+import { guardrailAt } from './road'
+import { soundSpeed } from './sound-design'
 import { waterfallsNear } from './waterfalls'
 import { woodlandCoverage } from './woodland'
 import { clamp, type Settings, shoreHeight, type World } from './world'
@@ -15,6 +17,8 @@ export interface Surroundings {
   water: number
   falls: number
   fallsPan: number
+  railLeft: number
+  railRight: number
 }
 
 export const surveyLayout = {
@@ -39,6 +43,8 @@ export function freshSurroundings(): Surroundings {
     water: 0,
     falls: 0,
     fallsPan: 0,
+    railLeft: 0,
+    railRight: 0,
   }
 }
 
@@ -68,6 +74,8 @@ export function surveySurroundings(
       break
     }
   }
+  out.railLeft = guardrailAt(world, s, -1) ? 1 : 0
+  out.railRight = guardrailAt(world, s, 1) ? 1 : 0
   out.enclosure = clamp(
     0.65 * Math.max(out.left, out.right) + 0.6 * Math.min(out.left, out.right),
     0,
@@ -268,6 +276,59 @@ export function spaceMix(around: Surroundings, out: Record<Space, number>) {
   out.cut = around.enclosure
   out.forest = around.forest * (1 - 0.6 * around.enclosure)
   out.open = clamp(1 - out.cut - out.forest, 0.2, 1) * 0.6
+  return out
+}
+
+export const reflectionLayout = {
+  rail: { level: 0.7, bright: 7000 },
+  cliff: { level: 0.55, bright: 4200 },
+  trees: { level: 0.3, bright: 2200, gap: 7 },
+  reach: 6,
+  least: 0.6,
+  shortest: 0.002,
+  longest: 0.08,
+  spread: 0.6,
+} as const
+
+export interface Reflection {
+  delay: number
+  level: number
+  pan: number
+  bright: number
+}
+
+export function freshReflection(): Reflection {
+  return { delay: reflectionLayout.longest, level: 0, pan: 0, bright: 4000 }
+}
+
+export function reflection(
+  around: Surroundings,
+  offset: number,
+  railOffset: number,
+  facing: number,
+  out: Reflection,
+) {
+  const { rail, cliff, trees, reach, least, shortest, longest, spread } = reflectionLayout
+  out.level = 0
+  const consider = (side: number, gap: number, level: number, bright: number) => {
+    const distance = Math.max(least, gap)
+    const strength = level / (1 + (distance / reach) ** 2)
+    if (strength <= out.level) return
+    out.level = strength
+    out.delay = clamp((2 * distance) / soundSpeed, shortest, longest)
+    out.pan = side * Math.sign(facing || 1) * spread
+    out.bright = bright
+  }
+  for (const side of [-1, 1]) {
+    const across = railOffset - side * offset
+    if ((side < 0 ? around.railLeft : around.railRight) > 0)
+      consider(side, across, rail.level, rail.bright)
+    const face = side < 0 ? around.left : around.right
+    if (face > 0.2)
+      consider(side, surveyLayout.near - side * offset, cliff.level * face, cliff.bright)
+    if (around.forest > 0)
+      consider(side, trees.gap - side * offset, trees.level * around.forest, trees.bright)
+  }
   return out
 }
 

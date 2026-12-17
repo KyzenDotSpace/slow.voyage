@@ -810,6 +810,7 @@ export class Pilot {
       surface.onRoad,
       grade,
       reverseDriveFactor(car.speed, car.driveForce, metrics),
+      car.gearPull(),
     )
     const parked = Math.abs(car.speed) < roaming.unpark.speed
     const nudge = parked && target > 0 && pedals.throttle < roaming.unpark.pedal
@@ -1256,6 +1257,7 @@ export class Pilot {
       surface.onRoad,
       grade,
       reverseDriveFactor(car.speed, car.driveForce, metrics),
+      car.gearPull(),
     )
     const traction = full > 0 ? clamp((spare * 0.95 + resistance) / full, 0.15, 1) : 1
     const throttle = Math.min(pedals.throttle, traction) * car.feather

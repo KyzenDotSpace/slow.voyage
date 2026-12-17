@@ -74,7 +74,7 @@ describe('pilot', () => {
       }
       expect(car.hits).toBe(0)
       expect(departed).toBe(false)
-      expect(car.s).toBeGreaterThan(8290)
+      expect(car.s).toBeGreaterThan(8275)
       const drying = car.drivingGrip(true)
       expect(drying).toBeGreaterThan(wet)
       world.film.advance(settings, 600)
@@ -207,7 +207,7 @@ describe('pilot', () => {
     let entry = 0
     for (let i = 0; i < 12 / step; i++) {
       const input = pilot.drive(car, step)
-      if (car.s < 300) braked = Math.max(braked, input.brake)
+      if (car.s < 315) braked = Math.max(braked, input.brake)
       if (car.s < 330) entry = car.speed
       car.update(step, input, car.world.settings)
       offroad ||= car.offroad

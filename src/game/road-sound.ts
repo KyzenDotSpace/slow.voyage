@@ -2,28 +2,56 @@ import { Biquad, Blocker, Drift, glide, limit, Noise, Ringer } from './dsp'
 
 const turn = 6.2831853
 
+export const rolling = {
+  cavity: 225,
+  cavityQ: 4,
+  cavityLevel: 1.6,
+  tread: 0.028,
+  stretch: 0.32,
+  treadQ: 1.4,
+  treadLevel: 2.4,
+  texture: 6.5,
+  even: 28,
+  flat: [0.8, 2.2] as const,
+  coarse: 0.9,
+} as const
+
+export const screech = {
+  partials: [
+    [1, 1],
+    [2.03, 0.42],
+    [2.97, 0.2],
+  ],
+  wander: 0.018,
+  scrub: 0.5,
+  scrubBand: 2600,
+} as const
+
 class Screech {
   level = 0
   pitch = 1000
   rough = 0
   noisy = 0.35
-  private phase = 0
+  private phases = new Float64Array(screech.partials.length)
+  private walks = new Float32Array(screech.partials.length)
   private fed = 0
   private gain = 0
   private jitter = 0
   private shake = 0
   private tuned = 1000
   private band: Biquad
+  private scrub: Biquad
   private blocker: Blocker
   private slow: Drift
   private slower: Drift
   private ease: number
   constructor(
     private rate: number,
-    noise: Noise,
+    private noise: Noise,
     private skew: number,
   ) {
     this.band = new Biquad(rate)
+    this.scrub = new Biquad(rate).bandpass(screech.scrubBand * skew, 0.6)
     this.blocker = new Blocker(rate, 180)
     this.slow = new Drift(noise, 3.1, rate / 128)
     this.slower = new Drift(noise, 0.45, rate / 128)
@@ -39,11 +67,28 @@ class Screech {
     if (this.gain < 0.0005) return 0
     this.jitter += (white - this.jitter) * 0.02
     this.shake += (white - this.shake) * 0.006
-    this.phase += (this.tuned * (1 + this.jitter * (0.12 + 0.5 * this.rough))) / this.rate
-    if (this.phase >= 1) this.phase -= 1
-    this.fed = Math.sin(this.phase * turn + 0.9 * this.fed)
-    const body = this.fed * (1 - this.noisy) + this.band.run(white) * 9 * this.noisy
+    const bend = 1 + this.jitter * (0.12 + 0.5 * this.rough)
+    const step = this.tuned / this.rate
+    const phases = this.phases
+    const walks = this.walks
+    let tone = 0
+    for (let k = 0; k < screech.partials.length; k++) {
+      const [ratio, share] = screech.partials[k] as readonly [number, number]
+      walks[k] = (walks[k] as number) + (this.noise.next() - (walks[k] as number)) * 0.004
+      let phase =
+        (phases[k] as number) + step * ratio * (bend + screech.wander * (walks[k] as number) * 6)
+      if (phase >= 1) phase -= 1
+      phases[k] = phase
+      if (k === 0) {
+        this.fed = Math.sin(phase * turn + 0.9 * this.fed)
+        tone += this.fed
+      } else tone += Math.sin(phase * turn) * share
+    }
     const grip = 1 - this.rough * limit(0.5 + this.shake * 11, 0, 1)
+    const body =
+      tone * (1 - this.noisy) +
+      this.band.run(white) * 9 * this.noisy +
+      this.scrub.run(white) * screech.scrub * (0.4 + this.rough)
     return this.blocker.run(body * grip * this.gain)
   }
 }
@@ -84,6 +129,11 @@ export class RoadVoice {
   private blades: Biquad
   private scrubBand: Biquad
   private width: Biquad
+  private cavity: Biquad
+  private treadBand: Biquad
+  private treadPhase = 0
+  private treadStretch = 1
+  private treadKick = 1
   private grainBands: [Biquad, Biquad, Biquad]
   private grainLevels = new Float32Array(3)
   private grainFades = new Float32Array(3)
@@ -138,6 +188,8 @@ export class RoadVoice {
     this.blades = filter().highpass(3000, 0.7)
     this.scrubBand = filter()
     this.width = filter().bandpass(1200, 0.5)
+    this.cavity = filter()
+    this.treadBand = filter()
     this.grainBands = [
       filter().bandpass(900, 1.5),
       filter().bandpass(1900, 2),
@@ -183,6 +235,8 @@ export class RoadVoice {
     this.mid.bandpass(950 + speed * 5, 0.9)
     this.hum.bandpass(limit(speed * 27, 180, 1500), 5)
     this.scrubBand.bandpass(380 + speed * 9, 0.8)
+    this.cavity.bandpass(rolling.cavity / Math.sqrt(Math.max(0.3, this.heft)), rolling.cavityQ)
+    this.treadBand.bandpass(limit(speed / rolling.tread, 120, 2400), rolling.treadQ)
     this.scrapeBand.bandpass(this.metal > 0.5 ? 1700 + speed * 40 : 600 + speed * 10, 2.2)
     this.ringLow.bandpass(1730 + speed * 6, 18)
     this.ringHigh.bandpass(2890 + speed * 9, 22)
@@ -200,7 +254,11 @@ export class RoadVoice {
     const target = this.levels
     const roll = this.roll
     const w0 = roll
-    const w1 = roll * 1.1 * (1 + 0.35 * this.rumbleDrift.next())
+    const w1 =
+      roll *
+      1.1 *
+      (1 + 0.35 * this.rumbleDrift.next()) *
+      limit(Math.sqrt(rolling.even / Math.max(speed, 1)), rolling.flat[0], rolling.flat[1])
     const w2 = this.wet * (0.6 + 0.2 * this.sprayDrift.next())
     const w3 = this.gravel * (0.75 + 0.2 * this.crunchDrift.next())
     const w4 = this.grass * (0.7 + 0.25 * this.grassDrift.next())
@@ -256,6 +314,10 @@ export class RoadVoice {
     let l8 = target[8] as number
     const active =
       roll + this.wet + this.gravel + this.grass + this.scrub > 0.0002 || l0 + l3 + l4 > 0.0002
+    const treadStep = speed / (rolling.tread * rate)
+    const coarse = 1 + rolling.coarse * this.jointLevel
+    const load = Math.sqrt(Math.max(0.3, this.heft))
+    let treadPhase = this.treadPhase
 
     for (let i = 0; i < count; i++) {
       const white = noise.next()
@@ -271,9 +333,19 @@ export class RoadVoice {
       let centre = 0
       let spread = 0
       if (active) {
+        treadPhase += treadStep * this.treadStretch
+        let kick = 0
+        if (treadPhase >= 1) {
+          treadPhase -= 1
+          this.treadStretch = 1 + rolling.stretch * (noise.unit() - 0.5)
+          kick = this.treadKick
+          this.treadKick = 0.5 + noise.unit()
+        }
         centre =
           (this.low.run(white) * 2.1 + this.mid.run(white) * 0.8 + this.hum.run(white) * 0.6) * l0 +
-          this.texture.run(white) * 3 * l1 +
+          this.cavity.run(white) * rolling.cavityLevel * load * (l0 + 0.5 * l3) +
+          this.treadBand.run(kick) * rolling.treadLevel * l0 * (1 - 0.6 * Math.min(1, l2 * 8)) +
+          this.texture.run(white) * rolling.texture * coarse * l1 +
           this.spray.run(white) * l2 * splash +
           (this.bed.run(white) * 1.4 + this.bedRumble.run(white) * 3.4) * l3 +
           (this.swish.run(white) * 0.8 + this.blades.run(white) * 0.2) * l4 +
@@ -342,6 +414,7 @@ export class RoadVoice {
     target[8] = l8
     this.thud = thud
     this.chatter = chatter
+    this.treadPhase = treadPhase
     this.brakePhase = brakePhase
   }
   private strikeJoint(force: number) {

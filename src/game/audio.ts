@@ -1,5 +1,6 @@
 import type { ObstacleMaterial } from './collision'
 import type { CarPhysics, Input } from './physics'
+import { roadCoordinates } from './road'
 import {
   boostVoice,
   type CryVoice,
@@ -26,8 +27,11 @@ import {
   ambienceLevels,
   echoDelay,
   freshAmbience,
+  freshReflection,
   freshSurroundings,
   impulseResponse,
+  reflection,
+  reflectionLayout,
   type Space,
   spaceMix,
   spaces,
@@ -47,6 +51,8 @@ export const masterBus = {
   faint: 0.02,
   fallback: 1024,
 }
+
+export const reflectionMix = { send: 0.6, ease: 0.05 }
 
 export interface Passer {
   ahead: number
@@ -72,6 +78,14 @@ interface Horn {
   echoDelay: DelayNode
 }
 
+interface Reflector {
+  input: GainNode
+  delay: DelayNode
+  tone: BiquadFilterNode
+  gain: GainNode
+  pan: StereoPannerNode
+}
+
 interface Rig {
   context: BaseAudioContext
   master: GainNode
@@ -87,6 +101,7 @@ interface Rig {
   noise: AudioBuffer
   boost: Boost
   horn: Horn
+  reflect: Reflector
 }
 
 function ceilingCurve() {
@@ -113,6 +128,7 @@ export class DriveAudio {
   private targets: AudioParam[] = []
   private synth?: SoundSynth
   private around = freshSurroundings()
+  private bounce = freshReflection()
   private ambience = freshAmbience()
   private spaceLevels: Record<Space, number> = { open: 0.6, cut: 0, forest: 0 }
   private surveyed = Number.POSITIVE_INFINITY
@@ -204,6 +220,7 @@ export class DriveAudio {
       body: level(0, mix),
       boost: this.createBoost(context, noise, outside),
       horn: this.createHorn(context, outside, echo),
+      reflect: this.createReflector(context, outside),
     }
     this.rig = rig
     this.ready = this.attach(rig)
@@ -255,10 +272,12 @@ export class DriveAudio {
     const at = channelIndex
     pair(at.exhaustLeft, at.exhaustRight, rig.exhaust)
     rig.exhaust.connect(send(1.4))
-    pair(at.tyresLeft, at.tyresRight, rig.outside, send(0.5))
-    pair(at.windLeft, at.windRight, rig.outside)
+    rig.exhaust.connect(rig.reflect.input)
+    pair(at.tyresLeft, at.tyresRight, rig.outside, send(0.5), rig.reflect.input)
+    pair(at.windLeft, at.windRight, rig.outside, rig.reflect.input)
     pair(at.ambienceLeft, at.ambienceRight, rig.outside)
     splitter.connect(rig.outside, at.debris)
+    splitter.connect(rig.reflect.input, at.debris)
     splitter.connect(send(0.6), at.debris)
     splitter.connect(rig.bay, at.bay)
     splitter.connect(rig.turbo, at.turbo)
@@ -481,6 +500,20 @@ export class DriveAudio {
       }
       rig.horn.echoDelay.delayTime.setTargetAtTime(echoDelay(this.around), t, 0.5)
     }
+    const place = roadCoordinates(car.world, car.x, car.s)
+    const bounce = reflection(
+      this.around,
+      place.distance,
+      car.world.roadway.railOffset,
+      Math.cos(car.yaw - place.road.yaw),
+      this.bounce,
+    )
+    const { reflect } = rig
+    const ease = reflectionMix.ease
+    reflect.delay.delayTime.setTargetAtTime(bounce.delay, t, ease)
+    reflect.gain.gain.setTargetAtTime(paused ? 0 : bounce.level * reflectionMix.send, t, ease)
+    reflect.pan.pan.setTargetAtTime(bounce.pan, t, ease)
+    reflect.tone.frequency.setTargetAtTime(bounce.bright, t, ease)
     const values = this.frame.update(car, input, settings, this.ambience, dt)
     values[paramIndex.fallsPan] = this.around.fallsPan
     if (this.synth) this.synth.params.set(values)
@@ -607,6 +640,21 @@ export class DriveAudio {
           list.push(voice)
         }
     return { gain: direct.gain, voices, echoVoices, echoGain: returned.gain, echoDelay }
+  }
+
+  private createReflector(context: BaseAudioContext, output: AudioNode): Reflector {
+    const input = context.createGain()
+    const delay = context.createDelay(reflectionLayout.longest * 1.25)
+    delay.delayTime.value = reflectionLayout.longest
+    const tone = context.createBiquadFilter()
+    tone.type = 'lowpass'
+    tone.frequency.value = 4000
+    tone.Q.value = 0.5
+    const gain = context.createGain()
+    gain.gain.value = 0
+    const pan = context.createStereoPanner()
+    input.connect(delay).connect(tone).connect(gain).connect(pan).connect(output)
+    return { input, delay, tone, gain, pan }
   }
 
   private createBoost(context: BaseAudioContext, noise: AudioBuffer, output: AudioNode): Boost {

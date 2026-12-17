@@ -603,13 +603,19 @@ describe('vehicle dynamics', () => {
     const forward = new CarPhysics(new GradeWorld(settings, 0.1))
     forward.yaw = Math.PI
     forward.suspension.reset(forward)
+    const drive = new CarPhysics(new GradeWorld(settings, 0.1))
+    drive.yaw = Math.PI
+    drive.suspension.reset(drive)
     backward.speed = -1
-    forward.speed = 1
-    simulate(backward, 20, coast, 1 / 120, settings)
-    simulate(forward, 20, coast, 1 / 120, settings)
+    forward.speed = drive.speed = 1
+    simulate(backward, 20, { ...coast, neutral: true }, 1 / 120, settings)
+    simulate(forward, 20, { ...coast, neutral: true }, 1 / 120, settings)
+    simulate(drive, 20, coast, 1 / 120, settings)
     expect(backward.speed).toBeLessThan(-5)
     expect(Math.abs(backward.speed + forward.speed)).toBeLessThan(0.001)
     expect(Math.abs(backward.s - forward.s)).toBeLessThan(0.01)
+    expect(drive.speed).toBeGreaterThan(5)
+    expect(drive.speed).toBeLessThan(forward.speed - (vehicle === 'motorcycle' ? 0.2 : 0.5))
   })
   test.each(vehicles)('%s governs powered reverse and responds to forward throttle', (vehicle) => {
     const settings = { ...defaults, vehicle }

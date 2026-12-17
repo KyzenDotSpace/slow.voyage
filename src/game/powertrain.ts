@@ -157,7 +157,76 @@ export const stickShift = {
   free: { climb: 6, sink: 13, settle: 2.5, reach: 1.05, load: 0.45 },
 } as const
 
-export const automaticShift = { lift: 1 }
+export const automaticShift = {
+  lift: 1,
+  gap: { base: 0.06, share: 0.7, least: 0.12, most: 0.25 },
+  depth: { base: 1.05, least: 0.45, most: 0.9 },
+  phases: { drop: 0.15, hold: 0.45, back: 0.85 },
+  jolt: 0.14,
+  cut: { start: 0.08, share: 0.4, least: 0.04, most: 0.09 },
+  down: { gap: 0.7, depth: 0.45 },
+  ceiling: 0.97,
+  floor: 0.05,
+  fade: 0.85,
+  samples: 24,
+  reserve: 0.8,
+}
+
+const typicalPowers = new WeakMap<EngineProfile, number>()
+
+export function typicalPower(profile: EngineProfile) {
+  const known = typicalPowers.get(profile)
+  if (known !== undefined) return known
+  const tops = profile.gearTops
+  const top = profile.upshift / profile.redline
+  const { samples } = automaticShift
+  let sum = 0
+  let count = 0
+  for (let gear = 1; gear < tops.length; gear++) {
+    const from = (top * (tops[gear - 1] ?? 1)) / (tops[gear] ?? 1)
+    for (let step = 0; step <= samples; step++) {
+      sum += powerShare(from + ((top - from) * step) / samples, profile.curve)
+      count++
+    }
+  }
+  const typical = (count ? sum / count : powerShare(top, profile.curve)) * automaticShift.reserve
+  typicalPowers.set(profile, typical)
+  return typical
+}
+
+export const kickdown = {
+  pedal: 0.75,
+  below: 0.6,
+  lower: 0.85,
+  lug: { pedal: 0.5, pull: 0.7, room: 0.85 },
+  hold: 0.85,
+}
+
+export const coastDrag = { share: 0.55, from: 4, span: 8, slipper: 0.15 }
+
+export function shiftGap(profile: Pick<EngineProfile, 'shiftSeconds'>) {
+  const { base, share, least, most } = automaticShift.gap
+  return clamp(base + share * profile.shiftSeconds, least, most)
+}
+
+export function shiftDepth(profile: Pick<EngineProfile, 'shiftSeconds'>) {
+  const { base, least, most } = automaticShift.depth
+  return clamp(base - profile.shiftSeconds, least, most)
+}
+
+export function shiftTorque(along: number, depth: number) {
+  const { drop, hold, back } = automaticShift.phases
+  if (along <= 0 || along >= 1) return 1
+  const ease = (x: number) => x * x * (3 - 2 * x)
+  if (along < drop) return 1 - depth * ease(along / drop)
+  if (along < hold) return 1 - depth
+  if (along < back) return 1 - depth * (1 - ease((along - hold) / (back - hold)))
+  return 1 + automaticShift.jolt * depth * Math.sin((Math.PI * (along - back)) / (1 - back))
+}
+
+export function powerShare(revs: number, curve: TorqueCurve = stickShift.curve) {
+  return torqueShare(revs, curve) * revs
+}
 
 export function torqueShare(revs: number, curve: TorqueCurve = stickShift.curve) {
   if (revs <= 0) return curve[0]?.[1] ?? 0
@@ -181,6 +250,13 @@ export class Gearbox {
   limited = false
   cutting = false
   lug = 0
+  torque = 1
+  shiftCut = 0
+  summit = Number.POSITIVE_INFINITY
+  private gap = 0
+  private gapSpan = 0
+  private gapDepth = 0
+  private rising = false
   private holding = 0
   private clock = 0
   private previousSpeed = 0
@@ -199,6 +275,9 @@ export class Gearbox {
     this.lug = 0
     this.holding = 0
     this.previousSpeed = 0
+    this.torque = 1
+    this.shiftCut = 0
+    this.gap = this.gapSpan = this.gapDepth = 0
   }
   engagedRpm(speed: number, gear = this.gear) {
     const top = this.profile.gearTops[Math.max(1, gear) - 1] ?? 1
@@ -259,6 +338,27 @@ export class Gearbox {
     const stutter = 1 - shake * this.lug * (Math.sin(this.clock * judder * Math.PI * 2) > 0 ? 1 : 0)
     return torqueShare(revs, curve) * (slip + (1 - slip) * bog * bog) * stutter
   }
+  multiply(speed: number, gear = this.gear) {
+    const tops = this.profile.gearTops
+    if (Math.abs(gear) <= 1) return 1
+    const curve = this.profile.curve
+    const { ceiling, floor, fade } = automaticShift
+    const v = Math.abs(speed)
+    const base = Math.min(
+      typicalPower(this.profile),
+      powerShare(clamp(v / (tops[0] ?? 1), floor, ceiling), curve),
+    )
+    if (base <= 0) return 1
+    const revs = this.engagedRpm(speed, gear) / this.profile.redline
+    const share = Math.min(1, powerShare(clamp(revs, floor, ceiling), curve) / base)
+    const near = clamp((v / Math.max(this.summit, 1) - fade) / (1 - fade), 0, 1)
+    return share + (1 - share) * near * near * (3 - 2 * near)
+  }
+  coasting(speed: number, throttle: number) {
+    if (speed <= 0 || throttle > 0) return 0
+    const { share, from, span } = coastDrag
+    return this.engineBraking(speed) * share * clamp((speed - from) / span, 0, 1)
+  }
   engineBraking(speed: number) {
     const tops = this.profile.gearTops
     const top = tops[Math.max(1, this.gear) - 1] ?? 1
@@ -274,6 +374,7 @@ export class Gearbox {
     this.previousSpeed = speed
     const drive = clamp(throttle, 0, 1)
     this.shifting = Math.max(0, this.shifting - dt)
+    this.gap = Math.max(0, this.gap - dt)
     this.clock += dt
     this.demand = Math.max(drive, damp(this.demand, drive, 1 / automaticShift.lift, dt))
     if (manual !== this.manual) {
@@ -284,14 +385,17 @@ export class Gearbox {
       this.neutral = neutral
       if (!neutral) this.engage(speed, drive)
     }
+    if (this.neutral || manual) this.gap = 0
     if (this.neutral) {
       this.freeRev(drive, dt)
+      this.settleShift()
       return
     }
     if (!manual) {
       if (speed < -0.1) this.gear = 1
       else if (this.shifting === 0) this.selectGear(speed, drive, slowing)
     }
+    this.settleShift()
     const first = Math.abs(this.gear) === 1
     const launching = first && Math.abs(speed) < (profile.gearTops[0] ?? 1) * 0.35
     const clutch = launching
@@ -314,7 +418,14 @@ export class Gearbox {
     this.rpm = bogged ? target : damp(this.rpm, target, this.limited ? 60 : rate, dt)
     this.cutting = this.limited && target < profile.redline
     const cut = this.cutting ? 0.25 : 1
-    this.load = damp(this.load, this.shifting > 0 ? 0 : drive * cut, this.limited ? 60 : 12, dt)
+    const shifted =
+      manual || this.gap <= 0 ? 0 : this.shiftCut > 0 ? 0 : drive * Math.min(1, this.torque)
+    this.load = damp(
+      this.load,
+      this.shifting > 0 ? shifted : drive * cut,
+      this.limited ? 60 : 12,
+      dt,
+    )
   }
   label(speed: number) {
     if (this.neutral) return 'N'
@@ -362,18 +473,61 @@ export class Gearbox {
     const profile = this.profile
     const engaged = this.engagedRpm(speed)
     const upshiftAt = profile.cruiseShift + (profile.upshift - profile.cruiseShift) * this.demand
-    if (this.gear < profile.gearTops.length && engaged > (slowing ? profile.redline : upshiftAt)) {
-      this.shift(1)
+    const tops = profile.gearTops.length
+    const pull = this.multiply(speed)
+    const next = this.multiply(speed, this.gear + 1)
+    const pedal = (throttle * pull) / Math.max(next, 0.01)
+    const strained =
+      engaged < profile.upshift &&
+      (pedal > kickdown.pedal * kickdown.hold ||
+        (pedal > kickdown.lug.pedal / kickdown.hold && next < kickdown.lug.pull / kickdown.hold))
+    if (
+      this.gear < tops &&
+      engaged > (slowing ? profile.redline : upshiftAt) &&
+      (slowing || engaged > profile.redline || !strained)
+    ) {
+      let leap = 1
+      if (engaged > profile.redline)
+        while (this.gear + leap < tops && this.engagedRpm(speed, this.gear + leap) > upshiftAt)
+          leap++
+      this.shift(leap)
     } else if (this.gear > 1) {
       const lower = this.engagedRpm(speed, this.gear - 1)
-      const kickdown =
-        throttle > 0.9 && engaged < profile.upshift * 0.55 && lower < profile.upshift * 0.85
-      if (engaged < profile.downshift || kickdown) this.shift(-1)
+      const kicking =
+        throttle > kickdown.pedal &&
+        engaged < profile.upshift * kickdown.below &&
+        lower < profile.upshift * kickdown.lower
+      const lugging =
+        throttle > kickdown.lug.pedal &&
+        pull < kickdown.lug.pull &&
+        lower < upshiftAt * kickdown.lug.room
+      if (engaged < profile.downshift || kicking || lugging) this.shift(-1)
     }
   }
-  private shift(direction: 1 | -1) {
+  private shift(direction: number) {
+    const { down } = automaticShift
     this.gear += direction
-    this.shifting = this.profile.shiftSeconds * (direction > 0 ? 1 : 0.7)
+    this.gapSpan = shiftGap(this.profile) * (direction > 0 ? 1 : down.gap)
+    this.gapDepth = shiftDepth(this.profile) * (direction > 0 ? 1 : down.depth)
+    this.rising = direction > 0
+    this.gap = this.gapSpan
+    this.shifting = this.gapSpan
     this.shifts++
+  }
+  private settleShift() {
+    if (this.gap <= 0 || this.gapSpan <= 0) {
+      this.torque = 1
+      this.shiftCut = 0
+      return
+    }
+    const span = this.gapSpan
+    const elapsed = span - this.gap
+    this.torque = shiftTorque(elapsed / span, this.gapDepth)
+    const { start, share, least, most } = automaticShift.cut
+    const from = start * span
+    this.shiftCut =
+      this.rising && elapsed >= from && elapsed < from + clamp(span * share, least, most)
+        ? this.gapDepth
+        : 0
   }
 }

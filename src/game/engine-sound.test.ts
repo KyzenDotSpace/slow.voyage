@@ -240,6 +240,20 @@ describe('rendered exhaust', () => {
     expect(loudness(cut.left)).toBeLessThan(loudness(firing.left) * 0.25)
   })
 
+  it('drops out during an automatic shift cut and cracks as the spark returns', () => {
+    const out = render('roadster', {
+      revs: 0.8,
+      load: 1,
+      seconds: 1.2,
+      step: (engine, time) => {
+        engine.shiftCut = time >= 0.7 && time < 0.78 ? 0.9 : 0
+      },
+    })
+    const steady = loudness(out.left, 0.5, 0.7)
+    expect(loudness(out.left, 0.72, 0.78)).toBeLessThan(steady * 0.4)
+    expect(loudness(out.left, 0.78, 0.84)).toBeGreaterThan(loudness(out.left, 0.72, 0.78) * 2)
+  })
+
   it('idles with uneven cycles unless told to hold steady', () => {
     const steady = render('pickup', { revs: 0, load: 0, seconds: 3 })
     const live = render('pickup', { revs: 0, load: 0, seconds: 3, steady: false })

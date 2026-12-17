@@ -12,6 +12,7 @@ export const soundParams = [
   'load',
   'throttle',
   'cutting',
+  'shiftCut',
   'shifts',
   'clunk',
   'pops',
@@ -139,6 +140,7 @@ export class SoundSynth {
     engine.load = p[at.load] as number
     engine.throttle = p[at.throttle] as number
     engine.cutting = p[at.cutting] as number
+    engine.shiftCut = p[at.shiftCut] as number
     engine.shifts = p[at.shifts] as number
     engine.clunk = p[at.clunk] as number
     engine.pops = p[at.pops] as number

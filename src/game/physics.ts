@@ -13,13 +13,20 @@ import {
 } from './collision'
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce, reverseDriveForce } from './drive'
-import { boostPull, fitCar, reachableSpeed, spoolBoost } from './engines'
+import {
+  boostPull,
+  type Fitted,
+  fitCar,
+  reachableSpeed,
+  spoolBoost,
+  terminalSpeed,
+} from './engines'
 import { followLimit, type Leader } from './following'
 import { wallObstacle } from './frontier'
 import { surfaceGrip } from './grip'
 import { HeadingHold, handsOff } from './heading-hold'
 import { NitroTank, nitroForce } from './nitro'
-import { engineProfiles, Gearbox } from './powertrain'
+import { coastDrag, engineProfiles, Gearbox } from './powertrain'
 import { roadPoint } from './road'
 import { stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
@@ -125,6 +132,8 @@ export class CarPhysics {
   trunks: (s: number, x: number) => Iterable<Trunk> = () => []
   leader: () => Leader | null = () => null
   suspension: Suspension
+  private summitFor: Fitted | null = null
+  private summitPower = Number.NaN
   constructor(public world: World) {
     this.suspension = new Suspension(world)
     this.reset()
@@ -202,6 +211,12 @@ export class CarPhysics {
     if (leader) limit = Math.min(limit, followLimit(leader, Math.min(braking, 3)))
     return direction * limit
   }
+  gearPull() {
+    const { gearbox, world } = this
+    return gearbox.manual || world.settings.vehicle === 'motorcycle'
+      ? 1
+      : gearbox.multiply(this.speed)
+  }
   autoInput(targetSpeed: number, offset = 0): Input {
     const requested = clamp(targetSpeed, -cruiseLimits.reverse, reachableSpeed(this.world.settings))
     const direction =
@@ -246,6 +261,7 @@ export class CarPhysics {
       surface.onRoad,
       -Math.sin(this.yaw) * surface.slopeX + Math.cos(this.yaw) * surface.slopeS,
       reverseDriveFactor(this.speed, this.driveForce, metrics),
+      this.gearPull(),
     )
     return {
       ...pedals,
@@ -265,6 +281,11 @@ export class CarPhysics {
       this.suspension.reset(this)
     }
     if (this.gearbox.profile !== fitted.profile) this.gearbox.reset(fitted.profile)
+    if (this.summitFor !== fitted || this.summitPower !== settings.power) {
+      this.summitFor = fitted
+      this.summitPower = settings.power
+      this.gearbox.summit = terminalSpeed(vehicle, settings.power)
+    }
     const handbrake = input.handbrake && settings.vehicle !== 'motorcycle'
     const v = Math.abs(this.speed)
     const stick = this.gearbox
@@ -286,7 +307,8 @@ export class CarPhysics {
       : 1
     const pull = neutral
       ? 0
-      : (manual ? (backing ? 0 : stick.pull(this.speed)) : 1) * boostPull(fitted.boost, this.spool)
+      : (manual ? (backing ? 0 : stick.pull(this.speed)) : this.gearPull()) *
+        boostPull(fitted.boost, this.spool)
     const reverseCommand =
       !neutral &&
       input.brake > 0 &&
@@ -311,13 +333,19 @@ export class CarPhysics {
       dt,
       fitted.nitro.burn,
     )
+    const overrun =
+      manual || neutral || reverseCommand || brake || this.boosting
+        ? 0
+        : stick.coasting(this.speed, input.throttle) *
+          (settings.vehicle === 'motorcycle' ? coastDrag.slipper : 1)
     const targetForce = reverseCommand
       ? -reverseDriveForce(input.brake, vehicle, settings.power, reverseGovernor)
       : (forwardDriveForce(v, input.throttle, this.boosting, vehicle, settings.power) +
           (this.boosting
             ? input.throttle * nitroForce(v, vehicle, settings.power, fitted.nitro.surge)
             : 0)) *
-        pull
+          pull -
+        overrun
     this.driveForce += clamp(
       targetForce - this.driveForce,
       -vehicle.jerk * dt * 0.5,
@@ -370,7 +398,9 @@ export class CarPhysics {
       this,
       this.suspension.wheels,
       settings,
-      brake > 0 || targetForce * this.driveForce < 0 ? 0 : this.driveForce,
+      brake > 0 || targetForce * this.driveForce < 0
+        ? 0
+        : this.driveForce * (manual || neutral ? 1 : stick.torque),
       this.brakeForce,
       handbrake,
       vehicle,

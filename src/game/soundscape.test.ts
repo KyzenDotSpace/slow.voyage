@@ -3,8 +3,11 @@ import {
   ambienceLevels,
   echoDelay,
   freshAmbience,
+  freshReflection,
   freshSurroundings,
   impulseResponse,
+  reflection,
+  reflectionLayout,
   type Space,
   spaceMix,
   spaceShapes,
@@ -88,6 +91,26 @@ describe('surroundings', () => {
       loudest = Math.max(loudest, around.falls)
     }
     expect(loudest).toBeGreaterThan(0.2)
+  })
+
+  it('reflects soonest and loudest off a guardrail beside the car', () => {
+    const open = reflection(freshSurroundings(), 0, 4.4, 1, freshReflection())
+    expect(open.level).toBe(0)
+    const railed = { ...freshSurroundings(), railRight: 1 }
+    const near = reflection(railed, 2, 4.4, 1, freshReflection())
+    const far = reflection(railed, -2, 4.4, 1, freshReflection())
+    expect(near.level).toBeGreaterThan(far.level)
+    expect(near.delay).toBeLessThan(far.delay)
+    expect(near.delay).toBeCloseTo((2 * 2.4) / 343, 6)
+    expect(near.pan).toBeGreaterThan(0)
+    expect(reflection(railed, 2, 4.4, -1, freshReflection()).pan).toBeLessThan(0)
+    const cliff = reflection({ ...freshSurroundings(), left: 1 }, 0, 4.4, 1, freshReflection())
+    const trees = reflection({ ...freshSurroundings(), forest: 1 }, 0, 4.4, 1, freshReflection())
+    expect(cliff.level).toBeGreaterThan(0)
+    expect(cliff.level).toBeLessThan(near.level)
+    expect(cliff.delay).toBeLessThanOrEqual(reflectionLayout.longest)
+    expect(trees.bright).toBeLessThan(cliff.bright)
+    expect(trees.level).toBeLessThan(near.level)
   })
 
   it('mixes the three spaces from what surrounds the car', () => {

@@ -65,6 +65,9 @@ export interface EngineSound {
   mechanics?: Mechanics
   twoStroke?: TwoStroke
   pan?: number
+  grit?: number
+  roar?: number
+  chest?: readonly [frequency: number, q: number, decibels: number]
   pops: number
   volume: number
 }
@@ -142,7 +145,7 @@ export const engineSounds: Record<Vehicle, EngineSound> = {
     cylinders: 4,
     firing: even(4),
     banks: [0, 0, 0, 0],
-    pulse: [0.0058, 0.0032],
+    pulse: [0.003, 0.0012],
     duration: 0.11,
     imbalance: 0.25,
     roughness: 0.1,
@@ -152,11 +155,11 @@ export const engineSounds: Record<Vehicle, EngineSound> = {
     reflection: [0.36, 0.4],
     damping: 2800,
     body: [
-      [172, 2.4, 4],
-      [760, 2.2, 3],
-      [1500, 1.5, -2],
+      [172, 2.4, 0],
+      [850, 1.6, 5],
+      [2000, 1.4, 2],
     ],
-    muffler: [1200, 3800],
+    muffler: [2200, 3600],
     rasp: 0.8,
     flow: 0.3,
     crossover: 1,
@@ -166,8 +169,10 @@ export const engineSounds: Record<Vehicle, EngineSound> = {
     whine: 0.3,
     rumble: 0.3,
     turbo: { level: 0.55, whistle: [2300, 8600], flutter: 1 },
+    grit: 1.2,
+    roar: 1.5,
     pops: 0.25,
-    volume: 1.15,
+    volume: 1.8,
   },
   supercar: {
     layout: 'V12',
@@ -184,13 +189,14 @@ export const engineSounds: Record<Vehicle, EngineSound> = {
     reflection: [0.45, 0.4],
     damping: 6500,
     body: [
-      [240, 2.4, 3],
-      [980, 3.2, 6],
-      [3100, 2.2, 5],
+      [240, 2.4, 5],
+      [980, 3.2, 4],
+      [3100, 2.2, -2],
     ],
-    muffler: [2200, 9500],
-    rasp: 2.2,
-    flow: 0.5,
+    chest: [210, 1.2, 8],
+    muffler: [2200, 6500],
+    rasp: 1.5,
+    flow: 0.3,
     crossover: 0.45,
     intake: { runner: 560, throat: 1150, level: 0.5, hiss: 0.55 },
     valvetrain: 0.5,
@@ -199,7 +205,7 @@ export const engineSounds: Record<Vehicle, EngineSound> = {
     rumble: 0.3,
     turbo: null,
     pops: 0.7,
-    volume: 2.5,
+    volume: 1.7,
   },
   pickup: {
     layout: 'pushrod V8',
@@ -412,6 +418,18 @@ export function firingFrequency(sound: EngineSound, rpm: number) {
   return (rpm / 60) * (sound.cylinders / 2)
 }
 
+export const combustion = {
+  spread: 0.12,
+  jitter: 0.003,
+  cut: 0.9,
+  ramp: 0.01,
+  release: 0.05,
+  crack: [0.2, 0.5] as const,
+  band: 1900,
+  width: 1.4,
+  grit: 6,
+} as const
+
 export const turboSpool = { rise: 0.55, fall: 0.22, blowOff: 0.45, lift: 0.5 } as const
 
 export function spoolTurbo(spool: number, load: number, revs: number, dt: number) {
@@ -443,6 +461,8 @@ class Collector {
   boom: Resonator
   chamber: Pipe
   pipe: Biquad
+  chest: Biquad
+  grit: Biquad
   packed = 0
   constructor(rate: number) {
     this.header = new Pipe(rate, 0.012)
@@ -453,6 +473,8 @@ class Collector {
     this.boom = new Resonator(rate)
     this.chamber = new Pipe(rate, 0.012)
     this.pipe = new Biquad(rate)
+    this.chest = new Biquad(rate)
+    this.grit = new Biquad(rate).bandpass(combustion.band, combustion.width)
   }
   silence(muffled: number, raw: number, silencer: Silencer, packing: number, bend: number) {
     let out = muffled
@@ -509,6 +531,7 @@ export class EngineVoice {
   load = 0
   throttle = 0
   cutting = 0
+  shiftCut = 0
   speed = 0
   shifts = 0
   clunk = 0
@@ -583,6 +606,9 @@ export class EngineVoice {
   private clutchBand: Biquad
   private clutchShake = 0
   private shell: Resonator
+  private spark = 0
+  private sparked = false
+  private crack = 0
   constructor(
     private rate: number,
     seed = 1,
@@ -637,6 +663,10 @@ export class EngineVoice {
       collector.boom.clear()
       collector.chamber.clear()
       collector.pipe.clear()
+      collector.grit.clear()
+      if (sound.chest)
+        collector.chest.peak(sound.chest[0] * (side ? 1.04 : 1), sound.chest[1], sound.chest[2])
+      collector.chest.clear()
       collector.packed = 0
       if (sound.silencer) {
         collector.boom.tune(sound.silencer.boom * (side ? 1.04 : 1), sound.silencer.ring)
@@ -657,6 +687,8 @@ export class EngineVoice {
     this.bangTail = this.bangLevel = 0
     this.bangAge = 1
     this.spool = this.heat = this.vent = this.pop = this.burst = 0
+    this.spark = this.crack = 0
+    this.sparked = false
     this.seenShifts = -1
     this.seenPops = -1
     this.ignition = Number.POSITIVE_INFINITY
@@ -753,6 +785,14 @@ export class EngineVoice {
       this.bangLevel = limit(this.popLevel, 0, 1)
       this.bangTail = Math.max(this.bangTail, this.bangLevel)
     }
+    const sparkTarget = limit(this.shiftCut, 0, 1)
+    if (this.sparked && sparkTarget < combustion.release) {
+      this.crack = sound.pops >= combustion.crack[1] ? 2 : sound.pops >= combustion.crack[0] ? 1 : 0
+      this.tick = Math.max(this.tick, 0.6 * this.clunk)
+    }
+    this.sparked = sparkTarget >= combustion.release
+    const sparkRamp = glide(combustion.ramp, rate)
+    let spark = this.spark
     const bangFade = Math.exp(-1 / (popVoice.fade * rate))
     const bangGain = popVoice.level * sound.volume
 
@@ -762,7 +802,12 @@ export class EngineVoice {
       ? ignition.crankRpm * (1 + 0.14 * Math.sin(since * Math.PI * 2 * 2.6))
       : Math.max(60, this.rpm * (1 + 0.85 * catching)) * (1 + hunt)
     const scatter =
-      this.steady || cranking ? 0 : 0.0035 * (0.35 + 0.65 * idling) * (0.6 + 4 * sound.roughness)
+      this.steady || cranking
+        ? 0
+        : Math.max(
+            0.0035 * (0.35 + 0.65 * idling) * (0.6 + 4 * sound.roughness),
+            combustion.jitter * (1 - idling),
+          )
     const fuel = cranking ? 0.1 : 1
     const starterLevel = cranking * 0.05
     const starterStep = ignition.starter / rate
@@ -772,7 +817,9 @@ export class EngineVoice {
       this.aim[c] = shifted - Math.floor(shifted)
     }
     const burble = coasting && revs > 0.2 ? 1 : 0
-    const rough = this.steady ? 0 : sound.roughness * (0.35 + 0.65 * idling) + 0.3 * burble
+    const rough = this.steady
+      ? 0
+      : sound.roughness * (0.35 + 0.65 * idling) + 0.3 * burble + combustion.spread * (1 - idling)
     const lope = this.steady ? 0 : sound.lope * idling + (0.06 + 0.16 * sound.pops) * burble
     const eased = this.effort
     const pulseSeconds = sound.pulse[0] + (sound.pulse[1] - sound.pulse[0]) * eased
@@ -797,6 +844,9 @@ export class EngineVoice {
       }
       collector.muffler.lowpass(muffler * (0.8 + 0.4 * revs), 0.75)
     }
+    const chested = sound.chest !== undefined
+    const gritLevel = (sound.grit ?? 0) * combustion.grit * (0.25 + 0.75 * revs)
+    const roarLevel = sound.roar ?? 0
     const reflectHeader = sound.reflection[0]
     const reflectTail = sound.reflection[1]
     const cross = this.twin ? sound.crossover : 1
@@ -914,6 +964,7 @@ export class EngineVoice {
     for (let i = 0; i < count; i++) {
       turning += (target - turning) * follow
       effort += (drive - effort) * press
+      spark += (sparkTarget - spark) * sparkRamp
       opening += (pedal - opening) * breathe
       if (swing > 0)
         phase +=
@@ -942,6 +993,14 @@ export class EngineVoice {
             power += bang * (this.burst > 0 ? 0.9 : 0.45)
             pop += bang * (this.burst > 0 ? 1 : 0.5)
             narrow[c] = inverseWidth * 2.2
+          }
+          if (spark > 0.001) power *= 1 - combustion.cut * spark
+          if (this.crack > 0 && spark < 0.3) {
+            const bang = 0.6 + 0.4 * noise.unit()
+            power += bang * 0.9
+            pop += bang
+            narrow[c] = inverseWidth * 2.2
+            this.crack--
           }
           strength[c] = power
           tick = Math.max(tick, 0.45 + 0.55 * noise.unit())
@@ -1004,10 +1063,13 @@ export class EngineVoice {
       a = first.body[0].run(a)
       a = first.body[1].run(a)
       a = first.body[2].run(a)
+      if (chested) a = first.chest.run(a)
       if (stroke) a = first.pipe.run(a) + this.shell.run(one * shellDrive)
       a = silencer
         ? first.blocker.run(first.silence(first.muffler.run(a), a, silencer, packing, bend))
         : first.blocker.run(first.muffler.run(a))
+      const fizz = gritLevel * (0.15 + 0.85 * effort)
+      if (fizz > 0) a += first.grit.run(airy * one) * fizz
       let b = a
       if (twin) {
         b = two * (1 - flow * airy * 2.4) + crack
@@ -1017,10 +1079,12 @@ export class EngineVoice {
         b = second.body[0].run(b)
         b = second.body[1].run(b)
         b = second.body[2].run(b)
+        if (chested) b = second.chest.run(b)
         if (stroke) b = second.pipe.run(b) + this.shell.run(two * shellDrive)
         b = silencer
           ? second.blocker.run(second.silence(second.muffler.run(b), b, silencer, packing, bend))
           : second.blocker.run(second.muffler.run(b))
+        if (fizz > 0) b += second.grit.run(airy * two) * fizz
       }
       let blast = 0
       if (this.bangTail > 0.0005) {
@@ -1050,7 +1114,12 @@ export class EngineVoice {
       const breath =
         -gulp * draw * (1 + intakeHiss * white * 1.5) + white * draw * intakeHiss * 0.12
       const induction = this.plenum.run(this.runner.run(breath, 0.55))
-      const roar = (induction * 0.5 + this.throat.run(induction) * 1.4) * intakeLevel
+      const throat = this.throat.run(induction) * 1.4 * intakeLevel
+      const roar = induction * 0.5 * intakeLevel + throat
+      if (roarLevel > 0) {
+        left[i] = (left[i] as number) + throat * roarLevel
+        right[i] = (right[i] as number) + throat * roarLevel
+      }
       tick *= tickFade
       knock *= knockFade
       const ticking = this.tickBand.run(white * tick) * tickLevel
@@ -1139,5 +1208,6 @@ export class EngineVoice {
     this.glow = glow
     this.chainSlap = chainSlap
     this.clutchShake = clutchShake
+    this.spark = spark
   }
 }
