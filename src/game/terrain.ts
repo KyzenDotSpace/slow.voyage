@@ -6,6 +6,7 @@ import { type Boulder, Boulders, planBoulders, planFlora } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type Trunk, trunkRadius } from './collision'
+import { farmClearing } from './farmsteads'
 import { roadsideClutter } from './fences'
 import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
@@ -45,6 +46,7 @@ import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
 import { originAlong, originSteps } from './origin'
 import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
+import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
@@ -611,11 +613,12 @@ export class Terrain {
       waterfallClearing(falls, x, s),
     )
     for (const foot of clutter.feet) trunks.push({ ...foot, radius: 0.07 })
-    const poles = this.addBatch(
-      group,
-      clutter.geometry ? [...line.frames, clutter.geometry] : line.frames,
-      this.furnitureMaterial,
-    )
+    const steads = homesteads(this.world, start, groundLayout.tileLength)
+    trunks.push(...steads.solids)
+    const furniture = [...line.frames]
+    if (clutter.geometry) furniture.push(clutter.geometry)
+    if (steads.geometry) furniture.push(steads.geometry)
+    const poles = this.addBatch(group, furniture, this.furnitureMaterial)
     if (poles) poles.castShadow = true
     this.addBatch(group, line.wires, this.wireMaterial)
     const softs: Soft[] = []
@@ -687,7 +690,8 @@ export class Terrain {
       ).filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
-          !garageClearing(this.world, boulder.x, boulder.s),
+          !garageClearing(this.world, boulder.x, boulder.s) &&
+          !farmClearing(this.world, boulder.x, boulder.s),
       )
       const standing = (solid: Boulder) => ({
         rise: solid.rise,
@@ -708,6 +712,7 @@ export class Terrain {
         (plant) =>
           !waterfallClearing(falls, plant.x, plant.s) &&
           !garageClearing(this.world, plant.x, plant.s) &&
+          !farmClearing(this.world, plant.x, plant.s) &&
           !scattered.some(
             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
           ),
@@ -727,7 +732,9 @@ export class Terrain {
       groundLayout.tileLength,
     ).filter(
       (tree) =>
-        !waterfallClearing(falls, tree.x, tree.s) && !garageClearing(this.world, tree.x, tree.s),
+        !waterfallClearing(falls, tree.x, tree.s) &&
+        !garageClearing(this.world, tree.x, tree.s) &&
+        !farmClearing(this.world, tree.x, tree.s),
     )
     if (profile.palms && (settings.season !== 'winter' || settings.landscape === 'jungle')) {
       const palmCount = low ? Math.round(profile.palms / 2) : profile.palms
@@ -817,7 +824,7 @@ export class Terrain {
           : (rng() > 0.5 ? 1 : -1) * (8 + rng() ** 1.6 * 350)
         if (Math.abs(d) < (shrub ? 7 : 12) + widening) continue
         const x = this.world.road(s).x + d
-        if (garageClearing(this.world, x, s)) continue
+        if (garageClearing(this.world, x, s) || farmClearing(this.world, x, s)) continue
         const elevation = roadsidePlantHeight(this.world, x, s)
         if (elevation === null) continue
         const h = shrub ? 2 + rng() * 4 : variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4

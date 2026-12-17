@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { type Boulder, type Boulders, planFarFlora } from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
+import { farmClearing } from './farmsteads'
 import {
   atlasShift,
   evergreenRelief,
@@ -106,6 +107,8 @@ export class OpenScenery {
     const profile = landscapeProfiles[settings.landscape]
     const thin = sceneryLayout.thinning ** node.level * (this.quality === 'low' ? 3 : 1)
     const falls = waterfallsNear(this.world, near + size / 2, size)
+    const clear = (x: number, s: number) =>
+      !waterfallClearing(falls, x, s) && !farmClearing(this.world, x, s)
     const grove: Grove = {
       node,
       group: new THREE.Group(),
@@ -132,7 +135,7 @@ export class OpenScenery {
         size / bands,
         thin,
       ))
-        if (!waterfallClearing(falls, tree.x, tree.s)) trees.push(tree)
+        if (clear(tree.x, tree.s)) trees.push(tree)
       yield
       const scattered = scatteredPlants(
         this.world,
@@ -142,10 +145,8 @@ export class OpenScenery {
         size / bands,
         thin,
       )
-      for (const tree of scattered.trees)
-        if (!waterfallClearing(falls, tree.x, tree.s)) trees.push(tree)
-      for (const shrub of scattered.shrubs)
-        if (!waterfallClearing(falls, shrub.x, shrub.s)) shrubs.push(shrub)
+      for (const tree of scattered.trees) if (clear(tree.x, tree.s)) trees.push(tree)
+      for (const shrub of scattered.shrubs) if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
       yield
       const hedges = hedgerowPlants(
         this.world,
@@ -155,10 +156,8 @@ export class OpenScenery {
         size / bands,
         thin,
       )
-      for (const tree of hedges.trees)
-        if (!waterfallClearing(falls, tree.x, tree.s)) trees.push(tree)
-      for (const shrub of hedges.shrubs)
-        if (!waterfallClearing(falls, shrub.x, shrub.s)) shrubs.push(shrub)
+      for (const tree of hedges.trees) if (clear(tree.x, tree.s)) trees.push(tree)
+      for (const shrub of hedges.shrubs) if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
       if (thin === 1)
         for (const shrub of woodlandUnderstory(
           this.world,
@@ -167,13 +166,13 @@ export class OpenScenery {
           size,
           size / bands,
         ))
-          if (!waterfallClearing(falls, shrub.x, shrub.s)) shrubs.push(shrub)
+          if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
       yield
     }
     grove.group.visible = false
     if (this.flora) {
-      grove.far = planFarFlora(this.world, left, near, size, size, node.level).filter(
-        (plant) => !waterfallClearing(falls, plant.x, plant.s),
+      grove.far = planFarFlora(this.world, left, near, size, size, node.level).filter((plant) =>
+        clear(plant.x, plant.s),
       )
       if (grove.far.length) this.undressed.add(grove)
       if (close)

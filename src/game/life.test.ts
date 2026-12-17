@@ -289,3 +289,38 @@ test('a walker steps around every tree and rock in the way without ever overlapp
   clearOf(spot, 0.3, { x: 1, s: 0 }, [{ x: 1, s: 1, radius: 0.5, top: 2 }])
   expect(Math.hypot(spot.x - 1, spot.s - 1)).toBeGreaterThanOrEqual(0.8)
 })
+
+test('farmers potter about their yards and gates while joggers run the verge', () => {
+  const world = new World({ ...defaults })
+  const all = Array.from({ length: Math.round(60_000 / lifeLayout.slot) }, (_, slot) =>
+    planSlot(world, slot, 'lively'),
+  ).filter((plan) => plan !== null)
+  const tending = all.filter((plan) => plan.activity === 'tend')
+  const jogging = all.filter((plan) => plan.activity === 'jog')
+  expect(tending.length).toBeGreaterThan(2)
+  expect(jogging.length).toBeGreaterThan(2)
+  const far = { x: world.road(0).x + 900, s: -900 }
+  for (const plan of tending) {
+    expect(plan.walkers).toBe(false)
+    for (const member of plan.members) {
+      let moved = 0
+      let still = 0
+      for (let time = 0; time < 90; time += 0.5) {
+        const spot = placeMember(world, plan, member, time, far)
+        expect(spot.kind).toBe('person')
+        expect(
+          Math.hypot(spot.x - (member.home?.x ?? 0), spot.s - (member.home?.s ?? 0)),
+        ).toBeLessThan(member.roam * 1.3)
+        if (spot.pace > 0) moved++
+        else still++
+      }
+      expect(moved).toBeGreaterThan(10)
+      expect(still).toBeGreaterThan(moved * 0.8)
+    }
+  }
+  for (const plan of jogging) {
+    expect(plan.walkers).toBe(true)
+    expect(plan.members.length).toBe(1)
+    expect(plan.members[0]?.pace ?? 0).toBeGreaterThan(lifeLayout.jogPace[0] - 0.01)
+  }
+})

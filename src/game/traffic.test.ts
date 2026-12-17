@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bodyFootprint } from './car-bodies'
 import { reachableSpeed } from './engines'
 import { followLimit } from './following'
+import { parkedCars } from './parked'
 import { CarPhysics } from './physics'
 import { Pilot } from './pilot'
 import { roadCoordinates } from './road'
@@ -362,3 +363,26 @@ test.each([true, false])(
     expect(car.hits).toBe(0)
   },
 )
+
+test('parked cars share the traffic batch and stay put with moving traffic off', async () => {
+  const { world, traffic } = await running({ traffic: 'off' })
+  const car = parkedCars(world, 0, 30_000).find((spot) => spot.kind === 'layby')
+  if (!car) throw new Error('No car was parked')
+  const player = driver(world, car.s - 60, 0)
+  traffic.update(view(world, player, 1 / 30), true)
+  expect(traffic.group.visible).toBe(true)
+  expect(traffic.cars.length).toBe(0)
+  expect(traffic.parked).toContain(car)
+  const batch = traffic.batch
+  if (!batch) throw new Error('Traffic did not load')
+  const first = (trafficLayout.capacity + traffic.parked.indexOf(car)) * trafficLayout.parts
+  expect(batch.getVisibleAt(first)).toBe(true)
+  const matrix = new THREE.Matrix4()
+  batch.getMatrixAt(first, matrix)
+  expect(matrix.elements[12]).toBeCloseTo(car.x, 3)
+  expect(Math.round(player.s) - matrix.elements[14]).toBeCloseTo(car.s, 2)
+  expect([...traffic.parkedNear(car.s)].length).toBe(3)
+  const quiet = await running({ traffic: 'off', life: 'none' })
+  quiet.traffic.update(view(quiet.world, player, 1 / 30), true)
+  expect(quiet.traffic.group.visible).toBe(false)
+})

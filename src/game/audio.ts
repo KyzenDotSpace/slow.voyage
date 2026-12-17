@@ -1,4 +1,5 @@
 import type { ObstacleMaterial } from './collision'
+import { type Caller, type Flyer, LifeSounds, type Listener } from './life-sound'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import {
@@ -98,6 +99,7 @@ interface Rig {
   bay: GainNode
   turbo: GainNode
   body: GainNode
+  boom: GainNode
   noise: AudioBuffer
   boost: Boost
   horn: Horn
@@ -218,6 +220,7 @@ export class DriveAudio {
       bay: level(0, mix),
       turbo: level(0, mix),
       body: level(0, mix),
+      boom: level(0, mix),
       boost: this.createBoost(context, noise, outside),
       horn: this.createHorn(context, outside, echo),
       reflect: this.createReflector(context, outside),
@@ -282,6 +285,7 @@ export class DriveAudio {
     splitter.connect(rig.bay, at.bay)
     splitter.connect(rig.turbo, at.turbo)
     splitter.connect(rig.body, at.cabin)
+    splitter.connect(rig.boom, at.boom)
   }
 
   private passers?: TrafficVoices
@@ -290,6 +294,19 @@ export class DriveAudio {
     if (!rig || (!this.passers && !voices.length)) return
     this.passers ??= new TrafficVoices(rig.context, rig.noise, rig.outside, rig.echo, 2)
     this.passers.update(voices)
+  }
+
+  private calls?: LifeSounds
+  wildlife(
+    listener: Listener,
+    quiet: boolean,
+    callers: readonly Caller[],
+    flyers: readonly Flyer[],
+  ) {
+    const { rig } = this
+    if (!rig || (!this.calls && quiet)) return
+    this.calls ??= new LifeSounds(rig.context, rig.noise, rig.outside, rig.echo)
+    this.calls.update(listener, this.ambience, this.around.forest, callers, flyers, quiet)
   }
 
   backfire(strength: number) {
@@ -534,6 +551,7 @@ export class DriveAudio {
     rig.bay.gain.setTargetAtTime(heard.bay * mixLevels.engine * mixLevels.intake * 2, t, 0.2)
     rig.turbo.gain.setTargetAtTime(heard.turbo * mixLevels.turbo * 11, t, 0.2)
     rig.body.gain.setTargetAtTime(heard.cabin * mixLevels.drumming, t, 0.2)
+    rig.boom.gain.setTargetAtTime(heard.boom * mixLevels.boom, t, 0.2)
     rig.outside.gain.setTargetAtTime(heard.outside, t, 0.2)
     rig.cabin.frequency.setTargetAtTime(heard.muffle, t, 0.3)
 

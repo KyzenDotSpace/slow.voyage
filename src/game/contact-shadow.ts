@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import type { Footprint } from './collision'
 
 export const contactShade = {
-  opacity: 0.86,
-  margin: 1.06,
+  opacity: 0.88,
+  margin: 1.12,
   lift: 0.045,
   columns: 4,
   rows: 8,
@@ -17,7 +17,7 @@ export const contactShade = {
   core: 0.93,
 }
 
-export const tyreShade = { size: 32, width: 1.25, length: 0.9, opacity: 0.92, core: 0.42 }
+export const tyreShade = { size: 32, width: 1.08, length: 0.7, opacity: 0.97, core: 0.52 }
 
 function smooth(from: number, to: number, value: number) {
   const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
@@ -38,15 +38,15 @@ export function underbodyShade(across: number, along: number) {
 
 export function tyrePatch(across: number, along: number) {
   const reach = Math.hypot(across, along * 0.8)
-  return smooth(1, tyreShade.core, reach) * (0.55 + 0.45 * smooth(0.75, 0, reach))
+  return smooth(1, tyreShade.core, reach) * (0.6 + 0.4 * smooth(0.8, 0, reach))
 }
 
-function shadeTexture(
+function fillShade(
+  pixels: Uint8Array,
   width: number,
   height: number,
   shade: (across: number, along: number) => number,
 ) {
-  const pixels = new Uint8Array(width * height * 4)
   for (let row = 0; row < height; row++)
     for (let column = 0; column < width; column++) {
       const index = (row * width + column) * 4
@@ -55,6 +55,15 @@ function shadeTexture(
         255 * shade(((column + 0.5) / width) * 2 - 1, ((row + 0.5) / height) * 2 - 1),
       )
     }
+  return pixels
+}
+
+function shadeTexture(
+  width: number,
+  height: number,
+  shade: (across: number, along: number) => number,
+) {
+  const pixels = fillShade(new Uint8Array(width * height * 4), width, height, shade)
   const texture = new THREE.DataTexture(pixels, width, height)
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearMipmapLinearFilter
@@ -88,6 +97,180 @@ export function contactShadow() {
   mesh.renderOrder = 1
   mesh.frustumCulled = false
   return mesh
+}
+
+export const undersideLook = { floor: 0.05, reach: 0.55, near: 2, far: 9, depth: 0.42, edge: 2 }
+
+export interface UndersideGrid {
+  width: number
+  height: number
+  across: number
+  along: number
+  centre: number
+}
+
+export function undersideGrid(footprint: Footprint): UndersideGrid {
+  const [width, height] = contactShade.size
+  return {
+    width,
+    height,
+    across: footprint.halfWidth * 2 * contactShade.margin,
+    along: (footprint.front + footprint.rear) * contactShade.margin,
+    centre: (footprint.front - footprint.rear) / 2,
+  }
+}
+
+function lower(lowest: Float32Array, grid: UndersideGrid, column: number, row: number, y: number) {
+  if (column < 0 || row < 0 || column >= grid.width || row >= grid.height) return
+  const index = row * grid.width + column
+  if (y < (lowest[index] ?? Number.POSITIVE_INFINITY)) lowest[index] = y
+}
+
+export function rasteriseTriangle(
+  lowest: Float32Array,
+  grid: UndersideGrid,
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  c: THREE.Vector3,
+) {
+  const ax = (a.x / grid.across + 0.5) * grid.width - 0.5
+  const ay = ((-a.z - grid.centre) / grid.along + 0.5) * grid.height - 0.5
+  const bx = (b.x / grid.across + 0.5) * grid.width - 0.5
+  const by = ((-b.z - grid.centre) / grid.along + 0.5) * grid.height - 0.5
+  const cx = (c.x / grid.across + 0.5) * grid.width - 0.5
+  const cy = ((-c.z - grid.centre) / grid.along + 0.5) * grid.height - 0.5
+  lower(lowest, grid, Math.round(ax), Math.round(ay), a.y)
+  lower(lowest, grid, Math.round(bx), Math.round(by), b.y)
+  lower(lowest, grid, Math.round(cx), Math.round(cy), c.y)
+  const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+  if (Math.abs(area) < 1e-9) return
+  const left = Math.max(0, Math.ceil(Math.min(ax, bx, cx)))
+  const right = Math.min(grid.width - 1, Math.floor(Math.max(ax, bx, cx)))
+  const bottom = Math.max(0, Math.ceil(Math.min(ay, by, cy)))
+  const top = Math.min(grid.height - 1, Math.floor(Math.max(ay, by, cy)))
+  for (let row = bottom; row <= top; row++)
+    for (let column = left; column <= right; column++) {
+      const first = ((bx - column) * (cy - row) - (by - row) * (cx - column)) / area
+      const second = ((cx - column) * (ay - row) - (cy - row) * (ax - column)) / area
+      const third = 1 - first - second
+      if (first < -1e-6 || second < -1e-6 || third < -1e-6) continue
+      lower(lowest, grid, column, row, first * a.y + second * b.y + third * c.y)
+    }
+}
+
+function boxBlur(
+  source: Float32Array,
+  target: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+  stride: number,
+  span: number,
+) {
+  const lines = stride === 1 ? height : width
+  const step = stride === 1 ? width : 1
+  for (let line = 0; line < lines; line++) {
+    const start = line * step
+    for (let at = 0; at < span; at++) {
+      let total = 0
+      for (let index = Math.max(0, at - radius); index <= Math.min(span - 1, at + radius); index++)
+        total += source[start + index * stride] ?? 0
+      target[start + at * stride] = total / (radius * 2 + 1)
+    }
+  }
+}
+
+function blurred(cover: Float32Array, width: number, height: number, radius: number) {
+  const across = new Float32Array(cover.length)
+  const both = new Float32Array(cover.length)
+  boxBlur(cover, across, width, height, radius, 1, width)
+  boxBlur(across, both, width, height, radius, width, height)
+  boxBlur(both, across, width, height, radius, 1, width)
+  boxBlur(across, both, width, height, radius, width, height)
+  return both
+}
+
+export function undersideShade(lowest: Float32Array, grid: UndersideGrid, pixels: Uint8Array) {
+  const { floor, reach, near, far, depth, edge } = undersideLook
+  const { width, height } = grid
+  const cover = new Float32Array(width * height)
+  let covered = 0
+  for (let index = 0; index < cover.length; index++) {
+    const y = lowest[index] ?? Number.POSITIVE_INFINITY
+    if (!Number.isFinite(y)) continue
+    const shade = Math.min(1, Math.max(0, 1 - (Math.max(0, y) - floor) / reach))
+    cover[index] = shade
+    if (shade > 0) covered++
+  }
+  if (!covered) return false
+  const soft = blurred(cover, width, height, near)
+  const deep = blurred(cover, width, height, far)
+  for (let row = 0; row < height; row++)
+    for (let column = 0; column < width; column++) {
+      const index = row * width + column
+      const rim = Math.min(column + 0.5, width - column - 0.5, row + 0.5, height - row - 0.5)
+      const shade = (soft[index] ?? 0) * (1 - depth + depth * Math.min(1, (deep[index] ?? 0) * 1.6))
+      pixels.fill(255, index * 4, index * 4 + 3)
+      pixels[index * 4 + 3] = Math.round(255 * Math.min(1, shade) * smooth(0, edge, rim))
+    }
+  return true
+}
+
+const toFrame = new THREE.Matrix4()
+const placement = new THREE.Matrix4()
+const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const
+
+function rasteriseMesh(mesh: THREE.Mesh, lowest: Float32Array, grid: UndersideGrid) {
+  const position = mesh.geometry.getAttribute('position')
+  if (!position) return
+  placement.multiplyMatrices(toFrame, mesh.matrixWorld)
+  const placed = new Float32Array(position.count * 3)
+  const point = corners[0]
+  for (let index = 0; index < position.count; index++) {
+    point.fromBufferAttribute(position, index).applyMatrix4(placement)
+    placed[index * 3] = point.x
+    placed[index * 3 + 1] = point.y
+    placed[index * 3 + 2] = point.z
+  }
+  const order = mesh.geometry.index
+  const count = order ? order.count : position.count
+  const [a, b, c] = corners
+  for (let index = 0; index + 2 < count; index += 3) {
+    const first = order ? order.getX(index) : index
+    const second = order ? order.getX(index + 1) : index + 1
+    const third = order ? order.getX(index + 2) : index + 2
+    a.fromArray(placed, first * 3)
+    b.fromArray(placed, second * 3)
+    c.fromArray(placed, third * 3)
+    rasteriseTriangle(lowest, grid, a, b, c)
+  }
+}
+
+export function shapeUnderside(
+  texture: THREE.DataTexture,
+  frame: THREE.Object3D,
+  root: THREE.Object3D,
+  skip: ReadonlySet<THREE.Object3D>,
+  footprint: Footprint,
+) {
+  const grid = undersideGrid(footprint)
+  const pixels = texture.image.data
+  if (!(pixels instanceof Uint8Array) || pixels.length !== grid.width * grid.height * 4)
+    return false
+  frame.updateMatrixWorld(true)
+  toFrame.copy(frame.matrixWorld).invert()
+  const lowest = new Float32Array(grid.width * grid.height).fill(Number.POSITIVE_INFINITY)
+  const visit = (node: THREE.Object3D) => {
+    if (skip.has(node) || (node !== root && !node.visible)) return
+    if (node instanceof THREE.Mesh && !(node instanceof THREE.InstancedMesh))
+      rasteriseMesh(node, lowest, grid)
+    for (const child of node.children) visit(child)
+  }
+  visit(root)
+  const shaped = undersideShade(lowest, grid, pixels)
+  if (!shaped) fillShade(pixels, grid.width, grid.height, underbodyShade)
+  texture.needsUpdate = true
+  return shaped
 }
 
 export function underbodyShadows(count: number) {

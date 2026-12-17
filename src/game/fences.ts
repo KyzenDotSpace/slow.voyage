@@ -545,3 +545,5 @@ export function roadsideClutter(
     signs: spots.length,
   }
 }
+
+export { hash as clutterHash }

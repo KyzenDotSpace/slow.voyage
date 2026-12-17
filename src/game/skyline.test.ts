@@ -6,12 +6,15 @@ import {
   glassFace,
   HorizonTracer,
   horizonLayout,
+  horizonOpening,
   horizonRise,
   paintFloor,
   reflectSkyline,
+  skyCover,
   skyline,
   skylineDetail,
   skylineShade,
+  skyVisibility,
 } from './skyline'
 
 function compiled(material: THREE.MeshStandardMaterial) {
@@ -131,4 +134,25 @@ test('the horizon tracer fills every sector over a few frames and ignores broken
   tracer.trace(() => Number.NaN, 0, 0, 0)
   for (const group of skyline.ridges.value) expect(Number.isFinite(group.x)).toBe(true)
   for (const group of skyline.ridges.value) group.set(0, 0, 0, 0)
+})
+
+test('the sky in the paint fades under cliffs and trees but never quite vanishes', () => {
+  const ridges = skyline.ridges.value
+  for (const group of ridges) group.set(0.03, 0.05, 0.02, 0.06)
+  const open = horizonOpening()
+  expect(open).toBeCloseTo(1, 6)
+  expect(skyVisibility(open, 0)).toBe(1)
+  ridges[0]?.set(0.75, 0.8, 0.8, 0.75)
+  ridges[1]?.set(0.7, 0.6, 0.5, 0.4)
+  const cliff = horizonOpening()
+  expect(cliff).toBeLessThan(0.75)
+  expect(cliff).toBeGreaterThan(0.4)
+  expect(skyVisibility(cliff, 0)).toBeCloseTo(cliff, 6)
+  expect(skyVisibility(1, 0.7)).toBeLessThan(0.5)
+  expect(skyVisibility(cliff, 0.9)).toBeLessThan(skyVisibility(cliff, 0.3))
+  expect(skyVisibility(0, 1)).toBe(skyCover.floor)
+  ridges[2]?.set(Number.NaN, Number.POSITIVE_INFINITY, -2, 9)
+  expect(Number.isFinite(horizonOpening())).toBe(true)
+  expect(skyVisibility(Number.NaN, Number.NaN)).toBe(1)
+  for (const group of ridges) group.set(0, 0, 0, 0)
 })

@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import type { Footprint, ObstacleMaterial } from './collision'
+import type { Footprint, ObstacleMaterial, Trunk } from './collision'
 import { layShade, underbodyShadows } from './contact-shadow'
 import { fitCar } from './engines'
 import type { Leader } from './following'
+import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
 import { type RoadSample, roadCoordinates, roadPoint } from './road'
 import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
 import type { TrafficVoice } from './traffic-sound'
@@ -455,6 +456,7 @@ const tone = new THREE.Vector4()
 const lampPoint = new THREE.Vector3()
 const lampAim = new THREE.Vector3()
 const lie = new THREE.Matrix4()
+const paint = new THREE.Color()
 
 export class Traffic {
   group = new THREE.Group()
@@ -465,7 +467,7 @@ export class Traffic {
   requested = false
   revealed = false
   private halos = haloPoints(trafficLayout.capacity * 4)
-  private shade = underbodyShadows(trafficLayout.capacity)
+  private shade = underbodyShadows(trafficLayout.capacity + parkedLayout.capacity)
   private material = bodyMaterial()
   private free: number[] = []
   private roll: () => number
@@ -476,6 +478,11 @@ export class Traffic {
   private fresh = true
   private gaps = { oncoming: Number.NaN, same: Number.NaN }
   private mass = 1400
+  parked: ParkedCar[] = []
+  private parkedFrom = Number.NaN
+  private parkedLod = new Array<number>(parkedLayout.capacity).fill(-1)
+  private parkedShown = 0
+  private parkedCourse = ''
 
   constructor(private world: World) {
     this.roll = random(world.settings.seed * 131 + 7)
@@ -499,7 +506,8 @@ export class Traffic {
         vertices += geometry.getAttribute('position').count
         indices += geometry.getIndex()?.count ?? 0
       }
-    const { capacity, parts } = trafficLayout
+    const { parts } = trafficLayout
+    const capacity = trafficLayout.capacity + parkedLayout.capacity
     const batch = new THREE.BatchedMesh(capacity * parts, vertices, indices, this.material)
     batch.castShadow = true
     batch.receiveShadow = true
@@ -691,8 +699,9 @@ export class Traffic {
       this.reset(this.fresh ? this.fillFrom : trafficLayout.firstGap)
     }
     this.lastS = player.s
-    if (settings.traffic === 'off') {
-      if (this.cars.length) this.reset()
+    const moving = settings.traffic !== 'off'
+    if (!moving && this.cars.length) this.reset()
+    if (!moving && settings.life === 'none') {
       this.group.visible = false
       this.voices.length = 0
       return
@@ -704,17 +713,47 @@ export class Traffic {
     }
     this.mass = fitCar(settings).metrics.mass
     const frame = roadCoordinates(this.world, player.x, player.s)
-    if (this.fresh) {
-      this.fresh = false
-      this.populate(frame.s, rates, view.wet)
+    if (moving) {
+      if (this.fresh) {
+        this.fresh = false
+        this.populate(frame.s, rates, view.wet)
+      }
+      this.stream(-1, rates.oncoming, frame.s, rates.speed, view.wet)
+      this.stream(1, rates.same, frame.s, rates.speed, view.wet)
+      const dt = Math.min(view.dt, 0.1)
+      this.drive(view, frame, dt)
+      this.retire(view, frame.s)
     }
-    this.stream(-1, rates.oncoming, frame.s, rates.speed, view.wet)
-    this.stream(1, rates.same, frame.s, rates.speed, view.wet)
-    const dt = Math.min(view.dt, 0.1)
-    this.drive(view, frame, dt)
-    this.retire(view, frame.s)
+    this.findParked(frame.s, view.wall)
     this.draw(view)
     this.listen(view)
+  }
+
+  private findParked(s: number, wall: number) {
+    const course = `${this.world.course}/${this.world.settings.life}/${this.world.settings.rightHandDrive}`
+    if (course === this.parkedCourse && Math.abs(s - this.parkedFrom) < parkedLayout.refresh) return
+    this.parkedCourse = course
+    this.parkedFrom = s
+    parkedCars(
+      this.world,
+      Math.max(s - parkedLayout.behind, wall + trafficLayout.wallMargin),
+      s + parkedLayout.ahead,
+      this.parked,
+    )
+    this.parked.sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s))
+    if (this.parked.length > parkedLayout.capacity) this.parked.length = parkedLayout.capacity
+    this.parkedLod.fill(-1)
+  }
+
+  *parkedNear(s: number): Generator<Trunk> {
+    if (!this.ready || !this.group.visible) return
+    for (const car of this.parked) {
+      if (Math.abs(car.s - s) > 12) continue
+      const shape = this.shapes[car.model]
+      if (!shape) continue
+      car.solids ??= parkedSolids(car, shape.halfWidth, shape.halfLength)
+      yield* car.solids
+    }
   }
 
   private drive(view: TrafficView, frame: ReturnType<typeof roadCoordinates>, dt: number) {
@@ -928,6 +967,7 @@ export class Traffic {
           halo++
         }
     }
+    shaded = this.drawParked(batch, eye, anchor, shaded)
     this.shade.count = shaded
     this.shade.instanceMatrix.needsUpdate = true
     halos.setDrawRange(0, halo)
@@ -939,6 +979,73 @@ export class Traffic {
     const uniforms = this.halos.material.uniforms
     if (uniforms.haloScale) uniforms.haloScale.value = view.height * 0.5
     if (uniforms.fogDensity) uniforms.fogDensity.value = view.fog
+  }
+
+  private drawParked(batch: THREE.BatchedMesh, eye: THREE.Vector3, anchor: number, shaded: number) {
+    const { parts, capacity } = trafficLayout
+    let shown = 0
+    for (const [index, car] of this.parked.entries()) {
+      const shape = this.shapes[car.model]
+      if (!shape) continue
+      const distance = Math.hypot(car.x - eye.x, car.y - eye.y, car.s + eye.z)
+      const lod = lodFor(distance, this.parkedLod[index] ?? -1)
+      this.parkedLod[index] = lod
+      tilt.set(car.pitch, car.yaw, car.roll, 'YXZ')
+      turn.setFromEuler(tilt)
+      place.set(car.x, car.y, anchor - car.s)
+      chassis.compose(place, turn, unit)
+      paint.set(car.color)
+      tone.set(paint.r, paint.g, paint.b, 0)
+      const first = (capacity + shown) * parts
+      const [near, nearWheel, mid, midWheel, far] = shape.parts
+      const wheel = lod === 0 ? nearWheel : lod === 1 ? midWheel : -1
+      batch.setGeometryIdAt(first, lod === 0 ? near : lod === 1 ? mid : far)
+      batch.setMatrixAt(first, chassis)
+      batch.setColorAt(first, tone)
+      batch.setVisibleAt(first, true)
+      for (let item = 0; item < 4; item++) {
+        const id = first + 1 + item
+        const hub = shape.hubs[item]
+        if (wheel < 0 || !hub) {
+          batch.setVisibleAt(id, false)
+          continue
+        }
+        const size = hub[1] / shape.radius
+        part.copy(chassis).multiply(lift.makeTranslation(hub[0], hub[1], hub[2]))
+        if (item % 2 === 1) part.multiply(flip)
+        if (size !== 1) part.multiply(wheelTurn.makeScale(size, size, size))
+        batch.setGeometryIdAt(id, wheel)
+        batch.setMatrixAt(id, part)
+        batch.setColorAt(id, tone)
+        batch.setVisibleAt(id, true)
+      }
+      if (shaded < this.shade.instanceMatrix.count && distance < trafficLayout.mid * 2)
+        this.shade.setMatrixAt(
+          shaded++,
+          layShade(
+            lie,
+            {
+              x: car.x,
+              y: car.y,
+              s: car.s,
+              yaw: car.yaw,
+              slopeX:
+                Math.tan(car.roll) * Math.cos(car.yaw) - Math.tan(car.pitch) * Math.sin(car.yaw),
+              slopeS:
+                Math.tan(car.roll) * Math.sin(car.yaw) + Math.tan(car.pitch) * Math.cos(car.yaw),
+            },
+            shape.halfWidth * 2.1,
+            shape.halfLength * 2.1,
+            anchor,
+          ),
+        )
+      shown++
+    }
+    for (let slot = shown; slot < this.parkedShown; slot++)
+      for (let item = 0; item < parts; item++)
+        batch.setVisibleAt((capacity + slot) * parts + item, false)
+    this.parkedShown = shown
+    return shaded
   }
 
   private listen(view: TrafficView) {

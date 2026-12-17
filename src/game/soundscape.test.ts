@@ -179,12 +179,26 @@ describe('ambience', () => {
     ).toBeCloseTo(0.7, 6)
   })
 
+  it('hoots at night, keeps herds lively by day and warms the insects in summer', () => {
+    expect(levels({ daylight: 'day' }).owls).toBe(0)
+    expect(levels({ daylight: 'night' }).owls).toBeGreaterThan(0.3)
+    expect(levels({ daylight: 'night' }, { ...quiet, forest: 1 }).owls).toBeGreaterThan(
+      levels({ daylight: 'night' }).owls,
+    )
+    expect(levels({ daylight: 'night', weather: 'storm' }).owls).toBe(0)
+    expect(levels({ daylight: 'day' }).herds).toBeGreaterThan(levels({ daylight: 'night' }).herds)
+    expect(levels({ daylight: 'day', weather: 'storm' }).herds).toBeLessThan(0.5)
+    const summer = levels({ daylight: 'dusk', season: 'summer' }).insects
+    expect(summer).toBeGreaterThan(levels({ daylight: 'dusk', season: 'autumn' }).insects * 2)
+  })
+
   it('blends the hours smoothly through the day cycle', () => {
     let before = wildlifeHours('cycle', 0)
     for (let clock = 1; clock <= 720; clock += 1) {
       const now = wildlifeHours('cycle', clock)
       expect(Math.abs(now.birds - before.birds)).toBeLessThan(0.06)
       expect(Math.abs(now.insects - before.insects)).toBeLessThan(0.06)
+      expect(Math.abs(now.owls - before.owls)).toBeLessThan(0.06)
       before = now
     }
   })

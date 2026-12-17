@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { bodyFootprint } from './car-bodies'
 import { dirtTone, groundCover } from './dirt'
+import { chimneySmokes, type Farmstead, farmsteadsBetween } from './farmsteads'
 import { fieldTone, landscapeProfiles } from './landscapes'
 import { worldZ } from './origin'
 import { type EffectsLevel, Particles, particleKind } from './particles'
@@ -45,6 +46,19 @@ export const effectsLayout = {
   sparkHold: 0.35,
   sparkLife: [0.12, 0.3],
   sparkGlow: [0.9, 1.8],
+} as const
+
+export const chimneyLayout = {
+  ahead: 1300,
+  behind: 250,
+  refresh: 60,
+  rate: 1.3,
+  life: 16,
+  size: 0.45,
+  growth: 6,
+  rise: 0.45,
+  opacity: 0.22,
+  jitter: 0.12,
 } as const
 
 const plumeRates = { smoke: 70, dust: 80, spray: 300, splash: 340 } as const
@@ -168,6 +182,11 @@ export class RoadEffects {
   private hits = 0
   private sparkCarry = 0
   private grind = { left: 0, pace: 0, x: 0, s: 0, outX: 0, outZ: 0, rock: false }
+  private stacks: Farmstead[] = []
+  private stackFrom = Number.NaN
+  private stackCourse = ''
+  private stackCarry = 0
+  private woodSmoke = new THREE.Color('#c3c6c6')
 
   constructor(noise: THREE.IUniform) {
     this.particles = new Particles(noise)
@@ -479,6 +498,47 @@ export class RoadEffects {
         seconds,
       )
     }
+  }
+
+  chimneys(world: World, s: number, seconds: number, dt: number) {
+    const particles = this.particles
+    if (!particles.capacity || dt <= 0) return
+    const season = world.settings.season
+    const course = `${world.course}/${season}`
+    if (course !== this.stackCourse || Math.abs(s - this.stackFrom) > chimneyLayout.refresh) {
+      this.stackCourse = course
+      this.stackFrom = s
+      this.stacks = farmsteadsBetween(
+        world,
+        s - chimneyLayout.behind,
+        s + chimneyLayout.ahead,
+      ).filter((farm) => chimneySmokes(farm, season))
+    }
+    if (!this.stacks.length) return
+    this.stackCarry += chimneyLayout.rate * Math.max(0.5, particles.rate) * Math.min(dt, 0.1)
+    const count = Math.floor(this.stackCarry)
+    this.stackCarry -= count
+    const { jitter, life, size, growth, rise, opacity } = chimneyLayout
+    for (let puff = 0; puff < count; puff++)
+      for (const farm of this.stacks) {
+        const { x, y, s: along } = farm.chimney
+        particles.emit(
+          particleKind.smoke,
+          x + (Math.random() - 0.5) * jitter,
+          y,
+          worldZ(along) + (Math.random() - 0.5) * jitter,
+          (Math.random() - 0.5) * 0.2,
+          rise + Math.random() * 0.2,
+          (Math.random() - 0.5) * 0.2,
+          life * (0.8 + Math.random() * 0.4),
+          size,
+          growth,
+          8,
+          this.woodSmoke,
+          opacity * (0.75 + Math.random() * 0.5),
+          seconds,
+        )
+      }
   }
 
   dispose() {

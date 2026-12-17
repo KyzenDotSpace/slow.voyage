@@ -15,6 +15,7 @@ import {
 import { DriveAudio } from './audio'
 import { away, idleTime, untouched } from './away'
 import { type Bend, nextBend } from './bends'
+import { Calipers } from './calipers'
 import { DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
@@ -28,6 +29,7 @@ import {
   contactShadow,
   layShade,
   restingShade,
+  shapeUnderside,
   tyreShade,
   tyreShadow,
 } from './contact-shadow'
@@ -84,6 +86,7 @@ import { beamGloom, beamHaze, headBeam, headlightCookie, Lamps, lampDemand } fro
 import { type LandmarkKind, landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
+import { noCallers, noFlyers } from './life-sound'
 import { Minimap, mapReach, roadGuide } from './minimap'
 import {
   arrivalPose,
@@ -110,7 +113,7 @@ import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky } from './sky'
-import { HorizonTracer, skyline } from './skyline'
+import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
 import { snowPack } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
@@ -124,6 +127,7 @@ import { impression, SkidMarks } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
 import { Wake, wakeDensity, wakeStrength } from './wake'
 import { Water } from './water'
+import { restyles } from './wheel-styling'
 import { Workshop } from './workshop'
 import {
   type AssistanceMode,
@@ -206,6 +210,7 @@ export class RoadEngine {
   rainfall = 0
   skids = new SkidMarks()
   discGlow = new DiscGlow()
+  calipers = new Calipers()
   bendWatch: { s: number; course: string; bend: Bend | null } = {
     s: Number.NaN,
     course: '',
@@ -213,6 +218,9 @@ export class RoadEngine {
   }
   wake: Wake | null = null
   horizon = new HorizonTracer()
+  skyOpen = 1
+  private skyWatch = Number.POSITIVE_INFINITY
+  private canopyOver = 0
   wetRoad = false
   private travel = new THREE.Vector3()
   private skyTone = new THREE.Color()
@@ -606,15 +614,20 @@ export class RoadEngine {
     }
     const terrain = this.terrain
     const life = this.life
+    const traffic = this.traffic
     const garages = () => this.workshop?.sites
-    if (life) life.solids = (s, x) => terrain.trunksNear(s, x)
+    if (life)
+      life.solids = function* (s, x) {
+        yield* terrain.trunksNear(s, x)
+        if (traffic) yield* traffic.parkedNear(s)
+      }
     this.physics.trunks = function* (s, x) {
       yield* terrain.trunksNear(s, x)
       const sites = garages()
       if (sites) yield* sites.trunksNear(s)
       if (life) yield* life.obstacles(s)
+      if (traffic) yield* traffic.parkedNear(s)
     }
-    const traffic = this.traffic
     if (traffic)
       this.physics.leader = () => traffic.leaderFor(this.physics, bodyFootprint(this.settings))
     this.atmosphere = new Atmosphere(this.renderer, budget.software)
@@ -639,12 +652,14 @@ export class RoadEngine {
     this.lamps = new Lamps()
     const dressed = () => {
       this.workshop.dressed(this.car)
+      this.shadeUnderside(this.car)
       this.configureHeadlights()
       this.applyLighting()
     }
     if (budget.software || !dressVehicle(this.car, this.settings, dressed, this.bodyMissing))
       this.workshop.dressed(this.car)
     finishPaint(this.car.body, this.settings.color)
+    this.shadeUnderside(this.car)
     this.contact.add(this.wheelShade)
     this.scene.add(this.car.group, this.contact, this.bayFill)
     this.canvas.dataset.vehicleShown = this.settings.vehicle
@@ -1312,9 +1327,23 @@ export class RoadEngine {
     this.car.dispose()
     this.car = next
     this.scene.add(next.group)
+    this.shadeUnderside(next)
     this.configureHeadlights()
     this.reflect(next.group, this.scene.environment)
     this.arrival = this.software && this.controlsBlocked ? vehicleArrival.duration : 0
+  }
+  shadeUnderside(model: VehicleModel) {
+    const map = this.contact.material.map
+    if (!(map instanceof THREE.DataTexture)) return
+    const skip = new Set<THREE.Object3D>(model.wheels.map((spin) => spin.parent ?? spin))
+    skip.add(model.firstPerson)
+    shapeUnderside(
+      map,
+      model.group,
+      model.exterior ?? model.group,
+      skip,
+      bodyFootprint(this.settings),
+    )
   }
   reflect(
     group: THREE.Object3D,
@@ -1620,6 +1649,7 @@ export class RoadEngine {
         dt,
       )
     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
+    this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.photo ? 0 : dt)
     this.wake?.hide(spray)
   }
   stickDriven() {
@@ -1994,6 +2024,13 @@ export class RoadEngine {
       this.settings.vehicle,
       () => fitCar(this.settings).brakes,
     )
+    this.calipers.update(
+      this.car.wheels,
+      p.suspension.wheels,
+      !this.software && restyles(this.settings.vehicle),
+      () => fitCar(this.settings).brakes,
+      this.settings,
+    )
     const garaged = this.workshop.update(
       this.paused ? 0 : Math.min(elapsed, 0.25),
       p.s,
@@ -2071,12 +2108,26 @@ export class RoadEngine {
       braking,
       dt,
     )
+    this.horizon.trace((x: number, s: number) => this.world.height(x, s), p.x, p.y, p.s)
+    this.skyWatch += Math.min(elapsed, 0.25)
+    if (this.skyWatch >= skyCover.every) {
+      this.skyWatch = 0
+      this.canopyOver = this.terrain.shadeAt(p.x, p.s)
+    }
+    this.skyOpen = damp(
+      this.skyOpen,
+      skyVisibility(horizonOpening(), this.canopyOver),
+      skyCover.ease,
+      Math.min(elapsed, 0.25),
+    )
     const live = this.mirror?.ready === true
     this.car.body.envMapIntensity = live
       ? paintFinish.live
-      : (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) * this.atmosphere.level
-    skyline.strength.value = live ? paintFinish.liveSkyline : cameraMode === 'cockpit' ? 0.3 : 0.38
-    this.horizon.trace((x: number, s: number) => this.world.height(x, s), p.x, p.y, p.s)
+      : (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) *
+        this.atmosphere.level *
+        (1 - skyCover.dim * (1 - this.skyOpen))
+    skyline.strength.value =
+      (live ? paintFinish.liveSkyline : cameraMode === 'cockpit' ? 0.3 : 0.38) * this.skyOpen
     this.view.motion = this.settings.motion === 'calm' ? 0 : 1
     this.view.controllerLook(this.controllerLook, cameraMode, dt)
     this.view.impact = p.impact
@@ -2209,6 +2260,12 @@ export class RoadEngine {
     this.audio.traffic(
       this.paused || this.photo || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
     )
+    this.audio.wildlife(
+      p,
+      this.paused || this.photo || garaged || !this.started,
+      this.life?.placed ?? noCallers,
+      this.terrain.birds?.airborne ?? noFlyers,
+    )
     this.closure.update(this.physics.wall, p, time / 1000)
     this.minimap.wall = this.physics.wall
     if (this.started) this.minimap.update(p)
@@ -2258,7 +2315,8 @@ export class RoadEngine {
   }
   requestTraffic() {
     const traffic = this.traffic
-    if (!traffic || traffic.requested || this.settings.traffic === 'off') return
+    if (!traffic || traffic.requested) return
+    if (this.settings.traffic === 'off' && this.settings.life === 'none') return
     void traffic
       .load()
       .then(() => {
@@ -2428,6 +2486,7 @@ export class RoadEngine {
     this.wake?.dispose()
     this.skids.dispose()
     this.discGlow.dispose()
+    this.calipers.dispose()
     this.contact.geometry.dispose()
     this.wheelShade.geometry.dispose()
     this.wheelShade.material.dispose()

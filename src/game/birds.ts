@@ -110,7 +110,7 @@ if (birdReach > 0.0) {
   return material
 }
 
-interface Flight {
+export interface Flight {
   raptor: boolean
   members: number
   x: number
@@ -142,6 +142,8 @@ export function birdFlap(raptor: boolean, time: number, phase: number) {
     ? 0.08
     : Math.sin(time * birdLayout.flap.flock * Math.PI * 2 + phase * 11) * 0.72 + 0.1
 }
+
+const grounded: readonly Flight[] = []
 
 export class Birds {
   mesh: THREE.InstancedMesh
@@ -175,6 +177,10 @@ export class Birds {
 
   get shown() {
     return this.daylight && birdWeather[this.world.settings.weather]
+  }
+
+  get airborne(): readonly Flight[] {
+    return this.shown ? this.flights : grounded
   }
 
   setDaylight(day: boolean) {

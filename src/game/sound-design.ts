@@ -38,14 +38,24 @@ export const mixLevels = {
   thump: 0.42,
   ambience: 0.5,
   drumming: 0.6,
+  boom: 0.55,
+  wildlife: 0.3,
 }
 
 export const cameraMix = {
-  chase: { exhaust: 1, bay: 0.3, turbo: 0.55, cabin: 0.25, outside: 1, muffle: 20000 },
-  cinematic: { exhaust: 1, bay: 0.25, turbo: 0.5, cabin: 0.15, outside: 1, muffle: 20000 },
-  bonnet: { exhaust: 0.6, bay: 1, turbo: 1, cabin: 0, outside: 1, muffle: 20000 },
-  cockpit: { exhaust: 0.5, bay: 1, turbo: 1, cabin: 1, outside: 0.7, muffle: 2600 },
-  saddle: { exhaust: 0.75, bay: 0.9, turbo: 1, cabin: 0, outside: 1, muffle: 20000 },
+  chase: { exhaust: 1, bay: 0.3, turbo: 0.55, cabin: 0.25, boom: 0, outside: 1, muffle: 20000 },
+  cinematic: {
+    exhaust: 1,
+    bay: 0.25,
+    turbo: 0.5,
+    cabin: 0.15,
+    boom: 0,
+    outside: 1,
+    muffle: 20000,
+  },
+  bonnet: { exhaust: 0.6, bay: 1, turbo: 1, cabin: 0, boom: 0.45, outside: 1, muffle: 20000 },
+  cockpit: { exhaust: 0.5, bay: 1, turbo: 1, cabin: 1, boom: 1, outside: 0.7, muffle: 2600 },
+  saddle: { exhaust: 0.75, bay: 0.9, turbo: 1, cabin: 0, boom: 0, outside: 1, muffle: 20000 },
 } as const
 
 export function listening(camera: CameraMode, vehicle: Vehicle) {

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { Boulders } from './boulders'
+import { farmGeometry, farmsteadsBetween } from './farmsteads'
+import { ClutterKit } from './fences'
 import { grassGeometry } from './grass'
 import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
@@ -10,6 +12,7 @@ import { landmarkGeometry } from './landmarks'
 import { nodeSize } from './open-grid'
 import { openGeometry } from './open-ground'
 import { originLayout } from './origin'
+import { homesteads } from './parked'
 import { roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
 import { chevrons, delineators } from './roadside'
@@ -92,6 +95,28 @@ describe('static geometry is stored next to its own anchor', () => {
     const absolute = depths(waterfallGeometry(fjord, fall, 0))
     for (const [index, value] of anchored.entries())
       expect(value - anchor).toBeCloseTo(absolute[index] ?? Number.NaN, 3)
+  })
+
+  test('farmsteads, machines and trailers of a far tile sit within reach of that tile', () => {
+    const farm = farmsteadsBetween(world, start, start + 30_000)[0]
+    if (!farm) throw new Error('No farm stands far along the road')
+    const anchor = Math.floor(farm.s / tile) * tile
+    const tiled = homesteads(world, anchor, tile).geometry
+    if (!tiled) throw new Error('Farm geometry missing')
+    within(depths(tiled), -tile - 80, 80)
+    const build = (at: number) => {
+      const kit = new ClutterKit()
+      farmGeometry(kit, farm, at)
+      return depths(kit.geometry() ?? new THREE.BufferGeometry())
+    }
+    const anchored = build(anchor)
+    const absolute = build(0)
+    let worst = 0
+    for (const [index, value] of anchored.entries())
+      worst = Math.max(worst, Math.abs(value - anchor - (absolute[index] ?? Number.NaN)))
+    expect(anchored.length).toBe(absolute.length)
+    expect(worst).toBeLessThan(0.05)
+    within(anchored, -tile - 80, 80)
   })
 
   test('open ground chunks are stored from their near edge', () => {

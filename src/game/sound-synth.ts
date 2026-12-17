@@ -1,4 +1,5 @@
 import { AirVoice } from './air-sound'
+import { CabinBoom } from './cabin-boom'
 import { engineCatalog, engineIds } from './engine-catalog'
 import { EngineVoice, engineSounds, engineVoices } from './engine-sound'
 import { RoadVoice } from './road-sound'
@@ -86,6 +87,7 @@ export const soundChannels = [
   'cabin',
   'ambienceLeft',
   'ambienceRight',
+  'boom',
 ] as const
 
 export type SoundChannel = (typeof soundChannels)[number]
@@ -108,6 +110,7 @@ export class SoundSynth {
   engine: EngineVoice
   road: RoadVoice
   air: AirVoice
+  boom: CabinBoom
   private vehicle = -1
   private fitted = -1
   private scratch = soundChannels.map(() => new Float32Array(synthBlock))
@@ -115,6 +118,7 @@ export class SoundSynth {
     this.engine = new EngineVoice(rate, seed)
     this.road = new RoadVoice(rate, seed)
     this.air = new AirVoice(rate, seed)
+    this.boom = new CabinBoom(rate)
   }
   private apply() {
     const p = this.params
@@ -146,6 +150,11 @@ export class SoundSynth {
     engine.pops = p[at.pops] as number
     engine.popLevel = p[at.popLevel] as number
     engine.speed = p[at.speed] as number
+    const boom = this.boom
+    boom.rpm = engine.rpm
+    boom.load = engine.load
+    boom.throttle = engine.throttle
+    boom.speed = engine.speed
     const road = this.road
     road.speed = p[at.speed] as number
     road.roll = p[at.roll] as number
@@ -208,6 +217,7 @@ export class SoundSynth {
         s[11] as Float32Array,
         count,
       )
+      this.boom.render(s[channelIndex.boom] as Float32Array, count)
       for (let channel = 0; channel < s.length; channel++) {
         const out = channels[channel]
         if (!out) continue
