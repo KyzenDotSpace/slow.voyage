@@ -90,6 +90,20 @@ export function contactShadow() {
   return mesh
 }
 
+export function underbodyShadows(count: number) {
+  const [width, height] = contactShade.size
+  const mesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    shadeMaterial(shadeTexture(width, height, underbodyShade), contactShade.opacity),
+    count,
+  )
+  mesh.renderOrder = 1
+  mesh.frustumCulled = false
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  mesh.count = 0
+  return mesh
+}
+
 export function tyreShadow(count: number) {
   const { size, opacity } = tyreShade
   const mesh = new THREE.InstancedMesh(

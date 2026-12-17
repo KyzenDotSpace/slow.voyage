@@ -33,6 +33,7 @@ import {
   spaces,
   surveySurroundings,
 } from './soundscape'
+import { type TrafficVoice, TrafficVoices } from './traffic-sound'
 import { clamp, type Settings, type Vehicle } from './world'
 
 export const masterBus = {
@@ -262,6 +263,14 @@ export class DriveAudio {
     splitter.connect(rig.bay, at.bay)
     splitter.connect(rig.turbo, at.turbo)
     splitter.connect(rig.body, at.cabin)
+  }
+
+  private passers?: TrafficVoices
+  traffic(voices: readonly TrafficVoice[]) {
+    const { rig } = this
+    if (!rig || (!this.passers && !voices.length)) return
+    this.passers ??= new TrafficVoices(rig.context, rig.noise, rig.outside, rig.echo, 2)
+    this.passers.update(voices)
   }
 
   backfire(strength: number) {

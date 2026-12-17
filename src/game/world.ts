@@ -19,6 +19,8 @@ export type Season = 'summer' | 'autumn' | 'winter'
 export type Daylight = 'dawn' | 'day' | 'sunset' | 'dusk' | 'night' | 'cycle'
 export const lifeLevels = ['none', 'quiet', 'lively'] as const
 export type LifeLevel = (typeof lifeLevels)[number]
+export const trafficLevels = ['off', 'light', 'normal'] as const
+export type TrafficLevel = (typeof trafficLevels)[number]
 export const transmissions = ['automatic', 'manual'] as const
 export type Transmission = (typeof transmissions)[number]
 export const roadModes = ['winding', 'straight', 'calm'] as const
@@ -55,6 +57,7 @@ export interface Settings {
   weather: Weather
   roadWear: RoadWear
   life: LifeLevel
+  traffic: TrafficLevel
   blood: boolean
   rocks: boolean
   vehicle: Vehicle
@@ -103,6 +106,7 @@ export const defaults: Settings = {
   weather: 'clear',
   roadWear: 'worn',
   life: 'lively',
+  traffic: 'normal',
   blood: true,
   rocks: true,
   vehicle: 'touring',

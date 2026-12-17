@@ -3,6 +3,7 @@ import { terrainBounds } from './collision'
 import { cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce } from './drive'
 import { fitCar, reachableSpeed } from './engines'
+import { followBraking, followLimit } from './following'
 import { surfaceGrip } from './grip'
 import { nitroLayout } from './nitro'
 import type { CarPhysics, Input } from './physics'
@@ -19,6 +20,8 @@ export const racecraft = {
   margin: 0.3,
   marginSway: 0.25,
   lineSway: 0.5,
+  centreLine: 0.3,
+  merge: { perMetre: 8, perSpeed: 0.6 },
   lineCell: 70,
   lengthWeight: 0.00002,
   biasWeight: 0.0000003,
@@ -226,6 +229,7 @@ export class Pilot {
   private height = new Float64Array(capacity)
   private bias = new Float64Array(capacity)
   private bound = new Float64Array(capacity)
+  private middle = new Float64Array(capacity)
   private fixed = new Uint8Array(capacity)
   private matrix = new Float64Array(capacity * 5)
   private system = new Float64Array(capacity * 5)
@@ -871,6 +875,10 @@ export class Pilot {
       world.roadway.halfWidth -
       footprint.halfWidth -
       (settings.vehicle === 'motorcycle' ? racecraft.rider.margin : 0)
+    const keepLane = settings.traffic !== 'off'
+    const side = Math.sign(car.lane) || 1
+    const inner = footprint.halfWidth + racecraft.centreLine
+    const own = side * offset
     for (let i = 0; i < count; i++) {
       const s = along + i * spacing
       const road = world.road(s)
@@ -883,12 +891,26 @@ export class Pilot {
         racecraft.margin +
         racecraft.marginSway * (0.5 + 0.5 * smoothNoise(this.seed + 3, s / racecraft.lineCell))
       const bound = Math.max(0.1, room - margin)
-      this.bound[i] = bound
       const drift = smoothNoise(this.seed + 5, s / racecraft.lineCell)
-      this.bias[i] =
-        settings.roadMode === 'straight'
-          ? car.lane + drift * 0.12
-          : drift * racecraft.lineSway * bound
+      if (keepLane) {
+        const outer = Math.max(inner, bound)
+        const shortfall = Math.max(0, inner - own, own - outer)
+        const merge = shortfall * (racecraft.merge.perMetre + racecraft.merge.perSpeed * v)
+        const ease = merge > 0 ? Math.min(1, (i * spacing) / merge) : 1
+        const settled = ease * ease * (3 - 2 * ease)
+        const low = Math.min(inner, Math.max(-bound, own + (inner - own) * settled))
+        const high = Math.max(outer, Math.min(bound, own + (outer - own) * settled))
+        this.middle[i] = (side * (low + high)) / 2
+        this.bound[i] = (high - low) / 2
+        this.bias[i] = car.lane + drift * 0.12
+      } else {
+        this.middle[i] = 0
+        this.bound[i] = bound
+        this.bias[i] =
+          settings.roadMode === 'straight'
+            ? car.lane + drift * 0.12
+            : drift * racecraft.lineSway * bound
+      }
       this.fixed[i] = 0
     }
     this.fixed[0] = 1
@@ -898,11 +920,12 @@ export class Pilot {
       this.solve(count)
       let changed = false
       for (let i = 1; i < count; i++) {
+        const middle = this.middle[i] as number
         const limit = this.bound[i] as number
-        const value = line.offset[i] as number
+        const value = (line.offset[i] as number) - middle
         if (!this.fixed[i]) {
           if (Math.abs(value) <= limit) continue
-          line.offset[i] = Math.sign(value) * limit
+          line.offset[i] = middle + Math.sign(value) * limit
           this.fixed[i] = 1
           changed = true
         } else if ((value > 0 ? 1 : -1) * this.gradient(i, count) > 0) {
@@ -913,8 +936,9 @@ export class Pilot {
       if (!changed) break
     }
     for (let i = 1; i < count; i++) {
+      const middle = this.middle[i] as number
       const limit = this.bound[i] as number
-      line.offset[i] = clamp(line.offset[i] as number, -limit, limit)
+      line.offset[i] = clamp(line.offset[i] as number, middle - limit, middle + limit)
     }
     for (let i = 0; i < count; i++) {
       const o = line.offset[i] as number
@@ -1179,7 +1203,12 @@ export class Pilot {
     let needed = 0
     let start = 0
     while (start < line.count - 1 && (line.distance[start + 1] as number) <= travelled) start++
-    const target = line.speed[Math.min(line.count - 1, start + 1)] as number
+    const leader = car.leader()
+    const target = Math.min(
+      line.speed[Math.min(line.count - 1, start + 1)] as number,
+      leader ? followLimit(leader) : Number.POSITIVE_INFINITY,
+    )
+    if (leader) needed = followBraking(v, leader)
     for (let i = start + 1; i < line.count; i++) {
       const ahead = (line.distance[i] as number) - travelled
       const allowed = line.speed[i] as number

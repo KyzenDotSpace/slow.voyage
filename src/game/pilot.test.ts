@@ -56,6 +56,7 @@ describe('pilot', () => {
         daylight: 'cycle',
         season: 'winter',
         weather,
+        traffic: 'off',
       }
       const world = new World(settings)
       const car = new CarPhysics(world)
@@ -181,7 +182,7 @@ describe('pilot', () => {
   )
 
   test('takes a corner wide, clips the apex and runs out again', () => {
-    const car = new CarPhysics(new Corner({ ...defaults }))
+    const car = new CarPhysics(new Corner({ ...defaults, traffic: 'off' }))
     car.reset(200)
     car.speed = 30
     const pilot = new Pilot(1)
@@ -217,7 +218,7 @@ describe('pilot', () => {
   })
 
   test('every driver picks a slightly different line, and one driver repeats it', () => {
-    const settings = { ...defaults }
+    const settings: Settings = { ...defaults, traffic: 'off' }
     const one = race(settings, 40, new Pilot(1))
     const again = race(settings, 40, new Pilot(1))
     const other = race(settings, 40, new Pilot(77))
@@ -229,7 +230,7 @@ describe('pilot', () => {
   })
 
   test('uses the width of the road through bends', () => {
-    const { offsets } = race({ ...defaults }, 60)
+    const { offsets } = race({ ...defaults, traffic: 'off' }, 60)
     const widest = Math.max(...offsets.map(Math.abs))
     expect(widest).toBeGreaterThan(defaults.roadWidth === 'normal' ? 2.4 : 1.5)
     expect(offsets.some((offset) => offset > 1.5)).toBe(true)

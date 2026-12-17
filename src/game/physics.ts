@@ -14,6 +14,7 @@ import {
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce, reverseDriveForce } from './drive'
 import { boostPull, fitCar, reachableSpeed, spoolBoost } from './engines'
+import { followLimit, type Leader } from './following'
 import { wallObstacle } from './frontier'
 import { surfaceGrip } from './grip'
 import { HeadingHold, handsOff } from './heading-hold'
@@ -122,6 +123,7 @@ export class CarPhysics {
   wall = Number.NEGATIVE_INFINITY
   walled = 0
   trunks: (s: number, x: number) => Iterable<Trunk> = () => []
+  leader: () => Leader | null = () => null
   suspension: Suspension
   constructor(public world: World) {
     this.suspension = new Suspension(world)
@@ -196,6 +198,8 @@ export class CarPhysics {
       const availableDistance = Math.max(0, distance - speed)
       limit = Math.min(limit, Math.sqrt(cornerSpeedSquared + 2 * braking * availableDistance))
     }
+    const leader = direction > 0 ? this.leader() : null
+    if (leader) limit = Math.min(limit, followLimit(leader, Math.min(braking, 3)))
     return direction * limit
   }
   autoInput(targetSpeed: number, offset = 0): Input {

@@ -114,6 +114,8 @@ import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { keepBumpsFinite } from './steady-bump'
 import { Terrain } from './terrain'
+import { Traffic } from './traffic'
+import type { TrafficVoice } from './traffic-sound'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
 import { impression, SkidMarks } from './tyre-trail'
@@ -162,6 +164,8 @@ export interface DriveState extends Telemetry {
   garage: GarageStatus
   grime: number
 }
+const quietRoad: readonly TrafficVoice[] = []
+
 export class RoadEngine {
   renderer: THREE.WebGLRenderer
   antialiasing: SoftwareAntialias | null
@@ -185,6 +189,7 @@ export class RoadEngine {
   lifeClock = 0
   life: Life | null = null
   cast: Cast | null = null
+  traffic: Traffic | null = null
   contact = contactShadow()
   seated = new SeatedDriver()
   wheelShade = tyreShadow(4)
@@ -280,6 +285,7 @@ export class RoadEngine {
   held = { x: 0, y: 0, s: 0, yaw: 0, pitch: 0, roll: 0 }
   shown: CarPhysics | null = null
   driver = { x: 0, y: 0, s: 0, yaw: 0, speed: 0, halfWidth: 1, front: 2, rear: 2 }
+  trafficDriver = { x: 0, s: 0, yaw: 0, speed: 0, halfWidth: 1, front: 2, rear: 2 }
   lifeAlarm = -10
   shiftQueue = 0
   neutral = false
@@ -591,6 +597,8 @@ export class RoadEngine {
       const canopy = this.terrain
       this.life.shadeAt = (x, s) => canopy.shadeAt(x, s)
       this.scene.add(this.life.group, this.cast.group)
+      this.traffic = new Traffic(this.world)
+      this.scene.add(this.traffic.group)
     }
     const terrain = this.terrain
     const life = this.life
@@ -602,6 +610,9 @@ export class RoadEngine {
       if (sites) yield* sites.trunksNear(s)
       if (life) yield* life.obstacles(s)
     }
+    const traffic = this.traffic
+    if (traffic)
+      this.physics.leader = () => traffic.leaderFor(this.physics, bodyFootprint(this.settings))
     this.atmosphere = new Atmosphere(this.renderer, budget.software)
     this.precipitation = new Precipitation(this.scene)
     this.workshop = new Workshop(
@@ -1856,6 +1867,7 @@ export class RoadEngine {
         } else this.shiftQueue = 0
         if (this.neutral && this.started) input = { ...input, neutral: true }
         this.physics.update(step, input, this.settings)
+        this.traffic?.collide(this.physics, bodyFootprint(this.settings))
         body.wall = this.frontier.reach(body.s)
         if (body.walled && !this.closureTold) {
           this.closureTold = true
@@ -2129,6 +2141,7 @@ export class RoadEngine {
           driver.speed,
         )
     }
+    this.driveTraffic(p, footprint, garaged, dt)
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel)
     const grime = this.workshop.grime
@@ -2152,6 +2165,9 @@ export class RoadEngine {
       dt,
       this.dayClock,
     )
+    this.audio.traffic(
+      this.paused || this.photo || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
+    )
     this.closure.update(this.physics.wall, p, time / 1000)
     this.minimap.wall = this.physics.wall
     if (this.started) this.minimap.update(p)
@@ -2161,10 +2177,60 @@ export class RoadEngine {
     this.crossfade.rendered()
     if (!this.rendered) this.canvas.style.visibility = ''
     this.rendered = true
+    this.requestTraffic()
     if (!this.lastTelemetry || time - this.lastTelemetry > 100) {
       this.emitState()
       this.lastTelemetry = time
     }
+  }
+  driveTraffic(
+    p: CarPhysics,
+    footprint: { halfWidth: number; front: number; rear: number },
+    garaged: boolean,
+    dt: number,
+  ) {
+    const traffic = this.traffic
+    if (!traffic) return
+    const driver = this.trafficDriver
+    driver.x = p.x
+    driver.s = p.s
+    driver.yaw = p.yaw
+    driver.speed = p.speed
+    driver.halfWidth = footprint.halfWidth
+    driver.front = footprint.front
+    driver.rear = footprint.rear
+    traffic.update(
+      {
+        dt: this.paused || this.photo ? 0 : dt,
+        clock: this.dayClock,
+        player: driver,
+        eye: this.camera.position,
+        wall: this.physics.wall,
+        lamps: clamp(this.lampLevel, 0, 1),
+        haze: this.beamHaze,
+        fog: this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0,
+        height: this.canvas.height,
+        wet: this.world.film.wetness > 0.3,
+      },
+      !garaged && !this.workshop.session.active,
+    )
+  }
+  requestTraffic() {
+    const traffic = this.traffic
+    if (!traffic || traffic.requested || this.settings.traffic === 'off') return
+    void traffic
+      .load()
+      .then(() => {
+        if (this.disposed) return
+        const group = traffic.group
+        group.visible = true
+        const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
+        group.visible = false
+        return compiled.then(() => {
+          if (!this.disposed) traffic.reveal()
+        })
+      })
+      .catch(() => {})
   }
   aimSun(x: number, y: number, z: number) {
     const reach = this.sunReach.set(sunOffset.x, this.sunHeight, sunOffset.z + 15)
@@ -2211,6 +2277,7 @@ export class RoadEngine {
     if (this.incoming) hidden.push(...unlit(this.incoming.group))
     if (this.effects) hidden.push(this.effects.particles.mesh)
     if (this.life) hidden.push(this.life.group)
+    if (this.traffic) hidden.push(this.traffic.group)
     if (this.cast) hidden.push(this.cast.group)
     const centre = this.mirrorCentre.copy(this.car.group.position)
     centre.z += originAlong()
@@ -2304,6 +2371,7 @@ export class RoadEngine {
     this.water.dispose()
     this.precipitation.dispose()
     this.life?.dispose()
+    this.traffic?.dispose()
     this.cast?.dispose()
     this.atmosphere.dispose()
     this.seated.dispose()
