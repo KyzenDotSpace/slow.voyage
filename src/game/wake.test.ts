@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { wakeLayout, wakeStrength } from './wake'
+import { wakeDensity, wakeLayout, wakeStrength } from './wake'
 
 test('spray rises only on a wet road and builds with speed', () => {
   expect(wakeStrength(30, false, true, 0)).toBe(0)
@@ -17,4 +17,11 @@ test('a puddle throws more spray, never more than full strength', () => {
   const pool = wakeStrength(25, true, true, 1)
   expect(pool).toBeGreaterThan(film)
   expect(wakeStrength(80, true, true, 1)).toBeLessThanOrEqual(1)
+})
+
+test('spray thickens up to twice as dense above motorway pace', () => {
+  expect(wakeDensity(0)).toBe(1)
+  expect(wakeDensity(wakeLayout.denseSpeed[0])).toBe(1)
+  expect(wakeDensity(30)).toBeGreaterThan(1.3)
+  expect(wakeDensity(-60)).toBe(2)
 })

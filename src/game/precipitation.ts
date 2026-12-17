@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { AtmosphereProfile } from './atmosphere'
-import { originAlong, pinToWorld } from './origin'
+import { originAlong, pinToWorld, worldZ } from './origin'
+import { type RoadSample, type Roadway, roadPoint } from './road'
 import { random, type Settings } from './world'
 
 export const precipitationLayout = {
@@ -12,6 +13,182 @@ export const precipitationLayout = {
   exposure: 1 / 42,
 } as const
 
+export const splashLayout = {
+  counts: { ultra: 900, high: 600, low: 0 },
+  drizzle: 0.55,
+  reach: 12,
+  clear: 4,
+  fade: 10,
+  behind: 2,
+  margin: 0.3,
+  life: [0.1, 0.18],
+  gap: 0.25,
+  width: [0.012, 0.022],
+  height: 0.035,
+  opacity: 0.24,
+  shade: 0.8,
+} as const
+
+export interface SplashGround {
+  roadway: Roadway
+  road(s: number): RoadSample
+  surface(x: number, s: number): { height: number }
+}
+
+const splashVertex = `
+#include <fog_pars_vertex>
+attribute vec4 splashPlace;
+attribute vec2 splashLook;
+uniform float splashTime;
+uniform float splashPixel;
+varying vec4 splashShape;
+void main() {
+  float t = (splashTime - splashPlace.w) / splashLook.x;
+  if (t < 0.0 || t >= 1.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  vec3 toward = cameraPosition - splashPlace.xyz;
+  float reach = length(toward);
+  vec2 level = normalize(toward.xz + vec2(0.00001));
+  vec3 across = vec3(-level.y, 0.0, level.x);
+  float size = 0.75 + splashLook.y * 0.4;
+  float width = (${splashLayout.width[0].toFixed(3)} + ${splashLayout.width[1].toFixed(3)} * sqrt(t)) * size;
+  float tall = ${splashLayout.height.toFixed(3)} * sin(min(t * 1.7, 1.0) * 1.5708) * size;
+  float least = reach * splashPixel * 1.2;
+  float thin = min(1.0, width / max(least, 0.0001)) * min(1.0, tall / max(least, 0.0001));
+  width = max(width, least);
+  tall = max(tall, least);
+  vec3 place = splashPlace.xyz + across * position.x * width + vec3(0.0, 0.004 + position.y * tall, 0.0);
+  vec4 mvPosition = modelViewMatrix * vec4(place, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  splashShape = vec4(position.xy, t, pow(1.0 - t, 1.5) * thin * smoothstep(0.8, 2.0, reach) * (1.0 - smoothstep(${splashLayout.clear.toFixed(1)}, ${splashLayout.fade.toFixed(1)}, reach)));
+  #include <fog_vertex>
+}`
+
+const splashFragment = `
+#include <fog_pars_fragment>
+uniform vec3 splashColor;
+uniform float splashOpacity;
+varying vec4 splashShape;
+void main() {
+  vec2 spot = vec2(splashShape.x, (splashShape.y - 0.3) / 0.7);
+  float glow = exp(-dot(spot, spot) * 3.5) * (1.0 - smoothstep(0.85, 1.0, length(spot)));
+  float alpha = glow * splashShape.w * splashOpacity;
+  if (alpha < 0.004) discard;
+  gl_FragColor = vec4(splashColor * (1.0 + (1.0 - splashShape.z) * 0.25), alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`
+
+export class Splashes {
+  mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  count = 0
+  private place: THREE.InstancedBufferAttribute
+  private look: THREE.InstancedBufferAttribute
+  private along: Float32Array
+  private rng = random(4409)
+  private direction = new THREE.Vector3()
+  private uniforms: {
+    splashTime: { value: number }
+    splashPixel: { value: number }
+    splashColor: { value: THREE.Color }
+    splashOpacity: { value: number }
+  }
+
+  constructor() {
+    const most = splashLayout.counts.ultra
+    const geometry = new THREE.InstancedBufferGeometry()
+    geometry.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3),
+    )
+    geometry.setIndex([0, 1, 2, 1, 3, 2])
+    this.place = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4)
+    this.look = new THREE.InstancedBufferAttribute(new Float32Array(most * 2), 2)
+    this.place.setUsage(THREE.DynamicDrawUsage)
+    this.look.setUsage(THREE.DynamicDrawUsage)
+    for (let index = 0; index < most; index++) this.place.setW(index, -1e5)
+    geometry.setAttribute('splashPlace', this.place)
+    geometry.setAttribute('splashLook', this.look)
+    geometry.instanceCount = 0
+    this.along = new Float32Array(most)
+    this.uniforms = {
+      splashTime: { value: 0 },
+      splashPixel: { value: 0.001 },
+      splashColor: { value: new THREE.Color('#9babb3') },
+      splashOpacity: { value: splashLayout.opacity },
+    }
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: true,
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog ?? {}, {}]),
+      vertexShader: splashVertex,
+      fragmentShader: splashFragment,
+    })
+    Object.assign(material.uniforms, this.uniforms)
+    this.mesh = new THREE.Mesh(geometry, material)
+    this.mesh.frustumCulled = false
+    this.mesh.visible = false
+    this.mesh.renderOrder = 2
+    pinToWorld(this.mesh)
+  }
+
+  setAppearance(count: number, color: THREE.Color, opacity: number) {
+    const shown = Math.max(0, Math.min(splashLayout.counts.ultra, Math.round(count)))
+    if (shown > this.count)
+      for (let index = this.count; index < shown; index++) this.place.setW(index, -1e5)
+    this.count = shown
+    this.mesh.geometry.instanceCount = shown
+    this.mesh.visible = shown > 0
+    this.uniforms.splashColor.value.copy(color).multiplyScalar(splashLayout.shade)
+    this.uniforms.splashOpacity.value = opacity
+  }
+
+  update(ground: SplashGround, camera: THREE.PerspectiveCamera, time: number, pixel: number) {
+    if (!this.count) return
+    this.uniforms.splashTime.value = time
+    this.uniforms.splashPixel.value = pixel
+    camera.getWorldDirection(this.direction)
+    const facing = this.direction.z > 0 ? -1 : 1
+    const eye = -camera.position.z
+    const { reach, behind, margin, life, gap } = splashLayout
+    const across = ground.roadway.halfWidth + margin
+    const place = this.place
+    const look = this.look
+    const rng = this.rng
+    for (let index = 0; index < this.count; index++) {
+      const start = place.getW(index)
+      const span = look.getX(index)
+      if (start > -1e4 && time < start + span) {
+        place.setZ(index, worldZ(this.along[index] ?? 0))
+        continue
+      }
+      const s = eye + facing * (-behind + (reach + behind) * rng() ** 1.3)
+      const point = roadPoint(ground.road(s), s, (rng() * 2 - 1) * across)
+      const fresh = start > -1e4 ? time + rng() * gap : time + rng() * (gap + life[1])
+      this.along[index] = point.s
+      place.setXYZW(index, point.x, ground.surface(point.x, point.s).height, worldZ(point.s), fresh)
+      look.setXY(index, life[0] + rng() * (life[1] - life[0]), rng())
+    }
+    place.clearUpdateRanges()
+    place.addUpdateRange(0, this.count * 4)
+    place.needsUpdate = true
+    look.clearUpdateRanges()
+    look.addUpdateRange(0, this.count * 2)
+    look.needsUpdate = true
+  }
+
+  dispose() {
+    this.mesh.removeFromParent()
+    this.mesh.geometry.dispose()
+    this.mesh.material.dispose()
+  }
+}
+
 export class Precipitation {
   origin = { value: new THREE.Vector3() }
   time = { value: 0 }
@@ -19,7 +196,10 @@ export class Precipitation {
   pixel = { value: 0.001 }
   rain: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   snow: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>
-  constructor(scene: THREE.Scene) {
+  splashes: Splashes | null
+  constructor(scene: THREE.Scene, plain = false) {
+    this.splashes = plain ? null : new Splashes()
+    if (this.splashes) scene.add(this.splashes.mesh)
     const rng = random(7021)
     const snowPositions: number[] = []
     for (let i = 0; i < precipitationLayout.particles; i++)
@@ -135,8 +315,21 @@ diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.3
       (profile.downpour > 0.5 ? 1 : precipitationLayout.calm) / (settings.quality === 'low' ? 3 : 1)
     this.rain.geometry.setDrawRange(0, Math.round(precipitationLayout.drops * share) * 6)
     this.snow.geometry.setDrawRange(0, Math.round(precipitationLayout.particles * share))
+    const counts = splashLayout.counts
+    const tier = counts[settings.quality] ?? counts.high
+    this.splashes?.setAppearance(
+      profile.wet && !profile.snow ? tier * (profile.downpour > 0.5 ? 1 : splashLayout.drizzle) : 0,
+      this.rain.material.color,
+      splashLayout.opacity * (1 - profile.night * 0.4),
+    )
   }
-  update(camera: THREE.PerspectiveCamera, height: number, time: number, drift: THREE.Vector3) {
+  update(
+    camera: THREE.PerspectiveCamera,
+    height: number,
+    time: number,
+    drift: THREE.Vector3,
+    ground?: SplashGround,
+  ) {
     const [fallX, fallY, fallZ] = precipitationLayout.fall
     this.origin.value.copy(camera.position)
     this.origin.value.y += 5
@@ -147,8 +340,10 @@ diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.3
       .multiplyScalar(precipitationLayout.exposure)
       .clampLength(0, precipitationLayout.longest)
     this.pixel.value = (Math.tan((camera.fov * Math.PI) / 360) * 2 * 0.8) / Math.max(1, height)
+    if (ground) this.splashes?.update(ground, camera, time, this.pixel.value)
   }
   dispose() {
+    this.splashes?.dispose()
     for (const mesh of [this.rain, this.snow]) {
       mesh.removeFromParent()
       mesh.geometry.dispose()

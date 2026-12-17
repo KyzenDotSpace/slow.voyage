@@ -1,12 +1,13 @@
 import numpy as np
 
 from rock import fitted_normal
-from tiling import blur, fractal, levelled, poisson_disk, standardise, white_noise
+from tiling import blur, fractal, levelled, poisson_disk, smoothstep, standardise, white_noise
 
 SIZE = 1024
 TONE_MEAN = 0.5303
 TONE_SPREAD = 0.1197
 NORMAL_SPREAD = 0.15
+SURFACE_SIZE = 256
 
 
 def scatter_stones(size, spacing, radius_range, rng, relief, shade, tone_range):
@@ -45,4 +46,17 @@ def surface(seed=4217):
     tone -= blur(tone, 20) * 0.85
     albedo = levelled(tone, TONE_MEAN, TONE_SPREAD, 0.04, 0.97)
     height = blur(relief, 0.6) + grit * 0.05 + sand * 0.04
-    return albedo, fitted_normal(height, NORMAL_SPREAD)
+    return albedo, fitted_normal(height, NORMAL_SPREAD), occlusion_roughness(relief, height, rng)
+
+
+def halved(field):
+    while field.shape[0] > SURFACE_SIZE:
+        field = (field[0::2, 0::2] + field[1::2, 0::2] + field[0::2, 1::2] + field[1::2, 1::2]) / 4
+    return field
+
+
+def occlusion_roughness(relief, height, rng):
+    exposed = smoothstep(0.08, 0.6, blur(relief, 0.8))
+    cavity = np.clip((blur(height, 3.0) - height) * 1.6, 0, 1)
+    exposed = np.clip(exposed + standardise(blur(white_noise(SIZE, rng), 0.8)) * 0.04, 0, 1)
+    return np.stack([halved(cavity), halved(exposed), np.zeros((SURFACE_SIZE, SURFACE_SIZE))], axis=2)

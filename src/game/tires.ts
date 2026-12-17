@@ -26,7 +26,23 @@ export function groundResistance(
   )
 }
 const longitudinalShare = { minimum: 0.6, maximum: 1, holdSpeed: 0.5 }
-export const antilock = { reach: 1.3, peak: 0.9, rearShare: 0.75, valveShare: 0.3 }
+export const antilock = {
+  reach: 1.3,
+  peak: 0.9,
+  rearShare: 0.75,
+  valveShare: 0.3,
+  pulse: 14,
+  low: 0.74,
+  high: 0.98,
+  entry: 0.42,
+  linger: 0.12,
+}
+
+export function antilockCeiling(phase?: number) {
+  if (phase === undefined) return antilock.peak
+  const dump = 1 - (phase - Math.floor(phase))
+  return antilock.high - (antilock.high - antilock.low) * dump * dump
+}
 export const traction = { hold: 0.9, crawl: 4 }
 export const breakaway = { spinGrip: 0.8, spinLateral: 0.3, spinSurface: 7 }
 export const lockedGrip = { dry: 0.82, wet: 0.66, snow: 0.8 }
@@ -184,6 +200,7 @@ export function solveTires(
   handbrake: boolean,
   metrics: VehicleMetrics = vehicleMetrics[settings.vehicle],
   residualGrip = 1,
+  antilockPhase?: number,
 ): TireResult {
   const inverseMass = 1 / metrics.mass
   const inverseInertia = 1 / yawInertia(metrics)
@@ -244,6 +261,10 @@ export function solveTires(
   const reach = brake > 0 ? antilock.reach * metrics.brakeReach : 1
   const ceiling =
     brake > 0 ? reach * (settings.antilock ? antilock.peak : 1) : longitudinalShare.maximum
+  const pulsed =
+    brake > 0 && settings.antilock && antilockPhase !== undefined
+      ? reach * antilockCeiling(antilockPhase)
+      : ceiling
   const lockGrip = slidingGrip(settings)
   const rearShare = settings.antilock && settings.brakeDistribution ? antilock.rearShare : 1
   let antilockActive = false
@@ -261,12 +282,20 @@ export function solveTires(
     const capacity = capacities[i] ?? 0
     const hold = holds[i] ?? 0
     if (!wheel || !capacity) continue
-    const share =
+    const leaning = wheel.onRoad
+      ? 9.81 *
+        pulled *
+        Math.abs(wheel.slopeX * Math.cos(pose.yaw) + wheel.slopeS * Math.sin(pose.yaw))
+      : 0
+    const lateralDemand =
+      Math.max(centripetal, leaning) / (surfaceGrip(settings, wheel.onRoad, wheel.sand) * 9.81)
+    const shareAt = (top: number) =>
       (brake > 0 ? hold : capacity) *
       longitudinalLimit(
-        centripetal / (surfaceGrip(settings, wheel.onRoad, wheel.sand) * 9.81),
-        brake > 0 && !wheel.front ? ceiling * rearShare : ceiling * pull(wheel),
+        lateralDemand,
+        brake > 0 && !wheel.front ? top * rearShare : top * pull(wheel),
       )
+    const steady = shareAt(ceiling)
     const driveImpulse = driven(metrics.drivetrain, wheel)
       ? (thrust * metrics.mass * wheel.load * dt) / Math.max(drivenLoad, 1)
       : 0
@@ -285,7 +314,6 @@ export function solveTires(
         inverseInertia,
       )
     const motion = velocity(pose, wheel)
-    const brakeLimit = Math.abs(motion.longitudinal) < longitudinalShare.holdSpeed ? hold : share
     const rolling =
       0.1 +
       metrics.rollingResistance * Math.abs(motion.longitudinal) +
@@ -300,12 +328,15 @@ export function solveTires(
     )
     const holding = Math.abs(motion.longitudinal) < longitudinalShare.holdSpeed
     const clamping = supportedMass * rolling * dt + brakeDemand - Math.abs(driveImpulse)
+    const intervening = brake > 0 && settings.antilock && !holding && clamping > steady
+    const share = intervening && pulsed !== ceiling ? shareAt(pulsed) : steady
+    const brakeLimit = holding ? hold : share
     wheel.skidding =
       brake > 0 &&
       !settings.antilock &&
       !holding &&
       clamping > (wheel.skidding ? capacity * lockGrip : share)
-    if (brake > 0 && settings.antilock && !holding && clamping > share) antilockActive = true
+    if (intervening) antilockActive = true
     const rollback =
       crawlHold(wheel, pace) > 0 &&
       (brake > 0 ? holding : Math.sign(drive) * motion.longitudinal < 0)

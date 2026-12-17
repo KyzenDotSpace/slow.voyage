@@ -8,6 +8,7 @@ import type { CarPhysics } from './physics'
 import { roadCoordinates, roadLayout } from './road'
 import { snowPack } from './snow'
 import type { WheelState } from './suspension'
+import { wakeDensity } from './wake'
 import type { Settings, World } from './world'
 
 export const effectsLayout = {
@@ -42,6 +43,8 @@ export const effectsLayout = {
   wakeOpacity: 0.14,
   sparkScrape: 2,
   sparkHold: 0.35,
+  sparkLife: [0.12, 0.3],
+  sparkGlow: [0.9, 1.8],
 } as const
 
 const plumeRates = { smoke: 70, dust: 80, spray: 300, splash: 340 } as const
@@ -344,7 +347,7 @@ export class RoadEffects {
     const z = worldZ(wheel.s) - moveZ * heel
     const y = wheel.ground
     const outward = Math.sign(wheel.localX)
-    const level = strength * share * particles.rate * dt
+    const level = strength * share * particles.rate * dt * wakeDensity(speed)
     const fill = 1 / Math.sqrt(particles.rate)
     let carry = (this.carry[index] ?? 0) + plumeRates[kind] * level
     while (carry >= 1) {
@@ -456,7 +459,9 @@ export class RoadEffects {
       const r3 = Math.random()
       const kick = r3 * 1.4
       const lift = 0.3 + Math.random() * 0.3
-      this.spark.copy(ember).multiplyScalar(0.5 + r3 * 0.8)
+      const [dimmest, brightest] = effectsLayout.sparkGlow
+      const [shortest, longest] = effectsLayout.sparkLife
+      this.spark.copy(ember).multiplyScalar(dimmest + r3 * (brightest - dimmest))
       this.particles.emit(
         particleKind.spark,
         originX + r1 * 0.35,
@@ -465,8 +470,8 @@ export class RoadEffects {
         moveX * (0.35 + r3 * 0.55) + grind.outX * kick + r1 * 3,
         0.8 + Math.random() * 3.6,
         moveZ * (0.35 + r3 * 0.55) + grind.outZ * kick + r2 * 3,
-        0.35 + Math.random() * 0.6,
-        0.012 + r3 * 0.01,
+        shortest + Math.random() * (longest - shortest),
+        0.008 + r3 * 0.008,
         0,
         lift,
         this.spark,

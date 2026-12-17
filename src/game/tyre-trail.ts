@@ -8,6 +8,12 @@ export const trailLayout = {
   markStep: 0.24,
   markBreak: 3,
   markSlip: 0.45,
+  workFrom: 0.85,
+  workFull: 1.25,
+  workScrub: 0.45,
+  antilockScrub: 0.22,
+  fadeFrom: 12,
+  fadeTo: 50,
 } as const
 
 const deposits = {
@@ -26,12 +32,19 @@ export function impression(
   surface: TrackSurface,
   speed: number,
   wet: boolean,
+  work = 0,
+  antilock = false,
 ) {
   if (!wheel.contact || speed < 0.2 || wheel.load <= 0) return 0
   const scrub =
     wheel.locked || wheel.spinning
       ? 1
-      : THREE.MathUtils.smoothstep(wheel.slip, 0.12, trailLayout.markSlip)
+      : Math.max(
+          THREE.MathUtils.smoothstep(wheel.slip, 0.12, trailLayout.markSlip),
+          THREE.MathUtils.smoothstep(work, trailLayout.workFrom, trailLayout.workFull) *
+            trailLayout.workScrub,
+          antilock ? trailLayout.antilockScrub : 0,
+        )
   const pressure = Math.min(1.35, Math.sqrt(wheel.load / 3800))
   if (surface === 'asphalt') {
     const heat = wheel.spinning ? 1 : THREE.MathUtils.smoothstep(speed, 2, 12)
@@ -56,7 +69,9 @@ export class SkidMarks {
   private cursor = 0
   private position: THREE.BufferAttribute
   private color: THREE.BufferAttribute
+  private born: THREE.BufferAttribute
   private tracks: MarkTrack[] = []
+  clock = { value: 0 }
   written = 0
 
   constructor() {
@@ -68,6 +83,9 @@ export class SkidMarks {
     this.color = new THREE.BufferAttribute(new Uint8Array(quads * 16), 4, true)
     this.color.setUsage(THREE.DynamicDrawUsage)
     geometry.setAttribute('color', this.color)
+    this.born = new THREE.BufferAttribute(new Float32Array(quads * 4).fill(-trailLayout.fadeTo), 1)
+    this.born.setUsage(THREE.DynamicDrawUsage)
+    geometry.setAttribute('born', this.born)
     const uv = new Float32Array(quads * 8)
     const indices = new Uint16Array(quads * 6)
     for (let quad = 0; quad < quads; quad++) {
@@ -91,19 +109,40 @@ export class SkidMarks {
     )
     this.mesh.material.onBeforeCompile = (shader) => {
       shader.defines = { ...shader.defines, USE_UV: true }
+      shader.uniforms.skidClock = this.clock
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute float born;\nuniform float skidClock;\nvarying float skidFade;',
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+skidFade = 1.0 - smoothstep(${trailLayout.fadeFrom.toFixed(1)}, ${trailLayout.fadeTo.toFixed(1)}, skidClock - born);
+if (skidFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`,
+        )
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        '#include <common>\nvarying float skidFade;',
+      )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
 float shoulder = min(vUv.x, 1.0 - vUv.x);
 float grooves = smoothstep(0.05,0.15,abs(fract(vUv.x * 4.0) - 0.5));
 float detail = 1.0 - smoothstep(0.02,0.09,fwidth(vUv.x));
-diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,detail);`,
+diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,detail) * skidFade;`,
       )
     }
+    this.mesh.material.customProgramCacheKey = () => 'skid-marks-fading'
     this.mesh.frustumCulled = false
     geometry.setDrawRange(0, 0)
     this.mesh.renderOrder = 1
     pinToWorld(this.mesh)
+  }
+
+  age(dt: number) {
+    this.clock.value += dt
   }
 
   rebase(shift: number) {
@@ -160,6 +199,9 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
       this.color.setXYZW(base + i, tint.r, tint.g, tint.b, i < 2 ? track.alpha : alpha)
     this.color.addUpdateRange(base * 4, 16)
     this.color.needsUpdate = true
+    for (let i = 0; i < 4; i++) this.born.setX(base + i, this.clock.value)
+    this.born.addUpdateRange(base, 4)
+    this.born.needsUpdate = true
     this.position.addUpdateRange(base * 3, 12)
     this.position.needsUpdate = true
     this.cursor = (this.cursor + 1) % trailLayout.marks

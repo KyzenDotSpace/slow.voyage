@@ -29,7 +29,7 @@ function race(settings: Settings, seconds: number, pilot = new Pilot(1)) {
 
 class Straight extends World {
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
 }
 
@@ -38,7 +38,7 @@ class Corner extends World {
     const arc = Math.max(0, Math.min(s, 360) - 300)
     const x = (0.01 * arc * arc) / 2 + (s > 360 ? 0.6 * (s - 360) : 0)
     const dx = 0.01 * arc
-    return { x, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1) }
+    return { x, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1), bank: 0 }
   }
 }
 

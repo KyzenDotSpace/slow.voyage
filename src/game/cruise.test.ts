@@ -9,7 +9,7 @@ import { defaults, engineIds, type Settings, vehicles, World } from './world'
 
 class FlatWorld extends World {
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
 }
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { roadPoint } from './road'
+import { profileColumns, roadLayout, roadLevel, roadPoint } from './road'
 import type { World } from './world'
 
 export function roadStrip(
@@ -14,22 +14,26 @@ export function roadStrip(
   const positions: number[] = []
   const indices: number[] = []
   const uv: number[] = []
-  const steps = Math.ceil(length / 5)
+  const across = [
+    left,
+    ...profileColumns.filter((column) => column > left && column < right),
+    right,
+  ]
+  const columns = across.length
+  const steps = Math.ceil(length / roadLayout.rowSpacing)
   for (let i = 0; i <= steps; i++) {
     const s = start + (i * length) / steps
     const road = world.road(s)
-    for (const [u, distance] of [
-      [0, left],
-      [1, right],
-    ] as const) {
+    for (const distance of across) {
       const point = roadPoint(road, s, distance)
-      positions.push(point.x, point.y + lift, anchor - point.s)
-      uv.push(u, i / steps)
+      positions.push(point.x, roadLevel(road, distance, world.roadway) + lift, anchor - point.s)
+      uv.push((distance - left) / (right - left), i / steps)
     }
-    if (i < steps) {
-      const n = i * 2
-      indices.push(n, n + 1, n + 2, n + 1, n + 3, n + 2)
-    }
+    if (i < steps)
+      for (let column = 0; column < columns - 1; column++) {
+        const n = i * columns + column
+        indices.push(n, n + 1, n + columns, n + 1, n + columns + 1, n + columns)
+      }
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))

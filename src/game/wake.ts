@@ -8,6 +8,8 @@ export const wakeLayout = {
   fullSpeed: 30,
   width: [0.3, 2.45],
   height: [0.18, 1.34],
+  denseSpeed: [22.2, 36],
+  lamp: [0, 0.75, 0.8],
 } as const
 
 function plumeGeometry() {
@@ -71,6 +73,12 @@ export function wakeStrength(speed: number, wet: boolean, onRoad: boolean, puddl
   return Math.max(0, Math.min(1, pace)) ** 0.7 * (0.6 + 0.4 * Math.min(1, puddle * 1.5))
 }
 
+export function wakeDensity(speed: number) {
+  const [from, to] = wakeLayout.denseSpeed
+  const t = Math.max(0, Math.min(1, (Math.abs(speed) - from) / (to - from)))
+  return 1 + t * t * (3 - 2 * t)
+}
+
 export class Wake {
   group = new THREE.Group()
   private geometry = plumeGeometry()
@@ -90,15 +98,23 @@ export class Wake {
       blendDstAlpha: THREE.OneFactor,
       uniforms: THREE.UniformsUtils.merge([
         THREE.UniformsLib.fog ?? {},
-        { wakeTime: { value: 0 }, wakeLight: { value: 1 }, wakeLevel: { value: 0 } },
+        {
+          wakeTime: { value: 0 },
+          wakeLight: { value: 1 },
+          wakeLevel: { value: 0 },
+          wakeDense: { value: 1 },
+          wakeTail: { value: 0 },
+        },
       ]),
       vertexShader: `
 #include <fog_pars_vertex>
 attribute vec4 plume;
 varying vec4 wakeShape;
 varying float wakeFacing;
+varying vec3 wakeLocal;
 void main() {
   wakeShape = plume;
+  wakeLocal = position;
   vec3 wakePlace = (modelMatrix * vec4(position, 1.0)).xyz;
   vec3 wakeFace = normalize(mat3(modelMatrix) * (plume.w < 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
   wakeFacing = abs(dot(normalize(cameraPosition - wakePlace), wakeFace));
@@ -112,8 +128,11 @@ uniform sampler2D fieldNoiseMap;
 uniform float wakeTime;
 uniform float wakeLight;
 uniform float wakeLevel;
+uniform float wakeDense;
+uniform float wakeTail;
 varying vec4 wakeShape;
 varying float wakeFacing;
+varying vec3 wakeLocal;
 void main() {
   float along = wakeShape.z;
   float rise = wakeShape.y;
@@ -125,9 +144,11 @@ void main() {
   float dome = wakeShape.w < 0.5
     ? (1.0 - smoothstep(0.3, 1.0, across)) * (1.0 - smoothstep(0.08, 1.0, rise)) * smoothstep(0.0, 0.06, rise)
     : (1.0 - smoothstep(0.1, 1.0, rise)) * 0.9;
-  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.31;
+  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.31 * wakeDense;
   if (alpha < 0.004) discard;
-  gl_FragColor = vec4(vec3(0.82, 0.87, 0.9) * wakeLight, alpha);
+  vec3 wakeFromLamp = wakeLocal - vec3(${wakeLayout.lamp.map((value) => value.toFixed(2)).join(', ')});
+  float wakeGlow = wakeTail / (1.0 + dot(wakeFromLamp, wakeFromLamp) * 0.9);
+  gl_FragColor = vec4(vec3(0.82, 0.87, 0.9) * wakeLight + vec3(1.0, 0.08, 0.04) * wakeGlow, min(1.0, alpha * (1.0 + wakeGlow * 0.4)));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -162,6 +183,8 @@ void main() {
     level: number,
     time: number,
     dt: number,
+    dense = 1,
+    tail = 0,
   ) {
     const plume = this.plumes[index]
     const uniform = this.levels[index]
@@ -176,8 +199,10 @@ void main() {
       0.52 + uniform.value * 0.48,
       0.55 + uniform.value * 0.45,
     )
-    const clock = plume.material.uniforms.wakeTime
-    if (clock) clock.value = time + index * 3.1
+    const { wakeTime, wakeDense, wakeTail } = plume.material.uniforms
+    if (wakeTime) wakeTime.value = time + index * 3.1
+    if (wakeDense) wakeDense.value = dense
+    if (wakeTail) wakeTail.value = tail
   }
   hide(from: number) {
     for (let index = from; index < this.plumes.length; index++) {

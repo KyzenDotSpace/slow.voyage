@@ -5,7 +5,7 @@ import { groundLayout, groundOffsets } from './ground-grid'
 import { landscapeProfiles, seasonLook } from './landscapes'
 import { openLayout } from './open-grid'
 import { originSteps } from './origin'
-import { type RoadSample, roadCoordinates } from './road'
+import { type RoadSample, roadCoordinates, roadLevel } from './road'
 import { loadGroundDetail, loadRockSurface } from './rock'
 import { woodlandCoverage } from './woodland'
 import { clamp, random, type Settings, shoreHeight, type World } from './world'
@@ -117,7 +117,9 @@ export class GroundWriter {
     this.normals.push(normal.x, normal.y, normal.z)
     const frame = Math.abs(distance) < 20 ? roadCoordinates(world, x, s, road) : null
     this.roadDistances.push(Math.abs(frame?.distance ?? distance) - world.roadway.halfWidth)
-    this.bankHeights.push(elevation - (frame?.road.y ?? road.y))
+    this.bankHeights.push(
+      elevation - (frame ? roadLevel(frame.road, frame.distance, world.roadway) : road.y),
+    )
     this.uv.push(x / 7, s / 7 - Math.floor(this.anchor / 7))
     const variation =
       0.32 + Math.sin(x * 0.038 + s * 0.017) * 0.14 + Math.cos(x * 0.08 - s * 0.08) * 0.055

@@ -11,7 +11,7 @@ import { defaults, type Settings, type Vehicle, vehicles, World } from './world'
 
 class FlatWorld extends World {
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
 }
 
@@ -19,7 +19,7 @@ class OpposingBends extends World {
   override road(s: number) {
     const angle = ((s - 180) * 2 * Math.PI) / 65
     const dx = ((7 * 2 * Math.PI) / 65) * Math.sin(angle)
-    return { x: 7 * (1 - Math.cos(angle)), y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1) }
+    return { x: 7 * (1 - Math.cos(angle)), y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1), bank: 0 }
   }
 }
 
@@ -31,7 +31,7 @@ class GradeWorld extends World {
     super(settings)
   }
   override road(s: number) {
-    return { x: 0, y: s * this.grade, dx: 0, dy: this.grade, yaw: 0 }
+    return { x: 0, y: s * this.grade, dx: 0, dy: this.grade, yaw: 0, bank: 0 }
   }
   override surface(_x: number, s: number) {
     return { height: s * this.grade, onRoad: true, sand: false, slopeX: 0, slopeS: this.grade }
@@ -56,6 +56,7 @@ class GuardrailWorld extends World {
       dx: this.gradient,
       dy: 0,
       yaw: Math.atan2(-this.gradient, 1),
+      bank: 0,
     }
   }
   override surface(_x: number, _s: number) {
@@ -677,7 +678,7 @@ describe('vehicle dynamics', () => {
       override road(s: number) {
         const distance = Math.max(0, s - 280)
         const dx = distance / 50
-        return { x: (distance * distance) / 100, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1) }
+        return { x: (distance * distance) / 100, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1), bank: 0 }
       }
     }
     const car = new CarPhysics(new UpcomingBend({ ...defaults }))

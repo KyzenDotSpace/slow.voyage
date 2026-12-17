@@ -42,7 +42,9 @@ import {
 } from './controls'
 import { SceneCrossfade } from './crossfade'
 import { canvasRatio, limitedHardware } from './device'
+import { DiscGlow } from './disc-glow'
 import { effectsLevel, RoadEffects } from './effects'
+import { fitCar } from './engines'
 import { developOnFilm, undevelop } from './film'
 import { Frontier } from './frontier'
 import { type ControllerLook, type ControllerStatus, GamepadControls } from './gamepad'
@@ -120,7 +122,7 @@ import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
 import { impression, SkidMarks } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
-import { Wake, wakeStrength } from './wake'
+import { Wake, wakeDensity, wakeStrength } from './wake'
 import { Water } from './water'
 import { Workshop } from './workshop'
 import {
@@ -203,6 +205,7 @@ export class RoadEngine {
   beamHaze = 0
   rainfall = 0
   skids = new SkidMarks()
+  discGlow = new DiscGlow()
   bendWatch: { s: number; course: string; bend: Bend | null } = {
     s: Number.NaN,
     course: '',
@@ -614,7 +617,7 @@ export class RoadEngine {
     if (traffic)
       this.physics.leader = () => traffic.leaderFor(this.physics, bodyFootprint(this.settings))
     this.atmosphere = new Atmosphere(this.renderer, budget.software)
-    this.precipitation = new Precipitation(this.scene)
+    this.precipitation = new Precipitation(this.scene, budget.software)
     this.workshop = new Workshop(
       this.scene,
       this.world,
@@ -1528,6 +1531,7 @@ export class RoadEngine {
       active && !this.workshop.session.active && (snow || this.world.film.wetness > 0)
     road.uniforms.roadPathCenter.value = -worldZ(p.s)
     if (pressing) road.paths.advance(p.s, dt, snow)
+    this.skids.age(active ? dt : 0)
     let spray = 0
     for (const [index, wheel] of p.suspension.wheels.entries()) {
       const width = p.suspension.tread(wheel.front)
@@ -1559,6 +1563,8 @@ export class RoadEngine {
           level,
           seconds,
           dt,
+          wakeDensity(p.speed),
+          this.effects?.particles.light.tailLevel.value ?? 0,
         )
       }
       const surface = snow
@@ -1573,8 +1579,20 @@ export class RoadEngine {
                   this.world.roadway.halfWidth + roadLayout.verge
                 ? 'dirt'
                 : 'grass'
+      const work =
+        Math.abs(p.yawRate * p.speed) /
+        (9.81 * Math.max(0.05, p.drivingGrip(wheel.onRoad, wheel.sand)))
       const alpha =
-        active && !p.wading ? impression(wheel, surface, speed, this.world.film.wetness > 0.32) : 0
+        active && !p.wading
+          ? impression(
+              wheel,
+              surface,
+              speed,
+              this.world.film.wetness > 0.32,
+              work,
+              p.antilockPhase !== undefined,
+            )
+          : 0
       this.skids.trace(
         index,
         alpha > 0.005,
@@ -1968,6 +1986,13 @@ export class RoadEngine {
       p.gearbox.neutral ? 0 : p.gearbox.gear,
       dt,
     )
+    this.discGlow.update(
+      this.car.wheels,
+      p.suspension.wheels,
+      p.brakeHeat,
+      this.settings.vehicle,
+      () => fitCar(this.settings).brakes,
+    )
     const garaged = this.workshop.update(
       this.paused ? 0 : Math.min(elapsed, 0.25),
       p.s,
@@ -2143,7 +2168,7 @@ export class RoadEngine {
     }
     this.driveTraffic(p, footprint, garaged, dt)
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
-    this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel)
+    this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel, this.world)
     const grime = this.workshop.grime
     grime.rain.value =
       this.workshop.session.active || this.settings.quality === 'low' ? 0 : this.rainfall
@@ -2152,6 +2177,7 @@ export class RoadEngine {
       const light = this.effects.particles.light
       light.drift.value.copy(this.travel)
       light.pixel.value = this.precipitation.pixel.value
+      this.effects.particles.soften(this.renderer, (this.ultra ?? this.cinema)?.scene)
     }
     this.terrain.update(p.s, time / 1000, -this.camera.position.z, p.x)
     this.sky.position.copy(this.camera.position)
@@ -2384,6 +2410,7 @@ export class RoadEngine {
     this.lamps.dispose()
     this.wake?.dispose()
     this.skids.dispose()
+    this.discGlow.dispose()
     this.contact.geometry.dispose()
     this.wheelShade.geometry.dispose()
     this.wheelShade.material.dispose()

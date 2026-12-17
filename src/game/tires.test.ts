@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { CarPhysics, type Input } from './physics'
 import {
   antilock,
+  antilockCeiling,
   crawl,
   crawlHold,
   crawling,
@@ -15,7 +16,7 @@ import { defaults, random, type Settings, vehicles, World } from './world'
 
 class FlatWorld extends World {
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
   override surface(_x: number, _s: number) {
     return { height: 0, onRoad: true, sand: false, slopeX: 0, slopeS: 0 }
@@ -509,3 +510,40 @@ test('standing water stops slowing the car harder once the tyres are planing', (
   expect(water(standingWater.planing * 1.5)).toBeCloseTo(water(standingWater.planing), 1)
   expect(water(standingWater.planing * 1.5)).toBeLessThan(6)
 })
+
+test('antilock pulses between release and full pressure around the old steady ceiling', () => {
+  const samples = Array.from({ length: 1200 }, (_, index) => antilockCeiling(index / 1200))
+  const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length
+  expect(mean).toBeCloseTo(antilock.peak, 2)
+  expect(Math.min(...samples)).toBeCloseTo(antilock.low, 2)
+  expect(Math.max(...samples)).toBeCloseTo(antilock.high, 2)
+  expect(antilockCeiling()).toBe(antilock.peak)
+  expect(antilockCeiling(1.25)).toBeCloseTo(antilockCeiling(0.25), 9)
+})
+
+test.each(vehicles.filter((vehicle) => vehicle !== 'motorcycle'))(
+  '%s pulses antilock at a steady rate and stops as short as the steady ceiling did',
+  (vehicle) => {
+    const settings = { ...defaults, vehicle }
+    const stop = (pulsing: boolean) => {
+      const body = car(settings)
+      if (!pulsing)
+        Object.defineProperty(body, 'antilockPhase', { get: () => undefined, set: () => {} })
+      body.speed = 100 / 3.6
+      const start = body.s
+      const ceilings: number[] = []
+      for (let frame = 0; frame < 1200 && body.speed > 0.05; frame++) {
+        body.update(step, { ...coast, brake: 1 }, settings)
+        if (body.antilockPhase !== undefined) ceilings.push(antilockCeiling(body.antilockPhase))
+      }
+      return { distance: body.s - start, ceilings }
+    }
+    const pulsed = stop(true)
+    const steady = stop(false)
+    expect(pulsed.ceilings.length).toBeGreaterThan(120)
+    expect(Math.min(...pulsed.ceilings)).toBeLessThan(0.8)
+    expect(Math.max(...pulsed.ceilings)).toBeGreaterThan(0.96)
+    expect(Math.abs(pulsed.distance / steady.distance - 1)).toBeLessThan(0.01)
+    expect(stop(true).distance).toBe(pulsed.distance)
+  },
+)

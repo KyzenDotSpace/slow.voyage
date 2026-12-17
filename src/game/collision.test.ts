@@ -17,7 +17,7 @@ import { neutralInput } from './controls'
 import { railProfile } from './guard-rail'
 import { createVehicleModel } from './model'
 import { CarPhysics, type Input } from './physics'
-import { roadCoordinates, roadLayout, roadways } from './road'
+import { roadCoordinates, roadLayout, roadLevel, roadways } from './road'
 import { defaults, type Settings, type Vehicle, vehicles, World } from './world'
 
 const faces = railFaces(roadways[defaults.roadWidth])
@@ -30,7 +30,7 @@ class OpenWorld extends World {
     super(settings)
   }
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
   override surface(_x: number, _s: number) {
     return { height: 0, onRoad: true, sand: false, slopeX: 0, slopeS: 0 }
@@ -375,13 +375,22 @@ describe('obstacles have a height', () => {
 
   test('a car on the ground meets the guard rail and a car above it passes over', () => {
     const world = new OpenWorld({ ...defaults }, true)
+    const base = roadLevel(world.road(0), world.roadway.railOffset, world.roadway)
+    expect(base).toBeLessThan(0)
     expect(railObstacles(world, flying(0), footprint).length).toBe(1)
     expect(
-      railObstacles(world, flying(roadLayout.railHeight - clearance.underbody - 0.05), footprint)
-        .length,
+      railObstacles(
+        world,
+        flying(base + roadLayout.railHeight - clearance.underbody - 0.05),
+        footprint,
+      ).length,
     ).toBe(1)
     expect(
-      railObstacles(world, flying(roadLayout.railHeight - clearance.underbody + 0.05), footprint),
+      railObstacles(
+        world,
+        flying(base + roadLayout.railHeight - clearance.underbody + 0.05),
+        footprint,
+      ),
     ).toEqual([])
   })
 

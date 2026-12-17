@@ -35,6 +35,7 @@ export const trafficLayout = {
   reaction: 0.6,
   steer: 1.2,
   lane: 1.8,
+  track: 0.78,
   wander: 0.16,
   clearance: 0.35,
   centreLine: 0.1,
@@ -138,6 +139,7 @@ export interface TrafficCar {
   along: number
   yaw: number
   slope: number
+  cant: number
 }
 
 export function laneOffset(lane: number, rightHandDrive: boolean, direction: 1 | -1) {
@@ -151,7 +153,7 @@ export function trafficPose(world: World, s: number, offset: number, direction: 
   return {
     x: point.x,
     s: point.s,
-    y: road.y,
+    y: world.surface(point.x, point.s).height,
     yaw: road.yaw + (direction < 0 ? Math.PI : 0),
     slope: Math.atan((direction * road.dy) / stretch),
     road,
@@ -608,6 +610,7 @@ export class Traffic {
       along: s,
       yaw: 0,
       slope: 0,
+      cant: 0,
     }
     this.cars.push(car)
     this.place(car)
@@ -621,6 +624,13 @@ export class Traffic {
     car.along = pose.s
     car.yaw = pose.yaw + car.yawShift
     car.slope = pose.slope
+    const across = trafficLayout.track
+    const sideX = Math.cos(car.yaw) * across
+    const sideS = Math.sin(car.yaw) * across
+    const rise =
+      this.world.surface(car.x + sideX, car.along + sideS).height -
+      this.world.surface(car.x - sideX, car.along - sideS).height
+    car.cant = Math.atan2(rise, across * 2)
     return pose
   }
 
@@ -836,7 +846,7 @@ export class Traffic {
       if (!shape) continue
       const distance = Math.hypot(car.x - eye.x, car.y - eye.y, car.along + eye.z)
       car.lod = lodFor(distance, car.lod)
-      tilt.set(car.slope, car.yaw, 0, 'YXZ')
+      tilt.set(car.slope, car.yaw, car.cant, 'YXZ')
       turn.setFromEuler(tilt)
       place.set(car.x, car.y, anchor - car.along)
       chassis.compose(place, turn, unit)

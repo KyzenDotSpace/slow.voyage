@@ -31,7 +31,7 @@ import { roadPoint } from './road'
 import { stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
 import { Suspension, type WheelState } from './suspension'
-import { solveTires } from './tires'
+import { antilock, solveTires } from './tires'
 import {
   angleDifference,
   clamp,
@@ -121,6 +121,8 @@ export class CarPhysics {
   stability = 0
   forwardLoad = 0
   antilockLamp = 0
+  antilockLinger = 0
+  antilockPhase: number | undefined = undefined
   tractionLamp = 0
   stabilityLamp = 0
   feather = 1
@@ -175,6 +177,8 @@ export class CarPhysics {
       this.stabilityLamp =
         0
     this.feather = 1
+    this.antilockLinger = 0
+    this.antilockPhase = undefined
     this.gearbox.reset()
     this.suspension.reset(this)
   }
@@ -405,7 +409,15 @@ export class CarPhysics {
       handbrake,
       vehicle,
       this.world.film.gripFactor(settings.weather),
+      this.antilockPhase,
     )
+    this.antilockLinger = acceleration.antilock
+      ? antilock.linger
+      : Math.max(0, this.antilockLinger - dt)
+    this.antilockPhase =
+      this.brakeForce > 0 && this.antilockLinger > 0
+        ? ((this.antilockPhase ?? antilock.entry) + dt * antilock.pulse) % 1
+        : undefined
     const skidding = this.suspension.wheels.some((wheel) => wheel.skidding)
     const grounded = this.suspension.wheels.filter((wheel) => wheel.contact)
     const traction = grounded.length

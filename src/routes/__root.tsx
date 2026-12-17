@@ -2,13 +2,21 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-r
 import type { ReactNode } from 'react'
 import asphaltAlbedo from '../assets/asphalt-albedo.webp?url'
 import asphaltNormal from '../assets/asphalt-normal.webp?url'
+import asphaltOrm from '../assets/asphalt-orm.webp?url'
 import groundDetail from '../assets/ground-detail.webp?url'
 import rockAlbedo from '../assets/rock-albedo.webp?url'
 import rockNormal from '../assets/rock-normal.webp?url'
 import { createSiteSeo } from '../seo'
 import styles from '../styles.css?url'
 
-const startupTextures = [rockAlbedo, rockNormal, asphaltAlbedo, asphaltNormal, groundDetail]
+const startupTextures = [
+  rockAlbedo,
+  rockNormal,
+  asphaltAlbedo,
+  asphaltNormal,
+  asphaltOrm,
+  groundDetail,
+]
 
 const seo = createSiteSeo(import.meta.env.PROD ? import.meta.env.VITE_SITE_URL : undefined)
 

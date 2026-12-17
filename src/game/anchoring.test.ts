@@ -10,7 +10,7 @@ import { landmarkGeometry } from './landmarks'
 import { nodeSize } from './open-grid'
 import { openGeometry } from './open-ground'
 import { originLayout } from './origin'
-import { roadPoint } from './road'
+import { roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
 import { chevrons, delineators } from './roadside'
 import { RoamingMeadow, roamingLayout } from './roaming-meadow'
@@ -47,12 +47,19 @@ describe('static geometry is stored next to its own anchor', () => {
     const lost = absolute.getAttribute('position')
     let worst = 0
     let rounded = 0
-    for (let index = 0; index < near.count; index++) {
-      const row = Math.floor(index / 2)
-      const s = start + (row * tile) / Math.ceil(tile / 5)
-      const point = roadPoint(world.road(s), s, index % 2 ? halfWidth : -halfWidth)
-      worst = Math.max(worst, Math.abs(near.getZ(index) - (start - point.s)))
-      rounded = Math.max(rounded, Math.abs(lost.getZ(index) + point.s))
+    const steps = Math.ceil(tile / roadLayout.rowSpacing)
+    const columns = near.count / (steps + 1)
+    for (let row = 0; row <= steps; row++) {
+      const s = start + (row * tile) / steps
+      for (const [column, distance] of [
+        [0, -halfWidth],
+        [columns - 1, halfWidth],
+      ] as const) {
+        const index = row * columns + column
+        const point = roadPoint(world.road(s), s, distance)
+        worst = Math.max(worst, Math.abs(near.getZ(index) - (start - point.s)))
+        rounded = Math.max(rounded, Math.abs(lost.getZ(index) + point.s))
+      }
     }
     expect(worst).toBeLessThan(1e-4)
     expect(rounded).toBeGreaterThan(5e-3)

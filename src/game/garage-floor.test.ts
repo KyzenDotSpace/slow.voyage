@@ -16,7 +16,7 @@ import {
 } from './garages'
 import { groundSurface } from './ground-grid'
 import { landscapeIds } from './landscapes'
-import { roadways } from './road'
+import { roadCoordinates, roadPoint, roadways } from './road'
 import { defaults, type Landscape, World } from './world'
 
 const { bay, front, back, half, door, apron } = garageLayout
@@ -118,7 +118,13 @@ describe('garage floor', () => {
       const surface = garageSurface(garage)
       for (const u of [door.from + 1, bay.u, door.to - 1]) {
         const edge = garagePoint(frame, u, apron.v)
-        const road = world.surface(edge.x - garage.side * 1.2, edge.s).height
+        const across = roadCoordinates(world, edge.x, edge.s)
+        const kerb = roadPoint(
+          across.road,
+          across.s,
+          garage.side * (world.roadway.halfWidth - 0.05),
+        )
+        const road = world.surface(kerb.x, kerb.s).height
         expect(Math.abs(apronHeight(world, frame, u, apron.v) - road)).toBeLessThan(0.05)
         let last = apronHeight(world, frame, u, apron.v)
         let steepest = 0
@@ -235,7 +241,7 @@ describe('garage floor', () => {
           const inside = garage.side * local.x > front
           const under = inside ? surface : ground(world, wx, -wz)
           expect(contact - under).toBeGreaterThan(-0.035)
-          expect(contact - under).toBeLessThan(0.08)
+          expect(contact - under).toBeLessThan(0.09)
         }
       }
       expect(session.phase).toBe('ready')

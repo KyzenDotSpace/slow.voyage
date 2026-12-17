@@ -9,6 +9,7 @@ export const roadLayout = {
   centerWidth: 0.12,
   dashLength: 3,
   dashPeriod: 6,
+  rowSpacing: 1.25,
 }
 
 export const roadWidths = ['narrow', 'normal', 'wide'] as const
@@ -56,6 +57,58 @@ export interface RoadSample {
   dx: number
   dy: number
   yaw: number
+  bank: number
+}
+
+export const roadProfile = {
+  crown: 0.025,
+  crest: 0.5,
+  superelevation: 0.065,
+  bankGain: 10,
+  bankRun: 15,
+  blend: 0.012,
+}
+
+export function superelevation(curvature: number) {
+  const { superelevation: most, bankGain } = roadProfile
+  return most * Math.tanh((curvature * bankGain) / most)
+}
+
+function softMax(a: number, b: number) {
+  const gap = a - b
+  return (a + b + Math.sqrt(gap * gap + roadProfile.blend * roadProfile.blend)) / 2
+}
+
+function crossShape(bank: number) {
+  const lean = Math.abs(bank)
+  const inner = softMax(roadProfile.crown, lean)
+  const outer = lean - softMax(0, roadProfile.crown - lean)
+  return { tilt: (Math.sign(bank) * (inner + outer)) / 2, tent: (outer - inner) / 2 }
+}
+
+export function crossfall(bank: number, distance: number) {
+  const { tilt, tent } = crossShape(bank)
+  const reach = Math.abs(distance)
+  const crest = roadProfile.crest
+  return -tilt * distance + tent * (reach - crest + crest * Math.exp(-reach / crest))
+}
+
+export function crossGradient(bank: number, distance: number) {
+  const { tilt, tent } = crossShape(bank)
+  return (
+    -tilt + tent * Math.sign(distance) * (1 - Math.exp(-Math.abs(distance) / roadProfile.crest))
+  )
+}
+
+export const profileColumns = [-2, -1, 0, 1, 2].map((step) => step * roadProfile.crest)
+
+export function profileReach(roadway: Roadway) {
+  return roadway.halfWidth + roadLayout.verge
+}
+
+export function roadLevel(road: RoadSample, distance: number, roadway: Roadway) {
+  const reach = profileReach(roadway)
+  return road.y + crossfall(road.bank, Math.max(-reach, Math.min(reach, distance)))
 }
 
 export function roadPoint(road: RoadSample, s: number, distance: number) {
