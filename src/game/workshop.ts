@@ -13,6 +13,7 @@ import {
   stillConditions,
   surveyGround,
   washDirt,
+  wornDirt,
 } from './dirt'
 import { engineSoundFor } from './engine-sound'
 import { ExhaustVapour, exhaustSeats, type Tip } from './exhaust'
@@ -530,7 +531,7 @@ export class Workshop {
   matchVehicle() {
     const settings = this.settings()
     const tone = dirtTone(settings)
-    this.dirt = this.kept[settings.vehicle] ??= cleanDirt()
+    this.dirt = this.kept[settings.vehicle] ??= wornDirt()
     this.grime.tint.value.set(tone.film)
     this.grime.mudTint.value.set(tone.mud)
     this.grime.show(this.dirt)

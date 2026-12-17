@@ -55,6 +55,24 @@ export class HorizonTracer {
   }
 }
 
+export const skyCover = { flat: 0.08, canopy: 0.85, floor: 0.2, ease: 1.6, every: 0.2, dim: 0.45 }
+
+export function horizonOpening() {
+  let open = 0
+  for (const group of skyline.ridges.value)
+    for (const lane of lanes) {
+      const rise = (group[lane] - skyCover.flat) / (1 - skyCover.flat)
+      open += 1 - Math.min(1, Math.max(0, Number.isFinite(rise) ? rise : 0))
+    }
+  return open / horizonLayout.sectors
+}
+
+export function skyVisibility(opening: number, canopy: number) {
+  const shaded = Math.min(1, Math.max(0, Number.isFinite(canopy) ? canopy : 0))
+  const seen = opening * (1 - shaded * skyCover.canopy)
+  return Math.max(skyCover.floor, Math.min(1, Number.isFinite(seen) ? seen : 1))
+}
+
 export const glassFace = { floor: 0.3, solid: 0.07, opacity: 0.5 }
 export const paintFloor = 0.045
 export const skylineDetail = { clear: 0.95, cover: 0.75, soft: 0.18, ridge: 0.025, relief: 0.085 }

@@ -1,7 +1,14 @@
 import * as THREE from 'three'
 import { meadowNoise } from './ground'
 import { originSteps } from './origin'
-import { guardrailAt, type RoadSample, type Roadway, roadLayout, roadPoint } from './road'
+import {
+  guardrailAt,
+  type RoadSample,
+  type Roadway,
+  roadLayout,
+  roadLevel,
+  roadPoint,
+} from './road'
 
 export const railProfile: readonly (readonly [height: number, offset: number])[] = [
   [0.43, 0.085],
@@ -47,7 +54,10 @@ function beam(
   sink: number,
   flip: boolean,
   anchor: number,
+  roadway: Roadway,
 ) {
+  const nearLevel = roadLevel(near, offset, roadway)
+  const farLevel = roadLevel(far, offset, roadway)
   const positions: number[] = []
   const colors: number[] = []
   const indices: number[] = []
@@ -55,7 +65,14 @@ function beam(
   for (const [index, [height, recess]] of railProfile.entries()) {
     const a = roadPoint(near, nearS, offset + side * recess)
     const b = roadPoint(far, farS, offset + side * (recess + flare))
-    positions.push(a.x, near.y + height, anchor - a.s, b.x, far.y + height - sink, anchor - b.s)
+    positions.push(
+      a.x,
+      nearLevel + height,
+      anchor - a.s,
+      b.x,
+      farLevel + height - sink,
+      anchor - b.s,
+    )
     const shade = 1 - (recess / deepest) * railLook.recessShade
     colors.push(shade, shade, shade, shade, shade, shade)
     if (index === railProfile.length - 1) continue
@@ -81,13 +98,14 @@ export function guardRails(world: RailWorld, start: number, length: number) {
       if (!guardrailAt(world, s, side)) continue
       const near = world.road(s)
       const far = world.road(s + span)
-      parts.push(beam(near, s, far, s + span, offset, side, 0, 0, side < 0, start))
+      parts.push(beam(near, s, far, s + span, offset, side, 0, 0, side < 0, start, world.roadway))
+      const level = roadLevel(near, offset, world.roadway)
       for (const y of [0.515, 0.695]) {
         const point = roadPoint(near, s, offset + side * 0.001)
         const head = new THREE.CylinderGeometry(0.016, 0.021, 0.013, 8)
         head.rotateZ((side * Math.PI) / 2)
         head.rotateY(near.yaw)
-        head.translate(point.x, near.y + y, start - point.s)
+        head.translate(point.x, level + y, start - point.s)
         head.deleteAttribute('uv')
         head.setAttribute(
           'color',
@@ -115,6 +133,7 @@ export function guardRails(world: RailWorld, start: number, length: number) {
             terminal.sink,
             reach > 0 !== side > 0,
             start,
+            world.roadway,
           ),
         )
       }
@@ -126,7 +145,7 @@ export function guardRails(world: RailWorld, start: number, length: number) {
       upright.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3))
       const point = roadPoint(near, s, offset + side * (0.085 + post.depth / 2))
       upright.rotateY(near.yaw)
-      upright.translate(point.x, near.y + post.height / 2 - 0.03, start - point.s)
+      upright.translate(point.x, level + post.height / 2 - 0.03, start - point.s)
       parts.push(upright)
     }
   }

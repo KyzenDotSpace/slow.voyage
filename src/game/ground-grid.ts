@@ -1,4 +1,4 @@
-import { type RoadSample, type Roadway, roadLayout } from './road'
+import { profileColumns, type RoadSample, type Roadway, roadLayout } from './road'
 
 export const groundLayout = {
   tileLength: 120,
@@ -13,7 +13,11 @@ const columns = new Map<number, readonly number[]>()
 export function groundOffsets({ halfWidth }: Roadway) {
   const known = columns.get(halfWidth)
   if (known) return known
-  const side = [halfWidth, halfWidth + roadLayout.verge]
+  const side = [
+    ...profileColumns.filter((column) => column > 0 && column < halfWidth),
+    halfWidth,
+    halfWidth + roadLayout.verge,
+  ]
   for (let offset = halfWidth + 1; offset <= groundLayout.reach; offset += groundLayout.column)
     side.push(offset)
   if (side[side.length - 1] !== groundLayout.reach) side.push(groundLayout.reach)

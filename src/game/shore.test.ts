@@ -231,7 +231,7 @@ test('ground normals are measured across the span of the mesh they shade', () =>
     roadway: roadways[defaults.roadWidth],
     heightRow: () => (x: number) => Math.sin(x * 9) * 0.05,
   }
-  const road = { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+  const road = { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   const tilt = (span: number) => {
     const writer = new GroundWriter(
       ripple as never,

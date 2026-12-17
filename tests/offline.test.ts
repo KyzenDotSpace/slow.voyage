@@ -102,13 +102,33 @@ beforeAll(async () => {
   await lifecycle('install')
   await lifecycle('activate')
 })
-test('installs all production assets before taking control', () => {
+const gameCache = () =>
+  Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
+async function message(data: unknown) {
+  const handler = handlers.get('message')
+  if (!handler) throw new Error('Missing message handler')
+  let pending: Promise<unknown> | undefined
+  let answer: unknown
+  handler({
+    data,
+    ports: [{ postMessage: (value: unknown) => (answer = value) }],
+    waitUntil: (promise) => {
+      pending = promise
+    },
+  })
+  await pending
+  return answer
+}
+test('installs only the application shell before taking control', () => {
   expect(activated).toBe(true)
   expect(claimed).toBe(true)
-  const cache = Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
+  const cache = gameCache()
   expect(cache?.has('/index.html')).toBe(true)
   expect(cache?.has('/manifest.webmanifest')).toBe(true)
-  expect(cache?.size).toBeGreaterThan(5)
+  const installed = Array.from(cache?.keys() ?? [])
+  expect(installed.some((path) => path.endsWith('.js'))).toBe(true)
+  expect(installed.some((path) => path.endsWith('.css'))).toBe(true)
+  expect(installed.filter((path) => /\.(glb|webp|jpg|woff)$/.test(path))).toEqual([])
 })
 test('reloads the application shell while the origin is offline', async () => {
   const response = await request('/', 'navigate')
@@ -130,7 +150,6 @@ test('keeps car bodies out of the install and stores each when first driven', as
   if (!body || !cache) throw new Error('No car body was built')
   const path = `/${body}`
   expect(cache.has(path)).toBe(false)
-  expect(names.some((name) => cache.has(`/${name}`))).toBe(true)
   expect((await request(path))?.status).toBe(0)
   online = true
   expect((await request(path))?.status).toBe(200)
@@ -138,43 +157,54 @@ test('keeps car bodies out of the install and stores each when first driven', as
   expect(cache.has(path)).toBe(true)
   expect((await request(path))?.status).toBe(200)
 })
-test('keeps car pictures out of the install and stores each when first shown', async () => {
-  const cache = Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
-  const names = Array.from(new Bun.Glob('assets/*.webp').scanSync({ cwd: 'dist/client' }))
-  const picture = names.find((name) => name.startsWith('assets/ferrari-f8-tributo-mask-'))
-  if (!picture || !cache) throw new Error('No car picture was built')
-  expect(cache.has(`/${picture}`)).toBe(false)
-  expect(names.some((name) => name.startsWith('assets/broadleaf-') && cache.has(`/${name}`))).toBe(
+test('keeps every asset the page already loaded in one request', async () => {
+  const cache = gameCache()
+  const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+  const loaded = ['rock-a-', 'touring-', 'broadleaf-a-'].map((prefix) =>
+    names.find((name) => name.startsWith(`assets/${prefix}`)),
+  )
+  if (!cache || loaded.some((name) => !name)) throw new Error('Missing starting assets')
+  const paths = loaded.map((name) => `/${name}`)
+  for (const path of paths) expect(cache.has(path)).toBe(false)
+  expect(await message({ keep: paths })).toBe(false)
+  online = true
+  expect(await message({ keep: [...paths, '/index.html', 'https://external.example/x.js'] })).toBe(
     true,
   )
+  online = false
+  for (const path of paths) expect(cache.has(path)).toBe(true)
+  expect(cache.has('https://external.example/x.js')).toBe(false)
 })
-test('installs the starting car picture so it shows without a connection', () => {
-  const cache = Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
-  const names = Array.from(new Bun.Glob('assets/touring-*.webp').scanSync({ cwd: 'dist/client' }))
-  expect(
-    names.filter((name) => /^assets\/touring-(mask-)?[A-Za-z0-9_-]+\.webp$/.test(name)),
-  ).toHaveLength(2)
-  for (const name of names) expect(cache?.has(`/${name}`)).toBe(true)
+test('fills the scenery later and leaves vehicles to first use', async () => {
+  const cache = gameCache()
+  const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+  const scenery = names.filter((name) =>
+    ['fank-', 'broadleaf-b-', 'conifer-', 'sheep-'].some((prefix) =>
+      name.startsWith(`assets/${prefix}`),
+    ),
+  )
+  const vehicles = names.filter((name) =>
+    ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
+      name.startsWith(`assets/${prefix}`),
+    ),
+  )
+  if (!cache || scenery.length < 4 || vehicles.length < 3) throw new Error('Missing fill assets')
+  expect(await message({ fill: true })).toBe(false)
+  online = true
+  try {
+    expect(await message({ fill: true })).toBe(true)
+  } finally {
+    online = false
+  }
+  for (const name of scenery) expect(cache.has(`/${name}`)).toBe(true)
+  for (const name of vehicles) expect(cache.has(`/${name}`)).toBe(false)
 })
 test('downloads and keeps a car body on request without a page fetch', async () => {
-  const cache = Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
+  const cache = gameCache()
   const names = Array.from(new Bun.Glob('assets/*.glb').scanSync({ cwd: 'dist/client' }))
   const body = names.find((name) => name.startsWith('assets/honda-s2000-'))
-  const handler = handlers.get('message')
-  if (!body || !cache || !handler) throw new Error('No car body or message handler')
-  const keep = async (path: string) => {
-    let pending: Promise<unknown> | undefined
-    let answer: unknown
-    handler({
-      data: { keep: path },
-      ports: [{ postMessage: (value: unknown) => (answer = value) }],
-      waitUntil: (promise) => {
-        pending = promise
-      },
-    })
-    await pending
-    return answer
-  }
+  if (!body || !cache) throw new Error('No car body was built')
+  const keep = (path: string) => message({ keep: path })
   const path = `/${body}`
   expect(cache.has(path)).toBe(false)
   expect(await keep(path)).toBe(false)

@@ -1,9 +1,13 @@
 import { expect, test } from 'bun:test'
 import {
+  grassAtlasCell,
+  grassBloom,
   grassDead,
   grassFragmentColor,
+  grassKinds,
   grassLighting,
   grassLook,
+  grassVertexBody,
   slopeHeight,
   vergeHeight,
 } from './grass'
@@ -49,4 +53,31 @@ test('blades darken toward the root and every season has its own dead straw', ()
   expect(grassFragmentColor).toContain('bladeId')
   expect(grassFragmentColor).toContain('grassLush')
   expect(grassFragmentColor).toContain('fieldDryGrass')
+})
+
+test('each grass kind reads its own atlas cell, matching the vertex remap', () => {
+  const cells = [0, 1, 2, 3].map((kind) => grassAtlasCell(kind).join(','))
+  expect(new Set(cells).size).toBe(4)
+  for (let kind = 0; kind < 4; kind++) {
+    const [u, v] = grassAtlasCell(kind)
+    expect(u).toBe((kind % 2) * 0.5)
+    expect(v).toBe((1 - Math.floor(kind / 2)) * 0.5)
+  }
+  const body = grassVertexBody(40, 60)
+  expect(body).toContain(
+    'vMapUv = vMapUv * 0.5 + vec2(mod(float(grassForm), 2.0), 1.0 - floor(float(grassForm) / 2.0)) * 0.5;',
+  )
+  for (const table of [grassKinds.rise, grassKinds.spread, grassKinds.drier, grassKinds.tint])
+    expect(table.length).toBe(4)
+})
+
+test('meadow flowers bloom in summer and are gone under winter frost', () => {
+  expect(grassBloom.summer).toBe(1)
+  expect(grassBloom.autumn).toBeLessThan(grassBloom.summer)
+  expect(grassBloom.winter).toBe(0)
+  expect(grassFragmentColor).toContain('bladePetal * grassBloom * (1.0 - fieldFrost)')
+})
+
+test('weeds only grow where the grass is left unmown', () => {
+  expect(grassVertexBody(40, 60)).toMatch(/float grassWeeds = .*\* grassMown;/)
 })

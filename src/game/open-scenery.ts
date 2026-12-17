@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { type Boulder, type Boulders, planFarFlora } from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
+import { farmClearing } from './farmsteads'
 import {
   atlasShift,
   evergreenRelief,
@@ -16,7 +17,13 @@ import { LodField } from './lod-field'
 import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
 import { StaticGroup } from './static-group'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
-import { type OpenShrub, scatteredPlants, woodlandTrees } from './woodland'
+import {
+  hedgerowPlants,
+  type OpenShrub,
+  scatteredPlants,
+  woodlandTrees,
+  woodlandUnderstory,
+} from './woodland'
 import type { Settings, World } from './world'
 
 export const sceneryLayout = {
@@ -44,6 +51,7 @@ interface Grove {
   node: OpenNode
   group: THREE.Group
   cards: THREE.InstancedMesh | null
+  brush: THREE.InstancedMesh | null
   crowns: THREE.Group | null
   trunks: Trunk[]
   pools: number[]
@@ -77,6 +85,7 @@ export class OpenScenery {
         this.undressed.delete(grove)
         this.group.remove(grove.group)
         grove.cards?.geometry.dispose()
+        grove.brush?.geometry.dispose()
         grove.group.traverse((child) => {
           if (child instanceof THREE.InstancedMesh) child.dispose()
         })
@@ -98,10 +107,13 @@ export class OpenScenery {
     const profile = landscapeProfiles[settings.landscape]
     const thin = sceneryLayout.thinning ** node.level * (this.quality === 'low' ? 3 : 1)
     const falls = waterfallsNear(this.world, near + size / 2, size)
+    const clear = (x: number, s: number) =>
+      !waterfallClearing(falls, x, s) && !farmClearing(this.world, x, s)
     const grove: Grove = {
       node,
       group: new THREE.Group(),
       cards: null,
+      brush: null,
       crowns: null,
       trunks: [],
       pools: [],
@@ -123,7 +135,7 @@ export class OpenScenery {
         size / bands,
         thin,
       ))
-        if (!waterfallClearing(falls, tree.x, tree.s)) trees.push(tree)
+        if (clear(tree.x, tree.s)) trees.push(tree)
       yield
       const scattered = scatteredPlants(
         this.world,
@@ -133,16 +145,34 @@ export class OpenScenery {
         size / bands,
         thin,
       )
-      for (const tree of scattered.trees)
-        if (!waterfallClearing(falls, tree.x, tree.s)) trees.push(tree)
-      for (const shrub of scattered.shrubs)
-        if (!waterfallClearing(falls, shrub.x, shrub.s)) shrubs.push(shrub)
+      for (const tree of scattered.trees) if (clear(tree.x, tree.s)) trees.push(tree)
+      for (const shrub of scattered.shrubs) if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
+      yield
+      const hedges = hedgerowPlants(
+        this.world,
+        left,
+        near + (band * size) / bands,
+        size,
+        size / bands,
+        thin,
+      )
+      for (const tree of hedges.trees) if (clear(tree.x, tree.s)) trees.push(tree)
+      for (const shrub of hedges.shrubs) if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
+      if (thin === 1)
+        for (const shrub of woodlandUnderstory(
+          this.world,
+          left,
+          near + (band * size) / bands,
+          size,
+          size / bands,
+        ))
+          if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
       yield
     }
     grove.group.visible = false
     if (this.flora) {
-      grove.far = planFarFlora(this.world, left, near, size, size, node.level).filter(
-        (plant) => !waterfallClearing(falls, plant.x, plant.s),
+      grove.far = planFarFlora(this.world, left, near, size, size, node.level).filter((plant) =>
+        clear(plant.x, plant.s),
       )
       if (grove.far.length) this.undressed.add(grove)
       if (close)
@@ -176,20 +206,32 @@ export class OpenScenery {
       pose.position.set(tree.x, tree.ground - sceneryLayout.rootRecess, near - tree.s)
       return plantPose(pose, tree.x, tree.s, tree.yaw, tree.width, tree.height)
     }
-    for (const variant of [2, 3] as const) {
-      const brush = shrubs.filter((shrub) => shrub.variant === variant)
-      const geometry =
-        settings.season === 'winter'
-          ? this.foliage.winterShrubGeometries[variant - 2]
-          : this.foliage.treeGeometries[variant]
-      if (!brush.length || !geometry) continue
-      const mesh = instances(geometry, this.foliage.treeMaterial, brush.length)
-      for (const [index, shrub] of brush.entries()) {
-        mesh.setMatrixAt(index, place(shrub))
-        mesh.setColorAt(index, tint(shrub))
+    const placeShrub = (shrub: OpenShrub) => {
+      const matrix = place(shrub)
+      if (!shrub.length) return matrix
+      pose.scale.x *= shrub.length / shrub.width
+      pose.updateMatrix()
+      return pose.matrix
+    }
+    const shrubGeometry =
+      settings.season === 'winter'
+        ? this.foliage.winterShrubGeometries[0]
+        : this.foliage.treeGeometries[2]
+    if (shrubs.length && shrubGeometry) {
+      const brush = instances(shrubGeometry, this.foliage.treeMaterial, shrubs.length)
+      const shifts = new Float32Array(shrubs.length * 2)
+      const [shiftX = 0, shiftY = 0] = atlasShift(3)
+      const [baseX = 0, baseY = 0] = atlasShift(2)
+      for (const [index, shrub] of shrubs.entries()) {
+        brush.setMatrixAt(index, placeShrub(shrub))
+        brush.setColorAt(index, tint(shrub))
+        if (shrub.variant === 3) shifts.set([shiftX - baseX, shiftY - baseY], index * 2)
       }
-      mesh.computeBoundingSphere()
-      grove.group.add(mesh)
+      brush.geometry = shrubGeometry.clone()
+      brush.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
+      brush.computeBoundingSphere()
+      grove.brush = brush
+      grove.group.add(brush)
     }
     if (!trees.length || !cardGeometry) return grove
     const cards = instances(cardGeometry, this.foliage.treeMaterial, trees.length)

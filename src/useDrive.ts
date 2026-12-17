@@ -5,6 +5,7 @@ import { assistanceLabels } from './game/controls'
 import { adjustCruiseSpeed } from './game/cruise'
 import { type DriveState, RoadEngine } from './game/engine'
 import { reachableSpeed } from './game/engines'
+import { savingData } from './game/garage-prefetch'
 import type { GarageJob } from './game/garage-session'
 import { nextJourney } from './game/journeys'
 import { landmarkNames } from './game/landmarks'
@@ -16,6 +17,30 @@ import { supercarModelName } from './game/supercars'
 import { vehicleNames } from './game/vehicles'
 import { defaults, type Settings, vehicles } from './game/world'
 import { TelemetryStore } from './telemetry'
+
+const offlineFill = { delay: 20000, patience: 30000 }
+
+function ask(worker: ServiceWorker, message: object) {
+  return new Promise<unknown>((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => resolve(false), offlineFill.patience)
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer)
+      channel.port1.close()
+      resolve(event.data)
+    }
+    worker.postMessage(message, [channel.port2])
+  })
+}
+
+async function keepLoaded(worker: ServiceWorker) {
+  const loaded = performance
+    .getEntriesByType('resource')
+    .map((entry) => new URL(entry.name))
+    .filter((url) => url.origin === location.origin)
+    .map((url) => url.pathname)
+  return (await ask(worker, { keep: [...new Set(loaded)] })) === true
+}
 
 const initial: DriveState = {
   speed: 0,
@@ -348,27 +373,32 @@ export function useDrive() {
   }, [announce, telemetry.set])
   useEffect(() => {
     if (!ready) return
+    let filling: ReturnType<typeof setTimeout> | undefined
     const prefetch = () => engine.current?.openPrefetch()
+    const settle = async (worker: ServiceWorker | null) => {
+      if (worker && (await keepLoaded(worker))) setOffline(true)
+      prefetch()
+      if (worker && !savingData())
+        filling = setTimeout(() => void ask(worker, { fill: true }), offlineFill.delay)
+    }
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       void navigator.serviceWorker
         .register('/sw.js')
         .then(async (registration) => {
           await navigator.serviceWorker.ready
           const worker = registration.installing ?? registration.waiting
-          if (!worker) {
-            setOffline(true)
-            prefetch()
-          } else
-            worker.addEventListener('statechange', () => {
-              if (worker.state === 'activated') setOffline(true)
-              if (worker.state === 'activated' || worker.state === 'redundant') prefetch()
-            })
+          if (!worker) return settle(registration.active)
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'activated') void settle(worker)
+            if (worker.state === 'redundant') prefetch()
+          })
         })
         .catch(() => {
           prefetch()
           announce('Offline download unavailable. You can still drive online.')
         })
     } else prefetch()
+    return () => clearTimeout(filling)
   }, [announce, ready])
   useEffect(() => {
     engine.current?.setControlsBlocked(panel || help)

@@ -1,13 +1,18 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { asphaltTexture } from './asphalt'
+import { Birds } from './birds'
 import { type Boulder, Boulders, planBoulders, planFlora } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
+import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type Trunk, trunkRadius } from './collision'
+import { farmClearing } from './farmsteads'
+import { roadsideClutter } from './fences'
 import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { garageClearing, prepareGarages } from './garages'
 import {
+  grassBloom,
   grassDead,
   grassFragmentColor,
   grassFragmentHead,
@@ -41,10 +46,11 @@ import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
 import { originAlong, originSteps } from './origin'
 import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
+import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
-import { RoadSurface } from './road-surface'
+import { creepLook, RoadSurface } from './road-surface'
 import {
   chevrons,
   chevronTexture,
@@ -256,6 +262,8 @@ export class Terrain {
   wallAt: () => number = () => Number.NEGATIVE_INFINITY
   windTime = { value: 0 }
   grassDead = { value: new THREE.Color() }
+  grassBloom = { value: 1 }
+  birds: Birds | null = null
   roadWetness: { value: number }
   roadSurface: RoadSurface
   constructor(
@@ -265,6 +273,7 @@ export class Terrain {
     public software: boolean,
     limited = false,
   ) {
+    shadeClouds()
     this.groundTexture = groundTexture()
     const view = viewLayouts(quality, software)
     this.fogFloor = view.fog
@@ -323,6 +332,7 @@ export class Terrain {
     scene.add(this.scenery.group)
     this.bladeTexture = grassTexture()
     this.grassDead.value.set(grassDead(world.settings.season))
+    this.grassBloom.value = grassBloom[world.settings.season]
     this.bladeMaterial = new THREE.MeshStandardMaterial({
       map: this.bladeTexture,
       alphaTest: 0.4,
@@ -336,6 +346,7 @@ export class Terrain {
       shader.uniforms.groveWind = this.foliage.wind
       shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
       shader.uniforms.grassDead = this.grassDead
+      shader.uniforms.grassBloom = this.grassBloom
       shader.uniforms.fieldDryGrass = this.grassMaterial.fieldUniforms.fieldDryGrass
       shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
       shader.uniforms.fieldMeadowShade = this.grassMaterial.fieldUniforms.fieldMeadowShade
@@ -435,6 +446,8 @@ export class Terrain {
         terrainColors(world.settings),
       )
       scene.add(this.meadow.mesh)
+      this.birds = new Birds(world, quality === 'low')
+      scene.add(this.birds.mesh)
     }
   }
   openAt = (x: number, s: number) => openSurface(this.world, x, s)
@@ -479,6 +492,7 @@ export class Terrain {
         depth: this.foliage.shadowMaterial,
       })),
       ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
+      ...(this.birds ? [{ material: this.birds.material, instanced: true, tinted: true }] : []),
     ]
   }
   addMesh(group: THREE.Group, g: THREE.BufferGeometry, material: THREE.Material) {
@@ -524,6 +538,7 @@ export class Terrain {
     group.anchorAlong(start)
     const rng = random(Math.imul(id, 967) + settings.seed * 137)
     const { base, light } = terrainColors(settings)
+    this.roadSurface.uniforms.roadVerge.value.copy(base)
     const color = new THREE.Color()
     const ground = this.addMesh(
       group,
@@ -593,7 +608,17 @@ export class Terrain {
     const line = utilityLine(this.world, start, groundLayout.tileLength)
     for (const pole of line.poles)
       trunks.push({ x: pole.x, s: pole.s, top: pole.y + utilityLayout.height, radius: 0.16 })
-    const poles = this.addBatch(group, line.frames, this.furnitureMaterial)
+    const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
+    const clutter = roadsideClutter(this.world, start, groundLayout.tileLength, (x, s) =>
+      waterfallClearing(falls, x, s),
+    )
+    for (const foot of clutter.feet) trunks.push({ ...foot, radius: 0.07 })
+    const steads = homesteads(this.world, start, groundLayout.tileLength)
+    trunks.push(...steads.solids)
+    const furniture = [...line.frames]
+    if (clutter.geometry) furniture.push(clutter.geometry)
+    if (steads.geometry) furniture.push(steads.geometry)
+    const poles = this.addBatch(group, furniture, this.furnitureMaterial)
     if (poles) poles.castShadow = true
     this.addBatch(group, line.wires, this.wireMaterial)
     const softs: Soft[] = []
@@ -634,7 +659,6 @@ export class Terrain {
         })
     this.softs.set(id, softs)
     this.addBatch(group, signs.panels, this.chevronMaterial)
-    const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
     for (const fall of falls) {
       if (fall.s < start || fall.s >= start + groundLayout.tileLength) continue
       const water = this.addMesh(
@@ -666,7 +690,8 @@ export class Terrain {
       ).filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
-          !garageClearing(this.world, boulder.x, boulder.s),
+          !garageClearing(this.world, boulder.x, boulder.s) &&
+          !farmClearing(this.world, boulder.x, boulder.s),
       )
       const standing = (solid: Boulder) => ({
         rise: solid.rise,
@@ -687,6 +712,7 @@ export class Terrain {
         (plant) =>
           !waterfallClearing(falls, plant.x, plant.s) &&
           !garageClearing(this.world, plant.x, plant.s) &&
+          !farmClearing(this.world, plant.x, plant.s) &&
           !scattered.some(
             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
           ),
@@ -706,7 +732,9 @@ export class Terrain {
       groundLayout.tileLength,
     ).filter(
       (tree) =>
-        !waterfallClearing(falls, tree.x, tree.s) && !garageClearing(this.world, tree.x, tree.s),
+        !waterfallClearing(falls, tree.x, tree.s) &&
+        !garageClearing(this.world, tree.x, tree.s) &&
+        !farmClearing(this.world, tree.x, tree.s),
     )
     if (profile.palms && (settings.season !== 'winter' || settings.landscape === 'jungle')) {
       const palmCount = low ? Math.round(profile.palms / 2) : profile.palms
@@ -796,7 +824,7 @@ export class Terrain {
           : (rng() > 0.5 ? 1 : -1) * (8 + rng() ** 1.6 * 350)
         if (Math.abs(d) < (shrub ? 7 : 12) + widening) continue
         const x = this.world.road(s).x + d
-        if (garageClearing(this.world, x, s)) continue
+        if (garageClearing(this.world, x, s) || farmClearing(this.world, x, s)) continue
         const elevation = roadsidePlantHeight(this.world, x, s)
         if (elevation === null) continue
         const h = shrub ? 2 + rng() * 4 : variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4
@@ -854,7 +882,11 @@ export class Terrain {
       : this.quality === 'low'
         ? Math.min(2800, profile.grass)
         : profile.grass
-    const grass = instances(this.blade, this.bladeMaterial, count)
+    const creep =
+      this.software || this.quality === 'low'
+        ? 0
+        : Math.round(count * creepLook.share[settings.roadWear])
+    const grass = instances(this.blade, this.bladeMaterial, count + creep)
     const canopy = this.shadeMaterial
       ? new CanopyIndex([...shades, ...overhead.flatMap((tree) => [tree.x, tree.s, tree.width])])
       : null
@@ -899,6 +931,28 @@ export class Terrain {
       if (canopy) color.multiplyScalar(tuftLight(canopy.cover(x, s)))
       grass.setColorAt(placedGrass++, color)
     }
+    for (let i = 0; i < creep; i++) {
+      const s = start + rng() * groundLayout.tileLength
+      const side = rng() > 0.5 ? 1 : -1
+      const x =
+        this.world.road(s).x +
+        side *
+          (halfWidth - creepLook.tuftInset + rng() * (creepLook.tuftInset + roadLayout.shoulder))
+      if (garageClearing(this.world, x, s)) continue
+      const [least, most] = creepLook.scale
+      const [low, high] = creepLook.height
+      const spread = least + rng() * (most - least)
+      matrix.position.set(x, this.world.surface(x, s).height, start - s)
+      matrix.rotation.set(0, rng() * 6.28, 0)
+      matrix.scale.set(spread, (low + rng() * (high - low)) * vergeHeight(0), spread)
+      matrix.updateMatrix()
+      grass.setMatrixAt(placedGrass, matrix.matrix)
+      color
+        .copy(base)
+        .lerp(light, rng() * 0.5)
+        .multiplyScalar(0.8 + rng() * 0.15)
+      grass.setColorAt(placedGrass++, color)
+    }
     grass.count = placedGrass
     grass.geometry = this.blade
     grass.computeBoundingSphere()
@@ -911,6 +965,8 @@ export class Terrain {
   }
   update(s: number, time: number, cameraS: number, x = this.world.road(s).x) {
     this.windTime.value = time
+    driftClouds(time, originSteps.value)
+    this.birds?.update(time, cameraS)
     const breeze = this.foliage.wind.value
     const weather = this.world.settings.weather
     const strength =
@@ -1077,6 +1133,7 @@ export class Terrain {
     this.glowMaterial.color.setScalar(dark ? 3.2 : 1.1)
     this.reflectorMaterial.emissiveIntensity = dark ? 1.8 : 0.25
     this.fallShade.value = dark ? waterfallLayout.nightShade : 1
+    this.birds?.setDaylight(!dark)
   }
   prime(s: number, budget: number, x = this.world.road(s).x) {
     const current = Math.floor(s / groundLayout.tileLength)
@@ -1262,6 +1319,7 @@ export class Terrain {
       }
     }
     this.scenery.quality = quality
+    this.birds?.setDetail(quality === 'low')
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
     const view = viewLayouts(quality, this.software)
     this.open.field.layout = view.open
@@ -1284,6 +1342,8 @@ export class Terrain {
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
     this.grassDead.value.set(grassDead(settings.season))
+    this.grassBloom.value = grassBloom[settings.season]
+    this.birds?.reset()
     if (this.meadow) {
       this.meadow.palette = terrainColors(settings)
       this.meadow.reset()
@@ -1295,6 +1355,7 @@ export class Terrain {
       this.scene.remove(this.meadow.mesh)
       this.meadow.dispose()
     }
+    this.birds?.dispose()
     for (const material of this.materials) material.dispose()
     this.glowMaterial.dispose()
     this.shadeMaterial?.alphaMap?.dispose()

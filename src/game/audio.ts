@@ -1,5 +1,7 @@
 import type { ObstacleMaterial } from './collision'
+import { type Caller, type Flyer, LifeSounds, type Listener } from './life-sound'
 import type { CarPhysics, Input } from './physics'
+import { roadCoordinates } from './road'
 import {
   boostVoice,
   type CryVoice,
@@ -26,13 +28,17 @@ import {
   ambienceLevels,
   echoDelay,
   freshAmbience,
+  freshReflection,
   freshSurroundings,
   impulseResponse,
+  reflection,
+  reflectionLayout,
   type Space,
   spaceMix,
   spaces,
   surveySurroundings,
 } from './soundscape'
+import { type TrafficVoice, TrafficVoices } from './traffic-sound'
 import { clamp, type Settings, type Vehicle } from './world'
 
 export const masterBus = {
@@ -46,6 +52,8 @@ export const masterBus = {
   faint: 0.02,
   fallback: 1024,
 }
+
+export const reflectionMix = { send: 0.6, ease: 0.05 }
 
 export interface Passer {
   ahead: number
@@ -71,6 +79,14 @@ interface Horn {
   echoDelay: DelayNode
 }
 
+interface Reflector {
+  input: GainNode
+  delay: DelayNode
+  tone: BiquadFilterNode
+  gain: GainNode
+  pan: StereoPannerNode
+}
+
 interface Rig {
   context: BaseAudioContext
   master: GainNode
@@ -83,9 +99,11 @@ interface Rig {
   bay: GainNode
   turbo: GainNode
   body: GainNode
+  boom: GainNode
   noise: AudioBuffer
   boost: Boost
   horn: Horn
+  reflect: Reflector
 }
 
 function ceilingCurve() {
@@ -112,6 +130,7 @@ export class DriveAudio {
   private targets: AudioParam[] = []
   private synth?: SoundSynth
   private around = freshSurroundings()
+  private bounce = freshReflection()
   private ambience = freshAmbience()
   private spaceLevels: Record<Space, number> = { open: 0.6, cut: 0, forest: 0 }
   private surveyed = Number.POSITIVE_INFINITY
@@ -201,8 +220,10 @@ export class DriveAudio {
       bay: level(0, mix),
       turbo: level(0, mix),
       body: level(0, mix),
+      boom: level(0, mix),
       boost: this.createBoost(context, noise, outside),
       horn: this.createHorn(context, outside, echo),
+      reflect: this.createReflector(context, outside),
     }
     this.rig = rig
     this.ready = this.attach(rig)
@@ -254,14 +275,38 @@ export class DriveAudio {
     const at = channelIndex
     pair(at.exhaustLeft, at.exhaustRight, rig.exhaust)
     rig.exhaust.connect(send(1.4))
-    pair(at.tyresLeft, at.tyresRight, rig.outside, send(0.5))
-    pair(at.windLeft, at.windRight, rig.outside)
+    rig.exhaust.connect(rig.reflect.input)
+    pair(at.tyresLeft, at.tyresRight, rig.outside, send(0.5), rig.reflect.input)
+    pair(at.windLeft, at.windRight, rig.outside, rig.reflect.input)
     pair(at.ambienceLeft, at.ambienceRight, rig.outside)
     splitter.connect(rig.outside, at.debris)
+    splitter.connect(rig.reflect.input, at.debris)
     splitter.connect(send(0.6), at.debris)
     splitter.connect(rig.bay, at.bay)
     splitter.connect(rig.turbo, at.turbo)
     splitter.connect(rig.body, at.cabin)
+    splitter.connect(rig.boom, at.boom)
+  }
+
+  private passers?: TrafficVoices
+  traffic(voices: readonly TrafficVoice[]) {
+    const { rig } = this
+    if (!rig || (!this.passers && !voices.length)) return
+    this.passers ??= new TrafficVoices(rig.context, rig.noise, rig.outside, rig.echo, 2)
+    this.passers.update(voices)
+  }
+
+  private calls?: LifeSounds
+  wildlife(
+    listener: Listener,
+    quiet: boolean,
+    callers: readonly Caller[],
+    flyers: readonly Flyer[],
+  ) {
+    const { rig } = this
+    if (!rig || (!this.calls && quiet)) return
+    this.calls ??= new LifeSounds(rig.context, rig.noise, rig.outside, rig.echo)
+    this.calls.update(listener, this.ambience, this.around.forest, callers, flyers, quiet)
   }
 
   backfire(strength: number) {
@@ -472,6 +517,20 @@ export class DriveAudio {
       }
       rig.horn.echoDelay.delayTime.setTargetAtTime(echoDelay(this.around), t, 0.5)
     }
+    const place = roadCoordinates(car.world, car.x, car.s)
+    const bounce = reflection(
+      this.around,
+      place.distance,
+      car.world.roadway.railOffset,
+      Math.cos(car.yaw - place.road.yaw),
+      this.bounce,
+    )
+    const { reflect } = rig
+    const ease = reflectionMix.ease
+    reflect.delay.delayTime.setTargetAtTime(bounce.delay, t, ease)
+    reflect.gain.gain.setTargetAtTime(paused ? 0 : bounce.level * reflectionMix.send, t, ease)
+    reflect.pan.pan.setTargetAtTime(bounce.pan, t, ease)
+    reflect.tone.frequency.setTargetAtTime(bounce.bright, t, ease)
     const values = this.frame.update(car, input, settings, this.ambience, dt)
     values[paramIndex.fallsPan] = this.around.fallsPan
     if (this.synth) this.synth.params.set(values)
@@ -492,6 +551,7 @@ export class DriveAudio {
     rig.bay.gain.setTargetAtTime(heard.bay * mixLevels.engine * mixLevels.intake * 2, t, 0.2)
     rig.turbo.gain.setTargetAtTime(heard.turbo * mixLevels.turbo * 11, t, 0.2)
     rig.body.gain.setTargetAtTime(heard.cabin * mixLevels.drumming, t, 0.2)
+    rig.boom.gain.setTargetAtTime(heard.boom * mixLevels.boom, t, 0.2)
     rig.outside.gain.setTargetAtTime(heard.outside, t, 0.2)
     rig.cabin.frequency.setTargetAtTime(heard.muffle, t, 0.3)
 
@@ -598,6 +658,21 @@ export class DriveAudio {
           list.push(voice)
         }
     return { gain: direct.gain, voices, echoVoices, echoGain: returned.gain, echoDelay }
+  }
+
+  private createReflector(context: BaseAudioContext, output: AudioNode): Reflector {
+    const input = context.createGain()
+    const delay = context.createDelay(reflectionLayout.longest * 1.25)
+    delay.delayTime.value = reflectionLayout.longest
+    const tone = context.createBiquadFilter()
+    tone.type = 'lowpass'
+    tone.frequency.value = 4000
+    tone.Q.value = 0.5
+    const gain = context.createGain()
+    gain.gain.value = 0
+    const pan = context.createStereoPanner()
+    input.connect(delay).connect(tone).connect(gain).connect(pan).connect(output)
+    return { input, delay, tone, gain, pan }
   }
 
   private createBoost(context: BaseAudioContext, noise: AudioBuffer, output: AudioNode): Boost {

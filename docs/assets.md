@@ -130,3 +130,14 @@ height and bulge a little, split by ragged cracks that break off in places
 instead of closing into a mesh, with a soft occlusion halo darkening the stone
 around every crack so the 3.6 metre tile reads as broken rock rather than
 smooth strata.
+
+Asphalt also has a 256 pixel surface map, `asphalt-orm.webp`, at quality 70 and
+tiled over the same 1.2 m as the albedo. Red holds the cavities between the
+aggregate and green the exposed stone tops; blue is left empty, because a
+binder film field tiled into large pale blotches under a low sun. The road
+shader turns green into roughness (binder 1.0, stone tops 0.82) and darkens the
+cavities by up to 12%, so the grain reads up close while the lane keeps one
+even matte tone. Wear is drawn by the shader instead: two continuous wheel
+path bands per lane 5% lighter and 20% smoother, a faint darker centre stripe,
+thin dark crack seal lines, and rare rectangular repair patches (5% of 23 m
+cells per lane on worn roads, 17% on broken ones, none on fresh roads).

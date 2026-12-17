@@ -1,20 +1,16 @@
 declare const __CACHE_NAME__: string
-declare const __ASSET_URLS__: string[]
+declare const __SHELL_URLS__: string[]
+declare const __WORLD_URLS__: string[]
 declare const __LAZY_URLS__: string[]
 
-const lazy = new Set(__LAZY_URLS__)
+const known = new Set([...__SHELL_URLS__, ...__WORLD_URLS__, ...__LAZY_URLS__])
 
 const worker = self as unknown as ServiceWorkerGlobalScope
 worker.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(__CACHE_NAME__)
-      .then(async (cache) => {
-        const assets = __ASSET_URLS__
-        const batch = 8
-        for (let i = 0; i < assets.length; i += batch)
-          await cache.addAll(assets.slice(i, i + batch))
-      })
+      .then((cache) => cache.addAll(__SHELL_URLS__))
       .then(() => worker.skipWaiting()),
   )
 })
@@ -32,24 +28,44 @@ worker.addEventListener('activate', (event) => {
       .then(() => worker.clients.claim()),
   )
 })
+async function keep(cache: Cache, path: string) {
+  if (await cache.match(path)) return true
+  const response = await fetch(path)
+  if (response.ok && known.has(path)) await cache.put(path, response)
+  return response.ok
+}
+async function fill() {
+  const cache = await caches.open(__CACHE_NAME__)
+  for (const path of __WORLD_URLS__) await keep(cache, path)
+  return true
+}
+function pathOf(wanted: unknown) {
+  if (typeof wanted !== 'string') return null
+  const path = new URL(wanted, worker.location.origin)
+  return path.origin === worker.location.origin ? path.pathname : null
+}
 worker.addEventListener('message', (event) => {
   const reply = event.ports[0]
+  if (!reply) return
   const wanted: unknown = event.data?.keep
-  if (!reply || typeof wanted !== 'string') return
-  const path = new URL(wanted, worker.location.origin)
-  if (path.origin !== worker.location.origin) return reply.postMessage(false)
+  const answer = async () => {
+    if (event.data?.fill === true) return fill()
+    const cache = await caches.open(__CACHE_NAME__)
+    if (Array.isArray(wanted)) {
+      const paths = wanted.flatMap((item) => {
+        const path = pathOf(item)
+        return path !== null && known.has(path) ? [path] : []
+      })
+      return (await Promise.all(paths.map((path) => keep(cache, path)))).every(Boolean)
+    }
+    const path = pathOf(wanted)
+    return path === null ? false : keep(cache, path)
+  }
+  if (event.data?.fill !== true && typeof wanted !== 'string' && !Array.isArray(wanted)) return
   event.waitUntil(
-    (async () => {
-      try {
-        const cache = await caches.open(__CACHE_NAME__)
-        if (await cache.match(path.pathname)) return reply.postMessage(true)
-        const response = await fetch(path.pathname)
-        if (response.ok && lazy.has(path.pathname)) await cache.put(path.pathname, response)
-        reply.postMessage(response.ok)
-      } catch {
-        reply.postMessage(false)
-      }
-    })(),
+    answer()
+      .catch(() => false)
+      .then((value) => reply.postMessage(value)),
   )
 })
 worker.addEventListener('fetch', (event) => {
@@ -62,7 +78,7 @@ worker.addEventListener('fetch', (event) => {
       if (cached) return cached
       try {
         const response = await fetch(request)
-        if (cache && response.ok && lazy.has(new URL(request.url).pathname))
+        if (cache && response.ok && known.has(new URL(request.url).pathname))
           await cache.put(request, response.clone()).catch(() => {})
         return response
       } catch {

@@ -2,6 +2,8 @@ import { cycleStage, type DayPhase } from './atmosphere'
 import { Noise } from './dsp'
 import { smoothStep } from './field'
 import { iced, landscapeProfiles } from './landscapes'
+import { guardrailAt } from './road'
+import { soundSpeed } from './sound-design'
 import { waterfallsNear } from './waterfalls'
 import { woodlandCoverage } from './woodland'
 import { clamp, type Settings, shoreHeight, type World } from './world'
@@ -15,6 +17,8 @@ export interface Surroundings {
   water: number
   falls: number
   fallsPan: number
+  railLeft: number
+  railRight: number
 }
 
 export const surveyLayout = {
@@ -39,6 +43,8 @@ export function freshSurroundings(): Surroundings {
     water: 0,
     falls: 0,
     fallsPan: 0,
+    railLeft: 0,
+    railRight: 0,
   }
 }
 
@@ -68,6 +74,8 @@ export function surveySurroundings(
       break
     }
   }
+  out.railLeft = guardrailAt(world, s, -1) ? 1 : 0
+  out.railRight = guardrailAt(world, s, 1) ? 1 : 0
   out.enclosure = clamp(
     0.65 * Math.max(out.left, out.right) + 0.6 * Math.min(out.left, out.right),
     0,
@@ -96,12 +104,18 @@ export function surveySurroundings(
   return out
 }
 
-const phases: Record<DayPhase, { birds: number; insects: number }> = {
-  dawn: { birds: 1, insects: 0.15 },
-  day: { birds: 0.6, insects: 0 },
-  sunset: { birds: 0.5, insects: 0.4 },
-  dusk: { birds: 0.12, insects: 1 },
-  night: { birds: 0, insects: 0.7 },
+const phases: Record<DayPhase, { birds: number; insects: number; owls: number; herds: number }> = {
+  dawn: { birds: 1, insects: 0.15, owls: 0.25, herds: 0.9 },
+  day: { birds: 0.6, insects: 0, owls: 0, herds: 1 },
+  sunset: { birds: 0.5, insects: 0.4, owls: 0, herds: 0.8 },
+  dusk: { birds: 0.12, insects: 1, owls: 0.55, herds: 0.5 },
+  night: { birds: 0, insects: 0.7, owls: 1, herds: 0.25 },
+}
+
+export const insectWarmth: Record<Settings['season'], number> = {
+  summer: 1.15,
+  autumn: 0.45,
+  winter: 0,
 }
 
 export function wildlifeHours(daylight: Settings['daylight'], clock: number) {
@@ -109,9 +123,12 @@ export function wildlifeHours(daylight: Settings['daylight'], clock: number) {
   const stage = cycleStage(clock)
   const from = phases[stage.from]
   const to = phases[stage.to]
+  const blend = (key: keyof typeof from) => from[key] + (to[key] - from[key]) * stage.blend
   return {
-    birds: from.birds + (to.birds - from.birds) * stage.blend,
-    insects: from.insects + (to.insects - from.insects) * stage.blend,
+    birds: blend('birds'),
+    insects: blend('insects'),
+    owls: blend('owls'),
+    herds: blend('herds'),
   }
 }
 
@@ -132,6 +149,8 @@ export interface Ambience {
   water: number
   surf: number
   falls: number
+  owls: number
+  herds: number
 }
 
 export function ambienceLevels(
@@ -149,7 +168,7 @@ export function ambienceLevels(
   const hot = profile.sound.climate === 'hot'
   const lush = profile.sound.climate === 'lush'
   out.birds = hours.birds * calm * green * (winter ? 0.35 : 1) * (hot ? 0.4 : 1)
-  out.insects = winter ? 0 : hours.insects * calm * (hot ? 0.6 : lush ? 1.3 : 1)
+  out.insects = hours.insects * calm * insectWarmth[settings.season] * (hot ? 0.6 : lush ? 1.3 : 1)
   out.cicadas =
     winter || !(hot || lush) ? 0 : dry * clamp(hours.birds * 1.4 - hours.insects, 0, 1) * 0.8
   out.breeze = breezes[settings.weather] * (1 - 0.5 * around.enclosure)
@@ -159,11 +178,24 @@ export function ambienceLevels(
   out.water = sea ? around.water * 0.35 * frozen : around.water * frozen
   out.surf = sea ? around.water * frozen : 0
   out.falls = around.falls * frozen
+  out.owls = hours.owls * calm * clamp(0.35 + around.forest, 0, 1) * (hot ? 0.5 : 1)
+  out.herds = hours.herds * (settings.weather === 'storm' ? 0.2 : calm > 0.5 ? 1 : 0.6)
   return out
 }
 
 export function freshAmbience(): Ambience {
-  return { birds: 0, insects: 0, cicadas: 0, breeze: 0, leaves: 0, water: 0, surf: 0, falls: 0 }
+  return {
+    birds: 0,
+    insects: 0,
+    cicadas: 0,
+    breeze: 0,
+    leaves: 0,
+    water: 0,
+    surf: 0,
+    falls: 0,
+    owls: 0,
+    herds: 0,
+  }
 }
 
 export type Space = 'open' | 'cut' | 'forest'
@@ -268,6 +300,59 @@ export function spaceMix(around: Surroundings, out: Record<Space, number>) {
   out.cut = around.enclosure
   out.forest = around.forest * (1 - 0.6 * around.enclosure)
   out.open = clamp(1 - out.cut - out.forest, 0.2, 1) * 0.6
+  return out
+}
+
+export const reflectionLayout = {
+  rail: { level: 0.7, bright: 7000 },
+  cliff: { level: 0.55, bright: 4200 },
+  trees: { level: 0.3, bright: 2200, gap: 7 },
+  reach: 6,
+  least: 0.6,
+  shortest: 0.002,
+  longest: 0.08,
+  spread: 0.6,
+} as const
+
+export interface Reflection {
+  delay: number
+  level: number
+  pan: number
+  bright: number
+}
+
+export function freshReflection(): Reflection {
+  return { delay: reflectionLayout.longest, level: 0, pan: 0, bright: 4000 }
+}
+
+export function reflection(
+  around: Surroundings,
+  offset: number,
+  railOffset: number,
+  facing: number,
+  out: Reflection,
+) {
+  const { rail, cliff, trees, reach, least, shortest, longest, spread } = reflectionLayout
+  out.level = 0
+  const consider = (side: number, gap: number, level: number, bright: number) => {
+    const distance = Math.max(least, gap)
+    const strength = level / (1 + (distance / reach) ** 2)
+    if (strength <= out.level) return
+    out.level = strength
+    out.delay = clamp((2 * distance) / soundSpeed, shortest, longest)
+    out.pan = side * Math.sign(facing || 1) * spread
+    out.bright = bright
+  }
+  for (const side of [-1, 1]) {
+    const across = railOffset - side * offset
+    if ((side < 0 ? around.railLeft : around.railRight) > 0)
+      consider(side, across, rail.level, rail.bright)
+    const face = side < 0 ? around.left : around.right
+    if (face > 0.2)
+      consider(side, surveyLayout.near - side * offset, cliff.level * face, cliff.bright)
+    if (around.forest > 0)
+      consider(side, trees.gap - side * offset, trees.level * around.forest, trees.bright)
+  }
   return out
 }
 

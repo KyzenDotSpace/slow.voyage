@@ -229,3 +229,36 @@ test('beams thicken in fog and rain', () => {
   expect(beamHaze(0.0032, true, true)).toBeGreaterThan(clear)
   expect(beamHaze(0.008, true, true)).toBeLessThanOrEqual(1)
 })
+
+test('a rail strike throws short lived white hot sparks', () => {
+  const effects = new RoadEffects({ value: null })
+  effects.setLevel('ultra')
+  effects.setScene({ ...defaults }, false)
+  const car = {
+    x: 0,
+    s: 0,
+    y: 0,
+    speed: 25,
+    lateralSpeed: 0,
+    yaw: 0,
+    wading: 0,
+    hits: 1,
+    hitMaterial: 'rail',
+    hitStrength: 1,
+    scrape: 0,
+    suspension: { wheels: [] },
+  }
+  effects.update(car as unknown as CarPhysics, {} as World, true, 1, 1 / 60)
+  const data = (effects.particles as unknown as { data: Float32Array }).data
+  let sparks = 0
+  for (let at = 0; at < data.length; at += 16) {
+    if ((data[at + 3] ?? 0) < 0) continue
+    expect(Math.floor(data[at + 14] ?? 0)).toBe(particleKind.spark)
+    expect(data[at + 7]).toBeGreaterThanOrEqual(effectsLayout.sparkLife[0])
+    expect(data[at + 7]).toBeLessThanOrEqual(effectsLayout.sparkLife[1])
+    expect(data[at + 8]).toBeGreaterThan(12)
+    sparks++
+  }
+  expect(sparks).toBeGreaterThan(40)
+  effects.dispose()
+})

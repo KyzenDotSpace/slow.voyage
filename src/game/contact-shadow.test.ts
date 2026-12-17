@@ -1,7 +1,25 @@
 import { expect, test } from 'bun:test'
-import { Matrix4, Object3D, Vector3 } from 'three'
+import {
+  BoxGeometry,
+  type DataTexture,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  Vector3,
+} from 'three'
 import { footprints } from './collision'
-import { contactPatch, contactShade, layShade, restingShade } from './contact-shadow'
+import {
+  contactPatch,
+  contactShade,
+  contactShadow,
+  layShade,
+  restingShade,
+  shapeUnderside,
+  tyrePatch,
+  undersideGrid,
+} from './contact-shadow'
 import { neutralInput } from './controls'
 import { CarPhysics } from './physics'
 import { defaults, type Settings, World } from './world'
@@ -139,4 +157,75 @@ test('shades and contact patches are stored relative to an anchor near them', ()
   contactPatch(flat, { x: 1, s: far, y: 1, yaw: 0.3 }, footprints.touring, positions)
   for (let vertex = 0; vertex < vertices; vertex++)
     expect(Math.abs(positions[vertex * 3 + 2] ?? Number.NaN)).toBeLessThan(5)
+})
+
+function bodyOnWheels() {
+  const footprint = footprints.touring
+  const group = new Group()
+  group.position.set(40, 3, -900)
+  group.rotation.set(0.1, 1.3, -0.05)
+  const exterior = new Group()
+  group.add(exterior)
+  const length = footprint.front + footprint.rear
+  const body = new Mesh(new BoxGeometry(1.6, 0.9, length * 0.92), new MeshBasicMaterial())
+  body.position.set(0, 0.6, -(footprint.front - footprint.rear) / 2)
+  exterior.add(body)
+  const wheel = new Mesh(new BoxGeometry(0.3, 0.64, 0.64), new MeshBasicMaterial())
+  wheel.position.set(1.4, 0.32, -1)
+  const pivot = new Group()
+  pivot.add(wheel)
+  exterior.add(pivot)
+  const hidden = new Mesh(new BoxGeometry(4, 0.05, 1), new MeshBasicMaterial())
+  hidden.visible = false
+  hidden.position.y = 0.05
+  exterior.add(hidden)
+  return { footprint, group, exterior, pivot }
+}
+
+function alphaAt(texture: DataTexture, across: number, along: number) {
+  const { width, height } = undersideGrid(footprints.touring)
+  const column = Math.min(width - 1, Math.floor(across * width))
+  const row = Math.min(height - 1, Math.floor(along * height))
+  return (texture.image.data as Uint8Array)[(row * width + column) * 4 + 3] ?? 0
+}
+
+test('the shadow under the car follows the body it was shaped from, not a fixed blob', () => {
+  const { footprint, group, exterior, pivot } = bodyOnWheels()
+  const map = contactShadow().material.map as DataTexture
+  const blob = alphaAt(map, 0.5, 0.5)
+  expect(shapeUnderside(map, group, exterior, new Set([pivot]), footprint)).toBe(true)
+  const centre = alphaAt(map, 0.5, 0.5)
+  const sill = alphaAt(map, 0.12, 0.5)
+  const nose = alphaAt(map, 0.5, 0.98)
+  const tail = alphaAt(map, 0.5, 0.02)
+  const wide = alphaAt(map, 0.02, 0.5)
+  expect(centre).toBeGreaterThan(200)
+  expect(centre).not.toBe(blob)
+  expect(sill).toBeLessThan(centre)
+  expect(sill).toBeGreaterThan(40)
+  expect(nose).toBeLessThan(30)
+  expect(tail).toBeLessThan(30)
+  expect(wide).toBeLessThan(10)
+})
+
+test('a body riding high casts a fainter underside shade, and nothing falls back to the blob', () => {
+  const low = bodyOnWheels()
+  const high = bodyOnWheels()
+  for (const part of high.exterior.children) part.position.y += 0.35
+  const lowMap = contactShadow().material.map as DataTexture
+  const highMap = contactShadow().material.map as DataTexture
+  shapeUnderside(lowMap, low.group, low.exterior, new Set([low.pivot]), low.footprint)
+  shapeUnderside(highMap, high.group, high.exterior, new Set([high.pivot]), high.footprint)
+  expect(alphaAt(highMap, 0.5, 0.5)).toBeLessThan(alphaAt(lowMap, 0.5, 0.5) * 0.7)
+  const empty = contactShadow().material.map as DataTexture
+  const before = Array.from(empty.image.data as Uint8Array)
+  expect(shapeUnderside(empty, new Group(), new Group(), new Set(), low.footprint)).toBe(false)
+  expect(Array.from(empty.image.data as Uint8Array)).toEqual(before)
+})
+
+test('tyre contact patches are dark at the core and fall to nothing at the edge', () => {
+  expect(tyrePatch(0, 0)).toBeGreaterThan(0.95)
+  expect(tyrePatch(0.4, 0)).toBeGreaterThan(0.75)
+  expect(tyrePatch(1, 0)).toBe(0)
+  expect(tyrePatch(0, 1.3)).toBe(0)
 })

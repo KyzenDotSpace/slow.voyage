@@ -10,7 +10,7 @@ import { defaults, type Settings, type Vehicle, vehicles, World } from './world'
 
 class FlatWorld extends World {
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
   override surface(_x: number, _s: number) {
     return { height: 0, onRoad: true, sand: false, slopeX: 0, slopeS: 0 }

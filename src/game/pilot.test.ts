@@ -29,7 +29,7 @@ function race(settings: Settings, seconds: number, pilot = new Pilot(1)) {
 
 class Straight extends World {
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
 }
 
@@ -38,7 +38,7 @@ class Corner extends World {
     const arc = Math.max(0, Math.min(s, 360) - 300)
     const x = (0.01 * arc * arc) / 2 + (s > 360 ? 0.6 * (s - 360) : 0)
     const dx = 0.01 * arc
-    return { x, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1) }
+    return { x, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1), bank: 0 }
   }
 }
 
@@ -56,6 +56,7 @@ describe('pilot', () => {
         daylight: 'cycle',
         season: 'winter',
         weather,
+        traffic: 'off',
       }
       const world = new World(settings)
       const car = new CarPhysics(world)
@@ -73,7 +74,7 @@ describe('pilot', () => {
       }
       expect(car.hits).toBe(0)
       expect(departed).toBe(false)
-      expect(car.s).toBeGreaterThan(8290)
+      expect(car.s).toBeGreaterThan(8275)
       const drying = car.drivingGrip(true)
       expect(drying).toBeGreaterThan(wet)
       world.film.advance(settings, 600)
@@ -181,7 +182,7 @@ describe('pilot', () => {
   )
 
   test('takes a corner wide, clips the apex and runs out again', () => {
-    const car = new CarPhysics(new Corner({ ...defaults }))
+    const car = new CarPhysics(new Corner({ ...defaults, traffic: 'off' }))
     car.reset(200)
     car.speed = 30
     const pilot = new Pilot(1)
@@ -206,7 +207,7 @@ describe('pilot', () => {
     let entry = 0
     for (let i = 0; i < 12 / step; i++) {
       const input = pilot.drive(car, step)
-      if (car.s < 300) braked = Math.max(braked, input.brake)
+      if (car.s < 315) braked = Math.max(braked, input.brake)
       if (car.s < 330) entry = car.speed
       car.update(step, input, car.world.settings)
       offroad ||= car.offroad
@@ -217,7 +218,7 @@ describe('pilot', () => {
   })
 
   test('every driver picks a slightly different line, and one driver repeats it', () => {
-    const settings = { ...defaults }
+    const settings: Settings = { ...defaults, traffic: 'off' }
     const one = race(settings, 40, new Pilot(1))
     const again = race(settings, 40, new Pilot(1))
     const other = race(settings, 40, new Pilot(77))
@@ -229,7 +230,7 @@ describe('pilot', () => {
   })
 
   test('uses the width of the road through bends', () => {
-    const { offsets } = race({ ...defaults }, 60)
+    const { offsets } = race({ ...defaults, traffic: 'off' }, 60)
     const widest = Math.max(...offsets.map(Math.abs))
     expect(widest).toBeGreaterThan(defaults.roadWidth === 'normal' ? 2.4 : 1.5)
     expect(offsets.some((offset) => offset > 1.5)).toBe(true)

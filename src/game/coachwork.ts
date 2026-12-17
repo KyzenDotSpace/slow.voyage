@@ -367,7 +367,7 @@ export function dressVehicle(
               material instanceof THREE.MeshStandardMaterial &&
               material.name === 'tyre'
             )
-              rubber(material)
+              rubber(material, true)
             owned.add(material)
           }
         })

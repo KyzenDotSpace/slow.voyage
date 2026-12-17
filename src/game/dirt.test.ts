@@ -15,6 +15,7 @@ import {
   stillConditions,
   surveyGround,
   washDirt,
+  wornDirt,
 } from './dirt'
 import { type Landscape, landscapeIds, landscapeProfiles } from './landscapes'
 
@@ -467,4 +468,17 @@ describe('the dirt model never holds an invalid number', () => {
     stepDirt(state, conditions, 1 / 60)
     for (const layer of dirtLayers) expect(Number.isFinite(state[layer])).toBe(true)
   })
+})
+
+test('a car starts a journey lightly dusted, never showroom clean, and washes back to clean', () => {
+  const worn = wornDirt()
+  expect(worn.dust).toBeGreaterThanOrEqual(0.15)
+  expect(worn.dust).toBeLessThanOrEqual(0.25)
+  expect(worn.mud + worn.crust + worn.wet).toBe(0)
+  expect(dirtLevel(worn)).toBeGreaterThan(0.15)
+  expect(dirtLevel(worn)).toBeLessThan(0.3)
+  const tenMinutes = drive(wornDirt(), highway, 600)
+  expect(tenMinutes.dust).toBeGreaterThanOrEqual(worn.dust * 0.95)
+  expect(dirtLevel(washDirt(worn))).toBe(0)
+  expect(wornDirt()).not.toBe(wornDirt())
 })

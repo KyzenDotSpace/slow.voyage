@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { roadLayout, roadways } from './road'
-import { asphaltLook, markingLook, markingWear, RoadSurface, roadWearLook } from './road-surface'
+import {
+  asphaltLook,
+  creepLook,
+  markingLook,
+  markingWear,
+  RoadSurface,
+  roadWearLook,
+} from './road-surface'
 
 function compiled(material: THREE.MeshStandardMaterial) {
   const shader = {
@@ -17,7 +24,7 @@ function surface(software: boolean) {
   const flat = new THREE.Texture()
   return new RoadSurface(
     flat,
-    software ? null : { albedo: flat, normal: flat },
+    software ? null : { albedo: flat, normal: flat, orm: flat },
     { value: null },
     { value: 0 },
     software,
@@ -40,8 +47,22 @@ test('asphalt is dark, aged in sections and carries wheel tracks, oil, seals and
     'float roadCrumble',
     'float roadCells(vec2 p)',
     'float roadLine(float offset, float width)',
+    'uniform sampler2D roadOrmMap',
+    'float roadOrmRough',
+    'float roadPatch ',
+    'float roadJointTilt',
+    'roadCrackSeal = ',
   ])
     expect(source).toContain(part)
+  expect(compiled(road.material).uniforms.roadOrmMap?.value).toBeInstanceOf(THREE.Texture)
+  expect(source).not.toContain('roadOrm.b')
+  expect(asphaltLook.polish).toBeGreaterThan(0)
+  expect(asphaltLook.polish).toBeLessThan(0.08)
+  expect(asphaltLook.gloss).toBeLessThanOrEqual(0.25)
+  expect(asphaltLook.roughness.top).toBeLessThan(asphaltLook.roughness.binder)
+  expect(asphaltLook.roughness.top).toBeGreaterThan(0.7)
+  expect(asphaltLook.patch.worn).toBeLessThan(0.1)
+  expect(asphaltLook.patch.worn + asphaltLook.patch.broken).toBeLessThan(0.2)
   for (const roadway of Object.values(roadways)) {
     expect(asphaltLook.trackOffset).toBeLessThan(roadway.lane)
     expect(roadway.lane + asphaltLook.trackOffset).toBeLessThan(
@@ -59,6 +80,8 @@ test('software rendering keeps the aged asphalt without the cellular cracks or r
   const source = compiled(road.material).fragmentShader
   expect(source).not.toContain('float roadCells(vec2 p)')
   expect(source).not.toContain('float roadRipple(')
+  expect(source).not.toContain('uniform sampler2D roadOrmMap')
+  expect(source).toContain('float roadPatch ')
   expect(source).toContain('float roadCrackField')
   expect(source).toContain('float roadOil')
   expect(road.material.customProgramCacheKey()).toContain('plain')
@@ -83,4 +106,42 @@ test('markings are off white, chip with wear and follow the road condition', () 
   }
   expect(road.uniforms.roadGravelColor.value.getHexString()).toBe('a9a99b')
   road.dispose()
+})
+
+test('the asphalt surface map is a small lossy WebP made by the texture generator', async () => {
+  const bytes = new Uint8Array(
+    await Bun.file(new URL('../assets/asphalt-orm.webp', import.meta.url)).arrayBuffer(),
+  )
+  const text = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to))
+  expect(`${text(0, 4)}/${text(8, 12)}`).toBe('RIFF/WEBP')
+  expect(text(12, 16)).toBe('VP8 ')
+  const width = ((bytes[26] ?? 0) | ((bytes[27] ?? 0) << 8)) & 0x3fff
+  const height = ((bytes[28] ?? 0) | ((bytes[29] ?? 0) << 8)) & 0x3fff
+  expect([width, height]).toEqual([256, 256])
+  expect(bytes.length).toBeLessThan(40_000)
+})
+
+test('markings glow back toward the headlights at night and fray at their edges', () => {
+  const road = surface(false)
+  const shader = compiled(road.marking.material)
+  expect(shader.uniforms.markLamp).toBe(road.marking.lamp.origin)
+  expect(shader.uniforms.markLevel).toBe(road.marking.lamp.level)
+  expect(shader.fragmentShader).toContain('totalEmissiveRadiance += diffuseColor.rgb * markLevel')
+  expect(shader.fragmentShader).toContain('discard;\nfloat markRagNear')
+  expect(markingLook.returnSharpness).toBeGreaterThan(8)
+  expect(roadLayout.edgeWidth).toBeGreaterThanOrEqual(0.1)
+  expect(roadLayout.edgeWidth).toBeLessThanOrEqual(0.15)
+  road.dispose()
+})
+
+test('grass creeps over the edge of worn and broken roads only on the full surface', () => {
+  const full = surface(false)
+  const plain = surface(true)
+  expect(compiled(full.material).fragmentShader).toContain('roadCreep = smoothstep(')
+  expect(compiled(plain.material).fragmentShader).not.toContain('roadCreep = smoothstep(')
+  expect(creepLook.share.fresh).toBe(0)
+  expect(creepLook.share.worn).toBeLessThan(creepLook.share.broken)
+  expect(creepLook.reach).toBeLessThanOrEqual(0.25)
+  full.dispose()
+  plain.dispose()
 })

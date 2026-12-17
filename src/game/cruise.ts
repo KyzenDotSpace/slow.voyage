@@ -35,6 +35,7 @@ export function cruisePedals(
   onRoad: boolean,
   grade: number,
   reverseFactor: number,
+  pull = 1,
 ): Pick<Input, 'throttle' | 'brake' | 'regenBrake'> {
   const velocity = Math.abs(speed)
   const rolling = 0.1 + metrics.rollingResistance * velocity + (onRoad ? 0 : 1.4 + velocity * 0.04)
@@ -52,7 +53,7 @@ export function cruisePedals(
     }
   const drive =
     direction > 0
-      ? forwardDriveForce(velocity, 1, false, metrics, power)
+      ? forwardDriveForce(velocity, 1, false, metrics, power) * pull
       : reverseDriveForce(1, metrics, power, reverseFactor)
   const demand = Math.min(Math.abs(force), traction * 0.5 + resistance)
   const pedal = drive <= demand ? 1 : demand / drive

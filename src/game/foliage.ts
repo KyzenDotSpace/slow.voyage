@@ -11,6 +11,7 @@ import bareLeafyBushUrl from '../assets/trees/bush-b-bare.webp'
 import coniferUrl from '../assets/trees/conifer.webp'
 import slenderUrl from '../assets/trees/slender.webp'
 import bareSlenderUrl from '../assets/trees/slender-bare.webp'
+import { shadeClouds } from './cloud-shade'
 import { sharpness } from './graphics'
 import { type Scene, treeSlots } from './scenes/scene'
 import { random, type Season } from './world'
@@ -509,6 +510,7 @@ export class Foliage {
   private pictures: Scene['trees']
   private own = new Map<string, HTMLImageElement | null>()
   private requested = new Set<string>()
+  private stock = new Set<number>()
   ready: Promise<void>
   private season: Season
   private disposed = false
@@ -529,24 +531,10 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
   }
   tile: number
   constructor(season: Season, coarse = false) {
+    shadeClouds()
     this.tile = coarse ? atlasTile.coarse : atlasTile.full
     this.season = season
-    this.ready = Promise.all(
-      treePhotos.map(
-        (url, index) =>
-          new Promise<void>((resolve) => {
-            const image = new Image()
-            image.onload = () => {
-              this.photos[index] = image
-              resolve()
-            }
-            image.onerror = () => resolve()
-            image.src = url
-          }),
-      ),
-    ).then(() => {
-      if (!this.disposed) this.update(this.season)
-    })
+    this.ready = Promise.resolve()
     this.canvas = document.createElement('canvas')
     this.canvas.width = this.tile * atlasColumns
     this.canvas.height = this.tile * atlasRows
@@ -651,8 +639,9 @@ vec3 foliageSun = directionalLights[0].direction;
 float foliageWrap = clamp((dot(normal, foliageSun) + ${crownLight.wrap.toFixed(2)}) / ${(1 + crownLight.wrap).toFixed(2)}, 0.0, 1.0);
 float foliageThrough = pow(max(dot(-normalize(vViewPosition), foliageSun), 0.0), 3.0) * (0.25 + 0.75 * crownRim);
 float foliageOpen = mix(${crownLight.under.toFixed(2)}, 1.0, smoothstep(0.3, 0.85, foliageUv.y)) * mix(${crownLight.inside.toFixed(2)}, 1.0, crownRim);
-vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * ${crownLight.through.toFixed(2)} * ${vector(crownLight.glow)});
-vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
+float foliageCloud = cloudLight(-vViewPosition);
+vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * ${crownLight.through.toFixed(2)} * ${vector(crownLight.glow)});
+vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
 outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight.indirectDiffuse * foliageOpen + totalEmissiveRadiance, crownWeight);
 #endif
 #include <opaque_fragment>`,
@@ -753,6 +742,34 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
     if (pictures === this.pictures) return
     this.pictures = pictures
     this.fetchOwn()
+    this.fetchStock()
+  }
+  private fetchStock() {
+    const wanted = treeSlots.flatMap((slot, variant) => {
+      const picture = this.pictures?.[slot]
+      const covered = picture !== undefined && this.own.get(picture.leafed) !== null
+      return covered || this.stock.has(variant) ? [] : [variant]
+    })
+    if (!wanted.length) return Promise.resolve()
+    for (const variant of wanted) this.stock.add(variant)
+    const loading = Promise.all(
+      wanted.map(
+        (variant) =>
+          new Promise<void>((resolve) => {
+            const image = new Image()
+            image.onload = () => {
+              this.photos[variant] = image
+              resolve()
+            }
+            image.onerror = () => resolve()
+            image.src = treePhotos[variant] ?? ''
+          }),
+      ),
+    ).then(() => {
+      if (!this.disposed) this.update(this.season)
+    })
+    this.ready = Promise.all([this.ready, loading]).then(() => {})
+    return loading
   }
   private fetchOwn() {
     const pictures = this.pictures
@@ -779,9 +796,11 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
             image.src = url
           }),
       ),
-    ).then(() => {
-      if (!this.disposed && this.pictures === pictures) this.update(this.season)
-    })
+    )
+      .then(() => this.fetchStock())
+      .then(() => {
+        if (!this.disposed && this.pictures === pictures) this.update(this.season)
+      })
     this.ready = Promise.all([this.ready, loading]).then(() => {})
   }
   loadBare() {

@@ -83,6 +83,12 @@ export function cleanDirt(): DirtState {
   return { dust: 0, spatter: 0, mud: 0, crust: 0, wet: 0, tyres: 0 }
 }
 
+export const roadWorn = { dust: 0.2, spatter: 0.06 } as const
+
+export function wornDirt(): DirtState {
+  return { ...cleanDirt(), ...roadWorn }
+}
+
 export function washDirt(state: DirtState) {
   for (const layer of dirtLayers) state[layer] = 0
   return state

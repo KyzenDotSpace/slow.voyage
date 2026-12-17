@@ -12,6 +12,8 @@ import {
   type Species,
   species,
 } from './creatures'
+import { farmClearing, farmLayout, farmstead, framePoint } from './farmsteads'
+import { fenceLayout, fencePost, fenceStretch } from './fences'
 import { heldAhead } from './frontier'
 import { garageLayout, garagesNear } from './garages'
 import { landscapeIds, landscapeProfiles } from './landscapes'
@@ -54,7 +56,23 @@ export const lifeLayout = {
   body: 0.3,
   sign: 0.42,
   railEnd: 3.2,
+  joggers: { quiet: 0.08, lively: 0.14 },
+  jogPace: [2.5, 3.2],
+  farmers: { quiet: 0.4, lively: 0.8 },
+  gatekeepers: { quiet: 0.06, lively: 0.15 },
+  tendPace: 1.05,
+  tendRoam: [1.8, 4.2],
+  herdRoom: 12,
 } as const
+
+export const workwear = {
+  shirts: ['#4a5a3a', '#6b4a2e', '#3d4f63', '#8a3b2e', '#5c5c52', '#2f4a5a'],
+  trousers: ['#2e3640', '#3a3328', '#4a4a40', '#26282b'],
+  sport: ['#d8452b', '#2f6fd1', '#e8e4d8', '#f0c419', '#1f8a5b', '#d23a7a'],
+  tights: ['#1a1a1d', '#2b2d33', '#23314a'],
+} as const
+
+export type Activity = 'stroll' | 'jog' | 'tend' | 'graze'
 
 export function castKinds(settings: Settings): Creature[] {
   return settings.life === 'none'
@@ -86,12 +104,14 @@ interface Member {
   grazer: number
   gait: number
   tints: [THREE.Color, THREE.Color, THREE.Color]
+  home?: { x: number; s: number }
 }
 
 interface Plan {
   base: number
   side: number
   walkers: boolean
+  activity: Activity
   members: Member[]
   posts: Trunk[]
 }
@@ -233,10 +253,83 @@ export interface Stage {
   end(): void
 }
 
+function tender(
+  rng: () => number,
+  home: { x: number; s: number },
+  phase: number,
+  index: number,
+): Member {
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)] as T
+  const [least, most] = lifeLayout.tendRoam
+  return {
+    kind: 'person',
+    along: index * 1.3,
+    across: 0,
+    pace: lifeLayout.tendPace * (0.85 + rng() * 0.3),
+    phase: phase + index * 17.3,
+    heading: rng() * Math.PI * 2,
+    scale: 0.92 + rng() * 0.14,
+    roam: least + rng() * (most - least),
+    grazer: 0,
+    gait: rng() * Math.PI * 2,
+    home: { x: home.x + index * 1.4, s: home.s + index * 0.9 },
+    tints: [
+      new THREE.Color(pick(workwear.shirts)),
+      new THREE.Color(pick(workwear.trousers)),
+      new THREE.Color(pick(outfits.skin)),
+    ],
+  }
+}
+
+function tendSlot(world: World, slot: number, level: Exclude<LifeLevel, 'none'>): Plan | null {
+  const { seed } = world.settings
+  const base = slot * lifeLayout.slot
+  const end = base + lifeLayout.slot
+  const rng = random(seed * 53 + Math.imul(slot, 104729) + 991)
+  const farmIndex = Math.floor(base / farmLayout.stretch)
+  for (const index of [farmIndex, farmIndex + 1]) {
+    const farm = farmstead(world, index)
+    const house = farm?.buildings[0]
+    if (!farm || !house || farm.s < base || farm.s >= end) continue
+    if (rng() >= lifeLayout.farmers[level]) return null
+    const lx = (rng() < 0.5 ? -1 : 1) * (house.length / 2 + 1.5 + rng() * 3)
+    const lz = -(house.width / 2 + 2 + rng() * 4)
+    const home = framePoint(farm.x, farm.s, farm.yaw, lx, lz)
+    const phase = rng() * 200
+    const count = rng() < 0.3 ? 2 : 1
+    const members = Array.from({ length: count }, (_, member) => tender(rng, home, phase, member))
+    return { base, side: farm.side, walkers: false, activity: 'tend', members, posts: [] }
+  }
+  const { stretch } = fenceLayout
+  for (const side of [-1, 1]) {
+    const found = fenceStretch(world, base + 1, side)
+    if (!found || found.gate === null) continue
+    const hinge = fencePost(world, side, found.gate)
+    const latch = fencePost(world, side, found.gate + 1)
+    if (!hinge?.gate || !latch?.gate) continue
+    const middleS = (hinge.s + latch.s) / 2
+    if (middleS < base || middleS >= end || Math.floor(middleS / stretch) !== found.index) continue
+    if (rng() >= lifeLayout.gatekeepers[level]) continue
+    const road = world.road(middleS)
+    const beyond = 1.6 + rng() * 1.2
+    const home = {
+      x: (hinge.x + latch.x) / 2 + side * Math.cos(road.yaw) * beyond,
+      s: middleS + side * Math.sin(road.yaw) * beyond,
+    }
+    if (world.height(home.x, home.s) < shoreHeight + 0.4) continue
+    const member = tender(rng, home, rng() * 200, 0)
+    member.roam = 1.2 + rng() * 0.8
+    return { base, side, walkers: false, activity: 'tend', members: [member], posts: [] }
+  }
+  return null
+}
+
 export function planSlot(world: World, slot: number, level: LifeLevel): Plan | null {
   if (level === 'none') return null
   const { landscape, seed, season } = world.settings
   const base = slot * lifeLayout.slot
+  const tended = tendSlot(world, slot, level)
+  if (tended) return tended
   const rng = random(seed * 31 + slot * 7919 + landscapeIds.indexOf(landscape) * 131 + 17)
   const roll = rng()
   const firstSide = rng() > 0.5 ? 1 : -1
@@ -258,9 +351,13 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
         if (world.guardrail(s, side)) flat = false
       }
       if (!flat || walkBlocked(world, base, side)) continue
-      const count = 1 + Math.floor(rng() * rng() * 6.9)
+      const jogging = hashed(slot, seed * 13 + 4099) < lifeLayout.joggers[level]
+      const grouped = 1 + Math.floor(rng() * rng() * 6.9)
+      const count = jogging ? 1 : grouped
       const heading = rng() > 0.5 ? 1 : -1
-      const pace = 1.15 + rng() * 0.35
+      const [slowJog, fastJog] = lifeLayout.jogPace
+      const amble = 1.15 + rng() * 0.35
+      const pace = jogging ? slowJog + (amble - 1.15) * ((fastJog - slowJog) / 0.35) : amble
       const phase = rng() * 200
       const members: Member[] = []
       for (let index = 0; index < count; index++) {
@@ -277,13 +374,20 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
           grazer: 0,
           gait: rng() * Math.PI * 2,
           tints: [
-            new THREE.Color(pick(outfits.shirts)),
-            new THREE.Color(pick(outfits.trousers)),
+            new THREE.Color(pick(jogging ? workwear.sport : outfits.shirts)),
+            new THREE.Color(pick(jogging ? workwear.tights : outfits.trousers)),
             new THREE.Color(pick(outfits.skin)),
           ],
         })
       }
-      return { base, side, walkers: true, members, posts: walkPosts(world, base, side) }
+      return {
+        base,
+        side,
+        walkers: true,
+        activity: jogging ? 'jog' : 'stroll',
+        members,
+        posts: walkPosts(world, base, side),
+      }
     }
     return null
   }
@@ -312,6 +416,7 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
         if (here < shoreHeight + 0.7 || slope > 0.3) open = false
       }
       const snow = ceiling !== undefined && world.height(home.x, home.s) > ceiling
+      if (farmClearing(world, home.x, home.s, lifeLayout.herdRoom)) open = false
       if (!open || snow) continue
       const [fewest, most] = herdSize[kind]
       const count = fewest + Math.floor(rng() * (most - fewest + 1))
@@ -335,7 +440,7 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
           tints: [new THREE.Color(coat), new THREE.Color(patch), new THREE.Color(coat)],
         })
       }
-      return { base, side, walkers: false, members, posts: [] }
+      return { base, side, walkers: false, activity: 'graze', members, posts: [] }
     }
   }
   return null
@@ -487,6 +592,35 @@ export function placeMember(
   car: { x: number; s: number },
   solids: ((s: number, x: number) => Iterable<Trunk>) | null = null,
 ): Placed {
+  if (member.kind === 'person' && member.home) {
+    const path = wander(member, time)
+    const point = { x: member.home.x + path.x, s: member.home.s + path.s }
+    clearOf(
+      point,
+      lifeLayout.body * member.scale,
+      { x: path.headS, s: -path.headX },
+      solids ? solids(point.s, point.x) : null,
+    )
+    const ground = world.surface(point.x, point.s)
+    return {
+      kind: 'person',
+      x: point.x,
+      y: ground.height,
+      s: point.s,
+      slopeX: ground.slopeX,
+      slopeS: ground.slopeS,
+      shade: 0,
+      yaw: Math.atan2(path.headX, -path.headS),
+      step: path.cycle * 7 + path.travelled * 2.6,
+      stride: path.speed > 0 ? 0.62 * Math.min(1, path.speed / (member.pace * 0.6)) : 0,
+      graze: 0,
+      mood: 0,
+      tip: 0,
+      age: 0,
+      pace: path.speed,
+      member,
+    }
+  }
   if (member.kind === 'person') {
     const surgeAt = time * walkerDrift.surgeRate + member.gait
     const surge = Math.sin(surgeAt) * walkerDrift.surge
@@ -793,7 +927,7 @@ export class Life {
           plan = planSlot(this.world, slot, settings.life)
           this.plans.set(slot, plan)
         }
-        if (!plan || (plan.walkers && !(daytime && calm))) continue
+        if (!plan || ((plan.walkers || plan.activity === 'tend') && !(daytime && calm))) continue
         for (const member of plan.members) {
           const troupe = this.troupes.get(member.kind)
           const index = counts.get(member.kind) ?? 0

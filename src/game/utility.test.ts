@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { roadCoordinates } from './road'
 import {
   catenary,
+  poleRise,
   utilityLayout,
   utilityLine,
   utilityPoles,
@@ -57,13 +58,29 @@ test('every wire hangs from an insulator on each crossarm', () => {
   if (!pole) throw new Error('expected a pole')
   for (let wire = 0; wire < utilityLayout.wires.length; wire++) {
     const anchor = wireAnchor(pole, wire)
+    const crown = poleRise(pole, 0, anchor.rise)
     expect(anchor.y).toBeGreaterThan(pole.y + utilityLayout.height - 0.5)
-    expect(Math.hypot(anchor.x - pole.x, anchor.s - pole.s)).toBeCloseTo(
+    expect(Math.hypot(anchor.x - crown.x, anchor.y - crown.y, anchor.s - crown.s)).toBeCloseTo(
       Math.abs(utilityLayout.wires[wire] ?? 0),
       5,
     )
   }
   for (const geometry of [...line.frames, ...line.wires]) geometry.dispose()
+})
+
+test('poles lean a little each way and a few old ones lean further, never past the weathered limit', () => {
+  const poles = utilityPoles(world, 0, 40000)
+  const leans = poles.map((pole) => Math.abs(pole.lean))
+  expect(Math.max(...leans)).toBeLessThanOrEqual(utilityLayout.old.lean)
+  expect(new Set(poles.map((pole) => pole.lean.toFixed(7))).size).toBeGreaterThan(
+    poles.length * 0.9,
+  )
+  const old = poles.filter((pole) => pole.old).length / poles.length
+  expect(old).toBeGreaterThan(0.02)
+  expect(old).toBeLessThan(0.1)
+  for (const pole of poles)
+    if (!pole.old) expect(Math.abs(pole.lean)).toBeLessThanOrEqual(utilityLayout.lean)
+  expect(utilityPoles(world, 0, 40000)).toEqual(poles)
 })
 
 test('wires never pass below the height of a lorry', () => {

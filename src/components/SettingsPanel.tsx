@@ -58,6 +58,7 @@ import {
   roadWidths,
   seasons,
   steeringAssists,
+  traffic,
   vehicles,
   weather,
 } from './options'
@@ -288,6 +289,26 @@ export function SettingsPanel({
                 />
                 Show blood
               </label>
+            </section>
+            <section className="setting-section">
+              <h3>Traffic</h3>
+              <div className="segmented">
+                {traffic.map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className={settings.traffic === item.id ? 'selected' : ''}
+                    aria-pressed={settings.traffic === item.id}
+                    onClick={() => update('traffic', item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <p>
+                Other drivers share the road, easing off for bends and keeping their distance. A
+                slow driver you sit behind pulls over to let you by.
+              </p>
             </section>
             <section className="setting-section">
               <h3>Road surface</h3>

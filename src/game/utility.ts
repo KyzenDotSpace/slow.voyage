@@ -20,6 +20,8 @@ export const utilityLayout = {
   wireSteps: 12,
   below: 2.5,
   above: 7,
+  lean: 0.026,
+  old: { share: 0.05, lean: 0.075 },
 }
 
 export const utilityShare: Record<Landscape, number> = {
@@ -61,6 +63,9 @@ export interface UtilityPole {
   s: number
   yaw: number
   side: number
+  lean: number
+  tilt: number
+  old: boolean
 }
 
 export function utilityPole(world: World, s: number): UtilityPole | null {
@@ -71,7 +76,30 @@ export function utilityPole(world: World, s: number): UtilityPole | null {
   if (garageClearing(world, point.x, point.s)) return null
   const ground = world.height(point.x, point.s)
   if (ground < road.y - utilityLayout.below || ground > road.y + utilityLayout.above) return null
-  return { station: s, x: point.x, y: ground, s: point.s, yaw: road.yaw, side }
+  const seed = world.settings.seed * 7919 + Math.round(s) * 3571
+  const old = mix(seed + 101) < utilityLayout.old.share
+  const reach = old ? utilityLayout.old.lean : utilityLayout.lean
+  return {
+    station: s,
+    x: point.x,
+    y: ground,
+    s: point.s,
+    yaw: road.yaw + (mix(seed + 103) - 0.5) * 0.16,
+    side,
+    lean: (mix(seed + 107) - 0.5) * 2 * reach,
+    tilt: (mix(seed + 109) - 0.5) * 2 * reach * 0.6,
+    old,
+  }
+}
+
+const poseScratch = new THREE.Matrix4()
+
+export function polePose(pole: UtilityPole, anchor: number, target = new THREE.Matrix4()) {
+  target.makeRotationY(pole.yaw)
+  target.multiply(poseScratch.makeRotationZ(pole.lean))
+  target.multiply(poseScratch.makeRotationX(pole.tilt))
+  target.setPosition(pole.x, pole.y, anchor - pole.s)
+  return target
 }
 
 export function utilityPoles(world: World, start: number, length: number) {
@@ -109,19 +137,20 @@ function weathered(geometry: THREE.BufferGeometry) {
   return geometry
 }
 
+export function poleRise(pole: UtilityPole, across: number, rise: number) {
+  const point = new THREE.Vector3(across, rise, 0).applyMatrix4(polePose(pole, 0))
+  return { x: point.x, y: point.y, s: -point.z, rise }
+}
+
 export function wireAnchor(pole: UtilityPole, wire: number) {
-  const across = utilityLayout.wires[wire] ?? 0
-  const top =
-    pole.y +
+  return poleRise(
+    pole,
+    utilityLayout.wires[wire] ?? 0,
     utilityLayout.height -
-    utilityLayout.arm.below +
-    utilityLayout.arm.height / 2 +
-    utilityLayout.insulator.height
-  return {
-    x: pole.x + Math.cos(pole.yaw) * across,
-    y: top,
-    s: pole.s + Math.sin(pole.yaw) * across,
-  }
+      utilityLayout.arm.below +
+      utilityLayout.arm.height / 2 +
+      utilityLayout.insulator.height,
+  )
 }
 
 function poleGeometry() {
@@ -157,10 +186,17 @@ let poleShape: THREE.BufferGeometry | null = null
 
 export function poleGeometries(poles: UtilityPole[], anchor: number) {
   poleShape ??= poleGeometry()
+  const pose = new THREE.Matrix4()
   return poles.map((pole) => {
     const geometry = poleShape?.clone() ?? poleGeometry()
-    geometry.rotateY(pole.yaw)
-    geometry.translate(pole.x, pole.y, anchor - pole.s)
+    geometry.applyMatrix4(polePose(pole, anchor, pose))
+    const color = geometry.getAttribute('color')
+    const tone = 0.86 + mix(Math.round(pole.station) * 131 + 17) * 0.28
+    for (let index = 0; index < color.count; index++)
+      for (let channel = 0; channel < 3; channel++) {
+        const value = color.getComponent(index, channel) * tone
+        color.setComponent(index, channel, pole.old ? value * 0.7 + 0.06 : value)
+      }
     return geometry
   })
 }

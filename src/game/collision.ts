@@ -1,5 +1,5 @@
 import type { BarrierContact } from './barrier'
-import { guardrailAt, type Roadway, roadCoordinates, roadLayout } from './road'
+import { guardrailAt, type Roadway, roadCoordinates, roadLayout, roadLevel } from './road'
 import { clamp, type Vehicle, type World } from './world'
 
 export interface Footprint {
@@ -128,7 +128,11 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
         clearance.railStep,
       )
       if (penetration < 0 || !railAt(world, frame.s, side)) continue
-      if (bodyHeight(pose, point.localX, point.localS) > frame.road.y + roadLayout.railHeight)
+      if (
+        bodyHeight(pose, point.localX, point.localS) >
+        roadLevel(frame.road, side * world.roadway.railOffset, world.roadway) +
+          roadLayout.railHeight
+      )
         continue
       const direction = inside ? side : -side
       const normalX = direction * Math.cos(frame.road.yaw),

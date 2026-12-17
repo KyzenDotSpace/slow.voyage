@@ -251,9 +251,15 @@ Rain becomes snow in winter. Wet road traction also informs assisted corner spee
 
 ## Offline behavior
 
-The production build precaches every bundled asset before activating its service
-worker. Once the interface displays "Offline ready", reloading and driving work
-with the origin unavailable. Development mode uses live source updates and leaves
+The production service worker installs only the application shell: the page,
+scripts, styles, fonts, and icons. Once the first frame is up, the page asks it to
+keep every asset the current road already loaded, and the interface then displays
+"Offline ready": reloading and driving that road work with the origin unavailable.
+Assets requested later are cached the first time they are used. Twenty seconds
+after that, unless the browser asks to save data, the worker fills in the scenery
+of every other landscape one file at a time. Car bodies, motorcycles, and car
+pictures stay out of that fill; each is cached when it is first driven or shown, or
+when the garage prefetch reaches it. Development mode uses live source updates and leaves
 service worker registration disabled.
 
 The browser suite uses an isolated Chrome profile and verifies renderer errors,

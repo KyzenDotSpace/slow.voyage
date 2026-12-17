@@ -12,6 +12,7 @@ import {
   type RoadWidth,
   roadCoordinates,
   roadLayout,
+  roadLevel,
   roadPoint,
   roadWidths,
   roadways,
@@ -86,7 +87,11 @@ describe('road width', () => {
           const verge = roadPoint(road, s, side * (halfWidth + roadLayout.verge))
           expect(world.surface(inside.x, inside.s).onRoad).toBe(true)
           expect(world.surface(outside.x, outside.s).onRoad).toBe(false)
-          expect(world.height(verge.x, verge.s)).toBeCloseTo(road.y - roadLayout.surfaceRecess, 6)
+          expect(world.height(verge.x, verge.s)).toBeCloseTo(
+            roadLevel(road, side * (halfWidth + roadLayout.verge), world.roadway) -
+              roadLayout.surfaceRecess,
+            6,
+          )
           expect(world.sandy(20, side * (halfWidth + roadLayout.shoulder - 0.01))).toBe(false)
         }
       }
@@ -161,8 +166,12 @@ describe('road width', () => {
         for (let along = -40; along <= 40; along += 8) {
           const road = world.road(garage.s + along)
           for (const offset of [-1, -0.5, 0, 0.5, 1]) {
-            const point = roadPoint(road, garage.s + along, offset * (halfWidth + roadLayout.verge))
-            expect(world.height(point.x, point.s)).toBeCloseTo(road.y - roadLayout.surfaceRecess, 6)
+            const across = offset * (halfWidth + roadLayout.verge)
+            const point = roadPoint(road, garage.s + along, across)
+            expect(world.height(point.x, point.s)).toBeCloseTo(
+              roadLevel(road, across, world.roadway) - roadLayout.surfaceRecess,
+              6,
+            )
             if (Math.abs(offset) < 1) expect(garageClearing(world, point.x, point.s)).toBe(false)
           }
         }

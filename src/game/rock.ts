@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import asphaltAlbedoUrl from '../assets/asphalt-albedo.webp'
 import asphaltNormalUrl from '../assets/asphalt-normal.webp'
+import asphaltOrmUrl from '../assets/asphalt-orm.webp'
 import groundDetailUrl from '../assets/ground-detail.webp'
 import albedoUrl from '../assets/rock-albedo.webp'
 import normalUrl from '../assets/rock-normal.webp'
@@ -23,8 +24,9 @@ export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {
 export function loadRoadSurface() {
   const albedo = loadSurfaceTexture(asphaltAlbedoUrl, THREE.SRGBColorSpace)
   const normal = loadSurfaceTexture(asphaltNormalUrl, THREE.NoColorSpace)
-  for (const texture of [albedo.texture, normal.texture]) texture.repeat.set(5, 100)
-  return { albedo: albedo.texture, normal: normal.texture }
+  const orm = loadSurfaceTexture(asphaltOrmUrl, THREE.NoColorSpace)
+  for (const texture of [albedo.texture, normal.texture, orm.texture]) texture.repeat.set(5, 100)
+  return { albedo: albedo.texture, normal: normal.texture, orm: orm.texture }
 }
 
 export function loadGroundDetail() {

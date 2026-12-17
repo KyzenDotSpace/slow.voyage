@@ -4,6 +4,10 @@ export const lensLook = {
   fringe: 0.0015,
   grain: 0.015,
   flare: 0.05,
+  halation: [1.08, 0.97, 0.86],
+  aperture: 1.3,
+  defocus: 0.0075,
+  defocusTaps: 10,
   ghosts: [
     [-0.32, 0.045, 1, 0.72, 0.42],
     [0.26, 0.03, 0.55, 0.78, 1],
@@ -83,3 +87,36 @@ vec3 grained(vec3 display, float frame) {
   return display + noise * ${(lensLook.grain * 2).toFixed(4)} * (0.35 + 2.6 * luma * (1.0 - luma));
 }
 `
+
+export function defocusChunk(read: (spot: string) => string) {
+  const { aperture, defocus, defocusTaps } = lensLook
+  const reach = (spot: string) => `focusReach(${spot}, ${read(spot)})`
+  return `
+uniform vec2 focus;
+float focusReach(vec2 spot, float value) {
+  if (value >= 1.0) return 1e5;
+  vec4 view = unprojection * vec4(spot * 2.0 - 1.0, value * 2.0 - 1.0, 1.0);
+  return length(view.xyz / view.w);
+}
+float focusCircle(float reach) {
+  return clamp(abs(reach - focus.x) / max(reach, 1e-3) * ${aperture.toFixed(2)}, 0.0, 1.0) * focus.y * ${defocus.toFixed(4)};
+}
+vec3 defocused(sampler2D image, vec2 uv, vec3 color) {
+  if (focus.y <= 0.0) return color;
+  float circle = focusCircle(${reach('uv')});
+  if (circle < 0.0006) return color;
+  vec3 total = color;
+  float weight = 1.0;
+  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  for (int index = 0; index < ${defocusTaps}; index++) {
+    float ring = sqrt((float(index) + 0.5) / ${defocusTaps.toFixed(1)});
+    float angle = turn + float(index) * 2.3999632;
+    vec2 tap = uv + vec2(cos(angle) / aspect, sin(angle)) * ring * circle;
+    float cover = smoothstep(0.0, 1.0, focusCircle(${reach('tap')}) / max(ring * circle, 1e-5));
+    total += texture2D(image, tap).rgb * cover;
+    weight += cover;
+  }
+  return total / weight;
+}
+`
+}

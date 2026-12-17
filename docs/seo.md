@@ -9,7 +9,7 @@ game renderer. No ratings or player counts are claimed.
 capture of the alpine landscape in autumn from the cinematic camera, with the
 interface hidden and the slow.voyage title overlaid. Its alternative text says so. The SVG road icon also
 has 192- and 512-pixel PNG versions and a 180-pixel Apple touch icon. All these
-assets are local and included in the production offline cache.
+assets are local, and the icons are part of the production offline shell.
 
 Development always uses `noindex, nofollow`. Production builds without a public
 origin do the same and omit canonical links, public page URLs, and the sitemap.

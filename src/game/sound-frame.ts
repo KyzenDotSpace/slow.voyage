@@ -31,6 +31,8 @@ import { freshParams, paramIndex } from './sound-synth'
 import type { Ambience } from './soundscape'
 import { engineIds, type Settings } from './world'
 
+export const shiftClunk = { automatic: 0.6 }
+
 export class SoundFrame {
   values = freshParams()
   private tyres = freshTyreSignals()
@@ -66,8 +68,9 @@ export class SoundFrame {
     v[at.throttle] =
       !box.neutral && (car.speed < -0.1 || box.gear < 0) ? input.brake : input.throttle
     v[at.cutting] = box.cutting ? 1 : 0
+    v[at.shiftCut] = box.shiftCut
     v[at.shifts] = box.shifts
-    v[at.clunk] = box.manual ? 1 : 0.3
+    v[at.clunk] = box.manual ? 1 : shiftClunk.automatic
     v[at.pops] = this.pops
     v[at.popLevel] = this.popLevel * mixLevels.pops
     v[at.speed] = car.speed

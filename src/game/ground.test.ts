@@ -5,7 +5,7 @@ import { groundLayout, groundOffsets } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { openLayout } from './open-grid'
-import { roadLayout, roadPoint, roadways } from './road'
+import { roadLayout, roadLevel, roadPoint, roadways } from './road'
 import { defaults, fordDepth, fordShelf, World } from './world'
 
 const shoreBand = fordDepth + fordShelf + 2.5
@@ -76,13 +76,17 @@ for (const landscape of ['highlands', 'alpine', 'desert'] as const) {
     },
   )
 
-  test(`${landscape} preserves a level shoulder before the terrain bank`, () => {
+  test(`${landscape} carries the road cross slope across the shoulder before the terrain bank`, () => {
     const world = new World({ ...defaults, landscape })
     for (const s of [-1200, 180, 450, 12000, 1000000]) {
       const road = world.road(s)
       for (const offset of [-1, 0, 1]) {
-        const point = roadPoint(road, s, offset * (world.roadway.halfWidth + roadLayout.verge))
-        expect(world.height(point.x, point.s)).toBeCloseTo(road.y - roadLayout.surfaceRecess, 6)
+        const across = offset * (world.roadway.halfWidth + roadLayout.verge)
+        const point = roadPoint(road, s, across)
+        expect(world.height(point.x, point.s)).toBeCloseTo(
+          roadLevel(road, across, world.roadway) - roadLayout.surfaceRecess,
+          6,
+        )
       }
     }
   })
@@ -239,6 +243,17 @@ test('sheer rock keeps gentle ledges and the lip of a cliff clear of rock, near 
   expect(fjord - sheerLook.soft - sheerLook.rag / 2).toBeGreaterThan(gentle)
   expect(fjord - sheerLook.farDrop - sheerLook.soft).toBeGreaterThan(gentle)
   expect(sheerLook.snowFrom).toBeLessThan(sheerLook.snowFull)
+})
+
+test('distant cliffs trade fine stripes for broad gullies and tone', () => {
+  expect(sheerLook.fineNear).toBeLessThan(sheerLook.fineFar)
+  expect(sheerLook.fineFar).toBeLessThanOrEqual(600)
+  const [across, down] = sheerLook.channel
+  expect(1 / across).toBeGreaterThanOrEqual(60)
+  expect(across / down).toBeGreaterThanOrEqual(4)
+  expect(sheerLook.broad).toBeLessThan(sheerLook.middle)
+  expect(sheerLook.middle).toBeLessThan(0.035)
+  expect(sheerLook.tone).toBeLessThanOrEqual(0.7)
 })
 
 test('the corridor ground hangs a skirt from both outer edges that faces the road', () => {

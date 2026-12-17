@@ -24,9 +24,10 @@ def write_rock(folder):
 
 
 def write_asphalt(folder):
-    tone, normal = asphalt.surface()
+    tone, normal, orm = asphalt.surface()
     grey_image(tone).save(folder / 'asphalt-albedo.webp', quality=78, method=6)
     Image.fromarray(encode_normal(normal), 'RGB').save(folder / 'asphalt-normal.webp', quality=84, method=6)
+    Image.fromarray(encode_colour(orm), 'RGB').save(folder / 'asphalt-orm.webp', quality=70, method=6)
 
 
 def write_lamp_lens(folder):
@@ -49,6 +50,7 @@ def main():
         'rock-normal.webp',
         'asphalt-albedo.webp',
         'asphalt-normal.webp',
+        'asphalt-orm.webp',
         'ground-detail.webp',
         'lamp-lens.webp',
     ):

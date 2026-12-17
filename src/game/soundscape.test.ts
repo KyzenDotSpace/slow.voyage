@@ -3,8 +3,11 @@ import {
   ambienceLevels,
   echoDelay,
   freshAmbience,
+  freshReflection,
   freshSurroundings,
   impulseResponse,
+  reflection,
+  reflectionLayout,
   type Space,
   spaceMix,
   spaceShapes,
@@ -25,7 +28,7 @@ class ShapedWorld extends World {
     super(settings)
   }
   override road(_s: number) {
-    return { x: 0, y: 10, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 10, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
   override height(position: number, _s: number) {
     return 10 + this.shape(position)
@@ -88,6 +91,26 @@ describe('surroundings', () => {
       loudest = Math.max(loudest, around.falls)
     }
     expect(loudest).toBeGreaterThan(0.2)
+  })
+
+  it('reflects soonest and loudest off a guardrail beside the car', () => {
+    const open = reflection(freshSurroundings(), 0, 4.4, 1, freshReflection())
+    expect(open.level).toBe(0)
+    const railed = { ...freshSurroundings(), railRight: 1 }
+    const near = reflection(railed, 2, 4.4, 1, freshReflection())
+    const far = reflection(railed, -2, 4.4, 1, freshReflection())
+    expect(near.level).toBeGreaterThan(far.level)
+    expect(near.delay).toBeLessThan(far.delay)
+    expect(near.delay).toBeCloseTo((2 * 2.4) / 343, 6)
+    expect(near.pan).toBeGreaterThan(0)
+    expect(reflection(railed, 2, 4.4, -1, freshReflection()).pan).toBeLessThan(0)
+    const cliff = reflection({ ...freshSurroundings(), left: 1 }, 0, 4.4, 1, freshReflection())
+    const trees = reflection({ ...freshSurroundings(), forest: 1 }, 0, 4.4, 1, freshReflection())
+    expect(cliff.level).toBeGreaterThan(0)
+    expect(cliff.level).toBeLessThan(near.level)
+    expect(cliff.delay).toBeLessThanOrEqual(reflectionLayout.longest)
+    expect(trees.bright).toBeLessThan(cliff.bright)
+    expect(trees.level).toBeLessThan(near.level)
   })
 
   it('mixes the three spaces from what surrounds the car', () => {
@@ -156,12 +179,26 @@ describe('ambience', () => {
     ).toBeCloseTo(0.7, 6)
   })
 
+  it('hoots at night, keeps herds lively by day and warms the insects in summer', () => {
+    expect(levels({ daylight: 'day' }).owls).toBe(0)
+    expect(levels({ daylight: 'night' }).owls).toBeGreaterThan(0.3)
+    expect(levels({ daylight: 'night' }, { ...quiet, forest: 1 }).owls).toBeGreaterThan(
+      levels({ daylight: 'night' }).owls,
+    )
+    expect(levels({ daylight: 'night', weather: 'storm' }).owls).toBe(0)
+    expect(levels({ daylight: 'day' }).herds).toBeGreaterThan(levels({ daylight: 'night' }).herds)
+    expect(levels({ daylight: 'day', weather: 'storm' }).herds).toBeLessThan(0.5)
+    const summer = levels({ daylight: 'dusk', season: 'summer' }).insects
+    expect(summer).toBeGreaterThan(levels({ daylight: 'dusk', season: 'autumn' }).insects * 2)
+  })
+
   it('blends the hours smoothly through the day cycle', () => {
     let before = wildlifeHours('cycle', 0)
     for (let clock = 1; clock <= 720; clock += 1) {
       const now = wildlifeHours('cycle', clock)
       expect(Math.abs(now.birds - before.birds)).toBeLessThan(0.06)
       expect(Math.abs(now.insects - before.insects)).toBeLessThan(0.06)
+      expect(Math.abs(now.owls - before.owls)).toBeLessThan(0.06)
       before = now
     }
   })

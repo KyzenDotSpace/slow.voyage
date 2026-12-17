@@ -12,7 +12,7 @@ function curving(turns: { from: number; radius: number }[]) {
       dx += into / turn.radius
       x += (into * into) / (2 * turn.radius)
     }
-    return { x, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1) }
+    return { x, y: 0, dx, dy: 0, yaw: Math.atan2(-dx, 1), bank: 0 }
   }
   return { road } as unknown as World
 }

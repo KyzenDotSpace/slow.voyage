@@ -108,7 +108,7 @@ test.each(['touring', 'roadster'] as const)(
   '%s rear tires remain visible from the driving camera at rest and speed',
   (vehicle) => {
     const world = new World({ ...defaults, vehicle })
-    world.road = () => ({ x: 0, y: 0, dx: 0, dy: 0, yaw: 0 })
+    world.road = () => ({ x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 })
     world.height = () => 0
     const model = new CarModel(world.settings)
     model.group.updateMatrixWorld(true)
@@ -291,7 +291,7 @@ test.each(['touring', 'roadster'] as const)(
 
 test('the bus steering rim stays in front of the dashboard in the seated driving view', () => {
   const world = new World({ ...defaults, vehicle: 'bus' })
-  world.road = () => ({ x: 0, y: 0, dx: 0, dy: 0, yaw: 0 })
+  world.road = () => ({ x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 })
   world.height = () => 0
   const model = createVehicleModel(world.settings)
   const suspension = new Suspension(world)

@@ -1,7 +1,54 @@
 import * as THREE from 'three'
 import lampLensUrl from '../assets/lamp-lens.webp'
 
-function relief(material: THREE.MeshStandardMaterial, pattern: string) {
+export const rubberLook = {
+  color: '#212120',
+  tread: 0.9,
+  wall: 0.74,
+  plaque: 0.58,
+  dust: 0.09,
+  bulge: 0.055,
+  flatten: 0.01,
+}
+
+const sidewall = `
+float shoulder = length(casting.yz);
+float angle = atan(casting.y, casting.z);
+float side = abs(casting.x);
+float groove = abs(fract(side * 8.5 + 0.1) - 0.5);
+float channel = 1.0 - smoothstep(0.055, 0.12, groove);
+float cleat = abs(fract(angle * 10.185916 + side * 3.4) - 0.5);
+float slots = 1.0 - smoothstep(0.025, 0.095, cleat);
+float tread = smoothstep(0.91, 0.98, shoulder);
+float fine = 1.0 - smoothstep(0.009, 0.04, length(fwidth(casting)));
+float bead = 1.0 - smoothstep(0.003, 0.013, abs(shoulder - 0.84));
+float wallBand = (1.0 - tread) * smoothstep(0.74, 0.79, shoulder);
+float striation = 0.5 + 0.5 * sin(shoulder * 620.0);
+float plaqueTurn = abs(fract(angle * 1.2732395) - 0.5);
+float plaque = wallBand * (1.0 - smoothstep(0.17, 0.2, plaqueTurn)) * smoothstep(0.785, 0.795, shoulder) * (1.0 - smoothstep(0.875, 0.885, shoulder));
+float ridge = wallBand * (1.0 - smoothstep(0.002, 0.008, abs(shoulder - 0.895)));
+diffuseColor.rgb *= 1.0 + fine * (0.25 * bead + 0.18 * ridge - 0.68 * max(channel, slots) * tread + 0.05 * (striation - 0.5) * wallBand * (1.0 - plaque)) + 0.12 * tread - 0.06 * plaque;
+float rubberDust = smoothstep(0.8, 0.95, shoulder) * (1.0 - 0.6 * tread) * ${rubberLook.dust.toFixed(3)};
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.185, 0.165), rubberDust);`
+
+const rubberRough = `
+float rubberRough = mix(mix(${rubberLook.wall.toFixed(2)}, ${rubberLook.tread.toFixed(2)}, tread), ${rubberLook.plaque.toFixed(2)}, plaque);
+roughnessFactor = clamp(roughnessFactor + rubberRough - roughness + 0.04 * fine * (striation - 0.5) * wallBand + rubberDust * 1.5, 0.0, 1.0);`
+
+const deflect = `
+vec3 tyreDown = (vec4(0.0, -1.0, 0.0, 0.0) * modelMatrix).xyz;
+vec2 tyreDrop = tyreDown.yz / max(length(tyreDown.yz), 1e-5);
+float tyreRadius = length(transformed.yz);
+float tyreFacing = dot(transformed.yz, tyreDrop) / max(tyreRadius, 1e-5);
+float tyreNear = smoothstep(0.7, 1.0, tyreFacing);
+float tyreWall = smoothstep(0.74, 0.84, tyreRadius) * (1.0 - smoothstep(0.93, 1.0, tyreRadius));
+transformed.x *= 1.0 + ${rubberLook.bulge.toFixed(3)} * tyreNear * tyreNear * tyreWall;
+float tyreSink = max(0.0, dot(transformed.yz, tyreDrop) - (1.0 - ${rubberLook.flatten.toFixed(3)}));
+transformed.yz -= tyreDrop * tyreSink * tyreNear;`
+
+export function rubber(material: THREE.MeshStandardMaterial, deform = false) {
+  material.color.set(rubberLook.color)
+  material.roughness = rubberLook.tread
   const compile = material.onBeforeCompile
   const key = material.customProgramCacheKey()
   material.onBeforeCompile = function (shader, renderer) {
@@ -9,35 +56,13 @@ function relief(material: THREE.MeshStandardMaterial, pattern: string) {
     shader.vertexShader = `varying vec3 casting;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
-casting = position;`,
+casting = position;${deform ? deflect : ''}`,
     )
-    shader.fragmentShader = `varying vec3 casting;\n${shader.fragmentShader}`.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-${pattern}`,
-    )
+    shader.fragmentShader = `varying vec3 casting;\n${shader.fragmentShader}`
+      .replace('#include <color_fragment>', `#include <color_fragment>${sidewall}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${rubberRough}`)
   }
-  material.customProgramCacheKey = () => key + pattern
-}
-
-export function rubber(material: THREE.MeshStandardMaterial) {
-  material.color.set('#292928')
-  material.roughness = 0.81
-  relief(
-    material,
-    `
-float shoulder = length(casting.yz);
-float angle = atan(casting.y,casting.z);
-float side = abs(casting.x);
-float groove = abs(fract(side * 8.5 + 0.1) - 0.5);
-float channel = 1.0 - smoothstep(0.055,0.12,groove);
-float cleat = abs(fract(angle * 10.185916 + side*3.4)-0.5);
-float slots = 1.0 - smoothstep(0.025,0.095,cleat);
-float tread = smoothstep(0.91,0.98,shoulder);
-float fine = 1.0-smoothstep(0.009,0.04,length(fwidth(casting)));
-float bead = 1.0-smoothstep(0.003,0.013,abs(shoulder-0.84));
-diffuseColor.rgb *= 1.0 + fine*(0.25*bead - 0.68*max(channel,slots)*tread) + 0.12*tread;`,
-  )
+  material.customProgramCacheKey = () => `${key}-rubber-wall${deform ? '-deflect' : ''}`
 }
 
 export const lampReflector = {

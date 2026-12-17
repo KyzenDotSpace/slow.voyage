@@ -154,6 +154,20 @@ compile its shader.
 The tyres read the same triangles that are drawn: the fitted grid inside the
 corridor and the 2 m grid outside it.
 
+The pavement is not flat. On straights it is crowned: each half falls 2.5
+percent from a rounded centre line to its edge. In bends the outer half turns
+up and the whole section banks into the curve in proportion to its curvature,
+up to 6.5 percent, and the bank is eased in and out over about 30 m of road
+(`roadProfile` in `src/game/road.ts`). The verge carries the cross slope on to
+the terrain bank, the ground beyond eases back to its own level over 4 m, and
+the rails and their collision faces stand on the verge. The
+drawn pavement has a row every 1.25 m and extra columns around the centre line,
+so it follows the profile the tyres feel to within a few millimetres, and the
+car rolls into a banked bend and a slow car on a crowned or banked road feels
+the pull toward the low side. Each tyre keeps back the grip that pull needs
+before it puts down drive, so a car crawling up an icy banked climb does not
+slide off.
+
 ## Far along the road
 
 A drive of hundreds of kilometres looks and handles as it does at the start.

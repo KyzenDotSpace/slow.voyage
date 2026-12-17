@@ -11,6 +11,8 @@ export const particleBudget: Record<EffectsLevel, { capacity: number; rate: numb
   off: { capacity: 0, rate: 0 },
 }
 
+export const particleSoftness = 1
+
 const stride = 16
 const vertexShader = `
 #include <fog_pars_vertex>
@@ -37,6 +39,7 @@ varying vec3 puffView;
 varying vec3 puffWorld;
 varying vec2 puffRest;
 varying float puffSmear;
+varying vec3 puffDepth;
 void main() {
   float age = time - start.w;
   float spent = age / motion.w;
@@ -70,7 +73,8 @@ void main() {
       place.y = ground + max(0.0, bounce * after - 4.905 * after * after);
       velocity.y = bounce - 9.81 * after;
       velocity.xz *= 0.55;
-      fade = 1.0 - smoothstep(0.0, 0.25, after);
+      float hop = max(0.02, bounce / 4.905);
+      fade = 1.0 - smoothstep(hop * 0.5, hop, after);
     } else {
       place.y = ground;
       fade = 0.0;
@@ -96,11 +100,13 @@ void main() {
     aim = swept.xy / max(pace, 0.0001);
   }
   if (kind > 3.5) {
-    vec2 flow = (viewMatrix * vec4(velocity, 0.0)).xy;
+    vec2 flow = (viewMatrix * vec4(velocity - drift, 0.0)).xy;
     pace = length(flow);
     aim = flow / max(pace, 0.0001);
-    float reach = clamp(pace * 0.05, shape.x * 4.0, 1.2);
-    offset = aim * (corner.y * reach) + vec2(aim.y, -aim.x) * (corner.x * shape.x);
+    float girth = max(shape.x, -centre.z * pixel * 0.9);
+    float reach = clamp(pace / 60.0, girth * 3.0, 0.7);
+    fine = shape.x / girth;
+    offset = aim * (corner.y * reach) + vec2(aim.y, -aim.x) * (corner.x * girth);
     radius = reach;
   } else if (streak) {
     float girth = max(shape.x, -centre.z * pixel * 0.75);
@@ -146,6 +152,7 @@ void main() {
     puffRest = vec2(ground - 10.0, 0.12);
     puffSmear = 0.0;
   }
+  puffDepth = vec3(wisp ? -centre.z : -mvPosition.z, projectionMatrix[3][2], projectionMatrix[2][2]);
   float bloom = kind < 1.5
     ? smoothstep(0.0, kind < 0.5 ? 0.05 : 0.03, spent) * pow(1.0 - spent, kind < 0.5 ? 1.5 : 1.9)
     : kind < 2.5
@@ -165,8 +172,9 @@ void main() {
   vec3 fromTail = place - tailOrigin;
   fromTail -= tailAcross * clamp(dot(fromTail, tailAcross) / max(dot(tailAcross, tailAcross), 0.0001), -1.0, 1.0);
   float tailReach = dot(fromTail, fromTail);
+  float tailShine = kind > 1.5 && kind < 3.5 ? 0.55 / (1.0 + tailReach * 1.2) : 0.3 / (1.0 + tailReach * tailReach * 4.0);
   puffLamp = vec3(1.0, 0.92, 0.8) * lampLevel * beam / (1.0 + lampReach * lampReach * 0.012)
-    + vec3(1.0, 0.07, 0.03) * tailLevel * 0.3 / (1.0 + tailReach * tailReach * 4.0);
+    + vec3(1.0, 0.07, 0.03) * tailLevel * tailShine;
   puffSun = normalize((viewMatrix * vec4(sunDirection, 0.0)).xyz);
   puffView = normalize(centre.xyz);
   #include <fog_vertex>
@@ -182,6 +190,9 @@ uniform vec3 hazeColor;
 uniform vec3 carOrigin;
 uniform vec3 carAxis;
 uniform vec2 carSize;
+uniform sampler2D softDepth;
+uniform vec2 softSize;
+uniform float softRange;
 varying vec4 puffTone;
 varying vec4 puffShape;
 varying vec3 puffLamp;
@@ -190,6 +201,7 @@ varying vec3 puffView;
 varying vec3 puffWorld;
 varying vec2 puffRest;
 varying float puffSmear;
+varying vec3 puffDepth;
 void main() {
   vec2 corner = puffShape.xy;
   float kind = puffShape.z;
@@ -222,7 +234,11 @@ void main() {
       ? (1.0 - spread) * (1.0 - spread) * mix(0.5 + billow, 0.35 + grain * grain * 1.9, puffSmear)
       : smoothstep(0.12 + 0.25 * puffSmear * step(0.5, kind), 0.85, body);
     if (vapour) dense *= smoothstep(0.13, 0.68, billow);
-    alpha = puffTone.a * dense * smoothstep(0.15 + 0.3 * fract(puffShape.w * 7.31), puffRest.y * (0.9 + 0.6 * fract(puffShape.w * 3.17)), puffWorld.y - puffRest.x);
+    float rest = puffWorld.y - puffRest.x;
+    float settled = softRange > 0.0
+      ? smoothstep(-0.1, 0.3, rest)
+      : smoothstep(0.15 + 0.3 * fract(puffShape.w * 7.31), puffRest.y * (0.9 + 0.6 * fract(puffShape.w * 3.17)), rest);
+    alpha = puffTone.a * dense * settled;
     if (kind < 1.5 && puffWorld.y - puffRest.x < 5.0) {
       vec3 fromCar = puffWorld - carOrigin;
       float beside = length(fromCar - carAxis * clamp(dot(fromCar, carAxis), -carSize.x, carSize.x));
@@ -241,14 +257,21 @@ void main() {
     vec3 normal = normalize(vec3(corner + (billow - 0.5) * 0.7, sqrt(1.0 - spread) + 0.15));
     float facing = dot(normal, puffSun);
     float sunlit = clamp(facing * 0.6 + 0.4, 0.0, 1.0) * (0.55 + 0.45 * billow);
+    float shaded = 0.6 + 0.4 * sunlit;
     float scatter = pow(max(0.0, dot(puffView, puffSun)), 5.0) * (kind < 0.5 ? 0.9 : 0.5);
     vec3 dome = mix(groundColor, skyColor, normal.y * 0.5 + 0.5);
     float soil = step(0.5, kind) * step(kind, 1.5);
     dome = mix(dome, vec3(dot(dome, vec3(0.333))), 0.6 * soil) * 1.8;
     vec3 lit = kind > 1.5
       ? hazeColor * (0.85 + 0.4 * sunlit) + sunColor * scatter
-      : sunColor * (0.3 + 0.2 * soil + 0.7 * sunlit + scatter) + dome;
+      : sunColor * (shaded + 0.1 * soil + scatter) + dome;
     color = puffTone.rgb * (lit + puffLamp * (0.6 + 0.4 * billow));
+  }
+  if (softRange > 0.0 && kind < 3.5 && puffWorld.y - puffRest.x < 5.0) {
+    float sceneDepth = texture2D(softDepth, gl_FragCoord.xy / softSize).x * 2.0 - 1.0;
+    float sceneReach = puffDepth.y / (sceneDepth + puffDepth.z);
+    float softness = softRange * (kind > 2.5 ? 0.12 : kind > 1.5 ? 0.35 : 0.6);
+    alpha *= clamp((sceneReach - puffDepth.x) / softness, 0.0, 1.0);
   }
   if (alpha < 0.003) discard;
   #ifdef USE_FOG
@@ -314,9 +337,12 @@ export class Particles {
         carOrigin: { value: new THREE.Vector3(0, -1000, 0) },
         carAxis: { value: new THREE.Vector3(0, 0, -1) },
         carSize: { value: new THREE.Vector2(2.2, 1.05) },
+        softSize: { value: new THREE.Vector2(1, 1) },
+        softRange: { value: 0 },
       },
     ])
     this.uniforms.noiseMap = noise
+    this.uniforms.softDepth = { value: null }
     const material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -367,6 +393,20 @@ export class Particles {
       carAxis: { value: THREE.Vector3 }
       carSize: { value: THREE.Vector2 }
     }
+  }
+
+  soften(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null | undefined) {
+    const depth =
+      target?.depthTexture &&
+      target.samples > 0 &&
+      !renderer.extensions.has('WEBGL_multisampled_render_to_texture')
+        ? target.depthTexture
+        : null
+    const { softDepth, softSize, softRange } = this.uniforms
+    if (!softDepth || !softSize || !softRange) return
+    softDepth.value = depth
+    softRange.value = depth ? particleSoftness : 0
+    if (depth) softSize.value.set(Math.max(1, target?.width ?? 1), Math.max(1, target?.height ?? 1))
   }
 
   setLevel(level: EffectsLevel) {

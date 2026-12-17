@@ -16,7 +16,7 @@ export const mixLevels = {
   breeze: 0.084,
   horn: 0.16,
   thunder: 0.5,
-  squeal: 0.11,
+  squeal: 0.26,
   brakeSqueal: 0.03,
   scrape: 0.28,
   wade: 0.35,
@@ -33,19 +33,29 @@ export const mixLevels = {
   buffet: 0.035,
   echo: 0.2,
   grass: 0.14,
-  skid: 0.12,
+  skid: 0.18,
   joints: 0.5,
-  thump: 0.6,
+  thump: 0.42,
   ambience: 0.5,
   drumming: 0.6,
+  boom: 0.55,
+  wildlife: 0.3,
 }
 
 export const cameraMix = {
-  chase: { exhaust: 1, bay: 0.3, turbo: 0.55, cabin: 0.25, outside: 1, muffle: 20000 },
-  cinematic: { exhaust: 1, bay: 0.25, turbo: 0.5, cabin: 0.15, outside: 1, muffle: 20000 },
-  bonnet: { exhaust: 0.6, bay: 1, turbo: 1, cabin: 0, outside: 1, muffle: 20000 },
-  cockpit: { exhaust: 0.5, bay: 1, turbo: 1, cabin: 1, outside: 0.7, muffle: 2600 },
-  saddle: { exhaust: 0.75, bay: 0.9, turbo: 1, cabin: 0, outside: 1, muffle: 20000 },
+  chase: { exhaust: 1, bay: 0.3, turbo: 0.55, cabin: 0.25, boom: 0, outside: 1, muffle: 20000 },
+  cinematic: {
+    exhaust: 1,
+    bay: 0.25,
+    turbo: 0.5,
+    cabin: 0.15,
+    boom: 0,
+    outside: 1,
+    muffle: 20000,
+  },
+  bonnet: { exhaust: 0.6, bay: 1, turbo: 1, cabin: 0, boom: 0.45, outside: 1, muffle: 20000 },
+  cockpit: { exhaust: 0.5, bay: 1, turbo: 1, cabin: 1, boom: 1, outside: 0.7, muffle: 2600 },
+  saddle: { exhaust: 0.75, bay: 0.9, turbo: 1, cabin: 0, boom: 0, outside: 1, muffle: 20000 },
 } as const
 
 export function listening(camera: CameraMode, vehicle: Vehicle) {
@@ -53,7 +63,7 @@ export function listening(camera: CameraMode, vehicle: Vehicle) {
   return vehicle === 'motorcycle' ? cameraMix.saddle : cameraMix.cockpit
 }
 
-export const tireSound = { squealStart: 0.1, squealFull: 0.45, rollingSpeed: 6 }
+export const tireSound = { squealStart: 0.1, squealFull: 0.45, rollingSpeed: 6, onset: 1.5 }
 
 export const tirePitch: Record<Vehicle, number> = {
   touring: 980,
@@ -70,7 +80,7 @@ export function squealLevel(slip: number, speed: number, offroad: boolean) {
   const amount = smoothStep(
     clamp((slip - tireSound.squealStart) / (tireSound.squealFull - tireSound.squealStart), 0, 1),
   )
-  return amount * clamp(Math.abs(speed) / tireSound.rollingSpeed, 0, 1)
+  return amount ** tireSound.onset * clamp(Math.abs(speed) / tireSound.rollingSpeed, 0, 1)
 }
 
 export const tireScrub = { start: 0.03, full: 0.16 }
@@ -105,7 +115,7 @@ export function gravelRate(speed: number, offroad: boolean, sand: boolean) {
 }
 
 export function roadLevel(speed: number, offroad: boolean) {
-  return offroad ? 0 : clamp(Math.abs(speed) / 40, 0, 1) ** 1.5
+  return offroad ? 0 : clamp(Math.abs(speed) / 40, 0, 1) ** 1.25
 }
 
 export function windLevel(speed: number) {
@@ -116,9 +126,9 @@ export const windVoice = { whistleFrom: 24, whistleSpan: 22, buffetFrom: 30, buf
 
 export const vehicleWind: Record<Vehicle, { rush: number; whistle: number; buffet: number }> = {
   touring: { rush: 0.7, whistle: 0.6, buffet: 0.5 },
-  hatchback: { rush: 0.85, whistle: 0.8, buffet: 0.7 },
+  hatchback: { rush: 1.1, whistle: 0.8, buffet: 0.7 },
   roadster: { rush: 1.4, whistle: 0.4, buffet: 1.6 },
-  supercar: { rush: 0.75, whistle: 0.5, buffet: 0.6 },
+  supercar: { rush: 0.85, whistle: 0.5, buffet: 0.6 },
   pickup: { rush: 1.05, whistle: 1.3, buffet: 0.9 },
   motorcycle: { rush: 1.7, whistle: 0.3, buffet: 1.8 },
   bus: { rush: 0.55, whistle: 1, buffet: 0.45 },

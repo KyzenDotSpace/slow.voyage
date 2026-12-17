@@ -3,13 +3,21 @@ import { neutralInput } from './controls'
 import { fitEngine } from './engines'
 import { bikeIds, bikes } from './motorcycles'
 import { CarPhysics, type Input } from './physics'
-import { engineProfiles, Gearbox, supercarProfiles, torqueShare } from './powertrain'
+import {
+  automaticShift,
+  engineProfiles,
+  Gearbox,
+  shiftDepth,
+  shiftGap,
+  supercarProfiles,
+  torqueShare,
+} from './powertrain'
 import { vehicleMetrics } from './vehicles'
 import { defaults, type Settings, type Vehicle, World } from './world'
 
 class FlatWorld extends World {
   override road(_s: number) {
-    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0 }
+    return { x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 }
   }
 }
 
@@ -173,6 +181,74 @@ describe('gearbox', () => {
       if (gearbox.shifting > 0 && gearbox.load < 0.6) sawCut = true
     }
     expect(sawCut).toBe(true)
+  })
+
+  it.each(vehicles)(
+    '%s upshifts with a short torque gap, an ignition cut and a jolt',
+    (vehicle) => {
+      const profile = engineProfiles[vehicle]
+      const gearbox = new Gearbox(profile)
+      let gap = 0
+      let cut = 0
+      let lowest = 1
+      let highest = 1
+      let after = 0
+      for (let v = 0; after < 0.4; v += 0.02) {
+        gearbox.update(v, 1, step / 4)
+        if (gearbox.shifts > 0) after += step / 4
+        if (gearbox.torque !== 1) gap += step / 4
+        if (gearbox.shiftCut > 0) cut += step / 4
+        lowest = Math.min(lowest, gearbox.torque)
+        highest = Math.max(highest, gearbox.torque)
+      }
+      expect(gearbox.gear).toBe(2)
+      expect(gap).toBeGreaterThan(automaticShift.gap.least * 0.85)
+      expect(gap).toBeLessThan(automaticShift.gap.most + step)
+      expect(cut).toBeGreaterThan(automaticShift.cut.least - step / 2)
+      expect(cut).toBeLessThan(automaticShift.cut.most + step / 2)
+      expect(lowest).toBeCloseTo(1 - shiftDepth(profile), 1)
+      expect(highest).toBeGreaterThan(1)
+    },
+  )
+
+  it('shifts quickest in the supercar and slowest through a heavy converter', () => {
+    expect(shiftGap(engineProfiles.supercar)).toBeLessThan(shiftGap(engineProfiles.touring))
+    expect(shiftGap(engineProfiles.bus)).toBeGreaterThanOrEqual(shiftGap(engineProfiles.touring))
+    expect(shiftDepth(engineProfiles.supercar)).toBeGreaterThan(shiftDepth(engineProfiles.bus))
+    for (const vehicle of vehicles) {
+      expect(shiftGap(engineProfiles[vehicle])).toBeGreaterThanOrEqual(0.12)
+      expect(shiftGap(engineProfiles[vehicle])).toBeLessThanOrEqual(0.25)
+    }
+  })
+
+  it.each(vehicles)('%s pulls harder in a lower gear than lugging a tall one', (vehicle) => {
+    const profile = engineProfiles[vehicle]
+    const gearbox = new Gearbox(profile)
+    const speed = (profile.gearTops[1] ?? 1) * 0.6
+    gearbox.gear = 2
+    const second = gearbox.multiply(speed)
+    gearbox.gear = 4
+    const fourth = gearbox.multiply(speed)
+    expect(second).toBeGreaterThan(fourth * 1.3)
+    expect(second).toBeLessThanOrEqual(1)
+    gearbox.gear = 1
+    expect(gearbox.multiply(speed)).toBe(1)
+    gearbox.gear = 4
+    gearbox.summit = speed
+    expect(gearbox.multiply(speed)).toBeCloseTo(1, 6)
+  })
+
+  it('brakes on the engine when lifting in drive, harder in a low gear, never near a stop', () => {
+    const gearbox = new Gearbox(engineProfiles.touring)
+    gearbox.gear = 2
+    const low = gearbox.coasting(18, 0)
+    gearbox.gear = 5
+    const high = gearbox.coasting(18, 0)
+    expect(low).toBeGreaterThan(high)
+    expect(high).toBeGreaterThan(0)
+    expect(gearbox.coasting(18, 0.5)).toBe(0)
+    expect(gearbox.coasting(2, 0)).toBe(0)
+    expect(gearbox.coasting(-10, 0)).toBe(0)
   })
 
   it('reports reverse while rolling backwards', () => {

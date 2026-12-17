@@ -17,6 +17,7 @@ import {
   roadModes,
   type Settings,
   steeringAssists,
+  trafficLevels,
   transmissions,
   vehicles,
 } from './world'
@@ -51,6 +52,7 @@ export function decodeSettings(stored: unknown): Settings {
       'weather',
       'roadWear',
       'life',
+      'traffic',
       'vehicle',
       'supercarModel',
       'bike',
@@ -78,6 +80,7 @@ export function decodeSettings(stored: unknown): Settings {
         weather: ['clear', 'overcast', 'rain', 'storm', 'fog'],
         roadWear: roadWears,
         life: lifeLevels,
+        traffic: trafficLevels,
         vehicle: vehicles,
         supercarModel: supercarModels,
         bike: bikeIds,

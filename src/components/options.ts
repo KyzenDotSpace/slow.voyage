@@ -75,6 +75,11 @@ export const life = [
   { id: 'quiet', label: 'Quiet' },
   { id: 'lively', label: 'Lively' },
 ] as const
+export const traffic = [
+  { id: 'off', label: 'None' },
+  { id: 'light', label: 'Light' },
+  { id: 'normal', label: 'Steady' },
+] as const
 export const daylight = [
   { id: 'dawn', label: 'Dawn', icon: Sunrise, mood: 'First light' },
   { id: 'day', label: 'Daylight', icon: CloudSun, mood: 'A clear afternoon' },
