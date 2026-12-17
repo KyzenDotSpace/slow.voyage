@@ -26,7 +26,7 @@ import {
   terminalSpeed,
 } from './engines'
 import { fenceSpring, remainingSpeed, spanStrength } from './fence-damage'
-import { followLimit, type Leader } from './following'
+import { followLimit, type Leader, type RoadUser } from './following'
 import { wallObstacle } from './frontier'
 import { surfaceGrip } from './grip'
 import { HeadingHold, handsOff } from './heading-hold'
@@ -149,6 +149,7 @@ export class CarPhysics {
     return this.released === 0
   }
   leader: () => Leader | null = () => null
+  traffic: () => readonly RoadUser[] = () => []
   suspension: Suspension
   private summitFor: Fitted | null = null
   private summitPower = Number.NaN

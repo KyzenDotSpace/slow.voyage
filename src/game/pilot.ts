@@ -3,9 +3,10 @@ import { type FenceSpan, fenceMaterial, fenceSamples, type Trunk, terrainBounds 
 import { cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce } from './drive'
 import { fitCar, reachableSpeed } from './engines'
-import { followBraking, followLimit } from './following'
+import { followBraking, following, followLimit } from './following'
 import { surfaceGrip } from './grip'
 import { nitroLayout } from './nitro'
+import { Overtaker, overtaking, visibilitySpeed } from './overtake'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import { steeringLimit } from './steering'
@@ -242,6 +243,7 @@ export class Pilot {
   private closest = Number.POSITIVE_INFINITY
   private sinceCloser = 0
   rescues = 0
+  overtake = new Overtaker()
   private centerX = new Float64Array(capacity)
   private normalX = new Float64Array(capacity)
   private normalS = new Float64Array(capacity)
@@ -273,6 +275,7 @@ export class Pilot {
     this.confidence = racecraft.confidence.calm
     this.roaming = false
     this.marks = []
+    this.overtake.reset()
     this.leaveRoam()
   }
 
@@ -328,6 +331,11 @@ export class Pilot {
     if (settings.laneCruise) {
       this.line.count = 0
       return car.autoInput(settings.cruiseSpeed, car.lane)
+    }
+    this.overtake.update(car, settings.traffic === 'off' ? [] : car.traffic(), dt)
+    if (this.overtake.replan) {
+      this.overtake.replan = false
+      this.wait = 0
     }
     this.wait -= dt
     if (this.wait <= 0 || this.line.count === 0) {
@@ -931,6 +939,8 @@ export class Pilot {
     const side = Math.sign(car.lane) || 1
     const inner = footprint.halfWidth + racecraft.centreLine
     const own = side * offset
+    const overtake = this.overtake
+    const shiftHere = overtake.offsetAt(along) ?? own
     for (let i = 0; i < count; i++) {
       const s = along + i * spacing
       const road = world.road(s)
@@ -944,7 +954,16 @@ export class Pilot {
         racecraft.marginSway * (0.5 + 0.5 * smoothNoise(this.seed + 3, s / racecraft.lineCell))
       const bound = Math.max(0.1, room - margin)
       const drift = smoothNoise(this.seed + 5, s / racecraft.lineCell)
-      if (keepLane) {
+      const shifted = keepLane ? overtake.offsetAt(s) : null
+      if (shifted !== null) {
+        const settle = Math.max(0, 1 - (i * spacing) / (20 + v))
+        const spread = 0.3 + Math.abs(own - shiftHere) * settle
+        const low = Math.max(-bound, side * shifted - spread)
+        const high = Math.min(bound, side * shifted + spread)
+        this.middle[i] = (low + high) / 2
+        this.bound[i] = Math.max(0.05, (high - low) / 2)
+        this.bias[i] = side * shifted
+      } else if (keepLane) {
         const outer = Math.max(inner, bound)
         const shortfall = Math.max(0, inner - own, own - outer)
         const merge = shortfall * (racecraft.merge.perMetre + racecraft.merge.perSpeed * v)
@@ -1006,9 +1025,11 @@ export class Pilot {
           (line.s[i] as number) - (line.s[i - 1] as number),
         )
     const charged = car.nitro.level > 0 || car.boosting
-    const ceiling =
+    const ceiling = Math.min(
       reachableSpeed(car.world.settings) *
-      (1 + (charged ? nitroLayout.overspeed * racecraft.boost.headroom : 0))
+        (1 + (charged ? nitroLayout.overspeed * racecraft.boost.headroom : 0)),
+      this.overtake.watching ? visibilitySpeed(settings.weather) : Number.POSITIVE_INFINITY,
+    )
     this.profile(car, count, ceiling, metrics.brake)
   }
 
@@ -1255,12 +1276,17 @@ export class Pilot {
     let needed = 0
     let start = 0
     while (start < line.count - 1 && (line.distance[start + 1] as number) <= travelled) start++
-    const leader = car.leader()
+    const overtake = this.overtake
+    const leader = overtake.watching ? overtake.leader : car.leader()
+    const comfort = overtake.watching ? overtake.comfort : following.comfort
     const target = Math.min(
       line.speed[Math.min(line.count - 1, start + 1)] as number,
-      leader ? followLimit(leader) : Number.POSITIVE_INFINITY,
+      leader ? followLimit(leader, comfort) : Number.POSITIVE_INFINITY,
+      overtake.cap,
     )
     if (leader) needed = followBraking(v, leader)
+    if (v > overtake.cap)
+      needed = Math.max(needed, Math.min(overtaking.drop + 2, (v - overtake.cap) * 1.2))
     for (let i = start + 1; i < line.count; i++) {
       const ahead = (line.distance[i] as number) - travelled
       const allowed = line.speed[i] as number
@@ -1311,7 +1337,8 @@ export class Pilot {
       car.gearPull(),
     )
     const traction = full > 0 ? clamp((spare * 0.95 + resistance) / full, 0.15, 1) : 1
-    const throttle = Math.min(pedals.throttle, traction) * car.feather
+    const pressing = overtake.press && target > v + 0.5
+    const throttle = (pressing ? traction : Math.min(pedals.throttle, traction)) * car.feather
     const rules = racecraft.boost
     let straight = 0
     for (let k = start; k < Math.min(start + 5, line.count); k++)
