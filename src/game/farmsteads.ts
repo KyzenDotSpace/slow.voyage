@@ -21,7 +21,7 @@ export const farmLayout = {
   sink: 0.35,
   eave: 0.35,
   roof: 0.14,
-  chimney: { width: 0.55, above: 0.9, inset: 1 },
+  chimney: { width: 0.62, above: 0.9, inset: 0.75, cope: 0.12, pot: 0.38 },
   tractor: 0.55,
   trailer: 0.45,
   hitched: 0.6,
@@ -45,57 +45,81 @@ export const chimneyShare: Record<Season, number> = { summer: 0.35, autumn: 0.75
 
 type Tone = readonly number[]
 
+export type Cladding = 'render' | 'stone' | 'timber' | 'metal'
+
+interface Finish {
+  tone: Tone
+  cladding: Cladding
+}
+
 interface FarmLook {
-  walls: readonly Tone[]
+  walls: readonly Finish[]
   roofs: readonly Tone[]
-  barns: readonly Tone[]
+  barns: readonly Finish[]
   barnRoofs: readonly Tone[]
   pitch: number
 }
 
 const stone: Tone = [0.24, 0.23, 0.21]
-const trim: Tone = [0.62, 0.61, 0.57]
+const trim: Tone = [0.42, 0.41, 0.38]
+const dressing: Tone = [0.19, 0.18, 0.16]
+const algae: Tone = [0.6, 0.66, 0.52]
+const gutter: Tone = [0.045, 0.045, 0.05]
+const pot: Tone = [0.4, 0.19, 0.11]
+const lichen: Tone = [0.15, 0.16, 0.11]
+const moss: Tone = [0.11, 0.14, 0.08]
+const rust: Tone = [0.27, 0.12, 0.05]
 const glass: Tone = [0.04, 0.05, 0.06]
 const door: Tone = [0.14, 0.1, 0.07]
 const tyre: Tone = [0.03, 0.03, 0.03]
 const steel: Tone = [0.08, 0.08, 0.085]
 const straw: Tone = [0.5, 0.41, 0.21]
 
+const render = (tone: Tone): Finish => ({ tone, cladding: 'render' })
+const stoned = (tone: Tone): Finish => ({ tone, cladding: 'stone' })
+const timber = (tone: Tone): Finish => ({ tone, cladding: 'timber' })
+const metal = (tone: Tone): Finish => ({ tone, cladding: 'metal' })
+
+const cream: Tone = [0.4, 0.355, 0.27]
+const whitewash: Tone = [0.43, 0.415, 0.37]
+const greyStone: Tone = [0.23, 0.22, 0.2]
+const ochre: Tone = [0.42, 0.31, 0.17]
+
 export const farmLooks: Record<Landscape, FarmLook> = {
   highlands: {
     walls: [
-      [0.7, 0.69, 0.64],
-      [0.36, 0.35, 0.32],
-      [0.62, 0.6, 0.55],
+      render(cream),
+      render(cream),
+      render(whitewash),
+      render(whitewash),
+      stoned(greyStone),
+      stoned([0.27, 0.25, 0.22]),
+      render(ochre),
     ],
     roofs: [
-      [0.12, 0.13, 0.14],
-      [0.16, 0.16, 0.17],
+      [0.075, 0.082, 0.092],
+      [0.095, 0.098, 0.105],
+      [0.085, 0.085, 0.088],
     ],
     barns: [
-      [0.33, 0.34, 0.33],
-      [0.09, 0.16, 0.1],
-      [0.3, 0.14, 0.07],
+      metal([0.25, 0.255, 0.25]),
+      metal([0.22, 0.11, 0.06]),
+      metal([0.11, 0.155, 0.115]),
+      timber([0.2, 0.15, 0.1]),
     ],
     barnRoofs: [
-      [0.25, 0.26, 0.26],
-      [0.28, 0.12, 0.06],
+      [0.18, 0.185, 0.185],
+      [0.19, 0.095, 0.05],
     ],
     pitch: 0.8,
   },
   alpine: {
-    walls: [
-      [0.68, 0.66, 0.6],
-      [0.25, 0.15, 0.08],
-    ],
+    walls: [render([0.58, 0.56, 0.5]), timber([0.25, 0.15, 0.08]), stoned([0.33, 0.31, 0.28])],
     roofs: [
       [0.16, 0.14, 0.13],
       [0.2, 0.19, 0.18],
     ],
-    barns: [
-      [0.22, 0.13, 0.07],
-      [0.3, 0.2, 0.12],
-    ],
+    barns: [timber([0.22, 0.13, 0.07]), timber([0.3, 0.2, 0.12])],
     barnRoofs: [
       [0.18, 0.17, 0.16],
       [0.24, 0.23, 0.22],
@@ -103,18 +127,12 @@ export const farmLooks: Record<Landscape, FarmLook> = {
     pitch: 0.5,
   },
   desert: {
-    walls: [
-      [0.55, 0.42, 0.3],
-      [0.62, 0.52, 0.4],
-    ],
+    walls: [render([0.55, 0.42, 0.3]), render([0.6, 0.5, 0.38])],
     roofs: [
       [0.35, 0.3, 0.26],
       [0.42, 0.42, 0.41],
     ],
-    barns: [
-      [0.4, 0.41, 0.4],
-      [0.35, 0.18, 0.09],
-    ],
+    barns: [metal([0.4, 0.41, 0.4]), metal([0.35, 0.18, 0.09])],
     barnRoofs: [
       [0.42, 0.42, 0.41],
       [0.33, 0.17, 0.08],
@@ -122,19 +140,12 @@ export const farmLooks: Record<Landscape, FarmLook> = {
     pitch: 0.28,
   },
   forest: {
-    walls: [
-      [0.3, 0.2, 0.12],
-      [0.7, 0.69, 0.64],
-      [0.38, 0.08, 0.05],
-    ],
+    walls: [timber([0.3, 0.2, 0.12]), render(whitewash), timber([0.38, 0.08, 0.05])],
     roofs: [
       [0.14, 0.12, 0.11],
       [0.24, 0.08, 0.05],
     ],
-    barns: [
-      [0.38, 0.08, 0.05],
-      [0.3, 0.28, 0.25],
-    ],
+    barns: [timber([0.38, 0.08, 0.05]), timber([0.3, 0.28, 0.25])],
     barnRoofs: [
       [0.2, 0.2, 0.2],
       [0.14, 0.13, 0.12],
@@ -142,18 +153,12 @@ export const farmLooks: Record<Landscape, FarmLook> = {
     pitch: 0.85,
   },
   canyon: {
-    walls: [
-      [0.5, 0.36, 0.25],
-      [0.32, 0.23, 0.15],
-    ],
+    walls: [render([0.5, 0.36, 0.25]), timber([0.32, 0.23, 0.15])],
     roofs: [
       [0.38, 0.38, 0.37],
       [0.3, 0.15, 0.08],
     ],
-    barns: [
-      [0.32, 0.22, 0.14],
-      [0.38, 0.39, 0.38],
-    ],
+    barns: [timber([0.32, 0.22, 0.14]), metal([0.38, 0.39, 0.38])],
     barnRoofs: [
       [0.36, 0.36, 0.35],
       [0.3, 0.15, 0.07],
@@ -161,19 +166,12 @@ export const farmLooks: Record<Landscape, FarmLook> = {
     pitch: 0.35,
   },
   fjord: {
-    walls: [
-      [0.42, 0.08, 0.05],
-      [0.72, 0.72, 0.68],
-      [0.55, 0.38, 0.12],
-    ],
+    walls: [timber([0.42, 0.08, 0.05]), timber(whitewash), timber([0.55, 0.38, 0.12])],
     roofs: [
       [0.1, 0.1, 0.11],
       [0.18, 0.17, 0.16],
     ],
-    barns: [
-      [0.4, 0.07, 0.05],
-      [0.36, 0.08, 0.06],
-    ],
+    barns: [timber([0.4, 0.07, 0.05]), timber([0.36, 0.08, 0.06])],
     barnRoofs: [
       [0.12, 0.12, 0.12],
       [0.2, 0.2, 0.2],
@@ -181,18 +179,12 @@ export const farmLooks: Record<Landscape, FarmLook> = {
     pitch: 0.9,
   },
   jungle: {
-    walls: [
-      [0.55, 0.5, 0.4],
-      [0.3, 0.4, 0.3],
-    ],
+    walls: [render([0.55, 0.5, 0.4]), render([0.3, 0.4, 0.3])],
     roofs: [
       [0.32, 0.15, 0.07],
       [0.4, 0.41, 0.4],
     ],
-    barns: [
-      [0.28, 0.2, 0.12],
-      [0.24, 0.18, 0.11],
-    ],
+    barns: [timber([0.28, 0.2, 0.12]), timber([0.24, 0.18, 0.11])],
     barnRoofs: [
       [0.32, 0.15, 0.07],
       [0.36, 0.2, 0.1],
@@ -222,7 +214,7 @@ export const machineTones: Record<'tractors' | 'trailers' | 'rims', readonly Ton
   ],
 } as const
 
-export type BuildingKind = 'house' | 'barn' | 'hay'
+export type BuildingKind = 'house' | 'barn' | 'hay' | 'annex' | 'porch'
 
 export interface Building {
   kind: BuildingKind
@@ -237,6 +229,9 @@ export interface Building {
   roof: Tone
   floor: number
   base: number
+  cladding: Cladding
+  grain: number
+  stacks?: number
 }
 
 export type MachineKind = 'tractor' | 'trailer'
@@ -419,10 +414,13 @@ function planFarmstead(world: World, index: number): Farmstead | null {
       width: houseWidth,
       wall: twoStorey ? 5 : 2.9,
       rise: (houseWidth / 2) * look.pitch,
-      walls: pickTone(look.walls, roll(29)),
+      walls: pickTone(look.walls, roll(29)).tone,
       roof: pickTone(look.roofs, roll(31)),
       floor: 0,
       base: 0,
+      cladding: pickTone(look.walls, roll(29)).cladding,
+      grain: roll(301),
+      stacks: roll(303) < 0.55 ? 2 : 1,
     }
     const barnLength = 12 + roll(37) * 6
     const barnWidth = 8 + roll(41) * 3
@@ -438,10 +436,12 @@ function planFarmstead(world: World, index: number): Farmstead | null {
       width: barnWidth,
       wall: 4.4 + roll(67) * 1.6,
       rise: (barnWidth / 2) * Math.max(0.35, look.pitch * 0.8),
-      walls: pickTone(look.barns, roll(71)),
+      walls: pickTone(look.barns, roll(71)).tone,
       roof: pickTone(look.barnRoofs, roll(73)),
       floor: 0,
       base: 0,
+      cladding: pickTone(look.barns, roll(71)).cladding,
+      grain: roll(307),
     }
     const buildings = [house, barn]
     if (roll(79) < farmLayout.hay) {
@@ -459,6 +459,8 @@ function planFarmstead(world: World, index: number): Farmstead | null {
         roof: pickTone(look.barnRoofs, roll(103)),
         floor: 0,
         base: 0,
+        cladding: 'metal',
+        grain: roll(311),
       })
     }
     let steep = false
@@ -472,6 +474,51 @@ function planFarmstead(world: World, index: number): Farmstead | null {
       )
     )
       continue
+    const extras: Building[] = []
+    const wings = house.wall > 4 ? [roll(313) < 0.55 ? -side : 0, roll(317) < 0.5 ? 1 : 0] : [0, 0]
+    if (wings[0]) {
+      const length = 2.8 + roll(319) * 1.2
+      const at = localPoint(
+        house,
+        wings[0] * (house.length / 2 + length / 2 - 0.05),
+        house.width * 0.12,
+      )
+      extras.push({
+        ...house,
+        kind: 'annex',
+        x: at.lx,
+        z: at.lz,
+        yaw: house.yaw + (roll(341) - 0.5) * 0.012,
+        length,
+        width: house.width * 0.72,
+        wall: 2.3,
+        rise: house.width * 0.36 * look.pitch * 0.6,
+        grain: roll(331),
+        stacks: 0,
+      })
+    }
+    if (wings[1]) {
+      const at = localPoint(house, doorAt(house), -house.width / 2 - 0.85)
+      extras.push({
+        ...house,
+        kind: 'porch',
+        x: at.lx,
+        z: at.lz,
+        yaw: house.yaw + Math.PI / 2,
+        length: 1.8,
+        width: 2.3,
+        wall: 2.3,
+        rise: 0.85,
+        grain: roll(337),
+        stacks: 0,
+      })
+    }
+    for (const extra of extras) {
+      settle(world, farm, extra)
+      extra.base = Math.min(extra.base, house.floor - farmLayout.sink)
+      extra.floor = house.floor
+      if (extra.floor - extra.base < farmLayout.spread + 0.6) buildings.push(extra)
+    }
     const radius =
       Math.max(
         ...buildings.map(
@@ -575,7 +622,13 @@ function planFarmstead(world: World, index: number): Farmstead | null {
       chimney: {
         x: chimneyPoint.x,
         s: chimneyPoint.s,
-        y: house.floor + house.wall + house.rise + farmLayout.chimney.above,
+        y:
+          house.floor +
+          house.wall +
+          house.rise +
+          farmLayout.chimney.above +
+          farmLayout.chimney.cope +
+          farmLayout.chimney.pot,
       },
       smoke: roll(293),
       yard,
@@ -632,96 +685,428 @@ function at(base: THREE.Matrix4, x: number, y: number, z: number) {
   return piece.copy(base).multiply(step.makeTranslation(x, y, z))
 }
 
+type Paint = (point: THREE.Vector3, u: number, v: number, out: number[]) => void
+
+const sheetPoint = new THREE.Vector3()
+const sheetWorld = new THREE.Vector3()
+const sheetNormal = new THREE.Vector3()
+const sheetTurn = new THREE.Matrix3()
+const sheetTone = [0, 0, 0]
+
+function smooth(from: number, to: number, value: number) {
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
+
+function speckle(grain: number, x: number, y: number, z: number) {
+  return (
+    hash(Math.round(grain * 9973), Math.round(x * 20), Math.round(y * 20), Math.round(z * 20)) * 2 -
+    1
+  )
+}
+
+function blend(out: number[], tone: Tone, amount: number) {
+  for (let channel = 0; channel < 3; channel++)
+    out[channel] =
+      (out[channel] ?? 0) + ((tone[channel] ?? 0) - (out[channel] ?? 0)) * Math.min(1, amount)
+}
+
+function sheet(
+  kit: ClutterKit,
+  base: THREE.Matrix4,
+  origin: THREE.Vector3,
+  u: THREE.Vector3,
+  v: THREE.Vector3,
+  columns: number,
+  rows: number,
+  paint: Paint,
+  taper = false,
+) {
+  sheetTurn.getNormalMatrix(base)
+  sheetNormal.crossVectors(u, v).normalize().applyMatrix3(sheetTurn).normalize()
+  const first = kit.positions.length / 3
+  for (let row = 0; row <= rows; row++) {
+    const b = row / rows
+    for (let column = 0; column <= columns; column++) {
+      const a = column / columns
+      const spread = taper ? 0.5 + (a - 0.5) * (1 - b) : a
+      sheetPoint.copy(origin).addScaledVector(u, spread).addScaledVector(v, b)
+      sheetWorld.copy(sheetPoint).applyMatrix4(base)
+      kit.positions.push(sheetWorld.x, sheetWorld.y, sheetWorld.z)
+      kit.normals.push(sheetNormal.x, sheetNormal.y, sheetNormal.z)
+      paint(sheetPoint, a, b, sheetTone)
+      kit.colors.push(sheetTone[0] ?? 0, sheetTone[1] ?? 0, sheetTone[2] ?? 0)
+    }
+  }
+  const width = columns + 1
+  for (let row = 0; row < rows; row++)
+    for (let column = 0; column < columns; column++) {
+      const corner = first + row * width + column
+      kit.indices.push(
+        corner,
+        corner + 1,
+        corner + width + 1,
+        corner,
+        corner + width + 1,
+        corner + width,
+      )
+    }
+}
+
+function vec(x: number, y: number, z: number) {
+  return new THREE.Vector3(x, y, z)
+}
+
+function clad(building: Building, height: number, eaves: boolean, gable: boolean): Paint {
+  const { floor, grain, cladding } = building
+  const tone = scaled(building.walls, 0.94 + grain * 0.12)
+  return (point, a, b, out) => {
+    const y = point.y - floor
+    const along = point.x + point.z
+    for (let channel = 0; channel < 3; channel++) out[channel] = tone[channel] ?? 0
+    const broad =
+      0.5 * Math.sin(along * 0.9 + grain * 17) + 0.5 * Math.sin(along * 0.37 + y * 0.5 + grain * 29)
+    let shade = 1
+    if (cladding === 'render') {
+      shade += speckle(grain, point.x, point.y, point.z) * 0.04 + broad * 0.06
+      const runoff = hash(Math.round(grain * 983), Math.round(along * 1.6))
+      if (runoff > 0.68) shade -= (runoff - 0.68) * 0.45 * smooth(height * 0.25, height, y)
+    } else if (cladding === 'stone')
+      shade += speckle(grain, point.x, point.y, point.z) * 0.14 + broad * 0.05
+    else if (cladding === 'timber') {
+      const board = Math.round(along * 5)
+      shade += (hash(Math.round(grain * 997), board) - 0.5) * 0.28 + broad * 0.04
+    } else {
+      const rib = Math.round(along / 0.2)
+      shade += (rib % 2 ? 0.07 : -0.07) + broad * 0.05
+      const streak = hash(Math.round(grain * 991), rib)
+      if (streak > 0.55) blend(out, rust, (streak - 0.55) * 1.3 * (1 - (y / height) * 0.7))
+    }
+    if (cladding === 'timber') blend(out, [0.3, 0.29, 0.27], b * 0.18)
+    for (let channel = 0; channel < 3; channel++) out[channel] = (out[channel] ?? 0) * shade
+    const dirt = 1 - smooth(0, 1.3, y)
+    for (let channel = 0; channel < 3; channel++)
+      out[channel] =
+        (out[channel] ?? 0) * (1 - dirt * 0.6 * (1 - (algae[channel] ?? 0)) - dirt * 0.18)
+    let dark = 0
+    if (eaves) dark = smooth(height - 1.3, height, y) * 0.42
+    if (gable) dark = smooth(0.62, 1, Math.abs(a - 0.5) * 2) * 0.28 + smooth(0.8, 1, b) * 0.1
+    for (let channel = 0; channel < 3; channel++) out[channel] = (out[channel] ?? 0) * (1 - dark)
+  }
+}
+
+function covering(building: Building, metalRoof: boolean): Paint {
+  const { roof, grain } = building
+  return (point, _a, b, out) => {
+    for (let channel = 0; channel < 3; channel++) out[channel] = roof[channel] ?? 0
+    let shade = 1
+    if (metalRoof) {
+      shade += Math.round(point.x / 0.2 + point.z / 0.2) % 2 ? 0.08 : -0.08
+      const patch =
+        0.5 + 0.5 * Math.sin(point.x * 0.6 + grain * 10) * Math.sin(point.z * 0.9 + grain * 7)
+      if (patch > 0.6) blend(out, rust, (patch - 0.6) * 1.3)
+    } else {
+      shade += speckle(grain, point.x, point.y, point.z) * 0.16
+      shade += Math.round(b * 40) % 2 ? 0.04 : -0.04
+      if (hash(Math.round(grain * 977), Math.round(point.x * 4), Math.round(point.y * 4)) > 0.97)
+        blend(out, lichen, 0.3)
+    }
+    if (b < 0.14) blend(out, moss, (1 - b / 0.14) * 0.3)
+    for (let channel = 0; channel < 3; channel++) out[channel] = (out[channel] ?? 0) * shade
+  }
+}
+
 function roofPlanes(kit: ClutterKit, base: THREE.Matrix4, building: Building, top: number) {
   const { length, width, rise, roof } = building
   const eave = farmLayout.eave
   const thick = farmLayout.roof
   const angle = Math.atan2(rise, width / 2)
-  const slope = Math.hypot(width / 2, rise) + eave
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const hyp = Math.hypot(width / 2, rise)
+  const slope = hyp + eave
+  const metalRoof = building.kind === 'barn'
+  const paint = covering(building, metalRoof)
+  const spacing = metalRoof ? 0.2 : 0.5
   for (const side of [-1, 1]) {
-    const z =
-      side * (width / 4 + (Math.cos(angle) * eave) / 2) + side * Math.sin(angle) * thick * 0.5
-    const y = top + rise / 2 - (Math.sin(angle) * eave) / 2 + Math.cos(angle) * thick * 0.5
+    const z = side * (width / 4 + (cos * eave) / 2) + side * sin * thick * 0.5
+    const y = top + rise / 2 - (sin * eave) / 2 + cos * thick * 0.5
     at(base, 0, y, z).multiply(step.makeRotationX(side * angle))
-    kit.box(piece, length + eave * 2, thick, slope, roof)
+    kit.box(piece, length + eave * 2, thick, slope, scaled(roof, 0.6))
+    const lift = thick + 0.008
+    const reach = length / 2 + eave
+    const origin = vec(
+      side > 0 ? -reach : reach,
+      top - sin * eave + cos * lift,
+      side * (width / 2 + cos * eave + sin * lift),
+    )
+    sheet(
+      kit,
+      base,
+      origin,
+      vec(side > 0 ? reach * 2 : -reach * 2, 0, 0),
+      vec(0, sin * slope, -side * cos * slope),
+      Math.max(2, Math.ceil((reach * 2) / spacing)),
+      Math.max(2, Math.ceil(slope / (metalRoof ? 0.8 : 0.4))),
+      paint,
+    )
+    kit.box(
+      at(base, 0, top - sin * eave - 0.05, side * (width / 2 + cos * eave - 0.03)),
+      length + eave * 2,
+      0.1,
+      0.11,
+      gutter,
+    )
   }
-  kit.box(at(base, 0, top + rise + thick * 0.6, 0), length + eave * 2, 0.12, 0.3, scaled(roof, 0.8))
+  kit.box(
+    at(base, 0, top + rise + thick * 0.7, 0),
+    length + eave * 2 + 0.04,
+    0.16,
+    0.36,
+    scaled(roof, 0.5),
+  )
 }
 
-function windows(kit: ClutterKit, base: THREE.Matrix4, building: Building, face: number) {
-  const { length, width, wall, floor } = building
+function plate(
+  kit: ClutterKit,
+  base: THREE.Matrix4,
+  x: number,
+  y: number,
+  z: number,
+  facingX: boolean,
+  along: number,
+  height: number,
+  depth: number,
+  tone: Tone,
+) {
+  kit.box(at(base, x, y, z), facingX ? depth : along, height, facingX ? along : depth, tone)
+}
+
+function opening(
+  kit: ClutterKit,
+  base: THREE.Matrix4,
+  building: Building,
+  centre: number,
+  y: number,
+  face: { x: boolean; out: number; at: number },
+  size: { width: number; height: number },
+) {
+  const put = (
+    offset: number,
+    across: number,
+    rise: number,
+    along: number,
+    tall: number,
+    depth: number,
+    tone: Tone,
+  ) => {
+    const surface = face.at + face.out * offset
+    if (face.x) plate(kit, base, surface, rise, centre + across, true, along, tall, depth, tone)
+    else plate(kit, base, centre + across, rise, surface, false, along, tall, depth, tone)
+  }
+  const { width, height } = size
+  const dressed = building.cladding === 'stone' ? [0.4, 0.38, 0.34] : dressing
+  const framed = building.cladding === 'timber' ? trim : dressed
+  put(0.012, 0, y, width - 0.06, height - 0.06, 0.02, glass)
+  for (const end of [-1, 1]) {
+    put(0.03, end * (width / 2 - 0.035), y, 0.07, height, 0.04, trim)
+    put(0.03, 0, y + end * (height / 2 - 0.035), width, 0.07, 0.04, trim)
+  }
+  put(0.03, 0, y + height * 0.08, width - 0.1, 0.05, 0.035, trim)
+  put(0.03, 0, y, 0.045, height - 0.1, 0.035, trim)
+  put(0.07, 0, y - height / 2 - 0.05, width + 0.22, 0.07, 0.14, framed)
+  put(0.025, 0, y + height / 2 + 0.1, width + 0.26, 0.16, 0.05, framed)
+}
+
+export function doorAt(building: Pick<Building, 'length'>) {
+  const columns = Math.max(2, Math.floor(building.length / 2.7))
+  return -building.length / 2 + ((Math.floor(columns / 2) + 0.5) * building.length) / columns
+}
+
+const doorTones: readonly Tone[] = [[0.1, 0.18, 0.12], [0.32, 0.06, 0.05], [0.08, 0.1, 0.2], door]
+
+function entrance(
+  kit: ClutterKit,
+  base: THREE.Matrix4,
+  building: Building,
+  centre: number,
+  face: { x: boolean; out: number; at: number },
+) {
+  const { floor } = building
+  const tone = pickTone(doorTones, (building.grain * 13.7) % 1)
+  const put = (
+    offset: number,
+    rise: number,
+    along: number,
+    tall: number,
+    depth: number,
+    shade: Tone,
+  ) => {
+    const surface = face.at + face.out * offset
+    if (face.x) plate(kit, base, surface, rise, centre, true, along, tall, depth, shade)
+    else plate(kit, base, centre, rise, surface, false, along, tall, depth, shade)
+  }
+  put(0.02, floor + 1.05, 1, 2.1, 0.05, tone)
+  put(0.03, floor + 2.2, 1.3, 0.16, 0.06, building.cladding === 'timber' ? trim : dressing)
+  put(0.2, floor + 0.05, 1.4, 0.16, 0.42, dressing)
+}
+
+function windowsOn(kit: ClutterKit, base: THREE.Matrix4, building: Building, annexSide: number) {
+  const { length, width, wall, floor, rise } = building
   const columns = Math.max(2, Math.floor(length / 2.7))
-  const rows = wall > 4 ? [1.45, 3.6] : [1.45]
-  const z = face * (width / 2 + 0.02)
+  const rows = wall > 4 ? [1.45, 3.75] : [1.45]
   const middle = Math.floor(columns / 2)
-  for (let column = 0; column < columns; column++) {
-    const x = -length / 2 + ((column + 0.5) * length) / columns
-    for (const [row, rise] of rows.entries()) {
-      if (face < 0 && row === 0 && column === middle) {
-        kit.box(at(base, x, floor + 1.05, z), 1, 2.1, 0.08, door)
-        continue
+  const size = { width: 0.86, height: 1.1 }
+  for (const out of [-1, 1]) {
+    const face = { x: false, out, at: (out * width) / 2 }
+    for (let column = 0; column < columns; column++) {
+      const x = -length / 2 + ((column + 0.5) * length) / columns
+      for (const [row, lift] of rows.entries()) {
+        if (out < 0 && row === 0 && column === middle) {
+          entrance(kit, base, building, x, face)
+          continue
+        }
+        if (out > 0 && row === 0 && column % 2) continue
+        opening(kit, base, building, x, floor + lift, face, size)
       }
-      if (face > 0 && row === 0 && column % 2) continue
-      kit.box(at(base, x, floor + rise, z - face * 0.01), 1.02, 1.22, 0.05, trim)
-      kit.box(at(base, x, floor + rise, z + face * 0.015), 0.82, 1.02, 0.05, glass)
     }
+  }
+  for (const out of [-1, 1]) {
+    const face = { x: true, out, at: (out * length) / 2 }
+    if (out !== annexSide) opening(kit, base, building, width * 0.18, floor + 1.45, face, size)
+    if (wall > 4) opening(kit, base, building, -width * 0.2, floor + 3.75, face, size)
+    if (rise > 1.6)
+      opening(kit, base, building, 0, floor + wall + rise * 0.3, face, { width: 0.6, height: 0.72 })
+  }
+}
+
+function stack(kit: ClutterKit, base: THREE.Matrix4, building: Building, x: number) {
+  const { wall, rise, floor, grain } = building
+  const { width: size, above, cope, pot: tall } = farmLayout.chimney
+  const height = rise + above + 0.6
+  const top = floor + wall + rise + above
+  const body =
+    building.cladding === 'render' ? scaled(building.walls, 0.82 + grain * 0.1) : greyStone
+  kit.box(at(base, x, top - height / 2, 0), size, height, size * 1.5, body)
+  kit.box(at(base, x, top + cope / 2, 0), size + 0.16, cope, size * 1.5 + 0.16, dressing)
+  const pots = grain > 0.3 ? 2 : 1
+  for (let index = 0; index < pots; index++) {
+    const z = pots > 1 ? (index - 0.5) * 0.36 : 0
+    const tone = hash(Math.round(grain * 991), index) < 0.2 ? [0.3, 0.3, 0.29] : pot
+    at(base, x, top + cope + tall / 2, z).multiply(step.makeRotationX(-Math.PI / 2))
+    kit.slab(piece, polygon(8, 0.11 + index * 0.01), tall, tone)
   }
 }
 
 function shell(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
-  const { length, width, wall, floor, walls } = building
+  const { length, width, wall, floor, rise } = building
   const plinth = floor - building.base + 0.2
   kit.box(at(base, 0, building.base + plinth / 2, 0), length + 0.12, plinth, width + 0.12, stone)
-  kit.box(at(base, 0, floor + wall / 2, 0), length, wall, width, walls)
-  at(base, 0, floor + wall, 0).multiply(step.makeRotationY(Math.PI / 2))
-  kit.slab(
-    piece,
-    [
-      [-width / 2, 0],
-      [width / 2, 0],
-      [0, building.rise],
-    ],
-    length,
-    walls,
-  )
+  const fine = building.cladding === 'metal' || building.cladding === 'timber'
+  const spacing = fine ? 0.2 : 0.55
+  const rows = Math.max(3, Math.ceil(wall / (fine ? 0.5 : 0.35)))
+  const halfL = length / 2
+  const halfW = width / 2
+  const faces = [
+    { origin: vec(halfL, floor, -halfW), u: vec(-length, 0, 0), span: length, eaves: true },
+    { origin: vec(-halfL, floor, halfW), u: vec(length, 0, 0), span: length, eaves: true },
+    { origin: vec(halfL, floor, halfW), u: vec(0, 0, -width), span: width, eaves: false },
+    { origin: vec(-halfL, floor, -halfW), u: vec(0, 0, width), span: width, eaves: false },
+  ]
+  for (const face of faces)
+    sheet(
+      kit,
+      base,
+      face.origin,
+      face.u,
+      vec(0, wall, 0),
+      Math.max(2, Math.ceil(face.span / spacing)),
+      rows,
+      clad(building, wall, face.eaves, false),
+    )
+  for (const face of faces.slice(2)) {
+    const lifted = face.origin.clone()
+    lifted.y += wall
+    sheet(
+      kit,
+      base,
+      lifted,
+      face.u,
+      vec(0, rise, 0),
+      Math.max(2, Math.ceil(face.span / spacing)),
+      Math.max(2, Math.ceil(rise / 0.4)),
+      clad(building, wall + rise, false, true),
+      true,
+    )
+  }
   roofPlanes(kit, base, building, floor + wall)
 }
 
-function house(kit: ClutterKit, base: THREE.Matrix4, building: Building, side: number) {
+function downpipes(kit: ClutterKit, base: THREE.Matrix4, building: Building, ends: number[]) {
+  const { length, width, wall, floor } = building
+  for (const out of [-1, 1])
+    for (const end of ends)
+      kit.box(
+        at(base, end * (length / 2 - 0.25), floor + wall / 2, out * (width / 2 + 0.07)),
+        0.075,
+        wall,
+        0.075,
+        gutter,
+      )
+}
+
+function house(kit: ClutterKit, base: THREE.Matrix4, building: Building, farm: Farmstead) {
   shell(kit, base, building)
-  windows(kit, base, building, -1)
-  windows(kit, base, building, 1)
-  const { length, wall, rise, floor } = building
-  const { width: size, above, inset } = farmLayout.chimney
-  const height = rise + above + 0.6
-  const x = side * (length / 2 - inset)
-  kit.box(at(base, x, floor + wall + rise + above - height / 2, 0), size, height, size, stone)
-  kit.box(at(base, x, floor + wall + rise + above + 0.06, 0), size + 0.14, 0.12, size + 0.14, stone)
+  const annex = farm.buildings.find((other) => other.kind === 'annex')
+  windowsOn(kit, base, building, annex ? Math.sign(annex.x) : 0)
+  downpipes(kit, base, building, [-1, 1])
+  const x = farm.side * (building.length / 2 - farmLayout.chimney.inset)
+  stack(kit, base, building, x)
+  if ((building.stacks ?? 1) > 1) stack(kit, base, building, -x)
+}
+
+function annex(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
+  shell(kit, base, building)
+  opening(
+    kit,
+    base,
+    building,
+    0,
+    building.floor + 1.3,
+    { x: false, out: -1, at: -building.width / 2 },
+    {
+      width: 0.7,
+      height: 0.9,
+    },
+  )
+}
+
+function porch(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
+  shell(kit, base, building)
+  entrance(kit, base, building, 0, { x: true, out: 1, at: building.length / 2 })
 }
 
 function barn(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
   shell(kit, base, building)
   const { length, width, wall, floor, walls } = building
-  const batten = scaled(walls, 0.72)
-  for (const face of [-1, 1])
-    for (let x = -length / 2 + 0.6; x < length / 2 - 0.3; x += 1.25)
-      kit.box(
-        at(base, x, floor + wall / 2, face * (width / 2 + 0.025)),
-        0.07,
-        wall - 0.1,
-        0.05,
-        batten,
-      )
   const doorTone = scaled(walls, 0.45)
   const high = Math.min(wall - 0.5, 3.9)
   kit.box(
-    at(base, length / 2 + 0.03, floor + high / 2, 0),
+    at(base, length / 2 + 0.04, floor + high / 2, 0),
     0.08,
     high,
     Math.min(4, width - 2),
     doorTone,
   )
-  kit.box(at(base, 0, floor + 1.1, -width / 2 - 0.03), 1.2, 2.2, 0.08, doorTone)
+  kit.box(
+    at(base, length / 2 + 0.06, floor + high + 0.08, 0),
+    0.1,
+    0.1,
+    Math.min(4, width - 2) + 1,
+    gutter,
+  )
+  kit.box(at(base, 0, floor + 1.1, -width / 2 - 0.04), 1.2, 2.2, 0.08, doorTone)
+  downpipes(kit, base, building, [1])
 }
 
 function hayShed(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
@@ -812,8 +1197,10 @@ export function farmGeometry(kit: ClutterKit, farm: Farmstead, anchor: number) {
       .copy(origin)
       .multiply(step.makeTranslation(building.x, 0, building.z))
       .multiply(piece.makeRotationY(building.yaw))
-    if (building.kind === 'house') house(kit, base, building, farm.side)
+    if (building.kind === 'house') house(kit, base, building, farm)
     else if (building.kind === 'barn') barn(kit, base, building)
+    else if (building.kind === 'annex') annex(kit, base, building)
+    else if (building.kind === 'porch') porch(kit, base, building)
     else hayShed(kit, base, building)
   }
   if (farm.silo) {

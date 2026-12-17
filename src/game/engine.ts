@@ -142,6 +142,24 @@ import {
 const paintBudget = 30
 const retireDelay = 90
 
+function texturesIn(root: THREE.Object3D, visibleOnly = false) {
+  const textures = new Set<THREE.Texture>()
+  const collect = (value: unknown) => {
+    if (value instanceof THREE.Texture && !value.isRenderTargetTexture) textures.add(value)
+  }
+  const collectTextures = (object: THREE.Object3D) => {
+    if (!(object instanceof THREE.Mesh)) return
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      for (const value of Object.values(material)) collect(value)
+      if (material instanceof THREE.ShaderMaterial)
+        for (const uniform of Object.values(material.uniforms)) collect(uniform.value)
+    }
+  }
+  if (visibleOnly) root.traverseVisible(collectTextures)
+  else root.traverse(collectTextures)
+  return textures
+}
+
 export const garageFraming = {
   narrow: 640,
   side: 190,
@@ -181,6 +199,7 @@ export class RoadEngine {
   mirrored = false
   ultraKit: typeof import('./ultra') | null = null
   ultraPending: Promise<void> | null = null
+  ultraLate = false
   governor = new FrameGovernor()
   gpuClock: GpuClock | null = null
   strainGauge = new StrainGauge()
@@ -604,7 +623,6 @@ export class RoadEngine {
     if (!budget.software) {
       this.life = new Life(this.world)
       this.cast = new Cast()
-      this.cast.expect(castKinds(this.settings))
       this.life.stage = this.cast
       const canopy = this.terrain
       this.life.shadeAt = (x, s) => canopy.shadeAt(x, s)
@@ -699,7 +717,6 @@ export class RoadEngine {
     const p = this.physics
     this.follow(p.s)
     await Promise.all([
-      this.ultraPending,
       this.terrain.grassMaterial.rock.ready,
       this.terrain.boulders?.ready,
       this.terrain.foliage.ready,
@@ -725,14 +742,10 @@ export class RoadEngine {
     const warming = specimens([
       ...this.terrain.specimens(),
       ...(this.terrain.boulders?.specimens() ?? []),
-      ...(this.limited && !this.software ? [] : this.workshop.specimens()),
-      ...(this.cockpitLooks?.specimens() ?? []),
     ])
     warming.group.position.set(p.x, p.y, -p.s)
     this.scene.add(warming.group)
     await this.renderer.compileAsync(this.scene, this.camera)
-    if (this.cockpitLooks)
-      for (const texture of allTrimTextures()) this.renderer.initTexture(texture)
     this.renderer.setRenderTarget(null)
     await this.settleGraphics()
     if (this.disposed) return warming.dispose()
@@ -740,17 +753,20 @@ export class RoadEngine {
     if (!this.software) this.drawScene()
     warming.dispose()
     if (!this.software) this.renderer.getContext().finish()
-    if (this.ultra) {
-      this.cinema?.warm()
-      if (this.probe() > ultraReach.probe) this.easeQuality('high')
-    }
+    if (this.ultra) this.judgeUltra()
+    else this.ultraLate = this.ultraPending !== null
     this.precipitation.setAppearance(this.settings, atmosphereProfile(this.settings, this.dayClock))
     this.strainGauge.hold()
     this.governor.hold()
     if (this.disposed) return
     this.frame = requestAnimationFrame(this.render)
     this.warmBikes()
+    this.warmCabins()
     this.startPrefetch()
+  }
+  judgeUltra() {
+    this.cinema?.warm()
+    if (this.probe() > ultraReach.probe) this.easeQuality('high')
   }
   compileAside(group: THREE.Object3D, plain = false) {
     const target = this.renderer.getRenderTarget()
@@ -765,6 +781,21 @@ export class RoadEngine {
     const warming = specimens(this.bikeLooks.specimens())
     void this.compileAside(warming.group)
       .then(() => (this.lowered() ? this.compileAside(warming.group, true) : undefined))
+      .finally(() => warming.dispose())
+  }
+  warmCabins() {
+    const warming = specimens([
+      ...(this.limited && !this.software ? [] : this.workshop.specimens()),
+      ...(this.cockpitLooks?.specimens() ?? []),
+    ])
+    void this.compileAside(warming.group)
+      .then(() => idle())
+      .then(() => {
+        if (this.disposed) return
+        for (const texture of texturesIn(warming.group)) this.renderer.initTexture(texture)
+        if (this.cockpitLooks)
+          for (const texture of allTrimTextures()) this.renderer.initTexture(texture)
+      })
       .finally(() => warming.dispose())
   }
   lowered() {
@@ -856,20 +887,7 @@ export class RoadEngine {
     this.swapVehicle()
   }
   settleGraphics() {
-    const textures = new Set<THREE.Texture>()
-    const collect = (value: unknown) => {
-      if (value instanceof THREE.Texture && !value.isRenderTargetTexture) textures.add(value)
-    }
-    const collectTextures = (object: THREE.Object3D) => {
-      if (!(object instanceof THREE.Mesh)) return
-      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-        for (const value of Object.values(material)) collect(value)
-        if (material instanceof THREE.ShaderMaterial)
-          for (const uniform of Object.values(material.uniforms)) collect(uniform.value)
-      }
-    }
-    if (this.limited && !this.software) this.scene.traverseVisible(collectTextures)
-    else this.scene.traverse(collectTextures)
+    const textures = texturesIn(this.scene, this.limited && !this.software)
     const steps = [
       ...(this.renderer.info.programs ?? []).map((program) => () => program.getUniforms()),
       ...[...textures].map((texture) => () => this.renderer.initTexture(texture)),
@@ -1244,8 +1262,13 @@ export class RoadEngine {
       this.ultraPending ??= import('./ultra')
         .then((kit) => {
           this.ultraKit = kit
-          if (!this.disposed)
-            this.configureCinema(graphicsBudget(this.renderer, this.settings.quality))
+          if (this.disposed) return
+          const budget = graphicsBudget(this.renderer, this.settings.quality)
+          if (this.ultraLate && budget.ultra) this.crossfade.capture()
+          this.configureCinema(budget)
+          if (!this.ultraLate || !this.ultra) return
+          this.ultraLate = false
+          this.judgeUltra()
         })
         .catch(() => {})
         .finally(() => {
@@ -2273,7 +2296,10 @@ export class RoadEngine {
     this.workshop.frame(this.car)
     this.drawScene()
     this.crossfade.rendered()
-    if (!this.rendered) this.canvas.style.visibility = ''
+    if (!this.rendered) {
+      this.canvas.style.visibility = ''
+      this.cast?.expect(castKinds(this.settings))
+    }
     this.rendered = true
     this.requestTraffic()
     if (!this.lastTelemetry || time - this.lastTelemetry > 100) {
