@@ -936,7 +936,8 @@ export class Terrain {
       const side = rng() > 0.5 ? 1 : -1
       const x =
         this.world.road(s).x +
-        side * (halfWidth - creepLook.reach + rng() * (creepLook.reach + roadLayout.shoulder))
+        side *
+          (halfWidth - creepLook.tuftInset + rng() * (creepLook.tuftInset + roadLayout.shoulder))
       if (garageClearing(this.world, x, s)) continue
       const [least, most] = creepLook.scale
       const [low, high] = creepLook.height

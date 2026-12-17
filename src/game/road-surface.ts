@@ -40,9 +40,10 @@ export const markingLook = {
 
 export const creepLook = {
   reach: 0.25,
+  tuftInset: 0.04,
   worn: 0.6,
-  share: { fresh: 0, worn: 0.05, broken: 0.09 },
-  scale: [0.3, 0.6],
+  share: { fresh: 0, worn: 0.02, broken: 0.045 },
+  scale: [0.25, 0.5],
   height: [0.35, 0.8],
 } as const
 
