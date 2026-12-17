@@ -14,7 +14,6 @@ import {
 } from './atmosphere'
 import { DriveAudio } from './audio'
 import { away, idleTime, untouched } from './away'
-import { type Bend, nextBend } from './bends'
 import { Calipers } from './calipers'
 import { DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
@@ -87,7 +86,7 @@ import { type LandmarkKind, landmarkLayout, landmarksBetween } from './landmarks
 import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
-import { Minimap, mapReach, roadGuide } from './minimap'
+import { Minimap, roadGuide } from './minimap'
 import {
   arrivalPose,
   createVehicleModel,
@@ -180,8 +179,6 @@ export interface DriveState extends Telemetry {
   mouseSteering: number
   roadDistance: number
   roadBearing: number
-  bendDistance: number
-  bendSide: number
   photo: boolean
   found: number
   garageNear: boolean
@@ -230,11 +227,6 @@ export class RoadEngine {
   skids = new SkidMarks()
   discGlow = new DiscGlow()
   calipers = new Calipers()
-  bendWatch: { s: number; course: string; bend: Bend | null } = {
-    s: Number.NaN,
-    course: '',
-    bend: null,
-  }
   wake: Wake | null = null
   horizon = new HorizonTracer()
   skyOpen = 1
@@ -986,20 +978,10 @@ export class RoadEngine {
         found.add(landmark.id)
         this.onDiscover?.(landmark.kind, found.size)
       }
-    const watch = this.bendWatch
-    const course = this.world.course
-    if (!(Math.abs(guide.s - watch.s) < 1) || course !== watch.course) {
-      watch.s = guide.s
-      watch.course = course
-      watch.bend = nextBend(this.world, guide.s, mapReach.ahead)
-    }
-    const bend = watch.bend
     this.onState?.({
       ...this.physics.telemetry(),
       roadDistance: guide.distance,
       roadBearing: guide.angle,
-      bendDistance: bend ? bend.distance : -1,
-      bendSide: bend ? bend.side : 0,
       photo: this.photo,
       found: found.size,
       assistance: this.assistance,

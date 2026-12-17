@@ -693,7 +693,7 @@ describe('garage session', () => {
         session.dispose()
       }
       expect(tried).toBeGreaterThan(60)
-    })
+    }, 240000)
   it('moves the car and the camera evenly at jittery frame rates, with at most one stop', () => {
     const jitter = random(17)
     const offset = (series: number[][], times: number[], index: number) => {

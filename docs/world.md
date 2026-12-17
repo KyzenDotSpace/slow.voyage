@@ -230,15 +230,7 @@ open:
   pavement without touching a barrier.
 
 The minimap looks 1.6 km ahead and shows the terrain, the road, landmarks, and
-an arrow with the distance back to the road whenever the car has left it. Its
-caption names the next bend within the map's reach and the real distance to it
-along the road, for example RIGHT BEND 230 m (`src/game/bends.ts`). A bend is a
-stretch turning one way, held together through lulls of up to 60 m, that
-somewhere tightens past a 500 m radius and turns at least 10 degrees in all, so
-each half of an S-bend counts on its own and the gentle sweeps of Calm Drive
-never do. It starts where the road begins to turn; once the car passes that
-point the caption looks on to the next bend, and on Endless Straight or past
-the last bend in reach it is empty. Past
+an arrow with the distance back to the road whenever the car has left it. Past
 120 m from the road a pointer at the top of the screen turns toward the road
 and counts the distance back.
 Its terrain picture is redrawn a few rows a frame, centred ahead of the car by
