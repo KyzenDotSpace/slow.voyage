@@ -25,6 +25,14 @@ export const delineatorLook = {
   steel: [0.42, 0.44, 0.45],
 } as const
 export const delineatorVertices = { post: 48, reflector: 24 } as const
+export const delineatorTwist = 0.16
+
+function twist(seed: number, s: number, side: number) {
+  let value = Math.imul(seed + 0x5bd1e995, 0x9e3779b1) ^ Math.imul(Math.round(s * 10), 0x85ebca77)
+  value = Math.imul(value ^ Math.imul(side + 3, 0xc2b2ae35), 0x27d4eb2f)
+  value ^= value >>> 15
+  return ((Math.imul(value, 0x165667b1) ^ (value >>> 13)) >>> 0) / 4294967296 - 0.5
+}
 
 function placed(
   geometry: THREE.BufferGeometry,
@@ -91,6 +99,7 @@ export function delineators(world: World, start: number, length: number) {
   const { postSpacing, postHeight } = roadsideLayout
   const postOffset = roadsideLayout.postOffset + world.roadway.widening
   const first = Math.ceil(start / postSpacing) * postSpacing
+  const seed = world.settings.seed
   for (let s = first; s < start + length; s += postSpacing) {
     const road = world.road(s)
     for (const side of [-1, 1]) {
@@ -99,22 +108,16 @@ export function delineators(world: World, start: number, length: number) {
       if (garageClearing(world, point.x, point.s)) continue
       const ground = world.height(point.x, point.s)
       if (ground < road.y - 1.2) continue
+      const yaw = road.yaw + twist(seed, s, side) * 2 * delineatorTwist
       spots.push({ x: point.x, y: ground, s: point.s })
       posts.push(
-        placed(
-          delineatorPost(postHeight),
-          road.yaw,
-          point.x,
-          ground + postHeight / 2,
-          point.s,
-          start,
-        ),
+        placed(delineatorPost(postHeight), yaw, point.x, ground + postHeight / 2, point.s, start),
       )
       const { reflector, band } = delineatorLook
       reflectors.push(
         placed(
           new THREE.BoxGeometry(reflector.width, reflector.height, reflector.depth),
-          road.yaw,
+          yaw,
           point.x,
           ground + (postHeight * (band.from + band.to)) / 2,
           point.s,

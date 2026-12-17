@@ -20,6 +20,7 @@ import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { CinematicPipeline } from './cinema'
+import { setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle } from './coachwork'
 import {
   contactPatch,
@@ -1428,6 +1429,7 @@ export class RoadEngine {
       beamHaze(profile.fog, profile.wet || profile.snow, night) *
       beamGloom(profile.sunlight, profile.ambient, night)
     this.terrain.setNight(night)
+    setCloudSky(this.settings.weather, profile)
     this.minimap.dim = clamp(0.3 + (profile.ambient / 2.6) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
     this.sky.setAppearance(profile)

@@ -3,13 +3,21 @@ import { landscapeProfiles } from './landscapes'
 import {
   besideSheer,
   coniferBuild,
+  hedgeLayout,
+  hedgerowPlants,
+  hedgeShare,
+  hedgeTurn,
   openScatter,
   roadsidePlantHeight,
   scatteredPlants,
   sheerReach,
+  standAge,
+  standClearing,
+  standLayout,
   woodlandCoverage,
   woodlandDensity,
   woodlandTrees,
+  woodlandUnderstory,
 } from './woodland'
 import { defaults, World } from './world'
 
@@ -216,4 +224,115 @@ test('woodland keeps off sheer faces only where a landscape asks for it', () => 
     const world = new World({ ...defaults, landscape })
     expect(besideSheer(world, world.road(400).x + 200, 400)).toBe(false)
   }
+})
+
+function nodes(world: World, rows = 4) {
+  const cells = []
+  for (let row = 0; row < rows; row++)
+    for (let column = -2; column < 2; column++)
+      cells.push({ left: world.road(row * 256 + 128).x + column * 256, near: row * 256 })
+  return cells
+}
+
+test('hedgerows run in straight field lines and only where a landscape keeps fields', () => {
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  const turn = hedgeTurn(world.settings.seed)
+  const shrubs = nodes(world).flatMap(
+    ({ left, near }) => hedgerowPlants(world, left, near, 256, 256).shrubs,
+  )
+  expect(shrubs.length).toBeGreaterThan(100)
+  const lanes = [
+    [-Math.sin(turn), Math.cos(turn)],
+    [Math.cos(turn), Math.sin(turn)],
+  ] as const
+  const lined = shrubs.filter((shrub) =>
+    shrubs.some((other) => {
+      const dx = other.x - shrub.x
+      const ds = other.s - shrub.s
+      const reach = Math.hypot(dx, ds)
+      if (reach < 2 || reach > 14) return false
+      return lanes.some(([x, s]) => Math.abs(dx * s - ds * x) < 2.6)
+    }),
+  ).length
+  expect(lined / shrubs.length).toBeGreaterThan(0.85)
+  const desert = new World({ ...defaults, landscape: 'desert' })
+  expect(hedgerowPlants(desert, -128, 0, 256, 256)).toEqual({ trees: [], shrubs: [] })
+  expect(hedgeShare.desert).toBe(0)
+})
+
+test('hedgerows thin out with distance and stay off the road', () => {
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  const cells = nodes(world)
+  const near = cells.map(({ left, near }) => hedgerowPlants(world, left, near, 256, 256))
+  const far = cells.map(({ left, near }) => hedgerowPlants(world, left, near, 256, 256, 3))
+  expect(far.flatMap((plants) => plants.shrubs).length).toBeLessThan(
+    near.flatMap((plants) => plants.shrubs).length / 2,
+  )
+  expect(
+    cells.flatMap(({ left, near }) => hedgerowPlants(world, left, near, 256, 256, 9).shrubs),
+  ).toEqual([])
+  expect(far.flatMap((plants) => plants.trees).length).toBeLessThan(
+    near.flatMap((plants) => plants.trees).length,
+  )
+  for (const plants of near)
+    for (const plant of [...plants.trees, ...plants.shrubs]) {
+      const road = world.road(plant.s)
+      expect(Math.abs(plant.x - road.x)).toBeGreaterThan(hedgeLayout.clear - 4)
+    }
+  expect(cells.map(({ left, near }) => hedgerowPlants(world, left, near, 256, 256))).toEqual(near)
+})
+
+test('stands vary in age and leave clearings inside the woods', () => {
+  const seed = defaults.seed
+  const ages = new Set<number>()
+  let cleared = 0
+  for (let index = 0; index < 4000; index++) {
+    const x = (index % 80) * 23
+    const s = Math.floor(index / 80) * 31
+    ages.add(Math.round(standAge(x, s, seed) * 100))
+    if (standClearing(x, s, seed) < 0.5) cleared++
+  }
+  expect(ages.size).toBeGreaterThan(20)
+  expect(Math.min(...ages) / 100).toBeGreaterThanOrEqual(standLayout.age.young - 0.01)
+  expect(Math.max(...ages) / 100).toBeLessThanOrEqual(standLayout.age.old + 0.01)
+  expect(cleared).toBeGreaterThan(0)
+  expect(cleared).toBeLessThan(4000 * 0.3)
+})
+
+test('understory shrubs gather along stand margins in wooded landscapes', () => {
+  const world = new World({ ...defaults, landscape: 'forest' })
+  const cells = nodes(world)
+  const shrubs = cells.flatMap(({ left, near }) => woodlandUnderstory(world, left, near, 256, 256))
+  expect(shrubs.length).toBeGreaterThan(20)
+  for (const shrub of shrubs) {
+    expect(shrub.ground).toBe(world.surface(shrub.x, shrub.s).height)
+    expect(besideSheer(world, shrub.x, shrub.s)).toBe(false)
+  }
+  expect(
+    cells.flatMap(({ left, near }) => woodlandUnderstory(world, left, near, 256, 256)),
+  ).toEqual(shrubs)
+})
+
+test('hedgerows grow as continuous walls with only occasional gaps and standard trees', () => {
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  const plants = nodes(world).map(({ left, near }) => hedgerowPlants(world, left, near, 256, 256))
+  const shrubs = plants.flatMap((plant) => plant.shrubs)
+  const trees = plants.flatMap((plant) => plant.trees)
+  expect(trees.length).toBeLessThan(shrubs.length / 12)
+  let joined = 0
+  for (const shrub of shrubs) {
+    const reach = shrub.length ?? 0
+    expect(reach).toBeGreaterThan(hedgeLayout.step * 1.8)
+    expect(reach).toBeGreaterThan(shrub.width)
+    expect(shrub.height).toBeGreaterThanOrEqual(hedgeLayout.tall[0])
+    expect(shrub.height).toBeLessThanOrEqual(hedgeLayout.tall[1])
+    const touching = shrubs.some(
+      (other) => other !== shrub && Math.hypot(other.x - shrub.x, other.s - shrub.s) < reach * 0.6,
+    )
+    if (touching) joined++
+  }
+  expect(joined / shrubs.length).toBeGreaterThan(0.9)
+  expect(new Set(shrubs.map((shrub) => shrub.height.toFixed(7))).size).toBeGreaterThan(
+    shrubs.length * 0.8,
+  )
 })
