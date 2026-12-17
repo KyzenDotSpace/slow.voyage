@@ -1,6 +1,5 @@
 import { ArrowUp } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { bendCaption } from '../game/bends'
 import { minimapLayout } from '../game/minimap'
 import { type Needle, stepNeedle, tachAngle, tachScale } from '../game/tachometer'
 import type { Settings } from '../game/world'
@@ -290,13 +289,6 @@ export function Trip({
       </span>
     </div>
   )
-}
-
-export function NextBend({ store, units }: { store: TelemetryStore; units: Settings['units'] }) {
-  const caption = useTelemetry(store, (state) =>
-    bendCaption(state.bendDistance, state.bendSide, units),
-  )
-  return caption ? <span>{caption}</span> : null
 }
 
 export function RoadFinder({ store, units }: { store: TelemetryStore; units: Settings['units'] }) {

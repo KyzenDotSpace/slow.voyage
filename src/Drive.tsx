@@ -25,15 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import {
-  Cluster,
-  MouseBar,
-  NextBend,
-  RoadFinder,
-  Speed,
-  Trip,
-  TurnBack,
-} from './components/Dashboard'
+import { Cluster, MouseBar, RoadFinder, Speed, Trip, TurnBack } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
 import { IconButton } from './components/IconButton'
@@ -242,7 +234,6 @@ export function Drive() {
           <aside className="minimap" aria-label="Map of the road around you">
             <canvas ref={minimap} />
             <div className="minimap-caption">
-              <NextBend store={telemetry} units={settings.units} />
               {state.found > 0 && <span>FOUND {state.found}</span>}
             </div>
             <RoadFinder store={telemetry} units={settings.units} />

@@ -47,7 +47,7 @@ Local pre-commit checks remain mandatory.
 | T                | Photo mode                                                       |
 | B                | Horn                                                             |
 | Q / E            | Previous / next scenery; shift down / up with the manual gearbox |
-| V / Shift V      | Next / previous vehicle                                          |
+| V / Shift V      | Random vehicle / back to the previous one                        |
 | O                | Pull into a roadside garage when one is beside you               |
 | M                | Mute / unmute sound                                              |
 | U                | Toggle mouse driving                                             |
@@ -148,8 +148,7 @@ longer and louder; at night a short flame flickers at the supercar tailpipes on
 the biggest pops.
 
 The minimap shows the next 1.6 km of road, the terrain, landmarks to find, and an
-arrow back to the road when off it. Its caption names the next bend and how far
-away it is, and stays empty when no bend is in reach. Far from the road a pointer on screen shows
+arrow back to the road when off it. Far from the road a pointer on screen shows
 the way back. The Journey
 tab copies a link that reopens the same road at the same spot.
 
@@ -244,8 +243,10 @@ paint, glass, chrome and lamp lenses mirror it; Easy on the engine and software
 rendering keep the painted sky reflection. Car bodies are not part of the offline
 install: each is cached the first time it is driven and works offline afterwards.
 
-Q and E move through scenery, seasonal weather, and time-of-day presets. V cycles
-vehicles; Shift V cycles backward. Branding and decorative status messages disappear
+Q and E move through scenery, seasonal weather, and time-of-day presets. V jumps to a
+random vehicle from every car, supercar, bike and bus, skipping the last dozen
+driven; Shift V steps back through the vehicles driven this session, and V then
+walks forward again before picking new ones. Branding and decorative status messages disappear
 once driving starts. Weather settings include clear skies, overcast, rain, and fog.
 Rain becomes snow in winter. Wet road traction also informs assisted corner speeds.
 

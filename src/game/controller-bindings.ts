@@ -18,7 +18,7 @@ export const controllerGroups = {
     camera: 'Change camera',
     cruiseUp: 'Cruise faster',
     cruiseDown: 'Cruise slower',
-    vehicleNext: 'Next vehicle',
+    vehicleNext: 'Random vehicle',
     vehiclePrevious: 'Previous vehicle',
     journeyNext: 'Next scenery',
     journeyPrevious: 'Previous scenery',

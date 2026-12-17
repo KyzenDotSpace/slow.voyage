@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsTab } from './components/SettingsPanel'
-import { bodyFor } from './game/car-bodies'
 import { assistanceLabels } from './game/controls'
 import { adjustCruiseSpeed } from './game/cruise'
 import { type DriveState, RoadEngine } from './game/engine'
@@ -9,13 +8,11 @@ import { savingData } from './game/garage-prefetch'
 import type { GarageJob } from './game/garage-session'
 import { nextJourney } from './game/journeys'
 import { landmarkNames } from './game/landmarks'
-import { bikeName } from './game/motorcycles'
 import { Odometer } from './game/odometer'
 import { cameraNames, cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
-import { supercarModelName } from './game/supercars'
-import { vehicleNames } from './game/vehicles'
-import { defaults, type Settings, vehicles } from './game/world'
+import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
+import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
 
 const offlineFill = { delay: 20000, patience: 30000 }
@@ -65,8 +62,6 @@ const initial: DriveState = {
   mouseSteering: 0,
   roadDistance: 0,
   roadBearing: 0,
-  bendDistance: -1,
-  bendSide: 0,
   photo: false,
   found: 0,
   garageNear: false,
@@ -121,21 +116,17 @@ export function useDrive() {
     })
     announce(next.name)
   }
+  const vehicleHistory = useRef(new VehicleHistory())
   const cycleVehicle = (direction: number) => {
-    const next =
-      vehicles[
-        (vehicles.indexOf(settingsRef.current.vehicle) + direction + vehicles.length) %
-          vehicles.length
-      ] ?? 'touring'
-    update('vehicle', next)
-    announce(
-      bodyFor(settingsRef.current)?.name ??
-        (next === 'supercar'
-          ? `${vehicleNames[next]}: ${supercarModelName(settingsRef.current.supercarModel)}`
-          : next === 'motorcycle'
-            ? bikeName(settingsRef.current.bike)
-            : vehicleNames[next]),
-    )
+    const history = vehicleHistory.current
+    history.settle(rosterKey(settingsRef.current))
+    const entry = direction < 0 ? history.back() : history.forward(vehicleRoster, Math.random())
+    if (!entry) {
+      if (direction < 0) announce('No earlier vehicle')
+      return
+    }
+    applySettings(entry.patch)
+    announce(entry.name)
   }
   const start = (auto = false) => {
     const instance = engine.current

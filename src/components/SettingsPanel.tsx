@@ -38,7 +38,8 @@ import {
 } from '../game/engines'
 import type { ControllerStatus } from '../game/gamepad'
 import { type BikeId, bikeIds, bikeName, bikes, royalEnfield } from '../game/motorcycles'
-import { type SupercarModel, supercarModels, supercarTrims } from '../game/supercars'
+import { supercarModels, supercarTrims } from '../game/supercars'
+import { bikeKey, classKey, supercarKey } from '../game/vehicle-roster'
 import { vehicleNames } from '../game/vehicles'
 import type { EngineId, Settings, Vehicle } from '../game/world'
 import { CarPicture } from './CarPicture'
@@ -1006,8 +1007,6 @@ function Dropdown({
 }
 
 const ownEngine = 'own'
-const classKey = (vehicle: Vehicle) => `class:${vehicle}`
-const supercarKey = (model: SupercarModel) => `class:supercar:${model}`
 
 export const vehicleBlurbs: Record<Vehicle, string> = {
   touring: 'A comfortable classic coupe',
@@ -1024,7 +1023,6 @@ const wheelTabs: { id: Wheels; label: string; icon: LucideIcon }[] = [
   { id: 'four', label: 'Four-wheelers', icon: CarFront },
   { id: 'two', label: 'Two-wheelers', icon: Motorbike },
 ]
-const bikeKey = (bike: BikeId) => `bike:${bike}`
 const bikeChoice = (id: BikeId, icon?: LucideIcon) => {
   const bike = bikes[id]
   return {
