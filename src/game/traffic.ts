@@ -41,7 +41,16 @@ export const trafficLayout = {
   clearance: 0.35,
   centreLine: 0.1,
   watch: 160,
-  courtesy: { follow: 6, range: 45, alongside: 6, room: 1, calm: 0.85, wary: 0.9, aside: 0.6 },
+  courtesy: {
+    follow: 6,
+    range: 45,
+    alongside: 6,
+    room: 1,
+    calm: 0.85,
+    wary: 0.9,
+    aside: 0.6,
+    squeeze: { range: 60, base: 3, perMetre: 12 },
+  },
   stall: 6,
   stuck: 8,
   pitch: 0.007,
@@ -809,12 +818,23 @@ export class Traffic {
         lead > -(car.halfLength + player.front + 30) &&
         lead < car.halfLength + player.rear + 15
       const wary = car.direction < 0 && across && lead > 0 && lead < watch * 2
+      const beside = Math.abs(frame.distance - car.offset) - car.halfWidth - player.halfWidth
+      const squeezed =
+        car.direction < 0 &&
+        across &&
+        !inLane &&
+        lead > 0 &&
+        lead < courtesy.squeeze.range &&
+        beside < 1
       const room = kerbRoom(roadHalf, car.lane, car.halfWidth)
       const easing = threat || yielding ? room : overtaken ? room * courtesy.aside : 0
       car.shift = damp(car.shift, easing, easing > 0 ? 1.5 : 3, dt)
       const desired = Math.min(
         car.cruise * (yielding ? courtesy.calm : wary ? courtesy.wary : 1),
         overtaken ? car.speed : Number.POSITIVE_INFINITY,
+        squeezed
+          ? courtesy.squeeze.base + courtesy.squeeze.perMetre * Math.max(0, beside)
+          : Number.POSITIVE_INFINITY,
       )
       const limit = cornerLimit(
         (at) => Math.abs(this.curvature(at)),
