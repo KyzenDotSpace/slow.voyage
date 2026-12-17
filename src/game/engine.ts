@@ -15,7 +15,7 @@ import {
 import { DriveAudio } from './audio'
 import { away, idleTime, untouched } from './away'
 import { type Bend, nextBend } from './bends'
-import { DrivingCamera } from './camera'
+import { DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
@@ -315,6 +315,7 @@ export class RoadEngine {
   chaseTurn = new THREE.Quaternion()
   departing = 1
   garageFov = 0
+  private defocus = 0
   garageCuts = 0
   viewShift = { x: 0, y: 0 }
   sunReach = new THREE.Vector3()
@@ -2039,6 +2040,13 @@ export class RoadEngine {
       this.canvas.height,
       this.settings.camera !== 'cockpit' || this.photo,
     )
+    const retro = this.terrain.roadSurface.marking.lamp
+    retro.origin.value.copy(this.lampFront).applyMatrix4(this.car.group.matrixWorld)
+    retro.aim.value.set(0, 0, -1).transformDirection(this.car.group.matrixWorld)
+    retro.rise.value.set(0, 1, 0).transformDirection(this.car.group.matrixWorld)
+    retro.level.value = garaged
+      ? 0
+      : this.headlights.reduce((sum, light) => sum + light.intensity, 0)
     if (this.effects) {
       const light = this.effects.particles.light
       const group = this.car.group
@@ -2072,6 +2080,7 @@ export class RoadEngine {
     this.view.motion = this.settings.motion === 'calm' ? 0 : 1
     this.view.controllerLook(this.controllerLook, cameraMode, dt)
     this.view.impact = p.impact
+    this.view.roughness = roadShake.wear[this.settings.roadWear]
     this.view.frozen = this.paused || this.photo
     const handing = !garaged && this.departing < 1
     if (handing) {
@@ -2081,6 +2090,12 @@ export class RoadEngine {
     this.view.mount = this.car.group
     if (cameraMode === 'bonnet') this.view.hood = this.hood.measure(this.car, this.settings.vehicle)
     this.view.update(p, this.world, cameraMode, dt)
+    this.defocus = damp(
+      this.defocus,
+      cameraMode === 'cinematic' && !garaged && !this.photo && this.view.motion ? 1 : 0,
+      2.5,
+      dt,
+    )
     if (garaged) {
       const along = originAlong()
       this.camera.position.copy(this.workshop.session.camera)
@@ -2321,6 +2336,7 @@ export class RoadEngine {
     }
   }
   drawScene() {
+    const focus = this.camera.position.distanceTo(this.car.group.position)
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
     this.mirrorScene()
@@ -2360,6 +2376,7 @@ export class RoadEngine {
               : 0.35
           : 0
       pipeline.lensTime = this.dayClock
+      pipeline.focus.set(focus, this.defocus > 0.01 ? this.defocus : 0)
       if (this.ultra) this.gpuClock?.begin()
       pipeline.render(this.scene, this.camera)
       this.gpuClock?.end()

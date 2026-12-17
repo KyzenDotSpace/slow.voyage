@@ -245,6 +245,17 @@ test('sheer rock keeps gentle ledges and the lip of a cliff clear of rock, near 
   expect(sheerLook.snowFrom).toBeLessThan(sheerLook.snowFull)
 })
 
+test('distant cliffs trade fine stripes for broad gullies and tone', () => {
+  expect(sheerLook.fineNear).toBeLessThan(sheerLook.fineFar)
+  expect(sheerLook.fineFar).toBeLessThanOrEqual(600)
+  const [across, down] = sheerLook.channel
+  expect(1 / across).toBeGreaterThanOrEqual(60)
+  expect(across / down).toBeGreaterThanOrEqual(4)
+  expect(sheerLook.broad).toBeLessThan(sheerLook.middle)
+  expect(sheerLook.middle).toBeLessThan(0.035)
+  expect(sheerLook.tone).toBeLessThanOrEqual(0.7)
+})
+
 test('the corridor ground hangs a skirt from both outer edges that faces the road', () => {
   const world = new World({ ...defaults, landscape: 'highlands' })
   const rows = groundLayout.fullRows

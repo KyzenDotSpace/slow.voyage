@@ -48,7 +48,7 @@ import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
-import { RoadSurface } from './road-surface'
+import { creepLook, RoadSurface } from './road-surface'
 import {
   chevrons,
   chevronTexture,
@@ -536,6 +536,7 @@ export class Terrain {
     group.anchorAlong(start)
     const rng = random(Math.imul(id, 967) + settings.seed * 137)
     const { base, light } = terrainColors(settings)
+    this.roadSurface.uniforms.roadVerge.value.copy(base)
     const color = new THREE.Color()
     const ground = this.addMesh(
       group,
@@ -874,7 +875,11 @@ export class Terrain {
       : this.quality === 'low'
         ? Math.min(2800, profile.grass)
         : profile.grass
-    const grass = instances(this.blade, this.bladeMaterial, count)
+    const creep =
+      this.software || this.quality === 'low'
+        ? 0
+        : Math.round(count * creepLook.share[settings.roadWear])
+    const grass = instances(this.blade, this.bladeMaterial, count + creep)
     const canopy = this.shadeMaterial
       ? new CanopyIndex([...shades, ...overhead.flatMap((tree) => [tree.x, tree.s, tree.width])])
       : null
@@ -917,6 +922,27 @@ export class Terrain {
         .lerp(light, 0.12 + rng() * 0.7)
         .multiplyScalar(0.88 + rng() * 0.2)
       if (canopy) color.multiplyScalar(tuftLight(canopy.cover(x, s)))
+      grass.setColorAt(placedGrass++, color)
+    }
+    for (let i = 0; i < creep; i++) {
+      const s = start + rng() * groundLayout.tileLength
+      const side = rng() > 0.5 ? 1 : -1
+      const x =
+        this.world.road(s).x +
+        side * (halfWidth - creepLook.reach + rng() * (creepLook.reach + roadLayout.shoulder))
+      if (garageClearing(this.world, x, s)) continue
+      const [least, most] = creepLook.scale
+      const [low, high] = creepLook.height
+      const spread = least + rng() * (most - least)
+      matrix.position.set(x, this.world.surface(x, s).height, start - s)
+      matrix.rotation.set(0, rng() * 6.28, 0)
+      matrix.scale.set(spread, (low + rng() * (high - low)) * vergeHeight(0), spread)
+      matrix.updateMatrix()
+      grass.setMatrixAt(placedGrass, matrix.matrix)
+      color
+        .copy(base)
+        .lerp(light, rng() * 0.5)
+        .multiplyScalar(0.8 + rng() * 0.15)
       grass.setColorAt(placedGrass++, color)
     }
     grass.count = placedGrass

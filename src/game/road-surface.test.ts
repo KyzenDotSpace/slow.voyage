@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { roadLayout, roadways } from './road'
-import { asphaltLook, markingLook, markingWear, RoadSurface, roadWearLook } from './road-surface'
+import {
+  asphaltLook,
+  creepLook,
+  markingLook,
+  markingWear,
+  RoadSurface,
+  roadWearLook,
+} from './road-surface'
 
 function compiled(material: THREE.MeshStandardMaterial) {
   const shader = {
@@ -112,4 +119,29 @@ test('the asphalt surface map is a small lossy WebP made by the texture generato
   const height = ((bytes[28] ?? 0) | ((bytes[29] ?? 0) << 8)) & 0x3fff
   expect([width, height]).toEqual([256, 256])
   expect(bytes.length).toBeLessThan(40_000)
+})
+
+test('markings glow back toward the headlights at night and fray at their edges', () => {
+  const road = surface(false)
+  const shader = compiled(road.marking.material)
+  expect(shader.uniforms.markLamp).toBe(road.marking.lamp.origin)
+  expect(shader.uniforms.markLevel).toBe(road.marking.lamp.level)
+  expect(shader.fragmentShader).toContain('totalEmissiveRadiance += diffuseColor.rgb * markLevel')
+  expect(shader.fragmentShader).toContain('discard;\nfloat markRagNear')
+  expect(markingLook.returnSharpness).toBeGreaterThan(8)
+  expect(roadLayout.edgeWidth).toBeGreaterThanOrEqual(0.1)
+  expect(roadLayout.edgeWidth).toBeLessThanOrEqual(0.15)
+  road.dispose()
+})
+
+test('grass creeps over the edge of worn and broken roads only on the full surface', () => {
+  const full = surface(false)
+  const plain = surface(true)
+  expect(compiled(full.material).fragmentShader).toContain('roadCreep = smoothstep(')
+  expect(compiled(plain.material).fragmentShader).not.toContain('roadCreep = smoothstep(')
+  expect(creepLook.share.fresh).toBe(0)
+  expect(creepLook.share.worn).toBeLessThan(creepLook.share.broken)
+  expect(creepLook.reach).toBeLessThanOrEqual(0.25)
+  full.dispose()
+  plain.dispose()
 })

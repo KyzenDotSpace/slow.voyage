@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { meadowNoise } from './ground'
+import { headBeam } from './lamps'
 import { originSteps } from './origin'
 import type { Roadway } from './road'
 import { ConditionWindow, type RoadWear, roadConditionLayout } from './road-condition'
@@ -30,7 +31,20 @@ export const markingLook = {
   roughness: 0.72,
   chipNear: 30,
   chipFar: 80,
+  rag: 0.32,
+  ragNear: 45,
+  retro: 0.55,
+  returnSharpness: 16,
+  beamWidth: 0.36,
 }
+
+export const creepLook = {
+  reach: 0.25,
+  worn: 0.6,
+  share: { fresh: 0, worn: 0.05, broken: 0.09 },
+  scale: [0.3, 0.6],
+  height: [0.35, 0.8],
+} as const
 
 export const markingWear: Record<RoadWear, number> = { fresh: 0.25, worn: 1, broken: 1.25 }
 
@@ -97,6 +111,12 @@ float roadRipple(vec2 p, float time) {
 
 export function roadMarkingMaterial(noise: THREE.IUniform, snow: THREE.IUniform = { value: 0 }) {
   const wear = { value: markingWear.worn }
+  const lamp = {
+    origin: { value: new THREE.Vector3() },
+    aim: { value: new THREE.Vector3(0, 0, -1) },
+    rise: { value: new THREE.Vector3(0, 1, 0) },
+    level: { value: 0 },
+  }
   const material = new THREE.MeshStandardMaterial({
     color: markingLook.color,
     roughness: markingLook.roughness,
@@ -107,21 +127,31 @@ export function roadMarkingMaterial(noise: THREE.IUniform, snow: THREE.IUniform 
       markWear: wear,
       originSteps,
       markSnow: snow,
+      markLamp: lamp.origin,
+      markAim: lamp.aim,
+      markRise: lamp.rise,
+      markLevel: lamp.level,
     })
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
-      '#include <common>\nvarying vec2 markPosition;',
+      '#include <common>\nvarying vec2 markPosition;\nvarying vec3 markWorld;\nvarying float markAcross;',
     )
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\nmarkPosition = (modelMatrix * vec4(position, 1.0)).xz;',
+      '#include <begin_vertex>\nmarkWorld = (modelMatrix * vec4(position, 1.0)).xyz;\nmarkPosition = markWorld.xz;\nmarkAcross = uv.x;',
     )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <common>',
       `#include <common>
 varying vec2 markPosition;
+varying vec3 markWorld;
+varying float markAcross;
 uniform float markWear;
 uniform float markSnow;
+uniform vec3 markLamp;
+uniform vec3 markAim;
+uniform vec3 markRise;
+uniform float markLevel;
 ${meadowNoise}`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -135,14 +165,34 @@ float markFleck = fieldGrainAt(markPosition * 71.0, vec2(0.0, 71.0));
 float markCover = markBlotch * 0.55 + markChip * 0.3 + markFleck * 0.15;
 float markLoss = (0.18 + markStretch * 0.2) * markWear;
 if (markCover < markLoss * markNear) discard;
+float markRagNear = 1.0 - smoothstep(${(markingLook.ragNear * 0.5).toFixed(1)}, ${markingLook.ragNear.toFixed(1)}, length(vViewPosition));
+float markRag = (fieldGrainAt(markPosition * vec2(9.0, 5.5) + vec2(17.0, 3.0), vec2(0.0, 5.5)) * 0.65 + markStretch * 0.35) * ${markingLook.rag.toFixed(2)} * min(markWear, 1.2);
+if (abs(markAcross - 0.5) * 2.0 > 1.0 - markRag * markRagNear) discard;
 if (markSnow > 0.0 && markStretch*0.52+markCover*0.48 < markSnow*0.81) discard;
 float markThin = smoothstep(markLoss, markLoss + 0.22, markCover);
 diffuseColor.rgb *= mix(0.62, 1.0, markThin) * (0.82 + markBlotch * 0.22) * mix(1.0, 0.86, (1.0 - markNear) * markStretch * min(1.0, markWear));
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.9, 0.82), markStretch * 0.5 * min(1.0, markWear));`,
     )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+if (markLevel > 0.0) {
+  vec3 markBeam = markWorld - markLamp;
+  float markReach = length(markBeam);
+  vec3 markRay = markBeam / max(markReach, 1e-3);
+  float markAhead = dot(markRay, markAim);
+  float markUpward = dot(markRay, markRise);
+  float markAcrossBeam = sqrt(max(0.0, 1.0 - markAhead * markAhead - markUpward * markUpward));
+  float markCone = smoothstep(0.0, 0.25, markAhead) * exp(-markAcrossBeam * markAcrossBeam / ${(markingLook.beamWidth ** 2).toFixed(4)})
+    * (1.0 - smoothstep(${(headBeam.cutoff - headBeam.edge * 2).toFixed(4)}, ${(headBeam.cutoff + headBeam.kickTop).toFixed(4)}, markUpward))
+    * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, markReach));
+  float markReturn = pow(max(dot(normalize(cameraPosition - markWorld), -markRay), 0.0), ${markingLook.returnSharpness.toFixed(1)});
+  totalEmissiveRadiance += diffuseColor.rgb * markLevel * markCone * markReturn * ${(markingLook.retro / Math.PI).toFixed(4)} / pow(max(markReach, 2.0), ${headBeam.decay.toFixed(2)});
+}`,
+    )
   }
-  material.customProgramCacheKey = () => 'road-marking-worn-chipped'
-  return { material, wear }
+  material.customProgramCacheKey = () => 'road-marking-worn-chipped-ragged-retroreflective'
+  return { material, wear, lamp }
 }
 
 export class RoadSurface {
@@ -161,6 +211,7 @@ export class RoadSurface {
     roadPuddleLevel: { value: 2 },
     roadDirtColor: { value: new THREE.Color('#8d7f63') },
     roadGravelColor: { value: new THREE.Color('#8f8d82') },
+    roadVerge: { value: new THREE.Color('#7b9145') },
     roadRain: { value: 0 },
     roadSnow: { value: 0 },
     roadSky: { value: new THREE.Color() },
@@ -225,6 +276,7 @@ uniform vec3 roadWear;
 uniform float roadPuddleLevel;
 uniform vec3 roadDirtColor;
 uniform vec3 roadGravelColor;
+uniform vec3 roadVerge;
 uniform float roadRain;
 uniform float roadSnow;
 uniform vec3 roadSky;
@@ -363,6 +415,7 @@ diffuseColor.rgb *= 1.0 + roadRim * (1.0 - roadPit) * (roadGrit - 0.3) * 0.7;
 float roadDirt = smoothstep(0.3, 0.9, roadState.g * (0.5 + roadVariation * 1.0)) * roadWear.x;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(roadDirtColor, vec3(0.42, 0.4, 0.37), 0.35) * (0.6 + roadSurfaceNoise * 0.5) * mix(1.0, 0.5, roadWetness), roadDirt * 0.7);
 float roadCrumble = 0.0;
+float roadCreep = 0.0;
 float roadEdgeReach = (roadAcross - roadSpan.x * 0.5 + ${asphaltLook.crumble.toFixed(2)}) / ${asphaltLook.crumble.toFixed(2)};
 if (roadEdgeReach > -1.3) {
   float roadEdgeRag = fieldVariationAt(roadPosition * 6.0 + vec2(91.0, 37.0), vec2(0.0, 6.0));
@@ -371,6 +424,17 @@ if (roadEdgeReach > -1.3) {
   float roadDust = smoothstep(-0.6, 1.0, roadEdgeReach + (roadEdgeRag - 0.5) * 1.2) * 0.3 * (1.0 - roadCrumble);
   vec3 roadShoulder = mix(roadGravelColor, roadDirtColor, 0.45 + (roadVariation - 0.5) * 0.5) * (0.5 + roadGrit * 0.55) * mix(1.0, 0.55, roadWetness);
   diffuseColor.rgb = mix(diffuseColor.rgb, roadShoulder, roadCrumble * 0.92 + roadDust);
+${
+  software
+    ? ''
+    : `  if (roadWear.z > 0.0) {
+    float roadCreepPatch = fieldVariationAt(roadPosition * vec2(0.9, 0.35) + vec2(7.0, 29.0), vec2(0.0, 0.35));
+    float roadCreepTuft = fieldGrainAt(roadPosition * 11.0 + vec2(5.0, 9.0), vec2(0.0, 11.0));
+    float roadCreepReach = (roadAcross - roadSpan.x * 0.5 + ${creepLook.reach.toFixed(2)}) / ${creepLook.reach.toFixed(2)};
+    roadCreep = smoothstep(0.45, 0.8, roadCreepReach + (roadCreepPatch - 0.5) * 1.4 + (roadCreepTuft - 0.5) * 0.6) * roadWear.z * mix(${creepLook.worn.toFixed(2)}, 1.0, roadWear.y) * smoothstep(0.35, 0.55, roadCreepPatch);
+    diffuseColor.rgb = mix(diffuseColor.rgb, roadVerge * (0.4 + roadCreepTuft * 0.45) * mix(1.0, 0.6, roadWetness), roadCreep * 0.9);
+  }`
+}
 }
 float roadPuddle = smoothstep(roadPuddleLevel - 0.06, roadPuddleLevel + 0.1, roadState.r + roadHole * 0.3 + (roadVariation - 0.5) * 0.05);
 float roadPath = 0.0;
@@ -408,6 +472,7 @@ roughnessFactor *= (0.94 + roadVariation * 0.06) * roadOrmRough * mix(1.0, 0.9 +
 roughnessFactor *= 1.0 - min(1.0, roadPolish) * ${asphaltLook.gloss.toFixed(2)} - min(1.0, roadOil) * 0.16 - roadRepair * 0.08;
 roughnessFactor = mix(roughnessFactor, 0.38, roadTar * 0.8);
 roughnessFactor = mix(roughnessFactor, 1.0, roadCrumble);
+roughnessFactor = mix(roughnessFactor, 1.0, roadCreep);
 float surfaceWetness = smoothstep(0.25, 0.75, roadSurfaceNoise);
 roughnessFactor = mix(roughnessFactor, mix(0.26, 0.59, surfaceWetness), roadWetness);
 roughnessFactor = mix(roughnessFactor, mix(1.0, 0.5, roadWetness), roadDirt * 0.7);

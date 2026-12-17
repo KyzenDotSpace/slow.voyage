@@ -18,6 +18,10 @@ interface CameraSubject {
   pitch?: number
   roll?: number
   boosting?: boolean
+  verticalSpeed?: number
+  pitchRate?: number
+  rollRate?: number
+  offroad?: boolean
 }
 
 export const cameraRush = { fov: 3.2, fastShare: 0.4, distance: 0.12, rise: 1.65, fall: 0.8 }
@@ -40,6 +44,48 @@ export const cameraFeel = {
   settle: 5,
 }
 
+export const roadShake = {
+  quick: 110,
+  slow: 25,
+  heave: 0.018,
+  pitch: 0.011,
+  roll: 0.008,
+  limit: 0.004,
+  offroad: 1.6,
+  seated: 0.5,
+  wear: { fresh: 0.7, worn: 1, broken: 1.4 },
+} as const
+
+export class RoadShake {
+  private quick = [0, 0, 0]
+  private slow = [0, 0, 0]
+  pitch = 0
+  roll = 0
+
+  reset() {
+    this.quick.fill(0)
+    this.slow.fill(0)
+    this.pitch = this.roll = 0
+  }
+
+  update(subject: CameraSubject, dt: number, roughness: number) {
+    if (dt <= 0) return
+    const signals = [subject.verticalSpeed ?? 0, subject.pitchRate ?? 0, subject.rollRate ?? 0]
+    const band = signals.map((signal, index) => {
+      const quick = damp(this.quick[index] ?? 0, signal, roadShake.quick, dt)
+      const slow = damp(this.slow[index] ?? 0, signal, roadShake.slow, dt)
+      this.quick[index] = quick
+      this.slow[index] = slow
+      return quick - slow
+    })
+    const [heave = 0, pitch = 0, roll = 0] = band
+    const gain = roughness * (subject.offroad ? roadShake.offroad : 1)
+    const limit = roadShake.limit * Math.max(1, gain)
+    this.pitch = clamp((heave * roadShake.heave + pitch * roadShake.pitch) * gain, -limit, limit)
+    this.roll = clamp(roll * roadShake.roll * gain, -limit, limit)
+  }
+}
+
 export function poise(speed: number) {
   const fast = clamp((Math.abs(speed) - cameraFeel.poiseFrom) / cameraFeel.poiseSpan, 0, 1)
   return 1 - (1 - cameraFeel.poiseShare) * fast * fast * (3 - 2 * fast)
@@ -54,6 +100,8 @@ export class DrivingCamera {
   motion = 1
   impact = 0
   frozen = false
+  roughness = 1
+  readonly shake = new RoadShake()
   mount: THREE.Object3D | null = null
   hood: { x: number; y: number; z: number } | null = null
   private lean = 0
@@ -291,6 +339,8 @@ export class DrivingCamera {
     this.lastSpeed = subject.speed
     const settle = this.frozen ? 0 : dt
     this.clock += settle
+    if (this.ready) this.shake.update(subject, settle, this.roughness)
+    else this.shake.reset()
     const riding = mode === 'cinematic' ? 0 : this.motion
     this.lean = damp(
       this.lean,
@@ -312,6 +362,9 @@ export class DrivingCamera {
       camera.rotateZ(-this.lean * cabin * riding)
       camera.rotateX(-this.dive * cabin * riding + Math.sin(this.clock * 37) * tremor)
       camera.rotateY(Math.sin(this.clock * 29 + 1.7) * tremor * 0.7)
+      const jolt = (seated(mode) ? roadShake.seated : 1) * riding
+      camera.rotateX(this.shake.pitch * jolt)
+      camera.rotateZ(this.shake.roll * jolt)
     }
     if (this.motion && this.impact > 0.005) {
       camera.rotateX(Math.sin(this.clock * 41 + 1.3) * this.impact * impactShake.pitch)

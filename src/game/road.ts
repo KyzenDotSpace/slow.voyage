@@ -5,7 +5,7 @@ export const roadLayout = {
   railGap: 0.4,
   railHeight: 0.78,
   railSegmentLength: 5,
-  edgeWidth: 0.06,
+  edgeWidth: 0.1,
   centerWidth: 0.12,
   dashLength: 3,
   dashPeriod: 6,

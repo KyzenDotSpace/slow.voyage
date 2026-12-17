@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { cameraFeel, cameraReach, cameraRush, DrivingCamera, poise } from './camera'
+import {
+  cameraFeel,
+  cameraReach,
+  cameraRush,
+  DrivingCamera,
+  poise,
+  RoadShake,
+  roadShake,
+} from './camera'
 import { defaults, World } from './world'
 
 function roll(camera: THREE.PerspectiveCamera) {
@@ -99,4 +107,55 @@ test('boost opens the view gently, less so when fast, and lets it close slowly',
 test('the chase camera stops falling back once the car is very fast', () => {
   expect(surge(cameraReach.fastest * 2, 0).back).toBeCloseTo(surge(cameraReach.fastest, 0).back, 6)
   expect(surge(cameraReach.fastest, 0).back).toBeGreaterThan(surge(20, 0).back)
+})
+
+function jolted(wear: number, offroad = false, motion = 1) {
+  const shake = new RoadShake()
+  let peak = 0
+  let total = 0
+  for (let step = 0; step < 240; step++) {
+    const time = step / 60
+    shake.update(
+      {
+        x: 0,
+        y: 0,
+        s: 0,
+        yaw: 0,
+        speed: 25,
+        verticalSpeed: Math.sin(time * 70) * 0.12 + time * 0.3,
+        pitchRate: Math.sin(time * 55 + 1) * 0.2,
+        rollRate: Math.sin(time * 61 + 2) * 0.15,
+        offroad,
+      },
+      1 / 60,
+      wear * motion,
+    )
+    if (step > 60) {
+      peak = Math.max(peak, Math.abs(shake.pitch), Math.abs(shake.roll))
+      total += Math.abs(shake.pitch)
+    }
+  }
+  return { peak, total }
+}
+
+test('the road shakes the view a few milliradians, more on broken tarmac and off the road', () => {
+  const worn = jolted(roadShake.wear.worn)
+  expect(worn.peak).toBeGreaterThan(0.0015)
+  expect(worn.peak).toBeLessThanOrEqual(roadShake.limit + 1e-9)
+  expect(jolted(roadShake.wear.broken).total).toBeGreaterThan(worn.total)
+  expect(jolted(roadShake.wear.fresh).total).toBeLessThan(worn.total)
+  expect(jolted(roadShake.wear.worn, true).total).toBeGreaterThan(worn.total)
+  expect(jolted(roadShake.wear.worn, false, 0).peak).toBe(0)
+})
+
+test('a smooth climb or steady roll leaves no shake behind', () => {
+  const shake = new RoadShake()
+  for (let step = 0; step < 240; step++)
+    shake.update(
+      { x: 0, y: 0, s: 0, yaw: 0, speed: 25, verticalSpeed: 1.2, pitchRate: 0.05, rollRate: 0.02 },
+      1 / 60,
+      1,
+    )
+  expect(Math.abs(shake.pitch)).toBeLessThan(1e-5)
+  expect(Math.abs(shake.roll)).toBeLessThan(1e-5)
 })

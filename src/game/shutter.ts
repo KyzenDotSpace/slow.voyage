@@ -1,17 +1,22 @@
 import * as THREE from 'three'
 import type { Suspension } from './suspension'
 
+export const shutterLook = { taps: 9, bodyTaps: 5, bodyReach: 0.5, bodyLongest: 0.08 } as const
+
 export class Shutter {
   private previous = new THREE.Matrix4()
   private eye = new THREE.Vector3()
   private live = false
   previousClip = new THREE.Matrix4()
   subjectFrame = new THREE.Matrix4()
+  subjectClip = new THREE.Matrix4()
   bounds = new THREE.Vector3()
   wheelFrame = new THREE.Matrix4()
   hubData = new THREE.Matrix4()
   spin = new THREE.Vector4()
   private subject = new THREE.Matrix4()
+  private body = new THREE.Matrix4()
+  private lastBody = new THREE.Matrix4()
   private size = new THREE.Vector3(1, 1, 1)
   private centre = new THREE.Vector3()
 
@@ -26,7 +31,8 @@ export class Shutter {
   ) {
     this.centre.copy(car.position)
     this.centre.z += offset
-    this.subject.compose(this.centre, car.quaternion, this.size).invert()
+    this.body.compose(this.centre, car.quaternion, this.size)
+    this.subject.copy(this.body).invert()
     this.bounds.set(width + 0.1, height, Math.max(front, rear) + 0.1)
     this.spin.setScalar(0)
     for (const [index, wheel] of suspension.wheels.entries()) {
@@ -48,6 +54,8 @@ export class Shutter {
     this.previousClip.multiplyMatrices(this.previous, camera.matrixWorld)
     this.subjectFrame.multiplyMatrices(this.subject, camera.matrixWorld)
     this.wheelFrame.copy(this.subjectFrame).invert().premultiply(camera.projectionMatrix)
+    this.subjectClip.multiplyMatrices(this.previous, this.lastBody).multiply(this.subjectFrame)
+    this.lastBody.copy(this.body)
     this.previous.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     this.eye.copy(camera.position)
     this.live = strength > 0
@@ -58,12 +66,14 @@ export class Shutter {
 export const shutterUniforms = `
 uniform mat4 previousClip;
 uniform mat4 subjectFrame;
+uniform mat4 subjectClip;
 uniform mat4 wheelFrame;
 uniform mat4 hubData;
 uniform vec4 spin;
 uniform vec3 subjectBounds;`
 
 export function expose(texture: string, uv: string, depth: string) {
+  const { taps, bodyTaps, bodyReach, bodyLongest } = shutterLook
   return `
   if (rush > 0.002 && ${depth} < 1.0) {
     vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth}*2.0 - 1.0, 1.0);
@@ -78,27 +88,42 @@ export function expose(texture: string, uv: string, depth: string) {
       vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
       float travel = length(flow);
       if (travel > 0.00055 && travel < 0.16) {
-        vec2 stride = flow * min(1.0,rushReach/travel) * moving / 7.0;
+        vec2 stride = flow * min(1.0,rushReach/travel) * moving / ${taps.toFixed(1)};
         float jitter = grain(gl_FragCoord.xy);
-        for(int i=0;i<7;i++) color += texture2D(${texture},${uv}+stride*(float(i)+jitter-3.5)).rgb;
-        color *= 0.125;
+        for(int i=0;i<${taps};i++) color += texture2D(${texture},${uv}+stride*(float(i)+jitter-${(taps / 2).toFixed(1)})).rgb;
+        color *= ${(1 / (taps + 1)).toFixed(4)};
       }
-    } else if (local.y>0.03 && local.y<1.0) {
-      for(int wheel=0;wheel<4;wheel++) {
-        if(abs(spin[wheel])<0.035) continue;
-        vec4 hub=hubData[wheel];
-        vec3 delta=local-hub.xyz;
-        float radius=length(delta.yz);
-        if(abs(delta.x)>0.2 || radius>hub.w*0.98) continue;
-        float exposure=spin[wheel]*0.69*(1.0-smoothstep(0.78,0.98,radius/hub.w));
-        for (int sampleIndex=0;sampleIndex<11;sampleIndex++) {
-          float turn=exposure*((float(sampleIndex)+0.5)/11.0-0.5);
-          vec2 turned=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*delta.yz;
-          vec4 clip=wheelFrame*vec4(local.x,hub.yz+turned,1.0);
-          color+=texture2D(${texture},clip.xy/clip.w*0.5+0.5).rgb;
+    } else {
+      bool spun = false;
+      if (local.y>0.03 && local.y<1.0) {
+        for(int wheel=0;wheel<4;wheel++) {
+          if(abs(spin[wheel])<0.035) continue;
+          vec4 hub=hubData[wheel];
+          vec3 delta=local-hub.xyz;
+          float radius=length(delta.yz);
+          if(abs(delta.x)>0.2 || radius>hub.w*0.98) continue;
+          float exposure=spin[wheel]*0.69*(1.0-smoothstep(0.78,0.98,radius/hub.w));
+          for (int sampleIndex=0;sampleIndex<11;sampleIndex++) {
+            float turn=exposure*((float(sampleIndex)+0.5)/11.0-0.5);
+            vec2 turned=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*delta.yz;
+            vec4 clip=wheelFrame*vec4(local.x,hub.yz+turned,1.0);
+            color+=texture2D(${texture},clip.xy/clip.w*0.5+0.5).rgb;
+          }
+          color/=12.0;
+          spun = true;
+          break;
         }
-        color/=12.0;
-        break;
+      }
+      vec4 drift = subjectClip * point;
+      if (!spun && drift.w > 0.0) {
+        vec2 flow = (drift.xy/drift.w * 0.5 + 0.5 - ${uv}) * rush;
+        float travel = length(flow);
+        if (travel > 0.0004 && travel < ${bodyLongest.toFixed(2)}) {
+          vec2 stride = flow * min(1.0, rushReach * ${bodyReach.toFixed(2)} / travel) / ${bodyTaps.toFixed(1)};
+          float jitter = grain(gl_FragCoord.xy);
+          for(int i=0;i<${bodyTaps};i++) color += texture2D(${texture},${uv}+stride*(float(i)+jitter-${(bodyTaps / 2).toFixed(1)})).rgb;
+          color *= ${(1 / (bodyTaps + 1)).toFixed(4)};
+        }
       }
     }
   }`

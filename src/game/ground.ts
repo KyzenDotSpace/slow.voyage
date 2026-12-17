@@ -344,6 +344,13 @@ export const sheerLook = {
   cling: 0.7,
   fold: 14,
   dip: 0.17,
+  fineNear: 160,
+  fineFar: 420,
+  channel: [0.011, 0.0016],
+  channelDepth: 0.34,
+  broad: 0.0045,
+  middle: 0.016,
+  tone: 0.6,
 } as const
 
 export const meadowSpread = {
@@ -670,11 +677,11 @@ if (rockBlend > 0.0) {
   float fault=fieldGrainAt(fieldPosition*0.036+vec2(fieldHeight*0.004,3.7),vec2(0.0,0.036));
   float bedding = fieldHeight * 0.26 + fieldPosition.x * 0.052 + fieldPosition.y * 0.036 + originPhase(0.036) + fieldVariation * 4.0 + rockGrain * 0.7 + fault*6.3;
   float shale = smoothstep(0.38,0.91,sin(bedding)+0.18*sin(bedding*3.0))*(1.0-smoothstep(0.35,1.55,fwidth(bedding)));
-  rockColor *= mix(vec3(0.72,0.77,0.81), vec3(1.14,1.07,0.97),fieldDrift) * (0.78+fault*0.44-0.11*shale);
+  rockColor *= mix(vec3(0.72,0.77,0.81), vec3(1.14,1.07,0.97),fieldDrift) * (0.78+mix(fault,0.5,sheerFace)*0.44-0.11*shale);
 #ifndef FIELD_PLAIN
   float cleft = abs(fieldGrainAt(fieldPosition*vec2(0.063,0.048)+vec2(fieldHeight*0.008+fault,fieldHeight*0.003),vec2(0.0,0.048))-0.49);
   float rib = smoothstep(0.02,0.21,cleft + (fieldFold-0.5)*0.08);
-  float faceWeight=fieldRockFar*smoothstep(0.08,0.48,fieldSlope);
+  float faceWeight=fieldRockFar*smoothstep(0.08,0.48,fieldSlope)*(1.0-sheerFace);
   float spine=fieldGrainAt(fieldPosition*0.014+vec2(fieldHeight*0.006+fieldClump*0.36,fieldHeight*0.0017),vec2(0.0,0.014));
   float seam=abs(spine-0.48+(fault-0.5)*0.27);
   float fissure=1.0-smoothstep(0.018,0.14,seam);
@@ -682,13 +689,17 @@ if (rockBlend > 0.0) {
 #endif
   if (sheerFace > 0.0) {
     float sheerSide = rockWeights.x;
+    float sheerFine = 1.0 - smoothstep(${sheerLook.fineNear.toFixed(1)}, ${sheerLook.fineFar.toFixed(1)}, fieldReach);
     float sheerSlab = sheerOn(sheerPoint, vec2(0.035), vec2(11.0, 5.0), sheerSide) * 0.55
       + sheerOn(sheerPoint, vec2(0.12), vec2(37.0, 61.0), sheerSide) * 0.3
-      + sheerOn(sheerPoint, vec2(0.45), vec2(83.0, 19.0), sheerSide) * 0.15;
-    float sheerSeep = sheerOn(sheerPoint, vec2(0.07, 0.006), vec2(57.0, 23.0), sheerSide);
-    float sheerGully = smoothstep(0.56, 0.78, sheerSeep);
-    float sheerStreak = sheerOn(sheerPoint, vec2(0.45, 0.035), vec2(13.0, 71.0), sheerSide);
-    rockColor *= mix(1.0, (0.7 + sheerSlab * 0.6) * (0.9 + sheerStreak * 0.2) * (1.0 - sheerGully * ${sheerLook.gully.toFixed(2)}), sheerFace);
+      + (sheerFine > 0.0 ? mix(0.5, sheerOn(sheerPoint, vec2(0.45), vec2(83.0, 19.0), sheerSide), sheerFine) : 0.5) * 0.15;
+    float sheerSeep = sheerFine > 0.0 ? sheerOn(sheerPoint, vec2(0.07, 0.006), vec2(57.0, 23.0), sheerSide) : 0.5;
+    float sheerChannel = sheerOn(sheerPoint, vec2(${sheerLook.channel.map((value) => value.toFixed(4)).join(', ')}), vec2(29.0, 47.0), sheerSide);
+    float sheerGully = max(smoothstep(0.56, 0.78, sheerSeep) * sheerFine, smoothstep(0.5, 0.74, sheerChannel) * ${(sheerLook.channelDepth / sheerLook.gully).toFixed(2)});
+    float sheerStreak = sheerFine > 0.0 ? mix(0.5, sheerOn(sheerPoint, vec2(0.45, 0.035), vec2(13.0, 71.0), sheerSide), sheerFine) : 0.5;
+    float sheerBroad = sheerOn(sheerPoint, vec2(${sheerLook.broad.toFixed(4)}), vec2(5.0, 33.0), sheerSide) * 0.6 + sheerOn(sheerPoint, vec2(${sheerLook.middle.toFixed(4)}), vec2(61.0, 2.0), sheerSide) * 0.4;
+    rockColor *= mix(1.0, (0.7 + sheerSlab * 0.6) * (0.9 + sheerStreak * 0.2) * (1.0 - sheerGully * ${sheerLook.gully.toFixed(2)}) * (${(1 - sheerLook.tone / 2).toFixed(2)} + sheerBroad * ${sheerLook.tone.toFixed(2)}), sheerFace);
+    rockColor *= mix(vec3(1.0), vec3(0.9, 0.95, 1.04), sheerGully * sheerFar);
     float strataLift = fieldHeight + (fieldVariationAt(fieldPosition * 0.017 + vec2(41.0, 3.0), vec2(0.0, 0.017)) - 0.5) * ${strataLook.warp.toFixed(1)} + fieldPosition.x * ${strataLook.dip.toFixed(3)};
     float strataCourse = strataLift / ${strataLook.bed.toFixed(2)} + (fieldVariationAt(vec2(strataLift * 0.045, 13.0), vec2(0.0)) - 0.5) * ${strataLook.swell.toFixed(1)};
     float strataPackage = fract(sin(floor(strataLift / ${strataLook.package.toFixed(1)} + 0.3) * 31.7) * 43758.5453);
@@ -700,7 +711,7 @@ if (rockBlend > 0.0) {
     float strataFade = 1.0 - smoothstep(0.2, 0.7, fwidth(strataCourse));
     vec3 strataTint = mix(vec3(${strataLook.cool}), vec3(${strataLook.warm}), mix(strataHash, strataPackage, 0.65)) * (0.86 + mix(strataHashNext, strataPackage, 0.5) * 0.28);
     rockColor *= mix(vec3(1.0), strataTint * (1.0 - ${strataLook.parting.toFixed(2)} * strataParting), sheerFace * strataFade);
-    float sheerTuft = sheerOn(sheerPoint, vec2(0.09), vec2(71.0, 5.0), sheerSide) * 0.7 + sheerOn(sheerPoint, vec2(0.4), vec2(3.0, 41.0), sheerSide) * 0.3;
+    float sheerTuft = sheerOn(sheerPoint, vec2(0.09), vec2(71.0, 5.0), sheerSide) * 0.7 + (sheerFine > 0.0 ? mix(0.5, sheerOn(sheerPoint, vec2(0.4), vec2(3.0, 41.0), sheerSide), sheerFine) : 0.5) * 0.3;
     float sheerGreen = smoothstep(0.52, 0.64, sheerTuft + sheerGully * 0.25) * mix(${sheerLook.cliffGreen.toFixed(2)}, 1.0, 1.0 - smoothstep(0.86, 1.0, fieldSlope))
       * (1.0 - smoothstep(${(sheerLook.green - 80).toFixed(1)}, ${sheerLook.green.toFixed(1)}, fieldHeight));
     rockColor = mix(rockColor, sheerGround * ${sheerLook.moss.toFixed(2)} / max(sampledDiffuseColor.rgb, vec3(0.05)), sheerGreen * (1.0 - fieldFrost));

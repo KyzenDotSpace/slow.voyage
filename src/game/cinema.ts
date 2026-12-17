@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { gradeChunk, gradeLut } from './grade'
-import { fringeChunk, lensChunk, sunOnScreen } from './lens'
+import { defocusChunk, fringeChunk, lensChunk, lensLook, sunOnScreen } from './lens'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
 export const mirrorTrace = {
@@ -176,7 +176,7 @@ export const cinemaLook = {
   contrast: 0.05,
   saturation: 1,
   vignette: 0.26,
-  rushReach: 0.015,
+  rushReach: 0.02,
 } as const
 
 export function brightFragment(sampler: string) {
@@ -201,7 +201,7 @@ void main() {
   float level = max(color.r, max(color.g, color.b));
   float soft = clamp(level - threshold + knee, 0.0, 2.0 * knee);
   soft = soft * soft / (4.0 * knee + 1e-4);
-  gl_FragColor = vec4(color * max(soft, level - threshold) / max(level, 1e-4), 1.0);
+  gl_FragColor = vec4(color * max(soft, level - threshold) / max(level, 1e-4) * vec3(${lensLook.halation.map((value) => value.toFixed(2)).join(', ')}), 1.0);
 }`
 }
 
@@ -256,6 +256,7 @@ export class CinematicPipeline {
   shutter = new Shutter()
   lensRain = 0
   lensTime = 0
+  focus = new THREE.Vector2()
   air = skyAir()
   exposure = new ExposureMeter()
   private lut = gradeLut()
@@ -413,6 +414,7 @@ ${exposureChunk}
 ${gradeChunk}
 ${fringeChunk}
 ${lensChunk}
+${defocusChunk((spot) => `texture2D(depth, ${spot}).x`)}
 float grain(vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
@@ -445,7 +447,7 @@ void main() {
   vec2 sight = vUv + drops.xy;
   vec4 scene = texture2D(source, sight);
   float solid = clamp(scene.a, 0.0, 1.0);
-  vec3 color = fringed(source, sight, scene.rgb);
+  vec3 color = defocused(source, sight, fringed(source, sight, scene.rgb));
   float depthValue = texture2D(depth, sight).x;
   ${expose('source', 'sight', 'depthValue')}
   ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
@@ -487,6 +489,8 @@ void main() {
       rush: { value: 0 },
       previousClip: { value: this.shutter.previousClip },
       subjectFrame: { value: this.shutter.subjectFrame },
+      subjectClip: { value: this.shutter.subjectClip },
+      focus: { value: this.focus },
       wheelFrame: { value: this.shutter.wheelFrame },
       hubData: { value: this.shutter.hubData },
       spin: { value: this.shutter.spin },
