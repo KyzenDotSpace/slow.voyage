@@ -22,7 +22,7 @@ import {
 import { ExposureMeter, exposureChunk } from './exposure'
 import { reliefLevels } from './governor'
 import { gradeChunk, gradeLut } from './grade'
-import { defocusChunk, fringeChunk, lensChunk, sunOnScreen } from './lens'
+import { fringeChunk, lensChunk, sunOnScreen } from './lens'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
 export const ultraLook = {
@@ -103,7 +103,6 @@ class LensEffect extends Effect {
   previousClip = new THREE.Uniform(new THREE.Matrix4())
   subjectFrame = new THREE.Uniform(new THREE.Matrix4())
   subjectClip = new THREE.Uniform(new THREE.Matrix4())
-  focus = new THREE.Uniform(new THREE.Vector2())
   wheelFrame = new THREE.Uniform(new THREE.Matrix4())
   hubData = new THREE.Uniform(new THREE.Matrix4())
   spin = new THREE.Uniform(new THREE.Vector4())
@@ -135,7 +134,6 @@ uniform mat4 cameraWorld;
 uniform vec3 viewUp;
 ${airChunk}
 ${fringeChunk}
-${defocusChunk((spot) => `readDepth(${spot})`)}
 vec3 lensBend = vec3(0.0);
 float grain(const in vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -172,7 +170,7 @@ void mainUv(inout vec2 uv) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   float solid = clamp(inputColor.a, 0.0, 1.0);
-  vec3 color = defocused(inputBuffer, uv, fringed(inputBuffer, uv, inputColor.rgb));
+  vec3 color = fringed(inputBuffer, uv, inputColor.rgb);
   ${expose('inputBuffer', 'uv', 'depth')}
   ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
   if (depth < 1.0) {
@@ -188,7 +186,6 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'previousClip',
       'subjectFrame',
       'subjectClip',
-      'focus',
       'wheelFrame',
       'hubData',
       'spin',
@@ -269,7 +266,6 @@ export class UltraPipeline {
   shutter = new Shutter()
   lensRain = 0
   lensTime = 0
-  focus = new THREE.Vector2()
   air = skyAir()
   exposure = new ExposureMeter()
   scale = 1
@@ -360,7 +356,6 @@ export class UltraPipeline {
       lens.previousClip.value.copy(this.shutter.previousClip)
       lens.subjectFrame.value.copy(this.shutter.subjectFrame)
       lens.subjectClip.value.copy(this.shutter.subjectClip)
-      lens.focus.value.copy(this.focus)
       lens.wheelFrame.value.copy(this.shutter.wheelFrame)
       lens.hubData.value.copy(this.shutter.hubData)
       lens.spin.value.copy(this.shutter.spin)
