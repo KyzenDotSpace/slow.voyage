@@ -1,4 +1,12 @@
-import { type Footprint, railAt, railFaces, rideable, type Trunk, terrainBounds } from './collision'
+import {
+  type Footprint,
+  fenceMaterial,
+  railAt,
+  railFaces,
+  rideable,
+  type Trunk,
+  terrainBounds,
+} from './collision'
 import { roadCoordinates, roadPoint } from './road'
 import { clamp, type World } from './world'
 
@@ -215,6 +223,7 @@ export class Wayfinder {
       footprint.halfWidth +
       wayfinding.margin +
       wayfinding.overhang * Math.max(0, Math.max(footprint.front, footprint.rear) - 2.2)
+    const slim = footprint.halfWidth + wayfinding.margin
     const wallLine = request.wall + Math.max(footprint.front, footprint.rear) + 1.5
     for (let a = 0; a < columns; a++)
       for (let b = 0; b < rows; b++) {
@@ -265,7 +274,14 @@ export class Wayfinder {
     for (const solid of request.solids) {
       if (solid.s < firstS || solid.s > lastS) continue
       if (rideable(solid, request.wheelRadius)) stamp(solid.x, solid.s, 0, solid.radius + 1, 3)
-      else stamp(solid.x, solid.s, solid.radius + body, wayfinding.berth, 6)
+      else
+        stamp(
+          solid.x,
+          solid.s,
+          solid.radius + (fenceMaterial(solid.material) ? slim : body),
+          wayfinding.berth,
+          6,
+        )
     }
     for (const mark of request.marks) stamp(mark.x, mark.s, mark.radius, wayfinding.berth, 6)
     const railMiddle = (faces.inner + faces.outer) / 2

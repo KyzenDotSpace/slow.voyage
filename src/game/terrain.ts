@@ -2,12 +2,12 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { asphaltTexture } from './asphalt'
 import { Birds } from './birds'
-import { type Boulder, Boulders, planBoulders, planFlora } from './boulders'
+import { type Boulder, Boulders, boulderMaterial, planBoulders, planFlora } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
-import { clearance, type Trunk, trunkRadius } from './collision'
+import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { farmClearing } from './farmsteads'
-import { roadsideClutter } from './fences'
+import { type Clutter, roadsideClutter } from './fences'
 import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { garageClearing, prepareGarages } from './garages'
@@ -64,7 +64,7 @@ import { receiveUnbiasedShadows } from './shadow-receiver'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
-import { utilityLayout, utilityLine, wireMaterial } from './utility'
+import { poleSolid, utilityLine, wireMaterial } from './utility'
 import {
   cragFootprint,
   cragGeometry,
@@ -202,6 +202,8 @@ function bush(
 export class Terrain {
   tiles = new Map<number, THREE.Group>()
   trunks = new Map<number, Trunk[]>()
+  fences = new Map<number, FenceSpan[]>()
+  private clutters = new Map<number, { mesh: THREE.Mesh; rebuild: () => Clutter }>()
   pools = new Map<number, CanopyIndex>()
   unhurried = false
   private softs = new Map<number, Soft[]>()
@@ -604,22 +606,30 @@ export class Terrain {
     const posts = delineators(this.world, start, groundLayout.tileLength)
     const signs = chevrons(this.world, start, groundLayout.tileLength)
     const frame = [...posts.posts, ...signs.posts]
-    for (const foot of signs.feet) trunks.push({ ...foot, radius: 0.09 })
+    trunks.push(...signs.feet)
     const line = utilityLine(this.world, start, groundLayout.tileLength)
-    for (const pole of line.poles)
-      trunks.push({ x: pole.x, s: pole.s, top: pole.y + utilityLayout.height, radius: 0.16 })
+    for (const pole of line.poles) trunks.push(poleSolid(pole))
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
-    const clutter = roadsideClutter(this.world, start, groundLayout.tileLength, (x, s) =>
-      waterfallClearing(falls, x, s),
-    )
-    for (const foot of clutter.feet) trunks.push({ ...foot, radius: 0.07 })
+    const rebuild = () =>
+      roadsideClutter(this.world, start, groundLayout.tileLength, (x, s) =>
+        waterfallClearing(falls, x, s),
+      )
+    const clutter = rebuild()
+    trunks.push(...clutter.feet)
     const steads = homesteads(this.world, start, groundLayout.tileLength)
     trunks.push(...steads.solids)
     const furniture = [...line.frames]
-    if (clutter.geometry) furniture.push(clutter.geometry)
     if (steads.geometry) furniture.push(steads.geometry)
     const poles = this.addBatch(group, furniture, this.furnitureMaterial)
     if (poles) poles.castShadow = true
+    const fencing = this.addMesh(
+      group,
+      clutter.geometry ?? new THREE.BufferGeometry(),
+      this.furnitureMaterial,
+    )
+    fencing.castShadow = true
+    fencing.visible = !!clutter.geometry
+    this.clutters.set(id, { mesh: fencing, rebuild })
     this.addBatch(group, line.wires, this.wireMaterial)
     const softs: Soft[] = []
     const stakes = this.addBatch(group, frame, this.furnitureMaterial)
@@ -706,6 +716,7 @@ export class Terrain {
           x: boulder.x,
           s: boulder.s,
           radius: boulder.radius,
+          material: boulderMaterial(settings.landscape, boulder.kind),
           ...standing(boulder),
         })
       const planted = planFlora(this.world, start, groundLayout.tileLength, id).filter(
@@ -720,7 +731,13 @@ export class Terrain {
       group.userData.stones.list.push(...planted)
       for (const plant of planted)
         if (plant.radius > 0)
-          trunks.push({ x: plant.x, s: plant.s, radius: plant.radius, ...standing(plant) })
+          trunks.push({
+            x: plant.x,
+            s: plant.s,
+            radius: plant.radius,
+            material: boulderMaterial(settings.landscape, plant.kind),
+            ...standing(plant),
+          })
     }
     yield
     const beside = this.world.road(start + groundLayout.tileLength / 2).x
@@ -773,6 +790,7 @@ export class Terrain {
               s: point.s,
               radius: palmLayout.trunk * size * 1.4,
               top: ground + reachUp * size,
+              material: 'tree',
             })
         }
         mesh.count = placed
@@ -839,7 +857,14 @@ export class Terrain {
               : variant === 5
                 ? 0.42 + rng() * 0.13
                 : 0.9 + rng() * 0.2)
-        if (!shrub) trunks.push({ x, s, radius: trunkRadius(width), top: matrix.position.y + h })
+        if (!shrub)
+          trunks.push({
+            x,
+            s,
+            radius: trunkRadius(width),
+            top: matrix.position.y + h,
+            material: 'tree',
+          })
         else softs.push(bush(trees, placed, x, s, width, matrix.position.y + h * bushBody))
         shades.push(x, s, width)
         trees.setMatrixAt(placed, plantPose(matrix, x, s, yaw, width, h))
@@ -960,6 +985,7 @@ export class Terrain {
     group.add(grass)
     this.tiles.set(id, group)
     this.trunks.set(id, trunks)
+    this.fences.set(id, clutter.spans)
     this.settleStones(id, group)
     this.scene.add(group)
   }
@@ -1184,6 +1210,31 @@ export class Terrain {
     }
     return 1 - open * (1 - this.scenery.shadeAt(x, s))
   }
+  fencesNear(s: number, out: FenceSpan[], reach = 12) {
+    const tile = Math.floor(s / groundLayout.tileLength)
+    for (let id = tile - 1; id <= tile + 1; id++) {
+      const spans = this.fences.get(id)
+      if (!spans) continue
+      for (const span of spans)
+        if (Math.min(span.as, span.bs) - reach < s && Math.max(span.as, span.bs) + reach > s)
+          out.push(span)
+    }
+  }
+  refreshFences(places: readonly number[]) {
+    const tiles = new Set<number>()
+    for (const s of places) {
+      const tile = Math.floor(s / groundLayout.tileLength)
+      for (let id = tile - 1; id <= tile + 1; id++) tiles.add(id)
+    }
+    for (const id of tiles) {
+      const clutter = this.clutters.get(id)
+      if (!clutter) continue
+      const fresh = clutter.rebuild().geometry
+      clutter.mesh.geometry.dispose()
+      clutter.mesh.geometry = fresh ?? new THREE.BufferGeometry()
+      clutter.mesh.visible = !!fresh
+    }
+  }
   *trunksNear(s: number, x: number) {
     const tile = Math.floor(s / groundLayout.tileLength)
     for (let id = tile - 1; id <= tile + 1; id++) yield* this.trunks.get(id) ?? []
@@ -1297,6 +1348,8 @@ export class Terrain {
     this.retired.push(group)
     this.tiles.delete(id)
     this.trunks.delete(id)
+    this.fences.delete(id)
+    this.clutters.delete(id)
     this.pools.delete(id)
     this.softs.delete(id)
   }

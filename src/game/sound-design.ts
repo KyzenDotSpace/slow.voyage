@@ -2,6 +2,8 @@ import type { ObstacleMaterial } from './collision'
 import { smoothStep } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import type { RoadWear } from './road-condition'
+import { type GrindKind, grindKinds } from './road-sound'
+import { vehicleMetrics } from './vehicles'
 import { type CameraMode, clamp, type Season, type Vehicle, type Weather } from './world'
 
 export const mixLevels = {
@@ -158,22 +160,68 @@ export function brakeSquealLevel(speed: number, brake: number) {
   return clamp((brake - 0.25) / 0.5, 0, 1) * clamp(1 - Math.abs(v - 2.5) / 2.5, 0, 1)
 }
 
-export interface ImpactPartial {
+export type ImpactFilter = 'lowpass' | 'bandpass' | 'highpass'
+
+export interface ImpactThump {
+  kind: 'thump'
+  at: number
+  from: number
+  to: number
+  glide: number
+  decay: number
+  gain: number
+}
+
+export interface ImpactMode {
+  kind: 'mode'
+  at: number
   frequency: number
   decay: number
   gain: number
 }
 
+export interface ImpactNoise {
+  kind: 'noise'
+  at: number
+  attack: number
+  hold: number
+  decay: number
+  filter: ImpactFilter
+  band: number
+  q: number
+  gain: number
+  flutter: number
+}
+
+export interface ImpactGrains {
+  kind: 'grains'
+  at: number
+  span: number
+  count: number
+  band: number
+  spread: number
+  q: number
+  decay: number
+  gain: number
+  ring: boolean
+}
+
+export interface ImpactCreak {
+  kind: 'creak'
+  at: number
+  from: number
+  to: number
+  hold: number
+  decay: number
+  band: number
+  gain: number
+}
+
+export type ImpactLayer = ImpactThump | ImpactMode | ImpactNoise | ImpactGrains | ImpactCreak
+
 export interface ImpactVoice {
-  partials: ImpactPartial[]
-  noiseBand: number
-  noiseDecay: number
-  noiseGain: number
-  thump: number
-  thumpPitch: number
-  crunch: number
-  boom: number
-  debris: number
+  layers: ImpactLayer[]
+  length: number
 }
 
 export const vehicleWeight: Record<Vehicle, number> = {
@@ -186,86 +234,306 @@ export const vehicleWeight: Record<Vehicle, number> = {
   supercar: 1,
 }
 
-export function impactVoice(material: ObstacleMaterial, strength: number, vehicle: Vehicle) {
-  const force = clamp(strength, 0, 1)
-  const weight = vehicleWeight[vehicle]
-  const pitch = 1 / Math.sqrt(weight)
-  const crunch = smoothStep(clamp((force - 0.35) / 0.5, 0, 1)) * Math.min(weight, 1.2)
-  const voices: Record<ObstacleMaterial, ImpactVoice> = {
-    rail: {
-      partials: [
-        { frequency: 182, decay: 0.9, gain: 0.5 },
-        { frequency: 441, decay: 0.7, gain: 0.35 },
-        { frequency: 817, decay: 0.45, gain: 0.25 },
-        { frequency: 1293, decay: 0.3, gain: 0.15 },
-      ],
-      noiseBand: 2400,
-      noiseDecay: 0.12,
-      noiseGain: 0.6,
-      thump: 0.6,
-      thumpPitch: 70 * pitch,
-      crunch,
-      boom: 0,
-      debris: 0,
-    },
-    trunk: {
-      partials: [
-        { frequency: 118, decay: 0.18, gain: 0.45 },
-        { frequency: 263, decay: 0.12, gain: 0.25 },
-      ],
-      noiseBand: 520,
-      noiseDecay: 0.09,
-      noiseGain: 0.7,
-      thump: 1,
-      thumpPitch: 58 * pitch,
-      crunch,
-      boom: 0,
-      debris: 0,
-    },
-    rock: {
-      partials: [{ frequency: 96, decay: 0.1, gain: 0.4 }],
-      noiseBand: 1500,
-      noiseDecay: 0.14,
-      noiseGain: 0.85,
-      thump: 0.9,
-      thumpPitch: 50 * pitch,
-      crunch,
-      boom: 0,
-      debris: 0,
-    },
-    water: {
-      partials: [],
-      noiseBand: 900,
-      noiseDecay: 0.6,
-      noiseGain: 1,
-      thump: 0.35,
-      thumpPitch: 44 * pitch,
-      crunch: 0,
-      boom: 0,
-      debris: 0,
-    },
-  }
-  const voice = voices[material]
-  const level = (0.25 + 0.75 * force) * Math.min(weight, 1.3)
-  const hard = material !== 'water' ? smoothStep(clamp((force - 0.5) / 0.4, 0, 1)) : 0
+export const impactFeel = {
+  reference: 1500,
+  quiet: 0.04,
+  curve: 1.15,
+  pitchPower: 0.25,
+  heftPower: 0.3,
+  heft: [0.6, 1.6],
+  glass: 0.45,
+  creak: 0.4,
+} as const
+
+function thump(at: number, from: number, to: number, decay: number, gain: number): ImpactThump {
+  return { kind: 'thump', at, from, to, glide: Math.max(0.02, decay * 0.5), decay, gain }
+}
+
+function mode(frequency: number, decay: number, gain: number, at = 0): ImpactMode {
+  return { kind: 'mode', at, frequency, decay, gain }
+}
+
+function noise(
+  filter: ImpactFilter,
+  band: number,
+  q: number,
+  decay: number,
+  gain: number,
+  shape: Partial<Pick<ImpactNoise, 'at' | 'attack' | 'hold' | 'flutter'>> = {},
+): ImpactNoise {
   return {
-    ...voice,
-    boom: (material === 'water' ? 0.3 : 0.5 + 0.5 * force) * level,
-    debris: Math.round(hard * (material === 'rail' ? 7 : 5)),
-    partials: voice.partials.map((partial) => ({
-      ...partial,
-      frequency: partial.frequency * pitch,
-      gain: partial.gain * level,
-    })),
-    noiseGain: voice.noiseGain * level,
-    thump: voice.thump * level,
+    kind: 'noise',
+    at: shape.at ?? 0,
+    attack: shape.attack ?? 0.001,
+    hold: shape.hold ?? 0,
+    decay,
+    filter,
+    band,
+    q,
+    gain,
+    flutter: shape.flutter ?? 0,
   }
 }
+
+function grains(
+  at: number,
+  span: number,
+  count: number,
+  band: number,
+  spread: number,
+  decay: number,
+  gain: number,
+  ring = false,
+  q = 1.5,
+): ImpactGrains {
+  return {
+    kind: 'grains',
+    at,
+    span,
+    count: Math.max(0, Math.round(count)),
+    band,
+    spread,
+    q,
+    decay,
+    gain,
+    ring,
+  }
+}
+
+function creak(
+  at: number,
+  from: number,
+  to: number,
+  hold: number,
+  decay: number,
+  band: number,
+  gain: number,
+): ImpactCreak {
+  return { kind: 'creak', at, from, to, hold, decay, band, gain }
+}
+
+export function impactVoice(
+  material: ObstacleMaterial,
+  strength: number,
+  vehicle: Vehicle,
+  other = 0,
+  broke = false,
+): ImpactVoice {
+  const force = clamp(strength, 0, 1)
+  const energy = force * force
+  const level = impactFeel.quiet + (1 - impactFeel.quiet) * force ** impactFeel.curve
+  const own = vehicleMetrics[vehicle].mass
+  const weight = own / impactFeel.reference
+  const pitch = weight ** -impactFeel.pitchPower
+  const heft = clamp(weight ** impactFeel.heftPower, impactFeel.heft[0], impactFeel.heft[1])
+  const body = level * heft
+  const late = (from: number) => smoothStep(clamp((energy - from) / (1 - from), 0, 1))
+  let layers: ImpactLayer[]
+  let length: number
+  switch (material) {
+    case 'car': {
+      const pair = other > 0 ? own + other : own * 2
+      const deep = (pair / (impactFeel.reference * 2)) ** -impactFeel.pitchPower
+      const mass = clamp((pair / (impactFeel.reference * 2)) ** impactFeel.heftPower, 0.7, 1.7)
+      const glass = late(impactFeel.glass)
+      layers = [
+        thump(0, 105 * deep, 46 * deep, 0.12, 0.6 * level * mass),
+        mode(36 * deep, 0.22, 0.3 * level * mass),
+        noise('bandpass', 2700, 0.9, 0.016, 0.55 * level, { attack: 0.0005 }),
+        mode(330 * Math.sqrt(pitch), 0.08, 0.12 * level),
+        mode(612 * Math.sqrt(pitch), 0.06, 0.09 * level),
+        mode(1187 * Math.sqrt(pitch), 0.045, 0.06 * level),
+        grains(0.004, 0.06 + 0.2 * energy, 8 + 28 * energy, 1700, 0.6, 0.006, 0.6 * level),
+        grains(0.002, 0.03, 2 + 4 * energy, 3600, 0.3, 0.004, 0.3 * level),
+        ...(glass > 0
+          ? [grains(0.05, 0.55, 6 + 22 * glass, 5600, 0.35, 0.05, 0.1 * level * glass, true)]
+          : []),
+      ]
+      length = glass > 0 ? 0.95 : 0.6
+      break
+    }
+    case 'tree': {
+      const crack = late(impactFeel.creak)
+      layers = [
+        thump(0, 82 * pitch, 40 * pitch, 0.09, 1 * body),
+        mode(176, 0.055, 0.28 * level),
+        mode(395, 0.035, 0.13 * level),
+        noise('lowpass', 560, 0.7, 0.03, 0.45 * level),
+        noise('highpass', 3400, 0.5, 0.22, 0.35 * level * (0.35 + 0.65 * force), {
+          at: 0.09,
+          attack: 0.05,
+          hold: 0.06 + 0.16 * force,
+          flutter: 0.85,
+        }),
+        grains(0.1, 0.35, 3 + 12 * energy, 2300, 0.5, 0.004, 0.22 * level, false, 2),
+        ...(crack > 0 ? [creak(0.04, 34, 15, 0.12, 0.18, 520, 0.35 * level * crack)] : []),
+      ]
+      length = 0.75
+      break
+    }
+    case 'fence': {
+      if (broke) {
+        layers = [
+          thump(0, 80 * pitch, 44 * pitch, 0.08, 0.7 * body),
+          noise('bandpass', 1900, 0.6, 0.012, 1 * level, { attack: 0.0004 }),
+          noise('bandpass', 1200, 0.7, 0.02, 0.8 * level, { at: 0.045, attack: 0.0004 }),
+          mode(138, 0.04, 0.3 * level, 0.045),
+          grains(0.004, 0.2, 18 + 20 * energy, 2800, 0.7, 0.003, 0.45 * level, false, 1.2),
+          creak(0.01, 42, 18, 0.05, 0.05, 640, 0.3 * level),
+          grains(0.16, 0.7, 5 + 8 * energy, 360, 0.5, 0.035, 0.3 * level, true),
+        ]
+        length = 1.05
+      } else {
+        layers = [
+          thump(0, 96 * pitch, 54 * pitch, 0.07, 0.8 * body),
+          mode(238, 0.05, 0.4 * level),
+          mode(523, 0.035, 0.3 * level),
+          mode(1146, 0.02, 0.18 * level),
+          noise('lowpass', 800, 0.7, 0.025, 0.35 * level),
+          grains(0.02, 0.25, 6 + 8 * energy, 1300, 0.4, 0.008, 0.45 * level, false, 3),
+        ]
+        length = 0.45
+      }
+      break
+    }
+    case 'wire': {
+      if (broke) {
+        layers = [
+          noise('highpass', 4200, 0.7, 0.004, 0.7 * level, { attack: 0.0003 }),
+          thump(0, 2400, 560, 0.2, 0.12 * level),
+          thump(0.01, 124, 70, 0.32, 0.3 * level),
+          thump(0, 88 * pitch, 50 * pitch, 0.06, 0.55 * body),
+          mode(262, 0.04, 0.18 * level),
+        ]
+        length = 1
+      } else {
+        layers = [
+          thump(0, 88 * pitch, 50 * pitch, 0.06, 0.6 * body),
+          mode(262, 0.04, 0.2 * level),
+          thump(0, 180, 150, 0.5, 0.3 * level),
+          thump(0, 360, 300, 0.4, 0.2 * level),
+          thump(0, 540, 450, 0.3, 0.12 * level),
+          mode(2400, 0.15, 0.08 * level),
+        ]
+        length = 1
+      }
+      break
+    }
+    case 'gate':
+      layers = [
+        thump(0, 92 * pitch, 52 * pitch, 0.07, 0.6 * body),
+        mode(421, 0.5, 0.3 * level),
+        mode(1137, 0.35, 0.22 * level),
+        mode(2213, 0.2, 0.14 * level),
+        mode(3481, 0.12, 0.08 * level),
+        grains(0.03, 0.35, 6 + 10 * energy, 2600, 0.3, 0.03, 0.12 * level, true),
+      ]
+      length = 1.25
+      break
+    case 'rail':
+      layers = [
+        thump(0, 70 * pitch, 40 * pitch, 0.12, 0.9 * body),
+        mode(58 * pitch, 0.5, 0.3 * level),
+        mode(182, 0.9, 0.3 * level),
+        mode(441, 0.7, 0.22 * level),
+        mode(817, 0.45, 0.15 * level),
+        mode(1293, 0.3, 0.1 * level),
+        noise('bandpass', 2200, 1.5, 0.25, 0.35 * level, {
+          at: 0.01,
+          attack: 0.02,
+          hold: 0.25 + 0.35 * force,
+          flutter: 0.6,
+        }),
+      ]
+      length = 1.6
+      break
+    case 'metal':
+      layers = [
+        thump(0, 120 * pitch, 70 * pitch, 0.05, 0.4 * body),
+        mode(640, 1.3, 0.35 * level),
+        mode(1757, 0.9, 0.25 * level),
+        mode(3421, 0.55, 0.15 * level),
+        mode(5302, 0.3, 0.08 * level),
+        noise('bandpass', 3000, 1, 0.01, 0.25 * level),
+      ]
+      length = 2.1
+      break
+    case 'pole':
+      layers = [
+        thump(0, 70 * pitch, 34 * pitch, 0.14, 0.9 * body),
+        mode(95, 0.12, 0.35 * level),
+        mode(212, 0.07, 0.3 * level),
+        noise('lowpass', 900, 0.7, 0.06, 0.5 * level),
+      ]
+      length = 0.6
+      break
+    case 'rock':
+      layers = [
+        noise('bandpass', 3200, 0.7, 0.008, 0.9 * level, { attack: 0.0004 }),
+        thump(0, 75 * pitch, 40 * pitch, 0.06, 0.8 * body),
+        mode(820, 0.02, 0.2 * level),
+        grains(0.01, 0.3, 10 + 25 * energy, 4500, 0.6, 0.002, 0.3 * level),
+      ]
+      length = 0.6
+      break
+    case 'masonry':
+      layers = [
+        thump(0, 55 * pitch, 28 * pitch, 0.1, 1.2 * body),
+        noise('lowpass', 260, 0.7, 0.06, 0.7 * level),
+        grains(0.05, 0.3, 3 + 8 * energy, 3000, 0.5, 0.002, 0.1 * level),
+      ]
+      length = 0.55
+      break
+    case 'bale':
+      layers = [
+        thump(0, 70 * pitch, 45 * pitch, 0.06, 0.45 * body),
+        noise('lowpass', 330, 0.7, 0.08, 0.45 * level, { attack: 0.012 }),
+        noise('highpass', 2500, 0.5, 0.12, 0.08 * level, { at: 0.02, attack: 0.02, flutter: 0.6 }),
+      ]
+      length = 0.45
+      break
+    case 'animal':
+      layers = [
+        thump(0, 80 * pitch, 50 * pitch, 0.1, 0.8 * body),
+        noise('lowpass', 500, 0.7, 0.05, 0.5 * level, { attack: 0.004 }),
+      ]
+      length = 0.4
+      break
+    case 'water':
+      layers = [
+        thump(0, 50 * pitch, 32 * pitch, 0.08, 0.3 * body),
+        noise('lowpass', 900, 0.7, 0.25, 0.8 * level, { attack: 0.01, hold: 0.05, flutter: 0.5 }),
+        noise('highpass', 2500, 0.6, 0.3, 0.3 * level, { at: 0.03, attack: 0.02, flutter: 0.7 }),
+        grains(0.15, 0.6, 4 + 10 * energy, 1400, 0.6, 0.015, 0.08 * level, true),
+      ]
+      length = 1.1
+      break
+  }
+  return { layers, length }
+}
+
+export const scrapeGrind: Record<ObstacleMaterial, GrindKind> = {
+  car: grindKinds.metal,
+  tree: grindKinds.wood,
+  fence: grindKinds.wood,
+  wire: grindKinds.wood,
+  gate: grindKinds.metal,
+  rail: grindKinds.metal,
+  metal: grindKinds.metal,
+  pole: grindKinds.wood,
+  rock: grindKinds.stone,
+  masonry: grindKinds.stone,
+  bale: grindKinds.soft,
+  animal: grindKinds.soft,
+  water: grindKinds.body,
+}
+
+const grindShare: Record<GrindKind, number> = { 0: 0, 1: 1, 2: 0.6, 3: 0.45, 4: 0.2 }
 
 export function scrapeLevel(material: ObstacleMaterial, scrapeSpeed: number) {
   const speed = clamp(Math.abs(scrapeSpeed) / 15, 0, 1)
   if (material === 'water') return 0
-  return material === 'rail' ? speed : material === 'rock' ? speed * 0.3 : speed * 0.5
+  return speed * grindShare[scrapeGrind[material]]
 }
 
 export function wadeLevel(depth: number, speed: number) {

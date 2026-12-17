@@ -1,5 +1,5 @@
 import { bodyFootprint } from './car-bodies'
-import { terrainBounds } from './collision'
+import { type FenceSpan, fenceMaterial, fenceSamples, type Trunk, terrainBounds } from './collision'
 import { cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce } from './drive'
 import { fitCar, reachableSpeed } from './engines'
@@ -9,7 +9,7 @@ import { nitroLayout } from './nitro'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import { steeringLimit } from './steering'
-import { type Mark, type Way, Wayfinder, wayfinding } from './wayfinder'
+import { type Mark, type Way, Wayfinder, type WayRequest, wayfinding } from './wayfinder'
 import { angleDifference, clamp, random } from './world'
 
 export const racecraft = {
@@ -91,9 +91,12 @@ export const roaming = {
   clearance: 2.2,
   still: 0.5,
   stillFor: 1.2,
+  shove: 5,
   window: 3,
   moved: 1.2,
   rescue: { wayless: 8, stalled: 30, gained: 2, clearOfWall: 12 },
+  fenceDetour: { distance: 80, mass: 1500, heavy: 4000 },
+  fenceSight: 30,
   escape: { time: 1.2, perLength: 0.15, distance: 3, lengths: 0.45 },
   mark: { radius: 1.4, life: 45, most: 24, hit: 1.2 },
 }
@@ -164,6 +167,20 @@ export interface RacingLine {
   limit: number
 }
 
+export function fenceSolids(car: CarPhysics, from: number, to: number) {
+  const spans: FenceSpan[] = []
+  for (let s = from; s <= to; s += 40) car.fences(s, spans, 24)
+  const seen = new Set<number>()
+  const damage = car.world.fences
+  const solids: Trunk[] = []
+  for (const span of spans) {
+    if (seen.has(span.key) || damage.broken(span.key)) continue
+    seen.add(span.key)
+    fenceSamples(span, solids)
+  }
+  return solids
+}
+
 export class Pilot {
   line: RacingLine = {
     count: 0,
@@ -220,6 +237,8 @@ export class Pilot {
   private pushing = 1
   private failures = 0
   private routed = 0
+  private fenced = true
+  private leanFor = 0
   private closest = Number.POSITIVE_INFINITY
   private sinceCloser = 0
   rescues = 0
@@ -269,6 +288,7 @@ export class Pilot {
     this.trail = []
     this.failures = 0
     this.routed = this.clock
+    this.fenced = true
     this.closest = Number.POSITIVE_INFINITY
     this.sinceCloser = 0
   }
@@ -386,26 +406,49 @@ export class Pilot {
     const settings = car.world.settings
     const loose = surfaceGrip(settings, false, car.sand)
     const relax = 1 + 0.2 * Math.min(this.failures, 3)
-    const request = {
+    const solids = [...this.solidsAround(car)]
+    const horizon = wayfinding.spans[wayfinding.spans.length - 1] as number
+    const here = roadCoordinates(car.world, car.x, car.s).s
+    const fences = fenceSolids(car, here - horizon, here + horizon)
+    const open = {
       world: car.world,
       x: car.x,
       s: car.s,
       footprint: bodyFootprint(settings),
       wheelRadius: car.suspension.metrics.wheelRadius,
-      solids: [...this.solidsAround(car)],
+      solids,
       wall: car.wall,
       climb: clamp(loose * roaming.climb * relax, 0.2, 0.75),
       marks: this.marks,
     }
-    this.way = null
-    for (const span of wayfinding.spans) {
-      this.way =
-        this.finder.find({ ...request, span }) ?? this.finder.find({ ...request, span, marks: [] })
-      if (this.way) break
+    this.way = this.route(open)
+    this.fenced = false
+    const mass = fitCar(settings).metrics.mass
+    if (fences.length && mass < roaming.fenceDetour.heavy) {
+      const fenced = this.route({ ...open, solids: [...solids, ...fences] })
+      if (
+        fenced &&
+        (!this.way ||
+          (fenced.left[0] as number) <=
+            (this.way.left[0] as number) +
+              (roaming.fenceDetour.distance * roaming.fenceDetour.mass) / mass)
+      ) {
+        this.way = fenced
+        this.fenced = true
+      }
     }
     if (this.way) this.routed = this.clock
     this.wayIndex = 0
     this.wayAge = 0
+  }
+
+  private route(request: WayRequest) {
+    for (const span of wayfinding.spans) {
+      const way =
+        this.finder.find({ ...request, span }) ?? this.finder.find({ ...request, span, marks: [] })
+      if (way) return way
+    }
+    return null
   }
 
   private *solidsAround(car: CarPhysics) {
@@ -424,7 +467,7 @@ export class Pilot {
     this.wayAge += dt
     for (const mark of this.marks) mark.age += dt
     this.marks = this.marks.filter((mark) => mark.age < roaming.mark.life)
-    if (car.hits > this.roamHits) {
+    if (car.hits > this.roamHits && (this.fenced || !fenceMaterial(car.hitMaterial))) {
       this.remember(car.scrapeX, car.scrapeS, roaming.mark.hit)
       this.way = null
     }
@@ -437,8 +480,12 @@ export class Pilot {
       return this.rescue(car)
     if (this.escape > 0) return this.escaping(car, dt)
     const v = car.speed
+    this.leanFor = !this.fenced && car.leaning && this.pushing > 0 ? this.leanFor + dt : 0
+    const shoving = this.leanFor > 0 && this.leanFor < roaming.shove
     this.stillFor =
-      Math.abs(v) < roaming.still && this.straining(car, this.pushing) ? this.stillFor + dt : 0
+      Math.abs(v) < roaming.still && this.straining(car, this.pushing) && !shoving
+        ? this.stillFor + dt
+        : 0
     const trail = this.trail
     if (!trail.length || this.clock - (trail[trail.length - 1] as { t: number }).t > 0.25)
       trail.push({ t: this.clock, x: car.x, s: car.s })
@@ -449,6 +496,7 @@ export class Pilot {
     const moved = Math.hypot(car.x - oldest.x, car.s - oldest.s)
     if (
       this.turning <= 0 &&
+      !shoving &&
       (this.stillFor > roaming.stillFor || (settled && moved < roaming.moved))
     )
       return this.startEscape(car, dt)
@@ -555,7 +603,8 @@ export class Pilot {
     }
     this.pushing = 1
     this.mode = 'roam'
-    return this.pedalTo(car, this.roamSpeed(car, way, nearest, bearing), steer)
+    const pedals = this.pedalTo(car, this.roamSpeed(car, way, nearest, bearing), steer)
+    return shoving ? { ...pedals, throttle: 1, brake: 0 } : pedals
   }
 
   private alongWay(way: Way, from: number, distance: number) {
@@ -690,6 +739,8 @@ export class Pilot {
     const settings = car.world.settings
     const footprint = bodyFootprint(settings)
     const solids = hazardsOnly ? [] : [...this.solidsAround(car)]
+    if (this.fenced && !hazardsOnly)
+      solids.push(...fenceSolids(car, car.s - roaming.fenceSight, car.s + roaming.fenceSight))
     const wheelRadius = car.suspension.metrics.wheelRadius
     const wheelbase = fitCar(settings).metrics.wheelbase
     const curvature = Math.tan(steer * steeringLimit(0, settings.vehicle)) / wheelbase
@@ -829,7 +880,7 @@ export class Pilot {
     const rules = racecraft.recovery
     const v = car.speed
     if (this.recovering <= 0) {
-      this.stuck = Math.abs(v) < 0.8 ? this.stuck + dt : 0
+      this.stuck = Math.abs(v) < 0.8 && !(!this.fenced && car.leaning) ? this.stuck + dt : 0
       const facingAway = Math.abs(heading) > rules.facing && Math.abs(v) < 4
       if (facingAway || this.stuck > rules.stuck) {
         this.recovering = rules.longest

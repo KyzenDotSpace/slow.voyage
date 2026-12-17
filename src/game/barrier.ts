@@ -15,6 +15,8 @@ export function resolveBarrierImpulse(
   contacts: BarrierContact[],
   metrics: VehicleMetrics,
   friction = barrierResponse.friction,
+  restitution = barrierResponse.restitution,
+  bounceLimit = barrierResponse.bounceLimit,
 ) {
   const inverseMass = 1 / metrics.mass
   const inverseInertia = 1 / yawInertia(metrics)
@@ -40,10 +42,7 @@ export function resolveBarrierImpulse(
       tangentLever,
       normalMass: inverseMass + lever * lever * inverseInertia,
       tangentMass: inverseMass + tangentLever * tangentLever * inverseInertia,
-      target: -Math.min(
-        Math.max(0, speed) * barrierResponse.restitution,
-        barrierResponse.bounceLimit,
-      ),
+      target: -Math.min(Math.max(0, speed) * restitution, bounceLimit),
       impulse: 0,
       tangentImpulse: 0,
     }

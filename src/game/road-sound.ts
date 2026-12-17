@@ -2,6 +2,18 @@ import { Biquad, Blocker, Drift, glide, limit, Noise, Ringer } from './dsp'
 
 const turn = 6.2831853
 
+export const grindKinds = { body: 0, metal: 1, wood: 2, stone: 3, soft: 4 } as const
+
+export type GrindKind = (typeof grindKinds)[keyof typeof grindKinds]
+
+export const grinding = {
+  metal: { band: 1700, pace: 40, q: 2.2 },
+  wood: { band: 420, pace: 8, q: 1.3, rumble: 220, stick: 16 },
+  stone: { band: 1100, pace: 18, q: 0.9, grit: 3800, gritRate: 260, gritFade: 0.0006 },
+  soft: { band: 300, pace: 4, q: 0.7 },
+  body: { band: 600, pace: 10, q: 2.2 },
+} as const
+
 export const rolling = {
   cavity: 225,
   cavityQ: 4,
@@ -113,7 +125,7 @@ export class RoadVoice {
   bumpStrength = 0
   heft = 1
   scrape = 0
-  metal = 0
+  grind: GrindKind = grindKinds.body
   wade = 0
   brake = 0
   private noise: Noise
@@ -146,6 +158,9 @@ export class RoadVoice {
   private scrapeBand: Biquad
   private ringLow: Biquad
   private ringHigh: Biquad
+  private scrapeLow: Biquad
+  private gritBand: Biquad
+  private grit = 0
   private wadeBand: Biquad
   private splash: Biquad
   private left: Screech
@@ -209,6 +224,8 @@ export class RoadVoice {
     this.scrapeBand = filter()
     this.ringLow = filter()
     this.ringHigh = filter()
+    this.scrapeLow = filter().lowpass(grinding.wood.rumble, 0.8)
+    this.gritBand = filter().bandpass(grinding.stone.grit, 0.8)
     this.wadeBand = filter()
     this.splash = filter().highpass(2500, 0.6)
     this.left = new Screech(rate, this.noise, 1)
@@ -237,7 +254,18 @@ export class RoadVoice {
     this.scrubBand.bandpass(380 + speed * 9, 0.8)
     this.cavity.bandpass(rolling.cavity / Math.sqrt(Math.max(0.3, this.heft)), rolling.cavityQ)
     this.treadBand.bandpass(limit(speed / rolling.tread, 120, 2400), rolling.treadQ)
-    this.scrapeBand.bandpass(this.metal > 0.5 ? 1700 + speed * 40 : 600 + speed * 10, 2.2)
+    const kind = this.grind
+    const tone =
+      kind === grindKinds.metal
+        ? grinding.metal
+        : kind === grindKinds.wood
+          ? grinding.wood
+          : kind === grindKinds.stone
+            ? grinding.stone
+            : kind === grindKinds.soft
+              ? grinding.soft
+              : grinding.body
+    this.scrapeBand.bandpass(tone.band + speed * tone.pace, tone.q)
     this.ringLow.bandpass(1730 + speed * 6, 18)
     this.ringHigh.bandpass(2890 + speed * 9, 22)
     this.wadeBand.lowpass(700 + speed * 25, 1.2)
@@ -268,7 +296,12 @@ export class RoadVoice {
     const w8 = this.brake
     this.brakePitch = 3150 * (1 + 0.004 * this.brakeDrift.next())
     const ease = glide(0.03, rate)
-    const metal = this.metal > 0.5 ? 1 : 0
+    const metal = kind === grindKinds.metal ? 1 : 0
+    const wood = kind === grindKinds.wood ? 1 : 0
+    const stone = kind === grindKinds.stone ? 1 : 0
+    const gritChance = (grinding.stone.gritRate * (0.4 + speed / 15)) / rate
+    const gritFade = Math.exp(-1 / (grinding.stone.gritFade * rate))
+    let grit = this.grit
     const splash = limit(speed / 28, 0, 1) ** 1.5
 
     if (this.joint > 0 && speed > 1.5) {
@@ -386,12 +419,22 @@ export class RoadVoice {
       let grind = 0
       if (l6 > 0.0005) {
         chatter += (white - chatter) * 0.008
-        const bite = limit(0.55 + chatter * 9, 0.1, 1.2)
+        const bite = wood
+          ? limit(0.25 + chatter * grinding.wood.stick, 0, 1.6)
+          : limit(0.55 + chatter * 9, 0.1, 1.2)
+        let crackle = 0
+        if (stone) {
+          if (noise.unit() < gritChance) grit = 0.6 + 0.8 * noise.unit()
+          crackle = this.gritBand.run(white * grit) * 3
+          grit *= gritFade
+        }
         grind =
           (this.scrapeBand.run(white) * 1.4 +
-            (this.ringLow.run(white) + this.ringHigh.run(white) * 0.7) * 5 * metal) *
-          bite *
-          l6
+            (this.ringLow.run(white) + this.ringHigh.run(white) * 0.7) * 5 * metal +
+            this.scrapeLow.run(white) * 2.2 * wood) *
+            bite *
+            l6 +
+          crackle * l6
       }
       let water = 0
       if (l7 > 0.0005) water = (this.wadeBand.run(white) * 1.5 + this.splash.run(white) * 0.3) * l7
@@ -414,6 +457,7 @@ export class RoadVoice {
     target[8] = l8
     this.thud = thud
     this.chatter = chatter
+    this.grit = grit
     this.treadPhase = treadPhase
     this.brakePhase = brakePhase
   }

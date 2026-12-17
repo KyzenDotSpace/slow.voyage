@@ -434,6 +434,7 @@ export function cragFootprint(fall: Waterfall) {
     s: foot.s + facing.x * span * share - facing.s * 3.4,
     radius: span * 0.16,
     top: fall.foot.y + fall.height * waterfallLayout.crown,
+    material: 'rock' as const,
   }))
 }
 

@@ -1,6 +1,7 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
 import type { EngineId } from './engine-catalog'
+import { FenceDamage } from './fence-damage'
 import { drainage, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
 import { levelled } from './garages'
 import { groundSurface } from './ground-grid'
@@ -196,8 +197,13 @@ export function random(seed: number) {
 }
 export class World {
   film: RoadFilm
+  private damage = new FenceDamage()
   constructor(public settings: Settings) {
     this.film = new RoadFilm(settings)
+  }
+  get fences() {
+    this.damage.sync(this.course)
+    return this.damage
   }
   get roadway() {
     return roadways[this.settings.roadWidth]

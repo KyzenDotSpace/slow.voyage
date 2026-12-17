@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Trunk } from './collision'
 import { garageClearing } from './garages'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
@@ -11,6 +12,7 @@ export const utilityLayout = {
   stretch: 1260,
   height: 8.4,
   foot: 0.14,
+  solid: 0.16,
   crown: 0.1,
   arm: { width: 1.7, height: 0.1, depth: 0.1, below: 0.35 },
   insulator: { radius: 0.035, height: 0.16 },
@@ -93,6 +95,16 @@ export function utilityPole(world: World, s: number): UtilityPole | null {
 }
 
 const poseScratch = new THREE.Matrix4()
+
+export function poleSolid(pole: UtilityPole): Trunk {
+  return {
+    x: pole.x,
+    s: pole.s,
+    top: pole.y + utilityLayout.height,
+    radius: utilityLayout.solid,
+    material: 'pole',
+  }
+}
 
 export function polePose(pole: UtilityPole, anchor: number, target = new THREE.Matrix4()) {
   target.makeRotationY(pole.yaw)

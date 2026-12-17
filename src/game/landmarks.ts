@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Trunk } from './collision'
+import type { ObstacleMaterial, Trunk } from './collision'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { random, shoreHeight, type World } from './world'
 
@@ -70,7 +70,19 @@ export function landmarkSolid(landmark: Landmark): Trunk {
     s: landmark.s,
     radius: landmarkFootprints[landmark.kind],
     top: landmark.height + landmarkHeights[landmark.kind],
+    material: landmarkMaterials[landmark.kind],
   }
+}
+
+export const landmarkMaterials: Record<LandmarkKind, ObstacleMaterial> = {
+  lighthouse: 'masonry',
+  turbine: 'metal',
+  mast: 'metal',
+  cabin: 'masonry',
+  barn: 'masonry',
+  tower: 'masonry',
+  lookout: 'metal',
+  cairn: 'rock',
 }
 
 let cached: { key: string; slots: Map<number, Landmark | null> } | null = null

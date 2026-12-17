@@ -1,5 +1,5 @@
 import type { BarrierContact } from './barrier'
-import { type Footprint, type Obstacle, outline } from './collision'
+import { type Footprint, type Obstacle, outlineOf } from './collision'
 import { groundLayout } from './ground-grid'
 
 export const frontierLayout = {
@@ -43,14 +43,14 @@ export function wallObstacle(wall: number, pose: Pose, footprint: Footprint): Ob
   const cos = Math.cos(pose.yaw)
   const contacts: BarrierContact[] = []
   let penetration = 0
-  for (const point of outline(footprint)) {
+  for (const point of outlineOf(footprint)) {
     const depth = wall - (pose.s + point.localX * sin + point.localS * cos)
     if (depth <= 0) continue
     contacts.push({ localX: point.localX, localS: point.localS, normalX: 0, normalS: -1 })
     penetration = Math.max(penetration, depth)
   }
   if (!contacts.length) return null
-  return { material: 'rail', contacts, penetration, normalX: 0, normalS: -1 }
+  return { material: 'rail', contacts, penetration, normalX: 0, normalS: -1, glances: true }
 }
 
 export function retireLine(wall: number) {

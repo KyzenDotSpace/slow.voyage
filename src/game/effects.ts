@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { bodyFootprint } from './car-bodies'
+import type { ObstacleMaterial } from './collision'
 import { dirtTone, groundCover } from './dirt'
 import { chimneySmokes, type Farmstead, farmsteadsBetween } from './farmsteads'
 import { fieldTone, landscapeProfiles } from './landscapes'
@@ -11,6 +12,14 @@ import { snowPack } from './snow'
 import type { WheelState } from './suspension'
 import { wakeDensity } from './wake'
 import type { Settings, World } from './world'
+
+export const sparking: ReadonlySet<ObstacleMaterial> = new Set<ObstacleMaterial>([
+  'rail',
+  'rock',
+  'car',
+  'metal',
+  'gate',
+])
 
 export const effectsLayout = {
   smokeSlip: 0.38,
@@ -448,7 +457,7 @@ export class RoadEffects {
       grind.left = 0
       return
     }
-    const hard = p.scrapeMaterial === 'rail' || p.scrapeMaterial === 'rock'
+    const hard = sparking.has(p.scrapeMaterial)
     if (p.scrape > effectsLayout.sparkScrape && hard) {
       grind.left = effectsLayout.sparkHold
       grind.pace = Math.min(p.scrape, 30)
@@ -466,8 +475,7 @@ export class RoadEffects {
       this.sparkCarry -= count
       grind.left -= dt
     } else this.sparkCarry = 0
-    if (fresh && (p.hitMaterial === 'rail' || p.hitMaterial === 'rock'))
-      count += Math.round((20 + p.hitStrength * 60) * share)
+    if (fresh && sparking.has(p.hitMaterial)) count += Math.round((20 + p.hitStrength * 60) * share)
     if (!count) return
     const ember = grind.rock ? this.emberRock : this.emberRail
     const originX = p.x + grind.x + grind.outX * 0.12

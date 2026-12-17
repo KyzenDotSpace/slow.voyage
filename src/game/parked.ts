@@ -285,10 +285,19 @@ export function homesteads(world: World, start: number, length: number) {
   return farmClutter(world, start, length, parkedTrailers(world, start, start + length))
 }
 
+export const parkedMass = 1300
+
 export function parkedSolids(car: ParkedCar, halfWidth: number, halfLength: number): Trunk[] {
   const reach = Math.max(0, halfLength - halfWidth)
   return [-1, 0, 1].map((end) => {
     const point = framePoint(car.x, car.s, car.yaw, 0, end * reach)
-    return { x: point.x, s: point.s, radius: halfWidth, top: car.y + 1.5 }
+    return {
+      x: point.x,
+      s: point.s,
+      radius: halfWidth,
+      top: car.y + 1.5,
+      material: 'car' as const,
+      mass: parkedMass,
+    }
   })
 }

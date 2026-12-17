@@ -24,7 +24,14 @@ const step = 1 / 120
 const cruising: Input = { ...neutralInput, throttle: 0.6 }
 
 function rock(size: number, share: number, aside = 0.7, ahead = 20): Trunk {
-  return { x: aside, s: ahead, radius: size * 0.42, rise: size * share, top: size * share }
+  return {
+    x: aside,
+    s: ahead,
+    radius: size * 0.42,
+    rise: size * share,
+    top: size * share,
+    material: 'rock',
+  }
 }
 
 function cross(vehicle: Vehicle, stone: Trunk, speed: number, seconds = 4) {
@@ -69,16 +76,22 @@ describe('rock heights', () => {
   test('a rock can be driven over only up to a share of the wheel height', () => {
     const wheel = vehicleMetrics.touring.wheelRadius
     expect(
-      rideable({ x: 0, s: 0, radius: 0.4, rise: wheel * clearance.step - 0.01, top: 1 }, wheel),
+      rideable(
+        { x: 0, s: 0, radius: 0.4, rise: wheel * clearance.step - 0.01, top: 1, material: 'rock' },
+        wheel,
+      ),
     ).toBe(true)
     expect(
-      rideable({ x: 0, s: 0, radius: 0.4, rise: wheel * clearance.step + 0.01, top: 1 }, wheel),
+      rideable(
+        { x: 0, s: 0, radius: 0.4, rise: wheel * clearance.step + 0.01, top: 1, material: 'rock' },
+        wheel,
+      ),
     ).toBe(false)
-    expect(rideable({ x: 0, s: 0, radius: 0.4, top: 9 }, wheel)).toBe(false)
+    expect(rideable({ x: 0, s: 0, radius: 0.4, top: 9, material: 'tree' }, wheel)).toBe(false)
   })
 
   test('a rock is a smooth mound that peaks at its height and fades out at its rim', () => {
-    const stone: Trunk = { x: 5, s: 9, radius: 0.5, rise: 0.25, top: 0.25 }
+    const stone: Trunk = { x: 5, s: 9, radius: 0.5, rise: 0.25, top: 0.25, material: 'rock' }
     const reach = stone.radius * mound.spread
     expect(moundAt(stone, 5, 9)?.lift).toBeCloseTo(0.25, 10)
     expect(moundAt(stone, 5, 9)?.slopeS).toBeCloseTo(0, 10)

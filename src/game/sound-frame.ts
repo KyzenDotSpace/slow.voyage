@@ -13,6 +13,7 @@ import {
   rainLevel,
   roadJoints,
   roadLevel,
+  scrapeGrind,
   scrapeLevel,
   scrubLevel,
   skidLevel,
@@ -132,7 +133,7 @@ export class SoundFrame {
     v[at.jointLevel] = roadJoints.level[settings.roadWear] * mixLevels.joints
     v[at.wheelbase] = fitted.metrics.wheelbase
     v[at.scrape] = scrapeLevel(car.scrapeMaterial, car.scrape) * mixLevels.scrape
-    v[at.metal] = car.scrapeMaterial === 'rail' ? 1 : 0
+    v[at.grind] = scrapeGrind[car.scrapeMaterial]
     v[at.wade] = wadeLevel(car.wading, speed) * mixLevels.wade
     v[at.brake] =
       brakeSquealLevel(speed, input.brake) * mixLevels.brakeSqueal * (vehicle === 'bus' ? 1.8 : 1)

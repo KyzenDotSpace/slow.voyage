@@ -266,7 +266,7 @@ test('a walker steps around every tree and rock in the way without ever overlapp
     const s = from + rng() * (to - from)
     const reach = 4.2 + world.roadway.widening + rng() * 3.4
     const point = roadPoint(world.road(s), s, plan.side * reach)
-    scenery.push({ x: point.x, s: point.s, radius: 0.15 + rng() * 0.7, top: 2 })
+    scenery.push({ x: point.x, s: point.s, radius: 0.15 + rng() * 0.7, top: 2, material: 'tree' })
   }
   const far = { x: world.road(0).x + 900, s: -900 }
   let stepped = 0
@@ -286,7 +286,7 @@ test('a walker steps around every tree and rock in the way without ever overlapp
   }
   expect(stepped).toBeGreaterThan(20)
   const spot = { x: 1, s: 1 }
-  clearOf(spot, 0.3, { x: 1, s: 0 }, [{ x: 1, s: 1, radius: 0.5, top: 2 }])
+  clearOf(spot, 0.3, { x: 1, s: 0 }, [{ x: 1, s: 1, radius: 0.5, top: 2, material: 'tree' }])
   expect(Math.hypot(spot.x - 1, spot.s - 1)).toBeGreaterThanOrEqual(0.8)
 })
 
