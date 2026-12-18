@@ -6,7 +6,7 @@ import { fitCar, reachableSpeed } from './engines'
 import { followBraking, following, followLimit } from './following'
 import { surfaceGrip } from './grip'
 import { nitroLayout } from './nitro'
-import { Overtaker, overtaking, visibilitySpeed } from './overtake'
+import { Overtaker, overtaking, turnLength, visibilitySpeed } from './overtake'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import { steeringLimit } from './steering'
@@ -22,7 +22,8 @@ export const racecraft = {
   marginSway: 0.25,
   lineSway: 0.5,
   centreLine: 0.3,
-  merge: { perMetre: 8, perSpeed: 0.6 },
+  merge: { perMetre: 8, perSpeed: 0.6, spread: 0.3 },
+  halt: { speed: 0.6, below: 6, firm: 1.5, hold: 0.25, rolling: 0.6 },
   lineCell: 70,
   lengthWeight: 0.00002,
   biasWeight: 0.0000003,
@@ -39,7 +40,7 @@ export const racecraft = {
   misjudgedEvery: 0.06,
   misjudgement: [0.12, 0.28] as const,
   confidence: { calm: 0.97, wander: 0.03, settle: 9, shaken: 0.84, regain: 0.012 },
-  pursuit: { base: 4, perSpeed: 0.32, least: 6, most: 26 },
+  pursuit: { base: 4, perSpeed: 0.32, least: 6, most: 26, track: 0.8, hold: 0.6 },
   wobble: { size: 0.12, settle: 0.7 },
   boost: {
     ready: 0.5,
@@ -54,7 +55,26 @@ export const racecraft = {
     hold: 1.2,
     headroom: 0.85,
   },
-  recovery: { facing: 1.9, aligned: 0.8, stuck: 1.6, longest: 8, shuffle: 2.5 },
+  recovery: { facing: 1.9, aligned: 0.8, stuck: 1.6, longest: 8, shuffle: 2.5, patient: 0.06 },
+  hazard: {
+    clearance: 0.3,
+    wide: 0.4,
+    perSpeed: 0.018,
+    reach: 220,
+    sample: 24,
+    every: 0.4,
+    band: 2.5,
+    low: 0.3,
+    edge: 0.2,
+    slot: 0.15,
+    stop: 3,
+    oncoming: 2.5,
+    meet: 25,
+    pinch: 0.3,
+    roomy: 1.2,
+    still: 0.5,
+    creep: { base: 4, perMetre: 14 },
+  },
 }
 
 export const roaming = {
@@ -244,6 +264,13 @@ export class Pilot {
   private sinceCloser = 0
   rescues = 0
   overtake = new Overtaker()
+  hazards: { s: number; offset: number; radius: number; wide: boolean }[] = []
+  private nearRoad = new WeakMap<Trunk, { s: number; offset: number; stamp: number } | null>()
+  private stamp = 0
+  private gathered = Number.NEGATIVE_INFINITY
+  private watchClock = 0
+  private holding = false
+  private gatheredAt = Number.NaN
   private centerX = new Float64Array(capacity)
   private normalX = new Float64Array(capacity)
   private normalS = new Float64Array(capacity)
@@ -321,6 +348,7 @@ export class Pilot {
     const settings = car.world.settings
     if (!Number.isNaN(this.lastS) && Math.abs(car.s - this.lastS) > 40) this.reset()
     this.lastS = car.s
+    this.watchClock += dt
     this.feel(car, dt)
     const frame = roadCoordinates(car.world, car.x, car.s)
     const heading = angleDifference(car.yaw, frame.road.yaw)
@@ -345,7 +373,7 @@ export class Pilot {
     const metrics = fitCar(settings).metrics
     const v = Math.max(0, car.speed)
     const travelled = this.progress(frame.s)
-    const steer = this.steer(car, v, metrics.wheelbase, travelled)
+    const steer = this.steer(car, v, metrics.wheelbase, travelled, frame.s, frame.distance)
     const { nitro, ...pedals } = this.pedals(car, v, frame.s, travelled)
     return {
       ...pedals,
@@ -888,7 +916,10 @@ export class Pilot {
     const rules = racecraft.recovery
     const v = car.speed
     if (this.recovering <= 0) {
-      this.stuck = Math.abs(v) < 0.8 && !(!this.fenced && car.leaning) ? this.stuck + dt : 0
+      this.stuck =
+        Math.abs(v) < 0.8 && !(!this.fenced && car.leaning)
+          ? this.stuck + dt * (this.holding ? rules.patient : 1)
+          : 0
       const facingAway = Math.abs(heading) > rules.facing && Math.abs(v) < 4
       if (facingAway || this.stuck > rules.stuck) {
         this.recovering = rules.longest
@@ -956,17 +987,20 @@ export class Pilot {
       const drift = smoothNoise(this.seed + 5, s / racecraft.lineCell)
       const shifted = keepLane ? overtake.offsetAt(s) : null
       if (shifted !== null) {
-        const settle = Math.max(0, 1 - (i * spacing) / (20 + v))
-        const spread = 0.3 + Math.abs(own - shiftHere) * settle
-        const low = Math.max(-bound, side * shifted - spread)
-        const high = Math.min(bound, side * shifted + spread)
+        const deviation = own - shiftHere
+        const swerve = this.swerve(Math.abs(deviation), v, metrics.wheelbase)
+        const ease = swerve > 0 ? Math.min(1, (i * spacing) / swerve) : 1
+        const settled = ease * ease * (3 - 2 * ease)
+        const centre = side * (shifted + deviation * (1 - settled))
+        const low = Math.max(-bound, centre - racecraft.merge.spread)
+        const high = Math.min(bound, centre + racecraft.merge.spread)
         this.middle[i] = (low + high) / 2
         this.bound[i] = Math.max(0.05, (high - low) / 2)
         this.bias[i] = side * shifted
       } else if (keepLane) {
         const outer = Math.max(inner, bound)
         const shortfall = Math.max(0, inner - own, own - outer)
-        const merge = shortfall * (racecraft.merge.perMetre + racecraft.merge.perSpeed * v)
+        const merge = this.swerve(shortfall, v, metrics.wheelbase)
         const ease = merge > 0 ? Math.min(1, (i * spacing) / merge) : 1
         const settled = ease * ease * (3 - 2 * ease)
         const low = Math.min(inner, Math.max(-bound, own + (inner - own) * settled))
@@ -984,6 +1018,7 @@ export class Pilot {
       }
       this.fixed[i] = 0
     }
+    const { blocked, crawl, from, to } = this.avoid(car, along, count, spacing, v, footprint)
     this.fixed[0] = 1
     line.offset[0] = offset
     this.assemble(count, spacing, heading)
@@ -1031,6 +1066,164 @@ export class Pilot {
       this.overtake.watching ? visibilitySpeed(settings.weather) : Number.POSITIVE_INFINITY,
     )
     this.profile(car, count, ceiling, metrics.brake)
+    for (let i = from; i <= to; i++) line.speed[i] = Math.min(line.speed[i] as number, crawl)
+    for (let i = blocked; i < count; i++) line.speed[i] = 0
+  }
+
+  private gather(car: CarPhysics, from: number, to: number) {
+    const world = car.world
+    const { sample, band, low } = racecraft.hazard
+    const edge = world.roadway.halfWidth + band
+    const list = this.hazards
+    list.length = 0
+    const stamp = ++this.stamp
+    for (let s = from; s <= to + sample; s += sample) {
+      for (const solid of car.trunks(s, world.road(s).x)) {
+        if (solid.s < from - sample || solid.s > to + sample) continue
+        let known = this.nearRoad.get(solid)
+        if (known === undefined) {
+          const centre = world.road(solid.s)
+          known = null
+          if (Math.abs(solid.x - centre.x) * Math.cos(centre.yaw) < edge + solid.radius + 3) {
+            const frame = roadCoordinates(world, solid.x, solid.s)
+            if (Math.abs(frame.distance) - solid.radius < edge && solid.top - frame.road.y > low)
+              known = { s: frame.s, offset: frame.distance, stamp: 0 }
+          }
+          this.nearRoad.set(solid, known)
+        }
+        if (!known || known.stamp === stamp) continue
+        known.stamp = stamp
+        list.push({
+          s: known.s,
+          offset: known.offset,
+          radius: solid.radius,
+          wide: solid.material === 'car' || solid.material === 'animal',
+        })
+      }
+    }
+  }
+
+  private avoid(
+    car: CarPhysics,
+    along: number,
+    count: number,
+    spacing: number,
+    v: number,
+    footprint: { front: number; rear: number; halfWidth: number },
+  ) {
+    const hazard = racecraft.hazard
+    if (
+      this.watchClock - this.gathered >= hazard.every ||
+      !(Math.abs(along - this.gatheredAt) < hazard.sample)
+    ) {
+      this.gathered = this.watchClock
+      this.gatheredAt = along
+      this.gather(car, along - spacing, along + Math.min(hazard.reach, count * spacing))
+    }
+    const clear = { blocked: count, crawl: Number.POSITIVE_INFINITY, from: 1, to: 0 }
+    const stillCars = this.stationary(car, along, count * spacing)
+    if (!this.hazards.length && !stillCars.length) return clear
+    const world = car.world
+    const half = footprint.halfWidth
+    const length = Math.max(footprint.front, footprint.rear)
+    const edge = world.roadway.halfWidth - half - hazard.edge
+    const side = Math.sign(car.lane) || 1
+    let blocked = count
+    let squeeze = Number.POSITIVE_INFINITY
+    let squeezeEnd = 0
+    let squeezeEdge = Number.POSITIVE_INFINITY
+    for (const solid of this.hazards.length ? [...this.hazards, ...stillCars] : stillCars) {
+      const need =
+        solid.radius + half + (solid.wide ? hazard.wide : hazard.clearance) + hazard.perSpeed * v
+      const span = solid.radius + length + 2
+      const first = Math.max(1, Math.ceil((solid.s - span - along) / spacing))
+      const last = Math.min(count - 1, Math.floor((solid.s + span - along) / spacing))
+      for (let i = first; i <= last; i++) {
+        const middle = this.middle[i] as number
+        const bound = this.bound[i] as number
+        let low = middle - bound
+        let high = middle + bound
+        const homeward = (side > 0 ? low : -high) >= half + racecraft.centreLine
+        const leftward = solid.offset >= middle
+        if (leftward) high = Math.min(high, solid.offset - need)
+        else low = Math.max(low, solid.offset + need)
+        if (high < low) {
+          const limit = leftward ? solid.offset - need : solid.offset + need
+          if (leftward ? limit < -edge : limit > edge) {
+            blocked = Math.min(
+              blocked,
+              Math.max(
+                1,
+                Math.floor(
+                  (solid.s - solid.radius - footprint.front - hazard.stop - along) / spacing,
+                ),
+              ),
+            )
+            continue
+          }
+          low = leftward ? Math.max(-edge, limit - hazard.slot) : limit
+          high = leftward ? limit : Math.min(edge, limit + hazard.slot)
+        }
+        this.middle[i] = (low + high) / 2
+        this.bound[i] = Math.max(0.05, (high - low) / 2)
+        const inner = side > 0 ? low : -high
+        if (homeward && inner < half + racecraft.centreLine) {
+          squeeze = Math.min(squeeze, along + i * spacing)
+          squeezeEnd = Math.max(squeezeEnd, along + i * spacing)
+          squeezeEdge = Math.min(squeezeEdge, inner - half)
+        }
+      }
+    }
+    let crawl = Number.POSITIVE_INFINITY
+    if (squeeze < Number.POSITIVE_INFINITY && car.world.settings.traffic !== 'off') {
+      const clearIn = (squeezeEnd + length - along) / Math.max(v, 5)
+      for (const other of car.traffic()) {
+        if (other.direction > 0) continue
+        const ahead = other.s - along
+        if (ahead < 0 || other.s < squeeze - hazard.meet) continue
+        if (other.s - squeezeEnd >= other.speed * (clearIn + hazard.oncoming) + hazard.meet)
+          continue
+        const room = squeezeEdge - (side * other.offset + other.halfWidth)
+        if (room >= hazard.roomy) continue
+        if (room >= hazard.pinch) {
+          crawl = Math.min(crawl, hazard.creep.base + hazard.creep.perMetre * room)
+          continue
+        }
+        blocked = Math.min(
+          blocked,
+          Math.max(1, Math.floor((squeeze - footprint.front - hazard.stop - along) / spacing)),
+        )
+      }
+    }
+    return {
+      blocked,
+      crawl,
+      from: Math.max(1, Math.floor((squeeze - length - hazard.meet - along) / spacing)),
+      to: Math.min(count - 1, Math.ceil((squeezeEnd + length - along) / spacing)),
+    }
+  }
+
+  private stationary(car: CarPhysics, along: number, reach: number) {
+    const found: { s: number; offset: number; radius: number; wide: boolean }[] = []
+    if (car.world.settings.traffic === 'off') return found
+    for (const other of car.traffic()) {
+      if (Math.abs(other.speed) > racecraft.hazard.still) continue
+      if (other.s < along - other.halfLength || other.s > along + reach) continue
+      const ends = Math.max(0, other.halfLength - other.halfWidth)
+      for (const end of [-1, 0, 1])
+        found.push({
+          s: other.s + end * ends,
+          offset: other.offset,
+          radius: other.halfWidth,
+          wide: true,
+        })
+    }
+    return found
+  }
+
+  private swerve(shortfall: number, v: number, wheelbase: number) {
+    const { perMetre, perSpeed } = racecraft.merge
+    return Math.min(shortfall * (perMetre + perSpeed * v), turnLength(shortfall, v, wheelbase))
   }
 
   private gradient(i: number, count: number) {
@@ -1230,17 +1423,35 @@ export class Pilot {
     )
   }
 
-  private steer(car: CarPhysics, v: number, wheelbase: number, travelled: number) {
+  private steer(
+    car: CarPhysics,
+    v: number,
+    wheelbase: number,
+    travelled: number,
+    along: number,
+    offset: number,
+  ) {
     const rules = racecraft.pursuit
     const reach = clamp(rules.base + rules.perSpeed * v, rules.least, rules.most)
     const aim = this.pointAt(travelled + reach)
+    const line = this.line
+    const index = clamp(
+      ((along - (line.along[0] as number)) / racecraft.spacing) | 0,
+      0,
+      Math.max(0, line.count - 2),
+    )
+    const step = clamp((along - (line.along[index] as number)) / racecraft.spacing, 0, 1)
+    const planned =
+      (line.offset[index] as number) +
+      ((line.offset[index + 1] as number) - (line.offset[index] as number)) * step
+    const drift = clamp(planned - offset, -rules.hold, rules.hold) * rules.track
     const settings = car.world.settings
     const wobble =
       this.wobble *
       (settings.roadMode === 'straight' ? 0.25 : settings.vehicle === 'motorcycle' ? 0.45 : 1)
     const aimX = aim.x + aim.normalX * wobble - car.x
     const aimS = aim.s + aim.normalS * wobble - car.s
-    const right = aimX * Math.cos(car.yaw) + aimS * Math.sin(car.yaw)
+    const right = aimX * Math.cos(car.yaw) + aimS * Math.sin(car.yaw) + (line.count > 1 ? drift : 0)
     const length = Math.max(1, aimX * aimX + aimS * aimS)
     let curvature = (-2 * right) / length
     if (car.world.settings.vehicle === 'motorcycle' && v > 0) {
@@ -1306,6 +1517,22 @@ export class Pilot {
     const grade = -Math.sin(car.yaw) * surface.slopeX + Math.cos(car.yaw) * surface.slopeS
     const resistance = metrics.rollingResistance * v + metrics.drag * v * v
     const full = forwardDriveForce(v, 1, false, metrics, settings.power)
+    const { halt } = racecraft
+    this.holding = target < halt.speed
+    if (this.holding && v < halt.below)
+      return {
+        throttle: 0,
+        brake:
+          v > halt.rolling
+            ? clamp(
+                (Math.max(needed * 1.08, halt.firm) + Math.max(0, grade) * gravity) / metrics.brake,
+                halt.hold,
+                1,
+              )
+            : 0,
+        regenBrake: 1,
+        nitro: 'none',
+      }
     if (bike && needed > available * 0.45) {
       const decel = Math.min(needed * 1.08, Math.max(available, grip * 0.12))
       const force = resistance + 0.1 + grade * gravity - decel

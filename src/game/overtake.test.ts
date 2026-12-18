@@ -389,7 +389,7 @@ describe('overtaking decisions', () => {
 
 const journeys: [Landscape, number, boolean, Vehicle, RoadMode, number][] = [
   ['highlands', 42, false, 'touring', 'winding', 2],
-  ['highlands', 7, false, 'touring', 'winding', 4],
+  ['highlands', 7, false, 'touring', 'winding', 3],
   ['desert', 3, true, 'supercar', 'winding', 3],
   ['forest', 11, true, 'motorcycle', 'winding', 2],
   ['canyon', 5, false, 'touring', 'calm', 3],

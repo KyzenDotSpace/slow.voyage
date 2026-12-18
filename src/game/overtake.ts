@@ -60,6 +60,9 @@ export const overtaking = {
   comfort: { near: 2.5, far: 2, ready: 4.5 },
   rider: { ready: 1.8, trigger: 1.5, clearance: 0.75, rear: 0.8, out: 1.7, back: 1.6 },
   coach: { out: 2.6, back: 2.4, margin: 1.25 },
+  swerve: { turn: 2.2, lateral: 2.5 },
+  still: 0.5,
+  dropped: 1,
   visibility: { clear: 2000, overcast: 2000, rain: 470, storm: 380, fog: 190 },
 } as const
 
@@ -105,6 +108,17 @@ interface Context {
   timing: { out: number; back: number }
   settings: Settings
   frame: ReturnType<typeof roadCoordinates>
+}
+
+export function turnLength(shortfall: number, v: number, wheelbase: number) {
+  const { turn, lateral } = overtaking.swerve
+  return 2 * Math.sqrt(Math.max(0, shortfall) * Math.max(wheelbase * turn, (v * v) / lateral))
+}
+
+export function retreatTime(reach: number, closing: number, drop: number = overtaking.drop) {
+  const rise = Math.max(0, closing)
+  if (reach + (rise * rise) / (2 * drop) < -4) return 0
+  return (rise + Math.sqrt(Math.max(0, rise * rise + 2 * drop * (reach + 4)))) / drop
 }
 
 export function visibleReach(weather: Settings['weather']) {
@@ -310,6 +324,7 @@ export class Overtaker {
   private side = 1
   private lane = 2
   private desired = 0
+  private hold = 0
   private garages: number[] = []
 
   reset() {
@@ -505,12 +520,16 @@ export class Overtaker {
           if (this.signalFor >= overtaking.signal && gap <= launch && this.prospect) {
             this.phase = 'out'
             this.committed = false
-            const target = this.passLine(v, footprint.halfWidth, world.roadway.halfWidth, bike)
+            const target = Math.min(
+              own,
+              this.passLine(v, footprint.halfWidth, world.roadway.halfWidth, bike),
+            )
+            const swing = Math.min(25, turnLength(own - target, v, metrics.wheelbase))
             this.shift = {
               from: own,
-              to: Math.min(own, target),
+              to: target,
               start: frame.s,
-              end: frame.s + Math.max(25, v * timing.out),
+              end: frame.s + Math.max(swing, v * timing.out),
             }
             this.replan = true
           }
@@ -542,13 +561,7 @@ export class Overtaker {
           )
           if (!plan) {
             const reach = front - first.rear
-            const closing = v - first.car.speed
-            const drop = overtaking.drop
-            const backTime =
-              reach < -3
-                ? 0
-                : (closing + Math.sqrt(Math.max(0, closing * closing + 2 * drop * (reach + 4)))) /
-                  drop
+            const backTime = retreatTime(reach, v - first.car.speed)
             const finish = this.finishTime(need, context, this.group)
             if (
               reach < first.car.halfLength &&
@@ -558,8 +571,21 @@ export class Overtaker {
               this.tucking = false
               this.aborts++
               this.indicator = this.inward
+              this.hold = this.shift?.to ?? own
             } else this.committed = true
           }
+        }
+        if (
+          this.phase === 'pass' &&
+          front < first.rear - overtaking.dropped &&
+          v <= first.car.speed + overtaking.nudge
+        ) {
+          this.phase = 'abort'
+          this.tucking = false
+          this.committed = false
+          this.aborts++
+          this.indicator = this.inward
+          this.hold = this.shift?.to ?? own
         }
         if (this.phase === 'pass') {
           const late = this.committed
@@ -605,6 +631,28 @@ export class Overtaker {
         }
       }
     }
+    if (this.phase === 'abort' && !this.tucking) {
+      const first = this.find(this.group[0])
+      const last = this.find(this.group[this.group.length - 1])
+      if (first && last) {
+        const ahead = front - first.front > 0
+        const retreat =
+          retreatTime(front - first.rear, v - first.car.speed) + timing.back * overtaking.share.back
+        const finishing =
+          ahead ||
+          (fresh &&
+            this.finishTime(
+              last.front + this.rearGap(last.car.speed, bike, true) + rear,
+              context,
+              this.group,
+            ) < retreat)
+        if (finishing) {
+          this.phase = 'pass'
+          this.committed = true
+          this.indicator = 0
+        }
+      }
+    }
     if (this.phase === 'abort') {
       const first = this.find(this.group[0])
       const reach = first ? front - first.rear : -10
@@ -624,7 +672,8 @@ export class Overtaker {
           end: frame.s + Math.max(20, v * overtaking.tuck),
         }
         this.replan = true
-      } else if (!this.tucking) this.shift = { from: own, to: own, start: frame.s, end: frame.s }
+      } else if (!this.tucking)
+        this.shift = { from: this.hold, to: this.hold, start: frame.s, end: frame.s }
       this.indicator = this.inward
       if (this.tucking && reach <= spaced && this.home(frame.s, own, footprint.halfWidth))
         this.settle(overtaking.rest.abort)
@@ -916,10 +965,7 @@ export class Overtaker {
       const abort =
         moment.time === 0
           ? 0
-          : (past < -3
-              ? 0
-              : (closing + Math.sqrt(closing * closing + 2 * drop * (past + 4))) / drop) +
-            timing.back * overtaking.share.back
+          : retreatTime(past, closing, drop) + timing.back * overtaking.share.back
       const exposure = Math.min(moment.time === 0 ? overtaking.glance : abort, remaining)
       const end = exposure < remaining ? here + moment.speed * exposure : origin + reach
       hint = corridor.indexAt(here, hint)
@@ -992,6 +1038,7 @@ export class Overtaker {
       const reach = seen.car.halfWidth + footprint.halfWidth
       const ours = this.group.includes(seen.car)
       if (shifting && ours) {
+        if (seen.car.speed < overtaking.still) continue
         const closing = Math.max(0, v - seen.car.speed)
         if (Math.abs(other - own) < reach + 0.2 && gap < 3 + closing * 0.8)
           consider(gap, seen.car.speed, overtaking.comfort.near)
