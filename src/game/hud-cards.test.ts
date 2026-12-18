@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { CardDeck, cardDeck } from './hud-cards'
+import { actionHint, CardDeck, cardDeck } from './hud-cards'
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -47,4 +47,25 @@ test('pushing the same card again restarts its hold', async () => {
   expect(deck.cards.map((card) => card.title)).toEqual(['Two'])
   await settle(40)
   expect(deck.cards).toEqual([])
+})
+
+test('a repair card reads by input device and runs the action its owner registered', () => {
+  const deck = new CardDeck()
+  expect(actionHint('repair', false)).toBe('Press R to repair')
+  expect(actionHint('repair', true)).toBe('Tap to repair')
+  deck.push({ id: 'tyres', title: 'Two tyres burst', action: 'repair', hold: Infinity })
+  expect(deck.handles('repair')).toBe(false)
+  expect(deck.run('tyres')).toBe(false)
+  let repairs = 0
+  let changes = 0
+  const stop = deck.subscribe(() => changes++)
+  const release = deck.handle('repair', () => repairs++)
+  expect(deck.handles('repair')).toBe(true)
+  expect(changes).toBe(1)
+  expect(deck.run('tyres')).toBe(true)
+  expect(repairs).toBe(1)
+  expect(deck.cards).toEqual([])
+  release()
+  expect(deck.handles('repair')).toBe(false)
+  stop()
 })
