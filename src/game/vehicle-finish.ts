@@ -71,7 +71,14 @@ export const lampReflector = {
   metalness: 0.88,
   tailMetalness: 0.18,
   tail: '#9c120b',
-}
+  cup: [0.04, 0.5],
+  pitch: 0.075,
+  even: 0.3,
+  dim: [0.22, 0.62],
+  bright: [2.5, 1.5],
+  heat: 6,
+  glass: 0.08,
+} as const
 
 let reflector: THREE.Texture | null = null
 
@@ -85,7 +92,7 @@ function reflectorMap() {
 }
 
 export function lampLens(material: THREE.MeshStandardMaterial, rear: boolean) {
-  material.roughness = rear ? 0.2 : 0.14
+  material.roughness = rear ? lampReflector.glass : 0.14
   material.metalness = rear ? lampReflector.tailMetalness : lampReflector.metalness
   material.color.set(rear ? lampReflector.tail : '#d9dcde')
   const compile = material.onBeforeCompile
@@ -121,7 +128,15 @@ float lampCore = clamp(lampTilt.z, 0.0, 1.0);`,
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-totalEmissiveRadiance *= 0.6 + 0.55 * pow(lampCore, 4.0);`,
+${
+  rear
+    ? `vec2 lampCell = lampAt / ${lampReflector.pitch.toFixed(3)};
+float lampCup = 1.0 - smoothstep(${lampReflector.cup[0].toFixed(2)}, ${lampReflector.cup[1].toFixed(2)}, length(fract(lampCell) - 0.5));
+lampCup = mix(${lampReflector.even.toFixed(2)}, lampCup * lampCup, clamp(1.5 - length(fwidth(lampCell)) * 4.0, 0.0, 1.0));
+float lampHeat = clamp(max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)) / ${lampReflector.heat.toFixed(1)}, 0.0, 1.0);
+totalEmissiveRadiance *= mix(mix(${lampReflector.dim[0].toFixed(2)}, ${lampReflector.dim[1].toFixed(2)}, lampHeat), mix(${lampReflector.bright[0].toFixed(2)}, ${lampReflector.bright[1].toFixed(2)}, lampHeat), lampCup);`
+    : 'totalEmissiveRadiance *= 0.6 + 0.55 * pow(lampCore, 4.0);'
+}`,
         )
   }
   material.customProgramCacheKey = () => `${key}-lamp-reflector-${rear ? 'tail' : 'head'}`

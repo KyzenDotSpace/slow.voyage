@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-export const probeDetail = { size: 256, near: 0.4, far: 1400, lift: 1.05 }
+export const probeDetail = { size: 256, ultra: 512, near: 0.4, far: 1400, lift: 1.05 }
 
 export function probeFace(frame: number, cadence: number) {
   return frame % cadence === 0 ? Math.floor(frame / cadence) % 6 : -1
