@@ -62,6 +62,7 @@ export const overtaking = {
   coach: { out: 2.6, back: 2.4, margin: 1.25 },
   swerve: { turn: 2.2, lateral: 2.5 },
   still: 0.5,
+  dropped: 1,
   visibility: { clear: 2000, overcast: 2000, rain: 470, storm: 380, fog: 190 },
 } as const
 
@@ -573,6 +574,18 @@ export class Overtaker {
               this.hold = this.shift?.to ?? own
             } else this.committed = true
           }
+        }
+        if (
+          this.phase === 'pass' &&
+          front < first.rear - overtaking.dropped &&
+          v <= first.car.speed + overtaking.nudge
+        ) {
+          this.phase = 'abort'
+          this.tucking = false
+          this.committed = false
+          this.aborts++
+          this.indicator = this.inward
+          this.hold = this.shift?.to ?? own
         }
         if (this.phase === 'pass') {
           const late = this.committed

@@ -141,6 +141,8 @@ const journeys: [Landscape, number, boolean, Vehicle, RoadMode, RoadWidth, Setti
     ['alpine', 121, false, 'supercar', 'winding', 'normal', 'rain'],
     ['highlands', 145, true, 'hatchback', 'winding', 'narrow', 'clear'],
     ['desert', 228, false, 'touring', 'straight', 'wide', 'storm'],
+    ['alpine', 376, true, 'touring', 'winding', 'wide', 'rain'],
+    ['canyon', 256, false, 'pickup', 'winding', 'normal', 'rain'],
   ]
 
 describe('long drives through real scenery and traffic', () => {

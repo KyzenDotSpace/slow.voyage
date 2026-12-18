@@ -1143,6 +1143,7 @@ export class Pilot {
         const bound = this.bound[i] as number
         let low = middle - bound
         let high = middle + bound
+        const homeward = (side > 0 ? low : -high) >= half + racecraft.centreLine
         const leftward = solid.offset >= middle
         if (leftward) high = Math.min(high, solid.offset - need)
         else low = Math.max(low, solid.offset + need)
@@ -1166,7 +1167,7 @@ export class Pilot {
         this.middle[i] = (low + high) / 2
         this.bound[i] = Math.max(0.05, (high - low) / 2)
         const inner = side > 0 ? low : -high
-        if (inner < half + racecraft.centreLine) {
+        if (homeward && inner < half + racecraft.centreLine) {
           squeeze = Math.min(squeeze, along + i * spacing)
           squeezeEnd = Math.max(squeezeEnd, along + i * spacing)
           squeezeEdge = Math.min(squeezeEdge, inner - half)
