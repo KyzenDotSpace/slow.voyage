@@ -34,7 +34,7 @@ export const ultraLook = {
   bloomLevels: 6,
   bloomRadius: 0.6,
   bloomStrength: 1.6,
-  contrast: 0.05,
+  contrast: 0.14,
   saturation: 1,
   vignetteOffset: 0.32,
   vignetteDarkness: 0.42,

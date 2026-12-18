@@ -97,13 +97,14 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
 }
 
 export const airLook = {
-  density: 0.00032,
+  density: 0.0007,
   falloff: 1 / 650,
   mie: 0.75,
   broad: 0.3,
   sharpShare: 0.6,
   mieShare: 0.55,
-  sunGlow: 0.5,
+  sunGlow: 0.7,
+  warmth: [1.04, 1, 0.9],
   floor: 0.2,
   cloudScale: 1 / 900,
   cloudSoft: 0.22,
@@ -163,7 +164,7 @@ vec3 airLight(vec3 color, vec3 view, float solid) {
   float cosine = dot(ray, sunDirection);
   float lobe = ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
   vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
-  vec3 air = hazeColor + sunColor * lobe * ${airLook.sunGlow.toFixed(2)};
+  vec3 air = hazeColor * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * lobe * ${airLook.sunGlow.toFixed(2)};
   return mix(color, air, clamp(thick, 0.0, 1.0) * solid);
 }
 `
