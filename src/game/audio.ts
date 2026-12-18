@@ -4,6 +4,7 @@ import { type Caller, type Flyer, LifeSounds, type Listener } from './life-sound
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import {
+  airShelf,
   boostVoice,
   type CryVoice,
   cryVoice,
@@ -96,6 +97,7 @@ interface Rig {
   mix: GainNode
   outside: GainNode
   cabin: BiquadFilterNode
+  air: BiquadFilterNode
   echo: GainNode
   wet: Record<Space, GainNode>
   exhaust: GainNode
@@ -186,7 +188,11 @@ export class DriveAudio {
     cabin.type = 'lowpass'
     cabin.frequency.value = 20000
     cabin.Q.value = 0.6
-    cabin.connect(mix)
+    const air = context.createBiquadFilter()
+    air.type = 'highshelf'
+    air.frequency.value = airShelf.frequency
+    air.gain.value = 0
+    cabin.connect(air).connect(mix)
     const outside = context.createGain()
     outside.connect(cabin)
     const echo = context.createGain()
@@ -217,6 +223,7 @@ export class DriveAudio {
       mix,
       outside,
       cabin,
+      air,
       echo,
       wet,
       noise,
@@ -558,6 +565,7 @@ export class DriveAudio {
     rig.boom.gain.setTargetAtTime(heard.boom * mixLevels.boom, t, 0.2)
     rig.outside.gain.setTargetAtTime(heard.outside, t, 0.2)
     rig.cabin.frequency.setTargetAtTime(heard.muffle, t, 0.3)
+    rig.air.gain.setTargetAtTime(heard.air, t, 0.3)
 
     const boosted = car.boosting && !paused
     if (boosted && !this.boostHeld) {
