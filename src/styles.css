@@ -817,13 +817,6 @@ svg {
   box-shadow: none;
   padding: 1px 3px;
 }
-.aid-lamp[data-state="mode"] {
-  color: #f4f1ea;
-  background: #0f1a1440;
-  border: 1px solid #f4f1ea8c;
-  box-shadow: none;
-  padding: 1px 3px;
-}
 .aid-lamp small {
   font-size: 6px;
   margin-left: 2px;
