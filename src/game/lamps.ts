@@ -6,7 +6,7 @@ import type { Weather } from './world'
 export const beamLayout = { reach: 24, spread: 3, drop: 0.045, segments: 28 } as const
 
 export const headBeam = {
-  intensity: 520,
+  intensity: 820,
   reach: 150,
   angle: 0.5,
   penumbra: 0.2,

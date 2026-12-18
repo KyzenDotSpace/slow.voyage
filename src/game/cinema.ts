@@ -173,7 +173,7 @@ export const cinemaLook = {
   occlusionRadius: 0.6,
   occlusionStrength: 0.8,
   occlusionFade: [38, 85],
-  contrast: 0.05,
+  contrast: 0.14,
   saturation: 1,
   vignette: 0.26,
   rushReach: 0.02,
