@@ -41,7 +41,9 @@ import {
   SteeringHandover,
   steers,
 } from './controls'
+import { Crash } from './crash'
 import { SceneCrossfade } from './crossfade'
+import type { DamageNotice } from './damage'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { DiscGlow } from './disc-glow'
@@ -252,6 +254,8 @@ export class RoadEngine {
   onDiscover?: (kind: LandmarkKind, found: number) => void
   onQuality?: (quality: Settings['quality']) => void
   onClosure?: () => void
+  onDamage?: (notices: DamageNotice[]) => void
+  crash = new Crash()
   closureTold = false
   lightingAt = 0
   reflectionAt = Number.NEGATIVE_INFINITY
@@ -664,6 +668,7 @@ export class RoadEngine {
     this.keeper = new ProgramKeeper(this.renderer.properties)
     this.car = createVehicleModel(this.settings, budget.software)
     this.workshop.outfit(this.car)
+    this.crash.fit(this.settings)
     const noise = this.terrain.grassMaterial.fieldUniforms.fieldNoiseMap
     this.lamps = new Lamps()
     const dressed = () => {
@@ -1113,6 +1118,9 @@ export class RoadEngine {
     this.handover.cancel()
     this.mouse.reset()
     this.physics.reset(this.physics.s, this.physics.drivingOffset)
+    if (this.crash.repair())
+      this.onDamage?.([{ key: 'repaired', title: 'Car repaired', detail: '', tone: 'info' }])
+    this.crash.apply(this.physics)
     this.view.center()
     this.view.snap()
   }
@@ -1213,6 +1221,7 @@ export class RoadEngine {
     const dressing = !this.software && dressVehicle(next, settings, ready, this.bodyMissing)
     if (!dressing) ready()
     this.physics.suspension.configure(settings.vehicle, bodyFor(settings))
+    this.crash.fit(settings)
     this.physics.suspension.reset(this.physics)
     finishPaint(next.body, settings.color)
   }
@@ -1456,6 +1465,7 @@ export class RoadEngine {
     this.lampBack.set(0, tails[0]?.[1] ?? 0.8, (tails[0]?.[2] ?? reach.rear) + 0.3)
     this.lampSpread = Math.abs(tails[0]?.[0] ?? 0)
     this.car.group.add(this.lamps.group)
+    this.crash.attach(this.car, this.settings)
   }
   applyLighting(drifting = false) {
     const profile = atmosphereProfile(this.settings, this.dayClock)
@@ -1960,6 +1970,7 @@ export class RoadEngine {
           if (this.neutral && this.started) input = { ...input, neutral: true }
           this.physics.update(step, input, this.settings)
           this.traffic?.collide(this.physics, bodyFootprint(this.settings))
+          this.crash.sense(this.physics, step, this.started)
           body.wall = this.frontier.reach(body.s)
           if (body.walled && !this.closureTold) {
             this.closureTold = true
@@ -2061,6 +2072,16 @@ export class RoadEngine {
       p.gearbox.neutral ? 0 : p.gearbox.gear,
       dt,
     )
+    const wrecked = this.crash.frame(
+      p,
+      time / 1000,
+      this.paused || this.photo ? 0 : dt,
+      this.effects?.particles ?? null,
+      this.audio.bus,
+      this.paused || this.photo || !this.started || this.workshop.session.active,
+    )
+    const notices = this.crash.drain()
+    if (notices.length) this.onDamage?.(notices)
     this.discGlow.update(
       this.car.wheels,
       p.suspension.wheels,
@@ -2106,10 +2127,19 @@ export class RoadEngine {
       input,
       this.started && !this.paused && !this.photo && !garaged,
     )
-    const beams = (this.headlights[0]?.intensity ?? 0) / (headBeam.intensity * 1.4)
-    this.spill.intensity = beams * 2.4
+    const beams =
+      this.headlights.length && this.car.headlightPositions.length ? this.lampLevel / 1.4 : 0
+    const headsLit = (wrecked.heads[0] + wrecked.heads[1]) / 2
+    const tailsLit = (wrecked.tails[0] + wrecked.tails[1]) / 2
+    for (const [index, light] of this.headlights.entries())
+      light.intensity =
+        index < this.car.headlightPositions.length
+          ? headBeam.intensity * this.lampLevel * (wrecked.heads[index] ?? 1)
+          : 0
+    this.spill.intensity = beams * 2.4 * headsLit
     const stop = this.car.brakeGlow ?? (braking ? 1 : 0)
-    for (const light of this.tailGlow) light.intensity = beams * (0.36 + 1.19 * stop)
+    for (const [index, light] of this.tailGlow.entries())
+      light.intensity = beams * (0.36 + 1.19 * stop) * (wrecked.tails[index] ?? 1)
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
@@ -2124,6 +2154,7 @@ export class RoadEngine {
         ? this.pilot.overtake.indicator
         : 0,
     )
+    this.lamps.damage(wrecked.heads, wrecked.tails, wrecked.hazard)
     const retro = this.terrain.roadSurface.marking.lamp
     retro.origin.value.copy(this.lampFront).applyMatrix4(this.car.group.matrixWorld)
     retro.aim.value.set(0, 0, -1).transformDirection(this.car.group.matrixWorld)
@@ -2136,13 +2167,13 @@ export class RoadEngine {
       const group = this.car.group
       light.lampOrigin.value.copy(this.lampFront).applyMatrix4(group.matrixWorld)
       light.lampAim.value.set(0, -0.05, -1).transformDirection(group.matrixWorld)
-      light.lampLevel.value = lamps * 3
+      light.lampLevel.value = lamps * 3 * headsLit
       light.tailOrigin.value.copy(this.lampBack).applyMatrix4(group.matrixWorld)
       light.tailAcross.value
         .set(1, 0, 0)
         .transformDirection(group.matrixWorld)
         .multiplyScalar(this.lampSpread)
-      light.tailLevel.value = tail * 1.6
+      light.tailLevel.value = tail * 1.6 * tailsLit
     }
     const cameraMode = this.photo ? 'chase' : this.started ? this.settings.camera : 'cinematic'
     this.car.setExteriorVisible(cameraMode !== 'cockpit' || garaged)

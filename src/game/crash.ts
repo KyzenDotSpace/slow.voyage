@@ -1,0 +1,158 @@
+import { bodyFootprint, bodyFor } from './car-bodies'
+import {
+  CarDamage,
+  type Chassis,
+  cornerOf,
+  corners,
+  type DamageNotice,
+  hardness,
+  lampNames,
+  lampState,
+} from './damage'
+import { DamageSound, type SoundBus } from './damage-sound'
+import { DamageView } from './damage-view'
+import type { VehicleModel } from './model'
+import type { Particles } from './particles'
+import type { CarPhysics } from './physics'
+import { vehicleMetrics } from './vehicles'
+import type { Settings } from './world'
+
+export const crashLayout = { scrapeHard: 0.7 }
+
+export function chassisFor(settings: Settings): Chassis {
+  const body = bodyFor(settings)
+  const metrics = vehicleMetrics[settings.vehicle]
+  return {
+    footprint: bodyFootprint(settings),
+    wheelbase: body?.wheelbase ?? metrics.wheelbase,
+    track: body?.track[0] ?? metrics.trackWidth,
+    engineRear: settings.vehicle === 'supercar',
+    wheels: settings.vehicle === 'motorcycle' ? 2 : 4,
+  }
+}
+
+export function toCar(physics: Pick<CarPhysics, 'x' | 's' | 'yaw'>, x: number, s: number) {
+  const dx = x - physics.x
+  const ds = s - physics.s
+  const cos = Math.cos(physics.yaw)
+  const sin = Math.sin(physics.yaw)
+  return { x: dx * cos + ds * sin, s: -dx * sin + ds * cos }
+}
+
+export function turnToCar(physics: Pick<CarPhysics, 'yaw'>, x: number, s: number) {
+  const cos = Math.cos(physics.yaw)
+  const sin = Math.sin(physics.yaw)
+  return { x: x * cos + s * sin, s: -x * sin + s * cos }
+}
+
+interface Tally {
+  lamps: number
+  screen: number
+  burst: number
+}
+
+export class Crash {
+  damage = new CarDamage()
+  view = new DamageView()
+  sound = new DamageSound()
+  private hits = -1
+
+  fit(settings: Settings) {
+    this.damage.configure(chassisFor(settings))
+  }
+
+  attach(model: VehicleModel, settings: Settings) {
+    const chassis = chassisFor(settings)
+    const metrics = vehicleMetrics[settings.vehicle]
+    this.view.attach(
+      model,
+      {
+        wheelRadius: bodyFor(settings)?.tyres[0].radius ?? metrics.wheelRadius,
+        track: chassis.track,
+        wheelbase: chassis.wheelbase,
+        engineRear: chassis.engineRear,
+      },
+      settings.vehicle !== 'motorcycle',
+    )
+  }
+
+  repair() {
+    this.sound.silence()
+    return this.damage.repair()
+  }
+
+  private tally(): Tally {
+    const damage = this.damage
+    return {
+      lamps: lampNames.filter((lamp) => lampState(damage.lamps[lamp]) !== 'intact').length,
+      screen: damage.screen.amount,
+      burst: corners.filter((corner) => damage.tyres[corner].burst).length,
+    }
+  }
+
+  sense(physics: CarPhysics, dt: number, armed: boolean) {
+    const damage = this.damage
+    if (this.hits < 0) this.hits = physics.hits
+    if (physics.hits !== this.hits) {
+      this.hits = physics.hits
+      if (armed) {
+        const before = this.tally()
+        const at = toCar(physics, physics.hitX, physics.hitS)
+        const normal = turnToCar(physics, physics.hitNormalX, physics.hitNormalS)
+        const severity = damage.strike({
+          x: at.x,
+          s: at.s,
+          normalX: normal.x,
+          normalS: normal.s,
+          speed: physics.hitSpeed,
+          material: physics.hitMaterial,
+          under: physics.hitUnder,
+        })
+        if (severity > 0) {
+          const after = this.tally()
+          if (after.burst > before.burst) this.sound.burst()
+          if (after.lamps > before.lamps || after.screen > before.screen)
+            this.sound.glass(Math.min(1, severity))
+        }
+      }
+    }
+    if (armed && physics.scrape > 0 && hardness[physics.scrapeMaterial] >= crashLayout.scrapeHard) {
+      const at = toCar(physics, physics.scrapeX, physics.scrapeS)
+      const normal = turnToCar(physics, physics.scrapeNormalX, physics.scrapeNormalS)
+      damage.scrape(at.x, at.s, normal.x, normal.s, physics.scrape, dt)
+    }
+    if (armed) damage.step(dt, physics.speed)
+    this.apply(physics)
+  }
+
+  apply(physics: CarPhysics) {
+    const fault = this.damage.fault()
+    physics.fault.pull = fault.pull
+    physics.fault.power = fault.power
+    physics.fault.drag = fault.drag
+    for (const wheel of physics.suspension.wheels)
+      wheel.grip = fault.grip[cornerOf(wheel.front, wheel.localX)]
+  }
+
+  frame(
+    physics: CarPhysics,
+    seconds: number,
+    dt: number,
+    particles: Particles | null,
+    bus: SoundBus | null,
+    quiet: boolean,
+  ) {
+    const levels = this.view.update(this.damage, physics, seconds, dt, particles)
+    this.sound.connect(bus)
+    if (quiet) this.sound.silence()
+    else {
+      const tyres = this.view.tyreSound(this.damage, physics)
+      this.sound.update(tyres.rim, tyres.pace, tyres.flat, tyres.revolutions, tyres.leak, dt)
+    }
+    return levels
+  }
+
+  drain(): DamageNotice[] {
+    return this.damage.drain()
+  }
+}
