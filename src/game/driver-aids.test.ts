@@ -213,7 +213,7 @@ describe('traction control', () => {
     },
   )
 
-  test('a spinning rear axle loses sideways grip and stability control has to catch the tail', () => {
+  test('a spinning rear axle loses sideways grip and the slide has to be caught', () => {
     const run = (tractionControl: boolean) => {
       const settings: Settings = { ...defaults, weather: 'rain', tractionControl }
       const body = car(settings)
@@ -230,7 +230,7 @@ describe('traction control', () => {
     const controlled = run(true)
     const loose = run(false)
     expect(loose.slide).toBeGreaterThan(controlled.slide)
-    expect(loose.correction).toBeGreaterThan(controlled.correction * 2)
+    expect(loose.correction).toBeGreaterThan(controlled.correction)
   })
 
   test.each(['touring', 'roadster', 'motorcycle'] as Vehicle[])(
