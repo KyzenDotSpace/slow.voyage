@@ -4,7 +4,6 @@ import { fenceKey } from './fence-damage'
 import { garageClearing } from './garages'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
-import { roadCurvature } from './roadside'
 import type { World } from './world'
 
 export const fenceLayout = {
@@ -41,10 +40,6 @@ export const fenceShare: Record<Landscape, number> = {
 export const signLayout = {
   station: 60,
   offset: 4.9,
-  warnFrom: 70,
-  warnTo: 150,
-  bend: 1 / 150,
-  calm: 1 / 400,
   spare: 0.08,
   post: 0.07,
   lean: 0.03,
@@ -505,13 +500,12 @@ export function fenceSpans(
 }
 
 export interface SignSpot {
-  kind: 'bend' | 'limit' | 'info'
+  kind: 'limit' | 'info'
   x: number
   s: number
   y: number
   yaw: number
   side: number
-  turn: number
   lean: number
   old: boolean
 }
@@ -528,22 +522,8 @@ export function signSpots(
   const first = Math.ceil(start / station)
   for (let index = first; index * station < start + length; index++) {
     const s = index * station
-    const here = Math.abs(roadCurvature(world, s))
-    let kind: SignSpot['kind'] | null = null
-    let turn = 0
-    if (here < signLayout.calm)
-      for (let ahead = signLayout.warnFrom; ahead <= signLayout.warnTo; ahead += 20) {
-        const bend = roadCurvature(world, s + ahead)
-        const before = roadCurvature(world, s + ahead - station)
-        if (Math.abs(bend) >= signLayout.bend && Math.abs(before) < signLayout.bend) {
-          kind = 'bend'
-          turn = Math.sign(bend)
-          break
-        }
-      }
-    if (!kind && hash(seed, index, 97) < signLayout.spare)
-      kind = hash(seed, index, 101) < 0.6 ? 'limit' : 'info'
-    if (!kind) continue
+    if (hash(seed, index, 97) >= signLayout.spare) continue
+    const kind: SignSpot['kind'] = hash(seed, index, 101) < 0.6 ? 'limit' : 'info'
     const side = hash(seed, index, 103) < 0.8 ? 1 : -1
     if (guardrailAt(world, s, side)) continue
     const road = world.road(s)
@@ -563,7 +543,6 @@ export function signSpots(
       y: ground,
       yaw: road.yaw + (hash(seed, index, 113) - 0.5) * 0.16,
       side,
-      turn,
       lean: (hash(seed, index, 127) - 0.5) * 2 * (old ? 0.16 : signLayout.lean),
       old,
     })
@@ -586,26 +565,6 @@ function signPanel(kit: ClutterKit, spot: SignSpot, anchor: number) {
   const { top, size, proud } = signFace
   kit.box(at(0, top / 2, -0.04), signLayout.post, top, signLayout.post, clutterTones.steel)
   const middle = top - size / 2
-  if (spot.kind === 'bend') {
-    const triangle = polygon(3, size * 0.62, Math.PI / 2)
-    kit.slab(at(0, middle, 0), triangle, 0.02, clutterTones.back, tone(clutterTones.red))
-    kit.slab(
-      at(0, middle - size * 0.03, proud),
-      polygon(3, size * 0.44, Math.PI / 2),
-      0.01,
-      tone(clutterTones.white),
-    )
-    const hand = spot.turn || 1
-    kit.box(at(-0.04 * hand, middle - 0.1, proud * 2), 0.035, 0.16, 0.01, clutterTones.black)
-    kit.box(at(0.0, middle - 0.0, proud * 2, -0.75 * hand), 0.035, 0.12, 0.01, clutterTones.black)
-    kit.slab(
-      at(0.045 * hand, middle + 0.06, proud * 2, -0.75 * hand),
-      polygon(3, 0.045, Math.PI / 2),
-      0.01,
-      clutterTones.black,
-    )
-    return
-  }
   if (spot.kind === 'limit') {
     kit.slab(
       at(0, middle, 0),
