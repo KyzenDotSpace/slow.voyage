@@ -23,7 +23,8 @@ test('the grade warms highlights, keeps shadows olive rather than teal and lifts
   expect(dark[0]).toBeGreaterThanOrEqual(dark[2])
   const teal: [number, number, number] = [0.06, 0.1, 0.095]
   expect(saturation(gradeColor(teal))).toBeLessThan(saturation(teal) * 0.6)
-  expect(Math.min(...gradeColor([0, 0, 0]))).toBeGreaterThan(0.02)
+  expect(Math.min(...gradeColor([0, 0, 0]))).toBeGreaterThan(0.03)
+  expect(gradeColor([0.06, 0.06, 0.06])[1]).toBeGreaterThan(0.06)
 })
 
 test('the grade mutes a bright blue sky toward a soft grey blue', () => {
@@ -42,6 +43,9 @@ test('the grade table is a full opaque cube', () => {
 test('auto exposure stays within its range and adapts faster to darkness than to light', () => {
   expect(exposureTarget(-20, 20)).toBe(exposureMeter.lift)
   expect(exposureTarget(20, -20)).toBe(-exposureMeter.drop)
+  const gloomy = exposureMeter.dimFloor + 0.1
+  expect(exposureTarget(gloomy, gloomy - 1)).toBeGreaterThan(-0.05)
+  expect(exposureTarget(gloomy, gloomy - 1)).toBeLessThanOrEqual(0)
   expect(exposureMeter.lift).toBeLessThan(exposureMeter.drop)
   const toDark = adaptExposure(0, -1, 0.25)
   const toLight = adaptExposure(0, 1, 0.25)

@@ -17,9 +17,9 @@ export const gradeLook = {
   warmFrom: 0.5,
   warm: [0.04, 0.016, -0.034],
   mid: [1, 0.99, 0.95],
-  lift: 0.034,
+  lift: 0.042,
   toe: 0.32,
-  toePower: 1.32,
+  toePower: 1.24,
   liftTint: [1.03, 1.01, 0.92],
 } as const
 

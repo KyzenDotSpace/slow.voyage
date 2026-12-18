@@ -6,6 +6,8 @@ export const exposureMeter = {
   rows: 9,
   lift: 0.15,
   drop: 1,
+  dimFloor: -4.9,
+  dimReach: 1.4,
   share: 0.7,
   brighten: 1.5,
   darken: 0.5,
@@ -28,9 +30,15 @@ export function meterReference(sunColor: THREE.Color, sunRise: number, hazeColor
   return Math.log2(Math.max(exposureMeter.floor, lit * exposureMeter.key))
 }
 
+function smooth(from: number, to: number, value: number) {
+  const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
+  return amount * amount * (3 - 2 * amount)
+}
+
 export function exposureTarget(measured: number, reference: number) {
-  const { lift, drop, share } = exposureMeter
-  return Math.min(lift, Math.max(-drop, (reference - measured) * share))
+  const { lift, drop, share, dimFloor, dimReach } = exposureMeter
+  const wanted = Math.min(lift, Math.max(-drop, (reference - measured) * share))
+  return wanted < 0 ? wanted * smooth(dimFloor, dimFloor + dimReach, measured) : wanted
 }
 
 export function adaptExposure(current: number, target: number, dt: number) {
@@ -68,6 +76,7 @@ void main() {
   }
   float measured = total / weight;
   float target = clamp((reference - measured) * ${exposureMeter.share.toFixed(3)}, ${(-exposureMeter.drop).toFixed(2)}, ${exposureMeter.lift.toFixed(2)});
+  if (target < 0.0) target *= smoothstep(${exposureMeter.dimFloor.toFixed(2)}, ${(exposureMeter.dimFloor + exposureMeter.dimReach).toFixed(2)}, measured);
   float current = texture2D(previous, vec2(0.5)).r;
   float seconds = target < current ? ${exposureMeter.darken.toFixed(3)} : ${exposureMeter.brighten.toFixed(3)};
   float adapted = mix(target, current, exp(-dt / seconds) * (1.0 - settle));
