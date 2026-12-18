@@ -6,6 +6,7 @@ import { type Boulder, Boulders, boulderMaterial, planBoulders, planFlora } from
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
+import { planCuttings } from './cuttings'
 import { farmClearing } from './farmsteads'
 import { type Clutter, roadsideClutter } from './fences'
 import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
@@ -693,12 +694,20 @@ export class Terrain {
       trunks.push(landmarkSolid(landmark))
     }
     if (this.boulders && !this.boulders.failed) {
-      const scattered = planBoulders(
-        this.world,
-        start,
-        groundLayout.tileLength,
-        random(Math.imul(id, 613) + settings.seed * 211 + 5),
-      ).filter(
+      const scattered = [
+        ...planBoulders(
+          this.world,
+          start,
+          groundLayout.tileLength,
+          random(Math.imul(id, 613) + settings.seed * 211 + 5),
+        ),
+        ...planCuttings(
+          this.world,
+          start,
+          groundLayout.tileLength,
+          random(Math.imul(id, 743) + settings.seed * 307 + 13),
+        ),
+      ].filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
           !garageClearing(this.world, boulder.x, boulder.s) &&

@@ -167,6 +167,7 @@ export const alpine: Scene = {
     church,
   },
   rocks: { count: 7, large: 'erratic', small: ['block', 'ledge'] },
+  cutting: ['erratic', 'erratic', 'crag', 'block'],
   flora: [
     {
       kinds: ['alpenroseGreen', 'alpenroseGreen', 'smallBush', 'stump'],

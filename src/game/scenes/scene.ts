@@ -114,6 +114,7 @@ export interface Scene {
   palms: number
   kinds: Record<string, RoadsideKind>
   rocks: { count: number; large: string; small: readonly [string, string] }
+  cutting?: readonly string[]
   flora: readonly FloraGroup[]
   trees?: Partial<Record<TreeSlot, TreePicture>>
   air?: Air

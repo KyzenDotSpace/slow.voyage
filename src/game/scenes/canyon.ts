@@ -422,6 +422,7 @@ export const canyon: Scene = {
     hogan,
   },
   rocks: { count: 6, large: 'block', small: ['slabstone', 'slabstone'] },
+  cutting: ['block', 'block', 'slabstone'],
   flora,
   trees: {
     broadleaf: { leafed: cottonwoodUrl, bare: bareCottonwoodUrl },
