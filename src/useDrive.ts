@@ -13,6 +13,7 @@ import { landmarkNames } from './game/landmarks'
 import { Odometer } from './game/odometer'
 import { cameraNames, cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
+import { headlightNames } from './game/signals'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
@@ -58,6 +59,9 @@ const initial: DriveState = {
   traction: false,
   stability: false,
   launch: 'idle',
+  signal: 'off',
+  blink: false,
+  beam: 'auto',
   assistance: 'off',
   paused: false,
   fps: 60,
@@ -166,6 +170,10 @@ export function useDrive() {
       `${aids.label} mode${aids.stability ? '' : ', traction and stability control off'}${aids.launch ? '. Hold brake and throttle for launch control' : ''}`,
     )
   }
+  const announceHeadlights = () => {
+    const mode = engine.current?.signals.headlights
+    if (mode) announce(headlightNames[mode])
+  }
   const adjustCruise = (direction: number) => {
     const factor = settingsRef.current.units === 'km' ? 3.6 : 2.23694
     const speed = adjustCruiseSpeed(
@@ -250,6 +258,7 @@ export function useDrive() {
     cycleCamera,
     cycleAssistance,
     cycleDriveMode,
+    announceHeadlights,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -268,6 +277,7 @@ export function useDrive() {
     cycleCamera,
     cycleAssistance,
     cycleDriveMode,
+    announceHeadlights,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -342,6 +352,7 @@ export function useDrive() {
         if (action === 'auto') handlers.current.toggleAuto()
         if (action === 'autoMode') handlers.current.cycleAssistance()
         if (action === 'driveMode') handlers.current.cycleDriveMode()
+        if (action === 'headlights') handlers.current.announceHeadlights()
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()
