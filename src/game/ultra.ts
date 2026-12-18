@@ -17,12 +17,14 @@ import {
   cinemaLook,
   cloudShading,
   reflectionTrace,
+  shaftDaylight,
   skyAir,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { reliefLevels } from './governor'
 import { gradeChunk, gradeLut } from './grade'
 import { fringeChunk, lensChunk, sunOnScreen } from './lens'
+import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
 export const ultraLook = {
@@ -34,7 +36,7 @@ export const ultraLook = {
   bloomLevels: 6,
   bloomRadius: 0.6,
   bloomStrength: 1.6,
-  contrast: 0.05,
+  contrast: 0.14,
   saturation: 1,
   vignetteOffset: 0.32,
   vignetteDarkness: 0.42,
@@ -118,6 +120,8 @@ class LensEffect extends Effect {
   hazeColor = new THREE.Uniform(new THREE.Color())
   scatter = new THREE.Uniform(new THREE.Vector3(1, 1, 1))
   cloudShadow = new THREE.Uniform(new THREE.Vector3())
+  shafts = new THREE.Uniform<THREE.Texture | null>(null)
+  shaftStrength = new THREE.Uniform(0)
 
   constructor() {
     super(
@@ -133,6 +137,7 @@ uniform mat4 projection;
 uniform mat4 cameraWorld;
 uniform vec3 viewUp;
 ${airChunk}
+${shaftChunk}
 ${fringeChunk}
 vec3 lensBend = vec3(0.0);
 float grain(const in vec2 pixel) {
@@ -177,6 +182,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     color = airLight(color, view.xyz / view.w, solid);
   }
+  color += shaftLight(uv);
   outputColor = vec4(color * (1.0 + lensBend.z * 0.06), inputColor.a);
 }`,
       { attributes: EffectAttribute.DEPTH },
@@ -201,6 +207,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'hazeColor',
       'scatter',
       'cloudShadow',
+      'shafts',
+      'shaftStrength',
     ] as const)
       this.uniforms.set(name, this[name])
     this.uniforms.set('rushReach', new THREE.Uniform(cinemaLook.rushReach))
@@ -277,6 +285,7 @@ export class UltraPipeline {
   private size = new THREE.Vector2()
   private occlusion: N8AOPostPass
   private lens = new LensEffect()
+  private shafts = new LightShafts()
   private glow = new GlowEffect()
   private develop: EffectPass
   private smooth: EffectPass
@@ -336,6 +345,7 @@ export class UltraPipeline {
     this.shaded.setSize(width, height)
     this.graded.setSize(width, height)
     for (const pass of [this.occlusion, this.develop, this.smooth]) pass.setSize(width, height)
+    this.shafts.resize(width, height)
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
@@ -371,6 +381,16 @@ export class UltraPipeline {
       lens.hazeColor.value.copy(this.air.hazeColor)
       lens.scatter.value.copy(this.air.scatter)
       lens.cloudShadow.value.copy(cloudShading(this.air))
+      lens.shafts.value = this.shafts.render(
+        renderer,
+        this.scene.depthTexture,
+        camera,
+        this.air.sunDirection,
+        this.air.shadow,
+      )
+      lens.shaftStrength.value = lens.shafts.value
+        ? shaftLook.strength * shaftDaylight(this.air)
+        : 0
       const grade = this.grade
       sunOnScreen(grade.sunSpot.value, camera, this.air.sunDirection)
       grade.flareColor.value.copy(this.air.sunColor)
@@ -394,6 +414,7 @@ export class UltraPipeline {
     this.exposure.dispose()
     this.lut.dispose()
     this.occlusion.depthMipAtlas.dispose()
+    this.shafts.dispose()
     for (const pass of [this.occlusion, this.develop, this.smooth]) pass.dispose()
   }
 }

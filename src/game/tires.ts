@@ -201,6 +201,7 @@ export function solveTires(
   metrics: VehicleMetrics = vehicleMetrics[settings.vehicle],
   residualGrip = 1,
   antilockPhase?: number,
+  rearSlide = 1,
 ): TireResult {
   const inverseMass = 1 / metrics.mass
   const inverseInertia = 1 / yawInertia(metrics)
@@ -367,8 +368,9 @@ export function solveTires(
       overpowered && settings.tractionControl
         ? limit * (1 - (1 - traction.hold) * clamp(Math.abs(pose.speed) / traction.crawl, 0, 1))
         : limit
-    wheel.spinning = overpowered && !settings.tractionControl
-    if (overpowered && settings.tractionControl) tractionActive = true
+    const sliding = rearSlide < 1 && !wheel.front
+    wheel.spinning = overpowered && (!settings.tractionControl || sliding)
+    if (overpowered && settings.tractionControl && !sliding) tractionActive = true
     if (wheel.spinning) {
       wheel.longitudinalImpulse = Math.sign(driveImpulse) * limit * breakaway.spinGrip
       wheel.spin = Math.sign(driveImpulse) * breakaway.spinSurface
@@ -399,12 +401,15 @@ export function solveTires(
       const lever =
         wheel.localX * Math.sin(wheel.steering) - wheel.localS * Math.cos(wheel.steering)
       const effectiveInverseMass = inverseMass + lever * lever * inverseInertia
-      const limit = wheel.spinning
-        ? capacity * breakaway.spinLateral
-        : hold *
-          Math.sqrt(
-            Math.max(0, 1 - (wheel.longitudinalImpulse / (hold * reach * pull(wheel))) ** 2),
-          )
+      const sliding = rearSlide < 1 && !wheel.front
+      const limit =
+        wheel.spinning && !sliding
+          ? capacity * breakaway.spinLateral
+          : hold *
+            (sliding ? rearSlide : 1) *
+            Math.sqrt(
+              Math.max(0, 1 - (wheel.longitudinalImpulse / (hold * reach * pull(wheel))) ** 2),
+            )
       const next = clamp(
         wheel.lateralImpulse - motion.lateral / effectiveInverseMass,
         -limit,
