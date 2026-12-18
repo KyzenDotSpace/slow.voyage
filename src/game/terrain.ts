@@ -1405,6 +1405,13 @@ export class Terrain {
       this.meadow.reset()
     }
   }
+  coverEdges(sampled: boolean) {
+    for (const material of [this.foliage.treeMaterial, this.bladeMaterial]) {
+      if (material.alphaToCoverage === sampled) continue
+      material.alphaToCoverage = sampled
+      material.needsUpdate = true
+    }
+  }
   dispose() {
     this.clear()
     if (this.meadow) {
