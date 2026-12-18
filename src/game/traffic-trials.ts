@@ -5,6 +5,7 @@ import { bodyFootprint } from './car-bodies'
 import type { ObstacleMaterial, Trunk } from './collision'
 import { roadsideClutter } from './fences'
 import { groundLayout } from './ground-grid'
+import { landscapeIds } from './landscapes'
 import { homesteads } from './parked'
 import { CarPhysics } from './physics'
 import { Pilot } from './pilot'
@@ -15,7 +16,7 @@ import { Traffic, type TrafficCar, type TrafficDriver } from './traffic'
 import { trafficModels } from './traffic-fleet'
 import { poleSolid, utilityLine } from './utility'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
-import { angleDifference, defaults, type Settings, World } from './world'
+import { angleDifference, defaults, random, type Settings, vehicles, World } from './world'
 
 const scenes = new Map<string, THREE.Object3D>()
 
@@ -387,4 +388,57 @@ export function drive(run: Run, seconds: number, log = fresh(run), each?: (time:
 export function ownOffset(run: Run) {
   const frame = roadCoordinates(run.world, run.car.x, run.car.s)
   return (Math.sign(run.car.lane) || 1) * frame.distance
+}
+
+export const scenarioKinds = ['queue', 'queue', 'queue', 'stream', 'mixed'] as const
+
+export async function trafficScenario(seed: number) {
+  const roll = random(seed * 7919 + 13)
+  const pick = <T>(list: readonly T[]) => list[Math.floor(roll() * list.length)] as T
+  const kind = pick(scenarioKinds)
+  const flat = roll() < 0.35
+  const settings: Partial<Settings> = {
+    seed: 50 + Math.floor(roll() * 400),
+    landscape: pick(landscapeIds),
+    vehicle: pick(vehicles),
+    rightHandDrive: roll() < 0.4,
+    roadWidth: pick(['narrow', 'normal', 'wide'] as const),
+    roadMode: pick(['straight', 'calm', 'winding'] as const),
+    weather: pick(['clear', 'overcast', 'rain', 'storm', 'fog'] as const),
+    traffic: kind === 'stream' ? pick(['light', 'normal'] as const) : 'normal',
+  }
+  const start = 300 + Math.floor(roll() * 2000)
+  const run = await prepare(settings, {
+    start,
+    speed: 14 + roll() * 12,
+    make: flat ? Flat : undefined,
+    quiet: kind !== 'stream',
+    scenery: !flat,
+  })
+  const placed: string[] = []
+  if (kind !== 'stream') {
+    clearRoad(run)
+    const leaders = 1 + Math.floor(roll() * 4)
+    let ahead = 40 + roll() * 80
+    for (let car = 0; car < leaders; car++) {
+      const speed = 7 + roll() * 15
+      try {
+        place(run, ahead, 1, speed)
+        placed.push(`lead ${ahead.toFixed(0)}m ${(speed * 3.6).toFixed(0)}`)
+      } catch {}
+      ahead += 9 + roll() * (roll() < 0.5 ? 25 : 120)
+    }
+    const oncoming = kind === 'mixed' ? 2 + Math.floor(roll() * 5) : Math.floor(roll() * 3)
+    let far = 200 + roll() * 300
+    for (let car = 0; car < oncoming; car++) {
+      const speed = 12 + roll() * 12
+      try {
+        place(run, far, -1, speed)
+        placed.push(`oncoming ${far.toFixed(0)}m ${(speed * 3.6).toFixed(0)}`)
+      } catch {}
+      far += 60 + roll() * 400
+    }
+  }
+  const name = `${kind} ${flat ? 'flat' : settings.landscape} ${settings.vehicle} ${settings.weather} ${settings.roadWidth} ${settings.roadMode} rhd ${settings.rightHandDrive ? 1 : 0}`
+  return { run, kind, name, placed }
 }

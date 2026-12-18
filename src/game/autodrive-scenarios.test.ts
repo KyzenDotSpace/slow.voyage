@@ -12,6 +12,7 @@ import {
   type Run,
   report,
   step,
+  trafficScenario,
 } from './traffic-trials'
 import type { Landscape, RoadMode, Settings, Vehicle } from './world'
 
@@ -129,6 +130,31 @@ describe('autodrive in awkward spots', () => {
       expect(slowest).toBeLessThan(18)
     },
   )
+})
+
+describe('autodrive among slow traffic', () => {
+  test.each([23, 138])(
+    'passes the first of a line of slow cars and slots in without running into the next one, scene %i',
+    async (seed) => {
+      const { run } = await trafficScenario(seed)
+      const passed = run.pilot.overtake.passed
+      const log = drive(run, 60)
+      expect(log.contacts).toBe(0)
+      expect(run.car.hits).toBe(0)
+      expect(run.pilot.overtake.passed - passed).toBeGreaterThan(0)
+    },
+  )
+
+  test('never touches another car across a spread of generated traffic scenes', async () => {
+    const touched: string[] = []
+    for (const seed of [278, 299, 328, ...Array.from({ length: 20 }, (_, i) => 900 + i)]) {
+      const { run, name } = await trafficScenario(seed)
+      const log = drive(run, 60)
+      const cars = log.hits.car ?? 0
+      if (log.contacts || cars) touched.push(`#${seed} ${name}: ${log.events.join('; ')}`)
+    }
+    expect(touched).toEqual([])
+  }, 120000)
 })
 
 const journeys: [Landscape, number, boolean, Vehicle, RoadMode, RoadWidth, Settings['weather']][] =

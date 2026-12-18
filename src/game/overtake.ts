@@ -64,6 +64,8 @@ export const overtaking = {
   still: 0.5,
   dropped: 1,
   visibility: { clear: 2000, overcast: 2000, rain: 470, storm: 380, fog: 190 },
+  slot: { brake: 3, wet: 2.2, firm: 4.5, tuck: 0.4 },
+  nerve: { fade: 45, abort: 1, bump: 2, headway: 0.6, most: 4 },
 } as const
 
 const gravity = 9.81
@@ -326,6 +328,10 @@ export class Overtaker {
   private desired = 0
   private hold = 0
   private garages: number[] = []
+  private strikes = 0
+  private bumps = -1
+  private short = false
+  private brake: number = overtaking.slot.brake
 
   reset() {
     this.phase = 'cruise'
@@ -349,6 +355,12 @@ export class Overtaker {
     this.confidence = 0
     this.tucking = false
     this.committed = false
+    this.strikes = 0
+    this.bumps = -1
+  }
+
+  get nerve() {
+    return Math.min(overtaking.nerve.most, this.strikes)
   }
 
   private get eager() {
@@ -373,6 +385,20 @@ export class Overtaker {
 
   update(car: CarPhysics, cars: readonly RoadUser[], dt: number) {
     this.clock += dt
+    this.strikes = Math.max(0, this.strikes - dt / overtaking.nerve.fade)
+    if (this.bumps >= 0 && car.hits > this.bumps && this.phase !== 'cruise') {
+      this.strikes += overtaking.nerve.bump
+      if (this.phase !== 'follow' && this.phase !== 'signal')
+        this.returnHome(
+          car.s,
+          this.side * roadCoordinates(car.world, car.x, car.s).distance,
+          Math.max(0, car.speed),
+          1.5,
+        )
+      this.rest = Math.max(this.rest, overtaking.rest.abort * (1 + this.nerve))
+    }
+    this.bumps = car.hits
+    this.brake = car.world.film.wetness > 0.3 ? overtaking.slot.wet : overtaking.slot.brake
     if (!cars.length) {
       if (this.phase !== 'cruise' || this.shift) {
         this.reset()
@@ -469,28 +495,36 @@ export class Overtaker {
           launch + closing * overtaking.signal,
         )
         if (fresh) {
-          const group = this.rest > 0 || !wanted(lead) ? null : this.chain(ahead, v, footprint)
-          const plan = group
-            ? this.assess(group, context, overtaking.margin, {
-                signal:
-                  this.phase === 'signal'
-                    ? Math.max(0, overtaking.signal - this.signalFor)
-                    : overtaking.signal,
-                gap,
-                opening: true,
-                out: false,
-              })
-            : null
-          const crossing = this.crossing
-          const wait = this.clearing + overtaking.every
-          const later =
-            group && !plan && crossing && wait < overtaking.queue
-              ? this.assess(group, context, overtaking.margin, {
-                  signal: Math.max(overtaking.signal, wait),
+          const chosen =
+            this.rest > 0 || !wanted(lead)
+              ? null
+              : this.choose(ahead, context, {
+                  signal:
+                    this.phase === 'signal'
+                      ? Math.max(0, overtaking.signal - this.signalFor)
+                      : overtaking.signal,
                   gap,
                   opening: true,
                   out: false,
                 })
+          const group = chosen?.group ?? null
+          const plan = chosen?.plan ?? null
+          const crossing = this.crossing
+          const wait = this.clearing + overtaking.every
+          const later =
+            group && !plan && crossing && wait < overtaking.queue
+              ? this.assess(
+                  group,
+                  context,
+                  overtaking.margin,
+                  {
+                    signal: Math.max(overtaking.signal, wait),
+                    gap,
+                    opening: true,
+                    out: false,
+                  },
+                  ahead[group.length],
+                )
               : null
           this.queued = later !== null
           this.prospect = plan !== null
@@ -570,6 +604,7 @@ export class Overtaker {
               this.phase = 'abort'
               this.tucking = false
               this.aborts++
+              this.strikes += overtaking.nerve.abort
               this.indicator = this.inward
               this.hold = this.shift?.to ?? own
             } else this.committed = true
@@ -584,6 +619,7 @@ export class Overtaker {
           this.tucking = false
           this.committed = false
           this.aborts++
+          this.strikes += overtaking.nerve.abort
           this.indicator = this.inward
           this.hold = this.shift?.to ?? own
         }
@@ -600,8 +636,10 @@ export class Overtaker {
           if (gapBehind >= needed) {
             const next = ahead.find((seen) => !this.group.includes(seen.car))
             const room = next ? next.rear - front : Number.POSITIVE_INFINITY
+            const closingOnNext = next ? Math.max(0, v - next.car.speed) : 0
             const frontNeed = next
-              ? Math.max(overtaking.front.least, overtaking.front.time * next.car.speed)
+              ? Math.max(overtaking.late.least, overtaking.slot.tuck * next.car.speed) +
+                (closingOnNext * closingOnNext) / (2 * overtaking.slot.firm)
               : 0
             let extended = false
             if (
@@ -612,18 +650,24 @@ export class Overtaker {
               (room < frontNeed || wanted(next))
             ) {
               const group = [...this.group.map((car) => this.find(car) as Seen), next]
-              const plan = this.assess(group, context, overtaking.margin, {
-                signal: 0,
-                gap: 0,
-                opening: true,
-                out: true,
-              })
+              const plan = this.assess(
+                group,
+                context,
+                overtaking.margin,
+                {
+                  signal: 0,
+                  gap: 0,
+                  opening: true,
+                  out: true,
+                },
+                ahead.find((seen) => !group.includes(seen)),
+              )
               if (plan) {
                 this.group.push(next.car)
                 extended = true
               }
             }
-            if (!extended && (room >= Math.min(frontNeed, 4) || late)) {
+            if (!extended && (room >= frontNeed || late)) {
               this.passed += this.group.length
               this.returnHome(frame.s, own, v, timing.back)
             }
@@ -675,12 +719,12 @@ export class Overtaker {
       } else if (!this.tucking)
         this.shift = { from: this.hold, to: this.hold, start: frame.s, end: frame.s }
       this.indicator = this.inward
-      if (this.tucking && reach <= spaced && this.home(frame.s, own, footprint.halfWidth))
-        this.settle(overtaking.rest.abort)
+      if (this.tucking && reach <= spaced && this.home(frame.s, own, footprint.halfWidth, v))
+        this.settle(overtaking.rest.abort * (1 + this.nerve))
     }
     if (this.phase === 'back') {
       this.indicator = this.inward
-      if (this.home(frame.s, own, footprint.halfWidth)) this.settle(overtaking.rest.done)
+      if (this.home(frame.s, own, footprint.halfWidth, v)) this.settle(overtaking.rest.done)
     }
     this.findLeader(frame.distance, frame.road.yaw, car.yaw, v, footprint, lead, bike)
   }
@@ -693,8 +737,34 @@ export class Overtaker {
     return this.side > 0 ? 1 : -1
   }
 
-  private home(s: number, own: number, halfWidth: number) {
-    return s >= (this.shift?.end ?? s) && own > halfWidth + 0.25
+  private home(s: number, own: number, halfWidth: number, v: number) {
+    const settled = v < overtaking.still * 4 && Math.abs(own - this.lane) < 0.35
+    return own > halfWidth + 0.25 && (s >= (this.shift?.end ?? s) || settled)
+  }
+
+  private frontGap(speed: number) {
+    return Math.max(overtaking.front.least, overtaking.front.time * speed)
+  }
+
+  private slotNeed(arrive: number, speed: number, brake: number = this.brake) {
+    const closing = Math.max(0, arrive - speed)
+    return this.frontGap(speed) + (closing * closing) / (2 * brake)
+  }
+
+  private choose(
+    ahead: Seen[],
+    context: Context,
+    plan: { signal: number; gap: number; opening: boolean; out: boolean },
+  ) {
+    let group = this.chain(ahead, context.v, context.footprint)
+    while (group) {
+      const next = ahead[group.length]
+      const found = this.assess(group, context, overtaking.margin, plan, next)
+      if (found || !this.short || !next || group.length >= overtaking.platoon)
+        return { group, plan: found }
+      group = [...group, next]
+    }
+    return null
   }
 
   private settle(rest: number) {
@@ -795,6 +865,7 @@ export class Overtaker {
     need: number,
     context: Context,
     slack: number,
+    beyond?: { room: number; speed: number },
   ) {
     const corridor = this.corridor
     const { metrics, settings, grip, top, timing } = context
@@ -813,8 +884,16 @@ export class Overtaker {
       const resist = 0.1 + metrics.rollingResistance * v + metrics.drag * v * v
       const push = forwardDriveForce(v, 1, false, metrics, settings.power) * overtaking.pull
       let accel = Math.min(push - resist - gravity * (corridor.grade[index] as number), grip * 0.9)
-      if (v > allowed) accel = -Math.min(overtaking.braking, (v - allowed) / step)
-      else accel = Math.min(accel, (allowed - v) / step)
+      const room = beyond ? beyond.room + beyond.speed * time - travelled : 0
+      const ceiling = beyond
+        ? followLimit(
+            { gap: room, speed: beyond.speed, headway: overtaking.front.time },
+            this.brake,
+          )
+        : allowed
+      const limit = Math.min(allowed, ceiling)
+      if (v > limit) accel = -Math.min(overtaking.braking, (v - limit) / step)
+      else accel = Math.min(accel, (limit - v) / step)
       v = Math.max(0, v + accel * step)
       travelled += v * step
       gained += (v - lead) * step
@@ -903,6 +982,7 @@ export class Overtaker {
     context: Context,
     margin: { least: number; time: number },
     plan: { signal: number; gap: number; opening: boolean; out: boolean; need?: number },
+    next?: Seen,
   ): Assessment | null {
     const last = group[group.length - 1]
     if (!last) return null
@@ -918,6 +998,7 @@ export class Overtaker {
     const corridor = this.corridor
     const start = corridor.arcAt(frame.s)
     this.crossing = false
+    this.short = false
     const up = plan.out
       ? { time: 0, travelled: 0, speed: v, gap: plan.gap }
       : this.runUp(start, v, lead, plan.gap, context)
@@ -928,6 +1009,12 @@ export class Overtaker {
     const gained = plan.gap - up.gap + (up.speed - lead) * extra
     const origin = start + shift
     const first = group[0] ?? last
+    const beyond = next
+      ? {
+          room: next.rear + next.car.speed * waiting - (shift + footprint.front),
+          speed: next.car.speed,
+        }
+      : undefined
     const run = this.simulate(
       origin,
       up.speed,
@@ -935,10 +1022,27 @@ export class Overtaker {
       need - gained,
       context,
       this.slack(last.car.speed, context),
+      beyond,
     )
-    if (!run) return null
-    if (opening && run.peak < lead + overtaking.advantage) return null
-    if (run.time > overtaking.longest) return null
+    if (!run) {
+      this.short = !!beyond
+      return null
+    }
+    if (opening && run.peak < lead + overtaking.advantage) {
+      this.short = !!beyond
+      return null
+    }
+    if (run.time > overtaking.longest) {
+      this.short = !!beyond
+      return null
+    }
+    if (beyond) {
+      const room = beyond.room + beyond.speed * run.time - run.travelled
+      if (room < this.slotNeed(run.speed, beyond.speed) - 1) {
+        this.short = true
+        return null
+      }
+    }
     const finish = run.time + timing.back * overtaking.share.back
     const reach = run.travelled + run.speed * timing.back * overtaking.share.back + footprint.front
     const scale = coach ? overtaking.coach.margin : 1
@@ -1030,8 +1134,13 @@ export class Overtaker {
         comfort = ease
       }
     }
+    const beyond = shifting
+      ? this.seen.find((seen) => seen.centre > 0 && !this.group.includes(seen.car))
+      : undefined
+    if (beyond)
+      consider(beyond.rear - footprint.front, beyond.car.speed, this.brake, overtaking.front.time)
     for (const seen of this.seen) {
-      if (seen.centre <= 0) continue
+      if (seen.centre <= 0 || seen === beyond) continue
       const gap = seen.rear - footprint.front
       if (gap > overtaking.look) continue
       const other = this.side * seen.car.offset
@@ -1071,7 +1180,12 @@ export class Overtaker {
       const ease =
         overtaking.comfort.near -
         (overtaking.comfort.near - overtaking.comfort.far) * clamp((gap - 60) / 120, 0, 1)
-      consider(gap, seen.car.speed, ease)
+      consider(
+        gap,
+        seen.car.speed,
+        ease,
+        following.headway + overtaking.nerve.headway * Math.min(1, this.nerve),
+      )
     }
     if (!(this.phase === 'pass' && this.committed))
       for (const seen of this.oncoming) {
