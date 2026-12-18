@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { roadLayout, roadways } from './road'
+import { roadConditionLayout } from './road-condition'
 import {
   asphaltLook,
   creepLook,
@@ -155,6 +156,9 @@ test('soaked asphalt goes dark while puddles stay bright mirrors over a rougher 
   const source = compiled(surface(false).material).fragmentShader
   expect(source).toContain(`mix(1.0, ${wetLook.darken.toFixed(3)} + roadSurfaceNoise`)
   expect(source).toContain(`roadSheen * ${wetLook.puddleSheen.toFixed(3)}`)
+  for (const { scale, amount } of roadConditionLayout.puddleBreak)
+    expect(source).toContain(`vec2(0.0, ${scale.toFixed(3)})) - 0.5) * ${amount.toFixed(3)}`)
+  expect(source).toContain('fwidth(roadPuddleAt)')
 })
 
 test('lit tail lamps streak across wet tarmac and puddles but leave a dry road alone', () => {
