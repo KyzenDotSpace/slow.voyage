@@ -5,6 +5,7 @@ import {
   ConditionWindow,
   conditionRowLength,
   potholeDepth,
+  puddleBreakAt,
   puddleDepth,
   roadConditionAt,
   roadConditionLayout,
@@ -150,8 +151,18 @@ test('only a broken road has potholes, and they stay shallow', () => {
 
 test('puddles gather only in the wet and spread in a storm', () => {
   const covered = (weather: string) =>
-    samples.filter(({ s, distance }) => puddleDepth(weather, seed, roadway, s, distance) > 0.5)
-      .length
+    samples.filter(
+      ({ s, distance }) =>
+        puddleDepth(
+          weather,
+          seed,
+          roadway,
+          s,
+          distance,
+          undefined,
+          puddleBreakAt(seed, distance, s),
+        ) > 0.5,
+    ).length
   expect(covered('clear')).toBe(0)
   expect(covered('rain')).toBeGreaterThan(samples.length * 0.05)
   expect(covered('storm')).toBeGreaterThan(covered('rain'))
@@ -207,4 +218,26 @@ test('standing water drags a wheel and takes grip only in the wet', () => {
   }
   expect(wettest).toBeGreaterThan(0.5)
   expect(soaked.distance).toBeGreaterThan(500)
+})
+
+test('puddle edges wander with the same breakup the road shader draws, without changing cover', () => {
+  let plain = 0
+  let broken = 0
+  let moved = 0
+  for (const { s, distance } of samples) {
+    const before = puddleDepth('rain', seed, roadway, s, distance) > 0.5
+    const after =
+      puddleDepth('rain', seed, roadway, s, distance, undefined, puddleBreakAt(seed, distance, s)) >
+      0.5
+    if (before) plain++
+    if (after) broken++
+    if (before !== after) moved++
+  }
+  expect(moved).toBeGreaterThan(samples.length * 0.01)
+  expect(Math.abs(broken - plain)).toBeLessThan(plain * 0.15)
+  expect(puddleBreakAt(seed, 4, 9)).toBe(puddleBreakAt(seed, 4, 9))
+  expect(puddleBreakAt(seed, 4, 9)).not.toBe(puddleBreakAt(seed + 1, 4, 9))
+  const reach = roadConditionLayout.puddleBreak.reduce((sum, { amount }) => sum + amount / 2, 0)
+  for (let x = -3; x <= 3; x += 0.7)
+    expect(Math.abs(puddleBreakAt(seed, x, x * 13))).toBeLessThanOrEqual(reach)
 })

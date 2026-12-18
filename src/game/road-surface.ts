@@ -40,6 +40,10 @@ export const wetLook = {
   glintFilm: 0.5,
   glintFade: 0.06,
   glintGain: 0.7,
+  edge: 0.018,
+  soak: 0.72,
+  soakReach: 0.1,
+  puddleMirror: [0.86, 0.14],
 } as const
 
 const fixed = (value: number) => value.toFixed(3)
@@ -459,7 +463,11 @@ ${
   }`
 }
 }
-float roadPuddle = smoothstep(roadPuddleLevel - 0.06, roadPuddleLevel + 0.1, roadState.r + roadHole * 0.3 + (roadVariation - 0.5) * 0.05);
+float roadPuddleBreak = ${roadConditionLayout.puddleBreak.map(({ scale, amount, shift }) => `(fieldVariationAt(roadPosition * ${fixed(scale)} + vec2(${fixed(shift[0])}, ${fixed(shift[1])}), vec2(0.0, ${fixed(scale)})) - 0.5) * ${fixed(amount)}`).join(' + ')};
+float roadPuddleAt = roadState.r + roadHole * 0.3 + (roadVariation - 0.5) * 0.05 + roadPuddleBreak;
+float roadPuddleEdge = max(${fixed(wetLook.edge)}, fwidth(roadPuddleAt) * 0.75);
+float roadPuddle = smoothstep(roadPuddleLevel - roadPuddleEdge, roadPuddleLevel + roadPuddleEdge, roadPuddleAt);
+float roadSoak = smoothstep(roadPuddleLevel - ${fixed(wetLook.soakReach)}, roadPuddleLevel, roadPuddleAt) * (1.0 - roadPuddle) * roadWetness;
 float roadPath = 0.0;
 float pathDistance=abs(roadAlong-roadPathCenter);
 if ((roadSnow>0.0 || roadWetness>0.0) && pathDistance<${(pathSpan / 2).toFixed(1)}) {
@@ -486,7 +494,7 @@ if (roadSnow > 0.0) {
   diffuseColor.rgb *= 1.0-roadIce*0.36;
   diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.48,0.54,0.6)*(0.61+roadGrit*0.56),roadSlush);
 }
-diffuseColor.rgb *= mix(1.0, ${fixed(wetLook.puddleDiffuse)}, roadPuddle);`,
+diffuseColor.rgb *= mix(1.0, ${fixed(wetLook.puddleDiffuse)}, roadPuddle) * mix(1.0, ${fixed(wetLook.soak)}, roadSoak * (1.0 - roadPath));`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <roughnessmap_fragment>',
@@ -524,7 +532,7 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
 float roadGlance = 0.05 + 0.95 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
 float roadSheen = roadPuddle + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
 gl_FragColor.rgb += roadSky * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
-float roadFilm = roadPuddle * (0.72 + 0.24 * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
+float roadFilm = roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
 gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm, 0.0, 1.0);
 float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
 if (roadLampWet > 0.0) {
