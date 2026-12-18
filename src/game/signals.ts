@@ -1,14 +1,15 @@
 export const relay = { period: 0.72, lit: 0.5 }
-export const stalk = { engage: 1 / 90, cancel: 1 / 250 }
+export const stalk = { engage: 1 / 150, cancel: 1 / 400 }
 export const autoSignal = {
   smoothing: 0.45,
-  bend: 1 / 80,
+  bend: 1 / 190,
   bendSpeed: 4,
-  lane: 1.2,
-  laneRate: 0.9,
-  laneStill: 0.3,
+  lane: 0.9,
+  laneRate: 0.55,
+  laneStill: 0.25,
   laneSpeed: 8,
   settle: 0.35,
+  laneSettle: 0.15,
   linger: 0.6,
 }
 export const headlightModes = ['auto', 'off', 'low', 'high'] as const
@@ -44,6 +45,7 @@ export class Signals {
   private shown = false
   private wound = false
   private autoHeld = 0
+  private pending: Side = 0
   private autoQuiet = 0
   private requests = new Set<string>()
 
@@ -147,7 +149,11 @@ export class Signals {
     const rate = (offset - this.offset) / dt
     this.offset = offset
     this.sideways += (rate - this.sideways) * Math.min(1, dt / autoSignal.smoothing)
-    if (Math.abs(this.sideways) < autoSignal.laneStill) this.anchor = offset
+    if (
+      Math.abs(this.sideways) < autoSignal.laneStill ||
+      Math.sign(offset - this.anchor) === -Math.sign(this.sideways)
+    )
+      this.anchor = offset
     const moved = offset - this.anchor
     return Math.abs(moved) > autoSignal.lane &&
       Math.abs(this.sideways) > autoSignal.laneRate &&
@@ -170,14 +176,16 @@ export class Signals {
         ? (Math.sign(this.turning) as Side)
         : 0
     const lane = speed > autoSignal.laneSpeed ? laneChange : 0
-    const wanted: Side = bend || lane
+    const wanted: Side = lane || bend
     if (wanted && wanted === this.auto) {
       this.autoQuiet = 0
       return
     }
     if (wanted) {
+      if (wanted !== this.pending) this.autoHeld = 0
+      this.pending = wanted
       this.autoHeld += dt
-      if (this.autoHeld > autoSignal.settle) {
+      if (this.autoHeld > (lane ? autoSignal.laneSettle : autoSignal.settle)) {
         if (!this.active) this.restart()
         this.auto = wanted
         this.autoHeld = 0

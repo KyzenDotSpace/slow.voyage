@@ -51,7 +51,7 @@ describe('turn signals', () => {
     expect(signals.stalk).toBe(1)
     run(signals, 2, 40)
     expect(signals.stalk).toBe(1)
-    run(signals, 1.5, 400)
+    run(signals, 1.5, 1000)
     expect(signals.stalk).toBe(0)
   })
 
@@ -71,7 +71,7 @@ describe('turn signals', () => {
 
   it('stays dark through a sweeping bend, a slow wander and while drifting', () => {
     const signals = new Signals()
-    run(signals, 3, 160)
+    run(signals, 3, 300)
     for (let wander = 0; wander < 6; wander++) run(signals, 1, 0, wander % 2 ? -0.5 : 0.5)
     for (let weave = 0; weave < 8; weave++)
       for (let time = 0; time < 0.8; time += step)
