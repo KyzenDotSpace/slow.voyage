@@ -306,7 +306,7 @@ export function spaceMix(around: Surroundings, out: Record<Space, number>) {
 export const reflectionLayout = {
   rail: { level: 0.7, bright: 7000 },
   cliff: { level: 0.55, bright: 4200 },
-  trees: { level: 0.3, bright: 2200, gap: 7 },
+  trees: { level: 0.5, bright: 2200, gap: 7, scatter: 0.42 },
   reach: 6,
   least: 0.6,
   shortest: 0.002,
@@ -319,10 +319,11 @@ export interface Reflection {
   level: number
   pan: number
   bright: number
+  scatter: number
 }
 
 export function freshReflection(): Reflection {
-  return { delay: reflectionLayout.longest, level: 0, pan: 0, bright: 4000 }
+  return { delay: reflectionLayout.longest, level: 0, pan: 0, bright: 4000, scatter: 0 }
 }
 
 export function reflection(
@@ -331,10 +332,12 @@ export function reflection(
   railOffset: number,
   facing: number,
   out: Reflection,
+  only?: -1 | 1,
 ) {
   const { rail, cliff, trees, reach, least, shortest, longest, spread } = reflectionLayout
   out.level = 0
-  const consider = (side: number, gap: number, level: number, bright: number) => {
+  out.scatter = 0
+  const consider = (side: number, gap: number, level: number, bright: number, scatter = 0) => {
     const distance = Math.max(least, gap)
     const strength = level / (1 + (distance / reach) ** 2)
     if (strength <= out.level) return
@@ -342,8 +345,9 @@ export function reflection(
     out.delay = clamp((2 * distance) / soundSpeed, shortest, longest)
     out.pan = side * Math.sign(facing || 1) * spread
     out.bright = bright
+    out.scatter = scatter
   }
-  for (const side of [-1, 1]) {
+  for (const side of only ? [only] : [-1, 1]) {
     const across = railOffset - side * offset
     if ((side < 0 ? around.railLeft : around.railRight) > 0)
       consider(side, across, rail.level, rail.bright)
@@ -351,7 +355,13 @@ export function reflection(
     if (face > 0.2)
       consider(side, surveyLayout.near - side * offset, cliff.level * face, cliff.bright)
     if (around.forest > 0)
-      consider(side, trees.gap - side * offset, trees.level * around.forest, trees.bright)
+      consider(
+        side,
+        trees.gap - side * offset,
+        trees.level * around.forest,
+        trees.bright,
+        trees.scatter * around.forest,
+      )
   }
   return out
 }

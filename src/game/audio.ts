@@ -89,6 +89,12 @@ interface Reflector {
   tone: BiquadFilterNode
   gain: GainNode
   pan: StereoPannerNode
+  scatter: GainNode
+}
+
+interface Reflectors {
+  input: GainNode
+  sides: readonly [Reflector, Reflector]
 }
 
 interface Rig {
@@ -108,7 +114,7 @@ interface Rig {
   noise: AudioBuffer
   boost: Boost
   horn: Horn
-  reflect: Reflector
+  reflect: Reflectors
 }
 
 function ceilingCurve() {
@@ -135,7 +141,7 @@ export class DriveAudio {
   private targets: AudioParam[] = []
   private synth?: SoundSynth
   private around = freshSurroundings()
-  private bounce = freshReflection()
+  private bounces = [freshReflection(), freshReflection()] as const
   private ambience = freshAmbience()
   private spaceLevels: Record<Space, number> = { open: 0.6, cut: 0, forest: 0 }
   private surveyed = Number.POSITIVE_INFINITY
@@ -234,7 +240,7 @@ export class DriveAudio {
       boom: level(0, mix),
       boost: this.createBoost(context, noise, outside),
       horn: this.createHorn(context, outside, echo),
-      reflect: this.createReflector(context, outside),
+      reflect: this.createReflectors(context, outside),
     }
     this.rig = rig
     this.ready = this.attach(rig)
@@ -529,19 +535,22 @@ export class DriveAudio {
       rig.horn.echoDelay.delayTime.setTargetAtTime(echoDelay(this.around), t, 0.5)
     }
     const place = roadCoordinates(car.world, car.x, car.s)
-    const bounce = reflection(
-      this.around,
-      place.distance,
-      car.world.roadway.railOffset,
-      Math.cos(car.yaw - place.road.yaw),
-      this.bounce,
-    )
-    const { reflect } = rig
     const ease = reflectionMix.ease
-    reflect.delay.delayTime.setTargetAtTime(bounce.delay, t, ease)
-    reflect.gain.gain.setTargetAtTime(paused ? 0 : bounce.level * reflectionMix.send, t, ease)
-    reflect.pan.pan.setTargetAtTime(bounce.pan, t, ease)
-    reflect.tone.frequency.setTargetAtTime(bounce.bright, t, ease)
+    for (const [index, reflect] of rig.reflect.sides.entries()) {
+      const bounce = reflection(
+        this.around,
+        place.distance,
+        car.world.roadway.railOffset,
+        Math.cos(car.yaw - place.road.yaw),
+        this.bounces[index] ?? freshReflection(),
+        index ? 1 : -1,
+      )
+      reflect.delay.delayTime.setTargetAtTime(bounce.delay, t, ease)
+      reflect.gain.gain.setTargetAtTime(paused ? 0 : bounce.level * reflectionMix.send, t, ease)
+      reflect.pan.pan.setTargetAtTime(bounce.pan, t, ease)
+      reflect.tone.frequency.setTargetAtTime(bounce.bright, t, ease)
+      reflect.scatter.gain.setTargetAtTime(paused ? 0 : bounce.scatter, t, ease)
+    }
     const values = this.frame.update(car, input, settings, this.ambience, dt)
     values[paramIndex.fallsPan] = this.around.fallsPan
     if (this.synth) this.synth.params.set(values)
@@ -672,6 +681,16 @@ export class DriveAudio {
     return { gain: direct.gain, voices, echoVoices, echoGain: returned.gain, echoDelay }
   }
 
+  private createReflectors(context: BaseAudioContext, output: AudioNode): Reflectors {
+    const input = context.createGain()
+    const sides = [
+      this.createReflector(context, output),
+      this.createReflector(context, output),
+    ] as const
+    for (const side of sides) input.connect(side.input)
+    return { input, sides }
+  }
+
   private createReflector(context: BaseAudioContext, output: AudioNode): Reflector {
     const input = context.createGain()
     const delay = context.createDelay(reflectionLayout.longest * 1.25)
@@ -683,8 +702,11 @@ export class DriveAudio {
     const gain = context.createGain()
     gain.gain.value = 0
     const pan = context.createStereoPanner()
+    const scatter = context.createGain()
+    scatter.gain.value = 0
     input.connect(delay).connect(tone).connect(gain).connect(pan).connect(output)
-    return { input, delay, tone, gain, pan }
+    tone.connect(scatter).connect(delay)
+    return { input, delay, tone, gain, pan, scatter }
   }
 
   private createBoost(context: BaseAudioContext, noise: AudioBuffer, output: AudioNode): Boost {
