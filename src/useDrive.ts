@@ -6,6 +6,7 @@ import { type DriveState, RoadEngine } from './game/engine'
 import { reachableSpeed } from './game/engines'
 import { savingData } from './game/garage-prefetch'
 import type { GarageJob } from './game/garage-session'
+import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { landmarkNames } from './game/landmarks'
 import { Odometer } from './game/odometer'
@@ -68,6 +69,8 @@ const initial: DriveState = {
   garage: { phase: 'idle', job: null, progress: 0, step: '', done: '', settling: false },
   grime: 0,
 }
+const noteCard = 'note'
+
 export function useDrive() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const engine = useRef<RoadEngine | null>(null)
@@ -87,12 +90,8 @@ export function useDrive() {
   const [offline, setOffline] = useState(false)
   const [online, setOnline] = useState(true)
   const [error, setError] = useState('')
-  const [toast, setToast] = useState('')
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const announce = useCallback((message: string, duration = 2800) => {
-    setToast(message)
-    if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(''), duration)
+    hudCards.push({ id: noteCard, title: message, hold: duration })
   }, [])
   const settingsRef = useRef(settings)
   const applySettings = (changes: Partial<Settings>) => {
@@ -148,7 +147,7 @@ export function useDrive() {
       )
     const mode = engine.current.assistance
     if (mode === 'off') announce('Manual driving')
-    else setToast('')
+    else hudCards.dismiss(noteCard)
   }
   const cycleAssistance = () => {
     const modes = ['full', 'steer', 'speed'] as const
@@ -296,7 +295,10 @@ export function useDrive() {
     try {
       const instance = new RoadEngine(canvas.current, settingsRef.current)
       engine.current = instance
-      if (import.meta.env.DEV) Reflect.set(window, 'voyage', instance)
+      if (import.meta.env.DEV) {
+        Reflect.set(window, 'voyage', instance)
+        Reflect.set(window, 'voyageCards', hudCards)
+      }
       if (startingDistance.current !== null) instance.travelTo(startingDistance.current)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
@@ -359,7 +361,7 @@ export function useDrive() {
       engine.current = null
       window.removeEventListener('online', connection)
       window.removeEventListener('offline', connection)
-      if (toastTimer.current) clearTimeout(toastTimer.current)
+      hudCards.clear()
     }
   }, [announce, telemetry.set])
   useEffect(() => {
@@ -432,7 +434,6 @@ export function useDrive() {
     online,
     error,
     setError,
-    toast,
     announce,
     update,
     apply: applySettings,

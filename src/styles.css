@@ -38,8 +38,6 @@
   --scroll: #c7cfbd;
   --shadow: #1c352333;
   --backdrop: #20362848;
-  --toast: #f2f3e9ed;
-  --toast-line: #ffffff6b;
   --hud-ink: #f3f1ea;
   --hud-amber: #f2b33d;
   --hud-red: #e5523b;
@@ -738,6 +736,103 @@ svg {
 .is-garage .minimap {
   opacity: 0;
   pointer-events: none;
+}
+.hud-cards {
+  position: absolute;
+  top: calc(max(20px, env(safe-area-inset-top)) + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 20;
+  pointer-events: none;
+}
+.hud-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 216px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 6px 14px 6px 6px;
+  border: 1px solid #ffffff1f;
+  border-radius: 3px;
+  background: #0b0e0dd9;
+  color: var(--hud-ink);
+  box-shadow: 0 8px 26px #0000004d;
+  backdrop-filter: blur(10px);
+  animation: card-in 0.32s ease-out;
+}
+.hud-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-right: 1px solid #ffffff1f;
+  padding-right: 6px;
+  box-sizing: content-box;
+}
+.hud-card-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.hud-card[data-tone="warning"] .hud-card-icon {
+  color: var(--hud-amber);
+}
+.hud-card[data-tone="danger"] .hud-card-icon {
+  color: var(--hud-red);
+}
+.hud-card-plan {
+  width: 22px;
+  height: 26px;
+}
+.hud-card-shell {
+  fill: none;
+  stroke: #f3f1eacc;
+  stroke-width: 1.1;
+}
+.hud-card-wheel {
+  fill: #f3f1ea59;
+}
+.hud-card-wheel[data-hit="true"] {
+  fill: currentColor;
+}
+.hud-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.hud-card-text b {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.hud-card-text small {
+  font-size: 9px;
+  letter-spacing: 0.3px;
+  color: var(--hud-amber);
+}
+.hud-card[data-tone="info"] .hud-card-text small {
+  color: #f3f1eab0;
+}
+.is-driving.is-garage .hud-cards {
+  top: auto;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+}
+@media (max-width: 640px) {
+  .is-driving .hud-cards {
+    top: auto;
+    bottom: calc(max(30px, env(safe-area-inset-bottom)) + 250px);
+  }
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 .touch-controls {
   display: none;
@@ -1722,42 +1817,6 @@ input[type="range"] {
   line-height: 1.8;
   margin: 0;
 }
-.toast {
-  position: absolute;
-  bottom: 165px;
-  left: 50%;
-  transform: translate(-50%, 10px);
-  background: var(--toast);
-  backdrop-filter: blur(15px);
-  color: var(--control-text);
-  padding: 12px 20px;
-  border: 1px solid var(--toast-line);
-  border-radius: 6px;
-  opacity: 0;
-  pointer-events: none;
-  font-size: 10px;
-  transition:
-    opacity 0.3s,
-    transform 0.3s;
-  z-index: 20;
-  white-space: nowrap;
-}
-.toast.visible {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-.toast:empty {
-  transition: none;
-}
-.is-driving .toast {
-  top: calc(104px + env(safe-area-inset-top));
-  bottom: auto;
-}
-.is-driving[data-camera="bonnet"] .toast,
-.is-driving[data-camera="cockpit"] .toast {
-  top: calc(145px + env(safe-area-inset-top));
-  bottom: auto;
-}
 @keyframes appear {
   from {
     opacity: 0;
@@ -1793,9 +1852,6 @@ input[type="range"] {
   }
   .panel-heading {
     padding-top: 23px;
-  }
-  .toast {
-    bottom: 230px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1877,7 +1933,6 @@ input[type="range"] {
 }
 .settings-panel,
 .dialog,
-.toast,
 .landscape-option,
 .option-row > button,
 .vehicle-options > button,
@@ -1927,8 +1982,6 @@ html:has(.drive[data-daylight="night"]) {
   --scroll: #3c483f;
   --shadow: #00000080;
   --backdrop: #050b08a8;
-  --toast: #1b231eed;
-  --toast-line: #ffffff1a;
   color-scheme: dark;
 }
 .drive[data-daylight="night"] .modal-shell::backdrop {
@@ -2011,16 +2064,6 @@ html:has(.drive[data-daylight="night"]) {
 }
 .garage-prompt:hover {
   background: #26352cdd;
-}
-.is-driving:has(.garage-prompt) .toast,
-.is-driving.is-garage .toast {
-  top: auto;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  white-space: normal;
-  max-width: 85vw;
-}
-.is-driving:has(.garage-prompt) .toast {
-  bottom: calc(125px + env(safe-area-inset-bottom));
 }
 .is-garage .touch-controls,
 .is-garage .mouse-steering {

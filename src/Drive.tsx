@@ -28,6 +28,7 @@ import { useEffect, useRef } from 'react'
 import { Gauge, MouseBar, PlaceCard, RoadFinder, Trip, TurnBack } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
+import { HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { Modal } from './components/Modal'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -79,7 +80,6 @@ export function Drive() {
     offline,
     error,
     setError,
-    toast,
     announce,
     update,
     apply,
@@ -484,9 +484,7 @@ export function Drive() {
           </section>
         </Modal>
       )}
-      <div className={`toast ${toast ? 'visible' : ''}`} role="status">
-        {toast}
-      </div>
+      <HudCards />
     </main>
   )
 }
