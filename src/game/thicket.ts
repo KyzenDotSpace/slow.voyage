@@ -53,11 +53,17 @@ export interface Keepout {
 
 type Plant = Omit<VergeShrub, 'x' | 's' | 'ground'>
 
-function presence(world: World, s: number, side: number) {
-  const along = s / thicketLayout.run
+export function presence(
+  world: World,
+  s: number,
+  side: number,
+  run: number = thicketLayout.run,
+  salt = 6151,
+) {
+  const along = s / run
   const cell = Math.floor(along)
   const blend = smoothStep(along - cell)
-  const seed = world.shapeSeed + 6151
+  const seed = world.shapeSeed + salt
   const value =
     latticeValue(cell, side, seed) * (1 - blend) + latticeValue(cell + 1, side, seed) * blend
   return (value + 1) / 2
@@ -92,7 +98,7 @@ export function thicketKeepouts(world: World, from: number, to: number) {
   return keepouts
 }
 
-function fenced(
+export function fenced(
   world: World,
   s: number,
   side: number,
