@@ -360,6 +360,7 @@ export class RoadEngine {
       | 'camera'
       | 'help'
       | 'autoMode'
+      | 'driveMode'
       | 'cruiseUp'
       | 'cruiseDown'
       | 'mouse'
@@ -434,6 +435,7 @@ export class RoadEngine {
     if (event.code === 'Space') this.manualOverride('all')
     if (event.code === 'KeyF') this.onAction?.('auto')
     if (event.code === 'KeyG') this.onAction?.('autoMode')
+    if (event.code === 'KeyN') this.onAction?.('driveMode')
     if (event.code === 'KeyM') this.onAction?.('mute')
     if (event.code === 'KeyU') this.onAction?.('mouse')
     if (event.code === 'KeyZ') this.toggleNeutral()

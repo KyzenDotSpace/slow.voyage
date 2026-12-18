@@ -1,5 +1,6 @@
 import { ArrowUp } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef } from 'react'
+import { modeTuning } from '../game/drive-modes'
 import { minimapLayout } from '../game/minimap'
 import { type Needle, stepNeedle, tachAngle, tachScale } from '../game/tachometer'
 import type { Settings } from '../game/world'
@@ -8,13 +9,23 @@ import { type TelemetryStore, useTelemetry } from '../telemetry'
 const speedScale = (units: Settings['units']) => (units === 'km' ? 3.6 : 2.23694)
 const distanceScale = (units: Settings['units']) => (units === 'km' ? 1000 : 1609.344)
 
-type Aids = Pick<Settings, 'antilock' | 'brakeDistribution' | 'tractionControl'>
+type Aids = Pick<Settings, 'antilock' | 'brakeDistribution' | 'tractionControl' | 'driveMode'>
 
 function AidLamps({ store, aids }: { store: TelemetryStore; aids: Aids }) {
   const antilock = useTelemetry(store, (state) => state.antilock)
   const traction = useTelemetry(store, (state) => state.traction)
   const stability = useTelemetry(store, (state) => state.stability)
+  const launch = useTelemetry(store, (state) => state.launch !== 'idle')
+  const mode = modeTuning[aids.driveMode]
   const lamps = [
+    {
+      id: 'mode',
+      label: mode.label.toUpperCase(),
+      active: aids.driveMode !== 'comfort',
+      off: false,
+      title: `${mode.label} drive mode`,
+    },
+    { id: 'launch', label: 'LAUNCH', active: launch, off: false, title: 'Launch control' },
     { id: 'abs', label: 'ABS', active: antilock, off: !aids.antilock, title: 'Antilock brakes' },
     {
       id: 'ebd',
@@ -27,10 +38,16 @@ function AidLamps({ store, aids }: { store: TelemetryStore; aids: Aids }) {
       id: 'tcs',
       label: 'TCS',
       active: traction,
-      off: !aids.tractionControl,
+      off: !aids.tractionControl || mode.tractionHold === null,
       title: 'Traction control',
     },
-    { id: 'esc', label: 'ESC', active: stability, off: false, title: 'Stability control' },
+    {
+      id: 'esc',
+      label: 'ESC',
+      active: stability,
+      off: mode.stability === null,
+      title: 'Stability control',
+    },
   ].filter((lamp) => lamp.active || lamp.off)
   if (!lamps.length) return null
   return (
@@ -40,7 +57,7 @@ function AidLamps({ store, aids }: { store: TelemetryStore; aids: Aids }) {
           key={lamp.id}
           className="aid-lamp"
           data-aid={lamp.id}
-          data-state={lamp.off ? 'off' : 'active'}
+          data-state={lamp.off ? 'off' : lamp.id === 'mode' ? 'mode' : 'active'}
           title={`${lamp.title} ${lamp.off ? 'off' : 'working'}`}
         >
           {lamp.label}
