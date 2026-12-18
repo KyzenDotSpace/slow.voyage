@@ -328,6 +328,12 @@ export const alpine: Scene = {
   },
   herds: { species: ['cow', 'cow', 'goat', 'cow', 'deer'], ceiling: 150 },
   landmarks: ['cabin', 'cairn', 'mast', 'lookout'],
+  harbours: {
+    villages: 0.55,
+    boats: 0.3,
+    walls: ['#efe8d8', '#f3eee2', '#e6d5b0', '#d9c7a3', '#c98d5a'],
+    roofs: ['#5a3a2a', '#4a3a30', '#9a4a32', '#6b6660'],
+  },
   dust: '#aca69a',
   grime: '#8d877b',
   mud: '#433e36',

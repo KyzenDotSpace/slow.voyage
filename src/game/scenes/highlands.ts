@@ -384,6 +384,12 @@ export const highlands: Scene = {
   },
   herds: { species: ['deer', 'sheep', 'deer', 'cow', 'sheep'] },
   landmarks: ['cairn', 'cabin', 'cairn', 'barn'],
+  harbours: {
+    villages: 0.4,
+    boats: 0.25,
+    walls: ['#e8e6df', '#cfcac0', '#b8b2a5', '#f0eee8'],
+    roofs: ['#3f4448', '#4b5054', '#55493f'],
+  },
   dust: '#a09a86',
   grime: '#857f70',
   mud: '#33291f',
