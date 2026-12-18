@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { actionHint, CardDeck, cardDeck } from './hud-cards'
+import { actionHint, CardDeck, cardDeck, stackCards, stackHint } from './hud-cards'
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -68,4 +68,53 @@ test('a repair card reads by input device and runs the action its owner register
   release()
   expect(deck.handles('repair')).toBe(false)
   stop()
+})
+
+test('lasting cards survive a burst of notices and newer lasting cards', () => {
+  const deck = new CardDeck()
+  for (const part of ['body', 'wheels', 'lamp', 'glass', 'engine'])
+    deck.push({ id: `damage-${part}`, title: part, action: 'repair', hold: Infinity })
+  for (let index = 0; index < cardDeck.most + 2; index++)
+    deck.push({ id: `note-${index}`, title: `Note ${index}` })
+  const ids = deck.cards.map((card) => card.id)
+  for (const part of ['body', 'wheels', 'lamp', 'glass', 'engine'])
+    expect(ids).toContain(`damage-${part}`)
+  expect(ids.filter((id) => id.startsWith('note-'))).toEqual(['note-4', 'note-3', 'note-2'])
+  deck.clear()
+})
+
+test('cards that share an action stack under the newest one with a count', () => {
+  const deck = new CardDeck()
+  deck.push({ id: 'damage-body', title: 'Heavy impact', action: 'repair', hold: Infinity })
+  deck.push({
+    id: 'damage-wheels',
+    title: 'Front right tyre burst',
+    action: 'repair',
+    hold: Infinity,
+  })
+  deck.push({ id: 'note', title: 'Bonnet camera' })
+  deck.push({ id: 'damage-engine', title: 'Engine damaged', action: 'repair', hold: Infinity })
+  const stacks = stackCards(deck.cards)
+  expect(stacks.map(({ card, more }) => [card.title, more])).toEqual([
+    ['Engine damaged', 2],
+    ['Bonnet camera', 0],
+  ])
+  expect(stackHint(2, 'Tap to repair')).toBe('+2 more \u00b7 Tap to repair')
+  expect(stackHint(0, 'Tap to repair')).toBe('Tap to repair')
+  expect(stackHint(0, '')).toBe('')
+  deck.clear()
+})
+
+test('running a stacked action clears every card in the stack', () => {
+  const deck = new CardDeck()
+  let repairs = 0
+  const release = deck.handle('repair', () => repairs++)
+  deck.push({ id: 'damage-body', title: 'Heavy impact', action: 'repair', hold: Infinity })
+  deck.push({ id: 'damage-glass', title: 'Windscreen cracked', action: 'repair', hold: Infinity })
+  deck.push({ id: 'note', title: 'Bonnet camera' })
+  expect(deck.run('damage-glass')).toBe(true)
+  expect(repairs).toBe(1)
+  expect(deck.cards.map((card) => card.id)).toEqual(['note'])
+  release()
+  deck.clear()
 })
