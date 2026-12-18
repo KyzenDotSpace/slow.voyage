@@ -85,6 +85,7 @@ import { wiperLayout } from './grime'
 import { railLook } from './guard-rail'
 import { hazardLevel } from './hazards'
 import { HoodGauge } from './hood'
+import { hudCards } from './hud-cards'
 import { beamGloom, beamHaze, headBeam, headlightCookie, Lamps, lampDemand } from './lamps'
 import { type LandmarkKind, landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
@@ -255,6 +256,7 @@ export class RoadEngine {
   onDiscover?: (kind: LandmarkKind, found: number) => void
   onQuality?: (quality: Settings['quality']) => void
   onClosure?: () => void
+  private releaseRepair = () => {}
   crash = new Crash()
   closureTold = false
   lightingAt = 0
@@ -698,6 +700,7 @@ export class RoadEngine {
     this.resize()
     window.addEventListener('resize', this.resize)
     window.addEventListener('keydown', this.keyDown)
+    this.releaseRepair = hudCards.handle('repair', () => this.reset())
     window.addEventListener('keyup', this.keyUp)
     window.addEventListener('blur', this.leave)
     document.addEventListener('visibilitychange', this.visibility)
@@ -2537,6 +2540,7 @@ export class RoadEngine {
     cancelAnimationFrame(this.frame)
     window.removeEventListener('resize', this.resize)
     window.removeEventListener('keydown', this.keyDown)
+    this.releaseRepair()
     window.removeEventListener('keyup', this.keyUp)
     window.removeEventListener('blur', this.leave)
     document.removeEventListener('visibilitychange', this.visibility)
