@@ -253,6 +253,7 @@ export class Gearbox {
   torque = 1
   shiftCut = 0
   summit = Number.POSITIVE_INFINITY
+  eagerness = 0
   private gap = 0
   private gapSpan = 0
   private gapDepth = 0
@@ -427,6 +428,25 @@ export class Gearbox {
       dt,
     )
   }
+  holdLaunch(throttle: number, share: number, dt: number) {
+    const profile = this.profile
+    this.clock += dt
+    this.shifting = this.gap = 0
+    this.gear = Math.max(1, this.gear)
+    this.lug = 0
+    const top = profile.idle + (profile.redline - profile.idle) * share
+    const target =
+      profile.idle + (top * stickShift.free.reach - profile.idle) * clamp(throttle, 0, 1)
+    this.limited = throttle > 0.2 && this.rpm >= top * stickShift.limiter
+    const ceiling = this.limited
+      ? top *
+        (1 -
+          2 * stickShift.dip * (Math.sin(this.clock * stickShift.bounce * Math.PI * 2) > 0 ? 1 : 0))
+      : top
+    this.rpm = Math.min(ceiling, damp(this.rpm, target, profile.revRate, dt))
+    this.cutting = this.limited
+    this.load = damp(this.load, throttle * (this.cutting ? 0.25 : 1), 60, dt)
+  }
   label(speed: number) {
     if (this.neutral) return 'N'
     if (this.manual) return this.gear < 0 ? 'R' : String(this.gear)
@@ -472,7 +492,9 @@ export class Gearbox {
   private selectGear(speed: number, throttle: number, slowing: boolean) {
     const profile = this.profile
     const engaged = this.engagedRpm(speed)
-    const upshiftAt = profile.cruiseShift + (profile.upshift - profile.cruiseShift) * this.demand
+    const upshiftAt =
+      profile.cruiseShift +
+      (profile.upshift - profile.cruiseShift) * Math.max(this.demand, this.eagerness)
     const tops = profile.gearTops.length
     const pull = this.multiply(speed)
     const next = this.multiply(speed, this.gear + 1)

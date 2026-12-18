@@ -360,6 +360,7 @@ export class RoadEngine {
       | 'camera'
       | 'help'
       | 'autoMode'
+      | 'driveMode'
       | 'cruiseUp'
       | 'cruiseDown'
       | 'mouse'
@@ -434,6 +435,7 @@ export class RoadEngine {
     if (event.code === 'Space') this.manualOverride('all')
     if (event.code === 'KeyF') this.onAction?.('auto')
     if (event.code === 'KeyG') this.onAction?.('autoMode')
+    if (event.code === 'KeyN') this.onAction?.('driveMode')
     if (event.code === 'KeyM') this.onAction?.('mute')
     if (event.code === 'KeyU') this.onAction?.('mouse')
     if (event.code === 'KeyZ') this.toggleNeutral()
@@ -2446,6 +2448,7 @@ export class RoadEngine {
       const air = pipeline.air
       air.sunDirection.copy(this.sun.position).sub(this.sun.target.position).normalize()
       air.sunColor.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.14)
+      air.shadow = this.sun.castShadow ? this.sun.shadow : null
       if (this.scene.fog instanceof THREE.FogExp2) {
         air.hazeColor.copy(this.scene.fog.color)
         air.scatter.fromArray(scatterFor(this.scene.fog.density))

@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import {
+  contourTone,
   Minimap,
+  mapInk,
   mapOffset,
   mapReach,
   minimapLayout,
@@ -10,7 +12,7 @@ import {
   wallLine,
 } from './minimap'
 import { roadPoint } from './road'
-import { defaults, World } from './world'
+import { defaults, shoreHeight, World } from './world'
 
 test('map offsets place points ahead of and beside the vehicle in its own frame', () => {
   const world = new World({ ...defaults })
@@ -116,4 +118,16 @@ test('the map redraws more rows a frame the more ground the car covers in one', 
     const moved = kmh / 3.6 / fps
     expect((cells / rasterRows(moved)) * moved).toBeLessThanOrEqual(refresh / 2 + moved)
   }
+})
+
+test('the map inks water teal, outlines its shore and draws contour lines on the land', () => {
+  const land: [number, number, number] = [120, 140, 90]
+  const deep = shoreHeight - 5
+  expect(contourTone(land, deep, deep, [deep, deep])).toEqual(mapInk.water)
+  expect(contourTone(land, deep, deep, [shoreHeight + 1, deep])).toEqual(mapInk.shore)
+  const step = mapInk.contour.step
+  const flat = contourTone(land, step * 3.5, step * 3.5, [step * 3.5, step * 3.5])
+  const line = contourTone(land, step * 3.5, step * 3.5, [step * 4.2, step * 3.5])
+  expect(line[0]).toBeGreaterThan(flat[0])
+  expect(flat[1]).toBeLessThan(land[1])
 })

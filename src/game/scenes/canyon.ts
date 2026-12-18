@@ -355,6 +355,7 @@ const flora: FloraGroup[] = [
     slope: 0.08,
     altitude: [-30, 40],
   },
+  { kinds: ['sage', 'sage', 'rabbitbrush', 'scrub'], count: 40, band: [4.8, 14], bias: 1.4 },
 ]
 
 const field: FieldTones = {

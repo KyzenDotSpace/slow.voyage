@@ -1,5 +1,6 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
+import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
 import { drainage, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
@@ -100,6 +101,7 @@ export interface Settings {
   antilock: boolean
   brakeDistribution: boolean
   tractionControl: boolean
+  driveMode: DriveMode
   controllerEnabled: boolean
   controllerDeadzone: number
   controllerMode: ControllerMode
@@ -138,7 +140,7 @@ export const defaults: Settings = {
   volume: 0.25,
   quality: 'ultra',
   units: 'km',
-  tachometer: false,
+  tachometer: true,
   grip: 1,
   power: 1,
   seed: 42,
@@ -149,6 +151,7 @@ export const defaults: Settings = {
   antilock: true,
   brakeDistribution: true,
   tractionControl: true,
+  driveMode: 'comfort',
   controllerEnabled: true,
   controllerDeadzone: 0.12,
   controllerMode: 'standard',
