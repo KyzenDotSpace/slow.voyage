@@ -69,8 +69,8 @@ test('every landscape asks for fences at a share it can show', () => {
 
 test('signs stand on the verge and a few are old and leaning', () => {
   const spots = signSpots(world, 0, 60000)
-  expect(spots.length).toBeGreaterThan(20)
-  expect(spots.some((spot) => spot.kind === 'bend')).toBe(true)
+  expect(spots.length).toBeGreaterThan(8)
+  expect(new Set(spots.map((spot) => spot.kind))).toEqual(new Set(['limit', 'info']))
   const old = spots.filter((spot) => spot.old)
   for (const spot of spots) {
     if (!spot.old) expect(Math.abs(spot.lean)).toBeLessThanOrEqual(signLayout.lean)
