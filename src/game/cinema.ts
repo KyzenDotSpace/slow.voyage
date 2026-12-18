@@ -168,7 +168,7 @@ export const cinemaLook = {
   bloomKnee: 0.5,
   bloomStrength: 0.5,
   bloomSkyCeiling: 32,
-  bloomSolidCeiling: 10,
+  bloomSolidCeiling: 5,
   bloomCalm: 0.25,
   occlusionRadius: 0.6,
   occlusionStrength: 0.8,

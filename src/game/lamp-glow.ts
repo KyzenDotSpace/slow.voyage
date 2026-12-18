@@ -7,7 +7,7 @@ export const lampRamp = {
 
 export type LampKind = keyof typeof lampRamp
 
-export const lampGlow = { tail: 0.5, tailNight: 1.8, brake: 14, head: 0.11, headNight: 2.4 }
+export const lampGlow = { tail: 0.5, tailNight: 1.8, brake: 8, head: 0.11, headNight: 2.4 }
 
 export function lampKind(brakes: BrakeType): LampKind {
   return brakes === 'drum' || brakes === 'disc' || brakes === 'vented' ? 'bulb' : 'led'
