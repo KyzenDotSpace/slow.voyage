@@ -111,6 +111,39 @@ function GaugeFace({ redline }: { redline: number }) {
   )
 }
 
+function SignalLamps({ store }: { store: TelemetryStore }) {
+  const signal = useTelemetry(store, (state) => state.signal)
+  const blink = useTelemetry(store, (state) => state.blink)
+  const beam = useTelemetry(store, (state) => state.beam)
+  const lit = (side: 'left' | 'right') =>
+    blink && (signal === side || signal === 'hazard') ? 'on' : 'off'
+  return (
+    <>
+      <span className="signal-lamp" data-side="left" data-state={lit('left')} aria-hidden="true" />
+      <span
+        className="signal-lamp"
+        data-side="right"
+        data-state={lit('right')}
+        aria-hidden="true"
+      />
+      {(beam === 'low' || beam === 'high') && (
+        <span
+          className="beam-lamp"
+          data-beam={beam}
+          title={beam === 'high' ? 'Main beam' : 'Dipped beam'}
+        >
+          {beam === 'high' ? 'HIGH' : 'LOW'}
+        </span>
+      )}
+      {beam === 'off' && (
+        <span className="beam-lamp" data-beam="off">
+          LIGHTS OFF
+        </span>
+      )}
+    </>
+  )
+}
+
 export function Gauge({
   store,
   units,
@@ -219,6 +252,7 @@ export function Gauge({
         </span>
       </div>
       <div className="gauge-foot">
+        {!quiet && <SignalLamps store={store} />}
         <span className="gauge-mode">{mode}</span>
         <span className="gauge-lamps">
           {!quiet && boost && <span className="gauge-boost">BOOST</span>}
