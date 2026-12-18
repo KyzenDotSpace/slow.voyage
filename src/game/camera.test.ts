@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { cameraSlope, chaseFraming, DrivingCamera } from './camera'
-import { driverEye, hoodEye } from './driver-eye'
+import { doorEye, driverEye, hoodEye } from './driver-eye'
 import { hillGrade, swellGrade } from './field'
 import { renderedGround } from './ground-fixture'
 import { landscapeIds, landscapeProfiles } from './landscapes'
@@ -391,3 +391,18 @@ test.each(vehicles)('%s bonnet camera rides ahead of the driver on the hood', (v
   const seat = driverEye(vehicle)
   expect(camera.position.distanceTo(new THREE.Vector3(seat.x, seat.y, seat.z))).toBeLessThan(1e-6)
 })
+
+test.each(vehicles)(
+  '%s door camera rides outside the body on the kerb side, ahead of the cabin',
+  (vehicle) => {
+    const halfWidth = 0.9
+    const left = doorEye(vehicle, halfWidth)
+    const right = doorEye(vehicle, halfWidth, 'bullet350', true)
+    expect(left.x).toBeGreaterThan(0)
+    expect(right.x).toBeCloseTo(-left.x, 9)
+    if (vehicle !== 'motorcycle') expect(left.x).toBeGreaterThan(halfWidth)
+    expect(left.y).toBeGreaterThan(0.3)
+    expect(left.y).toBeLessThan(2.2)
+    expect(Number.isFinite(left.z)).toBe(true)
+  },
+)

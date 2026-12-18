@@ -39,6 +39,33 @@ export function driverEye(
 
 const hood = { tilt: 0.01, roll: 1, pitch: 1 }
 
+export const doorMount = {
+  outboard: 0.14,
+  height: 0.12,
+  back: 0.7,
+  tilt: -0.035,
+  bike: { across: 0.3, height: -0.62, back: -0.62 },
+}
+
+export function doorEye(
+  vehicle: Vehicle,
+  halfWidth: number,
+  bike: BikeId = 'bullet350',
+  rightHand = false,
+): DriverEye {
+  const hoodPoint = hoodEye(vehicle, bike)
+  const kerb = rightHand ? -1 : 1
+  const riding = vehicle === 'motorcycle'
+  return {
+    x: kerb * (riding ? doorMount.bike.across : halfWidth + doorMount.outboard),
+    y: hoodPoint.y + (riding ? doorMount.bike.height : doorMount.height),
+    z: hoodPoint.z + (riding ? doorMount.bike.back : doorMount.back),
+    tilt: doorMount.tilt,
+    roll: 1,
+    pitch: 1,
+  }
+}
+
 export function hoodEye(vehicle: Vehicle, bike: BikeId = 'bullet350'): DriverEye {
   if (vehicle === 'motorcycle') {
     const rider = riderEye(bike)

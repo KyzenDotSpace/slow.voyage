@@ -31,10 +31,11 @@ const numericRanges = {
   controllerDeadzone: [0.05, 0.4],
   mouseSensitivity: [0.5, 2],
 } as const
-export const cameras = ['chase', 'bonnet', 'cockpit', 'cinematic'] as const
+export const cameras = ['chase', 'bonnet', 'door', 'cockpit', 'cinematic'] as const
 export const cameraNames = {
   chase: 'Chase',
   bonnet: 'Bonnet',
+  door: 'Door',
   cockpit: 'Cockpit',
   cinematic: 'Cinematic',
 } as const

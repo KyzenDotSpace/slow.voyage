@@ -2471,7 +2471,7 @@ export class RoadEngine {
         this.wetRoad && this.view.motion
           ? this.settings.camera === 'cockpit'
             ? 1
-            : this.settings.camera === 'bonnet'
+            : this.settings.camera === 'bonnet' || this.settings.camera === 'door'
               ? 0.7
               : 0.35
           : 0

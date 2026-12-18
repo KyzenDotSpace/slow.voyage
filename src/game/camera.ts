@@ -1,12 +1,13 @@
 import * as THREE from 'three'
-import { driverEye, hoodEye } from './driver-eye'
+import { bodyFootprint } from './car-bodies'
+import { doorEye, driverEye, hoodEye } from './driver-eye'
 import type { ControllerLook } from './gamepad'
 import { isLoftVehicle, loftVehicles } from './loft-vehicles'
 import { vehicleMetrics } from './vehicles'
 import { angleDifference, type CameraMode, clamp, damp, type World } from './world'
 
 export function seated(mode: CameraMode) {
-  return mode === 'bonnet' || mode === 'cockpit'
+  return mode === 'bonnet' || mode === 'door' || mode === 'cockpit'
 }
 
 interface CameraSubject {
@@ -29,6 +30,7 @@ export const cameraReach = { fastest: 90 }
 export const cameraSlope = { road: 0.1 }
 export const cockpitWidening = 0.35
 export const hoodView = { fov: 56 }
+export const doorView = { fov: 92 }
 export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
 export const impactShake = { pitch: 0.025, roll: 0.035 }
 export const cameraFeel = {
@@ -249,7 +251,14 @@ export class DrivingCamera {
       const eye =
         mode === 'cockpit'
           ? driverEye(vehicle, world.settings.bike, world.settings.rightHandDrive)
-          : { ...hoodEye(vehicle, world.settings.bike), ...(this.hood ?? {}) }
+          : mode === 'door'
+            ? doorEye(
+                vehicle,
+                bodyFootprint(world.settings).halfWidth,
+                world.settings.bike,
+                world.settings.rightHandDrive,
+              )
+            : { ...hoodEye(vehicle, world.settings.bike), ...(this.hood ?? {}) }
       if (this.mount) {
         this.mount.updateMatrix()
         this.rig.copy(this.mount.matrix)
@@ -372,7 +381,13 @@ export class DrivingCamera {
     }
     const framed = mode === 'chase' && !bike && !bus
     const fov =
-      (mode === 'bonnet' && !bike ? hoodView.fov : framed ? chaseFraming.fov : 68) +
+      (mode === 'door'
+        ? doorView.fov
+        : mode === 'bonnet' && !bike
+          ? hoodView.fov
+          : framed
+            ? chaseFraming.fov
+            : 68) +
       (mode === 'cinematic'
         ? 0
         : ((framed ? chaseFraming.widening : 8) *
