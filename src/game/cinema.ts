@@ -11,7 +11,9 @@ export const mirrorTrace = {
   growth: 1.24,
   thickness: 0.15,
   smear: 6,
-  streak: 0.035,
+  streak: 0.06,
+  tight: [0.15, 0.6],
+  shadowed: 0.3,
   facing: 0.25,
 } as const
 
@@ -78,12 +80,17 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
       vec2 along = aheadClip.w > 0.0 ? aheadClip.xy / aheadClip.w * 0.5 + 0.5 - hitSpot : vec2(0.0, 1.0);
       along = normalize(along + vec2(0.0, 1e-5));
       float rough = 1.0 - mirror * 0.85;
-      vec2 streak = along * ${mirrorTrace.streak.toFixed(3)} * rough * clamp(travelled * 0.12, 0.08, 1.0);
+      vec2 streak = along * ${mirrorTrace.streak.toFixed(3)} * rough * clamp(travelled * 0.12, 0.08, 1.6);
       vec3 glint = vec3(0.0);
       ${taps}
       float fade = 1.0 - smoothstep(${(mirrorTrace.steps * 0.6).toFixed(1)}, ${mirrorTrace.steps.toFixed(1)}, float(index));
       float blend = mirror * border.x * border.y * mix(0.72, 0.94, distant) * fade;
-      color = mix(color, glint / ${mirrorTrace.smear.toFixed(1)}, blend * (1.0 - smoothstep(0.5, 1.0, hitGap / thickness)));
+      glint /= ${mirrorTrace.smear.toFixed(1)};
+      float glintLevel = dot(glint, vec3(0.2126, 0.7152, 0.0722));
+      float baseLevel = dot(color, vec3(0.2126, 0.7152, 0.0722));
+      float lit = mix(${mirrorTrace.shadowed.toFixed(2)}, 1.0, smoothstep(0.0, 1.0, glintLevel / max(baseLevel, 0.001)));
+      float contact = 1.0 - smoothstep(${mirrorTrace.tight[0].toFixed(2)}, ${mirrorTrace.tight[1].toFixed(2)}, hitGap / thickness);
+      color = mix(color, glint, blend * contact * lit);
       break;
     }
   }`
