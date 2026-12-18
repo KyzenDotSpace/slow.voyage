@@ -1,5 +1,5 @@
-export const tachStart = -160
-export const tachEnd = 95
+export const tachStart = -132
+export const tachEnd = 132
 
 export interface TachScale {
   max: number
