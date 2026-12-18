@@ -183,7 +183,7 @@ export class Minimap {
     this.target = canvas
     this.context = canvas?.getContext('2d') ?? null
     if (!canvas) return
-    this.scale = Math.min(window.devicePixelRatio || 1, 2)
+    this.scale = Math.min((window.devicePixelRatio || 1) * (canvas.currentCSSZoom || 1), 2)
     canvas.width = canvas.height = Math.round(minimapLayout.size * this.scale)
   }
 
