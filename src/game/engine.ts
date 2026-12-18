@@ -141,6 +141,7 @@ import {
 
 const paintBudget = 30
 const retireDelay = 90
+const compileGrace = 1.5
 
 function texturesIn(root: THREE.Object3D, visibleOnly = false) {
   const textures = new Set<THREE.Texture>()
@@ -247,6 +248,7 @@ export class RoadEngine {
   carriedScale = 0
   retired: UltraPipeline | null = null
   retiredFrames = 0
+  compiling: Promise<unknown> | null = null
   onDiscover?: (kind: LandmarkKind, found: number) => void
   onQuality?: (quality: Settings['quality']) => void
   onClosure?: () => void
@@ -1296,6 +1298,21 @@ export class RoadEngine {
     if (governed) this.carriedScale = cinemaStepFor(this.governor.scale)
     this.setSettings({ ...this.settings, quality })
     this.onQuality?.(quality)
+    this.precompile()
+  }
+  precompile() {
+    if (this.software || this.compiling) return
+    const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
+    const previous = this.renderer.getRenderTarget()
+    this.renderer.setRenderTarget(pipeline?.scene ?? null)
+    const compiled = this.renderer.compileAsync(this.scene, this.camera)
+    this.renderer.setRenderTarget(previous)
+    const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
+    const compiling = Promise.race([compiled, patience]).catch(() => {})
+    this.compiling = compiling
+    compiling.then(() => {
+      if (this.compiling === compiling) this.compiling = null
+    })
   }
   frameBudget() {
     const { governor } = this
@@ -2293,7 +2310,7 @@ export class RoadEngine {
     if (this.started) this.minimap.update(p)
     this.car.group.updateMatrixWorld()
     this.workshop.frame(this.car)
-    this.drawScene()
+    if (!this.compiling) this.drawScene()
     this.crossfade.rendered()
     if (!this.rendered) {
       this.canvas.style.visibility = ''
