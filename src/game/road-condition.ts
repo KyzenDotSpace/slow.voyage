@@ -13,7 +13,7 @@ export const roadConditionLayout = {
   remembered: 1024,
   potholeDepth: 0.07,
   potholeEdge: 0.5,
-  puddleLevel: { rain: 0.6, storm: 0.5 },
+  puddleLevel: { rain: 0.54, storm: 0.5 },
 } as const
 
 export const conditionRowLength = roadConditionLayout.span / roadConditionLayout.rows

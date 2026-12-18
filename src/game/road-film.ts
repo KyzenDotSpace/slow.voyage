@@ -20,7 +20,7 @@ export class RoadFilm {
     this.source = rainLevel(settings)
     this.level = this.source
     this.wetness = this.level < 1 ? 1 : 0
-    this.loss = this.source === 0.5 ? 0.38 : 0.28
+    this.loss = this.source === puddleLevel('storm') ? 0.38 : 0.28
   }
   advance(settings: Climate, dt: number) {
     const next = rainLevel(settings)

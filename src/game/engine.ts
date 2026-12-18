@@ -108,6 +108,7 @@ import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
+import { wetLook } from './road-surface'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
@@ -188,6 +189,8 @@ export interface DriveState extends Telemetry {
   grime: number
 }
 const quietRoad: readonly TrafficVoice[] = []
+
+export const tailSpill = { reach: 9, tail: 1, stop: 2.6 }
 
 export class RoadEngine {
   renderer: THREE.WebGLRenderer
@@ -287,7 +290,10 @@ export class RoadEngine {
   ambient = new THREE.HemisphereLight('#dae9ec', '#9ba47c', 1.9)
   headlights: THREE.SpotLight[] = []
   spill = new THREE.SpotLight('#ffe6c2', 0, 60, 0.4, 1, 0)
-  tailGlow = [new THREE.PointLight('#ff2812', 0, 5, 2), new THREE.PointLight('#ff2812', 0, 5, 2)]
+  tailGlow = [
+    new THREE.PointLight('#ff2812', 0, tailSpill.reach, 2),
+    new THREE.PointLight('#ff2812', 0, tailSpill.reach, 2),
+  ]
   sky: ScenicSky
   frame = 0
   arrival = vehicleArrival.duration
@@ -1444,6 +1450,7 @@ export class RoadEngine {
     this.spill.position.set(0, 1.5, nose[2] + 1)
     this.spill.target.position.set(0, -1.2, nose[2] - 24)
     this.car.group.add(this.spill, this.spill.target, ...this.tailGlow)
+    this.terrain.roadSurface.glintFrom(this.tailGlow)
     const heads = this.car.headlightPositions
     const tails =
       this.car.tailLightPositions ??
@@ -1545,7 +1552,8 @@ export class RoadEngine {
       fieldTone(this.settings, 'gravel', '#a9a99b', '#b4bab8'),
     )
     this.terrain.roadMaterial.color.set(profile.wet ? '#a9b1b6' : '#cbc9c4')
-    this.terrain.roadMaterial.envMapIntensity = (profile.wet ? 0.8 : 0.2) * this.atmosphere.level
+    this.terrain.roadMaterial.envMapIntensity =
+      (profile.wet ? wetLook.envWet : 0.2) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
     this.lampLevel = lampDemand(profile, this.settings.weather)
     for (const [index, light] of this.headlights.entries())
@@ -2111,7 +2119,8 @@ export class RoadEngine {
     const beams = (this.headlights[0]?.intensity ?? 0) / (headBeam.intensity * 1.4)
     this.spill.intensity = beams * 2.4
     const stop = this.car.brakeGlow ?? (braking ? 1 : 0)
-    for (const light of this.tailGlow) light.intensity = beams * (0.36 + 1.19 * stop)
+    for (const light of this.tailGlow)
+      light.intensity = beams * (tailSpill.tail + tailSpill.stop * stop)
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
