@@ -11,7 +11,7 @@ export const grassLook = {
   rise: { low: 0.7, high: 1.5 },
   straw: 0.82,
   dry: { floor: 0.07, field: 0.85, sparse: 0.24 },
-  verge: { reach: 1.8, low: 0.5 },
+  verge: { reach: 1.8, low: 0.8 },
   slope: { steep: 0.65, level: 0.92, low: 0.6 },
   dead: { summer: '#8f7d52', autumn: '#96804f', winter: '#a39370' },
 }

@@ -8,14 +8,14 @@ import { pathSpan, WheelPaths } from './wheel-paths'
 
 export const asphaltLook = {
   albedo: 0.68,
-  contrast: 0.96,
+  contrast: 0.82,
   sectionLength: 96,
   trackOffset: 0.76,
   trackWidth: 0.34,
-  polish: 0.05,
+  polish: 0.07,
   gloss: 0.2,
   oilWidth: 0.36,
-  oil: 0.14,
+  oil: 0.2,
   crumble: 0.34,
   crackCell: 0.3,
   roughness: { top: 0.82, binder: 1 },
