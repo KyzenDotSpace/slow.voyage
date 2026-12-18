@@ -2,10 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { SettingsTab } from './components/SettingsPanel'
 import { assistanceLabels } from './game/controls'
 import { adjustCruiseSpeed } from './game/cruise'
+import { modeTuning, nextDriveMode } from './game/drive-modes'
 import { type DriveState, RoadEngine } from './game/engine'
 import { reachableSpeed } from './game/engines'
 import { savingData } from './game/garage-prefetch'
 import type { GarageJob } from './game/garage-session'
+import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { landmarkNames } from './game/landmarks'
 import { Odometer } from './game/odometer'
@@ -55,6 +57,7 @@ const initial: DriveState = {
   antilock: false,
   traction: false,
   stability: false,
+  launch: 'idle',
   assistance: 'off',
   paused: false,
   fps: 60,
@@ -68,6 +71,8 @@ const initial: DriveState = {
   garage: { phase: 'idle', job: null, progress: 0, step: '', done: '', settling: false },
   grime: 0,
 }
+const noteCard = 'note'
+
 export function useDrive() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const engine = useRef<RoadEngine | null>(null)
@@ -87,12 +92,8 @@ export function useDrive() {
   const [offline, setOffline] = useState(false)
   const [online, setOnline] = useState(true)
   const [error, setError] = useState('')
-  const [toast, setToast] = useState('')
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const announce = useCallback((message: string, duration = 2800) => {
-    setToast(message)
-    if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(''), duration)
+    hudCards.push({ id: noteCard, title: message, hold: duration })
   }, [])
   const settingsRef = useRef(settings)
   const applySettings = (changes: Partial<Settings>) => {
@@ -148,7 +149,7 @@ export function useDrive() {
       )
     const mode = engine.current.assistance
     if (mode === 'off') announce('Manual driving')
-    else setToast('')
+    else hudCards.dismiss(noteCard)
   }
   const cycleAssistance = () => {
     const modes = ['full', 'steer', 'speed'] as const
@@ -156,6 +157,14 @@ export function useDrive() {
       modes[(modes.indexOf(settingsRef.current.autodriveMode) + 1) % modes.length] ?? 'full'
     update('autodriveMode', next)
     announce(`${assistanceLabels[next]} selected.`)
+  }
+  const cycleDriveMode = () => {
+    const next = nextDriveMode(settingsRef.current.driveMode)
+    update('driveMode', next)
+    const aids = modeTuning[next]
+    announce(
+      `${aids.label} mode${aids.stability ? '' : ', traction and stability control off'}${aids.launch ? '. Hold brake and throttle for launch control' : ''}`,
+    )
   }
   const adjustCruise = (direction: number) => {
     const factor = settingsRef.current.units === 'km' ? 3.6 : 2.23694
@@ -240,6 +249,7 @@ export function useDrive() {
     toggleAuto,
     cycleCamera,
     cycleAssistance,
+    cycleDriveMode,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -257,6 +267,7 @@ export function useDrive() {
     toggleAuto,
     cycleCamera,
     cycleAssistance,
+    cycleDriveMode,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -296,7 +307,10 @@ export function useDrive() {
     try {
       const instance = new RoadEngine(canvas.current, settingsRef.current)
       engine.current = instance
-      if (import.meta.env.DEV) Reflect.set(window, 'voyage', instance)
+      if (import.meta.env.DEV) {
+        Reflect.set(window, 'voyage', instance)
+        Reflect.set(window, 'voyageCards', hudCards)
+      }
       if (startingDistance.current !== null) instance.travelTo(startingDistance.current)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
@@ -327,6 +341,7 @@ export function useDrive() {
         if (action === 'pause') handlers.current.pause()
         if (action === 'auto') handlers.current.toggleAuto()
         if (action === 'autoMode') handlers.current.cycleAssistance()
+        if (action === 'driveMode') handlers.current.cycleDriveMode()
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()
@@ -359,7 +374,7 @@ export function useDrive() {
       engine.current = null
       window.removeEventListener('online', connection)
       window.removeEventListener('offline', connection)
-      if (toastTimer.current) clearTimeout(toastTimer.current)
+      hudCards.clear()
     }
   }, [announce, telemetry.set])
   useEffect(() => {
@@ -432,7 +447,6 @@ export function useDrive() {
     online,
     error,
     setError,
-    toast,
     announce,
     update,
     apply: applySettings,

@@ -115,7 +115,14 @@ export const alpine: Scene = {
   snowLine: 155,
   treeLine: 205,
   woodland: { threshold: -0.26, evergreen: 0.82, start: 60 },
-  roadside: { trees: 30, shrubs: 48, conifers: 0.5, narrow: 0.3, stature: 1.5 },
+  roadside: {
+    trees: 30,
+    shrubs: 48,
+    conifers: 0.5,
+    narrow: 0.3,
+    stature: 1.5,
+    thicket: 0.3,
+  },
   grass: 10000,
   ground: { base: '#5f8a3c', light: '#93b656' },
   field: meadow,
@@ -160,6 +167,7 @@ export const alpine: Scene = {
     church,
   },
   rocks: { count: 7, large: 'erratic', small: ['block', 'ledge'] },
+  cutting: ['erratic', 'erratic', 'crag', 'block'],
   flora: [
     {
       kinds: ['alpenroseGreen', 'alpenroseGreen', 'smallBush', 'stump'],
@@ -273,6 +281,13 @@ export const alpine: Scene = {
       slope: 0.6,
       altitude: [116, 400],
       far: { share: 0.05, levels: 2 },
+    },
+    {
+      kinds: ['alpenroseGreen', 'alpenroseGreen', 'smallBush'],
+      count: 40,
+      band: [4.6, 16],
+      bias: 1.5,
+      slope: 0.6,
     },
   ],
   trees: {

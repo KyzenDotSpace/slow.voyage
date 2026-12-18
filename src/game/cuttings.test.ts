@@ -1,0 +1,42 @@
+import { expect, test } from 'bun:test'
+import { planCuttings } from './cuttings'
+import { landscapeIds, landscapeProfiles } from './landscapes'
+import { roadCoordinates } from './road'
+import { defaults, random, World } from './world'
+
+test.each(landscapeIds)('%s builds its cuttings only from rocks it defines', (landscape) => {
+  const scene = landscapeProfiles[landscape]
+  for (const kind of scene.cutting ?? []) expect(scene.kinds[kind]?.rock).toBe(true)
+})
+
+function stretch(landscape: (typeof landscapeIds)[number], from: number, to: number) {
+  const world = new World({ ...defaults, landscape })
+  const rocks = []
+  for (let start = from; start < to; start += 120)
+    rocks.push(...planCuttings(world, start, 120, random(start)))
+  return { world, rocks }
+}
+
+test('alpine road cuttings face the road with rock on the uphill side only', () => {
+  const { world, rocks } = stretch('alpine', 0, 4800)
+  expect(rocks.length).toBeGreaterThan(60)
+  for (const rock of rocks) {
+    const { distance, road } = roadCoordinates(world, rock.x, rock.s)
+    expect(Math.abs(distance) - rock.radius).toBeGreaterThan(world.roadway.halfWidth + 0.6)
+    expect(world.height(rock.x, rock.s)).toBeGreaterThan(road.y)
+  }
+})
+
+test('cuttings stay put for a seed and leave the road open when rocks are switched off', () => {
+  const first = stretch('highlands', 0, 2400).rocks
+  expect(stretch('highlands', 0, 2400).rocks).toEqual(first)
+  const world = new World({ ...defaults, landscape: 'highlands', rocks: false })
+  expect(planCuttings(world, 0, 2400, random(3))).toEqual([])
+})
+
+test.each(['alpine', 'forest', 'jungle', 'highlands', 'fjord'] as const)(
+  '%s cuts rock where its road climbs through hills',
+  (landscape) => {
+    expect(stretch(landscape, 0, 6000).rocks.length).toBeGreaterThan(100)
+  },
+)

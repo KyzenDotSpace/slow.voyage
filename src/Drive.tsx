@@ -28,12 +28,14 @@ import { useEffect, useRef } from 'react'
 import { Gauge, MouseBar, PlaceCard, RoadFinder, Trip, TurnBack } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
+import { HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { Modal } from './components/Modal'
 import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
 import { assistanceLabels } from './game/controls'
+import { modeTuning } from './game/drive-modes'
 import { fitCar } from './game/engines'
 import { freshSeed } from './game/settings'
 import { vehicleNames } from './game/vehicles'
@@ -79,7 +81,6 @@ export function Drive() {
     offline,
     error,
     setError,
-    toast,
     announce,
     update,
     apply,
@@ -101,7 +102,8 @@ export function Drive() {
   const garaged = state.garage.phase !== 'idle'
   const named = (mode: typeof state.assistance) =>
     mode === 'full' && settings.laneCruise ? 'Lane cruise' : assistanceLabels[mode]
-  const modeLabel = named(state.assistance)
+  const modeLabel =
+    state.assistance === 'off' ? modeTuning[settings.driveMode].label : named(state.assistance)
   const autoLabel = named(state.assistance === 'off' ? settings.autodriveMode : state.assistance)
   const VehicleIcon = vehicleIcons[settings.vehicle]
   const root = useRef<HTMLElement>(null)
@@ -484,9 +486,7 @@ export function Drive() {
           </section>
         </Modal>
       )}
-      <div className={`toast ${toast ? 'visible' : ''}`} role="status">
-        {toast}
-      </div>
+      <HudCards />
     </main>
   )
 }

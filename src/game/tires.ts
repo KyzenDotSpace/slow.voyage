@@ -202,6 +202,7 @@ export function solveTires(
   residualGrip = 1,
   antilockPhase?: number,
   rearSlide = 1,
+  tractionHold: number | null = settings.tractionControl ? traction.hold : null,
 ): TireResult {
   const inverseMass = 1 / metrics.mass
   const inverseInertia = 1 / yawInertia(metrics)
@@ -364,12 +365,12 @@ export function solveTires(
       Math.sign(requested) === Math.sign(driveImpulse) &&
       Math.abs(requested) > (wheel.spinning ? limit * breakaway.spinGrip : limit)
     const held =
-      overpowered && settings.tractionControl
-        ? limit * (1 - (1 - traction.hold) * clamp(Math.abs(pose.speed) / traction.crawl, 0, 1))
+      overpowered && tractionHold !== null
+        ? limit * (1 - (1 - tractionHold) * clamp(Math.abs(pose.speed) / traction.crawl, 0, 1))
         : limit
     const sliding = rearSlide < 1 && !wheel.front
-    wheel.spinning = overpowered && (!settings.tractionControl || sliding)
-    if (overpowered && settings.tractionControl && !sliding) tractionActive = true
+    wheel.spinning = overpowered && (tractionHold === null || sliding)
+    if (overpowered && tractionHold !== null && !sliding) tractionActive = true
     if (wheel.spinning) {
       wheel.longitudinalImpulse = Math.sign(driveImpulse) * limit * breakaway.spinGrip
       wheel.spin = Math.sign(driveImpulse) * breakaway.spinSurface
