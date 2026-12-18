@@ -70,7 +70,7 @@ export const forest: Scene = {
   snowLine: null,
   treeLine: null,
   woodland: { threshold: -0.58, evergreen: 0.78, start: 12 },
-  roadside: { trees: 52, shrubs: 400, conifers: 0.7, narrow: 0.12 },
+  roadside: { trees: 52, shrubs: 400, conifers: 0.7, narrow: 0.12, stature: 2.1 },
   grass: 2400,
   ground: { base: '#4b4a2e', light: '#61793a' },
   field,

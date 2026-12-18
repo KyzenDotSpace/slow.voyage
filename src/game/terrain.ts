@@ -806,6 +806,7 @@ export class Terrain {
     }
     yield
     const conifers = Math.round(treeCount * profile.roadside.conifers)
+    const stature = profile.roadside.stature ?? 1
     const narrow = Math.round(treeCount * profile.roadside.narrow)
     const broadleaf = treeCount - conifers - narrow
     const vegetationCounts = [
@@ -845,7 +846,9 @@ export class Terrain {
         if (garageClearing(this.world, x, s) || farmClearing(this.world, x, s)) continue
         const elevation = roadsidePlantHeight(this.world, x, s)
         if (elevation === null) continue
-        const h = shrub ? 2 + rng() * 4 : variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4
+        const h =
+          (shrub ? 2 + rng() * 4 : variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4) *
+          (shrub ? 1 : stature)
         matrix.position.set(x, groundSurface.sample(x, s) - plantRootRecess, start - s)
         const yaw = rng() * Math.PI
         const width =

@@ -384,7 +384,7 @@ export const fjord: Scene = {
   snowLine: 90,
   treeLine: 110,
   woodland: { threshold: 0.02, evergreen: 0.42, start: 40 },
-  roadside: { trees: 13, shrubs: 120, conifers: 0.32, narrow: 0.3 },
+  roadside: { trees: 13, shrubs: 120, conifers: 0.32, narrow: 0.3, stature: 1.4 },
   grass: 5600,
   ground: { base: '#4d6a3b', light: '#7c8f52' },
   field,

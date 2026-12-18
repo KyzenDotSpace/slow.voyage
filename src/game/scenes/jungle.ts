@@ -42,7 +42,7 @@ export const jungle: Scene = {
   snowLine: null,
   treeLine: null,
   woodland: { threshold: -0.6, evergreen: 0.04, start: 16 },
-  roadside: { trees: 56, shrubs: 400, conifers: 0, narrow: 0.3 },
+  roadside: { trees: 56, shrubs: 400, conifers: 0, narrow: 0.3, stature: 1.35 },
   grass: 14000,
   ground: { base: '#4c7a33', light: '#7aa646' },
   field: {

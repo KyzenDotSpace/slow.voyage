@@ -336,3 +336,15 @@ test('hedgerows grow as continuous walls with only occasional gaps and standard 
     shrubs.length * 0.8,
   )
 })
+
+test('forest trees by the road stand as tall as a real spruce stand', () => {
+  const world = new World({ ...defaults, landscape: 'forest' })
+  const heights = Array.from({ length: 8 }, (_, tile) => section(world, tile))
+    .flat()
+    .filter((tree) => Math.abs(tree.x - world.road(tree.s).x) < 60)
+    .map((tree) => tree.height)
+    .sort((a, b) => a - b)
+  expect(heights.length).toBeGreaterThan(100)
+  expect(heights[Math.floor(heights.length / 2)]).toBeGreaterThan(15)
+  expect(heights[Math.floor(heights.length * 0.9)]).toBeLessThan(40)
+})
