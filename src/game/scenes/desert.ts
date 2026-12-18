@@ -445,6 +445,7 @@ export const desert: Scene = {
       slope: 0.3,
       seasons: ['summer'],
     },
+    { kinds: ['tussock', 'tussock', 'scrub'], count: 36, band: [5, 14], bias: 1.4, slope: 0.5 },
   ],
   trees: {
     broadleaf: { leafed: camelthornUrl, bare: dryCamelthornUrl },
