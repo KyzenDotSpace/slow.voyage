@@ -403,6 +403,7 @@ export const desert: Scene = {
     deadvlei,
   },
   rocks: { count: 6, large: 'dolerite', small: ['cobble', 'flagstone'] },
+  cutting: ['dolerite', 'dolerite', 'flagstone'],
   flora: [
     {
       kinds: ['quiver', 'kokerboom', 'scrub', 'scrub', 'scrub', 'hoodia', 'snag', 'welwitschia'],
@@ -445,6 +446,7 @@ export const desert: Scene = {
       slope: 0.3,
       seasons: ['summer'],
     },
+    { kinds: ['tussock', 'tussock', 'scrub'], count: 36, band: [5, 14], bias: 1.4, slope: 0.5 },
   ],
   trees: {
     broadleaf: { leafed: camelthornUrl, bare: dryCamelthornUrl },

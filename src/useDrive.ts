@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { SettingsTab } from './components/SettingsPanel'
 import { assistanceLabels } from './game/controls'
 import { adjustCruiseSpeed } from './game/cruise'
+import { modeTuning, nextDriveMode } from './game/drive-modes'
 import { type DriveState, RoadEngine } from './game/engine'
 import { reachableSpeed } from './game/engines'
 import { savingData } from './game/garage-prefetch'
@@ -56,6 +57,7 @@ const initial: DriveState = {
   antilock: false,
   traction: false,
   stability: false,
+  launch: 'idle',
   assistance: 'off',
   paused: false,
   fps: 60,
@@ -156,6 +158,14 @@ export function useDrive() {
     update('autodriveMode', next)
     announce(`${assistanceLabels[next]} selected.`)
   }
+  const cycleDriveMode = () => {
+    const next = nextDriveMode(settingsRef.current.driveMode)
+    update('driveMode', next)
+    const aids = modeTuning[next]
+    announce(
+      `${aids.label} mode${aids.stability ? '' : ', traction and stability control off'}${aids.launch ? '. Hold brake and throttle for launch control' : ''}`,
+    )
+  }
   const adjustCruise = (direction: number) => {
     const factor = settingsRef.current.units === 'km' ? 3.6 : 2.23694
     const speed = adjustCruiseSpeed(
@@ -239,6 +249,7 @@ export function useDrive() {
     toggleAuto,
     cycleCamera,
     cycleAssistance,
+    cycleDriveMode,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -256,6 +267,7 @@ export function useDrive() {
     toggleAuto,
     cycleCamera,
     cycleAssistance,
+    cycleDriveMode,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -329,6 +341,7 @@ export function useDrive() {
         if (action === 'pause') handlers.current.pause()
         if (action === 'auto') handlers.current.toggleAuto()
         if (action === 'autoMode') handlers.current.cycleAssistance()
+        if (action === 'driveMode') handlers.current.cycleDriveMode()
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()

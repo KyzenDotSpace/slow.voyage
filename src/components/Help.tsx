@@ -20,6 +20,8 @@ export function Help({ onClose }: { onClose: () => void }) {
             ['Space', 'Handbrake'],
             ['F', 'Toggle autodrive'],
             ['G', 'Choose assistance mode'],
+            ['N', 'Drive mode: Comfort, Sport or Track'],
+            ['S + W at a stop', 'Launch control in Sport or Track: release the brake to go'],
             ['+ / -', 'Adjust cruise speed'],
             ['C', 'Change camera'],
             ['X', 'Look behind'],

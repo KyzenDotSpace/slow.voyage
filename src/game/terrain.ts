@@ -6,6 +6,7 @@ import { type Boulder, Boulders, boulderMaterial, planBoulders, planFlora } from
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
+import { planCuttings } from './cuttings'
 import { farmClearing } from './farmsteads'
 import { type Clutter, roadsideClutter } from './fences'
 import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
@@ -50,6 +51,7 @@ import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
+import { signAtlas, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface } from './road-surface'
 import {
   chevrons,
@@ -64,6 +66,7 @@ import { receiveUnbiasedShadows } from './shadow-receiver'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
+import { vergeThicket } from './thicket'
 import { poleSolid, utilityLine, wireMaterial } from './utility'
 import {
   cragFootprint,
@@ -241,6 +244,8 @@ export class Terrain {
   shadeMaterial: THREE.MeshBasicMaterial | null = null
   shadeDisc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
   chevronMaterial: THREE.MeshStandardMaterial
+  signMaterial: THREE.MeshStandardMaterial
+  signBackMaterial: THREE.MeshStandardMaterial
   foliage: Foliage
   bladeMaterial: THREE.MeshStandardMaterial
   private fullBlade = grassGeometry()
@@ -294,6 +299,18 @@ export class Terrain {
       map: chevronTexture(),
       side: THREE.DoubleSide,
       roughness: 0.6,
+    })
+    this.signMaterial = new THREE.MeshStandardMaterial({
+      map: signAtlas(),
+      alphaTest: 0.5,
+      roughness: 0.7,
+    })
+    this.signBackMaterial = new THREE.MeshStandardMaterial({
+      color: '#8b8f92',
+      alphaMap: signSilhouette(),
+      alphaTest: 0.5,
+      metalness: 0.4,
+      roughness: 0.55,
     })
     this.grassMaterial = new MeadowMaterial(this.groundTexture, world.settings, software)
     this.railMaterial = guardRailMaterial(this.grassMaterial.fieldUniforms.fieldNoiseMap)
@@ -426,6 +443,8 @@ export class Terrain {
       this.fallMaterial,
       this.palmMaterial,
       this.chevronMaterial,
+      this.signMaterial,
+      this.signBackMaterial,
       this.bladeMaterial,
     ]
     for (const material of this.materials) receiveUnbiasedShadows(material)
@@ -477,6 +496,8 @@ export class Terrain {
       this.wireMaterial,
       this.reflectorMaterial,
       this.chevronMaterial,
+      this.signMaterial,
+      this.signBackMaterial,
       this.glowMaterial,
     ].map((material) => ({ material }))
     return [
@@ -605,8 +626,9 @@ export class Terrain {
     const trunks: Trunk[] = []
     const posts = delineators(this.world, start, groundLayout.tileLength)
     const signs = chevrons(this.world, start, groundLayout.tileLength)
-    const frame = [...posts.posts, ...signs.posts]
-    trunks.push(...signs.feet)
+    const boards = signBoards(this.world, start, groundLayout.tileLength)
+    const frame = [...posts.posts, ...signs.posts, ...boards.posts]
+    trunks.push(...signs.feet, ...boards.feet)
     const line = utilityLine(this.world, start, groundLayout.tileLength)
     for (const pole of line.poles) trunks.push(poleSolid(pole))
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
@@ -669,6 +691,8 @@ export class Terrain {
         })
     this.softs.set(id, softs)
     this.addBatch(group, signs.panels, this.chevronMaterial)
+    this.addBatch(group, boards.faces, this.signMaterial)
+    this.addBatch(group, boards.backs, this.signBackMaterial)
     for (const fall of falls) {
       if (fall.s < start || fall.s >= start + groundLayout.tileLength) continue
       const water = this.addMesh(
@@ -692,12 +716,20 @@ export class Terrain {
       trunks.push(landmarkSolid(landmark))
     }
     if (this.boulders && !this.boulders.failed) {
-      const scattered = planBoulders(
-        this.world,
-        start,
-        groundLayout.tileLength,
-        random(Math.imul(id, 613) + settings.seed * 211 + 5),
-      ).filter(
+      const scattered = [
+        ...planBoulders(
+          this.world,
+          start,
+          groundLayout.tileLength,
+          random(Math.imul(id, 613) + settings.seed * 211 + 5),
+        ),
+        ...planCuttings(
+          this.world,
+          start,
+          groundLayout.tileLength,
+          random(Math.imul(id, 743) + settings.seed * 307 + 13),
+        ),
+      ].filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
           !garageClearing(this.world, boulder.x, boulder.s) &&
@@ -809,6 +841,16 @@ export class Terrain {
     const stature = profile.roadside.stature ?? 1
     const narrow = Math.round(treeCount * profile.roadside.narrow)
     const broadleaf = treeCount - conifers - narrow
+    const thicket = vergeThicket(
+      this.world,
+      start,
+      groundLayout.tileLength,
+      profile.roadside.thicket ?? 0,
+      low ? 0.5 : 1,
+    ).filter(
+      (shrub) =>
+        !waterfallClearing(falls, shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
+    )
     const vegetationCounts = [
       Math.ceil(broadleaf / 2),
       Math.floor(broadleaf / 2),
@@ -827,8 +869,9 @@ export class Terrain {
       if (!geometry) continue
       const shrub = variant >= 2 && variant < 4
       const count = vegetationCounts[variant] ?? 0
-      if (!count) continue
-      const trees = instances(geometry, this.foliage.treeMaterial, count)
+      const hedge = shrub ? thicket.filter((plant) => plant.variant === variant) : []
+      if (!count && !hedge.length) continue
+      const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
       let placed = 0
       for (let i = 0; i < count; i++) {
         const cluster = clusters[Math.floor(rng() * clusters.length)]
@@ -841,7 +884,7 @@ export class Terrain {
         const d = clustered
           ? cluster.d + (rng() - 0.5) * 35
           : (rng() > 0.5 ? 1 : -1) * (8 + rng() ** 1.6 * 350)
-        if (Math.abs(d) < (shrub ? 7 : 12) + widening) continue
+        if (Math.abs(d) < (shrub ? 7 : (profile.roadside.reach ?? 12)) + widening) continue
         const x = this.world.road(s).x + d
         if (garageClearing(this.world, x, s) || farmClearing(this.world, x, s)) continue
         const elevation = roadsidePlantHeight(this.world, x, s)
@@ -876,6 +919,20 @@ export class Terrain {
         rng()
         plantTint(color, tone, x, s)
         if (variant === evergreenTile) color.multiply(relief)
+        trees.setColorAt(placed++, color)
+      }
+      for (const plant of hedge) {
+        const ground = groundSurface.sample(plant.x, plant.s) - plantRootRecess
+        matrix.position.set(plant.x, ground, start - plant.s)
+        softs.push(
+          bush(trees, placed, plant.x, plant.s, plant.width, ground + plant.height * bushBody),
+        )
+        shades.push(plant.x, plant.s, plant.width)
+        trees.setMatrixAt(
+          placed,
+          plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
+        )
+        plantTint(color, plant.shade, plant.x, plant.s)
         trees.setColorAt(placed++, color)
       }
       trees.count = placed
