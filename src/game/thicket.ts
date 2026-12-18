@@ -3,6 +3,7 @@ import { latticeValue, smoothStep } from './field'
 import { garageClearing } from './garages'
 import { parkedLayout, parkedStretch } from './parked'
 import { roadCoordinates, roadPoint } from './road'
+import { roadSigns } from './road-signs'
 import { chevronSpots } from './roadside'
 import { utilityPoles } from './utility'
 import { besideSheer } from './woodland'
@@ -76,6 +77,7 @@ export function thicketKeepouts(world: World, from: number, to: number) {
   }
   for (const spot of chevronSpots(world, from, length)) sign(spot.x, spot.s)
   for (const spot of signSpots(world, from, length)) sign(spot.x, spot.s)
+  for (const board of roadSigns(world, from, length)) sign(board.x, board.s)
   for (const pole of utilityPoles(world, from, length))
     keepouts.push({ x: pole.x, s: pole.s, radius: thicketLayout.pole })
   const { stretch } = parkedLayout

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { fenceStretch } from './fences'
 import { landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
+import { roadSigns } from './road-signs'
 import { thicketKeepouts, thicketLayout, vergeThicket } from './thicket'
 import { defaults, World } from './world'
 
@@ -79,6 +80,23 @@ test('no shrub stands on a fence line or hides a fence, sign, chevron, pole or p
         expect(plant.height).toBeLessThanOrEqual(thicketLayout.underFence)
     }
     if (landscape !== 'jungle') expect(fenced).toBeGreaterThan(10)
+  }
+})
+
+test('curve warning signs keep a clear post and sightline through the thicket', () => {
+  const world = new World({ ...defaults, landscape: 'forest' })
+  const boards = roadSigns(world, 0, 6000)
+  expect(boards.length).toBeGreaterThan(3)
+  const plants = vergeThicket(world, 0, 6000, coverage)
+  for (const board of boards) {
+    const sight = Math.abs(roadCoordinates(world, board.x, board.s).distance)
+    const along = roadCoordinates(world, board.x, board.s).s
+    for (const plant of plants) {
+      expect(Math.hypot(plant.x - board.x, plant.s - board.s)).toBeGreaterThan(plant.width / 2)
+      const place = roadCoordinates(world, plant.x, plant.s)
+      if (plant.height > thicketLayout.below && Math.abs(place.s - along) < thicketLayout.sightline)
+        expect(Math.abs(place.distance) - plant.width / 2).toBeGreaterThan(sight)
+    }
   }
 })
 
