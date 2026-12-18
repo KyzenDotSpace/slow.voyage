@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { cameraSlope, chaseFraming, DrivingCamera } from './camera'
+import { cameraSlope, cameraSwing, chaseFraming, DrivingCamera } from './camera'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
 import { hillGrade, swellGrade } from './field'
 import { renderedGround } from './ground-fixture'
@@ -406,3 +406,17 @@ test.each(vehicles)(
     expect(Number.isFinite(left.z)).toBe(true)
   },
 )
+
+test('the chase camera swings toward the line of travel while the car slides', () => {
+  const settle = (lateralSpeed: number) => {
+    const { view, subject, world } = fixture()
+    const sliding = { ...subject, speed: 15, lateralSpeed }
+    for (let i = 0; i < 240; i++) view.update(sliding, world, 'chase', 1 / 60)
+    const camera = view.camera.position
+    return Math.atan2(camera.x - subject.x, camera.z + subject.s) - subject.yaw
+  }
+  const straight = settle(0)
+  const slide = Math.atan2(6, 15)
+  expect(settle(6) - straight).toBeCloseTo(-slide * cameraSwing.share, 1)
+  expect(settle(-6) - straight).toBeCloseTo(slide * cameraSwing.share, 1)
+})

@@ -16,6 +16,7 @@ import {
   wadingDrag,
 } from './collision'
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
+import { Drift, drift as driftLimits, frontAlignment } from './drift'
 import { forwardDriveForce, reverseDriveForce } from './drive'
 import {
   boostPull,
@@ -99,6 +100,7 @@ export class CarPhysics {
   speed = 0
   steeringControl = new Steering()
   hold = new HeadingHold()
+  drift = new Drift()
   trim = 0
   yawRate = 0
   lateralSpeed = 0
@@ -184,6 +186,7 @@ export class CarPhysics {
     this.speed = this.yawRate = this.lateralSpeed = this.verticalSpeed = 0
     this.steeringControl.reset()
     this.hold.reset()
+    this.drift.reset()
     this.trim = 0
     this.tireSteeringLimit = Number.POSITIVE_INFINITY
     this.scrape =
@@ -383,6 +386,27 @@ export class CarPhysics {
       (vehicle.wheelbase * this.drivingGrip(!this.offroad, this.sand) * 9.81) / Math.max(v * v, 1),
     )
     this.tireSteeringLimit = Math.atan(Math.tan(gripSteering) * gripSteeringShare)
+    const frontAxle = this.suspension.wheels.find((wheel) => wheel.front)?.localS ?? 0
+    const sliding = this.drift.update(
+      this,
+      handbrake,
+      this.suspension.wheels.some((wheel) => !wheel.front && wheel.spinning),
+      settings.vehicle !== 'motorcycle' &&
+        this.suspension.wheels.some((wheel) => !wheel.front && wheel.contact),
+      dt,
+    )
+    const alignment = sliding
+      ? clamp(
+          frontAlignment(this, frontAxle) * driftLimits.alignShare,
+          -driftLimits.steeringCeiling,
+          driftLimits.steeringCeiling,
+        )
+      : 0
+    if (sliding)
+      this.tireSteeringLimit = Math.max(
+        this.tireSteeringLimit,
+        Math.min(vehicle.maxSteering, Math.abs(alignment) + driftLimits.reach),
+      )
     const balance =
       settings.vehicle === 'motorcycle' &&
       input.steeringSource === 'digital' &&
@@ -399,20 +423,28 @@ export class CarPhysics {
       input.steeringSource,
       this.speed,
       settings.vehicle,
-      balance < 1 ? Math.atan(Math.tan(gripSteering) * balance) : gripSteering,
+      sliding
+        ? Math.max(gripSteering, driftLimits.reach)
+        : balance < 1
+          ? Math.atan(Math.tan(gripSteering) * balance)
+          : gripSteering,
       settings.steeringAssist,
     )
-    this.trim = this.hold.trim(
+    const selfAligning =
+      sliding && input.steeringSource !== 'analog' && input.steeringSource !== 'automatic'
+    const held = this.hold.trim(
       this,
       this.steeringControl.angle,
       handsOff(input.steer, input.steeringSource) &&
         !handbrake &&
+        !sliding &&
         this.suspension.wheels.some((wheel) => wheel.front && wheel.contact) &&
         !this.suspension.wheels.some((wheel) => wheel.skidding || wheel.spinning),
       vehicle.wheelbase,
       gripSteering,
       this.offroad || this.speed < 0 ? null : this.world.road(this.s).yaw,
     )
+    this.trim = selfAligning ? alignment : held
     this.suspension.updateSteering(this.steering)
     const acceleration = solveTires(
       dt,
@@ -427,6 +459,7 @@ export class CarPhysics {
       vehicle,
       this.world.film.gripFactor(settings.weather),
       this.antilockPhase,
+      this.drift.rearGrip(input.throttle),
     )
     this.antilockLinger = acceleration.antilock
       ? antilock.linger
@@ -442,7 +475,9 @@ export class CarPhysics {
           this.suspension.wheels.length) *
         9.81
       : 0
-    if (!handbrake && !skidding) {
+    if (sliding)
+      this.stability = this.drift.balance(this, input.steer, input.throttle, handbrake, dt)
+    else if (!handbrake && !skidding) {
       this.stability = stabilize(this, traction, vehicle.wheelbase, dt, {
         braking: brake > 0,
         assist:
@@ -458,7 +493,7 @@ export class CarPhysics {
     this.antilockLamp = acceleration.antilock ? aidLamps.hold : Math.max(0, this.antilockLamp - dt)
     this.tractionLamp = acceleration.traction ? aidLamps.hold : Math.max(0, this.tractionLamp - dt)
     this.stabilityLamp =
-      this.stability > aidLamps.stability * dt
+      !sliding && this.stability > aidLamps.stability * dt
         ? aidLamps.hold
         : Math.max(0, this.stabilityLamp - dt)
     this.x += (-Math.sin(this.yaw) * this.speed + Math.cos(this.yaw) * this.lateralSpeed) * dt
@@ -608,7 +643,7 @@ export class CarPhysics {
       this.suspension.wheels.reduce((sum, wheel) => sum + wheel.slip, 0) /
       this.suspension.wheels.length
     this.gearbox.update(
-      this.speed,
+      this.drift.active ? Math.hypot(this.speed, this.lateralSpeed) : this.speed,
       !neutral && (this.speed < -0.1 || backing) ? input.brake : input.throttle,
       dt,
       manual,
