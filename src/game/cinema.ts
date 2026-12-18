@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { gradeChunk, gradeLut } from './grade'
 import { fringeChunk, lensChunk, lensLook, sunOnScreen } from './lens'
+import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
 export const mirrorTrace = {
@@ -421,6 +422,7 @@ uniform float lensRain;
 uniform float lensTime;
 varying vec2 vUv;
 ${airChunk}
+${shaftChunk}
 ${exposureChunk}
 ${gradeChunk}
 ${fringeChunk}
@@ -483,6 +485,7 @@ void main() {
     vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
     color = airLight(color, view.xyz / view.w, solid * haze);
   }
+  color += shaftLight(sight);
   color += texture2D(glow, sight).rgb * glowStrength;
   color += sunFlare(source, sight) * haze;
   color *= (1.0 + drops.z * 0.06) * mix(1.0, exposureScale(), haze);
@@ -541,9 +544,11 @@ void main() {
       viewUp: { value: new THREE.Vector3(0, 1, 0) },
       lensRain: { value: 0 },
       lensTime: { value: 0 },
+      ...shaftUniforms(),
     },
     true,
   )
+  private shafts = new LightShafts()
   private quad = new FullScreenQuad(this.bright)
 
   constructor(private renderer: THREE.WebGLRenderer) {}
@@ -558,8 +563,10 @@ void main() {
     this.scene.setSize(width, height)
     if (this.bare) {
       for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.setSize(1, 1)
+      this.shafts.rest()
       return
     }
+    this.shafts.resize(width, height)
     let w = width
     let h = height
     for (const [index, target] of this.bloom.entries()) {
@@ -575,6 +582,7 @@ void main() {
   rest() {
     this.scene.setSize(1, 1)
     for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.setSize(1, 1)
+    this.shafts.rest()
   }
 
   private draw(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
@@ -616,7 +624,7 @@ void main() {
     renderer.info.autoReset = false
     try {
       if (this.bare) {
-        this.compose(camera, this.dark, this.clear)
+        this.compose(camera, this.dark, this.clear, this.dark)
         return
       }
       const [first, ...lower] = this.bloom
@@ -653,16 +661,31 @@ void main() {
       this.bind(this.soften, 'source', smooth.texture)
       this.soften.uniforms.step?.value.set(0, 1 / rough.height)
       this.draw(this.soften, rough)
-      this.compose(camera, glow.texture, rough.texture)
+      const shafts = this.shafts.render(
+        renderer,
+        this.scene.depthTexture,
+        camera,
+        this.air.sunDirection,
+        this.air.shadow,
+      )
+      this.compose(camera, glow.texture, rough.texture, shafts ?? this.dark)
     } finally {
       renderer.setRenderTarget(null)
       renderer.info.autoReset = reset
     }
   }
 
-  private compose(camera: THREE.PerspectiveCamera, glow: THREE.Texture, shade: THREE.Texture) {
+  private compose(
+    camera: THREE.PerspectiveCamera,
+    glow: THREE.Texture,
+    shade: THREE.Texture,
+    shafts: THREE.Texture,
+  ) {
     const develop = this.develop.uniforms
     this.bind(this.develop, 'source', this.scene.texture)
+    this.bind(this.develop, 'shafts', shafts)
+    if (develop.shaftStrength)
+      develop.shaftStrength.value = shaftLook.strength * this.finish * shaftDaylight(this.air)
     this.bind(this.develop, 'glow', glow)
     this.bind(this.develop, 'shade', shade)
     const shadeImage = shade.image as { width?: number; height?: number } | undefined
@@ -706,6 +729,7 @@ void main() {
     ])
       material.dispose()
     this.quad.dispose()
+    this.shafts.dispose()
     this.exposure.dispose()
     this.lut.dispose()
     this.dark.dispose()
@@ -721,7 +745,12 @@ export function skyAir() {
     scatter: new THREE.Vector3(1, 1, 1),
     clouds: 0.5,
     time: 0,
+    shadow: null as THREE.LightShadow | null,
   }
+}
+
+export function shaftDaylight(air: ReturnType<typeof skyAir>) {
+  return Math.min(1, Math.max(0, (air.sunDirection.y - 0.02) / 0.08)) * (1 - air.clouds * 0.5)
 }
 
 const shading = new THREE.Vector3()
