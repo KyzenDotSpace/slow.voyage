@@ -50,6 +50,7 @@ import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
+import { signAtlas, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface } from './road-surface'
 import {
   chevrons,
@@ -241,6 +242,8 @@ export class Terrain {
   shadeMaterial: THREE.MeshBasicMaterial | null = null
   shadeDisc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
   chevronMaterial: THREE.MeshStandardMaterial
+  signMaterial: THREE.MeshStandardMaterial
+  signBackMaterial: THREE.MeshStandardMaterial
   foliage: Foliage
   bladeMaterial: THREE.MeshStandardMaterial
   private fullBlade = grassGeometry()
@@ -294,6 +297,18 @@ export class Terrain {
       map: chevronTexture(),
       side: THREE.DoubleSide,
       roughness: 0.6,
+    })
+    this.signMaterial = new THREE.MeshStandardMaterial({
+      map: signAtlas(),
+      alphaTest: 0.5,
+      roughness: 0.7,
+    })
+    this.signBackMaterial = new THREE.MeshStandardMaterial({
+      color: '#8b8f92',
+      alphaMap: signSilhouette(),
+      alphaTest: 0.5,
+      metalness: 0.4,
+      roughness: 0.55,
     })
     this.grassMaterial = new MeadowMaterial(this.groundTexture, world.settings, software)
     this.railMaterial = guardRailMaterial(this.grassMaterial.fieldUniforms.fieldNoiseMap)
@@ -426,6 +441,8 @@ export class Terrain {
       this.fallMaterial,
       this.palmMaterial,
       this.chevronMaterial,
+      this.signMaterial,
+      this.signBackMaterial,
       this.bladeMaterial,
     ]
     for (const material of this.materials) receiveUnbiasedShadows(material)
@@ -477,6 +494,8 @@ export class Terrain {
       this.wireMaterial,
       this.reflectorMaterial,
       this.chevronMaterial,
+      this.signMaterial,
+      this.signBackMaterial,
       this.glowMaterial,
     ].map((material) => ({ material }))
     return [
@@ -605,8 +624,9 @@ export class Terrain {
     const trunks: Trunk[] = []
     const posts = delineators(this.world, start, groundLayout.tileLength)
     const signs = chevrons(this.world, start, groundLayout.tileLength)
-    const frame = [...posts.posts, ...signs.posts]
-    trunks.push(...signs.feet)
+    const boards = signBoards(this.world, start, groundLayout.tileLength)
+    const frame = [...posts.posts, ...signs.posts, ...boards.posts]
+    trunks.push(...signs.feet, ...boards.feet)
     const line = utilityLine(this.world, start, groundLayout.tileLength)
     for (const pole of line.poles) trunks.push(poleSolid(pole))
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
@@ -669,6 +689,8 @@ export class Terrain {
         })
     this.softs.set(id, softs)
     this.addBatch(group, signs.panels, this.chevronMaterial)
+    this.addBatch(group, boards.faces, this.signMaterial)
+    this.addBatch(group, boards.backs, this.signBackMaterial)
     for (const fall of falls) {
       if (fall.s < start || fall.s >= start + groundLayout.tileLength) continue
       const water = this.addMesh(
