@@ -10,6 +10,9 @@ export const wakeLayout = {
   height: [0.18, 1.34],
   denseSpeed: [22.2, 36],
   lamp: [0, 0.75, 0.8],
+  glowFalloff: 2.4,
+  glowDensity: 0.15,
+  groundThin: 0.2,
 } as const
 
 function plumeGeometry() {
@@ -142,13 +145,13 @@ void main() {
   float trailing = smoothstep(0.42, 1.0, along + (0.5 - churn) * 0.42);
   float fade = smoothstep(0.0, 0.12, along) * pow(clamp(1.0 - along, 0.0, 1.0), 1.3) * (1.0 - trailing);
   float dome = wakeShape.w < 0.5
-    ? (1.0 - smoothstep(0.3, 1.0, across)) * (1.0 - smoothstep(0.08, 1.0, rise)) * smoothstep(0.0, 0.06, rise)
+    ? (1.0 - smoothstep(0.3, 1.0, across)) * (1.0 - smoothstep(0.08, 1.0, rise)) * smoothstep(0.0, ${wakeLayout.groundThin.toFixed(2)}, rise)
     : (1.0 - smoothstep(0.1, 1.0, rise)) * 0.9;
   float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.31 * wakeDense;
   if (alpha < 0.004) discard;
   vec3 wakeFromLamp = wakeLocal - vec3(${wakeLayout.lamp.map((value) => value.toFixed(2)).join(', ')});
-  float wakeGlow = wakeTail / (1.0 + dot(wakeFromLamp, wakeFromLamp) * 0.9);
-  gl_FragColor = vec4(vec3(0.82, 0.87, 0.9) * wakeLight + vec3(1.0, 0.08, 0.04) * wakeGlow, min(1.0, alpha * (1.0 + wakeGlow * 0.4)));
+  float wakeGlow = wakeTail / (1.0 + dot(wakeFromLamp, wakeFromLamp) * ${wakeLayout.glowFalloff.toFixed(2)});
+  gl_FragColor = vec4(vec3(0.82, 0.87, 0.9) * wakeLight + vec3(1.0, 0.08, 0.04) * wakeGlow, min(1.0, alpha * (1.0 + wakeGlow * ${wakeLayout.glowDensity.toFixed(2)})));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
