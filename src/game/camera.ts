@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { bodyFootprint } from './car-bodies'
+import { bodySlip } from './drift'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
 import type { ControllerLook } from './gamepad'
 import { isLoftVehicle, loftVehicles } from './loft-vehicles'
@@ -23,6 +24,7 @@ interface CameraSubject {
   pitchRate?: number
   rollRate?: number
   offroad?: boolean
+  lateralSpeed?: number
 }
 
 export const cameraRush = { fov: 3.2, fastShare: 0.4, distance: 0.12, rise: 1.65, fall: 0.8 }
@@ -32,6 +34,7 @@ export const cockpitWidening = 0.35
 export const hoodView = { fov: 56 }
 export const doorView = { fov: 92 }
 export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
+export const cameraSwing = { share: 0.6, most: 0.8, slowest: 3 }
 export const impactShake = { pitch: 0.025, roll: 0.035 }
 export const cameraFeel = {
   lean: 0.0032,
@@ -221,8 +224,17 @@ export class DrivingCamera {
       this.yaw = damp(this.yaw, 0, 6, dt)
       this.pitch = damp(this.pitch, 0, 6, dt)
     }
+    const sliding =
+      Math.abs(subject.speed) > cameraSwing.slowest && subject.lateralSpeed
+        ? clamp(
+            bodySlip({ lateralSpeed: subject.lateralSpeed, speed: subject.speed }),
+            -cameraSwing.most,
+            cameraSwing.most,
+          )
+        : 0
     this.heading +=
-      angleDifference(subject.yaw, this.heading) * (this.ready ? 1 - Math.exp(-3 * dt) : 1)
+      angleDifference(subject.yaw - sliding * cameraSwing.share, this.heading) *
+      (this.ready ? 1 - Math.exp(-3 * dt) : 1)
     const heading = seated(mode) ? subject.yaw : this.heading
     const lookahead = seated(mode) ? 25 : 20
     const aheadS = subject.s + Math.cos(subject.yaw) * lookahead

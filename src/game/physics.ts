@@ -391,7 +391,8 @@ export class CarPhysics {
       this,
       handbrake,
       this.suspension.wheels.some((wheel) => !wheel.front && wheel.spinning),
-      this.suspension.wheels.some((wheel) => !wheel.front && wheel.contact),
+      settings.vehicle !== 'motorcycle' &&
+        this.suspension.wheels.some((wheel) => !wheel.front && wheel.contact),
       dt,
     )
     const alignment = sliding
@@ -422,7 +423,11 @@ export class CarPhysics {
       input.steeringSource,
       this.speed,
       settings.vehicle,
-      balance < 1 ? Math.atan(Math.tan(gripSteering) * balance) : gripSteering,
+      sliding
+        ? Math.max(gripSteering, driftLimits.reach)
+        : balance < 1
+          ? Math.atan(Math.tan(gripSteering) * balance)
+          : gripSteering,
       settings.steeringAssist,
     )
     const selfAligning =
@@ -488,7 +493,7 @@ export class CarPhysics {
     this.antilockLamp = acceleration.antilock ? aidLamps.hold : Math.max(0, this.antilockLamp - dt)
     this.tractionLamp = acceleration.traction ? aidLamps.hold : Math.max(0, this.tractionLamp - dt)
     this.stabilityLamp =
-      this.stability > aidLamps.stability * dt
+      !sliding && this.stability > aidLamps.stability * dt
         ? aidLamps.hold
         : Math.max(0, this.stabilityLamp - dt)
     this.x += (-Math.sin(this.yaw) * this.speed + Math.cos(this.yaw) * this.lateralSpeed) * dt

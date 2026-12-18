@@ -5,7 +5,7 @@ export const drift = {
   powerEntry: 0.2,
   release: 0.08,
   settle: 0.45,
-  slowest: 3,
+  slowest: 5,
   rearGrip: 0.86,
   throttleSlide: 0.25,
   hold: 0.42,
