@@ -219,6 +219,7 @@ export function solveTires(
     const friction =
       surfaceGrip(settings, wheel.onRoad, wheel.sand) *
       (wheel.onRoad ? residualGrip : 1) *
+      (wheel.grip ?? 1) *
       (1 - standingWater.grip * wheel.puddle * planing)
     const capacity = wheel.contact ? friction * wheel.load * dt : 0
     capacities.push(capacity)

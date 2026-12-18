@@ -108,6 +108,7 @@ export interface TrafficBody {
   hitMaterial: ObstacleMaterial
   hitMass: number
   hitBroke: boolean
+  strike?(x: number, s: number, normalX: number, normalS: number, speed: number): void
 }
 
 export interface TrafficShape {
@@ -1214,6 +1215,7 @@ export class Traffic {
         body.hitMaterial = 'car'
         body.hitMass = trafficMass
         body.hitBroke = false
+        body.strike?.(body.x, body.s, -normalX, -normalS, strength)
       }
     }
   }
