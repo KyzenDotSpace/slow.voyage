@@ -772,6 +772,18 @@ svg {
   backdrop-filter: blur(10px);
   animation: card-in 0.32s ease-out;
 }
+button.hud-card {
+  pointer-events: auto;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+button.hud-card:hover {
+  border-color: #f2b33d66;
+}
+button.hud-card:active {
+  transform: scale(0.98);
+}
 .hud-card-icon {
   flex: none;
   display: grid;

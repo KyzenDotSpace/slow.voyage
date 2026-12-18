@@ -1,6 +1,6 @@
 import { Car, Cog, Info, Lightbulb, TriangleAlert, Wrench } from 'lucide-react'
 import { useSyncExternalStore } from 'react'
-import { type CardDeck, type CardIcon, hudCards, type Wheel } from '../game/hud-cards'
+import { actionHint, type CardDeck, type CardIcon, hudCards, type Wheel } from '../game/hud-cards'
 
 const wheelSpots: Record<Wheel, readonly [number, number]> = {
   fl: [2.5, 5],
@@ -42,25 +42,53 @@ const icons: Record<Exclude<CardIcon, 'wheels'>, typeof Car> = {
   note: Info,
 }
 
+const coarse = '(pointer: coarse)'
+const watchPointer = (change: () => void) => {
+  const query = matchMedia(coarse)
+  query.addEventListener('change', change)
+  return () => query.removeEventListener('change', change)
+}
+const touchPointer = () => matchMedia(coarse).matches
+
 export function HudCards({ deck = hudCards }: { deck?: CardDeck }) {
   const cards = useSyncExternalStore(
     deck.subscribe,
     () => deck.cards,
     () => deck.cards,
   )
+  const touch = useSyncExternalStore(watchPointer, touchPointer, () => false)
   return (
     <div className="hud-cards" role="status" aria-live="polite">
       {cards.map((card) => {
         const Icon = card.icon === 'wheels' ? null : icons[card.icon]
-        return (
-          <div key={card.id} className="hud-card" data-tone={card.tone} data-icon={card.icon}>
+        const acts = deck.handles(card.action)
+        const hint = card.action ? actionHint(card.action, touch) : card.hint
+        const face = (
+          <>
             <span className="hud-card-icon">
               {Icon ? <Icon /> : <CarPlan wheels={card.wheels} />}
             </span>
             <span className="hud-card-text">
               <b>{card.title}</b>
-              {card.hint && <small>{card.hint}</small>}
+              {hint && <small>{hint}</small>}
             </span>
+          </>
+        )
+        return acts ? (
+          <button
+            key={card.id}
+            type="button"
+            className="hud-card"
+            data-tone={card.tone}
+            data-icon={card.icon}
+            data-action={card.action}
+            onClick={() => deck.run(card.id)}
+          >
+            {face}
+          </button>
+        ) : (
+          <div key={card.id} className="hud-card" data-tone={card.tone} data-icon={card.icon}>
+            {face}
           </div>
         )
       })}
