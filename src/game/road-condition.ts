@@ -1,3 +1,4 @@
+import { fieldNoisePixels, fieldVariation } from './field-noise'
 import type { Roadway } from './road'
 
 export type RoadWear = 'fresh' | 'worn' | 'broken'
@@ -14,6 +15,10 @@ export const roadConditionLayout = {
   potholeDepth: 0.07,
   potholeEdge: 0.5,
   puddleLevel: { rain: 0.54, storm: 0.5 },
+  puddleBreak: [
+    { scale: 0.9, amount: 0.2, shift: [31, 7] },
+    { scale: 3.4, amount: 0.07, shift: [13, 59] },
+  ],
 } as const
 
 export const conditionRowLength = roadConditionLayout.span / roadConditionLayout.rows
@@ -265,6 +270,21 @@ export function puddleLevel(weather: string) {
       : 2
 }
 
+const puddleNoise = { seed: Number.NaN, pixels: new Uint8Array() }
+
+export function puddleBreakAt(seed: number, x: number, s: number) {
+  if (puddleNoise.seed !== seed) {
+    puddleNoise.seed = seed
+    puddleNoise.pixels = fieldNoisePixels(seed)
+  }
+  let total = 0
+  for (const { scale, amount, shift } of roadConditionLayout.puddleBreak)
+    total +=
+      (fieldVariation(puddleNoise.pixels, x * scale + shift[0], -s * scale + shift[1]) - 0.5) *
+      amount
+  return total
+}
+
 export function puddleDepth(
   weather: string,
   seed: number,
@@ -272,7 +292,12 @@ export function puddleDepth(
   s: number,
   distance: number,
   level = puddleLevel(weather),
+  breakup = 0,
 ) {
   if (level > 1) return 0
-  return band(roadConditionAt(seed, roadway, s, distance).water, level - 0.03, level + 0.05)
+  return band(
+    roadConditionAt(seed, roadway, s, distance).water + breakup,
+    level - 0.03,
+    level + 0.05,
+  )
 }
