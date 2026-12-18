@@ -7,37 +7,38 @@
 
 :root {
   font-family: "DM Sans", sans-serif;
-  color: #fffef3;
-  background: #b4c7ba;
+  color: #f3f1ea;
+  background: #0b0d0c;
+  color-scheme: dark;
   font-synthesis: none;
   font-weight: 400;
-  --ink: #35463b;
-  --strong: #4c6140;
-  --control-text: #5d704b;
-  --soft: #7c8871;
-  --muted: #8d9586;
-  --accent: #6d8063;
-  --on-primary: #f7f6e9;
-  --primary: #7a8e67;
-  --primary-hover: #6c805a;
-  --surface: #f5f5ebf5;
-  --dialog: #f5f5eb;
-  --field: #fbfcf6;
-  --input: #fff;
-  --hover: #f1f4e8;
-  --selected: #e9eddf;
-  --selected-line: #a3ae90;
-  --control: #e8eddf;
-  --control-hover: #dfe6d4;
-  --knob: #f8f8ef;
-  --knob-shadow: #60704418;
-  --badge: #e3e8d8;
-  --badge-selected: #c9d4b4;
-  --line: #dee3d5;
-  --line-strong: #cad3bf;
-  --scroll: #c7cfbd;
-  --shadow: #1c352333;
-  --backdrop: #20362848;
+  --ink: #ecebe4;
+  --strong: #ffffff;
+  --control-text: #d8d6cd;
+  --soft: #aeaca3;
+  --muted: #8c8a82;
+  --accent: #f2b33d;
+  --on-primary: #121413;
+  --primary: #ecebe4;
+  --primary-hover: #ffffff;
+  --surface: #0d100fe6;
+  --dialog: #101312f2;
+  --field: #161a18;
+  --input: #0b0e0d;
+  --hover: #1a1f1d;
+  --selected: #1f2421;
+  --selected-line: #f2b33d8c;
+  --control: #1b201e;
+  --control-hover: #252b28;
+  --knob: #2e3532;
+  --knob-shadow: #00000066;
+  --badge: #232826;
+  --badge-selected: #f2b33d33;
+  --line: #ffffff14;
+  --line-strong: #ffffff26;
+  --scroll: #ffffff29;
+  --shadow: #000000a6;
+  --backdrop: #050706a3;
   --hud-ink: #f3f1ea;
   --hud-amber: #f2b33d;
   --hud-red: #e5523b;
@@ -71,7 +72,7 @@ button {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible {
-  outline: 2px solid #c9d8a8;
+  outline: 2px solid #f2b33d99;
   outline-offset: 5px;
 }
 button:disabled {
@@ -119,8 +120,9 @@ svg {
 }
 .is-welcome .scene-shade {
   background:
-    linear-gradient(90deg, #12201955, transparent 58%),
-    linear-gradient(180deg, transparent 52%, #0f1b1566);
+    linear-gradient(90deg, #070908b8, #0709084d 42%, transparent 66%),
+    linear-gradient(0deg, #070908b3, transparent 58%),
+    linear-gradient(180deg, #0709085c, transparent 18%);
 }
 .visually-hidden {
   position: absolute;
@@ -207,17 +209,17 @@ svg {
 .wordmark {
   margin: 0;
   font:
-    300 clamp(40px, 4.4vw, 68px) / 1 "Manrope",
+    200 clamp(44px, 5vw, 80px) / 1 "Manrope",
     sans-serif;
-  letter-spacing: -1.2px;
-  text-shadow: 0 2px 24px #11201833;
+  letter-spacing: -0.03em;
+  text-shadow: 0 2px 30px #00000066;
 }
 .intro > p {
   margin: 16px 0 30px;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.55;
-  color: #f6f5e8e6;
-  text-shadow: 0 1px 12px #11201840;
+  color: #ecebe4d9;
+  text-shadow: 0 1px 12px #00000080;
 }
 .start-actions {
   display: flex;
@@ -228,31 +230,33 @@ svg {
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  background: #f4f3e6;
-  color: #2f4234;
+  background: var(--primary);
+  color: var(--on-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 16px;
   min-width: 228px;
-  border-radius: 999px;
-  padding: 15px 26px;
-  font-size: 14px;
-  font-weight: 500;
-  box-shadow: 0 6px 30px #1a2c2026;
+  border-radius: 3px;
+  padding: 16px 26px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  box-shadow: 0 10px 34px #00000059;
   transition:
     background 0.2s,
     transform 0.2s;
 }
 .primary-button:not(:disabled):hover {
-  background: #fffef4;
+  background: var(--primary-hover);
   transform: translateY(-2px);
 }
 .primary-button:disabled {
   cursor: progress;
-  background: #16261d73;
-  color: #f6f5e8;
-  box-shadow: inset 0 0 0 1px #f4f3e64d;
+  background: #0b0e0d8c;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px #ffffff2e;
   backdrop-filter: blur(6px);
 }
 .button-fill {
@@ -260,21 +264,24 @@ svg {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3px;
+  height: 2px;
   z-index: -1;
-  background: #f4f3e6;
+  background: var(--hud-amber);
   transform-origin: left center;
   transition: transform 0.35s ease-out;
 }
 .text-button {
   padding: 0;
   background: transparent;
-  font-size: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   color: inherit;
-  text-shadow: 0 1px 10px #11201840;
+  text-shadow: 0 1px 10px #00000080;
   transition: opacity 0.3s;
 }
 .text-button:disabled {
@@ -287,9 +294,10 @@ svg {
 }
 .intro-hint {
   margin: 26px 0 0;
-  font-size: 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
   opacity: 0.7;
-  text-shadow: 0 1px 10px #11201840;
+  text-shadow: 0 1px 10px #00000080;
 }
 .intro.is-loading .intro-hint {
   opacity: 0;
@@ -946,16 +954,38 @@ svg {
   }
 }
 .trip {
-  display: flex;
-  justify-content: center;
-  gap: 18px;
-  font-size: 11px;
-  color: var(--soft);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 26px 0 4px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.trip b small {
+  font-family: "DM Sans", sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.trip > span {
+  padding: 16px 0 14px;
+}
+.trip > span + span {
+  border-left: 1px solid var(--line);
+}
 .trip b {
+  display: block;
+  margin-bottom: 6px;
   color: var(--ink);
-  font-weight: 600;
+  font-family: "Manrope", sans-serif;
+  font-size: 26px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  text-transform: none;
 }
 .status-dot,
 .tiny-dot {
@@ -1127,7 +1157,8 @@ kbd {
   background: var(--surface);
   backdrop-filter: blur(22px);
   color: var(--ink);
-  border-radius: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
   box-shadow: 0 15px 90px var(--shadow);
   display: flex;
   flex-direction: column;
@@ -1141,13 +1172,13 @@ kbd {
   padding: 26px 25px 21px;
 }
 .panel-heading .eyebrow {
-  font-size: 7px;
+  font-size: 8px;
   color: var(--muted);
-  letter-spacing: 1.8px;
+  letter-spacing: 2.4px;
 }
 .panel-heading h2 {
   font:
-    400 21px "Manrope",
+    300 22px "Manrope",
     sans-serif;
   letter-spacing: -0.65px;
   margin: 9px 0 0;
@@ -1169,11 +1200,11 @@ kbd {
 }
 .panel-tabs > button {
   padding: 9px 0 12px;
-  text-transform: capitalize;
+  text-transform: uppercase;
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.3px;
+  font-size: 9px;
+  letter-spacing: 0.16em;
   position: relative;
 }
 .panel-tabs > button.selected {
@@ -1527,7 +1558,9 @@ kbd {
 }
 .segmented > button.selected {
   background: var(--knob);
-  box-shadow: 0 1px 4px var(--knob-shadow);
+  box-shadow:
+    0 1px 4px var(--knob-shadow),
+    inset 0 -1px 0 var(--accent);
   color: var(--strong);
 }
 .slider-label {
@@ -1735,16 +1768,18 @@ input[type="range"] {
   color: var(--ink);
   width: min(430px, calc(100vw - 32px));
   padding: 40px;
-  border-radius: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
   box-shadow: 0 20px 100px var(--shadow);
 }
 .dialog .eyebrow {
   color: var(--muted);
-  font-size: 8px;
+  font-size: 9px;
+  letter-spacing: 2.6px;
 }
 .dialog h2 {
   font:
-    400 30px / 1.2 "Manrope",
+    300 30px / 1.2 "Manrope",
     sans-serif;
   letter-spacing: -1px;
   margin: 13px 0;
@@ -1769,6 +1804,7 @@ input[type="range"] {
   margin: 21px auto 0;
   display: flex;
   color: var(--soft);
+  text-shadow: none;
   justify-content: center;
 }
 .help-dialog {
@@ -1870,7 +1906,7 @@ input[type="range"] {
   color: inherit;
 }
 .modal-shell::backdrop {
-  background: #20362848;
+  background: var(--backdrop);
   backdrop-filter: blur(9px);
 }
 .check-option {
@@ -1950,57 +1986,20 @@ input[type="range"] {
     color 0.6s ease,
     box-shadow 0.6s ease;
 }
-html:has(.drive[data-daylight="night"]) {
-  background: #121a16;
-  color-scheme: dark;
-}
-.drive[data-daylight="night"] {
-  --ink: #e2e7d9;
-  --strong: #d3e2bd;
-  --control-text: #c4d5ac;
-  --soft: #a3ae98;
-  --muted: #8e998a;
-  --accent: #a6ba8c;
-  --on-primary: #141c17;
-  --primary: #a6ba8c;
-  --primary-hover: #b6c99c;
-  --surface: #18201bf2;
-  --dialog: #1b231e;
-  --field: #1f2822;
-  --input: #151c18;
-  --hover: #242e27;
-  --selected: #27332b;
-  --selected-line: #5e7152;
-  --control: #25302a;
-  --control-hover: #2d3a31;
-  --knob: #34423a;
-  --knob-shadow: #00000050;
-  --badge: #2c372f;
-  --badge-selected: #3b4a3d;
-  --line: #313c34;
-  --line-strong: #3d4b40;
-  --scroll: #3c483f;
-  --shadow: #00000080;
-  --backdrop: #050b08a8;
-  color-scheme: dark;
-}
-.drive[data-daylight="night"] .modal-shell::backdrop {
-  background: #050b08a8;
-}
 .supercar-options {
   display: grid;
   gap: 7px;
 }
 .supercar-options > button {
   background: transparent;
-  border: 1px solid #dce2d2;
+  border: 1px solid var(--line-strong);
   border-radius: 5px;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 9px 12px;
   text-align: left;
-  color: #87937a;
+  color: var(--soft);
 }
 .supercar-options > button > span {
   display: flex;
@@ -2019,9 +2018,9 @@ html:has(.drive[data-daylight="night"]) {
   margin-left: auto;
 }
 .supercar-options > button.selected {
-  background: #e7ecdc;
-  border-color: #a7b294;
-  color: #536a42;
+  background: var(--selected);
+  border-color: var(--selected-line);
+  color: var(--strong);
 }
 .garage-prompt {
   position: absolute;
@@ -2085,13 +2084,13 @@ html:has(.drive[data-daylight="night"]) {
 .garage-progress span {
   display: block;
   height: 100%;
-  background: #81936e;
+  background: var(--accent);
   transition: width 0.2s linear;
 }
 .grime-meter {
   height: 6px;
   border-radius: 6px;
-  background: #e3e8da;
+  background: var(--control);
   margin-bottom: 10px;
   overflow: hidden;
 }
@@ -2108,15 +2107,15 @@ html:has(.drive[data-daylight="night"]) {
   width: 100%;
   padding: 10px 12px;
   border-radius: 5px;
-  border: 1px solid #a7b294;
-  background: #e7ecdc;
-  color: #4f6540;
+  border: 1px solid var(--line-strong);
+  background: var(--control);
+  color: var(--control-text);
   font-size: 10px;
   letter-spacing: 0.2px;
   cursor: pointer;
 }
 .garage-action:hover:not(:disabled) {
-  background: #dde5cf;
+  background: var(--control-hover);
 }
 .garage-action:disabled,
 .garage-panel button:disabled {
@@ -2136,8 +2135,8 @@ html:has(.drive[data-daylight="night"]) {
   height: 26px;
   border-radius: 50%;
   overflow: hidden;
-  outline: 1px dashed #a7b294;
-  border: 3px solid #f5f5eb;
+  outline: 1px dashed var(--line-strong);
+  border: 3px solid var(--dialog);
   background: conic-gradient(#c33, #ec3, #3c6, #39c, #93c, #c33);
   position: relative;
   cursor: pointer;
@@ -2156,20 +2155,20 @@ html:has(.drive[data-daylight="night"]) {
 }
 .wheel-options > button {
   background: transparent;
-  border: 1px solid #dce2d2;
+  border: 1px solid var(--line-strong);
   border-radius: 5px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 5px;
   padding: 8px 2px 7px;
-  color: #87937a;
+  color: var(--soft);
   font-size: 8px;
 }
 .wheel-options > button.selected {
-  background: #e7ecdc;
-  border-color: #a7b294;
-  color: #536a42;
+  background: var(--selected);
+  border-color: var(--selected-line);
+  color: var(--strong);
 }
 .garage-skip {
   display: inline-flex;
@@ -2179,9 +2178,9 @@ html:has(.drive[data-daylight="night"]) {
   margin-top: 4px;
   padding: 9px 15px 9px 13px;
   border-radius: 999px;
-  border: 1px solid #a7b294;
-  background: #e7ecdc;
-  color: #536a42;
+  border: 1px solid var(--line-strong);
+  background: var(--control);
+  color: var(--control-text);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.2px;
@@ -2190,12 +2189,7 @@ html:has(.drive[data-daylight="night"]) {
   animation: appear 0.2s;
 }
 .garage-skip:hover {
-  background: #dfe6d1;
-}
-.drive[data-daylight="night"] .garage-skip {
-  background: #26302a;
-  border-color: #4c5a48;
-  color: #c5d3b4;
+  background: var(--control-hover);
 }
 .garage-footer {
   display: flex;
@@ -2242,7 +2236,7 @@ html:has(.drive[data-daylight="night"]) {
 .garage-done {
   margin-right: 8px;
   vertical-align: -2px;
-  color: #6f8a56;
+  color: var(--accent);
 }
 .garage-panel.is-done .panel-heading h2 {
   animation: garage-done-in 0.3s ease-out;
@@ -2271,17 +2265,6 @@ html:has(.drive[data-daylight="night"]) {
   to {
     clip-path: inset(0 0 0 0 round 10px);
   }
-}
-.drive[data-daylight="night"] .supercar-options > button.selected,
-.drive[data-daylight="night"] .wheel-options > button.selected,
-.drive[data-daylight="night"] .garage-action {
-  background: #26302a;
-  border-color: #4c5a48;
-  color: #c5d3b4;
-}
-.drive[data-daylight="night"] .supercar-options > button,
-.drive[data-daylight="night"] .wheel-options > button {
-  border-color: #303b33;
 }
 @media (max-width: 640px) {
   .garage-prompt {
@@ -2400,8 +2383,8 @@ html:has(.drive[data-daylight="night"]) {
   position: absolute;
   top: 10px;
   right: 10px;
-  color: #4f6544;
-  background: #f5f5ebe6;
+  color: var(--control-text);
+  background: var(--control);
   border-radius: 50%;
   padding: 2px;
 }
@@ -2411,9 +2394,6 @@ html:has(.drive[data-daylight="night"]) {
 }
 .engine-menu.is-gallery .engine-family:first-child h4 {
   margin-top: 0;
-}
-.drive[data-daylight="night"] .car-picture {
-  background: linear-gradient(180deg, #f4f5ee, #e2e5d8);
 }
 .wheel-tabs {
   margin: 0 0 16px;
