@@ -372,6 +372,7 @@ export const highlands: Scene = {
   palms: 0,
   kinds,
   rocks: { count: 7, large: 'erratic', small: ['stone', 'slab'] },
+  cutting: ['erratic', 'erratic', 'slab'],
   flora,
   trees: {
     broadleaf: { leafed: birchUrl, bare: bareBirchUrl, turn: golden },

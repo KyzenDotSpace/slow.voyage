@@ -107,6 +107,7 @@ export const forest: Scene = {
   palms: 0,
   kinds,
   rocks: scatteredRocks(4),
+  cutting: ['boulder', 'boulder', 'slab'],
   flora: [
     { kinds: ['swordLarge', 'swordWide', 'smallBush', 'stump'], count: 8 },
     { kinds: ferns, count: 190, band: [4, 20], bias: 1.5, slope: 0.6 },

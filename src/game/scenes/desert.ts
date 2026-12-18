@@ -403,6 +403,7 @@ export const desert: Scene = {
     deadvlei,
   },
   rocks: { count: 6, large: 'dolerite', small: ['cobble', 'flagstone'] },
+  cutting: ['dolerite', 'dolerite', 'flagstone'],
   flora: [
     {
       kinds: ['quiver', 'kokerboom', 'scrub', 'scrub', 'scrub', 'hoodia', 'snag', 'welwitschia'],

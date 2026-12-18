@@ -431,6 +431,7 @@ export const fjord: Scene = {
   palms: 0,
   kinds,
   rocks: scatteredRocks(9),
+  cutting: ['bedrock', 'boulder', 'boulder'],
   flora: [
     { kinds: ['stump', 'fernTall', 'fernSmall', 'shrub', 'bush', 'smallBush'], count: 5 },
     { kinds: ['juniper', 'juniper', 'juniper', 'stump'], count: 4 },

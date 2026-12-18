@@ -60,6 +60,7 @@ export const jungle: Scene = {
   palms: 34,
   kinds: { ...stockRocks, stump, fernTall, fernWide, fernSmall, wideShrub, pachira, calathea },
   rocks: scatteredRocks(5),
+  cutting: ['boulder', 'boulder', 'slab'],
   flora: [
     {
       kinds: [
