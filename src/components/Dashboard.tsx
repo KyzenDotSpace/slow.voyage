@@ -277,14 +277,22 @@ export function Trip({
   )
   const unit = units === 'km' ? 'km' : 'mi'
   return (
-    <p className="trip">
+    <div className="trip">
       <span>
-        <b>{(tenths / 10).toFixed(1)}</b> {unit} this drive
+        <b>
+          {(tenths / 10).toFixed(1)}
+          <small> {unit}</small>
+        </b>
+        This drive
       </span>
       <span>
-        <b>{Math.round(lifetime / distanceScale(units)).toLocaleString()}</b> {unit} all time
+        <b>
+          {Math.round(lifetime / distanceScale(units)).toLocaleString()}
+          <small> {unit}</small>
+        </b>
+        All time
       </span>
-    </p>
+    </div>
   )
 }
 
