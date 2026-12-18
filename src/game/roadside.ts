@@ -35,7 +35,7 @@ function twist(seed: number, s: number, side: number) {
   return ((Math.imul(value, 0x165667b1) ^ (value >>> 13)) >>> 0) / 4294967296 - 0.5
 }
 
-function placed(
+export function placed(
   geometry: THREE.BufferGeometry,
   yaw: number,
   x: number,
@@ -49,7 +49,7 @@ function placed(
   return geometry
 }
 
-function tinted(
+export function tinted(
   geometry: THREE.BufferGeometry,
   top: readonly number[],
   bottom: readonly number[] = top,
@@ -187,7 +187,7 @@ export function chevrons(world: World, start: number, length: number) {
   return { posts, panels, feet }
 }
 
-function canvasTexture(
+export function canvasTexture(
   width: number,
   height: number,
   paint: (c: CanvasRenderingContext2D) => void,
