@@ -298,7 +298,7 @@ const field: FieldTones = {
   shade: [0.6, 0.72, 0.54],
   rock: '#4f5254',
   soil: '#3f4128',
-  gravel: '#8e8c85',
+  gravel: '#6b5f4c',
 }
 
 export const highlands: Scene = {
