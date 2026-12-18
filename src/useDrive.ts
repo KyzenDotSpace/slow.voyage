@@ -55,6 +55,7 @@ const initial: DriveState = {
   antilock: false,
   traction: false,
   stability: false,
+  launch: 'idle',
   assistance: 'off',
   paused: false,
   fps: 60,
