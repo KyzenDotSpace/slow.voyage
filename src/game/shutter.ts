@@ -7,6 +7,8 @@ export const shutterLook = {
   bodyReach: 0.15,
   bodyLongest: 0.08,
   longest: 0.6,
+  nearer: 0.8,
+  slack: 0.5,
 } as const
 
 export class Shutter {
@@ -79,7 +81,9 @@ uniform vec4 spin;
 uniform vec3 subjectBounds;`
 
 export function expose(texture: string, uv: string, depth: string) {
-  const { taps, bodyTaps, bodyReach, bodyLongest, longest } = shutterLook
+  const { taps, bodyTaps, bodyReach, bodyLongest, longest, nearer, slack } = shutterLook
+  const depthAt = (spot: string) =>
+    texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
   return `
   if (rush > 0.002 && ${depth} < 1.0) {
     vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth}*2.0 - 1.0, 1.0);
@@ -96,8 +100,16 @@ export function expose(texture: string, uv: string, depth: string) {
       if (travel > 0.00055 && travel < ${longest.toFixed(2)}) {
         vec2 stride = flow * min(1.0,rushReach/travel) * moving / ${taps.toFixed(1)};
         float jitter = grain(gl_FragCoord.xy);
-        for(int i=0;i<${taps};i++) color += texture2D(${texture},${uv}+stride*(float(i)+jitter-${(taps / 2).toFixed(1)})).rgb;
-        color *= ${(1 / (taps + 1)).toFixed(4)};
+        float reach = -viewDepth(${depth}) * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
+        vec3 gathered = color;
+        float weight = 1.0;
+        for(int i=0;i<${taps};i++) {
+          vec2 spot = ${uv}+stride*(float(i)+jitter-${(taps / 2).toFixed(1)});
+          float keep = step(reach, -viewDepth(${depthAt('spot')}));
+          gathered += texture2D(${texture},spot).rgb * keep;
+          weight += keep;
+        }
+        color = gathered / weight;
       }
     } else {
       bool spun = false;

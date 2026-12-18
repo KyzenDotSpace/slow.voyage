@@ -180,6 +180,7 @@ export const cinemaLook = {
   occlusionRadius: 0.6,
   occlusionStrength: 0.8,
   occlusionFade: [38, 85],
+  shadeMatch: 0.03,
   contrast: 0.14,
   saturation: 1,
   vignette: 0.26,
@@ -398,6 +399,8 @@ void main() {
 uniform sampler2D source;
 uniform sampler2D glow;
 uniform sampler2D shade;
+uniform vec2 shadeTexel;
+uniform float shadeFar;
 uniform float glowStrength;
 uniform float shadeStrength;
 uniform float contrast;
@@ -457,7 +460,23 @@ void main() {
   float depthValue = texture2D(depth, sight).x;
   ${expose('source', 'sight', 'depthValue')}
   ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
-  float open = texture2D(shade, sight).r;
+  float shadeKey = depthValue < 1.0 ? min(1.0, -viewDepth(depthValue) / shadeFar) : 1.0;
+  vec2 shadeSpot = sight / shadeTexel - 0.5;
+  vec2 shadeCell = floor(shadeSpot);
+  vec2 shadeMix = shadeSpot - shadeCell;
+  float shadeTotal = 0.0;
+  float shadeWeight = 0.0;
+  for (int row = 0; row < 2; row++) {
+    for (int column = 0; column < 2; column++) {
+      vec2 corner = vec2(float(column), float(row));
+      vec2 tap = texture2D(shade, (shadeCell + corner + 0.5) * shadeTexel).rg;
+      vec2 share = mix(1.0 - shadeMix, shadeMix, corner);
+      float weight = share.x * share.y * (1.0 - smoothstep(0.0, ${cinemaLook.shadeMatch.toFixed(3)}, abs(tap.g - shadeKey))) + 0.0001;
+      shadeTotal += tap.r * weight;
+      shadeWeight += weight;
+    }
+  }
+  float open = shadeTotal / shadeWeight;
   color *= mix(1.0, pow(open, shadeStrength), solid);
   if (depthValue < 1.0 && haze > 0.0) {
     vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
@@ -488,6 +507,8 @@ void main() {
       shade: { value: null },
       glowStrength: { value: cinemaLook.bloomStrength },
       shadeStrength: { value: cinemaLook.occlusionStrength },
+      shadeTexel: { value: new THREE.Vector2(1, 1) },
+      shadeFar: { value: cinemaLook.occlusionFade[1] },
       contrast: { value: cinemaLook.contrast },
       saturation: { value: cinemaLook.saturation },
       vignette: { value: cinemaLook.vignette },
@@ -643,6 +664,8 @@ void main() {
     this.bind(this.develop, 'source', this.scene.texture)
     this.bind(this.develop, 'glow', glow)
     this.bind(this.develop, 'shade', shade)
+    const shadeImage = shade.image as { width?: number; height?: number } | undefined
+    develop.shadeTexel?.value.set(1 / (shadeImage?.width || 1), 1 / (shadeImage?.height || 1))
     if (develop.aspect) develop.aspect.value = this.scene.width / this.scene.height
     if (develop.rush) develop.rush.value = this.shutter.sample(camera, this.rush * this.finish)
     if (develop.haze) develop.haze.value = this.finish
