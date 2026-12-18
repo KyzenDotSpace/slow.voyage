@@ -4,11 +4,12 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 export const exposureMeter = {
   columns: 16,
   rows: 9,
-  range: 1,
+  lift: 0.15,
+  drop: 1,
   share: 0.7,
   brighten: 1.5,
   darken: 0.5,
-  key: 0.17,
+  key: 0.12,
   sunShare: 2.6,
   hazeShare: 1.5,
   floor: 0.004,
@@ -28,8 +29,8 @@ export function meterReference(sunColor: THREE.Color, sunRise: number, hazeColor
 }
 
 export function exposureTarget(measured: number, reference: number) {
-  const { range, share } = exposureMeter
-  return Math.min(range, Math.max(-range, (reference - measured) * share))
+  const { lift, drop, share } = exposureMeter
+  return Math.min(lift, Math.max(-drop, (reference - measured) * share))
 }
 
 export function adaptExposure(current: number, target: number, dt: number) {
@@ -66,7 +67,7 @@ void main() {
     }
   }
   float measured = total / weight;
-  float target = clamp((reference - measured) * ${exposureMeter.share.toFixed(3)}, ${(-exposureMeter.range).toFixed(2)}, ${exposureMeter.range.toFixed(2)});
+  float target = clamp((reference - measured) * ${exposureMeter.share.toFixed(3)}, ${(-exposureMeter.drop).toFixed(2)}, ${exposureMeter.lift.toFixed(2)});
   float current = texture2D(previous, vec2(0.5)).r;
   float seconds = target < current ? ${exposureMeter.darken.toFixed(3)} : ${exposureMeter.brighten.toFixed(3)};
   float adapted = mix(target, current, exp(-dt / seconds) * (1.0 - settle));
