@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 import { highBeam, lowBeam } from './lamps'
+import { CarPhysics } from './physics'
+import { roadCoordinates } from './road'
 import { autoSignal, relay, Signals } from './signals'
+import { angleDifference, defaults, World } from './world'
 
 const step = 1 / 60
-const cruising = { bend: 0, yawRate: 0, speed: 20, drift: 0 }
+const cruising = { yawRate: 0, speed: 20, drift: 0 }
 
 const offsets = new WeakMap<Signals, number>()
 
@@ -16,15 +19,10 @@ function run(
 ) {
   const edges: string[] = []
   for (let time = 0; time < seconds; time += step) {
-    const bend = radius ? 1 / radius : 0
     const offset = (offsets.get(signals) ?? 0) + sideways * step
     offsets.set(signals, offset)
-    const edge = signals.update(
-      { ...cruising, bend, yawRate: bend * cruising.speed },
-      offset,
-      assisted,
-      step,
-    )
+    const yawRate = radius ? cruising.speed / radius : 0
+    const edge = signals.update({ ...cruising, yawRate }, offset, assisted, step)
     if (edge) edges.push(edge)
   }
   return edges
@@ -55,31 +53,66 @@ describe('turn signals', () => {
     expect(signals.stalk).toBe(0)
   })
 
-  it('signals by itself into a tight bend and through a lane change, then stops', () => {
+  it('signals by itself through a lane change and back, then stops', () => {
     const signals = new Signals()
-    run(signals, 1.2, -20)
-    expect(signals.side).toBe(-1)
-    run(signals, autoSignal.linger + 1, 0)
-    expect(signals.side).toBe(0)
-    run(signals, 0.3, 0, 1.5)
+    run(signals, 0.6, 0, 1.5)
     expect(signals.side).toBe(0)
     run(signals, 1.2, 0, 1.5)
     expect(signals.side).toBe(1)
+    run(signals, 2, 0, -1.5)
+    expect(signals.side).toBe(-1)
     run(signals, autoSignal.linger + autoSignal.smoothing, 0, 0)
     expect(signals.side).toBe(0)
   })
 
-  it('stays dark through a sweeping bend, a slow wander and while drifting', () => {
+  it('stays dark through bends of any radius, a slow wander and while drifting', () => {
     const signals = new Signals()
-    run(signals, 3, 300)
+    for (const radius of [300, -120, 60, -25]) run(signals, 3, radius)
     for (let wander = 0; wander < 6; wander++) run(signals, 1, 0, wander % 2 ? -0.5 : 0.5)
     for (let weave = 0; weave < 8; weave++)
       for (let time = 0; time < 0.8; time += step)
         signals.update({ ...cruising, yawRate: weave % 2 ? -0.8 : 0.8 }, 0, null, step)
     expect(signals.active).toBe(false)
     for (let time = 0; time < 2; time += step)
-      signals.update({ bend: -0.05, yawRate: -1, speed: 15, drift: 0.5 }, 0, null, step)
+      signals.update({ yawRate: -1, speed: 15, drift: 0.5 }, 0, null, step)
     expect(signals.active).toBe(false)
+  })
+
+  it('never lights an indicator on a winding road driven in lane', () => {
+    for (const landscape of ['highlands', 'forest', 'desert'] as const) {
+      const settings = { ...defaults, landscape, seed: 4242, roadMode: 'winding' as const }
+      const world = new World(settings)
+      const car = new CarPhysics(world)
+      car.reset(900, car.drivingOffset)
+      const signals = new Signals()
+      let lit = 0
+      for (let time = 0; time < 60; time += step) {
+        const look = 6 + Math.abs(car.speed) * 0.3
+        const ahead = world.road(car.s + look)
+        const aim = Math.atan2(-(ahead.x + car.drivingOffset - car.x), look)
+        car.update(
+          step,
+          {
+            throttle: car.speed < 22 ? 0.5 : 0,
+            brake: car.speed > 25 ? 0.3 : 0,
+            boost: false,
+            steer: Math.max(-1, Math.min(1, angleDifference(aim, car.yaw) * 6)),
+            steeringSource: 'analog',
+            handbrake: false,
+            regenBrake: 0,
+          },
+          settings,
+        )
+        signals.update(
+          { yawRate: car.yawRate, speed: car.speed, drift: 0 },
+          -roadCoordinates(world, car.x, car.s).distance,
+          null,
+          step,
+        )
+        if (signals.side) lit += step
+      }
+      expect({ landscape, lit }).toEqual({ landscape, lit: 0 })
+    }
   })
 
   it('leaves the indicators to autodrive while it drives, racing line or not', () => {

@@ -2,14 +2,11 @@ export const relay = { period: 0.72, lit: 0.5 }
 export const stalk = { engage: 1 / 150, cancel: 1 / 400 }
 export const autoSignal = {
   smoothing: 0.45,
-  bend: 1 / 190,
-  bendSpeed: 4,
-  lane: 0.9,
-  laneRate: 0.55,
+  lane: 1.5,
+  laneRate: 0.7,
   laneStill: 0.25,
   laneSpeed: 8,
-  settle: 0.35,
-  laneSettle: 0.15,
+  settle: 0.2,
   linger: 0.6,
 }
 export const headlightModes = ['auto', 'off', 'low', 'high'] as const
@@ -25,7 +22,6 @@ export const highBeam = { intensity: 2, reach: 2.2, glow: 1.5 }
 export type Side = -1 | 0 | 1
 
 export interface SignalPose {
-  bend: number
   yawRate: number
   speed: number
   drift: number
@@ -131,7 +127,7 @@ export class Signals {
         this.wound = false
       }
     }
-    this.autoSide(pose, this.track(offset, dt), assisted, dt)
+    this.autoSide(pose.speed, this.track(offset, dt), assisted, dt)
     if (this.active) this.clock += dt
     else this.clock = 0
     const shown = this.active && this.lit
@@ -162,21 +158,13 @@ export class Signals {
       : 0
   }
 
-  private autoSide(pose: SignalPose, laneChange: Side, assisted: Side | null, dt: number) {
+  private autoSide(speed: number, laneChange: Side, assisted: Side | null, dt: number) {
     if (assisted !== null) {
       this.auto = assisted
       this.autoQuiet = 0
       return
     }
-    const speed = Math.abs(pose.speed)
-    const bend =
-      speed > autoSignal.bendSpeed &&
-      Math.abs(this.turning) > autoSignal.bend &&
-      pose.bend * this.turning > autoSignal.bend * autoSignal.bend
-        ? (Math.sign(this.turning) as Side)
-        : 0
-    const lane = speed > autoSignal.laneSpeed ? laneChange : 0
-    const wanted: Side = lane || bend
+    const wanted: Side = Math.abs(speed) > autoSignal.laneSpeed ? laneChange : 0
     if (wanted && wanted === this.auto) {
       this.autoQuiet = 0
       return
@@ -185,7 +173,7 @@ export class Signals {
       if (wanted !== this.pending) this.autoHeld = 0
       this.pending = wanted
       this.autoHeld += dt
-      if (this.autoHeld > (lane ? autoSignal.laneSettle : autoSignal.settle)) {
+      if (this.autoHeld > autoSignal.settle) {
         if (!this.active) this.restart()
         this.auto = wanted
         this.autoHeld = 0
