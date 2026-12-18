@@ -699,6 +699,41 @@ svg {
   gap: 6px;
   padding-left: 8cqw;
 }
+.signal-lamp {
+  position: absolute;
+  bottom: 101cqh;
+  width: 9cqh;
+  height: 9cqh;
+  background: #49d46a;
+  clip-path: polygon(0 50%, 55% 0, 55% 28%, 100% 28%, 100% 72%, 55% 72%, 55% 100%);
+  opacity: 0.14;
+}
+.signal-lamp[data-side="left"] {
+  left: 16cqw;
+}
+.signal-lamp[data-side="right"] {
+  right: 16cqw;
+  transform: scaleX(-1);
+}
+.signal-lamp[data-state="on"] {
+  opacity: 1;
+  filter: drop-shadow(0 0 4px #49d46acc);
+}
+.beam-lamp {
+  grid-column: 1;
+  justify-self: end;
+  padding-right: 8cqw;
+  color: #49d46a;
+}
+.beam-lamp[data-beam="high"] {
+  color: #5aa8ff;
+  text-shadow:
+    0 0 6px #5aa8ffcc,
+    var(--hud-shadow);
+}
+.beam-lamp[data-beam="off"] {
+  color: var(--hud-amber);
+}
 .gauge-boost,
 .aid-lamp {
   color: var(--hud-amber);
