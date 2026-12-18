@@ -105,7 +105,7 @@ import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
 import { ProgramKeeper } from './program-keeper'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
-import { ReflectionProbe } from './reflection-probe'
+import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { SeatedDriver } from './seated'
@@ -1233,8 +1233,8 @@ export class RoadEngine {
     if (this.cinema) this.cinema.scale = cinemaRelief.scales[this.renderScale] ?? 1
   }
   configureCinema(budget: ReturnType<typeof graphicsBudget>) {
-    if (budget.cinematic && !this.mirror) this.mirror = new ReflectionProbe()
-    if (!budget.cinematic && this.mirror) {
+    const probeSize = budget.ultra ? probeDetail.ultra : probeDetail.size
+    if (this.mirror && (!budget.cinematic || this.mirror.target.width !== probeSize)) {
       this.water.reflect(null)
       this.reflect(this.car.group, this.scene.environment, null)
       if (this.incoming) this.reflect(this.incoming.group, this.scene.environment, null)
@@ -1242,6 +1242,7 @@ export class RoadEngine {
       this.mirror = null
       this.mirrored = false
     }
+    if (budget.cinematic && !this.mirror) this.mirror = new ReflectionProbe(probeSize)
     if (budget.ultra && !this.ultra && this.ultraKit) {
       this.ultra = new this.ultraKit.UltraPipeline(this.renderer, this.scene, this.camera)
       this.gpuClock ??= new GpuClock(this.renderer.getContext() as WebGL2RenderingContext)

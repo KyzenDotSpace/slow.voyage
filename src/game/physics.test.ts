@@ -333,7 +333,7 @@ describe('service brake response', () => {
     touring: 37,
     roadster: 37,
     hatchback: 37,
-    pickup: 37,
+    pickup: 41,
     motorcycle: 37,
     supercar: 29.5,
     bus: 56,

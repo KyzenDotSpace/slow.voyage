@@ -8,7 +8,7 @@ export const paintFinish = {
   chase: 0.42,
   bonnet: 0.3,
   live: 1.18,
-  liveSkyline: 0.26,
+  liveSkyline: 0,
 }
 
 export const paintKinds = ['solid', 'metallic', 'pearl', 'matte'] as const
@@ -69,7 +69,7 @@ export const paintFlakes = {
 export const orangePeel = { scale: 70, amplitude: 0.00007 }
 export const pearlFilm: [number, number] = [250, 400]
 
-export const paintTone = { depth: 0.7, saturation: 0.86, floor: 0.012 }
+export const paintTone = { depth: 0.62, saturation: 1, floor: 0.012 }
 
 const tone = { h: 0, s: 0, l: 0 }
 
