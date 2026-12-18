@@ -508,6 +508,7 @@ export class Foliage {
   bare: (HTMLImageElement | null)[] = bareTreePhotos.map(() => null)
   private bareLoading: Promise<void> | null = null
   private pictures: Scene['trees']
+  private chosen = false
   private own = new Map<string, HTMLImageElement | null>()
   private requested = new Set<string>()
   private stock = new Set<number>()
@@ -739,7 +740,8 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
     }
   }
   use(pictures: Scene['trees']) {
-    if (pictures === this.pictures) return
+    if (this.chosen && pictures === this.pictures) return
+    this.chosen = true
     this.pictures = pictures
     this.fetchOwn()
     this.fetchStock()

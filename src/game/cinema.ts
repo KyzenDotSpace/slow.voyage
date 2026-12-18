@@ -168,15 +168,16 @@ export const cinemaLook = {
   bloomKnee: 0.5,
   bloomStrength: 0.5,
   bloomSkyCeiling: 32,
-  bloomSolidCeiling: 10,
+  bloomSolidCeiling: 5,
   bloomCalm: 0.25,
   occlusionRadius: 0.6,
   occlusionStrength: 0.8,
   occlusionFade: [38, 85],
-  contrast: 0.05,
+  contrast: 0.14,
   saturation: 1,
   vignette: 0.26,
-  rushReach: 0.02,
+  rushReach: 0.07,
+  shutterOpen: 0.011,
 } as const
 
 export function brightFragment(sampler: string) {

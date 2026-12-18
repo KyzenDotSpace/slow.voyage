@@ -377,9 +377,19 @@ describe('listening position and passing sounds', () => {
     expect(chase.exhaust).toBeGreaterThan(chase.bay * 2)
     expect(bonnet.bay).toBeGreaterThan(bonnet.exhaust)
     expect(bonnet.muffle).toBeLessThan(4000)
-    expect(chase.muffle).toBeGreaterThanOrEqual(20000)
+    expect(chase.muffle).toBeGreaterThan(bonnet.muffle * 2)
     expect(bonnet.cabin).toBeGreaterThan(chase.cabin)
-    expect(listening('cockpit', 'motorcycle').muffle).toBeGreaterThanOrEqual(20000)
+    expect(listening('cockpit', 'motorcycle').muffle).toBeGreaterThan(chase.muffle)
+  })
+
+  it('rolls the hiss off every outside view the way air and a real microphone do', () => {
+    for (const camera of ['chase', 'cinematic', 'bonnet'] as const) {
+      const heard = listening(camera, 'touring')
+      expect(heard.muffle).toBeGreaterThan(6000)
+      expect(heard.muffle).toBeLessThan(12000)
+      expect(heard.air).toBeLessThan(-2)
+    }
+    expect(listening('cockpit', 'touring').air).toBe(0)
   })
 
   it('raises the pitch of what approaches and lowers what recedes', () => {

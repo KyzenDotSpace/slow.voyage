@@ -19,7 +19,7 @@ import { DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
-import { CinematicPipeline } from './cinema'
+import { CinematicPipeline, cinemaLook } from './cinema'
 import { setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle } from './coachwork'
 import {
@@ -1483,7 +1483,7 @@ export class RoadEngine {
       beamGloom(profile.sunlight, profile.ambient, night)
     this.terrain.setNight(night)
     setCloudSky(this.settings.weather, profile)
-    this.minimap.dim = clamp(0.3 + (profile.ambient / 2.6) * 0.7, 0.5, 1)
+    this.minimap.dim = clamp(0.3 + (profile.ambient / daylight.sky) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
     this.sky.setAppearance(profile)
     if (this.scene.fog instanceof THREE.FogExp2) {
@@ -1500,7 +1500,7 @@ export class RoadEngine {
     this.terrain.boulders?.dress(this.settings.season)
     const glow = Math.max(
       profile.night ? 0.38 : 0.2,
-      clamp(profile.ambient / 2.6, 0.06, 1) * (profile.night ? 0.5 : 1),
+      clamp(profile.ambient / daylight.sky, 0.06, 1) * (profile.night ? 0.5 : 1),
     )
     skyline.horizon.value.set(profile.horizon).multiplyScalar(glow * 0.9)
     skyline.zenith.value.set(profile.sky).multiplyScalar(glow * 0.8)
@@ -2447,7 +2447,7 @@ export class RoadEngine {
         !this.photo &&
         !this.paused &&
         !this.workshop.session.active
-          ? clamp(0.009 / Math.max(0.008, this.framePace), 0.12, 0.7)
+          ? clamp(cinemaLook.shutterOpen / Math.max(0.008, this.framePace), 0.12, 0.7)
           : 0
       pipeline.lensRain =
         this.wetRoad && this.view.motion

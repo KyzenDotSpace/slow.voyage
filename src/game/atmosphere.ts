@@ -48,13 +48,13 @@ const sunHeights: Record<DayPhase, number> = {
   night: 80,
 }
 const clearSunlight: Record<DayPhase, number> = {
-  dawn: 2.4,
-  day: 3.4,
-  sunset: 3,
+  dawn: 2.6,
+  day: 4.1,
+  sunset: 3.2,
   dusk: 0.6,
   night: 0.9,
 }
-export const daylight = { sun: clearSunlight.day, sky: 2.6 }
+export const daylight = { sun: clearSunlight.day, sky: 1.35 }
 export const lightBalance = {
   zenithShare: 0.6,
   fillLevel: 0.6,
@@ -63,13 +63,13 @@ export const lightBalance = {
   environment: 0.16,
 }
 const clearFill: Record<DayPhase, number> = {
-  dawn: 0.42,
-  day: 0.44,
-  sunset: 0.4,
+  dawn: 0.26,
+  day: 0.24,
+  sunset: 0.24,
   dusk: 0.6,
   night: 0.28,
 }
-export const nightAir = { ambient: 0.42 }
+export const nightAir = { ambient: 0.22 }
 export const veiledSun = { overcast: 0.34, rain: 0.2, storm: 0.09, fog: 0.1 }
 const exposures: Record<DayPhase, number> = {
   dawn: 1.05,

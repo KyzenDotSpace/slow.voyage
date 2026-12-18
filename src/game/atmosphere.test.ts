@@ -29,10 +29,10 @@ function keyToFill(settings: typeof defaults) {
   return key / (profile.fill * lightBalance.fillLevel)
 }
 
-test('clear midday sun outweighs the sky about two to three times, so shadows stay open', () => {
+test('clear midday sun outweighs the sky fill five to fifteen times, so shadows read deep', () => {
   const ratio = keyToFill({ ...stock, daylight: 'day', weather: 'clear' })
-  expect(ratio).toBeGreaterThan(1.8)
-  expect(ratio).toBeLessThan(3.5)
+  expect(ratio).toBeGreaterThan(5)
+  expect(ratio).toBeLessThan(15)
 })
 
 test('cloud cover hands the lighting from the sun to the sky', () => {
@@ -50,7 +50,7 @@ test('moonlight is a cool key over a dimmer fill and stays far below daylight', 
   expect(night.sunlight).toBeLessThan(day.sunlight * 0.5)
   const ratio = keyToFill({ ...stock, daylight: 'night' })
   expect(ratio).toBeGreaterThan(1.2)
-  expect(ratio).toBeLessThan(5)
+  expect(ratio).toBeLessThan(8)
 })
 
 test('a low sun is warmer and lower than the midday sun', () => {

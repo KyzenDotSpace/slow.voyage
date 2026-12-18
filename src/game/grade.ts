@@ -12,7 +12,9 @@ export const gradeLook = {
   warm: [0.035, 0.012, -0.018],
   coolBelow: 0.24,
   cool: [-0.012, 0, 0.04],
-  lift: 0.022,
+  lift: 0.008,
+  toe: 0.24,
+  toePower: 1.14,
   liftTint: [0.96, 1, 1.05],
 } as const
 
@@ -78,7 +80,9 @@ export function gradeColor(color: Triple): Triple {
       channel +
       (look.warm[index] ?? 0) * warm +
       (look.cool[index] ?? 0) * cool * smooth(0, 0.05, level)
-    const lifted = look.lift * (look.liftTint[index] ?? 1) + tinted * (1 - look.lift)
+    const toed =
+      tinted < look.toe ? look.toe * (Math.max(tinted, 0) / look.toe) ** look.toePower : tinted
+    const lifted = look.lift * (look.liftTint[index] ?? 1) + toed * (1 - look.lift)
     return Math.min(1, Math.max(0, lifted))
   }) as Triple
 }

@@ -5,10 +5,10 @@ export const roadLayout = {
   railGap: 0.4,
   railHeight: 0.78,
   railSegmentLength: 5,
-  edgeWidth: 0.1,
+  edgeWidth: 0.14,
   centerWidth: 0.12,
   dashLength: 3,
-  dashPeriod: 6,
+  dashPeriod: 12,
   rowSpacing: 1.25,
 }
 

@@ -419,8 +419,8 @@ export function firingFrequency(sound: EngineSound, rpm: number) {
 }
 
 export const combustion = {
-  spread: 0.12,
-  jitter: 0.003,
+  spread: 0.16,
+  jitter: 0.008,
   cut: 0.9,
   ramp: 0.01,
   release: 0.05,
