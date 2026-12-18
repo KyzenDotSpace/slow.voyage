@@ -2,20 +2,25 @@ import * as THREE from 'three'
 
 export const gradeLook = {
   size: 32,
-  greenHue: 112,
-  greenReach: 48,
-  greenTurn: 5,
-  cyanHue: 170,
+  saturation: 0.8,
+  greenHue: 108,
+  greenReach: 56,
+  greenTurn: 9,
+  cyanHue: 175,
   cyanReach: 50,
-  calm: 0.22,
-  warmFrom: 0.62,
-  warm: [0.035, 0.012, -0.018],
-  coolBelow: 0.24,
-  cool: [-0.012, 0, 0.04],
-  lift: 0.008,
-  toe: 0.24,
-  toePower: 1.14,
-  liftTint: [0.96, 1, 1.05],
+  calm: 0.32,
+  blueHue: 212,
+  blueReach: 42,
+  skyCalm: 0.38,
+  shadowBelow: 0.32,
+  shadowCalm: 0.5,
+  warmFrom: 0.5,
+  warm: [0.04, 0.016, -0.034],
+  mid: [1, 0.99, 0.95],
+  lift: 0.042,
+  toe: 0.32,
+  toePower: 1.24,
+  liftTint: [1.03, 1.01, 0.92],
 } as const
 
 type Triple = [red: number, green: number, blue: number]
@@ -69,17 +74,22 @@ export function gradeColor(color: Triple): Triple {
   const [hue, saturation, value] = toHsv(color)
   const green = bell(hue, look.greenHue, look.greenReach)
   const cyan = bell(hue, look.cyanHue, look.cyanReach)
+  const blue = bell(hue, look.blueHue, look.blueReach)
   const turned = hue - look.greenTurn * green * smooth(0.05, 0.3, saturation)
-  const calmed = saturation * (1 - look.calm * Math.max(green, cyan))
+  const shadow = 1 - smooth(0, look.shadowBelow, value)
+  const calmed =
+    saturation *
+    look.saturation *
+    (1 - look.calm * Math.max(green, cyan)) *
+    (1 - look.skyCalm * blue) *
+    (1 - look.shadowCalm * shadow)
   const shifted = fromHsv([turned, calmed, value])
   const level = 0.2126 * shifted[0] + 0.7152 * shifted[1] + 0.0722 * shifted[2]
   const warm = smooth(look.warmFrom, 1, level)
-  const cool = 1 - smooth(0, look.coolBelow, level)
+  const middle = smooth(0.04, 0.3, level) * (1 - smooth(0.6, 0.95, level))
   return shifted.map((channel, index) => {
     const tinted =
-      channel +
-      (look.warm[index] ?? 0) * warm +
-      (look.cool[index] ?? 0) * cool * smooth(0, 0.05, level)
+      channel * (1 + ((look.mid[index] ?? 1) - 1) * middle) + (look.warm[index] ?? 0) * warm
     const toed =
       tinted < look.toe ? look.toe * (Math.max(tinted, 0) / look.toe) ** look.toePower : tinted
     const lifted = look.lift * (look.liftTint[index] ?? 1) + toed * (1 - look.lift)

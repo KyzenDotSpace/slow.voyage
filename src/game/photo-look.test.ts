@@ -16,12 +16,22 @@ test('the grade calms lime greens toward olive and leaves neutral grey almost un
   for (const channel of grey) expect(Math.abs(channel - 0.5)).toBeLessThan(0.04)
 })
 
-test('the grade warms highlights, cools shadows and lifts black', () => {
+test('the grade warms highlights, keeps shadows olive rather than teal and lifts black', () => {
   const bright = gradeColor([0.9, 0.9, 0.9])
   expect(bright[0]).toBeGreaterThan(bright[2])
   const dark = gradeColor([0.08, 0.08, 0.08])
-  expect(dark[2]).toBeGreaterThan(dark[0])
-  expect(Math.min(...gradeColor([0, 0, 0]))).toBeGreaterThan(0)
+  expect(dark[0]).toBeGreaterThanOrEqual(dark[2])
+  const teal: [number, number, number] = [0.06, 0.1, 0.095]
+  expect(saturation(gradeColor(teal))).toBeLessThan(saturation(teal) * 0.6)
+  expect(Math.min(...gradeColor([0, 0, 0]))).toBeGreaterThan(0.03)
+  expect(gradeColor([0.06, 0.06, 0.06])[1]).toBeGreaterThan(0.06)
+})
+
+test('the grade mutes a bright blue sky toward a soft grey blue', () => {
+  const sky: [number, number, number] = [0.45, 0.62, 0.85]
+  const graded = gradeColor(sky)
+  expect(saturation(graded)).toBeLessThan(saturation(sky) * 0.6)
+  expect(graded[2]).toBeGreaterThan(graded[0])
 })
 
 test('the grade table is a full opaque cube', () => {
@@ -31,8 +41,12 @@ test('the grade table is a full opaque cube', () => {
 })
 
 test('auto exposure stays within its range and adapts faster to darkness than to light', () => {
-  expect(exposureTarget(-20, 20)).toBe(exposureMeter.range)
-  expect(exposureTarget(20, -20)).toBe(-exposureMeter.range)
+  expect(exposureTarget(-20, 20)).toBe(exposureMeter.lift)
+  expect(exposureTarget(20, -20)).toBe(-exposureMeter.drop)
+  const gloomy = exposureMeter.dimFloor + 0.1
+  expect(exposureTarget(gloomy, gloomy - 1)).toBeGreaterThan(-0.05)
+  expect(exposureTarget(gloomy, gloomy - 1)).toBeLessThanOrEqual(0)
+  expect(exposureMeter.lift).toBeLessThan(exposureMeter.drop)
   const toDark = adaptExposure(0, -1, 0.25)
   const toLight = adaptExposure(0, 1, 0.25)
   expect(Math.abs(toDark)).toBeGreaterThan(Math.abs(toLight))

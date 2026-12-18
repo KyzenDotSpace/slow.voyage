@@ -25,9 +25,10 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { Cluster, MouseBar, RoadFinder, Speed, Trip, TurnBack } from './components/Dashboard'
+import { Gauge, MouseBar, PlaceCard, RoadFinder, Trip, TurnBack } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
+import { HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { Modal } from './components/Modal'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -56,6 +57,8 @@ const vehicleIcons: Record<Vehicle, typeof Car> = {
   supercar: Zap,
 }
 
+const hudRest = 3200
+
 export function Drive() {
   const {
     canvas,
@@ -77,7 +80,6 @@ export function Drive() {
     offline,
     error,
     setError,
-    toast,
     announce,
     update,
     apply,
@@ -97,7 +99,10 @@ export function Drive() {
     garageJob,
   } = useDrive()
   const garaged = state.garage.phase !== 'idle'
-  const assistance = state.assistance === 'off' ? settings.autodriveMode : state.assistance
+  const named = (mode: typeof state.assistance) =>
+    mode === 'full' && settings.laneCruise ? 'Lane cruise' : assistanceLabels[mode]
+  const modeLabel = named(state.assistance)
+  const autoLabel = named(state.assistance === 'off' ? settings.autodriveMode : state.assistance)
   const VehicleIcon = vehicleIcons[settings.vehicle]
   const root = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -120,6 +125,27 @@ export function Drive() {
     apply()
     return telemetry.subscribe(apply)
   }, [telemetry])
+  useEffect(() => {
+    const node = root.current
+    if (!node || !started) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const wake = () => {
+      node.dataset.idle = 'false'
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        node.dataset.idle = 'true'
+      }, hudRest)
+    }
+    wake()
+    window.addEventListener('pointermove', wake)
+    window.addEventListener('pointerdown', wake)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', wake)
+      window.removeEventListener('pointerdown', wake)
+      delete node.dataset.idle
+    }
+  }, [started])
   const shownPicture = carPictureFor(settings)
   useEffect(() => {
     if (started) void warmCarPicture(shownPicture)
@@ -147,30 +173,93 @@ export function Drive() {
         <MouseBar store={telemetry} />
       )}
       <header className="topbar">
-        <div className="top-actions">
-          {!started && offline && (
-            <span className="offline-status" title="Ready to play without an internet connection">
-              <span className="status-dot" />
-              Offline ready
-            </span>
-          )}
-          <IconButton label="Driving controls" onClick={() => setHelp(true)}>
-            <CircleHelp />
-          </IconButton>
-          <IconButton label={settings.volume ? 'Mute sound' : 'Unmute sound'} onClick={toggleMute}>
-            {settings.volume ? <Volume2 /> : <VolumeX />}
-          </IconButton>
-          <IconButton label="Fullscreen" onClick={fullscreen}>
-            <Expand />
-          </IconButton>
-          <IconButton
-            label="Open settings"
-            active={panel}
-            onClick={() => setPanel((current) => !current)}
-          >
-            <Settings2 />
-          </IconButton>
-        </div>
+        {started ? (
+          <nav className="hud-actions" aria-label="Drive controls">
+            <div className="hud-tools">
+              <IconButton
+                label={`${autoLabel} ${state.assistance !== 'off' ? 'on' : 'off'} (F)`}
+                active={state.assistance !== 'off'}
+                onClick={toggleAuto}
+              >
+                <Route />
+              </IconButton>
+              <IconButton label={`Change camera (${settings.camera})`} onClick={cycleCamera}>
+                <Camera />
+              </IconButton>
+              <IconButton label="Photo mode" onClick={togglePhoto}>
+                <Aperture />
+              </IconButton>
+              <IconButton
+                label={`Switch vehicle (${bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]})`}
+                onClick={() => cycleVehicle(1)}
+              >
+                <VehicleIcon />
+              </IconButton>
+              <IconButton
+                label="Reset car to road"
+                onClick={() => {
+                  engine.current?.reset()
+                  announce('Back on the road.')
+                }}
+              >
+                <RotateCcw />
+              </IconButton>
+              <span className="hud-rule" />
+              <IconButton label="Driving controls" onClick={() => setHelp(true)}>
+                <CircleHelp />
+              </IconButton>
+              <IconButton label="Fullscreen" onClick={fullscreen}>
+                <Expand />
+              </IconButton>
+              <IconButton
+                label="Open settings"
+                active={panel}
+                onClick={() => setPanel((current) => !current)}
+              >
+                <Settings2 />
+              </IconButton>
+              <span className="hud-rule" />
+            </div>
+            <IconButton
+              label={settings.volume ? 'Mute sound' : 'Unmute sound'}
+              onClick={toggleMute}
+            >
+              {settings.volume ? <Volume2 /> : <VolumeX />}
+            </IconButton>
+            <span className="hud-rule" />
+            <IconButton label={state.paused ? 'Resume driving' : 'Pause driving'} onClick={pause}>
+              {state.paused ? <Play /> : <Pause />}
+            </IconButton>
+          </nav>
+        ) : (
+          <div className="top-actions">
+            {offline && (
+              <span className="offline-status" title="Ready to play without an internet connection">
+                <span className="status-dot" />
+                Offline ready
+              </span>
+            )}
+            <IconButton label="Driving controls" onClick={() => setHelp(true)}>
+              <CircleHelp />
+            </IconButton>
+            <IconButton
+              label={settings.volume ? 'Mute sound' : 'Unmute sound'}
+              onClick={toggleMute}
+            >
+              {settings.volume ? <Volume2 /> : <VolumeX />}
+            </IconButton>
+            <IconButton label="Fullscreen" onClick={fullscreen}>
+              <Expand />
+            </IconButton>
+            <IconButton
+              label="Open settings"
+              active={panel}
+              onClick={() => setPanel((current) => !current)}
+            >
+              <Settings2 />
+            </IconButton>
+          </div>
+        )}
       </header>
       {!started && (
         <>
@@ -231,80 +320,33 @@ export function Drive() {
       )}
       {started && (
         <>
+          <PlaceCard
+            store={telemetry}
+            units={settings.units}
+            seed={settings.seed}
+            landscape={settings.landscape}
+          />
           <aside className="minimap" aria-label="Map of the road around you">
             <canvas ref={minimap} />
             <div className="minimap-caption">
               {state.found > 0 && <span>FOUND {state.found}</span>}
+              <RoadFinder store={telemetry} units={settings.units} />
             </div>
-            <RoadFinder store={telemetry} units={settings.units} />
           </aside>
           <TurnBack store={telemetry} units={settings.units} />
           <section className="telemetry" aria-label="Driving dashboard">
-            {settings.tachometer ? (
-              <Cluster
-                store={telemetry}
-                units={settings.units}
-                manual={settings.transmission === 'manual'}
-                quiet={state.paused || panel || help}
-                redline={fitCar(settings).profile.redline}
-                aids={settings}
-                live={() => engine.current?.physics.revs() ?? null}
-                onNeutral={() => engine.current?.toggleNeutral()}
-              />
-            ) : (
-              <Speed
-                store={telemetry}
-                units={settings.units}
-                manual={settings.transmission === 'manual'}
-                quiet={state.paused || panel || help}
-                aids={settings}
-                onNeutral={() => engine.current?.toggleNeutral()}
-              />
-            )}
-            <div className="drive-toolbar">
-              <IconButton label={state.paused ? 'Resume driving' : 'Pause driving'} onClick={pause}>
-                {state.paused ? <Play /> : <Pause />}
-              </IconButton>
-              <span className="toolbar-divider" />
-              <button
-                type="button"
-                className={`auto-button ${state.assistance !== 'off' ? 'enabled' : ''}`}
-                data-assistance={state.assistance}
-                onClick={toggleAuto}
-              >
-                <Route size={16} />
-                <span>
-                  {assistance === 'full' && settings.laneCruise
-                    ? 'Lane cruise'
-                    : assistanceLabels[assistance]}{' '}
-                  <b>{state.assistance !== 'off' ? 'on' : 'off'}</b>
-                </span>
-                <kbd>F</kbd>
-              </button>
-              <span className="toolbar-divider" />
-              <IconButton label={`Change camera (${settings.camera})`} onClick={cycleCamera}>
-                <Camera />
-              </IconButton>
-              <IconButton label="Photo mode" onClick={togglePhoto}>
-                <Aperture />
-              </IconButton>
-              <IconButton
-                label={`Switch vehicle (${bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]})`}
-                onClick={() => cycleVehicle(1)}
-              >
-                <VehicleIcon />
-              </IconButton>
-              <IconButton
-                label="Reset car to road"
-                onClick={() => {
-                  engine.current?.reset()
-                  announce('Back on the road.')
-                }}
-              >
-                <RotateCcw />
-              </IconButton>
-            </div>
-            <Trip store={telemetry} units={settings.units} lifetime={lifetime} />
+            <Gauge
+              store={telemetry}
+              units={settings.units}
+              manual={settings.transmission === 'manual'}
+              quiet={state.paused || panel || help}
+              revs={settings.tachometer}
+              redline={fitCar(settings).profile.redline}
+              mode={modeLabel}
+              aids={settings}
+              live={() => engine.current?.physics.revs() ?? null}
+              onNeutral={() => engine.current?.toggleNeutral()}
+            />
           </section>
           <div className="touch-controls">
             <div>
@@ -381,6 +423,7 @@ export function Drive() {
             <span className="eyebrow">TAKE YOUR TIME</span>
             <h2 id="pause-title">The road can wait.</h2>
             <p>A quiet moment. We’ll be right here.</p>
+            <Trip store={telemetry} units={settings.units} lifetime={lifetime} />
             <button type="button" className="primary-button" onClick={pause}>
               <Play size={16} /> Keep wandering
             </button>
@@ -441,9 +484,7 @@ export function Drive() {
           </section>
         </Modal>
       )}
-      <div className={`toast ${toast ? 'visible' : ''}`} role="status">
-        {toast}
-      </div>
+      <HudCards />
     </main>
   )
 }
