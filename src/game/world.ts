@@ -138,7 +138,7 @@ export const defaults: Settings = {
   volume: 0.25,
   quality: 'ultra',
   units: 'km',
-  tachometer: false,
+  tachometer: true,
   grip: 1,
   power: 1,
   seed: 42,
