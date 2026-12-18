@@ -8,6 +8,7 @@ import {
   markingWear,
   RoadSurface,
   roadWearLook,
+  wetLook,
 } from './road-surface'
 
 function compiled(material: THREE.MeshStandardMaterial) {
@@ -144,4 +145,42 @@ test('grass creeps over the edge of worn and broken roads only on the full surfa
   expect(creepLook.reach).toBeLessThanOrEqual(0.25)
   full.dispose()
   plain.dispose()
+})
+
+test('soaked asphalt goes dark while puddles stay bright mirrors over a rougher film', () => {
+  expect(wetLook.darken + wetLook.darkenVary).toBeLessThan(0.75)
+  expect(wetLook.puddleDiffuse).toBeLessThan(wetLook.darken)
+  expect(wetLook.puddleSheen).toBeGreaterThan(wetLook.filmSheen * 10)
+  expect(wetLook.filmMirror[1]).toBeLessThan(0.72)
+  const source = compiled(surface(false).material).fragmentShader
+  expect(source).toContain(`mix(1.0, ${wetLook.darken.toFixed(3)} + roadSurfaceNoise`)
+  expect(source).toContain(`roadSheen * ${wetLook.puddleSheen.toFixed(3)}`)
+})
+
+test('lit tail lamps streak across wet tarmac and puddles but leave a dry road alone', () => {
+  const road = surface(false)
+  const source = compiled(road.material).fragmentShader
+  expect(source).toContain('uniform vec3 roadLamps[2];')
+  expect(source).toContain('if (roadLampWet > 0.0)')
+  expect(source).toContain('float roadLampWet = clamp(roadPuddle + roadWetness')
+  expect(wetLook.glintAlong).toBeGreaterThan(wetLook.glintAcross * 5)
+  const lamps = [new THREE.PointLight('#ff2812', 2), new THREE.PointLight('#ff2812', 0)]
+  lamps[0]?.position.set(0.6, 0.7, 2)
+  for (const lamp of lamps) lamp.updateMatrixWorld()
+  road.glintFrom(lamps)
+  const camera = new THREE.PerspectiveCamera()
+  camera.position.set(0, 2, 8)
+  camera.updateMatrixWorld()
+  road.material.onBeforeRender(
+    {} as THREE.WebGLRenderer,
+    new THREE.Scene(),
+    camera,
+    new THREE.BufferGeometry(),
+    new THREE.Mesh(),
+    null as unknown as THREE.Group,
+  )
+  const [lit, off] = road.uniforms.roadLampGlow.value
+  expect(lit?.r).toBeGreaterThan(1)
+  expect(off?.r).toBe(0)
+  expect(road.uniforms.roadLamps.value[0]?.z).toBeCloseTo(-6)
 })
