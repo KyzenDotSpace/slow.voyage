@@ -1282,6 +1282,7 @@ export class RoadEngine {
     this.lamps.setLevel(level)
     const solid = this.sky.material.uniforms.solid
     if (solid) solid.value = this.cinema || this.ultra ? 0 : 1
+    this.terrain.coverEdges(!!(this.cinema || this.ultra))
   }
   probe() {
     const context = this.renderer.getContext()
