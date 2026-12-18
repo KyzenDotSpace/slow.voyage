@@ -164,7 +164,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     steeringSpeed: 1.2,
     steeringAcceleration: 9,
     steeringInterval: 1.3,
-    roadGrip: 1,
+    roadGrip: 0.9,
     looseGrip: 1.4,
     drivetrain: 'all',
     brakeBias: 0.7,
