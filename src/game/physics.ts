@@ -19,6 +19,14 @@ import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
 import { Drift, drift as driftLimits, frontAlignment } from './drift'
 import { forwardDriveForce, reverseDriveForce } from './drive'
 import {
+  LaunchControl,
+  type LaunchPhase,
+  launchControl,
+  modeTuning,
+  pedalMap,
+  tractionAllowed,
+} from './drive-modes'
+import {
   boostPull,
   type Fitted,
   fitCar,
@@ -75,6 +83,7 @@ export interface Telemetry {
   antilock: boolean
   traction: boolean
   stability: boolean
+  launch: LaunchPhase
 }
 const directionChangeSpeed = 0.05
 const brakeResponseSeconds = 0.1
@@ -101,6 +110,7 @@ export class CarPhysics {
   steeringControl = new Steering()
   hold = new HeadingHold()
   drift = new Drift()
+  launch = new LaunchControl()
   trim = 0
   yawRate = 0
   lateralSpeed = 0
@@ -187,6 +197,7 @@ export class CarPhysics {
     this.steeringControl.reset()
     this.hold.reset()
     this.drift.reset()
+    this.launch.reset()
     this.trim = 0
     this.tireSteeringLimit = Number.POSITIVE_INFINITY
     this.scrape =
@@ -296,7 +307,13 @@ export class CarPhysics {
       boost: false,
     }
   }
-  update(dt: number, input: Input, settings: Settings) {
+  update(dt: number, pedals: Input, settings: Settings) {
+    const tuning = modeTuning[settings.driveMode]
+    const input =
+      tuning.pedal === 1
+        ? pedals
+        : { ...pedals, throttle: pedalMap(pedals.throttle, settings.driveMode) }
+    const launch = this.launch.update(settings.driveMode, pedals, this.speed, dt)
     const fitted = fitCar(settings)
     const vehicle = fitted.metrics
     const body = bodyFor(settings)
@@ -370,11 +387,11 @@ export class CarPhysics {
             : 0)) *
           pull -
         overrun
-    this.driveForce += clamp(
-      targetForce - this.driveForce,
-      -vehicle.jerk * dt * 0.5,
-      vehicle.jerk * dt * 0.5,
-    )
+    const jerk = vehicle.jerk * tuning.jerk * dt * 0.5
+    this.driveForce =
+      launch === 'launching'
+        ? targetForce
+        : this.driveForce + clamp(targetForce - this.driveForce, -jerk, jerk)
     const bite = vehicle.brake * brakeShare(fitted.brakes, this.brakeHeat)
     this.brakeForce = brake
       ? Math.min(bite * brake, this.brakeForce + (bite * dt) / brakeResponseSeconds)
@@ -460,6 +477,11 @@ export class CarPhysics {
       this.world.film.gripFactor(settings.weather),
       this.antilockPhase,
       this.drift.rearGrip(input.throttle),
+      launch === 'launching'
+        ? launchControl.hold
+        : tractionAllowed(settings.driveMode, settings.tractionControl)
+          ? tuning.tractionHold
+          : null,
     )
     this.antilockLinger = acceleration.antilock
       ? antilock.linger
@@ -477,14 +499,15 @@ export class CarPhysics {
       : 0
     if (sliding)
       this.stability = this.drift.balance(this, input.steer, input.throttle, handbrake, dt)
-    else if (!handbrake && !skidding) {
+    else if (!handbrake && !skidding && tuning.stability) {
       this.stability = stabilize(this, traction, vehicle.wheelbase, dt, {
         braking: brake > 0,
         assist:
           settings.vehicle === 'motorcycle' || input.steeringSource === 'automatic'
             ? 'strong'
             : settings.steeringAssist,
-        sport: this.suspension.wheels.some((wheel) => wheel.spinning),
+        sport:
+          tuning.stability === 'sport' || this.suspension.wheels.some((wheel) => wheel.spinning),
       })
     } else this.stability = 0
     this.feather = this.suspension.wheels.some((wheel) => wheel.spinning)
@@ -642,13 +665,16 @@ export class CarPhysics {
     this.slip =
       this.suspension.wheels.reduce((sum, wheel) => sum + wheel.slip, 0) /
       this.suspension.wheels.length
-    this.gearbox.update(
-      this.drift.active ? Math.hypot(this.speed, this.lateralSpeed) : this.speed,
-      !neutral && (this.speed < -0.1 || backing) ? input.brake : input.throttle,
-      dt,
-      manual,
-      neutral,
-    )
+    this.gearbox.eagerness = tuning.eagerness
+    if (launch === 'armed') this.gearbox.holdLaunch(input.throttle, launchControl.revs, dt)
+    else
+      this.gearbox.update(
+        this.drift.active ? Math.hypot(this.speed, this.lateralSpeed) : this.speed,
+        !neutral && (this.speed < -0.1 || backing) ? input.brake : input.throttle,
+        dt,
+        manual,
+        neutral,
+      )
   }
   private pushFence(span: FenceSpan, obstacle: Obstacle, mass: number, dt: number) {
     const sin = Math.sin(this.yaw)
@@ -730,6 +756,7 @@ export class CarPhysics {
       antilock: this.antilockLamp > 0,
       traction: this.tractionLamp > 0,
       stability: this.stabilityLamp > 0,
+      launch: this.launch.phase,
     }
   }
 }

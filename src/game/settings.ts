@@ -2,6 +2,7 @@ import { bikeExhausts } from './bike-exhausts'
 import { decodeBindings } from './controller-bindings'
 import { cruiseLimits } from './cruise'
 import { limitedHardware } from './device'
+import { driveModes } from './drive-modes'
 import { engineCars } from './engine-catalog'
 import { landscapeIds } from './landscapes'
 import { bikeIds } from './motorcycles'
@@ -71,6 +72,7 @@ export function decodeSettings(stored: unknown): Settings {
       'units',
       'autodriveMode',
       'controllerMode',
+      'driveMode',
     ] as const) {
       const options: Record<typeof key, readonly string[]> = {
         landscape: landscapeIds,
@@ -99,6 +101,7 @@ export function decodeSettings(stored: unknown): Settings {
         units: ['km', 'mi'],
         autodriveMode: ['full', 'steer', 'speed'],
         controllerMode: ['standard', 'custom'],
+        driveMode: driveModes,
       }
       if (typeof values[key] === 'string' && options[key].includes(values[key]))
         Object.assign(result, { [key]: values[key] })
