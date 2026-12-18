@@ -1,6 +1,7 @@
 import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
 import { garageClearing } from './garages'
 import { landscapeProfiles } from './landscapes'
+import { roadLayout, roadPoint } from './road'
 import { clamp, type Landscape, random, type World } from './world'
 
 export const coniferBuild = { slim: 0.6, spread: 0.2 }
@@ -479,4 +480,56 @@ export function scatteredPlants(
     }
   }
   return { trees, shrubs }
+}
+
+export const thicketLayout = {
+  setback: 1.1,
+  depth: 8,
+  bias: 1.3,
+  least: 0.8,
+  grow: 2.6,
+  gap: { scale: 34, from: -0.55 },
+} as const
+
+export interface VergeShrub {
+  variant: 2 | 3
+  x: number
+  s: number
+  ground: number
+  height: number
+  width: number
+  yaw: number
+  shade: number
+}
+
+export function vergeThicket(
+  world: World,
+  start: number,
+  length: number,
+  count: number,
+  rng: () => number,
+) {
+  const shrubs: VergeShrub[] = []
+  const { halfWidth } = world.roadway
+  const { setback, depth, bias, least, grow, gap } = thicketLayout
+  const seed = world.shapeSeed
+  for (let index = 0; index < count; index++) {
+    const s = start + rng() * length
+    const side = rng() < 0.5 ? -1 : 1
+    const reach = rng() ** bias
+    const height = least + reach * grow * (0.55 + rng() * 0.45)
+    const width = height * (0.95 + rng() * 0.4)
+    const variant = rng() < 0.5 ? 2 : 3
+    const yaw = rng() * Math.PI
+    const shade = 0.82 + rng() * 0.3
+    const lane = halfWidth + roadLayout.verge + setback + width * 0.35
+    const road = world.road(s)
+    const point = roadPoint(road, s, side * (lane + reach * depth))
+    if (noise(point.x, point.s, gap.scale, seed + 4421) < gap.from) continue
+    if (garageClearing(world, point.x, point.s)) continue
+    const ground = roadsidePlantHeight(world, point.x, point.s)
+    if (ground === null || besideSheer(world, point.x, point.s, ground)) continue
+    shrubs.push({ variant, x: point.x, s: point.s, ground, height, width, yaw, shade })
+  }
+  return shrubs
 }

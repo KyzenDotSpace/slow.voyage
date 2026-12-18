@@ -69,8 +69,16 @@ export const forest: Scene = {
   shore: true,
   snowLine: null,
   treeLine: null,
-  woodland: { threshold: -0.58, evergreen: 0.78, start: 12 },
-  roadside: { trees: 52, shrubs: 400, conifers: 0.7, narrow: 0.12, stature: 2.1 },
+  woodland: { threshold: -0.58, evergreen: 0.78, start: 10.5 },
+  roadside: {
+    trees: 52,
+    shrubs: 400,
+    conifers: 0.7,
+    narrow: 0.12,
+    stature: 2.1,
+    thicket: 520,
+    reach: 10.5,
+  },
   grass: 2400,
   ground: { base: '#4b4a2e', light: '#61793a' },
   field,
@@ -109,7 +117,7 @@ export const forest: Scene = {
   rocks: scatteredRocks(4),
   flora: [
     { kinds: ['swordLarge', 'swordWide', 'smallBush', 'stump'], count: 8 },
-    { kinds: ferns, count: 190, band: [4, 20], bias: 1.5, slope: 0.6 },
+    { kinds: ferns, count: 250, band: [4.3, 12], bias: 1.7, slope: 0.7 },
     { kinds: ferns, count: 40, band: [18, 60], bias: 1, slope: 0.6 },
     {
       kinds: ['nurseLog', 'nurseLog', 'nurseLog', 'snag'],
@@ -117,6 +125,13 @@ export const forest: Scene = {
       band: [9, 45],
       bias: 1.3,
       slope: 0.3,
+    },
+    {
+      kinds: ['smallBush', 'smallBush', 'swordWide'],
+      count: 90,
+      band: [4.6, 12],
+      bias: 1.4,
+      slope: 0.7,
     },
   ],
   trees: {
