@@ -1,7 +1,13 @@
 import * as THREE from 'three'
 import type { Suspension } from './suspension'
 
-export const shutterLook = { taps: 9, bodyTaps: 5, bodyReach: 0.5, bodyLongest: 0.08 } as const
+export const shutterLook = {
+  taps: 13,
+  bodyTaps: 5,
+  bodyReach: 0.15,
+  bodyLongest: 0.08,
+  longest: 0.6,
+} as const
 
 export class Shutter {
   private previous = new THREE.Matrix4()
@@ -73,7 +79,7 @@ uniform vec4 spin;
 uniform vec3 subjectBounds;`
 
 export function expose(texture: string, uv: string, depth: string) {
-  const { taps, bodyTaps, bodyReach, bodyLongest } = shutterLook
+  const { taps, bodyTaps, bodyReach, bodyLongest, longest } = shutterLook
   return `
   if (rush > 0.002 && ${depth} < 1.0) {
     vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth}*2.0 - 1.0, 1.0);
@@ -87,7 +93,7 @@ export function expose(texture: string, uv: string, depth: string) {
     if (last.w > 0.0 && moving > 0.01) {
       vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
       float travel = length(flow);
-      if (travel > 0.00055 && travel < 0.16) {
+      if (travel > 0.00055 && travel < ${longest.toFixed(2)}) {
         vec2 stride = flow * min(1.0,rushReach/travel) * moving / ${taps.toFixed(1)};
         float jitter = grain(gl_FragCoord.xy);
         for(int i=0;i<${taps};i++) color += texture2D(${texture},${uv}+stride*(float(i)+jitter-${(taps / 2).toFixed(1)})).rgb;

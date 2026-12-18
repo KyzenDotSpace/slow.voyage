@@ -176,7 +176,8 @@ export const cinemaLook = {
   contrast: 0.14,
   saturation: 1,
   vignette: 0.26,
-  rushReach: 0.02,
+  rushReach: 0.07,
+  shutterOpen: 0.011,
 } as const
 
 export function brightFragment(sampler: string) {

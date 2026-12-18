@@ -19,7 +19,7 @@ import { DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
-import { CinematicPipeline } from './cinema'
+import { CinematicPipeline, cinemaLook } from './cinema'
 import { setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle } from './coachwork'
 import {
@@ -2447,7 +2447,7 @@ export class RoadEngine {
         !this.photo &&
         !this.paused &&
         !this.workshop.session.active
-          ? clamp(0.009 / Math.max(0.008, this.framePace), 0.12, 0.7)
+          ? clamp(cinemaLook.shutterOpen / Math.max(0.008, this.framePace), 0.12, 0.7)
           : 0
       pipeline.lensRain =
         this.wetRoad && this.view.motion
