@@ -26,6 +26,24 @@ export const asphaltLook = {
 
 export const asphaltGrain = { painted: 1, photo: 5 / 6 }
 
+export const wetLook = {
+  darken: 0.48,
+  darkenVary: 0.2,
+  puddleDiffuse: 0.22,
+  filmRough: [0.32, 0.56],
+  puddleSheen: 0.62,
+  filmSheen: 0.03,
+  filmMirror: [0.03, 0.14],
+  envWet: 0.45,
+  glintAcross: 0.05,
+  glintAlong: 0.9,
+  glintFilm: 0.5,
+  glintFade: 0.06,
+  glintGain: 0.7,
+} as const
+
+const fixed = (value: number) => value.toFixed(3)
+
 export const markingLook = {
   color: '#c6c4b8',
   roughness: 0.72,
@@ -216,6 +234,8 @@ export class RoadSurface {
     roadRain: { value: 0 },
     roadSnow: { value: 0 },
     roadSky: { value: new THREE.Color() },
+    roadLamps: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+    roadLampGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
   }
   material: THREE.MeshStandardMaterial
   marking: ReturnType<typeof roadMarkingMaterial>
@@ -281,6 +301,8 @@ uniform vec3 roadVerge;
 uniform float roadRain;
 uniform float roadSnow;
 uniform vec3 roadSky;
+uniform vec3 roadLamps[2];
+uniform vec3 roadLampGlow[2];
 uniform float roadTime;
 ${photo ? 'uniform sampler2D roadOrmMap;' : ''}
 ${meadowNoise}
@@ -329,7 +351,7 @@ if (roadPatch > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * mix(vec3(0.25), roadPatchGrain, ${(asphaltLook.contrast * 0.8).toFixed(2)}) * ${asphaltLook.albedo.toFixed(2)} * mix(0.82, 1.0, roadPatchShape.x * 0.5 + roadPatchRoll.z * 0.5), roadPatch);
 }
 diffuseColor.rgb *= 1.0 - roadOrm.r * ${asphaltLook.cavity.toFixed(2)};
-diffuseColor.rgb *= (0.92 + roadVariation * 0.16) * mix(1.0, 0.72 + roadSurfaceNoise * 0.26, roadWetness);
+diffuseColor.rgb *= (0.92 + roadVariation * 0.16) * mix(1.0, ${fixed(wetLook.darken)} + roadSurfaceNoise * ${fixed(wetLook.darkenVary)}, roadWetness);
 float roadSectionCarry = originCarry(-1.0 / ${asphaltLook.sectionLength.toFixed(1)});
 float roadSectionAt = roadAlong / ${asphaltLook.sectionLength.toFixed(1)} + roadSectionCarry;
 float roadJointIndex = mod(floor(roadSectionAt + 0.5) + originWhole(-1.0 / ${asphaltLook.sectionLength.toFixed(1)}, roadSectionCarry), 1024.0);
@@ -464,7 +486,7 @@ if (roadSnow > 0.0) {
   diffuseColor.rgb *= 1.0-roadIce*0.36;
   diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.48,0.54,0.6)*(0.61+roadGrit*0.56),roadSlush);
 }
-diffuseColor.rgb *= mix(1.0, 0.3, roadPuddle);`,
+diffuseColor.rgb *= mix(1.0, ${fixed(wetLook.puddleDiffuse)}, roadPuddle);`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <roughnessmap_fragment>',
@@ -475,7 +497,7 @@ roughnessFactor = mix(roughnessFactor, 0.38, roadTar * 0.8);
 roughnessFactor = mix(roughnessFactor, 1.0, roadCrumble);
 roughnessFactor = mix(roughnessFactor, 1.0, roadCreep);
 float surfaceWetness = smoothstep(0.25, 0.75, roadSurfaceNoise);
-roughnessFactor = mix(roughnessFactor, mix(0.26, 0.59, surfaceWetness), roadWetness);
+roughnessFactor = mix(roughnessFactor, mix(${fixed(wetLook.filmRough[0])}, ${fixed(wetLook.filmRough[1])}, surfaceWetness), roadWetness);
 roughnessFactor = mix(roughnessFactor, mix(1.0, 0.5, roadWetness), roadDirt * 0.7);
 roughnessFactor = mix(roughnessFactor,0.29+0.16*roadVariation,roadIce);
 roughnessFactor = mix(roughnessFactor,0.83,roadSlush);
@@ -500,10 +522,22 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
 float roadGlance = 0.05 + 0.95 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
-float roadSheen = roadPuddle + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * 0.14 * (1.0 - surfaceWetness * 0.6);
-gl_FragColor.rgb += roadSky * roadGlance * roadSheen * 0.36 * (1.0-0.63*roadPath);
-float roadFilm = roadPuddle * (0.72 + 0.24 * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (0.04+0.16*surfaceWetness)*(1.0-roadPath);
-gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm, 0.0, 1.0);`,
+float roadSheen = roadPuddle + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
+gl_FragColor.rgb += roadSky * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
+float roadFilm = roadPuddle * (0.72 + 0.24 * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
+gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm, 0.0, 1.0);
+float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
+if (roadLampWet > 0.0) {
+  vec3 roadPoint = -vViewPosition;
+  vec3 roadMirror = reflect(normalize(roadPoint), normal);
+  for (int lamp = 0; lamp < 2; lamp++) {
+    vec3 toLamp = roadLamps[lamp] - roadPoint;
+    float lampReach = length(toLamp);
+    vec3 miss = roadMirror - toLamp / max(lampReach, 1e-3);
+    float streak = exp(-miss.x * miss.x / ${fixed(wetLook.glintAcross ** 2)} - dot(miss.yz, miss.yz) / ${fixed(wetLook.glintAlong ** 2)});
+    gl_FragColor.rgb += roadLampGlow[lamp] * streak * roadLampWet * (0.3 + 0.7 * roadGlance) * ${fixed(wetLook.glintGain)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
+  }
+}`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_physical_fragment>',
@@ -524,6 +558,23 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
     if (this.photo)
       for (const texture of [this.photo.albedo, this.photo.normal])
         texture.repeat.x = width * asphaltGrain.photo
+  }
+  glintFrom(lights: THREE.Light[]) {
+    const place = new THREE.Vector3()
+    this.material.onBeforeRender = (_renderer, _scene, camera) => {
+      for (const [index, glow] of this.uniforms.roadLampGlow.value.entries()) {
+        const light = lights[index]
+        const spot = this.uniforms.roadLamps.value[index]
+        if (!light || !spot || !light.visible || light.intensity <= 0) {
+          glow.setRGB(0, 0, 0)
+          continue
+        }
+        spot.copy(
+          place.setFromMatrixPosition(light.matrixWorld).applyMatrix4(camera.matrixWorldInverse),
+        )
+        glow.copy(light.color).multiplyScalar(light.intensity)
+      }
+    }
   }
   update(seed: number, roadway: Roadway, s: number) {
     if (roadway !== this.roadway) this.span(roadway)
