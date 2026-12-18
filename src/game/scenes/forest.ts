@@ -53,7 +53,7 @@ const field: FieldTones = {
   shade: [0.6, 0.74, 0.56],
   rock: '#5b6656',
   soil: '#3a2e22',
-  gravel: '#76776e',
+  gravel: '#5e5240',
 }
 
 export const forest: Scene = {
