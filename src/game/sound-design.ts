@@ -77,6 +77,16 @@ export const cameraMix = {
     muffle: 9000,
     air: -4,
   },
+  door: {
+    exhaust: 0.85,
+    bay: 0.55,
+    turbo: 0.7,
+    cabin: 0,
+    boom: 0.2,
+    outside: 1,
+    muffle: 12000,
+    air: -2,
+  },
   cockpit: {
     exhaust: 0.5,
     bay: 1,

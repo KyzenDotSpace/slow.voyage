@@ -56,7 +56,7 @@ export const vehicles = [
   'bus',
 ] as const
 export type Vehicle = (typeof vehicles)[number]
-export type CameraMode = 'chase' | 'bonnet' | 'cockpit' | 'cinematic'
+export type CameraMode = 'chase' | 'bonnet' | 'door' | 'cockpit' | 'cinematic'
 export type AssistanceMode = 'off' | 'full' | 'steer' | 'speed'
 export type SteeringSource = 'digital' | 'analog' | 'mouse' | 'automatic'
 export interface Settings {
