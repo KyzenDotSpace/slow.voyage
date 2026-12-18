@@ -41,9 +41,9 @@ import {
   SteeringHandover,
   steers,
 } from './controls'
-import { Crash } from './crash'
+import { Crash, resetPlan, tipped } from './crash'
 import { SceneCrossfade } from './crossfade'
-import type { DamageNotice } from './damage'
+import { showDamage, showRepair } from './damage-cards'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { DiscGlow } from './disc-glow'
@@ -83,6 +83,7 @@ import {
 } from './graphics'
 import { wiperLayout } from './grime'
 import { railLook } from './guard-rail'
+import { hazardLevel } from './hazards'
 import { HoodGauge } from './hood'
 import { beamGloom, beamHaze, headBeam, headlightCookie, Lamps, lampDemand } from './lamps'
 import { type LandmarkKind, landmarkLayout, landmarksBetween } from './landmarks'
@@ -254,7 +255,6 @@ export class RoadEngine {
   onDiscover?: (kind: LandmarkKind, found: number) => void
   onQuality?: (quality: Settings['quality']) => void
   onClosure?: () => void
-  onDamage?: (notices: DamageNotice[]) => void
   crash = new Crash()
   closureTold = false
   lightingAt = 0
@@ -1114,15 +1114,21 @@ export class RoadEngine {
   }
   reset() {
     if (this.workshop.session.active) return
-    this.neutral = false
-    this.handover.cancel()
-    this.mouse.reset()
-    this.physics.reset(this.physics.s, this.physics.drivingOffset)
-    if (this.crash.repair())
-      this.onDamage?.([{ key: 'repaired', title: 'Car repaired', detail: '', tone: 'info' }])
+    const plan = resetPlan({
+      damaged: this.crash.damaged,
+      offRoad: this.physics.offroad,
+      tipped: tipped(this.physics),
+    })
+    if (plan.recover) {
+      this.neutral = false
+      this.handover.cancel()
+      this.mouse.reset()
+      this.physics.reset(this.physics.s, this.physics.drivingOffset)
+      this.view.center()
+      this.view.snap()
+    }
+    if (plan.repair && this.crash.repair()) showRepair()
     this.crash.apply(this.physics)
-    this.view.center()
-    this.view.snap()
   }
   setSettings(settings: Settings) {
     const budget = graphicsBudget(this.renderer, settings.quality)
@@ -2081,7 +2087,7 @@ export class RoadEngine {
       this.paused || this.photo || !this.started || this.workshop.session.active,
     )
     const notices = this.crash.drain()
-    if (notices.length) this.onDamage?.(notices)
+    if (notices.length) showDamage(notices)
     this.discGlow.update(
       this.car.wheels,
       p.suspension.wheels,
@@ -2154,7 +2160,7 @@ export class RoadEngine {
         ? this.pilot.overtake.indicator
         : 0,
     )
-    this.lamps.damage(wrecked.heads, wrecked.tails, wrecked.hazard)
+    this.lamps.damage(wrecked.heads, wrecked.tails, hazardLevel(this.crash.hazards, time / 1000))
     const retro = this.terrain.roadSurface.marking.lamp
     retro.origin.value.copy(this.lampFront).applyMatrix4(this.car.group.matrixWorld)
     retro.aim.value.set(0, 0, -1).transformDirection(this.car.group.matrixWorld)

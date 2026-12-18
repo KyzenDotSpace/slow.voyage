@@ -17,7 +17,22 @@ import type { CarPhysics } from './physics'
 import { vehicleMetrics } from './vehicles'
 import type { Settings } from './world'
 
-export const crashLayout = { scrapeHard: 0.7 }
+export const crashLayout = { scrapeHard: 0.7, tipped: 0.6 }
+
+export interface ResetState {
+  damaged: boolean
+  offRoad: boolean
+  tipped: boolean
+}
+
+export function resetPlan(state: ResetState) {
+  if (!state.damaged) return { repair: false, recover: true }
+  return { repair: true, recover: state.offRoad || state.tipped }
+}
+
+export function tipped(pose: Pick<CarPhysics, 'roll' | 'pitch'>) {
+  return Math.abs(pose.roll) > crashLayout.tipped || Math.abs(pose.pitch) > crashLayout.tipped
+}
 
 export function chassisFor(settings: Settings): Chassis {
   const body = bodyFor(settings)
@@ -74,6 +89,14 @@ export class Crash {
       },
       settings.vehicle !== 'motorcycle',
     )
+  }
+
+  get damaged() {
+    return this.damage.damaged
+  }
+
+  get hazards() {
+    return this.damage.hazards
   }
 
   repair() {

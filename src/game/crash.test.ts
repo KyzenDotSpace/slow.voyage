@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Crash, toCar, turnToCar } from './crash'
+import { Crash, resetPlan, tipped, toCar, turnToCar } from './crash'
 import { lampState } from './damage'
 import { CarPhysics, type Input } from './physics'
 import { defaults, type Settings, World } from './world'
@@ -166,5 +166,55 @@ describe('crashes in the physics', () => {
     scene.crash.damage.strike({ x: 0, s: 2.1, normalX: 0, normalS: 1, speed: 25, material: 'tree' })
     expect(lampState(scene.crash.damage.lamps.headRight)).toBe('broken')
     expect(scene.crash.damage.hazards).toBe(true)
+  })
+})
+
+describe('one key for reset and repair', () => {
+  test('a clean car is put back on the road', () => {
+    expect(resetPlan({ damaged: false, offRoad: false, tipped: false })).toEqual({
+      repair: false,
+      recover: true,
+    })
+    expect(resetPlan({ damaged: false, offRoad: true, tipped: false })).toEqual({
+      repair: false,
+      recover: true,
+    })
+  })
+
+  test('a damaged car on the road is repaired where it stands', () => {
+    expect(resetPlan({ damaged: true, offRoad: false, tipped: false })).toEqual({
+      repair: true,
+      recover: false,
+    })
+  })
+
+  test('a damaged car off the road or tipped over is repaired and put back', () => {
+    expect(resetPlan({ damaged: true, offRoad: true, tipped: false })).toEqual({
+      repair: true,
+      recover: true,
+    })
+    expect(resetPlan({ damaged: true, offRoad: false, tipped: true })).toEqual({
+      repair: true,
+      recover: true,
+    })
+  })
+
+  test('a car is tipped once it rolls or pitches past the limit', () => {
+    expect(tipped({ roll: 0.1, pitch: 0.05 })).toBe(false)
+    expect(tipped({ roll: -0.7, pitch: 0 })).toBe(true)
+    expect(tipped({ roll: 0, pitch: 0.65 })).toBe(true)
+  })
+
+  test('after a rail crash on the road the plan repairs in place', () => {
+    const scene = rig(true)
+    const { car, crash } = scene
+    car.yaw = -0.5
+    car.speed = 30
+    run(scene, 1.5)
+    expect(crash.damaged).toBe(true)
+    const plan = resetPlan({ damaged: crash.damaged, offRoad: car.offroad, tipped: tipped(car) })
+    expect(plan).toEqual({ repair: true, recover: false })
+    expect(crash.repair()).toBe(true)
+    expect(crash.damaged).toBe(false)
   })
 })

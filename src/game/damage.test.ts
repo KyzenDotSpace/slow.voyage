@@ -206,7 +206,10 @@ describe('wheels and tyres', () => {
     drive(damage, 0.1, 5)
     const notices = damage.drain()
     expect(notices.map((notice) => notice.title)).toContain('2 tyres burst')
-    expect(notices.every((notice) => notice.detail === 'Press R to repair')).toBe(true)
+    const summary = notices.find((notice) => notice.title === '2 tyres burst')
+    expect(summary?.card).toBe('wheels')
+    expect(summary?.tone).toBe('danger')
+    expect(summary?.wheels).toEqual(['fr', 'rr'])
   })
 
   test('rocks under a wheel can puncture a tyre without denting the body', () => {

@@ -25,8 +25,6 @@ export const wreckLook = {
   squash: 0.08,
   wobble: 0.8,
   toe: 0.45,
-  blink: 0.8,
-  blinkOn: 0.42,
   flicker: 14,
   smokeRate: [10, 46],
   sparkRate: 120,
@@ -58,7 +56,6 @@ interface WheelView {
 export interface LampLevels {
   heads: [number, number]
   tails: [number, number]
-  hazard: number
 }
 
 const damageVaryings = `
@@ -321,7 +318,7 @@ export class DamageView {
     lampCracks: { value: new THREE.Vector4() },
     screenCrack: { value: new THREE.Vector4() },
   }
-  levels: LampLevels = { heads: [1, 1], tails: [1, 1], hazard: 0 }
+  levels: LampLevels = { heads: [1, 1], tails: [1, 1] }
   private model: VehicleModel | null = null
   private parts: Part[] | null = null
   private bodyVersion = -1
@@ -607,7 +604,6 @@ export class DamageView {
     levels.heads[1] = lamps[1] ?? 1
     levels.tails[0] = lamps[2] ?? 1
     levels.tails[1] = lamps[3] ?? 1
-    levels.hazard = damage.hazards && seconds % wreckLook.blink < wreckLook.blinkOn ? 1 : 0
     this.uniforms.lampLevels.value.set(
       levels.heads[0],
       levels.heads[1],
