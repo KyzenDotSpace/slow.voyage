@@ -6,6 +6,7 @@
 @import "@fontsource/manrope/latin-600.css";
 
 :root {
+  --ui: 1;
   font-family: "DM Sans", sans-serif;
   color: #f3f1ea;
   background: #0b0d0c;
@@ -276,6 +277,7 @@ svg {
   box-shadow: inset 0 0 0 1px #ffffff2e;
 }
 .text-button {
+  min-height: 32px;
   padding: 0;
   background: transparent;
   font-size: 11px;
@@ -629,7 +631,7 @@ svg {
   background: #0b0f0d38;
   color: var(--hud-ink);
   font-family: "Manrope", sans-serif;
-  font-size: 7.5cqh;
+  font-size: max(9px, 7.5cqh);
   font-weight: 500;
   line-height: 1;
   box-shadow: 0 0 6px #0006;
@@ -653,7 +655,7 @@ svg {
 }
 .gauge-unit {
   margin-top: 1.5cqh;
-  font-size: 5.6cqh;
+  font-size: max(9px, 5.6cqh);
   font-weight: 500;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -682,7 +684,7 @@ svg {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: end;
-  font-size: 5.4cqh;
+  font-size: max(9px, 5.4cqh);
   font-weight: 500;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -1250,7 +1252,7 @@ kbd {
   padding: 26px 25px 21px;
 }
 .panel-heading .eyebrow {
-  font-size: 8px;
+  font-size: 9px;
   color: var(--muted);
   letter-spacing: 2.4px;
 }
@@ -1357,7 +1359,7 @@ kbd {
   font-weight: 500;
 }
 .landscape-option small {
-  font-size: 8px;
+  font-size: 9px;
   color: var(--muted);
 }
 .engine-dropdown {
@@ -1420,7 +1422,7 @@ kbd {
   font-weight: 500;
 }
 .engine-face small {
-  font-size: 8px;
+  font-size: 9px;
   color: var(--muted);
 }
 .engine-placeholder {
@@ -1471,7 +1473,7 @@ kbd {
   color: var(--ink);
 }
 .engine-count {
-  font-size: 8px;
+  font-size: 9px;
   white-space: nowrap;
 }
 .engine-menu {
@@ -1586,7 +1588,7 @@ kbd {
   flex: 1;
   padding: 14px 3px 11px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 9px;
 }
 .option-row > button.selected {
   border-color: var(--selected-line);
@@ -1613,7 +1615,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 8px;
+  font-size: 9px;
   color: var(--muted);
   border-top: 1px solid var(--line);
   padding: 17px 25px;
@@ -1887,7 +1889,7 @@ input[type="range"] {
 }
 .help-dialog {
   padding: 31px;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh / var(--ui) - 32px);
   overflow: auto;
 }
 .help-dialog > .icon-button {
@@ -1979,8 +1981,8 @@ input[type="range"] {
   border: 0;
   padding: 0;
   background: transparent;
-  max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 32px);
+  max-width: calc(100vw / var(--ui) - 32px);
+  max-height: calc(100dvh / var(--ui) - 32px);
   color: inherit;
 }
 .modal-shell::backdrop {
@@ -1990,6 +1992,7 @@ input[type="range"] {
 .check-option {
   display: flex;
   align-items: center;
+  min-height: 24px;
   gap: 10px;
   font-size: 12px;
   cursor: pointer;
@@ -2089,7 +2092,7 @@ input[type="range"] {
   font-weight: 500;
 }
 .supercar-options small {
-  font-size: 8.5px;
+  font-size: 9px;
   opacity: 0.8;
 }
 .supercar-options > button > svg:last-child:not(:first-child) {
@@ -2504,4 +2507,68 @@ input[type="range"] {
   gap: 7px;
   text-transform: none;
   font-size: 10px;
+}
+.drive > :not(canvas, .scene-shade, .loading-cover),
+.loading-meter {
+  zoom: var(--ui);
+}
+@media (min-width: 2400px) and (min-height: 1300px) {
+  :root {
+    --ui: 1.25;
+  }
+}
+@media (min-width: 3200px) and (min-height: 1750px) {
+  :root {
+    --ui: 2;
+  }
+}
+@media (pointer: coarse) {
+  .icon-button,
+  .hud-actions .icon-button,
+  .panel-heading .icon-button,
+  .help-dialog > .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .panel-tabs > button,
+  .segmented > button,
+  .option-row > button,
+  .secondary-button,
+  .text-button,
+  .check-option {
+    min-height: 44px;
+  }
+  .garage-swatches {
+    grid-template-columns: repeat(auto-fill, 44px);
+  }
+  .garage-swatches > button,
+  .garage-swatches > .custom-paint {
+    width: 44px;
+    height: 44px;
+    padding: 8px;
+  }
+  .gauge-gear {
+    position: relative;
+  }
+  .gauge-gear::after {
+    content: "";
+    position: absolute;
+    inset: -16px;
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .place {
+    width: 176px;
+  }
+  .is-driving .hud-cards {
+    top: calc(max(16px, env(safe-area-inset-top)) + 54px);
+  }
+}
+@media (max-height: 500px) and (min-width: 701px) {
+  .loading-meter {
+    top: max(24px, env(safe-area-inset-top));
+    left: max(52px, env(safe-area-inset-left));
+    right: auto;
+    bottom: auto;
+  }
 }
