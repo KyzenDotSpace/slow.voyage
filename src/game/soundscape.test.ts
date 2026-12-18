@@ -113,6 +113,31 @@ describe('surroundings', () => {
     expect(trees.level).toBeLessThan(near.level)
   })
 
+  it('answers from both tree lines at once with a scattered tail, but not from a bare rail', () => {
+    const forest = { ...freshSurroundings(), forest: 1 }
+    const left = reflection(forest, 1, 4.4, 1, freshReflection(), -1)
+    const right = reflection(forest, 1, 4.4, 1, freshReflection(), 1)
+    expect(left.level).toBeGreaterThan(0)
+    expect(right.level).toBeGreaterThan(0)
+    expect(left.pan).toBeLessThan(0)
+    expect(right.pan).toBeGreaterThan(0)
+    expect(right.delay).toBeLessThan(left.delay)
+    expect(left.scatter).toBeGreaterThan(0)
+    expect(left.scatter).toBeLessThan(1)
+    const railed = reflection(
+      { ...freshSurroundings(), railRight: 1 },
+      2,
+      4.4,
+      1,
+      freshReflection(),
+      1,
+    )
+    expect(railed.scatter).toBe(0)
+    expect(
+      reflection({ ...freshSurroundings(), railRight: 1 }, 2, 4.4, 1, freshReflection(), -1).level,
+    ).toBe(0)
+  })
+
   it('mixes the three spaces from what surrounds the car', () => {
     const levels: Record<Space, number> = { open: 0, cut: 0, forest: 0 }
     spaceMix({ ...freshSurroundings() }, levels)
