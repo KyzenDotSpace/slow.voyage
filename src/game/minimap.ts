@@ -29,6 +29,19 @@ export interface MapPose {
 
 type Tone = [number, number, number]
 
+export const mapInk = {
+  ground: [46, 52, 49] as Tone,
+  groundShare: 0.22,
+  water: [44, 108, 116] as Tone,
+  shore: [104, 160, 164] as Tone,
+  contour: { step: 15, ink: [204, 210, 202] as Tone, strength: 0.3 },
+  backdrop: '#202624',
+  ahead: '#f2c14e',
+  behind: '#e9e7dccc',
+  casing: '#121614d9',
+  rim: '#ffffff66',
+}
+
 const landTones: Record<Settings['season'], { low: Tone; high: Tone; wood: Tone }> = {
   summer: { low: [122, 146, 82], high: [176, 189, 122], wood: [70, 104, 62] },
   autumn: { low: [160, 148, 92], high: [203, 186, 128], wood: [150, 98, 52] },
@@ -69,6 +82,27 @@ function snowCapped(profile: Scene, tone: Tone, height: number) {
   if (profile.snowLine === null) return tone
   const rock = mix(tone, rockTone, clamp((height - profile.snowLine * 1.25) / 70, 0, 1))
   return mix(rock, snowTone, clamp((height - profile.snowLine * 1.25 - 65) / 40, 0, 1))
+}
+
+export function contourTone(
+  tone: Tone,
+  height: number,
+  lit: number,
+  neighbours: readonly number[],
+): Tone {
+  const { contour, ground, groundShare, water, shore } = mapInk
+  const wet = height < shoreHeight
+  if (wet) return neighbours.some((next) => next >= shoreHeight) ? shore : water
+  const shade = clamp(1 + ((height - lit) * 0.9) / minimapLayout.cell, 0.72, 1.3)
+  const band = Math.floor(height / contour.step)
+  const edge = neighbours.some((next) => Math.floor(next / contour.step) !== band)
+  const base = mix(ground, tone, groundShare)
+  const lifted = edge ? mix(base, contour.ink, contour.strength) : base
+  return [
+    clamp(Math.round(lifted[0] * shade), 0, 255),
+    clamp(Math.round(lifted[1] * shade), 0, 255),
+    clamp(Math.round(lifted[2] * shade), 0, 255),
+  ]
 }
 
 export function mapOffset(pose: MapPose, x: number, s: number) {
@@ -219,14 +253,17 @@ export class Minimap {
         const index = row * cells + column
         const height = build.heights[index] ?? 0
         const lit = build.heights[Math.max(row - 1, 0) * cells + Math.max(column - 1, 0)] ?? height
-        const shade =
-          height < shoreHeight
-            ? 1
-            : clamp(1 + ((height - lit) * 0.7) / minimapLayout.cell, 0.7, 1.22)
-        const tone = terrainTone(settings, height, height - mean, build.woods[index] ?? 0)
-        image.data[index * 4] = clamp(tone[0] * shade, 0, 255)
-        image.data[index * 4 + 1] = clamp(tone[1] * shade, 0, 255)
-        image.data[index * 4 + 2] = clamp(tone[2] * shade, 0, 255)
+        const right = build.heights[row * cells + Math.min(column + 1, cells - 1)] ?? height
+        const below = build.heights[Math.min(row + 1, cells - 1) * cells + column] ?? height
+        const tone = contourTone(
+          terrainTone(settings, height, height - mean, build.woods[index] ?? 0),
+          height,
+          lit,
+          [right, below],
+        )
+        image.data[index * 4] = tone[0]
+        image.data[index * 4 + 1] = tone[1]
+        image.data[index * 4 + 2] = tone[2]
         image.data[index * 4 + 3] = 255
       }
     }
@@ -248,7 +285,7 @@ export class Minimap {
     context.beginPath()
     context.arc(center, center, radius, 0, Math.PI * 2)
     context.clip()
-    context.fillStyle = '#26332c'
+    context.fillStyle = mapInk.backdrop
     context.fillRect(0, 0, size, size)
     context.translate(center, carY)
     context.rotate(pose.yaw)
@@ -276,20 +313,28 @@ export class Minimap {
     }
     const guide = roadGuide(this.world, pose)
     const first = Math.floor(Math.max(guide.s - roadSpan, this.wall) / roadStep) * roadStep
-    context.beginPath()
-    for (let s = first; s <= guide.s + roadSpan; s += roadStep) {
-      const px = (this.world.road(s).x - pose.x) * zoom
-      const py = -(s - pose.s) * zoom
-      if (s === first) context.moveTo(px, py)
-      else context.lineTo(px, py)
+    const trace = (from: number, to: number) => {
+      context.beginPath()
+      for (let s = from; s <= to; s += roadStep) {
+        const px = (this.world.road(s).x - pose.x) * zoom
+        const py = -(s - pose.s) * zoom
+        if (s === from) context.moveTo(px, py)
+        else context.lineTo(px, py)
+      }
     }
-    context.lineJoin = context.lineCap = 'round'
+    const split = Math.max(first, Math.round(guide.s / roadStep) * roadStep)
     const ribbon = minimapLayout.roadLine * this.world.roadway.halfWidth
-    context.strokeStyle = '#1d2822b8'
-    context.lineWidth = ribbon + 2.4
+    context.lineJoin = context.lineCap = 'round'
+    trace(first, guide.s + roadSpan)
+    context.strokeStyle = mapInk.casing
+    context.lineWidth = ribbon + 2.6
     context.stroke()
-    context.strokeStyle = '#fbf8ec'
+    trace(first, split)
+    context.strokeStyle = mapInk.behind
     context.lineWidth = ribbon
+    context.stroke()
+    trace(split, guide.s + roadSpan)
+    context.strokeStyle = mapInk.ahead
     context.stroke()
     for (const landmark of landmarksBetween(
       this.world,
@@ -329,32 +374,33 @@ export class Minimap {
     context.restore()
 
     context.beginPath()
-    context.moveTo(center, carY - 8)
-    context.lineTo(center + 5.5, carY + 6)
-    context.lineTo(center, carY + 3)
-    context.lineTo(center - 5.5, carY + 6)
+    context.moveTo(center, carY - 10)
+    context.lineTo(center + 7, carY + 8)
+    context.lineTo(center, carY + 4)
+    context.lineTo(center - 7, carY + 8)
     context.closePath()
     context.fillStyle = '#ffffff'
-    context.strokeStyle = '#1d2822'
-    context.lineWidth = 1.4
+    context.strokeStyle = '#121614'
+    context.lineWidth = 1.6
+    context.lineJoin = 'round'
     context.fill()
     context.stroke()
 
     context.beginPath()
     context.arc(center, center, radius + 0.5, 0, Math.PI * 2)
-    context.strokeStyle = '#ffffff5c'
-    context.lineWidth = 1
+    context.strokeStyle = mapInk.rim
+    context.lineWidth = 1.2
     context.stroke()
     const north = { x: -Math.sin(pose.yaw), y: -Math.cos(pose.yaw) }
     context.font = '600 9px Manrope, sans-serif'
     context.textAlign = 'center'
     context.textBaseline = 'middle'
-    context.fillStyle = '#1d2822c2'
+    context.fillStyle = '#121614e6'
     context.beginPath()
-    context.arc(center + north.x * (radius - 9), center + north.y * (radius - 9), 7, 0, Math.PI * 2)
+    context.arc(center + north.x * radius, center + north.y * radius, 7.5, 0, Math.PI * 2)
     context.fill()
     context.fillStyle = '#ffffff'
-    context.fillText('N', center + north.x * (radius - 9), center + north.y * (radius - 8.5))
+    context.fillText('N', center + north.x * radius, center + north.y * radius + 0.5)
 
     if (guide.distance > guideDistance) {
       context.save()
