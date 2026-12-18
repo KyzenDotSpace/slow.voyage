@@ -76,7 +76,7 @@ export const forest: Scene = {
     conifers: 0.7,
     narrow: 0.12,
     stature: 2.1,
-    thicket: 520,
+    thicket: 0.95,
     reach: 10.5,
   },
   grass: 2400,

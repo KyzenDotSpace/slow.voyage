@@ -48,7 +48,7 @@ export const jungle: Scene = {
     conifers: 0,
     narrow: 0.3,
     stature: 1.35,
-    thicket: 480,
+    thicket: 0.92,
     reach: 10,
   },
   grass: 14000,

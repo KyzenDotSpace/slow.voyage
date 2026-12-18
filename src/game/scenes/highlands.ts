@@ -317,7 +317,7 @@ export const highlands: Scene = {
   snowLine: null,
   treeLine: 70,
   woodland: { threshold: 0.3, evergreen: 0.55, start: 50 },
-  roadside: { trees: 4, shrubs: 12, conifers: 0.4, narrow: 0.2, thicket: 40 },
+  roadside: { trees: 4, shrubs: 12, conifers: 0.4, narrow: 0.2, thicket: 0.2 },
   grass: 6000,
   ground: { base: '#465e30', light: '#7e9850' },
   field,

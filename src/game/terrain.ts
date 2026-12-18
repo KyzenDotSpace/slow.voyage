@@ -64,6 +64,7 @@ import { receiveUnbiasedShadows } from './shadow-receiver'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
+import { vergeThicket } from './thicket'
 import { poleSolid, utilityLine, wireMaterial } from './utility'
 import {
   cragFootprint,
@@ -75,7 +76,7 @@ import {
   waterfallMaterial,
   waterfallsNear,
 } from './waterfalls'
-import { coniferBuild, roadsidePlantHeight, vergeThicket, woodlandTrees } from './woodland'
+import { coniferBuild, roadsidePlantHeight, woodlandTrees } from './woodland'
 import { clamp, random, type Settings, type World } from './world'
 
 const grassViewDistance = { full: 45, end: 120 }
@@ -809,15 +810,12 @@ export class Terrain {
     const stature = profile.roadside.stature ?? 1
     const narrow = Math.round(treeCount * profile.roadside.narrow)
     const broadleaf = treeCount - conifers - narrow
-    const thicketCount = low
-      ? Math.round((profile.roadside.thicket ?? 0) / 2)
-      : (profile.roadside.thicket ?? 0)
     const thicket = vergeThicket(
       this.world,
       start,
       groundLayout.tileLength,
-      thicketCount,
-      random(Math.imul(id, 1201) + settings.seed * 173 + 9),
+      profile.roadside.thicket ?? 0,
+      low ? 0.5 : 1,
     ).filter(
       (shrub) =>
         !waterfallClearing(falls, shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),

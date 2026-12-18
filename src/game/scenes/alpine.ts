@@ -121,7 +121,7 @@ export const alpine: Scene = {
     conifers: 0.5,
     narrow: 0.3,
     stature: 1.5,
-    thicket: 60,
+    thicket: 0.3,
   },
   grass: 10000,
   ground: { base: '#5f8a3c', light: '#93b656' },

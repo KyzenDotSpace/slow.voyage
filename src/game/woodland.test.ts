@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test'
 import { landscapeProfiles } from './landscapes'
-import { roadCoordinates, roadLayout } from './road'
 import {
   besideSheer,
   coniferBuild,
@@ -15,14 +14,12 @@ import {
   standAge,
   standClearing,
   standLayout,
-  thicketLayout,
-  vergeThicket,
   woodlandCoverage,
   woodlandDensity,
   woodlandTrees,
   woodlandUnderstory,
 } from './woodland'
-import { defaults, random, World } from './world'
+import { defaults, World } from './world'
 
 test.each([
   ['highlands', 450],
@@ -350,24 +347,4 @@ test('forest trees by the road stand as tall as a real spruce stand', () => {
   expect(heights.length).toBeGreaterThan(100)
   expect(heights[Math.floor(heights.length / 2)]).toBeGreaterThan(15)
   expect(heights[Math.floor(heights.length * 0.9)]).toBeLessThan(40)
-})
-
-test('a verge thicket lines both sides of the forest road without touching the carriageway', () => {
-  const world = new World({ ...defaults, landscape: 'forest' })
-  const count = landscapeProfiles.forest.roadside.thicket ?? 0
-  expect(count).toBeGreaterThan(100)
-  const shrubs = vergeThicket(world, 1200, 120, count, random(41))
-  expect(shrubs.length).toBeGreaterThan(count * 0.4)
-  const sides = new Set<number>()
-  for (const shrub of shrubs) {
-    const { distance } = roadCoordinates(world, shrub.x, shrub.s)
-    sides.add(Math.sign(distance))
-    expect(Math.abs(distance) - shrub.width * 0.35).toBeGreaterThan(
-      world.roadway.halfWidth + roadLayout.verge + thicketLayout.setback - 0.3,
-    )
-    expect(Math.abs(distance)).toBeLessThan(world.roadway.halfWidth + 18)
-    expect(shrub.ground).toBe(world.surface(shrub.x, shrub.s).height)
-  }
-  expect(sides).toEqual(new Set([-1, 1]))
-  expect(vergeThicket(world, 1200, 120, count, random(41))).toEqual(shrubs)
 })

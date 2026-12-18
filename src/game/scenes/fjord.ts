@@ -390,7 +390,7 @@ export const fjord: Scene = {
     conifers: 0.32,
     narrow: 0.3,
     stature: 1.4,
-    thicket: 150,
+    thicket: 0.55,
   },
   grass: 5600,
   ground: { base: '#4d6a3b', light: '#7c8f52' },
