@@ -93,7 +93,7 @@ export interface Scene {
   snowLine: number | null
   treeLine: number | null
   woodland: { threshold: number; evergreen: number; start: number } | null
-  roadside: { trees: number; shrubs: number; conifers: number; narrow: number }
+  roadside: { trees: number; shrubs: number; conifers: number; narrow: number; stature?: number }
   grass: number
   ground: GroundTones | null
   field: FieldTones | null

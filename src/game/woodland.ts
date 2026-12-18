@@ -140,7 +140,8 @@ export function woodlandTrees(
       const exposure =
         profile.treeLine === null ? 1 : clamp((profile.treeLine - surface.height) / 80, 0.62, 1)
       const age = standAge(x, s, seed)
-      const grown = (lift: number) => (4.1 + rng() ** 0.82 * 9.8) * exposure * lift
+      const stature = profile.roadside.stature ?? 1
+      const grown = (lift: number) => (4.1 + rng() ** 0.82 * 9.8) * exposure * lift * stature
       const plant = (
         at: { x: number; s: number },
         ground: { height: number; slopeX: number; slopeS: number },

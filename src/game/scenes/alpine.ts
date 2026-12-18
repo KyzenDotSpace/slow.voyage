@@ -115,7 +115,7 @@ export const alpine: Scene = {
   snowLine: 155,
   treeLine: 205,
   woodland: { threshold: -0.26, evergreen: 0.82, start: 60 },
-  roadside: { trees: 30, shrubs: 48, conifers: 0.5, narrow: 0.3 },
+  roadside: { trees: 30, shrubs: 48, conifers: 0.5, narrow: 0.3, stature: 1.5 },
   grass: 10000,
   ground: { base: '#5f8a3c', light: '#93b656' },
   field: meadow,
