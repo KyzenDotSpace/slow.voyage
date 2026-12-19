@@ -40,7 +40,7 @@ import { wallObstacle } from './frontier'
 import { surfaceGrip } from './grip'
 import { HeadingHold, handsOff } from './heading-hold'
 import { NitroTank, nitroForce } from './nitro'
-import { coastDrag, engineProfiles, Gearbox } from './powertrain'
+import { coastDrag, engineProfiles, Gearbox, stickShift } from './powertrain'
 import { roadPoint } from './road'
 import { stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
@@ -79,6 +79,7 @@ export interface Telemetry {
   gear: string
   revs: number
   limited: boolean
+  stalled: boolean
   impact: number
   antilock: boolean
   traction: boolean
@@ -352,6 +353,7 @@ export class CarPhysics {
         boostPull(fitted.boost, this.spool)
     const reverseCommand =
       !neutral &&
+      !(manual && stick.stalled) &&
       input.brake > 0 &&
       input.throttle === 0 &&
       (!manual || backing || this.speed < -0.5)
@@ -397,7 +399,9 @@ export class CarPhysics {
       ? Math.min(bite * brake, this.brakeForce + (bite * dt) / brakeResponseSeconds)
       : manual && !backing && !neutral && input.throttle < 0.05 && this.speed > 1
         ? stick.engineBraking(this.speed)
-        : 0
+        : manual && !neutral && stick.stalled
+          ? stick.engineBraking(this.speed) * stickShift.stall.compression
+          : 0
     this.brakeHeat = heatBrakes(this.brakeHeat, brake ? this.brakeForce : 0, this.speed, dt)
     const gripSteering = Math.atan(
       (vehicle.wheelbase * this.drivingGrip(!this.offroad, this.sand) * 9.81) / Math.max(v * v, 1),
@@ -674,6 +678,7 @@ export class CarPhysics {
         dt,
         manual,
         neutral,
+        input.brake > stickShift.stall.clutch,
       )
   }
   private pushFence(span: FenceSpan, obstacle: Obstacle, mass: number, dt: number) {
@@ -753,6 +758,7 @@ export class CarPhysics {
       gear: this.gearbox.label(this.speed),
       revs: this.revs(),
       limited: this.gearbox.limited,
+      stalled: this.gearbox.stalled,
       antilock: this.antilockLamp > 0,
       traction: this.tractionLamp > 0,
       stability: this.stabilityLamp > 0,
