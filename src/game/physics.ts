@@ -46,6 +46,7 @@ import { stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
 import { Suspension, type WheelState } from './suspension'
 import { antilock, solveTires } from './tires'
+import { ambientTemperature, warmTyres } from './tyre-heat'
 import {
   angleDifference,
   clamp,
@@ -503,6 +504,14 @@ export class CarPhysics {
           ? tuning.tractionHold
           : null,
     )
+    warmTyres(
+      this.suspension.wheels,
+      (vehicle.mass * 9.81) / this.suspension.wheels.length,
+      Math.hypot(this.speed, this.lateralSpeed),
+      ambientTemperature(settings),
+      settings.weather === 'rain' || settings.weather === 'storm',
+      dt,
+    )
     this.antilockLinger = acceleration.antilock
       ? antilock.linger
       : Math.max(0, this.antilockLinger - dt)
@@ -779,6 +788,10 @@ export class CarPhysics {
     this.hitNormalS = normalS
     this.hitSpeed = speed
     this.hitUnder = under
+  }
+  chillTyres(settings: Settings) {
+    const ambient = ambientTemperature(settings)
+    for (const wheel of this.suspension.wheels) wheel.heat = ambient
   }
   revs() {
     return clamp(this.gearbox.rpm / this.gearbox.profile.redline, 0, 1)

@@ -7,6 +7,7 @@ import { roadCoordinates } from './road'
 import { puddleBreakAt, puddleDepth } from './road-condition'
 import { supercarChassis } from './supercars'
 import { type TireDimensions, tireDimensions } from './tire-dimensions'
+import { tyreHeat } from './tyre-heat'
 import { type VehicleMetrics, vehicleMetrics } from './vehicles'
 import { clamp, type Vehicle, type World } from './world'
 
@@ -64,6 +65,7 @@ export interface WheelState {
   skidding: boolean
   spinning: boolean
   spin: number
+  heat: number
   grip?: number
 }
 
@@ -146,6 +148,7 @@ export class Suspension {
           skidding: false,
           spinning: false,
           spin: 0,
+          heat: tyreHeat.warm,
         })
   }
   surface(x: number, s: number) {

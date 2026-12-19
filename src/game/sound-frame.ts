@@ -8,6 +8,7 @@ import {
   grassLevel,
   gravelLevel,
   gravelRate,
+  greasySqueal,
   looseGround,
   mixLevels,
   rainLevel,
@@ -30,6 +31,7 @@ import {
 } from './sound-design'
 import { freshParams, paramIndex } from './sound-synth'
 import type { Ambience } from './soundscape'
+import { overheat } from './tyre-heat'
 import { engineIds, type Settings } from './world'
 
 export const shiftClunk = { automatic: 0.6 }
@@ -126,8 +128,13 @@ export class SoundFrame {
     const loudest = Math.max(left, right)
     v[at.squealLeft] = left * mixLevels.squeal
     v[at.squealRight] = right * mixLevels.squeal
-    v[at.squealPitch] = squealPitch(vehicle, loudest, speed) * (1 + 0.22 * Math.min(1, tyres.spin))
-    v[at.rough] = squealRoughness(Math.max(tyres.left, tyres.right), tyres.spin)
+    let scorched = 0
+    for (const wheel of wheels) scorched = Math.max(scorched, overheat(wheel.heat))
+    v[at.squealPitch] =
+      squealPitch(vehicle, loudest, speed) *
+      (1 + 0.22 * Math.min(1, tyres.spin)) *
+      (1 - greasySqueal.drop * scorched)
+    v[at.rough] = squealRoughness(Math.max(tyres.left, tyres.right), tyres.spin, scorched)
     v[at.skid] = skidLevel(tyres.locked, speed) * dry * mixLevels.skid
     v[at.scrub] = scrubLevel(car.slip, speed, tarmac < 0.5) * mixLevels.scrub
     v[at.joint] = tarmac > 0.5 ? roadJoints.spacing : 0
