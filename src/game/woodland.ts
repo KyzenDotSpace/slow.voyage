@@ -2,7 +2,7 @@ import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
 import { keptClear } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { clearBushes, clearCrowns } from './road-clearance'
-import { clamp, type Landscape, random, type World } from './world'
+import { clamp, type Landscape, random, shoreHeight, type World } from './world'
 
 export const coniferBuild = { slim: 0.6, spread: 0.2 }
 
@@ -37,6 +37,27 @@ export interface WoodlandTree {
   shade: number
   slopeX: number
   slopeS: number
+}
+
+export const dryLand = { margin: 0.3, probes: 8, drop: 1.5 } as const
+
+export function onDryLand(world: World, x: number, s: number, radius: number) {
+  const lowest = shoreHeight + dryLand.margin
+  const centre = world.height(x, s)
+  if (centre < lowest) return false
+  if (centre >= lowest + radius * dryLand.drop) return true
+  for (let probe = 0; probe < dryLand.probes; probe++) {
+    const angle = (probe / dryLand.probes) * Math.PI * 2
+    if (world.height(x + Math.cos(angle) * radius, s + Math.sin(angle) * radius) < lowest)
+      return false
+  }
+  return true
+}
+
+function dryBushes<T extends { x: number; s: number; width: number }>(world: World, plants: T[]) {
+  return clearBushes(world, plants).filter((plant) =>
+    onDryLand(world, plant.x, plant.s, plant.width / 2),
+  )
 }
 
 export function roadsidePlantHeight(world: World, x: number, s: number) {
@@ -237,7 +258,7 @@ export function woodlandUnderstory(
       })
     }
   }
-  return clearBushes(world, shrubs)
+  return dryBushes(world, shrubs)
 }
 
 export const hedgeShare: Record<Landscape, number> = {
@@ -372,7 +393,7 @@ export function hedgerowPlants(
       }
     }
   }
-  return { trees: clearCrowns(world, trees), shrubs: clearBushes(world, shrubs) }
+  return { trees: clearCrowns(world, trees), shrubs: dryBushes(world, shrubs) }
 }
 
 export const openScatter = {
@@ -479,5 +500,5 @@ export function scatteredPlants(
       })
     }
   }
-  return { trees: clearCrowns(world, trees), shrubs: clearBushes(world, shrubs) }
+  return { trees: clearCrowns(world, trees), shrubs: dryBushes(world, shrubs) }
 }
