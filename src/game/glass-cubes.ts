@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { type DebrisCar, type DebrisGround, Tumbler, type Tumbling } from './debris'
-import { originAlong, worldZ } from './origin'
+import { originAlong } from './origin'
 
 export const cubeLayout = {
   outside: 900,
@@ -53,13 +53,17 @@ function between([low, high]: readonly number[], amount: number) {
   return (low ?? 0) + ((high ?? 0) - (low ?? 0)) * amount
 }
 
+export const cubeLook = { tint: '#34493f', roughness: 0.2, sky: 0.5, opacity: 0.85, ior: 2.4 }
+
 export function cubeMaterial() {
-  return new THREE.MeshStandardMaterial({
-    color: '#e2f1ee',
-    roughness: 0.06,
-    metalness: 0.25,
+  return new THREE.MeshPhysicalMaterial({
+    color: cubeLook.tint,
+    ior: cubeLook.ior,
+    roughness: cubeLook.roughness,
+    metalness: 0,
+    envMapIntensity: cubeLook.sky,
     transparent: true,
-    opacity: 0.9,
+    opacity: cubeLook.opacity,
   })
 }
 
@@ -201,7 +205,7 @@ export class GlassCubes {
         knock = Math.max(knock, this.tumbler.advance(cube, step, ground, car))
         moved = true
       }
-      scratch.position.set(cube.x, cube.y, worldZ(cube.s))
+      scratch.position.set(cube.x, cube.y, -cube.s)
       scratch.quaternion.copy(cube.turn)
       scratch.scale.copy(cube.size)
       scratch.updateMatrix()

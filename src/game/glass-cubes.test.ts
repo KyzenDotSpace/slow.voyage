@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { cubeCount, cubeLayout, GlassCubes, scatter } from './glass-cubes'
+import { originLayout, originSteps } from './origin'
 
 const flat = { height: () => 0 }
 
@@ -83,6 +84,39 @@ describe('glass cubes', () => {
       wheels: [wheel],
     })
     expect(Math.hypot((cube?.x ?? 0) - before.x, (cube?.s ?? 0) - before.s)).toBeGreaterThan(0.01)
+    cubes.dispose()
+  })
+
+  test('cubes stay beside the car after the scene origin moves along the road', () => {
+    originSteps.value = 3
+    const along = 3 * originLayout.step + 70
+    const scene = new THREE.Group()
+    scene.position.z = 3 * originLayout.step
+    const car = new THREE.Group()
+    car.position.set(4, 0, -along)
+    scene.add(car)
+    const cubes = new GlassCubes()
+    scene.add(cubes.group)
+    cubes.fit(car, { floor: 0.5, halfWidth: 0.6, front: 0.6, rear: 1.2 })
+    scene.updateMatrixWorld(true)
+    cubes.burst(
+      { points: scatter(pane(), 40), inward: new THREE.Vector3(-1, 0, 0), share: 0 },
+      car.matrixWorld,
+      { velocityX: 0, velocityS: 0 },
+    )
+    for (let step = 0; step < 200; step++) cubes.update(1 / 60, flat, null)
+    scene.updateMatrixWorld(true)
+    const road = cubes.group.children[0] as THREE.InstancedMesh
+    const placed = new THREE.Matrix4()
+    const carAt = new THREE.Vector3().setFromMatrixPosition(car.matrixWorld)
+    expect(cubes.outside.length).toBe(40)
+    for (const cube of cubes.outside) {
+      road.getMatrixAt(cube.slot, placed)
+      placed.premultiply(road.matrixWorld)
+      const at = new THREE.Vector3().setFromMatrixPosition(placed)
+      expect(Math.hypot(at.x - carAt.x, at.z - carAt.z)).toBeLessThan(4)
+    }
+    originSteps.value = 0
     cubes.dispose()
   })
 })
