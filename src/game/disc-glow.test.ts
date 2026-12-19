@@ -1,17 +1,32 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { heatBrakes } from './brakes'
 import { createCarWheel } from './car-wheel'
 import { DiscGlow, discGlow, discPlate, glowColor, glowLevel } from './disc-glow'
 
-test('discs only glow after hard repeated braking and warm from cherry to orange', () => {
+function stopFrom(kmh: number, heat = 0) {
+  let speed = kmh / 3.6
+  const step = 1 / 60
+  while (speed > 0) {
+    heat = heatBrakes(heat, 9.5, speed, step)
+    speed -= 9.5 * step
+  }
+  return heat
+}
+
+test('one hard stop from 160 km/h leaves a faint cherry glow and a second turns it orange', () => {
   expect(glowLevel(0)).toBe(0)
   expect(glowLevel(discGlow.from)).toBe(0)
   expect(glowLevel(discGlow.full)).toBe(1)
-  const warm = glowColor(glowLevel(0.85), new THREE.Color())
-  const hot = glowColor(1, new THREE.Color())
-  expect(warm.r).toBeGreaterThan(warm.g * 4)
-  expect(hot.r).toBeGreaterThan(warm.r)
-  expect(hot.g / hot.r).toBeGreaterThan(warm.g / warm.r)
+  expect(glowLevel(stopFrom(100))).toBe(0)
+  const once = stopFrom(160)
+  const faint = glowColor(glowLevel(once), new THREE.Color())
+  expect(glowLevel(once)).toBeGreaterThan(0.2)
+  expect(glowLevel(once)).toBeLessThan(0.6)
+  expect(faint.r).toBeGreaterThan(faint.g * 4)
+  const twice = glowColor(glowLevel(stopFrom(160, once)), new THREE.Color())
+  expect(twice.r).toBeGreaterThan(faint.r * 2)
+  expect(twice.g / twice.r).toBeGreaterThan(faint.g / faint.r)
   expect(glowColor(0, new THREE.Color()).getHex()).toBe(0)
 })
 
@@ -37,6 +52,17 @@ test('glow rings sit on the disc inside the rim and hide once the discs cool', (
   expect(rings().every((ring) => ring === undefined)).toBe(true)
   glow.update(spins, fronts, 1.2, 'touring', () => 'vented')
   expect(rings().every((ring) => ring?.visible)).toBe(true)
+  const pivot = spins[1]?.parent as THREE.Object3D
+  pivot.updateMatrixWorld(true)
+  const ring = rings()[1] as THREE.Mesh
+  ring.visible = false
+  const wheel = new THREE.Box3().setFromObject(spins[1] as THREE.Object3D)
+  ring.visible = true
+  const seat = ring.getWorldPosition(new THREE.Vector3()).x
+  expect(seat).toBeLessThan(wheel.max.x - 0.03)
+  expect(seat).toBeGreaterThan((wheel.max.x + wheel.min.x) / 2)
+  const shades = ring.geometry.getAttribute('color').array
+  expect(Array.from(shades).every((shade) => shade >= 0 && shade <= 1)).toBe(true)
   expect(glow.front.color.r).toBeGreaterThan(glow.rear.color.r)
   glow.update(spins, fronts, 1.2, 'touring', () => 'drum')
   expect(rings()[2]?.visible).toBe(false)
