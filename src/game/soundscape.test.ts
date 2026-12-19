@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { landscapeIds } from './landscapes'
 import {
   ambienceLevels,
   echoDelay,
@@ -153,6 +154,18 @@ describe('ambience', () => {
   const quiet = freshSurroundings()
   const levels = (settings: Partial<Settings>, around = quiet) =>
     ambienceLevels({ ...defaults, ...settings }, 0, around, freshAmbience())
+
+  it('keeps the insects quiet in rain and on cold nights, singing only in warm dry air', () => {
+    for (const landscape of landscapeIds)
+      for (const weather of ['rain', 'storm'] as const)
+        for (const daylight of ['dusk', 'night'] as const)
+          expect(levels({ landscape, weather, daylight, season: 'summer' }).insects).toBe(0)
+    for (const landscape of ['desert', 'canyon', 'highlands'] as const)
+      expect(levels({ landscape, daylight: 'night', season: 'winter' }).insects).toBe(0)
+    for (const landscape of ['highlands', 'jungle', 'desert'] as const)
+      expect(levels({ landscape, daylight: 'dusk', season: 'summer' }).insects).toBeGreaterThan(0.3)
+    expect(levels({ daylight: 'dusk', weather: 'fog' }).insects).toBeGreaterThan(0.3)
+  })
 
   it('sings by day, chirps at dusk and falls quiet in winter nights', () => {
     const day = levels({ daylight: 'day' })
