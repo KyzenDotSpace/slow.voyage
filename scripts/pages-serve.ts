@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib'
 
-const compressible = /\.(html|js|css|json|svg|webmanifest|txt|xml|map)$/
+const compressible = /\.(html|js|css|json|svg|webmanifest|txt|xml|map|glb)$/
 const types: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   js: 'application/javascript; charset=utf-8',

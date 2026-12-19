@@ -150,6 +150,7 @@ export async function profileDrive(options: {
   settings?: Partial<Settings>
   video?: string
   clip?: number
+  seed?: number
 }) {
   const device = devices[options.device]
   const browser = await chromium.launch({
@@ -182,7 +183,10 @@ export async function profileDrive(options: {
         `  ${options.device} ${options.landscape}: ${stage} after ${Math.round((performance.now() - opened) / 1000)} s`,
       )
     page.on('pageerror', (error) => console.error(`  page error: ${error.message}`))
-    await page.goto(options.url, { timeout: 300000, waitUntil: 'commit' })
+    await page.goto(`${options.url}#${options.landscape}-${options.seed ?? 42}@0.0`, {
+      timeout: 300000,
+      waitUntil: 'commit',
+    })
     note('opened')
     await page.waitForSelector('.intro.is-ready', { timeout: 300000 })
     note('ready')
