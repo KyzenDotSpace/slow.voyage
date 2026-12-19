@@ -58,7 +58,8 @@ async function close(view: Awaited<ReturnType<typeof open>>) {
 async function note(page: Page, scene: string, extra: Record<string, unknown> = {}) {
   const summary = await damageSummary(page)
   const toasts = await page.locator('.hud-card b').allTextContents()
-  const entry = { scene, ...summary, toasts, ...extra }
+  const hints = await page.locator('.hud-card small').allTextContents()
+  const entry = { scene, ...summary, toasts, hints, ...extra }
   report.push(entry)
   console.log(JSON.stringify(entry))
 }
