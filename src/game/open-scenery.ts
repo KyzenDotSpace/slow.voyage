@@ -14,6 +14,7 @@ import {
 } from './foliage'
 import { instances } from './instances'
 import { landscapeProfiles } from './landscapes'
+import { fadeObject, releaseFade } from './lod-fade'
 import { LodField } from './lod-field'
 import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
 import {
@@ -68,6 +69,15 @@ interface Grove {
   buckets: Map<string, Trunk[]> | null
   far: Boulder[]
   shore: THREE.Mesh | null
+  amount: number
+  crowned: boolean
+  crownShare: number
+}
+
+export function cardShare(crownShare: number) {
+  if (crownShare === 0) return 1
+  if (crownShare === 1) return 0
+  return crownShare - 1
 }
 
 const variants = [0, 1, 4, 5] as const
@@ -76,6 +86,7 @@ export class OpenScenery {
   group = new StaticGroup()
   field: LodField<Grove>
   private undressed = new Set<Grove>()
+  private crownFrame = Number.NaN
 
   constructor(
     private world: World,
@@ -88,10 +99,12 @@ export class OpenScenery {
     this.field = new LodField<Grove>(
       layout,
       (node) => this.plant(node),
-      (grove, visible) => {
-        grove.group.visible = visible
+      (grove, amount) => {
+        grove.amount = amount
+        fadeObject(grove.group, amount)
       },
       (grove) => {
+        releaseFade(grove.group)
         this.undressed.delete(grove)
         this.group.remove(grove.group)
         grove.cards?.geometry.dispose()
@@ -135,6 +148,9 @@ export class OpenScenery {
       buckets: null,
       far: [],
       shore: null,
+      amount: 0,
+      crowned: false,
+      crownShare: 0,
     }
     grove.group.position.z = -near
     const close = node.level === 0
@@ -323,8 +339,13 @@ export class OpenScenery {
     return grove
   }
 
-  update(x: number, s: number, floor = Number.NEGATIVE_INFINITY) {
-    this.field.update(x, s, floor)
+  update(
+    x: number,
+    s: number,
+    floor = Number.NEGATIVE_INFINITY,
+    ahead: { x: number; s: number; reach: number } | null = null,
+  ) {
+    this.field.update(x, s, floor, ahead)
     if (this.undressed.size && this.flora?.loaded) {
       for (const grove of this.undressed)
         for (const mesh of this.flora.stand(grove.far, -grove.group.position.z))
@@ -332,14 +353,31 @@ export class OpenScenery {
       this.undressed.clear()
       this.group.refresh()
     }
+    const now = this.field.clock()
+    const elapsed = Number.isFinite(this.crownFrame) ? Math.max(0, now - this.crownFrame) : 0
+    this.crownFrame = now
+    const step = this.field.fade > 0 ? elapsed / this.field.fade : 1
     const { show, hide } = sceneryLayout.crowns
     for (const { item } of this.field.visible(0)) {
       if (!item.crowns || !item.cards) continue
       const distance = nodeDistance(item.node, x, s, sceneryLayout.leaf)
       const reach = crownReach(item.node, s, this.quality === 'low')
-      if (distance < show * reach) item.crowns.visible = true
-      else if (distance > hide * reach) item.crowns.visible = false
-      item.cards.visible = !item.crowns.visible
+      if (distance < show * reach) item.crowned = true
+      else if (distance > hide * reach) item.crowned = false
+      const target = item.crowned ? 1 : 0
+      if (item.amount !== 1) {
+        item.crownShare = target
+        item.crowns.visible = item.crowned
+        item.cards.visible = !item.crowned
+        continue
+      }
+      if (item.crownShare === target) continue
+      item.crownShare =
+        target > item.crownShare
+          ? Math.min(1, item.crownShare + step)
+          : Math.max(0, item.crownShare - step)
+      fadeObject(item.crowns, item.crownShare)
+      fadeObject(item.cards, cardShare(item.crownShare))
     }
   }
 

@@ -44,6 +44,7 @@ import { guardRailMaterial, guardRails } from './guard-rail'
 import { instances } from './instances'
 import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
 import { fieldTone, groundTones, landscapeProfiles } from './landscapes'
+import { buildLead } from './lod-field'
 import { easyOpenLayout, fogHiding, lightOpenLayout, openLayout, openSurface } from './open-grid'
 import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
@@ -1166,8 +1167,10 @@ export class Terrain {
         this.builds.delete(id)
       }
     }
-    this.open.field.update(x, s, floor)
-    this.scenery.update(x, s, floor)
+    const lead = buildLead(this.pace.speed)
+    const prefetch = lead > 0 ? { x: this.world.road(s + lead).x, s: s + lead, reach: lead } : null
+    this.open.field.update(x, s, floor, prefetch)
+    this.scenery.update(x, s, floor, prefetch)
     this.stream()
     this.foresee(s)
     for (const [id, group] of this.tiles) {
