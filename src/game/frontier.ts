@@ -4,8 +4,8 @@ import { groundLayout } from './ground-grid'
 
 export const frontierLayout = {
   trail: 250,
-  cover: 160,
-  tilesBehind: 4,
+  cover: 450,
+  tilesBehind: 7,
   garageShut: 26,
   garageExit: 60,
   lifeMargin: 2.5,
