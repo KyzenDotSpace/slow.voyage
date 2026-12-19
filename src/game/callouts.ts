@@ -9,6 +9,8 @@ export const calloutRules = {
   thread: { clear: 2, window: 0.6, tiers: [2, 1.2, 0.7] },
   chain: { calm: 4, most: 8 },
   show: 1.5,
+  bank: 2.2,
+  lost: 1.1,
   waiting: 3,
 } as const
 
@@ -32,6 +34,7 @@ export const calloutPoints: Record<CalloutKind, readonly [number, number, number
 export interface Callout {
   id: number
   kind: CalloutKind | 'bank' | 'lost'
+  tier: Tier
   word: string
   points: number
   chain: number
@@ -85,7 +88,7 @@ interface Recent {
 
 type Scored = Omit<Callout, 'id' | 'chain'>
 
-type Tier = 0 | 1 | 2
+export type Tier = 0 | 1 | 2
 type Bounds = readonly [number, number, number]
 
 const descending = (value: number, tiers: Bounds): Tier =>
@@ -94,7 +97,7 @@ const ascending = (value: number, tiers: Bounds): Tier =>
   value >= tiers[2] ? 2 : value >= tiers[1] ? 1 : 0
 
 export function scored(kind: CalloutKind, tier: Tier) {
-  return { kind, word: calloutWords[kind][tier], points: calloutPoints[kind][tier] }
+  return { kind, tier, word: calloutWords[kind][tier], points: calloutPoints[kind][tier] }
 }
 
 export function classifyPass(
@@ -129,7 +132,7 @@ export class CalloutQueue {
   tick(dt: number) {
     if (!this.current) return
     this.shown += dt
-    if (this.shown < calloutRules.show) return
+    if (this.shown < holdFor(this.current)) return
     this.show(this.waiting.shift() ?? null)
   }
 
@@ -162,27 +165,68 @@ export class CalloutQueue {
   }
 }
 
+export interface ChainState {
+  count: number
+  total: number
+  mark: number
+}
+
+export class ChainView {
+  state: ChainState = { count: 0, total: 0, mark: 0 }
+  private listeners = new Set<() => void>()
+
+  set(state: ChainState) {
+    if (
+      state.count === this.state.count &&
+      state.total === this.state.total &&
+      state.mark === this.state.mark
+    )
+      return
+    this.state = state
+    for (const listener of this.listeners) listener()
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+}
+
+export function holdFor(callout: Pick<Callout, 'kind'>) {
+  if (callout.kind === 'bank') return calloutRules.bank
+  if (callout.kind === 'lost') return calloutRules.lost
+  return calloutRules.show
+}
+
 export class DrivingCallouts {
   readonly queue = new CalloutQueue()
+  readonly view = new ChainView()
   chain = { count: 0, total: 0, calm: 0 }
   onCallout: ((callout: Callout) => void) | null = null
   private tracks = new Map<number, Track>()
   private recent: Recent[] = []
   private serial = 0
+  private scored = 0
 
   update(frame: CalloutFrame) {
     const dt = Math.min(Math.max(frame.dt, 0), 0.25)
     this.queue.tick(dt)
-    if (!frame.manual) return this.reset(false)
-    if (frame.contact || frame.offRoad) return this.reset(true)
-    this.watch(frame)
-    this.settle(dt)
+    if (!frame.manual) this.reset(false)
+    else if (frame.contact || frame.offRoad) this.reset(true)
+    else {
+      this.watch(frame)
+      this.settle(dt)
+    }
+    this.view.set({ count: this.chain.count, total: this.chain.total, mark: this.scored })
   }
 
   reset(lost: boolean) {
     this.tracks.clear()
     this.recent.length = 0
-    if (lost && this.chain.count > 1) this.emit({ kind: 'lost', word: 'Chain lost', points: 0 })
+    if (lost && this.chain.count > 1)
+      this.emit({ kind: 'lost', tier: 0, word: 'Chain lost', points: 0 })
     this.chain = { count: 0, total: 0, calm: 0 }
   }
 
@@ -261,14 +305,21 @@ export class DrivingCallouts {
     const { count, total } = this.chain
     this.chain = { count: 0, total: 0, calm: 0 }
     if (count > 1)
-      this.emit({ kind: 'bank', word: 'Chain banked', points: total * multiplier(count) })
+      this.emit({
+        kind: 'bank',
+        tier: 0,
+        word: 'Chain banked',
+        points: total * multiplier(count),
+      })
   }
 
   private score(event: Scored, replaced: readonly (number | null)[] = []) {
     this.chain.count += 1
     this.chain.total += event.points
     this.chain.calm = 0
-    return this.emit(event, replaced)
+    const callout = this.emit(event, replaced)
+    this.scored = callout.id
+    return callout
   }
 
   private emit(event: Scored, replaced: readonly (number | null)[] = []) {

@@ -6,6 +6,7 @@ import {
   calloutRules,
   classifyPass,
   DrivingCallouts,
+  holdFor,
   multiplier,
 } from './callouts'
 
@@ -254,6 +255,20 @@ describe('chains', () => {
     expect(after.heard.map((callout) => callout.kind)).toEqual(['lost'])
   })
 
+  test('the chain view follows the chain for the HUD timer and pill', () => {
+    const callouts = new DrivingCallouts()
+    const counts: number[] = []
+    callouts.view.subscribe(() => counts.push(callouts.view.state.count))
+    const { heard } = drive(callouts, pair, kmh(100), 12)
+    expect(counts).toEqual([1, 2, 0])
+    expect(heard.map((callout) => callout.tier)).toEqual([1, 0, 0])
+  })
+
+  test('a banked chain holds a little longer and a lost one leaves quickly', () => {
+    expect(holdFor({ kind: 'bank' })).toBeGreaterThan(holdFor({ kind: 'pass' }))
+    expect(holdFor({ kind: 'lost' })).toBeLessThan(holdFor({ kind: 'pass' }))
+  })
+
   test('a single event does not bank', () => {
     const { heard } = drive(
       new DrivingCallouts(),
@@ -269,6 +284,7 @@ describe('queue', () => {
   const callout = (id: number): Callout => ({
     id,
     kind: 'pass',
+    tier: 0,
     word: 'Close pass',
     points: 100,
     chain: id,
