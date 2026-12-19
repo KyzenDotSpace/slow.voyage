@@ -130,6 +130,7 @@ import type { UltraPipeline } from './ultra'
 import { Wake, wakeDensity, wakeStrength } from './wake'
 import { Water } from './water'
 import { restyles } from './wheel-styling'
+import { WiperBlades, Wipers } from './wipers'
 import { Workshop } from './workshop'
 import {
   type AssistanceMode,
@@ -294,6 +295,8 @@ export class RoadEngine {
   ambient = new THREE.HemisphereLight('#dae9ec', '#9ba47c', 1.9)
   headlights: THREE.SpotLight[] = []
   signals = new Signals()
+  wipers = new Wipers()
+  wiperBlades = new WiperBlades()
   private stallsHeard = 0
   private dippedCookie: THREE.DataTexture | null = null
   private mainCookie: THREE.DataTexture | null = null
@@ -1500,7 +1503,7 @@ export class RoadEngine {
     this.lampFront.set(0, nose[1], nose[2] - 0.3)
     this.lampBack.set(0, tails[0]?.[1] ?? 0.8, (tails[0]?.[2] ?? reach.rear) + 0.3)
     this.lampSpread = Math.abs(tails[0]?.[0] ?? 0)
-    this.car.group.add(this.lamps.group)
+    this.car.group.add(this.lamps.group, this.wiperBlades.group)
   }
   applyLighting(drifting = false) {
     const profile = atmosphereProfile(this.settings, this.dayClock)
@@ -2226,6 +2229,10 @@ export class RoadEngine {
     const cameraMode = this.photo ? 'chase' : this.started ? this.settings.camera : 'cinematic'
     this.car.setExteriorVisible(cameraMode !== 'cockpit' || garaged)
     this.car.setRiderVisible?.(cameraMode !== 'bonnet' || garaged)
+    this.wiperBlades.group.visible =
+      !garaged &&
+      this.settings.vehicle !== 'motorcycle' &&
+      (cameraMode === 'cockpit' || cameraMode === 'bonnet' || cameraMode === 'door')
     this.seated.update(
       this.car.group,
       this.settings,
@@ -2358,7 +2365,17 @@ export class RoadEngine {
     const grime = this.workshop.grime
     grime.rain.value =
       this.workshop.session.active || this.settings.quality === 'low' ? 0 : this.rainfall
-    grime.clock.value = (time / 1000) % (wiperLayout.period * 600)
+    const wipers = this.wipers
+    wipers.update(this.rainfall, p.speed, this.paused || this.photo ? 0 : dt)
+    grime.wipe.value.set(
+      wipers.at,
+      wipers.rising ? 1 : 0,
+      Math.min(wipers.age, wiperLayout.settled),
+      wipers.rate,
+    )
+    this.wiperBlades.fit(grime.screen.value, grime.screenHalf.value)
+    this.wiperBlades.sweep(wipers.angle)
+    grime.blades.value = this.wiperBlades.group.visible ? 1 : 0
     if (this.effects) {
       const light = this.effects.particles.light
       light.drift.value.copy(this.travel)
@@ -2605,6 +2622,7 @@ export class RoadEngine {
     this.effects?.dispose()
     this.workshop.dispose()
     this.lamps.dispose()
+    this.wiperBlades.dispose()
     this.wake?.dispose()
     this.debris.dispose()
     this.skids.dispose()

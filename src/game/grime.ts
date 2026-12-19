@@ -163,6 +163,7 @@ export const wiperLayout = {
   drizzle: 0.6,
   blur: 0.14,
   refill: 1.8,
+  settled: 60,
 } as const
 
 export class GrimeUniforms {
@@ -185,7 +186,8 @@ export class GrimeUniforms {
   }
   wet = { value: 0 }
   rain = { value: 0 }
-  clock = { value: 0 }
+  wipe = { value: new THREE.Vector4(0, 1, wiperLayout.settled, 1) }
+  blades = { value: 0 }
   paintNext = { value: new THREE.Color() }
   cover = new Coverage()
   coverMap = { value: this.cover.texture }
@@ -207,7 +209,8 @@ export class GrimeUniforms {
     .keep(this.screenHalf, 'value', 0, grimeBounds.reach)
     .keep(this.wet, 'value', 0, 1)
     .keep(this.rain, 'value', 0, 1)
-    .keep(this.clock, 'value', 0, wiperLayout.period * 600)
+    .keep(this.wipe, 'value', 0, wiperLayout.settled)
+    .keep(this.blades, 'value', 0, 1)
     .keep(this.paintNext, 'value', 0, 1)
     .keep(this.slide, 'value', 0, 1)
     .keep(this.scrub, 'value', 0, 1)
@@ -281,7 +284,8 @@ const glassCommon = `${grimeShared}
 uniform vec4 grimeScreen;
 uniform float grimeScreenHalf;
 uniform float grimeRain;
-uniform float grimeClock;
+uniform vec4 grimeWipe;
+uniform float grimeBlades;
 float grimeBead(vec2 face, float scale, float salt, float fill, out float shine) {
   vec2 grid = face * scale;
   vec2 cell = floor(grid);
@@ -443,9 +447,9 @@ if (grimeScreenHalf > 0.05) {
   float grimeUp = dot(vec2(vGrimePosition.y, vGrimePosition.z) - grimeScreen.xy, grimeLean) / grimeTall;
   float grimeBlade = min(grimeTall * 0.8, grimeScreenHalf * 0.78);
   float grimeSwept = 0.0;
-  float grimeCycle = fract(grimeClock / ${f(wiperLayout.period)});
-  float grimeSweep = 0.5 - 0.5 * cos(6.2831853 * grimeCycle);
+  float grimeSweep = 0.5 - 0.5 * cos(3.1415927 * grimeWipe.x);
   float grimeAt = mix(${f(wiperLayout.rest)}, ${f(wiperLayout.reach)}, grimeSweep);
+  bool grimeRising = grimeWipe.y > 0.5;
   for (int arm = 0; arm < 2; arm++) {
     vec2 grimeArm = vec2(vGrimePosition.x - (arm == 0 ? -0.84 : -0.06) * grimeScreenHalf, grimeUp + 0.04);
     float grimeOut = length(grimeArm);
@@ -454,8 +458,11 @@ if (grimeScreenHalf > 0.05) {
     grimeSwept = max(grimeSwept, grimeSector);
     if (grimeRain > 0.01 && grimeSector > 0.5) {
       float grimeTrack = clamp((grimeSwing - ${f(wiperLayout.rest)}) / ${f(wiperLayout.reach - wiperLayout.rest)}, 0.0, 1.0);
-      float grimePass = acos(1.0 - 2.0 * grimeTrack) / 6.2831853;
-      float grimeSince = min(fract(grimeCycle - grimePass), fract(grimeCycle - 1.0 + grimePass)) * ${f(wiperLayout.period)};
+      float grimePlace = acos(1.0 - 2.0 * grimeTrack) / 3.1415927;
+      bool grimePassed = grimeRising ? grimePlace <= grimeWipe.x : grimePlace >= grimeWipe.x;
+      float grimeSince = grimePassed
+        ? abs(grimeWipe.x - grimePlace) / grimeWipe.w
+        : (grimeRising ? grimePlace : 1.0 - grimePlace) / grimeWipe.w + grimeWipe.z;
       grimeFresh = min(grimeFresh, smoothstep(0.0, ${f(wiperLayout.period * wiperLayout.refill)}, grimeSince));
       float grimeEdge = abs(grimeSwing - grimeAt) * grimeOut;
       float grimeOnBlade = step(0.1, grimeOut / grimeBlade) * (1.0 - step(1.0, grimeOut / grimeBlade));
@@ -465,7 +472,7 @@ if (grimeScreenHalf > 0.05) {
   float grimeAhead = smoothstep(0.15, 0.5, -grimeFacing.z) * (1.0 - step(0.0, vGrimePosition.z - grimeScreen.w - 0.3));
   grimePane *= 1.0 - 0.85 * grimeSwept * grimeAhead;
   grimeFresh = mix(1.0, grimeFresh, grimeAhead);
-  grimeWiper *= grimeAhead;
+  grimeWiper *= grimeAhead * (1.0 - grimeBlades);
 }
 if (grimeBroken(vec4(grimePane))) grimePane = 0.0;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(grimeTint, vec3(0.9), 0.5) * (0.95 + 0.15 * grimeBlotch), grimePane);
@@ -610,7 +617,8 @@ export function applyGlassFilm(material: THREE.MeshStandardMaterial, uniforms: G
     shader.uniforms.grimeScreen = uniforms.screen
     shader.uniforms.grimeScreenHalf = uniforms.screenHalf
     shader.uniforms.grimeRain = uniforms.rain
-    shader.uniforms.grimeClock = uniforms.clock
+    shader.uniforms.grimeWipe = uniforms.wipe
+    shader.uniforms.grimeBlades = uniforms.blades
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${glassCommon}`)
       .replace(
