@@ -63,6 +63,7 @@ import {
 import { RoamingMeadow } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
 import { receiveUnbiasedShadows } from './shadow-receiver'
+import { villageClearing } from './shores'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
@@ -733,7 +734,8 @@ export class Terrain {
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
           !garageClearing(this.world, boulder.x, boulder.s) &&
-          !farmClearing(this.world, boulder.x, boulder.s),
+          !farmClearing(this.world, boulder.x, boulder.s) &&
+          !villageClearing(this.world, boulder.x, boulder.s),
       )
       const standing = (solid: Boulder) => ({
         rise: solid.rise,
@@ -756,6 +758,7 @@ export class Terrain {
           !waterfallClearing(falls, plant.x, plant.s) &&
           !garageClearing(this.world, plant.x, plant.s) &&
           !farmClearing(this.world, plant.x, plant.s) &&
+          !villageClearing(this.world, plant.x, plant.s) &&
           !scattered.some(
             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
           ),
@@ -783,7 +786,8 @@ export class Terrain {
       (tree) =>
         !waterfallClearing(falls, tree.x, tree.s) &&
         !garageClearing(this.world, tree.x, tree.s) &&
-        !farmClearing(this.world, tree.x, tree.s),
+        !farmClearing(this.world, tree.x, tree.s) &&
+        !villageClearing(this.world, tree.x, tree.s),
     )
     if (profile.palms && (settings.season !== 'winter' || settings.landscape === 'jungle')) {
       const palmCount = low ? Math.round(profile.palms / 2) : profile.palms
@@ -886,7 +890,12 @@ export class Terrain {
           : (rng() > 0.5 ? 1 : -1) * (8 + rng() ** 1.6 * 350)
         if (Math.abs(d) < (shrub ? 7 : (profile.roadside.reach ?? 12)) + widening) continue
         const x = this.world.road(s).x + d
-        if (garageClearing(this.world, x, s) || farmClearing(this.world, x, s)) continue
+        if (
+          garageClearing(this.world, x, s) ||
+          farmClearing(this.world, x, s) ||
+          villageClearing(this.world, x, s)
+        )
+          continue
         const elevation = roadsidePlantHeight(this.world, x, s)
         if (elevation === null) continue
         const h =
