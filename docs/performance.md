@@ -153,3 +153,23 @@ to driving drops from 258 ms to 144 ms.
 bun scripts/load-profile.ts --network=slow4g --visits=cold --filmstrip=.review/film
 bun scripts/filmstrip.ts ".review/film/slow4g=Slow 4G cold load" --out=.review/filmstrip.jpg
 ```
+
+## First scene
+
+The start screen opens only once everything in view from the start pose is dressed: the road,
+ground and rock surfaces, the car body and its lamp lenses, the season's roadside models and the
+tree pictures. Before, a slow link could still be fetching the asphalt or the car when Start
+appeared, and they changed in front of the player. Roadside models are fetched only for the looks
+the current season can show.
+
+The build lists those files for every landscape and season (`src/game/first-scene.ts`), and
+`scripts/preload-scene.ts` writes a small script into the page head that picks the visitor's
+landscape and season from the link or their saved settings and preloads that list, four files at a
+time with the car and models first, while the code downloads. The same script adds up the bytes of
+finished downloads, and the cover's trace, bar and percentage show that share together with the
+engine's own building progress. The ultra effects code is preloaded when the remembered tier is
+ultra, or on a first visit when the device can reach ultra (not mobile, more than four cores and
+more than 4 GB).
+
+On Slow 4G the first scene for highlands in summer is about 3.6 MB, so Start opens near 23 s:
+the download is bound by bandwidth, and the order of requests no longer leaves the link idle.

@@ -8,6 +8,15 @@ import normalUrl from '../assets/rock-normal.webp'
 import { expectArrival } from './arrivals'
 import { sharpness } from './graphics'
 
+export const surfaceUrls = [
+  asphaltAlbedoUrl,
+  asphaltNormalUrl,
+  asphaltOrmUrl,
+  groundDetailUrl,
+  albedoUrl,
+  normalUrl,
+]
+
 export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {
   const texture = new THREE.Texture()
   texture.colorSpace = colorSpace
