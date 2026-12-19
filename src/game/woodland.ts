@@ -1,6 +1,7 @@
 import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
 import { keptClear } from './garages'
 import { landscapeProfiles } from './landscapes'
+import { clearBushes, clearCrowns } from './road-clearance'
 import { clamp, type Landscape, random, type World } from './world'
 
 export const coniferBuild = { slim: 0.6, spread: 0.2 }
@@ -186,7 +187,7 @@ export function woodlandTrees(
       plant(beside, under, grown(thicket.under * age), rng())
     }
   }
-  return trees
+  return clearCrowns(world, trees)
 }
 
 export function woodlandUnderstory(
@@ -236,7 +237,7 @@ export function woodlandUnderstory(
       })
     }
   }
-  return shrubs
+  return clearBushes(world, shrubs)
 }
 
 export const hedgeShare: Record<Landscape, number> = {
@@ -371,7 +372,7 @@ export function hedgerowPlants(
       }
     }
   }
-  return { trees, shrubs }
+  return { trees: clearCrowns(world, trees), shrubs: clearBushes(world, shrubs) }
 }
 
 export const openScatter = {
@@ -478,5 +479,5 @@ export function scatteredPlants(
       })
     }
   }
-  return { trees, shrubs }
+  return { trees: clearCrowns(world, trees), shrubs: clearBushes(world, shrubs) }
 }

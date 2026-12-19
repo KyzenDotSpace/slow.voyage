@@ -6,6 +6,7 @@ import {
   framePoint,
   type Machine,
   machinePose,
+  machineSize,
   machineTones,
   pickTone,
 } from './farmsteads'
@@ -13,6 +14,7 @@ import { fenceLayout, fencePost, fenceStretch, clutterHash as hash, signLayout }
 import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
+import { clearOfRoad, roadsideNearest } from './road-clearance'
 import { roadCurvature, roadsideLayout } from './roadside'
 import {
   pickModel,
@@ -26,7 +28,7 @@ import { shoreHeight, type World } from './world'
 
 export const parkedLayout = {
   stretch: 640,
-  kerb: 1.05,
+  kerbJitter: 0.3,
   flat: 0.35,
   straight: 1 / 320,
   gate: 0.22,
@@ -133,6 +135,23 @@ function parkCar(
   }
 }
 
+export const parkedBody = { halfWidth: 1, halfLength: 2.6, yawJitter: 0.08 } as const
+
+function bodyClear(
+  world: World,
+  x: number,
+  s: number,
+  yaw: number,
+  halfWidth: number,
+  halfLength: number,
+) {
+  const reach = Math.max(0, halfLength - halfWidth)
+  return [-1, 0, 1].every((end) => {
+    const point = framePoint(x, s, yaw, 0, end * reach)
+    return clearOfRoad(world, point.x, point.s, halfWidth)
+  })
+}
+
 function nearStation(s: number, spacing: number, room: number) {
   return Math.abs(s - Math.round(s / spacing) * spacing) < room
 }
@@ -155,7 +174,9 @@ function laybyCar(world: World, index: number): ParkedCar | null {
     if (Math.abs(roadCurvature(world, s - 12)) > parkedLayout.straight) continue
     if ([-4, 0, 4].some((step) => guardrailAt(world, s + step, side))) continue
     const road = world.road(s)
-    const offset = world.roadway.halfWidth + parkedLayout.kerb + (roll(30 + attempt) - 0.5) * 0.3
+    const offset =
+      roadsideNearest(world.roadway, parkedBody.halfWidth) +
+      roll(30 + attempt) * parkedLayout.kerbJitter
     const point = roadPoint(road, s, side * offset)
     if (keptClear(world, point.x, point.s)) continue
     let flat = true
@@ -166,7 +187,9 @@ function laybyCar(world: World, index: number): ParkedCar | null {
       }
     if (!flat) continue
     const facing = side * (rightHandDrive ? -1 : 1) > 0 ? 0 : Math.PI
-    const yaw = road.yaw + facing + (roll(40 + attempt) - 0.5) * 0.08
+    const yaw = road.yaw + facing + (roll(40 + attempt) - 0.5) * parkedBody.yawJitter
+    if (!bodyClear(world, point.x, point.s, yaw, parkedBody.halfWidth, parkedBody.halfLength))
+      continue
     const car = parkCar(world, index * 4, 'layby', point.x, point.s, yaw, roll)
     if (car) return car
   }
@@ -202,6 +225,10 @@ function gateStops(world: World, index: number, cars: ParkedCar[], trailers: Mac
       if (pole && pole.side === side && Math.abs(pole.s - s) < 1.8) continue
       if (world.height(x, s) < road.y - 1) continue
       const yaw = road.yaw - (side * Math.PI) / 2 + (roll(5) - 0.5) * 0.45
+      const body = trailer
+        ? { halfWidth: machineSize.trailer.width / 2, halfLength: machineSize.trailer.length / 2 }
+        : parkedBody
+      if (!bodyClear(world, x, s, yaw, body.halfWidth, body.halfLength)) continue
       if (trailer) {
         const pose = machinePose(world, 'trailer', x, s, yaw + Math.PI)
         if (pose.spread > 0.8) continue
