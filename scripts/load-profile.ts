@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { browserExecutable } from './browser'
 import { servePages } from './pages-serve'
@@ -69,6 +70,8 @@ export async function profileLoad(options: {
   height?: number
   ratio?: number
   drive?: number
+  visits?: ('cold' | 'warm')[]
+  filmstrip?: string
 }) {
   const browser = await chromium.launch({
     executablePath: browserExecutable(),
@@ -82,7 +85,7 @@ export async function profileLoad(options: {
     })
     await context.addInitScript(watcher)
     const runs = []
-    for (const visit of ['cold', 'warm'] as const) {
+    for (const visit of options.visits ?? (['cold', 'warm'] as const)) {
       const page = await context.newPage()
       const client = await context.newCDPSession(page)
       await client.send('Network.enable')
@@ -117,6 +120,23 @@ export async function profileLoad(options: {
         entry.end = event.timestamp
         entry.bytes = event.encodedDataLength
       })
+      const frames: { time: number; data: string }[] = []
+      const filming = visit === 'cold' && options.filmstrip
+      if (filming) {
+        client.on('Page.screencastFrame', (frame) => {
+          frames.push({ time: frame.metadata.timestamp ?? 0, data: frame.data })
+          void client
+            .send('Page.screencastFrameAck', { sessionId: frame.sessionId })
+            .catch(() => {})
+        })
+        await client.send('Page.startScreencast', {
+          format: 'jpeg',
+          quality: 70,
+          maxWidth: 800,
+          maxHeight: 450,
+        })
+      }
+      const navigated = Date.now() / 1000
       await page.goto(options.url, { waitUntil: 'commit', timeout: 600000 })
       await page.waitForSelector('.intro.is-ready', { timeout: 600000 })
       await page.locator('.intro .primary-button').click({ timeout: 600000 })
@@ -125,6 +145,17 @@ export async function profileLoad(options: {
         null,
         { timeout: 600000 },
       )
+      if (filming) {
+        await page.waitForTimeout(1000)
+        await client.send('Page.stopScreencast')
+        const folder = options.filmstrip ?? ''
+        await mkdir(folder, { recursive: true })
+        for (const frame of frames)
+          await Bun.write(
+            `${folder}/${String(Math.max(0, Math.round((frame.time - navigated) * 1000))).padStart(6, '0')}.jpg`,
+            Buffer.from(frame.data, 'base64'),
+          )
+      }
       await page.waitForTimeout((options.drive ?? 10) * 1000)
       const result = await page.evaluate(() => {
         const scope = window as unknown as {
@@ -195,7 +226,17 @@ if (import.meta.main) {
   const all: Record<string, unknown> = {}
   try {
     for (const network of list) {
-      const runs = await profileLoad({ url: `${server.url}`, network })
+      const visits = flags
+        .find((flag) => flag.startsWith('--visits='))
+        ?.slice(9)
+        .split(',') as ('cold' | 'warm')[] | undefined
+      const filmstrip = flags.find((flag) => flag.startsWith('--filmstrip='))?.slice(12)
+      const runs = await profileLoad({
+        url: `${server.url}`,
+        network,
+        visits,
+        filmstrip: filmstrip ? `${filmstrip}/${network}` : undefined,
+      })
       all[network] = runs
       for (const run of runs) {
         const stalls = (tasks: { duration: number }[]) =>
