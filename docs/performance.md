@@ -9,12 +9,13 @@ HTML, JS, CSS and GLB are gzipped, WebP is not, and there is no brotli.
 ```sh
 bun run build
 bun scripts/load-profile.ts --network=none,fast4g,slow4g --out=.review/perf/load.json
+bun scripts/load-profile.ts --network=slow4g --visits=cold --spot=highlands-42@0.0 --filmstrip=.review/perf/film
 bun run --bun vite --host 127.0.0.1 --port 3061 --strictPort
 FRAME_URL=http://127.0.0.1:3061/ bun scripts/drive-profile.ts --seconds=60
 FRAME_URL=http://127.0.0.1:3061/ bun scripts/drive-profile.ts --seconds=300 --device=low --landscape=forest --video=.review/perf/clip --clip=30
 ```
 
-`load-profile` serves `dist/client` like GitHub Pages and loads it cold, then warm (service worker
+`load-profile` serves `dist/client` like GitHub Pages (`PROFILE_ROOT` serves another build) and loads it, on `--spot` when given, cold, then warm (service worker
 and HTTP cache), with Chrome's Fast 4G (9 Mbps, 165 ms) and Slow 4G (1.6 Mbps, 563 ms) presets.
 `drive-profile` drives a pinned course with autodrive and records frame times, draw calls,
 triangles, textures, heap, long tasks and every change of quality, shadow or terrain detail.
@@ -202,4 +203,4 @@ Light copies are cached on first use, never in the offline world fill, and on a 
 offline world fill and the garage prefetch wait instead of competing with the drive.
 
 On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.4 MB and
-Start opens at 16.7 s instead of 22.8 s. Fast 4G downloads no light copies.
+Start opens at 16.0 s instead of 23.0 s. Fast 4G downloads no light copies.
