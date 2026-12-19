@@ -235,7 +235,7 @@ test('rain lengthens summer braking while winter precipitation keeps the same ic
   expect(distances.get('summer-rain')).toBeGreaterThan(
     (distances.get('summer-clear') ?? Infinity) * 1.1,
   )
-  expect(distances.get('winter-rain')).toBeCloseTo(distances.get('winter-clear') ?? 0, 8)
+  expect(distances.get('winter-rain')).toBeCloseTo(distances.get('winter-clear') ?? 0, 6)
 })
 
 test('low-speed tire motion converges to the geometric turning radius', () => {

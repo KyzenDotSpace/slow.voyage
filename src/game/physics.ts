@@ -15,6 +15,7 @@ import {
   trunkObstacle,
   wadingDrag,
 } from './collision'
+import { Crosswind } from './crosswind'
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
 import { Drift, drift as driftLimits, frontAlignment } from './drift'
 import { forwardDriveForce, reverseDriveForce } from './drive'
@@ -121,6 +122,7 @@ export class CarPhysics {
   launch = new LaunchControl()
   trim = 0
   yawRate = 0
+  readonly crosswind = new Crosswind()
   lateralSpeed = 0
   verticalSpeed = 0
   distance = 0
@@ -210,6 +212,7 @@ export class CarPhysics {
     this.y = road.y
     this.yaw = road.yaw
     this.speed = this.yawRate = this.lateralSpeed = this.verticalSpeed = 0
+    this.crosswind.reset(this.world.settings.seed)
     this.steeringControl.reset()
     this.hold.reset()
     this.drift.reset()
@@ -556,8 +559,23 @@ export class CarPhysics {
       !sliding && this.stability > aidLamps.stability * dt
         ? aidLamps.hold
         : Math.max(0, this.stabilityLamp - dt)
-    this.x += (-Math.sin(this.yaw) * this.speed + Math.cos(this.yaw) * this.lateralSpeed) * dt
-    this.s += (Math.cos(this.yaw) * this.speed + Math.sin(this.yaw) * this.lateralSpeed) * dt
+    const outline = bodyFootprint(settings)
+    const wind = this.crosswind.update(
+      this.world,
+      this.x,
+      this.s,
+      this.yaw,
+      this.speed,
+      this.shelter,
+      { length: outline.front + outline.rear, mass: vehicle.mass },
+      settings.vehicle,
+      dt,
+    )
+    const sideslip = grounded.length ? wind.drift : 0
+    this.x +=
+      (-Math.sin(this.yaw) * this.speed + Math.cos(this.yaw) * (this.lateralSpeed + sideslip)) * dt
+    this.s +=
+      (Math.cos(this.yaw) * this.speed + Math.sin(this.yaw) * (this.lateralSpeed + sideslip)) * dt
     this.distance += Math.hypot(this.speed, this.lateralSpeed) * dt
     const swerve = this.deflection * (1 - Math.exp(-dt / wallGlance.settle))
     this.deflection -= swerve
@@ -675,7 +693,13 @@ export class CarPhysics {
       this.lateralSpeed -=
         Math.sign(this.lateralSpeed) * Math.min(Math.abs(this.lateralSpeed), slowdown)
     }
-    this.suspension.update(dt, this, acceleration.forward, acceleration.lateral, handbrake)
+    this.suspension.update(
+      dt,
+      this,
+      acceleration.forward,
+      acceleration.lateral - (grounded.length ? wind.push : 0),
+      handbrake,
+    )
     this.forwardLoad = acceleration.forward
     const climber = this.suspension.wheels.reduce<WheelState | null>(
       (highest, wheel) => (wheel.contact && wheel.lift > (highest?.lift ?? 0) ? wheel : highest),

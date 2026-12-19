@@ -6,6 +6,7 @@ import { CarPhysics, type Input } from './physics'
 import { decodeSettings } from './settings'
 import { breakaway, driven } from './tires'
 import { vehicleMetrics } from './vehicles'
+import { stilled } from './wind-trials'
 import { defaults, type Settings, type Vehicle, vehicles, World } from './world'
 
 class FlatWorld extends World {
@@ -160,7 +161,7 @@ describe('real car drivetrains', () => {
       realCar(name, 'rain'),
     ),
   ])('a wet launch in the $vehicle $engineCar stays straight', (settings) => {
-    const result = launch(settings)
+    const result = stilled(true, () => launch(settings))
     expect(Math.abs(result.heading)).toBeLessThan(0.005)
     expect(Math.abs(result.drift)).toBeLessThan(0.3)
   })
