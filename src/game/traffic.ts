@@ -7,6 +7,7 @@ import { fitCar } from './engines'
 import type { Leader } from './following'
 import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
 import { type RoadSample, roadCoordinates, roadPoint } from './road'
+import { type RoadBeam, roadBeamLook } from './road-surface'
 import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
 import type { TrafficVoice } from './traffic-sound'
 import { angleDifference, clamp, damp, random, type World } from './world'
@@ -70,6 +71,10 @@ export const trafficLamps = {
   brake: -0.9,
   fade: 8,
 } as const
+
+export const trafficGlare = { size: 0.05, from: 0.55, boost: 2.5 } as const
+
+export const trafficBeams = { reach: 160 } as const
 
 export interface TrafficDriver {
   x: number
@@ -413,8 +418,10 @@ void main() {
   haloColor = lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
   vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
   gl_Position = projectionMatrix * mvPosition;
+  float glare = lamp < 0.5 ? smoothstep(${trafficGlare.from.toFixed(2)}, 1.0, toward) : 0.0;
+  haloColor *= 1.0 + glare * ${trafficGlare.boost.toFixed(2)};
   float size = lamp < 0.5 ? 0.65 : 0.33 + level * 0.22;
-  gl_PointSize = shown > 0.002 ? max(1.5, haloScale * size * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z)) : 0.0;
+  gl_PointSize = shown > 0.002 ? max(max(1.5, haloScale * size * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z)), haloScale * ${trafficGlare.size.toFixed(3)} * glare * sqrt(level)) : 0.0;
 }`
 
 const haloFragment = `
@@ -481,6 +488,17 @@ export class Traffic {
   requested = false
   revealed = false
   private halos = haloPoints(trafficLayout.capacity * 4)
+  beams: RoadBeam[] = Array.from({ length: roadBeamLook.count }, () => ({
+    position: new THREE.Vector3(),
+    aim: new THREE.Vector3(),
+    level: 0,
+  }))
+  private beamPool = Array.from({ length: trafficLayout.capacity }, () => ({
+    position: new THREE.Vector3(),
+    aim: new THREE.Vector3(),
+    level: 0,
+    distance: 0,
+  }))
   private shade = underbodyShadows(trafficLayout.capacity + parkedLayout.capacity)
   private material = bodyMaterial()
   private free: number[] = []
@@ -918,6 +936,7 @@ export class Traffic {
     const blink = Math.sin(view.clock * Math.PI * 2 * trafficLamps.blink) > 0 ? 1 : 0
     let halo = 0
     let shaded = 0
+    let beamed = 0
     for (const car of this.cars) {
       const shape = this.shapes[car.shape]
       if (!shape) continue
@@ -994,6 +1013,16 @@ export class Traffic {
         ),
       )
       const headShown = lit ? view.lamps * (0.55 + view.haze * 0.6) : 0
+      const beam = this.beamPool[beamed]
+      if (lit && beam && distance < trafficBeams.reach && shape.heads.length) {
+        beam.position.set(0, 0, 0)
+        for (const spot of shape.heads) beam.position.add(lampPoint.set(spot[0], spot[1], spot[2]))
+        beam.position.divideScalar(shape.heads.length).applyMatrix4(body)
+        beam.aim.set(0, 0, -1).transformDirection(chassis)
+        beam.level = view.lamps
+        beam.distance = distance
+        beamed++
+      }
       for (const [kind, list] of [shape.heads, shape.tails].entries())
         for (const spot of list) {
           lampPoint.set(spot[0], spot[1], spot[2]).applyMatrix4(body)
@@ -1008,6 +1037,14 @@ export class Traffic {
     shaded = this.drawParked(batch, eye, anchor, shaded)
     this.shade.count = shaded
     this.shade.instanceMatrix.needsUpdate = true
+    const nearest = this.beamPool.slice(0, beamed).sort((a, b) => a.distance - b.distance)
+    for (const [index, beam] of this.beams.entries()) {
+      const from = nearest[index]
+      beam.level = from ? from.level : 0
+      if (!from) continue
+      beam.position.copy(from.position)
+      beam.aim.copy(from.aim)
+    }
     halos.setDrawRange(0, halo)
     for (const attribute of [position, aim, lamp, level]) {
       attribute.clearUpdateRanges()

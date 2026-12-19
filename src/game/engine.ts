@@ -1515,6 +1515,8 @@ export class RoadEngine {
     this.spill.target.position.set(0, -1.2, nose[2] - 24)
     this.car.group.add(this.spill, this.spill.target, ...this.tailGlow)
     this.terrain.roadSurface.glintFrom(this.tailGlow)
+    this.terrain.roadSurface.beamSource = () =>
+      this.traffic ? { group: this.traffic.group, beams: this.traffic.beams } : null
     const heads = this.car.headlightPositions
     const tails =
       this.car.tailLightPositions ??
