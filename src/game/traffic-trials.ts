@@ -3,6 +3,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bodyFootprint } from './car-bodies'
 import type { ObstacleMaterial, Trunk } from './collision'
+import { crossingSolids } from './crossing-build'
+import { crossingsIn } from './crossings'
 import { roadsideClutter } from './fences'
 import { groundLayout } from './ground-grid'
 import { landscapeIds } from './landscapes'
@@ -73,6 +75,9 @@ export function roadsideField(world: World) {
       ...utilityLine(world, start, length).poles.map(poleSolid),
       ...roadsideClutter(world, start, length, (x, s) => waterfallClearing(falls, x, s)).feet,
       ...homesteads(world, start, length).solids,
+      ...crossingsIn(world, start, length).flatMap((site) =>
+        crossingSolids(world, site, start, length),
+      ),
     ]
   }
   return function* (s: number) {
