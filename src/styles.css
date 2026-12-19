@@ -811,9 +811,9 @@ svg {
     transform: scaleX(0);
   }
 }
-@media (max-width: 640px) and (orientation: portrait) {
+@media (max-width: 640px) and (orientation: portrait), (pointer: coarse) and (orientation: portrait) {
   .callouts {
-    top: calc(max(16px, env(safe-area-inset-top)) + 196px);
+    top: calc(max(24px, env(safe-area-inset-top)) + 196px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2641,6 +2641,45 @@ input[type="range"] {
   }
   .is-driving .hud-cards {
     top: calc(max(16px, env(safe-area-inset-top)) + 54px);
+  }
+}
+@media (max-height: 500px) {
+  .settings-panel {
+    top: max(8px, env(safe-area-inset-top));
+    bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .panel-heading {
+    align-items: center;
+    padding: 10px 20px 6px;
+  }
+  .panel-heading .eyebrow,
+  .help-dialog > .eyebrow,
+  .panel-footnote {
+    display: none;
+  }
+  .panel-heading h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .panel-tabs {
+    padding: 0 20px;
+  }
+  .panel-content {
+    padding: 0 20px 8px;
+  }
+  .help-dialog {
+    padding: 16px 22px;
+  }
+  .help-dialog h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+  }
+  .help-dialog > .icon-button {
+    top: 8px;
+    right: 10px;
+  }
+  .key-list {
+    margin: 10px 0;
   }
 }
 @media (max-height: 500px) and (min-width: 701px) {

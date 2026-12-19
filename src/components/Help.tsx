@@ -10,7 +10,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </IconButton>
         <span className="eyebrow">A FEW THINGS FOR THE ROAD</span>
         <h2 id="help-title">You’re in no hurry.</h2>
-        <p>There’s no score, no traffic, and nowhere you need to be.</p>
+        <p>No finish line, no clock, and nowhere you need to be.</p>
         <div className="key-list">
           {[
             ['W / ↑', 'Accelerate'],
