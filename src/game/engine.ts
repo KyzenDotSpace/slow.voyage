@@ -1514,11 +1514,11 @@ export class RoadEngine {
       if (spot) light.position.set(spot[0], spot[1], spot[2] + 0.09)
       else light.position.set(0, 0.72, reach.rear)
     }
+    this.crash.attach(this.car, this.settings)
     this.lampFront.set(0, nose[1], nose[2] - 0.3)
     this.lampBack.set(0, tails[0]?.[1] ?? 0.8, (tails[0]?.[2] ?? reach.rear) + 0.3)
     this.lampSpread = Math.abs(tails[0]?.[0] ?? 0)
     this.car.group.add(this.lamps.group)
-    this.crash.attach(this.car, this.settings)
   }
   applyLighting(drifting = false) {
     const profile = atmosphereProfile(this.settings, this.dayClock)
