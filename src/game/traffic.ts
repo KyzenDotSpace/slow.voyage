@@ -3,6 +3,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Footprint, ObstacleMaterial, Trunk } from './collision'
 import { layShade, underbodyShadows } from './contact-shadow'
+import { underRoof } from './crossings'
 import { fitCar } from './engines'
 import type { Leader } from './following'
 import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
@@ -952,12 +953,14 @@ export class Traffic {
       body.copy(chassis).multiply(lift).multiply(lean)
       lift.makeTranslation(0, -trafficLayout.pivot, 0)
       body.multiply(lift)
-      const head = lit ? view.lamps : trafficLamps.daytime
+      const bored = underRoof(this.world, car.along)
+      const glowing = lit || bored
+      const head = glowing ? Math.max(view.lamps, bored ? 1 : 0) : trafficLamps.daytime
       const hazard = car.stall > 0 ? trafficLamps.hazard * blink : 0
       const tail = Math.min(
         1,
         Math.max(
-          (lit ? trafficLamps.tail : 0) + car.brake * (1 - (lit ? trafficLamps.tail : 0)),
+          (glowing ? trafficLamps.tail : 0) + car.brake * (1 - (glowing ? trafficLamps.tail : 0)),
           hazard,
         ),
       )

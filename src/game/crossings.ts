@@ -405,3 +405,77 @@ export function crossingRail(world: CrossingWorld, s: number) {
   const site = crossingAt(world, s, 0)
   return !!site && s > site.start - roadLayout.railSegmentLength && s < site.end
 }
+
+export const shelterLayout = {
+  ramp: 6,
+  side: 1.2,
+  headroom: 3,
+  portal: 18,
+  roar: 0.55,
+  reach: 400,
+  points: 4,
+} as const
+
+function portalDepth(site: Crossing, s: number) {
+  return Math.min(s - site.start, site.end - s)
+}
+
+export function underRoof(world: CrossingWorld, s: number) {
+  return crossingAt(world, s, 0)?.kind === 'tunnel'
+}
+
+export function shelterAt(world: CrossingWorld, s: number, distance = 0) {
+  const site = crossingAt(world, s, 0)
+  if (site?.kind !== 'tunnel') return 0
+  if (Math.abs(distance) > crossingWall(world, site).offset + shelterLayout.side) return 0
+  return smoothStep(Math.min(1, Math.max(0, portalDepth(site, s) / shelterLayout.ramp)))
+}
+
+export function rainHeard(world: CrossingWorld, s: number, distance = 0) {
+  const shelter = shelterAt(world, s, distance)
+  if (!shelter) return 1
+  const site = crossingAt(world, s, 0)
+  const depth = site ? portalDepth(site, s) : 0
+  return Math.max(1 - shelter, shelterLayout.roar * Math.exp(-depth / shelterLayout.portal))
+}
+
+export function tunnelPath(world: CrossingWorld, s: number) {
+  const { reach, points, side, headroom } = shelterLayout
+  let nearest: Crossing | null = null
+  for (const site of crossingsIn(world, s - reach, reach * 2)) {
+    if (site.kind !== 'tunnel') continue
+    if (!nearest || Math.abs(site.s - s) < Math.abs(nearest.s - s)) nearest = site
+  }
+  if (!nearest) return null
+  const site = nearest
+  return {
+    site,
+    points: Array.from({ length: points }, (_, index) => {
+      const along = site.start + ((site.end - site.start) * index) / (points - 1)
+      const road = world.road(along)
+      return { x: road.x, y: road.y, s: along }
+    }),
+    width: crossingWall(world, site).offset + side,
+    roof: crossingLayout.tunnel.crown + headroom,
+  }
+}
+
+export function insideBore(world: CrossingWorld, x: number, y: number, s: number, margin = 0.6) {
+  if (!underRoof(world, s)) return null
+  const site = crossingAt(world, s, 0)
+  if (!site) return null
+  const { spring, crown } = crossingLayout.tunnel
+  const wall = crossingWall(world, site).offset
+  const place = roadCoordinates(world, x, s)
+  const reach = wall - margin
+  const distance = Math.max(-reach, Math.min(reach, place.distance))
+  const point = roadPoint(place.road, place.s, distance)
+  const arch = Math.sqrt(Math.max(0, 1 - (distance / wall) ** 2))
+  const ceiling = place.road.y + spring + (crown - spring) * arch - margin
+  return {
+    x: point.x,
+    y: Math.min(y, ceiling),
+    s: point.s,
+    moved: distance !== place.distance || y > ceiling,
+  }
+}

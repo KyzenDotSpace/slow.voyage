@@ -66,6 +66,7 @@ import { RoamingMeadow } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
 import { dryScrub, vergeRubble } from './scrub'
 import { receiveUnbiasedShadows } from './shadow-receiver'
+import { shelteredMaterial } from './shelter'
 import { villageClearing } from './shores'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
@@ -320,7 +321,9 @@ export class Terrain {
       roughness: 0.55,
     })
     this.grassMaterial = new MeadowMaterial(this.groundTexture, world.settings, software)
-    this.railMaterial = guardRailMaterial(this.grassMaterial.fieldUniforms.fieldNoiseMap)
+    this.railMaterial = shelteredMaterial(
+      guardRailMaterial(this.grassMaterial.fieldUniforms.fieldNoiseMap),
+    )
     this.openMaterial = new MeadowMaterial(
       this.groundTexture,
       world.settings,

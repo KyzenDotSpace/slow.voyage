@@ -59,15 +59,17 @@ describe('wiper speeds', () => {
     expect(fast.strokes - fastStrokes).toBeGreaterThan(slow.strokes - slowStrokes)
   })
 
-  it('finishes the stroke and parks when the rain stops', () => {
+  it('finishes the stroke, falls to intermittent and parks when the rain stops', () => {
     const wipers = new Wipers()
     run(wipers, 1, 25, 3.3)
     expect(wipers.at).toBeGreaterThan(0)
     const strokes = wipers.strokes
-    run(wipers, 0, 25, 4)
+    run(wipers, 0, 25, 0.5)
+    expect(wipers.mode).toBe('intermittent')
+    run(wipers, 0, 25, 8)
     expect(wipers.at).toBe(0)
     expect(wipers.mode).toBe('off')
-    expect(wipers.strokes).toBe(strokes)
+    expect(wipers.strokes).toBeLessThanOrEqual(strokes + 1)
   })
 })
 

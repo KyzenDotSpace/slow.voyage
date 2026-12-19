@@ -175,8 +175,10 @@ export class Birds {
     this.mesh.setColorAt(0, this.tone.set(birdTones.flock))
   }
 
+  covered = false
+
   get shown() {
-    return this.daylight && birdWeather[this.world.settings.weather]
+    return this.daylight && !this.covered && birdWeather[this.world.settings.weather]
   }
 
   get airborne(): readonly Flight[] {

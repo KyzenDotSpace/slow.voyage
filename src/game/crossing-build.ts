@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Trunk } from './collision'
 import { type Crossing, type CrossingWorld, crossingLayout, crossingWall } from './crossings'
 import { type RoadSample, roadLevel } from './road'
+import { shelterLit } from './shelter'
 
 type Shade = readonly [number, number, number]
 interface Point {
@@ -28,6 +29,7 @@ export const crossingLook = {
   coping: [0.66, 0.63, 0.57],
   steel: [0.4, 0.19, 0.13],
   kerb: [0.56, 0.55, 0.52],
+  snow: [0.86, 0.88, 0.91],
   railing: [0.5, 0.52, 0.5],
   lamp: [2.4, 2.05, 1.45],
   sweep: 2.5,
@@ -627,14 +629,19 @@ export function crossingParts(world: BuildWorld, site: Crossing, start: number, 
   return { body: built.parts.merge(), glow: built.glow.merge(), solids: built.solids }
 }
 
+export const crossingSnow = { value: 0 }
+
 export const crossingShader = {
   grain: `
 attribute float grain;
 varying float crossingGrain;
-varying vec3 crossingPosition;`,
+varying vec3 crossingPosition;
+varying float crossingUp;`,
   fragment: `
 varying float crossingGrain;
 varying vec3 crossingPosition;
+varying float crossingUp;
+uniform float crossingSnow;
 float crossingHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }`,
@@ -648,13 +655,15 @@ export function crossingMaterial() {
     side: THREE.DoubleSide,
   })
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.crossingSnow = crossingSnow
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${crossingShader.grain}`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 crossingGrain = grain;
-crossingPosition = (modelMatrix * vec4(position, 1.0)).xyz;`,
+crossingPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+crossingUp = normalize(mat3(modelMatrix) * objectNormal).y;`,
       )
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${crossingShader.fragment}`)
@@ -673,7 +682,10 @@ if (crossingGrain > 0.5 && crossingGrain < 1.5) {
   float mortar = 1.0 - smoothstep(0.012, 0.035, joint);
   diffuseColor.rgb *= 0.82 + crossingHash(floor(stone)) * 0.3;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5, mortar);
-}`,
+}
+float crossingDrift = crossingSnow * smoothstep(0.35, 0.8, crossingUp) * (1.0 - shelterAt(crossingPosition));
+crossingDrift *= smoothstep(0.25, 0.6, crossingSnow * 0.6 + crossingSpeck * 0.5 + crossingCloud * 0.3);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${crossingLook.snow.join(', ')}), crossingDrift);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -686,6 +698,8 @@ if (crossingGrain > 1.5) { roughnessFactor = 0.55; }`,
 if (crossingGrain > 1.5) { metalnessFactor = 0.55; }`,
       )
   }
+  material.customProgramCacheKey = () => 'crossing-stone-snowed'
+  shelterLit(material)
   return material
 }
 

@@ -1,0 +1,224 @@
+import { describe, expect, test } from 'bun:test'
+import * as THREE from 'three'
+import { atmosphereProfile } from './atmosphere'
+import { crossingMaterial } from './crossing-build'
+import {
+  type Crossing,
+  crossingLayout,
+  crossingOn,
+  crossingWall,
+  insideBore,
+  rainHeard,
+  shelterAt,
+  shelterLayout,
+  tunnelPath,
+} from './crossings'
+import { surfaceGrip } from './grip'
+import { CarPhysics, type Input } from './physics'
+import { Precipitation } from './precipitation'
+import { roadCoordinates } from './road'
+import { puddleDepth } from './road-condition'
+import { coveredLight, litUnder, shelterLight, tunnelLamps } from './shelter'
+import { Wipers } from './wipers'
+import { defaults, type Settings, World } from './world'
+
+const rain: Settings = { ...defaults, landscape: 'alpine', weather: 'storm' }
+
+function tunnel() {
+  const world = new World(rain)
+  for (let stretch = 0; stretch * crossingLayout.stretch < 80000; stretch++) {
+    const site = crossingOn(world, stretch)
+    if (site?.kind === 'tunnel') return { world, site }
+  }
+  throw new Error('no tunnel')
+}
+
+const { world, site } = tunnel()
+const middle = (site.start + site.end) / 2
+const rest: Input = {
+  throttle: 0,
+  boost: false,
+  brake: 0,
+  steer: 0,
+  steeringSource: null,
+  handbrake: false,
+  regenBrake: 0,
+}
+
+function parkedAt(s: number) {
+  const car = new CarPhysics(world)
+  car.reset(s)
+  for (let step = 0; step < 10; step++) car.update(1 / 60, rest, rain)
+  return car
+}
+
+describe('sheltered amount', () => {
+  test('is nothing in the open, full deep inside and ramps over a few metres at each portal', () => {
+    const portal = (site: Crossing, depth: number) => [site.start + depth, site.end - depth]
+    expect(shelterAt(world, site.start - 30)).toBe(0)
+    expect(shelterAt(world, site.end + 30)).toBe(0)
+    expect(shelterAt(world, middle)).toBe(1)
+    for (const s of portal(site, shelterLayout.ramp + 0.5)) expect(shelterAt(world, s)).toBe(1)
+    for (const s of portal(site, shelterLayout.ramp / 2)) {
+      expect(shelterAt(world, s)).toBeGreaterThan(0.2)
+      expect(shelterAt(world, s)).toBeLessThan(0.8)
+    }
+    let last = -1
+    for (let depth = 0; depth <= shelterLayout.ramp; depth += 0.5) {
+      const level = shelterAt(world, site.start + depth)
+      expect(level).toBeGreaterThanOrEqual(last)
+      last = level
+    }
+    expect(shelterLayout.ramp).toBeLessThanOrEqual(8)
+  })
+
+  test('covers only the bore, not the hillside beside it', () => {
+    const wall = crossingWall(world, site).offset
+    expect(shelterAt(world, middle, wall - 0.5)).toBe(1)
+    expect(shelterAt(world, middle, -(wall - 0.5))).toBe(1)
+    expect(shelterAt(world, middle, wall + shelterLayout.side + 1)).toBe(0)
+  })
+
+  test('traces the bore for the shaders from portal to portal', () => {
+    const path = tunnelPath(world, middle)
+    expect(path?.site.s).toBe(site.s)
+    expect(path?.points.length).toBe(shelterLayout.points)
+    expect(path?.points[0]?.s).toBe(site.start)
+    expect(path?.points.at(-1)?.s).toBe(site.end)
+    expect(path?.roof).toBeGreaterThan(crossingLayout.tunnel.crown)
+    expect(tunnelPath(world, site.s + shelterLayout.reach * 4)?.site.s ?? 0).not.toBe(site.s)
+  })
+
+  test('hears the rain roar near each portal but not deep inside', () => {
+    expect(rainHeard(world, site.start - 20)).toBe(1)
+    const portal = rainHeard(world, site.start + shelterLayout.ramp + 1)
+    const deep = rainHeard(world, middle)
+    expect(portal).toBeGreaterThan(0.2)
+    expect(deep).toBeLessThan(portal / 3)
+    expect(deep).toBeLessThan(0.1)
+  })
+})
+
+describe('road and tyres under the roof', () => {
+  test('grip is dry grip in a storm', () => {
+    const dry = surfaceGrip({ ...rain, weather: 'clear' }, true)
+    expect(surfaceGrip(rain, true)).toBeLessThan(dry)
+    expect(surfaceGrip(rain, true, false, 1)).toBeCloseTo(dry, 6)
+    expect(surfaceGrip(rain, false, false, 1)).toBe(surfaceGrip(rain, false))
+  })
+
+  test('there is no standing water', () => {
+    let found = false
+    for (let s = 0; s < 4000 && !found; s += 3) {
+      const depth = puddleDepth('storm', 3, world.roadway, s, 1.6, 0.42)
+      if (depth <= 0.2) continue
+      found = true
+      expect(puddleDepth('storm', 3, world.roadway, s, 1.6, 0.42, 0, 0.5)).toBeCloseTo(depth / 2, 6)
+      expect(puddleDepth('storm', 3, world.roadway, s, 1.6, 0.42, 0, 1)).toBe(0)
+    }
+    expect(found).toBe(true)
+  })
+
+  test('wheels in the bore are sheltered, stand in no water and grip as on dry road', () => {
+    const inside = parkedAt(middle)
+    const outside = parkedAt(site.start - 120)
+    for (const wheel of inside.suspension.wheels) {
+      expect(wheel.shelter).toBe(1)
+      expect(wheel.puddle).toBe(0)
+    }
+    for (const wheel of outside.suspension.wheels) expect(wheel.shelter).toBe(0)
+    expect(inside.shelter).toBe(1)
+    expect(inside.drivingGrip(true)).toBeGreaterThan(outside.drivingGrip(true))
+  })
+})
+
+describe('screen, lamps and light', () => {
+  test('wipers drop to intermittent and park under cover, then resume', () => {
+    const wipers = new Wipers()
+    for (let step = 0; step < 300; step++) wipers.update(1, 25, 1 / 60)
+    expect(wipers.mode).toBe('fast')
+    const modes = new Set<string>()
+    for (let step = 0; step < 900; step++) {
+      wipers.update(0, 25, 1 / 60)
+      modes.add(wipers.mode)
+    }
+    expect(modes.has('intermittent')).toBe(true)
+    expect(wipers.mode).toBe('off')
+    expect(wipers.at).toBe(0)
+    for (let step = 0; step < 300; step++) wipers.update(1, 25, 1 / 60)
+    expect(wipers.mode).toBe('fast')
+  })
+
+  test('automatic headlights come on inside and stay on briefly after the exit', () => {
+    let held = tunnelLamps(0, 1, 1 / 60)
+    expect(held).toBeGreaterThan(0)
+    for (let step = 0; step < 60; step++) held = tunnelLamps(held, 0, 1 / 60)
+    expect(held).toBeGreaterThan(0)
+    for (let step = 0; step < 600; step++) held = tunnelLamps(held, 0, 1 / 60)
+    expect(held).toBe(0)
+    expect(tunnelLamps(0, 0.1, 1 / 60)).toBe(0)
+  })
+
+  test('no sun, sky or cloud shade deep inside, a brighter exposure for the lamps', () => {
+    expect(coveredLight(0)).toEqual({ sun: 1, sky: 1, exposure: 1 })
+    const deep = coveredLight(1)
+    expect(deep.sun).toBe(0)
+    expect(deep.sky).toBe(0)
+    expect(deep.exposure).toBeGreaterThan(1)
+    expect(shelterLight.environment).toBeLessThan(0.5)
+  })
+
+  test('shaders drop sun, sky fill and reflections by the open amount', () => {
+    const shader = litUnder(
+      'void main() {\n#include <lights_fragment_begin>\n#include <lights_fragment_maps>\n}',
+      'open',
+    )
+    expect(shader).toContain('directLight.color *= open;')
+    expect(shader).toContain('irradiance = mix(vec3(')
+    expect(shader).toContain('shelterPool()')
+    expect(shader).toContain('radiance *= mix(')
+    expect(shader).not.toContain('#include <lights_fragment_begin>')
+  })
+})
+
+describe('around the bore', () => {
+  test('an orbiting camera is kept inside the walls and under the vault', () => {
+    const road = world.road(middle)
+    const wall = crossingWall(world, site).offset
+    const through = insideBore(world, road.x + wall + 3, road.y + 2, middle)
+    expect(through?.moved).toBe(true)
+    const across = roadCoordinates(world, through?.x ?? 0, through?.s ?? 0).distance
+    expect(Math.abs(across)).toBeLessThan(wall - 0.4)
+    const above = insideBore(world, road.x, road.y + 20, middle)
+    expect(above?.y ?? 99).toBeLessThan(road.y + crossingLayout.tunnel.crown)
+    expect(insideBore(world, road.x, road.y + 2, middle)?.moved).toBe(false)
+    expect(insideBore(world, road.x, road.y + 2, site.start - 40)).toBeNull()
+  })
+
+  test('nothing falls inside the garage', () => {
+    const weather = new Precipitation(new THREE.Scene())
+    weather.setAppearance(rain, atmosphereProfile(rain, 0.45))
+    expect(weather.rain.visible).toBe(true)
+    weather.cover(true)
+    expect(weather.rain.visible).toBe(false)
+    weather.cover(false)
+    expect(weather.rain.visible).toBe(true)
+    weather.dispose()
+  })
+
+  test('tunnel stone takes winter snow outside, sunless sky-free light inside', () => {
+    const material = crossingMaterial()
+    const shader = {
+      uniforms: {} as Record<string, THREE.IUniform>,
+      vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+    }
+    material.onBeforeCompile(shader as never, null as never)
+    expect(shader.fragmentShader).toContain('crossingDrift')
+    expect(shader.fragmentShader).toContain('shelterAt(crossingPosition)')
+    expect(shader.fragmentShader).toContain('directLight.color *= shelterOpen;')
+    expect(shader.vertexShader).toContain('shelterPlace')
+    expect(shader.uniforms.crossingSnow).toBeDefined()
+    expect(shader.uniforms.shelterPath).toBeDefined()
+  })
+})

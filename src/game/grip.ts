@@ -16,6 +16,7 @@ export function surfaceGrip(
   settings: Pick<Settings, 'grip' | 'season' | 'weather' | 'vehicle' | 'landscape' | 'daylight'>,
   onRoad: boolean,
   sand = false,
+  shelter = 0,
 ) {
   const pack = snowPack(settings)
   const condition =
@@ -25,10 +26,11 @@ export function surfaceGrip(
           1 - Math.min(1, pack / 0.4) * 0.42 - (settings.weather === 'storm' ? 0.14 * pack : 0),
         )
       : weatherGrip[settings.weather]
+  const covered = onRoad ? condition + (1 - condition) * shelter : condition
   const metrics = vehicleMetrics[settings.vehicle]
   return (
     settings.grip *
-    condition *
+    covered *
     (onRoad
       ? groundGrip.road * metrics.roadGrip
       : (sand ? groundGrip.sand : groundGrip.grass) * metrics.looseGrip)

@@ -50,7 +50,12 @@ export class Wipers {
     const sensed = screenWetness(rainfall, speed)
     this.wetness +=
       (sensed - this.wetness) * Math.min(1, dt / (sensed > this.wetness ? 0.3 : wiperSpeeds.sense))
-    this.mode = rainfall < wiperSpeeds.dry ? 'off' : wiperMode(this.wetness)
+    this.mode =
+      rainfall >= wiperSpeeds.dry
+        ? wiperMode(this.wetness)
+        : this.wetness >= wiperSpeeds.intermittent
+          ? 'intermittent'
+          : 'off'
     this.age += dt
     if (!this.moving) {
       if (this.mode === 'off') return

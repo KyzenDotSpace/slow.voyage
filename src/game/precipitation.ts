@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { AtmosphereProfile } from './atmosphere'
 import { originAlong, pinToWorld, worldZ } from './origin'
 import { type RoadSample, type Roadway, roadPoint } from './road'
+import { shareShelter, shelterShader } from './shelter'
 import { random, type Settings } from './world'
 
 export const precipitationLayout = {
@@ -37,6 +38,7 @@ export interface SplashGround {
 
 const splashVertex = `
 #include <fog_pars_vertex>
+${shelterShader}
 attribute vec4 splashPlace;
 attribute vec2 splashLook;
 uniform float splashTime;
@@ -62,7 +64,8 @@ void main() {
   vec3 place = splashPlace.xyz + across * position.x * width + vec3(0.0, 0.004 + position.y * tall, 0.0);
   vec4 mvPosition = modelViewMatrix * vec4(place, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  splashShape = vec4(position.xy, t, pow(1.0 - t, 1.5) * thin * smoothstep(0.8, 2.0, reach) * (1.0 - smoothstep(${splashLayout.clear.toFixed(1)}, ${splashLayout.fade.toFixed(1)}, reach)));
+  float open = 1.0 - shelterAt(splashPlace.xyz);
+  splashShape = vec4(position.xy, t, open * pow(1.0 - t, 1.5) * thin * smoothstep(0.8, 2.0, reach) * (1.0 - smoothstep(${splashLayout.clear.toFixed(1)}, ${splashLayout.fade.toFixed(1)}, reach)));
   #include <fog_vertex>
 }`
 
@@ -130,6 +133,7 @@ export class Splashes {
       fragmentShader: splashFragment,
     })
     Object.assign(material.uniforms, this.uniforms)
+    shareShelter(material.uniforms)
     this.mesh = new THREE.Mesh(geometry, material)
     this.mesh.frustumCulled = false
     this.mesh.visible = false
@@ -137,6 +141,12 @@ export class Splashes {
     pinToWorld(this.mesh)
   }
 
+  private covered = false
+  cover(covered: boolean) {
+    if (covered === this.covered) return
+    this.covered = covered
+    this.mesh.visible = this.count > 0 && !covered
+  }
   setAppearance(count: number, color: THREE.Color, opacity: number) {
     const shown = Math.max(0, Math.min(splashLayout.counts.ultra, Math.round(count)))
     if (shown > this.count)
@@ -144,6 +154,7 @@ export class Splashes {
     this.count = shown
     this.mesh.geometry.instanceCount = shown
     this.mesh.visible = shown > 0
+    this.covered = false
     this.uniforms.splashColor.value.copy(color).multiplyScalar(splashLayout.shade)
     this.uniforms.splashOpacity.value = opacity
   }
@@ -255,9 +266,12 @@ export class Precipitation {
         shader.uniforms.weatherTime = this.time
         shader.uniforms.rainStreak = this.streak
         shader.uniforms.rainPixel = this.pixel
+        shareShelter(shader.uniforms)
         shader.vertexShader = shader.vertexShader.replace(
           '#include <common>',
           `#include <common>
+${shelterShader}
+varying float weatherOpen;
 uniform vec3 weatherOrigin;
 uniform float weatherTime;
 ${snow ? '' : 'uniform vec3 rainStreak;\nuniform float rainPixel;\nattribute vec3 fallCorner;\nvarying vec3 rainShape;'} `,
@@ -267,7 +281,8 @@ ${snow ? '' : 'uniform vec3 rainStreak;\nuniform float rainPixel;\nattribute vec
           snow
             ? `#include <begin_vertex>
 transformed = mod(position + vec3(1.0, -1.6, 0.3) * weatherTime - weatherOrigin, vec3(64.0, 32.0, 64.0)) + weatherOrigin - vec3(32.0, 16.0, 32.0);
-transformed.x += sin(position.x + weatherTime * 0.8) * 0.5;`
+transformed.x += sin(position.x + weatherTime * 0.8) * 0.5;
+weatherOpen = 1.0 - shelterAt(transformed);`
             : `vec3 rainCentre = mod(position + ${fall} * weatherTime - weatherOrigin, vec3(64.0, 32.0, 64.0)) + weatherOrigin - vec3(32.0, 16.0, 32.0);
 vec3 rainTail = rainStreak * (0.55 + fallCorner.z * 0.9);
 rainTail.xz += vec2(sin(fallCorner.z * 91.7), cos(fallCorner.z * 57.3)) * length(rainStreak) * 0.16;
@@ -276,14 +291,19 @@ float rainReach = length(rainToward);
 vec3 rainAcross = normalize(cross(rainTail, rainToward));
 float rainWidth = max(0.003, rainReach * rainPixel * 0.8);
 vec3 transformed = rainCentre - rainTail * fallCorner.y + rainAcross * fallCorner.x * rainWidth;
+weatherOpen = 1.0 - shelterAt(rainCentre);
 rainShape = vec3(fallCorner.xy, (0.45 + fallCorner.z * 0.55) * min(1.0, 0.0045 / (rainReach * rainPixel) + 0.35) * smoothstep(1.2, 4.0, rainReach));`,
+        )
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <common>',
+          '#include <common>\nvarying float weatherOpen;',
         )
         if (snow)
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <map_particle_fragment>',
             `#include <map_particle_fragment>
 float flakeRadius = length(gl_PointCoord - vec2(0.5));
-diffuseColor.a *= 1.0 - smoothstep(0.2, 0.5, flakeRadius);`,
+diffuseColor.a *= (1.0 - smoothstep(0.2, 0.5, flakeRadius)) * weatherOpen;`,
           )
         else
           shader.fragmentShader = shader.fragmentShader
@@ -291,7 +311,7 @@ diffuseColor.a *= 1.0 - smoothstep(0.2, 0.5, flakeRadius);`,
             .replace(
               '#include <color_fragment>',
               `#include <color_fragment>
-diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.35 + rainShape.y * 2.6) * rainShape.z;`,
+diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.35 + rainShape.y * 2.6) * rainShape.z * weatherOpen;`,
             )
       }
       material.customProgramCacheKey = () => (snow ? 'world-snowfall' : 'world-rain-streaks')
@@ -304,7 +324,15 @@ diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.3
     pinToWorld(this.snow)
     scene.add(this.rain, this.snow)
   }
+  private falling = { rain: false, snow: false }
+  cover(covered: boolean) {
+    this.rain.visible = this.falling.rain && !covered
+    this.snow.visible = this.falling.snow && !covered
+    this.splashes?.cover(covered)
+  }
   setAppearance(settings: Settings, profile: AtmosphereProfile) {
+    this.falling.rain = profile.wet
+    this.falling.snow = profile.snow
     this.rain.visible = profile.wet
     this.snow.visible = profile.snow
     this.rain.material.opacity = 0.3 - profile.night * 0.13
