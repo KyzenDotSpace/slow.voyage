@@ -117,7 +117,7 @@ import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
-import { ScenicSky } from './sky'
+import { ScenicSky, skyUniforms } from './sky'
 import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
 import { snowPack } from './snow'
 import { SoftwareAntialias } from './software-antialias'
@@ -2425,7 +2425,7 @@ export class RoadEngine {
     }
     this.terrain.update(p.s, time / 1000, -this.camera.position.z, p.x)
     this.sky.position.copy(this.camera.position)
-    if (this.sky.material.uniforms.time) this.sky.material.uniforms.time.value = time / 1000
+    skyUniforms.skyTime.value = time / 1000
     this.aimSun(p.x, p.y, -p.s - 15)
     this.audio.update(
       p,

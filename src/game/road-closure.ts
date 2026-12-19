@@ -419,7 +419,7 @@ export class RoadClosure {
     this.mist.updateWorldMatrix(true, false)
     const z = this.mist.matrixWorld.elements[14] ?? 0
     const y = this.mist.matrixWorld.elements[13] ?? 0
-    return target.set(z - closureLayout.veil.ahead, y, 1, 0)
+    return target.set(z, y, 1, 0)
   }
 
   invalidate() {
