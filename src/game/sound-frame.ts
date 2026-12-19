@@ -40,6 +40,7 @@ import { engineIds, type Settings } from './world'
 
 export const shiftClunk = { automatic: 0.6 }
 export const shelterSound = { calm: 0.45, dull: 0.35 }
+export const gustSound = { buffet: 0.6, breeze: 1.4 }
 
 export class SoundFrame {
   values = freshParams()
@@ -193,15 +194,16 @@ export class SoundFrame {
       brakeSquealLevel(speed, input.brake) * mixLevels.brakeSqueal * (vehicle === 'bus' ? 1.8 : 1)
 
     const surge = car.boosting ? 1 : 0
-    const wind = windLayers(speed, 0, vehicle)
+    const gust = car.crosswind.gust
+    const wind = windLayers(speed, gust, vehicle)
     const still = 1 - shelterSound.calm * car.shelter
     v[at.rush] = wind.rush * mixLevels.wind * still
     v[at.band] = wind.band * (1 - shelterSound.dull * car.shelter) + surge * 900
     v[at.whistle] = wind.whistle * mixLevels.whistle * still
     v[at.whistlePitch] = wind.whistlePitch
-    v[at.buffet] = wind.buffet * mixLevels.buffet * open
+    v[at.buffet] = (wind.buffet + gustSound.buffet * gust) * mixLevels.buffet * open
     const level = mixLevels.ambience
-    v[at.breeze] = ambience.breeze * mixLevels.breeze
+    v[at.breeze] = ambience.breeze * (1 + gustSound.breeze * gust) * mixLevels.breeze
     v[at.leaves] = ambience.leaves * level * 0.12
     const rain = snowy ? 0 : rainLevel(settings.weather) * mixLevels.rain
     v[at.rain] = rain * rainHeard(car.world, car.s)

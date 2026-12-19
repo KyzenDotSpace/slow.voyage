@@ -3,6 +3,10 @@ import { crossingLayout, crossingOn } from './crossings'
 import { Crosswind, crosswind, gustEnvelope, windExposure } from './crosswind'
 import { CarPhysics, type Input } from './physics'
 import { roadCoordinates } from './road'
+import { windLevel } from './sound-design'
+import { SoundFrame } from './sound-frame'
+import { paramIndex } from './sound-synth'
+import { freshAmbience } from './soundscape'
 import { clearRoad, drive, loadModels, ownOffset, prepare } from './traffic-trials'
 import { stilled } from './wind-trials'
 import { woodlandCoverage } from './woodland'
@@ -132,6 +136,45 @@ describe('crosswind exposure', () => {
 })
 
 describe('a crosswind on the open road', () => {
+  test('each gust you feel is heard in the rush, the buffet and the breeze', () => {
+    const world = new World(storm)
+    const bridge = site(world, 'bridge')
+    const car = new CarPhysics(world)
+    car.reset(bridge.start - 40)
+    car.speed = 22
+    const frame = new SoundFrame()
+    const ambience = { ...freshAmbience(), breeze: 0.5 }
+    const cruise: Input = {
+      throttle: 0.4,
+      boost: false,
+      brake: 0,
+      steer: 0,
+      steeringSource: null,
+      handbrake: false,
+      regenBrake: 0,
+    }
+    const heard: { gust: number; rush: number; buffet: number; breeze: number }[] = []
+    for (let step = 0; step < 5 * 60; step++) {
+      car.update(1 / 60, cruise, storm)
+      const values = frame.update(car, cruise, storm, ambience, 1 / 60)
+      if (car.s < bridge.start || car.s > bridge.end) continue
+      heard.push({
+        gust: car.crosswind.gust,
+        rush: (values[paramIndex.rush] ?? 0) / windLevel(car.speed),
+        buffet: values[paramIndex.buffet] ?? 0,
+        breeze: values[paramIndex.breeze] ?? 0,
+      })
+    }
+    heard.sort((a, b) => a.gust - b.gust)
+    const [lull] = heard
+    const gust = heard.at(-1)
+    if (!lull || !gust) throw new Error('never on the bridge')
+    expect(gust.gust - lull.gust).toBeGreaterThan(0.2)
+    expect(gust.breeze).toBeGreaterThan(lull.breeze * 1.25)
+    expect(gust.buffet).toBeGreaterThan(lull.buffet + 0.005)
+    expect(gust.rush).toBeGreaterThan(lull.rush * 1.08)
+  })
+
   test('a hands-off car is nudged across its lane by the gusts on a storm bridge', () => {
     const world = new World(storm)
     const bridge = site(world, 'bridge')
