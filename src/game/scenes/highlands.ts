@@ -8,7 +8,6 @@ import fankUrl from '../../assets/scenes/highlands/fank.glb?url'
 import heatherUrl from '../../assets/scenes/highlands/heather.glb?url'
 import hagUrl from '../../assets/scenes/highlands/peat-hag.glb?url'
 import snowHagUrl from '../../assets/scenes/highlands/peat-hag-snow.glb?url'
-import pineUrl from '../../assets/scenes/highlands/scots-pine.webp'
 import silverBirchUrl from '../../assets/scenes/highlands/silver-birch.webp'
 import bareSilverBirchUrl from '../../assets/scenes/highlands/silver-birch-bare.webp'
 import tussockUrl from '../../assets/scenes/highlands/tussock.glb?url'
@@ -334,6 +333,7 @@ export const highlands: Scene = {
       },
     },
     winter: {
+      snow: true,
       ground: { base: '#d9e0e4', light: '#f1f4f6' },
       field: {
         dry: '#c9c6ba',
@@ -378,7 +378,6 @@ export const highlands: Scene = {
     spreading: { leafed: silverBirchUrl, bare: bareSilverBirchUrl, turn: golden },
     bush: { leafed: birchScrubUrl, bare: bareBirchScrubUrl, turn: golden },
     leafyBush: { leafed: willowUrl, bare: bareWillowUrl, turn: golden },
-    conifer: { leafed: pineUrl },
     slender: { leafed: silverBirchUrl, bare: bareSilverBirchUrl, turn: golden },
   },
   herds: { species: ['deer', 'sheep', 'deer', 'cow', 'sheep'] },

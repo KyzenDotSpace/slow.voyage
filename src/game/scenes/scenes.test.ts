@@ -5,6 +5,7 @@ import { species } from '../creatures'
 import { landmarkFootprints } from '../landmarks'
 import { fieldTone, groundTones, landscapeIds, landscapeProfiles, seasonLook } from '../landscapes'
 import { roadCoordinates, roadways } from '../road'
+import { snowLies } from '../snow'
 import { defaults, random, shoreHeight, World } from '../world'
 import { type FloraGroup, type Scene, treeSlots } from './scene'
 
@@ -306,8 +307,10 @@ test('a landscape without its own palette leaves the ground and field to the sea
     for (const season of seasons) {
       const chosen = { landscape, season }
       const look = seasonLook(chosen)
-      expect(look).toBe(scene.seasons?.[season])
-      if (!look?.ground && (!scene.ground || (season === 'winter' && !scene.sand)))
+      const snowed = snowLies({ ...defaults, ...chosen })
+      const own = scene.seasons?.[season]
+      expect(look).toBe(own?.snow && !snowed ? scene.seasons?.autumn : own)
+      if (!look?.ground && (!scene.ground || (snowed && !scene.sand)))
         expect(groundTones(chosen)).toBeNull()
       if (!look?.field && !scene.field) expect(fieldTone(chosen, 'soil', '#7d6a4f')).toBe('#7d6a4f')
     }

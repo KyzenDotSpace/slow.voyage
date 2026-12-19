@@ -52,6 +52,7 @@ export const fernTall: RoadsideKind = {
   size: [1.2, 2],
   solid: 0,
   glow: 2.6,
+  buried: true,
 }
 export const fernWide: RoadsideKind = {
   url: fernUrl,
@@ -59,6 +60,7 @@ export const fernWide: RoadsideKind = {
   size: [1.2, 2],
   solid: 0,
   glow: 2.6,
+  buried: true,
 }
 export const fernSmall: RoadsideKind = {
   url: fernUrl,
@@ -66,6 +68,7 @@ export const fernSmall: RoadsideKind = {
   size: [0.9, 1.5],
   solid: 0,
   glow: 2.6,
+  buried: true,
 }
 export const shrub: RoadsideKind = {
   url: shrubUrl,

@@ -409,6 +409,7 @@ export const fjord: Scene = {
       },
     },
     winter: {
+      snow: true,
       ground: { base: '#dde5ec', light: '#f3f6f9' },
       field: {
         dry: '#d3dbde',

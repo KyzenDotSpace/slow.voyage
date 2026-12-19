@@ -133,6 +133,7 @@ export const alpine: Scene = {
       field: { ...meadow, dry: '#b49a58', dryness: 0.3, shade: [0.78, 0.84, 0.6] },
     },
     winter: {
+      snow: true,
       ground: { base: '#dbe3e6', light: '#f3f6f5' },
       field: {
         dry: '#dfe6e7',

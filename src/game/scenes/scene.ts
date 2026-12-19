@@ -14,6 +14,7 @@ export interface RoadsideKind {
   rock?: boolean
   glow?: number
   leafy?: boolean
+  buried?: boolean
   looks?: Partial<Record<Season, string>>
 }
 
@@ -110,7 +111,7 @@ export interface Scene {
   grass: number
   ground: GroundTones | null
   field: FieldTones | null
-  seasons?: Partial<Record<Season, { ground?: GroundTones; field?: FieldTones }>>
+  seasons?: Partial<Record<Season, { ground?: GroundTones; field?: FieldTones; snow?: boolean }>>
   reflection: string | null
   mirrorWater?: boolean
   foliage: string | null

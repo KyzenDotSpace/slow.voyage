@@ -391,6 +391,7 @@ export const canyon: Scene = {
       field: { ...field, dry: '#dfb060', dryness: 0.5, shade: [0.88, 0.72, 0.56] },
     },
     winter: {
+      snow: true,
       ground: { base: '#d3d6de', light: '#f5f7fb' },
       field: {
         dry: '#e2ddd8',
