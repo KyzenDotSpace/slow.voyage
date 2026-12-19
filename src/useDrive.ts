@@ -4,6 +4,12 @@ import { calloutTick } from './game/callout-sound'
 import { DrivingCallouts } from './game/callouts'
 import { bodyFootprint } from './game/car-bodies'
 import { adjustCruiseSpeed } from './game/cruise'
+import {
+  lowerRememberedTier,
+  markQualityChosen,
+  playerChoseQuality,
+  weakerTier,
+} from './game/device-tier'
 import { nextDriveMode } from './game/drive-modes'
 import { type DriveState, RoadEngine } from './game/engine'
 import { reachableSpeed } from './game/engines'
@@ -113,8 +119,13 @@ export function useDrive() {
       localStorage.setItem('slow-voyage-settings', JSON.stringify(next))
     } catch {}
   }
-  const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
+  const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
+    if (key === 'quality') {
+      markQualityChosen(storage())
+      if (engine.current) engine.current.qualityChosen = true
+    }
     applySettings({ [key]: value })
+  }
   const cycleJourney = (direction: number) => {
     const next = nextJourney(settingsRef.current, direction)
     applySettings({
@@ -298,7 +309,15 @@ export function useDrive() {
       if (startingDistance.current !== null) instance.travelTo(startingDistance.current)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
-      instance.onQuality = (quality) => handlers.current.update('quality', quality)
+      instance.qualityChosen = playerChoseQuality(storage())
+      instance.onQuality = (quality) => {
+        handlers.current.applySettings({ quality })
+        if (!instance.qualityChosen) lowerRememberedTier(storage(), quality)
+      }
+      instance.onStrain = () => {
+        if (!instance.qualityChosen)
+          lowerRememberedTier(storage(), weakerTier(settingsRef.current.quality))
+      }
       instance.onError = () =>
         setError('The renderer could not prepare the road. Reload to try again.')
       instance.onState = (state) => {

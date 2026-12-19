@@ -55,7 +55,7 @@ try {
     await page.evaluate(
       (value) => {
         localStorage.setItem('slow-voyage-settings', JSON.stringify(value))
-        localStorage.setItem('slow-voyage-ultra', 'offered')
+        localStorage.setItem('slow-voyage-quality-chosen', 'yes')
       },
       { ...settings, quality, volume: 0 },
     )

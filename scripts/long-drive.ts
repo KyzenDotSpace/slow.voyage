@@ -88,7 +88,7 @@ async function open(plan: Plan) {
         'slow-voyage-settings',
         JSON.stringify({ quality, volume: 0, cruiseSpeed: 45, vehicle: 'supercar' }),
       )
-      localStorage.setItem('slow-voyage-ultra', 'offered')
+      localStorage.setItem('slow-voyage-quality-chosen', 'yes')
       const native = window.requestAnimationFrame.bind(window)
       const queue: FrameRequestCallback[] = []
       let manual = false

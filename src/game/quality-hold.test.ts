@@ -150,3 +150,16 @@ test('one long stall counts as half a second at most', () => {
   hold.step(3, false, false, 2.9)
   expect(hold.trouble).toBeLessThanOrEqual(holdPlan.longestCounted)
 })
+
+test('a drive held back by the processor reports strain once so the next visit starts lower', () => {
+  const hold = new QualityHold()
+  hold.begin()
+  const verdicts: string[] = []
+  let time = 0
+  while (time < 120) {
+    const verdict = hold.step(1 / 12, false, false, 1 / 60)
+    if (verdict) verdicts.push(verdict)
+    time += 1 / 12
+  }
+  expect(verdicts).toEqual(['strained'])
+})

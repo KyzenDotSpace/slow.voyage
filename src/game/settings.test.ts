@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { decodeSettings, drivesOnTheLeft, freshSeed, loadSettings, offerUltra } from './settings'
+import { tierPlan } from './device-tier'
+import { decodeSettings, drivesOnTheLeft, freshSeed, loadSettings } from './settings'
 import { defaults } from './world'
 
 describe('saved preferences', () => {
@@ -124,12 +125,6 @@ describe('saved preferences', () => {
     expect(decodeSettings({ quality: 'extreme' }).quality).toBe(defaults.quality)
     expect(defaults.quality).toBe('ultra')
   })
-  test('ultra is offered once to a saved full detail choice and never forced again', () => {
-    const saved = { ...defaults, quality: 'high' as const }
-    expect(offerUltra(saved, false).quality).toBe('ultra')
-    expect(offerUltra(saved, true).quality).toBe('high')
-    expect(offerUltra({ ...defaults, quality: 'low' }, false).quality).toBe('low')
-  })
   test('roadside rocks stay on unless a saved choice turns them off', () => {
     expect(decodeSettings({}).rocks).toBe(true)
     expect(decodeSettings({ rocks: false }).rocks).toBe(false)
@@ -142,27 +137,51 @@ describe('saved preferences', () => {
 })
 
 describe('fresh drives', () => {
-  test('constrained devices start light, keep a chosen preset and tolerate unavailable storage', () => {
-    const previous = Reflect.get(globalThis, 'localStorage')
-    try {
-      Reflect.set(globalThis, 'localStorage', { getItem: () => null })
-      expect(loadSettings(() => 0.25, true).quality).toBe('low')
-      Reflect.set(globalThis, 'localStorage', {
-        getItem: () => JSON.stringify({ quality: 'high', laneCruise: true }),
-      })
-      const saved = loadSettings(() => 0.25, true)
-      expect(saved.quality).toBe('high')
-      expect(saved.laneCruise).toBe(true)
-      Reflect.set(globalThis, 'localStorage', {
-        getItem: () => {
-          throw new Error('unavailable')
-        },
-      })
-      expect(loadSettings(() => 0.25, true).quality).toBe('low')
-      expect(loadSettings(() => 0.25, false).quality).toBe('ultra')
-    } finally {
-      Reflect.set(globalThis, 'localStorage', previous)
+  test('the device tier picks the quality until the player chooses one in Settings', () => {
+    const stored = new Map<string, string>([
+      ['slow-voyage-settings', JSON.stringify({ quality: 'ultra', laneCruise: true })],
+    ])
+    const store = {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
     }
+    const saved = loadSettings(
+      () => 0.25,
+      store,
+      () => 'low',
+    )
+    expect(saved.quality).toBe('low')
+    expect(saved.laneCruise).toBe(true)
+    stored.set(tierPlan.chosenKey, 'yes')
+    expect(
+      loadSettings(
+        () => 0.25,
+        store,
+        () => 'low',
+      ).quality,
+    ).toBe('ultra')
+  })
+  test('unavailable storage still starts on the device tier', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('unavailable')
+      },
+      setItem: () => {},
+    }
+    expect(
+      loadSettings(
+        () => 0.25,
+        broken,
+        () => 'high',
+      ).quality,
+    ).toBe('high')
+    expect(
+      loadSettings(
+        () => 0.25,
+        null,
+        () => 'low',
+      ).quality,
+    ).toBe('low')
   })
   test('a fresh seed can land anywhere in the seed range', () => {
     expect(freshSeed(() => 0)).toBe(0)
@@ -175,22 +194,24 @@ describe('fresh drives', () => {
   test('every drive opens on a new road while keeping the saved preferences', () => {
     const stored = new Map<string, string>([
       ['slow-voyage-settings', JSON.stringify({ landscape: 'alpine', seed: 42 })],
-      ['slow-voyage-ultra', 'offered'],
     ])
-    const previous = Reflect.get(globalThis, 'localStorage')
-    Reflect.set(globalThis, 'localStorage', {
+    const store = {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => stored.set(key, value),
-    })
-    try {
-      const first = loadSettings(() => 0.25)
-      const second = loadSettings(() => 0.75)
-      expect(first.landscape).toBe('alpine')
-      expect(first.seed).toBe(25000)
-      expect(second.seed).toBe(75000)
-    } finally {
-      Reflect.set(globalThis, 'localStorage', previous)
     }
+    const first = loadSettings(
+      () => 0.25,
+      store,
+      () => 'ultra',
+    )
+    const second = loadSettings(
+      () => 0.75,
+      store,
+      () => 'ultra',
+    )
+    expect(first.landscape).toBe('alpine')
+    expect(first.seed).toBe(25000)
+    expect(second.seed).toBe(75000)
   })
 })
 

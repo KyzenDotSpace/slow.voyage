@@ -3,6 +3,7 @@ export const holdPlan = {
   warmup: 3,
   judge: 4,
   slow: 1 / 40,
+  strain: 1 / 30,
   softwareSlow: 0.25,
   gpuShare: 0.7,
   trouble: 10,
@@ -15,6 +16,8 @@ export const holdPlan = {
   quantum: 0.05,
   blurPace: 1 / 50,
 } as const
+
+export type HoldVerdict = 'lower' | 'strained' | null
 
 export type HoldPhase = 'waiting' | 'judging' | 'checking' | 'holding' | 'settled'
 
@@ -37,6 +40,7 @@ export class QualityHold {
   private judged: number[] = []
   private judgedTime = 0
   private before = 0
+  private strained = 0
 
   constructor(private slow: number = holdPlan.slow) {}
 
@@ -59,6 +63,7 @@ export class QualityHold {
     this.sinceStep = holdPlan.spacing
     this.judged = []
     this.judgedTime = 0
+    this.strained = 0
     this.clearWindow()
     if (started) this.begin()
   }
@@ -73,7 +78,7 @@ export class QualityHold {
     this.trouble = 0
   }
 
-  step(elapsed: number, busy: boolean, capped: boolean, gpu = 0): 'lower' | null {
+  step(elapsed: number, busy: boolean, capped: boolean, gpu = 0): HoldVerdict {
     if (this.phase === 'waiting' || this.phase === 'settled') return null
     const counted = Math.min(elapsed, holdPlan.longestCounted)
     if (busy) {
@@ -103,20 +108,24 @@ export class QualityHold {
       return this.lower(median)
     }
     this.judged.push(bad ? median : -median)
+    if (cpuBound && median > holdPlan.strain) this.strained++
     this.judgedTime += span
     if (this.judgedTime < holdPlan.judge) return null
     const troubled = this.judged.filter((value) => value > 0).length * 2 >= this.judged.length
     const typical = medianOf(this.judged.map(Math.abs))
+    const strained = this.strained * 2 >= this.judged.length
     this.judged = []
     this.judgedTime = 0
+    this.strained = 0
     if (this.phase === 'checking' && typical > this.before * holdPlan.helped) {
       this.settle()
       return null
     }
     if (troubled && this.phase === 'judging') return this.lower(typical)
+    const judging = this.phase === 'judging'
     this.phase = 'holding'
     this.trouble = 0
-    return null
+    return judging && strained ? 'strained' : null
   }
 
   private lower(median: number): 'lower' {

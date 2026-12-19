@@ -185,7 +185,7 @@ async function open(page: Page, drive: Drive) {
   await page.evaluate(
     (settings) => {
       localStorage.setItem('slow-voyage-settings', JSON.stringify(settings))
-      localStorage.setItem('slow-voyage-ultra', 'offered')
+      localStorage.setItem('slow-voyage-quality-chosen', 'yes')
     },
     { quality, volume: 0, life: 'lively', camera: 'chase', ...drive.settings },
   )

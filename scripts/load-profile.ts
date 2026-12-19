@@ -80,9 +80,6 @@ export async function profileLoad(options: {
       viewport: { width: options.width ?? 1600, height: options.height ?? 900 },
       deviceScaleFactor: options.ratio ?? 1,
     })
-    await context.addInitScript(() => {
-      localStorage.setItem('slow-voyage-ultra', 'offered')
-    })
     await context.addInitScript(watcher)
     const runs = []
     for (const visit of ['cold', 'warm'] as const) {

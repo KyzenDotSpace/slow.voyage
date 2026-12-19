@@ -1,0 +1,190 @@
+import type { Settings } from './world'
+
+export type Tier = Settings['quality']
+
+export interface DeviceTraits {
+  renderer: string
+  memory: number
+  cores: number
+  ratio: number
+  pixels: number
+  mobile: boolean
+}
+
+export interface TierMemory {
+  version: number
+  key: string
+  tier: Tier
+  score: number
+}
+
+export const tierPlan = {
+  version: 1,
+  storageKey: 'slow-voyage-device',
+  chosenKey: 'slow-voyage-quality-chosen',
+  benchmarkUnits: 160,
+  benchmarkTrials: 4,
+  benchmarkCap: 250,
+  ultraScore: 7,
+  highScore: 3.5,
+  largeScreen: 3840 * 2160,
+} as const
+
+const tiers: Tier[] = ['low', 'high', 'ultra']
+
+const softwareGpu = /swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render/i
+const weakGpu =
+  /mali-[24t]|mali-g(31|5[0-9]|6[0-9]|7[0-6])\b|adreno \(tm\) ?[1-5]\d\d|adreno \(tm\) 6[0-1]\d|powervr|sgx|intel\(r\) (hd|uhd) graphics( [2-6]\d\d)?\b|intel.*(gma|bay ?trail|atom)|videocore|tegra/i
+const strongGpu =
+  /geforce (rtx|gtx (9[5-8]0|10[6-8]0|16))|nvidia rtx|quadro rtx|radeon (rx|pro (5|w[5-9]))|apple m\d|arc a\d/i
+
+export function weakerTier(tier: Tier): Tier {
+  return tiers[Math.max(0, tiers.indexOf(tier) - 1)] ?? 'low'
+}
+
+function lowerOf(a: Tier, b: Tier): Tier {
+  return tiers.indexOf(a) <= tiers.indexOf(b) ? a : b
+}
+
+export function deviceCeiling(traits: DeviceTraits): Tier {
+  if (softwareGpu.test(traits.renderer)) return 'low'
+  let ceiling: Tier = 'ultra'
+  if (weakGpu.test(traits.renderer)) ceiling = 'low'
+  if ((traits.memory > 0 && traits.memory <= 2) || (traits.cores > 0 && traits.cores <= 2))
+    ceiling = 'low'
+  if ((traits.memory > 0 && traits.memory <= 4) || (traits.cores > 0 && traits.cores <= 4))
+    ceiling = lowerOf(ceiling, 'high')
+  if (traits.mobile && !strongGpu.test(traits.renderer)) ceiling = lowerOf(ceiling, 'high')
+  if (
+    traits.pixels * traits.ratio * traits.ratio > tierPlan.largeScreen * 2 &&
+    !strongGpu.test(traits.renderer)
+  )
+    ceiling = lowerOf(ceiling, 'high')
+  return ceiling
+}
+
+export function tierForScore(score: number, ceiling: Tier): Tier {
+  const measured: Tier =
+    score >= tierPlan.ultraScore ? 'ultra' : score >= tierPlan.highScore ? 'high' : 'low'
+  return lowerOf(measured, ceiling)
+}
+
+export function deviceKey(traits: DeviceTraits) {
+  return [
+    traits.renderer,
+    traits.memory,
+    traits.cores,
+    traits.ratio,
+    traits.mobile ? 'mobile' : 'desk',
+  ].join('|')
+}
+
+function kernelUnit(grid: Float32Array, unit: number) {
+  let sum = 0
+  for (let index = 0; index < grid.length; index++) {
+    const x = (index & 63) * 0.37 + unit
+    const y = (index >> 6) * 0.53
+    const value = Math.sin(x * 1.7 + Math.cos(y * 0.9)) * Math.exp(-(index & 7) * 0.1)
+    grid[index] = (grid[(index * 31) & (grid.length - 1)] ?? 0) * 0.5 + value
+    sum += grid[index] ?? 0
+  }
+  const points: { x: number; y: number }[] = []
+  for (let point = 0; point < 96; point++) points.push({ x: point * unit, y: sum % 7 })
+  for (const point of points) sum += point.x * 1e-6 + point.y
+  return sum
+}
+
+export function benchmarkCpu(now: () => number = () => performance.now()) {
+  const grid = new Float32Array(4096)
+  let sink = kernelUnit(grid, 0)
+  const began = now()
+  let best = Number.POSITIVE_INFINITY
+  let unit = 1
+  for (let trial = 0; trial < tierPlan.benchmarkTrials; trial++) {
+    const start = now()
+    for (let step = 0; step < tierPlan.benchmarkUnits / tierPlan.benchmarkTrials; step++)
+      sink += kernelUnit(grid, unit++)
+    best = Math.min(best, now() - start)
+    if (now() - began > tierPlan.benchmarkCap) break
+  }
+  const perTrial = tierPlan.benchmarkUnits / tierPlan.benchmarkTrials
+  return Number.isFinite(sink) ? perTrial / Math.max(0.01, best) : 0
+}
+
+export function readTraits(): DeviceTraits {
+  const navigatorLike = globalThis.navigator as
+    | (Navigator & { deviceMemory?: number; userAgentData?: { mobile?: boolean } })
+    | undefined
+  let renderer = ''
+  try {
+    const context = document.createElement('canvas').getContext('webgl2')
+    const debug = context?.getExtension('WEBGL_debug_renderer_info')
+    if (context && debug) renderer = String(context.getParameter(debug.UNMASKED_RENDERER_WEBGL))
+    context?.getExtension('WEBGL_lose_context')?.loseContext()
+  } catch {}
+  const coarse = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false
+  return {
+    renderer,
+    memory: navigatorLike?.deviceMemory ?? 0,
+    cores: navigatorLike?.hardwareConcurrency ?? 0,
+    ratio: globalThis.devicePixelRatio ?? 1,
+    pixels: (globalThis.screen?.width ?? 0) * (globalThis.screen?.height ?? 0),
+    mobile:
+      navigatorLike?.userAgentData?.mobile ?? (coarse && (navigatorLike?.maxTouchPoints ?? 0) > 0),
+  }
+}
+
+interface Store {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+export function recallTier(store: Store | null, key: string): TierMemory | null {
+  try {
+    const memory = JSON.parse(store?.getItem(tierPlan.storageKey) ?? 'null') as TierMemory | null
+    if (!memory || memory.version !== tierPlan.version || memory.key !== key) return null
+    return tiers.includes(memory.tier) ? memory : null
+  } catch {
+    return null
+  }
+}
+
+export function rememberTier(store: Store | null, memory: Omit<TierMemory, 'version'>) {
+  try {
+    store?.setItem(tierPlan.storageKey, JSON.stringify({ version: tierPlan.version, ...memory }))
+  } catch {}
+}
+
+export function lowerRememberedTier(store: Store | null, tier: Tier, traits = readTraits()) {
+  const key = deviceKey(traits)
+  const memory = recallTier(store, key)
+  rememberTier(store, { key, tier, score: memory?.score ?? 0 })
+}
+
+export function playerChoseQuality(store: Store | null) {
+  try {
+    return store?.getItem(tierPlan.chosenKey) === 'yes'
+  } catch {
+    return false
+  }
+}
+
+export function markQualityChosen(store: Store | null) {
+  try {
+    store?.setItem(tierPlan.chosenKey, 'yes')
+  } catch {}
+}
+
+export function startingTier(
+  store: Store | null,
+  traits: DeviceTraits = readTraits(),
+  measure: () => number = benchmarkCpu,
+) {
+  const key = deviceKey(traits)
+  const remembered = recallTier(store, key)
+  if (remembered) return remembered.tier
+  const score = measure()
+  const tier = tierForScore(score, deviceCeiling(traits))
+  rememberTier(store, { key, tier, score })
+  return tier
+}

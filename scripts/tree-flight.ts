@@ -123,7 +123,7 @@ try {
       'slow-voyage-settings',
       JSON.stringify({ quality: 'high', volume: 0, landscape: 'fjord', vehicle: 'supercar' }),
     )
-    localStorage.setItem('slow-voyage-ultra', 'offered')
+    localStorage.setItem('slow-voyage-quality-chosen', 'yes')
   })
   await page.goto(url)
   await page.waitForFunction(() => 'voyage' in window, null, { timeout: 120000 })
