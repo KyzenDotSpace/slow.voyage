@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { instances } from './instances'
+import { fadedMaterial } from './lod-fade'
 
 export interface Specimen {
   material: THREE.Material
@@ -20,6 +21,13 @@ function specimenShape(channels: number) {
     new THREE.Float32BufferAttribute(new Array(channels * 3).fill(1), channels),
   )
   return shape
+}
+
+export function withFades(list: readonly Specimen[]): Specimen[] {
+  return [
+    ...list,
+    ...list.map((specimen) => ({ ...specimen, material: fadedMaterial(specimen.material, 0.5) })),
+  ]
 }
 
 export function specimens(list: readonly Specimen[]) {

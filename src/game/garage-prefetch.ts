@@ -18,6 +18,7 @@ export const garagePace = {
   picture: 0.05,
   vehicle: 0.25,
   steady: 1.5,
+  still: 0.5,
   patience: 120,
   strain: 0.5,
   keep: 30000,

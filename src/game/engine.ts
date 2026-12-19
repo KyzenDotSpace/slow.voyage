@@ -816,6 +816,7 @@ export class RoadEngine {
     this.scene.add(warming.group)
     await this.renderer.compileAsync(this.scene, this.camera)
     this.renderer.setRenderTarget(null)
+    if (this.mirror) await this.compileAside(warming.group, true)
     await this.settleGraphics()
     if (this.disposed) return warming.dispose()
     this.onProgress?.(1, 'light')
@@ -830,6 +831,11 @@ export class RoadEngine {
     this.warmBikes()
     this.warmCabins()
     this.startPrefetch()
+    const waiting = () => !this.disposed && !this.started
+    void idle()
+      .then(() => waiting() && this.audio.open())
+      .then(idle)
+      .then(() => waiting() && this.audio.prepare(this.settings.volume))
   }
   judgeUltra() {
     this.cinema?.warm()
@@ -856,14 +862,24 @@ export class RoadEngine {
       ...(this.cockpitLooks?.specimens() ?? []),
     ])
     void this.compileAside(warming.group)
-      .then(() => idle())
-      .then(() => {
-        if (this.disposed) return
-        for (const texture of texturesIn(warming.group)) this.renderer.initTexture(texture)
-        if (this.cockpitLooks)
-          for (const texture of allTrimTextures()) this.renderer.initTexture(texture)
-      })
+      .then(() =>
+        this.uploadInSlices([
+          ...texturesIn(warming.group),
+          ...(this.cockpitLooks ? allTrimTextures() : []),
+        ]),
+      )
       .finally(() => warming.dispose())
+  }
+  async uploadInSlices(textures: Iterable<THREE.Texture>) {
+    const waiting = [...textures]
+    while (waiting.length && !this.disposed) {
+      await idle()
+      const deadline = performance.now() + paintBudget
+      while (waiting.length && !this.disposed && performance.now() < deadline) {
+        const texture = waiting.shift()
+        if (texture) this.renderer.initTexture(texture)
+      }
+    }
   }
   lowered() {
     return !this.disposed && this.settings.quality !== 'low' && (this.ultra ?? this.cinema) !== null
@@ -2015,7 +2031,9 @@ export class RoadEngine {
           calm &&
           !document.hidden &&
           (!running || !strained),
-        this.inputSteady >= garagePace.steady,
+        this.inputSteady >= garagePace.steady &&
+          this.started &&
+          (!running || Math.abs(this.physics.speed) < garagePace.still),
       )
       if (this.prefetch.done !== this.prefetchShown) {
         this.prefetchShown = this.prefetch.done
