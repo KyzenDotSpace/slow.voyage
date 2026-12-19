@@ -172,7 +172,8 @@ describe('grime', () => {
     expect(shader.uniforms.grimeScreenHalf).toBe(grime.screenHalf)
     expect(shader.uniforms.grimeLayers).toBe(grime.layers)
     expect(shader.uniforms.grimeRain).toBe(grime.rain)
-    expect(shader.uniforms.grimeClock).toBe(grime.clock)
+    expect(shader.uniforms.grimeWipe).toBe(grime.wipe)
+    expect(shader.uniforms.grimeBlades).toBe(grime.blades)
     for (const part of [
       'float grimePane',
       'float grimeSwept',

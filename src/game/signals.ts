@@ -8,6 +8,7 @@ export const autoSignal = {
   laneSpeed: 8,
   settle: 0.2,
   linger: 0.6,
+  rebound: 2.5,
 }
 export const headlightModes = ['auto', 'off', 'low', 'high'] as const
 export type HeadlightMode = (typeof headlightModes)[number]
@@ -42,6 +43,8 @@ export class Signals {
   private wound = false
   private autoHeld = 0
   private pending: Side = 0
+  private lastAuto: Side = 0
+  private sinceAuto = Number.POSITIVE_INFINITY
   private autoQuiet = 0
   private requests = new Set<string>()
 
@@ -53,6 +56,8 @@ export class Signals {
     this.turning = 0
     this.offset = null
     this.sideways = 0
+    this.lastAuto = 0
+    this.sinceAuto = Number.POSITIVE_INFINITY
   }
 
   get hazards() {
@@ -164,7 +169,13 @@ export class Signals {
       this.autoQuiet = 0
       return
     }
-    const wanted: Side = Math.abs(speed) > autoSignal.laneSpeed ? laneChange : 0
+    if (this.auto) {
+      this.lastAuto = this.auto
+      this.sinceAuto = 0
+    } else this.sinceAuto += dt
+    const moving = Math.abs(speed) > autoSignal.laneSpeed ? laneChange : 0
+    const rebounding = moving === -this.lastAuto && this.sinceAuto < autoSignal.rebound
+    const wanted: Side = rebounding ? 0 : moving
     if (wanted && wanted === this.auto) {
       this.autoQuiet = 0
       return

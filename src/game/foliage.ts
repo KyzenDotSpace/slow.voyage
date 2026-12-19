@@ -495,10 +495,13 @@ function drawTree(context: CanvasRenderingContext2D, variant: number, season: Se
     }
   }
 }
+export const dustLook = { tone: [0.56, 0.58, 0.45], floor: 0.55, cover: 0.68, lift: 0.5 } as const
+
 export class Foliage {
   canvas: HTMLCanvasElement
   texture: THREE.CanvasTexture
   treeMaterial: THREE.MeshStandardMaterial
+  dustMaterial: THREE.MeshStandardMaterial
   shadowMaterial: THREE.MeshDepthMaterial
   leafNormals = { value: 1 }
   treeGeometries: THREE.BufferGeometry[] = []
@@ -649,6 +652,32 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
       )
     }
     this.treeMaterial.customProgramCacheKey = () => 'seasonal-foliage-zenith-lit-sunlit-crown-snow'
+    this.dustMaterial = new THREE.MeshStandardMaterial({
+      map: this.texture,
+      side: THREE.DoubleSide,
+      alphaTest: 0.46,
+      alphaToCoverage: false,
+      roughness: 1,
+    })
+    this.dustMaterial.onBeforeCompile = (shader, renderer) => {
+      this.treeMaterial.onBeforeCompile(shader, renderer)
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `float dustLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+diffuseColor.rgb = mix(diffuseColor.rgb, ${vector(dustLook.tone)} * (${dustLook.floor.toFixed(2)} + dustLevel), ${dustLook.cover.toFixed(2)});
+#include <roughnessmap_fragment>`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `#if NUM_DIR_LIGHTS > 0
+outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, directionalLights[0].direction) * 0.5 + 0.5, 0.0, 1.0);
+#endif
+#include <opaque_fragment>`,
+        )
+    }
+    this.dustMaterial.customProgramCacheKey = () =>
+      'seasonal-foliage-zenith-lit-sunlit-crown-snow-dust'
     this.shadowMaterial = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking,
       map: this.texture,
@@ -877,6 +906,7 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
     this.disposed = true
     this.texture.dispose()
     this.treeMaterial.dispose()
+    this.dustMaterial.dispose()
     this.shadowMaterial.dispose()
     for (const geometry of this.treeGeometries) geometry.dispose()
     for (const geometry of this.winterShrubGeometries) geometry.dispose()
