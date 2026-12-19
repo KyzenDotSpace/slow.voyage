@@ -2692,6 +2692,7 @@ export class RoadEngine {
       air.sunColor
         .copy(this.sun.color)
         .multiplyScalar(this.sun.intensity * 0.14 * coveredLight(this.shelter.camera).sun)
+      air.veil = skyUniforms.skyVeil.value
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {
