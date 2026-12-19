@@ -8,12 +8,12 @@ export const beamLayout = { reach: 24, spread: 3, drop: 0.045, segments: 28 } as
 export const headBeam = {
   intensity: 820,
   reach: 150,
-  angle: 0.5,
+  angle: 1,
   penumbra: 0.2,
   decay: 1.2,
   aim: 40,
   toeOut: 1.12,
-  cookie: 256,
+  cookie: 512,
   cutoff: -0.011,
   kick: Math.tan((15 * Math.PI) / 180),
   kickTop: 0.012,
@@ -22,9 +22,10 @@ export const headBeam = {
   peakSpread: 0.026,
   floor: 0.07,
   width: 0.36,
+  widen: 4,
   glare: 0.035,
   glareRise: 0.045,
-  rim: [0.55, 0.9],
+  rim: [0.3, 0.85],
 } as const
 
 export function beamRim(across: number, upward: number) {
@@ -45,7 +46,8 @@ export function lampDemand(profile: LampWeather, weather: Weather) {
 }
 
 export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
-  const { cutoff, kick, kickTop, edge, peak, peakSpread, floor, width, glare } = headBeam
+  const { cutoff, kick, kickTop, edge, peak, peakSpread, floor, glare } = headBeam
+  const width = headBeam.width * (1 + headBeam.widen * Math.max(0, peak - upward))
   const kerbward = Math.max(0, across * kerb)
   const line = cutoff + Math.min(kerbward * kick, kickTop)
   const below = Math.min(1, Math.max(0, (line + edge - upward) / (2 * edge)))

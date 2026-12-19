@@ -107,3 +107,9 @@ test('a clear night shows no beam cone from inside the car and only a faint one 
   expect(beamHaze(0.0012, false, true)).toBeLessThan(0.05)
   expect(beamHaze(0.008, false, true)).toBeGreaterThan(0.8)
 })
+
+test('the dipped beam spreads wider on the road near the car than at its far peak', () => {
+  const share = (upward: number) => lowBeam(0.4, upward, 1) / lowBeam(0, upward, 1)
+  expect(share(-0.2)).toBeGreaterThan(share(headBeam.peak) * 1.25)
+  expect(lowBeam(0.7, headBeam.peak, 1)).toBeLessThan(lowBeam(0, headBeam.peak, 1) * 0.1)
+})
