@@ -79,7 +79,7 @@ export const crossingLayout = {
     wash: 1.6,
     dry: [190, 240],
     dryFloor: 1.6,
-    outlet: { reach: 360, step: 8, rise: 8, wet: 0.01, fade: 50 },
+    outlet: { reach: 360, step: 8, rise: 8, wet: 0.01, fade: 50, inlet: 40 },
     reach: 80,
     parapet: { stone: 1.05, steel: 1.1 },
     thickness: { stone: 0.5, steel: 0.18 },
@@ -246,7 +246,8 @@ function planStretch(world: CrossingWorld, stretch: number): Crossing | null {
   if (!wet) return site
   const left = outletFrom(world, site, -1, level)
   const right = outletFrom(world, site, 1, level)
-  if (left !== null && right !== null) return { ...site, outlets: [left, right] }
+  const { inlet } = crossingLayout.bridge.outlet
+  if (left !== null || right !== null) return { ...site, outlets: [left ?? inlet, right ?? inlet] }
   return { ...site, water: false, height: lerp(crossingLayout.bridge.depth, roll()) }
 }
 
