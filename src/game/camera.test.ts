@@ -453,3 +453,28 @@ test('ABS judders the view in fine beats at the pulse rate, firmer from the seat
   expect(judder(undefined, 20)).toBe(0)
   expect(judder(0, 0)).toBe(0)
 })
+
+test('a driveline shunt nods the view in a short shuffle, firmer from the seat', () => {
+  const trace = (mode: 'cockpit' | 'chase', shunt: boolean) => {
+    const { view, subject, world, camera } = fixture()
+    const pitches: number[] = []
+    for (let i = 0; i < 120; i++) {
+      const age = i / 120
+      const surge = shunt ? 1.6 * Math.exp(-age / 0.17) * Math.sin(2 * Math.PI * 4.2 * age) : 0
+      view.update({ ...subject, speed: 10, driveline: { surge } }, world, mode, 1 / 120)
+      pitches.push(new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').x)
+    }
+    return pitches
+  }
+  const nod = (mode: 'cockpit' | 'chase') => {
+    const still = trace(mode, false)
+    const shunt = trace(mode, true)
+    return Math.max(...shunt.map((pitch, i) => Math.abs(pitch - (still[i] ?? pitch))))
+  }
+  const seat = nod('cockpit')
+  const chase = nod('chase')
+  expect(seat).toBeGreaterThan(0.002)
+  expect(seat).toBeLessThan(0.01)
+  expect(chase).toBeGreaterThan(seat * 0.3)
+  expect(chase).toBeLessThan(seat)
+})

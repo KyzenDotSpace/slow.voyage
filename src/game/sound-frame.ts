@@ -181,6 +181,8 @@ export class SoundFrame {
     v[at.antilock] = car.antilockPhase === undefined ? 0 : Math.min(1, speed / 8)
     v[at.antilockPhase] = car.antilockPhase ?? 0
     v[at.antilockPulse] = antilock.pulse
+    v[at.shunts] = car.driveline.shunts
+    v[at.shuntForce] = car.driveline.force
     v[at.joints] = this.joints
     v[at.jointForce] = this.jointForce
     v[at.jointClunk] = this.jointClunk

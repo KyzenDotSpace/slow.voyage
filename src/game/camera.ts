@@ -28,8 +28,10 @@ interface CameraSubject {
   offroad?: boolean
   lateralSpeed?: number
   antilockPhase?: number
+  driveline?: { surge: number }
 }
 
+export const shuntNod = { pitch: 0.003, outside: 0.6 }
 export const antilockJudder = { pitch: 0.0026, roll: 0.0008, outside: 0.45, speed: 8 }
 
 export function judder(phase: number | undefined, speed: number) {
@@ -404,6 +406,12 @@ export class DrivingCamera {
         riding
       camera.rotateX(pulse * antilockJudder.pitch)
       camera.rotateZ(pulse * antilockJudder.roll)
+      camera.rotateX(
+        (subject.driveline?.surge ?? 0) *
+          shuntNod.pitch *
+          (seated(mode) ? 1 : shuntNod.outside) *
+          riding,
+      )
     }
     if (this.motion && this.impact > 0.005) {
       camera.rotateX(Math.sin(this.clock * 41 + 1.3) * this.impact * impactShake.pitch)

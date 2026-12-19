@@ -119,7 +119,7 @@ import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
 import { wetLook } from './road-surface'
-import { AntilockRumble } from './rumble'
+import { AntilockRumble, ShuntRumble } from './rumble'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
@@ -286,6 +286,7 @@ export class RoadEngine {
   crash = new Crash()
   crashHazards = new CrashHazards()
   rumble = new AntilockRumble()
+  shuntRumble = new ShuntRumble()
   lightingAt = 0
   reflectionAt = Number.NEGATIVE_INFINITY
   dark = false
@@ -1929,8 +1930,10 @@ export class RoadEngine {
       this.controllerStatus = frame.status
       if (blocked) return
       this.controllerInput = frame.input
-      if (frame.status === 'connected' && !this.paused)
+      if (frame.status === 'connected' && !this.paused) {
         this.rumble.update(pads, this.physics.antilockPhase, this.physics.speed)
+        this.shuntRumble.update(pads, this.physics.driveline)
+      }
       if (!this.paused) this.controllerLook = frame.look
       if (!this.paused && !this.settings.mouseEnabled) {
         if (frame.steerActive) this.manualOverride('steer')

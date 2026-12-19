@@ -28,6 +28,16 @@ export const rolling = {
   coarse: 0.9,
 } as const
 
+export const lashClunk = {
+  thud: 58,
+  thudRing: 0.05,
+  thudLevel: 0.3,
+  clonk: 240,
+  clonkRing: 0.03,
+  clonkLevel: 0.13,
+  most: 1.7,
+}
+
 export const pumpChatter = {
   motor: 46,
   motorBand: 420,
@@ -148,6 +158,8 @@ export class RoadVoice {
   antilock = 0
   antilockPhase = 0
   antilockPulse = 14
+  shunts = 0
+  shuntForce = 0
   private noise: Noise
   private side: Noise
   private low: Biquad
@@ -176,6 +188,8 @@ export class RoadVoice {
   private clank: Ringer
   private clack: Ringer
   private knock: Ringer
+  private lashThud: Ringer
+  private lashClonk: Ringer
   private pumpBand: Biquad
   private chirpBand: Biquad
   private deckBody: Biquad
@@ -205,6 +219,7 @@ export class RoadVoice {
   private levels = new Float32Array(12)
   private nextPing = 0
   private seenJoints = -1
+  private seenShunts = -1
   private seenPulse = -1
   private pulsePhase = 0
   private pumpPhase = 0
@@ -255,6 +270,8 @@ export class RoadVoice {
     this.clank = new Ringer(rate)
     this.clack = new Ringer(rate)
     this.knock = new Ringer(rate)
+    this.lashThud = new Ringer(rate)
+    this.lashClonk = new Ringer(rate)
     this.pumpBand = filter().bandpass(pumpChatter.motorBand, 0.9)
     this.chirpBand = filter().bandpass(pumpChatter.chirp, 3)
     this.deckBody = filter().bandpass(deckTone.body, deckTone.bodyQ)
@@ -353,6 +370,21 @@ export class RoadVoice {
         this.rearForce = force * 0.8
         this.rearClunk = this.jointClunk
       }
+    }
+    if (this.seenShunts < 0) this.seenShunts = this.shunts
+    if (this.shunts !== this.seenShunts) {
+      this.seenShunts = this.shunts
+      const force = Math.min(lashClunk.most, this.shuntForce)
+      this.lashThud.strike(
+        lashClunk.thud * (0.92 + 0.16 * this.noise.unit()),
+        lashClunk.thudRing,
+        force * lashClunk.thudLevel,
+      )
+      this.lashClonk.strike(
+        lashClunk.clonk * (0.9 + 0.2 * this.noise.unit()),
+        lashClunk.clonkRing,
+        force * lashClunk.clonkLevel,
+      )
     }
     const deckTarget = this.deck
     if (this.antilockPhase !== this.seenPulse) {
@@ -507,6 +539,8 @@ export class RoadVoice {
         this.thump.run() +
         this.clack.run() +
         this.knock.run() +
+        this.lashThud.run() +
+        this.lashClonk.run() +
         pump
       if (thud > 0.0005) knocks += this.thudBand.run(white * thud) * 0.5
       let grind = 0

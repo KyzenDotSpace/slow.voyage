@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { AntilockRumble, antilockRumble, type RumblePad } from './rumble'
+import { AntilockRumble, antilockRumble, type RumblePad, ShuntRumble, shuntRumble } from './rumble'
 import { antilock } from './tires'
 
 function pad() {
@@ -62,5 +62,26 @@ describe('antilock rumble', () => {
     )
     expect(effects.length).toBeGreaterThan(10)
     expect(rumble.pulses).toBe(effects.length)
+  })
+})
+
+describe('shunt rumble', () => {
+  it('kicks the pad once per shunt, harder for a firmer clunk', () => {
+    const { device, effects } = pad()
+    const rumble = new ShuntRumble()
+    const line = { shunts: 4, force: 0 }
+    for (let i = 0; i < 30; i++) rumble.update([device], line)
+    expect(effects.length).toBe(0)
+    line.shunts = 5
+    line.force = 0.4
+    for (let i = 0; i < 30; i++) rumble.update([device], line)
+    line.shunts = 6
+    line.force = 1.6
+    rumble.update([device], line)
+    expect(effects.length).toBe(2)
+    expect(effects[0]?.duration).toBe(shuntRumble.duration)
+    expect(effects[1]?.strongMagnitude).toBeGreaterThan((effects[0]?.strongMagnitude ?? 1) * 2)
+    expect(effects[1]?.strongMagnitude).toBeLessThanOrEqual(1)
+    expect(effects[1]?.strongMagnitude).toBeGreaterThan(effects[1]?.weakMagnitude ?? 1)
   })
 })
