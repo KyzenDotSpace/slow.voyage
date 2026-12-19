@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsTab } from './components/SettingsPanel'
+import { calloutTick } from './game/callout-sound'
+import { DrivingCallouts } from './game/callouts'
+import { bodyFootprint } from './game/car-bodies'
 import { adjustCruiseSpeed } from './game/cruise'
 import { nextDriveMode } from './game/drive-modes'
 import { type DriveState, RoadEngine } from './game/engine'
@@ -100,6 +103,7 @@ export function useDrive() {
     hudCards.teach({ id: `teach-${lesson}`, title: message, hold: duration })
   }, [])
   const settingsRef = useRef(settings)
+  const [callouts] = useState(() => new DrivingCallouts())
   const applySettings = (changes: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...changes }
     settingsRef.current = next
@@ -382,6 +386,52 @@ export function useDrive() {
     engine.current?.setControlsBlocked(panel || help)
   }, [panel, help])
   useEffect(() => {
+    if (!started) return
+    let frame = 0
+    let last = performance.now()
+    if (import.meta.env.DEV) Reflect.set(window, 'voyageCallouts', callouts)
+    callouts.onCallout = (callout) => calloutTick(engine.current?.audio.chime ?? null, callout.kind)
+    const watch = (now: number) => {
+      frame = requestAnimationFrame(watch)
+      const dt = (now - last) / 1000
+      last = now
+      const instance = engine.current
+      if (!instance) return
+      const chosen = settingsRef.current
+      const physics = instance.physics
+      const manual =
+        chosen.callouts &&
+        instance.started &&
+        !instance.paused &&
+        !instance.photo &&
+        !instance.workshop.session.active &&
+        instance.assistance === 'off'
+      const verge = physics.suspension.wheels.filter((wheel) => wheel.contact && !wheel.onRoad)
+      callouts.update({
+        dt,
+        manual,
+        player: {
+          x: physics.x,
+          s: physics.s,
+          yaw: physics.yaw,
+          speed: physics.speed,
+          ...bodyFootprint(chosen),
+        },
+        cars: manual ? (instance.traffic?.nearby() ?? []) : [],
+        contact: physics.impact > 0.15,
+        offRoad: verge.length > 2,
+      })
+      if (!chosen.callouts) callouts.queue.clear()
+    }
+    frame = requestAnimationFrame(watch)
+    return () => {
+      cancelAnimationFrame(frame)
+      callouts.onCallout = null
+      callouts.reset(false)
+      callouts.queue.clear()
+    }
+  }, [started, callouts])
+  useEffect(() => {
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', settings.daylight === 'night' ? '#121a16' : '#73856d')
@@ -405,6 +455,7 @@ export function useDrive() {
     settings,
     state,
     telemetry,
+    callouts: callouts.queue,
     lifetime,
     started,
     ready,

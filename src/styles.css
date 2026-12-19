@@ -635,6 +635,80 @@ svg {
   opacity: 0;
   pointer-events: none;
 }
+.callouts {
+  position: absolute;
+  top: calc(max(20px, env(safe-area-inset-top)) + 15vh);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  width: min(90vw, 720px);
+  text-align: center;
+  pointer-events: none;
+}
+.callout {
+  margin: 0;
+  color: var(--hud-ink);
+  text-shadow: var(--hud-shadow);
+  animation: callout-show 1.5s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+.callout b {
+  display: block;
+  font-family: "Manrope", sans-serif;
+  font-size: clamp(17px, 2.1vw, 44px);
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+.callout span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  margin-top: 0.35em;
+  font-size: clamp(12px, 1.05vw, 22px);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.callout i {
+  font-style: normal;
+  padding: 0.05em 0.5em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+.callout[data-kind="bank"] b,
+.callout[data-kind="lost"] b {
+  font-size: clamp(12px, 1.1vw, 24px);
+  font-weight: 500;
+  letter-spacing: 0.3em;
+}
+.callout[data-kind="lost"] b {
+  opacity: 0.75;
+}
+@keyframes callout-show {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  14% {
+    opacity: 1;
+    transform: none;
+  }
+  72% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+.is-photo .callouts,
+.panel-open .callouts,
+.is-garage .callouts {
+  display: none;
+}
 .hud-cards {
   position: absolute;
   top: calc(max(20px, env(safe-area-inset-top)) + 2px);

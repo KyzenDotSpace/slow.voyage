@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { CalloutBanner } from './components/CalloutBanner'
 import { Gauge, MouseBar, PlaceCard, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
@@ -68,6 +69,7 @@ export function Drive() {
     settings,
     state,
     telemetry,
+    callouts,
     lifetime,
     started,
     ready,
@@ -478,6 +480,7 @@ export function Drive() {
           </section>
         </Modal>
       )}
+      {started && settings.callouts && <CalloutBanner queue={callouts} />}
       <HudCards />
     </main>
   )
