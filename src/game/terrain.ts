@@ -52,7 +52,7 @@ import { originAlong, originSteps } from './origin'
 import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
 import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
-import { roadCoordinates, roadLayout } from './road'
+import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
 import { fieldDiscs, signAtlas, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface } from './road-surface'
@@ -215,6 +215,15 @@ function bush(
       mesh.instanceMatrix.needsUpdate = true
     },
   }
+}
+
+export function creepSpot(world: World, along: number, side: number, share: number) {
+  const { halfWidth } = world.roadway
+  return roadPoint(
+    world.road(along),
+    along,
+    side * (halfWidth - creepLook.tuftInset + share * (creepLook.tuftInset + roadLayout.shoulder)),
+  )
 }
 
 export class Terrain {
@@ -1011,12 +1020,9 @@ export class Terrain {
       grass.setColorAt(placedGrass++, color)
     }
     for (let i = 0; i < creep; i++) {
-      const s = start + rng() * groundLayout.tileLength
+      const along = start + rng() * groundLayout.tileLength
       const side = rng() > 0.5 ? 1 : -1
-      const x =
-        this.world.road(s).x +
-        side *
-          (halfWidth - creepLook.tuftInset + rng() * (creepLook.tuftInset + roadLayout.shoulder))
+      const { x, s } = creepSpot(this.world, along, side, rng())
       if (keptClear(this.world, x, s)) continue
       const [least, most] = creepLook.scale
       const [low, high] = creepLook.height

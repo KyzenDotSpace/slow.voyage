@@ -38,6 +38,18 @@ export const crossingLook = {
 
 const grains = { smooth: 0, blocks: 1, metal: 2 } as const
 
+export const endPost = { size: 0.75, cap: 0.14, weather: 0.55 } as const
+
+export function weathered(tone: Shade, amount: number): Shade {
+  const [red, green, blue] = tone
+  const [sootRed, sootGreen, sootBlue] = crossingLook.soot
+  return [
+    red + (sootRed - red) * amount,
+    green + (sootGreen - green) * amount,
+    blue + (sootBlue - blue) * amount,
+  ]
+}
+
 class Parts {
   list: THREE.BufferGeometry[] = []
   add(geometry: THREE.BufferGeometry, shade: Shade, grain: number) {
@@ -593,15 +605,28 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
     const road = world.road(face)
     for (const side of [-1, 1]) {
       const d = side * (railOffset + barrier.thickness / 2)
+      const { cap, size } = endPost
+      const floor = deckFloor(world, road, side)
+      const tall = barrier.height + 0.35
       block(
         parts,
         road,
         face,
         start,
-        [0.75, barrier.height + 0.35, 0.75],
-        [d, deckFloor(world, road, side) + (barrier.height + 0.35) / 2, 0],
-        body,
-        stone ? grains.blocks : grains.smooth,
+        [size, tall - cap, size],
+        [d, floor + (tall - cap) / 2, 0],
+        weathered(body, endPost.weather),
+        grains.blocks,
+      )
+      block(
+        parts,
+        road,
+        face,
+        start,
+        [size + 0.1, cap, size + 0.1],
+        [d, floor + tall - cap / 2, 0],
+        crossingLook.coping,
+        grains.smooth,
       )
       solids.push({
         x: road.x + Math.cos(road.yaw) * d,
