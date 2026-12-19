@@ -153,6 +153,19 @@ export const stickShift = {
   settle: 0.3,
   standstill: 0.3,
   lug: { floor: 1.5, stall: 0.8, judder: 9, shake: 0.35, sag: 0.3, wobble: 0.08 },
+  stall: {
+    below: 0.5,
+    after: 0.35,
+    pedal: 0.3,
+    clutch: 0.2,
+    waking: 0.05,
+    rolling: 0.5,
+    compression: 4,
+    fade: 5,
+    crank: 0.75,
+    crankRevs: 0.28,
+    flare: 1.35,
+  },
   braking: { base: 0.25, revs: 1.5, leverage: 2.4 },
   free: { climb: 6, sink: 13, settle: 2.5, reach: 1.05, load: 0.45 },
 } as const
@@ -254,6 +267,11 @@ export class Gearbox {
   shiftCut = 0
   summit = Number.POSITIVE_INFINITY
   eagerness = 0
+  stalled = false
+  cranking = 0
+  stalls = 0
+  starts = 0
+  private stalling = 0
   private gap = 0
   private gapSpan = 0
   private gapDepth = 0
@@ -279,6 +297,50 @@ export class Gearbox {
     this.torque = 1
     this.shiftCut = 0
     this.gap = this.gapSpan = this.gapDepth = 0
+    this.stalled = false
+    this.cranking = this.stalling = 0
+  }
+  crank() {
+    if (!this.stalled || this.cranking > 0) return false
+    this.cranking = stickShift.stall.crank
+    this.starts++
+    return true
+  }
+  private dead(speed: number, throttle: number, clutched: boolean, dt: number) {
+    const { stall } = stickShift
+    const gear = Math.abs(this.gear)
+    const dragged =
+      !this.neutral &&
+      !clutched &&
+      (throttle > stall.waking || Math.abs(speed) > stall.rolling) &&
+      gear >= 2 &&
+      this.engagedRpm(speed) < this.profile.idle * stall.below &&
+      (gear > 2 || throttle < stall.pedal)
+    this.stalling = dragged ? this.stalling + dt : 0
+    if (!this.stalled && this.stalling > stall.after) {
+      this.stalled = true
+      this.stalls++
+      this.cranking = 0
+    }
+    if (!this.stalled) return false
+    this.lug = 0
+    this.limited = this.cutting = false
+    this.shifting = this.gap = 0
+    this.load = 0
+    if (this.cranking > 0) {
+      this.cranking = Math.max(0, this.cranking - dt)
+      const churn = 1 + 0.25 * Math.sin(this.clock * 9 * Math.PI * 2)
+      this.rpm = this.profile.idle * stall.crankRevs * churn
+      if (this.cranking === 0) {
+        this.stalled = false
+        this.stalling = 0
+        this.rpm = this.profile.idle * stall.flare
+        return false
+      }
+      return true
+    }
+    this.rpm = damp(this.rpm, 0, stall.fade, dt)
+    return true
   }
   engagedRpm(speed: number, gear = this.gear) {
     const top = this.profile.gearTops[Math.max(1, gear) - 1] ?? 1
@@ -325,7 +387,7 @@ export class Gearbox {
   }
   pull(speed: number) {
     this.lug = 0
-    if (this.shifting > 0) return 0
+    if (this.shifting > 0 || this.stalled) return 0
     const revs = this.revs(speed)
     const gear = Math.abs(this.gear)
     const curve = this.profile.curve
@@ -369,7 +431,14 @@ export class Gearbox {
       (base + revs * Math.min(1, this.revs(speed))) * Math.min(leverage, Math.sqrt(tallest / top))
     )
   }
-  update(speed: number, throttle: number, dt: number, manual = false, neutral = false) {
+  update(
+    speed: number,
+    throttle: number,
+    dt: number,
+    manual = false,
+    neutral = false,
+    clutched = false,
+  ) {
     const profile = this.profile
     const slowing = speed < this.previousSpeed - dt * 0.5
     this.previousSpeed = speed
@@ -381,12 +450,17 @@ export class Gearbox {
     if (manual !== this.manual) {
       this.manual = manual
       if (!manual && this.gear < 0) this.gear = 1
+      if (!manual) {
+        this.stalled = false
+        this.cranking = this.stalling = 0
+      }
     }
     if (neutral !== this.neutral) {
       this.neutral = neutral
       if (!neutral) this.engage(speed, drive)
     }
     if (this.neutral || manual) this.gap = 0
+    if (manual && this.dead(speed, drive, clutched, dt)) return
     if (this.neutral) {
       this.freeRev(drive, dt)
       this.settleShift()

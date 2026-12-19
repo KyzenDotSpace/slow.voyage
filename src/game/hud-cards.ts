@@ -55,9 +55,13 @@ export class CardDeck {
       shown: this.cards.find((existing) => existing.id === input.id)?.shown ?? now,
       until: now + hold,
     }
-    const rest = this.cards.filter((existing) => existing.id !== card.id)
-    const kept = [card, ...rest].slice(0, cardDeck.most)
-    for (const dropped of rest.slice(cardDeck.most - 1)) this.forget(dropped.id)
+    const fleeting = (entry: Card) => Number.isFinite(entry.hold)
+    let passing = 0
+    const kept: Card[] = []
+    for (const entry of [card, ...this.cards.filter((existing) => existing.id !== card.id)]) {
+      if (fleeting(entry) && ++passing > cardDeck.most) this.forget(entry.id)
+      else kept.push(entry)
+    }
     this.cards = kept
     this.schedule(card)
     this.emit()
@@ -94,7 +98,8 @@ export class CardDeck {
     const handler = card?.action ? this.handlers.get(card.action) : undefined
     if (!handler) return false
     handler()
-    this.dismiss(id)
+    for (const done of this.cards.filter((existing) => existing.action === card?.action))
+      this.dismiss(done.id)
     return true
   }
 
@@ -129,5 +134,29 @@ export class CardDeck {
     for (const listener of this.listeners) listener()
   }
 }
+
+export interface CardStack {
+  card: Card
+  more: number
+}
+
+export function stackCards(cards: readonly Card[], most = cardDeck.most): CardStack[] {
+  const stacks: CardStack[] = []
+  const byAction = new Map<CardAction, CardStack>()
+  for (const card of cards) {
+    const joined = card.action ? byAction.get(card.action) : undefined
+    if (joined) {
+      joined.more++
+      continue
+    }
+    const stack = { card, more: 0 }
+    if (card.action) byAction.set(card.action, stack)
+    stacks.push(stack)
+  }
+  return stacks.slice(0, most)
+}
+
+export const stackHint = (more: number, hint: string) =>
+  [more ? `+${more} more` : '', hint].filter(Boolean).join(' \u00b7 ')
 
 export const hudCards = new CardDeck()

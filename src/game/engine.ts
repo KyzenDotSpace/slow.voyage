@@ -112,6 +112,7 @@ import { wetLook } from './road-surface'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
+import { type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky } from './sky'
 import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
@@ -187,6 +188,9 @@ export interface DriveState extends Telemetry {
   garageNear: boolean
   garage: GarageStatus
   grime: number
+  signal: 'off' | 'left' | 'right' | 'hazard'
+  blink: boolean
+  beam: HeadlightMode | 'high'
 }
 const quietRoad: readonly TrafficVoice[] = []
 
@@ -289,6 +293,10 @@ export class RoadEngine {
   sun = new THREE.DirectionalLight('#fff3d5', 2.5)
   ambient = new THREE.HemisphereLight('#dae9ec', '#9ba47c', 1.9)
   headlights: THREE.SpotLight[] = []
+  signals = new Signals()
+  private stallsHeard = 0
+  private dippedCookie: THREE.DataTexture | null = null
+  private mainCookie: THREE.DataTexture | null = null
   spill = new THREE.SpotLight('#ffe6c2', 0, 60, 0.4, 1, 0)
   tailGlow = [
     new THREE.PointLight('#ff2812', 0, tailSpill.reach, 2),
@@ -366,6 +374,8 @@ export class RoadEngine {
       | 'camera'
       | 'help'
       | 'autoMode'
+      | 'headlights'
+      | 'stalled'
       | 'driveMode'
       | 'cruiseUp'
       | 'cruiseDown'
@@ -428,7 +438,11 @@ export class RoadEngine {
       if (!handbrake) return
       event.target.blur()
     }
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Escape'].includes(event.code))
+    if (
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Escape', 'Slash'].includes(
+        event.code,
+      )
+    )
       event.preventDefault()
     if (event.repeat) return
     this.keys.add(event.code)
@@ -458,11 +472,21 @@ export class RoadEngine {
     if (event.code === 'KeyO' && this.started) this.onAction?.('garage')
     if (event.code === 'KeyB') this.audio.hornHeld = this.started
     if (event.code === 'KeyX') this.view.rear = this.started
+    if (event.code === 'Comma' && this.started) this.signals.signal(1)
+    if (event.code === 'Period' && this.started) this.signals.signal(-1)
+    if (event.code === 'Slash' && this.started) this.signals.toggleHazards()
+    if (event.code === 'KeyK') this.signals.flashing = this.started
+    if (event.code === 'KeyI' && !event.repeat && this.stickDriven()) this.physics.gearbox.crank()
+    if (event.code === 'KeyL' && this.started) {
+      this.signals.cycleHeadlights()
+      this.onAction?.('headlights')
+    }
   }
   keyUp = (event: KeyboardEvent) => {
     this.keys.delete(event.code)
     if (event.code === 'KeyB') this.audio.hornHeld = false
     if (event.code === 'KeyX') this.view.rear = false
+    if (event.code === 'KeyK') this.signals.flashing = false
   }
   blur = () => {
     this.keys.clear()
@@ -472,6 +496,7 @@ export class RoadEngine {
     this.physics.boosting = false
     this.audio.hornHeld = false
     this.view.rear = false
+    this.signals.flashing = false
     this.controller.suspend()
     this.mouse.reset()
     this.physics.steeringControl.releaseInput()
@@ -1006,6 +1031,15 @@ export class RoadEngine {
       garageNear: this.started && this.workshop.near,
       garage: this.workshop.session.status(),
       grime: this.workshop.grimeLevel,
+      signal: this.signals.hazards
+        ? 'hazard'
+        : this.signals.side > 0
+          ? 'left'
+          : this.signals.side < 0
+            ? 'right'
+            : 'off',
+      blink: this.signals.active && this.signals.lit,
+      beam: this.signals.beam(this.lampLevel).high ? 'high' : this.signals.headlights,
     })
   }
   setPhoto(photo: boolean) {
@@ -1120,6 +1154,7 @@ export class RoadEngine {
     this.neutral = false
     this.handover.cancel()
     this.mouse.reset()
+    this.signals.reset()
     this.physics.reset(this.physics.s, this.physics.drivingOffset)
     this.view.center()
     this.view.snap()
@@ -1428,10 +1463,11 @@ export class RoadEngine {
           ),
       )
     const kerb = this.settings.rightHandDrive ? -1 : 1
-    if (this.headlights[0]?.map?.userData.kerb !== kerb) {
+    if (this.dippedCookie?.userData.kerb !== kerb) {
       const cookie = headlightCookie(kerb)
       cookie.userData.kerb = kerb
-      this.headlights[0]?.map?.dispose()
+      this.dippedCookie?.dispose()
+      this.dippedCookie = cookie
       for (const light of this.headlights) light.map = cookie
     }
     for (const [index, light] of this.headlights.entries()) {
@@ -1556,9 +1592,27 @@ export class RoadEngine {
       (profile.wet ? wetLook.envWet : 0.2) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
     this.lampLevel = lampDemand(profile, this.settings.weather)
-    for (const [index, light] of this.headlights.entries())
+    this.aimHeadlights(
+      this.signals.beam(this.lampLevel).high,
+      this.signals.beam(this.lampLevel).level,
+    )
+  }
+  aimHeadlights(high: boolean, level: number) {
+    const kerb = this.settings.rightHandDrive ? -1 : 1
+    if (high && this.mainCookie?.userData.kerb !== kerb) {
+      this.mainCookie?.dispose()
+      this.mainCookie = headlightCookie(kerb, true)
+      this.mainCookie.userData.kerb = kerb
+    }
+    const cookie = high ? this.mainCookie : this.dippedCookie
+    for (const [index, light] of this.headlights.entries()) {
       light.intensity =
-        index < this.car.headlightPositions.length ? headBeam.intensity * this.lampLevel : 0
+        index < this.car.headlightPositions.length
+          ? headBeam.intensity * level * (high ? highBeam.intensity : 1)
+          : 0
+      light.distance = headBeam.reach * (high ? highBeam.reach : 1)
+      if (cookie && light.map !== cookie) light.map = cookie
+    }
   }
   advanceSky(dt: number) {
     this.dayClock += dt
@@ -2061,7 +2115,23 @@ export class RoadEngine {
       this.car.group.scale.setScalar(pose.scale)
     }
     const braking = input.brake > 0 || input.regenBrake > 0
-    const lamps = this.lampLevel
+    const slip = Math.atan2(p.lateralSpeed, Math.max(0.5, Math.abs(p.speed)))
+    const relay = this.signals.update(
+      { yawRate: p.yawRate, speed: p.speed, drift: slip },
+      -roadCoordinates(this.world, p.x, p.s).distance,
+      this.assistance === 'full' ? (-this.pilot.overtake.indicator as Side) : null,
+      this.paused || this.photo || !this.started ? 0 : dt,
+    )
+    if (relay) this.audio.relay(relay === 'on')
+    const box = p.gearbox
+    if (box.stalls !== this.stallsHeard) {
+      this.stallsHeard = box.stalls
+      this.audio.stall()
+      this.onAction?.('stalled')
+    }
+    const beam = this.signals.beam(this.lampLevel)
+    const lamps = beam.level
+    this.aimHeadlights(beam.high, lamps)
     this.car.update(
       p.suspension.wheels,
       braking,
@@ -2125,15 +2195,13 @@ export class RoadEngine {
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
     this.lamps.update(
-      lamps,
+      lamps * (beam.high ? highBeam.glow : 1),
       tail,
       this.beamHaze,
       p.y,
       this.canvas.height,
       this.settings.camera !== 'cockpit' || this.photo,
-      this.assistance === 'full' && Math.floor(performance.now() / 380) % 2 === 0
-        ? this.pilot.overtake.indicator
-        : 0,
+      this.signals.blinkers,
     )
     const retro = this.terrain.roadSurface.marking.lamp
     retro.origin.value.copy(this.lampFront).applyMatrix4(this.car.group.matrixWorld)
@@ -2549,6 +2617,8 @@ export class RoadEngine {
     this.contact.material.map?.dispose()
     this.contact.material.dispose()
     for (const light of this.headlights) light.dispose()
+    this.dippedCookie?.dispose()
+    this.mainCookie?.dispose()
     this.spill.dispose()
     for (const light of this.tailGlow) light.dispose()
     this.sky.geometry.dispose()

@@ -18,8 +18,17 @@ function AidLamps({ store, aids }: { store: TelemetryStore; aids: Aids }) {
   const traction = useTelemetry(store, (state) => state.traction)
   const stability = useTelemetry(store, (state) => state.stability)
   const launch = useTelemetry(store, (state) => state.launch !== 'idle')
+  const stalled = useTelemetry(store, (state) => state.stalled)
   const mode = modeTuning[aids.driveMode]
   const lamps = [
+    {
+      id: 'engine',
+      label: 'ENGINE',
+      active: stalled,
+      off: false,
+      steady: true,
+      title: 'Engine stalled, press I to restart',
+    },
     { id: 'launch', label: 'LAUNCH', active: launch, off: false, title: 'Launch control' },
     { id: 'abs', label: 'ABS', active: antilock, off: !aids.antilock, title: 'Antilock brakes' },
     {
@@ -52,8 +61,8 @@ function AidLamps({ store, aids }: { store: TelemetryStore; aids: Aids }) {
           key={lamp.id}
           className="aid-lamp"
           data-aid={lamp.id}
-          data-state={lamp.off ? 'off' : 'active'}
-          title={`${lamp.title} ${lamp.off ? 'off' : 'working'}`}
+          data-state={lamp.off ? 'off' : 'steady' in lamp ? 'lit' : 'active'}
+          title={'steady' in lamp ? lamp.title : `${lamp.title} ${lamp.off ? 'off' : 'working'}`}
         >
           {lamp.label}
           {lamp.off && <small>OFF</small>}
@@ -108,6 +117,39 @@ function GaugeFace({ redline }: { redline: number }) {
         )
       })}
     </g>
+  )
+}
+
+function SignalLamps({ store }: { store: TelemetryStore }) {
+  const signal = useTelemetry(store, (state) => state.signal)
+  const blink = useTelemetry(store, (state) => state.blink)
+  const beam = useTelemetry(store, (state) => state.beam)
+  const lit = (side: 'left' | 'right') =>
+    blink && (signal === side || signal === 'hazard') ? 'on' : 'off'
+  return (
+    <>
+      <span className="signal-lamp" data-side="left" data-state={lit('left')} aria-hidden="true" />
+      <span
+        className="signal-lamp"
+        data-side="right"
+        data-state={lit('right')}
+        aria-hidden="true"
+      />
+      {(beam === 'low' || beam === 'high') && (
+        <span
+          className="beam-lamp"
+          data-beam={beam}
+          title={beam === 'high' ? 'Main beam' : 'Dipped beam'}
+        >
+          {beam === 'high' ? 'HIGH' : 'LOW'}
+        </span>
+      )}
+      {beam === 'off' && (
+        <span className="beam-lamp" data-beam="off">
+          LIGHTS OFF
+        </span>
+      )}
+    </>
   )
 }
 
@@ -219,6 +261,7 @@ export function Gauge({
         </span>
       </div>
       <div className="gauge-foot">
+        {!quiet && <SignalLamps store={store} />}
         <span className="gauge-mode">{mode}</span>
         <span className="gauge-lamps">
           {!quiet && boost && <span className="gauge-boost">BOOST</span>}

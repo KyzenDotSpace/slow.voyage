@@ -17,6 +17,7 @@ export const mixLevels = {
   wind: 0.04,
   breeze: 0.084,
   horn: 0.16,
+  relay: 0.12,
   thunder: 0.5,
   squeal: 0.26,
   brakeSqueal: 0.03,
