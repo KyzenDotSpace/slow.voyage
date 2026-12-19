@@ -10,11 +10,12 @@ const forest = new World({ ...defaults, landscape: 'forest' })
 const coverage = landscapeProfiles.forest.roadside.thicket ?? 0
 const span = vergeThicket(forest, 0, 2400, coverage)
 
-test('the forest verge grows as continuous bands of mixed shrubs over low cover', () => {
-  expect(coverage).toBeGreaterThan(0.8)
+test('the forest verge grows in clumps of mixed shrubs over low cover, with gaps that show the trunks', () => {
+  expect(coverage).toBeGreaterThan(0.25)
+  expect(coverage).toBeLessThan(0.5)
   const shrubs = span.filter((plant) => !plant.cover)
   const mats = span.filter((plant) => plant.cover)
-  expect(shrubs.length).toBeGreaterThan(2000)
+  expect(shrubs.length).toBeGreaterThan(800)
   expect(mats.length).toBeGreaterThan(1000)
   const heights = shrubs.map((plant) => plant.height).sort((a, b) => a - b)
   expect(heights[Math.floor(heights.length * 0.1)]).toBeLessThan(1.1)
@@ -26,7 +27,9 @@ test('the forest verge grows as continuous bands of mixed shrubs over low cover'
       const { distance } = roadCoordinates(forest, plant.x, plant.s)
       if (Math.sign(distance) === side) bins.add(Math.floor(plant.s / thicketLayout.cell))
     }
-    expect(bins.size / (2400 / thicketLayout.cell)).toBeGreaterThan(0.6)
+    const share = bins.size / (2400 / thicketLayout.cell)
+    expect(share).toBeGreaterThan(0.15)
+    expect(share).toBeLessThan(0.5)
   }
 })
 

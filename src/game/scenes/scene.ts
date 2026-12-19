@@ -123,6 +123,7 @@ export interface Scene {
   cutting?: readonly string[]
   flora: readonly FloraGroup[]
   trees?: Partial<Record<TreeSlot, TreePicture>>
+  boles?: number
   air?: Air
   landform?: Landform
   groundDetail?: number

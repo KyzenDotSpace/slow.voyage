@@ -72,11 +72,11 @@ export const forest: Scene = {
   woodland: { threshold: -0.58, evergreen: 0.78, start: 10.5 },
   roadside: {
     trees: 52,
-    shrubs: 400,
+    shrubs: 220,
     conifers: 0.7,
     narrow: 0.12,
     stature: 2.1,
-    thicket: 0.95,
+    thicket: 0.35,
     reach: 10.5,
   },
   grass: 2400,
@@ -143,6 +143,7 @@ export const forest: Scene = {
       slope: 0.7,
     },
   ],
+  boles: 0.45,
   trees: {
     conifer: { leafed: hemlockUrl },
     broadleaf: { leafed: tallMapleUrl, bare: bareTallMapleUrl, turn: [-1, -0.5] },
