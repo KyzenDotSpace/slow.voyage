@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { airChunk, airLook } from './cinema'
 import { adaptExposure, exposureMeter, exposureTarget } from './exposure'
 import { gradeColor, gradeLutPixels } from './grade'
 import { beamGloom, headBeam, lampDemand, lowBeam } from './lamps'
@@ -66,4 +67,13 @@ test('lamps burn in rain and at night, but the beam cone only shows in the dark'
   expect(lampDemand({ night: 0, wet: false, snow: false }, 'clear')).toBe(0)
   expect(beamGloom(3, 2.2, false)).toBeLessThan(0.1)
   expect(beamGloom(0.9, 0.4, true)).toBe(1)
+})
+
+test('aerial haze stays thin over the near and middle ground and still veils distant ridges', () => {
+  const { density, clear } = airLook
+  const depth = (reach: number) => (density * reach * reach) / (reach + clear)
+  expect(depth(100) / (density * 100)).toBeLessThan(0.3)
+  expect(depth(500) / (density * 500)).toBeLessThan(0.7)
+  expect(depth(5000) / (density * 5000)).toBeGreaterThan(0.9)
+  expect(airChunk).toContain(`reach * reach / (reach + ${clear.toFixed(1)})`)
 })

@@ -99,6 +99,7 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
 
 export const airLook = {
   density: 0.0007,
+  clear: 300,
   falloff: 1 / 650,
   mie: 0.75,
   broad: 0.3,
@@ -161,7 +162,7 @@ vec3 airLight(vec3 color, vec3 view, float solid) {
   float fall = ${airLook.falloff.toFixed(6)};
   float rise = offset.y * fall;
   float layer = abs(rise) > 1e-3 ? (1.0 - exp(-rise)) / rise : 1.0;
-  float thickness = ${airLook.density.toFixed(6)} * reach * exp(-max(eye.y, 0.0) * fall) * max(layer, ${airLook.floor.toFixed(2)});
+  float thickness = ${airLook.density.toFixed(6)} * reach * reach / (reach + ${airLook.clear.toFixed(1)}) * exp(-max(eye.y, 0.0) * fall) * max(layer, ${airLook.floor.toFixed(2)});
   float cosine = dot(ray, sunDirection);
   float lobe = ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
   vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
