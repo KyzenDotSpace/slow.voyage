@@ -39,14 +39,16 @@ export interface WoodlandTree {
   slopeS: number
 }
 
-export const dryLand = { margin: 0.3, probes: 8 } as const
+export const dryLand = { margin: 0.3, probes: 8, drop: 1.5 } as const
 
 export function onDryLand(world: World, x: number, s: number, radius: number) {
   const lowest = shoreHeight + dryLand.margin
-  if (world.surface(x, s).height < lowest) return false
+  const centre = world.height(x, s)
+  if (centre < lowest) return false
+  if (centre >= lowest + radius * dryLand.drop) return true
   for (let probe = 0; probe < dryLand.probes; probe++) {
     const angle = (probe / dryLand.probes) * Math.PI * 2
-    if (world.surface(x + Math.cos(angle) * radius, s + Math.sin(angle) * radius).height < lowest)
+    if (world.height(x + Math.cos(angle) * radius, s + Math.sin(angle) * radius) < lowest)
       return false
   }
   return true

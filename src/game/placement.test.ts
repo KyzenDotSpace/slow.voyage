@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
+import { boulderLayout, farFloraSites, floraSites } from './boulders'
 import { crossingLook, endPost, weathered } from './crossing-build'
 import { crossingAt, crossingClearing, crossingLayout } from './crossings'
+import { landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
 import { creepLook } from './road-surface'
 import { roadsidePlanting } from './roadside-planting'
@@ -22,6 +24,22 @@ test('roadside trees and shrubs keep their whole footprint on dry land above the
   expect(shrubs.length).toBeGreaterThan(50)
   for (const shrub of shrubs) expect(onDryLand(fjord, shrub.x, shrub.s, shrub.width / 2)).toBe(true)
   expect(shoreHeight + dryLand.margin).toBeGreaterThan(1)
+})
+
+test('flowering shrubs and ferns from the scene keep their spread out of the water too', () => {
+  const kinds = landscapeProfiles.fjord.kinds
+  let plants = 0
+  for (let tile = 0; tile < 40; tile++) {
+    const near = floraSites(fjord, tile * 100, 100, tile)
+    const far = farFloraSites(fjord, fjord.road(tile * 100).x - 200, tile * 100, 400, 100, 1)
+    for (const plant of [...near, ...far]) {
+      const spec = kinds[plant.kind]
+      if (!spec || spec.rock) continue
+      plants++
+      expect(onDryLand(fjord, plant.x, plant.s, plant.size * boulderLayout.plantReach)).toBe(true)
+    }
+  }
+  expect(plants).toBeGreaterThan(300)
 })
 
 test('nothing grows on the approach embankments of a bridge, nor on the banks beside one over water', () => {

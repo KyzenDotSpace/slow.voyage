@@ -10,10 +10,11 @@ import { clearStones } from './road-clearance'
 import type { FloraGroup, RoadsideKind } from './scenes/scene'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
-import { woodlandCoverage } from './woodland'
+import { onDryLand, woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
 
 export const boulderLayout = {
+  plantReach: 0.5,
   nearest: 7.5,
   farthest: 46,
   sink: 0.3,
@@ -181,7 +182,8 @@ function sitePlants(
       vigor = Math.min(1, Math.max(0.15, soil + 0.55))
     }
     const size = least + growth * vigor * (most - least)
-    if (world.height(point.x, point.s) < shoreHeight + 0.3) continue
+    if (!onDryLand(world, point.x, point.s, spec.rock ? 0 : size * boulderLayout.plantReach))
+      continue
     const surface = world.surface(point.x, point.s)
     if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
     if (!shaded(world, group, point.x, point.s, rng)) continue
@@ -259,10 +261,10 @@ function farSites(
       const spec = kinds[kind]
       if (!spec || Math.abs(x - world.road(s).x) < clear) continue
       const surface = world.surface(x, s)
-      if (surface.height < shoreHeight + 0.3) continue
+      const size = spec.size[0] + growth * (spec.size[1] - spec.size[0])
+      if (!onDryLand(world, x, s, spec.rock ? 0 : size * boulderLayout.plantReach)) continue
       if (!suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
       if (!shaded(world, group, x, s, rng)) continue
-      const size = spec.size[0] + growth * (spec.size[1] - spec.size[0])
       list.push({
         kind,
         x,
