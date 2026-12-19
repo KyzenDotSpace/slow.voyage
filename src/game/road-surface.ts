@@ -46,7 +46,7 @@ export const wetLook = {
   puddleMirror: [0.86, 0.14],
 } as const
 
-const fixed = (value: number) => value.toFixed(3)
+const fixed = (value: number, digits = 3) => value.toFixed(digits)
 
 export const markingLook = {
   color: '#c6c4b8',
@@ -218,6 +218,21 @@ if (markLevel > 0.0) {
   return { material, wear, lamp }
 }
 
+export interface RoadBeam {
+  position: THREE.Vector3
+  aim: THREE.Vector3
+  level: number
+}
+
+export const roadBeamLook = {
+  count: 4,
+  lamps: 2,
+  glint: 9,
+  color: 'vec3(1.0, 0.94, 0.84)',
+} as const
+
+const beamPlace = new THREE.Vector3()
+
 export class RoadSurface {
   paths = new WheelPaths()
   window = new ConditionWindow()
@@ -240,7 +255,10 @@ export class RoadSurface {
     roadSky: { value: new THREE.Color() },
     roadLamps: { value: [new THREE.Vector3(), new THREE.Vector3()] },
     roadLampGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
+    roadBeams: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector4()) },
+    roadBeamAims: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector3()) },
   }
+  beamSource: (() => { group: THREE.Object3D; beams: readonly RoadBeam[] } | null) | null = null
   material: THREE.MeshStandardMaterial
   marking: ReturnType<typeof roadMarkingMaterial>
   constructor(
@@ -307,6 +325,8 @@ uniform float roadSnow;
 uniform vec3 roadSky;
 uniform vec3 roadLamps[2];
 uniform vec3 roadLampGlow[2];
+uniform vec4 roadBeams[${roadBeamLook.count}];
+uniform vec3 roadBeamAims[${roadBeamLook.count}];
 uniform float roadTime;
 ${photo ? 'uniform sampler2D roadOrmMap;' : ''}
 ${meadowNoise}
@@ -545,6 +565,38 @@ if (roadLampWet > 0.0) {
     float streak = exp(-miss.x * miss.x / ${fixed(wetLook.glintAcross ** 2)} - dot(miss.yz, miss.yz) / ${fixed(wetLook.glintAlong ** 2)});
     gl_FragColor.rgb += roadLampGlow[lamp] * streak * roadLampWet * (0.3 + 0.7 * roadGlance) * ${fixed(wetLook.glintGain)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
   }
+  for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
+    vec4 beamAt = roadBeams[beam];
+    if (beamAt.w <= 0.0) continue;
+    float facing = clamp(dot(roadBeamAims[beam], normalize(-beamAt.xyz)), 0.0, 1.0);
+    vec3 toLamp = beamAt.xyz - roadPoint;
+    float lampReach = length(toLamp);
+    vec3 miss = roadMirror - toLamp / max(lampReach, 1e-3);
+    float streak = exp(-miss.x * miss.x / ${fixed(wetLook.glintAcross ** 2)} - dot(miss.yz, miss.yz) / ${fixed(wetLook.glintAlong ** 2)});
+    gl_FragColor.rgb += ${roadBeamLook.color} * beamAt.w * facing * facing * streak * roadLampWet * (0.3 + 0.7 * roadGlance) * ${fixed(roadBeamLook.glint)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
+  }
+}
+vec3 roadUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
+for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
+  vec4 beamAt = roadBeams[beam];
+  if (beamAt.w <= 0.0) continue;
+  vec3 offset = -vViewPosition - beamAt.xyz;
+  float drop = -dot(offset, roadUp);
+  vec3 level = offset + roadUp * drop;
+  float ahead = dot(level, roadBeamAims[beam]);
+  if (ahead < 0.5 || drop <= 0.0) continue;
+  float aside = length(level - roadBeamAims[beam] * ahead) / ahead;
+  float upward = -drop / ahead;
+  float below = clamp((${fixed(headBeam.cutoff + headBeam.edge, 4)} - upward) / ${fixed(2 * headBeam.edge, 4)}, 0.0, 1.0);
+  float toward = (upward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
+  float spot = ${fixed(headBeam.floor, 4)} + ${fixed(1 - headBeam.floor, 4)} * exp(-toward * toward);
+  float wide = ${fixed(headBeam.width, 4)} * (1.0 + ${fixed(headBeam.widen, 2)} * max(0.0, ${fixed(headBeam.peak, 4)} - upward));
+  float spread = exp(-aside * aside / (wide * wide));
+  float fringe = exp(-aside * aside / (wide * wide * 4.0));
+  float rim = 1.0 - smoothstep(${fixed(headBeam.rim[0] * headBeam.angle, 4)}, ${fixed(headBeam.rim[1] * headBeam.angle, 4)}, length(vec2(aside, upward)));
+  float shape = (below * below * (3.0 - 2.0 * below) * spot * (0.25 * fringe + 0.75 * spread) + ${fixed(headBeam.glare, 4)} * fringe * exp(-max(0.0, upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)})) * rim;
+  float reach = length(offset);
+  gl_FragColor.rgb += diffuseColor.rgb * ${roadBeamLook.color} * beamAt.w * shape * ${fixed((headBeam.intensity * roadBeamLook.lamps) / Math.PI, 2)} * (drop / reach) / pow(reach, ${fixed(headBeam.decay)});
 }`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -570,6 +622,7 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
   glintFrom(lights: THREE.Light[]) {
     const place = new THREE.Vector3()
     this.material.onBeforeRender = (_renderer, _scene, camera) => {
+      this.placeBeams(camera)
       for (const [index, glow] of this.uniforms.roadLampGlow.value.entries()) {
         const light = lights[index]
         const spot = this.uniforms.roadLamps.value[index]
@@ -582,6 +635,27 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
         )
         glow.copy(light.color).multiplyScalar(light.intensity)
       }
+    }
+  }
+  private placeBeams(camera: THREE.Camera) {
+    const source = this.beamSource?.()
+    const { roadBeams, roadBeamAims } = this.uniforms
+    for (const [index, spot] of roadBeams.value.entries()) {
+      const beam = source?.beams[index]
+      const aim = roadBeamAims.value[index]
+      if (!source || !beam || !aim || beam.level <= 0) {
+        spot.set(0, 0, 0, 0)
+        continue
+      }
+      beamPlace
+        .copy(beam.position)
+        .applyMatrix4(source.group.matrixWorld)
+        .applyMatrix4(camera.matrixWorldInverse)
+      spot.set(beamPlace.x, beamPlace.y, beamPlace.z, beam.level)
+      aim
+        .copy(beam.aim)
+        .transformDirection(source.group.matrixWorld)
+        .transformDirection(camera.matrixWorldInverse)
     }
   }
   update(seed: number, roadway: Roadway, s: number) {

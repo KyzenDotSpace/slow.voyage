@@ -396,3 +396,26 @@ test('parked cars share the traffic batch and stay put with moving traffic off',
   quiet.traffic.update(view(quiet.world, player, 1 / 30), true)
   expect(quiet.traffic.group.visible).toBe(false)
 })
+
+test('an oncoming car at night casts its low beams ahead of it, down its own lane', async () => {
+  const { world, traffic } = await running()
+  const s = 900
+  const player = driver(world, s, 0)
+  const night = { ...view(world, player, 0), lamps: 1 }
+  traffic.update(night, true)
+  for (const car of [...traffic.cars]) car.s = -1e6
+  traffic.update({ ...night, dt: 1 / 30 }, true)
+  const car = traffic.spawn(s + 60, -1, 0, false)
+  if (!car) throw new Error('no room for a car')
+  traffic.update({ ...night, dt: 1 / 30 }, true)
+  const [beam] = traffic.beams
+  if (!beam) throw new Error('no beam')
+  expect(beam.level).toBeGreaterThan(0.9)
+  traffic.group.updateMatrixWorld(true)
+  const place = beam.position.clone().applyMatrix4(traffic.group.matrixWorld)
+  const aim = beam.aim.clone().transformDirection(traffic.group.matrixWorld)
+  expect(Math.abs(-place.z - (s + 60))).toBeLessThan(4)
+  expect(aim.z).toBeGreaterThan(0.8)
+  traffic.update({ ...night, lamps: 0, dt: 1 / 30 }, true)
+  expect(traffic.beams.every((each) => each.level === 0)).toBe(true)
+})

@@ -2,7 +2,16 @@ import { expect, test } from 'bun:test'
 import { airChunk, airLook } from './cinema'
 import { adaptExposure, exposureMeter, exposureTarget } from './exposure'
 import { gradeColor, gradeLutPixels } from './grade'
-import { beamGloom, headBeam, lampDemand, lowBeam } from './lamps'
+import {
+  beamGloom,
+  beamHaze,
+  beamRim,
+  headBeam,
+  highBeam,
+  insideBeams,
+  lampDemand,
+  lowBeam,
+} from './lamps'
 
 const saturation = ([red, green, blue]: number[]) => {
   const most = Math.max(red ?? 0, green ?? 0, blue ?? 0)
@@ -76,4 +85,31 @@ test('aerial haze stays thin over the near and middle ground and still veils dis
   expect(depth(500) / (density * 500)).toBeLessThan(0.7)
   expect(depth(5000) / (density * 5000)).toBeGreaterThan(0.9)
   expect(airChunk).toContain(`reach * reach / (reach + ${clear.toFixed(1)})`)
+})
+
+test('headlight beams fade out softly at the rim and their glare stays below the cutoff', () => {
+  const edge = headBeam.angle
+  expect(beamRim(0, 0)).toBe(1)
+  expect(beamRim(edge, 0)).toBe(0)
+  expect(lowBeam(edge * 0.95, headBeam.peak, 1)).toBe(0)
+  expect(highBeam(edge * 0.95, 0, 1)).toBe(0)
+  const steps = Array.from({ length: 20 }, (_, index) => (index / 19) * edge)
+  const levels = steps.map((across) => highBeam(across, 0, 1))
+  for (const [index, level] of levels.entries())
+    if (index > 0) expect(Math.abs(level - (levels[index - 1] ?? 0))).toBeLessThan(0.2)
+  expect(lowBeam(0, headBeam.cutoff + 0.2, 1)).toBeLessThan(headBeam.glare * 0.05)
+})
+
+test('a clear night shows no beam cone from inside the car and only a faint one outside', () => {
+  expect(insideBeams).toContain('bonnet')
+  expect(insideBeams).toContain('cockpit')
+  expect(insideBeams).not.toContain('chase')
+  expect(beamHaze(0.0012, false, true)).toBeLessThan(0.05)
+  expect(beamHaze(0.008, false, true)).toBeGreaterThan(0.8)
+})
+
+test('the dipped beam spreads wider on the road near the car than at its far peak', () => {
+  const share = (upward: number) => lowBeam(0.4, upward, 1) / lowBeam(0, upward, 1)
+  expect(share(-0.2)).toBeGreaterThan(share(headBeam.peak) * 1.25)
+  expect(lowBeam(0.7, headBeam.peak, 1)).toBeLessThan(lowBeam(0, headBeam.peak, 1) * 0.1)
 })

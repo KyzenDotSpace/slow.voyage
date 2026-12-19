@@ -1,19 +1,19 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { EffectsLevel } from './particles'
-import type { Weather } from './world'
+import type { CameraMode, Weather } from './world'
 
 export const beamLayout = { reach: 24, spread: 3, drop: 0.045, segments: 28 } as const
 
 export const headBeam = {
   intensity: 820,
   reach: 150,
-  angle: 0.5,
+  angle: 1,
   penumbra: 0.2,
   decay: 1.2,
   aim: 40,
   toeOut: 1.12,
-  cookie: 256,
+  cookie: 512,
   cutoff: -0.011,
   kick: Math.tan((15 * Math.PI) / 180),
   kickTop: 0.012,
@@ -22,8 +22,18 @@ export const headBeam = {
   peakSpread: 0.026,
   floor: 0.07,
   width: 0.36,
+  widen: 4,
   glare: 0.035,
+  glareRise: 0.045,
+  rim: [0.3, 0.85],
 } as const
+
+export function beamRim(across: number, upward: number) {
+  const [from, to] = headBeam.rim
+  const off = Math.hypot(across, upward) / headBeam.angle
+  const amount = Math.min(1, Math.max(0, (off - from) / (to - from)))
+  return 1 - amount * amount * (3 - 2 * amount)
+}
 
 interface LampWeather {
   night: number
@@ -36,7 +46,8 @@ export function lampDemand(profile: LampWeather, weather: Weather) {
 }
 
 export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
-  const { cutoff, kick, kickTop, edge, peak, peakSpread, floor, width, glare } = headBeam
+  const { cutoff, kick, kickTop, edge, peak, peakSpread, floor, glare } = headBeam
+  const width = headBeam.width * (1 + headBeam.widen * Math.max(0, peak - upward))
   const kerbward = Math.max(0, across * kerb)
   const line = cutoff + Math.min(kerbward * kick, kickTop)
   const below = Math.min(1, Math.max(0, (line + edge - upward) / (2 * edge)))
@@ -46,7 +57,8 @@ export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
   const centre = across - 0.04 * kerb
   const spread = Math.exp(-(centre * centre) / (width * width))
   const fringe = Math.exp(-(across * across) / (width * width * 4))
-  return Math.min(1, lit * spot * (0.25 * fringe + 0.75 * spread) + glare * fringe)
+  const glow = glare * fringe * Math.exp(-Math.max(0, upward - line) / headBeam.glareRise)
+  return Math.min(1, lit * spot * (0.25 * fringe + 0.75 * spread) + glow) * beamRim(across, upward)
 }
 
 export const mainBeam = { peak: 0.004, spread: 0.05, width: 0.22, fringe: 0.5, floor: 0.1 }
@@ -59,7 +71,8 @@ export function highBeam(across: number, upward: number, kerb: 1 | -1) {
   const edge = Math.exp(-(across * across) / (fringe * fringe))
   return Math.max(
     lowBeam(across, upward, kerb),
-    Math.min(1, spot * (0.35 * edge + 0.65 * core) + headBeam.glare * edge),
+    Math.min(1, spot * (0.35 * edge + 0.65 * core) + headBeam.glare * edge) *
+      beamRim(across, upward),
   )
 }
 
@@ -96,9 +109,16 @@ export function beamGloom(sunlight: number, ambient: number, night: boolean) {
   return night ? 1 : Math.min(1, Math.max(0.08, 1 - sunlight * 1.2 - ambient * 0.25))
 }
 
+export const insideBeams: readonly CameraMode[] = ['cockpit', 'bonnet']
+
+export const beamAir = { clear: 0.025, clearDay: 0.01, thick: 0.85, wet: 0.18 } as const
+
 export function beamHaze(fog: number, wet: boolean, night: boolean) {
   const thick = Math.min(1, Math.max(0, (fog - 0.0012) / 0.0068))
-  return Math.min(1, (night ? 0.12 : 0.04) + thick * 0.85 + (wet ? 0.3 : 0))
+  return Math.min(
+    1,
+    (night ? beamAir.clear : beamAir.clearDay) + thick * beamAir.thick + (wet ? beamAir.wet : 0),
+  )
 }
 
 function coneGeometry(spots: Spot[]) {
