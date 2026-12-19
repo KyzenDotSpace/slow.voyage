@@ -3,6 +3,7 @@ import { latticeValue, smoothStep } from './field'
 import { keptClear } from './garages'
 import { parkedLayout, parkedStretch } from './parked'
 import { roadCoordinates, roadPoint } from './road'
+import { clearBushes } from './road-clearance'
 import { roadSigns } from './road-signs'
 import { chevronSpots } from './roadside'
 import { utilityPoles } from './utility'
@@ -214,5 +215,5 @@ export function vergeThicket(
         })
       }
     }
-  return shrubs
+  return clearBushes(world, shrubs)
 }

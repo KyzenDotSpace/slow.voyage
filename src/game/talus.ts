@@ -4,6 +4,7 @@ import { latticeValue } from './field'
 import { garageClearing } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { roadLayout, roadPoint } from './road'
+import { clearStones, roadsideNearest } from './road-clearance'
 import { thicketKeepouts } from './thicket'
 import { random, shoreHeight, type World } from './world'
 
@@ -58,7 +59,10 @@ export function screeApron(world: World, start: number, length: number, coverage
           : size[0] + rng() ** 2 * (size[1] - size[0])
         const s = centre + (rng() - 0.5) * cell
         const scatter = lane - inside + rng() ** 0.7 * (inside + outside) + girth * 0.2
-        const distance = big ? Math.max(scatter, lane + girth * 0.4) : scatter
+        const distance = Math.max(
+          big ? Math.max(scatter, lane + girth * 0.4) : scatter,
+          roadsideNearest(world.roadway, girth / 2),
+        )
         const yaw = rng() * Math.PI * 2
         if (s < start || s >= start + length) continue
         const point = roadPoint(world.road(s), s, side * distance)
@@ -85,5 +89,5 @@ export function screeApron(world: World, start: number, length: number, coverage
         })
       }
     }
-  return stones
+  return clearStones(world, stones)
 }

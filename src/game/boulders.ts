@@ -6,6 +6,7 @@ import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
+import { clearStones } from './road-clearance'
 import type { FloraGroup, RoadsideKind } from './scenes/scene'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
@@ -191,7 +192,7 @@ export function planPlants(
   group: FloraGroup | undefined = landscapeProfiles[world.settings.landscape].flora[0],
 ) {
   if (!group || !grows(group, world.settings.season)) return []
-  return dressed(world, sitePlants(world, start, length, rng, group))
+  return clearStones(world, dressed(world, sitePlants(world, start, length, rng, group)))
 }
 
 function floraRandom(world: World, tile: number, index: number) {
@@ -285,7 +286,10 @@ export function planFarFlora(
   const { season } = world.settings
   return landscapeProfiles[world.settings.landscape].flora.flatMap((group, index) =>
     grows(group, season)
-      ? dressed(world, farSites(world, left, near, width, length, level, group, index))
+      ? clearStones(
+          world,
+          dressed(world, farSites(world, left, near, width, length, level, group, index)),
+        )
       : [],
   )
 }
@@ -340,7 +344,7 @@ export function planBoulders(world: World, start: number, length: number, rng: (
       })
     }
   }
-  return list
+  return clearStones(world, list)
 }
 
 interface PlantModel {

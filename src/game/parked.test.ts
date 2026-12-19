@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { landscapeIds } from './landscapes'
-import { parkedCars, parkedLayout, parkedSolids, parkedTrailers } from './parked'
+import { parkedBody, parkedCars, parkedLayout, parkedSolids, parkedTrailers } from './parked'
 import { roadCoordinates } from './road'
+import { roadsideNearest } from './road-clearance'
 import { angleDifference, defaults, World } from './world'
 
 const span = 30_000
@@ -16,8 +17,9 @@ describe('parked vehicles', () => {
         const frame = roadCoordinates(world, car.x, car.s)
         const across = Math.abs(frame.distance)
         if (car.kind === 'layby') {
-          expect(across).toBeGreaterThan(world.roadway.halfWidth + 0.8)
-          expect(across).toBeLessThan(world.roadway.halfWidth + 1.4)
+          const nearest = roadsideNearest(world.roadway, parkedBody.halfWidth)
+          expect(across).toBeGreaterThanOrEqual(nearest - 0.01)
+          expect(across).toBeLessThan(nearest + parkedLayout.kerbJitter + 0.01)
           expect(Math.abs(Math.sin(angleDifference(car.yaw, frame.road.yaw)))).toBeLessThan(0.1)
         }
         if (car.kind === 'gate') {

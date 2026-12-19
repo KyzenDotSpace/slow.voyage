@@ -2,6 +2,7 @@ import type { Boulder } from './boulders'
 import { garageClearing } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { roadPoint } from './road'
+import { clearBushes, clearStones, roadsideNearest } from './road-clearance'
 import {
   fenced,
   type Keepout,
@@ -122,7 +123,7 @@ export function dryScrub(
         place(centre + rng() * cell, side, distance, shrub)
       }
     }
-  return shrubs
+  return clearBushes(world, shrubs)
 }
 
 export function vergeRubble(world: World, start: number, length: number, rate: number) {
@@ -152,7 +153,10 @@ export function vergeRubble(world: World, start: number, length: number, rate: n
         const spec = scene.kinds[kind]
         const girth = size[0] + rng() ** 1.8 * (size[1] - size[0])
         const s = centre + (rng() * 2 - 1) * scatter
-        const distance = middle + rng() * scatter * 0.6
+        const distance = Math.max(
+          middle + rng() * scatter * 0.6,
+          roadsideNearest(world.roadway, girth / 2),
+        )
         const yaw = rng() * Math.PI * 2
         if (s < start || s >= start + length) continue
         if (fenced(world, s, side, distance, girth, girth)) continue
@@ -172,5 +176,5 @@ export function vergeRubble(world: World, start: number, length: number, rate: n
         })
       }
     }
-  return stones
+  return clearStones(world, stones)
 }

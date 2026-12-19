@@ -13,7 +13,7 @@ import {
   plantTint,
 } from './foliage'
 import { instances } from './instances'
-import { landscapeProfiles } from './landscapes'
+import { landscapeProfiles, leafSeason } from './landscapes'
 import { LodField } from './lod-field'
 import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
 import {
@@ -241,7 +241,7 @@ export class OpenScenery {
       return pose.matrix
     }
     const shrubGeometry =
-      settings.season === 'winter'
+      leafSeason(settings) === 'winter'
         ? this.foliage.winterShrubGeometries[0]
         : this.foliage.treeGeometries[2]
     if (shrubs.length && shrubGeometry) {

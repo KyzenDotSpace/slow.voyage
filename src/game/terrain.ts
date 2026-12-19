@@ -43,7 +43,7 @@ import { GroundSampler } from './ground-sample'
 import { guardRailMaterial, guardRails } from './guard-rail'
 import { instances } from './instances'
 import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
-import { fieldTone, groundTones, landscapeProfiles } from './landscapes'
+import { fieldTone, groundTones, landscapeProfiles, leafSeason } from './landscapes'
 import { easyOpenLayout, fogHiding, lightOpenLayout, openLayout, openSurface } from './open-grid'
 import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
@@ -51,7 +51,7 @@ import { originAlong, originSteps } from './origin'
 import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
 import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
-import { roadCoordinates, roadLayout, roadPoint } from './road'
+import { roadCoordinates, roadLayout } from './road'
 import { roadStrip } from './road-mesh'
 import { signAtlas, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface } from './road-surface'
@@ -62,6 +62,7 @@ import {
   delineatorVertices,
   roadsideLayout,
 } from './roadside'
+import { fernKind, roadsidePlanting, treeVariants } from './roadside-planting'
 import { RoamingMeadow } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
 import { dryScrub, vergeRubble } from './scrub'
@@ -84,7 +85,7 @@ import {
   waterfallMaterial,
   waterfallsNear,
 } from './waterfalls'
-import { coniferBuild, roadsidePlantHeight, woodlandTrees } from './woodland'
+import { woodlandTrees } from './woodland'
 import { clamp, random, type Settings, type World } from './world'
 
 const grassViewDistance = { full: 45, end: 120 }
@@ -340,7 +341,7 @@ export class Terrain {
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
     this.open.group.userData.label = 'open-ground'
     scene.add(this.open.group)
-    this.foliage = new Foliage(world.settings.season, software || limited)
+    this.foliage = new Foliage(leafSeason(world.settings), software || limited)
     this.palmMaterial = palmMaterial(this.foliage.wind)
     this.foliage.use(landscapeProfiles[world.settings.landscape].trees)
     this.tintFoliage(world.settings)
@@ -632,18 +633,7 @@ export class Terrain {
     yield
     const profile = landscapeProfiles[settings.landscape]
     const low = this.quality === 'low'
-    const treeCount =
-      low && profile.roadside.trees > 8
-        ? Math.round((profile.roadside.trees * 4) / 7)
-        : profile.roadside.trees
-    const shrubCount =
-      low && profile.roadside.shrubs > 20
-        ? Math.round((profile.roadside.shrubs * 7) / 18)
-        : profile.roadside.shrubs
-    const clusters = Array.from({ length: 6 }, () => ({
-      s: start + rng() * groundLayout.tileLength,
-      d: (rng() > 0.5 ? 1 : -1) * (12 + rng() ** 1.5 * 250),
-    }))
+    const planting = roadsidePlanting(this.world, id, rng, low)
     const matrix = new THREE.Object3D()
     const trunks: Trunk[] = [...crossingSolids]
     const posts = delineators(this.world, start, groundLayout.tileLength)
@@ -812,62 +802,38 @@ export class Terrain {
         !farmClearing(this.world, tree.x, tree.s) &&
         !villageClearing(this.world, tree.x, tree.s),
     )
-    if (profile.palms && (settings.season !== 'winter' || settings.landscape === 'jungle')) {
-      const palmCount = low ? Math.round(profile.palms / 2) : profile.palms
-      const fernCount = Math.round(palmCount * palmLayout.ferns)
+    if (planting.palms.length) {
       const pose = new THREE.Object3D()
-      const plant = (geometry: THREE.BufferGeometry, count: number, palm: boolean) => {
-        const mesh = instances(geometry, this.palmMaterial, count)
+      for (const [kind, geometry] of [...this.palms, this.fern].entries()) {
+        const palm = kind !== fernKind
+        const chosen = planting.palms.filter((spot) => spot.kind === kind)
+        if (!chosen.length) continue
+        const mesh = instances(geometry, this.palmMaterial, chosen.length)
         if (!geometry.boundingBox) geometry.computeBoundingBox()
         const reachUp = geometry.boundingBox?.max.y ?? 0
-        let placed = 0
-        for (let index = 0; index < count; index++) {
-          const s = start + rng() * groundLayout.tileLength
-          const side = rng() > 0.5 ? 1 : -1
-          const reach =
-            widening +
-            palmLayout.nearest +
-            rng() ** 1.4 * (palmLayout.farthest - palmLayout.nearest)
-          const size = palm ? 0.8 + rng() * 0.5 : 0.7 + rng() * 0.7
-          const yaw = rng() * Math.PI * 2
-          const point = roadPoint(this.world.road(s), s, side * (palm ? reach : reach * 0.6))
-          const ground = roadsidePlantHeight(this.world, point.x, point.s)
-          if (
-            ground === null ||
-            waterfallClearing(falls, point.x, point.s) ||
-            keptClear(this.world, point.x, point.s)
-          )
-            continue
-          pose.position.set(point.x, ground - 0.05, start - point.s)
-          pose.rotation.set(0, yaw, 0)
-          pose.scale.setScalar(size)
+        for (const [index, spot] of chosen.entries()) {
+          pose.position.set(spot.x, spot.ground - 0.05, start - spot.s)
+          pose.rotation.set(0, spot.yaw, 0)
+          pose.scale.setScalar(spot.size)
           pose.updateMatrix()
-          mesh.setMatrixAt(placed++, pose.matrix)
+          mesh.setMatrixAt(index, pose.matrix)
           if (palm)
             trunks.push({
-              x: point.x,
-              s: point.s,
-              radius: palmLayout.trunk * size * 1.4,
-              top: ground + reachUp * size,
+              x: spot.x,
+              s: spot.s,
+              radius: palmLayout.trunk * spot.size * 1.4,
+              top: spot.ground + reachUp * spot.size,
               material: 'tree',
             })
         }
-        mesh.count = placed
+        mesh.count = chosen.length
         mesh.castShadow = palm
         mesh.receiveShadow = true
         mesh.instanceMatrix.needsUpdate = true
-        if (placed) group.add(mesh)
-        else mesh.dispose()
+        group.add(mesh)
       }
-      for (const [index, geometry] of this.palms.entries())
-        plant(geometry, Math.ceil(palmCount / this.palms.length) + (index ? 0 : 1), true)
-      plant(this.fern, fernCount, false)
     }
     yield
-    const conifers = Math.round(treeCount * profile.roadside.conifers)
-    const stature = profile.roadside.stature ?? 1
-    const narrow = Math.round(treeCount * profile.roadside.narrow)
-    const broadleaf = treeCount - conifers - narrow
     const thicket = [
       ...vergeThicket(
         this.world,
@@ -887,24 +853,17 @@ export class Terrain {
       (shrub) =>
         !waterfallClearing(falls, shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
     )
-    const vegetationCounts = [
-      Math.ceil(broadleaf / 2),
-      Math.floor(broadleaf / 2),
-      Math.ceil(shrubCount / 2),
-      Math.floor(shrubCount / 2),
-      conifers,
-      narrow,
-    ]
     const shades: number[] = []
     const relief = evergreenRelief(profile.foliage)
-    for (let variant = 0; variant < vegetationCounts.length; variant++) {
+    for (let variant = 0; variant < treeVariants; variant++) {
       const geometry =
-        settings.season === 'winter' && variant >= 2 && variant < 4
+        leafSeason(settings) === 'winter' && variant >= 2 && variant < 4
           ? this.foliage.winterShrubGeometries[variant - 2]
           : this.foliage.treeGeometries[variant]
       if (!geometry) continue
       const shrub = variant >= 2 && variant < 4
-      const count = vegetationCounts[variant] ?? 0
+      const sown = planting.plants.filter((plant) => plant.variant === variant)
+      const count = sown.length
       const hedge = shrub ? thicket.filter((plant) => plant.variant === variant && !plant.dust) : []
       const dusty = shrub ? thicket.filter((plant) => plant.variant === variant && plant.dust) : []
       const sow = (mesh: THREE.InstancedMesh, index: number, plant: (typeof thicket)[number]) => {
@@ -932,56 +891,22 @@ export class Terrain {
       if (!count && !hedge.length) continue
       const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
       let placed = 0
-      for (let i = 0; i < count; i++) {
-        const cluster = clusters[Math.floor(rng() * clusters.length)]
-        if (!cluster) continue
+      for (const [i, plant] of sown.entries()) {
         if (i && i % tileStreaming.treeBatch === 0) yield
-        const clustered = rng() < 0.8
-        const s = clustered
-          ? clamp(cluster.s + (rng() - 0.5) * 38, start, start + groundLayout.tileLength)
-          : start + rng() * groundLayout.tileLength
-        const d = clustered
-          ? cluster.d + (rng() - 0.5) * 35
-          : (rng() > 0.5 ? 1 : -1) * (8 + rng() ** 1.6 * 350)
-        if (Math.abs(d) < (shrub ? 7 : (profile.roadside.reach ?? 12)) + widening) continue
-        const x = this.world.road(s).x + d
-        if (
-          keptClear(this.world, x, s) ||
-          farmClearing(this.world, x, s) ||
-          villageClearing(this.world, x, s)
-        )
-          continue
-        const elevation = roadsidePlantHeight(this.world, x, s)
-        if (elevation === null) continue
-        const h =
-          (shrub ? 2 + rng() * 4 : variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4) *
-          (shrub ? 1 : stature)
+        const { x, s, width, height } = plant
         matrix.position.set(x, groundSurface.sample(x, s) - plantRootRecess, start - s)
-        const yaw = rng() * Math.PI
-        const width =
-          h *
-          (shrub
-            ? 0.85 + rng() * 0.35
-            : variant === 4
-              ? coniferBuild.slim + rng() * coniferBuild.spread
-              : variant === 5
-                ? 0.42 + rng() * 0.13
-                : 0.9 + rng() * 0.2)
         if (!shrub)
           trunks.push({
             x,
             s,
             radius: trunkRadius(width),
-            top: matrix.position.y + h,
+            top: matrix.position.y + height,
             material: 'tree',
           })
-        else softs.push(bush(trees, placed, x, s, width, matrix.position.y + h * bushBody))
+        else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
         shades.push(x, s, width)
-        trees.setMatrixAt(placed, plantPose(matrix, x, s, yaw, width, h))
-        const tone = 0.88 + rng() * 0.24
-        rng()
-        rng()
-        plantTint(color, tone, x, s)
+        trees.setMatrixAt(placed, plantPose(matrix, x, s, plant.yaw, width, height))
+        plantTint(color, plant.tone, x, s)
         if (variant === evergreenTile) color.multiply(relief)
         trees.setColorAt(placed++, color)
       }
@@ -1264,7 +1189,7 @@ export class Terrain {
     const tint = landscapeProfiles[settings.landscape].foliage
     for (const material of [this.foliage.treeMaterial, this.foliage.dustMaterial]) {
       material.color.set(tint ?? '#ffffff').multiplyScalar(tint ? foliageWarmth : 1)
-      material.emissive.set(palettes[settings.season].tree).multiplyScalar(0.012)
+      material.emissive.set(palettes[leafSeason(settings)].tree).multiplyScalar(0.012)
     }
   }
   setNight(dark: boolean) {
@@ -1505,7 +1430,7 @@ export class Terrain {
     this.rebuilding = true
     this.boulders?.use(settings.landscape)
     this.foliage.use(landscapeProfiles[settings.landscape].trees)
-    this.foliage.update(settings.season)
+    this.foliage.update(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
     this.grassDead.value.set(grassDead(settings.season))

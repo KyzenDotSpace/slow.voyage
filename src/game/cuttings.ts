@@ -2,6 +2,7 @@ import type { Boulder } from './boulders'
 import { latticeValue } from './field'
 import { landscapeProfiles } from './landscapes'
 import { roadLayout, roadPoint } from './road'
+import { clearStones } from './road-clearance'
 import { shoreHeight, type World } from './world'
 
 export const cuttingLayout = {
@@ -73,5 +74,5 @@ export function planCuttings(world: World, start: number, length: number, rng: (
       s += base * stride * (0.8 + rng() * 0.4)
     }
   }
-  return list
+  return clearStones(world, list)
 }

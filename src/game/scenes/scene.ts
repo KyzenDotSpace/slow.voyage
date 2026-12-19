@@ -116,6 +116,7 @@ export interface Scene {
   map: { low: Tone; high: Tone } | null
   falls: number
   palms: number
+  evergreen?: boolean
   kinds: Record<string, RoadsideKind>
   rocks: { count: number; large: string; small: readonly [string, string] }
   cutting?: readonly string[]
