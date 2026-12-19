@@ -30,12 +30,13 @@ function drive(
   speed = 0,
   offset = 0,
   later: Partial<Settings> = {},
+  drying = 0,
 ) {
   const start: Settings = { ...defaults, roadMode: 'straight', ...changes }
   const world = new World(start)
   const settings: Settings = { ...start, ...later }
   world.settings = settings
-  world.film.advance(settings, 0)
+  world.film.advance(settings, drying)
   const car = new CarPhysics(world)
   car.reset(levelRoad(world, 300))
   car.update(1 / 60, rest, settings)
@@ -101,13 +102,15 @@ describe('sound frame', () => {
     }
   })
 
-  it('keeps the wet tyre hiss after the rain stops while the road is still soaked', () => {
+  it('fades the wet tyre hiss with the road as it dries after the rain is switched off', () => {
     const cruise = () => ({ ...rest, throttle: 0.3 })
-    const soaked = drive({ weather: 'rain' }, cruise, 1, 22, 0, { weather: 'clear' })
-    const dry = drive({ weather: 'clear' }, cruise, 1, 22)
-    expect(soaked.read('wet')).toBeGreaterThan(0.05)
-    expect(soaked.read('rain')).toBe(0)
-    expect(dry.read('wet')).toBe(0)
+    const raining = drive({ weather: 'rain' }, cruise, 1, 22)
+    const drying = drive({ weather: 'rain' }, cruise, 1, 22, 0, { weather: 'clear' }, 1.5)
+    const dried = drive({ weather: 'rain' }, cruise, 1, 22, 0, { weather: 'clear' }, 5)
+    expect(drying.read('wet')).toBeGreaterThan(0.02)
+    expect(drying.read('wet')).toBeLessThan(raining.read('wet'))
+    expect(drying.read('rain')).toBe(0)
+    expect(dried.read('wet')).toBe(0)
   })
 
   it.each(vehicles)('%s reports its own engine and wheelbase', (vehicle) => {

@@ -121,6 +121,7 @@ import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
+import { rainFalling } from './road-film'
 import { wetLook } from './road-surface'
 import { AntilockRumble } from './rumble'
 import { SeatedDriver } from './seated'
@@ -1663,7 +1664,7 @@ export class RoadEngine {
   advanceSky(dt: number) {
     this.dayClock += dt
     const film = this.world.film
-    if (!this.wetRoad && film.wetness > 0) {
+    if (!film.settled) {
       film.advance(this.settings, dt)
       this.terrain.roadWetness.value = film.wetness
       this.terrain.roadSurface.uniforms.roadPuddleLevel.value = film.level
@@ -1740,7 +1741,13 @@ export class RoadEngine {
       if (this.wake && !wheel.front) {
         const level =
           active && wheel.contact
-            ? wakeStrength(p.speed, this.world.film.wetness, wheel.onRoad, wheel.puddle) *
+            ? wakeStrength(
+                p.speed,
+                this.world.film.wetness,
+                wheel.onRoad,
+                wheel.puddle,
+                rainFalling(this.settings.weather),
+              ) *
               (1 - wheel.shelter)
             : 0
         this.wake.place(
