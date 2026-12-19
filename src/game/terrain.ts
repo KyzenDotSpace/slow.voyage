@@ -69,8 +69,8 @@ import { loadRoadSurface } from './rock'
 import { dryScrub, vergeRubble } from './scrub'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
-import { villageClearing } from './shores'
-import type { Specimen } from './specimens'
+import { shoreMaterial, villageClearing } from './shores'
+import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
 import { screeApron } from './talus'
@@ -530,14 +530,19 @@ export class Terrain {
       { material: this.palmMaterial, instanced: true, shadowed: true },
       { material: this.palmMaterial, instanced: true },
       { material: this.bladeMaterial, instanced: true, tinted: true },
-      ...[true, false].map((tinted) => ({
-        material: this.foliage.treeMaterial,
-        instanced: true,
-        tinted,
-        shadowed: true,
-        depth: this.foliage.shadowMaterial,
-      })),
-      ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
+      ...withFades([
+        { material: this.openMaterial },
+        { material: shoreMaterial(), shadowed: true },
+        { material: shoreMaterial() },
+        ...[true, false].map((tinted) => ({
+          material: this.foliage.treeMaterial,
+          instanced: true,
+          tinted,
+          shadowed: true,
+          depth: this.foliage.shadowMaterial,
+        })),
+        ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
+      ]),
       ...(this.birds ? [{ material: this.birds.material, instanced: true, tinted: true }] : []),
     ]
   }

@@ -8,7 +8,7 @@ import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { clearStones } from './road-clearance'
 import type { FloraGroup, RoadsideKind } from './scenes/scene'
-import type { Specimen } from './specimens'
+import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
@@ -523,7 +523,7 @@ export class Boulders {
       for (const part of model?.parts ?? [])
         for (const shadowed of [true, false])
           list.push({ material: part.material, instanced: true, shadowed })
-    return list
+    return withFades(list)
   }
   private model(kind: string) {
     const spec = this.kinds[kind]

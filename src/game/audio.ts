@@ -157,7 +157,19 @@ export class DriveAudio {
   worklet = false
   hornHeld = false
 
-  start(volume: number, context: BaseAudioContext = new AudioContext()) {
+  private opened: AudioContext | null = null
+
+  open() {
+    if (this.rig || this.opened || typeof AudioContext === 'undefined') return
+    this.opened = new AudioContext()
+  }
+
+  prepare(volume: number) {
+    if (this.rig || typeof AudioContext === 'undefined') return
+    this.start(volume)
+  }
+
+  start(volume: number, context: BaseAudioContext = this.opened ?? new AudioContext()) {
     if (this.rig) {
       this.resting = false
       this.silence = 0
@@ -668,7 +680,7 @@ export class DriveAudio {
   }
 
   dispose() {
-    const context = this.rig?.context
+    const context = this.rig?.context ?? this.opened
     if (context instanceof AudioContext) void context.close()
   }
 
