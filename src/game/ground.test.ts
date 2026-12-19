@@ -289,3 +289,21 @@ test('the corridor ground hangs a skirt from both outer edges that faces the roa
     expect(face(triangle + 9).x).toBeLessThan(0)
   }
 })
+
+test('loose debris rests on the drawn tarmac, not the recessed ground under it', () => {
+  const world = new World(defaults)
+  const s = 900
+  const road = world.road(s)
+  const across = Math.cos(road.yaw)
+  const along = Math.sin(road.yaw)
+  const lane = { x: road.x + across * 1.5, s: s + along * 1.5 }
+  expect(world.restingHeight(lane.x, lane.s) - world.height(lane.x, lane.s)).toBeCloseTo(
+    roadLayout.surfaceRecess,
+    6,
+  )
+  const field = {
+    x: road.x + across * (world.roadway.halfWidth + 9),
+    s: s + along * (world.roadway.halfWidth + 9),
+  }
+  expect(world.restingHeight(field.x, field.s)).toBe(world.height(field.x, field.s))
+})

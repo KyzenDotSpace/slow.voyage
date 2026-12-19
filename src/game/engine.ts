@@ -46,6 +46,7 @@ import { SceneCrossfade } from './crossfade'
 import { crossingSnow } from './crossing-build'
 import { crossingLayout, shelterAt, underRoof } from './crossings'
 import { hideDamage, showDamage } from './damage-cards'
+import { crackLook, type GlintSource } from './damage-view'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { DiscGlow } from './disc-glow'
@@ -747,6 +748,7 @@ export class RoadEngine {
       this.bayFill,
       this.debris.mesh,
       this.crash.debris.group,
+      this.crash.cubes.group,
     )
     this.canvas.dataset.vehicleShown = this.settings.vehicle
     this.canvas.dataset.bodyShown = bodyFor(this.settings)?.id ?? ''
@@ -1126,6 +1128,46 @@ export class RoadEngine {
     this.emitState()
     return skipped
   }
+  private debrisGround = { height: (x: number, s: number) => this.world.restingHeight(x, s) }
+  private crackEye = new THREE.Vector3()
+  private glints: GlintSource[] = Array.from({ length: crackLook.lights }, () => ({
+    position: new THREE.Vector3(),
+    level: 0,
+  }))
+
+  private shineCracks() {
+    if (this.crash.damage.screen.stars.length === 0) return
+    const eye = this.camera.getWorldPosition(this.crackEye)
+    const [sun, ...beams] = this.glints
+    if (!sun) return
+    sun.position
+      .subVectors(this.sun.position, this.sun.target.position)
+      .normalize()
+      .multiplyScalar(crackLook.far)
+      .add(eye)
+    sun.level = crackLook.sun * clamp(this.sun.intensity / daylight.sun, 0, 1)
+    const traffic = this.traffic
+    for (const [index, glint] of beams.entries()) {
+      const beam = traffic?.beams[index]
+      if (!traffic || !beam || beam.level <= 0) {
+        glint.level = 0
+        continue
+      }
+      glint.position.copy(beam.position).applyMatrix4(traffic.group.matrixWorld)
+      const apart = glint.position.distanceTo(eye)
+      const facing = clamp(
+        -beam.aim.dot(this.crackWay.subVectors(glint.position, eye).divideScalar(apart || 1)),
+        0,
+        1,
+      )
+      glint.level =
+        (crackLook.beam * beam.level * facing * facing) / (1 + (apart / crackLook.beamReach) ** 2)
+    }
+    this.crash.view.shine(eye, this.glints)
+  }
+
+  private crackWay = new THREE.Vector3()
+
   frameAround(garaged: boolean, dt = 0) {
     const width = window.innerWidth
     const height = window.innerHeight
@@ -1867,13 +1909,18 @@ export class RoadEngine {
     const debris = this.debris
     debris.sync(this.world.course)
     this.crash.debris.sync(this.world.course)
+    this.crash.cubes.sync(this.world.course)
     const pending = damage.pending
     if (pending.length) {
       this.terrain.refreshFences(pending.map((event) => event.s))
       for (const event of pending) debris.spawn(event, this.effects?.particles, seconds)
       pending.length = 0
     }
-    debris.update(this.paused || this.photo ? 0 : dt, this.world, this.crash.contact(this.physics))
+    debris.update(
+      this.paused || this.photo ? 0 : dt,
+      this.debrisGround,
+      this.crash.contact(this.physics),
+    )
   }
   stickDriven() {
     return (
@@ -2220,7 +2267,7 @@ export class RoadEngine {
       this.effects?.particles ?? null,
       this.audio.bus,
       this.paused || this.photo || !this.started || this.workshop.session.active,
-      this.world,
+      this.debrisGround,
     )
     const notices = this.crash.drain()
     if (notices.length) showDamage(notices)
@@ -2387,6 +2434,7 @@ export class RoadEngine {
       }
     }
     this.frameAround(garaged, dt)
+    this.shineCracks()
     if (!this.paused && !this.photo) this.lifeClock += dt
     if (this.life) {
       const driver = this.driver
@@ -2723,6 +2771,7 @@ export class RoadEngine {
     this.wake?.dispose()
     this.debris.dispose()
     this.crash.debris.dispose()
+    this.crash.cubes.dispose()
     this.skids.dispose()
     this.discGlow.dispose()
     this.calipers.dispose()
