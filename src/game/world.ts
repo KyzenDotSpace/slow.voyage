@@ -301,6 +301,10 @@ export class World {
   height(position: number, s: number) {
     return this.ground(position, s, true)
   }
+  restingHeight(position: number, s: number) {
+    const paved = Math.abs(roadCoordinates(this, position, s).distance) <= this.roadway.halfWidth
+    return this.height(position, s) + (paved ? roadLayout.surfaceRecess : 0)
+  }
   natural(position: number, s: number) {
     return this.ground(position, s, false)
   }
