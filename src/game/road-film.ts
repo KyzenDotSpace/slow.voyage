@@ -1,5 +1,5 @@
 import { puddleLevel } from './road-condition'
-import { airTemperature, snowLies } from './snow'
+import { snowLies } from './snow'
 import type { Settings } from './world'
 
 type Climate = Pick<Settings, 'season' | 'weather' | 'landscape' | 'daylight'>
@@ -8,33 +8,42 @@ function rainLevel(settings: Climate) {
   return snowLies(settings) ? 2 : puddleLevel(settings.weather)
 }
 
-export const filmLayout = { damp: 0.1 }
+export const filmLayout = { damp: 0.1, fade: 4, loss: { rain: 0.28, storm: 0.38 } }
+
+export function rainFalling(weather: Settings['weather']) {
+  return weather === 'rain' || weather === 'storm'
+}
+
+function wetLoss(weather: Settings['weather']) {
+  return weather === 'storm' ? filmLayout.loss.storm : filmLayout.loss.rain
+}
 
 export class RoadFilm {
   wetness = 0
   level = 2
   private source = 2
   private loss = 0
+  private target = 0
+  private penalty = 0
   constructor(settings: Climate) {
     this.reset(settings)
   }
   reset(settings: Climate) {
-    this.source = rainLevel(settings)
-    this.level = this.source
-    this.wetness = this.level < 1 ? 1 : 0
-    this.loss = this.source === puddleLevel('storm') ? 0.38 : 0.28
+    this.aim(settings)
+    this.wetness = this.target
+    this.level = this.puddles()
   }
   advance(settings: Climate, dt: number) {
-    const next = rainLevel(settings)
-    if (next < 1) {
-      this.reset(settings)
-      return
-    }
-    if (!this.wetness) return
-    const evaporation = Math.max(0.15, (airTemperature(settings) + 7) / 25)
-    const sun = settings.weather === 'clear' && settings.daylight === 'day' ? 1 : 0.45
-    this.wetness = Math.max(0, this.wetness - (dt * evaporation * sun) / 150)
-    this.level = this.wetness ? this.source + (1 - this.wetness) * 0.82 : 2
+    this.aim(settings)
+    const step = dt / filmLayout.fade
+    this.wetness =
+      this.target > this.wetness
+        ? Math.min(this.target, this.wetness + step)
+        : Math.max(this.target, this.wetness - step)
+    this.level = this.puddles()
+  }
+  get settled() {
+    return this.wetness === this.target
   }
   get damp() {
     return this.wetness > filmLayout.damp
@@ -43,6 +52,19 @@ export class RoadFilm {
     return 1 - this.loss * this.wetness
   }
   gripFactor(weather: Settings['weather']) {
-    return weather === 'rain' || weather === 'storm' ? 1 : this.residualGrip
+    return this.residualGrip / (rainFalling(weather) ? 1 - this.penalty : 1)
+  }
+  private aim(settings: Climate) {
+    const next = rainLevel(settings)
+    if (next < 1) {
+      this.target = 1
+      this.source = next
+      this.loss = this.penalty = wetLoss(settings.weather)
+    } else if (snowLies(settings)) {
+      this.target = this.wetness = this.penalty = 0
+    } else this.target = this.penalty = 0
+  }
+  private puddles() {
+    return this.wetness > 0 ? this.source + (1 - this.wetness) * (2 - this.source) : 2
   }
 }

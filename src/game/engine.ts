@@ -1663,7 +1663,7 @@ export class RoadEngine {
   advanceSky(dt: number) {
     this.dayClock += dt
     const film = this.world.film
-    if (!this.wetRoad && film.wetness > 0) {
+    if (!film.settled) {
       film.advance(this.settings, dt)
       this.terrain.roadWetness.value = film.wetness
       this.terrain.roadSurface.uniforms.roadPuddleLevel.value = film.level
