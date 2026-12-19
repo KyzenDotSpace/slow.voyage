@@ -33,6 +33,7 @@ import {
 } from './sound-design'
 import { freshParams, paramIndex } from './sound-synth'
 import type { Ambience } from './soundscape'
+import { antilock } from './tires'
 import { overheat } from './tyre-heat'
 import { engineIds, type Settings } from './world'
 
@@ -173,6 +174,9 @@ export class SoundFrame {
     if (deck) this.leftDeck = deck
     this.jointAt = along
     this.deckKey = key
+    v[at.antilock] = car.antilockPhase === undefined ? 0 : Math.min(1, speed / 8)
+    v[at.antilockPhase] = car.antilockPhase ?? 0
+    v[at.antilockPulse] = antilock.pulse
     v[at.joints] = this.joints
     v[at.jointForce] = this.jointForce
     v[at.jointClunk] = this.jointClunk

@@ -50,6 +50,23 @@ function line(signal: Float32Array, frequency: number) {
   return Math.hypot(real, imaginary) / (signal.length - from)
 }
 
+function beat(signal: Float32Array, hz: number) {
+  const step = Math.round(rate / 200)
+  const envelope: number[] = []
+  for (let i = Math.round(0.4 * rate); i + step < signal.length; i += step) {
+    let sum = 0
+    for (let j = i; j < i + step; j++) sum += (signal[j] as number) ** 2
+    envelope.push(Math.sqrt(sum / step))
+  }
+  const mean = envelope.reduce((total, value) => total + value, 0) / envelope.length
+  let re = 0
+  let im = 0
+  envelope.forEach((value, k) => {
+    re += (value - mean) * Math.cos((2 * Math.PI * hz * k) / 200)
+    im += (value - mean) * Math.sin((2 * Math.PI * hz * k) / 200)
+  })
+  return Math.hypot(re, im) / (mean * envelope.length)
+}
 function band(signal: Float32Array, centre: number) {
   let sum = 0
   for (let offset = -0.12; offset <= 0.121; offset += 0.02)
@@ -173,6 +190,19 @@ describe('tyres and road', () => {
     expect(band(steel, 118)).toBeGreaterThan(band(road, 118) * 1.3)
     expect(band(steel, 265)).toBeGreaterThan(band(road, 265) * 1.6)
     expect(loudness(steel)).toBeLessThan(loudness(road) * 1.3)
+  })
+
+  it('chatters the ABS pump at the pulse rate and chirps the tyres on each release', () => {
+    const stop = (antilock: number) =>
+      render({ speed: 15, roll: 0.3, antilock, antilockPulse: 14 }, 1.5)
+    const plain = stop(0)
+    const pumping = stop(1)
+    expect(loudness(plain('debris'))).toBeLessThan(1e-6)
+    expect(loudness(pumping('debris'))).toBeGreaterThan(0.005)
+    expect(beat(pumping('debris'), 14)).toBeGreaterThan(beat(pumping('debris'), 9) * 3)
+    expect(beat(pumping('debris'), 14)).toBeGreaterThan(beat(pumping('debris'), 21) * 3)
+    expect(beat(pumping('tyresLeft'), 14)).toBeGreaterThan(beat(plain('tyresLeft'), 14) * 2.5)
+    expect(loudness(pumping('tyresLeft'))).toBeLessThan(loudness(plain('tyresLeft')) * 1.3)
   })
 
   it('thumps once for each counted bump', () => {
