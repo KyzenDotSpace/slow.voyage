@@ -13,7 +13,7 @@ import {
   scatterFor,
   sunOffset,
 } from './atmosphere'
-import { DriveAudio } from './audio'
+import { LaterAudio } from './audio-later'
 import { away, idleTime, untouched } from './away'
 import { rockSnow } from './boulders'
 import { Calipers } from './calipers'
@@ -330,7 +330,7 @@ export class RoadEngine {
   terrain: Terrain
   car: VehicleModel
   incoming: VehicleModel | null = null
-  audio = new DriveAudio()
+  audio = new LaterAudio()
   atmosphere: Atmosphere
   precipitation: Precipitation
   sun = new THREE.DirectionalLight('#fff3d5', 2.5)

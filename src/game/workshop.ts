@@ -215,7 +215,7 @@ export class Workshop {
     scene: THREE.Scene,
     private world: World,
     private physics: CarPhysics,
-    private audio: DriveAudio,
+    private audio: Pick<DriveAudio, 'workshopHiss' | 'ratchet' | 'backfire'>,
     private car: () => VehicleModel,
     private settings: () => Settings,
     private storage: Storage | null,
