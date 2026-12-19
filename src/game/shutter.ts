@@ -2,14 +2,21 @@ import * as THREE from 'three'
 import type { Suspension } from './suspension'
 
 export const shutterLook = {
-  taps: 13,
+  angle: 0.5,
+  spacing: 2,
+  fewest: 4,
+  most: 24,
   bodyTaps: 5,
   bodyReach: 0.15,
   bodyLongest: 0.08,
-  longest: 0.6,
   nearer: 0.8,
   slack: 0.5,
 } as const
+
+export function shutterTaps(pixels: number) {
+  const { spacing, fewest, most } = shutterLook
+  return Math.min(most, Math.max(fewest, Math.ceil(pixels / spacing)))
+}
 
 export class Shutter {
   private previous = new THREE.Matrix4()
@@ -67,7 +74,7 @@ export class Shutter {
     this.previous.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     this.eye.copy(camera.position)
     this.live = strength > 0
-    return exposed ? strength : 0
+    return exposed ? Math.min(strength, shutterLook.angle) : 0
   }
 }
 
@@ -81,7 +88,7 @@ uniform vec4 spin;
 uniform vec3 subjectBounds;`
 
 export function expose(texture: string, uv: string, depth: string) {
-  const { taps, bodyTaps, bodyReach, bodyLongest, longest, nearer, slack } = shutterLook
+  const { spacing, fewest, most, bodyTaps, bodyReach, bodyLongest, nearer, slack } = shutterLook
   const depthAt = (spot: string) =>
     texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
   return `
@@ -97,19 +104,23 @@ export function expose(texture: string, uv: string, depth: string) {
     if (last.w > 0.0 && moving > 0.01) {
       vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
       float travel = length(flow);
-      if (travel > 0.00055 && travel < ${longest.toFixed(2)}) {
-        vec2 stride = flow * min(1.0,rushReach/travel) * moving / ${taps.toFixed(1)};
+      if (travel > 0.00055) {
+        vec2 smear = flow * min(1.0,rushReach/travel) * moving;
+        float pixels = length(smear * vec2(textureSize(${texture}, 0)));
+        int count = int(clamp(ceil(pixels / ${spacing.toFixed(1)}), ${fewest.toFixed(1)}, ${most.toFixed(1)}));
+        vec2 stride = smear / float(count);
         float jitter = grain(gl_FragCoord.xy);
         float reach = -viewDepth(${depth}) * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
-        vec3 gathered = color;
-        float weight = 1.0;
-        for(int i=0;i<${taps};i++) {
-          vec2 spot = ${uv}+stride*(float(i)+jitter-${(taps / 2).toFixed(1)});
+        vec3 gathered = vec3(0.0);
+        float weight = 0.0;
+        for(int i=0;i<${most};i++) {
+          if (i >= count) break;
+          vec2 spot = ${uv}+stride*(float(i)+jitter-float(count)*0.5);
           float keep = step(reach, -viewDepth(${depthAt('spot')}));
           gathered += texture2D(${texture},spot).rgb * keep;
           weight += keep;
         }
-        color = gathered / weight;
+        if (weight > 0.5) color = mix(color, gathered / weight, min(1.0, weight / max(1.0, float(count) * 0.25)));
       }
     } else {
       bool spun = false;
