@@ -143,6 +143,7 @@ export const forest: Scene = {
       slope: 0.7,
     },
   ],
+  boles: 0.45,
   trees: {
     conifer: { leafed: hemlockUrl },
     broadleaf: { leafed: tallMapleUrl, bare: bareTallMapleUrl, turn: [-1, -0.5] },

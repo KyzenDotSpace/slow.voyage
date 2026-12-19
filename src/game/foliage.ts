@@ -76,6 +76,42 @@ const crownShapes: Record<
   5: { count: 6, low: 0.2, high: 0.86, reach: () => 0.15 },
 }
 
+export const boleLayout = {
+  root: 0.35,
+  wide: 0.22,
+  narrow: 0.12,
+  segments: 6,
+  kinds: [0, 1, 4, 5],
+  ceiling: 0.6,
+  probe: 128,
+} as const
+
+export function crownBase(alpha: ArrayLike<number>, width: number, height: number) {
+  let trunk = false
+  for (let row = height - 1; row >= 0; row--) {
+    let left = width
+    let right = -1
+    for (let column = 0; column < width; column++)
+      if ((alpha[(row * width + column) * 4 + 3] ?? 0) > 128) {
+        left = Math.min(left, column)
+        right = column
+      }
+    const span = (right - left + 1) / width
+    if (right < 0) continue
+    if (span <= boleLayout.narrow) trunk = true
+    else if (span >= boleLayout.wide) return trunk ? (height - 1 - row) / height : 0
+  }
+  return 0
+}
+
+export function boleHeight(y: number, base: number, lift: number) {
+  if (base <= 0 || lift <= 0) return y
+  const root = base * boleLayout.root
+  if (y <= root) return y
+  if (y >= base) return y + lift
+  return root + ((y - root) * (base + lift - root)) / (base - root)
+}
+
 export interface CrownCluster {
   x: number
   y: number
@@ -519,11 +555,23 @@ export class Foliage {
   private season: Season
   private disposed = false
   wind = { value: new THREE.Vector2() }
+  boles = { value: new THREE.Vector4() }
+  lift = { value: 0 }
   private bend(shader: THREE.WebGLProgramParametersWithUniforms) {
     shader.uniforms.groveWind = this.wind
-    shader.vertexShader = `uniform vec2 groveWind;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
+    shader.uniforms.groveBoles = this.boles
+    shader.uniforms.groveLift = this.lift
+    shader.vertexShader =
+      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+float boleKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
+float boleBase = boleKind < 0.5 ? groveBoles.x : boleKind < 1.5 ? groveBoles.y : boleKind < 3.5 ? 0.0 : boleKind < 4.5 ? groveBoles.z : groveBoles.w;
+if (boleBase > 0.0 && groveLift > 0.0) {
+  float boleRoot = boleBase * ${boleLayout.root.toFixed(2)};
+  if (dot(cluster, cluster) > 0.5 || transformed.y >= boleBase) transformed.y += groveLift;
+  else if (transformed.y > boleRoot) transformed.y = boleRoot + (transformed.y - boleRoot) * (boleBase + groveLift - boleRoot) / (boleBase - boleRoot);
+}
 #ifdef USE_INSTANCING
 float phase = dot(instanceMatrix[3].xz,vec2(0.21,0.13));
 float gust = sin(groveWind.x*1.12+phase)*0.53 + sin(groveWind.x*2.31+phase*1.42)*0.29;
@@ -531,7 +579,7 @@ vec3 breeze=vec3(0.94,0.0,0.33)*(0.35+gust)*groveWind.y;
 float flex=clamp(position.y,0.0,1.0);
 transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(normalize(instanceMatrix[2].xyz),breeze))*0.012;
 #endif`,
-    )
+      )
   }
   tile: number
   constructor(season: Season, coarse = false) {
@@ -687,7 +735,10 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.shadowMaterial.onBeforeCompile = (shader) => {
       this.bend(shader)
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 cluster;')
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;',
+        )
         .replace(
           '#include <project_vertex>',
           '#include <project_vertex>\nif (dot(cluster, cluster) > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);',
@@ -701,7 +752,9 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       const rng = random(635 + variant * 871)
       const count = shrub ? 8 : 3
       for (let side = 0; side < count; side++) {
-        const plane = new THREE.PlaneGeometry(shrub ? 0.68 : 1, shrub ? 0.65 : 1)
+        const plane = shrub
+          ? new THREE.PlaneGeometry(0.68, 0.65)
+          : new THREE.PlaneGeometry(1, 1, 1, boleLayout.segments)
         if (shrub) {
           const angle = side * 2.4
           const radius = side === 0 ? 0 : 0.16 + rng() * 0.06
@@ -721,7 +774,10 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
               atlasColumns,
             (uv.getY(i) + Math.floor(atlasVariant / atlasColumns)) / atlasRows,
           )
-        plane.setAttribute('cluster', new THREE.BufferAttribute(new Float32Array(8), 2))
+        plane.setAttribute(
+          'cluster',
+          new THREE.BufferAttribute(new Float32Array(plane.getAttribute('position').count * 2), 2),
+        )
         planes.push(plane)
       }
       for (const cluster of coarse || variant >= 6 ? [] : crownClusters(variant)) {
@@ -755,6 +811,10 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           1,
         ),
       )
+      merged.computeBoundingBox()
+      merged.computeBoundingSphere()
+      if (merged.boundingBox) merged.boundingBox.max.y += boleLayout.ceiling
+      if (merged.boundingSphere) merged.boundingSphere.radius += boleLayout.ceiling
       if (variant >= 6) this.winterShrubGeometries.push(merged)
       else {
         this.treeGeometries.push(merged)
@@ -762,13 +822,14 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         for (const [name, attribute] of Object.entries(merged.attributes))
           distant.setAttribute(name, attribute)
         distant.setIndex(merged.index)
-        distant.setDrawRange(0, count * 6)
+        distant.setDrawRange(0, count * 6 * (shrub ? 1 : boleLayout.segments))
         this.distantTreeGeometries.push(distant)
       }
       for (const plane of planes) plane.dispose()
     }
   }
-  use(pictures: Scene['trees']) {
+  use(pictures: Scene['trees'], lift = 0) {
+    this.lift.value = lift
     if (this.chosen && pictures === this.pictures) return
     this.chosen = true
     this.pictures = pictures
@@ -857,6 +918,20 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     })
     return this.bareLoading
   }
+  private probe: CanvasRenderingContext2D | null = null
+  private measureBole(left: number, top: number, tileSize: number) {
+    const size = boleLayout.probe
+    if (!this.probe) {
+      const canvas = document.createElement('canvas')
+      canvas.width = size
+      canvas.height = size
+      this.probe = canvas.getContext('2d', { willReadFrequently: true })
+    }
+    if (!this.probe) return 0
+    this.probe.clearRect(0, 0, size, size)
+    this.probe.drawImage(this.canvas, left, top, tileSize, tileSize, 0, 0, size, size)
+    return crownBase(this.probe.getImageData(0, 0, size, size).data, size, size)
+  }
   update(season: Season) {
     this.season = season
     if (season === 'winter') {
@@ -880,7 +955,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         : leafless
           ? this.bare[variant]
           : this.photos[variant]
-      if (photo) {
+      if (photo)
         drawPhoto(
           context,
           photo,
@@ -892,13 +967,15 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           leafless,
           own ? picture?.turn : undefined,
         )
-        continue
+      else {
+        context.save()
+        context.translate(left, top)
+        context.scale(tileSize / paintSize, tileSize / paintSize)
+        drawTree(context, variant, season)
+        context.restore()
       }
-      context.save()
-      context.translate(left, top)
-      context.scale(tileSize / paintSize, tileSize / paintSize)
-      drawTree(context, variant, season)
-      context.restore()
+      const slot = boleLayout.kinds.indexOf(variant as (typeof boleLayout.kinds)[number])
+      if (slot >= 0) this.boles.value.setComponent(slot, this.measureBole(left, top, tileSize))
     }
     this.texture.needsUpdate = true
   }

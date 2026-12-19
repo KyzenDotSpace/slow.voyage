@@ -352,7 +352,10 @@ export class Terrain {
     scene.add(this.open.group)
     this.foliage = new Foliage(leafSeason(world.settings), software || limited)
     this.palmMaterial = palmMaterial(this.foliage.wind)
-    this.foliage.use(landscapeProfiles[world.settings.landscape].trees)
+    this.foliage.use(
+      landscapeProfiles[world.settings.landscape].trees,
+      landscapeProfiles[world.settings.landscape].boles,
+    )
     this.tintFoliage(world.settings)
     this.boulders = software ? null : new Boulders(world.settings.landscape)
     this.scenery = new OpenScenery(
@@ -1441,7 +1444,10 @@ export class Terrain {
     this.setDetail(quality)
     this.rebuilding = true
     this.boulders?.use(settings.landscape)
-    this.foliage.use(landscapeProfiles[settings.landscape].trees)
+    this.foliage.use(
+      landscapeProfiles[settings.landscape].trees,
+      landscapeProfiles[settings.landscape].boles,
+    )
     this.foliage.update(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)

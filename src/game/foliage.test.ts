@@ -5,6 +5,9 @@ import {
   autumnLeaf,
   bareSnow,
   bareTreePhotos,
+  boleHeight,
+  boleLayout,
+  crownBase,
   crownClearance,
   crownClusters,
   crownLayers,
@@ -274,4 +277,41 @@ test('only the forest and the highlands turn any leaves gold', () => {
     for (const picture of Object.values(landscapeProfiles[landscape].trees ?? {}))
       expect(picture.turn).toBeUndefined()
   }
+})
+
+function picture(size: number, crownFrom: number, trunk: number) {
+  const data = new Uint8ClampedArray(size * size * 4)
+  for (let row = 0; row < size; row++) {
+    const fromBottom = size - 1 - row
+    const half = fromBottom >= crownFrom ? size * 0.4 : trunk / 2
+    for (let column = 0; column < size; column++)
+      if (Math.abs(column + 0.5 - size / 2) < half) data[(row * size + column) * 4 + 3] = 255
+  }
+  return data
+}
+
+test('the crown base is found where a narrow trunk widens into the crown', () => {
+  expect(crownBase(picture(100, 42, 6), 100, 100)).toBeCloseTo(0.42, 2)
+  expect(crownBase(picture(100, 12, 4), 100, 100)).toBeCloseTo(0.12, 2)
+  expect(crownBase(picture(100, 0, 4), 100, 100)).toBe(0)
+  expect(crownBase(new Uint8ClampedArray(100 * 100 * 4), 100, 100)).toBe(0)
+})
+
+test('a lifted tree keeps its roots, stretches only the bare trunk and raises the crown whole', () => {
+  const base = 0.4
+  const lift = 0.45
+  const root = base * boleLayout.root
+  expect(boleHeight(0, base, lift)).toBe(0)
+  expect(boleHeight(root * 0.5, base, lift)).toBeCloseTo(root * 0.5, 9)
+  expect(boleHeight(base, base, lift)).toBeCloseTo(base + lift, 9)
+  expect(boleHeight(0.9, base, lift)).toBeCloseTo(0.9 + lift, 9)
+  expect(boleHeight(1, base, lift) - boleHeight(base, base, lift)).toBeCloseTo(1 - base, 9)
+  let previous = -1
+  for (let y = 0; y <= 1; y += 0.01) {
+    const lifted = boleHeight(y, base, lift)
+    expect(lifted).toBeGreaterThan(previous)
+    previous = lifted
+  }
+  expect(boleHeight(0.7, 0, lift)).toBe(0.7)
+  expect(boleHeight(0.7, base, 0)).toBe(0.7)
 })
