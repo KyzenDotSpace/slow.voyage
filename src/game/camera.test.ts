@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { cameraSlope, cameraSwing, chaseFraming, DrivingCamera } from './camera'
+import { cameraSlope, cameraSwing, chaseFraming, DrivingCamera, judder } from './camera'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
 import { hillGrade, swellGrade } from './field'
 import { renderedGround } from './ground-fixture'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { createVehicleModel } from './model'
+import { antilock } from './tires'
 import { defaults, vehicles, World } from './world'
 
 function fixture(aspect = 16 / 9) {
@@ -419,4 +420,36 @@ test('the chase camera swings toward the line of travel while the car slides', (
   const slide = Math.atan2(6, 15)
   expect(settle(6) - straight).toBeCloseTo(-slide * cameraSwing.share, 1)
   expect(settle(-6) - straight).toBeCloseTo(slide * cameraSwing.share, 1)
+})
+
+test('ABS judders the view in fine beats at the pulse rate, firmer from the seat', () => {
+  const swing = (mode: 'cockpit' | 'chase', pulsing: boolean) => {
+    const { view, subject, world, camera } = fixture()
+    const pitches: number[] = []
+    let phase = antilock.entry
+    for (let i = 0; i < 120; i++) {
+      const driving = {
+        ...subject,
+        speed: 20,
+        antilockPhase: pulsing ? phase : undefined,
+      }
+      view.update(driving, world, mode, 1 / 120)
+      pitches.push(new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').x)
+      phase = (phase + antilock.pulse / 120) % 1
+    }
+    const tail = pitches.slice(40)
+    let rough = 0
+    for (let i = 1; i < tail.length; i++)
+      rough += Math.abs((tail[i] as number) - (tail[i - 1] as number))
+    return rough
+  }
+  const seatStill = swing('cockpit', false)
+  const seatPulse = swing('cockpit', true)
+  const chasePulse = swing('chase', true) - swing('chase', false)
+  expect(seatPulse - seatStill).toBeGreaterThan(0.01)
+  expect(chasePulse).toBeGreaterThan(0)
+  expect(chasePulse).toBeLessThan((seatPulse - seatStill) * 0.7)
+  expect(Math.abs(judder(0.5, 20))).toBeLessThan(0.34)
+  expect(judder(undefined, 20)).toBe(0)
+  expect(judder(0, 0)).toBe(0)
 })
