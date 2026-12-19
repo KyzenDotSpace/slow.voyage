@@ -73,6 +73,7 @@ function slidingGrip(settings: Settings) {
 export interface TireResult {
   forward: number
   lateral: number
+  sway: number
   antilock: boolean
   traction: boolean
 }
@@ -444,6 +445,7 @@ export function solveTires(
   return {
     forward: (pose.speed - speedBefore) / dt - slopeForward,
     lateral: (pose.lateralSpeed - lateralBefore) / dt - slopeLateral,
+    sway: (pose.lateralSpeed - lateralBefore) / dt,
     antilock: antilockActive,
     traction: tractionActive,
   }

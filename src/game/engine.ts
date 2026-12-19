@@ -2629,7 +2629,7 @@ export class RoadEngine {
     shown.s = held.s + (body.s - held.s) * blend
     shown.yaw = held.yaw + angleDifference(body.yaw, held.yaw) * blend
     shown.pitch = held.pitch + (body.pitch - held.pitch) * blend
-    shown.roll = held.roll + (body.roll - held.roll) * blend
+    shown.roll = held.roll + angleDifference(body.roll, held.roll) * blend
     return shown
   }
   mirrorScene() {

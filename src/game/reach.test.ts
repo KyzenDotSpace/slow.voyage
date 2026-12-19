@@ -11,6 +11,7 @@ const cell = 12
 const band = 3
 const gentle = 0.35
 const easy = 0.2
+const level = 0.35
 const stretch = 12000
 const breadth = 3000
 const outing = 600
@@ -145,8 +146,17 @@ function plan(world: World, side: number) {
     }
     gate[row] = open ? 1 : 0
   }
-  const passable = (from: number, to: number) =>
-    Math.abs((heights[to] ?? 0) - (heights[from] ?? 0)) / cell <= easy
+  const grade = (from: number, to: number) =>
+    Math.abs((heights[to] ?? 0) - (heights[from] ?? 0)) / cell
+  const across = (index: number, step: number) => {
+    const sideways = Math.abs(step) === 1 ? columns : 1
+    return Math.max(
+      index - sideways >= 0 ? grade(index, index - sideways) : 0,
+      index + sideways < heights.length ? grade(index, index + sideways) : 0,
+    )
+  }
+  const passable = (from: number, to: number, step: number) =>
+    grade(from, to) <= easy && across(to, step) <= level
   const parent = new Int32Array(rows * columns).fill(-2)
   const queue = new Int32Array(rows * columns)
   let head = 0
@@ -179,7 +189,7 @@ function plan(world: World, side: number) {
       if (beside < 0 || beside >= columns || along < 0 || along >= rows) continue
       if (beside >= middle - band && beside < middle + band) continue
       const next = along * columns + beside
-      if (parent[next] !== -2 || !passable(index, next)) continue
+      if (parent[next] !== -2 || !passable(index, next, columnStep)) continue
       parent[next] = index
       queue[tail++] = next
     }

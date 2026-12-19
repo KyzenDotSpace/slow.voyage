@@ -6,6 +6,7 @@ import { shelterAt, underRoof } from './crossings'
 import { bikeTune, fitEngine } from './engines'
 import { roadCoordinates } from './road'
 import { puddleBreakAt, puddleDepth } from './road-condition'
+import { type HullPoint, hullOf, rollLever, roofOf, type Strike, tumble, upright } from './rollover'
 import { supercarChassis } from './supercars'
 import { type TireDimensions, tireDimensions } from './tire-dimensions'
 import { tyreHeat } from './tyre-heat'
@@ -74,6 +75,11 @@ export interface WheelState {
 export class Suspension {
   wheels: WheelState[] = []
   mounds: Trunk[] = []
+  hull: HullPoint[] = []
+  roof = 0
+  struck: Strike | null = null
+  grazed: Strike | null = null
+  private touching: boolean[] = []
   vehicle: Vehicle
   body: CarBody | null = null
   metrics: VehicleMetrics
@@ -117,6 +123,9 @@ export class Suspension {
         ? supercarChassis[this.world.settings.supercarModel].treads
         : [this.tire.width, this.tire.width]
     const metrics = this.metrics
+    this.hull = metrics.trackWidth ? hullOf(vehicle, body) : []
+    this.roof = roofOf(vehicle, body)
+    this.touching = this.hull.map(() => false)
     this.wheels = []
     for (const localS of [-metrics.wheelbase * 0.5, metrics.wheelbase * 0.5])
       for (const side of metrics.trackWidth ? [-1, 1] : [0])
@@ -302,6 +311,7 @@ export class Suspension {
       rear = this.wheels.filter((wheel) => !wheel.front)
     const mean = (wheels: WheelState[]) =>
       wheels.reduce((sum, wheel) => sum + wheel.ground, 0) / wheels.length
+    pose.roll = pose.pitch = 0
     for (let iteration = 0; iteration < 4; iteration++) {
       this.sample(pose)
       pose.y = mean(this.wheels)
@@ -359,7 +369,11 @@ export class Suspension {
       : 0
     const omega = airborneLeveling
     pose.pitchRate += (omega * omega * (pitch - pose.pitch) - 2 * omega * pose.pitchRate) * dt
-    if (metrics.trackWidth)
+    if (
+      metrics.trackWidth &&
+      Math.abs(pose.roll) < tumble.level &&
+      Math.abs(pose.rollRate) < tumble.settle
+    )
       pose.rollRate += (omega * omega * (roll - pose.roll) - 2 * omega * pose.rollRate) * dt
   }
   gap(pose: ChassisPose, wheel: WheelState) {
@@ -371,8 +385,105 @@ export class Suspension {
       const gap = this.gap(pose, wheel)
       wheel.offset = clamp(-gap, -travel, travel)
       wheel.compression = clamp((travel - gap) / (2 * travel), 0, 1)
-      wheel.contact = gap - wheel.climb < travel
+      wheel.contact = gap - wheel.climb < travel && this.standing(pose)
     }
+  }
+  standing(pose: ChassisPose) {
+    return !this.metrics.trackWidth || upright(pose.roll, pose.pitch)
+  }
+  private centreOfMass(pose: ChassisPose) {
+    const centre = this.metrics.centerOfMassHeight
+    const sy = Math.sin(pose.yaw),
+      cy = Math.cos(pose.yaw),
+      sp = Math.sin(pose.pitch),
+      cp = Math.cos(pose.pitch),
+      sr = Math.sin(pose.roll),
+      cr = Math.cos(pose.roll)
+    return {
+      x: pose.x + centre * (-cy * sr + sy * sp * cr),
+      y: pose.y + centre * cp * cr,
+      s: pose.s - centre * (sy * sr + cy * sp * cr),
+    }
+  }
+  rollInertia() {
+    const metrics = this.metrics
+    return metrics.mass * ((metrics.trackWidth * 1.25) ** 2 / 12 + metrics.centerOfMassHeight ** 2)
+  }
+  private carry(pose: ChassisPose, dt: number) {
+    const metrics = this.metrics
+    const centre = metrics.centerOfMassHeight
+    const stiffness = (metrics.mass * aero.gravity) / tumble.sink
+    const damping = 2 * tumble.damping * Math.sqrt(stiffness * metrics.mass)
+    const sy = Math.sin(pose.yaw),
+      cy = Math.cos(pose.yaw),
+      sp = Math.sin(pose.pitch),
+      cp = Math.cos(pose.pitch),
+      sr = Math.sin(pose.roll),
+      cr = Math.cos(pose.roll)
+    const rightX = cy * cr + sy * sp * sr,
+      rightY = cp * sr,
+      rightZ = -sy * cr + cy * sp * sr
+    const upX = -cy * sr + sy * sp * cr,
+      upY = cp * cr,
+      upZ = sy * sr + cy * sp * cr
+    const backX = sy * cp,
+      backY = -sp,
+      backZ = cy * cp
+    const carried = { lift: 0, roll: 0, pitch: 0, friction: 0 }
+    this.struck = null
+    this.grazed = null
+    for (const [index, point] of this.hull.entries()) {
+      const back = -point.s
+      const x = pose.x + point.x * rightX + point.y * upX + back * backX
+      const y = pose.y + point.x * rightY + point.y * upY + back * backY
+      const s = pose.s - (point.x * rightZ + point.y * upZ + back * backZ)
+      const ground = this.world.surface(x, s)
+      const depth = ground.height - y
+      const was = this.touching[index] ?? false
+      this.touching[index] = depth > 0
+      if (depth <= 0) continue
+      const above = point.y - centre
+      const sink =
+        pose.verticalSpeed +
+        pose.rollRate * (point.x * cp * cr - above * cp * sr) +
+        pose.pitchRate * (-point.x * sp * sr - above * sp * cr - back * cp)
+      if (!was && -sink > tumble.struck && -sink > (this.struck?.speed ?? 0))
+        this.struck = {
+          point,
+          x: pose.x + point.x * cy + point.s * -sy,
+          s: pose.s + point.x * sy + point.s * cy,
+          speed: -sink,
+          onRoad: ground.onRoad,
+        }
+      const push = Math.max(0, stiffness * depth - damping * sink)
+      if (depth > (this.grazed?.speed ?? 0))
+        this.grazed = {
+          point,
+          x: pose.x + point.x * cy + point.s * -sy,
+          s: pose.s + point.x * sy + point.s * cy,
+          speed: depth,
+          onRoad: ground.onRoad,
+        }
+      const drop = point.x * sr + (point.y - centre) * cr
+      const across = pose.lateralSpeed
+      const slide = Math.hypot(pose.speed, across)
+      const rub = slide > 1e-3 ? (tumble.friction * push * across) / slide : 0
+      carried.lift += push
+      carried.roll += push * rollLever(point.x, point.y, centre, pose.roll) + rub * drop
+      carried.pitch += push * (point.s * cp - (point.y - centre) * sp)
+      carried.friction += tumble.friction * push
+    }
+    const slide = Math.hypot(pose.speed, pose.lateralSpeed)
+    if (carried.friction > 0 && slide > 1e-3) {
+      const slowed = Math.min(slide, (carried.friction / metrics.mass) * dt)
+      pose.speed -= (pose.speed / slide) * slowed
+      pose.lateralSpeed -= (pose.lateralSpeed / slide) * slowed
+    }
+    if (carried.friction > 0)
+      pose.yawRate -=
+        Math.sign(pose.yawRate) *
+        Math.min(Math.abs(pose.yawRate), (carried.friction / metrics.mass) * tumble.spin * dt)
+    return carried
   }
   updateSteering(steering: number) {
     const metrics = this.metrics
@@ -395,9 +506,11 @@ export class Suspension {
     this.sample(pose, dt)
     let verticalForce = -metrics.mass * weight
     let pitchTorque = metrics.mass * forwardAcceleration * metrics.centerOfMassHeight
-    let rollTorque = metrics.trackWidth
-      ? metrics.mass * lateralAcceleration * metrics.centerOfMassHeight
-      : 0
+    const standing = this.standing(pose)
+    let rollTorque =
+      metrics.trackWidth && standing
+        ? metrics.mass * lateralAcceleration * metrics.centerOfMassHeight * Math.cos(pose.roll)
+        : 0
     for (const wheel of this.wheels) {
       const compression = metrics.suspensionTravel - this.gap(pose, wheel)
       const mountSpeed =
@@ -407,7 +520,7 @@ export class Suspension {
         wheel.groundSpeed
       const bumpStop = Math.max(0, compression - 2 * metrics.suspensionTravel) * spring * 4
       wheel.load =
-        compression > 0
+        compression > 0 && standing
           ? clamp(
               spring * compression - damper * mountSpeed + bumpStop,
               0,
@@ -416,24 +529,48 @@ export class Suspension {
           : 0
       verticalForce += wheel.load
       pitchTorque += wheel.load * wheel.localS
-      rollTorque += wheel.load * wheel.localX
+      rollTorque += metrics.trackWidth
+        ? wheel.load * rollLever(wheel.localX, 0, metrics.centerOfMassHeight, pose.roll)
+        : 0
+    }
+    const tumbling = this.hull.length > 0 && !standing
+    if (tumbling) {
+      const carried = this.carry(pose, dt)
+      verticalForce += carried.lift
+      pitchTorque += carried.pitch
+      rollTorque += carried.roll
+    } else {
+      this.touching.fill(false)
+      this.struck = this.grazed = null
     }
     const riderInertia = this.bike ? bikeTune.rider * (0.48 ** 2 + 0.72 ** 2 / 12) : 0
     const pitchInertia = (metrics.mass * (metrics.wheelbase * 1.5) ** 2) / 12 + riderInertia
-    const rollInertia =
-      metrics.mass * ((metrics.trackWidth * 1.25) ** 2 / 12 + metrics.centerOfMassHeight ** 2)
+    const rollInertia = this.rollInertia()
     pose.verticalSpeed += (verticalForce / metrics.mass) * dt
     pose.pitchRate += (pitchTorque / pitchInertia) * dt
     pose.rollRate += metrics.trackWidth ? (rollTorque / rollInertia) * dt : 0
-    if (!this.wheels.some((wheel) => wheel.load > 0)) this.level(pose, dt)
+    if (!this.wheels.some((wheel) => wheel.load > 0) && !this.touching.some(Boolean))
+      this.level(pose, dt)
     pose.y += pose.verticalSpeed * dt
+    const pivot = tumbling ? this.centreOfMass(pose) : null
     pose.pitch = clamp(pose.pitch + pose.pitchRate * dt, -1.1, 1.1)
-    pose.roll = clamp(pose.roll + pose.rollRate * dt, -0.8, 0.8)
+    pose.roll = metrics.trackWidth
+      ? Math.atan2(
+          Math.sin(pose.roll + pose.rollRate * dt),
+          Math.cos(pose.roll + pose.rollRate * dt),
+        )
+      : clamp(pose.roll + pose.rollRate * dt, -0.8, 0.8)
+    if (pivot) {
+      const moved = this.centreOfMass(pose)
+      pose.x -= moved.x - pivot.x
+      pose.y -= moved.y - pivot.y
+      pose.s -= moved.s - pivot.s
+    }
     const eastward = -Math.sin(pose.yaw) * pose.speed + Math.cos(pose.yaw) * pose.lateralSpeed
     const onward = Math.cos(pose.yaw) * pose.speed + Math.sin(pose.yaw) * pose.lateralSpeed
     let penetration = 0
     let seated: WheelState | null = null
-    for (const wheel of this.wheels) {
+    for (const wheel of standing ? this.wheels : []) {
       const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s) : wheel
       wheel.climb = (open.slopeX * eastward + open.slopeS * onward) * dt
       const depth = wheel.climb - metrics.suspensionTravel - this.gap(pose, wheel)

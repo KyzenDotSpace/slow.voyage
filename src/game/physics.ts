@@ -44,6 +44,7 @@ import { HeadingHold, handsOff } from './heading-hold'
 import { NitroTank, nitroForce } from './nitro'
 import { coastDrag, engineProfiles, Gearbox, stickShift } from './powertrain'
 import { roadPoint } from './road'
+import { tripHeight, tumble } from './rollover'
 import { stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
 import { Suspension, type WheelState } from './suspension'
@@ -140,6 +141,7 @@ export class CarPhysics {
   hitNormalS = 0
   hitSpeed = 0
   hitUnder = false
+  hitOver = 0
   fault: Fault = { pull: 0, power: 1, drag: 0 }
   scrape = 0
   scrapeMaterial: ObstacleMaterial = 'rail'
@@ -653,6 +655,7 @@ export class CarPhysics {
       const deepest = obstacles.reduce((a, b) => (b.penetration > a.penetration ? b : a))
       const share = impactShare(this, deepest.normalX, deepest.normalS)
       const springy = deepest.material === 'wire'
+      const sway = this.lateralSpeed
       const approach = resolveBarrierImpulse(
         this,
         obstacles.flatMap((obstacle) => obstacle.contacts),
@@ -664,6 +667,16 @@ export class CarPhysics {
       if (approach > collisionSound.minimumApproach && !springy) {
         this.speed *= share
         this.lateralSpeed *= share
+      }
+      const chassis = this.suspension.metrics
+      if (chassis.trackWidth && this.suspension.standing(this)) {
+        const reach = deepest.top === undefined ? undefined : deepest.top - this.y
+        const lever = Math.max(
+          0,
+          chassis.centerOfMassHeight - tripHeight(reach, this.suspension.roof),
+        )
+        this.rollRate +=
+          (chassis.mass * (this.lateralSpeed - sway) * lever) / this.suspension.rollInertia()
       }
       this.impact = Math.max(this.impact, clamp(approach / 8, 0, 1))
       if (deepest.glances) {
@@ -715,10 +728,42 @@ export class CarPhysics {
       dt,
       this,
       acceleration.forward,
-      acceleration.lateral - (grounded.length ? wind.push : 0),
+      acceleration.sway - (grounded.length ? wind.push : 0),
       handbrake,
     )
     this.forwardLoad = acceleration.forward + this.driveline.surge
+    const grazed = this.suspension.grazed
+    if (grazed) {
+      const side =
+        grazed.point.y > this.suspension.roof * tumble.belt ? 0 : Math.sign(grazed.point.x)
+      this.scrape = Math.hypot(this.speed, this.lateralSpeed)
+      this.scrapeMaterial = grazed.onRoad ? 'masonry' : 'rock'
+      this.scrapeX = grazed.x
+      this.scrapeS = grazed.s
+      this.scrapeNormalX = side * Math.cos(this.yaw)
+      this.scrapeNormalS = side * Math.sin(this.yaw)
+    }
+    const landed = this.suspension.struck
+    if (landed) {
+      const { point } = landed
+      const roofed = point.y > this.suspension.roof * tumble.belt
+      const side = roofed ? 0 : Math.sign(point.x)
+      this.hits++
+      this.hitStrength = clamp(landed.speed / collisionSound.fullApproach, 0, 1)
+      this.hitMaterial = landed.onRoad ? 'masonry' : 'rock'
+      this.hitMass = 0
+      this.hitBroke = false
+      this.impact = Math.max(this.impact, this.hitStrength)
+      this.strike(
+        landed.x,
+        landed.s,
+        side * Math.cos(this.yaw),
+        side * Math.sin(this.yaw),
+        Math.hypot(landed.speed, Math.hypot(this.speed, this.lateralSpeed) * tumble.friction),
+        false,
+        point.y,
+      )
+    }
     const climber = this.suspension.wheels.reduce<WheelState | null>(
       (highest, wheel) => (wheel.contact && wheel.lift > (highest?.lift ?? 0) ? wheel : highest),
       null,
@@ -841,7 +886,16 @@ export class CarPhysics {
     this.hold.reset()
     return true
   }
-  strike(x: number, s: number, normalX: number, normalS: number, speed: number, under = false) {
+  strike(
+    x: number,
+    s: number,
+    normalX: number,
+    normalS: number,
+    speed: number,
+    under = false,
+    over = 0,
+  ) {
+    this.hitOver = over
     this.hitX = x
     this.hitS = s
     this.hitNormalX = normalX

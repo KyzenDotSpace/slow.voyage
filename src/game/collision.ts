@@ -45,6 +45,7 @@ export interface Obstacle {
   normalS: number
   glances: boolean
   mass?: number
+  top?: number
 }
 
 export const footprints: Record<Vehicle, Footprint> = {
@@ -182,6 +183,7 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
           normalX,
           normalS,
           glances: true,
+          top,
         }
     }
     if (deepest) obstacles.push(deepest)
@@ -236,6 +238,7 @@ export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): O
     normalS,
     glances: false,
     mass: trunk.mass,
+    top: trunk.top,
   }
 }
 
