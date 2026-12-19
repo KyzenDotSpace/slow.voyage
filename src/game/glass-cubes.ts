@@ -53,7 +53,7 @@ function between([low, high]: readonly number[], amount: number) {
   return (low ?? 0) + ((high ?? 0) - (low ?? 0)) * amount
 }
 
-export const cubeLook = { tint: '#34493f', roughness: 0.2, sky: 0.5, opacity: 0.85, ior: 2.4 }
+export const cubeLook = { tint: '#5f7069', roughness: 0.12, sky: 0.6, opacity: 0.9, ior: 2.4 }
 
 export function cubeMaterial() {
   return new THREE.MeshPhysicalMaterial({
