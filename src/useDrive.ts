@@ -54,6 +54,7 @@ const initial: DriveState = {
   gear: 'N',
   revs: 0,
   limited: false,
+  stalled: false,
   impact: 0,
   antilock: false,
   traction: false,
@@ -170,6 +171,7 @@ export function useDrive() {
       `${aids.label} mode${aids.stability ? '' : ', traction and stability control off'}${aids.launch ? '. Hold brake and throttle for launch control' : ''}`,
     )
   }
+  const announceStall = () => announce('Engine stalled. Press I to restart', 4000)
   const announceHeadlights = () => {
     const mode = engine.current?.signals.headlights
     if (mode) announce(headlightNames[mode])
@@ -259,6 +261,7 @@ export function useDrive() {
     cycleAssistance,
     cycleDriveMode,
     announceHeadlights,
+    announceStall,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -278,6 +281,7 @@ export function useDrive() {
     cycleAssistance,
     cycleDriveMode,
     announceHeadlights,
+    announceStall,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -353,6 +357,7 @@ export function useDrive() {
         if (action === 'autoMode') handlers.current.cycleAssistance()
         if (action === 'driveMode') handlers.current.cycleDriveMode()
         if (action === 'headlights') handlers.current.announceHeadlights()
+        if (action === 'stalled') handlers.current.announceStall()
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()

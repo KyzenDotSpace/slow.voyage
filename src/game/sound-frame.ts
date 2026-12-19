@@ -71,6 +71,7 @@ export class SoundFrame {
     v[at.cutting] = box.cutting ? 1 : 0
     v[at.shiftCut] = box.shiftCut
     v[at.shifts] = box.shifts
+    v[at.starts] = box.starts
     v[at.clunk] = box.manual ? 1 : shiftClunk.automatic
     v[at.pops] = this.pops
     v[at.popLevel] = this.popLevel * mixLevels.pops
