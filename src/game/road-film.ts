@@ -1,11 +1,11 @@
 import { puddleLevel } from './road-condition'
-import { airTemperature, snowPack } from './snow'
+import { airTemperature, snowLies } from './snow'
 import type { Settings } from './world'
 
 type Climate = Pick<Settings, 'season' | 'weather' | 'landscape' | 'daylight'>
 
 function rainLevel(settings: Climate) {
-  return snowPack(settings) >= 0.35 ? 2 : puddleLevel(settings.weather)
+  return snowLies(settings) ? 2 : puddleLevel(settings.weather)
 }
 
 export const filmLayout = { damp: 0.1 }

@@ -117,6 +117,8 @@ describe('dirt', () => {
       const ground = surveyGround(stillConditions(), wheels, 15, 0, grass, damp, {
         weather: 'clear',
         season,
+        landscape,
+        daylight: 'day',
       })
       return drive(cleanDirt(), ground, 40)
     }
@@ -130,8 +132,10 @@ describe('dirt', () => {
     }
     expect(landscapeProfiles.jungle.damp).toBeGreaterThan(landscapeProfiles.highlands.damp)
     expect(landscapeProfiles.highlands.damp).toBeGreaterThan(landscapeProfiles.canyon.damp)
-    const snowy = offRoad('jungle', 'winter')
+    const snowy = offRoad('highlands', 'winter')
     expect(snowy.mud + snowy.crust).toBe(0)
+    const warmWinter = offRoad('jungle', 'winter')
+    expect(warmWinter.mud + warmWinter.crust).toBeGreaterThan(0.3)
   })
 
   it('follows the ground: sand and bare earth are dusty, lush grass is not', () => {
@@ -312,8 +316,8 @@ describe('dirt', () => {
 
   it('keeps the pale salt film of winter roads and does not rinse it in snowfall', () => {
     const summer = drive(cleanDirt(), highway, 300)
-    const winter = drive(cleanDirt(), highway, 300, { season: 'winter' })
-    const snowfall = drive(cleanDirt(), highway, 300, { season: 'winter', weather: 'storm' })
+    const winter = drive(cleanDirt(), highway, 300, { snow: true })
+    const snowfall = drive(cleanDirt(), highway, 300, { snow: true, weather: 'storm' })
     expect(winter.dust).toBeGreaterThan(summer.dust * 5)
     expect(snowfall.dust).toBeGreaterThan(winter.dust)
     expect(snowfall.wet).toBe(0)
@@ -334,6 +338,8 @@ describe('dirt', () => {
     const seen = surveyGround(stillConditions(), wheels, -12, 0, 14000, 0.5, {
       weather: 'rain',
       season: 'summer',
+      landscape: 'forest',
+      daylight: 'day',
     })
     expect(seen.speed).toBe(12)
     expect(seen.tarmac).toBe(0.25)
@@ -353,6 +359,8 @@ describe('dirt', () => {
       {
         weather: 'clear',
         season: 'winter',
+        landscape: 'alpine',
+        daylight: 'day',
       },
     )
     expect(airborne.tarmac + airborne.offroad).toBe(0)
@@ -374,7 +382,7 @@ describe('dirt', () => {
         puddle: (round % 6) / 5,
         wading: round % 11 === 0 ? 0.4 : 0,
         weather: weathers[round % weathers.length] ?? 'clear',
-        season: round % 9 < 3 ? 'winter' : 'summer',
+        snow: round % 9 < 3,
       })
     for (const level of Object.values(state)) {
       expect(level).toBeGreaterThanOrEqual(0)
@@ -435,7 +443,7 @@ describe('the dirt model never holds an invalid number', () => {
           wading: 0,
           damp: 0,
           weather: 'clear' as const,
-          season: 'summer' as const,
+          snow: false,
           [field]: bad,
         }
         for (let step = 0; step < 120; step++) stepDirt(state, conditions, 1 / 60)
@@ -461,7 +469,7 @@ describe('the dirt model never holds an invalid number', () => {
       wading: 0,
       damp: 0,
       weather: 'clear' as const,
-      season: 'summer' as const,
+      snow: false,
     }
     stepDirt(state, conditions, Number.NaN)
     for (const layer of dirtLayers) expect(Number.isFinite(state[layer])).toBe(true)

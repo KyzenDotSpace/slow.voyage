@@ -1,4 +1,5 @@
 import { type Landscape, landscapeProfiles } from './landscapes'
+import { snowLies } from './snow'
 import type { WheelState } from './suspension'
 import type { Settings, Vehicle } from './world'
 
@@ -108,7 +109,7 @@ export interface DirtConditions {
   wading: number
   damp: number
   weather: Settings['weather']
-  season: Settings['season']
+  snow: boolean
 }
 
 export function stillConditions(): DirtConditions {
@@ -122,7 +123,7 @@ export function stillConditions(): DirtConditions {
     wading: 0,
     damp: 0,
     weather: 'clear',
-    season: 'summer',
+    snow: false,
   }
 }
 
@@ -135,9 +136,9 @@ export function surveyGround(
   wading: number,
   grass: number,
   damp: number,
-  settings: Pick<Settings, 'weather' | 'season'>,
+  settings: Pick<Settings, 'weather' | 'season' | 'landscape' | 'daylight'>,
 ) {
-  const snowy = settings.season === 'winter'
+  const snowy = snowLies(settings)
   let tarmac = 0
   let offroad = 0
   let slip = 0
@@ -165,7 +166,7 @@ export function surveyGround(
   out.wading = Math.max(0, wading)
   out.damp = snowy ? 0 : clamp01(damp)
   out.weather = settings.weather
-  out.season = settings.season
+  out.snow = snowy
   return out
 }
 
@@ -182,7 +183,7 @@ export function stepDirt(state: DirtState, conditions: DirtConditions, dt: numbe
   if (!(dt > 0) || !Number.isFinite(dt)) return steadyDirt(state)
   const { film, salt, loose, roost, soak, rinse, cure, shed, wade, tyres } = dirtRates
   const speed = Math.abs(finite(conditions.speed))
-  const winter = conditions.season === 'winter'
+  const winter = conditions.snow
   const falling =
     conditions.weather === 'storm' ? 'storm' : conditions.weather === 'rain' ? 'rain' : null
   const rain = winter ? null : falling

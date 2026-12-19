@@ -4,7 +4,7 @@ import { type Landscape, landscapeProfiles } from './landscapes'
 import type { RoadWear } from './road-condition'
 import { type GrindKind, grindKinds } from './road-sound'
 import { vehicleMetrics } from './vehicles'
-import { type CameraMode, clamp, type Season, type Vehicle, type Weather } from './world'
+import { type CameraMode, clamp, type Vehicle, type Weather } from './world'
 
 export const mixLevels = {
   master: 1.6,
@@ -758,9 +758,8 @@ export function rainLevel(weather: Weather) {
   return weather === 'storm' ? 1 : weather === 'rain' ? 0.6 : 0
 }
 
-export function looseGround(landscape: Landscape, season: Season, grassy: boolean) {
-  if (season === 'winter' && landscapeProfiles[landscape].sound.snowUnderfoot)
-    return { gravel: 0.2, grass: 0.8 }
+export function looseGround(landscape: Landscape, snowy: boolean, grassy: boolean) {
+  if (snowy && landscapeProfiles[landscape].sound.snowUnderfoot) return { gravel: 0.2, grass: 0.8 }
   return grassy ? { gravel: 0.3, grass: 0.7 } : { gravel: 1, grass: 0 }
 }
 

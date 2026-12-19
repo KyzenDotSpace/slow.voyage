@@ -4,6 +4,7 @@ import { fitCar } from './engines'
 import { landscapeProfiles } from './landscapes'
 import type { CarPhysics, Input } from './physics'
 import { asphaltLook } from './road-surface'
+import { snowLies } from './snow'
 import {
   brakeSquealLevel,
   freshTyreSignals,
@@ -121,16 +122,16 @@ export class SoundFrame {
     v[at.heft] = vehicleWeight[vehicle]
 
     tyreSignals(wheels, tyres)
-    const winter = settings.season === 'winter'
+    const snowy = snowLies(settings)
     const open = 1 - car.shelter
-    const film = wetLevel(car.world.film.wetness, tyres.puddle, settings.weather) * open
+    const film = snowy ? 0 : wetLevel(car.world.film.wetness, tyres.puddle, settings.weather) * open
     const dry = 1 - 0.8 * film
     const tarmac = tyres.tarmac
     v[at.roll] = roadLevel(speed, false) * tarmac * mixLevels.road
     v[at.wet] = film * tarmac * mixLevels.road * 1.3
     const ground = looseGround(
       settings.landscape,
-      settings.season,
+      snowy,
       landscapeProfiles[settings.landscape].grass >= 5000,
     )
     const sandy = tyres.sand > tyres.loose * 0.5
@@ -202,7 +203,7 @@ export class SoundFrame {
     const level = mixLevels.ambience
     v[at.breeze] = ambience.breeze * mixLevels.breeze
     v[at.leaves] = ambience.leaves * level * 0.12
-    const rain = winter ? 0 : rainLevel(settings.weather) * mixLevels.rain
+    const rain = snowy ? 0 : rainLevel(settings.weather) * mixLevels.rain
     v[at.rain] = rain * rainHeard(car.world, car.s)
     v[at.drops] = rain * open
     v[at.birds] = ambience.birds * level

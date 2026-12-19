@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { landscapeProfiles } from './landscapes'
 import type { Air } from './scenes/scene'
-import { snowPack } from './snow'
+import { snowLies } from './snow'
 import type { Daylight, Settings, Weather } from './world'
 
 export const sunOffset = { x: -90, z: -80 }
@@ -317,7 +317,7 @@ export function atmosphereProfile(
 ): AtmosphereProfile {
   const air = settings.landscape ? landscapeProfiles[settings.landscape].air : undefined
   const season =
-    settings.landscape && snowPack({ ...settings, landscape: settings.landscape }) < 0.35
+    settings.landscape && !snowLies({ ...settings, landscape: settings.landscape })
       ? 'summer'
       : settings.season
   if (settings.daylight !== 'cycle')
