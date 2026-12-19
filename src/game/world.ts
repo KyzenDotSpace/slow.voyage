@@ -105,6 +105,7 @@ export interface Settings {
   quality: 'ultra' | 'high' | 'low'
   units: 'km' | 'mi'
   tachometer: boolean
+  callouts: boolean
   grip: number
   power: number
   seed: number
@@ -155,6 +156,7 @@ export const defaults: Settings = {
   quality: 'ultra',
   units: 'km',
   tachometer: true,
+  callouts: true,
   grip: 1,
   power: 1,
   seed: 42,
