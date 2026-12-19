@@ -290,7 +290,7 @@ describe('manual gearbox', () => {
     expect(car.telemetry().gear).toBe('1')
   })
 
-  test('the limiter cuts the engine in bursts while the pedal stays down', () => {
+  test('the limiter cuts the engine in steady bursts while the pedal stays down', () => {
     const car = flat()
     run(car, 14, stick(1))
     let cut = 0
@@ -304,7 +304,8 @@ describe('manual gearbox', () => {
     }
     expect(cut).toBeGreaterThan(30)
     expect(cut).toBeLessThan(90)
-    expect(flips).toBeGreaterThan(15)
+    expect(flips / 2).toBeGreaterThanOrEqual(4)
+    expect(flips / 2).toBeLessThanOrEqual(8)
     run(car, 1, stick(0))
     expect(car.gearbox.cutting).toBe(false)
   })

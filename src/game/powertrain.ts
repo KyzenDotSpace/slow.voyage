@@ -131,6 +131,8 @@ export function engineProfileFor(settings: Pick<Settings, 'vehicle' | 'supercarM
     : engineProfiles[settings.vehicle]
 }
 
+export const revLimiter = { band: 0.07, fall: 0.7, rise: 1, launch: 2 }
+
 export const stickShift = {
   curve: [
     [0, 0.3],
@@ -144,8 +146,6 @@ export const stickShift = {
   ],
   launch: 0.55,
   limiter: 0.985,
-  bounce: 13,
-  dip: 0.045,
   overRev: 1.03,
   reverseBelow: 3,
   coastingReverse: 7,
@@ -477,21 +477,24 @@ export class Gearbox {
       ? profile.idle + (profile.redline - profile.idle) * profile.launch * drive
       : 0
     const engaged = this.engagedRpm(speed)
-    this.limited = manual && drive > 0.2 && engaged >= profile.redline * stickShift.limiter
-    const ceiling = this.limited
-      ? profile.redline *
-        (1 - stickShift.dip * (Math.sin(this.clock * stickShift.bounce * Math.PI * 2) > 0 ? 1 : 0))
-      : profile.redline
+    this.limited =
+      manual &&
+      drive > 0.2 &&
+      (engaged >= profile.redline * stickShift.limiter || this.onLimiter(profile.redline, 1))
     const { sag, wobble, judder } = stickShift.lug
     const bogged = manual && this.lug > 0 && drive > 0.1
     const floor = bogged
       ? profile.idle *
         (1 - sag * this.lug + wobble * this.lug * Math.sin(this.clock * judder * Math.PI * 2))
       : profile.idle
-    const target = Math.min(ceiling, Math.max(floor, engaged, clutch))
+    const wanted = Math.max(floor, engaged, clutch)
+    const target = Math.min(profile.redline, wanted)
     const rate = this.shifting > 0 ? profile.revRate * 0.7 : profile.revRate
-    this.rpm = bogged ? target : damp(this.rpm, target, this.limited ? 60 : rate, dt)
-    this.cutting = this.limited && target < profile.redline
+    if (this.limited) this.bounce(profile.redline, wanted, 1, dt)
+    else {
+      this.cutting = false
+      this.rpm = bogged ? target : damp(this.rpm, target, rate, dt)
+    }
     const cut = this.cutting ? 0.25 : 1
     const shifted =
       manual || this.gap <= 0 ? 0 : this.shiftCut > 0 ? 0 : drive * Math.min(1, this.torque)
@@ -511,14 +514,14 @@ export class Gearbox {
     const top = profile.idle + (profile.redline - profile.idle) * share
     const target =
       profile.idle + (top * stickShift.free.reach - profile.idle) * clamp(throttle, 0, 1)
-    this.limited = throttle > 0.2 && this.rpm >= top * stickShift.limiter
-    const ceiling = this.limited
-      ? top *
-        (1 -
-          2 * stickShift.dip * (Math.sin(this.clock * stickShift.bounce * Math.PI * 2) > 0 ? 1 : 0))
-      : top
-    this.rpm = Math.min(ceiling, damp(this.rpm, target, profile.revRate, dt))
-    this.cutting = this.limited
+    this.limited =
+      throttle > 0.2 &&
+      (this.rpm >= top * stickShift.limiter || this.onLimiter(top, revLimiter.launch))
+    if (this.limited) this.bounce(top, target, revLimiter.launch, dt)
+    else {
+      this.cutting = false
+      this.rpm = Math.min(top, damp(this.rpm, target, profile.revRate, dt))
+    }
     this.load = damp(this.load, throttle * (this.cutting ? 0.25 : 1), 60, dt)
   }
   label(speed: number) {
@@ -533,21 +536,34 @@ export class Gearbox {
     const { climb, sink, settle, reach, load } = stickShift.free
     this.lug = 0
     this.shifting = 0
-    this.limited = drive > 0.2 && this.rpm >= profile.redline * stickShift.limiter
-    const ceiling = this.limited
-      ? profile.redline *
-        (1 - stickShift.dip * (Math.sin(this.clock * stickShift.bounce * Math.PI * 2) > 0 ? 1 : 0))
-      : profile.redline
-    const target = Math.min(
-      ceiling,
-      profile.idle + (profile.redline * reach - profile.idle) * drive,
-    )
-    const span = (profile.redline - profile.idle) * profile.revRate
-    const eased = damp(this.rpm, target, profile.revRate * settle, dt) - this.rpm
-    this.rpm += clamp(eased, (-span / sink) * dt, (span / climb) * dt)
-    this.cutting = this.limited && target < profile.redline
+    const wanted = profile.idle + (profile.redline * reach - profile.idle) * drive
+    this.limited =
+      drive > 0.2 &&
+      (this.rpm >= profile.redline * stickShift.limiter || this.onLimiter(profile.redline, 1))
+    if (this.limited) this.bounce(profile.redline, wanted, 1, dt)
+    else {
+      this.cutting = false
+      const target = Math.min(profile.redline, wanted)
+      const span = (profile.redline - profile.idle) * profile.revRate
+      const eased = damp(this.rpm, target, profile.revRate * settle, dt) - this.rpm
+      this.rpm += clamp(eased, (-span / sink) * dt, (span / climb) * dt)
+    }
+    const target = Math.min(profile.redline, wanted)
     const effort = this.cutting ? 0.25 : target > this.rpm + 150 ? 1 : load
     this.load = damp(this.load, drive * effort, this.limited ? 60 : 12, dt)
+  }
+  private onLimiter(top: number, depth: number) {
+    return this.limited && this.rpm >= top * (1 - revLimiter.band * depth) - 1
+  }
+  private bounce(top: number, wanted: number, depth: number, dt: number) {
+    const low = top * (1 - revLimiter.band * depth)
+    if (this.cutting) {
+      this.rpm = Math.max(low, this.rpm - top * revLimiter.fall * depth * dt)
+      if (this.rpm <= low) this.cutting = false
+    } else {
+      this.rpm = Math.min(top, Math.max(low, wanted), this.rpm + top * revLimiter.rise * depth * dt)
+      if (this.rpm >= top) this.cutting = true
+    }
   }
   private engage(speed: number, throttle: number) {
     const profile = this.profile
