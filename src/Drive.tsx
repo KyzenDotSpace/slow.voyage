@@ -25,7 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { Gauge, MouseBar, PlaceCard, Trip } from './components/Dashboard'
+import { Gauge, MouseBar, PlaceCard, TotalDistance, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
 import { HudCards } from './components/HudCards'
@@ -314,6 +314,7 @@ export function Drive() {
           />
           <aside className="minimap" aria-label="Map of the road around you">
             <canvas ref={minimap} />
+            <TotalDistance store={lifetime} units={settings.units} />
           </aside>
           <section className="telemetry" aria-label="Driving dashboard">
             <Gauge
@@ -400,7 +401,7 @@ export function Drive() {
             <span className="eyebrow">TAKE YOUR TIME</span>
             <h2 id="pause-title">The road can wait.</h2>
             <p>A quiet moment. We’ll be right here.</p>
-            <Trip store={telemetry} units={settings.units} lifetime={lifetime} />
+            <Trip store={lifetime} units={settings.units} />
             <button type="button" className="primary-button" onClick={pause}>
               <Play size={16} /> Keep wandering
             </button>

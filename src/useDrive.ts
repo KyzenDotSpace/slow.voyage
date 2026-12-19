@@ -8,7 +8,7 @@ import { savingData } from './game/garage-prefetch'
 import type { GarageJob } from './game/garage-session'
 import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
-import { Odometer } from './game/odometer'
+import { LifetimeStore, Odometer } from './game/odometer'
 import { cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
@@ -89,7 +89,7 @@ export function useDrive() {
   const [panel, setPanel] = useState(false)
   const [help, setHelp] = useState(false)
   const [tab, setTab] = useState<SettingsTab>('journey')
-  const [lifetime, setLifetime] = useState(0)
+  const [lifetime] = useState(() => new LifetimeStore())
   const [offline, setOffline] = useState(false)
   const [online, setOnline] = useState(true)
   const [error, setError] = useState('')
@@ -280,7 +280,7 @@ export function useDrive() {
     let shown = ''
     setReady(false)
     const odometer = new Odometer(storage())
-    setLifetime(odometer.shown)
+    lifetime.set(odometer.shown)
     const keepOdometer = () => odometer.keep()
     window.addEventListener('pagehide', keepOdometer)
     document.addEventListener('visibilitychange', keepOdometer)
@@ -308,7 +308,7 @@ export function useDrive() {
           shown = steady
           setState(state)
         }
-        if (instance.started && odometer.record(state.distance)) setLifetime(odometer.shown)
+        if (instance.started && odometer.record(state.distance)) lifetime.set(odometer.shown)
         if (instance.started) setStarted(true)
       }
       instance.onAction = (action) => {
@@ -351,7 +351,7 @@ export function useDrive() {
       window.removeEventListener('offline', connection)
       hudCards.clear()
     }
-  }, [telemetry.set])
+  }, [telemetry.set, lifetime.set])
   useEffect(() => {
     if (!ready) return
     let filling: ReturnType<typeof setTimeout> | undefined

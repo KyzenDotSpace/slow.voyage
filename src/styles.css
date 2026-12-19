@@ -478,6 +478,26 @@ svg {
   width: var(--map);
   height: var(--map);
 }
+.odometer {
+  margin: calc(var(--map) * 0.05) 0 0;
+  width: var(--map);
+  text-align: center;
+  font-family: "Manrope", sans-serif;
+  font-size: clamp(11px, calc(var(--map) * 0.072), 32px);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--hud-ink);
+  text-shadow: var(--hud-shadow);
+  opacity: 0.86;
+}
+.odometer small {
+  font-size: 0.78em;
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+}
 .telemetry {
   position: absolute;
   right: max(34px, env(safe-area-inset-right));
@@ -863,7 +883,6 @@ button.hud-card:active {
 }
 .trip {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   margin: 26px 0 4px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -881,9 +900,6 @@ button.hud-card:active {
 }
 .trip > span {
   padding: 16px 0 14px;
-}
-.trip > span + span {
-  border-left: 1px solid var(--line);
 }
 .trip b {
   display: block;
