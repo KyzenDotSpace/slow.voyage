@@ -59,10 +59,30 @@ describe('turn signals', () => {
     expect(signals.side).toBe(0)
     run(signals, 1.2, 0, 1.5)
     expect(signals.side).toBe(1)
+    run(signals, autoSignal.rebound + 1, 0, 0)
     run(signals, 2, 0, -1.5)
     expect(signals.side).toBe(-1)
     run(signals, autoSignal.linger + autoSignal.smoothing, 0, 0)
     expect(signals.side).toBe(0)
+  })
+
+  it('does not flash the other side while settling after a lane change', () => {
+    const signals = new Signals()
+    const shown: number[] = []
+    const watch = (seconds: number, sideways: number) => {
+      for (let time = 0; time < seconds; time += step) {
+        run(signals, step, 0, sideways)
+        shown.push(signals.side)
+      }
+    }
+    watch(2.2, 1.6)
+    watch(1.2, -1.6)
+    watch(1, 0)
+    expect(shown).toContain(1)
+    expect(shown).not.toContain(-1)
+    watch(4, 0)
+    watch(2.2, -1.6)
+    expect(signals.side).toBe(-1)
   })
 
   it('stays dark through bends of any radius, a slow wander and while drifting', () => {
