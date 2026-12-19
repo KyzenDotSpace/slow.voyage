@@ -64,6 +64,7 @@ export interface WheelState {
   skidding: boolean
   spinning: boolean
   spin: number
+  grip?: number
 }
 
 export class Suspension {

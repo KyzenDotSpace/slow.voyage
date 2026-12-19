@@ -477,6 +477,13 @@ export class DriveAudio {
     )
   }
 
+  get bus() {
+    const rig = this.rig
+    return rig
+      ? { context: rig.context, output: rig.outside, echo: rig.echo, noise: rig.noise }
+      : null
+  }
+
   brushed(hard: boolean) {
     const { rig } = this
     if (!rig) return

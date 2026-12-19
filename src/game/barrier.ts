@@ -8,6 +8,32 @@ export interface BarrierContact {
   normalS: number
 }
 
+export function leadingContact(
+  contacts: BarrierContact[],
+  yaw: number,
+  normalX: number,
+  normalS: number,
+  band = 0.15,
+) {
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw)
+  const towardX = normalX * cos + normalS * sin
+  const towardS = -normalX * sin + normalS * cos
+  const reach = (contact: BarrierContact) => contact.localX * towardX + contact.localS * towardS
+  let most = Number.NEGATIVE_INFINITY
+  for (const contact of contacts) most = Math.max(most, reach(contact))
+  let localX = 0
+  let localS = 0
+  let count = 0
+  for (const contact of contacts) {
+    if (reach(contact) < most - band) continue
+    localX += contact.localX
+    localS += contact.localS
+    count++
+  }
+  return count ? { localX: localX / count, localS: localS / count } : { localX: 0, localS: 0 }
+}
+
 export const barrierResponse = { restitution: 0.15, bounceLimit: 1.5, friction: 0.3 }
 
 export function resolveBarrierImpulse(

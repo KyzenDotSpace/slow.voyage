@@ -1,0 +1,268 @@
+import { describe, expect, test } from 'bun:test'
+import {
+  CarDamage,
+  type Chassis,
+  corners,
+  damageLayout,
+  edgePoint,
+  type Impact,
+  lampState,
+  onRim,
+  severityOf,
+  tyreFlat,
+} from './damage'
+
+const chassis: Chassis = {
+  footprint: { front: 2.1, rear: 2, halfWidth: 0.85 },
+  wheelbase: 2.7,
+  track: 1.55,
+  engineRear: false,
+  wheels: 4,
+}
+
+function fresh() {
+  const damage = new CarDamage()
+  damage.configure(chassis)
+  return damage
+}
+
+const headOn = (speed: number, material: Impact['material'] = 'tree'): Impact => ({
+  x: 0,
+  s: chassis.footprint.front,
+  normalX: 0,
+  normalS: 1,
+  speed,
+  material,
+})
+
+const frontRight = (speed: number): Impact => ({
+  x: 0.8,
+  s: 1.45,
+  normalX: 1,
+  normalS: 0.3,
+  speed,
+  material: 'rail',
+})
+
+function drive(damage: CarDamage, seconds: number, speed: number) {
+  for (let t = 0; t < seconds; t += 1 / 60) damage.step(1 / 60, speed)
+}
+
+describe('impact energy', () => {
+  test('low speed nudges from traffic, rails and trees leave the car untouched', () => {
+    for (const material of ['car', 'rail', 'tree', 'rock'] as const) {
+      const damage = fresh()
+      for (const speed of [0.5, 1.5, 2.5, damageLayout.threshold]) {
+        expect(damage.strike({ ...headOn(speed, material) })).toBe(0)
+      }
+      expect(damage.damaged).toBe(false)
+      expect(damage.drain()).toEqual([])
+    }
+  })
+
+  test('severity grows with approach speed and with how hard the obstacle is', () => {
+    expect(severityOf(8, 'tree')).toBeGreaterThan(severityOf(6, 'tree'))
+    expect(severityOf(10, 'tree')).toBeGreaterThan(severityOf(10, 'rail'))
+    expect(severityOf(10, 'rail')).toBeGreaterThan(severityOf(10, 'fence'))
+    expect(severityOf(10, 'bale')).toBeLessThan(0.2)
+    expect(severityOf(10, 'water')).toBe(0)
+    expect(severityOf(200, 'masonry')).toBe(damageLayout.most)
+  })
+
+  test('a contact reported at the car centre is moved out to the bodywork along the normal', () => {
+    const footprint = chassis.footprint
+    expect(edgePoint({ ...headOn(10), s: 0 }, footprint)).toEqual({ x: 0, s: footprint.front })
+    const side = edgePoint({ ...headOn(10), s: 0.3, normalX: -1, normalS: 0 }, footprint)
+    expect(side).toEqual({ x: -footprint.halfWidth, s: 0.3 })
+    const corner = edgePoint({ ...headOn(10), s: 0, normalX: 1, normalS: 1 }, footprint)
+    expect(corner.x).toBeCloseTo(footprint.halfWidth, 6)
+    expect(corner.s).toBeCloseTo(footprint.halfWidth, 6)
+  })
+})
+
+describe('body and lamps', () => {
+  test('dents sit at the hit point, push inward and deepen with impact speed', () => {
+    const gentle = fresh()
+    const hard = fresh()
+    gentle.strike(headOn(6))
+    hard.strike(headOn(22))
+    const soft = gentle.dents[0]
+    const deep = hard.dents[0]
+    expect(soft && deep).toBeTruthy()
+    if (!soft || !deep) return
+    expect(soft.z).toBeCloseTo(-chassis.footprint.front, 6)
+    expect(soft.pushZ).toBeGreaterThan(0.99)
+    expect(deep.depth).toBeGreaterThan(soft.depth * 2)
+    expect(deep.radius).toBeGreaterThan(soft.radius)
+    expect(deep.depth).toBeLessThanOrEqual(damageLayout.dentDepth[2])
+  })
+
+  test('repeat hits in one place deepen a dent instead of stacking new ones', () => {
+    const damage = fresh()
+    damage.strike(headOn(10))
+    const first = damage.dents[0]?.depth ?? 0
+    damage.strike(headOn(10))
+    expect(damage.dents).toHaveLength(1)
+    expect(damage.dents[0]?.depth ?? 0).toBeGreaterThan(first)
+    for (let hit = 0; hit < 40; hit++)
+      damage.strike({ ...headOn(14), x: -0.8 + (hit % 9) * 0.2, s: hit % 2 ? 2.1 : -2 })
+    expect(damage.dents.length).toBeLessThanOrEqual(damageLayout.dents)
+    expect(damage.scuffs.length).toBeLessThanOrEqual(damageLayout.scuffs)
+  })
+
+  test('a head-on crash breaks both headlamps, cracks the windscreen and damages the engine', () => {
+    const damage = fresh()
+    damage.strike(headOn(20))
+    expect(lampState(damage.lamps.headLeft)).toBe('broken')
+    expect(lampState(damage.lamps.headRight)).toBe('broken')
+    expect(damage.lamps.tailLeft).toBe(1)
+    expect(damage.screen.amount).toBeGreaterThan(0)
+    expect(damage.engine).toBeLessThan(0.75)
+    expect(damage.smoke()).toBeGreaterThan(0)
+    expect(damage.fault().power).toBeLessThan(0.9)
+    expect(damage.hazards).toBe(true)
+    const titles = damage.drain().map((notice) => notice.title)
+    expect(titles).toContain('Left headlamp smashed')
+    expect(titles).toContain('Windscreen cracked')
+    expect(titles).toContain('Engine damaged')
+  })
+
+  test('a light tap on the rear corner only cracks the nearby tail lamp', () => {
+    const damage = fresh()
+    damage.strike({ x: -0.6, s: -2, normalX: -0.3, normalS: -1, speed: 6.5, material: 'pole' })
+    expect(lampState(damage.lamps.tailLeft)).toBe('cracked')
+    expect(damage.lamps.tailRight).toBe(1)
+    expect(damage.lamps.headLeft).toBe(1)
+    expect(damage.hazards).toBe(false)
+    expect(damage.engine).toBe(1)
+  })
+
+  test('scraping along a rail scuffs paint without denting or raising toasts', () => {
+    const damage = fresh()
+    for (let frame = 0; frame < 60; frame++) damage.scrape(0.85, 0.2, 1, 0, 18, 1 / 60)
+    expect(damage.scuffs.length).toBeGreaterThan(0)
+    expect(damage.scuffs[0]?.strength ?? 0).toBeGreaterThan(0.2)
+    expect(damage.dents).toHaveLength(0)
+    expect(damage.drain()).toEqual([])
+    damage.scrape(0.85, 0.2, 1, 0, 1, 1 / 60)
+    expect(damage.scuffs).toHaveLength(1)
+  })
+})
+
+describe('wheels and tyres', () => {
+  test('a kerbed front right wheel bends, leaks and then goes flat', () => {
+    const damage = fresh()
+    damage.strike(frontRight(14))
+    const tyre = damage.tyres.frontRight
+    expect(Math.abs(tyre.bend)).toBeGreaterThan(damageLayout.bendFelt)
+    expect(tyre.leak).toBeGreaterThan(0)
+    expect(damage.tyres.rearLeft.leak).toBe(0)
+    const told = damage.drain().map((notice) => notice.title)
+    expect(told).toContain('Front right losing pressure')
+    expect(told).toContain('Front right wheel bent')
+    drive(damage, 2, 15)
+    expect(tyre.pressure).toBeLessThan(1)
+    expect(tyreFlat(tyre)).toBe(false)
+    drive(damage, 40, 15)
+    expect(tyreFlat(tyre)).toBe(true)
+    expect(damage.drain().map((notice) => notice.title)).toContain('Front right tyre flat')
+  })
+
+  test('a damaged front right corner pulls the car right and costs that wheel grip', () => {
+    const damage = fresh()
+    damage.strike(frontRight(14))
+    const bent = damage.fault()
+    expect(bent.pull).toBeLessThan(-0.005)
+    expect(bent.grip.frontRight).toBeLessThan(bent.grip.frontLeft)
+    drive(damage, 60, 15)
+    const flat = damage.fault()
+    expect(flat.pull).toBeLessThan(bent.pull)
+    expect(flat.grip.frontRight).toBeLessThan(0.5)
+    expect(flat.drag).toBeGreaterThan(bent.drag)
+    const mirrored = fresh()
+    mirrored.strike({ ...frontRight(14), x: -0.8, normalX: -1 })
+    expect(mirrored.fault().pull).toBeCloseTo(-bent.pull, 6)
+  })
+
+  test('a violent wheel strike bursts the tyre, which shreds down to the rim as you keep driving', () => {
+    const damage = fresh()
+    damage.strike({ x: 0.9, s: -1.3, normalX: 1, normalS: 0, speed: 30, material: 'rock' })
+    const tyre = damage.tyres.rearRight
+    expect(tyre.burst).toBe(true)
+    expect(tyreFlat(tyre)).toBe(true)
+    expect(damage.drain().map((notice) => notice.title)).toContain('Rear right tyre burst')
+    expect(onRim(tyre)).toBe(false)
+    drive(damage, 3, 15)
+    expect(onRim(tyre)).toBe(true)
+    expect(damage.fault().grip.rearRight).toBeLessThan(0.3)
+    expect(damage.drain().map((notice) => notice.title)).toContain('Rear right running on the rim')
+  })
+
+  test('two flat tyres are summarised in one toast', () => {
+    const damage = fresh()
+    damage.strike({ x: 0.9, s: 1.3, normalX: 1, normalS: 0, speed: 30, material: 'masonry' })
+    damage.strike({ x: 0.9, s: -1.3, normalX: 1, normalS: 0, speed: 30, material: 'masonry' })
+    damage.drain()
+    drive(damage, 0.1, 5)
+    const notices = damage.drain()
+    expect(notices.map((notice) => notice.title)).toContain('2 tyres burst')
+    const summary = notices.find((notice) => notice.title === '2 tyres burst')
+    expect(summary?.card).toBe('wheels')
+    expect(summary?.tone).toBe('danger')
+    expect(summary?.wheels).toEqual(['fr', 'rr'])
+  })
+
+  test('rocks under a wheel can puncture a tyre without denting the body', () => {
+    const damage = fresh()
+    damage.strike({
+      x: -0.77,
+      s: 1.35,
+      normalX: 0,
+      normalS: 0,
+      speed: 12,
+      material: 'rock',
+      under: true,
+    })
+    expect(damage.tyres.frontLeft.leak).toBeGreaterThan(0)
+    expect(damage.dents).toHaveLength(0)
+    expect(damage.lamps.headLeft).toBe(1)
+  })
+
+  test('motorcycles only have a front and rear tyre to damage', () => {
+    const damage = new CarDamage()
+    damage.configure({ ...chassis, wheels: 2, footprint: { front: 1, rear: 1.1, halfWidth: 0.38 } })
+    damage.strike({ x: 0.3, s: 0.7, normalX: 1, normalS: 0.5, speed: 30, material: 'rail' })
+    expect(damage.tyres.frontRight.pressure).toBe(1)
+    expect(damage.tyres.frontRight.bend).toBe(0)
+    expect(damage.tyres.frontLeft.bend).toBeGreaterThan(0)
+  })
+})
+
+describe('repair', () => {
+  test('repair restores every system and the car drives like new', () => {
+    const damage = fresh()
+    damage.strike(headOn(25))
+    damage.strike(frontRight(30))
+    drive(damage, 5, 20)
+    expect(damage.damaged).toBe(true)
+    const body = damage.bodyVersion
+    expect(damage.repair()).toBe(true)
+    expect(damage.damaged).toBe(false)
+    expect(damage.bodyVersion).toBeGreaterThan(body)
+    const fault = damage.fault()
+    expect(fault.pull).toBe(0)
+    expect(fault.drag).toBe(0)
+    expect(fault.power).toBe(1)
+    for (const corner of corners) expect(fault.grip[corner]).toBe(1)
+    expect(damage.repair()).toBe(false)
+  })
+
+  test('the same toast is not repeated while it is still fresh', () => {
+    const damage = fresh()
+    damage.strike({ x: -0.6, s: -2, normalX: -0.3, normalS: -1, speed: 6.5, material: 'pole' })
+    expect(damage.drain()).toHaveLength(1)
+    damage.strike({ x: -0.6, s: -2, normalX: -0.3, normalS: -1, speed: 6.5, material: 'pole' })
+    const again = damage.drain().map((notice) => notice.key)
+    expect(again.filter((key) => key === 'tailLeft-cracked')).toHaveLength(0)
+  })
+})

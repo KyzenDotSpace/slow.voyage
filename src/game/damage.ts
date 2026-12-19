@@ -1,0 +1,648 @@
+import type { Footprint, ObstacleMaterial } from './collision'
+import type { Wheel } from './hud-cards'
+import { clamp } from './world'
+
+export const corners = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'] as const
+export type Corner = (typeof corners)[number]
+export const lampNames = ['headLeft', 'headRight', 'tailLeft', 'tailRight'] as const
+export type LampName = (typeof lampNames)[number]
+
+export const damageLayout = {
+  threshold: 3.5,
+  full: 12,
+  most: 2.6,
+  dentDepth: [0.04, 0.13, 0.32],
+  dentRadius: [0.22, 0.22, 0.6],
+  dentMerge: 0.3,
+  dents: 14,
+  scuffs: 16,
+  scuffMerge: 0.35,
+  scrapeSpeed: 3,
+  scrapeGrowth: 0.5,
+  lampReach: 0.65,
+  lampCrack: 0.85,
+  lampBroken: 0.25,
+  screen: 0.45,
+  screenShatter: 0.85,
+  wheelReach: 0.95,
+  wheelReachGrowth: 0.25,
+  bend: 0.034,
+  bendMost: 0.1,
+  bendFelt: 0.01,
+  puncture: 0.35,
+  burst: 0.75,
+  leak: [0.025, 0.07],
+  flat: 0.12,
+  shredFlat: 90,
+  shredBurst: 35,
+  engineHit: 0.28,
+  engineLoss: 0.32,
+  engineFloor: 0.05,
+  hazard: 0.75,
+  quiet: 5,
+} as const
+
+export const faultLayout = {
+  gripFlat: 0.42,
+  gripRim: 0.24,
+  bendGrip: 2.2,
+  pullBend: 0.55,
+  pullRearBend: 0.22,
+  pullFlat: 0.014,
+  pullRim: 0.022,
+  dragFlat: 0.45,
+  dragRim: 0.9,
+  dragBend: 6,
+  powerFloor: 0.32,
+} as const
+
+export const hardness: Record<ObstacleMaterial, number> = {
+  car: 0.85,
+  tree: 1,
+  fence: 0.32,
+  wire: 0.18,
+  gate: 0.42,
+  rail: 0.75,
+  metal: 0.85,
+  pole: 0.95,
+  rock: 1,
+  masonry: 1,
+  bale: 0.14,
+  animal: 0.5,
+  water: 0,
+}
+
+export const contactHeight: Record<ObstacleMaterial, number> = {
+  car: 0.55,
+  tree: 0.55,
+  fence: 0.62,
+  wire: 0.7,
+  gate: 0.6,
+  rail: 0.58,
+  metal: 0.5,
+  pole: 0.55,
+  rock: 0.42,
+  masonry: 0.48,
+  bale: 0.6,
+  animal: 0.68,
+  water: 0.3,
+}
+
+export interface Impact {
+  x: number
+  s: number
+  normalX: number
+  normalS: number
+  speed: number
+  material: ObstacleMaterial
+  under?: boolean
+}
+
+export interface Dent {
+  x: number
+  y: number
+  z: number
+  pushX: number
+  pushZ: number
+  depth: number
+  radius: number
+  seed: number
+}
+
+export interface Scuff {
+  x: number
+  y: number
+  z: number
+  radius: number
+  alongX: number
+  alongZ: number
+  strength: number
+  material: ObstacleMaterial
+}
+
+export interface Tyre {
+  pressure: number
+  leak: number
+  burst: boolean
+  shred: number
+  bend: number
+}
+
+export interface Crack {
+  amount: number
+  x: number
+}
+
+export type DamageCard = 'wheels' | 'lamp' | 'glass' | 'engine' | 'body'
+
+export interface DamageNotice {
+  key: string
+  card: DamageCard
+  title: string
+  tone: 'warning' | 'danger'
+  wheels: Wheel[]
+}
+
+const wheelCodes: Record<Corner, Wheel> = {
+  frontLeft: 'fl',
+  frontRight: 'fr',
+  rearLeft: 'rl',
+  rearRight: 'rr',
+}
+
+export interface Chassis {
+  footprint: Footprint
+  wheelbase: number
+  track: number
+  engineRear: boolean
+  wheels: 2 | 4
+}
+
+export interface Fault {
+  pull: number
+  power: number
+  drag: number
+  grip: Record<Corner, number>
+}
+
+const cornerNames: Record<Corner, string> = {
+  frontLeft: 'Front left',
+  frontRight: 'Front right',
+  rearLeft: 'Rear left',
+  rearRight: 'Rear right',
+}
+
+const lampTitles: Record<LampName, string> = {
+  headLeft: 'Left headlamp',
+  headRight: 'Right headlamp',
+  tailLeft: 'Left tail lamp',
+  tailRight: 'Right tail lamp',
+}
+
+export function cornerOf(front: boolean, localX: number): Corner {
+  return front ? (localX > 0 ? 'frontRight' : 'frontLeft') : localX > 0 ? 'rearRight' : 'rearLeft'
+}
+
+export function severityOf(speed: number, material: ObstacleMaterial) {
+  const over = Math.max(0, speed - damageLayout.threshold)
+  return Math.min(damageLayout.most, (hardness[material] * over) / damageLayout.full)
+}
+
+export function edgePoint(impact: Impact, footprint: Footprint) {
+  const length = Math.hypot(impact.normalX, impact.normalS)
+  if (length < 1e-6) return { x: impact.x, s: impact.s }
+  const nx = impact.normalX / length
+  const ns = impact.normalS / length
+  const reachX =
+    nx > 1e-6
+      ? (footprint.halfWidth - impact.x) / nx
+      : nx < -1e-6
+        ? (-footprint.halfWidth - impact.x) / nx
+        : Number.POSITIVE_INFINITY
+  const reachS =
+    ns > 1e-6
+      ? (footprint.front - impact.s) / ns
+      : ns < -1e-6
+        ? (-footprint.rear - impact.s) / ns
+        : Number.POSITIVE_INFINITY
+  const reach = Math.max(0, Math.min(reachX, reachS))
+  return {
+    x: clamp(impact.x + nx * reach, -footprint.halfWidth, footprint.halfWidth),
+    s: clamp(impact.s + ns * reach, -footprint.rear, footprint.front),
+  }
+}
+
+function freshTyre(): Tyre {
+  return { pressure: 1, leak: 0, burst: false, shred: 0, bend: 0 }
+}
+
+export function tyreFlat(tyre: Tyre) {
+  return tyre.pressure <= damageLayout.flat
+}
+
+export function onRim(tyre: Tyre) {
+  return tyre.shred >= 1
+}
+
+export function lampState(health: number) {
+  return health <= damageLayout.lampBroken
+    ? 'broken'
+    : health < damageLayout.lampCrack
+      ? 'cracked'
+      : 'intact'
+}
+
+export class CarDamage {
+  dents: Dent[] = []
+  scuffs: Scuff[] = []
+  tyres: Record<Corner, Tyre> = {
+    frontLeft: freshTyre(),
+    frontRight: freshTyre(),
+    rearLeft: freshTyre(),
+    rearRight: freshTyre(),
+  }
+  lamps: Record<LampName, number> = { headLeft: 1, headRight: 1, tailLeft: 1, tailRight: 1 }
+  screen: Crack = { amount: 0, x: 0 }
+  engine = 1
+  hazards = false
+  version = 0
+  bodyVersion = 0
+  notices: DamageNotice[] = []
+  private told = new Map<string, number>()
+  private clock = 0
+  private seed = 0
+  private flats = 0
+  chassis: Chassis = {
+    footprint: { front: 2.1, rear: 2, halfWidth: 0.85 },
+    wheelbase: 2.7,
+    track: 1.55,
+    engineRear: false,
+    wheels: 4,
+  }
+
+  configure(chassis: Chassis) {
+    this.chassis = chassis
+    this.repair()
+  }
+
+  get damaged() {
+    return (
+      this.dents.length > 0 ||
+      this.scuffs.length > 0 ||
+      this.screen.amount > 0 ||
+      this.engine < 1 ||
+      this.hazards ||
+      lampNames.some((lamp) => this.lamps[lamp] < 1) ||
+      corners.some((corner) => {
+        const tyre = this.tyres[corner]
+        return tyre.pressure < 1 || tyre.bend !== 0 || tyre.leak > 0
+      })
+    )
+  }
+
+  repair() {
+    const was = this.damaged
+    this.dents = []
+    this.scuffs = []
+    for (const corner of corners) this.tyres[corner] = freshTyre()
+    for (const lamp of lampNames) this.lamps[lamp] = 1
+    this.screen = { amount: 0, x: 0 }
+    this.engine = 1
+    this.hazards = false
+    this.flats = 0
+    this.told.clear()
+    this.notices = []
+    this.version++
+    this.bodyVersion++
+    return was
+  }
+
+  drain() {
+    const notices = this.notices
+    this.notices = []
+    return notices
+  }
+
+  strike(impact: Impact) {
+    const severity = severityOf(impact.speed, impact.material)
+    if (severity <= 0) return 0
+    const { footprint } = this.chassis
+    const point = impact.under ? { x: impact.x, s: impact.s } : edgePoint(impact, footprint)
+    const length = Math.hypot(impact.normalX, impact.normalS) || 1
+    const nx = impact.normalX / length
+    const ns = impact.normalS / length
+    const told = this.notices.length
+    let critical = false
+    if (!impact.under) {
+      this.dent(point.x, point.s, nx, ns, severity, impact.material)
+      this.scuff(point.x, point.s, nx, ns, Math.min(1, 0.45 + severity), impact.material)
+      critical = this.breakLamps(point.x, point.s, severity) || critical
+      critical = this.crackScreen(point.x, point.s, severity) || critical
+      critical = this.hurtEngine(point.s, severity) || critical
+    }
+    critical =
+      this.hurtWheels(point.x, point.s, nx, ns, severity, impact.under === true) || critical
+    if (severity >= damageLayout.hazard && !this.hazards) {
+      this.hazards = true
+      critical = true
+    }
+    if (critical && this.notices.length === told)
+      this.tell('crash', 'Heavy impact', 'body', 'danger')
+    this.version++
+    return severity
+  }
+
+  scrape(x: number, s: number, normalX: number, normalS: number, speed: number, dt: number) {
+    if (speed < damageLayout.scrapeSpeed) return
+    const length = Math.hypot(normalX, normalS)
+    if (length < 1e-6) return
+    const point = edgePoint(
+      { x, s, normalX, normalS, speed, material: 'rail' },
+      this.chassis.footprint,
+    )
+    this.scuff(
+      point.x,
+      point.s,
+      normalX / length,
+      normalS / length,
+      Math.min(1, speed * dt * damageLayout.scrapeGrowth),
+      'rail',
+    )
+    this.version++
+  }
+
+  step(dt: number, speed: number) {
+    this.clock += dt
+    const moving = Math.abs(speed)
+    let flats = 0
+    for (const corner of corners) {
+      const tyre = this.tyres[corner]
+      if (tyre.leak > 0 && tyre.pressure > 0) {
+        const before = tyre.pressure
+        tyre.pressure = Math.max(0, tyre.pressure - tyre.leak * dt * (0.6 + moving / 40))
+        if (before > damageLayout.flat && tyreFlat(tyre)) {
+          this.tell(`${corner}-flat`, `${cornerNames[corner]} tyre flat`, 'wheels')
+          this.version++
+        }
+      }
+      if (tyreFlat(tyre)) {
+        flats++
+        if (tyre.shred < 1) {
+          tyre.shred +=
+            (moving * dt) / (tyre.burst ? damageLayout.shredBurst : damageLayout.shredFlat)
+          if (tyre.shred >= 1) {
+            tyre.shred = 1
+            this.tell(
+              `${corner}-rim`,
+              `${cornerNames[corner]} running on the rim`,
+              'wheels',
+              'danger',
+            )
+            this.version++
+          }
+        }
+      }
+    }
+    if (flats >= 2 && flats > this.flats)
+      this.tell(`flats-${flats}`, `${flats} tyres burst`, 'wheels', 'danger')
+    this.flats = flats
+  }
+
+  fault(): Fault {
+    const grip = {} as Record<Corner, number>
+    let pull = 0
+    let drag = 0
+    for (const corner of corners) {
+      const tyre = this.tyres[corner]
+      const side = corner.endsWith('Right') ? 1 : -1
+      const front = corner.startsWith('front')
+      const air = clamp((tyre.pressure - damageLayout.flat) / (1 - damageLayout.flat), 0, 1)
+      const rim = onRim(tyre)
+      const base = rim
+        ? faultLayout.gripRim
+        : faultLayout.gripFlat + (1 - faultLayout.gripFlat) * Math.sqrt(air)
+      grip[corner] = Math.max(0.1, base * (1 - Math.abs(tyre.bend) * faultLayout.bendGrip))
+      const soft = 1 - air
+      const sag = rim ? faultLayout.pullRim : faultLayout.pullFlat * soft
+      pull -= side * sag * (front ? 1 : 0.5)
+      pull += front
+        ? -side * Math.abs(tyre.bend) * faultLayout.pullBend
+        : side * Math.abs(tyre.bend) * faultLayout.pullRearBend
+      drag +=
+        soft * faultLayout.dragFlat +
+        (rim ? faultLayout.dragRim : 0) +
+        Math.abs(tyre.bend) * faultLayout.dragBend
+    }
+    return {
+      pull,
+      drag,
+      grip,
+      power: faultLayout.powerFloor + (1 - faultLayout.powerFloor) * this.engine,
+    }
+  }
+
+  smoke() {
+    return clamp((0.75 - this.engine) / 0.6, 0, 1)
+  }
+
+  private tell(
+    key: string,
+    title: string,
+    card: DamageCard,
+    tone: DamageNotice['tone'] = 'warning',
+  ) {
+    const last = this.told.get(key)
+    if (last !== undefined && this.clock - last < damageLayout.quiet) return
+    this.told.set(key, this.clock)
+    const wheels = card === 'wheels' ? this.hurtCorners() : []
+    this.notices.push({ key, card, title, tone, wheels })
+  }
+
+  private hurtCorners() {
+    return corners
+      .filter((corner) => {
+        const tyre = this.tyres[corner]
+        return (
+          tyre.burst ||
+          tyre.leak > 0 ||
+          tyre.pressure < 1 ||
+          Math.abs(tyre.bend) >= damageLayout.bendFelt
+        )
+      })
+      .map((corner) => wheelCodes[corner])
+  }
+
+  private dent(
+    x: number,
+    s: number,
+    nx: number,
+    ns: number,
+    severity: number,
+    material: ObstacleMaterial,
+  ) {
+    const [shallow, perUnit, deepest] = damageLayout.dentDepth
+    const [smallest, growth, widest] = damageLayout.dentRadius
+    const depth = Math.min(deepest, shallow + perUnit * severity)
+    const radius = Math.min(widest, smallest + growth * severity)
+    const y = contactHeight[material]
+    const z = -s
+    const pushX = -nx
+    const pushZ = ns
+    const near = this.dents.find(
+      (dent) => Math.hypot(dent.x - x, dent.y - y, dent.z - z) < damageLayout.dentMerge,
+    )
+    if (near) {
+      near.depth = Math.min(deepest, near.depth + depth * 0.6)
+      near.radius = Math.min(widest, Math.max(near.radius, radius) + 0.04)
+      const pushLength = Math.hypot(near.pushX + pushX, near.pushZ + pushZ) || 1
+      near.pushX = (near.pushX + pushX) / pushLength
+      near.pushZ = (near.pushZ + pushZ) / pushLength
+    } else {
+      this.dents.push({ x, y, z, pushX, pushZ, depth, radius, seed: this.seed++ })
+      if (this.dents.length > damageLayout.dents) {
+        const smallest = this.dents.reduce((a, b) => (b.depth < a.depth ? b : a))
+        this.dents.splice(this.dents.indexOf(smallest), 1)
+      }
+    }
+    this.bodyVersion++
+  }
+
+  private scuff(
+    x: number,
+    s: number,
+    nx: number,
+    ns: number,
+    strength: number,
+    material: ObstacleMaterial,
+  ) {
+    const y = contactHeight[material]
+    const z = -s
+    const near = this.scuffs.find(
+      (scuff) => Math.hypot(scuff.x - x, scuff.y - y, scuff.z - z) < damageLayout.scuffMerge,
+    )
+    if (near) {
+      near.strength = Math.min(1, near.strength + strength)
+      near.x += (x - near.x) * 0.3
+      near.z += (z - near.z) * 0.3
+      near.radius = Math.min(0.9, near.radius + strength * 0.08)
+      return
+    }
+    this.scuffs.push({
+      x,
+      y,
+      z,
+      radius: 0.3,
+      alongX: ns,
+      alongZ: nx,
+      strength,
+      material,
+    })
+    if (this.scuffs.length > damageLayout.scuffs) this.scuffs.shift()
+  }
+
+  private lampSpot(lamp: LampName) {
+    const { footprint } = this.chassis
+    const side = lamp.endsWith('Right') ? 1 : -1
+    return lamp.startsWith('head')
+      ? { x: side * footprint.halfWidth * 0.68, s: footprint.front }
+      : { x: side * footprint.halfWidth * 0.72, s: -footprint.rear }
+  }
+
+  private breakLamps(x: number, s: number, severity: number) {
+    let critical = false
+    for (const lamp of lampNames) {
+      const spot = this.lampSpot(lamp)
+      const distance = Math.hypot(spot.x - x, spot.s - s)
+      const reach = damageLayout.lampReach + severity * 0.35
+      if (distance > reach) continue
+      const before = lampState(this.lamps[lamp])
+      this.lamps[lamp] = Math.max(
+        0,
+        this.lamps[lamp] - severity * 1.5 * (1 - (distance / reach) * 0.6),
+      )
+      const after = lampState(this.lamps[lamp])
+      if (after === before) continue
+      if (after === 'broken') {
+        this.tell(`${lamp}-broken`, `${lampTitles[lamp]} smashed`, 'lamp', 'danger')
+        critical = true
+      } else if (after === 'cracked')
+        this.tell(`${lamp}-cracked`, `${lampTitles[lamp]} cracked`, 'lamp')
+    }
+    return critical
+  }
+
+  private crackScreen(x: number, s: number, severity: number) {
+    const { footprint } = this.chassis
+    const frontal = s > footprint.front - 0.7
+    const share = frontal ? 1 : Math.abs(x) > footprint.halfWidth - 0.2 && s > 0 ? 0.45 : 0
+    const force = severity * share
+    if (force < damageLayout.screen) return false
+    const before = this.screen.amount
+    this.screen.amount = Math.min(1, before + (force - damageLayout.screen * 0.7) * 0.75)
+    if (before === 0) this.screen.x = clamp(x / footprint.halfWidth, -1, 1) * 0.35
+    if (before < damageLayout.screenShatter && this.screen.amount >= damageLayout.screenShatter) {
+      this.tell('screen-shattered', 'Windscreen shattered', 'glass', 'danger')
+      return true
+    }
+    if (before === 0) this.tell('screen-cracked', 'Windscreen cracked', 'glass')
+    return false
+  }
+
+  private hurtEngine(s: number, severity: number) {
+    const { footprint, engineRear } = this.chassis
+    const struck = engineRear ? s < -footprint.rear + 0.7 : s > footprint.front - 0.7
+    if (!struck || severity < damageLayout.engineHit) return false
+    const before = this.engine
+    this.engine = Math.max(
+      damageLayout.engineFloor,
+      this.engine - (severity - damageLayout.engineHit * 0.5) * damageLayout.engineLoss,
+    )
+    if (before >= 0.35 && this.engine < 0.35) {
+      this.tell('engine-failing', 'Engine failing', 'engine', 'danger')
+      return true
+    }
+    if (before >= 0.75 && this.engine < 0.75) this.tell('engine', 'Engine damaged', 'engine')
+    return false
+  }
+
+  private hurtWheels(
+    x: number,
+    s: number,
+    nx: number,
+    ns: number,
+    severity: number,
+    under: boolean,
+  ) {
+    const { wheelbase, track, wheels } = this.chassis
+    let critical = false
+    for (const corner of corners) {
+      const front = corner.startsWith('front')
+      const side = corner.endsWith('Right') ? 1 : -1
+      if (wheels === 2 && side > 0) continue
+      const wheelX = wheels === 2 ? 0 : (side * track) / 2
+      const wheelS = ((front ? 1 : -1) * wheelbase) / 2
+      const distance = Math.hypot(wheelX - x, wheelS - s)
+      const reach = under ? 0.6 : damageLayout.wheelReach + damageLayout.wheelReachGrowth * severity
+      if (distance > reach) continue
+      const inline = Math.max(0, 1 - Math.abs(x - wheelX) / 0.6)
+      const facing = under
+        ? 1
+        : Math.max(
+            0.25,
+            Math.max(0, nx * side) * 0.9 + Math.max(0, front ? ns : -ns) * (0.45 + 0.4 * inline),
+          )
+      const force = severity * Math.sqrt(1 - distance / reach) * facing
+      const tyre = this.tyres[corner]
+      const name = cornerNames[corner]
+      const bend = Math.min(
+        damageLayout.bendMost,
+        Math.abs(tyre.bend) + damageLayout.bend * force * (under ? 0.4 : 1),
+      )
+      const bent = Math.abs(tyre.bend) < damageLayout.bendFelt && bend >= damageLayout.bendFelt
+      tyre.bend = bend
+      if (bent) this.tell(`${corner}-bent`, `${name} wheel bent`, 'wheels')
+      if (tyre.burst) continue
+      if (force >= damageLayout.burst) {
+        tyre.burst = true
+        tyre.pressure = 0
+        tyre.leak = 0
+        this.tell(`${corner}-burst`, `${name} tyre burst`, 'wheels', 'danger')
+        critical = true
+      } else if (force >= damageLayout.puncture && tyre.pressure > damageLayout.flat) {
+        const [slow, fast] = damageLayout.leak
+        const rate =
+          slow +
+          (fast - slow) *
+            clamp(
+              (force - damageLayout.puncture) / (damageLayout.burst - damageLayout.puncture),
+              0,
+              1,
+            )
+        const fresh = tyre.leak === 0
+        tyre.leak = Math.max(tyre.leak, rate)
+        if (fresh) this.tell(`${corner}-leak`, `${name} losing pressure`, 'wheels')
+      }
+    }
+    return critical
+  }
+}

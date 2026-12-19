@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test'
-import { barrierResponse, glance, resolveBarrierImpulse, wallGlance } from './barrier'
+import {
+  barrierResponse,
+  glance,
+  leadingContact,
+  resolveBarrierImpulse,
+  wallGlance,
+} from './barrier'
 import { vehicleMetrics, yawInertia } from './vehicles'
 import { vehicles } from './world'
 
@@ -103,4 +109,20 @@ test('a slow, steep or separating wall contact keeps its heading', () => {
   expect(glance({ yaw: -0.1, speed: 2 }, 1, 0)).toBe(-0.1)
   expect(glance({ yaw: -1.2, speed: 30 }, 1, 0)).toBe(-1.2)
   expect(glance({ yaw: 0.1, speed: 30 }, 1, 0)).toBe(0.1)
+})
+
+test('the leading contact is the corner that reaches furthest into the obstacle', () => {
+  const nose = [-0.9, -0.3, 0.3, 0.9].map((localX) => ({
+    localX,
+    localS: 2.2 + localX * 0.4,
+    normalX: 0,
+    normalS: 1,
+  }))
+  const square = leadingContact(nose, 0, 0, 1, 1)
+  expect(square.localX).toBeCloseTo(0, 5)
+  const angled = leadingContact(nose, 0, 0, 1)
+  expect(angled.localX).toBeCloseTo(0.9, 5)
+  const turned = leadingContact(nose, Math.PI / 2, -1, 0)
+  expect(turned.localX).toBeCloseTo(0.9, 5)
+  expect(leadingContact([], 0, 0, 1)).toEqual({ localX: 0, localS: 0 })
 })

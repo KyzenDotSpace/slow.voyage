@@ -1,4 +1,4 @@
-import { glance, impactShare, resolveBarrierImpulse, wallGlance } from './barrier'
+import { glance, impactShare, leadingContact, resolveBarrierImpulse, wallGlance } from './barrier'
 import { brakeShare, heatBrakes } from './brakes'
 import { bodyFootprint, bodyFor } from './car-bodies'
 import {
@@ -98,6 +98,12 @@ export const feathering = { ease: 3, recover: 0.4, floor: 0.3 }
 export const standstill = { speed: 0.5 }
 export const rocks = { brisk: 12, drag: 3, felt: 0.15, shake: 0.8, toss: 2, buck: 1.2, grind: 3 }
 
+export interface Fault {
+  pull: number
+  power: number
+  drag: number
+}
+
 export class CarPhysics {
   x = 0
   s = 180
@@ -124,6 +130,13 @@ export class CarPhysics {
   hitMaterial: ObstacleMaterial = 'rail'
   hitMass = 0
   hitBroke = false
+  hitX = 0
+  hitS = 0
+  hitNormalX = 0
+  hitNormalS = 0
+  hitSpeed = 0
+  hitUnder = false
+  fault: Fault = { pull: 0, power: 1, drag: 0 }
   scrape = 0
   scrapeMaterial: ObstacleMaterial = 'rail'
   scrapeX = 0
@@ -172,7 +185,9 @@ export class CarPhysics {
   }
   get steering() {
     return (
-      clamp(this.steeringControl.angle, -this.tireSteeringLimit, this.tireSteeringLimit) + this.trim
+      clamp(this.steeringControl.angle, -this.tireSteeringLimit, this.tireSteeringLimit) +
+      this.trim +
+      this.fault.pull
     )
   }
   get lane() {
@@ -387,7 +402,8 @@ export class CarPhysics {
           (this.boosting
             ? input.throttle * nitroForce(v, vehicle, settings.power, fitted.nitro.surge)
             : 0)) *
-          pull -
+          pull *
+          this.fault.power -
         overrun
     const jerk = vehicle.jerk * tuning.jerk * dt * 0.5
     this.driveForce =
@@ -534,6 +550,10 @@ export class CarPhysics {
     this.lateralSpeed = this.lateralSpeed * Math.cos(turn) + this.speed * Math.sin(turn)
     this.speed = forwardSpeed
     this.yaw += turn
+    if (this.fault.drag > 0) {
+      const lost = Math.min(Math.abs(this.speed), this.fault.drag * dt)
+      this.speed -= Math.sign(this.speed) * lost
+    }
     this.impact = damp(this.impact, 0, 5, dt)
     if (manual && stick.lug > 0 && input.throttle > 0.1)
       this.impact = Math.max(this.impact, stick.lug * shudder)
@@ -620,6 +640,14 @@ export class CarPhysics {
         this.hitMaterial = deepest.material
         this.hitMass = deepest.mass ?? 0
         this.hitBroke = false
+        const lead = leadingContact(deepest.contacts, this.yaw, deepest.normalX, deepest.normalS)
+        this.strike(
+          this.x + lead.localX * cos - lead.localS * sin,
+          this.s + lead.localX * sin + lead.localS * cos,
+          deepest.normalX,
+          deepest.normalS,
+          approach,
+        )
       }
     } else {
       this.scrape = 0
@@ -651,6 +679,7 @@ export class CarPhysics {
           this.hitMaterial = 'rock'
           this.hitMass = 0
           this.hitBroke = false
+          this.strike(climber.x, climber.s, 0, 0, Math.abs(this.speed) * jolt, true)
         }
         this.scrape = Math.min(Math.abs(this.speed), rocks.grind)
         this.scrapeMaterial = 'rock'
@@ -707,6 +736,7 @@ export class CarPhysics {
     this.scrapeS = touch.s
     this.scrapeNormalX = obstacle.normalX
     this.scrapeNormalS = obstacle.normalS
+    this.strike(touch.x, touch.s, obstacle.normalX, obstacle.normalS, 0)
     return true
   }
   private breakFence(span: FenceSpan, obstacle: Obstacle, mass: number) {
@@ -738,8 +768,17 @@ export class CarPhysics {
     this.scrapeS = touch.s
     this.scrapeNormalX = obstacle.normalX
     this.scrapeNormalS = obstacle.normalS
+    this.strike(touch.x, touch.s, obstacle.normalX, obstacle.normalS, into)
     this.hold.reset()
     return true
+  }
+  strike(x: number, s: number, normalX: number, normalS: number, speed: number, under = false) {
+    this.hitX = x
+    this.hitS = s
+    this.hitNormalX = normalX
+    this.hitNormalS = normalS
+    this.hitSpeed = speed
+    this.hitUnder = under
   }
   revs() {
     return clamp(this.gearbox.rpm / this.gearbox.profile.redline, 0, 1)
