@@ -115,8 +115,8 @@ export const airLook = {
 } as const
 
 export const closureHaze = {
-  onset: -120,
-  full: 180,
+  onset: -60,
+  full: 175,
   sky: openLayout.reach,
   crest: 200,
   fade: 400,
