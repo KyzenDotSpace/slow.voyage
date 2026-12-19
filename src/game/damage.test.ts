@@ -484,3 +484,54 @@ describe('side and rear glass', () => {
     expect(bike.panes.size).toBe(0)
   })
 })
+
+describe('motorcycle damage', () => {
+  const bike = () => {
+    const damage = new CarDamage()
+    damage.configure({ ...chassis, wheels: 2, footprint: { front: 1, rear: 1.1, halfWidth: 0.38 } })
+    return damage
+  }
+
+  test('a light knock bends the mirror and lever on that side and leaves the bike up', () => {
+    const damage = bike()
+    damage.strike({ x: 0.3, s: 0.9, normalX: 0, normalS: 1, speed: 8, material: 'pole' })
+    expect(damage.bends.mirrorRight).toBeGreaterThan(0.2)
+    expect(damage.bends.leverRight).toBeGreaterThan(0.15)
+    expect(damage.bends.leverRight).toBeLessThan(damage.bends.mirrorRight)
+    expect(damage.bends.mirrorLeft).toBe(0)
+    expect(damage.takeSpill()).toBeNull()
+    expect(damage.damaged).toBe(true)
+    damage.repair()
+    expect(damage.bends.mirrorRight).toBe(0)
+    expect(damage.damaged).toBe(false)
+  })
+
+  test('a heavy hit brings the bike down, a side hit needs less, and a car never falls', () => {
+    const front = bike()
+    front.strike({ x: 0, s: 1, normalX: 0, normalS: 1, speed: 15, material: 'tree' })
+    expect(front.takeSpill()).not.toBeNull()
+    expect(front.takeSpill()).toBeNull()
+    const glance = bike()
+    glance.strike({ x: 0, s: 1, normalX: 0, normalS: 1, speed: 8, material: 'tree' })
+    expect(glance.takeSpill()).toBeNull()
+    const flank = bike()
+    flank.strike({ x: -0.38, s: 0, normalX: -1, normalS: 0, speed: 8, material: 'tree' })
+    expect(flank.takeSpill()?.normalX).toBe(-1)
+    const car = fresh()
+    car.strike(headOn(30))
+    expect(car.takeSpill()).toBeNull()
+    expect(car.bends.mirrorLeft + car.bends.mirrorRight).toBe(0)
+  })
+
+  test('landing on its side bends that side and scuffs the flank it slides on', () => {
+    const damage = bike()
+    const before = damage.bodyVersion
+    damage.topple(-1)
+    expect(damage.bends.mirrorLeft).toBeGreaterThanOrEqual(0.9)
+    expect(damage.bends.leverLeft).toBeGreaterThanOrEqual(0.75)
+    expect(damage.bends.mirrorRight).toBe(0)
+    expect(damage.scuffs.length).toBeGreaterThanOrEqual(2)
+    for (const scuff of damage.scuffs) expect(scuff.x).toBeLessThan(0)
+    expect(damage.bodyVersion).toBeGreaterThan(before)
+  })
+})
