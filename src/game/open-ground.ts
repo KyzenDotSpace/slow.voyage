@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GroundWriter, sheerLook } from './ground'
 import { groundLayout } from './ground-grid'
 import { type Landscape, landscapeProfiles } from './landscapes'
+import { fadeObject, releaseFade } from './lod-fade'
 import { LodField } from './lod-field'
 import { type GridLayout, nodeSize, type OpenNode, openLayout } from './open-grid'
 import { StaticGroup } from './static-group'
@@ -138,10 +139,9 @@ export class OpenGround {
         group.add(mesh)
         return mesh
       },
-      (mesh, visible) => {
-        mesh.visible = visible
-      },
+      (mesh, amount) => fadeObject(mesh, amount),
       (mesh) => {
+        releaseFade(mesh)
         group.remove(mesh)
         mesh.geometry.dispose()
       },

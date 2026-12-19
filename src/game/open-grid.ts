@@ -62,12 +62,29 @@ export function nodeContains(outer: OpenNode, inner: OpenNode) {
   )
 }
 
+export const splitHold = 1.25
+
+export function splitKeys(nodes: readonly OpenNode[], levels: number) {
+  const keys = new Set<string>()
+  for (const node of nodes) {
+    let ancestor = node
+    while (ancestor.level < levels - 1) {
+      ancestor = parentNode(ancestor)
+      const key = nodeKey(ancestor)
+      if (keys.has(key)) break
+      keys.add(key)
+    }
+  }
+  return keys
+}
+
 export function selectNodes(
   x: number,
   s: number,
   layout: GridLayout = openLayout,
   floor = Number.NEGATIVE_INFINITY,
   rear = 1,
+  split: ReadonlySet<string> = new Set(),
 ) {
   const { leaf, levels, detail, reach } = layout
   const chosen: OpenNode[] = []
@@ -79,7 +96,8 @@ export function selectNodes(
     const distance = nodeDistance(node, x, s, leaf)
     if (distance > reach) return
     const passed = (node.row + 1) * span <= s - leaf
-    if (node.level === 0 || distance * (passed ? rear : 1) >= span * detail) {
+    const hold = split.has(nodeKey(node)) ? splitHold : 1
+    if (node.level === 0 || distance * (passed ? rear : 1) >= span * detail * hold) {
       chosen.push(node)
       return
     }

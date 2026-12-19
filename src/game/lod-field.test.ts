@@ -1,6 +1,23 @@
 import { expect, test } from 'bun:test'
-import { buildUrgency, LodField, lodBias } from './lod-field'
-import { nodeContains, nodeKey, nodeSize, type OpenNode, openLayout } from './open-grid'
+import {
+  buildLead,
+  buildUrgency,
+  fadeToward,
+  LodField,
+  lodBias,
+  lodFade,
+  lodLead,
+  lodView,
+} from './lod-field'
+import {
+  nodeContains,
+  nodeDistance,
+  nodeKey,
+  nodeSize,
+  type OpenNode,
+  openLayout,
+  selectNodes,
+} from './open-grid'
 
 const layout = { leaf: 64, levels: 3, detail: 1.2, reach: 400 }
 
@@ -17,14 +34,15 @@ function field() {
       live.set(key, { node, visible: false })
       return key
     },
-    (key, visible) => {
+    (key, amount) => {
       const entry = live.get(key)
-      if (entry) entry.visible = visible
+      if (entry) entry.visible = amount !== 0
     },
     (key) => {
       live.delete(key)
     },
   )
+  lod.fade = 0
   return { lod, live, builds: () => started }
 }
 
@@ -144,14 +162,15 @@ test('ground never shows a hole or an overlap when the car outruns the builder',
       live.set(key, { node, visible: false })
       return key
     },
-    (key, visible) => {
+    (key, amount) => {
       const entry = live.get(key)
-      if (entry) entry.visible = visible
+      if (entry) entry.visible = amount !== 0
     },
     (key) => {
       live.delete(key)
     },
   )
+  lod.fade = 0
   let x = 0
   let s = 0
   lod.update(x, s)
@@ -201,4 +220,168 @@ test('a field says when it still has a hole to cover and when anything is left t
   expect(lod.waiting).toBe(true)
   lod.work(Number.POSITIVE_INFINITY)
   expect(lod.waiting).toBe(false)
+})
+
+function drive(speed: number, lead: boolean, seconds: number, builds = 4) {
+  const amounts = new Map<string, { node: OpenNode; amount: number }>()
+  let time = 0
+  const lod = new LodField<string>(
+    openLayout,
+    function* (node) {
+      yield
+      yield
+      const key = nodeKey(node)
+      amounts.set(key, { node, amount: 0 })
+      return key
+    },
+    (key, amount) => {
+      const entry = amounts.get(key)
+      if (entry) entry.amount = amount
+    },
+    (key) => {
+      amounts.delete(key)
+    },
+  )
+  lod.clock = () => time
+  const frame = 1 / 60
+  let x = 0
+  let s = 0
+  lod.update(x, s)
+  lod.work(Number.POSITIVE_INFINITY)
+  lod.update(x, s)
+  time += lodFade.seconds * 2
+  lod.update(x, s)
+  const covered = (px: number, ps: number) =>
+    [...amounts.values()].filter((entry) => {
+      const size = nodeSize(entry.node.level)
+      return (
+        px >= entry.node.column * size &&
+        px < (entry.node.column + 1) * size &&
+        ps >= entry.node.row * size &&
+        ps < (entry.node.row + 1) * size
+      )
+    })
+  let nearestArrival = Number.POSITIVE_INFINITY
+  let worstCover = 0
+  let steepest = 0
+  let coarse = 0
+  for (let step = 0; step < seconds * 60; step++) {
+    time += frame
+    s += speed * frame
+    x = Math.sin(s / 900) * 200
+    const before = new Map([...amounts].map(([key, entry]) => [key, entry.amount]))
+    const reach = buildLead(speed)
+    lod.update(x, s, Number.NEGATIVE_INFINITY, lead ? { x, s: s + reach, reach } : null)
+    for (const [key, entry] of amounts) {
+      const was = before.get(key) ?? 0
+      steepest = Math.max(steepest, Math.abs(Math.abs(entry.amount) - Math.abs(was)))
+      if (was !== 0 || entry.amount === 0) continue
+      const size = nodeSize(entry.node.level)
+      const centre = covered((entry.node.column + 0.5) * size, (entry.node.row + 0.5) * size)
+      const hadCover = centre.some(
+        (other) => other.node !== entry.node && before.get(nodeKey(other.node)),
+      )
+      if (!hadCover) nearestArrival = Math.min(nearestArrival, nodeDistance(entry.node, x, s))
+    }
+    if (step % 20 === 0)
+      for (let ahead = -300; ahead <= 1500; ahead += 60)
+        for (let side = -1500; side <= 1500; side += 60) {
+          if (Math.hypot(ahead, side) > 1500) continue
+          const total = covered(x + side, s + ahead).reduce(
+            (sum, entry) => sum + Math.abs(entry.amount),
+            0,
+          )
+          worstCover = Math.max(worstCover, Math.abs(total - 1))
+        }
+    const wanted = new Map(selectNodes(x, s).map((node) => [nodeKey(node), node]))
+    for (let ahead = 0; ahead <= 300; ahead += 30) {
+      const under = covered(x, s + ahead).filter((entry) => entry.amount !== 0)
+      const fine = [...wanted.values()].find((node) => {
+        const size = nodeSize(node.level)
+        return (
+          x >= node.column * size &&
+          x < (node.column + 1) * size &&
+          s + ahead >= node.row * size &&
+          s + ahead < (node.row + 1) * size
+        )
+      })
+      if (fine && under.every((entry) => entry.node.level > fine.level)) coarse++
+    }
+    for (let work = 0; work < builds; work++) lod.work(performance.now() - 1)
+  }
+  return { nearestArrival, worstCover, steepest, coarse }
+}
+
+test('at 160 km/h new ground only arrives far beyond view and every swap cross-fades without a gap', () => {
+  const speed = 160 / 3.6
+  const { nearestArrival, worstCover, steepest, coarse } = drive(speed, true, 20, 1)
+  expect(nearestArrival).toBeGreaterThan(lodView.arrival)
+  expect(worstCover).toBeLessThan(0.15)
+  expect(steepest).toBeLessThanOrEqual(1 / 60 / lodFade.seconds + 1e-9)
+  expect(coarse).toBe(0)
+}, 60000)
+
+test('building ahead of the car keeps fine detail ready where a late build would hold coarse ground', () => {
+  const speed = 160 / 3.6
+  expect(buildLead(speed)).toBeCloseTo(speed * lodLead.seconds, 6)
+  expect(buildLead(1)).toBe(lodLead.least)
+  expect(buildLead(200)).toBe(lodLead.most)
+  expect(buildLead(0)).toBe(0)
+  expect(drive(speed, false, 20, 1).coarse).toBeGreaterThan(100)
+}, 60000)
+
+test('a node on the split line does not flip back and forth as the car rocks across it', () => {
+  const x = 40
+  let edge = 0
+  for (let s = 200; s < 4000; s += 0.5) {
+    const here = selectNodes(x, s).map(nodeKey).sort().join()
+    const next = selectNodes(x, s + 0.5)
+      .map(nodeKey)
+      .sort()
+      .join()
+    if (here !== next) {
+      edge = s
+      break
+    }
+  }
+  expect(edge).toBeGreaterThan(0)
+  const { lod, live } = field()
+  lod.layout = openLayout
+  const visibleKeys = () =>
+    [...live.entries()]
+      .filter(([, entry]) => entry.visible)
+      .map(([key]) => key)
+      .sort()
+      .join()
+  lod.update(x, edge + 3)
+  lod.work(Number.POSITIVE_INFINITY)
+  lod.update(x, edge + 3)
+  let changes = 0
+  let last = visibleKeys()
+  for (let frame = 0; frame < 80; frame++) {
+    lod.update(x, frame % 2 ? edge + 3 : edge - 2)
+    lod.work(Number.POSITIVE_INFINITY)
+    lod.update(x, frame % 2 ? edge + 3 : edge - 2)
+    const now = visibleKeys()
+    if (now !== last) changes++
+    last = now
+  }
+  expect(changes).toBeLessThanOrEqual(1)
+})
+
+test('fading in and fading out keep complementary pixels and settle at the ends', () => {
+  for (let amount = 0; amount <= 1; amount += 0.1) {
+    const showing = fadeToward(amount, true, 0.1)
+    expect(showing).toBeGreaterThanOrEqual(amount)
+  }
+  expect(fadeToward(0, false, 0.2)).toBe(0)
+  expect(fadeToward(1, true, 0.2)).toBe(1)
+  expect(fadeToward(1, false, 0.25)).toBeCloseTo(-0.75, 9)
+  expect(fadeToward(-0.1, false, 0.25)).toBe(0)
+  expect(fadeToward(-0.75, true, 0.25)).toBeCloseTo(1, 9)
+  const kept = (lodFade: number, dither: number) =>
+    lodFade >= 0 ? dither < lodFade : dither >= 1 + lodFade
+  for (let incoming = 0.0625; incoming < 1; incoming += 0.0625)
+    for (let dither = 0; dither < 1; dither += 0.01)
+      expect(kept(incoming, dither) !== kept(incoming - 1, dither)).toBe(true)
 })
