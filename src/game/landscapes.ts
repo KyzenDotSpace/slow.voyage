@@ -6,7 +6,8 @@ import { forest } from './scenes/forest'
 import { highlands } from './scenes/highlands'
 import { jungle } from './scenes/jungle'
 import type { GroundTones, Scene } from './scenes/scene'
-import type { Season } from './world'
+import { snowLies } from './snow'
+import type { Season, Settings } from './world'
 
 export const landscapeProfiles = { highlands, alpine, desert, forest, canyon, fjord, jungle }
 
@@ -20,22 +21,22 @@ export function courseSeed(seed: number, landscape: Landscape) {
   return seed + landscapeIds.indexOf(landscape) * courseStride
 }
 
-interface Chosen {
-  landscape: Landscape
-  season: Season
+type Chosen = Pick<Settings, 'landscape' | 'season'> &
+  Partial<Pick<Settings, 'daylight' | 'weather'>>
+
+function snowed(settings: Chosen) {
+  return snowLies({ daylight: 'day', weather: 'clear', ...settings })
 }
 
 export function seasonLook(settings: Chosen) {
   const scene: Scene = landscapeProfiles[settings.landscape]
-  return scene.seasons?.[settings.season]
+  const look = scene.seasons?.[settings.season]
+  return look?.snow && !snowed(settings) ? scene.seasons?.autumn : look
 }
 
 export function groundTones(settings: Chosen): GroundTones | null {
   const scene = landscapeProfiles[settings.landscape]
-  return (
-    seasonLook(settings)?.ground ??
-    (scene.sand || settings.season !== 'winter' ? scene.ground : null)
-  )
+  return seasonLook(settings)?.ground ?? (scene.sand || !snowed(settings) ? scene.ground : null)
 }
 
 export function leafSeason(settings: Chosen): Season {

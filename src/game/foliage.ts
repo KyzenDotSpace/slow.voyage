@@ -43,7 +43,7 @@ export const leafGrade = {
   tone: [1.25, 1.2, 1.3] as const,
   turned: [0.92, 1, 1.7] as const,
   bark: [0.32, 0.33, 0.35] as const,
-  root: 0.5,
+  root: 0.4,
 }
 export const crownForms = {
   broad: [0.6, 0.24, 0.48],
@@ -61,6 +61,7 @@ export const crownLight = {
 }
 export const crownClearance = { hidden: 2.6, shown: 3 }
 export const leafTint = { soft: 0.2, bark: 1.15 }
+export const barkMoss = { fade: 0.85, root: 0.2, tone: [0.7, 0.85, 0.6] as const }
 export const crownLayers = { depth: 0.55, rim: 0.5, ragged: 0.45, lean: 0.3 }
 export const edgeOn = { hidden: 0.1, shown: 0.32 }
 function vector(values: readonly number[]) {
@@ -74,6 +75,63 @@ const crownShapes: Record<
   1: { count: 10, low: 0.42, high: 0.88, reach: () => 0.39 },
   4: { count: 10, low: 0.2, high: 0.78, reach: (level) => 0.31 * ((0.92 - level) / 0.67) },
   5: { count: 6, low: 0.2, high: 0.86, reach: () => 0.15 },
+}
+
+export const boleLayout = {
+  root: 0.35,
+  wide: 0.22,
+  narrow: 0.12,
+  segments: 6,
+  kinds: [0, 1, 4, 5],
+  ceiling: 0.6,
+  probe: 128,
+} as const
+
+export function crownBase(alpha: ArrayLike<number>, width: number, height: number) {
+  let trunk = false
+  let branches = -1
+  for (let row = height - 1; row >= 0; row--) {
+    let left = width
+    let right = -1
+    for (let column = 0; column < width; column++)
+      if ((alpha[(row * width + column) * 4 + 3] ?? 0) > 128) {
+        left = Math.min(left, column)
+        right = column
+      }
+    const span = (right - left + 1) / width
+    if (right < 0) continue
+    if (span <= boleLayout.narrow) {
+      if (branches < 0) trunk = true
+      continue
+    }
+    if (trunk && branches < 0) branches = row
+    if (span >= boleLayout.wide) return trunk ? (height - 1 - branches) / height : 0
+  }
+  return 0
+}
+
+function boleSteps(base: number) {
+  const rows = boleLayout.segments
+  const baseStep = Math.min(Math.max(Math.round(base * rows), 1), rows - 1)
+  const rootStep = Math.min(Math.round(base * boleLayout.root * rows), baseStep - 1)
+  return { baseStep, rootStep, root: rootStep > 0 ? base * boleLayout.root : 0 }
+}
+
+export function boleVertex(y: number, base: number) {
+  if (base <= 0) return y
+  const step = Math.round(y * boleLayout.segments)
+  const { baseStep, rootStep, root } = boleSteps(base)
+  if (step === baseStep) return base
+  if (step === rootStep && root > 0) return root
+  return y
+}
+
+export function boleHeight(y: number, base: number, lift: number) {
+  if (base <= 0 || lift <= 0) return y
+  const { root } = boleSteps(base)
+  if (y <= root) return y
+  if (y >= base) return y + lift
+  return root + ((y - root) * (base + lift - root)) / (base - root)
 }
 
 export interface CrownCluster {
@@ -519,11 +577,35 @@ export class Foliage {
   private season: Season
   private disposed = false
   wind = { value: new THREE.Vector2() }
+  boles = { value: new THREE.Vector4() }
+  lift = { value: 0 }
   private bend(shader: THREE.WebGLProgramParametersWithUniforms) {
     shader.uniforms.groveWind = this.wind
-    shader.vertexShader = `uniform vec2 groveWind;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
+    shader.uniforms.groveBoles = this.boles
+    shader.uniforms.groveLift = this.lift
+    shader.vertexShader =
+      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\nvarying float foliageBole;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+float boleKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
+float boleBase = boleKind < 0.5 ? groveBoles.x : boleKind < 1.5 ? groveBoles.y : boleKind < 3.5 ? 0.0 : boleKind < 4.5 ? groveBoles.z : groveBoles.w;
+foliageBole = dot(cluster, cluster) < 0.5 ? boleBase : 0.0;
+if (boleBase > 0.0 && groveLift > 0.0) {
+  float boleRoot = boleBase * ${boleLayout.root.toFixed(2)};
+  if (dot(cluster, cluster) < 0.5) {
+    float boleStep = floor(position.y * ${boleLayout.segments.toFixed(1)} + 0.5);
+    float baseStep = clamp(floor(boleBase * ${boleLayout.segments.toFixed(1)} + 0.5), 1.0, ${(boleLayout.segments - 1).toFixed(1)});
+    float rootStep = min(floor(boleRoot * ${boleLayout.segments.toFixed(1)} + 0.5), baseStep - 1.0);
+    if (rootStep < 1.0) boleRoot = 0.0;
+    float boleSnap = boleStep == baseStep ? boleBase : boleStep == rootStep && boleRoot > 0.0 ? boleRoot : transformed.y;
+#ifdef USE_MAP
+    vMapUv.y += (boleSnap - transformed.y) / ${atlasRows.toFixed(1)};
+#endif
+    transformed.y = boleSnap;
+  }
+  if (dot(cluster, cluster) > 0.5 || transformed.y >= boleBase) transformed.y += groveLift;
+  else if (transformed.y > boleRoot) transformed.y = boleRoot + (transformed.y - boleRoot) * (boleBase + groveLift - boleRoot) / (boleBase - boleRoot);
+}
 #ifdef USE_INSTANCING
 float phase = dot(instanceMatrix[3].xz,vec2(0.21,0.13));
 float gust = sin(groveWind.x*1.12+phase)*0.53 + sin(groveWind.x*2.31+phase*1.42)*0.29;
@@ -531,7 +613,7 @@ vec3 breeze=vec3(0.94,0.0,0.33)*(0.35+gust)*groveWind.y;
 float flex=clamp(position.y,0.0,1.0);
 transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(normalize(instanceMatrix[2].xyz),breeze))*0.012;
 #endif`,
-    )
+      )
   }
   tile: number
   constructor(season: Season, coarse = false) {
@@ -598,7 +680,7 @@ foliageClear = length(foliageRoot.xz) - foliageSpread;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform float leafNormals;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;',
+        '#include <common>\nuniform float leafNormals;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
@@ -617,10 +699,14 @@ nonPerturbedNormal = normal;`,
         `#include <color_fragment>
 #ifdef USE_MAP
 float foliageLeaf = smoothstep(0.0, ${leafTint.soft.toFixed(2)}, (sampledDiffuseColor.g - max(sampledDiffuseColor.r * 0.98, sampledDiffuseColor.b * 1.15)) / max(sampledDiffuseColor.g, 0.001));
-float foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf);
+float foliageLeafLike = foliageLeaf;
+float foliageMoss = foliageBole > 0.0 ? 1.0 - smoothstep(foliageBole * ${barkMoss.fade.toFixed(2)}, foliageBole, fract(vMapUv.y * 3.0)) : 0.0;
+foliageLeaf *= 1.0 - foliageMoss;
+float foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf) * (1.0 - foliageMoss);
 float foliageSnow = smoothstep(0.08, 0.2, min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b))) * (1.0 - smoothstep(1.0, 1.25, sampledDiffuseColor.r / max(sampledDiffuseColor.b, 0.001)));
 vec3 foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bark.toFixed(2)} * mix(${vector(leafGrade.bark)}, vec3(0.8), foliageSnow);
-foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, 0.14, fract(vMapUv.y * 3.0)));
+foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, ${barkMoss.root.toFixed(2)}, fract(vMapUv.y * 3.0)));
+foliageBark *= mix(vec3(1.0), ${vector(barkMoss.tone)}, foliageMoss * foliageLeafLike);
 float foliageLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
 vec3 foliageGraded = diffuseColor.rgb * pow(foliageLevel / ${leafGrade.level.toFixed(2)} + 0.02, -${leafGrade.flatten.toFixed(2)});
 foliageGraded = mix(vec3(dot(foliageGraded, vec3(0.3, 0.59, 0.11))), foliageGraded, ${leafGrade.keep.toFixed(2)});
@@ -687,7 +773,10 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.shadowMaterial.onBeforeCompile = (shader) => {
       this.bend(shader)
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 cluster;')
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;',
+        )
         .replace(
           '#include <project_vertex>',
           '#include <project_vertex>\nif (dot(cluster, cluster) > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);',
@@ -701,7 +790,9 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       const rng = random(635 + variant * 871)
       const count = shrub ? 8 : 3
       for (let side = 0; side < count; side++) {
-        const plane = new THREE.PlaneGeometry(shrub ? 0.68 : 1, shrub ? 0.65 : 1)
+        const plane = shrub
+          ? new THREE.PlaneGeometry(0.68, 0.65)
+          : new THREE.PlaneGeometry(1, 1, 1, boleLayout.segments)
         if (shrub) {
           const angle = side * 2.4
           const radius = side === 0 ? 0 : 0.16 + rng() * 0.06
@@ -721,7 +812,10 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
               atlasColumns,
             (uv.getY(i) + Math.floor(atlasVariant / atlasColumns)) / atlasRows,
           )
-        plane.setAttribute('cluster', new THREE.BufferAttribute(new Float32Array(8), 2))
+        plane.setAttribute(
+          'cluster',
+          new THREE.BufferAttribute(new Float32Array(plane.getAttribute('position').count * 2), 2),
+        )
         planes.push(plane)
       }
       for (const cluster of coarse || variant >= 6 ? [] : crownClusters(variant)) {
@@ -755,6 +849,10 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           1,
         ),
       )
+      merged.computeBoundingBox()
+      merged.computeBoundingSphere()
+      if (merged.boundingBox) merged.boundingBox.max.y += boleLayout.ceiling
+      if (merged.boundingSphere) merged.boundingSphere.radius += boleLayout.ceiling
       if (variant >= 6) this.winterShrubGeometries.push(merged)
       else {
         this.treeGeometries.push(merged)
@@ -762,13 +860,14 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         for (const [name, attribute] of Object.entries(merged.attributes))
           distant.setAttribute(name, attribute)
         distant.setIndex(merged.index)
-        distant.setDrawRange(0, count * 6)
+        distant.setDrawRange(0, count * 6 * (shrub ? 1 : boleLayout.segments))
         this.distantTreeGeometries.push(distant)
       }
       for (const plane of planes) plane.dispose()
     }
   }
-  use(pictures: Scene['trees']) {
+  use(pictures: Scene['trees'], lift = 0) {
+    this.lift.value = lift
     if (this.chosen && pictures === this.pictures) return
     this.chosen = true
     this.pictures = pictures
@@ -857,6 +956,20 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     })
     return this.bareLoading
   }
+  private probe: CanvasRenderingContext2D | null = null
+  private measureBole(left: number, top: number, tileSize: number) {
+    const size = boleLayout.probe
+    if (!this.probe) {
+      const canvas = document.createElement('canvas')
+      canvas.width = size
+      canvas.height = size
+      this.probe = canvas.getContext('2d', { willReadFrequently: true })
+    }
+    if (!this.probe) return 0
+    this.probe.clearRect(0, 0, size, size)
+    this.probe.drawImage(this.canvas, left, top, tileSize, tileSize, 0, 0, size, size)
+    return crownBase(this.probe.getImageData(0, 0, size, size).data, size, size)
+  }
   update(season: Season) {
     this.season = season
     if (season === 'winter') {
@@ -880,7 +993,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         : leafless
           ? this.bare[variant]
           : this.photos[variant]
-      if (photo) {
+      if (photo)
         drawPhoto(
           context,
           photo,
@@ -892,13 +1005,15 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           leafless,
           own ? picture?.turn : undefined,
         )
-        continue
+      else {
+        context.save()
+        context.translate(left, top)
+        context.scale(tileSize / paintSize, tileSize / paintSize)
+        drawTree(context, variant, season)
+        context.restore()
       }
-      context.save()
-      context.translate(left, top)
-      context.scale(tileSize / paintSize, tileSize / paintSize)
-      drawTree(context, variant, season)
-      context.restore()
+      const slot = boleLayout.kinds.indexOf(variant as (typeof boleLayout.kinds)[number])
+      if (slot >= 0) this.boles.value.setComponent(slot, this.measureBole(left, top, tileSize))
     }
     this.texture.needsUpdate = true
   }

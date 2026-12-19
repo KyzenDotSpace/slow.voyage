@@ -52,7 +52,7 @@ import { originAlong, originSteps } from './origin'
 import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
 import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
-import { roadCoordinates, roadLayout } from './road'
+import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
 import { fieldDiscs, signAtlas, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface } from './road-surface'
@@ -69,8 +69,8 @@ import { loadRoadSurface } from './rock'
 import { dryScrub, vergeRubble } from './scrub'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
-import { villageClearing } from './shores'
-import type { Specimen } from './specimens'
+import { shoreMaterial, villageClearing } from './shores'
+import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
 import { screeApron } from './talus'
@@ -217,6 +217,15 @@ function bush(
   }
 }
 
+export function creepSpot(world: World, along: number, side: number, share: number) {
+  const { halfWidth } = world.roadway
+  return roadPoint(
+    world.road(along),
+    along,
+    side * (halfWidth - creepLook.tuftInset + share * (creepLook.tuftInset + roadLayout.shoulder)),
+  )
+}
+
 export class Terrain {
   tiles = new Map<number, THREE.Group>()
   trunks = new Map<number, Trunk[]>()
@@ -352,9 +361,12 @@ export class Terrain {
     scene.add(this.open.group)
     this.foliage = new Foliage(leafSeason(world.settings), software || limited)
     this.palmMaterial = palmMaterial(this.foliage.wind)
-    this.foliage.use(landscapeProfiles[world.settings.landscape].trees)
+    this.foliage.use(
+      landscapeProfiles[world.settings.landscape].trees,
+      landscapeProfiles[world.settings.landscape].boles,
+    )
     this.tintFoliage(world.settings)
-    this.boulders = software ? null : new Boulders(world.settings.landscape)
+    this.boulders = software ? null : new Boulders(world.settings.landscape, world.settings.season)
     this.scenery = new OpenScenery(
       world,
       this.foliage,
@@ -527,14 +539,19 @@ export class Terrain {
       { material: this.palmMaterial, instanced: true, shadowed: true },
       { material: this.palmMaterial, instanced: true },
       { material: this.bladeMaterial, instanced: true, tinted: true },
-      ...[true, false].map((tinted) => ({
-        material: this.foliage.treeMaterial,
-        instanced: true,
-        tinted,
-        shadowed: true,
-        depth: this.foliage.shadowMaterial,
-      })),
-      ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
+      ...withFades([
+        { material: this.openMaterial },
+        { material: shoreMaterial(), shadowed: true },
+        { material: shoreMaterial() },
+        ...[true, false].map((tinted) => ({
+          material: this.foliage.treeMaterial,
+          instanced: true,
+          tinted,
+          shadowed: true,
+          depth: this.foliage.shadowMaterial,
+        })),
+        ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
+      ]),
       ...(this.birds ? [{ material: this.birds.material, instanced: true, tinted: true }] : []),
     ]
   }
@@ -1003,12 +1020,9 @@ export class Terrain {
       grass.setColorAt(placedGrass++, color)
     }
     for (let i = 0; i < creep; i++) {
-      const s = start + rng() * groundLayout.tileLength
+      const along = start + rng() * groundLayout.tileLength
       const side = rng() > 0.5 ? 1 : -1
-      const x =
-        this.world.road(s).x +
-        side *
-          (halfWidth - creepLook.tuftInset + rng() * (creepLook.tuftInset + roadLayout.shoulder))
+      const { x, s } = creepSpot(this.world, along, side, rng())
       if (keptClear(this.world, x, s)) continue
       const [least, most] = creepLook.scale
       const [low, high] = creepLook.height
@@ -1440,8 +1454,11 @@ export class Terrain {
     this.clear()
     this.setDetail(quality)
     this.rebuilding = true
-    this.boulders?.use(settings.landscape)
-    this.foliage.use(landscapeProfiles[settings.landscape].trees)
+    this.boulders?.use(settings.landscape, settings.season)
+    this.foliage.use(
+      landscapeProfiles[settings.landscape].trees,
+      landscapeProfiles[settings.landscape].boles,
+    )
     this.foliage.update(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)

@@ -398,7 +398,7 @@ export class Overtaker {
       this.rest = Math.max(this.rest, overtaking.rest.abort * (1 + this.nerve))
     }
     this.bumps = car.hits
-    this.brake = car.world.film.wetness > 0.3 ? overtaking.slot.wet : overtaking.slot.brake
+    this.brake = car.world.film.here > 0.3 ? overtaking.slot.wet : overtaking.slot.brake
     if (!cars.length) {
       if (this.phase !== 'cruise' || this.shift) {
         this.reset()
@@ -428,7 +428,7 @@ export class Overtaker {
       frame.s < this.corridor.from + overtaking.step
     if (fresh) {
       this.evaluate = overtaking.every
-      const wet = world.film.wetness > 0.3
+      const wet = world.film.here > 0.3
       this.corridor.build(
         world,
         frame.s - overtaking.behind,

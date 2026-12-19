@@ -329,7 +329,7 @@ void main() {
     this.mesh.material.uniforms.sunDirection?.value.copy(sunDirection(profile.sunHeight))
     this.mesh.material.uniforms.sunColor?.value.set(profile.sun)
     if (this.mesh.material.uniforms.glitter)
-      this.mesh.material.uniforms.glitter.value = profile.sunGlow * 1.5
+      this.mesh.material.uniforms.glitter.value = profile.sunGlow * 1.5 * (1 - profile.veil)
     const deep: THREE.Color | undefined = this.mesh.material.uniforms.deepColor?.value
     deep?.set(frozen ? profile.frozenWater : profile.water)
     if (deep && peat && !frozen) deep.multiply(this.tint.set(peat.tint))

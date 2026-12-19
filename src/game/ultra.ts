@@ -395,7 +395,7 @@ export class UltraPipeline {
         : 0
       const grade = this.grade
       sunOnScreen(grade.sunSpot.value, camera, this.air.sunDirection)
-      grade.flareColor.value.copy(this.air.sunColor)
+      grade.flareColor.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
       grade.lensFrame.value = this.frame++ % 64
       this.exposure.aim(this.air.sunColor, this.air.sunDirection, this.air.hazeColor)
       this.exposure.measure(renderer, source.texture)

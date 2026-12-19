@@ -85,7 +85,7 @@ export const crossingLayout = {
     thickness: { stone: 0.5, steel: 0.18 },
     bay: { stone: 19, steel: 30 },
   },
-  clearing: { tunnel: 40, bridge: 30, ends: 10 },
+  clearing: { tunnel: 40, bridge: 30, water: 52, ends: 24 },
 } as const
 
 const crossingPlans: Record<
@@ -402,7 +402,9 @@ export function crossingClearing(world: CrossingWorld, x: number, s: number) {
       s < site.end + crossingLayout.tunnel.flank
     )
   return (
-    distance < clearing.bridge && s > site.start - clearing.ends && s < site.end + clearing.ends
+    distance < (site.water ? clearing.water : clearing.bridge) &&
+    s > site.start - clearing.ends &&
+    s < site.end + clearing.ends
   )
 }
 

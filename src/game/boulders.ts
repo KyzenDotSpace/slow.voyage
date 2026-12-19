@@ -8,12 +8,14 @@ import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { clearStones } from './road-clearance'
 import type { FloraGroup, RoadsideKind } from './scenes/scene'
-import type { Specimen } from './specimens'
+import { snowLies } from './snow'
+import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
-import { woodlandCoverage } from './woodland'
+import { onDryLand, woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
 
 export const boulderLayout = {
+  plantReach: 0.5,
   nearest: 7.5,
   farthest: 46,
   sink: 0.3,
@@ -31,6 +33,26 @@ export const plantLook = {
   crown: 0.55,
   cast: 0.14,
   through: 0.3,
+}
+
+export const rockSnow = { value: 0 }
+
+export const rockCap = { tone: [0.82, 0.85, 0.88], flat: [0.3, 0.75], slope: 0.35 } as const
+
+export function snowOnRock(material: THREE.MeshStandardMaterial) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.rockSnow = rockSnow
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float rockSnow;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+float rockUp = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].toFixed(2)}, rockUp) * min(1.0, rockSnow / ${rockCap.slope.toFixed(2)});
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
+      )
+  }
+  material.customProgramCacheKey = () => 'rock-snow'
 }
 
 export function shadePlant(material: THREE.MeshStandardMaterial, base: number, rise: number) {
@@ -127,13 +149,26 @@ function shaded(world: World, group: FloraGroup, x: number, s: number, rng: () =
   return cover >= group.woodland && chance < cover
 }
 
+export function seasonKinds(kinds: Record<string, RoadsideKind>, season: Season) {
+  const looks = new Set(Object.values(kinds).flatMap((kind) => Object.values(kind.looks ?? {})))
+  const shown = new Set<RoadsideKind>()
+  for (const [name, kind] of Object.entries(kinds)) {
+    if (looks.has(name)) continue
+    const spec = kinds[kind.looks?.[season] ?? name]
+    if (spec && !(season === 'winter' && spec.leafy)) shown.add(spec)
+  }
+  return [...shown]
+}
+
 function dressed(world: World, plants: Boulder[]) {
   const { landscape, season } = world.settings
   const kinds = landscapeProfiles[landscape].kinds
+  const snowed = snowLies(world.settings)
   return plants.flatMap((plant) => {
     const kind = kinds[plant.kind]?.looks?.[season] ?? plant.kind
     const spec = kinds[kind]
-    if (!present(world, spec) || (season === 'winter' && spec.leafy)) return []
+    if (!present(world, spec) || (season === 'winter' && spec.leafy) || (snowed && spec.buried))
+      return []
     if (kind === plant.kind) return [plant]
     return [{ ...plant, kind, radius: plant.size * spec.solid, rise: risen(spec, plant.size) }]
   })
@@ -181,7 +216,8 @@ function sitePlants(
       vigor = Math.min(1, Math.max(0.15, soil + 0.55))
     }
     const size = least + growth * vigor * (most - least)
-    if (world.height(point.x, point.s) < shoreHeight + 0.3) continue
+    if (!onDryLand(world, point.x, point.s, spec.rock ? 0 : size * boulderLayout.plantReach))
+      continue
     const surface = world.surface(point.x, point.s)
     if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
     if (!shaded(world, group, point.x, point.s, rng)) continue
@@ -259,10 +295,10 @@ function farSites(
       const spec = kinds[kind]
       if (!spec || Math.abs(x - world.road(s).x) < clear) continue
       const surface = world.surface(x, s)
-      if (surface.height < shoreHeight + 0.3) continue
+      const size = spec.size[0] + growth * (spec.size[1] - spec.size[0])
+      if (!onDryLand(world, x, s, spec.rock ? 0 : size * boulderLayout.plantReach)) continue
       if (!suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
       if (!shaded(world, group, x, s, rng)) continue
-      const size = spec.size[0] + growth * (spec.size[1] - spec.size[0])
       list.push({
         kind,
         x,
@@ -390,20 +426,23 @@ export class Boulders {
   private plain = new THREE.Color('#ffffff')
   private tone = new THREE.Color('#8c877a')
   private season: Season = 'summer'
+  private wanted = ''
   private disposed = false
   loaded = false
   failed = false
   revision = 0
   anchor = 0
   ready: Promise<void> = Promise.resolve()
-  constructor(landscape: Landscape) {
-    this.use(landscape)
+  constructor(landscape: Landscape, season: Season) {
+    this.use(landscape, season)
   }
-  use(landscape: Landscape) {
+  use(landscape: Landscape, season: Season) {
     const kinds = landscapeProfiles[landscape].kinds
-    if (kinds === this.kinds) return
+    const wanted = `${landscape}/${season}`
+    if (wanted === this.wanted) return
+    this.wanted = wanted
     this.kinds = kinds
-    const missing = Object.values(kinds).filter((kind) => !this.models.has(kind))
+    const missing = seasonKinds(kinds, season).filter((kind) => !this.models.has(kind))
     if (!missing.length) {
       this.loaded = true
       this.failed = false
@@ -412,7 +451,7 @@ export class Boulders {
     this.loaded = false
     this.ready = Promise.all(missing.map((kind) => this.load(kind))).then(
       () => {
-        if (this.kinds !== kinds || this.disposed) return
+        if (this.wanted !== wanted || this.disposed) return
         this.loaded = true
         this.failed = false
         this.revision++
@@ -420,7 +459,7 @@ export class Boulders {
         this.dress(this.season)
       },
       () => {
-        if (this.kinds !== kinds) return
+        if (this.wanted !== wanted) return
         this.loaded = false
         this.failed = true
       },
@@ -467,7 +506,8 @@ export class Boulders {
       if (material instanceof THREE.MeshStandardMaterial) {
         material.envMapIntensity = 0.4
         material.vertexColors = false
-        if (!rock) {
+        if (rock) snowOnRock(material)
+        else {
           material.metalness = 0
           material.metalnessMap = null
           material.side = THREE.DoubleSide
@@ -523,7 +563,7 @@ export class Boulders {
       for (const part of model?.parts ?? [])
         for (const shadowed of [true, false])
           list.push({ material: part.material, instanced: true, shadowed })
-    return list
+    return withFades(list)
   }
   private model(kind: string) {
     const spec = this.kinds[kind]

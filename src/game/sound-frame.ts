@@ -125,7 +125,7 @@ export class SoundFrame {
     tyreSignals(wheels, tyres)
     const snowy = snowLies(settings)
     const open = 1 - car.shelter
-    const film = snowy ? 0 : wetLevel(car.world.film.wetness, tyres.puddle, settings.weather) * open
+    const film = snowy ? 0 : wetLevel(car.world.film.here, tyres.puddle, settings.weather) * open
     const dry = 1 - 0.8 * film
     const tarmac = tyres.tarmac
     v[at.roll] = roadLevel(speed, false) * tarmac * mixLevels.road

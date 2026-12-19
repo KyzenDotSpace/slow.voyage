@@ -5,13 +5,14 @@ import { species } from '../creatures'
 import { landmarkFootprints } from '../landmarks'
 import { fieldTone, groundTones, landscapeIds, landscapeProfiles, seasonLook } from '../landscapes'
 import { roadCoordinates, roadways } from '../road'
+import { snowLies } from '../snow'
 import { defaults, random, shoreHeight, World } from '../world'
 import { type FloraGroup, type Scene, treeSlots } from './scene'
 
 const colour = /^#[0-9a-f]{6}$/
 const desert: Scene = landscapeProfiles.desert
 const hooks = ['landform', 'air', 'seasons', 'trees'] as const
-const stock = { ...desert, kinds: { ...desert.kinds }, flora: desert.flora }
+const stock = { ...desert, kinds: { ...desert.kinds }, flora: [...desert.flora] }
 const seasons = ['summer', 'autumn', 'winter'] as const
 
 function bare() {
@@ -20,7 +21,7 @@ function bare() {
 
 afterEach(() => {
   bare()
-  Object.assign(desert, stock)
+  Object.assign(desert, stock, { kinds: { ...stock.kinds }, flora: [...stock.flora] })
 })
 
 test('the registry keeps the order that seeds landmarks, herds, garages and waterfalls', () => {
@@ -306,8 +307,10 @@ test('a landscape without its own palette leaves the ground and field to the sea
     for (const season of seasons) {
       const chosen = { landscape, season }
       const look = seasonLook(chosen)
-      expect(look).toBe(scene.seasons?.[season])
-      if (!look?.ground && (!scene.ground || (season === 'winter' && !scene.sand)))
+      const snowed = snowLies({ ...defaults, ...chosen })
+      const own = scene.seasons?.[season]
+      expect(look).toBe(own?.snow && !snowed ? scene.seasons?.autumn : own)
+      if (!look?.ground && (!scene.ground || (snowed && !scene.sand)))
         expect(groundTones(chosen)).toBeNull()
       if (!look?.field && !scene.field) expect(fieldTone(chosen, 'soil', '#7d6a4f')).toBe('#7d6a4f')
     }

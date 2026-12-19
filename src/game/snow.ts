@@ -44,7 +44,7 @@ export function snowCover(settings: Climate) {
   return pack >= snowGround ? pack : 0
 }
 
-export const insectAir = { cold: 3, warm: 15, most: 1.15 } as const
+export const insectAir = { cold: 5, warm: 15, most: 1.15 } as const
 
 export function insectWarmth(settings: Climate) {
   const { cold, warm, most } = insectAir

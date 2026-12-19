@@ -20,6 +20,27 @@ export const partNames = [
 ] as const
 export type PartName = (typeof partNames)[number]
 
+export const bendNames = ['mirrorLeft', 'mirrorRight', 'leverLeft', 'leverRight'] as const
+export type BendName = (typeof bendNames)[number]
+
+export const bikeLayout = {
+  bend: 0.22,
+  growth: 1.1,
+  spill: 0.45,
+  sideSpill: 0.3,
+  topple: { mirror: 0.9, lever: 0.75, scuff: 0.85, marks: [0.6, 0, -0.6] },
+} as const
+
+export interface BikeSpill {
+  x: number
+  normalX: number
+  severity: number
+}
+
+function freshBends(): Record<BendName, number> {
+  return { mirrorLeft: 0, mirrorRight: 0, leverLeft: 0, leverRight: 0 }
+}
+
 export const partLayout = {
   mirrorBack: 0.72,
   mirrorReach: 0.62,
@@ -330,6 +351,8 @@ export class CarDamage {
   falls: Fall[] = []
   panes = new Set<PaneName>()
   shattered: PaneName[] = []
+  bends = freshBends()
+  spill: BikeSpill | null = null
   mirrorAt: number | null = null
   engine = 1
   hazards = false
@@ -363,6 +386,7 @@ export class CarDamage {
       this.hazards ||
       this.lost.size > 0 ||
       this.panes.size > 0 ||
+      bendNames.some((name) => this.bends[name] > 0) ||
       corners.some((corner) => this.bumpers[corner] > 0) ||
       lampNames.some((lamp) => this.lamps[lamp] < 1) ||
       corners.some((corner) => {
@@ -384,6 +408,8 @@ export class CarDamage {
     this.falls = []
     this.panes.clear()
     this.shattered = []
+    this.bends = freshBends()
+    this.spill = null
     this.engine = 1
     this.hazards = false
     this.flats = 0
@@ -451,6 +477,7 @@ export class CarDamage {
       critical = this.breakLamps(point.x, point.s, severity) || critical
       this.loosen(point.x, point.s, nx, ns, severity)
       this.shatter(point.x, point.s, nx, ns, severity)
+      this.bendBike(point.x, nx, severity)
       critical = this.crackScreen(point.x, point.s, severity, impact.material) || critical
       critical = this.hurtEngine(point.s, severity) || critical
     }
@@ -464,6 +491,45 @@ export class CarDamage {
       this.tell('crash', 'Heavy impact', 'body', 'danger')
     this.version++
     return severity
+  }
+
+  topple(side: number) {
+    if (this.chassis.wheels !== 2) return
+    const { topple } = bikeLayout
+    const flank = side > 0 ? 'Right' : 'Left'
+    this.bends[`mirror${flank}`] = Math.max(this.bends[`mirror${flank}`], topple.mirror)
+    this.bends[`lever${flank}`] = Math.max(this.bends[`lever${flank}`], topple.lever)
+    const { footprint } = this.chassis
+    for (const share of topple.marks)
+      this.scuff(
+        side * footprint.halfWidth,
+        share * (share > 0 ? footprint.front : footprint.rear),
+        side,
+        0,
+        topple.scuff,
+        'rail',
+      )
+    this.version++
+    this.bodyVersion++
+  }
+
+  private bendBike(x: number, nx: number, severity: number) {
+    if (this.chassis.wheels !== 2 || severity < bikeLayout.bend) return
+    const lateral = Math.abs(nx) >= 0.5
+    const side = lateral ? Math.sign(nx) : Math.sign(x) || 1
+    const flank = side > 0 ? 'Right' : 'Left'
+    const grow = severity * bikeLayout.growth
+    this.bends[`mirror${flank}`] = Math.min(1, this.bends[`mirror${flank}`] + grow)
+    this.bends[`lever${flank}`] = Math.min(1, this.bends[`lever${flank}`] + grow * 0.8)
+    this.bodyVersion++
+    if (severity >= (lateral ? bikeLayout.sideSpill : bikeLayout.spill) && !this.spill)
+      this.spill = { x, normalX: nx, severity }
+  }
+
+  takeSpill() {
+    const spill = this.spill
+    this.spill = null
+    return spill
   }
 
   scrape(x: number, s: number, normalX: number, normalS: number, speed: number, dt: number) {

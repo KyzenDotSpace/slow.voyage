@@ -733,7 +733,7 @@ void main() {
     develop.scatter?.value.copy(this.air.scatter)
     develop.cloudShadow?.value.copy(cloudShading(this.air))
     sunOnScreen(develop.sunSpot?.value, camera, this.air.sunDirection)
-    develop.flareColor?.value.copy(this.air.sunColor)
+    develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
     if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
     this.exposure.aim(this.air.sunColor, this.air.sunDirection, this.air.hazeColor)
     this.exposure.measure(this.renderer, this.scene.texture)
@@ -770,6 +770,7 @@ export function skyAir() {
     scatter: new THREE.Vector3(1, 1, 1),
     closure: new THREE.Vector4(),
     clouds: 0.5,
+    veil: 0,
     time: 0,
     shadow: null as THREE.LightShadow | null,
   }

@@ -5,7 +5,17 @@ import asphaltOrmUrl from '../assets/asphalt-orm.webp'
 import groundDetailUrl from '../assets/ground-detail.webp'
 import albedoUrl from '../assets/rock-albedo.webp'
 import normalUrl from '../assets/rock-normal.webp'
+import { expectArrival } from './arrivals'
 import { sharpness } from './graphics'
+
+export const surfaceUrls = [
+  asphaltAlbedoUrl,
+  asphaltNormalUrl,
+  asphaltOrmUrl,
+  groundDetailUrl,
+  albedoUrl,
+  normalUrl,
+]
 
 export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {
   const texture = new THREE.Texture()
@@ -14,10 +24,12 @@ export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.anisotropy = sharpness(8)
-  const ready = new THREE.ImageLoader().loadAsync(url).then((image) => {
-    texture.image = image
-    texture.needsUpdate = true
-  })
+  const ready = expectArrival(
+    new THREE.ImageLoader().loadAsync(url).then((image) => {
+      texture.image = image
+      texture.needsUpdate = true
+    }),
+  )
   return { texture, ready }
 }
 

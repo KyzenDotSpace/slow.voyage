@@ -7,7 +7,7 @@ import { roadPoint } from './road'
 import { clearOfRoad, crownReach, roadClearance, roadsideNearest } from './road-clearance'
 import { villageClearing } from './shores'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
-import { coniferBuild, roadsidePlantHeight } from './woodland'
+import { coniferBuild, onDryLand, roadsidePlantHeight } from './woodland'
 import { clamp, type World } from './world'
 
 export const palmKinds = 3
@@ -149,7 +149,8 @@ export function roadsidePlanting(world: World, id: number, rng: () => number, lo
       rng()
       rng()
       const plant = { variant, x, s, height, width, yaw, tone }
-      if (clearOfRoad(world, x, s, plantReach(plant))) plants.push(plant)
+      if (clearOfRoad(world, x, s, plantReach(plant)) && onDryLand(world, x, s, plant.width / 2))
+        plants.push(plant)
     }
   }
   return { palms, plants }

@@ -127,3 +127,49 @@ Warm-up scores from fresh pages: 13 at 1x CPU, 5.2 at 3x, 4 at 4x and 2.6 at 6x.
 
 The low tier also redraws the minimap every third frame instead of every second, which is worth
 about 1 ms a frame at 6x.
+
+## First frame
+
+Shaders that the drive needs later used to compile in the middle of a frame, so the first
+seconds after Start and the first faded tree, open field or shore stalled for 100 to 240 ms.
+Every program is now compiled while the start screen waits: faded copies of scenery that can
+cross-fade, the open ground and shore materials, and the reflection pass where one exists. The
+sound graph is built during idle time on the start screen, so Start only resumes it. Cabin
+textures upload in short idle slices, and spare vehicles for the garage are built only while the
+car is stopped or the drive is paused, never on a moving frame.
+
+Production builds, pinned course, 20 s of autodrive after Start, vsync off, back to back:
+
+| Profile         | Click frame, before / after | Longest frame, before / after | Shaders linked while driving |
+| --------------- | --------------------------- | ----------------------------- | ---------------------------- |
+| gpu, forest     | 214 to 231 ms / under 50 ms | 205 to 244 ms / 61 to 105 ms  | 3 to 14 / 0                  |
+| gpu, highlands  | 184 ms / under 50 ms        | 173 ms / 62 ms                | 16 / 2                       |
+| low, 6x, forest | 676 ms / 167 ms             | 666 ms / 118 ms               | 2 / 0                        |
+
+On Slow 4G the start screen is ready at the same time (about 22 s, bandwidth bound) and Start
+to driving drops from 258 ms to 144 ms.
+
+```sh
+bun scripts/load-profile.ts --network=slow4g --visits=cold --filmstrip=.review/film
+bun scripts/filmstrip.ts ".review/film/slow4g=Slow 4G cold load" --out=.review/filmstrip.jpg
+```
+
+## First scene
+
+The start screen opens only once everything in view from the start pose is dressed: the road,
+ground and rock surfaces, the car body and its lamp lenses, the season's roadside models and the
+tree pictures. Before, a slow link could still be fetching the asphalt or the car when Start
+appeared, and they changed in front of the player. Roadside models are fetched only for the looks
+the current season can show.
+
+The build lists those files for every landscape and season (`src/game/first-scene.ts`), and
+`scripts/preload-scene.ts` writes a small script into the page head that picks the visitor's
+landscape and season from the link or their saved settings and preloads that list, four files at a
+time with the car and models first, while the code downloads. The same script adds up the bytes of
+finished downloads, and the cover's trace, bar and percentage show that share together with the
+engine's own building progress. The ultra effects code is preloaded when the remembered tier is
+ultra, or on a first visit when the device can reach ultra (not mobile, more than four cores and
+more than 4 GB).
+
+On Slow 4G the first scene for highlands in summer is about 3.6 MB, so Start opens near 23 s:
+the download is bound by bandwidth, and the order of requests no longer leaves the link idle.
