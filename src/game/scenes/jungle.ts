@@ -61,6 +61,7 @@ export const jungle: Scene = {
     soil: '#5b4630',
     gravel: '#5a4a36',
   },
+  air: { fog: 0.42 },
   reflection: '#2f4a26',
   foliage: '#c9eeb0',
   map: { low: [66, 108, 52], high: [118, 158, 76] },

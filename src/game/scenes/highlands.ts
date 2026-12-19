@@ -346,7 +346,7 @@ export const highlands: Scene = {
     },
   },
   air: {
-    fog: 0.32,
+    fog: 0.26,
     haze: '#d6dde2',
     sky: '#dde6ee',
     sun: '#f6f2ea',
@@ -365,7 +365,6 @@ export const highlands: Scene = {
   landform: mountains,
   sheer: 56,
   reflection: '#3e4834',
-  mirrorWater: false,
   foliage: null,
   map: null,
   falls: 6,
