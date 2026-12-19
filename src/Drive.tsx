@@ -37,6 +37,7 @@ import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
 import { assistanceLabels } from './game/controls'
 import { fitCar } from './game/engines'
+import { calmDrive, IdlePointer, interactiveControls } from './game/idle-pointer'
 import { freshSeed } from './game/settings'
 import { vehicleNames } from './game/vehicles'
 import type { Vehicle } from './game/world'
@@ -57,8 +58,6 @@ const vehicleIcons: Record<Vehicle, typeof Car> = {
   hatchback: CarTaxiFront,
   supercar: Zap,
 }
-
-const hudRest = 3200
 
 export function Drive() {
   const {
@@ -125,29 +124,57 @@ export function Drive() {
     apply()
     return telemetry.subscribe(apply)
   }, [telemetry])
+  const calm = calmDrive({
+    started,
+    panel,
+    help,
+    paused: state.paused,
+    photo: state.photo,
+    garage: garaged,
+    error: Boolean(error),
+  })
+  const idlePointer = useRef<IdlePointer | null>(null)
+  const firstCalm = useRef(true)
   useEffect(() => {
     const node = root.current
     if (!node || !started) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    node.dataset.idle = 'true'
-    const wake = (event: PointerEvent) => {
-      if (event.target instanceof Element && event.target.closest('.touch-controls, .hud-cards'))
-        return
-      node.dataset.idle = 'false'
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        node.dataset.idle = 'true'
-      }, hudRest)
+    const page = document.documentElement
+    const watcher = new IdlePointer((idle) => {
+      node.dataset.idle = String(idle)
+      if (idle) page.dataset.cursor = 'hidden'
+      else delete page.dataset.cursor
+    })
+    idlePointer.current = watcher
+    const move = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (event.pointerType !== 'mouse' && target?.closest('.touch-controls, .hud-cards')) return
+      watcher.move(Boolean(target?.closest(interactiveControls)))
     }
-    window.addEventListener('pointermove', wake)
-    window.addEventListener('pointerdown', wake)
+    const key = (event: KeyboardEvent) => watcher.key(event.code)
+    const leave = () => watcher.leave()
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerdown', move)
+    window.addEventListener('keydown', key)
+    window.addEventListener('blur', leave)
+    page.addEventListener('mouseleave', leave)
     return () => {
-      clearTimeout(timer)
-      window.removeEventListener('pointermove', wake)
-      window.removeEventListener('pointerdown', wake)
+      watcher.dispose()
+      idlePointer.current = null
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerdown', move)
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('blur', leave)
+      page.removeEventListener('mouseleave', leave)
       delete node.dataset.idle
+      delete page.dataset.cursor
     }
   }, [started])
+  useEffect(() => {
+    const watcher = idlePointer.current
+    if (!watcher) return
+    watcher.settle(calm, calm && firstCalm.current)
+    if (calm) firstCalm.current = false
+  }, [calm])
   const shownPicture = carPictureFor(settings)
   useEffect(() => {
     if (started) void warmCarPicture(shownPicture)
