@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test'
+import { crossingsIn } from './crossings'
 import { soundVehicles } from './engine-sound'
 import { CarPhysics, type Input } from './physics'
 import { engineProfiles } from './powertrain'
 import { roadways } from './road'
 import { levelRoad } from './road-fixture'
+import { asphaltLook } from './road-surface'
 import { SoundFrame } from './sound-frame'
 import { paramIndex, soundParams } from './sound-synth'
 import { freshAmbience } from './soundscape'
@@ -26,9 +28,13 @@ function drive(
   seconds: number,
   speed = 0,
   offset = 0,
+  later: Partial<Settings> = {},
 ) {
-  const settings: Settings = { ...defaults, roadMode: 'straight', ...changes }
-  const world = new World(settings)
+  const start: Settings = { ...defaults, roadMode: 'straight', ...changes }
+  const world = new World(start)
+  const settings: Settings = { ...start, ...later }
+  world.settings = settings
+  world.film.advance(settings, 0)
   const car = new CarPhysics(world)
   car.reset(levelRoad(world, 300))
   car.update(1 / 60, rest, settings)
@@ -52,6 +58,57 @@ function drive(
 }
 
 describe('sound frame', () => {
+  it('thumps on the paving joints the road shows and clunks at both ends of a steel bridge', () => {
+    const settings: Settings = { ...defaults, landscape: 'fjord', seed: 4242 }
+    const world = new World(settings)
+    const bridge = crossingsIn(world, 16000, 1000).find((site) => site.kind === 'bridge')
+    expect(bridge?.style).toBe('steel')
+    if (!bridge) return
+    const car = new CarPhysics(world)
+    car.reset(bridge.start - 150, car.drivingOffset)
+    car.speed = 22
+    const frame = new SoundFrame()
+    const ambience = freshAmbience()
+    const at = paramIndex
+    let seen = -1
+    const plain: number[] = []
+    const clunks: number[] = []
+    let deckFrom = Number.NaN
+    let deckTo = Number.NaN
+    for (let step = 0; step < 16 * 60; step++) {
+      const input = car.autoInput(22)
+      car.update(1 / 60, input, settings)
+      const values = frame.update(car, input, settings, ambience, 1 / 60)
+      const count = values[at.joints] as number
+      if (seen >= 0 && count !== seen)
+        ((values[at.jointClunk] as number) > 0 ? clunks : plain).push(car.s)
+      seen = count
+      if ((values[at.deck] as number) > 0) {
+        if (Number.isNaN(deckFrom)) deckFrom = car.s
+        deckTo = car.s
+      }
+    }
+    expect(clunks).toHaveLength(2)
+    expect(Math.abs((clunks[0] as number) - bridge.start)).toBeLessThan(3)
+    expect(Math.abs((clunks[1] as number) - bridge.end)).toBeLessThan(3)
+    expect(Math.abs(deckFrom - bridge.start)).toBeLessThan(3)
+    expect(Math.abs(deckTo - bridge.end)).toBeLessThan(3)
+    expect(plain.length).toBeGreaterThanOrEqual(2)
+    for (const s of plain) {
+      const offset = s % asphaltLook.sectionLength
+      expect(Math.min(offset, asphaltLook.sectionLength - offset)).toBeLessThan(3)
+    }
+  })
+
+  it('keeps the wet tyre hiss after the rain stops while the road is still soaked', () => {
+    const cruise = () => ({ ...rest, throttle: 0.3 })
+    const soaked = drive({ weather: 'rain' }, cruise, 1, 22, 0, { weather: 'clear' })
+    const dry = drive({ weather: 'clear' }, cruise, 1, 22)
+    expect(soaked.read('wet')).toBeGreaterThan(0.05)
+    expect(soaked.read('rain')).toBe(0)
+    expect(dry.read('wet')).toBe(0)
+  })
+
   it.each(vehicles)('%s reports its own engine and wheelbase', (vehicle) => {
     const { read, most, car } = drive({ vehicle }, () => ({ ...rest, throttle: 1 }), 2)
     expect(soundVehicles[read('vehicle')]).toBe(vehicle)
@@ -71,7 +128,6 @@ describe('sound frame', () => {
     expect(fast.read('roll')).toBeGreaterThan(0.05)
     expect(fast.read('rush')).toBeGreaterThan(0.01)
     expect(fast.read('rush')).toBeLessThan(0.03)
-    expect(fast.read('joint')).toBeGreaterThan(0)
     expect(fast.most('gravel')).toBe(0)
     expect(fast.most('grains')).toBe(0)
     expect(fast.read('wet')).toBe(0)

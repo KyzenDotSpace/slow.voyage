@@ -351,10 +351,12 @@ describe('tyre signals', () => {
   })
 
   it('wets the road in rain and deeper in puddles, and rides softly on grass and snow', () => {
-    expect(wetLevel('clear', 0)).toBe(0)
-    expect(wetLevel('rain', 0)).toBeGreaterThan(0.3)
-    expect(wetLevel('rain', 1)).toBeGreaterThan(wetLevel('rain', 0))
-    expect(wetLevel('storm', 1)).toBeLessThanOrEqual(1)
+    expect(wetLevel(0, 0, 'clear')).toBe(0)
+    expect(wetLevel(1, 0, 'rain')).toBeGreaterThan(0.3)
+    expect(wetLevel(1, 1, 'rain')).toBeGreaterThan(wetLevel(1, 0, 'rain'))
+    expect(wetLevel(1, 1, 'storm')).toBeLessThanOrEqual(1)
+    expect(wetLevel(0.9, 0, 'clear')).toBeGreaterThan(0.3)
+    expect(wetLevel(0, 0.8, 'clear')).toBeGreaterThan(0.3)
     expect(looseGround('canyon', 'summer', false)).toEqual({ gravel: 1, grass: 0 })
     expect(looseGround('highlands', 'summer', true).grass).toBeGreaterThan(0.5)
     expect(looseGround('highlands', 'winter', true).gravel).toBeLessThan(

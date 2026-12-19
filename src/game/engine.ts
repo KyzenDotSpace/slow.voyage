@@ -1550,7 +1550,7 @@ export class RoadEngine {
       ) ** 1.4,
     )
     if (this.effects) {
-      this.effects.setScene(this.settings, profile.wet)
+      this.effects.setScene(this.settings)
       const light = this.effects.particles.light
       light.sunDirection.value.set(sunOffset.x, profile.sunHeight, sunOffset.z).normalize()
       light.sunColor.value.set(profile.sun).multiplyScalar(profile.sunlight / Math.PI)
@@ -1696,7 +1696,7 @@ export class RoadEngine {
       if (this.wake && !wheel.front) {
         const level =
           active && wheel.contact
-            ? wakeStrength(p.speed, this.wetRoad, wheel.onRoad, wheel.puddle)
+            ? wakeStrength(p.speed, this.world.film.wetness, wheel.onRoad, wheel.puddle)
             : 0
         this.wake.place(
           spray++,
@@ -1717,7 +1717,7 @@ export class RoadEngine {
           ? 'asphalt'
           : wheel.sand
             ? 'sand'
-            : this.wetRoad
+            : this.world.film.damp
               ? 'mud'
               : Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
                   this.world.roadway.halfWidth + roadLayout.verge

@@ -10,7 +10,11 @@ import { defaults, type World } from './world'
 const wheel = { onRoad: true, sand: false, slip: 0, locked: false, puddle: 0, contact: true }
 const dry = { wet: false, snowy: false, wading: false, cover: 0.8, tyres: 0 }
 
-function plume(overrides: Partial<typeof wheel>, speed: number, ground = dry) {
+function plume(
+  overrides: Partial<typeof wheel>,
+  speed: number,
+  ground: typeof dry & { damp?: number } = dry,
+) {
   return wheelPlume(stillPlume(), { ...wheel, ...overrides }, speed, ground)
 }
 
@@ -80,7 +84,7 @@ test('dirty tyres trail a thin haze on dry tarmac that fades as they clean', () 
 function raised(onRoad: boolean, tyres: number, slip = 0) {
   const effects = new RoadEffects({ value: null })
   effects.setLevel('ultra')
-  effects.setScene({ ...defaults, landscape: 'desert', weather: 'clear' }, false)
+  effects.setScene({ ...defaults, landscape: 'desert', weather: 'clear' })
   const speed = 20
   const wheels = [-1, 1].flatMap((localX) =>
     [true, false].map((front) => ({
@@ -99,6 +103,7 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
   const world = {
     road: () => ({ x: 0, y: 0, dx: 0, yaw: 0 }),
     roadway: roadways.normal,
+    film: { damp: false, wetness: 0 },
   } as unknown as World
   for (let frame = 1; frame <= 60; frame++)
     effects.update(physics, world, true, frame / 60, 1 / 60, tyres)
@@ -158,10 +163,22 @@ test('wet roads throw spray that builds with speed and standing water', () => {
   expect(plume({ contact: false }, 28, wet).kind).toBe(null)
 })
 
+test('a road still soaked after the rain throws spray and no dry smoke', () => {
+  const after = { ...dry, wet: true, damp: 0.9 }
+  expect(plume({}, 20, after).kind).toBe('spray')
+  expect(plume({ slip: 0.7 }, 20, after).kind).toBe('spray')
+  expect(plume({}, 20, { ...after, damp: 0.12 }).strength).toBeLessThan(
+    plume({}, 20, after).strength,
+  )
+})
+
+const soaked = { film: { damp: true, wetness: 1 } } as unknown as World
+const parched = { film: { damp: false, wetness: 0 } } as unknown as World
+
 function sprayed(speed: number, puddle = 0) {
   const effects = new RoadEffects({ value: null })
   effects.setLevel('ultra')
-  effects.setScene({ ...defaults, weather: 'rain' }, true)
+  effects.setScene({ ...defaults, weather: 'rain' })
   const wheels = [-1, 1].flatMap((localX) =>
     [true, false].map((front) => ({
       ...wheel,
@@ -177,7 +194,7 @@ function sprayed(speed: number, puddle = 0) {
   const physics = { ...car, suspension: { wheels } } as unknown as CarPhysics
   for (let frame = 1; frame <= 30; frame++) {
     for (const each of wheels) each.s = (each.front ? 1.3 : -1.3) + (speed * frame) / 60
-    effects.update(physics, {} as World, true, frame / 60, 1 / 60)
+    effects.update(physics, soaked, true, frame / 60, 1 / 60)
   }
   const data = (effects.particles as unknown as { data: Float32Array }).data
   const thrown: { kind: number; front: boolean; back: number; out: number; up: number }[] = []
@@ -233,7 +250,7 @@ test('beams thicken in fog and rain', () => {
 test('a rail strike throws short lived white hot sparks', () => {
   const effects = new RoadEffects({ value: null })
   effects.setLevel('ultra')
-  effects.setScene({ ...defaults }, false)
+  effects.setScene({ ...defaults })
   const car = {
     x: 0,
     s: 0,
@@ -248,7 +265,7 @@ test('a rail strike throws short lived white hot sparks', () => {
     scrape: 0,
     suspension: { wheels: [] },
   }
-  effects.update(car as unknown as CarPhysics, {} as World, true, 1, 1 / 60)
+  effects.update(car as unknown as CarPhysics, parched, true, 1, 1 / 60)
   const data = (effects.particles as unknown as { data: Float32Array }).data
   let sparks = 0
   for (let at = 0; at < data.length; at += 16) {

@@ -749,8 +749,8 @@ export function skidLevel(locked: number, speed: number) {
   return smoothStep(clamp(locked / 0.5, 0, 1)) * clamp(Math.abs(speed) / 5, 0, 1)
 }
 
-export function wetLevel(weather: Weather, puddle: number) {
-  const film = weather === 'storm' ? 0.75 : weather === 'rain' ? 0.5 : 0
+export function wetLevel(wetness: number, puddle: number, weather: Weather) {
+  const film = wetness * (weather === 'storm' ? 0.75 : 0.5)
   return clamp(film + 0.6 * clamp(puddle, 0, 1), 0, 1)
 }
 
@@ -770,7 +770,8 @@ export function grassLevel(speed: number, slip: number) {
 }
 
 export const roadJoints = {
-  spacing: 9,
+  clunk: 1.8,
+  reach: 20,
   level: { fresh: 0.2, worn: 0.6, broken: 1 } satisfies Record<RoadWear, number>,
 }
 
