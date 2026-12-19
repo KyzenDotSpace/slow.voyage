@@ -67,6 +67,7 @@ export const jungle: Scene = {
   map: { low: [66, 108, 52], high: [118, 158, 76] },
   falls: 8,
   palms: 34,
+  evergreen: true,
   kinds: { ...stockRocks, stump, fernTall, fernWide, fernSmall, wideShrub, pachira, calathea },
   rocks: scatteredRocks(5),
   cutting: ['boulder', 'boulder', 'slab'],

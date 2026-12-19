@@ -43,7 +43,7 @@ import { GroundSampler } from './ground-sample'
 import { guardRailMaterial, guardRails } from './guard-rail'
 import { instances } from './instances'
 import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
-import { fieldTone, groundTones, landscapeProfiles } from './landscapes'
+import { fieldTone, groundTones, landscapeProfiles, leafSeason } from './landscapes'
 import { easyOpenLayout, fogHiding, lightOpenLayout, openLayout, openSurface } from './open-grid'
 import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
@@ -340,7 +340,7 @@ export class Terrain {
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
     this.open.group.userData.label = 'open-ground'
     scene.add(this.open.group)
-    this.foliage = new Foliage(world.settings.season, software || limited)
+    this.foliage = new Foliage(leafSeason(world.settings), software || limited)
     this.palmMaterial = palmMaterial(this.foliage.wind)
     this.foliage.use(landscapeProfiles[world.settings.landscape].trees)
     this.tintFoliage(world.settings)
@@ -899,7 +899,7 @@ export class Terrain {
     const relief = evergreenRelief(profile.foliage)
     for (let variant = 0; variant < vegetationCounts.length; variant++) {
       const geometry =
-        settings.season === 'winter' && variant >= 2 && variant < 4
+        leafSeason(settings) === 'winter' && variant >= 2 && variant < 4
           ? this.foliage.winterShrubGeometries[variant - 2]
           : this.foliage.treeGeometries[variant]
       if (!geometry) continue
@@ -1264,7 +1264,7 @@ export class Terrain {
     const tint = landscapeProfiles[settings.landscape].foliage
     for (const material of [this.foliage.treeMaterial, this.foliage.dustMaterial]) {
       material.color.set(tint ?? '#ffffff').multiplyScalar(tint ? foliageWarmth : 1)
-      material.emissive.set(palettes[settings.season].tree).multiplyScalar(0.012)
+      material.emissive.set(palettes[leafSeason(settings)].tree).multiplyScalar(0.012)
     }
   }
   setNight(dark: boolean) {
@@ -1505,7 +1505,7 @@ export class Terrain {
     this.rebuilding = true
     this.boulders?.use(settings.landscape)
     this.foliage.use(landscapeProfiles[settings.landscape].trees)
-    this.foliage.update(settings.season)
+    this.foliage.update(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
     this.grassDead.value.set(grassDead(settings.season))

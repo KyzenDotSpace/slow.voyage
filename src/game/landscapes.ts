@@ -38,6 +38,10 @@ export function groundTones(settings: Chosen): GroundTones | null {
   )
 }
 
+export function leafSeason(settings: Chosen): Season {
+  return landscapeProfiles[settings.landscape].evergreen ? 'summer' : settings.season
+}
+
 export function iced(settings: Chosen) {
   return settings.season === 'winter' && landscapeProfiles[settings.landscape].ice !== false
 }
