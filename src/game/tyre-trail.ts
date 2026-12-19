@@ -14,6 +14,7 @@ export const trailLayout = {
   antilockScrub: 0.22,
   fadeFrom: 12,
   fadeTo: 50,
+  sheltered: 0.5,
 } as const
 
 const deposits = {
@@ -27,8 +28,25 @@ const deposits = {
 
 export type TrackSurface = keyof typeof deposits
 
+export function trackSurface(ground: {
+  onRoad: boolean
+  snow: boolean
+  sand: boolean
+  damp: boolean
+  verge: boolean
+}): TrackSurface {
+  if (ground.onRoad) return 'asphalt'
+  if (ground.snow) return 'snow'
+  if (ground.sand) return 'sand'
+  if (ground.damp) return 'mud'
+  return ground.verge ? 'dirt' : 'grass'
+}
+
 export function impression(
-  wheel: Pick<WheelState, 'contact' | 'load' | 'slip' | 'locked' | 'spinning' | 'puddle'>,
+  wheel: Pick<
+    WheelState,
+    'contact' | 'load' | 'slip' | 'locked' | 'spinning' | 'puddle' | 'shelter'
+  >,
   surface: TrackSurface,
   speed: number,
   wet: boolean,
@@ -36,6 +54,7 @@ export function impression(
   antilock = false,
 ) {
   if (!wheel.contact || speed < 0.2 || wheel.load <= 0) return 0
+  if (wheel.shelter > trailLayout.sheltered) return 0
   const scrub =
     wheel.locked || wheel.spinning
       ? 1
@@ -51,7 +70,7 @@ export function impression(
     return 0.46 * pressure * scrub * heat * (wet ? 0.24 : 1) * Math.max(0, 1 - wheel.puddle * 2)
   }
   const depth =
-    surface === 'grass' ? 0.08 : surface === 'dirt' ? 0.14 : surface === 'sand' ? 0.18 : 0.27
+    surface === 'grass' ? 0 : surface === 'dirt' ? 0.14 : surface === 'sand' ? 0.18 : 0.27
   return pressure * (depth + scrub * 0.16)
 }
 
