@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { Odometer, odometerKey, odometerPace } from './odometer'
+import { LifetimeStore, Odometer, odometerFigure, odometerKey, odometerPace } from './odometer'
 
 function vault(start?: string) {
   const held = new Map<string, string>(start === undefined ? [] : [[odometerKey, start]])
@@ -54,4 +54,37 @@ test('it saves every so often, reports when the display should change and shrugs
   broken.record(0)
   broken.record(300)
   expect(broken.total).toBe(300)
+})
+
+test('the display moves often enough for the tenths to tick through', () => {
+  expect(odometerPace.show).toBeLessThanOrEqual(10)
+  const meter = new Odometer(vault('12483550'))
+  const shown: string[] = []
+  meter.record(0)
+  for (let trip = 0; trip <= 200; trip += 5)
+    if (meter.record(trip)) shown.push(odometerFigure(meter.shown, 'km', 'en-US'))
+  expect(shown).toContain('12,483.6')
+  expect(shown).toContain('12,483.7')
+})
+
+test('the reading is the all time total in tenths of the chosen unit', () => {
+  expect(odometerFigure(12_483_640, 'km', 'en-US')).toBe('12,483.6')
+  expect(odometerFigure(0, 'km', 'en-US')).toBe('0.0')
+  expect(odometerFigure(99_999, 'km', 'en-US')).toBe('99.9')
+  expect(odometerFigure(1609.344 * 2.5, 'mi', 'en-US')).toBe('2.5')
+})
+
+test('the lifetime store wakes listeners only when the total moves', () => {
+  const store = new LifetimeStore()
+  let heard = 0
+  const stop = store.subscribe(() => {
+    heard += 1
+  })
+  store.set(10)
+  store.set(10)
+  store.set(20)
+  stop()
+  store.set(30)
+  expect(heard).toBe(2)
+  expect(store.meters).toBe(30)
 })

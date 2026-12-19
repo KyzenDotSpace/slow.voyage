@@ -1,5 +1,7 @@
+import type { Settings } from './world'
+
 export const odometerKey = 'slow-voyage-odometer'
-export const odometerPace = { save: 250, show: 100, leap: 400 }
+export const odometerPace = { save: 250, show: 10, leap: 400 }
 
 export interface Vault {
   getItem(key: string): string | null
@@ -37,6 +39,31 @@ export class Odometer {
       this.vault?.setItem(odometerKey, String(Math.round(this.total)))
     } catch {
       this.vault = null
+    }
+  }
+}
+
+export const unitLength = (units: Settings['units']) => (units === 'km' ? 1000 : 1609.344)
+
+export function odometerFigure(meters: number, units: Settings['units'], locale?: string) {
+  const tenths = Math.floor((meters / unitLength(units)) * 10) / 10
+  return tenths.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+
+export class LifetimeStore {
+  meters = 0
+  private listeners = new Set<() => void>()
+
+  set = (meters: number) => {
+    if (meters === this.meters) return
+    this.meters = meters
+    for (const listener of this.listeners) listener()
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
     }
   }
 }
