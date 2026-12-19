@@ -52,6 +52,7 @@ export const soundParams = [
   'breeze',
   'leaves',
   'rain',
+  'drops',
   'birds',
   'insects',
   'cicadas',
@@ -201,6 +202,7 @@ export class SoundSynth {
     air.breeze = p[at.breeze] as number
     air.leaves = p[at.leaves] as number
     air.rain = p[at.rain] as number
+    air.drops = p[at.drops] as number
     air.birds = p[at.birds] as number
     air.insects = p[at.insects] as number
     air.cicadas = p[at.cicadas] as number

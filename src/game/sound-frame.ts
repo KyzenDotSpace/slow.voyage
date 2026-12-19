@@ -1,4 +1,4 @@
-import { type Crossing, crossingAt } from './crossings'
+import { type Crossing, crossingAt, rainHeard } from './crossings'
 import { engineVoiceIndex } from './engine-sound'
 import { fitCar } from './engines'
 import { landscapeProfiles } from './landscapes'
@@ -37,6 +37,7 @@ import { overheat } from './tyre-heat'
 import { engineIds, type Settings } from './world'
 
 export const shiftClunk = { automatic: 0.6 }
+export const shelterSound = { calm: 0.45, dull: 0.35 }
 
 export class SoundFrame {
   values = freshParams()
@@ -120,7 +121,8 @@ export class SoundFrame {
 
     tyreSignals(wheels, tyres)
     const winter = settings.season === 'winter'
-    const film = wetLevel(car.world.film.wetness, tyres.puddle, settings.weather)
+    const open = 1 - car.shelter
+    const film = wetLevel(car.world.film.wetness, tyres.puddle, settings.weather) * open
     const dry = 1 - 0.8 * film
     const tarmac = tyres.tarmac
     v[at.roll] = roadLevel(speed, false) * tarmac * mixLevels.road
@@ -187,15 +189,18 @@ export class SoundFrame {
 
     const surge = car.boosting ? 1 : 0
     const wind = windLayers(speed, 0, vehicle)
-    v[at.rush] = wind.rush * mixLevels.wind
-    v[at.band] = wind.band + surge * 900
-    v[at.whistle] = wind.whistle * mixLevels.whistle
+    const still = 1 - shelterSound.calm * car.shelter
+    v[at.rush] = wind.rush * mixLevels.wind * still
+    v[at.band] = wind.band * (1 - shelterSound.dull * car.shelter) + surge * 900
+    v[at.whistle] = wind.whistle * mixLevels.whistle * still
     v[at.whistlePitch] = wind.whistlePitch
-    v[at.buffet] = wind.buffet * mixLevels.buffet
+    v[at.buffet] = wind.buffet * mixLevels.buffet * open
     const level = mixLevels.ambience
     v[at.breeze] = ambience.breeze * mixLevels.breeze
     v[at.leaves] = ambience.leaves * level * 0.12
-    v[at.rain] = winter ? 0 : rainLevel(settings.weather) * mixLevels.rain
+    const rain = winter ? 0 : rainLevel(settings.weather) * mixLevels.rain
+    v[at.rain] = rain * rainHeard(car.world, car.s)
+    v[at.drops] = rain * open
     v[at.birds] = ambience.birds * level
     v[at.insects] = ambience.insects * level
     v[at.cicadas] = ambience.cicadas * level * 0.12

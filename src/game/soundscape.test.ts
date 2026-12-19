@@ -139,7 +139,7 @@ describe('surroundings', () => {
   })
 
   it('mixes the three spaces from what surrounds the car', () => {
-    const levels: Record<Space, number> = { open: 0, cut: 0, forest: 0 }
+    const levels: Record<Space, number> = { open: 0, cut: 0, forest: 0, bore: 0 }
     spaceMix({ ...freshSurroundings() }, levels)
     expect(levels.open).toBeGreaterThan(levels.cut + levels.forest)
     spaceMix({ ...freshSurroundings(), enclosure: 1 }, levels)

@@ -143,7 +143,7 @@ export class DriveAudio {
   private around = freshSurroundings()
   private bounces = [freshReflection(), freshReflection()] as const
   private ambience = freshAmbience()
-  private spaceLevels: Record<Space, number> = { open: 0.6, cut: 0, forest: 0 }
+  private spaceLevels: Record<Space, number> = { open: 0.6, cut: 0, forest: 0, bore: 0 }
   private surveyed = Number.POSITIVE_INFINITY
   private vehicle?: Vehicle
   private hits = -1

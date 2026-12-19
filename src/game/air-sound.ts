@@ -135,6 +135,7 @@ export class AirVoice {
   breeze = 0
   leaves = 0
   rain = 0
+  drops = 0
   birds = 0
   insects = 0
   cicadas = 0
@@ -308,7 +309,7 @@ export class AirVoice {
     const cricketOne = this.crickets[0]
     const cricketTwo = this.crickets[1]
     const cricketThree = this.crickets[2]
-    const dropChance = (this.rain * (70 + speed * 7)) / rate
+    const dropChance = (this.drops * (70 + speed * 7)) / rate
     const glassOne = this.glass[0]
     const glassTwo = this.glass[1]
     const glassThree = this.glass[2]

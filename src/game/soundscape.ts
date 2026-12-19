@@ -1,8 +1,9 @@
 import { cycleStage, type DayPhase } from './atmosphere'
+import { crossingAt, crossingWall, rainHeard, shelterAt } from './crossings'
 import { Noise } from './dsp'
 import { smoothStep } from './field'
 import { iced, landscapeProfiles } from './landscapes'
-import { guardrailAt } from './road'
+import { guardrailAt, roadCoordinates } from './road'
 import { soundSpeed } from './sound-design'
 import { waterfallsNear } from './waterfalls'
 import { woodlandCoverage } from './woodland'
@@ -19,6 +20,9 @@ export interface Surroundings {
   fallsPan: number
   railLeft: number
   railRight: number
+  shelter: number
+  rain: number
+  bore: number
 }
 
 export const surveyLayout = {
@@ -45,6 +49,9 @@ export function freshSurroundings(): Surroundings {
     fallsPan: 0,
     railLeft: 0,
     railRight: 0,
+    shelter: 0,
+    rain: 1,
+    bore: 0,
   }
 }
 
@@ -81,6 +88,16 @@ export function surveySurroundings(
     0,
     1,
   )
+  const across = roadCoordinates(world, x, s).distance
+  const site = crossingAt(world, s, 0)
+  out.shelter = shelterAt(world, s, across)
+  out.rain = rainHeard(world, s, across)
+  out.bore = site?.kind === 'tunnel' ? crossingWall(world, site).offset : 0
+  if (out.shelter > 0) {
+    out.left = out.right = Math.max(out.left, out.right, out.shelter)
+    out.enclosure = Math.max(out.enclosure, out.shelter)
+    wall = Math.min(wall, Math.max(near, out.bore * 2))
+  }
   out.wall = wall
   out.water = water
   const profile = landscapeProfiles[settings.landscape]
@@ -160,6 +177,7 @@ export function ambienceLevels(
   out: Ambience,
 ) {
   const hours = wildlifeHours(settings.daylight, clock)
+  const open = 1 - around.shelter
   const profile = landscapeProfiles[settings.landscape]
   const winter = settings.season === 'winter'
   const dry = settings.weather === 'clear' || settings.weather === 'overcast' ? 1 : 0
@@ -167,19 +185,21 @@ export function ambienceLevels(
   const green = clamp(0.3 + around.forest + (profile.woodland ? 0.2 : 0), 0, 1)
   const hot = profile.sound.climate === 'hot'
   const lush = profile.sound.climate === 'lush'
-  out.birds = hours.birds * calm * green * (winter ? 0.35 : 1) * (hot ? 0.4 : 1)
-  out.insects = hours.insects * calm * insectWarmth[settings.season] * (hot ? 0.6 : lush ? 1.3 : 1)
+  out.birds = hours.birds * calm * green * (winter ? 0.35 : 1) * (hot ? 0.4 : 1) * open
+  out.insects =
+    hours.insects * calm * insectWarmth[settings.season] * (hot ? 0.6 : lush ? 1.3 : 1) * open
   out.cicadas =
-    winter || !(hot || lush) ? 0 : dry * clamp(hours.birds * 1.4 - hours.insects, 0, 1) * 0.8
-  out.breeze = breezes[settings.weather] * (1 - 0.5 * around.enclosure)
-  out.leaves = around.forest * (0.25 + breezes[settings.weather]) * (winter ? 0.4 : 1)
+    winter || !(hot || lush) ? 0 : dry * clamp(hours.birds * 1.4 - hours.insects, 0, 1) * 0.8 * open
+  out.breeze = breezes[settings.weather] * (1 - 0.5 * around.enclosure) * open
+  out.leaves = around.forest * (0.25 + breezes[settings.weather]) * (winter ? 0.4 : 1) * open
   const sea = profile.coast !== 'none'
   const frozen = iced(settings) ? 0.3 : 1
-  out.water = sea ? around.water * 0.35 * frozen : around.water * frozen
-  out.surf = sea ? around.water * frozen : 0
-  out.falls = around.falls * frozen
-  out.owls = hours.owls * calm * clamp(0.35 + around.forest, 0, 1) * (hot ? 0.5 : 1)
-  out.herds = hours.herds * (settings.weather === 'storm' ? 0.2 : calm > 0.5 ? 1 : 0.6)
+  const muffled = 1 - 0.85 * around.shelter
+  out.water = (sea ? around.water * 0.35 * frozen : around.water * frozen) * muffled
+  out.surf = (sea ? around.water * frozen : 0) * muffled
+  out.falls = around.falls * frozen * muffled
+  out.owls = hours.owls * calm * clamp(0.35 + around.forest, 0, 1) * (hot ? 0.5 : 1) * open
+  out.herds = hours.herds * (settings.weather === 'storm' ? 0.2 : calm > 0.5 ? 1 : 0.6) * open
   return out
 }
 
@@ -198,8 +218,8 @@ export function freshAmbience(): Ambience {
   }
 }
 
-export type Space = 'open' | 'cut' | 'forest'
-export const spaces = ['open', 'cut', 'forest'] as const
+export type Space = 'open' | 'cut' | 'forest' | 'bore'
+export const spaces = ['open', 'cut', 'forest', 'bore'] as const
 
 export const spaceShapes: Record<
   Space,
@@ -250,6 +270,22 @@ export const spaceShapes: Record<
     tail: 1,
     echoes: [],
   },
+  bore: {
+    seconds: 2.6,
+    decay: 0.62,
+    build: 0.006,
+    bright: 2400,
+    dull: 260,
+    tail: 0.8,
+    echoes: [
+      [0.028, 0.9],
+      [0.057, 0.78],
+      [0.086, 0.66],
+      [0.115, 0.56],
+      [0.172, 0.44],
+      [0.26, 0.32],
+    ],
+  },
 }
 
 export function impulseResponse(space: Space, rate: number): [Float32Array, Float32Array] {
@@ -297,14 +333,17 @@ export function impulseResponse(space: Space, rate: number): [Float32Array, Floa
 }
 
 export function spaceMix(around: Surroundings, out: Record<Space, number>) {
-  out.cut = around.enclosure
-  out.forest = around.forest * (1 - 0.6 * around.enclosure)
-  out.open = clamp(1 - out.cut - out.forest, 0.2, 1) * 0.6
+  const open = 1 - around.shelter
+  out.bore = around.shelter * 1.1
+  out.cut = around.enclosure * open
+  out.forest = around.forest * (1 - 0.6 * around.enclosure) * open
+  out.open = clamp(1 - out.cut - out.forest, 0.2, 1) * 0.6 * open
   return out
 }
 
 export const reflectionLayout = {
   rail: { level: 0.7, bright: 7000 },
+  bore: { level: 0.95, bright: 3200 },
   cliff: { level: 0.55, bright: 4200 },
   trees: { level: 0.5, bright: 2200, gap: 7, scatter: 0.42 },
   reach: 6,
@@ -334,7 +373,7 @@ export function reflection(
   out: Reflection,
   only?: -1 | 1,
 ) {
-  const { rail, cliff, trees, reach, least, shortest, longest, spread } = reflectionLayout
+  const { rail, cliff, trees, bore, reach, least, shortest, longest, spread } = reflectionLayout
   out.level = 0
   out.scatter = 0
   const consider = (side: number, gap: number, level: number, bright: number, scatter = 0) => {
@@ -351,6 +390,8 @@ export function reflection(
     const across = railOffset - side * offset
     if ((side < 0 ? around.railLeft : around.railRight) > 0)
       consider(side, across, rail.level, rail.bright)
+    if (around.shelter > 0)
+      consider(side, around.bore - side * offset, bore.level * around.shelter, bore.bright)
     const face = side < 0 ? around.left : around.right
     if (face > 0.2)
       consider(side, surveyLayout.near - side * offset, cliff.level * face, cliff.bright)
