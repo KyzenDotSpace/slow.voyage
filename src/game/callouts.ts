@@ -12,6 +12,7 @@ export const calloutRules = {
   bank: 2.2,
   lost: 1.1,
   waiting: 3,
+  countFrom: 0.6,
 } as const
 
 export type CalloutKind = 'pass' | 'oncoming' | 'speed' | 'thread'
@@ -192,6 +193,14 @@ export class ChainView {
       this.listeners.delete(listener)
     }
   }
+}
+
+export function countedPoints(award: number, progress: number) {
+  if (award <= 0) return award
+  const settled = Math.min(1, Math.max(0, progress))
+  const eased = 1 - (1 - settled) ** 3
+  const share = calloutRules.countFrom + (1 - calloutRules.countFrom) * eased
+  return Math.max(1, Math.round(award * share))
 }
 
 export function holdFor(callout: Pick<Callout, 'kind'>) {
