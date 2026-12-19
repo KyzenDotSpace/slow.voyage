@@ -9,6 +9,7 @@ import { roadCoordinates, roadPoint } from './road'
 import type { FloraGroup, RoadsideKind } from './scenes/scene'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
+import { woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
 
 export const boulderLayout = {
@@ -19,6 +20,7 @@ export const boulderLayout = {
   plantNearest: 6,
   plantFarthest: 40,
   plantBias: 2.6,
+  lowUnderstorey: 1 / 3,
 } as const
 
 export const plantLook = {
@@ -116,6 +118,14 @@ function suits(group: FloraGroup, height: number, slopeX: number, slopeS: number
   return !group.altitude || (height >= group.altitude[0] && height <= group.altitude[1])
 }
 
+function shaded(world: World, group: FloraGroup, x: number, s: number, rng: () => number) {
+  if (group.woodland === undefined) return true
+  const chance = rng()
+  const { seed, landscape } = world.settings
+  const cover = woodlandCoverage(x, s, seed, landscape)
+  return cover >= group.woodland && chance < cover
+}
+
 function dressed(world: World, plants: Boulder[]) {
   const { landscape, season } = world.settings
   const kinds = landscapeProfiles[landscape].kinds
@@ -138,7 +148,10 @@ function sitePlants(
   const list: Boulder[] = []
   const kinds = landscapeProfiles[world.settings.landscape].kinds
   const options = group.kinds
-  const wanted = group.count
+  const wanted =
+    group.woodland !== undefined && world.settings.quality === 'low'
+      ? Math.round(group.count * boulderLayout.lowUnderstorey)
+      : group.count
   const [nearest, farthest] = widened(
     world,
     group.band ?? [boulderLayout.plantNearest, boulderLayout.plantFarthest],
@@ -170,6 +183,7 @@ function sitePlants(
     if (world.height(point.x, point.s) < shoreHeight + 0.3) continue
     const surface = world.surface(point.x, point.s)
     if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
+    if (!shaded(world, group, point.x, point.s, rng)) continue
     list.push({
       kind,
       x: point.x,
@@ -246,6 +260,7 @@ function farSites(
       const surface = world.surface(x, s)
       if (surface.height < shoreHeight + 0.3) continue
       if (!suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
+      if (!shaded(world, group, x, s, rng)) continue
       const size = spec.size[0] + growth * (spec.size[1] - spec.size[0])
       list.push({
         kind,

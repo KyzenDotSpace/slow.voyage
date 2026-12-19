@@ -27,6 +27,7 @@ export interface FloraGroup {
   altitude?: readonly [lowest: number, highest: number]
   seasons?: readonly Season[]
   far?: { share: number; levels: 1 | 2 | 3 }
+  woodland?: number
 }
 
 export interface GroundTones {
