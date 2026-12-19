@@ -8,8 +8,21 @@ import {
   lampNames,
   lampState,
   onRim,
+  type PartName,
   tyreFlat,
 } from './damage'
+import {
+  type BodyShape,
+  bumperSag,
+  capRegion,
+  LooseParts,
+  type LoosePiece,
+  lampRegion,
+  mirrorGlass,
+  mirrorRegion,
+  partSide,
+  type Region,
+} from './loose-parts'
 import type { VehicleModel } from './model'
 import { worldZ } from './origin'
 import { type Particles, particleKind } from './particles'
@@ -28,6 +41,7 @@ export const wreckLook = {
   flicker: 14,
   smokeRate: [10, 46],
   sparkRate: 120,
+  dragRate: 70,
 } as const
 
 export type DamageMaterial = 'paint' | 'head' | 'tail' | 'glass'
@@ -325,8 +339,17 @@ export class DamageView {
   private wheels: WheelView[] = []
   private screenCentre: THREE.Vector3 | null = null
   private deformable = true
+  private loose = new LooseParts()
+  private shape: BodyShape | null = null
+  private bumpers: Record<Corner, number> = {
+    frontLeft: 0,
+    frontRight: 0,
+    rearLeft: 0,
+    rearRight: 0,
+  }
   private smokeCarry = 0
   private sparkCarry = new Float32Array(4)
+  private dragCarry = new Float32Array(4)
   private steam = new THREE.Color('#e7e9ea')
   private soot = new THREE.Color('#3a3a39')
   private smokeTone = new THREE.Color()
@@ -343,8 +366,10 @@ export class DamageView {
     deformable: boolean,
   ) {
     if (this.model && this.model !== model) this.restore()
+    this.loose.forget()
     this.model = model
     this.parts = null
+    this.shape = null
     this.screenCentre = null
     this.bodyVersion = -1
     this.deformable = deformable
@@ -480,9 +505,67 @@ export class DamageView {
     return count ? sum.divideScalar(count) : new THREE.Vector3(0, lamp[1] + 0.45, lamp[2] + 1.4)
   }
 
-  private deform(model: VehicleModel, dents: readonly Dent[]) {
-    if (!dents.length && !this.parts) return
+  private bodyShape(model: VehicleModel, parts: readonly Part[]): BodyShape {
+    const box = new THREE.Box3()
+    for (const part of parts) box.union(part.box)
+    const front = -box.min.z
+    const rear = box.max.z
+    const halfWidth = Math.max(-box.min.x, box.max.x)
+    const head = model.headlightPositions[0]?.[1] ?? 0.7
+    const tail = model.tailLightPositions?.[0]?.[1] ?? head
+    let floor = Number.POSITIVE_INFINITY
+    const point = new THREE.Vector3()
+    for (const part of parts)
+      for (let at = 0; at < part.rest.length; at += 3) {
+        point
+          .set(part.rest[at] ?? 0, part.rest[at + 1] ?? 0, part.rest[at + 2] ?? 0)
+          .applyMatrix4(part.toCar)
+        const s = -point.z
+        const end = s > 0 ? front : rear
+        if (Math.abs(s) < end - 0.35 || Math.abs(point.x) < halfWidth * 0.6) continue
+        floor = Math.min(floor, point.y)
+      }
+    return {
+      front,
+      rear,
+      halfWidth,
+      headTop: head - 0.06,
+      tailTop: tail - 0.06,
+      floor: Number.isFinite(floor) ? Math.max(0.05, floor) : 0.2,
+    }
+  }
+
+  private field(dents: readonly Dent[], x: number, y: number, z: number, out: THREE.Vector3) {
+    dentField(dents, x, y, z, out)
+    if (this.shape) bumperSag(this.bumpers, this.shape, x, y, z, out)
+    return out
+  }
+
+  private sagging(box: THREE.Box3) {
+    const shape = this.shape
+    if (!shape) return false
+    return corners.some((corner) => {
+      if (this.bumpers[corner] <= 0) return false
+      const front = corner.startsWith('front')
+      const side = corner.endsWith('Right') ? 1 : -1
+      const z = front ? -shape.front : shape.rear
+      const reach = 0.7
+      return (
+        box.max.y > 0 &&
+        box.min.y < (front ? shape.headTop : shape.tailTop) + 0.05 &&
+        (front ? box.min.z < z + reach : box.max.z > z - reach) &&
+        (side > 0 ? box.max.x > 0 : box.min.x < 0)
+      )
+    })
+  }
+
+  private deform(model: VehicleModel, damage: CarDamage) {
+    const dents = damage.dents
+    const hanging = corners.some((corner) => damage.bumpers[corner] > 0)
+    if (!dents.length && !hanging && !this.parts) return
     this.parts ??= this.prepare(model)
+    this.shape ??= this.bodyShape(model, this.parts)
+    for (const corner of corners) this.bumpers[corner] = damage.bumpers[corner]
     const local = new THREE.Vector3()
     const car = new THREE.Vector3()
     const shift = new THREE.Vector3()
@@ -492,10 +575,12 @@ export class DamageView {
     const step = 0.01
     const sphere = new THREE.Sphere()
     for (const part of this.parts) {
-      const touched = dents.some((dent) => {
-        sphere.set(dentPoint.set(dent.x, dent.y, dent.z), dent.radius)
-        return part.box.intersectsSphere(sphere)
-      })
+      const touched =
+        this.sagging(part.box) ||
+        dents.some((dent) => {
+          sphere.set(dentPoint.set(dent.x, dent.y, dent.z), dent.radius)
+          return part.box.intersectsSphere(sphere)
+        })
       const positions = part.position.array as Float32Array
       const normals = part.normal?.array as Float32Array | undefined
       if (!touched) {
@@ -512,7 +597,7 @@ export class DamageView {
         const at = index * 3
         local.set(part.rest[at] ?? 0, part.rest[at + 1] ?? 0, part.rest[at + 2] ?? 0)
         car.copy(local).applyMatrix4(part.toCar)
-        dentField(dents, car.x, car.y, car.z, shift)
+        this.field(dents, car.x, car.y, car.z, shift)
         if (shift.lengthSq() === 0) {
           positions[at] = local.x
           positions[at + 1] = local.y
@@ -534,11 +619,11 @@ export class DamageView {
             .applyMatrix3(part.normalTo)
             .normalize()
           const base = shift.dot(facing)
-          dentField(dents, car.x + step, car.y, car.z, ahead)
+          this.field(dents, car.x + step, car.y, car.z, ahead)
           lean.x = (ahead.dot(facing) - base) / step
-          dentField(dents, car.x, car.y + step, car.z, ahead)
+          this.field(dents, car.x, car.y + step, car.z, ahead)
           lean.y = (ahead.dot(facing) - base) / step
-          dentField(dents, car.x, car.y, car.z + step, ahead)
+          this.field(dents, car.x, car.y, car.z + step, ahead)
           lean.z = (ahead.dot(facing) - base) / step
           lean.addScaledVector(facing, -lean.dot(facing))
           if (lean.length() > 1.5) lean.setLength(1.5)
@@ -586,7 +671,15 @@ export class DamageView {
     if (!model) return this.levels
     if (damage.bodyVersion !== this.bodyVersion) {
       this.bodyVersion = damage.bodyVersion
-      if (this.deformable) this.deform(model, damage.dents)
+      if (this.deformable) this.deform(model, damage)
+      if (!damage.lost.size && this.loose.cut) this.loose.restore()
+      for (const [part, name] of [
+        ['mirrorLeft', 'wing-mirror-left'],
+        ['mirrorRight', 'wing-mirror-right'],
+      ] as const) {
+        const housing = model.firstPerson.getObjectByName(name)
+        if (housing) housing.visible = !damage.lost.has(part)
+      }
     }
     const spots = this.uniforms.scuffSpots.value
     const ways = this.uniforms.scuffWays.value
@@ -659,6 +752,145 @@ export class DamageView {
       this.sparks(damage, physics, seconds, dt, particles)
     }
     return levels
+  }
+
+  detach(part: PartName): LoosePiece | null {
+    const model = this.model
+    if (!model) return null
+    const root = model.exterior ?? model.group
+    const side = partSide(part)
+    const spins = new Set<THREE.Object3D>(model.wheels)
+    if (part.startsWith('cap')) {
+      const corner = (part.slice(3, 4).toLowerCase() + part.slice(4)) as Corner
+      const wheel = this.wheels.find((entry) => entry.corner === corner)
+      if (!wheel) return null
+      model.group.updateMatrixWorld(true)
+      const axle = wheel.spin
+        .getWorldPosition(new THREE.Vector3())
+        .applyMatrix4(model.group.matrixWorld.clone().invert())
+      return this.cut(
+        model,
+        this.meshes(wheel.spin, new Set()),
+        capRegion(axle, side, this.wheelRadius),
+        true,
+      )
+    }
+    const body = this.meshes(root, spins)
+    if (part.startsWith('mirror')) {
+      const region = mirrorRegion(body, model.group, side, this.track / 2)
+      return region ? this.cut(model, body, region, false) : null
+    }
+    const head = part.startsWith('lampHead')
+    const lamps = body.filter((mesh) =>
+      head ? /headlight/i.test(mesh.name) : /tail|stop|brake/i.test(mesh.name),
+    )
+    const spots = (head ? model.headlightPositions : model.tailLightPositions) ?? []
+    const spot = spots.find(([x]) => x * side > 0)
+    if (!spot) return null
+    const piece = this.cut(model, lamps, lampRegion(new THREE.Vector3(...spot), side), false)
+    if (piece)
+      piece.object.traverse((object) => {
+        if (!(object instanceof THREE.Mesh) || Array.isArray(object.material)) return
+        const dark = object.material.clone()
+        if (dark instanceof THREE.MeshStandardMaterial) {
+          dark.emissive.set(0x000000)
+          dark.emissiveIntensity = 0
+        }
+        object.material = dark
+        object.userData.ownMaterial = true
+      })
+    return piece
+  }
+
+  mirrorSpot() {
+    const model = this.model
+    if (!model) return null
+    const body = this.meshes(model.exterior ?? model.group, new Set<THREE.Object3D>(model.wheels))
+    const glass = mirrorGlass(body, model.group, 1, this.track / 2)
+    return glass ? -glass.getCenter(new THREE.Vector3()).z : null
+  }
+
+  private meshes(root: THREE.Object3D, skip: ReadonlySet<THREE.Object3D>) {
+    const found: THREE.Mesh[] = []
+    root.traverse((object) => {
+      if (
+        !(object instanceof THREE.Mesh) ||
+        object instanceof THREE.InstancedMesh ||
+        object instanceof THREE.SkinnedMesh ||
+        within(object, skip) ||
+        !shownWithin(object, root)
+      )
+        return
+      found.push(object)
+    })
+    return found
+  }
+
+  private cut(model: VehicleModel, meshes: readonly THREE.Mesh[], region: Region, owned: boolean) {
+    return this.loose.detach(model.group, meshes, region, owned)
+  }
+
+  drag(
+    damage: CarDamage,
+    physics: CarPhysics,
+    seconds: number,
+    dt: number,
+    particles: Particles | null,
+  ) {
+    const pace = Math.hypot(physics.speed, physics.lateralSpeed)
+    const { footprint } = damage.chassis
+    const cos = Math.cos(physics.yaw)
+    const sin = Math.sin(physics.yaw)
+    const moveX = -sin * physics.speed + cos * physics.lateralSpeed
+    const moveS = cos * physics.speed + sin * physics.lateralSpeed
+    let level = 0
+    for (const [index, corner] of corners.entries()) {
+      if (!damage.bumperTouching(corner) || pace < 1.5) {
+        this.dragCarry[index] = 0
+        continue
+      }
+      const front = corner.startsWith('front')
+      const side = corner.endsWith('Right') ? 1 : -1
+      const wheel = physics.suspension.wheels.find(
+        (entry) => entry.front === front && Math.sign(entry.localX) === side,
+      )
+      if (!wheel?.contact) continue
+      const road = wheel.onRoad ? 1 : 0.3
+      level = Math.max(level, road * Math.min(1, pace / 18))
+      if (!particles || dt <= 0 || !wheel.onRoad) continue
+      const localX = side * footprint.halfWidth * 0.86
+      const localS = front ? footprint.front * 0.96 : -footprint.rear * 0.96
+      const x = physics.x + localX * cos - localS * sin
+      const s = physics.s + localX * sin + localS * cos
+      let carry =
+        (this.dragCarry[index] ?? 0) +
+        (wreckLook.dragRate + pace * 4) * Math.max(0.6, particles.rate) * dt
+      while (carry >= 1) {
+        carry -= 1
+        const r1 = Math.random() - 0.5
+        const r2 = Math.random() - 0.5
+        const r3 = Math.random()
+        this.emberTone.copy(this.ember).multiplyScalar(0.7 + r3 * 0.9)
+        particles.emit(
+          particleKind.spark,
+          x + r1 * 0.2,
+          wheel.ground + 0.03,
+          worldZ(s) + r2 * 0.2,
+          moveX * (0.15 + r3 * 0.35) + r1 * 2.2,
+          0.4 + Math.random() * 1.8,
+          -(moveS * (0.15 + r3 * 0.35)) + r2 * 2.2,
+          0.1 + Math.random() * 0.18,
+          0.007 + r3 * 0.007,
+          0,
+          wheel.ground + 0.02,
+          this.emberTone,
+          1,
+          seconds,
+        )
+      }
+      this.dragCarry[index] = carry
+    }
+    return level
   }
 
   private smoke(

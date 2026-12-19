@@ -737,7 +737,13 @@ export class RoadEngine {
     finishPaint(this.car.body, this.settings.color)
     this.shadeUnderside(this.car)
     this.contact.add(this.wheelShade)
-    this.scene.add(this.car.group, this.contact, this.bayFill, this.debris.mesh)
+    this.scene.add(
+      this.car.group,
+      this.contact,
+      this.bayFill,
+      this.debris.mesh,
+      this.crash.debris.group,
+    )
     this.canvas.dataset.vehicleShown = this.settings.vehicle
     this.canvas.dataset.bodyShown = bodyFor(this.settings)?.id ?? ''
     if (!budget.software) {
@@ -1853,13 +1859,14 @@ export class RoadEngine {
     const damage = this.world.fences
     const debris = this.debris
     debris.sync(this.world.course)
+    this.crash.debris.sync(this.world.course)
     const pending = damage.pending
     if (pending.length) {
       this.terrain.refreshFences(pending.map((event) => event.s))
       for (const event of pending) debris.spawn(event, this.effects?.particles, seconds)
       pending.length = 0
     }
-    debris.update(this.paused || this.photo ? 0 : dt, this.world)
+    debris.update(this.paused || this.photo ? 0 : dt, this.world, this.crash.contact(this.physics))
   }
   stickDriven() {
     return (
@@ -2203,6 +2210,7 @@ export class RoadEngine {
       this.effects?.particles ?? null,
       this.audio.bus,
       this.paused || this.photo || !this.started || this.workshop.session.active,
+      this.world,
     )
     const notices = this.crash.drain()
     if (notices.length) showDamage(notices)
@@ -2700,6 +2708,7 @@ export class RoadEngine {
     this.wiperBlades.dispose()
     this.wake?.dispose()
     this.debris.dispose()
+    this.crash.debris.dispose()
     this.skids.dispose()
     this.discGlow.dispose()
     this.calipers.dispose()

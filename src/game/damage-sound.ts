@@ -14,6 +14,8 @@ export const damageVoice = {
   grind: 0.5,
   flap: 0.75,
   hiss: 0.18,
+  clatter: 0.55,
+  drag: 0.6,
 }
 
 interface Loop {
@@ -25,6 +27,7 @@ export class DamageSound {
   private bus: SoundBus | null = null
   private grind: Loop | null = null
   private hiss: Loop | null = null
+  private scrape: Loop | null = null
   private flapPhase = 0
 
   connect(bus: SoundBus | null) {
@@ -32,6 +35,32 @@ export class DamageSound {
     this.bus = bus
     this.grind = this.loop(bus, 'bandpass', 2400, 1.1)
     this.hiss = this.loop(bus, 'highpass', 3800, 0.7)
+    this.scrape = this.loop(bus, 'bandpass', 900, 0.8)
+  }
+
+  clatter(strength: number) {
+    const bus = this.bus
+    if (!bus) return
+    const t = bus.context.currentTime
+    const level = mixLevels.impact * damageVoice.clatter * clamp(strength, 0.15, 1)
+    this.tone(bus, t, 520 + Math.random() * 380, 260, level * 0.35, 0.025)
+    this.noise(bus, t, 1800 + Math.random() * 1600, 3, level, 0.02)
+    this.noise(
+      bus,
+      t + 0.04 + Math.random() * 0.03,
+      2600 + Math.random() * 1800,
+      4,
+      level * 0.45,
+      0.015,
+    )
+  }
+
+  drag(level: number, pace: number) {
+    const bus = this.bus
+    if (!bus || !this.scrape) return
+    const t = bus.context.currentTime
+    this.scrape.gain.gain.setTargetAtTime(level * mixLevels.scrape * damageVoice.drag, t, 0.05)
+    this.scrape.filter.frequency.setTargetAtTime(700 + pace * 45, t, 0.1)
   }
 
   burst() {
@@ -96,6 +125,7 @@ export class DamageSound {
     const t = bus.context.currentTime
     this.grind?.gain.gain.setTargetAtTime(0, t, 0.05)
     this.hiss?.gain.gain.setTargetAtTime(0, t, 0.05)
+    this.scrape?.gain.gain.setTargetAtTime(0, t, 0.05)
     this.flapPhase = 0
   }
 
