@@ -95,7 +95,7 @@ export async function measureFrames(quality: Settings['quality'], options: Frame
     })
     await page.locator('.intro .primary-button').click({ timeout: 300000 })
     await page.keyboard.press('f')
-    await page.waitForSelector('[data-assistance="full"]')
+    await page.waitForFunction(() => Reflect.get(window, 'voyage')?.assistance === 'full')
     await page.waitForTimeout((options.settle ?? 6) * 1000)
     await page.evaluate(() => {
       const scope = window as unknown as Record<
