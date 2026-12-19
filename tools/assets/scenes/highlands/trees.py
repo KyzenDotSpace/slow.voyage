@@ -1,45 +1,9 @@
 TRUNK_FLARE = (1.9, 1.55, 1.3, 1.15, 1.06)
 SHRUB_FLARE = (1.25, 1.1)
-PINE_NEEDLES = ((0.05, 0.088, 0.058), (0.104, 0.154, 0.094))
 BIRCH_GREENS = ((0.07, 0.112, 0.022), (0.136, 0.168, 0.036))
 WILLOW_GREYS = ((0.062, 0.094, 0.05), (0.126, 0.158, 0.084))
 
 SPECIES = {
-    "scots-pine": {
-        "kind": "broadleaf",
-        "bare": False,
-        "seed": 149,
-        "top": 0.95,
-        "half_width": 0.42,
-        "step": 0.022,
-        "stems": [((0.0, 0.0, -0.03), (0.03, 0.0, 1.0), 0.56)],
-        "wander": 0.02,
-        "lobes": [
-            {"centre": (0.0, 0.0, 0.7), "radii": (0.26, 0.24, 0.13), "weight": 2.6, "floor": -0.6, "shell": 0.66},
-            {"centre": (-0.28, 0.04, 0.62), "radii": (0.15, 0.14, 0.08), "weight": 1.2, "shell": 0.66},
-            {"centre": (0.3, -0.03, 0.66), "radii": (0.14, 0.14, 0.08), "weight": 1.1, "shell": 0.66},
-            {"centre": (0.1, 0.05, 0.84), "radii": (0.18, 0.16, 0.08), "weight": 1.2, "shell": 0.66},
-            {"centre": (-0.16, -0.05, 0.82), "radii": (0.13, 0.13, 0.07), "weight": 0.8, "shell": 0.66},
-        ],
-        "attractors": 1150,
-        "influence": 0.24,
-        "kill": 0.04,
-        "lift": 0.06,
-        "twigs": (3, 5),
-        "twig_length": 0.04,
-        "tip": 0.0018,
-        "girth": 0.036,
-        "flare": TRUNK_FLARE,
-        "bark": 1.5,
-        "depth_shade": 0.5,
-        "leaf_limit": 0.0026,
-        "leaves": 26,
-        "scatter": 0.008,
-        "leaf": 0.024,
-        "slim": 0.2,
-        "droop": 0.05,
-        "greens": PINE_NEEDLES,
-    },
     "downy-birch": {
         "kind": "broadleaf",
         "bare": True,

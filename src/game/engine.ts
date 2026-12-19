@@ -14,6 +14,7 @@ import {
 } from './atmosphere'
 import { DriveAudio } from './audio'
 import { away, idleTime, untouched } from './away'
+import { rockSnow } from './boulders'
 import { Calipers } from './calipers'
 import { DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
@@ -129,7 +130,7 @@ import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from '
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
 import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
-import { snowCover } from './snow'
+import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { keepBumpsFinite } from './steady-bump'
@@ -1285,7 +1286,9 @@ export class RoadEngine {
       settings.wheelStyle !== this.settings.wheelStyle ||
       settings.rimFinish !== this.settings.rimFinish
     const groundChange =
-      settings.landscape !== this.settings.landscape || settings.season !== this.settings.season
+      settings.landscape !== this.settings.landscape ||
+      settings.season !== this.settings.season ||
+      snowLies(settings) !== snowLies(this.settings)
     const assistanceChange = settings.autodriveMode !== this.settings.autodriveMode
     if (roadChange || vehicleChange || settings.laneCruise !== this.settings.laneCruise)
       this.pilot.reset()
@@ -1727,6 +1730,7 @@ export class RoadEngine {
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     crossingSnow.value = snow
+    rockSnow.value = snow
     this.terrain.roadWetness.value = this.world.film.wetness
     this.terrain.roadSurface.setCondition(
       this.settings.roadWear,

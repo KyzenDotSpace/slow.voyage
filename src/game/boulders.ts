@@ -8,6 +8,7 @@ import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { clearStones } from './road-clearance'
 import type { FloraGroup, RoadsideKind } from './scenes/scene'
+import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { woodlandCoverage } from './woodland'
@@ -31,6 +32,26 @@ export const plantLook = {
   crown: 0.55,
   cast: 0.14,
   through: 0.3,
+}
+
+export const rockSnow = { value: 0 }
+
+export const rockCap = { tone: [0.82, 0.85, 0.88], flat: [0.3, 0.75], slope: 0.35 } as const
+
+export function snowOnRock(material: THREE.MeshStandardMaterial) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.rockSnow = rockSnow
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float rockSnow;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+float rockUp = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].toFixed(2)}, rockUp) * min(1.0, rockSnow / ${rockCap.slope.toFixed(2)});
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
+      )
+  }
+  material.customProgramCacheKey = () => 'rock-snow'
 }
 
 export function shadePlant(material: THREE.MeshStandardMaterial, base: number, rise: number) {
@@ -130,10 +151,12 @@ function shaded(world: World, group: FloraGroup, x: number, s: number, rng: () =
 function dressed(world: World, plants: Boulder[]) {
   const { landscape, season } = world.settings
   const kinds = landscapeProfiles[landscape].kinds
+  const snowed = snowLies(world.settings)
   return plants.flatMap((plant) => {
     const kind = kinds[plant.kind]?.looks?.[season] ?? plant.kind
     const spec = kinds[kind]
-    if (!present(world, spec) || (season === 'winter' && spec.leafy)) return []
+    if (!present(world, spec) || (season === 'winter' && spec.leafy) || (snowed && spec.buried))
+      return []
     if (kind === plant.kind) return [plant]
     return [{ ...plant, kind, radius: plant.size * spec.solid, rise: risen(spec, plant.size) }]
   })
@@ -467,7 +490,8 @@ export class Boulders {
       if (material instanceof THREE.MeshStandardMaterial) {
         material.envMapIntensity = 0.4
         material.vertexColors = false
-        if (!rock) {
+        if (rock) snowOnRock(material)
+        else {
           material.metalness = 0
           material.metalnessMap = null
           material.side = THREE.DoubleSide

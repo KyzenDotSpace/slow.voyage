@@ -15,7 +15,7 @@ import swordFernUrl from '../../assets/scenes/forest/sword-fern.glb?url'
 import type { FieldTones, RoadsideKind, Scene } from './scene'
 import { scatteredRocks, smallBush, stockRocks, stump } from './stock'
 
-const fern = { url: swordFernUrl, solid: 0, glow: 3.2 } as const
+const fern = { url: swordFernUrl, solid: 0, glow: 3.2, buried: true } as const
 
 const kinds: Record<string, RoadsideKind> = {
   ...stockRocks,
@@ -88,6 +88,7 @@ export const forest: Scene = {
       field: { ...field, dry: '#7e7440', dryness: 0.16, shade: [0.7, 0.72, 0.54] },
     },
     winter: {
+      snow: true,
       ground: { base: '#c9d2d4', light: '#e9eef0' },
       field: {
         dry: '#5d6a52',
