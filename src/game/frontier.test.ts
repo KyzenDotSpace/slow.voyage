@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { closureHaze } from './cinema'
 import { footprints, outline } from './collision'
 import { neutralInput } from './controls'
 import {
@@ -13,6 +14,7 @@ import {
   wallObstacle,
 } from './frontier'
 import { groundLayout } from './ground-grid'
+import { openLayout } from './open-grid'
 import { crownReach, sceneryLayout } from './open-scenery'
 import { CarPhysics, type Input } from './physics'
 import { roadWidths } from './road'
@@ -351,6 +353,14 @@ describe('mist and the line across the country', () => {
     expect(veilShare(-behind, 6)).toBe(0)
     expect(veilShare(0, 20)).toBeLessThan(0.05)
     expect(veilShare(-behind, far)).toBe(1)
+  })
+
+  test('the fog behind the car is whole before the kept world ends and starts well behind the driver', () => {
+    expect(closureHaze.full).toBeLessThan(frontierLayout.cover + closureLayout.veil.ahead)
+    expect(frontierLayout.trail - closureLayout.veil.ahead + closureHaze.onset).toBeGreaterThan(60)
+    expect(closureHaze.onset).toBeLessThan(0)
+    expect(closureHaze.sky).toBe(openLayout.reach)
+    expect(closureHaze.crest).toBeGreaterThan(closureLayout.mist.crest)
   })
 
   test('the sheets begin where the ground is already the colour of the mist', () => {

@@ -2526,6 +2526,7 @@ export class RoadEngine {
       air.sunDirection.copy(this.sun.position).sub(this.sun.target.position).normalize()
       air.sunColor.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.14)
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
+      this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {
         air.hazeColor.copy(this.scene.fog.color)
         air.scatter.fromArray(scatterFor(this.scene.fog.density))
@@ -2558,7 +2559,9 @@ export class RoadEngine {
           : 0
       pipeline.lensTime = this.dayClock
       if (this.ultra) this.gpuClock?.begin()
+      this.closure.veil(false)
       pipeline.render(this.scene, this.camera)
+      this.closure.veil(true)
       this.gpuClock?.end()
     } else this.renderer.render(this.scene, this.camera)
     this.camera.position.z = eye
