@@ -43,6 +43,10 @@ export const effectsLayout = {
   wispSunlit: 0.3,
   dustCarry: 0.55,
   dustOpacity: 0.65,
+  dustLife: [1, 1],
+  dustRise: [0.3, 1.1],
+  dustGrowth: [0.9, 0.5],
+  dustFling: [1.5, 3],
   dustSunlit: 0.18,
   shroud: 0.15,
   waist: 0.85,
@@ -359,7 +363,10 @@ export class RoadEffects {
         } else if (plume.kind === 'dust') {
           const lift = Math.min(1, speed / effectsLayout.dustFull)
           const reach = plume.reach
-          const fling = plume.roost * (2 + r3 * 5) * (p.speed < -0.5 ? -1 : 1)
+          const fling =
+            plume.roost *
+            (effectsLayout.dustFling[0] + r3 * effectsLayout.dustFling[1]) *
+            (p.speed < -0.5 ? -1 : 1)
           const fan = outward * (1.2 + r3 * 2.6 * lift)
           const wisp = reach < 1
           const lag = Math.random() * dt
@@ -371,13 +378,18 @@ export class RoadEffects {
             wisp
               ? moveX * effectsLayout.wispCarry + r1 * 0.3
               : moveX * effectsLayout.dustCarry + r1 * 1.6 + rightX * fan - forwardX * fling,
-            (0.6 + r3 * 2.2 * lift) * reach + plume.roost * (0.6 + r3 * 1.6),
+            (effectsLayout.dustRise[0] + r3 * effectsLayout.dustRise[1] * lift) * reach +
+              plume.roost * (0.3 + r3 * 0.8),
             wisp
               ? moveZ * effectsLayout.wispCarry + r2 * 0.3
               : moveZ * effectsLayout.dustCarry + r2 * 1.6 + rightZ * fan - forwardZ * fling,
-            (2.4 + r3 * 2.4) * reach,
+            wisp
+              ? (2.4 + r3 * 2.4) * reach
+              : effectsLayout.dustLife[0] + r3 * effectsLayout.dustLife[1],
             (0.5 + lift * 0.25) * (0.35 + 0.65 * reach) * (wisp ? 0.45 + r3 * 1.1 : 1 + r1 * 0.5),
-            (1.8 + lift * 0.8) * (0.35 + 0.65 * reach) * (wisp ? 0.6 : 1),
+            wisp
+              ? (1.8 + lift * 0.8) * (0.35 + 0.65 * reach) * 0.6
+              : effectsLayout.dustGrowth[0] + lift * effectsLayout.dustGrowth[1],
             wisp ? effectsLayout.wispFloor : 0.2,
             wisp ? this.wispTone : this.tone,
             Math.min(
