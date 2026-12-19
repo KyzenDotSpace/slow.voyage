@@ -968,6 +968,7 @@ export class RoadEngine {
   }
   start(assistance: AssistanceMode = 'off') {
     this.started = true
+    this.physics.chillTyres(this.settings)
     this.assistance = assistance
     this.pilot.reset()
     this.paused = false

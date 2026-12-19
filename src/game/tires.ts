@@ -2,6 +2,7 @@ import { gravityShare } from './aero'
 import { surfaceGrip } from './grip'
 import { snowPack } from './snow'
 import type { ChassisPose, WheelState } from './suspension'
+import { rubberGrip } from './tyre-heat'
 import { type Drivetrain, type VehicleMetrics, vehicleMetrics, yawInertia } from './vehicles'
 import { clamp, type Settings } from './world'
 
@@ -218,10 +219,12 @@ export function solveTires(
     rise = 0
   for (const wheel of wheels) {
     const planing = clamp(Math.abs(pose.speed) / standingWater.planing, 0, 1)
+    const surface = surfaceGrip(settings, wheel.onRoad, wheel.sand)
     const friction =
-      surfaceGrip(settings, wheel.onRoad, wheel.sand) *
+      surface *
       (wheel.onRoad ? residualGrip : 1) *
       (wheel.grip ?? 1) *
+      rubberGrip(wheel.heat, surface) *
       (1 - standingWater.grip * wheel.puddle * planing)
     const capacity = wheel.contact ? friction * wheel.load * dt : 0
     capacities.push(capacity)
