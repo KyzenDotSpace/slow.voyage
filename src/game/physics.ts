@@ -27,6 +27,7 @@ import {
   pedalMap,
   tractionAllowed,
 } from './drive-modes'
+import { Driveline } from './driveline'
 import {
   boostPull,
   type Fitted,
@@ -148,6 +149,7 @@ export class CarPhysics {
   scrapeNormalS = 0
   wading = 0
   gearbox = new Gearbox(engineProfiles.touring)
+  readonly driveline = new Driveline()
   driveForce = 0
   spool = 0
   boosting = false
@@ -213,6 +215,7 @@ export class CarPhysics {
     this.yaw = road.yaw
     this.speed = this.yawRate = this.lateralSpeed = this.verticalSpeed = 0
     this.crosswind.reset(this.world.settings.seed)
+    this.driveline.reset()
     this.steeringControl.reset()
     this.hold.reset()
     this.drift.reset()
@@ -431,6 +434,17 @@ export class CarPhysics {
           ? stick.engineBraking(this.speed) * stickShift.stall.compression
           : 0
     this.brakeHeat = heatBrakes(this.brakeHeat, brake ? this.brakeForce : 0, this.speed, dt)
+    this.driveline.update(
+      {
+        load: neutral ? 0 : this.driveForce - (brake ? 0 : this.brakeForce),
+        throttle: input.throttle,
+        gear: stick.gear,
+        manual,
+        vehicle: settings.vehicle,
+        feathered: input.steeringSource === 'automatic',
+      },
+      dt,
+    )
     const gripSteering = Math.atan(
       (vehicle.wheelbase * this.drivingGrip(!this.offroad, this.sand) * 9.81) / Math.max(v * v, 1),
     )
@@ -700,7 +714,7 @@ export class CarPhysics {
       acceleration.lateral - (grounded.length ? wind.push : 0),
       handbrake,
     )
-    this.forwardLoad = acceleration.forward
+    this.forwardLoad = acceleration.forward + this.driveline.surge
     const climber = this.suspension.wheels.reduce<WheelState | null>(
       (highest, wheel) => (wheel.contact && wheel.lift > (highest?.lift ?? 0) ? wheel : highest),
       null,
