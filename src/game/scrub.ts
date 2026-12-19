@@ -31,8 +31,8 @@ export const rubbleLayout = {
   cell: 6,
   front: 0.7,
   spread: 2.6,
-  stones: [1, 4],
-  size: [0.32, 0.8],
+  stones: [2, 5],
+  size: [0.4, 0.95],
   scatter: 1.4,
   clearance: 0.4,
 } as const
@@ -64,6 +64,7 @@ function plant(rng: () => number): Plant {
     yaw: rng() * Math.PI,
     shade: 0.85 + rng() * 0.3,
     cover: false,
+    dust: true,
   }
 }
 

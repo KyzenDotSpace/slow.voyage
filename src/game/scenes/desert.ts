@@ -356,7 +356,7 @@ export const desert: Scene = {
   snowLine: null,
   treeLine: 46,
   woodland: null,
-  roadside: { trees: 5, shrubs: 6, conifers: 0, narrow: 0, scrub: 0.62, rubble: 0.35 },
+  roadside: { trees: 5, shrubs: 6, conifers: 0, narrow: 0, scrub: 0.62, rubble: 0.5 },
   grass: 1200,
   ground: { base: '#c46c3a', light: '#e6cf98' },
   field,

@@ -724,13 +724,13 @@ export class Terrain {
           groundLayout.tileLength,
           random(Math.imul(id, 613) + settings.seed * 211 + 5),
         ),
+        ...vergeRubble(this.world, start, groundLayout.tileLength, profile.roadside.rubble ?? 0),
         ...planCuttings(
           this.world,
           start,
           groundLayout.tileLength,
           random(Math.imul(id, 743) + settings.seed * 307 + 13),
         ),
-        ...vergeRubble(this.world, start, groundLayout.tileLength, profile.roadside.rubble ?? 0),
       ].filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
@@ -880,7 +880,30 @@ export class Terrain {
       if (!geometry) continue
       const shrub = variant >= 2 && variant < 4
       const count = vegetationCounts[variant] ?? 0
-      const hedge = shrub ? thicket.filter((plant) => plant.variant === variant) : []
+      const hedge = shrub ? thicket.filter((plant) => plant.variant === variant && !plant.dust) : []
+      const dusty = shrub ? thicket.filter((plant) => plant.variant === variant && plant.dust) : []
+      const sow = (mesh: THREE.InstancedMesh, index: number, plant: (typeof thicket)[number]) => {
+        const ground = groundSurface.sample(plant.x, plant.s) - plantRootRecess
+        matrix.position.set(plant.x, ground, start - plant.s)
+        softs.push(
+          bush(mesh, index, plant.x, plant.s, plant.width, ground + plant.height * bushBody),
+        )
+        shades.push(plant.x, plant.s, plant.width)
+        mesh.setMatrixAt(
+          index,
+          plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
+        )
+        plantTint(color, plant.shade, plant.x, plant.s)
+        mesh.setColorAt(index, color)
+      }
+      if (dusty.length) {
+        const scrub = instances(geometry, this.foliage.dustMaterial, dusty.length)
+        for (const [index, plant] of dusty.entries()) sow(scrub, index, plant)
+        scrub.count = dusty.length
+        scrub.castShadow = true
+        scrub.customDepthMaterial = this.foliage.shadowMaterial
+        group.add(scrub)
+      }
       if (!count && !hedge.length) continue
       const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
       let placed = 0
@@ -932,20 +955,7 @@ export class Terrain {
         if (variant === evergreenTile) color.multiply(relief)
         trees.setColorAt(placed++, color)
       }
-      for (const plant of hedge) {
-        const ground = groundSurface.sample(plant.x, plant.s) - plantRootRecess
-        matrix.position.set(plant.x, ground, start - plant.s)
-        softs.push(
-          bush(trees, placed, plant.x, plant.s, plant.width, ground + plant.height * bushBody),
-        )
-        shades.push(plant.x, plant.s, plant.width)
-        trees.setMatrixAt(
-          placed,
-          plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
-        )
-        plantTint(color, plant.shade, plant.x, plant.s)
-        trees.setColorAt(placed++, color)
-      }
+      for (const plant of hedge) sow(trees, placed++, plant)
       trees.count = placed
       trees.castShadow = true
       trees.customDepthMaterial = this.foliage.shadowMaterial
@@ -1183,7 +1193,8 @@ export class Terrain {
           for (const plant of group.children) {
             if (
               !(plant instanceof THREE.InstancedMesh) ||
-              plant.material !== this.foliage.treeMaterial
+              (plant.material !== this.foliage.treeMaterial &&
+                plant.material !== this.foliage.dustMaterial)
             )
               continue
             for (let index = 0; index < plant.count; index++) {
@@ -1220,13 +1231,15 @@ export class Terrain {
     else this.openMaterial.corridorSpan.value.set(1, 0)
   }
   tintFoliage(settings: Settings) {
-    const material = this.foliage.treeMaterial
     const tint = landscapeProfiles[settings.landscape].foliage
-    material.color.set(tint ?? '#ffffff').multiplyScalar(tint ? foliageWarmth : 1)
-    material.emissive.set(palettes[settings.season].tree).multiplyScalar(0.012)
+    for (const material of [this.foliage.treeMaterial, this.foliage.dustMaterial]) {
+      material.color.set(tint ?? '#ffffff').multiplyScalar(tint ? foliageWarmth : 1)
+      material.emissive.set(palettes[settings.season].tree).multiplyScalar(0.012)
+    }
   }
   setNight(dark: boolean) {
     this.foliage.treeMaterial.emissiveIntensity = dark ? 0.1 : 1
+    this.foliage.dustMaterial.emissiveIntensity = dark ? 0.1 : 1
     this.glowMaterial.color.setScalar(dark ? 3.2 : 1.1)
     this.reflectorMaterial.emissiveIntensity = dark ? 1.8 : 0.25
     this.fallShade.value = dark ? waterfallLayout.nightShade : 1
@@ -1474,7 +1487,11 @@ export class Terrain {
     }
   }
   coverEdges(sampled: boolean) {
-    for (const material of [this.foliage.treeMaterial, this.bladeMaterial]) {
+    for (const material of [
+      this.foliage.treeMaterial,
+      this.foliage.dustMaterial,
+      this.bladeMaterial,
+    ]) {
       if (material.alphaToCoverage === sampled) continue
       material.alphaToCoverage = sampled
       material.needsUpdate = true

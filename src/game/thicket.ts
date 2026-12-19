@@ -42,6 +42,7 @@ export interface VergeShrub {
   yaw: number
   shade: number
   cover: boolean
+  dust?: boolean
 }
 
 export interface Keepout {
