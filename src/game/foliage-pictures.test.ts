@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { boleLayout, Foliage } from './foliage'
+import * as THREE from 'three'
+import { barkMoss, boleLayout, Foliage, leafGrade } from './foliage'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 
 const requested: string[] = []
@@ -64,4 +65,28 @@ test('only landscapes that ask for tall trunks lift their crowns, and never past
     expect(foliage.lift.value).toBeLessThanOrEqual(boleLayout.ceiling)
   }
   expect(landscapeProfiles.forest.boles).toBeGreaterThan(0.3)
+})
+
+test('green moss on a trunk below its crown takes the bark shading, not the leaf grade', () => {
+  const foliage = new Foliage('summer')
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  foliage.treeMaterial.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  expect(shader.vertexShader).toContain('varying float foliageBole;')
+  expect(shader.vertexShader).toMatch(
+    /foliageBole = dot\(cluster, cluster\) < 0\.5 \? boleBase : 0\.0;/,
+  )
+  expect(shader.fragmentShader).toContain('varying float foliageBole;')
+  const moss = shader.fragmentShader.indexOf('float foliageMoss')
+  const cut = shader.fragmentShader.indexOf('foliageLeaf *= 1.0 - foliageMoss;')
+  const graded = shader.fragmentShader.indexOf('diffuseColor.rgb = mix(foliageBark, foliageGraded')
+  expect(moss).toBeGreaterThan(0)
+  expect(cut).toBeGreaterThan(moss)
+  expect(graded).toBeGreaterThan(cut)
+  expect(shader.fragmentShader).toContain('foliageBole > 0.0 ?')
+  expect(barkMoss.fade).toBeLessThan(1)
+  expect(leafGrade.root).toBeLessThan(0.5)
 })
