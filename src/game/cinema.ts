@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { gradeChunk, gradeLut } from './grade'
 import { fringeChunk, lensChunk, lensLook, sunOnScreen } from './lens'
+import { openLayout } from './open-grid'
 import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 
@@ -113,6 +114,15 @@ export const airLook = {
   cloudShade: 0.42,
 } as const
 
+export const closureHaze = {
+  onset: -60,
+  full: 175,
+  sky: openLayout.reach,
+  crest: 200,
+  fade: 400,
+  level: 0.97,
+} as const
+
 function lobe(g: number, share: number) {
   const scale = (share * (1 - g) ** 3) / (1 - g * g)
   return `${scale.toFixed(5)} * ${(1 - g * g).toFixed(4)} / pow(${(1 + g * g).toFixed(4)} - ${(2 * g).toFixed(3)} * cosine, 1.5)`
@@ -123,6 +133,7 @@ uniform vec3 sunDirection;
 uniform vec3 sunColor;
 uniform vec3 hazeColor;
 uniform vec3 scatter;
+uniform vec4 closureMist;
 uniform vec3 cloudShadow;
 float airHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -149,6 +160,24 @@ float cloudCover(vec2 ground) {
   float cut = mix(0.79, 0.28, cloudShadow.x);
   return smoothstep(cut - 0.04, cut + ${airLook.cloudSoft.toFixed(2)}, total);
 }
+float airLobe(float cosine) {
+  return ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
+}
+vec3 airTint(vec3 ray) {
+  return hazeColor * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * airLobe(dot(ray, sunDirection)) * ${airLook.sunGlow.toFixed(2)};
+}
+vec3 closureLight(vec3 color, vec3 view, float open) {
+  if (closureMist.z <= 0.0) return color;
+  vec3 eye = cameraWorld[3].xyz;
+  vec3 offset = (cameraWorld * vec4(view, 1.0)).xyz - eye;
+  float reach = length(offset);
+  vec3 ray = offset / max(reach, 1e-4);
+  float span = mix(reach, ${closureHaze.sky.toFixed(1)}, open);
+  float behind = smoothstep(${closureHaze.onset.toFixed(1)}, ${closureHaze.full.toFixed(1)}, eye.z + ray.z * span - closureMist.x);
+  float entry = ray.z > 1e-4 ? clamp((closureMist.x + ${((closureHaze.onset + closureHaze.full) / 2).toFixed(1)} - eye.z) / ray.z, 0.0, span) : span;
+  float low = 1.0 - smoothstep(${closureHaze.crest.toFixed(1)}, ${(closureHaze.crest + closureHaze.fade).toFixed(1)}, eye.y + ray.y * entry - closureMist.y);
+  return mix(color, airTint(ray), behind * low * closureMist.z * ${closureHaze.level.toFixed(2)});
+}
 vec3 airLight(vec3 color, vec3 view, float solid) {
   vec3 world = (cameraWorld * vec4(view, 1.0)).xyz;
   vec3 eye = cameraWorld[3].xyz;
@@ -164,10 +193,9 @@ vec3 airLight(vec3 color, vec3 view, float solid) {
   float layer = abs(rise) > 1e-3 ? (1.0 - exp(-rise)) / rise : 1.0;
   float thickness = ${airLook.density.toFixed(6)} * reach * reach / (reach + ${airLook.clear.toFixed(1)}) * exp(-max(eye.y, 0.0) * fall) * max(layer, ${airLook.floor.toFixed(2)});
   float cosine = dot(ray, sunDirection);
-  float lobe = ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
+  float lobe = airLobe(cosine);
   vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
-  vec3 air = hazeColor * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * lobe * ${airLook.sunGlow.toFixed(2)};
-  return mix(color, air, clamp(thick, 0.0, 1.0) * solid);
+  return mix(color, airTint(ray), clamp(thick, 0.0, 1.0) * solid);
 }
 `
 
@@ -482,9 +510,10 @@ void main() {
   }
   float open = shadeTotal / shadeWeight;
   color *= mix(1.0, pow(open, shadeStrength), solid);
-  if (depthValue < 1.0 && haze > 0.0) {
+  if (haze > 0.0) {
     vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
-    color = airLight(color, view.xyz / view.w, solid * haze);
+    if (depthValue < 1.0) color = airLight(color, view.xyz / view.w, solid * haze);
+    color = mix(color, closureLight(color, view.xyz / view.w, step(1.0, depthValue)), haze);
   }
   color += shaftLight(sight);
   color += texture2D(glow, sight).rgb * glowStrength;
@@ -533,6 +562,7 @@ void main() {
       sunColor: { value: new THREE.Color() },
       hazeColor: { value: new THREE.Color() },
       scatter: { value: new THREE.Vector3(1, 1, 1) },
+      closureMist: { value: new THREE.Vector4() },
       cloudShadow: { value: new THREE.Vector3() },
       exposureMap: this.exposure.uniform,
       gradeLut: { value: this.lut },
@@ -706,6 +736,7 @@ void main() {
     develop.sunDirection?.value.copy(this.air.sunDirection)
     develop.sunColor?.value.copy(this.air.sunColor)
     develop.hazeColor?.value.copy(this.air.hazeColor)
+    develop.closureMist?.value.copy(this.air.closure)
     develop.scatter?.value.copy(this.air.scatter)
     develop.cloudShadow?.value.copy(cloudShading(this.air))
     sunOnScreen(develop.sunSpot?.value, camera, this.air.sunDirection)
@@ -744,6 +775,7 @@ export function skyAir() {
     sunColor: new THREE.Color(),
     hazeColor: new THREE.Color(),
     scatter: new THREE.Vector3(1, 1, 1),
+    closure: new THREE.Vector4(),
     clouds: 0.5,
     time: 0,
     shadow: null as THREE.LightShadow | null,

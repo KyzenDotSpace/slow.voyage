@@ -409,6 +409,19 @@ export class RoadClosure {
     else this.mist.geometry.setDrawRange(0, full * 6)
   }
 
+  veil(shown: boolean) {
+    this.mist.visible = shown
+    closureVeil.value[3] = shown && this.group.visible ? 1 : 0
+  }
+
+  mistPlane(target: THREE.Vector4) {
+    if (!this.group.visible || !this.mist.visible) return target.set(0, 0, 0, 0)
+    this.mist.updateWorldMatrix(true, false)
+    const z = this.mist.matrixWorld.elements[14] ?? 0
+    const y = this.mist.matrixWorld.elements[13] ?? 0
+    return target.set(z - closureLayout.veil.ahead, y, 1, 0)
+  }
+
   invalidate() {
     this.placed = Number.NaN
     this.laid = ''

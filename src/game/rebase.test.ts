@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { originAlong, originLayout, originSteps, worldZ } from './origin'
 import { Particles } from './particles'
 import { Precipitation } from './precipitation'
-import { closureVeil, RoadClosure } from './road-closure'
+import { closureLayout, closureVeil, RoadClosure } from './road-closure'
 import { SkidMarks } from './tyre-trail'
 import { defaults, World } from './world'
 
@@ -85,4 +85,25 @@ test('the closure is stored next to the wall and its veil reads the rebased wall
       matrix.premultiply(mesh.matrixWorld)
       expect(-matrix.elements[14]).toBeCloseTo(wall, 0)
     }
+})
+
+test('the fog behind the car starts just ahead of the rebased wall and stands in for the sheets while it draws', () => {
+  Reflect.set(globalThis, 'document', {
+    createElement: () => ({ getContext: () => null, width: 0, height: 0 }),
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+  })
+  const world = new World({ ...defaults })
+  const closure = new RoadClosure(world)
+  originSteps.value = Math.round(far / originLayout.step)
+  const wall = far - 100
+  closure.update(wall, { x: world.road(far).x, s: far }, 0)
+  const plane = closure.mistPlane(new THREE.Vector4())
+  expect(plane.x).toBeCloseTo(-wall - closureLayout.veil.ahead, 3)
+  expect(plane.y).toBeCloseTo(world.road(wall).y, 6)
+  expect(plane.z).toBe(1)
+  closure.veil(false)
+  expect(closureVeil.value[3]).toBe(0)
+  expect(closure.mistPlane(new THREE.Vector4()).z).toBe(0)
+  closure.veil(true)
+  expect(closureVeil.value[3]).toBe(1)
 })

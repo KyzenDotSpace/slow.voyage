@@ -244,16 +244,12 @@ test('a landscape with peat water darkens its bed and deep water only where it a
   water.dispose()
 })
 
-test('only a landscape that turns its water mirror off loses screen reflections on its water', () => {
-  expect(landscapeIds.filter((landscape) => waterMirror(landscape) === 0)).toEqual(['highlands'])
+test('every landscape mirrors its shore in the water, highland lochs included', () => {
+  expect(landscapeIds.filter((landscape) => waterMirror(landscape) === 0)).toEqual([])
   const water = new Water(new THREE.Scene())
   const profile = atmosphereProfile({ ...defaults, season: 'summer' })
-  const share = (landscape: 'jungle' | 'highlands') => {
-    water.setAppearance({ landscape, season: 'summer' }, profile)
-    return water.mesh.material.uniforms.mirrorShare?.value
-  }
-  expect(share('jungle')).toBe(1)
-  expect(share('highlands')).toBe(0)
+  water.setAppearance({ landscape: 'highlands', season: 'summer' }, profile)
+  expect(water.mesh.material.uniforms.mirrorShare?.value).toBe(1)
   expect(water.mesh.material.fragmentShader).toContain('film * mirrorShare')
   water.dispose()
 })
