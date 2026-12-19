@@ -205,6 +205,16 @@ describe('tyres and road', () => {
     expect(loudness(pumping('tyresLeft'))).toBeLessThan(loudness(plain('tyresLeft')) * 1.3)
   })
 
+  it('clunks the driveline low and short each time the lash is taken up', () => {
+    const still = render({ shunts: 2, shuntForce: 1 }, 1)('debris')
+    expect(loudness(still)).toBeLessThan(1e-6)
+    const firm = render({ shunts: 2, shuntForce: 1 }, 1, { shunts: 3, shuntForce: 1 })('debris')
+    const soft = render({ shunts: 2, shuntForce: 0.3 }, 1, { shunts: 3, shuntForce: 0.3 })('debris')
+    expect(loudness(firm, 0.5, 0.6)).toBeGreaterThan(0.004)
+    expect(loudness(soft, 0.5, 0.6)).toBeLessThan(loudness(firm, 0.5, 0.6) * 0.5)
+    expect(loudness(firm, 0.8)).toBeLessThan(loudness(firm, 0.5, 0.6) * 0.1)
+  })
+
   it('thumps once for each counted bump', () => {
     const still = render({ bumps: 3, bumpStrength: 0.6 }, 1)('debris')
     expect(loudness(still)).toBeLessThan(1e-6)

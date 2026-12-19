@@ -47,6 +47,8 @@ export const soundParams = [
   'antilock',
   'antilockPhase',
   'antilockPulse',
+  'shunts',
+  'shuntForce',
   'rush',
   'band',
   'whistle',
@@ -198,6 +200,8 @@ export class SoundSynth {
     road.antilock = p[at.antilock] as number
     road.antilockPhase = p[at.antilockPhase] as number
     road.antilockPulse = p[at.antilockPulse] as number
+    road.shunts = p[at.shunts] as number
+    road.shuntForce = p[at.shuntForce] as number
     const air = this.air
     air.speed = p[at.speed] as number
     air.rush = p[at.rush] as number
