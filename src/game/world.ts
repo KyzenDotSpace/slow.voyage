@@ -1,5 +1,6 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
+import { crossingAt, crossingGround, crossingRail, paved } from './crossings'
 import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
@@ -266,6 +267,9 @@ export class World {
   natural(position: number, s: number) {
     return this.ground(position, s, false)
   }
+  wild(position: number, s: number) {
+    return this.ground(position, s, false, undefined, true)
+  }
   heightRow(s: number, center = this.road(s)) {
     const seed = this.shapeSeed
     const profile = landscapeProfiles[this.settings.landscape]
@@ -282,6 +286,31 @@ export class World {
     s: number,
     padded: boolean,
     row?: { center: RoadSample; datum: number; coast: number; easing: number },
+    wild = false,
+  ) {
+    const shaped = this.shaped(position, s, padded, row, wild)
+    if (wild) return shaped
+    const site = crossingAt(this, s)
+    if (!site) return shaped
+    const center = row?.center ?? this.road(s)
+    const offset = position - center.x
+    const frame = Math.abs(offset) < 40 ? roadCoordinates(this, position, s, center) : null
+    const crossed = crossingGround(
+      site,
+      s,
+      frame?.distance ?? offset,
+      frame?.road.y ?? center.y,
+      shaped,
+      this.shapeSeed,
+    )
+    return site.kind === 'bridge' ? shelved(crossed) : crossed
+  }
+  private shaped(
+    position: number,
+    s: number,
+    padded: boolean,
+    row: { center: RoadSample; datum: number; coast: number; easing: number } | undefined,
+    wild: boolean,
   ) {
     const center = row?.center ?? this.road(s)
     const x = position
@@ -294,7 +323,8 @@ export class World {
     const distance = Math.abs(d)
     const level = center.y + (road.y - center.y) * corridor
     const fall = (roadLevel(road, d, this.roadway) - road.y) * corridor
-    if (distance <= halfWidth + roadLayout.verge) return level + fall - roadLayout.surfaceRecess
+    if (!wild && distance <= halfWidth + roadLayout.verge)
+      return level + fall - roadLayout.surfaceRecess
     const profile = landscapeProfiles[this.settings.landscape]
     const seed = this.shapeSeed
     const hills = terrainField(x, s, seed) - (row?.datum ?? terrainField(center.x, s, seed))
@@ -311,9 +341,9 @@ export class World {
     const shaped = terraced(hills * profile.relief * easing, profile.terrace, smoothStep) - coast
     const relief = profile.landform?.(shaped, x, s, d, seed) ?? shaped
     const cut = smoothStep(clamp((relief - 0.6) / 3, 0, 1))
-    const blend = smoothStep(
-      clamp((distance - halfWidth - roadLayout.verge) / (13.2 - cut * 6.5), 0, 1),
-    )
+    const blend = wild
+      ? 1
+      : smoothStep(clamp((distance - halfWidth - roadLayout.verge) / (13.2 - cut * 6.5), 0, 1))
     const exposed =
       smoothStep(clamp((distance - 52) / 176, 0, 1)) * smoothStep(clamp((relief - 8) / 104, 0, 1))
     const incision = exposed * erosion[this.settings.landscape]
@@ -328,6 +358,7 @@ export class World {
   }
 
   guardrail(s: number, side: number) {
+    if (crossingRail(this, s)) return false
     const road = this.road(s)
     const drop = road.y - this.height(road.x + side * (12 + this.roadway.widening), s)
     const turn = angleDifference(this.road(s + 10).yaw, this.road(s - 10).yaw)
@@ -343,7 +374,7 @@ export class World {
 
   surface(x: number, s: number) {
     const { road, distance, s: along } = roadCoordinates(this, x, s)
-    const onRoad = Math.abs(distance) <= this.roadway.halfWidth
+    const onRoad = Math.abs(distance) <= this.roadway.halfWidth || paved(this, along, distance)
     const grade = road.dy / (1 + road.dx * road.dx)
     if (!onRoad) {
       const ground = groundSurface(this, x, s) ?? openSurface(this, x, s)

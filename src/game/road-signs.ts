@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Trunk } from './collision'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import { guardrailAt, roadPoint } from './road'
 import { canvasTexture, delineatorLook, placed, roadCurvature, tinted } from './roadside'
 import type { World } from './world'
@@ -113,7 +113,7 @@ export function roadSigns(world: World, start: number, length: number) {
       const railed = guardrailAt(world, at, side)
       const reach = railed ? world.roadway.railOffset + railClear : offset + world.roadway.widening
       const point = roadPoint(road, at, side * reach)
-      if (garageClearing(world, point.x, point.s)) continue
+      if (keptClear(world, point.x, point.s)) continue
       const ground = world.height(point.x, point.s)
       if (ground < road.y - drop) continue
       signs.push({

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Trunk } from './collision'
 import { ClutterKit, clutterHash as hash } from './fences'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import { landmarksBetween } from './landmarks'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
@@ -399,7 +399,7 @@ function planFarmstead(world: World, index: number): Farmstead | null {
     const yaw = road.yaw + (side * Math.PI) / 2 + (roll(11) - 0.5) * 0.7
     const farm = { x: centre.x, s: centre.s, yaw }
     if (woodlandCoverage(centre.x, centre.s, seed, landscape) > farmLayout.woods) continue
-    if (garageClearing(world, centre.x, centre.s)) continue
+    if (keptClear(world, centre.x, centre.s)) continue
     const falls = waterfallsNear(world, centre.s)
     if (waterfallClearing(falls, centre.x, centre.s)) continue
     const houseLength = 8 + roll(13) * 3

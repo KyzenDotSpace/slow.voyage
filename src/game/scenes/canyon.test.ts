@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { resolve } from 'node:path'
 import { boulderLayout, planBoulders, planFlora } from '../boulders'
+import { crossingAt } from '../crossings'
 import { roadCoordinates } from '../road'
 import { defaults, random, type Season, World } from '../world'
 import {
@@ -195,7 +196,7 @@ test('valley floors stay gentle beside the road and monuments keep their distanc
     const world = new World({ ...defaults, landscape: 'canyon', seed })
     let valley = 0
     for (let s = 200; s < 40000; s += 60) {
-      if (rimCountry(s, world.shapeSeed) > 0.02) continue
+      if (rimCountry(s, world.shapeSeed) > 0.02 || crossingAt(world, s, 120)) continue
       valley++
       const road = world.road(s)
       for (const side of [-1, 1])

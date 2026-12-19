@@ -1,6 +1,6 @@
 import { fenceStretch, signSpots } from './fences'
 import { latticeValue, smoothStep } from './field'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import { parkedLayout, parkedStretch } from './parked'
 import { roadCoordinates, roadPoint } from './road'
 import { roadSigns } from './road-signs'
@@ -141,7 +141,7 @@ export function vergeThicket(
   const place = (s: number, side: number, distance: number, plant: Plant) => {
     if (s < start || s >= start + length) return
     const point = roadPoint(world.road(s), s, side * distance)
-    if (garageClearing(world, point.x, point.s)) return
+    if (keptClear(world, point.x, point.s)) return
     if (fenced(world, s, side, distance, plant.width, plant.height)) return
     if (blocked(point.x, point.s, s, distance, plant)) return
     const surface = world.surface(point.x, point.s)

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Trunk } from './collision'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import { sharpness } from './graphics'
 import { guardrailAt, roadPoint } from './road'
 import { angleDifference, type World } from './world'
@@ -106,7 +106,7 @@ export function delineators(world: World, start: number, length: number) {
     for (const side of [-1, 1]) {
       if (guardrailAt(world, s, side)) continue
       const point = roadPoint(road, s, side * postOffset)
-      if (garageClearing(world, point.x, point.s)) continue
+      if (keptClear(world, point.x, point.s)) continue
       const ground = world.height(point.x, point.s)
       if (ground < road.y - 1.2) continue
       const yaw = road.yaw + twist(seed, s, side) * 2 * delineatorTwist
@@ -142,7 +142,7 @@ export function chevronSpots(world: World, start: number, length: number) {
     if (guardrailAt(world, s, side)) continue
     const road = world.road(s)
     const point = roadPoint(road, s, side * chevronOffset)
-    if (garageClearing(world, point.x, point.s)) continue
+    if (keptClear(world, point.x, point.s)) continue
     const ground = world.height(point.x, point.s)
     if (ground < road.y - 1.5) continue
     spots.push({ x: point.x, s: point.s, yaw: road.yaw, side, ground })

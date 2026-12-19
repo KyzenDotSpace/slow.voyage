@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { type Boulder, type Boulders, boulderMaterial, planFarFlora } from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
+import { crossingClearing } from './crossings'
 import { farmClearing } from './farmsteads'
 import {
   atlasShift,
@@ -120,7 +121,8 @@ export class OpenScenery {
     const clear = (x: number, s: number) =>
       !waterfallClearing(falls, x, s) &&
       !farmClearing(this.world, x, s) &&
-      !villageClearing(this.world, x, s)
+      !villageClearing(this.world, x, s) &&
+      !crossingClearing(this.world, x, s)
     const grove: Grove = {
       node,
       group: new THREE.Group(),

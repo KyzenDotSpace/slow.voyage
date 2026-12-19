@@ -1,4 +1,5 @@
 import type { BarrierContact } from './barrier'
+import { crossingAt, crossingSpan, crossingWall } from './crossings'
 import { guardrailAt, type Roadway, roadCoordinates, roadLayout, roadLevel } from './road'
 import { clamp, type Vehicle, type World } from './world'
 
@@ -143,34 +144,45 @@ function toWorld(pose: Pose, localX: number, localS: number) {
 export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
   const center = roadCoordinates(world, pose.x, pose.s).distance
   const obstacles: Obstacle[] = []
-  const faces = railFaces(world.roadway)
+  const rails = railFaces(world.roadway)
+  const site = crossingAt(world, pose.s, 8)
+  const wall = site ? crossingWall(world, site) : null
+  const walled = wall ? { inner: wall.offset - 0.02, outer: wall.offset + wall.thickness } : null
   for (const side of [-1, 1]) {
-    const inside = center * side < faces.inner
-    const outside = center * side > faces.outer
-    if (!inside && !outside) continue
     let deepest: Obstacle | null = null
     const contacts: BarrierContact[] = []
     for (const point of outlineOf(footprint)) {
       const position = toWorld(pose, point.localX, point.localS)
       const frame = roadCoordinates(world, position.x, position.s)
+      const spanned = site && walled && wall && crossingSpan(site, frame.s)
+      const faces = spanned ? walled : rails
+      const inside = center * side < faces.inner
+      const outside = center * side > faces.outer
+      if (!inside && !outside) continue
       const across = frame.distance * side
       const penetration = Math.min(
         inside ? across - faces.inner : faces.outer - across,
         clearance.railStep,
       )
-      if (penetration < 0 || !railAt(world, frame.s, side)) continue
-      if (
-        bodyHeight(pose, point.localX, point.localS) >
-        roadLevel(frame.road, side * world.roadway.railOffset, world.roadway) +
+      if (penetration < 0 || (!spanned && !railAt(world, frame.s, side))) continue
+      const top = spanned
+        ? frame.road.y + wall.height
+        : roadLevel(frame.road, side * world.roadway.railOffset, world.roadway) +
           roadLayout.railHeight
-      )
-        continue
+      if (bodyHeight(pose, point.localX, point.localS) > top) continue
       const direction = inside ? side : -side
       const normalX = direction * Math.cos(frame.road.yaw),
         normalS = direction * Math.sin(frame.road.yaw)
       contacts.push({ localX: point.localX, localS: point.localS, normalX, normalS })
       if (!deepest || penetration > deepest.penetration)
-        deepest = { material: 'rail', contacts, penetration, normalX, normalS, glances: true }
+        deepest = {
+          material: spanned ? wall.material : 'rail',
+          contacts,
+          penetration,
+          normalX,
+          normalS,
+          glances: true,
+        }
     }
     if (deepest) obstacles.push(deepest)
   }
