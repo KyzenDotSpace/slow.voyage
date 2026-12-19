@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsTab } from './components/SettingsPanel'
-import { assistanceLabels } from './game/controls'
 import { adjustCruiseSpeed } from './game/cruise'
-import { modeTuning, nextDriveMode } from './game/drive-modes'
+import { nextDriveMode } from './game/drive-modes'
 import { type DriveState, RoadEngine } from './game/engine'
 import { reachableSpeed } from './game/engines'
 import { savingData } from './game/garage-prefetch'
@@ -11,9 +10,8 @@ import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { landmarkNames } from './game/landmarks'
 import { Odometer } from './game/odometer'
-import { cameraNames, cameras, loadSettings, storage } from './game/settings'
+import { cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
-import { headlightNames } from './game/signals'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
@@ -100,6 +98,9 @@ export function useDrive() {
   const announce = useCallback((message: string, duration = 2800) => {
     hudCards.push({ id: noteCard, title: message, hold: duration })
   }, [])
+  const teach = useCallback((lesson: string, message: string, duration = 4500) => {
+    hudCards.teach({ id: `teach-${lesson}`, title: message, hold: duration })
+  }, [])
   const settingsRef = useRef(settings)
   const applySettings = (changes: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...changes }
@@ -120,19 +121,13 @@ export function useDrive() {
       daylight: next.daylight,
       weather: next.weather,
     })
-    announce(next.name)
   }
   const vehicleHistory = useRef(new VehicleHistory())
   const cycleVehicle = (direction: number) => {
     const history = vehicleHistory.current
     history.settle(rosterKey(settingsRef.current))
     const entry = direction < 0 ? history.back() : history.forward(vehicleRoster, Math.random())
-    if (!entry) {
-      if (direction < 0) announce('No earlier vehicle')
-      return
-    }
-    applySettings(entry.patch)
-    announce(entry.name)
+    if (entry) applySettings(entry.patch)
   }
   const start = (auto = false) => {
     const instance = engine.current
@@ -152,32 +147,16 @@ export function useDrive() {
       engine.current.setAssistance(
         engine.current.assistance === 'off' ? settingsRef.current.autodriveMode : 'off',
       )
-    const mode = engine.current.assistance
-    if (mode === 'off') announce('Manual driving')
-    else hudCards.dismiss(noteCard)
   }
   const cycleAssistance = () => {
     const modes = ['full', 'steer', 'speed'] as const
     const next =
       modes[(modes.indexOf(settingsRef.current.autodriveMode) + 1) % modes.length] ?? 'full'
     update('autodriveMode', next)
-    announce(`${assistanceLabels[next]} selected.`)
   }
-  const cycleDriveMode = () => {
-    const next = nextDriveMode(settingsRef.current.driveMode)
-    update('driveMode', next)
-    const aids = modeTuning[next]
-    announce(
-      `${aids.label} mode${aids.stability ? '' : ', traction and stability control off'}${aids.launch ? '. Hold brake and throttle for launch control' : ''}`,
-    )
-  }
-  const announceStall = () => announce('Engine stalled. Press I to restart', 4000)
-  const announceHeadlights = () => {
-    const mode = engine.current?.signals.headlights
-    if (mode) announce(headlightNames[mode])
-  }
+  const cycleDriveMode = () => update('driveMode', nextDriveMode(settingsRef.current.driveMode))
+  const teachStall = () => teach('stall', 'Engine stalled. Press I to restart')
   const adjustCruise = (direction: number) => {
-    const factor = settingsRef.current.units === 'km' ? 3.6 : 2.23694
     const speed = adjustCruiseSpeed(
       settingsRef.current.cruiseSpeed,
       direction,
@@ -185,25 +164,17 @@ export function useDrive() {
       reachableSpeed(settingsRef.current),
     )
     update('cruiseSpeed', speed)
-    announce(
-      speed === 0
-        ? 'Cruise stop selected'
-        : `${speed < 0 ? 'Reverse cruise' : 'Cruise speed'} ${Math.round(Math.abs(speed) * factor)} ${settingsRef.current.units === 'km' ? 'km/h' : 'mph'}`,
-    )
   }
   const cycleCamera = () => {
     if (!engine.current) return
     const next =
       cameras[(cameras.indexOf(engine.current.settings.camera) + 1) % cameras.length] ?? 'chase'
     update('camera', next)
-    announce(`${cameraNames[next]} camera`)
   }
   const toggleMouse = () => {
     const enabled = !settingsRef.current.mouseEnabled
     update('mouseEnabled', enabled)
-    announce(
-      enabled ? 'Mouse driving on. Move to steer; click to accelerate.' : 'Mouse driving off.',
-    )
+    if (enabled) teach('mouse', 'Move the mouse to steer, click to accelerate')
   }
   const loudness = useRef(defaults.volume)
   const toggleMute = () => {
@@ -212,7 +183,6 @@ export function useDrive() {
     const next = current ? 0 : loudness.current || defaults.volume
     update('volume', next)
     engine.current?.audio.start(next)
-    announce(next ? 'Sound on.' : 'Sound muted.')
   }
   const enterGarage = () => {
     if (engine.current?.enterGarage()) {
@@ -260,8 +230,7 @@ export function useDrive() {
     cycleCamera,
     cycleAssistance,
     cycleDriveMode,
-    announceHeadlights,
-    announceStall,
+    teachStall,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -280,8 +249,7 @@ export function useDrive() {
     cycleCamera,
     cycleAssistance,
     cycleDriveMode,
-    announceHeadlights,
-    announceStall,
+    teachStall,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -330,10 +298,10 @@ export function useDrive() {
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
       instance.onDiscover = (kind, found) =>
         announce(`You found ${landmarkNames[kind]}. ${found} found so far.`)
-      instance.onClosure = () => announce('The road only goes forward.')
+      instance.onClosure = () => teach('closure', 'The road only goes forward')
       instance.onQuality = (quality) => {
         handlers.current.update('quality', quality)
-        announce(quality === 'low' ? 'Scenery detail reduced' : 'Graphics set to Full beauty', 1400)
+        if (quality === 'low') teach('quality', 'Scenery detail reduced to keep the drive smooth')
       }
       instance.onError = () =>
         setError('The renderer could not prepare the road. Reload to try again.')
@@ -343,7 +311,7 @@ export function useDrive() {
           setReady(true)
         }
         telemetry.set(state)
-        const steady = `${state.paused}/${state.photo}/${state.assistance}/${state.controller}/${state.found}/${state.garageNear}/${state.garage.phase}/${state.garage.job}/${state.garage.step}/${state.garage.done}/${state.garage.progress.toFixed(2)}/${state.grime.toFixed(2)}`
+        const steady = `${state.paused}/${state.photo}/${state.assistance}/${state.controller}/${state.garageNear}/${state.garage.phase}/${state.garage.job}/${state.garage.step}/${state.garage.done}/${state.garage.progress.toFixed(2)}/${state.grime.toFixed(2)}`
         if (steady !== shown) {
           shown = steady
           setState(state)
@@ -356,8 +324,7 @@ export function useDrive() {
         if (action === 'auto') handlers.current.toggleAuto()
         if (action === 'autoMode') handlers.current.cycleAssistance()
         if (action === 'driveMode') handlers.current.cycleDriveMode()
-        if (action === 'headlights') handlers.current.announceHeadlights()
-        if (action === 'stalled') handlers.current.announceStall()
+        if (action === 'stalled') handlers.current.teachStall()
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()
@@ -392,7 +359,7 @@ export function useDrive() {
       window.removeEventListener('offline', connection)
       hudCards.clear()
     }
-  }, [announce, telemetry.set])
+  }, [announce, teach, telemetry.set])
   useEffect(() => {
     if (!ready) return
     let filling: ReturnType<typeof setTimeout> | undefined

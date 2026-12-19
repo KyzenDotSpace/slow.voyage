@@ -1,6 +1,6 @@
 export type CardTone = 'info' | 'warning' | 'danger'
 export type Wheel = 'fl' | 'fr' | 'rl' | 'rr'
-export type CardIcon = 'wheels' | 'engine' | 'body' | 'lamp' | 'glass' | 'repair' | 'note'
+export type CardIcon = 'wheels' | 'engine' | 'body' | 'lamp' | 'glass' | 'note'
 
 export const cardActions = {
   repair: { key: 'R', verb: 'repair' },
@@ -28,15 +28,17 @@ export interface Card extends Required<Omit<CardInput, 'hint' | 'wheels' | 'acti
   wheels: readonly Wheel[]
   shown: number
   until: number
+  leaving: boolean
 }
 
-export const cardDeck = { most: 3, hold: 4200 }
+export const cardDeck = { most: 3, hold: 4200, fade: 600 }
 
 export class CardDeck {
   cards: readonly Card[] = []
   private listeners = new Set<() => void>()
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   private handlers = new Map<CardAction, () => void>()
+  private taught = new Set<string>()
 
   constructor(private now: () => number = () => performance.now()) {}
 
@@ -54,17 +56,24 @@ export class CardDeck {
       hold,
       shown: this.cards.find((existing) => existing.id === input.id)?.shown ?? now,
       until: now + hold,
+      leaving: false,
     }
-    const fleeting = (entry: Card) => Number.isFinite(entry.hold)
     let passing = 0
     const kept: Card[] = []
     for (const entry of [card, ...this.cards.filter((existing) => existing.id !== card.id)]) {
-      if (fleeting(entry) && ++passing > cardDeck.most) this.forget(entry.id)
+      if (!entry.action && ++passing > cardDeck.most) this.forget(entry.id)
       else kept.push(entry)
     }
     this.cards = kept
     this.schedule(card)
     this.emit()
+  }
+
+  teach = (input: CardInput) => {
+    if (this.taught.has(input.id)) return false
+    this.taught.add(input.id)
+    this.push(input)
+    return true
   }
 
   dismiss = (id: string) => {
@@ -117,10 +126,21 @@ export class CardDeck {
 
   private schedule(card: Card) {
     this.forget(card.id)
-    if (!Number.isFinite(card.hold)) return
     this.timers.set(
       card.id,
-      setTimeout(() => this.dismiss(card.id), card.hold),
+      setTimeout(
+        () => {
+          this.cards = this.cards.map((entry) =>
+            entry.id === card.id ? { ...entry, leaving: true } : entry,
+          )
+          this.emit()
+          this.timers.set(
+            card.id,
+            setTimeout(() => this.dismiss(card.id), Math.min(card.hold, cardDeck.fade)),
+          )
+        },
+        Math.max(0, card.hold - cardDeck.fade),
+      ),
     )
   }
 

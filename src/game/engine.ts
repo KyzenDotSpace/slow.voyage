@@ -43,7 +43,7 @@ import {
 } from './controls'
 import { Crash, resetPlan, tipped } from './crash'
 import { SceneCrossfade } from './crossfade'
-import { showDamage, showRepair } from './damage-cards'
+import { hideDamage, showDamage } from './damage-cards'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { DiscGlow } from './disc-glow'
@@ -382,7 +382,6 @@ export class RoadEngine {
       | 'camera'
       | 'help'
       | 'autoMode'
-      | 'headlights'
       | 'stalled'
       | 'driveMode'
       | 'cruiseUp'
@@ -485,10 +484,7 @@ export class RoadEngine {
     if (event.code === 'Slash' && this.started) this.signals.toggleHazards()
     if (event.code === 'KeyK') this.signals.flashing = this.started
     if (event.code === 'KeyI' && !event.repeat && this.stickDriven()) this.physics.gearbox.crank()
-    if (event.code === 'KeyL' && this.started) {
-      this.signals.cycleHeadlights()
-      this.onAction?.('headlights')
-    }
+    if (event.code === 'KeyL' && this.started) this.signals.cycleHeadlights()
   }
   keyUp = (event: KeyboardEvent) => {
     this.keys.delete(event.code)
@@ -1175,7 +1171,7 @@ export class RoadEngine {
       this.view.center()
       this.view.snap()
     }
-    if (plan.repair && this.crash.repair()) showRepair()
+    if (plan.repair && this.crash.repair()) hideDamage()
     this.crash.apply(this.physics)
   }
   setSettings(settings: Settings) {
