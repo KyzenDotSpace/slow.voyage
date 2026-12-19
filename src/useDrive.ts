@@ -302,7 +302,7 @@ export function useDrive() {
     try {
       const instance = new RoadEngine(canvas.current, settingsRef.current)
       engine.current = instance
-      if (import.meta.env.DEV) {
+      if (import.meta.env.DEV || import.meta.env.VITE_EXPOSE_VOYAGE === 'yes') {
         Reflect.set(window, 'voyage', instance)
         Reflect.set(window, 'voyageCards', hudCards)
       }

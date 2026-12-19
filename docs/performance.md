@@ -25,6 +25,22 @@ the stability tables below were taken with vsync on and read higher. A fresh bro
 is used per device, so each run is a first visit and picks its own tier. The machine used for these numbers is shared with other jobs, so
 absolute frame times are noisy; compare runs taken back to back.
 
+Pop-in is counted with `scripts/pop-count.ts`. It needs the engine on `window.voyage`, which the
+dev server has and a production build gets with `VITE_EXPOSE_VOYAGE=yes`:
+
+```sh
+VITE_EXPOSE_VOYAGE=yes bun run build
+bun scripts/pop-count.ts --root=dist/client --network=slow4g --seconds=60 --shots=.review/pops
+bun scripts/pop-count.ts --url=http://127.0.0.1:3061/ --spot=forest-42@0.0 --seconds=30
+```
+
+It loads a pinned spot cold, saves the start screen, presses Start, turns on autodrive and checks
+every frame for scenery within 150 m and in view. An object that appears where nothing stood a
+frame before is a pop, one that disappears with nothing left in its place is a vanish. Cross-fades,
+moving things (the car, traffic, animals, particles) and hand-overs where a new copy replaces the
+old one are not counted. It also lists downloads that were requested before Start and finished
+after it, and every quality change during the run.
+
 ## Baseline, 19 December 2026
 
 ### What loads before the first frame
