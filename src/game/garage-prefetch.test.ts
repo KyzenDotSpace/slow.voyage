@@ -9,7 +9,6 @@ import {
   garagePace,
   garagePlan,
   inputShape,
-  savingData,
   stored,
 } from './garage-prefetch'
 import { bikeIds } from './motorcycles'
@@ -83,12 +82,6 @@ test('fetches each picture just before its vehicle and the rest afterwards', () 
   expect(named.indexOf('picture:bike-hunter350')).toBe(named.indexOf('bike:hunter350') - 1)
   expect(named.slice(-2)).toEqual(['picture:touring', 'picture:unlisted'])
   expect(steps.filter((step) => step.kind === 'vehicle').length).toBe(garageChoices(touring).length)
-})
-
-test('respects the data saver', () => {
-  expect(savingData({ connection: { saveData: true } } as unknown as Navigator)).toBe(true)
-  expect(savingData({ connection: { saveData: false } } as unknown as Navigator)).toBe(false)
-  expect(savingData({})).toBe(false)
 })
 
 function harness(kinds: ('picture' | 'vehicle')[]) {

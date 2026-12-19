@@ -78,10 +78,6 @@ export function garagePlan(current: GarageChoice, pictures: readonly string[]): 
   return steps
 }
 
-export function savingData(browser: Partial<Navigator> = navigator) {
-  return (browser as { connection?: { saveData?: boolean } }).connection?.saveData === true
-}
-
 export function stored(url: string, workers = navigator.serviceWorker) {
   const worker = workers?.controller
   if (!worker || !url.startsWith('/')) return Promise.resolve(true)

@@ -38,3 +38,12 @@ test('every landscape lists each file once with a loader that matches how the ga
       expect(files.filter((file) => file.car)).toHaveLength(1)
     }
 })
+
+test('every file with a light copy sits where the light build makes one', () => {
+  const made =
+    /\/assets\/((asphalt-albedo|asphalt-normal|asphalt-orm|ground-detail|rock-albedo|rock-normal)\.webp|trees\/[^/]+\.webp|scenes\/[^/]+\/[^/]+\.webp)$/
+  for (const landscape of landscapeIds)
+    for (const season of ['summer', 'autumn', 'winter'] as const)
+      for (const file of firstSceneFiles(landscape, season))
+        expect(made.test(file.url)).toBe(file.light)
+})

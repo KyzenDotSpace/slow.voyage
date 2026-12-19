@@ -189,3 +189,17 @@ more than 4 GB).
 
 On Slow 4G the first scene for highlands in summer is about 3.6 MB, so Start opens near 23 s:
 the download is bound by bandwidth, and the order of requests no longer leaves the link idle.
+
+## Slow links
+
+A visitor on a slow link gets half-size road, ground, rock and tree pictures for the whole session:
+Save-Data, a `slow-2g`, `2g` or `3g` effective connection, or a device that starts on the low tier.
+The choice is made once when the drive starts and never swaps textures mid-drive; everyone else
+keeps the full textures. The build makes the light copies with sharp (`?light` imports through
+`scripts/light-textures.ts`, half size, WebP quality 80), the game maps each full picture to its
+light copy (`src/game/slow-link.ts`), and the page head preloads the light list on the same rule.
+Light copies are cached on first use, never in the offline world fill, and on a slow link the
+offline world fill and the garage prefetch wait instead of competing with the drive.
+
+On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.4 MB and
+Start opens at 16.7 s instead of 22.8 s. Fast 4G downloads no light copies.
