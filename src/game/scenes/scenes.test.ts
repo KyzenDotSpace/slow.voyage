@@ -11,7 +11,7 @@ import { type FloraGroup, type Scene, treeSlots } from './scene'
 const colour = /^#[0-9a-f]{6}$/
 const desert: Scene = landscapeProfiles.desert
 const hooks = ['landform', 'air', 'seasons', 'trees'] as const
-const stock = { ...desert, kinds: { ...desert.kinds }, flora: desert.flora }
+const stock = { ...desert, kinds: { ...desert.kinds }, flora: [...desert.flora] }
 const seasons = ['summer', 'autumn', 'winter'] as const
 
 function bare() {
@@ -20,7 +20,7 @@ function bare() {
 
 afterEach(() => {
   bare()
-  Object.assign(desert, stock)
+  Object.assign(desert, stock, { kinds: { ...stock.kinds }, flora: [...stock.flora] })
 })
 
 test('the registry keeps the order that seeds landmarks, herds, garages and waterfalls', () => {

@@ -3,7 +3,10 @@ import { boleLayout, Foliage } from './foliage'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 
 const requested: string[] = []
-const saved = { document: globalThis.document, Image: globalThis.Image }
+const stubbed = ['document', 'Image'] as const
+const saved = new Map(
+  stubbed.filter((key) => key in globalThis).map((key) => [key, Reflect.get(globalThis, key)]),
+)
 
 class StubImage {
   onload: (() => void) | null = null
@@ -25,7 +28,9 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-  Object.assign(globalThis, saved)
+  for (const key of stubbed)
+    if (saved.has(key)) Reflect.set(globalThis, key, saved.get(key))
+    else Reflect.deleteProperty(globalThis, key)
 })
 
 test('a landscape without its own tree pictures still fetches the stock trees', () => {
