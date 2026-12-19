@@ -17,7 +17,7 @@ test('the first scene lists the road, ground, car, roadside models and tree pict
     'heather.glb',
     'erratic.glb',
     'downy-birch.webp',
-    'scots-pine.webp',
+    'willow.webp',
   ])
     expect(summer).toContain(file)
   expect(summer).not.toContain('peat-hag-snow.glb')
