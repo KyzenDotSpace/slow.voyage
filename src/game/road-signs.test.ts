@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
+import { roadsideClutter } from './fences'
 import { landscapeIds } from './landscapes'
 import { roadCoordinates } from './road'
-import { plateLengths, roadSigns, signFaces, signLayout } from './road-signs'
+import { fieldDiscs, openLimit, roadSigns, signFaces, signLayout, signPlates } from './road-signs'
 import { roadCurvature } from './roadside'
 import { defaults, type Settings, World } from './world'
 
@@ -19,8 +20,64 @@ test.each(landscapeIds)('%s warns of bends about once a kilometre', (landscape) 
   for (const sign of signs) {
     for (const face of sign.faces) expect(signFaces).toContain(face)
     expect(sign.faces[0]?.startsWith('limit')).toBe(false)
-    if (sign.plate !== null) expect(plateLengths as readonly number[]).toContain(sign.plate)
+    if (sign.plate !== null)
+      expect(signPlates.km.map(([, label]) => label) as string[]).toContain(sign.plate)
   }
+})
+
+test.each(['km', 'mi'] as const)('limits and plates read in %s', (units) => {
+  const { signs } = along({ landscape: 'alpine', units }, 30000)
+  const limits = new Set(signLayout.limits[units].map((value) => `limit${value}`))
+  const labels = new Set<string>(signPlates[units].map(([, label]) => label))
+  const seen = { limits: 0, plates: 0 }
+  for (const sign of signs) {
+    for (const face of sign.faces.filter((face) => face.startsWith('limit'))) {
+      expect(limits.has(face)).toBe(true)
+      seen.limits++
+    }
+    if (sign.plate === null) continue
+    expect(labels.has(sign.plate)).toBe(true)
+    seen.plates++
+  }
+  expect(seen.limits).toBeGreaterThan(0)
+  expect(seen.plates).toBeGreaterThan(0)
+  expect(openLimit(units)).toBe(`limit${signLayout.open[units]}`)
+})
+
+test('every round sign carries a real speed in each unit', () => {
+  for (const face of signFaces.filter((face) => face.startsWith('limit')))
+    expect(face).toMatch(/^limit[1-9]0$|^limit[1-9]5$/)
+  for (const units of ['km', 'mi'] as const) {
+    for (const value of [...signLayout.limits[units], signLayout.open[units]])
+      expect(signFaces as readonly string[]).toContain(`limit${value}`)
+  }
+})
+
+test('plates count up and a mile plate reads in yards or miles', () => {
+  for (const units of ['km', 'mi'] as const) {
+    const lengths = signPlates[units].map(([length]) => length)
+    expect([...lengths].sort((a, b) => a - b)).toEqual(lengths)
+  }
+  for (const [length, label] of signPlates.mi) {
+    const yards = /^(\d+) yds$/.exec(label)
+    if (yards) expect(Math.abs(Number(yards[1]) * 0.9144 - length)).toBeLessThan(1)
+    else expect(label).toMatch(/^(½|¾|\d+½?) miles?$/)
+  }
+})
+
+test('roadside limit signs get a disc for each spot in either unit', () => {
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  let total = 0
+  for (let start = 0; start < 20000; start += 600) {
+    const clutter = roadsideClutter(world, start, 600)
+    for (const units of ['km', 'mi'] as const) {
+      const discs = fieldDiscs(clutter.limits, start, units)
+      expect(discs.faces.length).toBe(clutter.limits.length)
+      expect(discs.backs.length).toBe(clutter.limits.length)
+    }
+    total += clutter.limits.length
+  }
+  expect(total).toBeGreaterThan(0)
 })
 
 test('each sign stands off the carriageway on the side its traffic keeps to, ahead of a bend', () => {

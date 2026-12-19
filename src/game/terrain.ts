@@ -54,7 +54,7 @@ import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout } from './road'
 import { roadStrip } from './road-mesh'
-import { signAtlas, signBoards, signSilhouette } from './road-signs'
+import { fieldDiscs, signAtlas, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface } from './road-surface'
 import {
   chevrons,
@@ -319,6 +319,7 @@ export class Terrain {
     })
     this.signMaterial = new THREE.MeshStandardMaterial({
       map: signAtlas(),
+      vertexColors: true,
       alphaTest: 0.5,
       roughness: 0.7,
     })
@@ -711,8 +712,9 @@ export class Terrain {
         })
     this.softs.set(id, softs)
     this.addBatch(group, signs.panels, this.chevronMaterial)
-    this.addBatch(group, boards.faces, this.signMaterial)
-    this.addBatch(group, boards.backs, this.signBackMaterial)
+    const discs = fieldDiscs(clutter.limits, start, this.world.settings.units)
+    this.addBatch(group, [...boards.faces, ...discs.faces], this.signMaterial)
+    this.addBatch(group, [...boards.backs, ...discs.backs], this.signBackMaterial)
     for (const fall of falls) {
       if (fall.s < start || fall.s >= start + groundLayout.tileLength) continue
       const water = this.addMesh(

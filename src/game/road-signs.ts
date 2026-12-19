@@ -21,10 +21,8 @@ export const signLayout = {
   plate: [0.72, 0.26],
   top: 2.45,
   gap: 0.06,
-  limits: [
-    [150, 60],
-    [185, 70],
-  ],
+  limits: { under: [150, 185], km: [60, 70], mi: [35, 45] },
+  open: { km: 80, mi: 50 },
 } as const
 
 export const signFaces = [
@@ -34,9 +32,47 @@ export const signFaces = [
   'windingRight',
   'limit60',
   'limit70',
+  'limit80',
+  'limit35',
+  'limit45',
+  'limit50',
 ] as const
 export type SignFace = (typeof signFaces)[number]
-export const plateLengths = [300, 500, 800, 1000, 1500, 2000, 3000, 4000] as const
+export type SignUnits = World['settings']['units']
+export const signPlates = {
+  km: [
+    [300, '300 m'],
+    [500, '500 m'],
+    [800, '800 m'],
+    [1000, '1 km'],
+    [1500, '1.5 km'],
+    [2000, '2 km'],
+    [3000, '3 km'],
+    [4000, '4 km'],
+  ],
+  mi: [
+    [274, '300 yds'],
+    [457, '500 yds'],
+    [805, '½ mile'],
+    [1207, '¾ mile'],
+    [1609, '1 mile'],
+    [2414, '1½ miles'],
+    [3219, '2 miles'],
+    [4828, '3 miles'],
+  ],
+} as const satisfies Record<SignUnits, readonly (readonly [number, string])[]>
+const plateLabels: string[] = [...signPlates.km, ...signPlates.mi].map(([, label]) => label)
+
+export interface FieldSign {
+  x: number
+  s: number
+  y: number
+  yaw: number
+  lean: number
+  old: boolean
+}
+
+export const fieldDisc = { size: 0.68, middle: 1.725, proud: 0.012, faded: 0.72 } as const
 
 export interface RoadSign {
   x: number
@@ -44,7 +80,7 @@ export interface RoadSign {
   ground: number
   yaw: number
   faces: SignFace[]
-  plate: number | null
+  plate: string | null
 }
 
 function bendStretch(world: World, from: number, step: number) {
@@ -73,14 +109,21 @@ function bendStretch(world: World, from: number, step: number) {
   return { sharpest, turns, length: Math.abs(end - from), first }
 }
 
-function limitFor(sharpest: number): SignFace | null {
+function limitFor(sharpest: number, units: SignUnits): SignFace | null {
   const radius = 1 / sharpest
-  for (const [under, limit] of signLayout.limits) if (radius < under) return `limit${limit}`
+  const { under } = signLayout.limits
+  for (const [index, bound] of under.entries())
+    if (radius < bound) return `limit${signLayout.limits[units][index]}` as SignFace
   return null
 }
 
-function plateFor(length: number) {
-  return plateLengths.find((value) => value >= length) ?? 4000
+export function openLimit(units: SignUnits): SignFace {
+  return `limit${signLayout.open[units]}` as SignFace
+}
+
+function plateFor(length: number, units: SignUnits) {
+  const plates = signPlates[units]
+  return (plates.find(([value]) => value >= length) ?? plates[7])[1]
 }
 
 export function roadSigns(world: World, start: number, length: number) {
@@ -106,7 +149,7 @@ export function roadSigns(world: World, start: number, length: number) {
       const faces: SignFace[] = [
         winding ? (left ? 'windingLeft' : 'windingRight') : left ? 'bendLeft' : 'bendRight',
       ]
-      const limit = limitFor(stretch.sharpest)
+      const limit = limitFor(stretch.sharpest, world.settings.units)
       if (limit) faces.push(limit)
       const side = keep * direction
       const road = world.road(at)
@@ -122,25 +165,26 @@ export function roadSigns(world: World, start: number, length: number) {
         ground,
         yaw: road.yaw + (direction > 0 ? 0 : Math.PI),
         faces,
-        plate: winding ? plateFor(stretch.length) : null,
+        plate: winding ? plateFor(stretch.length, world.settings.units) : null,
       })
     }
   }
   return signs
 }
 
-const atlas = { cells: 4, size: 512 } as const
+const atlas = { cells: 5, size: 640 } as const
 
 function faceCell(face: SignFace) {
   const index = signFaces.indexOf(face)
   return { column: index % atlas.cells, row: Math.floor(index / atlas.cells), rows: 1 }
 }
 
-function plateCell(length: number) {
-  const index = plateLengths.indexOf(length as (typeof plateLengths)[number])
+function plateCell(label: string) {
+  const index = plateLabels.indexOf(label)
+  const pair = Math.floor(index / 2)
   return {
-    column: Math.floor(index / 2),
-    row: 2 + (index % 2) * 0.5,
+    column: pair % atlas.cells,
+    row: 2 + Math.floor(pair / atlas.cells) + (index % 2) * 0.5,
     rows: 0.5,
   }
 }
@@ -150,9 +194,14 @@ function panel(
   height: number,
   cell: { column: number; row: number; rows: number },
   facing: number,
+  shade = 1,
 ) {
   const geometry = new THREE.PlaneGeometry(width, height)
   const uv = geometry.getAttribute('uv')
+  geometry.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(new Array(uv.count * 3).fill(shade), 3),
+  )
   const step = 1 / atlas.cells
   for (let index = 0; index < uv.count; index++) {
     const u = (cell.column + uv.getX(index)) * step
@@ -326,8 +375,8 @@ function paintAtlas(context: CanvasRenderingContext2D, silhouette: boolean) {
     context.restore()
     bendSymbol(context, x, y, cell, kind.endsWith('Left'), kind.startsWith('winding'))
   }
-  for (const length of plateLengths) {
-    const { column, row } = plateCell(length)
+  for (const label of plateLabels) {
+    const { column, row } = plateCell(label)
     const x = column * cell
     const y = row * cell
     const tall = cell / 2
@@ -340,9 +389,25 @@ function paintAtlas(context: CanvasRenderingContext2D, silhouette: boolean) {
     context.font = `600 ${tall * 0.42}px Arial, Helvetica, sans-serif`
     context.textAlign = 'center'
     context.textBaseline = 'middle'
-    const label = length >= 1000 ? `${length / 1000} km` : `${length} m`
-    context.fillText(`↕ ${label}`, x + cell / 2, y + tall / 2 + 1)
+    context.fillText(`↕ ${label}`, x + cell / 2, y + tall / 2 + 1, cell - 20)
   }
+}
+
+export function fieldDiscs(spots: readonly FieldSign[], start: number, units: SignUnits) {
+  const faces: THREE.BufferGeometry[] = []
+  const backs: THREE.BufferGeometry[] = []
+  const cell = faceCell(openLimit(units))
+  const { size, middle, proud, faded } = fieldDisc
+  for (const spot of spots) {
+    const matrix = new THREE.Matrix4()
+      .makeRotationY(spot.yaw)
+      .multiply(new THREE.Matrix4().makeRotationZ(spot.lean))
+      .setPosition(spot.x, spot.y, start - spot.s)
+    const shade = spot.old ? faded : 1
+    faces.push(panel(size, size, cell, 1, shade).translate(0, middle, proud).applyMatrix4(matrix))
+    backs.push(panel(size, size, cell, -1).translate(0, middle, 0).applyMatrix4(matrix))
+  }
+  return { faces, backs }
 }
 
 export function signAtlas() {

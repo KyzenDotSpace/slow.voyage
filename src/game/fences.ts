@@ -351,6 +351,7 @@ export interface Clutter {
   posts: number
   gates: number
   signs: number
+  limits: SignSpot[]
 }
 
 function gateSpan(hinge: FencePost, latch: FencePost, key: number): FenceSpan {
@@ -565,19 +566,7 @@ function signPanel(kit: ClutterKit, spot: SignSpot, anchor: number) {
   const { top, size, proud } = signFace
   kit.box(at(0, top / 2, -0.04), signLayout.post, top, signLayout.post, clutterTones.steel)
   const middle = top - size / 2
-  if (spot.kind === 'limit') {
-    kit.slab(
-      at(0, middle, 0),
-      polygon(18, size * 0.42),
-      0.02,
-      clutterTones.back,
-      tone(clutterTones.red),
-    )
-    kit.slab(at(0, middle, proud), polygon(18, size * 0.32), 0.01, tone(clutterTones.white))
-    for (const offset of [-0.07, 0.07])
-      kit.box(at(offset, middle, proud * 2), 0.05, 0.22, 0.01, clutterTones.black)
-    return
-  }
+  if (spot.kind === 'limit') return
   kit.box(
     at(0, middle, 0),
     size * 1.25,
@@ -615,6 +604,7 @@ export function roadsideClutter(
     posts: fences.posts,
     gates: fences.gates,
     signs: spots.length,
+    limits: spots.filter((spot) => spot.kind === 'limit'),
   }
 }
 
