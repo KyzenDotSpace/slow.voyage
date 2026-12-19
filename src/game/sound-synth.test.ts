@@ -237,8 +237,8 @@ describe('wind, rain and surroundings', () => {
   })
 
   it('rains on the bodywork and outside, harder at speed', () => {
-    const parked = render({ rain: 0.07 }, 3)
-    const driving = render({ rain: 0.07, speed: 40 }, 3)
+    const parked = render({ rain: 0.07, drops: 0.07 }, 3)
+    const driving = render({ rain: 0.07, drops: 0.07, speed: 40 }, 3)
     expect(loudness(parked('ambienceLeft'))).toBeGreaterThan(0.005)
     expect(loudness(parked('cabin'))).toBeGreaterThan(0.0005)
     expect(loudness(driving('cabin'))).toBeGreaterThan(loudness(parked('cabin')) * 1.4)

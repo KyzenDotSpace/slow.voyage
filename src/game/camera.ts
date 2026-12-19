@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { bodyFootprint } from './car-bodies'
+import { insideBore } from './crossings'
 import { bodySlip } from './drift'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
 import type { ControllerLook } from './gamepad'
@@ -351,6 +352,8 @@ export class DrivingCamera {
           camera.position.y,
           world.surface(camera.position.x, -camera.position.z).height + 0.35,
         )
+      const bore = insideBore(world, camera.position.x, camera.position.y, -camera.position.z)
+      if (bore?.moved) camera.position.set(bore.x, bore.y, -bore.s)
       camera.lookAt(target)
     }
     const fraction = clamp(Math.abs(subject.speed) / metrics.maxSpeed, 0, 1)

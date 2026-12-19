@@ -1,13 +1,29 @@
 import { expect, test } from 'bun:test'
 import { groundCovers } from './dirt'
-import { effectsLayout, effectsLevel, RoadEffects, stillPlume, wheelPlume } from './effects'
+import {
+  dripLayout,
+  dripLevel,
+  effectsLayout,
+  effectsLevel,
+  RoadEffects,
+  stillPlume,
+  wheelPlume,
+} from './effects'
 import { beamHaze } from './lamps'
 import { particleKind } from './particles'
 import type { CarPhysics } from './physics'
 import { roadways } from './road'
 import { defaults, type World } from './world'
 
-const wheel = { onRoad: true, sand: false, slip: 0, locked: false, puddle: 0, contact: true }
+const wheel = {
+  onRoad: true,
+  sand: false,
+  slip: 0,
+  locked: false,
+  puddle: 0,
+  shelter: 0,
+  contact: true,
+}
 const dry = { wet: false, snowy: false, wading: false, cover: 0.8, tyres: 0 }
 
 function plume(
@@ -175,7 +191,7 @@ test('a road still soaked after the rain throws spray and no dry smoke', () => {
 const soaked = { film: { damp: true, wetness: 1 } } as unknown as World
 const parched = { film: { damp: false, wetness: 0 } } as unknown as World
 
-function sprayed(speed: number, puddle = 0) {
+function sprayed(speed: number, puddle = 0, shelter = 0, keep?: (effects: RoadEffects) => void) {
   const effects = new RoadEffects({ value: null })
   effects.setLevel('ultra')
   effects.setScene({ ...defaults, weather: 'rain' })
@@ -183,6 +199,7 @@ function sprayed(speed: number, puddle = 0) {
     [true, false].map((front) => ({
       ...wheel,
       puddle,
+      shelter,
       front,
       localX,
       x: localX * 0.8,
@@ -190,7 +207,18 @@ function sprayed(speed: number, puddle = 0) {
       ground: 0,
     })),
   )
-  const car = { speed, lateralSpeed: 0, yaw: 0, wading: 0, hits: 0, scrape: 0 }
+  const car = {
+    speed,
+    lateralSpeed: 0,
+    yaw: 0,
+    wading: 0,
+    hits: 0,
+    scrape: 0,
+    shelter,
+    x: 0,
+    y: 0,
+    s: 0,
+  }
   const physics = { ...car, suspension: { wheels } } as unknown as CarPhysics
   for (let frame = 1; frame <= 30; frame++) {
     for (const each of wheels) each.s = (each.front ? 1.3 : -1.3) + (speed * frame) / 60
@@ -210,9 +238,27 @@ function sprayed(speed: number, puddle = 0) {
       up: data[at + 1] ?? 0,
     })
   }
+  keep?.(effects)
   effects.dispose()
   return thrown
 }
+
+test('no spray or wake under a tunnel roof, but the body drips for a moment after entering', () => {
+  let dripping = 0
+  const covered = sprayed(effectsLayout.dropFull + 5, 0.6, 1, (effects) => {
+    dripping = effects.dripping
+  })
+  expect(covered.some((particle) => particle.kind === particleKind.mist)).toBe(false)
+  const drips = covered.filter((particle) => particle.kind === particleKind.drop)
+  expect(drips.length).toBeGreaterThan(0)
+  expect(dripping).toBeGreaterThan(dripLayout.seconds - 1)
+  expect(sprayed(effectsLayout.dropFull + 5, 0.6).some((p) => p.kind === particleKind.mist)).toBe(
+    true,
+  )
+  expect(dripLevel(dripLayout.seconds)).toBe(1)
+  expect(dripLevel(dripLayout.seconds / 2)).toBeLessThan(0.5)
+  expect(dripLevel(0)).toBe(0)
+})
 
 test('spray leaves the back of each contact patch, mostly from the rear tyres', () => {
   const thrown = sprayed(26)

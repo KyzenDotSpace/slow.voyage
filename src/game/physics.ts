@@ -229,9 +229,18 @@ export class CarPhysics {
     this.gearbox.reset()
     this.suspension.reset(this)
   }
+  get shelter() {
+    const wheels = this.suspension.wheels
+    return wheels.reduce((sum, wheel) => sum + wheel.shelter, 0) / Math.max(1, wheels.length)
+  }
   drivingGrip(onRoad: boolean, sand = false) {
     const { settings, film } = this.world
-    return surfaceGrip(settings, onRoad, sand) * (onRoad ? film.gripFactor(settings.weather) : 1)
+    const shelter = this.shelter
+    const residual = film.gripFactor(settings.weather)
+    return (
+      surfaceGrip(settings, onRoad, sand, shelter) *
+      (onRoad ? residual + (1 - residual) * shelter : 1)
+    )
   }
   routeSpeed(targetSpeed: number) {
     const direction = targetSpeed < 0 ? -1 : 1

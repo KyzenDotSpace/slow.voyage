@@ -219,10 +219,10 @@ export function solveTires(
     rise = 0
   for (const wheel of wheels) {
     const planing = clamp(Math.abs(pose.speed) / standingWater.planing, 0, 1)
-    const surface = surfaceGrip(settings, wheel.onRoad, wheel.sand)
+    const surface = surfaceGrip(settings, wheel.onRoad, wheel.sand, wheel.shelter)
     const friction =
       surface *
-      (wheel.onRoad ? residualGrip : 1) *
+      (wheel.onRoad ? residualGrip + (1 - residualGrip) * wheel.shelter : 1) *
       (wheel.grip ?? 1) *
       rubberGrip(wheel.heat, surface) *
       (1 - standingWater.grip * wheel.puddle * planing)
@@ -271,7 +271,9 @@ export function solveTires(
     brake > 0 && settings.antilock && antilockPhase !== undefined
       ? reach * antilockCeiling(antilockPhase)
       : ceiling
-  const lockGrip = slidingGrip(settings)
+  const covered = wheels.reduce((sum, wheel) => sum + wheel.shelter, 0) / Math.max(1, wheels.length)
+  const sliding = slidingGrip(settings)
+  const lockGrip = sliding + (Math.max(sliding, lockedGrip.dry) - sliding) * covered
   const rearShare = settings.antilock && settings.brakeDistribution ? antilock.rearShare : 1
   let antilockActive = false
   let tractionActive = false

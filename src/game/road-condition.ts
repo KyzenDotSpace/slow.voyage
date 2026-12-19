@@ -293,11 +293,11 @@ export function puddleDepth(
   distance: number,
   level = puddleLevel(weather),
   breakup = 0,
+  shelter = 0,
 ) {
-  if (level > 1) return 0
-  return band(
-    roadConditionAt(seed, roadway, s, distance).water + breakup,
-    level - 0.03,
-    level + 0.05,
+  if (level > 1 || shelter >= 1) return 0
+  return (
+    band(roadConditionAt(seed, roadway, s, distance).water + breakup, level - 0.03, level + 0.05) *
+    (1 - shelter)
   )
 }

@@ -2,6 +2,7 @@ import { aero, downforce } from './aero'
 import { bikeGeometry } from './bike-geometry'
 import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
 import { moundAt, type Trunk } from './collision'
+import { shelterAt, underRoof } from './crossings'
 import { bikeTune, fitEngine } from './engines'
 import { roadCoordinates } from './road'
 import { puddleBreakAt, puddleDepth } from './road-condition'
@@ -50,6 +51,7 @@ export interface WheelState {
   onRoad: boolean
   sand: boolean
   puddle: number
+  shelter: number
   contact: boolean
   compression: number
   offset: number
@@ -133,6 +135,7 @@ export class Suspension {
           onRoad: true,
           sand: false,
           puddle: 0,
+          shelter: 0,
           contact: true,
           compression: 0.5,
           offset: 0,
@@ -272,18 +275,23 @@ export class Suspension {
       wheel.onRoad = governing.onRoad
       wheel.sand = governing.sand
       const { weather } = this.world.settings
-      wheel.puddle =
-        governing.onRoad && this.world.film.level < 1
-          ? puddleDepth(
-              weather,
-              this.world.settings.seed,
-              this.world.roadway,
-              contactS,
-              roadCoordinates(this.world, contactX, contactS).distance,
-              this.world.film.level,
-              puddleBreakAt(this.world.settings.seed, contactX, contactS),
-            )
-          : 0
+      const covered = underRoof(this.world, contactS)
+      const soaked = governing.onRoad && this.world.film.level < 1
+      const across =
+        covered || soaked ? roadCoordinates(this.world, contactX, contactS).distance : 0
+      wheel.shelter = covered ? shelterAt(this.world, contactS, across) : 0
+      wheel.puddle = soaked
+        ? puddleDepth(
+            weather,
+            this.world.settings.seed,
+            this.world.roadway,
+            contactS,
+            across,
+            this.world.film.level,
+            puddleBreakAt(this.world.settings.seed, contactX, contactS),
+            wheel.shelter,
+          )
+        : 0
       wheel.slopeX = governing.slopeX
       wheel.slopeS = governing.slopeS
       wheel.lift = (governing as { lift?: number }).lift ?? 0

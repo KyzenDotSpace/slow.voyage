@@ -20,7 +20,7 @@ import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { CinematicPipeline, cinemaLook } from './cinema'
-import { setCloudSky } from './cloud-shade'
+import { cloudShade, setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle } from './coachwork'
 import {
   contactPatch,
@@ -43,6 +43,8 @@ import {
 } from './controls'
 import { Crash, resetPlan, tipped } from './crash'
 import { SceneCrossfade } from './crossfade'
+import { crossingSnow } from './crossing-build'
+import { crossingLayout, shelterAt, underRoof } from './crossings'
 import { hideDamage, showDamage } from './damage-cards'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
@@ -123,6 +125,7 @@ import { wetLook } from './road-surface'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
+import { coveredLight, placeShelter, shelterLight, shelterLit, tunnelLamps } from './shelter'
 import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
@@ -207,6 +210,14 @@ const quietRoad: readonly TrafficVoice[] = []
 
 export const tailSpill = { reach: 9, tail: 1, stop: 2.6 }
 
+const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
+function colourRatio(over: string, under: string) {
+  const top = new THREE.Color(over)
+  const bottom = new THREE.Color(under)
+  return top.setRGB(top.r / bottom.r, top.g / bottom.g, top.b / bottom.b)
+}
+const tarmacDrying = colourRatio(tarmacTone.dry, tarmacTone.wet)
+
 export class RoadEngine {
   renderer: THREE.WebGLRenderer
   antialiasing: SoftwareAntialias | null
@@ -242,6 +253,10 @@ export class RoadEngine {
   effects: RoadEffects | null = null
   lamps: Lamps
   lampLevel = 0
+  weatherLamps = 0
+  exposureBase = 1
+  cloudBase = 0
+  shelter = { camera: 0, seen: 0, lamps: 0 }
   beamHaze = 0
   rainfall = 0
   skids = new SkidMarks()
@@ -1447,6 +1462,7 @@ export class RoadEngine {
       if (!(object instanceof THREE.Mesh)) return
       const materials = Array.isArray(object.material) ? object.material : [object.material]
       for (const material of materials) {
+        shelterLit(material)
         if (material instanceof THREE.MeshPhysicalMaterial) {
           material.envMap = live ?? environment
           const base: number = material.userData.envBase ?? material.envMapIntensity
@@ -1570,6 +1586,7 @@ export class RoadEngine {
       beamGloom(profile.sunlight, profile.ambient, night)
     this.terrain.setNight(night)
     setCloudSky(this.settings.weather, profile)
+    this.cloudBase = cloudShade.value[0] ?? 0
     this.minimap.dim = clamp(0.3 + (profile.ambient / daylight.sky) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
     this.sky.setAppearance(profile)
@@ -1597,10 +1614,12 @@ export class RoadEngine {
     this.groundField.set(fieldBounce(this.settings))
     this.groundLevel = bounceLevel(profile)
     bounceTint(this.ambient.groundColor, this.groundField, this.groundShare, this.groundLevel)
-    this.renderer.toneMappingExposure = profile.exposure
+    this.exposureBase = profile.exposure
+    this.renderer.toneMappingExposure = profile.exposure * coveredLight(this.shelter.seen).exposure
     const snow = snowPack(this.settings)
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
+    crossingSnow.value = snow
     this.terrain.roadWetness.value = this.world.film.wetness
     this.terrain.roadSurface.setCondition(
       this.settings.roadWear,
@@ -1609,12 +1628,14 @@ export class RoadEngine {
       fieldTone(this.settings, 'soil', '#7d6a4f', '#b9bcb8'),
       this.skyTone.set(profile.horizon).multiplyScalar(clamp(profile.ambient / 2.6, 0.12, 1) * 0.9),
       fieldTone(this.settings, 'gravel', '#a9a99b', '#b4bab8'),
+      profile.wet ? tarmacDrying : null,
     )
-    this.terrain.roadMaterial.color.set(profile.wet ? '#a9b1b6' : '#cbc9c4')
+    this.terrain.roadMaterial.color.set(profile.wet ? tarmacTone.wet : tarmacTone.dry)
     this.terrain.roadMaterial.envMapIntensity =
       (profile.wet ? wetLook.envWet : 0.2) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
-    this.lampLevel = lampDemand(profile, this.settings.weather)
+    this.weatherLamps = lampDemand(profile, this.settings.weather)
+    this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
     this.aimHeadlights(
       this.signals.beam(this.lampLevel).high,
       this.signals.beam(this.lampLevel).level,
@@ -1666,6 +1687,23 @@ export class RoadEngine {
     flash.flash = Math.max(0, flash.flash - dt * stormFlash.decay * (0.4 + Math.random()))
     this.ambient.intensity = flash.base * (1 + flash.flash * stormFlash.strength)
   }
+  shelterFrame(dt: number) {
+    const world = this.world
+    const eye = this.camera.position
+    const s = -eye.z
+    placeShelter(world, s)
+    const roofed = underRoof(world, s) && eye.y - world.road(s).y < crossingLayout.tunnel.crown
+    const camera = roofed ? shelterAt(world, s, roadCoordinates(world, eye.x, s).distance) : 0
+    const shelter = this.shelter
+    shelter.camera = camera
+    shelter.seen = dt ? damp(shelter.seen, camera, shelterLight.adapt, dt) : camera
+    const light = coveredLight(shelter.seen)
+    this.renderer.toneMappingExposure = this.exposureBase * light.exposure
+    cloudShade.value[0] = this.cloudBase * coveredLight(camera).sky
+    shelter.lamps = tunnelLamps(shelter.lamps, this.physics.shelter, dt)
+    this.lampLevel = Math.max(this.weatherLamps, shelter.lamps > 0 ? 1 : 0)
+    if (this.terrain.birds) this.terrain.birds.covered = camera > 0.5
+  }
   trailTyres(dt: number, seconds: number) {
     const p = this.physics
     const speed = Math.abs(p.speed)
@@ -1673,7 +1711,10 @@ export class RoadEngine {
     const road = this.terrain.roadSurface
     const snow = road.uniforms.roadSnow.value > 0.15
     const pressing =
-      active && !this.workshop.session.active && (snow || this.world.film.wetness > 0)
+      active &&
+      !this.workshop.session.active &&
+      (snow || this.world.film.wetness > 0) &&
+      p.shelter < 1
     road.uniforms.roadPathCenter.value = -worldZ(p.s)
     if (pressing) road.paths.advance(p.s, dt, snow)
     this.skids.age(active ? dt : 0)
@@ -1697,7 +1738,8 @@ export class RoadEngine {
       if (this.wake && !wheel.front) {
         const level =
           active && wheel.contact
-            ? wakeStrength(p.speed, this.world.film.wetness, wheel.onRoad, wheel.puddle)
+            ? wakeStrength(p.speed, this.world.film.wetness, wheel.onRoad, wheel.puddle) *
+              (1 - wheel.shelter)
             : 0
         this.wake.place(
           spray++,
@@ -2296,7 +2338,7 @@ export class RoadEngine {
     }
     this.skyOpen = damp(
       this.skyOpen,
-      skyVisibility(horizonOpening(), this.canopyOver),
+      skyVisibility(horizonOpening(), this.canopyOver) * coveredLight(this.physics.shelter).sky,
       skyCover.ease,
       Math.min(elapsed, 0.25),
     )
@@ -2408,12 +2450,14 @@ export class RoadEngine {
     }
     this.driveTraffic(p, footprint, garaged, simulated)
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
+    this.shelterFrame(this.paused || this.photo ? 0 : dt)
+    this.precipitation.cover(garaged)
     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel, this.world)
     const grime = this.workshop.grime
-    grime.rain.value =
-      this.workshop.session.active || this.settings.quality === 'low' ? 0 : this.rainfall
+    const falling = this.rainfall * (1 - p.shelter)
+    grime.rain.value = this.workshop.session.active || this.settings.quality === 'low' ? 0 : falling
     const wipers = this.wipers
-    wipers.update(this.rainfall, p.speed, this.paused || this.photo ? 0 : dt)
+    wipers.update(falling, p.speed, this.paused || this.photo ? 0 : dt)
     grime.wipe.value.set(
       wipers.at,
       wipers.rising ? 1 : 0,
@@ -2588,7 +2632,9 @@ export class RoadEngine {
     if (pipeline) {
       const air = pipeline.air
       air.sunDirection.copy(this.sun.position).sub(this.sun.target.position).normalize()
-      air.sunColor.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.14)
+      air.sunColor
+        .copy(this.sun.color)
+        .multiplyScalar(this.sun.intensity * 0.14 * coveredLight(this.shelter.camera).sun)
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {
@@ -2614,12 +2660,13 @@ export class RoadEngine {
           ? clamp(cinemaLook.shutterOpen / Math.max(0.008, this.framePace), 0.12, 0.7)
           : 0
       pipeline.lensRain =
-        this.wetRoad && this.view.motion
-          ? this.settings.camera === 'cockpit'
-            ? 1
-            : this.settings.camera === 'bonnet' || this.settings.camera === 'door'
-              ? 0.7
-              : 0.35
+        this.wetRoad && this.view.motion && !this.workshop.session.active
+          ? (1 - this.shelter.camera) *
+            (this.settings.camera === 'cockpit'
+              ? 1
+              : this.settings.camera === 'bonnet' || this.settings.camera === 'door'
+                ? 0.7
+                : 0.35)
           : 0
       pipeline.lensTime = this.dayClock
       if (this.ultra) this.gpuClock?.begin()

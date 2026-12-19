@@ -4,6 +4,7 @@ import { headBeam } from './lamps'
 import { originSteps } from './origin'
 import type { Roadway } from './road'
 import { ConditionWindow, type RoadWear, roadConditionLayout } from './road-condition'
+import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
 import { pathSpan, WheelPaths } from './wheel-paths'
 
 export const asphaltLook = {
@@ -191,7 +192,8 @@ if (markCover < markLoss * markNear) discard;
 float markRagNear = 1.0 - smoothstep(${(markingLook.ragNear * 0.5).toFixed(1)}, ${markingLook.ragNear.toFixed(1)}, length(vViewPosition));
 float markRag = (fieldGrainAt(markPosition * vec2(9.0, 5.5) + vec2(17.0, 3.0), vec2(0.0, 5.5)) * 0.65 + markStretch * 0.35) * ${markingLook.rag.toFixed(2)} * min(markWear, 1.2);
 if (abs(markAcross - 0.5) * 2.0 > 1.0 - markRag * markRagNear) discard;
-if (markSnow > 0.0 && markStretch*0.52+markCover*0.48 < markSnow*0.81) discard;
+float markDrift = markSnow * (1.0 - shelterAt(markWorld));
+if (markDrift > 0.0 && markStretch*0.52+markCover*0.48 < markDrift*0.81) discard;
 float markThin = smoothstep(markLoss, markLoss + 0.22, markCover);
 diffuseColor.rgb *= mix(0.62, 1.0, markThin) * (0.82 + markBlotch * 0.22) * mix(1.0, 0.86, (1.0 - markNear) * markStretch * min(1.0, markWear));
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.9, 0.82), markStretch * 0.5 * min(1.0, markWear));`,
@@ -215,6 +217,7 @@ if (markLevel > 0.0) {
     )
   }
   material.customProgramCacheKey = () => 'road-marking-worn-chipped-ragged-retroreflective'
+  shelterLit(material)
   return { material, wear, lamp }
 }
 
@@ -251,6 +254,7 @@ export class RoadSurface {
     roadGravelColor: { value: new THREE.Color('#8f8d82') },
     roadVerge: { value: new THREE.Color('#7b9145') },
     roadRain: { value: 0 },
+    roadDryTint: { value: new THREE.Color(1, 1, 1) },
     roadSnow: { value: 0 },
     roadSky: { value: new THREE.Color() },
     roadLamps: { value: [new THREE.Vector3(), new THREE.Vector3()] },
@@ -290,7 +294,13 @@ export class RoadSurface {
         roadTime: time,
         originSteps,
         roadOrmMap: orm,
+        roadWetnessField: this.uniforms.roadWetness,
+        roadPuddleLevelField: this.uniforms.roadPuddleLevel,
+        roadRainField: this.uniforms.roadRain,
+        roadDryTint: this.uniforms.roadDryTint,
+        roadSnowField: this.uniforms.roadSnow,
       })
+      shareShelter(shader.uniforms)
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
         '#include <common>\nvarying vec2 roadPosition;\nvarying float roadLane;\nvarying vec2 roadGrid;\nvarying float roadLevel;',
@@ -310,18 +320,25 @@ varying vec2 roadPosition;
 varying float roadLane;
 varying vec2 roadGrid;
 varying float roadLevel;
-uniform float roadWetness;
+uniform float roadWetnessField;
+uniform float roadPuddleLevelField;
+uniform float roadRainField;
+${shelterShader}
+float roadOpen = 1.0;
+uniform vec3 roadDryTint;
+#define roadWetness (roadWetnessField * roadOpen)
+#define roadPuddleLevel mix(2.0, roadPuddleLevelField, roadOpen)
+#define roadRain (roadRainField * roadOpen)
 uniform vec2 roadSpan;
 uniform sampler2D roadConditionMap;
 uniform sampler2D roadPaths;
 uniform float roadPathCenter;
 uniform vec3 roadWear;
-uniform float roadPuddleLevel;
 uniform vec3 roadDirtColor;
 uniform vec3 roadGravelColor;
 uniform vec3 roadVerge;
-uniform float roadRain;
-uniform float roadSnow;
+uniform float roadSnowField;
+#define roadSnow (roadSnowField * roadOpen)
 uniform vec3 roadSky;
 uniform vec3 roadLamps[2];
 uniform vec3 roadLampGlow[2];
@@ -339,6 +356,8 @@ ${software ? '' : `${cells}${ripples}`}`,
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+roadOpen = 1.0 - shelterAt(vec3(roadPosition.x, roadLevel, roadPosition.y));
+diffuseColor.rgb *= mix(roadDryTint, vec3(1.0), roadOpen);
 vec2 roadGridCarry = vec2(0.0, originCarry(${(-1 / roadConditionLayout.span).toFixed(9)}));
 vec4 roadState = texture2D(roadConditionMap, roadGrid + roadGridCarry);
 float roadVariation = fieldVariationAt(roadPosition * 25.0, vec2(0.0, 25.0));
@@ -604,9 +623,10 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
         `#include <lights_physical_fragment>
 material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
       )
+      shader.fragmentShader = litUnder(shader.fragmentShader, 'roadOpen')
     }
     this.material.customProgramCacheKey = () =>
-      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}`
+      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered`
     this.roadway = roadway
     this.span(roadway)
   }
@@ -676,7 +696,10 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
     dirt: THREE.ColorRepresentation,
     sky: THREE.Color,
     gravel: THREE.ColorRepresentation = '#8f8d82',
+    dryTint: THREE.Color | null = null,
   ) {
+    if (dryTint) this.uniforms.roadDryTint.value.copy(dryTint)
+    else this.uniforms.roadDryTint.value.setRGB(1, 1, 1)
     this.uniforms.roadGravelColor.value.set(gravel)
     this.marking.wear.value = markingWear[wear]
     this.uniforms.roadSky.value.copy(sky)

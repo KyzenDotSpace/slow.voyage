@@ -182,8 +182,18 @@ export function wheelPlume(
   return out
 }
 
+export const dripLayout = { seconds: 3.2, rate: 70, sill: 0.32, keep: 0.92, enter: 0.5 } as const
+
+export function dripLevel(left: number) {
+  return Math.max(0, Math.min(1, left / dripLayout.seconds)) ** 1.5
+}
+
 export class RoadEffects {
   particles: Particles
+  dripping = 0
+  private covered = 0
+  private dripCarry = 0
+  private body = { front: 2, rear: 2, halfWidth: 0.9 }
   private carry = new Float32Array(16)
   private dropCarry = new Float32Array(16)
   private plume = stillPlume()
@@ -231,6 +241,7 @@ export class RoadEffects {
     this.verge.set(fieldTone(settings, 'gravel', '#b3ab9c', '#e8ecee'))
     this.verge.lerp(this.dust, 0.5)
     const footprint = bodyFootprint(settings)
+    this.body = footprint
     this.particles.light.carSize.value.set(
       Math.max(footprint.front, footprint.rear),
       footprint.halfWidth + effectsLayout.shroud,
@@ -254,8 +265,14 @@ export class RoadEffects {
     particles.light.carOrigin.value.set(p.x, p.y + effectsLayout.waist, worldZ(p.s))
     particles.light.carAxis.value.set(forwardX, 0, forwardZ)
     const ground = this.ground
-    ground.wet = world.film.damp
+    const wet = world.film.damp
     ground.damp = world.film.wetness
+    const shelter = p.shelter
+    if (wet && shelter >= dripLayout.enter && this.covered < dripLayout.enter)
+      this.dripping = dripLayout.seconds
+    this.covered = shelter
+    this.dripping = active ? Math.max(0, this.dripping - dt) : 0
+    if (this.dripping > 0) this.drip(p, moveX, moveZ, seconds, dt)
     ground.snowy = this.snowy
     ground.wading = p.wading > 0
     ground.tyres = tyres
@@ -266,6 +283,7 @@ export class RoadEffects {
         this.carry[index] = this.dropCarry[index] = 0
         continue
       }
+      ground.wet = wet && wheel.shelter < 0.5
       ground.cover = 0
       if (!wheel.onRoad && !p.wading) {
         const verge =
@@ -454,6 +472,44 @@ export class RoadEffects {
       )
     }
     this.dropCarry[index] = drops
+  }
+
+  private drip(p: CarPhysics, moveX: number, moveZ: number, seconds: number, dt: number) {
+    const particles = this.particles
+    const { front, rear, halfWidth } = this.body
+    const forwardX = -Math.sin(p.yaw)
+    const forwardZ = -Math.cos(p.yaw)
+    const rightX = Math.cos(p.yaw)
+    const rightZ = -Math.sin(p.yaw)
+    let carry = this.dripCarry + dripLayout.rate * dripLevel(this.dripping) * particles.rate * dt
+    while (carry >= 1) {
+      carry -= 1
+      const edge = Math.random()
+      const along =
+        edge < 0.5 ? -rear + Math.random() * (front + rear) : edge < 0.75 ? front : -rear
+      const across =
+        edge < 0.5
+          ? (Math.random() < 0.5 ? -1 : 1) * halfWidth
+          : (Math.random() - 0.5) * 2 * halfWidth
+      const lag = Math.random() * dt
+      particles.emit(
+        particleKind.drop,
+        p.x + forwardX * along + rightX * across - moveX * lag,
+        p.y + dripLayout.sill,
+        worldZ(p.s) + forwardZ * along + rightZ * across - moveZ * lag,
+        moveX * dripLayout.keep,
+        -0.4 - Math.random() * 0.6,
+        moveZ * dripLayout.keep,
+        0.3 + Math.random() * 0.25,
+        0.004 + Math.random() * 0.003,
+        0,
+        0.02,
+        this.drop,
+        0.7,
+        seconds - lag,
+      )
+    }
+    this.dripCarry = carry
   }
 
   private sparks(
