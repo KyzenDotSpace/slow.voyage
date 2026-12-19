@@ -42,6 +42,7 @@ export const racecraft = {
   confidence: { calm: 0.97, wander: 0.03, settle: 9, shaken: 0.84, regain: 0.012 },
   pursuit: { base: 4, perSpeed: 0.32, least: 6, most: 26, track: 0.8, hold: 0.6 },
   wobble: { size: 0.12, settle: 0.7 },
+  kerbward: { ahead: 6, tight: 0.9 },
   boost: {
     ready: 0.5,
     gap: 1.5,
@@ -222,6 +223,7 @@ export class Pilot {
   private boosting = false
   private boostClock = 0
   private wobble = 0
+  private meeting = false
   private stuck = 0
   private hits = 0
   private lastS = Number.NaN
@@ -972,6 +974,8 @@ export class Pilot {
     const own = side * offset
     const overtake = this.overtake
     const shiftHere = overtake.offsetAt(along) ?? own
+    this.meeting = keepLane && this.meets(car, along, v, footprint)
+    const kerb = room - racecraft.hazard.edge
     for (let i = 0; i < count; i++) {
       const s = along + i * spacing
       const road = world.road(s)
@@ -998,16 +1002,17 @@ export class Pilot {
         this.bound[i] = Math.max(0.05, (high - low) / 2)
         this.bias[i] = side * shifted
       } else if (keepLane) {
-        const outer = Math.max(inner, bound)
+        const reach = this.meeting ? kerb : bound
+        const outer = Math.max(inner, reach)
         const shortfall = Math.max(0, inner - own, own - outer)
         const merge = this.swerve(shortfall, v, metrics.wheelbase)
         const ease = merge > 0 ? Math.min(1, (i * spacing) / merge) : 1
         const settled = ease * ease * (3 - 2 * ease)
-        const low = Math.min(inner, Math.max(-bound, own + (inner - own) * settled))
-        const high = Math.max(outer, Math.min(bound, own + (outer - own) * settled))
+        const low = Math.min(inner, Math.max(-reach, own + (inner - own) * settled))
+        const high = Math.max(outer, Math.min(reach, own + (outer - own) * settled))
         this.middle[i] = (side * (low + high)) / 2
         this.bound[i] = (high - low) / 2
-        this.bias[i] = car.lane + drift * 0.12
+        this.bias[i] = this.meeting ? side * outer : car.lane + drift * 0.12
       } else {
         this.middle[i] = 0
         this.bound[i] = bound
@@ -1201,6 +1206,25 @@ export class Pilot {
       from: Math.max(1, Math.floor((squeeze - length - hazard.meet - along) / spacing)),
       to: Math.min(count - 1, Math.ceil((squeezeEnd + length - along) / spacing)),
     }
+  }
+
+  private meets(
+    car: CarPhysics,
+    along: number,
+    v: number,
+    footprint: { front: number; rear: number; halfWidth: number },
+  ) {
+    const rules = racecraft.kerbward
+    const side = Math.sign(car.lane) || 1
+    const own = Math.abs(car.lane) - footprint.halfWidth
+    for (const other of car.traffic()) {
+      if (other.direction > 0) continue
+      const ahead = other.s - along
+      if (ahead < -(footprint.rear + other.halfLength)) continue
+      if (ahead > footprint.front + (v + Math.max(0, other.speed)) * rules.ahead) continue
+      if (own - side * other.offset - other.halfWidth < rules.tight) return true
+    }
+    return false
   }
 
   private stationary(car: CarPhysics, along: number, reach: number) {
@@ -1446,9 +1470,10 @@ export class Pilot {
       ((line.offset[index + 1] as number) - (line.offset[index] as number)) * step
     const drift = clamp(planned - offset, -rules.hold, rules.hold) * rules.track
     const settings = car.world.settings
-    const wobble =
-      this.wobble *
-      (settings.roadMode === 'straight' ? 0.25 : settings.vehicle === 'motorcycle' ? 0.45 : 1)
+    const wobble = this.meeting
+      ? 0
+      : this.wobble *
+        (settings.roadMode === 'straight' ? 0.25 : settings.vehicle === 'motorcycle' ? 0.45 : 1)
     const aimX = aim.x + aim.normalX * wobble - car.x
     const aimS = aim.s + aim.normalS * wobble - car.s
     const right = aimX * Math.cos(car.yaw) + aimS * Math.sin(car.yaw) + (line.count > 1 ? drift : 0)
