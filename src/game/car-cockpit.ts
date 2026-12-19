@@ -414,6 +414,8 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     )
     group.add(sail)
     const housing = new THREE.Group()
+    housing.name = side > 0 ? 'wing-mirror-right' : 'wing-mirror-left'
+    animated.push(housing)
     housing.position.set(side * (base.half + 0.15), base.y + 0.09, base.z + 0.17)
     housing.rotation.y =
       Math.atan2(eye.x - housing.position.x, eye.z - housing.position.z) * 0.5 + side * 0.085

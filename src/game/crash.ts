@@ -11,13 +11,15 @@ import {
 } from './damage'
 import { DamageSound, type SoundBus } from './damage-sound'
 import { DamageView } from './damage-view'
+import type { DebrisCar, DebrisGround } from './debris'
 import type { VehicleModel } from './model'
+import { PartDebris } from './part-debris'
 import type { Particles } from './particles'
 import type { CarPhysics } from './physics'
 import { vehicleMetrics } from './vehicles'
 import type { Settings } from './world'
 
-export const crashLayout = { scrapeHard: 0.7, tipped: 0.6 }
+export const crashLayout = { scrapeHard: 0.7, tipped: 0.6, knock: 1.4, knockFull: 6 }
 
 export interface ResetState {
   damaged: boolean
@@ -70,6 +72,7 @@ export class Crash {
   damage = new CarDamage()
   view = new DamageView()
   sound = new DamageSound()
+  debris = new PartDebris()
   private hits = -1
 
   fit(settings: Settings) {
@@ -77,6 +80,7 @@ export class Crash {
   }
 
   attach(model: VehicleModel, settings: Settings) {
+    this.debris.clear()
     const chassis = chassisFor(settings)
     const metrics = vehicleMetrics[settings.vehicle]
     this.view.attach(
@@ -89,6 +93,7 @@ export class Crash {
       },
       settings.vehicle !== 'motorcycle',
     )
+    this.damage.mirrorAt = this.view.mirrorSpot()
   }
 
   get damaged() {
@@ -157,6 +162,24 @@ export class Crash {
       wheel.grip = fault.grip[cornerOf(wheel.front, wheel.localX)]
   }
 
+  contact(physics: CarPhysics): DebrisCar {
+    const { footprint } = this.damage.chassis
+    const cos = Math.cos(physics.yaw)
+    const sin = Math.sin(physics.yaw)
+    return {
+      x: physics.x,
+      y: physics.y,
+      s: physics.s,
+      yaw: physics.yaw,
+      velocityX: -sin * physics.speed + cos * physics.lateralSpeed,
+      velocityS: cos * physics.speed + sin * physics.lateralSpeed,
+      front: footprint.front,
+      rear: footprint.rear,
+      halfWidth: footprint.halfWidth,
+      wheels: physics.suspension.wheels,
+    }
+  }
+
   frame(
     physics: CarPhysics,
     seconds: number,
@@ -164,13 +187,30 @@ export class Crash {
     particles: Particles | null,
     bus: SoundBus | null,
     quiet: boolean,
+    ground: DebrisGround,
   ) {
     const levels = this.view.update(this.damage, physics, seconds, dt, particles)
+    const car = this.contact(physics)
+    for (const fall of this.damage.drainFalls()) {
+      const piece = this.view.detach(fall.part)
+      if (piece)
+        this.debris.spawn(piece, {
+          carX: physics.x,
+          carS: physics.s,
+          velocityX: car.velocityX,
+          velocityS: car.velocityS,
+          severity: fall.severity,
+        })
+    }
+    const knock = this.debris.update(dt, ground, car)
+    const drag = this.view.drag(this.damage, physics, seconds, dt, particles)
     this.sound.connect(bus)
     if (quiet) this.sound.silence()
     else {
       const tyres = this.view.tyreSound(this.damage, physics)
       this.sound.update(tyres.rim, tyres.pace, tyres.flat, tyres.revolutions, tyres.leak, dt)
+      this.sound.drag(drag, tyres.pace)
+      if (knock > crashLayout.knock) this.sound.clatter(knock / crashLayout.knockFull)
     }
     return levels
   }

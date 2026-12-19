@@ -8,6 +8,7 @@ import {
   type Impact,
   lampState,
   onRim,
+  partLayout,
   severityOf,
   tyreFlat,
 } from './damage'
@@ -264,5 +265,112 @@ describe('repair', () => {
     damage.strike({ x: -0.6, s: -2, normalX: -0.3, normalS: -1, speed: 6.5, material: 'pole' })
     const again = damage.drain().map((notice) => notice.key)
     expect(again.filter((key) => key === 'tailLeft-cracked')).toHaveLength(0)
+  })
+})
+
+describe('loose parts', () => {
+  const mirrorS = chassis.wheelbase / 2 - partLayout.mirrorBack
+  const side = (speed: number, s: number, material: Impact['material'] = 'tree'): Impact => ({
+    x: chassis.footprint.halfWidth,
+    s,
+    normalX: 1,
+    normalS: 0,
+    speed,
+    material,
+  })
+
+  test('a firm side hit at the door mirror knocks that mirror off once, a brush leaves it', () => {
+    const damage = fresh()
+    damage.strike(side(10, mirrorS))
+    expect([...damage.lost]).toEqual(['mirrorRight'])
+    expect(damage.drainFalls().map((fall) => fall.part)).toEqual(['mirrorRight'])
+    damage.strike(side(12, mirrorS))
+    expect(damage.drainFalls()).toEqual([])
+    const brushed = fresh()
+    brushed.strike(side(6, mirrorS, 'rail'))
+    expect(brushed.lost.size).toBe(0)
+  })
+
+  test('grinding along a rail at speed tears off the mirror on that side only', () => {
+    const fast = fresh()
+    fast.scrape(chassis.footprint.halfWidth, mirrorS, 1, 0, 10, 1 / 60)
+    expect([...fast.lost]).toEqual(['mirrorRight'])
+    const slow = fresh()
+    slow.scrape(chassis.footprint.halfWidth, mirrorS, 1, 0, 5, 1 / 60)
+    expect(slow.lost.size).toBe(0)
+  })
+
+  test('a lamp unit falls out only when a heavy hit smashes it', () => {
+    const lampX = -chassis.footprint.halfWidth * 0.68
+    const cracked = fresh()
+    cracked.strike({ ...headOn(7), x: lampX })
+    expect(lampState(cracked.lamps.headLeft)).toBe('cracked')
+    expect(cracked.lost.has('lampHeadLeft')).toBe(false)
+    const smashed = fresh()
+    smashed.strike({ ...headOn(14), x: lampX })
+    expect(lampState(smashed.lamps.headLeft)).toBe('broken')
+    expect(smashed.lost.has('lampHeadLeft')).toBe(true)
+    expect(smashed.lost.has('lampHeadRight')).toBe(false)
+  })
+
+  test('a hard blow on a wheel pops its hub cap', () => {
+    const damage = fresh()
+    damage.strike(side(12, chassis.wheelbase / 2))
+    expect(damage.lost.has('capFrontRight')).toBe(true)
+    expect(damage.lost.has('capRearRight')).toBe(false)
+    expect(damage.lost.has('mirrorRight')).toBe(false)
+  })
+
+  test('a corner hit leaves the bumper hanging there, low enough to drag after a big one', () => {
+    const corner = { ...headOn(9), x: -0.7, normalX: -0.4 }
+    const light = fresh()
+    light.strike({ ...corner, speed: 7 })
+    expect(light.bumpers.frontLeft).toBe(0)
+    const hung = fresh()
+    hung.strike(corner)
+    expect(hung.bumpers.frontLeft).toBeGreaterThan(0)
+    expect(hung.bumperTouching('frontLeft')).toBe(false)
+    expect(hung.bumpers.frontRight).toBe(0)
+    const first = hung.bumpers.frontLeft
+    hung.strike({ ...corner, speed: 12 })
+    expect(hung.bumpers.frontLeft).toBeGreaterThan(first)
+    const centred = fresh()
+    centred.strike(headOn(17))
+    expect(corners.every((name) => centred.bumpers[name] === 0)).toBe(true)
+    const wrecked = fresh()
+    wrecked.strike({ ...corner, speed: 17 })
+    expect(wrecked.bumperTouching('frontLeft')).toBe(true)
+  })
+
+  test('parts stay off and bumpers stay down until a repair puts everything back', () => {
+    const damage = fresh()
+    damage.strike({ ...headOn(17), x: -0.7, normalX: -0.4 })
+    damage.strike(side(12, mirrorS))
+    drive(damage, 30, 20)
+    expect(damage.lost.size).toBeGreaterThan(0)
+    expect(damage.bumperTouching('frontLeft')).toBe(true)
+    expect(damage.damaged).toBe(true)
+    damage.repair()
+    expect(damage.lost.size).toBe(0)
+    expect(damage.drainFalls()).toEqual([])
+    expect(corners.every((name) => damage.bumpers[name] === 0)).toBe(true)
+    expect(damage.damaged).toBe(false)
+  })
+
+  test('a motorcycle sheds no car parts', () => {
+    const damage = new CarDamage()
+    damage.configure({ ...chassis, wheels: 2 })
+    damage.strike({ ...headOn(17), x: -0.5 })
+    damage.strike(side(12, mirrorS))
+    expect(damage.lost.size).toBe(0)
+    expect(corners.every((name) => damage.bumpers[name] === 0)).toBe(true)
+  })
+
+  test('losing parts raises no new damage cards', () => {
+    const damage = fresh()
+    damage.strike(side(10, mirrorS, 'rail'))
+    damage.scrape(chassis.footprint.halfWidth, mirrorS, 1, 0, 10, 1 / 60)
+    expect(damage.lost.size).toBeGreaterThan(0)
+    expect(damage.drain().every((notice) => !/mirror|cap|bumper/i.test(notice.title))).toBe(true)
   })
 })

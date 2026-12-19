@@ -19,8 +19,7 @@ export const debrisLayout = {
   splinters: { rail: 34, wire: 10, gate: 16 },
 }
 
-interface Piece {
-  live: boolean
+export interface Tumbling {
   resting: boolean
   still: number
   x: number
@@ -34,8 +33,203 @@ interface Piece {
   size: THREE.Vector3
 }
 
+interface Piece extends Tumbling {
+  live: boolean
+}
+
 export interface DebrisGround {
   height(x: number, s: number): number
+}
+
+export interface DebrisWheel {
+  x: number
+  s: number
+  ground: number
+  contact: boolean
+}
+
+export interface DebrisCar {
+  x: number
+  y: number
+  s: number
+  yaw: number
+  velocityX: number
+  velocityS: number
+  front: number
+  rear: number
+  halfWidth: number
+  wheels: readonly DebrisWheel[]
+}
+
+export const carContact = {
+  clearance: 0.16,
+  height: 1.45,
+  bounce: 0.3,
+  lift: 0.35,
+  tyre: 0.17,
+  tyreHeight: 0.7,
+  wake: 0.4,
+}
+
+export class Tumbler {
+  private step = new THREE.Quaternion()
+  private level = new THREE.Quaternion()
+  private axis = new THREE.Vector3()
+  private up = new THREE.Vector3(0, 1, 0)
+  private basis = new THREE.Matrix4()
+
+  radius(piece: Tumbling) {
+    return Math.max(piece.size.x, piece.size.y, piece.size.z) * 0.35
+  }
+
+  touched(piece: Tumbling, car: DebrisCar | null) {
+    if (!car) return false
+    const reach = Math.max(car.front, car.rear) + this.radius(piece) + 0.5
+    if (
+      Math.abs(piece.x - car.x) > reach + car.halfWidth ||
+      Math.abs(piece.s - car.s) > reach + car.halfWidth
+    )
+      return false
+    return (
+      Math.hypot(car.velocityX, car.velocityS) > carContact.wake || this.inside(piece, car) !== null
+    )
+  }
+
+  advance(piece: Tumbling, step: number, ground: DebrisGround, car: DebrisCar | null) {
+    const { gravity, bounce, scuff, roll, rest } = debrisLayout
+    let knock = 0
+    if (car && this.push(piece, car)) piece.resting = false
+    if (piece.resting) return knock
+    const elements = this.basis.elements
+    piece.vy -= gravity * step
+    piece.x += piece.vx * step
+    piece.y += piece.vy * step
+    piece.s += piece.vs * step
+    const angle = piece.spin.length() * step
+    if (angle > 1e-6) {
+      this.axis.copy(piece.spin).normalize()
+      this.step.setFromAxisAngle(this.axis, angle)
+      piece.turn.premultiply(this.step).normalize()
+    }
+    this.basis.makeRotationFromQuaternion(piece.turn)
+    const reach =
+      Math.abs(elements[1] ?? 0) * piece.size.x * 0.5 +
+      Math.abs(elements[5] ?? 0) * piece.size.y * 0.5 +
+      Math.abs(elements[9] ?? 0) * piece.size.z * 0.5
+    const floor = ground.height(piece.x, piece.s) + reach
+    if (piece.y <= floor) {
+      piece.y = floor
+      if (piece.vy < 0) {
+        knock = -piece.vy
+        piece.vy = -piece.vy * bounce
+        if (piece.vy < 0.4) piece.vy = 0
+        piece.vx *= 1 - scuff
+        piece.vs *= 1 - scuff
+        piece.spin.multiplyScalar(1 - scuff)
+      }
+      const drag = Math.exp(-roll * step)
+      piece.vx *= drag
+      piece.vs *= drag
+      piece.spin.multiplyScalar(drag)
+      this.settle(piece, step)
+      const moving = Math.hypot(piece.vx, piece.vy, piece.vs)
+      if (moving < rest.speed && piece.spin.length() < rest.spin) {
+        piece.still += step
+        if (piece.still > rest.hold) {
+          piece.resting = true
+          piece.vx = piece.vy = piece.vs = 0
+        }
+      } else piece.still = 0
+    }
+    return knock
+  }
+
+  inside(piece: Tumbling, car: DebrisCar) {
+    const radius = this.radius(piece)
+    const height = piece.y - car.y
+    if (height > carContact.height + radius || height < carContact.clearance - radius) return null
+    const cos = Math.cos(car.yaw)
+    const sin = Math.sin(car.yaw)
+    const dx = piece.x - car.x
+    const ds = piece.s - car.s
+    const across = dx * cos + ds * sin
+    const along = -dx * sin + ds * cos
+    const side = car.halfWidth + radius - Math.abs(across)
+    const ahead = car.front + radius - along
+    const behind = along + car.rear + radius
+    if (side <= 0 || ahead <= 0 || behind <= 0) return null
+    let depth = side
+    let localX = Math.sign(across) || 1
+    let localS = 0
+    if (ahead < depth) {
+      depth = ahead
+      localX = 0
+      localS = 1
+    }
+    if (behind < depth) {
+      depth = behind
+      localX = 0
+      localS = -1
+    }
+    return { depth, normalX: localX * cos - localS * sin, normalS: localX * sin + localS * cos }
+  }
+
+  private push(piece: Tumbling, car: DebrisCar) {
+    let moved = false
+    const body = this.inside(piece, car)
+    if (body) {
+      this.shove(piece, body.normalX, body.normalS, body.depth, car)
+      moved = true
+    }
+    const radius = this.radius(piece)
+    for (const wheel of car.wheels) {
+      if (!wheel.contact || piece.y - wheel.ground > carContact.tyreHeight + radius) continue
+      const dx = piece.x - wheel.x
+      const ds = piece.s - wheel.s
+      const distance = Math.hypot(dx, ds)
+      const depth = carContact.tyre + radius - distance
+      if (depth <= 0) continue
+      const normalX = distance > 1e-4 ? dx / distance : Math.cos(car.yaw)
+      const normalS = distance > 1e-4 ? ds / distance : Math.sin(car.yaw)
+      this.shove(piece, normalX, normalS, depth, car)
+      moved = true
+    }
+    return moved
+  }
+
+  private shove(piece: Tumbling, normalX: number, normalS: number, depth: number, car: DebrisCar) {
+    piece.x += normalX * depth
+    piece.s += normalS * depth
+    const closing = (piece.vx - car.velocityX) * normalX + (piece.vs - car.velocityS) * normalS
+    if (closing >= 0) return
+    const kick = -(1 + carContact.bounce) * closing
+    piece.vx += normalX * kick
+    piece.vs += normalS * kick
+    piece.vy = Math.max(piece.vy, kick * carContact.lift)
+    piece.spin.x += (Math.random() - 0.5) * kick * 2
+    piece.spin.y += (Math.random() - 0.5) * kick * 2
+    piece.spin.z += (Math.random() - 0.5) * kick * 2
+    piece.still = 0
+  }
+
+  private settle(piece: Tumbling, step: number) {
+    const elements = this.basis.elements
+    let best = 0
+    let lean = 0
+    for (let axis = 0; axis < 3; axis++) {
+      const upward = Math.abs(elements[axis * 4 + 1] ?? 0)
+      const thin = axis === 0 ? piece.size.x : axis === 1 ? piece.size.y : piece.size.z
+      const score = upward / Math.max(0.01, thin)
+      if (score > lean) {
+        lean = score
+        best = axis
+      }
+    }
+    this.axis.set(elements[best * 4] ?? 0, elements[best * 4 + 1] ?? 0, elements[best * 4 + 2] ?? 0)
+    if (this.axis.y < 0) this.axis.negate()
+    this.level.setFromUnitVectors(this.axis, this.up).multiply(piece.turn)
+    piece.turn.slerp(this.level, Math.min(1, debrisLayout.level * step))
+  }
 }
 
 const wood = new THREE.Color()
@@ -50,11 +244,8 @@ export class FenceDebris {
   private course = ''
   private matrix = new THREE.Matrix4()
   private place = new THREE.Vector3()
-  private step = new THREE.Quaternion()
-  private level = new THREE.Quaternion()
-  private axis = new THREE.Vector3()
   private up = new THREE.Vector3(0, 1, 0)
-  private basis = new THREE.Matrix4()
+  private tumbler = new Tumbler()
   private live = 0
 
   constructor() {
@@ -329,74 +520,16 @@ export class FenceDebris {
     this.mesh.instanceMatrix.needsUpdate = true
   }
 
-  update(dt: number, ground: DebrisGround) {
+  update(dt: number, ground: DebrisGround, car: DebrisCar | null = null) {
     if (!this.live || dt <= 0) return
     const step = Math.min(dt, 1 / 30)
-    const { gravity, bounce, scuff, roll, rest } = debrisLayout
-    const elements = this.basis.elements
     for (let index = 0; index < this.pieces.length; index++) {
       const piece = this.pieces[index] as Piece
-      if (!piece.live || piece.resting) continue
-      piece.vy -= gravity * step
-      piece.x += piece.vx * step
-      piece.y += piece.vy * step
-      piece.s += piece.vs * step
-      const angle = piece.spin.length() * step
-      if (angle > 1e-6) {
-        this.axis.copy(piece.spin).normalize()
-        this.step.setFromAxisAngle(this.axis, angle)
-        piece.turn.premultiply(this.step).normalize()
-      }
-      this.basis.makeRotationFromQuaternion(piece.turn)
-      const reach =
-        Math.abs(elements[1] ?? 0) * piece.size.x * 0.5 +
-        Math.abs(elements[5] ?? 0) * piece.size.y * 0.5 +
-        Math.abs(elements[9] ?? 0) * piece.size.z * 0.5
-      const floor = ground.height(piece.x, piece.s) + reach
-      if (piece.y <= floor) {
-        piece.y = floor
-        if (piece.vy < 0) {
-          piece.vy = -piece.vy * bounce
-          if (piece.vy < 0.4) piece.vy = 0
-          piece.vx *= 1 - scuff
-          piece.vs *= 1 - scuff
-          piece.spin.multiplyScalar(1 - scuff)
-        }
-        const drag = Math.exp(-roll * step)
-        piece.vx *= drag
-        piece.vs *= drag
-        piece.spin.multiplyScalar(drag)
-        this.settle(piece, step)
-        const moving = Math.hypot(piece.vx, piece.vy, piece.vs)
-        if (moving < rest.speed && piece.spin.length() < rest.spin) {
-          piece.still += step
-          if (piece.still > rest.hold) {
-            piece.resting = true
-            piece.vx = piece.vy = piece.vs = 0
-          }
-        } else piece.still = 0
-      }
+      if (!piece.live) continue
+      if (piece.resting && !this.tumbler.touched(piece, car)) continue
+      this.tumbler.advance(piece, step, ground, car)
       this.write(index, piece)
     }
-  }
-
-  private settle(piece: Piece, step: number) {
-    const elements = this.basis.elements
-    let best = 0
-    let lean = 0
-    for (let axis = 0; axis < 3; axis++) {
-      const upward = Math.abs(elements[axis * 4 + 1] ?? 0)
-      const thin = axis === 0 ? piece.size.x : axis === 1 ? piece.size.y : piece.size.z
-      const score = upward / Math.max(0.01, thin)
-      if (score > lean) {
-        lean = score
-        best = axis
-      }
-    }
-    this.axis.set(elements[best * 4] ?? 0, elements[best * 4 + 1] ?? 0, elements[best * 4 + 2] ?? 0)
-    if (this.axis.y < 0) this.axis.negate()
-    this.level.setFromUnitVectors(this.axis, this.up).multiply(piece.turn)
-    piece.turn.slerp(this.level, Math.min(1, debrisLayout.level * step))
   }
 
   dispose() {
