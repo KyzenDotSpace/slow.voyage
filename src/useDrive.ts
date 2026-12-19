@@ -299,10 +299,7 @@ export function useDrive() {
       instance.onDiscover = (kind, found) =>
         announce(`You found ${landmarkNames[kind]}. ${found} found so far.`)
       instance.onClosure = () => teach('closure', 'The road only goes forward')
-      instance.onQuality = (quality) => {
-        handlers.current.update('quality', quality)
-        if (quality === 'low') teach('quality', 'Scenery detail reduced to keep the drive smooth')
-      }
+      instance.onQuality = (quality) => handlers.current.update('quality', quality)
       instance.onError = () =>
         setError('The renderer could not prepare the road. Reload to try again.')
       instance.onState = (state) => {
@@ -382,13 +379,10 @@ export function useDrive() {
             if (worker.state === 'redundant') prefetch()
           })
         })
-        .catch(() => {
-          prefetch()
-          announce('Offline download unavailable. You can still drive online.')
-        })
+        .catch(prefetch)
     } else prefetch()
     return () => clearTimeout(filling)
-  }, [announce, ready])
+  }, [ready])
   useEffect(() => {
     engine.current?.setControlsBlocked(panel || help)
   }, [panel, help])
