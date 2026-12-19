@@ -140,7 +140,7 @@ import { Traffic } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
-import { impression, SkidMarks } from './tyre-trail'
+import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
 import { vehicleMetrics } from './vehicles'
 import { Wake, wakeDensity, wakeStrength } from './wake'
@@ -1875,7 +1875,12 @@ export class RoadEngine {
     for (const [index, wheel] of p.suspension.wheels.entries()) {
       const width = p.suspension.tread(wheel.front)
       if (pressing) {
-        const contact = wheel.contact && wheel.onRoad && wheel.load > 0 && speed > 0.2
+        const contact =
+          wheel.contact &&
+          wheel.onRoad &&
+          wheel.load > 0 &&
+          speed > 0.2 &&
+          wheel.shelter <= trailLayout.sheltered
         const pressure = contact
           ? Math.min(1, Math.sqrt(wheel.load / 3800)) * Math.min(1, speed / (snow ? 1 : 8))
           : 0
@@ -1913,18 +1918,15 @@ export class RoadEngine {
           this.effects?.particles.light.tailLevel.value ?? 0,
         )
       }
-      const surface = snow
-        ? 'snow'
-        : wheel.onRoad
-          ? 'asphalt'
-          : wheel.sand
-            ? 'sand'
-            : this.world.film.dampHere
-              ? 'mud'
-              : Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
-                  this.world.roadway.halfWidth + roadLayout.verge
-                ? 'dirt'
-                : 'grass'
+      const surface = trackSurface({
+        onRoad: wheel.onRoad,
+        snow,
+        sand: wheel.sand,
+        damp: this.world.film.dampHere,
+        verge:
+          Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
+          this.world.roadway.halfWidth + roadLayout.verge,
+      })
       const work =
         Math.abs(p.yawRate * p.speed) /
         (9.81 * Math.max(0.05, p.drivingGrip(wheel.onRoad, wheel.sand)))

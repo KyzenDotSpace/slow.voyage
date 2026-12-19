@@ -1,10 +1,20 @@
 import { expect, test } from 'bun:test'
-import { impression, SkidMarks, trailLayout } from './tyre-trail'
+import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 
 test('rubber needs slip, but soft ground compacts under load', () => {
-  const wheel = { contact: true, slip: 0, load: 3700, locked: false, spinning: false, puddle: 0 }
+  const wheel = {
+    contact: true,
+    slip: 0,
+    load: 3700,
+    locked: false,
+    spinning: false,
+    puddle: 0,
+    shelter: 0,
+  }
   expect(impression(wheel, 'asphalt', 22, false)).toBe(0)
-  for (const surface of ['snow', 'dirt', 'grass', 'mud', 'sand'] as const) {
+  expect(impression(wheel, 'grass', 12, false)).toBe(0)
+  expect(impression({ ...wheel, spinning: true }, 'grass', 12, false)).toBeGreaterThan(0)
+  for (const surface of ['snow', 'dirt', 'mud', 'sand'] as const) {
     const mark = impression(wheel, surface, 12, false)
     expect(mark).toBeGreaterThan(0)
     expect(impression({ ...wheel, load: 1500 }, surface, 12, false)).toBeLessThan(mark)
@@ -48,7 +58,15 @@ test('skid marks join steady slides and break on gaps, lifts and jumps', () => {
 })
 
 test('hard cornering and antilock stops leave faint rubber that fades away', () => {
-  const wheel = { contact: true, slip: 0, load: 3700, locked: false, spinning: false, puddle: 0 }
+  const wheel = {
+    contact: true,
+    slip: 0,
+    load: 3700,
+    locked: false,
+    spinning: false,
+    puddle: 0,
+    shelter: 0,
+  }
   expect(impression(wheel, 'asphalt', 22, false, 0.6)).toBe(0)
   const cornering = impression(wheel, 'asphalt', 22, false, 1.1)
   expect(cornering).toBeGreaterThan(0.08)
@@ -67,4 +85,29 @@ test('hard cornering and antilock stops leave faint rubber that fades away', () 
   marks.age(trailLayout.fadeTo)
   expect(marks.clock.value - born.getX(0)).toBeGreaterThanOrEqual(trailLayout.fadeTo)
   marks.dispose()
+})
+
+test('a sheltered floor takes no mark, even under a locked wheel', () => {
+  const wheel = {
+    contact: true,
+    slip: 1,
+    load: 3700,
+    locked: true,
+    spinning: false,
+    puddle: 0,
+    shelter: 0,
+  }
+  for (const surface of ['asphalt', 'snow', 'dirt', 'mud', 'sand'] as const) {
+    expect(impression(wheel, surface, 22, false)).toBeGreaterThan(0)
+    expect(impression({ ...wheel, shelter: 1 }, surface, 22, false)).toBe(0)
+  }
+})
+
+test('snow on the road leaves the pressing to the road surface, snow off it takes the print', () => {
+  const ground = { onRoad: true, snow: true, sand: false, damp: false, verge: false }
+  expect(trackSurface(ground)).toBe('asphalt')
+  expect(trackSurface({ ...ground, onRoad: false })).toBe('snow')
+  expect(trackSurface({ ...ground, onRoad: false, snow: false, damp: true })).toBe('mud')
+  expect(trackSurface({ ...ground, onRoad: false, snow: false, verge: true })).toBe('dirt')
+  expect(trackSurface({ ...ground, onRoad: false, snow: false })).toBe('grass')
 })
