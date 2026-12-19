@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { type DebrisCar, type DebrisGround, Tumbler, type Tumbling } from './debris'
 import type { LoosePiece } from './loose-parts'
-import { originAlong, worldZ } from './origin'
+import { originAlong } from './origin'
 
 export const partDebrisLayout = {
   capacity: 18,
@@ -101,7 +101,7 @@ export class PartDebris {
   }
 
   private place(shard: Shard) {
-    shard.object.position.set(shard.x, shard.y, worldZ(shard.s))
+    shard.object.position.set(shard.x, shard.y, -shard.s)
     shard.object.quaternion.copy(shard.turn)
   }
 

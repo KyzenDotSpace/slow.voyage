@@ -1,3 +1,5 @@
+import { BikeBends } from './bike-bends'
+import { Spill } from './bike-spill'
 import { bodyFootprint, bodyFor } from './car-bodies'
 import {
   CarDamage,
@@ -20,7 +22,14 @@ import type { CarPhysics } from './physics'
 import { vehicleMetrics } from './vehicles'
 import type { Settings } from './world'
 
-export const crashLayout = { scrapeHard: 0.7, tipped: 0.6, knock: 1.4, knockFull: 6, tinkle: 0.35 }
+export const crashLayout = {
+  scrapeHard: 0.7,
+  tipped: 0.6,
+  knock: 1.4,
+  knockFull: 6,
+  tinkle: 0.35,
+  lean: 0.08,
+}
 
 export interface ResetState {
   damaged: boolean
@@ -76,6 +85,9 @@ export class Crash {
   sound = new DamageSound()
   debris = new PartDebris()
   cubes = new GlassCubes()
+  bends = new BikeBends()
+  spill = new Spill()
+  private model: VehicleModel | null = null
   private hits = -1
 
   fit(settings: Settings) {
@@ -85,6 +97,9 @@ export class Crash {
   attach(model: VehicleModel, settings: Settings) {
     this.debris.clear()
     this.cubes.clear()
+    this.spill.clear()
+    this.bends.attach(null, model.group)
+    this.model = settings.vehicle === 'motorcycle' ? model : null
     const chassis = chassisFor(settings)
     const metrics = vehicleMetrics[settings.vehicle]
     this.view.attach(
@@ -112,6 +127,9 @@ export class Crash {
   repair() {
     this.sound.silence()
     this.cubes.clear()
+    this.spill.clear()
+    this.bends.restore()
+    if (this.model) this.model.group.rotation.z = 0
     return this.damage.repair()
   }
 
@@ -218,6 +236,7 @@ export class Crash {
       const burst = this.view.shatter(pane)
       if (burst && frame) this.cubes.burst(burst, frame, car)
     }
+    const toppled = this.ride(physics, dt)
     const knock = this.debris.update(dt, ground, car)
     const tinkle = this.cubes.update(dt, ground, car)
     const drag = this.view.drag(this.damage, physics, seconds, dt, particles)
@@ -227,11 +246,38 @@ export class Crash {
       const tyres = this.view.tyreSound(this.damage, physics)
       this.sound.update(tyres.rim, tyres.pace, tyres.flat, tyres.revolutions, tyres.leak, dt)
       this.sound.drag(drag, tyres.pace)
-      if (knock > crashLayout.knock) this.sound.clatter(knock / crashLayout.knockFull)
+      if (toppled) this.sound.clatter(1)
+      else if (knock > crashLayout.knock) this.sound.clatter(knock / crashLayout.knockFull)
       else if (tinkle > crashLayout.knock)
         this.sound.clatter((tinkle / crashLayout.knockFull) * crashLayout.tinkle)
     }
     return levels
+  }
+
+  private ride(physics: CarPhysics, dt: number) {
+    const model = this.model
+    if (!model) return false
+    const body = model.exterior?.getObjectByName('Body') ?? null
+    if (body && this.bends.attached !== body && !this.spill.active) {
+      this.bends.attach(body, model.group)
+      this.spill.fit(body, model.group, model.exterior?.getObjectByName('Rider') ?? null)
+    }
+    this.bends.apply(this.damage.bends)
+    const spill = this.damage.takeSpill()
+    if (spill && !this.spill.active) {
+      const bank = model.group.rotation.z
+      const side =
+        Math.abs(bank) > crashLayout.lean
+          ? -Math.sign(bank)
+          : Math.abs(spill.normalX) >= 0.5
+            ? -Math.sign(spill.normalX)
+            : Math.sign(spill.x) || 1
+      this.spill.begin(side, Math.abs(bank), physics, model.group)
+    }
+    const toppled = this.spill.update(dt, physics)
+    if (toppled) this.damage.topple(this.spill.side)
+    this.spill.pose(model.group)
+    return toppled
   }
 
   drain(): DamageNotice[] {

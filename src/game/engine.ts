@@ -749,6 +749,7 @@ export class RoadEngine {
       this.debris.mesh,
       this.crash.debris.group,
       this.crash.cubes.group,
+      this.crash.spill.group,
     )
     this.canvas.dataset.vehicleShown = this.settings.vehicle
     this.canvas.dataset.bodyShown = bodyFor(this.settings)?.id ?? ''
@@ -2158,6 +2159,16 @@ export class RoadEngine {
             this.shiftQueue -= Math.sign(this.shiftQueue)
           } else this.shiftQueue = 0
           if (this.neutral && this.started) input = { ...input, neutral: true }
+          if (this.crash.spill.active)
+            input = {
+              ...input,
+              throttle: 0,
+              boost: false,
+              brake: this.physics.speed > 0.3 ? 1 : 0,
+              steer: 0,
+              regenBrake: 0,
+              neutral: true,
+            }
           this.physics.update(step, input, this.settings)
           this.traffic?.collide(this.physics, bodyFootprint(this.settings))
           this.crash.sense(this.physics, step, this.started)
@@ -2287,6 +2298,7 @@ export class RoadEngine {
       this.paused || this.photo || !this.started || this.workshop.session.active,
       this.debrisGround,
     )
+    if (this.crash.spill.ready && !this.paused && !this.photo) this.reset()
     const notices = this.crash.drain()
     if (notices.length) showDamage(notices)
     this.discGlow.update(
@@ -2377,7 +2389,12 @@ export class RoadEngine {
         .multiplyScalar(this.lampSpread)
       light.tailLevel.value = tail * 1.6 * tailsLit
     }
-    const cameraMode = this.photo ? 'chase' : this.started ? this.settings.camera : 'cinematic'
+    const cameraMode =
+      this.photo || this.crash.spill.active
+        ? 'chase'
+        : this.started
+          ? this.settings.camera
+          : 'cinematic'
     this.car.setExteriorVisible(cameraMode !== 'cockpit' || garaged)
     this.car.setRiderVisible?.(cameraMode !== 'bonnet' || garaged)
     this.wiperBlades.group.visible =
