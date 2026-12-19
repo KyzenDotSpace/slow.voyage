@@ -85,7 +85,15 @@ import { wiperLayout } from './grime'
 import { railLook } from './guard-rail'
 import { HoodGauge } from './hood'
 import { hudCards } from './hud-cards'
-import { beamGloom, beamHaze, headBeam, headlightCookie, Lamps, lampDemand } from './lamps'
+import {
+  beamGloom,
+  beamHaze,
+  headBeam,
+  headlightCookie,
+  insideBeams,
+  Lamps,
+  lampDemand,
+} from './lamps'
 import { type LandmarkKind, landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
@@ -2243,7 +2251,7 @@ export class RoadEngine {
       this.beamHaze,
       p.y,
       this.canvas.height,
-      this.settings.camera !== 'cockpit' || this.photo,
+      !insideBeams.includes(this.settings.camera) || this.photo,
       this.signals.blinkers,
     )
     this.lamps.damage(wrecked.heads, wrecked.tails)
