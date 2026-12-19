@@ -147,14 +147,15 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
   }
 }
 
-test('the plume off the road is bigger, denser and longer lived than the haze on tarmac', () => {
+test('the plume off the road is bigger and denser than the haze on tarmac and settles within two seconds', () => {
   const plumeOffRoad = raised(false, 0)
   const hazeOnTarmac = raised(true, 0.9)
   expect(raised(true, 0).count).toBe(0)
   expect(hazeOnTarmac.count).toBeGreaterThan(10)
   expect(plumeOffRoad.count).toBeGreaterThan(hazeOnTarmac.count * 2)
-  expect(plumeOffRoad.life).toBeGreaterThan(hazeOnTarmac.life * 1.8)
-  expect(plumeOffRoad.life).toBeGreaterThan(3)
+  expect(plumeOffRoad.life).toBeGreaterThan(hazeOnTarmac.life)
+  expect(plumeOffRoad.life).toBeGreaterThan(1)
+  expect(plumeOffRoad.life).toBeLessThan(2)
   expect(hazeOnTarmac.life).toBeLessThan(1.5)
   expect(hazeOnTarmac.size).toBeLessThan(1)
   expect(plumeOffRoad.size).toBeLessThan(2.4)

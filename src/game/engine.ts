@@ -210,7 +210,15 @@ export interface DriveState extends Telemetry {
 }
 const quietRoad: readonly TrafficVoice[] = []
 
-export const tailSpill = { reach: 9, tail: 1, stop: 2.6 }
+export const tailSpill = {
+  reach: 9,
+  tail: 1,
+  stop: 2.6,
+  angle: 1.15,
+  penumbra: 0.7,
+  aim: 3,
+  drop: 0.9,
+}
 
 const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
 function colourRatio(over: string, under: string) {
@@ -334,10 +342,11 @@ export class RoadEngine {
   private dippedCookie: THREE.DataTexture | null = null
   private mainCookie: THREE.DataTexture | null = null
   spill = new THREE.SpotLight('#ffe6c2', 0, 60, 0.4, 1, 0)
-  tailGlow = [
-    new THREE.PointLight('#ff2812', 0, tailSpill.reach, 2),
-    new THREE.PointLight('#ff2812', 0, tailSpill.reach, 2),
-  ]
+  tailGlow = [0, 1].map(
+    () =>
+      new THREE.SpotLight('#ff2812', 0, tailSpill.reach, tailSpill.angle, tailSpill.penumbra, 2),
+  )
+  lampGloom = 1
   sky: ScenicSky
   frame = 0
   arrival = vehicleArrival.duration
@@ -1630,7 +1639,7 @@ export class RoadEngine {
     for (const [index, light] of this.headlights.entries()) {
       const position = this.car.headlightPositions[index] ??
         this.car.headlightPositions[0] ?? [0, 0, 0]
-      light.position.set(...position)
+      light.position.set(position[0], position[1], position[2] - headBeam.lead)
       light.target.position.set(
         position[0] * headBeam.toeOut,
         position[1],
@@ -1642,7 +1651,8 @@ export class RoadEngine {
     const reach = bodyFootprint(this.settings)
     this.spill.position.set(0, 1.5, nose[2] + 1)
     this.spill.target.position.set(0, -1.2, nose[2] - 24)
-    this.car.group.add(this.spill, this.spill.target, ...this.tailGlow)
+    this.car.group.add(this.spill, this.spill.target)
+    for (const light of this.tailGlow) this.car.group.add(light, light.target)
     this.terrain.roadSurface.glintFrom(this.tailGlow)
     this.terrain.roadSurface.beamSource = () =>
       this.traffic ? { group: this.traffic.group, beams: this.traffic.beams } : null
@@ -1655,6 +1665,11 @@ export class RoadEngine {
       const spot = tails[index] ?? tails[0]
       if (spot) light.position.set(spot[0], spot[1], spot[2] + 0.09)
       else light.position.set(0, 0.72, reach.rear)
+      light.target.position.set(
+        light.position.x,
+        light.position.y - tailSpill.drop,
+        light.position.z + tailSpill.aim,
+      )
     }
     this.crash.attach(this.car, this.settings)
     this.lampFront.set(0, nose[1], nose[2] - 0.3)
@@ -1703,9 +1718,9 @@ export class RoadEngine {
         .multiplyScalar(1.5)
         .addScalar(0.06)
     }
-    const gloom = beamGloom(profile.sunlight, profile.ambient, night)
-    this.beamHaze = beamHaze(profile.fog, profile.wet || profile.snow, night) * gloom
-    this.beamHazeDry = beamHaze(profile.fog, false, night) * gloom
+    this.lampGloom = beamGloom(profile.sunlight, profile.ambient, night)
+    this.beamHaze = beamHaze(profile.fog, profile.wet || profile.snow, night) * this.lampGloom
+    this.beamHazeDry = beamHaze(profile.fog, false, night) * this.lampGloom
     this.terrain.setNight(night)
     setCloudSky(this.settings.weather, profile)
     this.cloudBase = cloudShade.value[0] ?? 0
@@ -2386,7 +2401,10 @@ export class RoadEngine {
     const stop = this.car.brakeGlow ?? (braking ? 1 : 0)
     for (const [index, light] of this.tailGlow.entries())
       light.intensity =
-        beams * (tailSpill.tail + tailSpill.stop * stop) * (wrecked.tails[index] ?? 1)
+        beams *
+        (tailSpill.tail + tailSpill.stop * stop) *
+        (wrecked.tails[index] ?? 1) *
+        Math.max(this.lampGloom, this.shelter.lamps) ** 2
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
