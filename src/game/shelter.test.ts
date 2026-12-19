@@ -216,6 +216,13 @@ describe('around the bore', () => {
     material.onBeforeCompile(shader as never, null as never)
     expect(shader.fragmentShader).toContain('crossingDrift')
     expect(shader.fragmentShader).toContain('shelterAt(crossingPosition)')
+    expect(shader.fragmentShader).toContain('inverseTransformDirection(normal, viewMatrix).y')
+    expect(shader.vertexShader).not.toContain('crossingUp')
+    const facing = shader.vertexShader.indexOf(
+      'transformedNormal = dot(transformedNormal, mvPosition.xyz)',
+    )
+    expect(facing).toBeGreaterThan(shader.vertexShader.indexOf('#include <project_vertex>'))
+    expect(facing).toBeLessThan(shader.vertexShader.indexOf('#include <shadowmap_vertex>'))
     expect(shader.fragmentShader).toContain('directLight.color *= shelterOpen;')
     expect(shader.vertexShader).toContain('shelterPlace')
     expect(shader.uniforms.crossingSnow).toBeDefined()

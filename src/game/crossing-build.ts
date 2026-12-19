@@ -635,12 +635,10 @@ export const crossingShader = {
   grain: `
 attribute float grain;
 varying float crossingGrain;
-varying vec3 crossingPosition;
-varying float crossingUp;`,
+varying vec3 crossingPosition;`,
   fragment: `
 varying float crossingGrain;
 varying vec3 crossingPosition;
-varying float crossingUp;
 uniform float crossingSnow;
 float crossingHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -662,8 +660,12 @@ export function crossingMaterial() {
         '#include <begin_vertex>',
         `#include <begin_vertex>
 crossingGrain = grain;
-crossingPosition = (modelMatrix * vec4(position, 1.0)).xyz;
-crossingUp = normalize(mat3(modelMatrix) * objectNormal).y;`,
+crossingPosition = (modelMatrix * vec4(position, 1.0)).xyz;`,
+      )
+      .replace(
+        '#include <shadowmap_vertex>',
+        `transformedNormal = dot(transformedNormal, mvPosition.xyz) > 0.0 ? -transformedNormal : transformedNormal;
+#include <shadowmap_vertex>`,
       )
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${crossingShader.fragment}`)
@@ -682,10 +684,7 @@ if (crossingGrain > 0.5 && crossingGrain < 1.5) {
   float mortar = 1.0 - smoothstep(0.012, 0.035, joint);
   diffuseColor.rgb *= 0.82 + crossingHash(floor(stone)) * 0.3;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5, mortar);
-}
-float crossingDrift = crossingSnow * smoothstep(0.35, 0.8, crossingUp) * (1.0 - shelterAt(crossingPosition));
-crossingDrift *= smoothstep(0.25, 0.6, crossingSnow * 0.6 + crossingSpeck * 0.5 + crossingCloud * 0.3);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${crossingLook.snow.join(', ')}), crossingDrift);`,
+}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -696,6 +695,17 @@ if (crossingGrain > 1.5) { roughnessFactor = 0.55; }`,
         '#include <metalnessmap_fragment>',
         `#include <metalnessmap_fragment>
 if (crossingGrain > 1.5) { metalnessFactor = 0.55; }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+float crossingUp = inverseTransformDirection(normal, viewMatrix).y;
+vec2 crossingPatch = crossingPosition.xz;
+float crossingDrift = crossingSnow * smoothstep(0.35, 0.8, crossingUp) * (1.0 - shelterAt(crossingPosition));
+crossingDrift *= smoothstep(0.25, 0.6, crossingSnow * 0.6 + crossingHash(floor(crossingPatch * 9.0)) * 0.5 + crossingHash(floor(crossingPatch * 0.8)) * 0.3);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${crossingLook.snow.join(', ')}), crossingDrift);
+roughnessFactor = mix(roughnessFactor, 0.92, crossingDrift);
+metalnessFactor = mix(metalnessFactor, 0.0, crossingDrift);`,
       )
   }
   material.customProgramCacheKey = () => 'crossing-stone-snowed'
