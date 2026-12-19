@@ -3,8 +3,10 @@ import {
   type Callout,
   type CalloutCar,
   CalloutQueue,
+  calloutPoints,
   calloutRules,
   classifyPass,
+  countedPoints,
   DrivingCallouts,
   holdFor,
   multiplier,
@@ -338,5 +340,36 @@ describe('queue', () => {
     queue.push(callout(1))
     queue.tick(calloutRules.show)
     expect(heard).toBe(2)
+  })
+})
+
+describe('counted points', () => {
+  const awards = [...Object.values(calloutPoints).flat(), ...[1, 2, 3, 120, 500, 1350, 9990]]
+  const steps = Array.from({ length: 61 }, (_, index) => index / 60)
+
+  test('a non-zero award never shows zero while counting', () => {
+    for (const award of awards) {
+      for (const progress of [-0.5, ...steps, 1.5]) {
+        const shown = countedPoints(award, progress)
+        expect(shown).toBeGreaterThan(0)
+        expect(shown).toBeLessThanOrEqual(award)
+      }
+    }
+  })
+
+  test('counting opens near the award, climbs and lands on it', () => {
+    for (const award of awards) {
+      const shown = steps.map((progress) => countedPoints(award, progress))
+      expect(shown[0]).toBeGreaterThanOrEqual(Math.floor(award * calloutRules.countFrom))
+      expect(shown.at(-1)).toBe(award)
+      for (let index = 1; index < shown.length; index++) {
+        expect(shown[index]).toBeGreaterThanOrEqual(shown[index - 1] ?? 0)
+      }
+    }
+  })
+
+  test('nothing to count stays as it is', () => {
+    expect(countedPoints(0, 0)).toBe(0)
+    expect(countedPoints(0, 1)).toBe(0)
   })
 })

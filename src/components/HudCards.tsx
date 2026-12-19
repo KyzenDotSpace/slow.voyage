@@ -1,6 +1,12 @@
 import { Car, Cog, Info, Lightbulb, TriangleAlert } from 'lucide-react'
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react'
-import { type Callout, calloutRules, type DrivingCallouts, holdFor } from '../game/callouts'
+import {
+  type Callout,
+  calloutRules,
+  countedPoints,
+  type DrivingCallouts,
+  holdFor,
+} from '../game/callouts'
 import {
   actionHint,
   type CardDeck,
@@ -116,7 +122,7 @@ const stillness = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function useCountUp(target: number, duration: number) {
-  const [value, setValue] = useState(() => (stillness() ? target : 0))
+  const [value, setValue] = useState(() => (stillness() ? target : countedPoints(target, 0)))
   useEffect(() => {
     if (stillness() || target <= 0) {
       setValue(target)
@@ -126,7 +132,7 @@ function useCountUp(target: number, duration: number) {
     const start = performance.now()
     const step = (now: number) => {
       const progress = Math.min(1, (now - start) / duration)
-      setValue(Math.round(target * (1 - (1 - progress) ** 3)))
+      setValue(countedPoints(target, progress))
       if (progress < 1) frame = requestAnimationFrame(step)
     }
     frame = requestAnimationFrame(step)
