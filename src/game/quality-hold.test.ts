@@ -135,3 +135,18 @@ test('the render scale eases down over the ramp and never creeps back up', () =>
   expect(rampScale(0.7, 1, 1 / 60)).toBe(1)
   expect(quantizedScale(0.7)).toBeCloseTo(0.7, 6)
 })
+
+test('a software renderer at one frame a second is judged within seconds, not minutes', () => {
+  const hold = new QualityHold(holdPlan.softwareSlow)
+  hold.begin()
+  const lowered = drive(hold, 60, { frame: (_time, steps) => 0.9 * 0.6 ** steps })
+  expect(lowered[0]).toBeLessThan(15)
+})
+
+test('one long stall counts as half a second at most', () => {
+  const hold = new QualityHold()
+  hold.begin()
+  drive(hold, 20, { frame: smooth, gpu: gpuBound })
+  hold.step(3, false, false, 2.9)
+  expect(hold.trouble).toBeLessThanOrEqual(holdPlan.longestCounted)
+})

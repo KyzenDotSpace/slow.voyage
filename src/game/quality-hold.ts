@@ -8,7 +8,7 @@ export const holdPlan = {
   trouble: 10,
   spacing: 20,
   helped: 0.92,
-  longestCounted: 0.1,
+  longestCounted: 0.5,
   ramp: 1.5,
   step: 0.15,
   floor: 0.7,
