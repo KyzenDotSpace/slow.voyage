@@ -82,6 +82,9 @@ export interface Fall {
 }
 
 export const damageLayout = {
+  sag: -0.12,
+  crush: { roof: -1, side: -0.35 },
+  roofStar: 0.85,
   threshold: 3.5,
   full: 12,
   most: 2.6,
@@ -174,6 +177,7 @@ export interface Impact {
   speed: number
   material: ObstacleMaterial
   under?: boolean
+  over?: number
 }
 
 export interface Dent {
@@ -181,6 +185,7 @@ export interface Dent {
   y: number
   z: number
   pushX: number
+  pushY: number
   pushZ: number
   depth: number
   radius: number
@@ -441,13 +446,32 @@ export class CarDamage {
     const severity = severityOf(impact.speed, impact.material)
     if (severity <= 0) return 0
     const { footprint } = this.chassis
-    const point = impact.under ? { x: impact.x, s: impact.s } : edgePoint(impact, footprint)
+    const point =
+      impact.under || impact.over ? { x: impact.x, s: impact.s } : edgePoint(impact, footprint)
     const length = Math.hypot(impact.normalX, impact.normalS) || 1
     const nx = impact.normalX / length
     const ns = impact.normalS / length
     const told = this.notices.length
     let critical = false
-    if (!impact.under) {
+    if (impact.over) {
+      const roofed = nx === 0 && ns === 0
+      const sink = roofed ? damageLayout.crush.roof : damageLayout.crush.side
+      this.dent(point.x, point.s, nx, ns, severity, impact.material, impact.over, sink)
+      this.scuff(point.x, point.s, nx, ns, Math.min(1, 0.45 + severity), impact.material)
+      if (roofed)
+        critical =
+          this.crackScreen(
+            point.x,
+            footprint.front,
+            severity,
+            impact.material,
+            damageLayout.roofStar,
+          ) || critical
+      else {
+        this.shatter(point.x, this.mirrorS() - paneLayout.door, nx, ns, severity)
+        critical = this.crackScreen(point.x, point.s, severity, impact.material) || critical
+      }
+    } else if (!impact.under) {
       this.dent(point.x, point.s, nx, ns, severity, impact.material)
       this.scuff(point.x, point.s, nx, ns, Math.min(1, 0.45 + severity), impact.material)
       critical = this.breakLamps(point.x, point.s, severity) || critical
@@ -720,12 +744,13 @@ export class CarDamage {
     ns: number,
     severity: number,
     material: ObstacleMaterial,
+    y = contactHeight[material],
+    pushY: number = damageLayout.sag,
   ) {
     const [shallow, perUnit, deepest] = damageLayout.dentDepth
     const [smallest, growth, widest] = damageLayout.dentRadius
     const depth = Math.min(deepest, shallow + perUnit * severity)
     const radius = Math.min(widest, smallest + growth * severity)
-    const y = contactHeight[material]
     const z = -s
     const pushX = -nx
     const pushZ = ns
@@ -738,8 +763,9 @@ export class CarDamage {
       const pushLength = Math.hypot(near.pushX + pushX, near.pushZ + pushZ) || 1
       near.pushX = (near.pushX + pushX) / pushLength
       near.pushZ = (near.pushZ + pushZ) / pushLength
+      near.pushY = Math.min(near.pushY, pushY)
     } else {
-      this.dents.push({ x, y, z, pushX, pushZ, depth, radius, seed: this.seed++ })
+      this.dents.push({ x, y, z, pushX, pushY, pushZ, depth, radius, seed: this.seed++ })
       if (this.dents.length > damageLayout.dents) {
         const smallest = this.dents.reduce((a, b) => (b.depth < a.depth ? b : a))
         this.dents.splice(this.dents.indexOf(smallest), 1)

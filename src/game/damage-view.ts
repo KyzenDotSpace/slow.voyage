@@ -390,7 +390,7 @@ export function dentField(
         2
     const push = dent.depth * fall * wrinkle
     out.x += dent.pushX * push
-    out.y -= push * 0.12
+    out.y += dent.pushY * push
     out.z += dent.pushZ * push
   }
   const length = out.length()

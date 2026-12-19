@@ -507,28 +507,40 @@ describe('rough ground and flight', () => {
     expect(car.speed).toBeLessThan(27)
   })
 
-  test.each(vehicles)(
-    '%s rotates back toward the ground before landing from a tumble',
+  const fall = (vehicle: (typeof vehicles)[number], roll: number, rollRate: number) => {
+    const settings = { ...defaults, vehicle }
+    const car = new CarPhysics(new FlatWorld(settings))
+    car.y += 12
+    car.speed = 25
+    car.pitch = 0.5
+    car.pitchRate = 1.5
+    if (vehicleMetrics[vehicle].trackWidth) {
+      car.roll = roll
+      car.rollRate = rollRate
+    }
+    car.suspension.updateOffsets(car)
+    let landed = false
+    for (let step = 0; step < 4 * 120 && !landed; step++) {
+      car.update(1 / 120, neutralInput, settings)
+      landed =
+        car.suspension.wheels.some((wheel) => wheel.load > 0) || car.suspension.struck !== null
+    }
+    return { car, landed }
+  }
+
+  test.each(vehicles)('%s settles a small wobble in the air before landing', (vehicle) => {
+    const { car, landed } = fall(vehicle, -0.3, -0.4)
+    expect(landed).toBe(true)
+    expect(Math.abs(car.pitch)).toBeLessThan(0.12)
+    expect(Math.abs(car.roll)).toBeLessThan(0.12)
+  })
+
+  test.each(vehicles.filter((vehicle) => vehicleMetrics[vehicle].trackWidth))(
+    '%s keeps tumbling through the air instead of righting itself',
     (vehicle) => {
-      const settings = { ...defaults, vehicle }
-      const car = new CarPhysics(new FlatWorld(settings))
-      car.y += 12
-      car.speed = 25
-      car.pitch = 0.5
-      car.pitchRate = 1.5
-      if (vehicleMetrics[vehicle].trackWidth) {
-        car.roll = -0.4
-        car.rollRate = -2
-      }
-      car.suspension.updateOffsets(car)
-      let landed = false
-      for (let step = 0; step < 4 * 120 && !landed; step++) {
-        car.update(1 / 120, neutralInput, settings)
-        landed = car.suspension.wheels.some((wheel) => wheel.load > 0)
-      }
+      const { car, landed } = fall(vehicle, -0.4, -2)
       expect(landed).toBe(true)
-      expect(Math.abs(car.pitch)).toBeLessThan(0.12)
-      expect(Math.abs(car.roll)).toBeLessThan(0.12)
+      expect(Math.abs(car.roll)).toBeGreaterThan(1)
     },
   )
 })

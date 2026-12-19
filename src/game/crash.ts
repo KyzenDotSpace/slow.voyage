@@ -160,6 +160,7 @@ export class Crash {
           speed: physics.hitSpeed,
           material: physics.hitMaterial,
           under: physics.hitUnder,
+          over: physics.hitOver || undefined,
         })
         if (severity > 0) {
           const after = this.tally()

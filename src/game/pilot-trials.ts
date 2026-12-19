@@ -148,6 +148,7 @@ export interface Outcome {
   longestStall: number
   hits: number
   rescues: number
+  leaned: number
   finalOffset: number
   finalHeading: number
   passed: boolean
@@ -242,10 +243,12 @@ export function runTrial(trial: Trial, pilot = new Pilot(5)): Outcome {
   const window: { t: number; x: number; s: number }[] = []
   const trace: Outcome['trace'] = []
   const startHits = car.hits
+  let leaned = 0
   for (let i = 0; i < seconds / step; i++) {
     const t = i * step
     const input = pilot.drive(car, step)
     car.update(step, input, settings)
+    leaned = Math.max(leaned, Math.abs(car.roll))
     const frame = roadCoordinates(world, car.x, car.s)
     const aligned = Math.abs(angleDifference(car.yaw, frame.road.yaw)) < 0.5
     if (
@@ -300,6 +303,7 @@ export function runTrial(trial: Trial, pilot = new Pilot(5)): Outcome {
     longestStall,
     hits: car.hits - startHits,
     rescues: pilot.rescues,
+    leaned,
     finalOffset: frame.distance,
     finalHeading: angleDifference(car.yaw, frame.road.yaw),
     passed,
