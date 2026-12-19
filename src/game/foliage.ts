@@ -14,6 +14,7 @@ import bareSlenderUrl from '../assets/trees/slender-bare.webp'
 import { shadeClouds } from './cloud-shade'
 import { sharpness } from './graphics'
 import { type Scene, treeSlots } from './scenes/scene'
+import { lighter } from './slow-link'
 import { random, type Season } from './world'
 
 export const treePhotos = [
@@ -892,7 +893,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
               resolve()
             }
             image.onerror = () => resolve()
-            image.src = treePhotos[variant] ?? ''
+            image.src = lighter(treePhotos[variant] ?? '')
           }),
       ),
     ).then(() => {
@@ -923,7 +924,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
               this.own.set(url, null)
               resolve()
             }
-            image.src = url
+            image.src = lighter(url)
           }),
       ),
     )
@@ -948,7 +949,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
               resolve()
             }
             image.onerror = () => resolve()
-            image.src = url
+            image.src = lighter(url)
           }),
       ),
     ).then(() => {

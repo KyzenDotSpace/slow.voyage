@@ -231,8 +231,9 @@ if (import.meta.main) {
         ?.slice(9)
         .split(',') as ('cold' | 'warm')[] | undefined
       const filmstrip = flags.find((flag) => flag.startsWith('--filmstrip='))?.slice(12)
+      const spot = flags.find((flag) => flag.startsWith('--spot='))?.slice(7)
       const runs = await profileLoad({
-        url: `${server.url}`,
+        url: `${server.url}${spot ? `#${spot}` : ''}`,
         network,
         visits,
         filmstrip: filmstrip ? `${filmstrip}/${network}` : undefined,

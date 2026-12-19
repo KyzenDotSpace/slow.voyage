@@ -9,12 +9,13 @@ HTML, JS, CSS and GLB are gzipped, WebP is not, and there is no brotli.
 ```sh
 bun run build
 bun scripts/load-profile.ts --network=none,fast4g,slow4g --out=.review/perf/load.json
+bun scripts/load-profile.ts --network=slow4g --visits=cold --spot=highlands-42@0.0 --filmstrip=.review/perf/film
 bun run --bun vite --host 127.0.0.1 --port 3061 --strictPort
 FRAME_URL=http://127.0.0.1:3061/ bun scripts/drive-profile.ts --seconds=60
 FRAME_URL=http://127.0.0.1:3061/ bun scripts/drive-profile.ts --seconds=300 --device=low --landscape=forest --video=.review/perf/clip --clip=30
 ```
 
-`load-profile` serves `dist/client` like GitHub Pages and loads it cold, then warm (service worker
+`load-profile` serves `dist/client` like GitHub Pages (`PROFILE_ROOT` serves another build) and loads it, on `--spot` when given, cold, then warm (service worker
 and HTTP cache), with Chrome's Fast 4G (9 Mbps, 165 ms) and Slow 4G (1.6 Mbps, 563 ms) presets.
 `drive-profile` drives a pinned course with autodrive and records frame times, draw calls,
 triangles, textures, heap, long tasks and every change of quality, shadow or terrain detail.
@@ -24,6 +25,22 @@ run with vsync off, so frame times are not rounded to the 16.7 ms grid of a head
 the stability tables below were taken with vsync on and read higher. A fresh browser profile
 is used per device, so each run is a first visit and picks its own tier. The machine used for these numbers is shared with other jobs, so
 absolute frame times are noisy; compare runs taken back to back.
+
+Pop-in is counted with `scripts/pop-count.ts`. It needs the engine on `window.voyage`, which the
+dev server has and a production build gets with `VITE_EXPOSE_VOYAGE=yes`:
+
+```sh
+VITE_EXPOSE_VOYAGE=yes bun run build
+bun scripts/pop-count.ts --root=dist/client --network=slow4g --seconds=60 --shots=.review/pops
+bun scripts/pop-count.ts --url=http://127.0.0.1:3061/ --spot=forest-42@0.0 --seconds=30
+```
+
+It loads a pinned spot cold, saves the start screen, presses Start, turns on autodrive and checks
+every frame for scenery within 150 m and in view. An object that appears where nothing stood a
+frame before is a pop, one that disappears with nothing left in its place is a vanish. Cross-fades,
+moving things (the car, traffic, animals, particles) and hand-overs where a new copy replaces the
+old one are not counted. It also lists downloads that were requested before Start and finished
+after it, and every quality change during the run.
 
 ## Baseline, 19 December 2026
 
@@ -173,3 +190,17 @@ more than 4 GB).
 
 On Slow 4G the first scene for highlands in summer is about 3.6 MB, so Start opens near 23 s:
 the download is bound by bandwidth, and the order of requests no longer leaves the link idle.
+
+## Slow links
+
+A visitor on a slow link gets half-size road, ground, rock and tree pictures for the whole session:
+Save-Data, a `slow-2g`, `2g` or `3g` effective connection, or a device that starts on the low tier.
+The choice is made once when the drive starts and never swaps textures mid-drive; everyone else
+keeps the full textures. The build makes the light copies with sharp (`?light` imports through
+`scripts/light-textures.ts`, half size, WebP quality 80), the game maps each full picture to its
+light copy (`src/game/slow-link.ts`), and the page head preloads the light list on the same rule.
+Light copies are cached on first use, never in the offline world fill, and on a slow link the
+offline world fill and the garage prefetch wait instead of competing with the drive.
+
+On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.4 MB and
+Start opens at 16.0 s instead of 23.0 s. Fast 4G downloads no light copies.

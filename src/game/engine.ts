@@ -66,7 +66,6 @@ import {
   garagePlan,
   idle,
   inputShape,
-  savingData,
   stored,
 } from './garage-prefetch'
 import type { GarageJob, GarageStatus } from './garage-session'
@@ -131,6 +130,7 @@ import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from '
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
 import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
+import { chooseTextures, slowLink } from './slow-link'
 import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
@@ -655,6 +655,7 @@ export class RoadEngine {
     settings: Settings = defaults,
   ) {
     this.settings = { ...settings }
+    chooseTextures(this.settings.quality)
     this.world = new World(this.settings)
     this.physics = new CarPhysics(this.world)
     if (this.physics.drivingOffset) this.physics.reset(this.physics.s, this.physics.drivingOffset)
@@ -927,7 +928,7 @@ export class RoadEngine {
     this.prefetch = null
     this.prefetchLook = this.lookKey()
     delete this.canvas.dataset.garagePrefetch
-    if (this.software || this.limited || this.settings.quality === 'low' || savingData()) return
+    if (this.software || this.limited || this.settings.quality === 'low' || slowLink()) return
     this.prefetchShown = -1
     this.prefetch = new GaragePrefetch(garagePlan(this.settings, carPictureIds()), (step) =>
       step.kind === 'picture' ? this.warmPicture(step.picture) : this.warmVehicle(step.choice),

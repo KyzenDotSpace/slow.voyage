@@ -13,13 +13,13 @@ import {
 import { nextDriveMode } from './game/drive-modes'
 import { type DriveState, RoadEngine } from './game/engine'
 import { reachableSpeed } from './game/engines'
-import { savingData } from './game/garage-prefetch'
 import type { GarageJob } from './game/garage-session'
 import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { LifetimeStore, Odometer } from './game/odometer'
 import { cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
+import { slowLink } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
@@ -302,7 +302,7 @@ export function useDrive() {
     try {
       const instance = new RoadEngine(canvas.current, settingsRef.current)
       engine.current = instance
-      if (import.meta.env.DEV) {
+      if (import.meta.env.DEV || import.meta.env.VITE_EXPOSE_VOYAGE === 'yes') {
         Reflect.set(window, 'voyage', instance)
         Reflect.set(window, 'voyageCards', hudCards)
       }
@@ -382,7 +382,7 @@ export function useDrive() {
     const settle = async (worker: ServiceWorker | null) => {
       if (worker && (await keepLoaded(worker))) setOffline(true)
       prefetch()
-      if (worker && !savingData())
+      if (worker && !slowLink())
         filling = setTimeout(() => void ask(worker, { fill: true }), offlineFill.delay)
     }
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
