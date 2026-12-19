@@ -263,6 +263,7 @@ export class RoadEngine {
   cloudBase = 0
   shelter = { camera: 0, seen: 0, lamps: 0 }
   beamHaze = 0
+  beamHazeDry = 0
   rainfall = 0
   skids = new SkidMarks()
   discGlow = new DiscGlow()
@@ -1670,9 +1671,9 @@ export class RoadEngine {
         .multiplyScalar(1.5)
         .addScalar(0.06)
     }
-    this.beamHaze =
-      beamHaze(profile.fog, profile.wet || profile.snow, night) *
-      beamGloom(profile.sunlight, profile.ambient, night)
+    const gloom = beamGloom(profile.sunlight, profile.ambient, night)
+    this.beamHaze = beamHaze(profile.fog, profile.wet || profile.snow, night) * gloom
+    this.beamHazeDry = beamHaze(profile.fog, false, night) * gloom
     this.terrain.setNight(night)
     setCloudSky(this.settings.weather, profile)
     this.cloudBase = cloudShade.value[0] ?? 0
@@ -1776,6 +1777,9 @@ export class RoadEngine {
     flash.flash = Math.max(0, flash.flash - dt * stormFlash.decay * (0.4 + Math.random()))
     this.ambient.intensity = flash.base * (1 + flash.flash * stormFlash.strength)
   }
+  coveredHaze() {
+    return this.beamHaze + (this.beamHazeDry - this.beamHaze) * this.physics.shelter
+  }
   shelterFrame(dt: number) {
     const world = this.world
     const eye = this.camera.position
@@ -1800,10 +1804,7 @@ export class RoadEngine {
     const road = this.terrain.roadSurface
     const snow = road.uniforms.roadSnow.value > 0.15
     const pressing =
-      active &&
-      !this.workshop.session.active &&
-      (snow || this.world.film.wetness > 0) &&
-      p.shelter < 1
+      active && !this.workshop.session.active && (snow || this.world.film.here > 0) && p.shelter < 1
     road.uniforms.roadPathCenter.value = -worldZ(p.s)
     if (pressing) road.paths.advance(p.s, dt, snow)
     this.skids.age(active ? dt : 0)
@@ -1829,7 +1830,7 @@ export class RoadEngine {
           active && wheel.contact
             ? wakeStrength(
                 p.speed,
-                this.world.film.wetness,
+                this.world.film.here,
                 wheel.onRoad,
                 wheel.puddle,
                 rainFalling(this.settings.weather),
@@ -1855,7 +1856,7 @@ export class RoadEngine {
           ? 'asphalt'
           : wheel.sand
             ? 'sand'
-            : this.world.film.damp
+            : this.world.film.dampHere
               ? 'mud'
               : Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
                   this.world.roadway.halfWidth + roadLayout.verge
@@ -1870,7 +1871,7 @@ export class RoadEngine {
               wheel,
               surface,
               speed,
-              this.world.film.wetness > 0.32,
+              this.world.film.here > 0.32,
               work,
               p.antilockPhase !== undefined,
             )
@@ -2332,7 +2333,7 @@ export class RoadEngine {
     this.lamps.update(
       lamps * (beam.high ? highBeam.glow : 1),
       tail,
-      this.beamHaze,
+      this.coveredHaze(),
       p.y,
       this.canvas.height,
       !insideBeams.includes(this.settings.camera) || this.photo,
@@ -2581,7 +2582,7 @@ export class RoadEngine {
         eye: this.camera.position,
         wall: this.physics.wall,
         lamps: clamp(this.lampLevel, 0, 1),
-        haze: this.beamHaze,
+        haze: this.coveredHaze(),
         fog: this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0,
         height: this.canvas.height,
         wet: this.world.film.wetness > 0.3,

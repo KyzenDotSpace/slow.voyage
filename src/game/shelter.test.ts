@@ -18,7 +18,10 @@ import { CarPhysics, type Input } from './physics'
 import { Precipitation } from './precipitation'
 import { roadCoordinates } from './road'
 import { levelBed, puddleDepth } from './road-condition'
+import { filmLayout } from './road-film'
 import { coveredLight, litUnder, shelterLight, tunnelLamps } from './shelter'
+import { wetLevel } from './sound-design'
+import { wakeStrength } from './wake'
 import { Wipers } from './wipers'
 import { defaults, type Settings, World } from './world'
 
@@ -230,5 +233,50 @@ describe('around the bore', () => {
     expect(shader.vertexShader).toContain('shelterPlace')
     expect(shader.uniforms.crossingSnow).toBeDefined()
     expect(shader.uniforms.shelterPath).toBeDefined()
+  })
+})
+
+describe('a storm through a tunnel', () => {
+  test('the road is dry under the roof once the tyres have shed their water, and wet again outside', () => {
+    const storm = new World(rain)
+    const car = new CarPhysics(storm)
+    car.reset(site.start - 120)
+    const cruise: Input = { ...rest, throttle: 0.35 }
+    const seen: { s: number; here: number; grip: number; wake: number; hiss: number }[] = []
+    let covered = 0
+    for (let step = 0; step < 60 * 90 && car.s < site.end + 80; step++) {
+      car.update(1 / 60, car.speed > 16 ? rest : cruise, rain)
+      covered = car.shelter >= 1 ? covered + 1 / 60 : 0
+      const wheel = car.suspension.wheels[2]
+      if (covered > filmLayout.drip + 0.1 || car.s < site.start - 20 || car.s > site.end + 40)
+        seen.push({
+          s: car.s,
+          here: storm.film.here,
+          grip: storm.film.gripFactor(rain.weather),
+          wake:
+            wakeStrength(
+              car.speed,
+              storm.film.here,
+              wheel?.onRoad ?? true,
+              wheel?.puddle ?? 0,
+              true,
+            ) *
+            (1 - (wheel?.shelter ?? 0)),
+          hiss: wetLevel(storm.film.here, 0, rain.weather),
+        })
+    }
+    const inside = seen.filter((spot) => spot.s > site.start && spot.s < site.end)
+    const outside = seen.filter((spot) => spot.s < site.start || spot.s > site.end)
+    expect(inside.length).toBeGreaterThan(60)
+    expect(outside.length).toBeGreaterThan(60)
+    expect(storm.film.wetness).toBe(1)
+    for (const spot of inside) {
+      expect(spot.here).toBe(0)
+      expect(spot.grip).toBe(1)
+      expect(spot.wake).toBe(0)
+      expect(spot.hiss).toBe(0)
+    }
+    expect(outside.every((spot) => spot.here === 1 && spot.hiss > 0)).toBe(true)
+    expect(outside.some((spot) => spot.wake > 0)).toBe(true)
   })
 })

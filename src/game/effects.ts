@@ -279,7 +279,7 @@ export class RoadEffects {
     particles.light.carAxis.value.set(forwardX, 0, forwardZ)
     const ground = this.ground
     const wet = world.film.damp
-    ground.damp = world.film.wetness
+    ground.damp = world.film.here
     const shelter = p.shelter
     if (wet && shelter >= dripLayout.enter && this.covered < dripLayout.enter)
       this.dripping = dripLayout.seconds
