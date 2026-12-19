@@ -3,7 +3,7 @@ import { meadowNoise } from './ground'
 import { headBeam } from './lamps'
 import { originSteps } from './origin'
 import type { Roadway } from './road'
-import { ConditionWindow, type RoadWear, roadConditionLayout } from './road-condition'
+import { ConditionWindow, type RoadBed, type RoadWear, roadConditionLayout } from './road-condition'
 import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
 import { pathSpan, WheelPaths } from './wheel-paths'
 
@@ -678,9 +678,9 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
         .transformDirection(camera.matrixWorldInverse)
     }
   }
-  update(seed: number, roadway: Roadway, s: number) {
-    if (roadway !== this.roadway) this.span(roadway)
-    const { fresh, dirty } = this.window.cover(seed, roadway, s)
+  update(bed: RoadBed, s: number) {
+    if (bed.roadway !== this.roadway) this.span(bed.roadway)
+    const { fresh, dirty } = this.window.cover(bed, s)
     if (!dirty.length) return
     const texture = this.condition
     const row = roadConditionLayout.columns * 4

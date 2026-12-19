@@ -17,7 +17,7 @@ import { surfaceGrip } from './grip'
 import { CarPhysics, type Input } from './physics'
 import { Precipitation } from './precipitation'
 import { roadCoordinates } from './road'
-import { puddleDepth } from './road-condition'
+import { levelBed, puddleDepth } from './road-condition'
 import { coveredLight, litUnder, shelterLight, tunnelLamps } from './shelter'
 import { Wipers } from './wipers'
 import { defaults, type Settings, World } from './world'
@@ -110,11 +110,14 @@ describe('road and tyres under the roof', () => {
   test('there is no standing water', () => {
     let found = false
     for (let s = 0; s < 4000 && !found; s += 3) {
-      const depth = puddleDepth('storm', 3, world.roadway, s, 1.6, 0.42)
+      const depth = puddleDepth('storm', levelBed(3, world.roadway), s, 1.6, 0.42)
       if (depth <= 0.2) continue
       found = true
-      expect(puddleDepth('storm', 3, world.roadway, s, 1.6, 0.42, 0, 0.5)).toBeCloseTo(depth / 2, 6)
-      expect(puddleDepth('storm', 3, world.roadway, s, 1.6, 0.42, 0, 1)).toBe(0)
+      expect(puddleDepth('storm', levelBed(3, world.roadway), s, 1.6, 0.42, 0, 0.5)).toBeCloseTo(
+        depth / 2,
+        6,
+      )
+      expect(puddleDepth('storm', levelBed(3, world.roadway), s, 1.6, 0.42, 0, 1)).toBe(0)
     }
     expect(found).toBe(true)
   })

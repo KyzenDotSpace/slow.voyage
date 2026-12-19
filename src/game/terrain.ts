@@ -1118,7 +1118,7 @@ export class Terrain {
               : 0.82
     breeze.y = THREE.MathUtils.damp(breeze.y, strength, 0.9, Math.max(0, time - breeze.x))
     breeze.x = time
-    this.roadSurface.update(this.world.settings.seed, this.world.roadway, s)
+    this.roadSurface.update(this.world.bed, s)
     const light = this.quality === 'low'
     const ahead = this.software ? lightReach.softwareAhead : light ? lightReach.ahead : 14
     const floor = retireLine(this.wallAt())
