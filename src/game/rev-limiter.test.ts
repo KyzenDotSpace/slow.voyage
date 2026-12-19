@@ -2,6 +2,9 @@ import { describe, expect, it } from 'bun:test'
 import { neutralInput } from './controls'
 import { CarPhysics, type Input } from './physics'
 import { revLimiter } from './powertrain'
+import { SoundFrame } from './sound-frame'
+import { channelIndex, paramIndex, SoundSynth, soundChannels } from './sound-synth'
+import { freshAmbience } from './soundscape'
 import { stepNeedle } from './tachometer'
 import { defaults, type Settings, World } from './world'
 
@@ -76,5 +79,47 @@ describe('rev limiter', () => {
     expect(bounce.perSecond).toBeGreaterThanOrEqual(4)
     expect(bounce.perSecond).toBeLessThanOrEqual(8)
     expect(bounce.held).toBe(1)
+  })
+})
+
+describe('fuel cut sound', () => {
+  const rate = 48000
+  const loudness = (cutting: number, load: number, throttle: number) => {
+    const car = new CarPhysics(new FlatWorld(settings))
+    car.reset(300)
+    car.update(1 / 60, floored, settings)
+    const values = new SoundFrame().update(car, floored, settings, freshAmbience(), 1 / 60)
+    const synth = new SoundSynth(rate, 1)
+    synth.engine.steady = true
+    synth.params.set(values)
+    synth.params[paramIndex.rpm] = 6300
+    synth.params[paramIndex.load] = load
+    synth.params[paramIndex.throttle] = throttle
+    synth.params[paramIndex.cutting] = cutting
+    const channels = soundChannels.map(() => new Float32Array(rate / 4))
+    synth.render(channels, rate / 4)
+    synth.render(channels, rate / 4)
+    const level = (name: (typeof soundChannels)[number]) => {
+      const data = channels[channelIndex[name]] as Float32Array
+      let sum = 0
+      for (const value of data) sum += value * value
+      return Math.sqrt(sum / data.length)
+    }
+    return { exhaust: level('exhaustLeft'), bay: level('bay'), boom: level('boom') }
+  }
+
+  it('drops the exhaust, engine bay and cabin boom while the fuel is cut', () => {
+    const firing = loudness(0, 1, 1)
+    const cut = loudness(1, 0.25, 1)
+    expect(cut.exhaust).toBeLessThan(firing.exhaust * 0.5)
+    expect(cut.bay).toBeLessThan(firing.bay * 0.6)
+    expect(cut.boom).toBeLessThan(firing.boom * 0.8)
+  })
+
+  it('quiets the engine bay for the cut itself, not just for the lower load', () => {
+    const fueled = loudness(0, 0.25, 1)
+    const cut = loudness(1, 0.25, 1)
+    expect(cut.bay).toBeLessThan(fueled.bay * 0.6)
+    expect(cut.bay).toBeGreaterThan(fueled.bay * 0.2)
   })
 })

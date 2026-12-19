@@ -160,7 +160,7 @@ export class SoundSynth {
     const boom = this.boom
     boom.rpm = engine.rpm
     boom.load = engine.load
-    boom.throttle = engine.throttle
+    boom.throttle = engine.cutting > 0.5 ? 0 : engine.throttle
     boom.speed = engine.speed
     const road = this.road
     road.speed = p[at.speed] as number
