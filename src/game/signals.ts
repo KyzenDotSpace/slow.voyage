@@ -30,6 +30,28 @@ export interface SignalPose {
   bend: number
 }
 
+export const crashHazards = { moving: 30 / 3.6, settle: 5 }
+
+export class CrashHazards {
+  private crashed = false
+  private moving = 0
+  private ended = false
+
+  update(crashed: boolean, speed: number, cruising: boolean, dt: number) {
+    if (crashed && !this.crashed) {
+      this.moving = 0
+      this.ended = false
+    }
+    this.crashed = crashed
+    if (!crashed || this.ended) return false
+    const pace = Math.abs(speed)
+    this.moving = pace > crashHazards.moving ? this.moving + dt : 0
+    if (this.moving >= crashHazards.settle || (cruising && pace > crashHazards.moving))
+      this.ended = true
+    return !this.ended
+  }
+}
+
 export class Signals {
   stalk: Side = 0
   auto: Side = 0

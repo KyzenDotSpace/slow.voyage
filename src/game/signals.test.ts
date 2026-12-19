@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { highBeam, lowBeam } from './lamps'
 import { CarPhysics } from './physics'
 import { roadCoordinates } from './road'
-import { autoSignal, relay, Signals } from './signals'
+import { autoSignal, CrashHazards, relay, Signals } from './signals'
 import { angleDifference, defaults, World } from './world'
 
 const step = 1 / 60
@@ -211,5 +211,64 @@ describe('headlights', () => {
     for (const across of [-0.4, -0.1, 0, 0.1, 0.4])
       for (const upward of [-0.1, -0.03, -0.01, 0])
         expect(highBeam(across, upward, 1)).toBeGreaterThanOrEqual(lowBeam(across, upward, 1))
+  })
+})
+
+describe('crash hazards', () => {
+  const run = (
+    hazards: CrashHazards,
+    crashed: boolean,
+    kmh: number,
+    cruising: boolean,
+    seconds: number,
+  ) => {
+    let on = false
+    for (let t = 0; t < seconds; t += 1 / 60)
+      on = hazards.update(crashed, kmh / 3.6, cruising, 1 / 60)
+    return on
+  }
+
+  it('stay on while the car is stopped or crawling after a crash', () => {
+    const hazards = new CrashHazards()
+    expect(run(hazards, true, 0, false, 10)).toBe(true)
+    expect(run(hazards, true, 15, false, 20)).toBe(true)
+    expect(run(hazards, true, 25, true, 20)).toBe(true)
+  })
+
+  it('end once the car has been moving above 30 km/h for about five seconds', () => {
+    const hazards = new CrashHazards()
+    run(hazards, true, 0, false, 2)
+    expect(run(hazards, true, 50, false, 4.8)).toBe(true)
+    expect(run(hazards, true, 50, false, 0.4)).toBe(false)
+    expect(run(hazards, true, 0, false, 5)).toBe(false)
+  })
+
+  it('restart the five seconds if the car slows below 30 km/h', () => {
+    const hazards = new CrashHazards()
+    run(hazards, true, 50, false, 4)
+    run(hazards, true, 20, false, 1)
+    expect(run(hazards, true, 50, false, 4)).toBe(true)
+  })
+
+  it('never let autodrive cruise with crash hazards on', () => {
+    const hazards = new CrashHazards()
+    run(hazards, true, 0, true, 3)
+    expect(run(hazards, true, 35, true, 0.1)).toBe(false)
+  })
+
+  it('end on repair and light again after the next crash', () => {
+    const hazards = new CrashHazards()
+    expect(run(hazards, true, 0, false, 1)).toBe(true)
+    expect(run(hazards, false, 0, false, 1)).toBe(false)
+    expect(run(hazards, true, 0, false, 1)).toBe(true)
+  })
+
+  it('switch the blinking off on the signals once the request ends', () => {
+    const signals = new Signals()
+    const hazards = new CrashHazards()
+    signals.requestHazards('crash', hazards.update(true, 0, false, 1 / 60))
+    expect(signals.active).toBe(true)
+    signals.requestHazards('crash', run(hazards, true, 92, true, 1))
+    expect(signals.active).toBe(false)
   })
 })

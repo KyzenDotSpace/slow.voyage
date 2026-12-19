@@ -115,7 +115,7 @@ import { wetLook } from './road-surface'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
-import { type HeadlightMode, highBeam, type Side, Signals } from './signals'
+import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
 import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
@@ -265,6 +265,7 @@ export class RoadEngine {
   onClosure?: () => void
   private releaseRepair = () => {}
   crash = new Crash()
+  crashHazards = new CrashHazards()
   closureTold = false
   lightingAt = 0
   reflectionAt = Number.NEGATIVE_INFINITY
@@ -2139,7 +2140,15 @@ export class RoadEngine {
     }
     const braking = input.brake > 0 || input.regenBrake > 0
     const slip = Math.atan2(p.lateralSpeed, Math.max(0.5, Math.abs(p.speed)))
-    this.signals.requestHazards('crash', this.crash.hazards)
+    this.signals.requestHazards(
+      'crash',
+      this.crashHazards.update(
+        this.crash.hazards,
+        p.speed,
+        this.assistance === 'full' || this.assistance === 'speed',
+        Math.min(elapsed, 0.25),
+      ),
+    )
     const relay = this.signals.update(
       {
         yawRate: p.yawRate,
