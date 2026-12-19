@@ -1,8 +1,5 @@
-import { ArrowUp } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef } from 'react'
-import { modeTuning } from '../game/drive-modes'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Landscape } from '../game/landscapes'
-import { minimapLayout } from '../game/minimap'
 import { placeAt } from '../game/places'
 import { type Needle, stepNeedle, tachAngle, tachScale } from '../game/tachometer'
 import type { Settings } from '../game/world'
@@ -10,67 +7,6 @@ import { type TelemetryStore, useTelemetry } from '../telemetry'
 
 const speedScale = (units: Settings['units']) => (units === 'km' ? 3.6 : 2.23694)
 const distanceScale = (units: Settings['units']) => (units === 'km' ? 1000 : 1609.344)
-
-type Aids = Pick<Settings, 'antilock' | 'brakeDistribution' | 'tractionControl' | 'driveMode'>
-
-function AidLamps({ store, aids }: { store: TelemetryStore; aids: Aids }) {
-  const antilock = useTelemetry(store, (state) => state.antilock)
-  const traction = useTelemetry(store, (state) => state.traction)
-  const stability = useTelemetry(store, (state) => state.stability)
-  const launch = useTelemetry(store, (state) => state.launch !== 'idle')
-  const stalled = useTelemetry(store, (state) => state.stalled)
-  const mode = modeTuning[aids.driveMode]
-  const lamps = [
-    {
-      id: 'engine',
-      label: 'ENGINE',
-      active: stalled,
-      off: false,
-      steady: true,
-      title: 'Engine stalled, press I to restart',
-    },
-    { id: 'launch', label: 'LAUNCH', active: launch, off: false, title: 'Launch control' },
-    { id: 'abs', label: 'ABS', active: antilock, off: !aids.antilock, title: 'Antilock brakes' },
-    {
-      id: 'ebd',
-      label: 'EBD',
-      active: false,
-      off: !aids.brakeDistribution,
-      title: 'Brake force distribution',
-    },
-    {
-      id: 'tcs',
-      label: 'TCS',
-      active: traction,
-      off: !aids.tractionControl || mode.tractionHold === null,
-      title: 'Traction control',
-    },
-    {
-      id: 'esc',
-      label: 'ESC',
-      active: stability,
-      off: mode.stability === null,
-      title: 'Stability control',
-    },
-  ].filter((lamp) => lamp.active || lamp.off)
-  if (!lamps.length) return null
-  return (
-    <span className="aid-lamps" aria-hidden="true">
-      {lamps.map((lamp) => (
-        <span
-          key={lamp.id}
-          className="aid-lamp"
-          data-aid={lamp.id}
-          data-state={lamp.off ? 'off' : 'steady' in lamp ? 'lit' : 'active'}
-          title={'steady' in lamp ? lamp.title : `${lamp.title} ${lamp.off ? 'off' : 'working'}`}
-        >
-          {lamp.label}
-          {lamp.off && <small>OFF</small>}
-        </span>
-      ))}
-    </span>
-  )
-}
 
 const gauge = { size: 200, center: 100, rim: 92, sweep: 89 }
 const onGauge = (angle: number, radius: number) => {
@@ -121,33 +57,16 @@ function GaugeFace({ redline }: { redline: number }) {
 }
 
 function SignalLamps({ store }: { store: TelemetryStore }) {
-  const signal = useTelemetry(store, (state) => state.signal)
-  const blink = useTelemetry(store, (state) => state.blink)
-  const beam = useTelemetry(store, (state) => state.beam)
-  const lit = (side: 'left' | 'right') =>
-    blink && (signal === side || signal === 'hazard') ? 'on' : 'off'
+  const lit = useTelemetry(store, (state) =>
+    state.blink && state.signal !== 'off' ? state.signal : 'off',
+  )
   return (
     <>
-      <span className="signal-lamp" data-side="left" data-state={lit('left')} aria-hidden="true" />
-      <span
-        className="signal-lamp"
-        data-side="right"
-        data-state={lit('right')}
-        aria-hidden="true"
-      />
-      {(beam === 'low' || beam === 'high') && (
-        <span
-          className="beam-lamp"
-          data-beam={beam}
-          title={beam === 'high' ? 'Main beam' : 'Dipped beam'}
-        >
-          {beam === 'high' ? 'HIGH' : 'LOW'}
-        </span>
+      {(lit === 'left' || lit === 'hazard') && (
+        <span className="signal-lamp" data-side="left" aria-hidden="true" />
       )}
-      {beam === 'off' && (
-        <span className="beam-lamp" data-beam="off">
-          LIGHTS OFF
-        </span>
+      {(lit === 'right' || lit === 'hazard') && (
+        <span className="signal-lamp" data-side="right" aria-hidden="true" />
       )}
     </>
   )
@@ -157,22 +76,16 @@ export function Gauge({
   store,
   units,
   manual,
-  quiet,
   revs,
   redline,
-  mode,
-  aids,
   live,
   onNeutral,
 }: {
   store: TelemetryStore
   units: Settings['units']
   manual: boolean
-  quiet: boolean
   revs: boolean
   redline: number
-  mode: string
-  aids: Aids
   live: () => number | null
   onNeutral: () => void
 }) {
@@ -223,8 +136,6 @@ export function Gauge({
         : 'shift'
       : 'calm',
   )
-  const boost = useTelemetry(store, (state) => state.boost)
-  const nitro = useTelemetry(store, (state) => Math.round(state.nitro * 100))
   return (
     <div className="gauge" data-strain={strain} data-revs={revs}>
       <svg viewBox={`0 0 ${gauge.size} ${gauge.size}`} aria-hidden="true">
@@ -256,26 +167,13 @@ export function Gauge({
         </button>
         <span className="gauge-speed">{speed}</span>
         <span className="gauge-unit">{units === 'km' ? 'km/h' : 'mph'}</span>
-        <span className="gauge-nitro" data-firing={boost} title="Boost charge">
-          <span style={{ width: `${nitro}%` }} />
-        </span>
       </div>
-      <div className="gauge-foot">
-        {!quiet && <SignalLamps store={store} />}
-        <span className="gauge-mode">{mode}</span>
-        <span className="gauge-lamps">
-          {!quiet && boost && <span className="gauge-boost">BOOST</span>}
-          {!quiet && <AidLamps store={store} aids={aids} />}
-        </span>
-      </div>
+      <SignalLamps store={store} />
     </div>
   )
 }
 
-const shortDistance = (metres: number, units: Settings['units']) => {
-  const value = metres / distanceScale(units)
-  return `${value.toFixed(1)} ${units === 'km' ? 'km' : 'mi'}`
-}
+export const placeSign = { hold: 5000 }
 
 export function PlaceCard({
   store,
@@ -292,15 +190,20 @@ export function PlaceCard({
     Math.floor(state.distance / (distanceScale(units) / 10)),
   )
   const place = placeAt(seed, landscape, (travelled * distanceScale(units)) / 10)
+  const sign = `${place.region}/${place.name}`
+  const [shown, setShown] = useState(true)
+  useEffect(() => {
+    if (!sign) return
+    setShown(true)
+    const timer = setTimeout(() => setShown(false), placeSign.hold)
+    return () => clearTimeout(timer)
+  }, [sign])
   return (
-    <section className="place" aria-label="Where you are">
+    <section className="place" aria-label="Where you are" data-shown={shown}>
       <span className="place-region">{place.region}</span>
       <span className="place-row">
         <span className="place-mark" aria-hidden="true" />
         <span className="place-name">{place.name}</span>
-        <span className="place-ahead" title="Distance to the next place">
-          {shortDistance(place.ahead, units)}
-        </span>
       </span>
     </section>
   )
@@ -339,20 +242,6 @@ export function Trip({
   )
 }
 
-export function RoadFinder({ store, units }: { store: TelemetryStore; units: Settings['units'] }) {
-  const away = useTelemetry(store, (state) =>
-    state.roadDistance > minimapLayout.guideDistance
-      ? Math.round(state.roadDistance * (units === 'km' ? 1 : 3.28084))
-      : 0,
-  )
-  if (!away) return null
-  return (
-    <div className="road-finder">
-      ROAD {away} {units === 'km' ? 'm' : 'ft'}
-    </div>
-  )
-}
-
 export function MouseBar({ store }: { store: TelemetryStore }) {
   const steer = useTelemetry(store, (state) => state.mouseSteering.toFixed(2))
   return (
@@ -360,32 +249,6 @@ export function MouseBar({ store }: { store: TelemetryStore }) {
       <div className="mouse-track">
         <i style={{ left: `${50 - Number(steer) * 50}%` }} />
       </div>
-    </div>
-  )
-}
-
-export const turnBack = { from: 120, step: 10, turn: 15 }
-
-export function TurnBack({ store, units }: { store: TelemetryStore; units: Settings['units'] }) {
-  const away = useTelemetry(store, (state) =>
-    state.roadDistance > turnBack.from
-      ? Math.round((state.roadDistance * (units === 'km' ? 1 : 3.28084)) / turnBack.step) *
-        turnBack.step
-      : 0,
-  )
-  const bearing = useTelemetry(store, (state) =>
-    Math.round((state.roadBearing * 180) / Math.PI / turnBack.turn),
-  )
-  if (!away) return null
-  return (
-    <div className="turn-back" role="status">
-      <span style={{ transform: `rotate(${bearing * turnBack.turn}deg)` }}>
-        <ArrowUp size={18} />
-      </span>
-      <b>Back to the road</b>
-      <em>
-        {away.toLocaleString()} {units === 'km' ? 'm' : 'ft'}
-      </em>
     </div>
   )
 }

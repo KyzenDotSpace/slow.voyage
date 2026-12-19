@@ -25,7 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { Gauge, MouseBar, PlaceCard, RoadFinder, Trip, TurnBack } from './components/Dashboard'
+import { Gauge, MouseBar, PlaceCard, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
 import { HudCards } from './components/HudCards'
@@ -36,7 +36,6 @@ import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
 import { assistanceLabels } from './game/controls'
-import { modeTuning } from './game/drive-modes'
 import { fitCar } from './game/engines'
 import { freshSeed } from './game/settings'
 import { vehicleNames } from './game/vehicles'
@@ -103,8 +102,6 @@ export function Drive() {
   const garaged = state.garage.phase !== 'idle'
   const named = (mode: typeof state.assistance) =>
     mode === 'full' && settings.laneCruise ? 'Lane cruise' : assistanceLabels[mode]
-  const modeLabel =
-    state.assistance === 'off' ? modeTuning[settings.driveMode].label : named(state.assistance)
   const autoLabel = named(state.assistance === 'off' ? settings.autodriveMode : state.assistance)
   const VehicleIcon = vehicleIcons[settings.vehicle]
   const root = useRef<HTMLElement>(null)
@@ -132,14 +129,16 @@ export function Drive() {
     const node = root.current
     if (!node || !started) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    const wake = () => {
+    node.dataset.idle = 'true'
+    const wake = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('.touch-controls, .hud-cards'))
+        return
       node.dataset.idle = 'false'
       clearTimeout(timer)
       timer = setTimeout(() => {
         node.dataset.idle = 'true'
       }, hudRest)
     }
-    wake()
     window.addEventListener('pointermove', wake)
     window.addEventListener('pointerdown', wake)
     return () => {
@@ -198,13 +197,7 @@ export function Drive() {
               >
                 <VehicleIcon />
               </IconButton>
-              <IconButton
-                label="Reset car to road"
-                onClick={() => {
-                  engine.current?.reset()
-                  announce('Back on the road.')
-                }}
-              >
+              <IconButton label="Reset car to road" onClick={() => engine.current?.reset()}>
                 <RotateCcw />
               </IconButton>
               <span className="hud-rule" />
@@ -321,22 +314,14 @@ export function Drive() {
           />
           <aside className="minimap" aria-label="Map of the road around you">
             <canvas ref={minimap} />
-            <div className="minimap-caption">
-              {state.found > 0 && <span>FOUND {state.found}</span>}
-              <RoadFinder store={telemetry} units={settings.units} />
-            </div>
           </aside>
-          <TurnBack store={telemetry} units={settings.units} />
           <section className="telemetry" aria-label="Driving dashboard">
             <Gauge
               store={telemetry}
               units={settings.units}
               manual={settings.transmission === 'manual'}
-              quiet={state.paused || panel || help}
               revs={settings.tachometer}
               redline={fitCar(settings).profile.redline}
-              mode={modeLabel}
-              aids={settings}
               live={() => engine.current?.physics.revs() ?? null}
               onNeutral={() => engine.current?.toggleNeutral()}
             />
@@ -401,7 +386,6 @@ export function Drive() {
           onNewJourney={() => {
             update('seed', freshSeed())
             engine.current?.reset()
-            announce('A new road, just for you.')
           }}
           onShare={copyLink}
           onCapture={() => {
