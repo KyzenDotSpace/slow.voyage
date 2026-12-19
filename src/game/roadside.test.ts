@@ -2,13 +2,7 @@ import { expect, test } from 'bun:test'
 
 const stretch = 12000
 
-import {
-  landmarkFootprints,
-  landmarkGeometry,
-  landmarkLayout,
-  landmarkNames,
-  landmarksBetween,
-} from './landmarks'
+import { landmarkFootprints, landmarkGeometry, landmarkLayout, landmarksBetween } from './landmarks'
 import { landscapeIds } from './landscapes'
 import {
   chevrons,
@@ -39,7 +33,6 @@ test.each(landscapeIds)(
         expect(landmark.s).toBeGreaterThanOrEqual(0)
         expect(landmark.s).toBeLessThan(stretch)
         expect(landmark.height).toBeGreaterThan(shoreHeight + 1)
-        expect(landmarkNames[landmark.kind].length).toBeGreaterThan(0)
         expect(landmarkFootprints[landmark.kind]).toBeGreaterThan(0)
       }
     }
@@ -47,7 +40,7 @@ test.each(landscapeIds)(
 )
 
 test('every landmark kind builds finite coloured geometry at its site', () => {
-  for (const kind of Object.keys(landmarkNames) as (keyof typeof landmarkNames)[]) {
+  for (const kind of Object.keys(landmarkFootprints) as (keyof typeof landmarkFootprints)[]) {
     const built = landmarkGeometry({ id: 0, kind, x: 40, s: 900, height: 12, yaw: 1 }, 900)
     const body = built.body
     if (!body) throw new Error('Landmark body missing')

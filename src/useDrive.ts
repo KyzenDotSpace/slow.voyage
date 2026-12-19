@@ -8,7 +8,6 @@ import { savingData } from './game/garage-prefetch'
 import type { GarageJob } from './game/garage-session'
 import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
-import { landmarkNames } from './game/landmarks'
 import { Odometer } from './game/odometer'
 import { cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
@@ -69,7 +68,6 @@ const initial: DriveState = {
   roadDistance: 0,
   roadBearing: 0,
   photo: false,
-  found: 0,
   garageNear: false,
   garage: { phase: 'idle', job: null, progress: 0, step: '', done: '', settling: false },
   grime: 0,
@@ -296,9 +294,6 @@ export function useDrive() {
       if (startingDistance.current !== null) instance.travelTo(startingDistance.current)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
-      instance.onDiscover = (kind, found) =>
-        announce(`You found ${landmarkNames[kind]}. ${found} found so far.`)
-      instance.onClosure = () => teach('closure', 'The road only goes forward')
       instance.onQuality = (quality) => handlers.current.update('quality', quality)
       instance.onError = () =>
         setError('The renderer could not prepare the road. Reload to try again.')
@@ -356,7 +351,7 @@ export function useDrive() {
       window.removeEventListener('offline', connection)
       hudCards.clear()
     }
-  }, [announce, teach, telemetry.set])
+  }, [telemetry.set])
   useEffect(() => {
     if (!ready) return
     let filling: ReturnType<typeof setTimeout> | undefined

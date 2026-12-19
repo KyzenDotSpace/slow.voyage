@@ -94,7 +94,7 @@ import {
   Lamps,
   lampDemand,
 } from './lamps'
-import { type LandmarkKind, landmarkLayout, landmarksBetween } from './landmarks'
+import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
@@ -196,7 +196,6 @@ export interface DriveState extends Telemetry {
   roadDistance: number
   roadBearing: number
   photo: boolean
-  found: number
   garageNear: boolean
   garage: GarageStatus
   grime: number
@@ -268,13 +267,10 @@ export class RoadEngine {
   retired: UltraPipeline | null = null
   retiredFrames = 0
   compiling: Promise<unknown> | null = null
-  onDiscover?: (kind: LandmarkKind, found: number) => void
   onQuality?: (quality: Settings['quality']) => void
-  onClosure?: () => void
   private releaseRepair = () => {}
   crash = new Crash()
   crashHazards = new CrashHazards()
-  closureTold = false
   lightingAt = 0
   reflectionAt = Number.NEGATIVE_INFINITY
   dark = false
@@ -1031,14 +1027,12 @@ export class RoadEngine {
         if (found.has(landmark.id)) continue
         if (Math.hypot(landmark.x - x, landmark.s - s) > landmarkLayout.found) continue
         found.add(landmark.id)
-        this.onDiscover?.(landmark.kind, found.size)
       }
     this.onState?.({
       ...this.physics.telemetry(),
       roadDistance: guide.distance,
       roadBearing: guide.angle,
       photo: this.photo,
-      found: found.size,
       assistance: this.assistance,
       paused: this.paused,
       fps: this.frameRate,
@@ -2055,10 +2049,6 @@ export class RoadEngine {
           this.traffic?.collide(this.physics, bodyFootprint(this.settings))
           this.crash.sense(this.physics, step, this.started)
           body.wall = this.frontier.reach(body.s)
-          if (body.walled && !this.closureTold) {
-            this.closureTold = true
-            this.onClosure?.()
-          }
         })
       if (this.pilot.rescues !== this.towed) {
         this.towed = this.pilot.rescues

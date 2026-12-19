@@ -166,7 +166,6 @@ export class CarPhysics {
   mounted = 0
   tireSteeringLimit = Number.POSITIVE_INFINITY
   wall = Number.NEGATIVE_INFINITY
-  walled = 0
   trunks: (s: number, x: number) => Iterable<Trunk> = () => []
   fences: (s: number, out: FenceSpan[], reach?: number) => void = () => {}
   private spans: FenceSpan[] = []
@@ -600,10 +599,7 @@ export class CarPhysics {
     const boundary = boundaryObstacle(this.world, this, footprint)
     if (boundary) obstacles.push(boundary)
     const closed = wallObstacle(this.wall, this, footprint)
-    if (closed) {
-      obstacles.push(closed)
-      this.walled++
-    }
+    if (closed) obstacles.push(closed)
     if (obstacles.length) {
       for (const obstacle of obstacles) {
         this.x -= obstacle.normalX * (obstacle.penetration + 0.001)
