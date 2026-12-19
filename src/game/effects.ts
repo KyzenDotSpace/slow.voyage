@@ -8,6 +8,7 @@ import { worldZ } from './origin'
 import { type EffectsLevel, Particles, particleKind } from './particles'
 import type { CarPhysics } from './physics'
 import { roadCoordinates, roadLayout } from './road'
+import { rainFalling } from './road-film'
 import { snowLies } from './snow'
 import type { WheelState } from './suspension'
 import { overheat, tyreHeat } from './tyre-heat'
@@ -45,6 +46,7 @@ export const effectsLayout = {
   dustSunlit: 0.18,
   shroud: 0.15,
   waist: 0.85,
+  mist: 0.12,
   sprayStart: 5,
   sprayFull: 24,
   dropStart: 10,
@@ -118,6 +120,7 @@ export function wheelPlume(
     cover: number
     tyres: number
     damp?: number
+    raining?: boolean
   },
 ) {
   out.kind = null
@@ -169,7 +172,8 @@ export function wheelPlume(
     if (spray <= 0) return out
     out.kind = 'spray'
     out.water = Math.min(1, wheel.puddle * 1.5)
-    const sheen = Math.min(1, (ground.damp ?? 1) * 2)
+    const sheen =
+      Math.min(1, (ground.damp ?? 1) * 2) * (ground.raining === false ? effectsLayout.mist : 1)
     out.strength = Math.min(1, spray) ** 0.8 * (0.65 * sheen + out.water * 0.5)
     out.strength += Math.max(0, spin) * 0.4
     return out
@@ -197,7 +201,15 @@ export class RoadEffects {
   private carry = new Float32Array(16)
   private dropCarry = new Float32Array(16)
   private plume = stillPlume()
-  private ground = { wet: false, snowy: false, wading: false, cover: 0, tyres: 0, damp: 0 }
+  private ground = {
+    wet: false,
+    snowy: false,
+    wading: false,
+    cover: 0,
+    tyres: 0,
+    damp: 0,
+    raining: true,
+  }
   private dust = new THREE.Color()
   private verge = new THREE.Color()
   private smoke = new THREE.Color('#d7dbdd')
@@ -233,6 +245,7 @@ export class RoadEffects {
     const winter = snowLies(settings)
     const landscape = landscapeProfiles[settings.landscape]
     this.snowy = winter
+    this.ground.raining = rainFalling(settings.weather)
     const tone = dirtTone(settings)
     this.grass = landscape.grass
     this.dust.set(tone.plume).lerp(this.sunlit, effectsLayout.dustSunlit)
