@@ -13,6 +13,7 @@ import {
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
 import type { RoadsideKind } from './scenes/scene'
+import { woodlandCoverage } from './woodland'
 import { defaults, random, shoreHeight, World } from './world'
 
 test('boulders are scattered beside the road, never on it or in water, the same way every time', () => {
@@ -194,4 +195,28 @@ test('roadside planting stays in place when the season changes and only soft pla
     expect(planted).toBeGreaterThan(100)
     expect([...owners.values()].filter((count) => count > 1).length).toBeGreaterThan(30)
   }
+})
+
+test('a forest floor fills with ferns and deadwood under the trees and stays bare in the open', () => {
+  const world = new World({ ...defaults, landscape: 'forest', seed: 42 })
+  const group = landscapeProfiles.forest.flora.find((entry) => entry.woodland !== undefined)
+  expect(group).toBeDefined()
+  if (!group?.woodland) return
+  let under = 0
+  for (let tile = 0; tile < 40; tile++)
+    for (const plant of planPlants(world, tile * 120, 120, random(tile * 389 + 11), group)) {
+      under++
+      expect(woodlandCoverage(plant.x, plant.s, 42, 'forest')).toBeGreaterThanOrEqual(
+        group.woodland,
+      )
+      const away = Math.abs(roadCoordinates(world, plant.x, plant.s).distance)
+      expect(away).toBeGreaterThan((group.band?.[0] ?? 0) - 1)
+    }
+  expect(under / 40).toBeGreaterThan(300)
+  const sparse = new World({ ...defaults, landscape: 'forest', seed: 42, quality: 'low' })
+  let thinned = 0
+  for (let tile = 0; tile < 40; tile++)
+    thinned += planPlants(sparse, tile * 120, 120, random(tile * 389 + 11), group).length
+  expect(thinned).toBeLessThan(under * boulderLayout.lowUnderstorey * 1.2)
+  expect(thinned).toBeGreaterThan(under * boulderLayout.lowUnderstorey * 0.8)
 })

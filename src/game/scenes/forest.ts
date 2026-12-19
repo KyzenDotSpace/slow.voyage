@@ -119,7 +119,15 @@ export const forest: Scene = {
   flora: [
     { kinds: ['swordLarge', 'swordWide', 'smallBush', 'stump'], count: 8 },
     { kinds: ferns, count: 250, band: [4.3, 12], bias: 1.7, slope: 0.7 },
-    { kinds: ferns, count: 40, band: [18, 60], bias: 1, slope: 0.6 },
+    {
+      kinds: [...ferns, ...ferns, 'smallBush', 'smallBush', 'stump'],
+      count: 1200,
+      band: [12, 44],
+      bias: 1,
+      slope: 0.6,
+      woodland: 0.35,
+      far: { share: 0.6, levels: 2 },
+    },
     {
       kinds: ['nurseLog', 'nurseLog', 'nurseLog', 'snag'],
       count: 6,
