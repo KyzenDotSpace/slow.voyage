@@ -31,10 +31,10 @@ export const rolling = {
 export const lashClunk = {
   thud: 58,
   thudRing: 0.05,
-  thudLevel: 0.12,
+  thudLevel: 0.3,
   clonk: 240,
   clonkRing: 0.03,
-  clonkLevel: 0.05,
+  clonkLevel: 0.13,
   most: 1.7,
 }
 
