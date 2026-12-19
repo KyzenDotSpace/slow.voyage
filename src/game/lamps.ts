@@ -203,16 +203,13 @@ uniform float headLevel;
 uniform float tailLevel;
 uniform float haloScale;
 uniform vec2 blinkers;
-uniform vec4 lampHealth;
 varying vec3 haloColor;
 void main() {
   vec3 world = (modelMatrix * vec4(position, 1.0)).xyz;
   vec3 facing = normalize(mat3(modelMatrix) * aim);
   float toward = dot(facing, normalize(cameraPosition - world));
   bool blinker = lamp > 1.5;
-  float left = position.x < 0.0 ? 1.0 : 0.0;
-  float health = lamp < 0.5 ? mix(lampHealth.y, lampHealth.x, left) : mix(lampHealth.w, lampHealth.z, left);
-  float level = blinker ? (position.x < 0.0 ? blinkers.x : blinkers.y) : (lamp < 0.5 ? headLevel : tailLevel) * health;
+  float level = blinker ? (position.x < 0.0 ? blinkers.x : blinkers.y) : lamp < 0.5 ? headLevel : tailLevel;
   float shown = level * smoothstep(blinker ? -0.45 : -0.05, 0.55, toward);
   haloColor = blinker ? vec3(1.0, 0.42, 0.03) * shown * 3.2 : lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
   vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
@@ -263,7 +260,6 @@ export class Lamps {
     tailLevel: { value: 0 },
     haloScale: { value: 400 },
     blinkers: { value: new THREE.Vector2() },
-    lampHealth: { value: new THREE.Vector4(1, 1, 1, 1) },
   }
   private heads: Spot[] = []
 
@@ -356,12 +352,6 @@ export class Lamps {
     const ground = this.beamUniforms.floorHeight
     if (ground) ground.value = floor
     if (this.beams) this.beams.visible = beamsShown && headLevel * haze > 0.01
-  }
-
-  damage(heads: readonly [number, number], tails: readonly [number, number]) {
-    this.haloUniforms.lampHealth.value.set(heads[0], heads[1], tails[0], tails[1])
-    const level = this.beamUniforms.beamLevel
-    if (level) level.value *= (heads[0] + heads[1]) / 2
   }
 
   dispose() {
