@@ -111,7 +111,14 @@ export function wheelPlume(
     heat?: number
   },
   speed: number,
-  ground: { wet: boolean; snowy: boolean; wading: boolean; cover: number; tyres: number },
+  ground: {
+    wet: boolean
+    snowy: boolean
+    wading: boolean
+    cover: number
+    tyres: number
+    damp?: number
+  },
 ) {
   out.kind = null
   out.strength = 0
@@ -162,7 +169,8 @@ export function wheelPlume(
     if (spray <= 0) return out
     out.kind = 'spray'
     out.water = Math.min(1, wheel.puddle * 1.5)
-    out.strength = Math.min(1, spray) ** 0.8 * (0.65 + out.water * 0.5)
+    const sheen = Math.min(1, (ground.damp ?? 1) * 2)
+    out.strength = Math.min(1, spray) ** 0.8 * (0.65 * sheen + out.water * 0.5)
     out.strength += Math.max(0, spin) * 0.4
     return out
   }
@@ -179,7 +187,7 @@ export class RoadEffects {
   private carry = new Float32Array(16)
   private dropCarry = new Float32Array(16)
   private plume = stillPlume()
-  private ground = { wet: false, snowy: false, wading: false, cover: 0, tyres: 0 }
+  private ground = { wet: false, snowy: false, wading: false, cover: 0, tyres: 0, damp: 0 }
   private dust = new THREE.Color()
   private verge = new THREE.Color()
   private smoke = new THREE.Color('#d7dbdd')
@@ -192,7 +200,6 @@ export class RoadEffects {
   private emberRail = new THREE.Color(14, 6.5, 2)
   private emberRock = new THREE.Color(12, 4.5, 1.2)
   private tone = new THREE.Color()
-  private wet = false
   private snowy = false
   private grass = 0
   private hits = 0
@@ -212,10 +219,9 @@ export class RoadEffects {
     this.particles.setLevel(level)
   }
 
-  setScene(settings: Settings, wet: boolean) {
+  setScene(settings: Settings) {
     const winter = snowPack(settings) > 0.15
     const landscape = landscapeProfiles[settings.landscape]
-    this.wet = wet
     this.snowy = winter
     const tone = dirtTone(settings)
     this.grass = landscape.grass
@@ -248,7 +254,8 @@ export class RoadEffects {
     particles.light.carOrigin.value.set(p.x, p.y + effectsLayout.waist, worldZ(p.s))
     particles.light.carAxis.value.set(forwardX, 0, forwardZ)
     const ground = this.ground
-    ground.wet = this.wet
+    ground.wet = world.film.damp
+    ground.damp = world.film.wetness
     ground.snowy = this.snowy
     ground.wading = p.wading > 0
     ground.tyres = tyres

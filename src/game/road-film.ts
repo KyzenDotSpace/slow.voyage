@@ -8,6 +8,8 @@ function rainLevel(settings: Climate) {
   return snowPack(settings) >= 0.35 ? 2 : puddleLevel(settings.weather)
 }
 
+export const filmLayout = { damp: 0.1 }
+
 export class RoadFilm {
   wetness = 0
   level = 2
@@ -33,6 +35,9 @@ export class RoadFilm {
     const sun = settings.weather === 'clear' && settings.daylight === 'day' ? 1 : 0.45
     this.wetness = Math.max(0, this.wetness - (dt * evaporation * sun) / 150)
     this.level = this.wetness ? this.source + (1 - this.wetness) * 0.82 : 2
+  }
+  get damp() {
+    return this.wetness > filmLayout.damp
   }
   get residualGrip() {
     return 1 - this.loss * this.wetness

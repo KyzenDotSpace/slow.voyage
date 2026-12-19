@@ -137,23 +137,42 @@ describe('tyres and road', () => {
     expect(loudness(render({ speed: 20, grass: 0.14 })('tyresRight'))).toBeGreaterThan(0.005)
   })
 
-  it('ticks over road joints at a rate set by speed and their spacing', () => {
-    const onsets = (speed: number) => {
-      const signal = render({ speed, joint: 9, jointLevel: 0.5, wheelbase: 2.6 }, 4)('debris')
-      let count = 0
-      let quiet = 0
-      for (let i = 0; i < signal.length; i++) {
-        if (Math.abs(signal[i] as number) > 0.004) {
-          if (quiet > rate * 0.04) count++
-          quiet = 0
-        } else quiet++
-      }
-      return count
-    }
-    expect(onsets(9)).toBeGreaterThanOrEqual(6)
-    expect(onsets(9)).toBeLessThanOrEqual(9)
-    expect(onsets(27)).toBeGreaterThan(onsets(9) * 2)
-    expect(loudness(render({ speed: 20, joint: 0, jointLevel: 0.5 })('debris'))).toBeLessThan(1e-6)
+  it('strikes a road joint once for each counted crossing, front then rear', () => {
+    const base = { speed: 20, jointForce: 0.5, wheelbase: 2.6 }
+    const still = render({ ...base, joints: 3 }, 1)('debris')
+    expect(loudness(still)).toBeLessThan(1e-6)
+    const struck = render({ ...base, joints: 3 }, 1, { ...base, joints: 4 })('debris')
+    expect(loudness(struck, 0.5, 0.56)).toBeGreaterThan(0.004)
+    expect(loudness(struck, 0.6, 0.7)).toBeGreaterThan(0.002)
+    expect(loudness(struck, 0.9)).toBeLessThan(loudness(struck, 0.5, 0.56) * 0.1)
+  })
+
+  it('clunks firmer and lower at a bridge expansion joint, with a steel ring on steel', () => {
+    const hit = (clunk: number, deck = 0) =>
+      render({ speed: 20, jointForce: 0.5, jointClunk: clunk, joints: 3, deck }, 1, {
+        speed: 20,
+        jointForce: 0.5,
+        jointClunk: clunk,
+        joints: 4,
+        deck,
+      })('debris')
+    const plain = hit(0)
+    const stone = hit(1)
+    const steel = hit(2, 1)
+    expect(loudness(stone, 0.5, 0.6)).toBeGreaterThan(loudness(plain, 0.5, 0.6) * 1.2)
+    expect(band(stone, 60) / loudness(stone, 0.5)).toBeGreaterThan(
+      band(plain, 60) / loudness(plain, 0.5),
+    )
+    expect(band(steel, 640)).toBeGreaterThan(band(stone, 640) * 1.5)
+  })
+
+  it('rolls hollow and boomy over a steel deck', () => {
+    const roll = (deck: number) => render({ speed: 22, roll: 0.3, deck }, 1.5)('tyresLeft')
+    const road = roll(0)
+    const steel = roll(1)
+    expect(band(steel, 118)).toBeGreaterThan(band(road, 118) * 1.3)
+    expect(band(steel, 265)).toBeGreaterThan(band(road, 265) * 1.6)
+    expect(loudness(steel)).toBeLessThan(loudness(road) * 1.3)
   })
 
   it('thumps once for each counted bump', () => {

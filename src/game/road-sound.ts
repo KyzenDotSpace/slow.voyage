@@ -28,6 +28,8 @@ export const rolling = {
   coarse: 0.9,
 } as const
 
+export const deckTone = { body: 118, bodyQ: 5, hollow: 265, hollowQ: 7, level: 2.2, ring: 640 }
+
 export const screech = {
   partials: [
     [1, 1],
@@ -118,7 +120,10 @@ export class RoadVoice {
   rough = 0
   skid = 0
   scrub = 0
-  joint = 0
+  joints = 0
+  jointForce = 0
+  jointClunk = 0
+  deck = 0
   jointLevel = 0
   wheelbase = 2.6
   bumps = 0
@@ -153,6 +158,9 @@ export class RoadVoice {
   private tok: Ringer
   private thunk: Ringer
   private click: Ringer
+  private clank: Ringer
+  private deckBody: Biquad
+  private deckHollow: Biquad
   private thump: Ringer
   private thudBand: Biquad
   private scrapeBand: Biquad
@@ -177,7 +185,9 @@ export class RoadVoice {
   private debrisBlocker: Blocker
   private levels = new Float32Array(12)
   private nextPing = 0
-  private travelled = 0
+  private seenJoints = -1
+  private deckLevel = 0
+  private rearClunk = 0
   private rearDue = -1
   private rearForce = 0
   private seenBumps = -1
@@ -219,6 +229,9 @@ export class RoadVoice {
     this.tok = new Ringer(rate)
     this.thunk = new Ringer(rate)
     this.click = new Ringer(rate)
+    this.clank = new Ringer(rate)
+    this.deckBody = filter().bandpass(deckTone.body, deckTone.bodyQ)
+    this.deckHollow = filter().bandpass(deckTone.hollow, deckTone.hollowQ)
     this.thump = new Ringer(rate)
     this.thudBand = filter().lowpass(300, 0.8)
     this.scrapeBand = filter()
@@ -247,7 +260,6 @@ export class RoadVoice {
     const rate = this.rate
     const noise = this.noise
     const speed = Math.abs(this.speed)
-    const dt = count / rate
     this.low.lowpass(300 + speed * 22, 0.7)
     this.mid.bandpass(950 + speed * 5, 0.9)
     this.hum.bandpass(limit(speed * 27, 180, 1500), 5)
@@ -304,16 +316,19 @@ export class RoadVoice {
     let grit = this.grit
     const splash = limit(speed / 28, 0, 1) ** 1.5
 
-    if (this.joint > 0 && speed > 1.5) {
-      this.travelled += speed * dt
-      if (this.travelled >= this.joint) {
-        this.travelled %= this.joint
-        const force = this.jointLevel * limit(speed / 18, 0.3, 1)
-        this.strikeJoint(force)
+    if (this.seenJoints < 0) this.seenJoints = this.joints
+    if (this.joints !== this.seenJoints) {
+      this.seenJoints = this.joints
+      if (speed > 1.5) {
+        const force = this.jointForce * limit(speed / 18, 0.3, 1)
+        this.strikeJoint(force, this.jointClunk)
         this.rearDue = Math.round((this.wheelbase / speed) * rate)
         this.rearForce = force * 0.8
+        this.rearClunk = this.jointClunk
       }
     }
+    const deckTarget = this.deck
+    let deckLevel = this.deckLevel
     if (this.seenBumps < 0) this.seenBumps = this.bumps
     if (this.bumps !== this.seenBumps) {
       this.seenBumps = this.bumps
@@ -363,6 +378,7 @@ export class RoadVoice {
       l6 += (w6 - l6) * ease
       l7 += (w7 - l7) * ease
       l8 += (w8 - l8) * ease
+      deckLevel += (deckTarget - deckLevel) * ease
       let centre = 0
       let spread = 0
       if (active) {
@@ -382,7 +398,11 @@ export class RoadVoice {
           this.spray.run(white) * l2 * splash +
           (this.bed.run(white) * 1.4 + this.bedRumble.run(white) * 3.4) * l3 +
           (this.swish.run(white) * 0.8 + this.blades.run(white) * 0.2) * l4 +
-          this.scrubBand.run(white) * 1.6 * l5
+          this.scrubBand.run(white) * 1.6 * l5 +
+          (this.deckBody.run(white) * 4 + this.deckHollow.run(white) * 1.2) *
+            deckTone.level *
+            deckLevel *
+            l0
         spread = this.width.run(this.side.next()) * 0.55 * (l0 + l2 * 0.5 + l3 + l4 + l5)
       }
       const skid = this.lock.run(white)
@@ -412,9 +432,10 @@ export class RoadVoice {
         grainLevels[2] = g2 * fadeHigh
       }
       loose += pingOne.run() + pingTwo.run() + pingThree.run() + this.tok.run()
-      if (this.rearDue >= 0 && this.rearDue-- === 0) this.strikeJoint(this.rearForce)
+      if (this.rearDue >= 0 && this.rearDue-- === 0)
+        this.strikeJoint(this.rearForce, this.rearClunk)
       thud *= thudFade
-      let knocks = this.thunk.run() + this.click.run() + this.thump.run()
+      let knocks = this.thunk.run() + this.click.run() + this.clank.run() + this.thump.run()
       if (thud > 0.0005) knocks += this.thudBand.run(white * thud) * 0.5
       let grind = 0
       if (l6 > 0.0005) {
@@ -455,15 +476,19 @@ export class RoadVoice {
     target[6] = l6
     target[7] = l7
     target[8] = l8
+    this.deckLevel = deckLevel
     this.thud = thud
     this.chatter = chatter
     this.grit = grit
     this.treadPhase = treadPhase
     this.brakePhase = brakePhase
   }
-  private strikeJoint(force: number) {
-    this.thunk.strike(88 + 16 * this.noise.unit(), 0.022, force * 0.09)
-    this.click.strike(410 + 90 * this.noise.unit(), 0.006, force * 0.05)
-    this.thud = Math.max(this.thud, force * 0.25)
+  private strikeJoint(force: number, clunk: number) {
+    const firm = Math.min(1, clunk)
+    this.thunk.strike(88 - 30 * firm + 16 * this.noise.unit(), 0.022 + 0.03 * firm, force * 0.09)
+    this.click.strike(410 - 140 * firm + 90 * this.noise.unit(), 0.006 + 0.006 * firm, force * 0.05)
+    if (this.deck > 0.5 || clunk > 1)
+      this.clank.strike(deckTone.ring * (0.9 + 0.2 * this.noise.unit()), 0.06, force * 0.025)
+    this.thud = Math.max(this.thud, force * (0.25 + 0.35 * firm))
   }
 }

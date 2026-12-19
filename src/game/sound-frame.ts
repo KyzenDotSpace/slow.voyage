@@ -1,7 +1,9 @@
+import { type Crossing, crossingAt } from './crossings'
 import { engineVoiceIndex } from './engine-sound'
 import { fitCar } from './engines'
 import { landscapeProfiles } from './landscapes'
 import type { CarPhysics, Input } from './physics'
+import { asphaltLook } from './road-surface'
 import {
   brakeSquealLevel,
   freshTyreSignals,
@@ -43,9 +45,20 @@ export class SoundFrame {
   private touching = new Uint8Array(8)
   private settled = false
   private bumps = 0
+  private jointAt = Number.NaN
+  private deckKey = -1
+  private joints = 0
+  private jointForce = 0
+  private jointClunk = 0
   private rest = 0
   pops = 0
   popLevel = 0
+  private leftDeck: Crossing | null = null
+  private strikeJoint(force: number, clunk: number) {
+    this.joints = (this.joints + 1) % 65536
+    this.jointForce = force
+    this.jointClunk = clunk
+  }
   pop(strength: number) {
     if (strength <= 0) return
     this.pops = (this.pops + 1) % 65536
@@ -53,6 +66,7 @@ export class SoundFrame {
   }
   reset() {
     this.settled = false
+    this.jointAt = Number.NaN
   }
   update(car: CarPhysics, input: Input, settings: Settings, ambience: Ambience, dt: number) {
     const v = this.values
@@ -106,7 +120,7 @@ export class SoundFrame {
 
     tyreSignals(wheels, tyres)
     const winter = settings.season === 'winter'
-    const film = winter ? 0 : wetLevel(settings.weather, tyres.puddle)
+    const film = wetLevel(car.world.film.wetness, tyres.puddle, settings.weather)
     const dry = 1 - 0.8 * film
     const tarmac = tyres.tarmac
     v[at.roll] = roadLevel(speed, false) * tarmac * mixLevels.road
@@ -137,8 +151,33 @@ export class SoundFrame {
     v[at.rough] = squealRoughness(Math.max(tyres.left, tyres.right), tyres.spin, scorched)
     v[at.skid] = skidLevel(tyres.locked, speed) * dry * mixLevels.skid
     v[at.scrub] = scrubLevel(car.slip, speed, tarmac < 0.5) * mixLevels.scrub
-    v[at.joint] = tarmac > 0.5 ? roadJoints.spacing : 0
-    v[at.jointLevel] = roadJoints.level[settings.roadWear] * mixLevels.joints
+    const wear = roadJoints.level[settings.roadWear] * mixLevels.joints
+    const along = car.s + Math.cos(car.yaw) * fitted.metrics.wheelbase * 0.5
+    const site = crossingAt(car.world, along, 0)
+    const deck = site?.kind === 'bridge' ? site : null
+    const key = deck ? deck.key : -1
+    if (
+      Number.isFinite(this.jointAt) &&
+      Math.abs(along - this.jointAt) < roadJoints.reach &&
+      speed > 1.5
+    ) {
+      const section = asphaltLook.sectionLength
+      if (key !== this.deckKey)
+        this.strikeJoint(
+          wear * roadJoints.clunk,
+          (deck ?? this.leftDeck)?.style === 'steel' ? 2 : 1,
+        )
+      else if (tarmac > 0.5 && Math.floor(along / section) !== Math.floor(this.jointAt / section))
+        this.strikeJoint(wear, 0)
+    }
+    if (deck) this.leftDeck = deck
+    this.jointAt = along
+    this.deckKey = key
+    v[at.joints] = this.joints
+    v[at.jointForce] = this.jointForce
+    v[at.jointClunk] = this.jointClunk
+    v[at.deck] = deck?.style === 'steel' ? 1 : 0
+    v[at.jointLevel] = wear
     v[at.wheelbase] = fitted.metrics.wheelbase
     v[at.scrape] = scrapeLevel(car.scrapeMaterial, car.scrape) * mixLevels.scrape
     v[at.grind] = scrapeGrind[car.scrapeMaterial]

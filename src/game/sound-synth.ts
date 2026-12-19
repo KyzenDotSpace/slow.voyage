@@ -31,7 +31,10 @@ export const soundParams = [
   'rough',
   'skid',
   'scrub',
-  'joint',
+  'joints',
+  'jointForce',
+  'jointClunk',
+  'deck',
   'jointLevel',
   'wheelbase',
   'bumps',
@@ -175,7 +178,10 @@ export class SoundSynth {
     road.rough = p[at.rough] as number
     road.skid = p[at.skid] as number
     road.scrub = p[at.scrub] as number
-    road.joint = p[at.joint] as number
+    road.joints = p[at.joints] as number
+    road.jointForce = p[at.jointForce] as number
+    road.jointClunk = p[at.jointClunk] as number
+    road.deck = p[at.deck] as number
     road.jointLevel = p[at.jointLevel] as number
     road.wheelbase = p[at.wheelbase] as number
     road.bumps = p[at.bumps] as number

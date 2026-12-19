@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { filmLayout } from './road-film'
 
 export const wakeLayout = {
   wheels: 2,
@@ -69,11 +70,14 @@ function plumeGeometry() {
   return geometry
 }
 
-export function wakeStrength(speed: number, wet: boolean, onRoad: boolean, puddle: number) {
-  if (!wet || !onRoad) return 0
+export function wakeStrength(speed: number, wetness: number, onRoad: boolean, puddle: number) {
+  if (wetness <= filmLayout.damp || !onRoad) return 0
   const pace =
     (Math.abs(speed) - wakeLayout.startSpeed) / (wakeLayout.fullSpeed - wakeLayout.startSpeed)
-  return Math.max(0, Math.min(1, pace)) ** 0.7 * (0.6 + 0.4 * Math.min(1, puddle * 1.5))
+  return (
+    Math.max(0, Math.min(1, pace)) ** 0.7 *
+    (0.6 * Math.min(1, wetness * 2) + 0.4 * Math.min(1, puddle * 1.5))
+  )
 }
 
 export function wakeDensity(speed: number) {
