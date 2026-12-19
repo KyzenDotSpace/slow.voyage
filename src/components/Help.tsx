@@ -31,6 +31,7 @@ export function Help({ onClose }: { onClose: () => void }) {
             ['/', 'Hazard lights'],
             ['L', 'Headlights: automatic, off, dipped or main beam'],
             ['K', 'Flash main beam'],
+            ['I', 'Restart the engine after a stall'],
             ['Q / E', 'Previous / next scenery, or shift down / up with the manual gearbox'],
             ['Z', 'Neutral: rev the engine freely, press again to engage a gear'],
             ['V / Shift V', 'Random vehicle / previous vehicle'],
