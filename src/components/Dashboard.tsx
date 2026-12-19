@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Landscape } from '../game/landscapes'
+import { type LifetimeStore, odometerFigure, unitLength } from '../game/odometer'
 import { placeAt } from '../game/places'
 import { type Needle, stepNeedle, tachAngle, tachScale } from '../game/tachometer'
 import type { Settings } from '../game/world'
 import { type TelemetryStore, useTelemetry } from '../telemetry'
 
 const speedScale = (units: Settings['units']) => (units === 'km' ? 3.6 : 2.23694)
-const distanceScale = (units: Settings['units']) => (units === 'km' ? 1000 : 1609.344)
 
 const gauge = { size: 200, center: 100, rim: 92, sweep: 89 }
 const onGauge = (angle: number, radius: number) => {
@@ -187,9 +187,9 @@ export function PlaceCard({
   landscape: Landscape
 }) {
   const travelled = useTelemetry(store, (state) =>
-    Math.floor(state.distance / (distanceScale(units) / 10)),
+    Math.floor(state.distance / (unitLength(units) / 10)),
   )
-  const place = placeAt(seed, landscape, (travelled * distanceScale(units)) / 10)
+  const place = placeAt(seed, landscape, (travelled * unitLength(units)) / 10)
   const sign = `${place.region}/${place.name}`
   const [shown, setShown] = useState(true)
   useEffect(() => {
@@ -209,32 +209,37 @@ export function PlaceCard({
   )
 }
 
-export function Trip({
+function useLifetime(store: LifetimeStore, units: Settings['units']) {
+  const read = () => odometerFigure(store.meters, units)
+  return useSyncExternalStore(store.subscribe, read, read)
+}
+
+export function TotalDistance({
   store,
   units,
-  lifetime,
 }: {
-  store: TelemetryStore
+  store: LifetimeStore
   units: Settings['units']
-  lifetime: number
 }) {
-  const tenths = useTelemetry(store, (state) =>
-    Math.round((state.distance / distanceScale(units)) * 10),
-  )
+  const figure = useLifetime(store, units)
   const unit = units === 'km' ? 'km' : 'mi'
+  return (
+    <p className="odometer">
+      <span className="visually-hidden">Total distance </span>
+      {figure}
+      <small> {unit}</small>
+    </p>
+  )
+}
+
+export function Trip({ store, units }: { store: LifetimeStore; units: Settings['units'] }) {
+  const figure = useLifetime(store, units)
   return (
     <div className="trip">
       <span>
         <b>
-          {(tenths / 10).toFixed(1)}
-          <small> {unit}</small>
-        </b>
-        This drive
-      </span>
-      <span>
-        <b>
-          {Math.round(lifetime / distanceScale(units)).toLocaleString()}
-          <small> {unit}</small>
+          {figure}
+          <small> {units === 'km' ? 'km' : 'mi'}</small>
         </b>
         All time
       </span>
