@@ -132,6 +132,47 @@ describe('autodrive in awkward spots', () => {
   )
 })
 
+describe('autodrive meeting oncoming traffic', () => {
+  test.each([
+    ['bus', 'narrow', true],
+    ['bus', 'narrow', false],
+    ['hatchback', 'normal', true],
+  ] as const)(
+    'a %s on a %s road holds toward the kerb only when the meeting is tight, right hand drive %p',
+    async (vehicle, roadWidth, rightHandDrive) => {
+      const run = await prepare(
+        { rightHandDrive, seed: 5, roadWidth, vehicle },
+        { start: 400, speed: 15, make: Flat, quiet: true },
+      )
+      clearRoad(run)
+      const lane = Math.abs(run.car.lane)
+      const half = run.footprint.halfWidth
+      const oncoming = place(run, 160, -1, 15)
+      const side = Math.sign(run.car.lane) || 1
+      let passing = Number.NaN
+      let clearance = Number.POSITIVE_INFINITY
+      const log = drive(run, 12, undefined, () => {
+        if (!run.traffic.cars.includes(oncoming)) return
+        if (Math.abs(oncoming.s - run.car.s) > 3) return
+        const own = ownOffset(run)
+        passing = Number.isNaN(passing) ? own : Math.max(passing, own)
+        clearance = Math.min(clearance, own - half - side * oncoming.offset - oncoming.halfWidth)
+      })
+      const settled = ownOffset(run)
+      expect(log.contacts).toBe(0)
+      expect(run.car.hits).toBe(0)
+      expect(oncoming.s).toBeLessThan(run.car.s)
+      expect(Number.isNaN(passing)).toBe(false)
+      if (vehicle === 'bus') {
+        expect(passing).toBeGreaterThan(lane + 0.08)
+        expect(passing + half).toBeLessThan(run.world.roadway.halfWidth)
+        expect(clearance).toBeGreaterThan(0.6)
+        expect(Math.abs(settled - lane)).toBeLessThan(0.15)
+      } else expect(passing).toBeLessThanOrEqual(lane)
+    },
+  )
+})
+
 describe('autodrive among slow traffic', () => {
   test.each([23, 138])(
     'passes the first of a line of slow cars and slots in without running into the next one, scene %i',
