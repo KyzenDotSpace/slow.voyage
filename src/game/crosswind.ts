@@ -6,7 +6,7 @@ import { clamp, random, type Settings, shoreHeight, type Vehicle, type World } f
 export const crosswind = {
   air: 1.225,
   side: 1.1,
-  cornering: 9,
+  cornering: 4,
   slipMost: 0.008,
   fill: 0.82,
   profile: {
@@ -22,7 +22,7 @@ export const crosswind = {
     Settings['weather'],
     number
   >,
-  gust: { rise: 0.7, hold: 0.5, fall: 1.8, least: 3.5, most: 9, size: 0.75 },
+  gust: { rise: 0.7, hold: 0.5, fall: 1.8, least: 3.5, most: 9, size: 1 },
   sway: { period: 40, swing: 0.5 },
   exposure: { base: 0.3, forest: 0.8, cut: 0.7, dropFrom: 3, dropTo: 18, near: 14, far: 32 },
   survey: { every: 0.25, moved: 8 },

@@ -138,9 +138,11 @@ describe('driving straight with no steering input', () => {
   })
 
   test('a storm on a broken alpine straight leaves the supercar in its lane', () => {
-    const { farthest, car } = wander(
-      { vehicle: 'supercar', landscape: 'alpine', weather: 'storm', roadWear: 'broken' },
-      1.2,
+    const { farthest, car } = stilled(true, () =>
+      wander(
+        { vehicle: 'supercar', landscape: 'alpine', weather: 'storm', roadWear: 'broken' },
+        1.2,
+      ),
     )
     expect(farthest).toBeLessThan(1)
     expect(car.hits).toBe(0)
