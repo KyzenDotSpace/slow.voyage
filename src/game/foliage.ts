@@ -88,6 +88,7 @@ export const boleLayout = {
 
 export function crownBase(alpha: ArrayLike<number>, width: number, height: number) {
   let trunk = false
+  let branches = -1
   for (let row = height - 1; row >= 0; row--) {
     let left = width
     let right = -1
@@ -98,15 +99,35 @@ export function crownBase(alpha: ArrayLike<number>, width: number, height: numbe
       }
     const span = (right - left + 1) / width
     if (right < 0) continue
-    if (span <= boleLayout.narrow) trunk = true
-    else if (span >= boleLayout.wide) return trunk ? (height - 1 - row) / height : 0
+    if (span <= boleLayout.narrow) {
+      if (branches < 0) trunk = true
+      continue
+    }
+    if (trunk && branches < 0) branches = row
+    if (span >= boleLayout.wide) return trunk ? (height - 1 - branches) / height : 0
   }
   return 0
 }
 
+function boleSteps(base: number) {
+  const rows = boleLayout.segments
+  const baseStep = Math.min(Math.max(Math.round(base * rows), 1), rows - 1)
+  const rootStep = Math.min(Math.round(base * boleLayout.root * rows), baseStep - 1)
+  return { baseStep, rootStep, root: rootStep > 0 ? base * boleLayout.root : 0 }
+}
+
+export function boleVertex(y: number, base: number) {
+  if (base <= 0) return y
+  const step = Math.round(y * boleLayout.segments)
+  const { baseStep, rootStep, root } = boleSteps(base)
+  if (step === baseStep) return base
+  if (step === rootStep && root > 0) return root
+  return y
+}
+
 export function boleHeight(y: number, base: number, lift: number) {
   if (base <= 0 || lift <= 0) return y
-  const root = base * boleLayout.root
+  const { root } = boleSteps(base)
   if (y <= root) return y
   if (y >= base) return y + lift
   return root + ((y - root) * (base + lift - root)) / (base - root)
@@ -569,6 +590,17 @@ float boleKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
 float boleBase = boleKind < 0.5 ? groveBoles.x : boleKind < 1.5 ? groveBoles.y : boleKind < 3.5 ? 0.0 : boleKind < 4.5 ? groveBoles.z : groveBoles.w;
 if (boleBase > 0.0 && groveLift > 0.0) {
   float boleRoot = boleBase * ${boleLayout.root.toFixed(2)};
+  if (dot(cluster, cluster) < 0.5) {
+    float boleStep = floor(position.y * ${boleLayout.segments.toFixed(1)} + 0.5);
+    float baseStep = clamp(floor(boleBase * ${boleLayout.segments.toFixed(1)} + 0.5), 1.0, ${(boleLayout.segments - 1).toFixed(1)});
+    float rootStep = min(floor(boleRoot * ${boleLayout.segments.toFixed(1)} + 0.5), baseStep - 1.0);
+    if (rootStep < 1.0) boleRoot = 0.0;
+    float boleSnap = boleStep == baseStep ? boleBase : boleStep == rootStep && boleRoot > 0.0 ? boleRoot : transformed.y;
+#ifdef USE_MAP
+    vMapUv.y += (boleSnap - transformed.y) / ${atlasRows.toFixed(1)};
+#endif
+    transformed.y = boleSnap;
+  }
   if (dot(cluster, cluster) > 0.5 || transformed.y >= boleBase) transformed.y += groveLift;
   else if (transformed.y > boleRoot) transformed.y = boleRoot + (transformed.y - boleRoot) * (boleBase + groveLift - boleRoot) / (boleBase - boleRoot);
 }
