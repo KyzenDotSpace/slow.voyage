@@ -171,7 +171,7 @@ interface TileBuild {
   spent: number
 }
 
-interface Soft {
+export interface Soft {
   kind: 'post' | 'bush'
   x: number
   s: number
@@ -179,6 +179,13 @@ interface Soft {
   radius: number
   down: boolean
   flatten(dirX: number, dirS: number): void
+}
+
+export const undergrowth = { post: 4, bush: 40 }
+
+export function brushKept(soft: Pick<Soft, 'kind' | 'radius'>, carMass: number) {
+  const mass = soft.kind === 'post' ? undergrowth.post : undergrowth.bush * soft.radius ** 2
+  return carMass / (carMass + mass)
 }
 
 function bush(
@@ -544,7 +551,7 @@ export class Terrain {
     return this.addMesh(group, merged, material)
   }
   brush(car: Driver) {
-    const struck: Soft['kind'][] = []
+    const struck: Soft[] = []
     if (Math.abs(car.speed) < 1) return struck
     const tile = Math.floor(car.s / groundLayout.tileLength)
     const facing = Math.sign(car.speed) || 1
@@ -563,7 +570,7 @@ export class Terrain {
           continue
         soft.down = true
         soft.flatten(dirX, dirS)
-        struck.push(soft.kind)
+        struck.push(soft)
       }
     return struck
   }
