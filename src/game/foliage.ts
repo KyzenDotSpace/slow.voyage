@@ -43,7 +43,7 @@ export const leafGrade = {
   tone: [1.25, 1.2, 1.3] as const,
   turned: [0.92, 1, 1.7] as const,
   bark: [0.32, 0.33, 0.35] as const,
-  root: 0.5,
+  root: 0.4,
 }
 export const crownForms = {
   broad: [0.6, 0.24, 0.48],
@@ -61,6 +61,7 @@ export const crownLight = {
 }
 export const crownClearance = { hidden: 2.6, shown: 3 }
 export const leafTint = { soft: 0.2, bark: 1.15 }
+export const barkMoss = { fade: 0.85, root: 0.2, tone: [0.7, 0.85, 0.6] as const }
 export const crownLayers = { depth: 0.55, rim: 0.5, ragged: 0.45, lean: 0.3 }
 export const edgeOn = { hidden: 0.1, shown: 0.32 }
 function vector(values: readonly number[]) {
@@ -583,11 +584,12 @@ export class Foliage {
     shader.uniforms.groveBoles = this.boles
     shader.uniforms.groveLift = this.lift
     shader.vertexShader =
-      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\n${shader.vertexShader}`.replace(
+      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\nvarying float foliageBole;\n${shader.vertexShader}`.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 float boleKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
 float boleBase = boleKind < 0.5 ? groveBoles.x : boleKind < 1.5 ? groveBoles.y : boleKind < 3.5 ? 0.0 : boleKind < 4.5 ? groveBoles.z : groveBoles.w;
+foliageBole = dot(cluster, cluster) < 0.5 ? boleBase : 0.0;
 if (boleBase > 0.0 && groveLift > 0.0) {
   float boleRoot = boleBase * ${boleLayout.root.toFixed(2)};
   if (dot(cluster, cluster) < 0.5) {
@@ -678,7 +680,7 @@ foliageClear = length(foliageRoot.xz) - foliageSpread;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform float leafNormals;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;',
+        '#include <common>\nuniform float leafNormals;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
@@ -697,10 +699,14 @@ nonPerturbedNormal = normal;`,
         `#include <color_fragment>
 #ifdef USE_MAP
 float foliageLeaf = smoothstep(0.0, ${leafTint.soft.toFixed(2)}, (sampledDiffuseColor.g - max(sampledDiffuseColor.r * 0.98, sampledDiffuseColor.b * 1.15)) / max(sampledDiffuseColor.g, 0.001));
-float foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf);
+float foliageLeafLike = foliageLeaf;
+float foliageMoss = foliageBole > 0.0 ? 1.0 - smoothstep(foliageBole * ${barkMoss.fade.toFixed(2)}, foliageBole, fract(vMapUv.y * 3.0)) : 0.0;
+foliageLeaf *= 1.0 - foliageMoss;
+float foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf) * (1.0 - foliageMoss);
 float foliageSnow = smoothstep(0.08, 0.2, min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b))) * (1.0 - smoothstep(1.0, 1.25, sampledDiffuseColor.r / max(sampledDiffuseColor.b, 0.001)));
 vec3 foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bark.toFixed(2)} * mix(${vector(leafGrade.bark)}, vec3(0.8), foliageSnow);
-foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, 0.14, fract(vMapUv.y * 3.0)));
+foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, ${barkMoss.root.toFixed(2)}, fract(vMapUv.y * 3.0)));
+foliageBark *= mix(vec3(1.0), ${vector(barkMoss.tone)}, foliageMoss * foliageLeafLike);
 float foliageLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
 vec3 foliageGraded = diffuseColor.rgb * pow(foliageLevel / ${leafGrade.level.toFixed(2)} + 0.02, -${leafGrade.flatten.toFixed(2)});
 foliageGraded = mix(vec3(dot(foliageGraded, vec3(0.3, 0.59, 0.11))), foliageGraded, ${leafGrade.keep.toFixed(2)});
