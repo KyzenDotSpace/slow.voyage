@@ -31,17 +31,6 @@ export const landmarkLayout = {
   remembered: 256,
 } as const
 
-export const landmarkNames: Record<LandmarkKind, string> = {
-  lighthouse: 'the lighthouse',
-  turbine: 'a wind turbine',
-  mast: 'the radio mast',
-  cabin: 'a quiet cabin',
-  barn: 'the red barn',
-  tower: 'the water tower',
-  lookout: 'the fire lookout',
-  cairn: 'a stone cairn',
-}
-
 export const landmarkFootprints: Record<LandmarkKind, number> = {
   lighthouse: 2.6,
   turbine: 1.1,
