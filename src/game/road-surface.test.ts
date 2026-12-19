@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { fieldNoisePixels } from './field-noise'
 import { roadLayout, roadways } from './road'
 import { roadConditionLayout } from './road-condition'
 import {
   asphaltLook,
+  crackPatch,
   creepLook,
   markingLook,
   markingWear,
@@ -187,4 +189,94 @@ test('lit tail lamps streak across wet tarmac and puddles but leave a dry road a
   expect(lit?.r).toBeGreaterThan(1)
   expect(off?.r).toBe(0)
   expect(road.uniforms.roadLamps.value[0]?.z).toBeCloseTo(-6)
+})
+
+function crackSurvey(wear: 'fresh' | 'worn' | 'broken', seed: number) {
+  const pixels = fieldNoisePixels(seed)
+  const roadway = roadways.normal
+  let paths = 0
+  let pathArea = 0
+  let middle = 0
+  let middleArea = 0
+  let cracked = 0
+  let area = 0
+  const runs: number[] = []
+  const gaps: number[] = []
+  let run = 0
+  let gap = 0
+  for (let along = 0; along < 2400; along += 0.25) {
+    const z = -along
+    for (let x = -roadway.halfWidth; x <= roadway.halfWidth; x += 0.25) {
+      const { zone, place } = crackPatch(pixels, x, z, x, roadway, wear)
+      area++
+      cracked += zone
+      if (place > 0.8) {
+        paths += zone
+        pathArea++
+      } else if (place < 0.2) {
+        middle += zone
+        middleArea++
+      }
+    }
+    const track = crackPatch(
+      pixels,
+      roadway.lane + asphaltLook.trackOffset,
+      z,
+      roadway.lane + asphaltLook.trackOffset,
+      roadway,
+      wear,
+    ).zone
+    if (track > 0.5) {
+      run += 0.25
+      if (gap) gaps.push(gap)
+      gap = 0
+    } else {
+      gap += 0.25
+      if (run) runs.push(run)
+      run = 0
+    }
+  }
+  const middleOf = (values: number[]) =>
+    [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0
+  return {
+    share: cracked / area,
+    paths: paths / pathArea,
+    middle: middle / middleArea,
+    run: middleOf(runs),
+    gap: middleOf(gaps),
+    patches: runs.length,
+  }
+}
+
+test('alligator cracking comes in short patches in the wheel paths and at the edges, more as the road ages', () => {
+  for (const seed of [42, 7]) {
+    expect(crackSurvey('fresh', seed).share).toBe(0)
+    const worn = crackSurvey('worn', seed)
+    const broken = crackSurvey('broken', seed)
+    expect(worn.share).toBeGreaterThan(0.02)
+    expect(worn.share).toBeLessThan(0.12)
+    expect(worn.middle).toBeLessThan(0.01)
+    expect(worn.paths).toBeGreaterThan(worn.share * 1.5)
+    expect(broken.share).toBeGreaterThan(worn.share * 1.5)
+    expect(broken.share).toBeLessThan(0.3)
+    expect(worn.patches).toBeGreaterThan(10)
+    expect(worn.run).toBeGreaterThan(0.5)
+    expect(worn.run).toBeLessThan(15)
+    expect(worn.gap).toBeGreaterThan(worn.run * 2)
+  }
+})
+
+test('cracks form an irregular two scale net with no sealed honeycomb', () => {
+  const road = surface(false)
+  const source = compiled(road.material).fragmentShader
+  expect(source).toContain('float roadCoarse = roadCells(')
+  expect(source).toContain('float roadFine = roadCells(')
+  expect(source).toContain('mix(9.0, roadFine, roadCrackCore)')
+  expect(source).toContain('vec2 roadCrackWarp')
+  expect(source).not.toContain('roadBlockEdge')
+  expect(source).toContain('float roadCrackSeal = roadLine(roadHairAt')
+  const { coarse, fine } = asphaltLook.cracking
+  expect(coarse[0]).toBeGreaterThan(fine[0] * 2)
+  expect(coarse[1]).toBeGreaterThan(coarse[0])
+  road.dispose()
 })

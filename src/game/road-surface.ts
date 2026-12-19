@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { fieldGrain, fieldVariation } from './field-noise'
 import { meadowNoise } from './ground'
 import { headBeam } from './lamps'
 import { originSteps } from './origin'
@@ -18,7 +19,20 @@ export const asphaltLook = {
   oilWidth: 0.36,
   oil: 0.2,
   crumble: 0.34,
-  crackCell: 0.3,
+  cracking: {
+    coarse: [0.62, 0.95] as [number, number],
+    fine: [0.21, 0.28] as [number, number],
+    warp: 0.34,
+    width: 0.014,
+    lump: [0.55, 0.11] as [number, number],
+    from: { worn: 0.8, broken: 0.7 },
+    placeWeight: 0.45,
+    ageWeight: 0.5,
+    edgeIn: 0.5,
+    edgeBand: 0.42,
+    darken: 0.55,
+    hairline: { offset: 0.3, run: 0.045, from: 0.66 },
+  },
   roughness: { top: 0.82, binder: 1 },
   cavity: 0.12,
   joint: { tiltLeast: 3, tiltMost: 8, jitter: 0.3, overband: 0.06, blend: 0.4 },
@@ -76,6 +90,37 @@ export const roadWearLook: Record<RoadWear, [dirt: number, damage: number, repai
   fresh: [0.25, 0, 0],
   worn: [1, 0, 1],
   broken: [1, 1, 1],
+}
+
+function easeBetween(from: number, to: number, value: number) {
+  const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
+  return amount * amount * (3 - 2 * amount)
+}
+
+export function crackPatch(
+  pixels: Uint8Array,
+  x: number,
+  z: number,
+  offset: number,
+  roadway: Roadway,
+  wear: RoadWear,
+) {
+  const { cracking, trackOffset, trackWidth } = asphaltLook
+  const [, damage, aged] = roadWearLook[wear]
+  const across = Math.abs(offset)
+  const inner = (across - roadway.lane + trackOffset) / trackWidth
+  const outer = (across - roadway.lane - trackOffset) / trackWidth
+  const tracks = Math.exp(-inner * inner) + Math.exp(-outer * outer)
+  const band = (across - roadway.halfWidth + cracking.edgeIn) / cracking.edgeBand
+  const place = Math.max(easeBetween(0.05, 0.6, tracks), Math.exp(-band * band))
+  const age = fieldVariation(pixels, x * 2.3 + 71, z * 2.3 + 13)
+  const [wide, long] = cracking.lump
+  const lump =
+    fieldGrain(pixels, x * wide + 17, z * long + 3) * 0.65 +
+    fieldGrain(pixels, x * wide * 2.4 + 41, z * long * 2.4 + 29) * 0.35
+  const score = lump + (place - 0.6) * cracking.placeWeight + (age - 0.5) * cracking.ageWeight
+  const from = cracking.from.worn + (cracking.from.broken - cracking.from.worn) * damage
+  return { zone: easeBetween(from, from + 0.1, score) * aged, place }
 }
 
 function roadConditionTexture(data: Uint8Array) {
@@ -287,7 +332,7 @@ export class RoadSurface {
       roughness: 0.98,
     })
     const orm = { value: photo?.orm ?? null }
-    const { roughness, joint, patch } = asphaltLook
+    const { roughness, joint, patch, cracking } = asphaltLook
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms, {
         fieldNoiseMap: noise,
@@ -437,31 +482,40 @@ float roadRepair = smoothstep(0.4, 0.5, roadState.a) * roadWear.z;
 float roadSeam = (1.0 - smoothstep(0.0, 0.07, abs(roadState.a - 0.45))) * roadWear.z;
 diffuseColor.rgb *= mix(1.0, 0.76 + roadPatchy * 0.12, roadRepair);
 diffuseColor.rgb *= 1.0 - roadSeam * 0.42;
-float roadCrackFrom = mix(0.63, 0.5, roadWear.y);
-float roadCrackZone = smoothstep(roadCrackFrom, roadCrackFrom + 0.12, fieldVariationAt(roadPosition * 2.3 + vec2(71.0, 13.0), vec2(0.0, 2.3))) * roadWear.z * (1.0 - roadRepair) * (1.0 - roadPatch);
+float roadCrackEdgeBand = (roadAcross - roadSpan.x * 0.5 + ${cracking.edgeIn.toFixed(2)}) / ${cracking.edgeBand.toFixed(2)};
+float roadCrackPlace = max(smoothstep(0.05, 0.6, roadTracks), exp(-roadCrackEdgeBand * roadCrackEdgeBand));
+float roadCrackAge = fieldVariationAt(roadPosition * 2.3 + vec2(71.0, 13.0), vec2(0.0, 2.3));
+float roadCrackLump = fieldGrainAt(roadPosition * vec2(${cracking.lump[0].toFixed(2)}, ${cracking.lump[1].toFixed(2)}) + vec2(17.0, 3.0), vec2(0.0, ${cracking.lump[1].toFixed(2)})) * 0.65 + fieldGrainAt(roadPosition * vec2(${(cracking.lump[0] * 2.4).toFixed(2)}, ${(cracking.lump[1] * 2.4).toFixed(3)}) + vec2(41.0, 29.0), vec2(0.0, ${(cracking.lump[1] * 2.4).toFixed(3)})) * 0.35;
+float roadCrackScore = roadCrackLump + (roadCrackPlace - 0.6) * ${cracking.placeWeight.toFixed(2)} + (roadCrackAge - 0.5) * ${cracking.ageWeight.toFixed(2)};
+float roadCrackFrom = mix(${cracking.from.worn.toFixed(2)}, ${cracking.from.broken.toFixed(2)}, roadWear.y);
+float roadCrackZone = smoothstep(roadCrackFrom, roadCrackFrom + 0.1, roadCrackScore) * roadWear.z * (1.0 - roadRepair) * (1.0 - roadPatch);
+float roadCrackCore = smoothstep(roadCrackFrom + 0.06, roadCrackFrom + 0.2, roadCrackScore);
 float roadCrackSealed = smoothstep(0.5, 0.62, roadPatchy) * (1.0 - roadWear.y * 0.6);
-float roadCrack = 0.0;
-float roadCrackSeal = 0.0;
+float roadCrackBreak = smoothstep(0.38, 0.55, fieldVariationAt(roadPosition * 5.0 + vec2(47.0, 83.0), vec2(0.0, 5.0)));
+float roadHairSide = sign(roadFrame.x);
+float roadHairWobble = (fieldGrainAt(vec2(roadAlong * 0.35, 7.0 + roadHairSide * 19.0), vec2(-0.35, 0.0)) - 0.5) * 0.2 + (fieldGrainAt(vec2(roadAlong * 1.7, 3.0 + roadHairSide * 5.0), vec2(-1.7, 0.0)) - 0.5) * 0.05;
+float roadHairRun = smoothstep(${cracking.hairline.from.toFixed(2)}, ${(cracking.hairline.from + 0.06).toFixed(2)}, fieldGrainAt(vec2(roadAlong * ${cracking.hairline.run.toFixed(3)}, 51.0 + roadHairSide * 11.0), vec2(-${cracking.hairline.run.toFixed(3)}, 0.0)) + (roadCrackAge - 0.5) * 0.3) * roadWear.z * (1.0 - roadPatch) * (1.0 - roadRepair);
+float roadHairAt = roadAcross - roadSpan.y - ${(asphaltLook.trackOffset + cracking.hairline.offset).toFixed(2)} - roadHairWobble;
+float roadCrack = roadLine(roadHairAt, ${(cracking.width * 0.8).toFixed(4)}) * roadHairRun * (1.0 - roadCrackSealed) * (0.45 + 0.55 * roadCrackBreak);
+float roadCrackSeal = roadLine(roadHairAt, 0.03) * roadHairRun * roadCrackSealed;
 ${
   software
-    ? `float roadCrackField = fieldVariationAt(roadFrame * vec2(30.0, 9.0) + vec2(3.0, 19.0), vec2(0.0, -9.0));
-float roadCrackWidth = max(0.0035, fwidth(roadCrackField) * 1.2);
-roadCrack = (1.0 - smoothstep(roadCrackWidth * 0.4, roadCrackWidth, abs(roadCrackField - 0.5))) * roadCrackZone * min(1.0, 0.0035 / roadCrackWidth * 2.0) * smoothstep(0.46, 0.56, fieldVariationAt(roadPosition * 9.0 + vec2(47.0, 83.0), vec2(0.0, 9.0)));
-float roadSealWidth = max(0.012, fwidth(roadCrackField) * 1.2);
-roadCrackSeal = (1.0 - smoothstep(roadSealWidth * 0.5, roadSealWidth, abs(roadCrackField - 0.5))) * roadCrackZone * roadCrackSealed * min(1.0, 0.012 / roadSealWidth * 1.6);
-roadCrack *= 1.0 - roadCrackSealed;`
+    ? `if (roadCrackZone > 0.0) {
+  float roadCrackField = fieldVariationAt(roadFrame * vec2(30.0, 9.0) + vec2(3.0, 19.0), vec2(0.0, -9.0));
+  float roadCrackWidth = max(0.0035, fwidth(roadCrackField) * 1.2);
+  roadCrack = max(roadCrack, (1.0 - smoothstep(roadCrackWidth * 0.4, roadCrackWidth, abs(roadCrackField - 0.5))) * roadCrackZone * min(1.0, 0.0035 / roadCrackWidth * 2.0) * roadCrackBreak);
+}`
     : `if (roadCrackZone > 0.0) {
-  vec2 roadBlock = roadFrame * vec2(${(1 / asphaltLook.crackCell).toFixed(2)}, ${(1 / asphaltLook.crackCell / 1.7).toFixed(2)}) + (vec2(roadVariation, roadSurfaceNoise) - 0.5) * 0.5;
-  float roadBlockEdge = roadCells(fieldTurn * roadBlock + 512.0 * originCarry(fieldTurn * vec2(0.0, -${(1 / asphaltLook.crackCell / 1.7).toFixed(2)}) / 512.0));
-  float roadBlockWidth = max(0.03, fwidth(roadBlockEdge) * 1.2);
-  roadCrack = (1.0 - smoothstep(roadBlockWidth * 0.4, roadBlockWidth, roadBlockEdge)) * min(1.0, 0.03 / roadBlockWidth * 1.6)
-    * roadCrackZone * (0.35 + roadTracks * 0.65) * smoothstep(0.4, 0.56, fieldVariationAt(roadPosition * 5.0 + vec2(47.0, 83.0), vec2(0.0, 5.0)));
-  float roadSealWidth = max(0.12, fwidth(roadBlockEdge) * 1.2);
-  roadCrackSeal = (1.0 - smoothstep(roadSealWidth * 0.5, roadSealWidth, roadBlockEdge)) * min(1.0, 0.12 / roadSealWidth * 1.6) * roadCrackZone * roadCrackSealed;
-  roadCrack *= 1.0 - roadCrackSealed;
+  vec2 roadCrackWarp = (vec2(fieldGrainAt(roadPosition * 1.9 + vec2(3.0, 61.0), vec2(0.0, 1.9)), fieldGrainAt(roadPosition * 1.9 + vec2(37.0, 7.0), vec2(0.0, 1.9))) - 0.5) * ${cracking.warp.toFixed(2)};
+  vec2 roadCrackAt = roadFrame + roadCrackWarp;
+  float roadCoarse = roadCells(fieldTurn * (roadCrackAt * vec2(${(1 / cracking.coarse[0]).toFixed(3)}, ${(1 / cracking.coarse[1]).toFixed(3)})) + 512.0 * originCarry(fieldTurn * vec2(0.0, -${(1 / cracking.coarse[1]).toFixed(3)}) / 512.0)) * ${((cracking.coarse[0] + cracking.coarse[1]) / 2).toFixed(3)};
+  float roadFine = roadCells(fieldTurn * (roadCrackAt * vec2(${(1 / cracking.fine[0]).toFixed(3)}, ${(1 / cracking.fine[1]).toFixed(3)})) + vec2(31.0, 17.0) + 512.0 * originCarry(fieldTurn * vec2(0.0, -${(1 / cracking.fine[1]).toFixed(3)}) / 512.0)) * ${((cracking.fine[0] + cracking.fine[1]) / 2).toFixed(3)};
+  float roadNet = min(roadCoarse, mix(9.0, roadFine, roadCrackCore));
+  float roadNetWidth = max(${cracking.width.toFixed(4)}, fwidth(roadNet) * 1.2);
+  roadCrack = max(roadCrack, (1.0 - smoothstep(roadNetWidth * 0.4, roadNetWidth, roadNet)) * min(1.0, ${cracking.width.toFixed(4)} / roadNetWidth * 1.6) * roadCrackZone * (0.4 + 0.6 * roadCrackBreak));
 }`
 }
-diffuseColor.rgb *= (1.0 - roadCrack * 0.42) * (1.0 - roadCrackSeal * 0.3);
+diffuseColor.rgb *= (1.0 - roadCrack * ${cracking.darken.toFixed(2)}) * (1.0 - roadCrackSeal * 0.3);
 roadTar = max(roadTar, roadCrackSeal * 0.8);
 float roadBroken = roadState.b + (roadSurfaceNoise - 0.5) * 0.16 + (roadVariation - 0.5) * 0.1;
 float roadHole = smoothstep(${(roadConditionLayout.potholeEdge - 0.14).toFixed(2)}, ${(roadConditionLayout.potholeEdge + 0.2).toFixed(2)}, roadBroken) * roadWear.y;
