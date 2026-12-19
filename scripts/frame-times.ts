@@ -5,7 +5,7 @@ import { browserExecutable } from './browser'
 interface Readout {
   quality: string
   scale: number
-  relief: number
+  steps: number
 }
 
 export interface FrameOptions {
@@ -91,6 +91,7 @@ export async function measureFrames(quality: Settings['quality'], options: Frame
     await page.evaluate(() => {
       const scope = window as unknown as { voyage: { easeQuality: () => void } }
       scope.voyage.easeQuality = () => {}
+      Reflect.set(scope.voyage, 'lowerQuality', () => false)
     })
     await page.locator('.intro .primary-button').click({ timeout: 300000 })
     await page.keyboard.press('f')
@@ -181,7 +182,7 @@ if (import.meta.main) {
     const run = await measureFrames(quality, { url, seconds, angle, uncapped, software, settle })
     if (index === 0) console.log(`renderer: ${run.renderer || 'unknown'}`)
     const readout = run.readout
-      ? `, ended on ${run.readout.quality} at ${run.readout.scale.toFixed(2)}x, relief ${run.readout.relief}`
+      ? `, ended on ${run.readout.quality} at ${run.readout.scale.toFixed(2)}x, ${run.readout.steps} steps down`
       : ''
     console.log(
       `${quality.padEnd(5)} median ${run.median.toFixed(2)} ms, p95 ${run.p95.toFixed(2)} ms, ${run.frames} frames${readout}`,

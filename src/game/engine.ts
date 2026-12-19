@@ -67,18 +67,14 @@ import {
   stored,
 } from './garage-prefetch'
 import type { GarageJob, GarageStatus } from './garage-session'
-import { FrameGovernor, governorPlan, reliefLevels } from './governor'
 import {
-  cinemaRelief,
-  cinemaStepFor,
   createGraphicsRenderer,
   displayCapped,
   frameStrained,
   GpuClock,
   graphicsBudget,
   renderWait,
-  SoftwareGauge,
-  StrainGauge,
+  snapToShadowTexels,
   softwareRelief,
   textureDetail,
   ultraReach,
@@ -110,13 +106,13 @@ import {
 } from './model'
 import { bikeLooks, bikeUrl } from './motorcycle'
 import { MouseControls } from './mouse'
-import { easyOpenLayout, fogHiding } from './open-grid'
 import { nextOrigin, originAlong, originLayout, originSteps, worldZ } from './origin'
 import { finishPaint, paintFinish } from './paint'
 import { CarPhysics, type Input, type Telemetry } from './physics'
 import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
 import { ProgramKeeper } from './program-keeper'
+import { holdPlan, QualityHold, quantizedScale, rampScale } from './quality-hold'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
@@ -230,10 +226,13 @@ export class RoadEngine {
   ultraKit: typeof import('./ultra') | null = null
   ultraPending: Promise<void> | null = null
   ultraLate = false
-  governor = new FrameGovernor()
+  quality = new QualityHold()
   gpuClock: GpuClock | null = null
-  strainGauge = new StrainGauge()
-  softwareGauge = new SoftwareGauge()
+  scaleTarget = 1
+  scaleShown = 1
+  scaleApplied = 1
+  shadowQuality: Settings['quality']
+  automatic = false
   handover = new SteeringHandover()
   pilot = new Pilot((Math.random() * 2 ** 31) | 0)
   private towed = 0
@@ -279,8 +278,6 @@ export class RoadEngine {
   photo = false
   onProgress?: (fraction: number, stage: 'stone' | 'hills' | 'light') => void
   software = false
-  renderScale = 0
-  carriedScale = 0
   retired: UltraPipeline | null = null
   retiredFrames = 0
   compiling: Promise<unknown> | null = null
@@ -297,11 +294,11 @@ export class RoadEngine {
   private skyDensity = 0
   budgetReadout = {
     quality: 'high',
-    target: governorPlan.frame * 1000,
+    target: holdPlan.slow * 1000,
     median: 0,
-    tail: 0,
     scale: 1,
-    relief: 0,
+    steps: 0,
+    phase: 'waiting',
     gpu: 0,
   }
   scene = new THREE.Scene()
@@ -387,8 +384,6 @@ export class RoadEngine {
   viewShift = { x: 0, y: 0 }
   sunReach = new THREE.Vector3()
   sunToward = new THREE.Vector3()
-  sunAcross = new THREE.Vector3()
-  sunUpward = new THREE.Vector3()
   lastTelemetry = 0
   view = new DrivingCamera(this.camera)
   hood = new HoodGauge()
@@ -659,6 +654,10 @@ export class RoadEngine {
     textureDetail.anisotropy = budget.anisotropy
     this.antialiasing = budget.software ? new SoftwareAntialias() : null
     this.software = budget.software
+    this.shadowQuality = this.settings.quality
+    this.quality.reset(budget.software ? holdPlan.softwareSlow : holdPlan.slow)
+    if (!budget.software)
+      this.gpuClock = new GpuClock(this.renderer.getContext() as WebGL2RenderingContext)
     withholdBodies(budget.software)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
@@ -816,8 +815,6 @@ export class RoadEngine {
     if (this.ultra) this.judgeUltra()
     else this.ultraLate = this.ultraPending !== null
     this.precipitation.setAppearance(this.settings, atmosphereProfile(this.settings, this.dayClock))
-    this.strainGauge.hold()
-    this.governor.hold()
     if (this.disposed) return
     this.frame = requestAnimationFrame(this.render)
     this.warmBikes()
@@ -991,7 +988,7 @@ export class RoadEngine {
     this.assistance = assistance
     this.pilot.reset()
     this.paused = false
-    this.governor.hold()
+    this.quality.begin()
     this.audio.start(this.settings.volume)
     this.physics.distance = 0
     if (assistance === 'off' || assistance === 'steer') this.physics.speed = 0
@@ -1013,7 +1010,7 @@ export class RoadEngine {
   }
   setPaused(paused: boolean) {
     if (!this.started) return
-    if (this.paused && !paused) this.strainGauge.hold()
+    if (this.paused && !paused) this.quality.pause(1)
     this.paused = paused
     this.blur()
     this.emitState()
@@ -1229,13 +1226,12 @@ export class RoadEngine {
       settings.weather !== this.settings.weather
     this.redraw = true
     if (environmentChange && this.rendered) this.crossfade.capture()
-    this.strainGauge.hold()
-    this.governor.hold()
-    if (settings.quality !== this.settings.quality) {
-      this.renderScale = this.carriedScale
-      this.carriedScale = 0
+    this.quality.pause(2)
+    if (settings.quality !== this.settings.quality && !this.automatic) {
+      this.scaleTarget = this.scaleShown = this.scaleApplied = 1
       this.cinemaBlocked = false
-      this.governor.reset()
+      this.shadowQuality = settings.quality
+      this.quality.reset()
     }
     if (environmentChange) this.minimap.invalidate()
     this.cast?.expect(castKinds(settings))
@@ -1272,7 +1268,7 @@ export class RoadEngine {
     if (wheelChange && !vehicleChange) this.workshop.restyle()
     this.configureCinema(budget)
     this.applyRenderScale(budget)
-    this.configureShadows(budget)
+    this.configureShadows(graphicsBudget(this.renderer, this.shadowQuality))
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
   }
@@ -1305,13 +1301,13 @@ export class RoadEngine {
       this.limited,
       this.renderer.capabilities.maxTextureSize,
     )
-    const scales = budget.software ? softwareRelief.scales : cinemaRelief.scales
-    return budget.cinematic ? base : base * (scales[this.renderScale] ?? 1)
+    return budget.cinematic ? base : base * this.scaleApplied
   }
   applyRenderScale(budget: ReturnType<typeof graphicsBudget>) {
     const ratio = this.pixelRatio(budget)
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
-    if (this.cinema) this.cinema.scale = cinemaRelief.scales[this.renderScale] ?? 1
+    if (this.cinema) this.cinema.scale = this.scaleApplied
+    this.ultra?.tune(this.scaleApplied)
   }
   configureCinema(budget: ReturnType<typeof graphicsBudget>) {
     const probeSize = budget.ultra ? probeDetail.ultra : probeDetail.size
@@ -1326,7 +1322,6 @@ export class RoadEngine {
     if (budget.cinematic && !this.mirror) this.mirror = new ReflectionProbe(probeSize)
     if (budget.ultra && !this.ultra && this.ultraKit) {
       this.ultra = new this.ultraKit.UltraPipeline(this.renderer, this.scene, this.camera)
-      this.gpuClock ??= new GpuClock(this.renderer.getContext() as WebGL2RenderingContext)
     }
     if (budget.ultra && !this.ultraKit)
       this.ultraPending ??= import('./ultra')
@@ -1350,7 +1345,7 @@ export class RoadEngine {
       this.retiredFrames = retireDelay
       this.ultra = null
     }
-    this.ultra?.tune(this.governor.scale, this.governor.relief)
+    this.ultra?.tune(this.scaleApplied)
     if (this.ultra) this.cinema?.rest()
     const cinematic = budget.cinematic
     if (cinematic && !this.cinema) this.cinema = new CinematicPipeline(this.renderer)
@@ -1377,11 +1372,49 @@ export class RoadEngine {
     }
     return quickest / 1000
   }
-  easeQuality(quality: 'high' | 'low', governed = false) {
-    if (governed) this.carriedScale = cinemaStepFor(this.governor.scale)
-    this.setSettings({ ...this.settings, quality })
+  easeQuality(quality: 'high' | 'low') {
+    this.automatic = true
+    try {
+      this.setSettings({ ...this.settings, quality })
+    } finally {
+      this.automatic = false
+    }
     this.onQuality?.(quality)
     this.precompile()
+  }
+  lowerQuality() {
+    if (this.software) {
+      const next = softwareRelief.scales.find((scale) => scale < this.scaleTarget - 0.001)
+      if (next === undefined) return false
+      this.scaleTarget = next
+      return true
+    }
+    if (this.scaleTarget > holdPlan.floor + 0.001) {
+      this.scaleTarget = Math.max(holdPlan.floor, this.scaleTarget - holdPlan.step)
+      return true
+    }
+    if (this.ultra) {
+      this.crossfade.capture()
+      this.easeQuality('high')
+      return true
+    }
+    if (this.cinema && !this.cinemaBlocked) {
+      this.crossfade.capture()
+      this.cinemaBlocked = true
+      this.configureCinema(graphicsBudget(this.renderer, this.settings.quality))
+      return true
+    }
+    return false
+  }
+  easeScale(seconds: number) {
+    if (this.scaleShown === this.scaleTarget) return
+    this.scaleShown = this.software
+      ? this.scaleTarget
+      : rampScale(this.scaleShown, this.scaleTarget, seconds)
+    const applied = this.software ? this.scaleShown : quantizedScale(this.scaleShown)
+    if (applied === this.scaleApplied) return
+    this.scaleApplied = applied
+    this.applyRenderScale(graphicsBudget(this.renderer, this.settings.quality))
   }
   precompile() {
     if (this.software || this.compiling) return
@@ -1398,15 +1431,13 @@ export class RoadEngine {
     })
   }
   frameBudget() {
-    const { governor } = this
+    const { quality } = this
     this.budgetReadout.quality = this.ultra ? 'ultra' : this.cinema ? 'high' : 'low'
-    this.budgetReadout.median = governor.median * 1000
-    this.budgetReadout.tail = governor.tail * 1000
-    this.budgetReadout.scale = this.ultra
-      ? governor.scale
-      : (cinemaRelief.scales[this.renderScale] ?? 1)
-    this.budgetReadout.relief = governor.relief
-    this.budgetReadout.gpu = governor.load * 1000
+    this.budgetReadout.median = quality.median * 1000
+    this.budgetReadout.scale = this.scaleApplied
+    this.budgetReadout.steps = quality.steps
+    this.budgetReadout.phase = quality.phase
+    this.budgetReadout.gpu = quality.gpu * 1000
     return this.budgetReadout
   }
   configureShadows(budget: ReturnType<typeof graphicsBudget>) {
@@ -1429,7 +1460,7 @@ export class RoadEngine {
   mountVehicle(next: VehicleModel) {
     this.canvas.dataset.vehicleShown = this.settings.vehicle
     this.canvas.dataset.bodyShown = bodyFor(this.settings)?.id ?? ''
-    this.strainGauge.hold()
+    this.quality.pause(2)
     this.scene.remove(this.car.group)
     this.seated.detach()
     if (!this.limited || this.software) this.keeper.hold(this.car.group)
@@ -1960,7 +1991,7 @@ export class RoadEngine {
     if (!this.prefetch?.working && this.lookKey() !== this.prefetchLook) this.startPrefetch()
     if (this.prefetch) {
       const arriving = this.arrival < vehicleArrival.duration
-      const calm = !running || this.strainGauge.strain < cinemaRelief.patience * garagePace.strain
+      const calm = !running || this.quality.strain < garagePace.strain
       this.prefetch.frame(
         elapsed,
         this.prefetchOpen &&
@@ -1976,71 +2007,17 @@ export class RoadEngine {
         this.canvas.dataset.garagePrefetch = this.prefetch.progress
       }
     }
-    const governed = this.governor.step(
+    const verdict = this.quality.step(
       elapsed,
-      busy || !running || !this.started,
+      busy || !running || !this.started || document.hidden,
       displayCapped(this.framePace, this.frameJitter),
-      this.ultra !== null,
       this.gpuClock?.read(),
     )
-    if (governed === 'adjust') {
-      this.ultra?.tune(this.governor.scale, this.governor.relief)
-      if (this.governor.relief === reliefLevels.plain && this.cinema) {
-        this.cinema.scale = cinemaRelief.scales[cinemaStepFor(this.governor.scale)] ?? 1
-        this.cinema.resize()
-      } else if (this.ultra) this.cinema?.rest()
-    }
-    if (governed === 'fallback') this.easeQuality('high', true)
-    if (governed === 'lighten') this.easeQuality('low', true)
+    if (verdict === 'lower' && !this.lowerQuality()) this.quality.settle()
+    this.easeScale(dt)
     if (this.retired && --this.retiredFrames <= 0) {
       this.retired.dispose()
       this.retired = null
-    }
-    if (!this.software && !this.ultra && running && this.started) {
-      const verdict = this.strainGauge.step(elapsed, strained, changing, this.renderScale)
-      if (verdict) {
-        const budget = graphicsBudget(this.renderer, this.settings.quality)
-        const crawling = this.framePace > governorPlan.frame * governorPlan.crawling
-        if (verdict === 'raise') {
-          this.renderScale--
-          if (this.cinemaBlocked) {
-            this.cinemaBlocked = false
-            this.configureCinema(budget)
-          }
-        } else if (
-          crawling &&
-          this.settings.quality !== 'low' &&
-          (!this.cinema || this.cinemaBlocked || this.limited)
-        ) {
-          this.carriedScale = this.renderScale
-          this.easeQuality('low')
-        } else if (crawling && this.cinema && this.renderScale > 0) {
-          this.cinemaBlocked = true
-          this.configureCinema(budget)
-        } else if (this.renderScale < cinemaRelief.scales.length - 1) {
-          this.renderScale++
-        } else if (this.cinema && !this.cinemaBlocked) {
-          this.cinemaBlocked = true
-          this.configureCinema(budget)
-        }
-        this.applyRenderScale(graphicsBudget(this.renderer, this.settings.quality))
-      }
-    }
-    if (this.software && this.started && !this.paused && !this.photo) {
-      const verdict = this.softwareGauge.step(
-        elapsed,
-        this.controlsBlocked ||
-          this.terrain.rebuilding ||
-          this.crossfade.active ||
-          this.incoming !== null,
-        this.renderScale,
-      )
-      if (verdict) {
-        this.renderScale += verdict === 'raise' ? -1 : 1
-        this.renderer.setPixelRatio(
-          this.pixelRatio(graphicsBudget(this.renderer, this.settings.quality)),
-        )
-      }
     }
     this.lastTime = time
     this.pollController()
@@ -2123,18 +2100,8 @@ export class RoadEngine {
     )
     if (this.idle > away.idle) this.rest()
     if (this.started && !this.paused && !this.photo && !document.hidden) this.advanceSky(dt)
-    if (this.cinema && !this.ultra) {
-      const simplifying =
-        this.cinemaBlocked && this.framePace > governorPlan.frame * governorPlan.crawling
-      const transition = simplifying
-        ? THREE.MathUtils.smoothstep(this.strainGauge.strain, 0.35, cinemaRelief.patience - 0.15)
-        : 0
-      this.cinema.finish = damp(this.cinema.finish, 1 - transition, 5, dt)
-      if (this.scene.fog instanceof THREE.FogExp2) {
-        const horizon = Math.max(this.skyDensity, fogHiding(easyOpenLayout.reach))
-        this.scene.fog.density = THREE.MathUtils.lerp(horizon, this.skyDensity, this.cinema.finish)
-      }
-    }
+    if (this.cinema && !this.ultra && this.scene.fog instanceof THREE.FogExp2)
+      this.scene.fog.density = this.skyDensity
     const p = this.present()
     this.follow(p.s)
     this.water.update(p.x, p.s, time / 1000)
@@ -2577,20 +2544,10 @@ export class RoadEngine {
   aimSun(x: number, y: number, z: number) {
     const reach = this.sunReach.set(sunOffset.x, this.sunHeight, sunOffset.z + 15)
     const toward = this.sunToward.copy(reach).normalize()
-    const across = this.sunAcross.set(toward.z, 0, -toward.x).normalize()
-    const upward = this.sunUpward.crossVectors(toward, across)
     const shadow = this.sun.shadow
     const texel = (shadow.camera.right - shadow.camera.left) / shadow.mapSize.x
     z += 15 - Math.min(15, shadow.camera.right * 0.32)
-    const centre = this.sun.target.position.set(x, y, z)
-    const along = centre.dot(toward)
-    const sideways = Math.round(centre.dot(across) / texel) * texel
-    const raised = Math.round(centre.dot(upward) / texel) * texel
-    centre
-      .copy(toward)
-      .multiplyScalar(along)
-      .addScaledVector(across, sideways)
-      .addScaledVector(upward, raised)
+    const centre = snapToShadowTexels(this.sun.target.position.set(x, y, z), toward, texel)
     this.sun.position.copy(centre).add(reach)
   }
   present() {
@@ -2628,7 +2585,11 @@ export class RoadEngine {
       this.scene,
       centre,
       hidden,
-      this.ultra ? 1 : this.cinemaBlocked ? 6 : 2 + this.renderScale,
+      this.ultra
+        ? 1
+        : this.cinemaBlocked
+          ? 6
+          : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
     )
     if (mirror.ready) this.water.reflect(mirror.texture)
     if (mirror.ready && !this.mirrored) {
@@ -2669,7 +2630,11 @@ export class RoadEngine {
         !this.photo &&
         !this.paused &&
         !this.workshop.session.active
-          ? clamp(cinemaLook.shutterOpen / Math.max(0.008, this.framePace), 0.12, 0.7)
+          ? clamp(
+              cinemaLook.shutterOpen / Math.max(0.008, Math.min(this.framePace, holdPlan.blurPace)),
+              0.12,
+              0.7,
+            )
           : 0
       pipeline.lensRain =
         this.wetRoad && this.view.motion && !this.workshop.session.active
@@ -2681,7 +2646,7 @@ export class RoadEngine {
                 : 0.35)
           : 0
       pipeline.lensTime = this.dayClock
-      if (this.ultra) this.gpuClock?.begin()
+      this.gpuClock?.begin()
       this.closure.veil(false)
       pipeline.render(this.scene, this.camera)
       this.closure.veil(true)

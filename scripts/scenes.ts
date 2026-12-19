@@ -216,13 +216,11 @@ async function holdLevel(page: Page) {
     const scope = window as unknown as {
       voyage: {
         easeQuality(): void
-        governor: { step(): null }
-        strainGauge: { step(): null }
+        quality: { step(): null }
       }
     }
     scope.voyage.easeQuality = () => {}
-    scope.voyage.governor.step = () => null
-    scope.voyage.strainGauge.step = () => null
+    scope.voyage.quality.step = () => null
   })
 }
 
