@@ -10,6 +10,8 @@ function rainLevel(settings: Climate) {
 
 export const filmLayout = { damp: 0.1, fade: 4, loss: { rain: 0.28, storm: 0.38 } }
 
+export const filmSoak = 16
+
 export function rainFalling(weather: Settings['weather']) {
   return weather === 'rain' || weather === 'storm'
 }
@@ -35,11 +37,10 @@ export class RoadFilm {
   }
   advance(settings: Climate, dt: number) {
     this.aim(settings)
-    const step = dt / filmLayout.fade
     this.wetness =
       this.target > this.wetness
-        ? Math.min(this.target, this.wetness + step)
-        : Math.max(this.target, this.wetness - step)
+        ? Math.min(this.target, this.wetness + dt / filmSoak)
+        : Math.max(this.target, this.wetness - dt / filmLayout.fade)
     this.level = this.puddles()
   }
   get settled() {

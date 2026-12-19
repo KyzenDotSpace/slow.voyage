@@ -80,7 +80,7 @@ import {
   textureDetail,
   ultraReach,
 } from './graphics'
-import { wiperLayout } from './grime'
+import { dropLight, wiperLayout } from './grime'
 import { railLook } from './guard-rail'
 import { HoodGauge } from './hood'
 import { hudCards } from './hud-cards'
@@ -1306,7 +1306,7 @@ export class RoadEngine {
     this.cast?.expect(castKinds(settings))
     this.settings = { ...settings }
     this.world.settings = this.settings
-    if (roadChange || groundChange) this.world.film.reset(this.settings)
+    if (roadChange) this.world.film.reset(this.settings)
     else this.world.film.advance(this.settings, 0)
     if (roadChange) this.minimap.found.clear()
     if (roadChange || groundChange || vehicleChange) {
@@ -1664,6 +1664,7 @@ export class RoadEngine {
     this.dark = night
     this.wetRoad = profile.wet
     this.rainfall = profile.wet ? (profile.downpour > 0.5 ? 1 : wiperLayout.drizzle) : 0
+    this.workshop.grime.light.value = clamp(profile.ambient / dropLight.full, 0, 1)
     this.wake?.setLight(
       clamp(
         (profile.sunlight / daylight.sun) * 0.55 + (profile.ambient / daylight.sky) * 0.45,
@@ -1745,6 +1746,20 @@ export class RoadEngine {
       this.signals.beam(this.lampLevel).high,
       this.signals.beam(this.lampLevel).level,
     )
+  }
+  private lampAt = new THREE.Vector3()
+  private lampAim = new THREE.Vector3()
+  private lampBeside = new THREE.Vector3()
+  lightRain() {
+    const [left, right] = this.headlights
+    if (!left || (!this.precipitation.rain.visible && !this.precipitation.snow.visible)) {
+      this.precipitation.light(this.lampAt, this.lampAim, 0)
+      return
+    }
+    left.getWorldPosition(this.lampAt)
+    if (right) this.lampAt.add(right.getWorldPosition(this.lampBeside)).multiplyScalar(0.5)
+    left.target.getWorldPosition(this.lampAim).sub(left.getWorldPosition(this.lampBeside))
+    this.precipitation.light(this.lampAt, this.lampAim, left.intensity / headBeam.intensity)
   }
   aimHeadlights(high: boolean, level: number) {
     const kerb = this.settings.rightHandDrive ? -1 : 1
@@ -2516,6 +2531,7 @@ export class RoadEngine {
     this.shelterFrame(this.paused || this.photo ? 0 : dt)
     this.precipitation.cover(garaged)
     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel, this.world)
+    this.lightRain()
     const grime = this.workshop.grime
     const falling = this.rainfall * (1 - p.shelter)
     grime.rain.value = this.workshop.session.active || this.settings.quality === 'low' ? 0 : falling

@@ -125,17 +125,23 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     : clearSkies[phase]
   const horizon = covered
     ? shaded(
-        weather === 'fog' ? '#c3cecb' : storm ? '#8a979d' : raining ? '#97a6ac' : '#c4cfce',
+        weather === 'fog' ? '#c3cecb' : storm ? '#9ba7ac' : raining ? '#b0bcc0' : '#c4cfce',
         weather === 'fog' ? nightFog : clearHorizons.night,
       )
     : clearHorizons[phase]
   const ambient = night
     ? nightAir.ambient
     : (covered ? 2.2 : daylight.sky) * (phase === 'dawn' ? 0.86 : phase === 'dusk' ? 0.5 : 1)
+  const direct = night
+    ? clearSunlight.night * (covered ? 0.3 : 1)
+    : covered
+      ? coveredLight * twilight
+      : clearSunlight[phase]
+  const veil = sunVeil[weather]
   return {
     sunHeight: sunHeights[phase],
     sunGlow: night ? 0.35 : covered ? 0.15 : clearGlow[phase],
-    veil: sunVeil[weather],
+    veil,
     shroud: weather === 'fog' ? 1 : 0,
     stars: covered ? 0 : night ? 1 : phase === 'dusk' ? 0.45 : 0,
     moon: night ? 1 : 0,
@@ -146,13 +152,11 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
       ? shaded(storm ? '#7c8b92' : raining ? '#9dafb4' : '#d0d9d7', clearClouds.night)
       : clearClouds[phase],
     sun: lowSuns[phase] ?? (covered ? '#d8e3e9' : '#fff3db'),
-    sunlight: night
-      ? clearSunlight.night * (covered ? 0.3 : 1)
-      : covered
-        ? coveredLight * twilight
-        : clearSunlight[phase],
+    sunlight: direct * (1 - veil),
     ambient,
-    fill: ambient * (covered && !night ? coveredFill : clearFill[phase]),
+    fill:
+      ambient * (covered && !night ? coveredFill : clearFill[phase]) +
+      direct * veil * sunElevation(sunHeights[phase]),
     exposure: night ? exposures.night : exposures[phase],
     fog: Math.max(
       night ? 0.0018 : phase === 'dawn' ? 0.00102 : phase === 'dusk' ? 0.0012 : 0.0009,
