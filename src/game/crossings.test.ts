@@ -219,3 +219,22 @@ describe('crossings', () => {
     expect(outcome.rescues).toBe(0)
   })
 })
+
+test('a dry gorge never cuts down to the sea', () => {
+  for (const [landscape, seed, stretch] of [
+    ['fjord', 7, 1],
+    ['fjord', 3, 7],
+    ['highlands', 7, 21],
+  ] as const) {
+    const world = new World({ ...defaults, landscape, seed })
+    const site = crossingOn(world, stretch)
+    expect(site?.kind).toBe('bridge')
+    expect(site?.water).toBe(false)
+    if (!site) continue
+    let lowest = Number.POSITIVE_INFINITY
+    for (let s = site.start; s <= site.end; s += 3)
+      for (let distance = -30; distance <= 30; distance += 3)
+        lowest = Math.min(lowest, at(world, s, distance).height)
+    expect(lowest).toBeGreaterThan(crossingLayout.bridge.dryFloor - 0.2)
+  }
+})

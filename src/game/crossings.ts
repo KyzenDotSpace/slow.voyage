@@ -78,6 +78,7 @@ export const crossingLayout = {
     open: [24, 170],
     wash: 1.6,
     dry: [190, 240],
+    dryFloor: 1.6,
     outlet: { reach: 360, step: 8, rise: 8, wet: 0.01, fade: 50 },
     reach: 80,
     parapet: { stone: 1.05, steel: 1.1 },
@@ -339,7 +340,10 @@ export function crossingGround(
   }
   const gully = Math.min(below, site.height + 6) * rough
   const depth = gully + (wash * (1 - ramp(away, dry)) - gully) * wide
-  return ground - Math.max(0, depth) * sink
+  return Math.max(
+    ground - Math.max(0, depth) * sink,
+    Math.min(ground, crossingLayout.bridge.dryFloor),
+  )
 }
 
 export function crossingSpan(site: Crossing, s: number) {
