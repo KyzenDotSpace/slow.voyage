@@ -99,7 +99,7 @@ const shudder = 0.12
 export const aidLamps = { hold: 0.3, stability: 0.6 }
 export const feathering = { ease: 3, recover: 0.4, floor: 0.3 }
 export const standstill = { speed: 0.5 }
-export const rocks = { brisk: 12, drag: 3, felt: 0.15, shake: 0.8, toss: 2, buck: 1.2, grind: 3 }
+export const rocks = { brisk: 12, loss: 1.5, felt: 0.4, shake: 0.8, toss: 2, buck: 1.2, grind: 3 }
 
 export interface Fault {
   pull: number
@@ -168,6 +168,8 @@ export class CarPhysics {
   feather = 1
   deflection = 0
   mounted = 0
+  private mountFelt = false
+  private lifts: number[] = []
   tireSteeringLimit = Number.POSITIVE_INFINITY
   wall = Number.NEGATIVE_INFINITY
   trunks: (s: number, x: number) => Iterable<Trunk> = () => []
@@ -215,6 +217,8 @@ export class CarPhysics {
     this.yaw = road.yaw
     this.speed = this.yawRate = this.lateralSpeed = this.verticalSpeed = 0
     this.crosswind.reset(this.world.settings.seed)
+    this.lifts.length = 0
+    this.mountFelt = false
     this.driveline.reset()
     this.steeringControl.reset()
     this.hold.reset()
@@ -720,12 +724,25 @@ export class CarPhysics {
       null,
     )
     const mounted = climber?.lift ?? 0
+    let climb = 0
+    for (const [index, wheel] of this.suspension.wheels.entries()) {
+      const lift = wheel.contact ? wheel.lift : 0
+      climb += Math.max(0, lift - (this.lifts[index] ?? lift))
+      this.lifts[index] = lift
+    }
+    if (climb > 0) {
+      const share = climb / this.suspension.wheels.length
+      const pace = Math.abs(this.speed)
+      const loss = (rocks.loss * 9.81 * share * clamp(pace / rocks.brisk, 0, 1)) / Math.max(pace, 1)
+      this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), loss)
+    }
+    if (mounted === 0) this.mountFelt = false
     if (climber) {
       const jolt =
         clamp(mounted / wheelRadius, 0, 1) * clamp(Math.abs(this.speed) / rocks.brisk, 0, 1)
-      this.speed *= Math.exp(-rocks.drag * jolt * dt)
       if (jolt > rocks.felt) {
-        if (this.mounted === 0) {
+        if (!this.mountFelt) {
+          this.mountFelt = true
           this.hits++
           this.hitStrength = jolt
           this.hitMaterial = 'rock'

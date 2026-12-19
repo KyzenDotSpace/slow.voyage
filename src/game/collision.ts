@@ -107,11 +107,11 @@ interface Pose {
   roll?: number
 }
 
-export const clearance = { underbody: 0.15, ground: 0.5, railStep: 0.3, step: 1.6 }
+export const clearance = { underbody: 0.15, ground: 0.5, railStep: 0.3, ride: 1.2 }
 export const mound = { spread: 1.15 }
 
 export function rideable(trunk: Trunk, wheelRadius: number) {
-  return trunk.rise !== undefined && trunk.rise <= wheelRadius * clearance.step
+  return trunk.rise !== undefined && trunk.rise <= wheelRadius * clearance.ride
 }
 
 export function moundAt(trunk: Trunk, x: number, s: number) {

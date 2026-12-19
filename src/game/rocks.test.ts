@@ -45,8 +45,10 @@ function cross(vehicle: Vehicle, stone: Trunk, speed: number, seconds = 4) {
     car.update(step, cruising, settings)
     run.hop = Math.max(run.hop, car.y)
     run.jolt = Math.max(run.jolt, car.impact)
-    run.lean = Math.max(run.lean, Math.abs(car.roll), Math.abs(car.pitch))
-    if (car.s > stone.s - 3 && car.s < stone.s + 8) run.slowest = Math.min(run.slowest, car.speed)
+    if (car.s > stone.s - 3 && car.s < stone.s + 8) {
+      run.slowest = Math.min(run.slowest, car.speed)
+      run.lean = Math.max(run.lean, Math.abs(car.roll), Math.abs(car.pitch))
+    }
     run.finite &&= Number.isFinite(car.x + car.s + car.y + car.speed + car.yawRate + car.roll)
   }
   return run
@@ -77,13 +79,13 @@ describe('rock heights', () => {
     const wheel = vehicleMetrics.touring.wheelRadius
     expect(
       rideable(
-        { x: 0, s: 0, radius: 0.4, rise: wheel * clearance.step - 0.01, top: 1, material: 'rock' },
+        { x: 0, s: 0, radius: 0.4, rise: wheel * clearance.ride - 0.01, top: 1, material: 'rock' },
         wheel,
       ),
     ).toBe(true)
     expect(
       rideable(
-        { x: 0, s: 0, radius: 0.4, rise: wheel * clearance.step + 0.01, top: 1, material: 'rock' },
+        { x: 0, s: 0, radius: 0.4, rise: wheel * clearance.ride + 0.01, top: 1, material: 'rock' },
         wheel,
       ),
     ).toBe(false)
@@ -136,7 +138,7 @@ describe('driving over rocks', () => {
   })
 
   test('a stone the pickup climbs over is a wall to a car on smaller wheels', () => {
-    const stone = rock(1.15, 0.53)
+    const stone = rock(0.98, 0.46)
     expect(rideable(stone, vehicleMetrics.pickup.wheelRadius)).toBe(true)
     expect(rideable(stone, vehicleMetrics.touring.wheelRadius)).toBe(false)
     expect(cross('pickup', stone, 20).car.s).toBeGreaterThan(40)
@@ -155,10 +157,10 @@ describe('driving over rocks', () => {
     '%s crosses a low rock at any speed without losing its footing',
     (vehicle) => {
       const wheel = vehicleMetrics[vehicle].wheelRadius
-      const size = (wheel * clearance.step * 0.95) / 0.23
+      const size = (wheel * clearance.ride * 0.95) / 0.23
       for (const speed of [2, 8, 20, 35])
         for (const aside of [0.4, 0.75, -0.75]) {
-          const run = cross(vehicle, rock(size, 0.23, aside), speed, 5)
+          const run = cross(vehicle, rock(size, 0.23, aside, 60), speed, 6)
           expect(run.finite).toBe(true)
           expect(run.hop).toBeLessThan(1)
           expect(run.lean).toBeLessThan(0.5)
@@ -166,6 +168,61 @@ describe('driving over rocks', () => {
         }
     },
   )
+
+  test('a kerb-high stone costs a bump and under two km/h, not tens', () => {
+    const stone = rock(0.4, 0.43)
+    expect(rideable(stone, vehicleMetrics.touring.wheelRadius)).toBe(true)
+    const open = cross('touring', rock(0.4, 0.43, 40), 18)
+    const over = cross('touring', stone, 18)
+    expect(over.car.s).toBeGreaterThan(40)
+    expect(over.hop).toBeGreaterThan(0.01)
+    expect(over.jolt).toBeGreaterThan(0)
+    expect((open.car.speed - over.car.speed) * 3.6).toBeLessThan(2)
+  })
+
+  test('a stone too tall for the wheel to climb is a crash hit, not a ramp', () => {
+    const stone = rock(1.25, 0.43)
+    expect(rideable(stone, vehicleMetrics.touring.wheelRadius)).toBe(false)
+    const run = cross('touring', stone, 18)
+    expect(run.car.s).toBeLessThan(stone.s)
+    expect(run.car.hits).toBeGreaterThan(0)
+    expect(run.car.hitMaterial).toBe('rock')
+    expect(run.car.hitUnder).toBe(false)
+  })
+
+  test('riding over a stone counts one hit per axle at the top of the climb, and pebbles none', () => {
+    expect(cross('pickup', rock(0.45, 0.45), 20).car.hits).toBe(2)
+    expect(cross('pickup', rock(0.25, 0.4), 20).car.hits).toBe(0)
+  })
+
+  test('a verge strewn with low stones at 64 km/h sheds a few km/h, never half its speed', () => {
+    const field = [10, 13, 17, 21, 24, 28].flatMap((s, index) => [
+      rock(0.22 + 0.04 * (index % 3), 0.43, 0.75, s),
+      rock(0.28, 0.43, -0.75, s + 1.5),
+    ])
+    const drive = (stones: Trunk[]) => {
+      const settings: Settings = { ...defaults, vehicle: 'touring' }
+      const car = new CarPhysics(new Meadow(settings))
+      car.trunks = () => stones
+      car.reset(0)
+      car.speed = 64 / 3.6
+      const trace: number[] = []
+      while (car.s < 34) {
+        car.update(step, { ...neutralInput, throttle: 0.3 }, settings)
+        trace.push(car.speed)
+      }
+      return { car, trace }
+    }
+    const open = drive([])
+    const strewn = drive(field)
+    expect((open.car.speed - strewn.car.speed) * 3.6).toBeLessThan(12)
+    const window = Math.round(0.5 / step)
+    for (let index = window; index < strewn.trace.length; index++)
+      expect(((strewn.trace[index - window] ?? 0) - (strewn.trace[index] ?? 0)) * 3.6).toBeLessThan(
+        6,
+      )
+    expect(strewn.car.hits).toBe(0)
+  })
 
   test('a car in the air above a low rock does not feel it', () => {
     const settings: Settings = { ...defaults, vehicle: 'pickup' }

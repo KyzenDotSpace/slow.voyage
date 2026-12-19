@@ -132,13 +132,14 @@ import { snowCover } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { keepBumpsFinite } from './steady-bump'
-import { Terrain } from './terrain'
+import { brushKept, Terrain } from './terrain'
 import { Traffic } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
 import { impression, SkidMarks } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
+import { vehicleMetrics } from './vehicles'
 import { Wake, wakeDensity, wakeStrength } from './wake'
 import { Water } from './water'
 import { restyles } from './wheel-styling'
@@ -2427,10 +2428,10 @@ export class RoadEngine {
           )
         this.lifeAlarm = this.lifeClock
       }
-      for (const kind of this.terrain.brush(driver)) {
-        this.physics.speed *= kind === 'post' ? 0.985 : 0.95
-        this.physics.impact = Math.max(this.physics.impact, kind === 'post' ? 0.25 : 0.18)
-        this.audio.brushed(kind === 'post')
+      for (const soft of this.terrain.brush(driver)) {
+        this.physics.speed *= brushKept(soft, vehicleMetrics[this.settings.vehicle].mass)
+        this.physics.impact = Math.max(this.physics.impact, soft.kind === 'post' ? 0.25 : 0.18)
+        this.audio.brushed(soft.kind === 'post')
       }
       const panicked = this.lifeClock - this.lifeAlarm < 0.6
       for (const [index, startled] of this.life.startled.slice(0, 4).entries())
