@@ -247,10 +247,7 @@ export class CarPhysics {
     const { settings, film } = this.world
     const shelter = this.shelter
     const residual = film.gripFactor(settings.weather)
-    return (
-      surfaceGrip(settings, onRoad, sand, shelter) *
-      (onRoad ? residual + (1 - residual) * shelter : 1)
-    )
+    return surfaceGrip(settings, onRoad, sand, shelter) * (onRoad ? residual : 1)
   }
   routeSpeed(targetSpeed: number) {
     const direction = targetSpeed < 0 ? -1 : 1
@@ -778,6 +775,7 @@ export class CarPhysics {
         neutral,
         input.brake > stickShift.stall.clutch,
       )
+    this.world.film.shelter(this.shelter, dt)
   }
   private pushFence(span: FenceSpan, obstacle: Obstacle, mass: number, dt: number) {
     const sin = Math.sin(this.yaw)
