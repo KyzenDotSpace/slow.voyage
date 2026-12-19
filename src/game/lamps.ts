@@ -12,6 +12,7 @@ export const headBeam = {
   penumbra: 0.2,
   decay: 1.2,
   aim: 40,
+  lead: 0.3,
   toeOut: 1.12,
   cookie: 512,
   cutoff: -0.011,

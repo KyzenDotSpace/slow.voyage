@@ -43,6 +43,7 @@ export const wreckLook = {
   toe: 0.45,
   flicker: 14,
   smokeRate: [10, 46],
+  bikeSmoke: 0.3,
   sparkRate: 120,
   dragRate: 70,
 } as const
@@ -1195,8 +1196,9 @@ export class DamageView {
       return
     }
     const [lightest, thickest] = wreckLook.smokeRate
+    const scale = this.deformable ? 1 : wreckLook.bikeSmoke
     this.smokeCarry +=
-      (lightest + (thickest - lightest) * heavy) * Math.max(0.5, particles.rate) * dt
+      (lightest + (thickest - lightest) * heavy) * scale * Math.max(0.5, particles.rate) * dt
     const cos = Math.cos(physics.yaw)
     const sin = Math.sin(physics.yaw)
     const spot = this.engineSpot
@@ -1216,11 +1218,11 @@ export class DamageView {
         physics.y + spot.y,
         z + r2 * 0.5,
         moveX * 0.55 + r1 * 0.6,
-        0.7 + r3 * 0.9,
+        (0.7 + r3 * 0.9) * scale,
         moveZ * 0.55 + r2 * 0.6,
-        1.8 + r3 * 1.6 + heavy,
-        0.35 + heavy * 0.25,
-        1.6 + heavy * 1.4,
+        (1.8 + r3 * 1.6 + heavy) * Math.sqrt(scale),
+        (0.35 + heavy * 0.25) * Math.sqrt(scale),
+        (1.6 + heavy * 1.4) * scale,
         physics.y + spot.y - 0.1,
         this.smokeTone,
         0.22 + heavy * 0.38,
