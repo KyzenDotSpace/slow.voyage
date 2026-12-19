@@ -33,6 +33,7 @@ export const racecraft = {
   rider: { cornering: 0.72, braking: 0.65, margin: 0.55 },
   crest: 0.55,
   ceiling: 1.3,
+  wary: 0.65,
   brakeOnset: 0.9,
   latency: [0.12, 0.32] as const,
   judgementCell: 140,
@@ -114,6 +115,7 @@ export const roaming = {
   still: 0.5,
   stillFor: 1.2,
   shove: 5,
+  leanGrace: 0.4,
   window: 3,
   moved: 1.2,
   rescue: { wayless: 8, stalled: 30, gained: 2, clearOfWall: 12 },
@@ -262,6 +264,7 @@ export class Pilot {
   private routed = 0
   private fenced = true
   private leanFor = 0
+  private leanGap = 0
   private closest = Number.POSITIVE_INFINITY
   private sinceCloser = 0
   rescues = 0
@@ -518,7 +521,13 @@ export class Pilot {
       return this.rescue(car)
     if (this.escape > 0) return this.escaping(car, dt)
     const v = car.speed
-    this.leanFor = !this.fenced && car.leaning && this.pushing > 0 ? this.leanFor + dt : 0
+    this.leanGap = car.leaning ? 0 : this.leanGap + dt
+    this.leanFor =
+      !this.fenced &&
+      this.pushing > 0 &&
+      (car.leaning || (this.leanFor > 0 && this.leanGap < roaming.leanGrace))
+        ? this.leanFor + dt
+        : 0
     const shoving = this.leanFor > 0 && this.leanFor < roaming.shove
     this.stillFor =
       Math.abs(v) < roaming.still && this.straining(car, this.pushing) && !shoving
@@ -1376,7 +1385,11 @@ export class Pilot {
       curvature[i] = (previous + 2 * here + (curvature[i + 1] as number)) / 4
       previous = here
     }
-    const grip = Math.min(car.drivingGrip(true), racecraft.ceiling) * gravity
+    const chassis = car.suspension.metrics
+    const tipping = chassis.trackWidth
+      ? (chassis.trackWidth / (2 * chassis.centerOfMassHeight)) * racecraft.wary
+      : Number.POSITIVE_INFINITY
+    const grip = Math.min(car.drivingGrip(true), racecraft.ceiling, tipping) * gravity
     const limits = settings.vehicle === 'motorcycle' ? racecraft.rider : racecraft
     const confidence = this.confidence
     const bike = settings.vehicle === 'motorcycle'
