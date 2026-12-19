@@ -1,4 +1,4 @@
-import { Car, Cog, Info, Lightbulb, TriangleAlert, Wrench } from 'lucide-react'
+import { Car, Cog, Info, Lightbulb, TriangleAlert } from 'lucide-react'
 import { useSyncExternalStore } from 'react'
 import {
   actionHint,
@@ -46,7 +46,6 @@ const icons: Record<Exclude<CardIcon, 'wheels'>, typeof Car> = {
   body: Car,
   lamp: Lightbulb,
   glass: TriangleAlert,
-  repair: Wrench,
   note: Info,
 }
 
@@ -91,12 +90,19 @@ export function HudCards({ deck = hudCards }: { deck?: CardDeck }) {
             data-icon={card.icon}
             data-action={card.action}
             data-more={more || undefined}
+            data-leaving={card.leaving}
             onClick={() => deck.run(card.id)}
           >
             {face}
           </button>
         ) : (
-          <div key={card.id} className="hud-card" data-tone={card.tone} data-icon={card.icon}>
+          <div
+            key={card.id}
+            className="hud-card"
+            data-tone={card.tone}
+            data-icon={card.icon}
+            data-leaving={card.leaving}
+          >
             {face}
           </div>
         )

@@ -3,6 +3,8 @@ import { type CardDeck, hudCards } from './hud-cards'
 
 const damageCards: readonly DamageCard[] = ['wheels', 'lamp', 'glass', 'engine', 'body']
 
+export const damageCard = { hold: 6000 }
+
 export const cardId = (card: DamageCard) => `damage-${card}`
 
 export function showDamage(notices: readonly DamageNotice[], deck: CardDeck = hudCards) {
@@ -14,11 +16,10 @@ export function showDamage(notices: readonly DamageNotice[], deck: CardDeck = hu
       tone: notice.tone,
       icon: notice.card,
       wheels: notice.wheels,
-      hold: Number.POSITIVE_INFINITY,
+      hold: damageCard.hold,
     })
 }
 
-export function showRepair(deck: CardDeck = hudCards) {
+export function hideDamage(deck: CardDeck = hudCards) {
   for (const card of damageCards) deck.dismiss(cardId(card))
-  deck.push({ id: 'damage-repair', title: 'Car repaired', tone: 'info', icon: 'repair' })
 }

@@ -13,12 +13,6 @@ export const autoSignal = {
 }
 export const headlightModes = ['auto', 'off', 'low', 'high'] as const
 export type HeadlightMode = (typeof headlightModes)[number]
-export const headlightNames: Record<HeadlightMode, string> = {
-  auto: 'Automatic headlights',
-  off: 'Headlights off',
-  low: 'Dipped beam',
-  high: 'Main beam',
-}
 export const highBeam = { intensity: 2, reach: 2.2, glow: 1.5 }
 
 export type Side = -1 | 0 | 1

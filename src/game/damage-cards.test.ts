@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { CarDamage, type Chassis, type Impact } from './damage'
-import { cardId, showDamage, showRepair } from './damage-cards'
+import { cardId, damageCard, hideDamage, showDamage } from './damage-cards'
 import { CardDeck } from './hud-cards'
 
 const chassis: Chassis = {
@@ -35,7 +35,7 @@ test('a leaking tyre card turns into a burst on the same card with the wheel lit
   expect(wheels?.title).toBe('Front right losing pressure')
   expect(wheels?.wheels).toContain('fr')
   expect(wheels?.action).toBe('repair')
-  expect(wheels?.hold).toBe(Number.POSITIVE_INFINITY)
+  expect(wheels?.hold).toBe(damageCard.hold)
   damage.strike(kerb(30))
   showDamage(damage.drain(), deck)
   const burst = deck.cards.filter((card) => card.id === cardId('wheels'))
@@ -59,20 +59,30 @@ test('cards use the icon for what broke', () => {
   deck.clear()
 })
 
-test('repair clears the damage cards and leaves a short repaired card', () => {
+test('repair clears the damage cards without a card of its own', () => {
   const deck = new CardDeck()
-  deck.push({ id: 'note', title: 'Manual driving' })
+  deck.push({ id: 'note', title: 'Link to this spot copied.' })
   const damage = crashed()
   damage.strike({ x: 0, s: 2.1, normalX: 0, normalS: 1, speed: 24, material: 'tree' })
   showDamage(damage.drain(), deck)
-  showRepair(deck)
-  expect(deck.cards.map((card) => card.id)).toContain('damage-repair')
-  expect(deck.cards.some((card) => card.id.startsWith('damage-') && card.icon !== 'repair')).toBe(
-    false,
-  )
-  expect(deck.cards.find((card) => card.id === 'damage-repair')?.hold).toBeLessThan(
-    Number.POSITIVE_INFINITY,
-  )
+  hideDamage(deck)
+  expect(deck.cards.map((card) => card.id)).toEqual(['note'])
+  deck.clear()
+})
+
+test('a damage card fades after its hold and comes back for new damage', async () => {
+  const deck = new CardDeck()
+  const damage = crashed()
+  damageCard.hold = 80
+  damage.strike(kerb(14))
+  showDamage(damage.drain(), deck)
+  expect(deck.cards.map((card) => card.id)).toContain(cardId('wheels'))
+  await new Promise((resolve) => setTimeout(resolve, 140))
+  expect(deck.cards).toEqual([])
+  damage.strike(kerb(30))
+  showDamage(damage.drain(), deck)
+  expect(deck.cards.map((card) => card.title)).toContain('Front right tyre burst')
+  damageCard.hold = 6000
   deck.clear()
 })
 
@@ -83,7 +93,7 @@ test('tapping a damage card runs the registered repair', () => {
   const release = deck.handle('repair', () => {
     repairs++
     damage.repair()
-    showRepair(deck)
+    hideDamage(deck)
   })
   damage.strike(kerb(30))
   showDamage(damage.drain(), deck)
@@ -91,7 +101,7 @@ test('tapping a damage card runs the registered repair', () => {
   expect(deck.run(cardId('wheels'))).toBe(true)
   expect(repairs).toBe(1)
   expect(damage.damaged).toBe(false)
-  expect(deck.cards.map((card) => card.id)).toEqual(['damage-repair'])
+  expect(deck.cards).toEqual([])
   release()
   deck.clear()
 })
