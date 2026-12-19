@@ -24,15 +24,12 @@ import {
   Warehouse,
   Zap,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Gauge, MouseBar, PlaceCard, TotalDistance, Trip } from './components/Dashboard'
-import { GaragePanel } from './components/GaragePanel'
-import { Help } from './components/Help'
 import { CalloutBanner, HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
-import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
 import { assistanceLabels } from './game/controls'
@@ -48,6 +45,17 @@ const loadingCopy: Record<string, string> = {
   hills: 'Planting the hills',
   light: 'Setting the light',
 }
+
+const panels = {
+  settings: () => import('./components/SettingsPanel'),
+  garage: () => import('./components/GaragePanel'),
+  help: () => import('./components/Help'),
+}
+const SettingsPanel = lazy(() =>
+  panels.settings().then((module) => ({ default: module.SettingsPanel })),
+)
+const GaragePanel = lazy(() => panels.garage().then((module) => ({ default: module.GaragePanel })))
+const Help = lazy(() => panels.help().then((module) => ({ default: module.Help })))
 
 const vehicleIcons: Record<Vehicle, typeof Car> = {
   touring: Car,
@@ -105,6 +113,10 @@ export function Drive() {
   const autoLabel = named(state.assistance === 'off' ? settings.autodriveMode : state.assistance)
   const VehicleIcon = vehicleIcons[settings.vehicle]
   const root = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!ready) return
+    for (const load of Object.values(panels)) void load()
+  }, [ready])
   useEffect(() => {
     const release = (event: MouseEvent) => {
       if (event.detail === 0 || !(event.target instanceof Element)) return
@@ -403,25 +415,27 @@ export function Drive() {
         </>
       )}
       {panel && (
-        <SettingsPanel
-          settings={settings}
-          update={update}
-          apply={apply}
-          tab={tab}
-          setTab={setTab}
-          offline={offline}
-          controller={state.controller}
-          onClose={() => setPanel(false)}
-          onNewJourney={() => {
-            update('seed', freshSeed())
-            engine.current?.reset()
-          }}
-          onShare={copyLink}
-          onCapture={() => {
-            engine.current?.screenshot()
-            announce('A little memory, saved.')
-          }}
-        />
+        <Suspense fallback={null}>
+          <SettingsPanel
+            settings={settings}
+            update={update}
+            apply={apply}
+            tab={tab}
+            setTab={setTab}
+            offline={offline}
+            controller={state.controller}
+            onClose={() => setPanel(false)}
+            onNewJourney={() => {
+              update('seed', freshSeed())
+              engine.current?.reset()
+            }}
+            onShare={copyLink}
+            onCapture={() => {
+              engine.current?.screenshot()
+              announce('A little memory, saved.')
+            }}
+          />
+        </Suspense>
       )}
       {started && state.paused && (
         <Modal titleId="pause-title" onClose={pause}>
@@ -485,16 +499,22 @@ export function Drive() {
         </button>
       )}
       {started && garaged && (
-        <GaragePanel
-          settings={settings}
-          status={state.garage}
-          grime={state.grime}
-          onJob={garageJob}
-          onLeave={leaveGarage}
-          onSkip={skipGarage}
-        />
+        <Suspense fallback={null}>
+          <GaragePanel
+            settings={settings}
+            status={state.garage}
+            grime={state.grime}
+            onJob={garageJob}
+            onLeave={leaveGarage}
+            onSkip={skipGarage}
+          />
+        </Suspense>
       )}
-      {help && <Help onClose={() => setHelp(false)} />}
+      {help && (
+        <Suspense fallback={null}>
+          <Help onClose={() => setHelp(false)} />
+        </Suspense>
+      )}
       {error && (
         <Modal onClose={() => setError('')}>
           <section className="dialog" role="alert">
