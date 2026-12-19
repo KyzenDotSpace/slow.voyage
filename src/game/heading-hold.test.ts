@@ -3,6 +3,7 @@ import { neutralInput } from './controls'
 import { HeadingHold, handsOff, headingHold, parallelWindow } from './heading-hold'
 import { CarPhysics, type Input } from './physics'
 import { roadCoordinates } from './road'
+import { stilled } from './wind-trials'
 import { angleDifference, defaults, type Settings, type Vehicle, World } from './world'
 
 const step = 1 / 120
@@ -121,7 +122,7 @@ describe('driving straight with no steering input', () => {
   test('puddles do not pull any car off its line on a wet straight', () => {
     for (const vehicle of cars)
       for (const offset of [0, 1.4]) {
-        const { farthest, car } = wander({ vehicle, weather: 'rain' }, offset)
+        const { farthest, car } = stilled(true, () => wander({ vehicle, weather: 'rain' }, offset))
         expect(farthest).toBeLessThan(0.25)
         expect(car.hits).toBe(0)
       }
