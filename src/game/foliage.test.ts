@@ -7,6 +7,7 @@ import {
   bareTreePhotos,
   boleHeight,
   boleLayout,
+  boleVertex,
   crownBase,
   crownClearance,
   crownClusters,
@@ -290,11 +291,49 @@ function picture(size: number, crownFrom: number, trunk: number) {
   return data
 }
 
+function cone(size: number, trunkTo: number, widest: number) {
+  const data = new Uint8ClampedArray(size * size * 4)
+  for (let row = 0; row < size; row++) {
+    const fromBottom = size - 1 - row
+    const rise = (fromBottom - trunkTo) / (size - trunkTo)
+    const half = fromBottom < trunkTo ? 2 : size * (0.07 + Math.min(rise, 1 - rise) * widest)
+    for (let column = 0; column < size; column++)
+      if (Math.abs(column + 0.5 - size / 2) < half) data[(row * size + column) * 4 + 3] = 255
+  }
+  return data
+}
+
+test('a conifer keeps its first thin branch tiers on the crown, so only the bare trunk stretches', () => {
+  expect(crownBase(cone(100, 30, 0.6), 100, 100)).toBeCloseTo(0.3, 2)
+  expect(crownBase(cone(100, 18, 0.5), 100, 100)).toBeCloseTo(0.18, 2)
+})
+
 test('the crown base is found where a narrow trunk widens into the crown', () => {
   expect(crownBase(picture(100, 42, 6), 100, 100)).toBeCloseTo(0.42, 2)
   expect(crownBase(picture(100, 12, 4), 100, 100)).toBeCloseTo(0.12, 2)
   expect(crownBase(picture(100, 0, 4), 100, 100)).toBe(0)
   expect(crownBase(new Uint8ClampedArray(100 * 100 * 4), 100, 100)).toBe(0)
+})
+
+test('the coarse trunk planes bend exactly at the root and crown base, so no crown foliage is smeared downward', () => {
+  const lift = 0.45
+  for (const base of [0.08, 0.17, 0.3, 0.42, 0.55]) {
+    const rows = boleLayout.segments
+    const corners = Array.from({ length: rows + 1 }, (_, step) => boleVertex(step / rows, base))
+    expect(corners).toContain(base)
+    for (let step = 0; step < rows; step++) {
+      const low = corners[step] ?? 0
+      const high = corners[step + 1] ?? 1
+      expect(high).toBeGreaterThan(low)
+      for (let share = 0; share <= 1; share += 0.125) {
+        const picture = low + (high - low) * share
+        const drawn =
+          boleHeight(low, base, lift) +
+          (boleHeight(high, base, lift) - boleHeight(low, base, lift)) * share
+        expect(drawn).toBeCloseTo(boleHeight(picture, base, lift), 9)
+      }
+    }
+  }
 })
 
 test('a lifted tree keeps its roots, stretches only the bare trunk and raises the crown whole', () => {
