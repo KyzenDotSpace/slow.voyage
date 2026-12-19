@@ -21,7 +21,6 @@ import {
   skyAir,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { reliefLevels } from './governor'
 import { gradeChunk, gradeLut } from './grade'
 import { fringeChunk, lensChunk, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
@@ -334,10 +333,8 @@ export class UltraPipeline {
     }
   }
 
-  tune(scale: number, relief: number) {
+  tune(scale: number) {
     this.scale = scale
-    this.occlusion.enabled = relief < reliefLevels.flat
-    this.glow.show(relief < reliefLevels.plain)
   }
 
   resize() {
