@@ -26,6 +26,7 @@ import { gradeChunk, gradeLut } from './grade'
 import { fringeChunk, lensChunk, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
+import { skyUniforms } from './sky'
 
 export const ultraLook = {
   samples: 4,
@@ -179,9 +180,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   vec3 color = fringed(inputBuffer, uv, inputColor.rgb);
   ${expose('inputBuffer', 'uv', 'depth')}
   ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
-  vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-  if (depth < 1.0) color = airLight(color, view.xyz / view.w, solid);
-  color = closureLight(color, view.xyz / view.w, step(1.0, depth));
+  if (depth < 1.0) {
+    vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    color = closureLight(airLight(color, view.xyz / view.w, solid), view.xyz / view.w);
+  }
   color += shaftLight(uv);
   outputColor = vec4(color * (1.0 + lensBend.z * 0.06), inputColor.a);
 }`,
@@ -213,6 +215,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     ] as const)
       this.uniforms.set(name, this[name])
     this.uniforms.set('rushReach', new THREE.Uniform(cinemaLook.rushReach))
+    for (const [name, uniform] of Object.entries(skyUniforms)) this.uniforms.set(name, uniform)
   }
 }
 

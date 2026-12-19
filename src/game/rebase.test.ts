@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { originAlong, originLayout, originSteps, worldZ } from './origin'
 import { Particles } from './particles'
 import { Precipitation } from './precipitation'
-import { closureLayout, closureVeil, RoadClosure } from './road-closure'
+import { closureVeil, RoadClosure } from './road-closure'
 import { SkidMarks } from './tyre-trail'
 import { defaults, World } from './world'
 
@@ -87,7 +87,7 @@ test('the closure is stored next to the wall and its veil reads the rebased wall
     }
 })
 
-test('the fog behind the car starts just ahead of the rebased wall and stands in for the sheets while it draws', () => {
+test('the fade into the sky is measured from the rebased wall and stands in for the sheets while it draws', () => {
   Reflect.set(globalThis, 'document', {
     createElement: () => ({ getContext: () => null, width: 0, height: 0 }),
     createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
@@ -98,7 +98,7 @@ test('the fog behind the car starts just ahead of the rebased wall and stands in
   const wall = far - 100
   closure.update(wall, { x: world.road(far).x, s: far }, 0)
   const plane = closure.mistPlane(new THREE.Vector4())
-  expect(plane.x).toBeCloseTo(-wall - closureLayout.veil.ahead, 3)
+  expect(plane.x).toBeCloseTo(-wall, 3)
   expect(plane.y).toBeCloseTo(world.road(wall).y, 6)
   expect(plane.z).toBe(1)
   closure.veil(false)
