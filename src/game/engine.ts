@@ -1264,6 +1264,7 @@ export class RoadEngine {
     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
       this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
+    this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
     finishPaint((this.incoming ?? this.car).body, settings.color)

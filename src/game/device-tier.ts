@@ -23,10 +23,9 @@ export const tierPlan = {
   storageKey: 'slow-voyage-device',
   chosenKey: 'slow-voyage-quality-chosen',
   benchmarkUnits: 160,
-  benchmarkTrials: 4,
   benchmarkCap: 250,
-  ultraScore: 7,
-  highScore: 3.5,
+  ultraScore: 9,
+  highScore: 4.5,
   largeScreen: 3840 * 2160,
 } as const
 
@@ -98,17 +97,13 @@ export function benchmarkCpu(now: () => number = () => performance.now()) {
   const grid = new Float32Array(4096)
   let sink = kernelUnit(grid, 0)
   const began = now()
-  let best = Number.POSITIVE_INFINITY
-  let unit = 1
-  for (let trial = 0; trial < tierPlan.benchmarkTrials; trial++) {
-    const start = now()
-    for (let step = 0; step < tierPlan.benchmarkUnits / tierPlan.benchmarkTrials; step++)
-      sink += kernelUnit(grid, unit++)
-    best = Math.min(best, now() - start)
-    if (now() - began > tierPlan.benchmarkCap) break
+  let units = 0
+  while (units < tierPlan.benchmarkUnits) {
+    sink += kernelUnit(grid, ++units)
+    if (units % 8 === 0 && now() - began > tierPlan.benchmarkCap) break
   }
-  const perTrial = tierPlan.benchmarkUnits / tierPlan.benchmarkTrials
-  return Number.isFinite(sink) ? perTrial / Math.max(0.01, best) : 0
+  const spent = Math.max(0.01, now() - began)
+  return Number.isFinite(sink) ? units / spent : 0
 }
 
 export function readTraits(): DeviceTraits {

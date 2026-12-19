@@ -66,7 +66,7 @@ test('phones, four core machines and huge screens stop at high', () => {
 
 test('the warm-up score decides within the device ceiling', () => {
   expect(tierForScore(15, 'ultra')).toBe('ultra')
-  expect(tierForScore(4, 'ultra')).toBe('high')
+  expect(tierForScore(6, 'ultra')).toBe('high')
   expect(tierForScore(2.2, 'ultra')).toBe('low')
   expect(tierForScore(15, 'high')).toBe('high')
   expect(tierForScore(15, 'low')).toBe('low')
