@@ -257,3 +257,25 @@ test('only a landscape that turns its water mirror off loses screen reflections 
   expect(water.mesh.material.fragmentShader).toContain('film * mirrorShare')
   water.dispose()
 })
+
+test('lakes mirror the far shore at any distance, glassy where calm and rippled where the wind gusts', () => {
+  const water = new Water(new THREE.Scene())
+  const shader = water.mesh.material.fragmentShader
+  expect(shader).not.toContain('smoothstep(120.0,560.0')
+  expect(shader).toContain(`horizon*${waterBody.mirror.toFixed(2)}`)
+  expect(waterBody.mirror).toBeGreaterThan(0.8)
+  expect(waterBody.sharp).toBeLessThan(1)
+  expect(waterBody.gustBlur).toBeGreaterThan(waterBody.sharp * 2)
+  expect(waterBody.slick).toBeLessThan(0.2)
+  water.dispose()
+})
+
+test('deep water is a dark teal and the shallows darken toward the shore rather than glow', () => {
+  const [red, green, blue] = waterBody.tint
+  expect(Math.max(red, green, blue)).toBeLessThan(0.85)
+  expect(green).toBeGreaterThan(red)
+  expect(green).toBeGreaterThan(blue)
+  for (const share of waterBody.shallowTint) expect(share).toBeLessThanOrEqual(1)
+  const shader = new Water(new THREE.Scene()).mesh.material.fragmentShader
+  expect(shader).not.toContain('vec3(0.74,1.24,1.18)')
+})
