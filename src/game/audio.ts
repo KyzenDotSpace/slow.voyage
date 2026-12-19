@@ -364,6 +364,14 @@ export class DriveAudio {
       this.tone(at, 420, 300, mixLevels.workshop * 0.25, 0.01)
     }
   }
+  relay(on: boolean) {
+    const { rig } = this
+    if (!rig) return
+    const t = rig.context.currentTime
+    const level = mixLevels.relay * (on ? 1 : 0.7)
+    this.burst(t, on ? 3400 : 2300, 3, level, 0.006)
+    this.tone(t, on ? 1900 : 1300, on ? 1500 : 1000, level * 0.35, 0.008)
+  }
   thunder(delay: number) {
     const { rig } = this
     if (!rig) return

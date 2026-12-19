@@ -30,6 +30,7 @@ import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
 import { HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
+import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
 import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
@@ -265,11 +266,11 @@ export function Drive() {
       </header>
       {!started && (
         <>
-          <div className={`welcome-sky ${ready ? 'is-ready' : ''}`} aria-hidden="true">
-            <span className="welcome-glow" />
-            <span className="welcome-cloud" />
-            <span className="welcome-land" />
-          </div>
+          <LoadingCover
+            fraction={loading.fraction}
+            ready={ready}
+            stage={loadingCopy[loading.stage] ?? loadingCopy.stone ?? ''}
+          />
           <section
             className={`intro ${ready ? 'is-ready' : 'is-loading'}`}
             aria-label="Welcome to slow.voyage"
@@ -284,17 +285,7 @@ export function Drive() {
                 aria-busy={!ready}
                 onClick={() => start()}
               >
-                {!ready && (
-                  <span
-                    className="button-fill"
-                    style={{ transform: `scaleX(${Math.max(0.04, loading.fraction)})` }}
-                  />
-                )}
-                <span>
-                  {ready
-                    ? 'Start driving'
-                    : `${loadingCopy[loading.stage] ?? loadingCopy.stone} ${Math.round(loading.fraction * 100)}%`}
-                </span>
+                <span>{ready ? 'Start driving' : 'Preparing the road'}</span>
                 {ready && <ArrowUpRight size={18} />}
               </button>
               <button
@@ -443,16 +434,33 @@ export function Drive() {
         </Modal>
       )}
       {state.photo && (
-        <div className="photo-hint" role="status">
-          <span>Drag to look around</span>
-          <span>Scroll to zoom</span>
-          <span>
-            <kbd>Enter</kbd> saves
-          </span>
-          <button type="button" onClick={togglePhoto}>
-            <kbd>Esc</kbd> back to the road
-          </button>
-        </div>
+        <>
+          <div className="photo-frame" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+          <div className="photo-hint" role="status">
+            <span className="photo-tips">
+              <span>Drag to look around</span>
+              <span>Scroll to zoom</span>
+            </span>
+            <button
+              type="button"
+              className="photo-shutter"
+              onClick={() => {
+                engine.current?.screenshot()
+                announce('A little memory, saved.')
+              }}
+            >
+              <Aperture size={16} /> Save photo <kbd>Enter</kbd>
+            </button>
+            <button type="button" className="photo-back" onClick={togglePhoto}>
+              Back to the road <kbd>Esc</kbd>
+            </button>
+          </div>
+        </>
       )}
       {started && state.garageNear && !garaged && !panel && !state.paused && !state.photo && (
         <button type="button" className="garage-prompt" onClick={enterGarage}>

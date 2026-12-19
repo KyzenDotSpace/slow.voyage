@@ -49,14 +49,28 @@ export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
   return Math.min(1, lit * spot * (0.25 * fringe + 0.75 * spread) + glare * fringe)
 }
 
-export function headlightCookiePixels(size: number, kerb: 1 | -1) {
+export const mainBeam = { peak: 0.004, spread: 0.05, width: 0.22, fringe: 0.5, floor: 0.1 }
+
+export function highBeam(across: number, upward: number, kerb: 1 | -1) {
+  const { peak, spread, width, fringe, floor } = mainBeam
+  const toward = (upward - peak) / spread
+  const spot = floor + (1 - floor) * Math.exp(-toward * toward)
+  const core = Math.exp(-(across * across) / (width * width))
+  const edge = Math.exp(-(across * across) / (fringe * fringe))
+  return Math.max(
+    lowBeam(across, upward, kerb),
+    Math.min(1, spot * (0.35 * edge + 0.65 * core) + headBeam.glare * edge),
+  )
+}
+
+export function headlightCookiePixels(size: number, kerb: 1 | -1, high = false) {
   const pixels = new Uint8Array(size * size * 4)
   const reach = Math.tan(headBeam.angle)
   for (let row = 0; row < size; row++) {
     const upward = Math.atan((((row + 0.5) / size) * 2 - 1) * reach)
     for (let column = 0; column < size; column++) {
       const across = Math.atan((((column + 0.5) / size) * 2 - 1) * reach)
-      const level = lowBeam(across, upward, kerb)
+      const level = high ? highBeam(across, upward, kerb) : lowBeam(across, upward, kerb)
       const index = (row * size + column) * 4
       pixels[index] = Math.round(255 * level)
       pixels[index + 1] = Math.round(250 * level)
@@ -67,9 +81,9 @@ export function headlightCookiePixels(size: number, kerb: 1 | -1) {
   return pixels
 }
 
-export function headlightCookie(kerb: 1 | -1) {
+export function headlightCookie(kerb: 1 | -1, high = false) {
   const size = headBeam.cookie
-  const texture = new THREE.DataTexture(headlightCookiePixels(size, kerb), size, size)
+  const texture = new THREE.DataTexture(headlightCookiePixels(size, kerb, high), size, size)
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearFilter
   texture.needsUpdate = true
@@ -188,8 +202,7 @@ attribute float lamp;
 uniform float headLevel;
 uniform float tailLevel;
 uniform float haloScale;
-uniform float indicator;
-uniform float hazard;
+uniform vec2 blinkers;
 uniform vec4 lampHealth;
 varying vec3 haloColor;
 void main() {
@@ -199,7 +212,7 @@ void main() {
   bool blinker = lamp > 1.5;
   float left = position.x < 0.0 ? 1.0 : 0.0;
   float health = lamp < 0.5 ? mix(lampHealth.y, lampHealth.x, left) : mix(lampHealth.w, lampHealth.z, left);
-  float level = blinker ? max(step(0.5, indicator * sign(position.x)), hazard) : (lamp < 0.5 ? headLevel : tailLevel) * health;
+  float level = blinker ? (position.x < 0.0 ? blinkers.x : blinkers.y) : (lamp < 0.5 ? headLevel : tailLevel) * health;
   float shown = level * smoothstep(blinker ? -0.45 : -0.05, 0.55, toward);
   haloColor = blinker ? vec3(1.0, 0.42, 0.03) * shown * 3.2 : lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
   vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
@@ -249,8 +262,7 @@ export class Lamps {
     headLevel: { value: 0 },
     tailLevel: { value: 0 },
     haloScale: { value: 400 },
-    indicator: { value: 0 },
-    hazard: { value: 0 },
+    blinkers: { value: new THREE.Vector2() },
     lampHealth: { value: new THREE.Vector4(1, 1, 1, 1) },
   }
   private heads: Spot[] = []
@@ -333,9 +345,9 @@ export class Lamps {
     floor: number,
     viewportHeight: number,
     beamsShown: boolean,
-    indicator: number,
+    blinkers: readonly [number, number],
   ) {
-    this.haloUniforms.indicator.value = indicator
+    this.haloUniforms.blinkers.value.set(blinkers[0], blinkers[1])
     this.haloUniforms.headLevel.value = headLevel * (0.55 + haze * 0.6)
     this.haloUniforms.tailLevel.value = tailLevel
     this.haloUniforms.haloScale.value = viewportHeight * 0.5
@@ -346,9 +358,8 @@ export class Lamps {
     if (this.beams) this.beams.visible = beamsShown && headLevel * haze > 0.01
   }
 
-  damage(heads: readonly [number, number], tails: readonly [number, number], hazard: number) {
+  damage(heads: readonly [number, number], tails: readonly [number, number]) {
     this.haloUniforms.lampHealth.value.set(heads[0], heads[1], tails[0], tails[1])
-    this.haloUniforms.hazard.value = hazard
     const level = this.beamUniforms.beamLevel
     if (level) level.value *= (heads[0] + heads[1]) / 2
   }
