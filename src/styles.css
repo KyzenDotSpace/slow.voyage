@@ -875,6 +875,9 @@ button.hud-card:active {
 .hud-card[data-tone="info"] .hud-card-text small {
   color: #f3f1eab0;
 }
+.panel-open .hud-cards {
+  visibility: hidden;
+}
 .is-driving.is-garage .hud-cards {
   top: auto;
   bottom: calc(20px + env(safe-area-inset-bottom));
@@ -2571,6 +2574,9 @@ input[type="range"] {
   .secondary-button,
   .text-button,
   .check-option {
+    min-height: 44px;
+  }
+  button.hud-card {
     min-height: 44px;
   }
   .garage-swatches {
