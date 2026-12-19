@@ -5,6 +5,7 @@ import { bodySlip } from './drift'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
 import type { ControllerLook } from './gamepad'
 import { isLoftVehicle, loftVehicles } from './loft-vehicles'
+import { antilockDump } from './tires'
 import { vehicleMetrics } from './vehicles'
 import { angleDifference, type CameraMode, clamp, damp, type World } from './world'
 
@@ -26,6 +27,14 @@ interface CameraSubject {
   rollRate?: number
   offroad?: boolean
   lateralSpeed?: number
+  antilockPhase?: number
+}
+
+export const antilockJudder = { pitch: 0.0026, roll: 0.0008, outside: 0.45, speed: 8 }
+
+export function judder(phase: number | undefined, speed: number) {
+  if (phase === undefined) return 0
+  return (antilockDump(phase) - 1 / 3) * clamp(Math.abs(speed) / antilockJudder.speed, 0, 1)
 }
 
 export const cameraRush = { fov: 3.2, fastShare: 0.4, distance: 0.12, rise: 1.65, fall: 0.8 }
@@ -389,6 +398,12 @@ export class DrivingCamera {
       const jolt = (seated(mode) ? roadShake.seated : 1) * riding
       camera.rotateX(this.shake.pitch * jolt)
       camera.rotateZ(this.shake.roll * jolt)
+      const pulse =
+        judder(subject.antilockPhase, subject.speed) *
+        (seated(mode) ? 1 : antilockJudder.outside) *
+        riding
+      camera.rotateX(pulse * antilockJudder.pitch)
+      camera.rotateZ(pulse * antilockJudder.roll)
     }
     if (this.motion && this.impact > 0.005) {
       camera.rotateX(Math.sin(this.clock * 41 + 1.3) * this.impact * impactShake.pitch)

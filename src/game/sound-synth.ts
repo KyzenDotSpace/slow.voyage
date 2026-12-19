@@ -44,6 +44,9 @@ export const soundParams = [
   'grind',
   'wade',
   'brake',
+  'antilock',
+  'antilockPhase',
+  'antilockPulse',
   'rush',
   'band',
   'whistle',
@@ -192,6 +195,9 @@ export class SoundSynth {
     road.grind = p[at.grind] as GrindKind
     road.wade = p[at.wade] as number
     road.brake = p[at.brake] as number
+    road.antilock = p[at.antilock] as number
+    road.antilockPhase = p[at.antilockPhase] as number
+    road.antilockPulse = p[at.antilockPulse] as number
     const air = this.air
     air.speed = p[at.speed] as number
     air.rush = p[at.rush] as number

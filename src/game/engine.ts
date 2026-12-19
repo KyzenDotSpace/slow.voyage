@@ -122,6 +122,7 @@ import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { wetLook } from './road-surface'
+import { AntilockRumble } from './rumble'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
@@ -286,6 +287,7 @@ export class RoadEngine {
   private releaseRepair = () => {}
   crash = new Crash()
   crashHazards = new CrashHazards()
+  rumble = new AntilockRumble()
   lightingAt = 0
   reflectionAt = Number.NEGATIVE_INFINITY
   dark = false
@@ -1880,14 +1882,17 @@ export class RoadEngine {
       }
       const blocked = this.controlsBlocked || document.hidden || !document.hasFocus()
       if (blocked) this.controller.suspend()
+      const pads = navigator.getGamepads()
       const frame = this.controller.read(
-        navigator.getGamepads(),
+        pads,
         this.settings.controllerDeadzone,
         this.settings.controllerMode === 'custom' ? this.settings.controllerBindings : null,
       )
       this.controllerStatus = frame.status
       if (blocked) return
       this.controllerInput = frame.input
+      if (frame.status === 'connected' && !this.paused)
+        this.rumble.update(pads, this.physics.antilockPhase, this.physics.speed)
       if (!this.paused) this.controllerLook = frame.look
       if (!this.paused && !this.settings.mouseEnabled) {
         if (frame.steerActive) this.manualOverride('steer')
