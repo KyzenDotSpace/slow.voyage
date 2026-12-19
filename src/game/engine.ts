@@ -1212,6 +1212,7 @@ export class RoadEngine {
     const refresh =
       roadChange ||
       settings.season !== this.settings.season ||
+      settings.units !== this.settings.units ||
       settings.rocks !== this.settings.rocks
     const vehicleChange =
       settings.vehicle !== this.settings.vehicle ||
