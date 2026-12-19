@@ -1,5 +1,5 @@
 import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { clamp, type Landscape, random, type World } from './world'
 
@@ -222,7 +222,7 @@ export function woodlandUnderstory(
         rng() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
       )
         continue
-      if (besideSheer(world, x, s, surface.height) || garageClearing(world, x, s)) continue
+      if (besideSheer(world, x, s, surface.height) || keptClear(world, x, s)) continue
       const height = 1.3 + rng() * 2.6
       shrubs.push({
         variant: rng() < 0.5 ? 2 : 3,
@@ -334,7 +334,7 @@ export function hedgerowPlants(
           rng() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
         )
           continue
-        if (garageClearing(world, x, s)) continue
+        if (keptClear(world, x, s)) continue
         const shade = 0.84 + rng() * 0.26
         if (!tree) {
           const swell = (noise(v, line * 19 + axis, 9, seed + 2203) + 1) / 2

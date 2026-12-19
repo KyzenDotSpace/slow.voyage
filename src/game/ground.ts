@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { boreFaces, crossingAt, crossingLayout, crossingSpan } from './crossings'
 import { fieldNoiseLayout, fieldNoisePixels, fieldNoiseShader } from './field-noise'
 import { sharpness } from './graphics'
 import { groundLayout, groundOffsets } from './ground-grid'
@@ -81,6 +82,7 @@ export class GroundWriter {
   private backward: number[] = []
   private forwardAt = Number.NaN
   private columns?: readonly number[]
+  private buried = false
 
   row(s: number, road: RoadSample, columns: readonly number[], offsets?: readonly number[]) {
     const span = this.span
@@ -98,6 +100,8 @@ export class GroundWriter {
     this.columns = columns
     let edge = Number.NaN
     let right = 0
+    const site = crossingAt(this.world, s, 0)
+    this.buried = !!site && site.kind === 'tunnel' && crossingSpan(site, s)
     for (const [i, x] of columns.entries()) {
       const left = edge === x - span ? right : height(x - span)
       edge = x + span
@@ -116,7 +120,8 @@ export class GroundWriter {
     const normal = this.normal
     this.normals.push(normal.x, normal.y, normal.z)
     const frame = Math.abs(distance) < 20 ? roadCoordinates(world, x, s, road) : null
-    this.roadDistances.push(Math.abs(frame?.distance ?? distance) - world.roadway.halfWidth)
+    const across = Math.abs(frame?.distance ?? distance) - world.roadway.halfWidth
+    this.roadDistances.push(this.buried ? Math.max(across, crossingLayout.clearing.tunnel) : across)
     this.bankHeights.push(
       elevation - (frame ? roadLevel(frame.road, frame.distance, world.roadway) : road.y),
     )
@@ -191,6 +196,7 @@ export function* groundRows(
   const indices: number[] = []
   const offsets = groundOffsets(world.roadway)
   const columns = offsets.length
+  const bores = boreFaces(world, start, groundLayout.tileLength)
   for (let row = 0; row <= rows; row++) {
     if (row && row % batch === 0) yield
     const s = start + (row * groundLayout.tileLength) / rows
@@ -202,7 +208,16 @@ export function* groundRows(
       offsets,
     )
     if (row < rows) {
+      const next = start + ((row + 1) * groundLayout.tileLength) / rows
+      const bore = bores.find(
+        (face) => (s < face.start && next >= face.start) || (s <= face.end && next > face.end),
+      )
       for (let col = 0; col < columns - 1; col++) {
+        if (
+          bore &&
+          Math.max(Math.abs(offsets[col] ?? 0), Math.abs(offsets[col + 1] ?? 0)) <= bore.reach
+        )
+          continue
         const n = row * columns + col
         indices.push(n, n + 1, n + columns, n + 1, n + columns + 1, n + columns)
       }

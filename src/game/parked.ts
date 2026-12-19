@@ -10,7 +10,7 @@ import {
   pickTone,
 } from './farmsteads'
 import { fenceLayout, fencePost, fenceStretch, clutterHash as hash, signLayout } from './fences'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
 import { roadCurvature, roadsideLayout } from './roadside'
@@ -157,7 +157,7 @@ function laybyCar(world: World, index: number): ParkedCar | null {
     const road = world.road(s)
     const offset = world.roadway.halfWidth + parkedLayout.kerb + (roll(30 + attempt) - 0.5) * 0.3
     const point = roadPoint(road, s, side * offset)
-    if (garageClearing(world, point.x, point.s)) continue
+    if (keptClear(world, point.x, point.s)) continue
     let flat = true
     for (const along of [-2.6, 0, 2.6])
       for (const reach of [offset - 1, offset + 1]) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Trunk } from './collision'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
 import type { World } from './world'
@@ -75,7 +75,7 @@ export function utilityPole(world: World, s: number): UtilityPole | null {
   if (!side) return null
   const road = world.road(s)
   const point = roadPoint(road, s, side * (utilityLayout.offset + world.roadway.widening))
-  if (garageClearing(world, point.x, point.s)) return null
+  if (keptClear(world, point.x, point.s)) return null
   const ground = world.height(point.x, point.s)
   if (ground < road.y - utilityLayout.below || ground > road.y + utilityLayout.above) return null
   const seed = world.settings.seed * 7919 + Math.round(s) * 3571

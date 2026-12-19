@@ -6,12 +6,14 @@ import { type Boulder, Boulders, boulderMaterial, planBoulders, planFlora } from
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
+import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
+import { crossingsIn } from './crossings'
 import { planCuttings } from './cuttings'
 import { farmClearing } from './farmsteads'
 import { type Clutter, roadsideClutter } from './fences'
 import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
-import { garageClearing, prepareGarages } from './garages'
+import { keptClear, prepareGarages } from './garages'
 import {
   grassBloom,
   grassDead,
@@ -238,6 +240,8 @@ export class Terrain {
     roughness: 0.9,
   })
   glowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true })
+  crossingMaterial = crossingMaterial()
+  crossingGlow = crossingGlow()
   fallShade = { value: 1 }
   fallMaterial: THREE.MeshStandardMaterial
   fallWarmUp: THREE.Mesh
@@ -611,6 +615,18 @@ export class Terrain {
     const rails = guardRails(this.world, start, groundLayout.tileLength)
     this.addBatch(group, rails, this.railMaterial)
     yield
+    const crossingSolids: Trunk[] = []
+    for (const site of crossingsIn(this.world, start, groundLayout.tileLength)) {
+      const built = crossingParts(this.world, site, start, groundLayout.tileLength)
+      if (built.body) {
+        const body = this.addMesh(group, built.body, this.crossingMaterial)
+        body.castShadow = true
+        body.name = `crossing-${site.kind}`
+      }
+      if (built.glow) this.addMesh(group, built.glow, this.crossingGlow).name = 'crossing-lamps'
+      crossingSolids.push(...built.solids)
+    }
+    yield
     const profile = landscapeProfiles[settings.landscape]
     const low = this.quality === 'low'
     const treeCount =
@@ -626,7 +642,7 @@ export class Terrain {
       d: (rng() > 0.5 ? 1 : -1) * (12 + rng() ** 1.5 * 250),
     }))
     const matrix = new THREE.Object3D()
-    const trunks: Trunk[] = []
+    const trunks: Trunk[] = [...crossingSolids]
     const posts = delineators(this.world, start, groundLayout.tileLength)
     const signs = chevrons(this.world, start, groundLayout.tileLength)
     const boards = signBoards(this.world, start, groundLayout.tileLength)
@@ -737,7 +753,7 @@ export class Terrain {
       ].filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
-          !garageClearing(this.world, boulder.x, boulder.s) &&
+          !keptClear(this.world, boulder.x, boulder.s) &&
           !farmClearing(this.world, boulder.x, boulder.s) &&
           !villageClearing(this.world, boulder.x, boulder.s),
       )
@@ -760,7 +776,7 @@ export class Terrain {
       const planted = planFlora(this.world, start, groundLayout.tileLength, id).filter(
         (plant) =>
           !waterfallClearing(falls, plant.x, plant.s) &&
-          !garageClearing(this.world, plant.x, plant.s) &&
+          !keptClear(this.world, plant.x, plant.s) &&
           !farmClearing(this.world, plant.x, plant.s) &&
           !villageClearing(this.world, plant.x, plant.s) &&
           !scattered.some(
@@ -789,7 +805,7 @@ export class Terrain {
     ).filter(
       (tree) =>
         !waterfallClearing(falls, tree.x, tree.s) &&
-        !garageClearing(this.world, tree.x, tree.s) &&
+        !keptClear(this.world, tree.x, tree.s) &&
         !farmClearing(this.world, tree.x, tree.s) &&
         !villageClearing(this.world, tree.x, tree.s),
     )
@@ -816,7 +832,7 @@ export class Terrain {
           if (
             ground === null ||
             waterfallClearing(falls, point.x, point.s) ||
-            garageClearing(this.world, point.x, point.s)
+            keptClear(this.world, point.x, point.s)
           )
             continue
           pose.position.set(point.x, ground - 0.05, start - point.s)
@@ -927,7 +943,7 @@ export class Terrain {
         if (Math.abs(d) < (shrub ? 7 : (profile.roadside.reach ?? 12)) + widening) continue
         const x = this.world.road(s).x + d
         if (
-          garageClearing(this.world, x, s) ||
+          keptClear(this.world, x, s) ||
           farmClearing(this.world, x, s) ||
           villageClearing(this.world, x, s)
         )
@@ -1019,7 +1035,7 @@ export class Terrain {
           (halfWidth + roadLayout.shoulder + 0.15 + vergeStart(s) + rng() ** 2.2 * (23 - widening))
       const road = this.world.road(s)
       const x = road.x + d
-      if (garageClearing(this.world, x, s)) continue
+      if (keptClear(this.world, x, s)) continue
       const roadsideDistance = Math.abs(roadCoordinates(this.world, x, s).distance)
       if (roadsideDistance < halfWidth + roadLayout.shoulder) continue
       const elevation = groundSurface.sample(x, s)
@@ -1055,7 +1071,7 @@ export class Terrain {
         this.world.road(s).x +
         side *
           (halfWidth - creepLook.tuftInset + rng() * (creepLook.tuftInset + roadLayout.shoulder))
-      if (garageClearing(this.world, x, s)) continue
+      if (keptClear(this.world, x, s)) continue
       const [least, most] = creepLook.scale
       const [low, high] = creepLook.height
       const spread = least + rng() * (most - least)

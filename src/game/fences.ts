@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { FenceSpan, Trunk } from './collision'
 import { fenceKey } from './fence-damage'
-import { garageClearing } from './garages'
+import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
 import type { World } from './world'
@@ -223,7 +223,7 @@ export function fencePost(
   const road = world.road(s)
   const wobble = Math.sin(s * 0.013 + side) * 0.35 + (hash(seed, bay, side, 7) - 0.5) * 0.14
   const point = roadPoint(road, s, side * (stretch.offset + world.roadway.widening + wobble))
-  if (garageClearing(world, point.x, point.s) || clear(point.x, point.s)) return null
+  if (keptClear(world, point.x, point.s) || clear(point.x, point.s)) return null
   const ground = world.height(point.x, point.s)
   if (ground < 0.4) return null
   if (ground < road.y - fenceLayout.below || ground > road.y + fenceLayout.above) return null
@@ -532,7 +532,7 @@ export function signSpots(
       s,
       side * (signLayout.offset + world.roadway.widening + hash(seed, index, 107) * 0.5),
     )
-    if (garageClearing(world, point.x, point.s) || clear(point.x, point.s)) continue
+    if (keptClear(world, point.x, point.s) || clear(point.x, point.s)) continue
     const ground = world.height(point.x, point.s)
     if (ground < road.y - 1.5 || ground > road.y + 2) continue
     const old = hash(seed, index, 109) < signLayout.old

@@ -1,4 +1,5 @@
 import type { Trunk } from './collision'
+import { crossingClearing } from './crossings'
 import { smoothStep } from './field'
 import { landscapeIds } from './landscapes'
 import { guardrailAt, roadLayout, roadPoint, roadways } from './road'
@@ -293,6 +294,10 @@ export function nearestGarage(world: World, x: number, s: number) {
     if (!found || Math.abs(along) < Math.abs(found.along)) found = { garage, along, across }
   }
   return found
+}
+
+export function keptClear(world: World, x: number, s: number) {
+  return garageClearing(world, x, s) || crossingClearing(world, x, s)
 }
 
 export function garageClearing(world: World, x: number, s: number) {

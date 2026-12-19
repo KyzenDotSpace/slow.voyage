@@ -2,7 +2,7 @@ import { boulderMaterial, planBoulders, planFlora } from './boulders'
 import { bodyFootprint } from './car-bodies'
 import { type FenceSpan, fenceSamples, type Trunk, terrainBounds, trunkRadius } from './collision'
 import { fenceSpans } from './fences'
-import { garageClearing, garageFrame, garageSolids, garagesNear } from './garages'
+import { garageFrame, garageSolids, garagesNear, keptClear } from './garages'
 import { surfaceGrip } from './grip'
 import { groundLayout } from './ground-grid'
 import { landmarkSolid, landmarksBetween } from './landmarks'
@@ -36,7 +36,7 @@ export function obstacleField(world: World) {
       if (fall.s >= start && fall.s < end && !fall.cliff) trunks.push(...cragFootprint(fall))
     for (const landmark of landmarksBetween(world, start, end)) trunks.push(landmarkSolid(landmark))
     const clear = (x: number, s: number) =>
-      !waterfallClearing(falls, x, s) && !garageClearing(world, x, s)
+      !waterfallClearing(falls, x, s) && !keptClear(world, x, s)
     const scattered = planBoulders(
       world,
       start,
