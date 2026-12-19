@@ -100,6 +100,8 @@ export interface Scene {
     narrow: number
     stature?: number
     thicket?: number
+    scrub?: number
+    rubble?: number
     reach?: number
   }
   grass: number

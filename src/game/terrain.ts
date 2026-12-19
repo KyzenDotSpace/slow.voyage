@@ -62,6 +62,7 @@ import {
 } from './roadside'
 import { RoamingMeadow } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
+import { dryScrub, vergeRubble } from './scrub'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
@@ -729,6 +730,7 @@ export class Terrain {
           groundLayout.tileLength,
           random(Math.imul(id, 743) + settings.seed * 307 + 13),
         ),
+        ...vergeRubble(this.world, start, groundLayout.tileLength, profile.roadside.rubble ?? 0),
       ].filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
@@ -841,13 +843,22 @@ export class Terrain {
     const stature = profile.roadside.stature ?? 1
     const narrow = Math.round(treeCount * profile.roadside.narrow)
     const broadleaf = treeCount - conifers - narrow
-    const thicket = vergeThicket(
-      this.world,
-      start,
-      groundLayout.tileLength,
-      profile.roadside.thicket ?? 0,
-      low ? 0.5 : 1,
-    ).filter(
+    const thicket = [
+      ...vergeThicket(
+        this.world,
+        start,
+        groundLayout.tileLength,
+        profile.roadside.thicket ?? 0,
+        low ? 0.5 : 1,
+      ),
+      ...dryScrub(
+        this.world,
+        start,
+        groundLayout.tileLength,
+        profile.roadside.scrub ?? 0,
+        low ? 0.5 : 1,
+      ),
+    ].filter(
       (shrub) =>
         !waterfallClearing(falls, shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
     )

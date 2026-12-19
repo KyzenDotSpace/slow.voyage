@@ -381,7 +381,7 @@ export const canyon: Scene = {
   snowLine: null,
   treeLine: null,
   woodland: null,
-  roadside: { trees: 4, shrubs: 36, conifers: 0.75, narrow: 0 },
+  roadside: { trees: 4, shrubs: 20, conifers: 0.75, narrow: 0, scrub: 0.68, rubble: 0.4 },
   grass: 1600,
   ground: { base: '#b6623a', light: '#d88c56' },
   field,
