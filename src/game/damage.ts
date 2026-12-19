@@ -6,6 +6,41 @@ export const corners = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'] as c
 export type Corner = (typeof corners)[number]
 export const lampNames = ['headLeft', 'headRight', 'tailLeft', 'tailRight'] as const
 export type LampName = (typeof lampNames)[number]
+export const partNames = [
+  'mirrorLeft',
+  'mirrorRight',
+  'lampHeadLeft',
+  'lampHeadRight',
+  'lampTailLeft',
+  'lampTailRight',
+  'capFrontLeft',
+  'capFrontRight',
+  'capRearLeft',
+  'capRearRight',
+] as const
+export type PartName = (typeof partNames)[number]
+
+export const partLayout = {
+  mirrorBack: 0.72,
+  mirrorReach: 0.62,
+  mirrorBreak: 0.3,
+  mirrorScrape: 7,
+  lampBreak: 0.55,
+  capBreak: 0.4,
+  bumperDepth: 0.65,
+  bumperHinge: 0.3,
+  bumperHang: 0.42,
+  bumperSpan: 0.7,
+  bumperAgain: 0.3,
+  bumperTouch: 0.8,
+} as const
+
+export interface Fall {
+  part: PartName
+  normalX: number
+  normalS: number
+  severity: number
+}
 
 export const damageLayout = {
   threshold: 3.5,
@@ -165,6 +200,20 @@ export interface Fault {
   grip: Record<Corner, number>
 }
 
+const lampParts: Record<LampName, PartName> = {
+  headLeft: 'lampHeadLeft',
+  headRight: 'lampHeadRight',
+  tailLeft: 'lampTailLeft',
+  tailRight: 'lampTailRight',
+}
+
+const capParts: Record<Corner, PartName> = {
+  frontLeft: 'capFrontLeft',
+  frontRight: 'capFrontRight',
+  rearLeft: 'capRearLeft',
+  rearRight: 'capRearRight',
+}
+
 const cornerNames: Record<Corner, string> = {
   frontLeft: 'Front left',
   frontRight: 'Front right',
@@ -243,6 +292,10 @@ export class CarDamage {
   }
   lamps: Record<LampName, number> = { headLeft: 1, headRight: 1, tailLeft: 1, tailRight: 1 }
   screen: Crack = { amount: 0, x: 0 }
+  lost = new Set<PartName>()
+  bumpers: Record<Corner, number> = { frontLeft: 0, frontRight: 0, rearLeft: 0, rearRight: 0 }
+  falls: Fall[] = []
+  mirrorAt: number | null = null
   engine = 1
   hazards = false
   version = 0
@@ -262,6 +315,7 @@ export class CarDamage {
 
   configure(chassis: Chassis) {
     this.chassis = chassis
+    this.mirrorAt = null
     this.repair()
   }
 
@@ -272,6 +326,8 @@ export class CarDamage {
       this.screen.amount > 0 ||
       this.engine < 1 ||
       this.hazards ||
+      this.lost.size > 0 ||
+      corners.some((corner) => this.bumpers[corner] > 0) ||
       lampNames.some((lamp) => this.lamps[lamp] < 1) ||
       corners.some((corner) => {
         const tyre = this.tyres[corner]
@@ -287,6 +343,9 @@ export class CarDamage {
     for (const corner of corners) this.tyres[corner] = freshTyre()
     for (const lamp of lampNames) this.lamps[lamp] = 1
     this.screen = { amount: 0, x: 0 }
+    this.lost.clear()
+    for (const corner of corners) this.bumpers[corner] = 0
+    this.falls = []
     this.engine = 1
     this.hazards = false
     this.flats = 0
@@ -303,6 +362,16 @@ export class CarDamage {
     return notices
   }
 
+  drainFalls() {
+    const falls = this.falls
+    this.falls = []
+    return falls
+  }
+
+  bumperTouching(corner: Corner) {
+    return this.bumpers[corner] >= partLayout.bumperTouch
+  }
+
   strike(impact: Impact) {
     const severity = severityOf(impact.speed, impact.material)
     if (severity <= 0) return 0
@@ -317,6 +386,7 @@ export class CarDamage {
       this.dent(point.x, point.s, nx, ns, severity, impact.material)
       this.scuff(point.x, point.s, nx, ns, Math.min(1, 0.45 + severity), impact.material)
       critical = this.breakLamps(point.x, point.s, severity) || critical
+      this.loosen(point.x, point.s, nx, ns, severity)
       critical = this.crackScreen(point.x, point.s, severity) || critical
       critical = this.hurtEngine(point.s, severity) || critical
     }
@@ -348,6 +418,13 @@ export class CarDamage {
       Math.min(1, speed * dt * damageLayout.scrapeGrowth),
       'rail',
     )
+    if (speed >= partLayout.mirrorScrape && this.chassis.wheels === 4) {
+      const side = point.x > 0 ? 1 : -1
+      const mirror = side > 0 ? 'mirrorRight' : 'mirrorLeft'
+      const along = Math.abs(point.s - this.mirrorS())
+      if (Math.abs(normalX) / length > 0.6 && along < partLayout.mirrorReach)
+        this.lose(mirror, normalX / length, normalS / length, speed / 20)
+    }
     this.version++
   }
 
@@ -450,6 +527,51 @@ export class CarDamage {
         )
       })
       .map((corner) => wheelCodes[corner])
+  }
+
+  private mirrorS() {
+    return this.mirrorAt ?? this.chassis.wheelbase / 2 - partLayout.mirrorBack
+  }
+
+  private lose(part: PartName, normalX: number, normalS: number, severity: number) {
+    if (this.lost.has(part)) return
+    this.lost.add(part)
+    this.falls.push({ part, normalX, normalS, severity })
+    this.bodyVersion++
+  }
+
+  private loosen(x: number, s: number, nx: number, ns: number, severity: number) {
+    const { footprint, wheels } = this.chassis
+    if (wheels !== 4) return
+    const lose = (part: PartName) => this.lose(part, nx, ns, severity)
+    for (const side of [-1, 1]) {
+      const distance = Math.hypot(side * footprint.halfWidth - x, this.mirrorS() - s)
+      if (distance > partLayout.mirrorReach) continue
+      const force = severity * Math.sqrt(1 - distance / partLayout.mirrorReach)
+      if (force >= partLayout.mirrorBreak) lose(side > 0 ? 'mirrorRight' : 'mirrorLeft')
+    }
+    if (severity >= partLayout.lampBreak)
+      for (const lamp of lampNames) {
+        if (lampState(this.lamps[lamp]) !== 'broken') continue
+        const spot = this.lampSpot(lamp)
+        if (Math.hypot(spot.x - x, spot.s - s) > damageLayout.lampReach + severity * 0.35) continue
+        lose(lampParts[lamp])
+      }
+    const front = s > footprint.front - partLayout.bumperDepth
+    const rear = s < -footprint.rear + partLayout.bumperDepth
+    if ((front || rear) && severity >= partLayout.bumperHang) {
+      const corner = cornerOf(front, x)
+      const reach = Math.abs(x) / footprint.halfWidth
+      if (reach >= partLayout.bumperHinge) {
+        const before = this.bumpers[corner]
+        const hang = Math.min(1, (severity - partLayout.bumperHang * 0.5) / partLayout.bumperSpan)
+        this.bumpers[corner] = Math.min(
+          1,
+          Math.max(before, hang, before > 0 ? before + partLayout.bumperAgain * severity : 0),
+        )
+        if (this.bumpers[corner] !== before) this.bodyVersion++
+      }
+    }
   }
 
   private dent(
@@ -612,6 +734,8 @@ export class CarDamage {
             Math.max(0, nx * side) * 0.9 + Math.max(0, front ? ns : -ns) * (0.45 + 0.4 * inline),
           )
       const force = severity * Math.sqrt(1 - distance / reach) * facing
+      if (!under && wheels === 4 && force >= partLayout.capBreak)
+        this.lose(capParts[corner], nx, ns, severity)
       const tyre = this.tyres[corner]
       const name = cornerNames[corner]
       const bend = Math.min(
