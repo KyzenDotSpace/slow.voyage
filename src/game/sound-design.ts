@@ -734,9 +734,15 @@ export function tyreSignals(wheels: readonly TyreWheel[], out: TyreSignals) {
   return out
 }
 
-export function squealRoughness(slip: number, spin: number) {
+export const greasySqueal = { drop: 0.14, rough: 0.35 }
+
+export function squealRoughness(slip: number, spin: number, scorched = 0) {
   const deep = smoothStep(clamp((slip - 0.3) / 0.5, 0, 1))
-  return clamp(0.12 + 0.45 * deep + 0.5 * clamp(spin / 0.4, 0, 1), 0, 0.85)
+  return clamp(
+    0.12 + 0.45 * deep + 0.5 * clamp(spin / 0.4, 0, 1) + greasySqueal.rough * scorched,
+    0,
+    0.85,
+  )
 }
 
 export function skidLevel(locked: number, speed: number) {

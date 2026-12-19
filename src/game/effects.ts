@@ -10,6 +10,7 @@ import type { CarPhysics } from './physics'
 import { roadCoordinates, roadLayout } from './road'
 import { snowPack } from './snow'
 import type { WheelState } from './suspension'
+import { overheat, tyreHeat } from './tyre-heat'
 import { wakeDensity } from './wake'
 import type { Settings, World } from './world'
 
@@ -24,6 +25,7 @@ export const sparking: ReadonlySet<ObstacleMaterial> = new Set<ObstacleMaterial>
 export const effectsLayout = {
   smokeSlip: 0.38,
   smokeSpan: 0.35,
+  scorchSmoke: 0.8,
   dustStart: 2.5,
   dustFull: 24,
   frontDust: 0.5,
@@ -105,7 +107,9 @@ function clamp01(value: number) {
 
 export function wheelPlume(
   out: Plume,
-  wheel: Pick<WheelState, 'onRoad' | 'sand' | 'slip' | 'locked' | 'puddle' | 'contact'>,
+  wheel: Pick<WheelState, 'onRoad' | 'sand' | 'slip' | 'locked' | 'puddle' | 'contact'> & {
+    heat?: number
+  },
   speed: number,
   ground: { wet: boolean; snowy: boolean; wading: boolean; cover: number; tyres: number },
 ) {
@@ -146,7 +150,10 @@ export function wheelPlume(
   )
   if (spin > 0 && !ground.wet) {
     out.kind = ground.snowy ? 'dust' : 'smoke'
-    out.strength = Math.min(1, spin) * (ground.snowy ? 0.24 : 0.65)
+    out.strength =
+      Math.min(1, spin) *
+      (ground.snowy ? 0.24 : 0.65) *
+      (1 + overheat(wheel.heat ?? tyreHeat.warm) * effectsLayout.scorchSmoke)
     return out
   }
   if (ground.wet) {

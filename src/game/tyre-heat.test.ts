@@ -1,8 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import { bodySlip } from './drift'
+import { type Plume, wheelPlume } from './effects'
 import { CarPhysics, type Input } from './physics'
 import { Pilot } from './pilot'
-import { ambientTemperature, rubberGrip, tyreGrip, tyreHeat, warmTyres } from './tyre-heat'
+import { greasySqueal, squealRoughness } from './sound-design'
+import {
+  ambientTemperature,
+  overheat,
+  rubberGrip,
+  tyreGrip,
+  tyreHeat,
+  warmTyres,
+} from './tyre-heat'
 import { defaults, type Settings, World } from './world'
 
 class Flat extends World {
@@ -156,6 +165,24 @@ describe('drifting', () => {
     expect(Math.min(...rears(car))).toBeGreaterThan(tyreHeat.window.from)
     expect(Math.max(...fronts(car))).toBeLessThan(tyreHeat.window.to)
     expect(Math.min(...rears(car).map(tyreGrip))).toBeLessThan(0.98)
+  })
+
+  test('scorched rears smoke more for the same slip', () => {
+    const plume = (heat: number) =>
+      wheelPlume(
+        {} as Plume,
+        { onRoad: true, sand: false, slip: 0.7, locked: false, puddle: 0, contact: true, heat },
+        15,
+        { wet: false, snowy: false, wading: false, cover: 0, tyres: 0 },
+      ).strength
+    expect(plume(tyreHeat.warm)).toBeGreaterThan(0)
+    expect(plume(tyreHeat.scorch)).toBeGreaterThan(plume(tyreHeat.warm) * 1.6)
+    expect(overheat(tyreHeat.warm)).toBe(0)
+  })
+
+  test('scorched rears squeal lower and rougher', () => {
+    expect(squealRoughness(0.5, 0, 1)).toBeGreaterThan(squealRoughness(0.5, 0, 0) + 0.25)
+    expect(greasySqueal.drop).toBeGreaterThan(0.1)
   })
 
   test('the tyres cool down again once the drift is over', () => {
