@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react'
+
 export const coverLayout = {
   width: 1600,
   height: 900,
@@ -41,7 +43,11 @@ export function LoadingCover({
 }) {
   const shown = ready ? 1 : Math.max(0, Math.min(1, fraction))
   return (
-    <div className={`loading-cover ${ready ? 'is-ready' : ''}`} aria-hidden="true">
+    <div
+      className={`loading-cover ${ready ? 'is-ready' : ''}`}
+      style={{ '--built': shown } as CSSProperties}
+      aria-hidden="true"
+    >
       <svg
         viewBox={`0 0 ${coverLayout.width} ${coverLayout.height}`}
         preserveAspectRatio="xMidYMid slice"
@@ -52,18 +58,13 @@ export function LoadingCover({
           <path key={ring} className="loading-ring" data-major={index % 4 === 0} d={ring} />
         ))}
         <path className="loading-road" d={road} />
-        <path
-          className="loading-trace"
-          d={road}
-          pathLength={1}
-          style={{ strokeDashoffset: 1 - shown }}
-        />
+        <path className="loading-trace" d={road} pathLength={1} />
       </svg>
       <div className="loading-meter">
         <span>{stage}</span>
-        <b>{Math.round(shown * 100)}%</b>
+        <b />
         <i>
-          <span style={{ transform: `scaleX(${shown})` }} />
+          <span />
         </i>
       </div>
     </div>

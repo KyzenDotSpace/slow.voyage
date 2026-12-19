@@ -168,7 +168,7 @@ describe('static groups', () => {
 
 describe('long-lived instance pools re-anchor without moving anything', () => {
   test('boulder pools shift their stored depths when the anchor follows the car', () => {
-    const boulders = new Boulders('highlands')
+    const boulders = new Boulders('highlands', 'summer')
     const geometry = new THREE.BoxGeometry()
     const material = new THREE.MeshStandardMaterial()
     const model = {

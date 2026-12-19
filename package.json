@@ -14,7 +14,7 @@
   },
   "scripts": {
     "dev": "bun run --bun vite --host 0.0.0.0 --port 3002 --strictPort",
-    "build": "bun run --bun vite build && bun scripts/seo.ts && bun scripts/offline.ts",
+    "build": "bun run --bun vite build && bun scripts/preload-scene.ts && bun scripts/seo.ts && bun scripts/offline.ts",
     "preview": "bun run --bun vite preview --host 0.0.0.0 --port 3002 --strictPort",
     "check": "bun run --bun tsr generate && bun run --bun tsc --noEmit && bun run --bun tsc --project tsconfig.worker.json",
     "lint": "biome check .",

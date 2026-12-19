@@ -148,6 +148,17 @@ function shaded(world: World, group: FloraGroup, x: number, s: number, rng: () =
   return cover >= group.woodland && chance < cover
 }
 
+export function seasonKinds(kinds: Record<string, RoadsideKind>, season: Season) {
+  const looks = new Set(Object.values(kinds).flatMap((kind) => Object.values(kind.looks ?? {})))
+  const shown = new Set<RoadsideKind>()
+  for (const [name, kind] of Object.entries(kinds)) {
+    if (looks.has(name)) continue
+    const spec = kinds[kind.looks?.[season] ?? name]
+    if (spec && !(season === 'winter' && spec.leafy)) shown.add(spec)
+  }
+  return [...shown]
+}
+
 function dressed(world: World, plants: Boulder[]) {
   const { landscape, season } = world.settings
   const kinds = landscapeProfiles[landscape].kinds
@@ -413,20 +424,23 @@ export class Boulders {
   private plain = new THREE.Color('#ffffff')
   private tone = new THREE.Color('#8c877a')
   private season: Season = 'summer'
+  private wanted = ''
   private disposed = false
   loaded = false
   failed = false
   revision = 0
   anchor = 0
   ready: Promise<void> = Promise.resolve()
-  constructor(landscape: Landscape) {
-    this.use(landscape)
+  constructor(landscape: Landscape, season: Season) {
+    this.use(landscape, season)
   }
-  use(landscape: Landscape) {
+  use(landscape: Landscape, season: Season) {
     const kinds = landscapeProfiles[landscape].kinds
-    if (kinds === this.kinds) return
+    const wanted = `${landscape}/${season}`
+    if (wanted === this.wanted) return
+    this.wanted = wanted
     this.kinds = kinds
-    const missing = Object.values(kinds).filter((kind) => !this.models.has(kind))
+    const missing = seasonKinds(kinds, season).filter((kind) => !this.models.has(kind))
     if (!missing.length) {
       this.loaded = true
       this.failed = false
@@ -435,7 +449,7 @@ export class Boulders {
     this.loaded = false
     this.ready = Promise.all(missing.map((kind) => this.load(kind))).then(
       () => {
-        if (this.kinds !== kinds || this.disposed) return
+        if (this.wanted !== wanted || this.disposed) return
         this.loaded = true
         this.failed = false
         this.revision++
@@ -443,7 +457,7 @@ export class Boulders {
         this.dress(this.season)
       },
       () => {
-        if (this.kinds !== kinds) return
+        if (this.wanted !== wanted) return
         this.loaded = false
         this.failed = true
       },

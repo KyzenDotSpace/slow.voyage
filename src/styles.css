@@ -133,7 +133,19 @@ svg {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+@property --shown {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --percent {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
 .loading-cover {
+  --shown: min(1, var(--fetched, 0) * 0.8 + var(--built, 0) * 0.2);
+  --percent: calc(var(--shown) * 100);
   position: absolute;
   inset: 0;
   z-index: -2;
@@ -145,6 +157,7 @@ svg {
     visibility 0s linear 1.45s;
 }
 .loading-cover.is-ready {
+  --shown: 1;
   opacity: 0;
   visibility: hidden;
 }
@@ -176,6 +189,7 @@ svg {
   stroke-width: 3;
   stroke-linecap: round;
   stroke-dasharray: 1 1;
+  stroke-dashoffset: calc(1 - var(--shown));
   transition: stroke-dashoffset 0.4s ease-out;
 }
 .loading-meter {
@@ -195,6 +209,10 @@ svg {
 .loading-meter b {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  counter-reset: percent var(--percent);
+}
+.loading-meter b::after {
+  content: counter(percent) "%";
 }
 .loading-meter i {
   grid-column: 1 / -1;
@@ -206,6 +224,7 @@ svg {
   height: 100%;
   background: var(--hud-amber);
   transform-origin: left center;
+  transform: scaleX(var(--shown));
   transition: transform 0.4s ease-out;
 }
 @media (max-width: 700px) {

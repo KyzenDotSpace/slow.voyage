@@ -357,7 +357,7 @@ export class Terrain {
       landscapeProfiles[world.settings.landscape].boles,
     )
     this.tintFoliage(world.settings)
-    this.boulders = software ? null : new Boulders(world.settings.landscape)
+    this.boulders = software ? null : new Boulders(world.settings.landscape, world.settings.season)
     this.scenery = new OpenScenery(
       world,
       this.foliage,
@@ -1448,7 +1448,7 @@ export class Terrain {
     this.clear()
     this.setDetail(quality)
     this.rebuilding = true
-    this.boulders?.use(settings.landscape)
+    this.boulders?.use(settings.landscape, settings.season)
     this.foliage.use(
       landscapeProfiles[settings.landscape].trees,
       landscapeProfiles[settings.landscape].boles,

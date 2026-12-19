@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { allArrived, expectArrival } from './arrivals'
 import {
   Atmosphere,
   atmosphereProfile,
@@ -733,14 +734,23 @@ export class RoadEngine {
     this.crash.fit(this.settings)
     const noise = this.terrain.grassMaterial.fieldUniforms.fieldNoiseMap
     this.lamps = new Lamps()
+    let bodyArrived = () => {}
+    expectArrival(new Promise<void>((resolve) => (bodyArrived = resolve)))
     const dressed = () => {
+      bodyArrived()
       this.workshop.dressed(this.car)
       this.shadeUnderside(this.car)
       this.configureHeadlights()
       this.applyLighting()
     }
-    if (budget.software || !dressVehicle(this.car, this.settings, dressed, this.bodyMissing))
+    const missing = (body: CarBody) => {
+      bodyArrived()
+      this.bodyMissing(body)
+    }
+    if (budget.software || !dressVehicle(this.car, this.settings, dressed, missing)) {
+      bodyArrived()
       this.workshop.dressed(this.car)
+    }
     finishPaint(this.car.body, this.settings.color)
     this.shadeUnderside(this.car)
     this.contact.add(this.wheelShade)
@@ -795,6 +805,7 @@ export class RoadEngine {
       this.terrain.boulders?.ready,
       this.terrain.foliage.ready,
       this.paint(),
+      allArrived(),
     ])
     if (this.disposed) return
     this.terrain.update(p.s, 0, p.s, p.x)
