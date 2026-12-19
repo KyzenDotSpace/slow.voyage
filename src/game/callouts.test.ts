@@ -117,18 +117,44 @@ describe('event thresholds', () => {
     expect(wide.heard).toEqual([])
   })
 
-  test('threading between an overtaken car and an oncoming one is one thread callout', () => {
+  test('threading between an overtaken car and an oncoming one upgrades to a thread', () => {
+    const callouts = new DrivingCallouts()
     const { heard } = drive(
-      new DrivingCallouts(),
+      callouts,
       [
         { slot: 1, lateral: gapFor(0.8), start: 20, speed: kmh(50) },
         { slot: 2, lateral: -gapFor(0.9), start: 60, speed: kmh(70), oncoming: true },
       ],
       kmh(100),
+      2.2,
+    )
+    expect(heard.map((callout) => callout.kind).sort()).toEqual(['oncoming', 'pass', 'thread'])
+    expect(heard.at(-1)?.word).toBe('Needle')
+    expect(callouts.queue.current?.kind).toBe('thread')
+    expect(callouts.queue.pending).toBe(0)
+  })
+
+  test('passes on the same side or too far apart in time never thread', () => {
+    const sameSide = drive(
+      new DrivingCallouts(),
+      [
+        { slot: 1, lateral: gapFor(0.8), start: 20, speed: kmh(50) },
+        { slot: 2, lateral: gapFor(0.9), start: 22, speed: kmh(50) },
+      ],
+      kmh(100),
       4,
     )
-    expect(heard.map((callout) => callout.kind)).toEqual(['thread'])
-    expect(heard[0]?.word).toBe('Needle')
+    expect(sameSide.heard.map((callout) => callout.kind)).toEqual(['pass', 'pass'])
+    const apart = drive(
+      new DrivingCallouts(),
+      [
+        { slot: 1, lateral: gapFor(0.8), start: 20, speed: kmh(50) },
+        { slot: 2, lateral: -gapFor(0.9), start: 140, speed: kmh(70), oncoming: true },
+      ],
+      kmh(100),
+      4,
+    )
+    expect(apart.heard.map((callout) => callout.kind)).toEqual(['pass', 'oncoming'])
   })
 
   test('a car first seen alongside is not a pass', () => {
@@ -272,6 +298,19 @@ describe('queue', () => {
       queue.tick(calloutRules.show)
     }
     expect(order).toEqual([1, 6, 7, 8])
+  })
+
+  test('a thread replaces the callout it grew from instead of waiting behind it', () => {
+    const queue = new CalloutQueue()
+    queue.push(callout(1))
+    queue.push(callout(2))
+    queue.upgrade([1, 2], { ...callout(3), kind: 'thread', word: 'Threaded' })
+    expect(queue.current?.id).toBe(3)
+    expect(queue.pending).toBe(0)
+    queue.push(callout(4))
+    queue.upgrade([9], callout(5))
+    expect(queue.current?.id).toBe(3)
+    expect(queue.pending).toBe(2)
   })
 
   test('listeners hear each change', () => {

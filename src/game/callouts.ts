@@ -80,8 +80,10 @@ interface Recent {
   age: number
   side: number
   clear: number
-  event: Omit<Callout, 'id' | 'chain'> | null
+  shown: number | null
 }
+
+type Scored = Omit<Callout, 'id' | 'chain'>
 
 type Tier = 0 | 1 | 2
 type Bounds = readonly [number, number, number]
@@ -129,6 +131,12 @@ export class CalloutQueue {
     this.shown += dt
     if (this.shown < calloutRules.show) return
     this.show(this.waiting.shift() ?? null)
+  }
+
+  upgrade(replaced: readonly (number | null)[], callout: Callout) {
+    this.waiting = this.waiting.filter((waiting) => !replaced.includes(waiting.id))
+    if (this.current && replaced.includes(this.current.id)) return this.show(callout)
+    this.push(callout)
   }
 
   clear() {
@@ -231,26 +239,22 @@ export class DrivingCallouts {
   private passed(track: Track, speed: number) {
     if (track.clear < 0) return
     const event = classifyPass(track, speed)
+    const shown = event ? this.score(event).id : null
     const { thread } = calloutRules
-    if (track.clear >= thread.clear) {
-      if (event) this.score(event)
-      return
-    }
+    if (track.clear >= thread.clear) return
     const other = this.recent.find((entry) => entry.side === -track.side)
     if (!other) {
-      this.recent.push({ age: 0, side: track.side, clear: track.clear, event })
+      this.recent.push({ age: 0, side: track.side, clear: track.clear, shown })
       return
     }
     this.recent.splice(this.recent.indexOf(other), 1)
-    this.score(scored('thread', descending(Math.max(other.clear, track.clear), thread.tiers)))
+    const tier = descending(Math.max(other.clear, track.clear), thread.tiers)
+    this.score(scored('thread', tier), [other.shown, shown])
   }
 
   private settle(dt: number) {
     for (const entry of this.recent) entry.age += dt
-    while ((this.recent[0]?.age ?? 0) >= calloutRules.thread.window) {
-      const entry = this.recent.shift()
-      if (entry?.event) this.score(entry.event)
-    }
+    this.recent = this.recent.filter((entry) => entry.age < calloutRules.thread.window)
     if (!this.chain.count) return
     this.chain.calm += dt
     if (this.chain.calm < calloutRules.chain.calm) return
@@ -260,19 +264,21 @@ export class DrivingCallouts {
       this.emit({ kind: 'bank', word: 'Chain banked', points: total * multiplier(count) })
   }
 
-  private score(event: Omit<Callout, 'id' | 'chain'>) {
+  private score(event: Scored, replaced: readonly (number | null)[] = []) {
     this.chain.count += 1
     this.chain.total += event.points
     this.chain.calm = 0
-    this.emit(event)
+    return this.emit(event, replaced)
   }
 
-  private emit(event: Omit<Callout, 'id' | 'chain'>) {
+  private emit(event: Scored, replaced: readonly (number | null)[] = []) {
     this.serial += 1
     const chain = event.kind === 'lost' || event.kind === 'bank' ? 0 : this.chain.count
     const callout = { ...event, id: this.serial, chain }
-    this.queue.push(callout)
+    if (replaced.length) this.queue.upgrade(replaced, callout)
+    else this.queue.push(callout)
     this.onCallout?.(callout)
+    return callout
   }
 }
 
