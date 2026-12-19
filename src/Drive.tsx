@@ -28,7 +28,7 @@ import { useEffect, useRef } from 'react'
 import { Gauge, MouseBar, PlaceCard, TotalDistance, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
-import { HudCards } from './components/HudCards'
+import { CalloutBanner, HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
@@ -67,6 +67,7 @@ export function Drive() {
     settings,
     state,
     telemetry,
+    callouts,
     lifetime,
     started,
     ready,
@@ -506,6 +507,7 @@ export function Drive() {
           </section>
         </Modal>
       )}
+      {started && settings.callouts && <CalloutBanner callouts={callouts} />}
       <HudCards />
     </main>
   )

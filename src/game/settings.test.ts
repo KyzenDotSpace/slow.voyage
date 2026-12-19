@@ -62,6 +62,7 @@ describe('saved preferences', () => {
       controllerDeadzone: Number.NaN,
       mouseEnabled: 'yes',
       tachometer: 'yes',
+      callouts: 'off',
       mouseSensitivity: Number.NaN,
     })
     expect(settings).toEqual(defaults)
@@ -105,9 +106,15 @@ describe('saved preferences', () => {
       mouseSensitivity: 1.5,
       units: 'mi' as const,
       tachometer: true,
+      callouts: false,
       color: '#b65a44',
     }
     expect(decodeSettings(JSON.parse(JSON.stringify(preferences)))).toEqual(preferences)
+  })
+  test('driving callouts are on by default and a saved choice sticks', () => {
+    expect(defaults.callouts).toBe(true)
+    expect(decodeSettings({ callouts: false }).callouts).toBe(false)
+    expect(decodeSettings({}).callouts).toBe(true)
   })
   test('every detail level survives storage and unknown levels fall back to the default', () => {
     for (const quality of ['ultra', 'high', 'low'] as const)

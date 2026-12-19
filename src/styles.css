@@ -659,6 +659,173 @@ svg {
   opacity: 0;
   pointer-events: none;
 }
+.callouts {
+  --size: calc(clamp(20px, min(4.6vh, 7.4vw), 140px) / var(--ui));
+  position: absolute;
+  top: calc((max(16px, env(safe-area-inset-top)) + 11vh) / var(--ui));
+  left: 50%;
+  z-index: 15;
+  width: calc(94vw / var(--ui));
+  height: calc(var(--size) * 3.6);
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+.callout {
+  --tone: #fff3df;
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  animation:
+    callout-in 170ms cubic-bezier(0.22, 1.45, 0.36, 1) both,
+    callout-out 260ms ease-in calc(var(--hold) - 260ms) forwards;
+}
+.callout::before {
+  content: "";
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  z-index: -1;
+  width: calc(var(--size) * 9);
+  max-width: 100%;
+  height: calc(var(--size) * 2.6);
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, #0000006b, #00000000);
+}
+.callout[data-tier="1"] {
+  --tone: #ffc45a;
+}
+.callout[data-tier="2"],
+.callout[data-kind="thread"] {
+  --tone: #ff6b4a;
+}
+.callout b {
+  display: block;
+  font-family: "Manrope", sans-serif;
+  font-size: var(--size);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  color: var(--tone);
+  text-shadow:
+    0 2px 3px #000000a8,
+    0 0 calc(var(--size) * 0.6) #00000080;
+}
+.callout span {
+  display: block;
+  margin-top: 0.3em;
+  font-family: "Manrope", sans-serif;
+  font-size: calc(var(--size) * 0.5);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: #fffaf0;
+  text-shadow: var(--hud-shadow);
+}
+.callout[data-kind="bank"] b {
+  font-size: calc(var(--size) * 0.46);
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  color: #fff3df;
+}
+.callout[data-kind="bank"] span {
+  margin-top: 0.12em;
+  font-size: calc(var(--size) * 1.12);
+  font-weight: 800;
+  color: #ffc45a;
+  text-shadow:
+    0 2px 3px #000000a8,
+    0 0 calc(var(--size) * 0.7) #00000080;
+}
+.callout[data-kind="lost"] b {
+  font-size: calc(var(--size) * 0.42);
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  color: #c9ced2;
+  opacity: 0.8;
+}
+.callout-chain {
+  position: absolute;
+  top: calc(var(--size) * 2.2);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--size) * 0.2);
+  transform: translateX(-50%);
+}
+.callout-chain i {
+  padding: 0.2em 0.62em;
+  border: 1px solid #ffffff47;
+  border-radius: 999px;
+  background: #0b0d0fa6;
+  font-family: "Manrope", sans-serif;
+  font-size: calc(var(--size) * 0.5);
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #ffc45a;
+  animation: chain-pulse 280ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.callout-chain b {
+  display: block;
+  width: calc(var(--size) * 3.2);
+  height: max(2px, calc(var(--size) * 0.08));
+  border-radius: 2px;
+  background: linear-gradient(90deg, #ffc45a, #ff6b4a);
+  box-shadow: 0 0 6px #00000080;
+  transform-origin: left;
+  animation: chain-drain linear forwards;
+}
+@keyframes callout-in {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(var(--size) * 0.3)) scale(0.84);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes callout-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(var(--size) * -0.18)) scale(0.97);
+  }
+}
+@keyframes chain-pulse {
+  40% {
+    transform: scale(1.3);
+  }
+}
+@keyframes chain-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  .callouts {
+    top: calc(max(16px, env(safe-area-inset-top)) + 196px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .callout-chain b {
+    display: none;
+  }
+}
+.is-photo .callouts,
+.panel-open .callouts,
+.is-garage .callouts {
+  display: none;
+}
 .hud-cards {
   position: absolute;
   top: calc(max(20px, env(safe-area-inset-top)) + 2px);

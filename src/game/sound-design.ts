@@ -25,6 +25,7 @@ export const mixLevels = {
   wade: 0.35,
   rain: 0.07,
   impact: 0.55,
+  callout: 0.05,
   boost: 0.2,
   boostWhine: 0.045,
   voice: 0.34,

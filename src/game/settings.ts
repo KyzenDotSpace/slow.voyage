@@ -117,6 +117,7 @@ export function decodeSettings(stored: unknown): Settings {
       'blood',
       'rocks',
       'tachometer',
+      'callouts',
     ] as const)
       if (typeof values[key] === 'boolean') result[key] = values[key]
     if (

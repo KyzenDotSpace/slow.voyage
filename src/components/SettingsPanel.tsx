@@ -744,6 +744,20 @@ export function SettingsPanel({
               </p>
             </section>
             <section className="setting-section">
+              <label className="check-option">
+                <input
+                  type="checkbox"
+                  checked={settings.callouts}
+                  onChange={(event) => update('callouts', event.target.checked)}
+                />
+                Driving callouts
+              </label>
+              <p>
+                A short word and a soft tick when you pass traffic close or fast, and a chain when
+                you string several together without a touch.
+              </p>
+            </section>
+            <section className="setting-section">
               <label className="slider-label" htmlFor="volume">
                 <span>
                   <AudioLines size={15} /> Sounds of the road
