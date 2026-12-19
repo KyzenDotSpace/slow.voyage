@@ -62,9 +62,13 @@ export function deviceCeiling(traits: DeviceTraits): Tier {
   return ceiling
 }
 
-export function tierForScore(score: number, ceiling: Tier): Tier {
-  const measured: Tier =
-    score >= tierPlan.ultraScore ? 'ultra' : score >= tierPlan.highScore ? 'high' : 'low'
+export function strongDesktop(traits: DeviceTraits) {
+  return !traits.mobile && strongGpu.test(traits.renderer)
+}
+
+export function tierForScore(score: number, ceiling: Tier, strong = false): Tier {
+  const ultra = strong ? tierPlan.highScore : tierPlan.ultraScore
+  const measured: Tier = score >= ultra ? 'ultra' : score >= tierPlan.highScore ? 'high' : 'low'
   return lowerOf(measured, ceiling)
 }
 
@@ -179,7 +183,7 @@ export function startingTier(
   const remembered = recallTier(store, key)
   if (remembered) return remembered.tier
   const score = measure()
-  const tier = tierForScore(score, deviceCeiling(traits))
+  const tier = tierForScore(score, deviceCeiling(traits), strongDesktop(traits))
   rememberTier(store, { key, tier, score })
   return tier
 }

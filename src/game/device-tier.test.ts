@@ -9,6 +9,7 @@ import {
   playerChoseQuality,
   recallTier,
   startingTier,
+  strongDesktop,
   tierForScore,
   tierPlan,
   weakerTier,
@@ -70,6 +71,13 @@ test('the warm-up score decides within the device ceiling', () => {
   expect(tierForScore(2.2, 'ultra')).toBe('low')
   expect(tierForScore(15, 'high')).toBe('high')
   expect(tierForScore(15, 'low')).toBe('low')
+  expect(tierForScore(6, 'ultra', true)).toBe('ultra')
+  expect(tierForScore(2.2, 'ultra', true)).toBe('low')
+  expect(strongDesktop(desktop)).toBe(true)
+  expect(strongDesktop({ ...desktop, mobile: true })).toBe(false)
+  expect(
+    strongDesktop({ ...desktop, renderer: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics)' }),
+  ).toBe(false)
   expect(weakerTier('ultra')).toBe('high')
   expect(weakerTier('low')).toBe('low')
 })

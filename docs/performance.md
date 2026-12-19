@@ -18,8 +18,11 @@ FRAME_URL=http://127.0.0.1:3061/ bun scripts/drive-profile.ts --seconds=300 --de
 and HTTP cache), with Chrome's Fast 4G (9 Mbps, 165 ms) and Slow 4G (1.6 Mbps, 563 ms) presets.
 `drive-profile` drives a pinned course with autodrive and records frame times, draw calls,
 triangles, textures, heap, long tasks and every change of quality, shadow or terrain detail.
-Devices: `gpu` (1600x900), `low` (6x CPU throttle, 960x540, pixel ratio 1) and `software`
-(SwiftShader, 1280x720). The machine used for these numbers is shared with other jobs, so
+Devices: `gpu` (1600x900), `mid` (3x CPU throttle, 1280x720, reporting an Iris Xe laptop GPU),
+`low` (6x CPU throttle, 960x540, pixel ratio 1) and `software` (SwiftShader, 1280x720). Frames
+run with vsync off, so frame times are not rounded to the 16.7 ms grid of a headless display;
+the stability tables below were taken with vsync on and read higher. A fresh browser profile
+is used per device, so each run is a first visit and picks its own tier. The machine used for these numbers is shared with other jobs, so
 absolute frame times are noisy; compare runs taken back to back.
 
 ## Baseline, 19 December 2026
@@ -95,3 +98,32 @@ Paired runs on the same pinned forest course, taken back to back:
 | software | 300 / 867 ms, 3 resolution cuts within 15 s | 333 / 633 ms, 3 resolution cuts 25 s apart |
 
 A frame parked at the same spot on ultra is unchanged: SSIM 0.9998, PSNR 61.8 dB.
+
+## Device tiers
+
+Every visit used to start on ultra unless the browser reported 4 GB or less or 4 cores or less.
+Now the starting tier is picked before the first frame and stored per device in
+`slow-voyage-device`:
+
+1. A ceiling from the device: software renderers, known weak GPUs (older Mali, Adreno 5xx and
+   earlier, PowerVR, Intel HD and UHD) and 2 GB or 2 cores start on low; phones, 4 GB or 4
+   cores and very large screens without a strong GPU stop at high.
+2. A processor warm-up during the loading screen, capped at 250 ms and about 12 ms on a fast
+   desktop. A score of 9 or more allows ultra, 4.5 or more allows high; a strong desktop GPU
+   reaches ultra from 4.5.
+3. Later visits read the stored tier and skip the warm-up. If a drive is held back by the
+   processor for most of its first seconds, the next visit starts one tier lower.
+4. A quality picked in Settings always wins: it is stored as the player's choice and is never
+   eased down.
+
+Warm-up scores from fresh pages: 13 at 1x CPU, 5.2 at 3x, 4 at 4x and 2.6 at 6x.
+
+| Profile  | Before: starts on, median / p95 | After: starts on, median / p95 |
+| -------- | ------------------------------- | ------------------------------ |
+| gpu      | ultra                           | ultra, 15.8 / 29 ms            |
+| mid      | ultra, 20.6 / 41.5 ms           | high, 17.6 / 29.8 ms           |
+| low      | ultra, 55.8 / 97.5 ms           | low, 29.8 / 48.1 ms            |
+| software | software renderer path          | low, 291 / 992 ms              |
+
+The low tier also redraws the minimap every third frame instead of every second, which is worth
+about 1 ms a frame at 6x.
