@@ -74,7 +74,7 @@ export async function stage(page: Page, base: string, scene: Scene) {
   await page.goto(`${base}#${scene.hash}`)
   await page.evaluate((value) => {
     localStorage.setItem('slow-voyage-settings', JSON.stringify(value))
-    localStorage.setItem('slow-voyage-ultra', 'offered')
+    localStorage.setItem('slow-voyage-quality-chosen', 'yes')
   }, settings)
   await page.goto(`${base}?scene=${scene.name}#${scene.hash}`)
   for (let wait = 0; wait < 3600; wait++) {

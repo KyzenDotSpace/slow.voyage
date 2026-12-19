@@ -243,7 +243,7 @@ async function start(page: Page, km: number) {
       'slow-voyage-settings',
       JSON.stringify({ quality, volume: 0, weather: 'clear', camera: 'chase', cruiseSpeed: 90 }),
     )
-    localStorage.setItem('slow-voyage-ultra', 'offered')
+    localStorage.setItem('slow-voyage-quality-chosen', 'yes')
   }, quality)
   await page.goto(`${base}#${landscape}-${seed}@${km}`)
   for (let wait = 0; wait < 3600; wait++) {

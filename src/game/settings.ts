@@ -1,7 +1,7 @@
 import { bikeExhausts } from './bike-exhausts'
 import { decodeBindings } from './controller-bindings'
 import { cruiseLimits } from './cruise'
-import { limitedHardware } from './device'
+import { playerChoseQuality, startingTier } from './device-tier'
 import { driveModes } from './drive-modes'
 import { engineCars } from './engine-catalog'
 import { landscapeIds } from './landscapes'
@@ -135,10 +135,6 @@ export function decodeSettings(stored: unknown): Settings {
   }
 }
 
-export function offerUltra(settings: Settings, offered: boolean): Settings {
-  return !offered && settings.quality === 'high' ? { ...settings, quality: 'ultra' } : settings
-}
-
 export function freshSeed(roll = Math.random) {
   const [lowest, highest] = numericRanges.seed
   return lowest + Math.min(highest - lowest, Math.floor(roll() * (highest - lowest + 1)))
@@ -153,7 +149,12 @@ export function drivesOnTheLeft(
   return rightHandZones.includes(zone) || languages.some((language) => /-IN$/i.test(language))
 }
 
-export function storage() {
+interface Store {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+export function storage(): Storage | null {
   try {
     return window.localStorage
   } catch {
@@ -161,21 +162,19 @@ export function storage() {
   }
 }
 
-export function loadSettings(roll = Math.random, limited = limitedHardware()): Settings {
+export function loadSettings(
+  roll = Math.random,
+  store: Store | null = storage(),
+  tier: () => Settings['quality'] = () => startingTier(store),
+): Settings {
   const fallback = { ...defaults, seed: freshSeed(roll) }
-  if (limited) fallback.quality = 'low'
   try {
-    const stored = JSON.parse(localStorage.getItem('slow-voyage-settings') ?? 'null')
+    const stored = JSON.parse(store?.getItem('slow-voyage-settings') ?? 'null')
     const settings = decodeSettings(stored)
     if (typeof stored?.rightHandDrive !== 'boolean') settings.rightHandDrive = drivesOnTheLeft()
-    if (limited) {
-      if (!['low', 'high', 'ultra'].includes(stored?.quality)) settings.quality = 'low'
-      return { ...settings, seed: fallback.seed }
-    }
-    const offered = localStorage.getItem('slow-voyage-ultra') !== null
-    if (!offered) localStorage.setItem('slow-voyage-ultra', 'offered')
-    return { ...offerUltra(settings, offered), seed: fallback.seed }
+    const chosen = playerChoseQuality(store) && typeof stored?.quality === 'string'
+    return { ...settings, quality: chosen ? settings.quality : tier(), seed: fallback.seed }
   } catch {
-    return fallback
+    return { ...fallback, quality: tier() }
   }
 }

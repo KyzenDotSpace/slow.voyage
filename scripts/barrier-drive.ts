@@ -147,7 +147,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   await page.addInitScript(() => {
     localStorage.setItem('slow-voyage-settings', JSON.stringify({ quality: 'high', volume: 0 }))
-    localStorage.setItem('slow-voyage-ultra', 'offered')
+    localStorage.setItem('slow-voyage-quality-chosen', 'yes')
   })
   await page.goto(url)
   await page.waitForFunction(() => 'voyage' in window, null, { timeout: 120000 })

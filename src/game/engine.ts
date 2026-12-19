@@ -233,6 +233,8 @@ export class RoadEngine {
   scaleApplied = 1
   shadowQuality: Settings['quality']
   automatic = false
+  qualityChosen = false
+  onStrain?: () => void
   handover = new SteeringHandover()
   pilot = new Pilot((Math.random() * 2 ** 31) | 0)
   private towed = 0
@@ -830,7 +832,7 @@ export class RoadEngine {
   }
   judgeUltra() {
     this.cinema?.warm()
-    if (this.probe() > ultraReach.probe) this.easeQuality('high')
+    if (!this.qualityChosen && this.probe() > ultraReach.probe) this.easeQuality('high')
   }
   compileAside(group: THREE.Object3D, plain = false) {
     const target = this.renderer.getRenderTarget()
@@ -1269,6 +1271,7 @@ export class RoadEngine {
     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
       this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
+    this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
     finishPaint((this.incoming ?? this.car).body, settings.color)
@@ -1400,6 +1403,7 @@ export class RoadEngine {
       this.scaleTarget = Math.max(holdPlan.floor, this.scaleTarget - holdPlan.step)
       return true
     }
+    if (this.qualityChosen) return false
     if (this.ultra) {
       this.crossfade.capture()
       this.easeQuality('high')
@@ -2024,6 +2028,7 @@ export class RoadEngine {
       this.gpuClock?.read(),
     )
     if (verdict === 'lower' && !this.lowerQuality()) this.quality.settle()
+    if (verdict === 'strained') this.onStrain?.()
     this.easeScale(dt)
     if (this.retired && --this.retiredFrames <= 0) {
       this.retired.dispose()
@@ -2662,7 +2667,11 @@ export class RoadEngine {
       pipeline.render(this.scene, this.camera)
       this.closure.veil(true)
       this.gpuClock?.end()
-    } else this.renderer.render(this.scene, this.camera)
+    } else {
+      this.gpuClock?.begin()
+      this.renderer.render(this.scene, this.camera)
+      this.gpuClock?.end()
+    }
     this.camera.position.z = eye
     this.antialiasing?.render(this.renderer)
   }

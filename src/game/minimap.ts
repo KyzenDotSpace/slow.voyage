@@ -176,6 +176,7 @@ export class Minimap {
   wall = Number.NEGATIVE_INFINITY
   found = new Set<number>()
   private scale = 1
+  drawEvery = 2
 
   constructor(private world: World) {}
 
@@ -196,7 +197,7 @@ export class Minimap {
   update(pose: MapPose) {
     if (!this.context || !this.target) return
     this.advanceRaster(pose)
-    if (this.frame++ % 2 === 0) this.draw(pose)
+    if (this.frame++ % this.drawEvery === 0) this.draw(pose)
   }
 
   private advanceRaster(pose: MapPose) {

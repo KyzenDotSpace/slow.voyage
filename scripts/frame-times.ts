@@ -47,7 +47,7 @@ export async function measureFrames(quality: Settings['quality'], options: Frame
     await page.addInitScript(
       (settings) => {
         localStorage.setItem('slow-voyage-settings', JSON.stringify(settings))
-        localStorage.setItem('slow-voyage-ultra', 'offered')
+        localStorage.setItem('slow-voyage-quality-chosen', 'yes')
         const intervals: number[] = []
         const calls: number[] = []
         const triangles: number[] = []

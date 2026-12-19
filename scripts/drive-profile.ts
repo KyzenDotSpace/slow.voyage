@@ -5,6 +5,14 @@ import { browserExecutable } from './browser'
 
 export const devices = {
   gpu: { width: 1600, height: 900, ratio: 1, cpu: 1, software: false },
+  mid: {
+    width: 1280,
+    height: 720,
+    ratio: 1,
+    cpu: 3,
+    software: false,
+    renderer: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)',
+  },
   low: { width: 960, height: 540, ratio: 1, cpu: 6, software: false },
   software: { width: 1280, height: 720, ratio: 1, cpu: 1, software: true },
 } as const
@@ -125,6 +133,7 @@ const watcher = () => {
         const voyage = (window as unknown as { voyage: Voyage }).voyage
         const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
         return {
+          tier: localStorage.getItem('slow-voyage-device'),
           intervals,
           calls,
           triangles,
@@ -151,14 +160,17 @@ export async function profileDrive(options: {
   video?: string
   clip?: number
   seed?: number
+  cpu?: number
 }) {
-  const device = devices[options.device]
+  const device = { ...devices[options.device], ...(options.cpu ? { cpu: options.cpu } : {}) }
   const browser = await chromium.launch({
     executablePath: browserExecutable(),
     headless: true,
     args: [
       '--ignore-gpu-blocklist',
       '--enable-gpu-rasterization',
+      '--disable-gpu-vsync',
+      '--disable-frame-rate-limit',
       ...(device.software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []),
     ],
   })
@@ -171,12 +183,20 @@ export async function profileDrive(options: {
       (settings) => {
         const saved = JSON.parse(localStorage.getItem('slow-voyage-settings') ?? '{}')
         localStorage.setItem('slow-voyage-settings', JSON.stringify({ ...saved, ...settings }))
-        localStorage.setItem('slow-voyage-ultra', 'offered')
+        if (settings.quality) localStorage.setItem('slow-voyage-quality-chosen', 'yes')
       },
       { landscape: options.landscape, ...options.settings },
     )
     await page.addInitScript(watcher)
+    if ('renderer' in device)
+      await page.addInitScript((renderer) => {
+        const read = WebGL2RenderingContext.prototype.getParameter
+        WebGL2RenderingContext.prototype.getParameter = function (name: number) {
+          return name === 0x9246 ? renderer : read.call(this, name)
+        }
+      }, device.renderer)
     const client = await page.context().newCDPSession(page)
+    if (device.cpu > 1) await client.send('Emulation.setCPUThrottlingRate', { rate: device.cpu })
     const opened = performance.now()
     const note = (stage: string) =>
       console.error(
@@ -191,7 +211,6 @@ export async function profileDrive(options: {
     await page.waitForSelector('.intro.is-ready', { timeout: 300000 })
     note('ready')
     const loaded = performance.now() - opened
-    if (device.cpu > 1) await client.send('Emulation.setCPUThrottlingRate', { rate: device.cpu })
     const pressed = await page.evaluate(() => performance.now())
     await page.locator('.intro .primary-button').click({ timeout: 120000 })
     await page.keyboard.press('f')
@@ -235,6 +254,7 @@ export async function profileDrive(options: {
         window as unknown as {
           driveProfile: {
             read(): {
+              tier: string | null
               intervals: number[]
               calls: number[]
               triangles: number[]
@@ -261,6 +281,7 @@ export async function profileDrive(options: {
     return {
       device: options.device,
       landscape: options.landscape,
+      tier: result.tier,
       loaded,
       frames: sorted.length,
       median: percentile(sorted, 0.5),
@@ -337,6 +358,7 @@ if (import.meta.main) {
   ) as Settings['landscape'][]
   const list = (value('device') ?? 'gpu,low,software').split(',') as Device[]
   const output = value('out')
+  const quality = value('quality') as Settings['quality'] | undefined
   const video = value('video')
   const clip = value('clip')
   const runs = []
@@ -349,11 +371,13 @@ if (import.meta.main) {
         seconds,
         video: video ? `${video}-${device}-${landscape}.mp4` : undefined,
         clip: clip ? Number(clip) : undefined,
+        settings: quality ? { quality } : undefined,
+        cpu: value('cpu') ? Number(value('cpu')) : undefined,
       })
       runs.push(run)
       const stalls = run.startStalls
       console.log(
-        `${device.padEnd(8)} ${landscape.padEnd(8)} median ${run.median.toFixed(1)} ms, p95 ${run.p95.toFixed(1)} ms, ${run.drawCalls} calls, ${(run.triangles / 1e6).toFixed(2)} M tris, ${run.textures} textures (${run.textureMegabytes.toFixed(0)} MB scene), heap ${run.heapMegabytes.toFixed(0)} MB, ${run.programs} programs, start stalls ${stalls.length} (longest ${Math.round(Math.max(0, ...stalls.map((task) => task.duration)))} ms), ${run.changes.length - 1} quality changes`,
+        `${device.padEnd(8)} ${landscape.padEnd(8)} tier ${run.tier}, median ${run.median.toFixed(1)} ms, p95 ${run.p95.toFixed(1)} ms, ${run.drawCalls} calls, ${(run.triangles / 1e6).toFixed(2)} M tris, ${run.textures} textures (${run.textureMegabytes.toFixed(0)} MB scene), heap ${run.heapMegabytes.toFixed(0)} MB, ${run.programs} programs, start stalls ${stalls.length} (longest ${Math.round(Math.max(0, ...stalls.map((task) => task.duration)))} ms), ${run.changes.length - 1} quality changes`,
       )
       for (const change of run.changes)
         console.log(`    ${change.seconds.toFixed(1).padStart(6)} s  ${change.look}`)

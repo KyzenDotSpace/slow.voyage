@@ -36,7 +36,7 @@ async function open(browser: Browser, name: string, settings: Record<string, unk
       'slow-voyage-settings',
       JSON.stringify({ quality: 'high', volume: 0.8, ...settings }),
     )
-    localStorage.setItem('slow-voyage-ultra', 'offered')
+    localStorage.setItem('slow-voyage-quality-chosen', 'yes')
   }, settings)
   await page.goto(url)
   await page.waitForFunction(() => 'voyage' in window, null, { timeout: 120000 })
