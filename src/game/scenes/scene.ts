@@ -1,5 +1,6 @@
 import type { Species } from '../creatures'
 import type { LandmarkKind } from '../landmarks'
+import type { ShorePalette } from '../shores'
 import type { Season } from '../world'
 
 export type Tone = [number, number, number]
@@ -100,6 +101,7 @@ export interface Scene {
     narrow: number
     stature?: number
     thicket?: number
+    scree?: number
     reach?: number
   }
   grass: number
@@ -123,6 +125,7 @@ export interface Scene {
   sheer?: number
   herds: { species: readonly Species[]; ceiling?: number }
   landmarks: readonly LandmarkKind[]
+  harbours?: ShorePalette
   dust: string
   grime: string
   mud: string

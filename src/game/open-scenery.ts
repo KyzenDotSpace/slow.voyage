@@ -15,6 +15,14 @@ import { instances } from './instances'
 import { landscapeProfiles } from './landscapes'
 import { LodField } from './lod-field'
 import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
+import {
+  boatsIn,
+  housesIn,
+  shoreGeometry,
+  shoreMaterial,
+  shoreSolids,
+  villageClearing,
+} from './shores'
 import { StaticGroup } from './static-group'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
 import {
@@ -58,6 +66,7 @@ interface Grove {
   canopy: CanopyIndex | null
   buckets: Map<string, Trunk[]> | null
   far: Boulder[]
+  shore: THREE.Mesh | null
 }
 
 const variants = [0, 1, 4, 5] as const
@@ -86,6 +95,7 @@ export class OpenScenery {
         this.group.remove(grove.group)
         grove.cards?.geometry.dispose()
         grove.brush?.geometry.dispose()
+        grove.shore?.geometry.dispose()
         grove.group.traverse((child) => {
           if (child instanceof THREE.InstancedMesh) child.dispose()
         })
@@ -108,7 +118,9 @@ export class OpenScenery {
     const thin = sceneryLayout.thinning ** node.level * (this.quality === 'low' ? 3 : 1)
     const falls = waterfallsNear(this.world, near + size / 2, size)
     const clear = (x: number, s: number) =>
-      !waterfallClearing(falls, x, s) && !farmClearing(this.world, x, s)
+      !waterfallClearing(falls, x, s) &&
+      !farmClearing(this.world, x, s) &&
+      !villageClearing(this.world, x, s)
     const grove: Grove = {
       node,
       group: new THREE.Group(),
@@ -120,6 +132,7 @@ export class OpenScenery {
       canopy: null,
       buckets: null,
       far: [],
+      shore: null,
     }
     grove.group.position.z = -near
     const close = node.level === 0
@@ -187,6 +200,17 @@ export class OpenScenery {
               material: boulderMaterial(this.world.settings.landscape, plant.kind),
             })
     }
+    yield
+    const houses = housesIn(this.world, left, near, size, size)
+    const boats = boatsIn(this.world, left, near, size, size)
+    const built = shoreGeometry(houses, boats, near)
+    if (built) {
+      grove.shore = new THREE.Mesh(built, shoreMaterial())
+      grove.shore.castShadow = close
+      grove.shore.receiveShadow = true
+      grove.group.add(grove.shore)
+    }
+    if (close) grove.trunks.push(...shoreSolids(houses, boats))
     const cardGeometry = this.foliage.distantTreeGeometries[0]
     const pose = new THREE.Object3D()
     const color = new THREE.Color()
