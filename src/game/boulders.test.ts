@@ -9,6 +9,7 @@ import {
   planFlora,
   planPlants,
   plantLook,
+  seasonKinds,
 } from './boulders'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
@@ -219,4 +220,30 @@ test('a forest floor fills with ferns and deadwood under the trees and stays bar
     thinned += planPlants(sparse, tile * 120, 120, random(tile * 389 + 11), group).length
   expect(thinned).toBeLessThan(under * boulderLayout.lowUnderstorey * 1.2)
   expect(thinned).toBeGreaterThan(under * boulderLayout.lowUnderstorey * 0.8)
+})
+
+test('each season downloads every roadside model it can place and skips the snow or summer ones it cannot', () => {
+  for (const landscape of landscapeIds)
+    for (const season of ['summer', 'autumn', 'winter'] as const) {
+      const scene = landscapeProfiles[landscape]
+      const fetched = new Set(seasonKinds(scene.kinds, season))
+      const named = [
+        ...scene.flora
+          .filter((group) => !group.seasons || group.seasons.includes(season))
+          .flatMap((group) => group.kinds),
+        scene.rocks.large,
+        ...scene.rocks.small,
+        ...(scene.cutting ?? []),
+      ]
+      for (const name of named) {
+        const spec = scene.kinds[scene.kinds[name]?.looks?.[season] ?? name]
+        if (!spec || (season === 'winter' && spec.leafy)) continue
+        expect(fetched.has(spec)).toBe(true)
+      }
+    }
+  const highlands = landscapeProfiles.highlands.kinds
+  const files = (season: 'summer' | 'winter') =>
+    seasonKinds(highlands, season).map((kind) => kind.url.split('/').pop())
+  expect(files('summer')).not.toContain(highlands.snowyHag?.url.split('/').pop())
+  expect(files('winter')).toContain(highlands.snowyHag?.url.split('/').pop())
 })
