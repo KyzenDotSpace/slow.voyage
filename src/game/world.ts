@@ -1,6 +1,6 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
-import { crossingAt, crossingGround, crossingRail, paved } from './crossings'
+import { bridgeNear, crossingAt, crossingGround, crossingRail, paved } from './crossings'
 import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
@@ -290,12 +290,25 @@ export class World {
   ) {
     const shaped = this.shaped(position, s, padded, row, wild)
     if (wild) return shaped
+    const bridge = bridgeNear(this, position, s)
+    if (bridge) {
+      const { site, frame } = bridge
+      const crossed = crossingGround(
+        site,
+        site.s + frame.along,
+        frame.distance,
+        frame.level,
+        shaped,
+        this.shapeSeed,
+      )
+      return crossed >= shaped ? crossed : Math.min(shaped, shelved(crossed))
+    }
     const site = crossingAt(this, s)
-    if (!site) return shaped
+    if (site?.kind !== 'tunnel') return shaped
     const center = row?.center ?? this.road(s)
     const offset = position - center.x
     const frame = Math.abs(offset) < 40 ? roadCoordinates(this, position, s, center) : null
-    const crossed = crossingGround(
+    return crossingGround(
       site,
       s,
       frame?.distance ?? offset,
@@ -303,7 +316,6 @@ export class World {
       shaped,
       this.shapeSeed,
     )
-    return site.kind === 'bridge' ? shelved(crossed) : crossed
   }
   private shaped(
     position: number,

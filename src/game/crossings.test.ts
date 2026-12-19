@@ -1,6 +1,13 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { crossingSolids } from './crossing-build'
-import { type Crossing, crossingAt, crossingLayout, crossingOn, crossingWall } from './crossings'
+import {
+  type Crossing,
+  channelPoint,
+  crossingAt,
+  crossingLayout,
+  crossingOn,
+  crossingWall,
+} from './crossings'
 import { landscapeIds } from './landscapes'
 import { CarPhysics } from './physics'
 import { roadCoordinates, roadPoint } from './road'
@@ -88,6 +95,57 @@ describe('crossings', () => {
       expect(deck.onRoad).toBe(true)
       expect(Math.abs(deck.height - edge.road.y)).toBeLessThan(0.3)
       expect(world.guardrail(site.s, 1)).toBe(false)
+    }
+  })
+
+  test('a river winds out from under the bridge and joins open water on both sides', () => {
+    for (const landscape of ['fjord', 'highlands'] as const) {
+      const world = new World({ ...defaults, landscape })
+      const site = sitesIn(world, 60000).find((candidate) => candidate.water)
+      if (!site) throw new Error(`no river in ${landscape}`)
+      const [left, right] = site.outlets
+      for (const [side, mouth] of [
+        [-1, left],
+        [1, right],
+      ] as const) {
+        const { reach, step } = crossingLayout.bridge.outlet
+        expect(mouth).toBeLessThanOrEqual(reach + step)
+        for (let away = 8; away <= mouth - step; away += 4) {
+          const point = channelPoint(world, site, side * away)
+          expect(world.height(point.x, point.s)).toBeLessThan(0.01)
+        }
+      }
+    }
+  })
+
+  test('a dry gorge shallows into a wash and leaves the far ground untouched', () => {
+    const { world, site } = first('canyon', 'bridge')
+    expect(site.water).toBe(false)
+    const road = world.road(site.s)
+    const { wash, dry } = crossingLayout.bridge
+    for (let along = site.start - 60; along <= site.end + 60; along += 6)
+      for (const side of [-1, 1]) {
+        const mid = roadPoint(road, along, side * 260)
+        expect(world.wild(mid.x, mid.s) - world.height(mid.x, mid.s)).toBeLessThanOrEqual(
+          wash + 0.01,
+        )
+        const far = roadPoint(road, along, side * (dry[0] + dry[1] + 10))
+        expect(world.height(far.x, far.s)).toBeCloseTo(world.wild(far.x, far.s), 3)
+      }
+  })
+
+  test('the ground beside a tunnel approach rises into the spur without a cliff', () => {
+    for (const landscape of ['alpine', 'canyon', 'fjord'] as const) {
+      const { world, site } = first(landscape, 'tunnel')
+      for (const distance of [-180, -120, -60, 60, 120, 180])
+        for (const from of [site.start - 140, site.end]) {
+          let last = Number.NaN
+          for (let s = from; s <= from + 140; s += 2) {
+            const { height } = at(world, s, distance)
+            if (Number.isFinite(last)) expect(Math.abs(height - last)).toBeLessThan(10)
+            last = height
+          }
+        }
     }
   })
 
