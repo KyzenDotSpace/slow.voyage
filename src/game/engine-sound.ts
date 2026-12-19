@@ -441,6 +441,8 @@ export function spoolTurbo(spool: number, load: number, revs: number, dt: number
 
 export const ignition = { crank: 0.75, flare: 1.4, crankRpm: 210, starter: 3.1 } as const
 
+export const fuelCut = { bay: 0.35 }
+
 export const overrun = { revs: 0.3, load: 0.08, burst: 0.4, warmUp: 1.2, coolDown: 2.6 } as const
 
 export function afterfire(sound: EngineSound, heat: number, revs: number, bursting: boolean) {
@@ -545,6 +547,7 @@ export class EngineVoice {
   private phase = 0
   private turning = 800
   private effort = 0
+  private firing = 1
   private opening = 0
   private offsets = new Float32Array(most)
   private weights = new Float32Array(most)
@@ -883,6 +886,8 @@ export class EngineVoice {
     let phase = this.phase
     let turning = this.turning
     let effort = this.effort
+    let firing = this.firing
+    const fueled = this.cutting > 0.5 ? 0 : 1
     let opening = this.opening
     let tick = this.tick
     let knock = this.knock
@@ -964,6 +969,7 @@ export class EngineVoice {
     for (let i = 0; i < count; i++) {
       turning += (target - turning) * follow
       effort += (drive - effort) * press
+      firing += (fueled - firing) * press
       spark += (sparkTarget - spark) * sparkRamp
       opening += (pedal - opening) * breathe
       if (swing > 0)
@@ -1161,7 +1167,10 @@ export class EngineVoice {
           mechanical += this.clutchBand.run(click * 3) * clutchLevel * clutchShake
         }
       }
-      bay[i] = this.bayBlocker.run(mechanics ? engine + mechanical : engine) * bayLevel
+      bay[i] =
+        this.bayBlocker.run(mechanics ? engine + mechanical : engine) *
+        bayLevel *
+        (fuelCut.bay + (1 - fuelCut.bay) * firing)
 
       let out = 0
       if (boosted) {
@@ -1193,6 +1202,7 @@ export class EngineVoice {
     this.phase = phase
     this.turning = turning
     this.effort = effort
+    this.firing = firing
     this.opening = opening
     this.tick = tick
     this.knock = knock
