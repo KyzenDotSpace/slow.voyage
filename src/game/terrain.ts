@@ -66,6 +66,7 @@ import { receiveUnbiasedShadows } from './shadow-receiver'
 import type { Specimen } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
+import { screeApron } from './talus'
 import { vergeThicket } from './thicket'
 import { poleSolid, utilityLine, wireMaterial } from './utility'
 import {
@@ -729,6 +730,7 @@ export class Terrain {
           groundLayout.tileLength,
           random(Math.imul(id, 743) + settings.seed * 307 + 13),
         ),
+        ...screeApron(this.world, start, groundLayout.tileLength, profile.roadside.scree ?? 0),
       ].filter(
         (boulder) =>
           !waterfallClearing(falls, boulder.x, boulder.s) &&
