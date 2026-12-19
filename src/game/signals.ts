@@ -9,6 +9,7 @@ export const autoSignal = {
   settle: 0.2,
   linger: 0.6,
   rebound: 2.5,
+  cut: 200,
 }
 export const headlightModes = ['auto', 'off', 'low', 'high'] as const
 export type HeadlightMode = (typeof headlightModes)[number]
@@ -26,6 +27,7 @@ export interface SignalPose {
   yawRate: number
   speed: number
   drift: number
+  bend: number
 }
 
 export class Signals {
@@ -132,7 +134,7 @@ export class Signals {
         this.wound = false
       }
     }
-    this.autoSide(pose.speed, this.track(offset, dt), assisted, dt)
+    this.autoSide(pose.speed, this.track(offset - pose.bend * autoSignal.cut, dt), assisted, dt)
     if (this.active) this.clock += dt
     else this.clock = 0
     const shown = this.active && this.lit

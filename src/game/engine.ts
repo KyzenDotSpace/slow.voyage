@@ -2120,7 +2120,12 @@ export class RoadEngine {
     const braking = input.brake > 0 || input.regenBrake > 0
     const slip = Math.atan2(p.lateralSpeed, Math.max(0.5, Math.abs(p.speed)))
     const relay = this.signals.update(
-      { yawRate: p.yawRate, speed: p.speed, drift: slip },
+      {
+        yawRate: p.yawRate,
+        speed: p.speed,
+        drift: slip,
+        bend: -(this.world.road(p.s + 5).dx - this.world.road(p.s - 5).dx) / 10,
+      },
       -roadCoordinates(this.world, p.x, p.s).distance,
       this.assistance === 'full' ? (-this.pilot.overtake.indicator as Side) : null,
       this.paused || this.photo || !this.started ? 0 : dt,

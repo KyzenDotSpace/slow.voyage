@@ -6,7 +6,7 @@ import { autoSignal, relay, Signals } from './signals'
 import { angleDifference, defaults, World } from './world'
 
 const step = 1 / 60
-const cruising = { yawRate: 0, speed: 20, drift: 0 }
+const cruising = { yawRate: 0, speed: 20, drift: 0, bend: 0 }
 
 const offsets = new WeakMap<Signals, number>()
 
@@ -66,6 +66,28 @@ describe('turn signals', () => {
     expect(signals.side).toBe(0)
   })
 
+  it('stays dark while cutting the inside of S-bends but still signals a lane change in one', () => {
+    const swing = (lane: number) => {
+      const signals = new Signals()
+      const lit = new Set<number>()
+      for (let time = 0; time < 24; time += step) {
+        const bend = Math.sin((time / 8) * Math.PI * 2) / 150
+        const moved = Math.min(1, Math.max(0, (time - 12) / 3)) * lane
+        signals.update(
+          { ...cruising, yawRate: bend * cruising.speed, bend },
+          bend * 195 + moved,
+          null,
+          step,
+        )
+        if (signals.side) lit.add(signals.side)
+      }
+      return [...lit]
+    }
+    expect(swing(0)).toEqual([])
+    expect(swing(3.4)).toEqual([1])
+    expect(swing(-3.4)).toEqual([-1])
+  })
+
   it('does not flash the other side while settling after a lane change', () => {
     const signals = new Signals()
     const shown: number[] = []
@@ -94,7 +116,7 @@ describe('turn signals', () => {
         signals.update({ ...cruising, yawRate: weave % 2 ? -0.8 : 0.8 }, 0, null, step)
     expect(signals.active).toBe(false)
     for (let time = 0; time < 2; time += step)
-      signals.update({ yawRate: -1, speed: 15, drift: 0.5 }, 0, null, step)
+      signals.update({ yawRate: -1, speed: 15, drift: 0.5, bend: 0 }, 0, null, step)
     expect(signals.active).toBe(false)
   })
 
@@ -124,7 +146,12 @@ describe('turn signals', () => {
           settings,
         )
         signals.update(
-          { yawRate: car.yawRate, speed: car.speed, drift: 0 },
+          {
+            yawRate: car.yawRate,
+            speed: car.speed,
+            drift: 0,
+            bend: -(world.road(car.s + 5).dx - world.road(car.s - 5).dx) / 10,
+          },
           -roadCoordinates(world, car.x, car.s).distance,
           null,
           step,
