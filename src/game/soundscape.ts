@@ -181,7 +181,10 @@ export function ambienceLevels(
   const hot = profile.sound.climate === 'hot'
   const lush = profile.sound.climate === 'lush'
   out.birds = hours.birds * calm * green * (winter ? 0.35 : 1) * (hot ? 0.4 : 1) * open
-  out.insects = hours.insects * calm * insectWarmth(settings) * (hot ? 0.6 : lush ? 1.3 : 1) * open
+  const showery = settings.weather === 'rain' || settings.weather === 'storm'
+  out.insects = showery
+    ? 0
+    : hours.insects * insectWarmth(settings) * (hot ? 0.6 : lush ? 1.3 : 1) * open
   out.cicadas =
     winter || !(hot || lush) ? 0 : dry * clamp(hours.birds * 1.4 - hours.insects, 0, 1) * 0.8 * open
   out.breeze = breezes[settings.weather] * (1 - 0.5 * around.enclosure) * open
