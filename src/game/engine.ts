@@ -294,6 +294,7 @@ export class RoadEngine {
   ambient = new THREE.HemisphereLight('#dae9ec', '#9ba47c', 1.9)
   headlights: THREE.SpotLight[] = []
   signals = new Signals()
+  private stallsHeard = 0
   private dippedCookie: THREE.DataTexture | null = null
   private mainCookie: THREE.DataTexture | null = null
   spill = new THREE.SpotLight('#ffe6c2', 0, 60, 0.4, 1, 0)
@@ -374,6 +375,7 @@ export class RoadEngine {
       | 'help'
       | 'autoMode'
       | 'headlights'
+      | 'stalled'
       | 'driveMode'
       | 'cruiseUp'
       | 'cruiseDown'
@@ -474,6 +476,7 @@ export class RoadEngine {
     if (event.code === 'Period' && this.started) this.signals.signal(-1)
     if (event.code === 'Slash' && this.started) this.signals.toggleHazards()
     if (event.code === 'KeyK') this.signals.flashing = this.started
+    if (event.code === 'KeyI' && !event.repeat && this.stickDriven()) this.physics.gearbox.crank()
     if (event.code === 'KeyL' && this.started) {
       this.signals.cycleHeadlights()
       this.onAction?.('headlights')
@@ -2120,6 +2123,12 @@ export class RoadEngine {
       this.paused || this.photo || !this.started ? 0 : dt,
     )
     if (relay) this.audio.relay(relay === 'on')
+    const box = p.gearbox
+    if (box.stalls !== this.stallsHeard) {
+      this.stallsHeard = box.stalls
+      this.audio.stall()
+      this.onAction?.('stalled')
+    }
     const beam = this.signals.beam(this.lampLevel)
     const lamps = beam.level
     this.aimHeadlights(beam.high, lamps)

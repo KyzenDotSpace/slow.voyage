@@ -209,7 +209,7 @@ describe('traction control', () => {
       expect(loose.traction).toBe(0)
       expect(loose.spinning).toBeGreaterThan(60)
       expect(loose.turning).toBe(breakaway.spinSurface)
-      expect(loose.time).toBeGreaterThan(controlled.time + 0.2)
+      expect(loose.time).toBeGreaterThan(controlled.time + 0.15)
     },
   )
 

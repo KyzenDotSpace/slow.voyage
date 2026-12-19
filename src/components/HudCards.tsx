@@ -1,6 +1,14 @@
 import { Car, Cog, Info, Lightbulb, TriangleAlert, Wrench } from 'lucide-react'
 import { useSyncExternalStore } from 'react'
-import { actionHint, type CardDeck, type CardIcon, hudCards, type Wheel } from '../game/hud-cards'
+import {
+  actionHint,
+  type CardDeck,
+  type CardIcon,
+  hudCards,
+  stackCards,
+  stackHint,
+  type Wheel,
+} from '../game/hud-cards'
 
 const wheelSpots: Record<Wheel, readonly [number, number]> = {
   fl: [2.5, 5],
@@ -59,10 +67,10 @@ export function HudCards({ deck = hudCards }: { deck?: CardDeck }) {
   const touch = useSyncExternalStore(watchPointer, touchPointer, () => false)
   return (
     <div className="hud-cards" role="status" aria-live="polite">
-      {cards.map((card) => {
+      {stackCards(cards).map(({ card, more }) => {
         const Icon = card.icon === 'wheels' ? null : icons[card.icon]
         const acts = deck.handles(card.action)
-        const hint = card.action ? actionHint(card.action, touch) : card.hint
+        const hint = stackHint(more, card.action ? actionHint(card.action, touch) : card.hint)
         const face = (
           <>
             <span className="hud-card-icon">
@@ -82,6 +90,7 @@ export function HudCards({ deck = hudCards }: { deck?: CardDeck }) {
             data-tone={card.tone}
             data-icon={card.icon}
             data-action={card.action}
+            data-more={more || undefined}
             onClick={() => deck.run(card.id)}
           >
             {face}

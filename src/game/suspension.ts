@@ -4,7 +4,7 @@ import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
 import { moundAt, type Trunk } from './collision'
 import { bikeTune, fitEngine } from './engines'
 import { roadCoordinates } from './road'
-import { puddleDepth } from './road-condition'
+import { puddleBreakAt, puddleDepth } from './road-condition'
 import { supercarChassis } from './supercars'
 import { type TireDimensions, tireDimensions } from './tire-dimensions'
 import { type VehicleMetrics, vehicleMetrics } from './vehicles'
@@ -278,6 +278,7 @@ export class Suspension {
               contactS,
               roadCoordinates(this.world, contactX, contactS).distance,
               this.world.film.level,
+              puddleBreakAt(this.world.settings.seed, contactX, contactS),
             )
           : 0
       wheel.slopeX = governing.slopeX

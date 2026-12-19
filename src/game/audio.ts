@@ -364,6 +364,15 @@ export class DriveAudio {
       this.tone(at, 420, 300, mixLevels.workshop * 0.25, 0.01)
     }
   }
+  stall() {
+    const { rig } = this
+    if (!rig) return
+    const t = rig.context.currentTime
+    const level = mixLevels.impact * 0.35
+    for (let shudder = 0; shudder < 4; shudder++)
+      this.tone(t + shudder * 0.09, 70 - shudder * 8, 40, level * (1 - shudder * 0.2), 0.07)
+    this.burst(t, 260, 0.8, level * 0.6, 0.12, 'lowpass')
+  }
   relay(on: boolean) {
     const { rig } = this
     if (!rig) return
@@ -582,9 +591,15 @@ export class DriveAudio {
 
     const speed = Math.abs(car.speed)
     const heard = listening(settings.camera, vehicle)
-    rig.exhaust.gain.setTargetAtTime(heard.exhaust * mixLevels.engine, t, 0.2)
-    rig.bay.gain.setTargetAtTime(heard.bay * mixLevels.engine * mixLevels.intake * 2, t, 0.2)
-    rig.turbo.gain.setTargetAtTime(heard.turbo * mixLevels.turbo * 11, t, 0.2)
+    const box = car.gearbox
+    const running = box.stalled && box.cranking === 0 ? 0 : 1
+    rig.exhaust.gain.setTargetAtTime(heard.exhaust * mixLevels.engine * running, t, 0.2)
+    rig.bay.gain.setTargetAtTime(
+      heard.bay * mixLevels.engine * mixLevels.intake * 2 * running,
+      t,
+      0.2,
+    )
+    rig.turbo.gain.setTargetAtTime(heard.turbo * mixLevels.turbo * 11 * running, t, 0.2)
     rig.body.gain.setTargetAtTime(heard.cabin * mixLevels.drumming, t, 0.2)
     rig.boom.gain.setTargetAtTime(heard.boom * mixLevels.boom, t, 0.2)
     rig.outside.gain.setTargetAtTime(heard.outside, t, 0.2)

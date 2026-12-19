@@ -748,6 +748,12 @@ svg {
     var(--hud-shadow);
   animation: aid-flash 0.24s steps(1) infinite;
 }
+.aid-lamp[data-state="lit"] {
+  color: #ff5a3c;
+  text-shadow:
+    0 0 6px #ff5a3ccc,
+    var(--hud-shadow);
+}
 .aid-lamp[data-state="off"] {
   opacity: 0.75;
 }
@@ -874,6 +880,9 @@ button.hud-card:active {
 }
 .hud-card[data-tone="info"] .hud-card-text small {
   color: #f3f1eab0;
+}
+.panel-open .hud-cards {
+  visibility: hidden;
 }
 .is-driving.is-garage .hud-cards {
   top: auto;
@@ -2571,6 +2580,9 @@ input[type="range"] {
   .secondary-button,
   .text-button,
   .check-option {
+    min-height: 44px;
+  }
+  button.hud-card {
     min-height: 44px;
   }
   .garage-swatches {

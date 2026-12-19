@@ -15,6 +15,7 @@ export const soundParams = [
   'cutting',
   'shiftCut',
   'shifts',
+  'starts',
   'clunk',
   'pops',
   'popLevel',
@@ -113,6 +114,7 @@ export class SoundSynth {
   boom: CabinBoom
   private vehicle = -1
   private fitted = -1
+  private starts = -1
   private scratch = soundChannels.map(() => new Float32Array(synthBlock))
   constructor(rate: number, seed = 1) {
     this.engine = new EngineVoice(rate, seed)
@@ -136,6 +138,11 @@ export class SoundSynth {
           : (engineVoices[vehicle] ?? engineSounds.touring),
       )
       if (swapped) this.engine.ignite()
+    }
+    const starts = p[at.starts] as number
+    if (starts !== this.starts) {
+      if (this.starts >= 0) this.engine.ignite()
+      this.starts = starts
     }
     const engine = this.engine
     engine.rpm = p[at.rpm] as number
