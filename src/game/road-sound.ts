@@ -28,6 +28,18 @@ export const rolling = {
   coarse: 0.9,
 } as const
 
+export const pumpChatter = {
+  motor: 46,
+  motorBand: 420,
+  motorLevel: 0.05,
+  clack: 980,
+  clackLevel: 0.05,
+  knock: 74,
+  knockLevel: 0.07,
+  chirp: 1500,
+  chirpLevel: 2,
+}
+
 export const deckTone = { body: 118, bodyQ: 5, hollow: 265, hollowQ: 7, level: 2.2, ring: 640 }
 
 export const screech = {
@@ -133,6 +145,9 @@ export class RoadVoice {
   grind: GrindKind = grindKinds.body
   wade = 0
   brake = 0
+  antilock = 0
+  antilockPhase = 0
+  antilockPulse = 14
   private noise: Noise
   private side: Noise
   private low: Biquad
@@ -159,6 +174,10 @@ export class RoadVoice {
   private thunk: Ringer
   private click: Ringer
   private clank: Ringer
+  private clack: Ringer
+  private knock: Ringer
+  private pumpBand: Biquad
+  private chirpBand: Biquad
   private deckBody: Biquad
   private deckHollow: Biquad
   private thump: Ringer
@@ -186,6 +205,10 @@ export class RoadVoice {
   private levels = new Float32Array(12)
   private nextPing = 0
   private seenJoints = -1
+  private seenPulse = -1
+  private pulsePhase = 0
+  private pumpPhase = 0
+  private pumpLevel = 0
   private deckLevel = 0
   private rearClunk = 0
   private rearDue = -1
@@ -230,6 +253,10 @@ export class RoadVoice {
     this.thunk = new Ringer(rate)
     this.click = new Ringer(rate)
     this.clank = new Ringer(rate)
+    this.clack = new Ringer(rate)
+    this.knock = new Ringer(rate)
+    this.pumpBand = filter().bandpass(pumpChatter.motorBand, 0.9)
+    this.chirpBand = filter().bandpass(pumpChatter.chirp, 3)
     this.deckBody = filter().bandpass(deckTone.body, deckTone.bodyQ)
     this.deckHollow = filter().bandpass(deckTone.hollow, deckTone.hollowQ)
     this.thump = new Ringer(rate)
@@ -328,6 +355,16 @@ export class RoadVoice {
       }
     }
     const deckTarget = this.deck
+    if (this.antilockPhase !== this.seenPulse) {
+      this.seenPulse = this.antilockPhase
+      this.pulsePhase = this.antilockPhase
+    }
+    const pulseStep = this.antilockPulse / rate
+    const pumpStep = pumpChatter.motor / rate
+    const pumpTarget = this.antilock
+    let pumpLevel = this.pumpLevel
+    let pulsePhase = this.pulsePhase
+    let pumpPhase = this.pumpPhase
     let deckLevel = this.deckLevel
     if (this.seenBumps < 0) this.seenBumps = this.bumps
     if (this.bumps !== this.seenBumps) {
@@ -379,6 +416,34 @@ export class RoadVoice {
       l7 += (w7 - l7) * ease
       l8 += (w8 - l8) * ease
       deckLevel += (deckTarget - deckLevel) * ease
+      pumpLevel += (pumpTarget - pumpLevel) * ease
+      let pump = 0
+      let chirp = 0
+      if (pumpLevel > 0.0005) {
+        pulsePhase += pulseStep
+        if (pulsePhase >= 1) {
+          pulsePhase -= 1
+          this.clack.strike(
+            pumpChatter.clack * (0.9 + 0.2 * noise.unit()),
+            0.008,
+            pumpLevel * pumpChatter.clackLevel,
+          )
+          this.knock.strike(
+            pumpChatter.knock * (0.9 + 0.2 * noise.unit()),
+            0.02,
+            pumpLevel * pumpChatter.knockLevel,
+          )
+        }
+        pumpPhase += pumpStep
+        if (pumpPhase >= 1) pumpPhase -= 1
+        const dump = (1 - pulsePhase) * (1 - pulsePhase)
+        pump =
+          this.pumpBand.run(pumpPhase < 0.2 ? 1 : -0.25) *
+          pumpChatter.motorLevel *
+          pumpLevel *
+          (0.55 + 0.45 * dump)
+        chirp = this.chirpBand.run(white) * dump * dump * pumpLevel * pumpChatter.chirpLevel
+      }
       let centre = 0
       let spread = 0
       if (active) {
@@ -406,8 +471,8 @@ export class RoadVoice {
         spread = this.width.run(this.side.next()) * 0.55 * (l0 + l2 * 0.5 + l3 + l4 + l5)
       }
       const skid = this.lock.run(white)
-      left[i] = this.leftBlocker.run(centre + spread + this.left.run(white) + skid * 0.7)
-      right[i] = this.rightBlocker.run(centre - spread + this.right.run(white) + skid * 0.7)
+      left[i] = this.leftBlocker.run(centre + spread + this.left.run(white) + skid * 0.7 + chirp)
+      right[i] = this.rightBlocker.run(centre - spread + this.right.run(white) + skid * 0.7 + chirp)
 
       let loose = 0
       if (grainChance > 0 && noise.unit() < grainChance) {
@@ -435,7 +500,14 @@ export class RoadVoice {
       if (this.rearDue >= 0 && this.rearDue-- === 0)
         this.strikeJoint(this.rearForce, this.rearClunk)
       thud *= thudFade
-      let knocks = this.thunk.run() + this.click.run() + this.clank.run() + this.thump.run()
+      let knocks =
+        this.thunk.run() +
+        this.click.run() +
+        this.clank.run() +
+        this.thump.run() +
+        this.clack.run() +
+        this.knock.run() +
+        pump
       if (thud > 0.0005) knocks += this.thudBand.run(white * thud) * 0.5
       let grind = 0
       if (l6 > 0.0005) {
@@ -477,6 +549,9 @@ export class RoadVoice {
     target[7] = l7
     target[8] = l8
     this.deckLevel = deckLevel
+    this.pumpLevel = pumpLevel
+    this.pulsePhase = pulsePhase
+    this.pumpPhase = pumpPhase
     this.thud = thud
     this.chatter = chatter
     this.grit = grit

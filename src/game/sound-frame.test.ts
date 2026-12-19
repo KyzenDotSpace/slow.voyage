@@ -9,6 +9,7 @@ import { asphaltLook } from './road-surface'
 import { SoundFrame } from './sound-frame'
 import { paramIndex, soundParams } from './sound-synth'
 import { freshAmbience } from './soundscape'
+import { antilock } from './tires'
 import { vehicleMetrics } from './vehicles'
 import { defaults, type Settings, vehicles, World } from './world'
 
@@ -171,6 +172,17 @@ describe('sound frame', () => {
     const calm = drive({}, () => ({ ...rest, throttle: 0.3 }), 2, 20)
     expect(calm.most('squealLeft')).toBe(0)
     expect(calm.most('skid')).toBe(0)
+  })
+
+  it('runs the ABS pump only while ABS is working the brakes', () => {
+    const stop = drive({ antilock: true }, () => ({ ...rest, brake: 1 }), 1, 26)
+    expect(stop.car.antilockPhase).toBeDefined()
+    expect(stop.read('antilock')).toBe(1)
+    expect(stop.read('antilockPulse')).toBe(antilock.pulse)
+    const locked = drive({ antilock: false }, () => ({ ...rest, brake: 1 }), 1, 26)
+    expect(locked.most('antilock')).toBe(0)
+    const cruise = drive({ antilock: true }, () => ({ ...rest, throttle: 0.3 }), 1, 20)
+    expect(cruise.most('antilock')).toBe(0)
   })
 
   it('counts a thump when the suspension is jolted and none on smooth tarmac', () => {

@@ -39,10 +39,14 @@ export const antilock = {
   linger: 0.12,
 }
 
+export function antilockDump(phase: number) {
+  const dump = 1 - (phase - Math.floor(phase))
+  return dump * dump
+}
+
 export function antilockCeiling(phase?: number) {
   if (phase === undefined) return antilock.peak
-  const dump = 1 - (phase - Math.floor(phase))
-  return antilock.high - (antilock.high - antilock.low) * dump * dump
+  return antilock.high - (antilock.high - antilock.low) * antilockDump(phase)
 }
 export const traction = { hold: 0.9, crawl: 4 }
 export const breakaway = { spinGrip: 0.8, spinLateral: 0.3, spinSurface: 7 }
