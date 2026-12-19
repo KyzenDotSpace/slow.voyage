@@ -283,8 +283,7 @@ export class Suspension {
       wheel.puddle = soaked
         ? puddleDepth(
             weather,
-            this.world.settings.seed,
-            this.world.roadway,
+            this.world.bed,
             contactS,
             across,
             this.world.film.level,

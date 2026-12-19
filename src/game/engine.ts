@@ -131,7 +131,7 @@ import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from '
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
 import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
-import { snowPack } from './snow'
+import { snowCover } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { keepBumpsFinite } from './steady-bump'
@@ -1618,7 +1618,7 @@ export class RoadEngine {
     bounceTint(this.ambient.groundColor, this.groundField, this.groundShare, this.groundLevel)
     this.exposureBase = profile.exposure
     this.renderer.toneMappingExposure = profile.exposure * coveredLight(this.shelter.seen).exposure
-    const snow = snowPack(this.settings)
+    const snow = snowCover(this.settings)
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     crossingSnow.value = snow

@@ -17,7 +17,7 @@ import {
   roadWidths,
   roadways,
 } from './road'
-import { roadConditionAt, roadConditionLayout } from './road-condition'
+import { levelBed, roadConditionAt, roadConditionLayout } from './road-condition'
 import { delineators } from './roadside'
 import { decodeSettings } from './settings'
 import { encodeSpot } from './share'
@@ -231,7 +231,7 @@ describe('road width', () => {
     for (let s = 0; s < roadConditionLayout.span; s += 0.4) {
       let run = 0
       for (let distance = -roadway.halfWidth; distance <= roadway.halfWidth; distance += 0.1) {
-        const damage = roadConditionAt(defaults.seed, roadway, s, distance).damage
+        const damage = roadConditionAt(levelBed(defaults.seed, roadway), s, distance).damage
         run = damage > 0.6 ? run + 0.1 : 0
         widest = Math.max(widest, run)
         if (damage < 0.6) continue

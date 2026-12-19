@@ -1,6 +1,13 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
-import { bridgeNear, crossingAt, crossingGround, crossingRail, paved } from './crossings'
+import {
+  bridgeNear,
+  crossingAt,
+  crossingGround,
+  crossingRail,
+  crossingSpan,
+  paved,
+} from './crossings'
 import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
@@ -21,7 +28,13 @@ import {
   roadways,
   superelevation,
 } from './road'
-import { potholeDepth, type RoadWear } from './road-condition'
+import {
+  type DrainSample,
+  drainLayout,
+  potholeDepth,
+  type RoadBed,
+  type RoadWear,
+} from './road-condition'
 import { RoadFilm } from './road-film'
 import type { Exhaust, RimFinish, WheelStyle } from './styling'
 import type { SupercarModel } from './supercars'
@@ -228,6 +241,28 @@ export class World {
     this.named = { from: { ...this.settings }, key }
     return key
   }
+  private laid: RoadBed | null = null
+  get bed() {
+    const key = this.course
+    if (this.laid?.key === key) return this.laid
+    const seed = this.settings.seed
+    const roadway = this.roadway
+    this.laid = { seed, roadway, key, drain: (s) => this.drain(s) }
+    return this.laid
+  }
+  private drain(s: number): DrainSample {
+    const { reach } = drainLayout
+    const road = this.road(s)
+    const before = this.road(s - reach).y
+    const after = this.road(s + reach).y
+    const site = crossingAt(this, s, 0)
+    return {
+      grade: road.dy / (1 + road.dx * road.dx),
+      bank: road.bank,
+      sag: Math.min(before, after) - road.y,
+      deck: site?.kind === 'bridge' && crossingSpan(site, s),
+    }
+  }
   get shapeSeed() {
     return courseSeed(this.settings.seed, this.settings.landscape)
   }
@@ -396,7 +431,7 @@ export class World {
     return {
       height:
         roadLevel(road, distance, this.roadway) -
-        potholeDepth(this.settings.roadWear, this.settings.seed, this.roadway, along, distance),
+        potholeDepth(this.settings.roadWear, this.bed, along, distance),
       onRoad,
       sand: false,
       slopeX: grade * road.dx + fall * Math.cos(road.yaw),

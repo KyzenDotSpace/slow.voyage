@@ -4,6 +4,7 @@ import { Noise } from './dsp'
 import { smoothStep } from './field'
 import { iced, landscapeProfiles } from './landscapes'
 import { guardrailAt, roadCoordinates } from './road'
+import { insectWarmth } from './snow'
 import { soundSpeed } from './sound-design'
 import { waterfallsNear } from './waterfalls'
 import { woodlandCoverage } from './woodland'
@@ -129,12 +130,6 @@ const phases: Record<DayPhase, { birds: number; insects: number; owls: number; h
   night: { birds: 0, insects: 0.7, owls: 1, herds: 0.25 },
 }
 
-export const insectWarmth: Record<Settings['season'], number> = {
-  summer: 1.15,
-  autumn: 0.45,
-  winter: 0,
-}
-
 export function wildlifeHours(daylight: Settings['daylight'], clock: number) {
   if (daylight !== 'cycle') return phases[daylight]
   const stage = cycleStage(clock)
@@ -186,8 +181,7 @@ export function ambienceLevels(
   const hot = profile.sound.climate === 'hot'
   const lush = profile.sound.climate === 'lush'
   out.birds = hours.birds * calm * green * (winter ? 0.35 : 1) * (hot ? 0.4 : 1) * open
-  out.insects =
-    hours.insects * calm * insectWarmth[settings.season] * (hot ? 0.6 : lush ? 1.3 : 1) * open
+  out.insects = hours.insects * calm * insectWarmth(settings) * (hot ? 0.6 : lush ? 1.3 : 1) * open
   out.cicadas =
     winter || !(hot || lush) ? 0 : dry * clamp(hours.birds * 1.4 - hours.insects, 0, 1) * 0.8 * open
   out.breeze = breezes[settings.weather] * (1 - 0.5 * around.enclosure) * open

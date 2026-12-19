@@ -357,10 +357,10 @@ describe('tyre signals', () => {
     expect(wetLevel(1, 1, 'storm')).toBeLessThanOrEqual(1)
     expect(wetLevel(0.9, 0, 'clear')).toBeGreaterThan(0.3)
     expect(wetLevel(0, 0.8, 'clear')).toBeGreaterThan(0.3)
-    expect(looseGround('canyon', 'summer', false)).toEqual({ gravel: 1, grass: 0 })
-    expect(looseGround('highlands', 'summer', true).grass).toBeGreaterThan(0.5)
-    expect(looseGround('highlands', 'winter', true).gravel).toBeLessThan(
-      looseGround('highlands', 'summer', true).gravel,
+    expect(looseGround('canyon', false, false)).toEqual({ gravel: 1, grass: 0 })
+    expect(looseGround('highlands', false, true).grass).toBeGreaterThan(0.5)
+    expect(looseGround('highlands', true, true).gravel).toBeLessThan(
+      looseGround('highlands', false, true).gravel,
     )
   })
 

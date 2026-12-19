@@ -26,9 +26,27 @@ export function airTemperature(
   return winterAir[settings.landscape] + season + sun + cloud
 }
 
-export function snowPack(
-  settings: Pick<Settings, 'landscape' | 'season' | 'daylight' | 'weather'>,
-) {
+type Climate = Pick<Settings, 'landscape' | 'season' | 'daylight' | 'weather'>
+
+export const snowGround = 0.35
+
+export function snowPack(settings: Climate) {
   if (settings.season !== 'winter') return 0
   return Math.min(1, Math.max(0, (5 - airTemperature(settings)) / 10))
+}
+
+export function snowLies(settings: Climate) {
+  return snowPack(settings) >= snowGround
+}
+
+export function snowCover(settings: Climate) {
+  const pack = snowPack(settings)
+  return pack >= snowGround ? pack : 0
+}
+
+export const insectAir = { cold: 3, warm: 15, most: 1.15 } as const
+
+export function insectWarmth(settings: Climate) {
+  const { cold, warm, most } = insectAir
+  return Math.min(most, Math.max(0, (airTemperature(settings) - cold) / (warm - cold)))
 }

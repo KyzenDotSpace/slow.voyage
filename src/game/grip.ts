@@ -1,4 +1,4 @@
-import { snowPack } from './snow'
+import { snowCover } from './snow'
 import { vehicleMetrics } from './vehicles'
 import type { Settings, Weather } from './world'
 
@@ -18,7 +18,7 @@ export function surfaceGrip(
   sand = false,
   shelter = 0,
 ) {
-  const pack = snowPack(settings)
+  const pack = snowCover(settings)
   const condition =
     pack > 0
       ? Math.min(

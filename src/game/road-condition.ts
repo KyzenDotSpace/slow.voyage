@@ -1,5 +1,5 @@
 import { fieldNoisePixels, fieldVariation } from './field-noise'
-import type { Roadway } from './road'
+import { crossfall, type Roadway } from './road'
 
 export type RoadWear = 'fresh' | 'worn' | 'broken'
 export const roadWears = ['fresh', 'worn', 'broken'] as const
@@ -20,6 +20,52 @@ export const roadConditionLayout = {
     { scale: 3.4, amount: 0.07, shift: [13, 59] },
   ],
 } as const
+
+export const drainLayout = {
+  flat: 0.012,
+  steep: 0.03,
+  sag: [0.02, 0.1],
+  sagWater: 0.25,
+  reach: 25,
+  lane: 0.7,
+  low: [0.55, 1],
+} as const
+
+export interface DrainSample {
+  grade: number
+  bank: number
+  sag: number
+  deck: boolean
+}
+
+export interface RoadBed {
+  seed: number
+  roadway: Roadway
+  key: string
+  drain(s: number): DrainSample
+}
+
+const levelRoad: DrainSample = { grade: 0, bank: 0, sag: 0, deck: false }
+
+export function levelBed(seed: number, roadway: Roadway): RoadBed {
+  return { seed, roadway, key: `level/${seed}/${roadway.halfWidth}`, drain: () => levelRoad }
+}
+
+export function pooling(sample: DrainSample, distance: number, halfWidth: number) {
+  if (sample.deck) return { surface: 0, holes: 0 }
+  const { flat, steep, sag, sagWater, lane, low } = drainLayout
+  const dip = band(sample.sag, sag[0], sag[1])
+  const along = Math.max(1 - band(Math.abs(sample.grade), flat, steep), dip)
+  const top = Math.max(
+    crossfall(sample.bank, 0),
+    crossfall(sample.bank, -halfWidth),
+    crossfall(sample.bank, halfWidth),
+  )
+  const bottom = Math.min(crossfall(sample.bank, -halfWidth), crossfall(sample.bank, halfWidth))
+  const fall = (top - crossfall(sample.bank, distance)) / Math.max(1e-4, top - bottom)
+  const across = lane + (1 - lane) * band(fall, low[0], low[1])
+  return { surface: along * across * (1 + dip * sagWater), holes: 1 }
+}
 
 export const conditionRowLength = roadConditionLayout.span / roadConditionLayout.rows
 const texels = roadConditionLayout.columns * 4
@@ -124,18 +170,14 @@ function mend(seed: number, row: number) {
   }
 }
 
-export function paintConditionRow(
-  seed: number,
-  roadway: Roadway,
-  row: number,
-  target: Uint8Array,
-  offset: number,
-) {
+export function paintConditionRow(bed: RoadBed, row: number, target: Uint8Array, offset: number) {
   const { columns } = roadConditionLayout
+  const { seed, roadway } = bed
   const { halfWidth } = roadway
   const width = halfWidth * 2
   const wheelTrack = roadway.lane - 0.12
   const along = (row + 0.5) * conditionRowLength
+  const drain = bed.drain(along)
   dig(seed, roadway, row)
   mend(seed, row)
   const stretch = band(noise(0, along / 140, 71, seed), 0.3, 0.75)
@@ -154,7 +196,8 @@ export function paintConditionRow(
       noise(metres, along / 2.6, 67, seed) * 0.26 +
       rut * 0.2
     const hole = damage[column] ?? 0
-    const water = clamp01(basin * (0.72 + stretch * 0.4) + hole * 0.5)
+    const pool = pooling(drain, metres - halfWidth, halfWidth)
+    const water = clamp01(basin * (0.72 + stretch * 0.4) * pool.surface + hole * 0.5 * pool.holes)
     const drift = noise(metres / 1.5, along / 6, 73, seed)
     const verge = noise(across > 0.5 ? 1 : 0, along / 45, 89, seed)
     const spill = band(out, halfWidth - 0.9, halfWidth) * band(verge, 0.35, 0.7)
@@ -173,23 +216,20 @@ export function paintConditionRow(
 export class ConditionWindow {
   data = new Uint8Array(roadConditionLayout.rows * texels)
   first = Number.NaN
-  seed = Number.NaN
-  roadway: Roadway | null = null
+  key = ''
 
-  cover(seed: number, roadway: Roadway, s: number) {
+  cover(bed: RoadBed, s: number) {
     const { rows, behind } = roadConditionLayout
     const first = Math.floor((s - behind) / conditionRowLength)
-    const fresh =
-      seed !== this.seed || roadway !== this.roadway || !(Math.abs(first - this.first) < rows)
+    const fresh = bed.key !== this.key || !(Math.abs(first - this.first) < rows)
     const from = fresh ? first : first > this.first ? this.first + rows : first
     const to = fresh ? first + rows : first > this.first ? first + rows : this.first
-    this.seed = seed
-    this.roadway = roadway
+    this.key = bed.key
     this.first = first
     const dirty: number[] = []
     for (let row = from; row < to; row++) {
       const slot = ((row % rows) + rows) % rows
-      paintConditionRow(seed, roadway, row, this.data, slot * texels)
+      paintConditionRow(bed, row, this.data, slot * texels)
       dirty.push(slot)
     }
     return { fresh, dirty }
@@ -201,34 +241,28 @@ export class ConditionWindow {
 }
 
 const remembered = {
-  seed: Number.NaN,
-  roadway: null as Roadway | null,
+  key: '',
   tags: new Float64Array(roadConditionLayout.remembered).fill(Number.NaN),
   data: new Uint8Array(roadConditionLayout.remembered * texels),
 }
 
-function rowAt(seed: number, roadway: Roadway, row: number) {
+function rowAt(bed: RoadBed, row: number) {
   const size = roadConditionLayout.remembered
-  if (remembered.seed !== seed || remembered.roadway !== roadway) {
-    remembered.seed = seed
-    remembered.roadway = roadway
+  if (remembered.key !== bed.key) {
+    remembered.key = bed.key
     remembered.tags.fill(Number.NaN)
   }
   const slot = ((row % size) + size) % size
   if (remembered.tags[slot] !== row) {
-    paintConditionRow(seed, roadway, row, remembered.data, slot * texels)
+    paintConditionRow(bed, row, remembered.data, slot * texels)
     remembered.tags[slot] = row
   }
   return slot * texels
 }
 
-export function roadConditionAt(
-  seed: number,
-  roadway: Roadway,
-  s: number,
-  distance: number,
-): RoadCondition {
+export function roadConditionAt(bed: RoadBed, s: number, distance: number): RoadCondition {
   const { columns } = roadConditionLayout
+  const { roadway } = bed
   const data = remembered.data
   const across = clamp01(distance / (roadway.halfWidth * 2) + 0.5) * columns - 0.5
   const along = s / conditionRowLength - 0.5
@@ -236,8 +270,8 @@ export function roadConditionAt(
   const row = Math.floor(along)
   const blendAcross = clamp01(across - column)
   const blendAlong = along - row
-  const near = rowAt(seed, roadway, row) + column * 4
-  const far = rowAt(seed, roadway, row + 1) + column * 4
+  const near = rowAt(bed, row) + column * 4
+  const far = rowAt(bed, row + 1) + column * 4
   const channel = (offset: number) =>
     (((data[near + offset] ?? 0) * (1 - blendAcross) +
       (data[near + 4 + offset] ?? 0) * blendAcross) *
@@ -249,16 +283,10 @@ export function roadConditionAt(
   return { water: channel(0), dirt: channel(1), damage: channel(2), patch: channel(3) }
 }
 
-export function potholeDepth(
-  wear: RoadWear,
-  seed: number,
-  roadway: Roadway,
-  s: number,
-  distance: number,
-) {
+export function potholeDepth(wear: RoadWear, bed: RoadBed, s: number, distance: number) {
   if (wear !== 'broken') return 0
   const { potholeDepth: depth, potholeEdge } = roadConditionLayout
-  const { damage } = roadConditionAt(seed, roadway, s, distance)
+  const { damage } = roadConditionAt(bed, s, distance)
   return band(damage, potholeEdge - 0.14, potholeEdge + 0.2) * depth
 }
 
@@ -287,8 +315,7 @@ export function puddleBreakAt(seed: number, x: number, s: number) {
 
 export function puddleDepth(
   weather: string,
-  seed: number,
-  roadway: Roadway,
+  bed: RoadBed,
   s: number,
   distance: number,
   level = puddleLevel(weather),
@@ -297,7 +324,7 @@ export function puddleDepth(
 ) {
   if (level > 1 || shelter >= 1) return 0
   return (
-    band(roadConditionAt(seed, roadway, s, distance).water + breakup, level - 0.03, level + 0.05) *
+    band(roadConditionAt(bed, s, distance).water + breakup, level - 0.03, level + 0.05) *
     (1 - shelter)
   )
 }

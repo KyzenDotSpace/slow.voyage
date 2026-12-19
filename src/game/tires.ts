@@ -1,6 +1,6 @@
 import { gravityShare } from './aero'
 import { surfaceGrip } from './grip'
-import { snowPack } from './snow'
+import { snowLies } from './snow'
 import type { ChassisPose, WheelState } from './suspension'
 import { rubberGrip } from './tyre-heat'
 import { type Drivetrain, type VehicleMetrics, vehicleMetrics, yawInertia } from './vehicles'
@@ -65,7 +65,7 @@ export function crawlHold(wheel: Pick<WheelState, 'onRoad' | 'slopeX' | 'slopeS'
 }
 
 function slidingGrip(settings: Settings) {
-  if (snowPack(settings) > 0.15) return lockedGrip.snow
+  if (snowLies(settings)) return lockedGrip.snow
   return settings.weather === 'rain' || settings.weather === 'storm'
     ? lockedGrip.wet
     : lockedGrip.dry
