@@ -153,6 +153,8 @@ export function dustSeat(point: SeatPoint, top: number, dust = 0) {
 }
 
 export const grimeBounds = { reach: 50 } as const
+export const dropLight = { night: 0.12, full: 1.35 }
+
 export const wiperLayout = {
   period: 1.3,
   rest: 0.05,
@@ -186,6 +188,7 @@ export class GrimeUniforms {
   }
   wet = { value: 0 }
   rain = { value: 0 }
+  light = { value: 1 }
   wipe = { value: new THREE.Vector4(0, 1, wiperLayout.settled, 1) }
   blades = { value: 0 }
   paintNext = { value: new THREE.Color() }
@@ -209,6 +212,7 @@ export class GrimeUniforms {
     .keep(this.screenHalf, 'value', 0, grimeBounds.reach)
     .keep(this.wet, 'value', 0, 1)
     .keep(this.rain, 'value', 0, 1)
+    .keep(this.light, 'value', 0, 1)
     .keep(this.wipe, 'value', 0, wiperLayout.settled)
     .keep(this.blades, 'value', 0, 1)
     .keep(this.paintNext, 'value', 0, 1)
@@ -284,6 +288,7 @@ const glassCommon = `${grimeShared}
 uniform vec4 grimeScreen;
 uniform float grimeScreenHalf;
 uniform float grimeRain;
+uniform float grimeLight;
 uniform vec4 grimeWipe;
 uniform float grimeBlades;
 float grimeBead(vec2 face, float scale, float salt, float fill, out float shine) {
@@ -486,9 +491,10 @@ if (grimeRain > 0.01) {
   float grimeLarge = grimeBead(grimeFace + 0.37, ${f(wiperLayout.coarse)}, 11.3, grimeFill * 0.7, grimeGlintLarge);
   float grimeWater = max(grimeSmall, grimeLarge);
   float grimeShine = max(grimeGlint, grimeGlintLarge);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.62) * (0.7 + 0.3 * grimeBlotch), grimeWater * 0.45);
+  float grimeBody = grimeWater * mix(${f(dropLight.night)}, 1.0, grimeLight);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.62) * (0.7 + 0.3 * grimeBlotch), grimeBody * 0.45);
   diffuseColor.rgb += vec3(0.85, 0.9, 0.95) * grimeShine * 0.6;
-  diffuseColor.a = max(diffuseColor.a, grimeWater * 0.32 + grimeShine * 0.4);
+  diffuseColor.a = max(diffuseColor.a, grimeBody * 0.32 + grimeShine * 0.4);
 }
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.037, 0.04), grimeWiper);
 diffuseColor.a = max(diffuseColor.a, grimeWiper);
@@ -617,6 +623,7 @@ export function applyGlassFilm(material: THREE.MeshStandardMaterial, uniforms: G
     shader.uniforms.grimeScreen = uniforms.screen
     shader.uniforms.grimeScreenHalf = uniforms.screenHalf
     shader.uniforms.grimeRain = uniforms.rain
+    shader.uniforms.grimeLight = uniforms.light
     shader.uniforms.grimeWipe = uniforms.wipe
     shader.uniforms.grimeBlades = uniforms.blades
     shader.fragmentShader = shader.fragmentShader

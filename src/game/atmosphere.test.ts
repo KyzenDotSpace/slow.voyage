@@ -149,7 +149,7 @@ test('dawn and dusk sit between daylight and night', () => {
 test('a storm is darker, wetter and foggier than rain', () => {
   const rain = atmosphereProfile({ ...stock, weather: 'rain' })
   const storm = atmosphereProfile({ ...stock, weather: 'storm' })
-  expect(storm.sunlight).toBeLessThan(rain.sunlight)
+  expect(storm.fill).toBeLessThan(rain.fill)
   expect(storm.fog).toBeGreaterThan(rain.fog)
   expect(storm.wet).toBe(true)
   expect(storm.downpour).toBe(1)

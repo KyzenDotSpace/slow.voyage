@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { stillPlume, wheelPlume } from './effects'
 import { surfaceGrip } from './grip'
-import { RoadFilm, rainFalling } from './road-film'
+import { filmLayout, filmSoak, RoadFilm, rainFalling } from './road-film'
 import { wakeStrength } from './wake'
 import { defaults, type Settings } from './world'
 
@@ -60,7 +60,7 @@ describe('road film after a weather change', () => {
     },
   )
 
-  test('clear to rain wets the road within a few seconds and grips like the rain once wet', () => {
+  test('clear to rain soaks the road over a shower rather than a frame and grips like the rain once wet', () => {
     const film = new RoadFilm(defaults)
     const rain = { ...defaults, weather: 'rain' as const }
     film.advance(rain, 0)
@@ -68,8 +68,11 @@ describe('road film after a weather change', () => {
     expect(roadGrip(film, rain)).toBeCloseTo(surfaceGrip(defaults, true), 6)
     drive(film, rain, 1)
     expect(film.wetness).toBeGreaterThan(0)
-    expect(film.wetness).toBeLessThan(0.5)
-    drive(film, rain, 3.2)
+    expect(film.wetness).toBeLessThan(0.1)
+    drive(film, rain, filmSoak * 0.4)
+    expect(film.wetness).toBeGreaterThan(0.3)
+    expect(film.wetness).toBeLessThan(0.6)
+    drive(film, rain, filmSoak)
     expect(film.wetness).toBe(1)
     expect(film.level).toBeLessThan(1)
     expect(roadGrip(film, rain)).toBeCloseTo(surfaceGrip(rain, true), 6)
@@ -92,4 +95,8 @@ describe('road film after a weather change', () => {
     expect(film.wetness).toBe(0)
     expect(film.level).toBe(2)
   })
+})
+
+test('a road soaks slower than it dries', () => {
+  expect(filmSoak).toBeGreaterThan(filmLayout.fade * 3)
 })

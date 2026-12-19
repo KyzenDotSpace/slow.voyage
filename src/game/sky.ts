@@ -24,6 +24,8 @@ export const skyUniforms = {
   skySunGlow: new THREE.Uniform(0),
   skyStars: new THREE.Uniform(0),
   skyMoon: new THREE.Uniform(0),
+  skyVeil: new THREE.Uniform(0),
+  skyShroud: new THREE.Uniform(0),
 }
 
 export const skyChunk = `
@@ -38,6 +40,8 @@ uniform vec3 skySunColor;
 uniform float skySunGlow;
 uniform float skyStars;
 uniform float skyMoon;
+uniform float skyVeil;
+uniform float skyShroud;
 float skyHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -109,7 +113,7 @@ vec3 skyColor(vec3 ray) {
   close *= close;
   float near = pow(facing, 48.0);
   float shown = max(1.0 - smoothstep(0.0, 0.3, skyMoon), smoothstep(0.7, 1.0, skyMoon));
-  vec3 halo = skySunColor * skySunGlow * (close * facing * 0.2 + (near * 0.55 + pow(facing, 420.0) * 2.4) * shown + band * 0.75);
+  vec3 halo = skySunColor * skySunGlow * (close * facing * 0.2 + (near * 0.55 + pow(facing, 420.0) * 2.4) * shown * (1.0 - skyVeil) + band * 0.75);
   color += halo * (1.0 - skyMoon * 0.6);
   if (skyStars > 0.0) {
     float field = skyStarLayer(ray, 150.0, 0.985, 0.3) + skyStarLayer(ray, 70.0, 0.992, 0.2) * 1.6;
@@ -140,6 +144,7 @@ vec3 skyColor(vec3 ray) {
   }
   float reach = mix(${skyLook.sunReach.toFixed(5)}, ${skyLook.moonReach.toFixed(5)}, skyMoon);
   float disc = smoothstep(reach, reach + (1.0 - reach) * 0.45, facing) * step(0.0, ray.y) * (1.0 - cover * 0.92);
+  disc *= 1.0 - skyVeil;
   if (disc > 0.0) {
     vec3 face = skySunColor * ${skyLook.sunDisc.toFixed(1)};
     if (skyMoon > 0.5) {
@@ -152,7 +157,7 @@ vec3 skyColor(vec3 ray) {
     }
     color = mix(color, face, disc * shown);
   }
-  color = mix(color, skyHorizon, skyHaze * (1.0 - smoothstep(0.25, 0.9, height)));
+  color = mix(color, skyHorizon, skyHaze * mix(1.0 - smoothstep(0.25, 0.9, height), 1.0, skyShroud));
   return color;
 }`
 
@@ -197,5 +202,7 @@ void main() {
     skyUniforms.skyStars.value = profile.stars
     skyUniforms.skyMoon.value = profile.moon
     skyUniforms.skyHaze.value = Math.max(0, Math.min(1, (profile.fog - 0.0032) / 0.0048))
+    skyUniforms.skyVeil.value = profile.veil
+    skyUniforms.skyShroud.value = profile.shroud
   }
 }

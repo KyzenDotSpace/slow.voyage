@@ -14,6 +14,15 @@ export const precipitationLayout = {
   exposure: 1 / 42,
 } as const
 
+export const rainBeam = {
+  inner: 0.97,
+  outer: 0.86,
+  near: 1.5,
+  reach: 14,
+  gain: 2.4,
+  thicken: 3,
+} as const
+
 export const splashLayout = {
   counts: { ultra: 900, high: 600, low: 0 },
   drizzle: 0.55,
@@ -205,6 +214,9 @@ export class Precipitation {
   time = { value: 0 }
   streak = { value: new THREE.Vector3(0, -0.6, 0) }
   pixel = { value: 0.001 }
+  lampAt = { value: new THREE.Vector3() }
+  lampAim = { value: new THREE.Vector3(0, 0, -1) }
+  lampLevel = { value: 0 }
   rain: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   snow: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>
   splashes: Splashes | null
@@ -266,6 +278,9 @@ export class Precipitation {
         shader.uniforms.weatherTime = this.time
         shader.uniforms.rainStreak = this.streak
         shader.uniforms.rainPixel = this.pixel
+        shader.uniforms.rainLampAt = this.lampAt
+        shader.uniforms.rainLampAim = this.lampAim
+        shader.uniforms.rainLampLevel = this.lampLevel
         shareShelter(shader.uniforms)
         shader.vertexShader = shader.vertexShader.replace(
           '#include <common>',
@@ -274,6 +289,17 @@ ${shelterShader}
 varying float weatherOpen;
 uniform vec3 weatherOrigin;
 uniform float weatherTime;
+uniform vec3 rainLampAt;
+uniform vec3 rainLampAim;
+uniform float rainLampLevel;
+varying float rainLit;
+float rainBeamAt(vec3 place) {
+  vec3 away = place - rainLampAt;
+  float reach = max(length(away), 0.001);
+  float cone = smoothstep(${rainBeam.outer.toFixed(3)}, ${rainBeam.inner.toFixed(3)}, dot(away / reach, rainLampAim));
+  float fall = 1.0 / (1.0 + (reach / ${rainBeam.reach.toFixed(1)}) * (reach / ${rainBeam.reach.toFixed(1)}));
+  return rainLampLevel * cone * fall * smoothstep(${rainBeam.near.toFixed(1)}, ${(rainBeam.near * 2).toFixed(1)}, reach);
+}
 ${snow ? '' : 'uniform vec3 rainStreak;\nuniform float rainPixel;\nattribute vec3 fallCorner;\nvarying vec3 rainShape;'} `,
         )
         shader.vertexShader = shader.vertexShader.replace(
@@ -282,7 +308,8 @@ ${snow ? '' : 'uniform vec3 rainStreak;\nuniform float rainPixel;\nattribute vec
             ? `#include <begin_vertex>
 transformed = mod(position + vec3(1.0, -1.6, 0.3) * weatherTime - weatherOrigin, vec3(64.0, 32.0, 64.0)) + weatherOrigin - vec3(32.0, 16.0, 32.0);
 transformed.x += sin(position.x + weatherTime * 0.8) * 0.5;
-weatherOpen = 1.0 - shelterAt(transformed);`
+weatherOpen = 1.0 - shelterAt(transformed);
+rainLit = rainBeamAt(transformed);`
             : `vec3 rainCentre = mod(position + ${fall} * weatherTime - weatherOrigin, vec3(64.0, 32.0, 64.0)) + weatherOrigin - vec3(32.0, 16.0, 32.0);
 vec3 rainTail = rainStreak * (0.55 + fallCorner.z * 0.9);
 rainTail.xz += vec2(sin(fallCorner.z * 91.7), cos(fallCorner.z * 57.3)) * length(rainStreak) * 0.16;
@@ -292,18 +319,20 @@ vec3 rainAcross = normalize(cross(rainTail, rainToward));
 float rainWidth = max(0.003, rainReach * rainPixel * 0.8);
 vec3 transformed = rainCentre - rainTail * fallCorner.y + rainAcross * fallCorner.x * rainWidth;
 weatherOpen = 1.0 - shelterAt(rainCentre);
+rainLit = rainBeamAt(rainCentre);
 rainShape = vec3(fallCorner.xy, (0.45 + fallCorner.z * 0.55) * min(1.0, 0.0045 / (rainReach * rainPixel) + 0.35) * smoothstep(1.2, 4.0, rainReach));`,
         )
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <common>',
-          '#include <common>\nvarying float weatherOpen;',
+          '#include <common>\nvarying float weatherOpen;\nvarying float rainLit;',
         )
         if (snow)
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <map_particle_fragment>',
             `#include <map_particle_fragment>
 float flakeRadius = length(gl_PointCoord - vec2(0.5));
-diffuseColor.a *= (1.0 - smoothstep(0.2, 0.5, flakeRadius)) * weatherOpen;`,
+diffuseColor.a *= (1.0 - smoothstep(0.2, 0.5, flakeRadius)) * weatherOpen;
+diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * rainLit * ${(rainBeam.gain * 0.4).toFixed(2)};`,
           )
         else
           shader.fragmentShader = shader.fragmentShader
@@ -311,7 +340,9 @@ diffuseColor.a *= (1.0 - smoothstep(0.2, 0.5, flakeRadius)) * weatherOpen;`,
             .replace(
               '#include <color_fragment>',
               `#include <color_fragment>
-diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.35 + rainShape.y * 2.6) * rainShape.z * weatherOpen;`,
+diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.35 + rainShape.y * 2.6) * rainShape.z * weatherOpen;
+diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * rainLit * ${rainBeam.gain.toFixed(2)};
+diffuseColor.a *= 1.0 + rainLit * ${rainBeam.thicken.toFixed(2)};`,
             )
       }
       material.customProgramCacheKey = () => (snow ? 'world-snowfall' : 'world-rain-streaks')
@@ -369,6 +400,11 @@ diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.3
       .clampLength(0, precipitationLayout.longest)
     this.pixel.value = (Math.tan((camera.fov * Math.PI) / 360) * 2 * 0.8) / Math.max(1, height)
     if (ground) this.splashes?.update(ground, camera, time, this.pixel.value)
+  }
+  light(at: THREE.Vector3, aim: THREE.Vector3, level: number) {
+    this.lampAt.value.copy(at)
+    this.lampAim.value.copy(aim).normalize()
+    this.lampLevel.value = level
   }
   dispose() {
     this.splashes?.dispose()
