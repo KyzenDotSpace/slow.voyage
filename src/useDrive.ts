@@ -390,7 +390,7 @@ export function useDrive() {
     let frame = 0
     let last = performance.now()
     if (import.meta.env.DEV) Reflect.set(window, 'voyageCallouts', callouts)
-    callouts.onCallout = (callout) => calloutTick(engine.current?.audio.chime ?? null, callout.kind)
+    callouts.onCallout = (callout) => calloutTick(engine.current?.audio.chime ?? null, callout)
     const watch = (now: number) => {
       frame = requestAnimationFrame(watch)
       const dt = (now - last) / 1000
@@ -455,7 +455,7 @@ export function useDrive() {
     settings,
     state,
     telemetry,
-    callouts: callouts.queue,
+    callouts,
     lifetime,
     started,
     ready,

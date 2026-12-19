@@ -25,11 +25,10 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { CalloutBanner } from './components/CalloutBanner'
 import { Gauge, MouseBar, PlaceCard, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
-import { HudCards } from './components/HudCards'
+import { CalloutBanner, HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
@@ -480,7 +479,7 @@ export function Drive() {
           </section>
         </Modal>
       )}
-      {started && settings.callouts && <CalloutBanner queue={callouts} />}
+      {started && settings.callouts && <CalloutBanner callouts={callouts} />}
       <HudCards />
     </main>
   )

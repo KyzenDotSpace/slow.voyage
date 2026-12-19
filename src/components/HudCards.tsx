@@ -1,5 +1,6 @@
 import { Car, Cog, Info, Lightbulb, TriangleAlert } from 'lucide-react'
-import { useSyncExternalStore } from 'react'
+import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react'
+import { type Callout, calloutRules, type DrivingCallouts, holdFor } from '../game/callouts'
 import {
   actionHint,
   type CardDeck,
@@ -107,6 +108,63 @@ export function HudCards({ deck = hudCards }: { deck?: CardDeck }) {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+const stillness = () =>
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function useCountUp(target: number, duration: number) {
+  const [value, setValue] = useState(() => (stillness() ? target : 0))
+  useEffect(() => {
+    if (stillness() || target <= 0) {
+      setValue(target)
+      return
+    }
+    let frame = 0
+    const start = performance.now()
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration)
+      setValue(Math.round(target * (1 - (1 - progress) ** 3)))
+      if (progress < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [target, duration])
+  return value
+}
+
+function CalloutWord({ callout }: { callout: Callout }) {
+  const points = useCountUp(callout.points, callout.kind === 'bank' ? 750 : 320)
+  return (
+    <p
+      className="callout"
+      data-kind={callout.kind}
+      data-tier={callout.tier}
+      style={{ '--hold': `${holdFor(callout)}s` } as CSSProperties}
+    >
+      <b>{callout.word}</b>
+      {callout.points > 0 && <span>+{points.toLocaleString()}</span>}
+    </p>
+  )
+}
+
+export function CalloutBanner({ callouts }: { callouts: DrivingCallouts }) {
+  const { queue, view } = callouts
+  const readCallout = () => queue.current
+  const readChain = () => view.state
+  const callout = useSyncExternalStore(queue.subscribe, readCallout, readCallout)
+  const chain = useSyncExternalStore(view.subscribe, readChain, readChain)
+  return (
+    <div className="callouts" role="status" aria-live="polite">
+      {callout && <CalloutWord key={callout.id} callout={callout} />}
+      {chain.count > 1 && (
+        <div className="callout-chain" aria-hidden="true">
+          <i key={chain.count}>×{chain.count}</i>
+          <b key={chain.mark} style={{ animationDuration: `${calloutRules.chain.calm}s` }} />
+        </div>
+      )}
     </div>
   )
 }
