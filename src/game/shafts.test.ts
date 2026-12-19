@@ -20,3 +20,9 @@ test('only the sunlit stretch of a ray scatters light, so shadowed gaps read as 
   expect(open).toBeGreaterThan(half)
   expect(open).toBeLessThan(shaftPhase(0.8))
 })
+
+test('the air in front of the car stays clear, so shafts never veil the whole frame', () => {
+  expect(shaftScatter(1, 15)).toBeLessThan(shaftPhase(1) * 0.06)
+  expect(shaftScatter(1, shaftLook.reach)).toBeLessThan(shaftPhase(1) * 0.4)
+  expect(shaftScatter(1, shaftLook.reach)).toBeGreaterThan(shaftScatter(1, shaftLook.reach / 3) * 2)
+})

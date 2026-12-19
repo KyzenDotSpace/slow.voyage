@@ -4,7 +4,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 export const shaftLook = {
   steps: 28,
   reach: 110,
-  density: 0.011,
+  density: 0.004,
   forward: 0.68,
   forwardShare: 0.75,
   peak: 2.6,
