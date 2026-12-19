@@ -374,3 +374,113 @@ describe('loose parts', () => {
     expect(damage.drain().every((notice) => !/mirror|cap|bumper/i.test(notice.title))).toBe(true)
   })
 })
+
+describe('windscreen stars', () => {
+  const corner = (x: number, speed: number, material: Impact['material'] = 'tree'): Impact => ({
+    x,
+    s: chassis.footprint.front,
+    normalX: 0,
+    normalS: 1,
+    speed,
+    material,
+  })
+
+  test('a frontal hit stars the screen on the side it landed', () => {
+    const left = fresh()
+    left.strike(corner(-0.6, 14))
+    const right = fresh()
+    right.strike(corner(0.6, 14))
+    expect(left.screen.stars).toHaveLength(1)
+    expect(left.screen.stars[0]?.x ?? 0).toBeLessThan(-0.3)
+    expect(right.screen.stars[0]?.x ?? 0).toBeGreaterThan(0.3)
+  })
+
+  test('a tall obstacle stars the screen higher than a low one', () => {
+    const deer = fresh()
+    deer.strike(corner(0, 16, 'animal'))
+    const rock = fresh()
+    rock.strike(corner(0, 16, 'rock'))
+    expect(deer.screen.stars[0]?.up ?? 0).toBeGreaterThan((rock.screen.stars[0]?.up ?? 0) + 0.2)
+  })
+
+  test('another hit in the same place grows that star, a hit elsewhere starts a new one', () => {
+    const damage = fresh()
+    damage.strike(corner(-0.6, 13))
+    const first = damage.screen.stars[0]?.amount ?? 0
+    damage.strike(corner(-0.55, 13))
+    expect(damage.screen.stars).toHaveLength(1)
+    expect(damage.screen.stars[0]?.amount ?? 0).toBeGreaterThan(first)
+    damage.strike(corner(0.6, 13))
+    expect(damage.screen.stars).toHaveLength(2)
+    for (let hit = 0; hit < 6; hit++) damage.strike(corner(hit % 2 ? 0.1 : -0.2, 13, 'animal'))
+    expect(damage.screen.stars.length).toBeLessThanOrEqual(damageLayout.stars)
+    expect(damage.screen.stars.every((star) => star.amount <= 1)).toBe(true)
+  })
+
+  test('a light knock leaves the glass whole and a repair clears every star', () => {
+    const damage = fresh()
+    damage.strike(corner(0, 7))
+    expect(damage.screen.stars).toHaveLength(0)
+    damage.strike(corner(0, 18))
+    expect(damage.screen.stars.length).toBeGreaterThan(0)
+    damage.repair()
+    expect(damage.screen.stars).toHaveLength(0)
+    expect(damage.screen.amount).toBe(0)
+  })
+})
+
+describe('side and rear glass', () => {
+  const side = (x: number, s: number, speed: number): Impact => ({
+    x,
+    s,
+    normalX: Math.sign(x),
+    normalS: 0,
+    speed,
+    material: 'tree',
+  })
+
+  test('a hard hit on a door shatters that door glass only', () => {
+    const damage = fresh()
+    const door = chassis.wheelbase / 2 - partLayout.mirrorBack - 0.5
+    damage.strike(side(chassis.footprint.halfWidth, door, 13))
+    expect([...damage.panes]).toEqual(['sideFrontRight'])
+    expect(damage.drainShattered()).toEqual(['sideFrontRight'])
+    expect(damage.drainShattered()).toEqual([])
+    damage.strike(side(chassis.footprint.halfWidth, door, 14))
+    expect(damage.drainShattered()).toEqual([])
+  })
+
+  test('a brush along the door leaves the glass whole', () => {
+    const damage = fresh()
+    damage.strike(side(-chassis.footprint.halfWidth, 0, 7))
+    expect(damage.panes.size).toBe(0)
+  })
+
+  test('a hit behind the door breaks the rear side glass, a heavy rear hit breaks the back screen', () => {
+    const damage = fresh()
+    const quarter = chassis.wheelbase / 2 - partLayout.mirrorBack - 1.5
+    damage.strike(side(-chassis.footprint.halfWidth, quarter, 14))
+    expect(damage.panes.has('sideRearLeft')).toBe(true)
+    damage.strike({
+      x: 0,
+      s: -chassis.footprint.rear,
+      normalX: 0,
+      normalS: -1,
+      speed: 14,
+      material: 'tree',
+    })
+    expect(damage.panes.has('rear')).toBe(true)
+  })
+
+  test('glass stays broken until a repair, and a motorcycle has none to break', () => {
+    const damage = fresh()
+    damage.strike(side(chassis.footprint.halfWidth, 0.2, 15))
+    expect(damage.damaged).toBe(true)
+    damage.repair()
+    expect(damage.panes.size).toBe(0)
+    const bike = new CarDamage()
+    bike.configure({ ...chassis, wheels: 2 })
+    bike.strike(side(0.4, 0.2, 15))
+    expect(bike.panes.size).toBe(0)
+  })
+})

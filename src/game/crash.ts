@@ -12,6 +12,7 @@ import {
 import { DamageSound, type SoundBus } from './damage-sound'
 import { DamageView } from './damage-view'
 import type { DebrisCar, DebrisGround } from './debris'
+import { GlassCubes } from './glass-cubes'
 import type { VehicleModel } from './model'
 import { PartDebris } from './part-debris'
 import type { Particles } from './particles'
@@ -19,7 +20,7 @@ import type { CarPhysics } from './physics'
 import { vehicleMetrics } from './vehicles'
 import type { Settings } from './world'
 
-export const crashLayout = { scrapeHard: 0.7, tipped: 0.6, knock: 1.4, knockFull: 6 }
+export const crashLayout = { scrapeHard: 0.7, tipped: 0.6, knock: 1.4, knockFull: 6, tinkle: 0.35 }
 
 export interface ResetState {
   damaged: boolean
@@ -65,6 +66,7 @@ export function turnToCar(physics: Pick<CarPhysics, 'yaw'>, x: number, s: number
 interface Tally {
   lamps: number
   screen: number
+  panes: number
   burst: number
 }
 
@@ -73,6 +75,7 @@ export class Crash {
   view = new DamageView()
   sound = new DamageSound()
   debris = new PartDebris()
+  cubes = new GlassCubes()
   private hits = -1
 
   fit(settings: Settings) {
@@ -81,6 +84,7 @@ export class Crash {
 
   attach(model: VehicleModel, settings: Settings) {
     this.debris.clear()
+    this.cubes.clear()
     const chassis = chassisFor(settings)
     const metrics = vehicleMetrics[settings.vehicle]
     this.view.attach(
@@ -94,6 +98,7 @@ export class Crash {
       settings.vehicle !== 'motorcycle',
     )
     this.damage.mirrorAt = this.view.mirrorSpot()
+    this.cubes.fit(model.group, this.view.seat(model))
   }
 
   get damaged() {
@@ -106,6 +111,7 @@ export class Crash {
 
   repair() {
     this.sound.silence()
+    this.cubes.clear()
     return this.damage.repair()
   }
 
@@ -114,6 +120,7 @@ export class Crash {
     return {
       lamps: lampNames.filter((lamp) => lampState(damage.lamps[lamp]) !== 'intact').length,
       screen: damage.screen.amount,
+      panes: damage.panes.size,
       burst: corners.filter((corner) => damage.tyres[corner].burst).length,
     }
   }
@@ -139,7 +146,11 @@ export class Crash {
         if (severity > 0) {
           const after = this.tally()
           if (after.burst > before.burst) this.sound.burst()
-          if (after.lamps > before.lamps || after.screen > before.screen)
+          if (
+            after.lamps > before.lamps ||
+            after.screen > before.screen ||
+            after.panes > before.panes
+          )
             this.sound.glass(Math.min(1, severity))
         }
       }
@@ -202,7 +213,13 @@ export class Crash {
           severity: fall.severity,
         })
     }
+    const frame = this.view.frame
+    for (const pane of this.damage.drainShattered()) {
+      const burst = this.view.shatter(pane)
+      if (burst && frame) this.cubes.burst(burst, frame, car)
+    }
     const knock = this.debris.update(dt, ground, car)
+    const tinkle = this.cubes.update(dt, ground, car)
     const drag = this.view.drag(this.damage, physics, seconds, dt, particles)
     this.sound.connect(bus)
     if (quiet) this.sound.silence()
@@ -211,6 +228,8 @@ export class Crash {
       this.sound.update(tyres.rim, tyres.pace, tyres.flat, tyres.revolutions, tyres.leak, dt)
       this.sound.drag(drag, tyres.pace)
       if (knock > crashLayout.knock) this.sound.clatter(knock / crashLayout.knockFull)
+      else if (tinkle > crashLayout.knock)
+        this.sound.clatter((tinkle / crashLayout.knockFull) * crashLayout.tinkle)
     }
     return levels
   }

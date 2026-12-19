@@ -8,9 +8,11 @@ import {
   lampNames,
   lampState,
   onRim,
+  type PaneName,
   type PartName,
   tyreFlat,
 } from './damage'
+import { type CubeBurst, type CubeSeat, cubeCount, scatter } from './glass-cubes'
 import {
   type BodyShape,
   bumperSag,
@@ -22,6 +24,7 @@ import {
   mirrorRegion,
   partSide,
   type Region,
+  type Triangle,
 } from './loose-parts'
 import type { VehicleModel } from './model'
 import { worldZ } from './origin'
@@ -44,7 +47,40 @@ export const wreckLook = {
   dragRate: 70,
 } as const
 
+export const crackLook = {
+  stars: 3,
+  lights: 3,
+  reach: [0.14, 0.8],
+  width: 0.0008,
+  depth: 0.15,
+  sharp: 10,
+  spread: 0.45,
+  sheen: 0.05,
+  milk: 0.08,
+  mist: 0.2,
+  faint: 0.36,
+  glow: 2.2,
+  sun: 1.6,
+  beam: 2.4,
+  beamReach: 28,
+  far: 2000,
+  screenDepth: 1,
+} as const
+
+const f = (value: number) => (Number.isInteger(value) ? `${value}.0` : String(value))
+
 export type DamageMaterial = 'paint' | 'head' | 'tail' | 'glass'
+
+export interface ScreenSpan {
+  low: THREE.Vector3
+  high: THREE.Vector3
+  half: number
+}
+
+export interface GlintSource {
+  position: THREE.Vector3
+  level: number
+}
 
 interface Part {
   mesh: THREE.Mesh
@@ -85,7 +121,11 @@ uniform vec4 scuffSpots[${wreckLook.scuffs}];
 uniform vec4 scuffWays[${wreckLook.scuffs}];
 uniform vec4 lampLevels;
 uniform vec4 lampCracks;
-uniform vec4 screenCrack;
+uniform vec4 screenStars[${crackLook.stars}];
+uniform vec4 screenOrigin;
+uniform vec4 screenLean;
+uniform vec4 crackEye;
+uniform vec4 crackLights[${crackLook.lights}];
 float damageHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
@@ -126,30 +166,101 @@ vec2 damageScratch(vec3 spot) {
   }
   return vec2(scuff, bare);
 }
-float damageCrack(vec3 spot, vec3 face) {
-  float amount = screenCrack.w;
-  if (amount <= 0.0 || face.z > -0.2) return 0.0;
-  vec3 d = spot - screenCrack.xyz;
-  vec2 q = vec2(d.x, d.y * 0.6 - d.z * 0.8);
+vec3 damagePaneNormal() {
+  return vec3(0.0, screenLean.y, -screenLean.x);
+}
+vec2 damagePane(vec3 point) {
+  vec3 d = point - screenOrigin.xyz;
+  return vec2(d.x, d.y * screenLean.x + d.z * screenLean.y);
+}
+vec2 damageImage(vec3 light) {
+  vec3 normal = damagePaneNormal();
+  float eyeSide = dot(crackEye.xyz - screenOrigin.xyz, normal);
+  float lightSide = dot(light - screenOrigin.xyz, normal);
+  if (eyeSide * lightSide > 0.0) {
+    light -= 2.0 * lightSide * normal;
+    lightSide = -lightSide;
+  }
+  float span = eyeSide - lightSide;
+  if (abs(span) < 1e-4) return vec2(1e4);
+  return damagePane(mix(crackEye.xyz, light, eyeSide / span));
+}
+float damageLine(float gap, float width) {
+  float pixel = fwidth(gap);
+  float core = max(width, pixel * 0.35);
+  return (1.0 - smoothstep(core, core + pixel * 1.2, gap)) * clamp(width / core + 0.35, 0.0, 1.0);
+}
+float damageStar(vec2 q, float amount, float seed, out vec2 tangent, out float haze, out float crush) {
   float r = length(q);
-  float reach = mix(0.22, 1.6, amount);
+  float reach = mix(${f(crackLook.reach[0])}, ${f(crackLook.reach[1])}, amount);
+  haze = (1.0 - smoothstep(0.0, reach * (0.22 + 0.2 * amount), r)) * (0.35 + 0.45 * amount);
+  crush = 1.0 - smoothstep(0.003, 0.007 + 0.018 * amount, r + (damageNoise(vec3(q * 160.0, seed)) - 0.5) * 0.01);
+  vec2 radial = r > 1e-5 ? q / r : vec2(1.0, 0.0);
+  tangent = radial;
   if (r > reach) return 0.0;
   float turn = atan(q.y, q.x) / 6.2831853 + 0.5;
-  float spokes = 11.0 + floor(amount * 12.0);
-  float wobble = (damageNoise(vec3(r * 9.0, turn * 4.0, 1.0)) - 0.5) * 0.55;
+  float width = ${f(crackLook.width)} * (0.8 + 0.6 * amount);
+  float spokes = 7.0 + floor(amount * 9.0 + damageHash(vec3(seed, 3.0, 1.0)) * 3.0);
+  float wobble = (damageNoise(vec3(r * 7.0, turn * 5.0, seed)) - 0.5) * 0.5 + (damageNoise(vec3(r * 34.0, turn * 11.0, seed + 2.0)) - 0.5) * 0.14;
   float lane = turn * spokes + wobble;
   float id = floor(lane);
-  float span = reach * mix(0.3, 1.0, damageHash(vec3(id, 1.0, 2.0)));
-  float gap = abs(fract(lane) - 0.5) * r * 6.2831853 / spokes;
-  float width = max(0.0016, fwidth(gap) * 1.3);
-  float spoke = (1.0 - smoothstep(width * 0.5, width, gap)) * (1.0 - smoothstep(span * 0.75, span, r));
-  float ringStep = 0.05 + 0.09 * amount;
-  float ringCoord = r / ringStep + damageNoise(vec3(turn * 24.0, r * 4.0, 4.0)) * 0.7;
-  float ringGap = abs(fract(ringCoord) - 0.5) * ringStep;
-  float ringWidth = max(0.0014, fwidth(ringGap) * 1.2);
-  float ring = (1.0 - smoothstep(ringWidth * 0.5, ringWidth, ringGap)) * step(0.45, damageHash(vec3(id, floor(ringCoord), 9.0))) * (1.0 - smoothstep(reach * 0.25, reach * 0.55, r));
-  float crush = 1.0 - smoothstep(0.012, 0.04 + 0.1 * amount, r);
-  return clamp(max(max(spoke, ring * 0.85), crush * 0.9), 0.0, 1.0);
+  float stretch = reach * mix(0.35, 1.0, damageHash(vec3(id, seed, 2.0)));
+  float spoke = damageLine(abs(fract(lane) - 0.5) * r * 6.2831853 / spokes, width) * (1.0 - smoothstep(stretch * 0.7, stretch, r));
+  float forks = spokes * 2.0;
+  float fork = turn * forks + wobble * 1.7 + 0.5;
+  float forkId = floor(fork);
+  float forkStart = reach * mix(0.2, 0.55, damageHash(vec3(forkId, seed, 5.0)));
+  float forkEnd = forkStart + reach * mix(0.12, 0.4, damageHash(vec3(forkId, seed, 6.0)));
+  float branch = damageLine(abs(fract(fork) - 0.5) * r * 6.2831853 / forks, width * 0.75) * smoothstep(forkStart, forkStart + 0.012, r) * (1.0 - smoothstep(forkEnd - 0.03, forkEnd, r)) * step(0.5, damageHash(vec3(forkId, seed, 7.0)));
+  float fine = 30.0 + floor(amount * 18.0);
+  float hair = turn * fine + wobble * 2.3 + damageHash(vec3(seed, 8.0, 1.0));
+  float hairId = floor(hair);
+  float hairReach = reach * mix(0.06, 0.26, damageHash(vec3(hairId, seed, 11.0)));
+  float hairline = damageLine(abs(fract(hair) - 0.5) * r * 6.2831853 / fine, width * 0.6) * (1.0 - smoothstep(hairReach * 0.6, hairReach, r));
+  float rings = 1.0 + floor(amount * 2.2);
+  float spacing = reach * 0.3 / rings;
+  float ringAt = r / spacing + (damageNoise(vec3(turn * 16.0, seed, 4.0)) - 0.5) * 0.5;
+  float ringId = floor(ringAt + 0.5);
+  float ring = damageLine(abs(ringAt - ringId) * spacing, width * 0.7) * step(0.5, ringId) * step(ringId, rings) * step(0.62, damageHash(vec3(id, ringId, seed + 9.0))) * 0.8;
+  float radialLine = max(max(spoke, branch), hairline);
+  if (ring > radialLine) tangent = vec2(-radial.y, radial.x);
+  return max(radialLine, ring);
+}
+vec4 damageCrack(vec3 spot, vec3 face) {
+  if (screenOrigin.w <= 0.0) return vec4(0.0);
+  vec3 normal = damagePaneNormal();
+  if (abs(dot(spot - screenOrigin.xyz, normal)) > ${f(crackLook.depth)} || abs(dot(face, normal)) < 0.5) return vec4(0.0);
+  vec2 here = damagePane(spot);
+  float lines = 0.0;
+  float haze = 0.0;
+  float crush = 0.0;
+  vec2 tangent = vec2(1.0, 0.0);
+  for (int i = 0; i < ${crackLook.stars}; i++) {
+    vec4 star = screenStars[i];
+    if (star.w <= 0.0) continue;
+    vec2 way;
+    float mist;
+    float core;
+    float line = damageStar(here - damagePane(star.xyz), star.w, float(i) * 13.7 + 1.0, way, mist, core);
+    if (line > lines) {
+      lines = line;
+      tangent = way;
+    }
+    haze = max(haze, mist);
+    crush = max(crush, core);
+  }
+  float glint = 0.0;
+  float scatter = 0.0;
+  for (int i = 0; i < ${crackLook.lights}; i++) {
+    vec4 light = crackLights[i];
+    if (light.w <= 0.0) continue;
+    vec2 off = here - damageImage(light.xyz);
+    float apart = length(off);
+    float across = 1.0 - abs(dot(tangent, off / max(apart, 1e-4)));
+    glint += light.w * (pow(across, ${f(crackLook.sharp)}) * exp(-apart / ${f(crackLook.spread)}) + ${f(crackLook.sheen)} * across * across * exp(-apart / ${f(crackLook.spread * 3)}));
+    scatter += light.w * exp(-apart / ${f(crackLook.spread * 2)});
+  }
+  return vec4(lines, haze, crush, lines * glint + crush * scatter * 0.6 + haze * scatter * ${f(crackLook.milk)});
 }
 float damageCrackle(vec3 spot, float amount) {
   if (amount <= 0.0) return 0.0;
@@ -177,9 +288,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.3, smoothstep(0.7,
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.86, 0.84), damageLines * 0.75);`
 
 const glassSurface = `
-float damageCracks = damageCrack(damageSpot, damageFace);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.84), damageCracks * 0.7);
-diffuseColor.a = mix(diffuseColor.a, 0.9, damageCracks * 0.85);`
+vec4 damageCracks = damageCrack(damageSpot, damageFace);
+float damageLit = clamp(damageCracks.w * 2.0, 0.0, 1.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.9), clamp(damageCracks.y * 0.5 + damageCracks.z * 0.75, 0.0, 1.0));
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.17, 0.18), vec3(0.92, 0.94, 0.95), damageLit), damageCracks.x * 0.9);
+diffuseColor.a = max(diffuseColor.a, clamp(damageCracks.y * ${f(crackLook.mist)} + damageCracks.x * (${f(crackLook.faint)} + damageLit * 0.75) + damageCracks.z * 0.45, 0.0, 0.96));`
+
+const glassGlow = `
+totalEmissiveRadiance += vec3(1.0, 0.97, 0.92) * damageCracks.w * ${f(crackLook.glow)};`
 
 const patched = new WeakSet<THREE.Material>()
 
@@ -230,8 +346,9 @@ material.clearcoat *= 1.0 - max(damageMarks.x, damageMarks.y);
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.55, damageCracks);`,
+roughnessFactor = mix(roughnessFactor, 0.5, damageCracks.y * 0.6 + damageCracks.z * 0.4);`,
         )
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${glassGlow}`)
     else
       fragment = fragment.replace(
         '#include <emissivemap_fragment>',
@@ -290,6 +407,77 @@ function float32(attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttri
   return new THREE.BufferAttribute(copy, 3)
 }
 
+export const paneShare = { side: 0.6, rear: 0.7, seatDrop: 0.42, cabin: 2.1, split: 1.05 }
+
+function faceOf(triangle: Triangle) {
+  return new THREE.Vector3()
+    .subVectors(triangle.b, triangle.a)
+    .cross(new THREE.Vector3().subVectors(triangle.c, triangle.a))
+    .normalize()
+}
+
+export function paneRegion(
+  pane: PaneName,
+  model: VehicleModel,
+  glass: readonly THREE.Mesh[],
+  mirror: number | null,
+): Region {
+  if (pane === 'rear') {
+    let tail = Number.NEGATIVE_INFINITY
+    model.group.updateMatrixWorld(true)
+    const inverse = model.group.matrixWorld.clone().invert()
+    const point = new THREE.Vector3()
+    for (const mesh of glass) {
+      const position = (mesh.geometry as THREE.BufferGeometry).getAttribute('position')
+      if (!position) continue
+      const toCar = inverse.clone().multiply(mesh.matrixWorld)
+      for (let index = 0; index < position.count; index++)
+        tail = Math.max(tail, point.fromBufferAttribute(position, index).applyMatrix4(toCar).z)
+    }
+    return (triangle) => {
+      const face = faceOf(triangle)
+      return (
+        triangle.material.userData.glass === true &&
+        Math.abs(face.z) > 0.3 &&
+        face.z * face.y > 0 &&
+        triangle.centre.z > tail - 0.9
+      )
+    }
+  }
+  const side = pane.endsWith('Left') ? -1 : 1
+  const front = pane.startsWith('sideFront')
+  const split = -((mirror ?? 0.3) - paneShare.split)
+  return (triangle) => {
+    const face = faceOf(triangle)
+    return (
+      triangle.material.userData.glass === true &&
+      Math.abs(face.x) > 0.55 &&
+      triangle.centre.x * side > 0 &&
+      (front ? triangle.centre.z <= split : triangle.centre.z > split)
+    )
+  }
+}
+
+interface ScreenUniforms {
+  screenStars: { value: THREE.Vector4[] }
+  screenOrigin: { value: THREE.Vector4 }
+  screenLean: { value: THREE.Vector4 }
+}
+
+function lay(uniforms: ScreenUniforms, span: ScreenSpan, damage: CarDamage) {
+  const { low, high, half } = span
+  const rise = high.y - low.y
+  const back = high.z - low.z
+  const tall = Math.hypot(rise, back) || 1
+  uniforms.screenLean.value.set(rise / tall, back / tall, tall, 0)
+  uniforms.screenOrigin.value.set(0, (low.y + high.y) / 2, (low.z + high.z) / 2, half)
+  for (const [index, slot] of uniforms.screenStars.value.entries()) {
+    const star = damage.screen.stars[index]
+    if (!star) slot.w = 0
+    else slot.set(star.x * half, low.y + rise * star.up, low.z + back * star.up, star.amount)
+  }
+}
+
 function shownWithin(object: THREE.Object3D, root: THREE.Object3D) {
   let node: THREE.Object3D | null = object
   while (node && node !== root) {
@@ -330,14 +518,29 @@ export class DamageView {
     scuffWays: { value: Array.from({ length: wreckLook.scuffs }, () => new THREE.Vector4()) },
     lampLevels: { value: new THREE.Vector4(1, 1, 1, 1) },
     lampCracks: { value: new THREE.Vector4() },
-    screenCrack: { value: new THREE.Vector4() },
+    screenStars: {
+      value: Array.from({ length: crackLook.stars }, () => new THREE.Vector4()),
+    },
+    screenOrigin: { value: new THREE.Vector4() },
+    screenLean: { value: new THREE.Vector4(0, 1, 0, 0) },
+    crackEye: { value: new THREE.Vector4() },
+    crackLights: {
+      value: Array.from({ length: crackLook.lights }, () => new THREE.Vector4()),
+    },
+  }
+  cabin = {
+    screenStars: {
+      value: Array.from({ length: crackLook.stars }, () => new THREE.Vector4()),
+    },
+    screenOrigin: { value: new THREE.Vector4() },
+    screenLean: { value: new THREE.Vector4(0, 1, 0, 0) },
   }
   levels: LampLevels = { heads: [1, 1], tails: [1, 1] }
   private model: VehicleModel | null = null
   private parts: Part[] | null = null
   private bodyVersion = -1
   private wheels: WheelView[] = []
-  private screenCentre: THREE.Vector3 | null = null
+  private spans: { shell: ScreenSpan; cabin: ScreenSpan } | null = null
   private deformable = true
   private loose = new LooseParts()
   private shape: BodyShape | null = null
@@ -370,7 +573,7 @@ export class DamageView {
     this.model = model
     this.parts = null
     this.shape = null
-    this.screenCentre = null
+    this.spans = null
     this.bodyVersion = -1
     this.deformable = deformable
     this.wheelRadius = shape.wheelRadius
@@ -389,6 +592,8 @@ export class DamageView {
 
   private patch(model: VehicleModel) {
     const uniforms = this.uniforms as unknown as Record<string, THREE.IUniform>
+    const cabin = { ...uniforms, ...this.cabin } as unknown as Record<string, THREE.IUniform>
+    const inside = new Set<THREE.Object3D>([model.firstPerson])
     const named = model as unknown as { lights?: THREE.Material; brake?: THREE.Material }
     patchDamage(model.body, 'paint', uniforms)
     if (named.lights) patchDamage(named.lights, 'head', uniforms)
@@ -398,7 +603,8 @@ export class DamageView {
       const materials = Array.isArray(object.material) ? object.material : [object.material]
       for (const material of materials) {
         if (material === model.body) continue
-        if (material.userData.glass) patchDamage(material, 'glass', uniforms)
+        if (material.userData.glass)
+          patchDamage(material, 'glass', within(object, inside) ? cabin : uniforms)
         else if (/headlight/i.test(object.name)) patchDamage(material, 'head', uniforms)
         else if (/tail|stop|brake/i.test(object.name)) patchDamage(material, 'tail', uniforms)
       }
@@ -478,16 +684,42 @@ export class DamageView {
     return parts
   }
 
-  private findScreen(model: VehicleModel) {
+  private placeStars(model: VehicleModel, damage: CarDamage) {
+    if (damage.screen.stars.length === 0) {
+      this.uniforms.screenOrigin.value.w = 0
+      this.cabin.screenOrigin.value.w = 0
+      return
+    }
+    this.spans ??= {
+      shell: this.findScreen(model, model.exterior ?? model.group),
+      cabin: this.findScreen(model, model.firstPerson),
+    }
+    lay(this.uniforms, this.spans.shell, damage)
+    lay(this.cabin, this.spans.cabin, damage)
+  }
+
+  shine(eye: THREE.Vector3, sources: readonly GlintSource[]) {
+    const frame = this.uniforms.damageFrame.value
+    this.uniforms.crackEye.value.set(eye.x, eye.y, eye.z, 1).applyMatrix4(frame)
+    for (const [index, slot] of this.uniforms.crackLights.value.entries()) {
+      const source = sources[index]
+      if (!source || source.level <= 0) {
+        slot.w = 0
+        continue
+      }
+      slot.set(source.position.x, source.position.y, source.position.z, 1).applyMatrix4(frame)
+      slot.w = source.level
+    }
+  }
+
+  findScreen(model: VehicleModel, shell: THREE.Object3D): ScreenSpan {
     model.group.updateMatrixWorld(true)
     const inverse = model.group.matrixWorld.clone().invert()
-    const sum = new THREE.Vector3()
-    const point = new THREE.Vector3()
     const facing = new THREE.Vector3()
-    let count = 0
-    model.group.traverse((object) => {
+    const points: THREE.Vector3[] = []
+    shell.traverse((object) => {
       if (!(object instanceof THREE.Mesh) || Array.isArray(object.material)) return
-      if (!object.material.userData.glass || !shownWithin(object, model.group)) return
+      if (!object.material.userData.glass || !shownWithin(object, shell)) return
       const geometry = object.geometry as THREE.BufferGeometry
       const position = geometry.getAttribute('position')
       const normal = geometry.getAttribute('normal')
@@ -496,13 +728,28 @@ export class DamageView {
       const turn = new THREE.Matrix3().getNormalMatrix(toCar)
       for (let index = 0; index < position.count; index++) {
         facing.fromBufferAttribute(normal, index).applyMatrix3(turn).normalize()
-        if (facing.z > -0.3 || facing.y < 0.15) continue
-        sum.add(point.fromBufferAttribute(position, index).applyMatrix4(toCar))
-        count++
+        if (Math.abs(facing.z) < 0.3 || Math.abs(facing.y) < 0.15 || facing.z * facing.y > 0)
+          continue
+        points.push(new THREE.Vector3().fromBufferAttribute(position, index).applyMatrix4(toCar))
       }
     })
+    const nose = Math.min(...points.map((point) => point.z))
+    const low = new THREE.Vector3(0, Number.POSITIVE_INFINITY, 0)
+    const high = new THREE.Vector3(0, Number.NEGATIVE_INFINITY, 0)
+    let half = 0
+    for (const point of points) {
+      if (point.z > nose + crackLook.screenDepth) continue
+      if (point.y < low.y) low.set(0, point.y, point.z)
+      if (point.y > high.y) high.set(0, point.y, point.z)
+      half = Math.max(half, Math.abs(point.x))
+    }
+    if (high.y > low.y) return { low, high, half }
     const lamp = model.headlightPositions[0] ?? [0, 0.7, -2]
-    return count ? sum.divideScalar(count) : new THREE.Vector3(0, lamp[1] + 0.45, lamp[2] + 1.4)
+    return {
+      low: new THREE.Vector3(0, lamp[1] + 0.25, lamp[2] + 1.2),
+      high: new THREE.Vector3(0, lamp[1] + 0.75, lamp[2] + 1.9),
+      half: Math.abs(lamp[0]) + 0.1,
+    }
   }
 
   private bodyShape(model: VehicleModel, parts: readonly Part[]): BodyShape {
@@ -672,7 +919,7 @@ export class DamageView {
     if (damage.bodyVersion !== this.bodyVersion) {
       this.bodyVersion = damage.bodyVersion
       if (this.deformable) this.deform(model, damage)
-      if (!damage.lost.size && this.loose.cut) this.loose.restore()
+      if (!damage.lost.size && !damage.panes.size && this.loose.cut) this.loose.restore()
       for (const [part, name] of [
         ['mirrorLeft', 'wing-mirror-left'],
         ['mirrorRight', 'wing-mirror-right'],
@@ -709,15 +956,7 @@ export class DamageView {
       1 - damage.lamps.tailLeft,
       1 - damage.lamps.tailRight,
     )
-    if (damage.screen.amount > 0) {
-      this.screenCentre ??= this.findScreen(model)
-      this.uniforms.screenCrack.value.set(
-        this.screenCentre.x + damage.screen.x,
-        this.screenCentre.y - 0.08,
-        this.screenCentre.z,
-        damage.screen.amount,
-      )
-    } else this.uniforms.screenCrack.value.w = 0
+    this.placeStars(model, damage)
     const drops: Record<Corner, number> = { frontLeft: 0, frontRight: 0, rearLeft: 0, rearRight: 0 }
     for (const wheel of this.wheels) {
       const tyre = damage.tyres[wheel.corner]
@@ -800,6 +1039,56 @@ export class DamageView {
         object.userData.ownMaterial = true
       })
     return piece
+  }
+
+  get frame() {
+    return this.model?.group.matrixWorld ?? null
+  }
+
+  shatter(pane: PaneName): CubeBurst | null {
+    const model = this.model
+    if (!model) return null
+    const shell = model.exterior ?? model.group
+    const glass = this.meshes(shell, new Set<THREE.Object3D>(model.wheels)).filter(
+      (mesh) => !Array.isArray(mesh.material) && mesh.material.userData.glass === true,
+    )
+    const region = paneRegion(pane, model, glass, this.mirrorSpot())
+    const triangles: THREE.Triangle[] = []
+    const piece = this.cut(
+      model,
+      glass,
+      (triangle) => {
+        if (!region(triangle)) return false
+        triangles.push(
+          new THREE.Triangle(triangle.a.clone(), triangle.b.clone(), triangle.c.clone()),
+        )
+        return true
+      },
+      false,
+    )
+    for (const geometry of piece?.geometries ?? []) geometry.dispose()
+    if (!triangles.length) return null
+    const area = triangles.reduce((sum, triangle) => sum + triangle.getArea(), 0) / 2
+    const side = pane === 'rear' ? 0 : pane.endsWith('Left') ? -1 : 1
+    const inward =
+      pane === 'rear'
+        ? new THREE.Vector3(0, -0.3, -1).normalize()
+        : new THREE.Vector3(-side, -0.25, 0).normalize()
+    return {
+      points: scatter(triangles, cubeCount(area)),
+      inward,
+      share: pane === 'rear' ? paneShare.rear : paneShare.side,
+    }
+  }
+
+  seat(model: VehicleModel): CubeSeat {
+    const span = this.findScreen(model, model.exterior ?? model.group)
+    return {
+      floor: span.low.y - paneShare.seatDrop,
+      halfWidth: this.track / 2 - 0.15,
+      front: -span.low.z - 0.25,
+      rear: span.low.z + paneShare.cabin,
+    }
   }
 
   mirrorSpot() {

@@ -35,6 +35,24 @@ export const partLayout = {
   bumperTouch: 0.8,
 } as const
 
+export const paneNames = [
+  'sideFrontLeft',
+  'sideFrontRight',
+  'sideRearLeft',
+  'sideRearRight',
+  'rear',
+] as const
+
+export type PaneName = (typeof paneNames)[number]
+
+export const paneLayout = {
+  side: 0.5,
+  rear: 0.7,
+  reach: 0.35,
+  door: 1.05,
+  quarter: 1.9,
+}
+
 export interface Fall {
   part: PartName
   normalX: number
@@ -59,6 +77,10 @@ export const damageLayout = {
   lampBroken: 0.25,
   screen: 0.45,
   screenShatter: 0.85,
+  stars: 3,
+  starMerge: 0.32,
+  starRise: { base: 0.16, ground: 0.42, height: 1.4, force: 0.18, low: 0.07, high: 0.6 },
+  starSide: { front: 0.72, side: 0.9 },
   wheelReach: 0.95,
   wheelReachGrowth: 0.25,
   bend: 0.034,
@@ -163,9 +185,15 @@ export interface Tyre {
   bend: number
 }
 
+export interface Star {
+  x: number
+  up: number
+  amount: number
+}
+
 export interface Crack {
   amount: number
-  x: number
+  stars: Star[]
 }
 
 export type DamageCard = 'wheels' | 'lamp' | 'glass' | 'engine' | 'body'
@@ -291,10 +319,12 @@ export class CarDamage {
     rearRight: freshTyre(),
   }
   lamps: Record<LampName, number> = { headLeft: 1, headRight: 1, tailLeft: 1, tailRight: 1 }
-  screen: Crack = { amount: 0, x: 0 }
+  screen: Crack = { amount: 0, stars: [] }
   lost = new Set<PartName>()
   bumpers: Record<Corner, number> = { frontLeft: 0, frontRight: 0, rearLeft: 0, rearRight: 0 }
   falls: Fall[] = []
+  panes = new Set<PaneName>()
+  shattered: PaneName[] = []
   mirrorAt: number | null = null
   engine = 1
   hazards = false
@@ -327,6 +357,7 @@ export class CarDamage {
       this.engine < 1 ||
       this.hazards ||
       this.lost.size > 0 ||
+      this.panes.size > 0 ||
       corners.some((corner) => this.bumpers[corner] > 0) ||
       lampNames.some((lamp) => this.lamps[lamp] < 1) ||
       corners.some((corner) => {
@@ -342,10 +373,12 @@ export class CarDamage {
     this.scuffs = []
     for (const corner of corners) this.tyres[corner] = freshTyre()
     for (const lamp of lampNames) this.lamps[lamp] = 1
-    this.screen = { amount: 0, x: 0 }
+    this.screen = { amount: 0, stars: [] }
     this.lost.clear()
     for (const corner of corners) this.bumpers[corner] = 0
     this.falls = []
+    this.panes.clear()
+    this.shattered = []
     this.engine = 1
     this.hazards = false
     this.flats = 0
@@ -368,6 +401,12 @@ export class CarDamage {
     return falls
   }
 
+  drainShattered() {
+    const shattered = this.shattered
+    this.shattered = []
+    return shattered
+  }
+
   bumperTouching(corner: Corner) {
     return this.bumpers[corner] >= partLayout.bumperTouch
   }
@@ -387,7 +426,8 @@ export class CarDamage {
       this.scuff(point.x, point.s, nx, ns, Math.min(1, 0.45 + severity), impact.material)
       critical = this.breakLamps(point.x, point.s, severity) || critical
       this.loosen(point.x, point.s, nx, ns, severity)
-      critical = this.crackScreen(point.x, point.s, severity) || critical
+      this.shatter(point.x, point.s, nx, ns, severity)
+      critical = this.crackScreen(point.x, point.s, severity, impact.material) || critical
       critical = this.hurtEngine(point.s, severity) || critical
     }
     critical =
@@ -533,6 +573,39 @@ export class CarDamage {
     return this.mirrorAt ?? this.chassis.wheelbase / 2 - partLayout.mirrorBack
   }
 
+  private shatter(x: number, s: number, nx: number, ns: number, severity: number) {
+    if (this.chassis.wheels !== 4) return
+    const { footprint } = this.chassis
+    if (ns < -0.6 && s < -footprint.rear + 0.7 && severity >= paneLayout.rear) {
+      this.break('rear')
+      return
+    }
+    if (Math.abs(nx) < 0.6) return
+    const left = x < 0
+    const behind = this.mirrorS() - s
+    const door = behind > -paneLayout.reach && behind < paneLayout.door + paneLayout.reach
+    const quarter = behind >= paneLayout.door - paneLayout.reach && behind < paneLayout.quarter
+    const reachFront = Math.max(
+      0,
+      Math.min(behind + paneLayout.reach, paneLayout.door + paneLayout.reach - behind),
+    )
+    const reachRear = Math.max(
+      0,
+      Math.min(behind - paneLayout.door + paneLayout.reach, paneLayout.quarter - behind),
+    )
+    if (door && severity * Math.min(1, 0.5 + reachFront) >= paneLayout.side)
+      this.break(left ? 'sideFrontLeft' : 'sideFrontRight')
+    if (quarter && severity * Math.min(1, 0.5 + reachRear) >= paneLayout.side)
+      this.break(left ? 'sideRearLeft' : 'sideRearRight')
+  }
+
+  private break(pane: PaneName) {
+    if (this.panes.has(pane)) return
+    this.panes.add(pane)
+    this.shattered.push(pane)
+    this.bodyVersion++
+  }
+
   private lose(part: PartName, normalX: number, normalS: number, severity: number) {
     if (this.lost.has(part)) return
     this.lost.add(part)
@@ -673,21 +746,63 @@ export class CarDamage {
     return critical
   }
 
-  private crackScreen(x: number, s: number, severity: number) {
+  private crackScreen(
+    x: number,
+    s: number,
+    severity: number,
+    material: ObstacleMaterial,
+    up?: number,
+  ) {
     const { footprint } = this.chassis
     const frontal = s > footprint.front - 0.7
     const share = frontal ? 1 : Math.abs(x) > footprint.halfWidth - 0.2 && s > 0 ? 0.45 : 0
     const force = severity * share
     if (force < damageLayout.screen) return false
+    const growth = (force - damageLayout.screen * 0.7) * 0.75
     const before = this.screen.amount
-    this.screen.amount = Math.min(1, before + (force - damageLayout.screen * 0.7) * 0.75)
-    if (before === 0) this.screen.x = clamp(x / footprint.halfWidth, -1, 1) * 0.35
+    this.screen.amount = Math.min(1, before + growth)
+    this.star(x, force, frontal, material, growth, up)
     if (before < damageLayout.screenShatter && this.screen.amount >= damageLayout.screenShatter) {
       this.tell('screen-shattered', 'Windscreen shattered', 'glass', 'danger')
       return true
     }
     if (before === 0) this.tell('screen-cracked', 'Windscreen cracked', 'glass')
     return false
+  }
+
+  private star(
+    x: number,
+    force: number,
+    frontal: boolean,
+    material: ObstacleMaterial,
+    growth: number,
+    rise?: number,
+  ) {
+    const { starRise, starSide, starMerge, stars } = damageLayout
+    const across =
+      clamp(x / this.chassis.footprint.halfWidth, -1, 1) *
+      (frontal ? starSide.front : starSide.side)
+    const up =
+      rise ??
+      clamp(
+        starRise.base +
+          (contactHeight[material] - starRise.ground) * starRise.height +
+          (force - damageLayout.screen) * starRise.force,
+        starRise.low,
+        starRise.high,
+      )
+    let nearest: Star | null = null
+    let gap = Number.POSITIVE_INFINITY
+    for (const star of this.screen.stars) {
+      const distance = Math.hypot(star.x - across, star.up - up)
+      if (distance < gap) {
+        gap = distance
+        nearest = star
+      }
+    }
+    if (nearest && (gap < starMerge || this.screen.stars.length >= stars))
+      nearest.amount = Math.min(1, nearest.amount + growth)
+    else this.screen.stars.push({ x: across, up, amount: Math.min(1, growth) })
   }
 
   private hurtEngine(s: number, severity: number) {
