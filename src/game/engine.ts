@@ -250,6 +250,7 @@ export class RoadEngine {
   life: Life | null = null
   cast: Cast | null = null
   traffic: Traffic | null = null
+  private bodyArrived = () => {}
   contact = contactShadow()
   seated = new SeatedDriver()
   wheelShade = tyreShadow(4)
@@ -734,21 +735,20 @@ export class RoadEngine {
     this.crash.fit(this.settings)
     const noise = this.terrain.grassMaterial.fieldUniforms.fieldNoiseMap
     this.lamps = new Lamps()
-    let bodyArrived = () => {}
-    expectArrival(new Promise<void>((resolve) => (bodyArrived = resolve)))
+    expectArrival(new Promise<void>((resolve) => (this.bodyArrived = resolve)))
     const dressed = () => {
-      bodyArrived()
+      this.bodyArrived()
       this.workshop.dressed(this.car)
       this.shadeUnderside(this.car)
       this.configureHeadlights()
       this.applyLighting()
     }
     const missing = (body: CarBody) => {
-      bodyArrived()
+      this.bodyArrived()
       this.bodyMissing(body)
     }
     if (budget.software || !dressVehicle(this.car, this.settings, dressed, missing)) {
-      bodyArrived()
+      this.bodyArrived()
       this.workshop.dressed(this.car)
     }
     finishPaint(this.car.body, this.settings.color)
@@ -2801,6 +2801,7 @@ export class RoadEngine {
   }
   dispose() {
     this.disposed = true
+    this.bodyArrived()
     this.prefetch?.stop()
     originSteps.value = 0
     cancelAnimationFrame(this.frame)
