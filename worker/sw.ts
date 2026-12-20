@@ -6,26 +6,42 @@ declare const __LAZY_URLS__: string[]
 const known = new Set([...__SHELL_URLS__, ...__WORLD_URLS__, ...__LAZY_URLS__])
 
 const worker = self as unknown as ServiceWorkerGlobalScope
+const hashed = (path: string) => path.startsWith('/assets/')
+const olderCaches = async () =>
+  (await caches.keys()).filter((key) => key.startsWith('slow-voyage-') && key !== __CACHE_NAME__)
+async function carryOver(cache: Cache) {
+  for (const key of (await olderCaches()).reverse()) {
+    const older = await caches.open(key)
+    for (const request of await older.keys()) {
+      const path = new URL(request.url).pathname
+      if (!hashed(path) || !known.has(path)) continue
+      const response = await older.match(request)
+      if (response && !(await cache.match(path))) await cache.put(path, response)
+      await older.delete(request)
+    }
+  }
+}
 worker.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(__CACHE_NAME__)
-      .then((cache) => cache.addAll(__SHELL_URLS__))
-      .then(() => worker.skipWaiting()),
+    (async () => {
+      const cache = await caches.open(__CACHE_NAME__)
+      await carryOver(cache)
+      const missing: Request[] = []
+      for (const path of __SHELL_URLS__)
+        if (!(await cache.match(path)))
+          missing.push(new Request(path, { cache: hashed(path) ? 'default' : 'reload' }))
+      await cache.addAll(missing)
+      await worker.skipWaiting()
+    })(),
   )
 })
 worker.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key.startsWith('slow-voyage-') && key !== __CACHE_NAME__)
-            .map((key) => caches.delete(key)),
-        ),
-      )
-      .then(() => worker.clients.claim()),
+    (async () => {
+      const older = await olderCaches()
+      await Promise.all(older.slice(0, -1).map((key) => caches.delete(key)))
+      await worker.clients.claim()
+    })(),
   )
 })
 async function keep(cache: Cache, path: string) {
@@ -74,7 +90,10 @@ worker.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(__CACHE_NAME__).catch(() => null)
-      const cached = await cache?.match(request).catch(() => null)
+      const immutable = hashed(new URL(request.url).pathname)
+      const cached = await (immutable ? caches.match(request) : cache?.match(request))?.catch(
+        () => null,
+      )
       if (cached) return cached
       try {
         const response = await fetch(request)

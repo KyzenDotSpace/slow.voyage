@@ -263,6 +263,15 @@ pictures stay out of that fill; each is cached when it is first driven or shown,
 when the garage prefetch reaches it. Development mode uses live source updates and leaves
 service worker registration disabled.
 
+A new deploy installs a new cache, named after the build's content hash. Files under `/assets/`
+have content-hashed names, so the new worker moves every one it still lists over from the previous
+cache instead of downloading it again, and fetches only new or changed files. The page,
+manifest and icons are fetched fresh with `cache: 'reload'` so a stale HTTP copy never mixes
+versions. The previous cache is kept for one more deploy, holding only files the new build
+dropped, and hashed files are served from any game cache, so a tab still running the previous
+build keeps loading its own scripts after the update. Pages, the manifest and icons are only ever
+served from the current cache.
+
 The browser suite uses an isolated Chrome profile and verifies renderer errors,
 bonnet visibility, keyboard button activation, seasonal vehicle changes, and
 reloading with its test origin shut down. Chrome is discovered automatically

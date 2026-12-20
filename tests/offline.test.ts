@@ -20,8 +20,13 @@ let online = false
 let full = false
 let claimed = false
 let activated = false
-const key = (request: string | RequestLike) =>
+const key = (request: string | { url: string }) =>
   new URL(typeof request === 'string' ? request : request.url, origin).pathname
+const shellScript = Array.from(
+  new Bun.Glob('assets/index-*.js').scanSync({ cwd: 'dist/client' }),
+)[0]
+const carried = `/${shellScript}`
+const oldOnly = '/assets/routes-retired0.js'
 async function lifecycle(type: string) {
   let pending: Promise<unknown> | undefined
   const handler = handlers.get(type)
@@ -46,7 +51,15 @@ async function request(path: string, mode = 'cors', method = 'GET') {
   return pending
 }
 beforeAll(async () => {
-  stores.set('slow-voyage-obsolete', new Map())
+  stores.set('slow-voyage-oldest', new Map([[carried, new Response('oldest copy')]]))
+  stores.set(
+    'slow-voyage-previous',
+    new Map([
+      [carried, new Response('carried copy')],
+      [oldOnly, new Response('retired script')],
+      ['/index.html', new Response('previous page')],
+    ]),
+  )
   stores.set('unrelated-cache', new Map())
   const source = await Bun.file('dist/client/sw.js').text()
   runInNewContext(source, {
@@ -65,6 +78,13 @@ beforeAll(async () => {
     },
     caches: {
       keys: async () => Array.from(stores.keys()),
+      match: async (value: string | RequestLike) => {
+        for (const store of stores.values()) {
+          const found = store.get(key(value))
+          if (found) return found.clone()
+        }
+        return undefined
+      },
       delete: async (name: string) => stores.delete(name),
       open: async (name: string) => {
         let store = stores.get(name)
@@ -74,13 +94,16 @@ beforeAll(async () => {
         }
         const cache = store
         return {
-          addAll: async (paths: string[]) => {
-            for (const path of paths) {
+          addAll: async (requests: (string | { url: string })[]) => {
+            for (const value of requests) {
+              const path = key(value)
               const file = Bun.file(`dist/client${path}`)
               if (!(await file.exists())) throw new Error(`Missing precache asset: ${path}`)
               cache.set(path, new Response(await file.arrayBuffer()))
             }
           },
+          keys: async () => Array.from(cache.keys()).map((path) => ({ url: `${origin}${path}` })),
+          delete: async (value: string | RequestLike) => cache.delete(key(value)),
           match: async (value: string | RequestLike) => cache.get(key(value))?.clone(),
           put: async (value: string | RequestLike, response: Response) => {
             if (full) throw new Error('Cache quota exceeded')
@@ -98,12 +121,22 @@ beforeAll(async () => {
     },
     URL,
     Response,
+    Request: class {
+      url: string
+      cache: string
+      constructor(path: string, init?: { cache?: string }) {
+        this.url = new URL(path, origin).href
+        this.cache = init?.cache ?? 'default'
+      }
+    },
   })
   await lifecycle('install')
   await lifecycle('activate')
 })
 const gameCache = () =>
-  Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
+  Array.from(stores.entries()).find(
+    ([name]) => name.startsWith('slow-voyage-') && name !== 'slow-voyage-previous',
+  )?.[1]
 async function message(data: unknown) {
   const handler = handlers.get('message')
   if (!handler) throw new Error('Missing message handler')
@@ -136,15 +169,17 @@ test('reloads the application shell while the origin is offline', async () => {
   expect(await response?.text()).toContain('slow.voyage')
 })
 test('serves a cached script without a network connection', async () => {
-  const cache = Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
-  const path = Array.from(cache?.keys() ?? []).find((path) => path.endsWith('.js'))
+  const cache = gameCache()
+  const path = Array.from(cache?.keys() ?? []).find(
+    (path) => path.endsWith('.js') && path !== carried,
+  )
   if (!path) throw new Error('No production script was precached')
   const response = await request(path)
   expect(response?.status).toBe(200)
   expect((await response?.text())?.length).toBeGreaterThan(100)
 })
 test('keeps car bodies out of the install and stores each when first driven', async () => {
-  const cache = Array.from(stores.entries()).find(([name]) => name.startsWith('slow-voyage-'))?.[1]
+  const cache = gameCache()
   const names = Array.from(new Bun.Glob('assets/*.glb').scanSync({ cwd: 'dist/client' }))
   const body = names.find((name) => name.startsWith('assets/ferrari-f8-tributo-'))
   if (!body || !cache) throw new Error('No car body was built')
@@ -178,17 +213,20 @@ test('keeps every asset the page already loaded in one request', async () => {
 test('fills the scenery later and leaves vehicles to first use', async () => {
   const cache = gameCache()
   const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
-  const scenery = names.filter((name) =>
+  const pictured = names.filter((name) =>
     ['fank-', 'broadleaf-b-', 'conifer-', 'sheep-'].some((prefix) =>
       name.startsWith(`assets/${prefix}`),
     ),
   )
+  const light = pictured.filter((name) => name.includes('-light-'))
+  const scenery = pictured.filter((name) => !light.includes(name))
   const vehicles = names.filter((name) =>
     ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
       name.startsWith(`assets/${prefix}`),
     ),
   )
-  if (!cache || scenery.length < 4 || vehicles.length < 3) throw new Error('Missing fill assets')
+  if (!cache || scenery.length < 4 || light.length < 1 || vehicles.length < 3)
+    throw new Error('Missing fill assets')
   expect(await message({ fill: true })).toBe(false)
   online = true
   try {
@@ -197,7 +235,7 @@ test('fills the scenery later and leaves vehicles to first use', async () => {
     online = false
   }
   for (const name of scenery) expect(cache.has(`/${name}`)).toBe(true)
-  for (const name of vehicles) expect(cache.has(`/${name}`)).toBe(false)
+  for (const name of [...vehicles, ...light]) expect(cache.has(`/${name}`)).toBe(false)
 })
 test('downloads and keeps a car body on request without a page fetch', async () => {
   const cache = gameCache()
@@ -216,9 +254,23 @@ test('downloads and keeps a car body on request without a page fetch', async () 
   expect(await keep(path)).toBe(true)
   expect(await keep('https://external.example/car.glb')).toBe(false)
 })
-test('removes obsolete game caches and preserves unrelated storage', () => {
-  expect(stores.has('slow-voyage-obsolete')).toBe(false)
+test('keeps the previous game cache for open tabs, drops older ones and preserves unrelated storage', () => {
+  expect(stores.has('slow-voyage-oldest')).toBe(false)
+  expect(stores.has('slow-voyage-previous')).toBe(true)
   expect(stores.has('unrelated-cache')).toBe(true)
+})
+test('carries unchanged files over from the previous deploy instead of downloading them again', async () => {
+  expect(await gameCache()?.get(carried)?.clone().text()).toBe('carried copy')
+  expect(stores.get('slow-voyage-previous')?.has(carried)).toBe(false)
+})
+test('a tab still running the previous deploy gets its own scripts after the update', async () => {
+  const response = await request(oldOnly)
+  expect(response?.status).toBe(200)
+  expect(await response?.text()).toBe('retired script')
+})
+test('never serves the previous page in place of the current one', async () => {
+  const response = await request('/index.html')
+  expect(await response?.text()).not.toBe('previous page')
 })
 test('a full cache still lets the driver load an uncached car over the network', async () => {
   const [body] = new Bun.Glob('assets/ferrari-f2004-*.glb').scanSync({ cwd: 'dist/client' })
