@@ -1,10 +1,20 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { edgeSkirt, groundGeometry, groundRows, sheerLook, sheerSlope } from './ground'
+import {
+  edgeSkirt,
+  farRelief,
+  farReliefBump,
+  groundGeometry,
+  groundRows,
+  sheerLook,
+  sheerSlope,
+  snowHold,
+} from './ground'
 import { groundLayout, groundOffsets } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { openLayout } from './open-grid'
+import { openGeometry } from './open-ground'
 import { roadLayout, roadLevel, roadPoint, roadways } from './road'
 import { defaults, fordDepth, fordShelf, World } from './world'
 
@@ -306,4 +316,60 @@ test('loose debris rests on the drawn tarmac, not the recessed ground under it',
     s: s + along * (world.roadway.halfWidth + 9),
   }
   expect(world.restingHeight(field.x, field.s)).toBe(world.height(field.x, field.s))
+})
+
+test('snow above the snow line settles on gentle ground and leaves steep faces as rock', () => {
+  const world = new World({ ...defaults, landscape: 'fjord', season: 'summer' })
+  const line = landscapeProfiles.fjord.snowLine ?? 0
+  const grass = new THREE.Color('#556c3c')
+  const snow = new THREE.Color('#dae0dc')
+  let steep = 0
+  let gentle = 0
+  for (let column = -4; column < 4; column++)
+    for (let row = 0; row < 4; row++) {
+      const steps = openGeometry(
+        world,
+        { level: 3, column, row },
+        grass,
+        grass,
+        Number.POSITIVE_INFINITY,
+      )
+      let ground = steps.next()
+      while (!ground.done) ground = steps.next()
+      const position = ground.value.getAttribute('position')
+      const normal = ground.value.getAttribute('normal')
+      const color = ground.value.getAttribute('color')
+      for (let index = 0; index < position.count; index++) {
+        if (position.getY(index) < line + 80) continue
+        const away = Math.hypot(
+          color.getX(index) - snow.r,
+          color.getY(index) - snow.g,
+          color.getZ(index) - snow.b,
+        )
+        if (normal.getY(index) < snowHold.steep[0]) {
+          steep++
+          expect(away).toBeGreaterThan(0.2)
+        } else if (normal.getY(index) > snowHold.steep[1]) {
+          gentle++
+          expect(away).toBeLessThan(0.05)
+        }
+      }
+    }
+  expect(steep).toBeGreaterThan(100)
+  expect(gentle).toBeGreaterThan(50)
+})
+
+test('distant steep faces gain gullies, ribs and couloir snow without touching the near ground', () => {
+  expect(farRelief.from).toBeGreaterThanOrEqual(250)
+  expect(farRelief.from).toBeLessThan(farRelief.to)
+  expect(farRelief.steep[0]).toBeLessThan(farRelief.steep[1])
+  expect(farRelief.stretch).toBeLessThan(farRelief.ledge)
+  expect(farRelief.ledge).toBeLessThan(1)
+  expect(farRelief.shade).toBeLessThan(0.6)
+  expect(farRelief.couloir).toBeGreaterThan(0.5)
+})
+
+test('the low tier keeps distant gullies and snow as colour and skips their relief shading', () => {
+  expect(farReliefBump('low')).toBe(0)
+  expect(farReliefBump('high')).toBe(1)
 })
