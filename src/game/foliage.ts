@@ -352,6 +352,7 @@ function drawPhoto(
 const atlasColumns = 2
 const atlasRows = 3
 export const atlasTile = { full: 768, coarse: 256 }
+const tileBleed = 1.5
 
 export function atlasShift(variant: number) {
   return [(variant % atlasColumns) / atlasColumns, Math.floor(variant / atlasColumns) / atlasRows]
@@ -694,6 +695,15 @@ float crownRim = clamp(dot(foliageNormal, foliageNormal) - foliageCrown.x * foli
 vec3 crownNormal = foliageNormal + normalize(vViewPosition) * (sqrt(1.0 - crownRim) + 0.05);
 normal = normalize(mix(normal, normalize(crownNormal), crownWeight));
 nonPerturbedNormal = normal;`,
+      )
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+#ifdef USE_MAP
+vec2 foliageTile = vMapUv * vec2(${atlasColumns.toFixed(1)}, ${atlasRows.toFixed(1)});
+vec2 foliageInset = min(fract(foliageTile), 1.0 - fract(foliageTile)) / max(fwidth(foliageTile) * ${tileBleed.toFixed(1)}, vec2(1e-5));
+diffuseColor.a *= clamp(min(foliageInset.x, foliageInset.y), 0.0, 1.0);
+#endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',

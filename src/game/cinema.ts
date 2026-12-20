@@ -477,9 +477,9 @@ void main() {
   vec3 drops = lensRain > 0.0 ? lensDrops(vUv) : vec3(0.0);
   vec2 sight = vUv + drops.xy;
   vec4 scene = texture2D(source, sight);
-  float solid = clamp(scene.a, 0.0, 1.0);
-  vec3 color = fringed(source, sight, scene.rgb);
   float depthValue = texture2D(depth, sight).x;
+  float solid = depthValue < 1.0 ? 1.0 : clamp(scene.a, 0.0, 1.0);
+  vec3 color = fringed(source, sight, scene.rgb);
   ${expose('source', 'sight', 'depthValue')}
   ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
   float shadeKey = depthValue < 1.0 ? min(1.0, -viewDepth(depthValue) / shadeFar) : 1.0;
