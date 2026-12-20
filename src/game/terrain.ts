@@ -103,9 +103,11 @@ const canopyReach = 64
 export const stoneReach = { ahead: 5, lowAhead: 3 }
 export const poolReach = { ahead: 3 }
 
-export function stoneShowing(gap: number, low: boolean) {
+export function stoneShowing(gap: number, low: boolean): 'near' | 'ahead' | 'behind' | null {
   const ahead = low ? stoneReach.lowAhead : stoneReach.ahead
-  return gap > ahead ? null : Math.abs(gap) <= 1
+  if (gap > ahead) return null
+  if (Math.abs(gap) <= 1) return 'near'
+  return gap > 0 ? 'ahead' : 'behind'
 }
 
 export function shadeShowing(gap: number) {
@@ -1405,18 +1407,18 @@ export class Terrain {
       | {
           list: Boulder[]
           ground: (x: number, s: number) => number
-          near?: boolean | null
+          band?: ReturnType<typeof stoneShowing>
         }
       | undefined
     const gap = id - this.current
-    const near = stoneShowing(gap, this.quality === 'low')
-    const settled = stones?.near === near && group.userData.loaded === this.boulders?.revision
+    const band = stoneShowing(gap, this.quality === 'low')
+    const settled = stones?.band === band && group.userData.loaded === this.boulders?.revision
     if (!stones || !this.boulders || settled) return
     group.userData.release?.()
-    stones.near = near
+    stones.band = band
     group.userData.loaded = this.boulders.revision
     group.userData.release =
-      near === null ? undefined : this.boulders.add(stones.list, stones.ground, near)
+      band === null ? undefined : this.boulders.add(stones.list, stones.ground, band)
   }
   disposeGroup(group: THREE.Group) {
     group.userData.release?.()
