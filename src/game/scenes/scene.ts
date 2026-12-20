@@ -26,6 +26,7 @@ export interface FloraGroup {
   patchSize?: number
   slope?: number
   climb?: number
+  clumped?: boolean
   altitude?: readonly [lowest: number, highest: number]
   seasons?: readonly Season[]
   far?: { share: number; levels: 1 | 2 | 3 }

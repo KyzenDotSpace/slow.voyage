@@ -299,6 +299,7 @@ export const alpine: Scene = {
       bias: 1.2,
       slope: 0.75,
       climb: 0.18,
+      clumped: true,
     },
     {
       kinds: ['arve', 'alpenroseGreen', 'alpenroseGreen'],
@@ -307,6 +308,7 @@ export const alpine: Scene = {
       bias: 1.2,
       slope: 0.7,
       climb: 0.18,
+      clumped: true,
       altitude: [110, 400],
     },
   ],

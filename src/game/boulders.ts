@@ -162,6 +162,44 @@ export function seasonKinds(kinds: Record<string, RoadsideKind>, season: Season)
   return [...shown]
 }
 
+export const thicketLayout = {
+  scale: 18,
+  detail: 0.4,
+  hollow: 3,
+  bend: 9,
+  floor: 0.1,
+  single: 0.14,
+  most: 7,
+} as const
+
+export function thicket(world: World, x: number, s: number) {
+  const { scale, detail, hollow, bend, floor } = thicketLayout
+  const seed = world.shapeSeed + 4447
+  const noise =
+    fault(x / scale, s / scale, seed) * 0.7 +
+    fault(x / (scale * detail), s / (scale * detail), seed + 31) * 0.3
+  const centre = world.height(x, s)
+  const curve =
+    (world.height(x + hollow, s) +
+      world.height(x - hollow, s) +
+      world.height(x, s + hollow) +
+      world.height(x, s - hollow) -
+      4 * centre) /
+    (hollow * hollow)
+  return Math.min(1, Math.max(floor, 0.45 + noise * 0.6 + curve * bend))
+}
+
+export function clump(rng: () => number, favour: number) {
+  const { single, most } = thicketLayout
+  const members = rng() < single ? 1 : Math.min(most, 2 + Math.floor(rng() * 4 + favour * 2.5))
+  const radius = 0.6 + members * 0.45
+  return Array.from({ length: members }, () => {
+    const angle = rng() * Math.PI * 2
+    const distance = radius * Math.sqrt(rng())
+    return { across: Math.cos(angle) * distance, along: Math.sin(angle) * distance, growth: rng() }
+  })
+}
+
 export function dressed(world: World, plants: Boulder[]) {
   const { landscape, season } = world.settings
   const kinds = landscapeProfiles[landscape].kinds
@@ -174,6 +212,32 @@ export function dressed(world: World, plants: Boulder[]) {
     if (kind === plant.kind) return [plant]
     return [{ ...plant, kind, radius: plant.size * spec.solid, rise: risen(spec, plant.size) }]
   })
+}
+
+function rooted(
+  world: World,
+  group: FloraGroup,
+  kind: string,
+  spec: RoadsideKind,
+  point: { x: number; s: number },
+  size: number,
+  rng: () => number,
+  yaw = rng() * Math.PI * 2,
+): Boulder | null {
+  if (!onDryLand(world, point.x, point.s, spec.rock ? 0 : size * boulderLayout.plantReach))
+    return null
+  const surface = world.surface(point.x, point.s)
+  if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) return null
+  if (!shaded(world, group, point.x, point.s, rng)) return null
+  return {
+    kind,
+    x: point.x,
+    s: point.s,
+    yaw,
+    size,
+    radius: size * spec.solid,
+    rise: risen(spec, size),
+  }
 }
 
 function sitePlants(
@@ -199,6 +263,23 @@ function sitePlants(
     const s = start + rng() * length
     const side = rng() > 0.5 ? 1 : -1
     const reach = nearest + rng() ** bias * (farthest - nearest)
+    if (group.clumped) {
+      const centre = roadPoint(world.road(s), s, side * reach)
+      const favour = thicket(world, centre.x, centre.s)
+      if (rng() > favour) continue
+      for (const member of clump(rng, favour)) {
+        if (list.length >= wanted) break
+        const kind = options[Math.floor(rng() * options.length)] ?? ''
+        const spec = kinds[kind]
+        if (!spec) continue
+        const along = s + member.along
+        const point = roadPoint(world.road(along), along, side * (reach + member.across))
+        const size = spec.size[0] + member.growth * (spec.size[1] - spec.size[0])
+        const plant = rooted(world, group, kind, spec, point, size, rng)
+        if (plant) list.push(plant)
+      }
+      continue
+    }
     const kind = options[Math.floor(rng() * options.length)] ?? ''
     const yaw = rng() * Math.PI * 2
     const spec = kinds[kind]
@@ -218,20 +299,8 @@ function sitePlants(
       vigor = Math.min(1, Math.max(0.15, soil + 0.55))
     }
     const size = least + growth * vigor * (most - least)
-    if (!onDryLand(world, point.x, point.s, spec.rock ? 0 : size * boulderLayout.plantReach))
-      continue
-    const surface = world.surface(point.x, point.s)
-    if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
-    if (!shaded(world, group, point.x, point.s, rng)) continue
-    list.push({
-      kind,
-      x: point.x,
-      s: point.s,
-      yaw,
-      size,
-      radius: size * spec.solid,
-      rise: risen(spec, size),
-    })
+    const plant = rooted(world, group, kind, spec, point, size, rng, yaw)
+    if (plant) list.push(plant)
   }
   return list
 }

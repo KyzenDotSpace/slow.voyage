@@ -130,6 +130,30 @@ test('bank flora keeps stone pines above the tree line and every bank rock colli
   }
 })
 
+test('bank shrubs grow in clumps with the odd single plant instead of an even scatter', () => {
+  const world = new World({ ...defaults, landscape: 'alpine', season: 'summer' })
+  const group = scene.flora.find((entry) => entry.clumped && !entry.altitude)
+  expect(group).toBeDefined()
+  if (!group) return
+  let clumped = 0
+  let single = 0
+  let total = 0
+  for (let tile = 0; tile < 60; tile++) {
+    const list = planPlants(world, tile * 120, 120, random(tile * 53 + 1), group)
+    for (const plant of list) {
+      const near = list.filter(
+        (other) => other !== plant && Math.hypot(other.x - plant.x, other.s - plant.s) < 3.5,
+      ).length
+      total++
+      if (near >= 1) clumped++
+      if (near === 0) single++
+    }
+  }
+  expect(total).toBeGreaterThan(500)
+  expect(clumped / total).toBeGreaterThan(0.75)
+  expect(single / total).toBeGreaterThan(0.02)
+})
+
 test('bank shrubs and stone pines keep off level ground', () => {
   const world = new World({ ...defaults, landscape: 'alpine', season: 'summer' })
   for (const group of scene.flora.filter((entry) => entry.climb !== undefined))
