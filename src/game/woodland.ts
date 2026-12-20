@@ -100,7 +100,7 @@ export const standLayout = {
   thicket: { from: 1, share: 0.75, under: 0.62 },
   age: { scale: 58, young: 0.62, old: 1.14 },
   emergent: { share: 0.06, lift: 1.32 },
-  young: 0.55,
+  young: 0.72,
   gather: 1.3,
   lowUnder: 1 / 3,
   margin: { cell: 6, from: 0.1, to: 0.6, share: 0.5 },
@@ -184,10 +184,12 @@ export function woodlandTrees(
       const plant = (
         at: { x: number; s: number },
         ground: { height: number; slopeX: number; slopeS: number },
-        height: number,
+        grown: number,
         choice: number,
+        lift = 1,
       ) => {
         const variant = choice < evergreen ? 4 : choice < evergreen + 0.15 ? 5 : rng() < 0.5 ? 0 : 1
+        const height = woodland.emergent !== undefined && variant !== 4 ? grown : grown * lift
         const width =
           height *
           (variant === 4
@@ -211,7 +213,7 @@ export function woodlandTrees(
       const emergent =
         rng() < (woodland.emergent ?? standLayout.emergent.share) ? standLayout.emergent.lift : 1
       const young = woodland.young && rng() < woodland.young ? standLayout.young : 1
-      plant({ x, s }, surface, grown((0.62 + coverage * 0.45) * age * emergent * young), rng())
+      plant({ x, s }, surface, grown((0.62 + coverage * 0.45) * age * young), rng(), emergent)
       const { thicket } = standLayout
       if (coverage < 0.85 || clump < thicket.from || rng() > (clump - thicket.from) * thicket.share)
         continue

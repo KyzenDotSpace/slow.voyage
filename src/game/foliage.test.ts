@@ -367,4 +367,8 @@ test('broadleaf crowns break into lobes and sky gaps near the rim, fading out wi
   expect(crownRag.fade[0]).toBeGreaterThanOrEqual(150)
   expect(crownRag.fade[0]).toBeLessThan(crownRag.fade[1])
   expect(crownRag.crown[0]).toBeGreaterThan(0.24)
+  expect(crownRag.holeReach[1]).toBeLessThanOrEqual(150)
+  expect(crownRag.holeReach[0]).toBeLessThan(crownRag.holeReach[1])
+  expect(crownRag.holeWide[0]).toBeGreaterThan(0.6)
+  expect(crownRagChunk).toContain('foliageWide')
 })

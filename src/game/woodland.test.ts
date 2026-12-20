@@ -438,3 +438,14 @@ test('fjord stands mix emergent and young trees so crown heights vary within a s
   expect(landscapeProfiles.forest.woodland?.young).toBeUndefined()
   expect(spread('fjord')).toBeGreaterThan(2.6)
 })
+
+test('fjord lifts only its spruce above the canopy, so broadleaf crowns never stand on bare stems', () => {
+  const world = new World({ ...defaults, landscape: 'fjord', season: 'summer' })
+  const tallest = { broad: 0, spruce: 0 }
+  for (let tile = 0; tile < 30; tile++)
+    for (const tree of section(world, tile)) {
+      if (tree.variant === 4) tallest.spruce = Math.max(tallest.spruce, tree.height)
+      if (tree.variant < 2) tallest.broad = Math.max(tallest.broad, tree.height)
+    }
+  expect(tallest.spruce).toBeGreaterThan(tallest.broad * 1.15)
+})
