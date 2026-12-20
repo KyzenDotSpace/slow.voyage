@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { boulderLayout, planBoulders, planFlora } from '../boulders'
-import { groundTones, seasonLook } from '../landscapes'
+import { boulderLayout, planBoulders, planFlora, planPlants } from '../boulders'
+import { groundTones, landscapeProfiles, seasonLook } from '../landscapes'
 import { roadCoordinates } from '../road'
 import { defaults, random, type Season, shoreHeight, World } from '../world'
 import { desert, duneSea, dunes, inselbergs, pan, wash } from './desert'
@@ -279,4 +279,40 @@ test('white clay pans with dead camelthorns lie only on the low flat floor', () 
       }
   }
   expect(pans).toBeGreaterThan(30)
+})
+
+test('desert grass and brush grow in clumps with bare sand between', () => {
+  const world = new World({ ...defaults, landscape: 'desert', season: 'summer' })
+  const groups = desert.flora.filter((group) => group.kinds.includes('tussock'))
+  expect(groups.length).toBe(2)
+  for (const group of groups) {
+    expect(group.clumped).toBe(true)
+    let clumped = 0
+    let total = 0
+    for (let tile = 0; tile < 60; tile++) {
+      const list = planPlants(world, tile * 120, 120, random(tile * 41 + 3), group)
+      for (const plant of list) {
+        total++
+        if (
+          list.some(
+            (other) => other !== plant && Math.hypot(other.x - plant.x, other.s - plant.s) < 3.5,
+          )
+        )
+          clumped++
+      }
+    }
+    expect(total).toBeGreaterThan(group.count * 20)
+    expect(clumped / total).toBeGreaterThan(0.7)
+  }
+  expect(landscapeProfiles.desert.tuftPatches).toBeGreaterThan(0)
+  const green = desert.flora.find(
+    (group) => group.kinds.includes('hoodia') && group.band?.[0] === 5 && group.clumped,
+  )
+  if (!green) throw new Error('the verge keeps a sparse group of green scrub and succulents')
+  let plants = 0
+  for (let tile = 0; tile < 60; tile++)
+    plants += planPlants(world, tile * 120, 120, random(tile * 17 + 5), green).length
+  const spacing = (60 * 120) / plants
+  expect(spacing).toBeGreaterThan(12)
+  expect(spacing).toBeLessThan(30)
 })

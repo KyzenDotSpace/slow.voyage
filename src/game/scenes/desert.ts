@@ -358,6 +358,7 @@ export const desert: Scene = {
   woodland: null,
   roadside: { trees: 5, shrubs: 6, conifers: 0, narrow: 0, scrub: 0.62, rubble: 0.5 },
   grass: 1200,
+  tuftPatches: 16,
   ground: { base: '#c46c3a', light: '#e6cf98' },
   field,
   seasons: {
@@ -411,7 +412,7 @@ export const desert: Scene = {
       band: [7.5, 44],
       bias: 2.4,
     },
-    { kinds: ['tussock'], count: 80, band: [6.2, 120], bias: 3.4, slope: 0.5 },
+    { kinds: ['tussock'], count: 80, band: [6.2, 120], bias: 3.4, slope: 0.5, clumped: true },
     {
       kinds: ['kokerboom', 'kokerboom', 'kokerboom', 'kokerboom', 'dolerite', 'kopje'],
       count: 12,
@@ -445,8 +446,24 @@ export const desert: Scene = {
       bias: 1.8,
       slope: 0.3,
       seasons: ['summer'],
+      clumped: true,
     },
-    { kinds: ['tussock', 'tussock', 'scrub'], count: 36, band: [5, 14], bias: 1.4, slope: 0.5 },
+    {
+      kinds: ['tussock', 'tussock', 'scrub'],
+      count: 30,
+      band: [5, 14],
+      bias: 1.4,
+      slope: 0.5,
+      clumped: true,
+    },
+    {
+      kinds: ['scrub', 'scrub', 'hoodia'],
+      count: 6,
+      band: [5, 14],
+      bias: 1.4,
+      slope: 0.5,
+      clumped: true,
+    },
   ],
   trees: {
     broadleaf: { leafed: camelthornUrl, bare: dryCamelthornUrl },
