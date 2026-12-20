@@ -80,36 +80,49 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
   }
 }, 60000)
 
-test('every landscape, season, light and weather builds and renders without page or shader errors', async () => {
-  const { page, errors, fixture, close } = await session()
-  try {
-    await page.goto(fixture.url)
-    await start(page, '.intro .text-button')
-    await openSettings(page)
-    const shown = new Set<string>()
-    const landscapes = page.locator('.landscape-option')
-    for (let index = 0; index < (await landscapes.count()); index++) {
-      await landscapes.nth(index).click()
-      await until(
-        page,
-        `voyage.settings.landscape === document.querySelector('main').dataset.landscape`,
-      )
-      await settle(page)
-      shown.add(await page.evaluate(() => Reflect.get(window, 'voyage').settings.landscape))
-    }
-    expect([...shown].sort()).toEqual([...landscapeIds].sort())
-    for (const heading of ['A change of season', 'Chase the light', 'Weather']) {
-      const options = page.locator('.setting-section', { hasText: heading }).getByRole('button')
-      for (let index = 0; index < (await options.count()); index++) {
-        await options.nth(index).click()
+const landscapeHalves = [
+  { name: 'the first landscapes', from: 0, to: 4, looks: [] as string[] },
+  {
+    name: 'the remaining landscapes, every season, light and weather',
+    from: 4,
+    to: landscapeIds.length,
+    looks: ['A change of season', 'Chase the light', 'Weather'],
+  },
+]
+
+for (const half of landscapeHalves) {
+  test(`${half.name} build and render without page or shader errors`, async () => {
+    const { page, errors, fixture, close } = await session()
+    try {
+      await page.goto(fixture.url)
+      await start(page, '.intro .text-button')
+      await openSettings(page)
+      const landscapes = page.locator('.landscape-option')
+      expect(await landscapes.count()).toBe(landscapeIds.length)
+      const shown = new Set<string>()
+      for (let index = half.from; index < half.to; index++) {
+        await landscapes.nth(index).click()
+        await until(
+          page,
+          `voyage.settings.landscape === document.querySelector('main').dataset.landscape`,
+        )
         await settle(page)
+        shown.add(await page.evaluate(() => Reflect.get(window, 'voyage').settings.landscape))
       }
+      expect(shown.size).toBe(half.to - half.from)
+      for (const heading of half.looks) {
+        const options = page.locator('.setting-section', { hasText: heading }).getByRole('button')
+        for (let index = 0; index < (await options.count()); index++) {
+          await options.nth(index).click()
+          await settle(page)
+        }
+      }
+      expect(errors).toEqual([])
+    } finally {
+      await close()
     }
-    expect(errors).toEqual([])
-  } finally {
-    await close()
-  }
-}, 200000)
+  }, 150000)
+}
 
 test('stops at a roadside garage, opens it and drives on', async () => {
   const { page, errors, fixture, close } = await session()
