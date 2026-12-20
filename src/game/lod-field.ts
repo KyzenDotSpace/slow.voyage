@@ -27,7 +27,7 @@ export const lodFade = { seconds: 0.4 }
 
 export const lodLead = { seconds: 6, least: 60, most: 420 }
 
-export const lodView = { arrival: 1500 }
+export const lodView = { arrival: 1500, departure: 150 }
 
 export function buildLead(speed: number) {
   if (speed <= 0) return 0

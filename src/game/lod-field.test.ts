@@ -262,6 +262,7 @@ function drive(speed: number, lead: boolean, seconds: number, builds = 4) {
       )
     })
   let nearestArrival = Number.POSITIVE_INFINITY
+  let nearestDeparture = Number.POSITIVE_INFINITY
   let worstCover = 0
   let steepest = 0
   let coarse = 0
@@ -270,6 +271,7 @@ function drive(speed: number, lead: boolean, seconds: number, builds = 4) {
     s += speed * frame
     x = Math.sin(s / 900) * 200
     const before = new Map([...amounts].map(([key, entry]) => [key, entry.amount]))
+    const held = new Map([...amounts].map(([key, entry]) => [key, entry.node]))
     const reach = buildLead(speed)
     lod.update(x, s, Number.NEGATIVE_INFINITY, lead ? { x, s: s + reach, reach } : null)
     for (const [key, entry] of amounts) {
@@ -294,6 +296,15 @@ function drive(speed: number, lead: boolean, seconds: number, builds = 4) {
           worstCover = Math.max(worstCover, Math.abs(total - 1))
         }
     const wanted = new Map(selectNodes(x, s).map((node) => [nodeKey(node), node]))
+    for (const [key, node] of held) {
+      const was = before.get(key) ?? 0
+      const now = amounts.get(key)?.amount ?? 0
+      if (was === 0 || now !== 0) continue
+      const size = nodeSize(node.level)
+      const centre = covered((node.column + 0.5) * size, (node.row + 0.5) * size)
+      const stillCovered = centre.some((other) => other.node !== node && other.amount !== 0)
+      if (!stillCovered) nearestDeparture = Math.min(nearestDeparture, nodeDistance(node, x, s))
+    }
     for (let ahead = 0; ahead <= 300; ahead += 30) {
       const under = covered(x, s + ahead).filter((entry) => entry.amount !== 0)
       const fine = [...wanted.values()].find((node) => {
@@ -309,13 +320,19 @@ function drive(speed: number, lead: boolean, seconds: number, builds = 4) {
     }
     for (let work = 0; work < builds; work++) lod.work(performance.now() - 1)
   }
-  return { nearestArrival, worstCover, steepest, coarse }
+  return { nearestArrival, nearestDeparture, worstCover, steepest, coarse }
 }
 
 test('at 160 km/h new ground only arrives far beyond view and every swap cross-fades without a gap', () => {
   const speed = 160 / 3.6
-  const { nearestArrival, worstCover, steepest, coarse } = drive(speed, true, 20, 1)
+  const { nearestArrival, nearestDeparture, worstCover, steepest, coarse } = drive(
+    speed,
+    true,
+    20,
+    1,
+  )
   expect(nearestArrival).toBeGreaterThan(lodView.arrival)
+  expect(nearestDeparture).toBeGreaterThan(lodView.departure)
   expect(worstCover).toBeLessThan(0.15)
   expect(steepest).toBeLessThanOrEqual(1 / 60 / lodFade.seconds + 1e-9)
   expect(coarse).toBe(0)
