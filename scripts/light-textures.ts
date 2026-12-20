@@ -3,13 +3,17 @@ import { basename } from 'node:path'
 import sharp from 'sharp'
 import type { Plugin } from 'vite'
 
-export const lightScale = 0.5
+export const lightScale = { road: 0.5, other: 0.25 } as const
 const suffix = '?light'
 
-export async function lighten(source: Uint8Array) {
+export function lightScaleFor(file: string) {
+  return basename(file).startsWith('asphalt-') ? lightScale.road : lightScale.other
+}
+
+export async function lighten(source: Uint8Array, scale: number) {
   const { width = 0 } = await sharp(source).metadata()
   return sharp(source)
-    .resize(Math.max(1, Math.round(width * lightScale)))
+    .resize(Math.max(1, Math.round(width * scale)))
     .webp({ quality: 80, effort: 6, alphaQuality: 90 })
     .toBuffer()
 }
@@ -25,7 +29,7 @@ export function lightTextures(): Plugin {
     async load(id) {
       if (!id.endsWith(`.webp${suffix}`)) return null
       const file = id.slice(0, -suffix.length)
-      const light = await lighten(await readFile(file))
+      const light = await lighten(await readFile(file), lightScaleFor(file))
       if (serving)
         return `export default ${JSON.stringify(`data:image/webp;base64,${light.toString('base64')}`)}`
       const reference = this.emitFile({
