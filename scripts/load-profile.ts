@@ -232,7 +232,9 @@ if (import.meta.main) {
         .split(',') as ('cold' | 'warm')[] | undefined
       const filmstrip = flags.find((flag) => flag.startsWith('--filmstrip='))?.slice(12)
       const spot = flags.find((flag) => flag.startsWith('--spot='))?.slice(7)
+      const cpu = Number(flags.find((flag) => flag.startsWith('--cpu='))?.slice(6) ?? 0)
       const runs = await profileLoad({
+        cpu: cpu || undefined,
         url: `${server.url}${spot ? `#${spot}` : ''}`,
         network,
         visits,

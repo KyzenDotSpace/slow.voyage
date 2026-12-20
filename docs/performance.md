@@ -204,3 +204,19 @@ offline world fill and the garage prefetch wait instead of competing with the dr
 
 On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.4 MB and
 Start opens at 16.0 s instead of 23.0 s. Fast 4G downloads no light copies.
+
+## JavaScript
+
+GitHub Pages serves every chunk gzip-compressed (`content-encoding: gzip`, no brotli) and minified.
+Before Start the page loads React and the router (`index`, 110 KB gzipped), three.js (`three`,
+186 KB: core, WebGL renderer and shaders, glTF loader, meshopt decoder) and the game (`routes`,
+about 590 KB). Ultra devices also load `ultra` (177 KB), mostly the ambient occlusion noise and
+SMAA lookup textures.
+
+Almost everything in `routes` is used by the first frame: the world, terrain, physics, the car,
+roadside scenery and the HUD. Loading the drive audio and the settings, garage and help panels
+after the first frame was tried: it took 30 KB off the start bundle but Start did not move
+(16.1 s against 16.2 s on Slow 4G), because Start waits for the first scene's textures, not the
+code, and V8 parses function bodies lazily, so fewer bytes barely change the parse and compile
+time (53 ms against 54 ms at a 6x CPU throttle). `load-profile --cpu=6` loads with a throttled
+CPU for low-end checks.
