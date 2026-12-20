@@ -6,9 +6,10 @@ import { fitCar, reachableSpeed } from './engines'
 import { followBraking, following, followLimit } from './following'
 import { surfaceGrip } from './grip'
 import { nitroLayout } from './nitro'
-import { Overtaker, overtaking, turnLength, visibilitySpeed } from './overtake'
+import { Overtaker, overtaking, turnLength } from './overtake'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
+import { settingsSight, sightSpeed } from './sight'
 import { steeringLimit } from './steering'
 import { type Mark, type Way, Wayfinder, type WayRequest, wayfinding } from './wayfinder'
 import { angleDifference, clamp, random } from './world'
@@ -231,6 +232,7 @@ export class Pilot {
   private lastS = Number.NaN
   private wasOffroad = false
   roaming = false
+  sight: number | null = null
   mode: 'race' | 'recover' | 'roam' | 'turn' | 'back' | 'escape' = 'race'
   way: Way | null = null
   marks: (Mark & { age: number })[] = []
@@ -365,6 +367,7 @@ export class Pilot {
       this.line.count = 0
       return car.autoInput(settings.cruiseSpeed, car.lane)
     }
+    this.overtake.ceiling = sightSpeed(settings, this.sight ?? settingsSight(settings))
     this.overtake.update(car, settings.traffic === 'off' ? [] : car.traffic(), dt)
     if (this.overtake.replan) {
       this.overtake.replan = false
@@ -1077,7 +1080,7 @@ export class Pilot {
     const ceiling = Math.min(
       reachableSpeed(car.world.settings) *
         (1 + (charged ? nitroLayout.overspeed * racecraft.boost.headroom : 0)),
-      this.overtake.watching ? visibilitySpeed(settings.weather) : Number.POSITIVE_INFINITY,
+      this.overtake.ceiling,
     )
     this.profile(car, count, ceiling, metrics.brake)
     for (let i = from; i <= to; i++) line.speed[i] = Math.min(line.speed[i] as number, crawl)

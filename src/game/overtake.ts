@@ -131,11 +131,6 @@ export function sightReach(weather: Settings['weather']) {
   return Math.min(visibleReach(weather), trafficLayout.ahead - overtaking.spawn)
 }
 
-export function visibilitySpeed(weather: Settings['weather'], braking = overtaking.braking) {
-  const reach = visibleReach(weather)
-  return Math.sqrt(2 * braking * reach * 0.6)
-}
-
 export class Corridor {
   count = 0
   from = 0
@@ -297,6 +292,7 @@ export class Overtaker {
   leader: Leader | null = null
   comfort: number = overtaking.comfort.near
   cap = Number.POSITIVE_INFINITY
+  ceiling = Number.POSITIVE_INFINITY
   press = false
   watching = false
   replan = false
@@ -419,7 +415,7 @@ export class Overtaker {
     const metrics = fitCar(settings).metrics
     const footprint = bodyFootprint(settings)
     const grip = car.drivingGrip(true) * gravity
-    const top = Math.min(reachableSpeed(settings), visibilitySpeed(settings.weather))
+    const top = Math.min(reachableSpeed(settings), this.ceiling)
     this.evaluate -= dt
     this.rest -= dt
     const fresh =

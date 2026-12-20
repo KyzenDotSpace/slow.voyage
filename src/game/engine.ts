@@ -129,6 +129,7 @@ import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { coveredLight, placeShelter, shelterLight, shelterLit, tunnelLamps } from './shelter'
+import { sightDistance } from './sight'
 import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
@@ -1889,6 +1890,11 @@ export class RoadEngine {
       this.lampLevel,
       Math.max(this.weatherLamps, shelter.lamps > 0 ? 1 : 0),
       dt,
+    )
+    this.pilot.sight = sightDistance(
+      Math.max(this.skyDensity, this.terrain.fogFloor),
+      this.lampDim > 0.5,
+      Number(this.signals.beam(this.lampLevel).high),
     )
     if (this.terrain.birds) this.terrain.birds.covered = camera > 0.5
   }
