@@ -31,6 +31,7 @@ export interface FloraGroup {
   seasons?: readonly Season[]
   far?: { share: number; levels: 1 | 2 | 3 }
   woodland?: number
+  understorey?: boolean
 }
 
 export interface GroundTones {
@@ -97,10 +98,21 @@ export interface Scene {
   peat?: { bed: string; tint: string }
   snowLine: number | null
   treeLine: number | null
-  woodland: { threshold: number; evergreen: number; start: number } | null
+  woodland: {
+    threshold: number
+    evergreen: number
+    start: number
+    gather?: number
+    crowns?: readonly [number, number]
+    under?: number
+    emergent?: number
+    young?: number
+  } | null
   roadside: {
     trees: number
     shrubs: number
+    under?: number
+    crowns?: readonly [number, number]
     conifers: number
     narrow: number
     stature?: number

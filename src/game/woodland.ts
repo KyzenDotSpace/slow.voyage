@@ -84,6 +84,14 @@ export function woodlandDensity(x: number, s: number, seed: number) {
   return noise(x, s, 210, seed + 5489) * 0.72 + noise(x, s, 70, seed + 9137) * 0.28
 }
 
+export const stockCrowns = [0.8, 1] as const
+export const standUnder = { height: [2.5, 5], spread: [1.1, 1.6] } as const
+export const underLayout = {
+  height: [1.1, 2.6],
+  spread: [1, 1.5],
+  reach: [0.2, 0.55],
+} as const
+
 export const standLayout = {
   edge: 0.085,
   rag: { scale: 26, depth: 0.14 },
@@ -92,6 +100,9 @@ export const standLayout = {
   thicket: { from: 1, share: 0.75, under: 0.62 },
   age: { scale: 58, young: 0.62, old: 1.14 },
   emergent: { share: 0.06, lift: 1.32 },
+  young: 0.55,
+  gather: 1.3,
+  lowUnder: 1 / 3,
   margin: { cell: 6, from: 0.1, to: 0.6, share: 0.5 },
 } as const
 
@@ -118,6 +129,11 @@ export function standClump(x: number, s: number, seed: number) {
   return floor + ((noise(x, s, scale, seed + 8209) + 1) / 2) * gain
 }
 
+export function gathered(clump: number, gather: number | undefined) {
+  if (gather === undefined) return clump
+  return standLayout.gather + (clump - standLayout.gather) * gather
+}
+
 export function standAge(x: number, s: number, seed: number) {
   const { scale, young, old } = standLayout.age
   return young + ((noise(x, s, scale, seed + 1913) + 1) / 2) * (old - young)
@@ -136,6 +152,7 @@ export function woodlandTrees(
   const woodland = profile.woodland
   if (!woodland) return trees
   const seed = world.settings.seed
+  const crowns = woodland.crowns ?? stockCrowns
   const { cell, jitter } = woodlandLattice
   const lastRow = Math.ceil((near + length) / cell)
   const lastColumn = Math.ceil((left + width) / cell)
@@ -147,7 +164,7 @@ export function woodlandTrees(
       const s = (row + 0.5) * cell + (rng() - 0.5) * jitter
       if (Math.abs(x - world.road(s).x) < woodland.start) continue
       const coverage = woodlandCoverage(x, s, seed, world.settings.landscape)
-      const clump = standClump(x, s, seed)
+      const clump = gathered(standClump(x, s, seed), woodland.gather)
       const stand = coverage * standClearing(x, s, seed)
       if (rng() > stand * Math.min(1, clump)) continue
       const surface = world.surface(x, s)
@@ -177,7 +194,7 @@ export function woodlandTrees(
             ? coniferBuild.slim + rng() * coniferBuild.spread
             : variant === 5
               ? 0.42 + rng() * 0.13
-              : 0.8 + rng() * 0.2)
+              : crowns[0] + rng() * (crowns[1] - crowns[0]))
         trees.push({
           variant,
           x: at.x,
@@ -191,8 +208,10 @@ export function woodlandTrees(
           slopeS: ground.slopeS,
         })
       }
-      const emergent = rng() < standLayout.emergent.share ? standLayout.emergent.lift : 1
-      plant({ x, s }, surface, grown((0.62 + coverage * 0.45) * age * emergent), rng())
+      const emergent =
+        rng() < (woodland.emergent ?? standLayout.emergent.share) ? standLayout.emergent.lift : 1
+      const young = woodland.young && rng() < woodland.young ? standLayout.young : 1
+      plant({ x, s }, surface, grown((0.62 + coverage * 0.45) * age * emergent * young), rng())
       const { thicket } = standLayout
       if (coverage < 0.85 || clump < thicket.from || rng() > (clump - thicket.from) * thicket.share)
         continue
@@ -217,12 +236,14 @@ export function woodlandUnderstory(
   near: number,
   width: number,
   length: number,
+  thin = 1,
 ) {
   const shrubs: OpenShrub[] = []
   const profile = landscapeProfiles[world.settings.landscape]
   const woodland = profile.woodland
   if (!woodland) return shrubs
-  const { seed, landscape } = world.settings
+  const { seed, landscape, quality } = world.settings
+  const under = (woodland.under ?? 0) * (quality === 'low' ? standLayout.lowUnder : 1)
   const { cell, from, to, share } = standLayout.margin
   const lastRow = Math.ceil((near + length) / cell)
   const lastColumn = Math.ceil((left + width) / cell)
@@ -233,9 +254,11 @@ export function woodlandUnderstory(
       const s = (row + 0.5) * cell + (rng() - 0.5) * cell * 0.9
       if (x < left || x >= left + width || s < near || s >= near + length) continue
       const coverage = woodlandCoverage(x, s, seed, landscape) * standClearing(x, s, seed)
-      if (coverage < from || coverage > to) continue
-      const margin = Math.sin(((coverage - from) / (to - from)) * Math.PI)
-      if (rng() > margin * share) continue
+      const inside = coverage > to
+      if (coverage < from || (inside && !under) || (thin > 1 && !under)) continue
+      if (thin > 1 && (latticeValue(column, row, seed + 3907) + 1) * thin >= 2) continue
+      const margin = inside ? 0 : Math.sin(((coverage - from) / (to - from)) * Math.PI)
+      if (rng() > (inside ? under : margin * share)) continue
       if (Math.abs(x - world.road(s).x) < woodland.start - 8) continue
       const surface = world.surface(x, s)
       if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > 0.9) continue
@@ -245,14 +268,20 @@ export function woodlandUnderstory(
       )
         continue
       if (besideSheer(world, x, s, surface.height) || keptClear(world, x, s)) continue
-      const height = 1.3 + rng() * 2.6
+      const height = inside
+        ? standUnder.height[0] + rng() * (standUnder.height[1] - standUnder.height[0])
+        : 1.3 + rng() * 2.6
       shrubs.push({
         variant: rng() < 0.5 ? 2 : 3,
         x,
         s,
         ground: surface.height,
         height,
-        width: height * (0.9 + rng() * 0.45),
+        width:
+          height *
+          (inside
+            ? standUnder.spread[0] + rng() * (standUnder.spread[1] - standUnder.spread[0])
+            : 0.9 + rng() * 0.45),
         yaw: rng() * Math.PI,
         shade: 0.8 + rng() * 0.26,
       })
