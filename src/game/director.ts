@@ -37,11 +37,11 @@ export const directing = {
   track: { out: 2.3, least: 0.9, lead: 0.6, height: 0.55, railed: 1.85, look: 4, fov: 50, turn: 5 },
   squeeze: 0.45,
   roadside: {
-    ahead: 3.4,
+    ahead: 2.8,
     nearest: 45,
     farthest: 200,
-    out: [2.5, 4.5, 7, 10],
-    height: [0.9, 1.8, 3.2],
+    out: [1.5, 3, 5, 8],
+    height: [2.4, 3.4, 1.6],
     frame: 4.4,
     widest: 48,
     tightest: 6,
@@ -211,7 +211,7 @@ export function shotSpot(
     return { x: car.x + f.x * reach, y: car.y + directing.bumper.height, s: car.s + f.s * reach }
   }
   if (shot.kind === 'orbit') {
-    const yaw = car.yaw + shot.angle + directing.orbit.rate * later * Math.sign(shot.angle || 1)
+    const yaw = car.yaw + shot.angle - directing.orbit.rate * later * Math.sign(shot.angle || 1)
     const o = forward(yaw)
     const x = car.x + o.x * shot.radius
     const s = car.s + o.s * shot.radius
@@ -416,7 +416,7 @@ export class Director {
       length: directing.shortest + this.random() * span,
       side: this.random() < 0.5 ? -1 : 1,
       anchor: null,
-      angle: (this.random() < 0.5 ? -1 : 1) * (0.5 + this.random() * 0.9),
+      angle: (this.random() < 0.5 ? -1 : 1) * (0.7 + this.random() * 0.6),
       radius: directing.orbit.radius * reach,
       rise: directing.track.height,
       moment: moment && this.fits(kind, moment.kind) ? moment.kind : null,
