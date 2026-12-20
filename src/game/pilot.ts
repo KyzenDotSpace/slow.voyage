@@ -6,7 +6,7 @@ import { fitCar, reachableSpeed } from './engines'
 import { followBraking, following, followLimit } from './following'
 import { surfaceGrip } from './grip'
 import { nitroLayout } from './nitro'
-import { Overtaker, overtaking, turnLength, visibilitySpeed } from './overtake'
+import { Overtaker, overtaking, turnLength } from './overtake'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import { steeringLimit } from './steering'
@@ -18,30 +18,30 @@ export const racecraft = {
   nearest: 160,
   farthest: 700,
   replan: 0.1,
-  margin: 0.3,
+  margin: 0.4,
   marginSway: 0.25,
   lineSway: 0.5,
   centreLine: 0.3,
+  centreKeep: 0.6,
   merge: { perMetre: 8, perSpeed: 0.6, spread: 0.3 },
   halt: { speed: 0.6, below: 6, firm: 1.5, hold: 0.25, rolling: 0.6 },
   lineCell: 70,
   lengthWeight: 0.00002,
   biasWeight: 0.0000003,
   headingWeight: 0.004,
-  cornering: 0.9,
-  braking: 0.88,
-  rider: { cornering: 0.72, braking: 0.65, margin: 0.55 },
+  cornering: 0.97,
+  braking: 0.95,
+  rider: { cornering: 0.82, braking: 0.75, margin: 0.55 },
   crest: 0.55,
   ceiling: 1.3,
   wary: 0.65,
   brakeOnset: 0.9,
+  followShare: 0.8,
   latency: [0.12, 0.32] as const,
   judgementCell: 140,
   judgementSway: 0.05,
-  misjudgedEvery: 0.06,
-  misjudgement: [0.12, 0.28] as const,
-  confidence: { calm: 0.97, wander: 0.03, settle: 9, shaken: 0.84, regain: 0.012 },
-  pursuit: { base: 4, perSpeed: 0.32, least: 6, most: 26, track: 0.8, hold: 0.6 },
+  confidence: { calm: 1, wander: 0.03, settle: 9, shaken: 0.84, regain: 0.012 },
+  pursuit: { base: 4, perSpeed: 0.32, least: 6, most: 36, track: 0.8, hold: 0.6 },
   wobble: { size: 0.12, settle: 0.7 },
   kerbward: { ahead: 6, tight: 0.9 },
   boost: {
@@ -146,12 +146,7 @@ function smoothNoise(seed: number, position: number) {
 }
 
 export function judgement(seed: number, s: number) {
-  const cell = Math.floor(s / racecraft.judgementCell)
-  const steady = 1 + smoothNoise(seed + 11, s / racecraft.judgementCell) * racecraft.judgementSway
-  if (hash(seed + 23, cell) >= racecraft.misjudgedEvery) return steady
-  const [least, most] = racecraft.misjudgement
-  const along = s / racecraft.judgementCell - cell
-  return steady + (least + (most - least) * hash(seed + 29, cell)) * Math.sin(Math.PI * along)
+  return 1 + smoothNoise(seed + 11, s / racecraft.judgementCell) * racecraft.judgementSway
 }
 
 export function reaction(seed: number, s: number) {
@@ -979,7 +974,10 @@ export class Pilot {
       (settings.vehicle === 'motorcycle' ? racecraft.rider.margin : 0)
     const keepLane = settings.traffic !== 'off'
     const side = Math.sign(car.lane) || 1
-    const inner = footprint.halfWidth + racecraft.centreLine
+    const inner = Math.max(
+      footprint.halfWidth + racecraft.centreLine,
+      Math.min(Math.abs(car.lane), footprint.halfWidth + racecraft.centreKeep),
+    )
     const own = side * offset
     const overtake = this.overtake
     const shiftHere = overtake.offsetAt(along) ?? own
@@ -1074,11 +1072,9 @@ export class Pilot {
           (line.s[i] as number) - (line.s[i - 1] as number),
         )
     const charged = car.nitro.level > 0 || car.boosting
-    const ceiling = Math.min(
+    const ceiling =
       reachableSpeed(car.world.settings) *
-        (1 + (charged ? nitroLayout.overspeed * racecraft.boost.headroom : 0)),
-      this.overtake.watching ? visibilitySpeed(settings.weather) : Number.POSITIVE_INFINITY,
-    )
+      (1 + (charged ? nitroLayout.overspeed * racecraft.boost.headroom : 0))
     this.profile(car, count, ceiling, metrics.brake)
     for (let i = from; i <= to; i++) line.speed[i] = Math.min(line.speed[i] as number, crawl)
     for (let i = blocked; i < count; i++) line.speed[i] = 0
@@ -1527,7 +1523,19 @@ export class Pilot {
     while (start < line.count - 1 && (line.distance[start + 1] as number) <= travelled) start++
     const overtake = this.overtake
     const leader = overtake.watching ? overtake.leader : car.leader()
-    const comfort = overtake.watching ? overtake.comfort : following.comfort
+    const surface = car.world.surface(car.x, car.s)
+    const grip = car.drivingGrip(surface.onRoad, surface.sand) * gravity
+    const turning = Math.abs(car.yawRate * v)
+    const bike = settings.vehicle === 'motorcycle'
+    const spare = bike
+      ? Math.max(0, grip - turning)
+      : Math.sqrt(Math.max(0, grip * grip - turning * turning))
+    const available =
+      Math.min(metrics.brake, spare) * (bike ? racecraft.rider.braking : racecraft.braking)
+    const comfort = Math.min(
+      overtake.watching ? overtake.comfort : following.comfort,
+      Math.max(0.8, available * racecraft.followShare),
+    )
     const target = Math.min(
       line.speed[Math.min(line.count - 1, start + 1)] as number,
       leader ? followLimit(leader, comfort) : Number.POSITIVE_INFINITY,
@@ -1543,15 +1551,6 @@ export class Pilot {
       const room = Math.max(0.5, ahead - latency)
       needed = Math.max(needed, (v * v - allowed * allowed) / (2 * room))
     }
-    const surface = car.world.surface(car.x, car.s)
-    const grip = car.drivingGrip(surface.onRoad, surface.sand) * gravity
-    const turning = Math.abs(car.yawRate * v)
-    const bike = settings.vehicle === 'motorcycle'
-    const spare = bike
-      ? Math.max(0, grip - turning)
-      : Math.sqrt(Math.max(0, grip * grip - turning * turning))
-    const available =
-      Math.min(metrics.brake, spare) * (bike ? racecraft.rider.braking : racecraft.braking)
     const grade = -Math.sin(car.yaw) * surface.slopeX + Math.cos(car.yaw) * surface.slopeS
     const resistance = metrics.rollingResistance * v + metrics.drag * v * v
     const full = forwardDriveForce(v, 1, false, metrics, settings.power)

@@ -284,6 +284,7 @@ describe('pilot', () => {
     let presses = 0
     let since = Number.POSITIVE_INFINITY
     let closest = Number.POSITIVE_INFINITY
+    const start = car.distance
     for (let i = 0; i < 120 / step; i++) {
       const input = pilot.drive(car, step)
       car.update(step, input, settings)
@@ -295,8 +296,9 @@ describe('pilot', () => {
       if (!input.boost && pressed) since = 0
       pressed = input.boost
     }
+    const kilometres = (car.distance - start) / 1000
     expect(presses).toBeGreaterThan(2)
-    expect(presses).toBeLessThan(30)
+    expect(presses / kilometres).toBeLessThan(7)
     expect(closest).toBeGreaterThan(racecraft.boost.rest)
   })
 
@@ -312,14 +314,11 @@ describe('pilot', () => {
     expect(frame.s - 600).toBeGreaterThan(150)
   })
 
-  test('misjudges the odd corner and is shaken by a hit', () => {
-    const cells = 4000
-    let hot = 0
-    for (let cell = 0; cell < cells; cell++)
-      if (judgement(5, (cell + 0.5) * racecraft.judgementCell) > 1 + racecraft.misjudgement[0])
-        hot++
-    expect(hot / cells).toBeGreaterThan(racecraft.misjudgedEvery * 0.6)
-    expect(hot / cells).toBeLessThan(racecraft.misjudgedEvery * 1.4)
+  test('judges every corner within a narrow sway and is shaken by a hit', () => {
+    for (let cell = 0; cell < 4000; cell++) {
+      const sure = judgement(5, (cell + 0.5) * racecraft.judgementCell)
+      expect(Math.abs(sure - 1)).toBeLessThanOrEqual(racecraft.judgementSway)
+    }
     const car = new CarPhysics(new World({ ...defaults }))
     const pilot = new Pilot(4)
     pilot.drive(car, step)
