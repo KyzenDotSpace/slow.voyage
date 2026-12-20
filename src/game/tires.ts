@@ -278,7 +278,8 @@ export function solveTires(
       : ceiling
   const covered = wheels.reduce((sum, wheel) => sum + wheel.shelter, 0) / Math.max(1, wheels.length)
   const sliding = slidingGrip(settings)
-  const lockGrip = sliding + (Math.max(sliding, lockedGrip.dry) - sliding) * covered
+  const lockGrip =
+    (sliding + (Math.max(sliding, lockedGrip.dry) - sliding) * covered) * metrics.brakeReach
   const rearShare = settings.antilock && settings.brakeDistribution ? antilock.rearShare : 1
   let antilockActive = false
   let tractionActive = false
