@@ -212,6 +212,13 @@ about 3.1 s, against 0.6 s from a local server. Count bytes before ready with `t
 the entries that finished before `.intro.is-ready`; totals taken later include traffic models and
 everything fetched after Start.
 
+Ready on Slow 4G is bound by bytes, not by order: the link stays full from the first request to
+ready, so it only moves when fewer bytes are sent. Fetching the game code ahead of the scenery
+finished the code about 4 s sooner but the scenery about 4 s later, and ready stayed at 15.2 s.
+Lazily loading boulder kinds the first view might not place was also dropped: stone collision
+comes from the planned list, so a model that arrives after its tile is built leaves an obstacle
+that is not drawn yet.
+
 ## JavaScript
 
 GitHub Pages serves every chunk gzip-compressed (`content-encoding: gzip`, no brotli) and minified.
