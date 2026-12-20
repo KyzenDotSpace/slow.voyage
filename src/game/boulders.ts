@@ -33,6 +33,7 @@ export const plantLook = {
   crown: 0.55,
   cast: 0.14,
   through: 0.3,
+  skyward: 0.6,
 }
 
 export const rockSnow = { value: 0 }
@@ -78,6 +79,15 @@ plantCast = 0.5;
       .replace(
         '#include <common>',
         '#include <common>\nvarying float plantLift;\nvarying float plantCast;',
+      )
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+#ifdef USE_ALPHATEST
+vec3 plantSky = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+normal -= 2.0 * min(dot(normal, plantSky), 0.0) * plantSky;
+normal = normalize(normal + plantSky * ${plantLook.skyward.toFixed(2)});
+#endif`,
       )
       .replace(
         '#include <color_fragment>',

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import * as THREE from 'three'
 import {
   type Boulder,
   boulderLayout,
@@ -10,6 +11,7 @@ import {
   planPlants,
   plantLook,
   seasonKinds,
+  shadePlant,
 } from './boulders'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
@@ -246,4 +248,31 @@ test('each season downloads every roadside model it can place and skips the snow
     seasonKinds(highlands, season).map((kind) => kind.url.split('/').pop())
   expect(files('summer')).not.toContain(highlands.snowyHag?.url.split('/').pop())
   expect(files('winter')).toContain(highlands.snowyHag?.url.split('/').pop())
+})
+
+test('foliage cards turn their normals toward the sky so leaves seen from behind stay lit', () => {
+  const material = new THREE.MeshStandardMaterial()
+  shadePlant(material, 0, 1)
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  const begin = shader.fragmentShader.indexOf('#include <normal_fragment_begin>')
+  const gate = shader.fragmentShader.indexOf('#ifdef USE_ALPHATEST', begin)
+  const mirror = shader.fragmentShader.indexOf(
+    'normal -= 2.0 * min(dot(normal, plantSky), 0.0) * plantSky;',
+  )
+  const lean = shader.fragmentShader.indexOf(
+    `normal = normalize(normal + plantSky * ${plantLook.skyward.toFixed(2)});`,
+  )
+  const maps = shader.fragmentShader.indexOf('#include <normal_fragment_maps>')
+  expect(begin).toBeGreaterThan(0)
+  expect(gate).toBeGreaterThan(begin)
+  expect(mirror).toBeGreaterThan(gate)
+  expect(lean).toBeGreaterThan(mirror)
+  expect(maps).toBeGreaterThan(lean)
+  expect(plantLook.skyward).toBeGreaterThan(0)
+  expect(plantLook.skyward).toBeLessThan(1)
 })

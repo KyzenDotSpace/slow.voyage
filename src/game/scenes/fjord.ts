@@ -54,7 +54,7 @@ const kinds = {
   bush,
   smallBush,
   bedrock,
-  juniper: plant('juniper', [0.9, 1.9]),
+  juniper: { ...plant('juniper', [0.9, 1.9]), glow: 2.4 },
   heather: { ...plant('heather_summer', [1.2, 2.6]), glow: 1.5, looks: { autumn: 'fadedHeather' } },
   fadedHeather: { ...plant('heather_autumn', [1.2, 2.6]), glow: 1.5 },
   dwarfBirch: { ...plant('birch_summer', [1.1, 2.2]), looks: { autumn: 'turnedBirch' } },
