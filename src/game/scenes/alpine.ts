@@ -170,6 +170,7 @@ export const alpine: Scene = {
   },
   rocks: { count: 7, large: 'erratic', small: ['block', 'ledge'] },
   cutting: ['erratic', 'erratic', 'crag', 'block'],
+  cover: ['alpenroseGreen', 'alpenroseGreen', 'smallBush'],
   flora: [
     {
       kinds: ['alpenroseGreen', 'alpenroseGreen', 'smallBush', 'stump'],
@@ -290,6 +291,25 @@ export const alpine: Scene = {
       band: [4.6, 16],
       bias: 1.5,
       slope: 0.6,
+    },
+    {
+      kinds: ['alpenroseGreen', 'alpenroseGreen', 'smallBush'],
+      count: 40,
+      band: [9, 34],
+      bias: 1.2,
+      slope: 0.75,
+      climb: 0.18,
+      clumped: true,
+    },
+    {
+      kinds: ['arve', 'alpenroseGreen', 'alpenroseGreen'],
+      count: 6,
+      band: [10, 34],
+      bias: 1.2,
+      slope: 0.7,
+      climb: 0.18,
+      clumped: true,
+      altitude: [110, 400],
     },
   ],
   trees: {

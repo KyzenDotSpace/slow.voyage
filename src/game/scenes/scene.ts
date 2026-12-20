@@ -25,6 +25,8 @@ export interface FloraGroup {
   bias?: number
   patchSize?: number
   slope?: number
+  climb?: number
+  clumped?: boolean
   altitude?: readonly [lowest: number, highest: number]
   seasons?: readonly Season[]
   far?: { share: number; levels: 1 | 2 | 3 }
@@ -122,6 +124,7 @@ export interface Scene {
   kinds: Record<string, RoadsideKind>
   rocks: { count: number; large: string; small: readonly [string, string] }
   cutting?: readonly string[]
+  cover?: readonly string[]
   flora: readonly FloraGroup[]
   trees?: Partial<Record<TreeSlot, TreePicture>>
   boles?: number

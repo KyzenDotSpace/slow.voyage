@@ -17,6 +17,8 @@ export const waterfallLayout = {
   width: 3.6,
   lift: 0.3,
   shelf: 20,
+  view: 110,
+  cuttingView: 60,
   tallest: 22,
   lowest: 7,
   sheer: 1.6,
@@ -410,7 +412,12 @@ export function cragGeometry(world: World, fall: Waterfall, tone: string, anchor
   return flat
 }
 
-export function waterfallClearing(falls: Waterfall[], x: number, s: number) {
+export function waterfallClearing(
+  falls: Waterfall[],
+  x: number,
+  s: number,
+  view: number = waterfallLayout.view,
+) {
   for (const fall of falls) {
     const dx = x - fall.foot.x
     const ds = s - fall.foot.s
@@ -419,7 +426,7 @@ export function waterfallClearing(falls: Waterfall[], x: number, s: number) {
     const aside = Math.abs(-dx * fall.facing.s + ds * fall.facing.x)
     if (
       ahead > -waterfallLayout.shelf - 3 &&
-      ahead < 110 &&
+      ahead < view &&
       aside < fall.span * 0.62 + Math.max(0, ahead) * 0.3
     )
       return true
