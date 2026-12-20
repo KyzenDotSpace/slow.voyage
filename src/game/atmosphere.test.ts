@@ -9,6 +9,7 @@ import {
   fillColor,
   lightBalance,
   noonWeight,
+  overcastGrade,
   phaseAir,
   reflectionLevel,
   reflectionSize,
@@ -264,12 +265,16 @@ test('a landscape can lift its air at night only, and the night cycles in smooth
   }
 })
 
-test('the noon grade applies under a clear high sun and leaves low sun, night and veiled skies untouched', () => {
+test('the grade applies under a clear high sun and, at a share, under daytime cloud and rain, never at low sun, night or in fog', () => {
   const weight = (daylight: string, weather: string) =>
     noonWeight(atmosphereProfile({ ...defaults, daylight, weather } as typeof defaults, 0))
   expect(weight('day', 'clear')).toBe(1)
   for (const daylight of ['dawn', 'sunset', 'dusk', 'night'])
     expect(weight(daylight, 'clear')).toBe(0)
-  for (const weather of ['rain', 'storm', 'fog']) expect(weight('day', weather)).toBe(0)
-  expect(weight('day', 'overcast')).toBeLessThan(0.15)
+  for (const weather of ['overcast', 'rain', 'storm']) {
+    expect(weight('day', weather)).toBeGreaterThanOrEqual(overcastGrade * 0.9)
+    expect(weight('day', weather)).toBeLessThan(1)
+    expect(weight('night', weather)).toBe(0)
+  }
+  expect(weight('day', 'fog')).toBe(0)
 })

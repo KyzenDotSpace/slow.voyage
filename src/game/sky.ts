@@ -12,6 +12,15 @@ export const skyLook = {
   cloudShade: 0.5,
 }
 
+export const overcastSky = {
+  from: 0.85,
+  thin: 0.38,
+  thick: 0.8,
+  bright: 0.92,
+  dark: 0.12,
+  glow: 0.5,
+} as const
+
 export const skyUniforms = {
   skyTop: new THREE.Uniform(new THREE.Color()),
   skyHorizon: new THREE.Uniform(new THREE.Color()),
@@ -137,6 +146,12 @@ vec3 skySample(vec3 ray, float decor) {
     float lit = (1.0 - core * ${skyLook.cloudShade.toFixed(2)}) * (1.0 - behind * 0.3) * mix(1.0, 0.62 + shape * 0.55, skyClouds * skyClouds);
     vec3 shade = mix(skyTop, skyCloudColor, 0.45) * 0.46;
     lit = clamp(lit + (shape - behind * 0.1 - 0.54) * 0.7,0.0,1.0);
+    float sheet = smoothstep(${overcastSky.from.toFixed(2)}, 1.0, skyClouds);
+    if (sheet > 0.0) {
+      float depth = smoothstep(${overcastSky.thin.toFixed(2)}, ${overcastSky.thick.toFixed(2)}, shape * 0.7 + behind * 0.3);
+      float sheetLit = mix(${overcastSky.bright.toFixed(2)}, ${overcastSky.dark.toFixed(2)}, depth) + (1.0 - depth) * close * ${overcastSky.glow.toFixed(2)};
+      lit = mix(lit, clamp(sheetLit, 0.0, 1.0), sheet);
+    }
     vec3 body = mix(shade, skyCloudColor * ${skyLook.cloudLift.toFixed(2)}, lit);
     body += halo * (0.35 + (1.0 - core) * 1.4);
     body = mix(body, skyHorizon, low * 0.85);
