@@ -337,6 +337,7 @@ export const strataLook = {
 } as const
 
 export const snowScour = { scale: 0.012, warp: 18, calm: 0.4, exposed: 1.4 } as const
+export const snowHold = { from: 0.1, to: 0.3 } as const
 
 export const sheerLook = {
   span: 2.5,
@@ -786,7 +787,7 @@ if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
   float alpine = smoothstep(fieldSnowLine-30.0,fieldSnowLine+78.0,fieldHeight);
   float cover = max(alpine,fieldFrost*0.66 + 0.15*smoothstep(5.0,165.0,fieldHeight));
   float plow=(1.0-smoothstep(0.1,2.4,fieldRoadDistance))*fieldFrost;
-  float pack = smoothstep(0.29,0.56,cover+drift+shelter-fieldSlope*0.68-0.14*fieldBare+plow*0.25) * retention;
+  float pack = smoothstep(0.29,0.56,cover+drift+shelter-fieldSlope*0.68-0.14*fieldBare+plow*0.25) * retention * smoothstep(${snowHold.from.toFixed(2)},${snowHold.to.toFixed(2)},cover);
   float bankSnow=fieldFrost*(1.0-smoothstep(4.0,18.0,fieldRoadDistance))*smoothstep(0.1,1.5,fieldBankHeight);
   float pockets=0.54*scud+0.28*fieldDrift+0.18*crust;
   float shelves=fieldGrainAt(fieldPosition*0.16+vec2(fieldHeight*0.85,fieldHeight*0.21),vec2(0.0,0.16));

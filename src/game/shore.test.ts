@@ -8,6 +8,7 @@ import {
   rockShares,
   sheerLook,
   shoreFoam,
+  snowHold,
   verge,
   vergeReach,
   vergeStart,
@@ -305,4 +306,23 @@ test('only a landscape with peat lochs dims the pale foam line along its shores'
   expect(landscapeProfiles.jungle.peat).toBeUndefined()
   expect(landscapeProfiles.highlands.peat).toBeDefined()
   Reflect.deleteProperty(globalThis, 'document')
+})
+
+test('summer ground just below the snow line stays snow free while winter and high ground keep their snow', () => {
+  Reflect.set(globalThis, 'document', {
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+  })
+  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  const pack = /float pack = (.+);/.exec(shader.fragmentShader)?.[1] ?? ''
+  expect(pack).toContain(`smoothstep(${snowHold.from.toFixed(2)},${snowHold.to.toFixed(2)},cover)`)
+  const summerDusting = 0.15
+  const winterCover = 0.66
+  expect(summerDusting).toBeLessThan((snowHold.from + snowHold.to) / 2)
+  expect(winterCover).toBeGreaterThanOrEqual(snowHold.to)
 })

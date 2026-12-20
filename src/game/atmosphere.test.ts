@@ -8,6 +8,7 @@ import {
   dayCycle,
   fillColor,
   lightBalance,
+  noonWeight,
   phaseAir,
   reflectionLevel,
   reflectionSize,
@@ -261,4 +262,14 @@ test('a landscape can lift its air at night only, and the night cycles in smooth
     expect(Math.abs(next.sunlight - before.sunlight)).toBeLessThan(0.05)
     before = next
   }
+})
+
+test('the noon grade applies under a clear high sun and leaves low sun, night and veiled skies untouched', () => {
+  const weight = (daylight: string, weather: string) =>
+    noonWeight(atmosphereProfile({ ...defaults, daylight, weather } as typeof defaults, 0))
+  expect(weight('day', 'clear')).toBe(1)
+  for (const daylight of ['dawn', 'sunset', 'dusk', 'night'])
+    expect(weight(daylight, 'clear')).toBe(0)
+  for (const weather of ['rain', 'storm', 'fog']) expect(weight('day', weather)).toBe(0)
+  expect(weight('day', 'overcast')).toBeLessThan(0.15)
 })

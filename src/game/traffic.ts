@@ -6,6 +6,7 @@ import { layShade, underbodyShadows } from './contact-shadow'
 import { underRoof } from './crossings'
 import { fitCar } from './engines'
 import type { Leader } from './following'
+import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
 import { lampThreshold, lampWarm } from './lamps'
 import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
 import { type RoadSample, roadCoordinates, roadPoint } from './road'
@@ -157,6 +158,7 @@ export interface TrafficCar {
   voice: number
   lampAt: number
   lamp: number
+  mainBeam: AutoBeam
   halfWidth: number
   halfLength: number
   x: number
@@ -650,6 +652,7 @@ export class Traffic {
       voice: 0.85 + roll() * 0.3,
       lampAt: 0,
       lamp: -1,
+      mainBeam: new AutoBeam(),
       halfWidth: form?.halfWidth ?? 0.9,
       halfLength: form?.halfLength ?? 2.2,
       x: 0,
@@ -934,6 +937,11 @@ export class Traffic {
     if (!batch) return
     const anchor = Math.round(view.player.s)
     this.group.position.z = -anchor
+    const seat = roadCoordinates(this.world, view.player.x, view.player.s)
+    const player: Lane = {
+      s: seat.s,
+      direction: Math.cos(view.player.yaw - seat.road.yaw) * view.player.speed >= 0 ? 1 : -1,
+    }
     const eye = view.eye
     const halos = this.halos.geometry
     const position = halos.getAttribute('position') as THREE.BufferAttribute
@@ -962,6 +970,15 @@ export class Traffic {
       const bored = underRoof(this.world, car.along)
       const wanted = view.forced || bored || view.dim >= car.lampAt ? 1 : 0
       car.lamp = lampWarm(car.lamp, wanted, view.dt)
+      const high = car.mainBeam.update(
+        beamWanted(
+          view.dim,
+          car.lamp,
+          car.speed,
+          beamBlocked(car, this.cars, car) || beamBlocked(car, [player]),
+        ),
+        view.dt,
+      )
       const lit = car.lamp > trafficLamps.daytime
       const head = lit ? car.lamp : trafficLamps.daytime
       const hazard = car.stall > 0 ? trafficLamps.hazard * blink : 0
@@ -1024,14 +1041,16 @@ export class Traffic {
           anchor,
         ),
       )
-      const headShown = lit ? car.lamp * (0.55 + view.haze * 0.6) : 0
+      const headShown = lit
+        ? car.lamp * (0.55 + view.haze * 0.6) * (1 + trafficMainBeam.halo * high)
+        : 0
       const beam = this.beamPool[beamed]
       if (lit && beam && distance < trafficBeams.reach && shape.heads.length) {
         beam.position.set(0, 0, 0)
         for (const spot of shape.heads) beam.position.add(lampPoint.set(spot[0], spot[1], spot[2]))
         beam.position.divideScalar(shape.heads.length).applyMatrix4(body)
         beam.aim.set(0, 0, -1).transformDirection(chassis)
-        beam.level = car.lamp
+        beam.level = car.lamp * (1 + trafficMainBeam.road * high)
         beam.distance = distance
         beamed++
       }

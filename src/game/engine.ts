@@ -9,6 +9,7 @@ import {
   fieldBounce,
   fillColor,
   lightBalance,
+  noonWeight,
   scatterAir,
   scatterFor,
   sunOffset,
@@ -85,6 +86,7 @@ import {
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
 import { railLook } from './guard-rail'
+import { beamBlocked, beamWanted } from './high-beam'
 import { HoodGauge } from './hood'
 import { hudCards } from './hud-cards'
 import {
@@ -223,6 +225,9 @@ export const tailSpill = {
   penumbra: 0.7,
   aim: 3,
   drop: 0.9,
+  back: 0.4,
+  lower: 0.3,
+  wet: [8, 20] as const,
 }
 
 const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
@@ -277,6 +282,7 @@ export class RoadEngine {
   weatherLamps = 0
   lampDim = 0
   lampForced = false
+  noon = 0
   exposureBase = 1
   cloudBase = 0
   shelter = { camera: 0, seen: 0, lamps: 0 }
@@ -1152,7 +1158,7 @@ export class RoadEngine {
             ? 'right'
             : 'off',
       blink: this.signals.active && this.signals.lit,
-      beam: this.signals.beam(this.lampLevel).high ? 'high' : this.signals.headlights,
+      beam: this.signals.beam(this.lampLevel).high > 0.5 ? 'high' : this.signals.headlights,
     })
   }
   setPhoto(photo: boolean) {
@@ -1680,6 +1686,8 @@ export class RoadEngine {
       cookie.userData.kerb = kerb
       this.dippedCookie?.dispose()
       this.dippedCookie = cookie
+      this.mainCookie?.dispose()
+      this.mainCookie = headlightCookie(kerb, true)
       for (const light of this.headlights) light.map = cookie
     }
     for (const [index, light] of this.headlights.entries()) {
@@ -1709,7 +1717,7 @@ export class RoadEngine {
     this.lamps.fit(heads, tails)
     for (const [index, light] of this.tailGlow.entries()) {
       const spot = tails[index] ?? tails[0]
-      if (spot) light.position.set(spot[0], spot[1], spot[2] + 0.09)
+      if (spot) light.position.set(spot[0], spot[1] - tailSpill.lower, spot[2] + tailSpill.back)
       else light.position.set(0, 0.72, reach.rear)
       light.target.position.set(
         light.position.x,
@@ -1823,6 +1831,7 @@ export class RoadEngine {
     this.weatherLamps = lampDemand(profile, this.settings.weather)
     this.lampDim = profile.dim
     this.lampForced = lampWeather(profile, this.settings.weather)
+    this.noon = noonWeight(profile)
     if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
     this.aimHeadlights(
       this.signals.beam(this.lampLevel).high,
@@ -1843,20 +1852,14 @@ export class RoadEngine {
     left.target.getWorldPosition(this.lampAim).sub(left.getWorldPosition(this.lampBeside))
     this.precipitation.light(this.lampAt, this.lampAim, left.intensity / headBeam.intensity)
   }
-  aimHeadlights(high: boolean, level: number) {
-    const kerb = this.settings.rightHandDrive ? -1 : 1
-    if (high && this.mainCookie?.userData.kerb !== kerb) {
-      this.mainCookie?.dispose()
-      this.mainCookie = headlightCookie(kerb, true)
-      this.mainCookie.userData.kerb = kerb
-    }
-    const cookie = high ? this.mainCookie : this.dippedCookie
+  aimHeadlights(high: number, level: number) {
+    const cookie = high > 0.5 ? this.mainCookie : this.dippedCookie
     for (const [index, light] of this.headlights.entries()) {
       light.intensity =
         index < this.car.headlightPositions.length
-          ? headBeam.intensity * level * (high ? highBeam.intensity : 1)
+          ? headBeam.intensity * level * (1 + (highBeam.intensity - 1) * high)
           : 0
-      light.distance = headBeam.reach * (high ? highBeam.reach : 1)
+      light.distance = headBeam.reach * (1 + (highBeam.reach - 1) * high)
       if (cookie && light.map !== cookie) light.map = cookie
     }
   }
@@ -1911,7 +1914,21 @@ export class RoadEngine {
       Math.max(this.weatherLamps, shelter.lamps > 0 ? 1 : 0),
       dt,
     )
+    this.dipForTraffic(dt)
     if (this.terrain.birds) this.terrain.birds.covered = camera > 0.5
+  }
+  private dipForTraffic(dt: number) {
+    const p = this.physics
+    const frame = roadCoordinates(this.world, p.x, p.s)
+    const own = {
+      s: frame.s,
+      direction: (Math.cos(p.yaw - frame.road.yaw) * p.speed >= 0 ? 1 : -1) as 1 | -1,
+    }
+    const cars = this.traffic && this.settings.traffic !== 'off' ? this.traffic.cars : []
+    this.signals.mainBeam.update(
+      beamWanted(this.lampDim, this.lampLevel, p.speed, beamBlocked(own, cars)),
+      dt,
+    )
   }
   trailTyres(dt: number, seconds: number) {
     const p = this.physics
@@ -2460,12 +2477,15 @@ export class RoadEngine {
         beams *
         (tailSpill.tail + tailSpill.stop * stop) *
         (wrecked.tails[index] ?? 1) *
-        (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2
+        (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2 *
+        (1 +
+          (tailSpill.wet[0] + (tailSpill.wet[1] - tailSpill.wet[0]) * this.lampDim ** 3) *
+            this.terrain.roadWetness.value)
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
     this.lamps.update(
-      lamps * (beam.high ? highBeam.glow : 1),
+      lamps * (1 + (highBeam.glow - 1) * beam.high),
       tail,
       this.coveredHaze(),
       p.y,
@@ -2830,6 +2850,7 @@ export class RoadEngine {
         .copy(this.sun.color)
         .multiplyScalar(this.sun.intensity * 0.14 * coveredLight(this.shelter.camera).sun)
       air.veil = skyUniforms.skyVeil.value
+      air.noon = this.noon
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {

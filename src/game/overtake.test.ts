@@ -325,39 +325,37 @@ describe('overtaking decisions', () => {
   test.each([
     ['crest', Crest],
     ['bend', Bend],
-  ] as const)('holds back behind a slow car before a blind %s', async (_name, make) => {
-    for (const rightHandDrive of [false, true]) {
-      const run = await prepare(
-        { rightHandDrive, seed: 5, landscape: 'forest' },
-        760,
-        18,
-        make,
-        true,
-      )
-      clear(run)
-      const slow = place(run, 50, 1, 15)
-      const record = fresh()
-      let firstOut = Number.NaN
-      let sightAtStart = Number.NaN
-      let last = run.pilot.overtake.phase
-      for (let step = 0; step < 60 / dt; step++) {
-        advance(run, dt)
-        watch(run, record)
-        const phase = run.pilot.overtake.phase
-        if (phase !== last || step % 60 === 0) trace(run, _name, step, slow)
-        last = phase
-        if (phase === 'out' && Number.isNaN(firstOut)) {
-          firstOut = roadCoordinates(run.world, run.car.x, run.car.s).s
-          sightAtStart = run.pilot.overtake.sight
+  ] as const)(
+    'waits behind a slow car until a car hidden beyond a blind %s has gone by',
+    async (_name, make) => {
+      for (const rightHandDrive of [false, true]) {
+        const run = await prepare(
+          { rightHandDrive, seed: 5, landscape: 'forest' },
+          760,
+          18,
+          make,
+          true,
+        )
+        clear(run)
+        place(run, 50, 1, 15)
+        const hidden = place(run, 420, -1, 20)
+        const record = fresh()
+        let metAt = Number.NaN
+        let firstOut = Number.NaN
+        for (let step = 0; step < 60 / dt; step++) {
+          advance(run, dt)
+          watch(run, record)
+          const here = roadCoordinates(run.world, run.car.x, run.car.s).s
+          if (Number.isNaN(metAt) && hidden.s < here) metAt = here
+          if (run.pilot.overtake.phase === 'out' && Number.isNaN(firstOut)) firstOut = here
         }
+        expect(metAt).toBeLessThan(firstOut)
+        expect(run.pilot.overtake.passed).toBe(1)
+        expect(record.contacts).toBe(0)
+        expect(record.unsafe).toBe(0)
       }
-      expect(firstOut).toBeGreaterThan(_name === 'crest' ? 880 : 990)
-      expect(sightAtStart).toBeGreaterThan(300)
-      expect(run.pilot.overtake.passed).toBe(1)
-      expect(record.contacts).toBe(0)
-      expect(record.unsafe).toBe(0)
-    }
-  })
+    },
+  )
 
   test.each([false, true])(
     'tucks back in when an oncoming car appears early in the move, right hand drive %p',

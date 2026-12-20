@@ -17,15 +17,16 @@ export const overtaking = {
   every: 0.2,
   watch: 160,
   look: 320,
-  trigger: 2.5,
-  patience: 4,
+  lookTime: 2,
+  trigger: 1.5,
+  patience: 2,
   launch: 2.2,
   queue: 4,
   spaced: 0.8,
   glance: 2.5,
   spawn: 10,
   nudge: 1,
-  signal: 1,
+  signal: 0.5,
   out: 1.8,
   back: 1.7,
   tuck: 1.6,
@@ -33,14 +34,14 @@ export const overtaking = {
   rear: { time: 1, least: 8 },
   late: { time: 0.45, least: 5 },
   front: { time: 0.8, least: 8 },
-  margin: { least: 10, time: 1.6 },
+  margin: { least: 10, time: 2 },
   slack: { least: 5, time: 1.5 },
   height: 1.2,
   roadside: { highlands: 25, alpine: 10, desert: 30, forest: 4, canyon: 12, fjord: 10, jungle: 3 },
   longest: 14,
   advantage: 3,
   platoon: 3,
-  rest: { abort: 5, cancel: 1.5, done: 0.5 },
+  rest: { abort: 3, cancel: 0.8, done: 0.3 },
   garage: 40,
   radius: 160,
   pull: 0.92,
@@ -48,13 +49,16 @@ export const overtaking = {
   braking: 3.5,
   drop: 5,
   design: 1,
-  judge: { factor: 1.05, extra: 1.5 },
+  judge: { factor: 1.05, extra: 1 },
   pullOut: { least: 8, time: 0.6 },
   hang: 0.3,
   ready: { time: 0.3 },
   poised: { time: 0.8 },
   settle: { trust: 0.6, doubt: 1 },
   runUp: 8,
+  swingOut: { time: 1.5, gap: 2, side: 0.3, crawl: 4 },
+  settleBack: 30,
+  blind: 4,
   share: { back: 0.5 },
   oncoming: 1.1,
   comfort: { near: 2.5, far: 2, ready: 4.5 },
@@ -129,11 +133,6 @@ export function visibleReach(weather: Settings['weather']) {
 
 export function sightReach(weather: Settings['weather']) {
   return Math.min(visibleReach(weather), trafficLayout.ahead - overtaking.spawn)
-}
-
-export function visibilitySpeed(weather: Settings['weather'], braking = overtaking.braking) {
-  const reach = visibleReach(weather)
-  return Math.sqrt(2 * braking * reach * 0.6)
 }
 
 export class Corridor {
@@ -419,7 +418,7 @@ export class Overtaker {
     const metrics = fitCar(settings).metrics
     const footprint = bodyFootprint(settings)
     const grip = car.drivingGrip(true) * gravity
-    const top = Math.min(reachableSpeed(settings), visibilitySpeed(settings.weather))
+    const top = reachableSpeed(settings)
     this.evaluate -= dt
     this.rest -= dt
     const fresh =
@@ -580,6 +579,18 @@ export class Overtaker {
       else {
         if (this.phase === 'out') {
           this.indicator = this.outward
+          const beside = this.side * first.car.offset - own
+          const overlap =
+            beside < footprint.halfWidth + first.car.halfWidth + overtaking.swingOut.side
+          const room = first.rear - front - overtaking.swingOut.gap
+          if (overlap)
+            this.cap = Math.min(
+              this.cap,
+              Math.max(
+                overtaking.swingOut.crawl,
+                first.car.speed + Math.max(0, room) / overtaking.swingOut.time,
+              ),
+            )
           if (frame.s >= (this.shift?.end ?? frame.s)) {
             this.phase = 'pass'
             this.indicator = 0
@@ -786,7 +797,12 @@ export class Overtaker {
 
   private returnHome(s: number, own: number, v: number, time: number) {
     this.phase = 'back'
-    this.shift = { from: own, to: this.lane, start: s, end: s + Math.max(25, v * time) }
+    this.shift = {
+      from: own,
+      to: this.lane,
+      start: s,
+      end: s + Math.max(25, v * time, (v * v) / overtaking.settleBack),
+    }
     this.replan = true
   }
 
@@ -1061,6 +1077,7 @@ export class Overtaker {
     const behind = first.rear - footprint.front - gained
     const drop = overtaking.drop
     let hint = corridor.indexAt(origin)
+    let blind = false
     for (const moment of run.path) {
       const here = origin + moment.travelled
       const remaining = finish - moment.time
@@ -1074,8 +1091,15 @@ export class Overtaker {
       const end = exposure < remaining ? here + moment.speed * exposure : origin + reach
       hint = corridor.indexAt(here, hint)
       const seen = moment.time === 0 ? sight : this.sightAt(hint, context)
-      if (corridor.arrival(here + seen, end + room(design)) < exposure) return null
+      if (corridor.arrival(here + seen, end + room(design)) < exposure) {
+        blind = true
+        break
+      }
     }
+    const horizon = start + trafficLayout.ahead - overtaking.spawn
+    if (blind && corridor.arrival(horizon, origin + reach + room(design)) < waiting + finish)
+      return null
+    const spare = blind ? overtaking.blind : 0
     for (const other of this.oncoming) {
       if (other.front < -footprint.rear) continue
       const speed = other.car.speed
@@ -1086,7 +1110,7 @@ export class Overtaker {
         corridor.arrival(start + other.rear, meet) * Math.min(1, design / judged),
         (start + other.rear - meet) / judged,
       )
-      if (arrives < waiting + finish) {
+      if (arrives < waiting + finish + spare) {
         this.crossing = true
         this.clearing = (other.front + footprint.rear + 5) / Math.max(1, speed * 0.85 + v)
         return null
@@ -1120,6 +1144,10 @@ export class Overtaker {
       this.phase === 'out' || this.phase === 'pass' || (this.phase === 'abort' && !this.tucking)
     const own = this.side * distance
     let slowest = Number.POSITIVE_INFINITY
+    const look = Math.min(
+      overtaking.ahead,
+      Math.max(overtaking.look, (v * v) / (2 * this.brake) + overtaking.lookTime * v),
+    )
     const consider = (
       gap: number,
       speed: number,
@@ -1142,7 +1170,7 @@ export class Overtaker {
     for (const seen of this.seen) {
       if (seen.centre <= 0 || seen === beyond) continue
       const gap = seen.rear - footprint.front
-      if (gap > overtaking.look) continue
+      if (gap > look) continue
       const other = this.side * seen.car.offset
       const reach = seen.car.halfWidth + footprint.halfWidth
       const ours = this.group.includes(seen.car)

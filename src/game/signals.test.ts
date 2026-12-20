@@ -190,17 +190,17 @@ describe('hazard lights', () => {
 describe('headlights', () => {
   it('cycles automatic, off, dipped and main beam, and flashes main beam while held', () => {
     const signals = new Signals()
-    expect(signals.beam(0)).toEqual({ level: 0, high: false })
-    expect(signals.beam(1)).toEqual({ level: 1, high: false })
+    expect(signals.beam(0)).toEqual({ level: 0, high: 0 })
+    expect(signals.beam(1)).toEqual({ level: 1, high: 0 })
     expect(signals.cycleHeadlights()).toBe('off')
     expect(signals.beam(1).level).toBe(0)
     expect(signals.cycleHeadlights()).toBe('low')
-    expect(signals.beam(0)).toEqual({ level: 1, high: false })
+    expect(signals.beam(0)).toEqual({ level: 1, high: 0 })
     signals.flashing = true
-    expect(signals.beam(0)).toEqual({ level: 1, high: true })
+    expect(signals.beam(0)).toEqual({ level: 1, high: 1 })
     signals.flashing = false
     expect(signals.cycleHeadlights()).toBe('high')
-    expect(signals.beam(0).high).toBe(true)
+    expect(signals.beam(0).high).toBe(1)
     expect(signals.cycleHeadlights()).toBe('auto')
   })
 
