@@ -2,6 +2,18 @@ import { Biquad, Blocker, Drift, glide, limit, Noise, Ringer } from './dsp'
 
 const turn = 6.2831853
 
+export const roofRain = {
+  patter: 1100,
+  thud: 320,
+  glass: 3600,
+  hits: 6000,
+  hitsPerSpeed: 400,
+  force: 25,
+  level: 1.87,
+  thudLevel: 1.23,
+  glassLevel: 0.7,
+}
+
 export const birdSongs = [
   {
     notes: [2, 4],
@@ -165,6 +177,9 @@ export class AirVoice {
   private cicadaBand: Biquad
   private glass: [Ringer, Ringer, Ringer]
   private roof: [Ringer, Ringer]
+  private patter: Biquad
+  private patterThud: Biquad
+  private patterGlass: Biquad
   private nextGlass = 0
   private nextRoof = 0
   private birdsong: [Bird, Bird, Bird]
@@ -178,8 +193,8 @@ export class AirVoice {
   private lap: Drift
   private shimmer: Drift
   private blockers: [Blocker, Blocker, Blocker, Blocker, Blocker]
-  private levels = new Float32Array(12)
-  private wants = new Float32Array(12)
+  private levels = new Float32Array(13)
+  private wants = new Float32Array(13)
   private wave = 0
   private wavePace = 0.12
   private cicadaPhase = 0
@@ -211,6 +226,9 @@ export class AirVoice {
     this.cicadaBand = filter().bandpass(6600, 5)
     this.glass = [new Ringer(rate), new Ringer(rate), new Ringer(rate)]
     this.roof = [new Ringer(rate), new Ringer(rate)]
+    this.patter = filter().bandpass(roofRain.patter, 0.7)
+    this.patterThud = filter().lowpass(roofRain.thud, 0.7)
+    this.patterGlass = filter().bandpass(roofRain.glass, 0.9)
     this.birdsong = [
       new Bird(rate, this.other),
       new Bird(rate, this.other),
@@ -294,6 +312,7 @@ export class AirVoice {
     wants[9] = this.falls
     wants[10] = this.insects * shimmer
     wants[11] = this.cicadas
+    wants[12] = this.drops
 
     const pan = limit(this.fallsPan, -1, 1) * 0.7854 + 0.7854
     const fallLeft = Math.cos(pan)
@@ -330,6 +349,7 @@ export class AirVoice {
     let l9 = levels[9] as number
     let l10 = levels[10] as number
     let l11 = levels[11] as number
+    let l12 = levels[12] as number
     const w0 = wants[0] as number
     const w1 = wants[1] as number
     const w2 = wants[2] as number
@@ -342,6 +362,9 @@ export class AirVoice {
     const w9 = wants[9] as number
     const w10 = wants[10] as number
     const w11 = wants[11] as number
+    const w12 = wants[12] as number
+    const hitChance = (roofRain.hits + roofRain.hitsPerSpeed * speed) / rate
+    const hitForce = 1 + speed / roofRain.force
     const blockLeft = this.blockers[0]
     const blockRight = this.blockers[1]
     const blockCabin = this.blockers[2]
@@ -363,6 +386,7 @@ export class AirVoice {
       l8 += (w8 - l8) * ease
       l9 += (w9 - l9) * ease
       l10 += (w10 - l10) * ease
+      l12 += (w12 - l12) * ease
       l11 += (w11 - l11) * ease
       let blowLeft = 0
       let blowRight = 0
@@ -402,6 +426,18 @@ export class AirVoice {
         }
         drumming =
           glassOne.run() + glassTwo.run() + glassThree.run() + roofOne.run() + roofTwo.run()
+      }
+      if (l12 > 0.0002) {
+        const hit =
+          noise.unit() < hitChance * limit(l12 * 24, 0, 1.5)
+            ? (grey > 0 ? 1 : -1) * (0.3 + noise.unit())
+            : 0
+        drumming +=
+          (this.patter.run(hit) * roofRain.level +
+            this.patterThud.run(hit) * roofRain.thudLevel +
+            this.patterGlass.run(hit) * roofRain.glassLevel) *
+          l12 *
+          hitForce
       }
       if (l7 > 0.0002) centre += this.lapBand.run(white) * 1.4 * l7
       if (l8 > 0.0002)
@@ -455,6 +491,7 @@ export class AirVoice {
     levels[9] = l9
     levels[10] = l10
     levels[11] = l11
+    levels[12] = l12
     this.cicadaPhase = cicadaPhase
   }
 }

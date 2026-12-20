@@ -4,10 +4,10 @@ const turn = 6.2831853
 
 export const cabinBoom = {
   body: 48,
-  resonance: 3.2,
+  resonance: 1.6,
   first: 0.3,
   fourth: 0.12,
-  rest: 0.25,
+  rest: 0.03,
   speedFloor: 1.5,
   whine: { from: 2600, perRpm: 0.38, level: 0.05, low: 110, high: 260, roll: 3 },
 }
