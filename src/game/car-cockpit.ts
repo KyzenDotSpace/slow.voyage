@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { unshaded } from './cinema'
 import type { CockpitStyle, GaugePlacement } from './cockpit-styles'
 import {
   createBarGauge,
@@ -11,6 +12,7 @@ import {
   instrumentPalettes,
 } from './gauges'
 import { batchUntexturedMeshes } from './mesh-batch'
+import { convexGlass } from './motorcycle-cabin'
 import { createSteeringWheel, steeringRatio } from './steering-wheel'
 import { cockpitGlass, cockpitGlazing, stitchLine, trimMaterial } from './trim'
 import { boxUv } from './trim-textures'
@@ -47,15 +49,19 @@ export interface CockpitParts {
 export const cabinGlow = { day: 0.9, night: 0.04, accent: 0.15 }
 export const ambientGlow = { day: 0.6, night: 2.4 }
 export const rearView = {
-  width: 128,
-  height: 32,
-  window: [0.12, 0.18, 0.88, 0.9],
-  corner: 0.22,
-  soft: 0.05,
+  width: 256,
+  height: 64,
+  window: [0.1, 0.16, 0.9, 0.9],
+  pillar: 0.1,
+  corner: 0.12,
+  soft: 0.012,
   rests: [0.3, 0.7],
-  rest: [0.11, 0.3],
-  cabin: 0.07,
+  rest: [0.12, 0.36],
+  cabin: 0.04,
   sky: 5,
+  live: 2,
+  tilt: 0.012,
+  curve: 0.7,
 }
 
 function roundedInside(x: number, y: number, box: readonly number[], corner: number, soft: number) {
@@ -74,7 +80,17 @@ export function rearViewMask() {
     for (let column = 0; column < width; column++) {
       const x = (column + 0.5) / width
       const y = (row + 0.5) / height
-      let open = roundedInside(x, y, rearView.window, rearView.corner * 0.5, rearView.soft)
+      const [, bottom = 0, , top = 1] = rearView.window
+      const rise = Math.min(1, Math.max(0, (y - bottom) / (top - bottom)))
+      const narrow = rearView.pillar * rise
+      const [left = 0, , right = 1] = rearView.window
+      let open = roundedInside(
+        x,
+        y,
+        [left + narrow, bottom, right - narrow, top],
+        rearView.corner * 0.5,
+        rearView.soft,
+      )
       for (const centre of rearView.rests) {
         const rest = [centre - restWidth / 2, -1, centre + restWidth / 2, restHeight]
         open *= 1 - roundedInside(x, y, rest, restWidth * 0.4, rearView.soft)
@@ -158,11 +174,18 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   const rearGlass = new THREE.MeshStandardMaterial({
     color: '#aab4bb',
     metalness: 1,
-    roughness: 0.04,
+    roughness: 0,
     map: rearViewMask(),
     envMapIntensity: rearView.sky,
   })
   rearGlass.userData.sky = true
+  rearGlass.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>\ngl_FragColor.a = ${unshaded.mark.toFixed(4)};`,
+    )
+  }
+  rearGlass.customProgramCacheKey = () => 'rear-glass'
   const black = new THREE.MeshStandardMaterial({ color: '#0c0d0e', roughness: 0.6 })
   const tint = new THREE.MeshStandardMaterial({
     color: '#1f2a30',
@@ -539,13 +562,18 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   const toward = Math.sign(eye.x) || -1
   rear.position.set(-toward * 0.03, foot[1] - 0.06, foot[2] + 0.045)
   rear.rotation.set(
-    0.035 - 0.5 * Math.atan2(eye.y - rear.position.y, eye.z - rear.position.z),
+    rearView.tilt - 0.5 * Math.atan2(eye.y - rear.position.y, eye.z - rear.position.z),
     0.5 * Math.atan2(eye.x - rear.position.x, eye.z - rear.position.z),
     0,
   )
   group.add(rear)
   add(new RoundedBoxGeometry(0.22, 0.062, 0.032, 4, 0.015), black, [0, 0, 0], rear)
-  add(new THREE.PlaneGeometry(0.2, 0.047), rearGlass, [0, 0, 0.0165], rear)
+  add(
+    convexGlass(new THREE.PlaneGeometry(0.2, 0.047, 12, 4), rearView.curve),
+    rearGlass,
+    [0, 0, 0.0165],
+    rear,
+  )
   beam(foot, [-toward * 0.03, foot[1] - 0.045, foot[2] + 0.04], 0.016, 0.016, black)
   if (parts.bonnet) group.add(new THREE.Mesh(parts.bonnet, parts.paint))
 

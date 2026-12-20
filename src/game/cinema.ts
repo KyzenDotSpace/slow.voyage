@@ -19,6 +19,8 @@ export const mirrorTrace = {
   facing: 0.25,
 } as const
 
+export const unshaded = { mark: 1.004, band: 0.002 }
+
 export function reflectionTrace(buffer: string, depth: string, uv: string, sample: string) {
   const read = buffer === 'source' ? 'texture2D(depth, SPOT).x' : 'readDepth(SPOT)'
   const sceneDepth = (spot: string) => read.replace('SPOT', spot)
@@ -502,7 +504,8 @@ void main() {
     }
   }
   float open = shadeTotal / shadeWeight;
-  color *= mix(1.0, pow(open, shadeStrength), solid);
+  float bare = step(abs(scene.a - ${unshaded.mark.toFixed(4)}), ${unshaded.band.toFixed(4)});
+  color *= mix(1.0, pow(open, shadeStrength), solid * (1.0 - bare));
   if (haze > 0.0) {
     vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
     if (depthValue < 1.0) {
