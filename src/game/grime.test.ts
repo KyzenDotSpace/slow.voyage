@@ -172,6 +172,7 @@ describe('grime', () => {
     expect(shader.uniforms.grimeScreenHalf).toBe(grime.screenHalf)
     expect(shader.uniforms.grimeLayers).toBe(grime.layers)
     expect(shader.uniforms.grimeRain).toBe(grime.rain)
+    expect(shader.uniforms.grimeSnow).toBe(grime.snow)
     expect(shader.uniforms.grimeWipe).toBe(grime.wipe)
     expect(shader.uniforms.grimeBlades).toBe(grime.blades)
     for (const part of [
@@ -181,6 +182,8 @@ describe('grime', () => {
       'float grimeBead',
       'grimeFresh',
       'grimeWiper',
+      'grimeFlake',
+      'grimeSlush',
     ])
       expect(shader.fragmentShader).toContain(part)
     expect(shader.fragmentShader).not.toContain('grimeCoats')

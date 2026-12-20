@@ -148,7 +148,7 @@ import { vehicleMetrics } from './vehicles'
 import { Wake, wakeDensity, wakeStrength } from './wake'
 import { Water } from './water'
 import { restyles } from './wheel-styling'
-import { WiperBlades, Wipers } from './wipers'
+import { WiperBlades, Wipers, wiperSpeeds } from './wipers'
 import { Workshop } from './workshop'
 import {
   type AssistanceMode,
@@ -280,6 +280,7 @@ export class RoadEngine {
   beamHaze = 0
   beamHazeDry = 0
   rainfall = 0
+  snowfall = 0
   skids = new SkidMarks()
   discGlow = new DiscGlow()
   calipers = new Calipers()
@@ -1714,7 +1715,9 @@ export class RoadEngine {
     const night = profile.night > 0.5
     this.dark = night
     this.wetRoad = profile.wet
-    this.rainfall = profile.wet ? (profile.downpour > 0.5 ? 1 : wiperLayout.drizzle) : 0
+    const falling = profile.downpour > 0.5 ? 1 : wiperLayout.drizzle
+    this.rainfall = profile.wet ? falling : 0
+    this.snowfall = profile.snow ? falling : 0
     this.workshop.grime.light.value = clamp(profile.ambient / dropLight.full, 0, 1)
     this.wake?.setLight(
       clamp(
@@ -2607,10 +2610,14 @@ export class RoadEngine {
     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel, this.world)
     this.lightRain()
     const grime = this.workshop.grime
-    const falling = this.rainfall * (1 - p.shelter)
-    grime.rain.value = this.workshop.session.active || this.settings.quality === 'low' ? 0 : falling
+    const open = 1 - p.shelter
+    const falling = this.rainfall * open
+    const flurry = this.snowfall * open
+    const filmless = this.workshop.session.active || this.settings.quality === 'low'
+    grime.rain.value = filmless ? 0 : falling
+    grime.snow.value = filmless ? 0 : flurry
     const wipers = this.wipers
-    wipers.update(falling, p.speed, this.paused || this.photo ? 0 : dt)
+    wipers.update(falling + flurry * wiperSpeeds.snow, p.speed, this.paused || this.photo ? 0 : dt)
     grime.wipe.value.set(
       wipers.at,
       wipers.rising ? 1 : 0,

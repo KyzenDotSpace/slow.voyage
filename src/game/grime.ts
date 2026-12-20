@@ -168,6 +168,16 @@ export const wiperLayout = {
   settled: 60,
 } as const
 
+export const snowScreen = {
+  cover: 0.5,
+  fine: 64,
+  coarse: 34,
+  flake: 0.7,
+  smear: 0.3,
+  lines: 140,
+  streaks: 0.55,
+} as const
+
 export class GrimeUniforms {
   layers = { value: new THREE.Vector4() }
   tint = { value: new THREE.Color(landscapeProfiles.highlands.grime) }
@@ -188,6 +198,7 @@ export class GrimeUniforms {
   }
   wet = { value: 0 }
   rain = { value: 0 }
+  snow = { value: 0 }
   light = { value: 1 }
   wipe = { value: new THREE.Vector4(0, 1, wiperLayout.settled, 1) }
   blades = { value: 0 }
@@ -212,6 +223,7 @@ export class GrimeUniforms {
     .keep(this.screenHalf, 'value', 0, grimeBounds.reach)
     .keep(this.wet, 'value', 0, 1)
     .keep(this.rain, 'value', 0, 1)
+    .keep(this.snow, 'value', 0, 1)
     .keep(this.light, 'value', 0, 1)
     .keep(this.wipe, 'value', 0, wiperLayout.settled)
     .keep(this.blades, 'value', 0, 1)
@@ -288,6 +300,7 @@ const glassCommon = `${grimeShared}
 uniform vec4 grimeScreen;
 uniform float grimeScreenHalf;
 uniform float grimeRain;
+uniform float grimeSnow;
 uniform float grimeLight;
 uniform vec4 grimeWipe;
 uniform float grimeBlades;
@@ -446,6 +459,7 @@ float grimeRearward = smoothstep(0.2, 0.7, grimeFacing.z);
 float grimePane = min(${f(grimeSeat.pane)}, grimeSoil * 1.4 * (0.6 + 0.5 * grimeBlotch) * (0.75 + 0.5 * grimeRearward));
 float grimeFresh = 1.0;
 float grimeWiper = 0.0;
+float grimeSmear = 0.0;
 if (grimeScreenHalf > 0.05) {
   vec2 grimeLean = grimeScreen.zw - grimeScreen.xy;
   float grimeTall = max(0.05, length(grimeLean));
@@ -461,7 +475,7 @@ if (grimeScreenHalf > 0.05) {
     float grimeSwing = atan(grimeArm.y, grimeArm.x);
     float grimeSector = smoothstep(0.08, 0.2, grimeOut / grimeBlade) * (1.0 - smoothstep(0.82, 1.08, grimeOut / grimeBlade)) * smoothstep(0.02, 0.3, grimeSwing) * (1.0 - smoothstep(1.6, 2.0, grimeSwing));
     grimeSwept = max(grimeSwept, grimeSector);
-    if (grimeRain > 0.01 && grimeSector > 0.5) {
+    if (grimeRain + grimeSnow > 0.01 && grimeSector > 0.5) {
       float grimeTrack = clamp((grimeSwing - ${f(wiperLayout.rest)}) / ${f(wiperLayout.reach - wiperLayout.rest)}, 0.0, 1.0);
       float grimePlace = acos(1.0 - 2.0 * grimeTrack) / 3.1415927;
       bool grimePassed = grimeRising ? grimePlace <= grimeWipe.x : grimePlace >= grimeWipe.x;
@@ -472,18 +486,21 @@ if (grimeScreenHalf > 0.05) {
       float grimeEdge = abs(grimeSwing - grimeAt) * grimeOut;
       float grimeOnBlade = step(0.1, grimeOut / grimeBlade) * (1.0 - step(1.0, grimeOut / grimeBlade));
       grimeWiper = max(grimeWiper, (1.0 - smoothstep(0.006, 0.011, grimeEdge)) * grimeOnBlade);
+      float grimeRidge = step(${f(snowScreen.streaks)}, grimeHash(vec3(floor(grimeOut * ${f(snowScreen.lines)}), float(arm), 5.3)));
+      grimeSmear = max(grimeSmear, grimeRidge * grimeOnBlade);
     }
   }
   float grimeAhead = smoothstep(0.15, 0.5, -grimeFacing.z) * (1.0 - step(0.0, vGrimePosition.z - grimeScreen.w - 0.3));
   grimePane *= 1.0 - 0.85 * grimeSwept * grimeAhead;
   grimeFresh = mix(1.0, grimeFresh, grimeAhead);
   grimeWiper *= grimeAhead * (1.0 - grimeBlades);
+  grimeSmear *= grimeAhead;
 }
 if (grimeBroken(vec4(grimePane))) grimePane = 0.0;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(grimeTint, vec3(0.9), 0.5) * (0.95 + 0.15 * grimeBlotch), grimePane);
 diffuseColor.a = mix(diffuseColor.a, 1.0, grimePane * 0.85);
+vec2 grimeFace = abs(grimeFacing.x) > 0.6 ? vGrimePosition.zy : vGrimePosition.xy;
 if (grimeRain > 0.01) {
-  vec2 grimeFace = abs(grimeFacing.x) > 0.6 ? vGrimePosition.zy : vGrimePosition.xy;
   float grimeFill = grimeRain * grimeFresh * ${f(wiperLayout.cover)};
   float grimeGlint = 0.0;
   float grimeSmall = grimeBead(grimeFace, ${f(wiperLayout.fine)}, 3.7, grimeFill, grimeGlint);
@@ -495,6 +512,18 @@ if (grimeRain > 0.01) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.62) * (0.7 + 0.3 * grimeBlotch), grimeBody * 0.45);
   diffuseColor.rgb += vec3(0.85, 0.9, 0.95) * grimeShine * 0.6;
   diffuseColor.a = max(diffuseColor.a, grimeBody * 0.32 + grimeShine * 0.4);
+}
+if (grimeSnow > 0.01) {
+  float grimeFlakeFill = grimeSnow * grimeFresh * ${f(snowScreen.cover)};
+  float grimeFlakeShine = 0.0;
+  float grimeFlakeLarge = grimeBead(grimeFace + 0.61, ${f(snowScreen.coarse)}, 17.9, grimeFlakeFill, grimeFlakeShine);
+  float grimeFlakeSmall = grimeBead(grimeFace + 0.13, ${f(snowScreen.fine)}, 23.1, grimeFlakeFill * 0.8, grimeFlakeShine);
+  float grimeLit = mix(${f(dropLight.night)}, 1.0, grimeLight);
+  float grimeFlake = max(grimeFlakeLarge, grimeFlakeSmall) * grimeLit;
+  float grimeSlush = grimeSnow * grimeSmear * (1.0 - grimeFresh) * ${f(snowScreen.smear)} * grimeLit;
+  float grimeWhite = max(grimeFlake * ${f(snowScreen.flake)}, grimeSlush);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95) * (0.85 + 0.15 * grimeBlotch), grimeWhite);
+  diffuseColor.a = max(diffuseColor.a, grimeWhite);
 }
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.037, 0.04), grimeWiper);
 diffuseColor.a = max(diffuseColor.a, grimeWiper);
@@ -623,6 +652,7 @@ export function applyGlassFilm(material: THREE.MeshStandardMaterial, uniforms: G
     shader.uniforms.grimeScreen = uniforms.screen
     shader.uniforms.grimeScreenHalf = uniforms.screenHalf
     shader.uniforms.grimeRain = uniforms.rain
+    shader.uniforms.grimeSnow = uniforms.snow
     shader.uniforms.grimeLight = uniforms.light
     shader.uniforms.grimeWipe = uniforms.wipe
     shader.uniforms.grimeBlades = uniforms.blades

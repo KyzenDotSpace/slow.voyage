@@ -8,6 +8,7 @@ export const wiperSpeeds = {
   dry: 0.02,
   intermittent: 0.3,
   fast: 0.65,
+  snow: 0.42,
   pause: { longest: 6, shortest: 1.6 },
   stroke: { intermittent: 0.65, slow: 0.8, fast: 0.5 },
 } as const

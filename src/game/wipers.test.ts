@@ -98,3 +98,26 @@ describe('wiper blades', () => {
     blades.dispose()
   })
 })
+
+describe('wipers in snow', () => {
+  const light = wiperLayout.drizzle * wiperSpeeds.snow
+  const heavy = wiperSpeeds.snow
+
+  it('sweep on intermittent in light snow and at normal speed in heavy snow', () => {
+    for (const [fall, mode] of [
+      [light, 'intermittent'],
+      [heavy, 'slow'],
+    ] as const) {
+      const wipers = new Wipers()
+      run(wipers, fall, 25, 8)
+      expect(wipers.mode).toBe(mode)
+      expect(wipers.strokes).toBeGreaterThan(0)
+    }
+  })
+
+  it('never reach fast for snow, which settles rather than streams', () => {
+    const wipers = new Wipers()
+    run(wipers, heavy, 40, 8)
+    expect(wipers.mode).not.toBe('fast')
+  })
+})
