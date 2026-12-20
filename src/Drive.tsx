@@ -10,6 +10,7 @@ import {
   CarTaxiFront,
   ChevronRight,
   CircleHelp,
+  Clapperboard,
   Expand,
   Motorbike,
   Mountain,
@@ -88,6 +89,7 @@ export function Drive() {
     pause,
     toggleAuto,
     cycleCamera,
+    toggleDirector,
     cycleVehicle,
     togglePhoto,
     toggleMute,
@@ -153,11 +155,14 @@ export function Drive() {
     }
     const key = (event: KeyboardEvent) => watcher.key(event.code)
     const leave = () => watcher.leave()
+    const exit = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse') watcher.leave()
+    }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerdown', move)
     window.addEventListener('keydown', key)
     window.addEventListener('blur', leave)
-    page.addEventListener('mouseleave', leave)
+    page.addEventListener('pointerleave', exit)
     return () => {
       watcher.dispose()
       idlePointer.current = null
@@ -165,7 +170,7 @@ export function Drive() {
       window.removeEventListener('pointerdown', move)
       window.removeEventListener('keydown', key)
       window.removeEventListener('blur', leave)
-      page.removeEventListener('mouseleave', leave)
+      page.removeEventListener('pointerleave', exit)
       delete node.dataset.idle
       delete page.dataset.cursor
     }
@@ -191,6 +196,9 @@ export function Drive() {
       data-weather={settings.weather}
       data-vehicle={settings.vehicle}
       data-camera={settings.camera}
+      data-directing={
+        started && state.assistance === 'full' && settings.cinematicAutodrive && !state.photo
+      }
       data-garage={state.garage.phase}
       data-grime={state.grime.toFixed(3)}
     >
@@ -215,6 +223,13 @@ export function Drive() {
               </IconButton>
               <IconButton label={`Change camera (${settings.camera})`} onClick={cycleCamera}>
                 <Camera />
+              </IconButton>
+              <IconButton
+                label={`Cinematic autodrive ${settings.cinematicAutodrive ? 'on' : 'off'} (J)`}
+                active={settings.cinematicAutodrive}
+                onClick={toggleDirector}
+              >
+                <Clapperboard />
               </IconButton>
               <IconButton label="Photo mode" onClick={togglePhoto}>
                 <Aperture />

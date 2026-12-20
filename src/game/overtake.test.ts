@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bodyFootprint } from './car-bodies'
+import { Director } from './director'
 import { Corridor, overtaking } from './overtake'
 import { CarPhysics } from './physics'
 import { Pilot } from './pilot'
@@ -451,3 +452,28 @@ test('sight reaches far on a flat straight and stops at a crest and inside a ben
   corridor.build(bend, 800, 7)
   expect(corridor.sight(2, 860, 1.15, -2, 2000, 7.3)).toBeLessThan(220)
 })
+
+test('the cinematic autodrive camera cuts to live overtakes as they happen', async () => {
+  const run = await prepare(
+    {
+      landscape: 'jungle',
+      seed: 17,
+      rightHandDrive: true,
+      vehicle: 'hatchback',
+      roadMode: 'winding',
+      traffic: 'normal',
+    },
+    300,
+    20,
+  )
+  const director = new Director(5)
+  const set = { trunks: () => [], fences: () => {}, traffic: () => run.car.traffic() }
+  let overtakes = 0
+  for (let step = 0; step < 200 / dt; step++) {
+    advance(run, dt)
+    director.frame(run.car, run.world, set, run.pilot.overtake.phase, run.footprint, 16 / 9, dt)
+    if (director.cut && director.shot?.moment === 'overtake') overtakes++
+  }
+  expect(run.pilot.overtake.passed).toBeGreaterThanOrEqual(3)
+  expect(overtakes).toBeGreaterThanOrEqual(2)
+}, 300000)

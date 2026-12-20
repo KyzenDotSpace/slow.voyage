@@ -71,7 +71,8 @@ export const vehicles = [
   'bus',
 ] as const
 export type Vehicle = (typeof vehicles)[number]
-export type CameraMode = 'chase' | 'bonnet' | 'door' | 'cockpit' | 'cinematic'
+export type ViewMode = 'chase' | 'bonnet' | 'door' | 'cockpit' | 'cinematic'
+export type CameraMode = ViewMode | 'director'
 export type AssistanceMode = 'off' | 'full' | 'steer' | 'speed'
 export type SteeringSource = 'digital' | 'analog' | 'mouse' | 'automatic'
 export interface Settings {
@@ -96,7 +97,7 @@ export interface Settings {
   engine: EngineId
   engineView: 'car' | 'engine'
   engineCar: string
-  camera: CameraMode
+  camera: ViewMode
   motion: CameraMotion
   transmission: Transmission
   steeringAssist: SteeringAssist
@@ -112,6 +113,7 @@ export interface Settings {
   autodriveMode: Exclude<AssistanceMode, 'off'>
   cruiseSpeed: number
   laneCruise: boolean
+  cinematicAutodrive: boolean
   onePedal: boolean
   antilock: boolean
   brakeDistribution: boolean
@@ -163,6 +165,7 @@ export const defaults: Settings = {
   autodriveMode: 'full',
   cruiseSpeed: 22,
   laneCruise: false,
+  cinematicAutodrive: false,
   onePedal: false,
   antilock: true,
   brakeDistribution: true,

@@ -108,6 +108,7 @@ export function decodeSettings(stored: unknown): Settings {
     for (const key of [
       'onePedal',
       'laneCruise',
+      'cinematicAutodrive',
       'antilock',
       'brakeDistribution',
       'tractionControl',

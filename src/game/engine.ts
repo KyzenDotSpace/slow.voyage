@@ -53,6 +53,7 @@ import { hideDamage, showDamage } from './damage-cards'
 import { crackLook, type GlintSource } from './damage-view'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
+import { type CollisionSet, Director, sceneryField } from './director'
 import { DiscGlow } from './disc-glow'
 import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
@@ -156,6 +157,7 @@ import { Workshop } from './workshop'
 import {
   type AssistanceMode,
   angleDifference,
+  type CameraMode,
   clamp,
   damp,
   defaults,
@@ -417,6 +419,8 @@ export class RoadEngine {
   sunToward = new THREE.Vector3()
   lastTelemetry = 0
   view = new DrivingCamera(this.camera)
+  readonly director = new Director()
+  private directed: { world: World; set: CollisionSet } | null = null
   hood = new HoodGauge()
   disposed = false
   crossfade: SceneCrossfade
@@ -444,7 +448,8 @@ export class RoadEngine {
       | 'photo'
       | 'garage'
       | 'garageLeave'
-      | 'garageSkip',
+      | 'garageSkip'
+      | 'director',
   ) => void
   resize = () => {
     this.redraw = true
@@ -522,6 +527,7 @@ export class RoadEngine {
     if (['Minus', 'NumpadSubtract'].includes(event.code)) this.onAction?.('cruiseDown')
     if (event.code === 'KeyP' || event.code === 'Escape') this.onAction?.('pause')
     if (event.code === 'KeyC') this.onAction?.('camera')
+    if (event.code === 'KeyJ') this.onAction?.('director')
     if (event.code === 'KeyH') this.onAction?.('help')
     if (event.code === 'KeyR') this.reset()
     if (event.code === 'KeyT' && this.started) this.onAction?.('photo')
@@ -655,12 +661,27 @@ export class RoadEngine {
   contextMenu = (event: Event) => {
     if (this.started && !this.controlsBlocked) event.preventDefault()
   }
-  viewMode() {
-    return this.photo || this.crash.spill.active
-      ? 'chase'
-      : this.started
-        ? this.settings.camera
-        : 'cinematic'
+  viewMode(): CameraMode {
+    if (this.photo || this.crash.spill.active) return 'chase'
+    if (!this.started) return 'cinematic'
+    return this.directing() ? 'director' : this.settings.camera
+  }
+  directorSet() {
+    if (this.directed?.world !== this.world) {
+      this.directed = {
+        world: this.world,
+        set: {
+          trunks: (s, x) => this.physics.trunks(s, x),
+          fences: (s, out, reach) => this.physics.fences(s, out, reach),
+          traffic: () => this.physics.traffic(),
+          scenery: sceneryField(this.world),
+        },
+      }
+    }
+    return this.directed.set
+  }
+  directing() {
+    return this.started && this.assistance === 'full' && this.settings.cinematicAutodrive
   }
   cameraWheel = (event: WheelEvent) => {
     if (!this.started || this.controlsBlocked || this.paused) return
@@ -2469,7 +2490,7 @@ export class RoadEngine {
       this.coveredHaze(),
       p.y,
       this.canvas.height,
-      !insideBeams.includes(this.settings.camera) || this.photo,
+      !insideBeams.includes(this.viewMode()) || this.photo,
       this.signals.blinkers,
     )
     this.lamps.damage(wrecked.heads, wrecked.tails)
@@ -2540,6 +2561,19 @@ export class RoadEngine {
     }
     this.view.mount = this.car.group
     if (cameraMode === 'bonnet') this.view.hood = this.hood.measure(this.car, this.settings.vehicle)
+    if (cameraMode === 'director')
+      this.director.frame(
+        p,
+        this.world,
+        this.directorSet(),
+        this.pilot.overtake.phase,
+        bodyFootprint(this.settings),
+        this.camera.aspect,
+        this.paused ? 0 : dt,
+        this.dark,
+      )
+    else this.director.reset()
+    this.view.director = this.director
     this.view.update(p, this.world, cameraMode, dt)
     if (garaged) {
       const along = originAlong()
@@ -2670,6 +2704,7 @@ export class RoadEngine {
       this.paused || this.photo || !this.started,
       dt,
       this.dayClock,
+      this.viewMode(),
     )
     this.audio.traffic(
       this.paused || this.photo || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
@@ -2848,9 +2883,9 @@ export class RoadEngine {
       pipeline.lensRain =
         this.wetRoad && this.view.motion && !this.workshop.session.active
           ? (1 - this.shelter.camera) *
-            (this.settings.camera === 'cockpit'
+            (this.viewMode() === 'cockpit'
               ? 1
-              : this.settings.camera === 'bonnet' || this.settings.camera === 'door'
+              : this.viewMode() === 'bonnet' || this.viewMode() === 'door'
                 ? 0.7
                 : 0.35)
           : 0

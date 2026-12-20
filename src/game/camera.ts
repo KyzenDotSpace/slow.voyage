@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { bodyFootprint } from './car-bodies'
 import { insideBore } from './crossings'
+import type { Director } from './director'
 import { bodySlip } from './drift'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
 import type { ControllerLook } from './gamepad'
@@ -123,6 +124,7 @@ export class DrivingCamera {
   readonly shake = new RoadShake()
   mount: THREE.Object3D | null = null
   hood: { x: number; y: number; z: number } | null = null
+  director: Director | null = null
   private lean = 0
   private dive = 0
   private push = 0
@@ -246,6 +248,10 @@ export class DrivingCamera {
       this.cancelDrag()
       this.snap()
       this.mode = mode
+    }
+    if (mode === 'director' && this.director) {
+      this.directed(subject, world, this.director, dt)
+      return
     }
     if (seated(mode) && !this.drag && !this.controllerLooking) {
       this.yaw = damp(this.yaw, 0, 6, dt)
@@ -454,6 +460,29 @@ export class DrivingCamera {
           (0.26 + 0.74 * this.motion))
     camera.fov = damp(camera.fov, fov, 4, dt)
     camera.updateProjectionMatrix()
+    this.ready = true
+  }
+
+  private directed(subject: CameraSubject, world: World, director: Director, dt: number) {
+    const { camera } = this
+    camera.position.copy(director.position)
+    camera.position.y = Math.max(
+      camera.position.y,
+      world.surface(camera.position.x, -camera.position.z).height + 0.35,
+    )
+    const bore = insideBore(world, camera.position.x, camera.position.y, -camera.position.z)
+    if (bore?.moved) camera.position.set(bore.x, bore.y, -bore.s)
+    camera.lookAt(director.target)
+    if (this.motion && this.impact > 0.005) {
+      camera.rotateX(Math.sin(this.clock * 41 + 1.3) * this.impact * impactShake.pitch)
+      camera.rotateZ(Math.sin(this.clock * 53) * this.impact * impactShake.roll)
+    }
+    camera.fov = director.cut || !this.ready ? director.fov : damp(camera.fov, director.fov, 6, dt)
+    camera.updateProjectionMatrix()
+    this.heading = subject.yaw
+    this.lastYaw = subject.yaw
+    this.lastSpeed = subject.speed
+    this.anchor.set(subject.x, subject.y, -subject.s)
     this.ready = true
   }
 }

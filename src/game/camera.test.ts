@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { cameraSlope, cameraSwing, chaseFraming, DrivingCamera, judder } from './camera'
+import { bodyFootprint } from './car-bodies'
+import { Director } from './director'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
 import { hillGrade, swellGrade } from './field'
 import { renderedGround } from './ground-fixture'
@@ -508,3 +510,21 @@ test.each(['chase', 'cockpit', 'bonnet'] as const)(
     expect(camera.position.distanceTo(before)).toBeLessThan(0.01)
   },
 )
+
+test('the cinematic autodrive camera takes the shot it is given, cuts without easing and stays above ground', () => {
+  const { view, subject, world, camera } = fixture()
+  const director = new Director(2)
+  view.director = director
+  const set = { trunks: () => [], fences: () => {}, traffic: () => [] }
+  director.frame(subject, world, set, 'cruise', bodyFootprint(world.settings), 16 / 9, 0)
+  view.update(subject, world, 'director', 1 / 60)
+  expect(camera.position.distanceTo(director.position)).toBeLessThan(0.01)
+  expect(camera.fov).toBeCloseTo(director.fov, 6)
+  director.position.y = world.surface(director.position.x, -director.position.z).height - 2
+  view.update(subject, world, 'director', 1 / 60)
+  expect(camera.position.y).toBeGreaterThan(
+    world.surface(camera.position.x, -camera.position.z).height,
+  )
+  view.update(subject, world, 'chase', 1 / 60)
+  expect(camera.position.distanceTo(director.position)).toBeGreaterThan(1)
+})

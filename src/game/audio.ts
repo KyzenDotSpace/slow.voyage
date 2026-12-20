@@ -41,7 +41,7 @@ import {
   surveySurroundings,
 } from './soundscape'
 import { type TrafficVoice, TrafficVoices } from './traffic-sound'
-import { clamp, type Settings, type Vehicle } from './world'
+import { type CameraMode, clamp, type Settings, type Vehicle } from './world'
 
 export const masterBus = {
   glue: { threshold: -16, knee: 12, ratio: 3, attack: 0.008, release: 0.25 },
@@ -533,6 +533,7 @@ export class DriveAudio {
     paused: boolean,
     dt: number,
     clock = 0,
+    camera: CameraMode = settings.camera,
   ) {
     const { rig } = this
     if (!rig) return
@@ -607,7 +608,7 @@ export class DriveAudio {
     }
 
     const speed = Math.abs(car.speed)
-    const heard = listening(settings.camera, vehicle)
+    const heard = listening(camera, vehicle)
     const box = car.gearbox
     const running = box.stalled && box.cranking === 0 ? 0 : 1
     rig.exhaust.gain.setTargetAtTime(heard.exhaust * mixLevels.engine * running, t, 0.2)

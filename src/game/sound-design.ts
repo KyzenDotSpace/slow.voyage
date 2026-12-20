@@ -112,6 +112,7 @@ export const cameraMix = {
 } as const
 
 export function listening(camera: CameraMode, vehicle: Vehicle) {
+  if (camera === 'director') return cameraMix.cinematic
   if (camera !== 'cockpit') return cameraMix[camera]
   return vehicle === 'motorcycle' ? cameraMix.saddle : cameraMix.cockpit
 }

@@ -24,6 +24,7 @@ export function Help({ onClose }: { onClose: () => void }) {
             ['S + W at a stop', 'Launch control in Sport or Track: release the brake to go'],
             ['+ / -', 'Adjust cruise speed'],
             ['C', 'Change camera'],
+            ['J', 'Cinematic camera during autodrive'],
             ['X', 'Look behind'],
             ['T', 'Photo mode'],
             ['B', 'Horn'],

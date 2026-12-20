@@ -423,6 +423,18 @@ export function SettingsPanel({
                 Stay in the {settings.rightHandDrive ? 'left' : 'right'} lane and limit Autodrive to
                 your cruise speed.
               </p>
+              <label className="check-option">
+                <input
+                  type="checkbox"
+                  checked={settings.cinematicAutodrive}
+                  onChange={(event) => update('cinematicAutodrive', event.target.checked)}
+                />
+                Cinematic camera
+              </label>
+              <p>
+                While Autodrive steers, the camera cuts between roadside, tracking, aerial, bumper
+                and orbit shots, and the dashboard hides until you move the mouse or tap.
+              </p>
             </section>
             <section className="setting-section">
               <h3>Cruise direction</h3>
