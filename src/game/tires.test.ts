@@ -74,7 +74,7 @@ test.each(vehicles)(
     body.speed = 20
     const metrics = vehicleMetrics[vehicle]
     const grip = settings.grip * metrics.roadGrip
-    const ceiling = antilock.reach * antilock.peak
+    const ceiling = antilock.reach * metrics.brakeReach * antilock.peak
     const impulse = body.suspension.wheels.reduce(
       (sum, wheel) =>
         sum + grip * wheel.load * step * ceiling * (wheel.front ? 1 : antilock.rearShare),
@@ -154,8 +154,11 @@ test.each(vehicles)(
     solveTires(step, body, body.suspension.wheels, settings, 0, 100, false)
     for (const [index, wheel] of body.suspension.wheels.entries()) {
       const budget = budgets[index] ?? 0
-      const reserve = Math.sqrt(1 - (wheel.longitudinalImpulse / (budget * antilock.reach)) ** 2)
-      expect(Math.abs(wheel.longitudinalImpulse)).toBeGreaterThan(budget * 0.85)
+      const reach = antilock.reach * vehicleMetrics[vehicle].brakeReach
+      const reserve = Math.sqrt(1 - (wheel.longitudinalImpulse / (budget * reach)) ** 2)
+      expect(Math.abs(wheel.longitudinalImpulse)).toBeGreaterThan(
+        budget * 0.85 * vehicleMetrics[vehicle].brakeReach,
+      )
       expect(reserve).toBeGreaterThan(wheel.front ? 0.4 : 0.7)
     }
   },
