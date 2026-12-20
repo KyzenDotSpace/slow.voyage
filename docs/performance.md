@@ -193,17 +193,24 @@ the download is bound by bandwidth, and the order of requests no longer leaves t
 
 ## Slow links
 
-A visitor on a slow link gets half-size road, ground, rock and tree pictures for the whole session:
+A visitor on a slow link gets lighter road, ground, rock and tree pictures for the whole session:
 Save-Data, a `slow-2g`, `2g` or `3g` effective connection, or a device that starts on the low tier.
 The choice is made once when the drive starts and never swaps textures mid-drive; everyone else
 keeps the full textures. The build makes the light copies with sharp (`?light` imports through
-`scripts/light-textures.ts`, half size, WebP quality 80), the game maps each full picture to its
+`scripts/light-textures.ts`, WebP quality 80: half size for the road, which fills the view up
+close, and quarter size for ground detail, rock and trees), the game maps each full picture to its
 light copy (`src/game/slow-link.ts`), and the page head preloads the light list on the same rule.
 Light copies are cached on first use, never in the offline world fill, and on a slow link the
 offline world fill and the garage prefetch wait instead of competing with the drive.
 
-On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.4 MB and
-Start opens at 16.0 s instead of 23.0 s. Fast 4G downloads no light copies.
+On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.2 MB and
+Start opens at 15.3 s instead of 23.0 s locally. Fast 4G downloads no light copies.
+
+Production takes about 3 s longer than a local run for the same bytes: under the emulated 563 ms
+latency the DNS, TCP and TLS set-up of a fresh HTTPS visit puts the first byte of the page at
+about 3.1 s, against 0.6 s from a local server. Count bytes before ready with `transferSize` of
+the entries that finished before `.intro.is-ready`; totals taken later include traffic models and
+everything fetched after Start.
 
 ## JavaScript
 
