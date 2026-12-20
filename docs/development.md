@@ -14,9 +14,8 @@ so a conflicting process causes an explicit failure.
 
 ```sh
 bun run validate
-bun run build
-bun run test:offline
 bun run test:browser
+bun run build
 bun run preview
 ```
 
@@ -292,16 +291,29 @@ cache upgrades, and isolation from unrelated requests and storage.
 
 ## Quality gates
 
-`bun install` installs the Lefthook pre-commit hook. Every commit runs formatting
-and lint checks, strict YAML 1.2 validation, YAML formatting, route generation,
-application and worker type checks, and dynamics and preference tests. YAML must
-contain one document with unique keys, without anchors or aliases.
-The hook uses the project runner through Bun and rejects commits when that runner
-is unavailable.
+`bun install` installs the Lefthook pre-commit hook. Every commit runs
+`bun run validate`: formatting and lint checks, strict YAML 1.2 validation, YAML
+formatting, route generation, application and worker type checks, every unit test
+under `src/` and `scripts/`, and a production build checked by the offline worker
+tests in `tests/offline.test.ts`. YAML must contain one document with unique keys,
+without anchors or aliases. The hook uses the project runner through Bun and
+rejects commits when that runner is unavailable.
 
-Run `bun install --frozen-lockfile`, `bun run validate`, `bun run build`,
-`bun run test:offline`, and `bun run test:browser` locally before a release
-checkpoint. Use `bun run format` to apply formatting.
+When a commit stages anything under `src/`, `public/`, `worker/` or
+`tests/browser/`, or the build configuration (`package.json`, `bun.lock`,
+`vite.config.ts`, the TypeScript configs or the build scripts), the hook then runs
+`bun run test:browser`. It builds with the dev-only `window.voyage` handle and runs
+`tests/browser/` in headless Chromium, two tests at a time: keyboard driving and
+autodrive, every landscape, season, light and weather without page or shader
+errors, a roadside garage visit, a standard controller, a reload with the origin
+shut down, and the terrain image start gate and its recoverable error. Docs-only
+and `.review/`-only commits skip it. The step takes the shared browser lock named
+by `BROWSER_LOCK`, or `browser.lock` in the repository's common git directory,
+gives up with a message after waiting 10 minutes for it, and stops the run after
+270 seconds. `scripts/suites.test.ts` fails when a test file exists that the hook
+never runs.
+
+Use `bun run format` to apply formatting.
 
 ## Launch media
 

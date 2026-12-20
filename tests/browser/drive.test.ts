@@ -1,0 +1,236 @@
+import { expect, test } from 'bun:test'
+import { chromium, type Page } from 'playwright-core'
+import { browserExecutable } from '../../scripts/browser'
+import { landscapeIds } from '../../src/game/landscapes'
+import { productionFixture } from './fixture'
+
+async function session(
+  options: { controller?: boolean; prepare?: (page: Page) => Promise<void> } = {},
+) {
+  const fixture = productionFixture(options.controller)
+  const browser = await chromium.launch({ executablePath: browserExecutable(), headless: true })
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  await options.prepare?.(page)
+  return {
+    page,
+    errors,
+    fixture,
+    async close() {
+      await browser.close()
+      fixture.stop()
+    },
+  }
+}
+
+async function ready(page: Page) {
+  await page.waitForSelector('.intro.is-ready', { timeout: 60000 })
+}
+
+async function start(page: Page, button = '.intro .primary-button') {
+  await ready(page)
+  await page.locator(button).click()
+  await page.waitForSelector('main.is-driving', { timeout: 30000 })
+}
+
+function until(page: Page, check: string, timeout = 30000) {
+  return page.waitForFunction(`(() => { const voyage = window.voyage; return ${check} })()`, null, {
+    timeout,
+  })
+}
+
+async function rendersOn(page: Page) {
+  const frame = await page.evaluate(() => Reflect.get(window, 'voyage').renderer.info.render.frame)
+  await until(page, `voyage.renderer.info.render.frame > ${frame + 3}`)
+}
+
+async function openSettings(page: Page) {
+  const button = page.getByRole('button', { name: 'Open settings', exact: true })
+  const box = await button.boundingBox()
+  if (!box) throw new Error('The settings button has no layout')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await button.click()
+  await page.getByRole('tabpanel').waitFor()
+}
+
+async function settle(page: Page) {
+  await until(page, '!voyage.terrain.rebuilding && voyage.incoming === null', 45000)
+  await rendersOn(page)
+}
+
+test('drives from the keyboard and hands the wheel to autodrive and back', async () => {
+  const { page, errors, fixture, close } = await session()
+  try {
+    await page.goto(fixture.url)
+    await start(page)
+    await page.keyboard.down('ArrowUp')
+    await until(page, 'voyage.physics.speed > 5', 20000)
+    await page.keyboard.up('ArrowUp')
+    await page.keyboard.press('f')
+    await until(page, "voyage.assistance === 'full'")
+    await page.keyboard.press('f')
+    await until(page, "voyage.assistance !== 'full'")
+    expect(errors).toEqual([])
+  } finally {
+    await close()
+  }
+}, 60000)
+
+test('every landscape, season, light and weather builds and renders without page or shader errors', async () => {
+  const { page, errors, fixture, close } = await session()
+  try {
+    await page.goto(fixture.url)
+    await start(page, '.intro .text-button')
+    await openSettings(page)
+    const shown = new Set<string>()
+    const landscapes = page.locator('.landscape-option')
+    for (let index = 0; index < (await landscapes.count()); index++) {
+      await landscapes.nth(index).click()
+      await until(
+        page,
+        `voyage.settings.landscape === document.querySelector('main').dataset.landscape`,
+      )
+      await settle(page)
+      shown.add(await page.evaluate(() => Reflect.get(window, 'voyage').settings.landscape))
+    }
+    expect([...shown].sort()).toEqual([...landscapeIds].sort())
+    for (const heading of ['A change of season', 'Chase the light', 'Weather']) {
+      const options = page.locator('.setting-section', { hasText: heading }).getByRole('button')
+      for (let index = 0; index < (await options.count()); index++) {
+        await options.nth(index).click()
+        await settle(page)
+      }
+    }
+    expect(errors).toEqual([])
+  } finally {
+    await close()
+  }
+}, 200000)
+
+test('stops at a roadside garage, opens it and drives on', async () => {
+  const { page, errors, fixture, close } = await session()
+  try {
+    await page.goto(fixture.url)
+    await start(page)
+    const reached = await page.evaluate(async () => {
+      const voyage = Reflect.get(window, 'voyage')
+      const frame = () =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      for (let s = 600; s < 9600; s += 1200) {
+        voyage.travelTo(s)
+        for (let wait = 0; wait < 60 && voyage.workshop.sites.built.size === 0; wait++)
+          await frame()
+        const [site] = voyage.workshop.sites.built.values()
+        if (site) {
+          voyage.travelTo(site.garage.s)
+          return true
+        }
+      }
+      return false
+    })
+    expect(reached).toBe(true)
+    await page.locator('.garage-prompt').click({ timeout: 30000 })
+    await page.locator('[aria-label="Roadside garage"]').waitFor({ timeout: 30000 })
+    await page.locator('[aria-label="Roadside garage"] .primary-button').click({ timeout: 30000 })
+    await page.waitForSelector('main[data-garage="idle"]', { timeout: 45000 })
+    await page.keyboard.down('ArrowUp')
+    await until(page, 'voyage.physics.speed > 3', 20000)
+    await page.keyboard.up('ArrowUp')
+    expect(errors).toEqual([])
+  } finally {
+    await close()
+  }
+}, 90000)
+
+test('drives with a standard controller and no keyboard input', async () => {
+  const { page, errors, fixture, close } = await session({ controller: true })
+  try {
+    await page.goto(fixture.url)
+    await start(page)
+    await page.keyboard.press('Digit1')
+    await until(page, 'voyage.physics.speed > 3', 20000)
+    expect(errors).toEqual([])
+  } finally {
+    await close()
+  }
+}, 60000)
+
+test('reloads and drives from the offline cache after the origin shuts down', async () => {
+  const { page, errors, fixture, close } = await session()
+  try {
+    await page.goto(fixture.url)
+    await ready(page)
+    const filled = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready
+      const worker = registration.active
+      if (!worker) return false
+      const channel = new MessageChannel()
+      const answer = new Promise((resolve) => {
+        channel.port1.onmessage = (event) => resolve(event.data)
+      })
+      worker.postMessage({ fill: true }, [channel.port2])
+      return answer
+    })
+    expect(filled).toBe(true)
+    await page.goto(`${fixture.url}__disconnect`)
+    await page.waitForURL(fixture.url, { timeout: 30000 })
+    expect(fixture.originStopped).toBe(true)
+    await start(page)
+    await page.keyboard.down('ArrowUp')
+    await until(page, 'voyage.physics.speed > 3', 20000)
+    await page.keyboard.up('ArrowUp')
+    expect(errors.filter((error) => !error.includes('ERR_CONNECTION_REFUSED'))).toEqual([])
+  } finally {
+    await close()
+  }
+}, 90000)
+
+test('terrain images hold the start button until they load', async () => {
+  let release = () => {}
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { page, errors, fixture, close } = await session({
+    prepare: (page) =>
+      page.route(/\/assets\/rock-.*\.webp$/, async (route) => {
+        await pending
+        await route.continue()
+      }),
+  })
+  try {
+    const requested = page.waitForRequest(/\/assets\/rock-normal[^/]*\.webp$/, { timeout: 60000 })
+    await page.goto(fixture.url, { waitUntil: 'domcontentloaded' })
+    await requested
+    await page.locator('.intro .primary-button').waitFor()
+    expect(await page.locator('.intro .primary-button').isDisabled()).toBe(true)
+    release()
+    await start(page)
+    expect(errors).toEqual([])
+  } finally {
+    release()
+    await close()
+  }
+}, 90000)
+
+test('a failed terrain image shows a recoverable error', async () => {
+  const pattern = /\/assets\/rock-normal[^/]*\.webp$/
+  const { page, fixture, close } = await session({
+    prepare: (page) => page.route(pattern, (route) => route.abort()),
+  })
+  try {
+    await page.goto(fixture.url)
+    await page
+      .getByText('The renderer could not prepare the road. Reload to try again.')
+      .waitFor({ timeout: 60000 })
+    expect(await page.locator('.intro .primary-button').isDisabled()).toBe(true)
+    await page.unroute(pattern)
+    await page.reload()
+    await start(page)
+  } finally {
+    await close()
+  }
+}, 90000)

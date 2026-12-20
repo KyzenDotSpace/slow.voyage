@@ -1,6 +1,26 @@
 assert_lefthook_installed: true
 lefthook: bun run --bun lefthook
+glob_matcher: doublestar
 pre-commit:
+  piped: true
   commands:
     validate:
+      priority: 1
       run: bun run validate
+    browser:
+      priority: 2
+      glob:
+        - src/**
+        - public/**
+        - worker/**
+        - tests/browser/**
+        - scripts/browser.ts
+        - scripts/browser-tests.ts
+        - scripts/offline.ts
+        - scripts/preload-scene.ts
+        - scripts/seo.ts
+        - package.json
+        - bun.lock
+        - vite.config.ts
+        - tsconfig*.json
+      run: bun run test:browser
