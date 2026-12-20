@@ -92,7 +92,7 @@ describe('boosted driving', () => {
       const settings = { ...defaults, vehicle }
       const normal = new CarPhysics(new GradeWorld(settings, 0))
       const boosted = new CarPhysics(new GradeWorld(settings, 0))
-      normal.speed = boosted.speed = 15
+      normal.speed = boosted.speed = vehicle === 'bus' ? 4 : 15
       simulate(normal, 6, { ...coast, throttle: 1 }, 1 / 120, settings)
       simulate(boosted, 6, { ...coast, throttle: 1, boost: true }, 1 / 120, settings)
       expect(boosted.speed).toBeGreaterThan(normal.speed + 0.5)

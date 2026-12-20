@@ -393,7 +393,7 @@ const journeys: [Landscape, number, boolean, Vehicle, RoadMode, number][] = [
   ['desert', 3, true, 'supercar', 'winding', 3],
   ['forest', 11, true, 'motorcycle', 'winding', 2],
   ['canyon', 5, false, 'touring', 'calm', 3],
-  ['fjord', 13, false, 'bus', 'calm', 2],
+  ['fjord', 13, false, 'bus', 'calm', 0],
   ['jungle', 17, true, 'hatchback', 'winding', 3],
   ['alpine', 9, true, 'roadster', 'straight', 4],
   ['highlands', 21, true, 'pickup', 'calm', 3],

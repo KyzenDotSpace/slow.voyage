@@ -21,7 +21,7 @@ import {
 import { Crosswind } from './crosswind'
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
 import { Drift, drift as driftLimits, frontAlignment } from './drift'
-import { forwardDriveForce, reverseDriveForce } from './drive'
+import { forwardDriveForce, limiterShare, reverseDriveForce } from './drive'
 import {
   LaunchControl,
   type LaunchPhase,
@@ -429,7 +429,9 @@ export class CarPhysics {
       ? -reverseDriveForce(input.brake, vehicle, settings.power, reverseGovernor)
       : (forwardDriveForce(v, input.throttle, this.boosting, vehicle, settings.power) +
           (this.boosting
-            ? input.throttle * nitroForce(v, vehicle, settings.power, fitted.nitro.surge)
+            ? input.throttle *
+              nitroForce(v, vehicle, settings.power, fitted.nitro.surge) *
+              limiterShare(v, vehicle)
             : 0)) *
           pull *
           this.fault.power -
@@ -439,6 +441,8 @@ export class CarPhysics {
       launch === 'launching'
         ? targetForce
         : this.driveForce + clamp(targetForce - this.driveForce, -jerk, jerk)
+    if (targetForce >= 0 && limiterShare(v, vehicle) < 1)
+      this.driveForce = Math.min(this.driveForce, targetForce)
     const bite = vehicle.brake * brakeShare(fitted.brakes, this.brakeHeat)
     this.brakeForce = brake
       ? Math.min(bite * brake, this.brakeForce + (bite * dt) / brakeResponseSeconds)

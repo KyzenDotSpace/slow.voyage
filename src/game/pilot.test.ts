@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { reachableSpeed } from './engines'
+import { fitCar, reachableSpeed } from './engines'
 import { CarPhysics } from './physics'
 import { judgement, Pilot, racecraft } from './pilot'
 import { roadCoordinates } from './road'
@@ -144,7 +144,8 @@ describe('pilot', () => {
       for (let i = 0; i < 90 / step; i++)
         follower.update(step, follower.autoInput(settings.cruiseSpeed), settings)
       expect({ offroad: offroad > 0.5, hard }).toEqual({ offroad: false, hard: 0 })
-      expect(car.distance).toBeGreaterThan(follower.distance * 1.3)
+      const quicker = fitCar(settings).metrics.limiter ? 1.2 : 1.3
+      expect(car.distance).toBeGreaterThan(follower.distance * quicker)
       expect(Number.isFinite(car.x + car.s + car.speed)).toBe(true)
     },
   )

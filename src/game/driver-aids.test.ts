@@ -61,7 +61,11 @@ function launch(settings: Settings) {
     spinning = 0,
     traction = 0,
     turning = 0
-  while (body.speed < 100 / 3.6 && time < 30) {
+  const target = Math.min(
+    100 / 3.6,
+    0.9 * (fitCar(settings).metrics.limiter ?? Number.POSITIVE_INFINITY),
+  )
+  while (body.speed < target && time < 30) {
     body.update(step, { ...coast, throttle: 1 }, settings)
     if (body.suspension.wheels.some((wheel) => wheel.spinning)) spinning++
     if (body.telemetry().traction) traction++

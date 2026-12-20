@@ -21,6 +21,7 @@ export interface VehicleMetrics {
   suspensionDamping: number
   centerOfMassHeight: number
   maxSpeed: number
+  limiter?: number
   maxSteering: number
   steeringSpeed: number
   steeringAcceleration: number
@@ -138,6 +139,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     suspensionDamping: 0.85,
     centerOfMassHeight: 1.1,
     maxSpeed: 32,
+    limiter: 100 / 3.6,
     maxSteering: 0.65,
     steeringSpeed: 0.45,
     steeringAcceleration: 6,
