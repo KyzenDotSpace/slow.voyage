@@ -74,7 +74,8 @@ function view(world: World, player: TrafficDriver, dt: number, clock = 0) {
     player,
     eye: new THREE.Vector3(player.x, world.road(player.s).y + 2, -player.s + 6),
     wall: player.s - 250,
-    lamps: 0,
+    dim: 0,
+    forced: false,
     haze: 0,
     fog: 0.001,
     height: 720,
@@ -401,7 +402,7 @@ test('an oncoming car at night casts its low beams ahead of it, down its own lan
   const { world, traffic } = await running()
   const s = 900
   const player = driver(world, s, 0)
-  const night = { ...view(world, player, 0), lamps: 1 }
+  const night = { ...view(world, player, 0), dim: 1, forced: true }
   traffic.update(night, true)
   for (const car of [...traffic.cars]) car.s = -1e6
   traffic.update({ ...night, dt: 1 / 30 }, true)
@@ -416,6 +417,24 @@ test('an oncoming car at night casts its low beams ahead of it, down its own lan
   const aim = beam.aim.clone().transformDirection(traffic.group.matrixWorld)
   expect(Math.abs(-place.z - (s + 60))).toBeLessThan(4)
   expect(aim.z).toBeGreaterThan(0.8)
-  traffic.update({ ...night, lamps: 0, dt: 1 / 30 }, true)
+  traffic.update({ ...night, dim: 0, forced: false, dt: 1 / 30 }, true)
+  expect(traffic.beams[0]?.level ?? 0).toBeGreaterThan(0.5)
+  for (let frame = 0; frame < 8; frame++)
+    traffic.update({ ...night, dim: 0, forced: false, dt: 1 / 30 }, true)
   expect(traffic.beams.every((each) => each.level === 0)).toBe(true)
+})
+
+test('as light falls the oncoming drivers switch on one by one, some late and a few only at full dark', async () => {
+  const { traffic } = await running()
+  const thresholds: number[] = []
+  for (let index = 0; index < 24; index++) {
+    const car = traffic.spawn(1200 + index * 40, index % 2 ? 1 : -1, 0, false)
+    if (car) thresholds.push(car.lampAt)
+  }
+  expect(thresholds.length).toBeGreaterThan(12)
+  expect(new Set(thresholds.map((value) => value.toFixed(2))).size).toBeGreaterThan(
+    thresholds.length / 2,
+  )
+  expect(Math.min(...thresholds)).toBeLessThan(0.45)
+  expect(Math.max(...thresholds)).toBeGreaterThan(0.6)
 })

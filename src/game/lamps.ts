@@ -74,13 +74,34 @@ export function beamRim(across: number, upward: number) {
 }
 
 interface LampWeather {
-  night: number
+  dim: number
   wet: boolean
   snow: boolean
 }
 
-export function lampDemand(profile: LampWeather, weather: Weather) {
-  return profile.night > 0.5 || profile.wet || profile.snow || weather === 'fog' ? 1 : 0
+export const lampSwitch = { player: 0.3, early: 0.15, late: 0.75, forgetful: 0.1, warm: 0.2 }
+
+export function lampWeather(profile: LampWeather, weather: Weather) {
+  return profile.wet || profile.snow || weather === 'fog'
+}
+
+export function lampDemand(
+  profile: LampWeather,
+  weather: Weather,
+  threshold: number = lampSwitch.player,
+) {
+  return lampWeather(profile, weather) || profile.dim >= threshold ? 1 : 0
+}
+
+export function lampThreshold(habit: number, memory: number) {
+  if (memory < lampSwitch.forgetful) return 1
+  return lampSwitch.early + (lampSwitch.late - lampSwitch.early) * habit
+}
+
+export function lampWarm(level: number, target: number, dt: number) {
+  if (dt <= 0 || level < 0) return target
+  const step = dt / lampSwitch.warm
+  return level + Math.max(-step, Math.min(step, target - level))
 }
 
 export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
