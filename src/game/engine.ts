@@ -2570,6 +2570,7 @@ export class RoadEngine {
         bodyFootprint(this.settings),
         this.camera.aspect,
         this.paused ? 0 : dt,
+        this.dark,
       )
     else this.director.reset()
     this.view.director = this.director

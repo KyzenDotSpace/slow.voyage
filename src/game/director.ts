@@ -36,7 +36,22 @@ export const directing = {
   canopyReach: 5.5,
   crownBase: 0.35,
   sight: 12,
-  track: { out: 2.3, least: 0.9, lead: 0.6, height: 0.55, railed: 1.85, look: 4, fov: 50, turn: 5 },
+  track: {
+    out: 2.3,
+    far: 3.4,
+    farthest: 12,
+    back: 0.75,
+    least: 0.9,
+    side: 1.39,
+    front: 0.8,
+    rear: 2.3,
+    height: 0.55,
+    railed: 1.85,
+    look: 4,
+    ahead: 8,
+    fov: 50,
+    turn: 5,
+  },
   squeeze: 0.45,
   roadside: {
     over: 2,
@@ -50,9 +65,10 @@ export const directing = {
     tightest: 6,
     after: 2.4,
     lead: 0.12,
+    empty: 2,
   },
   heli: { back: 24, up: 14, out: 8, fov: 44, turn: 0.9, above: 7, over: 3, look: 14 },
-  bumper: { forward: 0.35, height: 0.62, look: 42, fov: 72 },
+  bumper: { forward: 0.35, height: 0.62, look: 42, fov: 72, longest: 6 },
   orbit: { radius: 7.5, least: 4.8, height: 2, rate: 0.13, fov: 46, turn: 4 },
   foresight: 0.5,
   follow: { back: 8, up: 2.6, fov: 58 },
@@ -60,6 +76,38 @@ export const directing = {
   foreground: { reach: 45, step: 1.5, camera: 1, cone: 0.3, widest: 3, line: 0.25, tiles: 6 },
   step: 0.5,
   widest: 96,
+  framing: {
+    edge: 0.96,
+    floor: 1 / 3,
+    day: 0.4,
+    night: 0.6,
+    portrait: 0.9,
+    rises: [0.15, 0.65, 1.15],
+  },
+  cover: {
+    range: 12,
+    floor: 0.25,
+    most: 0.25,
+    plan: 0.2,
+    every: 0.05,
+    lens: 1,
+    path: 2,
+    cell: 0.5,
+    grid: [5, 4],
+    coarse: [4, 3],
+    samples: [0.5, 1, 1.6, 2.4, 3.4, 4.6, 6, 7.8, 10, 12.5],
+  },
+  spare: 3,
+}
+
+export interface View {
+  x: number
+  y: number
+  s: number
+  tx: number
+  ty: number
+  ts: number
+  fov: number
 }
 
 export interface DirectorSubject {
@@ -97,6 +145,10 @@ interface Pose {
   y: number
   s: number
   yaw: number
+}
+
+interface Moving extends Pose {
+  speed: number
 }
 
 function seeded(seed: number) {
@@ -172,6 +224,7 @@ export function cameraClear(
     const point = roadPoint(world.road(user.s), user.s, user.offset)
     if (Math.abs(point.x - x) < user.halfWidth + directing.carGap && y < point.y + 2.4) return false
   }
+  if (!sceneryClear(world, set, x, y, s)) return false
   if (underRoof(world, s)) {
     const site = roadCoordinates(world, x, s)
     if (Math.abs(site.distance) > world.roadway.halfWidth + 1 || y > site.road.y + 4) return false
@@ -223,12 +276,362 @@ export function shotSpot(
     const s = car.s + o.s * shot.radius
     return { x, y: Math.max(world.surface(x, s).height, car.y) + directing.orbit.height, s }
   }
-  const { track } = directing
   const a = across(car.yaw)
-  const out = (body.halfWidth + shot.radius) * shot.side
-  const x = car.x + f.x * track.lead + a.x * out
-  const s = car.s + f.s * track.lead + a.s * out
+  const ahead = Math.cos(shot.angle) * shot.radius
+  const out = Math.sin(shot.angle) * shot.radius * shot.side
+  const x = car.x + f.x * ahead + a.x * out
+  const s = car.s + f.s * ahead + a.s * out
   return { x, y: Math.max(world.surface(x, s).height, car.y) + shot.rise, s }
+}
+
+function basis(view: View, aspect: number) {
+  let fx = view.tx - view.x
+  let fy = view.ty - view.y
+  let fs = view.ts - view.s
+  const length = Math.hypot(fx, fy, fs) || 1
+  fx /= length
+  fy /= length
+  fs /= length
+  let rx = -fs
+  let rs = fx
+  const flat = Math.hypot(rx, rs)
+  if (flat < 1e-6) {
+    rx = 1
+    rs = 0
+  } else {
+    rx /= flat
+    rs /= flat
+  }
+  const flip = rs * fx - rx * fs < 0 ? -1 : 1
+  const tanV = Math.tan(THREE.MathUtils.degToRad(view.fov) / 2)
+  return {
+    fx,
+    fy,
+    fs,
+    rx,
+    rs,
+    ux: -rs * fy * flip,
+    uy: (rs * fx - rx * fs) * flip,
+    us: rx * fy * flip,
+    tanV,
+    tanH: tanV * aspect,
+  }
+}
+
+export function carShare(view: View, aspect: number, car: Pose, body: Footprint) {
+  const frame = basis(view, aspect)
+  const { edge, rises } = directing.framing
+  const f = forward(car.yaw)
+  const a = across(car.yaw)
+  let inside = 0
+  let total = 0
+  for (let i = 0; i <= 4; i++) {
+    const along = -body.rear + ((body.front + body.rear) * i) / 4
+    for (const side of [-1, 0, 1])
+      for (const rise of rises) {
+        total++
+        const px = car.x + f.x * along + a.x * side * body.halfWidth - view.x
+        const ps = car.s + f.s * along + a.s * side * body.halfWidth - view.s
+        const py = car.y + rise - view.y
+        const z = px * frame.fx + py * frame.fy + ps * frame.fs
+        if (z < 0.1) continue
+        const u = (px * frame.rx + ps * frame.rs) / (z * frame.tanH)
+        const v = (px * frame.ux + py * frame.uy + ps * frame.us) / (z * frame.tanV)
+        if (Math.abs(u) <= edge && Math.abs(v) <= edge) inside++
+      }
+  }
+  return inside / total
+}
+
+const trees = new Set(['woodland tree', 'scattered tree', 'hedgerow tree', 'palm'])
+const standing: Record<string, number> = {
+  'roadside plant': 1.8,
+  'verge thicket': 1.4,
+  'dry scrub': 1.1,
+  flora: 0.9,
+  'scattered shrub': 2.2,
+  'hedgerow shrub': 2.2,
+  understory: 2.2,
+  'road sign': 2.6,
+  'field sign': 2.6,
+  chevron: 1.6,
+  'utility pole': 9,
+  'fence post': 1.3,
+  landmark: 10,
+  homestead: 7,
+}
+function solidBounds(item: SceneryFootprint, ground: number) {
+  if (item.top !== undefined) return { bottom: -Infinity, top: item.top }
+  if (item.rise !== undefined) return { bottom: -Infinity, top: ground + item.rise }
+  if (item.kind.startsWith('parked')) return { bottom: -Infinity, top: ground + 1.7 }
+  return { bottom: -Infinity, top: ground + (standing[item.kind] ?? item.reach * 2) }
+}
+
+export function sceneryClear(
+  world: DirectedWorld,
+  set: CollisionSet,
+  x: number,
+  y: number,
+  s: number,
+) {
+  const scenery = set.scenery
+  if (!scenery) return true
+  const { lens } = directing.cover
+  const seen = new Set<readonly SceneryFootprint[]>()
+  for (const at of [s - lens * 3, s, s + lens * 3]) {
+    const list = scenery(at)
+    if (seen.has(list)) continue
+    seen.add(list)
+    for (const item of list) {
+      if (passable.has(item.kind) || trees.has(item.kind)) continue
+      const reach = item.reach + lens
+      if (Math.abs(item.s - s) > reach || Math.abs(item.x - x) > reach) continue
+      if (Math.hypot(item.x - x, item.s - s) >= reach) continue
+      const bounds = solidBounds(item, world.surface(item.x, item.s).height)
+      if (y < bounds.top + lens / 2 && y > bounds.bottom - lens / 2) return false
+    }
+  }
+  return true
+}
+
+export function coverLimit(view: View, car: Pose, body: Footprint, kind: ShotKind) {
+  if (kind === 'bumper') return directing.cover.range
+  return (
+    Math.hypot(car.x - view.x, car.y - view.y, car.s - view.s) - Math.max(body.front, body.rear)
+  )
+}
+
+export function frameCover(
+  view: View,
+  aspect: number,
+  world: DirectedWorld,
+  set: CollisionSet,
+  limit: number,
+  grid: readonly number[] = directing.cover.grid,
+) {
+  const { cover } = directing
+  const range = Math.min(cover.range, limit)
+  if (range <= (cover.samples[0] ?? 0)) return 0
+  const frame = basis(view, aspect)
+  const heights = new Map<number, number>()
+  const ground = (x: number, s: number) => {
+    const key = Math.round(x / cover.cell) * 100003 + Math.round(s / cover.cell)
+    let height = heights.get(key)
+    if (height === undefined) {
+      height = world.surface(x, s).height
+      heights.set(key, height)
+    }
+    return height
+  }
+  const solids: { x: number; s: number; reach: number; bottom: number; top: number }[] = []
+  const seen = new Set<unknown>()
+  const flat = Math.hypot(frame.fx, frame.fs) || 1
+  for (const along of [0, range]) {
+    const x = view.x + (frame.fx / flat) * along
+    const s = view.s + (frame.fs / flat) * along
+    for (const trunk of set.trunks(s, x)) {
+      if (seen.has(trunk)) continue
+      seen.add(trunk)
+      const crown = canopy(trunk)
+      if (Math.hypot(trunk.x - view.x, trunk.s - view.s) > range + crown + 1) continue
+      solids.push({
+        x: trunk.x,
+        s: trunk.s,
+        reach: trunk.radius,
+        bottom: -Infinity,
+        top: trunk.top,
+      })
+      if (crown <= trunk.radius) continue
+      const foot = ground(trunk.x, trunk.s)
+      const bottom = foot + (trunk.top - foot) * directing.crownBase
+      solids.push({ x: trunk.x, s: trunk.s, reach: crown, bottom, top: trunk.top })
+    }
+    const list = set.scenery?.(s)
+    if (!list || seen.has(list)) continue
+    seen.add(list)
+    for (const item of list) {
+      if (passable.has(item.kind) || trees.has(item.kind)) continue
+      if (Math.hypot(item.x - view.x, item.s - view.s) > range + item.reach + 1) continue
+      solids.push({
+        x: item.x,
+        s: item.s,
+        reach: item.reach,
+        ...solidBounds(item, ground(item.x, item.s)),
+      })
+    }
+  }
+  const [columns = 1, rows = 1] = grid
+  let hits = 0
+  for (let i = 0; i < columns; i++)
+    for (let j = 0; j < rows; j++) {
+      const u = ((2 * i + 1) / columns - 1) * frame.tanH
+      const v = ((2 * j + 1) / rows - 1) * frame.tanV
+      let dx = frame.fx + frame.rx * u + frame.ux * v
+      let dy = frame.fy + frame.uy * v
+      let ds = frame.fs + frame.rs * u + frame.us * v
+      const length = Math.hypot(dx, dy, ds) || 1
+      dx /= length
+      dy /= length
+      ds /= length
+      for (const d of cover.samples) {
+        if (d > range) break
+        const x = view.x + dx * d
+        const y = view.y + dy * d
+        const s = view.s + ds * d
+        const height = ground(x, s)
+        if (y < height) {
+          if (height > view.y - cover.floor) hits++
+          break
+        }
+        if (
+          solids.some(
+            (solid) =>
+              y < solid.top &&
+              y > solid.bottom &&
+              Math.hypot(solid.x - x, solid.s - s) < solid.reach,
+          )
+        ) {
+          hits++
+          break
+        }
+      }
+    }
+  return hits / (columns * rows)
+}
+
+const reachFor = (aspect: number) => Math.max(1, directing.portrait / Math.max(aspect, 0.1))
+
+function widen(fov: number, reach: number) {
+  return Math.min(
+    THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * reach)),
+    directing.widest,
+  )
+}
+
+export function shotView(
+  shot: Shot,
+  car: Moving,
+  heading: number,
+  world: DirectedWorld,
+  set: CollisionSet,
+  body: Footprint,
+  later: number,
+  aspect: number,
+  want: number,
+): View | null {
+  const reach = reachFor(aspect)
+  const steered = { x: car.x, y: car.y, s: car.s, yaw: heading }
+  let view: View
+  if (shot.kind === 'bumper') {
+    const { bumper } = directing
+    const spot = shotSpot(shot, car, world, body, later)
+    const offset = roadCoordinates(world, car.x, car.s).distance
+    const ahead = car.s + bumper.look * Math.sign(car.speed || 1)
+    const point = roadPoint(world.road(ahead), ahead, offset)
+    return { ...spot, tx: point.x, ty: point.y + 0.9, ts: point.s, fov: widen(bumper.fov, reach) }
+  }
+  if (shot.kind === 'roadside') {
+    const anchor = shot.anchor
+    if (!anchor) return null
+    const { roadside } = directing
+    const f = forward(car.yaw)
+    const lead = Math.abs(car.speed) * roadside.lead
+    const tx = car.x + f.x * lead
+    const ts = car.s + f.s * lead
+    const distance = Math.hypot(anchor.x - tx, anchor.y - car.y, anchor.s - ts)
+    const fov = clamp(
+      THREE.MathUtils.radToDeg(2 * Math.atan2(roadside.frame * reach, distance)),
+      roadside.tightest,
+      roadside.widest,
+    )
+    view = { ...anchor, tx, ty: car.y + 0.6, ts, fov: widen(fov, reach) }
+  } else if (shot.kind === 'heli') {
+    const { heli } = directing
+    const f = forward(heading)
+    const a = across(heading)
+    const back = heli.back * reach
+    const x = car.x - f.x * back + a.x * heli.out * shot.side
+    const s = car.s - f.s * back + a.s * heli.out * shot.side
+    let y = Math.max(car.y + heli.up, world.surface(x, s).height + heli.above)
+    for (const trunk of set.trunks(s, x)) {
+      const reachOut = canopy(trunk) + directing.clearance
+      if (Math.hypot(trunk.x - x, trunk.s - s) < reachOut) y = Math.max(y, trunk.top + heli.over)
+    }
+    for (let i = 1; i < directing.sight; i++) {
+      const t = i / directing.sight
+      const px = car.x + (x - car.x) * t
+      const ps = car.s + (s - car.s) * t
+      let block = world.surface(px, ps).height + 1
+      if (t > 0.2)
+        for (const trunk of set.trunks(ps, px))
+          if (Math.hypot(trunk.x - px, trunk.s - ps) < canopy(trunk) + directing.clearance)
+            block = Math.max(block, trunk.top + 1)
+      const lift = (block - (car.y + (y - car.y) * t)) / t
+      if (lift > 0) y += lift
+    }
+    view = {
+      x,
+      y,
+      s,
+      tx: car.x + f.x * heli.look,
+      ty: car.y,
+      ts: car.s + f.s * heli.look,
+      fov: widen(heli.fov, reach),
+    }
+  } else if (shot.kind === 'orbit') {
+    const spot = shotSpot(shot, steered, world, body, later)
+    view = {
+      ...spot,
+      tx: car.x,
+      ty: car.y + 0.7,
+      ts: car.s,
+      fov: widen(directing.orbit.fov, reach),
+    }
+  } else if (shot.kind === 'track') {
+    const { track } = directing
+    const spot = shotSpot(shot, steered, world, body, later)
+    const f = forward(heading)
+    const lead =
+      shot.angle < track.side - 0.2
+        ? 0
+        : (shot.angle > track.side + 0.2 ? track.ahead : track.look) / (reach * reach)
+    view = {
+      ...spot,
+      tx: car.x + f.x * lead,
+      ty: car.y + 0.55,
+      ts: car.s + f.s * lead,
+      fov: widen(track.fov, reach),
+    }
+  } else {
+    const { follow } = directing
+    const f = forward(heading)
+    const x = car.x - f.x * follow.back * reach
+    const s = car.s - f.s * follow.back * reach
+    view = {
+      x,
+      y: Math.max(world.surface(x, s).height + 1.2, car.y + follow.up),
+      s,
+      tx: car.x + f.x * 6,
+      ty: car.y + 0.8,
+      ts: car.s + f.s * 6,
+      fov: widen(follow.fov, reach),
+    }
+  }
+  if (want <= 0) return view
+  const f = forward(car.yaw)
+  const middle = (body.front - body.rear) / 2
+  const cx = car.x + f.x * middle
+  const cs = car.s + f.s * middle
+  const cy = car.y + 0.6
+  const { tx, ty, ts } = view
+  for (let k = 0; k <= 4; k++) {
+    const t = k / 4
+    view.tx = tx + (cx - tx) * t
+    view.ty = ty + (cy - ty) * t
+    view.ts = ts + (cs - ts) * t
+    if (carShare(view, aspect, car, body) >= want) break
+  }
+  return view
 }
 
 export function sceneryField(world: World) {
@@ -283,6 +686,13 @@ export function foregroundClear(
   return true
 }
 
+const turning: Partial<Record<ShotKind, number>> = {
+  track: directing.track.turn,
+  orbit: directing.orbit.turn,
+  heli: directing.heli.turn,
+  follow: 3,
+}
+
 export class Director {
   readonly position = new THREE.Vector3()
   readonly target = new THREE.Vector3()
@@ -290,13 +700,16 @@ export class Director {
   cut = false
   shot: Shot | null = null
   cuts = 0
+  dark = false
   private clock = 0
   private random: () => number
   private passing = false
   private spent = Number.NEGATIVE_INFINITY
   private pending: { kind: Moment; s: number } | null = null
   private marked = Number.NEGATIVE_INFINITY
+  private covered = Number.NEGATIVE_INFINITY
   private last: ShotKind | null = null
+  private recent: ShotKind[] = []
   private heading = 0
   private aim = new THREE.Vector3()
 
@@ -308,6 +721,7 @@ export class Director {
     this.shot = null
     this.passing = false
     this.pending = null
+    this.recent = []
     this.spent = Number.NEGATIVE_INFINITY
     this.marked = Number.NEGATIVE_INFINITY
   }
@@ -350,12 +764,24 @@ export class Director {
     return true
   }
 
-  private predict(subject: DirectorSubject, world: DirectedWorld, offset: number, later: number) {
-    if (later <= 0) return { x: subject.x, y: subject.y, s: subject.s, yaw: subject.yaw }
+  private predict(
+    subject: DirectorSubject,
+    world: DirectedWorld,
+    offset: number,
+    later: number,
+  ): Moving {
+    if (later <= 0)
+      return { x: subject.x, y: subject.y, s: subject.s, yaw: subject.yaw, speed: subject.speed }
     const s = subject.s + subject.speed * later
     const road = world.road(s)
     const point = roadPoint(road, s, offset)
-    return { x: point.x, y: world.surface(point.x, point.s).height, s: point.s, yaw: road.yaw }
+    return {
+      x: point.x,
+      y: world.surface(point.x, point.s).height,
+      s: point.s,
+      yaw: road.yaw,
+      speed: subject.speed,
+    }
   }
 
   private railed(subject: DirectorSubject, world: DirectedWorld, side: number) {
@@ -366,21 +792,53 @@ export class Director {
     return false
   }
 
+  private want(kind: ShotKind, aspect: number) {
+    if (kind === 'bumper') return 0
+    if (aspect < 1) return 1
+    return this.dark ? directing.framing.night : directing.framing.day
+  }
+
+  private floor(kind: ShotKind, aspect: number) {
+    if (kind === 'bumper') return 0
+    return aspect < 1 ? directing.framing.portrait : directing.framing.floor
+  }
+
   private horizon(
     shot: Shot,
     subject: DirectorSubject,
     world: DirectedWorld,
     set: CollisionSet,
     body: Footprint,
+    aspect: number,
   ) {
     const offset = roadCoordinates(world, subject.x, subject.s).distance
+    const want = this.want(shot.kind, aspect)
+    const { cover } = directing
+    let last: View | null = null
     for (let later = 0; later <= directing.longest; later += directing.foresight) {
       const car = this.predict(subject, world, offset, later)
-      const spot = shotSpot(shot, car, world, body, later)
-      if (!cameraClear(world, set, spot.x, spot.y, spot.s)) return later
-      if (shot.kind === 'heli' && underRoof(world, car.s)) return later
+      const view = shotView(shot, car, car.yaw, world, set, body, later, aspect, want)
+      if (!view || !cameraClear(world, set, view.x, view.y, view.s)) return later
+      if ((shot.kind === 'heli' || shot.kind === 'orbit') && underRoof(world, car.s)) return later
+      if (last && !this.swept(last, view, world, set)) return later - directing.foresight
+      last = view
+      if (want > 0 && carShare(view, aspect, car, body) < want) return later
+      const limit = coverLimit(view, car, body, shot.kind)
+      if (frameCover(view, aspect, world, set, limit, cover.coarse) > cover.plan) return later
     }
     return Number.POSITIVE_INFINITY
+  }
+
+  private swept(from: View, to: View, world: DirectedWorld, set: CollisionSet) {
+    const steps = Math.ceil(Math.hypot(to.x - from.x, to.s - from.s) / directing.cover.path)
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps
+      const x = from.x + (to.x - from.x) * t
+      const y = from.y + (to.y - from.y) * t
+      const s = from.s + (to.s - from.s) * t
+      if (!sceneryClear(world, set, x, y, s)) return false
+    }
+    return true
   }
 
   frame(
@@ -391,10 +849,12 @@ export class Director {
     body: Footprint,
     aspect: number,
     elapsed: number,
+    dark = false,
   ) {
     const dt = clamp(Number.isFinite(elapsed) ? elapsed : 0, 0, directing.step)
     this.cut = false
     this.clock += dt
+    this.dark = dark
     const moment = this.moment(subject, world, phase)
     const shot = this.shot
     const age = shot ? this.clock - shot.start : Number.POSITIVE_INFINITY
@@ -419,9 +879,11 @@ export class Director {
       const shot = this.compose(kind, moment, subject, world, set, body, aspect)
       if (!shot) continue
       this.heading = subject.yaw
+      this.covered = Number.NEGATIVE_INFINITY
       if (!this.pose(shot, subject, world, set, body, aspect, 0)) continue
       this.shot = shot
       this.last = kind
+      this.recent = [...this.recent, kind].slice(-directing.spare)
       this.cut = true
       this.cuts++
       if (moment && shot.moment) {
@@ -454,7 +916,13 @@ export class Director {
       order = ['orbit', ...shuffled(['track', 'roadside', 'heli', 'bumper'])]
     else order = shuffled(['track', 'roadside', 'heli', 'bumper', 'orbit'])
     if (covered) order = order.filter((kind) => kind !== 'heli' && kind !== 'orbit')
-    return [...order, ...shuffled(['track', 'bumper', 'roadside']), 'heli', 'follow'] as ShotKind[]
+    const all = [
+      ...order,
+      ...shuffled(['track', 'bumper', 'roadside']),
+      'heli',
+      'follow',
+    ] as ShotKind[]
+    return this.recent.includes('bumper') ? all.filter((kind) => kind !== 'bumper') : all
   }
 
   private compose(
@@ -467,7 +935,7 @@ export class Director {
     aspect: number,
   ): Shot | null {
     const span = directing.longest - directing.shortest
-    const reach = Math.max(1, directing.portrait / Math.max(aspect, 0.1))
+    const reach = reachFor(aspect)
     const shot: Shot = {
       kind,
       start: this.clock,
@@ -485,34 +953,51 @@ export class Director {
       shot.length = Math.min(shot.length, clear - directing.foresight)
       return true
     }
+    const want = this.want(kind, aspect)
+    const now: Moving = {
+      x: subject.x,
+      y: subject.y,
+      s: subject.s,
+      yaw: subject.yaw,
+      speed: subject.speed,
+    }
     if (kind === 'follow') return shot
     if (kind === 'track') {
-      shot.radius = directing.track.out
+      const { track } = directing
+      const portrait = aspect < 1
+      const night = this.random() < 0.5 ? [track.front, track.rear] : [track.rear, track.front]
+      const bearings = portrait ? [track.rear] : this.dark ? night : [track.side]
+      const nearest = portrait || this.dark ? track.far : track.out
       const offset = roadCoordinates(world, subject.x, subject.s).distance
       const inward = (offset > 0 ? -1 : 1) as 1 | -1
-      for (const side of [inward, -inward as 1 | -1]) {
-        shot.side = side
-        shot.rise = this.railed(subject, world, side)
-          ? directing.track.railed
-          : directing.track.height
-        if (settle(this.horizon(shot, subject, world, set, body))) return shot
-      }
+      for (const bearing of bearings)
+        for (const side of [inward, -inward as 1 | -1]) {
+          shot.angle = bearing
+          shot.side = side
+          shot.rise = this.railed(subject, world, side) ? track.railed : track.height
+          for (let gap = nearest; gap <= track.farthest; gap += track.back) {
+            shot.radius = body.halfWidth + gap
+            const view = shotView(shot, now, subject.yaw, world, set, body, 0, aspect, want)
+            if (!view || carShare(view, aspect, now, body) < want) continue
+            if (settle(this.horizon(shot, subject, world, set, body, aspect))) return shot
+            break
+          }
+        }
       return null
     }
     if (kind === 'orbit') {
       for (let radius = shot.radius; radius >= directing.orbit.least; radius -= 0.9) {
         shot.radius = radius
-        if (settle(this.horizon(shot, subject, world, set, body))) return shot
+        if (settle(this.horizon(shot, subject, world, set, body, aspect))) return shot
       }
       return null
     }
-    if (kind === 'bumper')
-      return settle(this.horizon(shot, subject, world, set, body)) ? shot : null
-    if (kind === 'heli') {
-      for (let later = 0; later <= directing.longest; later += directing.foresight)
-        if (underRoof(world, subject.s + subject.speed * later)) return settle(later) ? shot : null
-      return shot
+    if (kind === 'bumper') {
+      shot.length = directing.bumper.longest
+      return settle(this.horizon(shot, subject, world, set, body, aspect)) ? shot : null
     }
+    if (kind === 'heli')
+      return settle(this.horizon(shot, subject, world, set, body, aspect)) ? shot : null
     const speed = Math.max(Math.abs(subject.speed), 4)
     const { roadside } = directing
     const s =
@@ -536,8 +1021,6 @@ export class Director {
           if (!foregroundClear(set, anchor, coming, high)) continue
           if (!inSight(world, set, anchor, { x: coming.x, y: coming.y + 0.8, s: coming.s }))
             continue
-          if (!inSight(world, set, anchor, { x: subject.x, y: subject.y + 0.8, s: subject.s }))
-            continue
           const arrive = (point.s - subject.s) / speed
           shot.anchor = anchor
           shot.length = clamp(
@@ -545,9 +1028,39 @@ export class Director {
             directing.shortest,
             directing.longest,
           )
-          return shot
+          if (this.watched(shot, subject, world, set, body, aspect)) return shot
         }
     return null
+  }
+
+  private watched(
+    shot: Shot,
+    subject: DirectorSubject,
+    world: DirectedWorld,
+    set: CollisionSet,
+    body: Footprint,
+    aspect: number,
+  ) {
+    const anchor = shot.anchor
+    if (!anchor) return false
+    const offset = roadCoordinates(world, subject.x, subject.s).distance
+    const want = this.want(shot.kind, aspect)
+    const { cover } = directing
+    let index = 0
+    for (let later = 0; later <= shot.length; later += directing.foresight, index++) {
+      const car = this.predict(subject, world, offset, later)
+      if (
+        later >= directing.roadside.empty &&
+        !inSight(world, set, anchor, { x: car.x, y: car.y + 0.8, s: car.s })
+      )
+        return false
+      if (index % 2) continue
+      const view = shotView(shot, car, car.yaw, world, set, body, later, aspect, want)
+      if (!view) return false
+      const limit = coverLimit(view, car, body, shot.kind)
+      if (frameCover(view, aspect, world, set, limit, cover.coarse) > cover.plan) return false
+    }
+    return true
   }
 
   private fits(kind: ShotKind, moment: Moment) {
@@ -566,104 +1079,57 @@ export class Director {
     aspect: number,
     dt: number,
   ) {
-    const reach = Math.max(1, directing.portrait / Math.max(aspect, 0.1))
-    const sx = subject.x
-    const ss = subject.s
-    const sy = subject.y
     const age = this.clock - shot.start
-    const settle = (rate: number) => {
+    const rate = turning[shot.kind]
+    if (rate === undefined) this.heading = subject.yaw
+    else
       this.heading +=
         angleDifference(subject.yaw, this.heading) * (dt > 0 ? 1 - Math.exp(-rate * dt) : 1)
-      return this.heading
+    const car: Moving = {
+      x: subject.x,
+      y: subject.y,
+      s: subject.s,
+      yaw: subject.yaw,
+      speed: subject.speed,
     }
-    const look = (x: number, y: number, s: number) => this.target.set(x, y, -s)
-    const place = (spot: { x: number; y: number; s: number }) => {
-      if (!cameraClear(world, set, spot.x, spot.y, spot.s)) return false
-      this.position.set(spot.x, spot.y, -spot.s)
-      return true
-    }
-    let fov = 50
-    const squeeze = (yaw: number, least: number) => {
-      for (; shot.radius >= least; shot.radius -= directing.squeeze)
-        if (place(shotSpot(shot, { x: sx, y: sy, s: ss, yaw }, world, body, age))) return true
-      return false
-    }
-    if (shot.kind === 'track') {
-      const { track } = directing
-      const heading = settle(track.turn)
-      if (!squeeze(heading, track.least)) return false
-      const f = forward(heading)
-      const lead = track.look / (reach * reach)
-      look(sx + f.x * lead, sy + 0.55, ss + f.s * lead)
-      fov = track.fov
-    } else if (shot.kind === 'orbit') {
-      if (!squeeze(settle(directing.orbit.turn), directing.orbit.least)) return false
-      look(sx, sy + 0.7, ss)
-      fov = directing.orbit.fov
-    } else if (shot.kind === 'bumper') {
-      const { bumper } = directing
-      if (!place(shotSpot(shot, { x: sx, y: sy, s: ss, yaw: subject.yaw }, world, body, age)))
-        return false
-      const offset = roadCoordinates(world, sx, ss).distance
-      const ahead = ss + bumper.look * Math.sign(subject.speed || 1)
-      const point = roadPoint(world.road(ahead), ahead, offset)
-      this.aim.set(point.x, point.y + 0.9, -point.s)
-      if (dt > 0) this.target.lerp(this.aim, 1 - Math.exp(-8 * dt))
-      else this.target.copy(this.aim)
-      fov = bumper.fov
-    } else if (shot.kind === 'roadside') {
-      const anchor = shot.anchor
-      if (!anchor) return false
-      const { roadside } = directing
-      this.position.set(anchor.x, anchor.y, -anchor.s)
-      const f = forward(subject.yaw)
-      const lead = Math.abs(subject.speed) * roadside.lead
-      const tx = sx + f.x * lead
-      const ts = ss + f.s * lead
-      look(tx, sy + 0.6, ts)
-      const distance = Math.hypot(anchor.x - tx, anchor.y - sy, anchor.s - ts)
-      fov = clamp(
-        THREE.MathUtils.radToDeg(2 * Math.atan2(roadside.frame * reach, distance)),
-        roadside.tightest,
-        roadside.widest,
-      )
-    } else if (shot.kind === 'heli') {
-      if (underRoof(world, ss)) return false
-      const { heli } = directing
-      const heading = settle(heli.turn)
-      const f = forward(heading)
-      const a = across(heading)
-      const back = heli.back * reach
-      const x = sx - f.x * back + a.x * heli.out * shot.side
-      const s = ss - f.s * back + a.s * heli.out * shot.side
-      let y = sy + heli.up
-      y = Math.max(y, world.surface(x, s).height + heli.above)
-      for (const trunk of set.trunks(s, x)) {
-        const reachOut = canopy(trunk) + directing.clearance
-        if (Math.hypot(trunk.x - x, trunk.s - s) < reachOut) y = Math.max(y, trunk.top + heli.over)
+    const want = this.want(shot.kind, aspect)
+    const least =
+      shot.kind === 'track'
+        ? body.halfWidth + directing.track.least
+        : shot.kind === 'orbit'
+          ? directing.orbit.least
+          : shot.radius
+    let view: View | null = null
+    for (;;) {
+      const candidate = shotView(shot, car, this.heading, world, set, body, age, aspect, want)
+      if (
+        candidate &&
+        (shot.kind === 'follow' || cameraClear(world, set, candidate.x, candidate.y, candidate.s))
+      ) {
+        view = candidate
+        break
       }
-      for (let i = 1; i < directing.sight; i++) {
-        const t = i / directing.sight
-        const ground = world.surface(sx + (x - sx) * t, ss + (s - ss) * t).height + 1
-        const lift = (ground - (sy + (y - sy) * t)) / t
-        if (lift > 0) y += lift
-      }
-      if (!place({ x, y, s })) return false
-      look(sx + f.x * heli.look, sy, ss + f.s * heli.look)
-      fov = heli.fov
-    } else {
-      const { follow } = directing
-      const f = forward(settle(3))
-      const x = sx - f.x * follow.back * reach
-      const s = ss - f.s * follow.back * reach
-      this.position.set(x, Math.max(world.surface(x, s).height + 1.2, sy + follow.up), -s)
-      look(sx + f.x * 6, sy + 0.8, ss + f.s * 6)
-      fov = follow.fov
+      if (shot.radius - directing.squeeze < least) break
+      shot.radius -= directing.squeeze
     }
-    const wide = THREE.MathUtils.radToDeg(
-      2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * reach),
-    )
-    this.fov = dt > 0 ? damp(this.fov, Math.min(wide, directing.widest), 5, dt) : wide
+    if (!view) return false
+    if (shot.kind === 'follow') return this.place(view, shot, dt)
+    const floor = this.floor(shot.kind, aspect)
+    if (floor > 0 && carShare(view, aspect, car, body) < floor) return false
+    if (this.clock >= this.covered) {
+      this.covered = this.clock + directing.cover.every
+      const limit = coverLimit(view, car, body, shot.kind)
+      if (frameCover(view, aspect, world, set, limit) > directing.cover.most) return false
+    }
+    return this.place(view, shot, dt)
+  }
+
+  private place(view: View, shot: Shot, dt: number) {
+    this.position.set(view.x, view.y, -view.s)
+    this.aim.set(view.tx, view.ty, -view.ts)
+    if (shot.kind === 'bumper' && dt > 0) this.target.lerp(this.aim, 1 - Math.exp(-8 * dt))
+    else this.target.copy(this.aim)
+    this.fov = view.fov
     return true
   }
 }

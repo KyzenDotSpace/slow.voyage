@@ -22,6 +22,8 @@ export interface SceneryFootprint {
   x: number
   s: number
   reach: number
+  rise?: number
+  top?: number
 }
 
 export const footprintLayout = { corridor: 45, probe: 10, sign: 0.6, chevron: 0.3 } as const
@@ -31,6 +33,7 @@ const stone = (kind: string, boulder: Boulder): SceneryFootprint => ({
   x: boulder.x,
   s: boulder.s,
   reach: Math.max(boulder.size / 2, boulder.radius),
+  rise: boulder.rise,
 })
 
 const solid = (kind: string, trunk: Trunk): SceneryFootprint => ({
@@ -38,6 +41,7 @@ const solid = (kind: string, trunk: Trunk): SceneryFootprint => ({
   x: trunk.x,
   s: trunk.s,
   reach: trunk.radius,
+  top: trunk.top,
 })
 
 const crown = (

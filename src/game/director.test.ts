@@ -3,9 +3,13 @@ import { bodyFootprint } from './car-bodies'
 import type { FenceSpan } from './collision'
 import {
   cameraClear,
+  carShare,
+  coverLimit,
   Director,
   directing,
   foregroundClear,
+  frameCover,
+  inSight,
   type ShotKind,
   sceneryField,
 } from './director'
@@ -44,11 +48,35 @@ function touching(world: World, car: CarPhysics, x: number, y: number, s: number
   return null
 }
 
+interface Filming {
+  aspect?: number
+  dark?: boolean
+}
+
+const filmed = new Map<string, ReturnType<typeof shoot>>()
+
 function film(
   landscape: Settings['landscape'],
   seed: number,
   seconds: number,
   extra: Partial<Settings> = {},
+  filming: Filming = {},
+) {
+  const key = JSON.stringify([landscape, seed, seconds, extra, filming])
+  let run = filmed.get(key)
+  if (!run) {
+    run = shoot(landscape, seed, seconds, extra, filming)
+    filmed.set(key, run)
+  }
+  return run
+}
+
+function shoot(
+  landscape: Settings['landscape'],
+  seed: number,
+  seconds: number,
+  extra: Partial<Settings>,
+  { aspect = 16 / 9, dark = false }: Filming,
 ) {
   const settings: Settings = {
     ...defaults,
@@ -79,21 +107,66 @@ function film(
   const anchors: { x: number; y: number; s: number }[] = []
   const cuts: { at: number; kind: ShotKind; moment: string | null }[] = []
   const touches: string[] = []
+  const shares: { kind: ShotKind; share: number; at: number }[] = []
+  const covers: { kind: ShotKind; cover: number; at: number }[] = []
+  const empty: number[] = []
+  let cutAt = 0
+  let seen = false
   for (let i = 0; i < seconds / step; i++) {
     car.update(step, pilot.drive(car, step), settings)
     if (i % 2) continue
-    director.frame(car, world, set, pilot.overtake.phase, body, 16 / 9, step * 2)
+    director.frame(car, world, set, pilot.overtake.phase, body, aspect, step * 2, dark)
     const shot = director.shot
+    const at = i * step
     if (director.cut && shot) {
-      cuts.push({ at: i * step, kind: shot.kind, moment: shot.moment })
+      if (cuts.at(-1)?.kind === 'roadside' && !seen) empty.push(at - cutAt)
+      cuts.push({ at, kind: shot.kind, moment: shot.moment })
       if (shot.anchor) anchors.push(shot.anchor)
+      cutAt = at
+      seen = false
     }
     const { x, y, z } = director.position
     const touch = touching(world, car, x, y, -z)
-    if (touch) touches.push(`${shot?.kind} ${touch} at ${(i * step).toFixed(1)} s`)
+    if (touch) touches.push(`${shot?.kind} ${touch} at ${at.toFixed(1)} s`)
+    if (!shot) continue
+    if (
+      shot.anchor &&
+      !seen &&
+      inSight(world, set, shot.anchor, { x: car.x, y: car.y + 0.8, s: car.s })
+    ) {
+      seen = true
+      empty.push(at - cutAt)
+    }
+    if (i % 12) continue
+    const target = director.target
+    const view = { x, y, s: -z, tx: target.x, ty: target.y, ts: -target.z, fov: director.fov }
+    if (shot.kind !== 'bumper')
+      shares.push({ kind: shot.kind, share: carShare(view, aspect, car, body), at })
+    const limit = coverLimit(view, car, body, shot.kind)
+    covers.push({ kind: shot.kind, cover: frameCover(view, aspect, world, set, limit), at })
   }
   const lengths = cuts.slice(1).map((cut, index) => cut.at - (cuts[index]?.at ?? 0))
-  return { cuts, touches, lengths, anchors, world, set, travelled: car.s - start }
+  return {
+    cuts,
+    touches,
+    lengths,
+    anchors,
+    world,
+    set,
+    shares,
+    covers,
+    empty,
+    travelled: car.s - start,
+  }
+}
+
+function expectOpenView(covers: { kind: ShotKind; cover: number; at: number }[]) {
+  const blocked = covers.filter((frame) => frame.cover >= 1 / 3)
+  const lasting = blocked.filter((frame) =>
+    blocked.some((other) => other !== frame && Math.abs(other.at - frame.at) < 0.15),
+  )
+  expect(lasting).toEqual([])
+  expect(blocked.length).toBeLessThanOrEqual(2)
 }
 
 describe('cinematic autodrive camera', () => {
@@ -107,9 +180,10 @@ describe('cinematic autodrive camera', () => {
   test.each(runs)(
     'never puts the camera inside terrain, trees, rocks, fences or rails in %s (seed %i)',
     (landscape, seed) => {
-      const { touches, travelled } = film(landscape, seed, 150)
+      const { touches, travelled, covers } = film(landscape, seed, 150)
       expect(travelled).toBeGreaterThan(1500)
       expect(touches).toEqual([])
+      expectOpenView(covers)
     },
     120000,
   )
@@ -125,6 +199,47 @@ describe('cinematic autodrive camera', () => {
       expect(Math.max(...lengths)).toBeLessThanOrEqual(directing.longest + 0.05)
       const kinds = new Set(cuts.map((cut) => cut.kind).filter((kind) => kind !== 'follow'))
       expect(kinds.size).toBeGreaterThanOrEqual(4)
+    },
+    120000,
+  )
+
+  test.each(runs)(
+    'keeps the car on screen: shots without it stay short, rare and apart in %s (seed %i)',
+    (landscape, seed) => {
+      const { cuts, lengths, empty } = film(landscape, seed, 150)
+      cuts.forEach((cut, index) => {
+        if (cut.kind !== 'bumper') return
+        const window = cuts.slice(Math.max(0, index - directing.spare), index)
+        expect(window.some((other) => other.kind === 'bumper')).toBe(false)
+        const length = lengths[index]
+        if (length !== undefined)
+          expect(length).toBeLessThanOrEqual(directing.bumper.longest + 0.05)
+      })
+      expect(empty.filter((wait) => wait > directing.roadside.empty + 0.5)).toEqual([])
+    },
+    120000,
+  )
+
+  test.each(runs.slice(0, 3))(
+    'keeps at least a third of the car in frame at night in %s (seed %i)',
+    (landscape, seed) => {
+      const { shares, covers } = film(landscape, seed, 150, {}, { dark: true })
+      expect(shares.length).toBeGreaterThan(100)
+      expect(shares.filter((frame) => frame.share < 1 / 3)).toEqual([])
+      expectOpenView(covers)
+    },
+    120000,
+  )
+
+  test.each(runs.slice(0, 3))(
+    'fits the whole car across a portrait phone screen in %s (seed %i)',
+    (landscape, seed) => {
+      const { shares, covers, cuts } = film(landscape, seed, 150, {}, { aspect: 390 / 844 })
+      expect(cuts.some((cut) => cut.kind === 'track')).toBe(true)
+      expect(shares.filter((frame) => frame.share < directing.framing.portrait)).toEqual([])
+      const whole = shares.filter((frame) => frame.share === 1)
+      expect(whole.length / shares.length).toBeGreaterThan(0.85)
+      expectOpenView(covers)
     },
     120000,
   )
