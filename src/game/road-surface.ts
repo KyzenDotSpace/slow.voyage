@@ -70,7 +70,7 @@ export const markingLook = {
   chipFar: 80,
   rag: 0.32,
   ragNear: 45,
-  retro: 9.1,
+  retro: 2.6,
   returnSharpness: 16,
   beamWidth: 0.36,
 }
