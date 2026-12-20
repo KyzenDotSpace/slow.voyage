@@ -49,7 +49,7 @@ const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => 
     done: false,
   }
   Reflect.set(window, 'popWatch', report)
-  type Spot = { x: number; y: number; z: number; faded: boolean; owner: number }
+  type Spot = { x: number; y: number; z: number; faded: boolean; owner: number; reach: number }
   const labels = new Map<number, string>()
   const wholes = new Map<number, string>()
   const places = new Map<number, Float32Array>()
@@ -61,7 +61,7 @@ const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => 
     Math.hypot(x - from.x, z - from.z) <= reach
   const inView = (sight: Sight, spot: Spot) => {
     const { eye } = sight
-    if (Math.hypot(spot.x - eye.x, spot.y - eye.y, spot.z - eye.z) > 150) return false
+    if (Math.hypot(spot.x - eye.x, spot.y - eye.y, spot.z - eye.z) > spot.reach) return false
     if (behind) return true
     probe
       .set(spot.x + sight.shift.x, spot.y + sight.shift.y, spot.z + sight.shift.z)
@@ -129,6 +129,7 @@ const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => 
       const material = Array.isArray(object.material) ? object.material[0] : object.material
       if (!material || material.visible === false) return
       const faded = String(material.customProgramCacheKey?.() ?? '').endsWith('-lod-fade')
+      const reach = Math.min(150, Number(material.userData?.fadeEnd ?? 150))
       world.setFromMatrixPosition(object.matrixWorld).sub(shift)
       const whole = `${Math.round(world.x * 10)},${Math.round(world.y * 10)},${Math.round(world.z * 10)}`
       const was = wholes.get(object.id)
@@ -186,6 +187,7 @@ const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => 
               z: world.z,
               faded,
               owner: object.id,
+              reach,
             },
           )
         }
@@ -193,7 +195,14 @@ const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => 
       }
       if (!near(world.x, world.z, eye, 170)) return
       label(object, material, 1)
-      keys.set(`m${object.id}`, { x: world.x, y: world.y, z: world.z, faded, owner: object.id })
+      keys.set(`m${object.id}`, {
+        x: world.x,
+        y: world.y,
+        z: world.z,
+        faded,
+        owner: object.id,
+        reach,
+      })
     })
     const sight: Sight = { camera: camera.clone(), eye, shift }
     if (previous) {
@@ -316,7 +325,7 @@ if (import.meta.main) {
       shots: shots || undefined,
     })
     console.log(
-      `${network} (${result.effectiveType}): ready ${result.readyAfter} ms, ${result.frames} frames, ${result.pops.length} pops and ${result.vanishes.length} vanishes within 150 m, ${result.crossFades} cross-faded, ${result.lateAfterStart.length} downloads finishing after Start`,
+      `${network} (${result.effectiveType}): ready ${result.readyAfter} ms, ${result.frames} frames, ${result.pops.length} pops and ${result.vanishes.length} vanishes within each pool's visible range (150 m at most), ${result.crossFades} cross-faded, ${result.lateAfterStart.length} downloads finishing after Start`,
     )
     for (const [title, list] of [
       ['pops', result.pops],
