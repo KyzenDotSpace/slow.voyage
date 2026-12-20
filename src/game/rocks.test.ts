@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { planBoulders } from './boulders'
-import { clearance, mound, moundAt, rideable, type Trunk } from './collision'
+import {
+  clearance,
+  floorClearance,
+  mound,
+  moundAt,
+  rideable,
+  type Trunk,
+  underbody,
+} from './collision'
 import { neutralInput } from './controls'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { CarPhysics, type Input } from './physics'
@@ -40,7 +48,7 @@ function cross(vehicle: Vehicle, stone: Trunk, speed: number, seconds = 4) {
   car.trunks = () => [stone]
   car.reset(0)
   car.speed = speed
-  const run = { hop: 0, slowest: speed, jolt: 0, finite: true, lean: 0, car }
+  const run = { hop: 0, slowest: speed, jolt: 0, finite: true, lean: 0, scraped: 0, car }
   for (let index = 0; index < seconds * 120; index++) {
     car.update(step, cruising, settings)
     run.hop = Math.max(run.hop, car.y)
@@ -48,6 +56,7 @@ function cross(vehicle: Vehicle, stone: Trunk, speed: number, seconds = 4) {
     if (car.s > stone.s - 3 && car.s < stone.s + 8) {
       run.slowest = Math.min(run.slowest, car.speed)
       run.lean = Math.max(run.lean, Math.abs(car.roll), Math.abs(car.pitch))
+      run.scraped = Math.max(run.scraped, car.scrape)
     }
     run.finite &&= Number.isFinite(car.x + car.s + car.y + car.speed + car.yawRate + car.roll)
   }
@@ -236,5 +245,50 @@ describe('driving over rocks', () => {
     expect(car.s).toBeGreaterThan(8)
     expect(car.hits).toBe(0)
     expect(car.impact).toBe(0)
+  })
+})
+
+describe('stones under the floor', () => {
+  const between = (rise: number) => ({ ...rock(0.5, 0.4, 0), radius: 0.2, rise, top: rise })
+  const open = (speed: number) => cross('touring', { ...between(0.4), x: 40 }, speed)
+
+  test('a stone proud of the floor between the wheels scrapes the underbody once, with no hop', () => {
+    const clear = open(10)
+    const run = cross('touring', between(0.23), 10)
+    expect(rideable(between(0.23), vehicleMetrics.touring.wheelRadius)).toBe(true)
+    expect(run.finite).toBe(true)
+    expect(run.car.hits).toBe(1)
+    expect(run.car.hitUnder).toBe(true)
+    expect(run.car.hitMaterial).toBe('rock')
+    expect(run.scraped).toBeGreaterThan(0)
+    expect(run.jolt).toBeGreaterThan(clear.jolt + 0.2)
+    expect(run.hop).toBeLessThan(clear.hop + 0.01)
+    expect(run.lean).toBeLessThan(clear.lean + 0.01)
+    const lost = (clear.car.speed - run.car.speed) * 3.6
+    expect(lost).toBeGreaterThan(0.5)
+    expect(lost).toBeLessThan(6)
+    expect(run.car.s).toBeGreaterThan(30)
+  })
+
+  test('a stone at or under the floor clearance passes under cleanly', () => {
+    const clear = open(10)
+    for (const rise of [floorClearance.touring - 0.03, floorClearance.touring]) {
+      const run = cross('touring', between(rise), 10)
+      expect(run.car.hits).toBe(0)
+      expect(run.scraped).toBe(0)
+      expect(run.jolt).toBeCloseTo(clear.jolt, 3)
+      expect(run.car.speed).toBeCloseTo(clear.car.speed, 3)
+    }
+  })
+
+  test('the scrape grows with how far the stone stands proud and with speed', () => {
+    const loss = (rise: number, speed: number) =>
+      open(speed).car.speed - cross('touring', between(rise), speed).car.speed
+    const jolt = (rise: number, speed: number) => cross('touring', between(rise), speed).jolt
+    expect(loss(0.26, 10)).toBeGreaterThan(loss(0.19, 10))
+    expect(jolt(0.26, 10)).toBeGreaterThan(jolt(0.19, 10))
+    expect(loss(0.23, 14)).toBeGreaterThan(loss(0.23, 5))
+    expect(jolt(0.23, 14)).toBeGreaterThan(jolt(0.23, 5))
+    expect(underbody.loss * 3.6).toBeLessThan(6)
   })
 })
