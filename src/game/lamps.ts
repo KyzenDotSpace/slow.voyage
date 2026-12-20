@@ -9,7 +9,7 @@ export const headBeam = {
   intensity: 1300,
   reach: 90,
   angle: 1,
-  penumbra: 0.65,
+  penumbra: 0.1,
   decay: 2,
   backscatter: 0.5,
   aim: 40,
@@ -29,6 +29,7 @@ export const headBeam = {
   glare: 0.035,
   glareRise: 0.045,
   rim: [0.3, 0.85],
+  flood: { level: 0.26, width: 0.88, side: [0.3, 0.75], near: [0.012, 0.06], rim: [0.76, 0.95] },
 } as const
 
 const directCall =
@@ -66,8 +67,11 @@ export function beamNear(upward: number) {
   return Math.min(1, (headBeam.nearFade / Math.max(-upward, 1e-3)) ** 2)
 }
 
-export function beamRim(across: number, upward: number) {
-  const [from, to] = headBeam.rim
+export function beamRim(
+  across: number,
+  upward: number,
+  [from, to]: readonly [number, number] = headBeam.rim,
+) {
   const off = Math.hypot(across, upward) / headBeam.angle
   const amount = Math.min(1, Math.max(0, (off - from) / (to - from)))
   return 1 - amount * amount * (3 - 2 * amount)
@@ -117,7 +121,26 @@ export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
   const spread = Math.exp(-(centre * centre) / (width * width))
   const fringe = Math.exp(-(across * across) / (width * width * 4))
   const glow = glare * fringe * Math.exp(-Math.abs(upward - line) / headBeam.glareRise)
-  return Math.min(1, lit * spot * (0.25 * fringe + 0.75 * spread) + glow) * beamRim(across, upward)
+  const [nearFrom, nearTo] = headBeam.flood.near
+  const close = Math.min(1, Math.max(0, (line - upward - nearFrom) / (nearTo - nearFrom)))
+  const wide = (across / headBeam.flood.width) ** 4
+  const [sideFrom, sideTo] = headBeam.flood.side
+  const side = Math.min(1, Math.max(0, (Math.abs(across) - sideFrom) / (sideTo - sideFrom)))
+  const flood =
+    headBeam.flood.level *
+    lit *
+    close *
+    close *
+    (3 - 2 * close) *
+    side *
+    side *
+    (3 - 2 * side) *
+    Math.exp(-wide)
+  return Math.min(
+    1,
+    (lit * spot * (0.25 * fringe + 0.75 * spread) + glow) * beamRim(across, upward) +
+      flood * beamRim(across, upward, headBeam.flood.rim),
+  )
 }
 
 export const mainBeam = {

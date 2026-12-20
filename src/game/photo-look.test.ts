@@ -129,3 +129,17 @@ test('the dipped beam spreads wider on the road near the car than at its far pea
   expect(share(-0.2)).toBeGreaterThan(share(headBeam.peak) * 1.25)
   expect(lowBeam(0.7, headBeam.peak, 1)).toBeLessThan(lowBeam(0, headBeam.peak, 1) * 0.1)
 })
+
+test('the dipped beam floods the near verges wide but keeps them below the cutoff', () => {
+  const ground = -Math.atan(0.65 / 10)
+  for (const [across, least] of [
+    [0.6, 0.15],
+    [0.75, 0.12],
+    [0.85, 0.04],
+  ] as const) {
+    expect(lowBeam(across, ground, 1)).toBeGreaterThan(least)
+    expect(lowBeam(-across, ground, 1)).toBeGreaterThan(least)
+    expect(lowBeam(across, headBeam.cutoff + headBeam.kickTop + 0.03, 1)).toBeLessThan(0.01)
+  }
+  expect(headBeam.angle * (1 - headBeam.penumbra)).toBeGreaterThan(0.85)
+})
