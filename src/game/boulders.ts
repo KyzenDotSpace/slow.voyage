@@ -189,6 +189,15 @@ export function thicket(world: World, x: number, s: number) {
   return Math.min(1, Math.max(floor, 0.45 + noise * 0.6 + curve * bend))
 }
 
+export function patchiness(world: World, x: number, s: number, scale: number) {
+  const seed = world.shapeSeed + 9173
+  return (
+    0.5 +
+    fault(x / scale, s / scale, seed) * 0.6 +
+    fault(x / (scale * 0.37), s / (scale * 0.37), seed + 59) * 0.25
+  )
+}
+
 export function clump(rng: () => number, favour: number) {
   const { single, most } = thicketLayout
   const members = rng() < single ? 1 : Math.min(most, 2 + Math.floor(rng() * 4 + favour * 2.5))
@@ -273,7 +282,8 @@ function sitePlants(
         const spec = kinds[kind]
         if (!spec) continue
         const along = s + member.along
-        const point = roadPoint(world.road(along), along, side * (reach + member.across))
+        const across = Math.min(farthest, Math.max(nearest, reach + member.across))
+        const point = roadPoint(world.road(along), along, side * across)
         const size = spec.size[0] + member.growth * (spec.size[1] - spec.size[0])
         const plant = rooted(world, group, kind, spec, point, size, rng)
         if (plant) list.push(plant)

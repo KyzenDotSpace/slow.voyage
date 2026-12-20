@@ -111,6 +111,7 @@ export interface Scene {
     reach?: number
   }
   grass: number
+  tuftPatches?: number
   ground: GroundTones | null
   field: FieldTones | null
   seasons?: Partial<Record<Season, { ground?: GroundTones; field?: FieldTones; snow?: boolean }>>

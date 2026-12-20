@@ -2,7 +2,14 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { asphaltTexture } from './asphalt'
 import { Birds } from './birds'
-import { type Boulder, Boulders, boulderMaterial, planBoulders, planFlora } from './boulders'
+import {
+  type Boulder,
+  Boulders,
+  boulderMaterial,
+  patchiness,
+  planBoulders,
+  planFlora,
+} from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
@@ -1006,7 +1013,9 @@ export class Terrain {
     group.userData.grass = grass
     grass.receiveShadow = true
     let placedGrass = 0
-    for (let i = 0; i < count; i++) {
+    const patches = profile.tuftPatches
+    const tries = patches ? count * 2.2 : count
+    for (let i = 0; i < tries && placedGrass < count; i++) {
       if (i && i % tileStreaming.grassBatch === 0) yield
       const s = start + rng() * groundLayout.tileLength,
         d =
@@ -1015,6 +1024,7 @@ export class Terrain {
       const road = this.world.road(s)
       const x = road.x + d
       if (keptClear(this.world, x, s)) continue
+      if (patches && rng() > patchiness(this.world, x, s, patches)) continue
       const roadsideDistance = Math.abs(roadCoordinates(this.world, x, s).distance)
       if (roadsideDistance < halfWidth + roadLayout.shoulder) continue
       const elevation = groundSurface.sample(x, s)
