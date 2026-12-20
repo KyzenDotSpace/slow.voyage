@@ -137,6 +137,16 @@ test('markings glow back toward the headlights at night and fray at their edges'
   expect(shader.fragmentShader).toContain('totalEmissiveRadiance += diffuseColor.rgb * markLevel')
   expect(shader.fragmentShader).toContain('discard;\nfloat markRagNear')
   expect(markingLook.returnSharpness).toBeGreaterThan(8)
+  const beam = shader.fragmentShader.match(
+    /float dippedBeam\(float aside, float upward\) \{[^}]*\}/,
+  )?.[0]
+  expect(beam).toBeDefined()
+  expect(shader.fragmentShader).toContain(
+    'dippedBeam(markAcrossBeam / markForward, markUpward / markForward)',
+  )
+  const asphalt = compiled(road.material).fragmentShader
+  expect(asphalt).toContain(beam as string)
+  expect(asphalt).toContain('float shape = dippedBeam(aside, upward);')
   expect(roadLayout.edgeWidth).toBeGreaterThanOrEqual(0.1)
   expect(roadLayout.edgeWidth).toBeLessThanOrEqual(0.15)
   road.dispose()
