@@ -46,6 +46,51 @@ export interface CockpitParts {
 
 export const cabinGlow = { day: 0.9, night: 0.04, accent: 0.15 }
 export const ambientGlow = { day: 0.6, night: 2.4 }
+export const rearView = {
+  width: 128,
+  height: 32,
+  window: [0.12, 0.18, 0.88, 0.9],
+  corner: 0.22,
+  soft: 0.05,
+  rests: [0.3, 0.7],
+  rest: [0.11, 0.3],
+  cabin: 0.07,
+  sky: 5,
+}
+
+function roundedInside(x: number, y: number, box: readonly number[], corner: number, soft: number) {
+  const [left = 0, top = 0, right = 1, bottom = 1] = box
+  const dx = Math.max(left + corner - x, 0, x - (right - corner))
+  const dy = Math.max(top + corner - y, 0, y - (bottom - corner))
+  const outside = Math.hypot(dx, dy) - corner
+  return Math.min(1, Math.max(0, 0.5 - outside / soft))
+}
+
+export function rearViewMask() {
+  const { width, height } = rearView
+  const pixels = new Uint8Array(width * height * 4)
+  const [restWidth = 0, restHeight = 0] = rearView.rest
+  for (let row = 0; row < height; row++)
+    for (let column = 0; column < width; column++) {
+      const x = (column + 0.5) / width
+      const y = (row + 0.5) / height
+      let open = roundedInside(x, y, rearView.window, rearView.corner * 0.5, rearView.soft)
+      for (const centre of rearView.rests) {
+        const rest = [centre - restWidth / 2, -1, centre + restWidth / 2, restHeight]
+        open *= 1 - roundedInside(x, y, rest, restWidth * 0.4, rearView.soft)
+      }
+      const level = Math.round(255 * (rearView.cabin + (1 - rearView.cabin) * open))
+      const at = (row * width + column) * 4
+      pixels[at] = level
+      pixels[at + 1] = level
+      pixels[at + 2] = level
+      pixels[at + 3] = 255
+    }
+  const texture = new THREE.DataTexture(pixels, width, height)
+  texture.magFilter = THREE.LinearFilter
+  texture.needsUpdate = true
+  return texture
+}
 
 export function gearLabel(gear: number, speed: number) {
   if (speed < -0.3) return 'r'
@@ -110,6 +155,14 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     metalness: 1,
     roughness: 0.04,
   })
+  const rearGlass = new THREE.MeshStandardMaterial({
+    color: '#aab4bb',
+    metalness: 1,
+    roughness: 0.04,
+    map: rearViewMask(),
+    envMapIntensity: rearView.sky,
+  })
+  rearGlass.userData.sky = true
   const black = new THREE.MeshStandardMaterial({ color: '#0c0d0e', roughness: 0.6 })
   const tint = new THREE.MeshStandardMaterial({
     color: '#1f2a30',
@@ -127,6 +180,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     metal,
     satin,
     mirror,
+    rearGlass,
     black,
     tint,
     door,
@@ -491,7 +545,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   )
   group.add(rear)
   add(new RoundedBoxGeometry(0.22, 0.062, 0.032, 4, 0.015), black, [0, 0, 0], rear)
-  add(new THREE.PlaneGeometry(0.2, 0.047), mirror, [0, 0, 0.0165], rear)
+  add(new THREE.PlaneGeometry(0.2, 0.047), rearGlass, [0, 0, 0.0165], rear)
   beam(foot, [-toward * 0.03, foot[1] - 0.045, foot[2] + 0.04], 0.016, 0.016, black)
   if (parts.bonnet) group.add(new THREE.Mesh(parts.bonnet, parts.paint))
 
