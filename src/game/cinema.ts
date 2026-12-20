@@ -21,6 +21,20 @@ export const mirrorTrace = {
 
 export const unshaded = { mark: 1.004, band: 0.002 }
 
+export const noonGrade = {
+  contrast: 0.3,
+  leafFloor: 0.06,
+  leafEdge: 0.12,
+  leafRed: 0.82,
+  leafTint: [0.8, 1, 0.86],
+  leafSaturation: 0.4,
+  leafDepth: 0.9,
+  skySaturation: 0.35,
+  skyContrast: 0.35,
+  skyDepth: 0.97,
+  floor: 0.035,
+}
+
 export function reflectionTrace(buffer: string, depth: string, uv: string, sample: string) {
   const read = buffer === 'source' ? 'texture2D(depth, SPOT).x' : 'readDepth(SPOT)'
   const sceneDepth = (spot: string) => read.replace('SPOT', spot)
@@ -430,6 +444,7 @@ uniform float shadeFar;
 uniform float glowStrength;
 uniform float shadeStrength;
 uniform float contrast;
+uniform float noon;
 uniform float saturation;
 uniform float vignette;
 uniform float aspect;
@@ -523,9 +538,20 @@ void main() {
   #endif
   color = clamp(mapped, 0.0, 1.0);
   vec3 display = pow(color, vec3(0.4545));
-  display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
+  display = mix(display, display * display * (3.0 - 2.0 * display), contrast + noon * ${noonGrade.contrast.toFixed(3)});
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
   display = mix(vec3(luma), display, saturation);
+  if (noon > 0.0) {
+    float noonLuma = dot(display, vec3(0.2126, 0.7152, 0.0722));
+    float leafChroma = display.g - display.b;
+    float leaf = smoothstep(${noonGrade.leafFloor.toFixed(3)}, ${noonGrade.leafEdge.toFixed(3)}, leafChroma) * smoothstep(${noonGrade.leafRed.toFixed(3)}, 1.0, display.g / max(display.r, 1e-3)) * solid;
+    vec3 deep = mix(vec3(noonLuma), display * vec3(${noonGrade.leafTint.map((value) => value.toFixed(3)).join(', ')}), 1.0 + ${noonGrade.leafSaturation.toFixed(3)}) * ${noonGrade.leafDepth.toFixed(3)};
+    display = mix(display, deep, leaf * noon);
+    vec3 crisp = mix(vec3(noonLuma), display, 1.0 + ${noonGrade.skySaturation.toFixed(3)});
+    crisp = mix(crisp, crisp * crisp * (3.0 - 2.0 * crisp), ${noonGrade.skyContrast.toFixed(3)}) * ${noonGrade.skyDepth.toFixed(3)};
+    display = mix(display, crisp, (1.0 - solid) * noon);
+    display = mix(display, max(display, vec3(${noonGrade.floor.toFixed(3)})), noon);
+  }
   display = mix(display, graded(display), haze);
   vec2 lens = (vUv - 0.5) * vec2(aspect, 1.0);
   display *= 1.0 - vignette * smoothstep(0.42, 1.05, length(lens));
@@ -542,6 +568,7 @@ void main() {
       shadeTexel: { value: new THREE.Vector2(1, 1) },
       shadeFar: { value: cinemaLook.occlusionFade[1] },
       contrast: { value: cinemaLook.contrast },
+      noon: { value: 0 },
       saturation: { value: cinemaLook.saturation },
       vignette: { value: cinemaLook.vignette },
       aspect: { value: 1 },
@@ -725,6 +752,7 @@ void main() {
     if (develop.haze) develop.haze.value = this.finish
     if (develop.vignette) develop.vignette.value = cinemaLook.vignette * this.finish
     if (develop.contrast) develop.contrast.value = cinemaLook.contrast * this.finish
+    if (develop.noon) develop.noon.value = this.air.noon * this.finish
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
     develop.projection?.value.copy(camera.projectionMatrix)
@@ -777,6 +805,7 @@ export function skyAir() {
     closure: new THREE.Vector4(),
     clouds: 0.5,
     veil: 0,
+    noon: 0,
     time: 0,
     shadow: null as THREE.LightShadow | null,
   }

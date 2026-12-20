@@ -9,6 +9,7 @@ import {
   fieldBounce,
   fillColor,
   lightBalance,
+  noonWeight,
   scatterAir,
   scatterFor,
   sunOffset,
@@ -275,6 +276,7 @@ export class RoadEngine {
   weatherLamps = 0
   lampDim = 0
   lampForced = false
+  noon = 0
   exposureBase = 1
   cloudBase = 0
   shelter = { camera: 0, seen: 0, lamps: 0 }
@@ -1802,6 +1804,7 @@ export class RoadEngine {
     this.weatherLamps = lampDemand(profile, this.settings.weather)
     this.lampDim = profile.dim
     this.lampForced = lampWeather(profile, this.settings.weather)
+    this.noon = noonWeight(profile)
     if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
     this.aimHeadlights(
       this.signals.beam(this.lampLevel).high,
@@ -2796,6 +2799,7 @@ export class RoadEngine {
         .copy(this.sun.color)
         .multiplyScalar(this.sun.intensity * 0.14 * coveredLight(this.shelter.camera).sun)
       air.veil = skyUniforms.skyVeil.value
+      air.noon = this.noon
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {
