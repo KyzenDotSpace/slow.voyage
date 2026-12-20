@@ -699,6 +699,9 @@ export class Workshop {
       this.keep()
     }
   }
+  raiseSites(s: number) {
+    this.sites.update(s, 0, 0, retireLine(this.physics.wall))
+  }
   update(
     dt: number,
     s: number,

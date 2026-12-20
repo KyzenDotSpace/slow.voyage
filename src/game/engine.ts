@@ -831,6 +831,7 @@ export class RoadEngine {
     ])
     if (this.disposed) return
     this.terrain.update(p.s, 0, p.s, p.x)
+    this.workshop.raiseSites(p.s)
     this.car.group.position.set(p.x, p.y, -p.s)
     this.camera.position.set(p.x, p.y + 5, -p.s + 12)
     this.camera.lookAt(p.x, p.y + 1, -p.s)
