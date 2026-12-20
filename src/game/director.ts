@@ -67,7 +67,17 @@ export const directing = {
     lead: 0.12,
     empty: 2,
   },
-  heli: { back: 24, up: 14, out: 8, fov: 44, turn: 0.9, above: 7, over: 3, look: 14 },
+  heli: {
+    back: 24,
+    up: 14,
+    out: 8,
+    fov: 44,
+    turn: 0.9,
+    above: 7,
+    over: 3,
+    look: 14,
+    portrait: { back: 15, up: 8, out: 5 },
+  },
   bumper: { forward: 0.35, height: 0.62, look: 42, fov: 72, longest: 6 },
   orbit: { radius: 7.5, least: 4.8, height: 2, rate: 0.13, fov: 46, turn: 4 },
   foresight: 0.25,
@@ -83,6 +93,10 @@ export const directing = {
     night: 0.6,
     portrait: 0.9,
     rises: [0.15, 0.65, 1.15],
+    size: 0.14,
+    least: 0.1,
+    zoom: 0.92,
+    narrowest: 2.5,
   },
   cover: {
     range: 12,
@@ -324,12 +338,22 @@ function basis(view: View, aspect: number) {
 }
 
 export function carShare(view: View, aspect: number, car: Pose, body: Footprint) {
+  return carFrame(view, aspect, car, body).share
+}
+
+export function carSpan(view: View, aspect: number, car: Pose, body: Footprint) {
+  return carFrame(view, aspect, car, body).span
+}
+
+function carFrame(view: View, aspect: number, car: Pose, body: Footprint) {
   const frame = basis(view, aspect)
   const { edge, rises } = directing.framing
   const f = forward(car.yaw)
   const a = across(car.yaw)
   let inside = 0
   let total = 0
+  let low = Number.POSITIVE_INFINITY
+  let high = Number.NEGATIVE_INFINITY
   for (let i = 0; i <= 4; i++) {
     const along = -body.rear + ((body.front + body.rear) * i) / 4
     for (const side of [-1, 0, 1])
@@ -342,10 +366,12 @@ export function carShare(view: View, aspect: number, car: Pose, body: Footprint)
         if (z < 0.1) continue
         const u = (px * frame.rx + ps * frame.rs) / (z * frame.tanH)
         const v = (px * frame.ux + py * frame.uy + ps * frame.us) / (z * frame.tanV)
+        low = Math.min(low, v)
+        high = Math.max(high, v)
         if (Math.abs(u) <= edge && Math.abs(v) <= edge) inside++
       }
   }
-  return inside / total
+  return { share: inside / total, span: high > low ? (high - low) / 2 : 0 }
 }
 
 const trees = new Set(['woodland tree', 'scattered tree', 'hedgerow tree', 'palm'])
@@ -571,10 +597,15 @@ export function shotView(
     const { heli } = directing
     const f = forward(heading)
     const a = across(heading)
-    const back = heli.back * reach
-    const x = car.x - f.x * back + a.x * heli.out * shot.side
-    const s = car.s - f.s * back + a.s * heli.out * shot.side
-    let y = Math.max(car.y + heli.up, world.surface(x, s).height + heli.above)
+    const tall = aspect < 1
+    const back = tall ? heli.portrait.back : heli.back * reach
+    const out = (tall ? heli.portrait.out : heli.out) * shot.side
+    const x = car.x - f.x * back + a.x * out
+    const s = car.s - f.s * back + a.s * out
+    let y = Math.max(
+      car.y + (tall ? heli.portrait.up : heli.up),
+      world.surface(x, s).height + heli.above,
+    )
     for (const trunk of set.trunks(s, x)) {
       const reachOut = canopy(trunk) + directing.clearance
       if (Math.hypot(trunk.x - x, trunk.s - s) < reachOut) y = Math.max(y, trunk.top + heli.over)
@@ -650,18 +681,42 @@ export function shotView(
   if (want <= 0) return view
   const f = forward(car.yaw)
   const middle = (body.front - body.rear) / 2
-  const cx = car.x + f.x * middle
-  const cs = car.s + f.s * middle
-  const cy = car.y + 0.6
-  const { tx, ty, ts } = view
-  for (let k = 0; k <= 4; k++) {
-    const t = k / 4
-    view.tx = tx + (cx - tx) * t
-    view.ty = ty + (cy - ty) * t
-    view.ts = ts + (cs - ts) * t
-    if (carShare(view, aspect, car, body) >= want) break
+  const centre = { x: car.x + f.x * middle, y: car.y + 0.6, s: car.s + f.s * middle }
+  const base = { x: view.tx, y: view.ty, s: view.ts }
+  aim(view, base, centre, aspect, car, body, want)
+  if (aspect >= 1 || shot.kind === 'track' || shot.kind === 'orbit') return view
+  const { size, zoom, narrowest } = directing.framing
+  const span = carSpan(view, aspect, car, body)
+  if (span <= 0 || span >= size) return view
+  const half = THREE.MathUtils.degToRad(view.fov) / 2
+  let fov = Math.max(
+    narrowest,
+    THREE.MathUtils.radToDeg(2 * Math.atan((Math.tan(half) * span) / size)),
+  )
+  for (; fov < view.fov; fov /= zoom) {
+    const trial = { ...view, fov }
+    aim(trial, base, centre, aspect, car, body, want)
+    if (carShare(trial, aspect, car, body) >= want) return trial
   }
   return view
+}
+
+function aim(
+  view: View,
+  base: { x: number; y: number; s: number },
+  centre: { x: number; y: number; s: number },
+  aspect: number,
+  car: Pose,
+  body: Footprint,
+  want: number,
+) {
+  for (let k = 0; k <= 4; k++) {
+    const t = k / 4
+    view.tx = base.x + (centre.x - base.x) * t
+    view.ty = base.y + (centre.y - base.y) * t
+    view.ts = base.s + (centre.s - base.s) * t
+    if (carShare(view, aspect, car, body) >= want) return
+  }
 }
 
 export function sceneryField(world: World) {
@@ -1056,11 +1111,7 @@ export class Director {
             continue
           const arrive = (point.s - subject.s) / speed
           shot.anchor = anchor
-          shot.length = clamp(
-            arrive + roadside.after * reach,
-            directing.shortest,
-            directing.longest,
-          )
+          shot.length = clamp(arrive + roadside.after, directing.shortest, directing.longest)
           if (this.watched(shot, subject, world, set, body, aspect)) return shot
         }
     return null
@@ -1146,6 +1197,9 @@ export class Director {
         candidate &&
         cameraClear(world, set, candidate.x, candidate.y, candidate.s) &&
         (floor <= 0 || carShare(candidate, aspect, car, body) >= floor) &&
+        (aspect >= 1 ||
+          (shot.kind !== 'heli' && shot.kind !== 'roadside') ||
+          carSpan(candidate, aspect, car, body) >= directing.framing.least) &&
         (!checking ||
           frameCover(candidate, aspect, world, set, coverLimit(candidate, car, body, shot.kind)) <=
             directing.cover.most)

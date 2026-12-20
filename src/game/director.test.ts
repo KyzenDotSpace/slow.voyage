@@ -4,6 +4,7 @@ import type { FenceSpan } from './collision'
 import {
   cameraClear,
   carShare,
+  carSpan,
   coverLimit,
   Director,
   directing,
@@ -107,7 +108,7 @@ function shoot(
   const anchors: { x: number; y: number; s: number }[] = []
   const cuts: { at: number; kind: ShotKind; moment: string | null }[] = []
   const touches: string[] = []
-  const shares: { kind: ShotKind; share: number; at: number }[] = []
+  const shares: { kind: ShotKind; share: number; span: number; at: number }[] = []
   const covers: { kind: ShotKind; cover: number; at: number }[] = []
   const empty: number[] = []
   let cutAt = 0
@@ -141,7 +142,12 @@ function shoot(
     const target = director.target
     const view = { x, y, s: -z, tx: target.x, ty: target.y, ts: -target.z, fov: director.fov }
     if (shot.kind !== 'bumper')
-      shares.push({ kind: shot.kind, share: carShare(view, aspect, car, body), at })
+      shares.push({
+        kind: shot.kind,
+        share: carShare(view, aspect, car, body),
+        span: carSpan(view, aspect, car, body),
+        at,
+      })
     const limit = coverLimit(view, car, body, shot.kind)
     covers.push({ kind: shot.kind, cover: frameCover(view, aspect, world, set, limit), at })
   }
@@ -240,6 +246,28 @@ describe('cinematic autodrive camera', () => {
       const whole = shares.filter((frame) => frame.share === 1)
       expect(whole.length / shares.length).toBeGreaterThan(0.85)
       expectOpenView(covers)
+    },
+    120000,
+  )
+
+  test.each(runs.slice(0, 3))(
+    'keeps the car a tenth of the frame tall in portrait aerial and roadside shots in %s (seed %i)',
+    (landscape, seed) => {
+      const { shares } = film(landscape, seed, 150, {}, { aspect: 390 / 844 })
+      const wide = shares.filter((frame) => frame.kind === 'heli' || frame.kind === 'roadside')
+      expect(wide.length).toBeGreaterThan(50)
+      const small = wide.filter((frame) => frame.span < directing.framing.least)
+      console.log(
+        'SPAN',
+        landscape,
+        wide.length,
+        small.length,
+        small
+          .slice(0, 8)
+          .map((f) => `${f.kind}@${f.at.toFixed(1)}:${f.span.toFixed(3)}`)
+          .join(' '),
+      )
+      expect(small).toEqual([])
     },
     120000,
   )
