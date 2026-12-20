@@ -69,3 +69,19 @@ test.each(['alpine', 'forest', 'jungle', 'highlands', 'fjord'] as const)(
     expect(stretch(landscape, 0, 6000).rocks.length).toBeGreaterThan(100)
   },
 )
+
+test.each(['alpine', 'fjord'] as const)(
+  '%s grows cover in its cutting gaps in summer and none under winter snow',
+  (landscape) => {
+    const scene = landscapeProfiles[landscape]
+    const plants = (season: 'summer' | 'winter') => {
+      const world = new World({ ...defaults, landscape, season })
+      const list = []
+      for (let start = 0; start < 24000; start += 120)
+        list.push(...planCuttings(world, start, 120, random(start)))
+      return list.filter((rock) => !scene.kinds[rock.kind]?.rock)
+    }
+    expect(plants('summer').length).toBeGreaterThan(20)
+    expect(plants('winter')).toEqual([])
+  },
+)

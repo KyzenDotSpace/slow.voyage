@@ -3,6 +3,7 @@ import { latticeValue } from './field'
 import { landscapeProfiles } from './landscapes'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { clearStones } from './road-clearance'
+import { snowLies } from './snow'
 import { onDryLand } from './woodland'
 import { shoreHeight, type World } from './world'
 
@@ -92,7 +93,7 @@ function aboveRoad(world: World, x: number, s: number, lift: number) {
 
 function coverFace(world: World, s: number, side: number, rise: number, rng: () => number) {
   const scene = landscapeProfiles[world.settings.landscape]
-  const kinds = scene.cover ?? []
+  const kinds = snowLies(world.settings) ? [] : (scene.cover ?? [])
   const { rows, spread, steepest } = cuttingLayout.cover
   const lane = world.roadway.halfWidth + roadLayout.verge + cuttingLayout.setback
   const list: Boulder[] = []

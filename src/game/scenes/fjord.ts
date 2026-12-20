@@ -441,17 +441,19 @@ export const fjord: Scene = {
   kinds,
   rocks: scatteredRocks(9),
   cutting: ['bedrock', 'boulder', 'boulder'],
+  cover: ['heather', 'heather', 'juniper', 'fernSmall', 'dwarfBirch'],
   flora: [
     { kinds: ['stump', 'fernTall', 'fernSmall', 'shrub', 'bush', 'smallBush'], count: 5 },
     { kinds: ['juniper', 'juniper', 'juniper', 'stump'], count: 4 },
     { kinds: ['bedrock'], count: 4, band: [15, 70], bias: 1.4, slope: 0.5 },
-    { kinds: ['heather'], count: 14, bias: 1.8, seasons: ['summer', 'autumn'] },
+    { kinds: ['heather'], count: 14, bias: 1.8, seasons: ['summer', 'autumn'], clumped: true },
     {
       kinds: ['dwarfBirch'],
       count: 5,
       band: [8, 44],
       altitude: [5, 220],
       seasons: ['summer', 'autumn'],
+      clumped: true,
     },
     {
       kinds: ['cottongrass'],
@@ -477,6 +479,7 @@ export const fjord: Scene = {
       bias: 1.5,
       slope: 0.6,
       seasons: ['summer', 'autumn'],
+      clumped: true,
     },
   ],
   trees: {
