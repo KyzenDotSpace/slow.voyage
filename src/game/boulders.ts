@@ -137,7 +137,9 @@ function grows(group: FloraGroup, season: Season) {
 }
 
 function suits(group: FloraGroup, height: number, slopeX: number, slopeS: number) {
-  if (group.slope !== undefined && Math.hypot(slopeX, slopeS) > group.slope) return false
+  const slope = Math.hypot(slopeX, slopeS)
+  if (group.slope !== undefined && slope > group.slope) return false
+  if (group.climb !== undefined && slope < group.climb) return false
   return !group.altitude || (height >= group.altitude[0] && height <= group.altitude[1])
 }
 
@@ -160,7 +162,7 @@ export function seasonKinds(kinds: Record<string, RoadsideKind>, season: Season)
   return [...shown]
 }
 
-function dressed(world: World, plants: Boulder[]) {
+export function dressed(world: World, plants: Boulder[]) {
   const { landscape, season } = world.settings
   const kinds = landscapeProfiles[landscape].kinds
   const snowed = snowLies(world.settings)
@@ -185,7 +187,7 @@ function sitePlants(
   const kinds = landscapeProfiles[world.settings.landscape].kinds
   const options = group.kinds
   const wanted =
-    group.woodland !== undefined && world.settings.quality === 'low'
+    (group.woodland !== undefined || group.climb !== undefined) && world.settings.quality === 'low'
       ? Math.round(group.count * boulderLayout.lowUnderstorey)
       : group.count
   const [nearest, farthest] = widened(

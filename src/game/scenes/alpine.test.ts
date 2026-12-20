@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
-import { boulderLayout, planFlora } from '../boulders'
+import { boulderLayout, planFlora, planPlants } from '../boulders'
 import { roadCoordinates } from '../road'
-import { defaults, type Season, World } from '../world'
+import { defaults, random, type Season, World } from '../world'
 import { alpine } from './alpine'
 import type { Scene } from './scene'
 
@@ -85,6 +85,59 @@ test('farms, chalets and churches stand in the same places in every season', () 
   expect(summer.some((site) => site.startsWith('church'))).toBe(true)
   expect(sites('autumn')).toEqual(summer)
   expect(sites('winter')).toEqual(summer)
+})
+
+test('rising banks beside the road carry shrubs, stone pines and boulders', () => {
+  const world = new World({ ...defaults, landscape: 'alpine', season: 'summer' })
+  const bank = scene.flora.find((group) => group.climb !== undefined)
+  expect(bank).toBeDefined()
+  let banks = 0
+  let dressed = 0
+  for (let tile = 10; tile < 70; tile++) {
+    const list = planFlora(world, tile * 120, 120, tile)
+    for (let s = tile * 120; s < tile * 120 + 120; s += 10)
+      for (const side of [-1, 1]) {
+        const road = world.road(s)
+        const reach = world.roadway.halfWidth + 12
+        const x = road.x + side * reach * Math.cos(road.yaw)
+        const surface = world.surface(x, s)
+        if (Math.hypot(surface.slopeX, surface.slopeS) < (bank?.climb ?? 0) * 1.5) continue
+        banks++
+        if (
+          list.some(
+            (plant) =>
+              Math.abs(plant.s - s) < 6 &&
+              Math.abs(roadCoordinates(world, plant.x, plant.s).distance) < 34 &&
+              Math.sign(roadCoordinates(world, plant.x, plant.s).distance) === side &&
+              plant.size >= 1.3,
+          )
+        )
+          dressed++
+      }
+  }
+  expect(banks).toBeGreaterThan(50)
+  expect(dressed / banks).toBeGreaterThan(0.6)
+})
+
+test('bank flora keeps stone pines above the tree line and every bank rock collides', () => {
+  for (const group of scene.flora.filter((entry) => entry.climb !== undefined)) {
+    if (group.kinds.includes('arve')) expect(group.altitude?.[0]).toBeGreaterThanOrEqual(110)
+    expect(group.slope).toBeLessThanOrEqual(0.75)
+    for (const name of group.kinds) {
+      const kind = scene.kinds[name]
+      if (kind?.rock) expect(kind.solid).toBeGreaterThan(0)
+    }
+  }
+})
+
+test('bank shrubs and stone pines keep off level ground', () => {
+  const world = new World({ ...defaults, landscape: 'alpine', season: 'summer' })
+  for (const group of scene.flora.filter((entry) => entry.climb !== undefined))
+    for (let tile = 0; tile < 40; tile++)
+      for (const plant of planPlants(world, tile * 120, 120, random(tile * 31 + 7), group)) {
+        const surface = world.surface(plant.x, plant.s)
+        expect(Math.hypot(surface.slopeX, surface.slopeS)).toBeGreaterThanOrEqual(group.climb ?? 0)
+      }
 })
 
 test('meadow flowers keep to gentle ground so no patch hangs over a slope', () => {
