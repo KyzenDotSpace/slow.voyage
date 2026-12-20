@@ -407,9 +407,11 @@ interface PlantModel {
   base: number
 }
 
+export type StoneBand = 'near' | 'ahead' | 'behind'
+
 interface Pool {
   model: PlantModel
-  shadowed: boolean
+  band: StoneBand
   meshes: THREE.InstancedMesh[]
   slots: { index: number }[]
   capacity: number
@@ -417,7 +419,7 @@ interface Pool {
 
 export class Boulders {
   group = new StaticGroup()
-  private pools = new Map<PlantModel, Map<boolean, Pool>>()
+  private pools = new Map<PlantModel, Map<StoneBand, Pool>>()
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
   private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -582,6 +584,7 @@ export class Boulders {
           for (let slot = 0; slot < pool.slots.length; slot++)
             values[slot * 16 + 14] = (values[slot * 16 + 14] ?? 0) + shift
           mesh.instanceMatrix.needsUpdate = true
+          mesh.boundingSphere = null
         }
   }
   private placed(boulder: Boulder, model: PlantModel, ground: number, anchor: number) {
@@ -596,14 +599,14 @@ export class Boulders {
     this.pose.updateMatrix()
     return this.pose.matrix
   }
-  add(list: Boulder[], ground: (x: number, s: number) => number, shadowed: boolean) {
+  add(list: Boulder[], ground: (x: number, s: number) => number, band: StoneBand) {
     const held: [Pool, { index: number }][] = []
     if (!this.loaded) return () => {}
     for (const boulder of list) {
       const model = this.model(boulder.kind)
       if (!model) continue
       const matrix = this.placed(boulder, model, ground(boulder.x, boulder.s), this.anchor)
-      const pool = this.pool(model, shadowed)
+      const pool = this.pool(model, band)
       const slot = { index: pool.slots.length }
       if (slot.index >= pool.capacity) this.grow(pool)
       pool.slots.push(slot)
@@ -611,6 +614,7 @@ export class Boulders {
         mesh.setMatrixAt(slot.index, matrix)
         mesh.count = pool.slots.length
         mesh.instanceMatrix.needsUpdate = true
+        mesh.boundingSphere = null
       }
       held.push([pool, slot])
     }
@@ -630,6 +634,7 @@ export class Boulders {
               (mesh.count + 1) * 16,
             )
             mesh.instanceMatrix.needsUpdate = true
+            mesh.boundingSphere = null
           }
         }
       }
@@ -657,16 +662,16 @@ export class Boulders {
       }
     return meshes
   }
-  private pool(model: PlantModel, shadowed: boolean) {
+  private pool(model: PlantModel, band: StoneBand) {
     let pair = this.pools.get(model)
     if (!pair) {
       pair = new Map()
       this.pools.set(model, pair)
     }
-    let pool = pair.get(shadowed)
+    let pool = pair.get(band)
     if (!pool) {
-      pool = { model, shadowed, meshes: [], slots: [], capacity: 0 }
-      pair.set(shadowed, pool)
+      pool = { model, band, meshes: [], slots: [], capacity: 0 }
+      pair.set(band, pool)
       this.grow(pool)
     }
     return pool
@@ -682,9 +687,9 @@ export class Boulders {
         before.dispose()
       }
       mesh.count = pool.slots.length
-      mesh.castShadow = pool.shadowed
+      mesh.castShadow = pool.band === 'near'
       mesh.receiveShadow = true
-      mesh.frustumCulled = false
+      mesh.frustumCulled = pool.band !== 'near'
       this.group.add(mesh)
       return mesh
     })
