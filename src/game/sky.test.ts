@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { atmosphereProfile } from './atmosphere'
 import { probeDetail } from './reflection-probe'
-import { ScenicSky } from './sky'
+import { ScenicSky, skyBreakShare, skyUniforms } from './sky'
+import { defaults } from './world'
 
 function clipped(camera: THREE.PerspectiveCamera, point: THREE.Vector3, pinned: boolean) {
   camera.updateMatrixWorld(true)
@@ -36,4 +38,20 @@ test('the reflection probe sees the sky overhead although the dome lies past its
   }
   sky.geometry.dispose()
   sky.material.dispose()
+})
+
+test('a storm deck has no breaks, rain only a few and overcast keeps its gaps', () => {
+  const sky = new ScenicSky()
+  const breaks = (weather: string, season = 'summer') => {
+    sky.setAppearance(
+      atmosphereProfile({ ...defaults, daylight: 'day', weather, season } as typeof defaults, 0),
+    )
+    return skyUniforms.skyBreaks.value
+  }
+  expect(breaks('overcast')).toBe(skyBreakShare.overcast)
+  expect(breaks('rain')).toBe(skyBreakShare.rain)
+  expect(breaks('rain', 'winter')).toBe(skyBreakShare.rain)
+  expect(breaks('storm')).toBe(0)
+  expect(skyBreakShare.rain).toBeLessThan(skyBreakShare.overcast)
+  expect(sky.material.fragmentShader).toContain('max(smoothstep(cut, cut + soft, shape), closing)')
 })

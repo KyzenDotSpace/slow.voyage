@@ -262,13 +262,18 @@ export function bounceTint(
 }
 
 export const noonSpan = { from: 0.3, to: 0.6 }
+export const overcastGrade = 0.7
 
-export function noonWeight(profile: Pick<AtmosphereProfile, 'sunHeight' | 'dim' | 'veil'>) {
+export function noonWeight(
+  profile: Pick<AtmosphereProfile, 'sunHeight' | 'dim' | 'veil' | 'shroud'>,
+) {
   const rise = Math.min(
     1,
     Math.max(0, (sunElevation(profile.sunHeight) - noonSpan.from) / (noonSpan.to - noonSpan.from)),
   )
-  return rise * rise * (3 - 2 * rise) * (1 - profile.dim) * (1 - profile.veil)
+  const clear = rise * rise * (3 - 2 * rise) * (1 - profile.veil)
+  const covered = overcastGrade * profile.veil * (1 - profile.shroud)
+  return (clear + covered) * (1 - profile.dim)
 }
 
 export function sunElevation(height: number) {
