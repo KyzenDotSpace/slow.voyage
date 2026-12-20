@@ -167,6 +167,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     snow: raining && season === 'winter',
     downpour: storm ? 1 : 0,
     night: dim > 0.5 ? 1 : 0,
+    dim,
     water: raining ? mixColor(waters[phase][0], '#27333a', 0.55) : waters[phase][0],
     waterSky: raining
       ? mixColor(waters[phase][1], storm ? '#4c5a62' : '#66767e', 0.8)
