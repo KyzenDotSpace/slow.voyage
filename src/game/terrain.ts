@@ -42,6 +42,7 @@ import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { guardRailMaterial, guardRails } from './guard-rail'
 import { instances } from './instances'
+import { backscatterLit } from './lamps'
 import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
 import { fieldTone, groundTones, landscapeProfiles, leafSeason } from './landscapes'
 import { buildLead } from './lod-field'
@@ -480,6 +481,13 @@ export class Terrain {
       this.bladeMaterial,
     ]
     for (const material of this.materials) receiveUnbiasedShadows(material)
+    for (const material of [
+      this.grassMaterial,
+      this.openMaterial,
+      this.roadMaterial,
+      this.edgeMaterial,
+    ])
+      backscatterLit(material)
     this.sharedGeometries = [
       ...this.foliage.treeGeometries,
       ...this.foliage.winterShrubGeometries,

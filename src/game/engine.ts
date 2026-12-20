@@ -212,8 +212,8 @@ const quietRoad: readonly TrafficVoice[] = []
 
 export const tailSpill = {
   reach: 9,
-  tail: 1,
-  stop: 2.6,
+  tail: 0.35,
+  stop: 1,
   angle: 1.15,
   penumbra: 0.7,
   aim: 3,
@@ -2400,14 +2400,14 @@ export class RoadEngine {
     const tailsLit = (wrecked.tails[0] + wrecked.tails[1]) / 2
     for (const [index, light] of this.headlights.entries())
       light.intensity *= wrecked.heads[index] ?? 1
-    this.spill.intensity = beams * 2.4 * headsLit
+    this.spill.intensity = 0
     const stop = this.car.brakeGlow ?? (braking ? 1 : 0)
     for (const [index, light] of this.tailGlow.entries())
       light.intensity =
         beams *
         (tailSpill.tail + tailSpill.stop * stop) *
         (wrecked.tails[index] ?? 1) *
-        Math.max(this.lampGloom, this.shelter.lamps) ** 2
+        (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
