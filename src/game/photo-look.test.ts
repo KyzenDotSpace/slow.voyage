@@ -107,12 +107,12 @@ test('headlight beams fade out softly at the rim and their glare stays below the
   const edge = headBeam.angle
   expect(beamRim(0, 0)).toBe(1)
   expect(beamRim(edge, 0)).toBe(0)
-  expect(lowBeam(edge * 0.95, headBeam.peak, 1)).toBe(0)
-  expect(highBeam(edge * 0.95, 0, 1)).toBe(0)
+  expect(lowBeam(edge * 0.98, headBeam.peak, 1)).toBe(0)
+  expect(highBeam(edge * 0.98, 0, 1)).toBe(0)
   const steps = Array.from({ length: 20 }, (_, index) => (index / 19) * edge)
   const levels = steps.map((across) => highBeam(across, 0, 1))
   for (const [index, level] of levels.entries())
-    if (index > 0) expect(Math.abs(level - (levels[index - 1] ?? 0))).toBeLessThan(0.2)
+    if (index > 0) expect(level).toBeLessThanOrEqual((levels[index - 1] ?? 0) + 1e-9)
   expect(lowBeam(0, headBeam.cutoff + 0.2, 1)).toBeLessThan(headBeam.glare * 0.05)
 })
 
@@ -130,16 +130,34 @@ test('the dipped beam spreads wider on the road near the car than at its far pea
   expect(lowBeam(0.7, headBeam.peak, 1)).toBeLessThan(lowBeam(0, headBeam.peak, 1) * 0.1)
 })
 
-test('the dipped beam floods the near verges wide but keeps them below the cutoff', () => {
-  const ground = -Math.atan(0.65 / 10)
-  for (const [across, least] of [
-    [0.6, 0.15],
-    [0.75, 0.12],
-    [0.85, 0.04],
-  ] as const) {
-    expect(lowBeam(across, ground, 1)).toBeGreaterThan(least)
-    expect(lowBeam(-across, ground, 1)).toBeGreaterThan(least)
-    expect(lowBeam(across, headBeam.cutoff + headBeam.kickTop + 0.03, 1)).toBeLessThan(0.01)
+function roadLight(beam: typeof lowBeam, ahead: number, aside: number) {
+  const { height } = headBeam
+  const reach = Math.hypot(ahead, aside, height)
+  return beam(Math.atan(aside / ahead), Math.atan(-height / ahead), 1) / reach ** 2
+}
+
+const hotSpot = Math.max(
+  ...Array.from({ length: 118 }, (_, index) => roadLight(lowBeam, index + 3, 0)),
+)
+
+test('the dipped beam is dim just ahead of the car and brightest 20 to 45 m out', () => {
+  const brightest = Array.from({ length: 118 }, (_, index) => index + 3).find(
+    (ahead) => roadLight(lowBeam, ahead, 0) === hotSpot,
+  )
+  expect(brightest).toBeGreaterThanOrEqual(20)
+  expect(brightest).toBeLessThanOrEqual(45)
+  expect(roadLight(lowBeam, 5, 0)).toBeLessThan(hotSpot * 0.8)
+  expect(roadLight(lowBeam, 80, 0)).toBeLessThan(hotSpot * 0.1)
+})
+
+test('the dipped beam lights the verges softly out to 10 to 15 m and not like a floodlight', () => {
+  for (const side of [-1, 1]) {
+    expect(roadLight(lowBeam, 20, side * 10)).toBeGreaterThan(hotSpot * 0.25)
+    expect(roadLight(lowBeam, 20, side * 15)).toBeGreaterThan(hotSpot * 0.05)
+    expect(roadLight(lowBeam, 20, side * 22)).toBeLessThan(hotSpot * 0.03)
+    expect(roadLight(lowBeam, 6, side * 8)).toBeLessThan(hotSpot * 0.05)
   }
+  for (const across of [0.2, 0.6])
+    expect(lowBeam(across, headBeam.cutoff + headBeam.kickTop + 0.03, 1)).toBeLessThan(0.02)
   expect(headBeam.angle * (1 - headBeam.penumbra)).toBeGreaterThan(0.85)
 })

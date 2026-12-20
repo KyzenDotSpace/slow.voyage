@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { fieldGrain, fieldVariation } from './field-noise'
 import { meadowNoise } from './ground'
-import { headBeam } from './lamps'
+import { dippedPattern, headBeam } from './lamps'
 import { originSteps } from './origin'
 import type { Roadway } from './road'
 import { ConditionWindow, type RoadBed, type RoadWear, roadConditionLayout } from './road-condition'
@@ -662,15 +662,14 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
   if (ahead < 0.5 || drop <= 0.0) continue;
   float aside = length(level - roadBeamAims[beam] * ahead) / ahead;
   float upward = -drop / ahead;
-  float below = clamp((${fixed(headBeam.cutoff + headBeam.edge, 4)} - upward) / ${fixed(2 * headBeam.edge, 4)}, 0.0, 1.0);
-  float toward = (upward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
-  float beamNear = min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-upward, 1e-3), 2.0));
-  float spot = ${fixed(headBeam.floor, 4)} * beamNear + ${fixed(1 - headBeam.floor, 4)} / (1.0 + toward * toward);
-  float wide = ${fixed(headBeam.width, 4)} * (1.0 + ${fixed(headBeam.widen, 2)} * max(0.0, ${fixed(headBeam.peak, 4)} - upward));
-  float spread = exp(-aside * aside / (wide * wide));
-  float fringe = exp(-aside * aside / (wide * wide * 4.0));
+  float lit = smoothstep(${fixed(headBeam.cutoff + headBeam.edge, 4)}, ${fixed(headBeam.cutoff - headBeam.edge, 4)}, upward);
+  float along = ${fixed(headBeam.height, 3)} / max(${fixed(headBeam.height / dippedPattern.hot, 5)}, -upward);
+  float side = along * aside;
+  float ground = (${fixed(dippedPattern.near, 3)} + ${fixed(1 - dippedPattern.near, 3)} * smoothstep(${fixed(dippedPattern.rise[0], 1)}, ${fixed(dippedPattern.rise[1], 1)}, along)) * exp(-side * side / ${fixed(dippedPattern.verge ** 2, 2)});
+  float spreadOver = (along * along + side * side + ${fixed(headBeam.height ** 2, 4)}) / ${fixed(dippedPattern.hot ** 2 + headBeam.height ** 2, 3)};
+  float fringe = exp(-aside * aside / 0.52);
   float rim = 1.0 - smoothstep(${fixed(headBeam.rim[0] * headBeam.angle, 4)}, ${fixed(headBeam.rim[1] * headBeam.angle, 4)}, length(vec2(aside, upward)));
-  float shape = (below * below * (3.0 - 2.0 * below) * spot * (0.25 * fringe + 0.75 * spread) + ${fixed(headBeam.glare, 4)} * fringe * exp(-abs(upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)})) * rim;
+  float shape = (lit * ground * spreadOver + ${fixed(headBeam.glare, 4)} * fringe * exp(-abs(upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)}) * (1.0 - lit)) * rim;
   float reach = length(offset);
   vec3 toBeam = -offset / reach;
   float facingBeam = max(dot(normalize(mix(roadUp, toBeam, ${fixed(headBeam.backscatter, 2)})), toBeam), 0.0);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { AutoBeam, autoBeam, beamBlocked, beamWanted } from './high-beam'
-import { highBeam, lowBeam, mainBeam } from './lamps'
+import { headBeam, highBeam, lowBeam } from './lamps'
 import { Signals } from './signals'
 
 const step = 1 / 60
@@ -53,15 +53,19 @@ describe('automatic main beam', () => {
     expect(signals.beam(1).high).toBe(0)
   })
 
-  test('main beam lights the verges brighter and wider than the dipped beam', () => {
-    const upward = mainBeam.peak
-    for (const [across, least] of [
-      [0.3, 0.45],
-      [0.45, 0.22],
-    ] as const) {
-      expect(highBeam(across, upward, 1)).toBeGreaterThan(least)
-      expect(highBeam(-across, upward, 1)).toBeGreaterThan(least)
-      expect(highBeam(across, upward, 1)).toBeGreaterThan(lowBeam(across, upward, 1) * 3)
+  test('main beam carries the road out to 150 to 200 m and leaves the near field as it was', () => {
+    const roadLight = (beam: typeof lowBeam, ahead: number, aside = 0) => {
+      const { height } = headBeam
+      const reach = Math.hypot(ahead, aside, height)
+      return beam(Math.atan(aside / ahead), Math.atan(-height / ahead), 1) / reach ** 2
     }
+    const hot = roadLight(lowBeam, 25)
+    expect(roadLight(highBeam, 150)).toBeGreaterThan(hot * 0.3)
+    expect(roadLight(highBeam, 200)).toBeGreaterThan(hot * 0.15)
+    expect(roadLight(lowBeam, 150)).toBeLessThan(hot * 0.01)
+    expect(roadLight(highBeam, 150)).toBeGreaterThan(roadLight(highBeam, 150, 8) * 1.2)
+    for (const ahead of [5, 10, 15])
+      for (const aside of [0, 4, 8])
+        expect(roadLight(highBeam, ahead, aside)).toBeCloseTo(roadLight(lowBeam, ahead, aside), 8)
   })
 })

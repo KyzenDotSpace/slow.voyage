@@ -1660,6 +1660,8 @@ export class RoadEngine {
       cookie.userData.kerb = kerb
       this.dippedCookie?.dispose()
       this.dippedCookie = cookie
+      this.mainCookie?.dispose()
+      this.mainCookie = headlightCookie(kerb, true)
       for (const light of this.headlights) light.map = cookie
     }
     for (const [index, light] of this.headlights.entries()) {
@@ -1824,14 +1826,7 @@ export class RoadEngine {
     this.precipitation.light(this.lampAt, this.lampAim, left.intensity / headBeam.intensity)
   }
   aimHeadlights(high: number, level: number) {
-    const kerb = this.settings.rightHandDrive ? -1 : 1
-    const main = high > 0.5
-    if (main && this.mainCookie?.userData.kerb !== kerb) {
-      this.mainCookie?.dispose()
-      this.mainCookie = headlightCookie(kerb, true)
-      this.mainCookie.userData.kerb = kerb
-    }
-    const cookie = main ? this.mainCookie : this.dippedCookie
+    const cookie = high > 0.5 ? this.mainCookie : this.dippedCookie
     for (const [index, light] of this.headlights.entries()) {
       light.intensity =
         index < this.car.headlightPositions.length

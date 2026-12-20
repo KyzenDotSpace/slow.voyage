@@ -6,7 +6,7 @@ import type { CameraMode, Weather } from './world'
 export const beamLayout = { reach: 24, spread: 3, drop: 0.045, segments: 28 } as const
 
 export const headBeam = {
-  intensity: 1300,
+  intensity: 4500,
   reach: 90,
   angle: 1,
   penumbra: 0.1,
@@ -15,22 +15,45 @@ export const headBeam = {
   aim: 40,
   lead: 0.3,
   toeOut: 1.12,
-  cookie: 512,
+  cookie: { width: 512, height: 1024 },
+  height: 0.75,
   cutoff: -0.011,
   kick: Math.tan((15 * Math.PI) / 180),
   kickTop: 0.012,
-  edge: 0.008,
+  edge: 0.003,
   peak: -0.014,
   peakSpread: 0.03,
   floor: 0.07,
   nearFade: 0.06,
-  width: 0.36,
-  widen: 9,
   glare: 0.035,
   glareRise: 0.045,
-  rim: [0.3, 0.85],
-  flood: { level: 0.26, width: 0.88, side: [0.3, 0.75], near: [0.012, 0.06], rim: [0.76, 0.95] },
+  rim: [0.6, 0.97],
 } as const
+
+export const dippedPattern = { hot: 40, near: 0.22, rise: [3, 26], verge: 11 } as const
+
+export const mainPattern = {
+  far: 2.2,
+  from: 60,
+  fade: 110,
+  furthest: 260,
+  centre: 0.05,
+  wide: 0.2,
+  share: 0.55,
+  most: 45,
+  above: 0.035,
+} as const
+
+function smooth(from: number, to: number, value: number) {
+  const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
+  return amount * amount * (3 - 2 * amount)
+}
+
+function spreadOver(distance: number, side: number) {
+  const { height } = headBeam
+  const { hot } = dippedPattern
+  return (distance * distance + side * side + height * height) / (hot * hot + height * height)
+}
 
 const directCall =
   'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );'
@@ -61,10 +84,6 @@ export function backscatterLit(material: THREE.Material) {
     shader.fragmentShader = spotBackscatter(shader.fragmentShader)
   }
   material.customProgramCacheKey = () => `${key}-backscatter`
-}
-
-export function beamNear(upward: number) {
-  return Math.min(1, (headBeam.nearFade / Math.max(-upward, 1e-3)) ** 2)
 }
 
 export function beamRim(
@@ -109,83 +128,65 @@ export function lampWarm(level: number, target: number, dt: number) {
 }
 
 export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
-  const { cutoff, kick, kickTop, edge, peak, peakSpread, floor, glare } = headBeam
-  const width = headBeam.width * (1 + headBeam.widen * Math.max(0, peak - upward))
+  const { cutoff, kick, kickTop, edge, glare, glareRise, height } = headBeam
+  const { hot, near, rise, verge } = dippedPattern
   const kerbward = Math.max(0, across * kerb)
   const line = cutoff + Math.min(kerbward * kick, kickTop)
-  const below = Math.min(1, Math.max(0, (line + edge - upward) / (2 * edge)))
-  const lit = below * below * (3 - 2 * below)
-  const toward = (upward - peak) / peakSpread
-  const spot = floor * beamNear(upward) + (1 - floor) / (1 + toward * toward)
-  const centre = across - 0.04 * kerb
-  const spread = Math.exp(-(centre * centre) / (width * width))
-  const fringe = Math.exp(-(across * across) / (width * width * 4))
-  const glow = glare * fringe * Math.exp(-Math.abs(upward - line) / headBeam.glareRise)
-  const [nearFrom, nearTo] = headBeam.flood.near
-  const close = Math.min(1, Math.max(0, (line - upward - nearFrom) / (nearTo - nearFrom)))
-  const wide = (across / headBeam.flood.width) ** 4
-  const [sideFrom, sideTo] = headBeam.flood.side
-  const side = Math.min(1, Math.max(0, (Math.abs(across) - sideFrom) / (sideTo - sideFrom)))
-  const flood =
-    headBeam.flood.level *
-    lit *
-    close *
-    close *
-    (3 - 2 * close) *
-    side *
-    side *
-    (3 - 2 * side) *
-    Math.exp(-wide)
-  return Math.min(
-    1,
-    (lit * spot * (0.25 * fringe + 0.75 * spread) + glow) * beamRim(across, upward) +
-      flood * beamRim(across, upward, headBeam.flood.rim),
-  )
-}
-
-export const mainBeam = {
-  peak: 0.004,
-  spread: 0.05,
-  width: 0.22,
-  fringe: 0.62,
-  floor: 0.1,
-  verge: 0.5,
+  const lit = smooth(line + edge, line - edge, upward)
+  const distance = height / Math.max(height / hot, -Math.tan(upward))
+  const side = distance * Math.tan(across)
+  const ground =
+    (near + (1 - near) * smooth(rise[0], rise[1], distance)) * Math.exp(-((side / verge) ** 2))
+  const fringe = Math.exp(-(across * across) / 0.52)
+  const glow = glare * fringe * Math.exp(-Math.abs(upward - line) / glareRise) * (1 - lit)
+  return (lit * ground * spreadOver(distance, side) + glow) * beamRim(across, upward)
 }
 
 export function highBeam(across: number, upward: number, kerb: 1 | -1) {
-  const { peak, spread, width, fringe, floor, verge } = mainBeam
-  const toward = (upward - peak) / spread
-  const spot = floor * beamNear(upward) + (1 - floor) / (1 + toward * toward)
-  const core = Math.exp(-(across * across) / (width * width))
-  const edge = Math.exp(-(across * across) / (fringe * fringe))
-  return Math.max(
-    lowBeam(across, upward, kerb),
-    Math.min(1, spot * (verge * edge + (1 - verge) * core) + headBeam.glare * edge) *
-      beamRim(across, upward),
-  )
+  const { height } = headBeam
+  const { far, from, fade, furthest, centre, wide, share, most, above } = mainPattern
+  const horizon = height / furthest
+  const distance = height / Math.max(horizon, -Math.tan(upward))
+  const level =
+    (far / (1 + ((distance - from) / fade) ** 2)) *
+    smooth(dippedPattern.hot * 0.9, dippedPattern.hot * 2.2, distance)
+  const lateral =
+    share * Math.exp(-((across / centre) ** 2)) + (1 - share) * Math.exp(-((across / wide) ** 2))
+  const raised = upward > -horizon ? Math.exp(-(((upward + horizon) / above) ** 2)) : 1
+  const reach =
+    Math.min(most, level * lateral * spreadOver(distance, distance * Math.tan(across))) * raised
+  return Math.max(lowBeam(across, upward, kerb), reach * beamRim(across, upward))
 }
 
-export function headlightCookiePixels(size: number, kerb: 1 | -1, high = false) {
-  const pixels = new Uint8Array(size * size * 4)
+export function headlightCookiePixels(kerb: 1 | -1, high = false) {
+  const { width, height } = headBeam.cookie
+  const pixels = new Uint16Array(width * height * 4)
   const reach = Math.tan(headBeam.angle)
-  for (let row = 0; row < size; row++) {
-    const upward = Math.atan((((row + 0.5) / size) * 2 - 1) * reach)
-    for (let column = 0; column < size; column++) {
-      const across = Math.atan((((column + 0.5) / size) * 2 - 1) * reach)
+  const one = THREE.DataUtils.toHalfFloat(1)
+  for (let row = 0; row < height; row++) {
+    const upward = Math.atan((((row + 0.5) / height) * 2 - 1) * reach)
+    for (let column = 0; column < width; column++) {
+      const across = Math.atan((((column + 0.5) / width) * 2 - 1) * reach)
       const level = high ? highBeam(across, upward, kerb) : lowBeam(across, upward, kerb)
-      const index = (row * size + column) * 4
-      pixels[index] = Math.round(255 * level)
-      pixels[index + 1] = Math.round(250 * level)
-      pixels[index + 2] = Math.round(238 * level)
-      pixels[index + 3] = 255
+      const index = (row * width + column) * 4
+      pixels[index] = THREE.DataUtils.toHalfFloat(level)
+      pixels[index + 1] = THREE.DataUtils.toHalfFloat(level * 0.98)
+      pixels[index + 2] = THREE.DataUtils.toHalfFloat(level * 0.933)
+      pixels[index + 3] = one
     }
   }
   return pixels
 }
 
 export function headlightCookie(kerb: 1 | -1, high = false) {
-  const size = headBeam.cookie
-  const texture = new THREE.DataTexture(headlightCookiePixels(size, kerb, high), size, size)
+  const { width, height } = headBeam.cookie
+  const texture = new THREE.DataTexture(
+    headlightCookiePixels(kerb, high),
+    width,
+    height,
+    THREE.RGBAFormat,
+    THREE.HalfFloatType,
+  )
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearFilter
   texture.needsUpdate = true
