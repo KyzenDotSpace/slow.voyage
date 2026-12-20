@@ -112,6 +112,8 @@ export const airLook = {
   cloudScale: 1 / 900,
   cloudSoft: 0.22,
   cloudShade: 0.42,
+  skyRise: 0.012,
+  ceiling: 0.75,
 } as const
 
 export const closureFade = { onset: 75, full: 400 } as const
@@ -185,7 +187,8 @@ vec3 airLight(vec3 color, vec3 view, float solid) {
   float cosine = dot(ray, sunDirection);
   float lobe = airLobe(cosine);
   vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
-  return mix(color, airTint(ray), clamp(thick, 0.0, 1.0) * solid);
+  vec3 behind = skySample(normalize(vec3(ray.x, max(ray.y, ${airLook.skyRise.toFixed(3)} * length(ray.xz)), ray.z)), 0.0);
+  return mix(color, min(airTint(ray), behind), clamp(thick, 0.0, ${airLook.ceiling.toFixed(2)}) * solid);
 }
 `
 
@@ -477,9 +480,9 @@ void main() {
   vec3 drops = lensRain > 0.0 ? lensDrops(vUv) : vec3(0.0);
   vec2 sight = vUv + drops.xy;
   vec4 scene = texture2D(source, sight);
-  float solid = clamp(scene.a, 0.0, 1.0);
-  vec3 color = fringed(source, sight, scene.rgb);
   float depthValue = texture2D(depth, sight).x;
+  float solid = depthValue < 1.0 ? 1.0 : clamp(scene.a, 0.0, 1.0);
+  vec3 color = fringed(source, sight, scene.rgb);
   ${expose('source', 'sight', 'depthValue')}
   ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
   float shadeKey = depthValue < 1.0 ? min(1.0, -viewDepth(depthValue) / shadeFar) : 1.0;
