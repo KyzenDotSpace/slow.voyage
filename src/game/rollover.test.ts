@@ -105,7 +105,7 @@ describe('rolling over', () => {
   })
 
   test('a hard launch off one side rolls the car onto its roof, under physics alone', () => {
-    const { car, leaned, over } = drive('touring', { ramp: 1.3, speed: 20, seconds: 8 })
+    const { car, leaned, over } = drive('touring', { ramp: 1.3, speed: 18, seconds: 8 })
     expect(leaned).toBeGreaterThan(Math.PI * 0.75)
     expect(Math.abs(Math.cos(car.roll) + 1)).toBeLessThan(0.05)
     expect(Math.hypot(car.speed, car.lateralSpeed)).toBeLessThan(0.5)

@@ -21,7 +21,7 @@ import {
 import { Crosswind } from './crosswind'
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
 import { Drift, drift as driftLimits, frontAlignment } from './drift'
-import { forwardDriveForce, reverseDriveForce } from './drive'
+import { forwardDriveForce, limiterShare, reverseDriveForce } from './drive'
 import {
   LaunchControl,
   type LaunchPhase,
@@ -256,13 +256,19 @@ export class CarPhysics {
     const residual = film.gripFactor(settings.weather)
     return surfaceGrip(settings, onRoad, sand, shelter) * (onRoad ? residual : 1)
   }
+  corneringGrip(onRoad: boolean, sand = false) {
+    return this.drivingGrip(onRoad, sand) * fitCar(this.world.settings).metrics.sideReach
+  }
   routeSpeed(targetSpeed: number) {
     const direction = targetSpeed < 0 ? -1 : 1
     const settings = this.world.settings
     const metrics = fitCar(settings).metrics
     const surface = this.world.surface(this.x, this.s)
     const traction = this.drivingGrip(surface.onRoad, surface.sand) * 9.81
-    const lateralAcceleration = Math.min(4, traction * 0.6)
+    const lateralAcceleration = Math.min(
+      4,
+      this.corneringGrip(surface.onRoad, surface.sand) * 9.81 * 0.6,
+    )
     const speed = Math.abs(this.speed)
     const braking = Math.max(
       0.2,
@@ -423,7 +429,9 @@ export class CarPhysics {
       ? -reverseDriveForce(input.brake, vehicle, settings.power, reverseGovernor)
       : (forwardDriveForce(v, input.throttle, this.boosting, vehicle, settings.power) +
           (this.boosting
-            ? input.throttle * nitroForce(v, vehicle, settings.power, fitted.nitro.surge)
+            ? input.throttle *
+              nitroForce(v, vehicle, settings.power, fitted.nitro.surge) *
+              limiterShare(v, vehicle)
             : 0)) *
           pull *
           this.fault.power -
@@ -433,6 +441,8 @@ export class CarPhysics {
       launch === 'launching'
         ? targetForce
         : this.driveForce + clamp(targetForce - this.driveForce, -jerk, jerk)
+    if (targetForce >= 0 && limiterShare(v, vehicle) < 1)
+      this.driveForce = Math.min(this.driveForce, targetForce)
     const bite = vehicle.brake * brakeShare(fitted.brakes, this.brakeHeat)
     this.brakeForce = brake
       ? Math.min(bite * brake, this.brakeForce + (bite * dt) / brakeResponseSeconds)
@@ -454,7 +464,8 @@ export class CarPhysics {
       dt,
     )
     const gripSteering = Math.atan(
-      (vehicle.wheelbase * this.drivingGrip(!this.offroad, this.sand) * 9.81) / Math.max(v * v, 1),
+      (vehicle.wheelbase * this.corneringGrip(!this.offroad, this.sand) * 9.81) /
+        Math.max(v * v, 1),
     )
     this.tireSteeringLimit = Math.atan(Math.tan(gripSteering) * gripSteeringShare)
     const frontAxle = this.suspension.wheels.find((wheel) => wheel.front)?.localS ?? 0

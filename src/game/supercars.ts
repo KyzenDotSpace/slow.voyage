@@ -4,6 +4,7 @@ export type SupercarModel = (typeof supercarModels)[number]
 export const supercarChassis = {
   classic: {
     mass: 1550,
+    pull: 1,
     drag: 0.0008,
     brakeReach: 1,
     centerOfMassHeight: 0.32,
@@ -11,6 +12,7 @@ export const supercarChassis = {
   },
   grand: {
     mass: 1725,
+    pull: 0.877,
     drag: 0.00079,
     brakeReach: 0.93,
     centerOfMassHeight: 0.41,
@@ -18,6 +20,7 @@ export const supercarChassis = {
   },
   longtail: {
     mass: 1460,
+    pull: 0.877,
     drag: 0.00072,
     brakeReach: 1.02,
     centerOfMassHeight: 0.33,
@@ -25,6 +28,7 @@ export const supercarChassis = {
   },
   track: {
     mass: 1370,
+    pull: 0.877,
     drag: 0.00098,
     brakeReach: 1.08,
     centerOfMassHeight: 0.31,

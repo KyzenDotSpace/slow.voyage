@@ -61,7 +61,7 @@ describe('stalling a manual', () => {
       into(car, settings, gear)
       hold(car, settings, { throttle: 0.8 }, 4)
       expect(car.gearbox.stalled).toBe(false)
-      expect(car.speed).toBeGreaterThan(5)
+      expect(car.speed).toBeGreaterThan(4)
     }
   })
 

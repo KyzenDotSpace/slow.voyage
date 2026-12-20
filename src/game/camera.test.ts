@@ -7,6 +7,7 @@ import { renderedGround } from './ground-fixture'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { createVehicleModel } from './model'
 import { antilock } from './tires'
+import { vehicleMetrics } from './vehicles'
 import { defaults, vehicles, World } from './world'
 
 function fixture(aspect = 16 / 9) {
@@ -121,9 +122,10 @@ test('speed field of view is smooth, bounded, and symmetric in reverse', () => {
     return camera.fov
   }
   const widest = chaseFraming.fov + chaseFraming.widening
+  const top = vehicleMetrics[defaults.vehicle].maxSpeed
   expect(result(0, 60)).toBeCloseTo(chaseFraming.fov, 3)
-  expect(result(45, 60)).toBeCloseTo(widest, 3)
-  expect(result(-45, 60)).toBeCloseTo(result(45, 60), 6)
+  expect(result(top, 60)).toBeCloseTo(widest, 3)
+  expect(result(-top, 60)).toBeCloseTo(result(top, 60), 6)
   expect(result(1000, 60)).toBeLessThanOrEqual(widest + 1e-4)
   expect(result(25, 30)).toBeCloseTo(result(25, 144), 6)
 })

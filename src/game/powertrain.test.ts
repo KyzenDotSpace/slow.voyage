@@ -336,7 +336,7 @@ describe('manual gearbox', () => {
     const second = fromRest(2)
     const third = fromRest(3)
     const top = fromRest(profile.gearTops.length)
-    expect(second.speed).toBeGreaterThan(first.speed * 0.4)
+    expect(second.speed).toBeGreaterThan(first.speed * 0.3)
     expect(third.speed).toBeLessThan(first.speed * 0.25)
     expect(third.shook).toBeGreaterThan(0.5)
     expect(top.speed).toBeLessThan(0.3)

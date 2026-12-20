@@ -26,7 +26,8 @@ export function groundResistance(
     Math.min(groundDrag.most, drag.base + speed * drag.linear + speed ** 4 * drag.quartic) * pressed
   )
 }
-const longitudinalShare = { minimum: 0.6, maximum: 1, holdSpeed: 0.5 }
+const longitudinalShare = { minimum: 0.6, holdSpeed: 0.5 }
+const riderSettle = { speed: 5 }
 export const antilock = {
   reach: 1.3,
   peak: 0.9,
@@ -269,9 +270,10 @@ export function solveTires(
   const carried = drivenLoad > 0 && drive * pose.speed > 0 ? Math.min(Math.abs(drive), airDrag) : 0
   const thrust = Math.sign(drive) * (Math.max(Math.abs(drive), crawlPull) - carried)
   const brakeShare = brakeShares(wheels, capacities, metrics.brakeBias, settings.brakeDistribution)
-  const reach = brake > 0 ? antilock.reach * metrics.brakeReach : 1
-  const ceiling =
-    brake > 0 ? reach * (settings.antilock ? antilock.peak : 1) : longitudinalShare.maximum
+  const settled = metrics.trackWidth ? 1 : clamp(Math.abs(pose.speed) / riderSettle.speed, 0, 1)
+  const braking = 1 + (metrics.brakeReach - 1) * settled
+  const reach = antilock.reach * (brake > 0 ? braking : 1)
+  const ceiling = brake > 0 ? reach * (settings.antilock ? antilock.peak : 1) : reach
   const pulsed =
     brake > 0 && settings.antilock && antilockPhase !== undefined
       ? reach * antilockCeiling(antilockPhase)
@@ -289,7 +291,7 @@ export function solveTires(
   )
   const pull = (wheel: WheelState) =>
     brake === 0 && driven(metrics.drivetrain, wheel)
-      ? metrics.driveReach * (wheel.onRoad ? 1 : crawlReach)
+      ? metrics.driveReach * (wheel.onRoad ? 1 : crawlReach / antilock.reach)
       : 1
   for (let i = 0; i < wheels.length; i++) {
     const wheel = wheels[i]
@@ -415,13 +417,14 @@ export function solveTires(
       const effectiveInverseMass = inverseMass + lever * lever * inverseInertia
       const sliding = rearSlide < 1 && !wheel.front
       const limit =
-        wheel.spinning && !sliding
+        metrics.sideReach *
+        (wheel.spinning && !sliding
           ? capacity * breakaway.spinLateral
           : hold *
             (sliding ? rearSlide : 1) *
             Math.sqrt(
               Math.max(0, 1 - (wheel.longitudinalImpulse / (hold * reach * pull(wheel))) ** 2),
-            )
+            ))
       const next = clamp(
         wheel.lateralImpulse - motion.lateral / effectiveInverseMass,
         -limit,

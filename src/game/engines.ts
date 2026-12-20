@@ -8,7 +8,7 @@ import { engineSounds, supercarSounds } from './engine-sound'
 import { type BikeId, type BikeSpec, bikes, defaultBike } from './motorcycles'
 import { type EngineProfile, engineProfiles, supercarProfiles } from './powertrain'
 import { type SupercarModel, supercarChassis } from './supercars'
-import { type VehicleMetrics, vehicleMetrics } from './vehicles'
+import { type Drivetrain, type VehicleMetrics, vehicleMetrics } from './vehicles'
 import type { EngineId, Settings, Vehicle } from './world'
 
 export {
@@ -74,16 +74,17 @@ export const carNitro = {
   shortest: 4.5,
   fade: 140,
 }
-export const referenceMass: Record<Vehicle, number> = {
-  touring: 1500,
-  roadster: 1100,
-  hatchback: 1250,
-  supercar: 1550,
-  pickup: 2100,
-  motorcycle: 220,
-  bus: 2600,
+export const carTune = { rolling: 0.3 }
+export const bodyPull = {
+  scale: { front: 6.33, rear: 7.9, all: 8.33 } as Record<Drivetrain, number>,
+  exponent: 0.59,
 }
-export const carTune = { most: 2.6, rolling: 0.3 }
+
+export function bodyAcceleration(power: number, body: Pick<CarBody, 'mass' | 'drive' | 'pull'>) {
+  return (
+    body.pull * bodyPull.scale[body.drive] * ((power * 1000) / body.mass / 100) ** bodyPull.exponent
+  )
+}
 
 export function nitroFor(body: CarBody) {
   const perTonne = horsepower(engineCatalog[body.engine].power) / (body.mass / 1000)
@@ -121,44 +122,35 @@ export const slickGrip = 1.2
 export function driveReach(body: CarBody) {
   if (body.drive === 'all') return 1
   const [front, rear] = body.tyres
-  const share = body.drive === 'front' ? body.frontWeight : 1 - body.frontWeight
   const tyre = body.drive === 'front' ? front : rear
   const width = (2 * tyre.width) / (front.width + rear.width)
-  return 2 * share * width * (body.slicks ? slickGrip : 1)
+  return width * (body.slicks ? slickGrip : 1)
 }
 
 function fitBody(vehicle: Vehicle, engine: SwapEngine | null, body: CarBody): Fitted {
   const stock = bodyMetrics(vehicleMetrics[vehicle], body)
   const original = engineProfiles[vehicle]
   const own = engineCatalog[body.engine]
-  const perMass = own.power / body.mass / (stockPower[vehicle] / referenceMass[vehicle])
-  const carShare = Math.min(
-    engineSwap.most,
-    Math.max(engineSwap.least, perMass ** engineSwap.exponent),
-  )
-  const engineShare =
-    engine && engine !== body.engine
-      ? (engineCatalog[engine].power / own.power) ** engineSwap.exponent
-      : 1
-  const native = stock.acceleration * carShare
+  const fitted = engine ? engineCatalog[engine] : own
+  const native = bodyAcceleration(own.power, body)
   const top = body.topSpeed
   const push = forwardDriveForce(top, 1, false, { acceleration: native, maxSpeed: top }, 1) - 0.1
   const rollingResistance = Math.min(stock.rollingResistance, (carTune.rolling * push) / top)
   const drag = Math.max(0.00005, (push - rollingResistance * top) / (top * top))
   const tuned = {
     ...stock,
-    acceleration:
-      stock.acceleration *
-      Math.min(carTune.most, Math.max(engineSwap.least, carShare * engineShare)),
+    acceleration: bodyAcceleration(fitted.power, body),
     rollingResistance,
     drag,
     brake: (stock.brake * brakeSpecs[body.brakes].grip) / brakeSpecs[vehicleBrakes[vehicle]].grip,
-    brakeReach: Math.sqrt(brakeSpecs[body.brakes].grip / brakeSpecs[vehicleBrakes[vehicle]].grip),
+    brakeReach:
+      stock.brakeReach *
+      Math.sqrt(brakeSpecs[body.brakes].grip / brakeSpecs[vehicleBrakes[vehicle]].grip),
     drivetrain: body.drive,
     driveReach: driveReach(body),
     maxSpeed: top,
   }
-  const reached = engineShare === 1 ? top : terminalSpeed(tuned)
+  const reached = fitted === own ? top : terminalSpeed(tuned)
   const metrics = { ...tuned, maxSpeed: reached }
   const reach = reached / vehicleMetrics[vehicle].maxSpeed
   const spec = engine ? engineCatalog[engine] : null
@@ -173,17 +165,16 @@ function fitBody(vehicle: Vehicle, engine: SwapEngine | null, body: CarBody): Fi
   }
 }
 
-export const bikeTune = { power: 70, mass: 300, rider: 80, wheelie: 11.5 } as const
+export const bikeTune = { rider: 80, wheelie: 16.5, scale: 8.26, exponent: 0.51 } as const
 
 function fitBike(bike: BikeSpec, id: BikeId): Fitted {
   const stock = vehicleMetrics.motorcycle
   const { wheelbase } = bikeGeometry(id)
-  const perMass = bike.power / (bike.mass + bikeTune.rider) / (bikeTune.power / bikeTune.mass)
-  const share = Math.min(
-    engineSwap.most,
-    Math.max(engineSwap.least, perMass ** engineSwap.exponent),
+  const perMass = (bike.power * 1000) / (bike.mass + bikeTune.rider) / 100
+  const acceleration = Math.min(
+    bikeTune.wheelie,
+    (bike.pull ?? 1) * bikeTune.scale * perMass ** bikeTune.exponent,
   )
-  const acceleration = Math.min(bikeTune.wheelie, stock.acceleration * share)
   const top = bike.topSpeed / 3.6
   const push = forwardDriveForce(top, 1, false, { acceleration, maxSpeed: top }, 1) - 0.1
   const rollingResistance = Math.min(stock.rollingResistance, (carTune.rolling * push) / top)
@@ -201,7 +192,8 @@ function fitBike(bike: BikeSpec, id: BikeId): Fitted {
       drag,
       maxSpeed: top,
       brake: stock.brake * grip,
-      brakeReach: Math.sqrt(grip),
+      brakeReach: stock.brakeReach * Math.sqrt(grip) * (bike.stop ?? 1),
+      sideReach: bike.lean ? Math.tan((bike.lean * Math.PI) / 180) : 1,
     },
     profile: bike.profile,
     sound: bike.sound,
@@ -234,7 +226,7 @@ export function fitEngine(
   const known = fittings.get(key)
   if (known) return known
   const base = bodyMetrics(vehicleMetrics[vehicle], body)
-  const { mass, drag, brakeReach, centerOfMassHeight } = supercarChassis[variant]
+  const { mass, drag, brakeReach, centerOfMassHeight, pull } = supercarChassis[variant]
   const stock =
     variant === 'classic'
       ? base
@@ -244,7 +236,7 @@ export function fitEngine(
           drag,
           brakeReach,
           centerOfMassHeight,
-          acceleration: (base.acceleration * base.mass) / mass,
+          acceleration: (pull * base.acceleration * base.mass) / mass,
         }
   const original = vehicle === 'supercar' ? supercarProfiles[variant] : engineProfiles[vehicle]
   let fitted: Fitted
