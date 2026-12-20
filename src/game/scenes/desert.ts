@@ -450,7 +450,15 @@ export const desert: Scene = {
     },
     {
       kinds: ['tussock', 'tussock', 'scrub'],
-      count: 36,
+      count: 30,
+      band: [5, 14],
+      bias: 1.4,
+      slope: 0.5,
+      clumped: true,
+    },
+    {
+      kinds: ['scrub', 'scrub', 'hoodia'],
+      count: 6,
       band: [5, 14],
       bias: 1.4,
       slope: 0.5,
