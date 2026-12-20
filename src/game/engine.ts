@@ -17,7 +17,7 @@ import { DriveAudio } from './audio'
 import { away, idleTime, untouched } from './away'
 import { rockSnow } from './boulders'
 import { Calipers } from './calipers'
-import { DrivingCamera, roadShake } from './camera'
+import { type CameraFraming, DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
@@ -292,6 +292,7 @@ export class RoadEngine {
   private lampBack = new THREE.Vector3()
   private lampSpread = 0
   photo = false
+  private photoReturn: CameraFraming | null = null
   onProgress?: (fraction: number, stage: 'stone' | 'hills' | 'light') => void
   software = false
   retired: UltraPipeline | null = null
@@ -616,7 +617,7 @@ export class RoadEngine {
   beginLook = (event: PointerEvent, button: number) => {
     if (
       !this.started ||
-      !this.view.beginDrag(event.pointerId, event.clientX, event.clientY, this.settings.camera)
+      !this.view.beginDrag(event.pointerId, event.clientX, event.clientY, this.viewMode())
     )
       return false
     this.lookPointer = event.pointerId
@@ -642,10 +643,17 @@ export class RoadEngine {
   contextMenu = (event: Event) => {
     if (this.started && !this.controlsBlocked) event.preventDefault()
   }
+  viewMode() {
+    return this.photo || this.crash.spill.active
+      ? 'chase'
+      : this.started
+        ? this.settings.camera
+        : 'cinematic'
+  }
   cameraWheel = (event: WheelEvent) => {
     if (!this.started || this.controlsBlocked || this.paused) return
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.canvas.clientHeight : 1
-    if (this.view.scroll(event.deltaY * scale, this.settings.camera)) event.preventDefault()
+    if (this.view.scroll(event.deltaY * scale, this.viewMode())) event.preventDefault()
   }
   cameraCenter = () => {
     if (this.started && !this.controlsBlocked && !this.settings.mouseEnabled) this.view.center()
@@ -1120,7 +1128,9 @@ export class RoadEngine {
     })
   }
   setPhoto(photo: boolean) {
-    if (!this.started || this.paused) return
+    if (!this.started || this.paused || photo === this.photo) return
+    if (photo) this.photoReturn = this.view.framing()
+    else if (this.photoReturn) this.view.restore(this.photoReturn)
     this.photo = photo
     this.blur()
     this.emitState()
@@ -2443,12 +2453,7 @@ export class RoadEngine {
         .multiplyScalar(this.lampSpread)
       light.tailLevel.value = tail * 1.6 * tailsLit
     }
-    const cameraMode =
-      this.photo || this.crash.spill.active
-        ? 'chase'
-        : this.started
-          ? this.settings.camera
-          : 'cinematic'
+    const cameraMode = this.viewMode()
     this.car.setExteriorVisible(cameraMode !== 'cockpit' || garaged)
     this.car.setRiderVisible?.(cameraMode !== 'bonnet' || garaged)
     this.wiperBlades.group.visible =
