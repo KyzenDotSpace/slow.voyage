@@ -1204,6 +1204,8 @@ export class RoadEngine {
         (crackLook.beam * beam.level * facing * facing) / (1 + (apart / crackLook.beamReach) ** 2)
     }
     this.crash.view.shine(eye, this.glints)
+    this.crash.view.uniforms.crackBeam.value =
+      crackLook.inside.beam * clamp(this.lampLevel, 0, 1) * this.lampGloom
   }
 
   private crackWay = new THREE.Vector3()
