@@ -69,7 +69,7 @@ export const engineProfiles: Record<Vehicle, EngineProfile> = {
     cruiseShift: 2600,
     upshift: 6200,
     downshift: 1300,
-    gearTops: [11, 19, 28, 38, 50],
+    gearTops: [11, 19, 28, 39, 54],
     shiftSeconds: 0.24,
     launch: 0.28,
     revRate: 11,

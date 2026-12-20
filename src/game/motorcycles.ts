@@ -94,6 +94,9 @@ export interface BikeSpec {
   mass: number
   topSpeed: number
   brakes: BrakeType
+  lean?: number
+  pull?: number
+  stop?: number
   profile: EngineProfile
   sound: EngineSound
 }
@@ -292,6 +295,7 @@ const catalog: Record<BikeId, BikeSpec> = {
     mass: 181,
     topSpeed: 114,
     brakes: 'disc',
+    lean: 42,
     profile: { ...thumperProfile, gearTops: [12, 18.5, 24.5, 30, 35] },
     sound: bikeVoices.hunter350.sound,
   },
@@ -305,6 +309,7 @@ const catalog: Record<BikeId, BikeSpec> = {
     mass: 191,
     topSpeed: 115,
     brakes: 'disc',
+    lean: 41,
     profile: thumperProfile,
     sound: bikeVoices.meteor350.sound,
   },
@@ -392,6 +397,7 @@ const catalog: Record<BikeId, BikeSpec> = {
     mass: 216,
     topSpeed: 165,
     brakes: 'disc',
+    stop: 1.19,
     profile: twinProfile,
     sound: bikeVoices.bear650.sound,
   },
@@ -444,6 +450,8 @@ const catalog: Record<BikeId, BikeSpec> = {
     mass: 317,
     topSpeed: 180,
     brakes: 'disc',
+    pull: 1.15,
+    lean: 26,
     profile: {
       idle: 900,
       redline: 5500,
@@ -564,6 +572,7 @@ const catalog: Record<BikeId, BikeSpec> = {
     mass: 165,
     topSpeed: 170,
     brakes: 'disc',
+    pull: 1.26,
     profile: {
       idle: 1500,
       redline: 10500,

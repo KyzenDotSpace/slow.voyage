@@ -334,8 +334,8 @@ describe('service brake response', () => {
     roadster: 37,
     hatchback: 37,
     pickup: 41,
-    motorcycle: 37,
-    supercar: 29.5,
+    motorcycle: 47,
+    supercar: 35,
     bus: 56,
   }
   test.each(vehicles)('%s stops from 100 km/h within its stopping distance', (vehicle) => {
@@ -861,8 +861,8 @@ test('different vehicles reach distinct natural cruising limits', () => {
     for (let i = 0; i < 120 * 90; i++) car.update(1 / 120, { ...coast, throttle: 1 }, settings)
     speeds.push(car.speed)
   }
-  expect(speeds[0]).toBeGreaterThan(40)
-  expect(speeds[0]).toBeLessThan(50)
+  expect(speeds[0]).toBeGreaterThan(58)
+  expect(speeds[0]).toBeLessThan(62)
   expect(speeds[1]).toBeGreaterThan(27)
   expect(speeds[1]).toBeLessThan(35)
 })

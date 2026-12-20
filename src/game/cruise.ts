@@ -3,7 +3,7 @@ import type { Input } from './physics'
 import type { VehicleMetrics } from './vehicles'
 import { clamp } from './world'
 
-export const cruiseLimits = { reverse: 5, forward: 200 }
+export const cruiseLimits = { reverse: 5, forward: 230 }
 
 export function adjustCruiseSpeed(
   speed: number,

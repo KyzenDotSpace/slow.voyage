@@ -48,7 +48,7 @@ function cross(vehicle: Vehicle, stone: Trunk, speed: number, seconds = 4) {
   car.trunks = () => [stone]
   car.reset(0)
   car.speed = speed
-  const run = { hop: 0, slowest: speed, jolt: 0, finite: true, lean: 0, scraped: 0, car }
+  const run = { hop: 0, slowest: speed, past: 0, jolt: 0, finite: true, lean: 0, scraped: 0, car }
   for (let index = 0; index < seconds * 120; index++) {
     car.update(step, cruising, settings)
     run.hop = Math.max(run.hop, car.y)
@@ -58,6 +58,7 @@ function cross(vehicle: Vehicle, stone: Trunk, speed: number, seconds = 4) {
       run.lean = Math.max(run.lean, Math.abs(car.roll), Math.abs(car.pitch))
       run.scraped = Math.max(run.scraped, car.scrape)
     }
+    if (!run.past && car.s >= stone.s + 8) run.past = car.speed
     run.finite &&= Number.isFinite(car.x + car.s + car.y + car.speed + car.yawRate + car.roll)
   }
   return run
@@ -283,7 +284,7 @@ describe('stones under the floor', () => {
 
   test('the scrape grows with how far the stone stands proud and with speed', () => {
     const loss = (rise: number, speed: number) =>
-      open(speed).car.speed - cross('touring', between(rise), speed).car.speed
+      open(speed).past - cross('touring', between(rise), speed).past
     const jolt = (rise: number, speed: number) => cross('touring', between(rise), speed).jolt
     expect(loss(0.26, 10)).toBeGreaterThan(loss(0.19, 10))
     expect(jolt(0.26, 10)).toBeGreaterThan(jolt(0.19, 10))

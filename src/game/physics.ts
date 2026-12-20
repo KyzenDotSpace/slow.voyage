@@ -256,13 +256,19 @@ export class CarPhysics {
     const residual = film.gripFactor(settings.weather)
     return surfaceGrip(settings, onRoad, sand, shelter) * (onRoad ? residual : 1)
   }
+  corneringGrip(onRoad: boolean, sand = false) {
+    return this.drivingGrip(onRoad, sand) * fitCar(this.world.settings).metrics.sideReach
+  }
   routeSpeed(targetSpeed: number) {
     const direction = targetSpeed < 0 ? -1 : 1
     const settings = this.world.settings
     const metrics = fitCar(settings).metrics
     const surface = this.world.surface(this.x, this.s)
     const traction = this.drivingGrip(surface.onRoad, surface.sand) * 9.81
-    const lateralAcceleration = Math.min(4, traction * 0.6)
+    const lateralAcceleration = Math.min(
+      4,
+      this.corneringGrip(surface.onRoad, surface.sand) * 9.81 * 0.6,
+    )
     const speed = Math.abs(this.speed)
     const braking = Math.max(
       0.2,
@@ -454,7 +460,8 @@ export class CarPhysics {
       dt,
     )
     const gripSteering = Math.atan(
-      (vehicle.wheelbase * this.drivingGrip(!this.offroad, this.sand) * 9.81) / Math.max(v * v, 1),
+      (vehicle.wheelbase * this.corneringGrip(!this.offroad, this.sand) * 9.81) /
+        Math.max(v * v, 1),
     )
     this.tireSteeringLimit = Math.atan(Math.tan(gripSteering) * gripSteeringShare)
     const frontAxle = this.suspension.wheels.find((wheel) => wheel.front)?.localS ?? 0
