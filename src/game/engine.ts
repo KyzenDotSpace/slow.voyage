@@ -19,6 +19,7 @@ import { rockSnow } from './boulders'
 import { Calipers } from './calipers'
 import { type CameraFraming, DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
+import { rearView } from './car-cockpit'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { CinematicPipeline, cinemaLook } from './cinema'
@@ -1613,7 +1614,10 @@ export class RoadEngine {
       for (const material of materials) {
         shelterLit(material)
         if (material.userData.sky === true) {
-          if (material instanceof THREE.MeshStandardMaterial) material.envMap = environment
+          if (material instanceof THREE.MeshStandardMaterial) {
+            material.envMap = live ?? environment
+            material.envMapIntensity = live ? rearView.live : rearView.sky
+          }
         } else if (material instanceof THREE.MeshPhysicalMaterial) {
           material.envMap = live ?? environment
           const base: number = material.userData.envBase ?? material.envMapIntensity
@@ -2758,7 +2762,6 @@ export class RoadEngine {
     if (this.incoming) hidden.push(...unlit(this.incoming.group))
     if (this.effects) hidden.push(this.effects.particles.mesh)
     if (this.life) hidden.push(this.life.group)
-    if (this.traffic) hidden.push(this.traffic.group)
     if (this.cast) hidden.push(this.cast.group)
     const centre = this.mirrorCentre.copy(this.car.group.position)
     centre.z += originAlong()
