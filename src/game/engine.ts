@@ -1610,7 +1610,9 @@ export class RoadEngine {
       const materials = Array.isArray(object.material) ? object.material : [object.material]
       for (const material of materials) {
         shelterLit(material)
-        if (material instanceof THREE.MeshPhysicalMaterial) {
+        if (material.userData.sky === true) {
+          if (material instanceof THREE.MeshStandardMaterial) material.envMap = environment
+        } else if (material instanceof THREE.MeshPhysicalMaterial) {
           material.envMap = live ?? environment
           const base: number = material.userData.envBase ?? material.envMapIntensity
           material.userData.envBase = base
