@@ -115,6 +115,37 @@ export function rideable(trunk: Trunk, wheelRadius: number) {
   return trunk.rise !== undefined && trunk.rise <= wheelRadius * clearance.ride
 }
 
+export const underbody = { felt: 0.01, full: 0.12, loss: 1.4, shake: 0.9, tread: 0.12 }
+
+export const floorClearance: Record<Vehicle, number> = {
+  touring: 0.14,
+  roadster: 0.12,
+  motorcycle: 0.16,
+  bus: 0.2,
+  pickup: 0.23,
+  hatchback: 0.15,
+  supercar: 0.11,
+}
+
+export function underbodyExcess(
+  pose: Pose,
+  footprint: Footprint,
+  trunk: Trunk,
+  track: number,
+  floor: number,
+) {
+  if (trunk.rise === undefined) return 0
+  const cos = Math.cos(pose.yaw),
+    sin = Math.sin(pose.yaw)
+  const dx = trunk.x - pose.x,
+    ds = trunk.s - pose.s
+  const right = dx * cos + ds * sin
+  const forward = -dx * sin + ds * cos
+  if (Math.abs(right) + trunk.radius * mound.spread > track / 2 - underbody.tread) return 0
+  if (forward > footprint.front || forward < -footprint.rear) return 0
+  return Math.max(0, trunk.top - (bodyHeight(pose, right, forward) - clearance.underbody + floor))
+}
+
 export function moundAt(trunk: Trunk, x: number, s: number) {
   const reach = trunk.radius * mound.spread
   const dx = x - trunk.x

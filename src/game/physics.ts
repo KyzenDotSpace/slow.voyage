@@ -6,6 +6,7 @@ import {
   type FenceSpan,
   fenceContact,
   fenceObstacle,
+  floorClearance,
   type Obstacle,
   type ObstacleMaterial,
   railObstacles,
@@ -13,6 +14,8 @@ import {
   type Trunk,
   terrainBounds,
   trunkObstacle,
+  underbody,
+  underbodyExcess,
   wadingDrag,
 } from './collision'
 import { Crosswind } from './crosswind'
@@ -171,6 +174,7 @@ export class CarPhysics {
   deflection = 0
   mounted = 0
   private mountFelt = false
+  private floorFelt = false
   private lifts: number[] = []
   tireSteeringLimit = Number.POSITIVE_INFINITY
   wall = Number.NEGATIVE_INFINITY
@@ -221,6 +225,7 @@ export class CarPhysics {
     this.crosswind.reset(this.world.settings.seed)
     this.lifts.length = 0
     this.mountFelt = false
+    this.floorFelt = false
     this.driveline.reset()
     this.steeringControl.reset()
     this.hold.reset()
@@ -803,6 +808,41 @@ export class CarPhysics {
       this.pitchRate = clamp(this.pitchRate, -rocks.buck, rocks.buck)
       this.rollRate = clamp(this.rollRate, -rocks.buck, rocks.buck)
     }
+    let floor = 0
+    let grounding: Trunk | null = null
+    for (const trunk of mounds) {
+      const excess = underbodyExcess(
+        this,
+        footprint,
+        trunk,
+        this.suspension.metrics.trackWidth,
+        floorClearance[settings.vehicle],
+      )
+      if (excess > floor) {
+        floor = excess
+        grounding = trunk
+      }
+    }
+    if (grounding && floor > underbody.felt) {
+      const pace = Math.abs(this.speed)
+      const share = clamp(floor / underbody.full, 0, 1) * clamp(pace / rocks.brisk, 0, 1)
+      if (!this.floorFelt) {
+        this.floorFelt = true
+        this.hits++
+        this.hitStrength = share
+        this.hitMaterial = 'rock'
+        this.hitMass = 0
+        this.hitBroke = false
+        this.strike(grounding.x, grounding.s, 0, 0, pace * share, true)
+        this.speed -= Math.sign(this.speed) * Math.min(pace, underbody.loss * share)
+      }
+      this.scrape = Math.min(pace, rocks.grind)
+      this.scrapeMaterial = 'rock'
+      this.scrapeX = grounding.x
+      this.scrapeS = grounding.s
+      this.scrapeNormalX = this.scrapeNormalS = 0
+      this.impact = Math.max(this.impact, share * underbody.shake)
+    } else this.floorFelt = false
     this.mounted = mounted
     this.offroad = this.suspension.wheels.some((wheel) => wheel.contact && !wheel.onRoad)
     this.sand = this.suspension.wheels.some((wheel) => wheel.contact && wheel.sand)
