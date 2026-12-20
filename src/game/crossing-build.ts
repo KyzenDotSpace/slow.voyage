@@ -31,7 +31,7 @@ export const crossingLook = {
   kerb: [0.56, 0.55, 0.52],
   snow: [0.86, 0.88, 0.91],
   railing: [0.5, 0.52, 0.5],
-  lamp: [2.4, 2.05, 1.45],
+  lamp: [1.8, 1.55, 1.1],
   sweep: 2.5,
   arch: 14,
 } as const
@@ -281,10 +281,12 @@ function tunnel(world: BuildWorld, site: Crossing, start: number, length: number
     if (!inside(start, length, s)) continue
     const road = world.road(s)
     for (const side of [-1, 1]) {
+      const across = (wall - 0.95) / wall
       const d = side * (wall - 0.95)
-      const h = spring + (crown - spring) * Math.sin(Math.acos((wall - 0.95) / wall)) - 0.12
-      const fitting = new THREE.BoxGeometry(0.32, 0.1, 1.5)
-      fitting.rotateZ(side * 0.5)
+      const h = spring + (crown - spring) * Math.sqrt(1 - across * across) - 0.06
+      const slope = (-(crown - spring) * across) / (wall * Math.sqrt(1 - across * across))
+      const fitting = new THREE.BoxGeometry(0.32, 0.08, 1.2)
+      fitting.rotateZ(side * Math.atan(slope))
       fitting.translate(d, h, 0)
       glow.add(placed(fitting, road, s, start), crossingLook.lamp, grains.smooth)
     }
