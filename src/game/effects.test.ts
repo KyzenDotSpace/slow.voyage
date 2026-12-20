@@ -119,7 +119,7 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
   const world = {
     road: () => ({ x: 0, y: 0, dx: 0, yaw: 0 }),
     roadway: roadways.normal,
-    film: { damp: false, wetness: 0 },
+    film: { damp: false, wet: false, wetness: 0, waterHere: 0 },
   } as unknown as World
   for (let frame = 1; frame <= 60; frame++)
     effects.update(physics, world, true, frame / 60, 1 / 60, tyres)
@@ -189,8 +189,8 @@ test('a road still soaked after the rain throws spray and no dry smoke', () => {
   )
 })
 
-const soaked = { film: { damp: true, wetness: 1 } } as unknown as World
-const parched = { film: { damp: false, wetness: 0 } } as unknown as World
+const soaked = { film: { damp: true, wet: true, wetness: 1, waterHere: 1 } } as unknown as World
+const parched = { film: { damp: false, wet: false, wetness: 0, waterHere: 0 } } as unknown as World
 
 function sprayed(speed: number, puddle = 0, shelter = 0, keep?: (effects: RoadEffects) => void) {
   const effects = new RoadEffects({ value: null })

@@ -106,7 +106,7 @@ describe('sound frame', () => {
     const cruise = () => ({ ...rest, throttle: 0.3 })
     const raining = drive({ weather: 'rain' }, cruise, 1, 22)
     const drying = drive({ weather: 'rain' }, cruise, 1, 22, 0, { weather: 'clear' }, 1.5)
-    const dried = drive({ weather: 'rain' }, cruise, 1, 22, 0, { weather: 'clear' }, 5)
+    const dried = drive({ weather: 'rain' }, cruise, 1, 22, 0, { weather: 'clear' }, 10)
     expect(drying.read('wet')).toBeGreaterThan(0.02)
     expect(drying.read('wet')).toBeLessThan(raining.read('wet'))
     expect(drying.read('rain')).toBe(0)

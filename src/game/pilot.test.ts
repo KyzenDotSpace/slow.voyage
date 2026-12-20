@@ -78,7 +78,10 @@ describe('pilot', () => {
       const dried = car.drivingGrip(true)
       expect(dried).toBeGreaterThan(wet)
       world.film.advance(settings, 600)
-      expect(car.drivingGrip(true)).toBeCloseTo(dried, 6)
+      const settled = car.drivingGrip(true)
+      expect(settled).toBeGreaterThan(dried)
+      world.film.advance(settings, 600)
+      expect(car.drivingGrip(true)).toBeCloseTo(settled, 6)
     },
   )
   test.each([true, false])(
