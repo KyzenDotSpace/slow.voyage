@@ -198,7 +198,12 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
   }
 }
 
-export const airScatter = { clear: [0.86, 1, 1.24], from: 0.0012, to: 0.003 } as const
+export const airScatter = {
+  clear: [0.86, 1, 1.24],
+  from: 0.0012,
+  to: 0.003,
+  ceiling: 0.45,
+} as const
 
 export function scatterFor(density: number) {
   const amount = Math.min(
@@ -219,7 +224,7 @@ export function scatteredFog(chunk: string) {
     .replace(
       stockFog,
       `vec3 fogSpread = mix( vec3( ${red}, ${green}, ${blue} ), vec3( 1.0 ), smoothstep( ${airScatter.from.toFixed(4)}, ${airScatter.to.toFixed(4)}, fogDensity ) );
-		vec3 fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * fogSpread );`,
+		vec3 fogFactor = min( 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * fogSpread ), vec3( mix( ${airScatter.ceiling.toFixed(2)}, 1.0, smoothstep( ${airScatter.from.toFixed(4)}, ${airScatter.to.toFixed(4)}, fogDensity ) ) ) );`,
     )
     .replace(stockLinearFog, 'vec3 fogFactor = vec3( smoothstep( fogNear, fogFar, vFogDepth ) );')
 }

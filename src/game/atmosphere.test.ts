@@ -100,11 +100,18 @@ test('distance fog is patched once and leaves linear fog a single shade', () => 
   const original = ShaderChunk.fog_fragment
   const scattered = scatteredFog(original)
   expect(scattered).not.toBe(original)
-  expect(scattered).toContain('vec3 fogFactor = 1.0 - exp(')
+  expect(scattered).toContain('vec3 fogFactor = min( 1.0 - exp(')
   expect(scattered).toContain('* fogSpread )')
   expect(scattered).toContain('vec3 fogFactor = vec3( smoothstep( fogNear, fogFar, vFogDepth ) );')
   expect(scattered).not.toContain('float fogFactor')
   expect(scatteredFog(scattered)).toBe(scattered)
+})
+
+test('clear air leaves distant land part lit while thick weather may hide it fully', () => {
+  const scattered = scatteredFog(ShaderChunk.fog_fragment)
+  expect(airScatter.ceiling).toBeGreaterThan(0.2)
+  expect(airScatter.ceiling).toBeLessThan(0.7)
+  expect(scattered).toContain(`vec3( mix( ${airScatter.ceiling.toFixed(2)}, 1.0, smoothstep(`)
 })
 
 test('weather changes visibility and direct light rather than only recoloring the sky', () => {
