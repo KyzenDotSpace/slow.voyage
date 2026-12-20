@@ -14,11 +14,14 @@ export const asphaltLook = {
   sectionLength: 96,
   trackOffset: 0.76,
   trackWidth: 0.34,
-  polish: 0.07,
-  gloss: 0.2,
+  polish: 0.15,
+  gloss: 0.3,
   oilWidth: 0.36,
-  oil: 0.2,
+  oil: 0.32,
   crumble: 0.34,
+  tar: 0.6,
+  sealZone: [0.38, 0.54] as [number, number],
+  crossSeal: 0.5,
   cracking: {
     coarse: [0.62, 0.95] as [number, number],
     fine: [0.21, 0.28] as [number, number],
@@ -36,7 +39,7 @@ export const asphaltLook = {
   roughness: { top: 0.82, binder: 1 },
   cavity: 0.12,
   joint: { tiltLeast: 3, tiltMost: 8, jitter: 0.3, overband: 0.06, blend: 0.4 },
-  patch: { cell: 23, shortest: 5, longest: 15, worn: 0.05, broken: 0.12, turn: 0.026 },
+  patch: { cell: 23, shortest: 5, longest: 15, worn: 0.15, broken: 0.24, turn: 0.026 },
 }
 
 export const asphaltGrain = { painted: 1, photo: 5 / 6 }
@@ -468,7 +471,7 @@ diffuseColor.rgb *= 1.0 - min(roadOil, 1.2) * ${asphaltLook.oil.toFixed(2)};
 diffuseColor.rgb *= 1.0 - smoothstep(0.69, 0.72, fieldVariationAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9))) * 0.1;
 float roadMidJoint = roadLine(roadFrame.x + (roadPatchy - 0.5) * 0.12, 0.009) * roadAged * smoothstep(0.41,0.72,roadPatchy);
 float roadSealSide = sign(roadFrame.x + 0.25);
-float roadSealZone = smoothstep(0.52, 0.68, fieldGrainAt(vec2(roadAlong * 0.031, 17.0 + roadSealSide * 40.0), vec2(-0.031, 0.0))) * roadWear.z;
+float roadSealZone = smoothstep(${asphaltLook.sealZone[0].toFixed(2)}, ${asphaltLook.sealZone[1].toFixed(2)}, fieldGrainAt(vec2(roadAlong * 0.031, 17.0 + roadSealSide * 40.0), vec2(-0.031, 0.0))) * roadWear.z;
 float roadSealWobble = (fieldGrainAt(vec2(roadAlong * 0.23, 91.0 + roadSealSide * 13.0), vec2(-0.23, 0.0)) - 0.5) * 0.5;
 float roadSeal = roadLine(abs(roadFrame.x + 0.25) - 1.25 - roadSealWobble, 0.03) * roadSealZone;
 float roadCrossCarry = originCarry(-1.0 / 7.0);
@@ -476,10 +479,10 @@ float roadCrossAt = roadAlong / 7.0 + roadCrossCarry + (roadPatchy - 0.5) * 0.12
 float roadCrossIndex = mod(floor(roadCrossAt) + originWhole(-1.0 / 7.0, roadCrossCarry), 1024.0);
 vec3 roadCrossRoll = fract(sin(roadCrossIndex * vec3(37.3, 71.9, 19.1)) * 43758.5453);
 float roadCrossSpan = mix(1.0, step(0.0, roadFrame.x * (roadCrossRoll.y - 0.5)), step(0.45, roadCrossRoll.y) * step(roadCrossRoll.y, 0.9));
-roadSeal = max(roadSeal, roadLine((fract(roadCrossAt) - 0.5) * 7.0 - roadFrame.x * (roadCrossRoll.z - 0.5) * 0.22, 0.03) * step(0.7, roadCrossRoll.x) * roadCrossSpan * roadWear.z);
+roadSeal = max(roadSeal, roadLine((fract(roadCrossAt) - 0.5) * 7.0 - roadFrame.x * (roadCrossRoll.z - 0.5) * 0.22, 0.03) * step(${(1 - asphaltLook.crossSeal).toFixed(2)}, roadCrossRoll.x) * roadCrossSpan * roadWear.z);
 roadSeal = max(roadSeal, roadPatchRim * roadAged);
 float roadTar = max(max(roadJoint, roadMidJoint * 0.5), roadSeal * (0.28 + 0.62*roadVariation));
-diffuseColor.rgb *= 1.0 - roadTar * 0.36;
+diffuseColor.rgb *= 1.0 - roadTar * ${asphaltLook.tar.toFixed(2)};
 float roadRepair = smoothstep(0.4, 0.5, roadState.a) * roadWear.z;
 float roadSeam = (1.0 - smoothstep(0.0, 0.07, abs(roadState.a - 0.45))) * roadWear.z;
 diffuseColor.rgb *= mix(1.0, 0.76 + roadPatchy * 0.12, roadRepair);
