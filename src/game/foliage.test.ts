@@ -30,6 +30,8 @@ import {
   treeTint,
   treeVariety,
   turnedWarmth,
+  woodFill,
+  woodFillChunk,
 } from './foliage'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 
@@ -371,4 +373,13 @@ test('broadleaf crowns break into lobes and sky gaps near the rim, fading out wi
   expect(crownRag.holeReach[0]).toBeLessThan(crownRag.holeReach[1])
   expect(crownRag.holeWide[0]).toBeGreaterThan(0.6)
   expect(crownRagChunk).toContain('foliageWide')
+})
+
+test('far stand stems fill with dark wood only past the crown hand-over, under broadleaf and slender crowns', () => {
+  expect(woodFill.reach[0]).toBeGreaterThanOrEqual(150)
+  expect(woodFill.foot).toBeLessThan(woodFill.width)
+  expect(Math.max(...woodFill.shade)).toBeLessThan(0.1)
+  expect(woodFillChunk).toContain('foliageStand > 0.5')
+  expect(woodFillChunk).toContain('foliageKind > 4.5')
+  expect(woodFillChunk).not.toContain('foliageKind < 4.5')
 })
