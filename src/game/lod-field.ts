@@ -5,6 +5,7 @@ import {
   nodeKey,
   nodeSize,
   type OpenNode,
+  parentNode,
   selectNodes,
   splitKeys,
 } from './open-grid'
@@ -28,6 +29,8 @@ export const lodFade = { seconds: 0.4 }
 export const lodLead = { seconds: 6, least: 60, most: 420 }
 
 export const lodView = { arrival: 1500, departure: 150 }
+
+export const lodGuard = { reach: 96 }
 
 export function buildLead(speed: number) {
   if (speed <= 0) return 0
@@ -59,6 +62,7 @@ export class LodField<T> {
   private lastFrame = Number.NaN
   linger = 90
   rear = 1
+  guard = 0
   fade: number = lodFade.seconds
   clock = () => performance.now() / 1000
 
@@ -110,6 +114,7 @@ export class LodField<T> {
     const step = this.fade > 0 ? elapsed / this.fade : 1
     const wanted = selectNodes(x, s, this.layout, floor, this.rear, this.split)
     this.split = splitKeys(wanted, this.layout.levels)
+    if (this.guard > 0) this.secure(wanted, x, s)
     const { show, build, cover } = chooseShown(wanted, this.nodes, this.shown, this.layout.levels)
     const wantedKeys = new Set(wanted.map(nodeKey))
     const early = ahead
@@ -124,7 +129,8 @@ export class LodField<T> {
     const coverKeys = new Set(this.covers)
     for (const [key, tile] of this.tiles) {
       const shown = show.has(key)
-      const amount = fadeToward(tile.amount, shown, step)
+      const close = this.guard > 0 && nodeDistance(tile.node, x, s, this.layout.leaf) <= this.guard
+      const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, step)
       if (amount !== tile.amount || amount !== 0) this.show(tile.item, amount)
       tile.amount = amount
       if (shown || amount !== 0 || wantedKeys.has(key) || earlyKeys.has(key)) tile.idle = 0
@@ -164,10 +170,7 @@ export class LodField<T> {
       for (;;) {
         const step = build.steps.next()
         if (step.done) {
-          this.tiles.set(key, { node, item: step.value, idle: 0, amount: 0 })
-          this.nodes.set(key, node)
-          this.builds.delete(key)
-          this.show(step.value, 0)
+          this.settle(key, node, step.value)
           break
         }
         if (performance.now() >= deadline) return false
@@ -175,6 +178,50 @@ export class LodField<T> {
       if (performance.now() >= deadline) return false
     }
     return true
+  }
+
+  private settle(key: string, node: OpenNode, item: T) {
+    this.tiles.set(key, { node, item, idle: 0, amount: 0 })
+    this.nodes.set(key, node)
+    this.builds.delete(key)
+    this.show(item, 0)
+  }
+
+  private finish(node: OpenNode) {
+    const key = nodeKey(node)
+    if (this.tiles.has(key)) return
+    const steps = this.builds.get(key)?.steps ?? this.make(node)
+    for (;;) {
+      const step = steps.next()
+      if (step.done) {
+        this.settle(key, node, step.value)
+        return
+      }
+    }
+  }
+
+  private secure(wanted: readonly OpenNode[], x: number, s: number) {
+    const { leaf, levels } = this.layout
+    const near = (node: OpenNode) => nodeDistance(node, x, s, leaf) <= this.guard
+    for (const node of wanted) {
+      if (this.tiles.has(nodeKey(node))) continue
+      if (near(node)) {
+        this.finish(node)
+        continue
+      }
+      let clear = node
+      for (
+        let ancestor = parentNode(node);
+        ancestor.level < levels;
+        ancestor = parentNode(ancestor)
+      ) {
+        if (this.tiles.has(nodeKey(ancestor))) {
+          if (near(ancestor)) this.finish(clear)
+          break
+        }
+        if (!near(ancestor)) clear = ancestor
+      }
+    }
   }
 
   *visible(level?: number) {

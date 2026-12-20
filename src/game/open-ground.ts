@@ -3,7 +3,7 @@ import { GroundWriter, sheerLook } from './ground'
 import { groundLayout } from './ground-grid'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { fadeObject, releaseFade } from './lod-fade'
-import { LodField } from './lod-field'
+import { LodField, lodGuard } from './lod-field'
 import { type GridLayout, nodeSize, type OpenNode, openLayout } from './open-grid'
 import { StaticGroup } from './static-group'
 import type { World } from './world'
@@ -146,5 +146,6 @@ export class OpenGround {
         mesh.geometry.dispose()
       },
     )
+    this.field.guard = lodGuard.reach
   }
 }
