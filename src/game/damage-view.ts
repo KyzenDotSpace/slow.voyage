@@ -66,6 +66,7 @@ export const crackLook = {
   beamReach: 28,
   far: 2000,
   screenDepth: 1,
+  inside: { lines: 0.4, crush: 0.6, haze: 0.08, beam: 0.3 },
 } as const
 
 const f = (value: number) => (Number.isInteger(value) ? `${value}.0` : String(value))
@@ -127,6 +128,8 @@ uniform vec4 screenOrigin;
 uniform vec4 screenLean;
 uniform vec4 crackEye;
 uniform vec4 crackLights[${crackLook.lights}];
+uniform float crackInside;
+uniform float crackBeam;
 float damageHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
@@ -290,13 +293,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.86, 0.84), damageLines * 0
 
 const glassSurface = `
 vec4 damageCracks = damageCrack(damageSpot, damageFace);
-float damageLit = clamp(damageCracks.w * 2.0, 0.0, 1.0);
+vec3 damageSky = vec3(0.0);
+#if NUM_HEMI_LIGHTS > 0
+for (int i = 0; i < NUM_HEMI_LIGHTS; i++) damageSky += hemisphereLights[i].skyColor;
+#endif
+vec3 damageScatter = (damageSky + vec3(1.0, 0.94, 0.84) * crackBeam) * crackInside * (damageCracks.x * ${f(crackLook.inside.lines)} + damageCracks.z * ${f(crackLook.inside.crush)} + damageCracks.y * ${f(crackLook.inside.haze)});
+float damageLit = clamp(damageCracks.w * 2.0 + dot(damageScatter, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.9), clamp(damageCracks.y * 0.5 + damageCracks.z * 0.75, 0.0, 1.0));
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.17, 0.18), vec3(0.92, 0.94, 0.95), damageLit), damageCracks.x * 0.9);
 diffuseColor.a = max(diffuseColor.a, clamp(damageCracks.y * ${f(crackLook.mist)} + damageCracks.x * (${f(crackLook.faint)} + damageLit * 0.75) + damageCracks.z * 0.45, 0.0, 0.96));`
 
 const glassGlow = `
-totalEmissiveRadiance += vec3(1.0, 0.97, 0.92) * damageCracks.w * ${f(crackLook.glow)};`
+totalEmissiveRadiance += vec3(1.0, 0.97, 0.92) * damageCracks.w * ${f(crackLook.glow)} + damageScatter;`
 
 const patched = new WeakSet<THREE.Material>()
 
@@ -525,11 +533,14 @@ export class DamageView {
     screenOrigin: { value: new THREE.Vector4() },
     screenLean: { value: new THREE.Vector4(0, 1, 0, 0) },
     crackEye: { value: new THREE.Vector4() },
+    crackInside: { value: 0 },
+    crackBeam: { value: 0 },
     crackLights: {
       value: Array.from({ length: crackLook.lights }, () => new THREE.Vector4()),
     },
   }
   cabin = {
+    crackInside: { value: 1 },
     screenStars: {
       value: Array.from({ length: crackLook.stars }, () => new THREE.Vector4()),
     },
