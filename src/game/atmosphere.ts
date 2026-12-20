@@ -62,11 +62,11 @@ export const lightBalance = {
   bounce: 0.5,
   environment: 0.16,
 }
-const clearFill: Record<DayPhase, number> = {
+export const clearFill: Record<DayPhase, number> = {
   dawn: 0.26,
   day: 0.24,
   sunset: 0.24,
-  dusk: 0.6,
+  dusk: 1.8,
   night: 0.28,
 }
 export const nightAir = { ambient: 0.22 }

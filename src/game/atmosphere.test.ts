@@ -114,6 +114,15 @@ test('clear air leaves distant land part lit while thick weather may hide it ful
   expect(scattered).toContain(`vec3( mix( ${airScatter.ceiling.toFixed(2)}, 1.0, smoothstep(`)
 })
 
+test('a clear dusk sky lights the land about as much as an overcast dusk while night stays far darker', () => {
+  const stock = { season: defaults.season, daylight: 'dusk' as const }
+  const clear = atmosphereProfile({ ...stock, weather: 'clear' }).fill
+  const overcast = atmosphereProfile({ ...stock, weather: 'overcast' }).fill
+  const night = atmosphereProfile({ ...stock, weather: 'clear', daylight: 'night' }).fill
+  expect(clear).toBeGreaterThan(overcast * 0.9)
+  expect(night).toBeLessThan(clear / 5)
+})
+
 test('weather changes visibility and direct light rather than only recoloring the sky', () => {
   const clear = atmosphereProfile(defaults)
   const fog = atmosphereProfile({ ...stock, weather: 'fog' })
