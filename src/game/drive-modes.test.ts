@@ -9,6 +9,7 @@ import {
 } from './drive-modes'
 import { CarPhysics, type Input } from './physics'
 import { decodeSettings } from './settings'
+import { rosterEntry } from './vehicle-roster'
 import { defaults, type Settings, World } from './world'
 
 class Flat extends World {
@@ -41,8 +42,8 @@ function parked(driveMode: DriveMode, extra: Partial<Settings> = {}) {
   return { car, settings }
 }
 
-function sprint(driveMode: DriveMode, launch: boolean) {
-  const { car, settings } = parked(driveMode)
+function sprint(driveMode: DriveMode, launch: boolean, extra: Partial<Settings> = {}) {
+  const { car, settings } = parked(driveMode, extra)
   const revs: number[] = []
   if (launch)
     for (let i = 0; i < 180; i++) {
@@ -87,12 +88,13 @@ test('launch control arms on brake and throttle at a standstill and bounces on i
 })
 
 test('a launch beats a plain wide open start, and track mode spins its tyres without it', () => {
-  const plain = sprint('track', false)
-  const launched = sprint('track', true)
+  const muscle = rosterEntry('Ford Mustang GT')?.patch ?? {}
+  const plain = sprint('track', false, muscle)
+  const launched = sprint('track', true, muscle)
   expect(plain.spinning).toBeGreaterThan(1)
   expect(launched.spinning).toBe(0)
   expect(launched.time).toBeLessThan(plain.time - 0.4)
-  expect(launched.time).toBeLessThan(sprint('sport', false).time)
+  expect(launched.time).toBeLessThan(sprint('sport', false, muscle).time)
 })
 
 test('launch control lets go once the driver lifts or the car is up to speed', () => {

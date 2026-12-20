@@ -9,6 +9,7 @@ export interface VehicleMetrics {
   jerk: number
   brake: number
   brakeReach: number
+  sideReach: number
   driveReach: number
   drag: number
   rollingResistance: number
@@ -20,6 +21,7 @@ export interface VehicleMetrics {
   suspensionDamping: number
   centerOfMassHeight: number
   maxSpeed: number
+  limiter?: number
   maxSteering: number
   steeringSpeed: number
   steeringAcceleration: number
@@ -35,15 +37,16 @@ export function yawInertia(metrics: VehicleMetrics) {
 
 export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
   touring: {
-    acceleration: 9,
+    acceleration: 6.47,
     reverse: 12,
     reverseSpeed: 12,
     jerk: 48,
     brake: 14,
     brakeReach: 1,
+    sideReach: 1,
     driveReach: 1,
-    drag: 0.001,
-    rollingResistance: 0.06,
+    drag: 0.000598,
+    rollingResistance: 0.0155,
     wheelbase: 2.75,
     trackWidth: 1.36,
     wheelRadius: 0.342665,
@@ -51,7 +54,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     suspensionTravel: 0.07,
     suspensionDamping: 0.8,
     centerOfMassHeight: 0.42,
-    maxSpeed: 45,
+    maxSpeed: 60.6,
     maxSteering: 0.68,
     steeringSpeed: 1.57,
     steeringAcceleration: 12,
@@ -62,14 +65,15 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     brakeBias: 0.66,
   },
   roadster: {
-    acceleration: 11,
+    acceleration: 9.22,
     reverse: 15,
     reverseSpeed: 14,
     jerk: 48,
     brake: 14,
     brakeReach: 1,
+    sideReach: 1,
     driveReach: 1,
-    drag: 0.001,
+    drag: 0.000838,
     rollingResistance: 0.04,
     wheelbase: 2.4,
     trackWidth: 1.36,
@@ -94,7 +98,8 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     reverseSpeed: 5,
     jerk: 48,
     brake: 14,
-    brakeReach: 1,
+    brakeReach: 0.78,
+    sideReach: 1,
     driveReach: 1,
     drag: 0.001,
     rollingResistance: 0.04,
@@ -122,6 +127,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     jerk: 6,
     brake: 7.4,
     brakeReach: 0.8,
+    sideReach: 1,
     driveReach: 1,
     drag: 0.002,
     rollingResistance: 0.03,
@@ -133,6 +139,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     suspensionDamping: 0.85,
     centerOfMassHeight: 1.1,
     maxSpeed: 32,
+    limiter: 100 / 3.6,
     maxSteering: 0.65,
     steeringSpeed: 0.45,
     steeringAcceleration: 6,
@@ -143,15 +150,16 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     brakeBias: 0.6,
   },
   pickup: {
-    acceleration: 7.5,
+    acceleration: 5.47,
     reverse: 10,
     reverseSpeed: 7.5,
     jerk: 30,
     brake: 13,
-    brakeReach: 1,
+    brakeReach: 1.1,
+    sideReach: 1,
     driveReach: 1,
-    drag: 0.0014,
-    rollingResistance: 0.06,
+    drag: 0.000829,
+    rollingResistance: 0.0168,
     wheelbase: 3.2,
     trackWidth: 1.62,
     wheelRadius: 0.42,
@@ -159,7 +167,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     suspensionTravel: 0.16,
     suspensionDamping: 0.75,
     centerOfMassHeight: 0.68,
-    maxSpeed: 38,
+    maxSpeed: 47.2,
     maxSteering: 0.62,
     steeringSpeed: 1.2,
     steeringAcceleration: 9,
@@ -170,15 +178,16 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     brakeBias: 0.7,
   },
   hatchback: {
-    acceleration: 8,
+    acceleration: 5.16,
     reverse: 11,
     reverseSpeed: 10,
     jerk: 48,
     brake: 14,
     brakeReach: 1,
+    sideReach: 1,
     driveReach: 1,
-    drag: 0.001,
-    rollingResistance: 0.05,
+    drag: 0.000645,
+    rollingResistance: 0.0144,
     wheelbase: 2.3,
     trackWidth: 1.38,
     wheelRadius: 0.3,
@@ -186,7 +195,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     suspensionTravel: 0.07,
     suspensionDamping: 0.8,
     centerOfMassHeight: 0.42,
-    maxSpeed: 40,
+    maxSpeed: 51.9,
     maxSteering: 0.72,
     steeringSpeed: 2,
     steeringAcceleration: 16,
@@ -197,12 +206,13 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     brakeBias: 0.72,
   },
   supercar: {
-    acceleration: 16,
+    acceleration: 18.24,
     reverse: 21,
     reverseSpeed: 15,
     jerk: 70,
     brake: 18,
     brakeReach: 1,
+    sideReach: 1,
     driveReach: 1,
     drag: 0.0008,
     rollingResistance: 0.04,
@@ -218,7 +228,7 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     steeringSpeed: 1.8,
     steeringAcceleration: 14,
     steeringInterval: 0.85,
-    roadGrip: 1.3,
+    roadGrip: 1.1,
     looseGrip: 0.9,
     drivetrain: 'all',
     brakeBias: 0.6,

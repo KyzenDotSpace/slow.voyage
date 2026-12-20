@@ -1,0 +1,1347 @@
+{
+  "class:touring": {
+    "zeroToHundred": {
+      "low": 8.6,
+      "high": 8.6
+    },
+    "topSpeed": {
+      "low": 218,
+      "high": 218
+    },
+    "brake": {
+      "low": 35.3,
+      "high": 35.3
+    }
+  },
+  "class:roadster": {
+    "zeroToHundred": {
+      "low": 6.5,
+      "high": 6.5
+    },
+    "topSpeed": {
+      "low": 219,
+      "high": 219
+    },
+    "brake": {
+      "low": 37.0,
+      "high": 37.0
+    }
+  },
+  "class:hatchback": {
+    "zeroToHundred": {
+      "low": 11.3,
+      "high": 11.3
+    },
+    "topSpeed": {
+      "low": 187,
+      "high": 187
+    },
+    "brake": {
+      "low": 34.2,
+      "high": 34.2
+    }
+  },
+  "class:pickup": {
+    "topSpeed": {
+      "low": 170,
+      "high": 170
+    },
+    "brake": {
+      "low": 41.0,
+      "high": 41.0
+    }
+  },
+  "class:bus": {
+    "topSpeed": {
+      "low": 100,
+      "high": 100
+    }
+  },
+  "class:supercar:classic": {
+    "zeroToHundred": {
+      "low": 2.9,
+      "high": 2.9
+    },
+    "topSpeed": {
+      "low": 350,
+      "high": 350
+    }
+  },
+  "class:supercar:grand": {
+    "zeroToHundred": {
+      "low": 3.9,
+      "high": 3.9
+    },
+    "topSpeed": {
+      "low": 302,
+      "high": 302
+    }
+  },
+  "class:supercar:longtail": {
+    "zeroToHundred": {
+      "low": 2.9,
+      "high": 2.9
+    },
+    "topSpeed": {
+      "low": 328,
+      "high": 328
+    }
+  },
+  "class:supercar:track": {
+    "zeroToHundred": {
+      "low": 2.9,
+      "high": 2.9
+    },
+    "topSpeed": {
+      "low": 325,
+      "high": 325
+    }
+  },
+  "bike:bullet350": {
+    "topSpeed": {
+      "low": 110,
+      "high": 110
+    }
+  },
+  "bike:bullet500": {
+    "topSpeed": {
+      "low": 132,
+      "high": 132
+    }
+  },
+  "bike:classic350": {
+    "zeroToHundred": {
+      "low": 14.68,
+      "high": 19.5
+    },
+    "topSpeed": {
+      "low": 118,
+      "high": 118
+    },
+    "brake": {
+      "low": 50.1,
+      "high": 55.2
+    }
+  },
+  "bike:goan350": {
+    "topSpeed": {
+      "low": 115,
+      "high": 115
+    }
+  },
+  "bike:hunter350": {
+    "zeroToHundred": {
+      "low": 13.42,
+      "high": 16.4
+    },
+    "topSpeed": {
+      "low": 114,
+      "high": 114
+    },
+    "brake": {
+      "low": 46.53,
+      "high": 52.68
+    },
+    "skidpad": {
+      "low": 0.9,
+      "high": 0.9
+    }
+  },
+  "bike:meteor350": {
+    "zeroToHundred": {
+      "low": 13.94,
+      "high": 15.1
+    },
+    "topSpeed": {
+      "low": 113,
+      "high": 113
+    },
+    "brake": {
+      "low": 49.2,
+      "high": 51.08
+    },
+    "skidpad": {
+      "low": 0.869,
+      "high": 0.869
+    }
+  },
+  "bike:scram440": {
+    "zeroToHundred": {
+      "low": 10.47,
+      "high": 10.47
+    },
+    "topSpeed": {
+      "low": 120,
+      "high": 120
+    },
+    "brake": {
+      "low": 47.89,
+      "high": 47.89
+    }
+  },
+  "bike:himalayan450": {
+    "zeroToHundred": {
+      "low": 6.35,
+      "high": 6.91
+    },
+    "topSpeed": {
+      "low": 151,
+      "high": 151
+    }
+  },
+  "bike:guerrilla450": {
+    "zeroToHundred": {
+      "low": 6.34,
+      "high": 6.34
+    },
+    "topSpeed": {
+      "low": 151,
+      "high": 151
+    },
+    "brake": {
+      "low": 43.69,
+      "high": 43.69
+    }
+  },
+  "bike:interceptor650": {
+    "zeroToHundred": {
+      "low": 6.99,
+      "high": 6.99
+    },
+    "topSpeed": {
+      "low": 164,
+      "high": 164
+    },
+    "brake": {
+      "low": 47.44,
+      "high": 47.44
+    }
+  },
+  "bike:continental650": {
+    "zeroToHundred": {
+      "low": 6.78,
+      "high": 6.78
+    },
+    "topSpeed": {
+      "low": 165,
+      "high": 165
+    },
+    "brake": {
+      "low": 45.12,
+      "high": 45.12
+    }
+  },
+  "bike:bear650": {
+    "zeroToHundred": {
+      "low": 5.93,
+      "high": 5.93
+    },
+    "topSpeed": {
+      "low": 164,
+      "high": 164
+    },
+    "brake": {
+      "low": 38.46,
+      "high": 38.46
+    }
+  },
+  "bike:supermeteor650": {
+    "zeroToHundred": {
+      "low": 7.37,
+      "high": 7.37
+    },
+    "topSpeed": {
+      "low": 160,
+      "high": 160
+    },
+    "brake": {
+      "low": 44.99,
+      "high": 44.99
+    }
+  },
+  "bike:shotgun650": {
+    "zeroToHundred": {
+      "low": 7.17,
+      "high": 7.17
+    },
+    "topSpeed": {
+      "low": 159,
+      "high": 159
+    },
+    "brake": {
+      "low": 40.76,
+      "high": 40.76
+    }
+  },
+  "bike:classic650": {
+    "topSpeed": {
+      "low": 150,
+      "high": 150
+    }
+  },
+  "bike:fatboy114": {
+    "zeroToHundred": {
+      "low": 4.5,
+      "high": 4.5
+    },
+    "topSpeed": {
+      "low": 190,
+      "high": 190
+    },
+    "skidpad": {
+      "low": 0.488,
+      "high": 0.488
+    }
+  },
+  "bike:ninjazx10r": {
+    "zeroToHundred": {
+      "low": 2.97,
+      "high": 2.97
+    },
+    "brake": {
+      "low": 40.5,
+      "high": 40.5
+    }
+  },
+  "bike:r1300gs": {
+    "topSpeed": {
+      "low": 190
+    }
+  },
+  "bike:duke390": {
+    "zeroToHundred": {
+      "low": 4.6,
+      "high": 4.6
+    },
+    "topSpeed": {
+      "low": 177,
+      "high": 177
+    },
+    "brake": {
+      "low": 46.2,
+      "high": 46.2
+    }
+  },
+  "bike:rx100": {
+    "topSpeed": {
+      "low": 110,
+      "high": 110
+    }
+  },
+  "bike:cb350": {
+    "zeroToHundred": {
+      "low": 12.38,
+      "high": 12.38
+    },
+    "topSpeed": {
+      "low": 121,
+      "high": 121
+    },
+    "brake": {
+      "low": 45.74,
+      "high": 45.74
+    }
+  },
+  "Ford Fiesta EcoBoost": {
+    "zeroToHundred": {
+      "low": 9.4,
+      "high": 9.4
+    },
+    "topSpeed": {
+      "low": 196,
+      "high": 196
+    },
+    "brake": {
+      "low": 34.9,
+      "high": 34.9
+    }
+  },
+  "Ford Focus EcoBoost": {
+    "zeroToHundred": {
+      "low": 11.0,
+      "high": 11.0
+    },
+    "topSpeed": {
+      "low": 195,
+      "high": 195
+    },
+    "brake": {
+      "low": 34.8,
+      "high": 34.8
+    }
+  },
+  "Ford EcoSport": {
+    "zeroToHundred": {
+      "low": 12.7,
+      "high": 12.7
+    },
+    "topSpeed": {
+      "low": 180,
+      "high": 180
+    },
+    "brake": {
+      "low": 36.0,
+      "high": 36.0
+    }
+  },
+  "Ford Puma": {
+    "zeroToHundred": {
+      "low": 9.8,
+      "high": 9.8
+    },
+    "topSpeed": {
+      "low": 191,
+      "high": 191
+    },
+    "brake": {
+      "low": 35.9,
+      "high": 35.9
+    }
+  },
+  "Ford Focus TDCi": {
+    "zeroToHundred": {
+      "low": 10.8,
+      "high": 10.8
+    },
+    "topSpeed": {
+      "low": 190,
+      "high": 190
+    },
+    "brake": {
+      "low": 39.5,
+      "high": 39.5
+    }
+  },
+  "Ford Mondeo TDCi": {
+    "zeroToHundred": {
+      "low": 10.7,
+      "high": 10.7
+    },
+    "topSpeed": {
+      "low": 200,
+      "high": 200
+    },
+    "brake": {
+      "low": 39.1,
+      "high": 39.1
+    }
+  },
+  "Ford C-Max TDCi": {
+    "zeroToHundred": {
+      "low": 11.2,
+      "high": 11.2
+    },
+    "topSpeed": {
+      "low": 188,
+      "high": 188
+    },
+    "brake": {
+      "low": 37.5,
+      "high": 37.5
+    }
+  },
+  "Ford Galaxy TDCi": {
+    "zeroToHundred": {
+      "low": 11.9,
+      "high": 11.9
+    },
+    "topSpeed": {
+      "low": 187,
+      "high": 187
+    },
+    "brake": {
+      "low": 39.5,
+      "high": 39.5
+    }
+  },
+  "Ford Transit Connect": {
+    "zeroToHundred": {
+      "low": 17.4,
+      "high": 17.4
+    },
+    "topSpeed": {
+      "low": 155,
+      "high": 155
+    },
+    "brake": {
+      "low": 44.5,
+      "high": 44.5
+    }
+  },
+  "Volkswagen Golf GTI": {
+    "zeroToHundred": {
+      "low": 6.5,
+      "high": 6.5
+    },
+    "topSpeed": {
+      "low": 246,
+      "high": 246
+    },
+    "brake": {
+      "low": 34.3,
+      "high": 34.3
+    },
+    "skidpad": {
+      "low": 0.93,
+      "high": 0.93
+    }
+  },
+  "Škoda Octavia RS": {
+    "zeroToHundred": {
+      "low": 6.8,
+      "high": 6.8
+    },
+    "topSpeed": {
+      "low": 248,
+      "high": 248
+    },
+    "brake": {
+      "low": 35.3,
+      "high": 35.3
+    }
+  },
+  "SEAT León Cupra": {
+    "zeroToHundred": {
+      "low": 5.9,
+      "high": 5.9
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 34.5,
+      "high": 34.5
+    }
+  },
+  "Audi A3 2.0 TFSI": {
+    "zeroToHundred": {
+      "low": 6.9,
+      "high": 6.9
+    },
+    "topSpeed": {
+      "low": 244,
+      "high": 244
+    },
+    "brake": {
+      "low": 35.1,
+      "high": 35.1
+    }
+  },
+  "Volkswagen Tiguan 2.0 TSI": {
+    "zeroToHundred": {
+      "low": 6.5,
+      "high": 6.5
+    },
+    "topSpeed": {
+      "low": 220,
+      "high": 220
+    },
+    "brake": {
+      "low": 33.0,
+      "high": 33.0
+    }
+  },
+  "Audi A6 3.0 TDI": {
+    "zeroToHundred": {
+      "low": 5.5,
+      "high": 5.5
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 37.4,
+      "high": 37.4
+    }
+  },
+  "Audi A8 3.0 TDI": {
+    "zeroToHundred": {
+      "low": 5.9,
+      "high": 5.9
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 33.2,
+      "high": 33.2
+    }
+  },
+  "Audi Q7 3.0 TDI": {
+    "zeroToHundred": {
+      "low": 6.3,
+      "high": 6.3
+    },
+    "topSpeed": {
+      "low": 241,
+      "high": 241
+    },
+    "brake": {
+      "low": 34.6,
+      "high": 34.6
+    }
+  },
+  "Volkswagen Touareg V6 TDI": {
+    "zeroToHundred": {
+      "low": 6.1,
+      "high": 6.1
+    },
+    "topSpeed": {
+      "low": 235,
+      "high": 235
+    },
+    "brake": {
+      "low": 36.3,
+      "high": 36.3
+    }
+  },
+  "Porsche Cayenne Diesel": {
+    "zeroToHundred": {
+      "low": 7.3,
+      "high": 7.3
+    },
+    "topSpeed": {
+      "low": 221,
+      "high": 221
+    },
+    "brake": {
+      "low": 34.2,
+      "high": 34.2
+    }
+  },
+  "Honda S2000": {
+    "zeroToHundred": {
+      "low": 6.2,
+      "high": 6.2
+    },
+    "topSpeed": {
+      "low": 240,
+      "high": 240
+    },
+    "brake": {
+      "low": 33.0,
+      "high": 33.0
+    }
+  },
+  "Mazda RX-8": {
+    "zeroToHundred": {
+      "low": 6.4,
+      "high": 6.4
+    },
+    "topSpeed": {
+      "low": 235,
+      "high": 235
+    },
+    "brake": {
+      "low": 37.5,
+      "high": 37.5
+    }
+  },
+  "Nissan Skyline GT-R (R34)": {
+    "zeroToHundred": {
+      "low": 4.9,
+      "high": 4.9
+    },
+    "topSpeed": {
+      "low": 251,
+      "high": 251
+    }
+  },
+  "Nissan Skyline GT-R (R33)": {
+    "zeroToHundred": {
+      "low": 5.6,
+      "high": 5.6
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    }
+  },
+  "Subaru WRX STI": {
+    "zeroToHundred": {
+      "low": 5.2,
+      "high": 5.2
+    },
+    "topSpeed": {
+      "low": 255,
+      "high": 255
+    },
+    "brake": {
+      "low": 33.3,
+      "high": 33.3
+    }
+  },
+  "Subaru Impreza WRX STI": {
+    "zeroToHundred": {
+      "low": 5.3,
+      "high": 5.3
+    },
+    "topSpeed": {
+      "low": 249,
+      "high": 249
+    }
+  },
+  "Audi RS 3": {
+    "zeroToHundred": {
+      "low": 3.8,
+      "high": 3.8
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 34.1,
+      "high": 34.1
+    },
+    "skidpad": {
+      "low": 0.98,
+      "high": 0.98
+    }
+  },
+  "Audi TT RS": {
+    "zeroToHundred": {
+      "low": 3.7,
+      "high": 3.7
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 33.5,
+      "high": 33.5
+    }
+  },
+  "Audi RS Q3": {
+    "zeroToHundred": {
+      "low": 4.5,
+      "high": 4.5
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 33.4,
+      "high": 33.4
+    }
+  },
+  "Cupra Formentor VZ5": {
+    "zeroToHundred": {
+      "low": 4.2,
+      "high": 4.2
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    }
+  },
+  "BMW M3": {
+    "zeroToHundred": {
+      "low": 3.9,
+      "high": 3.9
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 33.1,
+      "high": 33.1
+    }
+  },
+  "BMW M4": {
+    "zeroToHundred": {
+      "low": 3.9,
+      "high": 3.9
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    }
+  },
+  "BMW M2": {
+    "zeroToHundred": {
+      "low": 4.1,
+      "high": 4.1
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    },
+    "brake": {
+      "low": 32.9,
+      "high": 32.9
+    }
+  },
+  "BMW X3 M": {
+    "zeroToHundred": {
+      "low": 4.1,
+      "high": 4.1
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    }
+  },
+  "BMW X4 M": {
+    "zeroToHundred": {
+      "low": 4.1,
+      "high": 4.1
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    }
+  },
+  "Porsche 911 GT3": {
+    "zeroToHundred": {
+      "low": 3.4,
+      "high": 3.4
+    },
+    "topSpeed": {
+      "low": 318,
+      "high": 318
+    },
+    "brake": {
+      "low": 34.3,
+      "high": 34.3
+    },
+    "skidpad": {
+      "low": 1.1,
+      "high": 1.1
+    }
+  },
+  "Porsche 911 GT3 Touring": {
+    "zeroToHundred": {
+      "low": 3.9,
+      "high": 3.9
+    },
+    "topSpeed": {
+      "low": 320,
+      "high": 320
+    },
+    "brake": {
+      "low": 35.5,
+      "high": 35.5
+    },
+    "skidpad": {
+      "low": 1.1,
+      "high": 1.1
+    }
+  },
+  "Porsche 911 Speedster": {
+    "zeroToHundred": {
+      "low": 4.0,
+      "high": 4.0
+    },
+    "topSpeed": {
+      "low": 310,
+      "high": 310
+    }
+  },
+  "Porsche 718 Cayman GT4 RS": {
+    "zeroToHundred": {
+      "low": 3.5,
+      "high": 3.5
+    },
+    "topSpeed": {
+      "low": 315,
+      "high": 315
+    },
+    "brake": {
+      "low": 32.1,
+      "high": 32.1
+    }
+  },
+  "Porsche 718 Spyder RS": {
+    "zeroToHundred": {
+      "low": 3.4,
+      "high": 3.4
+    },
+    "topSpeed": {
+      "low": 308,
+      "high": 308
+    }
+  },
+  "Ford Mustang GT": {
+    "zeroToHundred": {
+      "low": 4.6,
+      "high": 4.6
+    },
+    "topSpeed": {
+      "low": 249,
+      "high": 249
+    }
+  },
+  "Ford Mustang Bullitt": {
+    "zeroToHundred": {
+      "low": 4.7,
+      "high": 4.7
+    },
+    "topSpeed": {
+      "low": 262,
+      "high": 262
+    }
+  },
+  "Ford Mustang Mach 1": {
+    "zeroToHundred": {
+      "low": 4.8,
+      "high": 4.8
+    },
+    "topSpeed": {
+      "low": 267,
+      "high": 267
+    }
+  },
+  "Chevrolet Corvette Z06 (C6)": {
+    "zeroToHundred": {
+      "low": 3.9,
+      "high": 3.9
+    },
+    "topSpeed": {
+      "low": 319,
+      "high": 319
+    },
+    "brake": {
+      "low": 31.0,
+      "high": 31.0
+    },
+    "skidpad": {
+      "low": 0.98,
+      "high": 0.98
+    }
+  },
+  "Chevrolet Camaro Z/28": {
+    "zeroToHundred": {
+      "low": 4.7,
+      "high": 4.7
+    },
+    "topSpeed": {
+      "low": 277,
+      "high": 277
+    },
+    "brake": {
+      "low": 37.2,
+      "high": 37.2
+    }
+  },
+  "Nissan GT-R (R35)": {
+    "zeroToHundred": {
+      "low": 2.8,
+      "high": 2.8
+    },
+    "topSpeed": {
+      "low": 315,
+      "high": 315
+    },
+    "brake": {
+      "low": 33.7,
+      "high": 33.7
+    },
+    "skidpad": {
+      "low": 0.98,
+      "high": 0.98
+    }
+  },
+  "Nissan GT-R NISMO": {
+    "zeroToHundred": {
+      "low": 2.8,
+      "high": 2.8
+    },
+    "topSpeed": {
+      "low": 315,
+      "high": 315
+    }
+  },
+  "Mercedes-AMG GT R": {
+    "zeroToHundred": {
+      "low": 3.6,
+      "high": 3.6
+    },
+    "topSpeed": {
+      "low": 318,
+      "high": 318
+    }
+  },
+  "Mercedes-AMG GT": {
+    "zeroToHundred": {
+      "low": 4.0,
+      "high": 4.0
+    },
+    "topSpeed": {
+      "low": 300,
+      "high": 300
+    }
+  },
+  "Mercedes-AMG C 63": {
+    "zeroToHundred": {
+      "low": 3.9,
+      "high": 3.9
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    }
+  },
+  "Mercedes-AMG E 63": {
+    "zeroToHundred": {
+      "low": 3.4,
+      "high": 3.4
+    },
+    "topSpeed": {
+      "low": 250,
+      "high": 250
+    }
+  },
+  "Aston Martin Vantage": {
+    "zeroToHundred": {
+      "low": 3.6,
+      "high": 3.6
+    },
+    "topSpeed": {
+      "low": 314,
+      "high": 314
+    }
+  },
+  "Aston Martin DB11 V8": {
+    "zeroToHundred": {
+      "low": 4.0,
+      "high": 4.0
+    },
+    "topSpeed": {
+      "low": 301,
+      "high": 301
+    }
+  },
+  "Dodge Challenger SRT Hellcat": {
+    "zeroToHundred": {
+      "low": 3.8,
+      "high": 3.8
+    },
+    "topSpeed": {
+      "low": 320,
+      "high": 320
+    },
+    "brake": {
+      "low": 35.6,
+      "high": 35.6
+    },
+    "skidpad": {
+      "low": 0.94,
+      "high": 0.94
+    }
+  },
+  "Dodge Charger SRT Hellcat": {
+    "zeroToHundred": {
+      "low": 3.6,
+      "high": 3.6
+    },
+    "topSpeed": {
+      "low": 328,
+      "high": 328
+    },
+    "skidpad": {
+      "low": 0.94,
+      "high": 0.94
+    }
+  },
+  "Dodge Durango SRT Hellcat": {
+    "zeroToHundred": {
+      "low": 3.7,
+      "high": 3.7
+    }
+  },
+  "Jeep Grand Cherokee Trackhawk": {
+    "zeroToHundred": {
+      "low": 3.7,
+      "high": 3.7
+    },
+    "topSpeed": {
+      "low": 289,
+      "high": 289
+    }
+  },
+  "Ram 1500 TRX": {
+    "zeroToHundred": {
+      "low": 4.8,
+      "high": 4.8
+    },
+    "topSpeed": {
+      "low": 190,
+      "high": 190
+    }
+  },
+  "Ferrari 458 Italia": {
+    "zeroToHundred": {
+      "low": 3.4,
+      "high": 3.4
+    },
+    "topSpeed": {
+      "low": 325,
+      "high": 325
+    },
+    "brake": {
+      "low": 34.3,
+      "high": 34.3
+    }
+  },
+  "Ferrari 458 Spider": {
+    "zeroToHundred": {
+      "low": 3.4,
+      "high": 3.4
+    },
+    "topSpeed": {
+      "low": 320,
+      "high": 320
+    }
+  },
+  "Ferrari 458 Speciale": {
+    "zeroToHundred": {
+      "low": 3.0,
+      "high": 3.0
+    },
+    "topSpeed": {
+      "low": 325,
+      "high": 325
+    }
+  },
+  "McLaren F1": {
+    "zeroToHundred": {
+      "low": 3.2,
+      "high": 3.2
+    },
+    "topSpeed": {
+      "low": 386,
+      "high": 386
+    },
+    "brake": {
+      "low": 38.9,
+      "high": 38.9
+    }
+  },
+  "McLaren F1 LM": {
+    "topSpeed": {
+      "low": 362,
+      "high": 362
+    }
+  },
+  "Lamborghini Huracán": {
+    "zeroToHundred": {
+      "low": 2.9,
+      "high": 2.9
+    },
+    "topSpeed": {
+      "low": 325,
+      "high": 325
+    },
+    "brake": {
+      "low": 30.7,
+      "high": 30.7
+    }
+  },
+  "Lamborghini Huracán STO": {
+    "zeroToHundred": {
+      "low": 3.0,
+      "high": 3.0
+    },
+    "topSpeed": {
+      "low": 310,
+      "high": 310
+    },
+    "brake": {
+      "low": 29.3,
+      "high": 29.3
+    }
+  },
+  "Audi R8 V10": {
+    "zeroToHundred": {
+      "low": 3.4,
+      "high": 3.4
+    },
+    "topSpeed": {
+      "low": 324,
+      "high": 324
+    }
+  },
+  "Ferrari F8 Tributo": {
+    "zeroToHundred": {
+      "low": 2.9,
+      "high": 2.9
+    },
+    "topSpeed": {
+      "low": 340,
+      "high": 340
+    },
+    "brake": {
+      "low": 30.6,
+      "high": 30.6
+    }
+  },
+  "Ferrari 488 GTB": {
+    "zeroToHundred": {
+      "low": 3.0,
+      "high": 3.0
+    },
+    "topSpeed": {
+      "low": 330,
+      "high": 330
+    },
+    "brake": {
+      "low": 30.2,
+      "high": 30.2
+    }
+  },
+  "Ferrari 488 Pista": {
+    "zeroToHundred": {
+      "low": 2.85,
+      "high": 2.85
+    },
+    "topSpeed": {
+      "low": 340,
+      "high": 340
+    },
+    "brake": {
+      "low": 28.5,
+      "high": 28.5
+    }
+  },
+  "Ferrari Roma": {
+    "zeroToHundred": {
+      "low": 3.4,
+      "high": 3.4
+    },
+    "topSpeed": {
+      "low": 320,
+      "high": 320
+    },
+    "brake": {
+      "low": 33.2,
+      "high": 33.2
+    }
+  },
+  "Ferrari Portofino": {
+    "zeroToHundred": {
+      "low": 3.5,
+      "high": 3.5
+    },
+    "topSpeed": {
+      "low": 320,
+      "high": 320
+    }
+  },
+  "Lamborghini Aventador SVJ": {
+    "zeroToHundred": {
+      "low": 2.8,
+      "high": 2.8
+    },
+    "topSpeed": {
+      "low": 350,
+      "high": 350
+    }
+  },
+  "Lamborghini Aventador S": {
+    "zeroToHundred": {
+      "low": 2.9,
+      "high": 2.9
+    },
+    "topSpeed": {
+      "low": 350,
+      "high": 350
+    }
+  },
+  "Lamborghini Sián": {
+    "zeroToHundred": {
+      "low": 2.8,
+      "high": 2.8
+    },
+    "topSpeed": {
+      "low": 355,
+      "high": 355
+    }
+  },
+  "Lamborghini Countach LPI 800-4": {
+    "zeroToHundred": {
+      "low": 2.8,
+      "high": 2.8
+    },
+    "topSpeed": {
+      "low": 355,
+      "high": 355
+    }
+  },
+  "Williams FW26 BMW": {
+    "topSpeed": {
+      "low": 369.9,
+      "high": 369.9
+    }
+  },
+  "McLaren MP4-20 Mercedes": {
+    "topSpeed": {
+      "low": 372.6,
+      "high": 372.6
+    }
+  },
+  "Bugatti Chiron": {
+    "zeroToHundred": {
+      "low": 2.4,
+      "high": 2.4
+    },
+    "topSpeed": {
+      "low": 420,
+      "high": 420
+    },
+    "skidpad": {
+      "low": 1.06,
+      "high": 1.06
+    }
+  },
+  "Bugatti Chiron Super Sport 300+": {
+    "zeroToHundred": {
+      "low": 2.4,
+      "high": 2.4
+    },
+    "topSpeed": {
+      "low": 440,
+      "high": 440
+    }
+  },
+  "Bugatti Divo": {
+    "zeroToHundred": {
+      "low": 2.4,
+      "high": 2.4
+    },
+    "topSpeed": {
+      "low": 380,
+      "high": 380
+    }
+  },
+  "Bugatti Centodieci": {
+    "zeroToHundred": {
+      "low": 2.4,
+      "high": 2.4
+    },
+    "topSpeed": {
+      "low": 380,
+      "high": 380
+    }
+  },
+  "Bugatti Veyron": {
+    "zeroToHundred": {
+      "low": 2.5,
+      "high": 2.5
+    },
+    "topSpeed": {
+      "low": 407,
+      "high": 407
+    },
+    "skidpad": {
+      "low": 1.0,
+      "high": 1.0
+    }
+  }
+}

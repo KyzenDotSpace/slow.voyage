@@ -1389,7 +1389,7 @@ export class Pilot {
     const tipping = chassis.trackWidth
       ? (chassis.trackWidth / (2 * chassis.centerOfMassHeight)) * racecraft.wary
       : Number.POSITIVE_INFINITY
-    const grip = Math.min(car.drivingGrip(true), racecraft.ceiling, tipping) * gravity
+    const grip = Math.min(car.corneringGrip(true), racecraft.ceiling, tipping) * gravity
     const limits = settings.vehicle === 'motorcycle' ? racecraft.rider : racecraft
     const confidence = this.confidence
     const bike = settings.vehicle === 'motorcycle'

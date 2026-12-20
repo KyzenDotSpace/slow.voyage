@@ -96,7 +96,7 @@ float skyCloudShape(vec2 p, vec2 wind) {
     return mass * 0.64 + detail * 0.26 + fringe * 0.10;
   #endif
 }
-vec3 skyColor(vec3 ray) {
+vec3 skySample(vec3 ray, float decor) {
   float height = max(ray.y, 0.0);
   float facing = max(dot(ray, skySun), 0.0);
   float rise = 1.0 - height;
@@ -118,14 +118,14 @@ vec3 skyColor(vec3 ray) {
   if (skyStars > 0.0) {
     float field = skyStarLayer(ray, 150.0, 0.985, 0.3) + skyStarLayer(ray, 70.0, 0.992, 0.2) * 1.6;
     vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.78, 0.88, 1.0), skyHash3(floor(ray * 150.0) + 5.0));
-    color += tint * field * skyStars * smoothstep(0.02, 0.28, height) * (1.0 - near);
+    color += tint * field * skyStars * decor * smoothstep(0.02, 0.28, height) * (1.0 - near);
   }
   vec2 wind = vec2(skyTime * 0.0016, skyTime * 0.0006);
   vec2 plane = ray.xz / (height + 0.075) * 1.65;
   float cut = mix(0.79, 0.28, skyClouds);
   float soft = mix(0.035, 0.17, skyClouds);
   float shape = skyCloudShape(plane, wind);
-  float cover = smoothstep(cut, cut + soft, shape) * smoothstep(0.015, 0.16, height);
+  float cover = smoothstep(cut, cut + soft, shape) * smoothstep(0.015, 0.16, height) * decor;
   if (cover > 0.001) {
     vec2 toward = normalize(skySun.xz + vec2(1e-5)) * (0.5 - skySun.y * 0.3);
     #ifdef LEAN_SKY
@@ -159,6 +159,9 @@ vec3 skyColor(vec3 ray) {
   }
   color = mix(color, skyHorizon, skyHaze * mix(1.0 - smoothstep(0.25, 0.9, height), 1.0, skyShroud));
   return color;
+}
+vec3 skyColor(vec3 ray) {
+  return skySample(ray, 1.0);
 }`
 
 export class ScenicSky extends THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {

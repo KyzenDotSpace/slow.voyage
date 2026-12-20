@@ -38,8 +38,8 @@ const step = 1 / 120
 function car(settings: Settings = defaults) {
   return new CarPhysics(new FlatWorld(settings))
 }
-function brakingEllipse(longitudinal: number, lateral: number, budget: number) {
-  return Math.hypot(longitudinal / (budget * antilock.reach), lateral / budget)
+function brakingEllipse(longitudinal: number, lateral: number, budget: number, reach = 1) {
+  return Math.hypot(longitudinal / (budget * antilock.reach * reach), lateral / budget)
 }
 
 test.each(vehicles)(
@@ -55,14 +55,18 @@ test.each(vehicles)(
       for (const [index, wheel] of body.suspension.wheels.entries()) {
         const budget = budgets[index] ?? 0
         const impulse = Math.hypot(wheel.longitudinalImpulse, wheel.lateralImpulse)
-        expect(impulse).toBeLessThanOrEqual(budget + 1e-8)
+        if (budget > 0)
+          expect(
+            brakingEllipse(wheel.longitudinalImpulse, wheel.lateralImpulse, budget),
+          ).toBeLessThanOrEqual(1 + 1e-8)
+        else expect(impulse).toBeLessThanOrEqual(1e-8)
         if (budget > 0 && impulse > budget * 0.59) saturated = true
       }
       expect(Number.isFinite(body.speed + body.yawRate)).toBe(true)
     }
     expect(saturated).toBe(true)
     expect(body.speed).toBeGreaterThan(0)
-    expect(body.speed).toBeLessThan(grip * 9.81 * 2)
+    expect(body.speed).toBeLessThan(grip * 9.81 * 2 * antilock.reach)
   },
 )
 
@@ -114,7 +118,12 @@ test.each(vehicles)(
         const budget = settings.grip * metrics.roadGrip * wheel.load * step
         if (budget > 0)
           expect(
-            brakingEllipse(wheel.longitudinalImpulse, wheel.lateralImpulse, budget),
+            brakingEllipse(
+              wheel.longitudinalImpulse,
+              wheel.lateralImpulse,
+              budget,
+              Math.max(1, metrics.brakeReach),
+            ),
           ).toBeLessThanOrEqual(1 + 1e-8)
       }
     }

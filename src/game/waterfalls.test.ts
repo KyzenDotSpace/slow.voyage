@@ -73,6 +73,21 @@ test('waterfalls face the road and keep a clearing in front', () => {
   }
 })
 
+test('a rock cutting at the road edge stays unless it stands in front of the fall itself', () => {
+  const world = new World({ ...defaults, landscape: 'alpine' })
+  for (const fall of stretchWaterfalls(world, 0)) {
+    const at = (ahead: number) => ({
+      x: fall.foot.x + fall.facing.x * ahead,
+      s: fall.foot.s + fall.facing.s * ahead,
+    })
+    const close = at(waterfallLayout.cuttingView - 10)
+    const far = at(waterfallLayout.cuttingView + 10)
+    expect(waterfallClearing([fall], close.x, close.s, waterfallLayout.cuttingView)).toBe(true)
+    expect(waterfallClearing([fall], far.x, far.s, waterfallLayout.cuttingView)).toBe(false)
+    expect(waterfallClearing([fall], far.x, far.s)).toBe(true)
+  }
+})
+
 test('each stretch of road has its own waterfalls and none sit too close together', () => {
   const world = new World({ ...defaults, landscape: 'alpine' })
   const falls = [0, 1, 2, 3].flatMap((stretch) => stretchWaterfalls(world, stretch))

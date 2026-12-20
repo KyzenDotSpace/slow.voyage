@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { resolve } from 'node:path'
-import { boulderLayout, planBoulders, planFlora } from '../boulders'
+import { boulderLayout, planBoulders, planFlora, planPlants } from '../boulders'
 import { crossingAt } from '../crossings'
+import { landscapeProfiles } from '../landscapes'
 import { roadCoordinates } from '../road'
 import { defaults, random, type Season, World } from '../world'
 import {
@@ -284,4 +285,28 @@ test('the canyon knows the height of its road, so its lakes meet a cliff at the 
     for (let s = 0; s < 20000; s += 137)
       expect(canyonRoadLevel(s, world.shapeSeed)).toBeCloseTo(world.road(s).y, 6)
   }
+})
+
+test('desert brush grows in clumps along washes with gaps of bare ground between', () => {
+  const world = new World({ ...defaults, landscape: 'canyon', season: 'summer' })
+  const verge = landscapeProfiles.canyon.flora.find((group) => group.count === 40)
+  expect(verge?.clumped).toBe(true)
+  if (!verge) return
+  let clumped = 0
+  let total = 0
+  for (let tile = 0; tile < 60; tile++) {
+    const list = planPlants(world, tile * 120, 120, random(tile * 53 + 1), verge)
+    for (const plant of list) {
+      total++
+      if (
+        list.some(
+          (other) => other !== plant && Math.hypot(other.x - plant.x, other.s - plant.s) < 3.5,
+        )
+      )
+        clumped++
+    }
+  }
+  expect(total).toBeGreaterThan(1200)
+  expect(clumped / total).toBeGreaterThan(0.7)
+  expect(landscapeProfiles.canyon.tuftPatches).toBeGreaterThan(0)
 })

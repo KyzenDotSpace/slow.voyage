@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { planCuttings } from './cuttings'
+import { cuttingLayout, planCuttings } from './cuttings'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
 import { defaults, random, World } from './world'
@@ -26,6 +26,35 @@ test('alpine road cuttings face the road with rock on the uphill side only', () 
     expect(world.height(rock.x, rock.s)).toBeGreaterThan(road.y)
   }
 })
+
+test('gaps in an alpine cutting are grown over with shrubs instead of left bare', () => {
+  const { world, rocks } = stretch('alpine', 0, 9600)
+  const scene = landscapeProfiles.alpine
+  const cover = rocks.filter((rock) => !scene.kinds[rock.kind]?.rock)
+  expect(cover.length).toBeGreaterThan(40)
+  for (const plant of cover) {
+    expect(scene.cover).toContain(plant.kind)
+    const { distance, road } = roadCoordinates(world, plant.x, plant.s)
+    expect(Math.abs(distance)).toBeGreaterThan(world.roadway.halfWidth + 2)
+    expect(world.height(plant.x, plant.s)).toBeGreaterThan(road.y)
+    const surface = world.surface(plant.x, plant.s)
+    expect(Math.hypot(surface.slopeX, surface.slopeS)).toBeLessThanOrEqual(
+      cuttingLayout.cover.steepest,
+    )
+  }
+})
+
+test.each(landscapeIds)(
+  '%s covers cutting gaps only with kinds it defines and every cover rock collides',
+  (landscape) => {
+    const scene = landscapeProfiles[landscape]
+    for (const name of scene.cover ?? []) {
+      const kind = scene.kinds[name]
+      expect(kind).toBeDefined()
+      if (kind?.rock) expect(kind.solid).toBeGreaterThan(0)
+    }
+  },
+)
 
 test('cuttings stay put for a seed and leave the road open when rocks are switched off', () => {
   const first = stretch('highlands', 0, 2400).rocks

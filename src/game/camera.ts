@@ -108,6 +108,8 @@ export function poise(speed: number) {
   return 1 - (1 - cameraFeel.poiseShare) * fast * fast * (3 - 2 * fast)
 }
 
+export type CameraFraming = { mode: CameraMode; yaw: number; pitch: number; zoom: number }
+
 export class DrivingCamera {
   yaw = 0
   pitch = 0
@@ -156,6 +158,19 @@ export class DrivingCamera {
     this.zoom = 1
     this.cancelDrag()
     this.controllerLooking = false
+  }
+
+  framing(): CameraFraming {
+    return { mode: this.mode, yaw: this.yaw, pitch: this.pitch, zoom: this.zoom }
+  }
+
+  restore(framing: CameraFraming) {
+    this.center()
+    this.yaw = framing.yaw
+    this.pitch = framing.pitch
+    this.zoom = framing.zoom
+    this.mode = framing.mode
+    this.snap()
   }
 
   beginDrag(id: number, x: number, y: number, mode: CameraMode) {

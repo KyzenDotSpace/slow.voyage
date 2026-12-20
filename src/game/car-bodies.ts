@@ -26,6 +26,7 @@ interface Sheet {
   drive: string
   frontWeight: number
   slicks?: boolean
+  pull?: number
   estimated: string[]
   paint?: string
 }
@@ -58,6 +59,7 @@ export interface CarBody {
   drive: Drivetrain
   frontWeight: number
   slicks: boolean
+  pull: number
   paint: string | null
   footprint: Footprint
 }
@@ -134,6 +136,7 @@ export const carBodies: CarBody[] = engineCars.flatMap((car) => {
       drive: sheet.drive,
       frontWeight: sheet.frontWeight / 100,
       slicks: sheet.slicks ?? false,
+      pull: sheet.pull ?? 1,
       paint: sheet.paint ?? null,
       footprint: {
         front: (sheet.wheelbase / 2 + sheet.frontOverhang) / 1000,

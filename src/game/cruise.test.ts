@@ -81,12 +81,12 @@ describe('top speed', () => {
       const car = new CarPhysics(new FlatWorld(settings))
       let reached = Number.POSITIVE_INFINITY
       let peak = 0
-      for (let i = 0; i < 60 / step; i++) {
+      for (let i = 0; i < 100 / step; i++) {
         car.update(step, car.autoInput(cruiseLimits.forward), settings)
         peak = Math.max(peak, car.speed)
         if (car.speed >= top * 0.98) reached = Math.min(reached, i * step)
       }
-      expect({ power, reached: reached < 50 }).toEqual({ power, reached: true })
+      expect({ power, reached: reached < 80 }).toEqual({ power, reached: true })
       expect(peak).toBeLessThan(top * 1.005)
       expect(car.speed).toBeGreaterThan(top * 0.99)
     }

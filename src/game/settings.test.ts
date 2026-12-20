@@ -83,7 +83,7 @@ describe('saved preferences', () => {
     expect(settings.volume).toBe(1)
     expect(settings.grip).toBe(0.2)
     expect(settings.power).toBe(2)
-    expect(settings.cruiseSpeed).toBe(200)
+    expect(settings.cruiseSpeed).toBe(230)
     expect(settings.controllerDeadzone).toBe(0.4)
     expect(settings.mouseSensitivity).toBe(0.5)
     expect(settings.seed).toBe(99999)

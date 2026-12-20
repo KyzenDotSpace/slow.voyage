@@ -35,7 +35,8 @@
     "drive": "front",
     "frontWeight": 61,
     "estimated": ["frontOverhang", "frontWeight"],
-    "paint": "#33506f"
+    "paint": "#33506f",
+    "pull": 1.13
   },
   "ford-c-max-tdci": {
     "variant": "Ford C-Max Mk1 (2003-2010), 1.8 TDCi",
@@ -73,7 +74,8 @@
     "drive": "front",
     "frontWeight": 58,
     "estimated": ["frontOverhang", "clearance", "frontWeight"],
-    "paint": "#b3ae9f"
+    "paint": "#b3ae9f",
+    "pull": 1.13
   },
   "ford-transit-connect": {
     "variant": "Ford Transit Connect Mk1 (2002-2013) short wheelbase van, 1.8 TDCi",
@@ -92,7 +94,8 @@
     "drive": "front",
     "frontWeight": 58,
     "estimated": ["frontOverhang", "clearance", "frontWeight"],
-    "paint": "#eef0ee"
+    "paint": "#eef0ee",
+    "pull": 0.85
   },
   "volkswagen-golf-gti": {
     "variant": "Volkswagen Golf GTI Mk7 (2013-2020) 5-door",
@@ -149,7 +152,8 @@
     "drive": "front",
     "frontWeight": 61,
     "estimated": ["frontOverhang", "clearance", "frontWeight"],
-    "paint": "#a81a1e"
+    "paint": "#a81a1e",
+    "pull": 1.25
   },
   "audi-a3-2-0-tfsi": {
     "variant": "Audi A3 Sportback 8V (2012-2020) 2.0 TFSI",
@@ -244,7 +248,8 @@
     "drive": "all",
     "frontWeight": 59,
     "estimated": ["clearance", "frontWeight"],
-    "paint": "#5fa038"
+    "paint": "#5fa038",
+    "pull": 1.14
   },
   "audi-tt-rs": {
     "variant": "Audi TT RS Coupe 8S (2016-2023)",
@@ -491,7 +496,8 @@
     "drive": "rear",
     "frontWeight": 45,
     "estimated": ["frontOverhang", "track", "clearance", "frontWeight"],
-    "paint": "#8d979d"
+    "paint": "#8d979d",
+    "pull": 1.38
   },
   "ford-mustang-gt": {
     "variant": "Ford Mustang GT S550 facelift (2018-2023) fastback",
@@ -1317,7 +1323,8 @@
     "drive": "all",
     "frontWeight": 54,
     "estimated": ["frontOverhang", "clearance", "frontWeight"],
-    "paint": "#c9571e"
+    "paint": "#c9571e",
+    "pull": 1.27
   },
   "nissan-gt-r-nismo": {
     "variant": "Nissan GT-R NISMO R35 (2020)",
@@ -1336,7 +1343,8 @@
     "drive": "all",
     "frontWeight": 54,
     "estimated": ["frontOverhang", "clearance", "frontWeight"],
-    "paint": "#e8e8e4"
+    "paint": "#e8e8e4",
+    "pull": 1.25
   },
   "mercedes-amg-gt-r": {
     "variant": "Mercedes-AMG GT R C190 (2017-2021)",
@@ -1412,7 +1420,8 @@
     "drive": "all",
     "frontWeight": 54,
     "estimated": ["length", "height", "frontOverhang", "track", "clearance", "mass", "frontWeight"],
-    "paint": "#1a3a80"
+    "paint": "#1a3a80",
+    "pull": 1.16
   },
   "aston-martin-vantage": {
     "variant": "Aston Martin Vantage (2018-2023)",
@@ -1507,7 +1516,8 @@
     "drive": "rear",
     "frontWeight": 42,
     "estimated": ["frontOverhang", "clearance", "frontWeight"],
-    "paint": "#c1121c"
+    "paint": "#c1121c",
+    "pull": 1.25
   },
   "mclaren-f1": {
     "variant": "McLaren F1 road car (1992-1998)",

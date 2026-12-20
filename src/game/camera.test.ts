@@ -7,6 +7,7 @@ import { renderedGround } from './ground-fixture'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { createVehicleModel } from './model'
 import { antilock } from './tires'
+import { vehicleMetrics } from './vehicles'
 import { defaults, vehicles, World } from './world'
 
 function fixture(aspect = 16 / 9) {
@@ -121,9 +122,10 @@ test('speed field of view is smooth, bounded, and symmetric in reverse', () => {
     return camera.fov
   }
   const widest = chaseFraming.fov + chaseFraming.widening
+  const top = vehicleMetrics[defaults.vehicle].maxSpeed
   expect(result(0, 60)).toBeCloseTo(chaseFraming.fov, 3)
-  expect(result(45, 60)).toBeCloseTo(widest, 3)
-  expect(result(-45, 60)).toBeCloseTo(result(45, 60), 6)
+  expect(result(top, 60)).toBeCloseTo(widest, 3)
+  expect(result(-top, 60)).toBeCloseTo(result(top, 60), 6)
   expect(result(1000, 60)).toBeLessThanOrEqual(widest + 1e-4)
   expect(result(25, 30)).toBeCloseTo(result(25, 144), 6)
 })
@@ -478,3 +480,31 @@ test('a driveline shunt nods the view in a short shuffle, firmer from the seat',
   expect(chase).toBeGreaterThan(seat * 0.3)
   expect(chase).toBeLessThan(seat)
 })
+
+test.each(['chase', 'cockpit', 'bonnet'] as const)(
+  'leaving photo mode puts the %s camera back exactly where it was',
+  (mode) => {
+    const { view, subject, world, camera } = fixture()
+    for (let i = 0; i < 90; i++) view.update(subject, world, mode, 1 / 60)
+    if (mode === 'chase') {
+      view.beginDrag(1, 400, 300, mode)
+      view.moveDrag(1, 460, 280, 800, 600)
+      view.endDrag(1)
+      view.scroll(300, mode)
+    }
+    for (let i = 0; i < 90; i++) view.update(subject, world, mode, 1 / 60)
+    const before = camera.position.clone()
+    const framing = view.framing()
+    for (let i = 0; i < 60; i++) view.update(subject, world, 'chase', 1 / 60)
+    view.beginDrag(2, 400, 300, 'chase')
+    view.moveDrag(2, 100, 600, 800, 600)
+    view.endDrag(2)
+    view.scroll(-900, 'chase')
+    for (let i = 0; i < 60; i++) view.update(subject, world, 'chase', 1 / 60)
+    expect(camera.position.distanceTo(before)).toBeGreaterThan(1)
+    view.restore(framing)
+    view.update(subject, world, mode, 1 / 60)
+    expect(view.framing()).toEqual(framing)
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.01)
+  },
+)

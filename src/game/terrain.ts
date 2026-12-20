@@ -6,6 +6,7 @@ import {
   type Boulder,
   Boulders,
   boulderMaterial,
+  patchiness,
   planBoulders,
   planFlora,
   type StoneBand,
@@ -789,20 +790,26 @@ export class Terrain {
           random(Math.imul(id, 613) + settings.seed * 211 + 5),
         ),
         ...vergeRubble(this.world, start, groundLayout.tileLength, profile.roadside.rubble ?? 0),
-        ...planCuttings(
-          this.world,
-          start,
-          groundLayout.tileLength,
-          random(Math.imul(id, 743) + settings.seed * 307 + 13),
-        ),
         ...screeApron(this.world, start, groundLayout.tileLength, profile.roadside.scree ?? 0),
-      ].filter(
-        (boulder) =>
-          !waterfallClearing(falls, boulder.x, boulder.s) &&
-          !keptClear(this.world, boulder.x, boulder.s) &&
-          !farmClearing(this.world, boulder.x, boulder.s) &&
-          !villageClearing(this.world, boulder.x, boulder.s),
-      )
+      ]
+        .filter((boulder) => !waterfallClearing(falls, boulder.x, boulder.s))
+        .concat(
+          planCuttings(
+            this.world,
+            start,
+            groundLayout.tileLength,
+            random(Math.imul(id, 743) + settings.seed * 307 + 13),
+          ).filter(
+            (boulder) =>
+              !waterfallClearing(falls, boulder.x, boulder.s, waterfallLayout.cuttingView),
+          ),
+        )
+        .filter(
+          (boulder) =>
+            !keptClear(this.world, boulder.x, boulder.s) &&
+            !farmClearing(this.world, boulder.x, boulder.s) &&
+            !villageClearing(this.world, boulder.x, boulder.s),
+        )
       const standing = (solid: Boulder) => ({
         rise: solid.rise,
         top: groundSurface.sample(solid.x, solid.s) + solid.rise,
@@ -812,13 +819,14 @@ export class Terrain {
         ground: (x: number, s: number) => groundSurface.sample(x, s),
       }
       for (const boulder of scattered)
-        trunks.push({
-          x: boulder.x,
-          s: boulder.s,
-          radius: boulder.radius,
-          material: boulderMaterial(settings.landscape, boulder.kind),
-          ...standing(boulder),
-        })
+        if (boulder.radius > 0)
+          trunks.push({
+            x: boulder.x,
+            s: boulder.s,
+            radius: boulder.radius,
+            material: boulderMaterial(settings.landscape, boulder.kind),
+            ...standing(boulder),
+          })
       const planted = planFlora(this.world, start, groundLayout.tileLength, id).filter(
         (plant) =>
           !waterfallClearing(falls, plant.x, plant.s) &&
@@ -1008,7 +1016,9 @@ export class Terrain {
     group.userData.grass = grass
     grass.receiveShadow = true
     let placedGrass = 0
-    for (let i = 0; i < count; i++) {
+    const patches = profile.tuftPatches
+    const tries = patches ? count * 2.2 : count
+    for (let i = 0; i < tries && placedGrass < count; i++) {
       if (i && i % tileStreaming.grassBatch === 0) yield
       const s = start + rng() * groundLayout.tileLength,
         d =
@@ -1017,6 +1027,7 @@ export class Terrain {
       const road = this.world.road(s)
       const x = road.x + d
       if (keptClear(this.world, x, s)) continue
+      if (patches && rng() > patchiness(this.world, x, s, patches)) continue
       const roadsideDistance = Math.abs(roadCoordinates(this.world, x, s).distance)
       if (roadsideDistance < halfWidth + roadLayout.shoulder) continue
       const elevation = groundSurface.sample(x, s)
