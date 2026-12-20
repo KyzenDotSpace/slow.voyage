@@ -480,3 +480,31 @@ test('a driveline shunt nods the view in a short shuffle, firmer from the seat',
   expect(chase).toBeGreaterThan(seat * 0.3)
   expect(chase).toBeLessThan(seat)
 })
+
+test.each(['chase', 'cockpit', 'bonnet'] as const)(
+  'leaving photo mode puts the %s camera back exactly where it was',
+  (mode) => {
+    const { view, subject, world, camera } = fixture()
+    for (let i = 0; i < 90; i++) view.update(subject, world, mode, 1 / 60)
+    if (mode === 'chase') {
+      view.beginDrag(1, 400, 300, mode)
+      view.moveDrag(1, 460, 280, 800, 600)
+      view.endDrag(1)
+      view.scroll(300, mode)
+    }
+    for (let i = 0; i < 90; i++) view.update(subject, world, mode, 1 / 60)
+    const before = camera.position.clone()
+    const framing = view.framing()
+    for (let i = 0; i < 60; i++) view.update(subject, world, 'chase', 1 / 60)
+    view.beginDrag(2, 400, 300, 'chase')
+    view.moveDrag(2, 100, 600, 800, 600)
+    view.endDrag(2)
+    view.scroll(-900, 'chase')
+    for (let i = 0; i < 60; i++) view.update(subject, world, 'chase', 1 / 60)
+    expect(camera.position.distanceTo(before)).toBeGreaterThan(1)
+    view.restore(framing)
+    view.update(subject, world, mode, 1 / 60)
+    expect(view.framing()).toEqual(framing)
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.01)
+  },
+)
