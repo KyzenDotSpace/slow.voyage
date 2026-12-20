@@ -62,6 +62,44 @@ function loosest(
   }
 }
 
+export const riderBalance = {
+  from: 25,
+  span: 15,
+  yawMargin: stabilityLimits.yawMargin,
+  yawDeadband: 0.01,
+  yawDeadbandShare: 0.05,
+  yawResponse: 60,
+  slipAngle: 0.05,
+  slipResponse: 16,
+}
+
+function correct(
+  state: StabilityState,
+  traction: number,
+  wheelbase: number,
+  dt: number,
+  limits: Pick<
+    typeof stabilityLimits,
+    'yawMargin' | 'yawDeadband' | 'yawDeadbandShare' | 'slipAngle' | 'slipResponse'
+  >,
+  yawResponse: number,
+  blend: number,
+) {
+  const speed = Math.abs(state.speed)
+  const yawLimit = (traction * limits.yawMargin) / speed
+  const requested = clamp((state.speed * Math.tan(state.steering)) / wheelbase, -yawLimit, yawLimit)
+  const deadband = limits.yawDeadband + Math.abs(requested) * limits.yawDeadbandShare
+  const error = state.yawRate - requested
+  const excessYaw = error - clamp(error, -deadband, deadband)
+  const yawCorrection = excessYaw * (1 - Math.exp(-yawResponse * dt)) * blend
+  state.yawRate -= yawCorrection
+  const slipLimit = Math.tan(limits.slipAngle) * speed
+  const excessSlip = state.lateralSpeed - clamp(state.lateralSpeed, -slipLimit, slipLimit)
+  const slipCorrection = excessSlip * (1 - Math.exp(-limits.slipResponse * dt)) * blend
+  state.lateralSpeed -= slipCorrection
+  return Math.abs(yawCorrection) + Math.abs(slipCorrection)
+}
+
 export function stabilize(
   state: StabilityState,
   traction: number,
@@ -73,18 +111,24 @@ export function stabilize(
   const tuned = tunedLimits(mode.assist ?? 'strong', speed)
   const limits = mode.sport ? loosest(tuned, sportLimits) : tuned
   if (speed < limits.minimumSpeed || traction <= 0) return 0
-  const blend = clamp((speed - limits.minimumSpeed) / 4, 0, 1)
-  const yawLimit = (traction * limits.yawMargin) / speed
-  const requested = clamp((state.speed * Math.tan(state.steering)) / wheelbase, -yawLimit, yawLimit)
-  const deadband = limits.yawDeadband + Math.abs(requested) * limits.yawDeadbandShare
-  const error = state.yawRate - requested
-  const excessYaw = error - clamp(error, -deadband, deadband)
-  const yawResponse = mode.braking ? limits.brakingYawResponse : limits.yawResponse
-  const yawCorrection = excessYaw * (1 - Math.exp(-yawResponse * dt)) * blend
-  state.yawRate -= yawCorrection
-  const slipLimit = Math.tan(limits.slipAngle) * speed
-  const excessSlip = state.lateralSpeed - clamp(state.lateralSpeed, -slipLimit, slipLimit)
-  const slipCorrection = excessSlip * (1 - Math.exp(-limits.slipResponse * dt)) * blend
-  state.lateralSpeed -= slipCorrection
-  return Math.abs(yawCorrection) + Math.abs(slipCorrection)
+  return correct(
+    state,
+    traction,
+    wheelbase,
+    dt,
+    limits,
+    mode.braking ? limits.brakingYawResponse : limits.yawResponse,
+    clamp((speed - limits.minimumSpeed) / 4, 0, 1),
+  )
+}
+
+export function balanceRider(
+  state: StabilityState,
+  traction: number,
+  wheelbase: number,
+  dt: number,
+) {
+  const firm = clamp((Math.abs(state.speed) - riderBalance.from) / riderBalance.span, 0, 1)
+  if (firm <= 0 || traction <= 0) return 0
+  return correct(state, traction, wheelbase, dt, riderBalance, riderBalance.yawResponse, firm)
 }

@@ -48,7 +48,7 @@ import { NitroTank, nitroForce } from './nitro'
 import { coastDrag, engineProfiles, Gearbox, stickShift } from './powertrain'
 import { roadPoint } from './road'
 import { tripHeight, tumble } from './rollover'
-import { stabilize } from './stability'
+import { balanceRider, stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
 import { Suspension, type WheelState } from './suspension'
 import { antilock, solveTires } from './tires'
@@ -583,6 +583,8 @@ export class CarPhysics {
           tuning.stability === 'sport' || this.suspension.wheels.some((wheel) => wheel.spinning),
       })
     } else this.stability = 0
+    if (settings.vehicle === 'motorcycle' && !sliding && !handbrake && !skidding)
+      balanceRider(this, traction, vehicle.wheelbase, dt)
     this.feather = this.suspension.wheels.some((wheel) => wheel.spinning)
       ? Math.max(feathering.floor, this.feather - feathering.ease * dt)
       : Math.min(1, this.feather + feathering.recover * dt)
