@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { grindKinds } from './road-sound'
+import { listening, mixLevels } from './sound-design'
 import {
   channelIndex,
   freshParams,
@@ -293,5 +294,41 @@ describe('wind, rain and surroundings', () => {
     expect(loudness(left('ambienceLeft'))).toBeGreaterThan(loudness(left('ambienceRight')) * 5)
     expect(loudness(render({ surf: 0.1 }, 12)('ambienceLeft'))).toBeGreaterThan(0.002)
     expect(loudness(render({ water: 0.06 }, 3)('ambienceLeft'))).toBeGreaterThan(0.001)
+  })
+})
+
+describe('cabin balance at a steady cruise', () => {
+  const cruise = { rpm: 2150, load: 0.064, throttle: 0.064, speed: 13.9, roll: 0.043 }
+  const heard = (camera: 'chase' | 'cockpit', voice: ReturnType<typeof render>) => {
+    const ear = listening(camera, 'touring')
+    const exhaust = loudness(voice('exhaustLeft')) * ear.exhaust * mixLevels.engine * ear.outside
+    const boom = loudness(voice('boom')) * ear.boom * mixLevels.boom
+    const bay = loudness(voice('bay')) * ear.bay * mixLevels.engine * mixLevels.intake * 2
+    return {
+      engine: Math.hypot(exhaust, boom, bay),
+      roof: loudness(voice('cabin')) * ear.cabin * mixLevels.drumming,
+    }
+  }
+
+  it('sounds quieter from the seat than from the chase camera', () => {
+    const voice = render(cruise, 2)
+    expect(heard('cockpit', voice).engine).toBeLessThan(heard('chase', voice).engine)
+  })
+
+  it('drones under load rather than at a light cruise', () => {
+    const light = loudness(render(cruise, 2)('boom'))
+    const pulling = loudness(render({ ...cruise, load: 1, throttle: 1 }, 2)('boom'))
+    expect(pulling).toBeGreaterThan(light * 4)
+  })
+
+  it('lets rain on the roof sit a few decibels under the engine inside, in either cruising gear', () => {
+    const gaps = [1450, 2150].map((rpm) => {
+      const inside = heard('cockpit', render({ ...cruise, rpm, rain: 0.042, drops: 0.042 }, 3))
+      return 20 * Math.log10(inside.engine / inside.roof)
+    })
+    const mean = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length
+    expect(mean).toBeGreaterThan(1)
+    expect(mean).toBeLessThan(8)
+    for (const gap of gaps) expect(gap).toBeGreaterThan(-3)
   })
 })

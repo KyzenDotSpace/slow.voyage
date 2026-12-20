@@ -42,7 +42,7 @@ export const mixLevels = {
   thump: 0.42,
   ambience: 0.5,
   drumming: 0.6,
-  boom: 0.55,
+  boom: 0.16,
   wildlife: 0.3,
 }
 

@@ -193,7 +193,7 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
       { kind: 'stone', x: 4, s: 900, yaw: 0.3, size: 1, radius: 0.5, rise: 0.4 },
       { kind: 'stone', x: -6, s: 1300.25, yaw: 1.1, size: 2, radius: 1, rise: 0.8 },
     ]
-    boulders.add(placed, () => 0, true)
+    boulders.add(placed, () => 0, 'near')
     const where = () => {
       scene.updateMatrixWorld()
       const mesh = boulders.group.children[0] as THREE.InstancedMesh
