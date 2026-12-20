@@ -261,6 +261,16 @@ export function bounceTint(
     .multiplyScalar(level)
 }
 
+export const noonSpan = { from: 0.3, to: 0.6 }
+
+export function noonWeight(profile: Pick<AtmosphereProfile, 'sunHeight' | 'dim' | 'veil'>) {
+  const rise = Math.min(
+    1,
+    Math.max(0, (sunElevation(profile.sunHeight) - noonSpan.from) / (noonSpan.to - noonSpan.from)),
+  )
+  return rise * rise * (3 - 2 * rise) * (1 - profile.dim) * (1 - profile.veil)
+}
+
 export function sunElevation(height: number) {
   return height / Math.hypot(sunOffset.x, height, sunOffset.z)
 }
