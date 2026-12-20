@@ -326,10 +326,23 @@ const hogan: RoadsideKind = { url: hoganUrl, size: [6.5, 8.5], solid: 0.42, rise
 
 const brushBand = [5.2, 46] as const
 const flora: FloraGroup[] = [
-  { kinds: ['sage', 'sage', 'scrub', 'pricklypear'], count: 12, band: brushBand, bias: 1.5 },
-  { kinds: ['sage'], count: 16, band: brushBand, bias: 1.3, altitude: [0, 50] },
-  { kinds: ['scrub'], count: 14, band: brushBand, bias: 1.3, altitude: [44, 400] },
-  { kinds: ['rabbitbrush'], count: 6, band: [5, 26], bias: 2.2, altitude: [0, 54] },
+  {
+    kinds: ['sage', 'sage', 'scrub', 'pricklypear'],
+    count: 12,
+    band: brushBand,
+    bias: 1.5,
+    clumped: true,
+  },
+  { kinds: ['sage'], count: 16, band: brushBand, bias: 1.3, altitude: [0, 50], clumped: true },
+  { kinds: ['scrub'], count: 14, band: brushBand, bias: 1.3, altitude: [44, 400], clumped: true },
+  {
+    kinds: ['rabbitbrush'],
+    count: 6,
+    band: [5, 26],
+    bias: 2.2,
+    altitude: [0, 54],
+    clumped: true,
+  },
   { kinds: ['yucca'], count: 3, band: [8, 70], bias: 1.2 },
   { kinds: ['pricklypear'], count: 3, band: [6, 44], bias: 1.4, altitude: [38, 400] },
   {
@@ -355,7 +368,13 @@ const flora: FloraGroup[] = [
     slope: 0.08,
     altitude: [-30, 40],
   },
-  { kinds: ['sage', 'sage', 'rabbitbrush', 'scrub'], count: 40, band: [4.8, 14], bias: 1.4 },
+  {
+    kinds: ['sage', 'sage', 'rabbitbrush', 'scrub'],
+    count: 40,
+    band: [4.8, 14],
+    bias: 1.4,
+    clumped: true,
+  },
 ]
 
 const field: FieldTones = {
@@ -383,6 +402,7 @@ export const canyon: Scene = {
   woodland: null,
   roadside: { trees: 4, shrubs: 20, conifers: 0.75, narrow: 0, scrub: 0.68, rubble: 0.55 },
   grass: 1600,
+  tuftPatches: 14,
   ground: { base: '#b6623a', light: '#d88c56' },
   field,
   seasons: {
