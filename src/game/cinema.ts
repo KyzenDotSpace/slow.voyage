@@ -120,7 +120,7 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
 }
 
 export const airLook = {
-  density: 0.0007,
+  density: 0.00035,
   clear: 300,
   falloff: 1 / 650,
   mie: 0.75,
@@ -134,7 +134,7 @@ export const airLook = {
   cloudSoft: 0.22,
   cloudShade: 0.42,
   skyRise: 0.012,
-  ceiling: 0.75,
+  ceiling: 0.85,
 } as const
 
 export const closureFade = { onset: 75, full: 400 } as const

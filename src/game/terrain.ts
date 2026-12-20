@@ -38,6 +38,7 @@ import {
 } from './grass'
 import {
   edgeSkirt,
+  farReliefBump,
   groundGeometry,
   groundRows,
   groundTexture,
@@ -376,6 +377,7 @@ export class Terrain {
       view.open,
     )
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
+    this.grassMaterial.fieldUniforms.fieldFarBump.value = farReliefBump(quality)
     this.open.group.userData.label = 'open-ground'
     scene.add(this.open.group)
     this.foliage = new Foliage(leafSeason(world.settings), software || limited)
@@ -1462,6 +1464,7 @@ export class Terrain {
     this.scenery.quality = quality
     this.birds?.setDetail(quality === 'low')
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
+    this.grassMaterial.fieldUniforms.fieldFarBump.value = farReliefBump(quality)
     const view = viewLayouts(quality, this.software)
     this.open.field.layout = view.open
     this.scenery.field.layout = view.scenery

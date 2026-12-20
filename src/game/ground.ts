@@ -132,7 +132,11 @@ export class GroundWriter {
     if (elevation < shoreHeight && profile.shore)
       color.lerp(this.shore, clamp((shoreHeight - elevation) / 1.5, 0, 1))
     if (profile.snowLine !== null && elevation > profile.snowLine)
-      color.lerp(this.snow, clamp((elevation - profile.snowLine) / 80, 0, 1))
+      color.lerp(
+        this.snow,
+        clamp((elevation - profile.snowLine) / 80, 0, 1) *
+          clamp((normal.y - snowHold.steep[0]) / (snowHold.steep[1] - snowHold.steep[0]), 0, 1),
+      )
     this.colors.push(color.r, color.g, color.b)
     let forest = 0
     if (profile.woodland && elevation > 0.7) {
@@ -310,6 +314,7 @@ export const meadowNoise = `
 uniform sampler2D fieldNoiseMap;
 uniform sampler2D fieldDetailMap;
 uniform float fieldDetail;
+uniform float fieldFarBump;
 ${fieldNoiseShader}
 float fieldMeadowAt(vec2 p, vec2 perMetre) {
   return smoothstep(0.28, 0.68, fieldVariationAt(p * 0.35 + vec2(41.7, 93.2), perMetre * 0.35));
@@ -336,8 +341,28 @@ export const strataLook = {
   warm: '1.3, 1.1, 0.86',
 } as const
 
+export function farReliefBump(quality: Settings['quality']) {
+  return quality === 'low' ? 0 : 1
+}
+
+export const farRelief = {
+  from: 320,
+  to: 900,
+  steep: [0.22, 0.5],
+  wide: 0.45,
+  narrow: 1.4,
+  stretch: 0.25,
+  ledge: 0.55,
+  bend: 60,
+  depth: 16,
+  shade: 0.45,
+  lift: 0.14,
+  snowRise: 25,
+  snowSpread: 45,
+  couloir: 0.85,
+} as const
 export const snowScour = { scale: 0.012, warp: 18, calm: 0.4, exposed: 1.4 } as const
-export const snowHold = { from: 0.1, to: 0.3 } as const
+export const snowHold = { from: 0.1, to: 0.3, steep: [0.55, 0.8] } as const
 
 export const sheerLook = {
   span: 2.5,
@@ -403,6 +428,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldNoiseMap: { value: meadowNoiseTexture() },
     fieldDetailMap: { value: loadGroundDetail() },
     fieldDetail: { value: 1 },
+    fieldFarBump: { value: 1 },
     fieldDryGrass: { value: new THREE.Color() },
     fieldDryness: { value: 0 },
     fieldMeadowShade: { value: new THREE.Color() },
@@ -803,6 +829,25 @@ if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
   diffuseColor.rgb = mix(mix(diffuseColor.rgb,bare,substrate*(1.0-rockBlend*0.86)),snow,pack);
   fieldSward *= 1.0 - pack;
 }
+float farFace = 0.0;
+float farRidge = 0.5;
+#ifndef FIELD_PLAIN
+farFace = smoothstep(${farRelief.from.toFixed(1)}, ${farRelief.to.toFixed(1)}, fieldReach) * smoothstep(${farRelief.steep[0].toFixed(2)}, ${farRelief.steep[1].toFixed(2)}, fieldSlope);
+if (farFace > 0.0) {
+  bool farSide = abs(fieldNormal.x) > abs(fieldNormal.z);
+  vec2 farFacing = vec2(farSide ? fieldPosition.y : fieldPosition.x, fieldHeight * ${farRelief.stretch.toFixed(2)});
+  vec2 farRate = vec2(farSide ? 1.0 : 0.0, 0.0);
+  float farBroad = fieldVariationAt(farFacing * ${farRelief.wide.toFixed(2)} + vec2(7.3, 19.1), farRate * ${farRelief.wide.toFixed(2)});
+  vec2 farBend = vec2((farBroad - 0.5) * ${farRelief.bend.toFixed(1)}, fieldHeight * ${(farRelief.ledge - farRelief.stretch).toFixed(2)});
+  float farFine = fieldVariationAt((farFacing + farBend) * ${farRelief.narrow.toFixed(2)} + vec2(31.7, 5.9), farRate * ${farRelief.narrow.toFixed(2)});
+  farRidge = smoothstep(0.34, 0.66, farBroad * 0.6 + farFine * 0.4);
+  float farGully = 1.0 - smoothstep(0.25, 0.6, farRidge);
+  diffuseColor.rgb *= mix(1.0, (1.0 - farGully * ${farRelief.shade.toFixed(2)}) * (1.0 + smoothstep(0.6, 0.9, farRidge) * ${farRelief.lift.toFixed(2)}), farFace);
+  float farAbove = smoothstep(fieldSnowLine, fieldSnowLine + ${farRelief.snowSpread.toFixed(1)}, fieldHeight + (farBroad - 0.5) * ${(farRelief.snowRise * 2).toFixed(1)});
+  float farSnow = farAbove * farFace * smoothstep(0.35, 0.55, max(farGully * ${farRelief.couloir.toFixed(2)}, 1.0 - smoothstep(0.45, 0.75, fieldSlope)) + (farFine - 0.5) * 0.6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.81, 0.85) * (0.9 + farFine * 0.1), farSnow);
+}
+#endif
 diffuseColor.rgb *= 1.0 - fieldGroveCover * (1.0 - smoothstep(0.4, 0.65, fieldSlope)) * 0.32;
 float fieldHeightWidth = fwidth(fieldHeight);
 if (fieldHeight < 1.4) {
@@ -847,6 +892,8 @@ if (sandRelief > 0.0) {
   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
   normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(sandHeight), dFdy(sandHeight)), faceDirection);
 }
+float farHeight = farRidge * ${farRelief.depth.toFixed(1)} * farFace;
+if (farFace > 0.0 && fieldFarBump > 0.5) normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(farHeight), dFdy(farHeight)), faceDirection);
 #endif
 #ifdef USE_NORMALMAP_TANGENTSPACE
 if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {

@@ -103,6 +103,15 @@ test('aerial haze stays thin over the near and middle ground and still veils dis
   expect(airChunk).toContain(`reach * reach / (reach + ${clear.toFixed(1)})`)
 })
 
+test('aerial haze keeps building past the first ridges so each farther range is paler', () => {
+  const { density, clear, ceiling } = airLook
+  const veil = (reach: number) =>
+    Math.min(1 - Math.exp((-density * reach * reach) / (reach + clear)), ceiling)
+  expect(veil(1500)).toBeLessThan(0.5)
+  expect(veil(4000) - veil(1500)).toBeGreaterThan(0.2)
+  expect(veil(8000)).toBeGreaterThan(veil(4000))
+})
+
 test('headlight beams fade out softly at the rim and their glare stays below the cutoff', () => {
   const edge = headBeam.angle
   expect(beamRim(0, 0)).toBe(1)
