@@ -222,7 +222,9 @@ export const tailSpill = {
   penumbra: 0.7,
   aim: 3,
   drop: 0.9,
-  wet: 20,
+  back: 0.4,
+  lower: 0.3,
+  wet: [8, 20] as const,
 }
 
 const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
@@ -1691,7 +1693,7 @@ export class RoadEngine {
     this.lamps.fit(heads, tails)
     for (const [index, light] of this.tailGlow.entries()) {
       const spot = tails[index] ?? tails[0]
-      if (spot) light.position.set(spot[0], spot[1], spot[2] + 0.09)
+      if (spot) light.position.set(spot[0], spot[1] - tailSpill.lower, spot[2] + tailSpill.back)
       else light.position.set(0, 0.72, reach.rear)
       light.target.position.set(
         light.position.x,
@@ -2444,7 +2446,9 @@ export class RoadEngine {
         (tailSpill.tail + tailSpill.stop * stop) *
         (wrecked.tails[index] ?? 1) *
         (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2 *
-        (1 + tailSpill.wet * this.terrain.roadWetness.value)
+        (1 +
+          (tailSpill.wet[0] + (tailSpill.wet[1] - tailSpill.wet[0]) * this.lampDim ** 3) *
+            this.terrain.roadWetness.value)
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
