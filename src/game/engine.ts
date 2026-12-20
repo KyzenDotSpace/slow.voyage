@@ -1785,7 +1785,7 @@ export class RoadEngine {
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     crossingSnow.value = snow
     rockSnow.value = snow
-    this.terrain.roadWetness.value = this.world.film.wetness
+    this.terrain.roadWetness.value = this.world.film.look
     this.terrain.roadSurface.setCondition(
       this.settings.roadWear,
       this.world.film.level,
@@ -1844,7 +1844,7 @@ export class RoadEngine {
     const film = this.world.film
     if (!film.settled) {
       film.advance(this.settings, dt)
-      this.terrain.roadWetness.value = film.wetness
+      this.terrain.roadWetness.value = film.look
       this.terrain.roadSurface.uniforms.roadPuddleLevel.value = film.level
     }
     if (
@@ -1930,7 +1930,7 @@ export class RoadEngine {
           active && wheel.contact
             ? wakeStrength(
                 p.speed,
-                this.world.film.here,
+                this.world.film.waterHere,
                 wheel.onRoad,
                 wheel.puddle,
                 rainFalling(this.settings.weather),
@@ -2704,7 +2704,7 @@ export class RoadEngine {
         haze: this.coveredHaze(),
         fog: this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0,
         height: this.canvas.height,
-        wet: this.world.film.wetness > 0.3,
+        wet: this.world.film.look > 0.3,
       },
       !garaged && !this.workshop.session.active,
     )
