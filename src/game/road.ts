@@ -119,20 +119,29 @@ export function roadPoint(road: RoadSample, s: number, distance: number) {
   }
 }
 
+export interface RoadLateral {
+  x: number
+  dx: number
+}
+
 export function roadCoordinates(
-  world: { road(s: number): RoadSample },
+  world: { road(s: number): RoadSample; lateral?(s: number): RoadLateral },
   x: number,
   s: number,
   start?: RoadSample,
 ) {
   let along = s
   let road = start ?? world.road(along)
+  let lateral: RoadLateral = road
+  let moved = false
   for (let iteration = 0; iteration < 5; iteration++) {
-    const correction = ((x - road.x) * road.dx + s - along) / (1 + road.dx * road.dx)
+    const correction = ((x - lateral.x) * lateral.dx + s - along) / (1 + lateral.dx * lateral.dx)
     if (Math.abs(correction) < 0.000001) break
     along += correction
-    road = world.road(along)
+    lateral = world.lateral ? world.lateral(along) : world.road(along)
+    moved = true
   }
+  if (moved) road = world.road(along)
   return {
     road,
     s: along,

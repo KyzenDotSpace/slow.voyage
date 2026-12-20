@@ -10,7 +10,7 @@ import {
   roadProfile,
 } from './road'
 import { roadStrip } from './road-mesh'
-import { defaults, World } from './world'
+import { defaults, roadModes, World } from './world'
 
 test('barrier occupancy is constant across each rendered section, including negative distances', () => {
   const world = {
@@ -133,4 +133,20 @@ test('the pavement is crowned on straights and banked into bends', () => {
   const mean = (list: typeof wheels) =>
     list.reduce((sum, wheel) => sum + wheel.ground, 0) / list.length
   expect(mean(outer) - mean(inner)).toBeGreaterThan(0.05)
+})
+
+test('the nearest road point is found from the bends alone and lands exactly where the full road search does', () => {
+  for (const roadMode of roadModes) {
+    const world = new World({ ...defaults, landscape: 'alpine', roadMode, seed: 42 })
+    const fullOnly = { road: (s: number) => world.road(s) }
+    for (let index = 0; index < 400; index++) {
+      const s = index * 47.3
+      const x = world.road(s).x + ((index % 9) - 4) * 9
+      const quick = roadCoordinates(world, x, s)
+      const full = roadCoordinates(fullOnly, x, s)
+      expect(quick.s).toBe(full.s)
+      expect(quick.distance).toBe(full.distance)
+      expect(quick.road).toEqual(full.road)
+    }
+  }
 })
