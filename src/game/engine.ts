@@ -82,7 +82,7 @@ import {
   textureDetail,
   ultraReach,
 } from './graphics'
-import { dropLight, wiperLayout } from './grime'
+import { dropLight, meltSeconds, wiperLayout } from './grime'
 import { railLook } from './guard-rail'
 import { HoodGauge } from './hood'
 import { hudCards } from './hud-cards'
@@ -2620,6 +2620,8 @@ export class RoadEngine {
     const filmless = this.workshop.session.active || this.settings.quality === 'low'
     grime.rain.value = filmless ? 0 : falling
     grime.snow.value = filmless ? 0 : flurry
+    grime.thaw.value =
+      (grime.thaw.value + (this.paused || this.photo ? 0 : dt) / meltSeconds(p.speed)) % 1
     const wipers = this.wipers
     wipers.update(falling + flurry * wiperSpeeds.snow, p.speed, this.paused || this.photo ? 0 : dt)
     grime.wipe.value.set(
