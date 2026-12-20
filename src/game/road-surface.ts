@@ -70,7 +70,7 @@ export const markingLook = {
   chipFar: 80,
   rag: 0.32,
   ragNear: 45,
-  retro: 0.55,
+  retro: 9.1,
   returnSharpness: 16,
   beamWidth: 0.36,
 }
@@ -256,6 +256,8 @@ if (markLevel > 0.0) {
   float markCone = smoothstep(0.0, 0.25, markAhead) * exp(-markAcrossBeam * markAcrossBeam / ${(markingLook.beamWidth ** 2).toFixed(4)})
     * (1.0 - smoothstep(${(headBeam.cutoff - headBeam.edge * 2).toFixed(4)}, ${(headBeam.cutoff + headBeam.kickTop).toFixed(4)}, markUpward))
     * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, markReach));
+  float markToward = (markUpward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
+  markCone *= ${fixed(headBeam.floor, 4)} * min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-markUpward, 1e-3), 2.0)) + ${fixed(1 - headBeam.floor, 4)} / (1.0 + markToward * markToward);
   float markReturn = pow(max(dot(normalize(cameraPosition - markWorld), -markRay), 0.0), ${markingLook.returnSharpness.toFixed(1)});
   totalEmissiveRadiance += diffuseColor.rgb * markLevel * markCone * markReturn * ${(markingLook.retro / Math.PI).toFixed(4)} / pow(max(markReach, 2.0), ${headBeam.decay.toFixed(2)});
 }`,
@@ -662,14 +664,17 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
   float upward = -drop / ahead;
   float below = clamp((${fixed(headBeam.cutoff + headBeam.edge, 4)} - upward) / ${fixed(2 * headBeam.edge, 4)}, 0.0, 1.0);
   float toward = (upward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
-  float spot = ${fixed(headBeam.floor, 4)} + ${fixed(1 - headBeam.floor, 4)} * exp(-toward * toward);
+  float beamNear = min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-upward, 1e-3), 2.0));
+  float spot = ${fixed(headBeam.floor, 4)} * beamNear + ${fixed(1 - headBeam.floor, 4)} / (1.0 + toward * toward);
   float wide = ${fixed(headBeam.width, 4)} * (1.0 + ${fixed(headBeam.widen, 2)} * max(0.0, ${fixed(headBeam.peak, 4)} - upward));
   float spread = exp(-aside * aside / (wide * wide));
   float fringe = exp(-aside * aside / (wide * wide * 4.0));
   float rim = 1.0 - smoothstep(${fixed(headBeam.rim[0] * headBeam.angle, 4)}, ${fixed(headBeam.rim[1] * headBeam.angle, 4)}, length(vec2(aside, upward)));
-  float shape = (below * below * (3.0 - 2.0 * below) * spot * (0.25 * fringe + 0.75 * spread) + ${fixed(headBeam.glare, 4)} * fringe * exp(-max(0.0, upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)})) * rim;
+  float shape = (below * below * (3.0 - 2.0 * below) * spot * (0.25 * fringe + 0.75 * spread) + ${fixed(headBeam.glare, 4)} * fringe * exp(-abs(upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)})) * rim;
   float reach = length(offset);
-  gl_FragColor.rgb += diffuseColor.rgb * ${roadBeamLook.color} * beamAt.w * shape * ${fixed((headBeam.intensity * roadBeamLook.lamps) / Math.PI, 2)} * (drop / reach) / pow(reach, ${fixed(headBeam.decay)});
+  vec3 toBeam = -offset / reach;
+  float facingBeam = max(dot(normalize(mix(roadUp, toBeam, ${fixed(headBeam.backscatter, 2)})), toBeam), 0.0);
+  gl_FragColor.rgb += diffuseColor.rgb * ${roadBeamLook.color} * beamAt.w * shape * ${fixed((headBeam.intensity * roadBeamLook.lamps) / Math.PI, 2)} * facingBeam / pow(reach, ${fixed(headBeam.decay)});
 }`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(

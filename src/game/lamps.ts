@@ -6,11 +6,12 @@ import type { CameraMode, Weather } from './world'
 export const beamLayout = { reach: 24, spread: 3, drop: 0.045, segments: 28 } as const
 
 export const headBeam = {
-  intensity: 820,
-  reach: 150,
+  intensity: 1300,
+  reach: 90,
   angle: 1,
-  penumbra: 0.2,
-  decay: 1.2,
+  penumbra: 0.65,
+  decay: 2,
+  backscatter: 0.5,
   aim: 40,
   lead: 0.3,
   toeOut: 1.12,
@@ -18,16 +19,52 @@ export const headBeam = {
   cutoff: -0.011,
   kick: Math.tan((15 * Math.PI) / 180),
   kickTop: 0.012,
-  edge: 0.005,
+  edge: 0.008,
   peak: -0.014,
-  peakSpread: 0.026,
+  peakSpread: 0.03,
   floor: 0.07,
+  nearFade: 0.06,
   width: 0.36,
-  widen: 4,
+  widen: 9,
   glare: 0.035,
   glareRise: 0.045,
   rim: [0.3, 0.85],
 } as const
+
+const directCall =
+  'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );'
+
+export function spotBackscatter(fragmentShader: string) {
+  const chunk = fragmentShader.replace(
+    '#include <lights_fragment_begin>',
+    THREE.ShaderChunk.lights_fragment_begin,
+  )
+  const spots = chunk.indexOf('#if ( NUM_SPOT_LIGHTS > 0 )')
+  const call = chunk.indexOf(directCall, spots)
+  if (spots < 0 || call < 0) return chunk
+  const at = call + directCall.length
+  const scatter = `
+		{
+			float beamFlat = saturate( dot( geometryNormal, directLight.direction ) );
+			vec3 beamBent = normalize( mix( geometryNormal, directLight.direction, ${headBeam.backscatter.toFixed(2)} ) );
+			reflectedLight.directDiffuse += directLight.color * ( saturate( dot( beamBent, directLight.direction ) ) - beamFlat ) * BRDF_Lambert( material.diffuseColor );
+		}`
+  return chunk.slice(0, at) + scatter + chunk.slice(at)
+}
+
+export function backscatterLit(material: THREE.Material) {
+  const compile = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.fragmentShader = spotBackscatter(shader.fragmentShader)
+  }
+  material.customProgramCacheKey = () => `${key}-backscatter`
+}
+
+export function beamNear(upward: number) {
+  return Math.min(1, (headBeam.nearFade / Math.max(-upward, 1e-3)) ** 2)
+}
 
 export function beamRim(across: number, upward: number) {
   const [from, to] = headBeam.rim
@@ -54,11 +91,11 @@ export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
   const below = Math.min(1, Math.max(0, (line + edge - upward) / (2 * edge)))
   const lit = below * below * (3 - 2 * below)
   const toward = (upward - peak) / peakSpread
-  const spot = floor + (1 - floor) * Math.exp(-toward * toward)
+  const spot = floor * beamNear(upward) + (1 - floor) / (1 + toward * toward)
   const centre = across - 0.04 * kerb
   const spread = Math.exp(-(centre * centre) / (width * width))
   const fringe = Math.exp(-(across * across) / (width * width * 4))
-  const glow = glare * fringe * Math.exp(-Math.max(0, upward - line) / headBeam.glareRise)
+  const glow = glare * fringe * Math.exp(-Math.abs(upward - line) / headBeam.glareRise)
   return Math.min(1, lit * spot * (0.25 * fringe + 0.75 * spread) + glow) * beamRim(across, upward)
 }
 
@@ -67,7 +104,7 @@ export const mainBeam = { peak: 0.004, spread: 0.05, width: 0.22, fringe: 0.5, f
 export function highBeam(across: number, upward: number, kerb: 1 | -1) {
   const { peak, spread, width, fringe, floor } = mainBeam
   const toward = (upward - peak) / spread
-  const spot = floor + (1 - floor) * Math.exp(-toward * toward)
+  const spot = floor * beamNear(upward) + (1 - floor) / (1 + toward * toward)
   const core = Math.exp(-(across * across) / (width * width))
   const edge = Math.exp(-(across * across) / (fringe * fringe))
   return Math.max(
