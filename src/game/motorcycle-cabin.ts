@@ -21,6 +21,19 @@ import type { Settings } from './world'
 type Point = readonly [number, number, number]
 
 const rake = 0.45
+export const mirrorCurve = 0.22
+
+export function convexGlass<T extends THREE.BufferGeometry>(geometry: T, curve = mirrorCurve) {
+  const position = geometry.getAttribute('position')
+  const normal = geometry.getAttribute('normal')
+  const bulge = new THREE.Vector3()
+  for (let index = 0; index < position.count; index++) {
+    bulge.set(position.getX(index) / curve, position.getY(index) / curve, 1).normalize()
+    normal.setXYZ(index, bulge.x, bulge.y, bulge.z)
+  }
+  normal.needsUpdate = true
+  return geometry
+}
 const head = new THREE.Vector3(0, 0.92, -0.74)
 
 export function createMotorcycleCabin(
@@ -230,10 +243,10 @@ export function createMotorcycleCabin(
           holder,
         )
         shell.rotation.x = Math.PI / 2
-        add(new THREE.CircleGeometry(0.041, 28), mirror, [0, 0, 0.002], holder)
+        add(convexGlass(new THREE.CircleGeometry(0.041, 28)), mirror, [0, 0, 0.002], holder)
       } else {
         box([0.14, 0.07, 0.025], [0, 0, -0.012], black, holder)
-        add(new THREE.PlaneGeometry(0.125, 0.058), mirror, [0, 0, 0.002], holder)
+        add(convexGlass(new THREE.PlaneGeometry(0.125, 0.058, 8, 4)), mirror, [0, 0, 0.002], holder)
       }
     }
   }
@@ -391,7 +404,7 @@ export function createMotorcycleCabin(
       holder.rotation.set(-0.1, side * -0.25, 0)
       group.add(holder)
       box([0.13, 0.065, 0.04], [0, 0, -0.02], paint, holder)
-      add(new THREE.PlaneGeometry(0.115, 0.05), mirror, [0, 0, 0.001], holder)
+      add(convexGlass(new THREE.PlaneGeometry(0.115, 0.05, 8, 4)), mirror, [0, 0, 0.001], holder)
       rod(
         [side * 0.22, bar.y - 0.02, bar.z - 0.16],
         [side * 0.29, bar.y + 0.03, bar.z - 0.16],

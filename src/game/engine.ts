@@ -1650,7 +1650,7 @@ export class RoadEngine {
     }
     const nose = this.car.headlightPositions[0] ?? [0, 0.6, -2]
     const reach = bodyFootprint(this.settings)
-    this.spill.position.set(0, 1.5, nose[2] + 1)
+    this.spill.position.set(0, 1.5, nose[2] + (this.settings.vehicle === 'motorcycle' ? 0 : 1))
     this.spill.target.position.set(0, -1.2, nose[2] - 24)
     this.car.group.add(this.spill, this.spill.target)
     for (const light of this.tailGlow) this.car.group.add(light, light.target)
