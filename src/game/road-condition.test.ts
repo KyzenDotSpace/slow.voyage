@@ -263,11 +263,20 @@ function cover(bed: RoadBed, weather = 'storm') {
   return wet / samples.length
 }
 
-test('water pools on flat road and in dips, and drains off grades and bridge decks', () => {
+test('water pools on flat road and in dips, thins on grades without vanishing, and drains off bridge decks', () => {
   const flat = cover(shaped({}, 'flat'))
   expect(flat).toBeGreaterThan(0.05)
-  expect(cover(shaped({ grade: 0.04 }, 'climb'))).toBeLessThan(flat * 0.15)
-  expect(cover(shaped({ grade: -0.06 }, 'descent'))).toBeLessThan(flat * 0.15)
+  for (const [grade, name] of [
+    [0.04, 'climb'],
+    [-0.06, 'descent'],
+  ] as const) {
+    const sloped = cover(shaped({ grade }, name))
+    expect(sloped).toBeLessThan(flat * 0.6)
+    expect(sloped).toBeGreaterThan(flat * 0.1)
+  }
+  expect(cover(shaped({ grade: 0.12 }, 'steep'))).toBeLessThan(
+    cover(shaped({ grade: 0.04 }, 'climb')),
+  )
   expect(cover(shaped({ grade: 0.04, sag: 0.3 }, 'dip'))).toBeGreaterThan(flat)
   expect(cover(shaped({ deck: true }, 'deck'))).toBe(0)
 })
@@ -303,4 +312,33 @@ test('a real road keeps its puddles off the bridge decks it crosses', () => {
   for (let s = 9460; s < 9540; s += 0.5)
     for (const distance of [-2, 0, 2]) expect(puddleDepth('storm', bed, s, distance)).toBe(0)
   expect(world.bed).toBe(bed)
+})
+
+test('rain leaves standing puddles on rolling roads, not only on the level', () => {
+  for (const landscape of ['fjord', 'forest'] as const) {
+    const bed = new World({ ...defaults, landscape }).bed
+    const share = (weather: string) => {
+      let wet = 0
+      let seen = 0
+      for (let s = 0; s < 3000; s += 1.5)
+        for (let distance = -3; distance <= 3; distance += 0.5) {
+          seen++
+          if (
+            puddleDepth(
+              weather,
+              bed,
+              s,
+              distance,
+              undefined,
+              puddleBreakAt(bed.seed, distance, s),
+            ) > 0.5
+          )
+            wet++
+        }
+      return wet / seen
+    }
+    expect(share('rain')).toBeGreaterThan(0.06)
+    expect(share('rain')).toBeLessThan(0.18)
+    expect(share('storm')).toBeGreaterThan(share('rain'))
+  }
 })

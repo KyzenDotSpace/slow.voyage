@@ -14,7 +14,7 @@ export const roadConditionLayout = {
   remembered: 1024,
   potholeDepth: 0.07,
   potholeEdge: 0.5,
-  puddleLevel: { rain: 0.54, storm: 0.5 },
+  puddleLevel: { rain: 0.46, storm: 0.42 },
   puddleBreak: [
     { scale: 0.9, amount: 0.2, shift: [31, 7] },
     { scale: 3.4, amount: 0.07, shift: [13, 59] },
@@ -23,7 +23,8 @@ export const roadConditionLayout = {
 
 export const drainLayout = {
   flat: 0.012,
-  steep: 0.03,
+  steep: 0.09,
+  hold: 0.5,
   sag: [0.02, 0.1],
   sagWater: 0.25,
   reach: 25,
@@ -53,9 +54,9 @@ export function levelBed(seed: number, roadway: Roadway): RoadBed {
 
 export function pooling(sample: DrainSample, distance: number, halfWidth: number) {
   if (sample.deck) return { surface: 0, holes: 0 }
-  const { flat, steep, sag, sagWater, lane, low } = drainLayout
+  const { flat, steep, hold, sag, sagWater, lane, low } = drainLayout
   const dip = band(sample.sag, sag[0], sag[1])
-  const along = Math.max(1 - band(Math.abs(sample.grade), flat, steep), dip)
+  const along = Math.max(1 - (1 - hold) * band(Math.abs(sample.grade), flat, steep), dip)
   const top = Math.max(
     crossfall(sample.bank, 0),
     crossfall(sample.bank, -halfWidth),
