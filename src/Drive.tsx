@@ -155,11 +155,14 @@ export function Drive() {
     }
     const key = (event: KeyboardEvent) => watcher.key(event.code)
     const leave = () => watcher.leave()
+    const exit = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse') watcher.leave()
+    }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerdown', move)
     window.addEventListener('keydown', key)
     window.addEventListener('blur', leave)
-    page.addEventListener('mouseleave', leave)
+    page.addEventListener('pointerleave', exit)
     return () => {
       watcher.dispose()
       idlePointer.current = null
@@ -167,7 +170,7 @@ export function Drive() {
       window.removeEventListener('pointerdown', move)
       window.removeEventListener('keydown', key)
       window.removeEventListener('blur', leave)
-      page.removeEventListener('mouseleave', leave)
+      page.removeEventListener('pointerleave', exit)
       delete node.dataset.idle
       delete page.dataset.cursor
     }

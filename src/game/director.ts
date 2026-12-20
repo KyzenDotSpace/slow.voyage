@@ -2,8 +2,10 @@ import * as THREE from 'three'
 import type { FenceSpan, Footprint, Trunk } from './collision'
 import { type CrossingWorld, underRoof } from './crossings'
 import type { RoadUser } from './following'
+import { groundLayout } from './ground-grid'
 import type { OvertakePhase } from './overtake'
 import { guardrailAt, roadCoordinates, roadPoint } from './road'
+import { type SceneryFootprint, tileFootprints } from './scenery-footprints'
 import { angleDifference, clamp, damp, type World } from './world'
 
 export const shotKinds = ['track', 'roadside', 'heli', 'bumper', 'orbit', 'follow'] as const
@@ -54,6 +56,8 @@ export const directing = {
   foresight: 0.5,
   follow: { back: 8, up: 2.6, fov: 58 },
   portrait: 0.9,
+  foreground: { reach: 45, step: 1.5, camera: 1, line: 0.25, tiles: 6 },
+  step: 0.5,
   widest: 96,
 }
 
@@ -69,6 +73,7 @@ export interface CollisionSet {
   trunks(s: number, x: number): Iterable<Trunk>
   fences(s: number, out: FenceSpan[], reach?: number): void
   traffic(): readonly RoadUser[]
+  scenery?(s: number): readonly SceneryFootprint[]
 }
 
 export type DirectedWorld = Pick<World, 'road' | 'surface' | 'roadway' | 'guardrail'> &
@@ -225,6 +230,52 @@ export function shotSpot(
   return { x, y: Math.max(world.surface(x, s).height, car.y) + shot.rise, s }
 }
 
+export function sceneryField(world: World) {
+  const tiles = new Map<number, SceneryFootprint[]>()
+  return (s: number) => {
+    const id = Math.floor(s / groundLayout.tileLength)
+    let list = tiles.get(id)
+    if (!list) {
+      list = tileFootprints(world, id)
+      tiles.set(id, list)
+      if (tiles.size > directing.foreground.tiles) tiles.delete(tiles.keys().next().value as number)
+    }
+    return list
+  }
+}
+
+const passable = new Set(['fence', 'delineator', 'far flora'])
+
+export function foregroundClear(
+  set: CollisionSet,
+  from: { x: number; s: number },
+  to: { x: number; s: number },
+) {
+  const scenery = set.scenery
+  if (!scenery) return true
+  const { foreground } = directing
+  const length = Math.hypot(to.x - from.x, to.s - from.s)
+  const reach = Math.min(length, foreground.reach)
+  const ux = length > 0 ? (to.x - from.x) / length : 0
+  const us = length > 0 ? (to.s - from.s) / length : 0
+  const seen = new Set<readonly SceneryFootprint[]>()
+  for (let d = 0; d <= reach; d += foreground.step) {
+    const list = scenery(from.s + us * d)
+    if (seen.has(list)) continue
+    seen.add(list)
+    for (const item of list) {
+      if (passable.has(item.kind)) continue
+      const along = (item.x - from.x) * ux + (item.s - from.s) * us
+      if (along < -item.reach - foreground.camera || along > reach + item.reach) continue
+      const t = clamp(along, 0, reach)
+      const gap = Math.hypot(item.x - from.x - ux * t, item.s - from.s - us * t)
+      const pad = t < foreground.camera ? foreground.camera : foreground.line
+      if (gap < item.reach + pad) return false
+    }
+  }
+  return true
+}
+
 export class Director {
   readonly position = new THREE.Vector3()
   readonly target = new THREE.Vector3()
@@ -334,7 +385,7 @@ export class Director {
     aspect: number,
     elapsed: number,
   ) {
-    const dt = clamp(Number.isFinite(elapsed) ? elapsed : 0, 0, 0.1)
+    const dt = clamp(Number.isFinite(elapsed) ? elapsed : 0, 0, directing.step)
     this.cut = false
     this.clock += dt
     const moment = this.moment(subject, world, phase)
@@ -471,6 +522,9 @@ export class Director {
           if (!cameraClear(world, set, point.x, y, point.s)) continue
           const anchor = { x: point.x, y, s: point.s }
           if (!inSight(world, set, anchor, { x: road.x, y: road.y + 0.8, s })) continue
+          if (!foregroundClear(set, anchor, { x: road.x, s })) continue
+          const approach = s - directing.foreground.reach
+          if (!foregroundClear(set, anchor, roadPoint(world.road(approach), approach, 0))) continue
           if (!inSight(world, set, anchor, { x: subject.x, y: subject.y + 0.8, s: subject.s }))
             continue
           const arrive = (point.s - subject.s) / speed
@@ -528,7 +582,8 @@ export class Director {
       const heading = settle(track.turn)
       if (!squeeze(heading, track.least)) return false
       const f = forward(heading)
-      look(sx + f.x * track.look, sy + 0.55, ss + f.s * track.look)
+      const lead = track.look / (reach * reach)
+      look(sx + f.x * lead, sy + 0.55, ss + f.s * lead)
       fov = track.fov
     } else if (shot.kind === 'orbit') {
       if (!squeeze(settle(directing.orbit.turn), directing.orbit.least)) return false

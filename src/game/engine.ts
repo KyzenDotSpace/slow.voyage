@@ -52,7 +52,7 @@ import { hideDamage, showDamage } from './damage-cards'
 import { crackLook, type GlintSource } from './damage-view'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
-import { Director } from './director'
+import { type CollisionSet, Director, sceneryField } from './director'
 import { DiscGlow } from './disc-glow'
 import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
@@ -414,6 +414,7 @@ export class RoadEngine {
   lastTelemetry = 0
   view = new DrivingCamera(this.camera)
   readonly director = new Director()
+  private directed: { world: World; set: CollisionSet } | null = null
   hood = new HoodGauge()
   disposed = false
   crossfade: SceneCrossfade
@@ -658,6 +659,20 @@ export class RoadEngine {
     if (this.photo || this.crash.spill.active) return 'chase'
     if (!this.started) return 'cinematic'
     return this.directing() ? 'director' : this.settings.camera
+  }
+  directorSet() {
+    if (this.directed?.world !== this.world) {
+      this.directed = {
+        world: this.world,
+        set: {
+          trunks: (s, x) => this.physics.trunks(s, x),
+          fences: (s, out, reach) => this.physics.fences(s, out, reach),
+          traffic: () => this.physics.traffic(),
+          scenery: sceneryField(this.world),
+        },
+      }
+    }
+    return this.directed.set
   }
   directing() {
     return this.started && this.assistance === 'full' && this.settings.cinematicAutodrive
@@ -2530,7 +2545,7 @@ export class RoadEngine {
       this.director.frame(
         p,
         this.world,
-        this.physics,
+        this.directorSet(),
         this.pilot.overtake.phase,
         bodyFootprint(this.settings),
         this.camera.aspect,

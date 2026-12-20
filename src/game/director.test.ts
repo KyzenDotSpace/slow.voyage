@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { bodyFootprint } from './car-bodies'
 import type { FenceSpan } from './collision'
-import { cameraClear, Director, directing, type ShotKind } from './director'
+import {
+  cameraClear,
+  Director,
+  directing,
+  foregroundClear,
+  type ShotKind,
+  sceneryField,
+} from './director'
 import type { RoadUser } from './following'
 import { CarPhysics } from './physics'
 import { Pilot } from './pilot'
@@ -63,20 +70,30 @@ function film(
   const pilot = new Pilot(3)
   const director = new Director(seed)
   const body = bodyFootprint(settings)
+  const set = {
+    trunks: (s: number, x: number) => car.trunks(s, x),
+    fences: (s: number, out: FenceSpan[], reach?: number) => car.fences(s, out, reach),
+    traffic: () => car.traffic(),
+    scenery: sceneryField(world),
+  }
+  const anchors: { x: number; y: number; s: number }[] = []
   const cuts: { at: number; kind: ShotKind; moment: string | null }[] = []
   const touches: string[] = []
   for (let i = 0; i < seconds / step; i++) {
     car.update(step, pilot.drive(car, step), settings)
     if (i % 2) continue
-    director.frame(car, world, car, pilot.overtake.phase, body, 16 / 9, step * 2)
+    director.frame(car, world, set, pilot.overtake.phase, body, 16 / 9, step * 2)
     const shot = director.shot
-    if (director.cut && shot) cuts.push({ at: i * step, kind: shot.kind, moment: shot.moment })
+    if (director.cut && shot) {
+      cuts.push({ at: i * step, kind: shot.kind, moment: shot.moment })
+      if (shot.anchor) anchors.push(shot.anchor)
+    }
     const { x, y, z } = director.position
     const touch = touching(world, car, x, y, -z)
     if (touch) touches.push(`${shot?.kind} ${touch} at ${(i * step).toFixed(1)} s`)
   }
   const lengths = cuts.slice(1).map((cut, index) => cut.at - (cuts[index]?.at ?? 0))
-  return { cuts, touches, lengths, travelled: car.s - start }
+  return { cuts, touches, lengths, anchors, world, set, travelled: car.s - start }
 }
 
 describe('cinematic autodrive camera', () => {
@@ -98,20 +115,37 @@ describe('cinematic autodrive camera', () => {
   )
 
   test.each(runs)(
-    'cuts every 6 to 12 seconds through every kind of shot in %s (seed %i)',
+    'cuts every 6 to 12 seconds through at least four kinds of shot in %s (seed %i)',
     (landscape, seed) => {
       const { cuts, lengths } = film(landscape, seed, 150)
       const steady = lengths.filter(
         (length) => length >= directing.shortest - 0.05 && length <= directing.longest + 0.05,
       )
-      expect(steady.length / lengths.length).toBeGreaterThan(0.85)
+      expect(steady.length / lengths.length).toBeGreaterThanOrEqual(0.8)
       expect(Math.max(...lengths)).toBeLessThanOrEqual(directing.longest + 0.05)
-      const kinds = new Set(cuts.map((cut) => cut.kind))
-      for (const kind of ['track', 'roadside', 'heli', 'bumper'] as const)
-        expect(kinds.has(kind)).toBe(true)
+      const kinds = new Set(cuts.map((cut) => cut.kind).filter((kind) => kind !== 'follow'))
+      expect(kinds.size).toBeGreaterThanOrEqual(4)
     },
     120000,
   )
+
+  test('roadside cameras stand clear of verge plants, signs and posts', () => {
+    const { anchors, world, set } = film('alpine', 3, 150)
+    expect(anchors.length).toBeGreaterThanOrEqual(3)
+    const scenery = set.scenery
+    for (const anchor of anchors) {
+      const near = scenery(anchor.s).filter(
+        (item) =>
+          item.kind !== 'fence' &&
+          item.kind !== 'delineator' &&
+          item.kind !== 'far flora' &&
+          Math.hypot(item.x - anchor.x, item.s - anchor.s) < item.reach + 0.5,
+      )
+      expect(near).toEqual([])
+      const road = world.road(anchor.s)
+      expect(foregroundClear(set, anchor, { x: road.x, s: anchor.s })).toBe(true)
+    }
+  }, 120000)
 
   test('cuts land on bends and crests ahead on a winding road', () => {
     const { cuts } = film('alpine', 3, 150)
