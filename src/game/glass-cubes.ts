@@ -16,6 +16,7 @@ export const cubeLayout = {
   gravity: 9.81,
   bounce: 0.25,
   settle: 4,
+  lean: 0.21,
 } as const
 
 export interface CubeSeat {
@@ -33,6 +34,7 @@ export interface CubeBurst {
 
 interface Cube extends Tumbling {
   slot: number
+  lean: THREE.Quaternion
 }
 
 interface Loose {
@@ -53,7 +55,7 @@ function between([low, high]: readonly number[], amount: number) {
   return (low ?? 0) + ((high ?? 0) - (low ?? 0)) * amount
 }
 
-export const cubeLook = { tint: '#5f7069', roughness: 0.12, sky: 0.6, opacity: 0.9, ior: 2.4 }
+export const cubeLook = { tint: '#5f7069', roughness: 0.06, sky: 0.6, opacity: 0.9, ior: 2.4 }
 
 export function cubeMaterial() {
   return new THREE.MeshPhysicalMaterial({
@@ -65,6 +67,14 @@ export function cubeMaterial() {
     transparent: true,
     opacity: cubeLook.opacity,
   })
+}
+
+export function restingLean(random = Math.random) {
+  const heading = random() * Math.PI * 2
+  return new THREE.Quaternion().setFromAxisAngle(
+    new THREE.Vector3(Math.cos(heading), 0, Math.sin(heading)),
+    Math.sqrt(random()) * cubeLayout.lean,
+  )
 }
 
 export function scatter(triangles: readonly THREE.Triangle[], count: number, random = Math.random) {
@@ -185,6 +195,7 @@ export class GlassCubes {
         spin: new THREE.Vector3().randomDirection().multiplyScalar(cubeLayout.spin),
         turn: new THREE.Quaternion().random(),
         size: new THREE.Vector3(size, size * 0.8, size),
+        lean: restingLean(),
       })
     }
   }
@@ -207,6 +218,7 @@ export class GlassCubes {
       }
       scratch.position.set(cube.x, cube.y, -cube.s)
       scratch.quaternion.copy(cube.turn)
+      if (cube.resting) scratch.quaternion.premultiply(cube.lean)
       scratch.scale.copy(cube.size)
       scratch.updateMatrix()
       this.road.setMatrixAt(cube.slot, scratch.matrix)

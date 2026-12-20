@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { cubeCount, cubeLayout, GlassCubes, scatter } from './glass-cubes'
+import { cubeCount, cubeLayout, cubeLook, GlassCubes, restingLean, scatter } from './glass-cubes'
 import { originLayout, originSteps } from './origin'
 
 const flat = { height: () => 0 }
@@ -119,4 +119,15 @@ describe('glass cubes', () => {
     originSteps.value = 0
     cubes.dispose()
   })
+})
+
+test('resting cubes lean at scattered small angles so only a few catch the sun at once', () => {
+  const up = new THREE.Vector3(0, 1, 0)
+  const angles = Array.from({ length: 400 }, () =>
+    up.clone().applyQuaternion(restingLean()).angleTo(up),
+  )
+  expect(Math.max(...angles)).toBeLessThanOrEqual(cubeLayout.lean + 1e-6)
+  expect(angles.filter((angle) => angle < 0.02).length).toBeLessThan(40)
+  expect(angles.filter((angle) => angle > cubeLayout.lean / 2).length).toBeGreaterThan(200)
+  expect(cubeLook.roughness).toBeLessThan(0.1)
 })
