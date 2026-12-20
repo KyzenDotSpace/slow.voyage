@@ -27,7 +27,7 @@ interface Watch {
   done: boolean
 }
 
-const watchScenery = (limit: number) => {
+const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => {
   const voyage = Reflect.get(window, 'voyage')
   if (!voyage)
     throw new Error(
@@ -54,15 +54,18 @@ const watchScenery = (limit: number) => {
   const wholes = new Map<number, string>()
   const places = new Map<number, Float32Array>()
   const moving = new Set<number>()
-  let previous: { camera: typeof camera; keys: Map<string, Spot> } | null = null
+  type Place = { x: number; y: number; z: number }
+  type Sight = { camera: typeof camera; eye: Place; shift: Place }
+  let previous: (Sight & { keys: Map<string, Spot> }) | null = null
   const near = (x: number, z: number, from: { x: number; z: number }, reach: number) =>
     Math.hypot(x - from.x, z - from.z) <= reach
-  const inView = (view: typeof camera, spot: Spot) => {
-    if (
-      Math.hypot(spot.x - view.position.x, spot.y - view.position.y, spot.z - view.position.z) > 150
-    )
-      return false
-    probe.set(spot.x, spot.y, spot.z).project(view)
+  const inView = (sight: Sight, spot: Spot) => {
+    const { eye } = sight
+    if (Math.hypot(spot.x - eye.x, spot.y - eye.y, spot.z - eye.z) > 150) return false
+    if (behind) return true
+    probe
+      .set(spot.x + sight.shift.x, spot.y + sight.shift.y, spot.z + sight.shift.z)
+      .project(sight.camera)
     return Math.abs(probe.x) < 0.95 && Math.abs(probe.y) < 0.95 && probe.z > -1 && probe.z < 1
   }
   const cells = (keys: Map<string, Spot>) => {
@@ -104,47 +107,66 @@ const watchScenery = (limit: number) => {
       report.qualities.push(`${stamp()} ${quality}`)
       report.quality = quality
     }
-    const car = voyage.car.group.position
+    voyage.scene.updateMatrixWorld()
+    const shift = new Vector().setFromMatrixPosition(voyage.scene.matrixWorld)
+    const eye = new Vector().setFromMatrixPosition(camera.matrixWorld).sub(shift)
+    const carParts = new Set<number>()
+    voyage.car.group.traverse((part: THREE.Object3D) => carParts.add(part.id))
     const keys = new Map<string, Spot>()
     voyage.scene.traverseVisible((node: THREE.Object3D) => {
       const object = node as THREE.InstancedMesh & {
         isInstancedMesh?: boolean
         isSkinnedMesh?: boolean
       }
-      if (!object.isMesh || !object.geometry || object.isSkinnedMesh || moving.has(object.id))
+      if (
+        !object.isMesh ||
+        !object.geometry ||
+        object.isSkinnedMesh ||
+        moving.has(object.id) ||
+        carParts.has(object.id)
+      )
         return
       const material = Array.isArray(object.material) ? object.material[0] : object.material
       if (!material || material.visible === false) return
       const faded = String(material.customProgramCacheKey?.() ?? '').endsWith('-lod-fade')
-      world.setFromMatrixPosition(object.matrixWorld)
+      world.setFromMatrixPosition(object.matrixWorld).sub(shift)
       const whole = `${Math.round(world.x * 10)},${Math.round(world.y * 10)},${Math.round(world.z * 10)}`
       const was = wholes.get(object.id)
       wholes.set(object.id, whole)
-      if (was !== undefined && was !== whole) {
+      if (!object.isInstancedMesh && was !== undefined && was !== whole) {
         moving.add(object.id)
         return
       }
       if (object.isInstancedMesh) {
         if (object.count > 4000) return
-        if (near(world.x, world.z, car, 1) && near(world.x, world.z, camera.position, 30)) {
-          moving.add(object.id)
-          return
-        }
         if (object.count < 400) {
           const now = new Float32Array(object.count * 3)
           for (let index = 0; index < object.count; index++) {
             object.getMatrixAt(index, instance)
+            instance.premultiply(object.matrixWorld)
             now.set(
-              [instance.elements[12], instance.elements[13], instance.elements[14]],
+              [
+                (instance.elements[12] ?? 0) - shift.x,
+                (instance.elements[13] ?? 0) - shift.y,
+                (instance.elements[14] ?? 0) - shift.z,
+              ],
               index * 3,
             )
           }
           const last = places.get(object.id)
           places.set(object.id, now)
+          const glided = (index: number) => {
+            const step = Math.hypot(
+              (last?.[index * 3] ?? 0) - (now[index * 3] ?? 0),
+              (last?.[index * 3 + 1] ?? 0) - (now[index * 3 + 1] ?? 0),
+              (last?.[index * 3 + 2] ?? 0) - (now[index * 3 + 2] ?? 0),
+            )
+            return step > 0.05 && step < 5
+          }
           if (
             last &&
             last.length === now.length &&
-            last.some((value, at) => Math.abs(value - (now[at] ?? 0)) > 0.05)
+            Array.from({ length: object.count }, (_, index) => index).some(glided)
           ) {
             moving.add(object.id)
             return
@@ -154,8 +176,8 @@ const watchScenery = (limit: number) => {
         for (let index = 0; index < object.count; index++) {
           object.getMatrixAt(index, instance)
           instance.premultiply(object.matrixWorld)
-          world.setFromMatrixPosition(instance)
-          if (!near(world.x, world.z, camera.position, 170)) continue
+          world.setFromMatrixPosition(instance).sub(shift)
+          if (!near(world.x, world.z, eye, 170)) continue
           keys.set(
             `${object.geometry.id}:${Math.round(world.x)},${Math.round(world.y)},${Math.round(world.z)}`,
             {
@@ -169,29 +191,29 @@ const watchScenery = (limit: number) => {
         }
         return
       }
-      if (!near(world.x, world.z, camera.position, 170)) return
+      if (!near(world.x, world.z, eye, 170)) return
       label(object, material, 1)
       keys.set(`m${object.id}`, { x: world.x, y: world.y, z: world.z, faded, owner: object.id })
     })
-    const view = camera.clone()
+    const sight: Sight = { camera: camera.clone(), eye, shift }
     if (previous) {
       const stood = cells(previous.keys)
       const standing = cells(keys)
       const say = (spot: Spot, key: string) =>
-        `${stamp()} ${labels.get(spot.owner)} ${key} at ${Math.round(Math.hypot(spot.x - view.position.x, spot.z - view.position.z))} m`
+        `${stamp()} ${labels.get(spot.owner)} ${key} at ${Math.round(Math.hypot(spot.x - eye.x, spot.z - eye.z))} m`
       for (const [key, spot] of keys) {
         if (previous.keys.has(key) || moving.has(spot.owner)) continue
         if (spot.faded) report.crossFades++
-        else if (inView(view, spot) && inView(previous.camera, spot) && !occupied(spot, stood))
+        else if (inView(sight, spot) && inView(previous, spot) && !occupied(spot, stood))
           report.pops.push(say(spot, key))
       }
       for (const [key, spot] of previous.keys) {
         if (keys.has(key) || spot.faded || moving.has(spot.owner)) continue
-        if (inView(view, spot) && inView(previous.camera, spot) && !occupied(spot, standing))
+        if (inView(sight, spot) && inView(previous, spot) && !occupied(spot, standing))
           report.vanishes.push(say(spot, key))
       }
     }
-    previous = { camera: view, keys }
+    previous = { ...sight, keys }
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
@@ -202,6 +224,7 @@ export async function countPops(options: {
   network: Network | 'none'
   seconds: number
   shots?: string
+  behind?: boolean
 }): Promise<PopCount> {
   const browser = await chromium.launch({
     executablePath: browserExecutable(),
@@ -232,7 +255,10 @@ export async function countPops(options: {
     await page.locator('.intro .primary-button').click()
     await page.waitForSelector('main.is-driving', { timeout: 20000 })
     await page.keyboard.press('f')
-    await page.evaluate(watchScenery, options.seconds * 1000)
+    await page.evaluate(watchScenery, {
+      limit: options.seconds * 1000,
+      behind: options.behind ?? false,
+    })
     await page.waitForFunction(() => Reflect.get(window, 'popWatch')?.done, null, {
       timeout: (options.seconds + 60) * 1000,
       polling: 1000,
@@ -286,6 +312,7 @@ if (import.meta.main) {
       url: `${base}#${spot}`,
       network,
       seconds: Number(flag('seconds', '60')),
+      behind: flags.includes('--behind'),
       shots: shots || undefined,
     })
     console.log(
