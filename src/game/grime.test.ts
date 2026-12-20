@@ -11,6 +11,7 @@ import {
   GrimeUniforms,
   grimeReach,
   grimeSeat,
+  meltSeconds,
   ScreenSpan,
   takesGrime,
 } from './grime'
@@ -173,6 +174,7 @@ describe('grime', () => {
     expect(shader.uniforms.grimeLayers).toBe(grime.layers)
     expect(shader.uniforms.grimeRain).toBe(grime.rain)
     expect(shader.uniforms.grimeSnow).toBe(grime.snow)
+    expect(shader.uniforms.grimeThaw).toBe(grime.thaw)
     expect(shader.uniforms.grimeWipe).toBe(grime.wipe)
     expect(shader.uniforms.grimeBlades).toBe(grime.blades)
     for (const part of [
@@ -182,7 +184,10 @@ describe('grime', () => {
       'float grimeBead',
       'grimeFresh',
       'grimeWiper',
-      'grimeFlake',
+      'float grimeCrystal',
+      'grimeFrost',
+      'grimeMelted',
+      'grimeRim',
       'grimeSlush',
     ])
       expect(shader.fragmentShader).toContain(part)
@@ -347,4 +352,12 @@ test('the body and glass shaders fall back to the clean finish when a grime term
   expect(pane.indexOf('grimePane = 0.0')).toBeLessThan(pane.indexOf('roughnessFactor = mix'))
   body.dispose()
   glass.dispose()
+})
+
+test('settled snow on the glass melts within a few seconds, and faster once the car is moving', () => {
+  expect(meltSeconds(0)).toBeGreaterThanOrEqual(4)
+  expect(meltSeconds(0)).toBeLessThanOrEqual(8)
+  expect(meltSeconds(15)).toBeLessThan(meltSeconds(5))
+  expect(meltSeconds(30)).toBeLessThan(meltSeconds(0) / 2)
+  expect(meltSeconds(-30)).toBe(meltSeconds(30))
 })
