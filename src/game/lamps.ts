@@ -120,17 +120,24 @@ export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
   return Math.min(1, lit * spot * (0.25 * fringe + 0.75 * spread) + glow) * beamRim(across, upward)
 }
 
-export const mainBeam = { peak: 0.004, spread: 0.05, width: 0.22, fringe: 0.5, floor: 0.1 }
+export const mainBeam = {
+  peak: 0.004,
+  spread: 0.05,
+  width: 0.22,
+  fringe: 0.62,
+  floor: 0.1,
+  verge: 0.5,
+}
 
 export function highBeam(across: number, upward: number, kerb: 1 | -1) {
-  const { peak, spread, width, fringe, floor } = mainBeam
+  const { peak, spread, width, fringe, floor, verge } = mainBeam
   const toward = (upward - peak) / spread
   const spot = floor * beamNear(upward) + (1 - floor) / (1 + toward * toward)
   const core = Math.exp(-(across * across) / (width * width))
   const edge = Math.exp(-(across * across) / (fringe * fringe))
   return Math.max(
     lowBeam(across, upward, kerb),
-    Math.min(1, spot * (0.35 * edge + 0.65 * core) + headBeam.glare * edge) *
+    Math.min(1, spot * (verge * edge + (1 - verge) * core) + headBeam.glare * edge) *
       beamRim(across, upward),
   )
 }

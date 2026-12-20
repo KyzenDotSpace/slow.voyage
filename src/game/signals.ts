@@ -1,3 +1,4 @@
+import { AutoBeam } from './high-beam'
 export const relay = { period: 0.72, lit: 0.5 }
 export const stalk = { engage: 1 / 150, cancel: 1 / 400 }
 export const autoSignal = {
@@ -65,6 +66,7 @@ export class Signals {
   private sinceAuto = Number.POSITIVE_INFINITY
   private autoQuiet = 0
   private requests = new Set<string>()
+  mainBeam = new AutoBeam()
 
   reset() {
     this.stalk = this.auto = 0
@@ -76,6 +78,7 @@ export class Signals {
     this.sideways = 0
     this.lastAuto = 0
     this.sinceAuto = Number.POSITIVE_INFINITY
+    this.mainBeam.reset()
   }
 
   get hazards() {
@@ -129,7 +132,8 @@ export class Signals {
   beam(demand: number) {
     const mode = this.flashing ? 'high' : this.headlights
     const level = mode === 'auto' ? demand : mode === 'off' ? 0 : 1
-    return { level, high: mode === 'high' && level > 0 }
+    const high = level <= 0 ? 0 : mode === 'high' ? 1 : mode === 'auto' ? this.mainBeam.share : 0
+    return { level, high }
   }
 
   private restart() {
