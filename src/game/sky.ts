@@ -19,7 +19,10 @@ export const overcastSky = {
   bright: 0.92,
   dark: 0.12,
   glow: 0.5,
+  close: 0.12,
 } as const
+
+export const skyBreakShare = { overcast: 1, rain: 0.33, storm: 0 } as const
 
 export const skyUniforms = {
   skyTop: new THREE.Uniform(new THREE.Color()),
@@ -35,6 +38,7 @@ export const skyUniforms = {
   skyMoon: new THREE.Uniform(0),
   skyVeil: new THREE.Uniform(0),
   skyShroud: new THREE.Uniform(0),
+  skyBreaks: new THREE.Uniform(1),
 }
 
 export const skyChunk = `
@@ -51,6 +55,7 @@ uniform float skyStars;
 uniform float skyMoon;
 uniform float skyVeil;
 uniform float skyShroud;
+uniform float skyBreaks;
 float skyHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -131,10 +136,11 @@ vec3 skySample(vec3 ray, float decor) {
   }
   vec2 wind = vec2(skyTime * 0.0016, skyTime * 0.0006);
   vec2 plane = ray.xz / (height + 0.075) * 1.65;
-  float cut = mix(0.79, 0.28, skyClouds);
+  float closing = smoothstep(${overcastSky.from.toFixed(2)}, 1.0, skyClouds) * (1.0 - skyBreaks);
+  float cut = mix(0.79, 0.28, skyClouds) - closing * ${overcastSky.close.toFixed(2)};
   float soft = mix(0.035, 0.17, skyClouds);
   float shape = skyCloudShape(plane, wind);
-  float cover = smoothstep(cut, cut + soft, shape) * smoothstep(0.015, 0.16, height) * decor;
+  float cover = max(smoothstep(cut, cut + soft, shape), closing) * smoothstep(0.015, 0.16, height) * decor;
   if (cover > 0.001) {
     vec2 toward = normalize(skySun.xz + vec2(1e-5)) * (0.5 - skySun.y * 0.3);
     #ifdef LEAN_SKY
@@ -222,5 +228,11 @@ void main() {
     skyUniforms.skyHaze.value = Math.max(0, Math.min(1, (profile.fog - 0.0032) / 0.0048))
     skyUniforms.skyVeil.value = profile.veil
     skyUniforms.skyShroud.value = profile.shroud
+    skyUniforms.skyBreaks.value =
+      profile.downpour > 0.5
+        ? skyBreakShare.storm
+        : profile.wet || profile.snow
+          ? skyBreakShare.rain
+          : skyBreakShare.overcast
   }
 }
