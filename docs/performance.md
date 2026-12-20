@@ -166,6 +166,13 @@ Production builds, pinned course, 20 s of autodrive after Start, vsync off, back
 On Slow 4G the start screen is ready at the same time (about 22 s, bandwidth bound) and Start
 to driving drops from 258 ms to 144 ms.
 
+The garages near the start are built while the start screen loads, not on the first frame after
+it is ready. At 6x CPU slowdown the first frames after ready took 280 and 209 ms, 53 to 64 ms of
+it raising the garage and sampling its apron; they now take 164 and 131 ms, the same as any
+throttled frame, which is spent streaming terrain. The two highland shaders still linked while
+driving belong to traffic models, compiled with `compileAsync` before the traffic is revealed, so
+they never stall a frame.
+
 ```sh
 bun scripts/load-profile.ts --network=slow4g --visits=cold --filmstrip=.review/film
 bun scripts/filmstrip.ts ".review/film/slow4g=Slow 4G cold load" --out=.review/filmstrip.jpg
