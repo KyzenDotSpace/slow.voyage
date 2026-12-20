@@ -9,7 +9,6 @@ import {
   patchiness,
   planBoulders,
   planFlora,
-  type StoneBand,
 } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
@@ -104,7 +103,7 @@ const canopyReach = 64
 export const stoneReach = { ahead: 5, lowAhead: 3 }
 export const poolReach = { ahead: 3 }
 
-export function stoneShowing(gap: number, low: boolean): StoneBand | null {
+export function stoneShowing(gap: number, low: boolean): 'near' | 'ahead' | 'behind' | null {
   const ahead = low ? stoneReach.lowAhead : stoneReach.ahead
   if (gap > ahead) return null
   if (Math.abs(gap) <= 1) return 'near'
@@ -1407,7 +1406,7 @@ export class Terrain {
       | {
           list: Boulder[]
           ground: (x: number, s: number) => number
-          band?: StoneBand | null
+          band?: ReturnType<typeof stoneShowing>
         }
       | undefined
     const gap = id - this.current
