@@ -93,6 +93,8 @@ import {
   insideBeams,
   Lamps,
   lampDemand,
+  lampWarm,
+  lampWeather,
 } from './lamps'
 import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
@@ -270,6 +272,8 @@ export class RoadEngine {
   lamps: Lamps
   lampLevel = 0
   weatherLamps = 0
+  lampDim = 0
+  lampForced = false
   exposureBase = 1
   cloudBase = 0
   shelter = { camera: 0, seen: 0, lamps: 0 }
@@ -1786,7 +1790,9 @@ export class RoadEngine {
       (profile.wet ? wetLook.envWet : 0.2) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
     this.weatherLamps = lampDemand(profile, this.settings.weather)
-    this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
+    this.lampDim = profile.dim
+    this.lampForced = lampWeather(profile, this.settings.weather)
+    if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
     this.aimHeadlights(
       this.signals.beam(this.lampLevel).high,
       this.signals.beam(this.lampLevel).level,
@@ -1869,7 +1875,11 @@ export class RoadEngine {
     this.renderer.toneMappingExposure = this.exposureBase * light.exposure
     cloudShade.value[0] = this.cloudBase * coveredLight(camera).sky
     shelter.lamps = tunnelLamps(shelter.lamps, this.physics.shelter, dt)
-    this.lampLevel = Math.max(this.weatherLamps, shelter.lamps > 0 ? 1 : 0)
+    this.lampLevel = lampWarm(
+      this.lampLevel,
+      Math.max(this.weatherLamps, shelter.lamps > 0 ? 1 : 0),
+      dt,
+    )
     if (this.terrain.birds) this.terrain.birds.covered = camera > 0.5
   }
   trailTyres(dt: number, seconds: number) {
@@ -2675,7 +2685,8 @@ export class RoadEngine {
         player: driver,
         eye: this.camera.position,
         wall: this.physics.wall,
-        lamps: clamp(this.lampLevel, 0, 1),
+        dim: this.lampDim,
+        forced: this.lampForced,
         haze: this.coveredHaze(),
         fog: this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0,
         height: this.canvas.height,

@@ -10,6 +10,9 @@ import {
   highBeam,
   insideBeams,
   lampDemand,
+  lampSwitch,
+  lampThreshold,
+  lampWarm,
   lowBeam,
 } from './lamps'
 
@@ -71,9 +74,22 @@ test('the low beam is dark above its cutoff and brightest just below it', () => 
   )
 })
 
+test('lamp thresholds spread from early to late, the forgetful wait for full dark, and lamps warm up over a fifth of a second', () => {
+  expect(lampThreshold(0, 0.5)).toBeCloseTo(lampSwitch.early)
+  expect(lampThreshold(1, 0.5)).toBeCloseTo(lampSwitch.late)
+  expect(lampThreshold(0.5, 0.05)).toBe(1)
+  expect(lampSwitch.early).toBeLessThan(0.6)
+  expect(lampWarm(0, 1, 0.1)).toBeCloseTo(0.5)
+  expect(lampWarm(0.5, 1, 0.2)).toBe(1)
+  expect(lampWarm(1, 0, 0.05)).toBeCloseTo(0.75)
+  expect(lampWarm(-1, 1, 0.05)).toBe(1)
+  expect(lampDemand({ dim: 0.6, wet: false, snow: false }, 'clear')).toBe(1)
+  expect(lampDemand({ dim: 0.12, wet: false, snow: false }, 'clear')).toBe(0)
+})
+
 test('lamps burn in rain and at night, but the beam cone only shows in the dark', () => {
-  expect(lampDemand({ night: 0, wet: true, snow: false }, 'rain')).toBe(1)
-  expect(lampDemand({ night: 0, wet: false, snow: false }, 'clear')).toBe(0)
+  expect(lampDemand({ dim: 0, wet: true, snow: false }, 'rain')).toBe(1)
+  expect(lampDemand({ dim: 0, wet: false, snow: false }, 'clear')).toBe(0)
   expect(beamGloom(3, 2.2, false)).toBeLessThan(0.1)
   expect(beamGloom(0.9, 0.4, true)).toBe(1)
 })
