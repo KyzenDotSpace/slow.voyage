@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib'
 import { firstSceneFiles } from '../src/game/first-scene'
 import { landscapeIds } from '../src/game/landscapes'
 import { defaults } from '../src/game/world'
-import { lighten } from './light-textures'
+import { lighten, lightScaleFor } from './light-textures'
 
 const root = 'dist/client'
 const page = `${root}/index.html`
@@ -37,7 +37,10 @@ const lightHrefFor = (source: string) => {
   let href = lightened.get(source)
   if (!href) {
     href = (async () => {
-      const light = await lighten(new Uint8Array(await Bun.file(source).arrayBuffer()))
+      const light = await lighten(
+        new Uint8Array(await Bun.file(source).arrayBuffer()),
+        lightScaleFor(source),
+      )
       const found = built.get(createHash('sha256').update(light).digest('hex'))
       if (!found) throw new Error(`No built light texture matches ${source}`)
       return found

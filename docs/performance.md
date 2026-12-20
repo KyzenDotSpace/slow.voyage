@@ -193,14 +193,37 @@ the download is bound by bandwidth, and the order of requests no longer leaves t
 
 ## Slow links
 
-A visitor on a slow link gets half-size road, ground, rock and tree pictures for the whole session:
+A visitor on a slow link gets lighter road, ground, rock and tree pictures for the whole session:
 Save-Data, a `slow-2g`, `2g` or `3g` effective connection, or a device that starts on the low tier.
 The choice is made once when the drive starts and never swaps textures mid-drive; everyone else
 keeps the full textures. The build makes the light copies with sharp (`?light` imports through
-`scripts/light-textures.ts`, half size, WebP quality 80), the game maps each full picture to its
+`scripts/light-textures.ts`, WebP quality 80: half size for the road, which fills the view up
+close, and quarter size for ground detail, rock and trees), the game maps each full picture to its
 light copy (`src/game/slow-link.ts`), and the page head preloads the light list on the same rule.
 Light copies are cached on first use, never in the offline world fill, and on a slow link the
 offline world fill and the garage prefetch wait instead of competing with the drive.
 
-On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.4 MB and
-Start opens at 16.0 s instead of 23.0 s. Fast 4G downloads no light copies.
+On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.2 MB and
+Start opens at 15.3 s instead of 23.0 s locally. Fast 4G downloads no light copies.
+
+Production takes about 3 s longer than a local run for the same bytes: under the emulated 563 ms
+latency the DNS, TCP and TLS set-up of a fresh HTTPS visit puts the first byte of the page at
+about 3.1 s, against 0.6 s from a local server. Count bytes before ready with `transferSize` of
+the entries that finished before `.intro.is-ready`; totals taken later include traffic models and
+everything fetched after Start.
+
+## JavaScript
+
+GitHub Pages serves every chunk gzip-compressed (`content-encoding: gzip`, no brotli) and minified.
+Before Start the page loads React and the router (`index`, 110 KB gzipped), three.js (`three`,
+186 KB: core, WebGL renderer and shaders, glTF loader, meshopt decoder) and the game (`routes`,
+about 590 KB). Ultra devices also load `ultra` (177 KB), mostly the ambient occlusion noise and
+SMAA lookup textures.
+
+Almost everything in `routes` is used by the first frame: the world, terrain, physics, the car,
+roadside scenery and the HUD. Loading the drive audio and the settings, garage and help panels
+after the first frame was tried: it took 30 KB off the start bundle but Start did not move
+(16.1 s against 16.2 s on Slow 4G), because Start waits for the first scene's textures, not the
+code, and V8 parses function bodies lazily, so fewer bytes barely change the parse and compile
+time (53 ms against 54 ms at a 6x CPU throttle). `load-profile --cpu=6` loads with a throttled
+CPU for low-end checks.

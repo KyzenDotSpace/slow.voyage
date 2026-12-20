@@ -93,8 +93,17 @@ import { clamp, random, type Settings, type World } from './world'
 const grassViewDistance = { full: 45, end: 120 }
 const grassSway = 1.5
 const canopyReach = 64
-const stoneReach = { behind: 1, ahead: 5, lowAhead: 3 }
-const poolReach = { behind: 1, ahead: 3 }
+export const stoneReach = { ahead: 5, lowAhead: 3 }
+export const poolReach = { ahead: 3 }
+
+export function stoneShowing(gap: number, low: boolean) {
+  const ahead = low ? stoneReach.lowAhead : stoneReach.ahead
+  return gap > ahead ? null : Math.abs(gap) <= 1
+}
+
+export function shadeShowing(gap: number) {
+  return gap <= poolReach.ahead
+}
 
 const plantRootRecess = 0.1
 const bushBody = 0.7
@@ -1140,9 +1149,7 @@ export class Terrain {
             child.castShadow = close
       }
       const shade = group.getObjectByName('shade')
-      if (shade)
-        shade.visible =
-          gap >= -(light ? lightReach.behind : poolReach.behind) && gap <= poolReach.ahead
+      if (shade) shade.visible = shadeShowing(gap)
       const rows = rowsFor(id)
       if (group.userData.groundRows !== rows) {
         const ground = group.getObjectByName('ground')
@@ -1381,29 +1388,17 @@ export class Terrain {
           list: Boulder[]
           ground: (x: number, s: number) => number
           near?: boolean | null
-          sparse?: boolean
         }
       | undefined
     const gap = id - this.current
-    const low = this.quality === 'low'
-    const behind = low ? lightReach.behind : stoneReach.behind
-    const ahead = low ? stoneReach.lowAhead : stoneReach.ahead
-    const near = gap < -behind || gap > ahead ? null : Math.abs(gap) <= 1
-    const sparse = low && near === false
-    const settled =
-      stones?.near === near &&
-      stones.sparse === sparse &&
-      group.userData.loaded === this.boulders?.revision
+    const near = stoneShowing(gap, this.quality === 'low')
+    const settled = stones?.near === near && group.userData.loaded === this.boulders?.revision
     if (!stones || !this.boulders || settled) return
     group.userData.release?.()
     stones.near = near
-    stones.sparse = sparse
     group.userData.loaded = this.boulders.revision
-    const visible = sparse
-      ? stones.list.filter((plant) => plant.radius > 0 || plant.size >= 2)
-      : stones.list
     group.userData.release =
-      near === null ? undefined : this.boulders.add(visible, stones.ground, near)
+      near === null ? undefined : this.boulders.add(stones.list, stones.ground, near)
   }
   disposeGroup(group: THREE.Group) {
     group.userData.release?.()
