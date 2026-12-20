@@ -421,6 +421,15 @@ svg {
   opacity: 0;
   pointer-events: none;
 }
+.drive[data-directing="true"]
+  :is(.place, .minimap, .telemetry, .touch-controls, .hud-cards, .mouse-steering) {
+  transition: opacity 0.6s ease;
+}
+.drive[data-directing="true"][data-idle="true"]:not(.panel-open)
+  :is(.place, .minimap, .telemetry, .touch-controls, .hud-cards, .mouse-steering) {
+  opacity: 0;
+  pointer-events: none;
+}
 :root[data-cursor="hidden"],
 :root[data-cursor="hidden"] * {
   cursor: none;

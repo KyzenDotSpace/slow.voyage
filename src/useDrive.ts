@@ -178,6 +178,13 @@ export function useDrive() {
     )
     update('cruiseSpeed', speed)
   }
+  const toggleDirector = () => {
+    const next = !settingsRef.current.cinematicAutodrive
+    update('cinematicAutodrive', next)
+    const instance = engine.current
+    if (next && instance?.started && instance.assistance !== 'full') instance.setAssistance('full')
+    announce(next ? 'Cinematic autodrive on' : 'Cinematic autodrive off')
+  }
   const cycleCamera = () => {
     if (!engine.current) return
     const next =
@@ -241,6 +248,7 @@ export function useDrive() {
     pause,
     toggleAuto,
     cycleCamera,
+    toggleDirector,
     cycleAssistance,
     cycleDriveMode,
     teachStall,
@@ -260,6 +268,7 @@ export function useDrive() {
     pause,
     toggleAuto,
     cycleCamera,
+    toggleDirector,
     cycleAssistance,
     cycleDriveMode,
     teachStall,
@@ -343,6 +352,7 @@ export function useDrive() {
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()
+        if (action === 'director') handlers.current.toggleDirector()
         if (action === 'mouse') handlers.current.toggleMouse()
         if (action === 'mute') handlers.current.toggleMute()
         if (action === 'journeyNext') handlers.current.cycleJourney(1)
@@ -496,6 +506,7 @@ export function useDrive() {
     pause,
     toggleAuto,
     cycleCamera,
+    toggleDirector,
     cycleVehicle,
     togglePhoto,
     toggleMute,
