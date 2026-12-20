@@ -443,6 +443,7 @@ export class Terrain {
         .replace('#include <opaque_fragment>', grassLighting)
     }
     this.bladeMaterial.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
+    this.bladeMaterial.userData.fadeEnd = grassViewDistance.end
     this.asphalt = asphaltTexture()
     this.fallMaterial = waterfallMaterial(
       this.grassMaterial.fieldUniforms.fieldNoiseMap,
