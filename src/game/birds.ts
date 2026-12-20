@@ -6,7 +6,7 @@ import { random, type Weather, type World } from './world'
 export const birdLayout = {
   flocks: { high: 2, low: 1 },
   members: { least: 4, most: 9 },
-  ahead: { near: 140, far: 560 },
+  ahead: { near: 240, far: 560 },
   behind: 260,
   beyond: 900,
   side: 240,

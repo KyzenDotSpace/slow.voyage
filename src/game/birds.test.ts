@@ -45,3 +45,9 @@ test('wings beat within a believable arc', () => {
     expect(Math.abs(birdFlap(true, time, 2))).toBeLessThan(0.8)
   }
 })
+
+test('a new flock takes off beyond the distance where its arrival would be seen', () => {
+  expect(birdLayout.ahead.near - birdLayout.flock.circle[1] - birdLayout.spread).toBeGreaterThan(
+    150,
+  )
+})
