@@ -39,6 +39,7 @@ export const directing = {
   track: { out: 2.3, least: 0.9, lead: 0.6, height: 0.55, railed: 1.85, look: 4, fov: 50, turn: 5 },
   squeeze: 0.45,
   roadside: {
+    over: 2,
     ahead: 2.8,
     nearest: 45,
     farthest: 200,
@@ -56,7 +57,7 @@ export const directing = {
   foresight: 0.5,
   follow: { back: 8, up: 2.6, fov: 58 },
   portrait: 0.9,
-  foreground: { reach: 45, step: 1.5, camera: 1, line: 0.25, tiles: 6 },
+  foreground: { reach: 45, step: 1.5, camera: 1, cone: 0.3, widest: 3, line: 0.25, tiles: 6 },
   step: 0.5,
   widest: 96,
 }
@@ -245,11 +246,13 @@ export function sceneryField(world: World) {
 }
 
 const passable = new Set(['fence', 'delineator', 'far flora'])
+const lowCover = new Set(['verge thicket', 'flora', 'scree', 'rubble', 'boulder', 'dry scrub'])
 
 export function foregroundClear(
   set: CollisionSet,
   from: { x: number; s: number },
   to: { x: number; s: number },
+  high = false,
 ) {
   const scenery = set.scenery
   if (!scenery) return true
@@ -264,12 +267,16 @@ export function foregroundClear(
     if (seen.has(list)) continue
     seen.add(list)
     for (const item of list) {
-      if (passable.has(item.kind)) continue
+      if (passable.has(item.kind) || (high && lowCover.has(item.kind))) continue
       const along = (item.x - from.x) * ux + (item.s - from.s) * us
       if (along < -item.reach - foreground.camera || along > reach + item.reach) continue
       const t = clamp(along, 0, reach)
       const gap = Math.hypot(item.x - from.x - ux * t, item.s - from.s - us * t)
-      const pad = t < foreground.camera ? foreground.camera : foreground.line
+      const pad = Math.max(
+        foreground.line,
+        Math.min(foreground.widest, foreground.camera + foreground.cone * t) *
+          (t < foreground.reach / 3 ? 1 : 0),
+      )
       if (gap < item.reach + pad) return false
     }
   }
@@ -522,9 +529,13 @@ export class Director {
           if (!cameraClear(world, set, point.x, y, point.s)) continue
           const anchor = { x: point.x, y, s: point.s }
           if (!inSight(world, set, anchor, { x: road.x, y: road.y + 0.8, s })) continue
-          if (!foregroundClear(set, anchor, { x: road.x, s })) continue
+          const high = rise >= roadside.over
+          if (!foregroundClear(set, anchor, { x: road.x, s }, high)) continue
           const approach = s - directing.foreground.reach
-          if (!foregroundClear(set, anchor, roadPoint(world.road(approach), approach, 0))) continue
+          const coming = roadPoint(world.road(approach), approach, 0)
+          if (!foregroundClear(set, anchor, coming, high)) continue
+          if (!inSight(world, set, anchor, { x: coming.x, y: coming.y + 0.8, s: coming.s }))
+            continue
           if (!inSight(world, set, anchor, { x: subject.x, y: subject.y + 0.8, s: subject.s }))
             continue
           const arrive = (point.s - subject.s) / speed

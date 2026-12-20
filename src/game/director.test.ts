@@ -134,8 +134,11 @@ describe('cinematic autodrive camera', () => {
     expect(anchors.length).toBeGreaterThanOrEqual(3)
     const scenery = set.scenery
     for (const anchor of anchors) {
+      const high = anchor.y - world.surface(anchor.x, anchor.s).height >= directing.roadside.over
+      const tall = ['roadside plant', 'cutting', 'road sign', 'utility pole', 'woodland tree']
       const near = scenery(anchor.s).filter(
         (item) =>
+          (!high || tall.includes(item.kind)) &&
           item.kind !== 'fence' &&
           item.kind !== 'delineator' &&
           item.kind !== 'far flora' &&
@@ -143,7 +146,7 @@ describe('cinematic autodrive camera', () => {
       )
       expect(near).toEqual([])
       const road = world.road(anchor.s)
-      expect(foregroundClear(set, anchor, { x: road.x, s: anchor.s })).toBe(true)
+      expect(foregroundClear(set, anchor, { x: road.x, s: anchor.s }, high)).toBe(true)
     }
   }, 120000)
 
