@@ -32,6 +32,11 @@ export const noonGrade = {
   skySaturation: 0.35,
   skyContrast: 0.35,
   skyDepth: 0.97,
+  skyBlue: [0.01, 0.06] as const,
+  zenith: [0.03, 0.25] as const,
+  deepSky: [0.36, 0.55, 0.85] as const,
+  zenithDepth: 0.85,
+  zenithShare: 0.6,
   floor: 0.035,
 }
 
@@ -553,6 +558,15 @@ void main() {
     display = mix(display, max(display, vec3(${noonGrade.floor.toFixed(3)})), noon);
   }
   display = mix(display, graded(display), haze);
+  if (noon > 0.0) {
+    vec4 skyRay = unprojection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    float skyRise = dot(normalize(skyRay.xyz / skyRay.w), viewUp);
+    float skyBlue = smoothstep(${noonGrade.skyBlue[0].toFixed(3)}, ${noonGrade.skyBlue[1].toFixed(3)}, display.b - display.r);
+    float zenith = smoothstep(${noonGrade.zenith[0].toFixed(3)}, ${noonGrade.zenith[1].toFixed(3)}, skyRise) * skyBlue * (1.0 - solid);
+    vec3 deepSky = vec3(${noonGrade.deepSky.map((value) => value.toFixed(3)).join(', ')});
+    vec3 zenithColor = deepSky * dot(display, vec3(0.2126, 0.7152, 0.0722)) / dot(deepSky, vec3(0.2126, 0.7152, 0.0722)) * ${noonGrade.zenithDepth.toFixed(3)};
+    display = mix(display, zenithColor, zenith * noon * ${noonGrade.zenithShare.toFixed(3)});
+  }
   vec2 lens = (vUv - 0.5) * vec2(aspect, 1.0);
   display *= 1.0 - vignette * smoothstep(0.42, 1.05, length(lens));
   display = mix(display + (grain(gl_FragCoord.xy) - 0.5) / 255.0, grained(display, lensFrame), haze);
