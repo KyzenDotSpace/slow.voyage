@@ -12,6 +12,8 @@ import {
   crownClearance,
   crownClusters,
   crownLayers,
+  crownRag,
+  crownRagChunk,
   crownShown,
   edgeOn,
   evergreenRelief,
@@ -353,4 +355,20 @@ test('a lifted tree keeps its roots, stretches only the bare trunk and raises th
   }
   expect(boleHeight(0.7, 0, lift)).toBe(0.7)
   expect(boleHeight(0.7, base, 0)).toBe(0.7)
+})
+
+test('broadleaf crowns break into lobes and sky gaps near the rim, fading out with distance', () => {
+  expect(crownRagChunk).toContain('foliageKind < 1.5')
+  expect(crownRagChunk).toContain('clusterRim < 0.001')
+  expect(crownRagChunk).toContain('max(foliageUnit.y, 0.0)')
+  expect(crownRag.edge[0]).toBeLessThan(crownRag.edge[1])
+  expect(crownRag.notch + crownRag.hole).toBeLessThan(1)
+  expect(crownRag.hole).toBeLessThan(0.15)
+  expect(crownRag.fade[0]).toBeGreaterThanOrEqual(150)
+  expect(crownRag.fade[0]).toBeLessThan(crownRag.fade[1])
+  expect(crownRag.crown[0]).toBeGreaterThan(0.24)
+  expect(crownRag.holeReach[1]).toBeLessThanOrEqual(150)
+  expect(crownRag.holeReach[0]).toBeLessThan(crownRag.holeReach[1])
+  expect(crownRag.holeWide[0]).toBeGreaterThan(0.6)
+  expect(crownRagChunk).toContain('foliageWide')
 })

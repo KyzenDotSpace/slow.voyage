@@ -7,8 +7,8 @@ import { roadPoint } from './road'
 import { clearOfRoad, crownReach, roadClearance, roadsideNearest } from './road-clearance'
 import { villageClearing } from './shores'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
-import { coniferBuild, onDryLand, roadsidePlantHeight } from './woodland'
-import { clamp, type World } from './world'
+import { coniferBuild, onDryLand, roadsidePlantHeight, underLayout } from './woodland'
+import { clamp, random, type World } from './world'
 
 export const palmKinds = 3
 export const fernKind = palmKinds
@@ -32,6 +32,36 @@ export interface RoadsidePlant {
   width: number
   yaw: number
   tone: number
+}
+
+function underShrubs(
+  world: World,
+  tree: RoadsidePlant,
+  count: number,
+  rng: () => number,
+): RoadsidePlant[] {
+  const { height, spread, reach } = underLayout
+  const shrubs: RoadsidePlant[] = []
+  for (let index = 0; index < count; index++) {
+    const turn = rng() * Math.PI * 2
+    const away = tree.width * (reach[0] + rng() * (reach[1] - reach[0]))
+    const x = tree.x + Math.cos(turn) * away
+    const s = tree.s + Math.sin(turn) * away
+    const tall = height[0] + rng() * (height[1] - height[0])
+    const shrub = {
+      variant: rng() < 0.5 ? 2 : 3,
+      x,
+      s,
+      height: tall,
+      width: tall * (spread[0] + rng() * (spread[1] - spread[0])),
+      yaw: rng() * Math.PI,
+      tone: 0.8 + rng() * 0.2,
+    }
+    if (roadsidePlantHeight(world, x, s) === null || keptClear(world, x, s)) continue
+    if (clearOfRoad(world, x, s, plantReach(shrub)) && onDryLand(world, x, s, shrub.width / 2))
+      shrubs.push(shrub)
+  }
+  return shrubs
 }
 
 export function isShrub(variant: number) {
@@ -102,6 +132,9 @@ export function roadsidePlanting(world: World, id: number, rng: () => number, lo
       }
     }
   }
+  const under = low ? Math.floor((profile.roadside.under ?? 0) / 2) : (profile.roadside.under ?? 0)
+  const underRng = random(Math.imul(id, 48271) ^ (world.settings.seed + 7349))
+  const crowns = profile.roadside.crowns ?? [0.9, 1.1]
   const conifers = Math.round(treeCount * profile.roadside.conifers)
   const stature = profile.roadside.stature ?? 1
   const narrow = Math.round(treeCount * profile.roadside.narrow)
@@ -144,13 +177,15 @@ export function roadsidePlanting(world: World, id: number, rng: () => number, lo
             ? coniferBuild.slim + rng() * coniferBuild.spread
             : variant === 5
               ? 0.42 + rng() * 0.13
-              : 0.9 + rng() * 0.2)
+              : crowns[0] + rng() * (crowns[1] - crowns[0]))
       const tone = 0.88 + rng() * 0.24
       rng()
       rng()
       const plant = { variant, x, s, height, width, yaw, tone }
       if (clearOfRoad(world, x, s, plantReach(plant)) && onDryLand(world, x, s, plant.width / 2))
         plants.push(plant)
+      else continue
+      if (!shrub && under) plants.push(...underShrubs(world, plant, under, underRng))
     }
   }
   return { palms, plants }

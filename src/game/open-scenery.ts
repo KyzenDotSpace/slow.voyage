@@ -189,13 +189,14 @@ export class OpenScenery {
       )
       for (const tree of hedges.trees) if (clear(tree.x, tree.s)) trees.push(tree)
       for (const shrub of hedges.shrubs) if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
-      if (thin === 1)
+      if (thin === 1 || (this.quality !== 'low' && node.level === 1))
         for (const shrub of woodlandUnderstory(
           this.world,
           left,
           near + (band * size) / bands,
           size,
           size / bands,
+          thin,
         ))
           if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
       yield

@@ -270,7 +270,8 @@ function sitePlants(
   const kinds = landscapeProfiles[world.settings.landscape].kinds
   const options = group.kinds
   const wanted =
-    (group.woodland !== undefined || group.climb !== undefined) && world.settings.quality === 'low'
+    (group.woodland !== undefined || group.climb !== undefined || group.understorey) &&
+    world.settings.quality === 'low'
       ? Math.round(group.count * boulderLayout.lowUnderstorey)
       : group.count
   const [nearest, farthest] = widened(

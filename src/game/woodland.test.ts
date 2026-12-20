@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test'
 import { landscapeProfiles } from './landscapes'
+import { roadsidePlanting } from './roadside-planting'
 import {
   besideSheer,
   coniferBuild,
+  gathered,
   hedgeLayout,
   hedgerowPlants,
   hedgeShare,
@@ -14,12 +16,13 @@ import {
   standAge,
   standClearing,
   standLayout,
+  stockCrowns,
   woodlandCoverage,
   woodlandDensity,
   woodlandTrees,
   woodlandUnderstory,
 } from './woodland'
-import { defaults, World } from './world'
+import { defaults, random, World } from './world'
 
 test.each([
   ['highlands', 450],
@@ -347,4 +350,102 @@ test('forest trees by the road stand as tall as a real spruce stand', () => {
   expect(heights.length).toBeGreaterThan(100)
   expect(heights[Math.floor(heights.length / 2)]).toBeGreaterThan(15)
   expect(heights[Math.floor(heights.length * 0.9)]).toBeLessThan(40)
+})
+
+test('only a landscape that gathers its stands sharpens the clumps, thinning more than it thickens', () => {
+  expect(gathered(0.7, undefined)).toBe(0.7)
+  expect(gathered(1.6, undefined)).toBe(1.6)
+  const gather = landscapeProfiles.fjord.woodland?.gather ?? 1
+  expect(gathered(0.9, gather)).toBeLessThan(0.9)
+  expect(gathered(1.8, gather)).toBeGreaterThan(1.8)
+  expect(gathered(standLayout.gather, gather)).toBeCloseTo(standLayout.gather, 6)
+  expect(standLayout.gather).toBeGreaterThan(1)
+})
+
+test('fjord stands thin into groups and fill under the canopy, the low tier taking a third', () => {
+  const count = (landscape: 'fjord' | 'forest', quality: 'high' | 'low') => {
+    const world = new World({ ...defaults, landscape, season: 'summer', quality })
+    let trees = 0
+    let under = 0
+    for (let tile = 0; tile < 30; tile++) {
+      const left = world.road(tile * 120 + 60).x - 640
+      trees += woodlandTrees(world, left, tile * 120, 1280, 120).length
+      under += woodlandUnderstory(world, left, tile * 120, 1280, 120).length
+    }
+    return { trees, under }
+  }
+  const high = count('fjord', 'high')
+  const low = count('fjord', 'low')
+  expect(high.under).toBeGreaterThan(high.trees * 0.4)
+  expect(low.trees).toBe(high.trees)
+  expect(low.under).toBeLessThan(high.under * 0.55)
+  const forest = count('forest', 'high')
+  expect(count('forest', 'low')).toEqual(forest)
+})
+
+test('fjord broadleaf crowns spread wider and narrower than the stock range, other landscapes keep it', () => {
+  const widths = (landscape: 'fjord' | 'forest') => {
+    const world = new World({ ...defaults, landscape, season: 'summer' })
+    const shares: number[] = []
+    for (let tile = 0; tile < 30; tile++)
+      for (const tree of section(world, tile))
+        if (tree.variant < 2) shares.push(tree.width / tree.height)
+    return [Math.min(...shares), Math.max(...shares)]
+  }
+  const [fjordLeast, fjordMost] = widths('fjord')
+  expect(fjordLeast).toBeLessThan(stockCrowns[0] - 0.1)
+  expect(fjordMost).toBeGreaterThan(stockCrowns[1] + 0.1)
+  const [forestLeast, forestMost] = widths('forest')
+  expect(forestLeast).toBeGreaterThanOrEqual(stockCrowns[0] - 1e-9)
+  expect(forestMost).toBeLessThanOrEqual(stockCrowns[1] + 1e-9)
+})
+
+test('fjord roadside trees carry low shrubs at their feet, and forest planting is unchanged by it', () => {
+  const planted = (landscape: 'fjord' | 'forest', low: boolean) => {
+    const world = new World({ ...defaults, landscape, season: 'summer' })
+    let feet = 0
+    let trees = 0
+    for (let id = 0; id < 40; id++) {
+      const { plants } = roadsidePlanting(world, id, random(id * 967 + 11), low)
+      const standing = plants.filter((plant) => plant.variant < 2 || plant.variant >= 4)
+      trees += standing.length
+      for (const plant of plants)
+        if (
+          (plant.variant === 2 || plant.variant === 3) &&
+          plant.height < 2.7 &&
+          standing.some((tree) => Math.hypot(tree.x - plant.x, tree.s - plant.s) < tree.width * 0.6)
+        )
+          feet++
+    }
+    return { feet, trees }
+  }
+  const fjord = planted('fjord', false)
+  expect(fjord.feet).toBeGreaterThan(fjord.trees)
+  expect(planted('fjord', true).feet).toBeLessThan(fjord.feet)
+})
+
+test('fjord stands mix emergent and young trees so crown heights vary within a stand', () => {
+  const spread = (landscape: 'fjord' | 'forest') => {
+    const world = new World({ ...defaults, landscape, season: 'summer' })
+    const heights: number[] = []
+    for (let tile = 0; tile < 30; tile++)
+      for (const tree of section(world, tile)) heights.push(tree.height)
+    heights.sort((a, b) => a - b)
+    const at = (share: number) => heights[Math.floor(heights.length * share)] ?? 0
+    return at(0.9) / at(0.1)
+  }
+  expect(landscapeProfiles.fjord.woodland?.young).toBeGreaterThan(0)
+  expect(landscapeProfiles.forest.woodland?.young).toBeUndefined()
+  expect(spread('fjord')).toBeGreaterThan(2.6)
+})
+
+test('fjord lifts only its spruce above the canopy, so broadleaf crowns never stand on bare stems', () => {
+  const world = new World({ ...defaults, landscape: 'fjord', season: 'summer' })
+  const tallest = { broad: 0, spruce: 0 }
+  for (let tile = 0; tile < 30; tile++)
+    for (const tree of section(world, tile)) {
+      if (tree.variant === 4) tallest.spruce = Math.max(tallest.spruce, tree.height)
+      if (tree.variant < 2) tallest.broad = Math.max(tallest.broad, tree.height)
+    }
+  expect(tallest.spruce).toBeGreaterThan(tallest.broad * 1.15)
 })
