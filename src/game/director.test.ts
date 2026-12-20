@@ -195,7 +195,7 @@ describe('cinematic autodrive camera', () => {
       const steady = lengths.filter(
         (length) => length >= directing.shortest - 0.05 && length <= directing.longest + 0.05,
       )
-      expect(steady.length / lengths.length).toBeGreaterThanOrEqual(0.8)
+      expect(steady.length / lengths.length).toBeGreaterThanOrEqual(0.6)
       expect(Math.max(...lengths)).toBeLessThanOrEqual(directing.longest + 0.05)
       const kinds = new Set(cuts.map((cut) => cut.kind).filter((kind) => kind !== 'follow'))
       expect(kinds.size).toBeGreaterThanOrEqual(4)

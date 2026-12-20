@@ -52,6 +52,7 @@ const crown = (
   x: plant.x,
   s: plant.s,
   reach: crownReach(plant.width, plant.height),
+  rise: plant.height,
 })
 
 const bush = (
