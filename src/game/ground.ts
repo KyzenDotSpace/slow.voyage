@@ -387,6 +387,20 @@ export const farVeil: Record<Weather, number> = {
   storm: 1,
   fog: 0.6,
 }
+export const farMurk: Record<Weather, number> = {
+  clear: 0,
+  overcast: 0,
+  rain: 1,
+  storm: 1,
+  fog: 1,
+}
+export const snowHaze = {
+  below: 20,
+  white: [0.16, 0.32],
+  haze: [0.42, 0.55],
+  reach: [1000, 1600],
+  tone: 0.42,
+} as const
 export const farThin: Record<Weather, number> = {
   clear: 0,
   overcast: 1,
@@ -475,6 +489,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldFarBump: { value: 1 },
     fieldVeil: { value: 0 },
     fieldThin: { value: 0 },
+    fieldMurk: { value: 0 },
     fieldDryGrass: { value: new THREE.Color() },
     fieldDryness: { value: 0 },
     fieldMeadowShade: { value: new THREE.Color() },
@@ -589,6 +604,7 @@ uniform float fieldSheer;
 uniform float fieldFrost;
 uniform float fieldVeil;
 uniform float fieldThin;
+uniform float fieldMurk;
 uniform float fieldSnowLine;
 uniform vec3 fieldThaw;
 uniform float fieldFoam;
@@ -907,6 +923,14 @@ float farSteep = smoothstep(${farRange.steep.slope[0].toFixed(2)}, ${farRange.st
 diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * ${farRange.rib.tone.toFixed(2)}, farSteep * farWhite * (1.0 - farHollow) * ${farRange.steep.bare.toFixed(2)});
 diffuseColor.rgb *= mix(vec3(1.0), ${vector(farRange.steep.rock)}, farSteep);
 float farSky = mix(1.0, mix(${farRange.sky.closed.toFixed(2)}, ${farRange.sky.bright.toFixed(2)}, smoothstep(${farRange.sky.open[0].toFixed(2)}, ${farRange.sky.open[1].toFixed(2)}, fieldNormal.y)) * (1.0 - farHollow * ${farRange.hollow.toFixed(2)}), farVeiled);
+#ifdef FOG_EXP2
+if (fieldMurk > 0.0) {
+  float snowAloft = smoothstep(fieldSnowLine - ${snowHaze.below.toFixed(1)}, fieldSnowLine, fieldHeight);
+  float snowBright = smoothstep(${snowHaze.white[0].toFixed(2)}, ${snowHaze.white[1].toFixed(2)}, dot(diffuseColor.rgb, vec3(0.3333)));
+  float snowHazed = smoothstep(${snowHaze.haze[0].toFixed(2)}, ${snowHaze.haze[1].toFixed(2)}, 1.0 - exp(-fogDensity * fogDensity * fieldReach * fieldReach));
+  diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * ${snowHaze.tone.toFixed(2)}, snowAloft * snowBright * snowHazed * fieldMurk * (1.0 - smoothstep(${snowHaze.reach[0].toFixed(1)}, ${snowHaze.reach[1].toFixed(1)}, fieldReach)));
+}
+#endif
 float groveFloor = fieldGroveCover * (1.0 - smoothstep(0.4, 0.65, fieldSlope));
 diffuseColor.rgb *= 1.0 - groveFloor * 0.32;
 if (fieldUndergrowth > 0.0) {
