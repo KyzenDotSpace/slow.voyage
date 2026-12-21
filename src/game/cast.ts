@@ -1,6 +1,4 @@
 import * as THREE from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import bullUrl from '../assets/models/bull.glb?url'
@@ -13,6 +11,7 @@ import sheepUrl from '../assets/models/sheep.glb?url'
 import womanUrl from '../assets/models/woman.glb?url'
 import type { Creature } from './creatures'
 import type { Placed, Stage } from './life'
+import { modelLoader } from './steady-load'
 
 export const castSources: {
   kind: Creature
@@ -304,7 +303,6 @@ export class Cast implements Stage {
   private used = new Map<Template, number>()
   private disposed = false
   private beat = 0
-  private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   private requested = new Set<Creature>()
   expect(kinds: Iterable<Creature>) {
     for (const kind of kinds) this.request(kind)
@@ -315,7 +313,7 @@ export class Cast implements Stage {
     for (const source of sources) if (source.kind === kind) this.load(source)
   }
   private load(source: (typeof sources)[number]) {
-    this.loader.load(source.url, (file) => {
+    modelLoader().load(source.url, (file) => {
       if (this.disposed) return
       const { height: tall, base } = standing(file.scene)
       const clips = file.animations.some((clip) => clip.name === 'Idle')

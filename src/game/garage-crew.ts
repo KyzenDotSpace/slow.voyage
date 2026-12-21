@@ -1,10 +1,9 @@
 import * as THREE from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import manUrl from '../assets/models/man.glb?url'
 import { restClip, standing, stridePace } from './cast'
 import { garageLayout } from './garages'
+import { modelLoader } from './steady-load'
 
 export type CrewTool = 'none' | 'lance' | 'spray' | 'wrench' | 'sponge' | 'cloth' | 'lamp'
 
@@ -120,7 +119,7 @@ let template: Promise<Template> | null = null
 
 export function loadPerson() {
   template ??= new Promise((resolve, reject) => {
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(
+    modelLoader().load(
       manUrl,
       (file) => {
         const { height, base } = standing(file.scene)

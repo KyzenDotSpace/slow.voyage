@@ -8,6 +8,7 @@ import normalUrl from '../assets/rock-normal.webp'
 import { expectArrival } from './arrivals'
 import { sharpness } from './graphics'
 import { lighter } from './slow-link'
+import { loadImage } from './steady-load'
 
 export const surfaceUrls = [
   asphaltAlbedoUrl,
@@ -26,7 +27,7 @@ export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.anisotropy = sharpness(8)
   const ready = expectArrival(
-    new THREE.ImageLoader().loadAsync(lighter(url)).then((image) => {
+    loadImage(lighter(url)).then((image) => {
       texture.image = image
       texture.needsUpdate = true
     }),

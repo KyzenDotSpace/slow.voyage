@@ -15,6 +15,7 @@ import { shadeClouds } from './cloud-shade'
 import { sharpness } from './graphics'
 import { type Scene, treeSlots } from './scenes/scene'
 import { lighter } from './slow-link'
+import { loadImage } from './steady-load'
 import { random, type Season } from './world'
 
 export const treePhotos = [
@@ -946,17 +947,13 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     if (!wanted.length) return Promise.resolve()
     for (const variant of wanted) this.stock.add(variant)
     const loading = Promise.all(
-      wanted.map(
-        (variant) =>
-          new Promise<void>((resolve) => {
-            const image = new Image()
-            image.onload = () => {
-              this.photos[variant] = image
-              resolve()
-            }
-            image.onerror = () => resolve()
-            image.src = lighter(treePhotos[variant] ?? '')
-          }),
+      wanted.map((variant) =>
+        loadImage(lighter(treePhotos[variant] ?? '')).then(
+          (image) => {
+            this.photos[variant] = image
+          },
+          () => {},
+        ),
       ),
     ).then(() => {
       if (!this.disposed) this.update(this.season)
@@ -974,20 +971,15 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     if (!wanted.length) return
     for (const url of wanted) this.requested.add(url)
     const loading = Promise.all(
-      wanted.map(
-        (url) =>
-          new Promise<void>((resolve) => {
-            const image = new Image()
-            image.onload = () => {
-              this.own.set(url, image)
-              resolve()
-            }
-            image.onerror = () => {
-              this.own.set(url, null)
-              resolve()
-            }
-            image.src = lighter(url)
-          }),
+      wanted.map((url) =>
+        loadImage(lighter(url)).then(
+          (image) => {
+            this.own.set(url, image)
+          },
+          () => {
+            this.own.set(url, null)
+          },
+        ),
       ),
     )
       .then(() => this.fetchStock())
@@ -998,21 +990,15 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
   }
   loadBare() {
     this.bareLoading ??= Promise.all(
-      bareTreePhotos.map(
-        (url, index) =>
-          new Promise<void>((resolve) => {
-            if (!url) {
-              resolve()
-              return
-            }
-            const image = new Image()
-            image.onload = () => {
-              this.bare[index] = image
-              resolve()
-            }
-            image.onerror = () => resolve()
-            image.src = lighter(url)
-          }),
+      bareTreePhotos.map((url, index) =>
+        url
+          ? loadImage(lighter(url)).then(
+              (image) => {
+                this.bare[index] = image
+              },
+              () => {},
+            )
+          : undefined,
       ),
     ).then(() => {
       if (!this.disposed && this.season === 'winter') this.update(this.season)
