@@ -3,17 +3,30 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Trunk } from './collision'
 import { keptClear } from './garages'
 import { sharpness } from './graphics'
-import { guardrailAt, roadPoint } from './road'
+import type { Landscape } from './landscapes'
+import { guardrailAt, roadLevel, roadPoint } from './road'
 import { angleDifference, type World } from './world'
 
 export const roadsideLayout = {
   postSpacing: 30,
   postOffset: 3.85,
   postHeight: 0.95,
-  chevronSpacing: 20,
-  chevronCurve: 1 / 240,
+  chevronSpacing: 14,
+  chevronCurve: 1 / 200,
   chevronOffset: 4.7,
+  chevronRail: 0.5,
+  chevronDeep: 3,
 } as const
+
+export const chevronStyles: Record<Landscape, 'amber' | 'white'> = {
+  highlands: 'white',
+  alpine: 'white',
+  forest: 'white',
+  fjord: 'amber',
+  desert: 'amber',
+  canyon: 'amber',
+  jungle: 'amber',
+}
 
 export const delineatorLook = {
   width: 0.12,
@@ -131,31 +144,51 @@ export function delineators(world: World, start: number, length: number) {
 }
 
 export function chevronSpots(world: World, start: number, length: number) {
-  const spots: { x: number; s: number; yaw: number; side: number; ground: number }[] = []
-  const { chevronSpacing, chevronCurve } = roadsideLayout
+  const spots: {
+    x: number
+    s: number
+    yaw: number
+    side: number
+    ground: number
+    base: number
+    railed: boolean
+  }[] = []
+  const { chevronSpacing, chevronCurve, chevronRail, chevronDeep } = roadsideLayout
   const chevronOffset = roadsideLayout.chevronOffset + world.roadway.widening
   const first = Math.ceil(start / chevronSpacing) * chevronSpacing
   for (let s = first; s < start + length; s += chevronSpacing) {
     const curve = roadCurvature(world, s)
     if (Math.abs(curve) < chevronCurve) continue
     const side = Math.sign(curve)
-    if (guardrailAt(world, s, side)) continue
+    const railed = guardrailAt(world, s, side)
     const road = world.road(s)
-    const point = roadPoint(road, s, side * chevronOffset)
+    const reach = railed ? world.roadway.railOffset + chevronRail : chevronOffset
+    const point = roadPoint(road, s, side * reach)
     if (keptClear(world, point.x, point.s)) continue
-    const ground = world.height(point.x, point.s)
-    if (ground < road.y - 1.5) continue
-    spots.push({ x: point.x, s: point.s, yaw: road.yaw, side, ground })
+    const base = world.height(point.x, point.s)
+    const level = roadLevel(road, side * reach, world.roadway)
+    if (!railed && base < road.y - 1.5) continue
+    const ground = railed ? level : base
+    spots.push({
+      x: point.x,
+      s: point.s,
+      yaw: road.yaw,
+      side,
+      ground,
+      base: Math.max(Math.min(base, ground), ground - chevronDeep),
+      railed,
+    })
   }
   return spots
 }
 
-export const chevronPanel = { top: 1.65, height: 0.6, foot: 0.09 }
+export const chevronPanel = { top: 1.8, width: 1, height: 0.8, foot: 0.09 }
 
 export function chevrons(world: World, start: number, length: number) {
   const posts: THREE.BufferGeometry[] = []
   const panels: THREE.BufferGeometry[] = []
   const feet: Trunk[] = []
+  const row = chevronStyles[world.settings.landscape] === 'amber' ? 0.5 : 0
   for (const spot of chevronSpots(world, start, length)) {
     feet.push({
       x: spot.x,
@@ -164,17 +197,20 @@ export function chevrons(world: World, start: number, length: number) {
       radius: chevronPanel.foot,
       material: 'metal',
     })
+    const tall = spot.ground + chevronPanel.top - chevronPanel.height * 0.1 - spot.base
     posts.push(
       placed(
-        tinted(new THREE.BoxGeometry(0.06, 1.5, 0.06), delineatorLook.steel),
+        tinted(new THREE.BoxGeometry(0.06, tall, 0.06), delineatorLook.steel),
         spot.yaw,
         spot.x,
-        spot.ground + 0.75,
+        spot.base + tall / 2,
         spot.s,
         start,
       ),
     )
-    const panel = new THREE.PlaneGeometry(0.75, chevronPanel.height)
+    const panel = new THREE.PlaneGeometry(chevronPanel.width, chevronPanel.height)
+    const uv = panel.getAttribute('uv')
+    for (let index = 0; index < uv.count; index++) uv.setY(index, row + uv.getY(index) * 0.5)
     if (spot.side < 0) panel.scale(-1, 1, 1)
     panel.rotateY(spot.yaw)
     panel.translate(
@@ -205,23 +241,28 @@ export function canvasTexture(
 }
 
 export function chevronTexture() {
-  return canvasTexture(128, 96, (context) => {
-    context.fillStyle = '#f2c230'
-    context.fillRect(0, 0, 128, 96)
-    context.fillStyle = '#16181a'
-    for (const offset of [0, 44]) {
-      context.beginPath()
-      context.moveTo(62 + offset, 8)
-      context.lineTo(36 + offset, 8)
-      context.lineTo(8 + offset, 48)
-      context.lineTo(36 + offset, 88)
-      context.lineTo(62 + offset, 88)
-      context.lineTo(34 + offset, 48)
-      context.closePath()
-      context.fill()
+  return canvasTexture(128, 192, (context) => {
+    for (const [top, field, mark] of [
+      [0, '#f2c230', '#16181a'],
+      [96, '#eeeeea', '#141517'],
+    ] as const) {
+      context.fillStyle = field
+      context.fillRect(0, top, 128, 96)
+      context.fillStyle = mark
+      for (const offset of [0, 44]) {
+        context.beginPath()
+        context.moveTo(62 + offset, top + 8)
+        context.lineTo(36 + offset, top + 8)
+        context.lineTo(8 + offset, top + 48)
+        context.lineTo(36 + offset, top + 88)
+        context.lineTo(62 + offset, top + 88)
+        context.lineTo(34 + offset, top + 48)
+        context.closePath()
+        context.fill()
+      }
+      context.strokeStyle = mark
+      context.lineWidth = 6
+      context.strokeRect(3, top + 3, 122, 90)
     }
-    context.strokeStyle = '#16181a'
-    context.lineWidth = 6
-    context.strokeRect(3, 3, 122, 90)
   })
 }

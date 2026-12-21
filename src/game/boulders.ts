@@ -1,6 +1,4 @@
 import * as THREE from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { ObstacleMaterial } from './collision'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
@@ -11,6 +9,7 @@ import type { FloraGroup, RoadsideKind } from './scenes/scene'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
+import { modelLoader } from './steady-load'
 import { onDryLand, standClearing, woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
 
@@ -532,7 +531,6 @@ export class Boulders {
   private pools = new Map<PlantModel, Map<StoneBand, Pool>>()
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
-  private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   private kinds: Record<string, RoadsideKind> = {}
   private pose = new THREE.Object3D()
   private up = new THREE.Vector3(0, 1, 0)
@@ -583,10 +581,12 @@ export class Boulders {
   private fetched(url: string) {
     let file = this.files.get(url)
     if (!file) {
-      file = this.loader.loadAsync(url).then((gltf) => {
-        gltf.scene.updateMatrixWorld(true)
-        return gltf.scene
-      })
+      file = modelLoader()
+        .loadAsync(url)
+        .then((gltf) => {
+          gltf.scene.updateMatrixWorld(true)
+          return gltf.scene
+        })
       this.files.set(url, file)
       file.catch(() => this.files.delete(url))
     }

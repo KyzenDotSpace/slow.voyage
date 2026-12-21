@@ -10,8 +10,8 @@ const saved = new Map(
 )
 
 class StubImage {
-  onload: (() => void) | null = null
-  onerror: (() => void) | null = null
+  addEventListener() {}
+  removeEventListener() {}
   set src(url: string) {
     requested.push(url)
   }
@@ -24,6 +24,7 @@ beforeAll(() => {
     Image: StubImage,
     document: {
       createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+      createElementNS: () => new StubImage(),
     },
   })
 })

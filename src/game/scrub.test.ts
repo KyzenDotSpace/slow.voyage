@@ -61,6 +61,7 @@ test('scrub and rubble keep off the road, fences, signs and poles', () => {
     const world = worlds[landscape]
     const { halfWidth } = world.roadway
     const keepouts = thicketKeepouts(world, 0, 3000)
+    const boards = roadSigns(world, 0, 3000)
     const { shrubs, stones } = swept[landscape]
     for (const shrub of shrubs) {
       const { distance, s } = roadCoordinates(world, shrub.x, shrub.s)
@@ -79,7 +80,7 @@ test('scrub and rubble keep off the road, fences, signs and poles', () => {
       const { distance } = roadCoordinates(world, stone.x, stone.s)
       expect(Math.abs(distance)).toBeGreaterThanOrEqual(halfWidth + rubbleLayout.front - 0.05)
       expect(world.surface(stone.x, stone.s).onRoad).toBe(false)
-      for (const board of roadSigns(world, 0, 3000))
+      for (const board of boards)
         expect(Math.hypot(stone.x - board.x, stone.s - board.s)).toBeGreaterThan(0.4)
     }
   }

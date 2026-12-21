@@ -1,6 +1,4 @@
 import * as THREE from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import hatchbackUrl from '../assets/models/cars/hatchback.glb?url'
 import pickupUrl from '../assets/models/cars/pickup.glb?url'
 import roadsterUrl from '../assets/models/cars/roadster.glb?url'
@@ -15,6 +13,7 @@ import { lampGlow, lampKind, rampLamp, tailGlow } from './lamp-glow'
 import type { VehicleModel } from './model'
 import { MotorcycleModel } from './motorcycle'
 import { glassFace, reflectSkyline } from './skyline'
+import { modelLoader } from './steady-load'
 import type { SupercarModel } from './supercars'
 import { lampLens, rubber } from './vehicle-finish'
 import { vehicleMetrics } from './vehicles'
@@ -78,8 +77,6 @@ export function coachworkFor(settings: CoachworkChoice): Coachwork | undefined {
   if (!spec || settings.vehicle !== 'supercar') return spec
   return { ...spec, url: supercarCoachworks[settings.supercarModel] }
 }
-
-let loader: GLTFLoader | null = null
 
 function lampSpots(shell: THREE.Object3D, frame: THREE.Object3D, name: RegExp) {
   const toFrame = frame.matrixWorld.clone().invert()
@@ -187,7 +184,6 @@ export function dressVehicle(
   const spec = coachworkFor(settings)
   const exterior = model.exterior
   if (!spec || !exterior) return false
-  loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   let cancelled = false
   const owned = new Set<THREE.Material>()
   const retire = model.dispose.bind(model)
@@ -200,7 +196,7 @@ export function dressVehicle(
     }
     retire()
   }
-  loader.load(
+  modelLoader().load(
     spec.url,
     (file) => {
       if (cancelled) return

@@ -74,6 +74,18 @@ export const veiledSun = { overcast: 0.34, rain: 0.3, storm: 0.2, fog: 0.1 }
 export const sunVeil = { clear: 0, overcast: 0.9, rain: 1, storm: 1, fog: 1 } as const
 export const nightFog = '#3a4146'
 export const fogBank = 0.0055
+export const mistBanks = {
+  overcast: 0.75,
+  rain: 1,
+  storm: 0.45,
+  fog: 0,
+  dawn: 0.7,
+  dusk: 0.5,
+  sunset: 0.2,
+  day: 0,
+  night: 0.4,
+  cycle: 0,
+} as const
 const exposures: Record<DayPhase, number> = {
   dawn: 1.05,
   day: 1,
@@ -163,6 +175,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
       weather === 'fog' ? 0.008 : storm ? 0.004 : raining ? 0.0032 : covered ? 0.0018 : 0,
     ),
     clouds: night ? (covered ? 0.8 : 0.05) : covered ? 1 : phase === 'dusk' ? 0.4 : 0.5,
+    mist: (covered ? mistBanks[weather] : mistBanks[phase]) * (night ? mistBanks.night : 1),
     wet: raining && season !== 'winter',
     snow: raining && season === 'winter',
     downpour: storm ? 1 : 0,
