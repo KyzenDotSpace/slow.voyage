@@ -549,6 +549,28 @@ describe('motorcycle damage', () => {
     expect(car.bends.mirrorLeft + car.bends.mirrorRight).toBe(0)
   })
 
+  test('clipping a pole or rail at speed brings the bike down, a slow touch or a wire does not', () => {
+    const glance = { x: 0.38, s: 0.6, normalX: 1, normalS: 0, speed: 2 }
+    const pole = bike()
+    pole.strike({ ...glance, material: 'pole', pace: 80 / 3.6 })
+    expect(pole.takeSpill()?.pace).toBeCloseTo(80 / 3.6)
+    const rail = bike()
+    rail.strike({ ...glance, material: 'rail', pace: 40 / 3.6 })
+    expect(rail.takeSpill()).not.toBeNull()
+    const slow = bike()
+    slow.strike({ ...glance, material: 'rail', pace: 25 / 3.6 })
+    expect(slow.takeSpill()).toBeNull()
+    const brush = bike()
+    brush.strike({ ...glance, speed: 1, material: 'rail', pace: 90 / 3.6 })
+    expect(brush.takeSpill()).toBeNull()
+    const wire = bike()
+    wire.strike({ ...glance, material: 'wire', pace: 80 / 3.6 })
+    expect(wire.takeSpill()).toBeNull()
+    const car = fresh()
+    car.strike({ ...glance, material: 'pole', pace: 80 / 3.6 })
+    expect(car.takeSpill()).toBeNull()
+  })
+
   test('landing on its side bends that side and scuffs the flank it slides on', () => {
     const damage = bike()
     const before = damage.bodyVersion
