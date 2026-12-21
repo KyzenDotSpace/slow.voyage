@@ -181,11 +181,3 @@ test('mist lies low in valleys past a clear near zone and never in dry landscape
   expect(airChunk).toContain('uniform float mistBank;')
   expect(airChunk).toContain('if (mistBank <= 0.0) return color;')
 })
-
-test('mist over open water is thinner and no brighter than the air, so the sea keeps a horizon line', () => {
-  expect(mistLook.seaCeiling).toBeLessThan(mistLook.ceiling)
-  expect(mistLook.seaLift).toBeLessThan(mistLook.lift)
-  expect(mistLook.seaLift).toBeLessThanOrEqual(1)
-  expect(mistLook.seaLevel[1]).toBeLessThan(mistLook.top)
-  expect(airChunk).toContain('float sea = step(1.001, mirrored)')
-})
