@@ -257,9 +257,9 @@ keep every asset the current road already loaded, and the interface then display
 "Offline ready": reloading and driving that road work with the origin unavailable.
 Assets requested later are cached the first time they are used. Twenty seconds
 after that, unless the browser asks to save data, the worker fills in the scenery
-of every other landscape one file at a time. Car bodies, motorcycles, and car
-pictures stay out of that fill; each is cached when it is first driven or shown, or
-when the garage prefetch reaches it. Development mode uses live source updates and leaves
+of every other landscape one file at a time, light copies included, and then every
+car body, motorcycle, and car picture, so traffic and the garage work offline too.
+Development mode uses live source updates and leaves
 service worker registration disabled.
 
 A new deploy installs a new cache, named after the build's content hash. Files under `/assets/`
