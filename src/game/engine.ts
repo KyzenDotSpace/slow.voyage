@@ -142,7 +142,7 @@ import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, Terrain } from './terrain'
-import { Traffic } from './traffic'
+import { Traffic, trafficLayout } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
@@ -743,6 +743,7 @@ export class RoadEngine {
       this.life.shadeAt = (x, s) => canopy.shadeAt(x, s)
       this.scene.add(this.life.group, this.cast.group)
       this.traffic = new Traffic(this.world)
+      this.traffic.holdOncoming()
       this.scene.add(this.traffic.group)
     }
     const terrain = this.terrain
@@ -1079,6 +1080,7 @@ export class RoadEngine {
   }
   start(assistance: AssistanceMode = 'off') {
     this.started = true
+    this.traffic?.holdOncoming(trafficLayout.quietStart)
     this.physics.chillTyres(this.settings)
     this.assistance = assistance
     this.pilot.reset()

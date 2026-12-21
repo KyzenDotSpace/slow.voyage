@@ -21,6 +21,7 @@ export const trafficLayout = {
   wallMargin: 40,
   firstGap: 70,
   revealGap: 260,
+  quietStart: 15,
   minimumGap: 45,
   capacity: 22,
   parts: 5,
@@ -512,6 +513,7 @@ export class Traffic {
   private fillFrom: number = trafficLayout.firstGap
   private fresh = true
   private gaps = { oncoming: Number.NaN, same: Number.NaN }
+  private oncomingHold = 0
   private mass = 1400
   parked: ParkedCar[] = []
   private parkedFrom = Number.NaN
@@ -564,6 +566,10 @@ export class Traffic {
     this.batch = batch
     this.group.add(batch)
     return batch
+  }
+
+  holdOncoming(seconds = Number.POSITIVE_INFINITY) {
+    this.oncomingHold = seconds
   }
 
   reveal() {
@@ -753,11 +759,13 @@ export class Traffic {
     this.mass = fitCar(settings).metrics.mass
     const frame = roadCoordinates(this.world, player.x, player.s)
     if (moving) {
+      this.oncomingHold = Math.max(0, this.oncomingHold - view.dt)
+      const oncoming = this.oncomingHold > 0 ? 0 : rates.oncoming
       if (this.fresh) {
         this.fresh = false
-        this.populate(frame.s, rates, view.wet)
+        this.populate(frame.s, { ...rates, oncoming }, view.wet)
       }
-      this.stream(-1, rates.oncoming, frame.s, rates.speed, view.wet)
+      this.stream(-1, oncoming, frame.s, rates.speed, view.wet)
       this.stream(1, rates.same, frame.s, rates.speed, view.wet)
       const slices = Math.ceil(Math.min(view.dt, 0.25) / 0.05)
       for (let slice = 0; slice < slices; slice++)
