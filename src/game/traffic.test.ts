@@ -237,6 +237,32 @@ test('a drive meets traffic that stays in lane, under the bend limit and apart',
   expect(traffic.voices.length).toBeLessThanOrEqual(trafficLayout.voices)
 })
 
+test('a fresh drive meets no oncoming car on its first stretch, then traffic comes both ways', async () => {
+  const { world, traffic } = await running()
+  traffic.holdOncoming()
+  const dt = 1 / 30
+  let s = 300
+  for (let step = 0; step < 30 * 20; step++)
+    traffic.update(view(world, driver(world, s, 0), dt), true)
+  traffic.holdOncoming(trafficLayout.quietStart)
+  const from = s
+  let speed = 0
+  let firstMeeting = Number.POSITIVE_INFINITY
+  let same = 0
+  for (let step = 0; step < 30 * 90; step++) {
+    speed = Math.min(28, speed + 3 * dt)
+    s += speed * dt
+    traffic.update(view(world, driver(world, s, speed), dt), true)
+    for (const car of traffic.cars)
+      if (car.direction < 0 && car.along - s < 30) firstMeeting = Math.min(firstMeeting, step * dt)
+      else if (car.direction > 0) same++
+  }
+  expect(firstMeeting).toBeGreaterThan(trafficLayout.quietStart)
+  expect(firstMeeting).toBeLessThan(90)
+  expect(same).toBeGreaterThan(0)
+  expect(s - from).toBeGreaterThan(300)
+}, 60000)
+
 test('oncoming traffic stops for a car parked in its lane', async () => {
   const { world, traffic } = await running({ traffic: 'normal' })
   const lane = laneOffset(world.roadway.lane, false, -1)

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { airChunk, airLook, mistFor, mistLook } from './cinema'
+import { airAloft, airChunk, airLook, mistFor, mistLook } from './cinema'
 import { adaptExposure, exposureMeter, exposureTarget } from './exposure'
 import { gradeColor, gradeLutPixels } from './grade'
 import {
@@ -179,5 +179,20 @@ test('mist lies low in valleys past a clear near zone and never in dry landscape
   expect(mistFor(0.8, 'desert')).toBe(0)
   expect(mistFor(0.8, 'fjord')).toBe(0.8)
   expect(airChunk).toContain('uniform float mistBank;')
-  expect(airChunk).toContain('if (mistBank <= 0.0) return color;')
+  expect(airChunk).toContain('if (mistBank <= 0.0 || amount <= 0.0) return color;')
+})
+
+test('under cloud far air thins aloft so peaks keep dark faces while mist still swallows their bases and the sky line', () => {
+  expect(airAloft.near).toBeLessThan(airAloft.far)
+  expect(airAloft.from).toBeGreaterThan(0)
+  expect(airAloft.sky).toBeGreaterThan(2000)
+  expect(airChunk).toContain('uniform float airAloft;')
+  expect(airChunk).toContain('return mistLight(color, world, eye, reach, airColor, solid);')
+  expect(airChunk).toContain('vec3 skyMist(vec3 color, vec3 view)')
+})
+
+test('the ultra pipeline thins far air aloft and mists the sky line like the standard one', async () => {
+  const ultra = await Bun.file(new URL('./ultra.ts', import.meta.url)).text()
+  expect(ultra).toContain('lens.airAloft.value = this.air.aloft')
+  expect(ultra).toContain('skyMist(color, view.xyz / view.w)')
 })

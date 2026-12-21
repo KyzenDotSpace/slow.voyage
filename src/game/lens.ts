@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 export const lensLook = {
   fringe: 0.0015,
+  fringeFade: [250, 600],
   grain: 0.015,
   flare: 0.05,
   halation: [1.08, 0.97, 0.86],
@@ -40,9 +41,10 @@ const ghosts = lensLook.ghosts
   .join('\n  ')
 
 export const fringeChunk = `
-vec3 fringed(sampler2D image, vec2 uv, vec3 color) {
+vec3 fringed(sampler2D image, vec2 uv, vec3 color, float distance) {
   vec2 lens = (uv - 0.5) * vec2(aspect, 1.0);
-  vec2 shift = (uv - 0.5) * dot(lens, lens) * ${lensLook.fringe.toFixed(4)} * 2.0;
+  float near = 1.0 - smoothstep(${lensLook.fringeFade[0].toFixed(1)}, ${lensLook.fringeFade[1].toFixed(1)}, distance);
+  vec2 shift = (uv - 0.5) * dot(lens, lens) * ${lensLook.fringe.toFixed(4)} * 2.0 * near;
   if (dot(shift, shift) < 1e-10) return color;
   return vec3(texture2D(image, uv + shift).r, color.g, texture2D(image, uv - shift).b);
 }

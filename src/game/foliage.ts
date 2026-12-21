@@ -62,6 +62,7 @@ export const crownLight = {
   glow: [1.15, 1, 0.45],
 }
 export const crownClearance = { hidden: 2.6, shown: 3 }
+export const pictureWait = 1000
 export const leafTint = { soft: 0.2, bark: 1.15 }
 export const barkMoss = { fade: 0.85, root: 0.2, tone: [0.7, 0.85, 0.6] as const }
 export const crownLayers = { depth: 0.55, rim: 0.5, ragged: 0.45, lean: 0.3 }
@@ -601,6 +602,9 @@ function drawTree(context: CanvasRenderingContext2D, variant: number, season: Se
 export const dustLook = { tone: [0.56, 0.58, 0.45], floor: 0.55, cover: 0.68, lift: 0.5 } as const
 
 export class Foliage {
+  stale = false
+  private loads = 0
+  private waiting: ReturnType<typeof setTimeout> | undefined
   canvas: HTMLCanvasElement
   texture: THREE.CanvasTexture
   treeMaterial: THREE.MeshStandardMaterial
@@ -958,7 +962,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     ).then(() => {
       if (!this.disposed) this.update(this.season)
     })
-    this.ready = Promise.all([this.ready, loading]).then(() => {})
+    this.ready = Promise.all([this.ready, this.track(loading)]).then(() => {})
     return loading
   }
   private fetchOwn() {
@@ -986,10 +990,36 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       .then(() => {
         if (!this.disposed && this.pictures === pictures) this.update(this.season)
       })
-    this.ready = Promise.all([this.ready, loading]).then(() => {})
+    this.ready = Promise.all([this.ready, this.track(loading)]).then(() => {})
+  }
+  private track(loading: Promise<unknown>) {
+    this.loads++
+    return loading.finally(() => {
+      this.loads--
+    })
+  }
+  get loading() {
+    return this.loads > 0
+  }
+  repaint(season: Season) {
+    clearTimeout(this.waiting)
+    this.season = season
+    if (season === 'winter') {
+      this.loadBare()
+      this.fetchOwn()
+    }
+    if (!this.loading) {
+      this.update(season)
+      return
+    }
+    this.stale = true
+    this.waiting = setTimeout(() => {
+      if (!this.disposed && this.stale) this.update(this.season)
+    }, pictureWait)
   }
   loadBare() {
-    this.bareLoading ??= Promise.all(
+    if (this.bareLoading) return this.bareLoading
+    this.bareLoading = Promise.all(
       bareTreePhotos.map((url, index) =>
         url
           ? loadImage(lighter(url)).then(
@@ -1003,6 +1033,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     ).then(() => {
       if (!this.disposed && this.season === 'winter') this.update(this.season)
     })
+    void this.track(this.bareLoading)
     return this.bareLoading
   }
   private probe: CanvasRenderingContext2D | null = null
@@ -1020,6 +1051,8 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     return crownBase(this.probe.getImageData(0, 0, size, size).data, size, size)
   }
   update(season: Season) {
+    clearTimeout(this.waiting)
+    this.stale = false
     this.season = season
     if (season === 'winter') {
       this.loadBare()
@@ -1068,6 +1101,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
   }
   dispose() {
     this.disposed = true
+    clearTimeout(this.waiting)
     this.texture.dispose()
     this.treeMaterial.dispose()
     this.dustMaterial.dispose()
