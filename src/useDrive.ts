@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { SettingsTab } from './components/SettingsPanel'
 import { calloutTick } from './game/callout-sound'
 import { DrivingCallouts } from './game/callouts'
+import { findCalmStart } from './game/calm-start'
 import { bodyFootprint } from './game/car-bodies'
 import { adjustCruiseSpeed } from './game/cruise'
 import {
@@ -19,7 +20,7 @@ import { nextJourney } from './game/journeys'
 import { LifetimeStore, Odometer } from './game/odometer'
 import { cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
-import { slowLink } from './game/slow-link'
+import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
@@ -283,17 +284,16 @@ export function useDrive() {
     skipGarage,
     applySettings,
   }
-  const startingDistance = useRef<number | null>(null)
+  const startingDistance = useRef(0)
   useLayoutEffect(() => {
     const spot = decodeSpot(location.hash)
-    startingDistance.current = spot?.distance ?? null
+    const stored = loadSettings()
+    const start = spot ?? findCalmStart(stored)
+    startingDistance.current = start.distance
     const loaded = {
-      ...loadSettings(),
-      ...(spot && {
-        landscape: spot.landscape,
-        seed: spot.seed,
-        roadMode: spot.roadMode ?? 'winding',
-      }),
+      ...stored,
+      ...(spot && { landscape: spot.landscape, roadMode: spot.roadMode ?? 'winding' }),
+      seed: start.seed,
     }
     setSettings(loaded)
     settingsRef.current = loaded
@@ -315,7 +315,7 @@ export function useDrive() {
         Reflect.set(window, 'voyage', instance)
         Reflect.set(window, 'voyageCards', hudCards)
       }
-      if (startingDistance.current !== null) instance.travelTo(startingDistance.current)
+      instance.travelTo(startingDistance.current)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
       instance.qualityChosen = playerChoseQuality(storage())
@@ -388,12 +388,19 @@ export function useDrive() {
   useEffect(() => {
     if (!ready) return
     let filling: ReturnType<typeof setTimeout> | undefined
+    let waiting = () => {}
     const prefetch = () => engine.current?.openPrefetch()
+    const fill = (worker: ServiceWorker, vehicles: boolean) => {
+      clearTimeout(filling)
+      filling = setTimeout(() => void ask(worker, { fill: true, vehicles }), offlineFill.delay)
+    }
     const settle = async (worker: ServiceWorker | null) => {
       if (worker && (await keepLoaded(worker))) setOffline(true)
       prefetch()
-      if (worker && !slowLink())
-        filling = setTimeout(() => void ask(worker, { fill: true }), offlineFill.delay)
+      if (!worker) return
+      const metered = meteredLink()
+      if (!slowLink()) fill(worker, !metered)
+      if (metered) waiting = whenUnmetered(() => fill(worker, true))
     }
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       void navigator.serviceWorker
@@ -409,7 +416,10 @@ export function useDrive() {
         })
         .catch(prefetch)
     } else prefetch()
-    return () => clearTimeout(filling)
+    return () => {
+      clearTimeout(filling)
+      waiting()
+    }
   }, [ready])
   useEffect(() => {
     engine.current?.setControlsBlocked(panel || help)

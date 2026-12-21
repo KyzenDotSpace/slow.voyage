@@ -62,6 +62,15 @@ export const wetLook = {
   soak: 0.72,
   soakReach: 0.1,
   puddleMirror: [0.86, 0.14],
+  sunAcross: 0.045,
+  sunAlong: 0.35,
+  sunNear: [6, 30],
+  sunStreak: 22,
+  sunSpread: 0.3,
+  sunGlow: 3,
+  skyToward: 1.7,
+  skyAway: 0.45,
+  shadeAway: 0.72,
 } as const
 
 const fixed = (value: number, digits = 3) => value.toFixed(digits)
@@ -698,10 +707,34 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
         `#include <opaque_fragment>
 float roadGlance = 0.05 + 0.95 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
 float roadSheen = roadPuddle + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
-gl_FragColor.rgb += roadSky * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
+float roadSkySide = 1.0;
+#if NUM_DIR_LIGHTS > 0
+vec3 roadSunMirror = reflect(normalize(-vViewPosition), normal);
+vec3 roadSunToward = directionalLights[0].direction;
+vec3 roadSunUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
+vec3 roadMirrorFlat = roadSunMirror - roadSunUp * dot(roadSunMirror, roadSunUp);
+vec3 roadSunFlat = roadSunToward - roadSunUp * dot(roadSunToward, roadSunUp);
+float roadSunward = dot(roadMirrorFlat, roadSunFlat) / max(length(roadMirrorFlat) * length(roadSunFlat), 1e-3);
+float roadSunLow = 1.0 - smoothstep(0.2, 0.75, dot(roadSunToward, roadSunUp));
+roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)}, roadSunward * 0.5 + 0.5), roadSunLow);
+gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
+#endif
+gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
 float roadFilm = roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
 gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm, 0.0, 1.0);
 float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
+#if NUM_DIR_LIGHTS > 0
+if (roadLampWet > 0.0) {
+  float roadSunAside = 2.0 * max(1.0 - roadSunward, 0.0);
+  float roadSunAbove = max(dot(roadSunMirror, roadSunUp) - dot(roadSunToward, roadSunUp), 0.0);
+  float roadSunFar = smoothstep(${fixed(wetLook.sunNear[0], 1)}, ${fixed(wetLook.sunNear[1], 1)}, length(vViewPosition));
+  float roadSunFresnel = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+  float roadSunBroken = mix(roadPuddle + surfaceWetness * roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, roadLampWet, roadSunFar);
+  float roadSunRise = exp(-roadSunAbove * roadSunAbove / ${fixed(wetLook.sunAlong ** 2)}) * roadSunFresnel * roadSunFar;
+  float roadSunStreak = (exp(-roadSunAside / ${fixed(wetLook.sunAcross ** 2, 5)}) * ${fixed(wetLook.sunStreak / wetLook.sunGlow)} + exp(-roadSunAside / ${fixed(wetLook.sunSpread ** 2)})) * roadSunRise;
+  gl_FragColor.rgb += directLight.color * clamp(roadSunBroken, 0.0, 1.0) * roadSunLow * roadSunStreak * ${fixed(wetLook.sunGlow)};
+}
+#endif
 if (roadLampWet > 0.0) {
   vec3 roadPoint = -vViewPosition;
   vec3 roadMirror = reflect(normalize(roadPoint), normal);

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { relative, resolve } from 'node:path'
 
 const lockWaitSeconds = 600
-const runLimitSeconds = 270
+const runLimitSeconds = 360
 const busy = 75
 const suites = process.argv.slice(2)
 

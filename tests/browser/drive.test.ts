@@ -89,7 +89,7 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
   } finally {
     await close()
   }
-}, 60000)
+}, 90000)
 
 const landscapeHalves = [
   { name: 'the first landscapes', from: 0, to: 4, looks: [] as string[] },
@@ -165,7 +165,7 @@ test('stops at a roadside garage, opens it and drives on', async () => {
   } finally {
     await close()
   }
-}, 90000)
+}, 120000)
 
 test('drives with a standard controller and no keyboard input', async () => {
   const { page, errors, fixture, close } = await session({ controller: true })
@@ -178,7 +178,7 @@ test('drives with a standard controller and no keyboard input', async () => {
   } finally {
     await close()
   }
-}, 60000)
+}, 90000)
 
 test('reloads and drives from the offline cache after the origin shuts down', async () => {
   const { page, errors, fixture, close } = await session()

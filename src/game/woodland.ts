@@ -2,6 +2,7 @@ import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
 import { keptClear } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { clearBushes, clearCrowns } from './road-clearance'
+import { shrubFormAt, shrubForms } from './shrub-forms'
 import { clamp, type Landscape, random, shoreHeight, type World } from './world'
 
 export const coniferBuild = { slim: 0.6, spread: 0.2 }
@@ -85,7 +86,7 @@ export function woodlandDensity(x: number, s: number, seed: number) {
 }
 
 export const stockCrowns = [0.8, 1] as const
-export const standUnder = { height: [2.5, 5], spread: [1.1, 1.6] } as const
+export const standUnder = { height: [2.5, 5] } as const
 export const underLayout = {
   height: [1.1, 2.6],
   spread: [1, 1.5],
@@ -282,9 +283,11 @@ export function woodlandUnderstory(
       )
         continue
       if (besideSheer(world, x, s, surface.height) || keptClear(world, x, s)) continue
-      const height = inside
-        ? standUnder.height[0] + rng() * (standUnder.height[1] - standUnder.height[0])
-        : 1.3 + rng() * 2.6
+      const form = inside ? shrubFormAt(x, s) : shrubForms[0]
+      const height =
+        (inside
+          ? standUnder.height[0] + rng() * (standUnder.height[1] - standUnder.height[0])
+          : 1.3 + rng() * 2.6) * form.tall
       shrubs.push({
         variant: rng() < 0.5 ? 2 : 3,
         x,
@@ -294,10 +297,10 @@ export function woodlandUnderstory(
         width:
           height *
           (inside
-            ? standUnder.spread[0] + rng() * (standUnder.spread[1] - standUnder.spread[0])
+            ? form.spread[0] + rng() * (form.spread[1] - form.spread[0])
             : 0.9 + rng() * 0.45),
         yaw: rng() * Math.PI,
-        shade: 0.8 + rng() * 0.26,
+        shade: (0.8 + rng() * 0.26) * form.shade,
       })
     }
   }
@@ -500,16 +503,17 @@ export function scatteredPlants(
       const yaw = rng() * Math.PI
       const shade = 0.88 + rng() * 0.24
       if (!tree) {
-        const height = 2 + rng() * 4
+        const form = shrubFormAt(x, s)
+        const height = (2 + rng() * 4) * form.tall
         shrubs.push({
           variant: rng() < 0.5 ? 2 : 3,
           x,
           s,
           ground: surface.height,
           height,
-          width: height * (0.85 + rng() * 0.35),
+          width: height * (form.spread[0] + rng() * (form.spread[1] - form.spread[0])),
           yaw,
-          shade,
+          shade: shade * form.shade,
         })
         continue
       }

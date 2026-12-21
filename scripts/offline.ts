@@ -37,8 +37,9 @@ const vehicles = paths.filter(
 const scenery = paths.filter(
   (path) => path.startsWith('assets/') && !shell.includes(path) && !vehicles.includes(path),
 )
-const world = [...scenery, ...vehicles]
-const lazy = paths.filter((path) => !shell.includes(path) && !world.includes(path))
+const lazy = paths.filter(
+  (path) => !shell.includes(path) && !scenery.includes(path) && !vehicles.includes(path),
+)
 const hash = createHash('sha256')
 for (const path of paths)
   hash.update(new Uint8Array(await Bun.file(`${root}/${path}`).arrayBuffer()))
@@ -50,7 +51,8 @@ const result = await Bun.build({
   define: {
     __CACHE_NAME__: JSON.stringify(`slow-voyage-${hash.digest('hex').slice(0, 12)}`),
     __SHELL_URLS__: urls(shell),
-    __WORLD_URLS__: urls(world),
+    __SCENERY_URLS__: urls(scenery),
+    __VEHICLE_URLS__: urls(vehicles),
     __LAZY_URLS__: urls(lazy),
   },
 })
@@ -61,5 +63,5 @@ await Bun.write(`${root}/sw.js`, output)
 const megabytes = (list: string[]) =>
   (list.reduce((total, path) => total + Bun.file(`${root}/${path}`).size, 0) / 1048576).toFixed(1)
 console.log(
-  `Offline cache prepared: ${shell.length} shell files (${megabytes(shell)} MB) installed, ${world.length} world files (${megabytes(world)} MB) filled later, ${lazy.length} cached on first use`,
+  `Offline cache prepared: ${shell.length} shell files (${megabytes(shell)} MB) installed, ${scenery.length} scenery files (${megabytes(scenery)} MB) and ${vehicles.length} vehicle files (${megabytes(vehicles)} MB) filled later, ${lazy.length} cached on first use`,
 )
