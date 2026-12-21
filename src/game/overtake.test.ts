@@ -293,6 +293,35 @@ describe('overtaking', () => {
   )
 })
 
+test('with a burst front tyre autodrive limps on, keeps to the road and gets round a stalled car', async () => {
+  const run = await prepare({ seed: 5 }, 300, 40, Flat, true)
+  clear(run)
+  for (const wheel of run.car.suspension.wheels)
+    if (wheel.front && wheel.localX > 0) wheel.grip = 0.24
+  expect(run.car.tyreGrip).toBeCloseTo(0.62, 5)
+  const stalled = place(run, 400, 1, 0)
+  stalled.stall = 60
+  const record = fresh()
+  let fastest = 0
+  let still = 0
+  let wide = 0
+  for (let step = 0; step < 40 / dt; step++) {
+    advance(run, dt)
+    watch(run, record)
+    if (step * dt > 8) fastest = Math.max(fastest, run.car.speed)
+    if (Math.abs(run.car.speed) < 0.5) still += dt
+    const frame = roadCoordinates(run.world, run.car.x, run.car.s)
+    wide = Math.max(wide, Math.abs(frame.distance))
+  }
+  expect(fastest).toBeLessThan(18)
+  expect(fastest).toBeGreaterThan(14)
+  expect(still).toBe(0)
+  expect(run.car.s).toBeGreaterThan(stalled.s + 100)
+  expect(wide).toBeLessThan(run.world.roadway.halfWidth)
+  expect(record.contacts).toBe(0)
+  expect(run.car.hits).toBe(0)
+})
+
 describe('overtaking decisions', () => {
   test.each([false, true])(
     'waits for oncoming traffic, then passes, right hand drive %p',

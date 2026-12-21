@@ -419,7 +419,7 @@ export class Overtaker {
     const v = Math.max(0, car.speed)
     const metrics = fitCar(settings).metrics
     const footprint = bodyFootprint(settings)
-    const grip = car.drivingGrip(true) * gravity
+    const grip = car.drivingGrip(true) * car.tyreGrip * gravity
     const top = reachableSpeed(settings)
     this.grip = grip
     this.evaluate -= dt
