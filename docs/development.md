@@ -259,6 +259,8 @@ Assets requested later are cached the first time they are used. Twenty seconds
 after that, unless the browser asks to save data, the worker fills in the scenery
 of every other landscape one file at a time, light copies included, and then every
 car body, motorcycle, and car picture, so traffic and the garage work offline too.
+The vehicles, about 39 MB, wait while the connection is cellular, Save-Data, or 2g
+or 3g, and fill once the browser reports a connection without those limits.
 Development mode uses live source updates and leaves
 service worker registration disabled.
 

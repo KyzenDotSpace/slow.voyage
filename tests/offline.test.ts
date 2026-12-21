@@ -210,6 +210,26 @@ test('keeps every asset the page already loaded in one request', async () => {
   for (const path of paths) expect(cache.has(path)).toBe(true)
   expect(cache.has('https://external.example/x.js')).toBe(false)
 })
+test('a fill on a metered link keeps the scenery and leaves the vehicles for later', async () => {
+  const cache = gameCache()
+  const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+  const scenery = names.filter((name) => name.startsWith('assets/fank-'))
+  const vehicles = names.filter((name) =>
+    ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
+      name.startsWith(`assets/${prefix}`),
+    ),
+  )
+  if (!cache || scenery.length < 1 || vehicles.length < 3) throw new Error('Missing fill assets')
+  for (const name of [...scenery, ...vehicles]) cache.delete(`/${name}`)
+  online = true
+  try {
+    expect(await message({ fill: true, vehicles: false })).toBe(true)
+  } finally {
+    online = false
+  }
+  for (const name of scenery) expect(cache.has(`/${name}`)).toBe(true)
+  for (const name of vehicles) expect(cache.has(`/${name}`)).toBe(false)
+})
 test('fills the scenery, its light textures and every vehicle later', async () => {
   const cache = gameCache()
   const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))

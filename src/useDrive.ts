@@ -20,7 +20,7 @@ import { nextJourney } from './game/journeys'
 import { LifetimeStore, Odometer } from './game/odometer'
 import { cameras, loadSettings, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
-import { slowLink } from './game/slow-link'
+import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
@@ -388,12 +388,19 @@ export function useDrive() {
   useEffect(() => {
     if (!ready) return
     let filling: ReturnType<typeof setTimeout> | undefined
+    let waiting = () => {}
     const prefetch = () => engine.current?.openPrefetch()
+    const fill = (worker: ServiceWorker, vehicles: boolean) => {
+      clearTimeout(filling)
+      filling = setTimeout(() => void ask(worker, { fill: true, vehicles }), offlineFill.delay)
+    }
     const settle = async (worker: ServiceWorker | null) => {
       if (worker && (await keepLoaded(worker))) setOffline(true)
       prefetch()
-      if (worker && !slowLink())
-        filling = setTimeout(() => void ask(worker, { fill: true }), offlineFill.delay)
+      if (!worker) return
+      const metered = meteredLink()
+      if (!slowLink()) fill(worker, !metered)
+      if (metered) waiting = whenUnmetered(() => fill(worker, true))
     }
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       void navigator.serviceWorker
@@ -409,7 +416,10 @@ export function useDrive() {
         })
         .catch(prefetch)
     } else prefetch()
-    return () => clearTimeout(filling)
+    return () => {
+      clearTimeout(filling)
+      waiting()
+    }
   }, [ready])
   useEffect(() => {
     engine.current?.setControlsBlocked(panel || help)
