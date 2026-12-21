@@ -48,43 +48,17 @@ function railGap(world: World, car: CarPhysics, outline: { localX: number; local
   return gap
 }
 
-test.each(['alpine', 'fjord'] as const)(
-  'the GT3 flat out on %s keeps half a metre from every rail and bridge wall',
-  (landscape) => {
-    const settings = gt3({ landscape, traffic: 'off' })
-    const world = new World(settings)
-    const car = new CarPhysics(world)
-    car.reset(200, car.lane)
-    car.chillTyres(settings)
-    car.wall = car.s - 250
-    const pilot = new Pilot(3)
-    const outline = outlineOf(bodyFootprint(settings))
-    let gap = Number.POSITIVE_INFINITY
-    let fast = 0
-    for (let i = 0; i < 600 / step; i++) {
-      car.update(step, pilot.drive(car, step), settings)
-      fast = Math.max(fast, car.speed * 3.6)
-      if (i % 6 === 0) gap = Math.min(gap, railGap(world, car, outline))
-    }
-    expect({ hits: car.hits, fast: fast > 250 }).toEqual({ hits: 0, fast: true })
-    expect(gap).toBeGreaterThanOrEqual(0.5)
-  },
-  120000,
-)
-
-test('a pass finished on storm grip at the start of a railed bend eases back without nearing the rail', async () => {
-  const settings = gt3({
-    landscape: 'fjord',
-    weather: 'storm',
-    daylight: 'night',
-    traffic: 'normal',
-  })
+async function drive(
+  settings: Settings,
+  seed: number,
+  seconds: number,
+  sample: (car: CarPhysics, world: World) => void,
+) {
   const world = new World(settings)
   const traffic = new Traffic(world)
   await traffic.load(readFile)
   traffic.reveal()
   const footprint = bodyFootprint(settings)
-  const outline = outlineOf(footprint)
   const car = new CarPhysics(world)
   const field = obstacleField(world)
   car.trunks = function* (s) {
@@ -97,7 +71,7 @@ test('a pass finished on storm grip at the start of a railed bend eases back wit
   car.reset(200, car.lane)
   car.chillTyres(settings)
   car.wall = car.s - 250
-  const pilot = new Pilot(1)
+  const pilot = new Pilot(seed)
   let clock = 0
   const view = (dt: number) => ({
     dt,
@@ -113,23 +87,64 @@ test('a pass finished on storm grip at the start of a railed bend eases back wit
     },
     eye: new THREE.Vector3(car.x, car.y + 2, -car.s + 6),
     wall: car.wall,
-    dim: 1,
+    dim: settings.daylight === 'night' ? 1 : 0,
     forced: false,
     haze: 0,
-    fog: 0.004,
+    fog: settings.weather === 'storm' ? 0.004 : 0.0018,
     height: 720,
     wet: world.film.wetness > 0.3,
   })
   traffic.update(view(0), true)
-  let gap = Number.POSITIVE_INFINITY
-  for (let i = 0; i < 530 / step; i++) {
+  for (let i = 0; i < seconds / step; i++) {
     car.update(step, pilot.drive(car, step), settings)
     traffic.collide(car, footprint)
     car.wall = Math.max(car.wall, car.s - 250)
     clock += step
     if (i % 2 === 1) traffic.update(view(2 * step), true)
-    if (i % 6 === 0) gap = Math.min(gap, railGap(world, car, outline))
+    if (i % 6 === 0) sample(car, world)
   }
+  return { car, pilot }
+}
+
+test.each([
+  ['alpine', 3],
+  ['fjord', 3],
+  ['alpine', 7],
+] as const)(
+  'the GT3 flat out on %s with pilot %i keeps half a metre from every rail and bridge wall and all wheels on the tarmac',
+  async (landscape, seed) => {
+    const settings = gt3({ landscape, traffic: 'off' })
+    const outline = outlineOf(bodyFootprint(settings))
+    let gap = Number.POSITIVE_INFINITY
+    let fast = 0
+    let wheelsOff = 0
+    const { car } = await drive(settings, seed, 600, (car, world) => {
+      fast = Math.max(fast, car.speed * 3.6)
+      gap = Math.min(gap, railGap(world, car, outline))
+      wheelsOff = Math.max(wheelsOff, car.suspension.wheels.filter((wheel) => !wheel.onRoad).length)
+    })
+    expect({ hits: car.hits, fast: fast > 250, wheelsOff: wheelsOff < 2 }).toEqual({
+      hits: 0,
+      fast: true,
+      wheelsOff: true,
+    })
+    expect(gap).toBeGreaterThanOrEqual(0.5)
+  },
+  240000,
+)
+
+test('a pass finished on storm grip at the start of a railed bend eases back without nearing the rail', async () => {
+  const settings = gt3({
+    landscape: 'fjord',
+    weather: 'storm',
+    daylight: 'night',
+    traffic: 'normal',
+  })
+  const outline = outlineOf(bodyFootprint(settings))
+  let gap = Number.POSITIVE_INFINITY
+  const { car, pilot } = await drive(settings, 1, 530, (car, world) => {
+    gap = Math.min(gap, railGap(world, car, outline))
+  })
   expect({ hits: car.hits, passed: pilot.overtake.passed >= 10 }).toEqual({ hits: 0, passed: true })
   expect(gap).toBeGreaterThanOrEqual(0.5)
 }, 240000)
