@@ -85,7 +85,7 @@ import {
   ultraReach,
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
-import { farThin, farVeil } from './ground'
+import { farMurk, farThin, farVeil } from './ground'
 import { railLook } from './guard-rail'
 import { beamBlocked, beamWanted } from './high-beam'
 import { HoodGauge } from './hood'
@@ -1823,6 +1823,7 @@ export class RoadEngine {
       farVeil[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
     this.terrain.grassMaterial.fieldUniforms.fieldThin.value =
       farThin[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
+    this.terrain.grassMaterial.fieldUniforms.fieldMurk.value = farMurk[this.settings.weather]
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     crossingSnow.value = snow
     rockSnow.value = snow

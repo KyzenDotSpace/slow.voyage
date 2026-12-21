@@ -4,6 +4,7 @@ import { scatteredFog } from './atmosphere'
 import {
   edgeSkirt,
   farFog,
+  farMurk,
   farRange,
   farRelief,
   farReliefBump,
@@ -13,6 +14,7 @@ import {
   groundRows,
   sheerLook,
   sheerSlope,
+  snowHaze,
   snowHold,
 } from './ground'
 import { groundLayout, groundOffsets } from './ground-grid'
@@ -415,4 +417,16 @@ test('rain veils the far range further back than plain overcast while keeping th
   expect(farThin.storm).toBeLessThanOrEqual(farThin.rain)
   expect(farVeil.rain).toBe(farVeil.overcast)
   expect(farThin.clear).toBe(0)
+})
+
+test('snow on a peak deep in rain or fog fades with the rock instead of floating as pale patches, and clear, golden and overcast keep it', () => {
+  for (const weather of ['clear', 'overcast'] as const) expect(farMurk[weather]).toBe(0)
+  for (const weather of ['rain', 'storm', 'fog'] as const) expect(farMurk[weather]).toBe(1)
+  expect(snowHaze.haze[0]).toBeLessThan(snowHaze.haze[1])
+  expect(snowHaze.haze[1]).toBeLessThan(1)
+  expect(snowHaze.white[0]).toBeLessThan(snowHaze.white[1])
+  expect(snowHaze.tone).toBeLessThan(1)
+  expect(snowHaze.below).toBeGreaterThan(0)
+  expect(snowHaze.reach[0]).toBeGreaterThanOrEqual(farRange.from)
+  expect(snowHaze.reach[1]).toBeGreaterThan(snowHaze.reach[0])
 })
