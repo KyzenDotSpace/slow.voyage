@@ -6,6 +6,7 @@ import { roadCoordinates, roadPoint } from './road'
 import { clearBushes } from './road-clearance'
 import { roadSigns } from './road-signs'
 import { chevronSpots } from './roadside'
+import { shrubFormAt } from './shrub-forms'
 import { utilityPoles } from './utility'
 import { besideSheer } from './woodland'
 import { random, type World } from './world'
@@ -177,12 +178,13 @@ export function vergeThicket(
         const spread = rng()
         const variant = rng() < 0.5 ? 2 : 3
         const yaw = rng() * Math.PI
-        const shade = 0.82 + rng() * 0.3
+        const form = shrubFormAt(along, yaw)
+        const shade = (0.82 + rng() * 0.3) * form.shade
         if (thin < back * fade) continue
         const base =
           size < 0.25 ? 0.9 + grow * 0.6 : size < 0.75 ? 1.5 + grow * 1.1 : 2.6 + grow * 1.4
-        const height = base * (0.7 + 0.5 * (1 - Math.abs(along))) * (1 - back * 0.3)
-        const width = height * (1.05 + spread * 0.45)
+        const height = base * (0.7 + 0.5 * (1 - Math.abs(along))) * (1 - back * 0.3) * form.tall
+        const width = height * (form.spread[0] + spread * (form.spread[1] - form.spread[0]))
         const distance = near + width * 0.45 + back * deep
         place(centre + along * half, side, distance, {
           variant,

@@ -9,6 +9,7 @@ import {
   grassLook,
   grassVertexBody,
   slopeHeight,
+  vergeBand,
   vergeHeight,
 } from './grass'
 
@@ -80,4 +81,17 @@ test('meadow flowers bloom in summer and are gone under winter frost', () => {
 
 test('weeds only grow where the grass is left unmown', () => {
   expect(grassVertexBody(40, 60)).toMatch(/float grassWeeds = .*\* grassMown;/)
+})
+
+test('a band of taller, uneven grass runs a few metres out from the verge and settles beyond it', () => {
+  const { from, peak, hold, to, rise } = grassLook.band
+  for (let along = 0; along < 400; along += 7) {
+    expect(vergeBand(from - 0.5, along)).toBe(1)
+    expect(vergeBand(to + 0.5, along)).toBe(1)
+    const tallest = vergeBand((peak + hold) / 2, along)
+    expect(tallest).toBeGreaterThan(1)
+    expect(tallest).toBeLessThanOrEqual(1 + rise + 1e-9)
+  }
+  const peaks = Array.from({ length: 80 }, (_, index) => vergeBand(4, index * 5))
+  expect(Math.max(...peaks) - Math.min(...peaks)).toBeGreaterThan(rise * 0.5)
 })

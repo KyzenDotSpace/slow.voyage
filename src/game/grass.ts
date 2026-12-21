@@ -12,6 +12,7 @@ export const grassLook = {
   straw: 0.82,
   dry: { floor: 0.07, field: 0.85, sparse: 0.24 },
   verge: { reach: 1.8, low: 0.8 },
+  band: { from: 1.8, peak: 3, hold: 5.5, to: 8, rise: 0.45, floor: 0.25 },
   slope: { steep: 0.65, level: 0.92, low: 0.6 },
   dead: { summer: '#8f7d52', autumn: '#96804f', winter: '#a39370' },
 }
@@ -51,6 +52,15 @@ export function grassDead(season: Season) {
 export function vergeHeight(beyond: number) {
   const reach = Math.min(1, Math.max(0, beyond / grassLook.verge.reach))
   return grassLook.verge.low + (1 - grassLook.verge.low) * reach * reach * (3 - 2 * reach)
+}
+
+export function vergeBand(beyond: number, along: number) {
+  const { from, peak, hold, to, rise, floor } = grassLook.band
+  const up = Math.min(1, Math.max(0, (beyond - from) / (peak - from)))
+  const down = Math.min(1, Math.max(0, (to - beyond) / (to - hold)))
+  const shape = Math.min(up * up * (3 - 2 * up), down * down * (3 - 2 * down))
+  const swell = 0.5 + 0.5 * Math.sin(along * 0.29 + Math.sin(along * 0.071) * 3.1)
+  return 1 + rise * shape * (floor + (1 - floor) * swell)
 }
 
 export function slopeHeight(level: number) {
