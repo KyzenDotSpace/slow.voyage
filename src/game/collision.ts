@@ -63,6 +63,12 @@ export function railFaces(roadway: Roadway) {
 }
 export const railTerminal = 1.4
 
+export function barrierFace(world: World, s: number, side: number) {
+  const site = crossingAt(world, s, 8)
+  if (site && crossingSpan(site, s)) return crossingWall(world, site).offset - 0.02
+  return railAt(world, s, side) ? railFaces(world.roadway).inner : null
+}
+
 export function railAt(world: World, s: number, side: number) {
   return (
     guardrailAt(world, s, side) ||

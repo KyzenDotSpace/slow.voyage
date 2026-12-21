@@ -58,6 +58,7 @@ export const overtaking = {
   runUp: 8,
   swingOut: { time: 1.5, gap: 2, side: 0.3, crawl: 4 },
   settleBack: 30,
+  settleGrip: 0.5,
   blind: 4,
   share: { back: 0.5 },
   oncoming: 1.1,
@@ -331,6 +332,7 @@ export class Overtaker {
   private bumps = -1
   private short = false
   private brake: number = overtaking.slot.brake
+  private grip = gravity
 
   reset() {
     this.phase = 'cruise'
@@ -419,6 +421,7 @@ export class Overtaker {
     const footprint = bodyFootprint(settings)
     const grip = car.drivingGrip(true) * gravity
     const top = reachableSpeed(settings)
+    this.grip = grip
     this.evaluate -= dt
     this.rest -= dt
     const fresh =
@@ -801,7 +804,14 @@ export class Overtaker {
       from: own,
       to: this.lane,
       start: s,
-      end: s + Math.max(25, v * time, (v * v) / overtaking.settleBack),
+      end:
+        s +
+        Math.max(
+          25,
+          v * time,
+          (v * v) / overtaking.settleBack,
+          v * Math.sqrt((6 * Math.abs(this.lane - own)) / (this.grip * overtaking.settleGrip)),
+        ),
     }
     this.replan = true
   }

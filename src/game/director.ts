@@ -103,7 +103,7 @@ export const directing = {
     floor: 0.25,
     most: 0.25,
     plan: 0.2,
-    every: 0.05,
+    every: 0.025,
     lens: 1,
     path: 2,
     cell: 0.5,
@@ -1197,9 +1197,7 @@ export class Director {
         candidate &&
         cameraClear(world, set, candidate.x, candidate.y, candidate.s) &&
         (floor <= 0 || carShare(candidate, aspect, car, body) >= floor) &&
-        (aspect >= 1 ||
-          (shot.kind !== 'heli' && shot.kind !== 'roadside') ||
-          carSpan(candidate, aspect, car, body) >= directing.framing.least) &&
+        (aspect >= 1 || carSpan(candidate, aspect, car, body) >= directing.framing.least) &&
         (!checking ||
           frameCover(candidate, aspect, world, set, coverLimit(candidate, car, body, shot.kind)) <=
             directing.cover.most)
