@@ -181,6 +181,72 @@ float roadRipple(vec2 p, float time) {
 }
 `
 
+export function headlightReach(
+  prefix: string,
+  world: string,
+  width: number,
+  sharpness: number,
+  open: number,
+) {
+  const p = prefix
+  return `  vec3 ${p}Beam = ${world} - ${p}Lamp;
+  float ${p}Reach = length(${p}Beam);
+  vec3 ${p}Ray = ${p}Beam / max(${p}Reach, 1e-3);
+  float ${p}Ahead = dot(${p}Ray, ${p}Aim);
+  float ${p}Upward = dot(${p}Ray, ${p}Rise);
+  float ${p}AcrossBeam = sqrt(max(0.0, 1.0 - ${p}Ahead * ${p}Ahead - ${p}Upward * ${p}Upward));
+  float ${p}Cone = smoothstep(0.0, 0.25, ${p}Ahead) * exp(-${p}AcrossBeam * ${p}AcrossBeam / ${(width ** 2).toFixed(4)})
+    * mix(1.0, ${open.toFixed(3)}, smoothstep(${(headBeam.cutoff - headBeam.edge * 2).toFixed(4)}, ${(headBeam.cutoff + headBeam.kickTop).toFixed(4)}, ${p}Upward))
+    * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, ${p}Reach));
+  float ${p}Toward = (${p}Upward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
+  ${p}Cone *= ${fixed(headBeam.floor, 4)} * min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-${p}Upward, 1e-3), 2.0)) + ${fixed(1 - headBeam.floor, 4)} / (1.0 + ${p}Toward * ${p}Toward);
+  float ${p}Return = pow(max(dot(normalize(cameraPosition - ${world}), -${p}Ray), 0.0), ${sharpness.toFixed(1)});
+  float ${p}Lit = ${p}Cone * ${p}Return / pow(max(${p}Reach, 2.0), ${headBeam.decay.toFixed(2)});`
+}
+
+export const boardRetro = { gain: 2.4, width: 0.62, sharpness: 10, open: 0.35 } as const
+
+export function retroreflective(
+  material: THREE.MeshStandardMaterial,
+  lamp: ReturnType<typeof roadMarkingMaterial>['lamp'],
+  key: string,
+) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      boardLamp: lamp.origin,
+      boardAim: lamp.aim,
+      boardRise: lamp.rise,
+      boardLevel: lamp.level,
+    })
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 boardWorld;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nboardWorld = (modelMatrix * vec4(position, 1.0)).xyz;',
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 boardWorld;
+uniform vec3 boardLamp;
+uniform vec3 boardAim;
+uniform vec3 boardRise;
+uniform float boardLevel;`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+if (boardLevel > 0.0) {
+${headlightReach('board', 'boardWorld', boardRetro.width, boardRetro.sharpness, boardRetro.open)}
+  totalEmissiveRadiance += diffuseColor.rgb * boardLevel * boardLit * ${(boardRetro.gain / Math.PI).toFixed(4)};
+}`,
+      )
+  }
+  material.customProgramCacheKey = () => `retroreflective-${key}`
+  return material
+}
+
 export function roadMarkingMaterial(noise: THREE.IUniform, snow: THREE.IUniform = { value: 0 }) {
   const wear = { value: markingWear.worn }
   const lamp = {
@@ -250,19 +316,8 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.9, 0.82), markStretch * 0.5 * mi
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
 if (markLevel > 0.0) {
-  vec3 markBeam = markWorld - markLamp;
-  float markReach = length(markBeam);
-  vec3 markRay = markBeam / max(markReach, 1e-3);
-  float markAhead = dot(markRay, markAim);
-  float markUpward = dot(markRay, markRise);
-  float markAcrossBeam = sqrt(max(0.0, 1.0 - markAhead * markAhead - markUpward * markUpward));
-  float markCone = smoothstep(0.0, 0.25, markAhead) * exp(-markAcrossBeam * markAcrossBeam / ${(markingLook.beamWidth ** 2).toFixed(4)})
-    * (1.0 - smoothstep(${(headBeam.cutoff - headBeam.edge * 2).toFixed(4)}, ${(headBeam.cutoff + headBeam.kickTop).toFixed(4)}, markUpward))
-    * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, markReach));
-  float markToward = (markUpward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
-  markCone *= ${fixed(headBeam.floor, 4)} * min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-markUpward, 1e-3), 2.0)) + ${fixed(1 - headBeam.floor, 4)} / (1.0 + markToward * markToward);
-  float markReturn = pow(max(dot(normalize(cameraPosition - markWorld), -markRay), 0.0), ${markingLook.returnSharpness.toFixed(1)});
-  totalEmissiveRadiance += diffuseColor.rgb * markLevel * markCone * markReturn * ${(markingLook.retro / Math.PI).toFixed(4)} / pow(max(markReach, 2.0), ${headBeam.decay.toFixed(2)});
+${headlightReach('mark', 'markWorld', markingLook.beamWidth, markingLook.returnSharpness, 0)}
+  totalEmissiveRadiance += diffuseColor.rgb * markLevel * markLit * ${(markingLook.retro / Math.PI).toFixed(4)};
 }`,
     )
   }
