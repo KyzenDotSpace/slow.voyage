@@ -159,7 +159,7 @@ describe('wheels and tyres', () => {
     expect(tyre.leak).toBeGreaterThan(0)
     expect(damage.tyres.rearLeft.leak).toBe(0)
     const told = damage.drain().map((notice) => notice.title)
-    expect(told).toContain('Front right losing pressure')
+    expect(told).toContain('Front right tyre losing pressure')
     expect(told).toContain('Front right wheel bent')
     drive(damage, 2, 15)
     expect(tyre.pressure).toBeLessThan(1)
@@ -196,7 +196,9 @@ describe('wheels and tyres', () => {
     drive(damage, 3, 15)
     expect(onRim(tyre)).toBe(true)
     expect(damage.fault().grip.rearRight).toBeLessThan(0.3)
-    expect(damage.drain().map((notice) => notice.title)).toContain('Rear right running on the rim')
+    expect(damage.drain().map((notice) => notice.title)).toContain(
+      'Rear right tyre down to the rim',
+    )
   })
 
   test('two flat tyres are summarised in one toast', () => {
@@ -236,6 +238,23 @@ describe('wheels and tyres', () => {
     expect(damage.tyres.frontRight.pressure).toBe(1)
     expect(damage.tyres.frontRight.bend).toBe(0)
     expect(damage.tyres.frontLeft.bend).toBeGreaterThan(0)
+    const notices = damage.drain().filter((notice) => notice.card === 'wheels')
+    expect(notices.length).toBeGreaterThan(0)
+    for (const notice of notices) {
+      expect(notice.plan).toBe('bike')
+      expect(notice.title).toMatch(/^(Front|Rear) (tyre|wheel) /)
+    }
+  })
+
+  test('a motorcycle reports one headlamp and never a windscreen', () => {
+    const damage = new CarDamage()
+    damage.configure({ ...chassis, wheels: 2, footprint: { front: 1, rear: 1.1, halfWidth: 0.38 } })
+    damage.strike({ x: 0, s: 1, normalX: 0, normalS: 1, speed: 30, material: 'rock' })
+    const titles = damage.drain().map((notice) => notice.title)
+    expect(damage.screen.amount).toBe(0)
+    expect(titles.some((title) => title.includes('Windscreen'))).toBe(false)
+    expect(titles.some((title) => /Left|Right/.test(title))).toBe(false)
+    expect(titles.filter((title) => title.startsWith('Headlamp'))).toHaveLength(1)
   })
 })
 

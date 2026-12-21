@@ -5,7 +5,7 @@ const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 test('a card with the same id replaces the one shown and moves to the top', () => {
   const deck = new CardDeck()
-  deck.push({ id: 'tyre-fr', title: 'Front right losing pressure', hint: 'Press R to repair' })
+  deck.push({ id: 'tyre-fr', title: 'Front right tyre losing pressure', hint: 'Press R to repair' })
   deck.push({ id: 'engine', title: 'Engine damage', icon: 'engine', tone: 'danger' })
   deck.push({ id: 'tyre-fr', title: 'Front right tyre burst', tone: 'danger', wheels: ['fr'] })
   expect(deck.cards.map((card) => card.id)).toEqual(['tyre-fr', 'engine'])
