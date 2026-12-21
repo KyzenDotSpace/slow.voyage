@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { railTerminal } from './collision'
 import { meadowNoise } from './ground'
 import { originSteps } from './origin'
 import {
@@ -34,7 +35,7 @@ export const railLook = {
   recessShade: 0.3,
   postShade: 0.78,
   post: { width: 0.07, height: 0.82, depth: 0.11 },
-  terminal: { reach: 2.6, sink: 0.47, flare: 0.25 },
+  terminal: railTerminal,
 }
 
 interface RailWorld {
