@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { cuttingLayout, planCuttings } from './cuttings'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
+import { stonesFor } from './terrain'
 import { defaults, random, World } from './world'
 
 test.each(landscapeIds)('%s builds its cuttings only from rocks it defines', (landscape) => {
@@ -85,3 +86,41 @@ test.each(['alpine', 'fjord'] as const)(
     expect(plants('winter')).toEqual([])
   },
 )
+
+test('a cutting foot gathers loose scree that the car hits, and its joints sprout plants', () => {
+  const { world, rocks } = stretch('alpine', 0, 9600)
+  const scene = landscapeProfiles.alpine
+  const lane = world.roadway.halfWidth + 0.8 + cuttingLayout.setback
+  const scree = rocks.filter(
+    (rock) =>
+      scene.rocks.small.includes(rock.kind) &&
+      rock.size <= cuttingLayout.scree.size[1] &&
+      Math.abs(roadCoordinates(world, rock.x, rock.s).distance) <
+        lane + cuttingLayout.scree.reach + 0.5,
+  )
+  expect(scree.length).toBeGreaterThan(60)
+  for (const stone of scree) {
+    expect(stone.radius).toBeGreaterThan(0)
+    expect(stone.rise).toBeGreaterThan(0)
+  }
+  const joints = rocks.filter(
+    (rock) =>
+      !scene.kinds[rock.kind]?.rock &&
+      Math.abs(roadCoordinates(world, rock.x, rock.s).distance) <
+        lane + cuttingLayout.near.at * cuttingLayout.joint.inset + 0.5,
+  )
+  expect(joints.length).toBeGreaterThan(10)
+  const detail = rocks.filter((rock) => rock.detail)
+  expect(detail.length).toBeGreaterThan(scree.length * 0.8)
+  for (const rock of detail)
+    expect(rock.size).toBeLessThanOrEqual(cuttingLayout.scree.size[1] + 0.5)
+  for (const gap of [0, 1]) {
+    expect(stonesFor(rocks, gap, false).loose).toHaveLength(detail.length)
+    expect(stonesFor(rocks, gap, false).fixed).toHaveLength(rocks.length - detail.length)
+  }
+  for (const gap of [-1, -2, 2, 4]) {
+    expect(stonesFor(rocks, gap, false).loose).toEqual([])
+    expect(stonesFor(rocks, gap, false).fixed).toHaveLength(rocks.length - detail.length)
+  }
+  expect(stonesFor(rocks, 9, false).fixed).toEqual([])
+})

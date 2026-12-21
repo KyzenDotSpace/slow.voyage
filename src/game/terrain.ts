@@ -115,6 +115,17 @@ export function stoneShowing(gap: number, low: boolean): 'near' | 'ahead' | 'beh
   return gap > 0 ? 'ahead' : 'behind'
 }
 
+export function looseShowing(gap: number, low: boolean) {
+  return stoneShowing(gap, low) === 'near' && gap >= 0
+}
+
+export function stonesFor(list: Boulder[], gap: number, low: boolean) {
+  return {
+    fixed: stoneShowing(gap, low) === null ? [] : list.filter((stone) => !stone.detail),
+    loose: looseShowing(gap, low) ? list.filter((stone) => stone.detail) : [],
+  }
+}
+
 export function shadeShowing(gap: number) {
   return gap <= poolReach.ahead
 }
@@ -1430,18 +1441,30 @@ export class Terrain {
       | {
           list: Boulder[]
           ground: (x: number, s: number) => number
-          band?: ReturnType<typeof stoneShowing>
+          shown?: string
         }
       | undefined
     const gap = id - this.current
-    const band = stoneShowing(gap, this.quality === 'low')
-    const settled = stones?.band === band && group.userData.loaded === this.boulders?.revision
+    const low = this.quality === 'low'
+    const band = stoneShowing(gap, low)
+    const shown = `${band}/${looseShowing(gap, low)}`
+    const settled = stones?.shown === shown && group.userData.loaded === this.boulders?.revision
     if (!stones || !this.boulders || settled) return
     group.userData.release?.()
-    stones.band = band
+    stones.shown = shown
     group.userData.loaded = this.boulders.revision
-    group.userData.release =
-      band === null ? undefined : this.boulders.add(stones.list, stones.ground, band)
+    if (band === null) {
+      group.userData.release = undefined
+      return
+    }
+    const { fixed, loose } = stonesFor(stones.list, gap, low)
+    const releases = [
+      this.boulders.add(fixed, stones.ground, band),
+      this.boulders.add(loose, stones.ground, 'loose'),
+    ]
+    group.userData.release = () => {
+      for (const release of releases) release()
+    }
   }
   disposeGroup(group: THREE.Group) {
     group.userData.release?.()

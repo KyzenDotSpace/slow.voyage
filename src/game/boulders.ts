@@ -23,6 +23,7 @@ export const boulderLayout = {
   plantFarthest: 40,
   plantBias: 2.6,
   lowUnderstorey: 1 / 3,
+  looseReach: [70, 90],
 } as const
 
 export const plantLook = {
@@ -41,20 +42,175 @@ export const rockSnow = { value: 0 }
 
 export const rockCap = { tone: [0.82, 0.85, 0.88], flat: [0.3, 0.75], slope: 0.35 } as const
 
-export function snowOnRock(material: THREE.MeshStandardMaterial) {
+export const rockFace = {
+  bed: 0.42,
+  partingShade: 0.38,
+  lip: 0.2,
+  lipLight: 0.22,
+  crack: 1.1,
+  crackWidth: 0.05,
+  crackShade: 0.55,
+  moss: [0.15, 0.17, 0.08],
+  mossUp: [0.55, 0.9],
+  lowScale: 0.8,
+  mossGrain: 7,
+  mossDepth: 0.7,
+  detail: [40, 60],
+  cool: [0.86, 0.9, 0.97],
+  warm: [1.12, 1.04, 0.92],
+} as const
+
+export const rockFacets = { planes: 6, depth: [0.6, 0.8], cap: [0.84, 0.94], tilt: 0.35 } as const
+
+export const rockLattice = { size: 32, seed: 0x5eed } as const
+
+function latticeTexture() {
+  const { size, seed } = rockLattice
+  const values = new Uint8Array(size * size * size)
+  let state: number = seed
+  for (let index = 0; index < values.length; index++) {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
+    values[index] = (state >>> 24) & 255
+  }
+  const texture = new THREE.Data3DTexture(values, size, size, size)
+  texture.format = THREE.RedFormat
+  texture.type = THREE.UnsignedByteType
+  texture.minFilter = texture.magFilter = THREE.LinearFilter
+  texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping
+  texture.unpackAlignment = 1
+  texture.needsUpdate = true
+  return texture
+}
+
+export const rockNoiseMap = { value: latticeTexture() }
+
+const rockNoise = `
+uniform highp sampler3D rockNoiseMap;
+float rockValue(vec3 p) {
+  vec3 cell = floor(p);
+  vec3 f = fract(p);
+  return texture(rockNoiseMap, (cell + f * f * (3.0 - 2.0 * f) + 0.5) / ${rockLattice.size.toFixed(1)}).r;
+}`
+
+const triple = (values: readonly number[]) => values.map((value) => value.toFixed(3)).join(', ')
+
+export function snowOnRock(material: THREE.MeshStandardMaterial, loose = false) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rockSnow = rockSnow
+    shader.uniforms.rockNoiseMap = rockNoiseMap
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 rockLocal;\nvarying float rockLevel;\nvarying float rockSeed;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vec4 rockPlace = vec4(transformed, 1.0);
+vec3 rockCentre = vec3(0.0);
+#ifdef USE_INSTANCING
+rockPlace = instanceMatrix * rockPlace;
+rockCentre = instanceMatrix[3].xyz;
+#endif
+rockLocal = rockPlace.xyz - rockCentre;
+rockLevel = rockPlace.y;
+rockSeed = rockCentre.x * 0.37 + rockCentre.y * 0.11;${
+          loose
+            ? `
+transformed *= 1.0 - smoothstep(${boulderLayout.looseReach[0].toFixed(1)}, ${boulderLayout.looseReach[1].toFixed(1)}, length((modelViewMatrix * vec4(rockCentre, 1.0)).xyz));`
+            : ''
+        }`,
+      )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float rockSnow;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float rockSnow;
+varying vec3 rockLocal;
+varying float rockLevel;
+varying float rockSeed;
+${rockNoise}`,
+      )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 float rockUp = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+float rockNear = 1.0 - smoothstep(${rockFace.detail[0].toFixed(1)}, ${rockFace.detail[1].toFixed(1)}, length(vViewPosition));
+float rockLow = rockValue(rockLocal * ${rockFace.lowScale.toFixed(2)} + vec3(rockSeed, 3.0, 5.0));
+float rockCourse = (rockLevel + (rockLow - 0.5) * 0.5) / ${rockFace.bed.toFixed(2)};
+float rockInside = fract(rockCourse);
+float rockBand = fract(sin(floor(rockCourse) * 12.9898 + rockSeed) * 43758.5453);
+float rockFade = 1.0 - smoothstep(0.3, 0.8, fwidth(rockCourse));
+float rockParting = (1.0 - smoothstep(0.0, 0.14, rockInside)) * rockFade;
+float rockLip = smoothstep(1.0 - ${rockFace.lip.toFixed(2)}, 1.0, rockInside) * rockFade;
+float rockCrack = 0.0;
+float rockGrain = 0.5;
+if (rockNear > 0.0) {
+  vec3 rockJointA = normalize(vec3(cos(rockSeed * 1.7), 0.15, sin(rockSeed * 1.7)));
+  vec3 rockJointB = normalize(vec3(-rockJointA.z, -0.2, rockJointA.x));
+  float rockWarp = rockValue(rockLocal * 2.3 + vec3(rockSeed)) - 0.5;
+  float rockVeinA = dot(rockLocal, rockJointA) * ${rockFace.crack.toFixed(2)} + rockWarp * 0.25;
+  float rockVeinB = dot(rockLocal, rockJointB) * ${(rockFace.crack * 0.8).toFixed(2)} + rockWarp * 0.25 + 0.37;
+  float rockLineA = (1.0 - smoothstep(0.0, ${rockFace.crackWidth.toFixed(3)}, abs(fract(rockVeinA) - 0.5))) * (1.0 - smoothstep(0.1, 0.4, fwidth(rockVeinA)));
+  float rockLineB = (1.0 - smoothstep(0.0, ${rockFace.crackWidth.toFixed(3)}, abs(fract(rockVeinB) - 0.5))) * (1.0 - smoothstep(0.1, 0.4, fwidth(rockVeinB)));
+  rockCrack = max(rockLineA, rockLineB * 0.8) * smoothstep(0.35, 0.6, rockLow) * rockNear;
+  rockGrain = mix(0.5, rockValue(rockLocal * ${rockFace.mossGrain.toFixed(2)} + vec3(rockSeed, 2.0, 9.0)), rockNear);
+}
+vec3 rockTint = mix(vec3(${triple(rockFace.cool)}), vec3(${triple(rockFace.warm)}), rockBand);
+diffuseColor.rgb *= mix(vec3(1.0), rockTint, rockFade) * (1.0 - ${rockFace.partingShade.toFixed(2)} * rockParting) * (1.0 - ${rockFace.crackShade.toFixed(2)} * rockCrack) * (1.0 + ${rockFace.lipLight.toFixed(2)} * rockLip);
+float rockMoss = smoothstep(0.62, 0.8, rockLow * 0.5 + rockGrain * 0.25 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.4 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)})) * ${rockFace.mossDepth.toFixed(2)};
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${triple(rockFace.moss)}) * (0.7 + rockGrain * 0.6), rockMoss);
 float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].toFixed(2)}, rockUp) * min(1.0, rockSnow / ${rockCap.slope.toFixed(2)});
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
       )
   }
-  material.customProgramCacheKey = () => 'rock-snow'
+  material.customProgramCacheKey = () => (loose ? 'rock-surface-loose' : 'rock-surface')
+}
+
+export function fractured(geometry: THREE.BufferGeometry, seed: string, keep = 0) {
+  geometry.computeBoundingBox()
+  const box = geometry.boundingBox
+  if (!box) return geometry
+  const centre = box.getCenter(new THREE.Vector3())
+  const position = geometry.getAttribute('position')
+  let state = 0
+  for (const letter of seed) state = (Math.imul(state, 31) + letter.charCodeAt(0)) | 0
+  const next = () => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
+    return ((state >>> 0) % 100000) / 100000
+  }
+  const planes: { normal: THREE.Vector3; depth: number }[] = []
+  const point = new THREE.Vector3()
+  for (let index = 0; index < rockFacets.planes; index++) {
+    const turn = next() * Math.PI * 2
+    const rise = index === 0 ? 0.9 + (next() * 2 - 1) * rockFacets.tilt : 0
+    const normal = new THREE.Vector3(Math.cos(turn), rise, Math.sin(turn)).normalize()
+    let reach = 0
+    for (let vertex = 0; vertex < position.count; vertex++)
+      reach = Math.max(reach, point.fromBufferAttribute(position, vertex).sub(centre).dot(normal))
+    const [shallow, deep] = index === 0 ? rockFacets.cap : rockFacets.depth
+    const solid = keep * Math.hypot(normal.x, normal.z)
+    planes.push({ normal, depth: Math.max(solid, reach * (shallow + next() * (deep - shallow))) })
+  }
+  const cut = new Uint8Array(position.count).fill(255)
+  for (let vertex = 0; vertex < position.count; vertex++) {
+    point.fromBufferAttribute(position, vertex).sub(centre)
+    for (const [index, plane] of planes.entries()) {
+      const over = point.dot(plane.normal) - plane.depth
+      if (over <= 0) continue
+      point.addScaledVector(plane.normal, -over)
+      cut[vertex] = index
+    }
+    position.setXYZ(vertex, point.x + centre.x, point.y + centre.y, point.z + centre.z)
+  }
+  geometry.computeVertexNormals()
+  const normals = geometry.getAttribute('normal')
+  for (let vertex = 0; vertex < position.count; vertex++) {
+    const plane = planes[cut[vertex] ?? 255]
+    if (plane) normals.setXYZ(vertex, plane.normal.x, plane.normal.y, plane.normal.z)
+  }
+  geometry.computeBoundingBox()
+  return geometry
 }
 
 export function shadePlant(material: THREE.MeshStandardMaterial, base: number, rise: number) {
@@ -124,6 +280,7 @@ export interface Boulder {
   radius: number
   rise: number
   ground?: number
+  detail?: boolean
 }
 
 export function plantSolids(landscape: Landscape, plant: Boulder) {
@@ -516,7 +673,7 @@ interface PlantModel {
   base: number
 }
 
-export type StoneBand = 'near' | 'ahead' | 'behind'
+export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
 
 interface Pool {
   model: PlantModel
@@ -529,6 +686,7 @@ interface Pool {
 export class Boulders {
   group = new StaticGroup()
   private pools = new Map<PlantModel, Map<StoneBand, Pool>>()
+  private looseLooks = new Map<THREE.Material, THREE.Material>()
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
   private kinds: Record<string, RoadsideKind> = {}
@@ -637,7 +795,13 @@ export class Boulders {
     }
     for (const part of parts) {
       part.geometry.translate(-(box.min.x + box.max.x) / 2, 0, -(box.min.z + box.max.z) / 2)
-      part.geometry.computeVertexNormals()
+      if (rock)
+        fractured(
+          part.geometry,
+          kind.url,
+          kind.solid * Math.max(box.max.x - box.min.x, box.max.z - box.min.z),
+        )
+      else part.geometry.computeVertexNormals()
     }
     if (!rock)
       for (const part of parts)
@@ -815,7 +979,9 @@ export class Boulders {
   private grow(pool: Pool) {
     const capacity = Math.max(32, pool.capacity * 2)
     const meshes = pool.model.parts.map((part, index) => {
-      const mesh = new THREE.InstancedMesh(part.geometry, part.material, capacity)
+      const material =
+        pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
+      const mesh = new THREE.InstancedMesh(part.geometry, material, capacity)
       const before = pool.meshes[index]
       if (before) {
         mesh.instanceMatrix.array.set(before.instanceMatrix.array)
@@ -832,8 +998,20 @@ export class Boulders {
     pool.meshes = meshes
     pool.capacity = capacity
   }
+  private looseLook(material: THREE.Material) {
+    let look = this.looseLooks.get(material)
+    if (!look && material instanceof THREE.MeshStandardMaterial) {
+      const clone = material.clone()
+      snowOnRock(clone, true)
+      look = clone
+      this.looseLooks.set(material, look)
+    }
+    return look ?? material
+  }
   dispose() {
     this.disposed = true
+    for (const look of this.looseLooks.values()) look.dispose()
+    this.looseLooks.clear()
     for (const pair of this.pools.values())
       for (const pool of pair.values()) for (const mesh of pool.meshes) mesh.dispose()
     this.pools.clear()
