@@ -22,6 +22,15 @@ export const waterBody = {
   gustBlur: 1.8,
 } as const
 
+export const waterCover = {
+  sheen: 0.48,
+  sky: 0.66,
+  roughen: 1.5,
+  body: 0.82,
+  haze: 0.5,
+  mirror: 0.7,
+} as const
+
 const vector = (values: readonly number[]) =>
   `vec3(${values.map((value) => value.toFixed(2)).join(', ')})`
 
@@ -150,6 +159,7 @@ export class Water {
             bedColor: { value: new THREE.Color('#5a5546') },
             shoreReady: { value: 0 },
             mirrorShare: { value: 1 },
+            waterVeil: { value: 0 },
           },
         ]),
         shoreDepthMap: { value: this.shore?.texture ?? null },
@@ -183,6 +193,7 @@ uniform sampler2D shoreDepthMap;
 uniform vec2 shoreCenter;
 uniform float shoreReady;
 uniform float mirrorShare;
+uniform float waterVeil;
 uniform samplerCube waterReflection;
 uniform float waterReflectionStrength;
 varying vec3 waterPosition;
@@ -246,6 +257,7 @@ void main() {
     tilt = (tilt+crossSea.yz*0.16) * gust * mix(0.35, 1.0, smoothstep(0.0, ${waterBody.calmDepth.toFixed(1)}, depth));
     tilt *= 1.0 - 0.78 * smoothstep(0.6, 8.0, footprint);
   }
+  tilt *= mix(1.0, ${waterCover.roughen.toFixed(2)}, waterVeil);
   vec3 normal = normalize(vec3(tilt.x * ${waterBody.tilt.toFixed(3)}, 1.0, tilt.y * ${waterBody.tilt.toFixed(3)}));
   vec3 viewDirection = normalize(cameraPosition - waterPosition);
   float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
@@ -260,7 +272,8 @@ void main() {
   }
   float shoreShade = (1.0-smoothstep(0.0,5.0,depth))*liquid;
   skyline *= 1.0 - 0.27 * shoreShade - 0.14 * liquid * smoothstep(-0.35,0.45,swell.x);
-  float fresnel = min(${waterOptics.sheen.toFixed(2)}, 0.02 + 0.98 * pow(1.0 - facing, 5.0));
+  skyline *= mix(1.0, ${waterCover.sky.toFixed(2)}, waterVeil * liquid);
+  float fresnel = min(mix(${waterOptics.sheen.toFixed(2)}, ${waterCover.sheen.toFixed(2)}, waterVeil * liquid), 0.02 + 0.98 * pow(1.0 - facing, 5.0));
   vec3 body = deepColor * ${vector(waterBody.tint)} * (${waterBody.deep.toFixed(2)} + ${waterBody.deepFacing.toFixed(2)} * facing);
   vec3 clear = exp(-depth * vec3(${waterBody.absorption.map((value) => value.toFixed(2)).join(', ')})) * ${waterBody.clarity.toFixed(2)} * (1.0 - smoothstep(${(shoreMap.deepest / 2).toFixed(1)}, ${shoreMap.deepest.toFixed(1)}, depth)) * mix(1.0, 0.25, frozen);
   body = mix(body, bedColor, clear);
@@ -278,16 +291,24 @@ void main() {
     body *= mix(vec3(1.0),${vector(waterBody.shallowTint)},shallows);
     body *= 0.88 + 0.12*gust;
   }
+  body *= mix(1.0, ${waterCover.body.toFixed(2)}, waterVeil * liquid);
   float film = smoothstep(0.0, ${waterBody.edge.toFixed(2)}, depth);
   fresnel *= mix(1.0, film, liquid);
   vec3 color = mix(body, skyline, fresnel * mix(1.0, 0.86, frozen));
   float glint = clamp(dot(bounce, sunDirection), 0.0, 1.0);
   color += sunColor * (pow(glint, 400.0) * 3.0 + pow(glint, 40.0) * 0.12) * glitter * liquid * film;
-  float mirror = liquid * clamp(0.15 + fresnel * 0.85, 0.0, 0.92) * film * mirrorShare;
+  float mirror = liquid * clamp(0.15 + fresnel * 0.85, 0.0, 0.92) * film * mirrorShare * mix(1.0, ${waterCover.mirror.toFixed(2)}, waterVeil);
   gl_FragColor = vec4(color, 1.0 + mirror);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
+  #ifdef USE_FOG
+    #ifdef FOG_EXP2
+      float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+    #else
+      float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+    #endif
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor * mix(1.0, ${waterCover.haze.toFixed(2)}, waterVeil * liquid));
+  #endif
 }`,
     })
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000, 80, 80), material)
@@ -344,6 +365,8 @@ void main() {
       this.mesh.material.uniforms.frozen.value = frozen ? 1 : 0
     if (this.mesh.material.uniforms.mirrorShare)
       this.mesh.material.uniforms.mirrorShare.value = waterMirror(landscape)
+    if (this.mesh.material.uniforms.waterVeil)
+      this.mesh.material.uniforms.waterVeil.value = profile.veil
   }
   dispose() {
     this.shore?.dispose()
