@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { fractured, rockFacets, snowOnRock } from './boulders'
+import { fractured, rockFace, rockFacets, snowOnRock } from './boulders'
 
 test('a rock model is cut by flat fracture planes into chunky facets', () => {
   const geometry = new THREE.IcosahedronGeometry(1, 4)
@@ -53,4 +53,21 @@ test('rock faces carry strata, cracks and moss on upward faces under the snow ca
   for (const term of ['rockParting', 'rockCrack', 'rockMoss', 'rockCover'])
     expect(shader.fragmentShader).toContain(term)
   expect(shader.vertexShader).toContain('rockLocal = rockPlace.xyz - rockCentre')
+})
+
+test('rock detail noise runs only near the camera and stays within three lookups', () => {
+  const material = new THREE.MeshStandardMaterial()
+  snowOnRock(material)
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  }
+  material.onBeforeCompile(shader as never, {} as never)
+  const body = shader.fragmentShader.slice(shader.fragmentShader.indexOf('float rockUp'))
+  const near = body.slice(body.indexOf('if (rockNear > 0.0) {'), body.indexOf('vec3 rockTint'))
+  expect(body.match(/rockValue\(/g)?.length).toBe(3)
+  expect(near.match(/rockValue\(/g)?.length).toBe(2)
+  expect(rockFace.detail[1]).toBeLessThanOrEqual(60)
+  expect(shader.fragmentShader).not.toContain('sin(dot(p')
 })

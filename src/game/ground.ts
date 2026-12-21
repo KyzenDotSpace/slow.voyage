@@ -355,6 +355,7 @@ export const cutLook = {
   mossScale: 0.45,
   mossUp: [0.5, 0.85],
   moss: 0.85,
+  detail: [60, 90],
 } as const
 
 export function farReliefBump(quality: Settings['quality']) {
@@ -754,7 +755,7 @@ if (rockBlend > 0.0) {
   float fissure=1.0-smoothstep(0.018,0.14,seam);
   rockColor *= mix(1.0,(0.68+0.50*rib)*(1.16-0.44*fissure),faceWeight);
 #endif
-  float cutRock = cutFace * (1.0 - sheerFace) * (1.0 - earthBlend);
+  float cutRock = cutFace * (1.0 - sheerFace) * (1.0 - earthBlend) * (1.0 - smoothstep(${cutLook.detail[0].toFixed(1)}, ${cutLook.detail[1].toFixed(1)}, fieldReach));
   if (cutRock > 0.0) {
     float cutLift = fieldHeight + (fieldVariationAt(fieldPosition * 0.06 + vec2(7.0, 29.0), vec2(0.0, 0.06)) - 0.5) * ${cutLook.warp.toFixed(2)} + fieldPosition.x * ${cutLook.dip.toFixed(3)};
     float cutCourse = cutLift / ${cutLook.bed.toFixed(2)};
