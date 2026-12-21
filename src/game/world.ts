@@ -272,25 +272,28 @@ export class World {
     return courseSeed(this.settings.seed, this.settings.landscape)
   }
   private heading(s: number) {
-    const seed = this.shapeSeed
-    const shape = roadShapes[this.settings.roadMode]
-    return (
-      roadCurve(s, 1200, seed).derivative * shape.broad +
-      roadCurve(s + 77, 450, seed + 97).derivative * shape.middle +
-      roadCurve(s + 37, 140, seed + 931).derivative * shape.bend
-    )
+    return this.curve(s).dx
   }
-  road(s: number) {
+  lateral(s: number) {
+    return this.road === World.prototype.road ? this.curve(s) : this.road(s)
+  }
+  private curve(s: number) {
     const seed = this.shapeSeed
     const broad = roadCurve(s, 1200, seed),
       middle = roadCurve(s + 77, 450, seed + 97),
       bend = roadCurve(s + 37, 140, seed + 931)
     const shape = roadShapes[this.settings.roadMode]
-    const x = broad.value * shape.broad + middle.value * shape.middle + bend.value * shape.bend
-    const dx =
-      broad.derivative * shape.broad +
-      middle.derivative * shape.middle +
-      bend.derivative * shape.bend
+    return {
+      x: broad.value * shape.broad + middle.value * shape.middle + bend.value * shape.bend,
+      dx:
+        broad.derivative * shape.broad +
+        middle.derivative * shape.middle +
+        bend.derivative * shape.bend,
+    }
+  }
+  road(s: number) {
+    const seed = this.shapeSeed
+    const { x, dx } = this.curve(s)
     const swell = roadCurve(s, swellLayout.span, seed + 499),
       hills = roadHills(s + 129, seed + 951)
     const [base, swellScale, hillScale] = landscapeProfiles[this.settings.landscape].road
