@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { airChunk, airLook } from './cinema'
+import { airChunk, airLook, mistFor, mistLook } from './cinema'
 import { adaptExposure, exposureMeter, exposureTarget } from './exposure'
 import { gradeColor, gradeLutPixels } from './grade'
 import {
@@ -169,4 +169,15 @@ test('the dipped beam lights the verges softly out to 10 to 15 m and not like a 
   for (const across of [0.2, 0.6])
     expect(lowBeam(across, headBeam.cutoff + headBeam.kickTop + 0.03, 1)).toBeLessThan(0.02)
   expect(headBeam.angle * (1 - headBeam.penumbra)).toBeGreaterThan(0.85)
+})
+
+test('mist lies low in valleys past a clear near zone and never in dry landscapes', () => {
+  expect(mistLook.near).toBeGreaterThanOrEqual(100)
+  expect(mistLook.top).toBeLessThan(60)
+  expect(mistLook.ceiling).toBeLessThan(1)
+  expect(mistFor(0.8, 'canyon')).toBe(0)
+  expect(mistFor(0.8, 'desert')).toBe(0)
+  expect(mistFor(0.8, 'fjord')).toBe(0.8)
+  expect(airChunk).toContain('uniform float mistBank;')
+  expect(airChunk).toContain('if (mistBank <= 0.0) return color;')
 })

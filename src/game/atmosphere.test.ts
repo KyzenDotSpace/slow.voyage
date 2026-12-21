@@ -8,6 +8,7 @@ import {
   dayCycle,
   fillColor,
   lightBalance,
+  mistBanks,
   noonWeight,
   overcastGrade,
   phaseAir,
@@ -18,7 +19,7 @@ import {
   sunElevation,
 } from './atmosphere'
 import { landscapeIds, landscapeProfiles } from './landscapes'
-import { defaults } from './world'
+import { defaults, type Settings } from './world'
 
 const stock = { ...defaults, landscape: 'jungle' as const }
 
@@ -277,4 +278,16 @@ test('the grade applies under a clear high sun and, at a share, under daytime cl
     expect(weight('night', weather)).toBe(0)
   }
   expect(weight('day', 'fog')).toBe(0)
+})
+
+test('mist banks gather in damp and low-sun air and stay out of clear day and fog', () => {
+  const mist = (daylight: Settings['daylight'], weather: Settings['weather']) =>
+    atmosphereProfile({ ...defaults, daylight, weather }).mist
+  expect(mist('day', 'clear')).toBe(0)
+  expect(mist('day', 'fog')).toBe(0)
+  expect(mist('day', 'overcast')).toBe(mistBanks.overcast)
+  expect(mist('day', 'rain')).toBeGreaterThan(mist('day', 'overcast'))
+  expect(mist('dawn', 'clear')).toBeGreaterThan(mist('dusk', 'clear'))
+  expect(mist('dusk', 'clear')).toBeGreaterThan(mist('sunset', 'clear'))
+  expect(mist('night', 'overcast')).toBeLessThan(mist('day', 'overcast'))
 })
