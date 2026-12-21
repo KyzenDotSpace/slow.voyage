@@ -139,6 +139,23 @@ export const airLook = {
 
 export const closureFade = { onset: 75, full: 400 } as const
 
+export const mistLook = {
+  density: 0.0055,
+  near: 140,
+  ramp: 160,
+  top: 25,
+  fall: 22,
+  patch: 1 / 650,
+  patchShare: 0.65,
+  lift: 1.25,
+  ceiling: 0.8,
+  dry: ['canyon', 'desert'],
+} as const
+
+export function mistFor(amount: number, landscape: string) {
+  return (mistLook.dry as readonly string[]).includes(landscape) ? 0 : amount
+}
+
 function lobe(g: number, share: number) {
   const scale = (share * (1 - g) ** 3) / (1 - g * g)
   return `${scale.toFixed(5)} * ${(1 - g * g).toFixed(4)} / pow(${(1 + g * g).toFixed(4)} - ${(2 * g).toFixed(3)} * cosine, 1.5)`
@@ -150,6 +167,7 @@ uniform vec3 sunColor;
 uniform vec3 hazeColor;
 uniform vec3 scatter;
 uniform vec4 closureMist;
+uniform float mistBank;
 ${skyChunk}
 uniform vec3 cloudShadow;
 float airHash(vec2 p) {
@@ -209,7 +227,17 @@ vec3 airLight(vec3 color, vec3 view, float solid) {
   float lobe = airLobe(cosine);
   vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
   vec3 behind = skySample(normalize(vec3(ray.x, max(ray.y, ${airLook.skyRise.toFixed(3)} * length(ray.xz)), ray.z)), 0.0);
-  return mix(color, min(airTint(ray), behind), clamp(thick, 0.0, ${airLook.ceiling.toFixed(2)}) * solid);
+  vec3 airColor = min(airTint(ray), behind);
+  color = mix(color, airColor, clamp(thick, 0.0, ${airLook.ceiling.toFixed(2)}) * solid);
+  if (mistBank <= 0.0) return color;
+  float mistFrom = max(eye.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
+  float mistTo = max(world.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
+  float mistRise = mistTo - mistFrom;
+  float mistLayer = abs(mistRise) > 1e-3 ? (exp(-mistFrom) - exp(-mistTo)) / mistRise : exp(-mistFrom);
+  float mistPatch = mix(1.0 - ${mistLook.patchShare.toFixed(2)}, 1.0, airNoise(world.xz * ${mistLook.patch.toFixed(6)} + vec2(cloudShadow.z * 0.004, 0.0)));
+  float mistReach = smoothstep(${mistLook.near.toFixed(1)}, ${(mistLook.near + mistLook.ramp).toFixed(1)}, reach) * max(reach - ${mistLook.near.toFixed(1)}, 0.0);
+  float mist = 1.0 - exp(-${mistLook.density.toFixed(5)} * mistBank * mistReach * mistLayer * mistPatch);
+  return mix(color, airColor * ${mistLook.lift.toFixed(2)}, min(mist, ${mistLook.ceiling.toFixed(2)}) * solid);
 }
 `
 
@@ -604,6 +632,7 @@ void main() {
       closureMist: { value: new THREE.Vector4() },
       ...skyUniforms,
       cloudShadow: { value: new THREE.Vector3() },
+      mistBank: { value: 0 },
       exposureMap: this.exposure.uniform,
       gradeLut: { value: this.lut },
       sunSpot: { value: new THREE.Vector3() },
@@ -780,6 +809,7 @@ void main() {
     develop.closureMist?.value.copy(this.air.closure)
     develop.scatter?.value.copy(this.air.scatter)
     develop.cloudShadow?.value.copy(cloudShading(this.air))
+    if (develop.mistBank) develop.mistBank.value = this.air.mist
     sunOnScreen(develop.sunSpot?.value, camera, this.air.sunDirection)
     develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
     if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
@@ -818,6 +848,7 @@ export function skyAir() {
     scatter: new THREE.Vector3(1, 1, 1),
     closure: new THREE.Vector4(),
     clouds: 0.5,
+    mist: 0,
     veil: 0,
     noon: 0,
     time: 0,
