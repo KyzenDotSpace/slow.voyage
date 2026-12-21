@@ -316,3 +316,21 @@ test('a low sun streaks down wet tarmac toward the camera and the sky side sets 
   const plain = compiled(surface(true).material).fragmentShader
   expect(plain.includes('roadSunStreak')).toBe(source.includes('roadSunStreak'))
 })
+
+test('puddles mirror the live scene probe, broken by rain ripples, only where a probe is live', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  expect(source).toContain('if (roadProbeLive > 0.0 && roadPuddle > 0.0) {')
+  expect(source).toContain(
+    'textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit)',
+  )
+  expect(source).toContain('float roadFilm = (1.0 - roadRippled')
+  expect(wetLook.puddleImage.floor).toBeGreaterThan(0)
+  expect(wetLook.puddleImage.floor).toBeLessThan(1)
+  const road = surface(false)
+  expect(road.uniforms.roadProbeLive.value).toBe(0)
+  road.reflect(new THREE.CubeTexture(), new THREE.Vector3(1, 2, 3))
+  expect(road.uniforms.roadProbeLive.value).toBe(1)
+  expect(road.uniforms.roadProbeCentre.value.toArray()).toEqual([1, 2, 3])
+  road.reflect(null)
+  expect(road.uniforms.roadProbeLive.value).toBe(0)
+})

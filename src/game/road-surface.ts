@@ -71,6 +71,16 @@ export const wetLook = {
   skyToward: 1.7,
   skyAway: 0.45,
   shadeAway: 0.72,
+  puddleImage: {
+    sharp: 0.3,
+    rippled: 2,
+    tilt: 8,
+    floor: 0.5,
+    gain: 1,
+    broken: 0.5,
+    ripple: 0.005,
+    reach: 40,
+  },
 } as const
 
 const fixed = (value: number, digits = 3) => value.toFixed(digits)
@@ -388,6 +398,9 @@ export class RoadSurface {
     roadLampGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
     roadBeams: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector4()) },
     roadBeamAims: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector3()) },
+    roadProbe: { value: null as THREE.CubeTexture | null },
+    roadProbeLive: { value: 0 },
+    roadProbeCentre: { value: new THREE.Vector3() },
   }
   beamSource: (() => { group: THREE.Object3D; beams: readonly RoadBeam[] } | null) | null = null
   material: THREE.MeshStandardMaterial
@@ -450,6 +463,9 @@ varying float roadLevel;
 uniform float roadWetnessField;
 uniform float roadPuddleLevelField;
 uniform float roadRainField;
+uniform samplerCube roadProbe;
+uniform float roadProbeLive;
+uniform vec3 roadProbeCentre;
 ${shelterShader}
 float roadOpen = 1.0;
 uniform vec3 roadDryTint;
@@ -697,7 +713,7 @@ ${
   software
     ? ''
     : `float roadNear = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
-if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * 0.0016;`
+if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * ${wetLook.puddleImage.ripple.toFixed(4)};`
 }
 roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 - roadPath*roadWetness*0.002;
 normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(roadRelief)), faceDirection);`,
@@ -720,7 +736,19 @@ roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)
 gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
 #endif
 gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
-float roadFilm = roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
+float roadRippled = clamp(length(normal - nonPerturbedNormal) * ${fixed(wetLook.puddleImage.tilt, 1)}, 0.0, 1.0) * roadRain;
+if (roadProbeLive > 0.0 && roadPuddle > 0.0) {
+  vec3 roadSeen = inverseTransformDirection(reflect(normalize(-vViewPosition), normal), viewMatrix);
+  roadSeen = normalize(vec3(roadSeen.x, max(roadSeen.y, 0.006), roadSeen.z));
+  vec3 roadFromProbe = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz - roadProbeCentre;
+  float roadProbeAlong = dot(roadFromProbe, roadSeen);
+  float roadProbeHit = -roadProbeAlong + sqrt(max(roadProbeAlong * roadProbeAlong - dot(roadFromProbe, roadFromProbe) + ${fixed(wetLook.puddleImage.reach ** 2, 1)}, 0.0));
+  vec3 roadImage = textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit), ${fixed(wetLook.puddleImage.sharp, 2)} + roadRippled * ${fixed(wetLook.puddleImage.rippled, 2)}).rgb;
+  float roadFacing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+  float roadImageShare = mix(${fixed(wetLook.puddleImage.floor, 2)}, 1.0, 0.02 + 0.98 * pow(1.0 - roadFacing, 5.0));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${fixed(wetLook.puddleImage.gain, 2)}, roadPuddle * roadImageShare * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadProbeLive);
+}
+float roadFilm = (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
 gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm, 0.0, 1.0);
 float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
 #if NUM_DIR_LIGHTS > 0
@@ -863,6 +891,11 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
     this.uniforms.roadPuddleLevel.value = puddleLevel
     this.uniforms.roadRain.value = raining ? 1 : 0
     this.uniforms.roadDirtColor.value.set(dirt)
+  }
+  reflect(texture: THREE.CubeTexture | null, centre?: THREE.Vector3) {
+    this.uniforms.roadProbe.value = texture
+    this.uniforms.roadProbeLive.value = texture ? 1 : 0
+    if (centre) this.uniforms.roadProbeCentre.value.copy(centre)
   }
   dispose() {
     this.photo?.orm.dispose()
