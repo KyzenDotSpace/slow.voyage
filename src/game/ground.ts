@@ -385,14 +385,14 @@ export const farVeil: Record<Weather, number> = {
   overcast: 1,
   rain: 1,
   storm: 1,
-  fog: 0.6,
+  fog: 0,
 }
 export const farThin: Record<Weather, number> = {
   clear: 0,
   overcast: 1,
   rain: 0.4,
   storm: 0.3,
-  fog: 0.5,
+  fog: 0,
 }
 
 export function farFog(chunk: string) {

@@ -379,6 +379,11 @@ test('the low tier keeps distant gullies and snow as colour and skips their reli
   expect(farReliefBump('high')).toBe(1)
 })
 
+test('fog swallows the far range: no layered thinning lets far peaks show through it', () => {
+  expect(farVeil.fog).toBe(0)
+  expect(farThin.fog).toBe(0)
+})
+
 test('far peaks under cloud keep lit and shaded faces and thin into layered haze, and clear light is left alone', () => {
   expect(farVeil.clear).toBe(0)
   for (const weather of ['overcast', 'rain', 'storm'] as const) expect(farVeil[weather]).toBe(1)
