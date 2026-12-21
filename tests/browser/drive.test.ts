@@ -13,7 +13,9 @@ async function session(
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
+    if (message.type() !== 'error') return
+    const source = message.location().url
+    errors.push(source ? `${message.text()} (${new URL(source).pathname})` : message.text())
   })
   await options.prepare?.(page)
   return {

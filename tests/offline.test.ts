@@ -210,7 +210,7 @@ test('keeps every asset the page already loaded in one request', async () => {
   for (const path of paths) expect(cache.has(path)).toBe(true)
   expect(cache.has('https://external.example/x.js')).toBe(false)
 })
-test('fills the scenery later and leaves vehicles to first use', async () => {
+test('fills the scenery and its light textures later and leaves vehicles to first use', async () => {
   const cache = gameCache()
   const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
   const pictured = names.filter((name) =>
@@ -234,8 +234,8 @@ test('fills the scenery later and leaves vehicles to first use', async () => {
   } finally {
     online = false
   }
-  for (const name of scenery) expect(cache.has(`/${name}`)).toBe(true)
-  for (const name of [...vehicles, ...light]) expect(cache.has(`/${name}`)).toBe(false)
+  for (const name of [...scenery, ...light]) expect(cache.has(`/${name}`)).toBe(true)
+  for (const name of vehicles) expect(cache.has(`/${name}`)).toBe(false)
 })
 test('downloads and keeps a car body on request without a page fetch', async () => {
   const cache = gameCache()
