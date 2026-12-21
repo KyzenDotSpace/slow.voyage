@@ -43,7 +43,7 @@ export const overtaking = {
   platoon: 3,
   rest: { abort: 3, cancel: 0.8, done: 0.3 },
   garage: 40,
-  radius: 160,
+  radius: 100,
   pull: 0.92,
   cornering: 0.8,
   braking: 3.5,
