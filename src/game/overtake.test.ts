@@ -345,6 +345,25 @@ test.each([
   },
 )
 
+test('passes a slow car through an open 150 m bend instead of trailing it to the straight', async () => {
+  const run = await prepare({ seed: 5, landscape: 'highlands' }, 760, 22, Bend, true)
+  clear(run)
+  const slow = place(run, 60, 1, 15)
+  const record = fresh()
+  let outAt = Number.NaN
+  for (let step = 0; step < 30 / dt; step++) {
+    advance(run, dt)
+    watch(run, record)
+    if (Number.isNaN(outAt) && run.pilot.overtake.phase === 'out') outAt = run.car.s
+  }
+  expect(outAt).toBeLessThan(900)
+  expect(run.pilot.overtake.passed).toBe(1)
+  expect(run.car.s).toBeGreaterThan(slow.s)
+  expect(record.contacts).toBe(0)
+  expect(record.unsafe).toBe(0)
+  expect(run.car.hits).toBe(0)
+})
+
 describe('overtaking decisions', () => {
   test.each([false, true])(
     'waits for oncoming traffic, then passes, right hand drive %p',
