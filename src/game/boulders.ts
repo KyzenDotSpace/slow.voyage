@@ -62,21 +62,34 @@ export const rockFace = {
 
 export const rockFacets = { planes: 6, depth: [0.6, 0.8], cap: [0.84, 0.94], tilt: 0.35 } as const
 
-const rockNoise = `
-float rockHash(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.zyx + 31.32);
-  return fract((p.x + p.y) * p.z);
+export const rockLattice = { size: 32, seed: 0x5eed } as const
+
+function latticeTexture() {
+  const { size, seed } = rockLattice
+  const values = new Uint8Array(size * size * size)
+  let state: number = seed
+  for (let index = 0; index < values.length; index++) {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
+    values[index] = (state >>> 24) & 255
+  }
+  const texture = new THREE.Data3DTexture(values, size, size, size)
+  texture.format = THREE.RedFormat
+  texture.type = THREE.UnsignedByteType
+  texture.minFilter = texture.magFilter = THREE.LinearFilter
+  texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping
+  texture.unpackAlignment = 1
+  texture.needsUpdate = true
+  return texture
 }
+
+export const rockNoiseMap = { value: latticeTexture() }
+
+const rockNoise = `
+uniform highp sampler3D rockNoiseMap;
 float rockValue(vec3 p) {
   vec3 cell = floor(p);
   vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(rockHash(cell), rockHash(cell + vec3(1.0, 0.0, 0.0)), f.x), mix(rockHash(cell + vec3(0.0, 1.0, 0.0)), rockHash(cell + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-    mix(mix(rockHash(cell + vec3(0.0, 0.0, 1.0)), rockHash(cell + vec3(1.0, 0.0, 1.0)), f.x), mix(rockHash(cell + vec3(0.0, 1.0, 1.0)), rockHash(cell + vec3(1.0, 1.0, 1.0)), f.x), f.y),
-    f.z
-  );
+  return texture(rockNoiseMap, (cell + f * f * (3.0 - 2.0 * f) + 0.5) / ${rockLattice.size.toFixed(1)}).r;
 }`
 
 const triple = (values: readonly number[]) => values.map((value) => value.toFixed(3)).join(', ')
@@ -84,6 +97,7 @@ const triple = (values: readonly number[]) => values.map((value) => value.toFixe
 export function snowOnRock(material: THREE.MeshStandardMaterial, loose = false) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rockSnow = rockSnow
+    shader.uniforms.rockNoiseMap = rockNoiseMap
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',

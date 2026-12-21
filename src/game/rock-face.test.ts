@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { boulderLayout, fractured, rockFace, rockFacets, snowOnRock } from './boulders'
+import {
+  boulderLayout,
+  fractured,
+  rockFace,
+  rockFacets,
+  rockLattice,
+  rockNoiseMap,
+  snowOnRock,
+} from './boulders'
 
 test('a rock model is cut by flat fracture planes into chunky facets', () => {
   const geometry = new THREE.IcosahedronGeometry(1, 4)
@@ -70,6 +78,13 @@ test('rock detail noise runs only near the camera and stays within three lookups
   expect(near.match(/rockValue\(/g)?.length).toBe(2)
   expect(rockFace.detail[1]).toBeLessThanOrEqual(60)
   expect(shader.fragmentShader).not.toContain('sin(dot(p')
+  expect(shader.fragmentShader).not.toContain('rockHash')
+  expect(shader.fragmentShader).toContain('texture(rockNoiseMap,')
+  expect(shader.uniforms).toHaveProperty('rockNoiseMap', rockNoiseMap)
+  const { size } = rockLattice
+  const image = rockNoiseMap.value.image
+  expect([image.width, image.height, image.depth]).toEqual([size, size, size])
+  expect(rockNoiseMap.value.wrapR).toBe(THREE.RepeatWrapping)
 })
 
 test('loose scree sinks into the ground past its reach while fixed rock keeps its shape', () => {
