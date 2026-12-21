@@ -20,6 +20,8 @@ export const cuttingLayout = {
   shrink: 0.82,
   outcrop: { span: 22, gap: -0.45 },
   cover: { stride: 0.8, rows: 3, spread: 2.6, steepest: 0.9, lift: 0.3 },
+  scree: { stones: [2, 4], size: [0.3, 0.75], inside: 0.4, reach: 1.6 },
+  joint: { chance: 0.6, size: 0.55, inset: 0.6 },
 } as const
 
 export function cuttingRise(world: World, s: number, side: number) {
@@ -39,6 +41,7 @@ export function planCuttings(world: World, start: number, length: number, rng: (
   const scene = landscapeProfiles[world.settings.landscape]
   const kinds = scene.cutting ?? [scene.rocks.large, scene.rocks.large, ...scene.rocks.small]
   if (!world.settings.rocks || !kinds.length) return list
+  const plants = snowLies(world.settings) ? [] : (scene.cover ?? [])
   const { setback, least, most, reach, stride, tier, tiers, shrink, outcrop } = cuttingLayout
   const seed = world.shapeSeed
   const lane = world.roadway.halfWidth + roadLayout.verge + setback
@@ -81,10 +84,76 @@ export function planCuttings(world: World, start: number, length: number, rng: (
         across += size * reach + tier * 0.4
         size *= shrink * (0.85 + rng() * 0.3)
       }
-      s += base * stride * (0.8 + rng() * 0.4)
+      const step = base * stride * (0.8 + rng() * 0.4)
+      list.push(...footScree(world, s, side, base, rng))
+      const joint = jointPlant(world, s + step * 0.5, side, plants, rng)
+      if (joint) covered.push(joint)
+      s += step
     }
   }
   return clearStones(world, [...list, ...dressed(world, covered)])
+}
+
+function footScree(world: World, s: number, side: number, base: number, rng: () => number) {
+  const scene = landscapeProfiles[world.settings.landscape]
+  const kinds = scene.rocks.small
+  const { stones, size, inside, reach } = cuttingLayout.scree
+  const lane = world.roadway.halfWidth + roadLayout.verge + cuttingLayout.setback
+  const list: Boulder[] = []
+  const count = Math.round(stones[0] + rng() * (stones[1] - stones[0]))
+  for (let stone = 0; stone < count; stone++) {
+    const kind = kinds[Math.floor(rng() * kinds.length)] ?? ''
+    const spec = scene.kinds[kind]
+    if (!spec) continue
+    const girth = size[0] + rng() ** 2 * (size[1] - size[0])
+    const along = s + (rng() - 0.5) * base
+    const across = lane - inside + rng() * reach + girth * 0.3
+    const point = roadPoint(world.road(along), along, side * across)
+    if (world.height(point.x, point.s) < shoreHeight + 0.3) continue
+    if (!aboveRoad(world, point.x, point.s, 0)) continue
+    list.push({
+      kind,
+      x: point.x,
+      s: point.s,
+      yaw: rng() * Math.PI * 2,
+      size: girth,
+      radius: girth * spec.solid,
+      rise: girth * (spec.rise ?? 0),
+    })
+  }
+  return list
+}
+
+function jointPlant(
+  world: World,
+  s: number,
+  side: number,
+  kinds: readonly string[],
+  rng: () => number,
+): Boulder | null {
+  const { chance, size, inset } = cuttingLayout.joint
+  if (!kinds.length || rng() > chance) return null
+  const scene = landscapeProfiles[world.settings.landscape]
+  const kind = kinds[Math.floor(rng() * kinds.length)] ?? ''
+  const spec = scene.kinds[kind]
+  if (!spec) return null
+  const lane = world.roadway.halfWidth + roadLayout.verge + cuttingLayout.setback
+  const point = roadPoint(world.road(s), s, side * (lane + cuttingLayout.near.at * inset))
+  if (!aboveRoad(world, point.x, point.s, cuttingLayout.cover.lift)) return null
+  const surface = world.surface(point.x, point.s)
+  if (Math.hypot(surface.slopeX, surface.slopeS) > cuttingLayout.cover.steepest) return null
+  if (!spec.rock && !onDryLand(world, point.x, point.s, size * boulderLayout.plantReach))
+    return null
+  const grown = spec.size[0] * size * (0.8 + rng() * 0.4)
+  return {
+    kind,
+    x: point.x,
+    s: point.s,
+    yaw: rng() * Math.PI * 2,
+    size: grown,
+    radius: grown * spec.solid,
+    rise: grown * (spec.rise ?? 0),
+  }
 }
 
 function aboveRoad(world: World, x: number, s: number, lift: number) {

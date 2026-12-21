@@ -85,3 +85,28 @@ test.each(['alpine', 'fjord'] as const)(
     expect(plants('winter')).toEqual([])
   },
 )
+
+test('a cutting foot gathers loose scree that the car hits, and its joints sprout plants', () => {
+  const { world, rocks } = stretch('alpine', 0, 9600)
+  const scene = landscapeProfiles.alpine
+  const lane = world.roadway.halfWidth + 0.8 + cuttingLayout.setback
+  const scree = rocks.filter(
+    (rock) =>
+      scene.rocks.small.includes(rock.kind) &&
+      rock.size <= cuttingLayout.scree.size[1] &&
+      Math.abs(roadCoordinates(world, rock.x, rock.s).distance) <
+        lane + cuttingLayout.scree.reach + 0.5,
+  )
+  expect(scree.length).toBeGreaterThan(60)
+  for (const stone of scree) {
+    expect(stone.radius).toBeGreaterThan(0)
+    expect(stone.rise).toBeGreaterThan(0)
+  }
+  const joints = rocks.filter(
+    (rock) =>
+      !scene.kinds[rock.kind]?.rock &&
+      Math.abs(roadCoordinates(world, rock.x, rock.s).distance) <
+        lane + cuttingLayout.near.at * cuttingLayout.joint.inset + 0.5,
+  )
+  expect(joints.length).toBeGreaterThan(10)
+})

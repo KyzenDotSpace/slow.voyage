@@ -341,6 +341,22 @@ export const strataLook = {
   warm: '1.3, 1.1, 0.86',
 } as const
 
+export const cutLook = {
+  bed: 0.55,
+  dip: 0.05,
+  warp: 1.2,
+  parting: 0.22,
+  partingShade: 0.5,
+  lip: 0.18,
+  under: 0.32,
+  joint: 0.55,
+  jointWidth: 0.045,
+  jointShade: 0.6,
+  mossScale: 0.45,
+  mossUp: [0.5, 0.85],
+  moss: 0.85,
+} as const
+
 export function farReliefBump(quality: Settings['quality']) {
   return quality === 'low' ? 0 : 1
 }
@@ -729,6 +745,27 @@ if (rockBlend > 0.0) {
   float fissure=1.0-smoothstep(0.018,0.14,seam);
   rockColor *= mix(1.0,(0.68+0.50*rib)*(1.16-0.44*fissure),faceWeight);
 #endif
+  float cutRock = cutFace * (1.0 - sheerFace) * (1.0 - earthBlend);
+  if (cutRock > 0.0) {
+    float cutLift = fieldHeight + (fieldVariationAt(fieldPosition * 0.06 + vec2(7.0, 29.0), vec2(0.0, 0.06)) - 0.5) * ${cutLook.warp.toFixed(2)} + fieldPosition.x * ${cutLook.dip.toFixed(3)};
+    float cutCourse = cutLift / ${cutLook.bed.toFixed(2)};
+    float cutIndex = floor(cutCourse);
+    float cutInside = fract(cutCourse);
+    float cutHash = fract(sin(cutIndex * 12.9898 + 4.1) * 43758.5453);
+    float cutFade = 1.0 - smoothstep(0.25, 0.8, fwidth(cutCourse));
+    float cutParting = 1.0 - smoothstep(0.0, ${cutLook.parting.toFixed(2)}, cutInside);
+    float cutLip = smoothstep(1.0 - ${cutLook.lip.toFixed(2)}, 1.0, cutInside);
+    vec2 cutAlong = vec2((fieldPosition.x + fieldPosition.y) * ${cutLook.joint.toFixed(2)}, cutIndex * 1.37 + cutHash * 5.0);
+    float cutJointNoise = fieldVariationAt(cutAlong, vec2(${cutLook.joint.toFixed(2)}, 0.0));
+    float cutJoint = (1.0 - smoothstep(0.0, ${cutLook.jointWidth.toFixed(3)}, abs(cutJointNoise - 0.5))) * step(0.35, cutHash) * cutFade;
+    vec3 cutTint = mix(vec3(${strataLook.cool}), vec3(${strataLook.warm}), cutHash * 0.6 + fieldDrift * 0.4) * (0.9 + cutHash * 0.2);
+    vec3 cutShade = cutTint * (1.0 - ${cutLook.partingShade.toFixed(2)} * cutParting) * (1.0 - ${cutLook.jointShade.toFixed(2)} * cutJoint) * (1.0 + ${cutLook.under.toFixed(2)} * cutLip);
+    rockColor *= mix(vec3(1.0), cutShade, cutRock * cutFade);
+    float cutMossNoise = fieldVariationAt(fieldPosition * ${cutLook.mossScale.toFixed(2)} + vec2(11.0, 43.0), vec2(0.0, ${cutLook.mossScale.toFixed(2)}));
+    float cutUp = smoothstep(${cutLook.mossUp[0].toFixed(2)}, ${cutLook.mossUp[1].toFixed(2)}, normalize(fieldNormal).y);
+    float cutMoss = smoothstep(0.55, 0.75, cutMossNoise * 0.7 + cutUp * 0.45 + (cutParting + cutJoint) * 0.2) * (1.0 - fieldFrost);
+    rockColor = mix(rockColor, sheerGround * ${cutLook.moss.toFixed(2)} / max(sampledDiffuseColor.rgb, vec3(0.05)), cutMoss * cutRock);
+  }
   if (sheerFace > 0.0) {
     float sheerSide = rockWeights.x;
     float sheerFine = 1.0 - smoothstep(${sheerLook.fineNear.toFixed(1)}, ${sheerLook.fineFar.toFixed(1)}, fieldReach);

@@ -40,20 +40,139 @@ export const rockSnow = { value: 0 }
 
 export const rockCap = { tone: [0.82, 0.85, 0.88], flat: [0.3, 0.75], slope: 0.35 } as const
 
+export const rockFace = {
+  bed: 0.42,
+  partingShade: 0.38,
+  lip: 0.2,
+  lipLight: 0.22,
+  crack: 1.6,
+  crackWidth: 0.05,
+  crackShade: 0.55,
+  moss: [0.27, 0.33, 0.15],
+  mossUp: [0.45, 0.8],
+  mossScale: 1.3,
+  cool: [0.86, 0.9, 0.97],
+  warm: [1.12, 1.04, 0.92],
+} as const
+
+export const rockFacets = { planes: 6, depth: [0.6, 0.8], cap: [0.84, 0.94], tilt: 0.35 } as const
+
+const rockNoise = `
+float rockHash(vec3 p) {
+  return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+float rockValue(vec3 p) {
+  vec3 cell = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(rockHash(cell), rockHash(cell + vec3(1.0, 0.0, 0.0)), f.x), mix(rockHash(cell + vec3(0.0, 1.0, 0.0)), rockHash(cell + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(rockHash(cell + vec3(0.0, 0.0, 1.0)), rockHash(cell + vec3(1.0, 0.0, 1.0)), f.x), mix(rockHash(cell + vec3(0.0, 1.0, 1.0)), rockHash(cell + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z
+  );
+}`
+
+const triple = (values: readonly number[]) => values.map((value) => value.toFixed(3)).join(', ')
+
 export function snowOnRock(material: THREE.MeshStandardMaterial) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rockSnow = rockSnow
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 rockLocal;\nvarying float rockLevel;\nvarying float rockSeed;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vec4 rockPlace = vec4(transformed, 1.0);
+vec3 rockCentre = vec3(0.0);
+#ifdef USE_INSTANCING
+rockPlace = instanceMatrix * rockPlace;
+rockCentre = instanceMatrix[3].xyz;
+#endif
+rockLocal = rockPlace.xyz - rockCentre;
+rockLevel = rockPlace.y;
+rockSeed = rockCentre.x * 0.37 + rockCentre.y * 0.11;`,
+      )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float rockSnow;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float rockSnow;
+varying vec3 rockLocal;
+varying float rockLevel;
+varying float rockSeed;
+${rockNoise}`,
+      )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 float rockUp = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+float rockCourse = (rockLevel + (rockValue(rockLocal * 0.6 + rockSeed) - 0.5) * 0.5) / ${rockFace.bed.toFixed(2)};
+float rockInside = fract(rockCourse);
+float rockBand = fract(sin(floor(rockCourse) * 12.9898 + rockSeed) * 43758.5453);
+float rockFade = 1.0 - smoothstep(0.3, 0.8, fwidth(rockCourse));
+float rockParting = (1.0 - smoothstep(0.0, 0.14, rockInside)) * rockFade;
+float rockLip = smoothstep(1.0 - ${rockFace.lip.toFixed(2)}, 1.0, rockInside) * rockFade;
+float rockVein = rockValue(rockLocal * ${rockFace.crack.toFixed(2)} + vec3(rockSeed, 3.1, 7.7));
+float rockCrack = (1.0 - smoothstep(0.0, ${rockFace.crackWidth.toFixed(3)}, abs(rockVein - 0.5))) * (1.0 - smoothstep(0.1, 0.4, fwidth(rockVein)));
+vec3 rockTint = mix(vec3(${triple(rockFace.cool)}), vec3(${triple(rockFace.warm)}), rockBand);
+diffuseColor.rgb *= mix(vec3(1.0), rockTint, rockFade) * (1.0 - ${rockFace.partingShade.toFixed(2)} * rockParting) * (1.0 - ${rockFace.crackShade.toFixed(2)} * rockCrack) * (1.0 + ${rockFace.lipLight.toFixed(2)} * rockLip);
+float rockGrowth = rockValue(rockLocal * ${rockFace.mossScale.toFixed(2)} + vec3(5.0, rockSeed, 1.0));
+float rockMoss = smoothstep(0.55, 0.78, rockGrowth * 0.65 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.45 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)}));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${triple(rockFace.moss)}) * (0.75 + rockGrowth * 0.5), rockMoss);
 float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].toFixed(2)}, rockUp) * min(1.0, rockSnow / ${rockCap.slope.toFixed(2)});
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
       )
   }
-  material.customProgramCacheKey = () => 'rock-snow'
+  material.customProgramCacheKey = () => 'rock-surface'
+}
+
+export function fractured(geometry: THREE.BufferGeometry, seed: string, keep = 0) {
+  geometry.computeBoundingBox()
+  const box = geometry.boundingBox
+  if (!box) return geometry
+  const centre = box.getCenter(new THREE.Vector3())
+  const position = geometry.getAttribute('position')
+  let state = 0
+  for (const letter of seed) state = (Math.imul(state, 31) + letter.charCodeAt(0)) | 0
+  const next = () => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
+    return ((state >>> 0) % 100000) / 100000
+  }
+  const planes: { normal: THREE.Vector3; depth: number }[] = []
+  const point = new THREE.Vector3()
+  for (let index = 0; index < rockFacets.planes; index++) {
+    const turn = next() * Math.PI * 2
+    const rise = index === 0 ? 0.9 + (next() * 2 - 1) * rockFacets.tilt : 0
+    const normal = new THREE.Vector3(Math.cos(turn), rise, Math.sin(turn)).normalize()
+    let reach = 0
+    for (let vertex = 0; vertex < position.count; vertex++)
+      reach = Math.max(reach, point.fromBufferAttribute(position, vertex).sub(centre).dot(normal))
+    const [shallow, deep] = index === 0 ? rockFacets.cap : rockFacets.depth
+    const solid = keep * Math.hypot(normal.x, normal.z)
+    planes.push({ normal, depth: Math.max(solid, reach * (shallow + next() * (deep - shallow))) })
+  }
+  const cut = new Uint8Array(position.count).fill(255)
+  for (let vertex = 0; vertex < position.count; vertex++) {
+    point.fromBufferAttribute(position, vertex).sub(centre)
+    for (const [index, plane] of planes.entries()) {
+      const over = point.dot(plane.normal) - plane.depth
+      if (over <= 0) continue
+      point.addScaledVector(plane.normal, -over)
+      cut[vertex] = index
+    }
+    position.setXYZ(vertex, point.x + centre.x, point.y + centre.y, point.z + centre.z)
+  }
+  geometry.computeVertexNormals()
+  const normals = geometry.getAttribute('normal')
+  for (let vertex = 0; vertex < position.count; vertex++) {
+    const plane = planes[cut[vertex] ?? 255]
+    if (plane) normals.setXYZ(vertex, plane.normal.x, plane.normal.y, plane.normal.z)
+  }
+  geometry.computeBoundingBox()
+  return geometry
 }
 
 export function shadePlant(material: THREE.MeshStandardMaterial, base: number, rise: number) {
@@ -616,7 +735,13 @@ export class Boulders {
     }
     for (const part of parts) {
       part.geometry.translate(-(box.min.x + box.max.x) / 2, 0, -(box.min.z + box.max.z) / 2)
-      part.geometry.computeVertexNormals()
+      if (rock)
+        fractured(
+          part.geometry,
+          kind.url,
+          kind.solid * Math.max(box.max.x - box.min.x, box.max.z - box.min.z),
+        )
+      else part.geometry.computeVertexNormals()
     }
     if (!rock)
       for (const part of parts)
