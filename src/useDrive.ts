@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { SettingsTab } from './components/SettingsPanel'
 import { calloutTick } from './game/callout-sound'
 import { DrivingCallouts } from './game/callouts'
+import { findCalmStart } from './game/calm-start'
 import { bodyFootprint } from './game/car-bodies'
 import { adjustCruiseSpeed } from './game/cruise'
 import {
@@ -283,17 +284,16 @@ export function useDrive() {
     skipGarage,
     applySettings,
   }
-  const startingDistance = useRef<number | null>(null)
+  const startingDistance = useRef(0)
   useLayoutEffect(() => {
     const spot = decodeSpot(location.hash)
-    startingDistance.current = spot?.distance ?? null
+    const stored = loadSettings()
+    const start = spot ?? findCalmStart(stored)
+    startingDistance.current = start.distance
     const loaded = {
-      ...loadSettings(),
-      ...(spot && {
-        landscape: spot.landscape,
-        seed: spot.seed,
-        roadMode: spot.roadMode ?? 'winding',
-      }),
+      ...stored,
+      ...(spot && { landscape: spot.landscape, roadMode: spot.roadMode ?? 'winding' }),
+      seed: start.seed,
     }
     setSettings(loaded)
     settingsRef.current = loaded
@@ -315,7 +315,7 @@ export function useDrive() {
         Reflect.set(window, 'voyage', instance)
         Reflect.set(window, 'voyageCards', hudCards)
       }
-      if (startingDistance.current !== null) instance.travelTo(startingDistance.current)
+      instance.travelTo(startingDistance.current)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
       instance.qualityChosen = playerChoseQuality(storage())
