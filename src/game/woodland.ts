@@ -261,7 +261,12 @@ export function woodlandUnderstory(
       if (thin > 1 && (latticeValue(column, row, seed + 3907) + 1) * thin >= 2) continue
       const margin = inside ? 0 : Math.sin(((coverage - from) / (to - from)) * Math.PI)
       if (rng() > (inside ? under : margin * share)) continue
-      if (Math.abs(x - world.road(s).x) < woodland.start - 8) continue
+      const away = Math.abs(x - world.road(s).x)
+      if (away < woodland.start - 8) continue
+      if (inside && woodland.underFade) {
+        const [from, to] = woodland.underFade
+        if (rng() < clamp((away - from) / (to - from), 0, 1)) continue
+      }
       const surface = world.surface(x, s)
       if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > 0.9) continue
       if (

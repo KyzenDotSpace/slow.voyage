@@ -31,6 +31,7 @@ export interface FloraGroup {
   seasons?: readonly Season[]
   far?: { share: number; levels: 1 | 2 | 3 }
   woodland?: number
+  light?: number
   understorey?: boolean
 }
 
@@ -105,6 +106,8 @@ export interface Scene {
     gather?: number
     crowns?: readonly [number, number]
     under?: number
+    underFade?: readonly [from: number, to: number]
+    undergrowth?: number
     emergent?: number
     young?: number
   } | null
