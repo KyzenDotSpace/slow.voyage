@@ -184,7 +184,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
   if (depth < 1.0) {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    color = closureLight(airLight(color, view.xyz / view.w, solid), view.xyz / view.w);
+    color = closureLight(airLight(color, view.xyz / view.w, solid, inputColor.a), view.xyz / view.w);
   } else {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
     color = skyMist(color, view.xyz / view.w);

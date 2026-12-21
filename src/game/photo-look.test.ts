@@ -187,7 +187,7 @@ test('under cloud far air thins aloft so peaks keep dark faces while mist still 
   expect(airAloft.from).toBeGreaterThan(0)
   expect(airAloft.sky).toBeGreaterThan(2000)
   expect(airChunk).toContain('uniform float airAloft;')
-  expect(airChunk).toContain('return mistLight(color, world, eye, reach, airColor, solid);')
+  expect(airChunk).toContain('return mistLight(color, world, eye, reach, airColor, solid, sea);')
   expect(airChunk).toContain('vec3 skyMist(vec3 color, vec3 view)')
 })
 
@@ -195,4 +195,12 @@ test('the ultra pipeline thins far air aloft and mists the sky line like the sta
   const ultra = await Bun.file(new URL('./ultra.ts', import.meta.url)).text()
   expect(ultra).toContain('lens.airAloft.value = this.air.aloft')
   expect(ultra).toContain('skyMist(color, view.xyz / view.w)')
+})
+
+test('mist over open water is thinner and no brighter than the air, so the sea keeps a horizon line', () => {
+  expect(mistLook.seaCeiling).toBeLessThan(mistLook.ceiling)
+  expect(mistLook.seaLift).toBeLessThan(mistLook.lift)
+  expect(mistLook.seaLift).toBeLessThanOrEqual(1)
+  expect(mistLook.seaLevel[1]).toBeLessThan(mistLook.top)
+  expect(airChunk).toContain('float sea = step(1.001, mirrored)')
 })
