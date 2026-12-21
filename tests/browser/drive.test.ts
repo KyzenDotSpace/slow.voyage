@@ -93,12 +93,9 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
 
 const landscapeHalves = [
   { name: 'the first landscapes', from: 0, to: 4, looks: [] as string[] },
-  {
-    name: 'the remaining landscapes, every season, light and weather',
-    from: 4,
-    to: landscapeIds.length,
-    looks: ['A change of season', 'Chase the light', 'Weather'],
-  },
+  { name: 'the remaining landscapes', from: 4, to: landscapeIds.length, looks: [] as string[] },
+  { name: 'every season', from: 0, to: 0, looks: ['A change of season'] },
+  { name: 'every light and weather', from: 0, to: 0, looks: ['Chase the light', 'Weather'] },
 ]
 
 for (const half of landscapeHalves) {
@@ -236,6 +233,52 @@ test('terrain images hold the start button until they load', async () => {
     expect(errors).toEqual([])
   } finally {
     release()
+    await close()
+  }
+}, 90000)
+
+test('a car model and a terrain image that answer 503 once are fetched again', async () => {
+  const patterns = [/\/assets\/touring-[^/]+\.glb$/, /\/assets\/rock-normal[^/]*\.webp$/]
+  const statuses = new Map<RegExp, number[]>(patterns.map((pattern) => [pattern, []]))
+  const { page, errors, fixture, close } = await session({
+    prepare: async (page) => {
+      await page.route(
+        (url) => url.pathname === '/',
+        async (route) => {
+          const response = await route.fetch()
+          const body = (await response.text()).replace(
+            /<script>\(\(\)=>\{try\{const m=.*?<\/script>/s,
+            '',
+          )
+          await route.fulfill({ response, body })
+        },
+      )
+      for (const pattern of patterns)
+        await page.route(pattern, async (route) => {
+          const seen = statuses.get(pattern) ?? []
+          if (seen.length) return route.continue()
+          seen.push(503)
+          await route.fulfill({ status: 503, body: 'busy' })
+        })
+    },
+  })
+  page.on('response', (response) => {
+    for (const pattern of patterns)
+      if (pattern.test(response.url()) && response.ok())
+        statuses.get(pattern)?.push(response.status())
+  })
+  try {
+    await page.goto(fixture.url)
+    await start(page)
+    await page.keyboard.down('ArrowUp')
+    await until(page, 'voyage.physics.speed > 3', 20000)
+    await page.keyboard.up('ArrowUp')
+    expect([...statuses.values()]).toEqual([
+      [503, 200],
+      [503, 200],
+    ])
+    expect(errors.filter((error) => !error.includes('status of 503'))).toEqual([])
+  } finally {
     await close()
   }
 }, 90000)

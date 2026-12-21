@@ -1,12 +1,11 @@
 import * as THREE from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bikeGeometry } from './bike-geometry'
 import { createBonnet } from './bonnet'
 import { applyGrime, type GrimeUniforms } from './grime'
 import type { BikeId } from './motorcycles'
 import { reflectSkyline } from './skyline'
 import type { Specimen } from './specimens'
+import { modelLoader } from './steady-load'
 import type { WheelState } from './suspension'
 import { tireDimensions } from './tire-dimensions'
 import { createTire } from './tire-shape'
@@ -35,8 +34,6 @@ export function bikeUrl(id: BikeId) {
   }
   return bikeFiles.get(id)
 }
-
-let loader: GLTFLoader | null = null
 
 export function bikeLooks(grime: GrimeUniforms) {
   const shaded = (options: THREE.MeshStandardMaterialParameters = {}) =>
@@ -185,8 +182,7 @@ export class MotorcycleModel {
   private load(bike: BikeId) {
     const url = bikeUrl(bike)
     if (!url) return Promise.resolve(false)
-    loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-    return loader
+    return modelLoader()
       .loadAsync(url)
       .then((file) => {
         if (this.disposed) return false

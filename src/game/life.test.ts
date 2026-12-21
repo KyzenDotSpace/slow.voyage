@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Trunk } from './collision'
-import { garageLayout, garagesNear } from './garages'
+import { garageLayout, garagesNear, keptClear } from './garages'
 import { landscapeIds } from './landscapes'
 import {
   clearOf,
@@ -14,6 +14,7 @@ import {
 } from './life'
 import { guardrailAt, roadCoordinates, roadPoint } from './road'
 import { chevronSpots, roadsideLayout } from './roadside'
+import { villageClearing } from './shores'
 import { defaults, random, shoreHeight, World } from './world'
 
 const cells = Math.round(12000 / lifeLayout.slot)
@@ -60,6 +61,32 @@ test('nobody walks or grazes on the carriageway or in the water', () => {
           expect(Number.isFinite(spot.yaw + spot.step + spot.stride + spot.graze)).toBe(true)
         }
   }
+})
+
+test('herds never graze on garage, crossing or village forecourts', () => {
+  for (const landscape of landscapeIds)
+    for (const seed of [defaults.seed, 42]) {
+      const world = new World({ ...defaults, landscape, seed })
+      for (const plan of plans(world, 'lively')) {
+        if (plan.walkers) continue
+        for (const member of plan.members)
+          for (const time of [0, 7.3, 31, 96.5, 240]) {
+            const far = { x: world.road(0).x + 900, s: -900 }
+            const spot = placeMember(world, plan, member, time, far)
+            expect(keptClear(world, spot.x, spot.s)).toBe(false)
+            expect(villageClearing(world, spot.x, spot.s)).toBe(false)
+          }
+      }
+    }
+  const highlands = new World({ ...defaults, landscape: 'highlands', seed: 42 })
+  const garage = garagesNear(highlands, 655, 50)[0]
+  expect(garage).toBeDefined()
+  for (const plan of plans(highlands, 'lively'))
+    if (!plan.walkers && plan.side === garage?.side)
+      for (const member of plan.members)
+        expect(Math.abs(plan.base + member.along - (garage?.s ?? 0))).toBeGreaterThan(
+          garageLayout.clearing,
+        )
 })
 
 test('walkers step further from the road as a car draws near', () => {

@@ -1,6 +1,4 @@
 import * as THREE from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { ObstacleMaterial } from './collision'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
@@ -11,6 +9,7 @@ import type { FloraGroup, RoadsideKind } from './scenes/scene'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
+import { modelLoader } from './steady-load'
 import { onDryLand, woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
 
@@ -35,6 +34,8 @@ export const plantLook = {
   through: 0.3,
   skyward: 0.6,
 }
+
+export const plantLean = { share: 0.8, reach: 0.6 } as const
 
 export const rockSnow = { value: 0 }
 
@@ -125,6 +126,19 @@ export interface Boulder {
   ground?: number
 }
 
+export function plantSolids(landscape: Landscape, plant: Boulder) {
+  const centre = { x: plant.x, s: plant.s, radius: plant.radius }
+  if (plant.radius <= 0 || !landscapeProfiles[landscape].kinds[plant.kind]?.lying) return [centre]
+  const reach = Math.max(0, plant.size / 2 - plant.radius)
+  const steps = Math.ceil(reach / plant.radius)
+  if (!steps) return [centre]
+  const along = { x: Math.cos(plant.yaw), s: Math.sin(plant.yaw) }
+  return Array.from({ length: steps * 2 + 1 }, (_, index) => {
+    const offset = ((index - steps) / steps) * reach
+    return { x: plant.x + along.x * offset, s: plant.s + along.s * offset, radius: plant.radius }
+  })
+}
+
 export function boulderMaterial(landscape: Landscape, kind: string): ObstacleMaterial {
   return landscapeProfiles[landscape].kinds[kind]?.rock ? 'rock' : 'tree'
 }
@@ -154,11 +168,14 @@ function suits(group: FloraGroup, height: number, slopeX: number, slopeS: number
 }
 
 function shaded(world: World, group: FloraGroup, x: number, s: number, rng: () => number) {
-  if (group.woodland === undefined) return true
+  if (group.woodland === undefined && group.light === undefined) return true
   const chance = rng()
   const { seed, landscape } = world.settings
   const cover = woodlandCoverage(x, s, seed, landscape)
-  return cover >= group.woodland && chance < cover
+  if (group.woodland !== undefined && (cover < group.woodland || chance >= cover)) return false
+  if (group.light === undefined) return true
+  const open = 1 - woodlandCoverage(x, s, seed, landscape, true)
+  return rng() < 1 - group.light + group.light * open
 }
 
 export function seasonKinds(kinds: Record<string, RoadsideKind>, season: Season) {
@@ -514,9 +531,11 @@ export class Boulders {
   private pools = new Map<PlantModel, Map<StoneBand, Pool>>()
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
-  private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   private kinds: Record<string, RoadsideKind> = {}
   private pose = new THREE.Object3D()
+  private up = new THREE.Vector3(0, 1, 0)
+  private normal = new THREE.Vector3()
+  private tilt = new THREE.Quaternion()
   private plain = new THREE.Color('#ffffff')
   private tone = new THREE.Color('#8c877a')
   private season: Season = 'summer'
@@ -562,10 +581,12 @@ export class Boulders {
   private fetched(url: string) {
     let file = this.files.get(url)
     if (!file) {
-      file = this.loader.loadAsync(url).then((gltf) => {
-        gltf.scene.updateMatrixWorld(true)
-        return gltf.scene
-      })
+      file = modelLoader()
+        .loadAsync(url)
+        .then((gltf) => {
+          gltf.scene.updateMatrixWorld(true)
+          return gltf.scene
+        })
       this.files.set(url, file)
       file.catch(() => this.files.delete(url))
     }
@@ -679,7 +700,13 @@ export class Boulders {
           mesh.boundingSphere = null
         }
   }
-  private placed(boulder: Boulder, model: PlantModel, ground: number, anchor: number) {
+  private placed(
+    boulder: Boulder,
+    model: PlantModel,
+    ground: number,
+    anchor: number,
+    slope: { x: number; s: number } | null = null,
+  ) {
     const scale = boulder.size / model.span
     this.pose.position.set(
       boulder.x,
@@ -687,6 +714,12 @@ export class Boulders {
       anchor - boulder.s,
     )
     this.pose.rotation.set(0, boulder.yaw, 0)
+    if (slope && !model.rock) {
+      const lean = plantLean.share
+      this.normal.set(-slope.x * lean, 1, slope.s * lean).normalize()
+      this.tilt.setFromUnitVectors(this.up, this.normal)
+      this.pose.quaternion.premultiply(this.tilt)
+    }
     this.pose.scale.setScalar(scale)
     this.pose.updateMatrix()
     return this.pose.matrix
@@ -697,7 +730,18 @@ export class Boulders {
     for (const boulder of list) {
       const model = this.model(boulder.kind)
       if (!model) continue
-      const matrix = this.placed(boulder, model, ground(boulder.x, boulder.s), this.anchor)
+      const reach = plantLean.reach
+      const slope = model.rock
+        ? null
+        : {
+            x:
+              (ground(boulder.x + reach, boulder.s) - ground(boulder.x - reach, boulder.s)) /
+              (reach * 2),
+            s:
+              (ground(boulder.x, boulder.s + reach) - ground(boulder.x, boulder.s - reach)) /
+              (reach * 2),
+          }
+      const matrix = this.placed(boulder, model, ground(boulder.x, boulder.s), this.anchor, slope)
       const pool = this.pool(model, band)
       const slot = { index: pool.slots.length }
       if (slot.index >= pool.capacity) this.grow(pool)

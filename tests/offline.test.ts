@@ -210,7 +210,7 @@ test('keeps every asset the page already loaded in one request', async () => {
   for (const path of paths) expect(cache.has(path)).toBe(true)
   expect(cache.has('https://external.example/x.js')).toBe(false)
 })
-test('fills the scenery and its light textures later and leaves vehicles to first use', async () => {
+test('fills the scenery, its light textures and every vehicle later', async () => {
   const cache = gameCache()
   const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
   const pictured = names.filter((name) =>
@@ -234,8 +234,7 @@ test('fills the scenery and its light textures later and leaves vehicles to firs
   } finally {
     online = false
   }
-  for (const name of [...scenery, ...light]) expect(cache.has(`/${name}`)).toBe(true)
-  for (const name of vehicles) expect(cache.has(`/${name}`)).toBe(false)
+  for (const name of [...scenery, ...light, ...vehicles]) expect(cache.has(`/${name}`)).toBe(true)
 })
 test('downloads and keeps a car body on request without a page fetch', async () => {
   const cache = gameCache()
@@ -244,7 +243,7 @@ test('downloads and keeps a car body on request without a page fetch', async () 
   if (!body || !cache) throw new Error('No car body was built')
   const keep = (path: string) => message({ keep: path })
   const path = `/${body}`
-  expect(cache.has(path)).toBe(false)
+  cache.delete(path)
   expect(await keep(path)).toBe(false)
   expect(cache.has(path)).toBe(false)
   online = true
@@ -276,6 +275,7 @@ test('a full cache still lets the driver load an uncached car over the network',
   const [body] = new Bun.Glob('assets/ferrari-f2004-*.glb').scanSync({ cwd: 'dist/client' })
   if (!body) throw Error('Missing test vehicle')
   const path = `/${body}`
+  gameCache()?.delete(path)
   online = true
   full = true
   try {

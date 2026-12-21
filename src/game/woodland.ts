@@ -110,12 +110,19 @@ export function standEdge(x: number, s: number, seed: number) {
   return noise(x, s, standLayout.rag.scale, seed + 6053) * standLayout.rag.depth
 }
 
-export function woodlandCoverage(x: number, s: number, seed: number, landscape: Landscape) {
+export function woodlandCoverage(
+  x: number,
+  s: number,
+  seed: number,
+  landscape: Landscape,
+  cleared = false,
+) {
   const woodland = landscapeProfiles[landscape].woodland
   if (!woodland) return 0
   const { edge } = standLayout
   const reach = woodlandDensity(x, s, seed) - woodland.threshold + standEdge(x, s, seed)
-  return smoothStep(clamp((reach + edge) / (edge * 2), 0, 1))
+  const coverage = smoothStep(clamp((reach + edge) / (edge * 2), 0, 1))
+  return cleared ? coverage * standClearing(x, s, seed) : coverage
 }
 
 export function standClearing(x: number, s: number, seed: number) {
@@ -261,7 +268,12 @@ export function woodlandUnderstory(
       if (thin > 1 && (latticeValue(column, row, seed + 3907) + 1) * thin >= 2) continue
       const margin = inside ? 0 : Math.sin(((coverage - from) / (to - from)) * Math.PI)
       if (rng() > (inside ? under : margin * share)) continue
-      if (Math.abs(x - world.road(s).x) < woodland.start - 8) continue
+      const away = Math.abs(x - world.road(s).x)
+      if (away < woodland.start - 8) continue
+      if (inside && woodland.underFade) {
+        const [from, to] = woodland.underFade
+        if (rng() < clamp((away - from) / (to - from), 0, 1)) continue
+      }
       const surface = world.surface(x, s)
       if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > 0.9) continue
       if (

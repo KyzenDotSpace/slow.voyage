@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { type Boulder, type Boulders, boulderMaterial, planFarFlora } from './boulders'
+import { type Boulder, type Boulders, boulderMaterial, planFarFlora, plantSolids } from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { crossingClearing } from './crossings'
@@ -240,14 +240,13 @@ export class OpenScenery {
       if (close)
         for (const plant of grove.far)
           if (plant.radius > 0)
-            grove.trunks.push({
-              x: plant.x,
-              s: plant.s,
-              radius: plant.radius,
-              rise: plant.rise,
-              top: (plant.ground ?? 0) + plant.rise,
-              material: boulderMaterial(this.world.settings.landscape, plant.kind),
-            })
+            for (const solid of plantSolids(this.world.settings.landscape, plant))
+              grove.trunks.push({
+                ...solid,
+                rise: plant.rise,
+                top: (plant.ground ?? 0) + plant.rise,
+                material: boulderMaterial(this.world.settings.landscape, plant.kind),
+              })
     }
     yield
     const houses = housesIn(this.world, left, near, size, size)
