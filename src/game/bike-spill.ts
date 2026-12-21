@@ -110,7 +110,7 @@ export class Spill {
     scale: THREE.Vector3
   } | null = null
   private holder = new THREE.Group()
-  private corners: THREE.Vector3[] = []
+  private points: THREE.Vector3[] = []
   private spans: FenceSpan[] = []
   private resting = 0
 
@@ -189,11 +189,16 @@ export class Spill {
     this.holder.updateWorldMatrix(true, false)
     this.holder.attach(figure)
     const inverse = this.holder.matrixWorld.clone().invert()
-    this.corners = []
-    for (const x of [box.min.x, box.max.x])
-      for (const y of [box.min.y, box.max.y])
-        for (const z of [box.min.z, box.max.z])
-          this.corners.push(new THREE.Vector3(x, y, z).applyMatrix4(inverse))
+    this.points = []
+    figure.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return
+      const toHolder = inverse.clone().multiply(object.matrixWorld)
+      const position = object.geometry.getAttribute('position')
+      for (let index = 0; index < position.count; index++)
+        this.points.push(
+          new THREE.Vector3().fromBufferAttribute(position, index).applyMatrix4(toHolder),
+        )
+    })
     const away = body.yaw + this.side * spillLayout.glance
     const forwardX = -Math.sin(away)
     const forwardS = Math.cos(away)
@@ -251,7 +256,7 @@ export class Spill {
 
   private lowest(turn: THREE.Quaternion) {
     let lowest = 0
-    for (const point of this.corners)
+    for (const point of this.points)
       lowest = Math.min(lowest, corner.copy(point).applyQuaternion(turn).y)
     return lowest
   }
