@@ -1368,10 +1368,11 @@ export class RoadEngine {
       refresh ||
       settings.daylight !== this.settings.daylight ||
       settings.weather !== this.settings.weather
+    const chosenQuality = settings.quality !== this.settings.quality && !this.automatic
     this.redraw = true
-    if (environmentChange && this.rendered) this.crossfade.capture()
+    if ((environmentChange || chosenQuality) && this.rendered) this.crossfade.capture()
     this.quality.pause(2)
-    if (settings.quality !== this.settings.quality && !this.automatic) {
+    if (chosenQuality) {
       this.scaleTarget = this.scaleShown = this.scaleApplied = 1
       this.cinemaBlocked = false
       this.shadowQuality = settings.quality
@@ -1416,6 +1417,7 @@ export class RoadEngine {
     this.configureShadows(graphicsBudget(this.renderer, this.shadowQuality))
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
+    if (chosenQuality && this.rendered) this.precompile()
   }
   swapVehicle() {
     if (this.disposed) return
@@ -1476,6 +1478,7 @@ export class RoadEngine {
           const budget = graphicsBudget(this.renderer, this.settings.quality)
           if (this.ultraLate && budget.ultra) this.crossfade.capture()
           this.configureCinema(budget)
+          if (this.rendered && budget.ultra) this.precompile()
           if (!this.ultraLate || !this.ultra) return
           this.ultraLate = false
           this.judgeUltra()
@@ -2174,7 +2177,7 @@ export class RoadEngine {
       Math.abs(this.physics.speed) < 0.01
     ) {
       this.lastTime = time
-      this.crossfade.rendered()
+      if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
       return
     }
     const wait = renderWait(this.paused, this.software && this.controlsBlocked && settled)
@@ -2725,7 +2728,7 @@ export class RoadEngine {
     this.car.group.updateMatrixWorld()
     this.workshop.frame(this.car)
     if (!this.compiling) this.drawScene()
-    this.crossfade.rendered()
+    if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
     if (!this.rendered) {
       this.canvas.style.visibility = ''
       this.cast?.expect(castKinds(this.settings))

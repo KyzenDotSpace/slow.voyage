@@ -1491,7 +1491,7 @@ export class Terrain {
       landscapeProfiles[settings.landscape].trees,
       landscapeProfiles[settings.landscape].boles,
     )
-    this.foliage.update(leafSeason(settings))
+    this.foliage.repaint(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
     this.grassDead.value.set(grassDead(settings.season))

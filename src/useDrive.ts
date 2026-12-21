@@ -18,7 +18,7 @@ import type { GarageJob } from './game/garage-session'
 import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { LifetimeStore, Odometer } from './game/odometer'
-import { cameras, loadSettings, storage } from './game/settings'
+import { cameras, loadSettings, rebuildsScene, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
@@ -110,11 +110,21 @@ export function useDrive() {
     hudCards.teach({ id: `teach-${lesson}`, title: message, hold: duration })
   }, [])
   const settingsRef = useRef(settings)
+  const rebuild = useRef<number | null>(null)
   const [callouts] = useState(() => new DrivingCallouts())
   const applySettings = (changes: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...changes }
     settingsRef.current = next
-    engine.current?.setSettings(next)
+    const live = engine.current
+    if (live && rebuildsScene(live.settings, next)) {
+      if (rebuild.current === null)
+        rebuild.current = requestAnimationFrame(() => {
+          setTimeout(() => {
+            rebuild.current = null
+            engine.current?.setSettings(settingsRef.current)
+          }, 0)
+        })
+    } else live?.setSettings(next)
     setSettings(next)
     try {
       localStorage.setItem('slow-voyage-settings', JSON.stringify(next))
