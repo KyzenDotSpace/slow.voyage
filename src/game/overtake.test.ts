@@ -322,6 +322,29 @@ test('with a burst front tyre autodrive limps on, keeps to the road and gets rou
   expect(run.car.hits).toBe(0)
 })
 
+test.each([
+  ['classic350', 15],
+  ['classic350', 22],
+  ['bear650', 22],
+] as const)(
+  'a %s passing a car at %p m/s on a straight leaves a metre and a half beside it, as a car does',
+  async (bike, pace) => {
+    const run = await prepare({ seed: 5, vehicle: 'motorcycle', bike }, 300, pace + 7, Flat, true)
+    clear(run)
+    const slow = place(run, 60, 1, pace)
+    let beside = Number.POSITIVE_INFINITY
+    for (let step = 0; step < 30 / dt; step++) {
+      advance(run, dt)
+      const frame = roadCoordinates(run.world, run.car.x, run.car.s)
+      if (Math.abs(slow.s - frame.s) > slow.halfLength + run.footprint.front) continue
+      const gap = Math.abs(slow.offset - frame.distance) - slow.halfWidth - run.footprint.halfWidth
+      beside = Math.min(beside, gap)
+    }
+    expect(run.pilot.overtake.passed).toBe(1)
+    expect(beside).toBeGreaterThan(1.5)
+  },
+)
+
 describe('overtaking decisions', () => {
   test.each([false, true])(
     'waits for oncoming traffic, then passes, right hand drive %p',
