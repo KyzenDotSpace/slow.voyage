@@ -26,8 +26,9 @@ export type BendName = (typeof bendNames)[number]
 export const bikeLayout = {
   bend: 0.22,
   growth: 1.1,
-  spill: 0.45,
+  spill: 0.05,
   sideSpill: 0.3,
+  throw: 0.45,
   topple: { mirror: 0.9, lever: 0.75, scuff: 0.85, marks: [0.6, 0, -0.6] },
 } as const
 
@@ -517,16 +518,17 @@ export class CarDamage {
   }
 
   private bendBike(x: number, nx: number, severity: number) {
-    if (this.chassis.wheels !== 2 || severity < bikeLayout.bend) return
+    if (this.chassis.wheels !== 2) return
     const lateral = Math.abs(nx) >= 0.5
+    if (severity >= (lateral ? bikeLayout.sideSpill : bikeLayout.spill) && !this.spill)
+      this.spill = { x, normalX: nx, severity }
+    if (severity < bikeLayout.bend) return
     const side = lateral ? Math.sign(nx) : Math.sign(x) || 1
     const flank = side > 0 ? 'Right' : 'Left'
     const grow = severity * bikeLayout.growth
     this.bends[`mirror${flank}`] = Math.min(1, this.bends[`mirror${flank}`] + grow)
     this.bends[`lever${flank}`] = Math.min(1, this.bends[`lever${flank}`] + grow * 0.8)
     this.bodyVersion++
-    if (severity >= (lateral ? bikeLayout.sideSpill : bikeLayout.spill) && !this.spill)
-      this.spill = { x, normalX: nx, severity }
   }
 
   takeSpill() {

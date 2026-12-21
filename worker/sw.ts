@@ -1,9 +1,15 @@
 declare const __CACHE_NAME__: string
 declare const __SHELL_URLS__: string[]
-declare const __WORLD_URLS__: string[]
+declare const __SCENERY_URLS__: string[]
+declare const __VEHICLE_URLS__: string[]
 declare const __LAZY_URLS__: string[]
 
-const known = new Set([...__SHELL_URLS__, ...__WORLD_URLS__, ...__LAZY_URLS__])
+const known = new Set([
+  ...__SHELL_URLS__,
+  ...__SCENERY_URLS__,
+  ...__VEHICLE_URLS__,
+  ...__LAZY_URLS__,
+])
 
 const worker = self as unknown as ServiceWorkerGlobalScope
 const hashed = (path: string) => path.startsWith('/assets/')
@@ -50,9 +56,10 @@ async function keep(cache: Cache, path: string) {
   if (response.ok && known.has(path)) await cache.put(path, response)
   return response.ok
 }
-async function fill() {
+async function fill(vehicles: boolean) {
   const cache = await caches.open(__CACHE_NAME__)
-  for (const path of __WORLD_URLS__) await keep(cache, path)
+  for (const path of __SCENERY_URLS__) await keep(cache, path)
+  if (vehicles) for (const path of __VEHICLE_URLS__) await keep(cache, path)
   return true
 }
 function pathOf(wanted: unknown) {
@@ -65,7 +72,7 @@ worker.addEventListener('message', (event) => {
   if (!reply) return
   const wanted: unknown = event.data?.keep
   const answer = async () => {
-    if (event.data?.fill === true) return fill()
+    if (event.data?.fill === true) return fill(event.data.vehicles !== false)
     const cache = await caches.open(__CACHE_NAME__)
     if (Array.isArray(wanted)) {
       const paths = wanted.flatMap((item) => {

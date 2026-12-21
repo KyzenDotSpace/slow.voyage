@@ -35,6 +35,7 @@ import {
   grassVertexHead,
   grassVertexNormal,
   slopeHeight,
+  vergeBand,
   vergeHeight,
 } from './grass'
 import {
@@ -1049,6 +1050,7 @@ export class Terrain {
         Math.min(0.8 + rng() * 0.8, roadsideScale),
         (0.55 + rng() * 0.65) *
           vergeHeight(roadsideDistance - halfWidth - roadLayout.shoulder) *
+          vergeBand(roadsideDistance - halfWidth - roadLayout.shoulder, s) *
           slopeHeight(groundSurface.normal.y),
         Math.min(0.8 + rng() * 0.8, roadsideScale),
       )
@@ -1489,7 +1491,7 @@ export class Terrain {
       landscapeProfiles[settings.landscape].trees,
       landscapeProfiles[settings.landscape].boles,
     )
-    this.foliage.update(leafSeason(settings))
+    this.foliage.repaint(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
     this.grassDead.value.set(grassDead(settings.season))

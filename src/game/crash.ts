@@ -2,6 +2,7 @@ import { BikeBends } from './bike-bends'
 import { Spill } from './bike-spill'
 import { bodyFootprint, bodyFor } from './car-bodies'
 import {
+  bikeLayout,
   CarDamage,
   type Chassis,
   cornerOf,
@@ -273,7 +274,13 @@ export class Crash {
           : Math.abs(spill.normalX) >= 0.5
             ? -Math.sign(spill.normalX)
             : Math.sign(spill.x) || 1
-      this.spill.begin(side, Math.abs(bank), physics, model.group)
+      this.spill.begin(
+        side,
+        Math.abs(bank),
+        physics,
+        model.group,
+        spill.severity < bikeLayout.throw,
+      )
     }
     const toppled = this.spill.update(dt, physics)
     if (toppled) this.damage.topple(this.spill.side)

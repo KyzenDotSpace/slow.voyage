@@ -18,9 +18,9 @@ import type { GarageJob } from './game/garage-session'
 import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { LifetimeStore, Odometer } from './game/odometer'
-import { cameras, loadSettings, storage } from './game/settings'
+import { cameras, loadSettings, rebuildsScene, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
-import { slowLink } from './game/slow-link'
+import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
@@ -110,11 +110,21 @@ export function useDrive() {
     hudCards.teach({ id: `teach-${lesson}`, title: message, hold: duration })
   }, [])
   const settingsRef = useRef(settings)
+  const rebuild = useRef<number | null>(null)
   const [callouts] = useState(() => new DrivingCallouts())
   const applySettings = (changes: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...changes }
     settingsRef.current = next
-    engine.current?.setSettings(next)
+    const live = engine.current
+    if (live && rebuildsScene(live.settings, next)) {
+      if (rebuild.current === null)
+        rebuild.current = requestAnimationFrame(() => {
+          setTimeout(() => {
+            rebuild.current = null
+            engine.current?.setSettings(settingsRef.current)
+          }, 0)
+        })
+    } else live?.setSettings(next)
     setSettings(next)
     try {
       localStorage.setItem('slow-voyage-settings', JSON.stringify(next))
@@ -388,12 +398,19 @@ export function useDrive() {
   useEffect(() => {
     if (!ready) return
     let filling: ReturnType<typeof setTimeout> | undefined
+    let waiting = () => {}
     const prefetch = () => engine.current?.openPrefetch()
+    const fill = (worker: ServiceWorker, vehicles: boolean) => {
+      clearTimeout(filling)
+      filling = setTimeout(() => void ask(worker, { fill: true, vehicles }), offlineFill.delay)
+    }
     const settle = async (worker: ServiceWorker | null) => {
       if (worker && (await keepLoaded(worker))) setOffline(true)
       prefetch()
-      if (worker && !slowLink())
-        filling = setTimeout(() => void ask(worker, { fill: true }), offlineFill.delay)
+      if (!worker) return
+      const metered = meteredLink()
+      if (!slowLink()) fill(worker, !metered)
+      if (metered) waiting = whenUnmetered(() => fill(worker, true))
     }
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       void navigator.serviceWorker
@@ -409,7 +426,10 @@ export function useDrive() {
         })
         .catch(prefetch)
     } else prefetch()
-    return () => clearTimeout(filling)
+    return () => {
+      clearTimeout(filling)
+      waiting()
+    }
   }, [ready])
   useEffect(() => {
     engine.current?.setControlsBlocked(panel || help)

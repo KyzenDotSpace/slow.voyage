@@ -4,6 +4,7 @@ import { landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
 import { roadSigns } from './road-signs'
 import { thicketKeepouts, thicketLayout, vergeThicket } from './thicket'
+import { woodlandUnderstory } from './woodland'
 import { defaults, World } from './world'
 
 const forest = new World({ ...defaults, landscape: 'forest' })
@@ -116,4 +117,18 @@ test('the thicket is the same however the road is cut into tiles', () => {
 test('a landscape without a thicket grows none', () => {
   const canyon = new World({ ...defaults, landscape: 'canyon' })
   expect(vergeThicket(canyon, 0, 1200, landscapeProfiles.canyon.roadside.thicket ?? 0)).toEqual([])
+})
+
+test('verge and understory shrubs mix low spreading mats, domes and upright clumps', () => {
+  const understory = [0, 1, 2, 3, 4].flatMap((tile) =>
+    woodlandUnderstory(forest, forest.road(tile * 256 + 128).x - 128, tile * 256, 256, 256),
+  )
+  for (const plants of [span.filter((plant) => !plant.cover), understory]) {
+    const shape = plants.map((plant) => plant.width / plant.height)
+    const share = (test: (ratio: number) => boolean) => shape.filter(test).length / shape.length
+    expect(plants.length).toBeGreaterThan(100)
+    expect(share((ratio) => ratio >= 2)).toBeGreaterThan(0.2)
+    expect(share((ratio) => ratio <= 0.8)).toBeGreaterThan(0.12)
+    expect(share((ratio) => ratio > 1 && ratio < 1.55)).toBeGreaterThan(0.25)
+  }
 })

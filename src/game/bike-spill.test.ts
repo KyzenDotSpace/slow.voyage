@@ -4,7 +4,11 @@ import { lieAngle, lowestAt, Spill, type SpillBody, spillLayout } from './bike-s
 import type { Trunk } from './collision'
 import { defaults, World } from './world'
 
-function scene(world: World, s: number) {
+function scene(
+  world: World,
+  s: number,
+  shape: THREE.BufferGeometry = new THREE.BoxGeometry(0.45, 1.4, 0.6),
+) {
   const root = new THREE.Group()
   const spill = new Spill()
   root.add(spill.group)
@@ -21,7 +25,7 @@ function scene(world: World, s: number) {
   const bars = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.05))
   bars.position.set(0, 1.05, -0.6)
   body.add(shell, bars)
-  const figure = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, 0.6))
+  const figure = new THREE.Mesh(shape)
   figure.name = 'Rider'
   figure.position.set(0, 1.0, 0.1)
   bike.add(body, figure)
@@ -83,6 +87,45 @@ describe('a bike going down', () => {
     expect(spill.active).toBe(false)
     expect(figure.parent).toBe(home)
     expect(figure.position.toArray()).toEqual(place.toArray())
+  })
+
+  test('a tumbling rider touches the ground instead of hovering over it', () => {
+    const world = new World(defaults)
+    const s = 900
+    const { spill, bike, figure, road } = scene(world, s, new THREE.IcosahedronGeometry(0.5, 2))
+    const body = rider(world, s, road.yaw)
+    spill.begin(1, 0, body, bike)
+    let hover = 0
+    let grounded = 0
+    for (let step = 0; step < 60 * 4; step++) {
+      spill.update(1 / 60, body)
+      const thrown = spill.rider
+      if (!thrown?.grounded) continue
+      grounded++
+      spill.group.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(figure, true)
+      hover = Math.max(hover, box.min.y - world.restingHeight(thrown.x, thrown.s))
+    }
+    expect(grounded).toBeGreaterThan(60)
+    expect(hover).toBeLessThan(0.03)
+  })
+
+  test('a slow knock drops the rider within two metres while a hard hit throws them clear', () => {
+    const world = new World(defaults)
+    const s = 900
+    const landing = (hitSpeed: number, knock: boolean) => {
+      const { spill, bike, road } = scene(world, s)
+      const body = { ...rider(world, s, road.yaw), hitSpeed }
+      spill.begin(1, 0, body, bike, knock)
+      for (let step = 0; step < 60 * 6; step++) spill.update(1 / 60, body)
+      const thrown = spill.rider
+      if (!thrown) throw new Error('no rider')
+      return Math.hypot(thrown.x - body.x, thrown.s - body.s)
+    }
+    expect(landing(15 / 3.6, true)).toBeGreaterThan(0.8)
+    expect(landing(33 / 3.6, true)).toBeLessThan(2.2)
+    expect(landing(33 / 3.6, true)).toBeGreaterThan(landing(15 / 3.6, true))
+    expect(landing(40 / 3.6, false)).toBeGreaterThan(4)
   })
 
   test('a rider thrown at a tree is stopped by it instead of passing through', () => {

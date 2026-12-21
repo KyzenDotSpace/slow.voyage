@@ -9,7 +9,7 @@ import { originSteps } from './origin'
 import { type RoadSample, roadCoordinates, roadLevel } from './road'
 import { loadGroundDetail, loadRockSurface } from './rock'
 import { woodlandCoverage } from './woodland'
-import { clamp, random, type Settings, shoreHeight, type World } from './world'
+import { clamp, random, type Settings, shoreHeight, type Weather, type World } from './world'
 
 export function groundGeometry(
   world: World,
@@ -368,6 +368,43 @@ export const farRelief = {
   snowSpread: 45,
   couloir: 0.85,
 } as const
+export const farRange = {
+  from: 450,
+  to: 1100,
+  layer: { near: 700, far: 2600, least: 0.4, most: 1 },
+  rise: { base: 30, top: 220, low: 1.3, high: 0.5 },
+  sky: { closed: 0.5, bright: 1.3, open: [0.3, 0.95] },
+  lean: [0.55, 1.5],
+  steep: { slope: [0.3, 0.65], rock: [0.32, 0.38, 0.5], bare: 1 },
+  rib: { steep: [0.35, 0.65], crest: [0.56, 0.8], white: [0.5, 0.72], tone: 0.42, share: 0.9 },
+  hollow: 0.45,
+} as const
+
+export const farVeil: Record<Weather, number> = {
+  clear: 0,
+  overcast: 1,
+  rain: 1,
+  storm: 1,
+  fog: 0.6,
+}
+export const farThin: Record<Weather, number> = {
+  clear: 0,
+  overcast: 1,
+  rain: 0.4,
+  storm: 0.3,
+  fog: 0.5,
+}
+
+export function farFog(chunk: string) {
+  const { near, far, least, most } = farRange.layer
+  return chunk.replace(
+    'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+    `float farLayer = mix(${least.toFixed(2)}, ${most.toFixed(2)}, smoothstep(${near.toFixed(1)}, ${far.toFixed(1)}, fieldReach));
+	float farBase = mix(${farRange.rise.low.toFixed(2)}, ${farRange.rise.high.toFixed(2)}, smoothstep(${farRange.rise.base.toFixed(1)}, ${farRange.rise.top.toFixed(1)}, fieldHeight));
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, clamp( fogFactor * mix(1.0, farLayer * mix(1.0, farBase, fieldThin), farVeiled), 0.0, 1.0 ) );`,
+  )
+}
+
 export const snowScour = { scale: 0.012, warp: 18, calm: 0.4, exposed: 1.4 } as const
 export const snowHold = { from: 0.1, to: 0.3, steep: [0.55, 0.8] } as const
 
@@ -436,6 +473,8 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldDetailMap: { value: loadGroundDetail() },
     fieldDetail: { value: 1 },
     fieldFarBump: { value: 1 },
+    fieldVeil: { value: 0 },
+    fieldThin: { value: 0 },
     fieldDryGrass: { value: new THREE.Color() },
     fieldDryness: { value: 0 },
     fieldMeadowShade: { value: new THREE.Color() },
@@ -548,6 +587,8 @@ uniform float fieldBreakup;
 uniform float fieldSand;
 uniform float fieldSheer;
 uniform float fieldFrost;
+uniform float fieldVeil;
+uniform float fieldThin;
 uniform float fieldSnowLine;
 uniform vec3 fieldThaw;
 uniform float fieldFoam;
@@ -857,6 +898,15 @@ if (farFace > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.81, 0.85) * (0.9 + farFine * 0.1), farSnow);
 }
 #endif
+float farVeiled = smoothstep(${farRange.from.toFixed(1)}, ${farRange.to.toFixed(1)}, fieldReach) * fieldVeil;
+float farHollow = farFace * (1.0 - smoothstep(0.25, 0.6, farRidge));
+float farRib = smoothstep(${farRange.rib.steep[0].toFixed(2)}, ${farRange.rib.steep[1].toFixed(2)}, fieldSlope) * smoothstep(${farRange.rib.crest[0].toFixed(2)}, ${farRange.rib.crest[1].toFixed(2)}, farRidge) * farFace;
+float farWhite = smoothstep(${farRange.rib.white[0].toFixed(2)}, ${farRange.rib.white[1].toFixed(2)}, dot(diffuseColor.rgb, vec3(0.3333)));
+diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * ${farRange.rib.tone.toFixed(2)}, farRib * farWhite * farVeiled * ${farRange.rib.share.toFixed(2)});
+float farSteep = smoothstep(${farRange.steep.slope[0].toFixed(2)}, ${farRange.steep.slope[1].toFixed(2)}, fieldSlope) * farVeiled;
+diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * ${farRange.rib.tone.toFixed(2)}, farSteep * farWhite * (1.0 - farHollow) * ${farRange.steep.bare.toFixed(2)});
+diffuseColor.rgb *= mix(vec3(1.0), ${vector(farRange.steep.rock)}, farSteep);
+float farSky = mix(1.0, mix(${farRange.sky.closed.toFixed(2)}, ${farRange.sky.bright.toFixed(2)}, smoothstep(${farRange.sky.open[0].toFixed(2)}, ${farRange.sky.open[1].toFixed(2)}, fieldNormal.y)) * (1.0 - farHollow * ${farRange.hollow.toFixed(2)}), farVeiled);
 float groveFloor = fieldGroveCover * (1.0 - smoothstep(0.4, 0.65, fieldSlope));
 diffuseColor.rgb *= 1.0 - groveFloor * 0.32;
 if (fieldUndergrowth > 0.0) {
@@ -901,6 +951,17 @@ reflectedLight.indirectDiffuse += sheerFace * ${sheerLook.fill.toFixed(2)} * BRD
 reflectedLight.indirectDiffuse += rockBlend * fieldFrost * BRDF_Lambert(max(diffuseColor.rgb,fieldRock*0.48)) * hemisphereLights[0].skyColor * 0.62;
 #endif`,
       )
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <aomap_fragment>',
+          `#include <aomap_fragment>
+#if NUM_DIR_LIGHTS > 0
+float farLean = dot(normal, directionalLights[0].direction) * 0.5 + 0.5;
+farSky *= mix(1.0, mix(${farRange.lean[0].toFixed(2)}, ${farRange.lean[1].toFixed(2)}, farLean), farVeiled);
+#endif
+reflectedLight.indirectDiffuse *= farSky;`,
+        )
+        .replace('#include <fog_fragment>', farFog(THREE.ShaderChunk.fog_fragment))
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `#ifdef USE_BUMPMAP
