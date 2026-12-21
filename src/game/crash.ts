@@ -21,11 +21,12 @@ import { PartDebris } from './part-debris'
 import type { Particles } from './particles'
 import type { CarPhysics } from './physics'
 import { vehicleMetrics } from './vehicles'
-import type { Settings } from './world'
+import { angleDifference, type Settings } from './world'
 
 export const crashLayout = {
   scrapeHard: 0.7,
   tipped: 0.6,
+  turned: 0.6,
   knock: 1.4,
   knockFull: 6,
   tinkle: 0.35,
@@ -36,11 +37,16 @@ export interface ResetState {
   damaged: boolean
   offRoad: boolean
   tipped: boolean
+  turned: boolean
 }
 
 export function resetPlan(state: ResetState) {
   if (!state.damaged) return { repair: false, recover: true }
-  return { repair: true, recover: state.offRoad || state.tipped }
+  return { repair: true, recover: state.offRoad || state.tipped || state.turned }
+}
+
+export function turnedAcross(pose: Pick<CarPhysics, 'yaw'>, roadYaw: number) {
+  return Math.abs(angleDifference(pose.yaw, roadYaw)) > crashLayout.turned
 }
 
 export function tipped(pose: Pick<CarPhysics, 'roll' | 'pitch'>) {

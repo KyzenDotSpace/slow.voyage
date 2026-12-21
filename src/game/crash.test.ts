@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Crash, resetPlan, tipped, toCar, turnToCar } from './crash'
+import { Crash, resetPlan, tipped, toCar, turnedAcross, turnToCar } from './crash'
 import { lampState } from './damage'
 import { CarPhysics, type Input } from './physics'
 import { defaults, type Settings, World } from './world'
@@ -32,8 +32,8 @@ const cruise: Input = {
   regenBrake: 0,
 }
 
-function rig(rails = false) {
-  const settings = { ...defaults }
+function rig(rails = false, overrides: Partial<Settings> = {}) {
+  const settings = { ...defaults, ...overrides }
   const car = new CarPhysics(new OpenRoad(settings, rails))
   const crash = new Crash()
   crash.fit(settings)
@@ -171,29 +171,29 @@ describe('crashes in the physics', () => {
 
 describe('one key for reset and repair', () => {
   test('a clean car is put back on the road', () => {
-    expect(resetPlan({ damaged: false, offRoad: false, tipped: false })).toEqual({
+    expect(resetPlan({ damaged: false, offRoad: false, tipped: false, turned: false })).toEqual({
       repair: false,
       recover: true,
     })
-    expect(resetPlan({ damaged: false, offRoad: true, tipped: false })).toEqual({
+    expect(resetPlan({ damaged: false, offRoad: true, tipped: false, turned: false })).toEqual({
       repair: false,
       recover: true,
     })
   })
 
   test('a damaged car on the road is repaired where it stands', () => {
-    expect(resetPlan({ damaged: true, offRoad: false, tipped: false })).toEqual({
+    expect(resetPlan({ damaged: true, offRoad: false, tipped: false, turned: false })).toEqual({
       repair: true,
       recover: false,
     })
   })
 
   test('a damaged car off the road or tipped over is repaired and put back', () => {
-    expect(resetPlan({ damaged: true, offRoad: true, tipped: false })).toEqual({
+    expect(resetPlan({ damaged: true, offRoad: true, tipped: false, turned: false })).toEqual({
       repair: true,
       recover: true,
     })
-    expect(resetPlan({ damaged: true, offRoad: false, tipped: true })).toEqual({
+    expect(resetPlan({ damaged: true, offRoad: false, tipped: true, turned: false })).toEqual({
       repair: true,
       recover: true,
     })
@@ -212,9 +212,49 @@ describe('one key for reset and repair', () => {
     car.speed = 30
     run(scene, 1.5)
     expect(crash.damaged).toBe(true)
-    const plan = resetPlan({ damaged: crash.damaged, offRoad: car.offroad, tipped: tipped(car) })
+    const plan = resetPlan({
+      damaged: crash.damaged,
+      offRoad: car.offroad,
+      tipped: tipped(car),
+      turned: turnedAcross(car, car.world.road(car.s).yaw),
+    })
     expect(plan).toEqual({ repair: true, recover: false })
     expect(crash.repair()).toBe(true)
     expect(crash.damaged).toBe(false)
+  })
+
+  test('a damaged vehicle turned across the road is repaired and put back', () => {
+    expect(resetPlan({ damaged: true, offRoad: false, tipped: false, turned: true })).toEqual({
+      repair: true,
+      recover: true,
+    })
+  })
+
+  test('a vehicle is turned across the road once its heading leaves the road by the limit', () => {
+    expect(turnedAcross({ yaw: 0.2 }, 0)).toBe(false)
+    expect(turnedAcross({ yaw: 1.16 }, 0)).toBe(true)
+    expect(turnedAcross({ yaw: Math.PI }, 0)).toBe(true)
+    expect(turnedAcross({ yaw: 3.1 }, -3.1)).toBe(false)
+  })
+
+  test('a bike that stops nose on against the rail drives off once reset puts it back', () => {
+    const scene = rig(true, { vehicle: 'motorcycle' })
+    const { car, crash } = scene
+    car.yaw = -1.2
+    car.speed = 9
+    run(scene, 2.5)
+    expect(crash.damaged).toBe(true)
+    const turned = turnedAcross(car, car.world.road(car.s).yaw)
+    expect(turned).toBe(true)
+    const plan = resetPlan({ damaged: true, offRoad: car.offroad, tipped: tipped(car), turned })
+    expect(plan).toEqual({ repair: true, recover: true })
+    crash.repair()
+    const stuck = rig(true, { vehicle: 'motorcycle' })
+    Object.assign(stuck.car, { x: car.x, s: car.s, yaw: car.yaw, speed: 0 })
+    run(stuck, 3, { ...cruise, throttle: 1 }, false)
+    expect(stuck.car.speed).toBeLessThan(1)
+    car.reset(car.s, car.drivingOffset)
+    run(scene, 3, { ...cruise, throttle: 1 }, false)
+    expect(car.speed).toBeGreaterThan(5)
   })
 })
