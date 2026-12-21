@@ -26,8 +26,10 @@ export type BendName = (typeof bendNames)[number]
 export const bikeLayout = {
   bend: 0.22,
   growth: 1.1,
-  spill: 0.45,
+  spill: 0.05,
   sideSpill: 0.3,
+  throw: 0.45,
+  loss: { pace: 30 / 3.6, into: 1.5, hard: 0.3 },
   topple: { mirror: 0.9, lever: 0.75, scuff: 0.85, marks: [0.6, 0, -0.6] },
 } as const
 
@@ -35,6 +37,7 @@ export interface BikeSpill {
   x: number
   normalX: number
   severity: number
+  pace: number
 }
 
 function freshBends(): Record<BendName, number> {
@@ -178,6 +181,7 @@ export interface Impact {
   material: ObstacleMaterial
   under?: boolean
   over?: number
+  pace?: number
 }
 
 export interface Dent {
@@ -447,6 +451,7 @@ export class CarDamage {
 
   strike(impact: Impact) {
     const severity = severityOf(impact.speed, impact.material)
+    this.unseat(impact, severity)
     if (severity <= 0) return 0
     const { footprint } = this.chassis
     const point =
@@ -516,17 +521,29 @@ export class CarDamage {
     this.bodyVersion++
   }
 
-  private bendBike(x: number, nx: number, severity: number) {
-    if (this.chassis.wheels !== 2 || severity < bikeLayout.bend) return
+  private unseat(impact: Impact, severity: number) {
+    if (this.chassis.wheels !== 2 || this.spill || impact.under || impact.over) return
+    const length = Math.hypot(impact.normalX, impact.normalS) || 1
+    const nx = impact.normalX / length
     const lateral = Math.abs(nx) >= 0.5
+    const pace = impact.pace ?? 0
+    const { loss } = bikeLayout
+    const struck = severity >= (lateral ? bikeLayout.sideSpill : bikeLayout.spill)
+    const glanced =
+      pace >= loss.pace && impact.speed >= loss.into && hardness[impact.material] >= loss.hard
+    if (struck || glanced) this.spill = { x: impact.x, normalX: nx, severity, pace }
+  }
+
+  private bendBike(x: number, nx: number, severity: number) {
+    if (this.chassis.wheels !== 2) return
+    const lateral = Math.abs(nx) >= 0.5
+    if (severity < bikeLayout.bend) return
     const side = lateral ? Math.sign(nx) : Math.sign(x) || 1
     const flank = side > 0 ? 'Right' : 'Left'
     const grow = severity * bikeLayout.growth
     this.bends[`mirror${flank}`] = Math.min(1, this.bends[`mirror${flank}`] + grow)
     this.bends[`lever${flank}`] = Math.min(1, this.bends[`lever${flank}`] + grow * 0.8)
     this.bodyVersion++
-    if (severity >= (lateral ? bikeLayout.sideSpill : bikeLayout.spill) && !this.spill)
-      this.spill = { x, normalX: nx, severity }
   }
 
   takeSpill() {

@@ -15,9 +15,15 @@ export const roadConditionLayout = {
   potholeDepth: 0.07,
   potholeEdge: 0.5,
   puddleLevel: { rain: 0.46, storm: 0.42 },
+  rutPool: 0.4,
+  crownShed: 0.04,
+  rutBreak: { length: 2, gain: 2, offset: 0.6 },
+  edgeBreak: { length: 5, gain: 1.6, offset: 0.35 },
   puddleBreak: [
     { scale: 0.9, amount: 0.2, shift: [31, 7] },
-    { scale: 3.4, amount: 0.07, shift: [13, 59] },
+    { scale: 3.4, amount: 0.1, shift: [13, 59] },
+    { scale: 9, amount: 0.07, shift: [47, 23] },
+    { scale: 21, amount: 0.07, shift: [19, 83] },
   ],
 } as const
 
@@ -187,15 +193,17 @@ export function paintConditionRow(bed: RoadBed, row: number, target: Uint8Array,
     const across = (column + 0.5) / columns
     const out = Math.abs(across - 0.5) * width
     const metres = across * width
-    const rut = Math.max(
-      0,
-      1 - Math.abs(out - wheelTrack) / 0.6,
-      band(out, halfWidth - 0.66, halfWidth) * 0.9,
-    )
+    const { rutPool, crownShed, rutBreak, edgeBreak } = roadConditionLayout
+    const rut = Math.max(0, 1 - Math.abs(out - wheelTrack) / 0.6)
+    const edge = band(out, halfWidth - 0.66, halfWidth) * 0.9
+    const broken = (layout: { length: number; gain: number; offset: number }, salt: number) =>
+      band(noise(metres / 1.2, along / layout.length, salt, seed), 0.3, 0.7) * layout.gain -
+      layout.offset
     const basin =
       noise(metres / 2, along / 9, 61, seed) * 0.62 +
       noise(metres, along / 2.6, 67, seed) * 0.26 +
-      rut * 0.2
+      Math.max(rut * broken(rutBreak, 97), edge * broken(edgeBreak, 101)) * rutPool -
+      crownShed
     const hole = damage[column] ?? 0
     const pool = pooling(drain, metres - halfWidth, halfWidth)
     const water = clamp01(basin * (0.72 + stretch * 0.4) * pool.surface + hole * 0.5 * pool.holes)

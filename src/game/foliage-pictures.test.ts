@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { barkMoss, boleLayout, Foliage, leafGrade } from './foliage'
+import { barkMoss, boleLayout, Foliage, leafGrade, pictureWait } from './foliage'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 
 const requested: string[] = []
@@ -95,4 +95,28 @@ test('green moss on a trunk below its crown takes the bark shading, not the leaf
   expect(shader.fragmentShader).toContain('foliageBole > 0.0 ?')
   expect(barkMoss.fade).toBeLessThan(1)
   expect(leafGrade.root).toBeLessThan(0.5)
+})
+
+test('a new landscape keeps its old tree atlas until its own pictures arrive, and paints anyway after a short wait', async () => {
+  const own = landscapeIds.find((id) => landscapeProfiles[id].trees)
+  if (!own) throw new Error('No landscape has its own tree pictures')
+  const foliage = new Foliage('summer')
+  let painted = 0
+  const paint = foliage.update.bind(foliage)
+  foliage.update = (season) => {
+    painted++
+    paint(season)
+  }
+  foliage.repaint('summer')
+  expect(painted).toBe(1)
+  expect(foliage.stale).toBe(false)
+  foliage.use(landscapeProfiles[own].trees)
+  expect(foliage.loading).toBe(true)
+  foliage.repaint('summer')
+  expect(painted).toBe(1)
+  expect(foliage.stale).toBe(true)
+  await Bun.sleep(pictureWait + 50)
+  expect(painted).toBe(2)
+  expect(foliage.stale).toBe(false)
+  foliage.dispose()
 })

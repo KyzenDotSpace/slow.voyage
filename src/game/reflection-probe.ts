@@ -23,6 +23,9 @@ export class ReflectionProbe {
   get texture() {
     return this.target.texture
   }
+  get centre() {
+    return this.rig.position
+  }
   update(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,

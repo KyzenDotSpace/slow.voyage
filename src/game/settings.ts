@@ -33,6 +33,20 @@ const numericRanges = {
   mouseSensitivity: [0.5, 2],
 } as const
 export const cameras = ['chase', 'bonnet', 'door', 'cockpit', 'cinematic'] as const
+const rebuilding = [
+  'landscape',
+  'seed',
+  'roadMode',
+  'roadWidth',
+  'season',
+  'units',
+  'rocks',
+  'quality',
+] as const satisfies readonly (keyof Settings)[]
+
+export function rebuildsScene(from: Settings, to: Settings) {
+  return rebuilding.some((key) => from[key] !== to[key])
+}
 export function decodeSettings(stored: unknown): Settings {
   try {
     if (!stored || typeof stored !== 'object') return { ...defaults }

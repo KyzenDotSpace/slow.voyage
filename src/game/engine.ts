@@ -85,6 +85,7 @@ import {
   ultraReach,
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
+import { farThin, farVeil } from './ground'
 import { railLook } from './guard-rail'
 import { beamBlocked, beamWanted } from './high-beam'
 import { HoodGauge } from './hood'
@@ -142,7 +143,7 @@ import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, Terrain } from './terrain'
-import { Traffic } from './traffic'
+import { Traffic, trafficLayout } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
@@ -743,6 +744,7 @@ export class RoadEngine {
       this.life.shadeAt = (x, s) => canopy.shadeAt(x, s)
       this.scene.add(this.life.group, this.cast.group)
       this.traffic = new Traffic(this.world)
+      this.traffic.holdOncoming()
       this.scene.add(this.traffic.group)
     }
     const terrain = this.terrain
@@ -1079,6 +1081,7 @@ export class RoadEngine {
   }
   start(assistance: AssistanceMode = 'off') {
     this.started = true
+    this.traffic?.holdOncoming(trafficLayout.quietStart)
     this.physics.chillTyres(this.settings)
     this.assistance = assistance
     this.pilot.reset()
@@ -1366,10 +1369,11 @@ export class RoadEngine {
       refresh ||
       settings.daylight !== this.settings.daylight ||
       settings.weather !== this.settings.weather
+    const chosenQuality = settings.quality !== this.settings.quality && !this.automatic
     this.redraw = true
-    if (environmentChange && this.rendered) this.crossfade.capture()
+    if ((environmentChange || chosenQuality) && this.rendered) this.crossfade.capture()
     this.quality.pause(2)
-    if (settings.quality !== this.settings.quality && !this.automatic) {
+    if (chosenQuality) {
       this.scaleTarget = this.scaleShown = this.scaleApplied = 1
       this.cinemaBlocked = false
       this.shadowQuality = settings.quality
@@ -1414,6 +1418,7 @@ export class RoadEngine {
     this.configureShadows(graphicsBudget(this.renderer, this.shadowQuality))
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
+    if (chosenQuality && this.rendered) this.precompile()
   }
   swapVehicle() {
     if (this.disposed) return
@@ -1474,6 +1479,7 @@ export class RoadEngine {
           const budget = graphicsBudget(this.renderer, this.settings.quality)
           if (this.ultraLate && budget.ultra) this.crossfade.capture()
           this.configureCinema(budget)
+          if (this.rendered && budget.ultra) this.precompile()
           if (!this.ultraLate || !this.ultra) return
           this.ultraLate = false
           this.judgeUltra()
@@ -1813,6 +1819,10 @@ export class RoadEngine {
     this.renderer.toneMappingExposure = profile.exposure * coveredLight(this.shelter.seen).exposure
     const snow = snowCover(this.settings)
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
+    this.terrain.grassMaterial.fieldUniforms.fieldVeil.value =
+      farVeil[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
+    this.terrain.grassMaterial.fieldUniforms.fieldThin.value =
+      farThin[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     crossingSnow.value = snow
     rockSnow.value = snow
@@ -2172,7 +2182,7 @@ export class RoadEngine {
       Math.abs(this.physics.speed) < 0.01
     ) {
       this.lastTime = time
-      this.crossfade.rendered()
+      if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
       return
     }
     const wait = renderWait(this.paused, this.software && this.controlsBlocked && settled)
@@ -2723,7 +2733,7 @@ export class RoadEngine {
     this.car.group.updateMatrixWorld()
     this.workshop.frame(this.car)
     if (!this.compiling) this.drawScene()
-    this.crossfade.rendered()
+    if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
     if (!this.rendered) {
       this.canvas.style.visibility = ''
       this.cast?.expect(castKinds(this.settings))
@@ -2814,6 +2824,7 @@ export class RoadEngine {
   mirrorScene() {
     const mirror = this.mirror
     this.water.reflect(null)
+    this.terrain.roadSurface.reflect(null)
     if (!mirror || this.software || this.settings.quality === 'low') return
     const unlit = (group: THREE.Object3D) =>
       group.children.filter((part) => !(part instanceof THREE.Light))
@@ -2835,7 +2846,10 @@ export class RoadEngine {
           ? 6
           : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
     )
-    if (mirror.ready) this.water.reflect(mirror.texture)
+    if (mirror.ready) {
+      this.water.reflect(mirror.texture)
+      this.terrain.roadSurface.reflect(mirror.texture, mirror.centre)
+    }
     if (mirror.ready && !this.mirrored) {
       this.mirrored = true
       this.reflect(this.car.group, this.scene.environment)
@@ -2856,6 +2870,8 @@ export class RoadEngine {
       air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
       air.mist = this.mistAmount
+      air.aloft = this.terrain.grassMaterial.fieldUniforms.fieldVeil.value
+      air.thin = this.terrain.grassMaterial.fieldUniforms.fieldThin.value
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {

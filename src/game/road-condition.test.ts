@@ -342,3 +342,37 @@ test('rain leaves standing puddles on rolling roads, not only on the level', () 
     expect(share('storm')).toBeGreaterThan(share('rain'))
   }
 })
+
+test('rain pools in the wheel ruts and along the edge in short broken patches, leaving the crown mostly dry', () => {
+  const track = roadway.lane - 0.12
+  const wet = { edge: 0, rut: 0, crown: 0 }
+  const seen = { edge: 0, rut: 0, crown: 0 }
+  const runs: number[] = []
+  for (const other of [seed, 7]) {
+    const bed = levelBed(other, roadway)
+    let run = 0
+    for (let s = 200; s < 1700; s += 0.5) {
+      for (const distance of [-3.6, -track, -0.3, 0.3, track, 3.6]) {
+        const out = Math.abs(distance)
+        const zone = out > 3 ? 'edge' : out > 1 ? 'rut' : 'crown'
+        const pooled =
+          puddleDepth('rain', bed, s, distance, undefined, puddleBreakAt(other, distance, s)) > 0.5
+        wet[zone] += pooled ? 1 : 0
+        seen[zone]++
+        if (distance === track) {
+          if (pooled) run += 0.5
+          else if (run > 0) {
+            runs.push(run)
+            run = 0
+          }
+        }
+      }
+    }
+  }
+  const share = (zone: keyof typeof wet) => wet[zone] / seen[zone]
+  expect(share('edge')).toBeGreaterThan(share('crown') * 4)
+  expect(share('rut')).toBeGreaterThan(share('crown') * 3)
+  expect(share('rut')).toBeLessThan(0.5)
+  runs.sort((a, b) => a - b)
+  expect(runs[runs.length >> 1] ?? 0).toBeLessThan(5)
+})

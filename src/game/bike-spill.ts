@@ -33,6 +33,7 @@ export const spillLayout = {
     lie: 1.4,
     rest: 0.9,
     footprint: { front: 0.45, rear: 0.45, halfWidth: 0.28 } satisfies Footprint,
+    knock: { carry: 0.3, toss: 0.5, aside: 1.6, spin: 0.7 },
   },
   recover: 2.2,
 } as const
@@ -156,7 +157,7 @@ export class Spill {
     return this.side > 0 ? this.lie.right : this.lie.left
   }
 
-  begin(side: number, tilt: number, body: SpillBody, bike: THREE.Object3D) {
+  begin(side: number, tilt: number, body: SpillBody, bike: THREE.Object3D, knock = false) {
     if (this.active) return
     this.phase = 'falling'
     this.side = side
@@ -164,10 +165,10 @@ export class Spill {
     this.rate = spillLayout.push
     this.landed = false
     this.resting = 0
-    this.throw(body, bike)
+    this.throw(body, bike, knock)
   }
 
-  private throw(body: SpillBody, bike: THREE.Object3D) {
+  private throw(body: SpillBody, bike: THREE.Object3D, knock: boolean) {
     const figure = this.figure
     if (!figure?.parent || !this.group.parent) return
     const { rider } = spillLayout
@@ -204,17 +205,18 @@ export class Spill {
     const forwardS = Math.cos(away)
     const rightX = Math.cos(away)
     const rightS = Math.sin(away)
+    const fling = knock ? rider.knock : rider
     const kept = Math.abs(body.speed)
-    const pace = kept + Math.max(0, body.hitSpeed - kept) * rider.carry
-    const aside = -this.side * rider.aside
+    const pace = kept + Math.max(0, body.hitSpeed - kept) * fling.carry
+    const aside = -this.side * fling.aside
     this.rider = {
       x: local.x,
       y: local.y,
       s: -local.z,
       vx: forwardX * pace + rightX * aside,
-      vy: rider.toss,
+      vy: fling.toss,
       vs: forwardS * pace + rightS * aside,
-      spin: new THREE.Vector3(-rider.spin, 0, this.side * rider.spin * 0.4),
+      spin: new THREE.Vector3(-fling.spin, 0, this.side * fling.spin * 0.4),
       turn,
       grounded: false,
       still: 0,

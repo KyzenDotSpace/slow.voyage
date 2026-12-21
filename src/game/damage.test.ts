@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  bikeLayout,
   CarDamage,
   type Chassis,
   corners,
@@ -511,9 +512,9 @@ describe('motorcycle damage', () => {
     return damage
   }
 
-  test('a light knock bends the mirror and lever on that side and leaves the bike up', () => {
+  test('a glancing scrape bends the mirror and lever on that side and leaves the bike up', () => {
     const damage = bike()
-    damage.strike({ x: 0.3, s: 0.9, normalX: 0, normalS: 1, speed: 8, material: 'pole' })
+    damage.strike({ x: 0.38, s: 0.4, normalX: 1, normalS: 0, speed: 6.8, material: 'pole' })
     expect(damage.bends.mirrorRight).toBeGreaterThan(0.2)
     expect(damage.bends.leverRight).toBeGreaterThan(0.15)
     expect(damage.bends.leverRight).toBeLessThan(damage.bends.mirrorRight)
@@ -525,14 +526,20 @@ describe('motorcycle damage', () => {
     expect(damage.damaged).toBe(false)
   })
 
-  test('a heavy hit brings the bike down, a side hit needs less, and a car never falls', () => {
+  test('a head-on knock from 15 km/h tips the bike, a slower nudge or a side scrape leaves it up, and a car never falls', () => {
     const front = bike()
     front.strike({ x: 0, s: 1, normalX: 0, normalS: 1, speed: 15, material: 'tree' })
-    expect(front.takeSpill()).not.toBeNull()
+    expect(front.takeSpill()?.severity).toBeGreaterThanOrEqual(bikeLayout.throw)
     expect(front.takeSpill()).toBeNull()
-    const glance = bike()
-    glance.strike({ x: 0, s: 1, normalX: 0, normalS: 1, speed: 8, material: 'tree' })
-    expect(glance.takeSpill()).toBeNull()
+    const knock = bike()
+    knock.strike({ x: 0, s: 1, normalX: 0, normalS: 1, speed: 15 / 3.6, material: 'pole' })
+    expect(knock.takeSpill()?.severity).toBeLessThan(bikeLayout.throw)
+    const nudge = bike()
+    nudge.strike({ x: 0, s: 1, normalX: 0, normalS: 1, speed: 12 / 3.6, material: 'pole' })
+    expect(nudge.takeSpill()).toBeNull()
+    const scrape = bike()
+    scrape.strike({ x: 0.38, s: 0.5, normalX: 1, normalS: 0, speed: 6, material: 'rail' })
+    expect(scrape.takeSpill()).toBeNull()
     const flank = bike()
     flank.strike({ x: -0.38, s: 0, normalX: -1, normalS: 0, speed: 8, material: 'tree' })
     expect(flank.takeSpill()?.normalX).toBe(-1)
@@ -540,6 +547,28 @@ describe('motorcycle damage', () => {
     car.strike(headOn(30))
     expect(car.takeSpill()).toBeNull()
     expect(car.bends.mirrorLeft + car.bends.mirrorRight).toBe(0)
+  })
+
+  test('clipping a pole or rail at speed brings the bike down, a slow touch or a wire does not', () => {
+    const glance = { x: 0.38, s: 0.6, normalX: 1, normalS: 0, speed: 2 }
+    const pole = bike()
+    pole.strike({ ...glance, material: 'pole', pace: 80 / 3.6 })
+    expect(pole.takeSpill()?.pace).toBeCloseTo(80 / 3.6)
+    const rail = bike()
+    rail.strike({ ...glance, material: 'rail', pace: 40 / 3.6 })
+    expect(rail.takeSpill()).not.toBeNull()
+    const slow = bike()
+    slow.strike({ ...glance, material: 'rail', pace: 25 / 3.6 })
+    expect(slow.takeSpill()).toBeNull()
+    const brush = bike()
+    brush.strike({ ...glance, speed: 1, material: 'rail', pace: 90 / 3.6 })
+    expect(brush.takeSpill()).toBeNull()
+    const wire = bike()
+    wire.strike({ ...glance, material: 'wire', pace: 80 / 3.6 })
+    expect(wire.takeSpill()).toBeNull()
+    const car = fresh()
+    car.strike({ ...glance, material: 'pole', pace: 80 / 3.6 })
+    expect(car.takeSpill()).toBeNull()
   })
 
   test('landing on its side bends that side and scuffs the flank it slides on', () => {

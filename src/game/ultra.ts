@@ -122,6 +122,8 @@ class LensEffect extends Effect {
   scatter = new THREE.Uniform(new THREE.Vector3(1, 1, 1))
   cloudShadow = new THREE.Uniform(new THREE.Vector3())
   mistBank = new THREE.Uniform(0)
+  airAloft = new THREE.Uniform(0)
+  airThin = new THREE.Uniform(0)
   shafts = new THREE.Uniform<THREE.Texture | null>(null)
   shaftStrength = new THREE.Uniform(0)
 
@@ -177,12 +179,15 @@ void mainUv(inout vec2 uv) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   float solid = clamp(inputColor.a, 0.0, 1.0);
-  vec3 color = fringed(inputBuffer, uv, inputColor.rgb);
+  vec3 color = fringed(inputBuffer, uv, inputColor.rgb, depth < 1.0 ? -viewDepth(depth) : 1e6);
   ${expose('inputBuffer', 'uv', 'depth')}
   ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
   if (depth < 1.0) {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    color = closureLight(airLight(color, view.xyz / view.w, solid), view.xyz / view.w);
+    color = closureLight(airLight(color, view.xyz / view.w, solid, inputColor.a), view.xyz / view.w);
+  } else {
+    vec4 view = unprojection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    color = skyMist(color, view.xyz / view.w);
   }
   color += shaftLight(uv);
   outputColor = vec4(color * (1.0 + lensBend.z * 0.06), inputColor.a);
@@ -211,6 +216,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'closureMist',
       'cloudShadow',
       'mistBank',
+      'airAloft',
+      'airThin',
       'shafts',
       'shaftStrength',
     ] as const)
@@ -386,6 +393,8 @@ export class UltraPipeline {
       lens.scatter.value.copy(this.air.scatter)
       lens.cloudShadow.value.copy(cloudShading(this.air))
       lens.mistBank.value = this.air.mist
+      lens.airAloft.value = this.air.aloft
+      lens.airThin.value = this.air.thin
       lens.shafts.value = this.shafts.render(
         renderer,
         this.scene.depthTexture,
