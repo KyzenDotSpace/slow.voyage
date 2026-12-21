@@ -10,10 +10,10 @@ import { random, shoreHeight, type World } from './world'
 
 export const shoreLayout = {
   cell: 420,
-  tries: 24,
+  tries: 48,
   near: 200,
   land: [shoreHeight + 1.5, 60],
-  slope: 0.5,
+  slope: 0.7,
   probes: [40, 90],
   crossing: 24,
   houses: [7, 18],
@@ -21,7 +21,9 @@ export const shoreLayout = {
   rise: 10,
   gap: 2.5,
   footing: 0.6,
-  steep: 0.55,
+  steep: 0.8,
+  terrace: 3.5,
+  plinth: '#7b756c',
   clearing: 10,
   tower: 0.45,
   farm: 90,
@@ -55,6 +57,7 @@ export interface House {
   width: number
   depth: number
   height: number
+  footing: number
   wall: string
   roof: string
   tower: boolean
@@ -220,7 +223,10 @@ function buildVillage(
       landAt(world, cx, cs, shoreHeight + footing, steep),
     )
     if (grounds.some((ground) => ground === null)) continue
-    const base = Math.min(...(grounds as number[])) - 0.4
+    const low = Math.min(...(grounds as number[]))
+    const high = Math.max(...(grounds as number[]))
+    if (high - low > shoreLayout.terrace) continue
+    const base = high - 0.3
     if (Math.abs(base - ground) > shoreLayout.rise) continue
     const room = Math.max(width, depth) / 2
     if (
@@ -231,7 +237,19 @@ function buildVillage(
       )
     )
       continue
-    houses.push({ x: hx, s: hs, base, yaw, width, depth, height, wall, roof, tower: isTower })
+    houses.push({
+      x: hx,
+      s: hs,
+      base,
+      footing: low - 0.4,
+      yaw,
+      width,
+      depth,
+      height,
+      wall,
+      roof,
+      tower: isTower,
+    })
   }
   const boats: Boat[] = []
   const harbourX = x + Math.sin(facing) * (reach + shoreLayout.harbour)
@@ -388,10 +406,22 @@ function placed(
 
 const windowTone = '#2d3236'
 
-function houseParts(house: House, anchor: number) {
+export function houseParts(house: House, anchor: number) {
   const parts: THREE.BufferGeometry[] = []
   const { width, depth, height, base, yaw, x, s } = house
   const body = height - (house.tower ? 2.6 : 0)
+  const plinth = base - house.footing
+  if (plinth > 0.35)
+    parts.push(
+      placed(
+        painted(new THREE.BoxGeometry(width * 1.04, plinth, depth * 1.04), shoreLayout.plinth),
+        yaw,
+        x,
+        house.footing + plinth / 2,
+        s,
+        anchor,
+      ),
+    )
   parts.push(
     placed(
       painted(new THREE.BoxGeometry(width, body, depth), house.wall),

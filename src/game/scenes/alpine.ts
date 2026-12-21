@@ -352,7 +352,7 @@ export const alpine: Scene = {
   landmarks: ['cabin', 'cairn', 'mast', 'lookout'],
   harbours: {
     villages: 0.55,
-    boats: 0.3,
+    boats: 0.45,
     walls: ['#efe8d8', '#f3eee2', '#e6d5b0', '#d9c7a3', '#c98d5a'],
     roofs: ['#5a3a2a', '#4a3a30', '#9a4a32', '#6b6660'],
   },

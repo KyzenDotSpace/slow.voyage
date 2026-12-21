@@ -17,6 +17,7 @@ import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
 import { crossingsIn } from './crossings'
 import { planCuttings } from './cuttings'
+import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
 import { type Clutter, roadsideClutter } from './fences'
 import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
@@ -265,6 +266,7 @@ export class Terrain {
   openMaterial: MeadowMaterial
   open: OpenGround
   scenery: OpenScenery
+  farShores: FarShores | null
   roadMaterial: THREE.MeshStandardMaterial
   edgeMaterial: THREE.MeshStandardMaterial
   railMaterial: THREE.MeshStandardMaterial
@@ -405,6 +407,11 @@ export class Terrain {
     }
     this.scenery.group.userData.label = 'open-scenery'
     scene.add(this.scenery.group)
+    this.farShores =
+      landscapeProfiles[world.settings.landscape].harbours && !software
+        ? new FarShores(world)
+        : null
+    if (this.farShores) scene.add(this.farShores.group)
     this.bladeTexture = grassTexture()
     this.grassDead.value.set(grassDead(world.settings.season))
     this.grassBloom.value = grassBloom[world.settings.season]
@@ -1164,6 +1171,14 @@ export class Terrain {
     const prefetch = lead > 0 ? { x: this.world.road(s + lead).x, s: s + lead, reach: lead } : null
     this.open.field.update(x, s, floor, prefetch)
     this.scenery.update(x, s, floor, prefetch)
+    this.farShores?.update(
+      x,
+      s,
+      Array.from(this.scenery.field.visible())
+        .filter((tile) => tile.amount >= 1)
+        .map((tile) => tile.node),
+      this.scenery.field.layout.leaf,
+    )
     this.stream()
     this.foresee(s)
     for (const [id, group] of this.tiles) {
@@ -1453,6 +1468,7 @@ export class Terrain {
     for (const [id, group] of this.tiles) this.removeTile(id, group)
     this.open.field.clear()
     this.scenery.field.clear()
+    this.farShores?.clear()
     for (const build of this.builds.values()) this.disposeGroup(build.group)
     this.builds.clear()
     for (const group of this.retired.splice(0)) this.disposeGroup(group)
@@ -1540,5 +1556,6 @@ export class Terrain {
     this.fallWarmUp.geometry.dispose()
     this.groundTexture.dispose()
     this.scene.remove(this.open.group, this.scenery.group)
+    this.farShores?.dispose()
   }
 }

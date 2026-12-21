@@ -198,7 +198,7 @@ export const forest: Scene = {
   landmarks: ['lookout', 'cabin', 'cairn', 'mast'],
   harbours: {
     villages: 0.45,
-    boats: 0.3,
+    boats: 0.4,
     walls: ['#e9d9b5', '#d8a86a', '#c9785a', '#efe6d2', '#e3c38f'],
     roofs: ['#a24a30', '#8e3f2a', '#b5583a'],
   },
