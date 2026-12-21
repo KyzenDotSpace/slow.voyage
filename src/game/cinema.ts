@@ -150,6 +150,9 @@ export const mistLook = {
   patch: 1 / 650,
   patchShare: 0.65,
   lift: 1.25,
+  seaLift: 1,
+  seaCeiling: 0.65,
+  seaLevel: [0.4, 1.6],
   ceiling: 0.8,
   dry: ['canyon', 'desert'],
 } as const
@@ -213,7 +216,7 @@ vec3 closureLight(vec3 color, vec3 view) {
   if (gone <= 0.0) return color;
   return mix(color, skyColor(normalize(point - eye)), gone);
 }
-vec3 mistLight(vec3 color, vec3 world, vec3 eye, float reach, vec3 airColor, float amount) {
+vec3 mistLight(vec3 color, vec3 world, vec3 eye, float reach, vec3 airColor, float amount, float sea) {
   if (mistBank <= 0.0 || amount <= 0.0) return color;
   float mistFrom = max(eye.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
   float mistTo = max(world.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
@@ -222,9 +225,9 @@ vec3 mistLight(vec3 color, vec3 world, vec3 eye, float reach, vec3 airColor, flo
   float mistPatch = mix(1.0 - ${mistLook.patchShare.toFixed(2)}, 1.0, airNoise(world.xz * ${mistLook.patch.toFixed(6)} + vec2(cloudShadow.z * 0.004, 0.0)));
   float mistReach = smoothstep(${mistLook.near.toFixed(1)}, ${(mistLook.near + mistLook.ramp).toFixed(1)}, reach) * max(reach - ${mistLook.near.toFixed(1)}, 0.0);
   float mist = 1.0 - exp(-${mistLook.density.toFixed(5)} * mistBank * mistReach * mistLayer * mistPatch);
-  return mix(color, airColor * ${mistLook.lift.toFixed(2)}, min(mist, ${mistLook.ceiling.toFixed(2)}) * amount);
+  return mix(color, airColor * mix(${mistLook.lift.toFixed(2)}, ${mistLook.seaLift.toFixed(2)}, sea), min(mist, mix(${mistLook.ceiling.toFixed(2)}, ${mistLook.seaCeiling.toFixed(2)}, sea)) * amount);
 }
-vec3 airLight(vec3 color, vec3 view, float solid) {
+vec3 airLight(vec3 color, vec3 view, float solid, float mirrored) {
   vec3 world = (cameraWorld * vec4(view, 1.0)).xyz;
   vec3 eye = cameraWorld[3].xyz;
   vec3 offset = world - eye;
@@ -245,13 +248,14 @@ vec3 airLight(vec3 color, vec3 view, float solid) {
   vec3 behind = skySample(normalize(vec3(ray.x, max(ray.y, ${airLook.skyRise.toFixed(3)} * length(ray.xz)), ray.z)), 0.0);
   vec3 airColor = min(airTint(ray), behind);
   color = mix(color, airColor, clamp(thick, 0.0, ${airLook.ceiling.toFixed(2)}) * solid);
-  return mistLight(color, world, eye, reach, airColor, solid);
+  float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, world.y));
+  return mistLight(color, world, eye, reach, airColor, solid, sea);
 }
 vec3 skyMist(vec3 color, vec3 view) {
   vec3 eye = cameraWorld[3].xyz;
   vec3 ray = normalize((cameraWorld * vec4(view, 0.0)).xyz);
   vec3 world = eye + ray * ${airAloft.sky.toFixed(1)};
-  return mistLight(color, world, eye, ${airAloft.sky.toFixed(1)}, min(airTint(ray), color), airAloft);
+  return mistLight(color, world, eye, ${airAloft.sky.toFixed(1)}, min(airTint(ray), color), airAloft, 0.0);
 }
 `
 
@@ -571,7 +575,7 @@ void main() {
   if (haze > 0.0) {
     vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
     if (depthValue < 1.0) {
-      color = airLight(color, view.xyz / view.w, solid * haze);
+      color = airLight(color, view.xyz / view.w, solid * haze, scene.a);
       color = mix(color, closureLight(color, view.xyz / view.w), haze);
     } else color = mix(color, skyMist(color, view.xyz / view.w), haze);
   }

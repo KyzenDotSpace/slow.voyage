@@ -11,6 +11,7 @@ import {
   skylineShare,
   Water,
   waterBody,
+  waterCover,
   waterMirror,
   waterOptics,
   waterSheen,
@@ -58,7 +59,7 @@ test('water far away mirrors sky above the horizon and keeps some of its own col
   const shader = water.mesh.material.fragmentShader
   expect(shader).toContain(`bounce.y + ${waterOptics.waveLift.toFixed(2)}`)
   expect(shader).toContain(
-    `min(${waterOptics.sheen.toFixed(2)}, 0.02 + 0.98 * pow(1.0 - facing, 5.0))`,
+    `min(mix(${waterOptics.sheen.toFixed(2)}, ${waterCover.sheen.toFixed(2)}, waterVeil * liquid), 0.02 + 0.98 * pow(1.0 - facing, 5.0))`,
   )
   water.dispose()
 })
@@ -274,4 +275,32 @@ test('deep water is a dark teal and the shallows darken toward the shore rather 
   for (const share of waterBody.shallowTint) expect(share).toBeLessThanOrEqual(1)
   const shader = new Water(new THREE.Scene()).mesh.material.fragmentShader
   expect(shader).not.toContain('vec3(0.74,1.24,1.18)')
+})
+
+test('under a covered sky the sea turns darker, rougher and less mirrored, and haze stops short of the water', () => {
+  const water = new Water(new THREE.Scene())
+  const veil = (weather: 'clear' | 'overcast' | 'rain') => {
+    water.setAppearance(
+      { landscape: 'fjord', season: 'summer' },
+      atmosphereProfile({ ...defaults, landscape: 'fjord', weather }),
+    )
+    return water.mesh.material.uniforms.waterVeil?.value
+  }
+  expect(veil('clear')).toBe(0)
+  expect(veil('overcast')).toBeGreaterThan(0.8)
+  expect(veil('rain')).toBe(1)
+  for (const share of [
+    waterCover.sheen / waterOptics.sheen,
+    waterCover.sky,
+    waterCover.body,
+    waterCover.mirror,
+    waterCover.haze,
+  ])
+    expect(share).toBeLessThan(1)
+  expect(waterCover.roughen).toBeGreaterThan(1)
+  const shader = water.mesh.material.fragmentShader
+  expect(shader).toContain('uniform float waterVeil;')
+  expect(shader).toContain(`mix(1.0, ${waterCover.haze.toFixed(2)}, waterVeil * liquid)`)
+  expect(shader).not.toContain('#include <fog_fragment>')
+  water.dispose()
 })
