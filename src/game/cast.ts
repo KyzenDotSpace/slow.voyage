@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import bullUrl from '../assets/models/bull.glb?url'
 import cattleUrl from '../assets/models/cattle.glb?url'
@@ -143,6 +144,88 @@ export function stridePace(root: THREE.Object3D, clip: THREE.AnimationClip, samp
 }
 
 const dyes: Record<string, number> = { Shirt: 0, Pants: 1, Skin: 2 }
+
+const fusedParts = new WeakMap<THREE.Material, { names: string[]; tones: THREE.Color[] }>()
+
+export function partsMaterial(source: THREE.MeshStandardMaterial, tones: THREE.Color[]) {
+  const material = source.clone()
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.castTones = { value: tones }
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nflat varying vec3 vCastTone;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvCastTone = castTones[int(castPart)];',
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nflat varying vec3 vCastTone;')
+      .replace(
+        'vec4 diffuseColor = vec4( diffuse, opacity );',
+        'vec4 diffuseColor = vec4( vCastTone, opacity );',
+      )
+  }
+  material.customProgramCacheKey = () => `cast-parts-${tones.length}`
+  return material
+}
+
+export function fuseParts(scene: THREE.Object3D) {
+  const holders: THREE.Object3D[] = []
+  scene.traverse((part) => {
+    if (
+      part.children.length > 1 &&
+      part.children.every(
+        (child) =>
+          child instanceof THREE.SkinnedMesh &&
+          child.material instanceof THREE.MeshStandardMaterial &&
+          child.skeleton === (part.children[0] as THREE.SkinnedMesh).skeleton,
+      )
+    )
+      holders.push(part)
+  })
+  for (const holder of holders) {
+    const parts = holder.children as THREE.SkinnedMesh<
+      THREE.BufferGeometry,
+      THREE.MeshStandardMaterial
+    >[]
+    const first = parts[0]
+    if (!first) continue
+    const geometry = mergeGeometries(
+      parts.map((part, index) => {
+        const piece = part.geometry.clone()
+        piece.setAttribute(
+          'castPart',
+          new THREE.BufferAttribute(
+            new Float32Array(piece.attributes.position?.count ?? 0).fill(index),
+            1,
+          ),
+        )
+        return piece
+      }),
+    )
+    if (!geometry) continue
+    const tones = parts.map((part) => part.material.color.clone())
+    const material = partsMaterial(first.material, tones)
+    fusedParts.set(material, {
+      names: parts.map((part) => part.material.name),
+      tones,
+    })
+    const fused = new THREE.SkinnedMesh(geometry, material)
+    fused.name = holder.name
+    fused.castShadow = first.castShadow
+    fused.receiveShadow = first.receiveShadow
+    fused.frustumCulled = first.frustumCulled
+    fused.bind(first.skeleton, first.bindMatrix)
+    for (const part of parts) {
+      part.geometry.dispose()
+      part.material.dispose()
+    }
+    holder.clear()
+    holder.add(fused)
+  }
+}
 export const castPace = {
   walker: 1.25,
   grazer: 0.55,
@@ -194,7 +277,7 @@ interface Template {
 }
 
 interface Tone {
-  material: THREE.MeshStandardMaterial
+  color: THREE.Color
   base: THREE.Color
 }
 
@@ -250,6 +333,7 @@ export class Cast implements Stage {
             material.color.multiplyScalar(source.glow ?? 1)
           }
       })
+      fuseParts(file.scene)
       const list = this.templates.get(source.kind) ?? []
       const scale = tall > 0 ? source.height / tall : 1
       const pace = new Map<string, number>()
@@ -294,18 +378,28 @@ export class Cast implements Stage {
       const swap = (material: THREE.Material) => {
         if (!(material instanceof THREE.MeshStandardMaterial)) return material
         let copy = copies.get(material)
-        if (!copy) {
-          copy = material.clone()
-          copies.set(material, copy)
-          owned.push(copy)
-          const tone = {
-            material: copy as THREE.MeshStandardMaterial,
-            base: material.color.clone(),
-          }
+        if (copy) return copy
+        const fused = fusedParts.get(material)
+        const dye = (tone: Tone, name: string) => {
           tones.push(tone)
-          const slot = dyes[material.name]
+          const slot = dyes[name]
           if (slot !== undefined) dyed[slot] = tone
         }
+        if (fused) {
+          const colors = fused.tones.map((tone) => tone.clone())
+          copy = partsMaterial(material, colors)
+          for (const [index, name] of fused.names.entries()) {
+            const color = colors[index]
+            const base = fused.tones[index]
+            if (color && base) dye({ color, base: base.clone() }, name)
+          }
+        } else {
+          const single = material.clone()
+          copy = single
+          dye({ color: single.color, base: material.color.clone() }, material.name)
+        }
+        copies.set(material, copy)
+        owned.push(copy)
         return copy
       }
       part.material = Array.isArray(part.material) ? part.material.map(swap) : swap(part.material)
@@ -366,7 +460,7 @@ export class Cast implements Stage {
     if (shade !== actor.shade) {
       actor.shade = shade
       const light = castLight(shade)
-      for (const tone of actor.tones) tone.material.color.copy(tone.base).multiplyScalar(light)
+      for (const tone of actor.tones) tone.color.copy(tone.base).multiplyScalar(light)
     }
     const walker = spot.kind === 'person'
     const strides = {
