@@ -32,7 +32,7 @@ test('a leaking tyre card turns into a burst on the same card with the wheel lit
   damage.strike(kerb(14))
   showDamage(damage.drain(), deck)
   const wheels = deck.cards.find((card) => card.id === cardId('wheels'))
-  expect(wheels?.title).toBe('Front right losing pressure')
+  expect(wheels?.title).toBe('Front right tyre losing pressure')
   expect(wheels?.wheels).toContain('fr')
   expect(wheels?.action).toBe('repair')
   expect(wheels?.hold).toBe(damageCard.hold)

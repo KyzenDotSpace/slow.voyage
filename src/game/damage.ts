@@ -1,5 +1,5 @@
 import type { Footprint, ObstacleMaterial } from './collision'
-import type { Wheel } from './hud-cards'
+import type { Wheel, WheelPlan } from './hud-cards'
 import { clamp } from './world'
 
 export const corners = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'] as const
@@ -230,6 +230,7 @@ export interface DamageNotice {
   title: string
   tone: 'warning' | 'danger'
   wheels: Wheel[]
+  plan: WheelPlan
 }
 
 const wheelCodes: Record<Corner, Wheel> = {
@@ -281,6 +282,8 @@ const lampTitles: Record<LampName, string> = {
   tailLeft: 'Left tail lamp',
   tailRight: 'Right tail lamp',
 }
+
+const bikeLampTitles = { head: 'Headlamp', tail: 'Tail lamp' }
 
 export function cornerOf(front: boolean, localX: number): Corner {
   return front ? (localX > 0 ? 'frontRight' : 'frontLeft') : localX > 0 ? 'rearRight' : 'rearLeft'
@@ -568,7 +571,7 @@ export class CarDamage {
         const before = tyre.pressure
         tyre.pressure = Math.max(0, tyre.pressure - tyre.leak * dt * (0.6 + moving / 40))
         if (before > damageLayout.flat && tyreFlat(tyre)) {
-          this.tell(`${corner}-flat`, `${cornerNames[corner]} tyre flat`, 'wheels')
+          this.tell(`${corner}-flat`, `${this.cornerName(corner)} tyre flat`, 'wheels')
           this.version++
         }
       }
@@ -581,7 +584,7 @@ export class CarDamage {
             tyre.shred = 1
             this.tell(
               `${corner}-rim`,
-              `${cornerNames[corner]} running on the rim`,
+              `${this.cornerName(corner)} tyre down to the rim`,
               'wheels',
               'danger',
             )
@@ -642,7 +645,19 @@ export class CarDamage {
     if (last !== undefined && this.clock - last < damageLayout.quiet) return
     this.told.set(key, this.clock)
     const wheels = card === 'wheels' ? this.hurtCorners() : []
-    this.notices.push({ key, card, title, tone, wheels })
+    this.notices.push({
+      key,
+      card,
+      title,
+      tone,
+      wheels,
+      plan: this.chassis.wheels === 2 ? 'bike' : 'car',
+    })
+  }
+
+  private cornerName(corner: Corner) {
+    if (this.chassis.wheels === 4) return cornerNames[corner]
+    return corner.startsWith('front') ? 'Front' : 'Rear'
   }
 
   private hurtCorners() {
@@ -829,11 +844,13 @@ export class CarDamage {
       )
       const after = lampState(this.lamps[lamp])
       if (after === before) continue
+      const bike = this.chassis.wheels === 2
+      const key = bike ? (lamp.startsWith('head') ? 'head' : 'tail') : lamp
+      const title = bike ? bikeLampTitles[key as 'head' | 'tail'] : lampTitles[lamp]
       if (after === 'broken') {
-        this.tell(`${lamp}-broken`, `${lampTitles[lamp]} smashed`, 'lamp', 'danger')
+        this.tell(`${key}-broken`, `${title} smashed`, 'lamp', 'danger')
         critical = true
-      } else if (after === 'cracked')
-        this.tell(`${lamp}-cracked`, `${lampTitles[lamp]} cracked`, 'lamp')
+      } else if (after === 'cracked') this.tell(`${key}-cracked`, `${title} cracked`, 'lamp')
     }
     return critical
   }
@@ -845,7 +862,8 @@ export class CarDamage {
     material: ObstacleMaterial,
     up?: number,
   ) {
-    const { footprint } = this.chassis
+    const { footprint, wheels } = this.chassis
+    if (wheels === 2) return false
     const frontal = s > footprint.front - 0.7
     const share = frontal ? 1 : Math.abs(x) > footprint.halfWidth - 0.2 && s > 0 ? 0.45 : 0
     const force = severity * share
@@ -944,7 +962,7 @@ export class CarDamage {
       if (!under && wheels === 4 && force >= partLayout.capBreak)
         this.lose(capParts[corner], nx, ns, severity)
       const tyre = this.tyres[corner]
-      const name = cornerNames[corner]
+      const name = this.cornerName(corner)
       const bend = Math.min(
         damageLayout.bendMost,
         Math.abs(tyre.bend) + damageLayout.bend * force * (under ? 0.4 : 1),
@@ -971,7 +989,7 @@ export class CarDamage {
             )
         const fresh = tyre.leak === 0
         tyre.leak = Math.max(tyre.leak, rate)
-        if (fresh) this.tell(`${corner}-leak`, `${name} losing pressure`, 'wheels')
+        if (fresh) this.tell(`${corner}-leak`, `${name} tyre losing pressure`, 'wheels')
       }
     }
     return critical

@@ -1,5 +1,6 @@
 export type CardTone = 'info' | 'warning' | 'danger'
 export type Wheel = 'fl' | 'fr' | 'rl' | 'rr'
+export type WheelPlan = 'car' | 'bike'
 export type CardIcon = 'wheels' | 'engine' | 'body' | 'lamp' | 'glass' | 'note'
 
 export const cardActions = {
@@ -19,6 +20,7 @@ export interface CardInput {
   tone?: CardTone
   icon?: CardIcon
   wheels?: readonly Wheel[]
+  plan?: WheelPlan
   hold?: number
 }
 
@@ -53,6 +55,7 @@ export class CardDeck {
       tone: input.tone ?? 'info',
       icon: input.icon ?? 'note',
       wheels: input.wheels ?? [],
+      plan: input.plan ?? 'car',
       hold,
       shown: this.cards.find((existing) => existing.id === input.id)?.shown ?? now,
       until: now + hold,

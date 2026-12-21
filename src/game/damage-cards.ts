@@ -16,6 +16,7 @@ export function showDamage(notices: readonly DamageNotice[], deck: CardDeck = hu
       tone: notice.tone,
       icon: notice.card,
       wheels: notice.wheels,
+      plan: notice.plan,
       hold: damageCard.hold,
     })
 }
