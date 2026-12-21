@@ -74,6 +74,15 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
     await until(page, "voyage.assistance === 'full'")
     await page.keyboard.press('f')
     await until(page, "voyage.assistance !== 'full'")
+    for (const [key, dialog] of [
+      ['h', '.help-dialog'],
+      ['p', '.pause-dialog'],
+    ]) {
+      await page.keyboard.press(key)
+      await page.waitForSelector(dialog, { state: 'visible' })
+      await page.keyboard.press(key)
+      await page.waitForSelector(dialog, { state: 'detached' })
+    }
     expect(errors).toEqual([])
   } finally {
     await close()
