@@ -17,17 +17,14 @@ const seasons: Season[] = ['summer', 'autumn', 'winter']
 
 describe('nothing stands on the drivable road', () => {
   for (const landscape of landscapeIds)
-    test(`${landscape}: no scenery footprint reaches the lanes or shoulder over ${sweep.seeds} seeds of ${sweep.metres / 1000} km on a wide road`, () => {
-      const found: string[] = []
-      for (let seed = 1; seed <= sweep.seeds; seed++) {
+    for (let seed = 1; seed <= sweep.seeds; seed++)
+      test(`${landscape} seed ${seed}: no scenery footprint reaches the lanes or shoulder over ${sweep.metres / 1000} km on a wide road`, () => {
         const world = new World({ ...defaults, landscape, seed, roadWidth: 'wide' })
-        for (const hit of roadIntrusions(world, 0, sweep.metres).slice(0, 3))
-          found.push(
-            `seed ${seed} ${hit.kind} at s ${hit.s.toFixed(0)} by ${(-hit.gap).toFixed(2)} m`,
-          )
-      }
-      expect(found).toEqual([])
-    })
+        const found = roadIntrusions(world, 0, sweep.metres)
+          .slice(0, 3)
+          .map((hit) => `${hit.kind} at s ${hit.s.toFixed(0)} by ${(-hit.gap).toFixed(2)} m`)
+        expect(found).toEqual([])
+      })
 })
 
 describe('one clearance rule for every placer', () => {
