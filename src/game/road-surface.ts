@@ -47,7 +47,7 @@ export const asphaltGrain = { painted: 1, photo: 5 / 6 }
 export const wetLook = {
   darken: 0.48,
   darkenVary: 0.2,
-  puddleDiffuse: 0.22,
+  puddleDiffuse: 0.4,
   filmRough: [0.32, 0.56],
   puddleSheen: 0.62,
   filmSheen: 0.03,
@@ -59,8 +59,8 @@ export const wetLook = {
   glintFade: 0.06,
   glintGain: 0.7,
   edge: 0.018,
-  soak: 0.72,
-  soakReach: 0.1,
+  soak: 0.5,
+  soakReach: 0.07,
   puddleMirror: [0.86, 0.14],
   sunAcross: 0.045,
   sunAlong: 0.35,
@@ -71,6 +71,21 @@ export const wetLook = {
   skyToward: 1.7,
   skyAway: 0.45,
   shadeAway: 0.72,
+  puddleImage: {
+    sharp: 0,
+    exposure: 0.75,
+    rim: 0.06,
+    rimShine: 0.3,
+    sheenKeep: 0.65,
+    rippled: 2,
+    tilt: 8,
+    base: 0.02,
+    mirror: 2.2,
+    trace: 0.1,
+    broken: 0.5,
+    ripple: 0.005,
+    reach: 40,
+  },
 } as const
 
 const fixed = (value: number, digits = 3) => value.toFixed(digits)
@@ -388,6 +403,9 @@ export class RoadSurface {
     roadLampGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
     roadBeams: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector4()) },
     roadBeamAims: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector3()) },
+    roadProbe: { value: null as THREE.CubeTexture | null },
+    roadProbeLive: { value: 0 },
+    roadProbeCentre: { value: new THREE.Vector3() },
   }
   beamSource: (() => { group: THREE.Object3D; beams: readonly RoadBeam[] } | null) | null = null
   material: THREE.MeshStandardMaterial
@@ -450,6 +468,9 @@ varying float roadLevel;
 uniform float roadWetnessField;
 uniform float roadPuddleLevelField;
 uniform float roadRainField;
+uniform samplerCube roadProbe;
+uniform float roadProbeLive;
+uniform vec3 roadProbeCentre;
 ${shelterShader}
 float roadOpen = 1.0;
 uniform vec3 roadDryTint;
@@ -685,7 +706,7 @@ roughnessFactor = mix(roughnessFactor, mix(${fixed(wetLook.filmRough[0])}, ${fix
 roughnessFactor = mix(roughnessFactor, mix(1.0, 0.5, roadWetness), roadDirt * 0.7);
 roughnessFactor = mix(roughnessFactor,0.29+0.16*roadVariation,roadIce);
 roughnessFactor = mix(roughnessFactor,0.83,roadSlush);
-roughnessFactor = mix(roughnessFactor, 0.07+roadGrit*0.09+roadRain*0.11, roadPuddle);
+roughnessFactor = mix(roughnessFactor, 0.07+roadGrit*0.09+roadRain*0.11, roadPuddle * (1.0 - ${fixed(wetLook.puddleImage.sheenKeep, 2)} * roadProbeLive));
 roughnessFactor = mix(roughnessFactor,0.52,roadWetness*roadPath);`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -697,7 +718,7 @@ ${
   software
     ? ''
     : `float roadNear = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
-if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * 0.0016;`
+if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * ${wetLook.puddleImage.ripple.toFixed(4)};`
 }
 roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 - roadPath*roadWetness*0.002;
 normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(roadRelief)), faceDirection);`,
@@ -706,7 +727,7 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
 float roadGlance = 0.05 + 0.95 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
-float roadSheen = roadPuddle + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
+float roadSheen = roadPuddle * (1.0 - roadProbeLive) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
 float roadSkySide = 1.0;
 #if NUM_DIR_LIGHTS > 0
 vec3 roadSunMirror = reflect(normalize(-vViewPosition), normal);
@@ -720,8 +741,21 @@ roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)
 gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
 #endif
 gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
-float roadFilm = roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
-gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm, 0.0, 1.0);
+float roadRippled = clamp(length(normal - nonPerturbedNormal) * ${fixed(wetLook.puddleImage.tilt, 1)}, 0.0, 1.0) * roadRain;
+float roadPuddleFresnel = ${fixed(wetLook.puddleImage.base, 2)} + ${fixed(1 - wetLook.puddleImage.base, 2)} * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+float roadPuddleDeep = mix(${fixed(wetLook.puddleImage.rimShine, 2)}, 1.0, smoothstep(roadPuddleLevel, roadPuddleLevel + ${fixed(wetLook.puddleImage.rim, 2)}, roadPuddleAt));
+float roadPuddleShine = roadPuddle * roadPuddleDeep * roadPuddleFresnel * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)});
+if (roadProbeLive > 0.0 && roadPuddle > 0.0) {
+  vec3 roadSeen = inverseTransformDirection(reflect(normalize(-vViewPosition), normal), viewMatrix);
+  roadSeen = normalize(vec3(roadSeen.x, max(roadSeen.y, 0.006), roadSeen.z));
+  vec3 roadFromProbe = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz - roadProbeCentre;
+  float roadProbeAlong = dot(roadFromProbe, roadSeen);
+  float roadProbeHit = -roadProbeAlong + sqrt(max(roadProbeAlong * roadProbeAlong - dot(roadFromProbe, roadFromProbe) + ${fixed(wetLook.puddleImage.reach ** 2, 1)}, 0.0));
+  vec3 roadImage = textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit), ${fixed(wetLook.puddleImage.sharp, 2)} + roadRippled * ${fixed(wetLook.puddleImage.rippled, 2)}).rgb;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${fixed(wetLook.puddleImage.exposure, 2)}, roadPuddleShine * roadProbeLive);
+}
+float roadFilm = (1.0 - roadProbeLive) * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
+gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm + roadPuddle * roadPuddleDeep * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * min(1.0, roadPuddleFresnel * ${fixed(wetLook.puddleImage.mirror, 2)} + ${fixed(wetLook.puddleImage.trace, 2)}) * roadProbeLive, 0.0, 1.0);
 float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
 #if NUM_DIR_LIGHTS > 0
 if (roadLampWet > 0.0) {
@@ -863,6 +897,11 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
     this.uniforms.roadPuddleLevel.value = puddleLevel
     this.uniforms.roadRain.value = raining ? 1 : 0
     this.uniforms.roadDirtColor.value.set(dirt)
+  }
+  reflect(texture: THREE.CubeTexture | null, centre?: THREE.Vector3) {
+    this.uniforms.roadProbe.value = texture
+    this.uniforms.roadProbeLive.value = texture ? 1 : 0
+    if (centre) this.uniforms.roadProbeCentre.value.copy(centre)
   }
   dispose() {
     this.photo?.orm.dispose()
