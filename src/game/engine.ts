@@ -2851,6 +2851,7 @@ export class RoadEngine {
         .copy(this.sun.color)
         .multiplyScalar(this.sun.intensity * 0.14 * coveredLight(this.shelter.camera).sun)
       air.veil = skyUniforms.skyVeil.value
+      air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
