@@ -362,7 +362,7 @@ test('only a landscape that gathers its stands sharpens the clumps, thinning mor
   expect(standLayout.gather).toBeGreaterThan(1)
 })
 
-test('fjord stands thin into groups and fill under the canopy, the low tier taking a third', () => {
+test('fjord and forest stands fill under the canopy, the low tier taking a third', () => {
   const count = (landscape: 'fjord' | 'forest', quality: 'high' | 'low') => {
     const world = new World({ ...defaults, landscape, season: 'summer', quality })
     let trees = 0
@@ -380,7 +380,10 @@ test('fjord stands thin into groups and fill under the canopy, the low tier taki
   expect(low.trees).toBe(high.trees)
   expect(low.under).toBeLessThan(high.under * 0.55)
   const forest = count('forest', 'high')
-  expect(count('forest', 'low')).toEqual(forest)
+  const sparseForest = count('forest', 'low')
+  expect(forest.under).toBeGreaterThan(0)
+  expect(sparseForest.trees).toBe(forest.trees)
+  expect(sparseForest.under).toBeLessThan(forest.under * 0.7)
 })
 
 test('fjord broadleaf crowns spread wider and narrower than the stock range, other landscapes keep it', () => {
@@ -424,7 +427,7 @@ test('fjord roadside trees carry low shrubs at their feet, and forest planting i
   expect(planted('fjord', true).feet).toBeLessThan(fjord.feet)
 })
 
-test('fjord stands mix emergent and young trees so crown heights vary within a stand', () => {
+test('fjord and forest stands mix emergent and young trees so crown heights vary within a stand', () => {
   const spread = (landscape: 'fjord' | 'forest') => {
     const world = new World({ ...defaults, landscape, season: 'summer' })
     const heights: number[] = []
@@ -435,8 +438,9 @@ test('fjord stands mix emergent and young trees so crown heights vary within a s
     return at(0.9) / at(0.1)
   }
   expect(landscapeProfiles.fjord.woodland?.young).toBeGreaterThan(0)
-  expect(landscapeProfiles.forest.woodland?.young).toBeUndefined()
+  expect(landscapeProfiles.forest.woodland?.young).toBeGreaterThan(0)
   expect(spread('fjord')).toBeGreaterThan(2.6)
+  expect(spread('forest')).toBeGreaterThan(2)
 })
 
 test('fjord lifts only its spruce above the canopy, so broadleaf crowns never stand on bare stems', () => {
@@ -448,4 +452,32 @@ test('fjord lifts only its spruce above the canopy, so broadleaf crowns never st
       if (tree.variant < 2) tallest.broad = Math.max(tallest.broad, tree.height)
     }
   expect(tallest.spruce).toBeGreaterThan(tallest.broad * 1.15)
+})
+
+test('forest understory under the canopy fades out with distance instead of stopping at a line', () => {
+  const world = new World({ ...defaults, landscape: 'forest' })
+  const [from, to] = landscapeProfiles.forest.woodland?.underFade ?? [0, 0]
+  expect(to).toBeGreaterThan(from)
+  const bands = [
+    [12, from],
+    [from, (from + to) / 2],
+    [(from + to) / 2, to],
+    [to + 10, to + 70],
+  ] as const
+  const counts = bands.map(() => 0)
+  for (let s = 0; s < 6000; s += 120) {
+    const x = world.road(s + 60).x
+    for (const shrub of woodlandUnderstory(world, x - 150, s, 300, 120)) {
+      const away = Math.abs(shrub.x - world.road(shrub.s).x)
+      bands.forEach(([near, far], index) => {
+        if (away >= near && away < far) counts[index] = (counts[index] ?? 0) + 1 / (far - near)
+      })
+    }
+  }
+  const [close = 0, early = 0, late = 0, beyond = 0] = counts
+  expect(early).toBeLessThan(close)
+  expect(early).toBeGreaterThan(close * 0.5)
+  expect(late).toBeLessThan(early * 0.7)
+  expect(late).toBeGreaterThan(beyond)
+  expect(beyond).toBeLessThan(close * 0.15)
 })
