@@ -1,6 +1,4 @@
 import * as THREE from 'three'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Footprint, ObstacleMaterial, Trunk } from './collision'
 import { layShade, underbodyShadows } from './contact-shadow'
 import { underRoof } from './crossings'
@@ -11,6 +9,7 @@ import { lampThreshold, lampWarm } from './lamps'
 import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
 import { type RoadSample, roadCoordinates, roadPoint } from './road'
 import { type RoadBeam, roadBeamLook } from './road-surface'
+import { modelLoader } from './steady-load'
 import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
 import type { TrafficVoice } from './traffic-sound'
 import { angleDifference, clamp, damp, random, type World } from './world'
@@ -270,13 +269,10 @@ export function trafficUrl(id: string) {
   return trafficFiles.get(id)
 }
 
-let loader: GLTFLoader | null = null
-
 async function fetchBody(id: string) {
   const url = trafficUrl(id)
   if (!url) throw new Error(`Missing traffic body ${id}`)
-  loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  return (await loader.loadAsync(url)).scene
+  return (await modelLoader().loadAsync(url)).scene
 }
 
 const partNames = ['Near', 'NearWheel', 'Mid', 'MidWheel', 'Far'] as const
