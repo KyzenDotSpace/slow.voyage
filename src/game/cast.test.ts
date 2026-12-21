@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import {
   castGait,
   castLight,
@@ -7,6 +9,7 @@ import {
   castPick,
   castShade,
   castSources,
+  fuseParts,
   overRested,
   restClip,
   standing,
@@ -86,11 +89,17 @@ test('legs turn over at the rate the ground passes, and stop when the animal doe
   expect(castGait(0, 0.4, strides, true)).toBe(null)
   expect(castGait(castPace.still * 0.9, 0.4, strides, true)).toBe(null)
   expect(castGait(0.6, 0.02, strides, true)).toBe(null)
-  expect(castGait(0.4, 0.4, strides, true)).toEqual({ clip: 'Walk', rate: 0.5 })
+  expect(castGait(0.4, 0.4, strides, true)).toEqual({
+    clip: 'Walk',
+    rate: 0.5,
+  })
   expect(castGait(1.2, 0.4, strides, true)?.clip).toBe('Walk')
   expect(castGait(1.2, 0.4, strides, true)?.rate).toBeCloseTo(1.5, 9)
   expect(castGait(3, 0.9, strides, true)).toEqual({ clip: 'Run', rate: 0.75 })
-  expect(castGait(3, 0.9, strides, false)).toEqual({ clip: 'Walk', rate: castPace.fastest })
+  expect(castGait(3, 0.9, strides, false)).toEqual({
+    clip: 'Walk',
+    rate: castPace.fastest,
+  })
   expect(castGait(0.15, 0.4, strides, true)?.rate).toBe(castPace.slowest)
   for (const pace of [0.3, 0.7, 1.4, 2.1])
     expect((castGait(pace, 0.4, strides, false)?.rate ?? 0) * strides.walk).toBeCloseTo(pace, 9)
@@ -150,4 +159,51 @@ test('an actor nobody has needed for a minute is released, one at a time from th
   expect(overRested(castPace.rest, 5, 3)).toBe(false)
   expect(overRested(castPace.rest * 4, 3, 3)).toBe(false)
   expect(castPace.rest).toBeGreaterThanOrEqual(1800)
+})
+
+test('a walker made of six coloured parts is drawn as one skinned mesh with the same colours', async () => {
+  for (const name of ['man', 'woman']) {
+    const data = await Bun.file(
+      new URL(`../assets/models/${name}.glb`, import.meta.url),
+    ).arrayBuffer()
+    const file = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '')
+    const before: { name: string; color: number; vertices: number }[] = []
+    file.scene.traverse((part) => {
+      if (part instanceof THREE.SkinnedMesh)
+        before.push({
+          name: part.material.name,
+          color: part.material.color.getHex(),
+          vertices: part.geometry.attributes.position.count,
+        })
+    })
+    expect(before.length).toBe(6)
+    fuseParts(file.scene)
+    const meshes: THREE.SkinnedMesh[] = []
+    file.scene.traverse((part) => {
+      if (part instanceof THREE.SkinnedMesh) meshes.push(part)
+    })
+    expect(meshes.length).toBe(1)
+    const fused = meshes[0] as THREE.SkinnedMesh
+    const parts = fused.geometry.getAttribute('castPart')
+    expect(parts.count).toBe(before.reduce((sum, part) => sum + part.vertices, 0))
+    const counts = before.map(() => 0)
+    for (let index = 0; index < parts.count; index++) {
+      const part = parts.getX(index)
+      counts[part] = (counts[part] ?? 0) + 1
+    }
+    expect(counts).toEqual(before.map((part) => part.vertices))
+    expect(fused.skeleton.bones.length).toBe(19)
+    const shader = {
+      uniforms: {} as Record<string, { value: THREE.Color[] }>,
+      vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+    }
+    const material = fused.material as THREE.Material
+    material.onBeforeCompile(shader as never, null as never)
+    expect(shader.uniforms.castTones?.value.map((color) => color.getHex())).toEqual(
+      before.map((part) => part.color),
+    )
+    expect(shader.fragmentShader).toContain('vec4( vCastTone, opacity )')
+    expect(shader.vertexShader).toContain('vCastTone = castTones[int(castPart)]')
+  }
 })
