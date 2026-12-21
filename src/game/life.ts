@@ -15,7 +15,7 @@ import {
 import { farmClearing, farmLayout, farmstead, framePoint } from './farmsteads'
 import { fenceLayout, fencePost, fenceStretch } from './fences'
 import { heldAhead } from './frontier'
-import { garageLayout, garagesNear } from './garages'
+import { garageLayout, garagesNear, keptClear } from './garages'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import {
   alarm,
@@ -34,6 +34,7 @@ import {
 } from './reactions'
 import { guardrailAt, roadPoint } from './road'
 import { chevronPanel, chevronSpots, roadsideLayout } from './roadside'
+import { villageClearing } from './shores'
 import type { CryVoice } from './sound-design'
 import { type LifeLevel, random, type Settings, shoreHeight, type World } from './world'
 
@@ -442,10 +443,30 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
           tints: [new THREE.Color(coat), new THREE.Color(patch), new THREE.Color(coat)],
         })
       }
+      if (members.some((member) => onForecourt(world, base, side, member))) continue
       return { base, side, walkers: false, activity: 'graze', members, posts: [] }
     }
   }
   return null
+}
+
+function onForecourt(world: World, base: number, side: number, member: Member) {
+  const s = base + member.along
+  const centre = roadPoint(world.road(s), s, side * member.across)
+  const reach = member.roam + creatureRadius[member.kind]
+  for (const [dx, ds] of [
+    [0, 0],
+    [reach, 0],
+    [-reach, 0],
+    [0, reach],
+    [0, -reach],
+  ] as const)
+    if (
+      keptClear(world, centre.x + dx, centre.s + ds) ||
+      villageClearing(world, centre.x + dx, centre.s + ds)
+    )
+      return true
+  return false
 }
 
 export const wanderLayout = {
