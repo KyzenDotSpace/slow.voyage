@@ -45,7 +45,7 @@ import {
   SteeringHandover,
   steers,
 } from './controls'
-import { Crash, resetPlan, tipped } from './crash'
+import { Crash, resetPlan, tipped, turnedAcross } from './crash'
 import { SceneCrossfade } from './crossfade'
 import { crossingSnow } from './crossing-build'
 import { crossingLayout, shelterAt, underRoof } from './crossings'
@@ -1322,6 +1322,7 @@ export class RoadEngine {
       damaged: this.crash.damaged,
       offRoad: this.physics.offroad,
       tipped: tipped(this.physics),
+      turned: turnedAcross(this.physics, this.world.road(this.physics.s).yaw),
     })
     if (plan.recover) {
       this.neutral = false
