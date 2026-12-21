@@ -27,6 +27,7 @@ export const racecraft = {
   replan: 0.1,
   margin: 0.4,
   marginSway: 0.25,
+  fastMargin: { from: 35, perSpeed: 0.01 },
   barrier: { clearance: 1.3, reach: 60 },
   lineSway: 0.5,
   centreLine: 0.3,
@@ -991,6 +992,7 @@ export class Pilot {
     const shiftHere = overtake.offsetAt(along) ?? own
     this.meeting = keepLane && this.meets(car, along, v, footprint)
     const kerb = room - racecraft.hazard.edge
+    const fastMargin = racecraft.fastMargin.perSpeed * Math.max(0, v - racecraft.fastMargin.from)
     for (let i = 0; i < count; i++) {
       const s = along + i * spacing
       const road = world.road(s)
@@ -1030,7 +1032,7 @@ export class Pilot {
         this.bias[i] = this.meeting ? side * outer : car.lane + drift * 0.12
       } else {
         this.middle[i] = 0
-        this.bound[i] = bound
+        this.bound[i] = Math.max(0.1, bound - fastMargin)
         this.bias[i] =
           settings.roadMode === 'straight'
             ? car.lane + drift * 0.12
@@ -1045,6 +1047,7 @@ export class Pilot {
       )
       this.fixed[i] = 0
     }
+    this.easeFrom(offset, count, spacing, v, metrics.wheelbase)
     const { blocked, crawl, from, to } = this.avoid(car, along, count, spacing, v, footprint)
     this.fixed[0] = 1
     line.offset[0] = offset
@@ -1301,6 +1304,26 @@ export class Pilot {
       this.barriers.set(key, face)
     }
     return face
+  }
+
+  private easeFrom(offset: number, count: number, spacing: number, v: number, wheelbase: number) {
+    if (count < 2) return
+    const middle = this.middle[1] as number
+    const bound = this.bound[1] as number
+    const outside = offset - clamp(offset, middle - bound, middle + bound)
+    if (outside === 0) return
+    const settle = this.swerve(Math.abs(outside), v, wheelbase)
+    for (let i = 1; i < count; i++) {
+      const ease = settle > 0 ? Math.min(1, (i * spacing) / settle) : 1
+      if (ease >= 1) break
+      const extra = outside * (1 - ease * ease * (3 - 2 * ease))
+      const here = this.middle[i] as number
+      const width = this.bound[i] as number
+      const low = here - width + Math.min(0, extra)
+      const high = here + width + Math.max(0, extra)
+      this.middle[i] = (low + high) / 2
+      this.bound[i] = (high - low) / 2
+    }
   }
 
   private swerve(shortfall: number, v: number, wheelbase: number) {
