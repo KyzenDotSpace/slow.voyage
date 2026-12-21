@@ -350,19 +350,31 @@ describe('guardrail terminals', () => {
   test('the sloping end piece beyond the last rail segment is solid', () => {
     const world = new EndingRailWorld({ ...defaults })
     const footprint = footprints.touring
-    const across = faces.inner - footprint.halfWidth + 0.05
-    for (const reach of [0.3, 1, railTerminal - 0.1]) {
+    const flared = (reach: number) =>
+      faces.inner + (railTerminal.flare * reach) / railTerminal.reach - footprint.halfWidth + 0.05
+    for (const reach of [0.3, 1, 2, railTerminal.reach - 0.1]) {
       const obstacles = railObstacles(
         world,
-        { x: across, s: 300 + reach + footprint.rear, yaw: 0 },
+        { x: flared(reach), s: 300 + reach + footprint.rear, yaw: 0 },
         footprint,
       )
       expect(obstacles.length).toBe(1)
+      const top =
+        (obstacles[0]?.top ?? 0) -
+        roadLevel(world.road(300), world.roadway.railOffset, world.roadway)
+      expect(top).toBeLessThanOrEqual(
+        roadLayout.railHeight - (railTerminal.sink * reach) / railTerminal.reach + 0.001,
+      )
+      expect(top).toBeGreaterThanOrEqual(roadLayout.railHeight - railTerminal.sink - 0.001)
     }
     expect(
       railObstacles(
         world,
-        { x: across, s: 300 + railTerminal + 0.3 + footprint.rear, yaw: 0 },
+        {
+          x: flared(railTerminal.reach),
+          s: 300 + railTerminal.reach + 0.3 + footprint.rear,
+          yaw: 0,
+        },
         footprint,
       ).length,
     ).toBe(0)
@@ -382,7 +394,8 @@ describe('guardrail terminals', () => {
       for (const point of outline(footprints.touring)) {
         const x = car.x + point.localX * Math.cos(car.yaw) - point.localS * Math.sin(car.yaw)
         const s = car.s + point.localX * Math.sin(car.yaw) + point.localS * Math.cos(car.yaw)
-        if (s > 300 && s < 300 + railTerminal) farthest = Math.max(farthest, x)
+        if (s > 300 && s < 300 + railTerminal.reach)
+          farthest = Math.max(farthest, x - (railTerminal.flare * (s - 300)) / railTerminal.reach)
       }
     }
     expect(farthest).toBeLessThan(faces.inner + 0.01)
