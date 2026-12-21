@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { tierPlan } from './device-tier'
-import { decodeSettings, drivesOnTheLeft, freshSeed, loadSettings } from './settings'
+import { decodeSettings, drivesOnTheLeft, freshSeed, loadSettings, rebuildsScene } from './settings'
 import { defaults } from './world'
 
 describe('saved preferences', () => {
@@ -222,4 +222,26 @@ test('right-hand drive follows an Indian timezone or language until chosen', () 
   expect(drivesOnTheLeft('America/New_York', ['en-US'])).toBe(false)
   expect(decodeSettings({ rightHandDrive: true }).rightHandDrive).toBe(true)
   expect(decodeSettings({ rightHandDrive: 'yes' }).rightHandDrive).toBe(false)
+})
+
+test('a change of landscape, season, road, units, rocks or quality rebuilds the scene and the rest do not', () => {
+  expect(rebuildsScene(defaults, { ...defaults })).toBe(false)
+  expect(rebuildsScene(defaults, { ...defaults, landscape: 'desert' })).toBe(true)
+  expect(
+    rebuildsScene(defaults, {
+      ...defaults,
+      season: defaults.season === 'winter' ? 'summer' : 'winter',
+    }),
+  ).toBe(true)
+  expect(
+    rebuildsScene(defaults, {
+      ...defaults,
+      quality: defaults.quality === 'ultra' ? 'low' : 'ultra',
+    }),
+  ).toBe(true)
+  expect(
+    rebuildsScene(defaults, { ...defaults, units: defaults.units === 'km' ? 'mi' : 'km' }),
+  ).toBe(true)
+  expect(rebuildsScene(defaults, { ...defaults, daylight: 'night' })).toBe(false)
+  expect(rebuildsScene(defaults, { ...defaults, color: '#ff0000' })).toBe(false)
 })
