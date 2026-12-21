@@ -10,6 +10,7 @@ export const signLayout = {
   bend: 1 / 230,
   calm: 1 / 330,
   settle: 54,
+  sharper: 0.55,
   chain: 110,
   lead: 75,
   offset: 5.1,
@@ -137,13 +138,13 @@ export function roadSigns(world: World, start: number, length: number) {
       const curve = Math.abs(roadCurvature(world, s))
       const before = Math.abs(roadCurvature(world, s - direction * scan))
       if (curve <= bend || before > bend) continue
-      let settled = true
-      for (let back = scan * 2; back <= signLayout.settle; back += scan)
-        if (Math.abs(roadCurvature(world, s - direction * back)) > calm) settled = false
-      if (!settled) continue
       const at = s - direction * lead
       if (at < start || at >= start + length) continue
+      let approach = 0
+      for (let back = scan * 2; back <= signLayout.settle; back += scan)
+        approach = Math.max(approach, Math.abs(roadCurvature(world, s - direction * back)))
       const stretch = bendStretch(world, s, direction * scan)
+      if (approach > calm && approach > stretch.sharpest * signLayout.sharper) continue
       const left = stretch.first * direction > 0
       const winding = stretch.turns > 1
       const faces: SignFace[] = [

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import lampLensUrl from '../assets/lamp-lens.webp'
 import { expectArrival } from './arrivals'
+import { loadImage } from './steady-load'
 
 export const rubberLook = {
   color: '#212120',
@@ -87,7 +88,15 @@ function reflectorMap() {
   if (reflector) return reflector
   let settle = () => {}
   expectArrival(new Promise<void>((resolve) => (settle = resolve)))
-  reflector = new THREE.TextureLoader().load(lampLensUrl, settle, undefined, settle)
+  const texture = new THREE.Texture()
+  reflector = texture
+  loadImage(lampLensUrl)
+    .then((image) => {
+      texture.image = image
+      texture.needsUpdate = true
+    })
+    .catch(() => {})
+    .finally(settle)
   reflector.wrapS = reflector.wrapT = THREE.RepeatWrapping
   reflector.colorSpace = THREE.NoColorSpace
   reflector.anisotropy = 4

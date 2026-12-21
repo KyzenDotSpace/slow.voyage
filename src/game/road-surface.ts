@@ -191,6 +191,65 @@ float roadRipple(vec2 p, float time) {
 }
 `
 
+export const boardRetro = { gain: 2.4, width: 0.62, sharpness: 10, open: 0.35 } as const
+
+function boardReach() {
+  return `  vec3 boardBeam = boardWorld - boardLamp;
+  float boardReachLength = length(boardBeam);
+  vec3 boardRay = boardBeam / max(boardReachLength, 1e-3);
+  float boardAhead = dot(boardRay, boardAim);
+  float boardUpward = dot(boardRay, boardRise);
+  float boardAcross = sqrt(max(0.0, 1.0 - boardAhead * boardAhead - boardUpward * boardUpward));
+  float boardCone = smoothstep(0.0, 0.25, boardAhead) * exp(-boardAcross * boardAcross / ${(boardRetro.width ** 2).toFixed(4)})
+    * mix(1.0, ${boardRetro.open.toFixed(3)}, smoothstep(${(headBeam.cutoff - headBeam.edge * 2).toFixed(4)}, ${(headBeam.cutoff + headBeam.kickTop).toFixed(4)}, boardUpward))
+    * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, boardReachLength));
+  float boardToward = (boardUpward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
+  boardCone *= ${fixed(headBeam.floor, 4)} * min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-boardUpward, 1e-3), 2.0)) + ${fixed(1 - headBeam.floor, 4)} / (1.0 + boardToward * boardToward);
+  float boardReturn = pow(max(dot(normalize(cameraPosition - boardWorld), -boardRay), 0.0), ${boardRetro.sharpness.toFixed(1)});
+  float boardLit = boardCone * boardReturn / pow(max(boardReachLength, 2.0), ${headBeam.decay.toFixed(2)});`
+}
+
+export function retroreflective(
+  material: THREE.MeshStandardMaterial,
+  lamp: ReturnType<typeof roadMarkingMaterial>['lamp'],
+  key: string,
+) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      boardLamp: lamp.origin,
+      boardAim: lamp.aim,
+      boardRise: lamp.rise,
+      boardLevel: lamp.level,
+    })
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 boardWorld;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nboardWorld = (modelMatrix * vec4(position, 1.0)).xyz;',
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 boardWorld;
+uniform vec3 boardLamp;
+uniform vec3 boardAim;
+uniform vec3 boardRise;
+uniform float boardLevel;`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+if (boardLevel > 0.0) {
+${boardReach()}
+  totalEmissiveRadiance += diffuseColor.rgb * boardLevel * boardLit * ${(boardRetro.gain / Math.PI).toFixed(4)};
+}`,
+      )
+  }
+  material.customProgramCacheKey = () => `retroreflective-${key}`
+  return material
+}
+
 export function roadMarkingMaterial(noise: THREE.IUniform, snow: THREE.IUniform = { value: 0 }) {
   const wear = { value: markingWear.worn }
   const lamp = {

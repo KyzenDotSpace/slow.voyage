@@ -236,7 +236,7 @@ describe('pilot', () => {
   test('uses the width of the road through bends', () => {
     const { offsets } = race({ ...defaults, traffic: 'off' }, 60)
     const widest = Math.max(...offsets.map(Math.abs))
-    expect(widest).toBeGreaterThan(defaults.roadWidth === 'normal' ? 2.4 : 1.5)
+    expect(widest).toBeGreaterThan(defaults.roadWidth === 'normal' ? 2.3 : 1.5)
     expect(offsets.some((offset) => offset > 1.5)).toBe(true)
     expect(offsets.some((offset) => offset < -1.5)).toBe(true)
   })

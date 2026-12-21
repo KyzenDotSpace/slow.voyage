@@ -15,6 +15,7 @@ import { shadeClouds } from './cloud-shade'
 import { sharpness } from './graphics'
 import { type Scene, treeSlots } from './scenes/scene'
 import { lighter } from './slow-link'
+import { loadImage } from './steady-load'
 import { random, type Season } from './world'
 
 export const treePhotos = [
@@ -76,6 +77,26 @@ export const crownRag = {
   holeWide: [0.72, 0.85],
 } as const
 export const edgeOn = { hidden: 0.1, shown: 0.32 }
+export const woodFill = {
+  reach: [170, 240],
+  rise: 0.08,
+  width: 0.34,
+  foot: 0.24,
+  grain: [9, 6],
+  shade: [0.05, 0.056, 0.04],
+  neighbour: 1.3,
+} as const
+export const woodFillChunk = `if (foliageStand > 0.5 && (foliageKind < 1.5 || (foliageKind > 4.5 && foliageKind < 5.5))) {
+vec3 woodShape = foliageKind < 0.5 ? ${vector(crownForms.broad)} : foliageKind < 1.5 ? ${vector(crownForms.spreading)} : ${vector(crownForms.slender)};
+float woodHeight = foliageUnit.y * woodShape.y + woodShape.x;
+float woodTop = woodShape.x - woodShape.y + ${woodFill.rise.toFixed(2)};
+float woodSide = length(foliageUnit.xz) * woodShape.z;
+float woodGrain = fract(sin(dot(floor(vec2(woodSide * ${woodFill.grain[0].toFixed(1)} * 2.0, woodHeight * ${woodFill.grain[1].toFixed(1)} * 2.0)) + foliagePhase * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+float woodWidth = mix(${woodFill.foot.toFixed(2)}, ${woodFill.width.toFixed(2)}, smoothstep(0.0, woodTop, woodHeight)) * (0.75 + 0.45 * woodGrain);
+float woodReach = smoothstep(${woodFill.reach[0].toFixed(1)}, ${woodFill.reach[1].toFixed(1)}, foliageDistance);
+float woodDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+if (woodHeight < woodTop - 0.06 * woodGrain && woodSide < woodWidth && woodReach > woodDither) diffuseColor = vec4(${vector(woodFill.shade)} * mix(1.0, 1.35, woodGrain), 1.0);
+}`
 export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001) {
 vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;
 float crownLobe = 0.5 + 0.25 * sin(lobeUv.x * 6.2832 + sin(lobeUv.y * 4.7) * 1.8) + 0.25 * sin(lobeUv.y * 6.2832 + sin(lobeUv.x * 5.3) * 1.8);
@@ -663,7 +684,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
       shader.uniforms.leafNormals = this.leafNormals
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
-        '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;',
+        '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
       )
       shader.vertexShader = shader.vertexShader.replace(
         '#include <uv_vertex>',
@@ -689,6 +710,7 @@ foliageNormal = normalMatrix * crownNormal;
 foliageCrown = vec2(crownUnit.y, crownSquash * crownSquash - 1.0);
 foliageUnit = crownUnit;
 foliageKind = crownKind;
+foliageStand = standWood;
 #ifdef USE_INSTANCING
 foliagePhase = fract(instanceMatrix[3].xz * vec2(0.137, 0.291));
 foliageWide = crownScale.x / crownScale.y;
@@ -713,7 +735,7 @@ foliageClear = length(foliageRoot.xz) - foliageSpread;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform float leafNormals;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;',
+        '#include <common>\nuniform float leafNormals;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
@@ -762,7 +784,7 @@ diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurne
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <alphatest_fragment>',
-        `#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\nfloat clusterGrain = fract(sin(dot(floor(vMapUv * 380.0), vec2(12.9898, 78.233))) * 43758.5453);\nif (max(leafNormals, clusterEvergreen) < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
+        `${woodFillChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\nfloat clusterGrain = fract(sin(dot(floor(vMapUv * 380.0), vec2(12.9898, 78.233))) * 43758.5453);\nif (max(leafNormals, clusterEvergreen) < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -925,17 +947,13 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     if (!wanted.length) return Promise.resolve()
     for (const variant of wanted) this.stock.add(variant)
     const loading = Promise.all(
-      wanted.map(
-        (variant) =>
-          new Promise<void>((resolve) => {
-            const image = new Image()
-            image.onload = () => {
-              this.photos[variant] = image
-              resolve()
-            }
-            image.onerror = () => resolve()
-            image.src = lighter(treePhotos[variant] ?? '')
-          }),
+      wanted.map((variant) =>
+        loadImage(lighter(treePhotos[variant] ?? '')).then(
+          (image) => {
+            this.photos[variant] = image
+          },
+          () => {},
+        ),
       ),
     ).then(() => {
       if (!this.disposed) this.update(this.season)
@@ -953,20 +971,15 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     if (!wanted.length) return
     for (const url of wanted) this.requested.add(url)
     const loading = Promise.all(
-      wanted.map(
-        (url) =>
-          new Promise<void>((resolve) => {
-            const image = new Image()
-            image.onload = () => {
-              this.own.set(url, image)
-              resolve()
-            }
-            image.onerror = () => {
-              this.own.set(url, null)
-              resolve()
-            }
-            image.src = lighter(url)
-          }),
+      wanted.map((url) =>
+        loadImage(lighter(url)).then(
+          (image) => {
+            this.own.set(url, image)
+          },
+          () => {
+            this.own.set(url, null)
+          },
+        ),
       ),
     )
       .then(() => this.fetchStock())
@@ -977,21 +990,15 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
   }
   loadBare() {
     this.bareLoading ??= Promise.all(
-      bareTreePhotos.map(
-        (url, index) =>
-          new Promise<void>((resolve) => {
-            if (!url) {
-              resolve()
-              return
-            }
-            const image = new Image()
-            image.onload = () => {
-              this.bare[index] = image
-              resolve()
-            }
-            image.onerror = () => resolve()
-            image.src = lighter(url)
-          }),
+      bareTreePhotos.map((url, index) =>
+        url
+          ? loadImage(lighter(url)).then(
+              (image) => {
+                this.bare[index] = image
+              },
+              () => {},
+            )
+          : undefined,
       ),
     ).then(() => {
       if (!this.disposed && this.season === 'winter') this.update(this.season)

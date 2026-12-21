@@ -4,10 +4,12 @@ export function Modal({
   children,
   titleId,
   onClose,
+  closeKey,
 }: {
   children: ReactNode
   titleId?: string
   onClose: () => void
+  closeKey?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -28,7 +30,7 @@ export function Modal({
         if (event.target === event.currentTarget) onClose()
       }}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.repeat) return
+        if (event.repeat || (event.key !== 'Escape' && event.code !== closeKey)) return
         event.preventDefault()
         event.stopPropagation()
         onClose()

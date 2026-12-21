@@ -23,7 +23,7 @@ import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from
 import { rearView } from './car-cockpit'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
-import { CinematicPipeline, cinemaLook } from './cinema'
+import { CinematicPipeline, cinemaLook, mistFor } from './cinema'
 import { cloudShade, setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle } from './coachwork'
 import {
@@ -275,6 +275,7 @@ export class RoadEngine {
   groundShare = 1
   groundField = new THREE.Color()
   groundLevel = 1
+  mistAmount = 0
   wheelMatrix = new THREE.Matrix4()
   effects: RoadEffects | null = null
   lamps: Lamps
@@ -1735,6 +1736,7 @@ export class RoadEngine {
     const profile = atmosphereProfile(this.settings, this.dayClock)
     this.water.setAppearance(this.settings, profile)
     this.sunHeight = profile.sunHeight
+    this.mistAmount = mistFor(profile.mist, this.settings.landscape)
     if (!drifting || this.dayClock - this.reflectionAt >= lightingPace.reflection) {
       this.reflectionAt = this.dayClock
       const environment = this.atmosphere.setAppearance(this.settings, profile)
@@ -2851,7 +2853,9 @@ export class RoadEngine {
         .copy(this.sun.color)
         .multiplyScalar(this.sun.intensity * 0.14 * coveredLight(this.shelter.camera).sun)
       air.veil = skyUniforms.skyVeil.value
+      air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
+      air.mist = this.mistAmount
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {

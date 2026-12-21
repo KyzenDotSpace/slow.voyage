@@ -14,7 +14,7 @@ import {
   wallObstacle,
 } from './frontier'
 import { groundLayout } from './ground-grid'
-import { crownReach, sceneryLayout } from './open-scenery'
+import { crownReach, sceneryLayout, standingTrees } from './open-scenery'
 import { CarPhysics, type Input } from './physics'
 import { roadWidths } from './road'
 import {
@@ -432,4 +432,14 @@ describe('mist and the line across the country', () => {
     expect(standing).toBeGreaterThan(200)
     expect(taped).toBeGreaterThan(150)
   })
+})
+
+test('only grove trees with a near neighbour fill their stems with shadowed wood', () => {
+  const stands = standingTrees([
+    { x: 0, s: 0, width: 6 },
+    { x: 6.5, s: 0, width: 6 },
+    { x: 40, s: 40, width: 6 },
+    { x: 15, s: 0, width: 4 },
+  ])
+  expect([...stands]).toEqual([1, 1, 0, 0])
 })

@@ -61,14 +61,27 @@ export const footprints: Record<Vehicle, Footprint> = {
 export function railFaces(roadway: Roadway) {
   return { inner: roadway.railOffset - 0.02, outer: roadway.railOffset + 0.12 }
 }
-export const railTerminal = 1.4
+export const railTerminal = { reach: 2.6, sink: 0.47, flare: 0.25 } as const
+
+export function railEnd(world: World, s: number, side: number) {
+  if (guardrailAt(world, s, side)) return 0
+  const span = roadLayout.railSegmentLength
+  const behind = s - Math.floor(s / span) * span
+  const ahead = Math.ceil(s / span) * span - s
+  let past = Number.POSITIVE_INFINITY
+  if (guardrailAt(world, s - span, side)) past = behind
+  if (guardrailAt(world, s + span, side)) past = Math.min(past, ahead)
+  return past <= railTerminal.reach ? past : null
+}
+
+export function barrierFace(world: World, s: number, side: number) {
+  const site = crossingAt(world, s, 8)
+  if (site && crossingSpan(site, s)) return crossingWall(world, site).offset - 0.02
+  return railAt(world, s, side) ? railFaces(world.roadway).inner : null
+}
 
 export function railAt(world: World, s: number, side: number) {
-  return (
-    guardrailAt(world, s, side) ||
-    guardrailAt(world, s - railTerminal, side) ||
-    guardrailAt(world, s + railTerminal, side)
-  )
+  return railEnd(world, s, side) !== null
 }
 export const trunkSize = { base: 0.25, canopyShare: 0.02 }
 const outlineSpacing = 1.5
@@ -187,7 +200,15 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
       const position = toWorld(pose, point.localX, point.localS)
       const frame = roadCoordinates(world, position.x, position.s)
       const spanned = site && walled && wall && crossingSpan(site, frame.s)
-      const faces = spanned ? walled : rails
+      const end = spanned ? 0 : railEnd(world, frame.s, side)
+      if (end === null) continue
+      const taper = end / railTerminal.reach
+      const faces = spanned
+        ? walled
+        : {
+            inner: rails.inner + railTerminal.flare * taper,
+            outer: rails.outer + railTerminal.flare * taper,
+          }
       const inside = center * side < faces.inner
       const outside = center * side > faces.outer
       if (!inside && !outside) continue
@@ -196,11 +217,12 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
         inside ? across - faces.inner : faces.outer - across,
         clearance.railStep,
       )
-      if (penetration < 0 || (!spanned && !railAt(world, frame.s, side))) continue
+      if (penetration < 0) continue
       const top = spanned
         ? frame.road.y + wall.height
         : roadLevel(frame.road, side * world.roadway.railOffset, world.roadway) +
-          roadLayout.railHeight
+          roadLayout.railHeight -
+          railTerminal.sink * taper
       if (bodyHeight(pose, point.localX, point.localS) > top) continue
       const direction = inside ? side : -side
       const normalX = direction * Math.cos(frame.road.yaw),

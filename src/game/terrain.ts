@@ -9,6 +9,7 @@ import {
   patchiness,
   planBoulders,
   planFlora,
+  plantSolids,
 } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
@@ -50,6 +51,7 @@ import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { guardRailMaterial, guardRails } from './guard-rail'
 import { instances } from './instances'
+import { kerbs } from './kerbs'
 import { backscatterLit } from './lamps'
 import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
 import { fieldTone, groundTones, landscapeProfiles, leafSeason } from './landscapes'
@@ -64,7 +66,7 @@ import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
 import { fieldDiscs, signAtlas, signBoards, signSilhouette } from './road-signs'
-import { creepLook, RoadSurface } from './road-surface'
+import { creepLook, RoadSurface, retroreflective } from './road-surface'
 import {
   chevrons,
   chevronTexture,
@@ -475,6 +477,8 @@ export class Terrain {
     )
     this.roadMaterial = this.roadSurface.material
     this.edgeMaterial = this.roadSurface.marking.material
+    retroreflective(this.chevronMaterial, this.roadSurface.marking.lamp, 'chevron')
+    retroreflective(this.signMaterial, this.roadSurface.marking.lamp, 'sign')
     this.roadWetness = this.roadSurface.uniforms.roadWetness
     const bounds = this.blade.boundingBox
     if (!bounds) throw new Error('Grass bounds are unavailable')
@@ -694,8 +698,9 @@ export class Terrain {
     const posts = delineators(this.world, start, groundLayout.tileLength)
     const signs = chevrons(this.world, start, groundLayout.tileLength)
     const boards = signBoards(this.world, start, groundLayout.tileLength)
+    const kerbing = kerbs(this.world, start, groundLayout.tileLength)
     const frame = [...posts.posts, ...signs.posts, ...boards.posts]
-    trunks.push(...signs.feet, ...boards.feet)
+    trunks.push(...signs.feet, ...boards.feet, ...kerbing.solids)
     const line = utilityLine(this.world, start, groundLayout.tileLength)
     for (const pole of line.poles) trunks.push(poleSolid(pole))
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
@@ -707,7 +712,7 @@ export class Terrain {
     trunks.push(...clutter.feet)
     const steads = homesteads(this.world, start, groundLayout.tileLength)
     trunks.push(...steads.solids)
-    const furniture = [...line.frames]
+    const furniture = [...line.frames, ...kerbing.stones]
     if (steads.geometry) furniture.push(steads.geometry)
     const poles = this.addBatch(group, furniture, this.furnitureMaterial)
     if (poles) poles.castShadow = true
@@ -842,13 +847,12 @@ export class Terrain {
       group.userData.stones.list.push(...planted)
       for (const plant of planted)
         if (plant.radius > 0)
-          trunks.push({
-            x: plant.x,
-            s: plant.s,
-            radius: plant.radius,
-            material: boulderMaterial(settings.landscape, plant.kind),
-            ...standing(plant),
-          })
+          for (const solid of plantSolids(settings.landscape, plant))
+            trunks.push({
+              ...solid,
+              material: boulderMaterial(settings.landscape, plant.kind),
+              ...standing(plant),
+            })
     }
     yield
     const beside = this.world.road(start + groundLayout.tileLength / 2).x

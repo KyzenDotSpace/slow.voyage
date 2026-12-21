@@ -121,6 +121,7 @@ class LensEffect extends Effect {
   closureMist = new THREE.Uniform(new THREE.Vector4())
   scatter = new THREE.Uniform(new THREE.Vector3(1, 1, 1))
   cloudShadow = new THREE.Uniform(new THREE.Vector3())
+  mistBank = new THREE.Uniform(0)
   shafts = new THREE.Uniform<THREE.Texture | null>(null)
   shaftStrength = new THREE.Uniform(0)
 
@@ -209,6 +210,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'scatter',
       'closureMist',
       'cloudShadow',
+      'mistBank',
       'shafts',
       'shaftStrength',
     ] as const)
@@ -383,6 +385,7 @@ export class UltraPipeline {
       lens.closureMist.value.copy(this.air.closure)
       lens.scatter.value.copy(this.air.scatter)
       lens.cloudShadow.value.copy(cloudShading(this.air))
+      lens.mistBank.value = this.air.mist
       lens.shafts.value = this.shafts.render(
         renderer,
         this.scene.depthTexture,

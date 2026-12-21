@@ -207,8 +207,9 @@ keeps the full textures. The build makes the light copies with sharp (`?light` i
 `scripts/light-textures.ts`, WebP quality 80: half size for the road, which fills the view up
 close, and quarter size for ground detail, rock and trees), the game maps each full picture to its
 light copy (`src/game/slow-link.ts`), and the page head preloads the light list on the same rule.
-Light copies are cached on first use, never in the offline world fill, and on a slow link the
-offline world fill and the garage prefetch wait instead of competing with the drive.
+Light copies are part of the offline world fill, so a device that drops to the low tier between
+visits still reloads offline, and on a slow link the offline world fill and the garage prefetch
+wait instead of competing with the drive.
 
 On Slow 4G, which Chrome reports as `3g`, the highland first scene drops from 3.6 MB to 2.2 MB and
 Start opens at 15.3 s instead of 23.0 s locally. Fast 4G downloads no light copies.

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { type Boulder, type Boulders, boulderMaterial, planFarFlora } from './boulders'
+import { type Boulder, type Boulders, boulderMaterial, planFarFlora, plantSolids } from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { crossingClearing } from './crossings'
@@ -11,6 +11,7 @@ import {
   type Foliage,
   plantPose,
   plantTint,
+  woodFill,
 } from './foliage'
 import { instances } from './instances'
 import { landscapeProfiles, leafSeason } from './landscapes'
@@ -47,6 +48,35 @@ export const sceneryLayout = {
   bucket: 16,
   crowns: { show: 150, hide: 190, passed: 0.5 },
 } as const
+
+export function standingTrees(trees: readonly { x: number; s: number; width: number }[]) {
+  const stands = new Float32Array(trees.length)
+  const cell = 16
+  const cells = new Map<number, number[]>()
+  const key = (column: number, row: number) => column * 65536 + row
+  for (const [index, tree] of trees.entries()) {
+    const at = key(Math.floor(tree.x / cell), Math.floor(tree.s / cell))
+    const bucket = cells.get(at)
+    if (bucket) bucket.push(index)
+    else cells.set(at, [index])
+  }
+  for (const [index, tree] of trees.entries()) {
+    const column = Math.floor(tree.x / cell)
+    const row = Math.floor(tree.s / cell)
+    for (let x = column - 1; x <= column + 1 && !stands[index]; x++)
+      for (let s = row - 1; s <= row + 1 && !stands[index]; s++)
+        for (const other of cells.get(key(x, s)) ?? []) {
+          const near = trees[other]
+          if (other === index || !near) continue
+          const reach = (tree.width + near.width) * 0.5 * woodFill.neighbour
+          if ((near.x - tree.x) ** 2 + (near.s - tree.s) ** 2 < reach * reach) {
+            stands[index] = 1
+            break
+          }
+        }
+  }
+  return stands
+}
 
 export function crownReach(node: OpenNode, s: number, light: boolean) {
   const passed = (node.row + 1) * nodeSize(node.level, sceneryLayout.leaf) <= s
@@ -210,14 +240,13 @@ export class OpenScenery {
       if (close)
         for (const plant of grove.far)
           if (plant.radius > 0)
-            grove.trunks.push({
-              x: plant.x,
-              s: plant.s,
-              radius: plant.radius,
-              rise: plant.rise,
-              top: (plant.ground ?? 0) + plant.rise,
-              material: boulderMaterial(this.world.settings.landscape, plant.kind),
-            })
+            for (const solid of plantSolids(this.world.settings.landscape, plant))
+              grove.trunks.push({
+                ...solid,
+                rise: plant.rise,
+                top: (plant.ground ?? 0) + plant.rise,
+                material: boulderMaterial(this.world.settings.landscape, plant.kind),
+              })
     }
     yield
     const houses = housesIn(this.world, left, near, size, size)
@@ -280,6 +309,7 @@ export class OpenScenery {
     if (!trees.length || !cardGeometry) return grove
     const cards = instances(cardGeometry, this.foliage.treeMaterial, trees.length)
     const shifts = new Float32Array(trees.length * 2)
+    const stands = standingTrees(trees)
     for (const [index, tree] of trees.entries()) {
       cards.setMatrixAt(index, place(tree))
       cards.setColorAt(index, tint(tree))
@@ -287,6 +317,7 @@ export class OpenScenery {
     }
     cards.geometry = cardGeometry.clone()
     cards.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
+    cards.geometry.setAttribute('standWood', new THREE.InstancedBufferAttribute(stands, 1))
     cards.computeBoundingSphere()
     grove.cards = cards
     grove.group.add(cards)

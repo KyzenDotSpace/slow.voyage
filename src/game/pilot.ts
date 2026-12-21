@@ -1,5 +1,12 @@
 import { bodyFootprint } from './car-bodies'
-import { type FenceSpan, fenceMaterial, fenceSamples, type Trunk, terrainBounds } from './collision'
+import {
+  barrierFace,
+  type FenceSpan,
+  fenceMaterial,
+  fenceSamples,
+  type Trunk,
+  terrainBounds,
+} from './collision'
 import { cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce } from './drive'
 import { fitCar, reachableSpeed } from './engines'
@@ -11,7 +18,7 @@ import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import { steeringLimit } from './steering'
 import { type Mark, type Way, Wayfinder, type WayRequest, wayfinding } from './wayfinder'
-import { angleDifference, clamp, random } from './world'
+import { angleDifference, clamp, random, type World } from './world'
 
 export const racecraft = {
   spacing: 5,
@@ -20,6 +27,8 @@ export const racecraft = {
   replan: 0.1,
   margin: 0.4,
   marginSway: 0.25,
+  fastMargin: { from: 35, perSpeed: 0.01 },
+  barrier: { clearance: 1.3, reach: 60 },
   lineSway: 0.5,
   centreLine: 0.3,
   centreKeep: 0.6,
@@ -277,6 +286,8 @@ export class Pilot {
   private height = new Float64Array(capacity)
   private bias = new Float64Array(capacity)
   private bound = new Float64Array(capacity)
+  private barriers = new Map<number, number>()
+  private barrierWorld: World | null = null
   private middle = new Float64Array(capacity)
   private fixed = new Uint8Array(capacity)
   private matrix = new Float64Array(capacity * 5)
@@ -968,10 +979,8 @@ export class Pilot {
     )
     const count = Math.min(capacity, Math.floor(reach / spacing) + 1)
     line.count = count
-    const room =
-      world.roadway.halfWidth -
-      footprint.halfWidth -
-      (settings.vehicle === 'motorcycle' ? racecraft.rider.margin : 0)
+    const rider = settings.vehicle === 'motorcycle' ? racecraft.rider.margin : 0
+    const room = world.roadway.halfWidth - footprint.halfWidth - rider
     const keepLane = settings.traffic !== 'off'
     const side = Math.sign(car.lane) || 1
     const inner = Math.max(
@@ -983,6 +992,7 @@ export class Pilot {
     const shiftHere = overtake.offsetAt(along) ?? own
     this.meeting = keepLane && this.meets(car, along, v, footprint)
     const kerb = room - racecraft.hazard.edge
+    const fastMargin = racecraft.fastMargin.perSpeed * Math.max(0, v - racecraft.fastMargin.from)
     for (let i = 0; i < count; i++) {
       const s = along + i * spacing
       const road = world.road(s)
@@ -1022,14 +1032,22 @@ export class Pilot {
         this.bias[i] = this.meeting ? side * outer : car.lane + drift * 0.12
       } else {
         this.middle[i] = 0
-        this.bound[i] = bound
+        this.bound[i] = Math.max(0.1, bound - fastMargin)
         this.bias[i] =
           settings.roadMode === 'straight'
             ? car.lane + drift * 0.12
             : drift * racecraft.lineSway * bound
       }
+      this.keepOffBarriers(
+        i,
+        world,
+        s,
+        footprint.halfWidth + rider,
+        keepLane ? Math.abs(car.lane) : 0,
+      )
       this.fixed[i] = 0
     }
+    this.easeFrom(offset, count, spacing, v, metrics.wheelbase)
     const { blocked, crawl, from, to } = this.avoid(car, along, count, spacing, v, footprint)
     this.fixed[0] = 1
     line.offset[0] = offset
@@ -1248,6 +1266,64 @@ export class Pilot {
         })
     }
     return found
+  }
+
+  private keepOffBarriers(i: number, world: World, s: number, halfWidth: number, floor: number) {
+    const middle = this.middle[i] as number
+    const bound = this.bound[i] as number
+    let low = middle - bound
+    let high = middle + bound
+    const cell = Math.floor(s / racecraft.spacing)
+    const reach = Math.ceil(racecraft.barrier.reach / racecraft.spacing)
+    let right = Number.POSITIVE_INFINITY
+    let left = Number.POSITIVE_INFINITY
+    for (let near = cell - reach; near <= cell + 1 + reach; near++) {
+      right = Math.min(right, this.barrierCell(world, near, 1))
+      left = Math.min(left, this.barrierCell(world, near, -1))
+    }
+    high = Math.min(high, Math.max(floor, right - halfWidth - racecraft.barrier.clearance))
+    low = Math.max(low, -Math.max(floor, left - halfWidth - racecraft.barrier.clearance))
+    if (high < low) {
+      const meet = (low + high) / 2
+      low = meet
+      high = meet
+    }
+    this.middle[i] = (low + high) / 2
+    this.bound[i] = Math.max(0.05, (high - low) / 2)
+  }
+
+  private barrierCell(world: World, cell: number, side: number) {
+    if (this.barrierWorld !== world || this.barriers.size > 8 * capacity) {
+      this.barriers.clear()
+      this.barrierWorld = world
+    }
+    const key = 2 * cell + (side > 0 ? 1 : 0)
+    let face = this.barriers.get(key)
+    if (face === undefined) {
+      face = barrierFace(world, cell * racecraft.spacing, side) ?? Number.POSITIVE_INFINITY
+      this.barriers.set(key, face)
+    }
+    return face
+  }
+
+  private easeFrom(offset: number, count: number, spacing: number, v: number, wheelbase: number) {
+    if (count < 2) return
+    const middle = this.middle[1] as number
+    const bound = this.bound[1] as number
+    const outside = offset - clamp(offset, middle - bound, middle + bound)
+    if (outside === 0) return
+    const settle = this.swerve(Math.abs(outside), v, wheelbase)
+    for (let i = 1; i < count; i++) {
+      const ease = settle > 0 ? Math.min(1, (i * spacing) / settle) : 1
+      if (ease >= 1) break
+      const extra = outside * (1 - ease * ease * (3 - 2 * ease))
+      const here = this.middle[i] as number
+      const width = this.bound[i] as number
+      const low = here - width + Math.min(0, extra)
+      const high = here + width + Math.max(0, extra)
+      this.middle[i] = (low + high) / 2
+      this.bound[i] = (high - low) / 2
+    }
   }
 
   private swerve(shortfall: number, v: number, wheelbase: number) {

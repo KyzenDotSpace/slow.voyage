@@ -3,7 +3,7 @@ import { IconButton } from './IconButton'
 import { Modal } from './Modal'
 export function Help({ onClose }: { onClose: () => void }) {
   return (
-    <Modal titleId="help-title" onClose={onClose}>
+    <Modal titleId="help-title" onClose={onClose} closeKey="KeyH">
       <section className="dialog help-dialog" aria-labelledby="help-title">
         <IconButton label="Close help" onClick={onClose}>
           <X />
@@ -42,6 +42,7 @@ export function Help({ onClose }: { onClose: () => void }) {
             ['U', 'Toggle mouse driving'],
             ['R', 'Return to the road'],
             ['P / Esc', 'Pause the drive'],
+            ['H', 'Show or hide these keys'],
           ].map(([key, label]) => (
             <div key={key}>
               <span>{label}</span>

@@ -361,6 +361,13 @@ export function farReliefBump(quality: Settings['quality']) {
   return quality === 'low' ? 0 : 1
 }
 
+export const undergrowthLook = {
+  patch: 0.09,
+  fleck: 0.6,
+  litter: [0.72, 0.66, 0.56],
+  leaf: [0.92, 1.12, 0.82],
+} as const
+
 export const farRelief = {
   from: 320,
   to: 900,
@@ -448,6 +455,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldDryGrass: { value: new THREE.Color() },
     fieldDryness: { value: 0 },
     fieldMeadowShade: { value: new THREE.Color() },
+    fieldUndergrowth: { value: 0 },
     fieldRock: { value: new THREE.Color() },
     fieldSoil: { value: new THREE.Color() },
     fieldGravel: { value: new THREE.Color() },
@@ -547,6 +555,7 @@ uniform vec2 corridorSpan;
 uniform vec3 fieldDryGrass;
 uniform float fieldDryness;
 uniform vec3 fieldMeadowShade;
+uniform float fieldUndergrowth;
 uniform vec3 fieldRock;
 uniform vec3 fieldSoil;
 uniform vec3 fieldGravel;
@@ -885,7 +894,15 @@ if (farFace > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.81, 0.85) * (0.9 + farFine * 0.1), farSnow);
 }
 #endif
-diffuseColor.rgb *= 1.0 - fieldGroveCover * (1.0 - smoothstep(0.4, 0.65, fieldSlope)) * 0.32;
+float groveFloor = fieldGroveCover * (1.0 - smoothstep(0.4, 0.65, fieldSlope));
+diffuseColor.rgb *= 1.0 - groveFloor * 0.32;
+if (fieldUndergrowth > 0.0) {
+  float growthPatch = fieldVariationAt(fieldPosition * ${undergrowthLook.patch.toFixed(3)} + vec2(41.3, 7.9), vec2(0.0, ${undergrowthLook.patch.toFixed(3)}));
+  float growthFleck = fieldVariationAt(fieldPosition * ${undergrowthLook.fleck.toFixed(3)} + vec2(3.1, 52.7), vec2(0.0, ${undergrowthLook.fleck.toFixed(3)}));
+  float growth = smoothstep(0.42, 0.68, growthPatch * 0.7 + growthFleck * 0.3);
+  vec3 growthTint = mix(vec3(${undergrowthLook.litter.map((v) => v.toFixed(2)).join(', ')}), vec3(${undergrowthLook.leaf.map((v) => v.toFixed(2)).join(', ')}), growth);
+  diffuseColor.rgb *= mix(vec3(1.0), growthTint, groveFloor * fieldUndergrowth * (1.0 - fieldFrost));
+}
 float fieldHeightWidth = fwidth(fieldHeight);
 if (fieldHeight < 1.4) {
   float bankPebble=fieldGrainAt(fieldPosition*2.65,vec2(0.0,2.65));
@@ -972,6 +989,8 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
       shade ? shade[1] : winter ? 0.92 : autumn ? 0.74 : 0.78,
       shade ? shade[2] : winter ? 0.94 : autumn ? 0.61 : 0.55,
     )
+    this.fieldUniforms.fieldUndergrowth.value =
+      landscapeProfiles[settings.landscape].woodland?.undergrowth ?? 0
     this.fieldUniforms.fieldRock.value.set(field ? field.rock : winter ? '#aab2b0' : '#8c877a')
     this.fieldUniforms.fieldSoil.value.set(
       field ? field.soil : winter ? '#969b8e' : autumn ? '#8a7755' : '#807350',

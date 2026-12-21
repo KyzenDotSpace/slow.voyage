@@ -34,13 +34,10 @@ const vehicles = paths.filter(
     bikes.some((id) => builtFrom(path, id, /^[A-Za-z0-9_-]{8}\.glb$/)) ||
     pictures.some((id) => builtFrom(path, id, /^(mask-)?[A-Za-z0-9_-]+\.webp$/)),
 )
-const world = paths.filter(
-  (path) =>
-    path.startsWith('assets/') &&
-    !shell.includes(path) &&
-    !vehicles.includes(path) &&
-    !/-light-[A-Za-z0-9_-]+\.webp$/.test(path),
+const scenery = paths.filter(
+  (path) => path.startsWith('assets/') && !shell.includes(path) && !vehicles.includes(path),
 )
+const world = [...scenery, ...vehicles]
 const lazy = paths.filter((path) => !shell.includes(path) && !world.includes(path))
 const hash = createHash('sha256')
 for (const path of paths)

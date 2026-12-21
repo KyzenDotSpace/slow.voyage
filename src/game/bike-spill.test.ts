@@ -54,7 +54,7 @@ describe('a bike going down', () => {
     expect(lowestAt(outline, 1, lie)).toBeLessThan(0)
   })
 
-  test('the bike falls onto its side, the rider lands clear, sits up, and all is put back', () => {
+  test('the bike falls onto its side, the rider lands clear and lies on the ground, and all is put back', () => {
     const world = new World(defaults)
     const s = 900
     const { spill, bike, figure, road } = scene(world, s)
@@ -74,10 +74,11 @@ describe('a bike going down', () => {
     const thrown = spill.rider
     if (!thrown) throw new Error('no rider')
     expect(Math.hypot(thrown.x - body.x, thrown.s - body.s)).toBeGreaterThan(2)
-    expect(thrown.sitting).toBe(1)
+    for (let step = 0; step < 60 * 3; step++) spill.update(1 / 60, body)
     spill.group.updateMatrixWorld(true)
     const box = new THREE.Box3().setFromObject(figure)
     expect(box.min.y).toBeCloseTo(world.restingHeight(thrown.x, thrown.s), 1)
+    expect(box.max.y - box.min.y).toBeLessThan(0.8)
     spill.clear()
     expect(spill.active).toBe(false)
     expect(figure.parent).toBe(home)

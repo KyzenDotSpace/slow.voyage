@@ -439,7 +439,7 @@ export function Drive() {
         />
       )}
       {started && state.paused && (
-        <Modal titleId="pause-title" onClose={pause}>
+        <Modal titleId="pause-title" onClose={pause} closeKey="KeyP">
           <section className="dialog pause-dialog" aria-labelledby="pause-title">
             <span className="eyebrow">TAKE YOUR TIME</span>
             <h2 id="pause-title">The road can wait.</h2>
