@@ -85,6 +85,7 @@ import {
   ultraReach,
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
+import { farThin, farVeil } from './ground'
 import { railLook } from './guard-rail'
 import { beamBlocked, beamWanted } from './high-beam'
 import { HoodGauge } from './hood'
@@ -1818,6 +1819,10 @@ export class RoadEngine {
     this.renderer.toneMappingExposure = profile.exposure * coveredLight(this.shelter.seen).exposure
     const snow = snowCover(this.settings)
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
+    this.terrain.grassMaterial.fieldUniforms.fieldVeil.value =
+      farVeil[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
+    this.terrain.grassMaterial.fieldUniforms.fieldThin.value =
+      farThin[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     crossingSnow.value = snow
     rockSnow.value = snow
@@ -2861,6 +2866,8 @@ export class RoadEngine {
       air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
       air.mist = this.mistAmount
+      air.aloft = this.terrain.grassMaterial.fieldUniforms.fieldVeil.value
+      air.thin = this.terrain.grassMaterial.fieldUniforms.fieldThin.value
       air.shadow = this.sun.castShadow ? this.sun.shadow : null
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {
