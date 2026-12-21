@@ -162,6 +162,7 @@ export class Crash {
           material: physics.hitMaterial,
           under: physics.hitUnder,
           over: physics.hitOver || undefined,
+          pace: Math.max(Math.hypot(physics.speed, physics.lateralSpeed), physics.hitSpeed),
         })
         if (severity > 0) {
           const after = this.tally()
@@ -279,7 +280,7 @@ export class Crash {
         Math.abs(bank),
         physics,
         model.group,
-        spill.severity < bikeLayout.throw,
+        spill.severity < bikeLayout.throw && spill.pace < bikeLayout.loss.pace,
       )
     }
     const toppled = this.spill.update(dt, physics)
