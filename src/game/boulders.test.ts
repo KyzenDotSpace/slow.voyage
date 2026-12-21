@@ -17,7 +17,7 @@ import {
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
 import type { RoadsideKind } from './scenes/scene'
-import { standClearing, woodlandCoverage } from './woodland'
+import { woodlandCoverage } from './woodland'
 import { defaults, random, shoreHeight, World } from './world'
 
 test('boulders are scattered beside the road, never on it or in water, the same way every time', () => {
@@ -283,8 +283,7 @@ test('the forest floor grows thicker in light gaps and thinner in deep shade', (
   const group = landscapeProfiles.forest.flora.find((entry) => entry.light !== undefined)
   expect(group).toBeDefined()
   if (!group?.woodland) return
-  const openness = (x: number, s: number) =>
-    1 - woodlandCoverage(x, s, 42, 'forest') * standClearing(x, s, 42)
+  const openness = (x: number, s: number) => 1 - woodlandCoverage(x, s, 42, 'forest', true)
   let planted = 0
   let plantedOpen = 0
   for (let tile = 0; tile < 40; tile++)

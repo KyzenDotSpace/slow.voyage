@@ -10,7 +10,7 @@ import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { modelLoader } from './steady-load'
-import { onDryLand, standClearing, woodlandCoverage } from './woodland'
+import { onDryLand, woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
 
 export const boulderLayout = {
@@ -174,7 +174,7 @@ function shaded(world: World, group: FloraGroup, x: number, s: number, rng: () =
   const cover = woodlandCoverage(x, s, seed, landscape)
   if (group.woodland !== undefined && (cover < group.woodland || chance >= cover)) return false
   if (group.light === undefined) return true
-  const open = 1 - cover * standClearing(x, s, seed)
+  const open = 1 - woodlandCoverage(x, s, seed, landscape, true)
   return rng() < 1 - group.light + group.light * open
 }
 

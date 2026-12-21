@@ -110,12 +110,19 @@ export function standEdge(x: number, s: number, seed: number) {
   return noise(x, s, standLayout.rag.scale, seed + 6053) * standLayout.rag.depth
 }
 
-export function woodlandCoverage(x: number, s: number, seed: number, landscape: Landscape) {
+export function woodlandCoverage(
+  x: number,
+  s: number,
+  seed: number,
+  landscape: Landscape,
+  cleared = false,
+) {
   const woodland = landscapeProfiles[landscape].woodland
   if (!woodland) return 0
   const { edge } = standLayout
   const reach = woodlandDensity(x, s, seed) - woodland.threshold + standEdge(x, s, seed)
-  return smoothStep(clamp((reach + edge) / (edge * 2), 0, 1))
+  const coverage = smoothStep(clamp((reach + edge) / (edge * 2), 0, 1))
+  return cleared ? coverage * standClearing(x, s, seed) : coverage
 }
 
 export function standClearing(x: number, s: number, seed: number) {
