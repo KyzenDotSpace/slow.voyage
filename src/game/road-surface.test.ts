@@ -317,15 +317,33 @@ test('a low sun streaks down wet tarmac toward the camera and the sky side sets 
   expect(plain.includes('roadSunStreak')).toBe(source.includes('roadSunStreak'))
 })
 
-test('puddles mirror the live scene probe, broken by rain ripples, only where a probe is live', () => {
+test('puddles are dark water that mirror the scene only toward grazing angles, broken by ripples', () => {
   const source = compiled(surface(false).material).fragmentShader
   expect(source).toContain('if (roadProbeLive > 0.0 && roadPuddle > 0.0) {')
   expect(source).toContain(
     'textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit)',
   )
-  expect(source).toContain('float roadFilm = (1.0 - roadRippled')
-  expect(wetLook.puddleImage.floor).toBeGreaterThan(0)
-  expect(wetLook.puddleImage.floor).toBeLessThan(1)
+  expect(wetLook.puddleImage.base).toBeLessThan(0.05)
+  expect(source).toContain(
+    `float roadPuddleFresnel = ${wetLook.puddleImage.base.toFixed(2)} + ${(1 - wetLook.puddleImage.base).toFixed(2)} * pow(`,
+  )
+  expect(source).toContain(
+    `gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${wetLook.puddleImage.exposure.toFixed(2)}, roadPuddleShine * roadProbeLive);`,
+  )
+  expect(wetLook.puddleImage.exposure).toBeLessThan(1)
+  expect(wetLook.puddleImage.rimShine).toBeLessThan(1)
+  expect(source).toContain(
+    `roadPuddle * (1.0 - ${wetLook.puddleImage.sheenKeep.toFixed(2)} * roadProbeLive));`,
+  )
+  expect(source).toContain(
+    'float roadPuddleShine = roadPuddle * roadPuddleDeep * roadPuddleFresnel',
+  )
+  expect(source).toContain(
+    `min(1.0, roadPuddleFresnel * ${wetLook.puddleImage.mirror.toFixed(2)} + ${wetLook.puddleImage.trace.toFixed(2)})`,
+  )
+  expect(source).toContain('float roadSheen = roadPuddle * (1.0 - roadProbeLive)')
+  expect(wetLook.puddleDiffuse).toBeLessThan(wetLook.soak)
+  expect(wetLook.soak).toBeLessThan(1)
   const road = surface(false)
   expect(road.uniforms.roadProbeLive.value).toBe(0)
   road.reflect(new THREE.CubeTexture(), new THREE.Vector3(1, 2, 3))

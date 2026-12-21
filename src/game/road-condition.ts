@@ -22,7 +22,8 @@ export const roadConditionLayout = {
   puddleBreak: [
     { scale: 0.9, amount: 0.2, shift: [31, 7] },
     { scale: 3.4, amount: 0.1, shift: [13, 59] },
-    { scale: 9, amount: 0.05, shift: [47, 23] },
+    { scale: 9, amount: 0.07, shift: [47, 23] },
+    { scale: 21, amount: 0.07, shift: [19, 83] },
   ],
 } as const
 
