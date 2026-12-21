@@ -1,9 +1,14 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { scatteredFog } from './atmosphere'
 import {
   edgeSkirt,
+  farFog,
+  farRange,
   farRelief,
   farReliefBump,
+  farThin,
+  farVeil,
   groundGeometry,
   groundRows,
   sheerLook,
@@ -372,4 +377,42 @@ test('distant steep faces gain gullies, ribs and couloir snow without touching t
 test('the low tier keeps distant gullies and snow as colour and skips their relief shading', () => {
   expect(farReliefBump('low')).toBe(0)
   expect(farReliefBump('high')).toBe(1)
+})
+
+test('far peaks under cloud keep lit and shaded faces and thin into layered haze, and clear light is left alone', () => {
+  expect(farVeil.clear).toBe(0)
+  for (const weather of ['overcast', 'rain', 'storm'] as const) expect(farVeil[weather]).toBe(1)
+  const { least, most } = farRange.layer
+  expect(least).toBeLessThan(most)
+  expect(most).toBeLessThanOrEqual(1)
+  expect(farRange.sky.closed).toBeLessThan(1)
+  expect(farRange.sky.bright).toBeGreaterThan(1)
+  expect(farRange.lean[0]).toBeLessThan(1)
+  expect(farRange.lean[1]).toBeGreaterThan(1)
+  expect(farRange.rib.tone).toBeLessThan(1)
+  expect(farRange.rib.crest[0]).toBeGreaterThan(0.5)
+  const stock = THREE.ShaderChunk.fog_fragment
+  for (const chunk of [stock, scatteredFog(stock)]) {
+    const layered = farFog(chunk)
+    expect(layered).not.toBe(chunk)
+    expect(layered).toContain('mix(1.0, farLayer * mix(1.0, farBase, fieldThin), farVeiled)')
+    expect(layered).not.toContain(
+      'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+    )
+  }
+})
+
+test('steep far faces under cloud go dark and cool while gentle snow keeps its light', () => {
+  const [red, green, blue] = farRange.steep.rock
+  expect(Math.max(red, green, blue)).toBeLessThan(0.6)
+  expect(blue).toBeGreaterThan(red)
+  expect(farRange.steep.slope[1]).toBeLessThan(0.8)
+  expect(farRange.sky.closed).toBeLessThan(farRange.sky.bright)
+})
+
+test('rain veils the far range further back than plain overcast while keeping the darker faces', () => {
+  expect(farThin.rain).toBeLessThan(farThin.overcast)
+  expect(farThin.storm).toBeLessThanOrEqual(farThin.rain)
+  expect(farVeil.rain).toBe(farVeil.overcast)
+  expect(farThin.clear).toBe(0)
 })
