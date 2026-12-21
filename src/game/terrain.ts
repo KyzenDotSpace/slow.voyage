@@ -9,6 +9,7 @@ import {
   patchiness,
   planBoulders,
   planFlora,
+  plantSolids,
 } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
@@ -842,13 +843,12 @@ export class Terrain {
       group.userData.stones.list.push(...planted)
       for (const plant of planted)
         if (plant.radius > 0)
-          trunks.push({
-            x: plant.x,
-            s: plant.s,
-            radius: plant.radius,
-            material: boulderMaterial(settings.landscape, plant.kind),
-            ...standing(plant),
-          })
+          for (const solid of plantSolids(settings.landscape, plant))
+            trunks.push({
+              ...solid,
+              material: boulderMaterial(settings.landscape, plant.kind),
+              ...standing(plant),
+            })
     }
     yield
     const beside = this.world.road(start + groundLayout.tileLength / 2).x

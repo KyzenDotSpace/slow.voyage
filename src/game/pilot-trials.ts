@@ -1,4 +1,4 @@
-import { boulderMaterial, planBoulders, planFlora } from './boulders'
+import { boulderMaterial, planBoulders, planFlora, plantSolids } from './boulders'
 import { bodyFootprint } from './car-bodies'
 import { type FenceSpan, fenceSamples, type Trunk, terrainBounds, trunkRadius } from './collision'
 import { fenceSpans } from './fences'
@@ -57,13 +57,12 @@ export function obstacleField(world: World) {
       })
     for (const plant of planFlora(world, start, groundLayout.tileLength, id))
       if (plant.radius > 0 && clear(plant.x, plant.s))
-        trunks.push({
-          x: plant.x,
-          s: plant.s,
-          radius: plant.radius,
-          material: boulderMaterial(world.settings.landscape, plant.kind),
-          ...standing(plant),
-        })
+        for (const solid of plantSolids(world.settings.landscape, plant))
+          trunks.push({
+            ...solid,
+            material: boulderMaterial(world.settings.landscape, plant.kind),
+            ...standing(plant),
+          })
     const rng = random(Math.imul(id, 7351) + seed * 977 + 11)
     for (let cluster = 0; cluster < 6; cluster++) {
       const centreS = start + rng() * groundLayout.tileLength

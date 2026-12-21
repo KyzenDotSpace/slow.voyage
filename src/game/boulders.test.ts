@@ -10,6 +10,7 @@ import {
   planFlora,
   planPlants,
   plantLook,
+  plantSolids,
   seasonKinds,
   shadePlant,
 } from './boulders'
@@ -306,4 +307,39 @@ test('the forest floor grows thicker in light gaps and thinner in deep shade', (
     }
   expect(planted).toBeGreaterThan(0)
   expect(plantedOpen / planted).toBeGreaterThan((sampledOpen / sampled) * 1.05)
+})
+
+test('a fallen log blocks the car along its whole length, while standing plants keep one solid', () => {
+  const world = new World({ ...defaults, landscape: 'forest', seed: 42 })
+  const logs = Array.from({ length: 40 }, (_, tile) =>
+    planFlora(world, tile * 120, 120, tile).filter((plant) => plant.kind === 'nurseLog'),
+  ).flat()
+  expect(logs.length).toBeGreaterThan(10)
+  for (const log of logs) {
+    const solids = plantSolids('forest', log)
+    expect(solids.length).toBeGreaterThan(1)
+    for (const end of [-1, 1]) {
+      const tip = {
+        x: log.x + Math.cos(log.yaw) * end * log.size * 0.48,
+        s: log.s + Math.sin(log.yaw) * end * log.size * 0.48,
+      }
+      expect(
+        solids.some((solid) => Math.hypot(solid.x - tip.x, solid.s - tip.s) < solid.radius),
+      ).toBe(true)
+    }
+    for (const [index, solid] of solids.entries()) {
+      const next = solids[index + 1]
+      if (next)
+        expect(Math.hypot(next.x - solid.x, next.s - solid.s)).toBeLessThan(solid.radius * 1.5)
+    }
+    const away = Math.min(
+      ...solids.map(
+        (solid) => Math.abs(roadCoordinates(world, solid.x, solid.s).distance) - solid.radius,
+      ),
+    )
+    expect(away).toBeGreaterThan(world.roadway.halfWidth + 1)
+  }
+  const stump = planFlora(world, 0, 1200, 3).find((plant) => plant.kind === 'stump')
+  if (stump)
+    expect(plantSolids('forest', stump)).toEqual([{ x: stump.x, s: stump.s, radius: stump.radius }])
 })

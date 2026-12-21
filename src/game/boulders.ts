@@ -127,6 +127,19 @@ export interface Boulder {
   ground?: number
 }
 
+export function plantSolids(landscape: Landscape, plant: Boulder) {
+  const centre = { x: plant.x, s: plant.s, radius: plant.radius }
+  if (plant.radius <= 0 || !landscapeProfiles[landscape].kinds[plant.kind]?.lying) return [centre]
+  const reach = Math.max(0, plant.size / 2 - plant.radius)
+  const steps = Math.ceil(reach / plant.radius)
+  if (!steps) return [centre]
+  const along = { x: Math.cos(plant.yaw), s: Math.sin(plant.yaw) }
+  return Array.from({ length: steps * 2 + 1 }, (_, index) => {
+    const offset = ((index - steps) / steps) * reach
+    return { x: plant.x + along.x * offset, s: plant.s + along.s * offset, radius: plant.radius }
+  })
+}
+
 export function boulderMaterial(landscape: Landscape, kind: string): ObstacleMaterial {
   return landscapeProfiles[landscape].kinds[kind]?.rock ? 'rock' : 'tree'
 }

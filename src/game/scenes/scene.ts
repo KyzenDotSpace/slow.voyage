@@ -15,6 +15,7 @@ export interface RoadsideKind {
   glow?: number
   leafy?: boolean
   buried?: boolean
+  lying?: boolean
   looks?: Partial<Record<Season, string>>
 }
 
