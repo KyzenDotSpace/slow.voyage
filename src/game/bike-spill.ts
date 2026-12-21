@@ -32,7 +32,6 @@ export const spillLayout = {
     calm: 0.15,
     lie: 1.4,
     rest: 0.9,
-    sit: 1.4,
     footprint: { front: 0.45, rear: 0.45, halfWidth: 0.28 } satisfies Footprint,
   },
   recover: 2.2,
@@ -61,14 +60,13 @@ export interface Thrown {
   turn: THREE.Quaternion
   grounded: boolean
   still: number
-  sitting: number
   heading: number
 }
 
 export type SpillPhase = 'upright' | 'falling' | 'down'
 
 const up = new THREE.Vector3(0, 1, 0)
-const across = new THREE.Vector3(1, 0, 0)
+const along = new THREE.Vector3(0, 0, 1)
 const step = new THREE.Quaternion()
 const aim = new THREE.Quaternion()
 const lean = new THREE.Quaternion()
@@ -128,7 +126,7 @@ export class Spill {
   get ready() {
     return (
       this.phase === 'down' &&
-      (!this.rider || this.rider.sitting >= 1) &&
+      (!this.rider || this.rider.still >= spillLayout.rider.rest) &&
       this.resting >= spillLayout.recover
     )
   }
@@ -215,7 +213,6 @@ export class Spill {
       turn,
       grounded: false,
       still: 0,
-      sitting: 0,
       heading: body.yaw,
     }
   }
@@ -289,19 +286,13 @@ export class Spill {
     }
     const calm = rider.grounded && pace < layout.calm && Math.abs(rider.vy) < 0.3
     rider.still = calm ? rider.still + dt : 0
-    if (rider.grounded && rider.still < layout.rest) {
+    if (rider.grounded) {
       aim.setFromAxisAngle(up, rider.heading)
-      lean.setFromAxisAngle(across, Math.PI / 2)
+      lean.setFromAxisAngle(along, (-this.side * Math.PI) / 2)
       aim.multiply(lean)
       rider.turn.slerp(aim, Math.min(1, layout.lie * dt))
     }
-    if (rider.still >= layout.rest) {
-      rider.sitting = Math.min(1, rider.sitting + dt / layout.sit)
-      const toward = Math.atan2(-(body.x - rider.x), body.s - rider.s)
-      aim.setFromAxisAngle(up, toward)
-      rider.turn.slerp(aim, Math.min(1, rider.sitting * 0.25 + dt * 3))
-      rider.spin.set(0, 0, 0)
-    }
+    if (rider.still >= layout.rest) rider.spin.set(0, 0, 0)
     const settled = body.world.restingHeight(rider.x, rider.s) - this.lowest(rider.turn)
     if (rider.grounded) rider.y = settled
     this.holder.position.set(rider.x, rider.y, -rider.s)
