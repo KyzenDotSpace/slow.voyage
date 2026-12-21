@@ -256,6 +256,22 @@ export class CarPhysics {
     const residual = film.gripFactor(settings.weather)
     return surfaceGrip(settings, onRoad, sand, shelter) * (onRoad ? residual : 1)
   }
+  get tyreGrip() {
+    let front = 0
+    let rear = 0
+    let fronts = 0
+    let rears = 0
+    for (const wheel of this.suspension.wheels) {
+      if (wheel.front) {
+        front += wheel.grip ?? 1
+        fronts++
+      } else {
+        rear += wheel.grip ?? 1
+        rears++
+      }
+    }
+    return Math.min(fronts ? front / fronts : 1, rears ? rear / rears : 1)
+  }
   corneringGrip(onRoad: boolean, sand = false) {
     return this.drivingGrip(onRoad, sand) * fitCar(this.world.settings).metrics.sideReach
   }

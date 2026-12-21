@@ -43,6 +43,7 @@ export const racecraft = {
   rider: { cornering: 0.82, braking: 0.75, margin: 0.55 },
   crest: 0.55,
   ceiling: 1.3,
+  limp: { below: 0.8, speed: 17 },
   wary: 0.65,
   brakeOnset: 0.9,
   followShare: 0.8,
@@ -902,7 +903,7 @@ export class Pilot {
     const settings = car.world.settings
     const metrics = fitCar(settings).metrics
     const surface = car.world.surface(car.x, car.s)
-    const grip = car.drivingGrip(surface.onRoad, surface.sand) * gravity
+    const grip = car.drivingGrip(surface.onRoad, surface.sand) * car.tyreGrip * gravity
     const grade = -Math.sin(car.yaw) * surface.slopeX + Math.cos(car.yaw) * surface.slopeS
     const pedals = cruisePedals(
       car.speed,
@@ -1090,9 +1091,11 @@ export class Pilot {
           (line.s[i] as number) - (line.s[i - 1] as number),
         )
     const charged = car.nitro.level > 0 || car.boosting
-    const ceiling =
+    const fastest =
       reachableSpeed(car.world.settings) *
       (1 + (charged ? nitroLayout.overspeed * racecraft.boost.headroom : 0))
+    const ceiling =
+      car.tyreGrip < racecraft.limp.below ? Math.min(fastest, racecraft.limp.speed) : fastest
     this.profile(car, count, ceiling, metrics.brake)
     for (let i = from; i <= to; i++) line.speed[i] = Math.min(line.speed[i] as number, crawl)
     for (let i = blocked; i < count; i++) line.speed[i] = 0
@@ -1461,7 +1464,8 @@ export class Pilot {
     const tipping = chassis.trackWidth
       ? (chassis.trackWidth / (2 * chassis.centerOfMassHeight)) * racecraft.wary
       : Number.POSITIVE_INFINITY
-    const grip = Math.min(car.corneringGrip(true), racecraft.ceiling, tipping) * gravity
+    const grip =
+      Math.min(car.corneringGrip(true) * car.tyreGrip, racecraft.ceiling, tipping) * gravity
     const limits = settings.vehicle === 'motorcycle' ? racecraft.rider : racecraft
     const confidence = this.confidence
     const bike = settings.vehicle === 'motorcycle'
@@ -1600,7 +1604,7 @@ export class Pilot {
     const overtake = this.overtake
     const leader = overtake.watching ? overtake.leader : car.leader()
     const surface = car.world.surface(car.x, car.s)
-    const grip = car.drivingGrip(surface.onRoad, surface.sand) * gravity
+    const grip = car.drivingGrip(surface.onRoad, surface.sand) * car.tyreGrip * gravity
     const turning = Math.abs(car.yawRate * v)
     const bike = settings.vehicle === 'motorcycle'
     const spare = bike
