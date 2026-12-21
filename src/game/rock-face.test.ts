@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { fractured, rockFace, rockFacets, snowOnRock } from './boulders'
+import { boulderLayout, fractured, rockFace, rockFacets, snowOnRock } from './boulders'
 
 test('a rock model is cut by flat fracture planes into chunky facets', () => {
   const geometry = new THREE.IcosahedronGeometry(1, 4)
@@ -70,4 +70,27 @@ test('rock detail noise runs only near the camera and stays within three lookups
   expect(near.match(/rockValue\(/g)?.length).toBe(2)
   expect(rockFace.detail[1]).toBeLessThanOrEqual(60)
   expect(shader.fragmentShader).not.toContain('sin(dot(p')
+})
+
+test('loose scree sinks into the ground past its reach while fixed rock keeps its shape', () => {
+  const compiled = (loose: boolean) => {
+    const material = new THREE.MeshStandardMaterial()
+    snowOnRock(material, loose)
+    const shader = {
+      uniforms: {},
+      vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+    }
+    material.onBeforeCompile(shader as never, {} as never)
+    return { shader, key: material.customProgramCacheKey() }
+  }
+  const loose = compiled(true)
+  const fixed = compiled(false)
+  const [from, to] = boulderLayout.looseReach
+  expect(to).toBeLessThanOrEqual(100)
+  expect(loose.shader.vertexShader).toContain(
+    `transformed *= 1.0 - smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}`,
+  )
+  expect(fixed.shader.vertexShader).not.toContain('transformed *= 1.0 - smoothstep')
+  expect(loose.key).not.toBe(fixed.key)
 })

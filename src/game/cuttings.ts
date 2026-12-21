@@ -119,6 +119,7 @@ function footScree(world: World, s: number, side: number, base: number, rng: () 
       size: girth,
       radius: girth * spec.solid,
       rise: girth * (spec.rise ?? 0),
+      detail: true,
     })
   }
   return list
@@ -153,6 +154,7 @@ function jointPlant(
     size: grown,
     radius: grown * spec.solid,
     rise: grown * (spec.rise ?? 0),
+    detail: true,
   }
 }
 

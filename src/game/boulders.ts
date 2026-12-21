@@ -23,6 +23,7 @@ export const boulderLayout = {
   plantFarthest: 40,
   plantBias: 2.6,
   lowUnderstorey: 1 / 3,
+  looseReach: [70, 90],
 } as const
 
 export const plantLook = {
@@ -80,7 +81,7 @@ float rockValue(vec3 p) {
 
 const triple = (values: readonly number[]) => values.map((value) => value.toFixed(3)).join(', ')
 
-export function snowOnRock(material: THREE.MeshStandardMaterial) {
+export function snowOnRock(material: THREE.MeshStandardMaterial, loose = false) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rockSnow = rockSnow
     shader.vertexShader = shader.vertexShader
@@ -99,7 +100,12 @@ rockCentre = instanceMatrix[3].xyz;
 #endif
 rockLocal = rockPlace.xyz - rockCentre;
 rockLevel = rockPlace.y;
-rockSeed = rockCentre.x * 0.37 + rockCentre.y * 0.11;`,
+rockSeed = rockCentre.x * 0.37 + rockCentre.y * 0.11;${
+          loose
+            ? `
+transformed *= 1.0 - smoothstep(${boulderLayout.looseReach[0].toFixed(1)}, ${boulderLayout.looseReach[1].toFixed(1)}, length((modelViewMatrix * vec4(rockCentre, 1.0)).xyz));`
+            : ''
+        }`,
       )
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -144,7 +150,7 @@ float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].to
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
       )
   }
-  material.customProgramCacheKey = () => 'rock-surface'
+  material.customProgramCacheKey = () => (loose ? 'rock-surface-loose' : 'rock-surface')
 }
 
 export function fractured(geometry: THREE.BufferGeometry, seed: string, keep = 0) {
@@ -260,6 +266,7 @@ export interface Boulder {
   radius: number
   rise: number
   ground?: number
+  detail?: boolean
 }
 
 export function plantSolids(landscape: Landscape, plant: Boulder) {
@@ -652,7 +659,7 @@ interface PlantModel {
   base: number
 }
 
-export type StoneBand = 'near' | 'ahead' | 'behind'
+export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
 
 interface Pool {
   model: PlantModel
@@ -665,6 +672,7 @@ interface Pool {
 export class Boulders {
   group = new StaticGroup()
   private pools = new Map<PlantModel, Map<StoneBand, Pool>>()
+  private looseLooks = new Map<THREE.Material, THREE.Material>()
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
   private kinds: Record<string, RoadsideKind> = {}
@@ -957,7 +965,9 @@ export class Boulders {
   private grow(pool: Pool) {
     const capacity = Math.max(32, pool.capacity * 2)
     const meshes = pool.model.parts.map((part, index) => {
-      const mesh = new THREE.InstancedMesh(part.geometry, part.material, capacity)
+      const material =
+        pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
+      const mesh = new THREE.InstancedMesh(part.geometry, material, capacity)
       const before = pool.meshes[index]
       if (before) {
         mesh.instanceMatrix.array.set(before.instanceMatrix.array)
@@ -974,8 +984,20 @@ export class Boulders {
     pool.meshes = meshes
     pool.capacity = capacity
   }
+  private looseLook(material: THREE.Material) {
+    let look = this.looseLooks.get(material)
+    if (!look && material instanceof THREE.MeshStandardMaterial) {
+      const clone = material.clone()
+      snowOnRock(clone, true)
+      look = clone
+      this.looseLooks.set(material, look)
+    }
+    return look ?? material
+  }
   dispose() {
     this.disposed = true
+    for (const look of this.looseLooks.values()) look.dispose()
+    this.looseLooks.clear()
     for (const pair of this.pools.values())
       for (const pool of pair.values()) for (const mesh of pool.meshes) mesh.dispose()
     this.pools.clear()
