@@ -62,11 +62,12 @@ export const wetLook = {
   soak: 0.72,
   soakReach: 0.1,
   puddleMirror: [0.86, 0.14],
-  sunAcross: 0.035,
-  sunAlong: 0.55,
-  sunHalo: 0.3,
-  sunStreak: 10,
-  sunGlow: 1.2,
+  sunAcross: 0.045,
+  sunAlong: 0.35,
+  sunNear: [6, 30],
+  sunStreak: 22,
+  sunSpread: 0.3,
+  sunGlow: 3,
   skyToward: 1.7,
   skyAway: 0.45,
   shadeAway: 0.72,
@@ -724,10 +725,14 @@ gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm, 0.0, 1.0);
 float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
 #if NUM_DIR_LIGHTS > 0
 if (roadLampWet > 0.0) {
-  vec3 roadSunMiss = roadSunMirror - roadSunToward;
-  float roadSunStreak = exp(-roadSunMiss.x * roadSunMiss.x / ${fixed(wetLook.sunAcross ** 2, 5)} - dot(roadSunMiss.yz, roadSunMiss.yz) / ${fixed(wetLook.sunAlong ** 2)});
-  float roadSunHalo = exp(-dot(roadSunMiss, roadSunMiss) / ${fixed(wetLook.sunHalo ** 2)});
-  gl_FragColor.rgb += directLight.color * roadLampWet * roadSunLow * roadGlance * (roadSunStreak * ${fixed(wetLook.sunStreak)} + roadSunHalo * ${fixed(wetLook.sunGlow)});
+  float roadSunAside = 2.0 * max(1.0 - roadSunward, 0.0);
+  float roadSunAbove = max(dot(roadSunMirror, roadSunUp) - dot(roadSunToward, roadSunUp), 0.0);
+  float roadSunFar = smoothstep(${fixed(wetLook.sunNear[0], 1)}, ${fixed(wetLook.sunNear[1], 1)}, length(vViewPosition));
+  float roadSunFresnel = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+  float roadSunBroken = mix(roadPuddle + surfaceWetness * roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, roadLampWet, roadSunFar);
+  float roadSunRise = exp(-roadSunAbove * roadSunAbove / ${fixed(wetLook.sunAlong ** 2)}) * roadSunFresnel * roadSunFar;
+  float roadSunStreak = (exp(-roadSunAside / ${fixed(wetLook.sunAcross ** 2, 5)}) * ${fixed(wetLook.sunStreak / wetLook.sunGlow)} + exp(-roadSunAside / ${fixed(wetLook.sunSpread ** 2)})) * roadSunRise;
+  gl_FragColor.rgb += directLight.color * clamp(roadSunBroken, 0.0, 1.0) * roadSunLow * roadSunStreak * ${fixed(wetLook.sunGlow)};
 }
 #endif
 if (roadLampWet > 0.0) {

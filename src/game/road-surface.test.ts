@@ -297,7 +297,7 @@ test('cracks form an irregular two scale net with no sealed honeycomb', () => {
 
 test('a low sun streaks down wet tarmac toward the camera and the sky side sets the sheen', () => {
   const source = compiled(surface(false).material).fragmentShader
-  expect(wetLook.sunAlong).toBeGreaterThan(wetLook.sunAcross * 10)
+  expect(wetLook.sunAlong).toBeGreaterThan(wetLook.sunAcross * 5)
   expect(wetLook.skyAway).toBeLessThan(1)
   expect(wetLook.skyToward).toBeGreaterThan(1)
   expect(wetLook.shadeAway).toBeLessThan(1)
@@ -306,9 +306,11 @@ test('a low sun streaks down wet tarmac toward the camera and the sky side sets 
   )
   expect(source).toContain('#if NUM_DIR_LIGHTS > 0')
   expect(source).toContain('vec3 roadSunToward = directionalLights[0].direction;')
-  expect(source).toContain(
-    'gl_FragColor.rgb += directLight.color * roadLampWet * roadSunLow * roadGlance',
-  )
+  expect(wetLook.sunNear[1]).toBeGreaterThan(wetLook.sunNear[0])
+  expect(source).toContain('gl_FragColor.rgb += directLight.color * clamp(roadSunBroken')
+  expect(wetLook.sunSpread).toBeGreaterThan(wetLook.sunAcross * 4)
+  expect(source).toContain('* roadSunFresnel * roadSunFar')
+  expect(source).not.toContain('roadSunHalo')
   expect(source).toContain('gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen')
   expect(source.indexOf('float roadLampWet')).toBeLessThan(source.indexOf('roadSunStreak'))
   const plain = compiled(surface(true).material).fragmentShader
