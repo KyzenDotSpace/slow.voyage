@@ -833,7 +833,7 @@ const shading = new THREE.Vector3()
 
 export function cloudShading(air: ReturnType<typeof skyAir>) {
   const sun = 0.2126 * air.sunColor.r + 0.7152 * air.sunColor.g + 0.0722 * air.sunColor.b
-  const strength = airLook.cloudShade * Math.min(1, Math.max(0, sun * 2.2 - 0.1))
+  const strength = airLook.cloudShade * Math.min(1, Math.max(0, sun * 2.2 - 0.1)) * (1 - air.veil)
   return shading.set(air.clouds, strength * Math.min(1, air.clouds * 2), air.time)
 }
 
