@@ -110,6 +110,24 @@ describe('a bike going down', () => {
     expect(hover).toBeLessThan(0.03)
   })
 
+  test('a slow knock drops the rider within two metres while a hard hit throws them clear', () => {
+    const world = new World(defaults)
+    const s = 900
+    const landing = (hitSpeed: number, knock: boolean) => {
+      const { spill, bike, road } = scene(world, s)
+      const body = { ...rider(world, s, road.yaw), hitSpeed }
+      spill.begin(1, 0, body, bike, knock)
+      for (let step = 0; step < 60 * 6; step++) spill.update(1 / 60, body)
+      const thrown = spill.rider
+      if (!thrown) throw new Error('no rider')
+      return Math.hypot(thrown.x - body.x, thrown.s - body.s)
+    }
+    expect(landing(15 / 3.6, true)).toBeGreaterThan(0.8)
+    expect(landing(33 / 3.6, true)).toBeLessThan(2.2)
+    expect(landing(33 / 3.6, true)).toBeGreaterThan(landing(15 / 3.6, true))
+    expect(landing(40 / 3.6, false)).toBeGreaterThan(4)
+  })
+
   test('a rider thrown at a tree is stopped by it instead of passing through', () => {
     const world = new World(defaults)
     const s = 900
