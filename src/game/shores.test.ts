@@ -66,7 +66,8 @@ test('villages stand on dry land across the water from the road', () => {
       expect(wet).toBe(true)
       for (const house of village.houses) {
         expect(world.natural(house.x, house.s)).toBeGreaterThan(shoreHeight)
-        expect(house.base).toBeLessThanOrEqual(world.natural(house.x, house.s))
+        expect(house.footing).toBeLessThanOrEqual(world.natural(house.x, house.s))
+        expect(house.base - house.footing).toBeLessThanOrEqual(shoreLayout.terrace + 0.1)
         expect(villageClearing(world, house.x, house.s)).toBe(true)
       }
     }
@@ -173,4 +174,14 @@ test('shore geometry builds one coloured mesh for a stretch', () => {
     villages.reduce((sum, village) => sum + village.houses.length, 0) * 200 + boats.length * 200,
   )
   expect(shoreGeometry([], [], 0)).toBeNull()
+})
+
+test('villages climb the steeper shores on stone terraces and fjords carry more of them', () => {
+  const terraced = lakeside.flatMap((landscape) =>
+    found[landscape].flatMap((village) =>
+      village.houses.filter((house) => house.base - house.footing > 1),
+    ),
+  )
+  expect(terraced.length).toBeGreaterThan(10)
+  expect(found.fjord.length).toBeGreaterThanOrEqual(12)
 })

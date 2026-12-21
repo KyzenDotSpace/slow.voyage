@@ -523,7 +523,7 @@ export const fjord: Scene = {
   landmarks: ['lighthouse', 'cabin', 'cairn', 'lookout'],
   harbours: {
     villages: 0.5,
-    boats: 0.35,
+    boats: 0.55,
     walls: ['#a8352c', '#b8402f', '#e9e3d4', '#d9b25a', '#f2efe6', '#7d2b26'],
     roofs: ['#2f3133', '#3b3a36', '#5a3b2c'],
   },
