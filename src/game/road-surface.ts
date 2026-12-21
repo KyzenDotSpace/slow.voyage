@@ -66,6 +66,17 @@ export const wetLook = {
 
 const fixed = (value: number, digits = 3) => value.toFixed(digits)
 
+const dippedBeam = `float dippedBeam(float aside, float upward) {
+  float lit = smoothstep(${fixed(headBeam.cutoff + headBeam.edge, 4)}, ${fixed(headBeam.cutoff - headBeam.edge, 4)}, upward);
+  float along = ${fixed(headBeam.height, 3)} / max(${fixed(headBeam.height / dippedPattern.hot, 5)}, -upward);
+  float side = along * aside;
+  float ground = (${fixed(dippedPattern.near, 3)} + ${fixed(1 - dippedPattern.near, 3)} * smoothstep(${fixed(dippedPattern.rise[0], 1)}, ${fixed(dippedPattern.rise[1], 1)}, along)) * exp(-side * side / ${fixed(dippedPattern.verge ** 2, 2)});
+  float spreadOver = (along * along + side * side + ${fixed(headBeam.height ** 2, 4)}) / ${fixed(dippedPattern.hot ** 2 + headBeam.height ** 2, 3)};
+  float fringe = exp(-aside * aside / 0.52);
+  float rim = 1.0 - smoothstep(${fixed(headBeam.rim[0] * headBeam.angle, 4)}, ${fixed(headBeam.rim[1] * headBeam.angle, 4)}, length(vec2(aside, upward)));
+  return (lit * ground * spreadOver + ${fixed(headBeam.glare, 4)} * fringe * exp(-abs(upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)}) * (1.0 - lit)) * rim;
+}`
+
 export const markingLook = {
   color: '#c6c4b8',
   roughness: 0.72,
@@ -75,7 +86,6 @@ export const markingLook = {
   ragNear: 45,
   retro: 2.6,
   returnSharpness: 16,
-  beamWidth: 0.36,
 }
 
 export const creepLook = {
@@ -181,30 +191,23 @@ float roadRipple(vec2 p, float time) {
 }
 `
 
-export function headlightReach(
-  prefix: string,
-  world: string,
-  width: number,
-  sharpness: number,
-  open: number,
-) {
-  const p = prefix
-  return `  vec3 ${p}Beam = ${world} - ${p}Lamp;
-  float ${p}Reach = length(${p}Beam);
-  vec3 ${p}Ray = ${p}Beam / max(${p}Reach, 1e-3);
-  float ${p}Ahead = dot(${p}Ray, ${p}Aim);
-  float ${p}Upward = dot(${p}Ray, ${p}Rise);
-  float ${p}AcrossBeam = sqrt(max(0.0, 1.0 - ${p}Ahead * ${p}Ahead - ${p}Upward * ${p}Upward));
-  float ${p}Cone = smoothstep(0.0, 0.25, ${p}Ahead) * exp(-${p}AcrossBeam * ${p}AcrossBeam / ${(width ** 2).toFixed(4)})
-    * mix(1.0, ${open.toFixed(3)}, smoothstep(${(headBeam.cutoff - headBeam.edge * 2).toFixed(4)}, ${(headBeam.cutoff + headBeam.kickTop).toFixed(4)}, ${p}Upward))
-    * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, ${p}Reach));
-  float ${p}Toward = (${p}Upward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
-  ${p}Cone *= ${fixed(headBeam.floor, 4)} * min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-${p}Upward, 1e-3), 2.0)) + ${fixed(1 - headBeam.floor, 4)} / (1.0 + ${p}Toward * ${p}Toward);
-  float ${p}Return = pow(max(dot(normalize(cameraPosition - ${world}), -${p}Ray), 0.0), ${sharpness.toFixed(1)});
-  float ${p}Lit = ${p}Cone * ${p}Return / pow(max(${p}Reach, 2.0), ${headBeam.decay.toFixed(2)});`
-}
-
 export const boardRetro = { gain: 2.4, width: 0.62, sharpness: 10, open: 0.35 } as const
+
+function boardReach() {
+  return `  vec3 boardBeam = boardWorld - boardLamp;
+  float boardReachLength = length(boardBeam);
+  vec3 boardRay = boardBeam / max(boardReachLength, 1e-3);
+  float boardAhead = dot(boardRay, boardAim);
+  float boardUpward = dot(boardRay, boardRise);
+  float boardAcross = sqrt(max(0.0, 1.0 - boardAhead * boardAhead - boardUpward * boardUpward));
+  float boardCone = smoothstep(0.0, 0.25, boardAhead) * exp(-boardAcross * boardAcross / ${(boardRetro.width ** 2).toFixed(4)})
+    * mix(1.0, ${boardRetro.open.toFixed(3)}, smoothstep(${(headBeam.cutoff - headBeam.edge * 2).toFixed(4)}, ${(headBeam.cutoff + headBeam.kickTop).toFixed(4)}, boardUpward))
+    * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, boardReachLength));
+  float boardToward = (boardUpward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
+  boardCone *= ${fixed(headBeam.floor, 4)} * min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-boardUpward, 1e-3), 2.0)) + ${fixed(1 - headBeam.floor, 4)} / (1.0 + boardToward * boardToward);
+  float boardReturn = pow(max(dot(normalize(cameraPosition - boardWorld), -boardRay), 0.0), ${boardRetro.sharpness.toFixed(1)});
+  float boardLit = boardCone * boardReturn / pow(max(boardReachLength, 2.0), ${headBeam.decay.toFixed(2)});`
+}
 
 export function retroreflective(
   material: THREE.MeshStandardMaterial,
@@ -238,7 +241,7 @@ uniform float boardLevel;`,
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 if (boardLevel > 0.0) {
-${headlightReach('board', 'boardWorld', boardRetro.width, boardRetro.sharpness, boardRetro.open)}
+${boardReach()}
   totalEmissiveRadiance += diffuseColor.rgb * boardLevel * boardLit * ${(boardRetro.gain / Math.PI).toFixed(4)};
 }`,
       )
@@ -290,7 +293,8 @@ uniform vec3 markLamp;
 uniform vec3 markAim;
 uniform vec3 markRise;
 uniform float markLevel;
-${meadowNoise}`,
+${meadowNoise}
+${dippedBeam}`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
@@ -316,8 +320,17 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.9, 0.82), markStretch * 0.5 * mi
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
 if (markLevel > 0.0) {
-${headlightReach('mark', 'markWorld', markingLook.beamWidth, markingLook.returnSharpness, 0)}
-  totalEmissiveRadiance += diffuseColor.rgb * markLevel * markLit * ${(markingLook.retro / Math.PI).toFixed(4)};
+  vec3 markBeam = markWorld - markLamp;
+  float markReach = length(markBeam);
+  vec3 markRay = markBeam / max(markReach, 1e-3);
+  float markAhead = dot(markRay, markAim);
+  float markUpward = dot(markRay, markRise);
+  float markAcrossBeam = sqrt(max(0.0, 1.0 - markAhead * markAhead - markUpward * markUpward));
+  float markForward = max(markAhead, 1e-3);
+  float markCone = smoothstep(0.0, 0.25, markAhead) * dippedBeam(markAcrossBeam / markForward, markUpward / markForward)
+    * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, markReach));
+  float markReturn = pow(max(dot(normalize(cameraPosition - markWorld), -markRay), 0.0), ${markingLook.returnSharpness.toFixed(1)});
+  totalEmissiveRadiance += diffuseColor.rgb * markLevel * markCone * markReturn * ${(markingLook.retro / Math.PI).toFixed(4)} / pow(max(markReach, 2.0), ${headBeam.decay.toFixed(2)});
 }`,
     )
   }
@@ -448,6 +461,7 @@ uniform vec3 roadSky;
 uniform vec3 roadLamps[2];
 uniform vec3 roadLampGlow[2];
 uniform vec4 roadBeams[${roadBeamLook.count}];
+${dippedBeam}
 uniform vec3 roadBeamAims[${roadBeamLook.count}];
 uniform float roadTime;
 ${photo ? 'uniform sampler2D roadOrmMap;' : ''}
@@ -720,14 +734,7 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
   if (ahead < 0.5 || drop <= 0.0) continue;
   float aside = length(level - roadBeamAims[beam] * ahead) / ahead;
   float upward = -drop / ahead;
-  float lit = smoothstep(${fixed(headBeam.cutoff + headBeam.edge, 4)}, ${fixed(headBeam.cutoff - headBeam.edge, 4)}, upward);
-  float along = ${fixed(headBeam.height, 3)} / max(${fixed(headBeam.height / dippedPattern.hot, 5)}, -upward);
-  float side = along * aside;
-  float ground = (${fixed(dippedPattern.near, 3)} + ${fixed(1 - dippedPattern.near, 3)} * smoothstep(${fixed(dippedPattern.rise[0], 1)}, ${fixed(dippedPattern.rise[1], 1)}, along)) * exp(-side * side / ${fixed(dippedPattern.verge ** 2, 2)});
-  float spreadOver = (along * along + side * side + ${fixed(headBeam.height ** 2, 4)}) / ${fixed(dippedPattern.hot ** 2 + headBeam.height ** 2, 3)};
-  float fringe = exp(-aside * aside / 0.52);
-  float rim = 1.0 - smoothstep(${fixed(headBeam.rim[0] * headBeam.angle, 4)}, ${fixed(headBeam.rim[1] * headBeam.angle, 4)}, length(vec2(aside, upward)));
-  float shape = (lit * ground * spreadOver + ${fixed(headBeam.glare, 4)} * fringe * exp(-abs(upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)}) * (1.0 - lit)) * rim;
+  float shape = dippedBeam(aside, upward);
   float reach = length(offset);
   vec3 toBeam = -offset / reach;
   float facingBeam = max(dot(normalize(mix(roadUp, toBeam, ${fixed(headBeam.backscatter, 2)})), toBeam), 0.0);
