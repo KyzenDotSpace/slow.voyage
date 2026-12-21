@@ -63,7 +63,7 @@ export const overtaking = {
   share: { back: 0.5 },
   oncoming: 1.1,
   comfort: { near: 2.5, far: 2, ready: 4.5 },
-  rider: { ready: 1.8, trigger: 1.5, clearance: 0.75, rear: 0.8, out: 1.7, back: 1.6 },
+  rider: { ready: 1.8, trigger: 1.5, rear: 0.8, out: 1.7, back: 1.6 },
   coach: { out: 2.6, back: 2.4, margin: 1.25 },
   swerve: { turn: 2.2, lateral: 2.5 },
   still: 0.5,
@@ -558,7 +558,7 @@ export class Overtaker {
             this.committed = false
             const target = Math.min(
               own,
-              this.passLine(v, footprint.halfWidth, world.roadway.halfWidth, bike),
+              this.passLine(v, footprint.halfWidth, world.roadway.halfWidth),
             )
             const swing = Math.min(25, turnLength(own - target, v, metrics.wheelbase))
             this.shift = {
@@ -827,10 +827,8 @@ export class Overtaker {
     return Math.max(rule.least, time * speed)
   }
 
-  private passLine(v: number, halfWidth: number, roadHalf: number, bike: boolean) {
-    const clearance = bike
-      ? overtaking.rider.clearance + overtaking.clearance.perSpeed * v
-      : overtaking.clearance.base + overtaking.clearance.perSpeed * v
+  private passLine(v: number, halfWidth: number, roadHalf: number) {
+    const clearance = overtaking.clearance.base + overtaking.clearance.perSpeed * v
     let line = Number.POSITIVE_INFINITY
     for (const member of this.group) {
       const own = this.side * member.offset
