@@ -11,6 +11,7 @@ import {
   markingWear,
   RoadSurface,
   roadWearLook,
+  steadyLamps,
   wetLook,
 } from './road-surface'
 
@@ -183,24 +184,38 @@ test('lit tail lamps streak across wet tarmac and puddles but leave a dry road a
   expect(source).toContain('uniform vec3 roadLamps[2];')
   expect(source).toContain('if (roadLampWet > 0.0)')
   expect(source).toContain('float roadLampWet = clamp(roadPuddle + roadWetness')
+  expect(source).toContain('roadLampGlow[lamp] * streak * roadStreakWet')
   expect(wetLook.glintAlong).toBeGreaterThan(wetLook.glintAcross * 5)
-  const lamps = [new THREE.PointLight('#ff2812', 2), new THREE.PointLight('#ff2812', 0)]
-  lamps[0]?.position.set(0.6, 0.7, 2)
-  for (const lamp of lamps) lamp.updateMatrixWorld()
+  const lamps = [new THREE.SpotLight('#ff2812', 2), new THREE.SpotLight('#ff2812', 0)]
+  for (const lamp of lamps) {
+    lamp.position.set(0.6, 0.7, 2)
+    lamp.target.position.set(0.6, 0, 5)
+    lamp.updateMatrixWorld()
+    lamp.target.updateMatrixWorld()
+  }
   road.glintFrom(lamps)
   const camera = new THREE.PerspectiveCamera()
-  camera.position.set(0, 2, 8)
-  camera.updateMatrixWorld()
-  road.material.onBeforeRender(
-    {} as THREE.WebGLRenderer,
-    new THREE.Scene(),
-    camera,
-    new THREE.BufferGeometry(),
-    new THREE.Mesh(),
-    null as unknown as THREE.Group,
-  )
+  const drawFrom = (z: number) => {
+    camera.position.set(0, 2, z)
+    camera.updateMatrixWorld()
+    road.material.onBeforeRender(
+      {} as THREE.WebGLRenderer,
+      new THREE.Scene(),
+      camera,
+      new THREE.BufferGeometry(),
+      new THREE.Mesh(),
+      null as unknown as THREE.Group,
+    )
+  }
   const [lit, off] = road.uniforms.roadLampGlow.value
+  drawFrom(-6)
+  expect(lit?.r).toBe(0)
+  drawFrom(8)
   expect(lit?.r).toBeGreaterThan(1)
+  const plain = lit?.r ?? 0
+  road.streakGain = 5
+  drawFrom(8)
+  expect(lit?.r).toBeCloseTo(plain * 5)
   expect(off?.r).toBe(0)
   expect(road.uniforms.roadLamps.value[0]?.z).toBeCloseTo(-6)
 })
@@ -351,4 +366,19 @@ test('puddles are dark water that mirror the scene only toward grazing angles, b
   expect(road.uniforms.roadProbeCentre.value.toArray()).toEqual([1, 2, 3])
   road.reflect(null)
   expect(road.uniforms.roadProbeLive.value).toBe(0)
+})
+
+test('lamp reflections use wetness averaged along the road so they hold steady at speed', () => {
+  const metresPerFrame = 305 / 3.6 / 60
+  const spacing = (wetLook.streakReach * 2) / (wetLook.streakTaps - 1)
+  expect(wetLook.streakReach * 2).toBeGreaterThan(metresPerFrame * 10)
+  expect(spacing).toBeLessThanOrEqual(3)
+  const lit = steadyLamps(THREE.ShaderChunk.lights_fragment_begin)
+  const before = lit.indexOf('material.roughness = mix( material.roughness')
+  const loop = lit.indexOf('i < NUM_SPOT_LIGHTS')
+  const after = lit.indexOf('material.roughness = roadOwnRough')
+  expect(before).toBeGreaterThan(0)
+  expect(loop).toBeGreaterThan(before)
+  expect(after).toBeGreaterThan(loop)
+  expect(lit.indexOf('i < NUM_DIR_LIGHTS')).toBeGreaterThan(after)
 })

@@ -40,6 +40,12 @@ export const noonGrade = {
   floor: 0.035,
 }
 
+export const depthSpot = `
+vec2 depthSpot(vec2 uv) {
+  vec2 size = vec2(textureSize(depth, 0));
+  return (floor(uv * size) + 0.5) / size;
+}`
+
 export function reflectionTrace(buffer: string, depth: string, uv: string, sample: string) {
   const read = buffer === 'source' ? 'texture2D(depth, SPOT).x' : 'readDepth(SPOT)'
   const sceneDepth = (spot: string) => read.replace('SPOT', spot)
@@ -413,8 +419,10 @@ uniform vec2 texel;
 uniform float radius;
 uniform vec2 fade;
 varying vec2 vUv;
+${depthSpot}
 vec3 viewPosition(vec2 uv) {
-  vec4 clip = vec4(uv * 2.0 - 1.0, texture2D(depth, uv).x * 2.0 - 1.0, 1.0);
+  vec2 spot = depthSpot(uv);
+  vec4 clip = vec4(spot * 2.0 - 1.0, texture2D(depth, spot).x * 2.0 - 1.0, 1.0);
   vec4 view = unprojection * clip;
   return view.xyz / view.w;
 }
