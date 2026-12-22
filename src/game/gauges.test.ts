@@ -6,6 +6,9 @@ import {
   createDial,
   createInstrumentMaterials,
   createReadout,
+  darkInkGlow,
+  instrumentPalettes,
+  nightfall,
   revsMaximum,
 } from './gauges'
 
@@ -111,4 +114,43 @@ test('printed dial is drawn from the first frame so its texture never loads late
     if (object instanceof THREE.Mesh) object.geometry.dispose()
   })
   for (const material of theme.materials) material.dispose()
+})
+
+function brightness(color: THREE.Color, level: number) {
+  return (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) * level
+}
+
+test.each(Object.entries(instrumentPalettes))(
+  '%s numbers stand out from the face in any light, with the headlights on or off',
+  (_name, palette) => {
+    const theme = createInstrumentMaterials(palette)
+    const seen = (material: THREE.MeshStandardMaterial, light: number) =>
+      brightness(material.color, light) +
+      brightness(material.emissive, material.emissiveIntensity) +
+      0.02
+    for (const [dim, lights] of [
+      [0, [0.05, 0.15, 0.3, 0.6, 1]],
+      [0.6, [0.05, 0.15, 0.3, 0.6]],
+      [1, [0, 0.02, 0.05]],
+    ] as const)
+      for (const lamps of [false, true]) {
+        nightfall.value = dim
+        theme.setNight(lamps)
+        for (const light of lights) {
+          const face = seen(theme.face, light)
+          const ink = seen(theme.markings, light)
+          expect(Math.max(face, ink) / Math.min(face, ink)).toBeGreaterThan(3)
+        }
+      }
+    nightfall.value = 0
+  },
+)
+
+test('dark numbers light up with nightfall, starting brighter than the face', () => {
+  const glow = [0, 0.6, 0.81, 0.82, 0.83, 0.84, 1].map(darkInkGlow)
+  expect(glow.slice(0, 3)).toEqual([0, 0, 0])
+  expect(glow[3]).toBeCloseTo(0.5)
+  expect(glow[4]).toBeCloseTo(0.65)
+  expect(glow[5]).toBeCloseTo(0.8)
+  expect(glow[6]).toBeCloseTo(0.8)
 })

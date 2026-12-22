@@ -72,6 +72,7 @@ import {
   stored,
 } from './garage-prefetch'
 import type { GarageJob, GarageStatus } from './garage-session'
+import { nightfall } from './gauges'
 import {
   createGraphicsRenderer,
   displayCapped,
@@ -1848,6 +1849,7 @@ export class RoadEngine {
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
     this.weatherLamps = lampDemand(profile, this.settings.weather)
     this.lampDim = profile.dim
+    nightfall.value = profile.dim
     this.lampForced = lampWeather(profile, this.settings.weather)
     this.noon = noonWeight(profile)
     if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
