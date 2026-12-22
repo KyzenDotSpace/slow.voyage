@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { cinemaLook } from './cinema'
 import { expose, Shutter, shutterLook, shutterTaps } from './shutter'
+import { Suspension } from './suspension'
+import { defaults, World } from './world'
 
 test('the shutter never stays open longer than half a frame, like a 180 degree film shutter', () => {
   const shutter = new Shutter()
@@ -41,4 +43,44 @@ test('the smear spreads its taps by its length in pixels, jitters them per pixel
     expect(source).not.toContain('travel < 0.60')
     expect(source).toContain('vec3 gathered = vec3(0.0);')
   }
+})
+
+test('beside the car, road blur ignores anything standing higher than the road itself', () => {
+  for (const source of [
+    expose('source', 'sight', 'depthValue'),
+    expose('inputBuffer', 'uv', 'depth'),
+  ]) {
+    expect(source).toContain('float overhead = beside ? local.y + 0.11 : 1000.0;')
+    const rejected = source.indexOf('step(dot(rise, seen) / dot(away, seen), overhead)')
+    expect(rejected).toBeGreaterThan(-1)
+    expect(rejected).toBeLessThan(source.indexOf('gathered += '))
+  }
+})
+
+test('the height read for a blur sample is its real height above the road under the car', () => {
+  const camera = new THREE.PerspectiveCamera(50, 1.6, 0.1, 500)
+  camera.position.set(3, 9, 4)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  const subject = new THREE.Matrix4().makeRotationY(0.4).setPosition(1, 0.5, -2).invert()
+  const frame = new THREE.Matrix4().multiplyMatrices(subject, camera.matrixWorld)
+  const rows = camera.projectionMatrixInverse.clone().transpose()
+  const rise = new THREE.Vector4()
+    .fromArray(frame.clone().transpose().elements, 4)
+    .applyMatrix4(rows)
+  const away = new THREE.Vector4().fromArray(rows.elements, 12)
+  for (const point of [new THREE.Vector3(0.4, 1.2, -0.6), new THREE.Vector3(-1.5, 0.5, 1)]) {
+    const clip = point.clone().project(camera)
+    const seen = new THREE.Vector4(clip.x, clip.y, clip.z, 1)
+    expect(rise.dot(seen) / away.dot(seen)).toBeCloseTo(point.clone().applyMatrix4(subject).y, 4)
+  }
+})
+
+test('the still box holds mirrors that reach past the listed body width', () => {
+  const shutter = new Shutter()
+  const suspension = new Suspension(new World({ ...defaults }))
+  const width = 0.95
+  shutter.track(new THREE.Group(), 0, width, 2.3, 2.2, 2, suspension)
+  expect(shutter.bounds.x).toBeGreaterThanOrEqual(width + 0.3)
+  expect(shutter.bounds.z).toBeGreaterThanOrEqual(2.3 + 0.4)
 })
