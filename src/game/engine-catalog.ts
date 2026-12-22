@@ -56,6 +56,7 @@ export interface EngineSpec {
   power: number
   torque: number
   cars: readonly (readonly [maker: string, model: string])[]
+  feel: string
   profile: Omit<EngineProfile, 'gearTops' | 'shiftSeconds'>
   boost: Boost | null
   sound: EngineSound
@@ -126,6 +127,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Ford', 'Galaxy TDCi'],
       ['Ford', 'Transit Connect'],
     ],
+    feel: 'A clattering idle, a wave of low-down torque once the turbo wakes, and nothing left past 4,000.',
     profile: {
       idle: 800,
       redline: 4600,
@@ -185,6 +187,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Audi', 'A3 2.0 TFSI'],
       ['Volkswagen', 'Tiguan 2.0 TSI'],
     ],
+    feel: 'Flat, eager torque from 1,600 rpm, a turbo whistle and a crackle on every upshift.',
     profile: {
       idle: 820,
       redline: 6800,
@@ -216,6 +219,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
     power: 176,
     torque: 208,
     cars: [['Honda', 'S2000']],
+    feel: 'Docile below 6,000, then the cam changes over and it howls to 9,000.',
     profile: {
       idle: 950,
       redline: 9000,
@@ -269,6 +273,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
     power: 170,
     torque: 211,
     cars: [['Mazda', 'RX-8']],
+    feel: 'No valves and no pistons. A lumpy brap at idle, a smooth buzzing wail to 9,000.',
     profile: {
       idle: 900,
       redline: 9000,
@@ -327,6 +332,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Audi', 'RS Q3'],
       ['Cupra', 'Formentor VZ5'],
     ],
+    feel: 'The odd-numbered warble of a rally car, a big turbo shove and a bark when you lift.',
     profile: {
       idle: 850,
       redline: 7000,
@@ -386,6 +392,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['BMW', 'X3 M'],
       ['BMW', 'X4 M'],
     ],
+    feel: 'Silky and relentless, with a hard metallic edge near the 7,200 rpm limiter.',
     profile: {
       idle: 750,
       redline: 7200,
@@ -424,6 +431,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Porsche', '718 Cayman GT4 RS'],
       ['Porsche', '718 Spyder RS'],
     ],
+    feel: 'Mechanical and raw. It hardens and shrieks all the way to 9,000 rpm.',
     profile: {
       idle: 900,
       redline: 9000,
@@ -482,6 +490,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Ford', 'Mustang Mach 1'],
       ['Ford', 'F-150 5.0'],
     ],
+    feel: 'The classic loping burble at idle and a deep, rising roar to 7,500.',
     profile: {
       idle: 700,
       redline: 7500,
@@ -521,6 +530,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Jeep', 'Grand Cherokee Trackhawk'],
       ['Ram', '1500 TRX'],
     ],
+    feel: 'Instant, enormous torque at any revs, a thundering V8 and the scream of the blower on top.',
     profile: {
       idle: 700,
       redline: 6200,
@@ -563,6 +573,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Ferrari', 'Roma'],
       ['Ferrari', 'Portofino'],
     ],
+    feel: 'A flat-plane crank makes it scream like two fours. The turbos hit hard and it pulls to 8,000.',
     profile: {
       idle: 1000,
       redline: 8000,
@@ -620,6 +631,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Lamborghini', 'Huracán STO'],
       ['Audi', 'R8 V10'],
     ],
+    feel: 'A hard-edged, racing V10 howl with crackles on the overrun and revs to 8,700.',
     profile: {
       idle: 1000,
       redline: 8700,
@@ -678,6 +690,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Lamborghini', 'Sián'],
       ['Lamborghini', 'Countach LPI 800-4'],
     ],
+    feel: 'Smooth as a turbine low down, then a soaring, operatic shriek all the way to 8,700.',
     profile: {
       idle: 1000,
       redline: 8700,
@@ -716,6 +729,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Bugatti', 'Centodieci'],
       ['Bugatti', 'Veyron'],
     ],
+    feel: 'Sixteen cylinders and four turbos. A deep, rushing whoosh and an unending shove.',
     profile: {
       idle: 750,
       redline: 6700,
@@ -775,6 +789,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Ford', 'EcoSport'],
       ['Ford', 'Puma'],
     ],
+    feel: 'An off-beat three-cylinder thrum, a small turbo that wakes up early and a willing rev to 6,500.',
     profile: {
       idle: 850,
       redline: 6500,
@@ -834,6 +849,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Volkswagen', 'Touareg V6 TDI'],
       ['Porsche', 'Cayenne Diesel'],
     ],
+    feel: 'A deep, muted diesel growl, a muscular wall of torque from 1,500 rpm and a soft whistle.',
     profile: {
       idle: 700,
       redline: 4800,
@@ -891,6 +907,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Nissan', 'Skyline GT-R (R33)'],
       ['Nissan', 'Skyline GT-R (R32)'],
     ],
+    feel: 'A smooth, metallic straight-six that comes alive on boost, with the flutter of a tuned blow-off.',
     profile: {
       idle: 900,
       redline: 8000,
@@ -932,6 +949,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Subaru', 'WRX STI'],
       ['Subaru', 'Impreza WRX STI'],
     ],
+    feel: 'The rally burble. Unequal headers give it an off-beat rumble at every rev, and a big turbo shove past 3,500.',
     profile: {
       idle: 800,
       redline: 6700,
@@ -989,6 +1007,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Chevrolet', 'Corvette Z06 (C6)'],
       ['Chevrolet', 'Camaro Z/28'],
     ],
+    feel: 'Seven litres of lumpy-cammed thunder. Torque everywhere and a hard, metallic bark at 7,000.',
     profile: {
       idle: 650,
       redline: 7000,
@@ -1027,6 +1046,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Nissan', 'GT-R (R35)'],
       ['Nissan', 'GT-R NISMO'],
     ],
+    feel: 'Gruff and mechanical, with a rushing turbo whoosh and the whine of the transaxle under load.',
     profile: {
       idle: 800,
       redline: 7100,
@@ -1087,6 +1107,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Aston Martin', 'Vantage'],
       ['Aston Martin', 'DB11 V8'],
     ],
+    feel: 'A thunderous cross-plane V8 with the turbos inside the vee, savage shove and a fusillade of crackles on the overrun.',
     profile: {
       idle: 750,
       redline: 7200,
@@ -1125,6 +1146,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Ferrari', '458 Spider'],
       ['Ferrari', '458 Speciale'],
     ],
+    feel: 'The last great atmospheric Ferrari V8. A hard, rising shriek that only gets better all the way to 9,000.',
     profile: {
       idle: 1000,
       redline: 9000,
@@ -1182,6 +1204,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['McLaren', 'F1 LM'],
       ['McLaren', 'F1 GTR'],
     ],
+    feel: 'The classic 1990s supercar V12. Deep and silky low down, hardening into a pure, metallic wail.',
     profile: {
       idle: 800,
       redline: 7500,
@@ -1222,6 +1245,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Mazda', '787B'],
       ['Mazda', '787'],
     ],
+    feel: 'Four rotors through an open race exhaust. A savage, buzzing shriek unlike anything with pistons.',
     profile: {
       idle: 1300,
       redline: 9000,
@@ -1279,6 +1303,7 @@ export const engineCatalog: Record<SwapEngine, EngineSpec> = {
       ['Williams', 'FW26 BMW'],
       ['McLaren', 'MP4-20 Mercedes'],
     ],
+    feel: 'Pneumatic valves, straight-cut gears and 19,000 rpm. Nothing on the road has ever screamed like this.',
     profile: {
       idle: 4200,
       redline: 19000,

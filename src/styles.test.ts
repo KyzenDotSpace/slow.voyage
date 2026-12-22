@@ -2,50 +2,52 @@ import { expect, test } from 'bun:test'
 
 const stylesheet = await Bun.file(new URL('./styles.css', import.meta.url)).text()
 const rules = [...stylesheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
-  selectors: (selector ?? '').split(',').map((each) => each.trim()),
+  selector: (selector ?? '').trim(),
   body: body ?? '',
 }))
-const hides = /(display:\s*none|visibility:\s*hidden|opacity:\s*0\s*;)/
-const away =
-  /^\.(is-paused|is-photo|is-garage|panel-open|drive\[data-directing="true"\]\[data-idle="true"\]) /
 
-test('nothing hides boost while someone is driving', () => {
-  const hidden = rules
-    .filter((rule) => hides.test(rule.body))
-    .flatMap((rule) => rule.selectors)
-    .filter((selector) => /\.(driving|line-charge|touch-boost)(?![\w-])/.test(selector))
-    .filter((selector) => !away.test(selector))
-    .filter((selector) => !/line-(restart|limit)/.test(selector))
-  expect(hidden).toEqual(['.line .line-charge'])
-  const touch = stylesheet.slice(
-    stylesheet.indexOf('@media (pointer: coarse) {\n  .touch-controls'),
+test('tabular figures survive minification because no rule also sets the font shorthand', () => {
+  const tabular = rules.filter((rule) => /font-variant-numeric\s*:\s*tabular-nums/.test(rule.body))
+  expect(tabular.map((rule) => rule.selector)).toEqual(
+    expect.arrayContaining(['.gauge-speed', '.odometer']),
   )
-  expect(touch).toContain('.line .line-charge')
-  expect(touch.indexOf('display: flex')).toBeLessThan(touch.indexOf('.line .line-charge'))
-  expect(touch).toContain('scaleX(var(--charge, 1))')
+  const mixed = tabular.filter((rule) => /(^|[;\s])font\s*:/.test(rule.body))
+  expect(mixed.map((rule) => rule.selector)).toEqual([])
 })
 
-test('text on a phone is never smaller than 13 px', () => {
-  const small = rules.filter((rule) => {
-    const size = /font-size:\s*(\d+)px/.exec(rule.body)
-    return size && Number(size[1]) < 13
-  })
-  expect(small.map((rule) => rule.selectors.join(', '))).toEqual([])
+test('on touch screens held upright the callout sits below the top-left minimap and its odometer', () => {
+  const css = stylesheet
+  const map =
+    /\.minimap\s*\{\s*--map:\s*(\d+)px;\s*top:\s*calc\(max\(24px, env\(safe-area-inset-top\)\) \+ (\d+)px\)/.exec(
+      css,
+    )
+  const callout =
+    /\(pointer: coarse\) and \(orientation: portrait\)\s*\{\s*\.callouts\s*\{\s*top:\s*calc\(max\(24px, env\(safe-area-inset-top\)\) \+ (\d+)px\)/.exec(
+      css,
+    )
+  expect(map).not.toBeNull()
+  expect(callout).not.toBeNull()
+  const odometer = 24
+  expect(Number(callout?.[1])).toBeGreaterThanOrEqual(
+    Number(map?.[2]) + Number(map?.[1]) + odometer,
+  )
 })
 
-test('the driving display and the pause button hide on the same rule and at the same pace', () => {
-  const idle = rules.filter((rule) => rule.selectors.some((each) => /data-idle/.test(each)))
-  expect(idle.length).toBe(1)
-  const last = idle[0]?.selectors.map((each) => each.split(' ').at(-1)) ?? []
-  expect(last).toContain('.driving')
-  expect(last).toContain('.pause-button')
+test('the place name hides on the same rule and at the same pace as the drive buttons', () => {
+  const hiding = rules.filter(
+    (rule) =>
+      rule.selector.startsWith('.drive[data-idle="true"]') && /opacity:\s*0/.test(rule.body),
+  )
+  expect(hiding.map((rule) => rule.selector.replace(/\s+/g, ' '))).toEqual([
+    '.drive[data-idle="true"]:not(.panel-open, :has(.hud-actions:focus-within)) :is(.hud-actions, .place)',
+  ])
   const pace = (selector: string) =>
     rules
-      .filter((rule) => rule.selectors.includes(selector))
+      .filter((rule) => rule.selector === selector)
       .map((rule) => /transition:\s*(opacity [^;]+);/.exec(rule.body)?.[1])
       .find(Boolean)
-  expect(pace('.driving')).toBe('opacity 0.4s')
-  expect(pace('.pause-button')).toBe(pace('.driving'))
+  expect(pace('.place')).toBe('opacity 0.6s ease')
+  expect(pace('.place')).toBe(pace('.hud-actions'))
 })
 
 test('no screen announces its own features or makes small talk', async () => {

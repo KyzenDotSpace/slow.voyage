@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { SettingsTab } from './components/SettingsPanel'
 import { initial } from './drive-state'
 import { calloutTick } from './game/callout-sound'
 import { DrivingCallouts } from './game/callouts'
@@ -25,12 +26,12 @@ import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
 
-const workerFill = { delay: 20000, patience: 30000 }
+const cacheFill = { delay: 20000, patience: 30000 }
 
 function ask(worker: ServiceWorker, message: object) {
   return new Promise<unknown>((resolve) => {
     const channel = new MessageChannel()
-    const timer = setTimeout(() => resolve(false), workerFill.patience)
+    const timer = setTimeout(() => resolve(false), cacheFill.patience)
     channel.port1.onmessage = (event) => {
       clearTimeout(timer)
       channel.port1.close()
@@ -46,23 +47,26 @@ async function keepLoaded(worker: ServiceWorker) {
     .map((entry) => new URL(entry.name))
     .filter((url) => url.origin === location.origin)
     .map((url) => url.pathname)
-  await ask(worker, { keep: [...new Set(loaded)] })
+  return (await ask(worker, { keep: [...new Set(loaded)] })) === true
 }
 
-export type Screen = 'garage' | 'places' | 'settings'
 const noteCard = 'note'
 
 export function useDrive() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const engine = useRef<RoadEngine | null>(null)
+  const minimap = useCallback((node: HTMLCanvasElement | null) => {
+    engine.current?.minimap.attach(node)
+  }, [])
   const [settings, setSettings] = useState<Settings>(defaults)
   const [state, setState] = useState(initial)
   const [telemetry] = useState(() => new TelemetryStore(initial))
   const [started, setStarted] = useState(false)
   const [ready, setReady] = useState(false)
   const [loading, setLoading] = useState({ fraction: 0, stage: 'stone' })
-  const [screen, setScreen] = useState<Screen | null>(null)
+  const [panel, setPanel] = useState(false)
   const [help, setHelp] = useState(false)
+  const [tab, setTab] = useState<SettingsTab>('journey')
   const [lifetime] = useState(() => new LifetimeStore())
   const [error, setError] = useState('')
   const announce = useCallback((message: string, duration = 2800) => {
@@ -120,7 +124,7 @@ export function useDrive() {
     if (!instance) return
     instance.start(auto ? settingsRef.current.autodriveMode : 'off')
     setStarted(true)
-    setScreen(null)
+    setPanel(false)
   }
   const pause = () => {
     if (!engine.current?.started) return
@@ -156,6 +160,7 @@ export function useDrive() {
     update('cinematicAutodrive', next)
     const instance = engine.current
     if (next && instance?.started && instance.assistance !== 'full') instance.setAssistance('full')
+    announce(next ? 'Cinematic autodrive on' : 'Cinematic autodrive off')
   }
   const cycleCamera = () => {
     if (!engine.current) return
@@ -178,7 +183,7 @@ export function useDrive() {
   }
   const enterGarage = () => {
     if (engine.current?.enterGarage()) {
-      setScreen(null)
+      setPanel(false)
       setHelp(false)
     }
   }
@@ -196,7 +201,7 @@ export function useDrive() {
     if (!instance) return
     instance.setPhoto(!instance.photo)
     if (instance.photo) {
-      setScreen(null)
+      setPanel(false)
       setHelp(false)
     }
   }
@@ -212,8 +217,8 @@ export function useDrive() {
     history.replaceState(null, '', hash)
     void navigator.clipboard
       ?.writeText(location.href)
-      .then(() => announce('Link copied'))
-      .catch(() => announce('The link could not be copied'))
+      .then(() => announce('Link to this spot copied.'))
+      .catch(() => announce('The link is in your address bar.'))
   }
   const handlers = useRef({
     togglePhoto,
@@ -298,14 +303,15 @@ export function useDrive() {
         if (!instance.qualityChosen)
           lowerRememberedTier(storage(), weakerTier(settingsRef.current.quality))
       }
-      instance.onError = () => setError('The road failed to load.')
+      instance.onError = () =>
+        setError('The renderer could not prepare the road. Reload to try again.')
       instance.onState = (state) => {
         if (!rendered) {
           rendered = true
           setReady(true)
         }
         telemetry.set(state)
-        const steady = `${state.paused}/${state.photo}/${state.assistance}/${state.controller}/${state.garageNear}/${state.garage.phase}/${state.garage.job}/${state.garage.step}/${state.garage.progress.toFixed(2)}/${state.grime.toFixed(2)}`
+        const steady = `${state.paused}/${state.photo}/${state.assistance}/${state.controller}/${state.garageNear}/${state.garage.phase}/${state.garage.job}/${state.garage.step}/${state.garage.done}/${state.garage.progress.toFixed(2)}/${state.grime.toFixed(2)}`
         if (steady !== shown) {
           shown = steady
           setState(state)
@@ -336,7 +342,9 @@ export function useDrive() {
         if (action === 'garageSkip') handlers.current.skipGarage()
       }
     } catch {
-      setError('WebGL is off. Turn on hardware acceleration in your browser, then try again.')
+      setError(
+        'The road needs WebGL to render. Enable hardware acceleration in your browser, then reload to try again.',
+      )
     }
     return () => {
       odometer.keep()
@@ -354,7 +362,7 @@ export function useDrive() {
     const prefetch = () => engine.current?.openPrefetch()
     const fill = (worker: ServiceWorker, vehicles: boolean) => {
       clearTimeout(filling)
-      filling = setTimeout(() => void ask(worker, { fill: true, vehicles }), workerFill.delay)
+      filling = setTimeout(() => void ask(worker, { fill: true, vehicles }), cacheFill.delay)
     }
     const settle = async (worker: ServiceWorker | null) => {
       if (worker) await keepLoaded(worker)
@@ -384,8 +392,8 @@ export function useDrive() {
     }
   }, [ready])
   useEffect(() => {
-    engine.current?.setControlsBlocked(screen !== null || help)
-  }, [screen, help])
+    engine.current?.setControlsBlocked(panel || help)
+  }, [panel, help])
   useEffect(() => {
     if (!started) return
     let frame = 0
@@ -451,6 +459,7 @@ export function useDrive() {
   }
   return {
     canvas,
+    minimap,
     engine,
     settings,
     state,
@@ -460,10 +469,12 @@ export function useDrive() {
     started,
     ready,
     loading,
-    screen,
-    setScreen,
+    panel,
+    setPanel,
     help,
     setHelp,
+    tab,
+    setTab,
     error,
     setError,
     announce,
