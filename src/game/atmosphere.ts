@@ -73,7 +73,7 @@ export const nightAir = { ambient: 0.22 }
 export const veiledSun = { overcast: 0.34, rain: 0.3, storm: 0.2, fog: 0.1 }
 export const sunVeil = { clear: 0, overcast: 0.9, rain: 1, storm: 1, fog: 1 } as const
 export const nightFog = '#3a4146'
-export const fogBank = 0.0055
+export const fogBank = 0.009
 export const mistBanks = {
   overcast: 0.75,
   rain: 1,
@@ -137,7 +137,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     : clearSkies[phase]
   const horizon = covered
     ? shaded(
-        weather === 'fog' ? '#c3cecb' : storm ? '#9ba7ac' : raining ? '#b0bcc0' : '#c4cfce',
+        weather === 'fog' ? '#ccd3d1' : storm ? '#9ba7ac' : raining ? '#b0bcc0' : '#c4cfce',
         weather === 'fog' ? nightFog : clearHorizons.night,
       )
     : clearHorizons[phase]
