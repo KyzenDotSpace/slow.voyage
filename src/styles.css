@@ -2582,3 +2582,22 @@ input[type="range"] {
     font-size: 13px;
   }
 }
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 640px) {
+  .place {
+    width: min(
+      176px,
+      calc(
+        100vw -
+        402px -
+        max(22px, env(safe-area-inset-left)) -
+        max(26px, env(safe-area-inset-right))
+      )
+    );
+  }
+}
+@media (max-width: 640px) and (orientation: portrait) and (pointer: coarse) {
+  .hud-actions .hud-tools .icon-button:last-child {
+    filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000) drop-shadow(0 0 4px #000)
+      drop-shadow(0 0 8px #000000b0);
+  }
+}

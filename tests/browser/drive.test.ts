@@ -5,11 +5,15 @@ import { landscapeIds } from '../../src/game/landscapes'
 import { productionFixture } from './fixture'
 
 async function session(
-  options: { controller?: boolean; prepare?: (page: Page) => Promise<void> } = {},
+  options: { controller?: boolean; phone?: boolean; prepare?: (page: Page) => Promise<void> } = {},
 ) {
   const fixture = productionFixture(options.controller)
   const browser = await chromium.launch({ executablePath: browserExecutable(), headless: true })
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const page = await browser.newPage(
+    options.phone
+      ? { viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true }
+      : { viewport: { width: 1280, height: 720 } },
+  )
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
@@ -181,6 +185,41 @@ test('stops at a roadside garage, opens it and drives on', async () => {
     await close()
   }
 }, 120000)
+
+test('the longest place name ends before the first button on small phones', async () => {
+  const { page, errors, fixture, close } = await session({ phone: true })
+  try {
+    await page.goto(`${fixture.url}#jungle-2@0.3`)
+    await start(page)
+    for (const [width, height] of [
+      [568, 320],
+      [610, 340],
+      [640, 360],
+      [390, 844],
+      [360, 640],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      const line = await page.evaluate(() => {
+        const place = document.querySelector('.place-name')
+        if (!place) return null
+        const { top, right, bottom } = place.getBoundingClientRect()
+        const buttons = [...document.querySelectorAll('.hud-actions .icon-button')]
+          .map((button) => button.getBoundingClientRect())
+          .filter((box) => box.top < bottom && box.bottom > top)
+        return {
+          name: place.textContent,
+          right,
+          button: Math.min(...buttons.map((box) => box.left)),
+        }
+      })
+      expect(line?.name).toBe('Kingfisher Crossing')
+      expect(line?.right).toBeLessThan(line?.button ?? 0)
+    }
+    expect(errors).toEqual([])
+  } finally {
+    await close()
+  }
+}, 90000)
 
 test('drives with a standard controller and no keyboard input', async () => {
   const { page, errors, fixture, close } = await session({ controller: true })
