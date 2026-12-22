@@ -301,7 +301,7 @@ export function tyreShadow(count: number) {
 }
 
 interface Ground {
-  surface(x: number, s: number): { height: number }
+  surface(x: number, s: number, y?: number): { height: number }
 }
 
 interface Pose {
@@ -331,7 +331,7 @@ export function contactPatch(
       const across = (column / columns - 0.5) * width
       const x = pose.x + across * cos - along * sin
       const s = pose.s + across * sin + along * cos
-      const height = world.surface(x, s).height
+      const height = world.surface(x, s, pose.y).height
       total += height
       positions[index++] = x
       positions[index++] = height + lift

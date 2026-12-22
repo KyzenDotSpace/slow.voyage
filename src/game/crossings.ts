@@ -424,19 +424,25 @@ function portalDepth(site: Crossing, s: number) {
   return Math.min(s - site.start, site.end - s)
 }
 
+export function overBore(world: CrossingWorld, s: number, rise: number) {
+  if (rise <= crossingLayout.tunnel.crown) return false
+  return crossingAt(world, s, crossingLayout.tunnel.thickness)?.kind === 'tunnel'
+}
+
 export function underRoof(world: CrossingWorld, s: number) {
   return crossingAt(world, s, 0)?.kind === 'tunnel'
 }
 
-export function shelterAt(world: CrossingWorld, s: number, distance = 0) {
+export function shelterAt(world: CrossingWorld, s: number, distance = 0, rise = 0) {
+  if (rise > crossingLayout.tunnel.crown) return 0
   const site = crossingAt(world, s, 0)
   if (site?.kind !== 'tunnel') return 0
   if (Math.abs(distance) > crossingWall(world, site).offset + shelterLayout.side) return 0
   return smoothStep(Math.min(1, Math.max(0, portalDepth(site, s) / shelterLayout.ramp)))
 }
 
-export function rainHeard(world: CrossingWorld, s: number, distance = 0) {
-  const shelter = shelterAt(world, s, distance)
+export function rainHeard(world: CrossingWorld, s: number, distance = 0, rise = 0) {
+  const shelter = shelterAt(world, s, distance, rise)
   if (!shelter) return 1
   const site = crossingAt(world, s, 0)
   const depth = site ? portalDepth(site, s) : 0
@@ -464,12 +470,21 @@ export function tunnelPath(world: CrossingWorld, s: number) {
   }
 }
 
-export function insideBore(world: CrossingWorld, x: number, y: number, s: number, margin = 0.6) {
+export function insideBore(
+  world: CrossingWorld,
+  x: number,
+  y: number,
+  s: number,
+  car: { x: number; y: number; s: number },
+  margin = 0.6,
+) {
   if (!underRoof(world, s)) return null
   const site = crossingAt(world, s, 0)
   if (!site) return null
   const { spring, crown } = crossingLayout.tunnel
   const wall = crossingWall(world, site).offset
+  const driven = roadCoordinates(world, car.x, car.s)
+  if (Math.abs(driven.distance) > wall || car.y - driven.road.y > crown) return null
   const place = roadCoordinates(world, x, s)
   const reach = wall - margin
   const distance = Math.max(-reach, Math.min(reach, place.distance))

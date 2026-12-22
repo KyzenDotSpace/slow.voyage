@@ -279,7 +279,7 @@ export class CarPhysics {
     const direction = targetSpeed < 0 ? -1 : 1
     const settings = this.world.settings
     const metrics = fitCar(settings).metrics
-    const surface = this.world.surface(this.x, this.s)
+    const surface = this.world.surface(this.x, this.s, this.y)
     const traction = this.drivingGrip(surface.onRoad, surface.sand) * 9.81
     const lateralAcceleration = Math.min(
       4,
@@ -331,7 +331,7 @@ export class CarPhysics {
       steeringLimit(this.speed, this.world.settings.vehicle)
     const safeSpeed = this.routeSpeed(requested)
     const settings = this.world.settings
-    const surface = this.world.surface(this.x, this.s)
+    const surface = this.world.surface(this.x, this.s, this.y)
     const totalLoad = metrics.mass * 9.81
     const traction = Math.min(
       this.drivingGrip(surface.onRoad, surface.sand) * 9.81,
@@ -746,7 +746,7 @@ export class CarPhysics {
     } else {
       this.scrape = 0
     }
-    const underfoot = this.world.surface(this.x, this.s)
+    const underfoot = this.world.surface(this.x, this.s, this.y)
     const depth = terrainBounds.waterLevel - underfoot.height
     this.wading = depth > 0 && !underfoot.onRoad ? depth : 0
     if (this.wading > 0) {

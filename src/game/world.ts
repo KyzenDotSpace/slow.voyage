@@ -6,6 +6,7 @@ import {
   crossingGround,
   crossingRail,
   crossingSpan,
+  overBore,
   paved,
 } from './crossings'
 import type { DriveMode } from './drive-modes'
@@ -434,9 +435,11 @@ export class World {
     )
   }
 
-  surface(x: number, s: number) {
+  surface(x: number, s: number, y = Number.NEGATIVE_INFINITY) {
     const { road, distance, s: along } = roadCoordinates(this, x, s)
-    const onRoad = Math.abs(distance) <= this.roadway.halfWidth || paved(this, along, distance)
+    const onRoad =
+      (Math.abs(distance) <= this.roadway.halfWidth || paved(this, along, distance)) &&
+      !overBore(this, along, y - road.y)
     const grade = road.dy / (1 + road.dx * road.dx)
     if (!onRoad) {
       const ground = groundSurface(this, x, s) ?? openSurface(this, x, s)
