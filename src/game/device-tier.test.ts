@@ -24,6 +24,11 @@ const desktop: DeviceTraits = {
   mobile: false,
 }
 
+const modest: DeviceTraits = {
+  ...desktop,
+  renderer: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics)',
+}
+
 function memoryStore() {
   const values = new Map<string, string>()
   return {
@@ -72,7 +77,8 @@ test('the warm-up score decides within the device ceiling', () => {
   expect(tierForScore(15, 'high')).toBe('high')
   expect(tierForScore(15, 'low')).toBe('low')
   expect(tierForScore(6, 'ultra', true)).toBe('ultra')
-  expect(tierForScore(2.2, 'ultra', true)).toBe('low')
+  expect(tierForScore(2.2, 'ultra', true)).toBe('high')
+  expect(tierForScore(2.2, 'low', true)).toBe('low')
   expect(strongDesktop(desktop)).toBe(true)
   expect(strongDesktop({ ...desktop, mobile: true })).toBe(false)
   expect(
@@ -102,8 +108,8 @@ test('a measured tier is remembered for the same device and measured again on an
     measured++
     return 1.4
   }
-  expect(startingTier(store, desktop, measure)).toBe('low')
-  expect(startingTier(store, desktop, measure)).toBe('low')
+  expect(startingTier(store, modest, measure)).toBe('low')
+  expect(startingTier(store, modest, measure)).toBe('low')
   expect(measured).toBe(1)
   const other = { ...desktop, renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Direct3D11)' }
   expect(startingTier(store, other, () => 15)).toBe('ultra')
@@ -115,6 +121,33 @@ test('a drive that could not keep up starts the next visit lower', () => {
   expect(startingTier(store, desktop, () => 15)).toBe('ultra')
   lowerRememberedTier(store, 'high', desktop)
   expect(startingTier(store, desktop, () => 15)).toBe('high')
+})
+
+test('a busy moment on a strong desktop never leaves it on low', () => {
+  const store = memoryStore()
+  expect(startingTier(store, desktop, () => 1.4)).toBe('high')
+  lowerRememberedTier(store, 'low', desktop)
+  lowerRememberedTier(store, 'low', desktop)
+  expect(startingTier(store, desktop, () => 15)).toBe('high')
+  expect(startingTier(memoryStore(), { ...desktop, cores: 2 }, () => 1.4)).toBe('low')
+})
+
+test('a lowered start lasts half a day, then the device is measured again', () => {
+  for (const traits of [desktop, modest]) {
+    const store = memoryStore()
+    const morning = 1_000_000
+    expect(startingTier(store, traits, () => 15, morning)).toBe('ultra')
+    lowerRememberedTier(store, 'high', traits, morning + tierPlan.remembered / 2)
+    expect(startingTier(store, traits, () => 15, morning + tierPlan.remembered - 1)).toBe('high')
+    expect(startingTier(store, traits, () => 15, morning + tierPlan.remembered)).toBe('ultra')
+  }
+})
+
+test('a level remembered before measurements expired is measured afresh', () => {
+  const store = memoryStore()
+  const key = deviceKey(desktop)
+  store.setItem(tierPlan.storageKey, JSON.stringify({ version: 1, key, tier: 'low', score: 1.4 }))
+  expect(startingTier(store, desktop, () => 15)).toBe('ultra')
 })
 
 test('a quality picked in Settings is remembered as the player choice', () => {
