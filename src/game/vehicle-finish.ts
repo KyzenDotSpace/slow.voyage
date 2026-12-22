@@ -81,6 +81,7 @@ export const lampReflector = {
   heat: 6,
   blade: [0.4, 1],
   bladeHeat: [0.95, 1.9],
+  bladeOnFilm: { tail: [0.6, 0.02, 0.01], brake: [4, 0.07, 0.03], from: 0.35, full: 0.9 },
   glass: 0.08,
 } as const
 
@@ -144,8 +145,12 @@ float lampCore = clamp(lampTilt.z, 0.0, 1.0);`,
           `#include <emissivemap_fragment>
 ${
   blade
-    ? `float lampFace = pow(clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 0.7);
-totalEmissiveRadiance *= mix(${lampReflector.blade[0].toFixed(2)}, ${lampReflector.blade[1].toFixed(2)}, lampFace) * mix(${lampReflector.bladeHeat[0].toFixed(2)}, ${lampReflector.bladeHeat[1].toFixed(2)}, clamp(max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)) / ${lampReflector.heat.toFixed(1)}, 0.0, 1.0)) * (0.94 + 0.06 * lampCore);`
+    ? `float bladeHeat = clamp(max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)) / ${lampReflector.heat.toFixed(1)}, 0.0, 1.0);
+float lampFace = pow(clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 0.7);
+totalEmissiveRadiance *= mix(${lampReflector.blade[0].toFixed(2)}, ${lampReflector.blade[1].toFixed(2)}, lampFace) * mix(${lampReflector.bladeHeat[0].toFixed(2)}, ${lampReflector.bladeHeat[1].toFixed(2)}, bladeHeat) * (0.94 + 0.06 * lampCore);
+#ifdef TONE_MAPPING
+totalEmissiveRadiance = min(totalEmissiveRadiance, mix(vec3(${lampReflector.bladeOnFilm.tail.map((v) => v.toFixed(2))}), vec3(${lampReflector.bladeOnFilm.brake.map((v) => v.toFixed(2))}), smoothstep(${lampReflector.bladeOnFilm.from}, ${lampReflector.bladeOnFilm.full}, bladeHeat)));
+#endif`
     : rear
       ? `vec2 lampCell = lampAt / ${lampReflector.pitch.toFixed(3)};
 float lampCup = 1.0 - smoothstep(${lampReflector.cup[0].toFixed(2)}, ${lampReflector.cup[1].toFixed(2)}, length(fract(lampCell) - 0.5));
