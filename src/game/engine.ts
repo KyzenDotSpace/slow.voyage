@@ -451,6 +451,7 @@ export class RoadEngine {
       | 'vehicleNext'
       | 'vehiclePrevious'
       | 'photo'
+      | 'photoSave'
       | 'garage'
       | 'garageLeave'
       | 'garageSkip'
@@ -485,8 +486,10 @@ export class RoadEngine {
     }
     if (this.photo) {
       if (['Escape', 'KeyT'].includes(event.code)) this.onAction?.('photo')
-      if (['Enter', 'Space'].includes(event.code)) this.screenshot()
-      if (['Escape', 'Space', 'Enter'].includes(event.code)) event.preventDefault()
+      const pressing = event.target instanceof HTMLButtonElement
+      if (['Enter', 'Space'].includes(event.code) && !pressing) this.onAction?.('photoSave')
+      if (event.code === 'Escape' || (['Space', 'Enter'].includes(event.code) && !pressing))
+        event.preventDefault()
       return
     }
     if (this.controlsBlocked || document.querySelector('dialog[open]')) return

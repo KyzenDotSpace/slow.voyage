@@ -72,7 +72,6 @@ export function Drive() {
     setTab,
     error,
     setError,
-    announce,
     update,
     apply,
     start,
@@ -82,6 +81,7 @@ export function Drive() {
     toggleDirector,
     cycleVehicle,
     togglePhoto,
+    savePhoto,
     toggleMute,
     copyLink,
     fullscreen,
@@ -396,10 +396,7 @@ export function Drive() {
             engine.current?.reset()
           }}
           onShare={copyLink}
-          onCapture={() => {
-            engine.current?.screenshot()
-            announce('Photo saved')
-          }}
+          onCapture={savePhoto}
         />
       )}
       {started && state.paused && (
@@ -410,15 +407,17 @@ export function Drive() {
               <button type="button" onClick={pause}>
                 <Play size={18} /> Resume
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  pause()
-                  setPanel(true)
-                }}
-              >
-                <Settings2 size={18} /> Settings
-              </button>
+              {!garaged && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pause()
+                    setPanel(true)
+                  }}
+                >
+                  <Settings2 size={18} /> Settings
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -428,15 +427,17 @@ export function Drive() {
               >
                 <CircleHelp size={18} /> Driving controls
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  pause()
-                  togglePhoto()
-                }}
-              >
-                <Camera size={18} /> Photo mode
-              </button>
+              {!garaged && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pause()
+                    togglePhoto()
+                  }}
+                >
+                  <Camera size={18} /> Photo mode
+                </button>
+              )}
             </nav>
             <Trip store={lifetime} units={settings.units} />
           </section>
@@ -451,14 +452,7 @@ export function Drive() {
             <i />
           </div>
           <div className="photo-hint" role="status">
-            <button
-              type="button"
-              className="photo-shutter"
-              onClick={() => {
-                engine.current?.screenshot()
-                announce('Photo saved')
-              }}
-            >
+            <button type="button" className="photo-shutter" onClick={savePhoto}>
               Save photo
             </button>
             <button type="button" className="photo-back" onClick={togglePhoto}>
@@ -484,7 +478,7 @@ export function Drive() {
           onSkip={skipGarage}
         />
       )}
-      {help && <Help onClose={() => setHelp(false)} />}
+      {help && !state.paused && <Help onClose={() => setHelp(false)} />}
       {error && (
         <Modal onClose={() => setError('')}>
           <section className="dialog" role="alert">

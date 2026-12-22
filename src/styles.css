@@ -1854,6 +1854,9 @@ input[type="range"] {
   .is-paused .telemetry {
     opacity: 0;
   }
+  .is-paused .settings-panel {
+    visibility: hidden;
+  }
   .pause-dialog {
     padding-right: 28px;
     padding-left: max(28px, env(safe-area-inset-left));
@@ -1866,6 +1869,10 @@ input[type="range"] {
   padding: 31px;
   max-height: calc(100dvh / var(--ui) - 32px);
   overflow: auto;
+}
+.help-dialog:focus-visible,
+.settings-panel:focus-visible {
+  outline: none;
 }
 .help-dialog > .icon-button {
   position: absolute;
@@ -2163,6 +2170,16 @@ input[type="range"] {
   background-clip: content-box;
   box-shadow: inset 0 0 0 1px transparent;
   transition: box-shadow 0.2s;
+}
+.garage-swatches > button {
+  position: relative;
+}
+.garage-swatches > button::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px solid #ffffff2e;
+  border-radius: 50%;
 }
 .garage-swatches > button:hover,
 .garage-swatches > .custom-paint:hover {
