@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { finishPaint, paintFinish, paintKind, paintLooks, paintTone, tintPaint } from './paint'
+import {
+  createPaint,
+  finishPaint,
+  layerPaint,
+  paintFinish,
+  paintKind,
+  paintLayers,
+  paintLooks,
+  paintTone,
+  tintPaint,
+} from './paint'
 import { probeFace } from './reflection-probe'
 
 describe('paint', () => {
@@ -32,6 +42,32 @@ describe('paint', () => {
     expect(paintLooks.matte.clearcoat).toBeLessThan(0.3)
     expect(paintLooks.matte.roughness).toBeGreaterThan(paintLooks.metallic.roughness)
     expect(paintFinish.live).toBeGreaterThan(paintFinish.chase)
+  })
+
+  test('the deep finish sharpens one paint and leaves every other paint alone', () => {
+    const chosen = createPaint('#a3211b')
+    const other = createPaint('#a3211b')
+    const uniforms = (paint: THREE.MeshPhysicalMaterial) => {
+      const shader = {
+        uniforms: {} as Record<string, THREE.IUniform>,
+        vertexShader: THREE.ShaderLib.physical.vertexShader,
+        fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+      }
+      paint.onBeforeCompile(shader as never, {} as never)
+      return shader.uniforms
+    }
+    const deep = uniforms(chosen)
+    const plain = uniforms(other)
+    expect(layerPaint(chosen, true)).toBe(paintLayers.deep.strength)
+    expect(deep.paintBase?.value).toBe(paintLayers.deep.base)
+    expect(deep.paintCoat?.value).toBe(paintLayers.deep.coat)
+    expect(deep.paintRipple?.value.toArray()).toEqual([0.2, 0.5])
+    expect(plain.paintRipple?.value.toArray()).toEqual([0.25, 0.9])
+    expect(plain.paintBase?.value).toBe(1)
+    expect(plain.paintCoat?.value).toBe(0.04)
+    expect(layerPaint(chosen, false)).toBe(paintFinish.live)
+    expect(deep.paintBase?.value).toBe(1)
+    expect(deep.paintRipple?.value.toArray()).toEqual([0.25, 0.9])
   })
 
   test('only metallic and pearl paint carries flakes, and only pearl shifts colour', () => {

@@ -26,7 +26,7 @@ Most generators accept `--previews <dir>` to render preview images.
 
 ## Cars
 
-The touring sedan, roadster, hatchback, pickup, and the four supercars (`supercar`,
+The roadster, hatchback, pickup, and the four supercars (`supercar`,
 `supercar-grand`, `supercar-longtail`, and `supercar-track`) are lofted bodies,
 subdivided and shaded like the catalog bodies below, with cut
 wheel arches, glass, lamps, interiors, and separate wheels named `Wheel_FL`,
@@ -35,6 +35,14 @@ meshes are `Headlights` and `Taillights`. The game scales each body to its
 vehicle's wheelbase and drives the wheels from the simulated suspension. The
 coach and motorcycle are built in code, as is every vehicle on software
 rendering, in the bonnet view, or if a model fails to load.
+
+The touring car is an original grand tourer built by `tools/assets/cars/tourer.py`.
+Its skin is one continuous spline surface (`skin.py`). Seams, wheel arches, lamps and
+glass are curves drawn on that surface; each region between them becomes a panel with
+rolled edges and a real gap. The export then drops triangles on flat areas and keeps
+the smooth normals. `Caliper_FL`, `Caliper_FR`, `Caliper_RL`, and `Caliper_RR`
+steer with their wheels without spinning, and tailpipe bores use the `seam` material so
+the game can find the outlets.
 
 ## Car bodies
 

@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 TARGET = os.path.join(ROOT, "src", "assets", "models", "cars")
 NAMES = ("touring", "hatchback", "supercar", "pickup", "roadster", "supercar-grand", "supercar-longtail", "supercar-track")
+TOLERANCE = {"touring": 0.0001}
 TRANSFORM = ["bunx", "--bun", "@gltf-transform/cli"]
 
 
@@ -37,6 +38,13 @@ def main():
             raw = os.path.join(scratch, f"{name}.glb")
             welded = os.path.join(scratch, f"{name}-welded.glb")
             subprocess.run([*TRANSFORM, "weld", raw, welded], check=True, cwd=ROOT)
+            if name in TOLERANCE:
+                subprocess.run(
+                    ["bun", os.path.join(HERE, "simplify.ts"), welded, welded, str(TOLERANCE[name])],
+                    check=True,
+                    cwd=ROOT,
+                )
+                subprocess.run([*TRANSFORM, "weld", welded, welded], check=True, cwd=ROOT)
             subprocess.run(
                 [*TRANSFORM, "meshopt", welded, os.path.join(TARGET, f"{name}.glb")],
                 check=True,

@@ -11,6 +11,30 @@ export const paintFinish = {
   liveSkyline: 0,
 }
 
+export const paintLayers = {
+  plain: { base: 1, coat: 0.04, strength: 1.18, ripple: [0.25, 0.9] },
+  deep: { base: 0.6, coat: 0.075, strength: 1.5, ripple: [0.2, 0.5] },
+}
+
+interface PaintShares {
+  base: THREE.IUniform<number>
+  coat: THREE.IUniform<number>
+  ripple: THREE.IUniform<THREE.Vector2>
+}
+
+const layerShares = new WeakMap<THREE.Material, PaintShares>()
+
+export function layerPaint(paint: THREE.Material, deep: boolean) {
+  const { base, coat, strength, ripple } = deep ? paintLayers.deep : paintLayers.plain
+  const shares = layerShares.get(paint)
+  if (shares) {
+    shares.base.value = base
+    shares.coat.value = coat
+    shares.ripple.value.fromArray(ripple)
+  }
+  return strength
+}
+
 export const paintKinds = ['solid', 'metallic', 'pearl', 'matte'] as const
 export type PaintKind = (typeof paintKinds)[number]
 
@@ -120,6 +144,9 @@ export function finishPaint(paint: THREE.MeshStandardMaterial, color: THREE.Colo
 
 const flakeCommon = `
 uniform float paintFlakes;
+uniform float paintBase;
+uniform float paintCoat;
+uniform vec2 paintRipple;
 varying vec3 paintSpot;
 varying mat3 paintTurn;
 vec3 paintFlakeNormal = vec3(0.0, 0.0, 1.0);
@@ -176,7 +203,7 @@ paintFlakeNormal = normalize(normal + paintTurn * ((paintHash(paintCell) - 0.5) 
 
 const peelSurface = `
 #ifdef USE_CLEARCOAT
-float paintPeelFade = 1.0 - smoothstep(0.25, 0.9, length(fwidth(paintSpot)) * ${orangePeel.scale.toFixed(1)});
+float paintPeelFade = 1.0 - smoothstep(paintRipple.x, paintRipple.y, length(fwidth(paintSpot)) * ${orangePeel.scale.toFixed(1)});
 if (paintPeelFade > 0.0) {
   float paintPeel = paintNoise(paintSpot * ${orangePeel.scale.toFixed(1)}) * 0.65 + paintNoise(paintSpot * ${(orangePeel.scale * 2.3).toFixed(1)} + 7.0) * 0.35;
   clearcoatNormal = paintBump(-vViewPosition, clearcoatNormal, paintPeel * ${orangePeel.amplitude.toFixed(6)} * paintPeelFade);
@@ -186,11 +213,20 @@ if (paintPeelFade > 0.0) {
 function flakePaint(material: THREE.MeshPhysicalMaterial) {
   const share = { value: 0 }
   flakeShare.set(material, share)
+  const layers = {
+    base: { value: paintLayers.plain.base },
+    coat: { value: paintLayers.plain.coat },
+    ripple: { value: new THREE.Vector2().fromArray(paintLayers.plain.ripple) },
+  }
+  layerShares.set(material, layers)
   const compile = material.onBeforeCompile
   const key = material.customProgramCacheKey()
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     shader.uniforms.paintFlakes = share
+    shader.uniforms.paintBase = layers.base
+    shader.uniforms.paintCoat = layers.coat
+    shader.uniforms.paintRipple = layers.ripple
     shader.vertexShader =
       `varying vec3 paintSpot;\nvarying mat3 paintTurn;\n${shader.vertexShader}`.replace(
         '#include <begin_vertex>',
@@ -201,6 +237,20 @@ function flakePaint(material: THREE.MeshPhysicalMaterial) {
       .replace(
         '#include <lights_physical_pars_fragment>',
         `#include <lights_physical_pars_fragment>${flakeLight}`,
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+#ifdef USE_CLEARCOAT
+material.clearcoatF0 = vec3(paintCoat);
+#endif`,
+      )
+      .replace(
+        '#include <lights_fragment_maps>',
+        `#include <lights_fragment_maps>
+#if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
+radiance *= paintBase;
+#endif`,
       )
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${flakeSurface}`)
       .replace(
