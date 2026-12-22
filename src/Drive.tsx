@@ -439,25 +439,47 @@ export function Drive() {
         />
       )}
       {started && state.paused && (
-        <Modal titleId="pause-title" onClose={pause} closeKey="KeyP">
-          <section className="dialog pause-dialog" aria-labelledby="pause-title">
+        <Modal titleId="pause-title" onClose={pause} closeKey="KeyP" variant="is-menu">
+          <section className="pause-dialog" aria-labelledby="pause-title">
             <span className="eyebrow">TAKE YOUR TIME</span>
             <h2 id="pause-title">The road can wait.</h2>
             <p>A quiet moment. We’ll be right here.</p>
+            <nav className="pause-menu" aria-label="Paused">
+              <button type="button" className="is-primary" onClick={pause}>
+                <Play size={18} /> Keep wandering
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pause()
+                  setPanel(true)
+                }}
+              >
+                <Settings2 size={18} /> Change the scenery
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pause()
+                  setHelp(true)
+                }}
+              >
+                <CircleHelp size={18} /> Driving controls
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pause()
+                  togglePhoto()
+                }}
+              >
+                <Camera size={18} /> Photo mode
+              </button>
+            </nav>
             <Trip store={lifetime} units={settings.units} />
-            <button type="button" className="primary-button" onClick={pause}>
-              <Play size={16} /> Keep wandering
-            </button>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => {
-                pause()
-                setPanel(true)
-              }}
-            >
-              Change the scenery <Settings2 size={14} />
-            </button>
+            <p className="pause-keys">
+              <kbd>P</kbd> or <kbd>Esc</kbd> to keep wandering
+            </p>
           </section>
         </Modal>
       )}
