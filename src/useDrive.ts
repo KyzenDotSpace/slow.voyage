@@ -100,8 +100,6 @@ export function useDrive() {
   const [help, setHelp] = useState(false)
   const [tab, setTab] = useState<SettingsTab>('journey')
   const [lifetime] = useState(() => new LifetimeStore())
-  const [offline, setOffline] = useState(false)
-  const [online, setOnline] = useState(true)
   const [error, setError] = useState('')
   const announce = useCallback((message: string, duration = 2800) => {
     hudCards.push({ id: noteCard, title: message, hold: duration })
@@ -380,18 +378,12 @@ export function useDrive() {
         'The road needs WebGL to render. Enable hardware acceleration in your browser, then reload to try again.',
       )
     }
-    const connection = () => setOnline(navigator.onLine)
-    connection()
-    window.addEventListener('online', connection)
-    window.addEventListener('offline', connection)
     return () => {
       odometer.keep()
       window.removeEventListener('pagehide', keepOdometer)
       document.removeEventListener('visibilitychange', keepOdometer)
       engine.current?.dispose()
       engine.current = null
-      window.removeEventListener('online', connection)
-      window.removeEventListener('offline', connection)
       hudCards.clear()
     }
   }, [telemetry.set, lifetime.set])
@@ -405,7 +397,7 @@ export function useDrive() {
       filling = setTimeout(() => void ask(worker, { fill: true, vehicles }), offlineFill.delay)
     }
     const settle = async (worker: ServiceWorker | null) => {
-      if (worker && (await keepLoaded(worker))) setOffline(true)
+      if (worker) await keepLoaded(worker)
       prefetch()
       if (!worker) return
       const metered = meteredLink()
@@ -515,8 +507,6 @@ export function useDrive() {
     setHelp,
     tab,
     setTab,
-    offline,
-    online,
     error,
     setError,
     announce,

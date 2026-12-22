@@ -32,3 +32,37 @@ test('on touch screens held upright the callout sits below the top-left minimap 
     Number(map?.[2]) + Number(map?.[1]) + odometer,
   )
 })
+
+test('the place name hides on the same rule and at the same pace as the drive buttons', () => {
+  const hiding = rules.filter(
+    (rule) =>
+      rule.selector.startsWith('.drive[data-idle="true"]') && /opacity:\s*0/.test(rule.body),
+  )
+  expect(hiding.map((rule) => rule.selector.replace(/\s+/g, ' '))).toEqual([
+    '.drive[data-idle="true"]:not(.panel-open, :has(.hud-actions:focus-within)) :is(.hud-actions, .place)',
+  ])
+  const pace = (selector: string) =>
+    rules
+      .filter((rule) => rule.selector === selector)
+      .map((rule) => /transition:\s*(opacity [^;]+);/.exec(rule.body)?.[1])
+      .find(Boolean)
+  expect(pace('.place')).toBe('opacity 0.6s ease')
+  expect(pace('.place')).toBe(pace('.hud-actions'))
+})
+
+test('no screen announces its own features or makes small talk', async () => {
+  const chatter =
+    /offline (ready|adventure)|works without the internet|take your time|road can wait|wandering|quiet moment|little memory|little more adventure|no destination|no finish lines/i
+  const screens = [
+    'Drive.tsx',
+    'useDrive.ts',
+    ...new Bun.Glob('components/*.tsx').scanSync(import.meta.dir),
+  ]
+  const talking: string[] = []
+  for (const screen of screens) {
+    const text = await Bun.file(new URL(screen, import.meta.url)).text()
+    if (chatter.test(text)) talking.push(screen)
+  }
+  expect(screens.length).toBeGreaterThan(5)
+  expect(talking).toEqual([])
+})

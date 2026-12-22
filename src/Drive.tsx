@@ -79,7 +79,6 @@ export function Drive() {
     setHelp,
     tab,
     setTab,
-    offline,
     error,
     setError,
     announce,
@@ -272,12 +271,6 @@ export function Drive() {
           </nav>
         ) : (
           <div className="top-actions">
-            {offline && (
-              <span className="offline-status" title="Ready to play without an internet connection">
-                <span className="status-dot" />
-                Offline ready
-              </span>
-            )}
             <IconButton label="Driving controls" onClick={() => setHelp(true)}>
               <CircleHelp />
             </IconButton>
@@ -312,7 +305,6 @@ export function Drive() {
             aria-label="Welcome to slow.voyage"
           >
             <h1 className="wordmark">slow.voyage</h1>
-            <p>An endless road with no destination. Drive it, or sit back and watch.</p>
             <div className="start-actions">
               <button
                 type="button"
@@ -424,7 +416,6 @@ export function Drive() {
           apply={apply}
           tab={tab}
           setTab={setTab}
-          offline={offline}
           controller={state.controller}
           onClose={() => setPanel(false)}
           onNewJourney={() => {
@@ -434,19 +425,17 @@ export function Drive() {
           onShare={copyLink}
           onCapture={() => {
             engine.current?.screenshot()
-            announce('A little memory, saved.')
+            announce('Photo saved')
           }}
         />
       )}
       {started && state.paused && (
         <Modal titleId="pause-title" onClose={pause} closeKey="KeyP" variant="is-menu">
           <section className="pause-dialog" aria-labelledby="pause-title">
-            <span className="eyebrow">TAKE YOUR TIME</span>
-            <h2 id="pause-title">The road can wait.</h2>
-            <p>A quiet moment. We’ll be right here.</p>
+            <h2 id="pause-title">Paused</h2>
             <nav className="pause-menu" aria-label="Paused">
               <button type="button" className="is-primary" onClick={pause}>
-                <Play size={18} /> Keep wandering
+                <Play size={18} /> Resume
               </button>
               <button
                 type="button"
@@ -455,7 +444,7 @@ export function Drive() {
                   setPanel(true)
                 }}
               >
-                <Settings2 size={18} /> Change the scenery
+                <Settings2 size={18} /> Settings
               </button>
               <button
                 type="button"
@@ -478,7 +467,7 @@ export function Drive() {
             </nav>
             <Trip store={lifetime} units={settings.units} />
             <p className="pause-keys">
-              <kbd>P</kbd> or <kbd>Esc</kbd> to keep wandering
+              <kbd>P</kbd> or <kbd>Esc</kbd> to resume
             </p>
           </section>
         </Modal>
@@ -501,7 +490,7 @@ export function Drive() {
               className="photo-shutter"
               onClick={() => {
                 engine.current?.screenshot()
-                announce('A little memory, saved.')
+                announce('Photo saved')
               }}
             >
               <Aperture size={16} /> Save photo <kbd>Enter</kbd>

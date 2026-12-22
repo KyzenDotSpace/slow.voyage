@@ -173,8 +173,6 @@ export function Gauge({
   )
 }
 
-export const placeSign = { hold: 5000 }
-
 export function PlaceCard({
   store,
   units,
@@ -190,16 +188,8 @@ export function PlaceCard({
     Math.floor(state.distance / (unitLength(units) / 10)),
   )
   const place = placeAt(seed, landscape, (travelled * unitLength(units)) / 10)
-  const sign = `${place.region}/${place.name}`
-  const [shown, setShown] = useState(true)
-  useEffect(() => {
-    if (!sign) return
-    setShown(true)
-    const timer = setTimeout(() => setShown(false), placeSign.hold)
-    return () => clearTimeout(timer)
-  }, [sign])
   return (
-    <section className="place" aria-label="Where you are" data-shown={shown}>
+    <section className="place" aria-label="Where you are">
       <span className="place-region">{place.region}</span>
       <span className="place-row">
         <span className="place-mark" aria-hidden="true" />
