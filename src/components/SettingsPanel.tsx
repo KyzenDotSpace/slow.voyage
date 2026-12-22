@@ -1,6 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
 import {
-  AudioLines,
   Camera,
   CarFront,
   Check,
@@ -11,20 +10,13 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { type BikeExhaust, bikeExhaustCatalog, exhaustsFor } from '../game/bike-exhausts'
-import { brakeSpecs } from '../game/brakes'
 import { bodyFor, bodyNamed, carSlug } from '../game/car-bodies'
 import { supercarPicture } from '../game/car-pictures'
 import { assistanceLabels } from '../game/controls'
 import { cruiseLimits } from '../game/cruise'
-import {
-  carName,
-  type EngineFamily,
-  engineCars,
-  engineFamilies,
-  type SwapEngine,
-} from '../game/engine-catalog'
+import { carName, type EngineFamily, engineCars, engineFamilies } from '../game/engine-catalog'
 import { engineSounds } from '../game/engine-sound'
 import {
   engineCatalog,
@@ -49,7 +41,6 @@ import {
   colors,
   daylight,
   driverAids,
-  drivetrainNote,
   landscapes,
   life,
   qualities,
@@ -62,6 +53,12 @@ import {
   vehicles,
   weather,
 } from './options'
+
+const assistanceNotes = {
+  full: null,
+  steer: 'Steers while you use the pedals.',
+  speed: 'Holds your cruise speed while you steer.',
+} as const
 
 export type SettingsTab = 'journey' | 'vehicle' | 'controls' | 'display'
 interface Props {
@@ -108,9 +105,7 @@ export function SettingsPanel({
   return (
     <aside className="settings-panel" aria-label="Drive settings">
       <div className="panel-heading">
-        <div>
-          <h2>Settings</h2>
-        </div>
+        <h2>Settings</h2>
         <IconButton label="Close settings" onClick={onClose}>
           <X />
         </IconButton>
@@ -140,7 +135,7 @@ export function SettingsPanel({
         {tab === 'journey' && (
           <>
             <section className="setting-section">
-              <h3>Choose your scenery</h3>
+              <h3>Scenery</h3>
               <div className="landscape-options">
                 {landscapes.map((item) => (
                   <button
@@ -152,17 +147,14 @@ export function SettingsPanel({
                     <div className="landscape-preview" style={{ background: item.swatch }}>
                       <item.icon size={25} />
                     </div>
-                    <span>
-                      <strong>{item.title}</strong>
-                      <small>{item.subtitle}</small>
-                    </span>
+                    <strong>{item.title}</strong>
                     {settings.landscape === item.id && <Check size={15} />}
                   </button>
                 ))}
               </div>
             </section>
             <section className="setting-section">
-              <h3>The road</h3>
+              <h3>Road</h3>
               <div className="segmented">
                 {roadModes.map((item) => (
                   <button
@@ -176,7 +168,6 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>{roadModes.find((item) => item.id === settings.roadMode)?.description}</p>
             </section>
             <section className="setting-section">
               <h3>Road width</h3>
@@ -193,7 +184,6 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>{roadWidths.find((item) => item.id === settings.roadWidth)?.description}</p>
               <label className="check-option">
                 <input
                   type="checkbox"
@@ -202,13 +192,9 @@ export function SettingsPanel({
                 />
                 Roadside rocks
               </label>
-              <p>
-                Stones and boulders lie beside the road and stop a car that hits them. Turn them off
-                for open ground to drive across.
-              </p>
             </section>
             <section className="setting-section">
-              <h3>A change of season</h3>
+              <h3>Season</h3>
               <div className="option-row">
                 {seasons.map((item) => (
                   <button
@@ -224,7 +210,7 @@ export function SettingsPanel({
               </div>
             </section>
             <section className="setting-section">
-              <h3>Chase the light</h3>
+              <h3>Time of day</h3>
               <div className="option-row">
                 {daylight.map((item) => (
                   <button
@@ -257,7 +243,6 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>Q and E cycle scenery and weather. V changes your vehicle.</p>
             </section>
             <section className="setting-section">
               <h3>Roadside life</h3>
@@ -274,10 +259,6 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>
-                Walkers on the verge and herds grazing in the fields. They run from the horn and
-                from a car heading their way, and fall if it reaches them.
-              </p>
               <label className="check-option">
                 <input
                   type="checkbox"
@@ -302,10 +283,6 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>
-                Other drivers share the road, easing off for bends and keeping their distance. A
-                slow driver you sit behind pulls over to let you by.
-              </p>
             </section>
             <section className="setting-section">
               <h3>Road surface</h3>
@@ -322,10 +299,8 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>Dirt, repairs and puddles gather on older roads. Potholes jolt the suspension.</p>
             </section>
             <section className="setting-section">
-              <h3>A new road</h3>
               <button type="button" className="secondary-button" onClick={onNewJourney}>
                 <RotateCcw size={15} /> Generate a new journey
               </button>
@@ -339,7 +314,7 @@ export function SettingsPanel({
           <>
             <CarChoice settings={settings} apply={apply} />
             <section className="setting-section">
-              <h3>A little color</h3>
+              <h3>Colour</h3>
               <div className="swatches">
                 {colors.map((color) => (
                   <button
@@ -401,10 +376,9 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>
-                Autodrive uses the full road, boosts on straights and brakes for bends. Autosteer
-                steers while you use the pedals. Autospeed holds your cruise speed while you steer.
-              </p>
+              {assistanceNotes[settings.autodriveMode] && (
+                <p>{assistanceNotes[settings.autodriveMode]}</p>
+              )}
               <label className="check-option">
                 <input
                   type="checkbox"
@@ -414,8 +388,8 @@ export function SettingsPanel({
                 Lane cruise
               </label>
               <p>
-                Stay in the {settings.rightHandDrive ? 'left' : 'right'} lane and limit Autodrive to
-                your cruise speed.
+                Autodrive keeps to the {settings.rightHandDrive ? 'left' : 'right'} lane at your
+                cruise speed.
               </p>
               <label className="check-option">
                 <input
@@ -425,10 +399,6 @@ export function SettingsPanel({
                 />
                 Cinematic camera
               </label>
-              <p>
-                While Autodrive steers, the camera cuts between roadside, tracking, aerial, bumper
-                and orbit shots, and the dashboard hides until you move the mouse or tap.
-              </p>
             </section>
             <section className="setting-section">
               <h3>Cruise direction</h3>
@@ -463,7 +433,6 @@ export function SettingsPanel({
                   Reverse
                 </button>
               </div>
-              <p>Choose a direction, or Stop to hold the vehicle with its brakes.</p>
               <label className="slider-label" htmlFor="cruise-speed">
                 Cruise speed{' '}
                 <span>
@@ -489,10 +458,6 @@ export function SettingsPanel({
                   )
                 }}
               />
-              <p>
-                Use + and - while driving, up to this vehicle's top speed. Decrease through Stop to
-                select reverse. With lane cruise off, forward Autodrive aims for top speed.
-              </p>
             </section>
             <section className="setting-section">
               <h3>Gearbox</h3>
@@ -509,13 +474,7 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>
-                Manual puts the gears on E (up) and Q (down), or the scenery buttons on a
-                controller. Each gear pulls hardest in the upper half of its revs and stops at the
-                limiter, a gear too tall for the speed lugs and shudders, and lifting off slows the
-                car on the engine. Off the throttle you can shift freely. Holding the brake through
-                a stop drops into reverse. Autodrive shifts for you.
-              </p>
+              {settings.transmission === 'manual' && <p>E shifts up, Q shifts down.</p>}
             </section>
             <section className="setting-section">
               <h3>Steering</h3>
@@ -532,9 +491,6 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>
-                {steeringAssists.find((item) => item.id === settings.steeringAssist)?.description}
-              </p>
             </section>
             <section className="setting-section">
               <label className="check-option">
@@ -545,35 +501,20 @@ export function SettingsPanel({
                 />
                 One-pedal driving
               </label>
-              <p>
-                Gently brake when you release the accelerator. Use S or the brake pedal to reverse.
-              </p>
+              <p>Brakes gently when you release the accelerator.</p>
             </section>
             <section className="setting-section">
               <h3>Driver aids</h3>
               {driverAids.map((aid) => (
-                <Fragment key={aid.id}>
-                  <label className="check-option" data-aid={aid.id}>
-                    <input
-                      type="checkbox"
-                      checked={settings[aid.id]}
-                      onChange={(event) => update(aid.id, event.target.checked)}
-                    />
-                    {aid.label}
-                  </label>
-                  <p>{aid.description}</p>
-                </Fragment>
+                <label key={aid.id} className="check-option" data-aid={aid.id}>
+                  <input
+                    type="checkbox"
+                    checked={settings[aid.id]}
+                    onChange={(event) => update(aid.id, event.target.checked)}
+                  />
+                  {aid.label}
+                </label>
               ))}
-              <p>
-                Stability control always stays on and flashes ESC while it works. It allows a bigger
-                slide while wheels spin with traction control off, and cannot help while a wheel is
-                locked.{' '}
-                {drivetrainNote(
-                  settings.vehicle,
-                  fitCar(settings).metrics.drivetrain,
-                  bodyFor(settings)?.name ?? null,
-                )}
-              </p>
             </section>
           </>
         )}
@@ -614,7 +555,6 @@ export function SettingsPanel({
               value={Math.round(settings.controllerDeadzone * 100)}
               onChange={(event) => update('controllerDeadzone', Number(event.target.value) / 100)}
             />
-            <p>Increase the deadzone if your stick drifts when released.</p>
             <ControllerMapping
               mode={settings.controllerMode}
               bindings={settings.controllerBindings}
@@ -633,10 +573,7 @@ export function SettingsPanel({
               />
               Mouse driving
             </label>
-            <p>
-              Move left or right to steer. Hold left click to accelerate; right click to brake and
-              reverse. Press M to toggle.
-            </p>
+            <p>Move to steer. Left button accelerates, right button brakes.</p>
             <label className="slider-label" htmlFor="mouse-sensitivity">
               Mouse sensitivity <span>{settings.mouseSensitivity.toFixed(1)}×</span>
             </label>
@@ -649,13 +586,12 @@ export function SettingsPanel({
               value={settings.mouseSensitivity}
               onChange={(event) => update('mouseSensitivity', Number(event.target.value))}
             />
-            <p>Mouse driving takes priority over controller pedals and steering.</p>
           </section>
         )}
         {tab === 'display' && (
           <>
             <section className="setting-section">
-              <h3>A different perspective</h3>
+              <h3>Camera</h3>
               <div className="segmented">
                 {cameras.map((item) => (
                   <button
@@ -678,7 +614,6 @@ export function SettingsPanel({
                 />
                 Right-hand drive
               </label>
-              <p>Sit on the right, as in India, the UK and Japan.</p>
             </section>
             <section className="setting-section">
               <h3>Camera motion</h3>
@@ -695,10 +630,6 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>
-                The view leans into bends, dips under braking and trembles at speed. Steady turns
-                that off, along with speed blur and drops on the lens.
-              </p>
             </section>
             <section className="setting-section">
               <h3>Scenery detail</h3>
@@ -715,13 +646,9 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
-              <p>
-                Lower detail uses less battery and graphics power. Ultra adds richer light and
-                shade, and steps back by itself if the drive stops being smooth.
-              </p>
             </section>
             <section className="setting-section">
-              <h3>Measure the journey</h3>
+              <h3>Units</h3>
               <div className="segmented">
                 {(['km', 'mi'] as const).map((item) => (
                   <button
@@ -744,10 +671,6 @@ export function SettingsPanel({
                 />
                 Show tachometer
               </label>
-              <p>
-                Trade the plain speedometer for a round dial with revs, gear and speed together,
-                marked to the redline of your engine.
-              </p>
             </section>
             <section className="setting-section">
               <label className="check-option">
@@ -758,16 +681,11 @@ export function SettingsPanel({
                 />
                 Driving callouts
               </label>
-              <p>
-                A short word and a soft tick when you pass traffic close or fast, and a chain when
-                you string several together without a touch.
-              </p>
+              <p>Points for close and fast passes.</p>
             </section>
             <section className="setting-section">
               <label className="slider-label" htmlFor="volume">
-                <span>
-                  <AudioLines size={15} /> Sounds of the road
-                </span>
+                Sound
                 <span>{Math.round(settings.volume * 100)}%</span>
               </label>
               <input
@@ -1042,7 +960,7 @@ const bikeChoice = (id: BikeId, icon?: LucideIcon) => {
     picture: `bike-${id}`,
     icon,
     title: bike.maker === royalEnfield ? bike.name : bikeName(id),
-    detail: `${bike.engine}, ${horsepower(bike.power)} hp. ${bike.tagline}`,
+    detail: `${horsepower(bike.power)} hp`,
     search: plain(`motorcycle bike ${bikeName(id)} ${bike.engine} ${bike.tagline}`),
   }
 }
@@ -1078,7 +996,7 @@ function CarChoice({ settings, apply }: Pick<Props, 'settings' | 'apply'>) {
   const carGroups: ChoiceGroup[] = [
     {
       label: 'Easy picks',
-      choices: vehicles.flatMap((item) =>
+      choices: vehicles.flatMap((item): Choice[] =>
         item.id === 'motorcycle'
           ? []
           : item.id === 'supercar'
@@ -1087,7 +1005,7 @@ function CarChoice({ settings, apply }: Pick<Props, 'settings' | 'apply'>) {
                 picture: supercarPicture(model),
                 icon: item.icon,
                 title: supercarTrims[model].name,
-                detail: `${supercarTrims[model].engine}. ${supercarTrims[model].tagline}`,
+                detail: supercarTrims[model].engine,
                 search: plain(
                   `supercar ${supercarTrims[model].name} ${supercarTrims[model].engine} ${supercarTrims[model].tagline}`,
                 ),
@@ -1098,7 +1016,6 @@ function CarChoice({ settings, apply }: Pick<Props, 'settings' | 'apply'>) {
                   picture: item.id,
                   icon: item.icon,
                   title: vehicleNames[item.id],
-                  detail: vehicleBlurbs[item.id],
                   search: plain(`${vehicleNames[item.id]} ${vehicleBlurbs[item.id]}`),
                 },
               ],
@@ -1196,15 +1113,14 @@ function CarChoice({ settings, apply }: Pick<Props, 'settings' | 'apply'>) {
   ]
   const pickEngine = (key: string) =>
     apply({ engine: key === ownEngine ? native : (key as EngineId) })
-  const shownName =
+  const _shownName =
     body?.name ?? (vehicle === 'motorcycle' ? bikeName(settings.bike) : vehicleNames[vehicle])
   const swapped = swaps && engine !== native
-  const fitted = fitCar(settings)
+  const _fitted = fitCar(settings)
   const speedUnit = settings.units === 'mi' ? 2.23694 : 3.6
-  const figures = `Tops out near ${Math.round(reachableSpeed(settings) * speedUnit)} ${settings.units === 'mi' ? 'mph' : 'km/h'} · ${brakeSpecs[fitted.brakes].name.toLowerCase()}.`
+  const topSpeed = `Top speed ${Math.round(reachableSpeed(settings) * speedUnit)} ${settings.units === 'mi' ? 'mph' : 'km/h'}`
   return (
     <section className="setting-section">
-      <h3>Your ride</h3>
       <div className="segmented wheel-tabs" role="tablist" aria-label="Vehicle type">
         {wheelTabs.map((tab) => (
           <button
@@ -1255,16 +1171,7 @@ function CarChoice({ settings, apply }: Pick<Props, 'settings' | 'apply'>) {
           />
         )}
       </div>
-      <p>
-        {!swaps
-          ? `The ${shownName} keeps its own ${bikes[settings.bike].engine}, breathing through the ${bikeExhaustCatalog[fittedExhaust].name.toLowerCase()} exhaust. ${bikes[settings.bike].tagline}`
-          : swapped
-            ? `${shownName} with a ${engineCatalog[engine as SwapEngine].name} swapped in. ${engineCatalog[engine as SwapEngine].feel}`
-            : body
-              ? `The ${body.name}, as it left the factory.`
-              : `${vehicleBlurbs[vehicle]}. Pick a real car from the list to drive it instead.`}{' '}
-        {figures} Press Z for neutral to rev it in place.
-      </p>
+      <p>{topSpeed}</p>
     </section>
   )
 }

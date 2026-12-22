@@ -74,7 +74,7 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
     const corners = (value: string) =>
       page.waitForFunction(
         (opacity) =>
-          ['.place', '.hud-actions'].every((name) => {
+          ['.place', '.hud-rest'].every((name) => {
             const node = document.querySelector(name)
             return node && getComputedStyle(node).opacity === opacity
           }),
@@ -109,8 +109,8 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
 const landscapeHalves = [
   { name: 'the first landscapes', from: 0, to: 4, looks: [] as string[] },
   { name: 'the remaining landscapes', from: 4, to: landscapeIds.length, looks: [] as string[] },
-  { name: 'every season', from: 0, to: 0, looks: ['A change of season'] },
-  { name: 'every light and weather', from: 0, to: 0, looks: ['Chase the light', 'Weather'] },
+  { name: 'every season', from: 0, to: 0, looks: ['Season'] },
+  { name: 'every light and weather', from: 0, to: 0, looks: ['Time of day', 'Weather'] },
 ]
 
 for (const half of landscapeHalves) {

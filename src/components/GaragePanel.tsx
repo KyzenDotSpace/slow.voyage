@@ -1,4 +1,4 @@
-import { Check, Droplets, FastForward, LogOut, PaintBucket, Wind, Wrench } from 'lucide-react'
+import { Check, FastForward } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { GarageJob, GarageStatus } from '../game/garage-session'
 import {
@@ -62,21 +62,15 @@ function WheelGlyph({ style, finish }: { style: WheelStyle; finish: RimFinish })
     <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
       <circle cx="20" cy="20" r="18.5" fill="#1d1f1f" />
       <circle cx="20" cy="20" r="14.5" fill="#2b2f31" stroke={tone} strokeWidth="1.6" />
-      {style === 'factory' ? (
-        <text x="20" y="23.5" textAnchor="middle" fontSize="9" fill={tone}>
-          OEM
-        </text>
-      ) : (
-        spokes.map((spoke) => (
-          <line
-            key={`${spoke.x1}-${spoke.y1}-${spoke.x2}`}
-            {...spoke}
-            stroke={tone}
-            strokeWidth={style === 'monoblock' ? 4.2 : style === 'blade' ? 1.8 : 1.3}
-            strokeLinecap="round"
-          />
-        ))
-      )}
+      {spokes.map((spoke) => (
+        <line
+          key={`${spoke.x1}-${spoke.y1}-${spoke.x2}`}
+          {...spoke}
+          stroke={tone}
+          strokeWidth={style === 'monoblock' ? 4.2 : style === 'blade' ? 1.8 : 1.3}
+          strokeLinecap="round"
+        />
+      ))}
       <circle cx="20" cy="20" r="4" fill={tone} />
     </svg>
   )
@@ -108,13 +102,10 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
       aria-label="Roadside garage"
     >
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">ROADSIDE GARAGE</span>
-          <h2 aria-live="polite">
-            {status.done && !busy && <Check size={18} className="garage-done" />}
-            {heading}
-          </h2>
-        </div>
+        <h2 aria-live="polite">
+          {status.done && !busy && <Check size={18} className="garage-done" />}
+          {heading}
+        </h2>
         {busy && (
           <button type="button" className="garage-skip" onClick={onSkip}>
             <FastForward size={14} /> Skip
@@ -128,23 +119,13 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
           }}
         />
       </div>
-      {busy && (
-        <p className="garage-hint">
-          <kbd>Space</kbd> or <kbd>Enter</kbd> skips ahead
-        </p>
-      )}
       <div className="panel-content" hidden={compact} ref={content}>
         <section className="setting-section">
-          <h3>
-            <Droplets size={13} /> Wash and rinse
-          </h3>
+          <h3>Wash and rinse</h3>
           <div className="grime-meter" aria-hidden="true">
             <span style={{ width: `${Math.round(grime * 100)}%` }} />
           </div>
-          <p>
-            {grimeLabel(grime)}. Dust gathers off the tarmac, turns to mud on a wet car, and rain
-            only rinses the loose part away.
-          </p>
+          <p>{grimeLabel(grime)}</p>
           <button
             type="button"
             className="garage-action"
@@ -155,9 +136,7 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
           </button>
         </section>
         <section className="setting-section">
-          <h3>
-            <PaintBucket size={13} /> Paint
-          </h3>
+          <h3>Paint</h3>
           <div className="swatches garage-swatches">
             {paintSwatches.map((swatch) => (
               <button
@@ -194,9 +173,7 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
           </button>
         </section>
         <section className="setting-section">
-          <h3>
-            <Wrench size={13} /> Wheels
-          </h3>
+          <h3>Wheels</h3>
           {wheelsAllowed ? (
             <>
               <div className="wheel-options">
@@ -246,9 +223,7 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
           )}
         </section>
         <section className="setting-section">
-          <h3>
-            <Wind size={13} /> Exhaust
-          </h3>
+          <h3>Exhaust</h3>
           <div className="segmented">
             {exhausts.map((item) => (
               <button
@@ -263,11 +238,6 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
               </button>
             ))}
           </div>
-          <p>
-            {exhaust === 'sport'
-              ? 'Valves open. Lift off from high revs for a run of crackles and pops, and a sharp bark on every upshift.'
-              : 'Quiet and refined. Only the odd burble on a hard lift.'}
-          </p>
           <button
             type="button"
             className="garage-action"
@@ -280,19 +250,8 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
       </div>
       <div className="garage-footer" hidden={compact}>
         <button type="button" className="primary-button" disabled={busy} onClick={onLeave}>
-          <LogOut size={16} /> Drive out
+          Drive out
         </button>
-        <span>
-          {busy ? (
-            <>
-              <kbd>Space</kbd> or <kbd>Enter</kbd> skips ahead
-            </>
-          ) : (
-            <>
-              <kbd>Esc</kbd> leaves the garage
-            </>
-          )}
-        </span>
       </div>
     </aside>
   )

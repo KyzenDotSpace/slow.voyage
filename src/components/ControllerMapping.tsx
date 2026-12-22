@@ -185,17 +185,8 @@ export function ControllerMapping({ mode, bindings, onMode, onBindings }: Props)
           </button>
         ))}
       </div>
-      {mode === 'standard' ? (
-        <p>
-          Use the standard stick, trigger and button layout. Choose Custom for a wheel, separate
-          pedals or your own bindings.
-        </p>
-      ) : (
+      {mode === 'custom' && (
         <>
-          <p>
-            Bind controls from any connected device. Release or center each control before capturing
-            its movement.
-          </p>
           <p role="status">
             {sample.unavailable
               ? 'Controller access is unavailable.'

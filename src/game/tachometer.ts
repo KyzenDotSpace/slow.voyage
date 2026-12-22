@@ -3,7 +3,6 @@ export const tachEnd = 132
 
 export interface TachScale {
   max: number
-  ticks: number[]
   labels: number[]
   shift: number
   redline: number
@@ -11,13 +10,10 @@ export interface TachScale {
 
 export function tachScale(redline: number): TachScale {
   const max = Math.floor(redline / 1000) * 1000 + 1000
-  const tick = max <= 4000 ? 500 : 1000
   const label = max <= 10000 ? 1000 : max <= 14000 ? 2000 : 5000
-  const ticks: number[] = []
   const labels: number[] = []
-  for (let rpm = 0; rpm <= max; rpm += tick) ticks.push(rpm)
   for (let rpm = 0; rpm <= max; rpm += label) labels.push(rpm)
-  return { max, ticks, labels, shift: redline * 0.9, redline }
+  return { max, labels, shift: redline * 0.9, redline }
 }
 
 export const tachRpm = (revs: number, redline: number) => Math.max(0, Math.min(1, revs)) * redline

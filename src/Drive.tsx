@@ -1,14 +1,11 @@
 import {
-  Aperture,
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
   Bus,
   Camera,
   Car,
   CarFront,
   CarTaxiFront,
-  ChevronRight,
   CircleHelp,
   Clapperboard,
   Expand,
@@ -26,14 +23,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import {
-  BoostButton,
-  Gauge,
-  MouseBar,
-  PlaceCard,
-  TotalDistance,
-  Trip,
-} from './components/Dashboard'
+import { BoostButton, Gauge, MouseBar, PlaceCard, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
 import { CalloutBanner, HudCards } from './components/HudCards'
@@ -45,17 +35,11 @@ import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
 import { assistanceLabels } from './game/controls'
 import { fitCar } from './game/engines'
-import { calmDrive, IdlePointer, interactiveControls } from './game/idle-pointer'
+import { calmDrive, IdlePointer, restsOver } from './game/idle-pointer'
 import { freshSeed } from './game/settings'
 import { vehicleNames } from './game/vehicles'
 import type { Vehicle } from './game/world'
 import { useDrive } from './useDrive'
-
-const loadingCopy: Record<string, string> = {
-  stone: 'Shaping the land',
-  hills: 'Planting the hills',
-  light: 'Setting the light',
-}
 
 const vehicleIcons: Record<Vehicle, typeof Car> = {
   touring: Car,
@@ -157,7 +141,7 @@ export function Drive() {
     const move = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null
       if (event.pointerType !== 'mouse' && target?.closest('.touch-controls, .hud-cards')) return
-      watcher.move(Boolean(target?.closest(interactiveControls)))
+      watcher.move(restsOver(event.pointerType, target))
     }
     const key = (event: KeyboardEvent) => watcher.key(event.code)
     const leave = () => watcher.leave()
@@ -194,7 +178,7 @@ export function Drive() {
   return (
     <main
       ref={root}
-      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${panel ? 'panel-open' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''}`}
+      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${panel ? 'panel-open' : ''} ${state.paused ? 'is-paused' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''}`}
       data-controller={state.controller}
       data-landscape={settings.landscape}
       data-season={settings.season}
@@ -219,61 +203,50 @@ export function Drive() {
       <header className="topbar">
         {started ? (
           <nav className="hud-actions" aria-label="Drive controls">
-            <div className="hud-tools">
+            <div className="hud-rest">
+              <div className="hud-tools">
+                <IconButton
+                  label={`${autoLabel} ${state.assistance !== 'off' ? 'on' : 'off'} (F)`}
+                  active={state.assistance !== 'off'}
+                  onClick={toggleAuto}
+                >
+                  <Route />
+                </IconButton>
+                <IconButton label={`Change camera (${settings.camera})`} onClick={cycleCamera}>
+                  <Camera />
+                </IconButton>
+                <IconButton
+                  label={`Cinematic autodrive ${settings.cinematicAutodrive ? 'on' : 'off'} (J)`}
+                  active={settings.cinematicAutodrive}
+                  onClick={toggleDirector}
+                >
+                  <Clapperboard />
+                </IconButton>
+                <IconButton
+                  label={`Switch vehicle (${bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]})`}
+                  onClick={() => cycleVehicle(1)}
+                >
+                  <VehicleIcon />
+                </IconButton>
+                <IconButton label="Reset car to road" onClick={() => engine.current?.reset()}>
+                  <RotateCcw />
+                </IconButton>
+                <IconButton label="Fullscreen" onClick={fullscreen}>
+                  <Expand />
+                </IconButton>
+                <IconButton label="Open settings" onClick={() => setPanel(true)}>
+                  <Settings2 />
+                </IconButton>
+              </div>
               <IconButton
-                label={`${autoLabel} ${state.assistance !== 'off' ? 'on' : 'off'} (F)`}
-                active={state.assistance !== 'off'}
-                onClick={toggleAuto}
+                label={settings.volume ? 'Mute sound' : 'Unmute sound'}
+                onClick={toggleMute}
               >
-                <Route />
+                {settings.volume ? <Volume2 /> : <VolumeX />}
               </IconButton>
-              <IconButton label={`Change camera (${settings.camera})`} onClick={cycleCamera}>
-                <Camera />
-              </IconButton>
-              <IconButton
-                label={`Cinematic autodrive ${settings.cinematicAutodrive ? 'on' : 'off'} (J)`}
-                active={settings.cinematicAutodrive}
-                onClick={toggleDirector}
-              >
-                <Clapperboard />
-              </IconButton>
-              <IconButton label="Photo mode" onClick={togglePhoto}>
-                <Aperture />
-              </IconButton>
-              <IconButton
-                label={`Switch vehicle (${bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]})`}
-                onClick={() => cycleVehicle(1)}
-              >
-                <VehicleIcon />
-              </IconButton>
-              <IconButton label="Reset car to road" onClick={() => engine.current?.reset()}>
-                <RotateCcw />
-              </IconButton>
-              <span className="hud-rule" />
-              <IconButton label="Driving controls" onClick={() => setHelp(true)}>
-                <CircleHelp />
-              </IconButton>
-              <IconButton label="Fullscreen" onClick={fullscreen}>
-                <Expand />
-              </IconButton>
-              <IconButton
-                label="Open settings"
-                active={panel}
-                onClick={() => setPanel((current) => !current)}
-              >
-                <Settings2 />
-              </IconButton>
-              <span className="hud-rule" />
             </div>
-            <IconButton
-              label={settings.volume ? 'Mute sound' : 'Unmute sound'}
-              onClick={toggleMute}
-            >
-              {settings.volume ? <Volume2 /> : <VolumeX />}
-            </IconButton>
-            <span className="hud-rule" />
-            <IconButton label={state.paused ? 'Resume driving' : 'Pause driving'} onClick={pause}>
-              {state.paused ? <Play /> : <Pause />}
+            <IconButton label="Pause driving" onClick={pause}>
+              <Pause />
             </IconButton>
           </nav>
         ) : (
@@ -302,11 +275,7 @@ export function Drive() {
       </header>
       {!started && (
         <>
-          <LoadingCover
-            fraction={loading.fraction}
-            ready={ready}
-            stage={loadingCopy[loading.stage] ?? loadingCopy.stone ?? ''}
-          />
+          <LoadingCover fraction={loading.fraction} ready={ready} />
           <section
             className={`intro ${ready ? 'is-ready' : 'is-loading'}`}
             aria-label="Welcome to slow.voyage"
@@ -320,8 +289,7 @@ export function Drive() {
                 aria-busy={!ready}
                 onClick={() => start()}
               >
-                <span>{ready ? 'Start driving' : 'Preparing the road'}</span>
-                {ready && <ArrowUpRight size={18} />}
+                {ready ? 'Start driving' : 'Preparing the road'}
               </button>
               <button
                 type="button"
@@ -329,7 +297,7 @@ export function Drive() {
                 disabled={!ready}
                 onClick={() => start(true)}
               >
-                Autodrive <ChevronRight size={15} />
+                Autodrive
               </button>
             </div>
             {!ready && (
@@ -342,7 +310,6 @@ export function Drive() {
                 aria-valuenow={Math.round(loading.fraction * 100)}
               />
             )}
-            <p className="intro-hint">WASD or arrow keys to drive · F for autodrive</p>
           </section>
         </>
       )}
@@ -356,7 +323,6 @@ export function Drive() {
           />
           <aside className="minimap" aria-label="Map of the road around you">
             <canvas ref={minimap} />
-            <TotalDistance store={lifetime} units={settings.units} />
           </aside>
           <section className="telemetry" aria-label="Driving dashboard">
             <Gauge
@@ -441,7 +407,7 @@ export function Drive() {
           <section className="pause-dialog" aria-labelledby="pause-title">
             <h2 id="pause-title">Paused</h2>
             <nav className="pause-menu" aria-label="Paused">
-              <button type="button" className="is-primary" onClick={pause}>
+              <button type="button" onClick={pause}>
                 <Play size={18} /> Resume
               </button>
               <button
@@ -473,9 +439,6 @@ export function Drive() {
               </button>
             </nav>
             <Trip store={lifetime} units={settings.units} />
-            <p className="pause-keys">
-              <kbd>P</kbd> or <kbd>Esc</kbd> to resume
-            </p>
           </section>
         </Modal>
       )}
@@ -488,10 +451,6 @@ export function Drive() {
             <i />
           </div>
           <div className="photo-hint" role="status">
-            <span className="photo-tips">
-              <span>Drag to look around</span>
-              <span>Scroll to zoom</span>
-            </span>
             <button
               type="button"
               className="photo-shutter"
@@ -500,10 +459,10 @@ export function Drive() {
                 announce('Photo saved')
               }}
             >
-              <Aperture size={16} /> Save photo <kbd>Enter</kbd>
+              Save photo
             </button>
             <button type="button" className="photo-back" onClick={togglePhoto}>
-              Back to the road <kbd>Esc</kbd>
+              Back to the road
             </button>
           </div>
         </>
@@ -511,9 +470,7 @@ export function Drive() {
       {started && state.garageNear && !garaged && !panel && !state.paused && !state.photo && (
         <button type="button" className="garage-prompt" onClick={enterGarage}>
           <Warehouse size={16} />
-          <span>
-            Roadside garage <small>wash, paint, wheels and exhaust</small>
-          </span>
+          Roadside garage
           <kbd>O</kbd>
         </button>
       )}

@@ -9,7 +9,7 @@ import { type TelemetryStore, useTelemetry } from '../telemetry'
 
 const speedScale = (units: Settings['units']) => (units === 'km' ? 3.6 : 2.23694)
 
-const gauge = { size: 200, center: 100, rim: 92, sweep: 89 }
+const gauge = { size: 200, center: 100, rim: 92 }
 const onGauge = (angle: number, radius: number) => {
   const turn = (angle * Math.PI) / 180
   return [gauge.center + radius * Math.sin(turn), gauge.center - radius * Math.cos(turn)] as const
@@ -78,34 +78,23 @@ export function BoostButton({
 function GaugeFace({ redline }: { redline: number }) {
   const scale = tachScale(redline)
   const at = (value: number) => tachAngle(value, scale.max)
-  const halves = scale.max <= 4000
   return (
     <g className="gauge-face">
       <path className="gauge-rim" d={gaugeArc(at(0), at(scale.max), gauge.rim)} />
       <path className="gauge-red" d={gaugeArc(at(scale.redline), at(scale.max), gauge.rim - 2)} />
-      {scale.ticks.map((value) => {
-        const labelled = scale.labels.includes(value)
-        const major = labelled || halves || value % 1000 === 0
+      {scale.labels.map((value) => {
         const [x0, y0] = onGauge(at(value), gauge.rim)
-        const [x1, y1] = onGauge(at(value), gauge.rim - (labelled ? 9 : major ? 6 : 4))
+        const [x1, y1] = onGauge(at(value), gauge.rim - 7)
         return (
           <line
             key={value}
-            className={labelled ? 'gauge-tick major' : 'gauge-tick'}
+            className="gauge-tick"
             data-red={value > scale.redline}
             x1={x0}
             y1={y0}
             x2={x1}
             y2={y1}
           />
-        )
-      })}
-      {scale.labels.map((value) => {
-        const [x, y] = onGauge(at(value), gauge.rim - 21)
-        return (
-          <text key={value} className="gauge-label" data-red={value > scale.redline} x={x} y={y}>
-            {value / 1000}
-          </text>
         )
       })}
     </g>
@@ -148,13 +137,11 @@ export function Gauge({
   const max = tachScale(redline).max
   const face = useMemo(() => <GaugeFace redline={redline} />, [redline])
   const pointer = useRef<SVGGElement>(null)
-  const sweep = useRef<SVGPathElement>(null)
   const reading = useRef({ redline, max, live })
   reading.current = { redline, max, live }
   useLayoutEffect(() => {
     const hand = pointer.current
-    const trail = sweep.current
-    if (!hand || !trail) return
+    if (!hand) return
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
     const target = () => {
       const { redline, max, live } = reading.current
@@ -168,7 +155,6 @@ export function Gauge({
       if (transform === shown) return
       shown = transform
       hand.setAttribute('transform', transform)
-      trail.style.strokeDashoffset = (1 - state.position).toFixed(4)
     }
     draw()
     let last = performance.now()
@@ -196,12 +182,6 @@ export function Gauge({
     <div className="gauge" data-strain={strain} data-revs={revs}>
       <svg viewBox={`0 0 ${gauge.size} ${gauge.size}`} aria-hidden="true">
         {face}
-        <path
-          ref={sweep}
-          className="gauge-sweep"
-          pathLength={1}
-          d={gaugeArc(tachAngle(0, max), tachAngle(max, max), gauge.sweep)}
-        />
         <g ref={pointer} className="gauge-pointer">
           <line
             x1={gauge.center}
@@ -247,11 +227,7 @@ export function PlaceCard({
   const place = placeAt(seed, landscape, (travelled * unitLength(units)) / 10)
   return (
     <section className="place" aria-label="Where you are">
-      <span className="place-region">{place.region}</span>
-      <span className="place-row">
-        <span className="place-mark" aria-hidden="true" />
-        <span className="place-name">{place.name}</span>
-      </span>
+      <span className="place-name">{place.name}</span>
     </section>
   )
 }
@@ -261,34 +237,12 @@ function useLifetime(store: LifetimeStore, units: Settings['units']) {
   return useSyncExternalStore(store.subscribe, read, read)
 }
 
-export function TotalDistance({
-  store,
-  units,
-}: {
-  store: LifetimeStore
-  units: Settings['units']
-}) {
-  const figure = useLifetime(store, units)
-  const unit = units === 'km' ? 'km' : 'mi'
-  return (
-    <p className="odometer">
-      <span className="visually-hidden">Total distance </span>
-      {figure}
-      <small> {unit}</small>
-    </p>
-  )
-}
-
 export function Trip({ store, units }: { store: LifetimeStore; units: Settings['units'] }) {
   const figure = useLifetime(store, units)
   return (
     <div className="trip">
       <span>
-        <b>
-          {figure}
-          <small> {units === 'km' ? 'km' : 'mi'}</small>
-        </b>
-        All time
+        {figure} {units === 'km' ? 'km' : 'mi'} all time
       </span>
     </div>
   )
