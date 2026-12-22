@@ -81,6 +81,22 @@ export const instrumentPalettes = {
 
 export type PaletteName = keyof typeof instrumentPalettes
 
+export const markingGlow = { day: 0.3, dusk: 0.5, night: 0.8, from: 0.82, full: 0.84 } as const
+export const nightfall = { value: 0 }
+
+export function darkInk({ face, markings }: InstrumentPalette) {
+  return (
+    new THREE.Color(markings).getHSL({ h: 0, s: 0, l: 0 }).l <
+    new THREE.Color(face).getHSL({ h: 0, s: 0, l: 0 }).l
+  )
+}
+
+export function darkInkGlow(dim: number) {
+  const { dusk, night, from, full } = markingGlow
+  if (dim < from) return 0
+  return THREE.MathUtils.lerp(dusk, night, Math.min(1, (dim - from) / (full - from)))
+}
+
 export function createInstrumentMaterials(palette: InstrumentPalette = instrumentPalettes.rugged) {
   const face = new THREE.MeshStandardMaterial({
     color: palette.face,
@@ -93,10 +109,11 @@ export function createInstrumentMaterials(palette: InstrumentPalette = instrumen
     metalness: palette.bezelMetal,
     roughness: 0.35,
   })
+  const dark = darkInk(palette)
   const markings = new THREE.MeshStandardMaterial({
     color: palette.markings,
     emissive: palette.glow,
-    emissiveIntensity: 0.3,
+    emissiveIntensity: dark ? 0 : markingGlow.day,
     roughness: 0.9,
   })
   const pointer = new THREE.MeshStandardMaterial({
@@ -163,7 +180,11 @@ export function createInstrumentMaterials(palette: InstrumentPalette = instrumen
       return material
     },
     setNight(night: boolean) {
-      markings.emissiveIntensity = night ? 0.8 : 0.3
+      markings.emissiveIntensity = dark
+        ? darkInkGlow(nightfall.value)
+        : night
+          ? markingGlow.night
+          : markingGlow.day
       for (const material of printedMaterials)
         material.emissiveIntensity = markings.emissiveIntensity
       pointer.emissiveIntensity = night ? 0.8 : 0.2
