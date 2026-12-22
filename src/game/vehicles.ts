@@ -238,7 +238,7 @@ export const vehicleNames: Record<Vehicle, string> = {
   touring: 'Grand tourer',
   roadster: 'Roadster',
   motorcycle: 'Motorcycle',
-  bus: 'Wanderer bus',
+  bus: 'Bus',
   pickup: 'Trail pickup',
   hatchback: 'City hatchback',
   supercar: 'Supercar',

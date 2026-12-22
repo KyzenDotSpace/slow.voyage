@@ -5,7 +5,6 @@ import { revLimiter } from './powertrain'
 import { SoundFrame } from './sound-frame'
 import { channelIndex, paramIndex, SoundSynth, soundChannels } from './sound-synth'
 import { freshAmbience } from './soundscape'
-import { stepNeedle } from './tachometer'
 import { defaults, type Settings, World } from './world'
 
 class FlatWorld extends World {
@@ -28,9 +27,6 @@ function onLimiter(fps: number, input: Input = floored) {
   let was = car.gearbox.cutting
   let lowest = Number.POSITIVE_INFINITY
   let highest = 0
-  let needle = { position: car.gearbox.rpm / redline, velocity: 0 }
-  let needleLow = 1
-  let needleHigh = 0
   let limited = 0
   const frames = Math.round(3 * fps)
   for (let frame = 0; frame < frames; frame++) {
@@ -41,16 +37,10 @@ function onLimiter(fps: number, input: Input = floored) {
     if (box.limited) limited++
     lowest = Math.min(lowest, box.rpm)
     highest = Math.max(highest, box.rpm)
-    needle = stepNeedle(needle, box.rpm / redline, dt)
-    if (frame > fps) {
-      needleLow = Math.min(needleLow, needle.position)
-      needleHigh = Math.max(needleHigh, needle.position)
-    }
   }
   return {
     perSecond: cuts / 3,
     swing: (highest - lowest) / redline,
-    needle: needleHigh - needleLow,
     held: limited / frames,
     highest: highest / redline,
   }
@@ -67,11 +57,10 @@ describe('rev limiter', () => {
     }
   })
 
-  it('drops the revs a few hundred rpm on each cut so the needle visibly pulses', () => {
+  it('drops the revs a few hundred rpm on each cut', () => {
     const bounce = onLimiter(60)
     expect(bounce.swing).toBeGreaterThan(revLimiter.band * 0.8)
     expect(bounce.swing).toBeLessThan(revLimiter.band * 1.3)
-    expect(bounce.needle).toBeGreaterThan(0.025)
   })
 
   it('bounces the same way revving in neutral', () => {

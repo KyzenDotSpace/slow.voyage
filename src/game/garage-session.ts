@@ -92,7 +92,6 @@ export interface GarageStatus {
   job: GarageJob['kind'] | null
   progress: number
   step: string
-  done: string
   settling: boolean
 }
 
@@ -162,13 +161,6 @@ export const jobSteps: Record<GarageJob['kind'], string> = {
   paint: 'Painting',
   wheels: 'Fitting new wheels',
   exhaust: 'Fitting the exhaust',
-}
-
-export const jobDone: Record<GarageJob['kind'], string> = {
-  wash: 'Washed and dried',
-  paint: 'New colour on',
-  wheels: 'New wheels fitted',
-  exhaust: 'Exhaust fitted and tested',
 }
 
 export const carryLayout = {
@@ -442,7 +434,6 @@ export class GarageSession {
   private obstacles = new Map<string, Rect>()
   private touches: string[][] = [[], []]
   private clock = 0
-  private doneLabel = ''
   private doneUntil = -1
   private wetFloor = 0
   private drying = false
@@ -538,7 +529,6 @@ export class GarageSession {
             ? clamp(this.covered / this.total, 0, 1)
             : 0,
       step: this.job ? (this.stages[this.stage]?.label ?? jobSteps[this.job.kind]) : '',
-      done: this.phase === 'ready' && this.clock < this.doneUntil ? this.doneLabel : '',
       settling:
         this.phase === 'ready' &&
         this.clock < this.doneUntil - garageTiming.done + garageTiming.settle,
@@ -1004,7 +994,6 @@ export class GarageSession {
     hooks.washing(false)
     this.phase = 'ready'
     this.job = null
-    this.doneLabel = jobDone[job.kind]
     this.doneUntil = this.clock + garageTiming.done
     this.restore()
     if (skipped) {

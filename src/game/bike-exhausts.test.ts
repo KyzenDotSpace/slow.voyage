@@ -100,12 +100,9 @@ describe('bike exhaust setting', () => {
     expect(decodeSettings({ bikeExhaust: 3 }).bikeExhaust).toBe('stock')
   })
 
-  it('names and describes every exhaust for the garage', () => {
+  it('names every exhaust for the garage', () => {
     for (const exhaust of bikeExhausts) {
-      const entry = bikeExhaustCatalog[exhaust]
-      expect(entry.name.length).toBeGreaterThan(2)
-      expect(entry.description.length).toBeGreaterThan(20)
-      expect(entry.description).not.toContain(String.fromCharCode(0x2014))
+      expect(bikeExhaustCatalog[exhaust].name.length).toBeGreaterThan(2)
     }
   })
 

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { chromium, type Page } from 'playwright-core'
 import { browserExecutable } from '../../scripts/browser'
 import { landscapeIds } from '../../src/game/landscapes'
+import type { Settings } from '../../src/game/world'
 import { productionFixture } from './fixture'
 
 async function session(
@@ -50,13 +51,10 @@ async function rendersOn(page: Page) {
   await until(page, `voyage.renderer.info.render.frame > ${frame + 3}`)
 }
 
-async function openSettings(page: Page) {
-  const button = page.getByRole('button', { name: 'Open settings', exact: true })
-  const box = await button.boundingBox()
-  if (!box) throw new Error('The settings button has no layout')
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await button.click()
-  await page.getByRole('tabpanel').waitFor()
+async function openPlaces(page: Page) {
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await page.getByRole('button', { name: 'Places', exact: true }).click()
+  await page.locator('.stops').waitFor()
 }
 
 async function settle(page: Page) {
@@ -71,46 +69,84 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
     await start(page)
     await page.keyboard.down('ArrowUp')
     await until(page, 'voyage.physics.speed > 5', 20000)
-    const corners = (value: string) =>
+    const driving = (shown: boolean) =>
       page.waitForFunction(
-        (opacity) =>
-          ['.place', '.hud-actions'].every((name) => {
+        (wanted) => {
+          const seen = (name: string) => {
             const node = document.querySelector(name)
-            return node && getComputedStyle(node).opacity === opacity
-          }),
-        value,
+            return node !== null && getComputedStyle(node).opacity === '1'
+          }
+          return ['.driving', '.pause-button'].every((name) => seen(name) === wanted)
+        },
+        shown,
         { timeout: 10000 },
       )
-    await corners('0')
-    await page.mouse.move(640, 300)
-    await page.mouse.move(660, 320)
-    await corners('1')
-    await corners('0')
+    await driving(true)
+    const charge = await page.locator('.driving .line-charge').boundingBox()
+    expect(charge?.width).toBeGreaterThan(200)
     await page.keyboard.up('ArrowUp')
     await page.keyboard.press('f')
     await until(page, "voyage.assistance === 'full'")
     await page.keyboard.press('f')
     await until(page, "voyage.assistance !== 'full'")
     for (const [key, dialog] of [
-      ['h', '.help-dialog'],
-      ['p', '.pause-dialog'],
+      ['h', '.keys'],
+      ['p', '.fork'],
     ]) {
       await page.keyboard.press(key)
       await page.waitForSelector(dialog, { state: 'visible' })
       await page.keyboard.press(key)
       await page.waitForSelector(dialog, { state: 'detached' })
     }
+    await page.keyboard.press('p')
+    await driving(false)
+    const parked = () =>
+      page.evaluate(() => {
+        const { physics, settings, paused } = Reflect.get(window, 'voyage')
+        return { s: physics.s, vehicle: settings.vehicle, bike: settings.bike, paused }
+      })
+    const before = await parked()
+    for (const key of ['r', 'v', 'f', 'c']) await page.keyboard.press(key)
+    await rendersOn(page)
+    expect(await parked()).toEqual(before)
+    expect(before.paused).toBe(true)
+    await page.keyboard.press('Escape')
+    await driving(true)
     expect(errors).toEqual([])
   } finally {
     await close()
   }
 }, 90000)
 
+const seasons: Partial<Settings>[] = [
+  { season: 'autumn' },
+  { season: 'winter' },
+  { season: 'summer' },
+]
+const lights: Partial<Settings>[] = [
+  { daylight: 'dawn' },
+  { daylight: 'day' },
+  { daylight: 'sunset' },
+  { daylight: 'dusk' },
+  { daylight: 'night' },
+  { daylight: 'cycle' },
+  { weather: 'overcast' },
+  { weather: 'rain' },
+  { weather: 'storm' },
+  { weather: 'fog' },
+  { weather: 'clear' },
+]
+
 const landscapeHalves = [
-  { name: 'the first landscapes', from: 0, to: 4, looks: [] as string[] },
-  { name: 'the remaining landscapes', from: 4, to: landscapeIds.length, looks: [] as string[] },
-  { name: 'every season', from: 0, to: 0, looks: ['A change of season'] },
-  { name: 'every light and weather', from: 0, to: 0, looks: ['Chase the light', 'Weather'] },
+  { name: 'the first landscapes', from: 0, to: 4, looks: [] as Partial<Settings>[] },
+  {
+    name: 'the remaining landscapes',
+    from: 4,
+    to: landscapeIds.length,
+    looks: [] as Partial<Settings>[],
+  },
+  { name: 'every season', from: 0, to: 0, looks: seasons },
+  { name: 'every light and weather', from: 0, to: 0, looks: lights },
 ]
 
 for (const half of landscapeHalves) {
@@ -118,12 +154,13 @@ for (const half of landscapeHalves) {
     const { page, errors, fixture, close } = await session()
     try {
       await page.goto(fixture.url)
-      await start(page, '.intro .text-button')
-      await openSettings(page)
-      const landscapes = page.locator('.landscape-option')
-      expect(await landscapes.count()).toBe(landscapeIds.length)
+      await start(page)
+      await page.keyboard.press('f')
+      const landscapes = page.locator('.stops button')
       const shown = new Set<string>()
       for (let index = half.from; index < half.to; index++) {
+        await openPlaces(page)
+        expect(await landscapes.count()).toBe(landscapeIds.length + 1)
         await landscapes.nth(index).click()
         await until(
           page,
@@ -133,12 +170,12 @@ for (const half of landscapeHalves) {
         shown.add(await page.evaluate(() => Reflect.get(window, 'voyage').settings.landscape))
       }
       expect(shown.size).toBe(half.to - half.from)
-      for (const heading of half.looks) {
-        const options = page.locator('.setting-section', { hasText: heading }).getByRole('button')
-        for (let index = 0; index < (await options.count()); index++) {
-          await options.nth(index).click()
-          await settle(page)
-        }
+      for (const look of half.looks) {
+        await page.evaluate((next) => {
+          const voyage = Reflect.get(window, 'voyage')
+          voyage.setSettings({ ...voyage.settings, ...next })
+        }, look)
+        await settle(page)
       }
       expect(errors).toEqual([])
     } finally {
@@ -169,9 +206,9 @@ test('stops at a roadside garage, opens it and drives on', async () => {
       return false
     })
     expect(reached).toBe(true)
-    await page.locator('.garage-prompt').click({ timeout: 30000 })
-    await page.locator('[aria-label="Roadside garage"]').waitFor({ timeout: 30000 })
-    await page.locator('[aria-label="Roadside garage"] .primary-button').click({ timeout: 30000 })
+    await page.locator('.road-prompt').click({ timeout: 30000 })
+    await page.locator('.garage-panel').waitFor({ timeout: 30000 })
+    await page.locator('.garage-panel .primary-button').click({ timeout: 30000 })
     await page.waitForSelector('main[data-garage="idle"]', { timeout: 45000 })
     await page.keyboard.down('ArrowUp')
     await until(page, 'voyage.physics.speed > 3', 20000)
@@ -305,9 +342,7 @@ test('a failed terrain image shows a recoverable error', async () => {
   })
   try {
     await page.goto(fixture.url)
-    await page
-      .getByText('The renderer could not prepare the road. Reload to try again.')
-      .waitFor({ timeout: 60000 })
+    await page.getByText('The road failed to load.').waitFor({ timeout: 60000 })
     expect(await page.locator('.intro .primary-button').isDisabled()).toBe(true)
     await page.unroute(pattern)
     await page.reload()

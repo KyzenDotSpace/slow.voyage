@@ -6,7 +6,7 @@ import { groundLayout } from './ground-grid'
 import type { OvertakePhase } from './overtake'
 import { guardrailAt, roadCoordinates, roadPoint } from './road'
 import { type SceneryFootprint, tileFootprints } from './scenery-footprints'
-import { angleDifference, clamp, damp, type World } from './world'
+import { angleDifference, clamp, type World } from './world'
 
 export const shotKinds = ['track', 'roadside', 'heli', 'bumper', 'orbit', 'follow'] as const
 export type ShotKind = (typeof shotKinds)[number]
