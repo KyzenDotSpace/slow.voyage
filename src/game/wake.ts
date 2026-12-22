@@ -5,23 +5,27 @@ export const wakeLayout = {
   mist: 0.08,
   wheels: 2,
   slices: 8,
-  reach: 7.5,
+  reach: 6,
   startSpeed: 7,
   fullSpeed: 30,
-  width: [0.3, 2.45],
-  height: [0.18, 1.34],
+  width: [0.22, 1.05],
+  height: [0.1, 0.58],
   denseSpeed: [22.2, 36],
   lamp: [0, 0.75, 0.8],
-  glowFalloff: 2.4,
-  glowDensity: 0.15,
+  glowFalloff: 1.4,
+  glowDensity: 0.6,
   groundThin: 0.2,
+  opacity: 0.13,
+  stacked: 0.55,
+  tone: [0.52, 0.56, 0.59],
+  fringe: [0.12, 0.45],
 } as const
 
 function plumeGeometry() {
   const positions: number[] = []
   const shape: number[] = []
   const indices: number[] = []
-  const { slices, reach, width, height } = wakeLayout
+  const { slices, reach, width, height, fringe } = wakeLayout
   const quad = (corners: [number, number, number][], along: [number, number], kind: number) => {
     const base = positions.length / 3
     for (const [index, corner] of corners.entries()) {
@@ -59,7 +63,11 @@ function plumeGeometry() {
         [to, 0],
         [to, 1],
       ] as const) {
-        positions.push(offset * (0.18 + along * 1.15), top ? lift(along) : 0, along * reach)
+        positions.push(
+          offset * (fringe[0] + along * fringe[1]),
+          top ? lift(along) : 0,
+          along * reach,
+        )
         shape.push(0.5 + offset * 0.3, top, along, 1)
       }
       indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3)
@@ -156,13 +164,13 @@ void main() {
   float trailing = smoothstep(0.42, 1.0, along + (0.5 - churn) * 0.42);
   float fade = smoothstep(0.0, 0.12, along) * pow(clamp(1.0 - along, 0.0, 1.0), 1.3) * (1.0 - trailing);
   float dome = wakeShape.w < 0.5
-    ? (1.0 - smoothstep(0.3, 1.0, across)) * (1.0 - smoothstep(0.08, 1.0, rise)) * smoothstep(0.0, ${wakeLayout.groundThin.toFixed(2)}, rise)
+    ? (1.0 - smoothstep(0.3, 1.0, across)) * (1.0 - smoothstep(0.08, 1.0, rise)) * smoothstep(0.0, ${wakeLayout.groundThin.toFixed(2)}, rise) * ${wakeLayout.stacked.toFixed(2)}
     : (1.0 - smoothstep(0.1, 1.0, rise)) * 0.9;
-  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * 0.31 * wakeDense;
+  float alpha = smoothstep(0.12, 0.55, wakeFacing) * fade * dome * smoothstep(0.3, 0.8, churn + wakeLevel * 0.2) * wakeLevel * ${wakeLayout.opacity.toFixed(2)} * wakeDense;
   if (alpha < 0.004) discard;
   vec3 wakeFromLamp = wakeLocal - vec3(${wakeLayout.lamp.map((value) => value.toFixed(2)).join(', ')});
   float wakeGlow = wakeTail / (1.0 + dot(wakeFromLamp, wakeFromLamp) * ${wakeLayout.glowFalloff.toFixed(2)});
-  gl_FragColor = vec4(vec3(0.82, 0.87, 0.9) * wakeLight + vec3(1.0, 0.08, 0.04) * wakeGlow, min(1.0, alpha * (1.0 + wakeGlow * ${wakeLayout.glowDensity.toFixed(2)})));
+  gl_FragColor = vec4(vec3(${wakeLayout.tone.map((value) => value.toFixed(2)).join(', ')}) * wakeLight + vec3(1.0, 0.08, 0.04) * wakeGlow, min(1.0, alpha * (1.0 + wakeGlow * ${wakeLayout.glowDensity.toFixed(2)})));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>

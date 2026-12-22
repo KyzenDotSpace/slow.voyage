@@ -33,3 +33,12 @@ test('spray thickens up to twice as dense above motorway pace', () => {
   expect(wakeDensity(30)).toBeGreaterThan(1.3)
   expect(wakeDensity(-60)).toBe(2)
 })
+
+test('road spray stays a thin low mist behind each tyre, translucent over the wet road', () => {
+  expect(wakeLayout.width[1]).toBeLessThan(1.2)
+  expect(wakeLayout.height[1]).toBeLessThan(0.7)
+  expect(wakeLayout.opacity).toBeLessThan(0.2)
+  expect(wakeLayout.stacked).toBeLessThan(1)
+  expect(Math.max(...wakeLayout.tone)).toBeLessThan(0.7)
+  expect(wakeLayout.glowDensity).toBeGreaterThan(0.3)
+})
