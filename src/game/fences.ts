@@ -4,6 +4,7 @@ import { fenceKey } from './fence-damage'
 import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
+import { fieldPost } from './road-signs'
 import type { World } from './world'
 
 export const fenceLayout = {
@@ -41,7 +42,6 @@ export const signLayout = {
   station: 60,
   offset: 4.9,
   spare: 0.08,
-  post: 0.07,
   lean: 0.03,
   old: 0.05,
 }
@@ -564,7 +564,7 @@ function signPanel(kit: ClutterKit, spot: SignSpot, anchor: number) {
       .multiply(twist.makeTranslation(x, y, z))
       .multiply(new THREE.Matrix4().makeRotationZ(turn))
   const { top, size, proud } = signFace
-  kit.box(at(0, top / 2, -0.04), signLayout.post, top, signLayout.post, clutterTones.steel)
+  kit.box(at(0, top / 2, fieldPost.middle), fieldPost.size, top, fieldPost.size, clutterTones.steel)
   const middle = top - size / 2
   if (spot.kind === 'limit') return
   kit.box(
@@ -592,7 +592,7 @@ export function roadsideClutter(
   const feet: Trunk[] = spots.map((spot) => ({
     x: spot.x,
     s: spot.s,
-    radius: signLayout.post,
+    radius: fieldPost.size,
     top: spot.y + signFace.top,
     material: 'metal',
   }))

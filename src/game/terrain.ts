@@ -67,7 +67,7 @@ import { homesteads } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip } from './road-mesh'
-import { fieldDiscs, signAtlas, signBoards, signSilhouette } from './road-signs'
+import { fieldDiscs, signAtlas, signBack, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface, retroreflective } from './road-surface'
 import {
   chevrons,
@@ -369,11 +369,10 @@ export class Terrain {
       roughness: 0.7,
     })
     this.signBackMaterial = new THREE.MeshStandardMaterial({
-      color: '#8b8f92',
+      color: signBack.color,
       alphaMap: signSilhouette(),
       alphaTest: 0.5,
-      metalness: 0.4,
-      roughness: 0.55,
+      roughness: signBack.roughness,
     })
     this.grassMaterial = new MeadowMaterial(this.groundTexture, world.settings, software)
     this.railMaterial = shelteredMaterial(
@@ -745,7 +744,12 @@ export class Terrain {
     this.clutters.set(id, { mesh: fencing, rebuild })
     this.addBatch(group, line.wires, this.wireMaterial)
     const softs: Soft[] = []
-    const stakes = this.addBatch(group, frame, this.furnitureMaterial)
+    const discs = fieldDiscs(clutter.limits, start, this.world.settings.units)
+    const stakes = this.addBatch(
+      group,
+      [...frame, ...boards.braces, ...discs.braces],
+      this.furnitureMaterial,
+    )
     const studs = this.addBatch(group, posts.reflectors, this.reflectorMaterial)
     if (stakes && studs)
       for (const [index, spot] of posts.spots.entries())
@@ -782,7 +786,6 @@ export class Terrain {
         })
     this.softs.set(id, softs)
     this.addBatch(group, signs.panels, this.chevronMaterial)
-    const discs = fieldDiscs(clutter.limits, start, this.world.settings.units)
     this.addBatch(group, [...boards.faces, ...discs.faces], this.signMaterial)
     this.addBatch(group, [...boards.backs, ...discs.backs], this.signBackMaterial)
     for (const fall of falls) {
