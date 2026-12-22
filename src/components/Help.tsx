@@ -24,7 +24,7 @@ export function Help({ onClose }: { onClose: () => void }) {
             ['C', 'Change camera'],
             ['J', 'Cinematic camera during autodrive'],
             ['X', 'Look behind'],
-            ['T', 'Photo mode'],
+            ['T', 'Photo mode, then Enter saves the photo'],
             ['B', 'Horn'],
             [', and .', 'Left or right indicator, cancels as the wheel straightens'],
             ['/', 'Hazard lights'],
@@ -49,38 +49,12 @@ export function Help({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         <p>
-          Pick the road in Journey settings: Winding Roads with every bend, Endless Straight with no
-          turns while the scenery keeps changing, or Calm Drive with long gentle curves and a
-          quieter verge. The same tab makes the road narrow, normal or wide and clears the rocks
-          from beside it.
+          Controller: left stick steers, right trigger accelerates, left trigger brakes. A starts, B
+          is the handbrake, X assistance, Y camera, Start pause. The right bumper boosts, the left
+          bumper picks the assistance, and up and down set the cruise speed.
         </p>
-        <p>
-          Steering takes over steering assistance. Using the pedals takes over speed assistance.
-          Choose assistance and one-pedal driving in Controls settings.
-        </p>
-        <p>
-          Controller: left stick steers, right trigger accelerates, and left trigger brakes. A
-          starts, B holds the handbrake, X toggles assistance, Y changes camera, and Start pauses.
-          Hold the right bumper while accelerating to boost. Use the left bumper to choose
-          assistance and the D-pad up/down to adjust cruise speed. Choose Custom in Controls to bind
-          a wheel, separate pedals, buttons or camera controls.
-        </p>
-        <div className="help-note">
-          <p>
-            Mouse driving: move horizontally to steer, hold left click to accelerate, or right click
-            to brake and reverse. Hold Shift while accelerating to boost. Adjust sensitivity in
-            Controls settings.
-          </p>
-        </div>
-        <div className="help-note">
-          <p>
-            Camera: drag the scenery to orbit in chase view or look around in bonnet, door and
-            cockpit views. The door view rides low on the kerb side of the car, like a camera
-            clamped to the door mirror. Scroll to zoom in chase view; double-click the scenery to
-            reset. With mouse driving enabled, use the middle mouse button to look around. Seated
-            views center again when released.
-          </p>
-        </div>
+        <p>Mouse driving: move to steer, left button accelerates, right button brakes.</p>
+        <p>Camera: drag to look around, scroll to zoom, double-click to reset.</p>
       </section>
     </Modal>
   )

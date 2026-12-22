@@ -392,16 +392,6 @@ export class Minimap {
     context.strokeStyle = mapInk.rim
     context.lineWidth = 1.2
     context.stroke()
-    const north = { x: -Math.sin(pose.yaw), y: -Math.cos(pose.yaw) }
-    context.font = '600 9px Manrope, sans-serif'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.fillStyle = '#121614e6'
-    context.beginPath()
-    context.arc(center + north.x * radius, center + north.y * radius, 7.5, 0, Math.PI * 2)
-    context.fill()
-    context.fillStyle = '#ffffff'
-    context.fillText('N', center + north.x * radius, center + north.y * radius + 0.5)
 
     if (guide.distance > guideDistance) {
       context.save()

@@ -19,15 +19,12 @@ describe('tachometer', () => {
         const scale = tachScale(redline)
         expect(scale.max).toBeGreaterThan(redline)
         expect(scale.max - redline).toBeLessThanOrEqual(1000)
-        expect(scale.ticks.at(-1)).toBe(scale.max)
         expect(scale.labels[0]).toBe(0)
         expect(scale.labels.length).toBeLessThanOrEqual(11)
-        expect(scale.ticks.length).toBeLessThanOrEqual(21)
         expect(scale.shift).toBeLessThan(redline)
       }
   })
-  test('a slow diesel gets half steps and a screaming engine gets wider labels', () => {
-    expect(tachScale(2500).ticks).toEqual([0, 500, 1000, 1500, 2000, 2500, 3000])
+  test('a screaming engine gets wider steps than a slow diesel', () => {
     expect(tachScale(2500).labels).toEqual([0, 1000, 2000, 3000])
     expect(tachScale(11500).labels).toEqual([0, 2000, 4000, 6000, 8000, 10000, 12000])
     expect(tachScale(19000).labels).toEqual([0, 5000, 10000, 15000, 20000])

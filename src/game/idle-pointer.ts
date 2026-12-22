@@ -17,6 +17,9 @@ export const drivingKeys: ReadonlySet<string> = new Set([
 export const interactiveControls =
   'a, button, input, select, textarea, label, summary, [role="button"], [role="slider"]'
 
+export const restsOver = (pointer: string, target: Pick<Element, 'closest'> | null) =>
+  pointer === 'mouse' && Boolean(target?.closest(interactiveControls))
+
 export type IdleClock = {
   set: (run: () => void, ms: number) => unknown
   clear: (handle: unknown) => void

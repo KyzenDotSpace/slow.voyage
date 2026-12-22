@@ -9,13 +9,13 @@ const rules = [...stylesheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector
 test('tabular figures survive minification because no rule also sets the font shorthand', () => {
   const tabular = rules.filter((rule) => /font-variant-numeric\s*:\s*tabular-nums/.test(rule.body))
   expect(tabular.map((rule) => rule.selector)).toEqual(
-    expect.arrayContaining(['.gauge-speed', '.odometer']),
+    expect.arrayContaining(['.gauge-speed', '.trip']),
   )
   const mixed = tabular.filter((rule) => /(^|[;\s])font\s*:/.test(rule.body))
   expect(mixed.map((rule) => rule.selector)).toEqual([])
 })
 
-test('on touch screens held upright the callout sits below the top-left minimap and its odometer', () => {
+test('on touch screens held upright the callout sits below the top-left minimap', () => {
   const css = stylesheet
   const map =
     /\.minimap\s*\{\s*--map:\s*(\d+)px;\s*top:\s*calc\(max\(24px, env\(safe-area-inset-top\)\) \+ (\d+)px\)/.exec(
@@ -27,19 +27,17 @@ test('on touch screens held upright the callout sits below the top-left minimap 
     )
   expect(map).not.toBeNull()
   expect(callout).not.toBeNull()
-  const odometer = 24
-  expect(Number(callout?.[1])).toBeGreaterThanOrEqual(
-    Number(map?.[2]) + Number(map?.[1]) + odometer,
-  )
+  const gap = 24
+  expect(Number(callout?.[1])).toBeGreaterThanOrEqual(Number(map?.[2]) + Number(map?.[1]) + gap)
 })
 
-test('the place name hides on the same rule and at the same pace as the drive buttons', () => {
+test('the place name rests on the same rule and at the same pace as the drive buttons, and pause stays', () => {
   const hiding = rules.filter(
     (rule) =>
       rule.selector.startsWith('.drive[data-idle="true"]') && /opacity:\s*0/.test(rule.body),
   )
   expect(hiding.map((rule) => rule.selector.replace(/\s+/g, ' '))).toEqual([
-    '.drive[data-idle="true"]:not(.panel-open, :has(.hud-actions:focus-within)) :is(.hud-actions, .place)',
+    '.drive[data-idle="true"]:not(.panel-open, :has(.hud-actions:focus-within)) :is(.hud-rest, .place)',
   ])
   const pace = (selector: string) =>
     rules
@@ -47,7 +45,7 @@ test('the place name hides on the same rule and at the same pace as the drive bu
       .map((rule) => /transition:\s*(opacity [^;]+);/.exec(rule.body)?.[1])
       .find(Boolean)
   expect(pace('.place')).toBe('opacity 0.6s ease')
-  expect(pace('.place')).toBe(pace('.hud-actions'))
+  expect(pace('.place')).toBe(pace('.hud-rest'))
 })
 
 test('no screen announces its own features or makes small talk', async () => {
@@ -65,4 +63,18 @@ test('no screen announces its own features or makes small talk', async () => {
   }
   expect(screens.length).toBeGreaterThan(5)
   expect(talking).toEqual([])
+})
+
+test('no dead or half hidden buttons stay behind pause, settings or the garage', () => {
+  const hidden = rules
+    .filter((rule) => /opacity:\s*0;\s*pointer-events:\s*none/.test(rule.body))
+    .map((rule) => rule.selector.replace(/\s+/g, ' '))
+    .join(' ')
+  for (const state of ['.is-paused', '.panel-open', '.is-garage'])
+    expect(hidden).toMatch(new RegExp(`\\${state} :is\\([^)]*\\.hud-actions`))
+})
+
+test('the tool column belongs to phones held upright only', () => {
+  const before = stylesheet.slice(0, stylesheet.indexOf('top: calc(100% + 4px)'))
+  expect(before.slice(before.lastIndexOf('@media')).split('{')[0]).toContain('portrait')
 })

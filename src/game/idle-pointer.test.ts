@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { calmDrive, type DriveView, type IdleClock, IdlePointer, idleRest } from './idle-pointer'
+import {
+  calmDrive,
+  type DriveView,
+  type IdleClock,
+  IdlePointer,
+  idleRest,
+  restsOver,
+} from './idle-pointer'
 
 function fakeClock() {
   let now = 0
@@ -132,6 +139,16 @@ describe('idle pointer', () => {
     pointer.move(false)
     advance(idleRest)
     expect(pointer.idle).toBe(true)
+  })
+
+  test('a tap on a control does not keep it awake, a resting mouse does', () => {
+    const control = { closest: () => ({}) as Element }
+    const scenery = { closest: () => null }
+    expect(restsOver('mouse', control)).toBe(true)
+    expect(restsOver('touch', control)).toBe(false)
+    expect(restsOver('pen', control)).toBe(false)
+    expect(restsOver('mouse', scenery)).toBe(false)
+    expect(restsOver('mouse', null)).toBe(false)
   })
 
   test('dispose cancels a pending rest', () => {

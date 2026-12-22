@@ -32,15 +32,7 @@ export function contourRing(index: number) {
 
 const rings = Array.from({ length: coverLayout.rings }, (_, index) => contourRing(index))
 
-export function LoadingCover({
-  fraction,
-  ready,
-  stage,
-}: {
-  fraction: number
-  ready: boolean
-  stage: string
-}) {
+export function LoadingCover({ fraction, ready }: { fraction: number; ready: boolean }) {
   const shown = ready ? 1 : Math.max(0, Math.min(1, fraction))
   return (
     <div
@@ -61,8 +53,6 @@ export function LoadingCover({
         <path className="loading-trace" d={road} pathLength={1} />
       </svg>
       <div className="loading-meter">
-        <span>{stage}</span>
-        <b />
         <i>
           <span />
         </i>
