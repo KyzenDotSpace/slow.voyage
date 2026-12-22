@@ -30,6 +30,6 @@ export const initial: DriveState = {
   roadBearing: 0,
   photo: false,
   garageNear: false,
-  garage: { phase: 'idle', job: null, progress: 0, step: '', settling: false },
+  garage: { phase: 'idle', job: null, progress: 0, step: '', done: '', settling: false },
   grime: 0,
 }

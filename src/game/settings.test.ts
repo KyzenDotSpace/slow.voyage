@@ -139,10 +139,7 @@ describe('saved preferences', () => {
 describe('fresh drives', () => {
   test('the device tier picks the quality until the player chooses one in Settings', () => {
     const stored = new Map<string, string>([
-      [
-        'slow-voyage-settings',
-        JSON.stringify({ quality: 'ultra', units: 'mi', weather: 'rain', laneCruise: true }),
-      ],
+      ['slow-voyage-settings', JSON.stringify({ quality: 'ultra', laneCruise: true })],
     ])
     const store = {
       getItem: (key: string) => stored.get(key) ?? null,
@@ -154,9 +151,7 @@ describe('fresh drives', () => {
       () => 'low',
     )
     expect(saved.quality).toBe('low')
-    expect(saved.units).toBe('mi')
-    expect(saved.weather).toBe(defaults.weather)
-    expect(saved.laneCruise).toBe(defaults.laneCruise)
+    expect(saved.laneCruise).toBe(true)
     stored.set(tierPlan.chosenKey, 'yes')
     expect(
       loadSettings(

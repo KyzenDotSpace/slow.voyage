@@ -21,30 +21,38 @@ export interface BikeVoice {
 
 export const defaultBikeExhaust: BikeExhaust = 'stock'
 
-export const bikeExhaustCatalog: Record<BikeExhaust, { name: string }> = {
+export const bikeExhaustCatalog: Record<BikeExhaust, { name: string; description: string }> = {
   stock: {
     name: 'Stock',
+    description: 'The factory silencer, as the bike left the showroom.',
   },
   indori: {
     name: 'Indori',
+    description: 'The classic Bullet bottle with a few baffles. Crisper, louder and ringing.',
   },
   punjab: {
     name: 'Punjab dholki',
+    description: 'A long, fat dholki bottle. Its big chamber booms with a deep, heavy thump.',
   },
   'short-punjab': {
     name: 'Short Punjab',
+    description: 'The dholki cut short. Loud, sharp and barky on every beat.',
   },
   'red-rooster': {
     name: 'Red Rooster',
+    description: 'A glasswool performance silencer. Punchy bass, smooth top and more crackle.',
   },
   'free-flow': {
     name: 'Free flow',
+    description: 'Baffle and dB killer pulled out. Raw, loud and popping on every lift.',
   },
   'slip-on': {
     name: 'Slip-on',
+    description: 'A performance can on the stock headers. More voice and a sharper edge.',
   },
   'full-system': {
     name: 'Full system',
+    description: 'Race headers to tip. Tuned pipes, an open can and a bark like a race bike.',
   },
 }
 

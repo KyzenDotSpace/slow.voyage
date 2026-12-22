@@ -46,11 +46,6 @@ export const cameraSlope = { road: 0.1 }
 export const cockpitWidening = 0.35
 export const hoodView = { fov: 56 }
 export const doorView = { fov: 92 }
-export const startFraming = {
-  wide: { behind: 12, beside: 8, ahead: 15 },
-  upright: { behind: 13, beside: 4.5, ahead: 4 },
-  bus: 1.6,
-}
 export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
 export const cameraSwing = { share: 0.6, most: 0.8, slowest: 3 }
 export const impactShake = { pitch: 0.025, roll: 0.035 }
@@ -335,12 +330,9 @@ export class DrivingCamera {
       camera.rotation.set(pitch, yaw, roll, 'YXZ')
       this.anchor.set(subject.x, subject.y, -subject.s)
     } else if (mode === 'cinematic') {
-      const upright = camera.aspect < 1
-      const { behind, beside, ahead } = upright ? startFraming.upright : startFraming.wide
-      const back = upright && bus ? startFraming.bus : 1
-      position.addScaledVector(forward, -behind * back).addScaledVector(side, -beside * back)
+      position.addScaledVector(forward, -12).addScaledVector(side, -8)
       position.y += 5.5
-      target.addScaledVector(forward, ahead)
+      target.addScaledVector(forward, 15)
       target.y += 1
     } else {
       const baseDistance = bus
