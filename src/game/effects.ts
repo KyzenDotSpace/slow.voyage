@@ -56,9 +56,9 @@ export const effectsLayout = {
   dropStart: 10,
   dropFull: 22,
   frontSpray: 0.4,
-  wakeLife: 0.35,
+  wakeLife: 0.18,
   wakeSize: 0.07,
-  wakeOpacity: 0.14,
+  wakeOpacity: 0.1,
   sparkScrape: 2,
   sparkHold: 0.35,
   sparkLife: [0.12, 0.3],
@@ -219,7 +219,7 @@ export class RoadEffects {
   private smoke = new THREE.Color('#d7dbdd')
   private sunlit = new THREE.Color('#fff4e2')
   private wispTone = new THREE.Color()
-  private mist = new THREE.Color('#dfe7ec')
+  private mist = new THREE.Color('#c2ccd2')
   private mire = new THREE.Color()
   private drop = new THREE.Color('#c4d0d8')
   private spark = new THREE.Color()
@@ -442,7 +442,7 @@ export class RoadEffects {
       const r2 = Math.random() - 0.5
       const r3 = Math.random()
       const keep = 0.3 + Math.random() * 0.3
-      const fan = (outward || Math.sign(r1)) * (0.15 + r3 * (0.9 + water * 1.2))
+      const fan = (outward || Math.sign(r1)) * (0.1 + r3 * (0.4 + water * 0.7))
       const lift = 0.05 + r3 * r3 * 0.3
       particles.emit(
         particleKind.mist,
@@ -450,16 +450,16 @@ export class RoadEffects {
         y + lift,
         z - moveZ * lag + r2 * 0.14,
         moveX * keep + rightX * fan + r1 * 1.6,
-        (1.2 + Math.random() * 4.2) * throwing * (1 + water * 0.3),
+        (0.8 + Math.random() * 2.2) * throwing * (1 + water * 0.3),
         moveZ * keep + rightZ * fan + r2 * 1.6,
-        0.34 + pace * effectsLayout.wakeLife + Math.random() * (0.46 + water * 0.42),
+        0.22 + pace * effectsLayout.wakeLife + Math.random() * (0.26 + water * 0.32),
         (0.115 + pace * effectsLayout.wakeSize + water * 0.075) * Math.sqrt(fill),
         2.4 + water,
         lift,
         tone,
         Math.min(
           1,
-          (0.28 + strength * 0.25 + pace * effectsLayout.wakeOpacity + water * 0.12) * fill,
+          (0.14 + strength * 0.16 + pace * effectsLayout.wakeOpacity + water * 0.1) * fill,
         ),
         seconds - lag,
       )

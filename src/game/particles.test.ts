@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { Particles, particleBudget, particleKind } from './particles'
+import { Particles, particleBudget, particleKind, sprayNear } from './particles'
 
 test('particles reuse their slots once the pool for the quality level is full', () => {
   const particles = new Particles({ value: null })
@@ -21,4 +21,13 @@ test('particles reuse their slots once the pool for the quality level is full', 
   expect(particles.mesh.visible).toBe(false)
   expect(emit()).toBe(-1)
   particles.dispose()
+})
+
+test('spray fades out close to the lens so a low camera never sits inside a white sheet', () => {
+  const particles = new Particles({ value: null })
+  expect(sprayNear[0]).toBeGreaterThan(0)
+  expect(sprayNear[1]).toBeGreaterThan(sprayNear[0])
+  expect(particles.mesh.material.fragmentShader).toContain(
+    `smoothstep(${sprayNear[0].toFixed(1)}, ${sprayNear[1].toFixed(1)}, length(puffWorld - cameraPosition))`,
+  )
 })

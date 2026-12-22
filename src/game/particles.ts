@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { pinToWorld } from './origin'
 
 export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4, vapour: 5 } as const
+
+export const sprayNear = [1.5, 4.5] as const
 export type ParticleKind = (typeof particleKind)[keyof typeof particleKind]
 export type EffectsLevel = 'ultra' | 'high' | 'off'
 
@@ -239,6 +241,7 @@ void main() {
       ? smoothstep(-0.1, 0.3, rest)
       : smoothstep(0.15 + 0.3 * fract(puffShape.w * 7.31), puffRest.y * (0.9 + 0.6 * fract(puffShape.w * 3.17)), rest);
     alpha = puffTone.a * dense * settled;
+    if (kind > 1.5 && !vapour) alpha *= smoothstep(${sprayNear[0].toFixed(1)}, ${sprayNear[1].toFixed(1)}, length(puffWorld - cameraPosition));
     if (kind < 1.5 && puffWorld.y - puffRest.x < 5.0) {
       vec3 fromCar = puffWorld - carOrigin;
       float beside = length(fromCar - carAxis * clamp(dot(fromCar, carAxis), -carSize.x, carSize.x));
