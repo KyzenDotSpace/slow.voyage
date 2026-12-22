@@ -201,14 +201,22 @@ export function beamGloom(sunlight: number, ambient: number, night: boolean) {
 
 export const insideBeams: readonly CameraMode[] = ['cockpit', 'bonnet']
 
-export const beamAir = { clear: 0.025, clearDay: 0.01, thick: 0.85, wet: 0.18 } as const
+export const beamAir = {
+  clear: 0.025,
+  clearDay: 0.01,
+  thick: 0.85,
+  wet: 0.18,
+  bank: 0.9,
+  most: 1.8,
+} as const
 
-export function beamHaze(fog: number, wet: boolean, night: boolean) {
+export function beamHaze(fog: number, wet: boolean, night: boolean, shroud = 0) {
   const thick = Math.min(1, Math.max(0, (fog - 0.0012) / 0.0068))
-  return Math.min(
+  const plain = Math.min(
     1,
     (night ? beamAir.clear : beamAir.clearDay) + thick * beamAir.thick + (wet ? beamAir.wet : 0),
   )
+  return Math.min(beamAir.most, plain + shroud * beamAir.bank)
 }
 
 function coneGeometry(spots: Spot[]) {

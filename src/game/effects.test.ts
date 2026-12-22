@@ -9,7 +9,7 @@ import {
   stillPlume,
   wheelPlume,
 } from './effects'
-import { beamHaze } from './lamps'
+import { beamAir, beamHaze } from './lamps'
 import { particleKind } from './particles'
 import type { CarPhysics } from './physics'
 import { roadways } from './road'
@@ -292,6 +292,9 @@ test('beams thicken in fog and rain', () => {
   expect(beamHaze(0.008, false, true)).toBeGreaterThan(clear)
   expect(beamHaze(0.0032, true, true)).toBeGreaterThan(clear)
   expect(beamHaze(0.008, true, true)).toBeLessThanOrEqual(1)
+  expect(beamHaze(0.009, false, true, 1)).toBeGreaterThan(beamHaze(0.009, false, true) + 0.5)
+  expect(beamHaze(0.004, true, true, 0)).toBeLessThanOrEqual(1)
+  expect(beamHaze(0.009, true, true, 1)).toBeLessThanOrEqual(beamAir.most)
 })
 
 test('a rail strike throws short lived white hot sparks', () => {

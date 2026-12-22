@@ -83,6 +83,17 @@ test('fog weather stays a fog bank even in landscapes with crystal clear air', (
     }
 })
 
+test('fog cuts sight to a couple of hundred metres but leaves the near road readable', () => {
+  const left = (density: number, metres: number) => Math.exp(-((density * metres) ** 2))
+  expect(left(fogBank, 40)).toBeGreaterThan(0.85)
+  expect(left(fogBank, 100)).toBeGreaterThan(0.3)
+  expect(left(fogBank, 100)).toBeLessThan(0.7)
+  for (const landscape of landscapeIds)
+    expect(left(profile({ landscape, daylight: 'day', weather: 'fog' }).fog, 250)).toBeLessThan(
+      0.05,
+    )
+})
+
 test('rain and snow catch the headlamps where they cross the beam', () => {
   const scene = new THREE.Scene()
   const weather = new Precipitation(scene, true)
