@@ -11,6 +11,9 @@ export const shutterLook = {
   bodyLongest: 0.08,
   nearer: 0.8,
   slack: 0.5,
+  beside: 2,
+  ground: 0.11,
+  margin: { side: 0.35, end: 0.42 },
 } as const
 
 export function shutterTaps(pixels: number) {
@@ -48,7 +51,8 @@ export class Shutter {
     this.centre.z += offset
     this.body.compose(this.centre, car.quaternion, this.size)
     this.subject.copy(this.body).invert()
-    this.bounds.set(width + 0.1, height, Math.max(front, rear) + 0.1)
+    const { side, end } = shutterLook.margin
+    this.bounds.set(width + side, height, Math.max(front, rear) + end)
     this.spin.setScalar(0)
     for (const [index, wheel] of suspension.wheels.entries()) {
       const r = suspension.dimensions(wheel.front)?.radius ?? suspension.metrics.wheelRadius
@@ -88,7 +92,8 @@ uniform vec4 spin;
 uniform vec3 subjectBounds;`
 
 export function expose(texture: string, uv: string, depth: string) {
-  const { spacing, fewest, most, bodyTaps, bodyReach, bodyLongest, nearer, slack } = shutterLook
+  const { spacing, fewest, most, bodyTaps, bodyReach, bodyLongest, nearer, slack, beside, ground } =
+    shutterLook
   const depthAt = (spot: string) =>
     texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
   return `
@@ -99,7 +104,7 @@ export function expose(texture: string, uv: string, depth: string) {
     vec4 last = previousClip * point;
     vec3 beyond = abs(local) - subjectBounds;
     float outside = smoothstep(-0.12,0.08,max(max(beyond.x,beyond.y),beyond.z));
-    float pavement = 1.0 - smoothstep(0.018,0.11,local.y);
+    float pavement = 1.0 - smoothstep(0.018,${ground.toFixed(2)},local.y);
     float moving = max(pavement,outside);
     if (last.w > 0.0 && moving > 0.01) {
       vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
@@ -113,10 +118,16 @@ export function expose(texture: string, uv: string, depth: string) {
         float reach = -viewDepth(${depth}) * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
         vec3 gathered = vec3(0.0);
         float weight = 0.0;
+        bool beside = max(max(beyond.x,beyond.y),beyond.z) < ${beside.toFixed(1)};
+        float overhead = beside ? local.y + ${ground.toFixed(2)} : 1000.0;
+        vec4 rise = vec4(subjectFrame[0].y, subjectFrame[1].y, subjectFrame[2].y, subjectFrame[3].y) * unprojection;
+        vec4 away = vec4(unprojection[0].w, unprojection[1].w, unprojection[2].w, unprojection[3].w);
         for(int i=0;i<${most};i++) {
           if (i >= count) break;
           vec2 spot = ${uv}+stride*(float(i)+jitter-float(count)*0.5);
-          float keep = step(reach, -viewDepth(${depthAt('spot')}));
+          float spotDepth = ${depthAt('spot')};
+          vec4 seen = vec4(spot * 2.0 - 1.0, spotDepth * 2.0 - 1.0, 1.0);
+          float keep = step(reach, -viewDepth(spotDepth)) * step(dot(rise, seen) / dot(away, seen), overhead);
           gathered += texture2D(${texture},spot).rgb * keep;
           weight += keep;
         }

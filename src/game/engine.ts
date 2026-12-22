@@ -2886,9 +2886,9 @@ export class RoadEngine {
       pipeline.shutter.track(
         this.car.group,
         originAlong(),
-        footprint.halfWidth + 0.12,
-        footprint.front + 0.42,
-        footprint.rear + 0.42,
+        footprint.halfWidth,
+        footprint.front,
+        footprint.rear,
         this.settings.vehicle === 'bus' ? 3 : 2,
         this.physics.suspension,
       )
