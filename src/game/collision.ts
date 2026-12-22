@@ -408,7 +408,7 @@ export function boundaryObstacle(world: World, pose: Pose, footprint: Footprint)
   let deepest: Obstacle | null = null
   for (const point of outlineOf(footprint)) {
     const position = toWorld(pose, point.localX, point.localS)
-    const ground = world.surface(position.x, position.s)
+    const ground = world.surface(position.x, position.s, pose.y)
     if (ground.onRoad) continue
     if (
       bodyHeight(pose, point.localX, point.localS) - clearance.underbody >

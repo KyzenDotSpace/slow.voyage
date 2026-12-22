@@ -62,6 +62,7 @@ export function surveySurroundings(
   s: number,
   yaw: number,
   out: Surroundings,
+  rise = 0,
 ) {
   const { near, far, low, high, woods, shore, reach, fallsReach, open } = surveyLayout
   const settings = world.settings
@@ -91,8 +92,8 @@ export function surveySurroundings(
   )
   const across = roadCoordinates(world, x, s).distance
   const site = crossingAt(world, s, 0)
-  out.shelter = shelterAt(world, s, across)
-  out.rain = rainHeard(world, s, across)
+  out.shelter = shelterAt(world, s, across, rise)
+  out.rain = rainHeard(world, s, across, rise)
   out.bore = site?.kind === 'tunnel' ? crossingWall(world, site).offset : 0
   if (out.shelter > 0) {
     out.left = out.right = Math.max(out.left, out.right, out.shelter)

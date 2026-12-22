@@ -564,7 +564,14 @@ export class DriveAudio {
     this.surveyed += dt
     if (this.surveyed >= masterBus.survey) {
       this.surveyed = 0
-      surveySurroundings(car.world, car.x, car.s, car.yaw, this.around)
+      surveySurroundings(
+        car.world,
+        car.x,
+        car.s,
+        car.yaw,
+        this.around,
+        car.y - car.world.road(car.s).y,
+      )
       ambienceLevels(settings, clock, this.around, this.ambience)
       spaceMix(this.around, this.spaceLevels)
       for (const space of spaces) {

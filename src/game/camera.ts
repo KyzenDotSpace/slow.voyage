@@ -271,9 +271,13 @@ export class DrivingCamera {
     const heading = seated(mode) ? subject.yaw : this.heading
     const lookahead = seated(mode) ? 25 : 20
     const aheadS = subject.s + Math.cos(subject.yaw) * lookahead
-    const aheadSurface = world.surface(subject.x - Math.sin(subject.yaw) * lookahead, aheadS)
+    const aheadSurface = world.surface(
+      subject.x - Math.sin(subject.yaw) * lookahead,
+      aheadS,
+      subject.y,
+    )
     const ahead =
-      !aheadSurface.onRoad && world.surface(subject.x, subject.s).onRoad
+      !aheadSurface.onRoad && world.surface(subject.x, subject.s, subject.y).onRoad
         ? world.road(aheadS).y
         : aheadSurface.height
     const grade = clamp((ahead - subject.y) / lookahead, -0.7, 0.7)
@@ -376,15 +380,21 @@ export class DrivingCamera {
           const x = target.x + (camera.position.x - target.x) * t
           const z = target.z + (camera.position.z - target.z) * t
           const y = target.y + (camera.position.y - target.y) * t
-          lift = Math.max(lift, (world.surface(x, -z).height + 0.35 - y) / t)
+          lift = Math.max(lift, (world.surface(x, -z, subject.y).height + 0.35 - y) / t)
         }
         camera.position.y += lift
       } else
         camera.position.y = Math.max(
           camera.position.y,
-          world.surface(camera.position.x, -camera.position.z).height + 0.35,
+          world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
         )
-      const bore = insideBore(world, camera.position.x, camera.position.y, -camera.position.z)
+      const bore = insideBore(
+        world,
+        camera.position.x,
+        camera.position.y,
+        -camera.position.z,
+        subject,
+      )
       if (bore?.moved) camera.position.set(bore.x, bore.y, -bore.s)
       camera.lookAt(target)
     }
@@ -468,9 +478,15 @@ export class DrivingCamera {
     camera.position.copy(director.position)
     camera.position.y = Math.max(
       camera.position.y,
-      world.surface(camera.position.x, -camera.position.z).height + 0.35,
+      world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
     )
-    const bore = insideBore(world, camera.position.x, camera.position.y, -camera.position.z)
+    const bore = insideBore(
+      world,
+      camera.position.x,
+      camera.position.y,
+      -camera.position.z,
+      subject,
+    )
     if (bore?.moved) camera.position.set(bore.x, bore.y, -bore.s)
     camera.lookAt(director.target)
     if (this.motion && this.impact > 0.005) {
