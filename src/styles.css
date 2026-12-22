@@ -2021,9 +2021,11 @@ input[type="range"] {
   color: var(--soft);
 }
 .key-list kbd {
+  flex-shrink: 0;
   border-color: var(--line-strong);
   font-size: 12px;
   color: var(--control-text);
+  white-space: nowrap;
 }
 .help-note {
   display: flex;
