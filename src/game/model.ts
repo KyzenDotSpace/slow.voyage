@@ -2,6 +2,7 @@ import type * as THREE from 'three'
 import { BodyLean } from './body-lean'
 import { CarModel } from './car'
 import { bodyFor } from './car-bodies'
+import type { LampGlow } from './lamp-glows'
 import { LoftCarModel } from './loft-car'
 import { isLoftVehicle } from './loft-vehicles'
 import { MotorcycleModel } from './motorcycle'
@@ -16,6 +17,7 @@ export interface VehicleModel {
   body: THREE.MeshStandardMaterial
   headlightPositions: [number, number, number][]
   tailLightPositions?: [number, number, number][]
+  lampGlows?: LampGlow[]
   brakeGlow?: number
   lean?: BodyLean
   setExteriorVisible(visible: boolean): void

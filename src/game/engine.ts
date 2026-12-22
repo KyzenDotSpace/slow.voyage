@@ -1726,7 +1726,7 @@ export class RoadEngine {
     const tails =
       this.car.tailLightPositions ??
       heads.map(([x, y]) => [x * 0.92, y + 0.06, reach.rear - 0.06] as [number, number, number])
-    this.lamps.fit(heads, tails)
+    this.lamps.fit(heads, tails, this.car.lampGlows)
     for (const [index, light] of this.tailGlow.entries()) {
       const spot = tails[index] ?? tails[0]
       if (spot) light.position.set(spot[0], spot[1] - tailSpill.lower, spot[2] + tailSpill.back)

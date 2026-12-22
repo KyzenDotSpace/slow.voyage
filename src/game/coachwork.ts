@@ -10,6 +10,7 @@ import touringUrl from '../assets/models/cars/touring.glb?url'
 import { type BodyChoice, bodyFor, type CarBody } from './car-bodies'
 import { fitCar } from './engines'
 import { lampGlow, lampKind, rampLamp, tailGlow } from './lamp-glow'
+import { lampGlows } from './lamp-glows'
 import type { VehicleModel } from './model'
 import { MotorcycleModel } from './motorcycle'
 import { glassFace, reflectSkyline } from './skyline'
@@ -402,6 +403,7 @@ export function dressVehicle(
         model.headlightPositions = [-1, 1].map((side) => [side * 0.12, 0.38, reach])
       }
       if (tailSpots) model.tailLightPositions = tailSpots
+      model.lampGlows = lampGlows(shell, model.group)
       const drive = model.update.bind(model)
       const kind = lampKind(fitCar(settings).brakes)
       let brakeLevel = 0

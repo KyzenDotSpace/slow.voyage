@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { LampGlow } from './lamp-glows'
 import type { EffectsLevel } from './particles'
 import type { CameraMode, Weather } from './world'
 
@@ -331,6 +332,7 @@ void main() {
 const haloVertex = `
 attribute vec3 aim;
 attribute float lamp;
+attribute vec2 spread;
 uniform float headLevel;
 uniform float tailLevel;
 uniform float haloScale;
@@ -347,10 +349,11 @@ void main() {
   float level = blinker ? (position.x < 0.0 ? blinkers.x : blinkers.y) : (lamp < 0.5 ? headLevel : tailLevel) * health;
   float shown = level * smoothstep(blinker ? -0.45 : -0.05, 0.55, toward);
   haloColor = blinker ? vec3(1.0, 0.42, 0.03) * shown * 3.2 : lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * ${haloLook.glow.toFixed(2)} : vec3(1.0, 0.06, 0.02) * shown * 3.0;
-  vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
+  haloColor *= spread.y;
+  vec4 mvPosition = viewMatrix * vec4(world + facing * (spread.x < 1.0 ? 0.03 : 0.12), 1.0);
   gl_Position = projectionMatrix * mvPosition;
   float size = blinker ? 0.4 : lamp < 0.5 ? ${haloLook.size.toFixed(2)} : 0.33 + tailLevel * 0.22;
-  gl_PointSize = shown > 0.002 ? haloScale * size * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z) : 0.0;
+  gl_PointSize = shown > 0.002 ? haloScale * size * spread.x * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z) : 0.0;
 }`
 
 const haloFragment = `
@@ -382,6 +385,18 @@ function blinkers(spots: Spot[]): Spot[] {
     if (outer) outboard.push([outer[0] + side * 0.08, outer[1], outer[2]])
   }
   return outboard
+}
+
+export function roundGlows(heads: Spot[], tails: Spot[]): LampGlow[] {
+  return [heads, tails, blinkers(heads), blinkers(tails)].flatMap((spots, lamp) =>
+    spots.map((at) => ({
+      at,
+      aim: [0, 0, lamp % 2 ? 1 : -1] as Spot,
+      lamp,
+      size: 1,
+      strength: 1,
+    })),
+  )
 }
 
 export class Lamps {
@@ -419,21 +434,23 @@ export class Lamps {
     this.group.add(this.halos)
   }
 
-  fit(heads: Spot[], tails: Spot[]) {
+  fit(heads: Spot[], tails: Spot[], glows: LampGlow[] = roundGlows(heads, tails)) {
     this.heads = heads
     const position: number[] = []
     const aim: number[] = []
     const lamp: number[] = []
-    for (const [kind, spots] of [heads, tails, blinkers(heads), blinkers(tails)].entries())
-      for (const spot of spots) {
-        position.push(...spot)
-        aim.push(0, 0, kind % 2 ? 1 : -1)
-        lamp.push(kind)
-      }
+    const spread: number[] = []
+    for (const glow of glows) {
+      position.push(...glow.at)
+      aim.push(...glow.aim)
+      lamp.push(glow.lamp)
+      spread.push(glow.size, glow.strength)
+    }
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
     geometry.setAttribute('aim', new THREE.Float32BufferAttribute(aim, 3))
     geometry.setAttribute('lamp', new THREE.Float32BufferAttribute(lamp, 1))
+    geometry.setAttribute('spread', new THREE.Float32BufferAttribute(spread, 2))
     this.halos.geometry.dispose()
     this.halos.geometry = geometry
     this.rebuildBeams()
