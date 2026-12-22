@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import {
+  farRelief,
   GroundWriter,
   groundBreakup,
   MeadowMaterial,
@@ -325,4 +326,25 @@ test('summer ground just below the snow line stays snow free while winter and hi
   const winterCover = 0.66
   expect(summerDusting).toBeLessThan((snowHold.from + snowHold.to) / 2)
   expect(winterCover).toBeGreaterThanOrEqual(snowHold.to)
+})
+
+test('far rock faces blend their two face projections and fade the relief bump before it turns to speckle', () => {
+  Reflect.set(globalThis, 'document', {
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+  })
+  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  const source = shader.fragmentShader
+  expect(source).not.toContain('bool farSide')
+  expect(source).toContain('float farSideShare = smoothstep(')
+  expect(source).toContain('vec2 farSlope = vec2(dFdx(farHeight), dFdy(farHeight));')
+  expect(source).not.toContain('if (farFace > 0.0 && fieldFarBump > 0.5)')
+  expect(farRelief.blend).toBeGreaterThan(0)
+  expect(farRelief.bumpFade[0]).toBeGreaterThanOrEqual(farRelief.to)
+  expect(farRelief.bumpFade[1]).toBeGreaterThan(farRelief.bumpFade[0])
 })

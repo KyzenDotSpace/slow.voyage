@@ -384,6 +384,8 @@ export const farRelief = {
   snowRise: 25,
   snowSpread: 45,
   couloir: 0.85,
+  bumpFade: [900, 1600],
+  blend: 0.2,
 } as const
 export const farRange = {
   from: 450,
@@ -938,12 +940,20 @@ float farRidge = 0.5;
 #ifndef FIELD_PLAIN
 farFace = smoothstep(${farRelief.from.toFixed(1)}, ${farRelief.to.toFixed(1)}, fieldReach) * smoothstep(${farRelief.steep[0].toFixed(2)}, ${farRelief.steep[1].toFixed(2)}, fieldSlope);
 if (farFace > 0.0) {
-  bool farSide = abs(fieldNormal.x) > abs(fieldNormal.z);
-  vec2 farFacing = vec2(farSide ? fieldPosition.y : fieldPosition.x, fieldHeight * ${farRelief.stretch.toFixed(2)});
-  vec2 farRate = vec2(farSide ? 1.0 : 0.0, 0.0);
-  float farBroad = fieldVariationAt(farFacing * ${farRelief.wide.toFixed(2)} + vec2(7.3, 19.1), farRate * ${farRelief.wide.toFixed(2)});
+  float farSideShare = smoothstep(-${farRelief.blend.toFixed(2)}, ${farRelief.blend.toFixed(2)}, abs(fieldNormal.x) - abs(fieldNormal.z));
+  vec2 farFront = vec2(fieldPosition.x, fieldHeight * ${farRelief.stretch.toFixed(2)});
+  vec2 farFlank = vec2(fieldPosition.y, fieldHeight * ${farRelief.stretch.toFixed(2)});
+  const vec2 farFrontRate = vec2(0.0);
+  const vec2 farFlankRate = vec2(1.0, 0.0);
+  float farBroad = mix(
+    fieldVariationAt(farFront * ${farRelief.wide.toFixed(2)} + vec2(7.3, 19.1), farFrontRate),
+    fieldVariationAt(farFlank * ${farRelief.wide.toFixed(2)} + vec2(7.3, 19.1), farFlankRate * ${farRelief.wide.toFixed(2)}),
+    farSideShare);
   vec2 farBend = vec2((farBroad - 0.5) * ${farRelief.bend.toFixed(1)}, fieldHeight * ${(farRelief.ledge - farRelief.stretch).toFixed(2)});
-  float farFine = fieldVariationAt((farFacing + farBend) * ${farRelief.narrow.toFixed(2)} + vec2(31.7, 5.9), farRate * ${farRelief.narrow.toFixed(2)});
+  float farFine = mix(
+    fieldVariationAt((farFront + farBend) * ${farRelief.narrow.toFixed(2)} + vec2(31.7, 5.9), farFrontRate),
+    fieldVariationAt((farFlank + farBend) * ${farRelief.narrow.toFixed(2)} + vec2(31.7, 5.9), farFlankRate * ${farRelief.narrow.toFixed(2)}),
+    farSideShare);
   farRidge = smoothstep(0.34, 0.66, farBroad * 0.6 + farFine * 0.4);
   float farGully = 1.0 - smoothstep(0.25, 0.6, farRidge);
   diffuseColor.rgb *= mix(1.0, (1.0 - farGully * ${farRelief.shade.toFixed(2)}) * (1.0 + smoothstep(0.6, 0.9, farRidge) * ${farRelief.lift.toFixed(2)}), farFace);
@@ -1032,8 +1042,9 @@ if (sandRelief > 0.0) {
   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
   normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(sandHeight), dFdy(sandHeight)), faceDirection);
 }
-float farHeight = farRidge * ${farRelief.depth.toFixed(1)} * farFace;
-if (farFace > 0.0 && fieldFarBump > 0.5) normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(farHeight), dFdy(farHeight)), faceDirection);
+float farHeight = farRidge * ${farRelief.depth.toFixed(1)} * farFace * (1.0 - smoothstep(${farRelief.bumpFade[0].toFixed(1)}, ${farRelief.bumpFade[1].toFixed(1)}, length(vViewPosition)));
+vec2 farSlope = vec2(dFdx(farHeight), dFdy(farHeight));
+if (fieldFarBump > 0.5) normal = perturbNormalArb(-vViewPosition, normal, farSlope, faceDirection);
 #endif
 #ifdef USE_NORMALMAP_TANGENTSPACE
 if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
