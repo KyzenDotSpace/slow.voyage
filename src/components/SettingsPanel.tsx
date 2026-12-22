@@ -9,7 +9,6 @@ import {
   Motorbike,
   RotateCcw,
   Search,
-  ShieldCheck,
   X,
 } from 'lucide-react'
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
@@ -71,7 +70,6 @@ interface Props {
   apply: (changes: Partial<Settings>) => void
   tab: SettingsTab
   setTab: (tab: Props['tab']) => void
-  offline: boolean
   controller: ControllerStatus
   onClose: () => void
   onNewJourney: () => void
@@ -84,7 +82,6 @@ export function SettingsPanel({
   apply,
   tab,
   setTab,
-  offline,
   controller,
   onClose,
   onNewJourney,
@@ -386,7 +383,6 @@ export function SettingsPanel({
                 value={settings.grip}
                 onChange={(e) => update('grip', Number(e.target.value))}
               />
-              <p>Less grip, a little more adventure.</p>
             </section>
           </>
         )}
@@ -793,14 +789,6 @@ export function SettingsPanel({
             </section>
           </>
         )}
-      </div>
-      <div className="panel-footnote">
-        <ShieldCheck size={15} />
-        <span>
-          {offline
-            ? 'Your road is saved for offline adventures.'
-            : 'No accounts. No finish lines. Just drive.'}
-        </span>
       </div>
     </aside>
   )

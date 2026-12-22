@@ -71,6 +71,21 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
     await start(page)
     await page.keyboard.down('ArrowUp')
     await until(page, 'voyage.physics.speed > 5', 20000)
+    const corners = (value: string) =>
+      page.waitForFunction(
+        (opacity) =>
+          ['.place', '.hud-actions'].every((name) => {
+            const node = document.querySelector(name)
+            return node && getComputedStyle(node).opacity === opacity
+          }),
+        value,
+        { timeout: 10000 },
+      )
+    await corners('0')
+    await page.mouse.move(640, 300)
+    await page.mouse.move(660, 320)
+    await corners('1')
+    await corners('0')
     await page.keyboard.up('ArrowUp')
     await page.keyboard.press('f')
     await until(page, "voyage.assistance === 'full'")

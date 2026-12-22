@@ -1,4 +1,4 @@
-import { ShieldCheck, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { IconButton } from './IconButton'
 import { Modal } from './Modal'
 export function Help({ onClose }: { onClose: () => void }) {
@@ -81,13 +81,6 @@ export function Help({ onClose }: { onClose: () => void }) {
             clamped to the door mirror. Scroll to zoom in chase view; double-click the scenery to
             reset. With mouse driving enabled, use the middle mouse button to look around. Seated
             views center again when released.
-          </p>
-        </div>
-        <div className="help-note">
-          <ShieldCheck size={19} />
-          <p>
-            Once you see “Offline ready”, this entire world works without the internet. Your
-            preferences stay on this device.
           </p>
         </div>
       </section>
