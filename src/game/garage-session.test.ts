@@ -361,7 +361,7 @@ describe('garage session', () => {
           expect(took.time).toBeGreaterThan(6)
           expect(took.time).toBeLessThan(longest[job.kind])
           expect(took.swept).toBeLessThan(2.2)
-          expect(session.status().done.length).toBeGreaterThan(4)
+          expect(session.status().phase).toBe('ready')
           expect(log).toContain(outcome[job.kind])
           expect(state.off).toBeLessThan(0.05)
           for (const count of busy) expect(count / 30).toBeGreaterThan(took.time * 0.3)

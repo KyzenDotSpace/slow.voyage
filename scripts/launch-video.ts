@@ -272,8 +272,8 @@ const shots: Shot[] = [
     ui: true,
     seconds: 9.5,
     actions: [
-      { at: 0.3, click: 'button[aria-label="Open settings"]' },
-      { at: 1, click: '[role="tab"]:has-text("vehicle")' },
+      { at: 0.3, click: '.pause-button' },
+      { at: 1, click: '.fork [aria-label="Garage"]' },
       { at: 1.9, click: '.engine-pickers .engine-dropdown:first-child .engine-current' },
       { at: 3, click: '.engine-search input' },
       { at: 3.2, type: 'lambo' },

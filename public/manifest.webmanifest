@@ -1,7 +1,7 @@
 {
   "name": "slow.voyage",
   "short_name": "slow.voyage",
-  "description": "An endless scenic driving game with seven landscapes, seven vehicles and offline play.",
+  "description": "Drive an endless road through seven landscapes.",
   "id": "/",
   "start_url": "/",
   "display": "fullscreen",

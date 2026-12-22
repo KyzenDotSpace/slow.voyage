@@ -1,4 +1,4 @@
-import { Check, Droplets, FastForward, LogOut, PaintBucket, Wind, Wrench } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { GarageJob, GarageStatus } from '../game/garage-session'
 import {
@@ -26,12 +26,11 @@ interface Props {
   onSkip: () => void
 }
 
-export function grimeLabel(level: number) {
-  if (level < 0.06) return 'Showroom clean'
-  if (level < 0.25) return 'A little dusty'
-  if (level < 0.5) return 'Road grime'
-  if (level < 0.75) return 'Properly dirty'
-  return 'Caked in mud'
+const working: Record<GarageJob['kind'], string> = {
+  wash: 'Washing',
+  paint: 'Painting',
+  wheels: 'Fitting wheels',
+  exhaust: 'Fitting exhaust',
 }
 
 const spokeCounts: Record<Exclude<WheelStyle, 'factory'>, number> = {
@@ -94,30 +93,17 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
     if (!compact && content.current) content.current.scrollTop = 0
   }, [compact])
   const wheelsAllowed = restyles(settings.vehicle)
-  const heading =
-    status.phase === 'entering'
-      ? 'Pulling into the bay'
-      : status.phase === 'leaving'
-        ? 'Back to the road'
-        : status.phase === 'working'
-          ? `${status.step}...`
-          : status.done || 'What can we do for you?'
+  const heading = status.phase === 'working' && status.job ? working[status.job] : 'Garage'
   return (
     <aside
-      className={`settings-panel garage-panel ${compact ? 'is-busy' : 'is-open'} ${status.done ? 'is-done' : ''}`}
-      aria-label="Roadside garage"
+      className={`settings-panel garage-panel ${compact ? 'is-busy' : 'is-open'}`}
+      aria-label="Garage"
     >
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">ROADSIDE GARAGE</span>
-          <h2 aria-live="polite">
-            {status.done && !busy && <Check size={18} className="garage-done" />}
-            {heading}
-          </h2>
-        </div>
+        <h2 aria-live="polite">{heading}</h2>
         {busy && (
           <button type="button" className="garage-skip" onClick={onSkip}>
-            <FastForward size={14} /> Skip
+            Skip
           </button>
         )}
       </div>
@@ -128,36 +114,23 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
           }}
         />
       </div>
-      {busy && (
-        <p className="garage-hint">
-          <kbd>Space</kbd> or <kbd>Enter</kbd> skips ahead
-        </p>
-      )}
       <div className="panel-content" hidden={compact} ref={content}>
         <section className="setting-section">
-          <h3>
-            <Droplets size={13} /> Wash and rinse
-          </h3>
+          <h3>Dirt</h3>
           <div className="grime-meter" aria-hidden="true">
             <span style={{ width: `${Math.round(grime * 100)}%` }} />
           </div>
-          <p>
-            {grimeLabel(grime)}. Dust gathers off the tarmac, turns to mud on a wet car, and rain
-            only rinses the loose part away.
-          </p>
           <button
             type="button"
             className="garage-action"
             disabled={busy}
             onClick={() => onJob({ kind: 'wash' })}
           >
-            Foam, scrub and rinse
+            Wash
           </button>
         </section>
         <section className="setting-section">
-          <h3>
-            <PaintBucket size={13} /> Paint
-          </h3>
+          <h3>Paint</h3>
           <div className="swatches garage-swatches">
             {paintSwatches.map((swatch) => (
               <button
@@ -174,12 +147,12 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
                 {paint === swatch.color && <Check size={13} />}
               </button>
             ))}
-            <label className="custom-paint" title="Mix your own">
+            <label className="custom-paint" title="Custom colour">
               <input
                 type="color"
                 value={paint}
                 disabled={busy}
-                aria-label="Mix your own paint"
+                aria-label="Custom colour"
                 onChange={(event) => setPaint(event.target.value)}
               />
             </label>
@@ -190,65 +163,57 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
             disabled={busy || paint.toLowerCase() === settings.color.toLowerCase()}
             onClick={() => onJob({ kind: 'paint', color: paint })}
           >
-            Spray the new colour
+            Paint
           </button>
         </section>
+        {wheelsAllowed && (
+          <section className="setting-section">
+            <h3>Wheels</h3>
+            <div className="wheel-options">
+              {wheelStyles.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className={style === item ? 'selected' : ''}
+                  aria-pressed={style === item}
+                  disabled={busy}
+                  onClick={() => setStyle(item)}
+                >
+                  <WheelGlyph style={item} finish={finish} />
+                  <span>{wheelStyleNames[item]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="segmented garage-finishes">
+              {rimFinishes.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className={finish === item ? 'selected' : ''}
+                  aria-pressed={finish === item}
+                  disabled={busy || style === 'factory'}
+                  onClick={() => setFinish(item)}
+                >
+                  {rimFinishNames[item]}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="garage-action"
+              disabled={
+                busy ||
+                (style === settings.wheelStyle &&
+                  (style === 'factory' || finish === settings.rimFinish))
+              }
+              onClick={() => onJob({ kind: 'wheels', style, finish })}
+            >
+              Fit wheels
+            </button>
+          </section>
+        )}
         <section className="setting-section">
-          <h3>
-            <Wrench size={13} /> Wheels
-          </h3>
-          {wheelsAllowed ? (
-            <>
-              <div className="wheel-options">
-                {wheelStyles.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={style === item ? 'selected' : ''}
-                    aria-pressed={style === item}
-                    disabled={busy}
-                    onClick={() => setStyle(item)}
-                  >
-                    <WheelGlyph style={item} finish={finish} />
-                    <span>{wheelStyleNames[item]}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="segmented garage-finishes">
-                {rimFinishes.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={finish === item ? 'selected' : ''}
-                    aria-pressed={finish === item}
-                    disabled={busy || style === 'factory'}
-                    onClick={() => setFinish(item)}
-                  >
-                    {rimFinishNames[item]}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="garage-action"
-                disabled={
-                  busy ||
-                  (style === settings.wheelStyle &&
-                    (style === 'factory' || finish === settings.rimFinish))
-                }
-                onClick={() => onJob({ kind: 'wheels', style, finish })}
-              >
-                Fit these wheels
-              </button>
-            </>
-          ) : (
-            <p>This one keeps its own wheels. Try a car for new rims.</p>
-          )}
-        </section>
-        <section className="setting-section">
-          <h3>
-            <Wind size={13} /> Exhaust
-          </h3>
+          <h3>Exhaust</h3>
           <div className="segmented">
             {exhausts.map((item) => (
               <button
@@ -263,36 +228,20 @@ export function GaragePanel({ settings, status, grime, onJob, onLeave, onSkip }:
               </button>
             ))}
           </div>
-          <p>
-            {exhaust === 'sport'
-              ? 'Valves open. Lift off from high revs for a run of crackles and pops, and a sharp bark on every upshift.'
-              : 'Quiet and refined. Only the odd burble on a hard lift.'}
-          </p>
           <button
             type="button"
             className="garage-action"
             disabled={busy || exhaust === settings.exhaust}
             onClick={() => onJob({ kind: 'exhaust', exhaust })}
           >
-            Fit and test the exhaust
+            Fit exhaust
           </button>
         </section>
       </div>
       <div className="garage-footer" hidden={compact}>
         <button type="button" className="primary-button" disabled={busy} onClick={onLeave}>
-          <LogOut size={16} /> Drive out
+          Drive out
         </button>
-        <span>
-          {busy ? (
-            <>
-              <kbd>Space</kbd> or <kbd>Enter</kbd> skips ahead
-            </>
-          ) : (
-            <>
-              <kbd>Esc</kbd> leaves the garage
-            </>
-          )}
-        </span>
       </div>
     </aside>
   )

@@ -102,11 +102,9 @@ import {
   lampWeather,
   noseDive,
 } from './lamps'
-import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
-import { Minimap, roadGuide } from './minimap'
 import {
   arrivalPose,
   createVehicleModel,
@@ -126,6 +124,7 @@ import { holdPlan, QualityHold, quantizedScale, rampScale } from './quality-hold
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
+import { type LineReading, roadAhead, roadGuide } from './road-ahead'
 import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
 import { wetLook } from './road-surface'
@@ -344,7 +343,6 @@ export class RoadEngine {
   physics: CarPhysics
   frontier = new Frontier()
   closure: RoadClosure
-  minimap: Minimap
   water: Water
   terrain: Terrain
   car: VehicleModel
@@ -372,6 +370,7 @@ export class RoadEngine {
   arrival = vehicleArrival.duration
   sunHeight = 110
   started = false
+  flow = 0
   paused = false
   idle = 0
   assistance: AssistanceMode = 'off'
@@ -489,6 +488,7 @@ export class RoadEngine {
       return
     }
     if (this.controlsBlocked || document.querySelector('dialog[open]')) return
+    if (this.paused && event.code !== 'KeyP') return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     if (
       event.target instanceof HTMLElement &&
@@ -707,7 +707,6 @@ export class RoadEngine {
     this.physics.wall = this.frontier.restart(this.physics.s)
     this.closure = new RoadClosure(this.world)
     this.scene.add(this.closure.group)
-    this.minimap = new Minimap(this.world)
     this.crossfade = new SceneCrossfade(canvas)
     fitShadowsToSurfaces()
     keepBumpsFinite()
@@ -1130,19 +1129,7 @@ export class RoadEngine {
   }
   emitState() {
     if (!this.rendered) return
-    const found = this.minimap.found
-    const { x, s } = this.physics
     const guide = roadGuide(this.world, this.physics)
-    if (this.started)
-      for (const landmark of landmarksBetween(
-        this.world,
-        s - landmarkLayout.found,
-        s + landmarkLayout.found,
-      )) {
-        if (found.has(landmark.id)) continue
-        if (Math.hypot(landmark.x - x, landmark.s - s) > landmarkLayout.found) continue
-        found.add(landmark.id)
-      }
     this.onState?.({
       ...this.physics.telemetry(),
       roadDistance: guide.distance,
@@ -1166,6 +1153,17 @@ export class RoadEngine {
       blink: this.signals.active && this.signals.lit,
       beam: this.signals.beam(this.lampLevel).high > 0.5 ? 'high' : this.signals.headlights,
     })
+  }
+  line(): LineReading {
+    const { nitro, boosting, s, yaw } = this.physics
+    return {
+      charge: nitro.level,
+      ready: nitro.ready,
+      boosting,
+      strained: this.settings.transmission === 'manual' && this.physics.revs() > 0.95,
+      flow: this.flow,
+      road: () => roadAhead(this.world, s, yaw),
+    }
   }
   setPhoto(photo: boolean) {
     if (!this.started || this.paused || photo === this.photo) return
@@ -1382,13 +1380,11 @@ export class RoadEngine {
       this.shadowQuality = settings.quality
       this.quality.reset()
     }
-    if (environmentChange) this.minimap.invalidate()
     this.cast?.expect(castKinds(settings))
     this.settings = { ...settings }
     this.world.settings = this.settings
     if (roadChange) this.world.film.reset(this.settings)
     else this.world.film.advance(this.settings, 0)
-    if (roadChange) this.minimap.found.clear()
     if (roadChange || groundChange || vehicleChange) {
       this.skids.clear()
       this.terrain.roadSurface.paths.clear()
@@ -1411,7 +1407,6 @@ export class RoadEngine {
     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
       this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
-    this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
     finishPaint((this.incoming ?? this.car).body, settings.color)
@@ -1793,7 +1788,6 @@ export class RoadEngine {
     this.terrain.setNight(night)
     setCloudSky(this.settings.weather, profile)
     this.cloudBase = cloudShade.value[0] ?? 0
-    this.minimap.dim = clamp(0.3 + (profile.ambient / daylight.sky) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
     this.sky.setAppearance(profile)
     if (this.scene.fog instanceof THREE.FogExp2) {
@@ -2158,9 +2152,9 @@ export class RoadEngine {
         if (frame.handbrakeActive) this.manualOverride('all')
       }
       for (const action of frame.actions) {
+        if (this.paused && action !== 'pause') continue
         if (action === 'start') {
           if (!this.started) this.start()
-          else if (this.paused) this.onAction?.('pause')
         } else if (action === 'reset') this.reset()
         else if (action === 'cameraCenter') this.view.center()
         else if (action === 'neutral') this.toggleNeutral()
@@ -2740,8 +2734,6 @@ export class RoadEngine {
       this.terrain.birds?.airborne ?? noFlyers,
     )
     this.closure.update(this.physics.wall, p, time / 1000)
-    this.minimap.wall = this.physics.wall
-    if (this.started) this.minimap.update(p)
     this.car.group.updateMatrixWorld()
     this.workshop.frame(this.car)
     if (!this.compiling) this.drawScene()
