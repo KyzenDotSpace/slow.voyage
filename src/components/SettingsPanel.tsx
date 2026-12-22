@@ -95,6 +95,8 @@ export function SettingsPanel({
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
   }, [onClose])
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => panel.current?.focus({ preventScroll: true }), [])
   const cruiseFactor = settings.units === 'km' ? 3.6 : 2.23694
   const cruiseReverse = settings.cruiseSpeed < 0
   const cruiseLimit = cruiseReverse ? cruiseLimits.reverse : reachableSpeed(settings)
@@ -103,7 +105,7 @@ export function SettingsPanel({
     ? Math.floor(cruiseLimit * cruiseFactor)
     : Math.round(cruiseLimit * cruiseFactor)
   return (
-    <aside className="settings-panel" aria-label="Drive settings">
+    <aside ref={panel} tabIndex={-1} className="settings-panel" aria-label="Drive settings">
       <div className="panel-heading">
         <h2>Settings</h2>
         <IconButton label="Close settings" onClick={onClose}>

@@ -345,6 +345,38 @@ test.each(vehicles)('%s follow views look past the car up and down steep slopes'
   }
 })
 
+test.each(vehicles)('the cinematic view keeps the whole %s in an upright picture', (vehicle) => {
+  const model = createVehicleModel({ ...defaults, vehicle })
+  const { min, max } = new THREE.Box3().setFromObject(model.exterior ?? model.group)
+  model.dispose()
+  const world = new World({ ...defaults, vehicle })
+  world.surface = () => ({ height: 0, slopeX: 0, slopeS: 0, onRoad: true, sand: false })
+  for (const aspect of [360 / 800, 390 / 844, 360 / 640, 0.75, 0.95]) {
+    const camera = new THREE.PerspectiveCamera(68, aspect, 0.1, 3600)
+    new DrivingCamera(camera).update({ x: 0, y: 0, s: 0, yaw: 0, speed: 0 }, world, 'cinematic', 0)
+    camera.updateMatrixWorld()
+    for (const x of [min.x, max.x])
+      for (const y of [min.y, max.y])
+        for (const z of [min.z, max.z]) {
+          const corner = new THREE.Vector3(x, y, z).project(camera)
+          expect(Math.abs(corner.x)).toBeLessThan(0.98)
+          expect(Math.abs(corner.y)).toBeLessThan(0.6)
+        }
+  }
+})
+
+test('the cinematic view is the same in every picture that is not upright', () => {
+  for (const aspect of [1, 844 / 390, 16 / 9, 21 / 9]) {
+    const world = new World({ ...defaults })
+    world.surface = () => ({ height: 0, slopeX: 0, slopeS: 0, onRoad: true, sand: false })
+    const camera = new THREE.PerspectiveCamera(68, aspect, 0.1, 3600)
+    const view = new DrivingCamera(camera)
+    view.update({ x: 0, y: 0, s: 0, yaw: 0, speed: 0 }, world, 'cinematic', 0)
+    expect(camera.position.distanceTo(new THREE.Vector3(-8, 5.5, 12))).toBeLessThan(1e-9)
+    expect(view.target.distanceTo(new THREE.Vector3(0, 1, -15))).toBeLessThan(1e-9)
+  }
+})
+
 test.each(landscapeIds)(
   'the %s road never reaches the grade that lays the view along a slope',
   (landscape) => {

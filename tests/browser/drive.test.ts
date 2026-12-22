@@ -63,6 +63,10 @@ async function openSettings(page: Page) {
   await page.getByRole('tabpanel').waitFor()
 }
 
+function loseFocus(page: Page) {
+  return page.evaluate(() => window.dispatchEvent(new Event('blur')))
+}
+
 async function settle(page: Page) {
   await until(page, '!voyage.terrain.rebuilding && voyage.incoming === null', 45000)
   await rendersOn(page)
@@ -175,6 +179,21 @@ test('stops at a roadside garage, opens it and drives on', async () => {
     expect(reached).toBe(true)
     await page.locator('.garage-prompt').click({ timeout: 30000 })
     await page.locator('[aria-label="Roadside garage"]').waitFor({ timeout: 30000 })
+    await page.locator('[aria-label="Paint Midnight black"]').waitFor({ timeout: 30000 })
+    expect(
+      await page.evaluate(() => {
+        const swatch = document.querySelector('[aria-label="Paint Midnight black"]')
+        return swatch && getComputedStyle(swatch, '::after').borderTopWidth
+      }),
+    ).toBe('1px')
+    await loseFocus(page)
+    await page.waitForSelector('.pause-dialog')
+    expect(await page.locator('.pause-menu button').allInnerTexts()).toEqual([
+      'Resume',
+      'Driving controls',
+    ])
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.pause-dialog', { state: 'detached' })
     await page.locator('[aria-label="Roadside garage"] .primary-button').click({ timeout: 30000 })
     await page.waitForSelector('main[data-garage="idle"]', { timeout: 45000 })
     await page.keyboard.down('ArrowUp')
@@ -351,6 +370,75 @@ test('a failed terrain image shows a recoverable error', async () => {
     await page.unroute(pattern)
     await page.reload()
     await start(page)
+  } finally {
+    await close()
+  }
+}, 90000)
+
+test('pause, open panels, photo keys and messages keep out of each other', async () => {
+  const { page, errors, fixture, close } = await session()
+  const visible = (selector: string) => page.locator(selector).isVisible()
+  const pauseOver = async (selector: string) => {
+    await loseFocus(page)
+    await page.waitForSelector('.pause-dialog')
+    const covered = await visible(selector)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.pause-dialog', { state: 'detached' })
+    return { covered, back: await visible(selector) }
+  }
+  try {
+    await page.goto(fixture.url)
+    await start(page)
+    const seen: Record<string, unknown> = {}
+
+    await page.keyboard.press('h')
+    await page.waitForSelector('.help-dialog')
+    seen.outline = await page.evaluate(() => {
+      const list = document.querySelector('.help-dialog')
+      return list && getComputedStyle(list).outlineStyle
+    })
+    seen.help = await pauseOver('.help-dialog')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.help-dialog', { state: 'detached' })
+
+    await openSettings(page)
+    await page.keyboard.press('Tab')
+    seen.tab = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+    await page.setViewportSize({ width: 390, height: 844 })
+    seen.settings = await pauseOver('.settings-panel')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await page.setViewportSize({ width: 1280, height: 720 })
+
+    await page.keyboard.press('t')
+    await page.locator('.photo-back').focus()
+    await page.keyboard.press('Enter')
+    await rendersOn(page)
+    seen.photoAfterBack = await visible('.photo-hint')
+    if (!seen.photoAfterBack) await page.keyboard.press('t')
+    await page.waitForSelector('.photo-hint')
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('Enter')
+    await rendersOn(page)
+    seen.photoSaved = await page.getByText('Photo saved').count()
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.photo-hint', { state: 'detached' })
+
+    await page.keyboard.press('u')
+    await page.getByText('Move the mouse to steer').waitFor()
+    await page.keyboard.press('u')
+    await rendersOn(page)
+    seen.mouseMessage = await page.getByText('Move the mouse to steer').count()
+
+    expect(seen).toEqual({
+      outline: 'none',
+      help: { covered: false, back: true },
+      tab: 'Close settings',
+      settings: { covered: false, back: true },
+      photoAfterBack: false,
+      photoSaved: 1,
+      mouseMessage: 0,
+    })
+    expect(errors).toEqual([])
   } finally {
     await close()
   }

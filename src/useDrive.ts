@@ -172,6 +172,7 @@ export function useDrive() {
     const enabled = !settingsRef.current.mouseEnabled
     update('mouseEnabled', enabled)
     if (enabled) teach('mouse', 'Move the mouse to steer, click to accelerate')
+    else hudCards.dismiss('teach-mouse')
   }
   const loudness = useRef(defaults.volume)
   const toggleMute = () => {
@@ -205,6 +206,10 @@ export function useDrive() {
       setHelp(false)
     }
   }
+  const savePhoto = () => {
+    engine.current?.screenshot()
+    announce('Photo saved')
+  }
   const copyLink = () => {
     const instance = engine.current
     if (!instance) return
@@ -222,6 +227,7 @@ export function useDrive() {
   }
   const handlers = useRef({
     togglePhoto,
+    savePhoto,
     pause,
     toggleAuto,
     cycleCamera,
@@ -242,6 +248,7 @@ export function useDrive() {
   })
   handlers.current = {
     togglePhoto,
+    savePhoto,
     pause,
     toggleAuto,
     cycleCamera,
@@ -337,6 +344,7 @@ export function useDrive() {
         if (action === 'vehiclePrevious') handlers.current.cycleVehicle(-1)
         if (action === 'help') setHelp((current) => !current)
         if (action === 'photo') handlers.current.togglePhoto()
+        if (action === 'photoSave') handlers.current.savePhoto()
         if (action === 'garage') handlers.current.enterGarage()
         if (action === 'garageLeave') handlers.current.leaveGarage()
         if (action === 'garageSkip') handlers.current.skipGarage()
@@ -477,7 +485,6 @@ export function useDrive() {
     setTab,
     error,
     setError,
-    announce,
     update,
     apply: applySettings,
     start,
@@ -487,6 +494,7 @@ export function useDrive() {
     toggleDirector,
     cycleVehicle,
     togglePhoto,
+    savePhoto,
     toggleMute,
     copyLink,
     fullscreen,
