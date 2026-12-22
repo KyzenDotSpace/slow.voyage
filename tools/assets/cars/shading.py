@@ -40,6 +40,8 @@ def shade(scene, objects, samples=24, reach=0.7, floor=0.12, depth=1.0):
             values = values.reshape(-1, 4)
             light = numpy.clip(values[:, :3].mean(axis=1), 0.0, 1.0)
             light = floor + (1.0 - floor) * light**depth
+            if "rim" in mesh.attributes:
+                light = settle(mesh, light)
             values[:, 0] = values[:, 1] = values[:, 2] = light
             values[:, 3] = 1.0
             layer.data.foreach_set("color", values.ravel())
@@ -47,6 +49,23 @@ def shade(scene, objects, samples=24, reach=0.7, floor=0.12, depth=1.0):
         item.hide_render = False
     bpy.data.objects.remove(ground)
     bpy.data.meshes.remove(ground_mesh)
+
+
+def settle(mesh, light):
+    rim = numpy.empty(len(mesh.vertices), dtype=numpy.float32)
+    mesh.attributes["rim"].data.foreach_get("value", rim)
+    ends = numpy.empty(len(mesh.edges) * 2, dtype=numpy.int32)
+    mesh.edges.foreach_get("vertices", ends)
+    ends = ends.reshape(-1, 2)
+    total = numpy.zeros(len(light))
+    count = numpy.zeros(len(light))
+    for a, b in ((0, 1), (1, 0)):
+        chosen = (rim[ends[:, a]] > 0.5) & (rim[ends[:, b]] < 0.5) & (light[ends[:, b]] > light[ends[:, a]])
+        numpy.add.at(total, ends[chosen, a], light[ends[chosen, b]])
+        numpy.add.at(count, ends[chosen, a], 1)
+    known = count > 0
+    light[known] = total[known] / count[known]
+    return light
 
 
 def bounds(objects):

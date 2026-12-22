@@ -32,11 +32,14 @@ PALETTE = {
     "carbon": {"color": "#1c1e20", "roughness": 0.34, "metallic": 0.45},
     "lens_smoke": {"color": "#4a0d0b", "roughness": 0.16, "metallic": 0.1},
     "caliper": {"color": "#b3211a", "roughness": 0.4, "metallic": 0.2},
+    "caliper_brass": {"color": "#c99a3b", "roughness": 0.36, "metallic": 0.35},
     "livery": {"color": "#f1f0ea", "roughness": 0.4, "metallic": 0.05},
     "livery_dark": {"color": "#16233f", "roughness": 0.4, "metallic": 0.1},
     "livery_green": {"color": "#177a45", "roughness": 0.4, "metallic": 0.05},
     "livery_orange": {"color": "#e8611a", "roughness": 0.4, "metallic": 0.05},
     "rim_gold": {"color": "#b8923a", "roughness": 0.32, "metallic": 0.75},
+    "lens_blade": {"color": "#8c100c", "roughness": 0.12, "metallic": 0.0},
+    "rim_silver": {"color": "#d3d8da", "roughness": 0.3, "metallic": 0.6},
     "lens_ember": {"color": "#e8281c", "roughness": 0.12, "metallic": 0.0},
 }
 SLOTS = list(PALETTE)
@@ -712,7 +715,9 @@ def wheel(spec):
     )
     disc = rim * 0.78
     include(lathe([(0, back + 0.05), (disc, back + 0.05), (disc, back + 0.078), (disc * 0.5, back + 0.078), (disc * 0.46, back + 0.1), (0, back + 0.1)], "steel", segments=32))
-    if style == "steel":
+    if callable(style):
+        style(include, spec, barrel, face, back)
+    elif style == "steel":
         outer = barrel + 0.004
         include(
             lathe(

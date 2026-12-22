@@ -16,6 +16,7 @@ from carkit import (
     cylinder,
     lathe,
 )
+from tourer import tourer
 
 SILL = 2
 WAIST = 4
@@ -211,103 +212,6 @@ def exhaust(car, y, x, z, radius=0.032, length=0.2, material="chrome"):
 def plate(car, x, z, facing, width=0.34, height=0.1):
     car.model.absorb(box((x + facing * 0.004, 0, z), (0.008, width, height), "plate"))
     car.model.absorb(box((x, 0, z), (0.008, width + 0.02, height + 0.02), "trim_black"))
-
-
-def touring():
-    front_wheel = {"radius": 0.342665, "width": 0.2, "rim": 0.205, "dish": 0.05, "spokes": 5, "root": 0.075, "tip": 0.06, "thick": 0.03, "lean": 0.018, "hub": 0.075, "lip": "chrome", "cap": "chrome"}
-    car = Car("touring", 2.75, 1.36, front_wheel)
-    axle = car.axle
-    nose, stern = 2.3, -2.38
-    spec = {
-        "half": curve([(stern, 0.735), (-1.9, 0.795), (-axle, 0.82), (0.0, 0.825), (axle, 0.815), (1.95, 0.79), (nose, 0.74)]),
-        "flare": lambda x: 0.022 * bump(x, axle, 0.62) + 0.03 * bump(x, -axle, 0.66),
-        "clearance": 0.175,
-        "sill": curve([(stern, 0.36), (-1.9, 0.31), (0, 0.3), (1.9, 0.31), (nose, 0.34)]),
-        "waist": curve([(stern, 0.63), (-axle, 0.62), (0, 0.585), (axle, 0.575), (nose, 0.535)]),
-        "shoulder": curve([(stern, 0.885), (-1.9, 0.915), (-1.1, 0.925), (-0.2, 0.9), (0.55, 0.89), (axle, 0.81), (nose, 0.705)]),
-        "crown": curve([(stern, 0.02), (-1.9, 0.03), (0.55, 0.035), (axle, 0.05), (nose, 0.035)]),
-        "keys": [2.02, axle, 0.5, -0.5, -axle, -2.08],
-        "front": {"tips": (nose - 0.16, nose - 0.07, nose - 0.02, nose, nose - 0.035, nose - 0.085), "bow": (0.05, 0.06, 0.07, 0.07, 0.07, 0.07), "flat": 0.76, "power": 2.6},
-        "rear": {"tips": (stern + 0.14, stern + 0.06, stern + 0.015, stern, stern + 0.03, stern + 0.075), "bow": 0.06, "flat": 0.76, "power": 2.6},
-        "flank": 0.014,
-    }
-    hull = shell(car, spec)
-    shoulder = spec["shoulder"]
-    sill = spec["sill"]
-    waist = spec["waist"]
-
-    grille = car.pocket(car.nose, (-0.63, 0.63), (0.565, 0.69), 0.07, "grille", mirror=False)
-    slats(car, grille, 6, "chrome", a=(0.215, 0.785), b=(0.06, 0.94), height=(0.02, 0.042), thickness=0.22)
-    car.model.absorb(grille.slab(0.488, 0.512, 0.04, 0.96, 0.02, 0.05, "chrome"))
-    for a in (0.062, 0.158):
-        round_lamp(car, grille, a, 0.5, 0.058, "Headlights", mirror=False)
-        round_lamp(car, grille, 1 - a, 0.5, 0.058, "Headlights", mirror=False)
-    lower = car.pocket(car.nose, (-0.4, 0.4), (0.375, 0.445), 0.05, "grille", mirror=False)
-    slats(car, lower, 3, "trim_black", height=(0.01, 0.03))
-    car.decal(car.nose, (0.5, 0.63), (0.385, 0.435), "lens_amber", lift=0.003, thickness=0.012)
-
-    tail = car.pocket(car.tail, (0.6, -0.6), (0.69, 0.82), 0.04, "trim_black", mirror=False)
-    for a0, a1 in ((0.03, 0.13), (0.14, 0.24), (0.25, 0.35)):
-        block_lamp(car, tail, (a0, a1), (0.12, 0.88), 0.03, "lens_tail", "Taillights", mirror=False)
-        block_lamp(car, tail, (1 - a1, 1 - a0), (0.12, 0.88), 0.03, "lens_tail", "Taillights", mirror=False)
-    for a in (0.135, 0.245, 0.355, 0.02):
-        for position in (a, 1 - a):
-            car.model.absorb(tail.slab(position - 0.006, position + 0.006, 0.06, 0.94, 0.0, 0.036, "chrome"))
-    car.model.absorb(tail.slab(0.02, 0.98, 0.02, 0.07, 0.0, 0.036, "chrome"))
-    car.model.absorb(tail.slab(0.02, 0.98, 0.93, 0.98, 0.0, 0.036, "chrome"))
-    car.model.absorb(tail.slab(0.37, 0.63, 0.12, 0.88, 0.0, 0.006, "plate"))
-
-    for hole in (car.vent((1.22, 0.98), (0.32, 0.5)),):
-        slats(car, hole, 5, "trim_black", a=(0.05, 0.95), b=(0.05, 0.95), height=(0.012, 0.03), thickness=0.35, mirror=True)
-    car.arches(0.058)
-    front_bumper = hull.front_indices(axle + 0.47)
-    rear_bumper = hull.rear_indices(-axle - 0.47)
-    car.cut()
-    car.arch_lips(width=0.028, proud=0.01)
-    car.rail(3.25, front_bumper, bar_profile(0.06, 0.085, 0.022), "chrome")
-    car.rail(3.25, rear_bumper, bar_profile(0.06, 0.085, 0.022), "chrome")
-    for y in (0.3, -0.3):
-        car.model.absorb(box((nose + 0.07, y, 0.5), (0.04, 0.05, 0.14), "chrome", bevel=0.012))
-        car.model.absorb(box((stern - 0.065, y, 0.57), (0.04, 0.05, 0.14), "chrome", bevel=0.012))
-    middle = hull.indices(lambda station, point: station[0] == "side" and -axle + 0.44 <= point.x <= axle - 0.44)
-    car.rail(SILL, middle, [(-0.01, -0.016), (0.008, -0.016), (0.008, 0.016), (-0.01, 0.016)], "chrome", mirrored=False)
-
-    top_edge = lambda x: shoulder(x) - 0.012
-    door_seams(car, (0.5, -0.62), lambda x: sill(x) + 0.01, top_edge)
-    car.stroke((0.5, sill(0) + 0.012), (-0.62, sill(0) + 0.012), car.side, steps=12)
-    car.stroke((0.62, 0.71), (2.12, 0.71), car.top, steps=16)
-    car.stroke((0.62, -0.71), (0.62, 0.71), car.top, steps=14, mirror=False)
-    car.stroke((-2.02, 0.66), (-2.3, 0.66), car.top, steps=4)
-    car.stroke((-2.02, -0.66), (-2.02, 0.66), car.top, steps=12, mirror=False)
-    car.handles(-0.48, 0.83)
-    car.mirrors(0.3, 0.87, material="chrome", size=(0.06, 0.13, 0.085), reach=0.06, stalk="chrome")
-    exhaust(car, 0.36, stern - 0.03, 0.29, radius=0.03, length=0.16)
-    exhaust(car, 0.28, stern - 0.03, 0.29, radius=0.03, length=0.16)
-
-    cabin_spec = {
-        "base_width": lambda x: spec["half"](x) - 0.1,
-        "rail_width": curve([(-1.2, 0.5), (-0.5, 0.575), (0.0, 0.565)]),
-        "roof": curve([(-1.2, 1.185), (-0.75, 1.262), (-0.4, 1.275), (-0.02, 1.235)]),
-        "drop": 0.05,
-        "base_keys": [0.35, -0.56, -0.63, -1.5],
-        "rail_keys": [-0.13, -0.58, -0.65, -1.06],
-        "base_front": End(0.57, 0.12, 0.86, 2.2),
-        "base_rear": End(-2.0, 0.08, 0.72, 2.2),
-        "rail_front": End(-0.02, 0.08, 0.84, 2.2),
-        "rail_rear": End(-1.2, 0.05, 0.8, 2.2),
-        "glass": {0, 2},
-    }
-    glass = cabin(car, cabin_spec)
-    car.wipers(glass)
-    side_glass = glass.indices(lambda station, point: station[0] == "side")
-    trim = [(-0.004, -0.009), (0.006, -0.009), (0.006, 0.009), (-0.004, 0.009)]
-    car.rail(1.0, side_glass, trim, "chrome", hull=glass, mirrored=False)
-    car.rail(3.0, side_glass, trim, "chrome", hull=glass, mirrored=False)
-    floor = car.lid(-0.3, 0) + 0.004
-    car.seats(-0.42, floor, 0.33, rear_bench=-1.12)
-    car.dashboard(0.12, floor, 1.1, 0.33)
-    car.place_wheels()
-    return car, "#8f1d1a"
 
 
 def hatchback():
@@ -953,4 +857,4 @@ def roadster():
     return car.finish("#8f1d1a")
 
 
-DESIGNS = {"touring": touring, "hatchback": hatchback, "supercar": supercar, "pickup": pickup, "roadster": roadster, "supercar-grand": grand, "supercar-longtail": longtail, "supercar-track": track}
+DESIGNS = {"touring": tourer, "hatchback": hatchback, "supercar": supercar, "pickup": pickup, "roadster": roadster, "supercar-grand": grand, "supercar-longtail": longtail, "supercar-track": track}

@@ -25,7 +25,7 @@ import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { CinematicPipeline, cinemaLook, mistFor } from './cinema'
 import { cloudShade, setCloudSky } from './cloud-shade'
-import { coachworkFor, dressVehicle } from './coachwork'
+import { coachworkFor, dressVehicle, grandTourer } from './coachwork'
 import {
   contactPatch,
   contactShade,
@@ -117,7 +117,7 @@ import {
 import { bikeLooks, bikeUrl } from './motorcycle'
 import { MouseControls } from './mouse'
 import { nextOrigin, originAlong, originLayout, originSteps, worldZ } from './origin'
-import { finishPaint, paintFinish } from './paint'
+import { finishPaint, layerPaint, paintFinish } from './paint'
 import { CarPhysics, type Input, type Telemetry } from './physics'
 import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
@@ -2566,8 +2566,9 @@ export class RoadEngine {
       Math.min(elapsed, 0.25),
     )
     const live = this.mirror?.ready === true
+    const strength = layerPaint(this.car.body, live && grandTourer(this.settings))
     this.car.body.envMapIntensity = live
-      ? paintFinish.live
+      ? strength
       : (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) *
         this.atmosphere.level *
         (1 - skyCover.dim * (1 - this.skyOpen))

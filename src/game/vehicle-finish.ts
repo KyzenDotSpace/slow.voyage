@@ -79,6 +79,8 @@ export const lampReflector = {
   dim: [0.22, 0.62],
   bright: [2.5, 1.5],
   heat: 6,
+  blade: [0.4, 1],
+  bladeHeat: [0.95, 1.9],
   glass: 0.08,
 } as const
 
@@ -103,7 +105,7 @@ function reflectorMap() {
   return reflector
 }
 
-export function lampLens(material: THREE.MeshStandardMaterial, rear: boolean) {
+export function lampLens(material: THREE.MeshStandardMaterial, rear: boolean, blade = false) {
   material.roughness = rear ? lampReflector.glass : 0.14
   material.metalness = rear ? lampReflector.tailMetalness : lampReflector.metalness
   material.color.set(rear ? lampReflector.tail : '#d9dcde')
@@ -141,15 +143,19 @@ float lampCore = clamp(lampTilt.z, 0.0, 1.0);`,
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
 ${
-  rear
-    ? `vec2 lampCell = lampAt / ${lampReflector.pitch.toFixed(3)};
+  blade
+    ? `float lampFace = pow(clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 0.7);
+totalEmissiveRadiance *= mix(${lampReflector.blade[0].toFixed(2)}, ${lampReflector.blade[1].toFixed(2)}, lampFace) * mix(${lampReflector.bladeHeat[0].toFixed(2)}, ${lampReflector.bladeHeat[1].toFixed(2)}, clamp(max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)) / ${lampReflector.heat.toFixed(1)}, 0.0, 1.0)) * (0.94 + 0.06 * lampCore);`
+    : rear
+      ? `vec2 lampCell = lampAt / ${lampReflector.pitch.toFixed(3)};
 float lampCup = 1.0 - smoothstep(${lampReflector.cup[0].toFixed(2)}, ${lampReflector.cup[1].toFixed(2)}, length(fract(lampCell) - 0.5));
 lampCup = mix(${lampReflector.even.toFixed(2)}, lampCup * lampCup, clamp(1.5 - length(fwidth(lampCell)) * 4.0, 0.0, 1.0));
 float lampHeat = clamp(max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)) / ${lampReflector.heat.toFixed(1)}, 0.0, 1.0);
 totalEmissiveRadiance *= mix(mix(${lampReflector.dim[0].toFixed(2)}, ${lampReflector.dim[1].toFixed(2)}, lampHeat), mix(${lampReflector.bright[0].toFixed(2)}, ${lampReflector.bright[1].toFixed(2)}, lampHeat), lampCup);`
-    : 'totalEmissiveRadiance *= 0.6 + 0.55 * pow(lampCore, 4.0);'
+      : 'totalEmissiveRadiance *= 0.6 + 0.55 * pow(lampCore, 4.0);'
 }`,
         )
   }
-  material.customProgramCacheKey = () => `${key}-lamp-reflector-${rear ? 'tail' : 'head'}`
+  material.customProgramCacheKey = () =>
+    `${key}-lamp-reflector-${blade ? 'blade' : rear ? 'tail' : 'head'}`
 }
