@@ -26,6 +26,27 @@ export const signLayout = {
   open: { km: 80, mi: 50 },
 } as const
 
+export const signBack = {
+  color: '#bfbeb9',
+  roughness: 0.6,
+  behind: 0.004,
+  rail: { height: 0.045, depth: 0.028 },
+  clamp: { wider: 0.036, height: 0.062, past: 0.012 },
+  tone: [0.3, 0.31, 0.31],
+  braces: {
+    triangle: [
+      { down: 0.42, share: 0.3 },
+      { down: 0.76, share: 0.66 },
+    ],
+    disc: [
+      { down: 0.28, share: 0.66 },
+      { down: 0.72, share: 0.66 },
+    ],
+    plate: [{ down: 0.5, share: 0.84 }],
+  },
+} as const
+export type SignShape = keyof typeof signBack.braces
+
 export const signFaces = [
   'bendLeft',
   'bendRight',
@@ -74,6 +95,8 @@ export interface FieldSign {
 }
 
 export const fieldDisc = { size: 0.68, middle: 1.725, proud: 0.012, faded: 0.72 } as const
+
+export const fieldPost = { middle: -0.04, size: 0.07 } as const
 
 export interface RoadSign {
   x: number
@@ -229,29 +252,70 @@ function mount(
   return geometry
 }
 
+function fittings(
+  shape: SignShape,
+  width: number,
+  height: number,
+  back: number,
+  post: { middle: number; size: number },
+) {
+  const { braces, rail, clamp, tone } = signBack
+  const rear = post.middle - post.size / 2 - clamp.past
+  return braces[shape].flatMap(({ down, share }) => {
+    const y = height * (0.5 - down)
+    return [
+      tinted(new THREE.BoxGeometry(width * share, rail.height, rail.depth), tone).translate(
+        0,
+        y,
+        back - rail.depth / 2,
+      ),
+      tinted(
+        new THREE.BoxGeometry(post.size + clamp.wider, clamp.height, back - rear),
+        tone,
+      ).translate(0, y, (back + rear) / 2),
+    ]
+  })
+}
+
 export function signBoards(world: World, start: number, length: number) {
   const faces: THREE.BufferGeometry[] = []
   const backs: THREE.BufferGeometry[] = []
+  const braces: THREE.BufferGeometry[] = []
   const posts: THREE.BufferGeometry[] = []
   const feet: Trunk[] = []
   const { post, face, disc, plate, top, gap } = signLayout
   const proud = post / 2 + 0.012
+  const back = proud - signBack.behind
   for (const sign of roadSigns(world, start, length)) {
     let height: number = top
-    const boards: { width: number; height: number; cell: ReturnType<typeof faceCell> }[] = []
+    const boards: {
+      shape: SignShape
+      width: number
+      height: number
+      cell: ReturnType<typeof faceCell>
+    }[] = []
     for (const kind of sign.faces) {
-      const size = kind.startsWith('limit') ? disc : face
-      boards.push({ width: size, height: size, cell: faceCell(kind) })
+      const shape = kind.startsWith('limit') ? 'disc' : 'triangle'
+      const size = shape === 'disc' ? disc : face
+      boards.push({ shape, width: size, height: size, cell: faceCell(kind) })
       if (sign.plate !== null && boards.length === 1)
-        boards.push({ width: plate[0], height: plate[1], cell: plateCell(sign.plate) })
+        boards.push({
+          shape: 'plate',
+          width: plate[0],
+          height: plate[1],
+          cell: plateCell(sign.plate),
+        })
     }
     let lowest: number = top
     for (const board of boards) {
       const middle = height - board.height / 2
       faces.push(mount(panel(board.width, board.height, board.cell, 1), sign, middle, start, proud))
-      backs.push(
-        mount(panel(board.width, board.height, board.cell, -1), sign, middle, start, -proud),
-      )
+      backs.push(mount(panel(board.width, board.height, board.cell, -1), sign, middle, start, back))
+      for (const part of fittings(board.shape, board.width, board.height, back, {
+        middle: 0,
+        size: post,
+      }))
+        braces.push(placed(part, sign.yaw, sign.x, sign.ground + middle, sign.s, start))
       height -= board.height + gap
       lowest = middle
     }
@@ -268,7 +332,7 @@ export function signBoards(world: World, start: number, length: number) {
     )
     feet.push({ x: sign.x, s: sign.s, top: sign.ground + top, radius: 0.09, material: 'metal' })
   }
-  return { faces, backs, posts, feet }
+  return { faces, backs, braces, posts, feet }
 }
 
 function triangle(context: CanvasRenderingContext2D, x: number, y: number, cell: number) {
@@ -397,6 +461,7 @@ function paintAtlas(context: CanvasRenderingContext2D, silhouette: boolean) {
 export function fieldDiscs(spots: readonly FieldSign[], start: number, units: SignUnits) {
   const faces: THREE.BufferGeometry[] = []
   const backs: THREE.BufferGeometry[] = []
+  const braces: THREE.BufferGeometry[] = []
   const cell = faceCell(openLimit(units))
   const { size, middle, proud, faded } = fieldDisc
   for (const spot of spots) {
@@ -407,8 +472,12 @@ export function fieldDiscs(spots: readonly FieldSign[], start: number, units: Si
     const shade = spot.old ? faded : 1
     faces.push(panel(size, size, cell, 1, shade).translate(0, middle, proud).applyMatrix4(matrix))
     backs.push(panel(size, size, cell, -1).translate(0, middle, 0).applyMatrix4(matrix))
+    for (const part of fittings('disc', size, size, 0, fieldPost)) {
+      part.deleteAttribute('uv')
+      braces.push(part.translate(0, middle, 0).applyMatrix4(matrix))
+    }
   }
-  return { faces, backs }
+  return { faces, backs, braces }
 }
 
 export function signAtlas() {
