@@ -387,6 +387,23 @@ export const farRelief = {
   bumpFade: [900, 1600],
   blend: 0.2,
 } as const
+export const farCrag = {
+  from: 260,
+  to: 650,
+  fade: [1400, 2200],
+  steep: [0.4, 0.75],
+  across: 40,
+  along: 3.5,
+  fine: 10,
+  step: 26,
+  wander: 1.6,
+  shade: 0.9,
+  lift: 0.5,
+  ledge: 0.35,
+  depth: 22,
+  nightSnow: 0.4,
+  tear: 0.8,
+} as const
 export const farRange = {
   from: 450,
   to: 1100,
@@ -509,6 +526,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldVeil: { value: 0 },
     fieldThin: { value: 0 },
     fieldMurk: { value: 0 },
+    fieldNight: { value: 0 },
     fieldDryGrass: { value: new THREE.Color() },
     fieldDryness: { value: 0 },
     fieldMeadowShade: { value: new THREE.Color() },
@@ -624,6 +642,7 @@ uniform float fieldFrost;
 uniform float fieldVeil;
 uniform float fieldThin;
 uniform float fieldMurk;
+uniform float fieldNight;
 uniform float fieldSnowLine;
 uniform vec3 fieldThaw;
 uniform float fieldFoam;
@@ -906,6 +925,29 @@ if (fieldRoadDistance < ${vergeReach.toFixed(2)}) {
   diffuseColor.rgb = mix(diffuseColor.rgb, gravelTone, gravelBlend);
   fieldSward *= 1.0 - gravelBlend;
 }
+float cragFar = 0.0;
+float crag = 0.0;
+float cragValue = 0.5;
+float cragBroad = 0.5;
+float cragFine = 0.5;
+float cragStep = 0.5;
+float cragPatch = 0.0;
+float fieldPack = 0.0;
+#ifndef FIELD_PLAIN
+cragFar = smoothstep(${farCrag.from.toFixed(1)}, ${farCrag.to.toFixed(1)}, fieldReach) * (1.0 - smoothstep(${farCrag.fade[0].toFixed(1)}, ${farCrag.fade[1].toFixed(1)}, fieldReach));
+if (cragFar > 0.0) {
+  float cragSide = smoothstep(-${farRelief.blend.toFixed(2)}, ${farRelief.blend.toFixed(2)}, abs(fieldNormal.x) - abs(fieldNormal.z));
+  vec2 cragFront = vec2(fieldPosition.x, fieldHeight / ${farCrag.along.toFixed(1)});
+  vec2 cragFlank = vec2(fieldPosition.y, fieldHeight / ${farCrag.along.toFixed(1)});
+  cragBroad = mix(sheerAt(cragFront / ${farCrag.across.toFixed(1)} + vec2(3.7, 11.3), vec2(0.0)), sheerAt(cragFlank / ${farCrag.across.toFixed(1)} + vec2(3.7, 11.3), vec2(${(1 / farCrag.across).toFixed(5)}, 0.0)), cragSide);
+  cragFine = mix(sheerAt(cragFront / ${farCrag.fine.toFixed(1)} + vec2(17.1, 2.9), vec2(0.0)), sheerAt(cragFlank / ${farCrag.fine.toFixed(1)} + vec2(17.1, 2.9), vec2(${(1 / farCrag.fine).toFixed(5)}, 0.0)), cragSide);
+  cragValue = cragBroad * 0.7 + cragFine * 0.3;
+  crag = cragFar * smoothstep(${farCrag.steep[0].toFixed(2)}, ${farCrag.steep[1].toFixed(2)}, fieldSlope);
+  float cragPhase = fieldHeight / ${farCrag.step.toFixed(1)} + cragBroad * ${farCrag.wander.toFixed(1)};
+  cragStep = fract(cragPhase);
+  cragPatch = smoothstep(0.56, 0.68, cragFine) * smoothstep(0.45, 0.6, cragBroad) * (1.0 - smoothstep(0.35, 0.7, fwidth(cragPhase)));
+}
+#endif
 if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
   float scour = fieldVariationAt(fieldPosition*${snowScour.scale.toFixed(4)} + vec2(5.1,33.7),vec2(0.0,${snowScour.scale.toFixed(4)}));
   vec2 scudWarp = (vec2(fieldVariationAt(fieldPosition*0.031 + vec2(9.7,2.3),vec2(0.0,0.031)),fieldWorn)-0.5)*${snowScour.warp.toFixed(1)};
@@ -926,7 +968,10 @@ if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
   float ledge=smoothstep(0.26,0.68,pockets*0.61+shelves*0.39+0.12*lee);
   float resting=smoothstep(0.16,0.82,fieldNormal.y+0.27*(shelves-0.5));
   pack=max(pack,bankSnow*ledge*(0.15+0.82*resting));
+  float cragLedgeSnow = smoothstep(0.86, 0.97, cragStep) * cragPatch;
+  pack = max(pack, alpine * crag * cragLedgeSnow * 0.6);
   pack *= smoothstep(0.25,2.3,fieldHeight);
+  fieldPack = pack;
   vec3 bare = fieldThaw * sampledDiffuseColor.rgb * (0.48+fieldLush*0.55+scud*0.48+crust*0.26);
   bare = mix(bare,fieldRock * sampledDiffuseColor.rgb * (0.55+fieldVariation),rockBlend);
   vec3 snow = mix(vec3(0.37,0.45,0.54),vec3(0.76,0.81,0.85),clamp(cover+drift,0.0,1.0));
@@ -936,6 +981,7 @@ if (fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 70.0) {
   fieldSward *= 1.0 - pack;
 }
 float farFace = 0.0;
+float farSnowCover = 0.0;
 float farRidge = 0.5;
 #ifndef FIELD_PLAIN
 farFace = smoothstep(${farRelief.from.toFixed(1)}, ${farRelief.to.toFixed(1)}, fieldReach) * smoothstep(${farRelief.steep[0].toFixed(2)}, ${farRelief.steep[1].toFixed(2)}, fieldSlope);
@@ -958,18 +1004,32 @@ if (farFace > 0.0) {
   float farGully = 1.0 - smoothstep(0.25, 0.6, farRidge);
   diffuseColor.rgb *= mix(1.0, (1.0 - farGully * ${farRelief.shade.toFixed(2)}) * (1.0 + smoothstep(0.6, 0.9, farRidge) * ${farRelief.lift.toFixed(2)}), farFace);
   float farAbove = smoothstep(fieldSnowLine, fieldSnowLine + ${farRelief.snowSpread.toFixed(1)}, fieldHeight + (farBroad - 0.5) * ${(farRelief.snowRise * 2).toFixed(1)});
-  float farSnow = farAbove * farFace * smoothstep(0.35, 0.55, max(farGully * ${farRelief.couloir.toFixed(2)}, 1.0 - smoothstep(0.45, 0.75, fieldSlope)) + (farFine - 0.5) * 0.6);
+  float farSnow = smoothstep(0.35, 0.55, max(farGully * ${farRelief.couloir.toFixed(2)}, 1.0 - smoothstep(0.45, 0.75, fieldSlope)) + (farFine - 0.5) * 0.6);
+  if (cragFar > 0.0) {
+    float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - cragValue) * ${farCrag.tear.toFixed(2)});
+    float cragStreak = smoothstep(0.55, 0.68, cragFine) * smoothstep(0.4, 0.55, cragBroad);
+    farSnow = mix(farSnow, smoothstep(0.35, 0.65, max(cragFlat, cragStreak) + (cragFine - 0.5) * 0.5), cragFar);
+  }
+  farSnow *= farAbove * farFace;
+  farSnowCover = farSnow;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.81, 0.85) * (0.9 + farFine * 0.1), farSnow);
 }
 #endif
 float farVeiled = smoothstep(${farRange.from.toFixed(1)}, ${farRange.to.toFixed(1)}, fieldReach) * fieldVeil;
-float farHollow = farFace * (1.0 - smoothstep(0.25, 0.6, farRidge));
+float farHollow = mix(farFace * (1.0 - smoothstep(0.25, 0.6, farRidge)), smoothstep(0.48, 0.62, cragValue), crag);
 float farRib = smoothstep(${farRange.rib.steep[0].toFixed(2)}, ${farRange.rib.steep[1].toFixed(2)}, fieldSlope) * smoothstep(${farRange.rib.crest[0].toFixed(2)}, ${farRange.rib.crest[1].toFixed(2)}, farRidge) * farFace;
 float farWhite = smoothstep(${farRange.rib.white[0].toFixed(2)}, ${farRange.rib.white[1].toFixed(2)}, dot(diffuseColor.rgb, vec3(0.3333)));
 diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * ${farRange.rib.tone.toFixed(2)}, farRib * farWhite * farVeiled * ${farRange.rib.share.toFixed(2)});
 float farSteep = smoothstep(${farRange.steep.slope[0].toFixed(2)}, ${farRange.steep.slope[1].toFixed(2)}, fieldSlope) * farVeiled;
 diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * ${farRange.rib.tone.toFixed(2)}, farSteep * farWhite * (1.0 - farHollow) * ${farRange.steep.bare.toFixed(2)});
 diffuseColor.rgb *= mix(vec3(1.0), ${vector(farRange.steep.rock)}, farSteep);
+if (crag > 0.0) {
+  float cragTop = smoothstep(0.0, 0.06, cragStep) * (1.0 - smoothstep(0.1, 0.22, cragStep));
+  float cragUnder = smoothstep(0.7, 0.97, cragStep);
+  float cragTone = clamp(1.0 + (0.5 - cragBroad) * ${farCrag.shade.toFixed(2)} * 2.0, 0.4, 1.6) * (1.0 + (0.5 - cragFine) * ${farCrag.lift.toFixed(2)} * 2.0) * (1.0 + (cragTop * 0.6 - cragUnder) * ${farCrag.ledge.toFixed(2)} * cragPatch);
+  diffuseColor.rgb *= mix(1.0, cragTone, crag * (1.0 - max(fieldPack, farSnowCover)));
+}
+diffuseColor.rgb *= mix(1.0, ${farCrag.nightSnow.toFixed(2)}, fieldNight * max(fieldPack, farSnowCover) * smoothstep(${farCrag.from.toFixed(1)}, ${farCrag.to.toFixed(1)}, fieldReach));
 float farSky = mix(1.0, mix(${farRange.sky.closed.toFixed(2)}, ${farRange.sky.bright.toFixed(2)}, smoothstep(${farRange.sky.open[0].toFixed(2)}, ${farRange.sky.open[1].toFixed(2)}, fieldNormal.y)) * (1.0 - farHollow * ${farRange.hollow.toFixed(2)}), farVeiled);
 #ifdef FOG_EXP2
 if (fieldMurk > 0.0) {
@@ -1042,7 +1102,7 @@ if (sandRelief > 0.0) {
   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
   normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(sandHeight), dFdy(sandHeight)), faceDirection);
 }
-float farHeight = farRidge * ${farRelief.depth.toFixed(1)} * farFace * (1.0 - smoothstep(${farRelief.bumpFade[0].toFixed(1)}, ${farRelief.bumpFade[1].toFixed(1)}, length(vViewPosition)));
+float farHeight = (farRidge * ${farRelief.depth.toFixed(1)} * farFace - (cragValue - 0.5) * ${farCrag.depth.toFixed(1)} * crag) * (1.0 - smoothstep(${farRelief.bumpFade[0].toFixed(1)}, ${farRelief.bumpFade[1].toFixed(1)}, length(vViewPosition)));
 vec2 farSlope = vec2(dFdx(farHeight), dFdy(farHeight));
 if (fieldFarBump > 0.5) normal = perturbNormalArb(-vViewPosition, normal, farSlope, faceDirection);
 #endif
