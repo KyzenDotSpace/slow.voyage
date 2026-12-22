@@ -1981,15 +1981,128 @@ input[type="range"] {
 .dialog .primary-button:not(:disabled):hover {
   background: var(--primary-hover);
 }
-.pause-dialog {
-  text-align: center;
+.modal-shell.is-menu {
+  margin: 0;
+  inset: 0 auto 0 0;
+  width: min(500px, calc(100vw / var(--ui)));
+  max-width: none;
+  height: calc(100dvh / var(--ui));
+  max-height: none;
+  animation: menu-in 0.32s ease;
 }
-.pause-dialog > .text-button {
-  margin: 21px auto 0;
+.modal-shell.is-menu::backdrop {
+  background: linear-gradient(90deg, #050706f2 0%, #050706db 30%, #0507068c 50%, #05070600 74%);
+  backdrop-filter: none;
+  animation: appear 0.32s ease;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+.pause-dialog {
   display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: max(64px, env(safe-area-inset-top)) 44px max(40px, env(safe-area-inset-bottom))
+    max(56px, env(safe-area-inset-left));
+  color: var(--ink);
+  text-shadow: 0 1px 14px #0009;
+}
+.pause-dialog .eyebrow {
   color: var(--soft);
+  font-size: 12px;
+  letter-spacing: 0.3em;
+}
+.pause-dialog h2 {
+  font:
+    300 46px / 1.08 "Manrope",
+    sans-serif;
+  letter-spacing: -1.6px;
+  margin: 16px 0 12px;
+}
+.pause-dialog > p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--soft);
+}
+.pause-menu {
+  display: grid;
+  margin-top: 40px;
+  border-top: 1px solid var(--line);
+}
+.pause-menu button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 18px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font:
+    400 17px "DM Sans",
+    sans-serif;
+  letter-spacing: 0.01em;
+  text-align: left;
+  text-shadow: inherit;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
+}
+.pause-menu button svg {
+  flex-shrink: 0;
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+.pause-menu button:hover,
+.pause-menu button:focus-visible {
+  background: #ffffff14;
+  outline: none;
+}
+.pause-menu button.is-primary {
+  background: var(--hud-amber);
+  color: #16130c;
+  font-weight: 600;
   text-shadow: none;
-  justify-content: center;
+}
+.pause-menu button.is-primary:hover,
+.pause-menu button.is-primary:focus-visible {
+  background: #f6c25c;
+}
+.pause-dialog .trip {
+  margin: auto 0 0;
+  padding-top: 32px;
+  border: 0;
+  font-size: 12px;
+}
+.pause-keys {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pause-keys kbd {
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .pause-keys {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .modal-shell.is-menu::backdrop {
+    background: #050706d6;
+  }
+  .pause-dialog {
+    padding-right: 28px;
+    padding-left: max(28px, env(safe-area-inset-left));
+  }
+  .pause-dialog h2 {
+    font-size: 38px;
+  }
 }
 .help-dialog {
   padding: 31px;
@@ -2714,41 +2827,25 @@ input[type="range"] {
 }
 @media (max-height: 500px) and (orientation: landscape) {
   .pause-dialog {
-    width: min(600px, calc(100vw / var(--ui) - 32px));
-    padding: 22px 28px;
-    display: grid;
-    grid-template-columns: 1fr auto;
-    column-gap: 28px;
-    align-items: center;
-    text-align: left;
-  }
-  .pause-dialog > * {
-    grid-column: 1;
+    padding-top: max(22px, env(safe-area-inset-top));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
   .pause-dialog h2 {
-    margin: 6px 0 2px;
-    font-size: 26px;
+    margin: 8px 0 4px;
+    font-size: 28px;
+  }
+  .pause-dialog > p {
+    display: none;
+  }
+  .pause-menu {
+    margin-top: 14px;
+  }
+  .pause-menu button {
+    min-height: 42px;
+    font-size: 15px;
   }
   .pause-dialog .trip {
-    margin: 12px 0 0;
-  }
-  .pause-dialog .trip > span {
-    padding: 10px 0 8px;
-  }
-  .pause-dialog .trip b {
-    font-size: 22px;
-  }
-  .pause-dialog > .primary-button {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    align-self: end;
-    margin: 0;
-  }
-  .pause-dialog > .text-button {
-    grid-column: 2;
-    grid-row: 3 / 5;
-    align-self: start;
-    margin: 10px auto 0;
+    padding-top: 10px;
   }
 }
 @media (pointer: coarse) and (max-height: 500px) and (max-width: 760px) {

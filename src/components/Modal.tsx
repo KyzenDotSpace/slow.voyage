@@ -5,11 +5,13 @@ export function Modal({
   titleId,
   onClose,
   closeKey,
+  variant,
 }: {
   children: ReactNode
   titleId?: string
   onClose: () => void
   closeKey?: string
+  variant?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -20,7 +22,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className="modal-shell"
+      className={variant ? `modal-shell ${variant}` : 'modal-shell'}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault()
