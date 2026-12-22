@@ -1157,7 +1157,7 @@ button.hud-card:active {
 }
 .eyebrow {
   display: block;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 2px;
   line-height: 1.5;
@@ -1337,7 +1337,7 @@ kbd {
   right: 18px;
   top: 18px;
   bottom: 18px;
-  width: 452px;
+  width: 488px;
   background: var(--surface);
   backdrop-filter: blur(22px);
   color: var(--ink);
@@ -1356,13 +1356,13 @@ kbd {
   padding: 26px 25px 21px;
 }
 .panel-heading .eyebrow {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
   letter-spacing: 2.4px;
 }
 .panel-heading h2 {
   font:
-    300 22px "Manrope",
+    300 28px "Manrope",
     sans-serif;
   letter-spacing: -0.65px;
   margin: 9px 0 0;
@@ -1383,11 +1383,11 @@ kbd {
   gap: 22px;
 }
 .panel-tabs > button {
-  padding: 9px 0 12px;
+  padding: 12px 0 14px;
   text-transform: uppercase;
   background: transparent;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.16em;
   position: relative;
 }
@@ -1411,20 +1411,20 @@ kbd {
   padding: 5px 25px 10px;
 }
 .setting-section {
-  padding: 19px 0;
+  padding: 23px 0;
   border-bottom: 1px solid var(--line);
 }
 .setting-section:last-child {
   border: 0;
 }
 .setting-section h3 {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
   margin: 0 0 13px;
   letter-spacing: 0.2px;
 }
 .setting-section > p {
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.8;
   color: var(--muted);
   margin: 9px 0 13px;
@@ -1459,11 +1459,11 @@ kbd {
   gap: 5px;
 }
 .landscape-option strong {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
 }
 .landscape-option small {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
 }
 .engine-dropdown {
@@ -1496,7 +1496,7 @@ kbd {
   margin-top: 0;
 }
 .engine-label {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.6px;
   text-transform: uppercase;
@@ -1522,15 +1522,15 @@ kbd {
   min-width: 0;
 }
 .engine-face strong {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
 }
 .engine-face small {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
 }
 .engine-placeholder {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
 }
 .engine-current:disabled {
@@ -1572,12 +1572,12 @@ kbd {
   outline: none;
   background: transparent;
   font: inherit;
-  font-size: 10px;
+  font-size: 13px;
   padding: 9px 0;
   color: var(--ink);
 }
 .engine-count {
-  font-size: 9px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .engine-menu {
@@ -1602,7 +1602,7 @@ kbd {
 .engine-menu .engine-option .engine-badge {
   flex-basis: 44px;
   height: 30px;
-  font-size: 9px;
+  font-size: 12px;
 }
 .engine-menu .engine-option:hover,
 .engine-menu .engine-option:focus-visible {
@@ -1622,7 +1622,7 @@ kbd {
   white-space: nowrap;
 }
 .engine-empty {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
   margin: 8px 2px;
 }
@@ -1644,7 +1644,7 @@ kbd {
   gap: 7px;
 }
 .engine-family h4 {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.6px;
   text-transform: uppercase;
@@ -1664,7 +1664,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.4px;
 }
@@ -1692,7 +1692,7 @@ kbd {
   flex: 1;
   padding: 14px 3px 11px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
 }
 .option-row > button.selected {
   border-color: var(--selected-line);
@@ -1704,7 +1704,7 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  font-size: 9px;
+  font-size: 12px;
   border: 1px solid var(--line-strong);
   border-radius: 5px;
   width: 100%;
@@ -1719,7 +1719,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
   border-top: 1px solid var(--line);
   padding: 17px 25px;
@@ -1735,8 +1735,8 @@ kbd {
   background: transparent;
   text-transform: capitalize;
   color: var(--muted);
-  font-size: 9px;
-  padding: 9px 5px;
+  font-size: 12px;
+  padding: 11px 6px;
   border-radius: 3px;
   flex: 1;
 }
@@ -1751,7 +1751,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 13px;
   margin: 0 0 13px;
 }
 .controller-mapping {
@@ -1761,7 +1761,7 @@ kbd {
 }
 .controller-mapping p {
   color: var(--soft);
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.7;
   margin: 12px 0;
 }
@@ -1769,7 +1769,7 @@ kbd {
   display: grid;
   gap: 8px;
   margin: 20px 0;
-  font-size: 10px;
+  font-size: 13px;
 }
 .mapping-preset select {
   min-width: 0;
@@ -1790,7 +1790,7 @@ kbd {
 }
 .mapping-group h4,
 .mapping-group summary {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--strong);
   padding: 14px 0;
@@ -1809,7 +1809,7 @@ kbd {
 }
 .binding-description {
   min-width: 0;
-  font-size: 11px;
+  font-size: 14px;
   color: var(--strong);
 }
 .binding-description small {
@@ -1818,7 +1818,7 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--soft);
-  font-size: 9px;
+  font-size: 12px;
   margin: 5px 0;
 }
 .binding-meter {
@@ -1846,7 +1846,7 @@ kbd {
   background: var(--control);
   color: var(--control-text);
   padding: 8px 10px;
-  font-size: 10px;
+  font-size: 13px;
 }
 .mapping-clear {
   width: 30px;
@@ -1862,14 +1862,14 @@ kbd {
   background: var(--selected);
 }
 .mapping-capture h4 {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 500;
   margin: 0;
 }
 .mapping-capture > small {
   display: block;
   overflow-wrap: anywhere;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--soft);
 }
 .mapping-capture-actions {
@@ -1906,7 +1906,7 @@ input[type="range"] {
   padding: 12px;
   text-align: left;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .vehicle-options > button.selected {
   background: var(--selected);
@@ -2006,7 +2006,7 @@ input[type="range"] {
   height: 28px;
 }
 .help-dialog h2 {
-  font-size: 27px;
+  font-size: 32px;
 }
 .key-list {
   margin: 22px 0;
@@ -2015,14 +2015,14 @@ input[type="range"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 13px;
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
   color: var(--soft);
 }
 .key-list kbd {
   border-color: var(--line-strong);
-  font-size: 9px;
+  font-size: 12px;
   color: var(--control-text);
 }
 .help-note {
@@ -2033,7 +2033,7 @@ input[type="range"] {
   padding-top: 5px;
 }
 .help-note p {
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.8;
   margin: 0;
 }
@@ -2098,7 +2098,7 @@ input[type="range"] {
   align-items: center;
   min-height: 24px;
   gap: 10px;
-  font-size: 12px;
+  font-size: 15px;
   cursor: pointer;
 }
 .check-option input {
@@ -2192,11 +2192,11 @@ input[type="range"] {
   gap: 3px;
 }
 .supercar-options strong {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
 }
 .supercar-options small {
-  font-size: 9px;
+  font-size: 12px;
   opacity: 0.8;
 }
 .supercar-options > button > svg:last-child:not(:first-child) {
@@ -2241,7 +2241,7 @@ input[type="range"] {
 .garage-prompt kbd,
 .garage-footer kbd {
   font: inherit;
-  font-size: 9px;
+  font-size: 12px;
   padding: 2px 6px;
   border: 1px solid currentColor;
   border-radius: 3px;
@@ -2303,7 +2303,7 @@ input[type="range"] {
   border: 1px solid #f2b33d59;
   background: #f2b33d14;
   color: var(--hud-amber);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -2371,7 +2371,7 @@ input[type="range"] {
   min-height: 64px;
   padding: 9px 2px 8px;
   color: var(--soft);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 500;
 }
 .wheel-options > button.selected {
@@ -2390,7 +2390,7 @@ input[type="range"] {
   border: 1px solid #ffffff2e;
   background: transparent;
   color: var(--hud-ink);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -2409,7 +2409,7 @@ input[type="range"] {
   gap: 12px;
   padding: 14px 25px 20px;
   border-top: 1px solid var(--line);
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
 }
 .garage-footer .primary-button {
@@ -2424,7 +2424,7 @@ input[type="range"] {
   padding: 18px 20px 14px;
 }
 .garage-panel.is-busy .panel-heading h2 {
-  font-size: 19px;
+  font-size: 24px;
 }
 .garage-panel.is-busy .garage-progress {
   margin: 0 20px;
@@ -2435,7 +2435,7 @@ input[type="range"] {
 }
 .garage-hint {
   margin: 12px 20px 0;
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
 }
 .garage-hint kbd {
@@ -2577,11 +2577,11 @@ input[type="range"] {
   padding: 0 3px 3px;
 }
 .engine-menu.is-gallery .engine-option strong {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
 }
 .engine-menu.is-gallery .engine-option small {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.35;
 }
@@ -2610,7 +2610,7 @@ input[type="range"] {
   justify-content: center;
   gap: 7px;
   text-transform: none;
-  font-size: 10px;
+  font-size: 13px;
 }
 .drive > :not(canvas, .scene-shade, .loading-cover),
 .loading-meter {
@@ -2687,7 +2687,7 @@ input[type="range"] {
   }
   .panel-heading h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: 22px;
   }
   .panel-tabs {
     padding: 0 20px;
@@ -2700,7 +2700,7 @@ input[type="range"] {
   }
   .help-dialog h2 {
     margin: 0 0 4px;
-    font-size: 20px;
+    font-size: 24px;
   }
   .help-dialog > .icon-button {
     top: 8px;
