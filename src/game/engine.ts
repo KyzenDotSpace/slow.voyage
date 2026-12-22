@@ -100,6 +100,7 @@ import {
   lampDemand,
   lampWarm,
   lampWeather,
+  noseDive,
 } from './lamps'
 import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
@@ -228,7 +229,8 @@ export const tailSpill = {
   drop: 0.9,
   back: 0.4,
   lower: 0.3,
-  wet: [8, 20] as const,
+  wet: 1,
+  streak: [5, 8] as const,
 }
 
 const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
@@ -1688,6 +1690,7 @@ export class RoadEngine {
             headBeam.decay,
           ),
       )
+    for (const light of this.headlights) light.shadow.camera.near = headBeam.near
     const kerb = this.settings.rightHandDrive ? -1 : 1
     if (this.dippedCookie?.userData.kerb !== kerb) {
       const cookie = headlightCookie(kerb)
@@ -1869,7 +1872,10 @@ export class RoadEngine {
   }
   aimHeadlights(high: number, level: number) {
     const cookie = high > 0.5 ? this.mainCookie : this.dippedCookie
+    const { wheels, metrics } = this.physics.suspension
+    const raise = noseDive(wheels, metrics.wheelbase) * (headBeam.aim - headBeam.lead)
     for (const [index, light] of this.headlights.entries()) {
+      light.target.position.y = light.position.y + raise
       light.intensity =
         index < this.car.headlightPositions.length
           ? headBeam.intensity * level * (1 + (highBeam.intensity - 1) * high)
@@ -2487,15 +2493,18 @@ export class RoadEngine {
       light.intensity *= wrecked.heads[index] ?? 1
     this.spill.intensity = 0
     const stop = this.car.brakeGlow ?? (braking ? 1 : 0)
+    const wetness = this.terrain.roadWetness.value
+    const spillWet = 1 + tailSpill.wet * wetness
+    const [streakDay, streakNight] = tailSpill.streak
+    this.terrain.roadSurface.streakGain =
+      (1 + (streakDay + (streakNight - streakDay) * this.lampDim ** 3) * wetness) / spillWet
     for (const [index, light] of this.tailGlow.entries())
       light.intensity =
         beams *
         (tailSpill.tail + tailSpill.stop * stop) *
         (wrecked.tails[index] ?? 1) *
         (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2 *
-        (1 +
-          (tailSpill.wet[0] + (tailSpill.wet[1] - tailSpill.wet[0]) * this.lampDim ** 3) *
-            this.terrain.roadWetness.value)
+        spillWet
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
