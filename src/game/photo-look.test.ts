@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
-import { airAloft, airChunk, airLook, mistFor, mistLook } from './cinema'
+import { airAloft, airChunk, airLook, depthSpot, mistFor, mistLook } from './cinema'
 import { adaptExposure, exposureMeter, exposureTarget } from './exposure'
 import { gradeColor, gradeLutPixels } from './grade'
 import {
   beamGloom,
   beamHaze,
   beamRim,
+  dippedPattern,
   headBeam,
   highBeam,
   insideBeams,
@@ -14,6 +15,9 @@ import {
   lampThreshold,
   lampWarm,
   lowBeam,
+  mainPattern,
+  noseDive,
+  spotBackscatter,
 } from './lamps'
 
 const saturation = ([red, green, blue]: number[]) => {
@@ -171,6 +175,18 @@ test('the dipped beam lights the verges softly out to 10 to 15 m and not like a 
   expect(headBeam.angle * (1 - headBeam.penumbra)).toBeGreaterThan(0.85)
 })
 
+test('ground near the car returns more of the headlamps and distant ground does not burn out', () => {
+  const { near, far, from, to } = headBeam.groundReturn
+  expect(near).toBeGreaterThan(1.4)
+  expect(near).toBeLessThan(2.2)
+  expect(far * headBeam.backscatter).toBeLessThan(0.6)
+  expect(to).toBeLessThanOrEqual(mainPattern.from)
+  expect(from).toBeLessThan(dippedPattern.hot)
+  expect(spotBackscatter('#include <lights_fragment_begin>')).toContain(
+    'dot( beamBent, directLight.direction ) ) * beamReturn - beamFlat',
+  )
+})
+
 test('mist lies low in valleys past a clear near zone and never in dry landscapes', () => {
   expect(mistLook.near).toBeGreaterThanOrEqual(100)
   expect(mistLook.top).toBeLessThan(60)
@@ -203,4 +219,41 @@ test('mist over open water is thinner and no brighter than the air, so the sea k
   expect(mistLook.seaLift).toBeLessThanOrEqual(1)
   expect(mistLook.seaLevel[1]).toBeLessThan(mistLook.top)
   expect(airChunk).toContain('float sea = step(1.001, mirrored)')
+})
+
+test('the beam pattern covers the road from where the lamp cone first touches it, so no raw strip shows in front of the car', () => {
+  const lowestLamp = 0.3
+  expect(headBeam.near).toBeLessThan(lowestLamp / Math.tan(headBeam.angle) / 2)
+})
+
+test('the lamps stay level with the road when braking pushes the nose down', () => {
+  const height = 0.65
+  const wheelbase = 2.5
+  const dive = (1.5 * Math.PI) / 180
+  const wheels = [true, true, false, false].map((front) => ({
+    front,
+    offset: ((front ? 1 : -1) * Math.tan(dive) * wheelbase) / 2,
+  }))
+  const light = (tilt: number) =>
+    lowBeam(0, tilt - Math.atan(height / 15), 1) / (15 * 15 + height * height)
+  const levelled = dive - Math.atan(noseDive(wheels, wheelbase))
+  expect(light(dive)).toBeGreaterThan(light(0) * 4)
+  expect(light(levelled)).toBeCloseTo(light(0), 6)
+  expect(noseDive([], wheelbase)).toBe(0)
+})
+
+test('contact shading places each point at the depth pixel it read, so a flat road never stripes', () => {
+  expect(depthSpot).toContain('floor(uv * size) + 0.5')
+  const height = 1.5
+  const focal = 1.4
+  const rows = 540
+  const centre = (row: number) => (row + 0.5) / rows
+  const depthAt = (row: number) => (height * focal) / Math.abs(centre(row) * 2 - 1)
+  const above = (at: number, row: number) => height - (depthAt(row) * Math.abs(at * 2 - 1)) / focal
+  for (let half = 10; half < 120; half++) {
+    const corner = (half * 2 + 1) / rows
+    const row = Math.floor(corner * rows)
+    expect(Math.abs(above(corner, row))).toBeGreaterThan(1e-4)
+    expect(above(centre(row), row)).toBeCloseTo(0, 9)
+  }
 })

@@ -347,6 +347,7 @@ export class World {
         frame.level,
         shaped,
         this.shapeSeed,
+        this.roadway.halfWidth,
       )
       return crossed >= shaped ? crossed : Math.min(shaped, shelved(crossed))
     }
@@ -355,13 +356,15 @@ export class World {
     const center = row?.center ?? this.road(s)
     const offset = position - center.x
     const frame = Math.abs(offset) < 40 ? roadCoordinates(this, position, s, center) : null
+    const square = 1 - smoothStep(clamp((Math.abs(offset) - 20) / 20, 0, 1))
     return crossingGround(
       site,
-      s,
+      frame ? s + (frame.s - s) * square : s,
       frame?.distance ?? offset,
       frame?.road.y ?? center.y,
       shaped,
       this.shapeSeed,
+      this.roadway.halfWidth,
     )
   }
   private shaped(

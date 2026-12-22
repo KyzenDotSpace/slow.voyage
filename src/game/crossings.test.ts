@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { crossingSolids } from './crossing-build'
+import * as THREE from 'three'
+import { crossingParts, crossingSolids } from './crossing-build'
 import {
   type Crossing,
   channelPoint,
@@ -8,9 +9,11 @@ import {
   crossingOn,
   crossingWall,
 } from './crossings'
+import { groundGeometry } from './ground'
+import { groundLayout } from './ground-grid'
 import { landscapeIds } from './landscapes'
 import { CarPhysics } from './physics'
-import { roadCoordinates, roadPoint } from './road'
+import { roadCoordinates, roadPoint, roadWidths } from './road'
 import { clearRoad, drive, loadModels, prepare, report } from './traffic-trials'
 import { defaults, type Landscape, World } from './world'
 
@@ -83,6 +86,87 @@ describe('crossings', () => {
       expect(Math.abs(floor.height - middle.road.y)).toBeLessThan(0.3)
     }
   })
+
+  test.each(roadWidths)(
+    'the rock cut stays clear of the portal opening on a %s road',
+    (roadWidth) => {
+      for (const landscape of ['alpine', 'canyon', 'fjord', 'jungle', 'forest'] as const) {
+        const world = new World({ ...defaults, landscape, roadWidth })
+        const site = sitesIn(world, 60000).find((candidate) => candidate.kind === 'tunnel')
+        if (!site) throw new Error(`no tunnel in ${landscape}`)
+        const wall = crossingWall(world, site).offset
+        for (const [face, outward] of [
+          [site.start, -1],
+          [site.end, 1],
+        ] as const)
+          for (let out = 0.1; out <= 8; out += 0.4)
+            for (const distance of [-wall, -wall + 0.5, wall - 0.5, wall]) {
+              const { road, height } = at(world, face + outward * out, distance)
+              expect(height - road.y).toBeLessThan(0.3)
+            }
+      }
+    },
+  )
+
+  test.each(roadWidths)('no ground crosses the tunnel opening on a %s road', (roadWidth) => {
+    for (const landscape of ['alpine', 'canyon', 'fjord', 'jungle', 'forest'] as const) {
+      const world = new World({ ...defaults, landscape, roadWidth })
+      const wall = world.roadway.halfWidth + crossingLayout.tunnel.wall
+      for (const site of sitesIn(world, 60000).filter(({ kind }) => kind === 'tunnel'))
+        for (const face of [site.start, site.end]) {
+          const first = Math.floor((face - 8) / groundLayout.tileLength) * groundLayout.tileLength
+          for (const tile of [first, first + groundLayout.tileLength]) {
+            const ground = groundGeometry(world, tile, new THREE.Color(), new THREE.Color())
+            const mesh = new THREE.Mesh(
+              ground,
+              new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+            )
+            for (const distance of [-wall + 0.15, -wall / 2, 0, wall / 2, wall - 0.15])
+              for (const rise of [0.7, 2, 3.4]) {
+                const from = roadPoint(world.road(face - 8), face - 8, distance)
+                const to = roadPoint(world.road(face + 8), face + 8, distance)
+                const origin = new THREE.Vector3(from.x, from.y + rise, tile - from.s)
+                const end = new THREE.Vector3(to.x, to.y + rise, tile - to.s)
+                const reach = origin.distanceTo(end)
+                const ray = new THREE.Raycaster(origin, end.sub(origin).normalize(), 0, reach)
+                expect(ray.intersectObject(mesh)).toHaveLength(0)
+              }
+            ground.dispose()
+          }
+        }
+    }
+  })
+
+  test.each(roadWidths)(
+    'the lining and the portal never share a surface on a %s road',
+    (roadWidth) => {
+      const world = new World({ ...defaults, landscape: 'jungle', roadWidth })
+      const site = sitesIn(world, 60000).find((candidate) => candidate.kind === 'tunnel')
+      if (!site) throw new Error('no tunnel in jungle')
+      const start = site.start - 20
+      const { body } = crossingParts(world, site, start, site.end - site.start + 40)
+      if (!body) throw new Error('no tunnel body')
+      const mesh = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+      const { thickness } = crossingLayout.tunnel
+      for (const [face, outward] of [
+        [site.start, -1],
+        [site.end, 1],
+      ] as const)
+        for (let out = -0.6; out < thickness - 0.15; out += 0.09)
+          for (const rise of [0.6, 2, 3.2, 5])
+            for (const side of [-1, 1]) {
+              const s = face + outward * out
+              const road = world.road(s)
+              const ray = new THREE.Raycaster(
+                new THREE.Vector3(road.x, road.y + rise, start - s),
+                new THREE.Vector3(side * Math.cos(road.yaw), 0, -side * Math.sin(road.yaw)),
+              )
+              const [first, second] = ray.intersectObject(mesh)
+              expect(first).toBeDefined()
+              if (first && second) expect(second.distance - first.distance).toBeGreaterThan(0.025)
+            }
+    },
+  )
 
   test('a bridge spans a gorge or river well below its deck, and the deck carries the car to the parapet', () => {
     for (const landscape of ['fjord', 'highlands', 'canyon'] as const) {

@@ -57,6 +57,11 @@ export const wetLook = {
   glintAlong: 0.9,
   glintFilm: 0.5,
   glintFade: 0.06,
+  glintTurn: 0.35,
+  streakReach: 9,
+  streakTaps: 7,
+  streakSoft: 0.12,
+  streakRough: [0.44, 0.24],
   glintGain: 0.7,
   edge: 0.018,
   soak: 0.5,
@@ -169,6 +174,30 @@ function roadConditionTexture(data: Uint8Array) {
   texture.minFilter = THREE.LinearFilter
   texture.needsUpdate = true
   return texture
+}
+
+const spotsBegin = 'SpotLight spotLight;'
+const spotsEnd = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'
+
+export function steadyLamps(fragmentShader: string) {
+  const [film, puddle] = wetLook.streakRough
+  return fragmentShader
+    .replace(
+      spotsBegin,
+      `${spotsBegin}
+	float roadOwnRough = material.roughness;
+	vec3 roadOwnNormal = geometryNormal;
+	material.roughness = mix( material.roughness, mix( ${film.toFixed(2)}, ${puddle.toFixed(2)}, roadStreakPuddle ), roadWetness );
+	geometryNormal = normalize( mix( geometryNormal, nonPerturbedNormal, roadWetness ) );`,
+    )
+    .replace(
+      spotsEnd,
+      `#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
+	material.roughness = roadOwnRough;
+	geometryNormal = roadOwnNormal;
+#endif
+${spotsEnd}`,
+    )
 }
 
 const cells = `
@@ -410,6 +439,7 @@ export class RoadSurface {
   beamSource: (() => { group: THREE.Object3D; beams: readonly RoadBeam[] } | null) | null = null
   material: THREE.MeshStandardMaterial
   marking: ReturnType<typeof roadMarkingMaterial>
+  streakGain = 1
   constructor(
     private asphalt: THREE.Texture,
     private photo: { albedo: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture } | null,
@@ -672,6 +702,16 @@ if ((roadSnow>0.0 || roadWetness>0.0) && pathDistance<${(pathSpan / 2).toFixed(1
   roadPath*=1.0-smoothstep(${(pathSpan * 0.33).toFixed(1)},${(pathSpan * 0.48).toFixed(1)},pathDistance);
 }
 roadPuddle*=1.0-roadPath*0.88;
+float roadStreakPuddle = 0.0;
+if (roadWetness > 0.0) {
+  for (int tap = 0; tap < ${wetLook.streakTaps}; tap++) {
+    float ahead = (float(tap) / ${fixed(wetLook.streakTaps - 1, 1)} * 2.0 - 1.0) * ${fixed(wetLook.streakReach / roadConditionLayout.span, 6)};
+    float state = textureLod(roadConditionMap, roadGrid + roadGridCarry + vec2(0.0, ahead), 0.0).r;
+    roadStreakPuddle += smoothstep(roadPuddleLevel - ${fixed(wetLook.streakSoft)}, roadPuddleLevel + ${fixed(wetLook.streakSoft)}, state);
+  }
+  roadStreakPuddle /= ${fixed(wetLook.streakTaps, 1)};
+}
+float roadStreakWet = roadWetness * mix(${fixed(wetLook.glintFilm)}, 1.0, roadStreakPuddle) * (1.0 - roadPath * 0.6);
 float roadChip = fieldGrainAt(roadPosition * 63.0, vec2(0.0,63.0));
 float chipDetail = 1.0 - smoothstep(0.008,0.035,length(fwidth(roadPosition)));
 diffuseColor.rgb *= (0.81+0.38*roadGrit) * (1.0+(roadChip-0.5)*0.52*chipDetail);
@@ -771,13 +811,13 @@ if (roadLampWet > 0.0) {
 #endif
 if (roadLampWet > 0.0) {
   vec3 roadPoint = -vViewPosition;
-  vec3 roadMirror = reflect(normalize(roadPoint), normal);
+  vec3 roadMirror = reflect(normalize(roadPoint), nonPerturbedNormal);
   for (int lamp = 0; lamp < 2; lamp++) {
     vec3 toLamp = roadLamps[lamp] - roadPoint;
     float lampReach = length(toLamp);
     vec3 miss = roadMirror - toLamp / max(lampReach, 1e-3);
     float streak = exp(-miss.x * miss.x / ${fixed(wetLook.glintAcross ** 2)} - dot(miss.yz, miss.yz) / ${fixed(wetLook.glintAlong ** 2)});
-    gl_FragColor.rgb += roadLampGlow[lamp] * streak * roadLampWet * (0.3 + 0.7 * roadGlance) * ${fixed(wetLook.glintGain)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
+    gl_FragColor.rgb += roadLampGlow[lamp] * streak * roadStreakWet * (0.3 + 0.7 * roadGlance) * ${fixed(wetLook.glintGain)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
   }
   for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
     vec4 beamAt = roadBeams[beam];
@@ -787,7 +827,7 @@ if (roadLampWet > 0.0) {
     float lampReach = length(toLamp);
     vec3 miss = roadMirror - toLamp / max(lampReach, 1e-3);
     float streak = exp(-miss.x * miss.x / ${fixed(wetLook.glintAcross ** 2)} - dot(miss.yz, miss.yz) / ${fixed(wetLook.glintAlong ** 2)});
-    gl_FragColor.rgb += ${roadBeamLook.color} * beamAt.w * facing * facing * streak * roadLampWet * (0.3 + 0.7 * roadGlance) * ${fixed(roadBeamLook.glint)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
+    gl_FragColor.rgb += ${roadBeamLook.color} * beamAt.w * facing * facing * streak * roadStreakWet * (0.3 + 0.7 * roadGlance) * ${fixed(roadBeamLook.glint)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
   }
 }
 vec3 roadUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
@@ -813,7 +853,7 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
         `#include <lights_physical_fragment>
 material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
       )
-      shader.fragmentShader = litUnder(shader.fragmentShader, 'roadOpen')
+      shader.fragmentShader = steadyLamps(litUnder(shader.fragmentShader, 'roadOpen'))
     }
     this.material.customProgramCacheKey = () =>
       `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered`
@@ -829,8 +869,10 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
       for (const texture of [this.photo.albedo, this.photo.normal])
         texture.repeat.x = width * asphaltGrain.photo
   }
-  glintFrom(lights: THREE.Light[]) {
+  glintFrom(lights: THREE.SpotLight[]) {
     const place = new THREE.Vector3()
+    const aim = new THREE.Vector3()
+    const eye = new THREE.Vector3()
     this.material.onBeforeRender = (_renderer, _scene, camera) => {
       this.placeBeams(camera)
       for (const [index, glow] of this.uniforms.roadLampGlow.value.entries()) {
@@ -840,10 +882,12 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
           glow.setRGB(0, 0, 0)
           continue
         }
-        spot.copy(
-          place.setFromMatrixPosition(light.matrixWorld).applyMatrix4(camera.matrixWorldInverse),
-        )
-        glow.copy(light.color).multiplyScalar(light.intensity)
+        place.setFromMatrixPosition(light.matrixWorld)
+        aim.setFromMatrixPosition(light.target.matrixWorld).sub(place).setY(0).normalize()
+        eye.setFromMatrixPosition(camera.matrixWorld).sub(place).setY(0).normalize()
+        const seen = THREE.MathUtils.smoothstep(aim.dot(eye), 0, wetLook.glintTurn)
+        spot.copy(place.applyMatrix4(camera.matrixWorldInverse))
+        glow.copy(light.color).multiplyScalar(light.intensity * this.streakGain * seen)
       }
     }
   }

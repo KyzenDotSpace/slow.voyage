@@ -164,6 +164,32 @@ export function drivesOnTheLeft(
   return rightHandZones.includes(zone) || languages.some((language) => /-IN$/i.test(language))
 }
 
+const chosenByTheGame = [
+  'season',
+  'weather',
+  'roadWidth',
+  'roadWear',
+  'life',
+  'traffic',
+  'grip',
+  'power',
+  'blood',
+  'rocks',
+  'tachometer',
+  'callouts',
+  'onePedal',
+  'laneCruise',
+  'antilock',
+  'brakeDistribution',
+  'tractionControl',
+  'steeringAssist',
+] as const satisfies readonly (keyof Settings)[]
+
+function withoutRetired(settings: Settings): Settings {
+  const kept = Object.fromEntries(chosenByTheGame.map((key) => [key, defaults[key]]))
+  return { ...settings, ...kept }
+}
+
 interface Store {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
@@ -185,7 +211,7 @@ export function loadSettings(
   const fallback = { ...defaults, seed: freshSeed(roll) }
   try {
     const stored = JSON.parse(store?.getItem('slow-voyage-settings') ?? 'null')
-    const settings = decodeSettings(stored)
+    const settings = withoutRetired(decodeSettings(stored))
     if (typeof stored?.rightHandDrive !== 'boolean') settings.rightHandDrive = drivesOnTheLeft()
     const chosen = playerChoseQuality(store) && typeof stored?.quality === 'string'
     return { ...settings, quality: chosen ? settings.quality : tier(), seed: fallback.seed }

@@ -528,3 +528,29 @@ test('the cinematic autodrive camera takes the shot it is given, cuts without ea
   view.update(subject, world, 'chase', 1 / 60)
   expect(camera.position.distanceTo(director.position)).toBeGreaterThan(1)
 })
+
+test.each(vehicles)(
+  'on an upright phone the start view holds the whole %s above the word Drive',
+  (vehicle) => {
+    const model = createVehicleModel({ ...defaults, vehicle })
+    const box = new THREE.Box3().setFromObject(model.exterior ?? model.group)
+    model.dispose()
+    const world = new World({ ...defaults, vehicle })
+    world.surface = () => ({ height: 0, slopeX: 0, slopeS: 0, onRoad: true, sand: false })
+    const camera = new THREE.PerspectiveCamera(68, 412 / 839, 0.1, 3600)
+    const view = new DrivingCamera(camera)
+    const subject = { x: 0, y: 0, s: 0, yaw: 0, speed: 4, vehicle }
+    for (let frame = 0; frame < 240; frame++) {
+      subject.s += subject.speed / 60
+      view.update(subject, world, 'cinematic', 1 / 60)
+    }
+    camera.updateMatrixWorld()
+    for (const x of [box.min.x, box.max.x])
+      for (const y of [box.min.y, box.max.y])
+        for (const z of [box.min.z, box.max.z]) {
+          const corner = new THREE.Vector3(x, y, z - subject.s).project(camera)
+          expect(Math.abs(corner.x)).toBeLessThan(0.92)
+          expect(corner.y).toBeGreaterThan(-0.36)
+        }
+  },
+)

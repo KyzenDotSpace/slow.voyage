@@ -212,11 +212,12 @@ function tunnel(world: BuildWorld, site: Crossing, start: number, length: number
   const parts = new Parts()
   const glow = new Parts()
   const solids: Trunk[] = []
-  const { thickness, portal, wing, lamp, spring, crown } = crossingLayout.tunnel
+  const { thickness, portal, wing, lamp, spring, crown, lip } = crossingLayout.tunnel
   const wall = crossingWall(world, site).offset
   const [from, to] = clip(start, length, site.start - thickness + 0.1, site.end + thickness - 0.1)
   const arch = vault(wall)
-  sweep(parts, world, from, to, start, () => [
+  const [inner, outer] = clip(start, length, site.start, site.end)
+  sweep(parts, world, inner, outer, start, () => [
     quad(
       [
         [wall, -0.3],
@@ -306,9 +307,13 @@ function tunnel(world: BuildWorld, site: Crossing, start: number, length: number
     shape.lineTo(-reach, portal)
     shape.closePath()
     const hole = new THREE.Path()
-    hole.moveTo(wall, -0.25)
-    for (const point of arch) hole.lineTo(point.d, point.h)
-    hole.lineTo(-wall, -0.25)
+    hole.moveTo(wall - lip, -0.25)
+    for (const point of arch)
+      hole.lineTo(
+        point.d * (1 - lip / wall),
+        spring + (point.h - spring) * (1 - lip / (crown - spring)),
+      )
+    hole.lineTo(-wall + lip, -0.25)
     hole.closePath()
     shape.holes.push(hole)
     const face3 = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })

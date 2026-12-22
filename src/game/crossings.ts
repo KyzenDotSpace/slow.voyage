@@ -41,7 +41,7 @@ export const crossingLayout = {
     face: 9,
     ramp: 24,
     flank: 30,
-    cut: 5.4,
+    cut: 0.7,
     slope: 1.35,
     across: [70, 170],
     wall: 1,
@@ -50,6 +50,7 @@ export const crossingLayout = {
     portal: 10.6,
     wing: 9,
     thickness: 1.4,
+    lip: 0.05,
     floor: 2.5,
     lamp: 7.5,
     crest: {
@@ -299,13 +300,15 @@ export function crossingGround(
   level: number,
   ground: number,
   seed: number,
+  halfWidth: number,
 ) {
   const along = s - site.s
   const half = (site.end - site.start) / 2
   const reach = Math.abs(along - wobble(site, distance))
   const rough = 0.84 + 0.32 * (fault(distance / 21, s / 21, seed + 4409) * 0.5 + 0.5)
   if (site.kind === 'tunnel') {
-    const { flank, cut, slope, across } = crossingLayout.tunnel
+    const { flank, slope, across } = crossingLayout.tunnel
+    const cut = halfWidth + crossingLayout.tunnel.wall + crossingLayout.tunnel.cut
     const { face, ramp, crest } = crossingLayout.tunnel
     const ridge = distance - crest.offset * Math.sign(Math.sin(site.phase))
     const peak =
@@ -380,14 +383,8 @@ export function paved(world: CrossingWorld, s: number, distance: number) {
   )
 }
 
-export function boreFaces(world: CrossingWorld, start: number, length: number) {
-  return crossingsIn(world, start, length)
-    .filter((site) => site.kind === 'tunnel')
-    .map((site) => ({
-      start: site.start,
-      end: site.end,
-      reach: crossingWall(world, site).offset + 0.5,
-    }))
+export function boreReach(world: CrossingWorld) {
+  return world.roadway.halfWidth + crossingLayout.tunnel.wall + 0.5
 }
 
 export function crossingClearing(world: CrossingWorld, x: number, s: number) {

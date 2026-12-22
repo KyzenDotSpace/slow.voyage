@@ -11,9 +11,11 @@ export const headBeam = {
   angle: 1,
   penumbra: 0.1,
   decay: 2,
-  backscatter: 0.5,
+  backscatter: 0.8,
+  groundReturn: { near: 1.7, far: 0.6, from: 20, to: 60 },
   aim: 40,
   lead: 0.3,
+  near: 0.05,
   toeOut: 1.12,
   cookie: { width: 512, height: 1024 },
   height: 0.75,
@@ -30,7 +32,9 @@ export const headBeam = {
   rim: [0.6, 0.97],
 } as const
 
-export const dippedPattern = { hot: 40, near: 0.22, rise: [3, 26], verge: 11 } as const
+export const haloLook = { size: 0.4, glow: 1.1 } as const
+
+export const dippedPattern = { hot: 40, near: 0.35, rise: [3, 26], verge: 9 } as const
 
 export const mainPattern = {
   far: 2.2,
@@ -59,6 +63,7 @@ const directCall =
   'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );'
 
 export function spotBackscatter(fragmentShader: string) {
+  const { near, far, from, to } = headBeam.groundReturn
   const chunk = fragmentShader.replace(
     '#include <lights_fragment_begin>',
     THREE.ShaderChunk.lights_fragment_begin,
@@ -71,7 +76,8 @@ export function spotBackscatter(fragmentShader: string) {
 		{
 			float beamFlat = saturate( dot( geometryNormal, directLight.direction ) );
 			vec3 beamBent = normalize( mix( geometryNormal, directLight.direction, ${headBeam.backscatter.toFixed(2)} ) );
-			reflectedLight.directDiffuse += directLight.color * ( saturate( dot( beamBent, directLight.direction ) ) - beamFlat ) * BRDF_Lambert( material.diffuseColor );
+			float beamReturn = mix( ${near.toFixed(2)}, ${far.toFixed(2)}, smoothstep( ${from.toFixed(1)}, ${to.toFixed(1)}, distance( spotLight.position, geometryPosition ) ) );
+			reflectedLight.directDiffuse += directLight.color * ( saturate( dot( beamBent, directLight.direction ) ) * beamReturn - beamFlat ) * BRDF_Lambert( material.diffuseColor );
 		}`
   return chunk.slice(0, at) + scatter + chunk.slice(at)
 }
@@ -125,6 +131,14 @@ export function lampWarm(level: number, target: number, dt: number) {
   if (dt <= 0 || level < 0) return target
   const step = dt / lampSwitch.warm
   return level + Math.max(-step, Math.min(step, target - level))
+}
+
+export function noseDive(wheels: readonly { front: boolean; offset: number }[], wheelbase: number) {
+  const mean = (front: boolean) => {
+    const axle = wheels.filter((wheel) => wheel.front === front)
+    return axle.reduce((sum, wheel) => sum + wheel.offset, 0) / Math.max(1, axle.length)
+  }
+  return (mean(true) - mean(false)) / Math.max(1, wheelbase)
 }
 
 export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
@@ -332,10 +346,10 @@ void main() {
   float health = lamp < 0.5 ? mix(lampHealth.y, lampHealth.x, left) : mix(lampHealth.w, lampHealth.z, left);
   float level = blinker ? (position.x < 0.0 ? blinkers.x : blinkers.y) : (lamp < 0.5 ? headLevel : tailLevel) * health;
   float shown = level * smoothstep(blinker ? -0.45 : -0.05, 0.55, toward);
-  haloColor = blinker ? vec3(1.0, 0.42, 0.03) * shown * 3.2 : lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
+  haloColor = blinker ? vec3(1.0, 0.42, 0.03) * shown * 3.2 : lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * ${haloLook.glow.toFixed(2)} : vec3(1.0, 0.06, 0.02) * shown * 3.0;
   vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  float size = blinker ? 0.4 : lamp < 0.5 ? 0.65 : 0.33 + tailLevel * 0.22;
+  float size = blinker ? 0.4 : lamp < 0.5 ? ${haloLook.size.toFixed(2)} : 0.33 + tailLevel * 0.22;
   gl_PointSize = shown > 0.002 ? haloScale * size * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z) : 0.0;
 }`
 

@@ -100,12 +100,11 @@ import {
   lampDemand,
   lampWarm,
   lampWeather,
+  noseDive,
 } from './lamps'
-import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
-import { Minimap, roadGuide } from './minimap'
 import {
   arrivalPose,
   createVehicleModel,
@@ -125,6 +124,7 @@ import { holdPlan, QualityHold, quantizedScale, rampScale } from './quality-hold
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
+import { type LineReading, roadAhead, roadGuide } from './road-ahead'
 import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
 import { wetLook } from './road-surface'
@@ -228,7 +228,8 @@ export const tailSpill = {
   drop: 0.9,
   back: 0.4,
   lower: 0.3,
-  wet: [8, 20] as const,
+  wet: 1,
+  streak: [5, 8] as const,
 }
 
 const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
@@ -342,7 +343,6 @@ export class RoadEngine {
   physics: CarPhysics
   frontier = new Frontier()
   closure: RoadClosure
-  minimap: Minimap
   water: Water
   terrain: Terrain
   car: VehicleModel
@@ -370,6 +370,7 @@ export class RoadEngine {
   arrival = vehicleArrival.duration
   sunHeight = 110
   started = false
+  flow = 0
   paused = false
   idle = 0
   assistance: AssistanceMode = 'off'
@@ -487,6 +488,7 @@ export class RoadEngine {
       return
     }
     if (this.controlsBlocked || document.querySelector('dialog[open]')) return
+    if (this.paused && event.code !== 'KeyP') return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     if (
       event.target instanceof HTMLElement &&
@@ -705,7 +707,6 @@ export class RoadEngine {
     this.physics.wall = this.frontier.restart(this.physics.s)
     this.closure = new RoadClosure(this.world)
     this.scene.add(this.closure.group)
-    this.minimap = new Minimap(this.world)
     this.crossfade = new SceneCrossfade(canvas)
     fitShadowsToSurfaces()
     keepBumpsFinite()
@@ -1128,19 +1129,7 @@ export class RoadEngine {
   }
   emitState() {
     if (!this.rendered) return
-    const found = this.minimap.found
-    const { x, s } = this.physics
     const guide = roadGuide(this.world, this.physics)
-    if (this.started)
-      for (const landmark of landmarksBetween(
-        this.world,
-        s - landmarkLayout.found,
-        s + landmarkLayout.found,
-      )) {
-        if (found.has(landmark.id)) continue
-        if (Math.hypot(landmark.x - x, landmark.s - s) > landmarkLayout.found) continue
-        found.add(landmark.id)
-      }
     this.onState?.({
       ...this.physics.telemetry(),
       roadDistance: guide.distance,
@@ -1164,6 +1153,17 @@ export class RoadEngine {
       blink: this.signals.active && this.signals.lit,
       beam: this.signals.beam(this.lampLevel).high > 0.5 ? 'high' : this.signals.headlights,
     })
+  }
+  line(): LineReading {
+    const { nitro, boosting, s, yaw } = this.physics
+    return {
+      charge: nitro.level,
+      ready: nitro.ready,
+      boosting,
+      strained: this.settings.transmission === 'manual' && this.physics.revs() > 0.95,
+      flow: this.flow,
+      road: () => roadAhead(this.world, s, yaw),
+    }
   }
   setPhoto(photo: boolean) {
     if (!this.started || this.paused || photo === this.photo) return
@@ -1380,13 +1380,11 @@ export class RoadEngine {
       this.shadowQuality = settings.quality
       this.quality.reset()
     }
-    if (environmentChange) this.minimap.invalidate()
     this.cast?.expect(castKinds(settings))
     this.settings = { ...settings }
     this.world.settings = this.settings
     if (roadChange) this.world.film.reset(this.settings)
     else this.world.film.advance(this.settings, 0)
-    if (roadChange) this.minimap.found.clear()
     if (roadChange || groundChange || vehicleChange) {
       this.skids.clear()
       this.terrain.roadSurface.paths.clear()
@@ -1409,7 +1407,6 @@ export class RoadEngine {
     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
       this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
-    this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
     finishPaint((this.incoming ?? this.car).body, settings.color)
@@ -1688,6 +1685,7 @@ export class RoadEngine {
             headBeam.decay,
           ),
       )
+    for (const light of this.headlights) light.shadow.camera.near = headBeam.near
     const kerb = this.settings.rightHandDrive ? -1 : 1
     if (this.dippedCookie?.userData.kerb !== kerb) {
       const cookie = headlightCookie(kerb)
@@ -1790,7 +1788,6 @@ export class RoadEngine {
     this.terrain.setNight(night)
     setCloudSky(this.settings.weather, profile)
     this.cloudBase = cloudShade.value[0] ?? 0
-    this.minimap.dim = clamp(0.3 + (profile.ambient / daylight.sky) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
     this.sky.setAppearance(profile)
     if (this.scene.fog instanceof THREE.FogExp2) {
@@ -1870,7 +1867,10 @@ export class RoadEngine {
   }
   aimHeadlights(high: number, level: number) {
     const cookie = high > 0.5 ? this.mainCookie : this.dippedCookie
+    const { wheels, metrics } = this.physics.suspension
+    const raise = noseDive(wheels, metrics.wheelbase) * (headBeam.aim - headBeam.lead)
     for (const [index, light] of this.headlights.entries()) {
+      light.target.position.y = light.position.y + raise
       light.intensity =
         index < this.car.headlightPositions.length
           ? headBeam.intensity * level * (1 + (highBeam.intensity - 1) * high)
@@ -2153,9 +2153,9 @@ export class RoadEngine {
         if (frame.handbrakeActive) this.manualOverride('all')
       }
       for (const action of frame.actions) {
+        if (this.paused && action !== 'pause') continue
         if (action === 'start') {
           if (!this.started) this.start()
-          else if (this.paused) this.onAction?.('pause')
         } else if (action === 'reset') this.reset()
         else if (action === 'cameraCenter') this.view.center()
         else if (action === 'neutral') this.toggleNeutral()
@@ -2488,15 +2488,18 @@ export class RoadEngine {
       light.intensity *= wrecked.heads[index] ?? 1
     this.spill.intensity = 0
     const stop = this.car.brakeGlow ?? (braking ? 1 : 0)
+    const wetness = this.terrain.roadWetness.value
+    const spillWet = 1 + tailSpill.wet * wetness
+    const [streakDay, streakNight] = tailSpill.streak
+    this.terrain.roadSurface.streakGain =
+      (1 + (streakDay + (streakNight - streakDay) * this.lampDim ** 3) * wetness) / spillWet
     for (const [index, light] of this.tailGlow.entries())
       light.intensity =
         beams *
         (tailSpill.tail + tailSpill.stop * stop) *
         (wrecked.tails[index] ?? 1) *
         (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2 *
-        (1 +
-          (tailSpill.wet[0] + (tailSpill.wet[1] - tailSpill.wet[0]) * this.lampDim ** 3) *
-            this.terrain.roadWetness.value)
+        spillWet
     this.lightBay(garaged ? this.workshop.session.light : 0)
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
@@ -2732,8 +2735,6 @@ export class RoadEngine {
       this.terrain.birds?.airborne ?? noFlyers,
     )
     this.closure.update(this.physics.wall, p, time / 1000)
-    this.minimap.wall = this.physics.wall
-    if (this.started) this.minimap.update(p)
     this.car.group.updateMatrixWorld()
     this.workshop.frame(this.car)
     if (!this.compiling) this.drawScene()
@@ -2886,9 +2887,9 @@ export class RoadEngine {
       pipeline.shutter.track(
         this.car.group,
         originAlong(),
-        footprint.halfWidth + 0.12,
-        footprint.front + 0.42,
-        footprint.rear + 0.42,
+        footprint.halfWidth,
+        footprint.front,
+        footprint.rear,
         this.settings.vehicle === 'bus' ? 3 : 2,
         this.physics.suspension,
       )
