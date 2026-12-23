@@ -67,6 +67,40 @@ function loseFocus(page: Page) {
   return page.evaluate(() => window.dispatchEvent(new Event('blur')))
 }
 
+function reachGarage(page: Page) {
+  return page.evaluate(async () => {
+    const voyage = Reflect.get(window, 'voyage')
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    for (let s = 600; s < 9600; s += 1200) {
+      voyage.travelTo(s)
+      for (let wait = 0; wait < 60 && voyage.workshop.sites.built.size === 0; wait++) await frame()
+      const [site] = voyage.workshop.sites.built.values()
+      if (site) {
+        voyage.travelTo(site.garage.s)
+        return true
+      }
+    }
+    return false
+  })
+}
+
+async function tapPad(page: Page, index: number) {
+  const hold = (value: number) =>
+    page.evaluate(
+      ([at, amount]) => {
+        const button = Reflect.get(window, 'virtualPad').buttons[at ?? 0]
+        button.value = amount
+        button.pressed = amount === 1
+      },
+      [index, value],
+    )
+  await hold(1)
+  await rendersOn(page)
+  await hold(0)
+  await rendersOn(page)
+}
+
 async function settle(page: Page) {
   await until(page, '!voyage.terrain.rebuilding && voyage.incoming === null', 45000)
   await rendersOn(page)
@@ -160,23 +194,7 @@ test('stops at a roadside garage, opens it and drives on', async () => {
   try {
     await page.goto(fixture.url)
     await start(page)
-    const reached = await page.evaluate(async () => {
-      const voyage = Reflect.get(window, 'voyage')
-      const frame = () =>
-        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      for (let s = 600; s < 9600; s += 1200) {
-        voyage.travelTo(s)
-        for (let wait = 0; wait < 60 && voyage.workshop.sites.built.size === 0; wait++)
-          await frame()
-        const [site] = voyage.workshop.sites.built.values()
-        if (site) {
-          voyage.travelTo(site.garage.s)
-          return true
-        }
-      }
-      return false
-    })
-    expect(reached).toBe(true)
+    expect(await reachGarage(page)).toBe(true)
     await page.locator('.garage-prompt').click({ timeout: 30000 })
     await page.locator('[aria-label="Roadside garage"]').waitFor({ timeout: 30000 })
     await page.locator('[aria-label="Paint Midnight black"]').waitFor({ timeout: 30000 })
@@ -249,6 +267,86 @@ test('drives with a standard controller and no keyboard input', async () => {
     await until(page, 'voyage.physics.speed > 3', 20000)
     expect(errors).toEqual([])
   } finally {
+    await close()
+  }
+}, 90000)
+
+test('a controller only does what pause, photo mode and the garage offer', async () => {
+  const { page, errors, fixture, close } = await session({ controller: true })
+  const pad = { a: 0, x: 2, y: 3, leftBumper: 4, rightTrigger: 7, back: 8, start: 9, stick: 10 }
+  const state = () =>
+    page.evaluate(() => {
+      const { assistance, neutral, settings, physics } = Reflect.get(window, 'voyage')
+      const { camera, autodriveMode } = settings
+      return { assistance, neutral, camera, autodriveMode, s: physics.s }
+    })
+  const pressUnoffered = async () => {
+    const before = await state()
+    for (const button of [pad.x, pad.y, pad.leftBumper, pad.rightTrigger, pad.back, pad.stick])
+      await tapPad(page, button)
+    expect(await state()).toEqual(before)
+  }
+  try {
+    await page.goto(fixture.url)
+    await start(page)
+    await tapPad(page, pad.x)
+    await until(page, "voyage.assistance === 'full'")
+    await page.keyboard.press('t')
+    await page.waitForSelector('.photo-hint')
+    await pressUnoffered()
+    await tapPad(page, pad.a)
+    expect(await page.getByText('Photo saved').count()).toBe(1)
+    await tapPad(page, pad.start)
+    await page.waitForSelector('.photo-hint', { state: 'detached' })
+    expect(await page.locator('.pause-dialog').count()).toBe(0)
+    await tapPad(page, pad.x)
+    await until(page, "voyage.assistance === 'off'")
+
+    await tapPad(page, pad.start)
+    await page.waitForSelector('.pause-dialog')
+    await pressUnoffered()
+    await tapPad(page, pad.a)
+    await page.waitForSelector('.pause-dialog', { state: 'detached' })
+
+    expect(await reachGarage(page)).toBe(true)
+    await page.locator('.garage-prompt').click({ timeout: 30000 })
+    await page.locator('.garage-skip').waitFor()
+    await tapPad(page, pad.a)
+    await page.waitForSelector('main[data-garage="ready"]')
+    await pressUnoffered()
+    await tapPad(page, pad.start)
+    await page.waitForSelector('main[data-garage="leaving"]')
+    expect(errors).toEqual([])
+  } finally {
+    await close()
+  }
+}, 120000)
+
+test('presses on the top icons before the scripts arrive are carried out afterwards', async () => {
+  const held = Promise.withResolvers<void>()
+  const { page, errors, fixture, close } = await session({
+    prepare: (page) =>
+      page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+        await held.promise
+        await route.continue()
+      }),
+  })
+  try {
+    await page.goto(fixture.url, { waitUntil: 'commit' })
+    const press = (label: string) =>
+      page.locator(`.top-actions [aria-label="${label}"]`).click({ timeout: 20000 })
+    await press('Mute sound')
+    await press('Open settings')
+    await press('Open settings')
+    expect(await page.locator('.settings-panel').count()).toBe(0)
+    held.resolve()
+    await page.locator('.settings-panel').waitFor({ timeout: 30000 })
+    await page.locator('.top-actions [aria-label="Unmute sound"]').waitFor()
+    await ready(page)
+    expect(await page.locator('.settings-panel').count()).toBe(1)
+    expect(errors).toEqual([])
+  } finally {
+    held.resolve()
     await close()
   }
 }, 90000)
