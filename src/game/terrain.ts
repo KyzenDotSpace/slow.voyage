@@ -1545,6 +1545,7 @@ export class Terrain {
   clear() {
     for (const [id, group] of this.tiles) this.removeTile(id, group)
     this.open.field.clear()
+    this.open.pool.clear()
     this.scenery.field.clear()
     this.farShores?.clear()
     for (const build of this.builds.values()) this.disposeGroup(build.group)
