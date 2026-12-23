@@ -196,7 +196,7 @@ export const tileStreaming = {
   rebuildBehind: 15,
   rebuildAhead: 130,
   groundBatch: 2,
-  grassBatch: 400,
+  grassBatch: 200,
   treeBatch: 30,
   stoneBatch: 12,
   retiredHeld: 3,
@@ -672,8 +672,10 @@ export class Terrain {
       this.grassMaterial,
     )
     ground.name = 'ground'
+    yield
     this.addMesh(group, edgeSkirt(ground.geometry, rows), this.grassMaterial).name = 'ground-skirt'
     group.userData.groundRows = rows
+    yield
     const groundSurface = new GroundSampler(ground.geometry, start, rows, this.openAt)
     yield
     const { halfWidth, edgeInset, widening } = this.world.roadway
@@ -726,25 +728,30 @@ export class Terrain {
     const profile = landscapeProfiles[settings.landscape]
     const low = this.quality === 'low'
     const planting = roadsidePlanting(this.world, id, rng, low)
+    yield
     const matrix = new THREE.Object3D()
     const trunks: Trunk[] = [...crossingSolids]
     const posts = delineators(this.world, start, groundLayout.tileLength)
     const signs = chevrons(this.world, start, groundLayout.tileLength)
     const boards = signBoards(this.world, start, groundLayout.tileLength)
     const kerbing = kerbs(this.world, start, groundLayout.tileLength)
+    yield
     const frame = [...posts.posts, ...signs.posts, ...boards.posts]
     trunks.push(...signs.feet, ...boards.feet, ...kerbing.solids)
     const line = utilityLine(this.world, start, groundLayout.tileLength)
     for (const pole of line.poles) trunks.push(poleSolid(pole))
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
+    yield
     const rebuild = () =>
       roadsideClutter(this.world, start, groundLayout.tileLength, (x, s) =>
         waterfallClearing(falls, x, s),
       )
     const clutter = rebuild()
     trunks.push(...clutter.feet)
+    yield
     const steads = homesteads(this.world, start, groundLayout.tileLength)
     trunks.push(...steads.solids)
+    yield
     const furniture = [...line.frames, ...kerbing.stones]
     if (steads.geometry) furniture.push(steads.geometry)
     const poles = this.addBatch(group, furniture, this.furnitureMaterial)
@@ -800,6 +807,7 @@ export class Terrain {
           },
         })
     this.softs.set(id, softs)
+    yield
     this.addBatch(group, signs.panels, this.chevronMaterial)
     this.addBatch(group, [...boards.faces, ...discs.faces], this.signMaterial)
     this.addBatch(group, [...boards.backs, ...discs.backs], this.signBackMaterial)
@@ -825,6 +833,7 @@ export class Terrain {
       if (built.glow) this.addMesh(group, built.glow, this.glowMaterial)
       trunks.push(landmarkSolid(landmark))
     }
+    yield
     if (this.boulders && !this.boulders.failed) {
       const strewn = planBoulders(
         this.world,
@@ -977,6 +986,7 @@ export class Terrain {
       (shrub) =>
         !waterfallClearing(falls, shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
     )
+    yield
     const shades: number[] = []
     const relief = evergreenRelief(profile.foliage)
     for (let variant = 0; variant < treeVariants; variant++) {
@@ -1122,7 +1132,9 @@ export class Terrain {
       if (canopy) color.multiplyScalar(tuftLight(canopy.cover(x, s)))
       grass.setColorAt(placedGrass++, color)
     }
+    yield
     for (let i = 0; i < creep; i++) {
+      if (i && i % tileStreaming.grassBatch === 0) yield
       const along = start + rng() * groundLayout.tileLength
       const side = rng() > 0.5 ? 1 : -1
       const { x, s } = creepSpot(this.world, along, side, rng())
@@ -1141,6 +1153,7 @@ export class Terrain {
         .multiplyScalar(0.8 + rng() * 0.15)
       grass.setColorAt(placedGrass++, color)
     }
+    yield
     grass.count = placedGrass
     grass.geometry = this.blade
     grass.computeBoundingSphere()
