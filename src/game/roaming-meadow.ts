@@ -10,7 +10,8 @@ export const roamingLayout = {
   span: 11,
   roadsideStart: 26,
   roadsideFull: 34,
-  cellsPerFrame: 24,
+  budget: 1,
+  check: 8,
 }
 
 export interface MeadowPalette {
@@ -34,6 +35,13 @@ export class RoamingMeadow {
   private up = new THREE.Vector3(0, 1, 0)
   private hidden = new THREE.Matrix4().makeScale(0, 0, 0)
   anchor = 0
+  private part: {
+    slot: number
+    key: string
+    rng: () => number
+    index: number
+    complete: boolean
+  } | null = null
 
   constructor(
     blade: THREE.BufferGeometry,
@@ -58,38 +66,40 @@ export class RoamingMeadow {
 
   reset() {
     this.slots.fill(null)
+    this.part = null
     for (let index = 0; index < this.mesh.count; index++) this.mesh.setMatrixAt(index, this.hidden)
     this.mesh.instanceMatrix.needsUpdate = true
   }
 
   update(x: number, s: number, immediate = false) {
     this.follow(s)
-    const { cell, span, cellsPerFrame } = roamingLayout
+    const { cell, span } = roamingLayout
     const half = Math.floor(span / 2)
     const centerColumn = Math.floor(x / cell)
     const centerRow = Math.floor(s / cell)
-    let budget = immediate ? Number.POSITIVE_INFINITY : cellsPerFrame
+    const deadline = immediate ? Number.POSITIVE_INFINITY : performance.now() + roamingLayout.budget
     let changed = false
-    for (let ring = 0; ring <= half && budget > 0; ring++)
-      for (let row = centerRow - ring; row <= centerRow + ring && budget > 0; row++)
-        for (
-          let column = centerColumn - ring;
-          column <= centerColumn + ring && budget > 0;
-          column++
-        ) {
+    for (let ring = 0; ring <= half; ring++)
+      for (let row = centerRow - ring; row <= centerRow + ring; row++)
+        for (let column = centerColumn - ring; column <= centerColumn + ring; column++) {
           if (Math.max(Math.abs(row - centerRow), Math.abs(column - centerColumn)) !== ring)
             continue
           const slot = (((row % span) + span) % span) * span + (((column % span) + span) % span)
           const key = `${column}:${row}`
           if (this.slots[slot] === key) continue
-          budget--
+          if (changed && performance.now() >= deadline) return this.finish(changed)
           changed = true
-          this.slots[slot] = this.fill(slot, column, row) ? key : null
+          this.slots[slot] = this.fill(slot, column, row, deadline) ? key : null
         }
+    return this.finish(changed)
+  }
+
+  private finish(changed: boolean) {
     if (changed) {
       this.mesh.instanceMatrix.needsUpdate = true
       if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
     }
+    return changed
   }
 
   private follow(s: number) {
@@ -104,12 +114,19 @@ export class RoamingMeadow {
     this.mesh.instanceMatrix.needsUpdate = true
   }
 
-  private fill(slot: number, column: number, row: number) {
+  private fill(slot: number, column: number, row: number, deadline: number) {
     const { cell, roadsideStart, roadsideFull } = roamingLayout
-    const rng = random(cellSeed(column, row, this.world.settings.seed))
+    const key = `${column}:${row}`
+    const resumed = this.part?.slot === slot && this.part.key === key ? this.part : null
+    const rng = resumed?.rng ?? random(cellSeed(column, row, this.world.settings.seed))
     const first = slot * this.perCell
-    let complete = true
-    for (let index = 0; index < this.perCell; index++) {
+    let complete = resumed?.complete ?? true
+    this.part = null
+    for (let index = resumed?.index ?? 0; index < this.perCell; index++) {
+      if (index && index % roamingLayout.check === 0 && performance.now() >= deadline) {
+        this.part = { slot, key, rng, index, complete }
+        return false
+      }
       const x = (column + rng()) * cell
       const s = (row + rng()) * cell
       const keep = rng()

@@ -34,7 +34,7 @@ function fixture() {
     light: new THREE.Color('#afbd70'),
   })
   const settle = (x: number, s: number) => {
-    for (let frame = 0; frame < 20; frame++) meadow.update(x, s)
+    for (let frame = 0; frame < 5000 && meadow.update(x, s); frame++);
   }
   const blades = () => {
     const matrix = new THREE.Matrix4()
@@ -86,6 +86,26 @@ test('roaming meadow leaves the roadside band to the road tiles', () => {
   dispose()
 })
 
+test('roaming meadow spreads a refill over frames within its time budget', () => {
+  const { world, meadow, settle, blades, dispose } = fixture()
+  const s = 905
+  const x = world.road(s).x - 205
+  settle(x, s)
+  const whole = blades().length
+  const budget = roamingLayout.budget
+  roamingLayout.budget = 0
+  const far = x + roamingLayout.cell * roamingLayout.span * 3
+  let frames = 0
+  while (meadow.update(far, s) && frames < 100_000) frames++
+  roamingLayout.budget = budget
+  const cells = roamingLayout.span * roamingLayout.span
+  const perCell = Math.floor(6000 / cells)
+  expect(frames).toBeGreaterThanOrEqual(cells * Math.floor(perCell / roamingLayout.check) - 1)
+  settle(x, s)
+  expect(blades().length).toBe(whole)
+  dispose()
+})
+
 test('roaming meadow is deterministic and only rebuilds cells entering the window', () => {
   const { world, meadow, settle, blades, dispose } = fixture()
   const s = 905
@@ -100,7 +120,7 @@ test('roaming meadow is deterministic and only rebuilds cells entering the windo
     updates.push(index)
     return original(index, matrix)
   }
-  meadow.update(x + roamingLayout.cell, s)
+  for (let frame = 0; frame < 5000 && meadow.update(x + roamingLayout.cell, s); frame++);
   const perCell = Math.floor(6000 / (roamingLayout.span * roamingLayout.span))
   expect(updates.length).toBe(perCell * roamingLayout.span)
   meadow.mesh.setMatrixAt = original

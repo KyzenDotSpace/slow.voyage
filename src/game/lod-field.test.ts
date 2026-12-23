@@ -6,6 +6,7 @@ import {
   LodField,
   lodBias,
   lodFade,
+  lodGuard,
   lodLead,
   lodView,
 } from './lod-field'
@@ -401,4 +402,31 @@ test('fading in and fading out keep complementary pixels and settle at the ends'
   for (let incoming = 0.0625; incoming < 1; incoming += 0.0625)
     for (let dither = 0; dither < 1; dither += 0.01)
       expect(kept(incoming, dither) !== kept(incoming - 1, dither)).toBe(true)
+})
+
+test('ground under the car is finished at once, the rest of the guard over several frames, never restarted', () => {
+  const { lod, live, builds } = field()
+  lod.guard = lodGuard.reach
+  const budget = lodGuard.budget
+  lodGuard.budget = 0
+  lod.update(10, 10)
+  const under = nodeKey({
+    level: 0,
+    column: Math.floor(10 / layout.leaf),
+    row: Math.floor(10 / layout.leaf),
+  })
+  expect(live.has(under)).toBe(true)
+  let frames = 1
+  let most = 0
+  for (; frames < 500; frames++) {
+    const before = live.size
+    lod.update(10, 10)
+    most = Math.max(most, live.size - before)
+    if (!lod.covering && live.size === before) break
+  }
+  lodGuard.budget = budget
+  expect(most).toBe(1)
+  expect(frames).toBeGreaterThan(2)
+  expect(builds()).toBe(live.size)
+  lod.guard = 0
 })
