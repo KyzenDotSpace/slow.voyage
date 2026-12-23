@@ -304,6 +304,7 @@ export class Cast implements Stage {
   private disposed = false
   private beat = 0
   private requested = new Set<Creature>()
+  warm?: (actor: THREE.Object3D) => void
   expect(kinds: Iterable<Creature>) {
     for (const kind of kinds) this.request(kind)
   }
@@ -338,7 +339,7 @@ export class Cast implements Stage {
       for (const clip of clips)
         if (clip.name === 'Walk' || clip.name === 'Run')
           pace.set(clip.name, stridePace(file.scene, clip) * scale)
-      list.push({
+      const template: Template = {
         scene: file.scene,
         clips,
         scale,
@@ -346,9 +347,13 @@ export class Cast implements Stage {
         base,
         share: source.share ?? 1,
         order: sources.indexOf(source),
-      })
+      }
+      list.push(template)
       list.sort((a, b) => a.order - b.order)
       this.templates.set(source.kind, list)
+      const rehearsal = this.actor(template, 0).root
+      this.warm?.(rehearsal)
+      rehearsal.visible = false
     })
   }
   has(kind: Creature) {

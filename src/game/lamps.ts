@@ -434,6 +434,7 @@ export class Lamps {
   group = new THREE.Group()
   level: EffectsLevel = 'off'
   private beams: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null
+  private beamMaterial: THREE.ShaderMaterial | null = null
   private halos: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
   private beamUniforms: Record<string, THREE.IUniform>
   private haloUniforms = {
@@ -497,19 +498,16 @@ export class Lamps {
     if (this.beams) {
       this.group.remove(this.beams)
       this.beams.geometry.dispose()
-      this.beams.material.dispose()
       this.beams = null
     }
     if (this.level === 'off' || !this.heads.length) return
-    this.beams = new THREE.Mesh(
-      coneGeometry(this.heads),
-      new THREE.ShaderMaterial({
-        ...additive,
-        uniforms: this.beamUniforms,
-        vertexShader: beamVertex,
-        fragmentShader: beamFragment,
-      }),
-    )
+    this.beamMaterial ??= new THREE.ShaderMaterial({
+      ...additive,
+      uniforms: this.beamUniforms,
+      vertexShader: beamVertex,
+      fragmentShader: beamFragment,
+    })
+    this.beams = new THREE.Mesh(coneGeometry(this.heads), this.beamMaterial)
     const eye = new THREE.Vector3()
     const { heads } = this
     this.beams.onBeforeRender = function (_renderer, _scene, camera) {
@@ -554,9 +552,7 @@ export class Lamps {
     this.group.removeFromParent()
     this.halos.geometry.dispose()
     this.halos.material.dispose()
-    if (this.beams) {
-      this.beams.geometry.dispose()
-      this.beams.material.dispose()
-    }
+    this.beams?.geometry.dispose()
+    this.beamMaterial?.dispose()
   }
 }

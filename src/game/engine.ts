@@ -147,9 +147,11 @@ import { rainFalling } from './road-film'
 import { moonGloss, wetLook } from './road-surface'
 import { AntilockRumble, ShuntRumble } from './rumble'
 import { SeatedDriver } from './seated'
+import { prepareBatching } from './section-batch'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { shadowLayer } from './shadow-layer'
+import { shadowTwins } from './shadow-twins'
 import {
   coveredExposure,
   placeShelter,
@@ -344,6 +346,7 @@ export class RoadEngine {
   onProgress?: (fraction: number, stage: 'stone' | 'hills' | 'light') => void
   software = false
   retired: UltraPipeline | null = null
+  shadowWarming: THREE.WebGLRenderTarget | null = null
   retiredFrames = 0
   compiling: Promise<unknown> | null = null
   onQuality?: (quality: Settings['quality']) => void
@@ -776,6 +779,10 @@ export class RoadEngine {
     if (!budget.software) {
       this.life = new Life(this.world)
       this.cast = new Cast()
+      this.cast.warm = (actor) => {
+        void this.compileAside(actor)
+        void this.compileShadows(actor)
+      }
       this.life.stage = this.cast
       const canopy = this.terrain
       this.life.shadeAt = (x, s) => canopy.shadeAt(x, s)
@@ -919,17 +926,32 @@ export class RoadEngine {
     const warming = specimens([
       ...this.terrain.specimens(),
       ...(this.terrain.boulders?.specimens() ?? []),
+      ...this.sectionSpecimens(),
     ])
+    const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
+    bare.receiveShadow = true
+    warming.group.add(bare)
     warming.group.position.set(p.x, p.y, -p.s)
     this.scene.add(warming.group)
+    const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
     await this.renderer.compileAsync(this.scene, this.camera)
+    if (this.fillMirror()) {
+      if (pipeline) this.renderer.setRenderTarget(pipeline.scene)
+      await this.renderer.compileAsync(this.scene, this.camera)
+    }
     this.renderer.setRenderTarget(null)
     if (this.mirror) await this.compileAside(warming.group, true)
     await this.settleGraphics()
-    if (this.disposed) return warming.dispose()
+    this.readyPrograms()
+    if (this.disposed) {
+      bare.geometry.dispose()
+      return warming.dispose()
+    }
     this.onProgress?.(1, 'light')
     if (!this.software) this.drawScene()
+    glowing()
     warming.dispose()
+    bare.geometry.dispose()
     if (!this.software) this.renderer.getContext().finish()
     if (this.ultra) this.judgeUltra()
     else this.ultraLate = this.ultraPending !== null
@@ -945,6 +967,27 @@ export class RoadEngine {
       .then(idle)
       .then(() => waiting() && this.audio.prepare(this.settings.volume))
   }
+  readyPrograms() {
+    if (this.disposed) return
+    for (const program of this.renderer.info.programs ?? []) program.getUniforms()
+  }
+  sectionSpecimens() {
+    const { fallMaterial, crossingMaterial, crossingGlow } = this.terrain
+    for (const material of [fallMaterial, crossingMaterial, crossingGlow]) prepareBatching(material)
+    return [
+      { material: fallMaterial, batched: true },
+      { material: crossingGlow },
+      { material: crossingGlow, batched: true },
+      { material: crossingMaterial, shadowed: true },
+      { material: crossingMaterial, shadowed: true, batched: true },
+    ]
+  }
+  fillMirror() {
+    const mirror = this.mirror
+    if (!mirror || this.software) return false
+    for (let pass = 0; pass < probeDetail.fill && !mirror.ready; pass++) this.mirrorScene()
+    return mirror.ready
+  }
   judgeUltra() {
     this.cinema?.warm()
     if (!this.qualityChosen && this.probe() > ultraReach.probe) this.easeQuality('high')
@@ -955,7 +998,18 @@ export class RoadEngine {
     this.renderer.setRenderTarget(pipeline ? pipeline.scene : null)
     const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
     this.renderer.setRenderTarget(target)
-    return compiled
+    return compiled.then(() => this.readyPrograms())
+  }
+  compileShadows(object: THREE.Object3D) {
+    const target = this.renderer.getRenderTarget()
+    this.shadowWarming ??= new THREE.WebGLRenderTarget(1, 1)
+    this.renderer.setRenderTarget(this.shadowWarming)
+    const fog = this.scene.fog
+    this.scene.fog = null
+    const compiled = this.renderer.compileAsync(shadowTwins(object), this.camera, this.scene)
+    this.scene.fog = fog
+    this.renderer.setRenderTarget(target)
+    return compiled.then(() => this.readyPrograms())
   }
   warmBikes() {
     if (!this.bikeLooks) return
@@ -1510,7 +1564,9 @@ export class RoadEngine {
       for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
     }
     if (budget.ultra && !this.ultra && this.ultraKit) {
-      this.ultra = new this.ultraKit.UltraPipeline(this.renderer, this.scene, this.camera)
+      this.ultra =
+        this.retired ?? new this.ultraKit.UltraPipeline(this.renderer, this.scene, this.camera)
+      this.retired = null
     }
     if (budget.ultra && !this.ultraKit)
       this.ultraPending ??= import('./ultra')
@@ -1530,7 +1586,6 @@ export class RoadEngine {
           this.ultraPending = null
         })
     if (!budget.ultra && this.ultra) {
-      this.retired?.dispose()
       this.retired = this.ultra
       this.retiredFrames = retireDelay
       this.ultra = null
@@ -2328,10 +2383,7 @@ export class RoadEngine {
     if (verdict === 'revert') this.scaleTarget = this.scaleBefore
     if (verdict === 'strained') this.onStrain?.()
     this.easeScale(dt)
-    if (this.retired && --this.retiredFrames <= 0) {
-      this.retired.dispose()
-      this.retired = null
-    }
+    if (this.retired && this.retiredFrames > 0 && --this.retiredFrames === 0) this.retired.rest()
     this.lastTime = time
     this.pollController()
     const controls = this.manualInput()
@@ -3093,6 +3145,7 @@ export class RoadEngine {
     this.mirror?.dispose()
     this.ultra?.dispose()
     this.retired?.dispose()
+    this.shadowWarming?.dispose()
     this.gpuClock?.dispose()
     this.crossfade.dispose()
     this.renderer.dispose()

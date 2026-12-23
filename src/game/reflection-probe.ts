@@ -1,6 +1,14 @@
 import * as THREE from 'three'
 
-export const probeDetail = { size: 256, ultra: 512, near: 0.4, far: 1400, lift: 1.05, bands: 2 }
+export const probeDetail = {
+  size: 256,
+  ultra: 512,
+  near: 0.4,
+  far: 1400,
+  lift: 1.05,
+  bands: 2,
+  fill: 96,
+}
 
 const slots = 6 * probeDetail.bands
 
