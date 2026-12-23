@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Trunk } from './collision'
+import { plateOf, type Trunk } from './collision'
 import { keptClear } from './garages'
 import { sharpness } from './graphics'
 import type { Landscape } from './landscapes'
@@ -196,6 +196,12 @@ export function chevrons(world: World, start: number, length: number) {
       top: spot.ground + chevronPanel.top,
       radius: chevronPanel.foot,
       material: 'metal',
+      sign: plateOf(
+        spot.yaw,
+        chevronPanel.width,
+        spot.base,
+        spot.ground - spot.base + chevronPanel.top - chevronPanel.height,
+      ),
     })
     const tall = spot.ground + chevronPanel.top - chevronPanel.height * 0.1 - spot.base
     posts.push(

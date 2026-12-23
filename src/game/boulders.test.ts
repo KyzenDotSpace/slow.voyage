@@ -64,15 +64,15 @@ test('each landscape plants only its own plants, beside the road and out of the 
   }
 })
 
-test('shrubs, bushes and jungle plants can be driven through and every landscape has its own', () => {
-  const soft = ['shrub', 'wideShrub', 'bush', 'smallBush', 'scrub', 'pachira', 'calathea']
+test('shrubs, bushes and leafy plants can be driven through and every landscape has its own', () => {
+  const soft = ['shrub', 'wideShrub', 'bush', 'smallBush', 'scrub', 'calathea']
   const added = new Map<string, RoadsideKind>()
   for (const landscape of landscapeIds)
     for (const name of soft) {
       const kind: RoadsideKind | undefined = landscapeProfiles[landscape].kinds[name]
       if (kind) added.set(name, kind)
     }
-  expect(added.size).toBe(7)
+  expect(added.size).toBe(6)
   for (const plant of added.values()) {
     expect(plant.rock ?? false).toBe(false)
     expect(plant.solid).toBe(0)
@@ -88,6 +88,7 @@ test('shrubs, bushes and jungle plants can be driven through and every landscape
   }
   expect(planted('desert')).toContain('scrub')
   expect(planted('jungle')).toContain('pachira')
+  expect(landscapeProfiles.jungle.kinds.pachira?.solid).toBeGreaterThan(0)
   expect(planted('forest')).not.toContain('scrub')
 })
 

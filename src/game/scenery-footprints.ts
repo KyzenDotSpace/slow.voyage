@@ -10,6 +10,7 @@ import { crownReach, roadGap } from './road-clearance'
 import { roadSigns } from './road-signs'
 import { chevronSpots, delineators } from './roadside'
 import { palmFootprint, plantReach, roadsidePlanting } from './roadside-planting'
+import type { RoadsideKind } from './scenes/scene'
 import { dryScrub, vergeRubble } from './scrub'
 import { screeApron } from './talus'
 import { vergeThicket } from './thicket'
@@ -34,6 +35,11 @@ const stone = (kind: string, boulder: Boulder): SceneryFootprint => ({
   s: boulder.s,
   reach: Math.max(boulder.size / 2, boulder.radius),
   rise: boulder.rise,
+})
+
+const flora = (plant: Boulder, kinds: Record<string, RoadsideKind>): SceneryFootprint => ({
+  ...stone('flora', plant),
+  rise: kinds[plant.kind]?.stemmed ? 0 : plant.rise,
 })
 
 const solid = (kind: string, trunk: Trunk): SceneryFootprint => ({
@@ -98,7 +104,7 @@ export function tileFootprints(world: World, id: number): SceneryFootprint[] {
     out.push(stone('cutting', boulder))
   for (const boulder of screeApron(world, start, length, profile.roadside.scree ?? 0))
     out.push(stone('scree', boulder))
-  for (const plant of planFlora(world, start, length, id)) out.push(stone('flora', plant))
+  for (const plant of planFlora(world, start, length, id)) out.push(flora(plant, profile.kinds))
   let lowest = Number.POSITIVE_INFINITY
   let highest = Number.NEGATIVE_INFINITY
   for (let s = start; s <= start + length; s += footprintLayout.probe) {

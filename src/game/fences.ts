@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { FenceSpan, Trunk } from './collision'
+import { type FenceSpan, plateOf, type Trunk } from './collision'
 import { fenceKey } from './fence-damage'
 import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
@@ -595,6 +595,13 @@ export function roadsideClutter(
     radius: fieldPost.size,
     top: spot.y + signFace.top,
     material: 'metal',
+    sign: plateOf(
+      spot.yaw,
+      signFace.size * (spot.kind === 'info' ? 1.25 : 1),
+      spot.y,
+      signFace.top - signFace.size,
+      Math.sin(Math.abs(spot.lean)) * signFace.top,
+    ),
   }))
   feet.push(...fences.lone)
   return {

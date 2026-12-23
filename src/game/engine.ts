@@ -58,6 +58,7 @@ import { type CollisionSet, Director, sceneryField } from './director'
 import { DiscGlow } from './disc-glow'
 import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
+import { layFallenSigns } from './fallen-signs'
 import { developOnFilm, undevelop } from './film'
 import { Frontier } from './frontier'
 import { type ControllerLook, type ControllerStatus, GamepadControls } from './gamepad'
@@ -2099,6 +2100,7 @@ export class RoadEngine {
       for (const event of pending) debris.spawn(event, this.effects?.particles, seconds)
       pending.length = 0
     }
+    if (damage.signs.size) layFallenSigns(this.terrain, damage.signs.values())
     debris.update(
       this.paused || this.photo ? 0 : dt,
       this.debrisGround,

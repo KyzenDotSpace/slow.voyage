@@ -27,7 +27,7 @@ const part = (url: string, name: string, size: Span, glow: number): RoadsideKind
   glow,
 })
 
-const bank = { size: [2.6, 4.4], solid: 0.4, rise: 0.39, glow: 1.3 } as const
+const bank = { size: [2.6, 4.4], solid: 0.42, rise: 0.39, glow: 1.3 } as const
 
 const kinds: Record<string, RoadsideKind> = {
   ...stockRocks,

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Trunk } from './collision'
+import { plateOf, type Trunk } from './collision'
 import { keptClear } from './garages'
 import { guardrailAt, roadPoint } from './road'
 import { canvasTexture, delineatorLook, placed, roadCurvature, tinted } from './roadside'
@@ -330,7 +330,15 @@ export function signBoards(world: World, start: number, length: number) {
         start,
       ),
     )
-    feet.push({ x: sign.x, s: sign.s, top: sign.ground + top, radius: 0.09, material: 'metal' })
+    const widest = Math.max(...boards.map((board) => board.width))
+    feet.push({
+      x: sign.x,
+      s: sign.s,
+      top: sign.ground + top,
+      radius: 0.09,
+      material: 'metal',
+      sign: plateOf(sign.yaw, widest, sign.ground, height + gap),
+    })
   }
   return { faces, backs, braces, posts, feet }
 }
