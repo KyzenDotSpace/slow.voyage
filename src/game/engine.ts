@@ -2255,6 +2255,27 @@ export class RoadEngine {
     this.terrain.unhurried = wait > 0 && !this.paused
     if (wait > 0 && !this.photo && !this.redraw && this.rendered && time - this.lastTime < wait)
       return
+    try {
+      this.advance(time)
+    } catch (error) {
+      queueMicrotask(() => {
+        throw error
+      })
+    }
+    if (!this.compiling) this.drawScene()
+    if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
+    if (!this.rendered) {
+      this.canvas.style.visibility = ''
+      this.cast?.expect(castKinds(this.settings))
+    }
+    this.rendered = true
+    this.requestTraffic()
+    if (!this.lastTelemetry || time - this.lastTelemetry > 100) {
+      this.emitState()
+      this.lastTelemetry = time
+    }
+  }
+  private advance(time: number) {
     this.redraw = false
     const elapsed = this.lastTime ? (time - this.lastTime) / 1000 : 1 / 60
     const dt = Math.min(elapsed, 0.05)
@@ -2804,18 +2825,6 @@ export class RoadEngine {
     if (this.started) this.minimap.update(p)
     this.car.group.updateMatrixWorld()
     this.workshop.frame(this.car)
-    if (!this.compiling) this.drawScene()
-    if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
-    if (!this.rendered) {
-      this.canvas.style.visibility = ''
-      this.cast?.expect(castKinds(this.settings))
-    }
-    this.rendered = true
-    this.requestTraffic()
-    if (!this.lastTelemetry || time - this.lastTelemetry > 100) {
-      this.emitState()
-      this.lastTelemetry = time
-    }
   }
   driveTraffic(
     p: CarPhysics,

@@ -138,6 +138,16 @@ function cents(ratio: number) {
   return 1200 * Math.log2(ratio)
 }
 
+function placed(car: CarPhysics) {
+  return (
+    Number.isFinite(car.x) &&
+    Number.isFinite(car.y) &&
+    Number.isFinite(car.s) &&
+    Number.isFinite(car.speed) &&
+    Number.isFinite(car.lateralSpeed)
+  )
+}
+
 export class DriveAudio {
   private rig?: Rig
   private frame = new SoundFrame()
@@ -547,7 +557,7 @@ export class DriveAudio {
     camera: CameraMode = settings.camera,
   ) {
     const { rig } = this
-    if (!rig) return
+    if (!rig || !placed(car)) return
     const { context } = rig
     const t = context.currentTime
     aim(rig.master.gain, paused ? 0 : settings.volume * mixLevels.master, t, 0.15)

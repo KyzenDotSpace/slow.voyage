@@ -9,6 +9,7 @@ export function strayed(last: number, target: number) {
 }
 
 export function aim(param: AudioParam, target: number, at: number, ease: number) {
+  if (!Number.isFinite(target)) return
   if (!strayed(aimed.get(param) ?? Number.NaN, target)) return
   aimed.set(param, target)
   param.setTargetAtTime(target, at, ease)
