@@ -788,6 +788,7 @@ interface Drawn {
   matrices: THREE.InstancedBufferAttribute
   meshes: THREE.InstancedMesh[]
   range: { start: number; count: number }
+  changed: number
 }
 
 export const plantDetail = {
@@ -797,6 +798,7 @@ export const plantDetail = {
   shade: 75,
   mirror: { small: 40, large: 300, car: 2.5 },
   lens: Math.tan(Math.PI / 6),
+  lensSlack: 0.02,
 }
 
 class PlantSight {
@@ -826,7 +828,7 @@ class PlantSight {
     const lens = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2)
     const shade = Math.max(sun.shadow.camera.right, plantDetail.shade)
     if (
-      this.lens === lens &&
+      Math.abs(lens - this.lens) <= this.lens * plantDetail.lensSlack &&
       this.aspect === camera.aspect &&
       this.shade === shade &&
       this.eye.distanceTo(camera.position) < step &&
@@ -870,6 +872,37 @@ class PlantSight {
 function girthAt(pool: Pool, at: number) {
   const from = pool.matrices.array
   return pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
+}
+
+function copyInto(drawn: Drawn, from: ArrayLike<number>, at: number) {
+  const to = drawn.matrices.array
+  const start = drawn.count++ * 16
+  for (let value = 0; value < 16; value++) {
+    const next = from[at + value] ?? 0
+    if (to[start + value] === next) continue
+    to[start + value] = next
+    if (start < drawn.changed) drawn.changed = start
+  }
+}
+
+function sendChanged(drawn: Drawn) {
+  const end = drawn.count * 16
+  const changed = drawn.changed
+  drawn.changed = Number.POSITIVE_INFINITY
+  if (changed >= end) return
+  const range = drawn.range
+  const ranges = drawn.matrices.updateRanges
+  if (ranges.length === 1 && ranges[0] === range) {
+    const last = Math.max(range.start + range.count, end)
+    range.start = Math.min(range.start, changed)
+    range.count = last - range.start
+  } else {
+    ranges.length = 0
+    range.start = changed
+    range.count = end - changed
+    ranges.push(range)
+  }
+  drawn.matrices.needsUpdate = true
 }
 
 function matricesFor(capacity: number) {
@@ -1095,12 +1128,13 @@ export class Boulders {
     const close = share('close')
     const apart = share('apart') ?? close
     const shadow = share('shadow')
-    for (const drawn of pool.drawn) if (drawn.share !== 'mirrored') drawn.count = 0
+    for (const drawn of pool.drawn)
+      if (drawn.share !== 'mirrored') {
+        drawn.count = 0
+        drawn.changed = Number.POSITIVE_INFINITY
+      }
     const put = (drawn: Drawn | undefined, at: number) => {
-      if (!drawn) return
-      const to = drawn.matrices.array
-      const start = drawn.count++ * 16
-      for (let value = 0; value < 16; value++) to[start + value] = from[at + value] ?? 0
+      if (drawn) copyInto(drawn, from, at)
     }
     for (let slot = 0; slot < pool.slots.length; slot++) {
       const at = slot * 16
@@ -1111,16 +1145,13 @@ export class Boulders {
       if (this.sight.sees(x, y, z, girth)) put(this.sight.near(x, z) ? close : apart, at)
       if (this.sight.shades(x, y, z, girth)) put(shadow, at)
     }
-    for (const { share, count, matrices, meshes } of pool.drawn) {
-      if (share === 'mirrored') continue
-      for (const mesh of meshes) {
-        mesh.count = count
-        mesh.visible = count > 0
+    for (const drawn of pool.drawn) {
+      if (drawn.share === 'mirrored') continue
+      for (const mesh of drawn.meshes) {
+        mesh.count = drawn.count
+        mesh.visible = drawn.count > 0
       }
-      if (!count) continue
-      matrices.clearUpdateRanges()
-      matrices.addUpdateRange(0, count * 16)
-      matrices.needsUpdate = true
+      sendChanged(drawn)
     }
   }
   reflect(camera: THREE.Camera, along: number) {
@@ -1158,8 +1189,8 @@ export class Boulders {
           if (away < (girth < car ? small : large) + girth + plantDetail.step) pool.nearby.push(at)
         }
       }
-      const to = mirrored.matrices.array
-      let count = 0
+      mirrored.count = 0
+      mirrored.changed = Number.POSITIVE_INFINITY
       for (let near = 0; near < pool.nearby.length; near++) {
         const at = pool.nearby[near] ?? 0
         const x = (from[at + 12] ?? 0) - eye.x
@@ -1169,23 +1200,14 @@ export class Boulders {
         const ahead = -(x * bx + y * by + z * bz)
         if (Math.abs(x * rx + y * ry + z * rz) - ahead > edge) continue
         if (Math.abs(x * ux + y * uy + z * uz) - ahead > edge) continue
-        const start = count++ * 16
-        for (let value = 0; value < 16; value++) to[start + value] = from[at + value] ?? 0
+        copyInto(mirrored, from, at)
       }
-      mirrored.count = count
       for (let part = 0; part < mirrored.meshes.length; part++) {
         const mesh = mirrored.meshes[part] as THREE.InstancedMesh
-        mesh.count = count
-        mesh.visible = count > 0
+        mesh.count = mirrored.count
+        mesh.visible = mirrored.count > 0
       }
-      if (!count) continue
-      const ranges = mirrored.matrices.updateRanges
-      mirrored.range.count = count * 16
-      if (ranges.length !== 1 || ranges[0] !== mirrored.range) {
-        ranges.length = 0
-        ranges.push(mirrored.range)
-      }
-      mirrored.matrices.needsUpdate = true
+      sendChanged(mirrored)
     }
   }
   private placed(
@@ -1317,6 +1339,7 @@ export class Boulders {
         matrices: own,
         meshes: [],
         range: { start: 0, count: 0 },
+        changed: 0,
       }
       for (const part of pool.model.parts) {
         const material =
