@@ -121,10 +121,14 @@ export function outline(footprint: Footprint) {
   return points
 }
 
-interface Pose {
+export interface Place {
   x: number
   s: number
   yaw: number
+}
+
+interface Pose extends Place {
+  before?: Place
   y?: number
   pitch?: number
   roll?: number
@@ -253,6 +257,36 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
   return obstacles
 }
 
+function localTo(place: Place, x: number, s: number) {
+  const cos = Math.cos(place.yaw)
+  const sin = Math.sin(place.yaw)
+  const dx = x - place.x
+  const ds = s - place.s
+  return { right: dx * cos + ds * sin, forward: -dx * sin + ds * cos }
+}
+
+export function entryFace(before: Place, now: Place, footprint: Footprint, x: number, s: number) {
+  const from = localTo(before, x, s)
+  const to = localTo(now, x, s)
+  const { front, rear, halfWidth } = footprint
+  const faces = [
+    { right: 1, forward: 0, start: from.right - halfWidth, end: to.right - halfWidth },
+    { right: -1, forward: 0, start: -from.right - halfWidth, end: -to.right - halfWidth },
+    { right: 0, forward: 1, start: from.forward - front, end: to.forward - front },
+    { right: 0, forward: -1, start: -from.forward - rear, end: -to.forward - rear },
+  ]
+  let last = -1
+  let entered: { right: number; forward: number; depth: number } | null = null
+  for (const { right, forward, start, end } of faces) {
+    if (start <= 0 || end > 0) continue
+    const at = start / (start - end)
+    if (at <= last) continue
+    last = at
+    entered = { right, forward, depth: -end }
+  }
+  return entered
+}
+
 export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): Obstacle | null {
   const cos = Math.cos(pose.yaw),
     sin = Math.sin(pose.yaw)
@@ -281,9 +315,9 @@ export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): O
       { depth: footprint.front - forward, right: 0, forward: 1 },
       { depth: footprint.rear + forward, right: 0, forward: -1 },
     ]
-    const exit = exits.reduce((best, candidate) =>
-      candidate.depth < best.depth ? candidate : best,
-    )
+    const exit =
+      (pose.before && entryFace(pose.before, pose, footprint, trunk.x, trunk.s)) ??
+      exits.reduce((best, candidate) => (candidate.depth < best.depth ? candidate : best))
     normalRight = exit.right
     normalForward = exit.forward
     contactX = exit.right ? exit.right * footprint.halfWidth : right

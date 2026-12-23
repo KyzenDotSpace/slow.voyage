@@ -9,6 +9,7 @@ import {
   floorClearance,
   type Obstacle,
   type ObstacleMaterial,
+  type Place,
   railObstacles,
   rideable,
   signObstacle,
@@ -115,6 +116,7 @@ export interface Fault {
 }
 
 export class CarPhysics {
+  before: Place = { x: 0, s: 180, yaw: 0 }
   x = 0
   s = 180
   y = 0
@@ -626,6 +628,9 @@ export class CarPhysics {
       dt,
     )
     const sideslip = grounded.length ? wind.drift : 0
+    this.before.x = this.x
+    this.before.s = this.s
+    this.before.yaw = this.yaw
     this.x +=
       (-Math.sin(this.yaw) * this.speed + Math.cos(this.yaw) * (this.lateralSpeed + sideslip)) * dt
     this.s +=
