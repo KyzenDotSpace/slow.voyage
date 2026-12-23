@@ -1,25 +1,32 @@
 export const holdPlan = {
   window: 0.5,
-  warmup: 3,
-  judge: 4,
-  slow: 1 / 40,
+  warmup: 2,
+  judge: 2,
+  slow: 1 / 55,
+  target: 1 / 62,
   strain: 1 / 30,
   softwareSlow: 0.25,
   gpuShare: 0.7,
-  trouble: 10,
-  spacing: 20,
-  helped: 0.92,
+  helped: 0.95,
   longestCounted: 0.5,
-  ramp: 1.5,
+  calm: 25,
+  longestCalm: 200,
+  rest: 30,
+  ramp: 0.8,
   step: 0.15,
+  smallestStep: 0.05,
+  largestStep: 0.25,
+  raise: 0.1,
   floor: 0.7,
+  lowestFloor: 0.5,
+  afterUltra: 0.85,
   quantum: 0.05,
   blurPace: 1 / 50,
 } as const
 
-export type HoldVerdict = 'lower' | 'strained' | null
+export type HoldVerdict = 'lower' | 'raise' | 'revert' | 'strained' | null
 
-export type HoldPhase = 'waiting' | 'judging' | 'checking' | 'holding' | 'settled'
+export type HoldPhase = 'waiting' | 'judging' | 'checking' | 'trying' | 'resting' | 'settled'
 
 const medianOf = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b)
@@ -28,25 +35,22 @@ const medianOf = (values: number[]) => {
 
 export class QualityHold {
   phase: HoldPhase = 'waiting'
-  trouble = 0
   steps = 0
   median = 0
   gpu = 0
+  strain = 0
   private grace = 0
-  private sinceStep: number = holdPlan.spacing
+  private calm = 0
+  private patience: number = holdPlan.calm
   private frames: number[] = []
   private loads: number[] = []
   private windowTime = 0
-  private judged: number[] = []
+  private judged: { median: number; bad: boolean; held: boolean }[] = []
   private judgedTime = 0
   private before = 0
-  private strained = 0
+  private reported = false
 
   constructor(private slow: number = holdPlan.slow) {}
-
-  get strain() {
-    return this.trouble / holdPlan.trouble
-  }
 
   begin() {
     if (this.phase !== 'waiting') return
@@ -58,13 +62,12 @@ export class QualityHold {
     this.slow = slow
     const started = this.phase !== 'waiting'
     this.phase = 'waiting'
-    this.trouble = 0
     this.steps = 0
-    this.sinceStep = holdPlan.spacing
-    this.judged = []
-    this.judgedTime = 0
-    this.strained = 0
-    this.clearWindow()
+    this.strain = 0
+    this.calm = 0
+    this.patience = holdPlan.calm
+    this.reported = false
+    this.clearJudged()
     if (started) this.begin()
   }
 
@@ -75,7 +78,7 @@ export class QualityHold {
 
   settle() {
     this.phase = 'settled'
-    this.trouble = 0
+    this.strain = 0
   }
 
   step(elapsed: number, busy: boolean, capped: boolean, gpu = 0): HoldVerdict {
@@ -87,9 +90,9 @@ export class QualityHold {
     }
     if (this.grace > 0) {
       this.grace = Math.max(0, this.grace - counted)
+      if (this.grace === 0 && this.phase === 'resting') this.phase = 'judging'
       return null
     }
-    this.sinceStep += counted
     this.frames.push(elapsed)
     if (gpu > 0) this.loads.push(gpu)
     this.windowTime += counted
@@ -100,42 +103,55 @@ export class QualityHold {
     this.clearWindow()
     this.median = median
     this.gpu = load
-    const cpuBound = load > 0 && load < median * holdPlan.gpuShare
-    const bad = median > this.slow && !capped && !cpuBound
-    if (this.phase === 'holding') {
-      this.trouble = bad ? this.trouble + span : Math.max(0, this.trouble - span)
-      if (this.trouble < holdPlan.trouble || this.sinceStep < holdPlan.spacing) return null
-      return this.lower(median)
-    }
-    this.judged.push(bad ? median : -median)
-    if (cpuBound && median > holdPlan.strain) this.strained++
+    const slow = median > this.slow && !capped
+    const held = slow && load > 0 && load < median * holdPlan.gpuShare
+    this.judged.push({ median, bad: slow && !held, held: held && median > holdPlan.strain })
     this.judgedTime += span
     if (this.judgedTime < holdPlan.judge) return null
-    const troubled = this.judged.filter((value) => value > 0).length * 2 >= this.judged.length
-    const typical = medianOf(this.judged.map(Math.abs))
-    const strained = this.strained * 2 >= this.judged.length
-    this.judged = []
-    this.judgedTime = 0
-    this.strained = 0
-    if (this.phase === 'checking' && typical > this.before * holdPlan.helped) {
-      this.settle()
-      return null
-    }
-    if (troubled && this.phase === 'judging') return this.lower(typical)
-    const judging = this.phase === 'judging'
-    this.phase = 'holding'
-    this.trouble = 0
-    return judging && strained ? 'strained' : null
+    return this.judge()
   }
 
-  private lower(median: number): 'lower' {
-    this.before = median
-    this.steps++
-    this.trouble = 0
-    this.sinceStep = 0
-    this.phase = 'checking'
-    this.pause(holdPlan.ramp + 1)
-    return 'lower'
+  private judge(): HoldVerdict {
+    const half = this.judged.length / 2
+    const troubled = this.judged.filter(({ bad }) => bad).length >= half
+    const strained = this.judged.filter(({ held }) => held).length >= half
+    const typical = medianOf(this.judged.map(({ median }) => median))
+    const span = this.judgedTime
+    this.clearJudged()
+    this.strain = troubled || strained ? 1 : 0
+    if (this.phase === 'checking' && typical > this.before * holdPlan.helped) {
+      this.phase = 'resting'
+      this.pause(holdPlan.rest)
+      return 'revert'
+    }
+    if (troubled) {
+      if (this.phase === 'trying') this.patience = Math.min(holdPlan.longestCalm, this.patience * 2)
+      this.before = typical
+      this.steps++
+      this.calm = 0
+      this.phase = 'checking'
+      this.pause(holdPlan.ramp)
+      return 'lower'
+    }
+    this.phase = 'judging'
+    if (strained) {
+      this.calm = 0
+      if (this.reported) return null
+      this.reported = true
+      return 'strained'
+    }
+    this.calm += span
+    if (this.calm < this.patience) return null
+    this.calm = 0
+    this.phase = 'trying'
+    this.pause(holdPlan.ramp)
+    return 'raise'
+  }
+
+  private clearJudged() {
+    this.judged = []
+    this.judgedTime = 0
+    this.clearWindow()
   }
 
   private clearWindow() {
@@ -145,9 +161,19 @@ export class QualityHold {
   }
 }
 
+export function scaleFloor(ratio: number) {
+  return Math.max(holdPlan.lowestFloor, Math.min(holdPlan.floor, 1 / ratio))
+}
+
+export function loweredScale(scale: number, median: number, floor: number) {
+  const wanted = scale * (1 - Math.sqrt(holdPlan.target / Math.max(median, holdPlan.target)))
+  const step = Math.min(holdPlan.largestStep, Math.max(holdPlan.smallestStep, wanted))
+  return Math.max(floor, scale - step)
+}
+
 export function rampScale(shown: number, target: number, seconds: number) {
-  if (shown <= target) return target
-  return Math.max(target, shown - (seconds / holdPlan.ramp) * holdPlan.step)
+  const reach = (seconds / holdPlan.ramp) * holdPlan.largestStep
+  return shown > target ? Math.max(target, shown - reach) : Math.min(target, shown + reach)
 }
 
 export function quantizedScale(shown: number) {

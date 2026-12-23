@@ -18,6 +18,7 @@ import {
   cloudShading,
   reflectionTrace,
   shaftDaylight,
+  shaftsGlow,
   skyAir,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
@@ -395,13 +396,15 @@ export class UltraPipeline {
       lens.mistBank.value = this.air.mist
       lens.airAloft.value = this.air.aloft
       lens.airThin.value = this.air.thin
-      lens.shafts.value = this.shafts.render(
-        renderer,
-        this.scene.depthTexture,
-        camera,
-        this.air.sunDirection,
-        this.air.shadow,
-      )
+      lens.shafts.value = shaftsGlow(this.air)
+        ? this.shafts.render(
+            renderer,
+            this.scene.depthTexture,
+            camera,
+            this.air.sunDirection,
+            this.air.shadow,
+          )
+        : null
       lens.shaftStrength.value = lens.shafts.value
         ? shaftLook.strength * shaftDaylight(this.air)
         : 0
