@@ -110,6 +110,8 @@ interface Rig {
   air: BiquadFilterNode
   echo: GainNode
   wet: Record<Space, GainNode>
+  rooms: Record<Space, ConvolverNode>
+  linked: Record<Space, boolean>
   exhaust: GainNode
   bay: GainNode
   turbo: GainNode
@@ -237,6 +239,8 @@ export class DriveAudio {
     const echo = context.createGain()
     echo.gain.value = mixLevels.echo
     const wet = {} as Record<Space, GainNode>
+    const rooms = {} as Record<Space, ConvolverNode>
+    const linked = {} as Record<Space, boolean>
     for (const space of spaces) {
       const [left, right] = impulseResponse(space, context.sampleRate)
       const response = context.createBuffer(2, left.length, context.sampleRate)
@@ -249,6 +253,8 @@ export class DriveAudio {
       level.gain.value = this.spaceLevels[space]
       echo.connect(level).connect(room).connect(outside)
       wet[space] = level
+      rooms[space] = room
+      linked[space] = true
     }
     const level = (value: number, output: AudioNode) => {
       const gain = context.createGain()
@@ -265,6 +271,8 @@ export class DriveAudio {
       air,
       echo,
       wet,
+      rooms,
+      linked,
       noise,
       exhaust: level(mixLevels.engine, outside),
       bay: level(0, mix),
@@ -606,11 +614,21 @@ export class DriveAudio {
       ambienceLevels(settings, clock, this.around, this.ambience)
       spaceMix(this.around, this.spaceLevels)
       for (const space of spaces) {
-        const send = rig.wet[space].gain
+        const node = rig.wet[space]
+        const send = node.gain
         const level = this.spaceLevels[space]
+        const target = level < masterBus.faint ? 0 : level
+        if (target > 0 && !rig.linked[space]) {
+          node.connect(rig.rooms[space])
+          rig.linked[space] = true
+        }
+        if (target === 0 && rig.linked[space] && send.value === 0) {
+          node.disconnect()
+          rig.linked[space] = false
+        }
         send.cancelScheduledValues(t)
         send.setValueAtTime(send.value, t)
-        send.linearRampToValueAtTime(level < masterBus.faint ? 0 : level, t + masterBus.survey)
+        send.linearRampToValueAtTime(target, t + masterBus.survey)
       }
       aim(rig.horn.echoDelay.delayTime, echoDelay(this.around), t, 0.5)
     }
