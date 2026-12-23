@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { Color, ShaderChunk } from 'three'
+import { Color, ShaderChunk, Vector3 } from 'three'
 import {
   aired,
   airScatter,
@@ -89,15 +89,16 @@ test('sunlit ground throws more light back up than shaded ground', () => {
 test('clear air scatters blue first and thick weather scatters every colour alike', () => {
   const clear = scatterFor(
     atmosphereProfile({ season: defaults.season, weather: defaults.weather, daylight: 'day' }).fog,
-  )
+    new Vector3(),
+  ).toArray()
   expect(clear).toEqual([...airScatter.clear])
   expect(clear[2]).toBeGreaterThan(clear[1])
   expect(clear[1]).toBeGreaterThan(clear[0])
   const stock = { season: defaults.season, daylight: defaults.daylight }
-  const fog = scatterFor(atmosphereProfile({ ...stock, weather: 'fog' }).fog)
-  expect(fog).toEqual([1, 1, 1])
-  const rain = scatterFor(atmosphereProfile({ ...stock, weather: 'rain' }).fog)
-  expect(rain).toEqual([1, 1, 1])
+  const fog = scatterFor(atmosphereProfile({ ...stock, weather: 'fog' }).fog, new Vector3())
+  expect(fog.toArray()).toEqual([1, 1, 1])
+  const rain = scatterFor(atmosphereProfile({ ...stock, weather: 'rain' }).fog, new Vector3())
+  expect(rain.toArray()).toEqual([1, 1, 1])
 })
 
 test('distance fog is patched once and leaves linear fog a single shade', () => {

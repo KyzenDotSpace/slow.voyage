@@ -54,7 +54,9 @@ export class Shutter {
     const { side, end } = shutterLook.margin
     this.bounds.set(width + side, height, Math.max(front, rear) + end)
     this.spin.setScalar(0)
-    for (const [index, wheel] of suspension.wheels.entries()) {
+    const wheels = suspension.wheels
+    for (let index = 0; index < wheels.length; index++) {
+      const wheel = wheels[index] as Suspension['wheels'][number]
       const r = suspension.dimensions(wheel.front)?.radius ?? suspension.metrics.wheelRadius
       const data = this.hubData.elements
       data[index * 4] = wheel.localX

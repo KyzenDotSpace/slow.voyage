@@ -759,12 +759,13 @@ void main() {
         this.compose(camera, this.dark, this.clear, this.dark)
         return
       }
-      const [first, ...lower] = this.bloom
+      const first = this.bloom[0]
       if (!first) return
       this.texel(this.bright, this.scene)
       this.draw(this.bright, first)
       let previous = first
-      for (const target of lower) {
+      for (let index = 1; index < this.bloom.length; index++) {
+        const target = this.bloom[index] as THREE.WebGLRenderTarget
         this.texel(this.shrink, previous)
         this.draw(this.shrink, target)
         previous = target
@@ -779,7 +780,8 @@ void main() {
         this.draw(this.grow, target)
         glow = target
       }
-      const [rough, smooth] = this.occlusion
+      const rough = this.occlusion[0]
+      const smooth = this.occlusion[1]
       if (!rough || !smooth) return
       const shade = this.shade.uniforms
       this.bind(this.shade, 'depth', this.scene.depthTexture)

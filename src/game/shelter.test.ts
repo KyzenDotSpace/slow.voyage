@@ -20,7 +20,7 @@ import { Precipitation } from './precipitation'
 import { roadCoordinates, roadPoint } from './road'
 import { levelBed, puddleDepth } from './road-condition'
 import { filmLayout } from './road-film'
-import { coveredLight, litUnder, shelterLight, tunnelLamps } from './shelter'
+import { coveredExposure, litUnder, shelterLight, tunnelLamps, uncovered } from './shelter'
 import { wetLevel } from './sound-design'
 import { wakeStrength } from './wake'
 import { Wipers } from './wipers'
@@ -167,11 +167,10 @@ describe('screen, lamps and light', () => {
   })
 
   test('no sun, sky or cloud shade deep inside, a brighter exposure for the lamps', () => {
-    expect(coveredLight(0)).toEqual({ sun: 1, sky: 1, exposure: 1 })
-    const deep = coveredLight(1)
-    expect(deep.sun).toBe(0)
-    expect(deep.sky).toBe(0)
-    expect(deep.exposure).toBeGreaterThan(1)
+    expect(uncovered(0)).toBe(1)
+    expect(coveredExposure(0)).toBe(1)
+    expect(uncovered(1)).toBe(0)
+    expect(coveredExposure(1)).toBeGreaterThan(1)
     expect(shelterLight.environment).toBeLessThan(0.5)
   })
 

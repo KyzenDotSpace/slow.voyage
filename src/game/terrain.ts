@@ -1382,8 +1382,7 @@ export class Terrain {
       ? 1
       : strips / (strips + 1)
   }
-  grassCover() {
-    const cover: THREE.Object3D[] = []
+  grassCover(cover: THREE.Object3D[]) {
     if (this.meadow) cover.push(this.meadow.mesh)
     for (const group of this.tiles.values())
       if (group.userData.grass instanceof THREE.Object3D) cover.push(group.userData.grass)

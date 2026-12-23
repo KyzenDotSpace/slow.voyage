@@ -78,13 +78,12 @@ function unit(value: number) {
   return Math.min(1, Math.max(0, value))
 }
 
-export function coveredLight(shelter: number) {
-  const covered = unit(shelter)
-  return {
-    sun: 1 - covered,
-    sky: 1 - covered,
-    exposure: 1 + (shelterLight.exposure - 1) * covered,
-  }
+export function uncovered(shelter: number) {
+  return 1 - unit(shelter)
+}
+
+export function coveredExposure(shelter: number) {
+  return 1 + (shelterLight.exposure - 1) * unit(shelter)
 }
 
 export function tunnelLamps(held: number, shelter: number, dt: number) {

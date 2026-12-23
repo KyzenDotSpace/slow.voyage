@@ -4,14 +4,25 @@ export const probeDetail = { size: 256, ultra: 512, near: 0.4, far: 1400, lift: 
 
 const slots = 6 * probeDetail.bands
 
-export function probeDue(frame: number, cadence: number) {
-  const step = (frame: number) => Math.floor((frame * probeDetail.bands) / cadence)
-  return frame === 0 || step(frame) !== step(frame - 1)
+function probeStep(frame: number, cadence: number) {
+  return Math.floor((frame * probeDetail.bands) / cadence)
 }
 
-export function probeSlot(slot: number) {
-  const turn = slot % slots
-  return { face: Math.floor(turn / probeDetail.bands), band: turn % probeDetail.bands }
+export function probeDue(frame: number, cadence: number) {
+  return frame === 0 || probeStep(frame, cadence) !== probeStep(frame - 1, cadence)
+}
+
+export function probeFace(slot: number) {
+  return Math.floor((slot % slots) / probeDetail.bands)
+}
+
+export function probeBand(slot: number) {
+  return (slot % slots) % probeDetail.bands
+}
+
+export function hideUnlit(hidden: THREE.Object3D[], group: THREE.Object3D) {
+  for (const part of group.children) if (!(part instanceof THREE.Light)) hidden.push(part)
+  return hidden
 }
 
 export class ReflectionProbe {
@@ -21,6 +32,7 @@ export class ReflectionProbe {
   private frame = 0
   private slot = 0
   private drawn = 0
+  private shown: boolean[] = []
   constructor(size = probeDetail.size) {
     this.target = new THREE.WebGLCubeRenderTarget(size, {
       type: THREE.HalfFloatType,
@@ -43,7 +55,8 @@ export class ReflectionProbe {
     cadence = 1,
   ) {
     if (!probeDue(this.frame++, cadence)) return
-    const { face, band } = probeSlot(this.slot++)
+    const face = probeFace(this.slot)
+    const band = probeBand(this.slot++)
     const rig = this.rig
     if ((face === 0 && band === 0) || !this.drawn) {
       rig.position.copy(centre)
@@ -56,8 +69,13 @@ export class ReflectionProbe {
     }
     const camera = rig.children[face]
     if (!(camera instanceof THREE.PerspectiveCamera)) return
-    const shown = hidden.map((object) => object.visible)
-    for (const object of hidden) object.visible = false
+    const shown = this.shown
+    shown.length = hidden.length
+    for (let index = 0; index < hidden.length; index++) {
+      const object = hidden[index] as THREE.Object3D
+      shown[index] = object.visible
+      object.visible = false
+    }
     const held = renderer.getRenderTarget()
     const shadows = renderer.shadowMap.autoUpdate
     const xr = renderer.xr.enabled
@@ -84,7 +102,8 @@ export class ReflectionProbe {
     renderer.shadowMap.autoUpdate = shadows
     renderer.xr.enabled = xr
     renderer.toneMapping = tone
-    for (const [index, object] of hidden.entries()) object.visible = shown[index] ?? true
+    for (let index = 0; index < hidden.length; index++)
+      (hidden[index] as THREE.Object3D).visible = shown[index] ?? true
     this.drawn++
     if (last && this.drawn >= slots) {
       texture.needsPMREMUpdate = true

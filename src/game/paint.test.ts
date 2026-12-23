@@ -11,7 +11,7 @@ import {
   paintTone,
   tintPaint,
 } from './paint'
-import { probeDetail, probeDue, probeSlot } from './reflection-probe'
+import { probeBand, probeDetail, probeDue, probeFace } from './reflection-probe'
 
 describe('paint', () => {
   test('paint is toned below full saturation and never to a dead channel', () => {
@@ -96,12 +96,16 @@ describe('paint', () => {
 
 describe('reflection probe', () => {
   test('each cube face is drawn in bands, one band per draw, in turn', () => {
-    const turn = Array.from({ length: 6 * probeDetail.bands }, (_, slot) => probeSlot(slot))
+    const turn = Array.from({ length: 6 * probeDetail.bands }, (_, slot) => ({
+      face: probeFace(slot),
+      band: probeBand(slot),
+    }))
     expect(turn.map(({ face }) => face)).toEqual(
       [0, 1, 2, 3, 4, 5].flatMap((face) => Array(probeDetail.bands).fill(face)),
     )
     expect(new Set(turn.map(({ face, band }) => `${face} ${band}`)).size).toBe(turn.length)
-    expect(probeSlot(6 * probeDetail.bands)).toEqual(probeSlot(0))
+    expect(probeFace(6 * probeDetail.bands)).toBe(probeFace(0))
+    expect(probeBand(6 * probeDetail.bands)).toBe(probeBand(0))
   })
 
   test('the bands spread a face over its frames instead of drawing it at once', () => {
