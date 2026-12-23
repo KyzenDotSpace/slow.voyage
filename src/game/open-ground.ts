@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GeometryPool } from './geometry-pool'
 import { GroundWriter, sheerLook } from './ground'
 import { groundLayout } from './ground-grid'
 import { type Landscape, landscapeProfiles } from './landscapes'
@@ -119,6 +120,7 @@ export function* openGeometry(
 
 export class OpenGround {
   group = new StaticGroup()
+  pool = new GeometryPool()
   field: LodField<THREE.Mesh>
 
   constructor(
@@ -129,11 +131,15 @@ export class OpenGround {
     layout: GridLayout = openLayout,
   ) {
     const group = this.group
+    const pool = this.pool
     this.field = new LodField<THREE.Mesh>(
       layout,
       function* (node) {
         const { base, light } = colors()
-        const mesh = new THREE.Mesh(yield* openGeometry(world, node, base, light, batch), material)
+        const mesh = new THREE.Mesh(
+          pool.take(yield* openGeometry(world, node, base, light, batch)),
+          material,
+        )
         mesh.position.z = -node.row * nodeSize(node.level)
         mesh.receiveShadow = true
         group.add(mesh)
@@ -143,7 +149,7 @@ export class OpenGround {
       (mesh) => {
         releaseFade(mesh)
         group.remove(mesh)
-        mesh.geometry.dispose()
+        pool.give(mesh.geometry)
       },
     )
     this.field.guard = lodGuard.reach
