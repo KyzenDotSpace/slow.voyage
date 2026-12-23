@@ -102,6 +102,9 @@ async function tapPad(page: Page, index: number) {
 }
 
 async function settle(page: Page) {
+  expect(
+    Math.abs(await page.evaluate(() => Reflect.get(window, 'voyage').physics.speed)),
+  ).toBeLessThan(1)
   await until(page, '!voyage.terrain.rebuilding && voyage.incoming === null', 45000)
   await rendersOn(page)
 }
@@ -160,7 +163,7 @@ for (const half of landscapeHalves) {
     const { page, errors, fixture, close } = await session()
     try {
       await page.goto(fixture.url)
-      await start(page, '.intro .text-button')
+      await start(page)
       await openSettings(page)
       const landscapes = page.locator('.landscape-option')
       expect(await landscapes.count()).toBe(landscapeIds.length)
