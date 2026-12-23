@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { Boulders, plantDetail } from './boulders'
 import { lightened, simplifierReady } from './light-model'
-import { shadowLayer } from './shadow-layer'
 
 await simplifierReady
 
@@ -50,55 +49,160 @@ describe('plants near the road', () => {
     return { boulders, model }
   }
   const at = (s: number) => ({ kind: 'bush', x: 4, s, yaw: 0, size: 1, radius: 0, rise: 1 })
-  const drawn = (boulders: Boulders, geometry: THREE.BufferGeometry) =>
-    (boulders.group.children as THREE.InstancedMesh[])
-      .filter((mesh) => !mesh.castShadow && mesh.geometry === geometry)
-      .reduce((sum, mesh) => sum + mesh.count, 0)
+  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
+  const sun = new THREE.DirectionalLight()
+  sun.shadow.camera.right = 75
+  const look = (boulders: Boulders, s: number, yaw = 0) => {
+    camera.position.set(0, 2, -s)
+    camera.rotation.set(0, yaw, 0)
+    camera.updateMatrixWorld()
+    sun.target.position.set(0, 0, -s)
+    sun.position.set(-90, 110, -s - 65)
+    boulders.sort(camera, sun)
+  }
+  const places = (mesh: THREE.InstancedMesh) =>
+    Array.from(
+      { length: mesh.count },
+      (_, index) => -(mesh.instanceMatrix.array[index * 16 + 14] ?? 0),
+    )
+  const listed = (meshes: THREE.Object3D[], geometry?: THREE.BufferGeometry) =>
+    (meshes as THREE.InstancedMesh[])
+      .filter((mesh) => mesh.visible && (!geometry || mesh.geometry === geometry))
+      .flatMap(places)
+      .sort((a, b) => a - b)
+  const pictured = (boulders: Boulders, geometry?: THREE.BufferGeometry) =>
+    listed(boulders.pictured.children, geometry)
+  const casting = (boulders: Boulders) =>
+    boulders.group.children.filter((mesh) => mesh.castShadow) as THREE.InstancedMesh[]
+  const shadowing = (boulders: Boulders) => listed(casting(boulders))
+  const row = Array.from({ length: 80 }, (_, index) => at(index * 4))
 
-  test('every plant is drawn once, in full close to the car and light further away', () => {
+  test('every plant ahead is drawn once, in full close to the camera and light further away', () => {
     const { boulders, model } = plant()
-    const spots = Array.from({ length: 80 }, (_, index) => at(index * 4))
-    boulders.add(spots, flat, 'near')
-    for (const s of [0, 100, 101, 300]) {
-      boulders.sort(0, s)
-      const [part] = model.parts
-      const full = drawn(boulders, part?.geometry as THREE.BufferGeometry)
-      const light = drawn(boulders, part?.light as THREE.BufferGeometry)
-      expect(full + light).toBe(spots.length)
-      const within = spots.filter((spot) => Math.hypot(4, spot.s - s) < plantDetail.reach).length
-      expect(Math.abs(full - within)).toBeLessThanOrEqual(1)
+    boulders.add(row, flat, 'near')
+    const [part] = model.parts
+    for (const s of [0, 100, 101, 200]) {
+      look(boulders, s)
+      const all = pictured(boulders)
+      expect(new Set(all).size).toBe(all.length)
+      for (const spot of row) if (spot.s > s + 8) expect(all).toContain(spot.s)
+      for (const spot of all) expect(spot).toBeGreaterThan(s - 20)
+      for (const spot of pictured(boulders, part?.geometry))
+        expect(spot - s).toBeLessThan(plantDetail.reach + plantDetail.step)
     }
   })
 
-  test('taking a tile away leaves the plants of the other tiles in place', () => {
+  test('nothing in the picture is missing after a short way or a small turn', () => {
+    const { boulders } = plant()
+    const field = Array.from({ length: 900 }, (_, index) => ({
+      ...at(Math.floor(index / 30) * 10),
+      x: (index % 30) * 6 - 87,
+    }))
+    boulders.add(field, flat, 'near')
+    const seen = new THREE.Frustum()
+    for (const yaw of [0, 0.7, 2.1, Math.PI]) {
+      look(boulders, 150, yaw)
+      look(boulders, 155, yaw + 0.12)
+      const all = new Map<number, number>()
+      for (const s of pictured(boulders)) all.set(s, (all.get(s) ?? 0) + 1)
+      seen.setFromProjectionMatrix(
+        new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      )
+      const wanted = new Map<number, number>()
+      for (const { x, s } of field)
+        if (seen.intersectsSphere(new THREE.Sphere(new THREE.Vector3(x, 0, -s), 0.5)))
+          wanted.set(s, (wanted.get(s) ?? 0) + 1)
+      expect(wanted.size).toBeGreaterThan(0)
+      for (const [s, count] of wanted) expect(all.get(s) ?? 0).toBeGreaterThanOrEqual(count)
+    }
+  })
+
+  test('plants in the picture and in the shadows stay in place when the origin moves', () => {
+    const { boulders } = plant()
+    boulders.follow(2000)
+    boulders.add([at(3010), at(3030)], flat, 'near')
+    const before = boulders.anchor
+    look(boulders, 3000)
+    expect(pictured(boulders).map((s) => s + before)).toEqual([3010, 3030])
+    boulders.follow(4000)
+    expect(boulders.anchor).not.toBe(before)
+    look(boulders, 3000)
+    expect(pictured(boulders).map((s) => s + boulders.anchor)).toEqual([3010, 3030])
+    expect(shadowing(boulders).map((s) => s + boulders.anchor)).toEqual([3010, 3030])
+  })
+
+  test('plants near and far along the road share one draw call for each look', () => {
+    const { boulders } = plant()
+    for (const [index, band] of (['near', 'ahead', 'behind'] as const).entries())
+      boulders.add([at(20 + index * 120), at(90 + index * 120)], flat, band)
+    look(boulders, 0)
+    expect(pictured(boulders)).toEqual([20, 90, 140, 210, 260, 330])
+    expect(boulders.pictured.children.filter((mesh) => mesh.visible)).toHaveLength(2)
+  })
+
+  test('a plant too small to have a light copy is drawn in one list', () => {
     const { boulders, model } = plant()
+    const [part] = model.parts
+    if (part) part.light = part.geometry
+    boulders.add(row, flat, 'near')
+    look(boulders, 0)
+    expect(boulders.pictured.children).toHaveLength(1)
+    expect(pictured(boulders).length).toBeGreaterThan(20)
+  })
+
+  test('the full plants reach 45 m from the car, not from the camera behind it', () => {
+    const { boulders, model } = plant()
+    boulders.add(row, flat, 'near')
+    camera.position.set(0, 2, 6)
+    camera.rotation.set(0, 0, 0)
+    camera.updateMatrixWorld()
+    boulders.sort(camera, sun, new THREE.Vector3(0, 0, 0))
+    const full = pictured(boulders, model.parts[0]?.geometry)
+    expect(Math.max(...full)).toBeGreaterThan(plantDetail.reach - 4)
+    expect(Math.max(...full)).toBeLessThanOrEqual(plantDetail.reach)
+    camera.position.set(0, 2, 0)
+  })
+
+  test('a long lens keeps the full plants further out', () => {
+    const { boulders, model } = plant()
+    boulders.add(row, flat, 'near')
+    look(boulders, 0)
+    const wide = pictured(boulders, model.parts[0]?.geometry).length
+    camera.zoom = 3
+    look(boulders, 0)
+    expect(pictured(boulders, model.parts[0]?.geometry).length).toBeGreaterThan(wide * 2)
+    camera.zoom = 1
+  })
+
+  test('taking a tile away leaves the plants of the other tiles in place', () => {
+    const { boulders } = plant()
     const release = boulders.add([at(10), at(14)], flat, 'near')
     boulders.add([at(20)], flat, 'near')
     release()
-    boulders.sort(0, 0)
-    const [part] = model.parts
-    expect(drawn(boulders, part?.geometry as THREE.BufferGeometry)).toBe(1)
-    const mesh = (boulders.group.children as THREE.InstancedMesh[]).find(
-      (child) => child.count === 1,
-    ) as THREE.InstancedMesh
-    const pose = new THREE.Matrix4()
-    mesh.getMatrixAt(0, pose)
-    expect(pose.elements[14]).toBe(-20)
+    look(boulders, 0)
+    expect(pictured(boulders)).toEqual([20])
   })
 
-  test('shadows come from the light copy only', () => {
+  test('the reflection has the plants on every side of the car, in their light copies', () => {
     const { boulders, model } = plant()
-    boulders.add([at(5)], flat, 'near')
-    const casting = (boulders.group.children as THREE.InstancedMesh[]).filter(
-      (mesh) => mesh.castShadow,
-    )
-    expect(casting).toHaveLength(1)
-    expect(casting[0]?.geometry).toBe(model.parts[0]?.light)
-    expect(casting[0]?.count).toBe(1)
-    const picture = new THREE.PerspectiveCamera()
-    const sun = new THREE.DirectionalLight()
-    sun.shadow.camera.layers.enable(shadowLayer)
-    expect(casting[0]?.layers.test(picture.layers)).toBe(false)
-    expect(casting[0]?.layers.test(sun.shadow.camera.layers)).toBe(true)
+    boulders.add(row, flat, 'near')
+    look(boulders, 160)
+    const mirrored = listed(boulders.mirrored.children)
+    for (const { s } of row) if (Math.abs(s - 160) < 110) expect(mirrored).toContain(s)
+    expect(listed(boulders.mirrored.children, model.parts[0]?.geometry)).toHaveLength(0)
+    expect(boulders.mirrored.visible).toBe(false)
+  })
+
+  test('shadows come from light copies, behind the camera too, but not from outside the shadow map', () => {
+    const { boulders, model } = plant()
+    boulders.add(row, flat, 'near')
+    look(boulders, 160)
+    const cast = shadowing(boulders)
+    for (const { s } of row) if (Math.abs(s - 160) < 75) expect(cast).toContain(s)
+    expect(cast.length).toBeLessThan(row.length * 0.8)
+    for (const mesh of casting(boulders)) {
+      expect(mesh.geometry).toBe(model.parts[0]?.light as THREE.BufferGeometry)
+      expect(mesh.layers.test(camera.layers)).toBe(false)
+    }
   })
 })

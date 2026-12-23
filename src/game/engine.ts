@@ -2910,6 +2910,11 @@ export class RoadEngine {
     const unlit = (group: THREE.Object3D) =>
       group.children.filter((part) => !(part instanceof THREE.Light))
     const hidden: THREE.Object3D[] = [...unlit(this.car.group), ...this.terrain.grassCover()]
+    const plants = this.terrain.boulders
+    if (plants) {
+      hidden.push(plants.pictured)
+      plants.mirrored.visible = true
+    }
     if (this.incoming) hidden.push(...unlit(this.incoming.group))
     if (this.effects) hidden.push(this.effects.particles.mesh)
     if (this.life) hidden.push(this.life.group)
@@ -2923,6 +2928,7 @@ export class RoadEngine {
       hidden,
       this.cinemaBlocked ? 6 : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
     )
+    if (plants) plants.mirrored.visible = false
     if (mirror.ready) {
       this.water.reflect(mirror.texture)
       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre)
@@ -2933,6 +2939,7 @@ export class RoadEngine {
     }
   }
   drawScene() {
+    this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
     this.terrain.trees.update(this.camera, this.sun)
