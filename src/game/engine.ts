@@ -903,11 +903,11 @@ export class RoadEngine {
       this.terrain.grassMaterial.rock.ready,
       this.terrain.boulders?.ready,
       this.terrain.foliage.ready,
-      this.paint(),
+      this.paint(false),
       allArrived(),
     ])
     if (this.disposed) return
-    this.terrain.update(p.s, 0, p.s, p.x)
+    const planted = this.paint(true)
     this.workshop.raiseSites(p.s)
     this.car.group.position.set(p.x, p.y, -p.s)
     this.camera.position.set(p.x, p.y + 5, -p.s + 12)
@@ -942,6 +942,8 @@ export class RoadEngine {
     }
     this.renderer.setRenderTarget(null)
     if (this.mirror) await this.compileAside(warming.group, true)
+    await planted
+    this.terrain.update(p.s, 0, p.s, p.x)
     await this.settleGraphics()
     this.readyPrograms()
     if (this.disposed) {
@@ -1151,7 +1153,7 @@ export class RoadEngine {
       settle()
     })
   }
-  paint() {
+  paint(plants: boolean) {
     return new Promise<void>((resolve) => {
       const channel = new MessageChannel()
       const stroke = () => {
@@ -1161,8 +1163,8 @@ export class RoadEngine {
         }
         const painted = this.software
           ? 1
-          : this.terrain.prime(this.physics.s, paintBudget, this.physics.x)
-        this.onProgress?.(0.1 + painted * 0.78, 'hills')
+          : this.terrain.prime(this.physics.s, paintBudget, this.physics.x, plants)
+        if (!plants) this.onProgress?.(0.1 + painted * 0.78, 'hills')
         if (painted < 1) return channel.port2.postMessage(null)
         channel.port1.close()
         resolve()

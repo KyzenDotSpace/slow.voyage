@@ -1349,7 +1349,7 @@ export class Terrain {
     this.fallShade.value = dark ? waterfallLayout.nightShade : 1
     this.birds?.setDaylight(!dark)
   }
-  prime(s: number, budget: number, x = this.world.road(s).x) {
+  prime(s: number, budget: number, x = this.world.road(s).x, plants = true) {
     const current = Math.floor(s / groundLayout.tileLength)
     const deadline = performance.now() + budget
     let ready = 0
@@ -1376,6 +1376,7 @@ export class Terrain {
     }
     const strips = last - first + 1
     if (ready < strips) return ready / (strips + 1)
+    if (!plants) return 1
     const floor = retireLine(this.wallAt())
     return this.open.field.prime(x, s, floor, deadline) &&
       this.scenery.field.prime(x, s, floor, deadline)
