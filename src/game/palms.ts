@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { random } from './world'
 
 export const palmLayout = { nearest: 7, farthest: 85, trunk: 0.22, ferns: 3.4 } as const
+export const fernLight = { skyward: 0.6, under: 0.45 } as const
 export const palmTrunk = { rings: 22, sides: 10, flare: 0.9, scar: 0.8 }
 
 function leaf(
@@ -63,20 +64,21 @@ function leaf(
   }
 }
 
-function finish(positions: number[], colors: number[], trunk = 0) {
+function finish(positions: number[], colors: number[], trunk: number, ground: 0 | 1) {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  const blades = new Float32Array((positions.length / 3) * 2)
+  const blades = new Float32Array(positions.length)
   for (let vertex = trunk; vertex < positions.length / 3; vertex++) {
     const n = vertex - trunk
     const corner = n % 6
     const tip = corner === 2 || corner === 4 || corner === 5
-    blades[vertex * 2] = ((Math.floor(n / 12) % 7) + Number(tip)) / 7
-    blades[vertex * 2 + 1] =
+    blades[vertex * 3] = ((Math.floor(n / 12) % 7) + Number(tip)) / 7
+    blades[vertex * 3 + 1] =
       corner === 0 || corner === 2 || corner === 5 ? (n % 12 < 6 ? -1 : 1) : 0
+    blades[vertex * 3 + 2] = ground
   }
-  geometry.setAttribute('frond', new THREE.BufferAttribute(blades, 2))
+  geometry.setAttribute('frond', new THREE.BufferAttribute(blades, 3))
   geometry.computeVertexNormals()
   return geometry
 }
@@ -143,7 +145,7 @@ export function palmGeometry(seed: number) {
       tone,
     )
   }
-  const geometry = finish(positions, colors, outward.length)
+  const geometry = finish(positions, colors, outward.length, 0)
   const normals = geometry.getAttribute('normal')
   for (const [index, facing] of outward.entries())
     normals.setXYZ(index, facing.x, facing.y, facing.z)
@@ -168,7 +170,7 @@ export function fernGeometry(seed: number) {
       0.2 + rng() * 0.08,
       new THREE.Color().setHSL(0.26 + rng() * 0.06, 0.45, 0.1 + rng() * 0.07),
     )
-  return finish(positions, colors)
+  return finish(positions, colors, 0, 1)
 }
 
 export function palmMaterial(wind: THREE.IUniform) {
@@ -179,8 +181,8 @@ export function palmMaterial(wind: THREE.IUniform) {
   })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.palmWind = wind
-    shader.vertexShader = `attribute vec2 frond;
-varying vec2 palmLeaf;
+    shader.vertexShader = `attribute vec3 frond;
+varying vec3 palmLeaf;
 uniform vec2 palmWind;
 ${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
@@ -191,16 +193,27 @@ float gust=sin(1.5*palmWind.x+dot(instanceMatrix[3].xz,vec2(0.19,0.13))+position
 transformed.y += frond.x*gust*palmWind.y*0.043;
 #endif`,
     )
-    shader.fragmentShader = `varying vec2 palmLeaf;\n${shader.fragmentShader}`.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
+    shader.fragmentShader = `varying vec3 palmLeaf;\n${shader.fragmentShader}`
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+if (palmLeaf.z > 0.5) {
+vec3 fernSky = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+float fernUnder = max(-dot(normal, fernSky), 0.0);
+normal = normalize(normal + fernSky * (2.0 * fernUnder + ${fernLight.skyward.toFixed(2)}));
+diffuseColor.rgb *= 1.0 - ${fernLight.under.toFixed(2)} * smoothstep(0.0, 0.5, fernUnder);
+}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
 float spread=abs(palmLeaf.y);
 float rib=palmLeaf.x*28.0-spread*1.32+palmLeaf.y*0.37;
 float focus=1.0-smoothstep(0.2,0.85,fwidth(rib));
 float split=abs(fract(rib)-0.5);
 if (spread>0.065 && split<focus*spread*0.29) discard;
 diffuseColor.rgb*=1.0+focus*spread*(0.19*sin(rib*6.2832)-0.12);`,
-    )
+      )
   }
   return material
 }
