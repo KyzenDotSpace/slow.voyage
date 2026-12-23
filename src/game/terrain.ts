@@ -82,6 +82,7 @@ import { fernKind, roadsidePlanting, treeVariants } from './roadside-planting'
 import { RoamingMeadow } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
 import { dryScrub, vergeRubble } from './scrub'
+import { prepareBatching, SectionBatch } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { shoreMaterial, villageClearing } from './shores'
@@ -281,6 +282,7 @@ export class Terrain {
   grassMaterial: MeadowMaterial
   openMaterial: MeadowMaterial
   open: OpenGround
+  sections: SectionBatch
   scenery: OpenScenery
   farShores: FarShores | null
   roadMaterial: THREE.MeshStandardMaterial
@@ -499,6 +501,7 @@ export class Terrain {
       software,
       world.roadway,
     )
+    this.sections = new SectionBatch(scene)
     this.roadMaterial = this.roadSurface.material
     this.edgeMaterial = this.roadSurface.marking.material
     retroreflective(this.chevronMaterial, this.roadSurface.marking.lamp, 'chevron')
@@ -588,11 +591,16 @@ export class Terrain {
       this.signMaterial,
       this.signBackMaterial,
       this.glowMaterial,
-    ].map((material) => ({ material }))
+    ]
+    const shadowed = [this.furnitureMaterial, this.landmarkMaterial]
+    for (const material of [...plain, ...shadowed]) prepareBatching(material)
     return [
-      ...plain,
-      { material: this.furnitureMaterial, shadowed: true },
-      { material: this.landmarkMaterial, shadowed: true },
+      ...plain.map((material) => ({ material })),
+      ...plain.map((material) => ({ material, batched: true })),
+      ...shadowed.flatMap((material) => [
+        { material, shadowed: true },
+        { material, shadowed: true, batched: true },
+      ]),
       { material: this.palmMaterial, instanced: true, shadowed: true },
       { material: this.palmMaterial, instanced: true },
       { material: this.bladeMaterial, instanced: true, tinted: true },
@@ -616,6 +624,7 @@ export class Terrain {
     const mesh = new THREE.Mesh(g, material)
     mesh.receiveShadow = true
     group.add(mesh)
+    this.sections.adopt(mesh)
     return mesh
   }
   addBatch(group: THREE.Group, parts: THREE.BufferGeometry[], material: THREE.Material) {
@@ -1311,6 +1320,7 @@ export class Terrain {
         (to + 1) * groundLayout.tileLength - originAlong(),
       )
     else this.openMaterial.corridorSpan.value.set(1, 0)
+    this.sections.update()
   }
   tintFoliage(settings: Settings) {
     const tint = landscapeProfiles[settings.landscape].foliage
@@ -1592,6 +1602,7 @@ export class Terrain {
       this.meadow.dispose()
     }
     this.birds?.dispose()
+    this.sections.dispose()
     for (const material of this.materials) material.dispose()
     this.glowMaterial.dispose()
     this.shadeMaterial?.alphaMap?.dispose()

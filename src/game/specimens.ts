@@ -5,6 +5,7 @@ import { fadedMaterial } from './lod-fade'
 export interface Specimen {
   material: THREE.Material
   instanced?: boolean
+  batched?: boolean
   tinted?: boolean
   shadowed?: boolean
   rgba?: boolean
@@ -23,6 +24,12 @@ function specimenShape(channels: number) {
   return shape
 }
 
+function batchedSpecimen(form: THREE.BufferGeometry, material: THREE.Material) {
+  const mesh = new THREE.BatchedMesh(1, form.getAttribute('position').count, 0, material)
+  mesh.addInstance(mesh.addGeometry(form))
+  return mesh
+}
+
 export function withFades(list: readonly Specimen[]): Specimen[] {
   return [
     ...list,
@@ -34,9 +41,13 @@ export function specimens(list: readonly Specimen[]) {
   const shape = specimenShape(3)
   const rgbaShape = specimenShape(4)
   const group = new THREE.Group()
-  for (const { material, instanced, tinted, shadowed, rgba, depth } of list) {
+  for (const { material, instanced, batched, tinted, shadowed, rgba, depth } of list) {
     const form = rgba ? rgbaShape : shape
-    const mesh = instanced ? instances(form, material, 1) : new THREE.Mesh(form, material)
+    const mesh = batched
+      ? batchedSpecimen(form, material)
+      : instanced
+        ? instances(form, material, 1)
+        : new THREE.Mesh(form, material)
     if (mesh instanceof THREE.InstancedMesh) {
       mesh.setMatrixAt(0, new THREE.Matrix4())
       if (tinted) mesh.setColorAt(0, new THREE.Color())
@@ -53,7 +64,9 @@ export function specimens(list: readonly Specimen[]) {
       group.removeFromParent()
       shape.dispose()
       rgbaShape.dispose()
-      for (const child of group.children) if (child instanceof THREE.InstancedMesh) child.dispose()
+      for (const child of group.children)
+        if (child instanceof THREE.InstancedMesh || child instanceof THREE.BatchedMesh)
+          child.dispose()
     },
   }
 }

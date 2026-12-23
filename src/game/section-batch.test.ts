@@ -1,0 +1,292 @@
+import { expect, test } from 'bun:test'
+import * as THREE from 'three'
+import { crossingGlow, crossingMaterial } from './crossing-build'
+import { MeadowMaterial } from './ground'
+import { guardRailMaterial } from './guard-rail'
+import { backscatterLit } from './lamps'
+import { roadways } from './road'
+import { RoadSurface, retroreflective } from './road-surface'
+import { batchedVertex, SectionBatch } from './section-batch'
+import { receiveUnbiasedShadows } from './shadow-receiver'
+import { shelteredMaterial } from './shelter'
+import { StaticGroup } from './static-group'
+import { wireMaterial } from './utility'
+import { defaults } from './world'
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('missing')
+  return value
+}
+
+function compiled(material: THREE.Material, batching: boolean) {
+  const kind =
+    material.type === 'MeshBasicMaterial' ? THREE.ShaderLib.basic : THREE.ShaderLib.standard
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: kind.vertexShader,
+    fragmentShader: kind.fragmentShader,
+    batching,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  return shader
+}
+
+function sectionMaterials() {
+  const flat = new THREE.Texture()
+  Reflect.set(globalThis, 'document', {
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+  })
+  const grass = new MeadowMaterial(flat, defaults, false)
+  Reflect.deleteProperty(globalThis, 'document')
+  const road = new RoadSurface(
+    flat,
+    { albedo: flat, normal: flat, orm: flat },
+    grass.fieldUniforms.fieldNoiseMap,
+    { value: 0 },
+    false,
+    roadways.normal,
+  )
+  const chevron = new THREE.MeshStandardMaterial({ map: flat })
+  const sign = new THREE.MeshStandardMaterial({ map: flat, vertexColors: true })
+  retroreflective(chevron, road.marking.lamp, 'chevron')
+  retroreflective(sign, road.marking.lamp, 'sign')
+  const named: Record<string, THREE.Material> = {
+    grass,
+    road: road.material,
+    edge: road.marking.material,
+    rail: shelteredMaterial(guardRailMaterial(grass.fieldUniforms.fieldNoiseMap)),
+    furniture: new THREE.MeshStandardMaterial({ vertexColors: true }),
+    wire: wireMaterial(),
+    reflector: new THREE.MeshStandardMaterial(),
+    landmark: new THREE.MeshStandardMaterial(),
+    glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    crossing: crossingMaterial(),
+    crossingGlow: crossingGlow(),
+    chevron,
+    sign,
+    signBack: new THREE.MeshStandardMaterial(),
+  }
+  for (const key of [
+    'grass',
+    'road',
+    'edge',
+    'rail',
+    'furniture',
+    'wire',
+    'reflector',
+    'landmark',
+    'chevron',
+    'sign',
+    'signBack',
+  ])
+    receiveUnbiasedShadows(must(named[key]))
+  for (const key of ['grass', 'road', 'edge']) backscatterLit(must(named[key]))
+  return named
+}
+
+test('every section material places its own world position through the batch matrix', () => {
+  for (const [name, material] of Object.entries(sectionMaterials())) {
+    const plain = compiled(material, false).vertexShader
+    const placed = batchedVertex(plain)
+    expect({ name, placed: placed !== null }).toEqual({ name, placed: true })
+    const tail = must(placed).slice(must(placed).indexOf('#include <batching_vertex>'))
+    expect(tail.replace(/#define batchedModel(View)? .*/g, '')).not.toMatch(
+      /\bmodel(View)?Matrix\b/,
+    )
+  }
+})
+
+test('the wire projection and the road world position use the batch matrix', () => {
+  const materials = sectionMaterials()
+  expect(batchedVertex(compiled(must(materials.wire), false).vertexShader)).toContain(
+    'batchedModelView * vec4(transformed, 1.0)',
+  )
+  expect(batchedVertex(compiled(must(materials.road), false).vertexShader)).toContain(
+    'batchedModel * vec4(position, 1.0)',
+  )
+})
+
+test('a shader that uses the model matrix before the batch matrix exists is refused', () => {
+  const vertex = THREE.ShaderLib.standard.vertexShader.replace(
+    '#include <common>',
+    '#include <common>\nvec3 early() { return modelMatrix[3].xyz; }',
+  )
+  expect(batchedVertex(vertex)).toBeNull()
+})
+
+type Section = { group: StaticGroup; meshes: THREE.Mesh[] }
+
+function strip(length: number, x: number) {
+  const geometry = new THREE.PlaneGeometry(4, length, 2, 8)
+  geometry.rotateX(-Math.PI / 2)
+  geometry.translate(x, 0, -length / 2)
+  return geometry
+}
+
+function section(
+  scene: THREE.Scene,
+  batch: SectionBatch,
+  start: number,
+  materials: THREE.Material[],
+): Section {
+  const group = new StaticGroup()
+  group.anchorAlong(start)
+  const meshes = materials.map((material, index) => {
+    const mesh = new THREE.Mesh(strip(120, index * 5), material)
+    mesh.receiveShadow = true
+    group.add(mesh)
+    batch.adopt(mesh)
+    return mesh
+  })
+  scene.add(group)
+  return { group, meshes }
+}
+
+function shownPlaces(batch: SectionBatch) {
+  const places: string[] = []
+  const matrix = new THREE.Matrix4()
+  for (const mesh of batch.drawn) {
+    const info = (
+      mesh as unknown as { _instanceInfo: { active: boolean; geometryIndex: number }[] }
+    )._instanceInfo
+    for (const [id, instance] of info.entries()) {
+      if (!instance.active || !mesh.getVisibleAt(id)) continue
+      mesh.getMatrixAt(id, matrix)
+      places.push(`${mesh.name}@${matrix.elements[14]}`)
+    }
+  }
+  return places.sort()
+}
+
+test('one batch per material holds every live section at its own place, and section meshes are drawn by nobody', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const rail = new THREE.MeshStandardMaterial({ name: 'rail' })
+  const sections = [0, 120, 240].map((start) => section(scene, batch, start, [road, rail]))
+  batch.update()
+  expect(batch.drawn.length).toBe(2)
+  expect(shownPlaces(batch)).toEqual(
+    ['road@0', 'road@-120', 'road@-240', 'rail@0', 'rail@-120', 'rail@-240']
+      .map((place) => `sections-${place}`)
+      .sort(),
+  )
+  for (const { meshes } of sections) for (const mesh of meshes) expect(mesh.layers.mask).toBe(0)
+  for (const drawn of batch.drawn) {
+    expect(drawn.parent).toBe(batch.group)
+    expect(drawn.layers.mask).toBe(1)
+    expect(drawn.frustumCulled).toBe(false)
+    expect(drawn.perObjectFrustumCulled).toBe(true)
+  }
+})
+
+test('sections hidden, unbuilt or out of the scene are not drawn, and come back when shown', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const shown = section(scene, batch, 0, [road])
+  const hidden = section(scene, batch, 120, [road])
+  const building = section(scene, batch, 240, [road])
+  scene.remove(building.group)
+  hidden.group.visible = false
+  batch.update()
+  expect(shownPlaces(batch)).toEqual(['sections-road@0'])
+  hidden.group.visible = true
+  scene.add(building.group)
+  batch.update()
+  expect(shownPlaces(batch)).toEqual([
+    'sections-road@-120',
+    'sections-road@-240',
+    'sections-road@0',
+  ])
+  must(shown.meshes[0]).visible = false
+  batch.update()
+  expect(shownPlaces(batch)).toEqual(['sections-road@-120', 'sections-road@-240'])
+})
+
+function batchedPositions(mesh: THREE.BatchedMesh) {
+  const info = (
+    mesh as unknown as {
+      _geometryInfo: { active: boolean; vertexStart: number; vertexCount: number }[]
+    }
+  )._geometryInfo
+  const position = mesh.geometry.getAttribute('position')
+  return info
+    .filter((range) => range.active)
+    .map((range) =>
+      Array.from({ length: range.vertexCount }, (_, i) => position.getY(range.vertexStart + i)),
+    )
+}
+
+test('a knocked post moves its vertices in the batch, and a re-gridded ground replaces its geometry', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const ground = new THREE.MeshStandardMaterial({ name: 'ground' })
+  const { meshes } = section(scene, batch, 0, [ground])
+  const mesh = must(meshes[0])
+  batch.update()
+  const position = mesh.geometry.getAttribute('position')
+  position.setY(3, 7)
+  position.needsUpdate = true
+  batch.update()
+  expect(must(batchedPositions(must(batch.drawn[0]))[0])[3]).toBe(7)
+  mesh.geometry.dispose()
+  const finer = strip(120, 0)
+  finer.translate(0, 2, 0)
+  mesh.geometry = finer
+  batch.update()
+  const ranges = batchedPositions(must(batch.drawn[0]))
+  expect(ranges.length).toBe(1)
+  expect(must(ranges[0]).every((y) => y === 2)).toBe(true)
+  expect(shownPlaces(batch)).toEqual(['sections-ground@0'])
+})
+
+test('disposed sections leave the batch, and shadow casters get their own batch', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const furniture = new THREE.MeshStandardMaterial({ name: 'furniture' })
+  const first = section(scene, batch, 0, [furniture])
+  const second = section(scene, batch, 120, [furniture])
+  must(second.meshes[0]).castShadow = true
+  batch.update()
+  expect(batch.drawn.length).toBe(2)
+  expect(batch.drawn.map((drawn) => drawn.castShadow).sort()).toEqual([false, true])
+  scene.remove(first.group)
+  must(first.meshes[0]).geometry.dispose()
+  batch.update()
+  expect(batch.adopted).toBe(1)
+  expect(shownPlaces(batch)).toEqual(['sections-furniture@-120'])
+  batch.dispose()
+  expect(batch.group.parent).toBeNull()
+  expect(must(second.meshes[0]).layers.mask).toBe(1)
+})
+
+test('the batch grows past its first size without losing sections', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const starts = Array.from({ length: 60 }, (_, i) => i * 120)
+  for (const start of starts) section(scene, batch, start, [road])
+  batch.update()
+  expect(shownPlaces(batch).length).toBe(60)
+  expect(must(batch.drawn[0]).maxInstanceCount).toBeGreaterThanOrEqual(60)
+})
+
+test('far along the road the batch sits near the car, so each section keeps a small offset and its own world place', () => {
+  const scene = new THREE.Scene()
+  scene.position.z = 12030
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const sections = [11880, 12000, 12120].map((start) => section(scene, batch, start, [road]))
+  batch.update()
+  scene.updateMatrixWorld(true)
+  expect(batch.group.position.z).toBe(-12000)
+  const drawn = must(batch.drawn[0])
+  const matrix = new THREE.Matrix4()
+  for (const [index, { meshes }] of sections.entries()) {
+    drawn.getMatrixAt(index, matrix)
+    expect(Math.abs(matrix.elements[14] ?? 0)).toBeLessThanOrEqual(120)
+    const world = matrix.clone().premultiply(drawn.matrixWorld)
+    expect(world.elements[14]).toBeCloseTo(must(meshes[0]).matrixWorld.elements[14] ?? 0, 6)
+  }
+})
