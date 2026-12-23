@@ -13,11 +13,12 @@ import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
 import { drainage, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
-import { levelled } from './garages'
+import { levelled, searchingGarage } from './garages'
 import { groundSurface } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
 import { type BikeId, defaultBike } from './motorcycles'
 import { openSurface } from './open-grid'
+import { PlaceMemory } from './place-memory'
 import { PointMemory } from './point-memory'
 import {
   crossGradient,
@@ -337,8 +338,13 @@ export class World {
     const bank = superelevation(turn / (2 * run * Math.sqrt(1 + dx * dx)))
     return { x, y, dx, dy, yaw: Math.atan2(-dx, 1), bank }
   }
+  private heights = new PlaceMemory()
   height(position: number, s: number) {
-    return this.ground(position, s, true)
+    const known = this.heights.find(position, s, this.course)
+    if (!Number.isNaN(known)) return known
+    const height = this.ground(position, s, true)
+    if (!searchingGarage()) this.heights.keep(position, s, height)
+    return height
   }
   restingHeight(position: number, s: number) {
     const paved = Math.abs(roadCoordinates(this, position, s).distance) <= this.roadway.halfWidth
@@ -359,7 +365,24 @@ export class World {
       coast: roadCurve(s, 2600, seed + 1029).value,
       easing: passEasing(s, profile.passSpacing, seed, smoothStep),
     }
-    return (x: number) => this.ground(x, s, true, row)
+    const road = this.road(s)
+    const same =
+      center === road ||
+      (center.x === road.x &&
+        center.y === road.y &&
+        center.dx === road.dx &&
+        center.dy === road.dy &&
+        center.yaw === road.yaw &&
+        center.bank === road.bank)
+    if (!same) return (x: number) => this.ground(x, s, true, row)
+    const course = this.course
+    return (x: number) => {
+      const known = this.heights.find(x, s, course)
+      if (!Number.isNaN(known)) return known
+      const height = this.ground(x, s, true, row)
+      if (!searchingGarage()) this.heights.keep(x, s, height)
+      return height
+    }
   }
   private ground(
     position: number,

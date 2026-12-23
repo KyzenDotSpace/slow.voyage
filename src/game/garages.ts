@@ -204,6 +204,10 @@ function advanceGarage(world: World, stretch: number, deadline: number) {
   return step.value
 }
 
+export function searchingGarage() {
+  return (cached?.active.size ?? 0) > 0
+}
+
 export function stretchGarage(world: World, stretch: number): Garage | null {
   const memory = remembered(world)
   const known = memory.stretches.get(stretch)
