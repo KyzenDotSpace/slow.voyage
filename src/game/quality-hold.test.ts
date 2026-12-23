@@ -13,6 +13,7 @@ interface Drive {
   frame: (time: number, scale: number) => number
   gpu?: (frame: number) => number
   busy?: (time: number) => boolean
+  pace?: (time: number) => number
   capped?: boolean
 }
 
@@ -28,6 +29,7 @@ function drive(hold: QualityHold, seconds: number, plan: Drive, floor: number = 
       plan.busy?.(time) ?? false,
       plan.capped ?? false,
       plan.gpu?.(frame) ?? 0,
+      plan.pace?.(time) ?? 0,
     )
     if (verdict === 'lower') {
       before = scale
@@ -113,6 +115,17 @@ test('a step that does not make frames quicker is taken back', () => {
   const { events, scale } = drive(begun(), 20, { frame: heavy })
   expect(events.map(({ verdict }) => verdict)).toEqual(['lower', 'revert'])
   expect(scale).toBe(1)
+})
+
+test('a step judged while the car pulls away is kept, since parked frames tell nothing about driving ones', () => {
+  const pullsAway = 5
+  const { events, scale } = drive(begun(), 10, {
+    frame: (time, scale) => byPixels(time < pullsAway ? 1 / 30 : 1 / 15)(time, scale),
+    pace: (time) => (time < pullsAway ? 0 : 28),
+  })
+  expect(events.map(({ verdict }) => verdict)).not.toContain('revert')
+  expect(events[0]?.verdict).toBe('lower')
+  expect(scale).toBeLessThan(0.9)
 })
 
 test('a lone burst of slow frames changes nothing', () => {

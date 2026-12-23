@@ -2321,6 +2321,7 @@ export class RoadEngine {
       busy || !running || !this.started || document.hidden,
       displayCapped(this.framePace, this.frameJitter),
       this.gpuClock?.read(),
+      Math.abs(this.physics.speed),
     )
     if (verdict === 'lower' && !this.lowerQuality() && this.software) this.quality.settle()
     if (verdict === 'raise') this.raiseQuality()

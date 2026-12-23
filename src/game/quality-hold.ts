@@ -7,6 +7,7 @@ export const holdPlan = {
   strain: 1 / 30,
   softwareSlow: 0.25,
   gpuShare: 0.7,
+  paceShift: 8,
   helped: 0.95,
   longestCounted: 0.5,
   calm: 25,
@@ -44,10 +45,12 @@ export class QualityHold {
   private patience: number = holdPlan.calm
   private frames: number[] = []
   private loads: number[] = []
+  private paces: number[] = []
   private windowTime = 0
-  private judged: { median: number; bad: boolean; held: boolean }[] = []
+  private judged: { median: number; pace: number; bad: boolean; held: boolean }[] = []
   private judgedTime = 0
   private before = 0
+  private beforePace = 0
   private reported = false
 
   constructor(private slow: number = holdPlan.slow) {}
@@ -81,7 +84,7 @@ export class QualityHold {
     this.strain = 0
   }
 
-  step(elapsed: number, busy: boolean, capped: boolean, gpu = 0): HoldVerdict {
+  step(elapsed: number, busy: boolean, capped: boolean, gpu = 0, pace = 0): HoldVerdict {
     if (this.phase === 'waiting' || this.phase === 'settled') return null
     const counted = Math.min(elapsed, holdPlan.longestCounted)
     if (busy) {
@@ -95,9 +98,11 @@ export class QualityHold {
     }
     this.frames.push(elapsed)
     if (gpu > 0) this.loads.push(gpu)
+    this.paces.push(pace)
     this.windowTime += counted
     if (this.windowTime < holdPlan.window) return null
     const median = medianOf(this.frames)
+    const windowPace = medianOf(this.paces)
     const load = this.loads.length * 2 >= this.frames.length ? medianOf(this.loads) : 0
     const span = this.windowTime
     this.clearWindow()
@@ -105,7 +110,12 @@ export class QualityHold {
     this.gpu = load
     const slow = median > this.slow && !capped
     const held = slow && load > 0 && load < median * holdPlan.gpuShare
-    this.judged.push({ median, bad: slow && !held, held: held && median > holdPlan.strain })
+    this.judged.push({
+      median,
+      pace: windowPace,
+      bad: slow && !held,
+      held: held && median > holdPlan.strain,
+    })
     this.judgedTime += span
     if (this.judgedTime < holdPlan.judge) return null
     return this.judge()
@@ -116,10 +126,12 @@ export class QualityHold {
     const troubled = this.judged.filter(({ bad }) => bad).length >= half
     const strained = this.judged.filter(({ held }) => held).length >= half
     const typical = medianOf(this.judged.map(({ median }) => median))
+    const pace = medianOf(this.judged.map(({ pace }) => pace))
     const span = this.judgedTime
     this.clearJudged()
     this.strain = troubled || strained ? 1 : 0
-    if (this.phase === 'checking' && typical > this.before * holdPlan.helped) {
+    const comparable = Math.abs(pace - this.beforePace) <= holdPlan.paceShift
+    if (this.phase === 'checking' && comparable && typical > this.before * holdPlan.helped) {
       this.phase = 'resting'
       this.pause(holdPlan.rest)
       return 'revert'
@@ -127,6 +139,7 @@ export class QualityHold {
     if (troubled) {
       if (this.phase === 'trying') this.patience = Math.min(holdPlan.longestCalm, this.patience * 2)
       this.before = typical
+      this.beforePace = pace
       this.steps++
       this.calm = 0
       this.phase = 'checking'
@@ -157,6 +170,7 @@ export class QualityHold {
   private clearWindow() {
     this.frames.length = 0
     this.loads.length = 0
+    this.paces.length = 0
     this.windowTime = 0
   }
 }
