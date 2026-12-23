@@ -1,6 +1,12 @@
 import * as THREE from 'three'
 
-export const sectionBatching = { sections: 24, least: 65536, anchorStep: 120 }
+export const sectionBatching = {
+  sections: 32,
+  least: 16384,
+  anchorStep: 120,
+  headroom: 1.25,
+  snug: 1.6,
+}
 
 const batchingStep = '#include <batching_vertex>'
 const placedModel = [
@@ -72,11 +78,11 @@ export function batchableMesh(mesh: THREE.Object3D): mesh is THREE.Mesh {
   return !mesh.geometry.groups.length && !Object.keys(mesh.geometry.morphAttributes).length
 }
 
-type Slot = {
+type Room = { geometryId: number; instanceId: number; vertices: number; indices: number }
+
+type Slot = Room & {
   batch: THREE.BatchedMesh
   geometry: THREE.BufferGeometry
-  geometryId: number
-  instanceId: number
   stamp: number
   shown: boolean
   matrix: THREE.Matrix4
@@ -99,6 +105,7 @@ export class SectionBatch {
   private slots = new Map<THREE.Mesh, Slot | null>()
   private masks = new Map<THREE.Mesh, number>()
   private batches = new Map<string, THREE.BatchedMesh>()
+  private spare = new Map<THREE.BatchedMesh, Room[]>()
   private gone = new WeakSet<THREE.BufferGeometry>()
   private placing = new THREE.Matrix4()
   private shift = new THREE.Matrix4()
@@ -194,6 +201,7 @@ export class SectionBatch {
     this.clear()
     for (const batch of this.batches.values()) batch.dispose()
     this.batches.clear()
+    this.spare.clear()
     this.group.removeFromParent()
   }
   private matches(batch: THREE.BatchedMesh, mesh: THREE.Mesh) {
@@ -204,38 +212,64 @@ export class SectionBatch {
       batch.renderOrder === mesh.renderOrder
     )
   }
-  private fits(slot: Slot, geometry: THREE.BufferGeometry) {
-    const info = (
-      slot.batch as unknown as {
-        _geometryInfo: { reservedVertexCount: number; reservedIndexCount: number }[]
-      }
-    )._geometryInfo[slot.geometryId]
-    if (!info) return false
+  private fits(room: Room, geometry: THREE.BufferGeometry) {
     return (
-      geometry.getAttribute('position').count <= info.reservedVertexCount &&
-      (geometry.index?.count ?? 0) <= Math.max(0, info.reservedIndexCount)
+      geometry.getAttribute('position').count <= room.vertices &&
+      (geometry.index?.count ?? 0) <= room.indices
     )
+  }
+  private reuse(batch: THREE.BatchedMesh, geometry: THREE.BufferGeometry) {
+    const rooms = this.spare.get(batch)
+    if (!rooms) return null
+    let best = -1
+    for (const [index, room] of rooms.entries())
+      if (
+        this.fits(room, geometry) &&
+        room.vertices <= geometry.getAttribute('position').count * sectionBatching.snug &&
+        (best < 0 || room.vertices < (rooms[best]?.vertices ?? 0))
+      )
+        best = index
+    if (best < 0) return null
+    const [room] = rooms.splice(best, 1)
+    return room ?? null
+  }
+  private keyOf(mesh: THREE.Mesh) {
+    return [
+      (mesh.material as THREE.Material).uuid,
+      mesh.castShadow,
+      mesh.receiveShadow,
+      mesh.renderOrder,
+      shape(mesh.geometry),
+    ].join('|')
+  }
+  private sectionNeed(mesh: THREE.Mesh, key: string) {
+    const need = { meshes: 0, vertices: 0, indices: 0 }
+    for (const sibling of mesh.parent?.children ?? [mesh]) {
+      if (!batchableMesh(sibling) || !hasShape(sibling.geometry) || this.keyOf(sibling) !== key)
+        continue
+      need.meshes++
+      need.vertices += Math.ceil(
+        sibling.geometry.getAttribute('position').count * sectionBatching.headroom,
+      )
+      need.indices += Math.ceil((sibling.geometry.index?.count ?? 0) * sectionBatching.headroom)
+    }
+    return need
   }
   private place(mesh: THREE.Mesh): Slot | null {
     const geometry = mesh.geometry
     const material = mesh.material as THREE.Material
-    const key = [
-      material.uuid,
-      mesh.castShadow,
-      mesh.receiveShadow,
-      mesh.renderOrder,
-      shape(geometry),
-    ].join('|')
+    const key = this.keyOf(mesh)
     let batch = this.batches.get(key)
     const vertices = geometry.getAttribute('position').count
     const indices = geometry.index?.count ?? 0
     try {
       if (!batch) {
         prepareBatching(material)
+        const need = this.sectionNeed(mesh, key)
         batch = new THREE.BatchedMesh(
-          sectionBatching.sections,
-          Math.max(sectionBatching.least, vertices * sectionBatching.sections),
-          Math.max(sectionBatching.least * 2, indices * sectionBatching.sections),
+          Math.max(1, need.meshes) * sectionBatching.sections,
+          Math.max(sectionBatching.least, need.vertices * sectionBatching.sections),
+          Math.max(sectionBatching.least * 2, need.indices * sectionBatching.sections),
           material,
         )
         batch.name = `sections-${mesh.name || material.name || material.type}`
@@ -247,16 +281,27 @@ export class SectionBatch {
         this.batches.set(key, batch)
         this.group.add(batch)
       }
-      this.room(batch, vertices, indices)
-      const geometryId = batch.addGeometry(geometry)
-      const instanceId = batch.addInstance(geometryId)
-      batch.setVisibleAt(instanceId, false)
+      let room = this.reuse(batch, geometry)
+      if (room) batch.setGeometryAt(room.geometryId, geometry)
+      else {
+        const reserve = {
+          vertices: Math.ceil(vertices * sectionBatching.headroom),
+          indices: geometry.index ? Math.ceil(indices * sectionBatching.headroom) : 0,
+        }
+        this.room(batch, reserve.vertices, reserve.indices)
+        const geometryId = batch.addGeometry(
+          geometry,
+          reserve.vertices,
+          geometry.index ? reserve.indices : -1,
+        )
+        room = { geometryId, instanceId: batch.addInstance(geometryId), ...reserve }
+      }
+      batch.setVisibleAt(room.instanceId, false)
       if (!this.gone.has(geometry)) geometry.addEventListener('dispose', this.forget)
       return {
         batch,
         geometry,
-        geometryId,
-        instanceId,
+        ...room,
         stamp: stampOf(geometry),
         shown: false,
         matrix: new THREE.Matrix4().set(NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
@@ -273,16 +318,18 @@ export class SectionBatch {
     if (batch.instanceCount >= batch.maxInstanceCount)
       batch.setInstanceCount(batch.maxInstanceCount * 2)
     if (batch.unusedVertexCount >= vertices && batch.unusedIndexCount >= indices) return
-    batch.optimize()
-    if (batch.unusedVertexCount >= vertices && batch.unusedIndexCount >= indices) return
     const sizes = batch as unknown as { _maxVertexCount: number; _maxIndexCount: number }
     batch.setGeometrySize(
-      Math.ceil((sizes._maxVertexCount + vertices) * 1.5),
-      Math.ceil((sizes._maxIndexCount + indices) * 1.5),
+      Math.max(sizes._maxVertexCount * 2, sizes._maxVertexCount + vertices),
+      Math.max(sizes._maxIndexCount * 2, sizes._maxIndexCount + indices),
     )
   }
   private release(slot: Slot) {
-    slot.batch.deleteGeometry(slot.geometryId)
+    slot.batch.setVisibleAt(slot.instanceId, false)
+    const { geometryId, instanceId, vertices, indices } = slot
+    const rooms = this.spare.get(slot.batch) ?? []
+    rooms.push({ geometryId, instanceId, vertices, indices })
+    this.spare.set(slot.batch, rooms)
   }
   private forget = (event: { target: THREE.BufferGeometry }) => {
     this.gone.add(event.target)
