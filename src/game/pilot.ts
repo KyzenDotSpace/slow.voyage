@@ -132,6 +132,7 @@ export const roaming = {
   fenceDetour: { distance: 80, mass: 1500, heavy: 4000 },
   fenceSight: 30,
   escape: { time: 1.2, perLength: 0.15, distance: 3, lengths: 0.45 },
+  shed: { decel: 3, margin: 2 },
   mark: { radius: 1.4, life: 45, most: 24, hit: 1.2 },
 }
 
@@ -246,6 +247,7 @@ export class Pilot {
   private leg = 1
   private backing = false
   private retreating = false
+  private shedding = false
   private turnSide = 1
   private backFrom = { x: 0, s: 0 }
   private legSteer = 0
@@ -325,6 +327,7 @@ export class Pilot {
     this.turning = 0
     this.backing = false
     this.retreating = false
+    this.shedding = false
     this.escape = 0
     this.stillFor = 0
     this.trail = []
@@ -657,7 +660,10 @@ export class Pilot {
     }
     this.pushing = 1
     this.mode = 'roam'
+    if (behind && this.fallingAhead(car)) this.shedding = true
+    if (Math.abs(bearing) < roaming.turned || Math.abs(v) < roaming.creep) this.shedding = false
     const pedals = this.pedalTo(car, this.roamSpeed(car, way, nearest, bearing), steer)
+    if (this.shedding) return { ...pedals, throttle: 0, brake: 1 }
     return shoving ? { ...pedals, throttle: 1, brake: 0 } : pedals
   }
 
@@ -708,6 +714,18 @@ export class Pilot {
 
   private straining(car: CarPhysics, direction: number) {
     return car.driveForce * direction > roaming.strain
+  }
+
+  private fallingAhead(car: CarPhysics) {
+    const along = (car.speed * car.speed) / (2 * roaming.shed.decel) + roaming.shed.margin
+    for (const reach of [0, along]) {
+      const x = car.x - Math.sin(car.yaw) * reach
+      const s = car.s + Math.cos(car.yaw) * reach
+      const ground = car.world.surface(x, s)
+      if (Math.sin(car.yaw) * ground.slopeX - Math.cos(car.yaw) * ground.slopeS > roaming.steepDown)
+        return true
+    }
+    return false
   }
 
   private roomToTurn(car: CarPhysics, right: number) {

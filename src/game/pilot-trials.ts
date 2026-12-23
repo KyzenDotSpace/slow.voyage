@@ -499,6 +499,13 @@ export const trials: Trial[] = [
       return { ...spot, yaw: towardRoadYaw(world, spot.x, spot.s) + Math.PI }
     },
   },
+  {
+    name: 'rolling away from the road toward a canyon drop',
+    settings: { landscape: 'canyon', seed: 290 },
+    place() {
+      return { x: -66.714, s: 4023.206, yaw: 2.2507, speed: 6.645 }
+    },
+  },
 ]
 
 const caged = trials.find((trial) => trial.name.startsWith('ringed'))
