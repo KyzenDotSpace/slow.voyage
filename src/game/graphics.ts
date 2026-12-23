@@ -2,10 +2,19 @@ import { Vector3, WebGLRenderer } from 'three'
 import { limitedHardware } from './device'
 import type { Settings } from './world'
 
-function softwareRendering(context: WebGLRenderingContext | WebGL2RenderingContext | null) {
-  const debug = context?.getExtension('WEBGL_debug_renderer_info')
-  const name = context && debug ? String(context.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : ''
-  return /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(name)
+type Context = WebGLRenderingContext | WebGL2RenderingContext
+
+const drivers = new WeakMap<Context, boolean>()
+
+function softwareRendering(context: Context | null) {
+  if (!context) return false
+  const known = drivers.get(context)
+  if (known !== undefined) return known
+  const debug = context.getExtension('WEBGL_debug_renderer_info')
+  const name = debug ? String(context.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : ''
+  const software = /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(name)
+  drivers.set(context, software)
+  return software
 }
 
 export function createGraphicsRenderer(canvas: HTMLCanvasElement) {

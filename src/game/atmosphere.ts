@@ -289,6 +289,15 @@ export function noonWeight(
   return (clear + covered) * (1 - profile.dim)
 }
 
+export function lightSun(
+  sun: THREE.DirectionalLight,
+  profile: Pick<AtmosphereProfile, 'sun' | 'sunlight'>,
+) {
+  sun.color.set(profile.sun)
+  sun.intensity = profile.sunlight
+  sun.shadow.autoUpdate = profile.sunlight > 0
+}
+
 export function sunElevation(height: number) {
   return height / Math.hypot(sunOffset.x, height, sunOffset.z)
 }

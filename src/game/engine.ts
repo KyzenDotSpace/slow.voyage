@@ -9,6 +9,7 @@ import {
   fieldBounce,
   fillColor,
   lightBalance,
+  lightSun,
   noonWeight,
   scatterAir,
   scatterFor,
@@ -123,7 +124,14 @@ import { CarPhysics, type Input, type Telemetry } from './physics'
 import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
 import { ProgramKeeper } from './program-keeper'
-import { holdPlan, QualityHold, quantizedScale, rampScale } from './quality-hold'
+import {
+  holdPlan,
+  loweredScale,
+  QualityHold,
+  quantizedScale,
+  rampScale,
+  scaleFloor,
+} from './quality-hold'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
@@ -256,6 +264,7 @@ export class RoadEngine {
   gpuClock: GpuClock | null = null
   scaleTarget = 1
   scaleShown = 1
+  scaleBefore = 1
   scaleApplied = 1
   shadowQuality: Settings['quality']
   automatic = false
@@ -1381,7 +1390,7 @@ export class RoadEngine {
     if ((environmentChange || chosenQuality) && this.rendered) this.crossfade.capture()
     this.quality.pause(2)
     if (chosenQuality) {
-      this.scaleTarget = this.scaleShown = this.scaleApplied = 1
+      this.scaleTarget = this.scaleShown = this.scaleApplied = this.scaleBefore = 1
       this.cinemaBlocked = false
       this.shadowQuality = settings.quality
       this.quality.reset()
@@ -1542,17 +1551,25 @@ export class RoadEngine {
     if (this.software) {
       const next = softwareRelief.scales.find((scale) => scale < this.scaleTarget - 0.001)
       if (next === undefined) return false
+      this.scaleBefore = this.scaleTarget
       this.scaleTarget = next
       return true
     }
-    if (this.scaleTarget > holdPlan.floor + 0.001) {
-      this.scaleTarget = Math.max(holdPlan.floor, this.scaleTarget - holdPlan.step)
+    const stepsDown = this.ultra && !this.qualityChosen
+    const floor = stepsDown
+      ? holdPlan.floor
+      : scaleFloor(graphicsBudget(this.renderer, this.settings.quality).pixelRatio)
+    if (this.scaleTarget > floor + 0.001) {
+      this.scaleBefore = this.scaleTarget
+      this.scaleTarget = loweredScale(this.scaleTarget, this.quality.median, floor)
       return true
     }
+    this.scaleBefore = this.scaleTarget
     if (this.qualityChosen) return false
     if (this.ultra) {
       this.crossfade.capture()
       this.easeQuality('high')
+      this.scaleBefore = this.scaleTarget = holdPlan.afterUltra
       return true
     }
     if (this.cinema && !this.cinemaBlocked) {
@@ -1562,6 +1579,11 @@ export class RoadEngine {
       return true
     }
     return false
+  }
+  raiseQuality() {
+    if (this.software || this.scaleTarget >= 1) return
+    this.scaleBefore = this.scaleTarget
+    this.scaleTarget = Math.min(1, this.scaleTarget + holdPlan.raise)
   }
   easeScale(seconds: number) {
     if (this.scaleShown === this.scaleTarget) return
@@ -1806,8 +1828,7 @@ export class RoadEngine {
       this.scene.fog.density = Math.max(this.skyDensity, this.terrain.fogFloor)
       this.closure.setLight(this.scene.fog.color, night, this.terrain.quality === 'low')
     }
-    this.sun.color.set(profile.sun)
-    this.sun.intensity = profile.sunlight
+    lightSun(this.sun, profile)
     this.ambient.intensity = profile.fill
     fillColor(this.ambient.color, profile.skyFill)
     this.terrain.boulders?.tint(fieldTone(this.settings, 'rock', '#8c877a'))
@@ -2240,7 +2261,9 @@ export class RoadEngine {
       displayCapped(this.framePace, this.frameJitter),
       this.gpuClock?.read(),
     )
-    if (verdict === 'lower' && !this.lowerQuality()) this.quality.settle()
+    if (verdict === 'lower' && !this.lowerQuality() && this.software) this.quality.settle()
+    if (verdict === 'raise') this.raiseQuality()
+    if (verdict === 'revert') this.scaleTarget = this.scaleBefore
     if (verdict === 'strained') this.onStrain?.()
     this.easeScale(dt)
     if (this.retired && --this.retiredFrames <= 0) {
@@ -2858,11 +2881,7 @@ export class RoadEngine {
       this.scene,
       centre,
       hidden,
-      this.ultra
-        ? 1
-        : this.cinemaBlocked
-          ? 6
-          : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
+      this.cinemaBlocked ? 6 : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
     )
     if (mirror.ready) {
       this.water.reflect(mirror.texture)

@@ -789,13 +789,15 @@ void main() {
       this.bind(this.soften, 'source', smooth.texture)
       this.soften.uniforms.step?.value.set(0, 1 / rough.height)
       this.draw(this.soften, rough)
-      const shafts = this.shafts.render(
-        renderer,
-        this.scene.depthTexture,
-        camera,
-        this.air.sunDirection,
-        this.air.shadow,
-      )
+      const shafts = shaftsGlow(this.air)
+        ? this.shafts.render(
+            renderer,
+            this.scene.depthTexture,
+            camera,
+            this.air.sunDirection,
+            this.air.shadow,
+          )
+        : null
       this.compose(camera, glow.texture, rough.texture, shafts ?? this.dark)
     } finally {
       renderer.setRenderTarget(null)
@@ -890,6 +892,11 @@ export function skyAir() {
 
 export function shaftDaylight(air: ReturnType<typeof skyAir>) {
   return Math.min(1, Math.max(0, (air.sunDirection.y - 0.02) / 0.08)) * (1 - air.clouds * 0.5)
+}
+
+export function shaftsGlow(air: ReturnType<typeof skyAir>) {
+  const { r, g, b } = air.sunColor
+  return Math.max(r, g, b) > 0 && shaftDaylight(air) > 0
 }
 
 const shading = new THREE.Vector3()
