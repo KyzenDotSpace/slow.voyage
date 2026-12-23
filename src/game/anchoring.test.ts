@@ -247,7 +247,7 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
       const x = world.road(s).x - 220
       meadow.update(x, s)
       if (s % 370) continue
-      for (let frame = 0; frame < 10; frame++) meadow.update(x, s)
+      for (let frame = 0; frame < 5000 && meadow.update(x, s); frame++);
       expect(meadow.mesh.position.z + meadow.anchor).toBe(0)
       for (let index = 0; index < meadow.mesh.count; index++) {
         meadow.mesh.getMatrixAt(index, matrix)
