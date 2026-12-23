@@ -240,13 +240,14 @@ export const airScatter = {
   ceiling: 0.45,
 } as const
 
-export function scatterFor(density: number) {
+export function scatterFor(density: number, target: THREE.Vector3) {
   const amount = Math.min(
     1,
     Math.max(0, (density - airScatter.from) / (airScatter.to - airScatter.from)),
   )
   const eased = amount * amount * (3 - 2 * amount)
-  return airScatter.clear.map((share) => share + (1 - share) * eased) as [number, number, number]
+  const [red, green, blue] = airScatter.clear
+  return target.set(red + (1 - red) * eased, green + (1 - green) * eased, blue + (1 - blue) * eased)
 }
 
 const stockFog = 'float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );'

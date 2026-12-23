@@ -140,7 +140,7 @@ import {
   scaleFloor,
 } from './quality-hold'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
-import { probeDetail, ReflectionProbe } from './reflection-probe'
+import { hideUnlit, probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
@@ -150,7 +150,14 @@ import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { shadowLayer } from './shadow-layer'
-import { coveredLight, placeShelter, shelterLight, shelterLit, tunnelLamps } from './shelter'
+import {
+  coveredExposure,
+  placeShelter,
+  shelterLight,
+  shelterLit,
+  tunnelLamps,
+  uncovered,
+} from './shelter'
 import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
@@ -265,6 +272,7 @@ export class RoadEngine {
   cinema: CinematicPipeline | null = null
   ultra: UltraPipeline | null = null
   mirror: ReflectionProbe | null = null
+  private mirrorHidden: THREE.Object3D[] = []
   mirrored = false
   ultraKit: typeof import('./ultra') | null = null
   ultraPending: Promise<void> | null = null
@@ -1861,7 +1869,7 @@ export class RoadEngine {
     this.groundLevel = bounceLevel(profile)
     bounceTint(this.ambient.groundColor, this.groundField, this.groundShare, this.groundLevel)
     this.exposureBase = profile.exposure
-    this.renderer.toneMappingExposure = profile.exposure * coveredLight(this.shelter.seen).exposure
+    this.renderer.toneMappingExposure = profile.exposure * coveredExposure(this.shelter.seen)
     const snow = snowCover(this.settings)
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
     this.terrain.grassMaterial.fieldUniforms.fieldVeil.value =
@@ -1969,9 +1977,8 @@ export class RoadEngine {
     const shelter = this.shelter
     shelter.camera = camera
     shelter.seen = dt ? damp(shelter.seen, camera, shelterLight.adapt, dt) : camera
-    const light = coveredLight(shelter.seen)
-    this.renderer.toneMappingExposure = this.exposureBase * light.exposure
-    cloudShade.value[0] = this.cloudBase * coveredLight(camera).sky
+    this.renderer.toneMappingExposure = this.exposureBase * coveredExposure(shelter.seen)
+    cloudShade.value[0] = this.cloudBase * uncovered(camera)
     shelter.lamps = tunnelLamps(shelter.lamps, this.physics.shelter, dt)
     this.lampLevel = lampWarm(
       this.lampLevel,
@@ -2641,7 +2648,7 @@ export class RoadEngine {
     }
     this.skyOpen = damp(
       this.skyOpen,
-      skyVisibility(horizonOpening(), this.canopyOver) * coveredLight(this.physics.shelter).sky,
+      skyVisibility(horizonOpening(), this.canopyOver) * uncovered(this.physics.shelter),
       skyCover.ease,
       Math.min(elapsed, 0.25),
     )
@@ -2907,15 +2914,16 @@ export class RoadEngine {
     this.water.reflect(null)
     this.terrain.roadSurface.reflect(null)
     if (!mirror || this.software || this.settings.quality === 'low') return
-    const unlit = (group: THREE.Object3D) =>
-      group.children.filter((part) => !(part instanceof THREE.Light))
-    const hidden: THREE.Object3D[] = [...unlit(this.car.group), ...this.terrain.grassCover()]
+    const hidden = this.mirrorHidden
+    hidden.length = 0
+    hideUnlit(hidden, this.car.group)
+    this.terrain.grassCover(hidden)
     const plants = this.terrain.boulders
     if (plants) {
       hidden.push(plants.pictured)
       plants.mirrored.visible = true
     }
-    if (this.incoming) hidden.push(...unlit(this.incoming.group))
+    if (this.incoming) hideUnlit(hidden, this.incoming.group)
     if (this.effects) hidden.push(this.effects.particles.mesh)
     if (this.life) hidden.push(this.life.group)
     if (this.cast) hidden.push(this.cast.group)
@@ -2950,7 +2958,7 @@ export class RoadEngine {
       air.sunDirection.copy(this.sun.position).sub(this.sun.target.position).normalize()
       air.sunColor
         .copy(this.sun.color)
-        .multiplyScalar(this.sun.intensity * 0.14 * coveredLight(this.shelter.camera).sun)
+        .multiplyScalar(this.sun.intensity * 0.14 * uncovered(this.shelter.camera))
       air.veil = skyUniforms.skyVeil.value
       air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
@@ -2963,7 +2971,7 @@ export class RoadEngine {
       if (this.scene.fog instanceof THREE.FogExp2) {
         air.hazeColor.copy(this.scene.fog.color)
         air.skylight = this.ambient.intensity * lightBalance.fillLevel
-        air.scatter.fromArray(scatterFor(this.scene.fog.density))
+        scatterFor(this.scene.fog.density, air.scatter)
       }
       const footprint = bodyFootprint(this.settings)
       pipeline.shutter.track(
