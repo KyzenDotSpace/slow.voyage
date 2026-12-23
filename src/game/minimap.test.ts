@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import {
   contourTone,
+  type MapPose,
   Minimap,
   mapInk,
   mapOffset,
@@ -107,7 +108,7 @@ test('at 600 km/h the map is drawn ahead of the car before it gets there', () =>
 })
 
 test('the map redraws more rows a frame the more ground the car covers in one', () => {
-  const { cells, refresh, rowsPerStep } = minimapLayout
+  const { cells, refresh, rowsPerStep, paintCost } = minimapLayout
   expect(rasterRows(0)).toBe(rowsPerStep)
   expect(rasterRows(80 / 3.6 / 60)).toBe(rowsPerStep)
   for (const [kmh, fps] of [
@@ -116,7 +117,9 @@ test('the map redraws more rows a frame the more ground the car covers in one', 
     [650, 5],
   ] as const) {
     const moved = kmh / 3.6 / fps
-    expect((cells / rasterRows(moved)) * moved).toBeLessThanOrEqual(refresh / 2 + moved)
+    expect(((cells * (1 + paintCost)) / rasterRows(moved)) * moved).toBeLessThanOrEqual(
+      refresh / 2 + moved,
+    )
   }
 })
 
@@ -130,4 +133,45 @@ test('the map inks water teal, outlines its shore and draws contour lines on the
   const line = contourTone(land, step * 3.5, step * 3.5, [step * 4.2, step * 3.5])
   expect(line[0]).toBeGreaterThan(flat[0])
   expect(flat[1]).toBeLessThan(land[1])
+})
+
+test('while driving, no frame samples and paints more of the map than its share', () => {
+  const previousDocument = Reflect.get(globalThis, 'document')
+  Reflect.set(globalThis, 'document', {
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  })
+  try {
+    const { cells, paintCost } = minimapLayout
+    const world = new World({ ...defaults, roadMode: 'straight' })
+    const map = new Minimap(world)
+    const sampled = world.height.bind(world)
+    let samples = 0
+    world.height = (x: number, s: number) => {
+      samples++
+      return sampled(x, s)
+    }
+    const painting = Reflect.get(map, 'paintRow') as (row: number, mean: number) => void
+    let painted = 0
+    Reflect.set(map, 'paintRow', (row: number, mean: number) => {
+      painted++
+      painting.call(map, row, mean)
+    })
+    const advance = Reflect.get(map, 'advanceRaster') as (pose: MapPose) => void
+    const step = 120 / 3.6 / 60
+    let rasters = 0
+    let last: unknown = null
+    for (let frame = 0; frame < 1200; frame++) {
+      const s = frame * step
+      samples = painted = 0
+      advance.call(map, { x: world.road(s).x, s, yaw: 0 })
+      const raster = Reflect.get(map, 'raster')
+      if (frame === 0) continue
+      if (raster !== last) rasters++
+      last = raster
+      expect(samples / cells + painted * paintCost).toBeLessThanOrEqual(rasterRows(step) + 1)
+    }
+    expect(rasters).toBeGreaterThan(1)
+  } finally {
+    Reflect.set(globalThis, 'document', previousDocument)
+  }
 })

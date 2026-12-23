@@ -1,3 +1,4 @@
+import { aim } from './audio-aim'
 import { doppler } from './sound-design'
 import { clamp } from './world'
 
@@ -149,9 +150,9 @@ export class TrafficVoices {
     for (const channel of this.channels) {
       if (claimed.has(channel)) continue
       channel.id = -1
-      channel.engine.gain.setTargetAtTime(0, t, settle * 2)
-      channel.tyres.gain.setTargetAtTime(0, t, settle * 2)
-      channel.wind.gain.setTargetAtTime(0, t, settle * 2)
+      aim(channel.engine.gain, 0, t, settle * 2)
+      aim(channel.tyres.gain, 0, t, settle * 2)
+      aim(channel.wind.gain, 0, t, settle * 2)
     }
   }
 
@@ -159,14 +160,14 @@ export class TrafficVoices {
     const tone = trafficTone(voice)
     const level = trafficLoudness(voice.distance, voice.speed)
     const strain = 0.75 + 0.25 * clamp(voice.load, 0, 1)
-    channel.firing.frequency.setTargetAtTime(tone.firing, t, settle)
-    channel.overtone.frequency.setTargetAtTime(tone.firing * 2.01, t, settle)
-    channel.engine.gain.setTargetAtTime(level.engine * strain, t, settle)
-    channel.tyreBand.frequency.setTargetAtTime(tone.tyreBand, t, settle)
-    channel.tyres.gain.setTargetAtTime(level.tyres, t, settle)
-    channel.windBand.frequency.setTargetAtTime(tone.windBand, t, settle)
-    channel.wind.gain.setTargetAtTime(level.wind, t, settle)
-    channel.air.frequency.setTargetAtTime(tone.air, t, settle)
-    channel.place.pan.setTargetAtTime(voice.pan, t, settle)
+    aim(channel.firing.frequency, tone.firing, t, settle)
+    aim(channel.overtone.frequency, tone.firing * 2.01, t, settle)
+    aim(channel.engine.gain, level.engine * strain, t, settle)
+    aim(channel.tyreBand.frequency, tone.tyreBand, t, settle)
+    aim(channel.tyres.gain, level.tyres, t, settle)
+    aim(channel.windBand.frequency, tone.windBand, t, settle)
+    aim(channel.wind.gain, level.wind, t, settle)
+    aim(channel.air.frequency, tone.air, t, settle)
+    aim(channel.place.pan, voice.pan, t, settle)
   }
 }

@@ -14,6 +14,7 @@ export const minimapLayout = {
   cell: 10,
   refresh: 150,
   rowsPerStep: 8,
+  paintCost: 0.12,
   roadSpan: 700,
   roadStep: 6,
   guideDistance: 12,
@@ -133,8 +134,11 @@ export const mapReach = {
 }
 
 export function rasterRows(moved: number) {
-  const { cells, refresh, rowsPerStep } = minimapLayout
-  return Math.min(cells, Math.max(rowsPerStep, Math.ceil((cells * moved * 2) / refresh)))
+  const { cells, refresh, rowsPerStep, paintCost } = minimapLayout
+  return Math.min(
+    cells,
+    Math.max(rowsPerStep, Math.ceil((cells * (1 + paintCost) * moved * 2) / refresh)),
+  )
 }
 
 export function rasterAim(pose: MapPose, previous: MapPose | null) {
@@ -143,7 +147,7 @@ export function rasterAim(pose: MapPose, previous: MapPose | null) {
   const moveX = previous ? pose.x - previous.x : 0
   const moveS = previous ? pose.s - previous.s : 0
   const moved = Math.hypot(moveX, moveS)
-  const frames = minimapLayout.cells / rasterRows(moved)
+  const frames = (minimapLayout.cells * (1 + minimapLayout.paintCost)) / rasterRows(moved)
   const lead = Math.min(moved * frames, span / 2 - mapReach.ahead + ahead) / Math.max(moved, 1e-9)
   return {
     x: pose.x - Math.sin(pose.yaw) * ahead + moveX * lead,
@@ -161,8 +165,8 @@ interface RasterBuild {
   x: number
   s: number
   row: number
-  heights: Float32Array
-  woods: Float32Array
+  painted: number
+  mean: number
 }
 
 export class Minimap {
@@ -170,6 +174,10 @@ export class Minimap {
   private context: CanvasRenderingContext2D | null = null
   private raster: Raster | null = null
   private build: RasterBuild | null = null
+  private heights = new Float32Array(minimapLayout.cells * minimapLayout.cells)
+  private woods = new Float32Array(minimapLayout.cells * minimapLayout.cells)
+  private pixels = new Uint8ClampedArray(minimapLayout.cells * minimapLayout.cells * 4)
+  private image: ImageData | null = null
   private frame = 0
   private previous: MapPose | null = null
   dim = 1
@@ -217,57 +225,69 @@ export class Minimap {
         x: Math.round((aim.x - span / 2) / cell) * cell,
         s: Math.round((aim.s - span / 2) / cell) * cell,
         row: 0,
-        heights: new Float32Array(cells * cells),
-        woods: new Float32Array(cells * cells),
+        painted: 0,
+        mean: 0,
       }
     const build = this.build
     if (!build) return
     const settings = this.world.settings
-    const rows = this.raster ? rasterRows(moved < refresh ? moved : 0) : cells
-    for (let step = 0; step < rows && build.row < cells; step++, build.row++) {
+    let budget = this.raster ? rasterRows(moved < refresh ? moved : 0) : Number.POSITIVE_INFINITY
+    const { heights, woods } = this
+    for (; budget > 0 && build.row < cells; budget--, build.row++) {
       const s = build.s + (cells - build.row - 0.5) * cell
       for (let column = 0; column < cells; column++) {
         const x = build.x + (column + 0.5) * cell
         const index = build.row * cells + column
-        build.heights[index] = this.world.height(x, s)
-        build.woods[index] = woodlandCoverage(x, s, settings.seed, settings.landscape)
+        heights[index] = this.world.height(x, s)
+        woods[index] = woodlandCoverage(x, s, settings.seed, settings.landscape)
       }
     }
     if (build.row < cells) return
-    this.raster = { canvas: this.paint(build), x: build.x, s: build.s }
+    if (build.painted === 0) {
+      let total = 0
+      for (const height of heights) total += height
+      build.mean = total / heights.length
+    }
+    for (; budget > 0 && build.painted < cells; budget -= minimapLayout.paintCost, build.painted++)
+      this.paintRow(build.painted, build.mean)
+    if (build.painted < cells) return
+    this.raster = { canvas: this.show(), x: build.x, s: build.s }
     this.build = null
   }
 
-  private paint(build: RasterBuild) {
+  private paintRow(row: number, mean: number) {
+    const { cells } = minimapLayout
+    const { heights, woods, pixels } = this
+    const settings = this.world.settings
+    for (let column = 0; column < cells; column++) {
+      const index = row * cells + column
+      const height = heights[index] ?? 0
+      const lit = heights[Math.max(row - 1, 0) * cells + Math.max(column - 1, 0)] ?? height
+      const right = heights[row * cells + Math.min(column + 1, cells - 1)] ?? height
+      const below = heights[Math.min(row + 1, cells - 1) * cells + column] ?? height
+      const tone = contourTone(
+        terrainTone(settings, height, height - mean, woods[index] ?? 0),
+        height,
+        lit,
+        [right, below],
+      )
+      pixels[index * 4] = tone[0]
+      pixels[index * 4 + 1] = tone[1]
+      pixels[index * 4 + 2] = tone[2]
+      pixels[index * 4 + 3] = 255
+    }
+  }
+
+  private show() {
     const { cells } = minimapLayout
     const canvas = this.raster?.canvas ?? document.createElement('canvas')
-    canvas.width = canvas.height = cells
+    if (canvas.width !== cells) canvas.width = cells
+    if (canvas.height !== cells) canvas.height = cells
     const context = canvas.getContext('2d')
     if (!context) return canvas
-    const image = context.createImageData(cells, cells)
-    const settings = this.world.settings
-    let total = 0
-    for (const height of build.heights) total += height
-    const mean = total / build.heights.length
-    for (let row = 0; row < cells; row++) {
-      for (let column = 0; column < cells; column++) {
-        const index = row * cells + column
-        const height = build.heights[index] ?? 0
-        const lit = build.heights[Math.max(row - 1, 0) * cells + Math.max(column - 1, 0)] ?? height
-        const right = build.heights[row * cells + Math.min(column + 1, cells - 1)] ?? height
-        const below = build.heights[Math.min(row + 1, cells - 1) * cells + column] ?? height
-        const tone = contourTone(
-          terrainTone(settings, height, height - mean, build.woods[index] ?? 0),
-          height,
-          lit,
-          [right, below],
-        )
-        image.data[index * 4] = tone[0]
-        image.data[index * 4 + 1] = tone[1]
-        image.data[index * 4 + 2] = tone[2]
-        image.data[index * 4 + 3] = 255
-      }
-    }
+    const image = this.image ?? context.createImageData(cells, cells)
+    this.image = image
+    image.data.set(this.pixels)
     context.putImageData(image, 0, 0)
     return canvas
   }
