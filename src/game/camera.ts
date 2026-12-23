@@ -46,11 +46,12 @@ export const cameraSlope = { road: 0.1 }
 export const cockpitWidening = 0.35
 export const hoodView = { fov: 56 }
 export const doorView = { fov: 92 }
-export const startFraming = {
-  wide: { behind: 12, beside: 8, ahead: 15 },
-  upright: { behind: 13, beside: 4.5, ahead: 4 },
-  bus: 1.6,
-}
+export const cinematicFraming = {
+  upright: 0.4,
+  lead: 2,
+  fits: 4.6,
+  retreat: 0.14,
+} as const
 export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
 export const cameraSwing = { share: 0.6, most: 0.8, slowest: 3 }
 export const impactShake = { pitch: 0.025, roll: 0.035 }
@@ -276,9 +277,13 @@ export class DrivingCamera {
     const heading = seated(mode) ? subject.yaw : this.heading
     const lookahead = seated(mode) ? 25 : 20
     const aheadS = subject.s + Math.cos(subject.yaw) * lookahead
-    const aheadSurface = world.surface(subject.x - Math.sin(subject.yaw) * lookahead, aheadS)
+    const aheadSurface = world.surface(
+      subject.x - Math.sin(subject.yaw) * lookahead,
+      aheadS,
+      subject.y,
+    )
     const ahead =
-      !aheadSurface.onRoad && world.surface(subject.x, subject.s).onRoad
+      !aheadSurface.onRoad && world.surface(subject.x, subject.s, subject.y).onRoad
         ? world.road(aheadS).y
         : aheadSurface.height
     const grade = clamp((ahead - subject.y) / lookahead, -0.7, 0.7)
@@ -335,12 +340,13 @@ export class DrivingCamera {
       camera.rotation.set(pitch, yaw, roll, 'YXZ')
       this.anchor.set(subject.x, subject.y, -subject.s)
     } else if (mode === 'cinematic') {
-      const upright = camera.aspect < 1
-      const { behind, beside, ahead } = upright ? startFraming.upright : startFraming.wide
-      const back = upright && bus ? startFraming.bus : 1
-      position.addScaledVector(forward, -behind * back).addScaledVector(side, -beside * back)
-      position.y += 5.5
-      target.addScaledVector(forward, ahead)
+      const upright = clamp((1 - camera.aspect) / cinematicFraming.upright, 0, 1)
+      const { front, rear } = bodyFootprint(world.settings)
+      const away =
+        1 + upright * cinematicFraming.retreat * Math.max(0, front + rear - cinematicFraming.fits)
+      position.addScaledVector(forward, -12 * away).addScaledVector(side, -8 * away)
+      position.y += 5.5 * away
+      target.addScaledVector(forward, 15 + (cinematicFraming.lead - 15) * upright)
       target.y += 1
     } else {
       const baseDistance = bus
@@ -384,15 +390,21 @@ export class DrivingCamera {
           const x = target.x + (camera.position.x - target.x) * t
           const z = target.z + (camera.position.z - target.z) * t
           const y = target.y + (camera.position.y - target.y) * t
-          lift = Math.max(lift, (world.surface(x, -z).height + 0.35 - y) / t)
+          lift = Math.max(lift, (world.surface(x, -z, subject.y).height + 0.35 - y) / t)
         }
         camera.position.y += lift
       } else
         camera.position.y = Math.max(
           camera.position.y,
-          world.surface(camera.position.x, -camera.position.z).height + 0.35,
+          world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
         )
-      const bore = insideBore(world, camera.position.x, camera.position.y, -camera.position.z)
+      const bore = insideBore(
+        world,
+        camera.position.x,
+        camera.position.y,
+        -camera.position.z,
+        subject,
+      )
       if (bore?.moved) camera.position.set(bore.x, bore.y, -bore.s)
       camera.lookAt(target)
     }
@@ -476,9 +488,15 @@ export class DrivingCamera {
     camera.position.copy(director.position)
     camera.position.y = Math.max(
       camera.position.y,
-      world.surface(camera.position.x, -camera.position.z).height + 0.35,
+      world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
     )
-    const bore = insideBore(world, camera.position.x, camera.position.y, -camera.position.z)
+    const bore = insideBore(
+      world,
+      camera.position.x,
+      camera.position.y,
+      -camera.position.z,
+      subject,
+    )
     if (bore?.moved) camera.position.set(bore.x, bore.y, -bore.s)
     camera.lookAt(director.target)
     if (this.motion && this.impact > 0.005) {

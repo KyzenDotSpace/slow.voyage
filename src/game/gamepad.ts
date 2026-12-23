@@ -21,6 +21,15 @@ export interface ControllerLook {
   y: number
   zoom: number
 }
+export type PadScreen = 'pause' | 'photo' | 'garage'
+export const screenActions = {
+  pause: { start: 'pause', pause: 'pause' },
+  photo: { start: 'photoSave', pause: 'photo' },
+  garage: { start: 'garageSkip', pause: 'garageLeave' },
+} as const
+export function screenAction(screen: PadScreen, action: GamepadAction) {
+  return action === 'start' || action === 'pause' ? screenActions[screen][action] : null
+}
 const actionChannels: GamepadAction[] = [
   ...(Object.keys(controllerGroups.Shortcuts) as GamepadAction[]),
   'cameraCenter',

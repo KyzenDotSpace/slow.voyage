@@ -322,7 +322,17 @@ const yucca: RoadsideKind = {
 const pricklypear: RoadsideKind = { url: pricklypearUrl, size: [0.6, 1.4], solid: 0, glow: 1.6 }
 const hoodoo: RoadsideKind = { url: hoodooUrl, size: [4, 9], rock: true, solid: 0.3, rise: 1.03 }
 const arch: RoadsideKind = { url: archUrl, size: [14, 24], rock: true, solid: 0.46, rise: 0.66 }
-const hogan: RoadsideKind = { url: hoganUrl, size: [6.5, 8.5], solid: 0.42, rise: 0.47, glow: 1 }
+const hogan: RoadsideKind = {
+  url: hoganUrl,
+  size: [6.5, 8.5],
+  solid: 0.42,
+  rise: 0.47,
+  glow: 1,
+  footing: [
+    { x: -0.059, z: 0, radius: 0.415 },
+    { x: 0.41, z: 0, width: 0.175, depth: 0.22 },
+  ],
+}
 
 const brushBand = [5.2, 46] as const
 const flora: FloraGroup[] = [

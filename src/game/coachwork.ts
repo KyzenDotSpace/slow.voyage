@@ -10,6 +10,7 @@ import touringUrl from '../assets/models/cars/touring.glb?url'
 import { type BodyChoice, bodyFor, type CarBody } from './car-bodies'
 import { fitCar } from './engines'
 import { lampGlow, lampKind, rampLamp, tailGlow } from './lamp-glow'
+import { lampGlows } from './lamp-glows'
 import type { VehicleModel } from './model'
 import { MotorcycleModel } from './motorcycle'
 import { glassFace, reflectSkyline } from './skyline'
@@ -28,6 +29,8 @@ interface Coachwork {
 }
 
 export const lensGlow = { tail: lampGlow.tail, head: lampGlow.head }
+
+const insets = /^(seam|grille|cover|mirror|plate|lens.*)$/
 
 export const coachworks: Partial<Record<Vehicle, Coachwork>> = {
   touring: { url: touringUrl, wheel: /^Wheel_[FR][LR]$/, front: /_F[LR]$/, paint: ['body'] },
@@ -67,6 +70,10 @@ export function bodyUrl(id: string) {
 }
 
 type CoachworkChoice = BodyChoice & Pick<Settings, 'supercarModel'>
+
+export function grandTourer(settings: BodyChoice) {
+  return settings.vehicle === 'touring' && !bodyFor(settings)
+}
 
 export function coachworkFor(settings: CoachworkChoice): Coachwork | undefined {
   const body = bodyFor(settings)
@@ -184,6 +191,7 @@ export function dressVehicle(
   const spec = coachworkFor(settings)
   const exterior = model.exterior
   if (!spec || !exterior) return false
+  const lean = grandTourer(settings)
   let cancelled = false
   const owned = new Set<THREE.Material>()
   const retire = model.dispose.bind(model)
@@ -278,10 +286,12 @@ export function dressVehicle(
         holder.attach(wheel.node)
         wheel.node.position.sub(holder.worldToLocal(centre.clone()))
         if (!spec.body) holder.scale.setScalar(metrics.wheelRadius / Math.max(0.01, radius * scale))
+        const caliper = shell.getObjectByName(wheel.node.name.replace('Wheel', 'Caliper'))
+        if (caliper) spin.parent?.attach(caliper)
       }
       shell.traverse((part) => {
         if (!(part instanceof THREE.Mesh)) return
-        part.castShadow = true
+        part.castShadow = !lean || Array.isArray(part.material) || !insets.test(part.material.name)
         part.receiveShadow = true
         const dress = (material: THREE.Material) => {
           if (spec.paint.includes(material.name)) return model.body
@@ -379,7 +389,7 @@ export function dressVehicle(
         glow.emissive.set(rear ? '#ff2a1a' : '#fff1d6')
         glow.emissiveMap = glow.map
         glow.emissiveIntensity = 0
-        lampLens(glow, rear)
+        lampLens(glow, rear, glow.name === 'lens_blade')
         reflectSkyline(glow, 0.8, 0.06)
         part.material = glow
         ;(rear ? tails : heads).push(glow)
@@ -393,6 +403,7 @@ export function dressVehicle(
         model.headlightPositions = [-1, 1].map((side) => [side * 0.12, 0.38, reach])
       }
       if (tailSpots) model.tailLightPositions = tailSpots
+      model.lampGlows = lampGlows(shell, model.group)
       const drive = model.update.bind(model)
       const kind = lampKind(fitCar(settings).brakes)
       let brakeLevel = 0

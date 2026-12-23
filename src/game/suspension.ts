@@ -163,8 +163,8 @@ export class Suspension {
           heat: tyreHeat.warm,
         })
   }
-  surface(x: number, s: number) {
-    const ground = this.world.surface(x, s)
+  surface(x: number, s: number, y: number) {
+    const ground = this.world.surface(x, s, y)
     let raised: (typeof ground & { lift: number }) | null = null
     for (const trunk of this.mounds) {
       const mound = moundAt(trunk, x, s)
@@ -215,9 +215,9 @@ export class Suspension {
       const edgeX = (halfWidth + tire.inset) * steerCos * rightX,
         edgeS = (halfWidth + tire.inset) * steerCos * rightZ
       const pavement =
-        this.world.surface(centerX + edgeX, centerS - edgeS).onRoad &&
-        this.world.surface(centerX - edgeX, centerS + edgeS).onRoad
-          ? this.world.surface(centerX, centerS)
+        this.world.surface(centerX + edgeX, centerS - edgeS, pose.y).onRoad &&
+        this.world.surface(centerX - edgeX, centerS + edgeS, pose.y).onRoad
+          ? this.world.surface(centerX, centerS, pose.y)
           : null
       let sample = 0
       for (const across of tireSupportWidths) {
@@ -233,7 +233,7 @@ export class Suspension {
           const baseS = pose.s - (localX * rightZ + localY * upZ + localZ * backZ)
           const pointX = baseX + start * upX,
             pointS = baseS - start * upZ
-          const surface = pavement ?? this.surface(pointX, pointS)
+          const surface = pavement ?? this.surface(pointX, pointS, pose.y)
           const height = pavement
             ? pavement.height +
               pavement.slopeX * (pointX - centerX) +
@@ -260,13 +260,13 @@ export class Suspension {
           baseS = supportBase[best * 3 + 2] ?? 0
         let travel = supportEstimate[best] ?? 0
         supportEstimate[best] = -Infinity
-        let surface = this.surface(baseX + travel * upX, baseS - travel * upZ)
+        let surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y)
         for (let iteration = 0; iteration < tireSupportIterations; iteration++) {
           const rate = Math.max(0.2, upY - surface.slopeX * upX + surface.slopeS * upZ)
           const next = travel - (baseY + travel * upY - surface.height) / rate
           if (Math.abs(next - travel) < 0.00001) break
           travel = next
-          surface = this.surface(baseX + travel * upX, baseS - travel * upZ)
+          surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y)
         }
         if (travel > offset) {
           offset = travel
@@ -284,7 +284,7 @@ export class Suspension {
       wheel.onRoad = governing.onRoad
       wheel.sand = governing.sand
       const { weather } = this.world.settings
-      const covered = underRoof(this.world, contactS)
+      const covered = governing.onRoad && underRoof(this.world, contactS)
       const soaked = governing.onRoad && this.world.film.level < 1
       const across =
         covered || soaked ? roadCoordinates(this.world, contactX, contactS).distance : 0
@@ -350,7 +350,7 @@ export class Suspension {
   }
   level(pose: ChassisPose, dt: number) {
     const metrics = this.metrics
-    const heights = this.wheels.map((wheel) => this.world.surface(wheel.x, wheel.s).height)
+    const heights = this.wheels.map((wheel) => this.world.surface(wheel.x, wheel.s, pose.y).height)
     const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
     const slope = (offsets: number[]) => {
       const center = mean(offsets)
@@ -437,7 +437,7 @@ export class Suspension {
       const x = pose.x + point.x * rightX + point.y * upX + back * backX
       const y = pose.y + point.x * rightY + point.y * upY + back * backY
       const s = pose.s - (point.x * rightZ + point.y * upZ + back * backZ)
-      const ground = this.world.surface(x, s)
+      const ground = this.world.surface(x, s, pose.y)
       const depth = ground.height - y
       const was = this.touching[index] ?? false
       this.touching[index] = depth > 0
@@ -571,7 +571,7 @@ export class Suspension {
     let penetration = 0
     let seated: WheelState | null = null
     for (const wheel of standing ? this.wheels : []) {
-      const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s) : wheel
+      const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s, pose.y) : wheel
       wheel.climb = (open.slopeX * eastward + open.slopeS * onward) * dt
       const depth = wheel.climb - metrics.suspensionTravel - this.gap(pose, wheel)
       if (depth <= penetration) continue

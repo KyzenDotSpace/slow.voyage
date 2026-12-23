@@ -168,7 +168,7 @@ export function ControllerMapping({ mode, bindings, onMode, onBindings }: Props)
   const calibration = sample.calibration
   return (
     <div className="controller-mapping">
-      <h3>Controller</h3>
+      <h3>Controller layout</h3>
       <div className="segmented">
         {(['standard', 'custom'] as const).map((value) => (
           <button
@@ -189,16 +189,17 @@ export function ControllerMapping({ mode, bindings, onMode, onBindings }: Props)
         <>
           <p role="status">
             {sample.unavailable
-              ? 'This browser blocks controllers.'
+              ? 'Controller access is unavailable.'
               : !sample.pads.length
-                ? 'Connect a controller and press any button.'
+                ? 'Connect a controller and press a button to make it available.'
                 : uniquePads.length !== sample.pads.length
-                  ? 'Two controllers share a name. Unplug one.'
-                  : ''}
+                  ? 'Matching device names are ambiguous. Keep one of each connected while binding.'
+                  : `${uniquePads.length} ${uniquePads.length === 1 ? 'device' : 'devices'} available. Release controls after changing bindings.`}
           </p>
           {standardPads.length > 0 && (
             <div className="mapping-preset">
-              <label htmlFor="controller-preset">Replace with the standard layout</label>
+              <label htmlFor="controller-preset">Copy a standard layout</label>
+              <p>Copying replaces the current custom bindings.</p>
               <select
                 id="controller-preset"
                 value={preset}
@@ -220,7 +221,7 @@ export function ControllerMapping({ mode, bindings, onMode, onBindings }: Props)
                   onBindings(standardBindings(preset))
                 }}
               >
-                Replace
+                Copy layout
               </button>
             </div>
           )}
@@ -234,21 +235,27 @@ export function ControllerMapping({ mode, bindings, onMode, onBindings }: Props)
               <h4>{controllerLabels[target]}</h4>
               <p role="status">
                 {!calibration
-                  ? 'Let go of everything, then choose Ready.'
+                  ? 'Release buttons and pedals. Center sticks and wheels, then choose Ready.'
                   : calibration.lost
-                    ? 'Connection lost. Start again.'
+                    ? 'The device connection or focus changed. Start again with released controls.'
                     : !calibration.binding
-                      ? `Move ${controllerLabels[target].toLowerCase()} all the way, then let go.`
+                      ? `Move ${controllerLabels[target].toLowerCase()} fully, then release or center it.`
                       : calibration.released
-                        ? 'Save it, or start again.'
-                        : 'Keep going to the end, then let go.'}
+                        ? 'Released. Save this binding, or start again.'
+                        : 'Move through the full travel in this direction, then release or center the control.'}
               </p>
               {calibration?.binding && (
-                <small>
-                  {calibration.binding.deviceId} ·{' '}
-                  {calibration.binding.kind === 'axis' ? 'Axis' : 'Button'}{' '}
-                  {calibration.binding.index + 1}
-                </small>
+                <>
+                  <small>
+                    {calibration.binding.deviceId} ·{' '}
+                    {calibration.binding.kind === 'axis' ? 'Axis' : 'Button'}{' '}
+                    {calibration.binding.index + 1}
+                  </small>
+                  <small>
+                    Rest {calibration.binding.from.toFixed(2)} · Full{' '}
+                    {calibration.binding.to.toFixed(2)}
+                  </small>
+                </>
               )}
               <div className="mapping-capture-actions">
                 {!calibration ? (
@@ -296,6 +303,10 @@ export function ControllerMapping({ mode, bindings, onMode, onBindings }: Props)
           </details>
           <details className="mapping-group">
             <summary>Camera</summary>
+            <p>
+              Optional look and zoom controls are unbound by default. Bonnet and cockpit look
+              recenter when released.
+            </p>
             {rows(controllerGroups.Camera)}
           </details>
         </>

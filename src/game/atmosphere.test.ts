@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
-import { Color, ShaderChunk } from 'three'
+import { Color, ShaderChunk, Vector3 } from 'three'
 import {
+  aired,
   airScatter,
   atmosphereProfile,
   bounceLevel,
@@ -88,15 +89,16 @@ test('sunlit ground throws more light back up than shaded ground', () => {
 test('clear air scatters blue first and thick weather scatters every colour alike', () => {
   const clear = scatterFor(
     atmosphereProfile({ season: defaults.season, weather: defaults.weather, daylight: 'day' }).fog,
-  )
+    new Vector3(),
+  ).toArray()
   expect(clear).toEqual([...airScatter.clear])
   expect(clear[2]).toBeGreaterThan(clear[1])
   expect(clear[1]).toBeGreaterThan(clear[0])
   const stock = { season: defaults.season, daylight: defaults.daylight }
-  const fog = scatterFor(atmosphereProfile({ ...stock, weather: 'fog' }).fog)
-  expect(fog).toEqual([1, 1, 1])
-  const rain = scatterFor(atmosphereProfile({ ...stock, weather: 'rain' }).fog)
-  expect(rain).toEqual([1, 1, 1])
+  const fog = scatterFor(atmosphereProfile({ ...stock, weather: 'fog' }).fog, new Vector3())
+  expect(fog.toArray()).toEqual([1, 1, 1])
+  const rain = scatterFor(atmosphereProfile({ ...stock, weather: 'rain' }).fog, new Vector3())
+  expect(rain.toArray()).toEqual([1, 1, 1])
 })
 
 test('distance fog is patched once and leaves linear fog a single shade', () => {
@@ -251,7 +253,7 @@ test('a landscape can lift its air at night only, and the night cycles in smooth
         landscapeProfiles[landscape].air,
       )
   const asking = landscapeIds.filter((landscape) => landscapeProfiles[landscape].air?.night)
-  expect(asking).toEqual(['highlands'])
+  expect([...asking].sort()).toEqual(['forest', 'highlands'])
   const night = atmosphereProfile({ ...stock, landscape: 'highlands', daylight: 'night' })
   const plain = atmosphereProfile({ ...stock, landscape: 'jungle', daylight: 'night' })
   expect(night.fill).toBeGreaterThan(plain.fill)
@@ -290,4 +292,14 @@ test('mist banks gather in damp and low-sun air and stay out of clear day and fo
   expect(mist('dawn', 'clear')).toBeGreaterThan(mist('dusk', 'clear'))
   expect(mist('dusk', 'clear')).toBeGreaterThan(mist('sunset', 'clear'))
   expect(mist('night', 'overcast')).toBeLessThan(mist('day', 'overcast'))
+})
+
+test('clear shade darkens only the shade under a clear sky, never the sun or a covered sky', () => {
+  const clear = atmosphereProfile({ ...stock, daylight: 'day' })
+  const bare = aired(clear, { ambient: 1.1 })
+  const deep = aired(clear, { ambient: 1.1, clearShade: 0.5 })
+  expect(deep.fill).toBeCloseTo(bare.fill * (1 - 0.5 * (1 - clear.veil)), 9)
+  expect(deep.sunlight).toBe(bare.sunlight)
+  const covered = { ...clear, veil: 1 as const }
+  expect(aired(covered, { clearShade: 0.5 }).fill).toBe(covered.fill)
 })

@@ -1,9 +1,38 @@
 import * as THREE from 'three'
 
-export const probeDetail = { size: 256, ultra: 512, near: 0.4, far: 1400, lift: 1.05 }
+export const probeDetail = {
+  size: 256,
+  ultra: 512,
+  near: 0.4,
+  far: 1400,
+  lift: 1.05,
+  bands: 2,
+  fill: 96,
+}
 
-export function probeFace(frame: number, cadence: number) {
-  return frame % cadence === 0 ? Math.floor(frame / cadence) % 6 : -1
+const slots = 6 * probeDetail.bands
+
+const untouched = () => {}
+
+function probeStep(frame: number, cadence: number) {
+  return Math.floor((frame * probeDetail.bands) / cadence)
+}
+
+export function probeDue(frame: number, cadence: number) {
+  return frame === 0 || probeStep(frame, cadence) !== probeStep(frame - 1, cadence)
+}
+
+export function probeFace(slot: number) {
+  return Math.floor((slot % slots) / probeDetail.bands)
+}
+
+export function probeBand(slot: number) {
+  return (slot % slots) % probeDetail.bands
+}
+
+export function hideUnlit(hidden: THREE.Object3D[], group: THREE.Object3D) {
+  for (const part of group.children) if (!(part instanceof THREE.Light)) hidden.push(part)
+  return hidden
 }
 
 export class ReflectionProbe {
@@ -11,7 +40,9 @@ export class ReflectionProbe {
   rig: THREE.CubeCamera
   ready = false
   private frame = 0
+  private slot = 0
   private drawn = 0
+  private shown: boolean[] = []
   constructor(size = probeDetail.size) {
     this.target = new THREE.WebGLCubeRenderTarget(size, {
       type: THREE.HalfFloatType,
@@ -32,11 +63,13 @@ export class ReflectionProbe {
     centre: THREE.Vector3,
     hidden: readonly THREE.Object3D[],
     cadence = 1,
+    before: (camera: THREE.PerspectiveCamera) => void = untouched,
   ) {
-    const face = probeFace(this.frame++, cadence)
-    if (face < 0) return
+    if (!probeDue(this.frame++, cadence)) return
+    const face = probeFace(this.slot)
+    const band = probeBand(this.slot++)
     const rig = this.rig
-    if (face === 0 || !this.drawn) {
+    if ((face === 0 && band === 0) || !this.drawn) {
       rig.position.copy(centre)
       rig.position.y += probeDetail.lift
       if (rig.coordinateSystem !== renderer.coordinateSystem) {
@@ -47,8 +80,13 @@ export class ReflectionProbe {
     }
     const camera = rig.children[face]
     if (!(camera instanceof THREE.PerspectiveCamera)) return
-    const shown = hidden.map((object) => object.visible)
-    for (const object of hidden) object.visible = false
+    const shown = this.shown
+    shown.length = hidden.length
+    for (let index = 0; index < hidden.length; index++) {
+      const object = hidden[index] as THREE.Object3D
+      shown[index] = object.visible
+      object.visible = false
+    }
     const held = renderer.getRenderTarget()
     const shadows = renderer.shadowMap.autoUpdate
     const xr = renderer.xr.enabled
@@ -57,16 +95,29 @@ export class ReflectionProbe {
     renderer.xr.enabled = false
     renderer.toneMapping = THREE.NoToneMapping
     const texture = this.target.texture
-    texture.generateMipmaps = face === 5
+    const last = face === 5 && band === probeDetail.bands - 1
+    texture.generateMipmaps = last
+    const size = this.target.width
+    const height = size / probeDetail.bands
+    camera.setViewOffset(size, size, 0, band * height, size, height)
+    this.target.viewport.set(0, size - (band + 1) * height, size, height)
+    this.target.scissor.copy(this.target.viewport)
+    this.target.scissorTest = true
     renderer.setRenderTarget(this.target, face)
+    before(camera)
     renderer.render(scene, camera)
+    camera.clearViewOffset()
+    this.target.viewport.set(0, 0, size, size)
+    this.target.scissor.set(0, 0, size, size)
+    this.target.scissorTest = false
     renderer.setRenderTarget(held)
     renderer.shadowMap.autoUpdate = shadows
     renderer.xr.enabled = xr
     renderer.toneMapping = tone
-    for (const [index, object] of hidden.entries()) object.visible = shown[index] ?? true
+    for (let index = 0; index < hidden.length; index++)
+      (hidden[index] as THREE.Object3D).visible = shown[index] ?? true
     this.drawn++
-    if (face === 5 && this.drawn >= 6) {
+    if (last && this.drawn >= slots) {
       texture.needsPMREMUpdate = true
       this.ready = true
     }

@@ -210,7 +210,7 @@ export class SoundFrame {
     v[at.breeze] = ambience.breeze * (1 + gustSound.breeze * gust) * mixLevels.breeze
     v[at.leaves] = ambience.leaves * level * 0.12
     const rain = snowy ? 0 : rainLevel(settings.weather) * mixLevels.rain
-    v[at.rain] = rain * rainHeard(car.world, car.s)
+    v[at.rain] = rain * rainHeard(car.world, car.s, 0, car.y - car.world.road(car.s).y)
     v[at.drops] = rain * open
     v[at.birds] = ambience.birds * level
     v[at.insects] = ambience.insects * level

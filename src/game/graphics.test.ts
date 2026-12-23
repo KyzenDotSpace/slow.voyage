@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
-import { DirectionalLight, Vector3 } from 'three'
+import { DirectionalLight, Vector3, type WebGLRenderer } from 'three'
 import {
   displayCapped,
   frameStrained,
+  graphicsBudget,
   renderPace,
   renderWait,
   shadowOffset,
@@ -96,4 +97,34 @@ test('the sun shadow grid stays fixed to the ground while the car drives, turns 
     offsets.add(`${(u - Math.round(u)).toFixed(2)}/${(v - Math.round(v)).toFixed(2)}`)
   }
   expect(offsets.size).toBe(1)
+})
+
+test('the graphics card is asked for its name once, however often the resolution changes', () => {
+  const card = (name: string) => {
+    const asked = { times: 0 }
+    const context = {
+      getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 0x9246 }),
+      getParameter: () => {
+        asked.times++
+        return name
+      },
+    }
+    const renderer = {
+      getContext: () => context,
+      capabilities: { maxTextureSize: 16384, maxSamples: 4 },
+      extensions: { has: () => true },
+    } as unknown as WebGLRenderer
+    return { asked, renderer }
+  }
+  const before = globalThis.devicePixelRatio
+  globalThis.devicePixelRatio = 2
+  const fast = card('ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro)')
+  const slow = card('Google SwiftShader')
+  for (let change = 0; change < 5; change++) {
+    expect(graphicsBudget(fast.renderer, 'ultra').software).toBe(false)
+    expect(graphicsBudget(slow.renderer, 'ultra').software).toBe(true)
+  }
+  expect(fast.asked.times).toBe(1)
+  expect(slow.asked.times).toBe(1)
+  globalThis.devicePixelRatio = before
 })

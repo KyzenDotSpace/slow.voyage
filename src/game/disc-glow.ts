@@ -143,6 +143,21 @@ export class DiscGlow {
     this.lit = level > 0
   }
 
+  warm(spins: readonly THREE.Object3D[], fronts: readonly { front: boolean }[]) {
+    const lit: THREE.Mesh[] = []
+    for (const [index, spin] of spins.entries()) {
+      const front = fronts[index]?.front ?? index < 2
+      const fitted = spin.children.find((child) => child.name === 'fitted-rim') ?? null
+      const ring = this.fit(spin, this.rings.get(spin), front ? this.front : this.rear, fitted)
+      if (!ring) continue
+      ring.visible = true
+      lit.push(ring)
+    }
+    return () => {
+      for (const ring of lit) ring.visible = false
+    }
+  }
+
   private fit(
     spin: THREE.Object3D,
     previous: THREE.Mesh | undefined,

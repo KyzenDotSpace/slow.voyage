@@ -5,6 +5,10 @@ import type { Season } from '../world'
 
 export type Tone = [number, number, number]
 
+export type Footing =
+  | { x: number; z: number; radius: number }
+  | { x: number; z: number; width: number; depth: number }
+
 export interface RoadsideKind {
   url: string
   part?: string
@@ -14,8 +18,10 @@ export interface RoadsideKind {
   rock?: boolean
   glow?: number
   leafy?: boolean
+  stemmed?: boolean
   buried?: boolean
   lying?: boolean
+  footing?: readonly Footing[]
   looks?: Partial<Record<Season, string>>
 }
 
@@ -52,11 +58,13 @@ export interface FieldTones {
 
 export interface Air {
   fog?: number
+  layers?: number
   haze?: string
   sky?: string
   sun?: string
   sunlight?: number
   ambient?: number
+  clearShade?: number
   low?: Omit<Air, 'low' | 'night'>
   night?: Omit<Air, 'low' | 'night'>
 }

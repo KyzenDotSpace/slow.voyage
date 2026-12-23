@@ -27,12 +27,21 @@ export const obstacleMaterials = [
 
 export type ObstacleMaterial = (typeof obstacleMaterials)[number]
 
+export interface SignPlate {
+  ground: number
+  low: number
+  alongX: number
+  alongS: number
+  sway: number
+}
+
 export interface Trunk {
   x: number
   s: number
   radius: number
   top: number
   material: ObstacleMaterial
+  sign?: SignPlate
   mass?: number
   rise?: number
 }
@@ -112,10 +121,14 @@ export function outline(footprint: Footprint) {
   return points
 }
 
-interface Pose {
+export interface Place {
   x: number
   s: number
   yaw: number
+}
+
+interface Pose extends Place {
+  before?: Place
   y?: number
   pitch?: number
   roll?: number
@@ -244,6 +257,36 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
   return obstacles
 }
 
+function localTo(place: Place, x: number, s: number) {
+  const cos = Math.cos(place.yaw)
+  const sin = Math.sin(place.yaw)
+  const dx = x - place.x
+  const ds = s - place.s
+  return { right: dx * cos + ds * sin, forward: -dx * sin + ds * cos }
+}
+
+export function entryFace(before: Place, now: Place, footprint: Footprint, x: number, s: number) {
+  const from = localTo(before, x, s)
+  const to = localTo(now, x, s)
+  const { front, rear, halfWidth } = footprint
+  const faces = [
+    { right: 1, forward: 0, start: from.right - halfWidth, end: to.right - halfWidth },
+    { right: -1, forward: 0, start: -from.right - halfWidth, end: -to.right - halfWidth },
+    { right: 0, forward: 1, start: from.forward - front, end: to.forward - front },
+    { right: 0, forward: -1, start: -from.forward - rear, end: -to.forward - rear },
+  ]
+  let last = -1
+  let entered: { right: number; forward: number; depth: number } | null = null
+  for (const { right, forward, start, end } of faces) {
+    if (start <= 0 || end > 0) continue
+    const at = start / (start - end)
+    if (at <= last) continue
+    last = at
+    entered = { right, forward, depth: -end }
+  }
+  return entered
+}
+
 export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): Obstacle | null {
   const cos = Math.cos(pose.yaw),
     sin = Math.sin(pose.yaw)
@@ -272,9 +315,9 @@ export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): O
       { depth: footprint.front - forward, right: 0, forward: 1 },
       { depth: footprint.rear + forward, right: 0, forward: -1 },
     ]
-    const exit = exits.reduce((best, candidate) =>
-      candidate.depth < best.depth ? candidate : best,
-    )
+    const exit =
+      (pose.before && entryFace(pose.before, pose, footprint, trunk.x, trunk.s)) ??
+      exits.reduce((best, candidate) => (candidate.depth < best.depth ? candidate : best))
     normalRight = exit.right
     normalForward = exit.forward
     contactX = exit.right ? exit.right * footprint.halfWidth : right
@@ -384,6 +427,41 @@ export function fenceSamples(span: FenceSpan, out: Trunk[]) {
   return out
 }
 
+export function signObstacle(
+  pose: Pose,
+  footprint: Footprint,
+  trunk: Trunk,
+  roof: number,
+): Obstacle | null {
+  const { sign } = trunk
+  if (!sign || sign.ground + sign.low > (pose.y ?? sign.ground) + roof) return null
+  for (const side of [-1, 1]) {
+    const edge = trunkObstacle(pose, footprint, {
+      ...trunk,
+      x: trunk.x + sign.alongX * side,
+      s: trunk.s + sign.alongS * side,
+    })
+    if (edge) return edge
+  }
+  return null
+}
+
+export function plateOf(
+  yaw: number,
+  width: number,
+  ground: number,
+  low: number,
+  sway = 0,
+): SignPlate {
+  return {
+    ground,
+    low,
+    alongX: (Math.cos(yaw) * width) / 2,
+    alongS: (Math.sin(yaw) * width) / 2,
+    sway,
+  }
+}
+
 export function fenceContact(pose: Pose, obstacle: Obstacle) {
   let localX = 0
   let localS = 0
@@ -408,7 +486,7 @@ export function boundaryObstacle(world: World, pose: Pose, footprint: Footprint)
   let deepest: Obstacle | null = null
   for (const point of outlineOf(footprint)) {
     const position = toWorld(pose, point.localX, point.localS)
-    const ground = world.surface(position.x, position.s)
+    const ground = world.surface(position.x, position.s, pose.y)
     if (ground.onRoad) continue
     if (
       bodyHeight(pose, point.localX, point.localS) - clearance.underbody >

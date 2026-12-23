@@ -5,7 +5,7 @@ export const filmLook = {
   contrast: 1.2,
   linearStart: 0.22,
   linearLength: 0.22,
-  toe: 1.45,
+  toe: 1.2,
   inset: 0.97,
   shadowSaturation: 0.85,
   shadowReach: 0.02,

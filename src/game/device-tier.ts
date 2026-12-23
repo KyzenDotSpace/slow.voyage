@@ -16,10 +16,12 @@ export interface TierMemory {
   key: string
   tier: Tier
   score: number
+  measured: number
 }
 
 export const tierPlan = {
-  version: 1,
+  version: 2,
+  remembered: 12 * 60 * 60 * 1000,
   storageKey: 'slow-voyage-device',
   chosenKey: 'slow-voyage-quality-chosen',
   benchmarkUnits: 160,
@@ -43,6 +45,10 @@ export function weakerTier(tier: Tier): Tier {
 
 function lowerOf(a: Tier, b: Tier): Tier {
   return tiers.indexOf(a) <= tiers.indexOf(b) ? a : b
+}
+
+function higherOf(a: Tier, b: Tier): Tier {
+  return lowerOf(a, b) === a ? b : a
 }
 
 export function deviceCeiling(traits: DeviceTraits): Tier {
@@ -69,7 +75,7 @@ export function strongDesktop(traits: DeviceTraits) {
 export function tierForScore(score: number, ceiling: Tier, strong = false): Tier {
   const ultra = strong ? tierPlan.highScore : tierPlan.ultraScore
   const measured: Tier = score >= ultra ? 'ultra' : score >= tierPlan.highScore ? 'high' : 'low'
-  return lowerOf(measured, ceiling)
+  return lowerOf(strong ? higherOf(measured, 'high') : measured, ceiling)
 }
 
 export function deviceKey(traits: DeviceTraits) {
@@ -138,10 +144,12 @@ interface Store {
   setItem(key: string, value: string): void
 }
 
-export function recallTier(store: Store | null, key: string): TierMemory | null {
+export function recallTier(store: Store | null, key: string, now = Date.now()): TierMemory | null {
   try {
     const memory = JSON.parse(store?.getItem(tierPlan.storageKey) ?? 'null') as TierMemory | null
     if (!memory || memory.version !== tierPlan.version || memory.key !== key) return null
+    const age = now - memory.measured
+    if (!(age >= 0 && age < tierPlan.remembered)) return null
     return tiers.includes(memory.tier) ? memory : null
   } catch {
     return null
@@ -154,10 +162,21 @@ export function rememberTier(store: Store | null, memory: Omit<TierMemory, 'vers
   } catch {}
 }
 
-export function lowerRememberedTier(store: Store | null, tier: Tier, traits = readTraits()) {
+export function lowerRememberedTier(
+  store: Store | null,
+  tier: Tier,
+  traits = readTraits(),
+  now = Date.now(),
+) {
   const key = deviceKey(traits)
-  const memory = recallTier(store, key)
-  rememberTier(store, { key, tier, score: memory?.score ?? 0 })
+  const memory = recallTier(store, key, now)
+  const floor = strongDesktop(traits) ? lowerOf('high', deviceCeiling(traits)) : 'low'
+  rememberTier(store, {
+    key,
+    tier: higherOf(tier, floor),
+    score: memory?.score ?? 0,
+    measured: memory?.measured ?? now,
+  })
 }
 
 export function playerChoseQuality(store: Store | null) {
@@ -178,12 +197,13 @@ export function startingTier(
   store: Store | null,
   traits: DeviceTraits = readTraits(),
   measure: () => number = benchmarkCpu,
+  now = Date.now(),
 ) {
   const key = deviceKey(traits)
-  const remembered = recallTier(store, key)
+  const remembered = recallTier(store, key, now)
   if (remembered) return remembered.tier
   const score = measure()
   const tier = tierForScore(score, deviceCeiling(traits), strongDesktop(traits))
-  rememberTier(store, { key, tier, score })
+  rememberTier(store, { key, tier, score, measured: now })
   return tier
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { atmosphereProfile } from './atmosphere'
+import { DrivingCamera } from './camera'
 import { crossingMaterial } from './crossing-build'
 import {
   type Crossing,
@@ -16,10 +17,10 @@ import {
 import { surfaceGrip } from './grip'
 import { CarPhysics, type Input } from './physics'
 import { Precipitation } from './precipitation'
-import { roadCoordinates } from './road'
+import { roadCoordinates, roadPoint } from './road'
 import { levelBed, puddleDepth } from './road-condition'
 import { filmLayout } from './road-film'
-import { coveredLight, litUnder, shelterLight, tunnelLamps } from './shelter'
+import { coveredExposure, litUnder, shelterLight, tunnelLamps, uncovered } from './shelter'
 import { wetLevel } from './sound-design'
 import { wakeStrength } from './wake'
 import { Wipers } from './wipers'
@@ -166,11 +167,10 @@ describe('screen, lamps and light', () => {
   })
 
   test('no sun, sky or cloud shade deep inside, a brighter exposure for the lamps', () => {
-    expect(coveredLight(0)).toEqual({ sun: 1, sky: 1, exposure: 1 })
-    const deep = coveredLight(1)
-    expect(deep.sun).toBe(0)
-    expect(deep.sky).toBe(0)
-    expect(deep.exposure).toBeGreaterThan(1)
+    expect(uncovered(0)).toBe(1)
+    expect(coveredExposure(0)).toBe(1)
+    expect(uncovered(1)).toBe(0)
+    expect(coveredExposure(1)).toBeGreaterThan(1)
     expect(shelterLight.environment).toBeLessThan(0.5)
   })
 
@@ -191,14 +191,27 @@ describe('around the bore', () => {
   test('an orbiting camera is kept inside the walls and under the vault', () => {
     const road = world.road(middle)
     const wall = crossingWall(world, site).offset
-    const through = insideBore(world, road.x + wall + 3, road.y + 2, middle)
+    const car = { x: road.x, y: road.y, s: middle }
+    const through = insideBore(world, road.x + wall + 3, road.y + 2, middle, car)
     expect(through?.moved).toBe(true)
     const across = roadCoordinates(world, through?.x ?? 0, through?.s ?? 0).distance
     expect(Math.abs(across)).toBeLessThan(wall - 0.4)
-    const above = insideBore(world, road.x, road.y + 20, middle)
+    const above = insideBore(world, road.x, road.y + 20, middle, car)
     expect(above?.y ?? 99).toBeLessThan(road.y + crossingLayout.tunnel.crown)
-    expect(insideBore(world, road.x, road.y + 2, middle)?.moved).toBe(false)
-    expect(insideBore(world, road.x, road.y + 2, site.start - 40)).toBeNull()
+    expect(insideBore(world, road.x, road.y + 2, middle, car)?.moved).toBe(false)
+    expect(insideBore(world, road.x, road.y + 2, site.start - 40, car)).toBeNull()
+  })
+
+  test('a car that has just left the bore still has its camera kept inside', () => {
+    const s = site.end + 3
+    const road = world.road(s)
+    const behind = world.road(site.end - 4)
+    const kept = insideBore(world, behind.x, behind.y + 12, site.end - 4, {
+      x: road.x,
+      y: road.y,
+      s,
+    })
+    expect(kept?.y ?? 99).toBeLessThan(behind.y + crossingLayout.tunnel.crown)
   })
 
   test('nothing falls inside the garage', () => {
@@ -278,5 +291,60 @@ describe('a storm through a tunnel', () => {
     }
     expect(outside.every((spot) => spot.here === 1 && spot.hiss > 0)).toBe(true)
     expect(outside.some((spot) => spot.wake > 0)).toBe(true)
+  })
+})
+
+describe('on the hill above the bore', () => {
+  function crossing(target: number) {
+    const road = world.road(middle)
+    const start = roadPoint(road, middle, 24)
+    const car = new CarPhysics(world)
+    car.reset(middle)
+    car.x = start.x
+    car.s = start.s
+    car.y = world.surface(start.x, start.s, road.y + 40).height
+    car.yaw = road.yaw + Math.PI / 2
+    car.suspension.reset(car)
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 3600)
+    const view = new DrivingCamera(camera)
+    const seen = { sunk: 0, camera: 0, shelter: 0, side: 24 }
+    for (let step = 0; step < 60 * 40 && seen.side > -24; step++) {
+      const slow = car.speed < target
+      car.update(1 / 60, { ...rest, throttle: slow ? 0.6 : 0, brake: slow ? 0 : 0.2 }, rain)
+      view.update(car, world, 'chase', 1 / 60)
+      const place = roadCoordinates(world, car.x, car.s)
+      seen.side = place.distance
+      seen.sunk = Math.max(seen.sunk, world.height(car.x, car.s) - car.y)
+      seen.shelter = Math.max(seen.shelter, step > 5 ? car.shelter : 0)
+      seen.camera = Math.max(
+        seen.camera,
+        Math.hypot(
+          camera.position.x - car.x,
+          camera.position.y - car.y,
+          -camera.position.z - car.s,
+        ),
+      )
+    }
+    return seen
+  }
+
+  test.each([3, 9])(
+    'a car crossing at %i m/s stays on the ground, in the weather and in view',
+    (speed) => {
+      const seen = crossing(speed)
+      expect(seen.side).toBeLessThan(-20)
+      expect(seen.sunk).toBeLessThan(1)
+      expect(seen.shelter).toBe(0)
+      expect(seen.camera).toBeLessThan(14)
+    },
+  )
+
+  test('the road below keeps its own surface', () => {
+    const road = world.road(middle)
+    expect(world.surface(road.x, middle, road.y + 1).onRoad).toBe(true)
+    expect(world.surface(road.x, middle).onRoad).toBe(true)
+    const top = world.surface(road.x, middle, road.y + 30)
+    expect(top.onRoad).toBe(false)
+    expect(top.height).toBeGreaterThan(road.y + crossingLayout.tunnel.crown)
   })
 })

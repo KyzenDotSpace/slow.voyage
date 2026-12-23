@@ -17,8 +17,12 @@ export const landscapeIds = Object.keys(landscapeProfiles) as Landscape[]
 
 export const courseStride = 131072
 
+const courseOffsets = Object.fromEntries(
+  landscapeIds.map((id, place) => [id, place * courseStride]),
+) as Record<Landscape, number>
+
 export function courseSeed(seed: number, landscape: Landscape) {
-  return seed + landscapeIds.indexOf(landscape) * courseStride
+  return seed + courseOffsets[landscape]
 }
 
 type Chosen = Pick<Settings, 'landscape' | 'season'> &

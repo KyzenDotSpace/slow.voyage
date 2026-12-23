@@ -7,6 +7,7 @@ const virtualPad = {
   axes: [0, 0, 0, 0],
   buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false, touched: false })),
 };
+window.virtualPad = virtualPad;
 Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => {
   document.documentElement.dataset.fixturePadNeutral = virtualPad.axes.every(value => value === 0) && virtualPad.buttons.every(button => button.value === 0) ? 'yes' : 'no';
   return virtualPad.connected ? [virtualPad] : [];

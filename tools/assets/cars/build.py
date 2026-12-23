@@ -69,6 +69,18 @@ def export(objects, path):
     )
 
 
+def merged(objects):
+    named = {item.name: item for item in objects}
+    if "Coachwork" not in named or "Body" not in named:
+        return objects
+    for item in bpy.context.scene.objects:
+        item.select_set(item.name in ("Coachwork", "Body"))
+    bpy.context.view_layer.objects.active = named["Coachwork"]
+    rest = [item for item in objects if item.name != "Body"]
+    bpy.ops.object.join()
+    return rest
+
+
 def stage(scene, paint, samples, width):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -146,6 +158,7 @@ def main():
         print(f"built {name}: {triangles} triangles, bounds {tuple(round(v, 3) for v in low)} {tuple(round(v, 3) for v in high)}")
         if not options.thumbs:
             shade(scene, objects)
+            objects = merged(objects)
         export(objects, os.path.join(options.output, f"{name}.glb"))
         if options.thumbs:
             os.makedirs(options.thumbs, exist_ok=True)
@@ -164,4 +177,5 @@ def main():
             bpy.ops.render.render(write_still=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

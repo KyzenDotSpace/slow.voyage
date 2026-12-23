@@ -14,10 +14,6 @@ export class NitroTank {
   active = false
   private spent = false
 
-  get ready() {
-    return !this.spent && this.level > 0
-  }
-
   reset() {
     this.level = 1
     this.active = this.spent = false

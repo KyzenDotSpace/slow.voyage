@@ -6,19 +6,23 @@ import {
   crossingGround,
   crossingRail,
   crossingSpan,
+  overBore,
   paved,
 } from './crossings'
 import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
 import { drainage, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
-import { levelled } from './garages'
+import { levelled, searchingGarage } from './garages'
 import { groundSurface } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
 import { type BikeId, defaultBike } from './motorcycles'
 import { openSurface } from './open-grid'
+import { PlaceMemory } from './place-memory'
+import { PointMemory } from './point-memory'
 import {
   crossGradient,
+  type RoadLateral,
   type RoadSample,
   type RoadWidth,
   roadCoordinates,
@@ -277,7 +281,37 @@ export class World {
   lateral(s: number) {
     return this.road === World.prototype.road ? this.curve(s) : this.road(s)
   }
-  private curve(s: number) {
+  private curves = new PointMemory(2)
+  private roads = new PointMemory(6)
+  private curve(s: number): RoadLateral {
+    const known = this.curves.find(s, this.course)
+    if (known >= 0) {
+      const { numbers } = this.curves
+      return { x: numbers[known] as number, dx: numbers[known + 1] as number }
+    }
+    const curve = this.bendAt(s)
+    this.curves.numbers.set([curve.x, curve.dx], this.curves.claim(s))
+    return curve
+  }
+  road(s: number): RoadSample {
+    const known = this.roads.find(s, this.course)
+    if (known >= 0) {
+      const { numbers } = this.roads
+      return {
+        x: numbers[known] as number,
+        y: numbers[known + 1] as number,
+        dx: numbers[known + 2] as number,
+        dy: numbers[known + 3] as number,
+        yaw: numbers[known + 4] as number,
+        bank: numbers[known + 5] as number,
+      }
+    }
+    const road = this.roadAt(s)
+    const { x, y, dx, dy, yaw, bank } = road
+    this.roads.numbers.set([x, y, dx, dy, yaw, bank], this.roads.claim(s))
+    return road
+  }
+  private bendAt(s: number) {
     const seed = this.shapeSeed
     const broad = roadCurve(s, 1200, seed),
       middle = roadCurve(s + 77, 450, seed + 97),
@@ -291,7 +325,7 @@ export class World {
         bend.derivative * shape.bend,
     }
   }
-  road(s: number) {
+  private roadAt(s: number) {
     const seed = this.shapeSeed
     const { x, dx } = this.curve(s)
     const swell = roadCurve(s, swellLayout.span, seed + 499),
@@ -304,8 +338,13 @@ export class World {
     const bank = superelevation(turn / (2 * run * Math.sqrt(1 + dx * dx)))
     return { x, y, dx, dy, yaw: Math.atan2(-dx, 1), bank }
   }
+  private heights = new PlaceMemory()
   height(position: number, s: number) {
-    return this.ground(position, s, true)
+    const known = this.heights.find(position, s, this.course)
+    if (!Number.isNaN(known)) return known
+    const height = this.ground(position, s, true)
+    if (!searchingGarage()) this.heights.keep(position, s, height)
+    return height
   }
   restingHeight(position: number, s: number) {
     const paved = Math.abs(roadCoordinates(this, position, s).distance) <= this.roadway.halfWidth
@@ -326,7 +365,24 @@ export class World {
       coast: roadCurve(s, 2600, seed + 1029).value,
       easing: passEasing(s, profile.passSpacing, seed, smoothStep),
     }
-    return (x: number) => this.ground(x, s, true, row)
+    const road = this.road(s)
+    const same =
+      center === road ||
+      (center.x === road.x &&
+        center.y === road.y &&
+        center.dx === road.dx &&
+        center.dy === road.dy &&
+        center.yaw === road.yaw &&
+        center.bank === road.bank)
+    if (!same) return (x: number) => this.ground(x, s, true, row)
+    const course = this.course
+    return (x: number) => {
+      const known = this.heights.find(x, s, course)
+      if (!Number.isNaN(known)) return known
+      const height = this.ground(x, s, true, row)
+      if (!searchingGarage()) this.heights.keep(x, s, height)
+      return height
+    }
   }
   private ground(
     position: number,
@@ -419,7 +475,23 @@ export class World {
     return padded ? levelled(this, x, s, distance, natural) : natural
   }
 
+  private railMemory = new PointMemory(2)
   guardrail(s: number, side: number) {
+    if (side !== 1 && side !== -1) return this.railAt(s, side)
+    const lane = side > 0 ? 1 : 0
+    let slot = this.railMemory.find(s, this.course)
+    if (slot < 0) {
+      slot = this.railMemory.claim(s)
+      this.railMemory.numbers.fill(Number.NaN, slot, slot + 2)
+    }
+    const { numbers } = this.railMemory
+    const known = numbers[slot + lane] as number
+    if (!Number.isNaN(known)) return known === 1
+    const railed = this.railAt(s, side)
+    numbers[slot + lane] = railed ? 1 : 0
+    return railed
+  }
+  private railAt(s: number, side: number) {
     if (crossingRail(this, s)) return false
     const road = this.road(s)
     const drop = road.y - this.height(road.x + side * (12 + this.roadway.widening), s)
@@ -434,9 +506,11 @@ export class World {
     )
   }
 
-  surface(x: number, s: number) {
+  surface(x: number, s: number, y = Number.NEGATIVE_INFINITY) {
     const { road, distance, s: along } = roadCoordinates(this, x, s)
-    const onRoad = Math.abs(distance) <= this.roadway.halfWidth || paved(this, along, distance)
+    const onRoad =
+      (Math.abs(distance) <= this.roadway.halfWidth || paved(this, along, distance)) &&
+      !overBore(this, along, y - road.y)
     const grade = road.dy / (1 + road.dx * road.dx)
     if (!onRoad) {
       const ground = groundSurface(this, x, s) ?? openSurface(this, x, s)

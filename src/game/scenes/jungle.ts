@@ -11,7 +11,15 @@ import {
   wideShrub,
 } from './stock'
 
-const pachira: RoadsideKind = { url: pachiraUrl, size: [1.2, 2.2], solid: 0, glow: 1.4 }
+const pachira: RoadsideKind = {
+  url: pachiraUrl,
+  size: [1.2, 2.2],
+  solid: 0.08,
+  rise: 1.49,
+  glow: 1.4,
+  footing: [{ x: 0, z: -0.045, radius: 0.08 }],
+  stemmed: true,
+}
 const calathea: RoadsideKind = { url: calatheaUrl, size: [0.7, 1.2], solid: 0, glow: 1.8 }
 
 export const jungle: Scene = {

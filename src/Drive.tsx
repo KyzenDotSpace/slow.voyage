@@ -1,44 +1,90 @@
-import { type CSSProperties, useEffect, useRef } from 'react'
-import { DrivingDisplay } from './components/DrivingDisplay'
-import { Fork } from './components/Fork'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bus,
+  Camera,
+  Car,
+  CarFront,
+  CarTaxiFront,
+  CircleHelp,
+  Clapperboard,
+  Expand,
+  Motorbike,
+  Mountain,
+  Pause,
+  Play,
+  RotateCcw,
+  Route,
+  Settings2,
+  Truck,
+  Volume2,
+  VolumeX,
+  Warehouse,
+  Zap,
+} from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { BoostButton, Gauge, MouseBar, PlaceCard, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
-import { HudCards } from './components/HudCards'
+import { CalloutBanner, HudCards } from './components/HudCards'
+import { IconButton } from './components/IconButton'
 import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
-import { MouseBar } from './components/MouseBar'
-import { lights, Places, placeTitle } from './components/Places'
-import { SettingsScreen } from './components/SettingsScreen'
-import { VehiclePanel } from './components/VehiclePanel'
+import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
-import { calmDrive, IdlePointer, interactiveControls } from './game/idle-pointer'
+import { assistanceLabels } from './game/controls'
+import { fitCar } from './game/engines'
+import { calmDrive, IdlePointer, restsOver } from './game/idle-pointer'
+import { freshSeed } from './game/settings'
 import { vehicleNames } from './game/vehicles'
-import { useTelemetry } from './telemetry'
+import type { Vehicle } from './game/world'
 import { useDrive } from './useDrive'
+
+const vehicleIcons: Record<Vehicle, typeof Car> = {
+  touring: Car,
+  roadster: CarFront,
+  motorcycle: Motorbike,
+  bus: Bus,
+  pickup: Truck,
+  hatchback: CarTaxiFront,
+  supercar: Zap,
+}
 
 export function Drive() {
   const {
     canvas,
+    minimap,
     engine,
     settings,
     state,
     telemetry,
     callouts,
+    lifetime,
     started,
     ready,
     loading,
-    screen,
-    setScreen,
+    panel,
+    setPanel,
     help,
     setHelp,
+    tab,
+    setTab,
     error,
     setError,
     update,
     apply,
     start,
     pause,
+    toggleAuto,
+    cycleCamera,
+    toggleDirector,
+    cycleVehicle,
     togglePhoto,
+    savePhoto,
+    toggleMute,
+    copyLink,
+    fullscreen,
     touch,
     enterGarage,
     leaveGarage,
@@ -46,22 +92,16 @@ export function Drive() {
     garageJob,
   } = useDrive()
   const garaged = state.garage.phase !== 'idle'
-  const driving = started && !garaged && !screen && !help && !state.paused && !state.photo
-  const strayed = useTelemetry(
-    telemetry,
-    (live) => live.roadDistance > 9 && Math.abs(live.speed) < 2 && live.assistance === 'off',
-  )
-  const nextLight = () => {
-    const at = lights.findIndex((light) => light.id === settings.daylight)
-    const next = lights[(at + 1) % lights.length]
-    if (next) update('daylight', next.id)
-  }
+  const named = (mode: typeof state.assistance) =>
+    mode === 'full' && settings.laneCruise ? 'Lane cruise' : assistanceLabels[mode]
+  const autoLabel = named(state.assistance === 'off' ? settings.autodriveMode : state.assistance)
+  const VehicleIcon = vehicleIcons[settings.vehicle]
   const root = useRef<HTMLElement>(null)
   useEffect(() => {
     const release = (event: MouseEvent) => {
       if (event.detail === 0 || !(event.target instanceof Element)) return
       const control = event.target.closest('button, a')
-      if (control instanceof HTMLElement && !control.closest('.settings-panel, .screen, dialog'))
+      if (control instanceof HTMLElement && !control.closest('.settings-panel, dialog'))
         control.blur()
     }
     document.addEventListener('click', release)
@@ -79,7 +119,7 @@ export function Drive() {
   }, [telemetry])
   const calm = calmDrive({
     started,
-    panel: screen !== null,
+    panel,
     help,
     paused: state.paused,
     photo: state.photo,
@@ -101,7 +141,7 @@ export function Drive() {
     const move = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null
       if (event.pointerType !== 'mouse' && target?.closest('.touch-controls, .hud-cards')) return
-      watcher.move(Boolean(target?.closest(interactiveControls)))
+      watcher.move(restsOver(event.pointerType, target))
     }
     const key = (event: KeyboardEvent) => watcher.key(event.code)
     const leave = () => watcher.leave()
@@ -138,8 +178,7 @@ export function Drive() {
   return (
     <main
       ref={root}
-      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${screen ? 'panel-open' : ''} ${started && state.paused ? 'is-paused' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''}`}
-      style={{ '--paint': settings.color } as CSSProperties}
+      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${panel ? 'panel-open' : ''} ${state.paused ? 'is-paused' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''}`}
       data-controller={state.controller}
       data-landscape={settings.landscape}
       data-season={settings.season}
@@ -158,30 +197,91 @@ export function Drive() {
         aria-label="Interactive 3D scenic driving game. Use W A S D or arrow keys to drive."
       />
       <div className="scene-shade" />
-      {started && settings.mouseEnabled && !screen && !help && !state.paused && (
+      {started && settings.mouseEnabled && !panel && !help && !state.paused && (
         <MouseBar store={telemetry} />
       )}
-      {started && !state.paused && !state.photo && !garaged && (
-        <button type="button" className="pause-button" aria-label="Pause" onClick={pause}>
-          <i />
-          <i />
-        </button>
-      )}
+      <header className="topbar">
+        {started ? (
+          <nav className="hud-actions" aria-label="Drive controls">
+            <div className="hud-rest">
+              <div className="hud-tools">
+                <IconButton
+                  label={`${autoLabel} ${state.assistance !== 'off' ? 'on' : 'off'} (F)`}
+                  active={state.assistance !== 'off'}
+                  onClick={toggleAuto}
+                >
+                  <Route />
+                </IconButton>
+                <IconButton label={`Change camera (${settings.camera})`} onClick={cycleCamera}>
+                  <Camera />
+                </IconButton>
+                <IconButton
+                  label={`Cinematic autodrive ${settings.cinematicAutodrive ? 'on' : 'off'} (J)`}
+                  active={settings.cinematicAutodrive}
+                  onClick={toggleDirector}
+                >
+                  <Clapperboard />
+                </IconButton>
+                <IconButton
+                  label={`Switch vehicle (${bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]})`}
+                  onClick={() => cycleVehicle(1)}
+                >
+                  <VehicleIcon />
+                </IconButton>
+                <IconButton label="Reset car to road" onClick={() => engine.current?.reset()}>
+                  <RotateCcw />
+                </IconButton>
+                <IconButton label="Fullscreen" onClick={fullscreen}>
+                  <Expand />
+                </IconButton>
+                <IconButton label="Open settings" onClick={() => setPanel(true)}>
+                  <Settings2 />
+                </IconButton>
+              </div>
+              <IconButton
+                label={settings.volume ? 'Mute sound' : 'Unmute sound'}
+                onClick={toggleMute}
+              >
+                {settings.volume ? <Volume2 /> : <VolumeX />}
+              </IconButton>
+            </div>
+            <IconButton label="Pause driving" onClick={pause}>
+              <Pause />
+            </IconButton>
+          </nav>
+        ) : (
+          <div className="top-actions">
+            <IconButton label="Driving controls" onClick={() => setHelp(true)}>
+              <CircleHelp />
+            </IconButton>
+            <IconButton
+              label={settings.volume ? 'Mute sound' : 'Unmute sound'}
+              onClick={toggleMute}
+            >
+              {settings.volume ? <Volume2 /> : <VolumeX />}
+            </IconButton>
+            <IconButton label="Fullscreen" onClick={fullscreen}>
+              <Expand />
+            </IconButton>
+            <IconButton
+              label="Open settings"
+              active={panel}
+              onClick={() => setPanel((current) => !current)}
+            >
+              <Settings2 />
+            </IconButton>
+          </div>
+        )}
+      </header>
       {!started && (
         <>
           <LoadingCover fraction={loading.fraction} ready={ready} />
           <section
             className={`intro ${ready ? 'is-ready' : 'is-loading'}`}
-            aria-label="slow.voyage"
+            aria-label="Welcome to slow.voyage"
           >
             <h1 className="wordmark">slow.voyage</h1>
-            <div className="intro-line">
-              <button type="button" disabled={!ready} onClick={() => setScreen('places')}>
-                {placeTitle(settings)}
-              </button>
-              <button type="button" disabled={!ready} onClick={nextLight}>
-                {lights.find((light) => light.id === settings.daylight)?.label ?? 'Day'}
-              </button>
+            <div className="start-actions">
               <button
                 type="button"
                 className="primary-button"
@@ -189,17 +289,22 @@ export function Drive() {
                 aria-busy={!ready}
                 onClick={() => start()}
               >
-                Drive
+                {ready ? 'Start driving' : 'Preparing the road'}
               </button>
-              <button type="button" disabled={!ready} onClick={() => setScreen('garage')}>
-                {bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]}
+              <button
+                type="button"
+                className="text-button"
+                disabled={!ready}
+                onClick={() => start(true)}
+              >
+                Autodrive
               </button>
             </div>
             {!ready && (
               <div
                 className="visually-hidden"
                 role="progressbar"
-                aria-label="Loading"
+                aria-label="Preparing the world"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(loading.fraction * 100)}
@@ -209,51 +314,134 @@ export function Drive() {
         </>
       )}
       {started && (
-        <DrivingDisplay
-          store={telemetry}
-          settings={settings}
-          callouts={callouts}
-          read={() => engine.current?.line() ?? null}
-          touch={touch}
-        />
+        <>
+          <PlaceCard
+            store={telemetry}
+            units={settings.units}
+            seed={settings.seed}
+            landscape={settings.landscape}
+          />
+          <aside className="minimap" aria-label="Map of the road around you">
+            <canvas ref={minimap} />
+          </aside>
+          <section className="telemetry" aria-label="Driving dashboard">
+            <Gauge
+              store={telemetry}
+              units={settings.units}
+              manual={settings.transmission === 'manual'}
+              revs={settings.tachometer}
+              redline={fitCar(settings).profile.redline}
+              live={() => engine.current?.physics.revs() ?? null}
+              onNeutral={() => engine.current?.toggleNeutral()}
+            />
+          </section>
+          <div className="touch-controls">
+            <div>
+              {[
+                { label: 'Steer left', key: 'steer' as const, value: 1, icon: ArrowLeft },
+                { label: 'Steer right', key: 'steer' as const, value: -1, icon: ArrowRight },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  aria-label={item.label}
+                  onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId)
+                    touch(item.key, item.value)
+                  }}
+                  onPointerUp={() => touch(item.key, 0)}
+                  onPointerCancel={() => touch(item.key, 0)}
+                  onLostPointerCapture={() => touch(item.key, 0)}
+                >
+                  <item.icon />
+                </button>
+              ))}
+            </div>
+            <div>
+              {[
+                { label: 'Brake', key: 'brake' as const, text: 'BRAKE' },
+                { label: 'Accelerate', key: 'throttle' as const, text: 'GO' },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  aria-label={item.label}
+                  onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId)
+                    touch(item.key, 1)
+                  }}
+                  onPointerUp={() => touch(item.key, 0)}
+                  onPointerCancel={() => touch(item.key, 0)}
+                  onLostPointerCapture={() => touch(item.key, 0)}
+                >
+                  {item.text}
+                </button>
+              ))}
+              <BoostButton store={telemetry} touch={touch} />
+            </div>
+          </div>
+        </>
       )}
-      {screen === 'garage' && (
-        <VehiclePanel settings={settings} apply={apply} onClose={() => setScreen(null)} />
-      )}
-      {screen === 'places' && (
-        <Places
+      {panel && (
+        <SettingsPanel
           settings={settings}
+          update={update}
           apply={apply}
-          onGo={() => {
-            setScreen(null)
-            if (state.paused) pause()
-          }}
-          onClose={() => setScreen(null)}
-        />
-      )}
-      {screen === 'settings' && (
-        <SettingsScreen
-          settings={settings}
-          apply={apply}
-          onQuality={(quality) => update('quality', quality)}
-          assistance={state.assistance}
-          onAssist={(mode) => {
-            if (mode !== 'off') update('autodriveMode', mode)
-            engine.current?.setAssistance(mode)
-          }}
+          tab={tab}
+          setTab={setTab}
           controller={state.controller}
-          mouse={typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches}
-          onClose={() => setScreen(null)}
+          onClose={() => setPanel(false)}
+          onNewJourney={() => {
+            update('seed', freshSeed())
+            engine.current?.reset()
+          }}
+          onShare={copyLink}
+          onCapture={savePhoto}
         />
       )}
-      {started && state.paused && !screen && (
-        <Fork
-          onClose={pause}
-          onPick={(way) => {
-            if (way === 'Drive') return pause()
-            setScreen(way === 'Garage' ? 'garage' : way === 'Places' ? 'places' : 'settings')
-          }}
-        />
+      {started && state.paused && (
+        <Modal titleId="pause-title" onClose={pause} closeKey="KeyP" variant="is-menu">
+          <section className="pause-dialog" aria-labelledby="pause-title">
+            <h2 id="pause-title">Paused</h2>
+            <nav className="pause-menu" aria-label="Paused">
+              <button type="button" onClick={pause}>
+                <Play size={18} /> Resume
+              </button>
+              {!garaged && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pause()
+                    setPanel(true)
+                  }}
+                >
+                  <Settings2 size={18} /> Settings
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  pause()
+                  setHelp(true)
+                }}
+              >
+                <CircleHelp size={18} /> Driving controls
+              </button>
+              {!garaged && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pause()
+                    togglePhoto()
+                  }}
+                >
+                  <Camera size={18} /> Photo mode
+                </button>
+              )}
+            </nav>
+            <Trip store={lifetime} units={settings.units} />
+          </section>
+        </Modal>
       )}
       {state.photo && (
         <>
@@ -264,27 +452,20 @@ export function Drive() {
             <i />
           </div>
           <div className="photo-hint" role="status">
-            <button
-              type="button"
-              className="photo-shutter"
-              onClick={() => engine.current?.screenshot()}
-            >
-              Save photo <kbd>Enter</kbd>
+            <button type="button" className="photo-shutter" onClick={savePhoto}>
+              Save photo
             </button>
             <button type="button" className="photo-back" onClick={togglePhoto}>
-              Back to the road <kbd>Esc</kbd>
+              Back to the road
             </button>
           </div>
         </>
       )}
-      {driving && state.garageNear && (
-        <button type="button" className="road-prompt" onClick={enterGarage}>
-          Pull in to the garage <kbd>O</kbd>
-        </button>
-      )}
-      {driving && !state.garageNear && strayed && (
-        <button type="button" className="road-prompt" onClick={() => engine.current?.reset()}>
-          Back to the road <kbd>R</kbd>
+      {started && state.garageNear && !garaged && !panel && !state.paused && !state.photo && (
+        <button type="button" className="garage-prompt" onClick={enterGarage}>
+          <Warehouse size={16} />
+          Roadside garage
+          <kbd>O</kbd>
         </button>
       )}
       {started && garaged && (
@@ -297,10 +478,12 @@ export function Drive() {
           onSkip={skipGarage}
         />
       )}
-      {help && <Help onClose={() => setHelp(false)} />}
+      {help && !state.paused && <Help onClose={() => setHelp(false)} />}
       {error && (
         <Modal onClose={() => setError('')}>
           <section className="dialog" role="alert">
+            <Mountain size={30} />
+            <h2>A small detour.</h2>
             <p>{error}</p>
             <button type="button" className="primary-button" onClick={() => location.reload()}>
               Try again
@@ -308,6 +491,7 @@ export function Drive() {
           </section>
         </Modal>
       )}
+      {started && settings.callouts && <CalloutBanner callouts={callouts} />}
       <HudCards />
     </main>
   )

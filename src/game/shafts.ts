@@ -164,7 +164,8 @@ export class LightShafts {
     sunDirection: THREE.Vector3,
     shadow: THREE.LightShadow | null,
   ) {
-    const [first, second] = this.layers
+    const first = this.layers[0]
+    const second = this.layers[1]
     if (!first || !second || !depth) return null
     const march = this.march.uniforms
     const map = shadow?.map?.depthTexture ?? null

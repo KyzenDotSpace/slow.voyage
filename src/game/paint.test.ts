@@ -1,7 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { finishPaint, paintFinish, paintKind, paintLooks, paintTone, tintPaint } from './paint'
-import { probeFace } from './reflection-probe'
+import {
+  createPaint,
+  finishPaint,
+  layerPaint,
+  paintFinish,
+  paintKind,
+  paintLayers,
+  paintLooks,
+  paintTone,
+  tintPaint,
+} from './paint'
+import { probeBand, probeDetail, probeDue, probeFace } from './reflection-probe'
 
 describe('paint', () => {
   test('paint is toned below full saturation and never to a dead channel', () => {
@@ -34,6 +44,32 @@ describe('paint', () => {
     expect(paintFinish.live).toBeGreaterThan(paintFinish.chase)
   })
 
+  test('the deep finish sharpens one paint and leaves every other paint alone', () => {
+    const chosen = createPaint('#a3211b')
+    const other = createPaint('#a3211b')
+    const uniforms = (paint: THREE.MeshPhysicalMaterial) => {
+      const shader = {
+        uniforms: {} as Record<string, THREE.IUniform>,
+        vertexShader: THREE.ShaderLib.physical.vertexShader,
+        fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+      }
+      paint.onBeforeCompile(shader as never, {} as never)
+      return shader.uniforms
+    }
+    const deep = uniforms(chosen)
+    const plain = uniforms(other)
+    expect(layerPaint(chosen, true)).toBe(paintLayers.deep.strength)
+    expect(deep.paintBase?.value).toBe(paintLayers.deep.base)
+    expect(deep.paintCoat?.value).toBe(paintLayers.deep.coat)
+    expect(deep.paintRipple?.value.toArray()).toEqual([0.2, 0.5])
+    expect(plain.paintRipple?.value.toArray()).toEqual([0.25, 0.9])
+    expect(plain.paintBase?.value).toBe(1)
+    expect(plain.paintCoat?.value).toBe(0.04)
+    expect(layerPaint(chosen, false)).toBe(paintFinish.live)
+    expect(deep.paintBase?.value).toBe(1)
+    expect(deep.paintRipple?.value.toArray()).toEqual([0.25, 0.9])
+  })
+
   test('only metallic and pearl paint carries flakes, and only pearl shifts colour', () => {
     expect(paintLooks.solid.flakes).toBe(0)
     expect(paintLooks.metallic.flakes).toBe(1)
@@ -59,17 +95,25 @@ describe('paint', () => {
 })
 
 describe('reflection probe', () => {
-  test('one cube face is drawn per frame in turn', () => {
-    expect(Array.from({ length: 8 }, (_, frame) => probeFace(frame, 1))).toEqual([
-      0, 1, 2, 3, 4, 5, 0, 1,
-    ])
+  test('each cube face is drawn in bands, one band per draw, in turn', () => {
+    const turn = Array.from({ length: 6 * probeDetail.bands }, (_, slot) => ({
+      face: probeFace(slot),
+      band: probeBand(slot),
+    }))
+    expect(turn.map(({ face }) => face)).toEqual(
+      [0, 1, 2, 3, 4, 5].flatMap((face) => Array(probeDetail.bands).fill(face)),
+    )
+    expect(new Set(turn.map(({ face, band }) => `${face} ${band}`)).size).toBe(turn.length)
+    expect(probeFace(6 * probeDetail.bands)).toBe(probeFace(0))
+    expect(probeBand(6 * probeDetail.bands)).toBe(probeBand(0))
   })
 
-  test('a slower cadence skips frames between faces', () => {
-    expect(Array.from({ length: 6 }, (_, frame) => probeFace(frame, 2))).toEqual([
-      0, -1, 1, -1, 2, -1,
-    ])
-    expect(probeFace(22, 2)).toBe(5)
-    expect(probeFace(24, 2)).toBe(0)
+  test('the bands spread a face over its frames instead of drawing it at once', () => {
+    const due = (cadence: number) =>
+      Array.from({ length: 12 }, (_, frame) => probeDue(frame, cadence)).filter(Boolean).length
+    expect(probeDetail.bands).toBe(2)
+    expect(due(2)).toBe(12)
+    expect(due(4)).toBe(6)
+    expect(due(6)).toBe(4)
   })
 })

@@ -53,7 +53,6 @@ export function LoadingCover({ fraction, ready }: { fraction: number; ready: boo
         <path className="loading-trace" d={road} pathLength={1} />
       </svg>
       <div className="loading-meter">
-        <b />
         <i>
           <span />
         </i>

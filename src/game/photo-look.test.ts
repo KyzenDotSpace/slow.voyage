@@ -1,7 +1,16 @@
 import { expect, test } from 'bun:test'
-import { airAloft, airChunk, airLook, depthSpot, mistFor, mistLook } from './cinema'
+import {
+  airAloft,
+  airChunk,
+  airLook,
+  dayToe,
+  depthSpot,
+  mistFor,
+  mistLook,
+  noonGrade,
+} from './cinema'
 import { adaptExposure, exposureMeter, exposureTarget } from './exposure'
-import { gradeColor, gradeLutPixels } from './grade'
+import { dayChunk, gradeColor, gradeLutPixels } from './grade'
 import {
   beamGloom,
   beamHaze,
@@ -256,4 +265,67 @@ test('contact shading places each point at the depth pixel it read, so a flat ro
     expect(Math.abs(above(corner, row))).toBeGreaterThan(1e-4)
     expect(above(centre(row), row)).toBeCloseTo(0, 9)
   }
+})
+
+const punch = (() => {
+  const body = dayChunk
+    .slice(dayChunk.indexOf('{') + 1, dayChunk.lastIndexOf('}'))
+    .replaceAll('float ', 'let ')
+  const run = new Function(
+    'shown',
+    'day',
+    'toe',
+    `const { max, min } = Math
+    const vec3 = (...parts) => parts
+    const smoothstep = (from, to, value) => {
+      const amount = min(1, max(0, (value - from) / (to - from)))
+      return amount * amount * (3 - 2 * amount)
+    }
+    ${body}`,
+  ) as (shown: { r: number; g: number; b: number }, day: number, toe: number) => number[]
+  return ([r = 0, g = 0, b = 0]: number[], day: number, toe = 0) => run({ r, g, b }, day, toe)
+})()
+
+test('the daytime punch leaves night alone', () => {
+  for (const color of [
+    [0.1, 0.12, 0.11],
+    [0.5, 0.3, 0.2],
+  ])
+    for (const [index, value] of punch(color, 0).entries())
+      expect(value).toBeCloseTo(color[index] ?? 0, 9)
+})
+
+test('by day greens gain colour and greys stay grey', () => {
+  const grass = [0.4, 0.48, 0.32]
+  expect(saturation(punch(grass, 1))).toBeGreaterThan(saturation(grass) * 1.1)
+  const road = [0.4, 0.4, 0.39]
+  expect(saturation(punch(road, 1))).toBeLessThan(saturation(road) * 1.15)
+})
+
+test('day deepens shade most at noon, less at golden hour and never at night, without reaching black', () => {
+  const noon = dayToe({ day: 1, veil: 0, noon: 1 })
+  const golden = dayToe({ day: 1, veil: 0, noon: 0 })
+  expect(noon).toBeGreaterThan(golden)
+  expect(golden).toBeGreaterThan(0)
+  expect(dayToe({ day: 0, veil: 0, noon: 1 })).toBe(0)
+  const level = (color: number[]) => (color[0] ?? 0) + (color[1] ?? 0) + (color[2] ?? 0)
+  const shade = [0.15, 0.15, 0.14]
+  const sunlit = [0.4, 0.37, 0.28]
+  expect(level(punch(shade, 1, noon))).toBeLessThan(level(punch(shade, 1)) * 0.85)
+  expect(level(punch(sunlit, 1, noon))).toBeCloseTo(level(punch(sunlit, 1)), 9)
+  expect(Math.min(...punch(gradeColor([0, 0, 0]), 1, noon))).toBeGreaterThan(6 / 255)
+  const steps = Array.from({ length: 40 }, (_, step) =>
+    level(punch(Array(3).fill(step / 100), 1, noon)),
+  )
+  for (const [step, value] of steps.entries())
+    if (step) expect(value).toBeGreaterThan(steps[step - 1] ?? 0)
+})
+
+test('the midday leaf grade leaves warm white lines and pale asphalt alone', () => {
+  const [from, to] = noonGrade.leafLead
+  const share = (r: number, g: number) => Math.min(1, Math.max(0, (g / r - from) / (to - from)))
+  expect(share(214 / 255, 202 / 255)).toBe(0)
+  expect(share(175 / 255, 154 / 255)).toBe(0)
+  expect(share(0.38, 0.5)).toBe(1)
+  expect(share(0.29, 0.36)).toBe(1)
 })

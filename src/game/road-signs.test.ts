@@ -1,9 +1,22 @@
 import { expect, test } from 'bun:test'
+import * as THREE from 'three'
 import { roadsideClutter } from './fences'
 import { landscapeIds } from './landscapes'
 import { roadCoordinates } from './road'
-import { fieldDiscs, openLimit, roadSigns, signFaces, signLayout, signPlates } from './road-signs'
-import { roadCurvature } from './roadside'
+import {
+  fieldDiscs,
+  fieldPost,
+  openLimit,
+  type RoadSign,
+  roadSigns,
+  type SignShape,
+  signBack,
+  signBoards,
+  signFaces,
+  signLayout,
+  signPlates,
+} from './road-signs'
+import { delineatorLook, roadCurvature } from './roadside'
 import { defaults, type Settings, World } from './world'
 
 function along(settings: Partial<Settings>, to = 12000) {
@@ -106,4 +119,84 @@ test('signs are the same however the road is cut into tiles', () => {
   const key = (sign: { s: number; yaw: number }) => `${sign.s.toFixed(3)}:${sign.yaw.toFixed(3)}`
   expect(new Set(fine.map(key))).toEqual(new Set(coarse.map(key)))
   expect(fine.length).toBe(coarse.length)
+})
+
+function local(geometry: THREE.BufferGeometry, sign: RoadSign, start: number) {
+  const position = geometry.getAttribute('position')
+  const box = new THREE.Box3()
+  const point = new THREE.Vector3()
+  const up = new THREE.Vector3(0, 1, 0)
+  for (let index = 0; index < position.count; index++)
+    box.expandByPoint(
+      point
+        .fromBufferAttribute(position, index)
+        .sub(new THREE.Vector3(sign.x, sign.ground, start - sign.s))
+        .applyAxisAngle(up, -sign.yaw),
+    )
+  return box
+}
+
+const allowed: Record<SignShape, (down: number) => number> = {
+  triangle: (down) => ((down - 0.07) / 0.81) * 0.9,
+  disc: (down) => 2 * Math.sqrt(0.47 ** 2 - (down - 0.5) ** 2),
+  plate: () => 0.96,
+}
+
+test('from behind, a sign shows its post with a clamp on every rail', () => {
+  const world = new World({ ...defaults, landscape: 'fjord' })
+  const half = signLayout.post / 2
+  let seen = 0
+  for (let start = 0; start < 6000; start += 120) {
+    const [sign, ...others] = roadSigns(world, start, 120)
+    if (!sign || others.length) continue
+    seen++
+    const { faces, backs, braces } = signBoards(world, start, 120)
+    expect(backs.length).toBe(faces.length)
+    const rails = sign.faces.length * 2 + (sign.plate === null ? 0 : 1)
+    expect(braces.length).toBe(rails * 2)
+    const behind = backs.map((back) => local(back, sign, start).max.z)
+    for (const [index, face] of faces.entries()) {
+      const back = behind[index] ?? Number.NaN
+      expect(back).toBeLessThan(local(face, sign, start).min.z)
+      expect(back).toBeGreaterThan(half)
+    }
+    for (let index = 0; index < braces.length; index += 2) {
+      const [rail, clamp] = braces.slice(index, index + 2).map((part) => local(part, sign, start))
+      if (!rail || !clamp) throw new Error('a rail has no clamp')
+      expect(rail.max.x - rail.min.x).toBeGreaterThan(signLayout.post * 2)
+      expect(rail.min.z).toBeLessThan(half)
+      expect(clamp.min.z).toBeLessThan(-half)
+      expect(clamp.max.x).toBeGreaterThan(half)
+    }
+  }
+  expect(seen).toBeGreaterThan(0)
+})
+
+test('rails stay inside the shape of the sign and the bare metal is brighter than its fittings', () => {
+  for (const [shape, braces] of Object.entries(signBack.braces) as [
+    SignShape,
+    (typeof signBack.braces)[SignShape],
+  ][])
+    for (const { down, share } of braces)
+      for (const edge of [down - 0.04, down + 0.04])
+        expect(share).toBeLessThan(allowed[shape](edge))
+  const bare = new THREE.Color(signBack.color)
+  for (const channel of [bare.r, bare.g, bare.b]) {
+    expect(channel).toBeGreaterThan(Math.max(...delineatorLook.steel))
+    expect(channel).toBeGreaterThan(Math.max(...signBack.tone) * 1.5)
+  }
+})
+
+test('a field sign carries its rails and clamps on its own post', () => {
+  const spot = { x: 3, s: 40, y: 2, yaw: 0, lean: 0, old: false }
+  const { backs, braces } = fieldDiscs([spot], 0, 'km')
+  expect(backs.length).toBe(1)
+  expect(braces.length).toBe(signBack.braces.disc.length * 2)
+  const box = new THREE.Box3()
+  for (const part of braces) {
+    part.computeBoundingBox()
+    if (part.boundingBox) box.union(part.boundingBox)
+  }
+  expect(box.max.z + spot.s).toBeCloseTo(0, 5)
+  expect(box.min.z + spot.s).toBeLessThan(fieldPost.middle - fieldPost.size / 2)
 })
