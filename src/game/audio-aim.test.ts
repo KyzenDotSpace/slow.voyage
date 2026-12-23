@@ -59,6 +59,7 @@ class FakeNode {
   connect(target: unknown) {
     return target
   }
+  disconnect() {}
   start() {}
   stop() {}
 }
@@ -199,4 +200,12 @@ test('a car whose numbers have gone bad sends nothing to the sound', async () =>
     audio.update(car, input, settings, false, 1 / 60)
   }
   expect(counts.strays).toBe(0)
+})
+
+test('a reverb whose space is silent is unplugged, and the open-air one keeps playing', async () => {
+  const { audio, run } = await drive(0.6)
+  run(3)
+  const linked = Reflect.get(Reflect.get(audio, 'rig'), 'linked') as Record<string, boolean>
+  expect(linked.bore).toBe(false)
+  expect(linked.open).toBe(true)
 })
