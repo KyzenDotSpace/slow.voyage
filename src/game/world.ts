@@ -18,8 +18,10 @@ import { groundSurface } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
 import { type BikeId, defaultBike } from './motorcycles'
 import { openSurface } from './open-grid'
+import { PointMemory } from './point-memory'
 import {
   crossGradient,
+  type RoadLateral,
   type RoadSample,
   type RoadWidth,
   roadCoordinates,
@@ -278,7 +280,37 @@ export class World {
   lateral(s: number) {
     return this.road === World.prototype.road ? this.curve(s) : this.road(s)
   }
-  private curve(s: number) {
+  private curves = new PointMemory(2)
+  private roads = new PointMemory(6)
+  private curve(s: number): RoadLateral {
+    const known = this.curves.find(s, this.course)
+    if (known >= 0) {
+      const { numbers } = this.curves
+      return { x: numbers[known] as number, dx: numbers[known + 1] as number }
+    }
+    const curve = this.bendAt(s)
+    this.curves.numbers.set([curve.x, curve.dx], this.curves.claim(s))
+    return curve
+  }
+  road(s: number): RoadSample {
+    const known = this.roads.find(s, this.course)
+    if (known >= 0) {
+      const { numbers } = this.roads
+      return {
+        x: numbers[known] as number,
+        y: numbers[known + 1] as number,
+        dx: numbers[known + 2] as number,
+        dy: numbers[known + 3] as number,
+        yaw: numbers[known + 4] as number,
+        bank: numbers[known + 5] as number,
+      }
+    }
+    const road = this.roadAt(s)
+    const { x, y, dx, dy, yaw, bank } = road
+    this.roads.numbers.set([x, y, dx, dy, yaw, bank], this.roads.claim(s))
+    return road
+  }
+  private bendAt(s: number) {
     const seed = this.shapeSeed
     const broad = roadCurve(s, 1200, seed),
       middle = roadCurve(s + 77, 450, seed + 97),
@@ -292,7 +324,7 @@ export class World {
         bend.derivative * shape.bend,
     }
   }
-  road(s: number) {
+  private roadAt(s: number) {
     const seed = this.shapeSeed
     const { x, dx } = this.curve(s)
     const swell = roadCurve(s, swellLayout.span, seed + 499),
