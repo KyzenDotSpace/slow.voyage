@@ -2997,7 +2997,7 @@ export class RoadEngine {
     )
     if (plants) plants.mirrored.visible = false
     if (mirror.ready) {
-      this.water.reflect(mirror.texture)
+      this.water.reflect(mirror.texture, mirror.target.width)
       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre)
     }
     if (mirror.ready && !this.mirrored) {
