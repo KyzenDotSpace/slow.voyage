@@ -759,6 +759,7 @@ export class RoadEngine {
     if (!budget.software)
       this.gpuClock = new GpuClock(this.renderer.getContext() as WebGL2RenderingContext)
     withholdBodies(budget.software)
+    this.renderer.debug.checkShaderErrors = !import.meta.env.PROD
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.CustomToneMapping
