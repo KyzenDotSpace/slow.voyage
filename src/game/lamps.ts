@@ -4,7 +4,7 @@ import type { LampGlow } from './lamp-glows'
 import type { EffectsLevel } from './particles'
 import type { CameraMode, Weather } from './world'
 
-export const beamLayout = { reach: 24, spread: 3, drop: 0.045, segments: 28 } as const
+export const beamLayout = { reach: 24, spread: 5.4, drop: 0.045, segments: 28 } as const
 
 export const headBeam = {
   intensity: 4500,
@@ -234,98 +234,129 @@ export function beamHaze(fog: number, wet: boolean, night: boolean, shroud = 0) 
   return Math.min(beamAir.most, plain + shroud * beamAir.bank)
 }
 
+export const hazeLook = {
+  samples: 6,
+  mouth: 0.16,
+  rise: 0.2,
+  floor: 0.55,
+  thin: 0.5,
+  fullest: 1.6,
+  strength: 0.17,
+  margin: 0.4,
+} as const
+
+const hazeSlope = (beamLayout.spread - hazeLook.mouth) / beamLayout.reach
+const hazeApex = hazeLook.mouth / hazeSlope
+
 function coneGeometry(spots: Spot[]) {
   const { reach, spread, drop, segments } = beamLayout
   const parts = spots.map(([x, y, z]) => {
-    const cone = new THREE.CylinderGeometry(0.07, spread, reach, segments, 4, true)
+    const cone = new THREE.CylinderGeometry(hazeLook.mouth, spread, reach, segments, 1, false)
     cone.rotateX(Math.PI / 2)
     cone.translate(0, 0, -reach / 2)
     cone.rotateX(-drop)
     cone.translate(x, y, z)
-    const position = cone.getAttribute('position')
-    const along = new Float32Array(position.count)
-    for (let index = 0; index < position.count; index++)
-      along[index] = Math.min(1, Math.max(0, (z - position.getZ(index)) / reach))
-    cone.setAttribute('along', new THREE.BufferAttribute(along, 1))
-    cone.setAttribute('side', new THREE.BufferAttribute(new Float32Array(position.count), 1))
+    const lamp = new Float32Array(cone.getAttribute('position').count * 3)
+    for (let index = 0; index < lamp.length; index += 3) lamp.set([x, y, z], index)
+    cone.setAttribute('lamp', new THREE.BufferAttribute(lamp, 3))
     return cone
   })
   return mergeGeometries(parts) ?? new THREE.BufferGeometry()
 }
 
-function spriteGeometry(spots: Spot[]) {
-  const position: number[] = []
-  const along: number[] = []
-  const side: number[] = []
-  const index: number[] = []
-  for (const [x, y, z] of spots) {
-    const base = position.length / 3
-    for (const [reach, across] of [
-      [0, -1],
-      [0, 1],
-      [1, -1],
-      [1, 1],
-    ] as const) {
-      position.push(x, y, z)
-      along.push(reach)
-      side.push(across)
-    }
-    index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2)
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
-  geometry.setAttribute('along', new THREE.Float32BufferAttribute(along, 1))
-  geometry.setAttribute('side', new THREE.Float32BufferAttribute(side, 1))
-  geometry.setIndex(index)
-  return geometry
+export function insideHaze(eye: THREE.Vector3, spot: Spot) {
+  const { reach, drop } = beamLayout
+  const up = eye.y - spot[1]
+  const ahead = spot[2] - eye.z
+  const along = ahead * Math.cos(drop) - up * Math.sin(drop)
+  const lift = up * Math.cos(drop) + ahead * Math.sin(drop)
+  const { margin } = hazeLook
+  return (
+    along > -margin &&
+    along < reach + margin &&
+    Math.hypot(eye.x - spot[0], lift) < (along + hazeApex) * hazeSlope + margin
+  )
 }
 
+export const beamGlow = `
+float beamGlow(float eyeX, float eyeY, float eyeZ, float eyeAbove, float rayX, float rayY, float rayZ, float rayUp) {
+  float reach = ${beamLayout.reach.toFixed(1)};
+  float slope = ${hazeSlope.toFixed(6)};
+  float apex = ${hazeApex.toFixed(6)};
+  float from = 0.0;
+  float to = 200.0;
+  if (abs(rayZ) > 0.00001) {
+    float near = -eyeZ / rayZ;
+    float far = (reach - eyeZ) / rayZ;
+    from = max(from, min(near, far));
+    to = min(to, max(near, far));
+  }
+  if (rayUp < -0.00001) to = min(to, -eyeAbove / rayUp);
+  float tilt = slope * slope;
+  float a = rayX * rayX + rayY * rayY - tilt * rayZ * rayZ;
+  float b = eyeX * rayX + eyeY * rayY - tilt * (eyeZ + apex) * rayZ;
+  float c = eyeX * eyeX + eyeY * eyeY - tilt * (eyeZ + apex) * (eyeZ + apex);
+  if (abs(a) < 0.000001) a = 0.000001;
+  float inner = b * b - a * c;
+  if (inner <= 0.0) return 0.0;
+  float root = sqrt(inner);
+  float first = min((-b - root) / a, (-b + root) / a);
+  float second = max((-b - root) / a, (-b + root) / a);
+  if (a > 0.0) {
+    from = max(from, first);
+    to = min(to, second);
+  } else if (rayZ > 0.0) from = max(from, second);
+  else to = min(to, first);
+  if (to <= from) return 0.0;
+  float stride = (to - from) / ${hazeLook.samples.toFixed(1)};
+  float total = 0.0;
+  for (int index = 0; index < ${hazeLook.samples}; index++) {
+    float at = from + (float(index) + 0.5) * stride;
+    float x = eyeX + rayX * at;
+    float y = eyeY + rayY * at;
+    float z = eyeZ + rayZ * at;
+    float along = clamp(z / reach, 0.0, 1.0);
+    float wide = (z + apex) * slope;
+    float core = max(0.0, 1.0 - (x * x + y * y) / (wide * wide));
+    float start = min(1.0, along / ${hazeLook.rise.toFixed(2)});
+    float falloff = start * start * (3.0 - 2.0 * start) * pow(1.0 - along, 1.5) / (0.5 + along * 1.6);
+    float low = clamp((eyeAbove + rayUp * at) / ${hazeLook.floor.toFixed(2)}, 0.0, 1.0);
+    total += core * core * core * falloff * low * low * (3.0 - 2.0 * low) / max(wide, ${hazeLook.thin.toFixed(2)});
+  }
+  return ${hazeLook.fullest.toFixed(2)} * (1.0 - exp(-total * stride / ${hazeLook.fullest.toFixed(2)}));
+}`
+
 const beamVertex = `
-attribute float along;
-attribute float side;
-uniform float floorHeight;
+attribute vec3 lamp;
 uniform vec3 beamAim;
-varying float beamAlong;
-varying float beamSide;
-varying float beamFacing;
-varying float beamFloor;
+varying vec3 hazeEye;
+varying vec3 hazeRay;
+varying float hazeUp;
+vec3 beamFrame(vec3 offset) {
+  vec3 ahead = normalize(mat3(modelMatrix) * beamAim);
+  vec3 across = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
+  return vec3(dot(offset, across), dot(offset, cross(across, ahead)), dot(offset, ahead));
+}
 void main() {
-  beamAlong = along;
-  beamSide = side;
-  #ifdef SPRITE
-    vec3 aim = normalize(mat3(modelMatrix) * beamAim);
-    vec3 origin = (modelMatrix * vec4(position, 1.0)).xyz;
-    vec3 middle = origin + aim * along * ${beamLayout.reach.toFixed(1)};
-    vec3 across = normalize(cross(aim, cameraPosition - middle));
-    vec3 world = middle + across * side * mix(0.08, ${(beamLayout.spread * 0.8).toFixed(2)}, along);
-    beamFacing = 1.0;
-  #else
-    vec3 world = (modelMatrix * vec4(position, 1.0)).xyz;
-    vec3 facing = normalize(mat3(modelMatrix) * normal);
-    vec3 sight = normalize(cameraPosition - world);
-    float lined = pow(abs(dot(normalize(mat3(modelMatrix) * beamAim), sight)), 4.0);
-    beamFacing = sqrt(mix(pow(abs(dot(facing, sight)), 2.0), 1.0, lined * 0.75));
-  #endif
-  beamFloor = world.y - floorHeight;
+  vec3 world = (modelMatrix * vec4(position, 1.0)).xyz;
+  hazeEye = beamFrame(cameraPosition - (modelMatrix * vec4(lamp, 1.0)).xyz);
+  hazeRay = beamFrame(world - cameraPosition);
+  hazeUp = world.y - cameraPosition.y;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`
 
 const beamFragment = `
 uniform float beamLevel;
-varying float beamAlong;
-varying float beamSide;
-varying float beamFacing;
-varying float beamFloor;
+uniform float floorHeight;
+varying vec3 hazeEye;
+varying vec3 hazeRay;
+varying float hazeUp;
+${beamGlow}
 void main() {
-  #ifdef SPRITE
-    float core = pow(max(0.0, 1.0 - beamSide * beamSide), 1.6);
-  #else
-    float core = beamFacing * beamFacing;
-  #endif
-  float falloff = smoothstep(0.0, 0.2, beamAlong) * pow(clamp(1.0 - beamAlong, 0.0, 1.0), 1.5) / (0.5 + beamAlong * 1.6);
-  float grounded = smoothstep(0.0, 0.55, beamFloor);
-  float glow = beamLevel * core * falloff * grounded * 0.4;
-  if (glow < 0.0015) discard;
+  float span = length(hazeRay);
+  vec3 ray = hazeRay / span;
+  float glow = beamLevel * ${hazeLook.strength.toFixed(2)} * beamGlow(hazeEye.x, hazeEye.y, hazeEye.z, cameraPosition.y - floorHeight, ray.x, ray.y, ray.z, hazeUp / span);
+  if (glow <= 0.0) discard;
   gl_FragColor = vec4(vec3(1.0, 0.94, 0.84) * glow, 0.0);
 }`
 
@@ -470,18 +501,24 @@ export class Lamps {
       this.beams = null
     }
     if (this.level === 'off' || !this.heads.length) return
-    const sprite = this.level !== 'ultra'
     this.beams = new THREE.Mesh(
-      sprite ? spriteGeometry(this.heads) : coneGeometry(this.heads),
+      coneGeometry(this.heads),
       new THREE.ShaderMaterial({
         ...additive,
-        side: THREE.DoubleSide,
-        defines: sprite ? { SPRITE: '' } : {},
         uniforms: this.beamUniforms,
         vertexShader: beamVertex,
         fragmentShader: beamFragment,
       }),
     )
+    const eye = new THREE.Vector3()
+    const { heads } = this
+    this.beams.onBeforeRender = function (_renderer, _scene, camera) {
+      const { material } = this as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+      this.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld))
+      const within = heads.some((spot) => insideHaze(eye, spot))
+      material.side = within ? THREE.BackSide : THREE.FrontSide
+      material.depthTest = !within
+    }
     this.beams.frustumCulled = false
     this.beams.renderOrder = 4
     this.group.add(this.beams)
