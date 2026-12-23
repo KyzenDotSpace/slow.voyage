@@ -273,6 +273,8 @@ export class RoadEngine {
   ultra: UltraPipeline | null = null
   mirror: ReflectionProbe | null = null
   private mirrorHidden: THREE.Object3D[] = []
+  private reflectPlants = (camera: THREE.Camera) =>
+    this.terrain.boulders?.reflect(camera, originAlong())
   mirrored = false
   ultraKit: typeof import('./ultra') | null = null
   ultraPending: Promise<void> | null = null
@@ -2935,6 +2937,7 @@ export class RoadEngine {
       centre,
       hidden,
       this.cinemaBlocked ? 6 : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
+      this.reflectPlants,
     )
     if (plants) plants.mirrored.visible = false
     if (mirror.ready) {

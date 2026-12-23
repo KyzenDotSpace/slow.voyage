@@ -1,3 +1,4 @@
+import { fullGC, heapStats } from 'bun:jsc'
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { Boulders, plantDetail } from './boulders'
@@ -183,14 +184,82 @@ describe('plants near the road', () => {
     expect(pictured(boulders)).toEqual([20])
   })
 
-  test('the reflection has the plants on every side of the car, in their light copies', () => {
+  const probe = new THREE.CubeCamera(0.4, 1400, new THREE.WebGLCubeRenderTarget(8))
+  probe.coordinateSystem = THREE.WebGLCoordinateSystem
+  probe.updateCoordinateSystem()
+  const faces = probe.children as THREE.PerspectiveCamera[]
+  const mirroredIn = (boulders: Boulders, face: THREE.PerspectiveCamera, along = 0) => {
+    boulders.reflect(face, along)
+    return listed(boulders.mirrored.children)
+  }
+  const around = (s: number, along = 0) => {
+    probe.position.set(0, 1, along - s)
+    probe.updateMatrixWorld(true)
+  }
+
+  test('the reflection has the small plants within 40 m on every side, in their light copies', () => {
     const { boulders, model } = plant()
     boulders.add(row, flat, 'near')
     look(boulders, 160)
-    const mirrored = listed(boulders.mirrored.children)
-    for (const { s } of row) if (Math.abs(s - 160) < 110) expect(mirrored).toContain(s)
+    around(160)
+    const seen = faces.flatMap((face) => mirroredIn(boulders, face))
+    for (const { s } of row) {
+      const away = Math.hypot(4, s - 160)
+      if (away < plantDetail.mirror.small) expect(seen).toContain(s)
+      if (away > plantDetail.mirror.small + plantDetail.step + 2) expect(seen).not.toContain(s)
+    }
     expect(listed(boulders.mirrored.children, model.parts[0]?.geometry)).toHaveLength(0)
     expect(boulders.mirrored.visible).toBe(false)
+  })
+
+  test('each side of the reflection draws only what it can see', () => {
+    const { boulders } = plant()
+    boulders.add(row, flat, 'near')
+    around(160)
+    const [, , up, down, , front] = faces
+    const ahead = mirroredIn(boulders, front as THREE.PerspectiveCamera)
+    expect(ahead.length).toBeGreaterThan(3)
+    for (const s of ahead) expect(s).toBeGreaterThan(160 - 4)
+    expect(mirroredIn(boulders, up as THREE.PerspectiveCamera).length).toBeLessThan(ahead.length)
+    expect(mirroredIn(boulders, down as THREE.PerspectiveCamera).length).toBeLessThan(ahead.length)
+  })
+
+  test('big things stay in the reflection further out than small ones, and the origin does not move them', () => {
+    const { boulders } = plant()
+    const big = { ...at(250), size: 3 }
+    boulders.add([at(250), big, at(185)], flat, 'near')
+    boulders.follow(4000)
+    const along = 2048
+    around(160, along)
+    const seen = faces.flatMap((face) => mirroredIn(boulders, face, along))
+    expect([...new Set(seen)].map((s) => s + boulders.anchor).sort((a, b) => a - b)).toEqual([
+      185, 250,
+    ])
+  })
+
+  test('reflecting the plants every frame makes no new objects', () => {
+    const { boulders } = plant()
+    boulders.add(row, flat, 'near')
+    around(160)
+    const count = () => {
+      let total = 0
+      for (const value of Object.values(heapStats().objectTypeCounts)) total += value
+      return total
+    }
+    const made = (frame: (face: THREE.PerspectiveCamera) => void) => {
+      const each = () => {
+        for (let side = 0; side < faces.length; side++)
+          frame(faces[side] as THREE.PerspectiveCamera)
+      }
+      for (let index = 0; index < 300; index++) each()
+      fullGC()
+      const before = count()
+      for (let index = 0; index < 300; index++) each()
+      return count() - before
+    }
+    const idle = made(() => {})
+    const reflecting = made((face) => boulders.reflect(face, 0))
+    expect((reflecting - idle) / 300).toBeLessThan(0.1)
   })
 
   test('shadows come from light copies, behind the camera too, but not from outside the shadow map', () => {
