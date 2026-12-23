@@ -14,6 +14,7 @@ export const exposureMeter = {
   key: 0.12,
   sunShare: 2.6,
   hazeShare: 1.5,
+  skyShare: 0.22,
   floor: 0.004,
 }
 
@@ -23,10 +24,16 @@ function level(color: { r: number; g: number; b: number }) {
   return weights[0] * color.r + weights[1] * color.g + weights[2] * color.b
 }
 
-export function meterReference(sunColor: THREE.Color, sunRise: number, hazeColor: THREE.Color) {
+export function meterReference(
+  sunColor: THREE.Color,
+  sunRise: number,
+  hazeColor: THREE.Color,
+  skylight: number,
+) {
   const lit =
     level(sunColor) * Math.max(0, sunRise) * exposureMeter.sunShare +
-    level(hazeColor) * exposureMeter.hazeShare
+    level(hazeColor) * exposureMeter.hazeShare +
+    skylight * exposureMeter.skyShare
   return Math.log2(Math.max(exposureMeter.floor, lit * exposureMeter.key))
 }
 
@@ -116,8 +123,13 @@ export class ExposureMeter {
   private quad = new FullScreenQuad(this.material)
   uniform = { value: null as THREE.Texture | null }
 
-  aim(sunColor: THREE.Color, sunDirection: THREE.Vector3, hazeColor: THREE.Color) {
-    this.reference = meterReference(sunColor, sunDirection.y, hazeColor)
+  aim(air: {
+    sunColor: THREE.Color
+    sunDirection: THREE.Vector3
+    hazeColor: THREE.Color
+    skylight: number
+  }) {
+    this.reference = meterReference(air.sunColor, air.sunDirection.y, air.hazeColor, air.skylight)
   }
 
   measure(renderer: THREE.WebGLRenderer, source: THREE.Texture) {

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Color, ShaderChunk } from 'three'
 import {
+  aired,
   airScatter,
   atmosphereProfile,
   bounceLevel,
@@ -251,7 +252,7 @@ test('a landscape can lift its air at night only, and the night cycles in smooth
         landscapeProfiles[landscape].air,
       )
   const asking = landscapeIds.filter((landscape) => landscapeProfiles[landscape].air?.night)
-  expect(asking).toEqual(['highlands'])
+  expect([...asking].sort()).toEqual(['forest', 'highlands'])
   const night = atmosphereProfile({ ...stock, landscape: 'highlands', daylight: 'night' })
   const plain = atmosphereProfile({ ...stock, landscape: 'jungle', daylight: 'night' })
   expect(night.fill).toBeGreaterThan(plain.fill)
@@ -290,4 +291,14 @@ test('mist banks gather in damp and low-sun air and stay out of clear day and fo
   expect(mist('dawn', 'clear')).toBeGreaterThan(mist('dusk', 'clear'))
   expect(mist('dusk', 'clear')).toBeGreaterThan(mist('sunset', 'clear'))
   expect(mist('night', 'overcast')).toBeLessThan(mist('day', 'overcast'))
+})
+
+test('clear shade darkens only the shade under a clear sky, never the sun or a covered sky', () => {
+  const clear = atmosphereProfile({ ...stock, daylight: 'day' })
+  const bare = aired(clear, { ambient: 1.1 })
+  const deep = aired(clear, { ambient: 1.1, clearShade: 0.5 })
+  expect(deep.fill).toBeCloseTo(bare.fill * (1 - 0.5 * (1 - clear.veil)), 9)
+  expect(deep.sunlight).toBe(bare.sunlight)
+  const covered = { ...clear, veil: 1 as const }
+  expect(aired(covered, { clearShade: 0.5 }).fill).toBe(covered.fill)
 })
