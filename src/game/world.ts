@@ -452,7 +452,23 @@ export class World {
     return padded ? levelled(this, x, s, distance, natural) : natural
   }
 
+  private railMemory = new PointMemory(2)
   guardrail(s: number, side: number) {
+    if (side !== 1 && side !== -1) return this.railAt(s, side)
+    const lane = side > 0 ? 1 : 0
+    let slot = this.railMemory.find(s, this.course)
+    if (slot < 0) {
+      slot = this.railMemory.claim(s)
+      this.railMemory.numbers.fill(Number.NaN, slot, slot + 2)
+    }
+    const { numbers } = this.railMemory
+    const known = numbers[slot + lane] as number
+    if (!Number.isNaN(known)) return known === 1
+    const railed = this.railAt(s, side)
+    numbers[slot + lane] = railed ? 1 : 0
+    return railed
+  }
+  private railAt(s: number, side: number) {
     if (crossingRail(this, s)) return false
     const road = this.road(s)
     const drop = road.y - this.height(road.x + side * (12 + this.roadway.widening), s)
