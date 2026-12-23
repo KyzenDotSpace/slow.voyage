@@ -11,7 +11,7 @@ import {
   paintTone,
   tintPaint,
 } from './paint'
-import { probeFace } from './reflection-probe'
+import { probeDetail, probeDue, probeSlot } from './reflection-probe'
 
 describe('paint', () => {
   test('paint is toned below full saturation and never to a dead channel', () => {
@@ -95,17 +95,21 @@ describe('paint', () => {
 })
 
 describe('reflection probe', () => {
-  test('one cube face is drawn per frame in turn', () => {
-    expect(Array.from({ length: 8 }, (_, frame) => probeFace(frame, 1))).toEqual([
-      0, 1, 2, 3, 4, 5, 0, 1,
-    ])
+  test('each cube face is drawn in bands, one band per draw, in turn', () => {
+    const turn = Array.from({ length: 6 * probeDetail.bands }, (_, slot) => probeSlot(slot))
+    expect(turn.map(({ face }) => face)).toEqual(
+      [0, 1, 2, 3, 4, 5].flatMap((face) => Array(probeDetail.bands).fill(face)),
+    )
+    expect(new Set(turn.map(({ face, band }) => `${face} ${band}`)).size).toBe(turn.length)
+    expect(probeSlot(6 * probeDetail.bands)).toEqual(probeSlot(0))
   })
 
-  test('a slower cadence skips frames between faces', () => {
-    expect(Array.from({ length: 6 }, (_, frame) => probeFace(frame, 2))).toEqual([
-      0, -1, 1, -1, 2, -1,
-    ])
-    expect(probeFace(22, 2)).toBe(5)
-    expect(probeFace(24, 2)).toBe(0)
+  test('the bands spread a face over its frames instead of drawing it at once', () => {
+    const due = (cadence: number) =>
+      Array.from({ length: 12 }, (_, frame) => probeDue(frame, cadence)).filter(Boolean).length
+    expect(probeDetail.bands).toBe(2)
+    expect(due(2)).toBe(12)
+    expect(due(4)).toBe(6)
+    expect(due(6)).toBe(4)
   })
 })
