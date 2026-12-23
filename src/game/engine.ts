@@ -61,7 +61,13 @@ import { fitCar } from './engines'
 import { layFallenSigns } from './fallen-signs'
 import { developOnFilm, undevelop } from './film'
 import { Frontier } from './frontier'
-import { type ControllerLook, type ControllerStatus, GamepadControls } from './gamepad'
+import {
+  type ControllerLook,
+  type ControllerStatus,
+  GamepadControls,
+  type PadScreen,
+  screenAction,
+} from './gamepad'
 import {
   choiceKey,
   type GarageChoice,
@@ -2161,6 +2167,11 @@ export class RoadEngine {
       this.settings.mouseEnabled ? this.mouse.input() : null,
     )
   }
+  padScreen(): PadScreen | null {
+    if (this.paused) return 'pause'
+    if (this.photo) return 'photo'
+    return this.workshop.session.active ? 'garage' : null
+  }
   pollController() {
     this.controllerInput = { ...neutralInput }
     this.controllerLook = { x: 0, y: 0, zoom: 0 }
@@ -2184,13 +2195,22 @@ export class RoadEngine {
       )
       this.controllerStatus = frame.status
       if (blocked) return
-      this.controllerInput = frame.input
       if (frame.status === 'connected' && !this.paused) {
         this.rumble.update(pads, this.physics.antilockPhase, this.physics.speed)
         this.shuntRumble.update(pads, this.physics.driveline)
       }
       if (!this.paused) this.controllerLook = frame.look
-      if (!this.paused && !this.settings.mouseEnabled) {
+      const screen = this.padScreen()
+      if (screen) {
+        for (const action of frame.actions) {
+          const offered = screenAction(screen, action)
+          if (offered) this.onAction?.(offered)
+          else if (action === 'cameraCenter' && screen === 'photo') this.view.center()
+        }
+        return
+      }
+      this.controllerInput = frame.input
+      if (!this.settings.mouseEnabled) {
         if (frame.steerActive) this.manualOverride('steer')
         if (frame.pedalsActive) this.manualOverride('speed')
         if (frame.handbrakeActive) this.manualOverride('all')
@@ -2198,7 +2218,6 @@ export class RoadEngine {
       for (const action of frame.actions) {
         if (action === 'start') {
           if (!this.started) this.start()
-          else if (this.paused) this.onAction?.('pause')
         } else if (action === 'reset') this.reset()
         else if (action === 'cameraCenter') this.view.center()
         else if (action === 'neutral') this.toggleNeutral()

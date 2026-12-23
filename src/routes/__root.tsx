@@ -1,5 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { earlyPressScript } from '../early-presses'
 import { createSiteSeo } from '../seo'
 import styles from '../styles.css?url'
 
@@ -22,6 +23,7 @@ export const Route = createRootRoute({
       ...seo.links,
     ],
     scripts: [
+      { children: earlyPressScript },
       {
         type: 'application/ld+json',
         children: JSON.stringify(seo.structuredData).replaceAll('<', '\\u003c'),

@@ -280,6 +280,11 @@ export function useDrive() {
     }
     setSettings(loaded)
     settingsRef.current = loaded
+    for (const press of window.takeEarlyPresses?.() ?? []) {
+      if (press === 'Open settings') setPanel(true)
+      if (press === 'Driving controls') setHelp(true)
+      if (press === 'Mute sound' && loaded.volume) handlers.current.toggleMute()
+    }
   }, [])
   useEffect(() => {
     if (!canvas.current) return
