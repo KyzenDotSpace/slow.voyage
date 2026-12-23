@@ -429,6 +429,12 @@ export class UltraPipeline {
     }
   }
 
+  rest() {
+    for (const target of [this.scene, this.shaded, this.graded]) target.setSize(1, 1)
+    for (const pass of [this.occlusion, this.develop, this.smooth]) pass.setSize(1, 1)
+    this.shafts.rest()
+  }
+
   dispose() {
     this.scene.depthTexture?.dispose()
     this.scene.dispose()
