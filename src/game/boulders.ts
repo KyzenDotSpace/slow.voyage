@@ -2,10 +2,12 @@ import * as THREE from 'three'
 import type { ObstacleMaterial } from './collision'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
+import { lightened, simplifierReady } from './light-model'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { clearStones } from './road-clearance'
 import type { FloraGroup, Footing, RoadsideKind } from './scenes/scene'
+import { shadowLayer } from './shadow-layer'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
@@ -756,7 +758,7 @@ export function planBoulders(world: World, start: number, length: number, rng: (
 }
 
 interface PlantModel {
-  parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[]
+  parts: { geometry: THREE.BufferGeometry; light: THREE.BufferGeometry; material: THREE.Material }[]
   rock: boolean
   leafy: boolean
   glow: number
@@ -769,9 +771,24 @@ export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
 interface Pool {
   model: PlantModel
   band: StoneBand
-  meshes: THREE.InstancedMesh[]
+  matrices: THREE.InstancedBufferAttribute
+  drawn: Drawn[]
   slots: { index: number }[]
   capacity: number
+  sorted: { x: number; s: number } | null
+}
+
+interface Drawn {
+  share: 'all' | 'close' | 'apart' | 'shadow'
+  matrices: THREE.InstancedBufferAttribute
+  meshes: THREE.InstancedMesh[]
+}
+
+export const plantDetail = { reach: 45, step: 6 } as const
+
+function matricesFor(capacity: number) {
+  const matrices = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 16), 16)
+  return matrices.setUsage(THREE.DynamicDrawUsage)
 }
 
 export class Boulders {
@@ -842,7 +859,7 @@ export class Boulders {
     return file
   }
   private async load(kind: RoadsideKind) {
-    const scene = await this.fetched(kind.url)
+    const [scene] = await Promise.all([this.fetched(kind.url), simplifierReady])
     if (this.models.has(kind)) return
     const rock = kind.rock === true
     const glow = kind.glow ?? 1
@@ -878,7 +895,7 @@ export class Boulders {
           material.color.setScalar(glow * plantLook.level)
         }
       }
-      parts.push({ geometry, material })
+      parts.push({ geometry, light: geometry, material })
     })
     if (!parts.length) {
       this.models.set(kind, null)
@@ -892,7 +909,10 @@ export class Boulders {
           kind.url,
           kind.solid * Math.max(box.max.x - box.min.x, box.max.z - box.min.z),
         )
-      else part.geometry.computeVertexNormals()
+      else {
+        part.geometry.computeVertexNormals()
+        part.light = lightened(part.geometry, kind.size[1])
+      }
     }
     if (!rock)
       for (const part of parts)
@@ -945,15 +965,57 @@ export class Boulders {
     const shift = next - this.anchor
     this.anchor = next
     this.group.anchorAlong(next)
-    for (const pair of this.pools.values())
-      for (const pool of pair.values())
-        for (const mesh of pool.meshes) {
-          const values = mesh.instanceMatrix.array
-          for (let slot = 0; slot < pool.slots.length; slot++)
-            values[slot * 16 + 14] = (values[slot * 16 + 14] ?? 0) + shift
-          mesh.instanceMatrix.needsUpdate = true
-          mesh.boundingSphere = null
+    for (const pool of this.everyPool()) {
+      const values = pool.matrices.array
+      for (let slot = 0; slot < pool.slots.length; slot++)
+        values[slot * 16 + 14] = (values[slot * 16 + 14] ?? 0) + shift
+      this.touch(pool)
+    }
+  }
+  private *everyPool() {
+    for (const pair of this.pools.values()) yield* pair.values()
+  }
+  private touch(pool: Pool) {
+    pool.sorted = null
+    pool.matrices.needsUpdate = true
+    for (const { share, meshes } of pool.drawn)
+      for (const mesh of meshes) {
+        mesh.boundingSphere = null
+        if (share === 'all' || share === 'shadow') mesh.count = pool.slots.length
+      }
+  }
+  sort(x: number, s: number) {
+    for (const pool of this.everyPool()) {
+      const close = pool.drawn.find(({ share }) => share === 'close')
+      const apart = pool.drawn.find(({ share }) => share === 'apart')
+      if (!close || !apart) continue
+      const { sorted } = pool
+      if (sorted && Math.hypot(sorted.x - x, sorted.s - s) < plantDetail.step) continue
+      pool.sorted = { x, s }
+      const from = pool.matrices.array as Float32Array
+      const counts = { close: 0, apart: 0 }
+      for (let slot = 0; slot < pool.slots.length; slot++) {
+        const at = slot * 16
+        const away = Math.hypot((from[at + 12] ?? 0) - x, this.anchor - (from[at + 14] ?? 0) - s)
+        const share = away < plantDetail.reach ? 'close' : 'apart'
+        const to = (share === 'close' ? close : apart).matrices.array as Float32Array
+        to.set(from.subarray(at, at + 16), counts[share]++ * 16)
+      }
+      for (const [drawn, count] of [
+        [close, counts.close],
+        [apart, counts.apart],
+      ] as const) {
+        drawn.matrices.clearUpdateRanges()
+        if (count) {
+          drawn.matrices.addUpdateRange(0, count * 16)
+          drawn.matrices.needsUpdate = true
         }
+        for (const mesh of drawn.meshes) {
+          mesh.count = count
+          mesh.visible = count > 0
+        }
+      }
+    }
   }
   private placed(
     boulder: Boulder,
@@ -991,12 +1053,8 @@ export class Boulders {
       const slot = { index: pool.slots.length }
       if (slot.index >= pool.capacity) this.grow(pool)
       pool.slots.push(slot)
-      for (const mesh of pool.meshes) {
-        mesh.setMatrixAt(slot.index, matrix)
-        mesh.count = pool.slots.length
-        mesh.instanceMatrix.needsUpdate = true
-        mesh.boundingSphere = null
-      }
+      matrix.toArray(pool.matrices.array, slot.index * 16)
+      this.touch(pool)
       held.push([pool, slot])
     }
     return () => {
@@ -1006,18 +1064,10 @@ export class Boulders {
           pool.slots[slot.index] = last
           last.index = slot.index
         }
-        for (const mesh of pool.meshes) {
-          mesh.count = pool.slots.length
-          if (slot.index < mesh.count) {
-            mesh.instanceMatrix.array.copyWithin(
-              slot.index * 16,
-              mesh.count * 16,
-              (mesh.count + 1) * 16,
-            )
-            mesh.instanceMatrix.needsUpdate = true
-            mesh.boundingSphere = null
-          }
-        }
+        const count = pool.slots.length
+        if (slot.index < count)
+          pool.matrices.array.copyWithin(slot.index * 16, count * 16, (count + 1) * 16)
+        this.touch(pool)
       }
     }
   }
@@ -1051,7 +1101,15 @@ export class Boulders {
     }
     let pool = pair.get(band)
     if (!pool) {
-      pool = { model, band, meshes: [], slots: [], capacity: 0 }
+      pool = {
+        model,
+        band,
+        matrices: matricesFor(0),
+        drawn: [],
+        slots: [],
+        capacity: 0,
+        sorted: null,
+      }
       pair.set(band, pool)
       this.grow(pool)
     }
@@ -1059,25 +1117,40 @@ export class Boulders {
   }
   private grow(pool: Pool) {
     const capacity = Math.max(32, pool.capacity * 2)
-    const meshes = pool.model.parts.map((part, index) => {
-      const material =
-        pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
-      const mesh = new THREE.InstancedMesh(part.geometry, material, capacity)
-      const before = pool.meshes[index]
-      if (before) {
-        mesh.instanceMatrix.array.set(before.instanceMatrix.array)
-        this.group.remove(before)
-        before.dispose()
-      }
-      mesh.count = pool.slots.length
-      mesh.castShadow = pool.band === 'near'
-      mesh.receiveShadow = true
-      mesh.frustumCulled = pool.band !== 'near'
-      this.group.add(mesh)
-      return mesh
-    })
-    pool.meshes = meshes
+    const matrices = matricesFor(capacity)
+    matrices.array.set(pool.matrices.array)
+    this.clear(pool)
+    pool.matrices = matrices
     pool.capacity = capacity
+    const near = pool.band === 'near'
+    const draw = (share: Drawn['share'], own: THREE.InstancedBufferAttribute, light: boolean) => {
+      const meshes = pool.model.parts.map((part) => {
+        const material =
+          pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
+        const mesh = new THREE.InstancedMesh(light ? part.light : part.geometry, material, 0)
+        mesh.instanceMatrix = own
+        mesh.castShadow = near && (share === 'all' || share === 'shadow')
+        mesh.receiveShadow = share !== 'shadow'
+        mesh.frustumCulled = !near
+        if (share === 'shadow') mesh.layers.set(shadowLayer)
+        this.group.add(mesh)
+        return mesh
+      })
+      pool.drawn.push({ share, matrices: own, meshes })
+    }
+    if (near && !pool.model.rock) {
+      draw('close', matricesFor(capacity), false)
+      draw('apart', matricesFor(capacity), true)
+      draw('shadow', matrices, true)
+    } else draw('all', matrices, !pool.model.rock && pool.band !== 'loose')
+    this.touch(pool)
+  }
+  private clear(pool: Pool) {
+    for (const { meshes } of pool.drawn.splice(0))
+      for (const mesh of meshes) {
+        this.group.remove(mesh)
+        mesh.dispose()
+      }
   }
   private looseLook(material: THREE.Material) {
     let look = this.looseLooks.get(material)
@@ -1093,13 +1166,13 @@ export class Boulders {
     this.disposed = true
     for (const look of this.looseLooks.values()) look.dispose()
     this.looseLooks.clear()
-    for (const pair of this.pools.values())
-      for (const pool of pair.values()) for (const mesh of pool.meshes) mesh.dispose()
+    for (const pool of this.everyPool()) this.clear(pool)
     this.pools.clear()
     this.group.clear()
     for (const model of this.models.values())
       for (const part of model?.parts ?? []) {
         part.geometry.dispose()
+        part.light.dispose()
         for (const value of Object.values(part.material))
           if (value instanceof THREE.Texture) value.dispose()
         part.material.dispose()
