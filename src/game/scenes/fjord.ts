@@ -11,7 +11,7 @@ import tundraUrl from '../../assets/scenes/fjord/tundra.glb?url'
 import willowUrl from '../../assets/scenes/fjord/willow.webp'
 import bareWillowUrl from '../../assets/scenes/fjord/willow-bare.webp'
 import { roadCurve, roadHills, smoothStep, swellLayout, terrainField } from '../field'
-import type { FieldTones, Landform, RoadsideKind, Scene } from './scene'
+import type { FieldTones, Footing, Landform, RoadsideKind, Scene } from './scene'
 import {
   bush,
   fernSmall,
@@ -34,14 +34,30 @@ const plant = (part: string, size: Span): RoadsideKind => ({
   glow: 1.6,
 })
 
-const building = (part: string, size: Span, solid: number, rise: number): RoadsideKind => ({
+const building = (
+  part: string,
+  size: Span,
+  solid: number,
+  rise: number,
+  footing: readonly Footing[],
+): RoadsideKind => ({
   url: settlementUrl,
   part,
   size,
   solid,
   rise,
   glow: 1.5,
+  footing,
 })
+
+const footings = {
+  rorbu: [{ x: 0, z: -0.023, width: 0.9, depth: 0.76 }],
+  sjohus: [{ x: 0, z: 0, width: 0.892, depth: 0.63 }],
+  naust: [{ x: 0, z: 0, width: 0.92, depth: 0.526 }],
+  hjell: [-0.433, -0.146, 0.143, 0.433].flatMap((x) =>
+    [-0.175, 0.175].map((z) => ({ x, z, radius: 0.014 })),
+  ),
+}
 
 const bedrock: RoadsideKind = { ...slab, size: [3.5, 8] }
 
@@ -60,13 +76,22 @@ const kinds = {
   dwarfBirch: { ...plant('birch_summer', [1.1, 2.2]), looks: { autumn: 'turnedBirch' } },
   turnedBirch: plant('birch_autumn', [1.1, 2.2]),
   cottongrass: plant('cottongrass', [0.7, 1.1]),
-  rorbu: { ...building('rorbu', [7, 8.6], 0.36, 0.73), looks: { winter: 'snowyRorbu' } },
-  sjohus: { ...building('sjohus', [7.8, 9.4], 0.38, 0.9), looks: { winter: 'snowySjohus' } },
-  naust: { ...building('naust', [8, 10], 0.34, 0.49), looks: { winter: 'snowyNaust' } },
-  snowyRorbu: building('rorbu_snow', [7, 8.6], 0.36, 0.73),
-  snowySjohus: building('sjohus_snow', [7.8, 9.4], 0.38, 0.9),
-  snowyNaust: building('naust_snow', [8, 10], 0.34, 0.49),
-  hjell: building('hjell', [11, 15], 0.25, 0.49),
+  rorbu: {
+    ...building('rorbu', [7, 8.6], 0.36, 0.73, footings.rorbu),
+    looks: { winter: 'snowyRorbu' },
+  },
+  sjohus: {
+    ...building('sjohus', [7.8, 9.4], 0.38, 0.9, footings.sjohus),
+    looks: { winter: 'snowySjohus' },
+  },
+  naust: {
+    ...building('naust', [8, 10], 0.34, 0.49, footings.naust),
+    looks: { winter: 'snowyNaust' },
+  },
+  snowyRorbu: building('rorbu_snow', [7, 8.6], 0.36, 0.73, footings.rorbu),
+  snowySjohus: building('sjohus_snow', [7.8, 9.4], 0.38, 0.9, footings.sjohus),
+  snowyNaust: building('naust_snow', [8, 10], 0.34, 0.49, footings.naust),
+  hjell: building('hjell', [11, 15], 0.25, 0.49, footings.hjell),
 }
 
 const shoreline = { band: [14, 110], bias: 1, slope: 0.18, altitude: [1.4, 4.5] } as const

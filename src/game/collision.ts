@@ -27,12 +27,21 @@ export const obstacleMaterials = [
 
 export type ObstacleMaterial = (typeof obstacleMaterials)[number]
 
+export interface SignPlate {
+  ground: number
+  low: number
+  alongX: number
+  alongS: number
+  sway: number
+}
+
 export interface Trunk {
   x: number
   s: number
   radius: number
   top: number
   material: ObstacleMaterial
+  sign?: SignPlate
   mass?: number
   rise?: number
 }
@@ -382,6 +391,41 @@ export function fenceSamples(span: FenceSpan, out: Trunk[]) {
     })
   }
   return out
+}
+
+export function signObstacle(
+  pose: Pose,
+  footprint: Footprint,
+  trunk: Trunk,
+  roof: number,
+): Obstacle | null {
+  const { sign } = trunk
+  if (!sign || sign.ground + sign.low > (pose.y ?? sign.ground) + roof) return null
+  for (const side of [-1, 1]) {
+    const edge = trunkObstacle(pose, footprint, {
+      ...trunk,
+      x: trunk.x + sign.alongX * side,
+      s: trunk.s + sign.alongS * side,
+    })
+    if (edge) return edge
+  }
+  return null
+}
+
+export function plateOf(
+  yaw: number,
+  width: number,
+  ground: number,
+  low: number,
+  sway = 0,
+): SignPlate {
+  return {
+    ground,
+    low,
+    alongX: (Math.cos(yaw) * width) / 2,
+    alongS: (Math.sin(yaw) * width) / 2,
+    sway,
+  }
 }
 
 export function fenceContact(pose: Pose, obstacle: Obstacle) {

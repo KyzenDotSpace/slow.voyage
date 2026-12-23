@@ -5,7 +5,7 @@ import { type Landscape, landscapeProfiles } from './landscapes'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { clearStones } from './road-clearance'
-import type { FloraGroup, RoadsideKind } from './scenes/scene'
+import type { FloraGroup, Footing, RoadsideKind } from './scenes/scene'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
@@ -283,9 +283,43 @@ export interface Boulder {
   detail?: boolean
 }
 
+export const wallSolidity = { radius: 0.45, pitch: 0.8 } as const
+
+function footingSolids(plant: Boulder, footing: readonly Footing[]) {
+  const cos = Math.cos(plant.yaw)
+  const sin = Math.sin(plant.yaw)
+  const at = (x: number, z: number, radius: number) => ({
+    x: plant.x + x * cos + z * sin,
+    s: plant.s + x * sin - z * cos,
+    radius,
+  })
+  return footing.flatMap((piece) => {
+    const x = piece.x * plant.size
+    const z = piece.z * plant.size
+    if ('radius' in piece) return [at(x, z, piece.radius * plant.size)]
+    const width = piece.width * plant.size
+    const depth = piece.depth * plant.size
+    const radius = Math.min(wallSolidity.radius, width / 2, depth / 2)
+    const across = width / 2 - radius
+    const along = depth / 2 - radius
+    const columns = Math.max(1, Math.ceil((across * 2) / wallSolidity.pitch))
+    const rows = Math.max(1, Math.ceil((along * 2) / wallSolidity.pitch))
+    const solids = [at(x, z, Math.min(width, depth) / 2)]
+    for (let column = 0; column <= columns; column++)
+      for (const side of [-along, along])
+        solids.push(at(x - across + (column / columns) * across * 2, z + side, radius))
+    for (let row = 1; row < rows; row++)
+      for (const side of [-across, across])
+        solids.push(at(x + side, z - along + (row / rows) * along * 2, radius))
+    return solids
+  })
+}
+
 export function plantSolids(landscape: Landscape, plant: Boulder) {
   const centre = { x: plant.x, s: plant.s, radius: plant.radius }
-  if (plant.radius <= 0 || !landscapeProfiles[landscape].kinds[plant.kind]?.lying) return [centre]
+  const kind = landscapeProfiles[landscape].kinds[plant.kind]
+  if (plant.radius > 0 && kind?.footing) return footingSolids(plant, kind.footing)
+  if (plant.radius <= 0 || !kind?.lying) return [centre]
   const reach = Math.max(0, plant.size / 2 - plant.radius)
   const steps = Math.ceil(reach / plant.radius)
   if (!steps) return [centre]

@@ -1,9 +1,14 @@
-import type { FenceMaterial, FenceSpan } from './collision'
+import type { FenceMaterial, FenceSpan, SignPlate, Trunk } from './collision'
 
-export const fenceStrength: Record<
-  FenceMaterial,
-  { energy: number; debris: number; push: number }
-> = {
+export interface Strength {
+  energy: number
+  debris: number
+  push: number
+}
+
+export const signStrength: Strength = { energy: 3000, debris: 12, push: 1800 }
+
+export const fenceStrength: Record<FenceMaterial, Strength> = {
   fence: { energy: 48000, debris: 70, push: 6000 },
   wire: { energy: 36000, debris: 30, push: 4500 },
   gate: { energy: 60000, debris: 90, push: 8000 },
@@ -47,8 +52,22 @@ export interface FenceBreak {
   snapped: number[]
 }
 
+export interface FallenSign extends SignPlate {
+  x: number
+  s: number
+  fallX: number
+  fallS: number
+}
+
+export function signKey(sign: { x: number; s: number }) {
+  return `${Math.round(sign.x * 100)}/${Math.round(sign.s * 100)}`
+}
+
 export function remainingSpeed(into: number, mass: number, span: FenceSpan) {
-  const strength = spanStrength(span)
+  return speedAfter(into, mass, spanStrength(span))
+}
+
+export function speedAfter(into: number, mass: number, strength: Strength) {
   const left = into * into - (2 * strength.energy) / mass
   if (left <= 0) return null
   return (Math.sqrt(left) * mass) / (mass + strength.debris)
@@ -58,6 +77,7 @@ export class FenceDamage {
   private course = ''
   private spans = new Set<number>()
   private posts = new Map<number, PostFall>()
+  signs = new Map<string, FallenSign>()
   revision = 0
   pending: FenceBreak[] = []
 
@@ -70,6 +90,7 @@ export class FenceDamage {
   clear() {
     this.spans.clear()
     this.posts.clear()
+    this.signs.clear()
     this.pending.length = 0
     this.revision++
   }
@@ -84,6 +105,22 @@ export class FenceDamage {
 
   post(side: number, bay: number) {
     return this.posts.get(fenceKey(side, bay))
+  }
+
+  signDown(trunk: Trunk) {
+    return this.signs.size > 0 && this.signs.has(signKey(trunk))
+  }
+
+  fellSign(trunk: Trunk, vx: number, vs: number) {
+    if (!trunk.sign) return
+    const pace = Math.hypot(vx, vs) || 1
+    this.signs.set(signKey(trunk), {
+      ...trunk.sign,
+      x: trunk.x,
+      s: trunk.s,
+      fallX: vx / pace,
+      fallS: vs / pace,
+    })
   }
 
   breakSpan(span: FenceSpan, x: number, s: number, vx: number, vs: number, into: number) {

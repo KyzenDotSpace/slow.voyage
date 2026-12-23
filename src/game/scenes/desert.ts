@@ -315,6 +315,10 @@ const devilthorn: RoadsideKind = { url: devilthornUrl, size: [1.2, 2.6], solid: 
 const scrub: RoadsideKind = { url: dollarbushUrl, size: [0.7, 1.5], solid: 0, glow: 1.7 }
 const windpump: RoadsideKind = {
   url: windpumpUrl,
+  footing: [
+    { x: -0.213, z: -0.04, radius: 0.29 },
+    { x: 0.265, z: -0.05, width: 0.27, depth: 0.27 },
+  ],
   size: [6, 7.5],
   solid: 0.45,
   rise: 1.38,
@@ -322,6 +326,10 @@ const windpump: RoadsideKind = {
 }
 const deadvlei: RoadsideKind = {
   url: deadvleiUrl,
+  footing: [
+    { x: 0.003, z: -0.006, radius: 0.032 },
+    { x: 0.233, z: 0.125, radius: 0.02 },
+  ],
   size: [9, 16],
   solid: 0.035,
   rise: 0.56,
