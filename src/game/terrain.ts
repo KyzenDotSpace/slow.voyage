@@ -88,6 +88,7 @@ import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
 import { screeApron } from './talus'
 import { vergeThicket } from './thicket'
+import { TreePool } from './tree-pool'
 import { poleSolid, utilityLine, wireMaterial } from './utility'
 import {
   cragFootprint,
@@ -267,6 +268,7 @@ export class Terrain {
   fences = new Map<number, FenceSpan[]>()
   private clutters = new Map<number, { mesh: THREE.Mesh; rebuild: () => Clutter }>()
   pools = new Map<number, CanopyIndex>()
+  trees: TreePool
   unhurried = false
   private softs = new Map<number, Soft[]>()
   builds = new Map<number, TileBuild>()
@@ -394,6 +396,7 @@ export class Terrain {
     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
     this.grassMaterial.fieldUniforms.fieldFarBump.value = farReliefBump(quality)
     this.open.group.userData.label = 'open-ground'
+    this.trees = new TreePool(scene)
     scene.add(this.open.group)
     this.foliage = new Foliage(leafSeason(world.settings), software || limited)
     this.palmMaterial = palmMaterial(this.foliage.wind)
@@ -976,6 +979,7 @@ export class Terrain {
         scrub.castShadow = true
         scrub.customDepthMaterial = this.foliage.shadowMaterial
         group.add(scrub)
+        this.trees.adopt(scrub)
       }
       if (!count && !hedge.length) continue
       const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
@@ -1004,6 +1008,7 @@ export class Terrain {
       trees.castShadow = true
       trees.customDepthMaterial = this.foliage.shadowMaterial
       group.add(trees)
+      this.trees.adopt(trees)
       yield
     }
     if (this.shadeMaterial && shades.length) {
@@ -1571,6 +1576,7 @@ export class Terrain {
     this.fullBlade.dispose()
     this.lightBlade.dispose()
     this.bladeTexture.dispose()
+    this.trees.dispose()
     this.foliage.dispose()
     this.asphalt.dispose()
     if (this.boulders) this.scene.remove(this.boulders.group)

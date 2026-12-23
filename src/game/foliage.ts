@@ -633,7 +633,7 @@ export class Foliage {
     shader.uniforms.groveBoles = this.boles
     shader.uniforms.groveLift = this.lift
     shader.vertexShader =
-      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\nvarying float foliageBole;\n${shader.vertexShader}`.replace(
+      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\nattribute vec2 treeShift;\nvarying float foliageBole;\n${shader.vertexShader}`.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 float boleKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
@@ -656,7 +656,7 @@ if (boleBase > 0.0 && groveLift > 0.0) {
   else if (transformed.y > boleRoot) transformed.y = boleRoot + (transformed.y - boleRoot) * (boleBase + groveLift - boleRoot) / (boleBase - boleRoot);
 }
 #ifdef USE_INSTANCING
-float phase = dot(instanceMatrix[3].xz,vec2(0.21,0.13));
+float phase = dot(instanceMatrix[3].xz + treeShift,vec2(0.21,0.13));
 float gust = sin(groveWind.x*1.12+phase)*0.53 + sin(groveWind.x*2.31+phase*1.42)*0.29;
 vec3 breeze=vec3(0.94,0.0,0.33)*(0.35+gust)*groveWind.y;
 float flex=clamp(position.y,0.0,1.0);
@@ -716,7 +716,7 @@ foliageUnit = crownUnit;
 foliageKind = crownKind;
 foliageStand = standWood;
 #ifdef USE_INSTANCING
-foliagePhase = fract(instanceMatrix[3].xz * vec2(0.137, 0.291));
+foliagePhase = fract((instanceMatrix[3].xz + treeShift) * vec2(0.137, 0.291));
 foliageWide = crownScale.x / crownScale.y;
 #else
 foliagePhase = vec2(0.0);

@@ -143,6 +143,7 @@ import { AntilockRumble, ShuntRumble } from './rumble'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
+import { shadowLayer } from './shadow-layer'
 import { coveredLight, placeShelter, shelterLight, shelterLit, tunnelLamps } from './shelter'
 import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
@@ -156,6 +157,7 @@ import { keepBumpsFinite } from './steady-bump'
 import { brushKept, Terrain } from './terrain'
 import { Traffic, trafficLayout } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
+import { treePooling } from './tree-pool'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
 import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
@@ -744,6 +746,8 @@ export class RoadEngine {
     this.scene.fog = new THREE.FogExp2('#d3ddd2', 0.00095)
     this.scene.add(this.ambient, this.sun, this.sun.target)
     this.sun.castShadow = true
+    this.sun.shadow.camera.layers.enable(shadowLayer)
+    this.camera.layers.enable(treePooling.viewLayer)
     this.sun.shadow.camera.near = 1
     this.sun.shadow.camera.far = 350
     this.configureShadows(budget)
@@ -1484,7 +1488,10 @@ export class RoadEngine {
       this.mirror = null
       this.mirrored = false
     }
-    if (budget.cinematic && !this.mirror) this.mirror = new ReflectionProbe(probeSize)
+    if (budget.cinematic && !this.mirror) {
+      this.mirror = new ReflectionProbe(probeSize)
+      for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
+    }
     if (budget.ultra && !this.ultra && this.ultraKit) {
       this.ultra = new this.ultraKit.UltraPipeline(this.renderer, this.scene, this.camera)
     }
@@ -2897,6 +2904,7 @@ export class RoadEngine {
   drawScene() {
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
+    this.terrain.trees.update(this.camera, this.sun)
     this.mirrorScene()
     const pipeline = this.ultra ?? this.cinema
     if (pipeline) {
