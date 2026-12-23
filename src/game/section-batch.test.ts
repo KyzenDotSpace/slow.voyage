@@ -6,7 +6,7 @@ import { guardRailMaterial } from './guard-rail'
 import { backscatterLit } from './lamps'
 import { roadways } from './road'
 import { RoadSurface, retroreflective } from './road-surface'
-import { batchedVertex, SectionBatch } from './section-batch'
+import { batchedVertex, SectionBatch, sectionBatching } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { StaticGroup } from './static-group'
@@ -289,4 +289,103 @@ test('far along the road the batch sits near the car, so each section keeps a sm
     const world = matrix.clone().premultiply(drawn.matrixWorld)
     expect(world.elements[14]).toBeCloseTo(must(meshes[0]).matrixWorld.elements[14] ?? 0, 6)
   }
+})
+
+test('sections streaming past reuse the room the old ones leave, so no step grows, moves or re-sends the others', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const live = new Map<number, Section>()
+  const retired: Section[] = []
+  const ahead = 22
+  const step = (first: number) => {
+    for (let id = first; id < first + ahead; id++)
+      if (!live.has(id)) {
+        const built = section(scene, batch, id * 120, [road, road])
+        for (const [index, mesh] of built.meshes.entries()) {
+          const shaped = new THREE.PlaneGeometry(40, 120, 40, index ? 1 + (id % 3) : 96)
+          shaped.rotateX(-Math.PI / 2)
+          shaped.translate(0, 0, -60)
+          mesh.geometry.dispose()
+          mesh.geometry = shaped
+        }
+        live.set(id, built)
+      }
+    batch.update()
+    for (const [start, built] of live)
+      if (start < first) {
+        scene.remove(built.group)
+        retired.push(built)
+        live.delete(start)
+      }
+    while (retired.length > 3)
+      for (const mesh of retired.shift()?.meshes ?? []) mesh.geometry.dispose()
+    batch.update()
+  }
+  step(0)
+  const drawn = must(batch.drawn[0])
+  const position = drawn.geometry.getAttribute('position') as THREE.BufferAttribute
+  position.updateRanges.length = 0
+  const sizes = drawn as unknown as { _maxVertexCount: number }
+  const room = sizes._maxVertexCount
+  const placeOf = (id: number) => {
+    const matrix = new THREE.Matrix4()
+    const internals = drawn as unknown as {
+      _instanceInfo: { active: boolean; geometryIndex: number }[]
+      _geometryInfo: { vertexStart: number }[]
+    }
+    for (const [instance, entry] of internals._instanceInfo.entries()) {
+      if (!entry.active || !drawn.getVisibleAt(instance)) continue
+      drawn.getMatrixAt(instance, matrix)
+      if (Math.round(matrix.elements[14] ?? 0) === -id * 120)
+        return must(internals._geometryInfo[entry.geometryIndex]).vertexStart
+    }
+    return -1
+  }
+  const optimize = drawn.optimize.bind(drawn)
+  let compacted = 0
+  drawn.optimize = () => {
+    compacted++
+    return optimize()
+  }
+  const sectionVertices = must(must(live.get(0)).meshes[0]).geometry.getAttribute('position').count
+  let largest = 0
+  for (let first = 1; first <= 200; first++) {
+    const kept = placeOf(first + 5)
+    step(first)
+    expect(placeOf(first + 5)).toBe(kept)
+    const sent = position.updateRanges.reduce((sum, range) => sum + range.count, 0)
+    largest = Math.max(largest, sent)
+    position.updateRanges.length = 0
+  }
+  expect(compacted).toBe(0)
+  expect(sizes._maxVertexCount).toBe(room)
+  expect(largest).toBeLessThanOrEqual(Math.ceil(sectionVertices * sectionBatching.headroom) * 3 * 2)
+  expect(shownPlaces(batch).length).toBe(ahead * 2)
+})
+
+test('a batch is first sized for every mesh a section gives it, so two meshes per section fit without growing', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const grass = new THREE.MeshStandardMaterial({ name: 'grass' })
+  for (let id = 0; id < sectionBatching.sections; id++) {
+    const built = section(scene, batch, id * 120, [grass, grass])
+    for (const [index, mesh] of built.meshes.entries()) {
+      mesh.geometry.dispose()
+      mesh.geometry = new THREE.PlaneGeometry(40, 120, index ? 120 : 8, index ? 160 : 8)
+    }
+  }
+  const resize = THREE.BatchedMesh.prototype.setGeometrySize
+  let grown = 0
+  THREE.BatchedMesh.prototype.setGeometrySize = function (vertices, indices) {
+    grown++
+    return resize.call(this, vertices, indices)
+  }
+  try {
+    batch.update()
+  } finally {
+    THREE.BatchedMesh.prototype.setGeometrySize = resize
+  }
+  expect(grown).toBe(0)
+  expect(shownPlaces(batch).length).toBe(sectionBatching.sections * 2)
 })
