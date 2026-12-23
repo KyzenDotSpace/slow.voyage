@@ -464,7 +464,7 @@ export const fjord: Scene = {
     sun: '#fff7ec',
     sunlight: 1.12,
     ambient: 0.94,
-    low: { fog: 0.6, haze: '#fff0e8', sky: '#f8f4ff', sun: '#fbe6d8', sunlight: 1.02 },
+    low: { fog: 0.6, haze: '#fff3e4', sky: '#f0f6ff', sun: '#fcecd8', sunlight: 1.02 },
   },
   landform: walls,
   groundDetail: 1.125,

@@ -58,11 +58,13 @@ export interface FieldTones {
 
 export interface Air {
   fog?: number
+  layers?: number
   haze?: string
   sky?: string
   sun?: string
   sunlight?: number
   ambient?: number
+  clearShade?: number
   low?: Omit<Air, 'low' | 'night'>
   night?: Omit<Air, 'low' | 'night'>
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { gradeChunk, gradeLut } from './grade'
+import { dayChunk, dayLook, gradeChunk, gradeLut } from './grade'
 import { fringeChunk, lensChunk, lensLook, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
@@ -22,13 +22,13 @@ export const mirrorTrace = {
 export const unshaded = { mark: 1.004, band: 0.002 }
 
 export const noonGrade = {
-  contrast: 0.3,
+  contrast: 0.2,
   leafFloor: 0.06,
   leafEdge: 0.12,
-  leafRed: 0.82,
+  leafLead: [1, 1.1] as const,
   leafTint: [0.8, 1, 0.86],
   leafSaturation: 0.4,
-  leafDepth: 0.9,
+  leafDepth: 1,
   skySaturation: 0.35,
   skyContrast: 0.35,
   skyDepth: 0.97,
@@ -280,7 +280,7 @@ export const cinemaLook = {
   shadeMatch: 0.03,
   contrast: 0.14,
   saturation: 1,
-  vignette: 0.26,
+  vignette: 0.18,
   rushReach: 0.07,
   shutterOpen: 0.011,
 } as const
@@ -504,6 +504,8 @@ uniform float glowStrength;
 uniform float shadeStrength;
 uniform float contrast;
 uniform float noon;
+uniform float day;
+uniform float toe;
 uniform float saturation;
 uniform float vignette;
 uniform float aspect;
@@ -523,6 +525,7 @@ ${airChunk}
 ${shaftChunk}
 ${exposureChunk}
 ${gradeChunk}
+${dayChunk}
 ${fringeChunk}
 ${lensChunk}
 float grain(vec2 pixel) {
@@ -603,7 +606,7 @@ void main() {
   if (noon > 0.0) {
     float noonLuma = dot(display, vec3(0.2126, 0.7152, 0.0722));
     float leafChroma = display.g - display.b;
-    float leaf = smoothstep(${noonGrade.leafFloor.toFixed(3)}, ${noonGrade.leafEdge.toFixed(3)}, leafChroma) * smoothstep(${noonGrade.leafRed.toFixed(3)}, 1.0, display.g / max(display.r, 1e-3)) * solid;
+    float leaf = smoothstep(${noonGrade.leafFloor.toFixed(3)}, ${noonGrade.leafEdge.toFixed(3)}, leafChroma) * smoothstep(${noonGrade.leafLead[0].toFixed(3)}, ${noonGrade.leafLead[1].toFixed(3)}, display.g / max(display.r, 1e-3)) * solid;
     vec3 deep = mix(vec3(noonLuma), display * vec3(${noonGrade.leafTint.map((value) => value.toFixed(3)).join(', ')}), 1.0 + ${noonGrade.leafSaturation.toFixed(3)}) * ${noonGrade.leafDepth.toFixed(3)};
     display = mix(display, deep, leaf * noon);
     vec3 crisp = mix(vec3(noonLuma), display, 1.0 + ${noonGrade.skySaturation.toFixed(3)});
@@ -611,7 +614,7 @@ void main() {
     display = mix(display, crisp, (1.0 - solid) * noon);
     display = mix(display, max(display, vec3(${noonGrade.floor.toFixed(3)})), noon);
   }
-  display = mix(display, graded(display), haze);
+  display = mix(display, dayPunch(graded(display), day, toe), haze);
   if (noon > 0.0) {
     vec4 skyRay = unprojection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     float skyRise = dot(normalize(skyRay.xyz / skyRay.w), viewUp);
@@ -637,6 +640,8 @@ void main() {
       shadeFar: { value: cinemaLook.occlusionFade[1] },
       contrast: { value: cinemaLook.contrast },
       noon: { value: 0 },
+      day: { value: 0 },
+      toe: { value: 0 },
       saturation: { value: cinemaLook.saturation },
       vignette: { value: cinemaLook.vignette },
       aspect: { value: 1 },
@@ -826,6 +831,8 @@ void main() {
     if (develop.vignette) develop.vignette.value = cinemaLook.vignette * this.finish
     if (develop.contrast) develop.contrast.value = cinemaLook.contrast * this.finish
     if (develop.noon) develop.noon.value = this.air.noon * this.finish
+    if (develop.day) develop.day.value = this.air.day * this.finish
+    if (develop.toe) develop.toe.value = dayToe(this.air) * this.finish
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
     develop.projection?.value.copy(camera.projectionMatrix)
@@ -845,7 +852,7 @@ void main() {
     sunOnScreen(develop.sunSpot?.value, camera, this.air.sunDirection)
     develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
     if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
-    this.exposure.aim(this.air.sunColor, this.air.sunDirection, this.air.hazeColor)
+    this.exposure.aim(this.air)
     this.exposure.measure(this.renderer, this.scene.texture)
     this.draw(this.develop, null)
   }
@@ -877,6 +884,7 @@ export function skyAir() {
     sunDirection: new THREE.Vector3(0, 1, 0),
     sunColor: new THREE.Color(),
     hazeColor: new THREE.Color(),
+    skylight: 0,
     scatter: new THREE.Vector3(1, 1, 1),
     closure: new THREE.Vector4(),
     clouds: 0.5,
@@ -885,9 +893,16 @@ export function skyAir() {
     thin: 0,
     veil: 0,
     noon: 0,
+    day: 0,
     time: 0,
     shadow: null as THREE.LightShadow | null,
   }
+}
+
+export function dayToe(air: Pick<ReturnType<typeof skyAir>, 'day' | 'veil' | 'noon'>) {
+  const { toe, lowSunToe, coverToe } = dayLook
+  const sunny = lowSunToe + (1 - lowSunToe) * air.noon
+  return air.day * toe * (sunny + (coverToe - sunny) * air.veil)
 }
 
 export function shaftDaylight(air: ReturnType<typeof skyAir>) {

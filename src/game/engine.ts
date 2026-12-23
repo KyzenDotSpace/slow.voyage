@@ -138,7 +138,7 @@ import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
-import { wetLook } from './road-surface'
+import { moonGloss, wetLook } from './road-surface'
 import { AntilockRumble, ShuntRumble } from './rumble'
 import { SeatedDriver } from './seated'
 import { storage } from './settings'
@@ -300,6 +300,7 @@ export class RoadEngine {
   lampDim = 0
   lampForced = false
   noon = 0
+  day = 0
   exposureBase = 1
   cloudBase = 0
   shelter = { camera: 0, seen: 0, lamps: 0 }
@@ -1863,6 +1864,7 @@ export class RoadEngine {
       farThin[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
     this.terrain.grassMaterial.fieldUniforms.fieldMurk.value = farMurk[this.settings.weather]
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
+    this.terrain.roadSurface.uniforms.roadGlossKept.value = night && !profile.wet ? moonGloss : 1
     crossingSnow.value = snow
     rockSnow.value = snow
     this.terrain.roadWetness.value = this.world.film.look
@@ -1884,6 +1886,7 @@ export class RoadEngine {
     nightfall.value = profile.dim
     this.lampForced = lampWeather(profile, this.settings.weather)
     this.noon = noonWeight(profile)
+    this.day = 1 - clamp(profile.dim, 0, 1)
     if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
     this.aimHeadlights(
       this.signals.beam(this.lampLevel).high,
@@ -2916,6 +2919,7 @@ export class RoadEngine {
       air.veil = skyUniforms.skyVeil.value
       air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
+      air.day = this.day
       air.mist = this.mistAmount
       air.aloft = this.terrain.grassMaterial.fieldUniforms.fieldVeil.value
       air.thin = this.terrain.grassMaterial.fieldUniforms.fieldThin.value
@@ -2923,6 +2927,7 @@ export class RoadEngine {
       this.closure.mistPlane(air.closure)
       if (this.scene.fog instanceof THREE.FogExp2) {
         air.hazeColor.copy(this.scene.fog.color)
+        air.skylight = this.ambient.intensity * lightBalance.fillLevel
         air.scatter.fromArray(scatterFor(this.scene.fog.density))
       }
       const footprint = bodyFootprint(this.settings)

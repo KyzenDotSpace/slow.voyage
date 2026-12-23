@@ -44,6 +44,8 @@ export const asphaltLook = {
 
 export const asphaltGrain = { painted: 1, photo: 5 / 6 }
 
+export const moonGloss = 0.2
+
 export const wetLook = {
   darken: 0.48,
   darkenVary: 0.2,
@@ -425,6 +427,7 @@ export class RoadSurface {
     roadGravelColor: { value: new THREE.Color('#8f8d82') },
     roadVerge: { value: new THREE.Color('#7b9145') },
     roadRain: { value: 0 },
+    roadGlossKept: { value: 1 },
     roadDryTint: { value: new THREE.Color(1, 1, 1) },
     roadSnow: { value: 0 },
     roadSky: { value: new THREE.Color() },
@@ -524,6 +527,7 @@ uniform vec4 roadBeams[${roadBeamLook.count}];
 ${dippedBeam}
 uniform vec3 roadBeamAims[${roadBeamLook.count}];
 uniform float roadTime;
+uniform float roadGlossKept;
 ${photo ? 'uniform sampler2D roadOrmMap;' : ''}
 ${meadowNoise}
 float roadLine(float offset, float width) {
@@ -762,6 +766,10 @@ if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * origin
 }
 roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 - roadPath*roadWetness*0.002;
 normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(roadRelief)), faceDirection);`,
+      )
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\nreflectedLight.directSpecular *= roadGlossKept;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',

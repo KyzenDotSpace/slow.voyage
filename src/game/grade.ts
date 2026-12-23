@@ -13,13 +13,13 @@ export const gradeLook = {
   blueReach: 42,
   skyCalm: 0.38,
   shadowBelow: 0.32,
-  shadowCalm: 0.5,
+  shadowCalm: 0.25,
   warmFrom: 0.5,
   warm: [0.04, 0.016, -0.034],
   mid: [1, 0.99, 0.95],
-  lift: 0.042,
+  lift: 0.033,
   toe: 0.32,
-  toePower: 1.24,
+  toePower: 1.1,
   liftTint: [1.03, 1.01, 0.92],
 } as const
 
@@ -127,6 +127,31 @@ export function gradeLut() {
 
 const scale = ((gradeLook.size - 1) / gradeLook.size).toFixed(6)
 const offset = (0.5 / gradeLook.size).toFixed(6)
+
+export const dayLook = {
+  contrast: 0.14,
+  color: 0.52,
+  gray: [0.05, 0.24],
+  toe: 0.42,
+  toeFloor: [0.03, 0.12],
+  toeReach: 0.32,
+  lowSunToe: 0.45,
+  coverToe: 0.8,
+} as const
+
+export const dayChunk = `
+vec3 dayPunch(vec3 shown, float day, float toe) {
+  float bend = day * ${dayLook.contrast.toFixed(3)};
+  float red = shown.r + (shown.r * shown.r * (3.0 - 2.0 * shown.r) - shown.r) * bend;
+  float green = shown.g + (shown.g * shown.g * (3.0 - 2.0 * shown.g) - shown.g) * bend;
+  float blue = shown.b + (shown.b * shown.b * (3.0 - 2.0 * shown.b) - shown.b) * bend;
+  float most = max(red, max(green, blue));
+  float rich = (most - min(red, min(green, blue))) / max(most, 0.001);
+  float level = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  float gain = 1.0 + day * smoothstep(${dayLook.gray[0].toFixed(3)}, ${dayLook.gray[1].toFixed(3)}, rich) * (1.0 - rich) * ${dayLook.color.toFixed(3)};
+  float deep = 1.0 - toe * smoothstep(${dayLook.toeFloor[0].toFixed(3)}, ${dayLook.toeFloor[1].toFixed(3)}, level) * (1.0 - smoothstep(0.0, ${dayLook.toeReach.toFixed(3)}, level));
+  return vec3(max(0.0, level + (red - level) * gain) * deep, max(0.0, level + (green - level) * gain) * deep, max(0.0, level + (blue - level) * gain) * deep);
+}`
 
 export const gradeChunk = `
 uniform highp sampler3D gradeLut;

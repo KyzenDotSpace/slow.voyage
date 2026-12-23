@@ -16,13 +16,14 @@ import {
   brightFragment,
   cinemaLook,
   cloudShading,
+  dayToe,
   reflectionTrace,
   shaftDaylight,
   shaftsGlow,
   skyAir,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { gradeChunk, gradeLut } from './grade'
+import { dayChunk, gradeChunk, gradeLut } from './grade'
 import { fringeChunk, lensChunk, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
@@ -233,6 +234,8 @@ class GradeEffect extends Effect {
   sunSpot = new THREE.Uniform(new THREE.Vector3())
   flareColor = new THREE.Uniform(new THREE.Color())
   lensFrame = new THREE.Uniform(0)
+  day = new THREE.Uniform(0)
+  toe = new THREE.Uniform(0)
 
   constructor(exposure: ExposureMeter, lut: THREE.Data3DTexture) {
     super(
@@ -241,8 +244,11 @@ class GradeEffect extends Effect {
 #include <tonemapping_pars_fragment>
 uniform float contrast;
 uniform float saturation;
+uniform float day;
+uniform float toe;
 ${exposureChunk}
 ${gradeChunk}
+${dayChunk}
 ${lensChunk}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 light = (inputColor.rgb + sunFlare(inputBuffer, uv)) * exposureScale();
@@ -251,7 +257,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
   display = mix(vec3(luma), display, saturation);
-  display = grained(graded(display), lensFrame);
+  display = grained(dayPunch(graded(display), day, toe), lensFrame);
   outputColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
 }`,
       {
@@ -263,7 +269,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       },
     )
     this.exposureMap = exposure.uniform as THREE.Uniform<THREE.Texture | null>
-    for (const name of ['exposureMap', 'sunSpot', 'flareColor', 'lensFrame'] as const)
+    for (const name of ['exposureMap', 'sunSpot', 'flareColor', 'lensFrame', 'day', 'toe'] as const)
       this.uniforms.set(name, this[name])
   }
 }
@@ -412,7 +418,9 @@ export class UltraPipeline {
       sunOnScreen(grade.sunSpot.value, camera, this.air.sunDirection)
       grade.flareColor.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
       grade.lensFrame.value = this.frame++ % 64
-      this.exposure.aim(this.air.sunColor, this.air.sunDirection, this.air.hazeColor)
+      grade.day.value = this.air.day
+      grade.toe.value = dayToe(this.air)
+      this.exposure.aim(this.air)
       this.exposure.measure(renderer, source.texture)
       this.develop.render(renderer, source, this.graded, 0)
       this.smooth.render(renderer, this.graded, this.shaded, 0)

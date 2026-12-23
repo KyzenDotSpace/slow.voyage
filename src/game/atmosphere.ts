@@ -15,14 +15,14 @@ export type DayPhase = Exclude<Daylight, 'cycle'>
 const clearSkies: Record<DayPhase, string> = {
   dawn: '#5d82b6',
   day: '#4d86c8',
-  sunset: '#52749f',
+  sunset: '#4d7fa6',
   dusk: '#253358',
   night: '#0c1626',
 }
 const clearHorizons: Record<DayPhase, string> = {
   dawn: '#e6cbbf',
   day: '#c6dbea',
-  sunset: '#f3b47c',
+  sunset: '#f4bd7e',
   dusk: '#bd8c84',
   night: '#1f2e42',
 }
@@ -35,7 +35,7 @@ const clearClouds: Record<DayPhase, string> = {
 }
 const lowSuns: Partial<Record<DayPhase, string>> = {
   dawn: '#ffcf9f',
-  sunset: '#ffb273',
+  sunset: '#ffbd78',
   dusk: '#ff9c7c',
   night: '#9db8e6',
 }
@@ -49,25 +49,29 @@ const sunHeights: Record<DayPhase, number> = {
 }
 const clearSunlight: Record<DayPhase, number> = {
   dawn: 2.6,
-  day: 4.1,
-  sunset: 3.2,
+  day: 4.7,
+  sunset: 3.4,
   dusk: 0.6,
   night: 0.9,
 }
 export const daylight = { sun: clearSunlight.day, sky: 1.35 }
 export const lightBalance = {
   zenithShare: 0.6,
+  clearZenith: 0.8,
+  lowSunZenith: 0.84,
   fillLevel: 0.6,
   fillWhitening: 0.25,
+  lowSunFill: '#93a59c',
+  lowSunNeutral: 0.45,
   bounce: 0.5,
   environment: 0.16,
 }
 export const clearFill: Record<DayPhase, number> = {
-  dawn: 0.26,
-  day: 0.24,
-  sunset: 0.24,
-  dusk: 1.8,
-  night: 0.28,
+  dawn: 0.75,
+  day: 0.45,
+  sunset: 0.53,
+  dusk: 2.4,
+  night: 0.6,
 }
 export const nightAir = { ambient: 0.22 }
 export const veiledSun = { overcast: 0.34, rain: 0.3, storm: 0.2, fog: 0.1 }
@@ -116,6 +120,15 @@ function mixColor(from: string, to: string, amount: number) {
   return `#${scratch.set(from).lerp(scratchTarget.set(to), amount).getHexString()}`
 }
 
+function coolFill(color: string, zenithShare: number) {
+  const { zenithShare: usual, lowSunZenith, lowSunFill, lowSunNeutral } = lightBalance
+  return mixColor(
+    color,
+    lowSunFill,
+    ((zenithShare - usual) / (lowSunZenith - usual)) * lowSunNeutral,
+  )
+}
+
 function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['season']) {
   const night = phase === 'night'
   const storm = weather === 'storm'
@@ -131,6 +144,12 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
         ? veiledSun.rain
         : veiledSun.overcast
   const coveredFill = storm ? 0.8 : raining || weather === 'fog' ? 0.9 : 0.95
+  const zenithShare =
+    covered || phase === 'night'
+      ? lightBalance.zenithShare
+      : lowSun.includes(phase)
+        ? lightBalance.lowSunZenith
+        : lightBalance.clearZenith
   const twilight = phase === 'dawn' ? 0.8 : phase === 'dusk' ? 0.35 : 1
   const sky = covered
     ? shaded(storm ? '#5e6e78' : raining ? '#6f838e' : '#8c9da6', clearSkies.night)
@@ -159,11 +178,12 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     moon: night ? 1 : 0,
     sky,
     horizon,
-    skyFill: mixColor(horizon, sky, lightBalance.zenithShare),
+    skyFill: coolFill(mixColor(horizon, sky, zenithShare), zenithShare),
+    zenithShare,
     cloudColor: covered
       ? shaded(storm ? '#7c8b92' : raining ? '#9dafb4' : '#d0d9d7', clearClouds.night)
       : clearClouds[phase],
-    sun: lowSuns[phase] ?? (covered ? '#d8e3e9' : '#fff3db'),
+    sun: lowSuns[phase] ?? (covered ? '#d8e3e9' : '#ffefd2'),
     sunlight: direct * (1 - veil),
     ambient,
     fill:
@@ -199,16 +219,17 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
   if (!air) return profile
   const horizon = tinted(profile.horizon, air.haze)
   const sky = tinted(profile.sky, air.sky)
+  const shade = 1 + ((air.clearShade ?? 1) - 1) * (1 - profile.veil)
   return {
     ...profile,
     horizon,
     sky,
-    skyFill: mixColor(horizon, sky, lightBalance.zenithShare),
+    skyFill: coolFill(mixColor(horizon, sky, profile.zenithShare), profile.zenithShare),
     sun: tinted(profile.sun, air.sun),
     sunlight: profile.sunlight * (air.sunlight ?? 1),
     ambient: profile.ambient * (air.ambient ?? 1),
-    fill: profile.fill * (air.ambient ?? 1),
-    fog: Math.max(profile.fog * (air.fog ?? 1), profile.shroud * fogBank),
+    fill: profile.fill * (air.ambient ?? 1) * shade,
+    fog: Math.max(profile.fog * (air.fog ?? 1), air.layers ?? 0, profile.shroud * fogBank),
   }
 }
 
