@@ -93,6 +93,29 @@ describe('plants near the road', () => {
     }
   })
 
+  test('the lists are not sent again while the lens only eases a little', () => {
+    const { boulders } = plant()
+    boulders.add(row, flat, 'near')
+    look(boulders, 100)
+    const sent = () =>
+      (boulders.pictured.children as THREE.InstancedMesh[]).map(
+        (mesh) => mesh.instanceMatrix.version,
+      )
+    const before = sent()
+    for (const fov of [60.2, 60.4, 60.6]) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+      boulders.sort(camera, sun)
+    }
+    expect(sent()).toEqual(before)
+    camera.fov = 40
+    camera.updateProjectionMatrix()
+    boulders.sort(camera, sun)
+    expect(sent()).not.toEqual(before)
+    camera.fov = 60
+    camera.updateProjectionMatrix()
+  })
+
   test('nothing in the picture is missing after a short way or a small turn', () => {
     const { boulders } = plant()
     const field = Array.from({ length: 900 }, (_, index) => ({
@@ -260,6 +283,68 @@ describe('plants near the road', () => {
     const idle = made(() => {})
     const reflecting = made((face) => boulders.reflect(face, 0))
     expect((reflecting - idle) / 300).toBeLessThan(0.1)
+  })
+
+  test('lists are sent less often than every frame, and what was sent always matches them', () => {
+    const { boulders } = plant()
+    const field = Array.from({ length: 900 }, (_, index) => ({
+      ...at(Math.floor(index / 30) * 14),
+      x: (index % 30) * 6 - 87,
+    }))
+    boulders.add(field, flat, 'near')
+    const sent = new Map<THREE.InstancedBufferAttribute, { copy: Float32Array; version: number }>()
+    const meshes = () =>
+      [
+        ...boulders.pictured.children,
+        ...boulders.mirrored.children,
+        ...casting(boulders),
+      ] as THREE.InstancedMesh[]
+    let bytes = 0
+    let whole = 0
+    const upload = () => {
+      for (const mesh of meshes()) {
+        if (!mesh.visible) continue
+        whole += mesh.count * 64
+        const matrices = mesh.instanceMatrix
+        const known = sent.get(matrices)
+        if (!known) {
+          sent.set(matrices, { copy: Float32Array.from(matrices.array), version: matrices.version })
+          matrices.clearUpdateRanges()
+          continue
+        }
+        if (known.version === matrices.version) continue
+        known.version = matrices.version
+        if (matrices.updateRanges.length === 0) {
+          known.copy.set(matrices.array)
+          bytes += matrices.array.length * 4
+        }
+        for (const { start, count } of matrices.updateRanges) {
+          known.copy.set(matrices.array.subarray(start, start + count), start)
+          bytes += count * 4
+        }
+        matrices.clearUpdateRanges()
+      }
+    }
+    for (let step = 0; step < 160; step++) {
+      const s = step * 2.5
+      camera.fov = 60 + Math.sin(step * 0.3) * 0.4
+      camera.updateProjectionMatrix()
+      look(boulders, s, Math.sin(step * 0.05) * 0.6)
+      around(s)
+      for (const face of faces) boulders.reflect(face, 0)
+      upload()
+      for (const mesh of meshes()) {
+        if (!mesh.visible) continue
+        const end = mesh.count * 16
+        const known = sent.get(mesh.instanceMatrix)
+        expect(Array.from(known?.copy.subarray(0, end) ?? [])).toEqual(
+          Array.from(mesh.instanceMatrix.array.subarray(0, end)),
+        )
+      }
+    }
+    camera.fov = 60
+    camera.updateProjectionMatrix()
+    expect(bytes).toBeLessThan(whole * 0.5)
   })
 
   test('shadows come from light copies, behind the camera too, but not from outside the shadow map', () => {
