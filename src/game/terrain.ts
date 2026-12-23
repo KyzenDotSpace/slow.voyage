@@ -1309,7 +1309,6 @@ export class Terrain {
     }
     this.meadow?.update(x, s)
     this.boulders?.follow(s)
-    this.boulders?.sort(x, s)
     let from = current
     let to = current
     while (this.tiles.has(from - 1)) from--

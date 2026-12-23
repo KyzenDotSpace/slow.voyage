@@ -194,16 +194,24 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
       { kind: 'stone', x: -6, s: 1300.25, yaw: 1.1, size: 2, radius: 1, rise: 0.8 },
     ]
     boulders.add(placed, () => ({ ground: 0, slope: null }), 'near')
-    const where = () => {
-      scene.updateMatrixWorld()
-      const mesh = boulders.group.children[0] as THREE.InstancedMesh
-      const matrix = new THREE.Matrix4()
-      return placed.map((_, index) => {
-        mesh.getMatrixAt(index, matrix)
-        matrix.premultiply(mesh.matrixWorld)
-        return -matrix.elements[14]
+    const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
+    const sun = new THREE.DirectionalLight()
+    const matrix = new THREE.Matrix4()
+    const where = () =>
+      placed.map(({ x, s }) => {
+        camera.position.set(x, 1, 10 - s)
+        sun.target.position.set(x, 0, -s)
+        sun.position.set(x - 90, 110, -s - 80)
+        boulders.sort(camera, sun)
+        scene.updateMatrixWorld()
+        const [mesh] = boulders.pictured.children as THREE.InstancedMesh[]
+        const found = Array.from({ length: mesh?.count ?? 0 }, (_, index) => {
+          mesh?.getMatrixAt(index, matrix)
+          if (mesh) matrix.premultiply(mesh.matrixWorld)
+          return -matrix.elements[14]
+        })
+        return found.find((at) => Math.abs(at - s) < 1) ?? Number.NaN
       })
-    }
     expect(where()).toEqual([900, 1300.25])
     for (const s of [3000, 70_000, far]) {
       boulders.follow(s)
