@@ -85,6 +85,23 @@ function reachGarage(page: Page) {
   })
 }
 
+function gameFrames(page: Page, count: number) {
+  return page.evaluate(async (count) => {
+    const voyage = Reflect.get(window, 'voyage')
+    let last = voyage.lastTime
+    let seen = 0
+    const began = performance.now()
+    while (seen < count) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      if (voyage.lastTime !== last) {
+        last = voyage.lastTime
+        seen++
+      }
+      if (performance.now() - began > 20000) throw new Error('The game drew no frames')
+    }
+  }, count)
+}
+
 async function tapPad(page: Page, index: number) {
   const hold = (value: number) =>
     page.evaluate(
@@ -96,9 +113,9 @@ async function tapPad(page: Page, index: number) {
       [index, value],
     )
   await hold(1)
-  await rendersOn(page)
+  await gameFrames(page, 2)
   await hold(0)
-  await rendersOn(page)
+  await gameFrames(page, 2)
 }
 
 async function settle(page: Page) {
@@ -298,6 +315,7 @@ test('a controller only does what pause, photo mode and the garage offer', async
     await page.waitForSelector('.photo-hint')
     await pressUnoffered()
     await tapPad(page, pad.a)
+    await page.getByText('Photo saved').waitFor({ timeout: 15000 })
     expect(await page.getByText('Photo saved').count()).toBe(1)
     await tapPad(page, pad.start)
     await page.waitForSelector('.photo-hint', { state: 'detached' })
