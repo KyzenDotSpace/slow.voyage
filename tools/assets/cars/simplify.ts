@@ -16,7 +16,7 @@ interface Primitive {
 }
 
 const kept = new Set(['seam'])
-const weights = { NORMAL: 0.006, COLOR_0: 0.006 }
+const weights = { NORMAL: 0.1, COLOR_0: 0.006 }
 const [source = '', target = '', tolerance = '0.0001'] = process.argv.slice(2)
 const file = Buffer.from(await Bun.file(source).arrayBuffer())
 const jsonLength = file.readUInt32LE(12)
