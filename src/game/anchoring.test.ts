@@ -172,7 +172,7 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
     const geometry = new THREE.BoxGeometry()
     const material = new THREE.MeshStandardMaterial()
     const model = {
-      parts: [{ geometry, material }],
+      parts: [{ geometry, light: geometry, material }],
       rock: true,
       leafy: false,
       glow: 1,
