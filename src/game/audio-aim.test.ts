@@ -6,23 +6,31 @@ import { defaults, World } from './world'
 
 mock.module('./sound-worklet.ts?worker&url', () => ({ default: 'worklet.js' }))
 
-const counts = { aims: 0, values: 0, nodes: 0 }
+const counts = { aims: 0, values: 0, nodes: 0, strays: 0 }
 class FakeParam {
   private held = 0
   get value() {
     return this.held
   }
   set value(next: number) {
+    if (!Number.isFinite(next)) counts.strays++
     this.held = next
     counts.values++
   }
   setTargetAtTime(target: number) {
+    if (!Number.isFinite(target)) counts.strays++
     this.held = target
     counts.aims++
   }
-  setValueAtTime() {}
-  linearRampToValueAtTime() {}
-  exponentialRampToValueAtTime() {}
+  setValueAtTime(next: number) {
+    if (!Number.isFinite(next)) counts.strays++
+  }
+  linearRampToValueAtTime(next: number) {
+    if (!Number.isFinite(next)) counts.strays++
+  }
+  exponentialRampToValueAtTime(next: number) {
+    if (!Number.isFinite(next)) counts.strays++
+  }
   cancelScheduledValues() {}
 }
 class FakeNode {
@@ -110,7 +118,7 @@ async function drive(volume: number) {
   ] as unknown as Parameters<typeof audio.traffic>[0]
   const step = 1 / 60
   const run = (seconds: number, paused = false) => {
-    Object.assign(counts, { aims: 0, values: 0, nodes: 0 })
+    Object.assign(counts, { aims: 0, values: 0, nodes: 0, strays: 0 })
     for (let frame = 0; frame < seconds * 60; frame++) {
       context.currentTime += step
       const input = { ...neutralInput, throttle: 0.6 }
@@ -120,7 +128,7 @@ async function drive(volume: number) {
     }
     return { ...counts }
   }
-  return { audio, context, settings, run }
+  return { audio, car, context, settings, run }
 }
 
 test('a value is sent only once it has moved far enough to hear, and zero always arrives', () => {
@@ -134,6 +142,19 @@ test('a value is sent only once it has moved far enough to hear, and zero always
   expect(strayed(1000, 1001)).toBe(false)
   expect(strayed(1000, 1003)).toBe(true)
   expect(strayed(0.00005, 0)).toBe(true)
+})
+
+test('a value that is not a number never reaches the sound, and the next real one does', () => {
+  const param = new FakeParam()
+  const send = (target: number) => {
+    counts.aims = 0
+    aim(param as unknown as AudioParam, target, 0, 0.1)
+    return counts.aims
+  }
+  expect(
+    [0.4, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.6].map(send),
+  ).toEqual([1, 0, 0, 0, 1])
+  expect(param.value).toBe(0.6)
 })
 
 test('driving sends sound levels at most 20 times a second', async () => {
@@ -151,7 +172,7 @@ test('nothing is sent and nothing is played while muted, and the sound comes bac
   const { audio, context, settings, run } = await drive(0)
   run(2)
   expect(context.suspended).toBe(true)
-  expect(run(5)).toEqual({ aims: 0, values: 0, nodes: 0 })
+  expect(run(5)).toEqual({ aims: 0, values: 0, nodes: 0, strays: 0 })
   audio.relay(true)
   audio.thud(3, 1)
   expect(audio.bus).toBeNull()
@@ -161,4 +182,21 @@ test('nothing is sent and nothing is played while muted, and the sound comes bac
   expect(context.suspended).toBe(false)
   expect(back.aims).toBeGreaterThan(0)
   expect(back.values).toBeGreaterThan(0)
+})
+
+test('a car whose numbers have gone bad sends nothing to the sound', async () => {
+  const { audio, car, context, settings } = await drive(0.6)
+  const input = { ...neutralInput, throttle: 0.6 }
+  for (let frame = 0; frame < 120; frame++) {
+    context.currentTime += 1 / 60
+    car.update(1 / 60, input, settings)
+    audio.update(car, input, settings, false, 1 / 60)
+  }
+  for (const key of ['x', 'y', 's', 'speed', 'lateralSpeed', 'yaw'] as const) car[key] = Number.NaN
+  counts.strays = 0
+  for (let frame = 0; frame < 120; frame++) {
+    context.currentTime += 1 / 60
+    audio.update(car, input, settings, false, 1 / 60)
+  }
+  expect(counts.strays).toBe(0)
 })
