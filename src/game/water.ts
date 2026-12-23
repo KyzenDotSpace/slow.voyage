@@ -20,7 +20,12 @@ export const waterBody = {
   mirror: 0.9,
   sharp: 0.45,
   gustBlur: 1.8,
+  probeTexels: 8,
 } as const
+
+export function probeBlur(size: number) {
+  return size > waterBody.probeTexels ? Math.log2(size / waterBody.probeTexels) : 0
+}
 
 export const waterCover = {
   sheen: 0.48,
@@ -136,6 +141,7 @@ export class Water {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
   private reflection = { value: null as THREE.CubeTexture | null }
   private reflectionStrength = { value: 0 }
+  private reflectionBlur = { value: 0 }
   shore: ShoreDepth | null
   private hue = { h: 0, s: 0, l: 0 }
   private tint = new THREE.Color()
@@ -166,6 +172,7 @@ export class Water {
         shoreCenter: { value: new THREE.Vector2() },
         waterReflection: this.reflection,
         waterReflectionStrength: this.reflectionStrength,
+        waterReflectionBlur: this.reflectionBlur,
         originSteps,
       },
       vertexShader: `
@@ -196,6 +203,7 @@ uniform float mirrorShare;
 uniform float waterVeil;
 uniform samplerCube waterReflection;
 uniform float waterReflectionStrength;
+uniform float waterReflectionBlur;
 varying vec3 waterPosition;
 ${originShader}
 vec2 rippleHash(vec2 cell) {
@@ -266,7 +274,7 @@ void main() {
   skyline = mix(skyline, skyColor, 0.36);
   if (waterReflectionStrength>0.0 && liquid>0.0) {
     float blur = ${waterBody.sharp.toFixed(2)} + gust * ${waterBody.gustBlur.toFixed(2)} + smoothstep(1.0, 8.0, footprint);
-    vec3 reflected=textureLod(waterReflection,normalize(vec3(bounce.x,max(bounce.y,0.006),bounce.z)),blur).rgb;
+    vec3 reflected=textureLod(waterReflection,normalize(vec3(bounce.x,max(bounce.y,0.006),bounce.z)),max(blur, waterReflectionBlur)).rgb;
     float horizon=1.0-smoothstep(0.07,0.48,bounce.y);
     skyline=mix(skyline,min(reflected,skyline*1.65),waterReflectionStrength*horizon*${waterBody.mirror.toFixed(2)});
   }
@@ -329,9 +337,10 @@ void main() {
     }
     if (this.mesh.material.uniforms.time) this.mesh.material.uniforms.time.value = time
   }
-  reflect(texture: THREE.CubeTexture | null) {
+  reflect(texture: THREE.CubeTexture | null, size = 0) {
     this.reflection.value = texture
     this.reflectionStrength.value = texture ? 1 : 0
+    this.reflectionBlur.value = probeBlur(size)
   }
   setAppearance(settings: Pick<Settings, 'landscape' | 'season'>, profile: AtmosphereProfile) {
     const { landscape } = settings

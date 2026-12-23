@@ -6,6 +6,7 @@ import { originLayout, originSteps } from './origin'
 import {
   bedDepth,
   bedTone,
+  probeBlur,
   ShoreDepth,
   shoreMap,
   skylineShare,
@@ -303,4 +304,17 @@ test('under a covered sky the sea turns darker, rougher and less mirrored, and h
   expect(shader).toContain(`mix(1.0, ${waterCover.haze.toFixed(2)}, waterVeil * liquid)`)
   expect(shader).not.toContain('#include <fog_fragment>')
   water.dispose()
+})
+
+test('the water sees the car reflection only as a soft blur, so roadside trees never print hard blocks on distant water', () => {
+  expect(probeBlur(256)).toBe(5)
+  expect(probeBlur(512)).toBe(6)
+  expect(probeBlur(0)).toBe(0)
+  const water = new Water(new THREE.Scene())
+  const shader = water.mesh.material.fragmentShader
+  expect(shader).toContain('max(blur, waterReflectionBlur)')
+  water.reflect(new THREE.CubeTexture(), 256)
+  expect(water.mesh.material.uniforms.waterReflectionBlur?.value).toBe(5)
+  water.reflect(null)
+  expect(water.mesh.material.uniforms.waterReflectionBlur?.value).toBe(0)
 })
