@@ -4,6 +4,8 @@ export const probeDetail = { size: 256, ultra: 512, near: 0.4, far: 1400, lift: 
 
 const slots = 6 * probeDetail.bands
 
+const untouched = () => {}
+
 function probeStep(frame: number, cadence: number) {
   return Math.floor((frame * probeDetail.bands) / cadence)
 }
@@ -53,6 +55,7 @@ export class ReflectionProbe {
     centre: THREE.Vector3,
     hidden: readonly THREE.Object3D[],
     cadence = 1,
+    before: (camera: THREE.PerspectiveCamera) => void = untouched,
   ) {
     if (!probeDue(this.frame++, cadence)) return
     const face = probeFace(this.slot)
@@ -93,6 +96,7 @@ export class ReflectionProbe {
     this.target.scissor.copy(this.target.viewport)
     this.target.scissorTest = true
     renderer.setRenderTarget(this.target, face)
+    before(camera)
     renderer.render(scene, camera)
     camera.clearViewOffset()
     this.target.viewport.set(0, 0, size, size)

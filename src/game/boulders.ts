@@ -777,6 +777,9 @@ interface Pool {
   capacity: number
   girth: number
   sorted: boolean
+  nearby: number[]
+  gathered: boolean
+  mirror: Drawn | null
 }
 
 interface Drawn {
@@ -784,6 +787,7 @@ interface Drawn {
   count: number
   matrices: THREE.InstancedBufferAttribute
   meshes: THREE.InstancedMesh[]
+  range: { start: number; count: number }
 }
 
 export const plantDetail = {
@@ -791,7 +795,7 @@ export const plantDetail = {
   step: 6,
   turn: 0.14,
   shade: 75,
-  mirror: 120,
+  mirror: { small: 40, large: 300, car: 2.5 },
   lens: Math.tan(Math.PI / 6),
 }
 
@@ -861,9 +865,11 @@ class PlantSight {
     const reach = this.shade + girth + plantDetail.step * 2
     return Math.abs(at.dot(this.across)) < reach && Math.abs(at.dot(this.upward)) < reach
   }
-  mirrors() {
-    return this.at.length() < plantDetail.mirror
-  }
+}
+
+function girthAt(pool: Pool, at: number) {
+  const from = pool.matrices.array
+  return pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
 }
 
 function matricesFor(capacity: number) {
@@ -873,10 +879,13 @@ function matricesFor(capacity: number) {
 
 export class Boulders {
   private sight = new PlantSight()
+  private mirrorEye = new THREE.Vector3(Number.NaN, 0, 0)
+  private mirrorAt = new THREE.Vector3()
   group = new StaticGroup()
   pictured = new THREE.Group()
   mirrored = new THREE.Group()
   private pools = new Map<PlantModel, Map<Pool['band'], Pool>>()
+  private poolList: Pool[] = []
   private looseLooks = new Map<THREE.Material, THREE.Material>()
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
@@ -1062,6 +1071,7 @@ export class Boulders {
   }
   private touch(pool: Pool) {
     pool.sorted = false
+    pool.gathered = false
     pool.matrices.needsUpdate = true
     for (const { share, meshes } of pool.drawn)
       for (const mesh of meshes) {
@@ -1085,8 +1095,7 @@ export class Boulders {
     const close = share('close')
     const apart = share('apart') ?? close
     const shadow = share('shadow')
-    const mirrored = share('mirrored')
-    for (const drawn of pool.drawn) drawn.count = 0
+    for (const drawn of pool.drawn) if (drawn.share !== 'mirrored') drawn.count = 0
     const put = (drawn: Drawn | undefined, at: number) => {
       if (!drawn) return
       const to = drawn.matrices.array
@@ -1101,9 +1110,9 @@ export class Boulders {
       const girth = pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
       if (this.sight.sees(x, y, z, girth)) put(this.sight.near(x, z) ? close : apart, at)
       if (this.sight.shades(x, y, z, girth)) put(shadow, at)
-      if (this.sight.mirrors()) put(mirrored, at)
     }
-    for (const { count, matrices, meshes } of pool.drawn) {
+    for (const { share, count, matrices, meshes } of pool.drawn) {
+      if (share === 'mirrored') continue
       for (const mesh of meshes) {
         mesh.count = count
         mesh.visible = count > 0
@@ -1112,6 +1121,71 @@ export class Boulders {
       matrices.clearUpdateRanges()
       matrices.addUpdateRange(0, count * 16)
       matrices.needsUpdate = true
+    }
+  }
+  reflect(camera: THREE.Camera, along: number) {
+    const eye = this.mirrorAt.setFromMatrixPosition(camera.matrixWorld)
+    eye.z -= along
+    const moved = !(this.mirrorEye.distanceTo(eye) < plantDetail.step)
+    if (moved) this.mirrorEye.copy(eye)
+    const basis = camera.matrixWorld.elements
+    const rx = basis[0] ?? 0
+    const ry = basis[1] ?? 0
+    const rz = basis[2] ?? 0
+    const ux = basis[4] ?? 0
+    const uy = basis[5] ?? 0
+    const uz = basis[6] ?? 0
+    const bx = basis[8] ?? 0
+    const by = basis[9] ?? 0
+    const bz = basis[10] ?? 0
+    const { small, large, car } = plantDetail.mirror
+    for (let index = 0; index < this.poolList.length; index++) {
+      const pool = this.poolList[index] as Pool
+      const mirrored = pool.mirror
+      if (!mirrored) continue
+      const from = pool.matrices.array
+      if (moved || !pool.gathered) {
+        pool.gathered = true
+        pool.nearby.length = 0
+        for (let slot = 0; slot < pool.slots.length; slot++) {
+          const at = slot * 16
+          const girth = girthAt(pool, at)
+          const away = Math.hypot(
+            (from[at + 12] ?? 0) - this.mirrorEye.x,
+            (from[at + 13] ?? 0) - this.mirrorEye.y,
+            (from[at + 14] ?? 0) - this.anchor - this.mirrorEye.z,
+          )
+          if (away < (girth < car ? small : large) + girth + plantDetail.step) pool.nearby.push(at)
+        }
+      }
+      const to = mirrored.matrices.array
+      let count = 0
+      for (let near = 0; near < pool.nearby.length; near++) {
+        const at = pool.nearby[near] ?? 0
+        const x = (from[at + 12] ?? 0) - eye.x
+        const y = (from[at + 13] ?? 0) - eye.y
+        const z = (from[at + 14] ?? 0) - this.anchor - eye.z
+        const edge = girthAt(pool, at) * Math.SQRT2
+        const ahead = -(x * bx + y * by + z * bz)
+        if (Math.abs(x * rx + y * ry + z * rz) - ahead > edge) continue
+        if (Math.abs(x * ux + y * uy + z * uz) - ahead > edge) continue
+        const start = count++ * 16
+        for (let value = 0; value < 16; value++) to[start + value] = from[at + value] ?? 0
+      }
+      mirrored.count = count
+      for (let part = 0; part < mirrored.meshes.length; part++) {
+        const mesh = mirrored.meshes[part] as THREE.InstancedMesh
+        mesh.count = count
+        mesh.visible = count > 0
+      }
+      if (!count) continue
+      const ranges = mirrored.matrices.updateRanges
+      mirrored.range.count = count * 16
+      if (ranges.length !== 1 || ranges[0] !== mirrored.range) {
+        ranges.length = 0
+        ranges.push(mirrored.range)
+      }
+      mirrored.matrices.needsUpdate = true
     }
   }
   private placed(
@@ -1213,8 +1287,12 @@ export class Boulders {
           }),
         ),
         sorted: false,
+        nearby: [],
+        gathered: false,
+        mirror: null,
       }
       pair.set(band, pool)
+      this.poolList.push(pool)
       this.grow(pool)
     }
     return pool
@@ -1233,7 +1311,13 @@ export class Boulders {
       own: THREE.InstancedBufferAttribute,
       light: boolean,
     ) => {
-      const drawn: Drawn = { share, count: 0, matrices: own, meshes: [] }
+      const drawn: Drawn = {
+        share,
+        count: 0,
+        matrices: own,
+        meshes: [],
+        range: { start: 0, count: 0 },
+      }
       for (const part of pool.model.parts) {
         const material =
           pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
@@ -1247,6 +1331,7 @@ export class Boulders {
         drawn.meshes.push(mesh)
       }
       pool.drawn.push(drawn)
+      if (share === 'mirrored') pool.mirror = drawn
     }
     if (standing) {
       draw(this.pictured, 'close', matricesFor(capacity), false)
@@ -1259,6 +1344,7 @@ export class Boulders {
     this.touch(pool)
   }
   private clear(pool: Pool) {
+    pool.mirror = null
     for (const { meshes } of pool.drawn.splice(0))
       for (const mesh of meshes) {
         mesh.removeFromParent()
@@ -1281,6 +1367,7 @@ export class Boulders {
     this.looseLooks.clear()
     for (const pool of this.everyPool()) this.clear(pool)
     this.pools.clear()
+    this.poolList.length = 0
     this.group.clear()
     for (const model of this.models.values())
       for (const part of model?.parts ?? []) {
