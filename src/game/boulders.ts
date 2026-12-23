@@ -14,6 +14,7 @@ import { onDryLand, woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
 
 export const boulderLayout = {
+  batch: 6,
   plantReach: 0.5,
   nearest: 7.5,
   farthest: 46,
@@ -34,6 +35,14 @@ export const plantLook = {
   cast: 0.14,
   through: 0.3,
   skyward: 0.6,
+}
+
+type Steps<Result> = Generator<undefined, Result, undefined>
+
+function finished<Result>(steps: Steps<Result>) {
+  let step = steps.next()
+  while (!step.done) step = steps.next()
+  return step.value
 }
 
 export const plantLean = { share: 0.8, reach: 0.6 } as const
@@ -315,6 +324,29 @@ function footingSolids(plant: Boulder, footing: readonly Footing[]) {
   })
 }
 
+export interface StoneSeat {
+  ground: number
+  slope: { x: number; s: number } | null
+}
+
+export function stoneSeat(
+  boulder: Boulder,
+  landscape: Landscape,
+  ground: (x: number, s: number) => number,
+): StoneSeat {
+  const { x, s } = boulder
+  const { reach } = plantLean
+  return {
+    ground: ground(x, s),
+    slope: landscapeProfiles[landscape].kinds[boulder.kind]?.rock
+      ? null
+      : {
+          x: (ground(x + reach, s) - ground(x - reach, s)) / (reach * 2),
+          s: (ground(x, s + reach) - ground(x, s - reach)) / (reach * 2),
+        },
+  }
+}
+
 export function plantSolids(landscape: Landscape, plant: Boulder) {
   const centre = { x: plant.x, s: plant.s, radius: plant.radius }
   const kind = landscapeProfiles[landscape].kinds[plant.kind]
@@ -467,13 +499,13 @@ function rooted(
   }
 }
 
-function sitePlants(
+function* sitePlants(
   world: World,
   start: number,
   length: number,
   rng: () => number,
   group: FloraGroup,
-) {
+): Steps<Boulder[]> {
   const list: Boulder[] = []
   const kinds = landscapeProfiles[world.settings.landscape].kinds
   const options = group.kinds
@@ -488,6 +520,7 @@ function sitePlants(
   )
   const bias = group.bias ?? boulderLayout.plantBias
   for (let attempt = 0; attempt < wanted * 3 && list.length < wanted; attempt++) {
+    if (attempt % boulderLayout.batch === boulderLayout.batch - 1) yield
     const s = start + rng() * length
     const side = rng() > 0.5 ? 1 : -1
     const reach = nearest + rng() ** bias * (farthest - nearest)
@@ -534,6 +567,17 @@ function sitePlants(
   return list
 }
 
+function* plantSteps(
+  world: World,
+  start: number,
+  length: number,
+  rng: () => number,
+  group: FloraGroup | undefined,
+): Steps<Boulder[]> {
+  if (!group || !grows(group, world.settings.season)) return []
+  return clearStones(world, dressed(world, yield* sitePlants(world, start, length, rng, group)))
+}
+
 export function planPlants(
   world: World,
   start: number,
@@ -541,8 +585,7 @@ export function planPlants(
   rng: () => number,
   group: FloraGroup | undefined = landscapeProfiles[world.settings.landscape].flora[0],
 ) {
-  if (!group || !grows(group, world.settings.season)) return []
-  return clearStones(world, dressed(world, sitePlants(world, start, length, rng, group)))
+  return finished(plantSteps(world, start, length, rng, group))
 }
 
 function floraRandom(world: World, tile: number, index: number) {
@@ -551,14 +594,28 @@ function floraRandom(world: World, tile: number, index: number) {
 
 export function floraSites(world: World, start: number, length: number, tile: number) {
   return landscapeProfiles[world.settings.landscape].flora.flatMap((group, index) =>
-    sitePlants(world, start, length, floraRandom(world, tile, index), group),
+    finished(sitePlants(world, start, length, floraRandom(world, tile, index), group)),
   )
 }
 
+export function* floraSteps(
+  world: World,
+  start: number,
+  length: number,
+  tile: number,
+): Steps<Boulder[]> {
+  const planted: Boulder[] = []
+  for (const [index, group] of landscapeProfiles[world.settings.landscape].flora.entries()) {
+    planted.push(
+      ...(yield* plantSteps(world, start, length, floraRandom(world, tile, index), group)),
+    )
+    yield
+  }
+  return planted
+}
+
 export function planFlora(world: World, start: number, length: number, tile: number) {
-  return landscapeProfiles[world.settings.landscape].flora.flatMap((group, index) =>
-    planPlants(world, start, length, floraRandom(world, tile, index), group),
-  )
+  return finished(floraSteps(world, start, length, tile))
 }
 
 export const farFlora = { cell: 32, jitter: 24, thinning: 3 } as const
@@ -922,24 +979,14 @@ export class Boulders {
     this.pose.updateMatrix()
     return this.pose.matrix
   }
-  add(list: Boulder[], ground: (x: number, s: number) => number, band: StoneBand) {
+  add(list: Boulder[], seatOf: (boulder: Boulder) => StoneSeat, band: StoneBand) {
     const held: [Pool, { index: number }][] = []
     if (!this.loaded) return () => {}
     for (const boulder of list) {
       const model = this.model(boulder.kind)
       if (!model) continue
-      const reach = plantLean.reach
-      const slope = model.rock
-        ? null
-        : {
-            x:
-              (ground(boulder.x + reach, boulder.s) - ground(boulder.x - reach, boulder.s)) /
-              (reach * 2),
-            s:
-              (ground(boulder.x, boulder.s + reach) - ground(boulder.x, boulder.s - reach)) /
-              (reach * 2),
-          }
-      const matrix = this.placed(boulder, model, ground(boulder.x, boulder.s), this.anchor, slope)
+      const { ground, slope } = seatOf(boulder)
+      const matrix = this.placed(boulder, model, ground, this.anchor, slope)
       const pool = this.pool(model, band)
       const slot = { index: pool.slots.length }
       if (slot.index >= pool.capacity) this.grow(pool)

@@ -5,6 +5,7 @@ import {
   boulderLayout,
   farFloraSites,
   floraSites,
+  floraSteps,
   planBoulders,
   planFarFlora,
   planFlora,
@@ -13,6 +14,8 @@ import {
   plantSolids,
   seasonKinds,
   shadePlant,
+  stoneSeat,
+  thicketLayout,
 } from './boulders'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
@@ -342,4 +345,48 @@ test('a fallen log blocks the car along its whole length, while standing plants 
   const stump = planFlora(world, 0, 1200, 3).find((plant) => plant.kind === 'stump')
   if (stump)
     expect(plantSolids('forest', stump)).toEqual([{ x: stump.x, s: stump.s, radius: stump.radius }])
+})
+
+test('a section is planted a few plants at a time, so no picture waits for all of them', () => {
+  for (const landscape of landscapeIds) {
+    const world = new World({ ...defaults, landscape, seed: 4417 })
+    let asked = 0
+    const surface = world.surface.bind(world)
+    world.surface = (x, s) => {
+      asked++
+      return surface(x, s)
+    }
+    for (const tile of [3, 40, 101]) {
+      const steps = floraSteps(world, tile * 120, 120, tile)
+      let most = 0
+      let pauses = 0
+      let step = steps.next()
+      for (; !step.done; step = steps.next()) {
+        most = Math.max(most, asked)
+        asked = 0
+        pauses++
+      }
+      asked = 0
+      expect(step.value).toEqual(planFlora(world, tile * 120, 120, tile))
+      expect(pauses).toBeGreaterThanOrEqual(landscapeProfiles[landscape].flora.length)
+      expect(most).toBeLessThanOrEqual(boulderLayout.batch * thicketLayout.most)
+      asked = 0
+    }
+  }
+})
+
+test('plants lean with the ground under them and stones sit level on it', () => {
+  const ground = (x: number, s: number) => 5 + x * 0.2 - s * 0.1
+  const kinds = Object.entries(landscapeProfiles.forest.kinds)
+  const at = { x: 10, s: 20, yaw: 0, size: 1, radius: 0, rise: 0 }
+  const plant = kinds.find(([, kind]) => !kind.rock)?.[0] ?? ''
+  const stone = kinds.find(([, kind]) => kind.rock)?.[0] ?? ''
+  const seat = stoneSeat({ ...at, kind: plant }, 'forest', ground)
+  expect(seat.ground).toBeCloseTo(5, 9)
+  expect(seat.slope?.x).toBeCloseTo(0.2, 9)
+  expect(seat.slope?.s).toBeCloseTo(-0.1, 9)
+  expect(stoneSeat({ ...at, kind: stone }, 'forest', ground)).toEqual({
+    ground: seat.ground,
+    slope: null,
+  })
 })
