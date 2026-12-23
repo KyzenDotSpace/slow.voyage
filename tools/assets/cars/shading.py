@@ -65,6 +65,11 @@ def settle(mesh, light):
         numpy.add.at(count, ends[chosen, a], 1)
     known = count > 0
     light[known] = total[known] / count[known]
+    darkest = numpy.ones(len(light))
+    for a, b in ((0, 1), (1, 0)):
+        numpy.minimum.at(darkest, ends[:, a], light[ends[:, b]])
+    covered = light < darkest - 0.3
+    light[covered] = darkest[covered]
     return light
 
 

@@ -34,10 +34,33 @@ def stations():
     return made
 
 
+class Convex(Line):
+    def __init__(self, *parts):
+        super().__init__(*parts)
+        edge = [Line.point(self, station) for station in stations() if station[0].startswith("front")]
+        edge.append(Line.point(self, ("side", 0, 0)))
+        self.outline = []
+        for point in edge:
+            while len(self.outline) > 1 and self.dents(*self.outline[-2:], point):
+                self.outline.pop()
+            self.outline.append(point)
+
+    @staticmethod
+    def dents(a, b, c):
+        return (b.y - a.y) * (c.x - a.x) >= (b.x - a.x) * (c.y - a.y)
+
+    def point(self, station):
+        spot = super().point(station)
+        if station[0].startswith("front"):
+            spot.x = numpy.interp(spot.y, [p.y for p in self.outline], [p.x for p in self.outline])
+            spot.z = self.height(spot.x, spot.y)
+        return spot
+
+
 def line(width, height, front, rear, keys=KEYS):
     wide = width if callable(width) else curve(width)
     tall = height if callable(height) else curve(height)
-    return Line(wide, lambda x, y: tall(x), list(keys), End(*front), End(*rear))
+    return Convex(wide, lambda x, y: tall(x), list(keys), End(*front), End(*rear))
 
 
 def haunch(front, rear):
