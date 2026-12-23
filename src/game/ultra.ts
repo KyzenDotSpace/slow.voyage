@@ -24,7 +24,7 @@ import {
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { dayChunk, gradeChunk, gradeLut } from './grade'
-import { fringeChunk, lensChunk, sunOnScreen } from './lens'
+import { lensChunk, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyUniforms } from './sky'
@@ -144,7 +144,6 @@ uniform mat4 cameraWorld;
 uniform vec3 viewUp;
 ${airChunk}
 ${shaftChunk}
-${fringeChunk}
 vec3 lensBend = vec3(0.0);
 float grain(const in vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -181,7 +180,7 @@ void mainUv(inout vec2 uv) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   float solid = clamp(inputColor.a, 0.0, 1.0);
-  vec3 color = fringed(inputBuffer, uv, inputColor.rgb, depth < 1.0 ? -viewDepth(depth) : 1e6);
+  vec3 color = inputColor.rgb;
   ${expose('inputBuffer', 'uv', 'depth')}
   ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
   if (depth < 1.0) {

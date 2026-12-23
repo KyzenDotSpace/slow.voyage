@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { dayChunk, dayLook, gradeChunk, gradeLut } from './grade'
-import { fringeChunk, lensChunk, lensLook, sunOnScreen } from './lens'
+import { lensChunk, lensLook, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyChunk, skyUniforms } from './sky'
@@ -526,7 +526,6 @@ ${shaftChunk}
 ${exposureChunk}
 ${gradeChunk}
 ${dayChunk}
-${fringeChunk}
 ${lensChunk}
 float grain(vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -561,7 +560,7 @@ void main() {
   vec4 scene = texture2D(source, sight);
   float depthValue = texture2D(depth, sight).x;
   float solid = depthValue < 1.0 ? 1.0 : clamp(scene.a, 0.0, 1.0);
-  vec3 color = fringed(source, sight, scene.rgb, depthValue < 1.0 ? -viewDepth(depthValue) : 1e6);
+  vec3 color = scene.rgb;
   ${expose('source', 'sight', 'depthValue')}
   ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
   float shadeKey = depthValue < 1.0 ? min(1.0, -viewDepth(depthValue) / shadeFar) : 1.0;
