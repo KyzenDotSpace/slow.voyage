@@ -6,10 +6,12 @@ import {
   type Boulder,
   Boulders,
   boulderMaterial,
+  floraSteps,
   patchiness,
   planBoulders,
-  planFlora,
   plantSolids,
+  type StoneSeat,
+  stoneSeat,
 } from './boulders'
 import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
@@ -195,6 +197,7 @@ export const tileStreaming = {
   groundBatch: 2,
   grassBatch: 400,
   treeBatch: 30,
+  stoneBatch: 12,
   retiredHeld: 3,
   rearDetail: 2,
   woodlandShare: 0.35,
@@ -814,16 +817,28 @@ export class Terrain {
       trunks.push(landmarkSolid(landmark))
     }
     if (this.boulders && !this.boulders.failed) {
-      const scattered = [
-        ...planBoulders(
-          this.world,
-          start,
-          groundLayout.tileLength,
-          random(Math.imul(id, 613) + settings.seed * 211 + 5),
-        ),
-        ...vergeRubble(this.world, start, groundLayout.tileLength, profile.roadside.rubble ?? 0),
-        ...screeApron(this.world, start, groundLayout.tileLength, profile.roadside.scree ?? 0),
-      ]
+      const strewn = planBoulders(
+        this.world,
+        start,
+        groundLayout.tileLength,
+        random(Math.imul(id, 613) + settings.seed * 211 + 5),
+      )
+      yield
+      const rubble = vergeRubble(
+        this.world,
+        start,
+        groundLayout.tileLength,
+        profile.roadside.rubble ?? 0,
+      )
+      yield
+      const scree = screeApron(
+        this.world,
+        start,
+        groundLayout.tileLength,
+        profile.roadside.scree ?? 0,
+      )
+      yield
+      const scattered = [...strewn, ...rubble, ...scree]
         .filter((boulder) => !waterfallClearing(falls, boulder.x, boulder.s))
         .concat(
           planCuttings(
@@ -846,10 +861,6 @@ export class Terrain {
         rise: solid.rise,
         top: groundSurface.sample(solid.x, solid.s) + solid.rise,
       })
-      group.userData.stones = {
-        list: [...scattered],
-        ground: (x: number, s: number) => groundSurface.sample(x, s),
-      }
       for (const boulder of scattered)
         if (boulder.radius > 0)
           trunks.push({
@@ -859,7 +870,9 @@ export class Terrain {
             material: boulderMaterial(settings.landscape, boulder.kind),
             ...standing(boulder),
           })
-      const planted = planFlora(this.world, start, groundLayout.tileLength, id).filter(
+      yield
+      const flora = yield* floraSteps(this.world, start, groundLayout.tileLength, id)
+      const planted = flora.filter(
         (plant) =>
           !waterfallClearing(falls, plant.x, plant.s) &&
           !keptClear(this.world, plant.x, plant.s) &&
@@ -869,7 +882,6 @@ export class Terrain {
             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
           ),
       )
-      group.userData.stones.list.push(...planted)
       for (const plant of planted)
         if (plant.radius > 0)
           for (const solid of plantSolids(settings.landscape, plant))
@@ -878,6 +890,17 @@ export class Terrain {
               material: boulderMaterial(settings.landscape, plant.kind),
               ...standing(plant),
             })
+      yield
+      const list = [...scattered, ...planted]
+      const seats = new Map<Boulder, StoneSeat>()
+      for (const [index, stone] of list.entries()) {
+        if (index && index % tileStreaming.stoneBatch === 0) yield
+        seats.set(
+          stone,
+          stoneSeat(stone, settings.landscape, (x, s) => groundSurface.sample(x, s)),
+        )
+      }
+      group.userData.stones = { list, seats }
     }
     yield
     const beside = this.world.road(start + groundLayout.tileLength / 2).x
@@ -1448,7 +1471,7 @@ export class Terrain {
     const stones = group.userData.stones as
       | {
           list: Boulder[]
-          ground: (x: number, s: number) => number
+          seats: Map<Boulder, StoneSeat>
           shown?: string
         }
       | undefined
@@ -1466,9 +1489,10 @@ export class Terrain {
       return
     }
     const { fixed, loose } = stonesFor(stones.list, gap, low)
+    const seatOf = (stone: Boulder) => stones.seats.get(stone) as StoneSeat
     const releases = [
-      this.boulders.add(fixed, stones.ground, band),
-      this.boulders.add(loose, stones.ground, 'loose'),
+      this.boulders.add(fixed, seatOf, band),
+      this.boulders.add(loose, seatOf, 'loose'),
     ]
     group.userData.release = () => {
       for (const release of releases) release()
