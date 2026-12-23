@@ -1,7 +1,14 @@
 import * as THREE from 'three'
 import { shadowLayer } from './shadow-layer'
 
-export const treePooling = { cell: 30, viewLayer: 5, mirrorLayer: 6, least: 64 } as const
+export const treePooling = {
+  cell: 30,
+  viewLayer: 5,
+  mirrorLayer: 6,
+  least: 64,
+  reach: 2048,
+  ranges: 16,
+} as const
 
 export type PoolPass = 'view' | 'mirror' | 'shade'
 
@@ -33,6 +40,9 @@ interface Pool {
   mesh: THREE.InstancedMesh
   shift: THREE.InstancedBufferAttribute
   sign: number
+  owners: string[]
+  held: Map<string, number[]>
+  dirty: number[]
 }
 
 interface Kind {
@@ -82,6 +92,25 @@ export function cellsOf(mesh: THREE.InstancedMesh, place: THREE.Vector3) {
     cell.box.expandByPoint(corner.copy(sphere.center).addScalar(sphere.radius))
   }
   return [...cells.values()]
+}
+
+function cellKey(source: Source, cell: Cell) {
+  return `${source.id}/${source.revision}/${cell.order}`
+}
+
+export function spans(slots: number[], most: number) {
+  if (!slots.length) return []
+  slots.sort((a, b) => a - b)
+  const out: [number, number][] = []
+  for (const slot of slots) {
+    const last = out[out.length - 1]
+    if (last && slot <= last[0] + last[1]) last[1] = Math.max(last[1], slot - last[0] + 1)
+    else out.push([slot, 1])
+  }
+  if (out.length <= most) return out
+  const first = out[0] as [number, number]
+  const end = out[out.length - 1] as [number, number]
+  return [[first[0], end[0] + end[1] - first[0]] as [number, number]]
 }
 
 function mix(sign: number, value: number) {
@@ -196,43 +225,86 @@ export class TreePool {
     pool.sign = sign
     if (total > pool.shift.count) this.grow(pool, pass, total)
     const first = picks[0]?.[0].place
-    const anchor = pool.mesh.position.copy(first ?? pool.mesh.position)
+    if (first && (!pool.held.size || pool.mesh.position.distanceTo(first) > treePooling.reach))
+      this.restart(pool, first)
+    const wanted = new Map<string, [Source, Cell]>()
+    for (const pick of picks) wanted.set(cellKey(pick[0], pick[1]), pick)
+    for (const [key, slots] of pool.held) if (!wanted.has(key)) this.vacate(pool, key, slots)
+    for (const [key, pick] of wanted) if (!pool.held.has(key)) this.place(pool, key, pick)
+    pool.mesh.count = pool.owners.length
+    this.send(pool)
+  }
+  private restart(pool: Pool, anchor: THREE.Vector3) {
+    pool.mesh.position.copy(anchor)
     pool.mesh.updateMatrix()
     pool.mesh.updateMatrixWorld()
+    pool.held.clear()
+    pool.owners.length = 0
+  }
+  private vacate(pool: Pool, key: string, slots: number[]) {
+    slots.sort((a, b) => b - a)
+    for (const slot of slots) {
+      const last = pool.owners.length - 1
+      if (slot !== last) {
+        this.move(pool, last, slot)
+        const owner = pool.owners[last] as string
+        const list = pool.held.get(owner) as number[]
+        list[list.indexOf(last)] = slot
+        pool.owners[slot] = owner
+        pool.dirty.push(slot)
+      }
+      pool.owners.pop()
+    }
+    pool.held.delete(key)
+  }
+  private move(pool: Pool, from: number, to: number) {
+    const matrices = pool.mesh.instanceMatrix.array as Float32Array
+    matrices.copyWithin(to * 16, from * 16, from * 16 + 16)
+    const shifts = pool.shift.array as Float32Array
+    shifts.copyWithin(to * 2, from * 2, from * 2 + 2)
+    const colors = pool.mesh.instanceColor?.array as Float32Array | undefined
+    colors?.copyWithin(to * 3, from * 3, from * 3 + 3)
+  }
+  private place(pool: Pool, key: string, [source, cell]: [Source, Cell]) {
+    const anchor = pool.mesh.position
     const matrices = pool.mesh.instanceMatrix.array as Float32Array
     const colors = pool.mesh.instanceColor?.array as Float32Array | undefined
     const shifts = pool.shift.array as Float32Array
-    let at = 0
-    for (const [source, cell] of picks) {
-      const from = source.mesh.instanceMatrix.array as Float32Array
-      const tint = source.mesh.instanceColor?.array as Float32Array | undefined
-      const dx = source.place.x - anchor.x
-      const dy = source.place.y - anchor.y
-      const dz = source.place.z - anchor.z
-      for (const index of cell.members) {
-        const read = index * 16
-        const write = at * 16
-        for (let k = 0; k < 16; k++) matrices[write + k] = from[read + k] as number
-        matrices[write + 12] = (matrices[write + 12] as number) + dx
-        matrices[write + 13] = (matrices[write + 13] as number) + dy
-        matrices[write + 14] = (matrices[write + 14] as number) + dz
-        shifts[at * 2] = -dx
-        shifts[at * 2 + 1] = -dz
-        if (colors)
-          for (let k = 0; k < 3; k++)
-            colors[at * 3 + k] = tint ? (tint[index * 3 + k] as number) : 1
-        at++
-      }
+    const from = source.mesh.instanceMatrix.array as Float32Array
+    const tint = source.mesh.instanceColor?.array as Float32Array | undefined
+    const dx = source.place.x - anchor.x
+    const dy = source.place.y - anchor.y
+    const dz = source.place.z - anchor.z
+    const slots: number[] = []
+    for (const index of cell.members) {
+      const at = pool.owners.length
+      const read = index * 16
+      const write = at * 16
+      for (let k = 0; k < 16; k++) matrices[write + k] = from[read + k] as number
+      matrices[write + 12] = (matrices[write + 12] as number) + dx
+      matrices[write + 13] = (matrices[write + 13] as number) + dy
+      matrices[write + 14] = (matrices[write + 14] as number) + dz
+      shifts[at * 2] = -dx
+      shifts[at * 2 + 1] = -dz
+      if (colors)
+        for (let k = 0; k < 3; k++) colors[at * 3 + k] = tint ? (tint[index * 3 + k] as number) : 1
+      pool.owners.push(key)
+      slots.push(at)
+      pool.dirty.push(at)
     }
-    pool.mesh.count = at
+    pool.held.set(key, slots)
+  }
+  private send(pool: Pool) {
+    const ranges = spans(pool.dirty, treePooling.ranges)
+    pool.dirty.length = 0
+    if (!ranges.length) return
     for (const [attribute, size] of [
       [pool.mesh.instanceMatrix, 16],
       [pool.shift, 2],
       [pool.mesh.instanceColor, 3],
     ] as const) {
       if (!attribute) continue
-      attribute.clearUpdateRanges()
-      attribute.addUpdateRange(0, Math.max(1, at) * size)
+      for (const [start, count] of ranges) attribute.addUpdateRange(start * size, count * size)
       attribute.needsUpdate = true
     }
   }
@@ -255,6 +327,9 @@ export class TreePool {
       mesh,
       shift: new THREE.InstancedBufferAttribute(new Float32Array(0), 2),
       sign: 0,
+      owners: [],
+      held: new Map(),
+      dirty: [],
     }
     this.grow(pool, pass, total)
     this.group.add(mesh)
@@ -274,6 +349,9 @@ export class TreePool {
     pool.shift.setUsage(THREE.DynamicDrawUsage)
     mesh.geometry.setAttribute('treeShift', pool.shift)
     pool.sign = 0
+    pool.held.clear()
+    pool.owners.length = 0
+    pool.dirty.length = 0
   }
   clear() {
     for (const kind of this.kinds.values())
@@ -282,6 +360,9 @@ export class TreePool {
         if (!pool) continue
         pool.mesh.count = 0
         pool.sign = 0
+        pool.held.clear()
+        pool.owners.length = 0
+        pool.dirty.length = 0
       }
   }
   dispose() {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { type PoolPass, passLayer, TreePool, treePooling } from './tree-pool'
+import { type PoolPass, passLayer, spans, TreePool, treePooling } from './tree-pool'
 import { random } from './world'
 
 const tileLength = 120
@@ -219,6 +219,52 @@ describe('pooled roadside trees', () => {
     scene.remove(gone)
     pool.update(camera, sun)
     expect(pool.adopted).toBe(sources.length - 2)
+  })
+
+  test('as the view moves, the pools hold exactly what a fresh pool would draw and rewrite only the trees that came or went', () => {
+    const { scene, pool, sources, camera, sun } = stand(21)
+    const written = (pass: PoolPass) => {
+      let count = 0
+      for (const mesh of pool.meshes(pass)) {
+        for (const range of mesh.instanceMatrix.updateRanges) count += range.count / 16
+        mesh.instanceMatrix.clearUpdateRanges()
+      }
+      return count
+    }
+    pool.update(camera, sun)
+    for (const pass of ['view', 'shade'] as const) written(pass)
+    let rewritten = 0
+    let repacked = 0
+    for (let step = 1; step <= 24; step++) {
+      camera.position.z -= 9
+      camera.rotation.y += Math.sin(step) * 0.12
+      camera.updateMatrixWorld()
+      pool.update(camera, sun)
+      const fresh = new TreePool(scene)
+      for (const mesh of sources) fresh.adopt(mesh)
+      fresh.update(camera, sun)
+      scene.updateMatrixWorld(true)
+      for (const pass of ['view', 'shade'] as const) {
+        const now = drawn(pool, pass)
+        const wanted = drawn(fresh, pass)
+        expect(now).toHaveLength(wanted.length)
+        for (const tree of wanted) expect(found(now, tree.world)).toBeDefined()
+        rewritten += written(pass)
+        repacked += wanted.length
+      }
+      fresh.dispose()
+    }
+    expect(repacked).toBeGreaterThan(500)
+    expect(rewritten).toBeLessThan(repacked * 0.4)
+  })
+
+  test('the changed slots go up as a few merged ranges, or one span when they are too scattered', () => {
+    expect(spans([], 4)).toEqual([])
+    expect(spans([9, 3, 4, 5, 10, 4], 4)).toEqual([
+      [3, 3],
+      [9, 2],
+    ])
+    expect(spans([1, 5, 9, 13, 17], 4)).toEqual([[1, 17]])
   })
 
   test('without a sun shadow nothing is drawn into the shadow map', () => {
