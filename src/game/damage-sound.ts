@@ -1,3 +1,4 @@
+import { aim } from './audio-aim'
 import { mixLevels } from './sound-design'
 import { clamp } from './world'
 
@@ -29,8 +30,14 @@ export class DamageSound {
   private hiss: Loop | null = null
   private scrape: Loop | null = null
   private flapPhase = 0
+  private muted = false
+
+  private get playing() {
+    return this.muted ? null : this.bus
+  }
 
   connect(bus: SoundBus | null) {
+    this.muted = !bus
     if (!bus || bus === this.bus || bus.context === this.bus?.context) return
     this.bus = bus
     this.grind = this.loop(bus, 'bandpass', 2400, 1.1)
@@ -39,7 +46,7 @@ export class DamageSound {
   }
 
   clatter(strength: number) {
-    const bus = this.bus
+    const bus = this.playing
     if (!bus) return
     const t = bus.context.currentTime
     const level = mixLevels.impact * damageVoice.clatter * clamp(strength, 0.15, 1)
@@ -56,15 +63,15 @@ export class DamageSound {
   }
 
   drag(level: number, pace: number) {
-    const bus = this.bus
+    const bus = this.playing
     if (!bus || !this.scrape) return
     const t = bus.context.currentTime
-    this.scrape.gain.gain.setTargetAtTime(level * mixLevels.scrape * damageVoice.drag, t, 0.05)
-    this.scrape.filter.frequency.setTargetAtTime(700 + pace * 45, t, 0.1)
+    aim(this.scrape.gain.gain, level * mixLevels.scrape * damageVoice.drag, t, 0.05)
+    aim(this.scrape.filter.frequency, 700 + pace * 45, t, 0.1)
   }
 
   burst() {
-    const bus = this.bus
+    const bus = this.playing
     if (!bus) return
     const t = bus.context.currentTime
     const level = mixLevels.impact * damageVoice.burst
@@ -75,7 +82,7 @@ export class DamageSound {
   }
 
   glass(strength: number) {
-    const bus = this.bus
+    const bus = this.playing
     if (!bus) return
     const t = bus.context.currentTime
     const level = mixLevels.impact * damageVoice.glass * (0.5 + 0.5 * clamp(strength, 0, 1))
@@ -92,20 +99,15 @@ export class DamageSound {
   }
 
   update(rim: number, pace: number, flat: number, revolutions: number, leak: number, dt: number) {
-    const bus = this.bus
+    const bus = this.playing
     if (!bus) return
     const t = bus.context.currentTime
     const moving = clamp(pace / 25, 0, 1)
     if (this.grind) {
-      this.grind.gain.gain.setTargetAtTime(
-        rim * moving * mixLevels.scrape * damageVoice.grind,
-        t,
-        0.06,
-      )
-      this.grind.filter.frequency.setTargetAtTime(1600 + pace * 70, t, 0.1)
+      aim(this.grind.gain.gain, rim * moving * mixLevels.scrape * damageVoice.grind, t, 0.06)
+      aim(this.grind.filter.frequency, 1600 + pace * 70, t, 0.1)
     }
-    if (this.hiss)
-      this.hiss.gain.gain.setTargetAtTime(leak * mixLevels.scrape * damageVoice.hiss, t, 0.1)
+    if (this.hiss) aim(this.hiss.gain.gain, leak * mixLevels.scrape * damageVoice.hiss, t, 0.1)
     if (flat <= 0 || revolutions <= 0) {
       this.flapPhase = 0
       return
@@ -120,12 +122,11 @@ export class DamageSound {
   }
 
   silence() {
-    const bus = this.bus
+    const bus = this.playing
     if (!bus) return
     const t = bus.context.currentTime
-    this.grind?.gain.gain.setTargetAtTime(0, t, 0.05)
-    this.hiss?.gain.gain.setTargetAtTime(0, t, 0.05)
-    this.scrape?.gain.gain.setTargetAtTime(0, t, 0.05)
+    for (const loop of [this.grind, this.hiss, this.scrape])
+      if (loop) aim(loop.gain.gain, 0, t, 0.05)
     this.flapPhase = 0
   }
 

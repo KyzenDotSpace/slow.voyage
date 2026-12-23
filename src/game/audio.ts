@@ -1,3 +1,4 @@
+import { aim, aimLayout, strayed } from './audio-aim'
 import type { ObstacleMaterial } from './collision'
 import { renderImpact } from './impact-sound'
 import { type Caller, type Flyer, LifeSounds, type Listener } from './life-sound'
@@ -23,6 +24,7 @@ import {
   SoundSynth,
   soundChannels,
   soundParams,
+  steadyParams,
   synthName,
 } from './sound-synth'
 import workletUrl from './sound-worklet.ts?worker&url'
@@ -54,6 +56,8 @@ export const masterBus = {
   faint: 0.02,
   fallback: 1024,
 }
+
+const steady = soundParams.map((name) => steadyParams.has(name))
 
 export const impactCache = { steps: 8, massStep: 700, variants: 2, most: 96 }
 
@@ -153,6 +157,9 @@ export class DriveAudio {
   private boostHeld = 0
   private silence = 0
   private resting = false
+  private tuned = 0
+  private tuning = false
+  private sounding = false
   ready: Promise<void> = Promise.resolve()
   worklet = false
   hornHeld = false
@@ -167,6 +174,10 @@ export class DriveAudio {
   prepare(volume: number) {
     if (this.rig || typeof AudioContext === 'undefined') return
     this.start(volume)
+  }
+
+  private get playing() {
+    return this.resting ? undefined : this.rig
   }
 
   start(volume: number, context: BaseAudioContext = this.opened ?? new AudioContext()) {
@@ -319,8 +330,8 @@ export class DriveAudio {
 
   private passers?: TrafficVoices
   traffic(voices: readonly TrafficVoice[]) {
-    const { rig } = this
-    if (!rig || (!this.passers && !voices.length)) return
+    const rig = this.playing
+    if (!rig || !this.tuning || (!this.passers && !voices.length)) return
     this.passers ??= new TrafficVoices(rig.context, rig.noise, rig.outside, rig.echo, 2)
     this.passers.update(voices)
   }
@@ -332,7 +343,7 @@ export class DriveAudio {
     callers: readonly Caller[],
     flyers: readonly Flyer[],
   ) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig || (!this.calls && quiet)) return
     this.calls ??= new LifeSounds(rig.context, rig.noise, rig.outside, rig.echo)
     this.calls.update(listener, this.ambience, this.around.forest, callers, flyers, quiet)
@@ -343,7 +354,7 @@ export class DriveAudio {
   }
   private washer?: { gain: GainNode; filter: BiquadFilterNode }
   workshopHiss(level: number, band: number) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const { context } = rig
     if (!this.washer) {
@@ -362,11 +373,11 @@ export class DriveAudio {
       this.washer = { gain, filter }
     }
     const t = context.currentTime
-    this.washer.gain.gain.setTargetAtTime(level * mixLevels.workshop, t, 0.08)
-    this.washer.filter.frequency.setTargetAtTime(band, t, 0.1)
+    aim(this.washer.gain.gain, level * mixLevels.workshop, t, 0.08)
+    aim(this.washer.filter.frequency, band, t, 0.1)
   }
   ratchet() {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const t = rig.context.currentTime
     const hits = 14 + Math.floor(Math.random() * 6)
@@ -377,7 +388,7 @@ export class DriveAudio {
     }
   }
   stall() {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const t = rig.context.currentTime
     const level = mixLevels.impact * 0.35
@@ -386,7 +397,7 @@ export class DriveAudio {
     this.burst(t, 260, 0.8, level * 0.6, 0.12, 'lowpass')
   }
   relay(on: boolean) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const t = rig.context.currentTime
     const level = mixLevels.relay * (on ? 1 : 0.7)
@@ -394,7 +405,7 @@ export class DriveAudio {
     this.tone(t, on ? 1900 : 1300, on ? 1500 : 1000, level * 0.35, 0.008)
   }
   thunder(delay: number) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const t = rig.context.currentTime + delay
     this.burst(t, 140, 0.7, mixLevels.thunder, 0.5, 'lowpass')
@@ -403,7 +414,7 @@ export class DriveAudio {
   }
 
   cry(voice: CryVoice, scream: boolean, distance: number, delay = 0, passer?: Passer, speed = 0) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const { context } = rig
     const shape = cryVoice(voice, scream, Math.random())
@@ -490,19 +501,19 @@ export class DriveAudio {
   }
 
   get bus() {
-    const rig = this.rig
+    const rig = this.playing
     return rig
       ? { context: rig.context, output: rig.outside, echo: rig.echo, noise: rig.noise }
       : null
   }
 
   get chime() {
-    const rig = this.rig
+    const rig = this.playing
     return rig ? { context: rig.context, output: rig.mix } : null
   }
 
   brushed(hard: boolean) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const t = rig.context.currentTime
     if (hard) {
@@ -515,7 +526,7 @@ export class DriveAudio {
   }
 
   thud(distance: number, heavy: number) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const t = rig.context.currentTime
     const level = mixLevels.impact * earshot(distance) * (0.5 + 0.5 * heavy)
@@ -539,7 +550,7 @@ export class DriveAudio {
     if (!rig) return
     const { context } = rig
     const t = context.currentTime
-    rig.master.gain.setTargetAtTime(paused ? 0 : settings.volume * mixLevels.master, t, 0.15)
+    aim(rig.master.gain, paused ? 0 : settings.volume * mixLevels.master, t, 0.15)
     const silent = paused || settings.volume <= 0
     this.silence = silent ? this.silence + dt : 0
     if (context instanceof AudioContext) {
@@ -551,6 +562,16 @@ export class DriveAudio {
         this.resting = false
         void context.resume()
       }
+    }
+    this.tuned += dt
+    this.tuning = !this.resting && this.tuned >= aimLayout.every
+    if (this.tuning) this.tuned = 0
+    if (this.resting) {
+      this.hits = car.hits
+      this.boostHeld = this.brakeHeld = 0
+      this.surveyed = Number.POSITIVE_INFINITY
+      this.frame.reset()
+      return
     }
     const vehicle = settings.vehicle
     if (this.vehicle !== vehicle) {
@@ -581,25 +602,9 @@ export class DriveAudio {
         send.setValueAtTime(send.value, t)
         send.linearRampToValueAtTime(level < masterBus.faint ? 0 : level, t + masterBus.survey)
       }
-      rig.horn.echoDelay.delayTime.setTargetAtTime(echoDelay(this.around), t, 0.5)
+      aim(rig.horn.echoDelay.delayTime, echoDelay(this.around), t, 0.5)
     }
-    const place = roadCoordinates(car.world, car.x, car.s)
-    const ease = reflectionMix.ease
-    for (const [index, reflect] of rig.reflect.sides.entries()) {
-      const bounce = reflection(
-        this.around,
-        place.distance,
-        car.world.roadway.railOffset,
-        Math.cos(car.yaw - place.road.yaw),
-        this.bounces[index] ?? freshReflection(),
-        index ? 1 : -1,
-      )
-      reflect.delay.delayTime.setTargetAtTime(bounce.delay, t, ease)
-      reflect.gain.gain.setTargetAtTime(paused ? 0 : bounce.level * reflectionMix.send, t, ease)
-      reflect.pan.pan.setTargetAtTime(bounce.pan, t, ease)
-      reflect.tone.frequency.setTargetAtTime(bounce.bright, t, ease)
-      reflect.scatter.gain.setTargetAtTime(paused ? 0 : bounce.scatter, t, ease)
-    }
+    if (this.tuning) this.reflectRoad(rig, car, paused, t)
     const values = this.frame.update(car, input, settings, this.ambience, dt)
     values[paramIndex.fallsPan] = this.around.fallsPan
     if (this.synth) this.synth.params.set(values)
@@ -608,28 +613,15 @@ export class DriveAudio {
       const targets = this.targets
       for (let index = 0; index < targets.length; index++) {
         const value = values[index] as number
-        if (value === sent[index]) continue
+        const last = sent[index] as number
+        if (value === last || (steady[index] && !(this.tuning && strayed(last, value)))) continue
         sent[index] = value
         ;(targets[index] as AudioParam).value = value
       }
     }
 
     const speed = Math.abs(car.speed)
-    const heard = listening(camera, vehicle)
-    const box = car.gearbox
-    const running = box.stalled && box.cranking === 0 ? 0 : 1
-    rig.exhaust.gain.setTargetAtTime(heard.exhaust * mixLevels.engine * running, t, 0.2)
-    rig.bay.gain.setTargetAtTime(
-      heard.bay * mixLevels.engine * mixLevels.intake * 2 * running,
-      t,
-      0.2,
-    )
-    rig.turbo.gain.setTargetAtTime(heard.turbo * mixLevels.turbo * 11 * running, t, 0.2)
-    rig.body.gain.setTargetAtTime(heard.cabin * mixLevels.drumming, t, 0.2)
-    rig.boom.gain.setTargetAtTime(heard.boom * mixLevels.boom, t, 0.2)
-    rig.outside.gain.setTargetAtTime(heard.outside, t, 0.2)
-    rig.cabin.frequency.setTargetAtTime(heard.muffle, t, 0.3)
-    rig.air.gain.setTargetAtTime(heard.air, t, 0.3)
+    if (this.tuning) this.levelCar(rig, car, listening(camera, vehicle), t)
 
     const boosted = car.boosting && !paused
     if (boosted && !this.boostHeld) {
@@ -641,34 +633,12 @@ export class DriveAudio {
       this.burst(t, 3400, 0.5, mixLevels.boost * 1.1, 0.2, 'highpass')
       this.tone(t, 420, 140, mixLevels.boostWhine * 2.2, 0.16)
     }
+    const turned = boosted !== this.boostHeld > 0
     this.boostHeld = boosted ? this.boostHeld + dt : 0
-    const jet = boostVoice(this.boostHeld, car.nitro.level)
-    const { boost, horn } = rig
-    boost.hiss.gain.gain.setTargetAtTime(
-      boosted ? jet.hiss * mixLevels.boost : 0,
-      t,
-      boosted ? 0.07 : 0.12,
-    )
-    boost.hiss.filter.frequency.setTargetAtTime(jet.band, t, 0.2)
-    boost.whine.gain.setTargetAtTime(
-      boosted ? jet.whine * mixLevels.boostWhine : 0,
-      t,
-      boosted ? 0.1 : 0.08,
-    )
-    boost.tone.frequency.setTargetAtTime(boosted ? jet.pitch : 150, t, 0.25)
-
+    if (this.tuning || turned) this.voiceBoost(rig, car, boosted, t)
     const sounding = this.hornHeld && !paused
-    horn.gain.gain.setTargetAtTime(sounding ? mixLevels.horn : 0, t, 0.02)
-    const returning = clamp(0.25 + 0.75 * this.around.enclosure + 0.3 * this.around.forest, 0, 1)
-    horn.echoGain.gain.setTargetAtTime(sounding ? mixLevels.horn * 0.55 * returning : 0, t, 0.02)
-    const shifted = echoPitch(speed)
-    const pitches = hornVoices[vehicle]
-    for (let index = 0; index < horn.echoVoices.length; index++)
-      horn.echoVoices[index]?.frequency.setTargetAtTime(
-        (pitches[index >> 1] ?? 440) * shifted,
-        t,
-        0.1,
-      )
+    if (this.tuning || sounding !== this.sounding) this.voiceHorn(rig, car, vehicle, sounding, t)
+    this.sounding = sounding
 
     if (this.hits < 0) this.hits = car.hits
     if (car.hits !== this.hits) {
@@ -685,6 +655,65 @@ export class DriveAudio {
         this.brakeHeld = 0
       }
     }
+  }
+
+  private reflectRoad(rig: Rig, car: CarPhysics, paused: boolean, t: number) {
+    const place = roadCoordinates(car.world, car.x, car.s)
+    const ease = reflectionMix.ease
+    for (const [index, reflect] of rig.reflect.sides.entries()) {
+      const bounce = reflection(
+        this.around,
+        place.distance,
+        car.world.roadway.railOffset,
+        Math.cos(car.yaw - place.road.yaw),
+        this.bounces[index] ?? freshReflection(),
+        index ? 1 : -1,
+      )
+      aim(reflect.delay.delayTime, bounce.delay, t, ease)
+      aim(reflect.gain.gain, paused ? 0 : bounce.level * reflectionMix.send, t, ease)
+      aim(reflect.pan.pan, bounce.pan, t, ease)
+      aim(reflect.tone.frequency, bounce.bright, t, ease)
+      aim(reflect.scatter.gain, paused ? 0 : bounce.scatter, t, ease)
+    }
+  }
+
+  private levelCar(rig: Rig, car: CarPhysics, heard: ReturnType<typeof listening>, t: number) {
+    const box = car.gearbox
+    const running = box.stalled && box.cranking === 0 ? 0 : 1
+    aim(rig.exhaust.gain, heard.exhaust * mixLevels.engine * running, t, 0.2)
+    aim(rig.bay.gain, heard.bay * mixLevels.engine * mixLevels.intake * 2 * running, t, 0.2)
+    aim(rig.turbo.gain, heard.turbo * mixLevels.turbo * 11 * running, t, 0.2)
+    aim(rig.body.gain, heard.cabin * mixLevels.drumming, t, 0.2)
+    aim(rig.boom.gain, heard.boom * mixLevels.boom, t, 0.2)
+    aim(rig.outside.gain, heard.outside, t, 0.2)
+    aim(rig.cabin.frequency, heard.muffle, t, 0.3)
+    aim(rig.air.gain, heard.air, t, 0.3)
+  }
+
+  private voiceBoost(rig: Rig, car: CarPhysics, boosted: boolean, t: number) {
+    const jet = boostVoice(this.boostHeld, car.nitro.level)
+    const { boost } = rig
+    aim(boost.hiss.gain.gain, boosted ? jet.hiss * mixLevels.boost : 0, t, boosted ? 0.07 : 0.12)
+    aim(boost.hiss.filter.frequency, jet.band, t, 0.2)
+    aim(boost.whine.gain, boosted ? jet.whine * mixLevels.boostWhine : 0, t, boosted ? 0.1 : 0.08)
+    aim(boost.tone.frequency, boosted ? jet.pitch : 150, t, 0.25)
+  }
+
+  private voiceHorn(rig: Rig, car: CarPhysics, vehicle: Vehicle, sounding: boolean, t: number) {
+    const { horn } = rig
+    aim(horn.gain.gain, sounding ? mixLevels.horn : 0, t, 0.02)
+    const returning = clamp(0.25 + 0.75 * this.around.enclosure + 0.3 * this.around.forest, 0, 1)
+    aim(horn.echoGain.gain, sounding ? mixLevels.horn * 0.55 * returning : 0, t, 0.02)
+    if (!sounding) return
+    const shifted = echoPitch(Math.abs(car.speed))
+    const pitches = hornVoices[vehicle]
+    for (let index = 0; index < horn.echoVoices.length; index++)
+      aim(
+        (horn.echoVoices[index] as OscillatorNode).frequency,
+        (pitches[index >> 1] ?? 440) * shifted,
+        t,
+        0.1,
+      )
   }
 
   dispose() {
@@ -797,7 +826,7 @@ export class DriveAudio {
     decay: number,
     type: BiquadFilterType = 'bandpass',
   ) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const { context } = rig
     const source = context.createBufferSource()
@@ -818,7 +847,7 @@ export class DriveAudio {
   }
 
   private tone(t: number, from: number, to: number, peak: number, decay: number) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const { context } = rig
     const oscillator = context.createOscillator()
@@ -842,7 +871,7 @@ export class DriveAudio {
     other: number,
     broke: boolean,
   ) {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     const { context } = rig
     const force = Math.max(1, Math.round(clamp(strength, 0, 1) * impactCache.steps))
@@ -881,7 +910,7 @@ export class DriveAudio {
   }
 
   private airBrake() {
-    const { rig } = this
+    const rig = this.playing
     if (!rig) return
     this.burst(rig.context.currentTime, 2600, 0.4, 0.12, 0.22, 'highpass')
   }

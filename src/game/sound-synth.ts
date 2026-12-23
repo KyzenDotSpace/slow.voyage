@@ -69,6 +69,40 @@ export const soundParams = [
 
 export type SoundParam = (typeof soundParams)[number]
 
+export const steadyParams: ReadonlySet<SoundParam> = new Set([
+  'speed',
+  'roll',
+  'wet',
+  'gravel',
+  'grass',
+  'grains',
+  'squealLeft',
+  'squealRight',
+  'squealPitch',
+  'rough',
+  'skid',
+  'scrub',
+  'scrape',
+  'wade',
+  'brake',
+  'rush',
+  'band',
+  'whistle',
+  'whistlePitch',
+  'buffet',
+  'breeze',
+  'leaves',
+  'rain',
+  'drops',
+  'birds',
+  'insects',
+  'cicadas',
+  'water',
+  'surf',
+  'falls',
+  'fallsPan',
+])
+
 export const paramIndex = Object.fromEntries(
   soundParams.map((name, index) => [name, index]),
 ) as Record<SoundParam, number>
