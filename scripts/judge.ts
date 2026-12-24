@@ -50,7 +50,7 @@ const hold = async (page: Page, ...keys: string[]) => {
   for (const key of keys) await page.keyboard.down(key)
 }
 const autodrive = async (page: Page) => {
-  await page.keyboard.press('f')
+  await page.keyboard.press('y')
   await page.waitForSelector('[data-assistance="full"]')
 }
 
@@ -130,7 +130,7 @@ const scenarios: Scenario[] = [
             if (
               (await page.locator('[data-assistance]').getAttribute('data-assistance')) !== 'full'
             )
-              await page.keyboard.press('f')
+              await page.keyboard.press('y')
         }
     },
   },

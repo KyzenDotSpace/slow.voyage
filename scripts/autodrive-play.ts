@@ -66,7 +66,7 @@ try {
       await Bun.sleep(50)
     }
     await page.locator('.intro .primary-button').click()
-    await page.keyboard.press('f')
+    await page.keyboard.press('y')
     await advance(page, 30)
     await page.evaluate((place) => {
       const voyage = (window as unknown as { voyage: Voyage }).voyage

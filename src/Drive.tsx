@@ -206,7 +206,7 @@ export function Drive() {
             <div className="hud-rest">
               <div className="hud-tools">
                 <IconButton
-                  label={`${autoLabel} ${state.assistance !== 'off' ? 'on' : 'off'} (F)`}
+                  label={`${autoLabel} ${state.assistance !== 'off' ? 'on' : 'off'} (Y)`}
                   active={state.assistance !== 'off'}
                   onClick={toggleAuto}
                 >

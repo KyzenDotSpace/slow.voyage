@@ -252,7 +252,7 @@ async function start(page: Page, km: number) {
     await Bun.sleep(50)
   }
   await page.locator('.intro .primary-button').click()
-  await page.keyboard.press('f')
+  await page.keyboard.press('y')
   await advance(page, lead)
   await page.addStyleTag({ content: '.drive > :not(canvas) { display: none !important; }' })
 }
@@ -405,7 +405,7 @@ async function pose(km: number) {
   page.on('pageerror', (error) => errors.push(error.message))
   try {
     await start(page, km)
-    await page.keyboard.press('f')
+    await page.keyboard.press('y')
     await page.evaluate(
       (s) => {
         const { voyage } = window as unknown as {

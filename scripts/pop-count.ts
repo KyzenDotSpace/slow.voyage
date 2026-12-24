@@ -263,7 +263,7 @@ export async function countPops(options: {
     const pressed = await page.evaluate(() => performance.now())
     await page.locator('.intro .primary-button').click()
     await page.waitForSelector('main.is-driving', { timeout: 20000 })
-    await page.keyboard.press('f')
+    await page.keyboard.press('y')
     await page.evaluate(watchScenery, {
       limit: options.seconds * 1000,
       behind: options.behind ?? false,

@@ -128,7 +128,7 @@ async function open(plan: Plan) {
   await page.locator('.intro .primary-button').click({ timeout: 120000 })
   if (startKm > 0)
     await page.evaluate((s) => (window as unknown as Stage).voyage.travelTo(s), startKm * 1000)
-  await page.keyboard.press('f')
+  await page.keyboard.press('y')
   await page.waitForSelector('[data-assistance="full"]')
   await page.waitForTimeout(3000)
   await page.evaluate((unbounded) => {

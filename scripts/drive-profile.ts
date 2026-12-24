@@ -213,7 +213,7 @@ export async function profileDrive(options: {
     const loaded = performance.now() - opened
     const pressed = await page.evaluate(() => performance.now())
     await page.locator('.intro .primary-button').click({ timeout: 120000 })
-    await page.keyboard.press('f')
+    await page.keyboard.press('y')
     await page.waitForFunction(
       () => {
         const voyage = (

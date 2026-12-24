@@ -225,8 +225,17 @@ export function useDrive() {
       .then(() => announce('Link to this spot copied.'))
       .catch(() => announce('The link is in your address bar.'))
   }
+  const fullscreen = () => {
+    if (document.fullscreenElement)
+      void document.exitFullscreen().catch(() => announce('Fullscreen is unavailable'))
+    else
+      void document.documentElement
+        .requestFullscreen()
+        .catch(() => announce('Fullscreen is unavailable'))
+  }
   const handlers = useRef({
     togglePhoto,
+    fullscreen,
     savePhoto,
     pause,
     toggleAuto,
@@ -248,6 +257,7 @@ export function useDrive() {
   })
   handlers.current = {
     togglePhoto,
+    fullscreen,
     savePhoto,
     pause,
     toggleAuto,
@@ -334,6 +344,7 @@ export function useDrive() {
       instance.onAction = (action) => {
         if (action === 'pause') handlers.current.pause()
         if (action === 'auto') handlers.current.toggleAuto()
+        if (action === 'fullscreen') handlers.current.fullscreen()
         if (action === 'autoMode') handlers.current.cycleAssistance()
         if (action === 'driveMode') handlers.current.cycleDriveMode()
         if (action === 'stalled') handlers.current.teachStall()
@@ -458,14 +469,6 @@ export function useDrive() {
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', settings.daylight === 'night' ? '#121a16' : '#73856d')
   }, [settings.daylight])
-  const fullscreen = () => {
-    if (document.fullscreenElement)
-      void document.exitFullscreen().catch(() => announce('Fullscreen is unavailable'))
-    else
-      void document.documentElement
-        .requestFullscreen()
-        .catch(() => announce('Fullscreen is unavailable'))
-  }
   const touch = (key: 'throttle' | 'brake' | 'steer' | 'boost', value: number) => {
     if (!engine.current) return
     engine.current.setTouch(key, value)
