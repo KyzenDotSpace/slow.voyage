@@ -93,6 +93,16 @@ export interface TreePicture {
   turn?: readonly [least: number, most: number]
 }
 
+export interface Weathering {
+  moss: number
+  lichen: { tones: readonly [string, string]; cover: number } | null
+  streaks: number
+  wet: number
+  dust: number
+}
+
+export const weatheringLimits = { mossy: 0.25, parched: 0.1 } as const
+
 export interface Scene {
   title: string
   subtitle: string
@@ -161,9 +171,22 @@ export interface Scene {
   herds: { species: readonly Species[]; ceiling?: number }
   landmarks: readonly LandmarkKind[]
   harbours?: ShorePalette
+  weathering?: Partial<Weathering>
   dust: string
   grime: string
   mud: string
   damp: number
   sound: { climate: 'temperate' | 'hot' | 'lush'; snowUnderfoot: boolean }
+}
+
+export function weatheringOf({ damp, weathering }: Pick<Scene, 'damp' | 'weathering'>): Weathering {
+  const dryness = Math.max(0, 1 - damp / weatheringLimits.parched)
+  return {
+    moss: Math.min(1, damp / weatheringLimits.mossy),
+    lichen: null,
+    streaks: dryness,
+    wet: Math.min(1, damp * 2),
+    dust: dryness,
+    ...weathering,
+  }
 }

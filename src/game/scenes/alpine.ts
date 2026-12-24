@@ -374,6 +374,7 @@ export const alpine: Scene = {
     walls: ['#efe8d8', '#f3eee2', '#e6d5b0', '#d9c7a3', '#c98d5a'],
     roofs: ['#5a3a2a', '#4a3a30', '#9a4a32', '#6b6660'],
   },
+  weathering: { wet: 0, lichen: { tones: ['#a67c46', '#a9ada0'], cover: 0.6 } },
   dust: '#aca69a',
   grime: '#8d877b',
   mud: '#433e36',

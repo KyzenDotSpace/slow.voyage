@@ -222,6 +222,7 @@ export const forest: Scene = {
     walls: ['#e9d9b5', '#d8a86a', '#c9785a', '#efe6d2', '#e3c38f'],
     roofs: ['#a24a30', '#8e3f2a', '#b5583a'],
   },
+  weathering: { wet: 0 },
   dust: '#7d6a52',
   grime: '#6c5c48',
   mud: '#2a2118',

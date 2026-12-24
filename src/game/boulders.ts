@@ -6,7 +6,13 @@ import { lightened, simplifierReady } from './light-model'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { clearStones } from './road-clearance'
-import type { FloraGroup, Footing, RoadsideKind } from './scenes/scene'
+import {
+  type FloraGroup,
+  type Footing,
+  type RoadsideKind,
+  type Scene,
+  weatheringOf,
+} from './scenes/scene'
 import { shadowLayer } from './shadow-layer'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
@@ -66,10 +72,45 @@ export const rockFace = {
   lowScale: 0.8,
   mossGrain: 7,
   mossDepth: 0.7,
+  steep: [0.25, 0.65],
+  streakTurns: [7, 17],
+  streakEdge: [0.2, 0.75],
+  streakTone: [0.44, 0.38, 0.36],
+  wetTone: [0.34, 0.37, 0.38],
+  wetGloss: 0.45,
+  lichenEdge: [0.17, 0.29],
+  dustUp: [0.4, 1],
+  dustDepth: 0.5,
   detail: [40, 60],
   cool: [0.86, 0.9, 0.97],
   warm: [1.12, 1.04, 0.92],
 } as const
+
+export const rockWeather = {
+  rockMossTone: { value: new THREE.Color().setRGB(...rockFace.moss) },
+  rockMossDepth: { value: rockFace.mossDepth as number },
+  rockLichenWarm: { value: new THREE.Color() },
+  rockLichenPale: { value: new THREE.Color() },
+  rockLichenCover: { value: 0 },
+  rockStreaks: { value: 0 },
+  rockWet: { value: 0 },
+  rockDustTone: { value: new THREE.Color() },
+  rockDustDepth: { value: 0 },
+}
+
+export function weatherRocks(scene: Pick<Scene, 'damp' | 'dust' | 'weathering'>) {
+  const { moss, lichen, streaks, wet, dust } = weatheringOf(scene)
+  rockWeather.rockMossDepth.value = moss * rockFace.mossDepth
+  if (lichen) {
+    rockWeather.rockLichenWarm.value.set(lichen.tones[0])
+    rockWeather.rockLichenPale.value.set(lichen.tones[1])
+  }
+  rockWeather.rockLichenCover.value = lichen?.cover ?? 0
+  rockWeather.rockStreaks.value = streaks
+  rockWeather.rockWet.value = wet
+  rockWeather.rockDustTone.value.set(scene.dust)
+  rockWeather.rockDustDepth.value = dust * rockFace.dustDepth
+}
 
 export const rockFacets = { planes: 6, depth: [0.6, 0.8], cap: [0.84, 0.94], tilt: 0.35 } as const
 
@@ -109,6 +150,7 @@ export function snowOnRock(material: THREE.MeshStandardMaterial, loose = false) 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rockSnow = rockSnow
     shader.uniforms.rockNoiseMap = rockNoiseMap
+    Object.assign(shader.uniforms, rockWeather)
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -137,6 +179,15 @@ transformed *= 1.0 - smoothstep(${boulderLayout.looseReach[0].toFixed(1)}, ${bou
         '#include <common>',
         `#include <common>
 uniform float rockSnow;
+uniform vec3 rockMossTone;
+uniform float rockMossDepth;
+uniform vec3 rockLichenWarm;
+uniform vec3 rockLichenPale;
+uniform float rockLichenCover;
+uniform float rockStreaks;
+uniform float rockWet;
+uniform vec3 rockDustTone;
+uniform float rockDustDepth;
 varying vec3 rockLocal;
 varying float rockLevel;
 varying float rockSeed;
@@ -169,8 +220,20 @@ if (rockNear > 0.0) {
 }
 vec3 rockTint = mix(vec3(${triple(rockFace.cool)}), vec3(${triple(rockFace.warm)}), rockBand);
 diffuseColor.rgb *= mix(vec3(1.0), rockTint, rockFade) * (1.0 - ${rockFace.partingShade.toFixed(2)} * rockParting) * (1.0 - ${rockFace.crackShade.toFixed(2)} * rockCrack) * (1.0 + ${rockFace.lipLight.toFixed(2)} * rockLip);
-float rockMoss = smoothstep(0.62, 0.8, rockLow * 0.5 + rockGrain * 0.25 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.4 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)})) * ${rockFace.mossDepth.toFixed(2)};
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${triple(rockFace.moss)}) * (0.7 + rockGrain * 0.6), rockMoss);
+if (rockStreaks + rockWet > 0.0) {
+  vec2 rockSide = rockLocal.xz / max(length(rockLocal.xz), 0.05);
+  float rockTurn = atan(rockSide.y, rockSide.x + 1e-5);
+  float rockRun = sin(rockTurn * ${rockFace.streakTurns[0].toFixed(1)} + rockSeed + rockLow * 1.5) * 0.55 + sin(rockTurn * ${rockFace.streakTurns[1].toFixed(1)} + rockSeed * 2.3 + rockLow * 2.5) * 0.45;
+  float rockStreak = smoothstep(${rockFace.streakEdge[0].toFixed(2)}, ${rockFace.streakEdge[1].toFixed(2)}, rockRun + (rockLow - 0.5) * 0.8) * (1.0 - smoothstep(${rockFace.steep[0].toFixed(2)}, ${rockFace.steep[1].toFixed(2)}, abs(rockUp))) * (1.0 - smoothstep(0.08, 0.2, length(fwidth(rockSide))));
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(${triple(rockFace.streakTone)}), rockStreak * rockStreaks) * mix(vec3(1.0), vec3(${triple(rockFace.wetTone)}), rockStreak * rockWet);
+  roughnessFactor *= 1.0 - ${rockFace.wetGloss.toFixed(2)} * rockStreak * rockWet;
+}
+float rockMoss = smoothstep(0.62, 0.8, rockLow * 0.5 + rockGrain * 0.25 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.4 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)})) * rockMossDepth;
+diffuseColor.rgb = mix(diffuseColor.rgb, rockMossTone * (0.7 + rockGrain * 0.6), rockMoss);
+float rockLichen = (1.0 - smoothstep(${rockFace.lichenEdge[0].toFixed(2)}, ${rockFace.lichenEdge[1].toFixed(2)}, rockGrain)) * smoothstep(0.3, 0.5, rockLow) * (1.0 - rockMoss) * rockLichenCover;
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(rockLichenPale, rockLichenWarm, smoothstep(0.52, 0.6, rockLow)), rockLichen);
+float rockDust = smoothstep(${rockFace.dustUp[0].toFixed(2)}, ${rockFace.dustUp[1].toFixed(2)}, rockUp + (rockLow - 0.5) * 0.3) * rockDustDepth;
+diffuseColor.rgb = mix(diffuseColor.rgb, rockDustTone * (0.85 + rockGrain * 0.3), rockDust);
 float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].toFixed(2)}, rockUp) * min(1.0, rockSnow / ${rockCap.slope.toFixed(2)});
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
       )
@@ -948,6 +1011,7 @@ export class Boulders {
     if (wanted === this.wanted) return
     this.wanted = wanted
     this.kinds = kinds
+    weatherRocks(landscapeProfiles[landscape])
     const missing = seasonKinds(kinds, season).filter((kind) => !this.models.has(kind))
     if (!missing.length) {
       this.loaded = true
