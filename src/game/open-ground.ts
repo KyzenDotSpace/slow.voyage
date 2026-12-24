@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { GeometryPool } from './geometry-pool'
-import { GroundWriter, sheerLook } from './ground'
+import { GroundWriter, indexRoom, returnSheet, sheerLook } from './ground'
 import { groundLayout } from './ground-grid'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { fadeObject, releaseFade } from './lod-fade'
@@ -43,79 +43,105 @@ export function* openGeometry(
   const step = size / cells
   const left = node.column * size
   const near = node.row * size
-  const writer = new GroundWriter(world, base, light, near)
-  writer.span = Math.max(writer.span, normalSpan(world.settings.landscape, step))
-  const offsets: number[] = []
-  const indices: number[] = []
-  const banks: (number[] | null)[] = []
   const line = cells + 1
+  const vertices = line * line + line * 4
+  const writer = new GroundWriter(world, base, light, near, vertices)
+  writer.span = Math.max(writer.span, normalSpan(world.settings.landscape, step))
+  const offsets = new Float64Array(vertices)
+  const crossed = new Uint8Array(line)
+  const banks = new Float64Array(line * corridorEdges.length)
   const columns = Array.from({ length: line }, (_, i) => left + i * step)
   for (let row = 0; row <= cells; row++) {
     if (row && row % batch === 0) yield
     const s = near + row * step
     const road = world.road(s)
-    const crossing =
-      left - road.x < groundLayout.reach && left + size - road.x > -groundLayout.reach
-    banks.push(crossing ? corridorEdges.map((edge) => world.height(road.x + edge, s)) : null)
-    writer.row(s, road, columns)
-    for (let column = 0; column <= cells; column++) {
-      const x = left + column * step
-      offsets.push(x - road.x)
-      if (row < cells && column < cells) {
-        const n = row * line + column
-        indices.push(n, n + 1, n + line, n + 1, n + line + 1, n + line)
-      }
+    if (left - road.x < groundLayout.reach && left + size - road.x > -groundLayout.reach) {
+      crossed[row] = 1
+      for (let edge = 0; edge < corridorEdges.length; edge++)
+        banks[row * corridorEdges.length + edge] = world.height(
+          road.x + (corridorEdges[edge] as number),
+          s,
+        )
     }
+    writer.row(s, road, columns)
+    for (let column = 0; column <= cells; column++)
+      offsets[row * line + column] = left + column * step - road.x
   }
   for (let pass = 0; pass < 2; pass++)
     for (let row = 0; row <= cells; row++) {
-      if (!banks[row]) continue
+      if (!crossed[row]) continue
       for (let column = 0; column <= cells; column++) {
         const index = row * line + column
         const inside = offsets[index] ?? 0
         if (Math.abs(inside) >= groundLayout.reach) continue
-        for (const [rowStep, columnStep] of neighbours) {
-          const otherRow = row + rowStep
-          const otherColumn = column + columnStep
+        for (let near = 0; near < neighbours.length; near++) {
+          const otherRow = row + (neighbours[near]?.[0] ?? 0)
+          const otherColumn = column + (neighbours[near]?.[1] ?? 0)
           if (otherRow < 0 || otherRow > cells || otherColumn < 0 || otherColumn > cells) continue
           const other = otherRow * line + otherColumn
           const outside = offsets[other] ?? 0
           const base = writer.heightAt(other)
-          for (const [edgeIndex, edge] of corridorEdges.entries()) {
+          for (let at = 0; at < corridorEdges.length; at++) {
+            const edge = corridorEdges[at] as number
             if ((outside - edge) * (inside - edge) >= 0 || Math.abs(outside) < Math.abs(edge))
               continue
             const share = (edge - outside) / (inside - outside)
-            const bank = Math.min(
-              banks[row]?.[edgeIndex] ?? Number.POSITIVE_INFINITY,
-              banks[otherRow]?.[edgeIndex] ?? Number.POSITIVE_INFINITY,
-            )
+            const here = banks[row * corridorEdges.length + at] ?? 0
+            const there = banks[otherRow * corridorEdges.length + at] ?? 0
+            const bank = crossed[otherRow] ? Math.min(here, there) : here
             writer.lower(index, base + (bank - base) / share)
           }
         }
       }
     }
-  const drop = openLayout.skirt
-  const edge = (index: (step: number) => number) => {
-    const first = writer.count
+  for (let edge = 0; edge < 4; edge++) {
+    const from = edgeStart(edge, cells)
+    const stride = edge < 2 ? 1 : line
     for (let along = 0; along <= cells; along++) {
-      writer.skirt(index(along), drop)
-      offsets.push(offsets[index(along)] ?? 0)
-    }
-    for (let along = 0; along < cells; along++) {
-      const a = index(along)
-      const b = index(along + 1)
-      const c = first + along
-      const d = first + along + 1
-      indices.push(a, b, c, b, d, c, a, c, b, b, c, d)
+      const index = from + along * stride
+      offsets[writer.count] = offsets[index] ?? 0
+      writer.skirt(index, openLayout.skirt)
     }
   }
-  edge((along) => along)
-  edge((along) => cells * line + along)
-  edge((along) => along * line)
-  edge((along) => along * line + cells)
-  const geometry = writer.geometry(indices)
-  geometry.setAttribute('corridorOffset', new THREE.Float32BufferAttribute(offsets, 1))
+  const geometry = writer.geometry(gridIndices(cells))
+  geometry.setAttribute('corridorOffset', new THREE.BufferAttribute(new Float32Array(offsets), 1))
   return geometry
+}
+
+function edgeStart(edge: number, cells: number) {
+  if (edge === 1) return cells * (cells + 1)
+  return edge === 3 ? cells : 0
+}
+
+const grids = new Map<number, Uint16Array | Uint32Array>()
+
+function gridIndices(cells: number) {
+  const known = grids.get(cells)
+  if (known) return known
+  const line = cells + 1
+  const vertices = line * line + line * 4
+  const indices = indexRoom(vertices, cells * cells * 6 + cells * 48)
+  let filled = 0
+  for (let row = 0; row < cells; row++)
+    for (let column = 0; column < cells; column++) {
+      const n = row * line + column
+      for (const corner of [n, n + 1, n + line, n + 1, n + line + 1, n + line])
+        indices[filled++] = corner
+    }
+  for (let edge = 0; edge < 4; edge++) {
+    const from = edgeStart(edge, cells)
+    const stride = edge < 2 ? 1 : line
+    const first = line * line + edge * line
+    for (let along = 0; along < cells; along++) {
+      const a = from + along * stride
+      const b = a + stride
+      const c = first + along
+      const d = c + 1
+      for (const corner of [a, b, c, b, d, c, a, c, b, b, c, d]) indices[filled++] = corner
+    }
+  }
+  grids.set(cells, indices)
+  return indices
 }
 
 export class OpenGround {
@@ -136,10 +162,10 @@ export class OpenGround {
       layout,
       function* (node) {
         const { base, light } = colors()
-        const mesh = new THREE.Mesh(
-          pool.take(yield* openGeometry(world, node, base, light, batch)),
-          material,
-        )
+        const fresh = yield* openGeometry(world, node, base, light, batch)
+        const geometry = pool.take(fresh)
+        if (geometry !== fresh) returnSheet(fresh)
+        const mesh = new THREE.Mesh(geometry, material)
         mesh.position.z = -node.row * nodeSize(node.level)
         mesh.receiveShadow = true
         group.add(mesh)

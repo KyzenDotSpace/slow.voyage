@@ -67,6 +67,16 @@ function flattened(house: House, anchor: number): Cached {
   return { house, position, normal, color }
 }
 
+function sameShown(shown: readonly OpenNode[], last: readonly OpenNode[]) {
+  if (shown.length !== last.length) return false
+  for (let at = 0; at < shown.length; at++) {
+    const a = shown[at] as OpenNode
+    const b = last[at] as OpenNode
+    if (a !== b && (a.level !== b.level || a.column !== b.column || a.row !== b.row)) return false
+  }
+  return true
+}
+
 export class FarShores {
   group = new THREE.Group()
   private mesh: THREE.Mesh | null = null
@@ -74,7 +84,7 @@ export class FarShores {
   private houses = new Map<string, Cached[]>()
   private queue: [number, number][] = []
   private centre: { x: number; s: number } | null = null
-  private signature = ''
+  private lastShown: readonly OpenNode[] = []
   private dirty = false
 
   constructor(private world: World) {
@@ -92,9 +102,8 @@ export class FarShores {
       this.queue = farCells(x, s).filter(([column, row]) => !this.villages.has(`${column}/${row}`))
       this.dirty = true
     }
-    const signature = shown.map((node) => `${node.level}:${node.column}:${node.row}`).join(',')
-    if (signature !== this.signature) {
-      this.signature = signature
+    if (!sameShown(shown, this.lastShown)) {
+      this.lastShown = [...shown]
       this.dirty = true
     }
     const deadline = performance.now() + farShoreLayout.budget
@@ -163,7 +172,7 @@ export class FarShores {
     this.houses.clear()
     this.queue = []
     this.centre = null
-    this.signature = ''
+    this.lastShown = []
   }
 
   dispose() {

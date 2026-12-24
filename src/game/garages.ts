@@ -62,11 +62,20 @@ export function padWeight(u: number, v: number, distance: number) {
   return front * side * back
 }
 
-export function levelled(world: World, x: number, s: number, distance: number, natural: number) {
+export function garageBeside(world: World, s: number) {
   const garage = stretchGarage(world, Math.floor(s / garageLayout.stretch))
-  if (!garage) return natural
+  return garage && Math.abs(s - garage.s) <= padLayout.reach ? garage : null
+}
+
+export function levelled(
+  world: World,
+  garage: Garage,
+  x: number,
+  s: number,
+  distance: number,
+  natural: number,
+) {
   const ds = s - garage.s
-  if (Math.abs(ds) > padLayout.reach) return natural
   const dx = x - garage.x
   const cos = Math.cos(garage.yaw)
   const sin = Math.sin(garage.yaw)
@@ -305,9 +314,12 @@ export function keptClear(world: World, x: number, s: number) {
 }
 
 export function garageClearing(world: World, x: number, s: number) {
-  for (const garage of garagesNear(world, s, garageLayout.clearing)) {
-    if (Math.abs(garage.s - s) > garageLayout.clearing) continue
-    const across = (x - world.road(s).x) * garage.side - world.roadway.widening
+  const { clearing, stretch: length } = garageLayout
+  const last = Math.floor((s + clearing) / length)
+  for (let stretch = Math.floor((s - clearing) / length); stretch <= last; stretch++) {
+    const garage = stretchGarage(world, stretch)
+    if (!garage || Math.abs(garage.s - s) > clearing) continue
+    const across = (x - world.lateral(s).x) * garage.side - world.roadway.widening
     if (across > garageLayout.roadEdge - 0.4 && across < garageLayout.back + 4) return true
   }
   return false

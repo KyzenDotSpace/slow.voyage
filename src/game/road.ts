@@ -60,6 +60,28 @@ export interface RoadSample {
   bank: number
 }
 
+export class RoadPose implements RoadSample {
+  x = 0
+  y = 0
+  dx = 0
+  dy = 0
+  yaw = 0
+  bank = 0
+}
+
+export interface RoadPlace {
+  road: RoadSample
+  s: number
+  distance: number
+}
+
+export class RoadFrame implements RoadPlace {
+  readonly held = new RoadPose()
+  road: RoadSample = this.held
+  s = 0
+  distance = 0
+}
+
 export const roadProfile = {
   crown: 0.025,
   crest: 0.5,
@@ -79,22 +101,31 @@ function softMax(a: number, b: number) {
   return (a + b + Math.sqrt(gap * gap + roadProfile.blend * roadProfile.blend)) / 2
 }
 
-function crossShape(bank: number) {
-  const lean = Math.abs(bank)
-  const inner = softMax(roadProfile.crown, lean)
-  const outer = lean - softMax(0, roadProfile.crown - lean)
-  return { tilt: (Math.sign(bank) * (inner + outer)) / 2, tent: (outer - inner) / 2 }
+function innerFall(lean: number) {
+  return softMax(roadProfile.crown, lean)
+}
+
+function outerFall(lean: number) {
+  return lean - softMax(0, roadProfile.crown - lean)
 }
 
 export function crossfall(bank: number, distance: number) {
-  const { tilt, tent } = crossShape(bank)
+  const lean = Math.abs(bank)
+  const inner = innerFall(lean)
+  const outer = outerFall(lean)
+  const tilt = (Math.sign(bank) * (inner + outer)) / 2
+  const tent = (outer - inner) / 2
   const reach = Math.abs(distance)
   const crest = roadProfile.crest
   return -tilt * distance + tent * (reach - crest + crest * Math.exp(-reach / crest))
 }
 
 export function crossGradient(bank: number, distance: number) {
-  const { tilt, tent } = crossShape(bank)
+  const lean = Math.abs(bank)
+  const inner = innerFall(lean)
+  const outer = outerFall(lean)
+  const tilt = (Math.sign(bank) * (inner + outer)) / 2
+  const tent = (outer - inner) / 2
   return (
     -tilt + tent * Math.sign(distance) * (1 - Math.exp(-Math.abs(distance) / roadProfile.crest))
   )
@@ -125,26 +156,28 @@ export interface RoadLateral {
 }
 
 export function roadCoordinates(
-  world: { road(s: number): RoadSample; lateral?(s: number): RoadLateral },
+  world: { road(s: number, into?: RoadSample): RoadSample; lateral?(s: number): RoadLateral },
   x: number,
   s: number,
   start?: RoadSample,
-) {
+  into?: RoadFrame,
+): RoadPlace {
   let along = s
-  let road = start ?? world.road(along)
-  let lateral: RoadLateral = road
+  let lateral: RoadLateral =
+    start ?? (world.lateral ? world.lateral(along) : world.road(along, into?.held))
   let moved = false
   for (let iteration = 0; iteration < 5; iteration++) {
     const correction = ((x - lateral.x) * lateral.dx + s - along) / (1 + lateral.dx * lateral.dx)
     if (Math.abs(correction) < 0.000001) break
     along += correction
-    lateral = world.lateral ? world.lateral(along) : world.road(along)
+    lateral = world.lateral ? world.lateral(along) : world.road(along, into?.held)
     moved = true
   }
-  if (moved) road = world.road(along)
-  return {
-    road,
-    s: along,
-    distance: (x - road.x) * Math.cos(road.yaw) + (s - along) * Math.sin(road.yaw),
-  }
+  const road = start && !moved ? start : world.road(along, into?.held)
+  const distance = (x - road.x) * Math.cos(road.yaw) + (s - along) * Math.sin(road.yaw)
+  if (!into) return { road, s: along, distance }
+  into.road = road
+  into.s = along
+  into.distance = distance
+  return into
 }

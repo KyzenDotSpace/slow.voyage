@@ -1,6 +1,7 @@
 import type { BikeExhaust } from './bike-exhausts'
 import type { ControllerBindings, ControllerMode } from './controller-bindings'
 import {
+  BridgeFrame,
   bridgeNear,
   crossingAt,
   crossingGround,
@@ -13,17 +14,19 @@ import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
 import {
+  alongSpan,
   drainage,
+  latticeValue,
   roadCurve,
   roadHills,
   roadWave,
   smoothStep,
   swellLayout,
   terrainField,
-  type Wave,
+  Wave,
 } from './field'
-import { levelled, searchingGarage } from './garages'
-import { groundSurface } from './ground-grid'
+import { garageBeside, levelled, searchingGarage } from './garages'
+import { groundSurface, type Slope } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
 import { type BikeId, defaultBike } from './motorcycles'
 import { openSurface } from './open-grid'
@@ -31,7 +34,9 @@ import { PlaceMemory } from './place-memory'
 import { PointMemory } from './point-memory'
 import {
   crossGradient,
+  RoadFrame,
   type RoadLateral,
+  RoadPose,
   type RoadSample,
   type RoadWidth,
   roadCoordinates,
@@ -224,12 +229,53 @@ export const angleDifference = (a: number, b: number) =>
 export function random(seed: number) {
   let n = seed | 0
   return () => {
-    n += 0x6d2b79f5
+    n = (n + 0x6d2b79f5) | 0
     let t = Math.imul(n ^ (n >>> 15), 1 | n)
     t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+export class Draws {
+  private state = new Int32Array(1)
+  constructor(seed = 0) {
+    this.state[0] = seed
+  }
+  restart(seed: number) {
+    this.state[0] = seed
+  }
+  next() {
+    const n = ((this.state[0] as number) + 0x6d2b79f5) | 0
+    this.state[0] = n
+    let t = Math.imul(n ^ (n >>> 15), 1 | n)
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+export interface Surface extends Slope {
+  onRoad: boolean
+  sand: boolean
+}
+
+export class SurfaceSample implements Surface {
+  height = 0
+  onRoad = false
+  sand = false
+  slopeX = 0
+  slopeS = 0
+}
+
+const bendShifts = [0, 77, 37]
+const bendSpans = [1200, 450, 140].map(alongSpan)
+const bendSeeds = [0, 97, 931]
+
+interface Row {
+  center: RoadSample
+  datum: number
+  coast: number
+  easing: number
+}
+
 export class World {
   film: RoadFilm
   private damage = new FenceDamage()
@@ -305,48 +351,44 @@ export class World {
     this.bendAt(s, this.curves.numbers, at)
     return at
   }
-  road(s: number): RoadSample {
-    const known = this.roads.find(s, this.course)
-    if (known >= 0) {
-      const { numbers } = this.roads
-      return {
-        x: numbers[known] as number,
-        y: numbers[known + 1] as number,
-        dx: numbers[known + 2] as number,
-        dy: numbers[known + 3] as number,
-        yaw: numbers[known + 4] as number,
-        bank: numbers[known + 5] as number,
-      }
+  road(s: number, into: RoadSample = new RoadPose()): RoadSample {
+    let at = this.roads.find(s, this.course)
+    if (at < 0) {
+      this.layRoad(s)
+      at = this.roads.claim(s)
+      this.roads.numbers.set(this.laying, at)
     }
-    const road = this.roadAt(s)
-    const at = this.roads.claim(s)
     const { numbers } = this.roads
-    numbers[at] = road.x
-    numbers[at + 1] = road.y
-    numbers[at + 2] = road.dx
-    numbers[at + 3] = road.dy
-    numbers[at + 4] = road.yaw
-    numbers[at + 5] = road.bank
-    return road
+    into.x = numbers[at] as number
+    into.y = numbers[at + 1] as number
+    into.dx = numbers[at + 2] as number
+    into.dy = numbers[at + 3] as number
+    into.yaw = numbers[at + 4] as number
+    into.bank = numbers[at + 5] as number
+    return into
   }
-  private broadWave: Wave = { value: 0, derivative: 0 }
-  private middleWave: Wave = { value: 0, derivative: 0 }
-  private bendWave: Wave = { value: 0, derivative: 0 }
-  private swellWave: Wave = { value: 0, derivative: 0 }
-  private hillWave: Wave = { value: 0, derivative: 0 }
+  private swellWave = new Wave()
+  private hillWave = new Wave()
   private bendAt(s: number, into: Float64Array, at: number) {
     const seed = this.shapeSeed
-    const broad = roadCurve(s, 1200, seed, this.broadWave),
-      middle = roadCurve(s + 77, 450, seed + 97, this.middleWave),
-      bend = roadCurve(s + 37, 140, seed + 931, this.bendWave)
     const shape = roadShapes[this.settings.roadMode]
-    into[at] = broad.value * shape.broad + middle.value * shape.middle + bend.value * shape.bend
-    into[at + 1] =
-      broad.derivative * shape.broad +
-      middle.derivative * shape.middle +
-      bend.derivative * shape.bend
+    for (let part = 0; part < 3; part++) {
+      const size = part === 0 ? shape.broad : part === 1 ? shape.middle : shape.bend
+      const span = bendSpans[part] as number
+      const salt = seed + (bendSeeds[part] as number)
+      const coordinate = (s + (bendShifts[part] as number)) / span
+      const cell = Math.floor(coordinate)
+      const t = coordinate - cell
+      const start = latticeValue(cell, 0, salt)
+      const rise = latticeValue(cell + 1, 0, salt) - start
+      const x = (start + rise * smoothStep(t)) * size
+      const dx = ((rise * 30 * t * t * (t - 1) * (t - 1)) / span) * size
+      into[at] = part ? (into[at] as number) + x : x
+      into[at + 1] = part ? (into[at + 1] as number) + dx : dx
+    }
   }
-  private roadAt(s: number) {
+  private laying = new Float64Array(6)
+  private layRoad(s: number) {
     const seed = this.shapeSeed
     const at = this.bent(s)
     const x = this.curves.numbers[at] as number
@@ -354,12 +396,15 @@ export class World {
     const swell = roadCurve(s, swellLayout.span, seed + 499, this.swellWave),
       hills = roadHills(s + 129, seed + 951, this.hillWave)
     const [base, swellScale, hillScale] = landscapeProfiles[this.settings.landscape].road
-    const y = base + swell.value * swellScale + hills.value * hillScale
-    const dy = swell.derivative * swellScale + hills.derivative * hillScale
+    const { laying } = this
     const run = roadProfile.bankRun
     const turn = Math.atan(this.heading(s + run)) - Math.atan(this.heading(s - run))
-    const bank = superelevation(turn / (2 * run * Math.sqrt(1 + dx * dx)))
-    return { x, y, dx, dy, yaw: Math.atan2(-dx, 1), bank }
+    laying[0] = x
+    laying[1] = base + swell.value * swellScale + hills.value * hillScale
+    laying[2] = dx
+    laying[3] = swell.derivative * swellScale + hills.derivative * hillScale
+    laying[4] = Math.atan2(-dx, 1)
+    laying[5] = superelevation(turn / (2 * run * Math.sqrt(1 + dx * dx)))
   }
   private heights = new PlaceMemory()
   height(position: number, s: number) {
@@ -407,23 +452,20 @@ export class World {
       return height
     }
   }
-  private ground(
-    position: number,
-    s: number,
-    padded: boolean,
-    row?: { center: RoadSample; datum: number; coast: number; easing: number },
-    wild = false,
-  ) {
+  private middle = new RoadPose()
+  private beside = new RoadFrame()
+  private spanning = new BridgeFrame()
+  private ground(position: number, s: number, padded: boolean, row?: Row, wild = false) {
     const shaped = this.shaped(position, s, padded, row, wild)
     if (wild) return shaped
-    const bridge = bridgeNear(this, position, s)
+    const { spanning } = this
+    const bridge = bridgeNear(this, position, s, spanning)
     if (bridge) {
-      const { site, frame } = bridge
       const crossed = crossingGround(
-        site,
-        site.s + frame.along,
-        frame.distance,
-        frame.level,
+        bridge,
+        bridge.s + spanning.along,
+        spanning.distance,
+        spanning.level,
         shaped,
         this.shapeSeed,
         this.roadway.halfWidth,
@@ -432,9 +474,10 @@ export class World {
     }
     const site = crossingAt(this, s)
     if (site?.kind !== 'tunnel') return shaped
-    const center = row?.center ?? this.road(s)
+    const center = row?.center ?? this.road(s, this.middle)
     const offset = position - center.x
-    const frame = Math.abs(offset) < 40 ? roadCoordinates(this, position, s, center) : null
+    const frame =
+      Math.abs(offset) < 40 ? roadCoordinates(this, position, s, center, this.beside) : null
     const square = 1 - smoothStep(clamp((Math.abs(offset) - 20) / 20, 0, 1))
     return crossingGround(
       site,
@@ -450,15 +493,15 @@ export class World {
     position: number,
     s: number,
     padded: boolean,
-    row: { center: RoadSample; datum: number; coast: number; easing: number } | undefined,
+    row: Row | undefined,
     wild: boolean,
   ) {
-    const center = row?.center ?? this.road(s)
+    const center = row?.center ?? this.road(s, this.middle)
     const x = position
     const offset = x - center.x
     const { halfWidth, widening } = this.roadway
     const corridor = 1 - smoothStep(clamp((Math.abs(offset) - 8 - widening) / 12, 0, 1))
-    const frame = corridor ? roadCoordinates(this, x, s, center) : null
+    const frame = corridor ? roadCoordinates(this, x, s, center, this.beside) : null
     const road = frame?.road ?? center
     const d = offset + ((frame?.distance ?? offset) - offset) * corridor
     const distance = Math.abs(d)
@@ -478,8 +521,14 @@ export class World {
           : 0
     const basin = 1 - smoothStep(clamp((distance - coastBasin.start) / coastBasin.fade, 0, 1))
     const coast = Math.min(110, Math.max(0, distance - halfWidth) * 0.26) * coastFactor * basin
-    const easing = row?.easing ?? passEasing(s, profile.passSpacing, seed, smoothStep)
-    const shaped = terraced(hills * profile.relief * easing, profile.terrace, smoothStep) - coast
+    const easing = row
+      ? row.easing
+      : profile.passSpacing
+        ? passEasing(s, profile.passSpacing, seed, smoothStep)
+        : 1
+    const swelling = hills * profile.relief * easing
+    const shaped =
+      (profile.terrace ? terraced(swelling, profile.terrace, smoothStep) : swelling) - coast
     const relief = profile.landform?.(shaped, x, s, d, seed) ?? shaped
     const cut = smoothStep(clamp((relief - 0.6) / 3, 0, 1))
     const blend = wild
@@ -495,7 +544,8 @@ export class World {
         roadLayout.surfaceRecess +
         blend * (relief + eroded),
     )
-    return padded ? levelled(this, x, s, distance, natural) : natural
+    const garage = padded ? garageBeside(this, s) : null
+    return garage ? levelled(this, garage, x, s, distance, natural) : natural
   }
 
   private railMemory = new PointMemory(2)
@@ -529,25 +579,26 @@ export class World {
     )
   }
 
-  surface(x: number, s: number, y = Number.NEGATIVE_INFINITY) {
-    const { road, distance, s: along } = roadCoordinates(this, x, s)
+  private driven = new RoadFrame()
+  surface(x: number, s: number, y = Number.NEGATIVE_INFINITY, into: Surface = new SurfaceSample()) {
+    const { road, distance, s: along } = roadCoordinates(this, x, s, undefined, this.driven)
     const onRoad =
       (Math.abs(distance) <= this.roadway.halfWidth || paved(this, along, distance)) &&
       !overBore(this, along, y - road.y)
-    const grade = road.dy / (1 + road.dx * road.dx)
+    into.onRoad = onRoad
     if (!onRoad) {
-      const ground = groundSurface(this, x, s) ?? openSurface(this, x, s)
-      return { ...ground, onRoad, sand: this.sandy(ground.height, distance) }
+      groundSurface(this, x, s, into) ?? openSurface(this, x, s, into)
+      into.sand = this.sandy(into.height, distance)
+      return into
     }
+    const grade = road.dy / (1 + road.dx * road.dx)
     const fall = crossGradient(road.bank, distance)
-    return {
-      height:
-        roadLevel(road, distance, this.roadway) -
-        potholeDepth(this.settings.roadWear, this.bed, along, distance),
-      onRoad,
-      sand: false,
-      slopeX: grade * road.dx + fall * Math.cos(road.yaw),
-      slopeS: grade + fall * Math.sin(road.yaw),
-    }
+    into.height =
+      roadLevel(road, distance, this.roadway) -
+      potholeDepth(this.settings.roadWear, this.bed, along, distance)
+    into.sand = false
+    into.slopeX = grade * road.dx + fall * Math.cos(road.yaw)
+    into.slopeS = grade + fall * Math.sin(road.yaw)
+    return into
   }
 }

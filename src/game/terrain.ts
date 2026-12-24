@@ -60,7 +60,14 @@ import { backscatterLit } from './lamps'
 import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
 import { fieldTone, groundTones, landscapeProfiles, leafSeason } from './landscapes'
 import { buildLead } from './lod-field'
-import { easyOpenLayout, fogHiding, lightOpenLayout, openLayout, openSurface } from './open-grid'
+import {
+  easyOpenLayout,
+  fogHiding,
+  lightOpenLayout,
+  type OpenNode,
+  openLayout,
+  openSurface,
+} from './open-grid'
 import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
 import { originAlong, originSteps } from './origin'
@@ -310,6 +317,7 @@ export class Terrain {
   palmMaterial: THREE.MeshStandardMaterial
   palms = [palmGeometry(1), palmGeometry(2), palmGeometry(3)]
   fern = fernGeometry(1)
+  private shoreNodes: OpenNode[] = []
   shadeMaterial: THREE.MeshBasicMaterial | null = null
   shadeDisc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
   chevronMaterial: THREE.MeshStandardMaterial
@@ -1235,14 +1243,12 @@ export class Terrain {
     const prefetch = lead > 0 ? { x: this.world.road(s + lead).x, s: s + lead, reach: lead } : null
     this.open.field.update(x, s, floor, prefetch)
     this.scenery.update(x, s, floor, prefetch)
-    this.farShores?.update(
-      x,
-      s,
-      Array.from(this.scenery.field.visible())
-        .filter((tile) => tile.amount >= 1)
-        .map((tile) => tile.node),
-      this.scenery.field.layout.leaf,
-    )
+    if (this.farShores) {
+      const nodes = this.shoreNodes
+      nodes.length = 0
+      for (const tile of this.scenery.field.visible()) if (tile.amount >= 1) nodes.push(tile.node)
+      this.farShores.update(x, s, nodes, this.scenery.field.layout.leaf)
+    }
     this.stream()
     this.foresee(s)
     for (const [id, group] of this.tiles) {

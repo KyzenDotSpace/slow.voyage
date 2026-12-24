@@ -11,7 +11,7 @@ import { groundLayout, groundOffsets } from './ground-grid'
 import { landscapeProfiles, seasonLook } from './landscapes'
 import { openLayout } from './open-grid'
 import { originSteps } from './origin'
-import { type RoadSample, roadCoordinates, roadLevel } from './road'
+import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
 import { loadGroundDetail, loadRockSurface } from './rock'
 import { woodlandCoverage } from './woodland'
 import { clamp, random, type Settings, shoreHeight, type Weather, type World } from './world'
@@ -31,56 +31,137 @@ export function groundGeometry(
 }
 
 export function edgeSkirt(ground: THREE.BufferGeometry, rows: number) {
-  const columns = ground.getAttribute('position').count / (rows + 1)
-  const edges: number[] = []
-  for (const column of [0, columns - 1])
-    for (let row = 0; row <= rows; row++) edges.push(row * columns + column)
+  const line = rows + 1
+  const columns = ground.getAttribute('position').count / line
   const skirt = new THREE.BufferGeometry()
-  for (const [name, attribute] of Object.entries(ground.attributes)) {
+  for (const name in ground.attributes) {
+    const attribute = ground.getAttribute(name)
     const size = attribute.itemSize
-    const values = new Float32Array(edges.length * 2 * size)
-    for (const [index, vertex] of edges.entries())
+    const values = new Float32Array(line * 4 * size)
+    for (let index = 0; index < line * 2; index++) {
+      const vertex = index < line ? index * columns : (index - line) * columns + columns - 1
       for (let part = 0; part < size; part++) {
         const value = attribute.array[vertex * size + part] ?? 0
         values[index * 2 * size + part] = value
         values[(index * 2 + 1) * size + part] =
           name === 'position' && part === 1 ? value - openLayout.skirt : value
       }
+    }
     skirt.setAttribute(name, new THREE.BufferAttribute(values, size))
   }
-  const indices: number[] = []
+  const indices = indexRoom(line * 4, rows * 12)
+  let filled = 0
   for (let row = 0; row < rows; row++) {
     const left = row * 2
-    const right = (rows + 1 + row) * 2
-    indices.push(left, left + 1, left + 2, left + 2, left + 1, left + 3)
-    indices.push(right, right + 2, right + 1, right + 2, right + 3, right + 1)
+    const right = (line + row) * 2
+    for (const corner of [left, left + 1, left + 2, left + 2, left + 1, left + 3])
+      indices[filled++] = corner
+    for (const corner of [right, right + 2, right + 1, right + 2, right + 3, right + 1])
+      indices[filled++] = corner
   }
-  skirt.setIndex(indices)
+  skirt.setIndex(new THREE.BufferAttribute(indices, 1))
   return skirt
+}
+
+class Sheet {
+  readonly position: Float32Array
+  readonly normal: Float32Array
+  readonly color: Float32Array
+  readonly uv: Float32Array
+  readonly roadDistance: Float32Array
+  readonly groveCover: Float32Array
+  readonly bankHeight: Float32Array
+
+  constructor(
+    readonly room: number,
+    from?: Sheet,
+  ) {
+    this.position = new Float32Array(room * 3)
+    this.normal = new Float32Array(room * 3)
+    this.color = new Float32Array(room * 3)
+    this.uv = new Float32Array(room * 2)
+    this.roadDistance = new Float32Array(room)
+    this.groveCover = new Float32Array(room)
+    this.bankHeight = new Float32Array(room)
+    if (from) for (const [name] of sheetParts) this[name].set(from[name])
+  }
+}
+
+const sheetParts = [
+  ['position', 3],
+  ['normal', 3],
+  ['color', 3],
+  ['uv', 2],
+  ['roadDistance', 1],
+  ['groveCover', 1],
+  ['bankHeight', 1],
+] as const
+
+export const sheetPool = { kept: 4 }
+
+const spareSheets = new Map<number, Sheet[]>()
+
+const lent = new WeakMap<THREE.BufferGeometry, Sheet>()
+
+export function returnSheet(geometry: THREE.BufferGeometry) {
+  const sheet = lent.get(geometry)
+  if (!sheet) return
+  lent.delete(geometry)
+  let spare = spareSheets.get(sheet.room)
+  if (!spare) {
+    spare = []
+    spareSheets.set(sheet.room, spare)
+  }
+  if (spare.length < sheetPool.kept) spare.push(sheet)
+}
+
+class Rough {
+  readonly heights: Float64Array
+  readonly besides: Float64Array
+  readonly buried: Uint8Array
+
+  constructor(
+    readonly room: number,
+    from?: Rough,
+  ) {
+    this.heights = new Float64Array(room)
+    this.besides = new Float64Array(room)
+    this.buried = new Uint8Array(room)
+    if (!from) return
+    this.heights.set(from.heights)
+    this.besides.set(from.besides)
+    this.buried.set(from.buried)
+  }
+}
+
+const roughs: Rough[] = []
+
+function takeRough(room: number) {
+  const kept = roughs.pop()
+  return kept && kept.room >= room ? kept : new Rough(room)
 }
 
 export class GroundWriter {
   count = 0
   span = 0.2
-  private positions: number[] = []
-  private normals: number[] = []
-  private colors: number[] = []
-  private uv: number[] = []
-  private roadDistances: number[] = []
-  private groveCover: number[] = []
-  private bankHeights: number[] = []
   private color = new THREE.Color()
   private normal = new THREE.Vector3()
   private shore: THREE.Color
   private snow = new THREE.Color('#dae0dc')
+  private sheet: Sheet
+  private rough: Rough
+  private frame = new RoadFrame()
 
   constructor(
     private world: World,
     private base: THREE.Color,
     private light: THREE.Color,
     private anchor: number,
+    vertices = 1,
   ) {
     this.shore = new THREE.Color(world.settings.season === 'winter' ? '#dde3dc' : '#c5c1a3')
+    this.sheet = spareSheets.get(vertices)?.pop() ?? new Sheet(vertices)
+    this.rough = takeRough(vertices)
   }
 
   private forward: number[] = []
@@ -88,54 +169,78 @@ export class GroundWriter {
   private forwardAt = Number.NaN
   private columns?: readonly number[]
   private tunnel: Crossing | null = null
-  private buried: boolean[] = []
-  private besides: number[] = []
 
   row(s: number, road: RoadSample, columns: readonly number[], offsets?: readonly number[]) {
     const span = this.span
     const ahead = this.world.heightRow(s + span)
     const height = this.world.heightRow(s, road)
+    const width = columns.length
     const previous = this.forward
     this.forward = this.backward
     this.backward = previous
-    if (this.columns !== columns || this.forwardAt !== s - span) {
+    if (offsets || this.columns !== columns || this.forwardAt !== s - span) {
       const behind = this.world.heightRow(s - span)
-      for (const [i, x] of columns.entries()) this.backward[i] = behind(x)
+      for (let i = 0; i < width; i++) this.backward[i] = behind(columns[i] as number)
     }
-    for (const [i, x] of columns.entries()) this.forward[i] = ahead(x)
+    for (let i = 0; i < width; i++) this.forward[i] = ahead(columns[i] as number)
     this.forwardAt = s + span
     this.columns = columns
+    if (this.count + width > this.sheet.room) this.grow(this.count + width)
     let edge = Number.NaN
     let right = 0
     const site = crossingAt(this.world, s, groundLayout.reach)
     this.tunnel = site?.kind === 'tunnel' ? site : null
-    for (const [i, x] of columns.entries()) {
+    for (let i = 0; i < width; i++) {
+      const x = columns[i] as number
       const left = edge === x - span ? right : height(x - span)
       edge = x + span
       right = height(edge)
       const rise = (this.forward[i] ?? 0) - (this.backward[i] ?? 0)
       this.normal.set(-(right - left) / (2 * span), 1, rise / (2 * span)).normalize()
-      this.vertex(x, s, road, offsets?.[i] ?? x - road.x, height(x))
+      this.rough.heights[this.count] = height(x)
+      this.vertex(s, road, columns, offsets, i)
     }
   }
 
-  private vertex(x: number, s: number, road: RoadSample, distance: number, elevation: number) {
+  private grow(count: number) {
+    const room = Math.max(count, this.sheet.room * 2)
+    this.sheet = new Sheet(room, this.sheet)
+    this.rough = new Rough(room, this.rough)
+  }
+
+  private vertex(
+    s: number,
+    road: RoadSample,
+    columns: readonly number[],
+    offsets: readonly number[] | undefined,
+    column: number,
+  ) {
     const world = this.world
     const settings = world.settings
     const profile = landscapeProfiles[settings.landscape]
-    this.positions.push(x, elevation, this.anchor - s)
-    const normal = this.normal
-    this.normals.push(normal.x, normal.y, normal.z)
-    const frame = Math.abs(distance) < 20 ? roadCoordinates(world, x, s, road) : null
-    const across = Math.abs(frame?.distance ?? distance) - world.roadway.halfWidth
-    const buried = !!this.tunnel && crossingSpan(this.tunnel, frame?.s ?? s)
-    this.buried.push(buried)
-    this.besides.push(Math.abs(frame?.distance ?? distance))
-    this.roadDistances.push(buried ? Math.max(across, crossingLayout.clearing.tunnel) : across)
-    this.bankHeights.push(
-      elevation - (frame ? roadLevel(frame.road, frame.distance, world.roadway) : road.y),
-    )
-    this.uv.push(x / 7, s / 7 - Math.floor(this.anchor / 7))
+    const { sheet, rough, normal } = this
+    const index = this.count++
+    const at = index * 3
+    const x = columns[column] as number
+    const distance = offsets?.[column] ?? x - road.x
+    const elevation = rough.heights[index] as number
+    sheet.position[at] = x
+    sheet.position[at + 1] = elevation
+    sheet.position[at + 2] = this.anchor - s
+    sheet.normal[at] = normal.x
+    sheet.normal[at + 1] = normal.y
+    sheet.normal[at + 2] = normal.z
+    const frame = Math.abs(distance) < 20 ? roadCoordinates(world, x, s, road, this.frame) : null
+    const away = Math.abs(frame ? frame.distance : distance)
+    const across = away - world.roadway.halfWidth
+    const buried = !!this.tunnel && crossingSpan(this.tunnel, frame ? frame.s : s)
+    rough.buried[index] = buried ? 1 : 0
+    rough.besides[index] = away
+    sheet.roadDistance[index] = buried ? Math.max(across, crossingLayout.clearing.tunnel) : across
+    sheet.bankHeight[index] =
+      elevation - (frame ? roadLevel(frame.road, frame.distance, world.roadway) : road.y)
+    sheet.uv[index * 2] = x / 7
+    sheet.uv[index * 2 + 1] = s / 7 - Math.floor(this.anchor / 7)
     const variation =
       0.32 + Math.sin(x * 0.038 + s * 0.017) * 0.14 + Math.cos(x * 0.08 - s * 0.08) * 0.055
     const color = this.color.copy(this.base).lerp(this.light, variation)
@@ -147,7 +252,9 @@ export class GroundWriter {
         clamp((elevation - profile.snowLine) / 80, 0, 1) *
           clamp((normal.y - snowHold.steep[0]) / (snowHold.steep[1] - snowHold.steep[0]), 0, 1),
       )
-    this.colors.push(color.r, color.g, color.b)
+    sheet.color[at] = color.r
+    sheet.color[at + 1] = color.g
+    sheet.color[at + 2] = color.b
     let forest = 0
     if (profile.woodland && elevation > 0.7) {
       const grove = woodlandCoverage(x, s, settings.seed, settings.landscape)
@@ -156,56 +263,73 @@ export class GroundWriter {
         profile.treeLine === null ? 1 : clamp((profile.treeLine - elevation) / 60, 0, 1)
       forest = grove * verge * treeLine
     }
-    this.groveCover.push(forest)
-    return this.count++
+    sheet.groveCover[index] = forest
   }
 
-  opensBore(corners: number[]) {
+  opensBore(first: number, columns: number) {
+    const { buried, besides } = this.rough
+    const second = first + 1
+    const third = first + columns
+    const fourth = third + 1
+    const inside = buried[first]
+    if (buried[second] === inside && buried[third] === inside && buried[fourth] === inside)
+      return false
     const reach = boreReach(this.world)
     return (
-      corners.some((corner) => this.buried[corner] !== this.buried[corners[0] ?? 0]) &&
-      corners.some((corner) => (this.besides[corner] ?? 0) <= reach)
+      (besides[first] ?? 0) <= reach ||
+      (besides[second] ?? 0) <= reach ||
+      (besides[third] ?? 0) <= reach ||
+      (besides[fourth] ?? 0) <= reach
     )
   }
 
   heightAt(index: number) {
-    return this.positions[index * 3 + 1] ?? 0
+    return this.rough.heights[index] ?? 0
   }
 
   lower(index: number, height: number) {
-    this.positions[index * 3 + 1] = Math.min(this.heightAt(index), height)
+    const lowered = Math.min(this.heightAt(index), height)
+    this.rough.heights[index] = lowered
+    this.sheet.position[index * 3 + 1] = lowered
   }
 
   skirt(index: number, drop: number) {
-    const at = index * 3
-    this.positions.push(
-      this.positions[at] ?? 0,
-      (this.positions[at + 1] ?? 0) - drop,
-      this.positions[at + 2] ?? 0,
-    )
-    this.normals.push(this.normals[at] ?? 0, this.normals[at + 1] ?? 1, this.normals[at + 2] ?? 0)
-    this.colors.push(this.colors[at] ?? 0, this.colors[at + 1] ?? 0, this.colors[at + 2] ?? 0)
-    this.uv.push(this.uv[index * 2] ?? 0, this.uv[index * 2 + 1] ?? 0)
-    this.roadDistances.push(this.roadDistances[index] ?? 0)
-    this.groveCover.push(this.groveCover[index] ?? 0)
-    this.bankHeights.push(this.bankHeights[index] ?? 0)
-    this.buried.push(this.buried[index] ?? false)
-    this.besides.push(this.besides[index] ?? 0)
-    return this.count++
+    if (this.count >= this.sheet.room) this.grow(this.count + 1)
+    const { sheet, rough } = this
+    const to = this.count++
+    for (let part = 0; part < 3; part++) {
+      sheet.position[to * 3 + part] = sheet.position[index * 3 + part] ?? 0
+      sheet.normal[to * 3 + part] = sheet.normal[index * 3 + part] ?? 0
+      sheet.color[to * 3 + part] = sheet.color[index * 3 + part] ?? 0
+    }
+    const height = (rough.heights[index] ?? 0) - drop
+    rough.heights[to] = height
+    sheet.position[to * 3 + 1] = height
+    sheet.uv[to * 2] = sheet.uv[index * 2] ?? 0
+    sheet.uv[to * 2 + 1] = sheet.uv[index * 2 + 1] ?? 0
+    sheet.roadDistance[to] = sheet.roadDistance[index] ?? 0
+    sheet.groveCover[to] = sheet.groveCover[index] ?? 0
+    sheet.bankHeight[to] = sheet.bankHeight[index] ?? 0
   }
 
-  geometry(indices: number[]) {
+  geometry(indices: Uint16Array | Uint32Array | number[]) {
+    const { count, sheet } = this
     const ground = new THREE.BufferGeometry()
-    ground.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3))
-    ground.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3))
-    ground.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
-    ground.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2))
-    ground.setAttribute('roadDistance', new THREE.Float32BufferAttribute(this.roadDistances, 1))
-    ground.setAttribute('groveCover', new THREE.Float32BufferAttribute(this.groveCover, 1))
-    ground.setAttribute('bankHeight', new THREE.Float32BufferAttribute(this.bankHeights, 1))
-    ground.setIndex(indices)
+    const exact = sheet.room === count
+    for (const [name, size] of sheetParts)
+      ground.setAttribute(
+        name,
+        new THREE.BufferAttribute(exact ? sheet[name] : sheet[name].slice(0, count * size), size),
+      )
+    if (exact) lent.set(ground, sheet)
+    ground.setIndex(Array.isArray(indices) ? indices : new THREE.BufferAttribute(indices, 1))
+    if (roughs.length < sheetPool.kept) roughs.push(this.rough)
     return ground
   }
+}
+
+export function indexRoom(vertices: number, room: number) {
+  return vertices > 65535 ? new Uint32Array(room) : new Uint16Array(room)
 }
 
 export function* groundRows(
@@ -216,28 +340,33 @@ export function* groundRows(
   rows: number,
   batch: number,
 ): Generator<undefined, THREE.BufferGeometry, undefined> {
-  const writer = new GroundWriter(world, base, light, start)
-  const indices: number[] = []
   const offsets = groundOffsets(world.roadway)
   const columns = offsets.length
+  const vertices = (rows + 1) * columns
+  const writer = new GroundWriter(world, base, light, start, vertices)
+  const indices = indexRoom(vertices, rows * (columns - 1) * 6)
+  const line = new Array<number>(columns).fill(0)
+  let filled = 0
   for (let row = 0; row <= rows; row++) {
     if (row && row % batch === 0) yield
     const s = start + (row * groundLayout.tileLength) / rows
     const road = world.road(s)
-    writer.row(
-      s,
-      road,
-      offsets.map((distance) => road.x + distance),
-      offsets,
-    )
+    for (let col = 0; col < columns; col++) line[col] = road.x + (offsets[col] as number)
+    writer.row(s, road, line, offsets)
     if (!row) continue
     for (let col = 0; col < columns - 1; col++) {
       const n = (row - 1) * columns + col
-      if (writer.opensBore([n, n + 1, n + columns, n + columns + 1])) continue
-      indices.push(n, n + 1, n + columns, n + 1, n + columns + 1, n + columns)
+      if (writer.opensBore(n, columns)) continue
+      indices[filled] = n
+      indices[filled + 1] = n + 1
+      indices[filled + 2] = n + columns
+      indices[filled + 3] = n + 1
+      indices[filled + 4] = n + columns + 1
+      indices[filled + 5] = n + columns
+      filled += 6
     }
   }
-  return writer.geometry(indices)
+  return writer.geometry(filled === indices.length ? indices : indices.slice(0, filled))
 }
 
 export const rockFacing = { sharpness: 12, farScale: 0.17, farShare: 0.8, farFrom: 25, farTo: 140 }

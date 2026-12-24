@@ -3,7 +3,7 @@ import { smoothStep } from './field'
 import { slopeHeight } from './grass'
 import type { GroundSampler } from './ground-sample'
 import { nextOrigin } from './origin'
-import { random, type World } from './world'
+import { Draws, type World } from './world'
 
 export const roamingLayout = {
   cell: 10,
@@ -26,7 +26,9 @@ function cellSeed(column: number, row: number, seed: number) {
 export class RoamingMeadow {
   mesh: THREE.InstancedMesh
   private perCell: number
-  private slots: (string | null)[]
+  private columns: Float64Array
+  private rows: Float64Array
+  private draws = new Draws()
   private matrix = new THREE.Matrix4()
   private position = new THREE.Vector3()
   private rotation = new THREE.Quaternion()
@@ -42,8 +44,8 @@ export class RoamingMeadow {
   }[]
   private part: {
     slot: number
-    key: string
-    rng: () => number
+    column: number
+    row: number
     index: number
     complete: boolean
   } | null = null
@@ -62,13 +64,14 @@ export class RoamingMeadow {
     this.mesh.name = 'roaming-meadow'
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
-    this.slots = Array.from({ length: cells }, () => null)
+    this.columns = new Float64Array(cells).fill(Number.NaN)
+    this.rows = new Float64Array(cells).fill(Number.NaN)
     for (let index = 0; index < this.mesh.count; index++) {
       this.mesh.setMatrixAt(index, this.hidden)
       this.mesh.setColorAt(index, this.color.setRGB(1, 1, 1))
     }
     const per = this.perCell
-    this.spans = this.slots.map((_, slot) => ({
+    this.spans = Array.from({ length: cells }, (_, slot) => ({
       matrix: { start: slot * per * 16, count: per * 16 },
       color: { start: slot * per * 3, count: per * 3 },
     }))
@@ -103,7 +106,8 @@ export class RoamingMeadow {
   }
 
   reset() {
-    this.slots.fill(null)
+    this.columns.fill(Number.NaN)
+    this.rows.fill(Number.NaN)
     this.part = null
     this.sendWhole()
     for (let index = 0; index < this.mesh.count; index++) this.mesh.setMatrixAt(index, this.hidden)
@@ -124,11 +128,12 @@ export class RoamingMeadow {
           if (Math.max(Math.abs(row - centerRow), Math.abs(column - centerColumn)) !== ring)
             continue
           const slot = (((row % span) + span) % span) * span + (((column % span) + span) % span)
-          const key = `${column}:${row}`
-          if (this.slots[slot] === key) continue
+          if (this.columns[slot] === column && this.rows[slot] === row) continue
           if (changed && performance.now() >= deadline) return this.finish(changed)
           changed = true
-          this.slots[slot] = this.fill(slot, column, row, deadline) ? key : null
+          const filled = this.fill(slot, column, row, deadline)
+          this.columns[slot] = filled ? column : Number.NaN
+          this.rows[slot] = filled ? row : Number.NaN
           this.send(slot)
         }
     return this.finish(changed)
@@ -157,25 +162,26 @@ export class RoamingMeadow {
 
   private fill(slot: number, column: number, row: number, deadline: number) {
     const { cell, roadsideStart, roadsideFull } = roamingLayout
-    const key = `${column}:${row}`
-    const resumed = this.part?.slot === slot && this.part.key === key ? this.part : null
-    const rng = resumed?.rng ?? random(cellSeed(column, row, this.world.settings.seed))
+    const { draws, part } = this
+    const resumed =
+      part && part.slot === slot && part.column === column && part.row === row ? part : null
+    if (!resumed) draws.restart(cellSeed(column, row, this.world.settings.seed))
     const first = slot * this.perCell
     let complete = resumed?.complete ?? true
     this.part = null
     for (let index = resumed?.index ?? 0; index < this.perCell; index++) {
       if (index && index % roamingLayout.check === 0 && performance.now() >= deadline) {
-        this.part = { slot, key, rng, index, complete }
+        this.part = { slot, column, row, index, complete }
         return false
       }
-      const x = (column + rng()) * cell
-      const s = (row + rng()) * cell
-      const keep = rng()
-      const turn = rng() * Math.PI * 2
-      const width = 0.8 + rng() * 0.8
-      const height = 0.55 + rng() * 0.65
-      const shade = rng()
-      const offset = Math.abs(x - this.world.road(s).x)
+      const x = (column + draws.next()) * cell
+      const s = (row + draws.next()) * cell
+      const keep = draws.next()
+      const turn = draws.next() * Math.PI * 2
+      const width = 0.8 + draws.next() * 0.8
+      const height = 0.55 + draws.next() * 0.65
+      const shade = draws.next()
+      const offset = Math.abs(x - this.world.lateral(s).x)
       const density = smoothStep(
         Math.min(1, Math.max(0, (offset - roadsideStart) / (roadsideFull - roadsideStart))),
       )

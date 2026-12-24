@@ -500,34 +500,84 @@ function wanderFace(member: Roamer, index: number) {
   return { x: (to.x - from.x) / span, s: (to.s - from.s) / span }
 }
 
+function trackAt(track: Track, t: number, along: boolean) {
+  const { from, to } = track
+  const r = 1 - t
+  return along
+    ? r * r * r * from.s + 3 * r * r * t * track.as + 3 * r * t * t * track.bs + t * t * t * to.s
+    : r * r * r * from.x + 3 * r * r * t * track.ax + 3 * r * t * t * track.bx + t * t * t * to.x
+}
+
+class Track {
+  readonly from: { x: number; s: number }
+  readonly to: { x: number; s: number }
+  readonly leave: { x: number; s: number }
+  readonly arrive: { x: number; s: number }
+  readonly ax: number
+  readonly as: number
+  readonly bx: number
+  readonly bs: number
+  readonly marks = new Float64Array(wanderLayout.chords + 1)
+  readonly phase: number
+  readonly roam: number
+  readonly heading: number
+
+  constructor(
+    member: Roamer,
+    readonly cycle: number,
+  ) {
+    this.phase = member.phase
+    this.roam = member.roam
+    this.heading = member.heading
+    const from = wanderRest(member, cycle - 1)
+    const to = wanderRest(member, cycle)
+    const leave = wanderFace(member, cycle - 1)
+    const arrive = wanderFace(member, cycle)
+    const curl = Math.hypot(to.x - from.x, to.s - from.s) * wanderLayout.curl
+    this.from = from
+    this.to = to
+    this.leave = leave
+    this.arrive = arrive
+    this.ax = from.x + leave.x * curl
+    this.as = from.s + leave.s * curl
+    this.bx = to.x - arrive.x * curl
+    this.bs = to.s - arrive.s * curl
+    let lastX = from.x
+    let lastS = from.s
+    for (let chord = 1; chord <= wanderLayout.chords; chord++) {
+      const x = trackAt(this, chord / wanderLayout.chords, false)
+      const s = trackAt(this, chord / wanderLayout.chords, true)
+      this.marks[chord] = (this.marks[chord - 1] ?? 0) + Math.hypot(x - lastX, s - lastS)
+      lastX = x
+      lastS = s
+    }
+  }
+}
+
+const tracks = new WeakMap<Roamer, Track>()
+
+function trackOf(member: Roamer, cycle: number) {
+  const known = tracks.get(member)
+  if (
+    known &&
+    known.cycle === cycle &&
+    known.phase === member.phase &&
+    known.roam === member.roam &&
+    known.heading === member.heading
+  )
+    return known
+  const track = new Track(member, cycle)
+  tracks.set(member, track)
+  return track
+}
+
 export function wander(member: Roamer, time: number) {
   const period = 13 + (member.phase % 9)
   const clock = time / period + member.phase
   const cycle = Math.floor(clock)
   const part = clock - cycle
-  const from = wanderRest(member, cycle - 1)
-  const to = wanderRest(member, cycle)
-  const leave = wanderFace(member, cycle - 1)
-  const arrive = wanderFace(member, cycle)
-  const curl = Math.hypot(to.x - from.x, to.s - from.s) * wanderLayout.curl
-  const ax = from.x + leave.x * curl
-  const as = from.s + leave.s * curl
-  const bx = to.x - arrive.x * curl
-  const bs = to.s - arrive.s * curl
-  const at = (t: number) => {
-    const r = 1 - t
-    return {
-      x: r * r * r * from.x + 3 * r * r * t * ax + 3 * r * t * t * bx + t * t * t * to.x,
-      s: r * r * r * from.s + 3 * r * r * t * as + 3 * r * t * t * bs + t * t * t * to.s,
-    }
-  }
-  const marks = [0]
-  let last = from
-  for (let chord = 1; chord <= wanderLayout.chords; chord++) {
-    const point = at(chord / wanderLayout.chords)
-    marks.push((marks[chord - 1] ?? 0) + Math.hypot(point.x - last.x, point.s - last.s))
-    last = point
-  }
+  const track = trackOf(member, cycle)
+  const { from, to, leave, arrive, ax, as, bx, bs, marks } = track
   const length = marks[wanderLayout.chords] ?? 0
   const ramp = wanderLayout.ramp
   const share = Math.min(wanderLayout.share, length / (member.pace * (1 - ramp)) / period)
@@ -565,10 +615,9 @@ export function wander(member: Roamer, time: number) {
   const slopeX = 3 * r * r * (ax - from.x) + 6 * r * t * (bx - ax) + 3 * t * t * (to.x - bx)
   const slopeS = 3 * r * r * (as - from.s) + 6 * r * t * (bs - as) + 3 * t * t * (to.s - bs)
   const steep = Math.hypot(slopeX, slopeS)
-  const point = at(t)
   return {
-    x: point.x,
-    s: point.s,
+    x: trackAt(track, t, false),
+    s: trackAt(track, t, true),
     headX: steep > 1e-6 ? slopeX / steep : leave.x,
     headS: steep > 1e-6 ? slopeS / steep : leave.s,
     speed: length * rate,

@@ -29,24 +29,44 @@ export function fault(x: number, s: number, seed: number) {
   return a + (b - a) * v
 }
 
+const spot = new Float64Array(3)
+
+function faultAtSpot(seed: number) {
+  spot[2] = fault(spot[0] as number, spot[1] as number, seed)
+}
+
 export function drainage(x: number, s: number, seed: number) {
-  const warp = fault(x / 265, s / 207, seed + 811)
+  spot[0] = x / 265
+  spot[1] = s / 207
+  faultAtSpot(seed + 811)
+  const warp = spot[2] as number
   const u = (x * 0.83 - s * 0.56) / 312 + warp * 0.31
   const v = (s * 0.83 + x * 0.56) / 143 + warp * 0.52
-  const spur = fault(u, v, seed + 3121)
-  const tributary = fault(u * 2.15 + spur * 0.44, v * 2.73, seed + 736)
-  const runnel = fault(u * 4.91, v * 5.37 + tributary * 0.21, seed + 165)
+  spot[0] = u
+  spot[1] = v
+  faultAtSpot(seed + 3121)
+  const spur = spot[2] as number
+  spot[0] = u * 2.15 + spur * 0.44
+  spot[1] = v * 2.73
+  faultAtSpot(seed + 736)
+  const tributary = spot[2] as number
+  spot[0] = u * 4.91
+  spot[1] = v * 5.37 + tributary * 0.21
+  faultAtSpot(seed + 165)
+  const runnel = spot[2] as number
   const channel = Math.sqrt((spur + tributary * 0.23 + runnel * 0.04) ** 2 + 0.0064)
   const fork = Math.sqrt((tributary + runnel * 0.14) ** 2 + 0.0144)
   const split = 0.19 + fork * 0.64
   const cut = (channel + split - Math.sqrt((channel - split) ** 2 + 0.008)) * 0.5
   const shoulders = cut / Math.sqrt(0.32 + cut * cut)
-  const branch = fault(
-    (x - s * 0.41) / 64 + warp * 0.24,
-    (s + x * 0.41) / 51 + spur * 0.22,
-    seed + 9157,
-  )
-  const fan = fault(x / 38 + branch * 0.19, (s + x * 0.17) / 32 + warp * 0.31, seed + 571)
+  spot[0] = (x - s * 0.41) / 64 + warp * 0.24
+  spot[1] = (s + x * 0.41) / 51 + spur * 0.22
+  faultAtSpot(seed + 9157)
+  const branch = spot[2] as number
+  spot[0] = x / 38 + branch * 0.19
+  spot[1] = (s + x * 0.17) / 32 + warp * 0.31
+  faultAtSpot(seed + 571)
+  const fan = spot[2] as number
   const ravine = 1 / (1 + 8 * (branch + fan * 0.19) ** 2)
   const rib = (0.4 + 0.6 * shoulders) * (0.046 * fan + 0.11 * (0.4 - ravine))
   return shoulders * 0.67 + fork * 0.2 + runnel * 0.072 + 0.04 + rib
@@ -75,14 +95,12 @@ export function terrainField(x: number, s: number, seed: number) {
   return height
 }
 
-export type Wave = { value: number; derivative: number }
+export class Wave {
+  value = 0
+  derivative = 0
+}
 
-export function roadCurve(
-  s: number,
-  length: number,
-  seed: number,
-  into: Wave = { value: 0, derivative: 0 },
-) {
+export function roadCurve(s: number, length: number, seed: number, into: Wave = new Wave()) {
   const span = alongSpan(length)
   const coordinate = s / span
   const cell = Math.floor(coordinate)
@@ -116,24 +134,33 @@ function hillHeight(index: number, seed: number) {
   return lift * (1 - hillLayout.shallow * (latticeValue(index, 2, seed) * 0.5 + 0.5))
 }
 
-export function roadHills(s: number, seed: number, into: Wave = { value: 0, derivative: 0 }) {
-  let index = Math.floor(s / hillLayout.span - 0.5)
-  let fromAt = hillAt(index, seed)
-  let toAt: number
-  if (s < fromAt) {
-    toAt = fromAt
-    index--
-    fromAt = hillAt(index, seed)
-  } else {
-    toAt = hillAt(index + 1, seed)
-    if (s >= toAt) {
-      index++
-      fromAt = toAt
-      toAt = hillAt(index + 1, seed)
-    }
+const hillSlots = 64
+const hillIndex = new Float64Array(hillSlots).fill(Number.NaN)
+const hillSeed = new Float64Array(hillSlots)
+const hillPlace = new Float64Array(hillSlots)
+const hillLift = new Float64Array(hillSlots)
+
+function hillSlot(index: number, seed: number) {
+  const slot = (index + Math.imul(seed, 7)) & (hillSlots - 1)
+  if (hillIndex[slot] !== index || hillSeed[slot] !== seed) {
+    hillIndex[slot] = index
+    hillSeed[slot] = seed
+    hillPlace[slot] = hillAt(index, seed)
+    hillLift[slot] = hillHeight(index, seed)
   }
-  const fromHeight = hillHeight(index, seed)
-  const toHeight = hillHeight(index + 1, seed)
+  return slot
+}
+
+export function roadHills(s: number, seed: number, into: Wave = new Wave()) {
+  let index = Math.floor(s / hillLayout.span - 0.5)
+  if (s < (hillPlace[hillSlot(index, seed)] as number)) index--
+  else if (s >= (hillPlace[hillSlot(index + 1, seed)] as number)) index++
+  const from = hillSlot(index, seed)
+  const fromAt = hillPlace[from] as number
+  const fromHeight = hillLift[from] as number
+  const to = hillSlot(index + 1, seed)
+  const toAt = hillPlace[to] as number
+  const toHeight = hillLift[to] as number
   const climb = (toHeight - fromHeight) / (toAt - fromAt)
   const half = hillLayout.round / 2
   const leaving = s - fromAt < half
@@ -144,13 +171,11 @@ export function roadHills(s: number, seed: number, into: Wave = { value: 0, deri
   }
   let arriving = climb
   let departing = climb
-  if (leaving) {
-    const beforeAt = hillAt(index - 1, seed)
-    arriving = (fromHeight - hillHeight(index - 1, seed)) / (fromAt - beforeAt)
-  } else {
-    const afterAt = hillAt(index + 2, seed)
-    departing = (hillHeight(index + 2, seed) - toHeight) / (afterAt - toAt)
-  }
+  const beyond = hillSlot(leaving ? index - 1 : index + 2, seed)
+  const beyondAt = hillPlace[beyond] as number
+  const beyondHeight = hillLift[beyond] as number
+  if (leaving) arriving = (fromHeight - beyondHeight) / (fromAt - beyondAt)
+  else departing = (beyondHeight - toHeight) / (beyondAt - toAt)
   const nodeAt = leaving ? fromAt : toAt
   const nodeHeight = leaving ? fromHeight : toHeight
   const offset = s - nodeAt

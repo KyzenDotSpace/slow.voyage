@@ -1,7 +1,14 @@
 import type { BarrierContact } from './barrier'
 import { crossingAt, crossingSpan, crossingWall } from './crossings'
-import { guardrailAt, type Roadway, roadCoordinates, roadLayout, roadLevel } from './road'
-import { clamp, type Vehicle, type World } from './world'
+import {
+  guardrailAt,
+  RoadFrame,
+  type Roadway,
+  roadCoordinates,
+  roadLayout,
+  roadLevel,
+} from './road'
+import { clamp, SurfaceSample, type Vehicle, type World } from './world'
 
 export interface Footprint {
   front: number
@@ -193,43 +200,49 @@ export function bodyHeight(pose: Pose, localX: number, localS: number) {
   )
 }
 
-function toWorld(pose: Pose, localX: number, localS: number) {
+class Spot {
+  x = 0
+  s = 0
+}
+
+const cornerSpot = new Spot()
+const cornerFrame = new RoadFrame()
+const cornerGround = new SurfaceSample()
+
+function toWorld(pose: Pose, localX: number, localS: number, into = new Spot()) {
   const cos = Math.cos(pose.yaw),
     sin = Math.sin(pose.yaw)
-  return { x: pose.x + localX * cos - localS * sin, s: pose.s + localX * sin + localS * cos }
+  into.x = pose.x + localX * cos - localS * sin
+  into.s = pose.s + localX * sin + localS * cos
+  return into
 }
 
 export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
-  const center = roadCoordinates(world, pose.x, pose.s).distance
+  const center = roadCoordinates(world, pose.x, pose.s, undefined, cornerFrame).distance
   const obstacles: Obstacle[] = []
   const rails = railFaces(world.roadway)
   const site = crossingAt(world, pose.s, 8)
   const wall = site ? crossingWall(world, site) : null
-  const walled = wall ? { inner: wall.offset - 0.02, outer: wall.offset + wall.thickness } : null
-  for (const side of [-1, 1]) {
+  const outline = outlineOf(footprint)
+  for (let side = -1; side <= 1; side += 2) {
     let deepest: Obstacle | null = null
-    const contacts: BarrierContact[] = []
-    for (const point of outlineOf(footprint)) {
-      const position = toWorld(pose, point.localX, point.localS)
-      const frame = roadCoordinates(world, position.x, position.s)
-      const spanned = site && walled && wall && crossingSpan(site, frame.s)
+    let contacts: BarrierContact[] | null = null
+    for (const point of outline) {
+      const position = toWorld(pose, point.localX, point.localS, cornerSpot)
+      const frame = roadCoordinates(world, position.x, position.s, undefined, cornerFrame)
+      const spanned = site && wall && crossingSpan(site, frame.s)
       const end = spanned ? 0 : railEnd(world, frame.s, side)
       if (end === null) continue
       const taper = end / railTerminal.reach
-      const faces = spanned
-        ? walled
-        : {
-            inner: rails.inner + railTerminal.flare * taper,
-            outer: rails.outer + railTerminal.flare * taper,
-          }
-      const inside = center * side < faces.inner
-      const outside = center * side > faces.outer
+      const inner = spanned ? wall.offset - 0.02 : rails.inner + railTerminal.flare * taper
+      const outer = spanned
+        ? wall.offset + wall.thickness
+        : rails.outer + railTerminal.flare * taper
+      const inside = center * side < inner
+      const outside = center * side > outer
       if (!inside && !outside) continue
       const across = frame.distance * side
-      const penetration = Math.min(
-        inside ? across - faces.inner : faces.outer - across,
-        clearance.railStep,
-      )
+      const penetration = Math.min(inside ? across - inner : outer - across, clearance.railStep)
       if (penetration < 0) continue
       const top = spanned
         ? frame.road.y + wall.height
@@ -240,6 +253,7 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
       const direction = inside ? side : -side
       const normalX = direction * Math.cos(frame.road.yaw),
         normalS = direction * Math.sin(frame.road.yaw)
+      contacts ??= []
       contacts.push({ localX: point.localX, localS: point.localS, normalX, normalS })
       if (!deepest || penetration > deepest.penetration)
         deepest = {
@@ -482,11 +496,11 @@ export const terrainBounds = {
 }
 
 export function boundaryObstacle(world: World, pose: Pose, footprint: Footprint): Obstacle | null {
-  const contacts: BarrierContact[] = []
+  let contacts: BarrierContact[] | null = null
   let deepest: Obstacle | null = null
   for (const point of outlineOf(footprint)) {
-    const position = toWorld(pose, point.localX, point.localS)
-    const ground = world.surface(position.x, position.s, pose.y)
+    const position = toWorld(pose, point.localX, point.localS, cornerSpot)
+    const ground = world.surface(position.x, position.s, pose.y, cornerGround)
     if (ground.onRoad) continue
     if (
       bodyHeight(pose, point.localX, point.localS) - clearance.underbody >
@@ -507,6 +521,7 @@ export function boundaryObstacle(world: World, pose: Pose, footprint: Footprint)
     const penetration = wall
       ? Math.min(sheer * 0.05, terrainBounds.slide)
       : Math.min(depth / Math.max(gradient, 0.05), terrainBounds.step)
+    contacts ??= []
     contacts.push({ localX: point.localX, localS: point.localS, normalX, normalS })
     if (!deepest || penetration > deepest.penetration)
       deepest = {

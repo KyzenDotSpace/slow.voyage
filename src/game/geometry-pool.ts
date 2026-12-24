@@ -15,6 +15,7 @@ function shapeOf(geometry: THREE.BufferGeometry) {
 }
 
 function refill(target: THREE.BufferAttribute, source: THREE.BufferAttribute) {
+  if (target.array === source.array) return
   target.array.set(source.array)
   target.needsUpdate = true
 }

@@ -14,7 +14,7 @@ import rabbitbrushUrl from '../../assets/scenes/canyon/rabbitbrush.glb?url'
 import blockUrl from '../../assets/scenes/canyon/sandstone-block.glb?url'
 import slabstoneUrl from '../../assets/scenes/canyon/sandstone-slab.glb?url'
 import yuccaUrl from '../../assets/scenes/canyon/yucca.glb?url'
-import { latticeValue, roadCurve, roadHills, smoothStep, swellLayout } from '../field'
+import { latticeValue, roadHills, roadWave, smoothStep, swellLayout, type Wave } from '../field'
 import type { FieldTones, FloraGroup, RoadsideKind, Scene } from './scene'
 
 const share = (value: number) => smoothStep(Math.min(1, Math.max(0, value)))
@@ -31,6 +31,7 @@ export function ledge(across: number) {
 }
 
 export function stepped(value: number, step: number, riser: number, hold: number) {
+  if (hold === 0) return value + 0
   const scaled = value / step
   const level = Math.floor(scaled)
   const climb = ledge((scaled - level - (1 - riser) / 2) / riser)
@@ -54,13 +55,14 @@ function smoothNoise(x: number, s: number, cell: number, seed: number) {
 }
 
 export function hummocks(x: number, s: number, away: number, seed: number) {
+  if (away <= 6 || away >= 230) return 0
   const fade = share((away - 6) / 8) * (1 - share((away - 140) / 90))
   if (fade <= 0) return 0
   return (smoothNoise(x, s, 12, seed + 401) * 0.3 + smoothNoise(x, s, 5, seed + 433) * 0.16) * fade
 }
 
 export function rimCountry(s: number, seed: number) {
-  return share(0.44 + roadCurve(s, 3400, seed + 311).value * 0.8)
+  return share(0.44 + roadWave(s, 3400, seed + 311) * 0.8)
 }
 
 interface Monuments {
@@ -243,34 +245,51 @@ function standing(known: Survey, x: number, s: number, seed: number, ground: num
 
 const canyonRoad = [46, 6, 13.5] as const
 
+const hillWave: Wave = { value: 0, derivative: 0 }
+
 export function canyonRoadLevel(s: number, seed: number) {
   const [base, swell, hills] = canyonRoad
   return (
     base +
-    roadCurve(s, swellLayout.span, seed + 499).value * swell +
-    roadHills(s + 129, seed + 951).value * hills
+    roadWave(s, swellLayout.span, seed + 499) * swell +
+    roadHills(s + 129, seed + 951, hillWave).value * hills
   )
+}
+
+const stretch = new Float64Array([Number.NaN, 0, 0, 0])
+
+function recallStretch(s: number, seed: number) {
+  stretch[0] = s
+  stretch[1] = seed
+  stretch[2] = rimCountry(s, seed)
+  stretch[3] = Number.NaN
+}
+
+function stretchLevel(s: number, seed: number) {
+  if (Number.isNaN(stretch[3] as number)) stretch[3] = canyonRoadLevel(s, seed)
+  return stretch[3] as number
 }
 
 export function canyonLand(relief: number, x: number, s: number, distance: number, seed: number) {
   const away = Math.abs(distance)
-  const rim = rimCountry(s, seed)
+  if (stretch[0] !== s || stretch[1] !== seed) recallStretch(s, seed)
+  const rim = stretch[2] as number
   const walled = share((rim - 0.4) / 0.45)
   const open = share((away - 16) / 110)
   const rise = Math.max(relief, 0)
   const patch = 0.5 + 0.5 * Math.sin(x * 0.013 + 1.7 * Math.sin(s * 0.009 + seed))
-  const benches = 0.8 * share(patch * 2 - 0.5) * (1 - share((away - 90) / 120))
+  const benches = away < 210 ? 0.8 * share(patch * 2 - 0.5) * (1 - share((away - 90) / 120)) : 0
   const swell = stepped(rise * 0.16 * (0.3 + 0.7 * open), 7, 0.5, benches)
-  const walls = stepped(rise * share((away - 26) / 90), 28, 0.75, 0.8)
+  const walls = walled > 0 ? stepped(rise * share((away - 26) / 90), 28, 0.75, 0.8) : swell
   const sunk =
     Math.min(relief, 0) * (0.3 + 1.15 * rim) * (0.25 + 0.5 * rim + (0.75 - 0.5 * rim) * open)
   const floor = 20 + 190 * rim * rim
   const depth = -floor * (1 - Math.exp(sunk / floor))
   const hold = 0.92 * share(rim * 1.6) * share(-depth / 12)
-  const waterline = hold > 0 ? canyonRoadLevel(s, seed) + 20 : 0
+  const waterline = hold > 0 ? stretchLevel(s, seed) + 20 : 0
   const drowned = stepped(depth + waterline, 30, 0.55, hold) - waterline
   const ground = swell + (walls - swell) * walled + drowned + hummocks(x, s, away, seed)
-  const clear = 235 - 140 * rim + 40 * roadCurve(s, 900, seed + 77).value
+  const clear = 235 - 140 * rim + 40 * roadWave(s, 900, seed + 77)
   const room = away - clear + 16 * Math.sin(s * 0.047 + 2 * Math.sin(x * 0.031))
   if (room <= 0) return ground
   const fade = share(room / 90)
