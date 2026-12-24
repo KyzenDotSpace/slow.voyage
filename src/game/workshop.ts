@@ -165,6 +165,8 @@ function flameTexture() {
 
 export class Workshop {
   grime = new GrimeUniforms()
+  private outside = new ScreenSpan()
+  private seated = new ScreenSpan()
   dirt: DirtState = cleanDirt()
   kept: Partial<Record<Vehicle, DirtState>> = {}
   crackle = new ExhaustCrackle()
@@ -463,6 +465,13 @@ export class Workshop {
   }
   private glaze(model: VehicleModel, inverse: THREE.Matrix4) {
     const screen = new ScreenSpan()
+    this.outside = screen
+    this.seated = new ScreenSpan()
+    const pane = model.firstPerson.getObjectByName('cockpit-windscreen')
+    if (pane instanceof THREE.Mesh) {
+      const box = new THREE.Box3().setFromBufferAttribute(pane.geometry.getAttribute('position'))
+      this.seated.frame(box.applyMatrix4(inverse.clone().multiply(pane.matrixWorld)))
+    }
     const placement = new THREE.Matrix4()
     const turned = new THREE.Matrix3()
     const point = new THREE.Vector3()
@@ -502,6 +511,10 @@ export class Workshop {
       }
     })
     screen.settle(this.grime)
+  }
+  seat(inside: boolean) {
+    const span = inside && this.seated.found ? this.seated : this.outside
+    span.settle(this.grime)
   }
   private sill(model: VehicleModel, inverse: THREE.Matrix4) {
     const reach = liftReach(this.bayCar)

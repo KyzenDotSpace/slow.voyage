@@ -48,18 +48,20 @@ export interface CockpitParts {
 
 export const cabinGlow = { day: 0.9, night: 0.04, accent: 0.15 }
 export const ambientGlow = { day: 0.6, night: 2.4 }
+export const cowlDrop = 0.1
 export const rearView = {
   width: 256,
   height: 64,
-  window: [0.1, 0.16, 0.9, 0.9],
-  pillar: 0.1,
+  window: [0.04, 0.1, 0.96, 0.95],
+  pillar: 0.05,
   corner: 0.12,
   soft: 0.012,
   rests: [0.3, 0.7],
-  rest: [0.12, 0.36],
-  cabin: 0.04,
-  sky: 5,
-  live: 2,
+  rest: [0.1, 0.28],
+  cabin: 0.16,
+  glass: '#eef0ee',
+  sky: 0.8,
+  live: 1.7,
   tilt: 0.012,
   curve: 0.7,
 }
@@ -143,7 +145,9 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   const upper = trimMaterial(style.upper, cabinGlow.day, THREE.DoubleSide)
   const pillar = trimMaterial(style.pillar, cabinGlow.day, THREE.DoubleSide)
   const door = trimMaterial(style.door, cabinGlow.day)
-  const glowing = [dash, upper, pillar, door]
+  const lining = style.lining && trimMaterial(style.lining, cabinGlow.day, THREE.DoubleSide)
+  const roof = lining ?? pillar
+  const glowing = [dash, upper, pillar, door, ...(lining ? [lining] : [])]
   const accent = style.accent === 'paint' ? null : trimMaterial(style.accent, cabinGlow.accent)
   const thread = new THREE.MeshStandardMaterial({
     color: style.stitch ?? '#000000',
@@ -172,7 +176,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     roughness: 0.04,
   })
   const rearGlass = new THREE.MeshStandardMaterial({
-    color: '#aab4bb',
+    color: rearView.glass,
     metalness: 1,
     roughness: 0,
     map: rearViewMask(),
@@ -200,6 +204,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     dash,
     upper,
     pillar,
+    ...(lining ? [lining] : []),
     metal,
     satin,
     mirror,
@@ -511,7 +516,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     )
     if (frame.roof) {
       const rail: Point = [side * (top.half - 0.03), top.y - 0.03, (head[2] + back) / 2]
-      box([0.06, 0.05, back - head[2]], rail, pillar)
+      box([0.06, 0.05, back - head[2]], rail, roof)
       group.add(
         new THREE.Mesh(
           sheet([
@@ -526,30 +531,28 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
       )
     }
   }
-  for (const start of [-0.6, -0.04])
-    beam(
-      [start, base.y - 0.004, base.z - 0.05],
-      [start + 0.5, base.y + 0.012, base.z - 0.03],
-      0.012,
-      0.008,
-      black,
+  const slope = new THREE.Vector2(top.y - base.y, top.z - base.z).normalize()
+  const cowl = (drop: number): Point[] =>
+    [1, -1].map(
+      (side): Point => [side * base.half, base.y - slope.x * drop, base.z - slope.y * drop],
     )
+  add(sheet([cowl(0), cowl(cowlDrop)]), black)
   if (frame.roof) {
     beam(
       [-top.half + 0.03, top.y - 0.016, top.z + 0.04],
       [top.half - 0.03, top.y - 0.016, top.z + 0.04],
       0.038,
       0.05,
-      pillar,
+      roof,
     )
-    const lining = add(new THREE.PlaneGeometry(top.half * 2, eye.z + 0.6 - top.z), pillar, [
+    const ceiling = add(new THREE.PlaneGeometry(top.half * 2, eye.z + 0.6 - top.z), roof, [
       0,
       top.y - 0.012,
       (top.z + eye.z + 0.6) / 2,
     ])
-    lining.rotation.x = Math.PI / 2
+    ceiling.rotation.x = Math.PI / 2
     for (const side of [-1, 1]) {
-      box([0.34, 0.012, 0.15], [side * 0.34, top.y - 0.022, top.z + 0.18], pillar)
+      box([0.34, 0.012, 0.15], [side * 0.34, top.y - 0.014, top.z + 0.18], roof)
     }
   } else beam([-top.half + 0.03, top.y, top.z], [top.half - 0.03, top.y, top.z], 0.03, 0.025, metal)
   const glassAt = (share: number): Point => [

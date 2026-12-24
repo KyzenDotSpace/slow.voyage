@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { applyGlassFilm, type GrimeUniforms } from './grime'
 import type { Specimen } from './specimens'
-import { type TrimGrain, trimTextures } from './trim-textures'
+import { type TrimGrain, trimGrains, trimTextures } from './trim-textures'
 
 export interface TrimFinish {
   color: string
@@ -18,6 +18,7 @@ const surface: Record<
   wood: { roughness: 0.22, metalness: 0, tile: 0.6, relief: 0.6 },
   brushed: { roughness: 0.34, metalness: 0.85, tile: 0.35, relief: 0.6 },
   plastic: { roughness: 0.82, metalness: 0, tile: 0.1, relief: 0.6 },
+  woven: { roughness: 1, metalness: 0, tile: 0.064, relief: 0.5 },
 }
 
 export function trimMaterial(finish: TrimFinish, glow: number, side: THREE.Side = THREE.FrontSide) {
@@ -106,8 +107,7 @@ export function cockpitGlazing() {
 }
 
 export function cockpitLooks(grime: GrimeUniforms) {
-  const grains: TrimGrain[] = ['leather', 'suede', 'carbon', 'wood', 'brushed', 'plastic']
-  const trims = grains.flatMap((grain) =>
+  const trims = trimGrains.flatMap((grain) =>
     [THREE.FrontSide, THREE.DoubleSide].map((side) =>
       trimMaterial({ color: '#808080', grain }, 0.5, side),
     ),

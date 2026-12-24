@@ -1,6 +1,15 @@
 import * as THREE from 'three'
 
-export type TrimGrain = 'leather' | 'suede' | 'carbon' | 'wood' | 'brushed' | 'plastic'
+export const trimGrains = [
+  'leather',
+  'suede',
+  'carbon',
+  'wood',
+  'brushed',
+  'plastic',
+  'woven',
+] as const
+export type TrimGrain = (typeof trimGrains)[number]
 
 const size = 256
 
@@ -46,6 +55,16 @@ function height(grain: TrimGrain, x: number, y: number) {
     const ring = Math.sin(((y + bend) / size) * Math.PI * 2 * 14)
     return 0.5 + ring * 0.35 + hash(x, y, 8) * 0.15
   }
+  if (grain === 'woven') {
+    const thread = 8
+    const u = Math.floor(x / thread),
+      v = Math.floor(y / thread)
+    const across = Math.sin((((x % thread) + 0.5) / thread) * Math.PI)
+    const along = Math.sin((((y % thread) + 0.5) / thread) * Math.PI)
+    const warp = (u + v) % 2 === 0
+    const round = warp ? across * (0.6 + 0.4 * along) : along * (0.6 + 0.4 * across)
+    return round * (0.75 + 0.25 * (warp ? hash(u, 0, 13) : hash(0, v, 14)))
+  }
   if (grain === 'brushed') return smooth(x, y * 0.02, 1, 9) * 0.7 + hash(x, y, 10) * 0.3
   return smooth(x, y, 2, 11) * 0.6 + hash(x, y, 12) * 0.4
 }
@@ -55,6 +74,7 @@ function tint(grain: TrimGrain, value: number) {
   if (grain === 'wood') return 0.62 + value * 0.5
   if (grain === 'brushed') return 0.86 + value * 0.14
   if (grain === 'leather') return 0.9 + value * 0.1
+  if (grain === 'woven') return 0.72 + value * 0.28
   return 0.92 + value * 0.08
 }
 
@@ -102,12 +122,10 @@ export function trimTextures(grain: TrimGrain) {
 }
 
 export function allTrimTextures() {
-  return (['leather', 'suede', 'carbon', 'wood', 'brushed', 'plastic'] as const).flatMap(
-    (grain) => {
-      const { map, normal } = trimTextures(grain)
-      return [map, normal]
-    },
-  )
+  return trimGrains.flatMap((grain) => {
+    const { map, normal } = trimTextures(grain)
+    return [map, normal]
+  })
 }
 
 export function boxUv(geometry: THREE.BufferGeometry, metresPerTile: number) {

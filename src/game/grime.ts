@@ -749,8 +749,18 @@ export class ScreenSpan {
     }
     this.half = Math.max(this.half, Math.abs(vertex.x))
   }
+  frame(pane: THREE.Box3) {
+    this.low = pane.min.y
+    this.lowZ = pane.min.z
+    this.high = pane.max.y
+    this.highZ = pane.max.z
+    this.half = pane.max.x
+  }
+  get found() {
+    return this.high > this.low
+  }
   settle(uniforms: GrimeUniforms) {
-    const found = this.high > this.low
+    const { found } = this
     uniforms.screenHalf.value = found ? this.half : 0
     if (found) uniforms.screen.value.set(this.low, this.lowZ, this.high, this.highZ)
   }
