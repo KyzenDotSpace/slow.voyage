@@ -694,6 +694,12 @@ season, such as `{ winter: 'snowyBarn' }`: the swap keeps the spot, turn and siz
 and takes the solid share and `rise` of the kind it shows. Only the kinds of the
 landscape being driven are loaded.
 
+`weathering` ages the rocks and is optional. Moss and dark wet streaks follow
+`damp`, while dry streaks and a cap in the `dust` colour appear only where `damp`
+is under 0.1. Any of `moss`, `streaks`, `wet` and `dust` can be set from 0 to 1,
+and `lichen` adds spots in two tones: `{ tones: [warm, pale], cover }`. These are
+shader uniforms set when the landscape changes, so they never add a program.
+
 `rocks` scatters boulders in clusters: `{ count, large, small: [a, b] }`, each a
 kind name, `count` per 120 m of road. `flora` is a list of groups, each planted
 on its own:

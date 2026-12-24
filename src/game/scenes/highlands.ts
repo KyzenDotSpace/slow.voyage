@@ -388,6 +388,7 @@ export const highlands: Scene = {
     walls: ['#e8e6df', '#cfcac0', '#b8b2a5', '#f0eee8'],
     roofs: ['#3f4448', '#4b5054', '#55493f'],
   },
+  weathering: { lichen: { tones: ['#8f9159', '#adb2a4'], cover: 0.65 } },
   dust: '#a09a86',
   grime: '#857f70',
   mud: '#33291f',

@@ -553,6 +553,7 @@ export const fjord: Scene = {
     walls: ['#a8352c', '#b8402f', '#e9e3d4', '#d9b25a', '#f2efe6', '#7d2b26'],
     roofs: ['#2f3133', '#3b3a36', '#5a3b2c'],
   },
+  weathering: { lichen: { tones: ['#9c7a4a', '#a3a99b'], cover: 0.6 } },
   dust: '#a09a86',
   grime: '#857f70',
   mud: '#3a3731',
