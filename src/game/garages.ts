@@ -18,6 +18,8 @@ export interface Garage {
 
 export const garageLayout = {
   stretch: 3000,
+  from: 0.2,
+  span: 0.6,
   remembered: 256,
   attempts: 160,
   roadEdge: roadways.narrow.halfWidth + roadLayout.shoulder,
@@ -62,8 +64,16 @@ export function padWeight(u: number, v: number, distance: number) {
   return front * side * back
 }
 
+export function mayHoldGarage(stretch: number, s: number, reach: number) {
+  const { stretch: length, from, span } = garageLayout
+  const start = (stretch + from) * length
+  return s >= start - reach && s <= start + span * length + reach
+}
+
 export function garageBeside(world: World, s: number) {
-  const garage = stretchGarage(world, Math.floor(s / garageLayout.stretch))
+  const stretch = Math.floor(s / garageLayout.stretch)
+  if (!mayHoldGarage(stretch, s, padLayout.reach)) return null
+  const garage = stretchGarage(world, stretch)
   return garage && Math.abs(s - garage.s) <= padLayout.reach ? garage : null
 }
 
@@ -244,7 +254,7 @@ function* searchGarage(
   let best: { garage: Garage; score: number } | null = null
   for (let attempt = 0; attempt < garageLayout.attempts; attempt++) {
     if (attempt) yield
-    const s = (stretch + 0.2 + rng() * 0.6) * length
+    const s = (stretch + garageLayout.from + rng() * garageLayout.span) * length
     const side: 1 | -1 = rng() > 0.5 ? 1 : -1
     const turn = Math.abs(angleDifference(world.road(s + 25).yaw, world.road(s - 25).yaw))
     if (turn > 0.16) continue

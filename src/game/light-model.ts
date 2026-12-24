@@ -1,4 +1,4 @@
-import { MeshoptSimplifier } from 'meshoptimizer'
+import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
 import * as THREE from 'three'
 
 export const lightModel = { share: 0.25, error: 0.05, metres: 0.1, least: 200 } as const

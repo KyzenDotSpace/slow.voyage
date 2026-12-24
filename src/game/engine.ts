@@ -102,7 +102,7 @@ import {
   beamGloom,
   beamHaze,
   headBeam,
-  headlightCookie,
+  headlightCookies,
   insideBeams,
   Lamps,
   lampDemand,
@@ -146,6 +146,7 @@ import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
 import { moonGloss, wetLook } from './road-surface'
 import { AntilockRumble, ShuntRumble } from './rumble'
+import { dispatchScout } from './scout-link'
 import { SeatedDriver } from './seated'
 import { prepareBatching } from './section-batch'
 import { fitShadowsToSurfaces } from './shadow-filter'
@@ -169,7 +170,7 @@ import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { openDrive } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
-import { brushKept, Terrain } from './terrain'
+import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
 import { Traffic, trafficLayout } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { treePooling } from './tree-pool'
@@ -197,6 +198,7 @@ import {
 const paintBudget = 30
 const retireDelay = 90
 const compileGrace = 1.5
+const linkPoll = 8
 
 function texturesIn(root: THREE.Object3D, visibleOnly = false) {
   const textures = new Set<THREE.Texture>()
@@ -737,11 +739,13 @@ export class RoadEngine {
   constructor(
     public canvas: HTMLCanvasElement,
     settings: Settings = defaults,
+    from?: number,
   ) {
     this.settings = { ...settings }
+    const scout = dispatchScout()
     chooseTextures(this.settings.quality)
     this.world = new World(this.settings)
-    this.physics = new CarPhysics(this.world)
+    this.physics = new CarPhysics(this.world, from)
     if (this.physics.drivingOffset) this.physics.reset(this.physics.s, this.physics.drivingOffset)
     this.physics.wall = this.frontier.restart(this.physics.s)
     this.closure = new RoadClosure(this.world)
@@ -759,6 +763,11 @@ export class RoadEngine {
     this.software = budget.software
     this.shadowQuality = this.settings.quality
     this.quality.reset(budget.software ? holdPlan.softwareSlow : holdPlan.slow)
+    if (!budget.software) {
+      const { x, s, wall } = this.physics
+      const { base, light } = terrainColors(this.settings)
+      scout?.send(this.settings, primedGround(budget.detail, x, s, wall), base, light)
+    }
     if (!budget.software)
       this.gpuClock = new GpuClock(this.renderer.getContext() as WebGL2RenderingContext)
     withholdBodies(budget.software)
@@ -780,6 +789,8 @@ export class RoadEngine {
     this.water = new Water(this.scene, (x, s) => this.world.height(x, s))
     this.terrain = new Terrain(this.scene, this.world, budget.detail, budget.software, this.limited)
     this.terrain.wallAt = () => this.physics.wall
+    if (budget.software) scout?.dispose()
+    else this.terrain.scout = scout
     if (!budget.software) {
       this.life = new Life(this.world)
       this.cast = new Cast()
@@ -901,15 +912,21 @@ export class RoadEngine {
     if (this.disposed) return
     const p = this.physics
     this.follow(p.s)
-    await Promise.all([
+    const dressed = Promise.all([
       this.terrain.grassMaterial.rock.ready,
       this.terrain.boulders?.ready,
       this.terrain.foliage.ready,
-      this.paint(false),
       allArrived(),
     ])
-    if (this.disposed) return
-    const planted = this.paint(true)
+    const laid = this.paint(false)
+    const ahead = dressed.then(() => this.warmAhead(laid))
+    const [warming] = await Promise.all([ahead, laid])
+    if (this.disposed) return warming.dispose()
+    warming.group.position.set(p.x, p.y, -p.s)
+    await Promise.all([this.paint(true), this.linkPrograms()])
+    this.terrain.scout?.dispose()
+    this.terrain.scout = null
+    if (this.disposed) return warming.dispose()
     this.workshop.raiseSites(p.s)
     this.car.group.position.set(p.x, p.y, -p.s)
     this.camera.position.set(p.x, p.y + 5, -p.s + 12)
@@ -926,21 +943,7 @@ export class RoadEngine {
       this.renderer.setRenderTarget(pipeline.scene)
     }
     this.onProgress?.(0.9, 'light')
-    const warming = specimens([
-      ...this.terrain.specimens(),
-      ...(this.terrain.boulders?.specimens() ?? []),
-      ...this.sectionSpecimens(),
-    ])
-    const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
-    bare.receiveShadow = true
-    warming.group.add(bare)
-    warming.group.position.set(p.x, p.y, -p.s)
-    this.scene.add(warming.group)
     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
-    const discard = () => {
-      warming.dispose()
-      bare.geometry.dispose()
-    }
     const opened = await openDrive({
       compile: async () => {
         const compiled = this.renderer.compileAsync(this.scene, this.camera)
@@ -948,7 +951,6 @@ export class RoadEngine {
         await compiled
       },
       plant: async () => {
-        await planted
         this.terrain.update(p.s, 0, p.s, p.x)
       },
       settle: async () => {
@@ -973,10 +975,10 @@ export class RoadEngine {
         this.frame = requestAnimationFrame(this.render)
       },
     })
-    if (!opened) return discard()
+    if (!opened) return warming.dispose()
     if (this.warmth)
-      void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(discard)
-    else discard()
+      void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(warming.dispose)
+    else warming.dispose()
     this.warmBikes()
     this.warmCabins()
     this.startPrefetch()
@@ -985,6 +987,45 @@ export class RoadEngine {
       .then(() => waiting() && this.audio.open())
       .then(idle)
       .then(() => waiting() && this.audio.prepare(this.settings.volume))
+  }
+  sceneSpecimens() {
+    const p = this.physics
+    const warming = specimens([
+      ...this.terrain.specimens(),
+      ...(this.terrain.boulders?.specimens() ?? []),
+      ...this.sectionSpecimens(),
+    ])
+    const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
+    bare.receiveShadow = true
+    warming.group.add(bare)
+    warming.group.position.set(p.x, p.y, -p.s)
+    this.scene.add(warming.group)
+    return {
+      group: warming.group,
+      dispose: () => {
+        warming.dispose()
+        bare.geometry.dispose()
+      },
+    }
+  }
+  async warmAhead(laid: Promise<unknown>) {
+    await Promise.race([this.ultraPending, laid])
+    const warming = this.sceneSpecimens()
+    if (this.disposed || this.software) return warming
+    const pipeline = this.ultra ?? this.cinema
+    pipeline?.resize()
+    this.renderer.setRenderTarget(pipeline?.scene ?? null)
+    this.renderer.compile(this.scene, this.camera)
+    this.renderer.setRenderTarget(null)
+    this.renderer.getContext().flush()
+    return warming
+  }
+  async linkPrograms() {
+    const waiting = new Set((this.renderer.info.programs ?? []) as unknown as LinkingProgram[])
+    while (waiting.size && !this.disposed) {
+      for (const program of waiting) if (program.isReady()) waiting.delete(program)
+      if (waiting.size) await new Promise((resolve) => setTimeout(resolve, linkPoll))
+    }
   }
   readyPrograms(all = false) {
     if (this.disposed) return
@@ -1891,12 +1932,12 @@ export class RoadEngine {
     for (const light of this.headlights) light.shadow.camera.near = headBeam.near
     const kerb = this.settings.rightHandDrive ? -1 : 1
     if (this.dippedCookie?.userData.kerb !== kerb) {
-      const cookie = headlightCookie(kerb)
+      const { dipped: cookie, main } = headlightCookies(kerb)
       cookie.userData.kerb = kerb
       this.dippedCookie?.dispose()
       this.dippedCookie = cookie
       this.mainCookie?.dispose()
-      this.mainCookie = headlightCookie(kerb, true)
+      this.mainCookie = main
       for (const light of this.headlights) light.map = cookie
     }
     for (const [index, light] of this.headlights.entries()) {

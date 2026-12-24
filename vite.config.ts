@@ -12,10 +12,14 @@ export default defineConfig({
     watch: { ignored: ['**/.review/**'] },
   },
   build: {
+    assetsInlineLimit: (file) => (file.endsWith('.webp') ? false : undefined),
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{ name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ }],
+          groups: [
+            { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 2 },
+            { name: 'ground', test: /[\\/]game[\\/]ground-scout\.ts$/, priority: 1 },
+          ],
         },
       },
     },

@@ -155,6 +155,7 @@ export class OpenGround {
     colors: () => { base: THREE.Color; light: THREE.Color },
     batch: number,
     layout: GridLayout = openLayout,
+    scouted: (node: OpenNode) => THREE.BufferGeometry | null = () => null,
   ) {
     const group = this.group
     const pool = this.pool
@@ -162,7 +163,7 @@ export class OpenGround {
       layout,
       function* (node) {
         const { base, light } = colors()
-        const fresh = yield* openGeometry(world, node, base, light, batch)
+        const fresh = scouted(node) ?? (yield* openGeometry(world, node, base, light, batch))
         const geometry = pool.take(fresh)
         if (geometry !== fresh) returnSheet(fresh)
         const mesh = new THREE.Mesh(geometry, material)

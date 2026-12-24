@@ -430,3 +430,17 @@ test('ground under the car is finished at once, the rest of the guard over sever
   expect(builds()).toBe(live.size)
   lod.guard = 0
 })
+
+test('leaves expected nodes alone until they stop being expected', () => {
+  const { lod, live } = field()
+  const waited = nodeKey(selectNodes(34, 380, layout, -40)[0] as OpenNode)
+  let coming = true
+  const prime = () =>
+    lod.prime(34, 380, -40, Number.POSITIVE_INFINITY, (node) => coming && nodeKey(node) === waited)
+  expect(prime()).toBe(false)
+  expect(live.size).toBeGreaterThan(0)
+  expect(live.has(waited)).toBe(false)
+  coming = false
+  expect(prime()).toBe(true)
+  expect(live.has(waited)).toBe(true)
+})

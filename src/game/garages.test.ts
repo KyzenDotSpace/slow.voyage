@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  garageBeside,
   garageClearing,
   garageFrame,
   garageLayout,
   garagePoint,
   garagesNear,
+  levelled,
+  mayHoldGarage,
   nearestGarage,
+  padLayout,
   stretchGarage,
 } from './garages'
 import { landscapeIds } from './landscapes'
@@ -13,6 +17,27 @@ import { guardrailAt } from './road'
 import { defaults, shoreHeight, World } from './world'
 
 describe('roadside garages', () => {
+  it('skips the search only where no garage can reach', () => {
+    const { stretch: length, from, span } = garageLayout
+    const { reach } = padLayout
+    const world = new World(defaults)
+    const [first, last] = [from * length, (from + span) * length]
+    expect(mayHoldGarage(0, first - reach - 0.1, reach)).toBe(false)
+    expect(mayHoldGarage(0, first - reach, reach)).toBe(true)
+    expect(mayHoldGarage(0, last + reach, reach)).toBe(true)
+    expect(mayHoldGarage(0, last + reach + 0.1, reach)).toBe(false)
+    for (const garage of garagesNear(world, 15000, 15000)) {
+      expect(garage.s - garage.id * length).toBeGreaterThanOrEqual(first)
+      expect(garage.s - garage.id * length).toBeLessThanOrEqual(last)
+      const { x, s } = garagePoint(garageFrame(world, garage), 0, garageLayout.bay.v)
+      expect(garageBeside(world, s)).toBe(garage)
+      expect(levelled(world, garage, x, s, garageLayout.bay.v, garage.pad + 2)).toBeCloseTo(
+        garage.pad,
+        6,
+      )
+    }
+  })
+
   it('places garages along every landscape on flat, unrailed ground', () => {
     for (const landscape of landscapeIds) {
       const world = new World({ ...defaults, landscape })
