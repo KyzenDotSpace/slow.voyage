@@ -25,6 +25,7 @@ export const tierPlan = {
   storageKey: 'slow-voyage-device',
   chosenKey: 'slow-voyage-quality-chosen',
   benchmarkUnits: 160,
+  burstUnits: 32,
   benchmarkCap: 250,
   ultraScore: 9,
   highScore: 4.5,
@@ -108,12 +109,15 @@ export function benchmarkCpu(now: () => number = () => performance.now()) {
   let sink = kernelUnit(grid, 0)
   const began = now()
   let units = 0
+  let quickest = Number.POSITIVE_INFINITY
   while (units < tierPlan.benchmarkUnits) {
-    sink += kernelUnit(grid, ++units)
-    if (units % 8 === 0 && now() - began > tierPlan.benchmarkCap) break
+    const burst = now()
+    for (let unit = 0; unit < tierPlan.burstUnits; unit++) sink += kernelUnit(grid, ++units)
+    const ended = now()
+    quickest = Math.min(quickest, Math.max(0.01, ended - burst))
+    if (ended - began > tierPlan.benchmarkCap) break
   }
-  const spent = Math.max(0.01, now() - began)
-  return Number.isFinite(sink) ? units / spent : 0
+  return Number.isFinite(sink) ? tierPlan.burstUnits / quickest : 0
 }
 
 export function readTraits(): DeviceTraits {
@@ -202,8 +206,5 @@ export function startingTier(
   const key = deviceKey(traits)
   const remembered = recallTier(store, key, now)
   if (remembered) return remembered.tier
-  const score = measure()
-  const tier = tierForScore(score, deviceCeiling(traits), strongDesktop(traits))
-  rememberTier(store, { key, tier, score, measured: now })
-  return tier
+  return tierForScore(measure(), deviceCeiling(traits), strongDesktop(traits))
 }
