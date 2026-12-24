@@ -13,7 +13,15 @@ import bareSilverBirchUrl from '../../assets/scenes/highlands/silver-birch-bare.
 import tussockUrl from '../../assets/scenes/highlands/tussock.glb?url'
 import willowUrl from '../../assets/scenes/highlands/willow.webp'
 import bareWillowUrl from '../../assets/scenes/highlands/willow-bare.webp'
-import { latticeValue, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from '../field'
+import {
+  latticeValue,
+  roadHills,
+  roadWave,
+  smoothStep,
+  swellLayout,
+  terrainField,
+  type Wave,
+} from '../field'
 import type { FieldTones, FloraGroup, Landform, RoadsideKind, Scene } from './scene'
 import { smallBush, stockRocks } from './stock'
 
@@ -172,10 +180,12 @@ interface Along {
 
 const remembered: (Along | null)[] = [null, null]
 
+const hillWave: Wave = { value: 0, derivative: 0 }
+
 const roadLevel = (s: number, seed: number) =>
   road[0] +
-  roadCurve(s, swellLayout.span, seed + 499).value * road[1] +
-  roadHills(s + 129, seed + 951).value * road[2]
+  roadWave(s, swellLayout.span, seed + 499) * road[1] +
+  roadHills(s + 129, seed + 951, hillWave).value * road[2]
 
 const lattice = (x: number, s: number, seed: number) => {
   const column = Math.floor(x)
@@ -211,52 +221,58 @@ const alongGlen = (s: number, side: number, seed: number): Along => {
   const known = remembered[side]
   if (known && known.s === s && known.seed === seed) return known
   const sign = side === 0 ? -1 : 1
-  const coastward = Math.min(1, Math.max(0, 0.5 + roadCurve(s, 2600, seed + 1029).value * sign))
+  const coastward = Math.min(1, Math.max(0, 0.5 + roadWave(s, 2600, seed + 1029) * sign))
   const across = share((coastward - glen.coastFrom) / glen.coastSpan)
   const open = share(
-    (roadCurve(s + 900, 3400, seed + 3307 + side * 59).value - glen.openGate) / glen.openSoft,
+    (roadWave(s + 900, 3400, seed + 3307 + side * 59) - glen.openGate) / glen.openSoft,
   )
-  const spur = roadCurve(s + 5, glen.spurLength, seed + 3203 + side * 7).value
+  const spur = roadWave(s + 5, glen.spurLength, seed + 3203 + side * 7)
   const near =
     glen.foot +
-    glen.footWander * (0.5 + 0.5 * roadCurve(s + 17, 900, seed + 3101 + side * 13).value) -
+    glen.footWander * (0.5 + 0.5 * roadWave(s + 17, 900, seed + 3101 + side * 13)) -
     glen.spur * spur +
     glen.open * open
-  const far = glen.far + glen.farWander * roadCurve(s + 41, 1300, seed + 3401 + side * 17).value
+  const far = glen.far + glen.farWander * roadWave(s + 41, 1300, seed + 3401 + side * 17)
   const standing = share(
-    (roadCurve(s + 300, 1100, seed + 3511 + side * 23).value - glen.gap) / glen.gapSoft,
+    (roadWave(s + 300, 1100, seed + 3511 + side * 23) - glen.gap) / glen.gapSoft,
   )
-  const peak = Math.max(0, roadCurve(s + 50, glen.peakLength, seed + 3607 + side * 31).value)
+  const peak = Math.max(0, roadWave(s + 50, glen.peakLength, seed + 3607 + side * 31))
   const crest =
     (glen.height +
-      glen.heightWander * roadCurve(s + 300, 1500, seed + 3701 + side * 37).value +
+      glen.heightWander * roadWave(s + 300, 1500, seed + 3701 + side * 37) +
       glen.peak * peak * peak +
-      glen.shoulder * roadCurve(s + 70, glen.shoulderLength, seed + 3709 + side * 41).value +
+      glen.shoulder * roadWave(s + 70, glen.shoulderLength, seed + 3709 + side * 41) +
       glen.across * across) *
     (0.08 + 0.92 * standing) *
     (1 - glen.moor * open) *
-    (1 - glen.notch * notch(roadCurve(s + 23, glen.notchLength, seed + 3803 + side).value, 0.1))
+    (1 - glen.notch * notch(roadWave(s + 23, glen.notchLength, seed + 3803 + side), 0.1))
   const crag =
     glen.cragLeast +
     (glen.crag - glen.cragLeast) *
-      share((roadCurve(s + 130, glen.cragLength, seed + 3851 + side * 43).value + 0.15) / 0.6)
+      share((roadWave(s + 130, glen.cragLength, seed + 3851 + side * 43) + 0.15) / 0.6)
   const along: Along = {
     s,
     seed,
     foot: near + (far - near) * across,
     top: roadLevel(s, seed) + crest,
     crag: crag * (0.4 + 0.6 * standing),
-    gully: notch(
-      roadCurve(s + 11, glen.gullyLength, seed + 3907 + side * 3).value,
-      glen.gullyWidth,
-    ),
+    gully: notch(roadWave(s + 11, glen.gullyLength, seed + 3907 + side * 3), glen.gullyWidth),
   }
   remembered[side] = along
   return along
 }
 
+const levelled = new Float64Array([Number.NaN, 0, 0])
+
+const recallLevel = (s: number, seed: number) => {
+  levelled[0] = s
+  levelled[1] = seed
+  levelled[2] = roadLevel(s, seed)
+}
+
 const mountains: Landform = (ground, x, s, distance, seed) => {
-  const level = roadLevel(s, seed)
+  if (levelled[0] !== s || levelled[1] !== seed) recallLevel(s, seed)
+  const level = levelled[2] as number
   const near = 1 - share(Math.abs(level + ground) / glen.hummockReach)
   const hummock = near > 0 ? glen.hummock * near * hummocks(x, s, seed + 4219) : 0
   const raised = ground + hummock

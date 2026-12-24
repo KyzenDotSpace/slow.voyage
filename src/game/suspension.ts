@@ -4,14 +4,14 @@ import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
 import { moundAt, type Trunk } from './collision'
 import { shelterAt, underRoof } from './crossings'
 import { bikeTune, fitEngine } from './engines'
-import { roadCoordinates } from './road'
+import { RoadFrame, roadCoordinates } from './road'
 import { puddleBreakAt, puddleDepth } from './road-condition'
 import { type HullPoint, hullOf, rollLever, roofOf, type Strike, tumble, upright } from './rollover'
 import { supercarChassis } from './supercars'
 import { type TireDimensions, tireDimensions } from './tire-dimensions'
 import { tyreHeat } from './tyre-heat'
 import { type VehicleMetrics, vehicleMetrics } from './vehicles'
-import { clamp, type Vehicle, type World } from './world'
+import { clamp, SurfaceSample, type Vehicle, type World } from './world'
 
 const tireSupportAngles = [-0.7, -0.4, -0.18, 0, 0.18, 0.4, 0.7]
 const tireSupportWidths = [-0.95, 0, 0.95]
@@ -20,6 +20,12 @@ const airborneLeveling = 4.5
 const tireSupportRefinements = 3
 const supportBase = new Float64Array(tireSupportAngles.length * tireSupportWidths.length * 3)
 const supportEstimate = new Float64Array(tireSupportAngles.length * tireSupportWidths.length)
+
+class RaisedSample extends SurfaceSample {
+  lift = 0
+}
+
+const contactFrame = new RoadFrame()
 
 export interface ChassisPose {
   x: number
@@ -163,19 +169,28 @@ export class Suspension {
           heat: tyreHeat.warm,
         })
   }
-  surface(x: number, s: number, y: number) {
-    const ground = this.world.surface(x, s, y)
-    let raised: (typeof ground & { lift: number }) | null = null
+  private paved = new RaisedSample()
+  private touched = new RaisedSample()
+  private landed = new RaisedSample()
+  surface(x: number, s: number, y: number, raised = new RaisedSample()) {
+    const ground = this.world.surface(x, s, y, raised)
+    if (ground !== raised) {
+      raised.height = ground.height
+      raised.slopeX = ground.slopeX
+      raised.slopeS = ground.slopeS
+      raised.onRoad = ground.onRoad
+      raised.sand = ground.sand
+    }
+    raised.lift = 0
     for (const trunk of this.mounds) {
       const mound = moundAt(trunk, x, s)
       if (!mound) continue
-      raised ??= { ...ground, lift: 0 }
       raised.height += mound.lift
       raised.slopeX += mound.slopeX
       raised.slopeS += mound.slopeS
       raised.lift += mound.lift
     }
-    return raised ?? ground
+    return raised
   }
   sample(pose: ChassisPose, dt = 0) {
     const metrics = this.metrics
@@ -215,9 +230,9 @@ export class Suspension {
       const edgeX = (halfWidth + tire.inset) * steerCos * rightX,
         edgeS = (halfWidth + tire.inset) * steerCos * rightZ
       const pavement =
-        this.world.surface(centerX + edgeX, centerS - edgeS, pose.y).onRoad &&
-        this.world.surface(centerX - edgeX, centerS + edgeS, pose.y).onRoad
-          ? this.world.surface(centerX, centerS, pose.y)
+        this.world.surface(centerX + edgeX, centerS - edgeS, pose.y, this.paved).onRoad &&
+        this.world.surface(centerX - edgeX, centerS + edgeS, pose.y, this.paved).onRoad
+          ? this.world.surface(centerX, centerS, pose.y, this.paved)
           : null
       let sample = 0
       for (const across of tireSupportWidths) {
@@ -233,7 +248,7 @@ export class Suspension {
           const baseS = pose.s - (localX * rightZ + localY * upZ + localZ * backZ)
           const pointX = baseX + start * upX,
             pointS = baseS - start * upZ
-          const surface = pavement ?? this.surface(pointX, pointS, pose.y)
+          const surface = pavement ?? this.surface(pointX, pointS, pose.y, this.touched)
           const height = pavement
             ? pavement.height +
               pavement.slopeX * (pointX - centerX) +
@@ -248,7 +263,7 @@ export class Suspension {
         }
       }
       let offset = -Infinity
-      let governing: ReturnType<Suspension['surface']> | null = null
+      let governing: RaisedSample | null = null
       let contactX = 0,
         contactS = 0
       for (let candidate = 0; candidate < (pavement ? 1 : tireSupportRefinements); candidate++) {
@@ -260,17 +275,20 @@ export class Suspension {
           baseS = supportBase[best * 3 + 2] ?? 0
         let travel = supportEstimate[best] ?? 0
         supportEstimate[best] = -Infinity
-        let surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y)
+        const trial = this.touched
+        const surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
         for (let iteration = 0; iteration < tireSupportIterations; iteration++) {
           const rate = Math.max(0.2, upY - surface.slopeX * upX + surface.slopeS * upZ)
           const next = travel - (baseY + travel * upY - surface.height) / rate
           if (Math.abs(next - travel) < 0.00001) break
           travel = next
-          surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y)
+          this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
         }
         if (travel > offset) {
           offset = travel
           governing = surface
+          this.touched = this.landed
+          this.landed = surface
           contactX = baseX + travel * upX
           contactS = baseS - travel * upZ
         }
@@ -287,7 +305,9 @@ export class Suspension {
       const covered = governing.onRoad && underRoof(this.world, contactS)
       const soaked = governing.onRoad && this.world.film.level < 1
       const across =
-        covered || soaked ? roadCoordinates(this.world, contactX, contactS).distance : 0
+        covered || soaked
+          ? roadCoordinates(this.world, contactX, contactS, undefined, contactFrame).distance
+          : 0
       wheel.shelter = covered ? shelterAt(this.world, contactS, across) : 0
       wheel.puddle = soaked
         ? puddleDepth(
@@ -302,7 +322,7 @@ export class Suspension {
         : 0
       wheel.slopeX = governing.slopeX
       wheel.slopeS = governing.slopeS
-      wheel.lift = (governing as { lift?: number }).lift ?? 0
+      wheel.lift = governing.lift
     }
   }
   reset(pose: ChassisPose) {

@@ -10,7 +10,7 @@ import settlementUrl from '../../assets/scenes/fjord/settlement.glb?url'
 import tundraUrl from '../../assets/scenes/fjord/tundra.glb?url'
 import willowUrl from '../../assets/scenes/fjord/willow.webp'
 import bareWillowUrl from '../../assets/scenes/fjord/willow-bare.webp'
-import { roadCurve, roadHills, smoothStep, swellLayout, terrainField } from '../field'
+import { roadHills, roadWave, smoothStep, swellLayout, terrainField, type Wave } from '../field'
 import type { FieldTones, Footing, Landform, RoadsideKind, Scene } from './scene'
 import {
   bush,
@@ -23,6 +23,7 @@ import {
   stockRocks,
   stump,
 } from './stock'
+import { taper } from './taper'
 
 type Span = RoadsideKind['size']
 
@@ -104,10 +105,12 @@ const road = [17.5, 2, 12.5] as const
 
 export const fjordDatum = 9
 
+const hillWave: Wave = { value: 0, derivative: 0 }
+
 const roadLevel = (s: number, seed: number) =>
   road[0] +
-  roadCurve(s, swellLayout.span, seed + 499).value * road[1] +
-  roadHills(s + 129, seed + 951).value * road[2]
+  roadWave(s, swellLayout.span, seed + 499) * road[1] +
+  roadHills(s + 129, seed + 951, hillWave).value * road[2]
 
 export const fjordShore = {
   from: 120,
@@ -223,7 +226,7 @@ const alongRoad = (s: number, side: number, seed: number): Along => {
   const cliffs = fjordBluffs
   const range = fjordRange
   const bluffStanding = share(
-    (roadCurve(s + 61, cliffs.length, seed + 9001 + side * 41).value - cliffs.gate) / cliffs.soft,
+    (roadWave(s + 61, cliffs.length, seed + 9001 + side * 41) - cliffs.gate) / cliffs.soft,
   )
   const along: Along = {
     s,
@@ -231,52 +234,58 @@ const alongRoad = (s: number, side: number, seed: number): Along => {
     bluff: bluffStanding,
     edge:
       cliffs.near +
-      cliffs.spread * (0.5 + 0.5 * roadCurve(s + 5, 300, seed + 9109 + side * 7).value) +
-      cliffs.ragged * roadCurve(s, cliffs.notch, seed + 9157 + side * 5).value +
+      cliffs.spread * (0.5 + 0.5 * roadWave(s + 5, 300, seed + 9109 + side * 7)) +
+      cliffs.ragged * roadWave(s, cliffs.notch, seed + 9157 + side * 5) +
       cliffs.buttress *
-        (0.6 * roadCurve(s + 11, 34, seed + 9511 + side * 3).value +
-          0.4 * roadCurve(s + 5, 21, seed + 9533 + side * 7).value),
+        (0.6 * roadWave(s + 11, 34, seed + 9511 + side * 3) +
+          0.4 * roadWave(s + 5, 21, seed + 9533 + side * 7)),
     cliff:
       bluffStanding *
       (cliffs.low +
-        (cliffs.high - cliffs.low) *
-          (0.5 + 0.5 * roadCurve(s + 19, 230, seed + 9203 + side).value)),
+        (cliffs.high - cliffs.low) * (0.5 + 0.5 * roadWave(s + 19, 230, seed + 9203 + side))),
     datum: fjordDatum - roadLevel(s, seed),
-    standing: share(
-      (roadCurve(s + 300, 800, seed + 3301 + side * 577).value - range.gap) / range.soft,
-    ),
+    standing: share((roadWave(s + 300, 800, seed + 3301 + side * 577) - range.gap) / range.soft),
     line:
       range.line +
-      range.wander * roadCurve(s, 1700, seed + 2203 + side * 911).value +
-      range.ribs * roadCurve(s + 13, 170, seed + 5501 + side * 71).value +
-      range.flutes * roadCurve(s + 7, 64, seed + 5903 + side * 37).value,
-    tall: 0.75 + 0.45 * roadCurve(s + 90, 620, seed + 4409 + side * 353).value,
-    strand: share((roadCurve(s + 170, 520, seed + 7741 + side * 19).value + 0.25) / 0.3),
+      range.wander * roadWave(s, 1700, seed + 2203 + side * 911) +
+      range.ribs * roadWave(s + 13, 170, seed + 5501 + side * 71) +
+      range.flutes * roadWave(s + 7, 64, seed + 5903 + side * 37),
+    tall: 0.75 + 0.45 * roadWave(s + 90, 620, seed + 4409 + side * 353),
+    strand: share((roadWave(s + 170, 520, seed + 7741 + side * 19) + 0.25) / 0.3),
     wooded:
       range.wooded +
-      (1 - range.wooded) * (0.5 + 0.5 * roadCurve(s + 41, 380, seed + 6607 + side * 29).value),
-    ledged: range.ledges * share(0.5 + 0.8 * roadCurve(s + 23, 260, seed + 8123 + side * 13).value),
+      (1 - range.wooded) * (0.5 + 0.5 * roadWave(s + 41, 380, seed + 6607 + side * 29)),
+    ledged: range.ledges * share(0.5 + 0.8 * roadWave(s + 23, 260, seed + 8123 + side * 13)),
     lip:
-      0.7 * roadCurve(s + 31, cliffs.crest, seed + 9377 + side * 3).value +
-      0.3 * roadCurve(s + 3, cliffs.crest * 0.4, seed + 9413 + side * 11).value,
+      0.7 * roadWave(s + 31, cliffs.crest, seed + 9377 + side * 3) +
+      0.3 * roadWave(s + 3, cliffs.crest * 0.4, seed + 9413 + side * 11),
     broken:
       cliffs.ramp +
       (1 - cliffs.ramp) *
-        share((roadCurve(s + 57, cliffs.breaks, seed + 9467 + side * 17).value + 0.15) / 0.35),
+        share((roadWave(s + 57, cliffs.breaks, seed + 9467 + side * 17) + 0.15) / 0.35),
     ledge: 0,
     ledgeAt: 0,
   }
-  along.ledge = share(
-    (roadCurve(s + 83, 110, seed + 9601 + side * 23).value - cliffs.ledgeGate) / 0.3,
-  )
+  along.ledge = share((roadWave(s + 83, 110, seed + 9601 + side * 23) - cliffs.ledgeGate) / 0.3)
   along.ledgeAt =
-    cliffs.ledgeAt + cliffs.ledgeWander * roadCurve(s + 29, 60, seed + 9643 + side * 31).value
+    cliffs.ledgeAt + cliffs.ledgeWander * roadWave(s + 29, 60, seed + 9643 + side * 31)
   remembered[side] = along
   return along
 }
 
 const corner = (value: number, width: number) =>
   value <= -width / 2 ? 0 : value >= width / 2 ? value : (value + width / 2) ** 2 / (2 * width)
+
+const bluffSteep: number = fjordBluffs.steep
+
+const fit = (height: number, foot: number, head: number) =>
+  Math.min(1, (2 * height) / (bluffSteep * (foot + head)))
+
+const steps = (ramp: number, height: number, foot: number, head: number, slope = bluffSteep) =>
+  height - corner(height - corner(ramp, slope * foot), slope * head)
+
+const shelve = (height: number, flat: number, landing: number) =>
+  height < flat ? height + landing * (flat - height) : height
 
 const bluff = (relief: number, x: number, s: number, away: number, along: Along, seed: number) => {
   const cliffs = fjordBluffs
@@ -293,14 +302,10 @@ const bluff = (relief: number, x: number, s: number, away: number, along: Along,
   const height = along.cliff * (1 + cliffs.rag * along.lip) * along.broken
   const rock = height * (1 - cliffs.talus)
   const wall = rock / cliffs.steep
-  const steep: number = cliffs.steep
+  const steep = bluffSteep
   const brow = Math.min(cliffs.brow, Math.max(cliffs.browLeast, wall * cliffs.browShare))
   const toe = Math.min(cliffs.toe, Math.max(cliffs.toeLeast, wall * cliffs.toeShare))
   const start = wall * cliffs.lip
-  const fit = (height: number, foot: number, head: number) =>
-    Math.min(1, (2 * height) / (steep * (foot + head)))
-  const steps = (ramp: number, height: number, foot: number, head: number, slope = steep) =>
-    height - corner(height - corner(ramp, slope * foot), slope * head)
   const ramp = steep * (climb - start)
   const gentle = steep * fit(rock, toe, brow)
   const single = steps(gentle * (climb - start), rock, toe, brow, gentle)
@@ -336,7 +341,7 @@ const walls: Landform = (ground, x, s, distance, seed) => {
   const kept = 1 - share((away - shore.keep) / (shore.out - shore.keep))
   const rise = Math.max(0, relief - shore.foot) * kept
   const rough = terrainField(x * 2.3 + 900, s * 2.3 - 500, seed + 97)
-  const jagged = Math.max(0, 1 - (Math.hypot(rough, shore.point) - shore.point) / 60)
+  const jagged = Math.max(0, 1 - taper(rough, shore.point) / 60)
   const datum = along.datum
   let near = datum - shore.sink
   if (rise > 0) {
@@ -360,15 +365,14 @@ const walls: Landform = (ground, x, s, distance, seed) => {
   if (tall <= 0) return relief + reach * (near - relief)
   const inside = range.width * (0.7 + tall / 500) * 0.8
   const span = away < line ? inside : inside * 1.44
-  const up = Math.max(0, 1 - (Math.hypot(away - line, range.round) - range.round) / span)
+  const up = Math.max(0, 1 - taper(away - line, range.round) / span)
   const foot = line - inside
   const landing =
     along.strand *
     share((away - foot + range.shelf * (0.6 + 0.4 * jagged)) / range.landing) *
     (1 - share((away - foot - 30) / 20))
   const flat = datum + range.strand + range.lift * share(0.5 + rough / 400)
-  const shelved = (height: number) => (height < flat ? height + landing * (flat - height) : height)
-  if (up <= 0) return relief + reach * (shelved(near) - relief)
+  if (up <= 0) return relief + reach * (shelve(near, flat, landing) - relief)
   const apron = range.apron * along.wooded
   const skirt = range.skirt * along.wooded
   const face =
@@ -381,7 +385,7 @@ const walls: Landform = (ground, x, s, distance, seed) => {
   const step = range.bench * (0.6 + 0.3 * jagged + 0.5 * share(0.5 + rough / 90))
   const climbed = bench(height, step, range.tread, along.ledged)
   const far = datum - range.toe + climbed
-  return relief + reach * (shelved(Math.max(near, far)) - relief)
+  return relief + reach * (shelve(Math.max(near, far), flat, landing) - relief)
 }
 
 const field: FieldTones = {

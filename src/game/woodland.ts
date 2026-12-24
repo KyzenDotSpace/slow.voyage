@@ -1,9 +1,10 @@
 import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
 import { keptClear } from './garages'
 import { landscapeProfiles } from './landscapes'
+import { reachOf } from './reach'
 import { clearBushes, clearCrowns } from './road-clearance'
 import { shrubFormAt, shrubForms } from './shrub-forms'
-import { clamp, type Landscape, random, shoreHeight, type World } from './world'
+import { clamp, Draws, type Landscape, SurfaceSample, shoreHeight, type World } from './world'
 
 export const coniferBuild = { slim: 0.6, spread: 0.2 }
 
@@ -11,20 +12,16 @@ export const woodlandLattice = { cell: 8, jitter: 7.35 } as const
 
 export const sheerReach = 4
 
-const sheerAround = [
-  [sheerReach, 0],
-  [-sheerReach, 0],
-  [0, sheerReach],
-  [0, -sheerReach],
-] as const
-
 export function besideSheer(world: World, x: number, s: number, height = world.height(x, s)) {
   const degrees = landscapeProfiles[world.settings.landscape].sheer
   if (degrees === undefined) return false
   const rise = Math.tan((degrees * Math.PI) / 180) * sheerReach
-  for (const [dx, ds] of sheerAround)
-    if (Math.abs(world.height(x + dx, s + ds) - height) > rise) return true
-  return false
+  return (
+    Math.abs(world.height(x + sheerReach, s) - height) > rise ||
+    Math.abs(world.height(x - sheerReach, s) - height) > rise ||
+    Math.abs(world.height(x, s + sheerReach) - height) > rise ||
+    Math.abs(world.height(x, s - sheerReach) - height) > rise
+  )
 }
 
 export interface WoodlandTree {
@@ -61,9 +58,11 @@ function dryBushes<T extends { x: number; s: number; width: number }>(world: Wor
   )
 }
 
+const planted = new SurfaceSample()
+
 export function roadsidePlantHeight(world: World, x: number, s: number) {
-  const surface = world.surface(x, s)
-  return surface.height >= 0.5 && Math.hypot(surface.slopeX, surface.slopeS) <= 0.65
+  const surface = world.surface(x, s, undefined, planted)
+  return surface.height >= 0.5 && reachOf(surface.slopeX, surface.slopeS) <= 0.65
     ? surface.height
     : null
 }
@@ -156,6 +155,8 @@ export function woodlandTrees(
   thin = 1,
 ) {
   const trees: WoodlandTree[] = []
+  const draws = new Draws()
+  const found = new SurfaceSample()
   const profile = landscapeProfiles[world.settings.landscape]
   const woodland = profile.woodland
   if (!woodland) return trees
@@ -167,20 +168,20 @@ export function woodlandTrees(
   for (let row = Math.floor(near / cell); row < lastRow; row++) {
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
       if (thin > 1 && (latticeValue(column, row, seed + 7717) + 1) * thin >= 2) continue
-      const rng = random(Math.imul(row, 94537) ^ Math.imul(column, 62969) ^ seed)
-      const x = (column + 0.5) * cell + (rng() - 0.5) * jitter
-      const s = (row + 0.5) * cell + (rng() - 0.5) * jitter
-      if (Math.abs(x - world.road(s).x) < woodland.start) continue
+      draws.restart(Math.imul(row, 94537) ^ Math.imul(column, 62969) ^ seed)
+      const x = (column + 0.5) * cell + (draws.next() - 0.5) * jitter
+      const s = (row + 0.5) * cell + (draws.next() - 0.5) * jitter
+      if (Math.abs(x - world.lateral(s).x) < woodland.start) continue
       const coverage = woodlandCoverage(x, s, seed, world.settings.landscape)
       const clump = gathered(standClump(x, s, seed), woodland.gather)
       const stand = coverage * standClearing(x, s, seed)
-      if (rng() > stand * Math.min(1, clump)) continue
-      const surface = world.surface(x, s)
-      if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > 1.1) continue
+      if (draws.next() > stand * Math.min(1, clump)) continue
+      const surface = world.surface(x, s, undefined, found)
+      if (surface.height < 0.7 || reachOf(surface.slopeX, surface.slopeS) > 1.1) continue
       if (besideSheer(world, x, s, surface.height)) continue
       if (
         profile.treeLine !== null &&
-        rng() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
+        draws.next() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
       )
         continue
       const evergreen = clamp(woodland.evergreen + noise(x, s, 74, seed + 317) * 0.24, 0, 1)
@@ -188,7 +189,7 @@ export function woodlandTrees(
         profile.treeLine === null ? 1 : clamp((profile.treeLine - surface.height) / 80, 0.62, 1)
       const age = standAge(x, s, seed)
       const stature = profile.roadside.stature ?? 1
-      const grown = (lift: number) => (4.1 + rng() ** 0.82 * 9.8) * exposure * lift * stature
+      const grown = (lift: number) => (4.1 + draws.next() ** 0.82 * 9.8) * exposure * lift * stature
       const plant = (
         at: { x: number; s: number },
         ground: { height: number; slopeX: number; slopeS: number },
@@ -196,15 +197,16 @@ export function woodlandTrees(
         choice: number,
         lift = 1,
       ) => {
-        const variant = choice < evergreen ? 4 : choice < evergreen + 0.15 ? 5 : rng() < 0.5 ? 0 : 1
+        const variant =
+          choice < evergreen ? 4 : choice < evergreen + 0.15 ? 5 : draws.next() < 0.5 ? 0 : 1
         const height = woodland.emergent !== undefined && variant !== 4 ? grown : grown * lift
         const width =
           height *
           (variant === 4
-            ? coniferBuild.slim + rng() * coniferBuild.spread
+            ? coniferBuild.slim + draws.next() * coniferBuild.spread
             : variant === 5
-              ? 0.42 + rng() * 0.13
-              : crowns[0] + rng() * (crowns[1] - crowns[0]))
+              ? 0.42 + draws.next() * 0.13
+              : crowns[0] + draws.next() * (crowns[1] - crowns[0]))
         trees.push({
           variant,
           x: at.x,
@@ -212,29 +214,41 @@ export function woodlandTrees(
           ground: ground.height,
           height,
           width,
-          yaw: rng() * Math.PI,
-          shade: 0.82 + rng() * 0.28,
+          yaw: draws.next() * Math.PI,
+          shade: 0.82 + draws.next() * 0.28,
           slopeX: ground.slopeX,
           slopeS: ground.slopeS,
         })
       }
       const emergent =
-        rng() < (woodland.emergent ?? standLayout.emergent.share) ? standLayout.emergent.lift : 1
-      const young = woodland.young && rng() < woodland.young ? standLayout.young : 1
-      plant({ x, s }, surface, grown((0.62 + coverage * 0.45) * age * young), rng(), emergent)
+        draws.next() < (woodland.emergent ?? standLayout.emergent.share)
+          ? standLayout.emergent.lift
+          : 1
+      const young = woodland.young && draws.next() < woodland.young ? standLayout.young : 1
+      plant(
+        { x, s },
+        surface,
+        grown((0.62 + coverage * 0.45) * age * young),
+        draws.next(),
+        emergent,
+      )
       const { thicket } = standLayout
-      if (coverage < 0.85 || clump < thicket.from || rng() > (clump - thicket.from) * thicket.share)
+      if (
+        coverage < 0.85 ||
+        clump < thicket.from ||
+        draws.next() > (clump - thicket.from) * thicket.share
+      )
         continue
-      const turn = rng() * Math.PI * 2
-      const reach = cell * (0.32 + rng() * 0.12)
+      const turn = draws.next() * Math.PI * 2
+      const reach = cell * (0.32 + draws.next() * 0.12)
       const beside = { x: x + Math.cos(turn) * reach, s: s + Math.sin(turn) * reach }
       if (beside.s < near || beside.s >= near + length) continue
       if (beside.x < left || beside.x >= left + width) continue
-      if (Math.abs(beside.x - world.road(beside.s).x) < woodland.start) continue
-      const under = world.surface(beside.x, beside.s)
-      if (under.height < 0.7 || Math.hypot(under.slopeX, under.slopeS) > 1.1) continue
+      if (Math.abs(beside.x - world.lateral(beside.s).x) < woodland.start) continue
+      const under = world.surface(beside.x, beside.s, undefined, found)
+      if (under.height < 0.7 || reachOf(under.slopeX, under.slopeS) > 1.1) continue
       if (besideSheer(world, beside.x, beside.s, under.height)) continue
-      plant(beside, under, grown(thicket.under * age), rng())
+      plant(beside, under, grown(thicket.under * age), draws.next())
     }
   }
   return clearCrowns(world, trees)
@@ -249,6 +263,8 @@ export function woodlandUnderstory(
   thin = 1,
 ) {
   const shrubs: OpenShrub[] = []
+  const draws = new Draws()
+  const found = new SurfaceSample()
   const profile = landscapeProfiles[world.settings.landscape]
   const woodland = profile.woodland
   if (!woodland) return shrubs
@@ -259,37 +275,37 @@ export function woodlandUnderstory(
   const lastColumn = Math.ceil((left + width) / cell)
   for (let row = Math.floor(near / cell); row < lastRow; row++) {
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
-      const rng = random(Math.imul(row, 40503) ^ Math.imul(column, 92821) ^ (seed + 5167))
-      const x = (column + 0.5) * cell + (rng() - 0.5) * cell * 0.9
-      const s = (row + 0.5) * cell + (rng() - 0.5) * cell * 0.9
+      draws.restart(Math.imul(row, 40503) ^ Math.imul(column, 92821) ^ (seed + 5167))
+      const x = (column + 0.5) * cell + (draws.next() - 0.5) * cell * 0.9
+      const s = (row + 0.5) * cell + (draws.next() - 0.5) * cell * 0.9
       if (x < left || x >= left + width || s < near || s >= near + length) continue
       const coverage = woodlandCoverage(x, s, seed, landscape) * standClearing(x, s, seed)
       const inside = coverage > to
       if (coverage < from || (inside && !under) || (thin > 1 && !under)) continue
       if (thin > 1 && (latticeValue(column, row, seed + 3907) + 1) * thin >= 2) continue
       const margin = inside ? 0 : Math.sin(((coverage - from) / (to - from)) * Math.PI)
-      if (rng() > (inside ? under : margin * share)) continue
-      const away = Math.abs(x - world.road(s).x)
+      if (draws.next() > (inside ? under : margin * share)) continue
+      const away = Math.abs(x - world.lateral(s).x)
       if (away < woodland.start - 8) continue
       if (inside && woodland.underFade) {
         const [from, to] = woodland.underFade
-        if (rng() < clamp((away - from) / (to - from), 0, 1)) continue
+        if (draws.next() < clamp((away - from) / (to - from), 0, 1)) continue
       }
-      const surface = world.surface(x, s)
-      if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > 0.9) continue
+      const surface = world.surface(x, s, undefined, found)
+      if (surface.height < 0.7 || reachOf(surface.slopeX, surface.slopeS) > 0.9) continue
       if (
         profile.treeLine !== null &&
-        rng() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
+        draws.next() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
       )
         continue
       if (besideSheer(world, x, s, surface.height) || keptClear(world, x, s)) continue
       const form = inside ? shrubFormAt(x, s) : shrubForms[0]
       const height =
         (inside
-          ? standUnder.height[0] + rng() * (standUnder.height[1] - standUnder.height[0])
-          : 1.3 + rng() * 2.6) * form.tall
+          ? standUnder.height[0] + draws.next() * (standUnder.height[1] - standUnder.height[0])
+          : 1.3 + draws.next() * 2.6) * form.tall
       shrubs.push({
-        variant: rng() < 0.5 ? 2 : 3,
+        variant: draws.next() < 0.5 ? 2 : 3,
         x,
         s,
         ground: surface.height,
@@ -297,10 +313,10 @@ export function woodlandUnderstory(
         width:
           height *
           (inside
-            ? form.spread[0] + rng() * (form.spread[1] - form.spread[0])
-            : 0.9 + rng() * 0.45),
-        yaw: rng() * Math.PI,
-        shade: (0.8 + rng() * 0.26) * form.shade,
+            ? form.spread[0] + draws.next() * (form.spread[1] - form.spread[0])
+            : 0.9 + draws.next() * 0.45),
+        yaw: draws.next() * Math.PI,
+        shade: (0.8 + draws.next() * 0.26) * form.shade,
       })
     }
   }
@@ -345,6 +361,9 @@ export function hedgerowPlants(
   thin = 1,
 ) {
   const trees: WoodlandTree[] = []
+  const draws = new Draws()
+  const slotDraws = new Draws()
+  const found = new SurfaceSample()
   const shrubs: OpenShrub[] = []
   const { landscape, seed } = world.settings
   const share = hedgeShare[landscape]
@@ -374,36 +393,37 @@ export function hedgerowPlants(
       const base = (line + latticeValue(line, axis, seed + 7307) * 0.2) * spacing
       const lineSeed = Math.imul(line, 69061) ^ Math.imul(axis + 1, 9241) ^ seed
       for (let index = firstStep; index <= lastStep; index++) {
-        const rng = random(lineSeed ^ Math.imul(index, 30757))
-        const v = (index + (rng() - 0.5) * 0.3) * step
+        draws.restart(lineSeed ^ Math.imul(index, 30757))
+        const v = (index + (draws.next() - 0.5) * 0.3) * step
         const segment = Math.floor(v / run)
         if ((latticeValue(line, segment * 2 + axis, seed + 1201) + 1) / 2 >= share) continue
         if ((noise(v, line * 53 + axis * 7, gap.scale, seed + 6151) + 1) / 2 > gap.from) continue
         const slot = Math.floor(v / standard.every)
-        const slotRng = random(lineSeed ^ Math.imul(slot, 48271) ^ 2753)
+        slotDraws.restart(lineSeed ^ Math.imul(slot, 48271) ^ 2753)
         const slotAt =
-          (slot + (1 - standard.reach) / 2 + slotRng() * standard.reach) * standard.every
-        const tree = Math.abs(v - slotAt) < step / 2 && slotRng() < standard.share
+          (slot + (1 - standard.reach) / 2 + slotDraws.next() * standard.reach) * standard.every
+        const tree = Math.abs(v - slotAt) < step / 2 && slotDraws.next() < standard.share
         if (!tree && (thin > hedgeLayout.farthest || ((index % thin) + thin) % thin !== 0)) continue
         if (tree && thin > 1 && (latticeValue(line * 2 + axis, slot, seed + 3359) + 1) * thin >= 2)
           continue
-        const u = base + noise(v, line * 37, 40, seed + axis * 131) * wobble + (rng() - 0.5) * 0.5
+        const u =
+          base + noise(v, line * 37, 40, seed + axis * 131) * wobble + (draws.next() - 0.5) * 0.5
         const x = axis ? v * cos - u * sin : u * cos - v * sin
         const s = axis ? v * sin + u * cos : u * sin + v * cos
         if (x < left || x >= left + width || s < near || s >= near + length) continue
-        if (Math.abs(x - world.road(s).x) < clear + world.roadway.widening) continue
+        if (Math.abs(x - world.lateral(s).x) < clear + world.roadway.widening) continue
         if (woodlandCoverage(x, s, seed, landscape) > grove) continue
-        const surface = world.surface(x, s)
-        if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > hedgeLayout.slope)
+        const surface = world.surface(x, s, undefined, found)
+        if (surface.height < 0.7 || reachOf(surface.slopeX, surface.slopeS) > hedgeLayout.slope)
           continue
         if (besideSheer(world, x, s, surface.height)) continue
         if (
           profile.treeLine !== null &&
-          rng() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
+          draws.next() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
         )
           continue
         if (keptClear(world, x, s)) continue
-        const shade = 0.84 + rng() * 0.26
+        const shade = 0.84 + draws.next() * 0.26
         if (!tree) {
           const swell = (noise(v, line * 19 + axis, 9, seed + 2203) + 1) / 2
           const [low, high] = hedgeLayout.tall
@@ -414,24 +434,24 @@ export function hedgerowPlants(
             x,
             s,
             ground: surface.height,
-            height: low + (high - low) * (swell * 0.72 + rng() * 0.28),
-            width: thinnest + (thickest - thinnest) * (swell * 0.55 + rng() * 0.45),
-            length: step * thin * (least + rng() * (most - least)),
-            yaw: lineYaw + (rng() - 0.5) * 0.24 + (rng() < 0.5 ? Math.PI : 0),
-            shade: 0.9 + swell * 0.12 + rng() * 0.06,
+            height: low + (high - low) * (swell * 0.72 + draws.next() * 0.28),
+            width: thinnest + (thickest - thinnest) * (swell * 0.55 + draws.next() * 0.45),
+            length: step * thin * (least + draws.next() * (most - least)),
+            yaw: lineYaw + (draws.next() - 0.5) * 0.24 + (draws.next() < 0.5 ? Math.PI : 0),
+            shade: 0.9 + swell * 0.12 + draws.next() * 0.06,
           })
           continue
         }
-        const variant = rng() < 0.12 ? 5 : rng() < 0.5 ? 0 : 1
-        const height = (variant === 5 ? 7 : 5.5) + rng() * 5
+        const variant = draws.next() < 0.12 ? 5 : draws.next() < 0.5 ? 0 : 1
+        const height = (variant === 5 ? 7 : 5.5) + draws.next() * 5
         trees.push({
           variant,
           x,
           s,
           ground: surface.height,
           height,
-          width: height * (variant === 5 ? 0.42 + rng() * 0.13 : 0.85 + rng() * 0.25),
-          yaw: rng() * Math.PI * 2,
+          width: height * (variant === 5 ? 0.42 + draws.next() * 0.13 : 0.85 + draws.next() * 0.25),
+          yaw: draws.next() * Math.PI * 2,
           shade,
           slopeX: surface.slopeX,
           slopeS: surface.slopeS,
@@ -472,6 +492,8 @@ export function scatteredPlants(
   thin = 1,
 ) {
   const trees: WoodlandTree[] = []
+  const draws = new Draws()
+  const found = new SurfaceSample()
   const shrubs: OpenShrub[] = []
   const { landscape, seed } = world.settings
   const profile = landscapeProfiles[landscape]
@@ -483,50 +505,50 @@ export function scatteredPlants(
   const lastColumn = Math.ceil((left + width) / cell)
   for (let row = Math.floor(near / cell); row < lastRow; row++) {
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
-      const rng = random(Math.imul(row, 51787) ^ Math.imul(column, 77591) ^ (seed + 3301))
-      const pick = rng()
+      draws.restart(Math.imul(row, 51787) ^ Math.imul(column, 77591) ^ (seed + 3301))
+      const pick = draws.next()
       const tree = pick < treeShare
       if (!tree && (thin > 1 || pick >= treeShare + shrubShare)) continue
       if (tree && thin > 1 && (latticeValue(column, row, seed + 9941) + 1) * thin >= 2) continue
-      const x = (column + 0.5) * cell + (rng() - 0.5) * jitter
-      const s = (row + 0.5) * cell + (rng() - 0.5) * jitter
-      if (Math.abs(x - world.road(s).x) < openScatter.clear) continue
+      const x = (column + 0.5) * cell + (draws.next() - 0.5) * jitter
+      const s = (row + 0.5) * cell + (draws.next() - 0.5) * jitter
+      if (Math.abs(x - world.lateral(s).x) < openScatter.clear) continue
       if (woodlandCoverage(x, s, seed, landscape) > openScatter.grove) continue
-      const surface = world.surface(x, s)
-      if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > 0.65) continue
+      const surface = world.surface(x, s, undefined, found)
+      if (surface.height < 0.7 || reachOf(surface.slopeX, surface.slopeS) > 0.65) continue
       if (besideSheer(world, x, s, surface.height)) continue
       if (
         profile.treeLine !== null &&
-        rng() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
+        draws.next() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
       )
         continue
-      const yaw = rng() * Math.PI
-      const shade = 0.88 + rng() * 0.24
+      const yaw = draws.next() * Math.PI
+      const shade = 0.88 + draws.next() * 0.24
       if (!tree) {
         const form = shrubFormAt(x, s)
-        const height = (2 + rng() * 4) * form.tall
+        const height = (2 + draws.next() * 4) * form.tall
         shrubs.push({
-          variant: rng() < 0.5 ? 2 : 3,
+          variant: draws.next() < 0.5 ? 2 : 3,
           x,
           s,
           ground: surface.height,
           height,
-          width: height * (form.spread[0] + rng() * (form.spread[1] - form.spread[0])),
+          width: height * (form.spread[0] + draws.next() * (form.spread[1] - form.spread[0])),
           yaw,
           shade: shade * form.shade,
         })
         continue
       }
-      const choice = rng()
+      const choice = draws.next()
       const variant =
         choice < roadside.conifers
           ? 4
           : choice < roadside.conifers + roadside.narrow
             ? 5
-            : rng() < 0.5
+            : draws.next() < 0.5
               ? 0
               : 1
-      const height = variant >= 4 ? 6 + rng() * 6 : 5 + rng() * 4
+      const height = variant >= 4 ? 6 + draws.next() * 6 : 5 + draws.next() * 4
       trees.push({
         variant,
         x,
@@ -536,10 +558,10 @@ export function scatteredPlants(
         width:
           height *
           (variant === 4
-            ? coniferBuild.slim + rng() * coniferBuild.spread
+            ? coniferBuild.slim + draws.next() * coniferBuild.spread
             : variant === 5
-              ? 0.42 + rng() * 0.13
-              : 0.9 + rng() * 0.2),
+              ? 0.42 + draws.next() * 0.13
+              : 0.9 + draws.next() * 0.2),
         yaw,
         shade,
         slopeX: surface.slopeX,

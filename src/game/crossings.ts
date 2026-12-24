@@ -1,6 +1,14 @@
 import { fault, latticeValue, smoothStep } from './field'
 import type { Landscape } from './landscapes'
-import { type RoadSample, type Roadway, roadCoordinates, roadLayout, roadPoint } from './road'
+import {
+  RoadFrame,
+  type RoadLateral,
+  type RoadSample,
+  type Roadway,
+  roadCoordinates,
+  roadLayout,
+  roadPoint,
+} from './road'
 
 export type CrossingKind = 'tunnel' | 'bridge'
 export type CrossingStyle = 'stone' | 'steel'
@@ -23,7 +31,8 @@ export interface CrossingWorld {
   course: string
   shapeSeed: number
   roadway: Roadway
-  road(s: number): RoadSample
+  road(s: number, into?: RoadSample): RoadSample
+  lateral?(s: number): RoadLateral
   wild(x: number, s: number): number
 }
 
@@ -122,13 +131,13 @@ export function crossingReach(site: Crossing) {
     : crossingLayout.bridge.reach
 }
 
-function ramp(value: number, range: readonly [number, number]) {
-  return smoothStep(Math.min(1, Math.max(0, (value - range[0]) / range[1])))
+function ramp(value: number, from: number, span: number) {
+  return smoothStep(Math.min(1, Math.max(0, (value - from) / span)))
 }
 
 export function channelCentre(site: Crossing, distance: number) {
   const { meander, bend, ripple, open } = crossingLayout.bridge
-  const grow = ramp(Math.abs(distance), [open[0] * 0.8, open[1] * 0.7])
+  const grow = ramp(Math.abs(distance), open[0] * 0.8, open[1] * 0.7)
   return (
     (meander *
       grow *
@@ -150,26 +159,40 @@ function siteFrame(world: CrossingWorld, site: Crossing) {
   return frame
 }
 
-export function bridgeFrame(world: CrossingWorld, site: Crossing, x: number, s: number) {
-  const { across, lean, level, ...road } = siteFrame(world, site)
-  const dx = x - road.x
-  const ds = s - site.s
-  return {
-    distance: dx * across + ds * lean,
-    along: (ds * across - dx * lean) * across,
-    level,
-  }
+export class BridgeFrame {
+  distance = 0
+  along = 0
+  level = 0
 }
 
-export function bridgeNear(world: CrossingWorld, x: number, s: number) {
+export function bridgeFrame(
+  world: CrossingWorld,
+  site: Crossing,
+  x: number,
+  s: number,
+  into = new BridgeFrame(),
+) {
+  const road = siteFrame(world, site)
+  const { across, lean } = road
+  const dx = x - road.x
+  const ds = s - site.s
+  into.distance = dx * across + ds * lean
+  into.along = (ds * across - dx * lean) * across
+  into.level = road.level
+  return into
+}
+
+export function bridgeNear(world: CrossingWorld, x: number, s: number, frame: BridgeFrame) {
   const site = crossingOn(world, Math.floor(s / crossingLayout.stretch))
   if (site?.kind !== 'bridge') return null
-  const frame = bridgeFrame(world, site, x, s)
+  bridgeFrame(world, site, x, s, frame)
   const { reach, dry, outlet } = crossingLayout.bridge
-  const limit = site.water ? Math.max(...site.outlets) + outlet.fade : dry[0] + dry[1]
+  const limit = site.water
+    ? Math.max(site.outlets[0], site.outlets[1]) + outlet.fade
+    : dry[0] + dry[1]
   if (Math.abs(frame.distance) > limit) return null
   const along = site.s + frame.along
-  return along > site.start - reach && along < site.end + reach ? { site, frame } : null
+  return along > site.start - reach && along < site.end + reach ? site : null
 }
 
 export function channelPoint(world: CrossingWorld, site: Crossing, distance: number) {
@@ -330,7 +353,7 @@ export function crossingGround(
   }
   const { floor, bank, channel, slope, open, wash, dry, outlet } = crossingLayout.bridge
   const away = Math.abs(distance)
-  const wide = ramp(away, open)
+  const wide = ramp(away, open[0], open[1])
   const bed = half * (floor + (channel - floor) * wide)
   const soft = half - bank - half * floor + (slope - (half - bank - half * floor)) * wide
   const offset = Math.abs(along - channelCentre(site, distance))
@@ -339,11 +362,11 @@ export function crossingGround(
   const below = Math.max(0, ground - (level - site.height))
   if (site.water) {
     const mouth = site.outlets[distance < 0 ? 0 : 1]
-    const reachOut = 1 - ramp(away, [mouth, outlet.fade])
+    const reachOut = 1 - ramp(away, mouth, outlet.fade)
     return ground - below * (1 + (rough - 0.84) * 0.6) * sink * reachOut
   }
   const gully = Math.min(below, site.height + 6) * rough
-  const depth = gully + (wash * (1 - ramp(away, dry)) - gully) * wide
+  const depth = gully + (wash * (1 - ramp(away, dry[0], dry[1])) - gully) * wide
   return Math.max(
     ground - Math.max(0, depth) * sink,
     Math.min(ground, crossingLayout.bridge.dryFloor),
@@ -387,11 +410,13 @@ export function boreReach(world: CrossingWorld) {
   return world.roadway.halfWidth + crossingLayout.tunnel.wall + 0.5
 }
 
+const clearingFrame = new RoadFrame()
+
 export function crossingClearing(world: CrossingWorld, x: number, s: number) {
   const site = crossingAt(world, s)
   if (!site) return false
   const { clearing } = crossingLayout
-  const distance = Math.abs(roadCoordinates(world, x, s).distance)
+  const distance = Math.abs(roadCoordinates(world, x, s, undefined, clearingFrame).distance)
   if (site.kind === 'tunnel')
     return (
       distance < clearing.tunnel &&

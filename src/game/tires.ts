@@ -85,6 +85,9 @@ export function slipFalloff(lateral: number, longitudinal: number, sliding: numb
 
 const falloffs: number[] = []
 const lockHolds: number[] = []
+const capacities: number[] = []
+const holds: number[] = []
+const shares: number[] = []
 export interface TireResult {
   forward: number
   lateral: number
@@ -97,24 +100,23 @@ export function driven(drivetrain: Drivetrain, wheel: Pick<WheelState, 'front'>)
   return drivetrain === 'all' || (drivetrain === 'front') === wheel.front
 }
 
-function brakeShares(
-  wheels: WheelState[],
-  capacities: number[],
-  bias: number,
-  distribute: boolean,
-) {
+function brakeShares(wheels: WheelState[], bias: number, distribute: boolean) {
+  shares.length = 0
   if (distribute) {
-    const load = wheels.reduce(
-      (sum, wheel, index) => sum + ((capacities[index] ?? 0) > 0 ? wheel.load : 0),
-      0,
-    )
-    return wheels.map((wheel) => wheel.load / Math.max(load, 1))
+    let load = 0
+    for (let index = 0; index < wheels.length; index++)
+      load += (capacities[index] ?? 0) > 0 ? (wheels[index]?.load ?? 0) : 0
+    for (const wheel of wheels) shares.push(wheel.load / Math.max(load, 1))
+    return shares
   }
-  const front = wheels.filter((wheel) => wheel.front).length
+  let front = 0
+  for (const wheel of wheels) if (wheel.front) front++
   const rear = wheels.length - front
-  return wheels.map((wheel) =>
-    wheel.front ? (rear ? bias : 1) / Math.max(front, 1) : (front ? 1 - bias : 1) / rear,
-  )
+  for (const wheel of wheels)
+    shares.push(
+      wheel.front ? (rear ? bias : 1) / Math.max(front, 1) : (front ? 1 - bias : 1) / rear,
+    )
+  return shares
 }
 
 function longitudinalLimit(lateralDemand: number, ceiling: number) {
@@ -143,12 +145,21 @@ function applyImpulse(
   pose.yawRate += (wheel.localX * forward - wheel.localS * right) * inverseInertia
 }
 
+class Motion {
+  longitudinal = 0
+  lateral = 0
+}
+
+const rolled = new Motion()
+
 function velocity(pose: ChassisPose, wheel: WheelState) {
   const right = pose.lateralSpeed - pose.yawRate * wheel.localS
   const forward = pose.speed + pose.yawRate * wheel.localX
   const sin = Math.sin(wheel.steering),
     cos = Math.cos(wheel.steering)
-  return { longitudinal: forward * cos - right * sin, lateral: right * cos + forward * sin }
+  rolled.longitudinal = forward * cos - right * sin
+  rolled.lateral = right * cos + forward * sin
+  return rolled
 }
 
 function solveLockedTire(
@@ -230,8 +241,8 @@ export function solveTires(
   const quarterMass = metrics.mass / wheels.length
   const speedBefore = pose.speed,
     lateralBefore = pose.lateralSpeed
-  const capacities: number[] = []
-  const holds: number[] = []
+  capacities.length = 0
+  holds.length = 0
   const pulled = gravityShare(pose.speed)
   const pace = Math.hypot(pose.speed, pose.lateralSpeed)
   let slopeForward = 0,
@@ -267,23 +278,24 @@ export function solveTires(
     pose.yawRate +=
       (wheel.localX * forwardGravity - wheel.localS * rightGravity) * inverseInertia * dt
   }
-  const drivenLoad = wheels.reduce(
-    (sum, wheel, index) =>
-      sum + ((capacities[index] ?? 0) > 0 && driven(metrics.drivetrain, wheel) ? wheel.load : 0),
-    0,
-  )
-  const drivenGrip = wheels.reduce(
-    (sum, wheel, index) =>
-      sum + (driven(metrics.drivetrain, wheel) ? (capacities[index] ?? 0) / dt : 0),
-    0,
-  )
+  let drivenLoad = 0
+  let drivenGrip = 0
+  let sheltered = 0
+  for (let index = 0; index < wheels.length; index++) {
+    const wheel = wheels[index] as WheelState
+    const capacity = capacities[index] ?? 0
+    sheltered += wheel.shelter
+    if (!driven(metrics.drivetrain, wheel)) continue
+    drivenLoad += capacity > 0 ? wheel.load : 0
+    drivenGrip += capacity / dt
+  }
   const crawlPull =
     crawl.pull * 9.81 * clamp((Math.sign(drive) * rise) / crawl.grade, 0, 1) * crawling(pace)
   const crawlReach = drivenGrip > 0 ? Math.max(1, (crawlPull * metrics.mass) / drivenGrip) : 1
   const airDrag = metrics.drag * Math.hypot(pose.speed, pose.lateralSpeed) * Math.abs(pose.speed)
   const carried = drivenLoad > 0 && drive * pose.speed > 0 ? Math.min(Math.abs(drive), airDrag) : 0
   const thrust = Math.sign(drive) * (Math.max(Math.abs(drive), crawlPull) - carried)
-  const brakeShare = brakeShares(wheels, capacities, metrics.brakeBias, settings.brakeDistribution)
+  const brakeShare = brakeShares(wheels, metrics.brakeBias, settings.brakeDistribution)
   const settled = metrics.trackWidth ? 1 : clamp(Math.abs(pose.speed) / riderSettle.speed, 0, 1)
   const braking = 1 + (metrics.brakeReach - 1) * settled
   const reach = antilock.reach * (brake > 0 ? braking : 1)
@@ -292,7 +304,7 @@ export function solveTires(
     brake > 0 && settings.antilock && antilockPhase !== undefined
       ? reach * antilockCeiling(antilockPhase)
       : ceiling
-  const covered = wheels.reduce((sum, wheel) => sum + wheel.shelter, 0) / Math.max(1, wheels.length)
+  const covered = sheltered / Math.max(1, wheels.length)
   const sliding = slidingGrip(settings)
   const slideGrip = sliding + (Math.max(sliding, lockedGrip.dry) - sliding) * covered
   const lockGrip = slideGrip * metrics.brakeReach

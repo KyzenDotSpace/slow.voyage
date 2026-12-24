@@ -1,11 +1,13 @@
 import {
   chooseShown,
   type GridLayout,
+  GridMemory,
   nodeDistance,
   nodeKey,
   nodeSize,
   type OpenNode,
   parentNode,
+  type Showing,
   selectNodes,
   splitKeys,
 } from './open-grid'
@@ -50,6 +52,21 @@ export function buildUrgency(node: OpenNode, x: number, s: number, leaf: number)
   return (nodeDistance(node, x, s, leaf) / size) * passed + node.level * 0.01
 }
 
+function sameNodes(a: readonly OpenNode[], b: readonly OpenNode[]) {
+  if (a.length !== b.length) return false
+  for (let at = 0; at < a.length; at++) if (a[at] !== b[at]) return false
+  return true
+}
+
+function sameKeys(a: ReadonlySet<string>, b: ReadonlySet<string>) {
+  if (a.size !== b.size) return false
+  const others = b.values()
+  for (const key of a) if (others.next().value !== key) return false
+  return true
+}
+
+const none: OpenNode[] = []
+
 export class LodField<T> {
   private tiles = new Map<string, Tile<T>>()
   private nodes = new Map<string, OpenNode>()
@@ -59,6 +76,17 @@ export class LodField<T> {
   private urgent = 0
   private covers: string[] = []
   private split = new Set<string>()
+  private memory = new GridMemory()
+  private wanted: OpenNode[] = []
+  private wantedKeys = new Set<string>()
+  private fresh: OpenNode[] = []
+  private leading: OpenNode[] = []
+  private early: OpenNode[] = []
+  private earlyKeys = new Set<string>()
+  private freshEarly: OpenNode[] = []
+  private settled: Showing | null = null
+  private arranged: GridLayout | null = null
+  private coverKeys = new Set<string>()
   private securing = new Set<string>()
   private lastFrame = Number.NaN
   linger = 90
@@ -113,24 +141,28 @@ export class LodField<T> {
     const elapsed = Number.isFinite(this.lastFrame) ? Math.max(0, now - this.lastFrame) : 0
     this.lastFrame = now
     const step = this.fade > 0 ? elapsed / this.fade : 1
-    const wanted = selectNodes(x, s, this.layout, floor, this.rear, this.split)
-    this.split = splitKeys(wanted, this.layout.levels)
+    const leaf = this.layout.leaf
+    if (this.arranged !== this.layout) {
+      this.arranged = this.layout
+      this.wanted = none
+      this.settled = null
+    }
+    this.want(selectNodes(x, s, this.layout, floor, this.rear, this.split, this.memory, this.fresh))
+    const { wanted, wantedKeys } = this
     if (this.guard > 0) this.secure(wanted, x, s, performance.now() + lodGuard.budget)
-    const { show, build, cover } = chooseShown(wanted, this.nodes, this.shown, this.layout.levels)
-    const wantedKeys = new Set(wanted.map(nodeKey))
-    const early = ahead
-      ? selectNodes(ahead.x, ahead.s, this.layout, floor, this.rear).filter(
-          (node) =>
-            !wantedKeys.has(nodeKey(node)) &&
-            nodeDistance(node, ahead.x, ahead.s, this.layout.leaf) < ahead.reach,
-        )
-      : []
-    const earlyKeys = new Set(early.map(nodeKey))
-    this.covers = cover.map(nodeKey)
-    const coverKeys = new Set(this.covers)
+    let showing = this.settled
+    if (!showing) {
+      showing = chooseShown(wanted, this.nodes, this.shown, this.layout.levels)
+      this.covers = showing.cover.map(nodeKey)
+      this.coverKeys = new Set(this.covers)
+      if (sameKeys(showing.show, this.shown)) this.settled = showing
+    }
+    const { show, build, cover } = showing
+    this.lead(floor, ahead)
+    const { early, earlyKeys, coverKeys } = this
     for (const [key, tile] of this.tiles) {
       const shown = show.has(key)
-      const close = this.guard > 0 && nodeDistance(tile.node, x, s, this.layout.leaf) <= this.guard
+      const close = this.guard > 0 && nodeDistance(tile.node, x, s, leaf) <= this.guard
       const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, step)
       if (amount !== tile.amount || amount !== 0) this.show(tile.item, amount)
       tile.amount = amount
@@ -139,20 +171,20 @@ export class LodField<T> {
     }
     for (const [key, build] of this.builds) {
       if (wantedKeys.has(key) || coverKeys.has(key) || earlyKeys.has(key)) continue
-      if (
-        this.securing.has(key) &&
-        nodeDistance(build.node, x, s, this.layout.leaf) <= this.guard * 2
-      )
-        continue
+      if (this.securing.has(key) && nodeDistance(build.node, x, s, leaf) <= this.guard * 2) continue
       this.builds.delete(key)
       this.securing.delete(key)
     }
     this.shown = show
-    const leaf = this.layout.leaf
+    if (!cover.length && !build.length && !early.length) {
+      this.urgent = 0
+      this.queue = none
+      return
+    }
     const nearest = (a: OpenNode, b: OpenNode) =>
       nodeDistance(a, x, s, leaf) - nodeDistance(b, x, s, leaf)
     const needed = [
-      ...cover.sort(nearest),
+      ...[...cover].sort(nearest),
       ...build
         .filter((node) => !coverKeys.has(nodeKey(node)))
         .sort((a, b) => buildUrgency(a, x, s, leaf) - buildUrgency(b, x, s, leaf)),
@@ -164,6 +196,34 @@ export class LodField<T> {
         .filter((node) => !this.tiles.has(nodeKey(node)))
         .sort((a, b) => buildUrgency(a, x, s, leaf) - buildUrgency(b, x, s, leaf)),
     ]
+  }
+
+  private want(fresh: OpenNode[]) {
+    if (sameNodes(fresh, this.wanted)) return
+    this.fresh = this.wanted === none ? [] : this.wanted
+    this.wanted = fresh
+    this.wantedKeys = new Set(fresh.map(nodeKey))
+    this.split = splitKeys(fresh, this.layout.levels)
+    this.settled = null
+  }
+
+  private lead(floor: number, ahead: { x: number; s: number; reach: number } | null) {
+    const fresh = this.freshEarly
+    fresh.length = 0
+    if (ahead) {
+      const { memory, layout, rear, wantedKeys } = this
+      selectNodes(ahead.x, ahead.s, layout, floor, rear, undefined, memory, this.leading)
+      for (const node of this.leading)
+        if (
+          !wantedKeys.has(nodeKey(node)) &&
+          nodeDistance(node, ahead.x, ahead.s, layout.leaf) < ahead.reach
+        )
+          fresh.push(node)
+    }
+    if (sameNodes(fresh, this.early)) return
+    this.freshEarly = this.early
+    this.early = fresh
+    this.earlyKeys = new Set(fresh.map(nodeKey))
   }
 
   work(deadline: number) {
@@ -191,6 +251,7 @@ export class LodField<T> {
   private settle(key: string, node: OpenNode, item: T) {
     this.tiles.set(key, { node, item, idle: 0, amount: 0 })
     this.nodes.set(key, node)
+    this.settled = null
     this.builds.delete(key)
     this.securing.delete(key)
     this.show(item, 0)
@@ -270,11 +331,18 @@ export class LodField<T> {
     this.drop(tile.item)
     this.tiles.delete(key)
     this.nodes.delete(key)
+    this.settled = null
   }
 
   clear() {
     for (const [key, tile] of this.tiles) this.remove(key, tile)
     this.split.clear()
+    this.memory.clear()
+    this.wanted = []
+    this.wantedKeys.clear()
+    this.early = []
+    this.earlyKeys.clear()
+    this.settled = null
     this.lastFrame = Number.NaN
     this.builds.clear()
     this.securing.clear()

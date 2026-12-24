@@ -91,8 +91,8 @@ type Slot = Room & {
 
 function stampOf(geometry: THREE.BufferGeometry) {
   let stamp = geometry.index?.version ?? 0
-  for (const attribute of Object.values(geometry.attributes))
-    stamp += (attribute as THREE.BufferAttribute).version ?? 0
+  const { attributes } = geometry
+  for (const name in attributes) stamp += (attributes[name] as THREE.BufferAttribute).version ?? 0
   return stamp
 }
 

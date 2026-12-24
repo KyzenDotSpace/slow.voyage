@@ -49,7 +49,7 @@ import { surfaceGrip } from './grip'
 import { HeadingHold, handsOff } from './heading-hold'
 import { NitroTank, nitroForce } from './nitro'
 import { coastDrag, engineProfiles, Gearbox, stickShift } from './powertrain'
-import { roadPoint } from './road'
+import { RoadPose, roadPoint } from './road'
 import { tripHeight, tumble } from './rollover'
 import { balanceRider, stabilize } from './stability'
 import { Steering, steeringLimit } from './steering'
@@ -62,6 +62,7 @@ import {
   damp,
   type Settings,
   type SteeringSource,
+  SurfaceSample,
   type World,
 } from './world'
 
@@ -103,6 +104,8 @@ export const fenceDrag = 0.85
 export const fencePush = { strength: 0.3, gap: 0.4, memory: 8, impact: 0.5, hold: 0.3, creep: 0.5 }
 const gripSteeringShare = 1.5
 const shudder = 0.12
+const scouted = new RoadPose()
+const seated = new SurfaceSample()
 export const aidLamps = { hold: 0.3, stability: 0.6 }
 export const feathering = { ease: 3, recover: 0.4, floor: 0.3 }
 export const standstill = { speed: 0.5 }
@@ -294,7 +297,7 @@ export class CarPhysics {
     const direction = targetSpeed < 0 ? -1 : 1
     const settings = this.world.settings
     const metrics = fitCar(settings).metrics
-    const surface = this.world.surface(this.x, this.s, this.y)
+    const surface = this.world.surface(this.x, this.s, this.y, seated)
     const traction = this.drivingGrip(surface.onRoad, surface.sand) * 9.81
     const lateralAcceleration = cornerPull(this.corneringGrip(surface.onRoad, surface.sand))
     const speed = Math.abs(this.speed)
@@ -306,11 +309,10 @@ export class CarPhysics {
     const preview = clamp((speed * speed) / (2 * braking) + speed, 80, 1200)
     let limit = Math.abs(targetSpeed)
     for (let distance = 0; distance <= preview; distance += 10) {
-      const sample = this.world.road(this.s + direction * distance)
-      const before = this.world.road(this.s + direction * distance - 4)
-      const after = this.world.road(this.s + direction * distance + 4)
-      const curvature =
-        Math.abs(angleDifference(after.yaw, before.yaw)) / (8 * Math.hypot(1, sample.dx))
+      const lean = this.world.road(this.s + direction * distance, scouted).dx
+      const before = this.world.road(this.s + direction * distance - 4, scouted).yaw
+      const after = this.world.road(this.s + direction * distance + 4, scouted).yaw
+      const curvature = Math.abs(angleDifference(after, before)) / (8 * Math.hypot(1, lean))
       const cornerSpeedSquared = lateralAcceleration / Math.max(curvature, 0.000001)
       const availableDistance = Math.max(0, distance - speed)
       limit = Math.min(limit, Math.sqrt(cornerSpeedSquared + 2 * braking * availableDistance))
@@ -331,7 +333,7 @@ export class CarPhysics {
       Math.abs(this.speed) > 0.05 ? Math.sign(this.speed) : Math.sign(requested) || 1
     const lookahead =
       direction * (offset ? 8 + Math.abs(this.speed) * 0.52 : 13 + Math.abs(this.speed) * 0.8)
-    const target = this.world.road(this.s + lookahead)
+    const target = this.world.road(this.s + lookahead, scouted)
     const point = roadPoint(target, this.s + lookahead, offset)
     const targetX = point.x - this.x
     const targetS = point.s - this.s
@@ -343,7 +345,7 @@ export class CarPhysics {
       steeringLimit(this.speed, this.world.settings.vehicle)
     const safeSpeed = this.routeSpeed(requested)
     const settings = this.world.settings
-    const surface = this.world.surface(this.x, this.s, this.y)
+    const surface = this.world.surface(this.x, this.s, this.y, seated)
     const totalLoad = metrics.mass * 9.81
     const traction = Math.min(
       this.drivingGrip(surface.onRoad, surface.sand) * 9.81,
