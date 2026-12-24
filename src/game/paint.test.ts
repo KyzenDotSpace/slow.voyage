@@ -112,8 +112,7 @@ describe('reflection probe', () => {
     const due = (cadence: number) =>
       Array.from({ length: 12 }, (_, frame) => probeDue(frame, cadence)).filter(Boolean).length
     expect(probeDetail.bands).toBe(2)
-    expect(due(2)).toBe(12)
-    expect(due(4)).toBe(6)
-    expect(due(6)).toBe(4)
+    expect(due(probeDetail.frames)).toBe(6)
+    expect(due(probeDetail.frames * 3)).toBe(2)
   })
 })

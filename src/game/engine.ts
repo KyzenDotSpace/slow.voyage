@@ -2995,7 +2995,9 @@ export class RoadEngine {
       this.scene,
       centre,
       hidden,
-      this.cinemaBlocked ? 6 : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
+      this.cinemaBlocked
+        ? probeDetail.frames * 3
+        : probeDetail.frames + 2 * Math.round((1 - this.scaleTarget) / holdPlan.step),
       this.reflectPlants,
     )
     if (plants) plants.mirrored.visible = false
