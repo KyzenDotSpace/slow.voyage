@@ -61,6 +61,10 @@ const size = fieldNoiseLayout.size.toFixed(1)
 const cos = Math.cos(fieldNoiseLayout.turn).toFixed(6)
 const sin = Math.sin(fieldNoiseLayout.turn).toFixed(6)
 
+function octaveRead(scale: number) {
+  return `texture2D(fieldNoiseMap, (turned * ${scale} + 0.5) / ${size} + originCarry(drift * ${scale})).r`
+}
+
 export const fieldNoiseShader = `${originShader}
 const mat2 fieldTurn = mat2(${cos}, ${sin}, -${sin}, ${cos});
 float fieldGrainAt(vec2 p, vec2 perMetre) {
@@ -70,10 +74,32 @@ float fieldVariationAt(vec2 p, vec2 perMetre) {
   vec2 turned = fieldTurn * p;
   vec2 drift = fieldTurn * perMetre / ${size};
   return ${fieldNoiseLayout.octaves
-    .map(
-      ([scale, weight]) =>
-        `texture2D(fieldNoiseMap, (turned * ${scale} + 0.5) / ${size} + originCarry(drift * ${scale})).r * ${weight}`,
-    )
+    .map(([scale, weight]) => `${octaveRead(scale)} * ${weight}`)
     .join('\n    + ')};
+}
+`
+
+const [coarse, middle, fine] = fieldNoiseLayout.octaves
+
+export const fieldPartsShader = `
+float fieldCoarseAt(vec2 p, vec2 perMetre) {
+  vec2 turned = fieldTurn * p;
+  vec2 drift = fieldTurn * perMetre / ${size};
+  return ${octaveRead(coarse[0])} * ${coarse[1]};
+}
+float fieldFinerAt(vec2 p, vec2 perMetre) {
+  vec2 turned = fieldTurn * p;
+  vec2 drift = fieldTurn * perMetre / ${size};
+  return ${octaveRead(middle[0])} * ${middle[1]} + ${octaveRead(fine[0])} * ${fine[1]};
+}
+float fieldBroadAt(vec2 p, vec2 perMetre) {
+  vec2 turned = fieldTurn * p;
+  vec2 drift = fieldTurn * perMetre / ${size};
+  return ${octaveRead(coarse[0])} * ${coarse[1]} + ${octaveRead(middle[0])} * ${middle[1]};
+}
+float fieldFineAt(vec2 p, vec2 perMetre) {
+  vec2 turned = fieldTurn * p;
+  vec2 drift = fieldTurn * perMetre / ${size};
+  return ${octaveRead(fine[0])} * ${fine[1]};
 }
 `
