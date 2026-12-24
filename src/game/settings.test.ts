@@ -1,7 +1,34 @@
 import { describe, expect, test } from 'bun:test'
 import { tierPlan } from './device-tier'
-import { decodeSettings, drivesOnTheLeft, freshSeed, loadSettings, rebuildsScene } from './settings'
+import {
+  cameras,
+  decodeSettings,
+  drivesOnTheLeft,
+  freshSeed,
+  loadSettings,
+  nextCamera,
+  rebuildsScene,
+} from './settings'
 import { defaults } from './world'
+
+test('changing camera walks every normal view and leaves the cinematic setting alone', () => {
+  const seen = cameras.map((camera) => nextCamera(camera, false))
+  expect(seen).toEqual([
+    { camera: 'bonnet' },
+    { camera: 'door' },
+    { camera: 'cockpit' },
+    { camera: 'cinematic' },
+    { camera: 'chase' },
+  ])
+})
+
+test('changing camera during cinematic autodrive leaves it for the next normal view', () => {
+  for (const camera of cameras) {
+    const change = nextCamera(camera, true)
+    expect(change).toEqual({ ...nextCamera(camera, false), cinematicAutodrive: false })
+    expect(change.camera).not.toBe(camera)
+  }
+})
 
 describe('saved preferences', () => {
   test('custom bindings survive storage with measured ranges and independent devices', () => {

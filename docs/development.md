@@ -41,7 +41,8 @@ Local pre-commit checks remain mandatory.
 | F                | Autodrive                                                        |
 | G                | Assistance mode                                                  |
 | + / -            | Cruise speed                                                     |
-| C                | Cycle camera                                                     |
+| C                | Cycle camera, or leave the cinematic camera for the next one     |
+| J                | Cinematic camera during autodrive                                |
 | X                | Look behind                                                      |
 | T                | Photo mode                                                       |
 | B                | Horn                                                             |
@@ -59,7 +60,10 @@ hidden or the window loses focus, and when nothing has been pressed for 45
 seconds outside full autodrive, the garage and the settings, whether the car is
 parked or still rolling. It waits there until you choose to keep going.
 
-Touch devices have steering and pedal buttons. Settings include seven vehicles
+Touch devices have steering and pedal buttons, and holding Boost there also
+accelerates.
+
+Settings include seven vehicles
 with front, rear, or four-wheel drive, twenty-four engines and the 87 real cars
 they went into, switchable antilock brakes, brake force distribution, and
 traction control, seven landscapes, three seasons, six skies including a live day cycle, five kinds

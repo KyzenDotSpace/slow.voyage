@@ -19,7 +19,7 @@ import type { GarageJob } from './game/garage-session'
 import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { LifetimeStore, Odometer } from './game/odometer'
-import { cameras, loadSettings, rebuildsScene, storage } from './game/settings'
+import { loadSettings, nextCamera, rebuildsScene, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
@@ -163,10 +163,11 @@ export function useDrive() {
     announce(next ? 'Cinematic autodrive on' : 'Cinematic autodrive off')
   }
   const cycleCamera = () => {
-    if (!engine.current) return
-    const next =
-      cameras[(cameras.indexOf(engine.current.settings.camera) + 1) % cameras.length] ?? 'chase'
-    update('camera', next)
+    const instance = engine.current
+    if (!instance) return
+    const directing = instance.directing()
+    applySettings(nextCamera(settingsRef.current.camera, directing))
+    if (directing) announce('Cinematic autodrive off')
   }
   const toggleMouse = () => {
     const enabled = !settingsRef.current.mouseEnabled
