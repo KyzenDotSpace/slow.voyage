@@ -101,19 +101,17 @@ test('the warm-up benchmark stays well under the loading budget', () => {
   expect(performance.now() - began).toBeLessThan(300)
 })
 
-test('a measured tier is remembered for the same device and measured again on another', () => {
+test('a busy start is measured again on the next visit instead of being remembered', () => {
   const store = memoryStore()
   let measured = 0
   const measure = () => {
     measured++
-    return 1.4
+    return measured === 1 ? 6 : 15
   }
-  expect(startingTier(store, modest, measure)).toBe('low')
-  expect(startingTier(store, modest, measure)).toBe('low')
-  expect(measured).toBe(1)
-  const other = { ...desktop, renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Direct3D11)' }
-  expect(startingTier(store, other, () => 15)).toBe('ultra')
-  expect(recallTier(store, deviceKey(other))?.tier).toBe('ultra')
+  expect(startingTier(store, modest, measure)).toBe('high')
+  expect(recallTier(store, deviceKey(modest))).toBeNull()
+  expect(startingTier(store, modest, measure)).toBe('ultra')
+  expect(measured).toBe(2)
 })
 
 test('a drive that could not keep up starts the next visit lower', () => {
@@ -137,7 +135,7 @@ test('a lowered start lasts half a day, then the device is measured again', () =
     const store = memoryStore()
     const morning = 1_000_000
     expect(startingTier(store, traits, () => 15, morning)).toBe('ultra')
-    lowerRememberedTier(store, 'high', traits, morning + tierPlan.remembered / 2)
+    lowerRememberedTier(store, 'high', traits, morning)
     expect(startingTier(store, traits, () => 15, morning + tierPlan.remembered - 1)).toBe('high')
     expect(startingTier(store, traits, () => 15, morning + tierPlan.remembered)).toBe('ultra')
   }
