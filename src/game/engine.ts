@@ -370,7 +370,7 @@ export class RoadEngine {
     phase: 'waiting',
     gpu: 0,
   }
-  scene = new THREE.Scene()
+  scene = Object.assign(new THREE.Scene(), { matrixWorldAutoUpdate: false })
   camera = new THREE.PerspectiveCamera(68, 1, 0.1, 3600)
   settings: Settings
   world: World
@@ -3015,6 +3015,7 @@ export class RoadEngine {
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
     this.terrain.trees.update(this.camera, this.sun)
+    this.scene.updateMatrixWorld()
     this.mirrorScene()
     const pipeline = this.ultra ?? this.cinema
     if (pipeline) {
