@@ -9,7 +9,7 @@ import { type TelemetryStore, useTelemetry } from '../telemetry'
 
 const speedScale = (units: Settings['units']) => (units === 'km' ? 3.6 : 2.23694)
 
-const gauge = { size: 200, center: 100, rim: 92 }
+const gauge = { size: 200, center: 100, rim: 92, step: 0.2 }
 const onGauge = (angle: number, radius: number) => {
   const turn = (angle * Math.PI) / 180
   return [gauge.center + radius * Math.sin(turn), gauge.center - radius * Math.cos(turn)] as const
@@ -151,7 +151,7 @@ export function Gauge({
     let shown = ''
     const draw = () => {
       const angle = tachAngle(state.position * reading.current.max, reading.current.max)
-      const transform = `rotate(${angle.toFixed(2)} ${gauge.center} ${gauge.center})`
+      const transform = `rotate(${(Math.round(angle / gauge.step) * gauge.step).toFixed(1)} ${gauge.center} ${gauge.center})`
       if (transform === shown) return
       shown = transform
       hand.setAttribute('transform', transform)

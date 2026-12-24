@@ -3,10 +3,11 @@ import { landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
 import type { Scene } from './scenes/scene'
 import { woodlandCoverage } from './woodland'
-import { clamp, type Settings, shoreHeight, type World } from './world'
+import { angleDifference, clamp, type Settings, shoreHeight, type World } from './world'
 
 export const minimapLayout = {
   size: 188,
+  still: { pixels: 0.5, dim: 0.004 },
   radius: 82,
   range: 320,
   carDrop: 0.42,
@@ -185,12 +186,23 @@ export class Minimap {
   found = new Set<number>()
   private scale = 1
   drawEvery = 2
+  private drawn: {
+    x: number
+    s: number
+    yaw: number
+    dim: number
+    wall: number
+    found: number
+    raster: Raster | null
+  } | null = null
+  private road = new Float64Array(0)
 
   constructor(private world: World) {}
 
   attach(canvas: HTMLCanvasElement | null) {
     this.target = canvas
     this.context = canvas?.getContext('2d') ?? null
+    this.drawn = null
     if (!canvas) return
     this.scale = Math.min((window.devicePixelRatio || 1) * (canvas.currentCSSZoom || 1), 2)
     canvas.width = canvas.height = Math.round(minimapLayout.size * this.scale)
@@ -200,12 +212,13 @@ export class Minimap {
     this.raster = null
     this.build = null
     this.previous = null
+    this.drawn = null
   }
 
   update(pose: MapPose) {
     if (!this.context || !this.target) return
     this.advanceRaster(pose)
-    if (this.frame++ % this.drawEvery === 0) this.draw(pose)
+    if (this.frame++ % this.drawEvery === 0 && this.changed(pose)) this.draw(pose)
   }
 
   private advanceRaster(pose: MapPose) {
@@ -292,7 +305,32 @@ export class Minimap {
     return canvas
   }
 
+  private changed(pose: MapPose) {
+    const drawn = this.drawn
+    if (
+      !drawn ||
+      drawn.raster !== this.raster ||
+      drawn.wall !== this.wall ||
+      drawn.found !== this.found.size ||
+      Math.abs(drawn.dim - this.dim) > minimapLayout.still.dim
+    )
+      return true
+    const { radius, range, still } = minimapLayout
+    const shift = Math.hypot(pose.x - drawn.x, pose.s - drawn.s) * (radius / range)
+    const turn = Math.abs(angleDifference(pose.yaw, drawn.yaw)) * radius
+    return shift + turn >= still.pixels
+  }
+
   private draw(pose: MapPose) {
+    this.drawn = {
+      x: pose.x,
+      s: pose.s,
+      yaw: pose.yaw,
+      dim: this.dim,
+      wall: this.wall,
+      found: this.found.size,
+      raster: this.raster,
+    }
     const context = this.context
     if (!context) return
     const { size, radius, range, carDrop, cells, cell, roadSpan, roadStep, guideDistance } =
@@ -334,10 +372,14 @@ export class Minimap {
     }
     const guide = roadGuide(this.world, pose)
     const first = Math.floor(Math.max(guide.s - roadSpan, this.wall) / roadStep) * roadStep
+    const steps = Math.max(0, Math.floor((guide.s + roadSpan - first) / roadStep) + 1)
+    if (this.road.length < steps) this.road = new Float64Array(steps)
+    const road = this.road
+    for (let step = 0; step < steps; step++) road[step] = this.world.road(first + step * roadStep).x
     const trace = (from: number, to: number) => {
       context.beginPath()
       for (let s = from; s <= to; s += roadStep) {
-        const px = (this.world.road(s).x - pose.x) * zoom
+        const px = ((road[Math.round((s - first) / roadStep)] as number) - pose.x) * zoom
         const py = -(s - pose.s) * zoom
         if (s === from) context.moveTo(px, py)
         else context.lineTo(px, py)
