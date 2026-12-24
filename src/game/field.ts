@@ -75,17 +75,30 @@ export function terrainField(x: number, s: number, seed: number) {
   return height
 }
 
-export function roadCurve(s: number, length: number, seed: number) {
+export type Wave = { value: number; derivative: number }
+
+export function roadCurve(
+  s: number,
+  length: number,
+  seed: number,
+  into: Wave = { value: 0, derivative: 0 },
+) {
   const span = alongSpan(length)
   const coordinate = s / span
   const cell = Math.floor(coordinate)
   const t = coordinate - cell
   const start = latticeValue(cell, 0, seed),
     end = latticeValue(cell + 1, 0, seed)
-  return {
-    value: start + (end - start) * smoothStep(t),
-    derivative: ((end - start) * 30 * t * t * (t - 1) * (t - 1)) / span,
-  }
+  into.value = start + (end - start) * smoothStep(t)
+  into.derivative = ((end - start) * 30 * t * t * (t - 1) * (t - 1)) / span
+  return into
+}
+
+export function roadWave(s: number, length: number, seed: number) {
+  const coordinate = s / alongSpan(length)
+  const cell = Math.floor(coordinate)
+  const start = latticeValue(cell, 0, seed)
+  return start + (latticeValue(cell + 1, 0, seed) - start) * smoothStep(coordinate - cell)
 }
 const terrainScales = [1000, 250, 125] as const
 
@@ -103,7 +116,7 @@ function hillHeight(index: number, seed: number) {
   return lift * (1 - hillLayout.shallow * (latticeValue(index, 2, seed) * 0.5 + 0.5))
 }
 
-export function roadHills(s: number, seed: number) {
+export function roadHills(s: number, seed: number, into: Wave = { value: 0, derivative: 0 }) {
   let index = Math.floor(s / hillLayout.span - 0.5)
   let fromAt = hillAt(index, seed)
   let toAt: number
@@ -124,8 +137,11 @@ export function roadHills(s: number, seed: number) {
   const climb = (toHeight - fromHeight) / (toAt - fromAt)
   const half = hillLayout.round / 2
   const leaving = s - fromAt < half
-  if (!leaving && toAt - s >= half)
-    return { value: fromHeight + climb * (s - fromAt), derivative: climb }
+  if (!leaving && toAt - s >= half) {
+    into.value = fromHeight + climb * (s - fromAt)
+    into.derivative = climb
+    return into
+  }
   let arriving = climb
   let departing = climb
   if (leaving) {
@@ -139,11 +155,10 @@ export function roadHills(s: number, seed: number) {
   const nodeHeight = leaving ? fromHeight : toHeight
   const offset = s - nodeAt
   const bend = (departing - arriving) / hillLayout.round
-  return {
-    value:
-      nodeHeight +
-      ((arriving + departing) / 2) * offset +
-      (bend / 2) * (offset * offset + half * half),
-    derivative: (arriving + departing) / 2 + bend * offset,
-  }
+  into.value =
+    nodeHeight +
+    ((arriving + departing) / 2) * offset +
+    (bend / 2) * (offset * offset + half * half)
+  into.derivative = (arriving + departing) / 2 + bend * offset
+  return into
 }
