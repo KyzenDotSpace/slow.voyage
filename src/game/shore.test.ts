@@ -43,7 +43,7 @@ test('the meadow shader wears bare earth into the grass, darkens a wet shore ban
     'fieldSoil * sampledDiffuseColor.rgb * 1.15, fieldBare * 0.72',
   )
   expect(shader.fragmentShader.indexOf('float fieldBare')).toBeLessThan(
-    shader.fragmentShader.indexOf('float rockBlend'),
+    shader.fragmentShader.indexOf('vec3 sheerGround = diffuseColor.rgb'),
   )
   expect(material.customProgramCacheKey()).toBe(
     'triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand',
@@ -99,9 +99,11 @@ test('the software ground skips its bump and close detail lookups without changi
   expect(full.material.defines?.FIELD_PLAIN).toBeUndefined()
   expect(plain.shader.fragmentShader).toBe(full.shader.fragmentShader)
   expect(plain.shader.fragmentShader).toMatch(
-    /#ifndef FIELD_PLAIN\nif \(fieldClose > 0\.0\) \{\n {2}float fieldGrain/,
+    /#ifndef FIELD_PLAIN\nif \(fieldClose > 0\.0 && !fieldCovered\) \{\n {2}float fieldGrain/,
   )
-  expect(plain.shader.fragmentShader).toMatch(/#ifdef USE_BUMPMAP\nnormal = perturbNormalArb/)
+  expect(plain.shader.fragmentShader).toMatch(
+    /#ifdef USE_BUMPMAP\nif \(rockBlend \* \(1\.0 - sheerFar\) < 1\.0\) \{\n {2}vec2 bumpRise/,
+  )
   Reflect.deleteProperty(globalThis, 'document')
 })
 
@@ -125,10 +127,10 @@ test('rock, bank, gravel and shore lookups run only where they can show', () => 
     expect(source.indexOf('\n}', from)).toBeGreaterThan(at)
     expect(source.indexOf(lookup)).toBe(at)
   }
-  inside('if (cutFace > 0.0) {', 'bankPatch = fieldVariationAt')
+  inside('if (cutFace > 0.0) {', 'bankPatch = (fieldAway')
   inside('if (rockBlend > 0.0) {', 'rockMapAt(fieldRockColorMap, rockUvX, rockRateX)')
   inside(
-    `if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {\n  vec3 rockNormalX`,
+    `if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {\n  vec3 rockNormal`,
     'rockMapAt(fieldRockMap, rockUvX, rockRateX)',
   )
   inside(
@@ -136,7 +138,8 @@ test('rock, bank, gravel and shore lookups run only where they can show', () => 
     'rockMapAt(fieldRockColorMap, rockUvX, rockRateX)',
   )
   inside('if (fieldHeight < 1.4) {', 'float foamWidth')
-  const gate = /if \(fieldRoadDistance < ([\d.]+)\) \{/.exec(source)
+  const gate =
+    /if \(fieldRoadDistance < ([\d.]+) && !\(fieldBuried && fieldReach < [\d.]+\)\) \{/.exec(source)
   expect(Number(gate?.[1])).toBeGreaterThanOrEqual(0.85 + 0.175 + verge.rag / 2)
   expect(Number(gate?.[1])).toBeCloseTo(vergeReach, 2)
   expect(vergeReach).toBeGreaterThanOrEqual(verge.width + verge.wander + verge.apron)
