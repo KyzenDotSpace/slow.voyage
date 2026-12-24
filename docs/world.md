@@ -369,6 +369,11 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
 - Boost draws from a charge that burns for 7 seconds and refills in 22. While it
   fires it adds drive past the nominal top speed, widens the view, and streaks
   the edges of the frame.
+- Good driving refills boost faster. A hidden flow score rises through corners
+  taken near the speed the road allows and holds on the straights. Crashes, rail
+  contact, wheels off the road, hard braking and crawling bring it down. The
+  refill runs from its normal rate without flow to 2.5 times that at full flow.
+  Automatic steering, full autodrive included, clears the score and earns none.
 - Rendering on capable hardware goes through an HDR pipeline with bloom, ambient
   occlusion, distance haze, and grading. Slow frames step the resolution down
   before any effect is dropped, and a display that is steadily capped at 30 Hz is
