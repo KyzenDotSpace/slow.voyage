@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { unshaded } from './cinema'
 import type { CockpitStyle, GaugePlacement } from './cockpit-styles'
+import { doorGlass, doorGlassMaterial, doorGlassPane, polishGlass } from './door-glass'
 import {
   createBarGauge,
   createDial,
@@ -65,6 +65,12 @@ export const rearView = {
   tilt: 0.012,
   curve: 0.7,
 }
+
+export const wingMirror = {
+  backing: [0.17, 0.09, 0.01],
+  seat: 0.033,
+  glass: [0.155, 0.076],
+} as const
 
 function roundedInside(x: number, y: number, box: readonly number[], corner: number, soft: number) {
   const [left = 0, top = 0, right = 1, bottom = 1] = box
@@ -170,26 +176,14 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     metalness: 0.7,
     roughness: 0.45,
   })
-  const mirror = new THREE.MeshStandardMaterial({
-    color: '#aab4bb',
-    metalness: 1,
-    roughness: 0.04,
-  })
-  const rearGlass = new THREE.MeshStandardMaterial({
-    color: rearView.glass,
-    metalness: 1,
-    roughness: 0,
-    map: rearViewMask(),
-    envMapIntensity: rearView.sky,
-  })
-  rearGlass.userData.sky = true
-  rearGlass.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `#include <dithering_fragment>\ngl_FragColor.a = ${unshaded.mark.toFixed(4)};`,
-    )
-  }
-  rearGlass.customProgramCacheKey = () => 'rear-glass'
+  const mirror = doorGlassMaterial()
+  const rearGlass = polishGlass(
+    new THREE.MeshStandardMaterial({
+      color: rearView.glass,
+      map: rearViewMask(),
+      envMapIntensity: rearView.sky,
+    }),
+  )
   const black = new THREE.MeshStandardMaterial({ color: '#0c0d0e', roughness: 0.6 })
   const tint = new THREE.MeshStandardMaterial({
     color: '#1f2a30',
@@ -505,8 +499,19 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
       -0.5 * Math.atan2(eye.y - housing.position.y, eye.z - housing.position.z) + 0.038
     group.add(housing)
     add(new RoundedBoxGeometry(0.19, 0.11, 0.07, 4, 0.034), parts.paint, [0, 0, 0], housing)
-    add(new RoundedBoxGeometry(0.17, 0.09, 0.01, 2, 0.004), black, [0, 0, 0.033], housing)
-    add(new THREE.PlaneGeometry(0.155, 0.076), mirror, [0, 0, 0.0385], housing)
+    const [width, height, depth] = wingMirror.backing
+    add(
+      new RoundedBoxGeometry(width, height, depth, 2, 0.004),
+      black,
+      [0, 0, wingMirror.seat],
+      housing,
+    )
+    add(
+      doorGlassPane(...wingMirror.glass),
+      mirror,
+      [0, 0, wingMirror.seat + depth / 2 + doorGlass.gap],
+      housing,
+    )
     beam(
       [side * (base.half - 0.01), base.y + 0.07, base.z + 0.1],
       [side * (base.half + 0.07), base.y + 0.08, base.z + 0.15],

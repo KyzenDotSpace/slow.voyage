@@ -244,7 +244,9 @@ need some heat before they bite fully. The settings show each car's top speed an
 Car paint is a metallic clearcoat. On Full beauty and Ultra a reflection probe
 renders the surroundings around the car into a cube map, one face a frame, and the
 paint, glass, chrome and lamp lenses mirror it; Easy on the engine and software
-rendering keep the painted sky reflection. Car bodies are not part of the offline
+rendering keep the painted sky reflection. Door mirror glass is slightly convex, takes
+no road dirt and skips ambient occlusion, so it shows the road behind at every detail
+level. Car bodies are not part of the offline
 install: each is cached the first time it is driven and works offline afterwards.
 
 Q and E move through scenery, seasonal weather, and time-of-day presets. V jumps to a

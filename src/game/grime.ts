@@ -583,6 +583,7 @@ export function takesGrime(material: THREE.Material): material is THREE.MeshStan
     material instanceof THREE.MeshStandardMaterial &&
     !material.transparent &&
     material.userData.glass !== true &&
+    material.userData.sky !== true &&
     !/interior|seat/i.test(material.name)
   )
 }

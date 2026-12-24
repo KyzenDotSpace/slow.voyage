@@ -21,6 +21,7 @@ import {
   shaftDaylight,
   shaftsGlow,
   skyAir,
+  unshaded,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { dayChunk, gradeChunk, gradeLut } from './grade'
@@ -273,6 +274,17 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   }
 }
 
+const occlusionFade = 'finalAo = mix(finalAo, 1.0, fogFactor);'
+
+export function spareGlass(material: THREE.ShaderMaterial) {
+  material.fragmentShader = material.fragmentShader.replace(
+    occlusionFade,
+    `${occlusionFade}
+        finalAo = mix(finalAo, 1.0, step(abs(sceneTexel.a - ${unshaded.mark.toFixed(4)}), ${unshaded.band.toFixed(4)}));`,
+  )
+  material.needsUpdate = true
+}
+
 function buffer() {
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
@@ -324,6 +336,7 @@ export class UltraPipeline {
     occlusion.aoRadius = ultraLook.occlusionRadius
     occlusion.distanceFalloff = ultraLook.occlusionFalloff
     occlusion.intensity = ultraLook.occlusionStrength
+    spareGlass(this.occlusion.effectCompositerQuad.material)
     this.develop = new EffectPass(
       camera,
       this.lens,

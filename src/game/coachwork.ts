@@ -7,7 +7,9 @@ import supercarGrandUrl from '../assets/models/cars/supercar-grand.glb?url'
 import supercarLongtailUrl from '../assets/models/cars/supercar-longtail.glb?url'
 import supercarTrackUrl from '../assets/models/cars/supercar-track.glb?url'
 import touringUrl from '../assets/models/cars/touring.glb?url'
-import { type BodyChoice, bodyFor, type CarBody } from './car-bodies'
+import { type BodyChoice, bodyFootprint, bodyFor, type CarBody } from './car-bodies'
+import { aimDoorGlass, polishGlass } from './door-glass'
+import { doorEye } from './driver-eye'
 import { fitCar } from './engines'
 import { lampGlow, lampKind, rampLamp, tailGlow } from './lamp-glow'
 import { lampGlows } from './lamp-glows'
@@ -289,10 +291,12 @@ export function dressVehicle(
         const caliper = shell.getObjectByName(wheel.node.name.replace('Wheel', 'Caliper'))
         if (caliper) spin.parent?.attach(caliper)
       }
+      const viewer = doorEye(vehicle, bodyFootprint(settings).halfWidth)
       shell.traverse((part) => {
         if (!(part instanceof THREE.Mesh)) return
         part.castShadow = !lean || Array.isArray(part.material) || !insets.test(part.material.name)
         part.receiveShadow = true
+        if (part.material.name === 'mirror') aimDoorGlass(part, model.group, viewer)
         const dress = (material: THREE.Material) => {
           if (spec.paint.includes(material.name)) return model.body
           if (owned.has(material)) return material
@@ -319,6 +323,8 @@ export function dressVehicle(
               material.map = plateFace(plateText(spec.body?.id ?? vehicle))
               material.color.set('#ffffff')
               material.roughness = 0.42
+            } else if (material.name === 'mirror') {
+              polishGlass(material)
             } else if (material.metalness >= 0.5 && !material.transparent) {
               const shine = material.color.getHSL({ h: 0, s: 0, l: 0 }).l
               material.roughness = Math.max(material.roughness, 0.23)
