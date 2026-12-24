@@ -131,3 +131,52 @@ test('roaming meadow is deterministic and only rebuilds cells entering the windo
   expect(after).toEqual(before)
   dispose()
 })
+
+test('roaming meadow sends only the cells it changed, and what was sent always matches', () => {
+  const { world, meadow, dispose } = fixture()
+  const attributes = [meadow.mesh.instanceMatrix, meadow.mesh.instanceColor].filter(
+    (attribute): attribute is THREE.InstancedBufferAttribute => attribute !== null,
+  )
+  const sent = attributes.map((attribute) => ({
+    copy: Float32Array.from(attribute.array),
+    version: -1,
+  }))
+  let bytes = 0
+  let whole = 0
+  const upload = () => {
+    let uploaded = false
+    attributes.forEach((attribute, index) => {
+      const known = sent[index]
+      if (!known || known.version === attribute.version) return
+      known.version = attribute.version
+      uploaded = true
+      whole += attribute.array.length * 4
+      if (attribute.updateRanges.length === 0) {
+        known.copy.set(attribute.array)
+        bytes += attribute.array.length * 4
+      }
+      for (const { start, count } of attribute.updateRanges) {
+        known.copy.set(attribute.array.subarray(start, start + count), start)
+        bytes += count * 4
+      }
+      attribute.clearUpdateRanges()
+    })
+    if (uploaded) meadow.mesh.instanceMatrix.onUploadCallback()
+  }
+  const differs = (attribute: THREE.InstancedBufferAttribute, index: number) => {
+    const copy = sent[index]?.copy
+    return attribute.array.findIndex((value, at) => copy?.[at] !== value)
+  }
+  for (let frame = 0; frame < 500; frame++) {
+    const s = 700 + frame * 2
+    meadow.update(world.road(s).x - 205, s)
+    upload()
+    if (frame % 10 === 0)
+      for (const [index, attribute] of attributes.entries())
+        expect(differs(attribute, index)).toBe(-1)
+  }
+  for (const [index, attribute] of attributes.entries()) expect(differs(attribute, index)).toBe(-1)
+  expect(meadow.anchor).toBeGreaterThan(0)
+  expect(bytes).toBeLessThan(whole * 0.2)
+  dispose()
+})

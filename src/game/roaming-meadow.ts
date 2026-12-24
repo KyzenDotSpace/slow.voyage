@@ -35,6 +35,11 @@ export class RoamingMeadow {
   private up = new THREE.Vector3(0, 1, 0)
   private hidden = new THREE.Matrix4().makeScale(0, 0, 0)
   anchor = 0
+  private whole = true
+  private spans: {
+    matrix: { start: number; count: number }
+    color: { start: number; count: number }
+  }[]
   private part: {
     slot: number
     key: string
@@ -62,11 +67,45 @@ export class RoamingMeadow {
       this.mesh.setMatrixAt(index, this.hidden)
       this.mesh.setColorAt(index, this.color.setRGB(1, 1, 1))
     }
+    const per = this.perCell
+    this.spans = this.slots.map((_, slot) => ({
+      matrix: { start: slot * per * 16, count: per * 16 },
+      color: { start: slot * per * 3, count: per * 3 },
+    }))
+    this.mesh.instanceMatrix.onUploadCallback = () => {
+      this.whole = false
+    }
+  }
+
+  private sendWhole() {
+    this.whole = true
+    this.mesh.instanceMatrix.clearUpdateRanges()
+    this.mesh.instanceColor?.clearUpdateRanges()
+  }
+
+  private send(slot: number) {
+    if (this.whole) return
+    const span = this.spans[slot]
+    if (!span) return
+    const per = this.perCell
+    const matrices = this.mesh.instanceMatrix.updateRanges
+    if (!matrices.includes(span.matrix)) {
+      span.matrix.start = slot * per * 16
+      span.matrix.count = per * 16
+      matrices.push(span.matrix)
+    }
+    const colors = this.mesh.instanceColor?.updateRanges
+    if (colors && !colors.includes(span.color)) {
+      span.color.start = slot * per * 3
+      span.color.count = per * 3
+      colors.push(span.color)
+    }
   }
 
   reset() {
     this.slots.fill(null)
     this.part = null
+    this.sendWhole()
     for (let index = 0; index < this.mesh.count; index++) this.mesh.setMatrixAt(index, this.hidden)
     this.mesh.instanceMatrix.needsUpdate = true
   }
@@ -90,6 +129,7 @@ export class RoamingMeadow {
           if (changed && performance.now() >= deadline) return this.finish(changed)
           changed = true
           this.slots[slot] = this.fill(slot, column, row, deadline) ? key : null
+          this.send(slot)
         }
     return this.finish(changed)
   }
@@ -108,6 +148,7 @@ export class RoamingMeadow {
     const shift = next - this.anchor
     this.anchor = next
     this.mesh.position.z = -next
+    this.sendWhole()
     const values = this.mesh.instanceMatrix.array
     for (let index = 0; index < this.mesh.count; index++)
       values[index * 16 + 14] = (values[index * 16 + 14] ?? 0) + shift
