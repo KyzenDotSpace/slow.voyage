@@ -389,3 +389,44 @@ test('a batch is first sized for every mesh a section gives it, so two meshes pe
   expect(grown).toBe(0)
   expect(shownPlaces(batch).length).toBe(sectionBatching.sections * 2)
 })
+
+test('a kind whose sections vary a lot never regrows a batch while driving, and a second batch takes the overflow', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const furniture = new THREE.MeshStandardMaterial({ name: 'furniture' })
+  const live = new Map<number, Section>()
+  const retired: Section[] = []
+  const resize = THREE.BatchedMesh.prototype.setGeometrySize
+  let grown = 0
+  THREE.BatchedMesh.prototype.setGeometrySize = function (vertices, indices) {
+    grown++
+    return resize.call(this, vertices, indices)
+  }
+  try {
+    for (let first = 0; first <= 120; first++) {
+      for (let id = first; id < first + 22; id++)
+        if (!live.has(id)) {
+          const built = section(scene, batch, id * 120, [furniture])
+          const mesh = must(built.meshes[0])
+          mesh.geometry.dispose()
+          mesh.geometry = new THREE.PlaneGeometry(40, 120, 8, id % 9 === 4 ? 1200 : 40)
+          live.set(id, built)
+        }
+      batch.update()
+      for (const [start, built] of live)
+        if (start < first) {
+          scene.remove(built.group)
+          retired.push(built)
+          live.delete(start)
+        }
+      while (retired.length > 3)
+        for (const mesh of retired.shift()?.meshes ?? []) mesh.geometry.dispose()
+      batch.update()
+    }
+  } finally {
+    THREE.BatchedMesh.prototype.setGeometrySize = resize
+  }
+  expect(grown).toBe(0)
+  expect(batch.drawn.length).toBeGreaterThan(1)
+  expect(shownPlaces(batch).length).toBe(22)
+})
