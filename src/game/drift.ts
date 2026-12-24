@@ -6,7 +6,6 @@ export const drift = {
   release: 0.08,
   settle: 0.45,
   slowest: 5,
-  rearGrip: 0.86,
   throttleSlide: 0.25,
   hold: 0.42,
   holdReach: 0.2,
@@ -22,6 +21,7 @@ export const drift = {
   alignShare: 0.92,
   steeringCeiling: 0.62,
 }
+export const freeDrift = { response: 6, authority: 2 }
 
 export interface DriftPose {
   speed: number
@@ -91,23 +91,27 @@ export class Drift {
     return throttle > drift.lift ? this.limit(steer, throttle) : 0
   }
 
-  balance(pose: DriftPose, steer: number, throttle: number, handbrake: boolean, dt: number) {
+  balance(
+    pose: DriftPose,
+    steer: number,
+    throttle: number,
+    handbrake: boolean,
+    dt: number,
+    free = false,
+  ) {
     if (!this.active) return 0
+    const { response, authority } = free ? freeDrift : drift
     const side = Math.sign(this.angle) || 1
     const error = this.target(steer, throttle, handbrake) - Math.abs(this.angle)
     if (handbrake && error > 0) return 0
     const desired = clamp(error * drift.pull, -drift.most, drift.most)
-    const push = clamp(
-      (desired - this.rate * side) * drift.response,
-      -drift.authority,
-      drift.authority,
-    )
+    const push = clamp((desired - this.rate * side) * response, -authority, authority)
     pose.yawRate += side * push * dt
     return Math.abs(push) * dt
   }
 
   rearGrip(throttle: number) {
     if (!this.active) return 1
-    return drift.rearGrip * (1 - drift.throttleSlide * clamp(throttle, 0, 1))
+    return 1 - drift.throttleSlide * clamp(throttle, 0, 1)
   }
 }

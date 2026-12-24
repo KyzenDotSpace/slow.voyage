@@ -65,12 +65,26 @@ export function crawlHold(wheel: Pick<WheelState, 'onRoad' | 'slopeX' | 'slopeS'
   )
 }
 
+export const slipCurve = { peak: 0.14, full: 0.6, moving: 3 }
+
 function slidingGrip(settings: Settings) {
   if (snowLies(settings)) return lockedGrip.snow
   return settings.weather === 'rain' || settings.weather === 'storm'
     ? lockedGrip.wet
     : lockedGrip.dry
 }
+
+export function slipFalloff(lateral: number, longitudinal: number, sliding: number) {
+  const pace = Math.hypot(lateral, longitudinal)
+  if (pace < 1e-6) return 1
+  const angle = Math.atan2(Math.abs(lateral), Math.abs(longitudinal))
+  const past = clamp((angle - slipCurve.peak) / (slipCurve.full - slipCurve.peak), 0, 1)
+  const moving = clamp(pace / slipCurve.moving, 0, 1)
+  return 1 - (1 - sliding) * past * past * (3 - 2 * past) * moving
+}
+
+const falloffs: number[] = []
+const lockHolds: number[] = []
 export interface TireResult {
   forward: number
   lateral: number
@@ -280,8 +294,8 @@ export function solveTires(
       : ceiling
   const covered = wheels.reduce((sum, wheel) => sum + wheel.shelter, 0) / Math.max(1, wheels.length)
   const sliding = slidingGrip(settings)
-  const lockGrip =
-    (sliding + (Math.max(sliding, lockedGrip.dry) - sliding) * covered) * metrics.brakeReach
+  const slideGrip = sliding + (Math.max(sliding, lockedGrip.dry) - sliding) * covered
+  const lockGrip = slideGrip * metrics.brakeReach
   const rearShare = settings.antilock && settings.brakeDistribution ? antilock.rearShare : 1
   let antilockActive = false
   let tractionActive = false
@@ -394,6 +408,19 @@ export function solveTires(
     }
     applyImpulse(pose, wheel, 0, wheel.longitudinalImpulse, inverseMass, inverseInertia)
   }
+  for (let i = 0; i < wheels.length; i++) {
+    const wheel = wheels[i]
+    const capacity = capacities[i] ?? 0
+    if (!wheel || !capacity) continue
+    const motion = velocity(pose, wheel)
+    const scrubbing = Math.hypot(motion.lateral, motion.longitudinal) > longitudinalShare.holdSpeed
+    lockHolds[i] = wheel.skidding
+      ? capacity * lockGrip
+      : handbrake && !wheel.front && scrubbing
+        ? capacity * slideGrip
+        : (holds[i] ?? 0)
+    falloffs[i] = wheel.onRoad ? slipFalloff(motion.lateral, motion.longitudinal, slideGrip) : 1
+  }
   const iterations = wheels.some((wheel) => wheel.locked) ? 12 : 4
   for (let iteration = 0; iteration < iterations; iteration++) {
     for (let i = 0; i < wheels.length; i++) {
@@ -402,13 +429,7 @@ export function solveTires(
       const hold = holds[i] ?? 0
       if (!wheel || !capacity) continue
       if (wheel.locked) {
-        solveLockedTire(
-          pose,
-          wheel,
-          wheel.skidding ? capacity * lockGrip : hold,
-          inverseMass,
-          inverseInertia,
-        )
+        solveLockedTire(pose, wheel, lockHolds[i] ?? hold, inverseMass, inverseInertia)
         continue
       }
       const motion = velocity(pose, wheel)
@@ -421,6 +442,7 @@ export function solveTires(
         (wheel.spinning && !sliding
           ? capacity * breakaway.spinLateral
           : hold *
+            (falloffs[i] ?? 1) *
             (sliding ? rearSlide : 1) *
             Math.sqrt(
               Math.max(0, 1 - (wheel.longitudinalImpulse / (hold * reach * pull(wheel))) ** 2),

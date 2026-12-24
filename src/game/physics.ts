@@ -605,7 +605,14 @@ export class CarPhysics {
         9.81
       : 0
     if (sliding)
-      this.stability = this.drift.balance(this, input.steer, input.throttle, handbrake, dt)
+      this.stability = this.drift.balance(
+        this,
+        input.steer,
+        input.throttle,
+        handbrake,
+        dt,
+        input.steeringSource === 'analog' && !tuning.stability,
+      )
     else if (!handbrake && !skidding && tuning.stability) {
       this.stability = stabilize(this, traction, vehicle.wheelbase, dt, {
         braking: brake > 0,

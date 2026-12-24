@@ -112,3 +112,56 @@ test('the drift latch only opens at speed and closes once the slide settles', ()
   expect(open).toBeGreaterThan(drift.settle - step)
   expect(open).toBeLessThan(drift.settle + 2 * step)
 })
+
+function padSlide(vehicle: Settings['vehicle'], catching: boolean) {
+  const settings: Settings = { ...defaults, vehicle, driveMode: 'track' }
+  const car = new CarPhysics(new Flat(settings))
+  for (let i = 0; i < 240; i++) car.update(step, rest, settings)
+  car.speed = 60 / 3.6
+  const angles: number[] = []
+  for (let i = 0; i < 6 / step; i++) {
+    const time = i * step
+    const angle = (bodySlip(car) * 180) / Math.PI
+    const side = Math.sign(angle) || 1
+    const excess = Math.abs(angle) - 30
+    car.update(
+      step,
+      {
+        ...rest,
+        steeringSource: 'analog',
+        handbrake: time > 0.15 && time < 0.55,
+        steer:
+          time < 0.6
+            ? 1
+            : catching
+              ? Math.max(-1, Math.min(1, -side * (Math.abs(angle) / 50 + excess * 0.03)))
+              : 0,
+        throttle: time < 0.5 ? 0 : catching ? Math.max(0, Math.min(1, 0.7 - excess * 0.06)) : 1,
+      },
+      settings,
+    )
+    if (time > 2) angles.push(Math.abs((bodySlip(car) * 180) / Math.PI))
+  }
+  const mean = angles.reduce((sum, angle) => sum + angle, 0) / angles.length
+  const spread = Math.sqrt(
+    angles.reduce((sum, angle) => sum + (angle - mean) ** 2, 0) / angles.length,
+  )
+  return { car, mean, spread, peak: Math.max(...angles) }
+}
+
+test('with a pad and no stability aid, a power slide left alone swings wider than one caught with countersteer', () => {
+  const loose = padSlide('touring', false)
+  const caught = padSlide('touring', true)
+  expect(loose.peak).toBeGreaterThan(caught.peak + 5)
+  expect(loose.mean).toBeGreaterThan(caught.mean + 4)
+  expect(caught.car.drift.active).toBe(true)
+  expect(caught.mean).toBeGreaterThan(18)
+  expect(caught.spread).toBeGreaterThan(1)
+  expect(caught.spread).toBeLessThan(10)
+})
+
+test('a front drive hatchback cannot hold a power slide and its throttle pulls it straight', () => {
+  const { car, mean } = padSlide('hatchback', true)
+  expect(mean).toBeLessThan(6)
+  expect(car.drift.active).toBe(false)
+})
