@@ -20,7 +20,7 @@
     "lint": "biome check .",
     "format": "biome check --write . && prettier --write lefthook.yml .github/workflows",
     "yaml": "bun scripts/yaml.ts && prettier --check lefthook.yml .github/workflows",
-    "test": "bun test --parallel=4 --max-concurrency=4 --timeout 60000 src scripts",
+    "test": "bun test --parallel=2 --max-concurrency=2 --timeout 60000 src scripts",
     "validate": "bun run lint && bun run yaml && bun run check && bun run test && bun run test:offline",
     "prepare": "lefthook install",
     "test:offline": "bun run build && bun test tests/offline.test.ts",
