@@ -162,7 +162,7 @@ def alpenrose():
     return plan(meshes, canvas, 1.5, {"shrub"})
 
 
-def needles(canvas, rect, rng, tones, wood):
+def needles(canvas, rect, rng, tones, young, wood):
     canvas.clip = rect
     u0, v0, u1, v1 = rect
     width, height = u1 - u0, v1 - v0
@@ -181,7 +181,7 @@ def needles(canvas, rect, rng, tones, wood):
         for _ in range(9):
             turn = angle + rng.uniform(-0.5, 0.5)
             tip = origin + heading * length + reach * rng.uniform(0.7, 1.0) * np.array([math.sin(turn), math.cos(turn)])
-            canvas.leaf(origin + heading * length, tip, width * 0.016, vary(rng, tones[0] * 1.15, 0.1), belly=0.5, point=0.6, veins=0, vein_strength=0)
+            canvas.leaf(origin + heading * length, tip, width * 0.016, vary(rng, young, 0.1), belly=0.5, point=0.6, veins=0, vein_strength=0)
 
     base = np.array([u0 + width * 0.5, v0 + height * 0.01])
     reach = width * 0.24
@@ -196,9 +196,10 @@ def arve():
     painter = np.random.default_rng(802)
     paint_bark(canvas, (0.0, 0.0, 1.0, 0.125), colour(122, 104, 88), colour(62, 52, 46), cells=(4, 14), cracks=0.25)
     cells = sprite_grid(3, 2, 0.125)
-    tones = [colour(62, 118, 84), colour(78, 136, 92), colour(54, 104, 80)]
+    tones = [colour(56, 90, 46), colour(68, 104, 52), colour(47, 77, 42)]
+    young = colour(74, 110, 84)
     for cell in cells:
-        needles(canvas, inset(cell, EDGE), painter, tones, colour(84, 66, 52))
+        needles(canvas, inset(cell, EDGE), painter, tones, young, colour(84, 66, 52))
     sprites = [inset(cell, EDGE / 2) for cell in cells]
     band = (EDGE, 0.125 - EDGE)
     rng = np.random.default_rng(811)
