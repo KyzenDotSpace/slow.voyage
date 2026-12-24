@@ -42,3 +42,17 @@ test('the surge fades out past the nominal top speed', () => {
   expect(nitroForce(metrics.maxSpeed * 1.25, metrics, 1)).toBe(0)
   expect(nitroForce(20, metrics, 2)).toBeCloseTo(nitroForce(20, metrics, 1) * 2, 8)
 })
+
+test('the refill factor speeds up the refill and leaves the burn alone', () => {
+  const plain = new NitroTank()
+  const quick = new NitroTank()
+  for (let step = 0; step < 240; step++) {
+    plain.step(true, 1 / 120)
+    quick.step(true, 1 / 120, nitroLayout.burn, 2.5)
+  }
+  expect(quick.level).toBe(plain.level)
+  const spent = plain.level
+  plain.step(false, 1 / 120)
+  quick.step(false, 1 / 120, nitroLayout.burn, 2.5)
+  expect(quick.level - spent).toBeCloseTo((plain.level - spent) * 2.5, 8)
+})

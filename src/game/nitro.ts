@@ -19,10 +19,14 @@ export class NitroTank {
     this.active = this.spent = false
   }
 
-  step(requested: boolean, dt: number, burn: number = nitroLayout.burn) {
+  step(requested: boolean, dt: number, burn: number = nitroLayout.burn, refill = 1) {
     if (this.spent && this.level >= nitroLayout.restart) this.spent = false
     this.active = requested && !this.spent && this.level > 0
-    this.level = clamp(this.level + (this.active ? -dt / burn : dt / nitroLayout.refill), 0, 1)
+    this.level = clamp(
+      this.level + (this.active ? -dt / burn : (dt * refill) / nitroLayout.refill),
+      0,
+      1,
+    )
     if (this.level === 0) this.spent = true
     return this.active
   }

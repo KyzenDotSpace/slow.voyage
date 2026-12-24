@@ -42,6 +42,7 @@ import {
   terminalSpeed,
 } from './engines'
 import { fenceSpring, type Strength, signStrength, spanStrength, speedAfter } from './fence-damage'
+import { Flow } from './flow'
 import { followLimit, type Leader, type RoadUser } from './following'
 import { wallObstacle } from './frontier'
 import { surfaceGrip } from './grip'
@@ -107,6 +108,10 @@ export const feathering = { ease: 3, recover: 0.4, floor: 0.3 }
 export const standstill = { speed: 0.5 }
 export const rocks = { brisk: 12, loss: 1.5, felt: 0.4, shake: 0.8, toss: 2, buck: 1.2, grind: 3 }
 
+function cornerPull(grip: number) {
+  return Math.min(4, grip * 9.81 * 0.6)
+}
+
 type Felled = (touch: { x: number; s: number }, vx: number, vs: number, into: number) => void
 
 export interface Fault {
@@ -164,6 +169,7 @@ export class CarPhysics {
   spool = 0
   boosting = false
   nitro = new NitroTank()
+  flow = new Flow()
   brakeForce = 0
   brakeHeat = 0
   offroad = false
@@ -220,6 +226,7 @@ export class CarPhysics {
     this.spool = 0
     this.boosting = false
     this.nitro.reset()
+    this.flow.reset()
     const road = this.world.road(s)
     const position = roadPoint(road, s, offset)
     this.x = position.x
@@ -286,10 +293,7 @@ export class CarPhysics {
     const metrics = fitCar(settings).metrics
     const surface = this.world.surface(this.x, this.s, this.y)
     const traction = this.drivingGrip(surface.onRoad, surface.sand) * 9.81
-    const lateralAcceleration = Math.min(
-      4,
-      this.corneringGrip(surface.onRoad, surface.sand) * 9.81 * 0.6,
-    )
+    const lateralAcceleration = cornerPull(this.corneringGrip(surface.onRoad, surface.sand))
     const speed = Math.abs(this.speed)
     const braking = Math.max(
       0.2,
@@ -440,6 +444,7 @@ export class CarPhysics {
       input.boost && input.throttle > 0 && !brake && !neutral && this.speed >= 0,
       dt,
       fitted.nitro.burn,
+      this.flow.refill,
     )
     const overrun =
       manual || neutral || reverseCommand || brake || this.boosting
@@ -484,10 +489,8 @@ export class CarPhysics {
       },
       dt,
     )
-    const gripSteering = Math.atan(
-      (vehicle.wheelbase * this.corneringGrip(!this.offroad, this.sand) * 9.81) /
-        Math.max(v * v, 1),
-    )
+    const corneringGrip = this.corneringGrip(!this.offroad, this.sand)
+    const gripSteering = Math.atan((vehicle.wheelbase * corneringGrip * 9.81) / Math.max(v * v, 1))
     this.tireSteeringLimit = Math.atan(Math.tan(gripSteering) * gripSteeringShare)
     const frontAxle = this.suspension.wheels.find((wheel) => wheel.front)?.localS ?? 0
     const sliding = this.drift.update(
@@ -535,6 +538,16 @@ export class CarPhysics {
     )
     const selfAligning =
       sliding && input.steeringSource !== 'analog' && input.steeringSource !== 'automatic'
+    const roadYaw = this.offroad || this.speed < 0 ? null : this.world.road(this.s).yaw
+    if (input.steeringSource === 'automatic') this.flow.reset()
+    else
+      this.flow.update(
+        this,
+        handbrake ? 1 : brake,
+        roadYaw ?? Number.NaN,
+        cornerPull(corneringGrip),
+        dt,
+      )
     const held = this.hold.trim(
       this,
       this.steeringControl.angle,
@@ -545,7 +558,7 @@ export class CarPhysics {
         !this.suspension.wheels.some((wheel) => wheel.skidding || wheel.spinning),
       vehicle.wheelbase,
       gripSteering,
-      this.offroad || this.speed < 0 ? null : this.world.road(this.s).yaw,
+      roadYaw,
     )
     this.trim = selfAligning ? alignment : held
     this.suspension.updateSteering(this.steering)
