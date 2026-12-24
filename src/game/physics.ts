@@ -106,6 +106,7 @@ const shudder = 0.12
 export const aidLamps = { hold: 0.3, stability: 0.6 }
 export const feathering = { ease: 3, recover: 0.4, floor: 0.3 }
 export const standstill = { speed: 0.5 }
+export const reverseSelect = { dwell: 0.4 }
 export const rocks = { brisk: 12, loss: 1.5, felt: 0.4, shake: 0.8, toss: 2, buck: 1.2, grind: 3 }
 
 function cornerPull(grip: number) {
@@ -194,6 +195,7 @@ export class CarPhysics {
   private spans: FenceSpan[] = []
   private pressed = 0
   private released = 0
+  private selecting = 0
   get leaning() {
     return this.released === 0
   }
@@ -253,6 +255,7 @@ export class CarPhysics {
       this.stabilityLamp =
         0
     this.feather = 1
+    this.selecting = 0
     this.antilockLinger = 0
     this.antilockPhase = undefined
     this.gearbox.reset()
@@ -426,7 +429,19 @@ export class CarPhysics {
       input.brake > 0 &&
       input.throttle === 0 &&
       (!manual || backing || this.speed < -0.5)
-    const reversing = reverseCommand && this.speed < directionChangeSpeed
+    const engagedAtOnce = manual || input.steeringSource === 'automatic'
+    this.selecting =
+      reverseCommand && !engagedAtOnce
+        ? this.speed < -directionChangeSpeed
+          ? reverseSelect.dwell
+          : this.speed < directionChangeSpeed
+            ? this.selecting + dt
+            : 0
+        : 0
+    const reversing =
+      reverseCommand &&
+      this.speed < directionChangeSpeed &&
+      (engagedAtOnce || this.selecting >= reverseSelect.dwell)
     const forwardBraking =
       input.throttle > 0 && input.brake === 0 && this.speed < -directionChangeSpeed
     const reverseGovernor = reverseDriveFactor(this.speed, this.driveForce, vehicle)
