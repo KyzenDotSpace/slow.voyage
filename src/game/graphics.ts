@@ -58,7 +58,7 @@ export function snapToShadowTexels(centre: Vector3, toward: Vector3, texel: numb
     .addScaledVector(upward, raised)
 }
 
-export const ultraReach = { pixelRatio: 2, samples: 4, textureSize: 8192, probe: 1 / 45 }
+export const ultraReach = { pixelRatio: 2, samples: 4, textureSize: 8192 }
 
 export function graphicsBudget(renderer: WebGLRenderer, quality: Settings['quality']) {
   const software = softwareRendering(renderer.getContext())

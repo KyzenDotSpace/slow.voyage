@@ -91,7 +91,6 @@ import {
   snapToShadowTexels,
   softwareRelief,
   textureDetail,
-  ultraReach,
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
 import { farMurk, farThin, farVeil } from './ground'
@@ -993,7 +992,12 @@ export class RoadEngine {
   }
   judgeUltra() {
     this.cinema?.warm()
-    if (!this.qualityChosen && this.probe() > ultraReach.probe) this.easeQuality('high')
+    if (this.qualityChosen) return
+    const shown = this.scaleApplied
+    this.ultra?.tune(holdPlan.floor)
+    const slow = this.probe() > holdPlan.slow
+    this.ultra?.tune(shown)
+    if (slow) this.easeQuality('high')
   }
   compileAside(group: THREE.Object3D, plain = false) {
     const target = this.renderer.getRenderTarget()
@@ -1610,11 +1614,13 @@ export class RoadEngine {
   }
   probe() {
     const context = this.renderer.getContext()
+    const pixel = new Uint8Array(4)
     let quickest = Number.POSITIVE_INFINITY
     for (let frame = 0; frame < 3; frame++) {
       const before = performance.now()
       this.drawScene()
-      context.finish()
+      this.renderer.setRenderTarget(null)
+      context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel)
       quickest = Math.min(quickest, performance.now() - before)
     }
     return quickest / 1000
