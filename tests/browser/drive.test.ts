@@ -149,10 +149,14 @@ test('drives from the keyboard and hands the wheel to autodrive and back', async
     await corners('1')
     await corners('0')
     await page.keyboard.up('ArrowUp')
-    await page.keyboard.press('f')
+    await page.keyboard.press('y')
     await until(page, "voyage.assistance === 'full'")
-    await page.keyboard.press('f')
+    await page.keyboard.press('y')
     await until(page, "voyage.assistance !== 'full'")
+    await page.keyboard.press('f')
+    await until(page, 'document.fullscreenElement !== null')
+    await page.keyboard.press('f')
+    await until(page, 'document.fullscreenElement === null')
     for (const [key, dialog] of [
       ['h', '.help-dialog'],
       ['p', '.pause-dialog'],

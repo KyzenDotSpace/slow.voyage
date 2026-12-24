@@ -95,7 +95,7 @@ export async function stage(page: Page, base: string, scene: Scene) {
     }, scene.park)
     await advance(page, 120)
   } else {
-    await page.keyboard.press('f')
+    await page.keyboard.press('y')
     await advance(page, scene.lead ?? 300)
   }
   if (!scene.ui) await page.addStyleTag({ content: overlayCss })

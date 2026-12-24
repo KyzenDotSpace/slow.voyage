@@ -469,6 +469,7 @@ export class RoadEngine {
     action:
       | 'pause'
       | 'auto'
+      | 'fullscreen'
       | 'camera'
       | 'help'
       | 'autoMode'
@@ -554,7 +555,8 @@ export class RoadEngine {
     if (['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].includes(event.code))
       this.manualOverride('steer')
     if (event.code === 'Space') this.manualOverride('all')
-    if (event.code === 'KeyF') this.onAction?.('auto')
+    if (event.code === 'KeyY') this.onAction?.('auto')
+    if (event.code === 'KeyF') this.onAction?.('fullscreen')
     if (event.code === 'KeyG') this.onAction?.('autoMode')
     if (event.code === 'KeyN') this.onAction?.('driveMode')
     if (event.code === 'KeyM') this.onAction?.('mute')
