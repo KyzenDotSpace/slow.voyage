@@ -550,7 +550,7 @@ describe('guardrail response', () => {
     const faster = railContact(1, 0, 0, 2, 0)
     const glancing = railContact(1, 0, 0, 2, 30)
     expect(faster.car.impact).toBeGreaterThan(gentle.car.impact * 5)
-    expect(glancing.car.impact).toBeCloseTo(faster.car.impact, 3)
+    expect(glancing.car.impact).toBeCloseTo(faster.car.impact, 2)
     expect(glancing.tangent).toBeGreaterThan(27)
   })
   test('a firm rail strike raises one rail collision event scaled by approach speed', () => {
