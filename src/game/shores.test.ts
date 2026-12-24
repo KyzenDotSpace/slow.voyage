@@ -3,6 +3,7 @@ import { type Landscape, landscapeIds } from './landscapes'
 import { roadCoordinates } from './road'
 import {
   boatsIn,
+  houseSolidity,
   housesIn,
   shoreGeometry,
   shoreLayout,
@@ -143,6 +144,7 @@ test('every house and boat is solid to the car', () => {
       const covering = solids.filter(
         (solid) =>
           solid.material === 'masonry' &&
+          solid.radius > houseSolidity.wall &&
           Math.hypot(solid.x - house.x, solid.s - house.s) < Math.max(house.width, house.depth) / 2,
       )
       expect(covering.length).toBeGreaterThanOrEqual(3)
@@ -158,6 +160,34 @@ test('every house and boat is solid to the car', () => {
         ),
       ).toBe(true)
   }
+})
+
+test('a house and its plinth are solid right out to every wall and corner', () => {
+  for (const landscape of lakeside)
+    for (const village of found[landscape].slice(0, 3)) {
+      const solids = shoreSolids(village.houses, []).filter((solid) => solid.material === 'masonry')
+      for (const house of village.houses) {
+        const wx = Math.cos(house.yaw)
+        const ws = Math.sin(house.yaw)
+        const halfWidth = (house.width * houseSolidity.plinth) / 2
+        const halfDepth = (house.depth * houseSolidity.plinth) / 2
+        const outline: [number, number][] = []
+        for (let t = 0; t <= 1; t += 0.05) {
+          outline.push([-halfWidth + t * halfWidth * 2, -halfDepth])
+          outline.push([-halfWidth + t * halfWidth * 2, halfDepth])
+          outline.push([-halfWidth, -halfDepth + t * halfDepth * 2])
+          outline.push([halfWidth, -halfDepth + t * halfDepth * 2])
+        }
+        for (const [u, v] of outline) {
+          const x = house.x + wx * u + ws * v
+          const s = house.s + ws * u - wx * v
+          const inside = solids.some(
+            (solid) => Math.hypot(solid.x - x, solid.s - s) < solid.radius - 0.05,
+          )
+          expect(inside).toBe(true)
+        }
+      }
+    }
 })
 
 test('shore geometry builds one coloured mesh for a stretch', () => {

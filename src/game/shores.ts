@@ -563,8 +563,11 @@ export function shoreGeometry(houses: readonly House[], boats: readonly Boat[], 
   return merged
 }
 
+export const houseSolidity = { wall: 0.6, inset: 0.3, pitch: 1, plinth: 1.04 }
+
 export function shoreSolids(houses: readonly House[], boats: readonly Boat[]): Trunk[] {
   const solids: Trunk[] = []
+  const { wall, inset, pitch, plinth } = houseSolidity
   for (const house of houses) {
     const long = Math.max(house.width, house.depth)
     const short = Math.min(house.width, house.depth)
@@ -572,14 +575,39 @@ export function shoreSolids(houses: readonly House[], boats: readonly Boat[]): T
     const ax = Math.cos(house.yaw + along)
     const as = Math.sin(house.yaw + along)
     const reach = (long - short) / 2
+    const top = house.base + house.height
     for (const offset of [-reach, 0, reach])
       solids.push({
         x: house.x + ax * offset,
         s: house.s + as * offset,
         radius: short / 2 + 0.3,
-        top: house.base + house.height,
+        top,
         material: 'masonry',
       })
+    const wx = Math.cos(house.yaw)
+    const ws = Math.sin(house.yaw)
+    const halfWidth = (house.width * plinth) / 2 - inset
+    const halfDepth = (house.depth * plinth) / 2 - inset
+    const place = (u: number, v: number) =>
+      solids.push({
+        x: house.x + wx * u + ws * v,
+        s: house.s + ws * u - wx * v,
+        radius: wall,
+        top,
+        material: 'masonry',
+      })
+    const across = Math.max(1, Math.ceil((halfWidth * 2) / pitch))
+    const deep = Math.max(1, Math.ceil((halfDepth * 2) / pitch))
+    for (let step = 0; step <= across; step++) {
+      const u = -halfWidth + (step / across) * halfWidth * 2
+      place(u, -halfDepth)
+      place(u, halfDepth)
+    }
+    for (let step = 1; step < deep; step++) {
+      const v = -halfDepth + (step / deep) * halfDepth * 2
+      place(-halfWidth, v)
+      place(halfWidth, v)
+    }
   }
   for (const boat of boats)
     solids.push({ x: boat.x, s: boat.s, radius: boat.length * 0.3, top: 1.2, material: 'metal' })
