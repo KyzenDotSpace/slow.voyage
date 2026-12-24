@@ -12,7 +12,16 @@ import {
 import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
 import { FenceDamage } from './fence-damage'
-import { drainage, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './field'
+import {
+  drainage,
+  roadCurve,
+  roadHills,
+  roadWave,
+  smoothStep,
+  swellLayout,
+  terrainField,
+  type Wave,
+} from './field'
 import { levelled, searchingGarage } from './garages'
 import { groundSurface } from './ground-grid'
 import { courseSeed, type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
@@ -276,22 +285,25 @@ export class World {
     return courseSeed(this.settings.seed, this.settings.landscape)
   }
   private heading(s: number) {
-    return this.curve(s).dx
+    return this.curves.numbers[this.bent(s) + 1] as number
   }
+  private leaning: RoadLateral = { x: 0, dx: 0 }
   lateral(s: number) {
-    return this.road === World.prototype.road ? this.curve(s) : this.road(s)
+    if (this.road !== World.prototype.road) return this.road(s)
+    const at = this.bent(s)
+    const { numbers } = this.curves
+    this.leaning.x = numbers[at] as number
+    this.leaning.dx = numbers[at + 1] as number
+    return this.leaning
   }
   private curves = new PointMemory(2)
   private roads = new PointMemory(6)
-  private curve(s: number): RoadLateral {
+  private bent(s: number) {
     const known = this.curves.find(s, this.course)
-    if (known >= 0) {
-      const { numbers } = this.curves
-      return { x: numbers[known] as number, dx: numbers[known + 1] as number }
-    }
-    const curve = this.bendAt(s)
-    this.curves.numbers.set([curve.x, curve.dx], this.curves.claim(s))
-    return curve
+    if (known >= 0) return known
+    const at = this.curves.claim(s)
+    this.bendAt(s, this.curves.numbers, at)
+    return at
   }
   road(s: number): RoadSample {
     const known = this.roads.find(s, this.course)
@@ -307,29 +319,40 @@ export class World {
       }
     }
     const road = this.roadAt(s)
-    const { x, y, dx, dy, yaw, bank } = road
-    this.roads.numbers.set([x, y, dx, dy, yaw, bank], this.roads.claim(s))
+    const at = this.roads.claim(s)
+    const { numbers } = this.roads
+    numbers[at] = road.x
+    numbers[at + 1] = road.y
+    numbers[at + 2] = road.dx
+    numbers[at + 3] = road.dy
+    numbers[at + 4] = road.yaw
+    numbers[at + 5] = road.bank
     return road
   }
-  private bendAt(s: number) {
+  private broadWave: Wave = { value: 0, derivative: 0 }
+  private middleWave: Wave = { value: 0, derivative: 0 }
+  private bendWave: Wave = { value: 0, derivative: 0 }
+  private swellWave: Wave = { value: 0, derivative: 0 }
+  private hillWave: Wave = { value: 0, derivative: 0 }
+  private bendAt(s: number, into: Float64Array, at: number) {
     const seed = this.shapeSeed
-    const broad = roadCurve(s, 1200, seed),
-      middle = roadCurve(s + 77, 450, seed + 97),
-      bend = roadCurve(s + 37, 140, seed + 931)
+    const broad = roadCurve(s, 1200, seed, this.broadWave),
+      middle = roadCurve(s + 77, 450, seed + 97, this.middleWave),
+      bend = roadCurve(s + 37, 140, seed + 931, this.bendWave)
     const shape = roadShapes[this.settings.roadMode]
-    return {
-      x: broad.value * shape.broad + middle.value * shape.middle + bend.value * shape.bend,
-      dx:
-        broad.derivative * shape.broad +
-        middle.derivative * shape.middle +
-        bend.derivative * shape.bend,
-    }
+    into[at] = broad.value * shape.broad + middle.value * shape.middle + bend.value * shape.bend
+    into[at + 1] =
+      broad.derivative * shape.broad +
+      middle.derivative * shape.middle +
+      bend.derivative * shape.bend
   }
   private roadAt(s: number) {
     const seed = this.shapeSeed
-    const { x, dx } = this.curve(s)
-    const swell = roadCurve(s, swellLayout.span, seed + 499),
-      hills = roadHills(s + 129, seed + 951)
+    const at = this.bent(s)
+    const x = this.curves.numbers[at] as number
+    const dx = this.curves.numbers[at + 1] as number
+    const swell = roadCurve(s, swellLayout.span, seed + 499, this.swellWave),
+      hills = roadHills(s + 129, seed + 951, this.hillWave)
     const [base, swellScale, hillScale] = landscapeProfiles[this.settings.landscape].road
     const y = base + swell.value * swellScale + hills.value * hillScale
     const dy = swell.derivative * swellScale + hills.derivative * hillScale
@@ -362,7 +385,7 @@ export class World {
     const row = {
       center,
       datum: terrainField(center.x, s, seed),
-      coast: roadCurve(s, 2600, seed + 1029).value,
+      coast: roadWave(s, 2600, seed + 1029),
       easing: passEasing(s, profile.passSpacing, seed, smoothStep),
     }
     const road = this.road(s)
@@ -446,7 +469,7 @@ export class World {
     const profile = landscapeProfiles[this.settings.landscape]
     const seed = this.shapeSeed
     const hills = terrainField(x, s, seed) - (row?.datum ?? terrainField(center.x, s, seed))
-    const coastDirection = row?.coast ?? roadCurve(s, 2600, seed + 1029).value
+    const coastDirection = row?.coast ?? roadWave(s, 2600, seed + 1029)
     const coastFactor =
       profile.coast === 'side'
         ? clamp(0.5 + coastDirection * Math.sign(d), 0, 1)
