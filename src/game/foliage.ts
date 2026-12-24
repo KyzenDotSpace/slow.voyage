@@ -11,9 +11,11 @@ import bareLeafyBushUrl from '../assets/trees/bush-b-bare.webp'
 import coniferUrl from '../assets/trees/conifer.webp'
 import slenderUrl from '../assets/trees/slender.webp'
 import bareSlenderUrl from '../assets/trees/slender-bare.webp'
+import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
 import { sharpness } from './graphics'
 import { type Scene, treeSlots } from './scenes/scene'
+import { storage } from './settings'
 import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
 import { random, type Season } from './world'
@@ -601,6 +603,8 @@ function drawTree(context: CanvasRenderingContext2D, variant: number, season: Se
 }
 export const dustLook = { tone: [0.56, 0.58, 0.45], floor: 0.55, cover: 0.68, lift: 0.5 } as const
 
+const boleMemory = new BoleMemory(import.meta.env.PROD ? storage() : null)
+
 export class Foliage {
   stale = false
   private loads = 0
@@ -665,7 +669,11 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
       )
   }
   tile: number
-  constructor(season: Season, coarse = false) {
+  constructor(
+    season: Season,
+    coarse = false,
+    private readonly notes = boleMemory,
+  ) {
     shadeClouds()
     this.tile = coarse ? atlasTile.coarse : atlasTile.full
     this.season = season
@@ -1045,7 +1053,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       canvas.height = size
       this.probe = canvas.getContext('2d', { willReadFrequently: true })
     }
-    if (!this.probe) return 0
+    if (!this.probe) return null
     this.probe.clearRect(0, 0, size, size)
     this.probe.drawImage(this.canvas, left, top, tileSize, tileSize, 0, 0, size, size)
     return crownBase(this.probe.getImageData(0, 0, size, size).data, size, size)
@@ -1070,11 +1078,15 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       const own = picture ? this.own.get(picture.leafed) : null
       const leafless =
         season === 'winter' && variant !== evergreenTile && (!own || picture?.bare !== undefined)
-      const photo = own
-        ? ((leafless ? this.own.get(picture?.bare ?? '') : null) ?? own)
+      const ownBare = own && leafless ? this.own.get(picture?.bare ?? '') : null
+      const photo = own ? (ownBare ?? own) : leafless ? this.bare[variant] : this.photos[variant]
+      const source = own
+        ? ownBare
+          ? picture?.bare
+          : picture?.leafed
         : leafless
-          ? this.bare[variant]
-          : this.photos[variant]
+          ? bareTreePhotos[variant]
+          : treePhotos[variant]
       if (photo)
         drawPhoto(
           context,
@@ -1095,8 +1107,16 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         context.restore()
       }
       const slot = boleLayout.kinds.indexOf(variant as (typeof boleLayout.kinds)[number])
-      if (slot >= 0) this.boles.value.setComponent(slot, this.measureBole(left, top, tileSize))
+      if (slot < 0) continue
+      const measure = () => this.measureBole(left, top, tileSize)
+      this.boles.value.setComponent(
+        slot,
+        photo && source
+          ? this.notes.measured(boleKey(lighter(source), tileSize, season), measure)
+          : (measure() ?? 0),
+      )
     }
+    this.notes.save()
     this.texture.needsUpdate = true
   }
   dispose() {

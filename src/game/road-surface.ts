@@ -950,9 +950,9 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
     this.uniforms.roadRain.value = raining ? 1 : 0
     this.uniforms.roadDirtColor.value.set(dirt)
   }
-  reflect(texture: THREE.CubeTexture | null, centre?: THREE.Vector3) {
+  reflect(texture: THREE.CubeTexture | null, centre?: THREE.Vector3, strength = 1) {
     this.uniforms.roadProbe.value = texture
-    this.uniforms.roadProbeLive.value = texture ? 1 : 0
+    this.uniforms.roadProbeLive.value = texture ? strength : 0
     if (centre) this.uniforms.roadProbeCentre.value.copy(centre)
   }
   dispose() {

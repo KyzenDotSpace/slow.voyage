@@ -7,7 +7,6 @@ export const probeDetail = {
   far: 1400,
   lift: 1.05,
   bands: 2,
-  fill: 96,
   frames: 4,
 }
 

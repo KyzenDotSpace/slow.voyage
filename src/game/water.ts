@@ -337,9 +337,9 @@ void main() {
     }
     if (this.mesh.material.uniforms.time) this.mesh.material.uniforms.time.value = time
   }
-  reflect(texture: THREE.CubeTexture | null, size = 0) {
+  reflect(texture: THREE.CubeTexture | null, size = 0, strength = 1) {
     this.reflection.value = texture
-    this.reflectionStrength.value = texture ? 1 : 0
+    this.reflectionStrength.value = texture ? strength : 0
     this.reflectionBlur.value = probeBlur(size)
   }
   setAppearance(settings: Pick<Settings, 'landscape' | 'season'>, profile: AtmosphereProfile) {
