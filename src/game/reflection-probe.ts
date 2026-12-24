@@ -8,6 +8,7 @@ export const probeDetail = {
   lift: 1.05,
   bands: 2,
   fill: 96,
+  frames: 4,
 }
 
 const slots = 6 * probeDetail.bands
