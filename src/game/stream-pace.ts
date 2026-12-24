@@ -4,7 +4,7 @@ export const streamPace = {
   settle: 0.4,
   margin: 1.5,
   soonest: 0.2,
-  ceiling: 26,
+  ceiling: 10,
   longestFrame: 0.1,
   jump: 60,
 }
