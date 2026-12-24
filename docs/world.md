@@ -402,8 +402,8 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   next try. Without timer queries a display capped at 30 Hz is tested once at
   the lowest cost and then left at full quality. When the graphics card has
   room but frames still stay under 24 a second, the processor is the limit,
-  so the picture is kept and the preference moves straight to Easy on the
-  engine instead.
+  so the resolution is kept and the preference moves one level down for that
+  visit. Only a second strained visit makes the next one start lower.
 - Full beauty lowers its resolution to 0.82 and 0.68 and then drops its HDR
   pipeline. Frames under 24 a second move it straight to Easy on the engine,
   which has the shorter view and fewer grass tufts. Both Ultra and
