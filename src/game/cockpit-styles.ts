@@ -40,6 +40,7 @@ export interface CockpitStyle {
   upper: TrimFinish
   accent: TrimFinish | 'paint'
   pillar: TrimFinish
+  lining?: TrimFinish
   door: TrimFinish
   stitch?: string
   ambient?: string
@@ -66,7 +67,8 @@ const touring: CockpitStyle = {
   dash: { color: '#d9c9ad', grain: 'leather' },
   upper: { color: '#3b2a20', grain: 'leather' },
   accent: { color: '#6b3a1c', grain: 'wood' },
-  pillar: { color: '#d6ccba', grain: 'suede' },
+  pillar: { color: '#cbbda5', grain: 'plastic' },
+  lining: { color: '#d8cab0', grain: 'woven' },
   door: { color: '#d9c9ad', grain: 'leather' },
   stitch: '#efe3cc',
   shifter: 'lever',
@@ -143,7 +145,8 @@ const hatchback: CockpitStyle = {
   dash: { color: '#3c4044', grain: 'plastic' },
   upper: { color: '#2e3134', grain: 'plastic' },
   accent: { color: '#9aa1a6', grain: 'brushed' },
-  pillar: { color: '#8d9094', grain: 'suede' },
+  pillar: { color: '#8f8a82', grain: 'plastic' },
+  lining: { color: '#9d968b', grain: 'woven' },
   door: { color: '#3c4044', grain: 'plastic' },
   shifter: 'lever',
   stack: 'screen',
@@ -177,7 +180,8 @@ const pickup: CockpitStyle = {
   dash: { color: '#47423c', grain: 'plastic' },
   upper: { color: '#38342f', grain: 'plastic' },
   accent: { color: '#5d5a54', grain: 'brushed' },
-  pillar: { color: '#77736b', grain: 'suede' },
+  pillar: { color: '#756e63', grain: 'plastic' },
+  lining: { color: '#8b8274', grain: 'woven' },
   door: { color: '#47423c', grain: 'plastic' },
   shifter: 'rugged',
   stack: 'screen',
@@ -240,7 +244,8 @@ const supercars: Record<SupercarModel, Omit<CockpitStyle, keyof typeof supercarB
     dash: { color: '#1e1e20', grain: 'leather' },
     upper: { color: '#232325', grain: 'leather' },
     accent: { color: '#b9bec2', grain: 'brushed' },
-    pillar: { color: '#2c2c2e', grain: 'suede' },
+    pillar: { color: '#2e2b29', grain: 'plastic' },
+    lining: { color: '#38342f', grain: 'woven' },
     door: { color: '#232325', grain: 'leather' },
     stitch: '#e0b81c',
     shifter: 'gated',
@@ -263,7 +268,8 @@ const supercars: Record<SupercarModel, Omit<CockpitStyle, keyof typeof supercarB
     dash: { color: '#9a6338', grain: 'leather' },
     upper: { color: '#1d2836', grain: 'leather' },
     accent: { color: '#c4c9cd', grain: 'brushed' },
-    pillar: { color: '#5a5d62', grain: 'suede' },
+    pillar: { color: '#5b5650', grain: 'plastic' },
+    lining: { color: '#696259', grain: 'woven' },
     door: { color: '#9a6338', grain: 'leather' },
     stitch: '#e6d6ba',
     ambient: '#8fbfff',
@@ -286,7 +292,8 @@ const supercars: Record<SupercarModel, Omit<CockpitStyle, keyof typeof supercarB
     dash: { color: '#2a2b2e', grain: 'carbon' },
     upper: { color: '#2d2e31', grain: 'suede' },
     accent: { color: '#303134', grain: 'carbon' },
-    pillar: { color: '#3a3b3e', grain: 'suede' },
+    pillar: { color: '#393634', grain: 'plastic' },
+    lining: { color: '#423d39', grain: 'woven' },
     door: { color: '#2d2e31', grain: 'suede' },
     stitch: '#f26a2e',
     ambient: '#ff7a3a',
@@ -309,7 +316,8 @@ const supercars: Record<SupercarModel, Omit<CockpitStyle, keyof typeof supercarB
     dash: { color: '#2a2b2e', grain: 'carbon' },
     upper: { color: '#262729', grain: 'suede' },
     accent: { color: '#2e2f32', grain: 'carbon' },
-    pillar: { color: '#303134', grain: 'suede' },
+    pillar: { color: '#302d2b', grain: 'plastic' },
+    lining: { color: '#37332f', grain: 'woven' },
     door: { color: '#2a2b2e', grain: 'carbon' },
     stitch: '#ff3a26',
     cage: true,

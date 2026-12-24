@@ -1763,7 +1763,7 @@ export class RoadEngine {
         if (material.userData.sky === true) {
           if (material instanceof THREE.MeshStandardMaterial) {
             material.envMap = live ?? environment
-            material.envMapIntensity = live ? rearView.live : rearView.sky
+            material.envMapIntensity = live ? rearView.live : rearView.sky * level
           }
         } else if (material instanceof THREE.MeshPhysicalMaterial) {
           material.envMap = live ?? environment
@@ -2856,6 +2856,7 @@ export class RoadEngine {
       Math.min(wipers.age, wiperLayout.settled),
       wipers.rate,
     )
+    this.workshop.seat(this.car.firstPerson.visible)
     this.wiperBlades.fit(grime.screen.value, grime.screenHalf.value)
     this.wiperBlades.sweep(wipers.angle)
     grime.blades.value = this.wiperBlades.group.visible ? 1 : 0
