@@ -1937,6 +1937,7 @@ export class RoadEngine {
     this.terrain.grassMaterial.fieldUniforms.fieldThin.value =
       farThin[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
     this.terrain.grassMaterial.fieldUniforms.fieldMurk.value = farMurk[this.settings.weather]
+    this.terrain.grassMaterial.fieldUniforms.fieldNight.value = clamp(profile.night, 0, 1)
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     this.terrain.roadSurface.uniforms.roadGlossKept.value = night && !profile.wet ? moonGloss : 1
     crossingSnow.value = snow
