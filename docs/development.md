@@ -130,8 +130,9 @@ supercar bodies show it too, while the cabin stays clean. Dust is a matte coat
 that hides the paint's metallic shine and reflections, lighter than dark paint
 and darker than white, and wet paint looks deeper rather than brighter. Wet mud is dark and glossy, dried crust is pale, matte
 and cracked, and the glass gathers a light film that the wipers keep clear in
-two arcs on the windscreen. Dirt dulls the clear coat, it is kept per vehicle on
-the device, and only the garage wash removes all of it.
+two arcs on the windscreen. Dirt dulls the clear coat. Every visit starts with a
+clean car, and brisk driving on a dry road blows dust, spatter and dried mud off
+within about a minute; rain, water and the garage wash clean it faster.
 
 Off the road the wheels raise a low plume of dust in the colour of the ground,
 denser when they spin, which thins around the car so the body stays readable.

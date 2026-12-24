@@ -148,7 +148,6 @@ import { moonGloss, wetLook } from './road-surface'
 import { AntilockRumble, ShuntRumble } from './rumble'
 import { SeatedDriver } from './seated'
 import { prepareBatching } from './section-batch'
-import { storage } from './settings'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { shadowLayer } from './shadow-layer'
 import { shadowTwins } from './shadow-twins'
@@ -824,7 +823,6 @@ export class RoadEngine {
       this.audio,
       () => this.car,
       () => this.settings,
-      storage(),
     )
     if (!this.limited || budget.software) {
       this.bikeLooks = bikeLooks(this.workshop.grime)
