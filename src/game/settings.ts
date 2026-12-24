@@ -33,6 +33,12 @@ const numericRanges = {
   mouseSensitivity: [0.5, 2],
 } as const
 export const cameras = ['chase', 'bonnet', 'door', 'cockpit', 'cinematic'] as const
+
+export function nextCamera(camera: Settings['camera'], directing: boolean): Partial<Settings> {
+  const next = cameras[(cameras.indexOf(camera) + 1) % cameras.length] ?? 'chase'
+  return directing ? { camera: next, cinematicAutodrive: false } : { camera: next }
+}
+
 const rebuilding = [
   'landscape',
   'seed',

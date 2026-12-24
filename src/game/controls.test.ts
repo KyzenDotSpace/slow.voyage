@@ -28,11 +28,10 @@ test('speed assistance forwards service braking without dropping manual ownershi
 const manual = { ...neutralInput, throttle: 0.8, brake: 0.2, steer: 0.7 }
 const automatic = { ...neutralInput, throttle: 0.3, steer: -0.4 }
 
-test('boost combines independent driver inputs without creating pedal input', () => {
+test('boost from the keyboard, controller or mouse never creates pedal input', () => {
   const boost = { ...neutralInput, boost: true }
   for (const input of [
     mergeManualInput(boost, neutralInput, neutralInput, null),
-    mergeManualInput(neutralInput, boost, neutralInput, null),
     mergeManualInput(neutralInput, neutralInput, boost, null),
     mergeManualInput(neutralInput, neutralInput, neutralInput, boost),
   ]) {
@@ -44,6 +43,24 @@ test('boost combines independent driver inputs without creating pedal input', ()
   expect(mergeManualInput(boost, neutralInput, boost, neutralInput).boost).toBe(true)
   expect(mergeManualInput(neutralInput, boost, boost, neutralInput).boost).toBe(true)
   expect(mergeManualInput(neutralInput, neutralInput, neutralInput, null).boost).toBe(false)
+})
+
+test('the touch boost button drives forward while held and lets go of the pedal with it', () => {
+  const boosting = { ...neutralInput, boost: true }
+  const going = { ...neutralInput, throttle: 1 }
+  const merge = (touch: Input) => mergeManualInput(neutralInput, touch, neutralInput, null)
+  expect(merge(boosting)).toEqual({ ...neutralInput, boost: true, throttle: 1 })
+  expect(merge({ ...going, boost: true })).toMatchObject({ boost: true, throttle: 1 })
+  expect(merge(going)).toMatchObject({ boost: false, throttle: 1 })
+  expect(merge(neutralInput)).toEqual(neutralInput)
+  expect(merge({ ...boosting, brake: 1 }).brake).toBe(1)
+  const drive = (touch: Input) => {
+    const car = new CarPhysics(new World(defaults))
+    for (let step = 0; step < 240; step++) car.update(1 / 120, merge(touch), defaults)
+    return car.speed
+  }
+  expect(drive(boosting)).toBeGreaterThan(drive(going))
+  expect(drive(going)).toBeGreaterThan(1)
 })
 
 test('whoever owns the speed decides on boost', () => {

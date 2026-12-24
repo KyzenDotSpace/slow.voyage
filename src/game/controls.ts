@@ -34,7 +34,7 @@ export function mergeManualInput(
           ? device
           : mouse
   return {
-    throttle: Math.max(keyboard.throttle, touch.throttle, device.throttle),
+    throttle: Math.max(keyboard.throttle, touch.boost ? 1 : touch.throttle, device.throttle),
     boost: keyboard.boost || touch.boost || device.boost,
     brake: Math.max(keyboard.brake, touch.brake, device.brake),
     steer: steering?.steer ?? 0,

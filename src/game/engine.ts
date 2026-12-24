@@ -1219,8 +1219,7 @@ export class RoadEngine {
     if (key === 'boost') this.touch.boost = value > 0
     else this.touch[key] = value
     if (key === 'steer') this.touch.steeringSource = value ? 'digital' : null
-    if (value && (key !== 'boost' || this.touch.throttle > 0))
-      this.manualOverride(key === 'steer' ? 'steer' : 'speed')
+    if (value) this.manualOverride(key === 'steer' ? 'steer' : 'speed')
   }
   emitState() {
     if (!this.rendered) return
