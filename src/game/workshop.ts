@@ -7,13 +7,10 @@ import {
   dirtLevel,
   dirtTone,
   type GroundTone,
-  keepDirt,
-  loadDirt,
   stepDirt,
   stillConditions,
   surveyGround,
   washDirt,
-  wornDirt,
 } from './dirt'
 import { engineSoundFor } from './engine-sound'
 import { ExhaustVapour, exhaustSeats, type Tip } from './exhaust'
@@ -123,7 +120,6 @@ export const workshopFinish = {
   dry: 7,
   hold: 0.6,
   clearance: 0.16,
-  keepEvery: 6,
   tinting: 30,
 } as const
 
@@ -186,7 +182,6 @@ export class Workshop {
   private flameGeometry: THREE.PlaneGeometry
   private flameLife = 0
   private flamePower = 0
-  private keptFor = 0
   private conditions = stillConditions()
   private toned: GroundTone | null = null
   private filmTone = new THREE.Color()
@@ -220,9 +215,7 @@ export class Workshop {
     private audio: DriveAudio,
     private car: () => VehicleModel,
     private settings: () => Settings,
-    private storage: Storage | null,
   ) {
-    this.kept = loadDirt(storage)
     this.sites = new GarageSites(scene, world)
     this.flameGeometry = new THREE.PlaneGeometry(0.11, 0.42)
     this.flameGeometry.translate(0, 0.21, 0)
@@ -257,7 +250,6 @@ export class Workshop {
       },
       washed: () => {
         this.grime.show(washDirt(this.dirt))
-        this.keep()
         this.clearSweeps()
         this.grime.wet.value = 0
       },
@@ -544,7 +536,7 @@ export class Workshop {
   matchVehicle() {
     const settings = this.settings()
     const tone = dirtTone(settings)
-    this.dirt = this.kept[settings.vehicle] ??= wornDirt()
+    this.dirt = this.kept[settings.vehicle] ??= cleanDirt()
     this.grime.tint.value.set(tone.film)
     this.grime.mudTint.value.set(tone.mud)
     this.grime.show(this.dirt)
@@ -706,11 +698,6 @@ export class Workshop {
     if (stuck > 0)
       this.grime.mudTint.value.lerp(this.mudTone, Math.min(1, stuck * workshopFinish.tinting))
     this.grime.show(dirt)
-    this.keptFor += dt
-    if (this.keptFor > workshopFinish.keepEvery) {
-      this.keptFor = 0
-      this.keep()
-    }
   }
   raiseSites(s: number) {
     this.sites.update(s, 0, 0, retireLine(this.physics.wall))
@@ -854,11 +841,7 @@ export class Workshop {
       grime: dirtLevel(this.dirt) * (1 - this.grime.cover.share('rinse')),
     }
   }
-  keep() {
-    keepDirt(this.storage, this.kept)
-  }
   dispose() {
-    this.keep()
     this.disconnect()
     this.session.dispose()
     this.sites.dispose()

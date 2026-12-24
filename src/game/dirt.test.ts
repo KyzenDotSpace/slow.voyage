@@ -9,13 +9,10 @@ import {
   dirtTone,
   groundCover,
   groundCovers,
-  keepDirt,
-  loadDirt,
   stepDirt,
   stillConditions,
   surveyGround,
   washDirt,
-  wornDirt,
 } from './dirt'
 import { type Landscape, landscapeIds, landscapeProfiles } from './landscapes'
 
@@ -65,10 +62,9 @@ const landscapes: readonly Landscape[] = landscapeIds
 const summerTone = (landscape: Landscape) => dirtTone({ landscape, season: 'summer' })
 
 describe('dirt', () => {
-  it('leaves only a slow, light film on a dry highway', () => {
+  it('keeps a car all but clean on a dry highway at speed', () => {
     const tenMinutes = drive(cleanDirt(), highway, 600)
-    expect(dirtLevel(tenMinutes)).toBeGreaterThan(0.01)
-    expect(dirtLevel(tenMinutes)).toBeLessThan(0.08)
+    expect(dirtLevel(tenMinutes)).toBeLessThan(0.02)
     expect(tenMinutes.mud + tenMinutes.crust + tenMinutes.spatter).toBe(0)
     const allDay = drive(cleanDirt(), highway, 6 * 3600)
     expect(dirtLevel(allDay)).toBeLessThanOrEqual(dirtRates.film.ceiling)
@@ -240,21 +236,22 @@ describe('dirt', () => {
     expect(afterRain.mud).toBeGreaterThan(0.8)
     expect(afterRain.mud).toBeGreaterThan(inRain.mud * 2)
     expect(afterRain.mud).toBeGreaterThan(dusty.dust * 1.5)
-    const baked = drive({ ...afterRain }, highway, 90)
-    expect(baked.crust).toBeGreaterThan(0.6)
+    const baked = drive({ ...afterRain }, track, 90, { cover: 0 })
+    expect(baked.crust).toBeGreaterThan(0.4)
+    expect(dirtLevel(drive({ ...baked }, highway, 120))).toBeLessThan(0.1)
   })
 
-  it('dries mud into a crust that slowly sheds at speed on dry tarmac', () => {
+  it('dries mud into a crust that sheds at speed on dry tarmac', () => {
     const muddy = () => dirty({ mud: 0.6, wet: 1 })
-    const fresh = drive(muddy(), highway, 10)
+    const parked = { speed: 15, cover: 0 }
+    const fresh = drive(muddy(), track, 10, parked)
     expect(fresh.mud).toBeGreaterThan(0.5)
-    const cured = drive(muddy(), highway, 60)
-    expect(cured.mud).toBe(0)
+    const cured = drive(muddy(), track, 90, parked)
+    expect(cured.mud).toBeLessThan(0.1)
     expect(cured.crust).toBeGreaterThan(0.45)
     const before = cured.crust
-    const shed = drive({ ...cured }, highway, 300)
-    expect(shed.crust).toBeLessThan(before * 0.5)
-    expect(shed.crust).toBeGreaterThan(before * 0.15)
+    const shed = drive({ ...cured }, highway, 60)
+    expect(shed.crust).toBeLessThan(before * 0.1)
     expect(drive({ ...cured }, highway, 300, { speed: 10 }).crust).toBe(before)
     expect(drive({ ...cured }, track, 300, { cover: 0 }).crust).toBe(before)
   })
@@ -393,27 +390,6 @@ describe('dirt', () => {
     expect(stepDirt(state, track, 0)).toEqual(frozen)
     expect(washDirt(state)).toEqual(cleanDirt())
   })
-
-  it('keeps every layer per vehicle and rejects damaged storage', () => {
-    const store = new Map<string, string>()
-    const storage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => void store.set(key, value),
-    }
-    keepDirt(storage, {
-      touring: dirty({ dust: 0.4, mud: 0.2, wet: 0.5 }),
-      supercar: dirty({ crust: 2, tyres: -1 }),
-    })
-    expect(loadDirt(storage)).toEqual({
-      touring: dirty({ dust: 0.4, mud: 0.2, wet: 0.5 }),
-      supercar: dirty({ crust: 1 }),
-    })
-    store.set('slow-voyage-grime', '{"pickup":0.4,"bus":{"dust":"thick","mud":0.3}}')
-    expect(loadDirt(storage)).toEqual({ bus: dirty({ mud: 0.3 }) })
-    store.set('slow-voyage-grime', '{broken')
-    expect(loadDirt(storage)).toEqual({})
-    expect(loadDirt(null)).toEqual({})
-  })
 })
 
 describe('the dirt model never holds an invalid number', () => {
@@ -478,15 +454,22 @@ describe('the dirt model never holds an invalid number', () => {
   })
 })
 
-test('a car starts a journey lightly dusted, never showroom clean, and washes back to clean', () => {
-  const worn = wornDirt()
-  expect(worn.dust).toBeGreaterThanOrEqual(0.15)
-  expect(worn.dust).toBeLessThanOrEqual(0.25)
-  expect(worn.mud + worn.crust + worn.wet).toBe(0)
-  expect(dirtLevel(worn)).toBeGreaterThan(0.15)
-  expect(dirtLevel(worn)).toBeLessThan(0.3)
-  const tenMinutes = drive(wornDirt(), highway, 600)
-  expect(tenMinutes.dust).toBeGreaterThanOrEqual(worn.dust * 0.95)
-  expect(dirtLevel(washDirt(worn))).toBe(0)
-  expect(wornDirt()).not.toBe(wornDirt())
+test('a dirty car sheds its dirt within about a minute of brisk driving on a dry road', () => {
+  const filthy = () => dirty({ dust: 0.6, spatter: 0.8, mud: 0.5, crust: 0.4, tyres: 1 })
+  const minute = drive(filthy(), highway, 60)
+  expect(dirtLevel(minute)).toBeLessThan(0.15)
+  const twoMinutes = drive(filthy(), highway, 120)
+  expect(dirtLevel(twoMinutes)).toBeLessThan(0.05)
+  expect(dirtLevel(drive(filthy(), highway, 60, { speed: 0 }))).toBeGreaterThan(0.9)
+  expect(dirtLevel(drive(filthy(), highway, 60, { speed: 8 }))).toBeGreaterThan(0.9)
+  const offroad = drive(filthy(), track, 60)
+  expect(dirtLevel(offroad)).toBeGreaterThan(0.9)
+  const tenMinutes = drive(cleanDirt(), highway, 600)
+  expect(dirtLevel(tenMinutes)).toBeLessThan(0.02)
+})
+
+test('a car starts clean and washes back to clean', () => {
+  expect(dirtLevel(cleanDirt())).toBe(0)
+  expect(cleanDirt()).not.toBe(cleanDirt())
+  expect(dirtLevel(washDirt(dirty({ dust: 0.5, mud: 0.4, crust: 0.3 })))).toBe(0)
 })

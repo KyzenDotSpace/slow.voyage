@@ -1,7 +1,7 @@
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { snowLies } from './snow'
 import type { WheelState } from './suspension'
-import type { Settings, Vehicle } from './world'
+import type { Settings } from './world'
 
 export const dirtRates = {
   film: { perKm: 0.004, ceiling: 0.14 },
@@ -18,7 +18,7 @@ export const dirtRates = {
   },
   rinse: { rain: 0.01, storm: 0.016, airflow: 20, mud: 0.3, soften: 4, held: 0.4 },
   cure: { perSecond: 1 / 150, damp: 0.4 },
-  shed: { perSecond: 0.004, from: 12, full: 30 },
+  shed: { loose: 0.07, mud: 0.03, crust: 0.05, from: 12, full: 30 },
   wade: { rinse: 0.22, reach: 0.5, puddle: 0.03 },
   tyres: { load: 1.5, rolling: 2, cling: 0.3, track: 22, wetTrack: 8 },
   spatterShare: 0.25,
@@ -82,12 +82,6 @@ export type DirtState = Record<DirtLayer, number>
 
 export function cleanDirt(): DirtState {
   return { dust: 0, spatter: 0, mud: 0, crust: 0, wet: 0, tyres: 0 }
-}
-
-export const roadWorn = { dust: 0.2, spatter: 0.06 } as const
-
-export function wornDirt(): DirtState {
-  return { ...cleanDirt(), ...roadWorn }
 }
 
 export function washDirt(state: DirtState) {
@@ -250,8 +244,12 @@ export function stepDirt(state: DirtState, conditions: DirtConditions, dt: numbe
     )
     state.mud -= cured
     state.crust += cured
-    const blast = clamp01((speed - shed.from) / (shed.full - shed.from))
-    state.crust -= state.crust * shed.perSecond * blast * tarmac * (1 - state.wet) * dt
+    const blast =
+      clamp01((speed - shed.from) / (shed.full - shed.from)) * tarmac * (1 - state.wet) * dt
+    state.dust -= state.dust * Math.min(1, shed.loose * blast)
+    state.spatter -= state.spatter * Math.min(1, shed.loose * blast)
+    state.mud -= state.mud * Math.min(1, shed.mud * blast)
+    state.crust -= state.crust * Math.min(1, shed.crust * blast)
   }
 
   if (wading) state.tyres = Math.max(0, state.tyres - tyres.load * dt)
@@ -262,37 +260,4 @@ export function stepDirt(state: DirtState, conditions: DirtConditions, dt: numbe
     state.tyres *= Math.exp((-speed * dt * tarmac) / (rain ? tyres.wetTrack : tyres.track))
   }
   return steadyDirt(state)
-}
-
-const storageKey = 'slow-voyage-grime'
-
-export function loadDirt(
-  storage: Pick<Storage, 'getItem'> | null,
-): Partial<Record<Vehicle, DirtState>> {
-  try {
-    const stored = JSON.parse(storage?.getItem(storageKey) ?? 'null') as unknown
-    if (!stored || typeof stored !== 'object') return {}
-    const kept: Partial<Record<Vehicle, DirtState>> = {}
-    for (const [vehicle, value] of Object.entries(stored)) {
-      if (!value || typeof value !== 'object') continue
-      const state = cleanDirt()
-      for (const layer of dirtLayers) {
-        const level = (value as Record<string, unknown>)[layer]
-        if (typeof level === 'number' && Number.isFinite(level)) state[layer] = clamp01(level)
-      }
-      kept[vehicle as Vehicle] = state
-    }
-    return kept
-  } catch {
-    return {}
-  }
-}
-
-export function keepDirt(
-  storage: Pick<Storage, 'setItem'> | null,
-  kept: Partial<Record<Vehicle, DirtState>>,
-) {
-  try {
-    storage?.setItem(storageKey, JSON.stringify(kept))
-  } catch {}
 }
