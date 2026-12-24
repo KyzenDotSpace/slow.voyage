@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { busLayout } from './bus-layout'
 import type { CockpitReading } from './car-cockpit'
+import { doorGlass, doorGlassMaterial, doorGlassPane } from './door-glass'
 import {
   createDial,
   createInstrumentMaterials,
@@ -16,6 +17,13 @@ import { createSteeringWheel } from './steering-wheel'
 
 type Point = readonly [number, number, number]
 
+export const busMirror = {
+  head: [0.2, 0.34, 0.07],
+  glass: [0.17, 0.3],
+  outward: 0.085,
+  down: 0.038,
+} as const
+
 export function createBusCabin(trim: THREE.Material, rasterInstruments = false, rightHand = false) {
   const driverX = rightHand ? -busLayout.driver.x : busLayout.driver.x
   const group = new THREE.Group()
@@ -23,11 +31,7 @@ export function createBusCabin(trim: THREE.Material, rasterInstruments = false, 
   group.position.set(driverX, busLayout.driver.y, busLayout.driver.z)
   const pad = new THREE.MeshStandardMaterial({ color: '#424944', roughness: 0.96 })
   const pillar = new THREE.MeshStandardMaterial({ color: '#b9bdb6', roughness: 0.9 })
-  const mirror = new THREE.MeshStandardMaterial({
-    color: '#aab4bb',
-    metalness: 1,
-    roughness: 0.04,
-  })
+  const mirror = doorGlassMaterial()
   const theme = createInstrumentMaterials(instrumentPalettes.rugged)
   const { ring: metal, face } = theme
   const box = (size: Point, position: Point, material: THREE.Material, parent = group) => {
@@ -64,12 +68,15 @@ export function createBusCabin(trim: THREE.Material, rasterInstruments = false, 
     arm.position.set(centre + side * 1.42, 0.12, -1.62)
     group.add(arm)
     arm.add(beam([-side * 0.3, 0.72, 0.26], [0, 0.1, 0.02], 0.035, trim))
-    const head = box([0.2, 0.34, 0.07], [0, -0.08, 0], trim, arm)
-    head.rotation.y = side * 0.35
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.3), mirror)
-    glass.position.set(0, -0.08, 0.037)
-    glass.rotation.y = side * 0.35
-    arm.add(glass)
+    const head = new THREE.Group()
+    head.position.y = -0.08
+    head.rotation.y = Math.atan2(-arm.position.x, -arm.position.z) * 0.5 + side * busMirror.outward
+    head.rotation.x = 0.5 * Math.atan2(arm.position.y - 0.08, -arm.position.z) + busMirror.down
+    arm.add(head)
+    box([...busMirror.head], [0, 0, 0], trim, head)
+    const glass = new THREE.Mesh(doorGlassPane(...busMirror.glass), mirror)
+    glass.position.z = busMirror.head[2] / 2 + doorGlass.gap
+    head.add(glass)
   }
   beam([centre, -0.36, -1.22], [centre, 0.95, -1.34], 0.07, pillar)
   box([2.2, 0.16, 0.1], [centre, 1.0, -1.3], pillar)
