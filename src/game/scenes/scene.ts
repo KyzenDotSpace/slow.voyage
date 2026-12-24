@@ -157,6 +157,7 @@ export interface Scene {
   landform?: Landform
   groundDetail?: number
   sheer?: number
+  crags?: boolean
   herds: { species: readonly Species[]; ceiling?: number }
   landmarks: readonly LandmarkKind[]
   harbours?: ShorePalette

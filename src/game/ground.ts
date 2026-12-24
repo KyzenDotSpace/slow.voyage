@@ -393,13 +393,17 @@ export const farRelief = {
   blend: 0.2,
 } as const
 export const farCrag = {
-  from: 260,
-  to: 650,
+  from: 620,
+  to: 780,
   fade: [1400, 2200],
   steep: [0.4, 0.75],
   across: 40,
   along: 3.5,
   fine: 10,
+  streak: 5.5,
+  fall: 13,
+  line: [0.72, 0.9],
+  grain: 2.6,
   step: 26,
   wander: 1.6,
   shade: 0.9,
@@ -407,6 +411,7 @@ export const farCrag = {
   ledge: 0.35,
   depth: 22,
   nightSnow: 0.4,
+  nightReach: [260, 650],
   tear: 0.8,
 } as const
 export const farRange = {
@@ -532,6 +537,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldThin: { value: 0 },
     fieldMurk: { value: 0 },
     fieldNight: { value: 0 },
+    fieldCrag: { value: 0 },
     fieldDryGrass: { value: new THREE.Color() },
     fieldDryness: { value: 0 },
     fieldMeadowShade: { value: new THREE.Color() },
@@ -648,6 +654,7 @@ uniform float fieldVeil;
 uniform float fieldThin;
 uniform float fieldMurk;
 uniform float fieldNight;
+uniform float fieldCrag;
 uniform float fieldSnowLine;
 uniform vec3 fieldThaw;
 uniform float fieldFoam;
@@ -937,9 +944,12 @@ float cragBroad = 0.5;
 float cragFine = 0.5;
 float cragStep = 0.5;
 float cragPatch = 0.0;
+float cragLine = 0.0;
+float cragRun = 0.5;
+float cragGrain = 0.5;
 float fieldPack = 0.0;
 #ifndef FIELD_PLAIN
-cragFar = smoothstep(${farCrag.from.toFixed(1)}, ${farCrag.to.toFixed(1)}, fieldReach) * (1.0 - smoothstep(${farCrag.fade[0].toFixed(1)}, ${farCrag.fade[1].toFixed(1)}, fieldReach));
+cragFar = fieldCrag * smoothstep(${farCrag.from.toFixed(1)}, ${farCrag.to.toFixed(1)}, fieldReach) * (1.0 - smoothstep(${farCrag.fade[0].toFixed(1)}, ${farCrag.fade[1].toFixed(1)}, fieldReach));
 if (cragFar > 0.0) {
   float cragSide = smoothstep(-${farRelief.blend.toFixed(2)}, ${farRelief.blend.toFixed(2)}, abs(fieldNormal.x) - abs(fieldNormal.z));
   vec2 cragFront = vec2(fieldPosition.x, fieldHeight / ${farCrag.along.toFixed(1)});
@@ -947,6 +957,11 @@ if (cragFar > 0.0) {
   cragBroad = mix(sheerAt(cragFront / ${farCrag.across.toFixed(1)} + vec2(3.7, 11.3), vec2(0.0)), sheerAt(cragFlank / ${farCrag.across.toFixed(1)} + vec2(3.7, 11.3), vec2(${(1 / farCrag.across).toFixed(5)}, 0.0)), cragSide);
   cragFine = mix(sheerAt(cragFront / ${farCrag.fine.toFixed(1)} + vec2(17.1, 2.9), vec2(0.0)), sheerAt(cragFlank / ${farCrag.fine.toFixed(1)} + vec2(17.1, 2.9), vec2(${(1 / farCrag.fine).toFixed(5)}, 0.0)), cragSide);
   cragValue = cragBroad * 0.7 + cragFine * 0.3;
+  vec2 cragSpots = vec2(${(1 / farCrag.grain).toFixed(5)}, 0.0);
+  cragGrain = mix(sheerAt(cragFront / ${farCrag.grain.toFixed(1)} + vec2(29.3, 7.7), vec2(0.0)), sheerAt(cragFlank / ${farCrag.grain.toFixed(1)} + vec2(29.3, 7.7), cragSpots), cragSide);
+  vec2 cragFall = vec2(${(1 / farCrag.streak).toFixed(5)}, ${(farCrag.along / farCrag.streak / farCrag.fall).toFixed(5)});
+  cragRun = mix(sheerAt(cragFront * cragFall + vec2(5.9, 21.3), vec2(0.0)), sheerAt(cragFlank * cragFall + vec2(5.9, 21.3), vec2(${(1 / farCrag.streak).toFixed(5)}, 0.0)), cragSide);
+  cragLine = smoothstep(${farCrag.line[0].toFixed(2)}, ${farCrag.line[1].toFixed(2)}, 1.0 - abs(cragRun - 0.5) * 3.2 + (cragGrain - 0.5) * 0.7);
   crag = cragFar * smoothstep(${farCrag.steep[0].toFixed(2)}, ${farCrag.steep[1].toFixed(2)}, fieldSlope);
   float cragPhase = fieldHeight / ${farCrag.step.toFixed(1)} + cragBroad * ${farCrag.wander.toFixed(1)};
   cragStep = fract(cragPhase);
@@ -1011,9 +1026,9 @@ if (farFace > 0.0) {
   float farAbove = smoothstep(fieldSnowLine, fieldSnowLine + ${farRelief.snowSpread.toFixed(1)}, fieldHeight + (farBroad - 0.5) * ${(farRelief.snowRise * 2).toFixed(1)});
   float farSnow = smoothstep(0.35, 0.55, max(farGully * ${farRelief.couloir.toFixed(2)}, 1.0 - smoothstep(0.45, 0.75, fieldSlope)) + (farFine - 0.5) * 0.6);
   if (cragFar > 0.0) {
-    float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - cragValue) * ${farCrag.tear.toFixed(2)});
-    float cragStreak = smoothstep(0.55, 0.68, cragFine) * smoothstep(0.4, 0.55, cragBroad);
-    farSnow = mix(farSnow, smoothstep(0.35, 0.65, max(cragFlat, cragStreak) + (cragFine - 0.5) * 0.5), cragFar);
+    float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - mix(cragRun, cragGrain, 0.5)) * ${farCrag.tear.toFixed(2)});
+    float cragStreak = cragLine * smoothstep(0.42, 0.58, cragBroad);
+    farSnow = mix(farSnow, smoothstep(0.35, 0.65, max(cragFlat, cragStreak) + (cragGrain - 0.5) * 0.6), cragFar);
   }
   farSnow *= farAbove * farFace;
   farSnowCover = farSnow;
@@ -1034,7 +1049,7 @@ if (crag > 0.0) {
   float cragTone = clamp(1.0 + (0.5 - cragBroad) * ${farCrag.shade.toFixed(2)} * 2.0, 0.4, 1.6) * (1.0 + (0.5 - cragFine) * ${farCrag.lift.toFixed(2)} * 2.0) * (1.0 + (cragTop * 0.6 - cragUnder) * ${farCrag.ledge.toFixed(2)} * cragPatch);
   diffuseColor.rgb *= mix(1.0, cragTone, crag * (1.0 - max(fieldPack, farSnowCover)));
 }
-diffuseColor.rgb *= mix(1.0, ${farCrag.nightSnow.toFixed(2)}, fieldNight * max(fieldPack, farSnowCover) * smoothstep(${farCrag.from.toFixed(1)}, ${farCrag.to.toFixed(1)}, fieldReach));
+diffuseColor.rgb *= mix(1.0, ${farCrag.nightSnow.toFixed(2)}, fieldCrag * fieldNight * max(fieldPack, farSnowCover) * smoothstep(${farCrag.nightReach[0].toFixed(1)}, ${farCrag.nightReach[1].toFixed(1)}, fieldReach));
 float farSky = mix(1.0, mix(${farRange.sky.closed.toFixed(2)}, ${farRange.sky.bright.toFixed(2)}, smoothstep(${farRange.sky.open[0].toFixed(2)}, ${farRange.sky.open[1].toFixed(2)}, fieldNormal.y)) * (1.0 - farHollow * ${farRange.hollow.toFixed(2)}), farVeiled);
 #ifdef FOG_EXP2
 if (fieldMurk > 0.0) {
@@ -1163,6 +1178,7 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
     )
     this.fieldUniforms.fieldBreakup.value = winter ? groundBreakup.winter : 1
     this.fieldUniforms.fieldSand.value = sand ? 1 : 0
+    this.fieldUniforms.fieldCrag.value = landscapeProfiles[settings.landscape].crags ? 1 : 0
     this.fieldUniforms.fieldSheer.value = sheerSlope(landscapeProfiles[settings.landscape].sheer)
     const scene = landscapeProfiles[settings.landscape]
     this.fieldUniforms.fieldSnowLine.value = scene.snowLine ?? 10000

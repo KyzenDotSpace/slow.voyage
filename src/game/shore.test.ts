@@ -362,7 +362,7 @@ test('far crags lay snow in gully streaks and on broken ledges, shade bare rock 
   } as unknown as THREE.WebGLProgramParametersWithUniforms
   material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   const source = shader.fragmentShader
-  const crag = source.indexOf('cragFar = smoothstep(')
+  const crag = source.indexOf('cragFar = fieldCrag * smoothstep(')
   const pack = source.indexOf('float pack = smoothstep(')
   const streak = source.indexOf('float cragStreak = ')
   const veil = source.indexOf('float farSteep = ')
@@ -400,4 +400,17 @@ test('far snow gives up most of its white at night instead of standing out as a 
   expect(material.fieldUniforms.fieldNight.value).toBe(0)
   expect(farCrag.nightSnow).toBeGreaterThan(0.2)
   expect(farCrag.nightSnow).toBeLessThan(0.6)
+})
+
+test('only the fjord grows far crags and dims their snow, so every other landscape keeps its far peaks', () => {
+  Reflect.set(globalThis, 'document', {
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+  })
+  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  for (const landscape of landscapeIds) {
+    material.setAppearance({ ...defaults, landscape })
+    expect(material.fieldUniforms.fieldCrag.value).toBe(landscape === 'fjord' ? 1 : 0)
+  }
+  expect(farCrag.streak).toBeLessThan(farCrag.fine)
+  expect(farCrag.grain).toBeLessThan(farCrag.streak)
 })

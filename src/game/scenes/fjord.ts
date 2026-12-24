@@ -469,6 +469,7 @@ export const fjord: Scene = {
   landform: walls,
   groundDetail: 1.125,
   sheer: 52,
+  crags: true,
   reflection: '#3f5340',
   foliage: '#c6eeae',
   map: { low: [96, 122, 74], high: [146, 150, 142] },
