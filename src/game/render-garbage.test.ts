@@ -2,7 +2,8 @@ import { fullGC, heapStats } from 'bun:jsc'
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { scatterFor } from './atmosphere'
-import { CinematicPipeline, cloudShading, dayToe } from './cinema'
+import { CinematicPipeline, cinemaLook, cloudShading, dayToe } from './cinema'
+import { ultraReach } from './graphics'
 import { sunOnScreen } from './lens'
 import { hideUnlit, ReflectionProbe } from './reflection-probe'
 import { coveredExposure, uncovered } from './shelter'
@@ -88,4 +89,11 @@ test('600 drawn frames make no new objects in the picture passes, the mirror or 
   expect(extra('passes')).toBeLessThan(0.1)
   expect(extra('mirror')).toBeLessThan(0.1)
   expect(extra('light')).toBeLessThan(0.1)
+})
+
+test('high draws the scene with two samples a pixel and ultra keeps four', () => {
+  const cinema = new CinematicPipeline(renderer())
+  expect(cinemaLook.samples).toBe(2)
+  expect(cinema.scene.samples).toBe(2)
+  expect(ultraReach.samples).toBe(4)
 })
