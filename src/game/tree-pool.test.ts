@@ -258,13 +258,71 @@ describe('pooled roadside trees', () => {
     expect(rewritten).toBeLessThan(repacked * 0.4)
   })
 
-  test('the changed slots go up as a few merged ranges, or one span when they are too scattered', () => {
+  test('a flattened bush sends itself and no other tree', () => {
+    const { pool, sources, camera, sun } = stand(22)
+    pool.update(camera, sun)
+    for (const mesh of pool.meshes('mirror')) mesh.instanceMatrix.onUploadCallback()
+    const mesh = sources[0] as THREE.InstancedMesh
+    const matrix = new THREE.Matrix4()
+    mesh.getMatrixAt(3, matrix)
+    matrix.elements[5] *= 0.9
+    mesh.setMatrixAt(3, matrix)
+    mesh.instanceMatrix.needsUpdate = true
+    pool.update(camera, sun)
+    const sent = pool.meshes('mirror').flatMap((each) => each.instanceMatrix.updateRanges)
+    expect(sent.map((range) => range.count)).toEqual([16])
+    mesh.updateMatrixWorld(true)
+    expect(found(drawn(pool, 'mirror'), matrix.clone().premultiply(mesh.matrixWorld))).toBeDefined()
+  })
+
+  test('what was sent to the graphics card always matches the trees being drawn', () => {
+    const { scene, pool, tiles, camera, sun } = stand(23)
+    const copies = new Map<THREE.BufferAttribute, { version: number; values: Float32Array }>()
+    const receive = (attribute: THREE.BufferAttribute) => {
+      const known = copies.get(attribute)
+      const values = attribute.array as Float32Array
+      if (!known) copies.set(attribute, { version: attribute.version, values: values.slice() })
+      else if (known.version !== attribute.version) {
+        known.version = attribute.version
+        for (const { start, count } of attribute.updateRanges)
+          known.values.set(values.subarray(start, start + count), start)
+      } else return
+      attribute.onUploadCallback()
+    }
+    for (let step = 0; step < 40; step++) {
+      camera.position.z -= 6
+      camera.rotation.y += Math.sin(step) * 0.2
+      const tile = tiles[step % tiles.length] as THREE.Group
+      if (tile.parent) scene.remove(tile)
+      else scene.add(tile)
+      pool.update(camera, sun)
+      for (const pass of ['view', 'mirror', 'shade'] as const)
+        for (const mesh of pool.meshes(pass))
+          for (const attribute of [
+            mesh.instanceMatrix,
+            mesh.geometry.getAttribute('treeShift') as THREE.BufferAttribute,
+            ...(mesh.instanceColor ? [mesh.instanceColor] : []),
+          ]) {
+            receive(attribute)
+            const end = mesh.count * attribute.itemSize
+            expect(copies.get(attribute)?.values.subarray(0, end)).toEqual(
+              (attribute.array as Float32Array).subarray(0, end),
+            )
+          }
+    }
+  })
+
+  test('the changed slots go up as a few merged ranges, joined across the smallest gaps when they are too scattered', () => {
     expect(spans([], 4)).toEqual([])
     expect(spans([9, 3, 4, 5, 10, 4], 4)).toEqual([
       [3, 3],
       [9, 2],
     ])
-    expect(spans([1, 5, 9, 13, 17], 4)).toEqual([[1, 17]])
+    expect(spans([1, 9, 12, 20, 40], 3)).toEqual([
+      [1, 1],
+      [9, 12],
+      [40, 1],
+    ])
   })
 
   test('without a sun shadow nothing is drawn into the shadow map', () => {
