@@ -265,6 +265,8 @@ vec3 skyMist(vec3 color, vec3 view) {
 }
 `
 
+export const passLayout = { settleFrames: 24 }
+
 export const cinemaLook = {
   samples: 2,
   bloomLevels: 5,
@@ -352,6 +354,9 @@ export class CinematicPipeline {
   )
   private occlusion = [buffer(THREE.UnsignedByteType), buffer(THREE.UnsignedByteType)]
   private size = new THREE.Vector2()
+  private laid = { width: 0, height: 0 }
+  private laidDrawing = new THREE.Vector2()
+  private still = 0
   scale = 1
   bare = false
   finish = 1
@@ -689,10 +694,18 @@ void main() {
     this.renderer.getDrawingBufferSize(this.size)
     const width = Math.max(1, Math.round(this.size.x * this.scale))
     const height = Math.max(1, Math.round(this.size.y * this.scale))
-    if (this.scene.width === width && this.scene.height === height && this.laidBare === this.bare)
-      return
+    if (this.scene.width !== width || this.scene.height !== height) {
+      this.scene.setSize(width, height)
+      this.still = 0
+    } else this.still++
+    const moved = this.laid.width !== width || this.laid.height !== height
+    const settled = this.still >= passLayout.settleFrames || !this.laid.width
+    const drawing = !this.laidDrawing.equals(this.size)
+    if (!drawing && this.laidBare === this.bare && !(moved && settled)) return
+    this.laidDrawing.copy(this.size)
+    this.laid.width = width
+    this.laid.height = height
     this.laidBare = this.bare
-    this.scene.setSize(width, height)
     if (this.bare) {
       for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.setSize(1, 1)
       this.shafts.rest()
@@ -715,6 +728,8 @@ void main() {
     this.scene.setSize(1, 1)
     for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.setSize(1, 1)
     this.shafts.rest()
+    this.laidDrawing.set(0, 0)
+    this.laid.width = this.laid.height = 0
   }
 
   private draw(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
