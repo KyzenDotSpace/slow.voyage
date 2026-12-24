@@ -128,8 +128,11 @@ Now the starting tier is picked before the first frame and stored per device in
 2. A processor warm-up during the loading screen, capped at 250 ms and about 12 ms on a fast
    desktop. A score of 9 or more allows ultra, 4.5 or more allows high; a strong desktop GPU
    reaches ultra from 4.5.
-3. Later visits read the stored tier and skip the warm-up. If a drive is held back by the
-   processor for most of its first seconds, the next visit starts one tier lower.
+3. Every visit runs the warm-up again, and a remembered drop only caps what it allows. If a
+   drive is held back by the processor, that visit moves one tier lower. The lower start is
+   remembered only when a later visit is held back too, and a later visit with 25 calm seconds
+   of driving and no strain restores the higher start for the visit after it. The memory lasts
+   12 hours from the first busy visit.
 4. A quality picked in Settings always wins: it is stored as the player's choice and is never
    eased down.
 

@@ -187,7 +187,7 @@ test('one long stall changes nothing', () => {
   expect(drive(hold, 20, { frame: smooth, gpu: gpuBound }).lowered).toEqual([])
 })
 
-test('a drive held back by the processor reports strain once so the next visit starts lower', () => {
+test('a drive held back by the processor reports strain once', () => {
   const { events } = drive(begun(), 120, { frame: () => 1 / 12, gpu: () => 1 / 60 })
   expect(events.map(({ verdict }) => verdict)).toEqual(['strained'])
 })

@@ -17,6 +17,8 @@ export interface TierMemory {
   tier: Tier
   score: number
   measured: number
+  strained?: Tier
+  full?: Tier
 }
 
 export const tierPlan = {
@@ -148,10 +150,10 @@ interface Store {
   setItem(key: string, value: string): void
 }
 
-export function recallTier(store: Store | null, key: string, now = Date.now()): TierMemory | null {
+function storedTier(store: Store | null, now: number): TierMemory | null {
   try {
     const memory = JSON.parse(store?.getItem(tierPlan.storageKey) ?? 'null') as TierMemory | null
-    if (!memory || memory.version !== tierPlan.version || memory.key !== key) return null
+    if (!memory || memory.version !== tierPlan.version) return null
     const age = now - memory.measured
     if (!(age >= 0 && age < tierPlan.remembered)) return null
     return tiers.includes(memory.tier) ? memory : null
@@ -160,10 +162,19 @@ export function recallTier(store: Store | null, key: string, now = Date.now()): 
   }
 }
 
+export function recallTier(store: Store | null, key: string, now = Date.now()): TierMemory | null {
+  const memory = storedTier(store, now)
+  return memory?.key === key ? memory : null
+}
+
 export function rememberTier(store: Store | null, memory: Omit<TierMemory, 'version'>) {
   try {
     store?.setItem(tierPlan.storageKey, JSON.stringify({ version: tierPlan.version, ...memory }))
   } catch {}
+}
+
+function flooredTier(tier: Tier, traits: DeviceTraits): Tier {
+  return strongDesktop(traits) ? higherOf(tier, lowerOf('high', deviceCeiling(traits))) : tier
 }
 
 export function lowerRememberedTier(
@@ -174,13 +185,55 @@ export function lowerRememberedTier(
 ) {
   const key = deviceKey(traits)
   const memory = recallTier(store, key, now)
-  const floor = strongDesktop(traits) ? lowerOf('high', deviceCeiling(traits)) : 'low'
   rememberTier(store, {
     key,
-    tier: higherOf(tier, floor),
+    tier: flooredTier(tier, traits),
     score: memory?.score ?? 0,
     measured: memory?.measured ?? now,
+    strained: memory?.strained,
   })
+}
+
+export class StrainVisit {
+  private busy = false
+  private earlier: Tier | null | undefined
+
+  constructor(private store: Store | null) {}
+
+  strained(quality: Tier, traits = readTraits(), now = Date.now()): Tier {
+    this.busy = true
+    const eased = flooredTier(weakerTier(quality), traits)
+    const key = deviceKey(traits)
+    const memory = recallTier(this.store, key, now)
+    if (!memory) {
+      this.earlier ??= null
+      rememberTier(this.store, { key, tier: 'ultra', score: 0, measured: now, strained: eased })
+    } else {
+      const earlier = this.recallEarlier(memory)
+      const tier = earlier ? lowerOf(memory.tier, higherOf(earlier, eased)) : memory.tier
+      const full = memory.full ?? (tier === memory.tier ? undefined : memory.tier)
+      rememberTier(this.store, { ...memory, tier, strained: eased, full })
+    }
+    return lowerOf(quality, eased)
+  }
+
+  calm(now = Date.now()) {
+    if (this.busy || this.earlier !== undefined) return
+    const memory = storedTier(this.store, now)
+    if (!memory) return
+    if (!this.recallEarlier(memory) && !memory.full) return
+    rememberTier(this.store, {
+      ...memory,
+      tier: memory.full ?? memory.tier,
+      strained: undefined,
+      full: undefined,
+    })
+  }
+
+  private recallEarlier(memory: TierMemory) {
+    if (this.earlier === undefined) this.earlier = memory.strained ?? null
+    return this.earlier
+  }
 }
 
 export function playerChoseQuality(store: Store | null) {
@@ -205,6 +258,6 @@ export function startingTier(
 ) {
   const key = deviceKey(traits)
   const remembered = recallTier(store, key, now)
-  if (remembered) return remembered.tier
-  return tierForScore(measure(), deviceCeiling(traits), strongDesktop(traits))
+  const measured = tierForScore(measure(), deviceCeiling(traits), strongDesktop(traits))
+  return remembered ? lowerOf(remembered.tier, measured) : measured
 }

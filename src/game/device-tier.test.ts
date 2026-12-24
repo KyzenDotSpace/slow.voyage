@@ -8,6 +8,7 @@ import {
   markQualityChosen,
   playerChoseQuality,
   recallTier,
+  StrainVisit,
   startingTier,
   strongDesktop,
   tierForScore,
@@ -154,4 +155,85 @@ test('a quality picked in Settings is remembered as the player choice', () => {
   markQualityChosen(store)
   expect(playerChoseQuality(store)).toBe(true)
   expect(playerChoseQuality(null)).toBe(false)
+})
+
+test('one busy visit drops only that visit', () => {
+  const store = memoryStore()
+  expect(startingTier(store, modest, () => 15)).toBe('ultra')
+  const visit = new StrainVisit(store)
+  expect(visit.strained('ultra', modest)).toBe('high')
+  expect(startingTier(store, modest, () => 15)).toBe('ultra')
+})
+
+test('strain reported again within one visit is still one busy visit', () => {
+  const store = memoryStore()
+  startingTier(store, modest, () => 15)
+  const visit = new StrainVisit(store)
+  visit.strained('ultra', modest)
+  expect(visit.strained('high', modest)).toBe('low')
+  visit.calm()
+  expect(startingTier(store, modest, () => 15)).toBe('ultra')
+  new StrainVisit(store).strained('ultra', modest)
+  expect(startingTier(store, modest, () => 15)).toBe('high')
+})
+
+test('two busy visits start the next one lower for the rest of the half day', () => {
+  const store = memoryStore()
+  const morning = 1_000_000
+  startingTier(store, modest, () => 15, morning)
+  new StrainVisit(store).strained('ultra', modest, morning + 1000)
+  new StrainVisit(store).strained('ultra', modest, morning + 2000)
+  expect(startingTier(store, modest, () => 15, morning + 3000)).toBe('high')
+  expect(startingTier(store, modest, () => 15, morning + 1000 + tierPlan.remembered)).toBe('ultra')
+})
+
+test('a clean visit after a busy one forgets the strain', () => {
+  const store = memoryStore()
+  startingTier(store, modest, () => 15)
+  new StrainVisit(store).strained('ultra', modest)
+  new StrainVisit(store).calm()
+  expect(startingTier(store, modest, () => 15)).toBe('ultra')
+  new StrainVisit(store).strained('ultra', modest)
+  expect(startingTier(store, modest, () => 15)).toBe('ultra')
+})
+
+test('a clean visit after two busy ones restores the higher tier', () => {
+  const store = memoryStore()
+  startingTier(store, modest, () => 15)
+  new StrainVisit(store).strained('ultra', modest)
+  new StrainVisit(store).strained('ultra', modest)
+  expect(startingTier(store, modest, () => 15)).toBe('high')
+  new StrainVisit(store).calm()
+  expect(startingTier(store, modest, () => 15)).toBe('ultra')
+})
+
+test('a visit that turns busy after a calm stretch still counts as busy', () => {
+  const store = memoryStore()
+  startingTier(store, modest, () => 15)
+  new StrainVisit(store).strained('ultra', modest)
+  const later = new StrainVisit(store)
+  later.calm()
+  later.strained('ultra', modest)
+  later.calm()
+  expect(startingTier(store, modest, () => 15)).toBe('high')
+})
+
+test('a clean visit never undoes a drop the graphics card asked for', () => {
+  const store = memoryStore()
+  startingTier(store, modest, () => 15)
+  new StrainVisit(store).strained('ultra', modest)
+  lowerRememberedTier(store, 'high', modest)
+  new StrainVisit(store).calm()
+  expect(startingTier(store, modest, () => 15)).toBe('high')
+})
+
+test('strain keeps a strong desktop at high and works without storage', () => {
+  const store = memoryStore()
+  startingTier(store, desktop, () => 6)
+  expect(new StrainVisit(store).strained('high', desktop)).toBe('high')
+  expect(new StrainVisit(store).strained('high', desktop)).toBe('high')
+  expect(startingTier(store, desktop, () => 1)).toBe('high')
+  const visit = new StrainVisit(null)
+  visit.calm()
+  expect(visit.strained('high', modest)).toBe('low')
 })

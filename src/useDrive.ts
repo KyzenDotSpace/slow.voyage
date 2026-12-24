@@ -10,7 +10,7 @@ import {
   lowerRememberedTier,
   markQualityChosen,
   playerChoseQuality,
-  weakerTier,
+  StrainVisit,
 } from './game/device-tier'
 import { nextDriveMode } from './game/drive-modes'
 import { RoadEngine } from './game/engine'
@@ -318,13 +318,17 @@ export function useDrive() {
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
       instance.qualityChosen = playerChoseQuality(storage())
-      instance.onQuality = (quality) => {
+      const visit = new StrainVisit(storage())
+      instance.onQuality = (quality, lasting) => {
         handlers.current.applySettings({ quality })
-        if (!instance.qualityChosen) lowerRememberedTier(storage(), quality)
+        if (lasting && !instance.qualityChosen) lowerRememberedTier(storage(), quality)
       }
       instance.onStrain = () => {
         if (!instance.qualityChosen)
-          lowerRememberedTier(storage(), weakerTier(settingsRef.current.quality))
+          instance.relieveProcessor(visit.strained(settingsRef.current.quality))
+      }
+      instance.onCalm = () => {
+        if (!instance.qualityChosen) visit.calm()
       }
       instance.onError = () =>
         setError('The renderer could not prepare the road. Reload to try again.')

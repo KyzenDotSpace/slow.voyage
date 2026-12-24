@@ -291,6 +291,7 @@ export class RoadEngine {
   automatic = false
   qualityChosen = false
   onStrain?: () => void
+  onCalm?: () => void
   handover = new SteeringHandover()
   pilot = new Pilot((Math.random() * 2 ** 31) | 0)
   private towed = 0
@@ -349,7 +350,7 @@ export class RoadEngine {
   shadowWarming: THREE.WebGLRenderTarget | null = null
   retiredFrames = 0
   compiling: Promise<unknown> | null = null
-  onQuality?: (quality: Settings['quality']) => void
+  onQuality?: (quality: Settings['quality'], lasting: boolean) => void
   private releaseRepair = () => {}
   crash = new Crash()
   crashHazards = new CrashHazards()
@@ -1696,15 +1697,20 @@ export class RoadEngine {
     }
     return quickest / 1000
   }
-  easeQuality(quality: 'high' | 'low') {
+  easeQuality(quality: Settings['quality'], lasting = true) {
     this.automatic = true
     try {
       this.setSettings({ ...this.settings, quality })
     } finally {
       this.automatic = false
     }
-    this.onQuality?.(quality)
+    this.onQuality?.(quality, lasting)
     this.precompile()
+  }
+  relieveProcessor(quality: Settings['quality']) {
+    if (quality === this.settings.quality) return
+    this.crossfade.capture()
+    this.easeQuality(quality, false)
   }
   lowerQuality() {
     if (this.software) {
@@ -2468,7 +2474,10 @@ export class RoadEngine {
       Math.abs(this.physics.speed),
     )
     if (verdict === 'lower' && !this.lowerQuality() && this.software) this.quality.settle()
-    if (verdict === 'raise') this.raiseQuality()
+    if (verdict === 'raise') {
+      this.raiseQuality()
+      this.onCalm?.()
+    }
     if (verdict === 'revert') this.scaleTarget = this.scaleBefore
     if (verdict === 'strained') this.onStrain?.()
     this.easeScale(dt)
