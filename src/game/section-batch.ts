@@ -6,6 +6,7 @@ export const sectionBatching = {
   anchorStep: 120,
   headroom: 1.25,
   snug: 1.6,
+  overflow: 8,
 }
 
 const batchingStep = '#include <batching_vertex>'
@@ -104,7 +105,7 @@ export class SectionBatch {
   readonly group = new THREE.Group()
   private slots = new Map<THREE.Mesh, Slot | null>()
   private masks = new Map<THREE.Mesh, number>()
-  private batches = new Map<string, THREE.BatchedMesh>()
+  private batches = new Map<string, THREE.BatchedMesh[]>()
   private spare = new Map<THREE.BatchedMesh, Room[]>()
   private gone = new WeakSet<THREE.BufferGeometry>()
   private placing = new THREE.Matrix4()
@@ -118,7 +119,7 @@ export class SectionBatch {
     return this.slots.size
   }
   get drawn() {
-    return [...this.batches.values()]
+    return [...this.batches.values()].flat()
   }
   adopt(mesh: THREE.Object3D) {
     if (!batchableMesh(mesh)) return
@@ -199,7 +200,7 @@ export class SectionBatch {
   }
   dispose() {
     this.clear()
-    for (const batch of this.batches.values()) batch.dispose()
+    for (const batch of this.drawn) batch.dispose()
     this.batches.clear()
     this.spare.clear()
     this.group.removeFromParent()
@@ -259,17 +260,36 @@ export class SectionBatch {
     const geometry = mesh.geometry
     const material = mesh.material as THREE.Material
     const key = this.keyOf(mesh)
-    let batch = this.batches.get(key)
     const vertices = geometry.getAttribute('position').count
     const indices = geometry.index?.count ?? 0
+    const reserve = {
+      vertices: Math.ceil(vertices * sectionBatching.headroom),
+      indices: geometry.index ? Math.ceil(indices * sectionBatching.headroom) : 0,
+    }
     try {
+      const kin = this.batches.get(key) ?? []
+      this.batches.set(key, kin)
+      let room: Room | null = null
+      let batch: THREE.BatchedMesh | undefined
+      for (const candidate of kin) {
+        room = this.reuse(candidate, geometry)
+        if (!room) continue
+        batch = candidate
+        break
+      }
+      batch ??= kin.find(
+        (candidate) =>
+          candidate.unusedVertexCount >= reserve.vertices &&
+          candidate.unusedIndexCount >= reserve.indices,
+      )
       if (!batch) {
         prepareBatching(material)
         const need = this.sectionNeed(mesh, key)
+        const sections = kin.length ? sectionBatching.overflow : sectionBatching.sections
         batch = new THREE.BatchedMesh(
-          Math.max(1, need.meshes) * sectionBatching.sections,
-          Math.max(sectionBatching.least, need.vertices * sectionBatching.sections),
-          Math.max(sectionBatching.least * 2, need.indices * sectionBatching.sections),
+          Math.max(1, need.meshes) * sections,
+          Math.max(sectionBatching.least, need.vertices * sections, reserve.vertices),
+          Math.max(sectionBatching.least * 2, need.indices * sections, reserve.indices),
           material,
         )
         batch.name = `sections-${mesh.name || material.name || material.type}`
@@ -278,17 +298,13 @@ export class SectionBatch {
         batch.receiveShadow = mesh.receiveShadow
         batch.renderOrder = mesh.renderOrder
         batch.matrixAutoUpdate = false
-        this.batches.set(key, batch)
+        kin.push(batch)
         this.group.add(batch)
       }
-      let room = this.reuse(batch, geometry)
       if (room) batch.setGeometryAt(room.geometryId, geometry)
       else {
-        const reserve = {
-          vertices: Math.ceil(vertices * sectionBatching.headroom),
-          indices: geometry.index ? Math.ceil(indices * sectionBatching.headroom) : 0,
-        }
-        this.room(batch, reserve.vertices, reserve.indices)
+        if (batch.instanceCount >= batch.maxInstanceCount)
+          batch.setInstanceCount(batch.maxInstanceCount * 2)
         const geometryId = batch.addGeometry(
           geometry,
           reserve.vertices,
@@ -313,16 +329,6 @@ export class SectionBatch {
       this.masks.delete(mesh)
       return null
     }
-  }
-  private room(batch: THREE.BatchedMesh, vertices: number, indices: number) {
-    if (batch.instanceCount >= batch.maxInstanceCount)
-      batch.setInstanceCount(batch.maxInstanceCount * 2)
-    if (batch.unusedVertexCount >= vertices && batch.unusedIndexCount >= indices) return
-    const sizes = batch as unknown as { _maxVertexCount: number; _maxIndexCount: number }
-    batch.setGeometrySize(
-      Math.max(sizes._maxVertexCount * 2, sizes._maxVertexCount + vertices),
-      Math.max(sizes._maxIndexCount * 2, sizes._maxIndexCount + indices),
-    )
   }
   private release(slot: Slot) {
     slot.batch.setVisibleAt(slot.instanceId, false)
