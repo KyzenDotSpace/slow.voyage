@@ -73,6 +73,8 @@ class Kit {
   }
 }
 
+const lip = 0.006
+
 export const apronLayout = { columns: 60, rows: 18, road: 0.012, door: 0.016 } as const
 
 export function apronHeight(world: World, frame: GarageFrame, u: number, v: number) {
@@ -223,6 +225,7 @@ roughnessFactor=mix(roughnessFactor,0.32+0.36*wear,slab);`,
     }),
     pool: new THREE.MeshBasicMaterial({
       color: '#ffdcaa',
+      vertexColors: true,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -232,17 +235,30 @@ roughnessFactor=mix(roughnessFactor,0.32+0.36*wear,slab);`,
   }
 }
 
+function softPool(radius: number) {
+  const geometry = new THREE.RingGeometry(0, radius, 40, 8)
+  const { position } = geometry.attributes
+  const tones: number[] = []
+  for (let index = 0; index < (position?.count ?? 0); index++) {
+    const out = Math.hypot(position?.getX(index) ?? 0, position?.getY(index) ?? 0) / radius
+    const level = Math.max(0, 1 - out * out) ** 2
+    tones.push(level, level, level)
+  }
+  return geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3))
+}
+
 export function buildGarage(world: World, garage: Garage, materials: GarageMaterials) {
   const frame = garageFrame(world, garage)
   const side = garage.side
   const { front, back, half, door, bay } = garageLayout
   const depth = back - front
+  const lining = depth - 0.1
   const middle = (front + back) / 2
   const wallHeight = garageLayout.wall
   const kit = new Kit(side)
   const shine = new Kit(side)
   const panes = new Kit(side)
-  kit.box(garagePalette.plinth, 0, -3, middle, 2 * half + 0.4, 3.08, depth + 0.4)
+  kit.box(garagePalette.plinth, 0, -3, middle, 2 * half + 0.4, 3.045, depth + 0.4)
   const slab = new Kit(side)
   slab.box(garagePalette.floor, 0, 0, middle, 2 * half, 0.06, depth)
   const trim = new Kit(side)
@@ -251,9 +267,9 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     kit.box(garagePalette.wall, end, 0, middle, 0.3, wallHeight, depth)
   for (const sign of [-1, 1]) {
     const end = sign * (half - 0.16)
-    kit.box(garagePalette.plinth, end, 0.06, middle, 0.04, 0.86, depth)
-    kit.box(garagePalette.stripe, end, 0.96, middle, 0.045, 0.09, depth)
-    kit.box(garagePalette.steel, end, 2.86, middle, 0.05, 0.038, depth)
+    kit.box(garagePalette.plinth, end, 0.06, middle, 0.04, 0.86, lining)
+    kit.box(garagePalette.stripe, end, 0.96, middle, 0.045, 0.09, lining)
+    kit.box(garagePalette.steel, end, 2.86, middle, 0.05, 0.038, lining)
     for (let v = front + 1; v < back; v += 2.35) {
       kit.box(garagePalette.frame, end, 0.06, v, 0.08, wallHeight - 0.1, 0.075)
       kit.box(garagePalette.steel, end - sign * 0.05, 1.1, v, 0.025, 1.8, 0.025)
@@ -261,32 +277,48 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     }
   }
   for (const [from, to] of [
-    [-half - 0.15, door.from - 0.24],
-    [door.to + 0.24, half + 0.15],
+    [-half - 0.15 - lip, door.from - 0.24],
+    [door.to + 0.24, half + 0.15 + lip],
   ] as const)
     kit.box(garagePalette.plinth, (from + to) / 2, 0, front - 0.05, to - from, 0.7, 0.32)
   for (const edge of [-3, 3])
     kit.box(garagePalette.line, bay.u + edge, 0.05, front - 1.6, 0.12, 0.012, 3)
   kit.box(
     garagePalette.wall,
-    (door.from - half) / 2,
+    (door.from - lip - half) / 2,
     0.7,
     front,
-    door.from + half,
+    door.from - lip + half,
     wallHeight - 0.7,
     0.3,
   )
-  kit.box(garagePalette.wall, 0, door.height, front, 2 * half, wallHeight - door.height, 0.3)
-  kit.box(garagePalette.wall, (door.to + 0.6) / 2, 0.7, front, 0.6 - door.to, wallHeight - 0.7, 0.3)
+  kit.box(
+    garagePalette.wall,
+    0,
+    door.height + lip,
+    front,
+    2 * half,
+    wallHeight - door.height - lip,
+    0.3,
+  )
+  kit.box(
+    garagePalette.wall,
+    (door.to + lip + 0.6) / 2,
+    0.7,
+    front,
+    0.6 - door.to - lip,
+    wallHeight - 0.7,
+    0.3,
+  )
   kit.box(garagePalette.wall, (8.2 + half) / 2, 0.7, front, half - 8.2, wallHeight - 0.7, 0.3)
-  kit.box(garagePalette.wall, 4.4, 2.9, front, 7.6, wallHeight - 2.9, 0.3)
-  kit.box(garagePalette.wall, 2.2, 0.7, front, 0.5, 2.2, 0.3)
-  panes.box(garagePalette.glass, 1.15, 0.7, front, 1.6, 2.2, 0.08)
-  panes.box(garagePalette.glass, 5.3, 0.9, front, 5.8, 2.0, 0.08)
-  kit.box(garagePalette.frame, 5.3, 0.82, front - 0.06, 6.0, 0.1, 0.2)
-  kit.box(garagePalette.frame, 5.3, 2.9, front - 0.06, 6.0, 0.08, 0.2)
+  kit.box(garagePalette.wall, 4.4, 2.9 + lip, front, 7.6, wallHeight - 2.9 - lip, 0.3)
+  kit.box(garagePalette.wall, 2.2, 0.7, front, 0.5, 2.2 + 2 * lip, 0.3)
+  panes.box(garagePalette.glass, 1.15, 0.7 + lip, front, 1.6, 2.2, 0.08)
+  panes.box(garagePalette.glass, 5.3, 0.9 + lip, front, 5.8, 2.0, 0.08)
+  kit.box(garagePalette.frame, 5.3, 0.7 - lip, front - 0.06 + lip / 2, 6.0, 0.22 + lip, 0.2 + lip)
+  kit.box(garagePalette.frame, 5.3, 2.9, front - 0.06 + lip / 2, 6.0, 0.08, 0.2 + lip)
   for (const post of [2.4, 4.3, 6.3, 8.2])
-    kit.box(garagePalette.frame, post, 0.9, front - 0.04, 0.08, 2, 0.16)
+    kit.box(garagePalette.frame, post, 0.9, front - 0.04 + lip / 2, 0.08, 2, 0.16 + lip)
   kit.box(garagePalette.frame, 1.15, 0, front - 0.06, 1.75, 2.95, 0.12)
   for (const edge of [door.from - 0.12, door.to + 0.12])
     trim.box(garagePalette.frame, edge, 0, front - 0.05, 0.24, door.height + 0.1, 0.36)
@@ -294,10 +326,10 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     garagePalette.frame,
     (door.from + door.to) / 2,
     door.height,
-    front - 0.05,
+    front - 0.05 + lip / 2,
     door.to - door.from + 0.5,
     0.22,
-    0.4,
+    0.4 + lip,
   )
   kit.box(
     garagePalette.shutter,
@@ -317,8 +349,24 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     garageLayout.roof,
     depth + 1.8,
   )
-  kit.box(garagePalette.stripe, 0, wallHeight - 0.45, front - 0.17, 2 * half + 0.34, 0.45, 0.06)
-  kit.box(garagePalette.stripe, 0, wallHeight - 0.45, back + 0.02, 2 * half + 0.34, 0.45, 0.06)
+  kit.box(
+    garagePalette.stripe,
+    0,
+    wallHeight - 0.45,
+    front - 0.17,
+    2 * half + 0.34,
+    0.45 + lip,
+    0.06,
+  )
+  kit.box(
+    garagePalette.stripe,
+    0,
+    wallHeight - 0.45,
+    back + 0.02,
+    2 * half + 0.34,
+    0.45 + lip,
+    0.06,
+  )
   const lift = bay.u
   for (const offset of [-bayRoom.post, bayRoom.post])
     kit.box(garagePalette.steel, lift + offset, 0.06, bay.v, 0.44, 0.08, 0.44)
@@ -361,7 +409,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
       0.05,
       high,
     )
-    kit.drum(garagePalette.line, u, 1.08, back - 0.58, 0.051, 0.085)
+    kit.drum(garagePalette.line, u, 1.08, back - 0.58, 0.053, 0.085)
     kit.drum(garagePalette.frame, u, 1.03 + high, back - 0.58, 0.029, 0.038)
   }
   for (let layer = 0; layer < 5; layer++)
@@ -384,7 +432,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     0,
     garageLayout.apron.v + 0.6,
     0.18,
-    4.4,
+    4.36,
     0.18,
   )
   kit.box(
@@ -425,7 +473,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     roadSign.add(panel)
   }
   roadSign.position.set(side * (garageLayout.apron.v + 0.6), 4.8, -(garageLayout.apron.u - 2.2))
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(4.2, 24), materials.pool)
+  const pool = new THREE.Mesh(softPool(4.2), materials.pool)
   pool.rotation.x = -Math.PI / 2
   pool.position.set(side * bay.v, 0.075, -bay.u)
   const group = new THREE.Group()
@@ -436,6 +484,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
   body.castShadow = true
   body.receiveShadow = true
   apron.receiveShadow = true
+  floor.receiveShadow = true
   glass.receiveShadow = true
   const trunks = garageSolids(frame)
   return { group, trunks, frame, rig }
