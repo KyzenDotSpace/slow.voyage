@@ -207,9 +207,12 @@ export class CarPhysics {
   suspension: Suspension
   private summitFor: Fitted | null = null
   private summitPower = Number.NaN
-  constructor(public world: World) {
+  constructor(
+    public world: World,
+    from?: number,
+  ) {
     this.suspension = new Suspension(world)
-    this.reset()
+    this.reset(from)
   }
   get steering() {
     return (

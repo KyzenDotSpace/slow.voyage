@@ -53,6 +53,7 @@ import {
 } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
+import { type GroundScout, tileKey } from './ground-scout'
 import { guardRailMaterial, guardRails } from './guard-rail'
 import { instances } from './instances'
 import { kerbs } from './kerbs'
@@ -64,9 +65,11 @@ import {
   easyOpenLayout,
   fogHiding,
   lightOpenLayout,
+  nodeKey,
   type OpenNode,
   openLayout,
   openSurface,
+  selectNodes,
 } from './open-grid'
 import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
@@ -158,7 +161,7 @@ export const palettes = {
   autumn: { grass: '#a69a64', light: '#c9b77a', tree: '#ad703b', shrub: '#b58d43' },
   winter: { grass: '#d7dfdc', light: '#edf0e7', tree: '#6f8176', shrub: '#9bada2' },
 }
-function terrainColors(settings: Settings) {
+export function terrainColors(settings: Settings) {
   const palette = palettes[settings.season]
   const ground = groundTones(settings)
   return {
@@ -189,6 +192,23 @@ function viewLayouts(quality: Settings['quality'], software: boolean) {
       fog: fogHiding(easyOpenLayout.reach),
     }
   return { open: openLayout, scenery: sceneryLayout, fog: 0 }
+}
+
+function rearDetail(quality: Settings['quality']) {
+  return quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
+}
+
+export function primedTiles(s: number) {
+  const current = Math.floor(s / groundLayout.tileLength)
+  return Array.from({ length: 4 + tileStreaming.lead }, (_, index) => current - 2 + index)
+}
+
+export function primedGround(quality: Settings['quality'], x: number, s: number, wall: number) {
+  const { open } = viewLayouts(quality, false)
+  return {
+    tiles: primedTiles(s),
+    nodes: selectNodes(x, s, open, retireLine(wall), rearDetail(quality)),
+  }
 }
 
 export const foresight = { reach: 6000, budget: 1.5 }
@@ -338,6 +358,7 @@ export class Terrain {
   groundTexture: THREE.CanvasTexture
   meadow: RoamingMeadow | null = null
   rebuilding = false
+  scout: GroundScout | null = null
   fogFloor: number
   private current = 0
   private along = 0
@@ -405,8 +426,9 @@ export class Terrain {
       () => terrainColors(this.world.settings),
       tileStreaming.groundBatch,
       view.open,
+      (node) => this.scout?.take(nodeKey(node), this.world.settings) ?? null,
     )
-    this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
+    this.open.field.rear = rearDetail(quality)
     this.grassMaterial.fieldUniforms.fieldFarBump.value = farReliefBump(quality)
     this.open.group.userData.label = 'open-ground'
     this.trees = new TreePool(scene)
@@ -676,7 +698,8 @@ export class Terrain {
     const color = new THREE.Color()
     const ground = this.addMesh(
       group,
-      yield* groundRows(this.world, start, base, light, rows, tileStreaming.groundBatch),
+      (rows === groundLayout.fullRows ? this.scout?.take(tileKey(id), settings) : null) ??
+        (yield* groundRows(this.world, start, base, light, rows, tileStreaming.groundBatch)),
       this.grassMaterial,
     )
     ground.name = 'ground'
@@ -1356,18 +1379,18 @@ export class Terrain {
     this.birds?.setDaylight(!dark)
   }
   prime(s: number, budget: number, x = this.world.road(s).x, plants = true) {
-    const current = Math.floor(s / groundLayout.tileLength)
+    const settings = this.world.settings
     const deadline = performance.now() + budget
     let ready = 0
-    const first = current - 2
-    const last = current + 1 + tileStreaming.lead
-    for (let id = first; id <= last; id++) {
+    const ids = primedTiles(s)
+    for (const id of ids) {
       if (this.tiles.has(id)) {
         ready++
         continue
       }
       let build = this.builds.get(id)
       if (!build) {
+        if (this.scout?.expects(tileKey(id), settings)) break
         const group = new StaticGroup()
         build = { group, steps: this.buildTile(id, groundLayout.fullRows, group), spent: 0 }
         this.builds.set(id, build)
@@ -1380,12 +1403,19 @@ export class Terrain {
       }
       if (performance.now() >= deadline) break
     }
-    const strips = last - first + 1
+    const strips = ids.length
     if (ready < strips) return ready / (strips + 1)
     if (!plants) return 1
     const floor = retireLine(this.wallAt())
-    return this.open.field.prime(x, s, floor, deadline) &&
-      this.scenery.field.prime(x, s, floor, deadline)
+    const { scout } = this
+    return this.scenery.field.prime(x, s, floor, deadline) &&
+      this.open.field.prime(
+        x,
+        s,
+        floor,
+        deadline,
+        (node) => scout?.expects(nodeKey(node), settings) ?? false,
+      )
       ? 1
       : strips / (strips + 1)
   }
@@ -1570,7 +1600,7 @@ export class Terrain {
     }
     this.scenery.quality = quality
     this.birds?.setDetail(quality === 'low')
-    this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
+    this.open.field.rear = rearDetail(quality)
     this.grassMaterial.fieldUniforms.fieldFarBump.value = farReliefBump(quality)
     const view = viewLayouts(quality, this.software)
     this.open.field.layout = view.open
@@ -1615,6 +1645,7 @@ export class Terrain {
     }
   }
   dispose() {
+    this.scout?.dispose()
     this.clear()
     if (this.meadow) {
       this.scene.remove(this.meadow.mesh)

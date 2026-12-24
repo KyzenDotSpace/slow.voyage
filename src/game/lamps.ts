@@ -173,39 +173,107 @@ export function highBeam(across: number, upward: number, kerb: 1 | -1) {
   return Math.max(lowBeam(across, upward, kerb), reach * beamRim(across, upward))
 }
 
-export function headlightCookiePixels(kerb: 1 | -1, high = false) {
+export function headlightCookiePixels(kerb: 1 | -1) {
   const { width, height } = headBeam.cookie
-  const pixels = new Uint16Array(width * height * 4)
-  const reach = Math.tan(headBeam.angle)
+  const { cutoff, kick, kickTop, edge, glare, glareRise, height: lamp, angle, rim } = headBeam
+  const { hot, near, rise, verge } = dippedPattern
+  const { far, from, fade, furthest, centre, wide, share, most, above } = mainPattern
+  const dipped = new Uint16Array(width * height * 4)
+  const main = new Uint16Array(width * height * 4)
+  const reach = Math.tan(angle)
   const one = THREE.DataUtils.toHalfFloat(1)
+  const across = new Float64Array(width)
+  const slant = new Float64Array(width)
+  const cut = new Float64Array(width)
+  const fringe = new Float64Array(width)
+  const lateral = new Float64Array(width)
+  for (let column = 0; column < width; column++) {
+    const turn = Math.atan((((column + 0.5) / width) * 2 - 1) * reach)
+    across[column] = turn
+    slant[column] = Math.tan(turn)
+    cut[column] = cutoff + Math.min(Math.max(0, turn * kerb) * kick, kickTop)
+    fringe[column] = Math.exp(-(turn * turn) / 0.52)
+    lateral[column] =
+      share * Math.exp(-((turn / centre) ** 2)) + (1 - share) * Math.exp(-((turn / wide) ** 2))
+  }
+  const horizon = lamp / furthest
+  const base = hot * hot + lamp * lamp
+  const put = (pixels: Uint16Array, index: number, level: number) => {
+    pixels[index] = THREE.DataUtils.toHalfFloat(level)
+    pixels[index + 1] = THREE.DataUtils.toHalfFloat(level * 0.98)
+    pixels[index + 2] = THREE.DataUtils.toHalfFloat(level * 0.933)
+  }
   for (let row = 0; row < height; row++) {
     const upward = Math.atan((((row + 0.5) / height) * 2 - 1) * reach)
+    const drop = -Math.tan(upward)
+    const close = lamp / Math.max(lamp / hot, drop)
+    const share = near + (1 - near) * smooth(rise[0], rise[1], close)
+    const distance = lamp / Math.max(horizon, drop)
+    const level =
+      (far / (1 + ((distance - from) / fade) ** 2)) * smooth(hot * 0.9, hot * 2.2, distance)
+    const raised = upward > -horizon ? Math.exp(-(((upward + horizon) / above) ** 2)) : 1
     for (let column = 0; column < width; column++) {
-      const across = Math.atan((((column + 0.5) / width) * 2 - 1) * reach)
-      const level = high ? highBeam(across, upward, kerb) : lowBeam(across, upward, kerb)
       const index = (row * width + column) * 4
-      pixels[index] = THREE.DataUtils.toHalfFloat(level)
-      pixels[index + 1] = THREE.DataUtils.toHalfFloat(level * 0.98)
-      pixels[index + 2] = THREE.DataUtils.toHalfFloat(level * 0.933)
-      pixels[index + 3] = one
+      dipped[index + 3] = main[index + 3] = one
+      const turn = across[column] as number
+      const off = Math.sqrt(turn * turn + upward * upward) / angle
+      if (off >= rim[1]) continue
+      const amount = Math.max(0, (off - rim[0]) / (rim[1] - rim[0]))
+      const edging = 1 - amount * amount * (3 - 2 * amount)
+      const line = cut[column] as number
+      const lit = smooth(line + edge, line - edge, upward)
+      let low = 0
+      if (lit > 0) {
+        const side = close * (slant[column] as number)
+        low =
+          lit *
+          (share * Math.exp(-((side / verge) ** 2))) *
+          ((close * close + side * side + lamp * lamp) / base)
+      }
+      if (lit < 1)
+        low +=
+          glare *
+          (fringe[column] as number) *
+          Math.exp(-Math.abs(upward - line) / glareRise) *
+          (1 - lit)
+      low *= edging
+      put(dipped, index, low)
+      let high = 0
+      if (level > 0) {
+        const side = distance * (slant[column] as number)
+        high =
+          Math.min(
+            most,
+            level *
+              (lateral[column] as number) *
+              ((distance * distance + side * side + lamp * lamp) / base),
+          ) *
+          raised *
+          edging
+      }
+      put(main, index, Math.max(low, high))
     }
   }
-  return pixels
+  return { dipped, main }
 }
 
-export function headlightCookie(kerb: 1 | -1, high = false) {
+export function headlightCookies(kerb: 1 | -1) {
   const { width, height } = headBeam.cookie
-  const texture = new THREE.DataTexture(
-    headlightCookiePixels(kerb, high),
-    width,
-    height,
-    THREE.RGBAFormat,
-    THREE.HalfFloatType,
-  )
-  texture.magFilter = THREE.LinearFilter
-  texture.minFilter = THREE.LinearFilter
-  texture.needsUpdate = true
-  return texture
+  const { dipped, main } = headlightCookiePixels(kerb)
+  const cookie = (pixels: Uint16Array<ArrayBuffer>) => {
+    const texture = new THREE.DataTexture(
+      pixels,
+      width,
+      height,
+      THREE.RGBAFormat,
+      THREE.HalfFloatType,
+    )
+    texture.magFilter = THREE.LinearFilter
+    texture.minFilter = THREE.LinearFilter
+    texture.needsUpdate = true
+    return texture
+  }
+  return { dipped: cookie(dipped), main: cookie(main) }
 }
 
 type Spot = readonly [number, number, number]

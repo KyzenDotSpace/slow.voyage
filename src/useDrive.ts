@@ -19,12 +19,15 @@ import type { GarageJob } from './game/garage-session'
 import { hudCards } from './game/hud-cards'
 import { nextJourney } from './game/journeys'
 import { LifetimeStore, Odometer } from './game/odometer'
+import { summonScout } from './game/scout-link'
 import { loadSettings, nextCamera, rebuildsScene, storage } from './game/settings'
 import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
 import { TelemetryStore } from './telemetry'
+
+if (typeof document !== 'undefined') summonScout()
 
 const cacheFill = { delay: 20000, patience: 30000 }
 
@@ -308,7 +311,7 @@ export function useDrive() {
     window.addEventListener('pagehide', keepOdometer)
     document.addEventListener('visibilitychange', keepOdometer)
     try {
-      const instance = new RoadEngine(canvas.current, settingsRef.current)
+      const instance = new RoadEngine(canvas.current, settingsRef.current, startingDistance.current)
       engine.current = instance
       if (import.meta.env.DEV || import.meta.env.VITE_EXPOSE_VOYAGE === 'yes') {
         Reflect.set(window, 'voyage', instance)

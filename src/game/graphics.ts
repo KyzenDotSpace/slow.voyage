@@ -17,18 +17,22 @@ function softwareRendering(context: Context | null) {
   return software
 }
 
+export const promptExtensions = ['WEBGL_multi_draw', 'KHR_parallel_shader_compile'] as const
+
 export function createGraphicsRenderer(canvas: HTMLCanvasElement) {
   const limited = limitedHardware()
   const powerPreference = limited ? 'default' : 'high-performance'
   const probe = document.createElement('canvas').getContext('webgl2', { powerPreference })
   const software = softwareRendering(probe)
   probe?.getExtension('WEBGL_lose_context')?.loseContext()
-  return new WebGLRenderer({
+  const renderer = new WebGLRenderer({
     canvas,
     antialias: !software && !limited,
     powerPreference,
     preserveDrawingBuffer: true,
   })
+  for (const name of promptExtensions) renderer.extensions.has(name)
+  return renderer
 }
 
 export const shadowReach = { span: 150, texels: 1.4 }

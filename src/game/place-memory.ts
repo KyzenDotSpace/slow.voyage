@@ -10,10 +10,10 @@ function slotOf(x: number, s: number) {
     0x85ebca6b,
   )
   mixed = Math.imul(
-    mixed ^ (words[2] as number) ^ Math.imul(words[3] as number, 0xc2b2ae35),
+    mixed ^ (mixed >>> 15) ^ (words[2] as number) ^ Math.imul(words[3] as number, 0xc2b2ae35),
     0x27d4eb2f,
   )
-  return (mixed ^ (mixed >>> 15)) & (slots - 1)
+  return (mixed ^ (mixed >>> 16)) & (slots - 1)
 }
 
 export class PlaceMemory {

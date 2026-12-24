@@ -5,6 +5,11 @@ import { servePages } from './pages-serve'
 
 export const networks = {
   none: null,
+  cable: {
+    latency: 40,
+    downloadThroughput: 20_000_000 / 8,
+    uploadThroughput: 5_000_000 / 8,
+  },
   fast4g: {
     latency: 165,
     downloadThroughput: (9000 * 1024 * 0.9) / 8,

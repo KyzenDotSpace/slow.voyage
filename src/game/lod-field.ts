@@ -118,12 +118,18 @@ export class LodField<T> {
     return this.tiles.size
   }
 
-  prime(x: number, s: number, floor: number, deadline: number) {
+  prime(
+    x: number,
+    s: number,
+    floor: number,
+    deadline: number,
+    expected: (node: OpenNode) => boolean = () => false,
+  ) {
     if (!this.queue.length) {
       this.queue = selectNodes(x, s, this.layout, floor, this.rear)
       this.urgent = this.queue.length
     }
-    return this.work(deadline)
+    return this.work(deadline, expected)
   }
 
   get fading() {
@@ -226,12 +232,17 @@ export class LodField<T> {
     this.earlyKeys = new Set(fresh.map(nodeKey))
   }
 
-  work(deadline: number) {
+  work(deadline: number, expected: (node: OpenNode) => boolean = () => false) {
+    let done = true
     for (const node of this.queue) {
       const key = nodeKey(node)
       if (this.tiles.has(key)) continue
       let build = this.builds.get(key)
       if (!build) {
+        if (expected(node)) {
+          done = false
+          continue
+        }
         build = { node, steps: this.make(node) }
         this.builds.set(key, build)
       }
@@ -245,7 +256,7 @@ export class LodField<T> {
       }
       if (performance.now() >= deadline) return false
     }
-    return true
+    return done
   }
 
   private settle(key: string, node: OpenNode, item: T) {

@@ -195,7 +195,8 @@ the current season can show.
 The build lists those files for every landscape and season (`src/game/first-scene.ts`), and
 `scripts/preload-scene.ts` writes a small script into the page head that picks the visitor's
 landscape and season from the link or their saved settings and preloads that list, four files at a
-time with the car and models first, while the code downloads. The same script adds up the bytes of
+time with the car and models first, once at most one code file is still on its way. The code gets
+the link first because the engine cannot start without it. The same script adds up the bytes of
 finished downloads, and the cover's trace, bar and percentage show that share together with the
 engine's own building progress. The ultra effects code is preloaded when the remembered tier is
 ultra, or on a first visit when the device can reach ultra (not mobile, more than four cores and
@@ -208,6 +209,26 @@ Where the trunk ends in each tree picture is measured from its pixels once and k
 `slow-voyage-boles`, under the picture's URL, tile size, season and browser version
 (`src/game/bole-memory.ts`), so later visits skip the canvas read-back. Development servers do not
 keep it, because their picture URLs do not change with the content.
+
+## From the page to the drive
+
+On a fast link the first frame waits for the processor, not for bytes, so the work before it is
+spread out:
+
+- The page head starts a ground worker (`src/game/ground-scout-worker.ts`) as soon as the `ground`
+  and `three` chunks are in, on devices with four or more cores. The engine sends it the road and
+  the start position, and it shapes the near ground tiles and the far ground with the same functions
+  the page uses, while the page plants trees and builds the car. A test checks that both give the
+  same numbers. If the worker sends nothing for 0.7 s, or is missing, the page shapes the ground
+  itself. The worker ends before Start opens, so it costs nothing during the drive.
+- Shaders start linking once the scene's materials are ready (`warmAhead`), while the ground is still
+  being laid, and the engine polls them instead of blocking on the first one.
+- WebGL extensions are asked for right after the renderer is made. Asking for one while programs
+  compile makes the page wait for all of them.
+- Both headlight patterns come from one sweep, and the garage search is skipped where no garage can
+  reach.
+
+`load-profile --network=cable` loads at 20 Mbps with 40 ms latency.
 
 ## Slow links
 
@@ -241,9 +262,9 @@ that is not drawn yet.
 ## JavaScript
 
 GitHub Pages serves every chunk gzip-compressed (`content-encoding: gzip`, no brotli) and minified.
-Before Start the page loads React and the router (`index`, 110 KB gzipped), three.js (`three`,
-186 KB: core, WebGL renderer and shaders, glTF loader, meshopt decoder) and the game (`routes`,
-about 590 KB). Ultra devices also load `ultra` (177 KB), mostly the ambient occlusion noise and
+Before Start the page loads React and the router (`index`, 112 KB gzipped), three.js (`three`,
+189 KB: core, WebGL renderer and shaders, glTF loader, meshopt decoder), the world and its ground
+(`ground`, 98 KB, shared with the ground worker) and the game (`routes`, about 515 KB). Ultra devices also load `ultra` (177 KB), mostly the ambient occlusion noise and
 SMAA lookup textures.
 
 Almost everything in `routes` is used by the first frame: the world, terrain, physics, the car,
