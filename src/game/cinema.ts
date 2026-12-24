@@ -266,7 +266,7 @@ vec3 skyMist(vec3 color, vec3 view) {
 `
 
 export const cinemaLook = {
-  samples: 4,
+  samples: 2,
   bloomLevels: 5,
   bloomThreshold: 1.6,
   bloomKnee: 0.5,
