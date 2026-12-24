@@ -347,6 +347,78 @@ describe('plants near the road', () => {
     expect(bytes).toBeLessThan(whole * 0.5)
   })
 
+  test('a short way forward sends only the plants that came or went, and the rest keep their slots', () => {
+    const { boulders } = plant()
+    const release = boulders.add(row.slice(0, 20), flat, 'near')
+    boulders.add(row.slice(20), flat, 'near')
+    const lists = () =>
+      [...boulders.pictured.children, ...casting(boulders)].filter(
+        (mesh) => mesh.visible,
+      ) as THREE.InstancedMesh[]
+    const spots = () => new Map(lists().map((mesh) => [mesh, places(mesh)]))
+    look(boulders, 40)
+    let before = spots()
+    let moved = 0
+    let sent = 0
+    let all = 0
+    for (let s = 47; s < 260; s += 7) {
+      for (const mesh of lists()) mesh.instanceMatrix.onUploadCallback()
+      if (s === 159) release()
+      look(boulders, s)
+      const now = spots()
+      for (const [mesh, held] of now) {
+        const known = before.get(mesh) ?? []
+        const gone = known.filter((spot) => !held.includes(spot)).length
+        const come = held.filter((spot) => !known.includes(spot)).length
+        const changed = held.filter((spot, index) => known[index] !== spot).length
+        expect(new Set(held).size).toBe(held.length)
+        expect(changed).toBeLessThanOrEqual(Math.max(gone, come))
+        moved += changed
+        for (const range of mesh.instanceMatrix.updateRanges) sent += range.count / 16
+        all += held.length
+      }
+      before = now
+    }
+    expect(moved).toBeGreaterThan(20)
+    expect(sent).toBeLessThan(all * 0.3)
+  })
+
+  test('each side of the reflection keeps its own list, so a second look sends nothing', () => {
+    const { boulders } = plant()
+    boulders.add(row, flat, 'near')
+    around(160)
+    const versions = () =>
+      (boulders.mirrored.children as THREE.InstancedMesh[]).map(
+        (mesh) => mesh.instanceMatrix.version,
+      )
+    const first = faces.map((face) => mirroredIn(boulders, face))
+    const before = versions()
+    expect(faces.map((face) => mirroredIn(boulders, face))).toEqual(first)
+    expect(versions()).toEqual(before)
+  })
+
+  test('loose stones send only the stones that changed', () => {
+    const { boulders } = plant()
+    const release = boulders.add(row.slice(0, 3), flat, 'loose')
+    boulders.add(row.slice(3, 30), flat, 'loose')
+    const [mesh] = boulders.group.children.filter(
+      (part) => part instanceof THREE.InstancedMesh && !part.castShadow,
+    ) as THREE.InstancedMesh[]
+    const sent = () => {
+      const ranges = mesh?.instanceMatrix.updateRanges ?? []
+      const total = ranges.reduce((sum, range) => sum + range.count / 16, 0)
+      mesh?.instanceMatrix.onUploadCallback()
+      return total
+    }
+    sent()
+    release()
+    expect(mesh?.count).toBe(27)
+    expect(places(mesh as THREE.InstancedMesh).sort((a, b) => a - b)).toEqual(
+      row.slice(3, 30).map(({ s }) => s),
+    )
+    expect(sent()).toBe(3)
+  })
+
   test('shadows come from light copies, behind the camera too, but not from outside the shadow map', () => {
     const { boulders, model } = plant()
     boulders.add(row, flat, 'near')
