@@ -12,8 +12,8 @@ export const paintFinish = {
 }
 
 export const paintLayers = {
-  plain: { base: 1, coat: 0.04, strength: 1.18, ripple: [0.25, 0.9] },
-  deep: { base: 0.6, coat: 0.075, strength: 1.5, ripple: [0.2, 0.5] },
+  plain: { base: 1, coat: 0.04, strength: 1.18, ripple: [0.25, 0.9] as const },
+  deep: { base: 0.6, coat: 0.075, strength: 1.5, ripple: [0.2, 0.5] as const },
 }
 
 interface PaintShares {
@@ -24,15 +24,19 @@ interface PaintShares {
 
 const layerShares = new WeakMap<THREE.Material, PaintShares>()
 
-export function layerPaint(paint: THREE.Material, deep: boolean) {
-  const { base, coat, strength, ripple } = deep ? paintLayers.deep : paintLayers.plain
+export function layerPaint(paint: THREE.Material, deep: number) {
+  const { plain, deep: full } = paintLayers
+  const mix = THREE.MathUtils.lerp
   const shares = layerShares.get(paint)
   if (shares) {
-    shares.base.value = base
-    shares.coat.value = coat
-    shares.ripple.value.fromArray(ripple)
+    shares.base.value = mix(plain.base, full.base, deep)
+    shares.coat.value = mix(plain.coat, full.coat, deep)
+    shares.ripple.value.set(
+      mix(plain.ripple[0], full.ripple[0], deep),
+      mix(plain.ripple[1], full.ripple[1], deep),
+    )
   }
-  return strength
+  return mix(plain.strength, full.strength, deep)
 }
 
 export const paintKinds = ['solid', 'metallic', 'pearl', 'matte'] as const

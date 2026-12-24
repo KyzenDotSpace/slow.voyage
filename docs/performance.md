@@ -147,13 +147,16 @@ about 1 ms a frame at 6x.
 
 ## First frame
 
-Shaders that the drive needs later used to compile in the middle of a frame, so the first
-seconds after Start and the first faded tree, open field or shore stalled for 100 to 240 ms.
-Every program is now compiled while the start screen waits: faded copies of scenery that can
-cross-fade, the open ground and shore materials, and the reflection pass where one exists. The
-sound graph is built during idle time on the start screen, so Start only resumes it. Cabin
-textures upload in short idle slices, and spare vehicles for the garage are built only while the
-car is stopped or the drive is paused, never on a moving frame.
+Shaders that the drive needs later used to compile in the middle of a frame, so the first seconds
+after Start and the first faded tree, open field or shore stalled for 100 to 240 ms. Every program
+is now compiled while the start screen waits: faded copies of scenery that can cross-fade, and the
+open ground and shore materials. The live reflections come after the first frames (`src/game/mirror-
+warmup.ts`): the drive opens on the plain sky reflection, then the probe fills one band at a time,
+the live car shaders and the direct-to-screen scenery shaders are built in short idle slices, and
+once all the car shaders have linked the reflections ease over in about a second and a half with
+uniforms only. The sound graph is built during idle time on the start screen, so Start only resumes
+it. Cabin textures upload in short idle slices, and spare vehicles for the garage are built only
+while the car is stopped or the drive is paused, never on a moving frame.
 
 Production builds, pinned course, 20 s of autodrive after Start, vsync off, back to back:
 
@@ -197,6 +200,11 @@ more than 4 GB).
 
 On Slow 4G the first scene for highlands in summer is about 3.6 MB, so Start opens near 23 s:
 the download is bound by bandwidth, and the order of requests no longer leaves the link idle.
+
+Where the trunk ends in each tree picture is measured from its pixels once and kept in
+`slow-voyage-boles`, under the picture's URL, tile size, season and browser version
+(`src/game/bole-memory.ts`), so later visits skip the canvas read-back. Development servers do not
+keep it, because their picture URLs do not change with the content.
 
 ## Slow links
 

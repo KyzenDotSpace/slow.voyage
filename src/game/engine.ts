@@ -115,6 +115,7 @@ import { fieldTone } from './landscapes'
 import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
 import { Minimap, roadGuide } from './minimap'
+import { inSlices, type LinkingProgram, MirrorWarmup, reflectiveParts } from './mirror-warmup'
 import {
   arrivalPose,
   createVehicleModel,
@@ -166,6 +167,7 @@ import { chooseTextures, slowLink } from './slow-link'
 import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
+import { openDrive } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, Terrain } from './terrain'
 import { Traffic, trafficLayout } from './traffic'
@@ -275,7 +277,7 @@ export class RoadEngine {
   private mirrorHidden: THREE.Object3D[] = []
   private reflectPlants = (camera: THREE.Camera) =>
     this.terrain.boulders?.reflect(camera, originAlong())
-  mirrored = false
+  warmth: MirrorWarmup | null = null
   ultraKit: typeof import('./ultra') | null = null
   ultraPending: Promise<void> | null = null
   ultraLate = false
@@ -934,32 +936,46 @@ export class RoadEngine {
     warming.group.position.set(p.x, p.y, -p.s)
     this.scene.add(warming.group)
     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
-    await this.renderer.compileAsync(this.scene, this.camera)
-    if (this.fillMirror()) {
-      if (pipeline) this.renderer.setRenderTarget(pipeline.scene)
-      await this.renderer.compileAsync(this.scene, this.camera)
-    }
-    this.renderer.setRenderTarget(null)
-    if (this.mirror) await this.compileAside(warming.group, true)
-    await planted
-    this.terrain.update(p.s, 0, p.s, p.x)
-    await this.settleGraphics()
-    this.readyPrograms()
-    if (this.disposed) {
+    const discard = () => {
+      warming.dispose()
       bare.geometry.dispose()
-      return warming.dispose()
     }
-    this.onProgress?.(1, 'light')
-    if (!this.software) this.drawScene()
-    glowing()
-    warming.dispose()
-    bare.geometry.dispose()
-    if (!this.software) this.renderer.getContext().finish()
-    if (this.ultra) this.judgeUltra()
-    else this.ultraLate = this.ultraPending !== null
-    this.precipitation.setAppearance(this.settings, atmosphereProfile(this.settings, this.dayClock))
-    if (this.disposed) return
-    this.frame = requestAnimationFrame(this.render)
+    const opened = await openDrive({
+      compile: async () => {
+        const compiled = this.renderer.compileAsync(this.scene, this.camera)
+        this.renderer.setRenderTarget(null)
+        await compiled
+      },
+      plant: async () => {
+        await planted
+        this.terrain.update(p.s, 0, p.s, p.x)
+      },
+      settle: async () => {
+        await this.settleGraphics()
+        this.readyPrograms(true)
+      },
+      gone: () => this.disposed,
+      draw: () => {
+        this.onProgress?.(1, 'light')
+        if (!this.software) this.drawScene()
+        glowing()
+        warming.group.removeFromParent()
+        if (!this.software) this.renderer.getContext().finish()
+        if (this.ultra) this.judgeUltra()
+        else this.ultraLate = this.ultraPending !== null
+        this.precipitation.setAppearance(
+          this.settings,
+          atmosphereProfile(this.settings, this.dayClock),
+        )
+      },
+      open: () => {
+        this.frame = requestAnimationFrame(this.render)
+      },
+    })
+    if (!opened) return discard()
+    if (this.warmth)
+      void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(discard)
+    else discard()
     this.warmBikes()
     this.warmCabins()
     this.startPrefetch()
@@ -969,9 +985,10 @@ export class RoadEngine {
       .then(idle)
       .then(() => waiting() && this.audio.prepare(this.settings.volume))
   }
-  readyPrograms() {
+  readyPrograms(all = false) {
     if (this.disposed) return
-    for (const program of this.renderer.info.programs ?? []) program.getUniforms()
+    for (const program of (this.renderer.info.programs ?? []) as unknown as LinkingProgram[])
+      if (all || program.isReady()) program.getUniforms()
   }
   sectionSpecimens() {
     const { fallMaterial, crossingMaterial, crossingGlow } = this.terrain
@@ -984,11 +1001,63 @@ export class RoadEngine {
       { material: crossingMaterial, shadowed: true, batched: true },
     ]
   }
-  fillMirror() {
-    const mirror = this.mirror
-    if (!mirror || this.software) return false
-    for (let pass = 0; pass < probeDetail.fill && !mirror.ready; pass++) this.mirrorScene()
-    return mirror.ready
+  warmMirror(mirror: ReflectionProbe) {
+    this.warmth = new MirrorWarmup({
+      prepare: () => {
+        const target = this.renderer.getRenderTarget()
+        this.renderer.setRenderTarget(mirror.target)
+        this.atmosphere.generator.compileCubemapShader()
+        this.renderer.setRenderTarget(target)
+      },
+      parts: () =>
+        [...reflectiveParts(this.car.group)].map(
+          ([material, group]) =>
+            () =>
+              this.compileMirrored(material, group, mirror.texture),
+        ),
+    })
+  }
+  compileMirrored(
+    material: THREE.MeshStandardMaterial,
+    group: THREE.Object3D,
+    live: THREE.Texture,
+  ): LinkingProgram[] {
+    const target = this.renderer.getRenderTarget()
+    const { envMap } = material
+    this.renderer.setRenderTarget((this.ultra ?? this.cinema)?.scene ?? null)
+    material.envMap = live
+    try {
+      this.renderer.compile(group, this.camera, this.scene)
+    } finally {
+      material.envMap = envMap
+      this.renderer.setRenderTarget(target)
+    }
+    const record = this.renderer.properties.get(material) as {
+      programs?: Map<string, LinkingProgram>
+    }
+    return [...(record.programs?.values() ?? [])]
+  }
+  async warmLowered(group: THREE.Object3D) {
+    const jobs = [...group.children].map((part) => () => {
+      if (!this.lowered()) return
+      const target = this.renderer.getRenderTarget()
+      this.renderer.setRenderTarget(null)
+      this.renderer.compile(part, this.camera, this.scene)
+      this.renderer.setRenderTarget(target)
+    })
+    if (await inSlices(jobs, () => this.lowered())) this.readyPrograms()
+  }
+  turnMirror(seconds: number) {
+    const { mirror, warmth } = this
+    if (!mirror || !warmth) return
+    const turning = warmth.turning
+    warmth.frame(seconds, mirror.ready)
+    if (turning) this.reflect(this.car.group, this.scene.environment)
+  }
+  get liveMirror() {
+    return this.mirror && this.warmth?.showing && this.settings.quality !== 'low'
+      ? this.mirror.texture
+      : null
   }
   judgeUltra() {
     this.cinema?.warm()
@@ -1558,16 +1627,18 @@ export class RoadEngine {
   configureCinema(budget: ReturnType<typeof graphicsBudget>) {
     const probeSize = budget.ultra ? probeDetail.ultra : probeDetail.size
     if (this.mirror && (!budget.cinematic || this.mirror.target.width !== probeSize)) {
+      this.warmth?.drop()
+      this.warmth = null
       this.water.reflect(null)
       this.reflect(this.car.group, this.scene.environment, null)
       if (this.incoming) this.reflect(this.incoming.group, this.scene.environment, null)
       this.mirror.dispose()
       this.mirror = null
-      this.mirrored = false
     }
     if (budget.cinematic && !this.mirror) {
       this.mirror = new ReflectionProbe(probeSize)
       for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
+      this.warmMirror(this.mirror)
     }
     if (budget.ultra && !this.ultra && this.ultraKit) {
       this.ultra =
@@ -1734,6 +1805,7 @@ export class RoadEngine {
     this.car.dispose()
     this.car = next
     this.scene.add(next.group)
+    this.warmth?.carChanged()
     this.shadeUnderside(next)
     this.configureHeadlights()
     this.reflect(next.group, this.scene.environment)
@@ -1752,13 +1824,12 @@ export class RoadEngine {
       bodyFootprint(this.settings),
     )
   }
-  reflect(
-    group: THREE.Object3D,
-    environment: THREE.Texture | null,
-    live = this.mirror?.ready && this.settings.quality !== 'low' ? this.mirror.texture : null,
-  ) {
+  reflect(group: THREE.Object3D, environment: THREE.Texture | null, live = this.liveMirror) {
     const stale = this.mirror?.texture ?? null
     const level = live ? 1 : this.atmosphere.level
+    const share = live ? (this.warmth?.share ?? 1) : 0
+    const fallback = this.warmth?.fallback ?? 1
+    const rested = lightBalance.environment * this.atmosphere.level
     group.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       const materials = Array.isArray(object.material) ? object.material : [object.material]
@@ -1767,20 +1838,27 @@ export class RoadEngine {
         if (material.userData.sky === true) {
           if (material instanceof THREE.MeshStandardMaterial) {
             material.envMap = live ?? environment
-            material.envMapIntensity = live ? rearView.live : rearView.sky * level
+            material.envMapIntensity = live
+              ? rearView.live * share
+              : rearView.sky * level * fallback
           }
         } else if (material instanceof THREE.MeshPhysicalMaterial) {
           material.envMap = live ?? environment
           const base: number = material.userData.envBase ?? material.envMapIntensity
           material.userData.envBase = base
-          material.envMapIntensity = base * level
+          material.envMapIntensity =
+            base * level * (material.transparent ? (live ? share : fallback) : 1)
         } else if (
           live &&
           material instanceof THREE.MeshStandardMaterial &&
           (material.metalness >= 0.5 || material.transparent || /^lens/.test(material.name))
         ) {
           material.envMap = live
-          material.envMapIntensity = material.transparent ? 1.6 : 1
+          material.envMapIntensity = THREE.MathUtils.lerp(
+            rested,
+            material.transparent ? 1.6 : 1,
+            share,
+          )
         } else if (
           !live &&
           material instanceof THREE.MeshStandardMaterial &&
@@ -2358,7 +2436,8 @@ export class RoadEngine {
     const strained = frameStrained(elapsed, this.framePace, this.frameJitter)
     const running = !this.paused && !this.photo
     const changing = this.terrain.rebuilding || this.crossfade.active || this.incoming !== null
-    const busy = changing || (this.prefetch?.working ?? false)
+    const warming = this.warmth?.busy ?? false
+    const busy = changing || warming || (this.prefetch?.working ?? false)
     if (!this.prefetch?.working && this.lookKey() !== this.prefetchLook) this.startPrefetch()
     if (this.prefetch) {
       const arriving = this.arrival < vehicleArrival.duration
@@ -2367,6 +2446,7 @@ export class RoadEngine {
         elapsed,
         this.prefetchOpen &&
           !changing &&
+          !warming &&
           !arriving &&
           calm &&
           !document.hidden &&
@@ -2716,15 +2796,18 @@ export class RoadEngine {
       skyCover.ease,
       Math.min(elapsed, 0.25),
     )
-    const live = this.mirror?.ready === true
-    const strength = layerPaint(this.car.body, live && grandTourer(this.settings))
-    this.car.body.envMapIntensity = live
-      ? strength
-      : (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) *
+    if (this.rendered) this.turnMirror(time / 1000)
+    const live = this.warmth?.share ?? 0
+    const mix = THREE.MathUtils.lerp
+    this.car.body.envMapIntensity = mix(
+      (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) *
         this.atmosphere.level *
-        (1 - skyCover.dim * (1 - this.skyOpen))
+        (1 - skyCover.dim * (1 - this.skyOpen)),
+      layerPaint(this.car.body, grandTourer(this.settings) ? live : 0),
+      live,
+    )
     skyline.strength.value =
-      (live ? paintFinish.liveSkyline : cameraMode === 'cockpit' ? 0.3 : 0.38) * this.skyOpen
+      mix(cameraMode === 'cockpit' ? 0.3 : 0.38, paintFinish.liveSkyline, live) * this.skyOpen
     this.view.motion = this.settings.motion === 'calm' ? 0 : 1
     this.view.controllerLook(this.controllerLook, cameraMode, dt)
     this.view.impact = p.impact
@@ -2975,10 +3058,11 @@ export class RoadEngine {
     return shown
   }
   mirrorScene() {
-    const mirror = this.mirror
+    const { mirror, warmth } = this
     this.water.reflect(null)
     this.terrain.roadSurface.reflect(null)
-    if (!mirror || this.software || this.settings.quality === 'low') return
+    if (!mirror || !warmth || this.software || this.settings.quality === 'low') return
+    if (!warmth.drawing) return
     const hidden = this.mirrorHidden
     hidden.length = 0
     hideUnlit(hidden, this.car.group)
@@ -3005,13 +3089,9 @@ export class RoadEngine {
       this.reflectPlants,
     )
     if (plants) plants.mirrored.visible = false
-    if (mirror.ready) {
-      this.water.reflect(mirror.texture, mirror.target.width)
-      this.terrain.roadSurface.reflect(mirror.texture, mirror.centre)
-    }
-    if (mirror.ready && !this.mirrored) {
-      this.mirrored = true
-      this.reflect(this.car.group, this.scene.environment)
+    if (warmth.showing) {
+      this.water.reflect(mirror.texture, mirror.target.width, warmth.share)
+      this.terrain.roadSurface.reflect(mirror.texture, mirror.centre, warmth.share)
     }
   }
   drawScene() {
@@ -3155,6 +3235,7 @@ export class RoadEngine {
     this.audio.dispose()
     this.antialiasing?.dispose()
     this.cinema?.dispose()
+    this.warmth?.drop()
     this.mirror?.dispose()
     this.ultra?.dispose()
     this.retired?.dispose()
