@@ -175,3 +175,21 @@ test('while driving, no frame samples and paints more of the map than its share'
     Reflect.set(globalThis, 'document', previousDocument)
   }
 })
+
+test('the map is drawn again only once something on it would move by half a pixel or change', () => {
+  const world = new World({ ...defaults, roadMode: 'straight' })
+  const map = new Minimap(world)
+  const changed = (pose: MapPose) =>
+    (Reflect.get(map, 'changed') as (pose: MapPose) => boolean).call(map, pose)
+  const metre = minimapLayout.range / minimapLayout.radius
+  expect(changed({ x: 0, s: 0, yaw: 0 })).toBe(true)
+  Reflect.set(map, 'drawn', { x: 0, s: 0, yaw: 0, dim: 1, wall: map.wall, found: 0, raster: null })
+  expect(changed({ x: 0, s: 0.3 * metre, yaw: 0 })).toBe(false)
+  expect(changed({ x: 0, s: 0.6 * metre, yaw: 0 })).toBe(true)
+  expect(changed({ x: 0, s: 0, yaw: 0.6 / minimapLayout.radius })).toBe(true)
+  map.dim = 0.9
+  expect(changed({ x: 0, s: 0, yaw: 0 })).toBe(true)
+  map.dim = 1
+  map.found.add(7)
+  expect(changed({ x: 0, s: 0, yaw: 0 })).toBe(true)
+})
