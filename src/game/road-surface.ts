@@ -61,6 +61,11 @@ export const wetLook = {
   glintFilm: 0.5,
   glintFade: 0.06,
   glintTurn: 0.35,
+  layAcross: [0.05, 0.05],
+  layRise: [0, 0.9],
+  layAlong: 1.5,
+  layGain: 1.1,
+  layRagged: 0.5,
   streakReach: 9,
   streakTaps: 7,
   streakSoft: 0.12,
@@ -829,11 +834,19 @@ if (roadLampWet > 0.0) {
 if (roadLampWet > 0.0) {
   vec3 roadPoint = -vViewPosition;
   vec3 roadMirror = reflect(normalize(roadPoint), nonPerturbedNormal);
+  vec3 roadRise = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
+  vec3 roadRagged = normal - nonPerturbedNormal;
   for (int lamp = 0; lamp < 2; lamp++) {
     vec3 toLamp = roadLamps[lamp] - roadPoint;
     float lampReach = length(toLamp);
-    vec3 miss = roadMirror - toLamp / max(lampReach, 1e-3);
-    float streak = exp(-miss.x * miss.x / ${fixed(wetLook.glintAcross ** 2)} - dot(miss.yz, miss.yz) / ${fixed(wetLook.glintAlong ** 2)});
+    vec3 fromFoot = roadRise * dot(toLamp, roadRise) - toLamp;
+    vec3 toEye = roadRise * dot(roadLamps[lamp], roadRise) - roadLamps[lamp];
+    toEye /= max(length(toEye), 1e-3);
+    vec3 acrossRoad = cross(roadRise, toEye);
+    float laid = dot(fromFoot, toEye);
+    float aside = dot(fromFoot, acrossRoad) + dot(roadRagged, acrossRoad) * ${fixed(wetLook.layRagged)} * laid;
+    float breadth = ${fixed(wetLook.layAcross[0], 3)} + ${fixed(wetLook.layAcross[1], 3)} * max(laid, 0.0);
+    float streak = exp(-aside * aside / (breadth * breadth) - max(laid, 0.0) / ${fixed(wetLook.layAlong)}) * smoothstep(${fixed(wetLook.layRise[0])}, ${fixed(wetLook.layRise[1])}, laid) * ${fixed(wetLook.layGain)} * (0.4 + roadVariation) * (1.0 - 0.75 * surfaceWetness * (1.0 - roadPuddle));
     gl_FragColor.rgb += roadLampGlow[lamp] * streak * roadStreakWet * (0.3 + 0.7 * roadGlance) * ${fixed(wetLook.glintGain)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
   }
   for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {

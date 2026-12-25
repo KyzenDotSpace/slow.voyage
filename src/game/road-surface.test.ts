@@ -186,6 +186,8 @@ test('lit tail lamps streak across wet tarmac and puddles but leave a dry road a
   expect(source).toContain('float roadLampWet = clamp(roadPuddle + roadWetness')
   expect(source).toContain('roadLampGlow[lamp] * streak * roadStreakWet')
   expect(wetLook.glintAlong).toBeGreaterThan(wetLook.glintAcross * 5)
+  expect(source).toContain('float laid = dot(fromFoot, toEye);')
+  expect(wetLook.layAlong).toBeGreaterThan(wetLook.layAcross[0] * 5)
   const lamps = [new THREE.SpotLight('#ff2812', 2), new THREE.SpotLight('#ff2812', 0)]
   for (const lamp of lamps) {
     lamp.position.set(0.6, 0.7, 2)

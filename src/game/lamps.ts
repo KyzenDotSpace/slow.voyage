@@ -493,6 +493,8 @@ const additive = {
   blendDstAlpha: THREE.OneFactor,
 } as const
 
+type Turns = readonly (Spot[] | undefined)[]
+
 function blinkers(spots: Spot[]): Spot[] {
   const outboard: Spot[] = []
   for (const side of [-1, 1]) {
@@ -505,8 +507,9 @@ function blinkers(spots: Spot[]): Spot[] {
   return outboard
 }
 
-export function roundGlows(heads: Spot[], tails: Spot[]): LampGlow[] {
-  return [heads, tails, blinkers(heads), blinkers(tails)].flatMap((spots, lamp) =>
+export function roundGlows(heads: Spot[], tails: Spot[], turns: Turns = []): LampGlow[] {
+  const [front = blinkers(heads), rear = blinkers(tails)] = turns
+  return [heads, tails, front, rear].flatMap((spots, lamp) =>
     spots.map((at) => ({
       at,
       aim: [0, 0, lamp % 2 ? 1 : -1] as Spot,

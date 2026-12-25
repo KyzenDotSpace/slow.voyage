@@ -32,6 +32,36 @@ interface Coachwork {
 
 export const lensGlow = { tail: lampGlow.tail, head: lampGlow.head }
 
+export const tourerTrim = {
+  tuck: 0.045,
+  seam: 0.32,
+  seamRise: 0.0085,
+  seamFrom: 0.55,
+} as const
+
+export function shallowSeams(part: THREE.Mesh, frame: THREE.Object3D) {
+  const place = frame.matrixWorld.clone().invert().multiply(part.matrixWorld)
+  const back = place.clone().invert()
+  const turn = new THREE.Matrix3().getNormalMatrix(place)
+  const position = part.geometry.getAttribute('position')
+  const normal = part.geometry.getAttribute('normal')
+  const raised = new Float32Array(position.count * 3)
+  const point = new THREE.Vector3()
+  const out = new THREE.Vector3()
+  for (let index = 0; index < position.count; index++) {
+    point.fromBufferAttribute(position, index).applyMatrix4(place)
+    if (point.y > tourerTrim.seamFrom)
+      point.addScaledVector(
+        out.fromBufferAttribute(normal, index).applyMatrix3(turn).normalize(),
+        tourerTrim.seamRise,
+      )
+    point.applyMatrix4(back).toArray(raised, index * 3)
+  }
+  part.geometry.setAttribute('position', new THREE.BufferAttribute(raised, 3))
+  part.geometry.computeBoundingBox()
+  part.geometry.computeBoundingSphere()
+}
+
 const insets = /^(seam|grille|cover|mirror|plate|lens.*)$/
 
 export const coachworks: Partial<Record<Vehicle, Coachwork>> = {
@@ -196,6 +226,7 @@ export function dressVehicle(
   const lean = grandTourer(settings)
   let cancelled = false
   const owned = new Set<THREE.Material>()
+  const seams: THREE.MeshStandardMaterial[] = []
   const retire = model.dispose.bind(model)
   model.dispose = () => {
     cancelled = true
@@ -290,12 +321,15 @@ export function dressVehicle(
         if (!spec.body) holder.scale.setScalar(metrics.wheelRadius / Math.max(0.01, radius * scale))
         const caliper = shell.getObjectByName(wheel.node.name.replace('Wheel', 'Caliper'))
         if (caliper) spin.parent?.attach(caliper)
+        if (lean && spin.parent && spec.front.test(wheel.node.name))
+          spin.parent.position.x -= Math.sign(spin.parent.position.x) * tourerTrim.tuck
       }
       const viewer = doorEye(vehicle, bodyFootprint(settings).halfWidth)
       shell.traverse((part) => {
         if (!(part instanceof THREE.Mesh)) return
         part.castShadow = !lean || Array.isArray(part.material) || !insets.test(part.material.name)
         part.receiveShadow = true
+        if (lean && part.material.name === 'seam') shallowSeams(part, model.group)
         if (part.material.name === 'mirror') aimDoorGlass(part, model.group, viewer)
         const dress = (material: THREE.Material) => {
           if (spec.paint.includes(material.name)) return model.body
@@ -323,6 +357,8 @@ export function dressVehicle(
               material.map = plateFace(plateText(spec.body?.id ?? vehicle))
               material.color.set('#ffffff')
               material.roughness = 0.42
+            } else if (lean && material.name === 'seam') {
+              seams.push(material)
             } else if (material.name === 'mirror') {
               polishGlass(material)
             } else if (material.metalness >= 0.5 && !material.transparent) {
@@ -419,6 +455,7 @@ export function dressVehicle(
         model.brakeGlow = brakeLevel
         const tail = tailGlow(brakeLevel, night, kind)
         for (const glow of tails) glow.emissiveIntensity = tail
+        for (const seam of seams) seam.color.copy(model.body.color).multiplyScalar(tourerTrim.seam)
         for (const glow of heads)
           glow.emissiveIntensity = night ? lampGlow.headNight : lensGlow.head
       }

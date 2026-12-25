@@ -8,6 +8,7 @@ import { type CarBody, wheelGeometry } from './car-bodies'
 import { carEndNormal, carFrontDepth, carRearDepth, carSurface, createCarBody } from './car-body'
 import { createCarCabin } from './car-cabin'
 import { createCarWheel } from './car-wheel'
+import { doorGlassMaterial } from './door-glass'
 import { batchUntexturedMeshes } from './mesh-batch'
 import { createPaint } from './paint'
 import { glassFace, reflectSkyline } from './skyline'
@@ -99,12 +100,15 @@ export class CarModel {
         : [side * 0.553, 0.77, carFrontDepth(0.77, side * 0.553) - 0.025],
     )
     if (isBus) {
+      const mirror = doorGlassMaterial()
+      this.materials.push(mirror)
       this.exterior.add(
         createBusBody({
           paint: this.body,
           glass,
           trim: black,
           metal: chrome,
+          mirror,
           well: wheelWell,
           brake: this.brake,
           lights: this.lights,
