@@ -114,9 +114,8 @@ export function rearViewMask() {
   return texture
 }
 
-export function gearLabel(gear: number, speed: number) {
-  if (speed < -0.3) return 'r'
-  return gear > 0 ? String(gear) : 'n'
+export function gearLabel(gear: number) {
+  return gear < 0 ? 'r' : gear > 0 ? String(gear) : 'n'
 }
 
 function sheet(rows: readonly (readonly Point[])[]) {
@@ -723,7 +722,7 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
         readout.show(
           readout.shows === 'speed'
             ? String(Math.round(Math.abs(reading.speed) * 3.6))
-            : gearLabel(reading.gear, reading.speed),
+            : gearLabel(reading.gear),
         )
       bar?.update(reading.rpm / parts.revsMaximum)
       steering.group.rotation.z = reading.steering * steeringRatio

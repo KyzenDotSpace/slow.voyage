@@ -524,12 +524,16 @@ export class Gearbox {
     }
     this.load = damp(this.load, throttle * (this.cutting ? 0.25 : 1), 60, dt)
   }
+  shown(speed: number) {
+    if (this.neutral) return 0
+    if (this.manual) return this.gear
+    if (speed < -0.1) return -1
+    if (speed < 0.1 && this.load < 0.05) return 0
+    return this.gear
+  }
   label(speed: number) {
-    if (this.neutral) return 'N'
-    if (this.manual) return this.gear < 0 ? 'R' : String(this.gear)
-    if (speed < -0.1) return 'R'
-    if (speed < 0.1 && this.load < 0.05) return 'N'
-    return String(this.gear)
+    const gear = this.shown(speed)
+    return gear < 0 ? 'R' : gear > 0 ? String(gear) : 'N'
   }
   private freeRev(drive: number, dt: number) {
     const profile = this.profile
