@@ -12,6 +12,7 @@ export const roamingLayout = {
   roadsideFull: 34,
   budget: 1,
   check: 8,
+  fade: { full: 26, end: 48 },
 }
 
 export interface MeadowPalette {

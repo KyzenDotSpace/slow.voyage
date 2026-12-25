@@ -64,7 +64,7 @@ test('each grass kind reads its own atlas cell, matching the vertex remap', () =
     expect(u).toBe((kind % 2) * 0.5)
     expect(v).toBe((1 - Math.floor(kind / 2)) * 0.5)
   }
-  const body = grassVertexBody(40, 60)
+  const body = grassVertexBody
   expect(body).toContain(
     'vMapUv = vMapUv * 0.5 + vec2(mod(float(grassForm), 2.0), 1.0 - floor(float(grassForm) / 2.0)) * 0.5;',
   )
@@ -80,7 +80,7 @@ test('meadow flowers bloom in summer and are gone under winter frost', () => {
 })
 
 test('weeds only grow where the grass is left unmown', () => {
-  expect(grassVertexBody(40, 60)).toMatch(/float grassWeeds = .*\* grassMown;/)
+  expect(grassVertexBody).toMatch(/float grassWeeds = .*\* grassMown;/)
 })
 
 test('a band of taller, uneven grass runs a few metres out from the verge and settles beyond it', () => {
