@@ -176,6 +176,32 @@ export const rainLook = {
 export function rainShare(look: keyof typeof rainLook, gloom: number) {
   return look === 'saturation' ? 1 - (1 - rainLook.saturation) * gloom : 1 - rainLook[look] * gloom
 }
+export const goldenLook = {
+  rise: [0.04, 0.12, 0.3, 0.42],
+  warm: [0.03, 0.01, -0.026],
+  cool: [-0.012, 0.002, 0.02],
+  high: [0.35, 0.95],
+  low: [0.04, 0.38],
+  calm: 0.08,
+} as const
+
+export function goldenAmount(sunRise: number, veil: number, day: number) {
+  const [dawn, full, fading, gone] = goldenLook.rise
+  const amount = smooth(dawn, full, sunRise) * (1 - smooth(fading, gone, sunRise))
+  return amount * Math.min(1, Math.max(0, 1 - veil)) * Math.min(1, Math.max(0, day))
+}
+
+const triple = (values: readonly number[]) => values.map((value) => value.toFixed(3)).join(', ')
+
+export const goldenChunk = `
+vec3 goldenTone(vec3 shown, float golden) {
+  if (golden <= 0.0) return shown;
+  float level = dot(shown, vec3(0.2126, 0.7152, 0.0722));
+  shown = mix(vec3(level), shown, 1.0 - golden * ${goldenLook.calm.toFixed(3)});
+  float high = smoothstep(${goldenLook.high[0].toFixed(3)}, ${goldenLook.high[1].toFixed(3)}, level);
+  float low = 1.0 - smoothstep(${goldenLook.low[0].toFixed(3)}, ${goldenLook.low[1].toFixed(3)}, level);
+  return max(shown + golden * (high * vec3(${triple(goldenLook.warm)}) + low * vec3(${triple(goldenLook.cool)})), 0.0);
+}`
 
 export const dayChunk = `
 vec3 dayPunch(vec3 shown, float day, float toe) {

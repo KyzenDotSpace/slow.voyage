@@ -163,6 +163,7 @@ import {
   tunnelLamps,
   uncovered,
 } from './shelter'
+import { speedSmear } from './shutter'
 import { SignalLamps } from './signal-lamps'
 import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
@@ -3287,6 +3288,7 @@ export class RoadEngine {
               0.7,
             )
           : 0
+      pipeline.rushEdge = speedSmear(this.physics.speed, pipeline.rush)
       const { grime } = this.workshop
       if (this.behindGlass())
         pipeline.pane.fit(

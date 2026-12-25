@@ -2,8 +2,19 @@ import * as THREE from 'three'
 
 export const lensLook = {
   grain: 0.015,
-  flare: 0.05,
+  flare: 0.02,
+  seen: [1.5, 4],
   halation: [1.08, 0.97, 0.86],
+  glare: {
+    core: 4,
+    coreReach: 0.035,
+    haze: 0.3,
+    hazeReach: 0.14,
+    veil: 0.05,
+    veilReach: 0.5,
+    warmth: [1, 0.86, 0.66],
+    chroma: 0.6,
+  },
   ghosts: [
     [-0.32, 0.045, 1, 0.72, 0.42],
     [0.26, 0.03, 0.55, 0.78, 1],
@@ -38,6 +49,8 @@ const ghosts = lensLook.ghosts
   )
   .join('\n  ')
 
+const glare = lensLook.glare
+
 export const lensChunk = `
 uniform vec3 sunSpot;
 uniform vec3 flareColor;
@@ -50,23 +63,35 @@ float ghost(vec2 uv, vec2 sun, float place, float size) {
   vec2 centre = mix(sun, vec2(0.5), place);
   vec2 offset = (uv - centre) * vec2(aspect, 1.0);
   float reach = length(offset) / size;
-  float ring = smoothstep(1.0, 0.82, reach);
+  float ring = smoothstep(1.0, 0.45, reach);
   return ring * (0.35 + 0.65 * smoothstep(0.2, 0.95, reach));
+}
+float sunLevel(vec3 color) {
+  return max(color.r, max(color.g, color.b));
+}
+vec3 sunGlare(vec2 uv) {
+  vec2 fromSun = (uv - sunSpot.xy) * vec2(aspect, 1.0);
+  float spread = dot(fromSun, fromSun);
+  float core = exp(-spread * ${(1 / glare.coreReach ** 2).toFixed(2)}) * ${glare.core.toFixed(3)};
+  float haze = ${glare.haze.toFixed(3)} / (1.0 + spread * ${(1 / glare.hazeReach ** 2).toFixed(2)});
+  float veil = ${glare.veil.toFixed(3)} / (1.0 + spread * ${(1 / glare.veilReach ** 2).toFixed(3)});
+  return core + (haze + veil) * vec3(${glare.warmth.map((value) => value.toFixed(2)).join(', ')});
 }
 vec3 sunFlare(sampler2D image, vec2 uv) {
   if (sunSpot.z <= 0.0) return vec3(0.0);
   vec2 tap = 0.004 * vec2(1.0 / aspect, 1.0);
   float seen = 0.0;
-  seen += step(6.0, dot(texture2D(image, sunSpot.xy).rgb, vec3(0.333)));
-  seen += step(6.0, dot(texture2D(image, sunSpot.xy + tap).rgb, vec3(0.333)));
-  seen += step(6.0, dot(texture2D(image, sunSpot.xy - tap).rgb, vec3(0.333)));
-  seen += step(6.0, dot(texture2D(image, sunSpot.xy + tap * vec2(1.0, -1.0)).rgb, vec3(0.333)));
-  seen += step(6.0, dot(texture2D(image, sunSpot.xy - tap * vec2(1.0, -1.0)).rgb, vec3(0.333)));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy + tap).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy - tap).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy + tap * vec2(1.0, -1.0)).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy - tap * vec2(1.0, -1.0)).rgb));
   float shown = seen / 5.0 * sunSpot.z;
   if (shown <= 0.0) return vec3(0.0);
   vec3 flare = vec3(0.0);
   ${ghosts}
-  return flare * flareColor * shown * ${lensLook.flare.toFixed(3)};
+  vec3 glareColor = mix(vec3(dot(flareColor, vec3(0.2126, 0.7152, 0.0722))), flareColor, ${glare.chroma.toFixed(2)});
+  return (flare * ${lensLook.flare.toFixed(3)} * flareColor + sunGlare(uv) * glareColor) * shown;
 }
 vec3 grained(vec3 display, float frame) {
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
