@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { dayChunk, dayLook, gradeChunk, gradeLut } from './grade'
+import { dayChunk, dayLook, gradeChunk, gradeLut, nightChunk } from './grade'
 import { lensChunk, lensLook, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
@@ -511,6 +511,7 @@ uniform float contrast;
 uniform float noon;
 uniform float day;
 uniform float toe;
+uniform float night;
 uniform float saturation;
 uniform float vignette;
 uniform float aspect;
@@ -531,6 +532,7 @@ ${shaftChunk}
 ${exposureChunk}
 ${gradeChunk}
 ${dayChunk}
+${nightChunk}
 ${lensChunk}
 float grain(vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -618,7 +620,7 @@ void main() {
     display = mix(display, crisp, (1.0 - solid) * noon);
     display = mix(display, max(display, vec3(${noonGrade.floor.toFixed(3)})), noon);
   }
-  display = mix(display, dayPunch(graded(display), day, toe), haze);
+  display = mix(display, nightTone(dayPunch(graded(display), day, toe), night), haze);
   if (noon > 0.0) {
     vec4 skyRay = unprojection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     float skyRise = dot(normalize(skyRay.xyz / skyRay.w), viewUp);
@@ -646,6 +648,7 @@ void main() {
       noon: { value: 0 },
       day: { value: 0 },
       toe: { value: 0 },
+      night: { value: 0 },
       saturation: { value: cinemaLook.saturation },
       vignette: { value: cinemaLook.vignette },
       aspect: { value: 1 },
@@ -849,6 +852,7 @@ void main() {
     if (develop.noon) develop.noon.value = this.air.noon * this.finish
     if (develop.day) develop.day.value = this.air.day * this.finish
     if (develop.toe) develop.toe.value = dayToe(this.air) * this.finish
+    if (develop.night) develop.night.value = this.air.night
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
     develop.projection?.value.copy(camera.projectionMatrix)
@@ -910,6 +914,7 @@ export function skyAir() {
     veil: 0,
     noon: 0,
     day: 0,
+    night: 0,
     time: 0,
     shadow: null as THREE.LightShadow | null,
   }

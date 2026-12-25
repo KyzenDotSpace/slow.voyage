@@ -54,9 +54,10 @@ export const wetLook = {
   puddleSheen: 0.62,
   filmSheen: 0.03,
   filmMirror: [0.03, 0.14],
+  filmNight: 2.6,
   envWet: 0.45,
   glintAcross: 0.05,
-  glintAlong: 0.9,
+  glintAlong: 1.25,
   glintFilm: 0.5,
   glintFade: 0.06,
   glintTurn: 0.35,
@@ -95,13 +96,19 @@ export const wetLook = {
   },
 } as const
 
+export function nightFilm(dim: number) {
+  return 1 + (wetLook.filmNight - 1) * Math.min(1, Math.max(0, dim)) ** 3
+}
+
 const fixed = (value: number, digits = 3) => value.toFixed(digits)
 
 const dippedBeam = `float dippedBeam(float aside, float upward) {
   float lit = smoothstep(${fixed(headBeam.cutoff + headBeam.edge, 4)}, ${fixed(headBeam.cutoff - headBeam.edge, 4)}, upward);
   float along = ${fixed(headBeam.height, 3)} / max(${fixed(headBeam.height / dippedPattern.hot, 5)}, -upward);
   float side = along * aside;
-  float ground = (${fixed(dippedPattern.near, 3)} + ${fixed(1 - dippedPattern.near, 3)} * smoothstep(${fixed(dippedPattern.rise[0], 1)}, ${fixed(dippedPattern.rise[1], 1)}, along)) * exp(-side * side / ${fixed(dippedPattern.verge ** 2, 2)});
+  float ahead = smoothstep(${fixed(dippedPattern.rise[0], 1)}, ${fixed(dippedPattern.rise[1], 1)}, along);
+  float past = max(along - ${fixed(dippedPattern.fade[0], 1)}, 0.0) / ${fixed(dippedPattern.fade[1], 1)};
+  float ground = ((${fixed(dippedPattern.near, 3)} + ${fixed(1 - dippedPattern.near, 3)} * ahead) * exp(-side * side / ${fixed(dippedPattern.verge ** 2, 2)}) + ${fixed(dippedPattern.core, 3)} * ahead * exp(-aside * aside / ${fixed(dippedPattern.coreWide ** 2, 5)})) / (1.0 + past * past);
   float spreadOver = (along * along + side * side + ${fixed(headBeam.height ** 2, 4)}) / ${fixed(dippedPattern.hot ** 2 + headBeam.height ** 2, 3)};
   float fringe = exp(-aside * aside / 0.52);
   float rim = 1.0 - smoothstep(${fixed(headBeam.rim[0] * headBeam.angle, 4)}, ${fixed(headBeam.rim[1] * headBeam.angle, 4)}, length(vec2(aside, upward)));
@@ -428,6 +435,7 @@ export class RoadSurface {
     roadVerge: { value: new THREE.Color('#7b9145') },
     roadRain: { value: 0 },
     roadGlossKept: { value: 1 },
+    roadFilmGain: { value: 1 },
     roadDryTint: { value: new THREE.Color(1, 1, 1) },
     roadSnow: { value: 0 },
     roadSky: { value: new THREE.Color() },
@@ -528,6 +536,7 @@ ${dippedBeam}
 uniform vec3 roadBeamAims[${roadBeamLook.count}];
 uniform float roadTime;
 uniform float roadGlossKept;
+uniform float roadFilmGain;
 ${photo ? 'uniform sampler2D roadOrmMap;' : ''}
 ${meadowNoise}
 float roadLine(float offset, float width) {
@@ -802,7 +811,7 @@ if (roadProbeLive > 0.0 && roadPuddle > 0.0) {
   vec3 roadImage = textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit), ${fixed(wetLook.puddleImage.sharp, 2)} + roadRippled * ${fixed(wetLook.puddleImage.rippled, 2)}).rgb;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${fixed(wetLook.puddleImage.exposure, 2)}, roadPuddleShine * roadProbeLive);
 }
-float roadFilm = (1.0 - roadProbeLive) * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath);
+float roadFilm = (1.0 - roadProbeLive) * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath) * roadFilmGain;
 gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm + roadPuddle * roadPuddleDeep * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * min(1.0, roadPuddleFresnel * ${fixed(wetLook.puddleImage.mirror, 2)} + ${fixed(wetLook.puddleImage.trace, 2)}) * roadProbeLive, 0.0, 1.0);
 float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
 #if NUM_DIR_LIGHTS > 0

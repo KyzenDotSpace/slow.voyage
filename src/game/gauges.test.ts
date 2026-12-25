@@ -8,6 +8,7 @@ import {
   createReadout,
   darkInkGlow,
   instrumentPalettes,
+  markingGlow,
   nightfall,
   revsMaximum,
 } from './gauges'
@@ -150,7 +151,7 @@ test('dark numbers light up with nightfall, starting brighter than the face', ()
   const glow = [0, 0.6, 0.81, 0.82, 0.83, 0.84, 1].map(darkInkGlow)
   expect(glow.slice(0, 3)).toEqual([0, 0, 0])
   expect(glow[3]).toBeCloseTo(0.5)
-  expect(glow[4]).toBeCloseTo(0.65)
-  expect(glow[5]).toBeCloseTo(0.8)
-  expect(glow[6]).toBeCloseTo(0.8)
+  expect(glow[4]).toBeCloseTo((markingGlow.dusk + markingGlow.night) / 2)
+  expect(glow[5]).toBeCloseTo(markingGlow.night)
+  expect(glow[6]).toBeCloseTo(markingGlow.night)
 })
