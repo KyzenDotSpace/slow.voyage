@@ -1,6 +1,17 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { barkMoss, boleLayout, Foliage, leafGrade, pictureWait } from './foliage'
+import {
+  atlasShift,
+  barkMoss,
+  boleHeight,
+  boleLayout,
+  boleVertex,
+  cardRows,
+  Foliage,
+  layCardRows,
+  leafGrade,
+  pictureWait,
+} from './foliage'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 
 const requested: string[] = []
@@ -118,5 +129,73 @@ test('a new landscape keeps its old tree atlas until its own pictures arrive, an
   await Bun.sleep(pictureWait + 50)
   expect(painted).toBe(2)
   expect(foliage.stale).toBe(false)
+  foliage.dispose()
+})
+
+test('far trees share one light card and far bushes keep five of their eight', () => {
+  const foliage = new Foliage('summer')
+  expect(foliage.treeGeometries.map((geometry) => geometry.index?.count)).toEqual([
+    162, 168, 48, 48, 168, 144,
+  ])
+  layCardRows(foliage.farCard, cardRows([0.390625, 0.234375, 0.1171875, 0.2734375], 0.45))
+  expect(foliage.farCard.drawRange.count).toBe(54)
+  for (const variant of [0, 1, 4, 5]) {
+    expect(foliage.farPlant(variant, false)).toEqual({
+      geometry: foliage.farCard,
+      tile: atlasShift(variant) as [number, number],
+      low: false,
+    })
+  }
+  for (const variant of [2, 3]) {
+    const { geometry, tile, low } = foliage.farPlant(variant, false)
+    expect(geometry.index?.count).toBe(30)
+    expect(geometry.getAttribute('position').count).toBe(20)
+    expect(tile).toBeUndefined()
+    expect(low).toBe(true)
+    expect(foliage.farPlant(variant, true).geometry).toBe(foliage.farCard)
+  }
+  foliage.dispose()
+})
+
+test('a far card bends its trunk exactly where the full tree does', () => {
+  const lift = 0.45
+  for (const bases of [
+    [0.39, 0.234, 0.117, 0.273],
+    [0.62, 0.5, 0.1, 0.8],
+  ]) {
+    const rows = cardRows(bases, lift)
+    for (const base of bases) {
+      const place = (row: number) =>
+        boleHeight(boleVertex(row / boleLayout.segments, base), base, lift)
+      for (let row = 0; row <= boleLayout.segments; row++) {
+        const upper = rows.find((kept) => kept >= row) ?? 0
+        const lower = rows.filter((kept) => kept <= row).at(-1) ?? 0
+        const from = boleVertex(lower / boleLayout.segments, base)
+        const to = boleVertex(upper / boleLayout.segments, base)
+        const share =
+          to > from ? (boleVertex(row / boleLayout.segments, base) - from) / (to - from) : 0
+        expect(place(lower) + (place(upper) - place(lower)) * share).toBeCloseTo(place(row), 9)
+      }
+    }
+  }
+})
+
+test('the far card covers the same three upright pictures as the full tree', () => {
+  const foliage = new Foliage('summer')
+  const area = (geometry: THREE.BufferGeometry, count: number) => {
+    const position = geometry.getAttribute('position')
+    const corner = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const
+    const facing = new THREE.Vector3()
+    let sum = 0
+    for (let at = 0; at < count; at += 3) {
+      for (const [offset, point] of corner.entries())
+        point.fromBufferAttribute(position, geometry.index?.getX(at + offset) ?? 0)
+      facing.crossVectors(corner[1].sub(corner[0]), corner[2].sub(corner[0]))
+      sum += facing.length() / 2
+    }
+    return sum
+  }
+  expect(area(foliage.farCard, foliage.farCard.drawRange.count)).toBeCloseTo(3, 6)
+  expect(area(foliage.treeGeometries[0] as THREE.BufferGeometry, 108)).toBeCloseTo(3, 6)
   foliage.dispose()
 })

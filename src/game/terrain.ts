@@ -1059,8 +1059,9 @@ export class Terrain {
         yield
       }
     for (let variant = 0; variant < treeVariants; variant++) {
+      const winter = leafSeason(settings) === 'winter'
       const geometry =
-        leafSeason(settings) === 'winter' && variant >= 2 && variant < 4
+        winter && variant >= 2 && variant < 4
           ? this.foliage.winterShrubGeometries[variant - 2]
           : this.foliage.treeGeometries[variant]
       if (!geometry) continue
@@ -1092,7 +1093,7 @@ export class Terrain {
         scrub.castShadow = true
         scrub.customDepthMaterial = this.foliage.shadowMaterial
         group.add(scrub)
-        this.trees.adopt(scrub)
+        this.trees.adopt(scrub, this.foliage.farPlant(variant, winter))
       }
       if (!count && !hedge.length) continue
       const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
@@ -1122,7 +1123,7 @@ export class Terrain {
       trees.castShadow = true
       trees.customDepthMaterial = this.foliage.shadowMaterial
       group.add(trees)
-      this.trees.adopt(trees)
+      this.trees.adopt(trees, this.foliage.farPlant(variant, winter))
       yield
     }
     if (this.shadeMaterial && shades.length) {

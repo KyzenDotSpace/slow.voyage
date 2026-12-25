@@ -257,6 +257,15 @@ export const airScatter = {
   ceiling: 0.45,
 } as const
 
+export const fogCover = { least: 0.9, depth: 2.35 } as const
+
+export function fogReach(density: number) {
+  const { from, to, ceiling } = airScatter
+  const amount = Math.min(1, Math.max(0, (density - from) / (to - from)))
+  const most = ceiling + (1 - ceiling) * amount * amount * (3 - 2 * amount)
+  return most < fogCover.least ? Number.POSITIVE_INFINITY : fogCover.depth / density
+}
+
 export function scatterFor(density: number, target: THREE.Vector3) {
   const amount = Math.min(
     1,

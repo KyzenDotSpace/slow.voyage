@@ -105,6 +105,11 @@ barriers and fog beyond them.
   has waited about 45 frames for that, as it does at 600 km/h, it takes about a
   third of each frame's streaming time whenever the ground has no hole left to
   cover, so far forests keep up with a fast car.
+- Roadside trees and bushes are pooled across the corridor
+  (`src/game/tree-pool.ts`). From 300 m along the view, further when the lens is
+  zoomed in, trees are drawn as three upright cards without their inner leaf
+  clusters and bushes with five of their eight cards. Where the haze covers at
+  least nine tenths of what lies far off, bushes it has swallowed are left out.
 
 Garages behind the mist are taken down, walkers and herds are only placed ahead
 of the closure, and a modelled walker or animal that nobody has needed for a

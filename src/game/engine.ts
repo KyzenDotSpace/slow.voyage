@@ -8,6 +8,7 @@ import {
   daylight,
   fieldBounce,
   fillColor,
+  fogReach,
   lightBalance,
   lightSun,
   noonWeight,
@@ -3240,7 +3241,8 @@ export class RoadEngine {
     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
-    this.terrain.trees.update(this.camera, this.sun)
+    const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0
+    this.terrain.trees.update(this.camera, this.sun, fogReach(fog))
     this.scene.updateMatrixWorld()
     this.mirrorScene()
     const pipeline = this.ultra ?? this.cinema

@@ -20,6 +20,7 @@ import { storage } from './settings'
 import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
 import { shadeTerrain } from './terrain-light'
+import type { FarPlant } from './tree-pool'
 import { random, type Season } from './world'
 
 export const treePhotos = [
@@ -126,6 +127,14 @@ const crownShapes: Record<
   5: { count: 6, low: 0.2, high: 0.86, reach: () => 0.15 },
 }
 
+export const farShrub = {
+  cards: [
+    [1, 3, 4, 5, 7],
+    [2, 3, 4, 5, 7],
+  ],
+  grow: 1.04,
+} as const
+
 export const boleLayout = {
   root: 0.35,
   wide: 0.22,
@@ -164,6 +173,68 @@ function boleSteps(base: number) {
   const baseStep = Math.min(Math.max(Math.round(base * rows), 1), rows - 1)
   const rootStep = Math.min(Math.round(base * boleLayout.root * rows), baseStep - 1)
   return { baseStep, rootStep, root: rootStep > 0 ? base * boleLayout.root : 0 }
+}
+
+export function cardRows(bases: readonly number[], lift: number) {
+  const rows = new Set([0, 2, boleLayout.segments])
+  if (lift > 0)
+    for (const base of bases)
+      if (base > 0) {
+        const { baseStep, rootStep } = boleSteps(base)
+        rows.add(baseStep).add(rootStep)
+      }
+  return [...rows].sort((a, b) => a - b)
+}
+
+export function farCardGeometry(full: THREE.BufferGeometry) {
+  const far = new THREE.BufferGeometry()
+  for (const [name, attribute] of Object.entries(full.attributes)) far.setAttribute(name, attribute)
+  far.setIndex(new THREE.BufferAttribute(new Uint16Array(boleLayout.segments * 18), 1))
+  far.boundingSphere = full.boundingSphere
+  return far
+}
+
+export function layCardRows(card: THREE.BufferGeometry, rows: readonly number[]) {
+  const { index } = card
+  if (!index) return
+  const { segments } = boleLayout
+  let at = 0
+  for (let side = 0; side < 3; side++)
+    for (let step = 1; step < rows.length; step++) {
+      const upper = (side * (segments + 1) + segments - (rows[step] ?? 0)) * 2
+      const lower = (side * (segments + 1) + segments - (rows[step - 1] ?? 0)) * 2
+      for (const vertex of [upper, lower, upper + 1, lower, lower + 1, upper + 1])
+        index.setX(at++, vertex)
+    }
+  index.needsUpdate = true
+  card.setDrawRange(0, at)
+}
+
+export function farShrubGeometry(full: THREE.BufferGeometry, cards: readonly number[]) {
+  const far = new THREE.BufferGeometry()
+  for (const [name, attribute] of Object.entries(full.attributes)) {
+    const size = attribute.itemSize * 4
+    const values = new Float32Array(cards.length * size)
+    for (const [place, card] of cards.entries())
+      values.set(attribute.array.subarray(card * size, (card + 1) * size), place * size)
+    far.setAttribute(name, new THREE.BufferAttribute(values, attribute.itemSize))
+  }
+  const position = far.getAttribute('position')
+  const middle = new THREE.Vector3()
+  const vertex = new THREE.Vector3()
+  for (let first = 0; first < position.count; first += 4) {
+    middle.set(0, 0, 0)
+    for (let index = first; index < first + 4; index++)
+      middle.addScaledVector(vertex.fromBufferAttribute(position, index), 0.25)
+    for (let index = first; index < first + 4; index++) {
+      vertex.fromBufferAttribute(position, index).sub(middle).multiplyScalar(farShrub.grow)
+      vertex.add(middle)
+      position.setXYZ(index, vertex.x, vertex.y, vertex.z)
+    }
+  }
+  far.setIndex(cards.flatMap((_, card) => [0, 2, 1, 2, 3, 1].map((vertex) => card * 4 + vertex)))
+  far.boundingSphere = full.boundingSphere
+  return far
 }
 
 export function boleVertex(y: number, base: number) {
@@ -661,6 +732,8 @@ export class Foliage {
   treeGeometries: THREE.BufferGeometry[] = []
   distantTreeGeometries: THREE.BufferGeometry[] = []
   winterShrubGeometries: THREE.BufferGeometry[] = []
+  farCard: THREE.BufferGeometry
+  farShrubs: THREE.BufferGeometry[]
   photos: (HTMLImageElement | null)[] = treePhotos.map(() => null)
   bare: (HTMLImageElement | null)[] = bareTreePhotos.map(() => null)
   private bareLoading: Promise<void> | null = null
@@ -988,9 +1061,28 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       }
       for (const plane of planes) plane.dispose()
     }
+    const [tree, , ...shrubs] = this.treeGeometries
+    if (!tree) throw new Error('Tree geometry could not be assembled')
+    this.farCard = farCardGeometry(tree)
+    this.farShrubs = farShrub.cards.flatMap((cards, index) => {
+      const shrub = shrubs[index]
+      return shrub ? [farShrubGeometry(shrub, cards)] : []
+    })
+    this.layFarCard()
+  }
+  private layFarCard() {
+    layCardRows(this.farCard, cardRows(this.boles.value.toArray(), this.lift.value))
+  }
+  farPlant(variant: number, winter: boolean): FarPlant {
+    const low = variant >= 2 && variant < 4
+    const shrub = low && !winter ? this.farShrubs[variant - 2] : undefined
+    if (shrub) return { geometry: shrub, low }
+    const [across = 0, up = 0] = atlasShift(variant)
+    return { geometry: this.farCard, tile: [across, up], low }
   }
   use(pictures: Scene['trees'], lift = 0) {
     this.lift.value = lift
+    this.layFarCard()
     if (this.chosen && pictures === this.pictures) return
     this.chosen = true
     this.pictures = pictures
@@ -1176,6 +1268,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       )
     }
     this.notes.save()
+    this.layFarCard()
     this.texture.needsUpdate = true
   }
   dispose() {
@@ -1187,5 +1280,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.shadowMaterial.dispose()
     for (const geometry of this.treeGeometries) geometry.dispose()
     for (const geometry of this.winterShrubGeometries) geometry.dispose()
+    for (const geometry of this.farShrubs) geometry.dispose()
+    this.farCard.dispose()
   }
 }
