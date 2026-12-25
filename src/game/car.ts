@@ -9,7 +9,7 @@ import { carEndNormal, carFrontDepth, carRearDepth, carSurface, createCarBody } 
 import { createCarCabin } from './car-cabin'
 import { createCarWheel } from './car-wheel'
 import { doorGlassMaterial } from './door-glass'
-import { batchUntexturedMeshes } from './mesh-batch'
+import { batchMeshes } from './mesh-batch'
 import { createPaint } from './paint'
 import { glassFace, reflectSkyline } from './skyline'
 import { subdividePlanarSurface } from './surface-subdivide'
@@ -268,14 +268,14 @@ export class CarModel {
         const track = geometry.track[1 - axle] ?? dimensions.trackWidth
         pivot.position.set(side * track * 0.5, radius, z)
         pivot.add(spin)
-        batchUntexturedMeshes(spin)
+        batchMeshes(spin)
         this.wheels.push(spin)
         this.wheelPivots.push(pivot)
         this.wheelRadii.push(radius)
         this.exterior.add(pivot)
       }
-    if (this.cabinSteering instanceof THREE.Group) batchUntexturedMeshes(this.cabinSteering)
-    batchUntexturedMeshes(this.exterior, [
+    if (this.cabinSteering instanceof THREE.Group) batchMeshes(this.cabinSteering)
+    batchMeshes(this.exterior, [
       ...this.wheelPivots,
       ...(this.cabinSteering ? [this.cabinSteering] : []),
     ])

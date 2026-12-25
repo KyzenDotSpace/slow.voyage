@@ -11,10 +11,10 @@ import {
   type InstrumentMaterials,
   instrumentPalettes,
 } from './gauges'
-import { batchUntexturedMeshes } from './mesh-batch'
+import { batchInstances, batchMeshes } from './mesh-batch'
 import { convexGlass } from './motorcycle-cabin'
 import { createSteeringWheel, steeringRatio } from './steering-wheel'
-import { cockpitGlass, cockpitGlazing, stitchLine, trimMaterial } from './trim'
+import { cockpitGlass, cockpitGlazing, stitchLine, type TrimFinish, trimMaterial } from './trim'
 import { boxUv } from './trim-textures'
 
 type Point = readonly [number, number, number]
@@ -144,13 +144,20 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
   group.visible = false
   const { eye, base, top } = frame
   const theme = createInstrumentMaterials(instrumentPalettes[style.cluster.palette])
-  const dash = trimMaterial(style.dash, cabinGlow.day, THREE.DoubleSide)
-  const upper = trimMaterial(style.upper, cabinGlow.day, THREE.DoubleSide)
-  const pillar = trimMaterial(style.pillar, cabinGlow.day, THREE.DoubleSide)
-  const door = trimMaterial(style.door, cabinGlow.day)
-  const lining = style.lining && trimMaterial(style.lining, cabinGlow.day, THREE.DoubleSide)
+  const trims = new Map<string, ReturnType<typeof trimMaterial>>()
+  const cabinTrim = (finish: TrimFinish, side: THREE.Side) => {
+    const key = [finish.color, finish.grain, side].join()
+    const material = trims.get(key) ?? trimMaterial(finish, cabinGlow.day, side)
+    trims.set(key, material)
+    return material
+  }
+  const dash = cabinTrim(style.dash, THREE.DoubleSide)
+  const upper = cabinTrim(style.upper, THREE.DoubleSide)
+  const pillar = cabinTrim(style.pillar, THREE.DoubleSide)
+  const door = cabinTrim(style.door, THREE.FrontSide)
+  const lining = style.lining && cabinTrim(style.lining, THREE.DoubleSide)
   const roof = lining ?? pillar
-  const glowing = [dash, upper, pillar, door, ...(lining ? [lining] : [])]
+  const glowing = [...trims.values()]
   const accent = style.accent === 'paint' ? null : trimMaterial(style.accent, cabinGlow.accent)
   const thread = new THREE.MeshStandardMaterial({
     color: style.stitch ?? '#000000',
@@ -191,17 +198,13 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     depthWrite: false,
   })
   const materials: THREE.Material[] = [
-    dash,
-    upper,
-    pillar,
-    ...(lining ? [lining] : []),
+    ...glowing,
     metal,
     satin,
     mirror,
     rearGlass,
     black,
     tint,
-    door,
     thread,
     ambience,
     ...(accent ? [accent] : []),
@@ -667,7 +670,9 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     if (material instanceof THREE.MeshStandardMaterial && material.userData.tile)
       boxUv(object.geometry, material.userData.tile)
   })
-  batchUntexturedMeshes(group, animated)
+  batchMeshes(steering.group)
+  batchMeshes(group, animated)
+  batchInstances(group, animated)
   const inset = cockpitGlass.inset
   const pane = new THREE.BufferGeometry()
   pane.setAttribute(

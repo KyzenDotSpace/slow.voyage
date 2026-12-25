@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { bodyFor } from './car-bodies'
+import { finishRanges } from './car-finish'
 import type { VehicleModel } from './model'
 import type { BikeId } from './motorcycles'
 import { originAlong } from './origin'
@@ -80,34 +81,36 @@ const ports: Record<string, [number, number, number?]> = {
 export function roundOutlets(shell: THREE.Object3D, inverse: THREE.Matrix4) {
   const tips: Tip[] = []
   shell.traverse((part) => {
-    if (!(part instanceof THREE.Mesh) || !part.visible || part.material.name !== 'seam') return
+    if (!(part instanceof THREE.Mesh) || !part.visible) return
     const positions = part.geometry.getAttribute('position')
     const placement = inverse.clone().multiply(part.matrixWorld)
-    const points: THREE.Vector3[] = []
-    for (let i = 0; i < positions.count; i++) {
-      const p = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(placement)
-      if (p.z > 1.1 && p.y < 0.85 && !points.some((q) => q.distanceToSquared(p) < 1e-8))
-        points.push(p)
-    }
-    for (const p of points) {
-      const circle = points.filter(
-        (q) =>
-          Math.abs(p.z - q.z) < 0.001 &&
-          p.distanceToSquared(q) < 0.005 &&
-          p.distanceToSquared(q) > 0.0001,
-      )
-      if (circle.length < 8) continue
-      const distances = circle.map((q) => q.distanceTo(p)).sort((a, b) => a - b)
-      const radius = distances[4] ?? 0
-      if (distances.filter((r) => Math.abs(r - radius) < 0.0012).length < 8) continue
-      const rear = points.some(
-        (q) =>
-          Math.abs(q.x - p.x) < 0.001 &&
-          Math.abs(q.y - p.y) < 0.001 &&
-          p.z - q.z > 0.05 &&
-          p.z - q.z < 0.27,
-      )
-      if (rear) tips.push([p.x, p.y, p.z + 0.03])
+    for (const { from, count } of finishRanges(part, /^seam$/)) {
+      const points: THREE.Vector3[] = []
+      for (let i = from; i < from + count; i++) {
+        const p = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(placement)
+        if (p.z > 1.1 && p.y < 0.85 && !points.some((q) => q.distanceToSquared(p) < 1e-8))
+          points.push(p)
+      }
+      for (const p of points) {
+        const circle = points.filter(
+          (q) =>
+            Math.abs(p.z - q.z) < 0.001 &&
+            p.distanceToSquared(q) < 0.005 &&
+            p.distanceToSquared(q) > 0.0001,
+        )
+        if (circle.length < 8) continue
+        const distances = circle.map((q) => q.distanceTo(p)).sort((a, b) => a - b)
+        const radius = distances[4] ?? 0
+        if (distances.filter((r) => Math.abs(r - radius) < 0.0012).length < 8) continue
+        const rear = points.some(
+          (q) =>
+            Math.abs(q.x - p.x) < 0.001 &&
+            Math.abs(q.y - p.y) < 0.001 &&
+            p.z - q.z > 0.05 &&
+            p.z - q.z < 0.27,
+        )
+        if (rear) tips.push([p.x, p.y, p.z + 0.03])
+      }
     }
   })
   return tips

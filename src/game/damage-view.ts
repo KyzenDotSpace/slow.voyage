@@ -602,7 +602,7 @@ export class DamageView {
     this.findWheels(model)
   }
 
-  private patch(model: VehicleModel) {
+  patch(model: VehicleModel) {
     const uniforms = this.uniforms as unknown as Record<string, THREE.IUniform>
     const cabin = { ...uniforms, ...this.cabin } as unknown as Record<string, THREE.IUniform>
     const inside = new Set<THREE.Object3D>([model.firstPerson])

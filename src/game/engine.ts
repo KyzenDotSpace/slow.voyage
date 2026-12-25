@@ -1270,6 +1270,7 @@ export class RoadEngine {
       await this.steadyHands()
       if (this.disposed) return
       this.workshop.finish(model, settings)
+      this.crash.view.patch(model)
       this.reflect(model.group, this.scene.environment)
       const exhaust = specimens(
         settings.vehicle === 'supercar' ? this.workshop.exhaustSpecimens() : [],

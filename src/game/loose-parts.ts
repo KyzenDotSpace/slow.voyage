@@ -66,7 +66,7 @@ interface Bucket {
   material: THREE.Material
   position: number[]
   normal: number[]
-  uv: number[] | null
+  extra: Map<string, { size: number; values: number[] }>
 }
 
 interface Cut {
@@ -90,6 +90,8 @@ export interface Triangle {
   c: THREE.Vector3
   material: THREE.Material
 }
+
+const carried = ['uv', 'color', 'surface'] as const
 
 export type Region = (triangle: Triangle) => boolean
 
@@ -122,7 +124,10 @@ export class LooseParts {
       const position = geometry.getAttribute('position')
       if (position?.itemSize !== 3) continue
       const normals = geometry.getAttribute('normal')
-      const uvs = geometry.getAttribute('uv')
+      const extras = carried.flatMap((name) => {
+        const attribute = geometry.getAttribute(name)
+        return attribute ? [{ name, attribute }] : []
+      })
       const toCar = inverse.clone().multiply(mesh.matrixWorld)
       const turn = new THREE.Matrix3().getNormalMatrix(toCar)
       const index = geometry.getIndex()
@@ -144,7 +149,14 @@ export class LooseParts {
         taken++
         let bucket = buckets.get(material)
         if (!bucket) {
-          bucket = { material, position: [], normal: [], uv: uvs ? [] : null }
+          bucket = {
+            material,
+            position: [],
+            normal: [],
+            extra: new Map(
+              extras.map(({ name, attribute }) => [name, { size: attribute.itemSize, values: [] }]),
+            ),
+          }
           buckets.set(material, bucket)
         }
         for (const [corner, vertex] of [
@@ -157,7 +169,11 @@ export class LooseParts {
             normal.fromBufferAttribute(normals, vertex).applyMatrix3(turn).normalize()
             bucket.normal.push(normal.x, normal.y, normal.z)
           }
-          if (bucket.uv && uvs) bucket.uv.push(uvs.getX(vertex), uvs.getY(vertex))
+          for (const { name, attribute } of extras) {
+            const extra = bucket.extra.get(name)
+            for (let part = 0; extra && part < extra.size; part++)
+              extra.values.push(attribute.getComponent(vertex, part))
+          }
         }
       }
       if (!taken) continue
@@ -202,7 +218,9 @@ export class LooseParts {
       if (bucket.normal.length === bucket.position.length)
         geometry.setAttribute('normal', new THREE.Float32BufferAttribute(bucket.normal, 3))
       else geometry.computeVertexNormals()
-      if (bucket.uv) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.uv, 2))
+      for (const [name, { size, values }] of bucket.extra)
+        if (values.length * 3 === bucket.position.length * size)
+          geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, size))
       const mesh = new THREE.Mesh(geometry, bucket.material)
       mesh.castShadow = true
       mesh.receiveShadow = true

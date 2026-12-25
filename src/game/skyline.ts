@@ -93,11 +93,21 @@ const skylineSteady = new SteadyValues()
   .keep(skyline.clouds, 'value', 0, 1)
   .keep(skyline.strength, 'value', 0, 16)
 
-const reflecting = new WeakMap<THREE.Material, THREE.IUniform<number>>()
+interface SkylineShares {
+  gain: THREE.IUniform<number>
+  floor: THREE.IUniform<number>
+}
+
+const reflecting = new WeakMap<THREE.Material, SkylineShares>()
+
+export function skylineShare(material: THREE.Material) {
+  const shares = reflecting.get(material)
+  return shares ? { gain: shares.gain.value, floor: shares.floor.value } : null
+}
 
 export function skylineGain(material: THREE.Material, gain: number) {
-  const share = reflecting.get(material)
-  if (share) share.value = gain
+  const shares = reflecting.get(material)
+  if (shares) shares.gain.value = gain
 }
 
 export function reflectSkyline(material: THREE.MeshStandardMaterial, gain = 1, floor = paintFloor) {
@@ -105,8 +115,8 @@ export function reflectSkyline(material: THREE.MeshStandardMaterial, gain = 1, f
   const compile = material.onBeforeCompile
   const key = material.customProgramCacheKey()
   const share = { value: gain }
-  reflecting.set(material, share)
   const facing = { value: floor }
+  reflecting.set(material, { gain: share, floor: facing })
   steadyBeforeRender(
     material,
     new SteadyValues().keep(share, 'value', 0, 100).keep(facing, 'value', 0, 1),

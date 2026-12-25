@@ -11,7 +11,7 @@ import {
   instrumentPalettes,
   revsMaximum,
 } from './gauges'
-import { batchUntexturedMeshes } from './mesh-batch'
+import { batchMeshes } from './mesh-batch'
 import { engineProfiles } from './powertrain'
 import { createSteeringWheel } from './steering-wheel'
 
@@ -147,7 +147,7 @@ export function createBusCabin(trim: THREE.Material, rasterInstruments = false, 
   mount.add(column)
   const animated: THREE.Object3D[] = [steering.group]
   for (const { dial } of gauges) animated.push(dial.needle, ...(dial.overlay ? [dial.overlay] : []))
-  batchUntexturedMeshes(group, animated)
+  batchMeshes(group, animated)
   group.traverse((object) => {
     if (object instanceof THREE.Mesh) object.receiveShadow = true
   })

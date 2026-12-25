@@ -147,3 +147,20 @@ describe('detaching parts', () => {
     expect(triangles(right.cap)).toBe(capTriangles)
   })
 })
+
+test('a part that comes off keeps the colours and finish painted into its corners', () => {
+  const group = new THREE.Group()
+  const geometry = new THREE.BoxGeometry(0.2, 0.2, 0.2)
+  const { count } = geometry.getAttribute('position')
+  const paint = (values: number[]) => Array.from({ length: count }, () => values).flat()
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(paint([0.1, 0.2, 0.3, 1]), 4))
+  geometry.setAttribute('surface', new THREE.Float32BufferAttribute(paint([0.5, 0.9, 1, 0]), 4))
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true }))
+  group.add(mesh)
+  const piece = new LooseParts().detach(group, [mesh], () => true, false)
+  const [cut] = piece?.geometries ?? []
+  expect(cut?.getAttribute('color').itemSize).toBe(4)
+  expect(cut?.getAttribute('color').count).toBe(cut?.getAttribute('position').count ?? 0)
+  expect(cut?.getAttribute('color').getZ(5)).toBeCloseTo(0.3, 5)
+  expect(cut?.getAttribute('surface').getY(5)).toBeCloseTo(0.9, 5)
+})
