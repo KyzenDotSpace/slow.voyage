@@ -35,21 +35,26 @@ const part = (url: string, name: string, size: Span, glow: number): RoadsideKind
   glow,
 })
 
+const heathery = (name: string, size: Span, glow: number): RoadsideKind => ({
+  ...part(heatherUrl, name, size, glow),
+  drooping: true,
+})
+
 const bank = { size: [2.6, 4.4], solid: 0.42, rise: 0.39, glow: 1.3 } as const
 
 const kinds: Record<string, RoadsideKind> = {
   ...stockRocks,
   smallBush: { ...smallBush, grade: hillBrush },
   heather: {
-    ...part(heatherUrl, 'heather_bloom', [0.55, 2.05], 3),
+    ...heathery('heather_bloom', [0.55, 2.05], 3),
     looks: { autumn: 'heatherBrown', winter: 'heatherFrost' },
   },
   heatherDark: {
-    ...part(heatherUrl, 'heather_green', [0.65, 2.25], 2.5),
+    ...heathery('heather_green', [0.65, 2.25], 2.5),
     looks: { autumn: 'heatherBrown', winter: 'heatherFrost' },
   },
-  heatherBrown: part(heatherUrl, 'heather_rust', [1.1, 2.2], 2),
-  heatherFrost: part(heatherUrl, 'heather_rust', [1.1, 2.2], 1.5),
+  heatherBrown: heathery('heather_rust', [1.1, 2.2], 2),
+  heatherFrost: heathery('heather_rust', [1.1, 2.2], 1.5),
   deerGrass: {
     ...part(tussockUrl, 'tussock_green', [0.7, 1.3], 2.2),
     grade: { tone: [1.04, 0.95, 0.95], keep: 0.64, cast: 0.2, through: 0.24 },

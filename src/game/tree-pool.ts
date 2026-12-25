@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { shadowLayer } from './shadow-layer'
+import { leavesOnly } from './shrub-stems'
 
 export const treePooling = {
   cell: 30,
@@ -465,6 +466,10 @@ export class TreePool {
       geometry.setAttribute(name, attribute)
     geometry.boundingSphere = shape.boundingSphere
     geometry.drawRange = shape.drawRange
+    if (pass === 'mirror' || pass === 'shade') {
+      geometry.drawRange = { ...shape.drawRange }
+      leavesOnly(geometry, shape)
+    }
     const mesh = new THREE.InstancedMesh(geometry, source.material, 0)
     mesh.name = `tree-pool-${pass}`
     mesh.frustumCulled = false

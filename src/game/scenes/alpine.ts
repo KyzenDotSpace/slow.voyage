@@ -44,6 +44,7 @@ const sprigViolet: RoadsideKind = { ...meadowViolet, part: 'sprig_violet', size:
 const alpenroseBloom: RoadsideKind = {
   url: alpenroseUrl,
   part: 'alpenrose_bloom',
+  drooping: true,
   size: [1.3, 2.6],
   solid: 0,
   glow: 1.9,
@@ -51,6 +52,7 @@ const alpenroseBloom: RoadsideKind = {
 const alpenroseGreen: RoadsideKind = {
   url: alpenroseUrl,
   part: 'alpenrose_green',
+  drooping: true,
   size: [1.3, 2.6],
   solid: 0,
   glow: 1.9,

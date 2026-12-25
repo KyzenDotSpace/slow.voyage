@@ -15,6 +15,7 @@ import {
   weatheringOf,
 } from './scenes/scene'
 import { shadowLayer } from './shadow-layer'
+import { flareStems } from './shrub-stems'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
@@ -357,6 +358,22 @@ outgoingLight += diffuseColor.rgb * directionalLights[0].color * terrainLit.y * 
       )
   }
   material.customProgramCacheKey = () => 'grounded-muted-plant'
+}
+
+export function soilLine(
+  parts: readonly { geometry: THREE.BufferGeometry; material: THREE.Material }[],
+  lowest: number,
+  drooping = false,
+) {
+  if (drooping) return Math.max(lowest, 0)
+  const wood = parts.filter((part) => part.material.alphaTest === 0)
+  if (!wood.length || wood.length === parts.length) return lowest
+  return Math.min(
+    ...wood.map(({ geometry }) => {
+      if (!geometry.boundingBox) geometry.computeBoundingBox()
+      return geometry.boundingBox?.min.y ?? lowest
+    }),
+  )
 }
 
 export const plantSeasons = {
@@ -1224,7 +1241,10 @@ export class Boulders {
       this.models.set(kind, null)
       return
     }
+    const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 0.001)
     for (const part of parts) {
+      if (kind.leafy && part.material.alphaTest === 0)
+        flareStems(part.geometry, box.max.y - box.min.y, span)
       part.geometry.translate(-(box.min.x + box.max.x) / 2, 0, -(box.min.z + box.max.z) / 2)
       if (rock)
         fractured(
@@ -1246,8 +1266,8 @@ export class Boulders {
       rock,
       leafy: kind.leafy === true,
       glow,
-      span: Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 0.001),
-      base: box.min.y,
+      span,
+      base: rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping),
     })
   }
   private wet = 0

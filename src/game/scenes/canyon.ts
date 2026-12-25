@@ -310,6 +310,7 @@ const slabstone: RoadsideKind = {
 const sage: RoadsideKind = {
   url: brushUrl,
   part: 'sage',
+  drooping: true,
   size: [0.8, 1.6],
   solid: 0,
   glow: 1.5,
@@ -318,6 +319,7 @@ const sage: RoadsideKind = {
 const blackbrush: RoadsideKind = {
   url: brushUrl,
   part: 'blackbrush',
+  drooping: true,
   size: [0.7, 1.3],
   solid: 0,
   glow: 1.5,
@@ -544,6 +546,7 @@ export const canyon: Scene = {
     through: 0.4,
     evergreen: [0.8, 0.74, 0.76],
     shrub: [0.95, 0.96, 1.02],
+    stem: [0.082, 0.056, 0.042],
     variety: [0.15, 0.36],
     crowded: 0.16,
     dust: { tone: [0.56, 0.58, 0.47], cover: 0.42 },

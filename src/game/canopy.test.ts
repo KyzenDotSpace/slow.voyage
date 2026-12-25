@@ -3,12 +3,15 @@ import {
   CanopyIndex,
   canopyCover,
   canopyShade,
+  contactPool,
+  contactSteps,
   shadeDepth,
   shadeStops,
   shadeTone,
   tuftLight,
   tuftShade,
 } from './canopy'
+import { finished } from './steps'
 
 test('standing under a tree is as dark as the pool drawn on the ground there', () => {
   const pools = [10, 50, 8]
@@ -87,4 +90,16 @@ test('the drawn pool of shade fades in its green channel the way the cover model
     canopyShade.opacity * shadeDepth(0.6),
     9,
   )
+})
+
+test('a bush on its own gets a tight pool at its foot and one in a dense thicket does not', () => {
+  const alone = new CanopyIndex([10, 50, 3])
+  const tight = finished(contactSteps(alone, [10, 50, 3]))
+  expect(tight).toHaveLength(3)
+  expect((tight[2] ?? 0) * canopyShade.spread).toBeCloseTo(3 * contactPool.spread, 9)
+  expect(contactPool.spread).toBeLessThan(canopyShade.spread)
+  const both = canopyCover([10, 50, 3, ...tight], 10, 50)
+  expect(both).toBeGreaterThan(canopyCover([10, 50, 3], 10, 50) * 1.4)
+  const thicket = new CanopyIndex([10, 50, 3, 10.2, 50, 3, 9.9, 50.1, 3])
+  expect(finished(contactSteps(thicket, [10, 50, 3]))).toEqual([])
 })

@@ -6,7 +6,7 @@ import {
   farFloraSteps,
   plantSolids,
 } from './boulders'
-import { CanopyIndex, canopyShade } from './canopy'
+import { CanopyIndex, canopyShade, contactPool } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { crossingClearing } from './crossings'
 import {
@@ -18,7 +18,15 @@ import {
   spacedSteps,
 } from './far-shadows'
 import { farmClearing } from './farmsteads'
-import { atlasShift, evergreenRelief, type Foliage, plantPose, sownTint, woodFill } from './foliage'
+import {
+  atlasShift,
+  evergreenRelief,
+  type Foliage,
+  followSlope,
+  plantPose,
+  sownTint,
+  woodFill,
+} from './foliage'
 import { instances } from './instances'
 import { landscapeProfiles, leafSeason } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
@@ -34,6 +42,7 @@ import {
   shoreSteps,
   villageClearing,
 } from './shores'
+import { leavesOnly } from './shrub-stems'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, type Steps, sift } from './steps'
 import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
@@ -301,10 +310,11 @@ export class OpenScenery {
     }
     const placeShrub = (shrub: OpenShrub) => {
       const matrix = place(shrub)
-      if (!shrub.length) return matrix
-      pose.scale.x *= shrub.length / shrub.width
-      pose.updateMatrix()
-      return pose.matrix
+      if (shrub.length) {
+        pose.scale.x *= shrub.length / shrub.width
+        pose.updateMatrix()
+      }
+      return followSlope(matrix, shrub.slopeX, shrub.slopeS)
     }
     const shrubGeometry =
       leafSeason(settings) === 'winter'
@@ -324,6 +334,7 @@ export class OpenScenery {
         if (shrub.variant === 3) shifts.set([shiftX - baseX, shiftY - baseY], index * 2)
       }
       brush.geometry = shrubGeometry.clone()
+      if (!close) leavesOnly(brush.geometry)
       brush.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
       yield
       yield* boundSteps(brush)
@@ -353,16 +364,22 @@ export class OpenScenery {
     grove.group.add(cards)
     yield
     if (this.shade && node.level < 2 && (close || this.quality !== 'low')) {
-      const pools = instances(this.shade.disc, this.shade.material, trees.length)
+      const spots = [
+        ...trees.map((tree) => ({ plant: tree, reach: tree.width * canopyShade.spread })),
+        ...(close ? shrubs : []).map((shrub) => ({
+          plant: shrub,
+          reach: shrub.width * contactPool.open,
+        })),
+      ]
+      const pools = instances(this.shade.disc, this.shade.material, spots.length)
       pools.renderOrder = 1
       const pool = new THREE.Matrix4()
-      for (const [index, tree] of trees.entries()) {
+      for (const [index, { plant, reach }] of spots.entries()) {
         if (index && index % (scenerySlices.placed * 2) === 0) yield
-        const reach = tree.width * canopyShade.spread
         pool.makeScale(reach, 1, reach)
-        pool.elements[1] = tree.slopeX * reach
-        pool.elements[9] = -tree.slopeS * reach
-        pool.setPosition(tree.x, tree.ground + canopyShade.lift, near - tree.s)
+        pool.elements[1] = plant.slopeX * reach
+        pool.elements[9] = -plant.slopeS * reach
+        pool.setPosition(plant.x, plant.ground + canopyShade.lift, near - plant.s)
         pools.setMatrixAt(index, pool)
       }
       yield

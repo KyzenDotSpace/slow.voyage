@@ -12,7 +12,7 @@ import {
   type StoneSeat,
   stoneSeat,
 } from './boulders'
-import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
+import { CanopyIndex, canopyShade, contactSteps, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
@@ -22,7 +22,7 @@ import { FarShadows, groundShade } from './far-shadows'
 import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
 import { type Clutter, clutterSteps, roadsideClutter } from './fences'
-import { evergreenRelief, Foliage, plantPose, sownTint } from './foliage'
+import { evergreenRelief, Foliage, followSlope, plantPose, sownTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { keptClear, prepareGarages } from './garages'
 import {
@@ -273,6 +273,8 @@ export function brushKept(soft: Pick<Soft, 'kind' | 'radius'>, carMass: number) 
   return carMass / (carMass + mass)
 }
 
+const pressed = new THREE.Vector3(1.2, 0.16, 1.2)
+
 function bush(
   mesh: THREE.InstancedMesh,
   index: number,
@@ -290,13 +292,8 @@ function bush(
     down: false,
     flatten: () => {
       const matrix = new THREE.Matrix4()
-      const position = new THREE.Vector3()
-      const turn = new THREE.Quaternion()
-      const scale = new THREE.Vector3()
       mesh.getMatrixAt(index, matrix)
-      matrix.decompose(position, turn, scale)
-      scale.set(scale.x * 1.2, scale.y * 0.16, scale.z * 1.2)
-      mesh.setMatrixAt(index, matrix.compose(position, turn, scale))
+      mesh.setMatrixAt(index, matrix.scale(pressed))
       mesh.instanceMatrix.needsUpdate = true
     },
   }
@@ -943,6 +940,7 @@ export class Terrain {
       trunks.push(landmarkSolid(landmark))
     }
     yield
+    const feet: number[] = []
     if (this.boulders && !this.boulders.failed) {
       const strewn = yield* boulderSteps(
         this.world,
@@ -1020,6 +1018,10 @@ export class Terrain {
               ...standing(plant),
             })
       yield
+      for (const plant of planted) {
+        const kind = profile.kinds[plant.kind]
+        if (kind?.leafy || kind?.drooping) feet.push(plant.x, plant.s, plant.size)
+      }
       const list = [...scattered, ...planted]
       const seats = new Map<Boulder, StoneSeat>()
       for (const [index, stone] of list.entries()) {
@@ -1117,14 +1119,20 @@ export class Terrain {
       const dusty = shrub ? thicket.filter((plant) => plant.variant === variant && plant.dust) : []
       const sow = (mesh: THREE.InstancedMesh, index: number, plant: (typeof thicket)[number]) => {
         const ground = groundSurface.sample(plant.x, plant.s) - plantRootRecess
+        const { normal } = groundSurface
         matrix.position.set(plant.x, ground, start - plant.s)
         softs.push(
           bush(mesh, index, plant.x, plant.s, plant.width, ground + plant.height * bushBody),
         )
         shades.push(plant.x, plant.s, plant.width)
+        feet.push(plant.x, plant.s, plant.width)
         mesh.setMatrixAt(
           index,
-          plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
+          followSlope(
+            plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
+            -normal.x / normal.y,
+            normal.z / normal.y,
+          ),
         )
         mesh.setColorAt(
           index,
@@ -1161,7 +1169,11 @@ export class Terrain {
           })
         else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
         shades.push(x, s, width)
-        trees.setMatrixAt(placed, plantPose(matrix, x, s, plant.yaw, width, height))
+        if (shrub) feet.push(x, s, width)
+        const { normal } = groundSurface
+        const pose = plantPose(matrix, x, s, plant.yaw, width, height)
+        if (shrub) followSlope(pose, -normal.x / normal.y, normal.z / normal.y)
+        trees.setMatrixAt(placed, pose)
         trees.setColorAt(
           placed++,
           sownTint(color, plant, plant.tone, crowds.get(plant) ?? 0, leafage, relief, leaves),
@@ -1179,17 +1191,19 @@ export class Terrain {
       yield
     }
     if (this.shadeMaterial && shades.length) {
-      this.pools.set(id, yield* CanopyIndex.steps(shades))
+      const cover = yield* CanopyIndex.steps(shades)
+      this.pools.set(id, cover)
       yield
-      const pools = instances(this.shadeDisc, this.shadeMaterial, shades.length / 3)
+      const spots = [...shades, ...(yield* contactSteps(cover, feet))]
+      const pools = instances(this.shadeDisc, this.shadeMaterial, spots.length / 3)
       pools.name = 'shade'
       pools.renderOrder = 1
       const pool = new THREE.Matrix4()
-      for (let index = 0; index < shades.length; index += 3) {
+      for (let index = 0; index < spots.length; index += 3) {
         if (index && index % (tileStreaming.shadeBatch * 3) === 0) yield
-        const x = shades[index] ?? 0
-        const s = shades[index + 1] ?? 0
-        const reach = (shades[index + 2] ?? 1) * canopyShade.spread
+        const x = spots[index] ?? 0
+        const s = spots[index + 1] ?? 0
+        const reach = (spots[index + 2] ?? 1) * canopyShade.spread
         const height = groundSurface.sample(x, s)
         const normal = groundSurface.normal
         pool.makeScale(reach, 1, reach)

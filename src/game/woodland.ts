@@ -353,6 +353,8 @@ export function* understorySteps(
         x,
         s,
         ground: surface.height,
+        slopeX: surface.slopeX,
+        slopeS: surface.slopeS,
         height,
         width:
           height *
@@ -491,6 +493,8 @@ export function* hedgerowSteps(
             x,
             s,
             ground: surface.height,
+            slopeX: surface.slopeX,
+            slopeS: surface.slopeS,
             height: low + (high - low) * (swell * 0.72 + draws.next() * 0.28),
             width: thinnest + (thickest - thinnest) * (swell * 0.55 + draws.next() * 0.45),
             length: step * thin * (least + draws.next() * (most - least)),
@@ -533,6 +537,8 @@ export const openScatter = {
 
 export interface OpenShrub {
   variant: 2 | 3
+  slopeX: number
+  slopeS: number
   x: number
   s: number
   ground: number
@@ -605,6 +611,8 @@ export function* scatterSteps(
           x,
           s,
           ground: surface.height,
+          slopeX: surface.slopeX,
+          slopeS: surface.slopeS,
           height,
           width: height * (form.spread[0] + draws.next() * (form.spread[1] - form.spread[0])),
           yaw,
