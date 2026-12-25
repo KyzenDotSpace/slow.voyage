@@ -102,7 +102,7 @@ test('the software ground skips its bump and close detail lookups without changi
     /#ifndef FIELD_PLAIN\nif \(fieldClose > 0\.0 && !fieldCovered\) \{\n {2}float fieldGrain/,
   )
   expect(plain.shader.fragmentShader).toMatch(
-    /#ifdef USE_BUMPMAP\nif \(rockBlend \* \(1\.0 - sheerFar\) < 1\.0\) \{\n {2}vec2 bumpRise/,
+    /#ifdef USE_BUMPMAP\nfloat bumpKept = [^\n]+\nif \(bumpKept > 0\.0 && rockBlend \* \(1\.0 - sheerFar\) < 1\.0\) \{\n {2}vec2 bumpRise/,
   )
   Reflect.deleteProperty(globalThis, 'document')
 })
@@ -128,14 +128,14 @@ test('rock, bank, gravel and shore lookups run only where they can show', () => 
     expect(source.indexOf(lookup)).toBe(at)
   }
   inside('if (cutFace > 0.0) {', 'bankPatch = (fieldAway')
-  inside('if (rockBlend > 0.0) {', 'rockMapAt(fieldRockColorMap, rockUvX, rockRateX)')
+  inside('if (rockBlend > 0.0) {', 'rockMapAt(fieldRockColorMap, rockUvX, rockRateX,')
   inside(
-    `if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {\n  vec3 rockNormal`,
-    'rockMapAt(fieldRockMap, rockUvX, rockRateX)',
+    `if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {\n  const vec3 reliefMean`,
+    'rockMapAt(fieldRockMap, rockUvX, rockRateX,',
   )
   inside(
     `if (sheerFar < ${sheerLook.bare.toFixed(3)}) {`,
-    'rockMapAt(fieldRockColorMap, rockUvX, rockRateX)',
+    'rockMapAt(fieldRockColorMap, rockUvX, rockRateX,',
   )
   inside('if (fieldHeight < 1.4) {', 'float foamWidth')
   const gate =
@@ -187,7 +187,7 @@ test('the gravel shoulder ends where the roadside grass begins and is stony rath
   expect(source).toContain(
     `float gravelWidth = ${verge.width.toFixed(2)} + ${verge.wander.toFixed(2)} * (0.5 + 0.5 * sin(gravelAlong * 0.9 + originPhase(-0.9) + sin(gravelAlong * 0.23 + originPhase(-0.23)) * 2.0))`,
   )
-  expect(source).toContain('float gravelPebble = stoneAt(')
+  expect(source).toContain('float gravelPebble = stoneKept(')
   expect(source).toContain('float gravelApron')
   expect(verge.tone).toBeLessThan(0.85)
   expect(source.indexOf('float gravelApron')).toBeLessThan(
@@ -215,7 +215,7 @@ test('fields break into scrub, straw, terraces and scree, and rock stops tiling 
   const source = full.shader.fragmentShader
   for (const part of ['float fieldScrub', 'float fieldStraw', 'float fieldTerrace', 'fieldScree ='])
     expect(source).toContain(part)
-  expect(source.indexOf('#ifndef FIELD_PLAIN\nfloat fieldPatch')).toBeGreaterThan(-1)
+  expect(source.indexOf('#ifndef FIELD_PLAIN\nbool fieldFolded')).toBeGreaterThan(-1)
   expect(source).toContain(`uv * ${rockFacing.farScale.toFixed(2)}`)
   expect(rockFacing.farScale).toBeLessThan(0.5)
   expect(plain.material.defines).toHaveProperty('FIELD_PLAIN')
@@ -270,11 +270,13 @@ test('weathered rock, seeps, moss and sky fill shade only the sheer faces of a l
   } as unknown as THREE.WebGLProgramParametersWithUniforms
   material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   const source = shader.fragmentShader
-  const face = source.indexOf('  if (sheerFace > 0.0) {\n    float sheerSide')
+  const face = source.indexOf('if (sheerFace > 0.0) {\n  float sheerSeep')
   expect(face).toBeGreaterThan(-1)
   expect(source.indexOf('sheerOn(sheerPoint')).toBeGreaterThan(face)
   expect(source.indexOf('sheerAt(sheerPoint')).toBeGreaterThan(
-    source.indexOf('  if (fieldSheer < 1.0) {\n    float sheerDip'),
+    source.indexOf(
+      `  if (fieldSheer < 1.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {\n    float sheerDip`,
+    ),
   )
   expect(source).toContain(
     `reflectedLight.indirectDiffuse += sheerFace * ${sheerLook.fill.toFixed(2)} * BRDF_Lambert`,

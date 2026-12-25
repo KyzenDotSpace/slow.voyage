@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels, fieldVariation } from './field-noise'
-import { MeadowMaterial, nearGround } from './ground'
+import { groundSettle, MeadowMaterial, nearGround } from './ground'
 import { landscapeIds } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
 import { chunked, preprocessed, type Sampler, shaderProbe } from './shader-probe'
@@ -16,8 +16,10 @@ const wideNames = [
   'fieldWideBroad',
   'fieldWideCover',
   'fieldWideFace',
+  'fieldWideSheer',
 ]
-const vertexInputs = 'uniform mat4 modelMatrix; attribute vec3 position; attribute vec3 normal;\n'
+const vertexInputs =
+  'uniform mat4 modelMatrix; uniform vec3 cameraPosition; attribute vec3 position; attribute vec3 normal;\n'
 const pixelInputs =
   'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame;\n'
 const kept = [
@@ -48,75 +50,118 @@ function compiled(settings: Settings, software = false, corridor?: MeadowMateria
   return { material, shader }
 }
 
-function grain(name: string, size: number, seed: number, low: number, high: number): Sampler {
-  const rng = random(seed)
-  const texels = Array.from({ length: size * size * 3 }, () => low + rng() * (high - low))
-  const texel = (column: number, row: number, part: number) =>
-    texels[
-      ((((row % size) + size) % size) * size + (((column % size) + size) % size)) * 3 + part
-    ] ?? 0
+function mapped(
+  name: string,
+  size: number,
+  parts: number,
+  first: ArrayLike<number>,
+  sharpness: number,
+): Sampler {
+  const levels = [{ size, texels: Float32Array.from(first) }]
+  for (let last = levels[0]; last && last.size > 1; last = levels[levels.length - 1]) {
+    const { size: wide, texels } = last
+    const half = wide / 2
+    const next = new Float32Array(half * half * parts)
+    for (let row = 0; row < half; row++)
+      for (let column = 0; column < half; column++)
+        for (let part = 0; part < parts; part++) {
+          let sum = 0
+          for (const [x, y] of [
+            [0, 0],
+            [1, 0],
+            [0, 1],
+            [1, 1],
+          ] as const)
+            sum += texels[((row * 2 + y) * wide + column * 2 + x) * parts + part] ?? 0
+          next[(row * half + column) * parts + part] = sum / 4
+        }
+    levels.push({ size: half, texels: next })
+  }
+  const flat = (at: number, u: number, v: number) => {
+    const level = levels[Math.min(at, levels.length - 1)] ?? { size: 1, texels: [] }
+    const x = u * level.size - 0.5
+    const y = v * level.size - 0.5
+    const column = Math.floor(x)
+    const row = Math.floor(y)
+    const texel = (right: number, below: number, part: number) =>
+      level.texels[
+        ((row + below) & (level.size - 1)) * level.size * parts +
+          ((column + right) & (level.size - 1)) * parts +
+          part
+      ] ?? 0
+    const across = x - column
+    const along = y - row
+    return Array.from(
+      { length: parts },
+      (_, part) =>
+        (texel(0, 0, part) * (1 - across) + texel(1, 0, part) * across) * (1 - along) +
+        (texel(0, 1, part) * (1 - across) + texel(1, 1, part) * across) * along,
+    )
+  }
   return {
     name,
-    read(u, v) {
-      const x = u * size - 0.5
-      const y = v * size - 0.5
-      const column = Math.floor(x)
-      const row = Math.floor(y)
-      const across = x - column
-      const along = y - row
-      return [0, 1, 2].map(
-        (part) =>
-          (texel(column, row, part) * (1 - across) + texel(column + 1, row, part) * across) *
-            (1 - along) +
-          (texel(column, row + 1, part) * (1 - across) +
-            texel(column + 1, row + 1, part) * across) *
-            along,
-      )
+    read(u, v, across = [0, 0], down = [0, 0]) {
+      const spans = [across, down].map((way) => Math.hypot(...way) * size)
+      const long = Math.max(...spans)
+      const wide = Math.max(Math.min(...spans), long / sharpness, 1)
+      const taps = sharpness > 1 ? 16 : 1
+      const lod = Math.log2(wide)
+      const [stepX = 0, stepY = 0] = spans[0] === long ? across : down
+      const total = new Array<number>(parts).fill(0)
+      for (let tap = 0; tap < taps; tap++) {
+        const shift = (tap + 0.5) / taps - 0.5
+        const place = [u + stepX * shift, v + stepY * shift] as const
+        const level = Math.floor(lod)
+        const near = flat(level, ...place)
+        const far = lod > level ? flat(level + 1, ...place) : near
+        for (let part = 0; part < parts; part++)
+          total[part] =
+            (total[part] ?? 0) +
+            ((near[part] ?? 0) * (1 - lod + level) + (far[part] ?? 0) * (lod - level)) / taps
+      }
+      return parts === 1 ? [total[0] ?? 0, 0, 0, 1] : total
     },
   }
 }
 
-function upright(flat: Sampler): Sampler {
-  return {
-    name: flat.name,
-    read(u, v) {
-      const [x = 0, y = 0] = flat.read(u, v)
-      return [x, y, 0.5 + 0.5 * Math.sqrt(1 - (x * 2 - 1) ** 2 - (y * 2 - 1) ** 2)]
-    },
-  }
+function grain(
+  name: string,
+  size: number,
+  seed: number,
+  ranges: readonly (readonly [number, number])[],
+) {
+  const rng = random(seed)
+  const texels = Array.from({ length: size * size * 3 }, (_, index) => {
+    const [low, high] = ranges[index % ranges.length] ?? [0, 1]
+    return low + rng() * (high - low)
+  })
+  return mapped(name, size, 3, texels, 8)
 }
 
-function noise(seed: number): Sampler {
-  const pixels = fieldNoisePixels(seed)
+function noise(seed: number) {
   const { size } = fieldNoiseLayout
-  const texel = (column: number, row: number) =>
-    (pixels[(((row % size) + size) % size) * size + (((column % size) + size) % size)] ?? 0) / 255
-  return {
-    name: 'noise',
-    read(u, v) {
-      const x = u * size - 0.5
-      const y = v * size - 0.5
-      const column = Math.floor(x)
-      const row = Math.floor(y)
-      const across = x - column
-      const along = y - row
-      const value =
-        (texel(column, row) * (1 - across) + texel(column + 1, row) * across) * (1 - along) +
-        (texel(column, row + 1) * (1 - across) + texel(column + 1, row + 1) * across) * along
-      return [value, 0, 0, 1]
-    },
-  }
+  return mapped(
+    'noise',
+    size,
+    1,
+    Array.from(fieldNoisePixels(seed), (value) => value / 255),
+    1,
+  )
 }
 
-const surface = grain('ground', 256, 871, 0.72, 1)
+const around = (mean: number, spread: number) => [mean - spread, mean + spread] as const
+const relief = [around(0.5, 0.25), around(0.5, 0.25), around(0.93, 0.05)]
+const rockTones = groundSettle.rockMean.map((mean) => around(mean, mean * 0.75))
+
+const surface = grain('ground', 256, 871, [[0.72, 1]])
 const samplers = {
   map: surface,
   bumpMap: surface,
   fieldNoiseMap: noise(defaults.seed),
-  fieldDetailMap: grain('detail', 128, 3, 0.3, 0.9),
-  fieldRockMap: upright(grain('rock normal', 64, 5, 0.25, 0.75)),
-  fieldRockColorMap: grain('rock colour', 64, 7, 0.05, 0.35),
-  fieldStoneMap: grain('stone', 64, 11, 0.05, 0.45),
+  fieldDetailMap: grain('detail', 128, 3, [around(groundSettle.detailMean, 0.3)]),
+  fieldRockMap: grain('rock normal', 64, 5, relief),
+  fieldRockColorMap: grain('rock colour', 64, 7, rockTones),
+  fieldStoneMap: grain('stone', 64, 11, [[0.05, 0.45]]),
 }
 
 function programs() {
@@ -146,6 +191,7 @@ function programs() {
       'fieldGroveCover',
       'fieldSlope',
       ...wideNames,
+      'fieldWideChannel',
     ],
   )
   return { near, wide }
@@ -179,6 +225,16 @@ const surfaces = {
   grove: { slope: 4, road: [70, 90], grove: 1 },
 } satisfies Record<string, Surface>
 
+function cellAt(name: string, reach: number) {
+  const roadside = name === 'verge' || name === 'cut'
+  if (roadside && reach < 360) return [0.5, 1.25]
+  if (roadside) return [0.5, 10]
+  let level = 0
+  while (level < openLayout.levels - 1 && reach >= nodeSize(level + 1) * openLayout.detail) level++
+  const size = nodeSize(level) / openLayout.cells
+  return [size, size]
+}
+
 type SurfaceName = keyof typeof surfaces
 const surfaceNames = Object.keys(surfaces) as SurfaceName[]
 const reaches = [10, 22, 45, 70] as const
@@ -202,6 +258,8 @@ interface Sample {
   colour: number
   turn: number
   sward: number
+  shown: number[]
+  shownBefore: number[]
 }
 
 type Programs = ReturnType<typeof programs> & { old: Awaited<ReturnType<typeof reference>> }
@@ -252,13 +310,19 @@ async function sampled(
       const originZ = -rng() * 9000
       const base = place.height ?? 40 + rng() * 30
       const road = place.road[0] + rng() * (place.road[1] - place.road[0])
-      const cell = name === 'verge' || name === 'cut' ? [0.5, 1.25] : [2, 2]
+      const cell = cellAt(name, reach)
       const [cellX = 2, cellZ = 2] = cell
       const lift = (x: number, z: number) => base - (nx * x + nz * z) / ny
+      const eye = [0.35, 0.3, 0.89] as const
       const corner = (x: number, z: number) =>
         wide.run({
           ...uniforms,
           modelMatrix: identity,
+          cameraPosition: [
+            originX + eye[0] * reach,
+            base + eye[1] * reach,
+            originZ + eye[2] * reach,
+          ],
           position: [originX + x, lift(x, z), originZ + z],
           normal,
           roadDistance: road + x,
@@ -267,7 +331,6 @@ async function sampled(
         }).values
       const corners = [corner(0, 0), corner(cellX, 0), corner(0, cellZ)]
       const [u, v] = [rng() * 0.5, rng() * 0.5]
-      const eye = [0.35, 0.3, 0.89] as const
       const pixel = reach / 1000
       const spot = (across: number, down: number) => {
         const x = u * cellX + across * pixel
@@ -318,6 +381,8 @@ async function sampled(
         ),
         turn: Math.hypot(...was.normal.map((part, at) => part - (now.normal[at] ?? 0))),
         sward: Math.abs(was.sward - now.sward),
+        shown: now.colour.slice(0, 3).map(display),
+        shownBefore: was.colour.slice(0, 3).map(display),
       })
     }
   return samples
@@ -329,9 +394,9 @@ const most = (values: number[]) => Math.max(...values)
 const ceilings: Record<SurfaceName, { before: number; after: number; worst: number }> = {
   meadow: { before: 38, after: 13, worst: 17 },
   verge: { before: 50, after: 20, worst: 28 },
-  cut: { before: 85, after: 41, worst: 70 },
-  rock: { before: 70, after: 27, worst: 62 },
-  cliff: { before: 70, after: 25, worst: 56 },
+  cut: { before: 85, after: 34, worst: 54 },
+  rock: { before: 70, after: 23, worst: 50 },
+  cliff: { before: 70, after: 20, worst: 42 },
   shore: { before: 40, after: 14, worst: 18 },
   grove: { before: 38, after: 14, worst: 18 },
 }
@@ -364,6 +429,109 @@ for (const name of surfaceNames)
       expect(most(all.map((sample) => sample.sward))).toBeLessThan(0.01)
     }
   })
+
+const farReaches = [110, 180, 260, 400, 700, 1200, 2000] as const
+const farCeilings: Record<SurfaceName, { before: number; after: number; worst: number }> = {
+  meadow: { before: 37, after: 14, worst: 24 },
+  verge: { before: 49, after: 18, worst: 28 },
+  cut: { before: 78, after: 32, worst: 60 },
+  rock: { before: 70, after: 26, worst: 54 },
+  cliff: { before: 70, after: 23, worst: 52 },
+  shore: { before: 40, after: 15, worst: 25 },
+  grove: { before: 37, after: 15, worst: 24 },
+}
+const farTolerances: Record<SurfaceName, { mean: number; worst: number; turn: number }> = {
+  meadow: { mean: 0.4, worst: 6, turn: 0.001 },
+  verge: { mean: 0.7, worst: 10, turn: 0.001 },
+  cut: { mean: 1.2, worst: 12, turn: 0.03 },
+  rock: { mean: 1.2, worst: 12, turn: 0.03 },
+  cliff: { mean: 1, worst: 12, turn: 0.02 },
+  shore: { mean: 0.4, worst: 6, turn: 0.001 },
+  grove: { mean: 0.4, worst: 10, turn: 0.001 },
+}
+
+for (const name of surfaceNames)
+  test(`distant ${name} looks the same once detail smaller than a pixel is no longer read`, async () => {
+    for (const season of ['summer', 'autumn', 'winter'] as const) {
+      const all: Sample[] = []
+      for (const landscape of landscapeIds)
+        all.push(...(await sampled({ ...defaults, landscape, season }, name, 1, farReaches)))
+      const ceiling = farCeilings[name]
+      expect(mean(all.map((sample) => sample.before))).toBeGreaterThan(ceiling.before)
+      expect(mean(all.map((sample) => sample.after))).toBeLessThan(ceiling.after)
+      expect(most(all.map((sample) => sample.after))).toBeLessThanOrEqual(ceiling.worst)
+      const tolerance = farTolerances[name]
+      expect(mean(all.map((sample) => sample.colour))).toBeLessThan(tolerance.mean)
+      expect(most(all.map((sample) => sample.colour))).toBeLessThan(tolerance.worst)
+      expect(mean(all.map((sample) => sample.turn))).toBeLessThan(tolerance.turn)
+      expect(most(all.map((sample) => sample.sward))).toBeLessThan(0.1)
+    }
+  })
+
+test('no detail pops as the camera pulls away from one spot', async () => {
+  for (const [landscape, name] of [
+    ['highlands', 'meadow'],
+    ['highlands', 'cliff'],
+    ['fjord', 'cliff'],
+    ['alpine', 'rock'],
+    ['canyon', 'cut'],
+  ] as const) {
+    let last: Sample | undefined
+    let mesh = ''
+    for (let reach = 12; reach < 640; reach *= 1.012) {
+      const [sample] = await sampled({ ...defaults, landscape }, name, 1, [reach])
+      if (!sample) continue
+      const same = mesh === cellAt(name, reach).join()
+      mesh = cellAt(name, reach).join()
+      if (last && same) {
+        const step = (from: number[], to: number[]) =>
+          Math.max(...from.map((part, at) => Math.abs(part - (to[at] ?? 0))))
+        expect(step(last.shown, sample.shown)).toBeLessThan(
+          step(last.shownBefore, sample.shownBefore) + 1.5,
+        )
+      }
+      last = sample
+    }
+  }
+})
+
+test('a settled lookup returns the lookup up close and its own average far away', async () => {
+  const { shader } = compiled(defaults)
+  const [head = ''] = shader.fragmentShader.split('void main() {')
+  const parts = ['Grain', 'Coarse', 'Middle', 'Fine']
+  const probe = shaderProbe(
+    `${pixelInputs}uniform float foot;\n${preprocessed(chunked(head, kept), defines)}`,
+    `fieldFoot = foot;\nfieldSharp = foot;\n${parts
+      .map((part) => `float settled${part} = field${part}Kept(fieldPosition, vec2(0.0), 1.0);`)
+      .join('\n')}
+float settledDetail = fieldDetailKept(fieldDetailMap, fieldPosition, 1.0, 0.6);
+float readGrain = fieldGrainAt(fieldPosition, vec2(0.0));
+float readFine = fieldFineAt(fieldPosition, vec2(0.0));`,
+    [...parts.map((part) => `settled${part}`), 'settledDetail', 'readGrain', 'readFine'],
+  )
+  const at = (foot: number) =>
+    probe.run({ ...samplers, originSteps: 0, fieldPosition: [12.3, 45.6], foot })
+  const close = at(1).values
+  expect(close.settledGrain).toBe(close.readGrain)
+  expect(close.settledFine).toBe(close.readFine)
+  const averages = [0.5, ...fieldNoiseLayout.octaves.map(([, weight]) => weight / 2), 0.6]
+  for (const foot of [1.98, 2, 50]) {
+    const { values } = at(foot)
+    for (const [index, name] of [...parts, 'Detail'].entries())
+      expect(values[`settled${name}`]).toBeCloseTo(averages[index] ?? 0, 3)
+  }
+  const reads = (foot: number) =>
+    Object.values(at(foot).machine.reads).reduce((sum, count) => sum + count, 0)
+  expect(reads(1) - reads(2)).toBe(parts.length + 1)
+})
+
+test('the averages match the textures they stand in for', async () => {
+  const pixels = fieldNoisePixels(defaults.seed)
+  expect(pixels.reduce((sum, value) => sum + value, 0) / pixels.length / 255).toBeCloseTo(0.5, 1)
+  expect(groundSettle.rockMean).toEqual([0.2311, 0.147, 0.0838])
+  for (const [index, mean] of [0.2314, 0.1465, 0.0838].entries())
+    expect(groundSettle.rockMean[index]).toBeCloseTo(mean, 2)
+})
 
 test('snow that hides the grass also skips its close detail, speckle and gravel', async () => {
   for (const name of ['meadow', 'verge'] as const) {
@@ -449,6 +617,7 @@ test('vertices close to the camera carry the same noise the reference reads', as
       ...samplers,
       originSteps: 0,
       modelMatrix: identity,
+      cameraPosition: [x, 7, z + 10],
       position: [x, 5, z],
       normal: [0, 1, 0],
       roadDistance: 12,

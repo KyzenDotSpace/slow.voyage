@@ -6,7 +6,7 @@ interface Matrix {
 }
 export interface Sampler {
   name: string
-  read(u: number, v: number): number[]
+  read(u: number, v: number, across?: number[], down?: number[]): number[]
 }
 type Lookup = Record<string, unknown>
 
@@ -337,7 +337,9 @@ class Machine {
       case 'texture2D': {
         const sampler = values[0] as unknown as Sampler
         this.reads[sampler.name] = (this.reads[sampler.name] ?? 0) + 1
-        return sampler.read(second?.[0] ?? 0, second?.[1] ?? 0)
+        const across = this.along(key, values[1], 0) as number[]
+        const down = this.along(key, values[1], 1) as number[]
+        return sampler.read(second?.[0] ?? 0, second?.[1] ?? 0, across, down)
       }
       case 'dFdx':
         return this.along(key, values[0], 0)

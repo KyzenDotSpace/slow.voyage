@@ -87,10 +87,10 @@ float fieldCoarseAt(vec2 p, vec2 perMetre) {
   vec2 drift = fieldTurn * perMetre / ${size};
   return ${octaveRead(coarse[0])} * ${coarse[1]};
 }
-float fieldFinerAt(vec2 p, vec2 perMetre) {
+float fieldMiddleAt(vec2 p, vec2 perMetre) {
   vec2 turned = fieldTurn * p;
   vec2 drift = fieldTurn * perMetre / ${size};
-  return ${octaveRead(middle[0])} * ${middle[1]} + ${octaveRead(fine[0])} * ${fine[1]};
+  return ${octaveRead(middle[0])} * ${middle[1]};
 }
 float fieldBroadAt(vec2 p, vec2 perMetre) {
   vec2 turned = fieldTurn * p;
@@ -101,5 +101,33 @@ float fieldFineAt(vec2 p, vec2 perMetre) {
   vec2 turned = fieldTurn * p;
   vec2 drift = fieldTurn * perMetre / ${size};
   return ${octaveRead(fine[0])} * ${fine[1]};
+}
+`
+
+export const fieldKeptShader = `
+float fieldFoot = 0.0;
+float fieldSharp = 0.0;
+float fieldKept(float foot, float from) {
+  return 1.0 - smoothstep(from, from * 2.0, foot);
+}
+float fieldGrainKept(vec2 p, vec2 perMetre, float from) {
+  float kept = fieldKept(fieldFoot, from);
+  return kept > 0.0 ? mix(0.5, fieldGrainAt(p, perMetre), kept) : 0.5;
+}
+float fieldCoarseKept(vec2 p, vec2 perMetre, float from) {
+  float kept = fieldKept(fieldFoot, from);
+  return kept > 0.0 ? mix(${(coarse[1] / 2).toFixed(2)}, fieldCoarseAt(p, perMetre), kept) : ${(coarse[1] / 2).toFixed(2)};
+}
+float fieldMiddleKept(vec2 p, vec2 perMetre, float from) {
+  float kept = fieldKept(fieldFoot, from);
+  return kept > 0.0 ? mix(${(middle[1] / 2).toFixed(2)}, fieldMiddleAt(p, perMetre), kept) : ${(middle[1] / 2).toFixed(2)};
+}
+float fieldFineKept(vec2 p, vec2 perMetre, float from) {
+  float kept = fieldKept(fieldFoot, from);
+  return kept > 0.0 ? mix(${(fine[1] / 2).toFixed(2)}, fieldFineAt(p, perMetre), kept) : ${(fine[1] / 2).toFixed(2)};
+}
+float fieldDetailKept(sampler2D detailMap, vec2 uv, float from, float mean) {
+  float kept = fieldKept(fieldSharp, from);
+  return kept > 0.0 ? mix(mean, texture2D(detailMap, uv).g, kept) : mean;
 }
 `
