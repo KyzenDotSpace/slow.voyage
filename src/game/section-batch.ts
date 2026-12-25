@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { Steps } from './steps'
 
 export const sectionBatching = {
   sections: 32,
@@ -101,6 +102,77 @@ function hasShape(geometry: THREE.BufferGeometry) {
   return !!position && position.count > 0
 }
 
+interface Span {
+  vertexStart: number
+  vertexCount: number
+  reservedVertexCount: number
+  indexStart: number
+  indexCount: number
+  reservedIndexCount: number
+  start: number
+  count: number
+  boundingBox: THREE.Box3 | null
+  boundingSphere: THREE.Sphere | null
+}
+
+function copyable(into: THREE.BufferGeometry, span: Span, geometry: THREE.BufferGeometry) {
+  if (!into.index !== !geometry.index) return false
+  if ((geometry.index?.count ?? 0) > Math.max(0, span.reservedIndexCount)) return false
+  return Object.entries(into.attributes).every(([name, target]) => {
+    const source = geometry.getAttribute(name)
+    return (
+      source instanceof THREE.BufferAttribute &&
+      target instanceof THREE.BufferAttribute &&
+      source.array.constructor === target.array.constructor &&
+      source.itemSize === target.itemSize &&
+      source.normalized === target.normalized &&
+      source.count <= span.reservedVertexCount
+    )
+  })
+}
+
+export class RoomBatch extends THREE.BatchedMesh {
+  override setGeometryAt(geometryId: number, geometry: THREE.BufferGeometry) {
+    const inner = this as unknown as { _geometryInfo: Span[]; _visibilityChanged: boolean }
+    const span = inner._geometryInfo[geometryId]
+    if (!span || !copyable(this.geometry, span, geometry))
+      return super.setGeometryAt(geometryId, geometry)
+    const { vertexStart, reservedVertexCount } = span
+    span.vertexCount = geometry.getAttribute('position').count
+    for (const [name, attribute] of Object.entries(this.geometry.attributes)) {
+      const target = attribute as THREE.BufferAttribute
+      const source = geometry.getAttribute(name)
+      const { itemSize } = target
+      target.array.set(source.array, vertexStart * itemSize)
+      target.array.fill(
+        0,
+        (vertexStart + source.count) * itemSize,
+        (vertexStart + Math.max(source.count, reservedVertexCount)) * itemSize,
+      )
+      target.needsUpdate = true
+      target.addUpdateRange(vertexStart * itemSize, reservedVertexCount * itemSize)
+    }
+    const corners = this.geometry.index
+    if (corners && geometry.index) {
+      const { indexStart, reservedIndexCount } = span
+      const { count, array } = geometry.index
+      const into = corners.array
+      for (let index = 0; index < count; index++)
+        into[indexStart + index] = vertexStart + (array[index] as number)
+      into.fill(vertexStart, indexStart + count, indexStart + Math.max(count, reservedIndexCount))
+      span.indexCount = count
+      corners.needsUpdate = true
+      corners.addUpdateRange(indexStart, reservedIndexCount)
+    }
+    span.start = corners ? span.indexStart : vertexStart
+    span.count = corners ? span.indexCount : span.vertexCount
+    span.boundingBox = geometry.boundingBox?.clone() ?? null
+    span.boundingSphere = geometry.boundingSphere?.clone() ?? null
+    inner._visibilityChanged = true
+    return geometryId
+  }
+}
+
 export class SectionBatch {
   readonly group = new THREE.Group()
   private slots = new Map<THREE.Mesh, Slot | null>()
@@ -126,6 +198,15 @@ export class SectionBatch {
     this.masks.set(mesh, mesh.layers.mask)
     mesh.layers.disableAll()
     this.slots.set(mesh, null)
+  }
+  *placeSteps(section: THREE.Object3D): Steps<void> {
+    for (const mesh of [...section.children]) {
+      if (!(mesh instanceof THREE.Mesh) || this.slots.get(mesh) !== null) continue
+      if (!hasShape(mesh.geometry)) continue
+      yield
+      const slot = this.place(mesh)
+      if (slot) this.slots.set(mesh, slot)
+    }
   }
   update() {
     const step = sectionBatching.anchorStep
@@ -286,7 +367,7 @@ export class SectionBatch {
         prepareBatching(material)
         const need = this.sectionNeed(mesh, key)
         const sections = kin.length ? sectionBatching.overflow : sectionBatching.sections
-        batch = new THREE.BatchedMesh(
+        batch = new RoomBatch(
           Math.max(1, need.meshes) * sections,
           Math.max(sectionBatching.least, need.vertices * sections, reserve.vertices),
           Math.max(sectionBatching.least * 2, need.indices * sections, reserve.indices),

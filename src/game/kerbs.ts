@@ -3,6 +3,7 @@ import type { Trunk } from './collision'
 import { crossingAt } from './crossings'
 import { roadLevel, roadPoint } from './road'
 import { placed, roadCurvature, tinted } from './roadside'
+import { finished, type Steps } from './steps'
 import type { World } from './world'
 
 export const kerbLayout = {
@@ -40,12 +41,21 @@ function shade(seed: number, index: number, side: number) {
 }
 
 export function kerbs(world: World, start: number, length: number) {
+  return finished(kerbSteps(world, start, length))
+}
+
+export function* kerbSteps(
+  world: World,
+  start: number,
+  length: number,
+): Steps<{ stones: THREE.BufferGeometry[]; solids: Trunk[] }> {
   const stones: THREE.BufferGeometry[] = []
   const solids: Trunk[] = []
   const { stone, joint, width, height, sink, gap, step, radius } = kerbLayout
   const reach = world.roadway.halfWidth + gap + width / 2
   const first = Math.ceil(start / stone)
   for (let index = first; index * stone < start + length; index++) {
+    if (index % 4 === 0) yield
     const s = index * stone + stone / 2
     if (!kerbReason(world, s)) continue
     const road = world.road(s)

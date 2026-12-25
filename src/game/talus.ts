@@ -1,11 +1,12 @@
-import type { Boulder } from './boulders'
+import { type Boulder, openStones } from './boulders'
 import { cuttingRise } from './cuttings'
 import { latticeValue } from './field'
 import { garageClearing } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { roadLayout, roadPoint } from './road'
-import { clearStones, roadsideNearest } from './road-clearance'
-import { thicketKeepouts } from './thicket'
+import { roadsideNearest } from './road-clearance'
+import { finished, type Steps } from './steps'
+import { type Keepout, keepoutSteps } from './thicket'
 import { random, shoreHeight, type World } from './world'
 
 export const talusLayout = {
@@ -29,6 +30,15 @@ function steepBank(world: World, s: number, side: number, lane: number) {
 }
 
 export function screeApron(world: World, start: number, length: number, coverage: number) {
+  return finished(screeSteps(world, start, length, coverage))
+}
+
+export function* screeSteps(
+  world: World,
+  start: number,
+  length: number,
+  coverage: number,
+): Steps<Boulder[]> {
   const stones: Boulder[] = []
   if (coverage <= 0 || !world.settings.rocks) return stones
   const scene = landscapeProfiles[world.settings.landscape]
@@ -36,7 +46,7 @@ export function screeApron(world: World, start: number, length: number, coverage
   const { cell, run, inside, outside, stones: span, size, boulder, boulderSize } = talusLayout
   const lane = world.roadway.halfWidth + roadLayout.verge
   const seed = world.shapeSeed + 3307
-  let keepouts: ReturnType<typeof thicketKeepouts> | null = null
+  let keepouts: Keepout[] | null = null
   for (let index = Math.floor(start / cell); index <= Math.floor((start + length) / cell); index++)
     for (const side of [-1, 1]) {
       const rng = random(
@@ -48,6 +58,7 @@ export function screeApron(world: World, start: number, length: number, coverage
       const patch = (latticeValue(Math.floor(centre / run), side, seed) + 1) / 2
       if (patch > coverage) continue
       if (centre < start || centre >= start + length) continue
+      yield
       if (!steepBank(world, centre, side, lane)) continue
       const count = Math.round(span[0] + rng() * (span[1] - span[0]))
       for (let stone = 0; stone < count; stone++) {
@@ -67,7 +78,7 @@ export function screeApron(world: World, start: number, length: number, coverage
         if (s < start || s >= start + length) continue
         const point = roadPoint(world.road(s), s, side * distance)
         if (garageClearing(world, point.x, point.s)) continue
-        keepouts ??= thicketKeepouts(world, start - cell, start + length + cell)
+        keepouts ??= yield* keepoutSteps(world, start - cell, start + length + cell)
         if (
           keepouts.some(
             (keepout) =>
@@ -89,5 +100,6 @@ export function screeApron(world: World, start: number, length: number, coverage
         })
       }
     }
-  return clearStones(world, stones)
+  yield
+  return yield* openStones(world, stones)
 }

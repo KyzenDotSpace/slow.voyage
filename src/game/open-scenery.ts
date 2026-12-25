@@ -1,40 +1,49 @@
 import * as THREE from 'three'
-import { type Boulder, type Boulders, boulderMaterial, planFarFlora, plantSolids } from './boulders'
+import {
+  type Boulder,
+  type Boulders,
+  boulderMaterial,
+  farFloraSteps,
+  plantSolids,
+} from './boulders'
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { crossingClearing } from './crossings'
 import {
   type FarShadows,
   farShadowLook,
-  houseCasters,
+  houseSteps,
   packCasters,
   plantCasters,
-  spacedCasters,
+  spacedSteps,
 } from './far-shadows'
 import { farmClearing } from './farmsteads'
 import { atlasShift, evergreenRelief, type Foliage, plantPose, sownTint, woodFill } from './foliage'
 import { instances } from './instances'
 import { landscapeProfiles, leafSeason } from './landscapes'
-import { crowding, leafageOf, unevenly } from './leafage'
+import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { fadeObject, releaseFade } from './lod-fade'
 import { LodField } from './lod-field'
 import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
 import {
-  boatsIn,
+  boatSteps,
   housesIn,
-  shoreGeometry,
+  readyVillages,
   shoreMaterial,
   shoreSolids,
+  shoreSteps,
   villageClearing,
 } from './shores'
 import { StaticGroup } from './static-group'
-import { waterfallClearing, waterfallsNear } from './waterfalls'
+import { boundSteps, finished, type Steps, sift } from './steps'
+import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
 import {
-  hedgerowPlants,
+  hedgerowSteps,
   type OpenShrub,
-  scatteredPlants,
-  woodlandTrees,
-  woodlandUnderstory,
+  scatterSteps,
+  understorySteps,
+  type WoodlandTree,
+  woodlandTreeSteps,
 } from './woodland'
 import type { Settings, World } from './world'
 
@@ -50,7 +59,15 @@ export const sceneryLayout = {
   crowns: { show: 150, hide: 190, passed: 0.5 },
 } as const
 
-export function standingTrees(trees: readonly { x: number; s: number; width: number }[]) {
+export const scenerySlices = { cleared: 12, placed: 80, stood: 60, solid: 40 }
+
+type Standing = readonly { x: number; s: number; width: number }[]
+
+export function standingTrees(trees: Standing) {
+  return finished(standingSteps(trees))
+}
+
+export function* standingSteps(trees: Standing): Steps<Float32Array> {
   const stands = new Float32Array(trees.length)
   const cell = 16
   const cells = new Map<number, number[]>()
@@ -62,6 +79,7 @@ export function standingTrees(trees: readonly { x: number; s: number; width: num
     else cells.set(at, [index])
   }
   for (const [index, tree] of trees.entries()) {
+    if (index % scenerySlices.stood === 0) yield
     const column = Math.floor(tree.x / cell)
     const row = Math.floor(tree.s / cell)
     for (let x = column - 1; x <= column + 1 && !stands[index]; x++)
@@ -153,19 +171,20 @@ export class OpenScenery {
     )
   }
 
-  private *plant(node: OpenNode): Generator<undefined, Grove, undefined> {
+  private *plant(node: OpenNode): Steps<Grove> {
     const grove = yield* this.grow(node)
     this.group.add(grove.group)
     return grove
   }
 
-  private *grow(node: OpenNode): Generator<undefined, Grove, undefined> {
+  private *grow(node: OpenNode): Steps<Grove> {
     const size = nodeSize(node.level, sceneryLayout.leaf)
     const left = node.column * size
     const near = node.row * size
     const settings = this.world.settings
     const profile = landscapeProfiles[settings.landscape]
     const thin = sceneryLayout.thinning ** node.level * (this.quality === 'low' ? 3 : 1)
+    yield* readyWaterfalls(this.world, near + size / 2, size)
     const falls = waterfallsNear(this.world, near + size / 2, size)
     const clear = (x: number, s: number) =>
       !waterfallClearing(falls, x, s) &&
@@ -191,58 +210,38 @@ export class OpenScenery {
       crownShare: 0,
     }
     grove.group.position.z = -near
+    yield* readyVillages(this.world, left, near, size)
     const close = node.level === 0
     const bands = Math.max(1, Math.round(size / sceneryLayout.band))
-    const trees: ReturnType<typeof woodlandTrees> = []
+    const trees: WoodlandTree[] = []
     const shrubs: OpenShrub[] = []
+    const open = (plant: { x: number; s: number }) => clear(plant.x, plant.s)
+    const settle = function* <T extends { x: number; s: number }>(into: T[], plants: T[]) {
+      yield
+      for (const plant of yield* sift(plants, open, scenerySlices.cleared)) into.push(plant)
+    }
+    const length = size / bands
     for (let band = 0; band < bands; band++) {
-      for (const tree of woodlandTrees(
-        this.world,
-        left,
-        near + (band * size) / bands,
-        size,
-        size / bands,
-        thin,
-      ))
-        if (clear(tree.x, tree.s)) trees.push(tree)
+      const from = near + (band * size) / bands
+      yield* settle(trees, yield* woodlandTreeSteps(this.world, left, from, size, length, thin))
       yield
-      const scattered = scatteredPlants(
-        this.world,
-        left,
-        near + (band * size) / bands,
-        size,
-        size / bands,
-        thin,
-      )
-      for (const tree of scattered.trees) if (clear(tree.x, tree.s)) trees.push(tree)
-      for (const shrub of scattered.shrubs) if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
+      const scattered = yield* scatterSteps(this.world, left, from, size, length, thin)
+      yield* settle(trees, scattered.trees)
+      yield* settle(shrubs, scattered.shrubs)
       yield
-      const hedges = hedgerowPlants(
-        this.world,
-        left,
-        near + (band * size) / bands,
-        size,
-        size / bands,
-        thin,
-      )
-      for (const tree of hedges.trees) if (clear(tree.x, tree.s)) trees.push(tree)
-      for (const shrub of hedges.shrubs) if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
+      const hedges = yield* hedgerowSteps(this.world, left, from, size, length, thin)
+      yield* settle(trees, hedges.trees)
+      yield* settle(shrubs, hedges.shrubs)
       if (thin === 1 || (this.quality !== 'low' && node.level === 1))
-        for (const shrub of woodlandUnderstory(
-          this.world,
-          left,
-          near + (band * size) / bands,
-          size,
-          size / bands,
-          thin,
-        ))
-          if (clear(shrub.x, shrub.s)) shrubs.push(shrub)
+        yield* settle(shrubs, yield* understorySteps(this.world, left, from, size, length, thin))
       yield
     }
     grove.group.visible = false
     if (this.flora) {
-      grove.far = planFarFlora(this.world, left, near, size, size, node.level).filter((plant) =>
-        clear(plant.x, plant.s),
+      grove.far = yield* sift(
+        yield* farFloraSteps(this.world, left, near, size, size, node.level),
+        open,
+        scenerySlices.cleared,
       )
       if (grove.far.length) this.undressed.add(grove)
       if (close)
@@ -258,8 +257,9 @@ export class OpenScenery {
     }
     yield
     const houses = housesIn(this.world, left, near, size, size)
-    const boats = boatsIn(this.world, left, near, size, size)
-    const built = shoreGeometry(houses, boats, near)
+    yield
+    const boats = yield* boatSteps(this.world, left, near, size, size)
+    const built = yield* shoreSteps(houses, boats, near)
     if (built) {
       grove.shore = new THREE.Mesh(built, shoreMaterial())
       grove.shore.castShadow = close
@@ -268,10 +268,12 @@ export class OpenScenery {
     }
     if (close) grove.trunks.push(...shoreSolids(houses, boats))
     if (this.shadows && node.level < farShadowLook.levels) {
-      grove.casters = packCasters([
-        ...houseCasters(houses, (x, s) => this.world.surface(x, s)),
-        ...spacedCasters(trees),
-      ])
+      const housed = yield* houseSteps(houses, (x, s) => this.world.surface(x, s))
+      yield
+      const spaced = yield* spacedSteps(trees)
+      yield
+      grove.casters = packCasters([...housed, ...spaced])
+      yield
       if (grove.far.length) grove.floraCasters = packCasters(plantCasters(grove.far))
       yield
     }
@@ -309,31 +311,34 @@ export class OpenScenery {
         ? this.foliage.winterShrubGeometries[0]
         : this.foliage.treeGeometries[2]
     if (shrubs.length && shrubGeometry) {
-      const crowd = leafage ? crowding(shrubs) : null
-      if (crowd) unevenly(shrubs, crowd)
+      const crowd = leafage ? yield* crowdSteps(shrubs) : null
+      if (crowd) yield* unevenSteps(shrubs, crowd)
       const brush = instances(shrubGeometry, this.foliage.treeMaterial, shrubs.length)
       const shifts = new Float32Array(shrubs.length * 2)
       const [shiftX = 0, shiftY = 0] = atlasShift(3)
       const [baseX = 0, baseY = 0] = atlasShift(2)
       for (const [index, shrub] of shrubs.entries()) {
+        if (index % scenerySlices.placed === 0) yield
         brush.setMatrixAt(index, placeShrub(shrub))
         brush.setColorAt(index, tint(shrub, crowd, index))
         if (shrub.variant === 3) shifts.set([shiftX - baseX, shiftY - baseY], index * 2)
       }
       brush.geometry = shrubGeometry.clone()
       brush.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
-      brush.computeBoundingSphere()
+      yield
+      yield* boundSteps(brush)
       grove.brush = brush
       grove.group.add(brush)
     }
     if (!trees.length || !cardGeometry) return grove
     const cards = instances(cardGeometry, this.foliage.treeMaterial, trees.length)
     const shifts = new Float32Array(trees.length * 2)
-    const crowd = leafage ? crowding(trees) : null
-    const stands = crowd ? crowd.map(Math.ceil) : standingTrees(trees)
-    if (crowd) unevenly(trees, crowd)
+    const crowd = leafage ? yield* crowdSteps(trees) : null
+    const stands = crowd ? crowd.map(Math.ceil) : yield* standingSteps(trees)
+    if (crowd) yield* unevenSteps(trees, crowd)
     const casts = new Float32Array(trees.length * 3)
     for (const [index, tree] of trees.entries()) {
+      if (index % scenerySlices.placed === 0) yield
       cards.setMatrixAt(index, place(tree))
       cards.setColorAt(index, tint(tree, crowd, index))
       color.toArray(casts, index * 3)
@@ -342,7 +347,8 @@ export class OpenScenery {
     cards.geometry = cardGeometry.clone()
     cards.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
     cards.geometry.setAttribute('standWood', new THREE.InstancedBufferAttribute(stands, 1))
-    cards.computeBoundingSphere()
+    yield
+    yield* boundSteps(cards)
     grove.cards = cards
     grove.group.add(cards)
     yield
@@ -351,6 +357,7 @@ export class OpenScenery {
       pools.renderOrder = 1
       const pool = new THREE.Matrix4()
       for (const [index, tree] of trees.entries()) {
+        if (index && index % (scenerySlices.placed * 2) === 0) yield
         const reach = tree.width * canopyShade.spread
         pool.makeScale(reach, 1, reach)
         pool.elements[1] = tree.slopeX * reach
@@ -358,7 +365,8 @@ export class OpenScenery {
         pool.setPosition(tree.x, tree.ground + canopyShade.lift, near - tree.s)
         pools.setMatrixAt(index, pool)
       }
-      pools.computeBoundingSphere()
+      yield
+      yield* boundSteps(pools)
       grove.group.add(pools)
       yield
     }
@@ -371,6 +379,7 @@ export class OpenScenery {
       if (!forest.length || !geometry) continue
       const mesh = instances(geometry, this.foliage.treeMaterial, forest.length)
       for (const [index, at] of forest.entries()) {
+        if (index % scenerySlices.placed === 0) yield
         const tree = trees[at]
         if (!tree) continue
         mesh.setMatrixAt(index, place(tree))
@@ -378,9 +387,11 @@ export class OpenScenery {
       }
       mesh.castShadow = true
       mesh.customDepthMaterial = this.foliage.shadowMaterial
-      mesh.computeBoundingSphere()
+      yield
+      yield* boundSteps(mesh)
       crowns.add(mesh)
     }
+    yield
     for (const tree of trees) {
       grove.trunks.push({
         x: tree.x,

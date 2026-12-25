@@ -444,3 +444,24 @@ test('leaves expected nodes alone until they stop being expected', () => {
   expect(prime()).toBe(true)
   expect(live.has(waited)).toBe(true)
 })
+
+test('where the road section covers the ground, the square under the car is spread over frames too', () => {
+  const { lod, live, builds } = field()
+  lod.guard = lodGuard.reach
+  lod.under = Number.NEGATIVE_INFINITY
+  const budget = lodGuard.budget
+  lodGuard.budget = 0
+  lod.update(10, 10)
+  expect(live.size).toBe(0)
+  lod.update(10, 10)
+  lod.update(10, 10)
+  lod.update(10, 10)
+  expect(live.size).toBe(1)
+  lod.under = lodGuard.under
+  lod.update(200, 200)
+  const leaf = Math.floor(200 / layout.leaf)
+  expect(live.has(nodeKey({ level: 0, column: leaf, row: leaf }))).toBe(true)
+  lodGuard.budget = budget
+  expect(builds()).toBeGreaterThanOrEqual(live.size)
+  lod.guard = 0
+})

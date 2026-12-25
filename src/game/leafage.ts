@@ -1,4 +1,5 @@
 import type { Leafage, Scene, Tone } from './scenes/scene'
+import { finished, type Steps } from './steps'
 import type { Season } from './world'
 
 export const leafageLook = {
@@ -82,46 +83,76 @@ export function vary(
   return color
 }
 
-export function crowding(plants: readonly { x: number; s: number; width: number }[]) {
+type Crowded = readonly { x: number; s: number; width: number }[]
+
+export const crowdSlices = { crowded: 24, evened: 400 }
+
+export function crowding(plants: Crowded) {
+  return finished(crowdSteps(plants))
+}
+
+function cellKey(column: number, row: number) {
+  return (Math.imul(column, 65536) + row) | 0
+}
+
+function crowdAt(
+  plants: Crowded,
+  index: number,
+  firsts: ReadonlyMap<number, number>,
+  nexts: Int32Array,
+) {
+  const plant = plants[index]
+  if (!plant) return 0
   const { cell, reach, packed } = leafageLook
+  const column = Math.floor(plant.x / cell)
+  const row = Math.floor(plant.s / cell)
+  let crowd = 0
+  for (let across = -1; across <= 1; across++)
+    for (let along = -1; along <= 1; along++) {
+      if (crowd >= 1) return 1
+      let other = firsts.get(cellKey(column + across, row + along)) ?? -1
+      while (other >= 0) {
+        const near = plants[other]
+        if (near && other !== index) {
+          const span = (plant.width + near.width) * 0.5 * reach
+          const apart = (near.x - plant.x) ** 2 + (near.s - plant.s) ** 2
+          if (apart < span * span)
+            crowd = Math.fround(crowd + (1 - Math.sqrt(apart) / span) / packed)
+        }
+        other = nexts[other] as number
+      }
+    }
+  return Math.min(1, crowd)
+}
+
+export function* crowdSteps(plants: Crowded): Steps<Float32Array> {
   const crowd = new Float32Array(plants.length)
-  const cells = new Map<number, number[]>()
-  const key = (column: number, row: number) => column * 65536 + row
-  for (let index = 0; index < plants.length; index++) {
+  const nexts = new Int32Array(plants.length)
+  const firsts = new Map<number, number>()
+  const { cell } = leafageLook
+  for (let index = plants.length - 1; index >= 0; index--) {
     const plant = plants[index]
     if (!plant) continue
-    const at = key(Math.floor(plant.x / cell), Math.floor(plant.s / cell))
-    const bucket = cells.get(at)
-    if (bucket) bucket.push(index)
-    else cells.set(at, [index])
+    const at = cellKey(Math.floor(plant.x / cell), Math.floor(plant.s / cell))
+    nexts[index] = firsts.get(at) ?? -1
+    firsts.set(at, index)
   }
-  for (const [at, members] of cells)
-    for (let across = -1; across <= 1; across++)
-      for (let along = -1; along <= 1; along++) {
-        const others = cells.get(at + across * 65536 + along)
-        if (!others) continue
-        for (const index of members) {
-          const plant = plants[index]
-          if (!plant || (crowd[index] ?? 0) >= 1) continue
-          for (const other of others) {
-            const near = plants[other]
-            if (other === index || !near) continue
-            const span = (plant.width + near.width) * 0.5 * reach
-            const apart = (near.x - plant.x) ** 2 + (near.s - plant.s) ** 2
-            if (apart < span * span)
-              crowd[index] = (crowd[index] ?? 0) + (1 - Math.sqrt(apart) / span) / packed
-          }
-        }
-      }
-  for (let index = 0; index < crowd.length; index++) crowd[index] = Math.min(1, crowd[index] ?? 0)
+  for (let index = 0; index < plants.length; index++) {
+    if (index && index % crowdSlices.crowded === 0) yield
+    crowd[index] = crowdAt(plants, index, firsts, nexts)
+  }
   return crowd
 }
 
-export function unevenly(
-  plants: readonly { x: number; s: number; width: number; height: number }[],
-  crowd: ArrayLike<number>,
-) {
+type Growing = readonly { x: number; s: number; width: number; height: number }[]
+
+export function unevenly(plants: Growing, crowd: ArrayLike<number>) {
+  finished(unevenSteps(plants, crowd))
+}
+
+export function* unevenSteps(plants: Growing, crowd: ArrayLike<number>): Steps<void> {
   for (let index = 0; index < plants.length; index++) {
+    if (index && index % crowdSlices.evened === 0) yield
     const plant = plants[index]
     if (!plant) continue
     const open = 1 - (crowd[index] ?? 0) * 0.5

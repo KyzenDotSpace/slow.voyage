@@ -5,6 +5,7 @@ import { instances } from './instances'
 import { nextOrigin } from './origin'
 import type { House } from './shores'
 import { StaticGroup } from './static-group'
+import { finished, type Steps, sift } from './steps'
 import { terrainLightFrame, terrainLightMap, terrainLightShader } from './terrain-light'
 
 export const farShadowLook = {
@@ -89,11 +90,17 @@ export function softEllipseTexture(size = 64) {
   return texture
 }
 
+export const casterSlices = { spaced: 60, housed: 12 }
+
 export function spacedCasters(casters: readonly Caster[]) {
+  return finished(spacedSteps(casters))
+}
+
+export function spacedSteps(casters: readonly Caster[]): Steps<Caster[]> {
   const { cell, spacing } = farShadowLook
   const cells = new Map<number, Caster[]>()
   const key = (column: number, row: number) => column * 65536 + row
-  return casters.filter((caster) => {
+  const apart = (caster: Caster) => {
     const column = Math.floor(caster.x / cell)
     const row = Math.floor(caster.s / cell)
     for (let x = column - 1; x <= column + 1; x++)
@@ -108,7 +115,8 @@ export function spacedCasters(casters: readonly Caster[]) {
     if (home) home.push(caster)
     else cells.set(key(column, row), [caster])
     return true
-  })
+  }
+  return sift(casters, apart, casterSlices.spaced)
 }
 
 export function plantCasters(plants: readonly Boulder[]): Caster[] {
@@ -133,9 +141,18 @@ export function houseCasters(
   houses: readonly House[],
   surface: (x: number, s: number) => { height: number; slopeX: number; slopeS: number },
 ): Caster[] {
-  return houses.map((house) => {
+  return finished(houseSteps(houses, surface))
+}
+
+export function* houseSteps(
+  houses: readonly House[],
+  surface: (x: number, s: number) => { height: number; slopeX: number; slopeS: number },
+): Steps<Caster[]> {
+  const casters: Caster[] = []
+  for (const [index, house] of houses.entries()) {
+    if (index && index % casterSlices.housed === 0) yield
     const { height, slopeX, slopeS } = surface(house.x, house.s)
-    return {
+    casters.push({
       x: house.x,
       s: house.s,
       ground: height,
@@ -143,8 +160,9 @@ export function houseCasters(
       slopeS,
       width: Math.max(house.width, house.depth),
       height: Math.max(0, house.base - height) + house.height,
-    }
-  })
+    })
+  }
+  return casters
 }
 
 export function packCasters(casters: readonly Caster[]) {

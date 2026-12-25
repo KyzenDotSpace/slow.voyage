@@ -1,3 +1,5 @@
+import type { Steps } from './steps'
+
 export const canopyShade = { opacity: 0.34, spread: 0.62, lift: 0.07 }
 
 export function shadeDepth(away: number) {
@@ -28,9 +30,20 @@ export const tuftShade = { depth: 1.5, cell: 8 }
 
 export class CanopyIndex {
   private cells = new Map<string, number[]>()
-  constructor(pools: ArrayLike<number>) {
+  constructor(pools: ArrayLike<number> = []) {
+    this.add(pools, 0, pools.length)
+  }
+  static *steps(pools: ArrayLike<number>, batch = 90): Steps<CanopyIndex> {
+    const index = new CanopyIndex()
+    for (let from = 0; from < pools.length; from += batch) {
+      if (from) yield
+      index.add(pools, from, Math.min(pools.length, from + batch))
+    }
+    return index
+  }
+  private add(pools: ArrayLike<number>, from: number, to: number) {
     const { cell } = tuftShade
-    for (let index = 0; index + 2 < pools.length; index += 3) {
+    for (let index = from; index + 2 < to; index += 3) {
       const x = pools[index] ?? 0
       const s = pools[index + 1] ?? 0
       const width = pools[index + 2] ?? 0

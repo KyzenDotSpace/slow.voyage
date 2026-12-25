@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { StreamPace, streamPace } from './stream-pace'
+import { leapt, StreamPace, streamPace, tilesUnder } from './stream-pace'
 
 function cruising(speed: number, frame = 1 / 60, seconds = 3) {
   const pace = new StreamPace()
@@ -49,4 +49,17 @@ test('a jump along the road is not taken for speed', () => {
   const pace = cruising(20)
   pace.observe(60 + 5000, 3 + 1 / 60)
   expect(pace.speed).toBeLessThan(25)
+})
+
+test('only the tiles right under the car and the camera are built in one go', () => {
+  expect(tilesUnder(1260, 1254, 120)).toEqual({ from: 10, to: 10 })
+  expect(tilesUnder(1290, 1284, 120)).toEqual({ from: 10, to: 11 })
+  expect(tilesUnder(1210, 1204, 120)).toEqual({ from: 9, to: 10 })
+})
+
+test('a first frame, a reset and a teleport count as a leap, a fast frame does not', () => {
+  expect(leapt(Number.NaN, 0)).toBe(true)
+  expect(leapt(0, 500)).toBe(true)
+  expect(leapt(500, 0)).toBe(true)
+  expect(leapt(100, 108)).toBe(false)
 })

@@ -5,7 +5,7 @@ import { type Landscape, landscapeProfiles } from './landscapes'
 import { lightened, simplifierReady } from './light-model'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
-import { clearStones } from './road-clearance'
+import { clearOfRoad, stoneReach } from './road-clearance'
 import {
   type FloraGroup,
   type Footing,
@@ -19,6 +19,7 @@ import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { modelLoader } from './steady-load'
+import { finished, type Steps, sift } from './steps'
 import { sendRanges, spans, streamed, treePooling } from './tree-pool'
 import { onDryLand, woodlandCoverage } from './woodland'
 import { random, type Season, shoreHeight, type World } from './world'
@@ -46,14 +47,6 @@ export const plantLook = {
   through: 0.3,
   skyward: 0.6,
   soaked: 0.24,
-}
-
-type Steps<Result> = Generator<undefined, Result, undefined>
-
-function finished<Result>(steps: Steps<Result>) {
-  let step = steps.next()
-  while (!step.done) step = steps.next()
-  return step.value
 }
 
 export const plantLean = { share: 0.8, reach: 0.6 } as const
@@ -504,6 +497,10 @@ export function seasonKinds(kinds: Record<string, RoadsideKind>, season: Season)
   return [...shown]
 }
 
+export function openStones(world: World, stones: readonly Boulder[]) {
+  return sift(stones, (stone) => clearOfRoad(world, stone.x, stone.s, stoneReach(stone)), 24)
+}
+
 export const thicketLayout = {
   scale: 18,
   detail: 0.4,
@@ -612,7 +609,7 @@ function* sitePlants(
   )
   const bias = group.bias ?? boulderLayout.plantBias
   for (let attempt = 0; attempt < wanted * 3 && list.length < wanted; attempt++) {
-    if (attempt % boulderLayout.batch === boulderLayout.batch - 1) yield
+    if (group.clumped || attempt % boulderLayout.batch === boulderLayout.batch - 1) yield
     const s = start + rng() * length
     const side = rng() > 0.5 ? 1 : -1
     const reach = nearest + rng() ** bias * (farthest - nearest)
@@ -631,6 +628,7 @@ function* sitePlants(
         const size = spec.size[0] + member.growth * (spec.size[1] - spec.size[0])
         const plant = rooted(world, group, kind, spec, point, size, rng)
         if (plant) list.push(plant)
+        yield
       }
       continue
     }
@@ -667,7 +665,9 @@ function* plantSteps(
   group: FloraGroup | undefined,
 ): Steps<Boulder[]> {
   if (!group || !grows(group, world.settings.season)) return []
-  return clearStones(world, dressed(world, yield* sitePlants(world, start, length, rng, group)))
+  const sites = yield* sitePlants(world, start, length, rng, group)
+  yield
+  return yield* openStones(world, dressed(world, sites))
 }
 
 export function planPlants(
@@ -712,7 +712,7 @@ export function planFlora(world: World, start: number, length: number, tile: num
 
 export const farFlora = { cell: 32, jitter: 24, thinning: 3 } as const
 
-function farSites(
+function* farSites(
   world: World,
   left: number,
   near: number,
@@ -721,7 +721,8 @@ function farSites(
   level: number,
   group: FloraGroup,
   index: number,
-) {
+): Steps<Boulder[]> {
+  let tried = 0
   const list: Boulder[] = []
   const far = group.far
   if (!far || level >= far.levels) return list
@@ -735,6 +736,7 @@ function farSites(
   for (let row = Math.floor(near / cell); row < lastRow; row++)
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
       if ((latticeValue(column, row, seed + 6211 + index * 131) + 1) / 2 >= share) continue
+      if (++tried % boulderLayout.batch === 0) yield
       const rng = random(Math.imul(row, 40503) ^ Math.imul(column, 69061) ^ (seed + index * 977))
       const x = (column + 0.5) * cell + (rng() - 0.5) * jitter
       const s = (row + 0.5) * cell + (rng() - 0.5) * jitter
@@ -773,7 +775,7 @@ export function farFloraSites(
   level: number,
 ) {
   return landscapeProfiles[world.settings.landscape].flora.flatMap((group, index) =>
-    farSites(world, left, near, width, length, level, group, index),
+    finished(farSites(world, left, near, width, length, level, group, index)),
   )
 }
 
@@ -785,18 +787,38 @@ export function planFarFlora(
   length: number,
   level: number,
 ) {
+  return finished(farFloraSteps(world, left, near, width, length, level))
+}
+
+export function* farFloraSteps(
+  world: World,
+  left: number,
+  near: number,
+  width: number,
+  length: number,
+  level: number,
+): Steps<Boulder[]> {
   const { season } = world.settings
-  return landscapeProfiles[world.settings.landscape].flora.flatMap((group, index) =>
-    grows(group, season)
-      ? clearStones(
-          world,
-          dressed(world, farSites(world, left, near, width, length, level, group, index)),
-        )
-      : [],
-  )
+  const planted: Boulder[] = []
+  for (const [index, group] of landscapeProfiles[world.settings.landscape].flora.entries()) {
+    if (!grows(group, season)) continue
+    const sites = yield* farSites(world, left, near, width, length, level, group, index)
+    yield
+    for (const plant of yield* openStones(world, dressed(world, sites))) planted.push(plant)
+  }
+  return planted
 }
 
 export function planBoulders(world: World, start: number, length: number, rng: () => number) {
+  return finished(boulderSteps(world, start, length, rng))
+}
+
+export function* boulderSteps(
+  world: World,
+  start: number,
+  length: number,
+  rng: () => number,
+): Steps<Boulder[]> {
   const scene = landscapeProfiles[world.settings.landscape]
   const { count: wanted, large, small } = scene.rocks
   const kinds = scene.kinds
@@ -804,6 +826,7 @@ export function planBoulders(world: World, start: number, length: number, rng: (
   if (!world.settings.rocks) return list
   const [nearest, farthest] = widened(world, [boulderLayout.nearest, boulderLayout.farthest])
   for (let attempt = 0; attempt < wanted * 3 && list.length < wanted; attempt++) {
+    if (attempt % boulderLayout.batch === boulderLayout.batch - 1) yield
     const s = start + rng() * length
     const side = rng() > 0.5 ? 1 : -1
     const reach = nearest + rng() ** 1.6 * (farthest - nearest)
@@ -846,7 +869,8 @@ export function planBoulders(world: World, start: number, length: number, rng: (
       })
     }
   }
-  return clearStones(world, list)
+  yield
+  return yield* openStones(world, list)
 }
 
 interface PlantModel {

@@ -7,6 +7,18 @@ export const streamPace = {
   ceiling: 10,
   longestFrame: 0.1,
   jump: 60,
+  under: 40,
+}
+
+export function tilesUnder(s: number, cameraS: number, length: number) {
+  return {
+    from: Math.floor((Math.min(s, cameraS) - streamPace.under) / length),
+    to: Math.floor((Math.max(s, cameraS) + streamPace.under) / length),
+  }
+}
+
+export function leapt(from: number, to: number) {
+  return !(Math.abs(to - from) <= streamPace.jump)
 }
 
 export class StreamPace {

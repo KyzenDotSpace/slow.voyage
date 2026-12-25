@@ -5,6 +5,7 @@ import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
 import { fieldPost } from './road-signs'
+import { finished, type Steps } from './steps'
 import type { World } from './world'
 
 export const fenceLayout = {
@@ -145,11 +146,18 @@ export class ClutterKit {
   }
 
   geometry() {
+    return finished(this.geometrySteps())
+  }
+
+  *geometrySteps(): Steps<THREE.BufferGeometry | null> {
     if (!this.indices.length) return null
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3))
+    yield
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3))
+    yield
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
+    yield
     geometry.setIndex(this.indices)
     return geometry
   }
@@ -376,6 +384,13 @@ function gateSpan(hinge: FencePost, latch: FencePost, key: number): FenceSpan {
   }
 }
 
+interface FenceLine {
+  posts: number
+  gates: number
+  spans: FenceSpan[]
+  lone: Trunk[]
+}
+
 export function fenceLine(
   kit: ClutterKit | null,
   world: World,
@@ -383,6 +398,16 @@ export function fenceLine(
   length: number,
   clear?: (x: number, s: number) => boolean,
 ) {
+  return finished(fenceSteps(kit, world, start, length, clear))
+}
+
+export function* fenceSteps(
+  kit: ClutterKit | null,
+  world: World,
+  start: number,
+  length: number,
+  clear?: (x: number, s: number) => boolean,
+): Steps<FenceLine> {
   let posts = 0
   let gates = 0
   const spans: FenceSpan[] = []
@@ -397,6 +422,7 @@ export function fenceLine(
   for (const side of [-1, 1]) {
     let previous = fencePost(world, side, first - 1, clear)
     for (let bay = first; bay < last; bay++) {
+      if ((bay - first) % 3 === 0) yield
       const post = fencePost(world, side, bay, clear)
       const next = post ? fencePost(world, side, bay + 1, clear) : null
       if (post) {
@@ -585,8 +611,18 @@ export function roadsideClutter(
   length: number,
   clear?: (x: number, s: number) => boolean,
 ): Clutter {
+  return finished(clutterSteps(world, start, length, clear))
+}
+
+export function* clutterSteps(
+  world: World,
+  start: number,
+  length: number,
+  clear?: (x: number, s: number) => boolean,
+): Steps<Clutter> {
   const kit = new ClutterKit()
-  const fences = fenceLine(kit, world, start, length, clear)
+  const fences = yield* fenceSteps(kit, world, start, length, clear)
+  yield
   const spots = signSpots(world, start, length, clear)
   for (const spot of spots) signPanel(kit, spot, start)
   const feet: Trunk[] = spots.map((spot) => ({
@@ -604,8 +640,9 @@ export function roadsideClutter(
     ),
   }))
   feet.push(...fences.lone)
+  yield
   return {
-    geometry: kit.geometry(),
+    geometry: yield* kit.geometrySteps(),
     feet,
     spans: fences.spans,
     posts: fences.posts,

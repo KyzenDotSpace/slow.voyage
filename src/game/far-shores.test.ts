@@ -51,10 +51,15 @@ test('far lake shores carry villages past the scenery reach in one mesh, and non
   expect(all).not.toBeNull()
   const count = (all as THREE.Mesh).geometry.getAttribute('position').count
   expect(count).toBeGreaterThan(0)
+  const { geometry } = all as THREE.Mesh
+  const measured = geometry.clone()
+  measured.boundingSphere = null
+  measured.computeBoundingSphere()
+  expect(geometry.boundingSphere).toEqual(measured.boundingSphere)
   const everything: OpenNode[] = []
   for (let column = -20; column <= 20; column++)
     for (let row = -5; row <= 20; row++) everything.push({ level: 2, column, row })
-  far.update(x, s, everything, leaf)
+  settle(far, x, s, everything)
   expect(houses(far)).toBeNull()
   far.dispose()
 })
