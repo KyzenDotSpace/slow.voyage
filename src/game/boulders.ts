@@ -24,6 +24,7 @@ import {
   type ModelFoot,
   modelFeet,
   ringLevel,
+  ringRelief,
   standingLayout,
 } from './standing'
 import { StaticGroup } from './static-group'
@@ -1525,8 +1526,10 @@ export class Boulders {
       this.pose.quaternion.premultiply(this.tilt)
     }
     const buried = model.rock ? boulder.size * boulderLayout.sink : 0.04
-    const { soft, firm, share } = standingLayout.below
-    const below = Math.min(model.soft ? soft : firm, boulder.size * share)
+    const { soft, firm, share, relief } = standingLayout.below
+    const below =
+      Math.min(model.soft ? soft : firm, boulder.size * share) +
+      (model.rock && ring ? ringRelief(ring) * relief : 0)
     let gap = -below
     for (const { x, y, z } of model.feet) {
       this.foot.set(x * scale, y * scale, z * scale).applyQuaternion(this.pose.quaternion)

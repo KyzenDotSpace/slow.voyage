@@ -26,7 +26,7 @@ import { chevrons, delineators } from './roadside'
 import { roadsidePlanting } from './roadside-planting'
 import type { RoadsideKind } from './scenes/scene'
 import { vergeRubble } from './scrub'
-import { groundRing, ringLevel, standingLayout } from './standing'
+import { groundRing, modelFeet, ringLevel, ringRelief, standingLayout } from './standing'
 import { screeApron } from './talus'
 import { polePose, utilityLayout, utilityPoles } from './utility'
 import { hedgerowPlants, scatteredPlants, woodlandTrees } from './woodland'
@@ -177,6 +177,25 @@ interface Model {
   base: number
   height: number
   feet: readonly { x: number; y: number; z: number }[]
+  parts: readonly { geometry: THREE.BufferGeometry }[]
+}
+
+const undersides = new Map<Model, Model['feet']>()
+
+function underside(model: Model) {
+  const known = undersides.get(model)
+  if (known) return known
+  const feet = [...model.feet]
+  for (const { geometry } of model.rock ? model.parts : []) {
+    const position = geometry.getAttribute('position')
+    for (let index = 0; index < position.count; index++) {
+      const y = position.getY(index) - model.base
+      if (y < model.height * standingLayout.base)
+        feet.push({ x: position.getX(index), y, z: position.getZ(index) })
+    }
+  }
+  undersides.set(model, feet)
+  return feet
 }
 
 interface Internals {
@@ -234,7 +253,7 @@ test.each(worlds.map((world) => [world.settings.landscape, world] as const))(
       const model = kind && internal.models.get(kind)
       if (!model) return
       let gap = Number.NEGATIVE_INFINITY
-      for (const { x, y, z } of model.feet) {
+      for (const { x, y, z } of underside(model)) {
         point.set(x, y + model.base, z).applyMatrix4(matrix)
         gap = Math.max(gap, point.y - ground(point.x, -point.z))
       }
@@ -273,6 +292,20 @@ test.each(worlds.map((world) => [world.settings.landscape, world] as const))(
     expect(faults).toEqual([])
   },
 )
+
+test('a rock keeps the wide rim of its base as well as its lowest points', () => {
+  const rock = new THREE.BufferGeometry()
+  rock.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([0.7, 0, 0.1, 1, 0.05, 0.1, 1.1, 0.4, 0.1], 3),
+  )
+  expect(modelFeet([rock], 0, 1, 'rock').map((foot) => Math.round(foot.x * 10) / 10)).toEqual([
+    0.7, 1,
+  ])
+  expect(modelFeet([rock], 0, 1, 'soft')).toHaveLength(1)
+  const slope = groundRing(0, 0, [1, 2], standingLayout.sectors, (x) => x * 0.5)
+  expect(ringRelief(slope)).toBeCloseTo(2, 6)
+})
 
 test('the ring of ground samples follows a kink in the ground', () => {
   const ground = (x: number) => (x > 1 ? 5 - (x - 1) * 2 : 5)

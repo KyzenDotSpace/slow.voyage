@@ -7,9 +7,10 @@ export const standingLayout = {
   slight: 1.6,
   outer: 0.6,
   low: { rock: 0.5, wood: 0.03, soft: 0.1 },
+  base: 0.06,
   reach: [0.14, 0.28, 0.42],
   large: 2.7,
-  below: { soft: 0.07, firm: 0.1, share: 0.06 },
+  below: { soft: 0.07, firm: 0.1, share: 0.06, relief: 0.06 },
   rock: 0.95,
   plant: 0.35,
 } as const
@@ -63,6 +64,17 @@ export function ringLevel(ring: GroundRing, centre: number, dx: number, ds: numb
   return level
 }
 
+export function ringRelief({ levels, points }: GroundRing) {
+  let low = Number.POSITIVE_INFINITY
+  let high = Number.NEGATIVE_INFINITY
+  for (let index = levels.length - points; index < levels.length; index++) {
+    const level = levels[index] as number
+    low = Math.min(low, level)
+    high = Math.max(high, level)
+  }
+  return high - low
+}
+
 export function modelFeet(
   geometries: readonly THREE.BufferGeometry[],
   base: number,
@@ -97,5 +109,13 @@ export function modelFeet(
     const known = feet[point.sector]
     if (!known || point.y < known.y) feet[point.sector] = { x: point.x, y: point.y, z: point.z }
   }
-  return feet.filter((foot): foot is ModelFoot => foot !== null)
+  const lowest = feet.filter((foot): foot is ModelFoot => foot !== null)
+  return make === 'rock' ? [...lowest, ...baseRim(points, height * standingLayout.base)] : lowest
+}
+
+function baseRim(points: readonly (ModelFoot & { out: number; sector: number })[], top: number) {
+  const rim = new Map<number, ModelFoot & { out: number }>()
+  for (const point of points)
+    if (point.y < top && point.out > (rim.get(point.sector)?.out ?? 0)) rim.set(point.sector, point)
+  return [...rim.values()].map(({ x, y, z }) => ({ x, y, z }))
 }
