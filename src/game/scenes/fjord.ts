@@ -399,9 +399,11 @@ const walls: Landform = (ground, x, s, distance, seed) => {
 }
 
 const field: FieldTones = {
-  dry: '#7a844e',
+  dry: '#958c5c',
   dryness: 0.42,
-  shade: [0.7, 0.82, 0.64],
+  shade: [0.68, 0.8, 0.66],
+  patchwork: 0.7,
+  grit: 0.4,
   rock: '#6d6a64',
   soil: '#4f4a3c',
   gravel: '#96999b',
@@ -466,7 +468,7 @@ export const fjord: Scene = {
       },
     ],
   },
-  ground: { base: '#4d6a3b', light: '#7c8f52' },
+  ground: { base: '#465e36', light: '#7a8652' },
   field,
   seasons: {
     autumn: {

@@ -102,6 +102,9 @@ export interface FieldTones {
   rock: string
   soil: string
   gravel: string
+  patchwork?: number
+  grit?: number
+  sandy?: number
 }
 
 export interface Air {
