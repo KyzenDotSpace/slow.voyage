@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { MeadowMaterial, patchwork } from './ground'
 import { groundTones, landscapeProfiles, seasonLook } from './landscapes'
+import { dryTarmac, tarmacRatio, tarmacTone } from './road-surface'
 import type { Season } from './world'
 import { defaults } from './world'
 
@@ -134,4 +135,124 @@ test('alpine, highland and fjord grass is an olive green, not a lime', () => {
     const light = new THREE.Color(ground.light)
     expect(light.g).toBeLessThan(light.r * 1.45)
   }
+})
+
+const drawn = {
+  'forest-summer': {
+    tones: '5f6a36 cbdfc5 5b6656 3a2e22 5e5240 ced4bf 3a2e22',
+    amounts: [0.06, 1, 1, 0, 0.4],
+  },
+  'forest-autumn': {
+    tones: '7e7440 daddc2 5b6656 3a2e22 5e5240 ced4bf 3a2e22',
+    amounts: [0.16, 1, 1, 0, 0.4],
+  },
+  'forest-winter': {
+    tones: '5d6a52 eff3f7 5b6656 3a2e22 b2b8b6 eff1f3 3a2e22',
+    amounts: [0.18, 1, 0.45, 0, 0.4],
+  },
+  'jungle-summer': {
+    tones: '8ba24c d7eac8 5f5c4d 5b4630 5a4a36 ced4bf 5b4630',
+    amounts: [0.08, 0, 1, 0, 0.4],
+  },
+  'jungle-autumn': {
+    tones: '8ba24c d7eac8 5f5c4d 5b4630 5a4a36 ced4bf 5b4630',
+    amounts: [0.7, 0, 1, 0, 0.4],
+  },
+  'jungle-winter': {
+    tones: '927e45 d4e3c8 5f5c4d 5b4630 5c4c38 eff1f3 5b4630',
+    amounts: [0.23, 0, 0.45, 0, 0.4],
+  },
+} as const
+
+const meadowTones = [
+  'fieldDryGrass',
+  'fieldMeadowShade',
+  'fieldRock',
+  'fieldSoil',
+  'fieldGravel',
+  'fieldScrubTint',
+  'fieldThaw',
+] as const
+const meadowAmounts = [
+  'fieldDryness',
+  'fieldUndergrowth',
+  'fieldBreakup',
+  'fieldSand',
+  'fieldFoam',
+] as const
+
+test('forest and jungle hand the ground exactly the tones the owner signed off in every season', () => {
+  const meadow = material()
+  for (const landscape of ['forest', 'jungle'] as const)
+    for (const season of seasons) {
+      meadow.setAppearance({ ...defaults, landscape, season })
+      const { fieldUniforms } = meadow
+      const pinned = drawn[`${landscape}-${season}`]
+      expect(meadowTones.map((name) => fieldUniforms[name].value.getHexString()).join(' ')).toBe(
+        pinned.tones,
+      )
+      for (const [index, name] of meadowAmounts.entries())
+        expect(fieldUniforms[name].value).toBeCloseTo(pinned.amounts[index] ?? -1, 4)
+    }
+  Reflect.deleteProperty(globalThis, 'document')
+})
+
+test('forest and jungle keep their asphalt while open scenes drive on a darker grey at noon', () => {
+  const pale = new THREE.Color(tarmacTone.dry)
+  const shown = new THREE.Color()
+  for (const landscape of ['forest', 'jungle'] as const) {
+    expect(landscapeProfiles[landscape]).not.toHaveProperty('asphalt')
+    for (const noon of [0, 0.5, 1])
+      expect(dryTarmac(shown, landscape, noon).equals(pale)).toBe(true)
+  }
+  for (const landscape of open) {
+    dryTarmac(shown, landscape, 1)
+    expect(shown.g / pale.g).toBeGreaterThan(0.55)
+    expect(shown.g / pale.g).toBeLessThan(0.8)
+    const srgb = shown.clone().convertLinearToSRGB()
+    expect(Math.max(srgb.r, srgb.g, srgb.b) - Math.min(srgb.r, srgb.g, srgb.b)).toBeLessThan(0.04)
+    expect(dryTarmac(shown, landscape, 0).getHex()).toBe(pale.getHex())
+  }
+})
+
+test('rain dries under a roof back to the dry asphalt of the scene', () => {
+  const dry = dryTarmac(new THREE.Color(), 'desert', 1)
+  const ratio = tarmacRatio(new THREE.Color(), dry)
+  const back = new THREE.Color(tarmacTone.wet).multiply(ratio)
+  for (const channel of ['r', 'g', 'b'] as const) expect(back[channel]).toBeCloseTo(dry[channel], 6)
+})
+
+function hue(tone: string) {
+  const hsl = { h: 0, s: 0, l: 0 }
+  new THREE.Color(tone).getHSL(hsl, THREE.SRGBColorSpace)
+  return hsl.h * 360
+}
+
+test('no summer desert tone is red enough to streak the far dunes pink', () => {
+  const settings = { landscape: 'desert', season: 'summer' } as const
+  const ground = groundTones(settings)
+  const field = seasonLook(settings)?.field
+  if (!ground || !field) throw new Error('desert has no summer look')
+  const tones = [ground.base, ground.light, field.dry, field.soil]
+  for (const tone of tones) {
+    expect(hue(tone)).toBeGreaterThan(30)
+    expect(hue(tone)).toBeLessThan(42)
+  }
+  expect(Math.max(...tones.map(hue)) - Math.min(...tones.map(hue))).toBeLessThan(8)
+  expect(new THREE.Color(field.soil).g).toBeLessThan(new THREE.Color(field.dry).g)
+})
+
+test('the alpine verge is grey brown gravel under fresh green grass', () => {
+  const { field, ground } = landscapeProfiles.alpine
+  if (!field || !ground) throw new Error('alpine has no summer look')
+  const gravel = new THREE.Color(field.gravel)
+  expect(gravel.g).toBeLessThan(0.3)
+  expect(gravel.r).toBeGreaterThan(gravel.b)
+  expect(saturation(field.gravel)).toBeLessThan(0.15)
+  for (const tone of [ground.base, ground.light, field.dry]) {
+    expect(hue(tone)).toBeGreaterThan(65)
+    expect(hue(tone)).toBeLessThan(110)
+  }
+  const dry = new THREE.Color(field.dry)
+  expect(dry.g).toBeGreaterThan(dry.r * 1.2)
 })
