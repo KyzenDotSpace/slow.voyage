@@ -8,6 +8,8 @@ import {
   cycleStage,
   dayCycle,
   fillColor,
+  fogCover,
+  fogReach,
   lightBalance,
   mistBanks,
   noonWeight,
@@ -328,4 +330,14 @@ test('rain softens the grade and dry weather leaves it alone', () => {
     expect(rainShare(look, 1)).toBeGreaterThan(0)
   }
   expect(rainShare('saturation', 1)).toBeCloseTo(rainLook.saturation, 6)
+})
+
+test('fog hides bushes only where the air grows thick enough to swallow them', () => {
+  for (const density of [0, 0.0003, airScatter.from, 0.002])
+    expect(fogReach(density)).toBe(Number.POSITIVE_INFINITY)
+  for (const density of [0.0026, airScatter.to, 0.006]) {
+    const reach = fogReach(density)
+    expect(reach * density).toBeCloseTo(fogCover.depth, 9)
+    expect(Math.exp(-((reach * density) ** 2))).toBeLessThan(0.005)
+  }
 })

@@ -10,14 +10,24 @@ export const treePooling = {
   ranges: 32,
   near: 8,
   waiting: 128,
+  far: 300,
+  hold: 1.07,
+  lens: 1 / Math.tan(Math.PI / 6),
 } as const
 
-export type PoolPass = 'view' | 'mirror' | 'shade'
+export type PoolPass = 'view' | 'far' | 'mirror' | 'shade'
 
-const passes: readonly PoolPass[] = ['view', 'mirror', 'shade']
+const passes: readonly PoolPass[] = ['view', 'far', 'mirror', 'shade']
+
+export interface FarPlant {
+  geometry: THREE.BufferGeometry
+  tile?: readonly [number, number]
+  low?: boolean
+}
 
 export const passLayer: Record<PoolPass, number> = {
   view: treePooling.viewLayer,
+  far: treePooling.viewLayer,
   mirror: treePooling.mirrorLayer,
   shade: shadowLayer,
 }
@@ -29,11 +39,14 @@ interface Cell {
   box: THREE.Box3
   members: number[]
   revision: number
+  far: boolean
 }
 
 interface Source {
   mesh: THREE.InstancedMesh
+  far: FarPlant | null
   key: string
+  farKey: string
   count: number
   matrices: number
   colors: number
@@ -51,6 +64,7 @@ interface Held {
 interface Pool {
   mesh: THREE.InstancedMesh
   shift: THREE.InstancedBufferAttribute
+  tile: THREE.InstancedBufferAttribute | null
   sign: number
   round: number
   owners: (Held | null)[]
@@ -62,6 +76,7 @@ interface Pool {
 
 interface Kind {
   source: THREE.InstancedMesh
+  geometry: THREE.BufferGeometry
   pools: Partial<Record<PoolPass, Pool>>
   picks: Record<PoolPass, Cell[]>
 }
@@ -69,6 +84,8 @@ interface Kind {
 const sphere = new THREE.Sphere()
 const instance = new THREE.Matrix4()
 const corner = new THREE.Vector3()
+const ahead = new THREE.Vector3()
+const root = new THREE.Vector3()
 
 function keyOf(mesh: THREE.InstancedMesh) {
   const material = mesh.material as THREE.Material
@@ -103,6 +120,15 @@ function gridOf(mesh: THREE.InstancedMesh, place: THREE.Vector3) {
     cell.box.expandByPoint(corner.copy(sphere.center).addScalar(sphere.radius))
   }
   return cells
+}
+
+export function depthOf(box: THREE.Box3, eye: THREE.Vector3, forward: THREE.Vector3) {
+  const { min, max } = box
+  return (
+    (forward.x > 0 ? min.x - eye.x : max.x - eye.x) * forward.x +
+    (forward.y > 0 ? min.y - eye.y : max.y - eye.y) * forward.y +
+    (forward.z > 0 ? min.z - eye.z : max.z - eye.z) * forward.z
+  )
 }
 
 export function spans(slots: number[], most: number, near = 0) {
@@ -167,6 +193,7 @@ export class TreePool {
   private kinds = new Map<string, Kind>()
   private next = 0
   private eye = new THREE.Frustum()
+  private spot = new THREE.Vector3()
   private sun = new THREE.Frustum()
   private seen = new THREE.Matrix4()
   constructor(public parent: THREE.Object3D) {
@@ -174,12 +201,14 @@ export class TreePool {
     this.group.matrixAutoUpdate = false
     parent.add(this.group)
   }
-  adopt(mesh: THREE.InstancedMesh) {
+  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
     if (this.sources.has(mesh)) return
     mesh.layers.disableAll()
     const source: Source = {
       mesh,
+      far,
       key: keyOf(mesh),
+      farKey: far ? `far/${far.geometry.id}/${(mesh.material as THREE.Material).id}` : '',
       count: -1,
       matrices: -1,
       colors: -1,
@@ -205,13 +234,23 @@ export class TreePool {
       group && group.parent === this.parent && group.visible && mesh.visible && mesh.count,
     )
   }
-  update(camera: THREE.Camera, light: THREE.DirectionalLight) {
+  update(
+    camera: THREE.Camera,
+    light: THREE.DirectionalLight,
+    fogged: number = Number.POSITIVE_INFINITY,
+  ) {
     this.parent.updateWorldMatrix(true, false)
     camera.updateMatrixWorld()
     this.seen
       .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       .multiply(this.parent.matrixWorld)
     this.eye.setFromProjectionMatrix(this.seen, camera.coordinateSystem)
+    camera.getWorldDirection(ahead)
+    this.spot
+      .setFromMatrixPosition(camera.matrixWorld)
+      .sub(root.setFromMatrixPosition(this.parent.matrixWorld))
+    const lens = (camera.projectionMatrix.elements[5] as number) / treePooling.lens
+    const near = treePooling.far * Math.max(1, lens)
     const shading = light.castShadow
     if (shading) {
       light.updateWorldMatrix(true, false)
@@ -227,10 +266,17 @@ export class TreePool {
     for (const source of this.sources.values()) {
       if (!this.live(source)) continue
       this.survey(source)
-      const kind = this.kindOf(source)
+      const kind = this.kindOf(source.key, source.mesh, source.mesh.geometry)
+      const { far } = source
+      const thin = far ? this.kindOf(source.farKey, source.mesh, far.geometry) : null
       for (const cell of source.cells) {
         kind.picks.mirror.push(cell)
-        if (this.eye.intersectsBox(cell.box)) kind.picks.view.push(cell)
+        if (this.eye.intersectsBox(cell.box)) {
+          const depth = far ? depthOf(cell.box, this.spot, ahead) : 0
+          cell.far = depth > (cell.far ? near : near * treePooling.hold)
+          if (!thin || !cell.far) kind.picks.view.push(cell)
+          else if (!far?.low || depth < fogged) thin.picks.far.push(cell)
+        }
         if (shading && source.mesh.castShadow && this.sun.intersectsBox(cell.box))
           kind.picks.shade.push(cell)
       }
@@ -251,18 +297,18 @@ export class TreePool {
     const known = new Map(source.cells.map((cell) => [cell.key, cell]))
     source.cells = Array.from(gridOf(mesh, source.place), ([key, { box, members }]) => {
       const cell = known.get(key)
-      if (!cell) return { id: this.next++, source, key, box, members, revision: 0 }
+      if (!cell) return { id: this.next++, source, key, box, members, revision: 0, far: false }
       cell.box = box
       cell.members = members
       cell.revision++
       return cell
     })
   }
-  private kindOf(source: Source) {
-    let kind = this.kinds.get(source.key)
+  private kindOf(key: string, source: THREE.InstancedMesh, geometry: THREE.BufferGeometry) {
+    let kind = this.kinds.get(key)
     if (!kind) {
-      kind = { source: source.mesh, pools: {}, picks: { view: [], mirror: [], shade: [] } }
-      this.kinds.set(source.key, kind)
+      kind = { source, geometry, pools: {}, picks: { view: [], far: [], mirror: [], shade: [] } }
+      this.kinds.set(key, kind)
     }
     return kind
   }
@@ -276,7 +322,7 @@ export class TreePool {
     let pool = kind.pools[pass]
     if (!pool) {
       if (!total) return
-      pool = this.open(kind.source, pass, total)
+      pool = this.open(kind, pass, total)
       kind.pools[pass] = pool
     }
     if (pool.sign === sign) return
@@ -329,11 +375,13 @@ export class TreePool {
       pool.held.set(cell, held)
     }
     held.revision = cell.revision
-    const { mesh, place } = cell.source
+    const { mesh, place, far } = cell.source
+    const [across, up] = far?.tile ?? [0, 0]
     const anchor = pool.mesh.position
     const matrices = pool.mesh.instanceMatrix.array
     const colors = pool.mesh.instanceColor?.array
     const shifts = pool.shift.array
+    const tiles = pool.tile?.array
     const from = mesh.instanceMatrix.array
     const tint = mesh.instanceColor?.array
     const dx = place.x - anchor.x
@@ -362,6 +410,10 @@ export class TreePool {
       put(matrices, write + 15, from[read + 15] as number)
       put(shifts, slot * 2, -dx)
       put(shifts, slot * 2 + 1, -dz)
+      if (tiles) {
+        put(tiles, slot * 2, across)
+        put(tiles, slot * 2 + 1, up)
+      }
       if (colors)
         for (let k = 0; k < 3; k++)
           put(colors, slot * 3 + k, tint ? (tint[index * 3 + k] as number) : 1)
@@ -383,6 +435,7 @@ export class TreePool {
   private move(pool: Pool, from: number, to: number) {
     pool.mesh.instanceMatrix.array.copyWithin(to * 16, from * 16, from * 16 + 16)
     pool.shift.array.copyWithin(to * 2, from * 2, from * 2 + 2)
+    pool.tile?.array.copyWithin(to * 2, from * 2, from * 2 + 2)
     pool.mesh.instanceColor?.array.copyWithin(to * 3, from * 3, from * 3 + 3)
     const owner = pool.owners[from] as Held
     const seat = pool.seats[from] as number
@@ -402,14 +455,16 @@ export class TreePool {
     if (!ranges.length) return
     sendRanges(pool.mesh.instanceMatrix, ranges)
     sendRanges(pool.shift, ranges)
+    if (pool.tile) sendRanges(pool.tile, ranges)
     if (pool.mesh.instanceColor) sendRanges(pool.mesh.instanceColor, ranges)
   }
-  private open(source: THREE.InstancedMesh, pass: PoolPass, total: number): Pool {
+  private open({ source, geometry: shape }: Kind, pass: PoolPass, total: number): Pool {
     const geometry = new THREE.BufferGeometry()
-    geometry.setIndex(source.geometry.index)
-    for (const [name, attribute] of Object.entries(source.geometry.attributes))
+    geometry.setIndex(shape.index)
+    for (const [name, attribute] of Object.entries(shape.attributes))
       geometry.setAttribute(name, attribute)
-    geometry.boundingSphere = source.geometry.boundingSphere
+    geometry.boundingSphere = shape.boundingSphere
+    geometry.drawRange = shape.drawRange
     const mesh = new THREE.InstancedMesh(geometry, source.material, 0)
     mesh.name = `tree-pool-${pass}`
     mesh.frustumCulled = false
@@ -422,6 +477,7 @@ export class TreePool {
     const pool: Pool = {
       mesh,
       shift: new THREE.InstancedBufferAttribute(new Float32Array(0), 2),
+      tile: null,
       sign: 0,
       round: 0,
       owners: [],
@@ -447,6 +503,10 @@ export class TreePool {
       )
     pool.shift = streamed(new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2))
     mesh.geometry.setAttribute('treeShift', pool.shift)
+    if (pass === 'far') {
+      pool.tile = streamed(new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2))
+      mesh.geometry.setAttribute('atlasShift', pool.tile)
+    }
     pool.sign = 0
     this.empty(pool)
   }
