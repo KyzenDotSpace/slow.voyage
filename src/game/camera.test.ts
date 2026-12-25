@@ -458,6 +458,25 @@ test('the chase camera swings toward the line of travel while the car slides', (
   expect(settle(-6) - straight).toBeCloseTo(slide * cameraSwing.share, 1)
 })
 
+test('the chase camera ignores sideways slip in reverse and turns more slowly', () => {
+  const swept = (speed: number, lateralSpeed: number, seconds: number) => {
+    const { view, subject, world } = fixture()
+    const moving = { ...subject, speed, lateralSpeed }
+    const angle = () => {
+      const camera = view.camera.position
+      return Math.atan2(camera.x - moving.x, camera.z + moving.s) - subject.yaw
+    }
+    for (let i = 0; i < 240; i++) view.update(moving, world, 'chase', 1 / 60)
+    const settled = angle()
+    moving.yaw += 0.6
+    for (let i = 0; i < seconds * 60; i++) view.update(moving, world, 'chase', 1 / 60)
+    return { settled, turned: Math.abs(angle() - settled) }
+  }
+  expect(swept(-6, 3, 0.5).settled).toBeCloseTo(swept(-6, 0, 0.5).settled, 3)
+  expect(swept(-6, 0, 0.5).turned).toBeLessThan(swept(6, 0, 0.5).turned * 0.75)
+  expect(swept(-6, 0, 5).turned).toBeCloseTo(0.6, 1)
+})
+
 test('ABS judders the view in fine beats at the pulse rate, firmer from the seat', () => {
   const swing = (mode: 'cockpit' | 'chase', pulsing: boolean) => {
     const { view, subject, world, camera } = fixture()

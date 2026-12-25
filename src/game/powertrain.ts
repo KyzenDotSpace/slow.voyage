@@ -260,6 +260,8 @@ export class Gearbox {
   shifts = 0
   manual = false
   neutral = false
+  backing = false
+  reverseTop = 0
   limited = false
   cutting = false
   lug = 0
@@ -342,8 +344,12 @@ export class Gearbox {
     this.rpm = damp(this.rpm, 0, stall.fade, dt)
     return true
   }
+  private top(gear: number) {
+    if (gear < 0 && this.reverseTop > 0) return this.reverseTop
+    return this.profile.gearTops[Math.max(1, gear) - 1] ?? 1
+  }
   engagedRpm(speed: number, gear = this.gear) {
-    const top = this.profile.gearTops[Math.max(1, gear) - 1] ?? 1
+    const top = this.top(gear)
     return (this.profile.redline * Math.abs(speed)) / top
   }
   revs(speed: number) {
@@ -422,9 +428,14 @@ export class Gearbox {
     const { share, from, span } = coastDrag
     return this.engineBraking(speed) * share * clamp((speed - from) / span, 0, 1)
   }
+  trailing(speed: number) {
+    if (speed >= 0 || this.gear > 0) return 0
+    const { share, from, span } = coastDrag
+    return this.engineBraking(speed) * share * clamp((-speed - from / 2) / span, 0, 1)
+  }
   engineBraking(speed: number) {
     const tops = this.profile.gearTops
-    const top = tops[Math.max(1, this.gear) - 1] ?? 1
+    const top = this.top(this.gear)
     const tallest = tops[tops.length - 1] ?? top
     const { base, revs, leverage } = stickShift.braking
     return (
@@ -467,12 +478,13 @@ export class Gearbox {
       return
     }
     if (!manual) {
-      if (speed < -0.1) this.gear = 1
+      if (speed < -0.1 || this.backing) this.select(-1)
+      else if (this.gear < 0) this.select(1)
       else if (this.shifting === 0) this.selectGear(speed, drive, slowing)
     }
     this.settleShift()
     const first = Math.abs(this.gear) === 1
-    const launching = first && Math.abs(speed) < (profile.gearTops[0] ?? 1) * 0.35
+    const launching = first && Math.abs(speed) < this.top(this.gear) * 0.35
     const clutch = launching
       ? profile.idle + (profile.redline - profile.idle) * profile.launch * drive
       : 0
@@ -527,7 +539,7 @@ export class Gearbox {
   shown(speed: number) {
     if (this.neutral) return 0
     if (this.manual) return this.gear
-    if (speed < -0.1) return -1
+    if (speed < -0.1 || this.gear < 0) return -1
     if (speed < 0.1 && this.load < 0.05) return 0
     return this.gear
   }
@@ -581,6 +593,11 @@ export class Gearbox {
       this.gear = gear
     }
     this.shifting = profile.shiftSeconds * 0.7
+    this.shifts++
+  }
+  private select(gear: number) {
+    if (Math.sign(this.gear) === gear) return
+    this.gear = gear
     this.shifts++
   }
   private selectGear(speed: number, throttle: number, slowing: boolean) {

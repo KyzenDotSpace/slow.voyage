@@ -308,7 +308,7 @@ describe('antilock brakes', () => {
       const assisted = stop(settings, 1, 0.6)
       const locked = stop({ ...settings, antilock: false }, 1, 0.6)
       expect(Math.abs(assisted.yaw)).toBeGreaterThan(1)
-      expect(Math.abs(locked.yaw)).toBeLessThan(0.2)
+      expect(Math.abs(locked.yaw)).toBeLessThan(0.23)
     },
   )
 

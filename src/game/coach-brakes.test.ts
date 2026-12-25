@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { BodyLean, bodyDive } from './body-lean'
+import { attitude, BodyLean } from './body-lean'
 import { neutralInput } from './controls'
 import { CarPhysics } from './physics'
+import { vehicleMetrics } from './vehicles'
 import { defaults, type Settings, World } from './world'
 
 class FlatWorld extends World {
@@ -65,13 +66,13 @@ describe('a loaded coach braking', () => {
     const lean = new BodyLean()
     let deepest = 0
     for (const load of run.loads) {
-      lean.step(load, 'bus', step)
+      lean.step(load, vehicleMetrics.bus, step)
       deepest = Math.min(deepest, lean.pitch)
     }
-    expect(-deepest).toBeGreaterThan(0.5 * bodyDive.bus)
+    expect(-deepest).toBeGreaterThan(0.5 * attitude(vehicleMetrics.bus).pitch)
     let rebound = 0
     for (let frame = 0; frame < 240; frame++) {
-      lean.step(0, 'bus', step)
+      lean.step(0, vehicleMetrics.bus, step)
       rebound = Math.max(rebound, lean.pitch)
     }
     expect(rebound).toBeGreaterThan(0.1 * -deepest)

@@ -1,5 +1,5 @@
 import type * as THREE from 'three'
-import { BodyLean } from './body-lean'
+import { BodyLean, type Springs } from './body-lean'
 import { CarModel } from './car'
 import { bodyFor } from './car-bodies'
 import type { LampGlow } from './lamp-glows'
@@ -7,6 +7,7 @@ import { LoftCarModel } from './loft-car'
 import { isLoftVehicle } from './loft-vehicles'
 import { MotorcycleModel } from './motorcycle'
 import type { ChassisPose, WheelState } from './suspension'
+import { vehicleMetrics } from './vehicles'
 import { clamp, damp, type Settings, type Vehicle } from './world'
 
 export interface VehicleModel {
@@ -58,9 +59,11 @@ export function positionVehicle(
   vehicle: Vehicle,
   dt: number,
   forwardLoad = 0,
+  sideLoad = 0,
+  springs: Springs = vehicleMetrics[vehicle],
 ) {
   if (vehicle !== 'motorcycle') model.lean ??= new BodyLean()
-  const lean = model.lean?.step(forwardLoad, vehicle, dt)
+  const lean = model.lean?.step(forwardLoad, springs, dt, sideLoad)
   model.group.position.set(pose.x, pose.y, -pose.s)
   model.group.rotation.order = 'YXZ'
   model.group.rotation.y = pose.yaw
@@ -73,5 +76,5 @@ export function positionVehicle(
           5.5,
           dt,
         )
-      : pose.roll
+      : pose.roll + (lean?.roll ?? 0)
 }

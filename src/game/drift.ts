@@ -1,15 +1,22 @@
+import type { Drivetrain } from './vehicles'
 import { clamp } from './world'
 
 export const drift = {
   entrySpeed: 7,
-  powerEntry: 0.2,
+  powerEntry: { rear: 0.16, all: 0.2, front: Number.POSITIVE_INFINITY } satisfies Record<
+    Drivetrain,
+    number
+  >,
+  power: { rear: 1, all: 0.8, front: 0 } satisfies Record<Drivetrain, number>,
+  looseReach: 0.14,
+  nimble: { wheelbase: 2.75, least: 0.4 },
   release: 0.08,
   settle: 0.45,
   slowest: 5,
   throttleSlide: 0.25,
-  hold: 0.42,
+  hold: 0.36,
   holdReach: 0.2,
-  throttleReach: 0.08,
+  throttleReach: 0.14,
   pull: 3,
   most: 1.4,
   response: 14,
@@ -45,11 +52,21 @@ export class Drift {
   angle = 0
   rate = 0
   time = 0
+  layout: Drivetrain = 'rear'
+  loose = 0
+  nimble = 1
   private calm = 0
 
   reset() {
     this.active = false
     this.angle = this.rate = this.time = this.calm = 0
+  }
+
+  fit(layout: Drivetrain, wheelbase: number, grip: number) {
+    this.layout = layout
+    this.nimble = clamp(drift.nimble.wheelbase / wheelbase, drift.nimble.least, 1)
+    this.loose = clamp(1 - grip, 0, 1)
+    return this
   }
 
   update(pose: DriftPose, handbrake: boolean, powerSlide: boolean, grounded: boolean, dt: number) {
@@ -65,7 +82,7 @@ export class Drift {
     }
     if (!this.active) {
       const pulled = handbrake && speed > drift.entrySpeed
-      const powered = powerSlide && Math.abs(this.angle) > drift.powerEntry
+      const powered = powerSlide && Math.abs(this.angle) > drift.powerEntry[this.layout]
       if (pulled || powered) {
         this.active = true
         this.calm = this.time = 0
@@ -83,12 +100,18 @@ export class Drift {
 
   limit(steer: number, throttle: number) {
     const into = clamp(steer * Math.sign(this.angle), -1, 1)
-    return drift.hold + drift.holdReach * into + drift.throttleReach * clamp(throttle, 0, 1)
+    return (
+      (drift.hold +
+        drift.holdReach * into +
+        drift.throttleReach * clamp(throttle, 0, 1) +
+        drift.looseReach * this.loose) *
+      this.nimble
+    )
   }
 
   target(steer: number, throttle: number, handbrake: boolean) {
     if (handbrake) return this.limit(steer, throttle) + drift.handbrakeReach
-    return throttle > drift.lift ? this.limit(steer, throttle) : 0
+    return throttle > drift.lift ? this.limit(steer, throttle) * drift.power[this.layout] : 0
   }
 
   balance(
@@ -112,6 +135,6 @@ export class Drift {
 
   rearGrip(throttle: number) {
     if (!this.active) return 1
-    return 1 - drift.throttleSlide * clamp(throttle, 0, 1)
+    return 1 - drift.throttleSlide * drift.power[this.layout] * clamp(throttle, 0, 1)
   }
 }

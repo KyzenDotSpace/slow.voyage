@@ -206,7 +206,7 @@ export class LoftCarModel {
       pivot.position.y =
         (this.wheelRadii[i] ?? this.wheelRadius) +
         state.offset +
-        (this.lean ? wheelDrop(this.lean, pivot.position.z) : 0)
+        (this.lean ? wheelDrop(this.lean, pivot.position.z, pivot.position.x) : 0)
       pivot.rotation.y = state.steering
       wheel.rotation.x = state.rotation
     }

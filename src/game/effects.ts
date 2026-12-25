@@ -7,7 +7,6 @@ import { fieldTone, landscapeProfiles } from './landscapes'
 import { worldZ } from './origin'
 import { type EffectsLevel, Particles, particleKind } from './particles'
 import type { CarPhysics } from './physics'
-import { roadCoordinates, roadLayout } from './road'
 import { rainFalling } from './road-film'
 import { snowLies } from './snow'
 import type { WheelState } from './suspension'
@@ -33,6 +32,13 @@ export const effectsLayout = {
   roostSlip: 0.3,
   roostSpan: 0.6,
   roostPace: 0.45,
+  scrubFrom: 1,
+  scrubSpan: 6,
+  scrubDust: 0.9,
+  scrubMire: 0.7,
+  scrubSpray: 0.35,
+  scrubFling: 0.3,
+  scrubMost: 3.5,
   mireSpray: 0.8,
   hazeFloor: 0.04,
   hazeShare: 0.45,
@@ -115,6 +121,7 @@ export function wheelPlume(
   out: Plume,
   wheel: Pick<WheelState, 'onRoad' | 'sand' | 'slip' | 'locked' | 'puddle' | 'contact'> & {
     heat?: number
+    lateralSpeed?: number
   },
   speed: number,
   ground: {
@@ -143,6 +150,9 @@ export function wheelPlume(
   const pace = clamp01(
     (speed - effectsLayout.dustStart) / (effectsLayout.dustFull - effectsLayout.dustStart),
   )
+  const scrub = clamp01(
+    (Math.abs(wheel.lateralSpeed ?? 0) - effectsLayout.scrubFrom) / effectsLayout.scrubSpan,
+  )
   if (!wheel.onRoad) {
     const roost = clamp01((wheel.slip - effectsLayout.roostSlip) / effectsLayout.roostSpan)
     const drive = Math.max(pace, roost * effectsLayout.roostPace)
@@ -150,12 +160,14 @@ export function wheelPlume(
     if (ground.wet && !ground.snowy) {
       out.kind = 'spray'
       out.soil = true
-      out.strength = drive ** 0.8 * effectsLayout.mireSpray * (1 + roost * 0.5)
+      out.strength =
+        drive ** 0.8 * effectsLayout.mireSpray * (1 + roost * 0.5 + scrub * effectsLayout.scrubMire)
       return out
     }
     out.kind = 'dust'
     out.roost = roost
-    out.strength = drive * ground.cover * (1 + Math.min(1, wheel.slip))
+    out.strength =
+      drive * ground.cover * (1 + Math.min(1, wheel.slip) + scrub * effectsLayout.scrubDust)
     return out
   }
   const spin = Math.max(
@@ -179,7 +191,7 @@ export function wheelPlume(
     const sheen =
       Math.min(1, (ground.damp ?? 1) * 2) * (ground.raining === false ? effectsLayout.mist : 1)
     out.strength = Math.min(1, spray) ** 0.8 * (0.65 * sheen + out.water * 0.5)
-    out.strength += Math.max(0, spin) * 0.4
+    out.strength += Math.max(0, spin) * 0.4 + scrub * effectsLayout.scrubSpray
     return out
   }
   const haze = ground.tyres * pace
@@ -188,6 +200,11 @@ export function wheelPlume(
   out.strength = haze * effectsLayout.hazeShare
   out.reach = effectsLayout.hazeReach
   return out
+}
+
+export function scrubFling(lateral = 0) {
+  const { scrubFling: share, scrubMost: most } = effectsLayout
+  return Math.max(-most, Math.min(most, lateral * share))
 }
 
 export const dripLayout = { seconds: 3.2, rate: 70, sill: 0.32, keep: 0.92, enter: 0.5 } as const
@@ -270,7 +287,7 @@ export class RoadEffects {
   update(p: CarPhysics, world: World, active: boolean, seconds: number, dt: number, tyres = 0) {
     const particles = this.particles
     if (!particles.capacity) return
-    const speed = Math.abs(p.speed)
+    const speed = Math.hypot(p.speed, p.lateralSpeed)
     const forwardX = -Math.sin(p.yaw)
     const forwardZ = -Math.cos(p.yaw)
     const rightX = Math.cos(p.yaw)
@@ -303,9 +320,7 @@ export class RoadEffects {
       ground.wet = wet && wheel.shelter < 0.5
       ground.cover = 0
       if (!wheel.onRoad && !p.wading) {
-        const verge =
-          Math.abs(roadCoordinates(world, wheel.x, wheel.s).distance) <
-          world.roadway.halfWidth + roadLayout.shoulder + roadLayout.verge
+        const verge = wheel.verge === true
         ground.cover = groundCover(this.snowy, wheel.sand, verge, this.grass)
         this.tone.copy(verge ? this.verge : this.dust)
       } else this.tone.copy(this.dust)
@@ -332,6 +347,7 @@ export class RoadEffects {
         continue
       }
       const outward = Math.sign(wheel.localX)
+      const push = scrubFling(wheel.lateralSpeed)
       const x = wheel.x + forwardX * -0.3
       const z = worldZ(wheel.s) + forwardZ * -0.3
       const y = wheel.ground
@@ -367,7 +383,7 @@ export class RoadEffects {
             plume.roost *
             (effectsLayout.dustFling[0] + r3 * effectsLayout.dustFling[1]) *
             (p.speed < -0.5 ? -1 : 1)
-          const fan = outward * (1.2 + r3 * 2.6 * lift)
+          const fan = outward * (1.2 + r3 * 2.6 * lift) + push * (0.5 + r3)
           const wisp = reach < 1
           const lag = Math.random() * dt
           particles.emit(
@@ -432,6 +448,7 @@ export class RoadEffects {
     const z = worldZ(wheel.s) - moveZ * heel
     const y = wheel.ground
     const outward = Math.sign(wheel.localX)
+    const push = scrubFling(wheel.lateralSpeed)
     const level = strength * share * particles.rate * dt * wakeDensity(speed)
     const fill = 1 / Math.sqrt(particles.rate)
     let carry = (this.carry[index] ?? 0) + plumeRates[kind] * level
@@ -442,7 +459,7 @@ export class RoadEffects {
       const r2 = Math.random() - 0.5
       const r3 = Math.random()
       const keep = 0.3 + Math.random() * 0.3
-      const fan = (outward || Math.sign(r1)) * (0.1 + r3 * (0.4 + water * 0.7))
+      const fan = (outward || Math.sign(r1)) * (0.1 + r3 * (0.4 + water * 0.7)) + push * r3
       const lift = 0.05 + r3 * r3 * 0.3
       particles.emit(
         particleKind.mist,
@@ -478,7 +495,8 @@ export class RoadEffects {
       const d2 = Math.random()
       const d3 = Math.random()
       const keep = 0.5 + d3 * 0.35
-      const fan = (outward || Math.sign(d1)) * (0.2 + d2 * (1.1 + water * 3.2)) + d1 * 0.7
+      const fan =
+        (outward || Math.sign(d1)) * (0.2 + d2 * (1.1 + water * 3.2)) + d1 * 0.7 + push * d2
       particles.emit(
         particleKind.drop,
         x - moveX * lag + rightX * d1 * 0.2,

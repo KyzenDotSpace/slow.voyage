@@ -255,12 +255,14 @@ export class Draws {
 export interface Surface extends Slope {
   onRoad: boolean
   sand: boolean
+  verge?: boolean
 }
 
 export class SurfaceSample implements Surface {
   height = 0
   onRoad = false
   sand = false
+  verge?: boolean = false
   slopeX = 0
   slopeS = 0
 }
@@ -589,6 +591,8 @@ export class World {
     if (!onRoad) {
       groundSurface(this, x, s, into) ?? openSurface(this, x, s, into)
       into.sand = this.sandy(into.height, distance)
+      into.verge =
+        Math.abs(distance) < this.roadway.halfWidth + roadLayout.shoulder + roadLayout.verge
       return into
     }
     const grade = road.dy / (1 + road.dx * road.dx)
@@ -596,7 +600,7 @@ export class World {
     into.height =
       roadLevel(road, distance, this.roadway) -
       potholeDepth(this.settings.roadWear, this.bed, along, distance)
-    into.sand = false
+    into.sand = into.verge = false
     into.slopeX = grade * road.dx + fall * Math.cos(road.yaw)
     into.slopeS = grade + fall * Math.sin(road.yaw)
     return into

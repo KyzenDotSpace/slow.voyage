@@ -17,8 +17,9 @@ import { Overtaker, overtaking, turnLength } from './overtake'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
 import { steeringLimit } from './steering'
+import { slipFor } from './tires'
 import { type Mark, type Way, Wayfinder, type WayRequest, wayfinding } from './wayfinder'
-import { angleDifference, clamp, random, type World } from './world'
+import { angleDifference, clamp, random, type Settings, type World } from './world'
 
 export const racecraft = {
   spacing: 5,
@@ -38,7 +39,8 @@ export const racecraft = {
   lengthWeight: 0.00002,
   biasWeight: 0.0000003,
   headingWeight: 0.004,
-  cornering: 0.97,
+  cornering: 1.01,
+  slippery: { below: 0.9, cornering: 1 },
   braking: 0.95,
   rider: { cornering: 0.82, braking: 0.75, margin: 0.55 },
   crest: 0.55,
@@ -51,7 +53,8 @@ export const racecraft = {
   judgementCell: 140,
   judgementSway: 0.05,
   confidence: { calm: 1, wander: 0.03, settle: 9, shaken: 0.84, regain: 0.012 },
-  pursuit: { base: 4, perSpeed: 0.32, least: 6, most: 36, track: 0.8, hold: 0.6 },
+  pursuit: { base: 4, perSpeed: 0.36, least: 6, most: 36, track: 0.8, hold: 0.6 },
+  slip: { lead: 0.15, share: 0.6, wheelbase: 2.75 },
   wobble: { size: 0.12, settle: 0.7 },
   kerbward: { ahead: 6, tight: 0.9 },
   boost: {
@@ -101,6 +104,7 @@ export const roaming = {
   lateral: 0.4,
   steepDown: 0.3,
   descent: 6,
+  sidelong: { from: 0.45, span: 0.25, speed: 6, tipping: 0.6, catch: 0.2 },
   tight: { penalty: 1, speed: 4, ahead: 12 },
   climb: 0.62,
   reach: { base: 3.5, wheelbase: 1.2, perSpeed: 0.35, most: 12 },
@@ -662,7 +666,13 @@ export class Pilot {
     this.mode = 'roam'
     if (behind && this.fallingAhead(car)) this.shedding = true
     if (Math.abs(bearing) < roaming.turned || Math.abs(v) < roaming.creep) this.shedding = false
-    const pedals = this.pedalTo(car, this.roamSpeed(car, way, nearest, bearing), steer)
+    const tipping = clamp(
+      (Math.abs(car.roll) - roaming.sidelong.tipping) / roaming.sidelong.catch,
+      0,
+      v > roaming.creep ? 1 : 0,
+    )
+    const caught = steer + (Math.sign(car.roll) - steer) * tipping
+    const pedals = this.pedalTo(car, this.roamSpeed(car, way, nearest, bearing), caught)
     if (this.shedding) return { ...pedals, throttle: 0, brake: 1 }
     return shoving ? { ...pedals, throttle: 1, brake: 0 } : pedals
   }
@@ -688,6 +698,9 @@ export class Pilot {
     const settings = car.world.settings
     const lateral = surfaceGrip(settings, false, car.sand) * gravity * roaming.lateral
     let target = roaming.top * clamp(1 - Math.abs(bearing) / 1.3, 0.25, 1)
+    const { from: level, span: lean, speed } = roaming.sidelong
+    const leaning = clamp((Math.abs(car.roll) - level) / lean, 0, 1)
+    target = Math.min(target, roaming.top + (speed - roaming.top) * leaning)
     let travelled = 0
     let previous = Number.NaN
     for (let i = from; i < way.x.length - 1 && travelled < 24; i++) {
@@ -1485,14 +1498,16 @@ export class Pilot {
     const tipping = chassis.trackWidth
       ? (chassis.trackWidth / (2 * chassis.centerOfMassHeight)) * racecraft.wary
       : Number.POSITIVE_INFINITY
-    const grip =
-      Math.min(car.corneringGrip(true) * car.tyreGrip, racecraft.ceiling, tipping) * gravity
+    const hold = car.corneringGrip(true) * car.tyreGrip
+    const grip = Math.min(hold, racecraft.ceiling, tipping) * gravity
     const limits = settings.vehicle === 'motorcycle' ? racecraft.rider : racecraft
     const confidence = this.confidence
     const bike = settings.vehicle === 'motorcycle'
+    const cornering =
+      !bike && hold < racecraft.slippery.below ? racecraft.slippery.cornering : limits.cornering
     for (let i = 0; i < count; i++) {
       const sure = judgement(this.seed, line.along[i] as number) * confidence
-      const lateral = grip * limits.cornering * (bike ? Math.min(1, sure) : sure)
+      const lateral = grip * cornering * (bike ? Math.min(1, sure) : sure)
       let k = Math.max(curvature[i] as number, 0.00001)
       if (bike && i > 0 && i < count - 1) {
         const bend =
@@ -1586,7 +1601,12 @@ export class Pilot {
         (settings.roadMode === 'straight' ? 0.25 : settings.vehicle === 'motorcycle' ? 0.45 : 1)
     const aimX = aim.x + aim.normalX * wobble - car.x
     const aimS = aim.s + aim.normalS * wobble - car.s
-    const right = aimX * Math.cos(car.yaw) + aimS * Math.sin(car.yaw) + (line.count > 1 ? drift : 0)
+    const course =
+      car.yaw -
+      (settings.vehicle === 'motorcycle'
+        ? 0
+        : this.carriedSlip(v, index + step, wheelbase, settings))
+    const right = aimX * Math.cos(course) + aimS * Math.sin(course) + (line.count > 1 ? drift : 0)
     const length = Math.max(1, aimX * aimX + aimS * aimS)
     let curvature = (-2 * right) / length
     if (car.world.settings.vehicle === 'motorcycle' && v > 0) {
@@ -1594,6 +1614,22 @@ export class Pilot {
       curvature = clamp(curvature, -limit, limit)
     }
     return Math.atan(wheelbase * curvature) / steeringLimit(car.speed, car.world.settings.vehicle)
+  }
+
+  private carriedSlip(v: number, at: number, wheelbase: number, settings: Settings) {
+    const line = this.line
+    if (line.count < 3 || line.limit <= 0) return 0
+    const rules = racecraft.slip
+    const i = clamp(Math.round(at + (v * rules.lead) / racecraft.spacing), 1, line.count - 2)
+    const ax = (line.x[i] as number) - (line.x[i - 1] as number)
+    const as = (line.s[i] as number) - (line.s[i - 1] as number)
+    const bx = (line.x[i + 1] as number) - (line.x[i] as number)
+    const bs = (line.s[i + 1] as number) - (line.s[i] as number)
+    const side = Math.sign(ax * bs - as * bx)
+    const share = (v * v * (this.curvature[i] as number)) / line.limit
+    return (
+      side * rules.share * Math.min(1, rules.wheelbase / wheelbase) * slipFor(settings, share, v)
+    )
   }
 
   private press(nitro: Nitro, throttle: number, dt: number) {

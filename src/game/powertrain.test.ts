@@ -255,7 +255,7 @@ describe('gearbox', () => {
     const gearbox = new Gearbox(engineProfiles.touring)
     hold(gearbox, -3, 0, 1)
     expect(gearbox.label(-3)).toBe('R')
-    expect(gearbox.gear).toBe(1)
+    expect(gearbox.gear).toBe(-1)
   })
 })
 

@@ -57,6 +57,7 @@ export interface WheelState {
   slopeS: number
   onRoad: boolean
   sand: boolean
+  verge?: boolean
   puddle: number
   shelter: number
   contact: boolean
@@ -180,6 +181,7 @@ export class Suspension {
       raised.slopeS = ground.slopeS
       raised.onRoad = ground.onRoad
       raised.sand = ground.sand
+      raised.verge = ground.verge === true
     }
     raised.lift = 0
     for (const trunk of this.mounds) {
@@ -301,6 +303,7 @@ export class Suspension {
       wheel.s = contactS
       wheel.onRoad = governing.onRoad
       wheel.sand = governing.sand
+      wheel.verge = governing.verge
       const { weather } = this.world.settings
       const covered = governing.onRoad && underRoof(this.world, contactS)
       const soaked = governing.onRoad && this.world.film.level < 1
