@@ -119,11 +119,11 @@ test('no cabin part pokes through the doors, wings or roof', () => {
   expect([...poking]).toEqual([])
 })
 
-test('the new body leaves every handling number where it was', () => {
+test('the new body keeps the agreed handling numbers', () => {
   expect(metrics).toEqual({
     acceleration: 6.47,
-    reverse: 12,
-    reverseSpeed: 12,
+    reverse: 9,
+    reverseSpeed: 9.5,
     jerk: 48,
     brake: 14,
     brakeReach: 1,

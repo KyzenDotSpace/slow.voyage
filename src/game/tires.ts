@@ -65,13 +65,79 @@ export function crawlHold(wheel: Pick<WheelState, 'onRoad' | 'slopeX' | 'slopeS'
   )
 }
 
-export const slipCurve = { peak: 0.14, full: 0.6, moving: 3 }
+export const slipCurve = {
+  peak: 0.14,
+  full: 0.6,
+  moving: 3,
+  steady: 14,
+  rolling: { from: 2, span: 6 },
+  bite: 0.35,
+  fast: { from: 40, span: 50, bite: 0.8 },
+}
+
+export interface TyreCurve {
+  peak: number
+  slide: number
+}
+
+export const tyreCurves = {
+  dry: { peak: 0.08, slide: 0.82 },
+  wet: { peak: 0.09, slide: 0.66 },
+  snow: { peak: 0.15, slide: 0.8 },
+  gravel: { peak: 0.18, slide: 0.9 },
+  grass: { peak: 0.16, slide: 0.86 },
+  sand: { peak: 0.2, slide: 0.94 },
+} satisfies Record<string, TyreCurve>
+
+export const loadSensitivity = { share: 0.03, least: 0.86, most: 1.05 }
+
+export function loadedGrip(load: number, mean: number) {
+  const { share, least, most } = loadSensitivity
+  return mean > 0 ? clamp(1 - share * (load / mean - 1), least, most) : 1
+}
+
+export function slipReach(peak: number, pace: number) {
+  return pace > slipCurve.steady ? (peak * slipCurve.steady) / pace : peak
+}
+
+export function biteShare(pace: number) {
+  const { bite, fast } = slipCurve
+  return bite + (fast.bite - bite) * clamp((pace - fast.from) / fast.span, 0, 1)
+}
+
+export function slipFor(settings: Settings, share: number, pace: number) {
+  const left = (1 - clamp(share, 0, 0.97)) / (1 - biteShare(pace))
+  return left >= 1 ? 0 : slipReach(pavedCurve(settings).peak, pace) * (1 - left ** 0.25)
+}
+
+export function slipRise(lateral: number, longitudinal: number, peak: number) {
+  const pace = Math.hypot(lateral, longitudinal)
+  const settled = clamp((pace - slipCurve.rolling.from) / slipCurve.rolling.span, 0, 1)
+  if (settled === 0) return 1
+  const reach = slipReach(peak, pace)
+  const angle = Math.atan2(Math.abs(lateral), Math.abs(longitudinal))
+  if (angle >= reach) return 1
+  const left = 1 - angle / reach
+  return 1 - (1 - biteShare(pace)) * left ** 4 * settled
+}
 
 function slidingGrip(settings: Settings) {
   if (snowLies(settings)) return lockedGrip.snow
   return settings.weather === 'rain' || settings.weather === 'storm'
     ? lockedGrip.wet
     : lockedGrip.dry
+}
+
+function looseCurve(settings: Settings, wheel: Pick<WheelState, 'sand' | 'verge'>): TyreCurve {
+  if (snowLies(settings)) return tyreCurves.snow
+  return wheel.sand ? tyreCurves.sand : wheel.verge ? tyreCurves.gravel : tyreCurves.grass
+}
+
+function pavedCurve(settings: Settings): TyreCurve {
+  if (snowLies(settings)) return tyreCurves.snow
+  return settings.weather === 'rain' || settings.weather === 'storm'
+    ? tyreCurves.wet
+    : tyreCurves.dry
 }
 
 export function slipFalloff(lateral: number, longitudinal: number, sliding: number) {
@@ -247,15 +313,23 @@ export function solveTires(
   const pace = Math.hypot(pose.speed, pose.lateralSpeed)
   let slopeForward = 0,
     slopeLateral = 0,
-    rise = 0
+    rise = 0,
+    frontLoad = 0,
+    rearLoad = 0
+  for (const wheel of wheels) {
+    if (wheel.front) frontLoad += wheel.load
+    else rearLoad += wheel.load
+  }
+  const abreast = metrics.trackWidth ? 0.5 : 1
   for (const wheel of wheels) {
     const planing = clamp(Math.abs(pose.speed) / standingWater.planing, 0, 1)
-    const surface = surfaceGrip(settings, wheel.onRoad, wheel.sand, wheel.shelter)
+    const surface = surfaceGrip(settings, wheel.onRoad, wheel.sand, wheel.shelter, wheel.verge)
     const friction =
       surface *
       (wheel.onRoad ? residualGrip + (1 - residualGrip) * wheel.shelter : 1) *
       (wheel.grip ?? 1) *
       rubberGrip(wheel.heat, surface) *
+      (wheel.onRoad ? loadedGrip(wheel.load, (wheel.front ? frontLoad : rearLoad) * abreast) : 1) *
       (1 - standingWater.grip * wheel.puddle * planing)
     const capacity = wheel.contact ? friction * wheel.load * dt : 0
     capacities.push(capacity)
@@ -420,6 +494,7 @@ export function solveTires(
     }
     applyImpulse(pose, wheel, 0, wheel.longitudinalImpulse, inverseMass, inverseInertia)
   }
+  const paved = pavedCurve(settings)
   for (let i = 0; i < wheels.length; i++) {
     const wheel = wheels[i]
     const capacity = capacities[i] ?? 0
@@ -431,7 +506,10 @@ export function solveTires(
       : handbrake && !wheel.front && scrubbing
         ? capacity * slideGrip
         : (holds[i] ?? 0)
-    falloffs[i] = wheel.onRoad ? slipFalloff(motion.lateral, motion.longitudinal, slideGrip) : 1
+    const curve = wheel.onRoad ? paved : looseCurve(settings, wheel)
+    falloffs[i] =
+      slipFalloff(motion.lateral, motion.longitudinal, wheel.onRoad ? slideGrip : curve.slide) *
+      (metrics.trackWidth ? slipRise(motion.lateral, motion.longitudinal, curve.peak) : 1)
   }
   const iterations = wheels.some((wheel) => wheel.locked) ? 12 : 4
   for (let iteration = 0; iteration < iterations; iteration++) {

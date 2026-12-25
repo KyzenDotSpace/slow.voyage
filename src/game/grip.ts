@@ -10,13 +10,14 @@ const weatherGrip: Record<Weather, number> = {
   fog: 1,
 }
 
-export const groundGrip = { road: 1, grass: 0.64, sand: 0.5 }
+export const groundGrip = { road: 1, gravel: 0.6, grass: 0.64, sand: 0.5 }
 
 export function surfaceGrip(
   settings: Pick<Settings, 'grip' | 'season' | 'weather' | 'vehicle' | 'landscape' | 'daylight'>,
   onRoad: boolean,
   sand = false,
   shelter = 0,
+  gravel = false,
 ) {
   const pack = snowCover(settings)
   const condition =
@@ -33,6 +34,7 @@ export function surfaceGrip(
     covered *
     (onRoad
       ? groundGrip.road * metrics.roadGrip
-      : (sand ? groundGrip.sand : groundGrip.grass) * metrics.looseGrip)
+      : (sand ? groundGrip.sand : gravel ? groundGrip.gravel : groundGrip.grass) *
+        metrics.looseGrip)
   )
 }

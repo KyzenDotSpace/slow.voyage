@@ -2721,7 +2721,15 @@ export class RoadEngine {
     const p = this.present()
     this.follow(p.s)
     this.water.update(p.x, p.s, time / 1000)
-    positionVehicle(this.car, p, this.settings.vehicle, dt, p.forwardLoad)
+    positionVehicle(
+      this.car,
+      p,
+      this.settings.vehicle,
+      dt,
+      p.forwardLoad,
+      p.sideLoad,
+      p.suspension.metrics,
+    )
     this.trailTyres(dt, time / 1000)
     this.breakFences(dt, time / 1000)
     const footprint = bodyFootprint(this.settings)

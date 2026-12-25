@@ -38,8 +38,8 @@ export function yawInertia(metrics: VehicleMetrics) {
 export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
   touring: {
     acceleration: 6.47,
-    reverse: 12,
-    reverseSpeed: 12,
+    reverse: 9,
+    reverseSpeed: 9.5,
     jerk: 48,
     brake: 14,
     brakeReach: 1,
@@ -66,8 +66,8 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
   },
   roadster: {
     acceleration: 9.22,
-    reverse: 15,
-    reverseSpeed: 14,
+    reverse: 11,
+    reverseSpeed: 10.5,
     jerk: 48,
     brake: 14,
     brakeReach: 1,
@@ -151,8 +151,8 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
   },
   pickup: {
     acceleration: 5.47,
-    reverse: 10,
-    reverseSpeed: 7.5,
+    reverse: 8.5,
+    reverseSpeed: 7,
     jerk: 30,
     brake: 13,
     brakeReach: 1.1,
@@ -179,8 +179,8 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
   },
   hatchback: {
     acceleration: 5.16,
-    reverse: 11,
-    reverseSpeed: 10,
+    reverse: 8.5,
+    reverseSpeed: 8.5,
     jerk: 48,
     brake: 14,
     brakeReach: 1,
@@ -207,8 +207,8 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
   },
   supercar: {
     acceleration: 18.24,
-    reverse: 21,
-    reverseSpeed: 15,
+    reverse: 14,
+    reverseSpeed: 11,
     jerk: 70,
     brake: 18,
     brakeReach: 1,

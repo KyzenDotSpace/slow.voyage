@@ -641,7 +641,7 @@ describe('vehicle dynamics', () => {
     const governed = new CarPhysics(new GradeWorld(settings, 0.2))
     const start = -vehicleMetrics[settings.vehicle].reverseSpeed - 4
     free.speed = governed.speed = start
-    simulate(free, 2)
+    simulate(free, 2, { ...coast, neutral: true })
     simulate(governed, 2, { ...coast, brake: 1 })
     expect(governed.speed).toBeLessThan(start)
     expect(governed.speed).toBeCloseTo(free.speed, 8)

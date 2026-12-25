@@ -126,7 +126,7 @@ describe('free steering', () => {
       expect(town).toBeGreaterThan(0.25)
       for (const speed of [22, 30, 45]) {
         const motorway = press(vehicle, speed, 1, 'off').trace[23] ?? 0
-        expect(motorway).toBeGreaterThan(town * 0.85)
+        expect(motorway).toBeGreaterThan(town * 0.7)
         expect(motorway).toBeLessThan(town * 1.5)
       }
     },

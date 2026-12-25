@@ -270,7 +270,13 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   the engine, more in low gears. Off the throttle every shift is accepted, even
   in quick succession; under power a downshift that would over-rev is refused.
   Reverse sits one click below first and engages while rolling below about
-  25 km/h off the throttle. Holding the brake through a stop drops into reverse
+  25 km/h off the throttle. It is its own gear, with its own ratio: a car tops
+  out between 25 and 40 km/h backwards, well below what first will do, and the
+  dial and the cockpit both read R, at a standstill too. Backing at speed the
+  steering keys stop at what the front tyres can hold and the wheel centres
+  sooner, the engine slows the car off the pedals, and the chase camera follows
+  the turn gently instead of whipping round with it. Holding the brake through a
+  stop drops into reverse
   and holding the throttle at a standstill in reverse selects first, so S always
   brakes then reverses and W always brakes then drives, as in automatic. Shifts cut
   drive for a moment and make a clunk, with exhaust pops on hard upshifts and a
@@ -366,6 +372,28 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   Autodrive feathers the throttle when a wheel spins. Stability control always
   stays on. Amber lamps above the speed flash ABS, TCS or ESC while an aid works
   and show OFF for an aid that is switched off.
+- A tyre builds grip with slip angle, tops out and then gives some of it back as
+  it slides. `tyreCurves` in `src/game/tires.ts` sets where the peak sits and how
+  much is left for dry, wet and snowy road, gravel, grass and sand: loose ground
+  peaks later and falls away less, so a car leans further into a slide there and
+  takes longer to come back. A share of the grip is there from the first
+  fraction of a degree, which keeps a straight line straight, and a crawling tyre
+  holds like a parked one. A tyre carrying more than its share of the weight
+  grips a little less per kilogram on tarmac.
+- A handbrake tug or enough power starts a drift, and `src/game/drift.ts` holds
+  it: throttle keeps the angle, steering in deepens it, counter-steer shallows it
+  and lifting straightens the car in about half a second. Rear drive holds the
+  widest angle, four driven wheels a smaller one, and front drive pulls the car
+  straight. A long wheelbase drifts less, and loose ground adds angle.
+- Stability control asks for no more sideways force than the ground can give,
+  and allows more slip in the wet, on snow and off the road.
+- `src/game/body-lean.ts` turns the forces on the car into extra nose dive, squat
+  and roll on top of what the wheels already do. Its size and rhythm come from
+  each car's own spring travel, damping, centre of mass, wheelbase and track.
+- `bun scripts/autodrive-laps.ts` drives five simulated minutes of every
+  landscape on autodrive without a browser and prints the average speed, hits,
+  rescues and trips off the road. `--seeds=5,6`, `--only=alpine,fjord`,
+  `--seconds=60` and `--set-weather=rain` narrow or change the run.
 - The speed readout shows how fast the car travels over the ground, sideways
   slides included, so it holds or falls while the car spins in the air instead
   of climbing as the nose swings round.
@@ -439,7 +467,8 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   processor only writes new particles. `src/game/effects.ts` decides what each
   wheel throws: lit, billowing smoke from wheelspin, handbrake slides and
   lock-ups on dry asphalt; dust tinted by the landscape and the gravel verge,
-  growing with speed, thin on grass and absent on wet ground; rain spray on
+  growing with speed, thin on grass and absent on wet ground; all of it thicker
+  and thrown sideways under a wheel that is being dragged across; rain spray on
   wet roads; and spark streaks that bounce off the road when the body scrapes
   or hits a guardrail or rock face. Spray starts at the back of each contact
   patch, heavier from the rear tyres than the front, with nothing at walking

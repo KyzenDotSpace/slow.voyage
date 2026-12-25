@@ -30,6 +30,12 @@ export const stabilityTuning: Record<SteeringAssist, Partial<typeof stabilityLim
   off: { yawDeadband: 0.06, yawDeadbandShare: 0.2, slipAngle: 0.11, yawResponse: 12 },
 }
 export const stabilityEase = { from: 20, to: 35 }
+export const stabilityReach = {
+  firm: 1,
+  ease: 1.4,
+  least: 0.3,
+  loose: { slipAngle: 0.12, yawDeadbandShare: 0.25, from: 45, span: 35 },
+}
 
 function tunedLimits(assist: SteeringAssist, speed: number): typeof stabilityLimits {
   const tuning = stabilityTuning[assist]
@@ -45,6 +51,7 @@ function tunedLimits(assist: SteeringAssist, speed: number): typeof stabilityLim
 export interface StabilityMode {
   braking?: boolean
   sport?: boolean
+  loose?: number
   assist?: SteeringAssist
 }
 
@@ -84,6 +91,7 @@ function correct(
   >,
   yawResponse: number,
   blend: number,
+  most = Number.POSITIVE_INFINITY,
 ) {
   const speed = Math.abs(state.speed)
   const yawLimit = (traction * limits.yawMargin) / speed
@@ -95,7 +103,11 @@ function correct(
   state.yawRate -= yawCorrection
   const slipLimit = Math.tan(limits.slipAngle) * speed
   const excessSlip = state.lateralSpeed - clamp(state.lateralSpeed, -slipLimit, slipLimit)
-  const slipCorrection = excessSlip * (1 - Math.exp(-limits.slipResponse * dt)) * blend
+  const slipCorrection = clamp(
+    excessSlip * (1 - Math.exp(-limits.slipResponse * dt)) * blend,
+    -most,
+    most,
+  )
   state.lateralSpeed -= slipCorrection
   return Math.abs(yawCorrection) + Math.abs(slipCorrection)
 }
@@ -110,6 +122,15 @@ export function stabilize(
   const speed = Math.abs(state.speed)
   const tuned = tunedLimits(mode.assist ?? 'strong', speed)
   const limits = mode.sport ? loosest(tuned, sportLimits) : tuned
+  const { from, span } = stabilityReach.loose
+  const loose =
+    mode.assist === 'strong'
+      ? 0
+      : clamp(mode.loose ?? 0, 0, 1) * clamp((from + span - speed) / span, 0, 1)
+  if (loose > 0) {
+    limits.slipAngle += stabilityReach.loose.slipAngle * loose
+    limits.yawDeadbandShare += stabilityReach.loose.yawDeadbandShare * loose
+  }
   if (speed < limits.minimumSpeed || traction <= 0) return 0
   return correct(
     state,
@@ -119,6 +140,15 @@ export function stabilize(
     limits,
     mode.braking ? limits.brakingYawResponse : limits.yawResponse,
     clamp((speed - limits.minimumSpeed) / 4, 0, 1),
+    loose > 0
+      ? traction *
+          dt *
+          clamp(
+            stabilityReach.firm - stabilityReach.ease * loose,
+            stabilityReach.least,
+            stabilityReach.firm,
+          )
+      : undefined,
   )
 }
 

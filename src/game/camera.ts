@@ -53,7 +53,8 @@ export const cinematicFraming = {
   retreat: 0.14,
 } as const
 export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
-export const cameraSwing = { share: 0.6, most: 0.8, slowest: 3 }
+export const cameraSwing = { share: 0.6, most: 0.8, slowest: 3, span: 3 }
+export const cameraReverse = { from: 0.5, follow: 3, backing: 1.3, ease: 2.5 }
 export const impactShake = { pitch: 0.025, roll: 0.035 }
 export const cameraFeel = {
   lean: 0.0032,
@@ -139,6 +140,7 @@ export class DrivingCamera {
   private lastSpeed = 0
   private heading = 0
   private grade = 0
+  private backing = 0
   private ready = false
   private mode: CameraMode = 'cinematic'
   private anchor = new THREE.Vector3()
@@ -264,16 +266,22 @@ export class DrivingCamera {
       this.pitch = damp(this.pitch, 0, 6, dt)
     }
     const sliding =
-      Math.abs(subject.speed) > cameraSwing.slowest && subject.lateralSpeed
-        ? clamp(
+      subject.speed > cameraSwing.slowest && subject.lateralSpeed
+        ? clamp((subject.speed - cameraSwing.slowest) / cameraSwing.span, 0, 1) *
+          clamp(
             bodySlip({ lateralSpeed: subject.lateralSpeed, speed: subject.speed }),
             -cameraSwing.most,
             cameraSwing.most,
           )
         : 0
+    this.backing = this.ready
+      ? damp(this.backing, subject.speed < -cameraReverse.from ? 1 : 0, cameraReverse.ease, dt)
+      : 0
+    const follow =
+      cameraReverse.follow + (cameraReverse.backing - cameraReverse.follow) * this.backing
     this.heading +=
       angleDifference(subject.yaw - sliding * cameraSwing.share, this.heading) *
-      (this.ready ? 1 - Math.exp(-3 * dt) : 1)
+      (this.ready ? 1 - Math.exp(-follow * dt) : 1)
     const heading = seated(mode) ? subject.yaw : this.heading
     const lookahead = seated(mode) ? 25 : 20
     const aheadS = subject.s + Math.cos(subject.yaw) * lookahead

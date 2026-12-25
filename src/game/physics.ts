@@ -110,6 +110,8 @@ export const aidLamps = { hold: 0.3, stability: 0.6 }
 export const feathering = { ease: 3, recover: 0.4, floor: 0.3 }
 export const standstill = { speed: 0.5 }
 export const reverseSelect = { dwell: 0.4 }
+const firmGround = 0.9
+export const reverseGear = { revs: 0.92 }
 export const rocks = { brisk: 12, loss: 1.5, felt: 0.4, shake: 0.8, toss: 2, buck: 1.2, grind: 3 }
 
 function cornerPull(grip: number) {
@@ -180,6 +182,7 @@ export class CarPhysics {
   sand = false
   stability = 0
   forwardLoad = 0
+  sideLoad = 0
   antilockLamp = 0
   antilockLinger = 0
   antilockPhase: number | undefined = undefined
@@ -449,6 +452,8 @@ export class CarPhysics {
       (engagedAtOnce || this.selecting >= reverseSelect.dwell)
     const forwardBraking =
       input.throttle > 0 && input.brake === 0 && this.speed < -directionChangeSpeed
+    stick.backing = reversing && !manual
+    stick.reverseTop = vehicle.reverseSpeed / reverseGear.revs
     const reverseGovernor = reverseDriveFactor(this.speed, this.driveForce, vehicle)
     const parked =
       input.throttle === 0 &&
@@ -471,6 +476,10 @@ export class CarPhysics {
         ? 0
         : stick.coasting(this.speed, input.throttle) *
           (settings.vehicle === 'motorcycle' ? coastDrag.slipper : 1)
+    const trailing =
+      manual || neutral || reverseCommand || brake || input.throttle > 0
+        ? 0
+        : stick.trailing(this.speed)
     const targetForce = reverseCommand
       ? -reverseDriveForce(input.brake, vehicle, settings.power, reverseGovernor)
       : (forwardDriveForce(v, input.throttle, this.boosting, vehicle, settings.power) +
@@ -481,7 +490,8 @@ export class CarPhysics {
             : 0)) *
           pull *
           this.fault.power -
-        overrun
+        overrun +
+        trailing
     const jerk = vehicle.jerk * tuning.jerk * dt * 0.5
     this.driveForce =
       launch === 'launching'
@@ -513,7 +523,7 @@ export class CarPhysics {
     const gripSteering = Math.atan((vehicle.wheelbase * corneringGrip * 9.81) / Math.max(v * v, 1))
     this.tireSteeringLimit = Math.atan(Math.tan(gripSteering) * gripSteeringShare)
     const frontAxle = this.suspension.wheels.find((wheel) => wheel.front)?.localS ?? 0
-    const sliding = this.drift.update(
+    const sliding = this.drift.fit(vehicle.drivetrain, vehicle.wheelbase, corneringGrip).update(
       this,
       handbrake,
       this.suspension.wheels.some((wheel) => !wheel.front && wheel.spinning),
@@ -642,6 +652,7 @@ export class CarPhysics {
             : settings.steeringAssist,
         sport:
           tuning.stability === 'sport' || this.suspension.wheels.some((wheel) => wheel.spinning),
+        loose: 1 - corneringGrip / firmGround,
       })
     } else this.stability = 0
     if (settings.vehicle === 'motorcycle' && !sliding && !handbrake && !skidding)
@@ -821,6 +832,7 @@ export class CarPhysics {
       handbrake,
     )
     this.forwardLoad = acceleration.forward + this.driveline.surge
+    this.sideLoad = acceleration.sway
     const grazed = this.suspension.grazed
     if (grazed) {
       const side =
