@@ -471,8 +471,9 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
 - Power lines and fence wires share one material that never draws a wire thinner
   than about a pixel. It fades the wire instead, so distant lines stay whole
   rather than breaking into dashes.
-- Shadows fade out over the last part of the shadow map, so a tree further out
-  gains its shadow gradually as the car comes closer.
+- Shadows fade out over the outer three fifths of the shadow map, and the soft far shadows
+  take over exactly what it lets go of, on hillsides too, where the edge of the map
+  meets the ground sooner.
 - Squares of ground and woodland more than about 300 m away swap detail over 2.4 s, nearer ones
   over 0.4 s, so a distant cliff never changes shape at once.
 - Ground near the end of the view is lowered toward eye level, with the trees on
@@ -646,10 +647,10 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   distant hills instead of a plain gradient, so paint shows moving highlights
   as the car turns. Window glass takes the same reflection much more strongly
   and stays see-through, and lamp lenses keep a faint glow by day.
-- Trees, tall plants and buildings on open ground beyond the sun's shadow map
-  each lay one soft ellipse on the ground, pointing away from the sun and
+- Roadside trees, and trees, tall plants and buildings on open ground, beyond the
+  sun's shadow map each lay one soft ellipse on the ground, pointing away from the sun and
   longer as the sun sinks (`src/game/far-shadows.ts`). They fade in over the
-  outer fifth of the shadow map, 60 to 75 m from the car, and out again by
+  outer three fifths of the shadow map, 30 to 74 m from its centre, and out again by
   800 m, and are one draw for the whole landscape. They share a shader program
   with the canopy shade, are laid again only when the sun has moved or the
   chunks change, and rest at night and in rain, storm and fog. A software

@@ -184,6 +184,7 @@ export class OpenScenery {
   field: LodField<Grove>
   private undressed = new Set<Grove>()
   private crownFrame = Number.NaN
+  roadside: () => Iterable<Float64Array> = () => []
 
   constructor(
     private world: World,
@@ -477,6 +478,7 @@ export class OpenScenery {
   }
 
   private *shownCasters() {
+    yield* this.roadside()
     for (const { item } of this.field.visible()) {
       if (item.casters.length) yield item.casters
       if (item.floraCasters?.length && !this.undressed.has(item)) yield item.floraCasters

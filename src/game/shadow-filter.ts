@@ -1,7 +1,7 @@
 import { ShaderChunk } from 'three'
 
 export const shadowPlane = { limit: 0.006, footprint: 1 }
-export const shadowEdge = { from: 0.78, to: 0.98 }
+export const shadowEdge = { from: 0.4, to: 0.98 }
 
 const sample =
   /texture\( shadowMap, vec3\( shadowCoord\.xy \+ (vogelDiskSample\( \d, 5, phi \) \* radius), shadowCoord\.z \) \)/g
@@ -38,14 +38,13 @@ const fit = /* glsl */ `
 const settled = 'return mix( 1.0, shadow, shadowIntensity );'
 
 const eased = /* glsl */ `vec2 shadowRim = abs( shadowCoord.xy * 2.0 - 1.0 );
-			float shadowKept = 1.0 - smoothstep( ${shadowEdge.from.toFixed(2)}, ${shadowEdge.to.toFixed(2)}, max( shadowRim.x, shadowRim.y ) );
+			float shadowKept = clamp( ( ${shadowEdge.to.toFixed(2)} - max( shadowRim.x, shadowRim.y ) ) * ${(1 / (shadowEdge.to - shadowEdge.from)).toFixed(4)}, 0.0, 1.0 );
 
 			return mix( 1.0, shadow, shadowIntensity * shadowKept );`
 
 export function shadowKept(x: number, y: number) {
   const rim = Math.max(Math.abs(x * 2 - 1), Math.abs(y * 2 - 1))
-  const past = Math.min(1, Math.max(0, (rim - shadowEdge.from) / (shadowEdge.to - shadowEdge.from)))
-  return 1 - past * past * (3 - 2 * past)
+  return Math.min(1, Math.max(0, (shadowEdge.to - rim) / (shadowEdge.to - shadowEdge.from)))
 }
 
 export function planeSlope(across: [number, number, number], down: [number, number, number]) {

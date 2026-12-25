@@ -19,7 +19,15 @@ import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
 import { crossingsIn } from './crossings'
 import { cuttingSteps } from './cuttings'
 import { setFarGround } from './far-ground'
-import { FarShadows, groundShade } from './far-shadows'
+import {
+  type Caster,
+  FarShadows,
+  farShadowLook,
+  groundCaster,
+  groundShade,
+  packCasters,
+  spacedCasters,
+} from './far-shadows'
 import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
 import { type Clutter, clutterSteps, roadsideClutter } from './fences'
@@ -147,6 +155,10 @@ export function stonesFor(list: Boulder[], gap: number, low: boolean, into: numb
     fixed: stoneShowing(gap, low) === null ? [] : list.filter((stone) => !stone.detail),
     loose: looseShowing(gap, low, into) ? list.filter((stone) => stone.detail) : [],
   }
+}
+
+export function castsAfar(gap: number) {
+  return gap >= -1 && gap * groundLayout.tileLength < farShadowLook.farthest[1]
 }
 
 export function shadeShowing(gap: number) {
@@ -497,6 +509,7 @@ export class Terrain {
       this.scenery.field.linger = 20
     }
     this.scenery.group.userData.label = 'open-scenery'
+    this.scenery.roadside = () => this.roadsideCasters()
     scene.add(this.scenery.group)
     this.farShores =
       landscapeProfiles[world.settings.landscape].harbours && !software
@@ -1106,6 +1119,7 @@ export class Terrain {
     )
     yield
     const shades: number[] = []
+    const casters: Caster[] = []
     const relief = evergreenRelief(profile.foliage)
     const leafage = leafageOf(profile)
     const leaves = leafSeason(settings)
@@ -1181,6 +1195,7 @@ export class Terrain {
         const { normal } = groundSurface
         const slopeX = -normal.x / normal.y
         const slopeS = normal.z / normal.y
+        if (!shrub && this.farShadows) casters.push(groundCaster(plant, surface, normal))
         matrix.position.set(x, rootLevel(standing, x, s, width, surface, slope), start - s)
         if (!shrub)
           trunks.push({
@@ -1212,6 +1227,7 @@ export class Terrain {
       this.trees.adopt(trees, this.foliage.farPlant(variant, winter))
       yield
     }
+    if (casters.length) group.userData.casters = packCasters(spacedCasters(casters))
     if (this.shadeMaterial && shades.length) {
       const cover = yield* CanopyIndex.steps(shades)
       this.pools.set(id, cover)
@@ -1674,6 +1690,12 @@ export class Terrain {
   private aimLight(x: number, s: number) {
     const { landscape } = this.world.settings
     this.light.follow(x, s, this.world.course, !this.software && shadesItself(landscape))
+  }
+  private *roadsideCasters() {
+    for (const [id, group] of this.tiles) {
+      const casters = group.userData.casters as Float64Array | undefined
+      if (casters && castsAfar(id - this.current)) yield casters
+    }
   }
   relight(x: number, s: number, time: number) {
     this.aimLight(x, s)
