@@ -72,6 +72,24 @@ export interface FloraGroup {
   understorey?: boolean
 }
 
+export type ScatterShape = 'stone' | 'twig' | 'cone'
+
+export interface ScatterPiece {
+  shape: ScatterShape
+  share: number
+  size: readonly [least: number, most: number]
+  tall: number
+  dark: string
+  light: string
+  under?: boolean
+}
+
+export interface ScatterPalette {
+  near: number
+  far: number
+  pieces: readonly ScatterPiece[]
+}
+
 export interface GroundTones {
   base: string
   light: string
@@ -179,6 +197,7 @@ export interface Scene {
   }
   grass: number
   tuftPatches?: number
+  scatter: ScatterPalette | null
   ground: GroundTones | null
   field: FieldTones | null
   seasons?: Partial<Record<Season, { ground?: GroundTones; field?: FieldTones; snow?: boolean }>>

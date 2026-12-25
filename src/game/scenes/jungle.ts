@@ -60,6 +60,7 @@ export const jungle: Scene = {
     reach: 10,
   },
   grass: 14000,
+  scatter: null,
   ground: { base: '#4c7a33', light: '#7aa646' },
   field: {
     dry: '#8ba24c',

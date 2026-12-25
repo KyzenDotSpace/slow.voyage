@@ -99,6 +99,7 @@ export const forest: Scene = {
     reach: 10.5,
   },
   grass: 2400,
+  scatter: null,
   ground: { base: '#4b4a2e', light: '#61793a' },
   field,
   seasons: {

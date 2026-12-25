@@ -336,6 +336,28 @@ export const highlands: Scene = {
   woodland: { threshold: 0.3, evergreen: 0.55, start: 50 },
   roadside: { trees: 4, shrubs: 12, conifers: 0.4, narrow: 0.2, thicket: 0.2, scree: 0.7 },
   grass: 6000,
+  scatter: {
+    near: 13,
+    far: 5,
+    pieces: [
+      {
+        shape: 'stone',
+        share: 0.62,
+        size: [0.04, 0.14],
+        tall: 0.8,
+        dark: '#4a4b46',
+        light: '#7c7c74',
+      },
+      {
+        shape: 'stone',
+        share: 0.38,
+        size: [0.05, 0.18],
+        tall: 0.9,
+        dark: '#33281c',
+        light: '#5e4a34',
+      },
+    ],
+  },
   ground: { base: '#465e30', light: '#7e9850' },
   field,
   seasons: {

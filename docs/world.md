@@ -833,6 +833,14 @@ much of it shows, the meadow shade, and the rock, soil and gravel tones, which
 also tint the boulders, the road verge and the dust from the verge. The minimap
 keeps the tones in `map`.
 
+`scatter` lays stones, twigs and cones of 3 to 20 cm on the ground within 24 m of
+the car (`src/game/ground-scatter.ts`), or nothing when it is `null`. `near` and
+`far` are the pieces in each square metre inside and beyond 10 m, at most 16 and
+6. Each of up to three `pieces` has a shape, a share, a size range in metres, a
+height factor and two tones, and `under` keeps it to the shade of trees. The
+vertex shader places the pieces from a hash that `scatterPiece` repeats for the
+tests, so change both together. Easy leaves the scatter out.
+
 Lakes and the sea freeze over in winter. `ice: false` keeps the water open
 instead, as on a salt fjord that the Gulf Stream keeps clear; the shores still
 take the snow, and the open water turns a muted grey over a grey bed.
