@@ -108,10 +108,22 @@ float woodReach = smoothstep(${woodFill.reach[0].toFixed(1)}, ${woodFill.reach[1
 float woodDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 if (woodHeight < woodTop - 0.06 * woodGrain && woodSide < woodWidth && woodReach > woodDither) diffuseColor = vec4(${vector(woodFill.shade)} * mix(1.0, 1.35, woodGrain), 1.0);
 }`
-export const crownGrain = { cells: 380, coarse: [0.35, 0.9] } as const
+export const crownGrain = { cells: 380, pixels: 2, octaves: 6 } as const
 
-export const crownGrainChunk = `vec2 clusterStep = fwidth(vMapUv * ${crownGrain.cells.toFixed(1)});
-float clusterGrain = mix(fract(sin(dot(floor(vMapUv * ${crownGrain.cells.toFixed(1)}), vec2(12.9898, 78.233))) * 43758.5453), 0.5, smoothstep(${crownGrain.coarse[0].toFixed(2)}, ${crownGrain.coarse[1].toFixed(2)}, max(clusterStep.x, clusterStep.y)));`
+export function crownGrainOctaves(step: number) {
+  const level = Math.min(crownGrain.octaves, Math.max(0, Math.log2(step * crownGrain.pixels)))
+  const fine = Math.floor(level)
+  return { fine: 2 ** -fine, coarse: 2 ** -(fine + 1), blend: level - fine }
+}
+
+const grainOf = (scale: string) =>
+  `fract(sin(dot(floor(clusterSpot * ${scale}), vec2(12.9898, 78.233))) * 43758.5453)`
+
+export const crownGrainChunk = `vec2 clusterSpot = vMapUv * ${crownGrain.cells.toFixed(1)};
+vec2 clusterStep = fwidth(clusterSpot);
+float clusterLevel = clamp(log2(max(max(clusterStep.x, clusterStep.y), 1e-4) * ${crownGrain.pixels.toFixed(1)}), 0.0, ${crownGrain.octaves.toFixed(1)});
+float clusterFine = exp2(-floor(clusterLevel));
+float clusterGrain = mix(${grainOf('clusterFine')}, ${grainOf('clusterFine * 0.5')}, fract(clusterLevel));`
 
 export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001) {
 vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;

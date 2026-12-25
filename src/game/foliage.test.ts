@@ -13,6 +13,7 @@ import {
   crownClusters,
   crownGrain,
   crownGrainChunk,
+  crownGrainOctaves,
   crownLayers,
   crownLight,
   crownRag,
@@ -419,9 +420,24 @@ test('light through a crown reaches leaves only and is set by a uniform', () => 
   expect(leafFillChunk).not.toContain('texture')
 })
 
-test('the noise that cuts crown rims goes level before its grains are finer than a pixel', () => {
-  expect(crownGrainChunk).toContain(`fwidth(vMapUv * ${crownGrain.cells.toFixed(1)})`)
-  expect(crownGrainChunk).toContain('0.5, smoothstep(')
-  expect(crownGrain.coarse[0]).toBeLessThan(crownGrain.coarse[1])
-  expect(crownGrain.coarse[1]).toBeLessThan(1)
+test('the grains that cut crown rims stay as wide as a pixel, so a far rim is ragged but calm', () => {
+  expect(crownGrainOctaves(0.1)).toEqual({ fine: 1, coarse: 0.5, blend: 0 })
+  for (let step = 0.05; step < 30; step *= 1.07) {
+    const { fine, coarse, blend } = crownGrainOctaves(step)
+    expect(1 / (step * fine)).toBeGreaterThanOrEqual(1)
+    expect(1 / (step * coarse)).toBeGreaterThanOrEqual(crownGrain.pixels)
+    expect(blend).toBeLessThan(1)
+  }
+  let last = crownGrainOctaves(0.4)
+  for (let step = 0.4; step < 30; step *= 1.01) {
+    const next = crownGrainOctaves(step)
+    if (next.fine !== last.fine) {
+      expect(last.blend).toBeGreaterThan(0.95)
+      expect(next.blend).toBeLessThan(0.05)
+      expect(next.fine).toBe(last.coarse)
+    }
+    last = next
+  }
+  expect(crownGrainChunk).toContain(`vMapUv * ${crownGrain.cells.toFixed(1)}`)
+  expect(crownGrainChunk).toContain('fract(clusterLevel)')
 })
