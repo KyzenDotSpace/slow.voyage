@@ -397,6 +397,21 @@ export const desert: Scene = {
   roadside: { trees: 5, shrubs: 6, conifers: 0, narrow: 0, scrub: 0.62, rubble: 0.5 },
   grass: 1200,
   tuftPatches: 16,
+  scatter: {
+    near: 12,
+    far: 5,
+    pieces: [
+      {
+        shape: 'stone',
+        share: 0.82,
+        size: [0.03, 0.12],
+        tall: 0.85,
+        dark: '#6e5038',
+        light: '#b8946e',
+      },
+      { shape: 'twig', share: 0.18, size: [0.09, 0.2], tall: 1, dark: '#6e553a', light: '#b09468' },
+    ],
+  },
   ground: { base: '#c46c3a', light: '#e6cf98' },
   field,
   seasons: {

@@ -444,6 +444,28 @@ export const fjord: Scene = {
     scree: 0.6,
   },
   grass: 5600,
+  scatter: {
+    near: 14,
+    far: 5,
+    pieces: [
+      {
+        shape: 'stone',
+        share: 0.6,
+        size: [0.04, 0.17],
+        tall: 0.95,
+        dark: '#5a5e62',
+        light: '#a6a9a8',
+      },
+      {
+        shape: 'stone',
+        share: 0.4,
+        size: [0.06, 0.16],
+        tall: 0.7,
+        dark: '#2e3c1c',
+        light: '#58663a',
+      },
+    ],
+  },
   ground: { base: '#4d6a3b', light: '#7c8f52' },
   field,
   seasons: {

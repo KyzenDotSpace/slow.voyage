@@ -82,6 +82,7 @@ import {
   stored,
 } from './garage-prefetch'
 import type { GarageJob, GarageStatus } from './garage-session'
+import { keptClear } from './garages'
 import { nightfall } from './gauges'
 import { nightWeight } from './grade'
 import {
@@ -97,6 +98,7 @@ import {
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
 import { farMurk, farThin, farVeil } from './ground'
+import { GroundScatter } from './ground-scatter'
 import { railLook } from './guard-rail'
 import { beamBlocked, beamWanted } from './high-beam'
 import { HoodGauge } from './hood'
@@ -115,7 +117,7 @@ import {
   roundGlows,
 } from './lamps'
 import { landmarkLayout, landmarksBetween } from './landmarks'
-import { fieldTone } from './landscapes'
+import { fieldTone, landscapeProfiles } from './landscapes'
 import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
 import { Minimap, roadGuide } from './minimap'
@@ -409,6 +411,7 @@ export class RoadEngine {
   minimap: Minimap
   water: Water
   terrain: Terrain
+  scatter: GroundScatter | null = null
   car: VehicleModel
   incoming: VehicleModel | null = null
   audio = new DriveAudio()
@@ -820,6 +823,20 @@ export class RoadEngine {
     if (budget.software) scout?.dispose()
     else this.terrain.scout = scout
     if (!budget.software) {
+      this.scatter = new GroundScatter(
+        this.world,
+        {
+          sampler: (s) => this.terrain.samplerAt(s),
+          shade: (x, s) => this.terrain.shadeAt(x, s),
+          kept: (x, s) => keptClear(this.world, x, s),
+        },
+        this.terrain.grassMaterial.fieldUniforms.fieldFrost,
+      )
+      this.scatter.use(landscapeProfiles[this.settings.landscape].scatter)
+      this.scatter.group.visible = budget.detail === 'high'
+      this.scene.add(this.scatter.group)
+    }
+    if (!budget.software) {
       this.life = new Life(this.world)
       this.cast = new Cast()
       this.cast.warm = (actor) => {
@@ -981,6 +998,7 @@ export class RoadEngine {
       },
       plant: async () => {
         this.terrain.update(p.s, 0, p.s, p.x)
+        this.scatter?.update(p.x, p.s, true)
       },
       settle: async () => {
         await this.settleGraphics()
@@ -1662,6 +1680,7 @@ export class RoadEngine {
     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
       this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
+    this.dressGround(refresh, budget.detail)
     this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
@@ -1673,6 +1692,20 @@ export class RoadEngine {
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
     if (chosenQuality && this.rendered) this.precompile()
+  }
+  dressGround(refresh: boolean, detail: 'high' | 'low') {
+    const scatter = this.scatter
+    if (!scatter) return
+    const compiled = scatter.material !== null
+    if (refresh) scatter.use(landscapeProfiles[this.settings.landscape].scatter)
+    scatter.group.visible = detail === 'high'
+    if (compiled || !scatter.material || !this.rendered) return
+    scatter.held = true
+    void this.compileAside(scatter.group)
+      .catch(() => {})
+      .finally(() => {
+        scatter.held = false
+      })
   }
   swapVehicle() {
     if (this.disposed) return
@@ -3081,6 +3114,7 @@ export class RoadEngine {
       this.effects.particles.soften(this.renderer, (this.ultra ?? this.cinema)?.scene)
     }
     this.terrain.update(p.s, time / 1000, -this.camera.position.z, p.x)
+    this.scatter?.update(p.x, p.s)
     this.sky.position.copy(this.camera.position)
     skyUniforms.skyTime.value = time / 1000
     this.aimSun(p.x, p.y, -p.s - 15)
@@ -3204,6 +3238,7 @@ export class RoadEngine {
     hideUnlit(hidden, this.car.group)
     this.terrain.grassCover(hidden)
     if (this.terrain.farShadows) hidden.push(this.terrain.farShadows.group)
+    if (this.scatter) hidden.push(this.scatter.group)
     const plants = this.terrain.boulders
     if (plants) {
       hidden.push(plants.pictured)
@@ -3353,6 +3388,7 @@ export class RoadEngine {
     this.canvas.removeEventListener('wheel', this.cameraWheel)
     this.canvas.removeEventListener('dblclick', this.cameraCenter)
     this.canvas.removeEventListener('lostpointercapture', this.pointerCancel)
+    this.scatter?.dispose()
     this.terrain.dispose()
     this.closure.dispose()
     this.water.dispose()

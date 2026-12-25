@@ -151,6 +151,29 @@ export const alpine: Scene = {
     scree: 0.8,
   },
   grass: 10000,
+  scatter: {
+    near: 14,
+    far: 5,
+    pieces: [
+      {
+        shape: 'stone',
+        share: 0.7,
+        size: [0.03, 0.15],
+        tall: 0.55,
+        dark: '#84857e',
+        light: '#cbcac0',
+      },
+      {
+        shape: 'cone',
+        share: 0.3,
+        size: [0.06, 0.12],
+        tall: 1,
+        dark: '#553a24',
+        light: '#94714a',
+        under: true,
+      },
+    ],
+  },
   ground: { base: '#5f8a3c', light: '#93b656' },
   field: meadow,
   seasons: {

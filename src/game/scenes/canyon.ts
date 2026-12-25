@@ -448,6 +448,28 @@ export const canyon: Scene = {
   roadside: { trees: 4, shrubs: 20, conifers: 0.75, narrow: 0, scrub: 0.68, rubble: 0.55 },
   grass: 1600,
   tuftPatches: 14,
+  scatter: {
+    near: 13,
+    far: 5,
+    pieces: [
+      {
+        shape: 'stone',
+        share: 0.8,
+        size: [0.03, 0.14],
+        tall: 0.5,
+        dark: '#86402a',
+        light: '#c8754e',
+      },
+      {
+        shape: 'stone',
+        share: 0.2,
+        size: [0.03, 0.1],
+        tall: 0.55,
+        dark: '#b0764e',
+        light: '#dba67c',
+      },
+    ],
+  },
   ground: { base: '#b6623a', light: '#d88c56' },
   field,
   seasons: {
