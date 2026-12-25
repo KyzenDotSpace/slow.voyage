@@ -302,26 +302,42 @@ export async function rendersOn(page: Page) {
   )
 }
 
-export async function openSettings(page: Page) {
-  const button = page.getByRole('button', { name: 'Open settings', exact: true })
+async function restPointerOn(page: Page, label: string) {
+  const button = page.getByRole('button', { name: label, exact: true })
   const box = await button.boundingBox()
-  if (!box) throw new Error('The settings button has no layout')
-  const x = box.x + box.width / 2
-  const y = box.y + box.height / 2
-  const shown = () =>
+  if (!box) throw new Error(`The button "${label}" has no layout`)
+  await page.evaluate((label) => {
+    const { dataset } = document.documentElement
+    delete dataset.pointerOn
+    const watch = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target.closest('button') : null
+      if (target?.getAttribute('aria-label') !== label) return
+      dataset.pointerOn = label
+      window.removeEventListener('pointermove', watch)
+    }
+    window.addEventListener('pointermove', watch)
+  }, label)
+  const resting = () =>
     page.evaluate(
-      ([x, y]) =>
-        document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ===
-        'Open settings',
-      [x, y] as const,
+      (label) =>
+        new Promise<boolean>((resolve) =>
+          requestAnimationFrame(() =>
+            resolve(document.documentElement.dataset.pointerOn === label),
+          ),
+        ),
+      label,
     )
   const began = Date.now()
-  for (let nudge = 1; !(await shown()); nudge++) {
-    if (Date.now() - began > 30000) throw new Error('The settings button stayed hidden')
-    await page.mouse.move(x + (nudge % 2), y)
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
-  }
-  await page.mouse.move(x, y + 1)
+  let nudge = 0
+  do {
+    if (Date.now() - began > 30000) throw new Error(`The button "${label}" stayed hidden`)
+    await page.mouse.move(box.x + box.width / 2 + (nudge++ % 2), box.y + box.height / 2)
+  } while (!(await resting()))
+  return button
+}
+
+export async function openSettings(page: Page) {
+  const button = await restPointerOn(page, 'Open settings')
   await button.click()
   await page.getByRole('tabpanel').waitFor()
 }

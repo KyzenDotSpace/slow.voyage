@@ -279,9 +279,10 @@ check(
         { timeout: 10000 },
       )
     await corners('0')
+    const shown = corners('1')
     await page.mouse.move(480, 220)
     await page.mouse.move(500, 240)
-    await corners('1')
+    await shown
     await corners('0')
     await page.keyboard.up('ArrowUp')
     run.phase('autodrive and panels')
