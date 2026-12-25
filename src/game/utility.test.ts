@@ -11,8 +11,11 @@ import {
   utilitySide,
   wireAnchor,
   wireDrawn,
+  wireMaterial,
   wireReach,
   wireStrands,
+  wireVeil,
+  wireVeiled,
 } from './utility'
 import { defaults, World } from './world'
 
@@ -110,6 +113,28 @@ test('wires never draw thinner than a pixel at any distance or picture height', 
     expect(last).toBeLessThan(0.5)
   }
   expect(wireDrawn(2, 1080, focal).opacity).toBe(1)
+})
+
+test('a faint wire carries the haze of the ground behind it but never lightens the sky', () => {
+  const material = wireMaterial()
+  expect(material.blending).toBe(THREE.CustomBlending)
+  expect(material.blendSrc).toBe(THREE.DstAlphaFactor)
+  expect(material.blendDst).toBe(THREE.OneMinusSrcAlphaFactor)
+  expect([material.blendSrcAlpha, material.blendDstAlpha]).toEqual([
+    THREE.ZeroFactor,
+    THREE.OneFactor,
+  ])
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  }
+  material.onBeforeCompile(shader as never, null as never)
+  expect(shader.fragmentShader).toContain('fogColor * (wireVeil * wireShown.y')
+  expect(shader.uniforms.wireVeil?.value).toBe(0)
+  expect(wireVeiled(10)).toBe(wireVeil.near)
+  expect(wireVeiled(800)).toBe(wireVeil.far)
+  expect(wireVeiled(200)).toBeGreaterThan(wireVeiled(100))
 })
 
 test('wire strands pass through every point and face outward', () => {

@@ -470,7 +470,8 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   `src/game/footing.test.ts` fails when anything stands more than 5 cm clear.
 - Power lines and fence wires share one material that never draws a wire thinner
   than about a pixel. It fades the wire instead, so distant lines stay whole
-  rather than breaking into dashes.
+  rather than breaking into dashes, and tints it with the haze behind it so it is
+  as faint in front of a mountain as in the sky.
 - Shadows fade out over the outer three fifths of the shadow map, and the soft far shadows
   take over exactly what it lets go of, on hillsides too, where the edge of the map
   meets the ground sooner.
