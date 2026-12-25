@@ -78,7 +78,7 @@ barriers and fog beyond them.
   rocks, plants and grass. Sections that fall out of range are removed and
   their buffers freed.
 - Open ground beyond the corridor is a quadtree of square chunks around the
-  car, out to 2.6 km ahead and to both sides and back to the end of the mist
+  car, out to 3.5 km ahead and to both sides and back to the end of the mist
   (`src/game/open-grid.ts`, `src/game/open-ground.ts`). Ground the car has
   already passed is drawn one step coarser than ground the same distance ahead,
   and chunks ahead are built before chunks behind. Chunks are 64 m across with 2 m cells under the

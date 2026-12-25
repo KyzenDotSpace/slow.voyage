@@ -99,6 +99,44 @@ function takeOver(size: { width: number; height: number }) {
     const time = node.material?.uniforms?.skyTime
     if (time) skies.push(time)
   })
+  const wet = voyage.terrain.roadSurface.uniforms
+  const darkened = () => {
+    const kept: (() => void)[] = []
+    world.traverse((node: { isSpotLight?: boolean; isPointLight?: boolean; intensity: number }) => {
+      if (!node.isSpotLight && !node.isPointLight) return
+      const { intensity } = node
+      node.intensity = 0
+      kept.push(() => {
+        node.intensity = intensity
+      })
+    })
+    for (const lamp of wet.roadLampGlow.value) {
+      const glow = lamp.clone()
+      lamp.setRGB(0, 0, 0)
+      kept.push(() => lamp.copy(glow))
+    }
+    for (const beam of wet.roadBeams.value) {
+      const { w } = beam
+      beam.w = 0
+      kept.push(() => {
+        beam.w = w
+      })
+    }
+    for (const held of [
+      wet.roadRain,
+      wet.roadProbeLive,
+      voyage.terrain.roadSurface.marking.lamp.level,
+    ]) {
+      const { value } = held
+      held.value = 0
+      kept.push(() => {
+        held.value = value
+      })
+    }
+    return () => {
+      for (const restore of kept) restore()
+    }
+  }
   const sorted = () => {
     const eye = lens.position.z
     voyage.terrain.boulders?.sort(lens, voyage.sun, voyage.car.group.position)
@@ -143,7 +181,9 @@ function takeOver(size: { width: number; height: number }) {
       camera.fov = held.fov
       camera.updateProjectionMatrix()
       voyage.sky.position.copy(held.position)
+      const relight = darkened()
       run()
+      relight()
       voyage.sky.position.copy(lens.position)
       for (const [group, visible] of shown) group.visible = visible
       terrain.windTime.value = wind
@@ -241,7 +281,9 @@ export async function start(page: Page, base: string, settings: Settings, along:
   }, settings)
   await page.goto(`${base}${hash}`)
   await page.waitForSelector('.intro.is-ready', { timeout: 600000 })
-  await page.locator('.intro .primary-button').dispatchEvent('click')
+  await page
+    .locator('.intro .primary-button')
+    .dispatchEvent('click', undefined, { timeout: 600000 })
   await page.waitForSelector('main.is-driving', { timeout: 300000 })
   await page.keyboard.press('y')
   await page.waitForTimeout(3000)
