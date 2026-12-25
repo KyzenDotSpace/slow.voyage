@@ -23,7 +23,7 @@ import {
   type Wave,
 } from '../field'
 import type { FieldTones, FloraGroup, Landform, RoadsideKind, Scene } from './scene'
-import { smallBush, stockRocks } from './stock'
+import { hillBrush, smallBush, stockRocks } from './stock'
 
 type Span = RoadsideKind['size']
 
@@ -39,7 +39,7 @@ const bank = { size: [2.6, 4.4], solid: 0.42, rise: 0.39, glow: 1.3 } as const
 
 const kinds: Record<string, RoadsideKind> = {
   ...stockRocks,
-  smallBush,
+  smallBush: { ...smallBush, grade: hillBrush },
   heather: {
     ...part(heatherUrl, 'heather_bloom', [0.55, 2.05], 3),
     looks: { autumn: 'heatherBrown', winter: 'heatherFrost' },
@@ -52,12 +52,14 @@ const kinds: Record<string, RoadsideKind> = {
   heatherFrost: part(heatherUrl, 'heather_rust', [1.1, 2.2], 1.5),
   deerGrass: {
     ...part(tussockUrl, 'tussock_green', [0.7, 1.3], 2.2),
+    grade: { tone: [1.04, 0.95, 0.95], keep: 0.64, cast: 0.2, through: 0.24 },
     looks: { autumn: 'deerGrassTawny', winter: 'deerGrassStraw' },
   },
   deerGrassTawny: part(tussockUrl, 'tussock_gold', [0.7, 1.3], 2),
   deerGrassStraw: part(tussockUrl, 'tussock_straw', [0.7, 1.3], 1.7),
   bracken: {
     ...part(brackenUrl, 'bracken_green', [2, 3.2], 2.6),
+    grade: { tone: [1.04, 0.92, 1.05], keep: 0.6, cast: 0.2, through: 0.2 },
     looks: { autumn: 'brackenRust' },
   },
   brackenRust: part(brackenUrl, 'bracken_rust', [2, 3.2], 2.2),
@@ -395,6 +397,26 @@ export const highlands: Scene = {
     bush: { leafed: birchScrubUrl, bare: bareBirchScrubUrl, turn: golden },
     leafyBush: { leafed: willowUrl, bare: bareWillowUrl, turn: golden },
     slender: { leafed: silverBirchUrl, bare: bareSilverBirchUrl, turn: golden },
+  },
+  leafage: {
+    tone: [1.28, 1.23, 1.16],
+    turned: [0.92, 0.95, 1.4],
+    keep: 0.62,
+    flatten: 0.18,
+    under: 0.56,
+    through: 0.48,
+    evergreen: [0.74, 0.7, 0.9],
+    shrub: [1.1, 1.08, 1.14],
+    variety: [0.16, 0.34],
+    crowded: 0.2,
+    turf: {
+      tone: [1.16, 1, 0.78],
+      keep: 0.55,
+      worn: 0.04,
+      sparse: 0.26,
+      through: 0.2,
+      straw: { summer: '#80735c', autumn: '#80603f' },
+    },
   },
   herds: { species: ['deer', 'sheep', 'deer', 'cow', 'sheep'] },
   landmarks: ['cairn', 'cabin', 'cairn', 'barn'],

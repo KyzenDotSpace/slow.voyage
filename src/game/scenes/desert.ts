@@ -21,7 +21,7 @@ import welwitschiaUrl from '../../assets/scenes/desert/welwitschia.glb?url'
 import windpumpUrl from '../../assets/scenes/desert/windpump.glb?url'
 import { latticeValue, smoothStep } from '../field'
 import type { FieldTones, Landform, RoadsideKind, Scene } from './scene'
-import { quiver } from './stock'
+import { dryPlant, quiver } from './stock'
 
 const road = [20, 3, 12.5] as const
 
@@ -308,11 +308,41 @@ const kokerboom: RoadsideKind = {
   glow: 2.1,
 }
 const snag: RoadsideKind = { url: snagUrl, size: [3.2, 5.5], solid: 0.06, rise: 0.93, glow: 1.3 }
-const hoodia: RoadsideKind = { url: hoodiaUrl, size: [0.6, 1.1], solid: 0, glow: 1.5 }
-const welwitschia: RoadsideKind = { url: welwitschiaUrl, size: [1.4, 3.2], solid: 0, glow: 1.6 }
-const tussock: RoadsideKind = { url: tussockUrl, size: [0.5, 1], solid: 0, glow: 1.5 }
-const devilthorn: RoadsideKind = { url: devilthornUrl, size: [1.2, 2.6], solid: 0, glow: 1.6 }
-const scrub: RoadsideKind = { url: dollarbushUrl, size: [0.7, 1.5], solid: 0, glow: 1.7 }
+const hoodia: RoadsideKind = {
+  url: hoodiaUrl,
+  size: [0.6, 1.1],
+  solid: 0,
+  glow: 1.5,
+  grade: dryPlant,
+}
+const welwitschia: RoadsideKind = {
+  url: welwitschiaUrl,
+  size: [1.4, 3.2],
+  solid: 0,
+  glow: 1.6,
+  grade: dryPlant,
+}
+const tussock: RoadsideKind = {
+  url: tussockUrl,
+  size: [0.5, 1],
+  solid: 0,
+  glow: 1.5,
+  grade: dryPlant,
+}
+const devilthorn: RoadsideKind = {
+  url: devilthornUrl,
+  size: [1.2, 2.6],
+  solid: 0,
+  glow: 1.6,
+  grade: { ...dryPlant, keep: 0.56 },
+}
+const scrub: RoadsideKind = {
+  url: dollarbushUrl,
+  size: [0.7, 1.5],
+  solid: 0,
+  glow: 1.7,
+  grade: dryPlant,
+}
 const windpump: RoadsideKind = {
   url: windpumpUrl,
   footing: [
@@ -391,7 +421,7 @@ export const desert: Scene = {
     },
   },
   reflection: '#b58c5e',
-  foliage: '#fff2c4',
+  foliage: '#f4ecdc',
   map: { low: [196, 168, 120], high: [226, 201, 152] },
   falls: 0,
   palms: 0,
@@ -481,6 +511,27 @@ export const desert: Scene = {
   },
   air: { fog: 0.6, haze: '#ffe6c4', sky: '#d6efff', sun: '#fff0d8', sunlight: 1.08, ambient: 1.06 },
   landform,
+  leafage: {
+    tone: [1.2, 1.15, 1.2],
+    turned: [1.72, 1.76, 2.2],
+    keep: 0.6,
+    flatten: 0.14,
+    under: 0.56,
+    through: 0.4,
+    evergreen: [0.8, 0.76, 0.8],
+    shrub: [0.95, 0.97, 1.05],
+    variety: [0.14, 0.34],
+    crowded: 0.16,
+    dust: { tone: [0.6, 0.6, 0.46], cover: 0.4 },
+    turf: {
+      tone: [0.75, 0.82, 0.6],
+      keep: 0.42,
+      worn: 0.34,
+      sparse: 0.3,
+      through: 0.24,
+      straw: { summer: '#cdb27c', autumn: '#c9a968', winter: '#cbb78c' },
+    },
+  },
   herds: { species: ['deer', 'horse', 'deer', 'elephant'] },
   landmarks: ['tower', 'mast', 'cabin', 'cairn'],
   dust: '#e0c08a',

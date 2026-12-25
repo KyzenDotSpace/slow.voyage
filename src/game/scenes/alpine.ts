@@ -13,7 +13,7 @@ import ledgeUrl from '../../assets/scenes/alpine/rock-ledge.glb?url'
 import spruceUrl from '../../assets/scenes/alpine/spruce.webp'
 import { latticeValue, smoothStep } from '../field'
 import type { FieldTones, RoadsideKind, Scene } from './scene'
-import { smallBush, stump } from './stock'
+import { hillBrush, smallBush, stump } from './stock'
 
 const block: RoadsideKind = { url: blockUrl, size: [0.5, 1.4], rock: true, solid: 0.42, rise: 0.44 }
 const ledge: RoadsideKind = { url: ledgeUrl, size: [0.7, 1.7], rock: true, solid: 0.42, rise: 0.26 }
@@ -54,8 +54,16 @@ const alpenroseGreen: RoadsideKind = {
   size: [1.3, 2.6],
   solid: 0,
   glow: 1.9,
+  grade: { tone: [1, 0.9, 0.95], keep: 0.62, cast: 0.2, through: 0.18 },
 }
-const arve: RoadsideKind = { url: arveUrl, size: [3.2, 5.4], solid: 0.05, rise: 1.52, glow: 2.4 }
+const arve: RoadsideKind = {
+  url: arveUrl,
+  size: [3.2, 5.4],
+  solid: 0.05,
+  rise: 1.52,
+  glow: 2.4,
+  grade: { tone: [0.86, 0.84, 0.94], keep: 0.64, cast: 0.2, through: 0.16 },
+}
 const barn: RoadsideKind = {
   url: barnUrl,
   size: [5.6, 7],
@@ -174,7 +182,7 @@ export const alpine: Scene = {
     erratic,
     crag,
     stump,
-    smallBush,
+    smallBush: { ...smallBush, grade: hillBrush },
     meadowGold,
     meadowViolet,
     sprigGold,
@@ -332,7 +340,7 @@ export const alpine: Scene = {
   ],
   trees: {
     conifer: { leafed: spruceUrl },
-    slender: { leafed: larchUrl, bare: bareLarchUrl },
+    slender: { leafed: larchUrl, bare: bareLarchUrl, turn: [-0.8, -0.1] },
   },
   air: {
     fog: 0.15,
@@ -365,6 +373,26 @@ export const alpine: Scene = {
         (ridge * ridge * massif.ridge +
           (coarse * 0.56 + fine * 0.34 + (fluting * fluting - 0.22) * 0.32) * rugged)
     )
+  },
+  leafage: {
+    tone: [1.2, 1.17, 1.06],
+    turned: [0.92, 0.95, 1.4],
+    keep: 0.62,
+    flatten: 0.18,
+    under: 0.56,
+    through: 0.48,
+    evergreen: [0.72, 0.67, 0.86],
+    shrub: [0.94, 0.9, 0.96],
+    variety: [0.16, 0.34],
+    crowded: 0.2,
+    turf: {
+      tone: [1.05, 0.88, 0.65],
+      keep: 0.5,
+      worn: 0.1,
+      sparse: 0.26,
+      through: 0.2,
+      straw: { summer: '#9c9468', autumn: '#9c8558' },
+    },
   },
   herds: { species: ['cow', 'cow', 'goat', 'cow', 'deer'], ceiling: 150 },
   landmarks: ['cabin', 'cairn', 'mast', 'lookout'],

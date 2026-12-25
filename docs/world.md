@@ -767,6 +767,34 @@ values down to -1 turn it gold instead, as bigleaf maples do:
 spreading: { leafed: mapleUrl, bare: bareMapleUrl, turn: [-1, -0.4] },
 ```
 
+### Vegetation look
+
+`leafage` gives a landscape its own look for tree pictures, desert scrub and
+grass blades. Without it a landscape keeps the shared look, as the forest and
+the jungle do. Every value is a uniform or an instance colour, so it never adds a
+shader program:
+
+- `tone`, `keep` and `flatten` grade green leaves: `keep` is how much of the
+  picture's colour stays, `tone` sets the hue it settles on, and `flatten` evens
+  out dark and light pictures. `turned` replaces `tone` on dry and autumn leaves.
+- `under` is the light left at the foot of a crown and `through` the light a low
+  sun pushes through leaves and needles.
+- `evergreen` and `shrub` multiply conifers and bushes. Conifers ease back
+  toward their picture in winter so snow stays white.
+- `variety` spreads single plants from yellow olive to blue grey, with most near
+  the middle. `crowded` darkens a crown by how closely its neighbours stand.
+  Autumn leaves drop the blue side of the spread, so rust never turns mauve.
+- `dust` tones the desert scrub, and `turf` the grass blades, with a `straw`
+  colour for each season. Lying snow brings back the shared grass.
+
+Plants in these landscapes are also up to a quarter shorter and an eighth
+slimmer than planned, never larger, so clearances hold; those in a stand keep
+more of their size, which makes it look denser.
+
+A modelled plant takes a `grade: { tone, keep, cast, through }` of its own: hue,
+colour kept, difference between plants and backlight. `stock.ts` has `hillBrush`,
+`hillFern` and `dryPlant` ready to use.
+
 ### Ground and field palette per season
 
 `ground` and `field` are the palette for summer and autumn; winter uses the

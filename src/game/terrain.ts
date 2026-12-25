@@ -22,10 +22,11 @@ import { planCuttings } from './cuttings'
 import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
 import { type Clutter, roadsideClutter } from './fences'
-import { evergreenRelief, evergreenTile, Foliage, plantPose, plantTint } from './foliage'
+import { evergreenRelief, Foliage, plantPose, sownTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { keptClear, prepareGarages } from './garages'
 import {
+  gradeTurf,
   grassBloom,
   grassDead,
   grassFragmentColor,
@@ -38,6 +39,7 @@ import {
   grassVertexHead,
   grassVertexNormal,
   slopeHeight,
+  turfUniforms,
   vergeBand,
   vergeHeight,
 } from './grass'
@@ -59,7 +61,8 @@ import { instances } from './instances'
 import { kerbs } from './kerbs'
 import { backscatterLit } from './lamps'
 import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
-import { fieldTone, groundTones, landscapeProfiles, leafSeason } from './landscapes'
+import { fieldTone, groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
+import { crowding, leafageOf, unevenly } from './leafage'
 import { buildLead } from './lod-field'
 import {
   easyOpenLayout,
@@ -368,6 +371,8 @@ export class Terrain {
   windTime = { value: 0 }
   grassDead = { value: new THREE.Color() }
   grassBloom = { value: 1 }
+  turf = turfUniforms()
+  straw = { value: new THREE.Color() }
   birds: Birds | null = null
   roadWetness: { value: number }
   roadSurface: RoadSurface
@@ -461,8 +466,7 @@ export class Terrain {
         : null
     if (this.farShores) scene.add(this.farShores.group)
     this.bladeTexture = grassTexture()
-    this.grassDead.value.set(grassDead(world.settings.season))
-    this.grassBloom.value = grassBloom[world.settings.season]
+    this.dressGrass(world.settings)
     this.bladeMaterial = new THREE.MeshStandardMaterial({
       map: this.bladeTexture,
       alphaTest: 0.4,
@@ -477,7 +481,8 @@ export class Terrain {
       shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
       shader.uniforms.grassDead = this.grassDead
       shader.uniforms.grassBloom = this.grassBloom
-      shader.uniforms.fieldDryGrass = this.grassMaterial.fieldUniforms.fieldDryGrass
+      Object.assign(shader.uniforms, this.turf)
+      shader.uniforms.fieldDryGrass = this.straw
       shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
       shader.uniforms.fieldMeadowShade = this.grassMaterial.fieldUniforms.fieldMeadowShade
       shader.uniforms.fieldNoiseMap = this.grassMaterial.fieldUniforms.fieldNoiseMap
@@ -1020,6 +1025,16 @@ export class Terrain {
     yield
     const shades: number[] = []
     const relief = evergreenRelief(profile.foliage)
+    const leafage = leafageOf(profile)
+    const leaves = leafSeason(settings)
+    const crowds = new Map<object, number>()
+    if (leafage)
+      for (const plants of [planting.plants, thicket]) {
+        const crowd = crowding(plants)
+        unevenly(plants, crowd)
+        for (const [index, plant] of plants.entries()) crowds.set(plant, crowd[index] ?? 0)
+        yield
+      }
     for (let variant = 0; variant < treeVariants; variant++) {
       const geometry =
         leafSeason(settings) === 'winter' && variant >= 2 && variant < 4
@@ -1042,8 +1057,10 @@ export class Terrain {
           index,
           plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
         )
-        plantTint(color, plant.shade, plant.x, plant.s)
-        mesh.setColorAt(index, color)
+        mesh.setColorAt(
+          index,
+          sownTint(color, plant, plant.shade, crowds.get(plant) ?? 0, leafage, relief, leaves),
+        )
       }
       if (dusty.length) {
         const scrub = instances(geometry, this.foliage.dustMaterial, dusty.length)
@@ -1072,9 +1089,10 @@ export class Terrain {
         else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
         shades.push(x, s, width)
         trees.setMatrixAt(placed, plantPose(matrix, x, s, plant.yaw, width, height))
-        plantTint(color, plant.tone, x, s)
-        if (variant === evergreenTile) color.multiply(relief)
-        trees.setColorAt(placed++, color)
+        trees.setColorAt(
+          placed++,
+          sownTint(color, plant, plant.tone, crowds.get(plant) ?? 0, leafage, relief, leaves),
+        )
       }
       for (const plant of hedge) sow(trees, placed++, plant)
       trees.count = placed
@@ -1363,8 +1381,21 @@ export class Terrain {
     else this.openMaterial.corridorSpan.value.set(1, 0)
     this.sections.update()
   }
+  dressGrass(settings: Settings) {
+    const leafage = seasonLook(settings)?.snow
+      ? null
+      : leafageOf(landscapeProfiles[settings.landscape])
+    this.grassDead.value.set(grassDead(settings.season))
+    this.grassBloom.value = grassBloom[settings.season]
+    gradeTurf(this.turf, leafage)
+    this.straw.value.copy(this.grassMaterial.fieldUniforms.fieldDryGrass.value)
+    const straws = leafage?.turf.straw
+    const straw = straws?.[settings.season] ?? straws?.autumn
+    if (straw) this.straw.value.set(straw)
+  }
   tintFoliage(settings: Settings) {
     const tint = landscapeProfiles[settings.landscape].foliage
+    this.foliage.grade(leafageOf(landscapeProfiles[settings.landscape]))
     for (const material of [this.foliage.treeMaterial, this.foliage.dustMaterial]) {
       material.color.set(tint ?? '#ffffff').multiplyScalar(tint ? foliageWarmth : 1)
       material.emissive.set(palettes[leafSeason(settings)].tree).multiplyScalar(0.012)
@@ -1625,8 +1656,7 @@ export class Terrain {
     this.foliage.repaint(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
-    this.grassDead.value.set(grassDead(settings.season))
-    this.grassBloom.value = grassBloom[settings.season]
+    this.dressGrass(settings)
     this.birds?.reset()
     if (this.meadow) {
       this.meadow.palette = terrainColors(settings)

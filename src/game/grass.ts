@@ -1,16 +1,18 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { sharpness } from './graphics'
+import { stockTurf } from './leafage'
+import type { Leafage } from './scenes/scene'
 import { random, type Season } from './world'
 
 export const grassLook = {
   root: 0.55,
   tip: 1.12,
-  gain: 1.08,
-  keep: 0.82,
+  gain: stockTurf.tone[1],
+  keep: stockTurf.keep,
   rise: { low: 0.7, high: 1.5 },
   straw: 0.82,
-  dry: { floor: 0.07, field: 0.85, sparse: 0.24 },
+  dry: { floor: stockTurf.worn, field: 0.85, sparse: stockTurf.sparse },
   verge: { reach: 1.8, low: 0.8 },
   band: { from: 1.8, peak: 3, hold: 5.5, to: 8, rise: 0.45, floor: 0.25 },
   slope: { steep: 0.65, level: 0.92, low: 0.6 },
@@ -45,6 +47,21 @@ function floats(values: readonly number[]) {
 
 export const petalLook = { white: [0.62, 0.62, 0.56], yellow: [0.66, 0.5, 0.06] } as const
 
+export function turfUniforms() {
+  return {
+    turfTone: { value: new THREE.Vector3(...stockTurf.tone) },
+    turfLook: {
+      value: new THREE.Vector4(stockTurf.worn, stockTurf.sparse, stockTurf.through, stockTurf.keep),
+    },
+  }
+}
+
+export function gradeTurf(turf: ReturnType<typeof turfUniforms>, leafage: Leafage | null) {
+  const { tone, keep, worn, sparse, through } = leafage?.turf ?? stockTurf
+  turf.turfTone.value.set(...tone)
+  turf.turfLook.value.set(worn, sparse, through, keep)
+}
+
 export function grassDead(season: Season) {
   return grassLook.dead[season]
 }
@@ -75,7 +92,7 @@ float grassThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0]
 float grassCloud = cloudLight(-vViewPosition);
 float grassReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3 * grassCloud;
 float grassSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(grassReach, 0.0001), 0.0, 1.0);
-outgoingLight += diffuseColor.rgb * directionalLights[0].color * grassCloud * (0.04 + grassBacklight * 0.1 + grassThrough * 0.3) * mix(0.2, 1.0, grassSunlit);
+outgoingLight += diffuseColor.rgb * directionalLights[0].color * grassCloud * (0.04 + grassBacklight * 0.1 + grassThrough * turfLook.z) * mix(0.2, 1.0, grassSunlit);
 outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunlit);
 #endif
 #include <opaque_fragment>`
@@ -148,6 +165,8 @@ uniform vec3 fieldDryGrass;
 uniform float fieldDryness;
 uniform vec3 fieldMeadowShade;
 uniform vec3 grassDead;
+uniform vec3 turfTone;
+uniform vec4 turfLook;
 uniform float fieldFrost;`
 
 export const grassFragmentNormal =
@@ -160,11 +179,11 @@ int bladeForm = int(grassKind + 0.5);
 vec3 tuftGreen = diffuse * vColor.rgb;
 tuftGreen *= grassTint[bladeForm];
 tuftGreen *= mix(vec3(1.0), fieldMeadowShade, fieldGrassField.y);
-tuftGreen *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldGrassField.z) * ${grassLook.gain.toFixed(2)};
+tuftGreen *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldGrassField.z) * turfTone;
 tuftGreen *= mix(vec3(1.12, 1.03, 0.8), vec3(0.78, 0.93, 0.84), grassLush);
 tuftGreen *= mix(vec3(0.93, 1.0, 0.92), vec3(1.08, 1.0, 0.84), fract(fieldGrassVariation * 7.31));
-tuftGreen = mix(vec3(dot(tuftGreen, vec3(0.3, 0.59, 0.11))), tuftGreen, ${grassLook.keep.toFixed(2)});
-float tuftDry = clamp(grassDrier[bladeForm] + ${grassLook.dry.floor.toFixed(2)} + smoothstep(0.35, 0.7, fieldGrassField.x) * fieldDryness * ${grassLook.dry.field.toFixed(2)} + (1.0 - grassLush) * ${grassLook.dry.sparse.toFixed(2)} * (0.4 + fieldDryness), 0.0, 0.94);
+tuftGreen = mix(vec3(dot(tuftGreen, vec3(0.3, 0.59, 0.11))), tuftGreen, turfLook.w);
+float tuftDry = clamp(grassDrier[bladeForm] + turfLook.x + smoothstep(0.35, 0.7, fieldGrassField.x) * fieldDryness * ${grassLook.dry.field.toFixed(2)} + (1.0 - grassLush) * turfLook.y * (0.4 + fieldDryness), 0.0, 0.94);
 float bladeBlur = 0.07 + smoothstep(6.0, 34.0, length(vViewPosition)) * 0.5;
 float bladeDry = smoothstep(-bladeBlur, bladeBlur, bladeId - (1.0 - tuftDry));
 vec3 tuftStraw = mix(fieldDryGrass * ${grassLook.straw.toFixed(2)}, grassDead, smoothstep(0.86, 1.0, bladeId));

@@ -4,17 +4,10 @@ import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { crossingClearing } from './crossings'
 import { farmClearing } from './farmsteads'
-import {
-  atlasShift,
-  evergreenRelief,
-  evergreenTile,
-  type Foliage,
-  plantPose,
-  plantTint,
-  woodFill,
-} from './foliage'
+import { atlasShift, evergreenRelief, type Foliage, plantPose, sownTint, woodFill } from './foliage'
 import { instances } from './instances'
 import { landscapeProfiles, leafSeason } from './landscapes'
+import { crowding, leafageOf, unevenly } from './leafage'
 import { fadeObject, releaseFade } from './lod-fade'
 import { LodField } from './lod-field'
 import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
@@ -263,11 +256,13 @@ export class OpenScenery {
     const pose = new THREE.Object3D()
     const color = new THREE.Color()
     const relief = evergreenRelief(profile.foliage)
-    const tint = (tree: { variant: number; shade: number; x: number; s: number }) => {
-      plantTint(color, tree.shade, tree.x, tree.s)
-      if (tree.variant === evergreenTile) color.multiply(relief)
-      return color
-    }
+    const leafage = leafageOf(profile)
+    const season = leafSeason(settings)
+    const tint = (
+      tree: { variant: number; shade: number; x: number; s: number },
+      crowd: ArrayLike<number> | null,
+      index: number,
+    ) => sownTint(color, tree, tree.shade, crowd?.[index] ?? 0, leafage, relief, season)
     const place = (tree: {
       x: number
       s: number
@@ -291,13 +286,15 @@ export class OpenScenery {
         ? this.foliage.winterShrubGeometries[0]
         : this.foliage.treeGeometries[2]
     if (shrubs.length && shrubGeometry) {
+      const crowd = leafage ? crowding(shrubs) : null
+      if (crowd) unevenly(shrubs, crowd)
       const brush = instances(shrubGeometry, this.foliage.treeMaterial, shrubs.length)
       const shifts = new Float32Array(shrubs.length * 2)
       const [shiftX = 0, shiftY = 0] = atlasShift(3)
       const [baseX = 0, baseY = 0] = atlasShift(2)
       for (const [index, shrub] of shrubs.entries()) {
         brush.setMatrixAt(index, placeShrub(shrub))
-        brush.setColorAt(index, tint(shrub))
+        brush.setColorAt(index, tint(shrub, crowd, index))
         if (shrub.variant === 3) shifts.set([shiftX - baseX, shiftY - baseY], index * 2)
       }
       brush.geometry = shrubGeometry.clone()
@@ -309,10 +306,14 @@ export class OpenScenery {
     if (!trees.length || !cardGeometry) return grove
     const cards = instances(cardGeometry, this.foliage.treeMaterial, trees.length)
     const shifts = new Float32Array(trees.length * 2)
-    const stands = standingTrees(trees)
+    const crowd = leafage ? crowding(trees) : null
+    const stands = crowd ? crowd.map(Math.ceil) : standingTrees(trees)
+    if (crowd) unevenly(trees, crowd)
+    const casts = new Float32Array(trees.length * 3)
     for (const [index, tree] of trees.entries()) {
       cards.setMatrixAt(index, place(tree))
-      cards.setColorAt(index, tint(tree))
+      cards.setColorAt(index, tint(tree, crowd, index))
+      color.toArray(casts, index * 3)
       shifts.set(atlasShift(tree.variant), index * 2)
     }
     cards.geometry = cardGeometry.clone()
@@ -342,13 +343,15 @@ export class OpenScenery {
     const crowns = new THREE.Group()
     crowns.visible = false
     for (const variant of variants) {
-      const forest = trees.filter((tree) => tree.variant === variant)
+      const forest = trees.flatMap((tree, index) => (tree.variant === variant ? [index] : []))
       const geometry = this.foliage.treeGeometries[variant]
       if (!forest.length || !geometry) continue
       const mesh = instances(geometry, this.foliage.treeMaterial, forest.length)
-      for (const [index, tree] of forest.entries()) {
+      for (const [index, at] of forest.entries()) {
+        const tree = trees[at]
+        if (!tree) continue
         mesh.setMatrixAt(index, place(tree))
-        mesh.setColorAt(index, tint(tree))
+        mesh.setColorAt(index, color.fromArray(casts, at * 3))
       }
       mesh.castShadow = true
       mesh.customDepthMaterial = this.foliage.shadowMaterial
