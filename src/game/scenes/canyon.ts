@@ -16,6 +16,7 @@ import slabstoneUrl from '../../assets/scenes/canyon/sandstone-slab.glb?url'
 import yuccaUrl from '../../assets/scenes/canyon/yucca.glb?url'
 import { latticeValue, roadHills, roadWave, smoothStep, swellLayout, type Wave } from '../field'
 import type { FieldTones, FloraGroup, RoadsideKind, Scene } from './scene'
+import { dryPlant } from './stock'
 
 const share = (value: number) => smoothStep(Math.min(1, Math.max(0, value)))
 const dice = (column: number, row: number, seed: number) =>
@@ -306,13 +307,21 @@ const slabstone: RoadsideKind = {
   solid: 0.42,
   rise: 0.32,
 }
-const sage: RoadsideKind = { url: brushUrl, part: 'sage', size: [0.8, 1.6], solid: 0, glow: 1.5 }
+const sage: RoadsideKind = {
+  url: brushUrl,
+  part: 'sage',
+  size: [0.8, 1.6],
+  solid: 0,
+  glow: 1.5,
+  grade: dryPlant,
+}
 const blackbrush: RoadsideKind = {
   url: brushUrl,
   part: 'blackbrush',
   size: [0.7, 1.3],
   solid: 0,
   glow: 1.5,
+  grade: dryPlant,
 }
 const rabbitbrushBloom: RoadsideKind = {
   url: rabbitbrushUrl,
@@ -332,13 +341,20 @@ const yuccaDry: RoadsideKind = {
   size: [0.6, 1],
   solid: 0,
   glow: 1.7,
+  grade: dryPlant,
 }
 const yucca: RoadsideKind = {
   ...yuccaDry,
   part: 'yucca_bloom',
   looks: { autumn: 'yuccaDry', winter: 'yuccaDry' },
 }
-const pricklypear: RoadsideKind = { url: pricklypearUrl, size: [0.6, 1.4], solid: 0, glow: 1.6 }
+const pricklypear: RoadsideKind = {
+  url: pricklypearUrl,
+  size: [0.6, 1.4],
+  solid: 0,
+  glow: 1.6,
+  grade: dryPlant,
+}
 const hoodoo: RoadsideKind = { url: hoodooUrl, size: [4, 9], rock: true, solid: 0.3, rise: 1.03 }
 const arch: RoadsideKind = { url: archUrl, size: [14, 24], rock: true, solid: 0.46, rise: 0.66 }
 const hogan: RoadsideKind = {
@@ -453,7 +469,7 @@ export const canyon: Scene = {
     },
   },
   reflection: '#8a5236',
-  foliage: '#ece4cc',
+  foliage: '#ebe6d8',
   map: { low: [176, 104, 68], high: [222, 158, 108] },
   falls: 0,
   palms: 0,
@@ -475,8 +491,8 @@ export const canyon: Scene = {
   cutting: ['block', 'block', 'slabstone'],
   flora,
   trees: {
-    broadleaf: { leafed: cottonwoodUrl, bare: bareCottonwoodUrl },
-    spreading: { leafed: tallCottonwoodUrl, bare: bareTallCottonwoodUrl },
+    broadleaf: { leafed: cottonwoodUrl, bare: bareCottonwoodUrl, turn: [-1, -0.4] },
+    spreading: { leafed: tallCottonwoodUrl, bare: bareTallCottonwoodUrl, turn: [-1, -0.4] },
     bush: { leafed: juniperUrl },
     leafyBush: { leafed: oldJuniperUrl },
     conifer: { leafed: pinyonUrl },
@@ -491,6 +507,27 @@ export const canyon: Scene = {
   },
   landform: canyonLand,
   groundDetail: 2,
+  leafage: {
+    tone: [1.18, 1.14, 1.16],
+    turned: [1.45, 1.64, 1.95],
+    keep: 0.6,
+    flatten: 0.16,
+    under: 0.56,
+    through: 0.4,
+    evergreen: [0.8, 0.74, 0.76],
+    shrub: [0.95, 0.96, 1.02],
+    variety: [0.15, 0.36],
+    crowded: 0.16,
+    dust: { tone: [0.56, 0.58, 0.47], cover: 0.42 },
+    turf: {
+      tone: [0.62, 0.92, 0.55],
+      keep: 0.42,
+      worn: 0.3,
+      sparse: 0.3,
+      through: 0.24,
+      straw: { summer: '#c0a878', autumn: '#c2a062' },
+    },
+  },
   herds: { species: ['horse', 'sheep', 'horse', 'goat'] },
   landmarks: ['cairn', 'cabin', 'tower'],
   dust: '#c97a50',

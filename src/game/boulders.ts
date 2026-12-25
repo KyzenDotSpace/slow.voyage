@@ -9,6 +9,7 @@ import { clearStones } from './road-clearance'
 import {
   type FloraGroup,
   type Footing,
+  type PlantGrade,
   type RoadsideKind,
   type Scene,
   weatheringOf,
@@ -288,10 +289,32 @@ export function fractured(geometry: THREE.BufferGeometry, seed: string, keep = 0
   return geometry
 }
 
-export function shadePlant(material: THREE.MeshStandardMaterial, base: number, rise: number) {
+export function plantGrade(grade?: PlantGrade) {
+  const cast = grade?.cast ?? plantLook.cast
+  const [red, green, blue] = grade?.tone ?? [1, 1, 1]
+  return {
+    plantLow: {
+      value: new THREE.Vector3(red * (1 - cast), green * (1 - cast * 0.5), blue * (1 - cast * 0.7)),
+    },
+    plantHigh: {
+      value: new THREE.Vector3(red * (1 + cast), green * (1 + cast * 0.4), blue * (1 - cast * 0.6)),
+    },
+    plantKeep: { value: grade?.keep ?? plantLook.keep },
+    plantBacklight: { value: grade?.through ?? plantLook.through },
+  }
+}
+
+export function shadePlant(
+  material: THREE.MeshStandardMaterial,
+  base: number,
+  rise: number,
+  grade?: PlantGrade,
+) {
+  const graded = plantGrade(grade)
   const span = { value: new THREE.Vector2(base, Math.max(rise, 0.001)) }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.plantSpan = span
+    Object.assign(shader.uniforms, graded)
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -310,7 +333,7 @@ plantCast = 0.5;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying float plantLift;\nvarying float plantCast;',
+        '#include <common>\nuniform vec3 plantLow;\nuniform vec3 plantHigh;\nuniform float plantKeep;\nuniform float plantBacklight;\nvarying float plantLift;\nvarying float plantCast;',
       )
       .replace(
         '#include <normal_fragment_begin>',
@@ -324,9 +347,9 @@ normal = normalize(normal + plantSky * ${plantLook.skyward.toFixed(2)});
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${plantLook.keep.toFixed(2)});
+diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, plantKeep);
 diffuseColor.rgb *= mix(${plantLook.root.toFixed(2)}, 1.0, smoothstep(0.0, ${plantLook.crown.toFixed(2)}, plantLift));
-diffuseColor.rgb *= mix(vec3(${(1 - plantLook.cast).toFixed(2)}, ${(1 - plantLook.cast * 0.5).toFixed(2)}, ${(1 - plantLook.cast * 0.7).toFixed(2)}), vec3(${(1 + plantLook.cast).toFixed(2)}, ${(1 + plantLook.cast * 0.4).toFixed(2)}, ${(1 - plantLook.cast * 0.6).toFixed(2)}), plantCast);`,
+diffuseColor.rgb *= mix(plantLow, plantHigh, plantCast);`,
       )
       .replace(
         '#include <opaque_fragment>',
@@ -334,7 +357,7 @@ diffuseColor.rgb *= mix(vec3(${(1 - plantLook.cast).toFixed(2)}, ${(1 - plantLoo
 float plantThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 3.0) * plantLift;
 float plantReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3;
 float plantSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(plantReach, 0.0001), 0.0, 1.0);
-outgoingLight += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * plantThrough * ${plantLook.through.toFixed(2)} * mix(0.25, 1.0, plantSunlit);
+outgoingLight += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * plantThrough * plantBacklight * mix(0.25, 1.0, plantSunlit);
 #endif
 #include <opaque_fragment>`,
       )
@@ -1188,7 +1211,7 @@ export class Boulders {
     if (!rock)
       for (const part of parts)
         if (part.material instanceof THREE.MeshStandardMaterial)
-          shadePlant(part.material, box.min.y, box.max.y - box.min.y)
+          shadePlant(part.material, box.min.y, box.max.y - box.min.y, kind.grade)
     this.models.set(kind, {
       parts,
       rock,

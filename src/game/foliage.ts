@@ -14,7 +14,8 @@ import bareSlenderUrl from '../assets/trees/slender-bare.webp'
 import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
 import { sharpness } from './graphics'
-import { type Scene, treeSlots } from './scenes/scene'
+import { seasonTone, stockDust, stockLeaves, vary } from './leafage'
+import { type Leafage, type Scene, treeSlots } from './scenes/scene'
 import { storage } from './settings'
 import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
@@ -41,11 +42,11 @@ export const bareSnow = { edge: 0.5, body: 0.2 }
 export const bareCrown = 0.45
 export const treeVariety = { warm: 0.2, cool: 0.16, shade: 1.6, grove: 0.14 }
 export const leafGrade = {
-  flatten: 0.22,
   level: 0.085,
-  keep: 0.88,
-  tone: [1.25, 1.2, 1.3] as const,
-  turned: [0.92, 1, 1.7] as const,
+  flatten: stockLeaves.flatten,
+  keep: stockLeaves.keep,
+  tone: stockLeaves.tone,
+  turned: stockLeaves.turned,
   bark: [0.32, 0.33, 0.35] as const,
   root: 0.4,
 }
@@ -58,9 +59,9 @@ export const crownForms = {
 } as const
 export const crownLight = {
   wrap: 0.45,
-  under: 0.62,
+  under: stockLeaves.under,
   inside: 0.85,
-  through: 0.8,
+  through: stockLeaves.through,
   glow: [1.15, 1, 0.45],
 }
 export const crownClearance = { hidden: 2.6, shown: 3 }
@@ -273,6 +274,33 @@ export function plantTint(color: THREE.Color, shade: number, x: number, s: numbe
   return color
 }
 
+export function sownTint(
+  color: THREE.Color,
+  plant: { variant: number; x: number; s: number },
+  shade: number,
+  crowd: number,
+  leafage: Leafage | null,
+  relief: THREE.Color,
+  season: Season,
+) {
+  plantTint(color, shade, plant.x, plant.s)
+  const evergreen = plant.variant === evergreenTile
+  if (evergreen) color.multiply(relief)
+  if (!leafage) return color
+  const bush = plant.variant === 2 || plant.variant === 3
+  const [red, green, blue] = evergreen
+    ? seasonTone(leafage.evergreen, season)
+    : bush
+      ? leafage.shrub
+      : stockCast
+  const rust = season === 'autumn' && !evergreen && !(bush && leafage.dust)
+  vary(color, leafage, plant.x, plant.s, crowd, rust)
+  color.r *= red
+  color.g *= green
+  color.b *= blue
+  return color
+}
+
 export function plantPose(
   pose: THREE.Object3D,
   x: number,
@@ -289,6 +317,8 @@ export function plantPose(
   pose.updateMatrix()
   return pose.matrix
 }
+
+const stockCast = [1, 1, 1] as const
 
 export const evergreenTone = { kept: 0.25 }
 
@@ -601,7 +631,7 @@ function drawTree(context: CanvasRenderingContext2D, variant: number, season: Se
     }
   }
 }
-export const dustLook = { tone: [0.56, 0.58, 0.45], floor: 0.55, cover: 0.68, lift: 0.5 } as const
+export const dustLook = { ...stockDust, floor: 0.55, lift: 0.5 } as const
 
 const boleMemory = new BoleMemory(import.meta.env.PROD ? storage() : null)
 
@@ -615,6 +645,18 @@ export class Foliage {
   dustMaterial: THREE.MeshStandardMaterial
   shadowMaterial: THREE.MeshDepthMaterial
   leafNormals = { value: 1 }
+  grades = {
+    leafTone: { value: new THREE.Vector3(...leafGrade.tone) },
+    leafTurned: { value: new THREE.Vector3(...leafGrade.turned) },
+    leafKeep: { value: leafGrade.keep as number },
+    leafFlatten: { value: -leafGrade.flatten },
+    leafUnder: { value: crownLight.under as number },
+    leafThrough: { value: crownLight.through as number },
+  }
+  dust = {
+    dustTone: { value: new THREE.Vector3(...dustLook.tone) },
+    dustCover: { value: dustLook.cover as number },
+  }
   treeGeometries: THREE.BufferGeometry[] = []
   distantTreeGeometries: THREE.BufferGeometry[] = []
   winterShrubGeometries: THREE.BufferGeometry[] = []
@@ -694,6 +736,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
     this.treeMaterial.onBeforeCompile = (shader) => {
       this.bend(shader)
       shader.uniforms.leafNormals = this.leafNormals
+      Object.assign(shader.uniforms, this.grades)
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
         '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
@@ -747,7 +790,7 @@ foliageClear = length(foliageRoot.xz) - foliageSpread;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform float leafNormals;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+        '#include <common>\nuniform float leafNormals;\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
@@ -784,9 +827,9 @@ vec3 foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bar
 foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, ${barkMoss.root.toFixed(2)}, fract(vMapUv.y * 3.0)));
 foliageBark *= mix(vec3(1.0), ${vector(barkMoss.tone)}, foliageMoss * foliageLeafLike);
 float foliageLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-vec3 foliageGraded = diffuseColor.rgb * pow(foliageLevel / ${leafGrade.level.toFixed(2)} + 0.02, -${leafGrade.flatten.toFixed(2)});
-foliageGraded = mix(vec3(dot(foliageGraded, vec3(0.3, 0.59, 0.11))), foliageGraded, ${leafGrade.keep.toFixed(2)});
-foliageGraded *= mix(${vector(leafGrade.tone)}, ${vector(leafGrade.turned)}, foliageTurned);
+vec3 foliageGraded = diffuseColor.rgb * pow(foliageLevel / ${leafGrade.level.toFixed(2)} + 0.02, leafFlatten);
+foliageGraded = mix(vec3(dot(foliageGraded, vec3(0.3, 0.59, 0.11))), foliageGraded, leafKeep);
+foliageGraded *= mix(leafTone, leafTurned, foliageTurned);
 #ifdef USE_COLOR
 vec3 foliageCast = vColor.rgb / max(vColor.g, 0.001);
 foliageGraded *= mix(vec3(1.0), foliageCast * foliageCast, foliageTurned);
@@ -804,9 +847,9 @@ diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurne
 vec3 foliageSun = directionalLights[0].direction;
 float foliageWrap = clamp((dot(normal, foliageSun) + ${crownLight.wrap.toFixed(2)}) / ${(1 + crownLight.wrap).toFixed(2)}, 0.0, 1.0);
 float foliageThrough = pow(max(dot(-normalize(vViewPosition), foliageSun), 0.0), 3.0) * (0.25 + 0.75 * crownRim);
-float foliageOpen = mix(${crownLight.under.toFixed(2)}, 1.0, smoothstep(0.3, 0.85, foliageUv.y)) * mix(${crownLight.inside.toFixed(2)}, 1.0, crownRim);
+float foliageOpen = mix(leafUnder, 1.0, smoothstep(0.3, 0.85, foliageUv.y)) * mix(${crownLight.inside.toFixed(2)}, 1.0, crownRim);
 float foliageCloud = cloudLight(-vViewPosition);
-vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * ${crownLight.through.toFixed(2)} * ${vector(crownLight.glow)});
+vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * leafThrough * ${vector(crownLight.glow)});
 vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
 outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight.indirectDiffuse * foliageOpen + totalEmissiveRadiance, crownWeight);
 #endif
@@ -823,20 +866,22 @@ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight
     })
     this.dustMaterial.onBeforeCompile = (shader, renderer) => {
       this.treeMaterial.onBeforeCompile(shader, renderer)
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <roughnessmap_fragment>',
-          `float dustLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-diffuseColor.rgb = mix(diffuseColor.rgb, ${vector(dustLook.tone)} * (${dustLook.floor.toFixed(2)} + dustLevel), ${dustLook.cover.toFixed(2)});
+      Object.assign(shader.uniforms, this.dust)
+      shader.fragmentShader =
+        `uniform vec3 dustTone;\nuniform float dustCover;\n${shader.fragmentShader}`
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `float dustLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+diffuseColor.rgb = mix(diffuseColor.rgb, dustTone * (${dustLook.floor.toFixed(2)} + dustLevel), dustCover);
 #include <roughnessmap_fragment>`,
-        )
-        .replace(
-          '#include <opaque_fragment>',
-          `#if NUM_DIR_LIGHTS > 0
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `#if NUM_DIR_LIGHTS > 0
 outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, directionalLights[0].direction) * 0.5 + 0.5, 0.0, 1.0);
 #endif
 #include <opaque_fragment>`,
-        )
+          )
     }
     this.dustMaterial.customProgramCacheKey = () =>
       'seasonal-foliage-zenith-lit-sunlit-crown-snow-dust'
@@ -949,6 +994,18 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.pictures = pictures
     this.fetchOwn()
     this.fetchStock()
+  }
+  grade(leafage: Leafage | null) {
+    const leaves = leafage ?? stockLeaves
+    this.grades.leafTone.value.set(...leaves.tone)
+    this.grades.leafTurned.value.set(...leaves.turned)
+    this.grades.leafKeep.value = leaves.keep
+    this.grades.leafFlatten.value = -leaves.flatten
+    this.grades.leafUnder.value = leaves.under
+    this.grades.leafThrough.value = leaves.through
+    const dust = leafage?.dust ?? stockDust
+    this.dust.dustTone.value.set(...dust.tone)
+    this.dust.dustCover.value = dust.cover
   }
   private fetchStock() {
     const wanted = treeSlots.flatMap((slot, variant) => {

@@ -276,12 +276,13 @@ test('a tree picture can turn gold instead of rust and the stock range is unchan
   expect(autumnLeaf(70, 110, 40, -3)).toEqual(gold)
 })
 
-test('only the forest and the highlands turn any leaves gold', () => {
-  for (const landscape of landscapeIds) {
-    if (landscape === 'forest' || landscape === 'highlands') continue
-    for (const picture of Object.values(landscapeProfiles[landscape].trees ?? {}))
-      expect(picture.turn).toBeUndefined()
-  }
+test('leaves turn gold only where larch, birch and cottonwood do, never in the desert or the jungle', () => {
+  const golden = landscapeIds.filter((landscape) =>
+    Object.values(landscapeProfiles[landscape].trees ?? {}).some((picture) => picture.turn),
+  )
+  expect(new Set<string>(golden)).toEqual(
+    new Set(['forest', 'highlands', 'alpine', 'fjord', 'canyon']),
+  )
 })
 
 function picture(size: number, crownFrom: number, trunk: number) {

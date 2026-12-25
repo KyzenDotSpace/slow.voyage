@@ -9,7 +9,7 @@ import stumpUrl from '../../assets/models/plants/stump.glb?url'
 import stoneUrl from '../../assets/models/rocks/rock-a.glb?url'
 import slabUrl from '../../assets/models/rocks/rock-b.glb?url'
 import boulderUrl from '../../assets/models/rocks/rock-c.glb?url'
-import type { RoadsideKind, Scene } from './scene'
+import type { PlantGrade, RoadsideKind, Scene } from './scene'
 
 export const stone: RoadsideKind = {
   url: stoneUrl,
@@ -99,6 +99,22 @@ export const smallBush: RoadsideKind = {
   leafy: true,
 }
 export const scrub: RoadsideKind = { url: scrubUrl, size: [0.7, 1.4], solid: 0, glow: 1.8 }
+
+export const hillBrush: PlantGrade = {
+  tone: [1.1, 0.9, 1.05],
+  keep: 0.58,
+  cast: 0.2,
+  through: 0.18,
+}
+
+export const hillFern: PlantGrade = {
+  tone: [1.2, 0.88, 1.15],
+  keep: 0.55,
+  cast: 0.2,
+  through: 0.2,
+}
+
+export const dryPlant: PlantGrade = { tone: [1, 0.98, 1.04], keep: 0.68, cast: 0.2, through: 0.22 }
 
 export const stockRocks = { stone, slab, boulder }
 

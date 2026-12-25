@@ -29,7 +29,7 @@ export interface MapPose {
   yaw: number
 }
 
-type Tone = [number, number, number]
+type Tone = readonly [number, number, number]
 
 export const mapInk = {
   ground: [46, 52, 49] as Tone,

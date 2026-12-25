@@ -3,11 +3,40 @@ import type { LandmarkKind } from '../landmarks'
 import type { ShorePalette } from '../shores'
 import type { Season } from '../world'
 
-export type Tone = [number, number, number]
+export type Tone = readonly [number, number, number]
 
 export type Footing =
   | { x: number; z: number; radius: number }
   | { x: number; z: number; width: number; depth: number }
+
+export interface PlantGrade {
+  tone: Tone
+  keep: number
+  cast?: number
+  through?: number
+}
+
+export interface Leafage {
+  tone: Tone
+  turned: Tone
+  keep: number
+  flatten: number
+  under: number
+  through: number
+  evergreen: Tone
+  shrub: Tone
+  variety: readonly [warm: number, cool: number]
+  crowded: number
+  dust?: { tone: Tone; cover: number }
+  turf: {
+    tone: Tone
+    keep: number
+    worn: number
+    sparse: number
+    through: number
+    straw?: Partial<Record<Season, string>>
+  }
+}
 
 export interface RoadsideKind {
   url: string
@@ -17,6 +46,7 @@ export interface RoadsideKind {
   rise?: number
   rock?: boolean
   glow?: number
+  grade?: PlantGrade
   leafy?: boolean
   stemmed?: boolean
   buried?: boolean
@@ -163,6 +193,7 @@ export interface Scene {
   flora: readonly FloraGroup[]
   trees?: Partial<Record<TreeSlot, TreePicture>>
   boles?: number
+  leafage?: Leafage
   air?: Air
   landform?: Landform
   groundDetail?: number
