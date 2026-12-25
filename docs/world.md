@@ -452,6 +452,13 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   Ultra soft volumetric beam cones, both thickened by fog and rain. Smoke,
   dust, and spray are lit by the low beams, and tinted red by the tail lamps
   only within about a metre of them.
+  The dipped beam has one hot spot about 24 metres ahead, falls away beyond
+  it and stops at the cutoff; main beam carries on for well over twice as far.
+- After dark `nightTone` in `src/game/grade.ts` cools and calms the unlit
+  world and deepens its blacks without clipping them, while lamp light keeps
+  its warmth. Wet asphalt mirrors lamps more strongly at night (`nightFilm`),
+  the tail lamps light the road from the bumper back, and the cockpit view
+  gets a faint glow from the instruments (`cabinLight`).
 - The dark patch under each vehicle is draped over the ground it stands on,
   sampled from the same surface the tyres touch, so it follows banks and bumps
   off the road instead of tilting with the body, and it fades when the car

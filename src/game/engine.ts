@@ -56,6 +56,7 @@ import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { type CollisionSet, Director, sceneryField } from './director'
 import { DiscGlow } from './disc-glow'
+import { driverEye } from './driver-eye'
 import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
 import { layFallenSigns } from './fallen-signs'
@@ -81,6 +82,7 @@ import {
 } from './garage-prefetch'
 import type { GarageJob, GarageStatus } from './garage-session'
 import { nightfall } from './gauges'
+import { nightWeight } from './grade'
 import {
   createGraphicsRenderer,
   displayCapped,
@@ -144,7 +146,7 @@ import { hideUnlit, probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
-import { moonGloss, wetLook } from './road-surface'
+import { moonGloss, nightFilm, wetLook } from './road-surface'
 import { AntilockRumble, ShuntRumble } from './rumble'
 import { dispatchScout } from './scout-link'
 import { SeatedDriver } from './seated'
@@ -250,17 +252,30 @@ const quietRoad: readonly TrafficVoice[] = []
 
 export const tailSpill = {
   reach: 9,
-  tail: 0.35,
-  stop: 1,
+  tail: 0.6,
+  stop: 1.4,
   angle: 1.15,
   penumbra: 0.7,
   aim: 3,
-  drop: 0.9,
-  back: 0.4,
-  lower: 0.3,
+  drop: 3,
+  back: 0.12,
+  lower: 0.1,
   wet: 1,
   streak: [5, 8] as const,
 }
+
+export const cabinLight = {
+  color: 0xff9a4c,
+  bay: 0xffe6c2,
+  intensity: 0.13,
+  ungraded: 0.4,
+  reach: 1.6,
+  angle: 1.2,
+  below: 0.24,
+  ahead: 0.3,
+  toward: 0.6,
+  drop: 0.12,
+} as const
 
 const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
 function colourRatio(over: string, under: string) {
@@ -322,6 +337,7 @@ export class RoadEngine {
   lampForced = false
   noon = 0
   day = 0
+  night = 0
   exposureBase = 1
   cloudBase = 0
   shelter = { camera: 0, seen: 0, lamps: 0 }
@@ -397,12 +413,13 @@ export class RoadEngine {
   private stallsHeard = 0
   private dippedCookie: THREE.DataTexture | null = null
   private mainCookie: THREE.DataTexture | null = null
-  spill = new THREE.SpotLight('#ffe6c2', 0, 60, 0.4, 1, 0)
+  spill = new THREE.SpotLight(cabinLight.bay, 0, 60, 0.4, 1, 0)
   tailGlow = [0, 1].map(
     () =>
       new THREE.SpotLight('#ff2812', 0, tailSpill.reach, tailSpill.angle, tailSpill.penumbra, 2),
   )
   lampGloom = 1
+  cabinEye = driverEye('touring')
   sky: ScenicSky
   frame = 0
   arrival = vehicleArrival.duration
@@ -1486,6 +1503,19 @@ export class RoadEngine {
     if (nextX || nextY) this.camera.setViewOffset(width, height, nextX, nextY, width, height)
     else this.camera.clearViewOffset()
   }
+  lightCabin(level: number) {
+    const { spill, cabinEye: eye } = this
+    const height = eye.y - cabinLight.below
+    spill.position.set(eye.x, height, eye.z - cabinLight.ahead)
+    spill.target.position.set(eye.x, height - cabinLight.drop, spill.position.z - cabinLight.toward)
+    spill.color.setHex(cabinLight.color)
+    spill.angle = cabinLight.angle
+    spill.penumbra = 1
+    spill.decay = 2
+    spill.distance = cabinLight.reach
+    spill.intensity =
+      cabinLight.intensity * level * (this.ultra || this.cinema ? 1 : cabinLight.ungraded)
+  }
   lightBay(level: number) {
     const inside = level > 0.01
     this.bayFill.intensity = garageLight.fill * level
@@ -1517,7 +1547,10 @@ export class RoadEngine {
     }
     if (inside === this.bayLit) return
     this.bayLit = inside
-    if (!inside) {
+    if (inside) {
+      this.spill.color.setHex(cabinLight.bay)
+      this.spill.decay = 0
+    } else {
       this.spill.angle = 0.4
       this.spill.penumbra = 1
       this.spill.distance = 60
@@ -1956,6 +1989,11 @@ export class RoadEngine {
     this.spill.position.set(0, 1.5, nose[2] + 1)
     this.spill.target.position.set(0, -1.2, nose[2] - 24)
     this.car.group.add(this.spill, this.spill.target)
+    this.cabinEye = driverEye(
+      this.settings.vehicle,
+      this.settings.bike,
+      this.settings.rightHandDrive,
+    )
     for (const light of this.tailGlow) this.car.group.add(light, light.target)
     this.terrain.roadSurface.glintFrom(this.tailGlow)
     this.terrain.roadSurface.beamSource = () =>
@@ -2070,6 +2108,7 @@ export class RoadEngine {
     this.terrain.grassMaterial.fieldUniforms.fieldNight.value = clamp(profile.night, 0, 1)
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     this.terrain.roadSurface.uniforms.roadGlossKept.value = night && !profile.wet ? moonGloss : 1
+    this.terrain.roadSurface.uniforms.roadFilmGain.value = nightFilm(profile.dim)
     crossingSnow.value = snow
     rockSnow.value = snow
     this.terrain.roadWetness.value = this.world.film.look
@@ -2092,6 +2131,7 @@ export class RoadEngine {
     this.lampForced = lampWeather(profile, this.settings.weather)
     this.noon = noonWeight(profile)
     this.day = 1 - clamp(profile.dim, 0, 1)
+    this.night = nightWeight(profile.dim)
     if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
     this.aimHeadlights(
       this.signals.beam(this.lampLevel).high,
@@ -2787,6 +2827,7 @@ export class RoadEngine {
         (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2 *
         spillWet
     this.lightBay(garaged ? this.workshop.session.light : 0)
+    if (!garaged && this.viewMode() === 'cockpit') this.lightCabin(this.night * clamp(lamps, 0, 1))
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
     this.lamps.update(
@@ -3162,6 +3203,7 @@ export class RoadEngine {
       air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
       air.day = this.day
+      air.night = this.night * (1 - clamp(this.bayFill.intensity / garageLight.fill, 0, 1))
       air.mist = this.mistAmount
       air.aloft = this.terrain.grassMaterial.fieldUniforms.fieldVeil.value
       air.thin = this.terrain.grassMaterial.fieldUniforms.fieldThin.value

@@ -24,7 +24,7 @@ import {
   unshaded,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { dayChunk, gradeChunk, gradeLut } from './grade'
+import { dayChunk, gradeChunk, gradeLut, nightChunk } from './grade'
 import { lensChunk, sunOnScreen } from './lens'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
@@ -236,6 +236,7 @@ class GradeEffect extends Effect {
   lensFrame = new THREE.Uniform(0)
   day = new THREE.Uniform(0)
   toe = new THREE.Uniform(0)
+  night = new THREE.Uniform(0)
 
   constructor(exposure: ExposureMeter, lut: THREE.Data3DTexture) {
     super(
@@ -246,9 +247,11 @@ uniform float contrast;
 uniform float saturation;
 uniform float day;
 uniform float toe;
+uniform float night;
 ${exposureChunk}
 ${gradeChunk}
 ${dayChunk}
+${nightChunk}
 ${lensChunk}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 light = (inputColor.rgb + sunFlare(inputBuffer, uv)) * exposureScale();
@@ -257,7 +260,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
   display = mix(vec3(luma), display, saturation);
-  display = grained(dayPunch(graded(display), day, toe), lensFrame);
+  display = grained(nightTone(dayPunch(graded(display), day, toe), night), lensFrame);
   outputColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
 }`,
       {
@@ -269,7 +272,15 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       },
     )
     this.exposureMap = exposure.uniform as THREE.Uniform<THREE.Texture | null>
-    for (const name of ['exposureMap', 'sunSpot', 'flareColor', 'lensFrame', 'day', 'toe'] as const)
+    for (const name of [
+      'exposureMap',
+      'sunSpot',
+      'flareColor',
+      'lensFrame',
+      'day',
+      'toe',
+      'night',
+    ] as const)
       this.uniforms.set(name, this[name])
   }
 }
@@ -432,6 +443,7 @@ export class UltraPipeline {
       grade.lensFrame.value = this.frame++ % 64
       grade.day.value = this.air.day
       grade.toe.value = dayToe(this.air)
+      grade.night.value = this.air.night
       this.exposure.aim(this.air)
       this.exposure.measure(renderer, source.texture)
       this.develop.render(renderer, source, this.graded, 0)

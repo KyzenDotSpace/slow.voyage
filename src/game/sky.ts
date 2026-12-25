@@ -8,6 +8,7 @@ export const skyLook = {
   moonReach: 0.9997,
   moonSize: 0.0245,
   moonLevel: 1.9,
+  wideGlow: { sun: 0.2, moon: 0.07 },
   cloudLift: 1,
   cloudShade: 0.5,
 }
@@ -127,7 +128,7 @@ vec3 skySample(vec3 ray, float decor) {
   close *= close;
   float near = pow(facing, 48.0);
   float shown = max(1.0 - smoothstep(0.0, 0.3, skyMoon), smoothstep(0.7, 1.0, skyMoon));
-  vec3 halo = skySunColor * skySunGlow * (close * facing * 0.2 + (near * 0.55 + pow(facing, 420.0) * 2.4) * shown * (1.0 - skyVeil) + band * 0.75);
+  vec3 halo = skySunColor * skySunGlow * (close * facing * mix(${skyLook.wideGlow.sun.toFixed(2)}, ${skyLook.wideGlow.moon.toFixed(2)}, skyMoon) + (near * 0.55 + pow(facing, 420.0) * 2.4) * shown * (1.0 - skyVeil) + band * 0.75);
   color += halo * (1.0 - skyMoon * 0.6);
   if (skyStars > 0.0) {
     float field = skyStarLayer(ray, 150.0, 0.985, 0.3) + skyStarLayer(ray, 70.0, 0.992, 0.2) * 1.6;

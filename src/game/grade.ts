@@ -139,6 +139,32 @@ export const dayLook = {
   coverToe: 0.8,
 } as const
 
+export const nightLook = {
+  from: 0.6,
+  cool: [0.84, 1, 1.26],
+  shadow: 0.46,
+  light: 0.14,
+  reach: [0.12, 0.7],
+  lamp: [1.25, 2.6],
+  lampPure: 0.3,
+  crush: [0.01, 0.045],
+} as const
+
+export function nightWeight(dim: number) {
+  return smooth(nightLook.from, 1, dim)
+}
+
+export const nightChunk = `
+vec3 nightTone(vec3 shown, float night) {
+  float level = 0.2126 * shown.r + 0.7152 * shown.g + 0.0722 * shown.b;
+  float most = max(shown.g, shown.b);
+  float red = smoothstep(${nightLook.lamp[0].toFixed(3)}, ${nightLook.lamp[1].toFixed(3)}, shown.r / (most + 0.01));
+  float calm = night * (1.0 - red) * mix(${nightLook.shadow.toFixed(3)}, ${nightLook.light.toFixed(3)}, smoothstep(${nightLook.reach[0].toFixed(3)}, ${nightLook.reach[1].toFixed(3)}, level));
+  float deep = 1.0 + night * ((level + ${nightLook.crush[0].toFixed(3)}) / (level + ${nightLook.crush[1].toFixed(3)}) - 1.0);
+  float pure = deep * (1.0 - night * red * ${nightLook.lampPure.toFixed(3)});
+  return vec3(mix(shown.r, level * ${nightLook.cool[0].toFixed(3)}, calm) * deep, mix(shown.g, level * ${nightLook.cool[1].toFixed(3)}, calm) * pure, mix(shown.b, level * ${nightLook.cool[2].toFixed(3)}, calm) * pure);
+}`
+
 export const dayChunk = `
 vec3 dayPunch(vec3 shown, float day, float toe) {
   float bend = day * ${dayLook.contrast.toFixed(3)};

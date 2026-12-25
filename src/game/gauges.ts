@@ -81,7 +81,7 @@ export const instrumentPalettes = {
 
 export type PaletteName = keyof typeof instrumentPalettes
 
-export const markingGlow = { day: 0.3, dusk: 0.5, night: 0.8, from: 0.82, full: 0.84 } as const
+export const markingGlow = { day: 0.3, dusk: 0.5, night: 1.5, from: 0.82, full: 0.84 } as const
 export const nightfall = { value: 0 }
 
 export function darkInk({ face, markings }: InstrumentPalette) {
@@ -187,9 +187,9 @@ export function createInstrumentMaterials(palette: InstrumentPalette = instrumen
           : markingGlow.day
       for (const material of printedMaterials)
         material.emissiveIntensity = markings.emissiveIntensity
-      pointer.emissiveIntensity = night ? 0.8 : 0.2
+      pointer.emissiveIntensity = night ? 1.3 : 0.2
       warning.emissiveIntensity = night ? 0.7 : 0.25
-      lit.emissiveIntensity = night ? 1.3 : 0.9
+      lit.emissiveIntensity = night ? 1.6 : 0.9
     },
   }
 }

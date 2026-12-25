@@ -17,14 +17,14 @@ const clearSkies: Record<DayPhase, string> = {
   day: '#4d86c8',
   sunset: '#4d7fa6',
   dusk: '#253358',
-  night: '#0c1626',
+  night: '#080f1b',
 }
 const clearHorizons: Record<DayPhase, string> = {
   dawn: '#e6cbbf',
   day: '#c6dbea',
   sunset: '#f4bd7e',
   dusk: '#bd8c84',
-  night: '#1f2e42',
+  night: '#30435e',
 }
 const clearClouds: Record<DayPhase, string> = {
   dawn: '#f7d9c8',
@@ -52,7 +52,7 @@ const clearSunlight: Record<DayPhase, number> = {
   day: 4.7,
   sunset: 3.4,
   dusk: 0.6,
-  night: 0.9,
+  night: 0.7,
 }
 export const daylight = { sun: clearSunlight.day, sky: 1.35 }
 export const lightBalance = {
@@ -76,7 +76,7 @@ export const clearFill: Record<DayPhase, number> = {
 export const nightAir = { ambient: 0.22 }
 export const veiledSun = { overcast: 0.34, rain: 0.3, storm: 0.2, fog: 0.1 }
 export const sunVeil = { clear: 0, overcast: 0.9, rain: 1, storm: 1, fog: 1 } as const
-export const nightFog = '#3a4146'
+export const nightFog = '#41494f'
 export const fogBank = 0.009
 export const mistBanks = {
   overcast: 0.75,
@@ -174,7 +174,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     sunGlow: night ? 0.35 : covered ? 0.15 : clearGlow[phase],
     veil,
     shroud: weather === 'fog' ? 1 : 0,
-    stars: covered ? 0 : night ? 1 : phase === 'dusk' ? 0.45 : 0,
+    stars: covered ? 0 : night ? 1.8 : phase === 'dusk' ? 0.45 : 0,
     moon: night ? 1 : 0,
     sky,
     horizon,

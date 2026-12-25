@@ -35,10 +35,18 @@ export const headBeam = {
 
 export const haloLook = { size: 0.4, glow: 1.1 } as const
 
-export const dippedPattern = { hot: 40, near: 0.35, rise: [3, 26], verge: 9 } as const
+export const dippedPattern = {
+  hot: 40,
+  near: 0.4,
+  rise: [3, 21],
+  fade: [24, 24],
+  verge: 12,
+  core: 0.85,
+  coreWide: 0.13,
+} as const
 
 export const mainPattern = {
-  far: 2.2,
+  far: 1.5,
   from: 60,
   fade: 110,
   furthest: 260,
@@ -144,14 +152,18 @@ export function noseDive(wheels: readonly { front: boolean; offset: number }[], 
 
 export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
   const { cutoff, kick, kickTop, edge, glare, glareRise, height } = headBeam
-  const { hot, near, rise, verge } = dippedPattern
+  const { hot, near, rise, fade, verge, core, coreWide } = dippedPattern
   const kerbward = Math.max(0, across * kerb)
   const line = cutoff + Math.min(kerbward * kick, kickTop)
   const lit = smooth(line + edge, line - edge, upward)
   const distance = height / Math.max(height / hot, -Math.tan(upward))
   const side = distance * Math.tan(across)
+  const ahead = smooth(rise[0], rise[1], distance)
+  const past = Math.max(0, distance - fade[0]) / fade[1]
   const ground =
-    (near + (1 - near) * smooth(rise[0], rise[1], distance)) * Math.exp(-((side / verge) ** 2))
+    ((near + (1 - near) * ahead) * Math.exp(-((side / verge) ** 2)) +
+      core * ahead * Math.exp(-((across / coreWide) ** 2))) /
+    (1 + past * past)
   const fringe = Math.exp(-(across * across) / 0.52)
   const glow = glare * fringe * Math.exp(-Math.abs(upward - line) / glareRise) * (1 - lit)
   return (lit * ground * spreadOver(distance, side) + glow) * beamRim(across, upward)
@@ -176,7 +188,7 @@ export function highBeam(across: number, upward: number, kerb: 1 | -1) {
 export function headlightCookiePixels(kerb: 1 | -1) {
   const { width, height } = headBeam.cookie
   const { cutoff, kick, kickTop, edge, glare, glareRise, height: lamp, angle, rim } = headBeam
-  const { hot, near, rise, verge } = dippedPattern
+  const { hot, near, rise, fade: dim, verge, core, coreWide } = dippedPattern
   const { far, from, fade, furthest, centre, wide, share, most, above } = mainPattern
   const dipped = new Uint16Array(width * height * 4)
   const main = new Uint16Array(width * height * 4)
@@ -187,6 +199,7 @@ export function headlightCookiePixels(kerb: 1 | -1) {
   const cut = new Float64Array(width)
   const fringe = new Float64Array(width)
   const lateral = new Float64Array(width)
+  const centred = new Float64Array(width)
   for (let column = 0; column < width; column++) {
     const turn = Math.atan((((column + 0.5) / width) * 2 - 1) * reach)
     across[column] = turn
@@ -195,6 +208,7 @@ export function headlightCookiePixels(kerb: 1 | -1) {
     fringe[column] = Math.exp(-(turn * turn) / 0.52)
     lateral[column] =
       share * Math.exp(-((turn / centre) ** 2)) + (1 - share) * Math.exp(-((turn / wide) ** 2))
+    centred[column] = Math.exp(-((turn / coreWide) ** 2))
   }
   const horizon = lamp / furthest
   const base = hot * hot + lamp * lamp
@@ -207,7 +221,11 @@ export function headlightCookiePixels(kerb: 1 | -1) {
     const upward = Math.atan((((row + 0.5) / height) * 2 - 1) * reach)
     const drop = -Math.tan(upward)
     const close = lamp / Math.max(lamp / hot, drop)
-    const share = near + (1 - near) * smooth(rise[0], rise[1], close)
+    const ahead = smooth(rise[0], rise[1], close)
+    const share = near + (1 - near) * ahead
+    const past = Math.max(0, close - dim[0]) / dim[1]
+    const hotspot = core * ahead
+    const falloff = 1 / (1 + past * past)
     const distance = lamp / Math.max(horizon, drop)
     const level =
       (far / (1 + ((distance - from) / fade) ** 2)) * smooth(hot * 0.9, hot * 2.2, distance)
@@ -227,7 +245,8 @@ export function headlightCookiePixels(kerb: 1 | -1) {
         const side = close * (slant[column] as number)
         low =
           lit *
-          (share * Math.exp(-((side / verge) ** 2))) *
+          (share * Math.exp(-((side / verge) ** 2)) + hotspot * (centred[column] as number)) *
+          falloff *
           ((close * close + side * side + lamp * lamp) / base)
       }
       if (lit < 1)

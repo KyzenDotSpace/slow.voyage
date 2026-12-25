@@ -376,7 +376,7 @@ export const highlands: Scene = {
       sunlight: 0.85,
       ambient: 1.6,
     },
-    night: { ambient: 6, sunlight: 1.25 },
+    night: { ambient: 3.6, sunlight: 1.2 },
   },
   landform: mountains,
   sheer: 56,
