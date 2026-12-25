@@ -858,6 +858,14 @@ dusk, so a landscape with a cool daytime tint can keep a warm evening glow:
 air: { fog: 0.36, haze: '#d3dde6', low: { fog: 0.6, haze: '#fff0e8', sun: '#fbe6d8' } },
 ```
 
+At golden hour the camera exposes for the shade: the sun is pale gold, shade is
+lit blue by the sky, the warm band hugs the horizon and the sky clears to blue
+overhead. `goldenLook` in `src/game/grade.ts` holds the matching grade. It keeps
+blue skies blue and rolls bright skies and paint off to a warm white.
+`lowSunGlow` in `src/game/leafage.ts` sets how much more leaves and grass glow
+against a low sun, and `lowSunShadow` in `src/game/graphics.ts` how much softer
+its shadows are. All of it fades out by noon, under cloud and at night.
+
 ### Flora beyond the road
 
 Road sections plant their flora out to the far edge of each group's band.

@@ -35,7 +35,7 @@ const clearClouds: Record<DayPhase, string> = {
 }
 const lowSuns: Partial<Record<DayPhase, string>> = {
   dawn: '#ffcf9f',
-  sunset: '#ffc890',
+  sunset: '#ffc587',
   dusk: '#ff9c7c',
   night: '#9db8e6',
 }
@@ -93,14 +93,14 @@ export const mistBanks = {
   cycle: 0,
 } as const
 const exposures: Record<DayPhase, number> = {
-  dawn: 1.05,
+  dawn: 1.2,
   day: 1,
   sunset: 1.32,
   dusk: 1,
   night: 0.94,
 }
 const clearGlow: Record<DayPhase, number> = {
-  dawn: 1.2,
+  dawn: 0.75,
   day: 0.8,
   sunset: 0.55,
   dusk: 0.9,
