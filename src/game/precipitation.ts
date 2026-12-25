@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { AtmosphereProfile } from './atmosphere'
+import { undevelop } from './film'
 import { originAlong, pinToWorld, worldZ } from './origin'
 import { type RoadSample, type Roadway, roadPoint } from './road'
 import { shareShelter, shelterShader } from './shelter'
@@ -9,9 +10,17 @@ export const precipitationLayout = {
   particles: 3600,
   drops: 20000,
   calm: 0.85,
-  longest: 0.95,
+  longest: 0.62,
   fall: [1.5, -18, 0.5],
-  exposure: 1 / 42,
+  exposure: 1 / 40,
+  chase: 0.5,
+  box: [44, 26, 44],
+  clear: [15, 21],
+  scatter: 0.05,
+  tint: 0.97,
+  opacity: 0.72,
+  lens: [1.4, 5],
+  soft: 0.009,
 } as const
 
 export const rainBeam = {
@@ -19,8 +28,9 @@ export const rainBeam = {
   outer: 0.86,
   near: 1.5,
   reach: 14,
-  gain: 2.4,
-  thicken: 3,
+  gain: 1.1,
+  thicken: 1.6,
+  day: 0.06,
 } as const
 
 export const splashLayout = {
@@ -217,6 +227,7 @@ export class Precipitation {
   lampAt = { value: new THREE.Vector3() }
   lampAim = { value: new THREE.Vector3(0, 0, -1) }
   lampLevel = { value: 0 }
+  private lampShare = 1
   rain: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   snow: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>
   splashes: Splashes | null
@@ -232,7 +243,8 @@ export class Precipitation {
     const corners = new Float32Array(drops * 12)
     const indices = new Uint32Array(drops * 6)
     for (let i = 0; i < drops; i++) {
-      const position = [rng() * 64, rng() * 32, rng() * 64]
+      const [wide, tall, deep] = precipitationLayout.box
+      const position = [rng() * wide, rng() * tall, rng() * deep]
       const seed = rng()
       for (const [corner, [across, along]] of [
         [-1, 0],
@@ -269,6 +281,9 @@ export class Precipitation {
     })
     const [fallX, fallY, fallZ] = precipitationLayout.fall
     const fall = `vec3(${fallX.toFixed(1)}, ${fallY.toFixed(1)}, ${fallZ.toFixed(1)})`
+    const { box, clear, scatter, lens, soft } = precipitationLayout
+    const span = `vec3(${box.map((side) => side.toFixed(1)).join(', ')})`
+    const half = `vec3(${box.map((side) => (side / 2).toFixed(1)).join(', ')})`
     for (const [material, snow] of [
       [rainMaterial, false],
       [snowMaterial, true],
@@ -310,17 +325,18 @@ transformed = mod(position + vec3(1.0, -1.6, 0.3) * weatherTime - weatherOrigin,
 transformed.x += sin(position.x + weatherTime * 0.8) * 0.5;
 weatherOpen = 1.0 - shelterAt(transformed);
 rainLit = rainBeamAt(transformed);`
-            : `vec3 rainCentre = mod(position + ${fall} * weatherTime - weatherOrigin, vec3(64.0, 32.0, 64.0)) + weatherOrigin - vec3(32.0, 16.0, 32.0);
+            : `vec3 rainCentre = mod(position + ${fall} * weatherTime - weatherOrigin, ${span}) + weatherOrigin - ${half};
 vec3 rainTail = rainStreak * (0.55 + fallCorner.z * 0.9);
-rainTail.xz += vec2(sin(fallCorner.z * 91.7), cos(fallCorner.z * 57.3)) * length(rainStreak) * 0.16;
+rainTail.xz += vec2(sin(fallCorner.z * 91.7), cos(fallCorner.z * 57.3)) * length(rainStreak) * ${scatter.toFixed(3)};
 vec3 rainToward = cameraPosition - rainCentre;
 float rainReach = length(rainToward);
 vec3 rainAcross = normalize(cross(rainTail, rainToward));
-float rainWidth = max(0.003, rainReach * rainPixel * 0.8);
+float rainSoft = 1.0 - smoothstep(${lens[0].toFixed(1)}, ${lens[1].toFixed(1)}, rainReach);
+float rainWidth = max(0.0022, rainReach * rainPixel * 0.7) + rainSoft * ${soft.toFixed(4)};
 vec3 transformed = rainCentre - rainTail * fallCorner.y + rainAcross * fallCorner.x * rainWidth;
 weatherOpen = 1.0 - shelterAt(rainCentre);
 rainLit = rainBeamAt(rainCentre);
-rainShape = vec3(fallCorner.xy, (0.45 + fallCorner.z * 0.55) * min(1.0, 0.0045 / (rainReach * rainPixel) + 0.35) * smoothstep(1.2, 4.0, rainReach));`,
+rainShape = vec3(fallCorner.xy, (0.3 + fallCorner.z * fallCorner.z * 0.7) * min(1.0, 0.0045 / (rainReach * rainPixel) + 0.35) * (1.0 - rainSoft * 0.62) * smoothstep(0.9, 2.2, rainReach) * (1.0 - smoothstep(${clear[0].toFixed(1)}, ${clear[1].toFixed(1)}, rainReach)));`,
         )
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <common>',
@@ -340,7 +356,7 @@ diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * rainLit * ${(rainBeam.gain * 0.4).to
             .replace(
               '#include <color_fragment>',
               `#include <color_fragment>
-diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * (1.0 - rainShape.y) * (0.35 + rainShape.y * 2.6) * rainShape.z * weatherOpen;
+diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * smoothstep(0.0, 0.22, rainShape.y) * (1.0 - smoothstep(0.55, 1.0, rainShape.y)) * rainShape.z * weatherOpen;
 diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * rainLit * ${rainBeam.gain.toFixed(2)};
 diffuseColor.a *= 1.0 + rainLit * ${rainBeam.thicken.toFixed(2)};`,
             )
@@ -366,10 +382,11 @@ diffuseColor.a *= 1.0 + rainLit * ${rainBeam.thicken.toFixed(2)};`,
     this.falling.snow = profile.snow
     this.rain.visible = profile.wet
     this.snow.visible = profile.snow
-    this.rain.material.opacity = 0.3 - profile.night * 0.13
-    this.rain.material.color
-      .set('#c2d5df')
-      .multiplyScalar(Math.max(0.07, Math.min(1, profile.ambient / 2.4) ** 1.4))
+    this.rain.material.opacity = precipitationLayout.opacity * (1 - profile.night * 0.35)
+    undevelop(this.rain.material.color.set(profile.horizon), profile.exposure).multiplyScalar(
+      precipitationLayout.tint,
+    )
+    this.lampShare = rainBeam.day + (1 - rainBeam.day) * profile.dim ** 2
     const share =
       (profile.downpour > 0.5 ? 1 : precipitationLayout.calm) / (settings.quality === 'low' ? 3 : 1)
     this.rain.geometry.setDrawRange(0, Math.round(precipitationLayout.drops * share) * 6)
@@ -389,13 +406,14 @@ diffuseColor.a *= 1.0 + rainLit * ${rainBeam.thicken.toFixed(2)};`,
     drift: THREE.Vector3,
     ground?: SplashGround,
   ) {
-    const [fallX, fallY, fallZ] = precipitationLayout.fall
+    const { chase, fall } = precipitationLayout
+    const [fallX, fallY, fallZ] = fall
     this.origin.value.copy(camera.position)
     this.origin.value.y += 5
     this.origin.value.z += originAlong()
     this.time.value = time
     this.streak.value
-      .set(fallX - drift.x, fallY - drift.y, fallZ - drift.z)
+      .set(fallX - drift.x * chase, fallY - drift.y * chase, fallZ - drift.z * chase)
       .multiplyScalar(precipitationLayout.exposure)
       .clampLength(0, precipitationLayout.longest)
     this.pixel.value = (Math.tan((camera.fov * Math.PI) / 360) * 2 * 0.8) / Math.max(1, height)
@@ -404,7 +422,7 @@ diffuseColor.a *= 1.0 + rainLit * ${rainBeam.thicken.toFixed(2)};`,
   light(at: THREE.Vector3, aim: THREE.Vector3, level: number) {
     this.lampAt.value.copy(at)
     this.lampAim.value.copy(aim).normalize()
-    this.lampLevel.value = level
+    this.lampLevel.value = level * (this.falling.rain ? this.lampShare : 1)
   }
   dispose() {
     this.splashes?.dispose()

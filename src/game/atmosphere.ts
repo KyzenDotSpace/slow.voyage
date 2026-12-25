@@ -77,6 +77,7 @@ export const nightAir = { ambient: 0.22 }
 export const veiledSun = { overcast: 0.34, rain: 0.3, storm: 0.2, fog: 0.1 }
 export const sunVeil = { clear: 0, overcast: 0.9, rain: 1, storm: 1, fog: 1 } as const
 export const nightFog = '#41494f'
+export const rainAir = { haze: 0.0026, downpour: 0.0044, grey: 0.55 } as const
 export const fogBank = 0.009
 export const openAir = { density: 0.00035, falloff: 0.001538, valley: 0 } as const
 export const mistBanks = {
@@ -203,6 +204,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     airFalloff: openAir.falloff as number,
     valleyHaze: openAir.valley as number,
     downpour: storm ? 1 : 0,
+    gloom: raining && season !== 'winter' ? 1 : 0,
     night: dim > 0.5 ? 1 : 0,
     dim,
     water: raining ? mixColor(waters[phase][0], '#27333a', 0.55) : waters[phase][0],
@@ -221,8 +223,11 @@ function tinted(color: string, tint: string | undefined) {
 
 export function aired(profile: AtmosphereProfile, air: Air | undefined): AtmosphereProfile {
   if (!air) return profile
-  const horizon = tinted(profile.horizon, air.haze)
-  const sky = tinted(profile.sky, air.sky)
+  const own = 1 - rainAir.grey * profile.gloom
+  const horizon = mixColor(profile.horizon, tinted(profile.horizon, air.haze), own)
+  const sky = mixColor(profile.sky, tinted(profile.sky, air.sky), own)
+  const drenched =
+    profile.gloom * (rainAir.haze + (rainAir.downpour - rainAir.haze) * profile.downpour)
   const shade = 1 + ((air.clearShade ?? 1) - 1) * (1 - profile.veil)
   return {
     ...profile,
@@ -233,7 +238,12 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
     sunlight: profile.sunlight * (air.sunlight ?? 1),
     ambient: profile.ambient * (air.ambient ?? 1),
     fill: profile.fill * (air.ambient ?? 1) * shade,
-    fog: Math.max(profile.fog * (air.fog ?? 1), air.layers ?? 0, profile.shroud * fogBank),
+    fog: Math.max(
+      profile.fog * (air.fog ?? 1),
+      air.layers ?? 0,
+      profile.shroud * fogBank,
+      drenched,
+    ),
     airDensity: profile.airDensity * (air.aerial ?? 1),
     airFalloff: air.falloff ? 1 / air.falloff : profile.airFalloff,
     valleyHaze: air.valley ?? profile.valleyHaze,

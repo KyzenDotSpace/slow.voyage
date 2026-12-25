@@ -24,8 +24,9 @@ import {
   unshaded,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { dayChunk, gradeChunk, gradeLut, nightChunk } from './grade'
+import { dayChunk, gradeChunk, gradeLut, nightChunk, rainShare } from './grade'
 import { lensChunk, sunOnScreen } from './lens'
+import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyUniforms } from './sky'
@@ -114,6 +115,7 @@ class LensEffect extends Effect {
   subjectBounds = new THREE.Uniform(new THREE.Vector3())
   lensRain = new THREE.Uniform(0)
   lensTime = new THREE.Uniform(0)
+  pane = new RainPane()
   unprojection = new THREE.Uniform(new THREE.Matrix4())
   projection = new THREE.Uniform(new THREE.Matrix4())
   cameraWorld = new THREE.Uniform(new THREE.Matrix4())
@@ -140,8 +142,6 @@ class LensEffect extends Effect {
 uniform float rush;
 uniform float rushReach;
 ${shutterUniforms}
-uniform float lensRain;
-uniform float lensTime;
 uniform mat4 unprojection;
 uniform mat4 projection;
 uniform mat4 cameraWorld;
@@ -156,31 +156,10 @@ float viewDepth(const in float value) {
   float clip = value * 2.0 - 1.0;
   return (unprojection[2][2] * clip + unprojection[3][2]) / (unprojection[2][3] * clip + unprojection[3][3]);
 }
-vec3 lensDrops(const in vec2 place) {
-  vec3 bend = vec3(0.0);
-  for (int layer = 0; layer < 2; layer++) {
-    float scale = layer == 0 ? 7.0 : 13.0;
-    vec2 grid = place * vec2(aspect, 1.0) * scale + float(layer) * 19.7;
-    vec2 id = floor(grid);
-    vec3 seed = fract(sin(vec3(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)), dot(id, vec2(419.2, 371.9)))) * 43758.5453);
-    float life = fract(lensTime * (0.05 + seed.z * 0.09) + seed.x * 13.0);
-    float present = step(seed.y, 0.22 * lensRain);
-    vec2 centre = (seed.xy - 0.5) * 0.5;
-    centre.y -= life * life * life * 0.35;
-    float radius = (0.045 + seed.z * 0.075) * smoothstep(0.0, 0.03, life) * (1.0 - smoothstep(0.7, 1.0, life));
-    vec2 delta = fract(grid) - 0.5 - centre;
-    delta.y *= 0.82;
-    float drop = (1.0 - smoothstep(radius * 0.2, radius, length(delta))) * present;
-    bend.xy -= delta / scale * drop * 1.5 / vec2(aspect, 1.0);
-    bend.z += drop;
-  }
-  return bend;
-}
+${lensRainChunk}
 void mainUv(inout vec2 uv) {
-  if (lensRain > 0.0) {
-    lensBend = lensDrops(uv);
-    uv += lensBend.xy;
-  }
+  lensBend = ${lensBendAt('uv', (spot) => `readDepth(${spot})`)};
+  uv += lensBend.xy;
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   float solid = clamp(inputColor.a, 0.0, 1.0);
@@ -195,7 +174,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     color = skyMist(color, view.xyz / view.w);
   }
   color += shaftLight(uv);
-  outputColor = vec4(color * (1.0 + lensBend.z * 0.06), inputColor.a);
+  outputColor = vec4(color * (1.0 + lensBend.z), inputColor.a);
 }`,
       { attributes: EffectAttribute.DEPTH },
     )
@@ -230,6 +209,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'shaftStrength',
     ] as const)
       this.uniforms.set(name, this[name])
+    this.uniforms.set('paneGlass', this.pane.glass)
+    this.uniforms.set('paneSize', this.pane.size)
+    this.uniforms.set('paneWipe', this.pane.wipe)
     this.uniforms.set('rushReach', new THREE.Uniform(cinemaLook.rushReach))
     for (const [name, uniform] of Object.entries(skyUniforms)) this.uniforms.set(name, uniform)
   }
@@ -243,6 +225,8 @@ class GradeEffect extends Effect {
   day = new THREE.Uniform(0)
   toe = new THREE.Uniform(0)
   night = new THREE.Uniform(0)
+  contrast = new THREE.Uniform<number>(ultraLook.contrast)
+  saturation = new THREE.Uniform<number>(ultraLook.saturation)
 
   constructor(exposure: ExposureMeter, lut: THREE.Data3DTexture) {
     super(
@@ -270,11 +254,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   outputColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
 }`,
       {
-        uniforms: new Map<string, THREE.Uniform>([
-          ['contrast', new THREE.Uniform(ultraLook.contrast)],
-          ['saturation', new THREE.Uniform(ultraLook.saturation)],
-          ['gradeLut', new THREE.Uniform(lut)],
-        ]),
+        uniforms: new Map<string, THREE.Uniform>([['gradeLut', new THREE.Uniform(lut)]]),
       },
     )
     this.exposureMap = exposure.uniform as THREE.Uniform<THREE.Texture | null>
@@ -286,6 +266,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       'day',
       'toe',
       'night',
+      'contrast',
+      'saturation',
     ] as const)
       this.uniforms.set(name, this[name])
   }
@@ -320,6 +302,9 @@ export class UltraPipeline {
   rush = 0
   shutter = new Shutter()
   lensRain = 0
+  get pane() {
+    return this.lens.pane
+  }
   lensTime = 0
   air = skyAir()
   exposure = new ExposureMeter()
@@ -450,8 +435,10 @@ export class UltraPipeline {
       sunOnScreen(grade.sunSpot.value, camera, this.air.sunDirection)
       grade.flareColor.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
       grade.lensFrame.value = this.frame++ % 64
-      grade.day.value = this.air.day
-      grade.toe.value = dayToe(this.air)
+      grade.day.value = this.air.day * rainShare('day', this.air.gloom)
+      grade.contrast.value = ultraLook.contrast * rainShare('contrast', this.air.gloom)
+      grade.saturation.value = ultraLook.saturation * rainShare('saturation', this.air.gloom)
+      grade.toe.value = dayToe(this.air) * rainShare('toe', this.air.gloom)
       grade.night.value = this.air.night
       this.exposure.aim(this.air)
       this.exposure.measure(renderer, source.texture)

@@ -233,7 +233,7 @@ export class GrimeUniforms {
     .keep(this.thaw, 'value', 0, 1)
     .keep(this.light, 'value', 0, 1)
     .keep(this.wipe, 'value', 0, wiperLayout.settled)
-    .keep(this.blades, 'value', 0, 1)
+    .keep(this.blades, 'value', 0, 2)
     .keep(this.paintNext, 'value', 0, 1)
     .keep(this.slide, 'value', 0, 1)
     .keep(this.scrub, 'value', 0, 1)
@@ -522,7 +522,8 @@ if (grimeScreenHalf > 0.05) {
   float grimeAhead = smoothstep(0.15, 0.5, -grimeFacing.z) * (1.0 - step(0.0, vGrimePosition.z - grimeScreen.w - 0.3));
   grimePane *= 1.0 - 0.85 * grimeSwept * grimeAhead;
   grimeFresh = mix(1.0, grimeFresh, grimeAhead);
-  grimeWiper *= grimeAhead * (1.0 - grimeBlades);
+  grimeWiper *= grimeAhead * (1.0 - min(grimeBlades, 1.0));
+  grimeFresh *= 1.0 - grimeAhead * clamp(grimeBlades - 1.0, 0.0, 1.0) * step(0.01, grimeRain);
   grimeRim *= grimeAhead;
 }
 if (grimeBroken(vec4(grimePane))) grimePane = 0.0;

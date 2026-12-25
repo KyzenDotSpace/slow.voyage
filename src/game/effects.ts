@@ -79,7 +79,7 @@ export const chimneyLayout = {
 } as const
 
 const plumeRates = { smoke: 70, dust: 80, spray: 300, splash: 340 } as const
-const dropRates = { spray: 600, splash: 800 } as const
+const dropRates = { spray: 420, splash: 640 } as const
 
 const winds: Record<Settings['weather'], number> = {
   clear: 1.1,
@@ -452,8 +452,8 @@ export class RoadEffects {
         moveX * keep + rightX * fan + r1 * 1.6,
         (0.8 + Math.random() * 2.2) * throwing * (1 + water * 0.3),
         moveZ * keep + rightZ * fan + r2 * 1.6,
-        0.22 + pace * effectsLayout.wakeLife + Math.random() * (0.26 + water * 0.32),
-        (0.115 + pace * effectsLayout.wakeSize + water * 0.075) * Math.sqrt(fill),
+        0.26 + pace * effectsLayout.wakeLife + Math.random() * (0.4 + water * 0.32),
+        (0.15 + pace * effectsLayout.wakeSize + water * 0.08) * Math.sqrt(fill),
         2.4 + water,
         lift,
         tone,
@@ -492,7 +492,7 @@ export class RoadEffects {
         0,
         0.05,
         this.drop,
-        0.8,
+        0.42,
         seconds - lag,
       )
     }

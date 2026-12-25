@@ -165,6 +165,18 @@ vec3 nightTone(vec3 shown, float night) {
   return vec3(mix(shown.r, level * ${nightLook.cool[0].toFixed(3)}, calm) * deep, mix(shown.g, level * ${nightLook.cool[1].toFixed(3)}, calm) * pure, mix(shown.b, level * ${nightLook.cool[2].toFixed(3)}, calm) * pure);
 }`
 
+export const rainLook = {
+  contrast: 0.7,
+  saturation: 0.94,
+  noon: 0.4,
+  toe: 0.35,
+  day: 0.3,
+} as const
+
+export function rainShare(look: keyof typeof rainLook, gloom: number) {
+  return look === 'saturation' ? 1 - (1 - rainLook.saturation) * gloom : 1 - rainLook[look] * gloom
+}
+
 export const dayChunk = `
 vec3 dayPunch(vec3 shown, float day, float toe) {
   float bend = day * ${dayLook.contrast.toFixed(3)};

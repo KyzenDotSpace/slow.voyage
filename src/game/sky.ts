@@ -23,7 +23,7 @@ export const overcastSky = {
   close: 0.12,
 } as const
 
-export const skyBreakShare = { overcast: 1, rain: 0.33, storm: 0 } as const
+export const skyBreakShare = { overcast: 1, rain: 0.06, storm: 0 } as const
 
 export const skyUniforms = {
   skyTop: new THREE.Uniform(new THREE.Color()),

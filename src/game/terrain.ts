@@ -299,6 +299,16 @@ export function creepSpot(world: World, along: number, side: number, share: numb
   )
 }
 
+export const soakLook = {
+  steps: 16,
+  shade: { leaf: 0.24, grass: 0.2, ground: 0.28 },
+  gloss: { leaf: 0.38, ground: 0.3 },
+} as const
+
+export function soaked(level: number, kind: keyof typeof soakLook.shade) {
+  return 1 - soakLook.shade[kind] * level
+}
+
 export class Terrain {
   tiles = new Map<number, THREE.Group>()
   trunks = new Map<number, Trunk[]>()
@@ -381,6 +391,7 @@ export class Terrain {
   straw = { value: new THREE.Color() }
   birds: Birds | null = null
   roadWetness: { value: number }
+  private soaking = 0
   roadSurface: RoadSurface
   constructor(
     public scene: THREE.Scene,
@@ -1410,9 +1421,28 @@ export class Terrain {
     const tint = landscapeProfiles[settings.landscape].foliage
     this.foliage.grade(leafageOf(landscapeProfiles[settings.landscape]))
     for (const material of [this.foliage.treeMaterial, this.foliage.dustMaterial]) {
-      material.color.set(tint ?? '#ffffff').multiplyScalar(tint ? foliageWarmth : 1)
+      material.color
+        .set(tint ?? '#ffffff')
+        .multiplyScalar((tint ? foliageWarmth : 1) * soaked(this.soaking, 'leaf'))
       material.emissive.set(palettes[leafSeason(settings)].tree).multiplyScalar(0.012)
     }
+  }
+  soak(level: number) {
+    this.roadWetness.value = level
+    const step = Math.round(level * soakLook.steps) / soakLook.steps
+    if (step === this.soaking) return
+    this.soaking = step
+    this.tintFoliage(this.world.settings)
+    const { gloss } = soakLook
+    for (const material of [this.foliage.treeMaterial, this.foliage.dustMaterial])
+      material.roughness = 1 - gloss.leaf * step
+    this.palmMaterial.color.setScalar(soaked(step, 'leaf'))
+    this.bladeMaterial.color.setScalar(soaked(step, 'grass'))
+    for (const material of [this.grassMaterial, this.openMaterial]) {
+      material.color.setScalar(soaked(step, 'ground'))
+      material.roughness = 1 - gloss.ground * step
+    }
+    this.boulders?.soak(step)
   }
   setNight(dark: boolean) {
     this.foliage.treeMaterial.emissiveIntensity = dark ? 0.1 : 1

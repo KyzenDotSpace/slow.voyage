@@ -184,7 +184,7 @@ import { allTrimTextures } from './trim-textures'
 import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
 import { vehicleMetrics } from './vehicles'
-import { Wake, wakeDensity, wakeStrength } from './wake'
+import { Wake, type WakeSource, wakeDensity, wakeLayout, wakeStrength } from './wake'
 import { Water } from './water'
 import { restyles } from './wheel-styling'
 import { WiperBlades, Wipers, wiperSpeeds } from './wipers'
@@ -252,6 +252,7 @@ export interface DriveState extends Telemetry {
   beam: HeadlightMode | 'high'
 }
 const quietRoad: readonly TrafficVoice[] = []
+const noWakes: readonly WakeSource[] = []
 
 export const tailSpill = {
   reach: 9,
@@ -361,6 +362,7 @@ export class RoadEngine {
   private skyWatch = Number.POSITIVE_INFINITY
   private canopyOver = 0
   wetRoad = false
+  gloom = 0
   private travel = new THREE.Vector3()
   private skyTone = new THREE.Color()
   private lampFront = new THREE.Vector3()
@@ -2124,7 +2126,7 @@ export class RoadEngine {
     this.terrain.roadSurface.uniforms.roadFilmGain.value = nightFilm(profile.dim)
     crossingSnow.value = snow
     rockSnow.value = snow
-    this.terrain.roadWetness.value = this.world.film.look
+    this.terrain.soak(this.world.film.look)
     this.terrain.roadSurface.setCondition(
       this.settings.roadWear,
       this.world.film.level,
@@ -2142,6 +2144,7 @@ export class RoadEngine {
     nightfall.value = profile.dim
     this.lampForced = lampWeather(profile, this.settings.weather)
     this.noon = noonWeight(profile)
+    this.gloom = profile.gloom
     this.day = 1 - clamp(profile.dim, 0, 1)
     this.night = nightWeight(profile.dim)
     if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
@@ -2183,7 +2186,7 @@ export class RoadEngine {
     const film = this.world.film
     if (!film.settled) {
       film.advance(this.settings, dt)
-      this.terrain.roadWetness.value = film.look
+      this.terrain.soak(film.look)
       this.terrain.roadSurface.uniforms.roadPuddleLevel.value = film.level
     }
     if (
@@ -2352,7 +2355,19 @@ export class RoadEngine {
       )
     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
     this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.photo ? 0 : dt)
-    this.wake?.hide(spray)
+    this.wake?.hide(spray, wakeLayout.wheels)
+    if (this.wake)
+      this.wake.follow(
+        this.traffic && this.settings.traffic !== 'off' && !this.workshop.session.active
+          ? this.traffic.cars
+          : noWakes,
+        p.x,
+        p.s,
+        this.world.film.water,
+        rainFalling(this.settings.weather),
+        seconds,
+        this.paused || this.photo ? 0 : dt,
+      )
   }
   breakFences(dt: number, seconds: number) {
     const damage = this.world.fences
@@ -3056,7 +3071,7 @@ export class RoadEngine {
     this.workshop.seat(this.car.firstPerson.visible)
     this.wiperBlades.fit(grime.screen.value, grime.screenHalf.value)
     this.wiperBlades.sweep(wipers.angle)
-    grime.blades.value = this.wiperBlades.group.visible ? 1 : 0
+    grime.blades.value = (this.wiperBlades.group.visible ? 1 : 0) + (this.behindGlass() ? 1 : 0)
     if (this.effects) {
       const light = this.effects.particles.light
       light.drift.value.copy(this.travel)
@@ -3090,6 +3105,14 @@ export class RoadEngine {
     if (this.started) this.minimap.update(p)
     this.car.group.updateMatrixWorld()
     this.workshop.frame(this.car)
+  }
+  behindGlass() {
+    return (
+      (this.ultra ?? this.cinema) !== null &&
+      this.viewMode() === 'cockpit' &&
+      this.settings.vehicle !== 'motorcycle' &&
+      !this.workshop.session.active
+    )
   }
   driveTraffic(
     p: CarPhysics,
@@ -3264,6 +3287,18 @@ export class RoadEngine {
               0.7,
             )
           : 0
+      const { grime } = this.workshop
+      if (this.behindGlass())
+        pipeline.pane.fit(
+          this.camera,
+          this.car.group.matrixWorld,
+          grime.screen.value,
+          grime.screenHalf.value,
+          grime.wipe.value,
+          grime.rain.value,
+        )
+      else pipeline.pane.clear()
+      air.gloom = this.gloom
       pipeline.lensRain =
         this.wetRoad && this.view.motion && !this.workshop.session.active
           ? (1 - this.shelter.camera) *
