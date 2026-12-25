@@ -28,7 +28,7 @@ const clearHorizons: Record<DayPhase, string> = {
 }
 const clearClouds: Record<DayPhase, string> = {
   dawn: '#f7d9c8',
-  day: '#f3f8f6',
+  day: '#f6f7f7',
   sunset: '#f1cba4',
   dusk: '#8d7f93',
   night: '#35465e',
@@ -175,6 +175,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     sunHeight: sunHeights[phase],
     sunGlow: night ? 0.35 : covered ? 0.15 : clearGlow[phase],
     veil,
+    white: phase === 'day' && !covered ? 1 : 0,
     shroud: weather === 'fog' ? 1 : 0,
     stars: covered ? 0 : night ? 1.8 : phase === 'dusk' ? 0.45 : 0,
     moon: night ? 1 : 0,
@@ -221,6 +222,21 @@ function tinted(color: string, tint: string | undefined) {
   return tint ? `#${scratch.set(color).multiply(scratchTarget.set(tint)).getHexString()}` : color
 }
 
+function balancedSun(
+  profile: Pick<AtmosphereProfile, 'sun' | 'sunlight' | 'sunHeight' | 'fill' | 'skyFill'>,
+) {
+  const { r, g, b } = fillColor(scratchTarget, profile.skyFill).multiplyScalar(
+    profile.fill / (profile.sunlight * sunElevation(profile.sunHeight)),
+  )
+  const white = luma(scratch.set(profile.sun)) + luma(scratchTarget)
+  return `#${scratch.setRGB(...([r, g, b].map((channel) => Math.max(0, white - channel)) as [number, number, number])).getHexString()}`
+}
+
+function whitened(profile: AtmosphereProfile): AtmosphereProfile {
+  if (profile.white <= 0 || profile.sunlight <= 0) return profile
+  return { ...profile, sun: mixColor(profile.sun, balancedSun(profile), profile.white) }
+}
+
 export function aired(profile: AtmosphereProfile, air: Air | undefined): AtmosphereProfile {
   if (!air) return profile
   const own = 1 - rainAir.grey * profile.gloom
@@ -229,7 +245,7 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
   const drenched =
     profile.gloom * (rainAir.haze + (rainAir.downpour - rainAir.haze) * profile.downpour)
   const shade = 1 + ((air.clearShade ?? 1) - 1) * (1 - profile.veil)
-  return {
+  return whitened({
     ...profile,
     horizon,
     sky,
@@ -247,7 +263,7 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
     airDensity: profile.airDensity * (air.aerial ?? 1),
     airFalloff: air.falloff ? 1 / air.falloff : profile.airFalloff,
     valleyHaze: air.valley ?? profile.valleyHaze,
-  }
+  })
 }
 
 export const airScatter = {
@@ -295,10 +311,11 @@ export function scatterAir() {
   THREE.ShaderChunk.fog_fragment = scatteredFog(THREE.ShaderChunk.fog_fragment)
 }
 
+const luma = ({ r, g, b }: THREE.Color) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+
 export function fillColor(target: THREE.Color, shown: string) {
   target.set(shown)
-  const level = 0.2126 * target.r + 0.7152 * target.g + 0.0722 * target.b
-  target.multiplyScalar(lightBalance.fillLevel / Math.max(level, 1e-4))
+  target.multiplyScalar(lightBalance.fillLevel / Math.max(luma(target), 1e-4))
   return target.lerp(scratch.setScalar(lightBalance.fillLevel), lightBalance.fillWhitening)
 }
 
@@ -415,7 +432,7 @@ export function atmosphereProfile(
     Partial<Pick<Settings, 'landscape'>>,
   clock = 0,
 ): AtmosphereProfile {
-  const air = settings.landscape ? landscapeProfiles[settings.landscape].air : undefined
+  const air = settings.landscape ? (landscapeProfiles[settings.landscape].air ?? {}) : undefined
   const season =
     settings.landscape && !snowLies({ ...settings, landscape: settings.landscape })
       ? 'summer'

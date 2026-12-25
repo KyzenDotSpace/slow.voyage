@@ -233,6 +233,7 @@ class GradeEffect extends Effect {
   flareColor = new THREE.Uniform(new THREE.Color())
   lensFrame = new THREE.Uniform(0)
   day = new THREE.Uniform(0)
+  white = new THREE.Uniform(0)
   toe = new THREE.Uniform(0)
   night = new THREE.Uniform(0)
   golden = new THREE.Uniform(0)
@@ -247,6 +248,7 @@ class GradeEffect extends Effect {
 uniform float contrast;
 uniform float saturation;
 uniform float day;
+uniform float white;
 uniform float toe;
 uniform float night;
 uniform float golden;
@@ -263,7 +265,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
   display = mix(vec3(luma), display, saturation);
-  display = grained(nightTone(goldenTone(dayPunch(graded(display), day, toe), golden), night), lensFrame);
+  display = grained(nightTone(goldenTone(dayPunch(graded(display, white), day, toe), golden), night), lensFrame);
   outputColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
 }`,
       {
@@ -277,6 +279,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       'flareColor',
       'lensFrame',
       'day',
+      'white',
       'toe',
       'night',
       'golden',
@@ -455,6 +458,7 @@ export class UltraPipeline {
       grade.contrast.value = ultraLook.contrast * rainShare('contrast', this.air.gloom)
       grade.saturation.value = ultraLook.saturation * rainShare('saturation', this.air.gloom)
       grade.toe.value = dayToe(this.air) * rainShare('toe', this.air.gloom)
+      grade.white.value = this.air.white
       grade.night.value = this.air.night
       grade.golden.value = goldenAmount(this.air.sunDirection.y, this.air.veil, this.air.day)
       this.exposure.aim(this.air)
