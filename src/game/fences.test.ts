@@ -7,6 +7,8 @@ import {
   fenceLine,
   fencePost,
   fenceShare,
+  noFence,
+  noWires,
   roadsideClutter,
   signLayout,
   signSpots,
@@ -112,4 +114,13 @@ test('fence wires are drawn apart from the posts, with the power line wires', ()
     expect(clutter.wires.getAttribute('position').count).toBeGreaterThan(0)
   }
   expect(wired).toBeGreaterThan(2)
+})
+
+test('a tile without fences or wires asks for the same shader programs as one with them', () => {
+  const kit = new ClutterKit()
+  kit.wires.push([new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 2)])
+  const drawn = Object.keys(kit.wiring()?.attributes ?? {}).sort()
+  expect(Object.keys(noWires().attributes).sort()).toEqual(drawn)
+  expect(Object.keys(noFence().attributes).sort()).toEqual(['color', 'normal', 'position'])
+  expect(noWires().getAttribute('position').count).toBe(0)
 })

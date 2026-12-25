@@ -30,7 +30,7 @@ import {
 } from './far-shadows'
 import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
-import { type Clutter, clutterSteps, roadsideClutter } from './fences'
+import { type Clutter, clutterSteps, noFence, noWires, roadsideClutter } from './fences'
 import { evergreenRelief, Foliage, followSlope, plantPose, rootLevel, sownTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { keptClear, prepareGarages } from './garages'
@@ -875,18 +875,10 @@ export class Terrain {
     if (steads.geometry) furniture.push(steads.geometry)
     const poles = yield* this.batchSteps(group, furniture, this.furnitureMaterial)
     if (poles) poles.castShadow = true
-    const fencing = this.addMesh(
-      group,
-      clutter.geometry ?? new THREE.BufferGeometry(),
-      this.furnitureMaterial,
-    )
+    const fencing = this.addMesh(group, clutter.geometry ?? noFence(), this.furnitureMaterial)
     fencing.castShadow = true
     fencing.visible = !!clutter.geometry
-    const fenceWires = this.addMesh(
-      group,
-      clutter.wires ?? new THREE.BufferGeometry(),
-      this.wireMaterial,
-    )
+    const fenceWires = this.addMesh(group, clutter.wires ?? noWires(), this.wireMaterial)
     fenceWires.visible = !!clutter.wires
     this.clutters.set(id, { mesh: fencing, wires: fenceWires, rebuild })
     yield* this.batchSteps(group, line.wires, this.wireMaterial)
@@ -1655,12 +1647,12 @@ export class Terrain {
       const clutter = this.clutters.get(id)
       if (!clutter) continue
       const fresh = clutter.rebuild()
-      for (const [mesh, geometry] of [
-        [clutter.mesh, fresh.geometry],
-        [clutter.wires, fresh.wires],
+      for (const [mesh, geometry, none] of [
+        [clutter.mesh, fresh.geometry, noFence],
+        [clutter.wires, fresh.wires, noWires],
       ] as const) {
         mesh.geometry.dispose()
-        mesh.geometry = geometry ?? new THREE.BufferGeometry()
+        mesh.geometry = geometry ?? none()
         mesh.visible = !!geometry
       }
     }

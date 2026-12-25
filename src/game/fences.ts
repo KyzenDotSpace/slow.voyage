@@ -169,6 +169,15 @@ export class ClutterKit {
   }
 }
 
+export function standIn(names: readonly ('position' | 'normal' | 'color')[]) {
+  const geometry = new THREE.BufferGeometry()
+  for (const name of names) geometry.setAttribute(name, new THREE.Float32BufferAttribute([], 3))
+  return geometry
+}
+
+export const noFence = () => standIn(['position', 'normal', 'color'])
+export const noWires = () => standIn(['position', 'normal'])
+
 function polygon(sides: number, radius: number, turn = 0) {
   return Array.from({ length: sides }, (_, index) => {
     const angle = turn + (index / sides) * Math.PI * 2
