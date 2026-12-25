@@ -2910,6 +2910,7 @@ export class RoadEngine {
       this.canvas.height,
       !insideBeams.includes(this.viewMode()) || this.photo,
       this.signals.blinkers,
+      beam.high,
     )
     this.lamps.damage(wrecked.heads, wrecked.tails)
     this.signalLamps.update(
@@ -3117,11 +3118,13 @@ export class RoadEngine {
     this.wiperBlades.fit(grime.screen.value, grime.screenHalf.value)
     this.wiperBlades.sweep(wipers.angle)
     grime.blades.value = (this.wiperBlades.group.visible ? 1 : 0) + (this.behindGlass() ? 1 : 0)
+    const drawn = (this.ultra ?? this.cinema)?.scene
+    this.lamps.soften(this.renderer, drawn)
     if (this.effects) {
       const light = this.effects.particles.light
       light.drift.value.copy(this.travel)
       light.pixel.value = this.precipitation.pixel.value
-      this.effects.particles.soften(this.renderer, (this.ultra ?? this.cinema)?.scene)
+      this.effects.particles.soften(this.renderer, drawn)
     }
     this.terrain.update(p.s, time / 1000, -this.camera.position.z, p.x)
     this.scatter?.update(p.x, p.s)

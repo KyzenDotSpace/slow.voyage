@@ -482,8 +482,10 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   Easy on the engine and software rendering none.
 - Headlights come on at night, at dusk, and in fog, rain, or snow.
   `src/game/lamps.ts` adds glowing head and tail lamp halos at every detail
-  level, with brighter brake lights. Full beauty adds flat beam sprites and
-  Ultra soft volumetric beam cones, both thickened by fog and rain. Smoke,
+  level, with brighter brake lights. Both higher tiers add
+  the light the beams leave in the air (`beamGlow`), thickened by fog and rain.
+  It is brightest at the lamp, thins with distance, keeps under the dipped
+  cutoff and ends at whatever the scene depth shows, so it has no outline. Smoke,
   dust, and spray are lit by the low beams, and tinted red by the tail lamps
   only within about a metre of them.
   The dipped beam has one hot spot about 24 metres ahead, falls away beyond

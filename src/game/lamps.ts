@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { LampGlow } from './lamp-glows'
-import type { EffectsLevel } from './particles'
+import { type EffectsLevel, readableDepth } from './particles'
 import type { CameraMode, Weather } from './world'
 
-export const beamLayout = { reach: 24, spread: 5.4, drop: 0.045, segments: 28 } as const
+export const beamLayout = { reach: 32, spread: 10.4, tall: 0.6, drop: 0.045, segments: 28 } as const
 
 export const headBeam = {
   intensity: 4500,
@@ -323,23 +323,31 @@ export function beamHaze(fog: number, wet: boolean, night: boolean, shroud = 0) 
 
 export const hazeLook = {
   samples: 6,
-  mouth: 0.16,
-  rise: 0.2,
+  mouth: 0.6,
+  start: 1.3,
+  lamp: 1.2,
+  thinning: 0.05,
+  carry: 2.4,
   floor: 0.55,
-  thin: 0.5,
+  cutoff: headBeam.cutoff + beamLayout.drop,
+  raised: 0.05,
+  above: 0.09,
+  bleed: 5,
   fullest: 1.6,
   strength: 0.17,
   margin: 0.4,
 } as const
 
+const beneathAll = -100000
 const hazeSlope = (beamLayout.spread - hazeLook.mouth) / beamLayout.reach
 const hazeApex = hazeLook.mouth / hazeSlope
 
 function coneGeometry(spots: Spot[]) {
-  const { reach, spread, drop, segments } = beamLayout
+  const { reach, spread, tall, drop, segments } = beamLayout
   const parts = spots.map(([x, y, z]) => {
     const cone = new THREE.CylinderGeometry(hazeLook.mouth, spread, reach, segments, 1, false)
     cone.rotateX(Math.PI / 2)
+    cone.scale(1, tall, 1)
     cone.translate(0, 0, -reach / 2)
     cone.rotateX(-drop)
     cone.translate(x, y, z)
@@ -348,11 +356,20 @@ function coneGeometry(spots: Spot[]) {
     cone.setAttribute('lamp', new THREE.BufferAttribute(lamp, 3))
     return cone
   })
-  return mergeGeometries(parts) ?? new THREE.BufferGeometry()
+  const beams = mergeGeometries(parts) ?? new THREE.BufferGeometry()
+  const outer = Array.from(beams.index?.array ?? [])
+  beams.setIndex([...outer, ...[...outer].reverse()])
+  return beams
+}
+
+function showBeams(beams: THREE.Mesh<THREE.BufferGeometry, THREE.Material>, inner: boolean) {
+  const half = (beams.geometry.index?.count ?? 0) / 2
+  beams.geometry.setDrawRange(inner ? half : 0, half)
+  beams.material.depthTest = !inner
 }
 
 export function insideHaze(eye: THREE.Vector3, spot: Spot) {
-  const { reach, drop } = beamLayout
+  const { reach, tall, drop } = beamLayout
   const up = eye.y - spot[1]
   const ahead = spot[2] - eye.z
   const along = ahead * Math.cos(drop) - up * Math.sin(drop)
@@ -361,17 +378,17 @@ export function insideHaze(eye: THREE.Vector3, spot: Spot) {
   return (
     along > -margin &&
     along < reach + margin &&
-    Math.hypot(eye.x - spot[0], lift) < (along + hazeApex) * hazeSlope + margin
+    Math.hypot(eye.x - spot[0], lift / tall) < (along + hazeApex) * hazeSlope + margin
   )
 }
 
 export const beamGlow = `
-float beamGlow(float eyeX, float eyeY, float eyeZ, float eyeAbove, float rayX, float rayY, float rayZ, float rayUp) {
+float beamGlow(float eyeX, float eyeY, float eyeZ, float eyeAbove, float rayX, float rayY, float rayZ, float rayUp, float limit, float high) {
   float reach = ${beamLayout.reach.toFixed(1)};
   float slope = ${hazeSlope.toFixed(6)};
   float apex = ${hazeApex.toFixed(6)};
   float from = 0.0;
-  float to = 200.0;
+  float to = limit;
   if (abs(rayZ) > 0.00001) {
     float near = -eyeZ / rayZ;
     float far = (reach - eyeZ) / rayZ;
@@ -380,9 +397,11 @@ float beamGlow(float eyeX, float eyeY, float eyeZ, float eyeAbove, float rayX, f
   }
   if (rayUp < -0.00001) to = min(to, -eyeAbove / rayUp);
   float tilt = slope * slope;
-  float a = rayX * rayX + rayY * rayY - tilt * rayZ * rayZ;
-  float b = eyeX * rayX + eyeY * rayY - tilt * (eyeZ + apex) * rayZ;
-  float c = eyeX * eyeX + eyeY * eyeY - tilt * (eyeZ + apex) * (eyeZ + apex);
+  float eyeTall = eyeY * ${(1 / beamLayout.tall).toFixed(4)};
+  float rayTall = rayY * ${(1 / beamLayout.tall).toFixed(4)};
+  float a = rayX * rayX + rayTall * rayTall - tilt * rayZ * rayZ;
+  float b = eyeX * rayX + eyeTall * rayTall - tilt * (eyeZ + apex) * rayZ;
+  float c = eyeX * eyeX + eyeTall * eyeTall - tilt * (eyeZ + apex) * (eyeZ + apex);
   if (abs(a) < 0.000001) a = 0.000001;
   float inner = b * b - a * c;
   if (inner <= 0.0) return 0.0;
@@ -395,22 +414,28 @@ float beamGlow(float eyeX, float eyeY, float eyeZ, float eyeAbove, float rayX, f
   } else if (rayZ > 0.0) from = max(from, second);
   else to = min(to, first);
   if (to <= from) return 0.0;
-  float stride = (to - from) / ${hazeLook.samples.toFixed(1)};
+  float closest = -(eyeX * rayX + eyeY * rayY + eyeZ * rayZ);
+  float gap = sqrt(max(0.0, eyeX * eyeX + eyeY * eyeY + eyeZ * eyeZ - closest * closest) + ${(hazeLook.lamp ** 2).toFixed(4)});
+  float turnFrom = atan((from - closest) / gap);
+  float stride = (atan((to - closest) / gap) - turnFrom) / ${hazeLook.samples.toFixed(1)};
+  float cut = ${hazeLook.cutoff.toFixed(4)} + ${hazeLook.raised.toFixed(4)} * high;
   float total = 0.0;
   for (int index = 0; index < ${hazeLook.samples}; index++) {
-    float at = from + (float(index) + 0.5) * stride;
+    float off = gap * tan(turnFrom + (float(index) + 0.5) * stride);
+    float at = closest + off;
     float x = eyeX + rayX * at;
     float y = eyeY + rayY * at;
-    float z = eyeZ + rayZ * at;
-    float along = clamp(z / reach, 0.0, 1.0);
+    float z = max(0.0, eyeZ + rayZ * at);
     float wide = (z + apex) * slope;
-    float core = max(0.0, 1.0 - (x * x + y * y) / (wide * wide));
-    float start = min(1.0, along / ${hazeLook.rise.toFixed(2)});
-    float falloff = start * start * (3.0 - 2.0 * start) * pow(1.0 - along, 1.5) / (0.5 + along * 1.6);
-    float low = clamp((eyeAbove + rayUp * at) / ${hazeLook.floor.toFixed(2)}, 0.0, 1.0);
-    total += core * core * core * falloff * low * low * (3.0 - 2.0 * low) / max(wide, ${hazeLook.thin.toFixed(2)});
+    float tall = y * ${(1 / beamLayout.tall).toFixed(4)};
+    float core = max(0.0, 1.0 - (x * x + tall * tall) / (wide * wide));
+    float over = max(0.0, y - cut * (z + apex)) / ((z + ${hazeLook.bleed.toFixed(1)}) * ${hazeLook.above.toFixed(4)});
+    float start = min(1.0, z * ${(1 / hazeLook.start).toFixed(4)});
+    float fade = 1.0 - z / reach;
+    float low = clamp((eyeAbove + rayUp * at) * ${(1 / hazeLook.floor).toFixed(4)}, 0.0, 1.0);
+    total += core * core * ${hazeLook.carry.toFixed(2)} * sqrt(gap * gap + off * off) * exp(-over * over - z * ${hazeLook.thinning.toFixed(4)}) * start * start * (3.0 - 2.0 * start) * fade * fade * low * low * (3.0 - 2.0 * low);
   }
-  return ${hazeLook.fullest.toFixed(2)} * (1.0 - exp(-total * stride / ${hazeLook.fullest.toFixed(2)}));
+  return ${hazeLook.fullest.toFixed(2)} * (1.0 - exp(-total * stride / gap / ${hazeLook.fullest.toFixed(2)}));
 }`
 
 const beamVertex = `
@@ -418,7 +443,8 @@ attribute vec3 lamp;
 uniform vec3 beamAim;
 varying vec3 hazeEye;
 varying vec3 hazeRay;
-varying float hazeUp;
+varying vec2 hazeUp;
+varying vec2 hazeLens;
 vec3 beamFrame(vec3 offset) {
   vec3 ahead = normalize(mat3(modelMatrix) * beamAim);
   vec3 across = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
@@ -426,23 +452,35 @@ vec3 beamFrame(vec3 offset) {
 }
 void main() {
   vec3 world = (modelMatrix * vec4(position, 1.0)).xyz;
+  vec4 seen = viewMatrix * vec4(world, 1.0);
   hazeEye = beamFrame(cameraPosition - (modelMatrix * vec4(lamp, 1.0)).xyz);
   hazeRay = beamFrame(world - cameraPosition);
-  hazeUp = world.y - cameraPosition.y;
-  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  hazeUp = vec2(world.y - cameraPosition.y, -seen.z);
+  hazeLens = vec2(projectionMatrix[3][2], projectionMatrix[2][2]);
+  gl_Position = projectionMatrix * seen;
 }`
 
 const beamFragment = `
 uniform float beamLevel;
+uniform float beamHigh;
 uniform float floorHeight;
+uniform sampler2D softDepth;
+uniform vec2 softSize;
+uniform float softShare;
 varying vec3 hazeEye;
 varying vec3 hazeRay;
-varying float hazeUp;
+varying vec2 hazeUp;
+varying vec2 hazeLens;
 ${beamGlow}
 void main() {
   float span = length(hazeRay);
   vec3 ray = hazeRay / span;
-  float glow = beamLevel * ${hazeLook.strength.toFixed(2)} * beamGlow(hazeEye.x, hazeEye.y, hazeEye.z, cameraPosition.y - floorHeight, ray.x, ray.y, ray.z, hazeUp / span);
+  float limit = 200.0;
+  if (softShare > 0.5) {
+    float depth = texture2D(softDepth, gl_FragCoord.xy / softSize).x;
+    if (depth > 0.0) limit = min(limit, hazeLens.x / (depth * 2.0 - 1.0 + hazeLens.y) * span / hazeUp.y);
+  }
+  float glow = beamLevel * ${hazeLook.strength.toFixed(2)} * beamGlow(hazeEye.x, hazeEye.y, hazeEye.z, cameraPosition.y - floorHeight, ray.x, ray.y, ray.z, hazeUp.x / span, limit, beamHigh);
   if (glow <= 0.0) discard;
   gl_FragColor = vec4(vec3(1.0, 0.94, 0.84) * glow, 0.0);
 }`
@@ -539,7 +577,11 @@ export class Lamps {
   constructor() {
     this.beamUniforms = {
       beamLevel: { value: 0 },
+      beamHigh: { value: 0 },
       floorHeight: { value: 0 },
+      softDepth: { value: null },
+      softSize: { value: new THREE.Vector2(1, 1) },
+      softShare: { value: 0 },
       beamAim: { value: new THREE.Vector3(0, -Math.sin(beamLayout.drop), -1).normalize() },
     }
     this.halos = new THREE.Points(
@@ -597,19 +639,35 @@ export class Lamps {
       vertexShader: beamVertex,
       fragmentShader: beamFragment,
     })
-    this.beams = new THREE.Mesh(coneGeometry(this.heads), this.beamMaterial)
+    const beams = new THREE.Mesh(coneGeometry(this.heads), this.beamMaterial)
     const eye = new THREE.Vector3()
-    const { heads } = this
-    this.beams.onBeforeRender = function (_renderer, _scene, camera) {
-      const { material } = this as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
-      this.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld))
-      const within = heads.some((spot) => insideHaze(eye, spot))
-      material.side = within ? THREE.BackSide : THREE.FrontSide
-      material.depthTest = !within
+    const { heads, beamUniforms } = this
+    beams.onBeforeRender = (_renderer, _scene, camera) => {
+      if (beamUniforms.softShare?.value) {
+        showBeams(beams, true)
+        return
+      }
+      beams.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld))
+      showBeams(
+        beams,
+        heads.some((spot) => insideHaze(eye, spot)),
+      )
     }
-    this.beams.frustumCulled = false
-    this.beams.renderOrder = 4
-    this.group.add(this.beams)
+    beams.frustumCulled = false
+    beams.renderOrder = 4
+    this.group.add(beams)
+    this.beams = beams
+  }
+
+  soften(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null | undefined) {
+    const depth = readableDepth(renderer, target)
+    const { softDepth, softSize, softShare, floorHeight } = this.beamUniforms
+    if (!softDepth || !softSize || !softShare || !floorHeight) return
+    softDepth.value = depth
+    softShare.value = depth ? 1 : 0
+    if (!depth) return
+    softSize.value.set(Math.max(1, target?.width ?? 1), Math.max(1, target?.height ?? 1))
+    floorHeight.value = beneathAll
   }
 
   update(
@@ -620,6 +678,7 @@ export class Lamps {
     viewportHeight: number,
     beamsShown: boolean,
     blinkers: readonly [number, number],
+    high = 0,
   ) {
     this.haloUniforms.blinkers.value.set(blinkers[0], blinkers[1])
     this.haloUniforms.headLevel.value = headLevel * (0.55 + haze * 0.6)
@@ -627,6 +686,7 @@ export class Lamps {
     this.haloUniforms.haloScale.value = viewportHeight * 0.5
     const level = this.beamUniforms.beamLevel
     if (level) level.value = headLevel * haze
+    if (this.beamUniforms.beamHigh) this.beamUniforms.beamHigh.value = high
     const ground = this.beamUniforms.floorHeight
     if (ground) ground.value = floor
     if (this.beams) this.beams.visible = beamsShown && headLevel * haze > 0.01
