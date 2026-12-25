@@ -422,6 +422,17 @@ export const groundBreakup = {
   frost: [0.86, 0.88, 0.9],
   winter: 0.45,
 } as const
+export const patchwork = {
+  broad: 0.6,
+  dry: [0.51, 0.64],
+  lush: [0.39, 0.48],
+  lushTint: [0.74, 0.8, 0.76],
+  earth: [0.6, 0.74],
+  grain: 0.44,
+  gritGain: 2.5,
+  grit: 0.6,
+  gritRelief: 0.6,
+} as const
 export const verge = {
   width: 0.5,
   rag: 0.7,
@@ -773,6 +784,8 @@ const wideSpeckle = `${shifted(11, 3.1, 8.7)}, ${along(11)}`
 const wideWarp = `fieldPosition * 4.0, ${along(4)}`
 const wideRag = `fieldPosition * ${sheerLook.ragScale.toFixed(2)} + vec2(fieldHeight * 0.7, 5.3), ${along(sheerLook.ragScale)}`
 const wideBank = `${shifted(2.4, 19.1, 3.7)}, ${along(2.4)}`
+const [, [, middleWeight], [, fineWeight]] = fieldNoiseLayout.octaves
+const patchDetail = Math.hypot(middleWeight, fineWeight)
 
 function sheerTurn(share: string) {
   const [low, high] = sheerLook.turn
@@ -903,6 +916,8 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldCrag: { value: 0 },
     fieldDryGrass: { value: new THREE.Color() },
     fieldDryness: { value: 0 },
+    fieldPatchwork: { value: 0 },
+    fieldPatchGrit: { value: 0 },
     fieldMeadowShade: { value: new THREE.Color() },
     fieldUndergrowth: { value: 0 },
     fieldRock: { value: new THREE.Color() },
@@ -1015,6 +1030,8 @@ uniform vec2 corridorSpan;
 #endif
 uniform vec3 fieldDryGrass;
 uniform float fieldDryness;
+uniform float fieldPatchwork;
+uniform float fieldPatchGrit;
 uniform vec3 fieldMeadowShade;
 uniform float fieldUndergrowth;
 uniform vec3 fieldRock;
@@ -1084,7 +1101,8 @@ vec3 footDown = dFdy(footPlace);
 float footLeast = fieldReach * ${groundSettle.pixel.toFixed(4)};
 fieldFoot = max(footLeast, max(length(footAcross.xz), length(footDown.xz)));
 fieldSharp = max(footLeast, max(min(length(footAcross), length(footDown)), max(length(footAcross), length(footDown)) / 8.0));
-float fieldVariation = ${regained('fieldWideNear.x', kept('Middle', wideVariation, groundSettle.variationMiddle), 'fieldOut')} + ${kept('Fine', wideVariation, groundSettle.variation)};
+float fieldVariationFine = ${kept('Fine', wideVariation, groundSettle.variation)};
+float fieldVariation = ${regained('fieldWideNear.x', kept('Middle', wideVariation, groundSettle.variationMiddle), 'fieldOut')} + fieldVariationFine;
 float fieldDrift = fieldWideBroad.x;
 float rockBlend = smoothstep(0.15, 0.54, fieldSlope + (fieldDrift - 0.5)*0.18) * smoothstep(0.14, 0.56, fieldVariation);
 rockBlend = max(rockBlend,smoothstep(0.37,0.69,fieldSlope));
@@ -1169,8 +1187,9 @@ diffuseColor.rgb *= 0.78 + fieldVariation * 0.4;
 float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;
 float fieldFar = smoothstep(30.0, 90.0, fieldReach) * (1.0 - smoothstep(260.0, 520.0, fieldReach)) * fieldDetail;
 #ifndef FIELD_PLAIN
+float fieldGrain = ${groundSettle.detailMean.toFixed(4)};
 if (fieldClose > 0.0 && !fieldCovered) {
-  float fieldGrain = texture2D(fieldDetailMap, fieldPosition * 0.42 + originCarry(vec2(0.0, 0.42))).g * 0.6 + texture2D(fieldDetailMap, fieldPosition * 0.11 + vec2(0.37, 0.61) + originCarry(vec2(0.0, 0.11))).g * 0.4;
+  fieldGrain = texture2D(fieldDetailMap, fieldPosition * 0.42 + originCarry(vec2(0.0, 0.42))).g * 0.6 + texture2D(fieldDetailMap, fieldPosition * 0.11 + vec2(0.37, 0.61) + originCarry(vec2(0.0, 0.11))).g * 0.4;
   diffuseColor.rgb *= mix(1.0, 0.45 + fieldGrain * 1.1, fieldClose * 0.75);
 }
 if (fieldFar > 0.0 && !fieldCovered) {
@@ -1218,6 +1237,26 @@ float fieldWorn = fieldWideBroad.z * 0.72
   + (fieldSlope < 0.42 || fieldSnowy ? ${regained('fieldWideNear.w', kept('Middle', wideGrit, groundSettle.gritMiddle), 'fieldOut')} + ${kept('Fine', wideGrit, groundSettle.grit)} : fieldWideNear.w + 0.06) * 0.28;
 float fieldBare = smoothstep(0.6, 0.74, fieldWorn) * (1.0 - smoothstep(0.18, 0.42, fieldSlope)) * (1.0 - fieldLush * 0.6);
 diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * sampledDiffuseColor.rgb * 1.15, fieldBare * 0.72);
+if (fieldPatchwork > 0.0) {
+  float patchBroad = fieldOut > 0.0 ? mix(fieldWideBroad.w, fieldGrainAt(fieldPosition * 0.011, ${along(0.011)}), fieldOut) : fieldWideBroad.w;
+  float patchFine = patchBroad * ${patchwork.broad.toFixed(2)} + fieldVariationFine * ${(patchDetail / fineWeight).toFixed(4)} + ${((1 - patchwork.broad - patchDetail) / 2).toFixed(4)};
+  float patchMix = fieldMacro * 0.4 + fieldDrift * 0.2 + patchFine * 0.4;
+  float patchDry = smoothstep(${patchwork.dry[0].toFixed(2)}, ${patchwork.dry[1].toFixed(2)}, patchMix) * (1.0 - fieldFrost);
+  float patchLush = 1.0 - smoothstep(${patchwork.lush[0].toFixed(2)}, ${patchwork.lush[1].toFixed(2)}, patchMix);
+  float patchEarth = smoothstep(${patchwork.earth[0].toFixed(2)}, ${patchwork.earth[1].toFixed(2)}, patchFine + (fieldWorn - 0.5) * 0.5) * (1.0 - smoothstep(0.25, 0.5, fieldSlope)) * (1.0 - fieldFrost);
+  vec3 patchTone = mix(fieldDryGrass, fieldSoil, patchEarth) * sampledDiffuseColor.rgb * (${(1 - patchwork.grain / 2).toFixed(2)} + patchFine * ${patchwork.grain.toFixed(2)});
+  diffuseColor.rgb = mix(diffuseColor.rgb, patchTone, max(patchDry, patchEarth) * fieldPatchwork);
+  diffuseColor.rgb *= mix(vec3(1.0), ${vector(patchwork.lushTint)}, patchLush * fieldPatchwork);
+  fieldSward *= 1.0 - patchEarth * fieldPatchwork;
+#ifndef FIELD_PLAIN
+  if (fieldClose * fieldPatchGrit > 0.0) {
+    float patchGrit = clamp(0.5 + (fieldGrain - ${groundSettle.detailMean.toFixed(4)}) * ${patchwork.gritGain.toFixed(2)}, 0.0, 1.0);
+    float patchGritShare = fieldClose * fieldPatchwork * fieldPatchGrit;
+    diffuseColor.rgb *= mix(1.0, ${(1 - patchwork.grit / 2).toFixed(2)} + patchGrit * ${patchwork.grit.toFixed(2)}, patchGritShare);
+    sandRelief += patchGrit * patchGritShare * ${patchwork.gritRelief.toFixed(2)};
+  }
+#endif
+}
 #ifndef FIELD_PLAIN
 if (fieldSand > 0.0) {
   float sandNear = 1.0 - smoothstep(${sandLook.rippleNear.toFixed(1)}, ${sandLook.rippleFar.toFixed(1)}, fieldReach);
@@ -1612,6 +1651,8 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
         : autumn
           ? 0.7
           : (field?.dryness ?? 0.38)
+    this.fieldUniforms.fieldPatchwork.value = field?.patchwork ?? 0
+    this.fieldUniforms.fieldPatchGrit.value = field?.grit ?? 0
     const shade = field?.shade
     this.fieldUniforms.fieldMeadowShade.value.setRGB(
       shade ? shade[0] : winter ? 0.87 : autumn ? 0.75 : 0.65,
@@ -1629,7 +1670,7 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
       winter ? groundBreakup.frost : sand ? groundBreakup.pavement : groundBreakup.scrub,
     )
     this.fieldUniforms.fieldBreakup.value = winter ? groundBreakup.winter : 1
-    this.fieldUniforms.fieldSand.value = sand ? 1 : 0
+    this.fieldUniforms.fieldSand.value = sand ? 1 : (field?.sandy ?? 0)
     this.fieldUniforms.fieldCrag.value = landscapeProfiles[settings.landscape].crags ? 1 : 0
     this.fieldUniforms.fieldSheer.value = sheerSlope(landscapeProfiles[settings.landscape].sheer)
     const scene = landscapeProfiles[settings.landscape]

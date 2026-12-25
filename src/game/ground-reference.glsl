@@ -11,6 +11,8 @@ uniform vec2 corridorSpan;
 #endif
 uniform vec3 fieldDryGrass;
 uniform float fieldDryness;
+uniform float fieldPatchwork;
+uniform float fieldPatchGrit;
 uniform vec3 fieldMeadowShade;
 uniform float fieldUndergrowth;
 uniform vec3 fieldRock;
@@ -106,8 +108,9 @@ float fieldReach = length(vViewPosition);
 float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;
 float fieldFar = smoothstep(30.0, 90.0, fieldReach) * (1.0 - smoothstep(260.0, 520.0, fieldReach)) * fieldDetail;
 #ifndef FIELD_PLAIN
+float fieldGrain = 0.6129;
 if (fieldClose > 0.0) {
-  float fieldGrain = texture2D(fieldDetailMap, fieldPosition * 0.42 + originCarry(vec2(0.0, 0.42))).g * 0.6 + texture2D(fieldDetailMap, fieldPosition * 0.11 + vec2(0.37, 0.61) + originCarry(vec2(0.0, 0.11))).g * 0.4;
+  fieldGrain = texture2D(fieldDetailMap, fieldPosition * 0.42 + originCarry(vec2(0.0, 0.42))).g * 0.6 + texture2D(fieldDetailMap, fieldPosition * 0.11 + vec2(0.37, 0.61) + originCarry(vec2(0.0, 0.11))).g * 0.4;
   diffuseColor.rgb *= mix(1.0, 0.45 + fieldGrain * 1.1, fieldClose * 0.75);
 }
 if (fieldFar > 0.0) {
@@ -155,6 +158,28 @@ float fieldWorn = fieldVariationAt(fieldPosition * 0.046 + vec2(71.3, 12.9), vec
   + fieldVariationAt(fieldPosition * 0.83 + vec2(5.1, 33.7), vec2(0.0, 0.83)) * 0.28;
 float fieldBare = smoothstep(0.6, 0.74, fieldWorn) * (1.0 - smoothstep(0.18, 0.42, fieldSlope)) * (1.0 - fieldLush * 0.6);
 diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * sampledDiffuseColor.rgb * 1.15, fieldBare * 0.72);
+if (fieldPatchwork > 0.0) {
+  vec2 fineTurned = fieldTurn * fieldPosition;
+  vec2 fineDrift = fieldTurn * vec2(0.0, 1.0) / 128.0;
+  float patchFine = fieldGrainAt(fieldPosition * 0.011, vec2(0.0, 0.011)) * 0.6
+    + texture2D(fieldNoiseMap, (fineTurned * 0.17 + 0.5) / 128.0 + originCarry(fineDrift * 0.17)).r * 0.3046 + 0.0477;
+  float patchMix = fieldMacro * 0.4 + fieldDrift * 0.2 + patchFine * 0.4;
+  float patchDry = smoothstep(0.51, 0.64, patchMix) * (1.0 - fieldFrost);
+  float patchLush = 1.0 - smoothstep(0.39, 0.48, patchMix);
+  float patchEarth = smoothstep(0.60, 0.74, patchFine + (fieldWorn - 0.5) * 0.5) * (1.0 - smoothstep(0.25, 0.5, fieldSlope)) * (1.0 - fieldFrost);
+  vec3 patchTone = mix(fieldDryGrass, fieldSoil, patchEarth) * sampledDiffuseColor.rgb * (0.78 + patchFine * 0.44);
+  diffuseColor.rgb = mix(diffuseColor.rgb, patchTone, max(patchDry, patchEarth) * fieldPatchwork);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.740, 0.800, 0.760), patchLush * fieldPatchwork);
+  fieldSward *= 1.0 - patchEarth * fieldPatchwork;
+#ifndef FIELD_PLAIN
+  if (fieldClose * fieldPatchGrit > 0.0) {
+    float patchGrit = clamp(0.5 + (fieldGrain - 0.6129) * 2.50, 0.0, 1.0);
+    float patchGritShare = fieldClose * fieldPatchwork * fieldPatchGrit;
+    diffuseColor.rgb *= mix(1.0, 0.70 + patchGrit * 0.60, patchGritShare);
+    sandRelief += patchGrit * patchGritShare * 0.60;
+  }
+#endif
+}
 #ifndef FIELD_PLAIN
 if (fieldSand > 0.0) {
   float sandNear = 1.0 - smoothstep(14.0, 48.0, fieldReach);

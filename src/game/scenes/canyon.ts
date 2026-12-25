@@ -423,12 +423,15 @@ const flora: FloraGroup[] = [
 ]
 
 const field: FieldTones = {
-  dry: '#d39c62',
-  dryness: 0.26,
-  shade: [0.86, 0.74, 0.62],
+  dry: '#c6b092',
+  dryness: 0.36,
+  shade: [0.95, 0.9, 0.86],
   rock: '#a9502f',
-  soil: '#a65431',
-  gravel: '#b67d58',
+  soil: '#8e4a32',
+  gravel: '#ac9684',
+  patchwork: 0.7,
+  grit: 1.2,
+  sandy: 0.7,
 }
 
 export const canyon: Scene = {
@@ -470,7 +473,7 @@ export const canyon: Scene = {
       },
     ],
   },
-  ground: { base: '#b6623a', light: '#d88c56' },
+  ground: { base: '#a46c52', light: '#caa286' },
   field,
   seasons: {
     autumn: {

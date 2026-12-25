@@ -99,7 +99,7 @@ test('the software ground skips its bump and close detail lookups without changi
   expect(full.material.defines?.FIELD_PLAIN).toBeUndefined()
   expect(plain.shader.fragmentShader).toBe(full.shader.fragmentShader)
   expect(plain.shader.fragmentShader).toMatch(
-    /#ifndef FIELD_PLAIN\nif \(fieldClose > 0\.0 && !fieldCovered\) \{\n {2}float fieldGrain/,
+    /#ifndef FIELD_PLAIN\nfloat fieldGrain = [^\n]+\nif \(fieldClose > 0\.0 && !fieldCovered\) \{\n {2}fieldGrain = /,
   )
   expect(plain.shader.fragmentShader).toMatch(
     /#ifdef USE_BUMPMAP\nfloat bumpKept = [^\n]+\nif \(bumpKept > 0\.0 && rockBlend \* \(1\.0 - sheerFar\) < 1\.0\) \{\n {2}vec2 bumpRise/,
