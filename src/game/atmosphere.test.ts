@@ -13,12 +13,14 @@ import {
   noonWeight,
   overcastGrade,
   phaseAir,
+  rainAir,
   reflectionLevel,
   reflectionSize,
   scatteredFog,
   scatterFor,
   sunElevation,
 } from './atmosphere'
+import { rainLook, rainShare } from './grade'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { defaults, type Settings } from './world'
 
@@ -302,4 +304,28 @@ test('clear shade darkens only the shade under a clear sky, never the sun or a c
   expect(deep.sunlight).toBe(bare.sunlight)
   const covered = { ...clear, veil: 1 as const }
   expect(aired(covered, { clearShade: 0.5 }).fill).toBe(covered.fill)
+})
+
+test('rain hides the distance in every landscape and a storm hides more, while snow keeps its own air', () => {
+  for (const landscape of landscapeIds)
+    for (const daylight of ['day', 'dusk'] as const) {
+      const scene = { ...stock, landscape, daylight, season: 'summer' as const }
+      const rain = atmosphereProfile({ ...scene, weather: 'rain' })
+      const storm = atmosphereProfile({ ...scene, weather: 'storm' })
+      expect(rain.gloom).toBe(1)
+      expect(rain.fog).toBeGreaterThanOrEqual(rainAir.haze)
+      expect(storm.fog).toBeGreaterThanOrEqual(rainAir.downpour)
+      expect(atmosphereProfile({ ...scene, weather: 'clear' }).gloom).toBe(0)
+      const cold = atmosphereProfile({ ...scene, season: 'winter', weather: 'rain' })
+      expect(cold.gloom).toBe(cold.snow ? 0 : 1)
+    }
+})
+
+test('rain softens the grade and dry weather leaves it alone', () => {
+  for (const look of ['contrast', 'saturation', 'noon', 'toe', 'day'] as const) {
+    expect(rainShare(look, 0)).toBe(1)
+    expect(rainShare(look, 1)).toBeLessThan(1)
+    expect(rainShare(look, 1)).toBeGreaterThan(0)
+  }
+  expect(rainShare('saturation', 1)).toBeCloseTo(rainLook.saturation, 6)
 })

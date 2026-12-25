@@ -2,8 +2,9 @@ import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { type AtmosphereProfile, openAir } from './atmosphere'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { dayChunk, dayLook, gradeChunk, gradeLut, nightChunk } from './grade'
+import { dayChunk, dayLook, gradeChunk, gradeLut, nightChunk, rainShare } from './grade'
 import { lensChunk, lensLook, sunOnScreen } from './lens'
+import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
 import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyChunk, skyUniforms } from './sky'
@@ -377,6 +378,7 @@ export class CinematicPipeline {
   rush = 0
   shutter = new Shutter()
   lensRain = 0
+  pane = new RainPane()
   lensTime = 0
   air = skyAir()
   exposure = new ExposureMeter()
@@ -535,8 +537,6 @@ uniform mat4 cameraWorld;
 uniform float haze;
 uniform mat4 projection;
 uniform vec3 viewUp;
-uniform float lensRain;
-uniform float lensTime;
 varying vec2 vUv;
 ${airChunk}
 ${shaftChunk}
@@ -552,29 +552,10 @@ float viewDepth(float value) {
   float clip = value * 2.0 - 1.0;
   return (unprojection[2][2] * clip + unprojection[3][2]) / (unprojection[2][3] * clip + unprojection[3][3]);
 }
-vec3 lensDrops(vec2 uv) {
-  vec3 bend = vec3(0.0);
-  for (int layer = 0; layer < 2; layer++) {
-    float scale = layer == 0 ? 7.0 : 13.0;
-    vec2 grid = uv * vec2(aspect, 1.0) * scale + float(layer) * 19.7;
-    vec2 id = floor(grid);
-    vec3 seed = fract(sin(vec3(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)), dot(id, vec2(419.2, 371.9)))) * 43758.5453);
-    float life = fract(lensTime * (0.05 + seed.z * 0.09) + seed.x * 13.0);
-    float present = step(seed.y, 0.22 * lensRain);
-    vec2 centre = (seed.xy - 0.5) * 0.5;
-    centre.y -= life * life * life * 0.35;
-    float radius = (0.045 + seed.z * 0.075) * smoothstep(0.0, 0.03, life) * (1.0 - smoothstep(0.7, 1.0, life));
-    vec2 delta = fract(grid) - 0.5 - centre;
-    delta.y *= 0.82;
-    float drop = (1.0 - smoothstep(radius * 0.2, radius, length(delta))) * present;
-    bend.xy -= delta / scale * drop * 1.5 / vec2(aspect, 1.0);
-    bend.z += drop;
-  }
-  return bend;
-}
+${lensRainChunk}
 void main() {
-  vec3 drops = lensRain > 0.0 ? lensDrops(vUv) : vec3(0.0);
-  vec2 sight = vUv + drops.xy;
+  vec3 lensBend = ${lensBendAt('vUv', (spot) => `texture2D(depth, ${spot}).x`)};
+  vec2 sight = vUv + lensBend.xy;
   vec4 scene = texture2D(source, sight);
   float depthValue = texture2D(depth, sight).x;
   float solid = depthValue < 1.0 ? 1.0 : clamp(scene.a, 0.0, 1.0);
@@ -610,7 +591,7 @@ void main() {
   color += shaftLight(sight);
   color += texture2D(glow, sight).rgb * glowStrength;
   color += sunFlare(source, sight) * haze;
-  color *= (1.0 + drops.z * 0.06) * mix(1.0, exposureScale(), haze);
+  color *= (1.0 + lensBend.z) * mix(1.0, exposureScale(), haze);
   vec3 mapped = color;
   #ifdef TONE_MAPPING
   mapped = toneMapping(color);
@@ -698,6 +679,9 @@ void main() {
       viewUp: { value: new THREE.Vector3(0, 1, 0) },
       lensRain: { value: 0 },
       lensTime: { value: 0 },
+      paneGlass: this.pane.glass,
+      paneSize: this.pane.size,
+      paneWipe: this.pane.wipe,
       ...shaftUniforms(),
     },
     true,
@@ -862,10 +846,18 @@ void main() {
     if (develop.rush) develop.rush.value = this.shutter.sample(camera, this.rush * this.finish)
     if (develop.haze) develop.haze.value = this.finish
     if (develop.vignette) develop.vignette.value = cinemaLook.vignette * this.finish
-    if (develop.contrast) develop.contrast.value = cinemaLook.contrast * this.finish
-    if (develop.noon) develop.noon.value = this.air.noon * this.finish
-    if (develop.day) develop.day.value = this.air.day * this.finish
-    if (develop.toe) develop.toe.value = dayToe(this.air) * this.finish
+    if (develop.contrast)
+      develop.contrast.value =
+        cinemaLook.contrast * this.finish * rainShare('contrast', this.air.gloom)
+    if (develop.saturation)
+      develop.saturation.value =
+        cinemaLook.saturation * rainShare('saturation', this.air.gloom * this.finish)
+    if (develop.noon)
+      develop.noon.value = this.air.noon * this.finish * rainShare('noon', this.air.gloom)
+    if (develop.day)
+      develop.day.value = this.air.day * this.finish * rainShare('day', this.air.gloom)
+    if (develop.toe)
+      develop.toe.value = dayToe(this.air) * this.finish * rainShare('toe', this.air.gloom)
     if (develop.night) develop.night.value = this.air.night
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
@@ -935,6 +927,7 @@ export function skyAir() {
     noon: 0,
     day: 0,
     night: 0,
+    gloom: 0,
     time: 0,
     shadow: null as THREE.LightShadow | null,
   }

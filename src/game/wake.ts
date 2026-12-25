@@ -4,20 +4,24 @@ import { filmLayout } from './road-film'
 export const wakeLayout = {
   mist: 0.08,
   wheels: 2,
+  traffic: 4,
+  plume: { from: -0.2, dense: 30, wide: 4.4, lift: 0.95, trail: 0.4 },
+  sight: 110,
   slices: 8,
-  reach: 6,
+  reach: 7.5,
   startSpeed: 7,
   fullSpeed: 30,
-  width: [0.22, 1.05],
-  height: [0.1, 0.58],
+  width: [0.26, 1.18],
+  height: [0.12, 0.68],
   denseSpeed: [22.2, 36],
   lamp: [0, 0.75, 0.8],
   glowFalloff: 1.4,
   glowDensity: 0.6,
   groundThin: 0.2,
-  opacity: 0.13,
+  opacity: 0.18,
   stacked: 0.55,
   tone: [0.52, 0.56, 0.59],
+  skylit: { share: 0.85, level: 1.15 },
   fringe: [0.12, 0.45],
 } as const
 
@@ -101,6 +105,23 @@ export function wakeDensity(speed: number) {
   return 1 + t * t * (3 - 2 * t)
 }
 
+export interface WakeSource {
+  slot: number
+  x: number
+  y: number
+  along: number
+  yaw: number
+  speed: number
+  brake: number
+  halfWidth: number
+  halfLength: number
+}
+
+function smooth(from: number, to: number, value: number) {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
+
 export class Wake {
   group = new THREE.Group()
   private geometry = plumeGeometry()
@@ -170,14 +191,18 @@ void main() {
   if (alpha < 0.004) discard;
   vec3 wakeFromLamp = wakeLocal - vec3(${wakeLayout.lamp.map((value) => value.toFixed(2)).join(', ')});
   float wakeGlow = wakeTail / (1.0 + dot(wakeFromLamp, wakeFromLamp) * ${wakeLayout.glowFalloff.toFixed(2)});
-  gl_FragColor = vec4(vec3(${wakeLayout.tone.map((value) => value.toFixed(2)).join(', ')}) * wakeLight + vec3(1.0, 0.08, 0.04) * wakeGlow, min(1.0, alpha * (1.0 + wakeGlow * ${wakeLayout.glowDensity.toFixed(2)})));
+  vec3 wakeShade = vec3(${wakeLayout.tone.map((value) => value.toFixed(2)).join(', ')}) * wakeLight;
+  #ifdef USE_FOG
+    wakeShade = mix(wakeShade, fogColor * ${wakeLayout.skylit.level.toFixed(2)}, ${wakeLayout.skylit.share.toFixed(2)});
+  #endif
+  gl_FragColor = vec4(wakeShade + vec3(1.0, 0.08, 0.04) * wakeGlow, min(1.0, alpha * (1.0 + wakeGlow * ${wakeLayout.glowDensity.toFixed(2)})));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`,
     })
     this.material.uniforms.fieldNoiseMap = noise
-    for (let index = 0; index < wakeLayout.wheels; index++) {
+    for (let index = 0; index < wakeLayout.wheels + wakeLayout.traffic; index++) {
       const material = this.material.clone()
       material.uniforms.fieldNoiseMap = noise
       const level = material.uniforms.wakeLevel ?? { value: 0 }
@@ -207,6 +232,7 @@ void main() {
     dt: number,
     dense = 1,
     tail = 0,
+    girth = 1,
   ) {
     const plume = this.plumes[index]
     const uniform = this.levels[index]
@@ -217,21 +243,68 @@ void main() {
     plume.position.set(x, y, z)
     plume.rotation.y = yaw
     plume.scale.set(
-      0.72 + uniform.value * 0.28,
-      0.52 + uniform.value * 0.48,
-      0.55 + uniform.value * 0.45,
+      (0.72 + uniform.value * 0.28) * girth,
+      (0.52 + uniform.value * 0.48) * girth ** wakeLayout.plume.lift,
+      (0.55 + uniform.value * 0.45) * girth ** wakeLayout.plume.trail,
     )
     const { wakeTime, wakeDense, wakeTail } = plume.material.uniforms
     if (wakeTime) wakeTime.value = time + index * 3.1
     if (wakeDense) wakeDense.value = dense
     if (wakeTail) wakeTail.value = tail
   }
-  hide(from: number) {
-    for (let index = from; index < this.plumes.length; index++) {
+  hide(from: number, to = this.plumes.length) {
+    for (let index = from; index < to; index++) {
       const plume = this.plumes[index]
       const level = this.levels[index]
       if (plume) plume.visible = false
       if (level) level.value = 0
+    }
+  }
+  private near: (WakeSource | null)[] = Array.from({ length: wakeLayout.traffic }, () => null)
+  private reach = new Float32Array(wakeLayout.traffic)
+  follow(
+    cars: readonly WakeSource[],
+    x: number,
+    s: number,
+    water: number,
+    raining: boolean,
+    time: number,
+    dt: number,
+  ) {
+    const { near, reach } = this
+    const { wheels, traffic, sight } = wakeLayout
+    near.fill(null)
+    reach.fill(sight)
+    if (water > filmLayout.damp)
+      for (const car of cars) {
+        const distance = Math.hypot(car.x - x, car.along - s)
+        const slot = car.slot % traffic
+        if (distance >= (reach[slot] ?? 0) || car.speed <= wakeLayout.startSpeed) continue
+        reach[slot] = distance
+        near[slot] = car
+      }
+    for (let slot = 0; slot < traffic; slot++) {
+      const car = near[slot]
+      const index = wheels + slot
+      if (!car) {
+        this.hide(index, index + 1)
+        continue
+      }
+      const back = car.halfLength * wakeLayout.plume.from
+      this.place(
+        index,
+        car.x + Math.sin(car.yaw) * back,
+        car.y + 0.02,
+        -car.along + Math.cos(car.yaw) * back,
+        car.yaw,
+        wakeStrength(car.speed, water, true, 0.4, raining) *
+          (1 - smooth(sight * 0.6, sight, reach[slot] ?? sight)),
+        time,
+        dt,
+        wakeDensity(car.speed) * wakeLayout.plume.dense,
+        car.brake * 0.6,
+        car.halfWidth * wakeLayout.plume.wide,
+      )
     }
   }
   dispose() {

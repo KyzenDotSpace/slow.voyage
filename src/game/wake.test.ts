@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { wakeDensity, wakeLayout, wakeStrength } from './wake'
+import * as THREE from 'three'
+import { Wake, type WakeSource, wakeDensity, wakeLayout, wakeStrength } from './wake'
 
 test('spray rises only on a wet road and builds with speed', () => {
   expect(wakeStrength(30, 0, true, 0, true)).toBe(0)
@@ -41,4 +42,48 @@ test('road spray stays a thin low mist behind each tyre, translucent over the we
   expect(wakeLayout.stacked).toBeLessThan(1)
   expect(Math.max(...wakeLayout.tone)).toBeLessThan(0.7)
   expect(wakeLayout.glowDensity).toBeGreaterThan(0.3)
+})
+
+function passing(slot: number, along: number, speed = 24): WakeSource {
+  return {
+    slot,
+    x: 2,
+    y: 1,
+    along,
+    yaw: 0,
+    speed,
+    brake: 0,
+    halfWidth: 0.9,
+    halfLength: 2.2,
+  }
+}
+
+function trailing(wake: Wake) {
+  return wake.group.children.slice(wakeLayout.wheels).filter((plume) => plume.visible)
+}
+
+test('passing cars throw spray on a wet road only', () => {
+  const wake = new Wake({ value: null })
+  const cars = [passing(0, 130), passing(1, 160)]
+  for (let frame = 0; frame < 40; frame++) wake.follow(cars, 0, 100, 1, true, frame / 60, 1 / 60)
+  expect(trailing(wake)).toHaveLength(2)
+  wake.follow(cars, 0, 100, 0, false, 1, 1 / 60)
+  expect(trailing(wake)).toHaveLength(0)
+  wake.dispose()
+})
+
+test('traffic spray skips slow and distant cars and keeps the nearest of a crowd', () => {
+  const wake = new Wake({ value: null })
+  const cars = [
+    passing(0, 180),
+    passing(wakeLayout.traffic, 120),
+    passing(1, 130, wakeLayout.startSpeed - 1),
+    passing(2, 100 + wakeLayout.sight + 5),
+  ]
+  for (let frame = 0; frame < 40; frame++) wake.follow(cars, 0, 100, 1, true, frame / 60, 1 / 60)
+  const shown = trailing(wake)
+  expect(shown).toHaveLength(1)
+  const near = shown[0]?.position ?? new THREE.Vector3()
+  expect(Math.abs(near.z + 120)).toBeLessThan(5)
+  wake.dispose()
 })

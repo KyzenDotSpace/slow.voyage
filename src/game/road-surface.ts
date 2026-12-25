@@ -47,15 +47,15 @@ export const asphaltGrain = { painted: 1, photo: 5 / 6 }
 export const moonGloss = 0.2
 
 export const wetLook = {
-  darken: 0.48,
-  darkenVary: 0.2,
-  puddleDiffuse: 0.4,
-  filmRough: [0.32, 0.56],
+  darken: 0.37,
+  darkenVary: 0.16,
+  puddleDiffuse: 0.32,
+  filmRough: [0.27, 0.5],
   puddleSheen: 0.62,
   filmSheen: 0.03,
-  filmMirror: [0.03, 0.14],
-  filmNight: 2.6,
-  envWet: 0.45,
+  filmMirror: [0.12, 0.34],
+  filmNight: 1.3,
+  envWet: 0.42,
   glintAcross: 0.05,
   glintAlong: 1.25,
   glintFilm: 0.5,
@@ -84,6 +84,16 @@ export const wetLook = {
   skyToward: 1.7,
   skyAway: 0.45,
   shadeAway: 0.72,
+  beaten: {
+    near: [2, 9],
+    far: [55, 120],
+    grain: 7,
+    pace: 9,
+    speck: [0.6, 0.82],
+    splash: 0.2,
+    mist: 0.34,
+    drift: 0.6,
+  },
   puddleImage: {
     sharp: 0,
     exposure: 0.75,
@@ -817,6 +827,17 @@ if (roadProbeLive > 0.0 && roadPuddle > 0.0) {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${fixed(wetLook.puddleImage.exposure, 2)}, roadPuddleShine * roadProbeLive);
 }
 float roadFilm = (1.0 - roadProbeLive) * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath) * roadFilmGain;
+if (roadRain > 0.0) {
+  float roadAway = length(vViewPosition);
+  float roadLow = 1.0 - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0.0, 1.0);
+  float roadBeat = floor(roadTime * ${fixed(wetLook.beaten.pace, 1)});
+  float roadSpeck = fieldGrainAt(roadPosition * ${fixed(wetLook.beaten.grain, 1)} + fract(roadBeat * vec2(0.618, 0.387)) * 64.0, vec2(0.0, ${fixed(wetLook.beaten.grain, 1)}));
+  float roadDrift = fieldVariationAt(roadPosition * vec2(0.22, 0.09) + vec2(roadTime * ${fixed(wetLook.beaten.drift * 0.22)}, 0.0), vec2(0.0, 0.09));
+  float roadSpan01 = smoothstep(${fixed(wetLook.beaten.near[0], 1)}, ${fixed(wetLook.beaten.near[1], 1)}, roadAway);
+  float roadSplash = smoothstep(${fixed(wetLook.beaten.speck[0], 2)}, ${fixed(wetLook.beaten.speck[1], 2)}, roadSpeck) * roadSpan01 * (1.0 - smoothstep(${fixed(wetLook.beaten.far[0] * 0.3, 1)}, ${fixed(wetLook.beaten.far[0], 1)}, roadAway)) * ${fixed(wetLook.beaten.splash, 2)};
+  float roadMist = pow(roadLow, 12.0) * roadSpan01 * (0.35 + 1.3 * roadDrift) * (1.0 - 0.6 * smoothstep(${fixed(wetLook.beaten.far[0], 1)}, ${fixed(wetLook.beaten.far[1], 1)}, roadAway)) * ${fixed(wetLook.beaten.mist, 2)};
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, roadSky, clamp(roadSplash + roadMist, 0.0, 0.6) * roadRain);
+}
 gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm + roadPuddle * roadPuddleDeep * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * min(1.0, roadPuddleFresnel * ${fixed(wetLook.puddleImage.mirror, 2)} + ${fixed(wetLook.puddleImage.trace, 2)}) * roadProbeLive, 0.0, 1.0);
 float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
 #if NUM_DIR_LIGHTS > 0

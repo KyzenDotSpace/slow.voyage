@@ -45,6 +45,7 @@ export const plantLook = {
   cast: 0.14,
   through: 0.3,
   skyward: 0.6,
+  soaked: 0.24,
 }
 
 type Steps<Result> = Generator<undefined, Result, undefined>
@@ -1190,7 +1191,7 @@ export class Boulders {
           material.metalness = 0
           material.metalnessMap = null
           material.side = THREE.DoubleSide
-          material.color.setScalar(glow * plantLook.level)
+          material.color.setScalar(glow * this.plantLevel)
         }
       }
       parts.push({ geometry, light: geometry, material })
@@ -1225,6 +1226,23 @@ export class Boulders {
       base: box.min.y,
     })
   }
+  private wet = 0
+  private dryWet = 0
+  get plantLevel() {
+    return plantLook.level * (1 - plantLook.soaked * this.wet)
+  }
+  soak(level: number) {
+    if (this.wet === 0) this.dryWet = rockWeather.rockWet.value
+    this.wet = level
+    rockWeather.rockWet.value = Math.max(this.dryWet, level)
+    for (const model of this.models.values())
+      if (model && !model.rock)
+        for (const part of model.parts)
+          if (part.material instanceof THREE.MeshStandardMaterial)
+            part.material.color.setScalar(model.glow * this.plantLevel)
+    this.dress(this.season)
+    this.tint(this.tone)
+  }
   dress(season: Season) {
     this.season = season
     const [red, green, blue] = season === 'autumn' ? plantSeasons.autumn : [1, 1, 1]
@@ -1233,9 +1251,9 @@ export class Boulders {
         for (const part of model.parts)
           if (part.material instanceof THREE.MeshStandardMaterial && part.material.alphaTest > 0)
             part.material.color.setRGB(
-              model.glow * plantLook.level * red,
-              model.glow * plantLook.level * green,
-              model.glow * plantLook.level * blue,
+              model.glow * this.plantLevel * red,
+              model.glow * this.plantLevel * green,
+              model.glow * this.plantLevel * blue,
             )
   }
   tint(rock: THREE.ColorRepresentation) {
@@ -1243,7 +1261,10 @@ export class Boulders {
     for (const model of this.models.values())
       for (const part of model?.rock ? model.parts : [])
         if (part.material instanceof THREE.MeshStandardMaterial)
-          part.material.color.copy(this.tone).lerp(this.plain, 0.35).multiplyScalar(1.9)
+          part.material.color
+            .copy(this.tone)
+            .lerp(this.plain, 0.35)
+            .multiplyScalar(1.9 * (1 - plantLook.soaked * this.wet))
   }
   specimens(): Specimen[] {
     const list: Specimen[] = []

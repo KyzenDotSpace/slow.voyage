@@ -584,8 +584,8 @@ export const snowHaze = {
 export const farThin: Record<Weather, number> = {
   clear: 0,
   overcast: 1,
-  rain: 0.4,
-  storm: 0.3,
+  rain: 0.2,
+  storm: 0.15,
   fog: 0,
 }
 
