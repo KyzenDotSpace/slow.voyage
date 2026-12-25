@@ -338,6 +338,7 @@ const devilthorn: RoadsideKind = {
 }
 const scrub: RoadsideKind = {
   url: dollarbushUrl,
+  drooping: true,
   size: [0.7, 1.5],
   solid: 0,
   glow: 1.7,
@@ -547,6 +548,7 @@ export const desert: Scene = {
     through: 0.4,
     evergreen: [0.8, 0.76, 0.8],
     shrub: [0.95, 0.97, 1.05],
+    stem: [0.1, 0.078, 0.058],
     variety: [0.14, 0.34],
     crowded: 0.16,
     dust: { tone: [0.6, 0.6, 0.46], cover: 0.4 },

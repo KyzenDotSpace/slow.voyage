@@ -1,6 +1,7 @@
 import type { Steps } from './steps'
 
 export const canopyShade = { opacity: 0.34, spread: 0.62, lift: 0.07 }
+export const contactPool = { spread: 0.32, crowded: 0.4, open: 0.5 }
 
 export function shadeDepth(away: number) {
   return away >= 1 ? 0 : (1 - away * away) ** 2
@@ -71,6 +72,22 @@ export class CanopyIndex {
     const list = this.cells.get(`${Math.floor(x / cell)}/${Math.floor(s / cell)}`)
     return list ? canopyCover(list, x, s) : 0
   }
+}
+
+export function* contactSteps(
+  cover: CanopyIndex,
+  feet: ArrayLike<number>,
+  batch = 90,
+): Steps<number[]> {
+  const pools: number[] = []
+  for (let index = 0; index + 2 < feet.length; index += 3) {
+    if (index && index % batch === 0) yield
+    const x = feet[index] ?? 0
+    const s = feet[index + 1] ?? 0
+    if (cover.cover(x, s) < contactPool.crowded)
+      pools.push(x, s, ((feet[index + 2] ?? 0) * contactPool.spread) / canopyShade.spread)
+  }
+  return pools
 }
 
 export function tuftLight(cover: number) {

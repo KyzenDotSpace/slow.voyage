@@ -619,6 +619,12 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   thin vertical sliver that used to run through every tree. The clusters cast
   no shadow of their own and are left out on a software renderer and on bare
   winter trees.
+- Low shrubs and bushes stand on six short dark stems that meet the soil and
+  run up into the leaves (`src/game/shrub-stems.ts`). They are part of the
+  shrub's own instanced geometry and are coloured by one uniform. Bushes follow
+  the slope they grow on, and each lays a tight pool of contact shade in the
+  draw that already shades the ground under trees. Far shrubs, mirrors and
+  shadow passes draw the leaves only.
 - Bodywork reflects a sky with drifting cloud shapes and a ragged line of
   distant hills instead of a plain gradient, so paint shows moving highlights
   as the car turns. Window glass takes the same reflection much more strongly
@@ -745,7 +751,10 @@ stock rocks are 0.53, 0.23 and 0.58, the stump 0.55), and leave it out only for
 things as tall as a tree, which are then solid at any height. `rock: true` gives the shared stone look, tinted by the field
 rock tone and sunk a little into the ground. `glow` scales the painted
 brightness of a plant. `leafy: true` turns the leaves in autumn and leaves the
-plant out in winter. `looks` names another kind to draw in its place for a
+plant out in winter. A modelled bush is seated by the foot of its stems, and
+`drooping: true` seats a plant whose stems are part of its leaf cards by its
+own ground line instead of its lowest hanging leaf. The optional `stem` tone of a
+landscape's foliage colours the stems of its drawn shrubs. `looks` names another kind to draw in its place for a
 season, such as `{ winter: 'snowyBarn' }`: the swap keeps the spot, turn and size
 and takes the solid share and `rise` of the kind it shows. Only the kinds of the
 landscape being driven are loaded.

@@ -25,6 +25,7 @@ export interface Leafage {
   through: number
   evergreen: Tone
   shrub: Tone
+  stem?: Tone
   variety: readonly [warm: number, cool: number]
   crowded: number
   dust?: { tone: Tone; cover: number }
@@ -50,6 +51,7 @@ export interface RoadsideKind {
   leafy?: boolean
   stemmed?: boolean
   buried?: boolean
+  drooping?: boolean
   lying?: boolean
   footing?: readonly Footing[]
   looks?: Partial<Record<Season, string>>

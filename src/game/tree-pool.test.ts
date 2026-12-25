@@ -167,6 +167,18 @@ describe('pooled roadside trees', () => {
       expect(mesh.castShadow).toBe(false)
   })
 
+  test('shrub stems are drawn for the eye only, not in the reflection or the shadow map', () => {
+    const { pool, camera, sun, shapes } = stand(7)
+    for (const shape of shapes) shape.userData.leaves = 12
+    pool.update(camera, sun)
+    for (const mesh of pool.meshes('view'))
+      expect(mesh.geometry.drawRange.count).toBe(Number.POSITIVE_INFINITY)
+    for (const pass of ['mirror', 'shade'] as const) {
+      expect(pool.meshes(pass).length).toBeGreaterThan(0)
+      for (const mesh of pool.meshes(pass)) expect(mesh.geometry.drawRange.count).toBe(12)
+    }
+  })
+
   test('the sections stop drawing their own trees in every pass', () => {
     const { pool, sources, camera, sun } = stand(12)
     pool.update(camera, sun)

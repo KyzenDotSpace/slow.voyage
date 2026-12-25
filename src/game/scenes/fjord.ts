@@ -37,6 +37,11 @@ const plant = (part: string, size: Span): RoadsideKind => ({
   glow: 1.6,
 })
 
+const brush = (part: string, size: Span): RoadsideKind => ({
+  ...plant(part, size),
+  drooping: true,
+})
+
 const building = (
   part: string,
   size: Span,
@@ -74,18 +79,18 @@ const kinds: Record<string, RoadsideKind> = {
   smallBush: { ...smallBush, grade: hillBrush },
   bedrock,
   juniper: {
-    ...plant('juniper', [0.9, 1.9]),
+    ...brush('juniper', [0.9, 1.9]),
     glow: 2.4,
     grade: { tone: [0.98, 0.92, 1.04], keep: 0.62, cast: 0.2, through: 0.16 },
   },
-  heather: { ...plant('heather_summer', [1.2, 2.6]), glow: 1.5, looks: { autumn: 'fadedHeather' } },
-  fadedHeather: { ...plant('heather_autumn', [1.2, 2.6]), glow: 1.5 },
+  heather: { ...brush('heather_summer', [1.2, 2.6]), glow: 1.5, looks: { autumn: 'fadedHeather' } },
+  fadedHeather: { ...brush('heather_autumn', [1.2, 2.6]), glow: 1.5 },
   dwarfBirch: {
-    ...plant('birch_summer', [1.1, 2.2]),
+    ...brush('birch_summer', [1.1, 2.2]),
     grade: { tone: [1.06, 0.92, 0.98], keep: 0.62, cast: 0.2, through: 0.2 },
     looks: { autumn: 'turnedBirch' },
   },
-  turnedBirch: plant('birch_autumn', [1.1, 2.2]),
+  turnedBirch: brush('birch_autumn', [1.1, 2.2]),
   cottongrass: plant('cottongrass', [0.7, 1.1]),
   rorbu: {
     ...building('rorbu', [7, 8.6], 0.36, 0.73, footings.rorbu),

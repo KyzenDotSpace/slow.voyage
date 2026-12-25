@@ -17,6 +17,7 @@ import { sharpness } from './graphics'
 import { seasonTone, stockDust, stockLeaves, vary } from './leafage'
 import { type Leafage, type Scene, treeSlots } from './scenes/scene'
 import { storage } from './settings'
+import { leafCut, shrubStems, stemChunk, stemGeometry, stemLook } from './shrub-stems'
 import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
 import { shadeTerrain } from './terrain-light'
@@ -404,6 +405,19 @@ export function plantPose(
   return pose.matrix
 }
 
+export const hillsideLean = { share: 0.75, most: 0.7 } as const
+
+export function followSlope(matrix: THREE.Matrix4, slopeX: number, slopeS: number) {
+  const steep = Math.hypot(slopeX, slopeS) * hillsideLean.share
+  const ease = hillsideLean.share * Math.min(1, hillsideLean.most / Math.max(steep, 1e-6))
+  const { elements } = matrix
+  for (const column of [0, 4, 8])
+    elements[column + 1] =
+      (elements[column + 1] ?? 0) +
+      ease * (slopeX * (elements[column] ?? 0) - slopeS * (elements[column + 2] ?? 0))
+  return matrix
+}
+
 const stockCast = [1, 1, 1] as const
 
 export const evergreenTone = { kept: 0.25 }
@@ -739,6 +753,7 @@ export class Foliage {
     leafUnder: { value: crownLight.under as number },
     leafThrough: { value: crownLight.through as number },
     leafFill: { value: crownLight.fill },
+    stemTone: { value: new THREE.Vector3(...stemLook.tone) },
   }
   dust = {
     dustTone: { value: new THREE.Vector3(...dustLook.tone) },
@@ -880,7 +895,7 @@ foliageClear = length(foliageRoot.xz) - foliageSpread;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform float leafNormals;\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+        '#include <common>\nuniform float leafNormals;\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nuniform vec3 stemTone;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
@@ -929,7 +944,7 @@ diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurne
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <alphatest_fragment>',
-        `${woodFillChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\nfloat clusterGrain = fract(sin(dot(floor(vMapUv * 380.0), vec2(12.9898, 78.233))) * 43758.5453);\nif (max(leafNormals, clusterEvergreen) < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
+        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\nfloat clusterGrain = fract(sin(dot(floor(vMapUv * 380.0), vec2(12.9898, 78.233))) * 43758.5453);\nif (max(leafNormals, clusterEvergreen) < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -1003,7 +1018,11 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       const count = shrub ? 8 : 3
       for (let side = 0; side < count; side++) {
         const plane = shrub
-          ? new THREE.PlaneGeometry(0.68, 0.65)
+          ? new THREE.PlaneGeometry(0.68, 0.65 * (1 - leafCut)).translate(
+              0,
+              (0.65 * leafCut) / 2,
+              0,
+            )
           : new THREE.PlaneGeometry(1, 1, 1, boleLayout.segments)
         if (shrub) {
           const angle = side * 2.4
@@ -1022,7 +1041,9 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
             i,
             ((mirrored ? 1 - uv.getX(i) : uv.getX(i)) + (atlasVariant % atlasColumns)) /
               atlasColumns,
-            (uv.getY(i) + Math.floor(atlasVariant / atlasColumns)) / atlasRows,
+            ((shrub ? leafCut + uv.getY(i) * (1 - leafCut) : uv.getY(i)) +
+              Math.floor(atlasVariant / atlasColumns)) /
+              atlasRows,
           )
         plane.setAttribute(
           'cluster',
@@ -1052,6 +1073,17 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           )
         planes.push(plane)
       }
+      if (shrub) {
+        for (const plane of planes)
+          plane.setAttribute(
+            'standWood',
+            new THREE.BufferAttribute(new Float32Array(plane.getAttribute('position').count), 1),
+          )
+        const [column = 0, row = 0] = atlasShift(variant)
+        planes.push(
+          stemGeometry(shrubStems(variant), [column + 0.5 / atlasColumns, row + 0.02 / atlasRows]),
+        )
+      }
       const merged = mergeGeometries(planes)
       if (!merged) throw new Error('Tree geometry could not be assembled')
       merged.setAttribute(
@@ -1061,6 +1093,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           1,
         ),
       )
+      if (shrub) merged.userData.leaves = count * 6
       merged.computeBoundingBox()
       merged.computeBoundingSphere()
       if (merged.boundingBox) merged.boundingBox.max.y += boleLayout.ceiling
@@ -1113,6 +1146,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.grades.leafFlatten.value = -leaves.flatten
     this.grades.leafUnder.value = leaves.under
     this.grades.leafThrough.value = leaves.through
+    this.grades.stemTone.value.set(...(leafage?.stem ?? stemLook.tone))
     const dust = leafage?.dust ?? stockDust
     this.dust.dustTone.value.set(...dust.tone)
     this.dust.dustCover.value = dust.cover
