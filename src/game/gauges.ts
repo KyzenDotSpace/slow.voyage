@@ -228,6 +228,7 @@ export interface DialSpec {
   redline?: number
   legend?: string
   brand?: string
+  brandHeight?: number
 }
 
 interface Tick {
@@ -303,7 +304,7 @@ export function createDial(spec: DialSpec, theme: InstrumentMaterials, raster = 
   const bezel = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.05, 8, 48), theme.ring)
   bezel.position.z = 0.002
   group.add(bezel)
-  const label = (text: string, x: number, y: number, size: number) => {
+  const label = (name: string, text: string, x: number, y: number, size: number) => {
     const shapes = textShapes(text, size)
     if (print) {
       const geometry = new THREE.ShapeGeometry(shapes, 3)
@@ -315,6 +316,7 @@ export function createDial(spec: DialSpec, theme: InstrumentMaterials, raster = 
       return
     }
     const mesh = new THREE.Mesh(textGeometry(text, size), theme.markings)
+    mesh.name = name
     mesh.position.set(x, y, 0.0035)
     group.add(mesh)
   }
@@ -345,6 +347,7 @@ export function createDial(spec: DialSpec, theme: InstrumentMaterials, raster = 
     if (tick.label) {
       const reach = small ? 0.5 : 0.6
       label(
+        'number',
         tick.label,
         Math.sin(angle) * radius * reach,
         Math.cos(angle) * radius * reach,
@@ -363,8 +366,8 @@ export function createDial(spec: DialSpec, theme: InstrumentMaterials, raster = 
     group.add(band)
   }
   const legend = spec.legend ?? (kind === 'speed' ? 'km/h' : kind === 'revs' ? 'x1000 rpm' : '')
-  if (legend) label(legend, 0, -radius * 0.32, radius * 0.1)
-  if (spec.brand) label(spec.brand, 0, radius * 0.3, radius * 0.085)
+  if (legend) label('legend', legend, 0, -radius * 0.32, radius * 0.1)
+  if (spec.brand) label('maker', spec.brand, 0, radius * (spec.brandHeight ?? 0.3), radius * 0.085)
   let overlay: THREE.Mesh | null = null
   if (print) {
     overlay = new THREE.Mesh(

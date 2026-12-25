@@ -69,9 +69,9 @@ test('segment readout lights the right digits and right-aligns numbers', () => {
 })
 
 test('gear readout shows neutral, reverse and the engaged gear', () => {
-  expect(gearLabel(0, 3)).toBe('n')
-  expect(gearLabel(3, 12)).toBe('3')
-  expect(gearLabel(1, -2)).toBe('r')
+  expect(gearLabel(0)).toBe('n')
+  expect(gearLabel(3)).toBe('3')
+  expect(gearLabel(-1)).toBe('r')
 })
 
 test.each(['roundel', 'shield', 'oval', 'wings', 'wordmark'] as const)(

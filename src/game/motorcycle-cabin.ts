@@ -22,6 +22,7 @@ type Point = readonly [number, number, number]
 
 const rake = 0.45
 export const mirrorCurve = 0.22
+const makerHeight = -0.53
 
 export function convexGlass<T extends THREE.BufferGeometry>(geometry: T, curve = mirrorCurve) {
   const position = geometry.getAttribute('position')
@@ -275,7 +276,7 @@ export function createMotorcycleCabin(
         radius,
         maximum: kind === 'speed' ? speedTop : revsTop,
         redline: spec.profile.redline,
-        ...(kind === 'speed' ? { brand: maker } : {}),
+        ...(kind === 'speed' ? { brand: maker, brandHeight: makerHeight } : {}),
       },
       theme,
       rasterInstruments,
@@ -301,6 +302,7 @@ export function createMotorcycleCabin(
     parent: THREE.Object3D,
   ) => {
     const display = createReadout(digits, height, theme)
+    display.group.name = `${shows}-readout`
     display.group.position.set(...at)
     parent.add(display.group)
     readouts.push({ show: display.show, shows })
@@ -308,6 +310,7 @@ export function createMotorcycleCabin(
   const clockSpot = new THREE.Vector3(0, bar.y + 0.075, bar.z - 0.05)
   const mountedOnBars = style.clocks !== 'tank' && !style.fairing
   const clocks = new THREE.Group()
+  clocks.name = 'clocks'
   clocks.position.copy(clockSpot)
   ;(mountedOnBars ? bars : group).add(clocks)
   aimed(clocks)
@@ -373,7 +376,8 @@ export function createMotorcycleCabin(
     clocks.add(tach.group)
     readout(3, 0.026, [-0.02, -0.008, 0.002], 'speed', clocks)
     readout(1, 0.03, [0.05, -0.008, 0.002], 'gear', clocks)
-    add(textGeometry(maker, 0.0065), theme.markings, [0, -0.047, 0.002], clocks)
+    const brand = add(textGeometry(maker, 0.0065), theme.markings, [0, -0.047, 0.002], clocks)
+    brand.name = 'maker'
   } else {
     clocks.position.set(0, 1.02, -0.3)
     clocks.rotation.set(-1.15, 0, 0)
@@ -431,7 +435,7 @@ export function createMotorcycleCabin(
         display.show(
           display.shows === 'speed'
             ? String(Math.round(Math.abs(reading.speed) * 3.6))
-            : gearLabel(reading.gear, reading.speed),
+            : gearLabel(reading.gear),
         )
       tach?.update(reading.rpm / revsTop)
       const lit = (reading.rpm / revsTop) * arc.length

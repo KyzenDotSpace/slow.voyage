@@ -2759,7 +2759,7 @@ export class RoadEngine {
       lamps > 0.05,
       p.speed,
       p.gearbox.rpm,
-      p.gearbox.neutral ? 0 : p.gearbox.gear,
+      p.gearbox.shown(p.speed),
       dt,
     )
     const wrecked = this.crash.frame(
