@@ -17,6 +17,7 @@ interface Tile<T> {
   item: T
   idle: number
   amount: number
+  far: boolean
 }
 
 interface Build<T> {
@@ -26,7 +27,7 @@ interface Build<T> {
 
 export const lodBias = { behind: 2.5 }
 
-export const lodFade = { seconds: 0.4 }
+export const lodFade = { seconds: 0.4, farSeconds: 2.4, farFrom: 300 }
 
 export const lodLead = { seconds: 6, least: 60, most: 420 }
 
@@ -44,6 +45,16 @@ export function fadeToward(amount: number, shown: boolean, step: number) {
   if (amount === 0) return 0
   const left = Math.abs(amount) - step
   return left <= 0 ? 0 : -left
+}
+
+export function swapLevel(node: OpenNode, others: ReadonlySet<string>, levels: number) {
+  for (let outer = parentNode(node); outer.level < levels; outer = parentNode(outer))
+    if (others.has(nodeKey(outer))) return outer.level
+  return node.level
+}
+
+export function swapsFar(level: number, { leaf, detail }: GridLayout) {
+  return nodeSize(level, leaf) * detail >= lodFade.farFrom
 }
 
 export function buildUrgency(node: OpenNode, x: number, s: number, leaf: number) {
@@ -148,6 +159,8 @@ export class LodField<T> {
     const elapsed = Number.isFinite(this.lastFrame) ? Math.max(0, now - this.lastFrame) : 0
     this.lastFrame = now
     const step = this.fade > 0 ? elapsed / this.fade : 1
+    const farStep = this.fade > 0 ? (step * lodFade.seconds) / lodFade.farSeconds : 1
+    const { levels } = this.layout
     const leaf = this.layout.leaf
     if (this.arranged !== this.layout) {
       this.arranged = this.layout
@@ -170,7 +183,11 @@ export class LodField<T> {
     for (const [key, tile] of this.tiles) {
       const shown = show.has(key)
       const close = this.guard > 0 && nodeDistance(tile.node, x, s, leaf) <= this.guard
-      const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, step)
+      if (shown !== this.shown.has(key)) {
+        tile.far = swapsFar(swapLevel(tile.node, shown ? this.shown : show, levels), this.layout)
+      }
+      const pace = tile.far ? farStep : step
+      const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, pace)
       if (amount !== tile.amount || amount !== 0) this.show(tile.item, amount)
       tile.amount = amount
       if (shown || amount !== 0 || wantedKeys.has(key) || earlyKeys.has(key)) tile.idle = 0
@@ -261,7 +278,7 @@ export class LodField<T> {
   }
 
   private settle(key: string, node: OpenNode, item: T) {
-    this.tiles.set(key, { node, item, idle: 0, amount: 0 })
+    this.tiles.set(key, { node, item, idle: 0, amount: 0, far: false })
     this.nodes.set(key, node)
     this.settled = null
     this.builds.delete(key)

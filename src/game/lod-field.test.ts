@@ -9,6 +9,8 @@ import {
   lodGuard,
   lodLead,
   lodView,
+  swapLevel,
+  swapsFar,
 } from './lod-field'
 import {
   nodeContains,
@@ -19,6 +21,7 @@ import {
   openLayout,
   selectNodes,
 } from './open-grid'
+import { sceneryLayout } from './open-scenery'
 
 const layout = { leaf: 64, levels: 3, detail: 1.2, reach: 400 }
 
@@ -250,7 +253,7 @@ function drive(speed: number, lead: boolean, seconds: number, builds = 4) {
   lod.update(x, s)
   lod.work(Number.POSITIVE_INFINITY)
   lod.update(x, s)
-  time += lodFade.seconds * 2
+  time += lodFade.farSeconds * 2
   lod.update(x, s)
   const covered = (px: number, ps: number) =>
     [...amounts.values()].filter((entry) => {
@@ -464,4 +467,25 @@ test('where the road section covers the ground, the square under the car is spre
   lodGuard.budget = budget
   expect(builds()).toBeGreaterThanOrEqual(live.size)
   lod.guard = 0
+})
+
+test('far squares swap detail slowly together and near ones quickly', () => {
+  const whole = { level: 3, column: 0, row: 0 }
+  const parts = new Set(['2/0/0', '2/1/0', '2/0/1', '1/2/2'])
+  const levels = openLayout.levels
+  expect(swapLevel(whole, parts, levels)).toBe(3)
+  for (const node of [
+    { level: 2, column: 0, row: 0 },
+    { level: 1, column: 2, row: 2 },
+  ])
+    expect(swapLevel(node, new Set([nodeKey(whole)]), levels)).toBe(3)
+  expect(swapLevel({ level: 0, column: 3, row: 5 }, new Set(['1/1/2']), levels)).toBe(1)
+  expect(lodFade.farSeconds).toBeGreaterThan(2)
+  expect([0, 1, 2, 3].map((level) => swapsFar(level, openLayout))).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ])
+  expect([0, 1].map((level) => swapsFar(level, sceneryLayout))).toEqual([false, true])
 })

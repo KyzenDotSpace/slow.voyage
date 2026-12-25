@@ -473,6 +473,8 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   rather than breaking into dashes.
 - Shadows fade out over the last part of the shadow map, so a tree further out
   gains its shadow gradually as the car comes closer.
+- Squares of ground and woodland more than about 300 m away swap detail over 2.4 s, nearer ones
+  over 0.4 s, so a distant cliff never changes shape at once.
 - Ground near the end of the view is lowered toward eye level, with the trees on
   it, so a distant peak rises over about 900 m of driving instead of appearing
   whole. `src/game/far-ground.ts` holds the distances.
