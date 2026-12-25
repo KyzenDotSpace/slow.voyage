@@ -6,7 +6,7 @@ import { guardRailMaterial } from './guard-rail'
 import { backscatterLit } from './lamps'
 import { roadways } from './road'
 import { RoadSurface, retroreflective } from './road-surface'
-import { batchedVertex, SectionBatch, sectionBatching } from './section-batch'
+import { batchedVertex, RoomBatch, SectionBatch, sectionBatching } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { StaticGroup } from './static-group'
@@ -429,4 +429,81 @@ test('a kind whose sections vary a lot never regrows a batch while driving, and 
   expect(grown).toBe(0)
   expect(batch.drawn.length).toBeGreaterThan(1)
   expect(shownPlaces(batch).length).toBe(22)
+})
+
+test('a section placed ahead of time stays hidden until it joins the scene, then only needs showing', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const { group } = section(scene, batch, 120, [road, road])
+  group.removeFromParent()
+  let placements = 0
+  for (const _ of batch.placeSteps(group)) placements++
+  expect(placements).toBe(2)
+  batch.update()
+  expect(shownPlaces(batch)).toEqual([])
+  const drawn = must(batch.drawn[0])
+  let copies = 0
+  const copy = drawn.setGeometryAt.bind(drawn)
+  drawn.setGeometryAt = (...input: Parameters<typeof copy>) => {
+    copies++
+    return copy(...input)
+  }
+  scene.add(group)
+  batch.update()
+  expect(shownPlaces(batch)).toEqual(['sections-road@-120', 'sections-road@-120'])
+  expect(copies).toBe(0)
+  expect([...batch.placeSteps(group)]).toEqual([])
+})
+
+test('a section thrown away before it joined the scene gives its room back', () => {
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const { group, meshes } = section(scene, batch, 120, [road])
+  group.removeFromParent()
+  for (const _ of batch.placeSteps(group));
+  must(meshes[0]).geometry.dispose()
+  batch.update()
+  expect(batch.adopted).toBe(0)
+  const used = must(batch.drawn[0]).instanceCount
+  section(scene, batch, 240, [road])
+  batch.update()
+  expect(must(batch.drawn[0]).instanceCount).toBe(used)
+  expect(shownPlaces(batch)).toEqual(['sections-road@-240'])
+})
+
+test('the quick copy into a batch leaves the same bytes and ranges as the plain batched mesh', () => {
+  const material = new THREE.MeshStandardMaterial()
+  const large = new THREE.SphereGeometry(3, 20, 14)
+  const small = new THREE.BoxGeometry(1, 2, 3)
+  large.computeBoundingSphere()
+  const plain = [large.toNonIndexed(), small.toNonIndexed()]
+  for (const [first, second] of [
+    [large, small],
+    [plain[0], plain[1]],
+  ] as [THREE.BufferGeometry, THREE.BufferGeometry][]) {
+    const filled = [THREE.BatchedMesh, RoomBatch].map((Kind) => {
+      const batch = new Kind(4, 6000, 12000, material)
+      const reserve = first.index ? 2600 : -1
+      const id = batch.addGeometry(first, 2600, reserve)
+      const other = batch.addGeometry(second, 300, first.index ? 300 : -1)
+      batch.setGeometryAt(id, second)
+      return {
+        ranges: [id, other].map((at) => ({ ...batch.getGeometryRangeAt(at) })),
+        spheres: [id, other].map((at) => batch.getBoundingSphereAt(at, new THREE.Sphere())),
+        index: batch.geometry.index && [...batch.geometry.index.array],
+        updates: batch.geometry.index?.updateRanges,
+        attributes: Object.entries(batch.geometry.attributes).map(([name, attribute]) => [
+          name,
+          (attribute as THREE.BufferAttribute).updateRanges,
+          [...attribute.array],
+        ]),
+      }
+    })
+    expect(filled[1]).toEqual(filled[0] as never)
+  }
+  const tight = new RoomBatch(1, 24, 36, material)
+  const id = tight.addGeometry(small)
+  expect(() => tight.setGeometryAt(id, large)).toThrow()
 })

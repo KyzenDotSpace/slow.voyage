@@ -208,7 +208,8 @@ test('ground streamed in row batches pauses between batches and matches the whol
     pauses++
     step = steps.next()
   }
-  expect(pauses).toBe(Math.floor(groundLayout.fullRows / 8))
+  const finishing = 1
+  expect(pauses).toBe(Math.floor(groundLayout.fullRows / 8) + finishing)
   const streamed = step.value
   expect(Array.from(streamed.getIndex()?.array ?? [])).toEqual(
     Array.from(whole.getIndex()?.array ?? []),

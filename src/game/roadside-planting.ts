@@ -6,12 +6,15 @@ import { palmLayout } from './palms'
 import { roadPoint } from './road'
 import { clearOfRoad, crownReach, roadClearance, roadsideNearest } from './road-clearance'
 import { villageClearing } from './shores'
+import { finished, type Steps } from './steps'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
 import { coniferBuild, onDryLand, roadsidePlantHeight, underLayout } from './woodland'
 import { clamp, random, type World } from './world'
 
 export const palmKinds = 3
 export const fernKind = palmKinds
+
+export const plantingBatch = { palms: 6, plants: 10, under: 2 } as const
 
 export const palmReach = { crown: 6.1, frondLow: 5.6, fern: 1.3 } as const
 
@@ -80,6 +83,15 @@ export function palmFootprint(palm: RoadsidePalm) {
 }
 
 export function roadsidePlanting(world: World, id: number, rng: () => number, low: boolean) {
+  return finished(plantingSteps(world, id, rng, low))
+}
+
+export function* plantingSteps(
+  world: World,
+  id: number,
+  rng: () => number,
+  low: boolean,
+): Steps<{ palms: RoadsidePalm[]; plants: RoadsidePlant[] }> {
   const start = id * groundLayout.tileLength
   const length = groundLayout.tileLength
   const profile = landscapeProfiles[world.settings.landscape]
@@ -110,6 +122,7 @@ export function roadsidePlanting(world: World, id: number, rng: () => number, lo
     for (const [kind, count] of counts.entries()) {
       const palm = kind !== fernKind
       for (let index = 0; index < count; index++) {
+        if (index % plantingBatch.palms === 0) yield
         const s = start + rng() * length
         const side = rng() > 0.5 ? 1 : -1
         const reach =
@@ -151,6 +164,7 @@ export function roadsidePlanting(world: World, id: number, rng: () => number, lo
   for (const [variant, count] of counts.entries()) {
     const shrub = isShrub(variant)
     for (let i = 0; i < count; i++) {
+      if (i % (under && !shrub ? plantingBatch.under : plantingBatch.plants) === 0) yield
       const cluster = clusters[Math.floor(rng() * clusters.length)]
       if (!cluster) continue
       const clustered = rng() < 0.8

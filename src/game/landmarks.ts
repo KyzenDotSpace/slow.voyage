@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { ObstacleMaterial, Trunk } from './collision'
 import { landscapeIds, landscapeProfiles } from './landscapes'
+import { finished, mergeSteps, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
 export type LandmarkKind =
@@ -103,6 +103,8 @@ function slotLandmark(world: World, slot: number): Landmark | null {
   return landmark
 }
 
+type Piece = () => THREE.BufferGeometry
+
 export function landmarksBetween(world: World, from: number, to: number): Landmark[] {
   const list: Landmark[] = []
   const { spacing } = landmarkLayout
@@ -113,7 +115,11 @@ export function landmarksBetween(world: World, from: number, to: number): Landma
   return list
 }
 
-function part(geometry: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0) {
+function part(geometry: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0): Piece {
+  return () => shaped(geometry, color, x, y, z)
+}
+
+function shaped(geometry: THREE.BufferGeometry, color: string, x: number, y: number, z: number) {
   const solid = geometry.index ? geometry.toNonIndexed() : geometry
   solid.deleteAttribute('uv')
   solid.translate(x, y, z)
@@ -136,10 +142,7 @@ function gable(width: number, depth: number, rise: number, color: string, y: num
   return part(roof, color, 0, y, -depth / 2)
 }
 
-const builders: Record<
-  LandmarkKind,
-  () => { body: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[] }
-> = {
+const builders: Record<LandmarkKind, () => { body: Piece[]; glow: Piece[] }> = {
   lighthouse: () => ({
     body: [
       part(new THREE.CylinderGeometry(1.5, 2.3, 5, 14), '#f1ede2', 0, 2.5),
@@ -151,7 +154,7 @@ const builders: Record<
     glow: [part(new THREE.CylinderGeometry(0.85, 0.85, 1.7, 12), '#ffe9a8', 0, 13.1)],
   }),
   turbine: () => {
-    const blades: THREE.BufferGeometry[] = []
+    const blades: Piece[] = []
     for (let index = 0; index < 3; index++) {
       const blade = new THREE.BoxGeometry(0.5, 13, 0.14)
       blade.translate(0, 6.9, 0)
@@ -244,16 +247,37 @@ const builders: Record<
   }),
 }
 
-export function landmarkGeometry(landmark: Landmark, anchor: number) {
-  const built = builders[landmark.kind]()
-  const settle = (parts: THREE.BufferGeometry[]) => {
-    if (!parts.length) return null
-    const merged = mergeGeometries(parts)
-    for (const piece of parts) piece.dispose()
-    if (!merged) throw new Error('Landmark geometry could not be merged')
-    merged.rotateY(landmark.yaw)
-    merged.translate(landmark.x, landmark.height - 0.15, anchor - landmark.s)
-    return merged
+function* settledSteps(
+  pieces: readonly Piece[],
+  landmark: Landmark,
+  anchor: number,
+): Steps<THREE.BufferGeometry | null> {
+  if (!pieces.length) return null
+  const parts: THREE.BufferGeometry[] = []
+  for (const piece of pieces) {
+    yield
+    parts.push(piece())
   }
-  return { body: settle(built.body), glow: settle(built.glow) }
+  const merged = yield* mergeSteps(parts)
+  for (const part of parts) part.dispose()
+  if (!merged) throw new Error('Landmark geometry could not be merged')
+  yield
+  merged.rotateY(landmark.yaw)
+  merged.translate(landmark.x, landmark.height - 0.15, anchor - landmark.s)
+  return merged
+}
+
+export function* landmarkSteps(
+  landmark: Landmark,
+  anchor: number,
+): Steps<{ body: THREE.BufferGeometry | null; glow: THREE.BufferGeometry | null }> {
+  const built = builders[landmark.kind]()
+  return {
+    body: yield* settledSteps(built.body, landmark, anchor),
+    glow: yield* settledSteps(built.glow, landmark, anchor),
+  }
+}
+
+export function landmarkGeometry(landmark: Landmark, anchor: number) {
+  return finished(landmarkSteps(landmark, anchor))
 }

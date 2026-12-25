@@ -1,6 +1,7 @@
 import type { Trunk } from './collision'
 import {
   farmClutter,
+  farmClutterSteps,
   farmLayout,
   farmstead,
   framePoint,
@@ -310,6 +311,12 @@ export function parkedTrailers(world: World, from: number, to: number) {
 
 export function homesteads(world: World, start: number, length: number) {
   return farmClutter(world, start, length, parkedTrailers(world, start, start + length))
+}
+
+export function* homesteadSteps(world: World, start: number, length: number) {
+  const trailers = parkedTrailers(world, start, start + length)
+  yield
+  return yield* farmClutterSteps(world, start, length, trailers)
 }
 
 export const parkedMass = 1300

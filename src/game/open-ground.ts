@@ -7,6 +7,7 @@ import { fadeObject, releaseFade } from './lod-fade'
 import { LodField, lodGuard } from './lod-field'
 import { type GridLayout, nodeSize, type OpenNode, openLayout } from './open-grid'
 import { StaticGroup } from './static-group'
+import type { Steps } from './steps'
 import type { World } from './world'
 
 const corridorEdges = [
@@ -35,7 +36,8 @@ export function* openGeometry(
   base: THREE.Color,
   light: THREE.Color,
   batch: number,
-): Generator<undefined, THREE.BufferGeometry, undefined> {
+  columnBatch = Number.POSITIVE_INFINITY,
+): Steps<THREE.BufferGeometry> {
   const profile = landscapeProfiles[world.settings.landscape]
   const finer = node.level > 0 ? (profile.groundDetail ?? 1) : 1
   const cells = Math.round(openLayout.cells * finer)
@@ -63,13 +65,14 @@ export function* openGeometry(
           s,
         )
     }
-    writer.row(s, road, columns)
+    yield* writer.rowSteps(s, road, columns, undefined, columnBatch)
     for (let column = 0; column <= cells; column++)
       offsets[row * line + column] = left + column * step - road.x
   }
   for (let pass = 0; pass < 2; pass++)
     for (let row = 0; row <= cells; row++) {
       if (!crossed[row]) continue
+      if (row % (batch * 2) === 0) yield
       for (let column = 0; column <= cells; column++) {
         const index = row * line + column
         const inside = offsets[index] ?? 0
@@ -94,6 +97,7 @@ export function* openGeometry(
         }
       }
     }
+  yield
   for (let edge = 0; edge < 4; edge++) {
     const from = edgeStart(edge, cells)
     const stride = edge < 2 ? 1 : line
@@ -103,6 +107,7 @@ export function* openGeometry(
       writer.skirt(index, openLayout.skirt)
     }
   }
+  yield
   const geometry = writer.geometry(gridIndices(cells))
   geometry.setAttribute('corridorOffset', new THREE.BufferAttribute(new Float32Array(offsets), 1))
   return geometry
@@ -155,6 +160,7 @@ export class OpenGround {
     colors: () => { base: THREE.Color; light: THREE.Color },
     batch: number,
     layout: GridLayout = openLayout,
+    columnBatch = Number.POSITIVE_INFINITY,
     scouted: (node: OpenNode) => THREE.BufferGeometry | null = () => null,
   ) {
     const group = this.group
@@ -163,7 +169,11 @@ export class OpenGround {
       layout,
       function* (node) {
         const { base, light } = colors()
-        const fresh = scouted(node) ?? (yield* openGeometry(world, node, base, light, batch))
+        let fresh = scouted(node)
+        if (!fresh) {
+          fresh = yield* openGeometry(world, node, base, light, batch, columnBatch)
+          yield
+        }
         const geometry = pool.take(fresh)
         if (geometry !== fresh) returnSheet(fresh)
         const mesh = new THREE.Mesh(geometry, material)

@@ -5,6 +5,7 @@ import { keptClear } from './garages'
 import { landmarksBetween } from './landmarks'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
+import { finished, type Steps } from './steps'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
 import { woodlandCoverage } from './woodland'
 import { type Season, shoreHeight, type World } from './world'
@@ -816,7 +817,12 @@ function covering(building: Building, metalRoof: boolean): Paint {
   }
 }
 
-function roofPlanes(kit: ClutterKit, base: THREE.Matrix4, building: Building, top: number) {
+function* roofPlanes(
+  kit: ClutterKit,
+  base: THREE.Matrix4,
+  building: Building,
+  top: number,
+): Steps<void> {
   const { length, width, rise, roof } = building
   const eave = farmLayout.eave
   const thick = farmLayout.roof
@@ -829,6 +835,7 @@ function roofPlanes(kit: ClutterKit, base: THREE.Matrix4, building: Building, to
   const paint = covering(building, metalRoof)
   const spacing = metalRoof ? 0.2 : 0.5
   for (const side of [-1, 1]) {
+    yield
     const z = side * (width / 4 + (cos * eave) / 2) + side * sin * thick * 0.5
     const y = top + rise / 2 - (sin * eave) / 2 + cos * thick * 0.5
     at(base, 0, y, z).multiply(step.makeRotationX(side * angle))
@@ -998,7 +1005,7 @@ function stack(kit: ClutterKit, base: THREE.Matrix4, building: Building, x: numb
   }
 }
 
-function shell(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
+function* shell(kit: ClutterKit, base: THREE.Matrix4, building: Building): Steps<void> {
   const { length, width, wall, floor, rise } = building
   const plinth = floor - building.base + 0.2
   kit.box(at(base, 0, building.base + plinth / 2, 0), length + 0.12, plinth, width + 0.12, stone)
@@ -1013,7 +1020,8 @@ function shell(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
     { origin: vec(halfL, floor, halfW), u: vec(0, 0, -width), span: width, eaves: false },
     { origin: vec(-halfL, floor, -halfW), u: vec(0, 0, width), span: width, eaves: false },
   ]
-  for (const face of faces)
+  for (const face of faces) {
+    yield
     sheet(
       kit,
       base,
@@ -1024,7 +1032,9 @@ function shell(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
       rows,
       clad(building, wall, face.eaves, false),
     )
+  }
   for (const face of faces.slice(2)) {
+    yield
     const lifted = face.origin.clone()
     lifted.y += wall
     sheet(
@@ -1039,7 +1049,8 @@ function shell(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
       true,
     )
   }
-  roofPlanes(kit, base, building, floor + wall)
+  yield* roofPlanes(kit, base, building, floor + wall)
+  yield
 }
 
 function downpipes(kit: ClutterKit, base: THREE.Matrix4, building: Building, ends: number[]) {
@@ -1055,18 +1066,24 @@ function downpipes(kit: ClutterKit, base: THREE.Matrix4, building: Building, end
       )
 }
 
-function house(kit: ClutterKit, base: THREE.Matrix4, building: Building, farm: Farmstead) {
-  shell(kit, base, building)
+function* house(
+  kit: ClutterKit,
+  base: THREE.Matrix4,
+  building: Building,
+  farm: Farmstead,
+): Steps<void> {
+  yield* shell(kit, base, building)
   const annex = farm.buildings.find((other) => other.kind === 'annex')
   windowsOn(kit, base, building, annex ? Math.sign(annex.x) : 0)
+  yield
   downpipes(kit, base, building, [-1, 1])
   const x = farm.side * (building.length / 2 - farmLayout.chimney.inset)
   stack(kit, base, building, x)
   if ((building.stacks ?? 1) > 1) stack(kit, base, building, -x)
 }
 
-function annex(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
-  shell(kit, base, building)
+function* annex(kit: ClutterKit, base: THREE.Matrix4, building: Building): Steps<void> {
+  yield* shell(kit, base, building)
   opening(
     kit,
     base,
@@ -1081,13 +1098,13 @@ function annex(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
   )
 }
 
-function porch(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
-  shell(kit, base, building)
+function* porch(kit: ClutterKit, base: THREE.Matrix4, building: Building): Steps<void> {
+  yield* shell(kit, base, building)
   entrance(kit, base, building, 0, { x: true, out: 1, at: building.length / 2 })
 }
 
-function barn(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
-  shell(kit, base, building)
+function* barn(kit: ClutterKit, base: THREE.Matrix4, building: Building): Steps<void> {
+  yield* shell(kit, base, building)
   const { length, width, wall, floor, walls } = building
   const doorTone = scaled(walls, 0.45)
   const high = Math.min(wall - 0.5, 3.9)
@@ -1189,6 +1206,10 @@ export function machineGeometry(kit: ClutterKit, machine: Machine, anchor: numbe
 }
 
 export function farmGeometry(kit: ClutterKit, farm: Farmstead, anchor: number) {
+  finished(farmGeometrySteps(kit, farm, anchor))
+}
+
+export function* farmGeometrySteps(kit: ClutterKit, farm: Farmstead, anchor: number): Steps<void> {
   const origin = new THREE.Matrix4().makeRotationY(farm.yaw)
   origin.setPosition(farm.x, 0, anchor - farm.s)
   const base = new THREE.Matrix4()
@@ -1197,11 +1218,12 @@ export function farmGeometry(kit: ClutterKit, farm: Farmstead, anchor: number) {
       .copy(origin)
       .multiply(step.makeTranslation(building.x, 0, building.z))
       .multiply(piece.makeRotationY(building.yaw))
-    if (building.kind === 'house') house(kit, base, building, farm)
-    else if (building.kind === 'barn') barn(kit, base, building)
-    else if (building.kind === 'annex') annex(kit, base, building)
-    else if (building.kind === 'porch') porch(kit, base, building)
+    if (building.kind === 'house') yield* house(kit, base, building, farm)
+    else if (building.kind === 'barn') yield* barn(kit, base, building)
+    else if (building.kind === 'annex') yield* annex(kit, base, building)
+    else if (building.kind === 'porch') yield* porch(kit, base, building)
     else hayShed(kit, base, building)
+    yield
   }
   if (farm.silo) {
     const { x, z, radius, height, base: foot, tone } = farm.silo
@@ -1215,7 +1237,10 @@ export function farmGeometry(kit: ClutterKit, farm: Farmstead, anchor: number) {
     place.setPosition(bale.x, bale.y + 0.7, anchor - bale.s)
     kit.slab(place, polygon(12, 0.72), 1.2, bale.wrap, scaled(bale.wrap, 1.15))
   }
-  for (const machine of farm.machines) machineGeometry(kit, machine, anchor)
+  for (const machine of farm.machines) {
+    yield
+    machineGeometry(kit, machine, anchor)
+  }
 }
 
 export const farmSolidity = {
@@ -1305,16 +1330,28 @@ export function machineSolids(machine: Machine): Trunk[] {
 }
 
 export function farmClutter(world: World, start: number, length: number, extra: Machine[] = []) {
+  return finished(farmClutterSteps(world, start, length, extra))
+}
+
+export function* farmClutterSteps(
+  world: World,
+  start: number,
+  length: number,
+  extra: Machine[] = [],
+): Steps<{ geometry: THREE.BufferGeometry | null; solids: Trunk[]; farms: Farmstead[] }> {
   const kit = new ClutterKit()
   const solids: Trunk[] = []
   const farms = farmsteadsBetween(world, start, start + length)
   for (const farm of farms) {
-    farmGeometry(kit, farm, start)
+    yield* farmGeometrySteps(kit, farm, start)
+    yield
     solids.push(...farmSolids(farm))
   }
   for (const machine of extra) {
+    yield
     machineGeometry(kit, machine, start)
     solids.push(...machineSolids(machine))
   }
-  return { geometry: kit.geometry(), solids, farms }
+  yield
+  return { geometry: yield* kit.geometrySteps(), solids, farms }
 }

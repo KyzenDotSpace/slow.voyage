@@ -1,14 +1,13 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { asphaltTexture } from './asphalt'
 import { Birds } from './birds'
 import {
   type Boulder,
   Boulders,
   boulderMaterial,
+  boulderSteps,
   floraSteps,
   patchiness,
-  planBoulders,
   plantSolids,
   type StoneSeat,
   stoneSeat,
@@ -18,11 +17,11 @@ import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
 import { crossingsIn } from './crossings'
-import { planCuttings } from './cuttings'
+import { cuttingSteps } from './cuttings'
 import { FarShadows, groundShade } from './far-shadows'
 import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
-import { type Clutter, roadsideClutter } from './fences'
+import { type Clutter, clutterSteps, roadsideClutter } from './fences'
 import { evergreenRelief, Foliage, plantPose, sownTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { keptClear, prepareGarages } from './garages'
@@ -57,14 +56,14 @@ import {
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { type GroundScout, tileKey } from './ground-scout'
-import { guardRailMaterial, guardRails } from './guard-rail'
+import { guardRailMaterial, guardRailSteps } from './guard-rail'
 import { instances } from './instances'
-import { kerbs } from './kerbs'
+import { kerbSteps } from './kerbs'
 import { backscatterLit } from './lamps'
-import { landmarkGeometry, landmarkSolid, landmarksBetween } from './landmarks'
+import { landmarkSolid, landmarkSteps, landmarksBetween } from './landmarks'
 import { fieldTone, groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
-import { crowding, leafageOf, unevenly } from './leafage'
-import { buildLead } from './lod-field'
+import { crowdSteps, leafageOf, unevenSteps } from './leafage'
+import { buildLead, lodGuard } from './lod-field'
 import {
   easyOpenLayout,
   fogHiding,
@@ -79,46 +78,48 @@ import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
 import { originAlong, originSteps } from './origin'
 import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
-import { homesteads } from './parked'
+import { homesteadSteps } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
-import { roadStrip } from './road-mesh'
+import { roadStrip, roadStripSteps } from './road-mesh'
 import { fieldDiscs, signAtlas, signBack, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface, retroreflective } from './road-surface'
 import {
   chevrons,
   chevronTexture,
-  delineators,
+  delineatorSteps,
   delineatorVertices,
   roadsideLayout,
 } from './roadside'
-import { fernKind, roadsidePlanting, treeVariants } from './roadside-planting'
+import { fernKind, plantingSteps, treeVariants } from './roadside-planting'
 import { RoamingMeadow } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
-import { dryScrub, vergeRubble } from './scrub'
+import { rubbleSteps, scrubSteps } from './scrub'
 import { prepareBatching, SectionBatch } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { shoreMaterial, villageClearing } from './shores'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
-import { StreamPace } from './stream-pace'
-import { screeApron } from './talus'
+import { boundSteps, finished, mergeSteps, type Steps, sift } from './steps'
+import { leapt, StreamPace, tilesUnder } from './stream-pace'
+import { screeSteps } from './talus'
 import { shadesItself, TerrainLight, worldLand } from './terrain-light'
-import { vergeThicket } from './thicket'
+import { thicketSteps } from './thicket'
 import { TreePool } from './tree-pool'
-import { poleSolid, utilityLine, wireMaterial } from './utility'
+import { poleSolid, utilitySteps, wireMaterial } from './utility'
 import {
   cragFootprint,
-  cragGeometry,
+  cragSteps,
   prepareWaterfalls,
+  readyWaterfalls,
   waterfallClearing,
-  waterfallGeometry,
   waterfallLayout,
   waterfallMaterial,
+  waterfallSteps,
   waterfallsNear,
 } from './waterfalls'
-import { woodlandTrees } from './woodland'
+import { woodlandTreeSteps } from './woodland'
 import { clamp, random, type Settings, type World } from './world'
 
 const grassViewDistance = { full: 45, end: 120 }
@@ -227,10 +228,15 @@ export const tileStreaming = {
   unhurriedRefresh: 320,
   rebuildBehind: 15,
   rebuildAhead: 130,
-  groundBatch: 2,
-  grassBatch: 200,
+  groundBatch: 1,
+  columnBatch: 32,
+  grassBatch: 80,
+  shadeBatch: 200,
   treeBatch: 30,
+  clearBatch: 8,
   stoneBatch: 12,
+  settleBatch: 40,
+  settleBudget: 1.5,
   retiredHeld: 3,
   rearDetail: 2,
   woodlandShare: 0.35,
@@ -238,9 +244,15 @@ export const tileStreaming = {
   light: { driving: 1, waiting: 3 },
 }
 
+interface PlacedStones {
+  list: Boulder[]
+  seats: Map<Boulder, StoneSeat>
+  shown?: string
+}
+
 interface TileBuild {
   group: THREE.Group
-  steps: Generator<undefined, void, undefined>
+  steps: Steps<void>
   spent: number
 }
 
@@ -379,7 +391,7 @@ export class Terrain {
   scout: GroundScout | null = null
   fogFloor: number
   private current = 0
-  private along = 0
+  private along = Number.NaN
   private woodlandWait = 0
   private pace = new StreamPace()
   private streamed = 0
@@ -451,6 +463,7 @@ export class Terrain {
       () => terrainColors(this.world.settings),
       tileStreaming.groundBatch,
       view.open,
+      tileStreaming.columnBatch,
       (node) => this.scout?.take(nodeKey(node), this.world.settings) ?? null,
     )
     this.open.field.rear = rearDetail(quality)
@@ -685,11 +698,16 @@ export class Terrain {
     this.sections.adopt(mesh)
     return mesh
   }
-  addBatch(group: THREE.Group, parts: THREE.BufferGeometry[], material: THREE.Material) {
+  *batchSteps(
+    group: THREE.Group,
+    parts: THREE.BufferGeometry[],
+    material: THREE.Material,
+  ): Steps<THREE.Mesh | undefined> {
     if (!parts.length) return
-    const merged = mergeGeometries(parts)
+    const merged = yield* mergeSteps(parts)
     if (!merged) throw new Error('Road geometry could not be batched')
     for (const part of parts) part.dispose()
+    yield
     return this.addMesh(group, merged, material)
   }
   brush(car: Driver) {
@@ -716,7 +734,7 @@ export class Terrain {
       }
     return struck
   }
-  *buildTile(id: number, rows: number, group: StaticGroup): Generator<undefined, void, undefined> {
+  *buildTile(id: number, rows: number, group: StaticGroup): Steps<void> {
     const start = id * groundLayout.tileLength,
       settings = this.world.settings
     group.anchorAlong(start)
@@ -727,7 +745,15 @@ export class Terrain {
     const ground = this.addMesh(
       group,
       (rows === groundLayout.fullRows ? this.scout?.take(tileKey(id), settings) : null) ??
-        (yield* groundRows(this.world, start, base, light, rows, tileStreaming.groundBatch)),
+        (yield* groundRows(
+          this.world,
+          start,
+          base,
+          light,
+          rows,
+          tileStreaming.groundBatch,
+          tileStreaming.columnBatch,
+        )),
       this.grassMaterial,
     )
     ground.name = 'ground'
@@ -738,13 +764,21 @@ export class Terrain {
     const groundSurface = new GroundSampler(ground.geometry, start, rows, this.openAt)
     yield
     const { halfWidth, edgeInset, widening } = this.world.roadway
-    const road = roadStrip(this.world, start, start, groundLayout.tileLength, -halfWidth, halfWidth)
+    const road = yield* roadStripSteps(
+      this.world,
+      start,
+      start,
+      groundLayout.tileLength,
+      -halfWidth,
+      halfWidth,
+    )
     this.addMesh(group, road, this.roadMaterial)
     const markings: THREE.BufferGeometry[] = []
     for (const side of [-1, 1]) {
       const edge = side * (halfWidth - edgeInset)
+      yield
       markings.push(
-        roadStrip(
+        yield* roadStripSteps(
           this.world,
           start,
           start,
@@ -755,7 +789,8 @@ export class Terrain {
         ),
       )
     }
-    for (let s = start; s < start + groundLayout.tileLength; s += roadLayout.dashPeriod)
+    for (let s = start; s < start + groundLayout.tileLength; s += roadLayout.dashPeriod) {
+      yield
       markings.push(
         roadStrip(
           this.world,
@@ -767,13 +802,15 @@ export class Terrain {
           0.016,
         ),
       )
-    this.addBatch(group, markings, this.edgeMaterial)
+    }
+    yield* this.batchSteps(group, markings, this.edgeMaterial)
     yield
-    const rails = guardRails(this.world, start, groundLayout.tileLength)
-    this.addBatch(group, rails, this.railMaterial)
+    const rails = yield* guardRailSteps(this.world, start, groundLayout.tileLength)
+    yield* this.batchSteps(group, rails, this.railMaterial)
     yield
     const crossingSolids: Trunk[] = []
     for (const site of crossingsIn(this.world, start, groundLayout.tileLength)) {
+      yield
       const built = crossingParts(this.world, site, start, groundLayout.tileLength)
       if (built.body) {
         const body = this.addMesh(group, built.body, this.crossingMaterial)
@@ -786,34 +823,41 @@ export class Terrain {
     yield
     const profile = landscapeProfiles[settings.landscape]
     const low = this.quality === 'low'
-    const planting = roadsidePlanting(this.world, id, rng, low)
+    yield* readyWaterfalls(this.world, start + groundLayout.tileLength / 2)
+    const planting = yield* plantingSteps(this.world, id, rng, low)
     yield
     const matrix = new THREE.Object3D()
     const trunks: Trunk[] = [...crossingSolids]
-    const posts = delineators(this.world, start, groundLayout.tileLength)
+    const posts = yield* delineatorSteps(this.world, start, groundLayout.tileLength)
+    yield
     const signs = chevrons(this.world, start, groundLayout.tileLength)
+    yield
     const boards = signBoards(this.world, start, groundLayout.tileLength)
-    const kerbing = kerbs(this.world, start, groundLayout.tileLength)
+    yield
+    const kerbing = yield* kerbSteps(this.world, start, groundLayout.tileLength)
     yield
     const frame = [...posts.posts, ...signs.posts, ...boards.posts]
     trunks.push(...signs.feet, ...boards.feet, ...kerbing.solids)
-    const line = utilityLine(this.world, start, groundLayout.tileLength)
+    const line = yield* utilitySteps(this.world, start, groundLayout.tileLength)
     for (const pole of line.poles) trunks.push(poleSolid(pole))
+    yield
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
     yield
-    const rebuild = () =>
-      roadsideClutter(this.world, start, groundLayout.tileLength, (x, s) =>
-        waterfallClearing(falls, x, s),
-      )
-    const clutter = rebuild()
+    const spared = (x: number, s: number) => waterfallClearing(falls, x, s)
+    const unbuilt = (x: number, s: number) =>
+      !keptClear(this.world, x, s) &&
+      !farmClearing(this.world, x, s) &&
+      !villageClearing(this.world, x, s)
+    const rebuild = () => roadsideClutter(this.world, start, groundLayout.tileLength, spared)
+    const clutter = yield* clutterSteps(this.world, start, groundLayout.tileLength, spared)
     trunks.push(...clutter.feet)
     yield
-    const steads = homesteads(this.world, start, groundLayout.tileLength)
+    const steads = yield* homesteadSteps(this.world, start, groundLayout.tileLength)
     trunks.push(...steads.solids)
     yield
     const furniture = [...line.frames, ...kerbing.stones]
     if (steads.geometry) furniture.push(steads.geometry)
-    const poles = this.addBatch(group, furniture, this.furnitureMaterial)
+    const poles = yield* this.batchSteps(group, furniture, this.furnitureMaterial)
     if (poles) poles.castShadow = true
     const fencing = this.addMesh(
       group,
@@ -823,15 +867,17 @@ export class Terrain {
     fencing.castShadow = true
     fencing.visible = !!clutter.geometry
     this.clutters.set(id, { mesh: fencing, rebuild })
-    this.addBatch(group, line.wires, this.wireMaterial)
+    yield* this.batchSteps(group, line.wires, this.wireMaterial)
+    yield
     const softs: Soft[] = []
     const discs = fieldDiscs(clutter.limits, start, this.world.settings.units)
-    const stakes = this.addBatch(
+    yield
+    const stakes = yield* this.batchSteps(
       group,
       [...frame, ...boards.braces, ...discs.braces],
       this.furnitureMaterial,
     )
-    const studs = this.addBatch(group, posts.reflectors, this.reflectorMaterial)
+    const studs = yield* this.batchSteps(group, posts.reflectors, this.reflectorMaterial)
     if (stakes && studs)
       for (const [index, spot] of posts.spots.entries())
         softs.push({
@@ -867,73 +913,78 @@ export class Terrain {
         })
     this.softs.set(id, softs)
     yield
-    this.addBatch(group, signs.panels, this.chevronMaterial)
-    this.addBatch(group, [...boards.faces, ...discs.faces], this.signMaterial)
-    this.addBatch(group, [...boards.backs, ...discs.backs], this.signBackMaterial)
+    yield* this.batchSteps(group, signs.panels, this.chevronMaterial)
+    yield* this.batchSteps(group, [...boards.faces, ...discs.faces], this.signMaterial)
+    yield* this.batchSteps(group, [...boards.backs, ...discs.backs], this.signBackMaterial)
     for (const fall of falls) {
       if (fall.s < start || fall.s >= start + groundLayout.tileLength) continue
+      yield
       const water = this.addMesh(
         group,
-        waterfallGeometry(this.world, fall, start),
+        yield* waterfallSteps(this.world, fall, start),
         this.fallMaterial,
       )
       water.renderOrder = 2
       if (fall.cliff) continue
+      yield
       this.addMesh(
         group,
-        cragGeometry(this.world, fall, fieldTone(settings, 'rock', '#807d74'), start),
+        yield* cragSteps(this.world, fall, fieldTone(settings, 'rock', '#807d74'), start),
         this.landmarkMaterial,
       ).castShadow = true
       trunks.push(...cragFootprint(fall))
     }
+    yield
     for (const landmark of landmarksBetween(this.world, start, start + groundLayout.tileLength)) {
-      const built = landmarkGeometry(landmark, start)
+      yield
+      const built = yield* landmarkSteps(landmark, start)
       if (built.body) this.addMesh(group, built.body, this.landmarkMaterial).castShadow = true
       if (built.glow) this.addMesh(group, built.glow, this.glowMaterial)
       trunks.push(landmarkSolid(landmark))
     }
     yield
     if (this.boulders && !this.boulders.failed) {
-      const strewn = planBoulders(
+      const strewn = yield* boulderSteps(
         this.world,
         start,
         groundLayout.tileLength,
         random(Math.imul(id, 613) + settings.seed * 211 + 5),
       )
       yield
-      const rubble = vergeRubble(
+      const rubble = yield* rubbleSteps(
         this.world,
         start,
         groundLayout.tileLength,
         profile.roadside.rubble ?? 0,
       )
       yield
-      const scree = screeApron(
+      const scree = yield* screeSteps(
         this.world,
         start,
         groundLayout.tileLength,
         profile.roadside.scree ?? 0,
       )
       yield
-      const scattered = [...strewn, ...rubble, ...scree]
-        .filter((boulder) => !waterfallClearing(falls, boulder.x, boulder.s))
-        .concat(
-          planCuttings(
-            this.world,
-            start,
-            groundLayout.tileLength,
-            random(Math.imul(id, 743) + settings.seed * 307 + 13),
-          ).filter(
+      const cut = yield* cuttingSteps(
+        this.world,
+        start,
+        groundLayout.tileLength,
+        random(Math.imul(id, 743) + settings.seed * 307 + 13),
+      )
+      yield
+      const { clearBatch } = tileStreaming
+      const scattered = yield* sift(
+        [
+          ...[...strewn, ...rubble, ...scree].filter((boulder) => !spared(boulder.x, boulder.s)),
+          ...cut.filter(
             (boulder) =>
               !waterfallClearing(falls, boulder.x, boulder.s, waterfallLayout.cuttingView),
           ),
-        )
-        .filter(
-          (boulder) =>
-            !keptClear(this.world, boulder.x, boulder.s) &&
-            !farmClearing(this.world, boulder.x, boulder.s) &&
-            !villageClearing(this.world, boulder.x, boulder.s),
-        )
+        ],
+        (boulder) => unbuilt(boulder.x, boulder.s),
+        clearBatch,
+      )
+      yield
       const standing = (solid: Boulder) => ({
         rise: solid.rise,
         top: groundSurface.sample(solid.x, solid.s) + solid.rise,
@@ -949,16 +1000,17 @@ export class Terrain {
           })
       yield
       const flora = yield* floraSteps(this.world, start, groundLayout.tileLength, id)
-      const planted = flora.filter(
+      const planted = yield* sift(
+        flora,
         (plant) =>
-          !waterfallClearing(falls, plant.x, plant.s) &&
-          !keptClear(this.world, plant.x, plant.s) &&
-          !farmClearing(this.world, plant.x, plant.s) &&
-          !villageClearing(this.world, plant.x, plant.s) &&
+          !spared(plant.x, plant.s) &&
+          unbuilt(plant.x, plant.s) &&
           !scattered.some(
             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
           ),
+        clearBatch,
       )
+      yield
       for (const plant of planted)
         if (plant.radius > 0)
           for (const solid of plantSolids(settings.landscape, plant))
@@ -981,19 +1033,18 @@ export class Terrain {
     }
     yield
     const beside = this.world.road(start + groundLayout.tileLength / 2).x
-    const overhead = woodlandTrees(
-      this.world,
-      beside - canopyReach,
-      start,
-      canopyReach * 2,
-      groundLayout.tileLength,
-    ).filter(
-      (tree) =>
-        !waterfallClearing(falls, tree.x, tree.s) &&
-        !keptClear(this.world, tree.x, tree.s) &&
-        !farmClearing(this.world, tree.x, tree.s) &&
-        !villageClearing(this.world, tree.x, tree.s),
+    const overhead = yield* sift(
+      yield* woodlandTreeSteps(
+        this.world,
+        beside - canopyReach,
+        start,
+        canopyReach * 2,
+        groundLayout.tileLength,
+      ),
+      (tree) => !spared(tree.x, tree.s) && unbuilt(tree.x, tree.s),
+      tileStreaming.clearBatch,
     )
+    yield
     if (planting.palms.length) {
       const pose = new THREE.Object3D()
       for (const [kind, geometry] of [...this.palms, this.fern].entries()) {
@@ -1026,24 +1077,16 @@ export class Terrain {
       }
     }
     yield
-    const thicket = [
-      ...vergeThicket(
-        this.world,
-        start,
-        groundLayout.tileLength,
-        profile.roadside.thicket ?? 0,
-        low ? 0.5 : 1,
-      ),
-      ...dryScrub(
-        this.world,
-        start,
-        groundLayout.tileLength,
-        profile.roadside.scrub ?? 0,
-        low ? 0.5 : 1,
-      ),
-    ].filter(
-      (shrub) =>
-        !waterfallClearing(falls, shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
+    const share = low ? 0.5 : 1
+    const { thicket: hedging = 0, scrub: scrubbing = 0 } = profile.roadside
+    const hedges = yield* thicketSteps(this.world, start, groundLayout.tileLength, hedging, share)
+    yield
+    const scrubs = yield* scrubSteps(this.world, start, groundLayout.tileLength, scrubbing, share)
+    yield
+    const thicket = yield* sift(
+      [...hedges, ...scrubs],
+      (shrub) => !spared(shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
+      tileStreaming.treeBatch,
     )
     yield
     const shades: number[] = []
@@ -1053,9 +1096,11 @@ export class Terrain {
     const crowds = new Map<object, number>()
     if (leafage)
       for (const plants of [planting.plants, thicket]) {
-        const crowd = crowding(plants)
-        unevenly(plants, crowd)
-        for (const [index, plant] of plants.entries()) crowds.set(plant, crowd[index] ?? 0)
+        const crowd = yield* crowdSteps(plants)
+        yield* unevenSteps(plants, crowd)
+        yield
+        for (let index = 0; index < plants.length; index++)
+          crowds.set(plants[index] as object, crowd[index] ?? 0)
         yield
       }
     for (let variant = 0; variant < treeVariants; variant++) {
@@ -1088,12 +1133,16 @@ export class Terrain {
       }
       if (dusty.length) {
         const scrub = instances(geometry, this.foliage.dustMaterial, dusty.length)
-        for (const [index, plant] of dusty.entries()) sow(scrub, index, plant)
+        for (const [index, plant] of dusty.entries()) {
+          if (index && index % tileStreaming.treeBatch === 0) yield
+          sow(scrub, index, plant)
+        }
         scrub.count = dusty.length
         scrub.castShadow = true
         scrub.customDepthMaterial = this.foliage.shadowMaterial
         group.add(scrub)
         this.trees.adopt(scrub, this.foliage.farPlant(variant, winter))
+        yield
       }
       if (!count && !hedge.length) continue
       const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
@@ -1118,7 +1167,10 @@ export class Terrain {
           sownTint(color, plant, plant.tone, crowds.get(plant) ?? 0, leafage, relief, leaves),
         )
       }
-      for (const plant of hedge) sow(trees, placed++, plant)
+      for (const [index, plant] of hedge.entries()) {
+        if (index % tileStreaming.treeBatch === 0) yield
+        sow(trees, placed++, plant)
+      }
       trees.count = placed
       trees.castShadow = true
       trees.customDepthMaterial = this.foliage.shadowMaterial
@@ -1127,12 +1179,14 @@ export class Terrain {
       yield
     }
     if (this.shadeMaterial && shades.length) {
-      this.pools.set(id, new CanopyIndex(shades))
+      this.pools.set(id, yield* CanopyIndex.steps(shades))
+      yield
       const pools = instances(this.shadeDisc, this.shadeMaterial, shades.length / 3)
       pools.name = 'shade'
       pools.renderOrder = 1
       const pool = new THREE.Matrix4()
       for (let index = 0; index < shades.length; index += 3) {
+        if (index && index % (tileStreaming.shadeBatch * 3) === 0) yield
         const x = shades[index] ?? 0
         const s = shades[index + 1] ?? 0
         const reach = (shades[index + 2] ?? 1) * canopyShade.spread
@@ -1158,8 +1212,12 @@ export class Terrain {
         : Math.round(count * creepLook.share[settings.roadWear])
     const grass = instances(this.blade, this.bladeMaterial, count + creep)
     const canopy = this.shadeMaterial
-      ? new CanopyIndex([...shades, ...overhead.flatMap((tree) => [tree.x, tree.s, tree.width])])
+      ? yield* CanopyIndex.steps([
+          ...shades,
+          ...overhead.flatMap((tree) => [tree.x, tree.s, tree.width]),
+        ])
       : null
+    yield
     grass.name = 'meadow'
     group.userData.grass = grass
     grass.receiveShadow = true
@@ -1229,13 +1287,15 @@ export class Terrain {
     yield
     grass.count = placedGrass
     grass.geometry = this.blade
-    grass.computeBoundingSphere()
+    yield* boundSteps(grass)
+    yield
     if (grass.boundingSphere) grass.boundingSphere.radius += grassSway
     group.add(grass)
-    this.tiles.set(id, group)
+    yield* this.stoneSteps(id, group)
+    yield* this.sections.placeSteps(group)
     this.trunks.set(id, trunks)
     this.fences.set(id, clutter.spans)
-    this.settleStones(id, group)
+    this.tiles.set(id, group)
     this.scene.add(group)
   }
   update(s: number, time: number, cameraS: number, x = this.world.road(s).x) {
@@ -1277,10 +1337,13 @@ export class Terrain {
     for (let id = first; id <= current + ahead; id++)
       if (!this.tiles.has(id) && !this.builds.has(id)) missing++
     const jump = this.software && missing > tileStreaming.jump && !this.rebuilding
-    const urgent = (id: number) =>
-      this.software
-        ? jump || id <= far + tileStreaming.lead
-        : id >= near - 1 && id <= far + tileStreaming.lead
+    const moved = leapt(this.along, s)
+    const under = tilesUnder(s, cameraS, groundLayout.tileLength)
+    const urgent = (id: number) => {
+      if (this.software) return jump || id <= far + tileStreaming.lead
+      if (moved) return id >= near - 1 && id <= far + tileStreaming.lead
+      return id >= under.from && id <= under.to
+    }
     this.current = current
     this.along = s
     this.pace.observe(s, time)
@@ -1306,6 +1369,8 @@ export class Terrain {
     }
     const lead = buildLead(this.pace.speed)
     const prefetch = lead > 0 ? { x: this.world.road(s + lead).x, s: s + lead, reach: lead } : null
+    this.open.field.under =
+      !moved && this.carpeted(x, s) ? Number.NEGATIVE_INFINITY : lodGuard.under
     this.open.field.update(x, s, floor, prefetch)
     this.scenery.update(x, s, floor, prefetch)
     if (this.farShores) {
@@ -1317,8 +1382,11 @@ export class Terrain {
     this.stream()
     this.relight(x, s, time)
     this.foresee(s)
+    const settling =
+      moved || this.rebuilding ? Number.POSITIVE_INFINITY : tileStreaming.settleBudget
+    const settleBy = performance.now() + settling
     for (const [id, group] of this.tiles) {
-      this.settleStones(id, group)
+      if (performance.now() <= settleBy) this.settleStones(id, group)
       const gap = id - current
       const close = castsShadow(gap, light)
       if (group.userData.close !== close) {
@@ -1547,11 +1615,15 @@ export class Terrain {
     if (prepareGarages(this.world, s, until, deadline))
       prepareWaterfalls(this.world, s, until, deadline)
   }
+  private carpeted(x: number, s: number) {
+    const { from, to } = tilesUnder(s, s, groundLayout.tileLength)
+    for (let id = from; id <= to; id++) if (!this.tiles.has(id)) return false
+    return Math.abs(roadCoordinates(this.world, x, s).distance) < groundLayout.reach / 2
+  }
   urgentAt() {
     const at: number[] = []
     for (const id of this.builds.keys())
-      if (id > this.current + 1 + tileStreaming.lead)
-        at.push((id - 1 - tileStreaming.lead) * groundLayout.tileLength)
+      if (id >= this.current) at.push((id - 1 - tileStreaming.lead) * groundLayout.tileLength)
     return at.sort((a, b) => a - b)
   }
   private aimLight(x: number, s: number) {
@@ -1584,7 +1656,10 @@ export class Terrain {
     const began = performance.now()
     this.streamed = began + budget
     const waiting = this.open.field.pending + this.scenery.field.pending
-    const deadline = began + (waiting ? budget / 2 : budget)
+    const behind = [...this.builds.keys()].some(
+      (id) => id >= this.current && id <= this.current + 1 + tileStreaming.lead,
+    )
+    const deadline = began + (waiting && !behind ? budget / 2 : budget)
     const priority = (id: number) =>
       id >= this.current ? id - this.current : (this.current - id) * 3
     for (const [id, build] of [...this.builds].sort((a, b) => priority(a[0]) - priority(b[0]))) {
@@ -1616,19 +1691,23 @@ export class Terrain {
     if (group) this.disposeGroup(group)
   }
   settleStones(id: number, group: THREE.Group) {
-    const stones = group.userData.stones as
-      | {
-          list: Boulder[]
-          seats: Map<Boulder, StoneSeat>
-          shown?: string
-        }
-      | undefined
+    if (this.stonesShown(id, group) !== null) finished(this.stoneSteps(id, group))
+  }
+  private stonesShown(id: number, group: THREE.Group) {
+    const stones = group.userData.stones as PlacedStones | undefined
+    if (!stones || !this.boulders) return null
+    const gap = id - this.current
+    const low = this.quality === 'low'
+    const shown = `${stoneShowing(gap, low)}/${looseShowing(gap, low)}`
+    return stones.shown === shown && group.userData.loaded === this.boulders.revision ? null : shown
+  }
+  *stoneSteps(id: number, group: THREE.Group): Steps<void> {
+    const shown = this.stonesShown(id, group)
+    if (shown === null || !this.boulders) return
+    const stones = group.userData.stones as PlacedStones
     const gap = id - this.current
     const low = this.quality === 'low'
     const band = stoneShowing(gap, low)
-    const shown = `${band}/${looseShowing(gap, low)}`
-    const settled = stones?.shown === shown && group.userData.loaded === this.boulders?.revision
-    if (!stones || !this.boulders || settled) return
     group.userData.release?.()
     stones.shown = shown
     group.userData.loaded = this.boulders.revision
@@ -1638,13 +1717,19 @@ export class Terrain {
     }
     const { fixed, loose } = stonesFor(stones.list, gap, low)
     const seatOf = (stone: Boulder) => stones.seats.get(stone) as StoneSeat
-    const releases = [
-      this.boulders.add(fixed, seatOf, band),
-      this.boulders.add(loose, seatOf, 'loose'),
-    ]
+    const releases: (() => void)[] = []
     group.userData.release = () => {
-      for (const release of releases) release()
+      for (const release of releases.splice(0)) release()
     }
+    const { settleBatch } = tileStreaming
+    for (const [list, place] of [
+      [fixed, band],
+      [loose, 'loose'],
+    ] as const)
+      for (let at = 0; at < list.length; at += settleBatch) {
+        yield
+        releases.push(this.boulders.add(list.slice(at, at + settleBatch), seatOf, place))
+      }
   }
   disposeGroup(group: THREE.Group) {
     group.userData.release?.()
@@ -1673,6 +1758,7 @@ export class Terrain {
     this.open.pool.clear()
     this.scenery.field.clear()
     this.farShores?.clear()
+    this.along = Number.NaN
     for (const build of this.builds.values()) this.disposeGroup(build.group)
     this.builds.clear()
     for (const group of this.retired.splice(0)) this.disposeGroup(group)

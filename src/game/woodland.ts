@@ -2,8 +2,9 @@ import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
 import { keptClear } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { reachOf } from './reach'
-import { clearBushes, clearCrowns } from './road-clearance'
+import { bushReach, clearOfRoad, crownReach } from './road-clearance'
 import { shrubFormAt, shrubForms } from './shrub-forms'
+import { finished, type Steps, sift } from './steps'
 import { clamp, Draws, type Landscape, SurfaceSample, shoreHeight, type World } from './world'
 
 export const coniferBuild = { slim: 0.6, spread: 0.2 }
@@ -52,9 +53,26 @@ export function onDryLand(world: World, x: number, s: number, radius: number) {
   return true
 }
 
-function dryBushes<T extends { x: number; s: number; width: number }>(world: World, plants: T[]) {
-  return clearBushes(world, plants).filter((plant) =>
-    onDryLand(world, plant.x, plant.s, plant.width / 2),
+export const woodlandSlices = { cells: 48, hedge: 24, scatter: 12, under: 48, checked: 24 }
+
+function dryBushes<T extends { x: number; s: number; width: number; length?: number }>(
+  world: World,
+  plants: T[],
+) {
+  return sift(
+    plants,
+    (plant) =>
+      clearOfRoad(world, plant.x, plant.s, bushReach(plant)) &&
+      onDryLand(world, plant.x, plant.s, plant.width / 2),
+    woodlandSlices.checked,
+  )
+}
+
+function openCrowns(world: World, trees: WoodlandTree[]) {
+  return sift(
+    trees,
+    (tree) => clearOfRoad(world, tree.x, tree.s, crownReach(tree.width, tree.height)),
+    woodlandSlices.checked,
   )
 }
 
@@ -154,6 +172,18 @@ export function woodlandTrees(
   length: number,
   thin = 1,
 ) {
+  return finished(woodlandTreeSteps(world, left, near, width, length, thin))
+}
+
+export function* woodlandTreeSteps(
+  world: World,
+  left: number,
+  near: number,
+  width: number,
+  length: number,
+  thin = 1,
+): Steps<WoodlandTree[]> {
+  let tried = 0
   const trees: WoodlandTree[] = []
   const draws = new Draws()
   const found = new SurfaceSample()
@@ -168,6 +198,7 @@ export function woodlandTrees(
   for (let row = Math.floor(near / cell); row < lastRow; row++) {
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
       if (thin > 1 && (latticeValue(column, row, seed + 7717) + 1) * thin >= 2) continue
+      if (++tried % woodlandSlices.cells === 0) yield
       draws.restart(Math.imul(row, 94537) ^ Math.imul(column, 62969) ^ seed)
       const x = (column + 0.5) * cell + (draws.next() - 0.5) * jitter
       const s = (row + 0.5) * cell + (draws.next() - 0.5) * jitter
@@ -251,7 +282,7 @@ export function woodlandTrees(
       plant(beside, under, grown(thicket.under * age), draws.next())
     }
   }
-  return clearCrowns(world, trees)
+  return yield* openCrowns(world, trees)
 }
 
 export function woodlandUnderstory(
@@ -262,6 +293,18 @@ export function woodlandUnderstory(
   length: number,
   thin = 1,
 ) {
+  return finished(understorySteps(world, left, near, width, length, thin))
+}
+
+export function* understorySteps(
+  world: World,
+  left: number,
+  near: number,
+  width: number,
+  length: number,
+  thin = 1,
+): Steps<OpenShrub[]> {
+  let tried = 0
   const shrubs: OpenShrub[] = []
   const draws = new Draws()
   const found = new SurfaceSample()
@@ -275,6 +318,7 @@ export function woodlandUnderstory(
   const lastColumn = Math.ceil((left + width) / cell)
   for (let row = Math.floor(near / cell); row < lastRow; row++) {
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
+      if (++tried % woodlandSlices.under === 0) yield
       draws.restart(Math.imul(row, 40503) ^ Math.imul(column, 92821) ^ (seed + 5167))
       const x = (column + 0.5) * cell + (draws.next() - 0.5) * cell * 0.9
       const s = (row + 0.5) * cell + (draws.next() - 0.5) * cell * 0.9
@@ -320,7 +364,7 @@ export function woodlandUnderstory(
       })
     }
   }
-  return dryBushes(world, shrubs)
+  return yield* dryBushes(world, shrubs)
 }
 
 export const hedgeShare: Record<Landscape, number> = {
@@ -360,6 +404,18 @@ export function hedgerowPlants(
   length: number,
   thin = 1,
 ) {
+  return finished(hedgerowSteps(world, left, near, width, length, thin))
+}
+
+export function* hedgerowSteps(
+  world: World,
+  left: number,
+  near: number,
+  width: number,
+  length: number,
+  thin = 1,
+): Steps<{ trees: WoodlandTree[]; shrubs: OpenShrub[] }> {
+  let tried = 0
   const trees: WoodlandTree[] = []
   const draws = new Draws()
   const slotDraws = new Draws()
@@ -393,6 +449,7 @@ export function hedgerowPlants(
       const base = (line + latticeValue(line, axis, seed + 7307) * 0.2) * spacing
       const lineSeed = Math.imul(line, 69061) ^ Math.imul(axis + 1, 9241) ^ seed
       for (let index = firstStep; index <= lastStep; index++) {
+        if (++tried % woodlandSlices.hedge === 0) yield
         draws.restart(lineSeed ^ Math.imul(index, 30757))
         const v = (index + (draws.next() - 0.5) * 0.3) * step
         const segment = Math.floor(v / run)
@@ -459,7 +516,10 @@ export function hedgerowPlants(
       }
     }
   }
-  return { trees: clearCrowns(world, trees), shrubs: dryBushes(world, shrubs) }
+  return {
+    trees: yield* openCrowns(world, trees),
+    shrubs: yield* dryBushes(world, shrubs),
+  }
 }
 
 export const openScatter = {
@@ -491,6 +551,18 @@ export function scatteredPlants(
   length: number,
   thin = 1,
 ) {
+  return finished(scatterSteps(world, left, near, width, length, thin))
+}
+
+export function* scatterSteps(
+  world: World,
+  left: number,
+  near: number,
+  width: number,
+  length: number,
+  thin = 1,
+): Steps<{ trees: WoodlandTree[]; shrubs: OpenShrub[] }> {
+  let tried = 0
   const trees: WoodlandTree[] = []
   const draws = new Draws()
   const found = new SurfaceSample()
@@ -505,6 +577,7 @@ export function scatteredPlants(
   const lastColumn = Math.ceil((left + width) / cell)
   for (let row = Math.floor(near / cell); row < lastRow; row++) {
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
+      if (++tried % woodlandSlices.scatter === 0) yield
       draws.restart(Math.imul(row, 51787) ^ Math.imul(column, 77591) ^ (seed + 3301))
       const pick = draws.next()
       const tree = pick < treeShare
@@ -569,5 +642,8 @@ export function scatteredPlants(
       })
     }
   }
-  return { trees: clearCrowns(world, trees), shrubs: dryBushes(world, shrubs) }
+  return {
+    trees: yield* openCrowns(world, trees),
+    shrubs: yield* dryBushes(world, shrubs),
+  }
 }

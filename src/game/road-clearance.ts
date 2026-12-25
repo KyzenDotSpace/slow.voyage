@@ -35,26 +35,3 @@ export function bushReach(plant: { width: number; length?: number }) {
 export function stoneReach(stone: { size: number; radius: number }) {
   return Math.max(stone.size / 2, stone.radius)
 }
-
-export function clearCrowns<T extends { x: number; s: number; width: number; height: number }>(
-  world: RoadWorld,
-  plants: T[],
-) {
-  return plants.filter((plant) =>
-    clearOfRoad(world, plant.x, plant.s, crownReach(plant.width, plant.height)),
-  )
-}
-
-export function clearBushes<T extends { x: number; s: number; width: number; length?: number }>(
-  world: RoadWorld,
-  plants: T[],
-) {
-  return plants.filter((plant) => clearOfRoad(world, plant.x, plant.s, bushReach(plant)))
-}
-
-export function clearStones<T extends { x: number; s: number; size: number; radius: number }>(
-  world: RoadWorld,
-  stones: T[],
-) {
-  return stones.filter((stone) => clearOfRoad(world, stone.x, stone.s, stoneReach(stone)))
-}

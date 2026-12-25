@@ -10,6 +10,7 @@ import {
   roadLevel,
   roadPoint,
 } from './road'
+import { finished, type Steps } from './steps'
 
 export const railProfile: readonly (readonly [height: number, offset: number])[] = [
   [0.43, 0.085],
@@ -90,12 +91,21 @@ function beam(
 }
 
 export function guardRails(world: RailWorld, start: number, length: number) {
+  return finished(guardRailSteps(world, start, length))
+}
+
+export function* guardRailSteps(
+  world: RailWorld,
+  start: number,
+  length: number,
+): Steps<THREE.BufferGeometry[]> {
   const parts: THREE.BufferGeometry[] = []
   const span = roadLayout.railSegmentLength
   const { post, terminal } = railLook
   for (const side of [-1, 1]) {
     const offset = side * world.roadway.railOffset
     for (let s = start; s < start + length; s += span) {
+      yield
       if (!guardrailAt(world, s, side)) continue
       const near = world.road(s)
       const far = world.road(s + span)

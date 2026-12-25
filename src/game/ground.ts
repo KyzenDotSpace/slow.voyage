@@ -14,6 +14,7 @@ import { openLayout } from './open-grid'
 import { originSteps } from './origin'
 import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
 import { loadGroundDetail, loadRockSurface } from './rock'
+import { finished, type Steps } from './steps'
 import { woodlandCoverage } from './woodland'
 import { clamp, random, type Settings, shoreHeight, type Weather, type World } from './world'
 
@@ -24,11 +25,7 @@ export function groundGeometry(
   light: THREE.Color,
   rows: number = groundLayout.fullRows,
 ) {
-  const steps = groundRows(world, start, base, light, rows, Number.POSITIVE_INFINITY)
-  for (;;) {
-    const step = steps.next()
-    if (step.done) return step.value
-  }
+  return finished(groundRows(world, start, base, light, rows, Number.POSITIVE_INFINITY))
 }
 
 export function edgeSkirt(ground: THREE.BufferGeometry, rows: number) {
@@ -137,6 +134,16 @@ class Rough {
 
 const roughs: Rough[] = []
 
+function measure(
+  height: (x: number) => number,
+  columns: readonly number[],
+  into: number[],
+  from: number,
+  to: number,
+) {
+  for (let i = from; i < to; i++) into[i] = height(columns[i] as number)
+}
+
 function takeRough(room: number) {
   const kept = roughs.pop()
   return kept && kept.room >= room ? kept : new Rough(room)
@@ -172,26 +179,59 @@ export class GroundWriter {
   private tunnel: Crossing | null = null
 
   row(s: number, road: RoadSample, columns: readonly number[], offsets?: readonly number[]) {
+    finished(this.rowSteps(s, road, columns, offsets))
+  }
+
+  *rowSteps(
+    s: number,
+    road: RoadSample,
+    columns: readonly number[],
+    offsets?: readonly number[],
+    batch = Number.POSITIVE_INFINITY,
+  ): Steps<void> {
     const span = this.span
     const ahead = this.world.heightRow(s + span)
     const height = this.world.heightRow(s, road)
     const width = columns.length
+    const slice = Math.min(batch, width)
     const previous = this.forward
     this.forward = this.backward
     this.backward = previous
     if (offsets || this.columns !== columns || this.forwardAt !== s - span) {
       const behind = this.world.heightRow(s - span)
-      for (let i = 0; i < width; i++) this.backward[i] = behind(columns[i] as number)
+      for (let from = 0; from < width; from += slice) {
+        measure(behind, columns, this.backward, from, Math.min(width, from + slice))
+        if (slice < width) yield
+      }
     }
-    for (let i = 0; i < width; i++) this.forward[i] = ahead(columns[i] as number)
+    for (let from = 0; from < width; from += slice) {
+      measure(ahead, columns, this.forward, from, Math.min(width, from + slice))
+      if (slice < width) yield
+    }
     this.forwardAt = s + span
     this.columns = columns
     if (this.count + width > this.sheet.room) this.grow(this.count + width)
-    let edge = Number.NaN
-    let right = 0
     const site = crossingAt(this.world, s, groundLayout.reach)
     this.tunnel = site?.kind === 'tunnel' ? site : null
-    for (let i = 0; i < width; i++) {
+    for (let from = 0; from < width; from += slice) {
+      if (from) yield
+      this.lay(s, road, height, columns, offsets, from, Math.min(width, from + slice))
+    }
+  }
+
+  private lay(
+    s: number,
+    road: RoadSample,
+    height: (x: number) => number,
+    columns: readonly number[],
+    offsets: readonly number[] | undefined,
+    from: number,
+    to: number,
+  ) {
+    const span = this.span
+    let edge = Number.NaN
+    let right = 0
+    for (let i = from; i < to; i++) {
       const x = columns[i] as number
       const left = edge === x - span ? right : height(x - span)
       edge = x + span
@@ -340,7 +380,8 @@ export function* groundRows(
   light: THREE.Color,
   rows: number,
   batch: number,
-): Generator<undefined, THREE.BufferGeometry, undefined> {
+  columnBatch = Number.POSITIVE_INFINITY,
+): Steps<THREE.BufferGeometry> {
   const offsets = groundOffsets(world.roadway)
   const columns = offsets.length
   const vertices = (rows + 1) * columns
@@ -353,7 +394,7 @@ export function* groundRows(
     const s = start + (row * groundLayout.tileLength) / rows
     const road = world.road(s)
     for (let col = 0; col < columns; col++) line[col] = road.x + (offsets[col] as number)
-    writer.row(s, road, line, offsets)
+    yield* writer.rowSteps(s, road, line, offsets, columnBatch)
     if (!row) continue
     for (let col = 0; col < columns - 1; col++) {
       const n = (row - 1) * columns + col
@@ -367,6 +408,7 @@ export function* groundRows(
       filled += 6
     }
   }
+  yield
   return writer.geometry(filled === indices.length ? indices : indices.slice(0, filled))
 }
 

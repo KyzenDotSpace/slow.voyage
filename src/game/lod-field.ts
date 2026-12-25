@@ -92,6 +92,7 @@ export class LodField<T> {
   linger = 90
   rear = 1
   guard = 0
+  under: number = lodGuard.under
   fade: number = lodFade.seconds
   clock = () => performance.now() / 1000
 
@@ -290,7 +291,7 @@ export class LodField<T> {
   private secure(wanted: readonly OpenNode[], x: number, s: number, deadline: number) {
     const { leaf, levels } = this.layout
     const near = (node: OpenNode) => nodeDistance(node, x, s, leaf) <= this.guard
-    const under = Math.min(lodGuard.under, this.guard)
+    const under = Math.min(this.under, this.guard)
     let spent = false
     const settle = (node: OpenNode, standIn: OpenNode | null) => {
       if (nodeDistance(standIn ?? node, x, s, leaf) <= under)

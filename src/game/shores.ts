@@ -1,11 +1,11 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Trunk } from './collision'
 import { farmClearing } from './farmsteads'
 import { garageClearing } from './garages'
 import { landmarksBetween } from './landmarks'
 import { landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
+import { finished, mergeSteps, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
 export const shoreLayout = {
@@ -35,6 +35,7 @@ export const shoreLayout = {
   swing: 30,
   moored: [2, 5],
   harbour: 28,
+  plotted: 3,
   remembered: 512,
   sightAlong: [0, -160, 160, -320],
   sightSteps: 32,
@@ -158,13 +159,14 @@ function inView(world: World, x: number, s: number, ground: number) {
   return false
 }
 
-function plotVillage(world: World, column: number, row: number): Village | null {
+function* plotSteps(world: World, column: number, row: number): Steps<Village | null> {
   const shore = palette(world)
   if (!shore) return null
   const rng = hashed(world, column, row, 4129)
   if (rng() >= shore.villages) return null
   const { cell, tries, land, slope } = shoreLayout
   for (let attempt = 0; attempt < tries; attempt++) {
+    if (attempt) yield
     const x = (column + rng()) * cell
     const s = (row + rng()) * cell
     if (s < 0) continue
@@ -172,8 +174,11 @@ function plotVillage(world: World, column: number, row: number): Village | null 
     if (ground === null || ground > land[1]) continue
     const water = waterward(world, x, s)
     if (!water) continue
+    yield
     if (!acrossWater(world, x, s)) continue
+    yield
     if (!inView(world, x, s, ground)) continue
+    yield
     if (farmClearing(world, x, s, shoreLayout.farm) || garageClearing(world, x, s)) continue
     if (
       landmarksBetween(world, s - shoreLayout.landmark, s + shoreLayout.landmark).some(
@@ -181,13 +186,13 @@ function plotVillage(world: World, column: number, row: number): Village | null 
       )
     )
       continue
-    const village = buildVillage(world, `${column}/${row}`, x, s, ground, water, rng, shore)
+    const village = yield* settleSteps(world, `${column}/${row}`, x, s, ground, water, rng, shore)
     if (village.houses.length >= shoreLayout.houses[0] - 3) return village
   }
   return null
 }
 
-function buildVillage(
+function* settleSteps(
   world: World,
   id: string,
   x: number,
@@ -196,12 +201,13 @@ function buildVillage(
   { angle: facing, reach }: { angle: number; reach: number },
   rng: () => number,
   shore: ShorePalette,
-): Village {
+): Steps<Village> {
   const { houses: span, spread, gap, footing, steep, tower } = shoreLayout
   const wanted = Math.round(span[0] + rng() * (span[1] - span[0]))
   const houses: House[] = []
   const towered = rng() < tower
   for (let attempt = 0; houses.length < wanted && attempt < wanted * 6; attempt++) {
+    if (attempt && attempt % shoreLayout.plotted === 0) yield
     const angle = rng() * Math.PI * 2
     const distance = spread * Math.sqrt(rng())
     const hx = x + Math.sin(angle) * distance
@@ -251,6 +257,7 @@ function buildVillage(
       tower: isTower,
     })
   }
+  yield
   const boats: Boat[] = []
   const harbourX = x + Math.sin(facing) * (reach + shoreLayout.harbour)
   const harbourS = s + Math.cos(facing) * (reach + shoreLayout.harbour)
@@ -282,16 +289,35 @@ function makeBoat(x: number, s: number, rng: () => number): Boat {
   }
 }
 
-export function villageAt(world: World, column: number, row: number) {
+function villageCells(world: World) {
   const key = world.course
   if (cached?.key !== key) cached = { key, cells: new Map() }
+  return cached.cells
+}
+
+export function* villageSteps(world: World, column: number, row: number): Steps<Village | null> {
+  const cells = villageCells(world)
   const id = `${column}/${row}`
-  const known = cached.cells.get(id)
+  const known = cells.get(id)
   if (known !== undefined) return known
-  const village = plotVillage(world, column, row)
-  if (cached.cells.size >= shoreLayout.remembered) cached.cells.clear()
-  cached.cells.set(id, village)
+  const village = yield* plotSteps(world, column, row)
+  if (cells.size >= shoreLayout.remembered) cells.clear()
+  cells.set(id, village)
   return village
+}
+
+export function villageAt(world: World, column: number, row: number) {
+  const known = villageCells(world).get(`${column}/${row}`)
+  return known === undefined ? finished(villageSteps(world, column, row)) : known
+}
+
+export function* readyVillages(world: World, left: number, near: number, size: number) {
+  if (!palette(world)) return
+  const { cell } = shoreLayout
+  const last = { column: Math.floor((left + size) / cell), row: Math.floor((near + size) / cell) }
+  for (let column = Math.floor(left / cell) - 1; column <= last.column + 1; column++)
+    for (let row = Math.floor(near / cell) - 1; row <= last.row + 1; row++)
+      yield* villageSteps(world, column, row)
 }
 
 export function villagesIn(
@@ -349,6 +375,16 @@ export function villageClearing(world: World, x: number, s: number) {
 }
 
 export function boatsIn(world: World, left: number, near: number, width: number, length: number) {
+  return finished(boatSteps(world, left, near, width, length))
+}
+
+export function* boatSteps(
+  world: World,
+  left: number,
+  near: number,
+  width: number,
+  length: number,
+): Steps<Boat[]> {
   const shore = palette(world)
   if (!shore) return []
   const { boatCell, boatNear } = shoreLayout
@@ -365,6 +401,7 @@ export function boatsIn(world: World, left: number, near: number, width: number,
     ) {
       const rng = hashed(world, column, row, 9173)
       if (rng() >= shore.boats) continue
+      yield
       const x = (column + rng()) * boatCell
       const s = (row + rng()) * boatCell
       if (x < left || x >= left + width || s < near || s >= near + length) continue
@@ -554,11 +591,26 @@ function boatParts(boat: Boat, anchor: number) {
 }
 
 export function shoreGeometry(houses: readonly House[], boats: readonly Boat[], anchor: number) {
+  return finished(shoreSteps(houses, boats, anchor))
+}
+
+export function* shoreSteps(
+  houses: readonly House[],
+  boats: readonly Boat[],
+  anchor: number,
+): Steps<THREE.BufferGeometry | null> {
   const parts: THREE.BufferGeometry[] = []
-  for (const house of houses) parts.push(...houseParts(house, anchor))
-  for (const boat of boats) parts.push(...boatParts(boat, anchor))
+  for (const house of houses) {
+    yield
+    parts.push(...houseParts(house, anchor))
+  }
+  for (const boat of boats) {
+    yield
+    parts.push(...boatParts(boat, anchor))
+  }
   if (!parts.length) return null
-  const merged = mergeGeometries(parts)
+  yield
+  const merged = yield* mergeSteps(parts)
   for (const part of parts) part.dispose()
   return merged
 }

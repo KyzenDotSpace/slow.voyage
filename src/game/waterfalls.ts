@@ -2,9 +2,11 @@ import * as THREE from 'three'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { anchored } from './origin'
 import { roadCoordinates, roadPoint } from './road'
+import { finished, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
 export const waterfallLayout = {
+  slice: 6,
   crown: 1.02,
   remembered: 64,
   nearest: 30,
@@ -335,7 +337,12 @@ function wobble(a: number, b: number, salt: number) {
   return value - Math.floor(value)
 }
 
-export function cragGeometry(world: World, fall: Waterfall, tone: string, anchor: number) {
+export function* cragSteps(
+  world: World,
+  fall: Waterfall,
+  tone: string,
+  anchor: number,
+): Steps<THREE.BufferGeometry> {
   const { foot, facing, height, span } = fall
   const sideX = -facing.s
   const sideS = facing.x
@@ -358,6 +365,7 @@ export function cragGeometry(world: World, fall: Waterfall, tone: string, anchor
     return positions.length / 3 - 1
   }
   for (let column = 0; column <= columns; column++) {
+    if (column && column % waterfallLayout.slice === 0) yield
     const angle = (column / columns) * Math.PI
     const across = (span / 2) * Math.cos(angle)
     const round = Math.sin(angle) ** 0.55
@@ -399,6 +407,7 @@ export function cragGeometry(world: World, fall: Waterfall, tone: string, anchor
     const b = rim[column + 1]
     if (a !== undefined && b !== undefined) indices.push(a, crown, b)
   }
+  yield
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute(
     'position',
@@ -408,6 +417,7 @@ export function cragGeometry(world: World, fall: Waterfall, tone: string, anchor
   geometry.setIndex(indices)
   const flat = geometry.toNonIndexed()
   geometry.dispose()
+  yield
   flat.computeVertexNormals()
   return flat
 }
@@ -476,7 +486,11 @@ function sourcePath(world: World, fall: Waterfall) {
   return path
 }
 
-export function waterfallGeometry(world: World, fall: Waterfall, anchor: number) {
+export function* waterfallSteps(
+  world: World,
+  fall: Waterfall,
+  anchor: number,
+): Steps<THREE.BufferGeometry> {
   const positions: number[] = []
   const uvs: number[] = []
   const flow: number[] = []
@@ -493,6 +507,7 @@ export function waterfallGeometry(world: World, fall: Waterfall, anchor: number)
   for (const layer of [0, 1]) {
     const first = positions.length / 3
     for (let row = 0; row <= sheet; row++) {
+      if (row || layer) yield
       const fallen = row / sheet
       const forward = cliff
         ? waterfallLayout.standoff + layer * 0.35
@@ -520,6 +535,7 @@ export function waterfallGeometry(world: World, fall: Waterfall, anchor: number)
         }
     }
   }
+  yield
   const pool = positions.length / 3
   const reach = poolReach(fall, sheer)
   const centre = cliff
@@ -543,6 +559,7 @@ export function waterfallGeometry(world: World, fall: Waterfall, anchor: number)
   side()
   for (let band = 1; band <= rings; band++)
     for (let index = 0; index < ring; index++) {
+      if (index % (waterfallLayout.slice * 2) === 0) yield
       const angle = (index / ring) * Math.PI * 2
       const ragged = backed ? 0.8 + wobble(index, fall.id, 13) * 0.35 : 1
       const out = (band / rings) * (band === rings ? ragged : 1)
@@ -559,11 +576,13 @@ export function waterfallGeometry(world: World, fall: Waterfall, anchor: number)
       else indices.push(here - ring, here, next, here - ring, next, next - ring)
     }
   const poolEnd = positions.length / 3
+  yield
   const streams = cliff ? [path, sourcePath(world, fall)] : [path]
   for (const [which, course] of streams.entries()) {
     const stream = positions.length / 3
     let travelled = 0
     for (const [index, point] of course.entries()) {
+      if (index % waterfallLayout.slice === 0) yield
       const before = course[Math.max(0, index - 1)] ?? point
       const after = course[Math.min(course.length - 1, index + 1)] ?? point
       const alongX = after.x - before.x
@@ -616,6 +635,7 @@ export function waterfallGeometry(world: World, fall: Waterfall, anchor: number)
     }
     indices.push(corner, corner + 1, corner + 2, corner + 1, corner + 3, corner + 2)
   }
+  yield
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute(
     'position',
@@ -625,12 +645,17 @@ export function waterfallGeometry(world: World, fall: Waterfall, anchor: number)
   geometry.setAttribute('fallFlow', new THREE.Float32BufferAttribute(flow, 3))
   geometry.setAttribute('fallFacing', new THREE.Float32BufferAttribute(sides, 2))
   geometry.setIndex(indices)
+  yield
   geometry.computeVertexNormals()
   if (cliff) {
     const normals = geometry.getAttribute('normal')
     for (let index = pool; index < poolEnd; index++) normals.setXYZ(index, 0, 1, 0)
   }
   return geometry
+}
+
+export function waterfallGeometry(world: World, fall: Waterfall, anchor: number) {
+  return finished(waterfallSteps(world, fall, anchor))
 }
 
 export function waterfallMaterial(

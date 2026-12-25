@@ -4,6 +4,7 @@ import type { Trunk } from './collision'
 import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
+import { finished, type Steps } from './steps'
 import type { World } from './world'
 
 export const utilityLayout = {
@@ -220,16 +221,21 @@ export function catenary(span: number, sag: number, along: number) {
   return shape * (Math.cosh((along - middle) / shape) - Math.cosh(middle / shape))
 }
 
-export function wireGeometry(from: UtilityPole, to: UtilityPole, anchor: number) {
-  const { wireSteps, wireRadius, sag } = utilityLayout
+export function* wireSteps(
+  from: UtilityPole,
+  to: UtilityPole,
+  anchor: number,
+): Steps<THREE.BufferGeometry | null> {
+  const { wireSteps: pieces, wireRadius, sag } = utilityLayout
   const parts: THREE.BufferGeometry[] = []
   for (let wire = 0; wire < utilityLayout.wires.length; wire++) {
+    if (wire) yield
     const a = wireAnchor(from, wire)
     const b = wireAnchor(to, wire)
     const span = Math.hypot(b.x - a.x, b.s - a.s)
     const points: THREE.Vector3[] = []
-    for (let step = 0; step <= wireSteps; step++) {
-      const t = step / wireSteps
+    for (let step = 0; step <= pieces; step++) {
+      const t = step / pieces
       const along = t * span
       points.push(
         new THREE.Vector3(
@@ -241,7 +247,7 @@ export function wireGeometry(from: UtilityPole, to: UtilityPole, anchor: number)
     }
     const tube = new THREE.TubeGeometry(
       new THREE.CatmullRomCurve3(points),
-      wireSteps,
+      pieces,
       wireRadius,
       3,
       false,
@@ -249,21 +255,36 @@ export function wireGeometry(from: UtilityPole, to: UtilityPole, anchor: number)
     tube.deleteAttribute('uv')
     parts.push(tube)
   }
+  yield
   const merged = mergeGeometries(parts)
   for (const part of parts) part.dispose()
   return merged
 }
 
 export function utilityLine(world: World, start: number, length: number) {
+  return finished(utilitySteps(world, start, length))
+}
+
+export function* utilitySteps(
+  world: World,
+  start: number,
+  length: number,
+): Steps<{ poles: UtilityPole[]; frames: THREE.BufferGeometry[]; wires: THREE.BufferGeometry[] }> {
   const poles = utilityPoles(world, start, length)
   const wires: THREE.BufferGeometry[] = []
   for (const pole of poles) {
+    yield
     const next = utilityPole(world, pole.station + utilityLayout.span)
     if (!next || next.side !== pole.side) continue
-    const wire = wireGeometry(pole, next, start)
+    const wire = yield* wireSteps(pole, next, start)
     if (wire) wires.push(wire)
   }
-  return { poles, frames: poleGeometries(poles, start), wires }
+  const frames: THREE.BufferGeometry[] = []
+  for (const pole of poles) {
+    yield
+    frames.push(...poleGeometries([pole], start))
+  }
+  return { poles, frames, wires }
 }
 
 export const wireReach = { pixel: 0.0006 }

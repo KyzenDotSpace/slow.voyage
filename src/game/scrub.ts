@@ -1,13 +1,15 @@
-import type { Boulder } from './boulders'
+import { type Boulder, openStones } from './boulders'
 import { garageClearing } from './garages'
 import { landscapeProfiles } from './landscapes'
 import { roadPoint } from './road'
-import { clearBushes, clearStones, roadsideNearest } from './road-clearance'
+import { roadsideNearest } from './road-clearance'
+import { finished, type Steps } from './steps'
 import {
   fenced,
   type Keepout,
+  keepoutSteps,
+  openBushes,
   presence,
-  thicketKeepouts,
   thicketLayout,
   type VergeShrub,
 } from './thicket'
@@ -77,13 +79,27 @@ export function dryScrub(
   density = 1,
   extra: readonly Keepout[] = [],
 ) {
+  return finished(scrubSteps(world, start, length, coverage, density, extra))
+}
+
+export function* scrubSteps(
+  world: World,
+  start: number,
+  length: number,
+  coverage: number,
+  density = 1,
+  extra: readonly Keepout[] = [],
+): Steps<VergeShrub[]> {
   const shrubs: VergeShrub[] = []
   if (coverage <= 0) return shrubs
   const { cell, run, front, reach, plants, sprawl, depth, outlier, outlierReach, clearance } =
     scrubLayout
   const { halfWidth } = world.roadway
   const margin = sprawl + 2
-  const keepouts = [...thicketKeepouts(world, start - margin, start + length + margin), ...extra]
+  const keepouts = [
+    ...(yield* keepoutSteps(world, start - margin, start + length + margin)),
+    ...extra,
+  ]
   const blocked = blocker(keepouts, clearance)
   const place = (s: number, side: number, distance: number, shrub: Plant) => {
     if (s < start || s >= start + length) return
@@ -102,6 +118,7 @@ export function dryScrub(
   const last = Math.floor((start + length + margin) / cell)
   for (let index = first; index <= last; index++)
     for (const side of [-1, 1]) {
+      yield
       const rng = random(
         Math.imul(index, 50021) ^
           Math.imul(side + 5, 91183) ^
@@ -123,17 +140,27 @@ export function dryScrub(
         place(centre + rng() * cell, side, distance, shrub)
       }
     }
-  return clearBushes(world, shrubs)
+  yield
+  return yield* openBushes(world, shrubs)
 }
 
 export function vergeRubble(world: World, start: number, length: number, rate: number) {
+  return finished(rubbleSteps(world, start, length, rate))
+}
+
+export function* rubbleSteps(
+  world: World,
+  start: number,
+  length: number,
+  rate: number,
+): Steps<Boulder[]> {
   const stones: Boulder[] = []
   if (rate <= 0 || !world.settings.rocks) return stones
   const scene = landscapeProfiles[world.settings.landscape]
   const kinds = scene.rocks.small
   const { cell, front, spread, stones: span, size, scatter, clearance } = rubbleLayout
   const { halfWidth } = world.roadway
-  const keepouts = thicketKeepouts(world, start - cell, start + length + cell)
+  const keepouts = yield* keepoutSteps(world, start - cell, start + length + cell)
   const blocked = blocker(keepouts, clearance)
   const first = Math.floor(start / cell)
   const last = Math.floor((start + length) / cell)
@@ -145,6 +172,7 @@ export function vergeRubble(world: World, start: number, length: number, rate: n
           Math.imul(world.settings.seed, 61051),
       )
       if (rng() >= rate) continue
+      yield
       const centre = (index + rng()) * cell
       const middle = halfWidth + front + rng() ** 2 * spread
       const count = Math.round(span[0] + rng() * (span[1] - span[0]))
@@ -176,5 +204,6 @@ export function vergeRubble(world: World, start: number, length: number, rate: n
         })
       }
     }
-  return clearStones(world, stones)
+  yield
+  return yield* openStones(world, stones)
 }

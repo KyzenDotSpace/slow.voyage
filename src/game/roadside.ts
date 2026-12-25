@@ -5,6 +5,7 @@ import { keptClear } from './garages'
 import { sharpness } from './graphics'
 import type { Landscape } from './landscapes'
 import { guardrailAt, roadLevel, roadPoint } from './road'
+import { finished, type Steps } from './steps'
 import { angleDifference, type World } from './world'
 
 export const roadsideLayout = {
@@ -107,6 +108,18 @@ export function roadCurvature(world: World, s: number) {
 }
 
 export function delineators(world: World, start: number, length: number) {
+  return finished(delineatorSteps(world, start, length))
+}
+
+export function* delineatorSteps(
+  world: World,
+  start: number,
+  length: number,
+): Steps<{
+  posts: THREE.BufferGeometry[]
+  reflectors: THREE.BufferGeometry[]
+  spots: { x: number; y: number; s: number }[]
+}> {
   const posts: THREE.BufferGeometry[] = []
   const reflectors: THREE.BufferGeometry[] = []
   const spots: { x: number; y: number; s: number }[] = []
@@ -115,6 +128,7 @@ export function delineators(world: World, start: number, length: number) {
   const first = Math.ceil(start / postSpacing) * postSpacing
   const seed = world.settings.seed
   for (let s = first; s < start + length; s += postSpacing) {
+    yield
     const road = world.road(s)
     for (const side of [-1, 1]) {
       if (guardrailAt(world, s, side)) continue

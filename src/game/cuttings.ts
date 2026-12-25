@@ -1,9 +1,9 @@
-import { type Boulder, boulderLayout, clump, dressed, thicket } from './boulders'
+import { type Boulder, boulderLayout, clump, dressed, openStones, thicket } from './boulders'
 import { latticeValue } from './field'
 import { landscapeProfiles } from './landscapes'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
-import { clearStones } from './road-clearance'
 import { snowLies } from './snow'
+import { finished, type Steps } from './steps'
 import { onDryLand } from './woodland'
 import { shoreHeight, type World } from './world'
 
@@ -36,6 +36,15 @@ export function cuttingRise(world: World, s: number, side: number) {
 }
 
 export function planCuttings(world: World, start: number, length: number, rng: () => number) {
+  return finished(cuttingSteps(world, start, length, rng))
+}
+
+export function* cuttingSteps(
+  world: World,
+  start: number,
+  length: number,
+  rng: () => number,
+): Steps<Boulder[]> {
   const list: Boulder[] = []
   const covered: Boulder[] = []
   const scene = landscapeProfiles[world.settings.landscape]
@@ -48,6 +57,7 @@ export function planCuttings(world: World, start: number, length: number, rng: (
   for (const side of [-1, 1]) {
     let s = start + rng() * least * stride
     while (s < start + length) {
+      yield
       const rise = cuttingRise(world, s, side)
       const open = latticeValue(Math.floor(s / outcrop.span), side + 2, seed + 8117) < outcrop.gap
       if (rise < cuttingLayout.far.rise) {
@@ -91,7 +101,8 @@ export function planCuttings(world: World, start: number, length: number, rng: (
       s += step
     }
   }
-  return clearStones(world, [...list, ...dressed(world, covered)])
+  yield
+  return yield* openStones(world, [...list, ...dressed(world, covered)])
 }
 
 function footScree(world: World, s: number, side: number, base: number, rng: () => number) {

@@ -3,10 +3,11 @@ import { latticeValue, smoothStep } from './field'
 import { keptClear } from './garages'
 import { parkedLayout, parkedStretch } from './parked'
 import { roadCoordinates, roadPoint } from './road'
-import { clearBushes } from './road-clearance'
+import { bushReach, clearOfRoad } from './road-clearance'
 import { roadSigns } from './road-signs'
 import { chevronSpots } from './roadside'
 import { shrubFormAt } from './shrub-forms'
+import { finished, type Steps, sift } from './steps'
 import { utilityPoles } from './utility'
 import { besideSheer } from './woodland'
 import { random, type World } from './world'
@@ -73,6 +74,10 @@ export function presence(
 }
 
 export function thicketKeepouts(world: World, from: number, to: number) {
+  return finished(keepoutSteps(world, from, to))
+}
+
+export function* keepoutSteps(world: World, from: number, to: number): Steps<Keepout[]> {
   const length = to - from
   const keepouts: Keepout[] = []
   const sign = (x: number, s: number) => {
@@ -85,8 +90,11 @@ export function thicketKeepouts(world: World, from: number, to: number) {
     })
   }
   for (const spot of chevronSpots(world, from, length)) sign(spot.x, spot.s)
+  yield
   for (const spot of signSpots(world, from, length)) sign(spot.x, spot.s)
+  yield
   for (const board of roadSigns(world, from, length)) sign(board.x, board.s)
+  yield
   for (const pole of utilityPoles(world, from, length))
     keepouts.push({ x: pole.x, s: pole.s, radius: thicketLayout.pole })
   const { stretch } = parkedLayout
@@ -94,10 +102,12 @@ export function thicketKeepouts(world: World, from: number, to: number) {
     let index = Math.max(0, Math.floor(from / stretch));
     index <= Math.floor(to / stretch);
     index++
-  )
+  ) {
+    yield
     for (const car of parkedStretch(world, index).cars)
       if (car.s >= from - thicketLayout.parked && car.s < to + thicketLayout.parked)
         keepouts.push({ x: car.x, s: car.s, radius: thicketLayout.parked })
+  }
   return keepouts
 }
 
@@ -116,6 +126,13 @@ export function fenced(
   return distance < line && height > thicketLayout.underFence
 }
 
+export function openBushes<T extends { x: number; s: number; width: number; length?: number }>(
+  world: World,
+  plants: readonly T[],
+) {
+  return sift(plants, (plant) => clearOfRoad(world, plant.x, plant.s, bushReach(plant)), 24)
+}
+
 export function vergeThicket(
   world: World,
   start: number,
@@ -124,13 +141,27 @@ export function vergeThicket(
   density = 1,
   extra: readonly Keepout[] = [],
 ) {
+  return finished(thicketSteps(world, start, length, coverage, density, extra))
+}
+
+export function* thicketSteps(
+  world: World,
+  start: number,
+  length: number,
+  coverage: number,
+  density = 1,
+  extra: readonly Keepout[] = [],
+): Steps<VergeShrub[]> {
   const shrubs: VergeShrub[] = []
   if (coverage <= 0) return shrubs
   const { cell, spill, front, ragged, cover, depth, fade, plants, covers, dropout, clearance } =
     thicketLayout
   const { halfWidth } = world.roadway
   const reach = spill + 2
-  const keepouts = [...thicketKeepouts(world, start - reach, start + length + reach), ...extra]
+  const keepouts = [
+    ...(yield* keepoutSteps(world, start - reach, start + length + reach)),
+    ...extra,
+  ]
   const blocked = (x: number, s: number, along: number, distance: number, plant: Plant) =>
     keepouts.some(
       ({ sight, ...keepout }) =>
@@ -170,6 +201,7 @@ export function vergeThicket(
       const deep = depth[0] + rng() * (depth[1] - depth[0])
       const count = Math.round(plants * density)
       for (let plant = 0; plant < count; plant++) {
+        if (plant % 6 === 0) yield
         const along = rng() * 2 - 1
         const back = rng() ** 1.6
         const thin = rng()
@@ -197,6 +229,7 @@ export function vergeThicket(
       }
       const mats = Math.round(covers * density)
       for (let mat = 0; mat < mats; mat++) {
+        if (mat % 6 === 0) yield
         const along = rng() * 2 - 1
         const back = rng() ** 1.2
         const low = rng()
@@ -217,5 +250,6 @@ export function vergeThicket(
         })
       }
     }
-  return clearBushes(world, shrubs)
+  yield
+  return yield* openBushes(world, shrubs)
 }
