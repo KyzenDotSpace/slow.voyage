@@ -357,7 +357,7 @@ diffuseColor.rgb *= mix(plantLow, plantHigh, plantCast);`,
 float plantThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 3.0) * plantLift;
 float plantReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3;
 float plantSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(plantReach, 0.0001), 0.0, 1.0);
-outgoingLight += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * plantThrough * plantBacklight * mix(0.25, 1.0, plantSunlit);
+outgoingLight += diffuseColor.rgb * directionalLights[0].color * terrainLit.y * RECIPROCAL_PI * plantThrough * plantBacklight * mix(0.25, 1.0, plantSunlit);
 #endif
 #include <opaque_fragment>`,
       )
@@ -378,6 +378,8 @@ export interface Boulder {
   radius: number
   rise: number
   ground?: number
+  slopeX?: number
+  slopeS?: number
   detail?: boolean
 }
 
@@ -754,6 +756,8 @@ function farSites(
         radius: size * spec.solid,
         rise: risen(spec, size),
         ground: surface.height,
+        slopeX: surface.slopeX,
+        slopeS: surface.slopeS,
       })
     }
   return list

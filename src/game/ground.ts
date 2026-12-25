@@ -1292,7 +1292,8 @@ if (crag > 0.0) {
   diffuseColor.rgb *= mix(1.0, cragTone, crag * (1.0 - max(fieldPack, farSnowCover)));
 }
 diffuseColor.rgb *= mix(1.0, ${farCrag.nightSnow.toFixed(2)}, fieldCrag * fieldNight * max(fieldPack, farSnowCover) * smoothstep(${farCrag.nightReach[0].toFixed(1)}, ${farCrag.nightReach[1].toFixed(1)}, fieldReach));
-float farSky = mix(1.0, mix(${farRange.sky.closed.toFixed(2)}, ${farRange.sky.bright.toFixed(2)}, smoothstep(${farRange.sky.open[0].toFixed(2)}, ${farRange.sky.open[1].toFixed(2)}, fieldNormal.y)) * (1.0 - farHollow * ${farRange.hollow.toFixed(2)}), farVeiled);
+float farUnshaded = farVeiled * (1.0 - terrainLightFrame.z);
+float farSky = mix(1.0, mix(${farRange.sky.closed.toFixed(2)}, ${farRange.sky.bright.toFixed(2)}, smoothstep(${farRange.sky.open[0].toFixed(2)}, ${farRange.sky.open[1].toFixed(2)}, fieldNormal.y)) * (1.0 - farHollow * ${farRange.hollow.toFixed(2)}), farUnshaded);
 #ifdef FOG_EXP2
 if (fieldMurk > 0.0) {
   float snowAloft = smoothstep(fieldSnowLine - ${snowHaze.below.toFixed(1)}, fieldSnowLine, fieldHeight);
@@ -1343,8 +1344,8 @@ if (fieldSwardFar > 0.0) {
 reflectedLight.directDiffuse *= 1.0 + pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 5.0) * ${meadowSward.sheen.toFixed(2)} * fieldSwardFar;
 #endif
 #if NUM_HEMI_LIGHTS > 0
-reflectedLight.indirectDiffuse += sheerFace * ${sheerLook.fill.toFixed(2)} * BRDF_Lambert(diffuseColor.rgb) * hemisphereLights[0].skyColor;
-reflectedLight.indirectDiffuse += rockBlend * fieldFrost * BRDF_Lambert(max(diffuseColor.rgb,fieldRock*0.48)) * hemisphereLights[0].skyColor * 0.62;
+reflectedLight.indirectDiffuse += sheerFace * ${sheerLook.fill.toFixed(2)} * BRDF_Lambert(diffuseColor.rgb) * hemisphereLights[0].skyColor * terrainLit.x;
+reflectedLight.indirectDiffuse += rockBlend * fieldFrost * BRDF_Lambert(max(diffuseColor.rgb,fieldRock*0.48)) * hemisphereLights[0].skyColor * 0.62 * terrainLit.x;
 #endif`,
       )
       shader.fragmentShader = shader.fragmentShader
@@ -1353,7 +1354,7 @@ reflectedLight.indirectDiffuse += rockBlend * fieldFrost * BRDF_Lambert(max(diff
           `#include <aomap_fragment>
 #if NUM_DIR_LIGHTS > 0
 float farLean = dot(normal, directionalLights[0].direction) * 0.5 + 0.5;
-farSky *= mix(1.0, mix(${farRange.lean[0].toFixed(2)}, ${farRange.lean[1].toFixed(2)}, farLean), farVeiled);
+farSky *= mix(1.0, mix(${farRange.lean[0].toFixed(2)}, ${farRange.lean[1].toFixed(2)}, farLean), farUnshaded);
 #endif
 reflectedLight.indirectDiffuse *= farSky;`,
         )

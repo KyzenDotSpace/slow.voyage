@@ -370,6 +370,9 @@ export const highlands: Scene = {
     sun: '#f6f2ea',
     sunlight: 0.95,
     ambient: 1.06,
+    aerial: 1.2,
+    falloff: 260,
+    valley: 0.6,
     low: {
       fog: 0.3,
       haze: '#a8b2d4',
@@ -378,7 +381,7 @@ export const highlands: Scene = {
       sunlight: 0.85,
       ambient: 1.6,
     },
-    night: { ambient: 3.6, sunlight: 1.2 },
+    night: { ambient: 3.6, sunlight: 1.2, aerial: 1, valley: 0.5 },
   },
   landform: mountains,
   sheer: 56,

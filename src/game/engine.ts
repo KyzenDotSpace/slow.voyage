@@ -23,7 +23,7 @@ import { type CameraFraming, DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
-import { CinematicPipeline, cinemaLook, mistFor } from './cinema'
+import { type AerialAir, CinematicPipeline, cinemaLook, mistFor, thickenAir } from './cinema'
 import { cloudShade, setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle, grandTourer } from './coachwork'
 import {
@@ -175,6 +175,7 @@ import { specimens } from './specimens'
 import { openDrive } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
+import { shadeTerrain } from './terrain-light'
 import { Traffic, trafficLayout } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { treePooling } from './tree-pool'
@@ -332,6 +333,7 @@ export class RoadEngine {
   groundField = new THREE.Color()
   groundLevel = 1
   mistAmount = 0
+  aerial: AerialAir | null = null
   wheelMatrix = new THREE.Matrix4()
   effects: RoadEffects | null = null
   lamps: Lamps
@@ -774,6 +776,7 @@ export class RoadEngine {
     this.minimap = new Minimap(this.world)
     this.crossfade = new SceneCrossfade(canvas)
     fitShadowsToSurfaces()
+    shadeTerrain()
     keepBumpsFinite()
     developOnFilm()
     scatterAir()
@@ -2030,6 +2033,7 @@ export class RoadEngine {
     this.lampDim = profile.dim
     this.water.setAppearance(this.settings, profile)
     this.sunHeight = profile.sunHeight
+    this.aerial = profile
     this.mistAmount = mistFor(profile.mist, this.settings.landscape)
     if (!drifting || this.dayClock - this.reflectionAt >= lightingPace.reflection) {
       this.reflectionAt = this.dayClock
@@ -2076,6 +2080,7 @@ export class RoadEngine {
     this.beamHazeDry = beamHaze(profile.fog, false, night, profile.shroud) * this.lampGloom
     this.terrain.setNight(night)
     setCloudSky(this.settings.weather, profile)
+    this.terrain.light.setSun(profile.sunHeight)
     this.cloudBase = cloudShade.value[0] ?? 0
     this.minimap.dim = clamp(0.3 + (profile.ambient / daylight.sky) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
@@ -2087,6 +2092,7 @@ export class RoadEngine {
       this.closure.setLight(this.scene.fog.color, night, this.terrain.quality === 'low')
     }
     lightSun(this.sun, profile)
+    this.terrain.farShadows?.light(profile)
     this.ambient.intensity = profile.fill
     fillColor(this.ambient.color, profile.skyFill)
     this.terrain.boulders?.tint(fieldTone(this.settings, 'rock', '#8c877a'))
@@ -3144,6 +3150,7 @@ export class RoadEngine {
     z += 15 - Math.min(15, shadow.camera.right * 0.32)
     const centre = snapToShadowTexels(this.sun.target.position.set(x, y, z), toward, texel)
     this.sun.position.copy(centre).add(reach)
+    this.terrain.farShadows?.aim(this.sun)
   }
   present() {
     const body = this.physics
@@ -3171,6 +3178,7 @@ export class RoadEngine {
     hidden.length = 0
     hideUnlit(hidden, this.car.group)
     this.terrain.grassCover(hidden)
+    if (this.terrain.farShadows) hidden.push(this.terrain.farShadows.group)
     const plants = this.terrain.boulders
     if (plants) {
       hidden.push(plants.pictured)
@@ -3224,6 +3232,7 @@ export class RoadEngine {
       air.day = this.day
       air.night = this.night * (1 - clamp(this.bayFill.intensity / garageLight.fill, 0, 1))
       air.mist = this.mistAmount
+      if (this.aerial) thickenAir(air, this.aerial)
       air.aloft = this.terrain.grassMaterial.fieldUniforms.fieldVeil.value
       air.thin = this.terrain.grassMaterial.fieldUniforms.fieldThin.value
       air.shadow = this.sun.castShadow ? this.sun.shadow : null

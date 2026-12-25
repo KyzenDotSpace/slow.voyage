@@ -3,6 +3,14 @@ import { type Boulder, type Boulders, boulderMaterial, planFarFlora, plantSolids
 import { CanopyIndex, canopyShade } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { crossingClearing } from './crossings'
+import {
+  type FarShadows,
+  farShadowLook,
+  houseCasters,
+  packCasters,
+  plantCasters,
+  spacedCasters,
+} from './far-shadows'
 import { farmClearing } from './farmsteads'
 import { atlasShift, evergreenRelief, type Foliage, plantPose, sownTint, woodFill } from './foliage'
 import { instances } from './instances'
@@ -91,6 +99,8 @@ interface Grove {
   canopy: CanopyIndex | null
   buckets: Map<string, Trunk[]> | null
   far: Boulder[]
+  casters: Float64Array
+  floraCasters: Float64Array | null
   shore: THREE.Mesh | null
   amount: number
   crowned: boolean
@@ -102,6 +112,8 @@ export function cardShare(crownShare: number) {
   if (crownShare === 1) return 0
   return crownShare - 1
 }
+
+const noCasters = new Float64Array(0)
 
 const variants = [0, 1, 4, 5] as const
 
@@ -118,6 +130,7 @@ export class OpenScenery {
     public quality: Settings['quality'],
     layout: GridLayout = sceneryLayout,
     private flora: Boulders | null = null,
+    private shadows: FarShadows | null = null,
   ) {
     this.field = new LodField<Grove>(
       layout,
@@ -170,6 +183,8 @@ export class OpenScenery {
       canopy: null,
       buckets: null,
       far: [],
+      casters: noCasters,
+      floraCasters: null,
       shore: null,
       amount: 0,
       crowned: false,
@@ -252,6 +267,14 @@ export class OpenScenery {
       grove.group.add(grove.shore)
     }
     if (close) grove.trunks.push(...shoreSolids(houses, boats))
+    if (this.shadows && node.level < farShadowLook.levels) {
+      grove.casters = packCasters([
+        ...houseCasters(houses, (x, s) => this.world.surface(x, s)),
+        ...spacedCasters(trees),
+      ])
+      if (grove.far.length) grove.floraCasters = packCasters(plantCasters(grove.far))
+      yield
+    }
     const cardGeometry = this.foliage.distantTreeGeometries[0]
     const pose = new THREE.Object3D()
     const color = new THREE.Color()
@@ -374,6 +397,13 @@ export class OpenScenery {
     return grove
   }
 
+  private *shownCasters() {
+    for (const { item } of this.field.visible()) {
+      if (item.casters.length) yield item.casters
+      if (item.floraCasters?.length && !this.undressed.has(item)) yield item.floraCasters
+    }
+  }
+
   update(
     x: number,
     s: number,
@@ -388,6 +418,7 @@ export class OpenScenery {
       this.undressed.clear()
       this.group.refresh()
     }
+    this.shadows?.show(this.shownCasters())
     const now = this.field.clock()
     const elapsed = Number.isFinite(this.crownFrame) ? Math.max(0, now - this.crownFrame) : 0
     this.crownFrame = now

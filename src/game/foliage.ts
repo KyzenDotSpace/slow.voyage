@@ -19,6 +19,7 @@ import { type Leafage, type Scene, treeSlots } from './scenes/scene'
 import { storage } from './settings'
 import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
+import { shadeTerrain } from './terrain-light'
 import { random, type Season } from './world'
 
 export const treePhotos = [
@@ -717,6 +718,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
     private readonly notes = boleMemory,
   ) {
     shadeClouds()
+    shadeTerrain()
     this.tile = coarse ? atlasTile.coarse : atlasTile.full
     this.season = season
     this.ready = Promise.resolve()
@@ -848,7 +850,7 @@ vec3 foliageSun = directionalLights[0].direction;
 float foliageWrap = clamp((dot(normal, foliageSun) + ${crownLight.wrap.toFixed(2)}) / ${(1 + crownLight.wrap).toFixed(2)}, 0.0, 1.0);
 float foliageThrough = pow(max(dot(-normalize(vViewPosition), foliageSun), 0.0), 3.0) * (0.25 + 0.75 * crownRim);
 float foliageOpen = mix(leafUnder, 1.0, smoothstep(0.3, 0.85, foliageUv.y)) * mix(${crownLight.inside.toFixed(2)}, 1.0, crownRim);
-float foliageCloud = cloudLight(-vViewPosition);
+float foliageCloud = cloudLight(-vViewPosition) * terrainLit.y;
 vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * leafThrough * ${vector(crownLight.glow)});
 vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
 outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight.indirectDiffuse * foliageOpen + totalEmissiveRadiance, crownWeight);

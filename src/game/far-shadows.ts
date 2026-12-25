@@ -1,0 +1,390 @@
+import * as THREE from 'three'
+import type { AtmosphereProfile } from './atmosphere'
+import type { Boulder } from './boulders'
+import { instances } from './instances'
+import { nextOrigin } from './origin'
+import type { House } from './shores'
+import { StaticGroup } from './static-group'
+import { terrainLightFrame, terrainLightMap, terrainLightShader } from './terrain-light'
+
+export const farShadowLook = {
+  peak: 0.62,
+  core: 0.3,
+  stretch: 3,
+  longest: 40,
+  lift: 0.07,
+  toward: 0.004,
+  handover: [0.8, 1],
+  steepest: 0.5,
+  farthest: [620, 800],
+  levels: 2,
+  tallEnough: 1.5,
+  spacing: 0.4,
+  cell: 16,
+  turned: 0.02,
+  faintest: 0.01,
+} as const
+
+export interface Caster {
+  x: number
+  s: number
+  ground: number
+  slopeX: number
+  slopeS: number
+  width: number
+  height: number
+}
+
+const stride = 7
+
+export function shadowLength(height: number, cotangent: number) {
+  return Math.min(height * Math.min(cotangent, farShadowLook.stretch), farShadowLook.longest)
+}
+
+export function shadowStrength(
+  profile: Pick<AtmosphereProfile, 'sunlight' | 'sunHeight' | 'fill' | 'dim' | 'night'>,
+  sunRise: number,
+) {
+  if (profile.sunlight <= 0 || profile.night > 0.5) return 0
+  const direct = profile.sunlight * Math.max(0, sunRise)
+  const strength = (farShadowLook.peak * direct * (1 - profile.dim)) / (direct + profile.fill)
+  return strength < farShadowLook.faintest ? 0 : strength
+}
+
+function smooth(from: number, to: number, value: number) {
+  const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
+  return amount * amount * (3 - 2 * amount)
+}
+
+export function shadowFade(across: number, along: number, half: number, sunRise: number) {
+  const { handover, steepest, farthest } = farShadowLook
+  const edge = Math.max(Math.abs(across), Math.abs(along) * Math.max(steepest, sunRise)) / half
+  return (
+    smooth(handover[0], handover[1], edge) *
+    (1 - smooth(farthest[0], farthest[1], Math.hypot(across, along)))
+  )
+}
+
+export function softEllipse(away: number) {
+  return 1 - smooth(farShadowLook.core, 1, away)
+}
+
+export function softEllipseTexture(size = 64) {
+  const pixels = new Uint8Array(size * size * 4)
+  for (let row = 0; row < size; row++)
+    for (let column = 0; column < size; column++) {
+      const across = ((column + 0.5) / size) * 2 - 1
+      const along = ((row + 0.5) / size) * 2 - 1
+      pixels.fill(
+        Math.round(255 * softEllipse(Math.hypot(across, along))),
+        (row * size + column) * 4,
+        (row * size + column + 1) * 4,
+      )
+    }
+  const texture = new THREE.DataTexture(pixels, size, size)
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.needsUpdate = true
+  return texture
+}
+
+export function spacedCasters(casters: readonly Caster[]) {
+  const { cell, spacing } = farShadowLook
+  const cells = new Map<number, Caster[]>()
+  const key = (column: number, row: number) => column * 65536 + row
+  return casters.filter((caster) => {
+    const column = Math.floor(caster.x / cell)
+    const row = Math.floor(caster.s / cell)
+    for (let x = column - 1; x <= column + 1; x++)
+      for (let s = row - 1; s <= row + 1; s++)
+        for (const other of cells.get(key(x, s)) ?? [])
+          if (
+            Math.hypot(other.x - caster.x, other.s - caster.s) <
+            (other.width + caster.width) * spacing
+          )
+            return false
+    const home = cells.get(key(column, row))
+    if (home) home.push(caster)
+    else cells.set(key(column, row), [caster])
+    return true
+  })
+}
+
+export function plantCasters(plants: readonly Boulder[]): Caster[] {
+  return plants.flatMap((plant) =>
+    plant.rise < farShadowLook.tallEnough
+      ? []
+      : [
+          {
+            x: plant.x,
+            s: plant.s,
+            ground: plant.ground ?? 0,
+            slopeX: plant.slopeX ?? 0,
+            slopeS: plant.slopeS ?? 0,
+            width: plant.size,
+            height: plant.rise,
+          },
+        ],
+  )
+}
+
+export function houseCasters(
+  houses: readonly House[],
+  surface: (x: number, s: number) => { height: number; slopeX: number; slopeS: number },
+): Caster[] {
+  return houses.map((house) => {
+    const { height, slopeX, slopeS } = surface(house.x, house.s)
+    return {
+      x: house.x,
+      s: house.s,
+      ground: height,
+      slopeX,
+      slopeS,
+      width: Math.max(house.width, house.depth),
+      height: Math.max(0, house.base - height) + house.height,
+    }
+  })
+}
+
+export function packCasters(casters: readonly Caster[]) {
+  const packed = new Float64Array(casters.length * stride)
+  for (const [index, caster] of casters.entries())
+    packed.set(
+      [
+        caster.x,
+        caster.s,
+        caster.ground,
+        caster.slopeX,
+        caster.slopeS,
+        caster.width,
+        caster.height,
+      ],
+      index * stride,
+    )
+  return packed
+}
+
+function layShadows(
+  matrices: ArrayLike<number> & { [index: number]: number },
+  start: number,
+  casters: Float64Array,
+  awayX: number,
+  awayZ: number,
+  cotangent: number,
+  anchor: number,
+) {
+  let at = start * 16
+  for (let from = 0; from < casters.length; from += stride) {
+    const slopeX = casters[from + 3] ?? 0
+    const slopeZ = -(casters[from + 4] ?? 0)
+    const side = (casters[from + 5] ?? 0) / 2
+    const reach = shadowLength(casters[from + 6] ?? 0, cotangent) / 2
+    matrices[at] = awayZ * side
+    matrices[at + 1] = (slopeX * awayZ - slopeZ * awayX) * side
+    matrices[at + 2] = -awayX * side
+    matrices[at + 3] = 0
+    matrices[at + 4] = -slopeX
+    matrices[at + 5] = 1
+    matrices[at + 6] = -slopeZ
+    matrices[at + 7] = 0
+    const climb = (slopeX * awayX + slopeZ * awayZ) * reach
+    matrices[at + 8] = awayX * reach
+    matrices[at + 9] = climb
+    matrices[at + 10] = awayZ * reach
+    matrices[at + 11] = 0
+    matrices[at + 12] = (casters[from] ?? 0) + awayX * reach
+    matrices[at + 13] = (casters[from + 2] ?? 0) + farShadowLook.lift + climb
+    matrices[at + 14] = anchor - (casters[from + 1] ?? 0) + awayZ * reach
+    matrices[at + 15] = 1
+    at += 16
+  }
+}
+
+interface ShadeUniforms {
+  shadeSun: { value: THREE.Vector4 }
+  shadeCentre: { value: THREE.Vector4 }
+}
+
+const decimal = (value: number) => value.toFixed(4)
+
+export const shadeShader = {
+  vertexHead: `uniform vec4 shadeSun;
+uniform vec4 shadeCentre;
+varying vec2 vShadeAway;
+varying vec3 vShadeView;`,
+  vertexBody: `vShadeAway = vec2(0.0);
+vShadeView = mvPosition.xyz;
+#ifdef USE_INSTANCING
+if (shadeCentre.w > 0.0) {
+  vec2 shadeSpot = (instanceMatrix * vec4(transformed, 1.0)).xz - shadeCentre.xy;
+  vShadeAway = vec2(dot(shadeSpot, vec2(-shadeSun.y, shadeSun.x)), dot(shadeSpot, shadeSun.xy));
+  gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${decimal(1 - farShadowLook.toward)}, 1.0);
+}
+#endif`,
+  fragmentHead: `uniform vec4 shadeSun;
+uniform vec4 shadeCentre;
+varying vec2 vShadeAway;
+varying vec3 vShadeView;
+${terrainLightShader}`,
+  fragmentBody: `if (shadeCentre.w > 0.0) {
+  float shadeEdge = max(abs(vShadeAway.x), abs(vShadeAway.y) * shadeSun.z) / shadeCentre.z;
+  float shade = diffuseColor.a * smoothstep(${decimal(farShadowLook.handover[0])}, ${decimal(farShadowLook.handover[1])}, shadeEdge);
+  shade *= 1.0 - smoothstep(${decimal(farShadowLook.farthest[0])}, ${decimal(farShadowLook.farthest[1])}, length(vShadeAway));
+  shade *= terrainLightAt(vShadeView).y;
+#ifdef USE_FOG
+  shade *= 1.0 - dot(vec3(fogFactor), vec3(1.0 / 3.0));
+#endif
+  gl_FragColor = vec4(diffuse * shade, shade);
+}`,
+}
+
+function shadeUniforms(): ShadeUniforms {
+  return {
+    shadeSun: { value: new THREE.Vector4(1, 0, 1, 0) },
+    shadeCentre: { value: new THREE.Vector4(0, 0, 1, 0) },
+  }
+}
+
+export function groundShade(material: THREE.MeshBasicMaterial, uniforms = shadeUniforms()) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, { terrainLightMap, terrainLightFrame })
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${shadeShader.vertexHead}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${shadeShader.vertexBody}`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${shadeShader.fragmentHead}`)
+      .replace('#include <fog_fragment>', `#include <fog_fragment>\n${shadeShader.fragmentBody}`)
+  }
+  material.customProgramCacheKey = () => 'ground-shade'
+  return material
+}
+
+function farShadowMaterial(uniforms: ShadeUniforms) {
+  return groundShade(
+    new THREE.MeshBasicMaterial({
+      color: '#000000',
+      alphaMap: softEllipseTexture(),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.DstColorFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+    uniforms,
+  )
+}
+
+export class FarShadows {
+  group = new StaticGroup()
+  mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  private uniforms = shadeUniforms()
+  private tiles: Float64Array[] = []
+  private capacity = 256
+  private profile: AtmosphereProfile | null = null
+  private anchor = 0
+  private dirty = false
+  private away = new THREE.Vector2(1, 0)
+  private cotangent = Number.NaN
+
+  constructor(disc: THREE.BufferGeometry) {
+    this.mesh = instances(disc, farShadowMaterial(this.uniforms), this.capacity) as typeof this.mesh
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    this.mesh.count = 0
+    this.mesh.visible = false
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = 1
+    this.group.userData.label = 'far-shadows'
+    this.group.add(this.mesh)
+  }
+
+  show(tiles: Iterable<Float64Array>) {
+    let index = 0
+    for (const tile of tiles) {
+      if (this.tiles[index] !== tile) {
+        this.tiles[index] = tile
+        this.dirty = true
+      }
+      index++
+    }
+    if (index === this.tiles.length) return
+    this.tiles.length = index
+    this.dirty = true
+  }
+
+  light(profile: AtmosphereProfile) {
+    this.profile = profile
+  }
+
+  aim(sun: THREE.DirectionalLight) {
+    const target = sun.target.position
+    const x = target.x - sun.position.x
+    const y = sun.position.y - target.y
+    const z = target.z - sun.position.z
+    const flat = Math.hypot(x, z)
+    const rise = y / Math.hypot(flat, y)
+    const strength = this.profile && flat > 0 && y > 0 ? shadowStrength(this.profile, rise) : 0
+    this.mesh.material.opacity = strength
+    this.mesh.visible = strength > 0 && this.tiles.length > 0
+    if (!this.mesh.visible) return
+    const anchor = nextOrigin(this.anchor, -target.z)
+    if (anchor !== this.anchor) {
+      this.anchor = anchor
+      this.group.anchorAlong(anchor)
+      this.dirty = true
+    }
+    const cotangent = flat / y
+    const { turned, steepest } = farShadowLook
+    if (
+      !(Math.abs(cotangent - this.cotangent) <= this.cotangent * turned) ||
+      Math.hypot(x / flat - this.away.x, z / flat - this.away.y) > turned
+    ) {
+      this.cotangent = cotangent
+      this.away.set(x / flat, z / flat)
+      this.dirty = true
+    }
+    this.uniforms.shadeSun.value.set(this.away.x, this.away.y, Math.max(steepest, rise), 0)
+    this.uniforms.shadeCentre.value.set(target.x, target.z + anchor, sun.shadow.camera.right, 1)
+    if (this.dirty) this.lay()
+    this.mesh.visible = this.mesh.count > 0
+  }
+
+  private lay() {
+    this.dirty = false
+    let count = 0
+    for (const tile of this.tiles) count += tile.length / stride
+    if (count > this.capacity) {
+      while (this.capacity < count) this.capacity *= 2
+      this.mesh.dispose()
+      this.mesh.instanceMatrix = new THREE.InstancedBufferAttribute(
+        new Float32Array(this.capacity * 16),
+        16,
+      ).setUsage(THREE.DynamicDrawUsage)
+    }
+    const matrices = this.mesh.instanceMatrix
+    let start = 0
+    for (const tile of this.tiles) {
+      layShadows(matrices.array, start, tile, this.away.x, this.away.y, this.cotangent, this.anchor)
+      start += tile.length / stride
+    }
+    this.mesh.count = count
+    matrices.clearUpdateRanges()
+    if (!count) return
+    matrices.addUpdateRange(0, count * 16)
+    matrices.needsUpdate = true
+  }
+
+  dispose() {
+    this.group.removeFromParent()
+    this.mesh.dispose()
+    this.mesh.material.alphaMap?.dispose()
+    this.mesh.material.dispose()
+  }
+}

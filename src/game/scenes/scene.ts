@@ -95,6 +95,9 @@ export interface Air {
   sunlight?: number
   ambient?: number
   clearShade?: number
+  aerial?: number
+  falloff?: number
+  valley?: number
   low?: Omit<Air, 'low' | 'night'>
   night?: Omit<Air, 'low' | 'night'>
 }

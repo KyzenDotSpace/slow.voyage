@@ -19,6 +19,7 @@ import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
 import { crossingsIn } from './crossings'
 import { planCuttings } from './cuttings'
+import { FarShadows, groundShade } from './far-shadows'
 import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
 import { type Clutter, roadsideClutter } from './fences'
@@ -103,6 +104,7 @@ import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { StreamPace } from './stream-pace'
 import { screeApron } from './talus'
+import { shadesItself, TerrainLight, worldLand } from './terrain-light'
 import { vergeThicket } from './thicket'
 import { TreePool } from './tree-pool'
 import { poleSolid, utilityLine, wireMaterial } from './utility'
@@ -233,6 +235,7 @@ export const tileStreaming = {
   rearDetail: 2,
   woodlandShare: 0.35,
   woodlandPatience: 45,
+  light: { driving: 1, waiting: 3 },
 }
 
 interface TileBuild {
@@ -315,6 +318,7 @@ export class Terrain {
   sections: SectionBatch
   scenery: OpenScenery
   farShores: FarShores | null
+  farShadows: FarShadows | null
   roadMaterial: THREE.MeshStandardMaterial
   edgeMaterial: THREE.MeshStandardMaterial
   railMaterial: THREE.MeshStandardMaterial
@@ -360,6 +364,7 @@ export class Terrain {
   boulders: Boulders | null = null
   groundTexture: THREE.CanvasTexture
   meadow: RoamingMeadow | null = null
+  light: TerrainLight
   rebuilding = false
   scout: GroundScout | null = null
   fogFloor: number
@@ -367,6 +372,7 @@ export class Terrain {
   private along = 0
   private woodlandWait = 0
   private pace = new StreamPace()
+  private streamed = 0
   wallAt: () => number = () => Number.NEGATIVE_INFINITY
   windTime = { value: 0 }
   grassDead = { value: new THREE.Color() }
@@ -384,10 +390,11 @@ export class Terrain {
     limited = false,
   ) {
     shadeClouds()
+    this.light = new TerrainLight(worldLand(world))
     this.groundTexture = groundTexture()
     const view = viewLayouts(quality, software)
     this.fogFloor = view.fog
-    if (!software)
+    if (!software) {
       this.shadeMaterial = new THREE.MeshBasicMaterial({
         color: '#0b130c',
         alphaMap: shadeTexture(),
@@ -398,6 +405,8 @@ export class Terrain {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       })
+      groundShade(this.shadeMaterial)
+    }
     this.chevronMaterial = new THREE.MeshStandardMaterial({
       map: chevronTexture(),
       side: THREE.DoubleSide,
@@ -446,6 +455,8 @@ export class Terrain {
     )
     this.tintFoliage(world.settings)
     this.boulders = software ? null : new Boulders(world.settings.landscape, world.settings.season)
+    this.farShadows = software ? null : new FarShadows(this.shadeDisc)
+    if (this.farShadows) scene.add(this.farShadows.group)
     this.scenery = new OpenScenery(
       world,
       this.foliage,
@@ -453,6 +464,7 @@ export class Terrain {
       quality,
       view.scenery,
       this.boulders,
+      this.farShadows,
     )
     if (limited) {
       this.open.field.linger = 20
@@ -1291,6 +1303,7 @@ export class Terrain {
       this.farShores.update(x, s, nodes, this.scenery.field.layout.leaf)
     }
     this.stream()
+    this.relight(x, s, time)
     this.foresee(s)
     for (const [id, group] of this.tiles) {
       this.settleStones(id, group)
@@ -1439,6 +1452,7 @@ export class Terrain {
     if (!plants) return 1
     const floor = retireLine(this.wallAt())
     const { scout } = this
+    this.aimLight(x, s)
     return this.scenery.field.prime(x, s, floor, deadline) &&
       this.open.field.prime(
         x,
@@ -1446,7 +1460,8 @@ export class Terrain {
         floor,
         deadline,
         (node) => scout?.expects(nodeKey(node), settings) ?? false,
-      )
+      ) &&
+      this.light.prime(deadline)
       ? 1
       : strips / (strips + 1)
   }
@@ -1508,6 +1523,17 @@ export class Terrain {
         at.push((id - 1 - tileStreaming.lead) * groundLayout.tileLength)
     return at.sort((a, b) => a - b)
   }
+  private aimLight(x: number, s: number) {
+    const { landscape } = this.world.settings
+    this.light.follow(x, s, this.world.course, !this.software && shadesItself(landscape))
+  }
+  relight(x: number, s: number, time: number) {
+    this.aimLight(x, s)
+    const { driving, waiting } = tileStreaming.light
+    const share = this.light.covered ? driving : waiting
+    this.light.work(Math.min(this.streamed, performance.now() + share))
+    this.light.advance(time)
+  }
   stream() {
     if (!this.builds.size) this.rebuilding = false
     if (this.retired.length > tileStreaming.retiredHeld) {
@@ -1525,6 +1551,7 @@ export class Terrain {
         : tileStreaming.budget
     const budget = this.rebuilding ? least : this.pace.budget(least, this.along, this.urgentAt())
     const began = performance.now()
+    this.streamed = began + budget
     const waiting = this.open.field.pending + this.scenery.field.pending
     const deadline = began + (waiting ? budget / 2 : budget)
     const priority = (id: number) =>
@@ -1705,5 +1732,6 @@ export class Terrain {
     this.groundTexture.dispose()
     this.scene.remove(this.open.group, this.scenery.group)
     this.farShores?.dispose()
+    this.farShadows?.dispose()
   }
 }

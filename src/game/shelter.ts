@@ -101,6 +101,7 @@ export function litUnder(fragment: string, open: string) {
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 irradiance = mix(vec3(${shelterLight.glow.map((value) => value.toFixed(3)).join(', ')}) * shelterPool(), irradiance, ${open});
+terrainLit = mix(vec2(1.0), terrainLit, ${open});
 iblIrradiance *= mix(${shelterLight.environment.toFixed(3)}, 1.0, ${open});
 #if defined( RE_IndirectSpecular )
 radiance *= mix(${shelterLight.environment.toFixed(3)}, 1.0, ${open});

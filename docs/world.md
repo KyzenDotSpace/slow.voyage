@@ -540,6 +540,11 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   drawn on the ground there, a little more than the ground itself.
 - Grass tufts take the shade they stand in: the extra glow that keeps blades
   bright in sunlight is held back under trees and in the shadow of hills.
+- Hills and mountains shade the valleys, the road and everything on it in the
+  alps, fjords, canyon, highlands and desert. `src/game/terrain-light.ts` bakes
+  how much sky and how much sun each 16 m of ground sees, 3 km around the car,
+  into one small texture that every lit material reads. Forest and jungle do not
+  bake and are lit as before.
 - Soft shadows follow the slope of whatever they fall on, and the offset that
   keeps a surface from shading itself grows with the size of a shadow texel, so
   bodywork, rocks and trunks stay clean instead of showing a stippled hatch.
@@ -582,6 +587,14 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   distant hills instead of a plain gradient, so paint shows moving highlights
   as the car turns. Window glass takes the same reflection much more strongly
   and stays see-through, and lamp lenses keep a faint glow by day.
+- Trees, tall plants and buildings on open ground beyond the sun's shadow map
+  each lay one soft ellipse on the ground, pointing away from the sun and
+  longer as the sun sinks (`src/game/far-shadows.ts`). They fade in over the
+  outer fifth of the shadow map, 60 to 75 m from the car, and out again by
+  800 m, and are one draw for the whole landscape. They share a shader program
+  with the canopy shade, are laid again only when the sun has moved or the
+  chunks change, and rest at night and in rain, storm and fog. A software
+  renderer has none.
 - On a software renderer the picture gives way before the simulation does:
   textures skip anisotropic filtering, the ground drops its bump and close
   detail lookups, and the render resolution steps down whenever frames take

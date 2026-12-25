@@ -19,7 +19,7 @@ const wideNames = [
 ]
 const vertexInputs = 'uniform mat4 modelMatrix; attribute vec3 position; attribute vec3 normal;\n'
 const pixelInputs =
-  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing;\n'
+  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame;\n'
 const kept = [
   'map_fragment',
   'normal_fragment_begin',
@@ -220,7 +220,11 @@ async function sampled(
 ) {
   const { near, wide, old } = await probes()
   const { material } = compiled(settings)
-  const uniforms: Record<string, unknown> = { originSteps: 0, bumpScale: 0.02 }
+  const uniforms: Record<string, unknown> = {
+    originSteps: 0,
+    bumpScale: 0.02,
+    terrainLightFrame: [0, 0, 0, 0],
+  }
   for (const [key, uniform] of Object.entries(material.fieldUniforms)) {
     const value: unknown = uniform.value
     uniforms[key] = value instanceof THREE.Color ? value.toArray() : value
