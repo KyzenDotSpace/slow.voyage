@@ -24,7 +24,15 @@ import {
   unshaded,
 } from './cinema'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { dayChunk, gradeChunk, gradeLut, nightChunk, rainShare } from './grade'
+import {
+  dayChunk,
+  goldenAmount,
+  goldenChunk,
+  gradeChunk,
+  gradeLut,
+  nightChunk,
+  rainShare,
+} from './grade'
 import { lensChunk, sunOnScreen } from './lens'
 import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
@@ -106,6 +114,7 @@ class GlowEffect extends BloomEffect {
 
 class LensEffect extends Effect {
   rush = new THREE.Uniform(0)
+  rushEdge = new THREE.Uniform(0)
   previousClip = new THREE.Uniform(new THREE.Matrix4())
   subjectFrame = new THREE.Uniform(new THREE.Matrix4())
   subjectClip = new THREE.Uniform(new THREE.Matrix4())
@@ -180,6 +189,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     )
     for (const name of [
       'rush',
+      'rushEdge',
       'previousClip',
       'subjectFrame',
       'subjectClip',
@@ -225,6 +235,7 @@ class GradeEffect extends Effect {
   day = new THREE.Uniform(0)
   toe = new THREE.Uniform(0)
   night = new THREE.Uniform(0)
+  golden = new THREE.Uniform(0)
   contrast = new THREE.Uniform<number>(ultraLook.contrast)
   saturation = new THREE.Uniform<number>(ultraLook.saturation)
 
@@ -238,10 +249,12 @@ uniform float saturation;
 uniform float day;
 uniform float toe;
 uniform float night;
+uniform float golden;
 ${exposureChunk}
 ${gradeChunk}
 ${dayChunk}
 ${nightChunk}
+${goldenChunk}
 ${lensChunk}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 light = (inputColor.rgb + sunFlare(inputBuffer, uv)) * exposureScale();
@@ -250,7 +263,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
   float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
   display = mix(vec3(luma), display, saturation);
-  display = grained(nightTone(dayPunch(graded(display), day, toe), night), lensFrame);
+  display = grained(nightTone(goldenTone(dayPunch(graded(display), day, toe), golden), night), lensFrame);
   outputColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
 }`,
       {
@@ -266,6 +279,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       'day',
       'toe',
       'night',
+      'golden',
       'contrast',
       'saturation',
     ] as const)
@@ -300,6 +314,7 @@ export class UltraPipeline {
     depthTexture: new THREE.DepthTexture(1, 1),
   })
   rush = 0
+  rushEdge = 0
   shutter = new Shutter()
   lensRain = 0
   get pane() {
@@ -394,6 +409,7 @@ export class UltraPipeline {
       }
       const lens = this.lens
       lens.rush.value = this.shutter.sample(camera, this.rush)
+      lens.rushEdge.value = this.rushEdge
       lens.previousClip.value.copy(this.shutter.previousClip)
       lens.subjectFrame.value.copy(this.shutter.subjectFrame)
       lens.subjectClip.value.copy(this.shutter.subjectClip)
@@ -432,7 +448,7 @@ export class UltraPipeline {
         ? shaftLook.strength * shaftDaylight(this.air)
         : 0
       const grade = this.grade
-      sunOnScreen(grade.sunSpot.value, camera, this.air.sunDirection)
+      sunOnScreen(grade.sunSpot.value, camera, skyUniforms.skySun.value)
       grade.flareColor.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
       grade.lensFrame.value = this.frame++ % 64
       grade.day.value = this.air.day * rainShare('day', this.air.gloom)
@@ -440,6 +456,7 @@ export class UltraPipeline {
       grade.saturation.value = ultraLook.saturation * rainShare('saturation', this.air.gloom)
       grade.toe.value = dayToe(this.air) * rainShare('toe', this.air.gloom)
       grade.night.value = this.air.night
+      grade.golden.value = goldenAmount(this.air.sunDirection.y, this.air.veil, this.air.day)
       this.exposure.aim(this.air)
       this.exposure.measure(renderer, source.texture)
       this.develop.render(renderer, source, this.graded, 0)

@@ -23,6 +23,16 @@ export const waterBody = {
   probeTexels: 8,
 } as const
 
+export const waterGlitter = {
+  slope: 3.2,
+  sharp: 900,
+  broad: 70,
+  far: [0.6, 7],
+  spark: 9,
+  path: 0.5,
+  pathPower: 28,
+} as const
+
 export function probeBlur(size: number) {
   return size > waterBody.probeTexels ? Math.log2(size / waterBody.probeTexels) : 0
 }
@@ -303,8 +313,13 @@ void main() {
   float film = smoothstep(0.0, ${waterBody.edge.toFixed(2)}, depth);
   fresnel *= mix(1.0, film, liquid);
   vec3 color = mix(body, skyline, fresnel * mix(1.0, 0.86, frozen));
-  float glint = clamp(dot(bounce, sunDirection), 0.0, 1.0);
-  color += sunColor * (pow(glint, 400.0) * 3.0 + pow(glint, 40.0) * 0.12) * glitter * liquid * film;
+  vec3 facet = normalize(vec3(tilt.x * ${(waterBody.tilt * waterGlitter.slope).toFixed(3)}, 1.0, tilt.y * ${(waterBody.tilt * waterGlitter.slope).toFixed(3)}));
+  float glint = clamp(dot(reflect(-viewDirection, facet), sunDirection), 0.0, 1.0);
+  float distant = smoothstep(${waterGlitter.far[0].toFixed(2)}, ${waterGlitter.far[1].toFixed(1)}, footprint);
+  float sharpness = mix(${waterGlitter.sharp.toFixed(1)}, ${waterGlitter.broad.toFixed(1)}, distant);
+  float spark = pow(glint, sharpness) * ${waterGlitter.spark.toFixed(2)} * mix(1.0, ${Math.sqrt(waterGlitter.broad / waterGlitter.sharp).toFixed(3)}, distant);
+  float path = pow(clamp(dot(bounce, sunDirection), 0.0, 1.0), ${waterGlitter.pathPower.toFixed(1)}) * ${waterGlitter.path.toFixed(2)};
+  color += sunColor * (spark + path) * glitter * liquid * film;
   float mirror = liquid * clamp(0.15 + fresnel * 0.85, 0.0, 0.92) * film * mirrorShare * mix(1.0, ${waterCover.mirror.toFixed(2)}, waterVeil);
   gl_FragColor = vec4(color, 1.0 + mirror);
   #include <tonemapping_fragment>

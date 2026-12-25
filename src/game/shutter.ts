@@ -14,7 +14,24 @@ export const shutterLook = {
   beside: 2,
   ground: 0.11,
   margin: { side: 0.35, end: 0.42 },
+  rim: [0.2, 0.62],
+  centre: 0.35,
+  boost: 0.4,
+  fast: [20, 62],
 } as const
+
+export function speedSmear(speed: number, rush: number) {
+  if (rush <= 0) return 0
+  const [from, to] = shutterLook.fast
+  const amount = Math.min(1, Math.max(0, (Math.abs(speed) - from) / (to - from)))
+  return amount * amount * (3 - 2 * amount)
+}
+
+export function smearGain(rim: number, edge: number) {
+  const keep = 1 + (shutterLook.centre - 1) * edge
+  const reach = 1 + shutterLook.boost * edge
+  return keep + (reach - keep) * rim
+}
 
 export function shutterTaps(pixels: number) {
   const { spacing, fewest, most } = shutterLook
@@ -91,11 +108,25 @@ uniform mat4 subjectClip;
 uniform mat4 wheelFrame;
 uniform mat4 hubData;
 uniform vec4 spin;
-uniform vec3 subjectBounds;`
+uniform vec3 subjectBounds;
+uniform float rushEdge;`
 
 export function expose(texture: string, uv: string, depth: string) {
-  const { spacing, fewest, most, bodyTaps, bodyReach, bodyLongest, nearer, slack, beside, ground } =
-    shutterLook
+  const {
+    spacing,
+    fewest,
+    most,
+    bodyTaps,
+    bodyReach,
+    bodyLongest,
+    nearer,
+    slack,
+    beside,
+    ground,
+    rim,
+    centre,
+    boost,
+  } = shutterLook
   const depthAt = (spot: string) =>
     texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
   return `
@@ -112,7 +143,9 @@ export function expose(texture: string, uv: string, depth: string) {
       vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
       float travel = length(flow);
       if (travel > 0.00055) {
-        vec2 smear = flow * min(1.0,rushReach/travel) * moving;
+        float rim = smoothstep(${rim[0].toFixed(2)}, ${rim[1].toFixed(2)}, length((${uv} - 0.5) * vec2(aspect, 1.0)));
+        float gain = mix(mix(1.0, ${centre.toFixed(2)}, rushEdge), 1.0 + ${boost.toFixed(2)} * rushEdge, rim);
+        vec2 smear = flow * gain * min(1.0, rushReach * max(gain, 1.0) / (travel * gain)) * moving;
         float pixels = length(smear * vec2(textureSize(${texture}, 0)));
         int count = int(clamp(ceil(pixels / ${spacing.toFixed(1)}), ${fewest.toFixed(1)}, ${most.toFixed(1)}));
         vec2 stride = smear / float(count);

@@ -2,7 +2,16 @@ import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { type AtmosphereProfile, openAir } from './atmosphere'
 import { ExposureMeter, exposureChunk } from './exposure'
-import { dayChunk, dayLook, gradeChunk, gradeLut, nightChunk, rainShare } from './grade'
+import {
+  dayChunk,
+  dayLook,
+  goldenAmount,
+  goldenChunk,
+  gradeChunk,
+  gradeLut,
+  nightChunk,
+  rainShare,
+} from './grade'
 import { lensChunk, lensLook, sunOnScreen } from './lens'
 import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
 import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
@@ -376,6 +385,7 @@ export class CinematicPipeline {
   private dark = blank(0)
   private clear = blank(255)
   rush = 0
+  rushEdge = 0
   shutter = new Shutter()
   lensRain = 0
   pane = new RainPane()
@@ -525,6 +535,7 @@ uniform float noon;
 uniform float day;
 uniform float toe;
 uniform float night;
+uniform float golden;
 uniform float saturation;
 uniform float vignette;
 uniform float aspect;
@@ -544,6 +555,7 @@ ${exposureChunk}
 ${gradeChunk}
 ${dayChunk}
 ${nightChunk}
+${goldenChunk}
 ${lensChunk}
 float grain(vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -612,7 +624,7 @@ void main() {
     display = mix(display, crisp, (1.0 - solid) * noon);
     display = mix(display, max(display, vec3(${noonGrade.floor.toFixed(3)})), noon);
   }
-  display = mix(display, nightTone(dayPunch(graded(display), day, toe), night), haze);
+  display = mix(display, nightTone(goldenTone(dayPunch(graded(display), day, toe), golden), night), haze);
   if (noon > 0.0) {
     vec4 skyRay = unprojection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     float skyRise = dot(normalize(skyRay.xyz / skyRay.w), viewUp);
@@ -641,10 +653,12 @@ void main() {
       day: { value: 0 },
       toe: { value: 0 },
       night: { value: 0 },
+      golden: { value: 0 },
       saturation: { value: cinemaLook.saturation },
       vignette: { value: cinemaLook.vignette },
       aspect: { value: 1 },
       rush: { value: 0 },
+      rushEdge: { value: 0 },
       previousClip: { value: this.shutter.previousClip },
       subjectFrame: { value: this.shutter.subjectFrame },
       subjectClip: { value: this.shutter.subjectClip },
@@ -844,6 +858,7 @@ void main() {
     develop.shadeTexel?.value.set(1 / (shadeImage?.width || 1), 1 / (shadeImage?.height || 1))
     if (develop.aspect) develop.aspect.value = this.scene.width / this.scene.height
     if (develop.rush) develop.rush.value = this.shutter.sample(camera, this.rush * this.finish)
+    if (develop.rushEdge) develop.rushEdge.value = this.rushEdge * this.finish
     if (develop.haze) develop.haze.value = this.finish
     if (develop.vignette) develop.vignette.value = cinemaLook.vignette * this.finish
     if (develop.contrast)
@@ -859,6 +874,9 @@ void main() {
     if (develop.toe)
       develop.toe.value = dayToe(this.air) * this.finish * rainShare('toe', this.air.gloom)
     if (develop.night) develop.night.value = this.air.night
+    if (develop.golden)
+      develop.golden.value =
+        goldenAmount(this.air.sunDirection.y, this.air.veil, this.air.day) * this.finish
     this.bind(this.develop, 'depth', this.scene.depthTexture)
     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
     develop.projection?.value.copy(camera.projectionMatrix)
@@ -878,7 +896,7 @@ void main() {
     if (develop.airDensity) develop.airDensity.value = this.air.density
     if (develop.airFalloff) develop.airFalloff.value = this.air.falloff
     if (develop.valleyHaze) develop.valleyHaze.value = this.air.valley
-    sunOnScreen(develop.sunSpot?.value, camera, this.air.sunDirection)
+    sunOnScreen(develop.sunSpot?.value, camera, skyUniforms.skySun.value)
     develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
     if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
     this.exposure.aim(this.air)

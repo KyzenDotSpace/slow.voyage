@@ -114,6 +114,7 @@ export const wetLook = {
 export function nightFilm(dim: number) {
   return 1 + (wetLook.filmNight - 1) * Math.min(1, Math.max(0, dim)) ** 3
 }
+export const drySheen = { power: 9, gain: 0.26, wetKeep: 0.4 } as const
 
 const fixed = (value: number, digits = 3) => value.toFixed(digits)
 
@@ -811,6 +812,8 @@ float roadSunward = dot(roadMirrorFlat, roadSunFlat) / max(length(roadMirrorFlat
 float roadSunLow = 1.0 - smoothstep(0.2, 0.75, dot(roadSunToward, roadSunUp));
 roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)}, roadSunward * 0.5 + 0.5), roadSunLow);
 gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
+float roadDryGlow = pow(max(dot(roadSunMirror, roadSunToward), 0.0), ${fixed(drySheen.power, 1)}) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
+gl_FragColor.rgb += directLight.color * roadDryGlow * ${fixed(drySheen.gain)};
 #endif
 gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
 float roadRippled = clamp(length(normal - nonPerturbedNormal) * ${fixed(wetLook.puddleImage.tilt, 1)}, 0.0, 1.0) * roadRain;
