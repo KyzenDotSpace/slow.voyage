@@ -4,7 +4,14 @@ import sharp from 'sharp'
 import { landscapeIds } from '../src/game/landscapes'
 import { encodeSpot } from '../src/game/share'
 import { defaults, type Settings } from '../src/game/world'
-import { changedRegions, type Region } from './artifact-regions'
+import {
+  changedRegions,
+  crawlingRegions,
+  type Look,
+  nearness,
+  type Region,
+  stillAhead,
+} from './artifact-regions'
 import { browserExecutable } from './browser'
 import { option } from './media-capture'
 import { watchScenery } from './pop-count'
@@ -15,7 +22,13 @@ const conditions = {
 } as const
 type Condition = keyof typeof conditions
 
-const pacing = { fps: 20, every: 5, cockpitEvery: 20, probe: { width: 480, height: 270 } }
+const pacing = {
+  fps: 60,
+  every: 15,
+  cockpitEvery: 60,
+  crawlEvery: 300,
+  probe: { width: 480, height: 270 },
+}
 
 interface Sample {
   time: number
@@ -25,6 +38,8 @@ interface Sample {
 }
 
 export interface Finding extends Region {
+  kind: 'change' | 'crawl' | 'sudden'
+  away?: number
   time: number
   s: number
   x: number
@@ -70,12 +85,39 @@ function takeOver(size: { width: number; height: number }) {
   const shot = () => canvas.toDataURL('image/jpeg', 0.9).split(',')[1] ?? ''
   const { renderer, scene: world, camera: lens } = voyage
   const Target = voyage.cinema.scene.constructor
-  const target = new Target(size.width, size.height, { type: voyage.cinema.scene.texture.type })
+  const type = voyage.cinema.scene.texture.type
+  const Depth = voyage.cinema.scene.depthTexture.constructor
+  const target = new Target(size.width, size.height, { type, depthTexture: new Depth(1, 1) })
+  const ranges = new Target(size.width, size.height, { type, depthBuffer: false })
+  const ranger = voyage.cinema.bright.clone()
+  ranger.uniforms = {
+    depth: { value: target.depthTexture },
+    unprojection: { value: lens.projectionMatrixInverse },
+  }
+  ranger.fragmentShader = `uniform sampler2D depth;
+uniform mat4 unprojection;
+varying vec2 vUv;
+void main() {
+  vec4 view = unprojection * vec4(vUv * 2.0 - 1.0, texture2D(depth, vUv).x * 2.0 - 1.0, 1.0);
+  gl_FragColor = vec4(min(60000.0, -view.z / view.w));
+}`
   const half = (bits: number) => {
     const exponent = (bits >> 10) & 31
     const part = bits & 1023
     if (exponent === 0) return part * 2 ** -24
     return exponent === 31 ? 65504 : (1 + part / 1024) * 2 ** (exponent - 15)
+  }
+  const shadows = renderer.shadowMap
+  let shaded: 'whole' | 'still' | null = null
+  const shade = (kind: 'whole' | 'still') => {
+    shadows.autoUpdate = shaded !== kind
+    shaded = kind
+  }
+  const encoded = (bytes: Uint8Array) => {
+    let text = ''
+    for (let at = 0; at < bytes.length; at += 32766)
+      text += String.fromCharCode(...bytes.subarray(at, at + 32766))
+    return btoa(text)
   }
   const levels = Uint8Array.from({ length: 65536 }, (_, bits) =>
     bits & 32768 ? 0 : 255 * (1 - Math.exp(-1.6 * half(bits))) ** (1 / 2.2),
@@ -110,18 +152,17 @@ function takeOver(size: { width: number; height: number }) {
         node.intensity = intensity
       })
     })
-    for (const lamp of wet.roadLampGlow.value) {
-      const glow = lamp.clone()
-      lamp.setRGB(0, 0, 0)
-      kept.push(() => lamp.copy(glow))
-    }
-    for (const beam of wet.roadBeams.value) {
-      const { w } = beam
-      beam.w = 0
-      kept.push(() => {
-        beam.w = w
-      })
-    }
+    const road = voyage.terrain.roadSurface
+    const { beamSource } = road
+    road.beamSource = null
+    kept.push(() => {
+      road.beamSource = beamSource
+    })
+    const centre = wet.roadPathCenter.value
+    wet.roadPathCenter.value = 1e6
+    kept.push(() => {
+      wet.roadPathCenter.value = centre
+    })
     for (const held of [
       wet.roadRain,
       wet.roadProbeLive,
@@ -151,6 +192,7 @@ function takeOver(size: { width: number; height: number }) {
       clock.base += seconds * 1000
       clock.began = real()
       clock.live = true
+      shaded = null
       voyage.drawScene = sorted
       voyage.render(clock.base)
       delete voyage.drawScene
@@ -182,7 +224,12 @@ function takeOver(size: { width: number; height: number }) {
       camera.updateProjectionMatrix()
       voyage.sky.position.copy(held.position)
       const relight = darkened()
+      const { mirrorScene } = voyage
+      voyage.mirrorScene = () => {}
+      voyage.water.reflect(null)
+      voyage.terrain.roadSurface.reflect(null)
       run()
+      voyage.mirrorScene = mirrorScene
       relight()
       voyage.sky.position.copy(lens.position)
       for (const [group, visible] of shown) group.visible = visible
@@ -201,12 +248,14 @@ function takeOver(size: { width: number; height: number }) {
       voyage.view.motion = motion
     },
     picture() {
+      shade('whole')
       stage.draw()
       return shot()
     },
     probe() {
       const { width, height } = size
       const read = new Uint16Array(width * height * 4)
+      const far = new Uint16Array(width * height * 4)
       stage.steady(() => {
         const eye = lens.position.z
         voyage.terrain.boulders?.sort(lens, voyage.sun, voyage.car.group.position)
@@ -214,8 +263,11 @@ function takeOver(size: { width: number; height: number }) {
         voyage.terrain.trees.update(lens, voyage.sun)
         world.updateMatrixWorld()
         renderer.setRenderTarget(target)
+        shade('still')
         renderer.render(world, lens)
         renderer.readRenderTargetPixels(target, 0, 0, width, height, read)
+        voyage.cinema.draw(ranger, ranges)
+        renderer.readRenderTargetPixels(ranges, 0, 0, width, height, far)
         renderer.setRenderTarget(null)
         lens.position.z = eye
       })
@@ -226,10 +278,33 @@ function takeOver(size: { width: number; height: number }) {
             bytes[(y * width + x) * 3 + channel] = levels[
               read[((height - 1 - y) * width + x) * 4 + channel] as number
             ] as number
-      let text = ''
-      for (let at = 0; at < bytes.length; at += 32766)
-        text += String.fromCharCode(...bytes.subarray(at, at + 32766))
-      return btoa(text)
+      const metres = new Uint16Array(width * height)
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++)
+          metres[y * width + x] = half(far[((height - 1 - y) * width + x) * 4] as number)
+      const ahead = new Vector(0, 0, -1).applyQuaternion(held.quaternion)
+      const passed = ahead.dot(lens.position.clone().sub(held.position))
+      return { image: encoded(bytes), far: encoded(new Uint8Array(metres.buffer)), passed }
+    },
+    crawl(shift: number) {
+      const { width, height } = canvas
+      const read = new Uint8Array(width * height * 4)
+      const context = renderer.getContext() as WebGL2RenderingContext
+      stage.steady(() => {
+        shade('still')
+        lens.setViewOffset(width, height, shift, 0, width, height)
+        stage.draw()
+        context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, read)
+        lens.clearViewOffset()
+      })
+      const bytes = new Uint8Array(width * height * 3)
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++)
+          for (let channel = 0; channel < 3; channel++)
+            bytes[(y * width + x) * 3 + channel] = read[
+              ((height - 1 - y) * width + x) * 4 + channel
+            ] as number
+      return encoded(bytes)
     },
     cockpit() {
       const { settings } = voyage
@@ -257,7 +332,7 @@ type Stage = {
   step(seconds: number): void
   hold(): void
   picture(): string
-  probe(): string
+  probe(): { image: string; far: string; passed: number }
   cockpit(): string
   where(): { s: number; x: number; speed: number }
 }
@@ -290,21 +365,73 @@ export async function start(page: Page, base: string, settings: Settings, along:
   await page.evaluate(takeOver, pacing.probe)
 }
 
-async function hunt(page: Page, out: string, seconds: number) {
-  for (const folder of ['chase', 'cockpit', 'probe'])
+async function hunt(
+  page: Page,
+  out: string,
+  seconds: number,
+  size: { width: number; height: number },
+  frames: boolean,
+  again: ReadonlySet<number> | null = null,
+) {
+  for (const folder of ['chase', 'cockpit', 'probe', 'crawl'])
     await mkdir(`${out}/${folder}`, { recursive: true })
-  const { probe: size, fps, every, cockpitEvery } = pacing
+  const { probe: small, fps, every, cockpitEvery, crawlEvery } = pacing
   const samples: Sample[] = []
   const findings: Finding[] = []
   const began = performance.now()
   const save = (path: string, image: string) =>
     Bun.write(`${out}/${path}`, Buffer.from(image, 'base64'))
   const keep = (name: string, image: Uint8Array) =>
-    sharp(image, { raw: { ...size, channels: 3 } })
+    sharp(image, { raw: { ...small, channels: 3 } })
       .webp({ lossless: true })
       .toFile(`${out}/probe/${name}.webp`)
-  const probe = async () =>
-    new Uint8Array(Buffer.from(await staged<string>(page, 'probe'), 'base64'))
+  const probe = async (): Promise<Look> => {
+    const { image, far, passed } = await staged<ReturnType<Stage['probe']>>(page, 'probe')
+    const metres = new Uint8Array(Buffer.from(far, 'base64'))
+    return {
+      image: new Uint8Array(Buffer.from(image, 'base64')),
+      metres: new Uint16Array(metres.buffer),
+      passed,
+    }
+  }
+  const crawl = async (name: string) => {
+    const [still = new Uint8Array(), half = new Uint8Array()] = await Promise.all(
+      [0, 0.5].map(async (shift) => {
+        const image = await page.evaluate(
+          (by) => (Reflect.get(window, 'stage') as { crawl(shift: number): string }).crawl(by),
+          shift,
+        )
+        return new Uint8Array(Buffer.from(image, 'base64'))
+      }),
+    )
+    await sharp(still, { raw: { ...size, channels: 3 } })
+      .webp({ lossless: true })
+      .toFile(`${out}/crawl/${name}.webp`)
+    return crawlingRegions(still, half, size.width, size.height)
+  }
+  const compare = async (
+    before: Look,
+    after: Look,
+    kind: Finding['kind'],
+    name: string,
+    time: number,
+    { s, x }: { s: number; x: number },
+  ) => {
+    const image = stillAhead(before, after)
+    for (const region of changedRegions(before.image, image, small.width, small.height))
+      findings.push({
+        kind,
+        time,
+        s,
+        x,
+        away: Math.min(
+          nearness(before.metres, region, small.width),
+          nearness(after.metres, region, small.width),
+        ),
+        ...region,
+      })
+    await keep(`${name}-after`, after.image)
+  }
   const step = () =>
     page.evaluate(
       (dt) => (Reflect.get(window, 'stage') as { step(dt: number): void }).step(dt),
@@ -325,27 +452,39 @@ async function hunt(page: Page, out: string, seconds: number) {
     )
   for (let frame = 0; frame < fps; frame++) await step()
   await page.evaluate(watchScenery, { limit: (seconds + 1) * 1000, behind: false })
-  const frames = seconds * fps
-  let before: Uint8Array | null = null
-  for (let frame = 0; frame <= frames; frame++) {
+  const last = seconds * fps
+  let before: Look | null = null
+  for (let frame = 0; frame <= last; frame++) {
     if (frame) await step()
     if (frame % every) continue
     const time = frame / fps
     const name = time.toFixed(2).padStart(5, '0')
     const at = await staged<{ s: number; x: number; speed: number }>(page, 'where')
     samples.push({ time, ...at })
-    await save(`chase/${name}.jpg`, await staged<string>(page, 'picture'))
-    if (frame % cockpitEvery) continue
-    if (before) {
-      const after = await probe()
-      const regions = changedRegions(before, after, size.width, size.height)
-      for (const region of regions) findings.push({ time, s: at.s, x: at.x, ...region })
-      await keep(`${name}-after`, after)
+    if (again) {
+      if (before) {
+        const after = await probe()
+        await compare(before, after, 'sudden', name, time, at)
+        before = after
+      }
+      if (frame % fps) continue
+      before = null
+      if (!again.has(time + 1)) continue
+      await staged(page, 'hold')
+      before = await probe()
+      await keep(`${name}-held`, before.image)
+      continue
     }
+    if (frames) await save(`chase/${name}.jpg`, await staged<string>(page, 'picture'))
+    if (frame % cockpitEvery) continue
+    if (frames) await save(`cockpit/${name}.jpg`, await staged<string>(page, 'cockpit'))
+    if (before) await compare(before, await probe(), 'change', name, time, at)
     await staged(page, 'hold')
     before = await probe()
-    await keep(`${name}-held`, before)
-    await save(`cockpit/${name}.jpg`, await staged<string>(page, 'cockpit'))
+    await keep(`${name}-held`, before.image)
+    if (frame % crawlEvery === 0)
+      for (const region of await crawl(name))
+        findings.push({ kind: 'crawl', time, s: at.s, x: at.x, ...region })
     if (frame % (fps * 5) === 0) {
       const spent = ((performance.now() - began) / 1000).toFixed(0)
       console.log(`${out} ${name}s s=${at.s.toFixed(0)} ${findings.length} regions, ${spent} s`)
@@ -371,8 +510,6 @@ if (import.meta.main) {
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
       })
       try {
-        const page = await browser.newPage({ viewport: { width, height } })
-        page.on('pageerror', (error) => console.log(`page error: ${error.message}`))
         const settings = {
           ...defaults,
           landscape: landscape as Settings['landscape'],
@@ -382,9 +519,32 @@ if (import.meta.main) {
           cinematicAutodrive: false,
           volume: 0,
         }
-        await start(page, base, settings, Number(option('along') ?? 400))
-        const findings = await hunt(page, `${out}/${landscape}-${condition}`, seconds)
-        console.log(`${landscape} ${condition}: ${findings.length} changed regions`)
+        const folder = `${out}/${landscape}-${condition}`
+        const drive = async (to: string, again: ReadonlySet<number> | null) => {
+          const page = await browser.newPage({ viewport: { width, height } })
+          page.on('pageerror', (error) => console.log(`page error: ${error.message}`))
+          await start(page, base, settings, Number(option('along') ?? 400))
+          const last = again ? Math.max(...again) : seconds
+          const found = await hunt(
+            page,
+            to,
+            last,
+            { width, height },
+            option('frames') !== 'no',
+            again,
+          )
+          await page.close()
+          return found
+        }
+        const findings = await drive(folder, null)
+        const crawls = findings.filter(({ kind }) => kind === 'crawl')
+        const doubts = new Set(
+          findings.filter(({ kind }) => kind === 'change').map(({ time }) => time),
+        )
+        const sudden = doubts.size ? await drive(`${folder}/again`, doubts) : []
+        console.log(
+          `${landscape} ${condition}: ${sudden.length} sudden changes, ${doubts.size} seconds with slower ones, ${crawls.length} crawling regions`,
+        )
       } finally {
         await browser.close()
       }
