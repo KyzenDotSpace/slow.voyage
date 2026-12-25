@@ -8,6 +8,7 @@ import supercarLongtailUrl from '../assets/models/cars/supercar-longtail.glb?url
 import supercarTrackUrl from '../assets/models/cars/supercar-track.glb?url'
 import touringUrl from '../assets/models/cars/touring.glb?url'
 import { type BodyChoice, bodyFootprint, bodyFor, type CarBody } from './car-bodies'
+import { mergeFinishes } from './car-finish'
 import { aimDoorGlass, polishGlass } from './door-glass'
 import { doorEye } from './driver-eye'
 import { fitCar } from './engines'
@@ -179,15 +180,16 @@ function plateFace(text: string) {
 }
 
 function shadePaint(model: VehicleModel, shell: THREE.Object3D) {
-  let shaded = false
+  let shaded = 0
+  const read = (part: THREE.Mesh) => {
+    shaded = Math.max(shaded, part.geometry.getAttribute('color')?.itemSize ?? 0)
+  }
   shell.traverse((part) => {
-    if (part instanceof THREE.Mesh && part.material === model.body)
-      shaded ||= part.geometry.hasAttribute('color')
+    if (part instanceof THREE.Mesh && part.material === model.body) read(part)
   })
   for (const spin of model.wheels)
     spin.traverse((part) => {
-      if (part instanceof THREE.Mesh && part.material === model.body)
-        shaded ||= part.geometry.hasAttribute('color')
+      if (part instanceof THREE.Mesh && part.material === model.body) read(part)
     })
   if (!shaded) return
   model.group.traverse((part) => {
@@ -197,7 +199,7 @@ function shadePaint(model: VehicleModel, shell: THREE.Object3D) {
     const count = part.geometry.getAttribute('position').count
     part.geometry.setAttribute(
       'color',
-      new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3),
+      new THREE.BufferAttribute(new Float32Array(count * shaded).fill(1), shaded),
     )
   })
   model.body.vertexColors = true
@@ -324,6 +326,8 @@ export function dressVehicle(
         if (lean && spin.parent && spec.front.test(wheel.node.name))
           spin.parent.position.x -= Math.sign(spin.parent.position.x) * tourerTrim.tuck
       }
+      const plates = new Set<THREE.Material>()
+      const tyres = new Set<THREE.Material>()
       const viewer = doorEye(vehicle, bodyFootprint(settings).halfWidth)
       shell.traverse((part) => {
         if (!(part instanceof THREE.Mesh)) return
@@ -354,6 +358,7 @@ export function dressVehicle(
                   geometry.setAttribute('uv', uv)
                 }
               }
+              plates.add(material)
               material.map = plateFace(plateText(spec.body?.id ?? vehicle))
               material.color.set('#ffffff')
               material.roughness = 0.42
@@ -410,6 +415,7 @@ export function dressVehicle(
           part.castShadow = true
           if (!Array.isArray(part.material)) {
             const material = part.material
+            if (material.name === 'tyre') tyres.add(material)
             if (
               !owned.has(material) &&
               material instanceof THREE.MeshStandardMaterial &&
@@ -459,8 +465,21 @@ export function dressVehicle(
         for (const glow of heads)
           glow.emissiveIntensity = night ? lampGlow.headNight : lensGlow.head
       }
-      for (const mesh of generated) mesh.visible = false
+      for (const mesh of generated) {
+        mesh.removeFromParent()
+        mesh.geometry.dispose()
+      }
       shadePaint(model, shell)
+      const turning = vehicle === 'roadster' ? shell.getObjectByName('SteeringColumn') : null
+      for (const material of mergeFinishes(exterior, {
+        frames: [
+          ...model.wheels.flatMap((spin) => (spin.parent ? [spin, spin.parent] : [spin])),
+          ...(turning ? [turning] : []),
+        ],
+        separate: lean ? /^(seam|lens.*)$/ : /^lens/,
+        skip: new Set<THREE.Material>([...tails, ...heads, ...plates, ...tyres]),
+      }))
+        owned.add(material)
       onReady?.()
     },
     undefined,

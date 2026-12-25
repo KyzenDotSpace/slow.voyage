@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { BrakeType } from './brakes'
+import { finishRanges } from './car-finish'
 import { measureTyre } from './rims'
 import { restyles } from './wheel-styling'
 import type { Vehicle } from './world'
@@ -59,14 +60,15 @@ export function discPlate(spin: THREE.Object3D, outward: number): DiscPlate | nu
   let face = outward > 0 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY
   let outer = 0
   spin.traverseVisible((part) => {
-    if (!(part instanceof THREE.Mesh) || part.name === glowName || !named(part, /steel/i)) return
+    if (!(part instanceof THREE.Mesh) || part.name === glowName) return
     placement.multiplyMatrices(inverse, part.matrixWorld)
     const position = part.geometry.getAttribute('position')
-    for (let index = 0; index < position.count; index++) {
-      point.fromBufferAttribute(position, index).applyMatrix4(placement)
-      face = outward > 0 ? Math.max(face, point.x) : Math.min(face, point.x)
-      outer = Math.max(outer, Math.hypot(point.y, point.z))
-    }
+    for (const { from, count } of finishRanges(part, /steel/i))
+      for (let index = from; index < from + count; index++) {
+        point.fromBufferAttribute(position, index).applyMatrix4(placement)
+        face = outward > 0 ? Math.max(face, point.x) : Math.min(face, point.x)
+        outer = Math.max(outer, Math.hypot(point.y, point.z))
+      }
   })
   if (outer > 0) {
     const centre = tyre?.centre ?? 0

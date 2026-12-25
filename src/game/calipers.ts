@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { BrakeType } from './brakes'
+import { finishRanges } from './car-finish'
 import { measureTyre } from './rims'
 
 export const caliperLook = {
@@ -59,16 +60,17 @@ export function caliperSeat(spin: THREE.Object3D, outward: number): CaliperSeat 
   const found: number[] = []
   let widest = 0
   spin.traverseVisible((part) => {
-    if (!(part instanceof THREE.Mesh) || part.name === caliperName || !named(part, /steel/i)) return
+    if (!(part instanceof THREE.Mesh) || part.name === caliperName) return
     placement.multiplyMatrices(inverse, part.matrixWorld)
     const position = part.geometry.getAttribute('position')
-    for (let index = 0; index < position.count; index++) {
-      point.fromBufferAttribute(position, index).applyMatrix4(placement)
-      if ((point.x - middle) * outward > 0) continue
-      const radius = Math.hypot(point.y, point.z)
-      widest = Math.max(widest, radius)
-      found.push(point.x, radius)
-    }
+    for (const { from, count } of finishRanges(part, /steel/i))
+      for (let index = from; index < from + count; index++) {
+        point.fromBufferAttribute(position, index).applyMatrix4(placement)
+        if ((point.x - middle) * outward > 0) continue
+        const radius = Math.hypot(point.y, point.z)
+        widest = Math.max(widest, radius)
+        found.push(point.x, radius)
+      }
   })
   if (widest > 0) {
     let low = Number.POSITIVE_INFINITY

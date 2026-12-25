@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { finishRanges } from './car-finish'
 import { loadPerson, solveLimb } from './garage-crew'
 import { steeringRatio } from './steering-wheel'
 import type { Settings } from './world'
@@ -89,7 +90,7 @@ export class SeatedDriver {
     let pivot = column.getObjectByName('RimPivot')
     if (!pivot) {
       const rim = column.children.find(
-        (part) => part instanceof THREE.Mesh && part.material.name === 'trim_black',
+        (part) => part instanceof THREE.Mesh && finishRanges(part, /^trim_black$/).length > 0,
       )
       pivot = new THREE.Group()
       pivot.name = 'RimPivot'

@@ -11,7 +11,7 @@ import {
   type LoftVehicleId,
   loftVehicles,
 } from './loft-vehicles'
-import { batchUntexturedMeshes } from './mesh-batch'
+import { batchMeshes } from './mesh-batch'
 import { createPaint } from './paint'
 import { glassFace, reflectSkyline } from './skyline'
 import type { WheelState } from './suspension'
@@ -167,13 +167,13 @@ export class LoftCarModel {
         const track = geometry.track[1 - axle] ?? dimensions.trackWidth
         pivot.position.set(side * track * 0.5, radius, z)
         pivot.add(spin)
-        batchUntexturedMeshes(spin)
+        batchMeshes(spin)
         this.wheels.push(spin)
         this.wheelPivots.push(pivot)
         this.wheelRadii.push(radius)
         this.exterior.add(pivot)
       }
-    batchUntexturedMeshes(this.exterior, this.wheelPivots)
+    batchMeshes(this.exterior, this.wheelPivots)
     this.group.add(this.exterior, this.firstPerson)
     this.group.traverse((object) => {
       if (object instanceof THREE.Mesh) {

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { finishRanges } from './car-finish'
 import { coachworks, dressVehicle, supercarCoachworks } from './coachwork'
 import { GrimeUniforms, grimeVehicle, takesGrime } from './grime'
 import { createVehicleModel, type VehicleModel } from './model'
@@ -97,7 +98,11 @@ describe('dirt reaches the whole car', () => {
       })
       grimeVehicle(model.exterior ?? model.group, grime)
       const { all, soiled } = expectSoiled(model)
-      const names = new Set(soiled.map((look) => look.name))
+      const names = new Set<string>()
+      model.exterior?.traverse((part) => {
+        if (part instanceof THREE.Mesh && soiled.includes(part.material))
+          for (const { name } of finishRanges(part, /./)) names.add(name)
+      })
       expect(soiled).toContain(model.body)
       for (const name of ['tyre', 'underbody'])
         expect({ name, soiled: names.has(name) }).toEqual({ name, soiled: true })

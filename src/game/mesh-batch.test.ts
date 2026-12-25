@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { batchUntexturedMeshes } from './mesh-batch'
+import { batchInstances, batchMeshes } from './mesh-batch'
+import { stitchLine } from './trim'
 
 function worldVertices(root: THREE.Group) {
   root.updateMatrixWorld(true)
@@ -56,7 +57,7 @@ test('static batching preserves world surfaces, animation ownership, and shared 
     sharedDisposals = 0
   retired.addEventListener('dispose', () => retiredDisposals++)
   shared.addEventListener('dispose', () => sharedDisposals++)
-  batchUntexturedMeshes(root, [pivot])
+  batchMeshes(root, [pivot])
   expect(worldVertices(root)).toEqual(before)
   expect(wheel.parent).toBe(pivot)
   expect(root.getObjectById(wheel.id)).toBe(wheel)
@@ -77,4 +78,78 @@ test('static batching preserves world surfaces, animation ownership, and shared 
   expect(sharedDisposals).toBe(1)
   paint.dispose()
   trim.dispose()
+})
+
+test('patterned surfaces keep their texture coordinates when they are joined', () => {
+  const root = new THREE.Group()
+  const cloth = new THREE.MeshStandardMaterial({ map: new THREE.Texture() })
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(1, 0.2, 0.4), cloth)
+  const roll = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), cloth)
+  roll.position.set(0.2, 0.4, 0.1)
+  roll.rotation.x = 0.6
+  root.add(pad, roll)
+  const spots = () => {
+    root.updateMatrixWorld(true)
+    const found: string[] = []
+    root.traverse((part) => {
+      if (!(part instanceof THREE.Mesh)) return
+      const { position, uv } = part.geometry.attributes
+      const index = part.geometry.getIndex()
+      for (let at = 0; at < (index?.count ?? position.count); at++) {
+        const vertex = index ? index.getX(at) : at
+        const place = new THREE.Vector3()
+          .fromBufferAttribute(position, vertex)
+          .applyMatrix4(part.matrixWorld)
+        found.push(
+          [...place.toArray(), uv.getX(vertex), uv.getY(vertex)]
+            .map((value) => Math.round(value * 10000) / 10000 + 0)
+            .join(),
+        )
+      }
+    })
+    return found.sort()
+  }
+  const before = spots()
+  batchMeshes(root)
+  expect(root.children).toHaveLength(1)
+  expect(spots()).toEqual(before)
+})
+
+test('stitching in one thread becomes one draw with every stitch where it was', () => {
+  const root = new THREE.Group()
+  const thread = new THREE.MeshStandardMaterial()
+  const spin = new THREE.Group()
+  const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+  const seams = [
+    stitchLine([at(0, 0, 0), at(0, 0, 0.2)], thread),
+    stitchLine([at(1, 0, 0), at(1, 0.1, 0.2)], thread),
+  ]
+  seams[1]?.position.set(0, 0.3, 0)
+  const turning = stitchLine([at(0, 0, 0), at(0.1, 0, 0)], thread)
+  spin.add(turning)
+  root.add(...seams, spin)
+  const stitches = () => {
+    root.updateMatrixWorld(true)
+    const found: string[] = []
+    root.traverse((part) => {
+      if (!(part instanceof THREE.InstancedMesh)) return
+      const matrix = new THREE.Matrix4()
+      for (let index = 0; index < part.count; index++) {
+        part.getMatrixAt(index, matrix)
+        found.push(
+          matrix
+            .premultiply(part.matrixWorld)
+            .toArray()
+            .map((value) => Math.round(value * 10000) / 10000 + 0)
+            .join(),
+        )
+      }
+    })
+    return found.sort()
+  }
+  const before = stitches()
+  batchInstances(root, [spin])
+  expect(turning.parent).toBe(spin)
+  expect(root.children).toHaveLength(2)
+  expect(stitches()).toEqual(before)
 })

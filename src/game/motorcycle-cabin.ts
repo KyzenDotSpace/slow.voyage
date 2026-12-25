@@ -14,7 +14,7 @@ import {
   speedMaximum,
   textGeometry,
 } from './gauges'
-import { batchUntexturedMeshes } from './mesh-batch'
+import { batchMeshes } from './mesh-batch'
 import { bikes } from './motorcycles'
 import type { Settings } from './world'
 
@@ -419,7 +419,7 @@ export function createMotorcycleCabin(
     }
   }
   const animated: THREE.Object3D[] = [turn, ...(mountedOnBars ? [] : [clocks])]
-  batchUntexturedMeshes(group, animated)
+  batchMeshes(group, animated)
   group.traverse((object) => {
     if (object instanceof THREE.Mesh) object.receiveShadow = true
   })
