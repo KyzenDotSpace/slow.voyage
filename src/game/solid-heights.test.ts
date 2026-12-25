@@ -71,7 +71,7 @@ test.each(
 test.each(Object.keys(landmarkHeights) as LandmarkKind[])(
   'a %s is solid up to the top of its drawn body',
   (kind) => {
-    const landmark = { id: 1, kind, x: 0, s: 0, height: 20, yaw: 0 }
+    const landmark = { id: 1, kind, x: 0, s: 0, height: 20, yaw: 0, drop: 0 }
     const built = landmarkGeometry(landmark, 0)
     const top = Math.max(
       ...[built.body, built.glow].flatMap((geometry) => {

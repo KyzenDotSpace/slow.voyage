@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import * as THREE from 'three'
 import { roadCoordinates } from './road'
 import {
   catenary,
@@ -9,6 +10,9 @@ import {
   utilityShare,
   utilitySide,
   wireAnchor,
+  wireDrawn,
+  wireReach,
+  wireStrands,
 } from './utility'
 import { defaults, World } from './world'
 
@@ -90,4 +94,50 @@ test('wires never pass below the height of a lorry', () => {
     utilityLayout.arm.below +
     catenary(span, span * utilityLayout.sag, span / 2)
   expect(lowest).toBeGreaterThan(5)
+})
+
+test('wires never draw thinner than a pixel at any distance or picture height', () => {
+  const focal = 1 / Math.tan((55 * Math.PI) / 360)
+  for (const lines of [360, 720, 1080, 2160]) {
+    let last = 1
+    for (let distance = 1; distance < 600; distance += 3) {
+      const { pixels, opacity } = wireDrawn(distance, lines, focal)
+      expect(pixels).toBeGreaterThanOrEqual(wireReach.width - 0.001)
+      expect(opacity).toBeLessThanOrEqual(last)
+      expect(opacity).toBeGreaterThanOrEqual(wireReach.least)
+      last = opacity
+    }
+    expect(last).toBeLessThan(0.5)
+  }
+  expect(wireDrawn(2, 1080, focal).opacity).toBe(1)
+})
+
+test('wire strands pass through every point and face outward', () => {
+  const run = [
+    new THREE.Vector3(0, 5, 0),
+    new THREE.Vector3(3, 4.6, -8),
+    new THREE.Vector3(6, 5.2, -16),
+  ]
+  const strands = wireStrands([run, run]) as THREE.BufferGeometry
+  const position = strands.getAttribute('position')
+  const normal = strands.getAttribute('normal')
+  expect(position.count).toBe(18)
+  for (const [step, point] of run.entries()) {
+    const middle = new THREE.Vector3()
+    for (let side = 0; side < 3; side++)
+      middle.add(new THREE.Vector3().fromBufferAttribute(position, step * 3 + side))
+    expect(middle.divideScalar(3).distanceTo(point)).toBeLessThan(0.000001)
+  }
+  const index = strands.getIndex() as THREE.BufferAttribute
+  const corner = (at: number) => new THREE.Vector3().fromBufferAttribute(position, index.getX(at))
+  for (let at = 0; at < index.count; at += 3) {
+    const face = corner(at + 1)
+      .sub(corner(at))
+      .cross(corner(at + 2).sub(corner(at)))
+    const outward = new THREE.Vector3()
+    for (let step = 0; step < 3; step++)
+      outward.add(new THREE.Vector3().fromBufferAttribute(normal, index.getX(at + step)))
+    expect(face.dot(outward)).toBeGreaterThan(0)
+  }
+  expect(wireStrands([])).toBeNull()
 })

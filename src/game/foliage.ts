@@ -13,6 +13,7 @@ import slenderUrl from '../assets/trees/slender.webp'
 import bareSlenderUrl from '../assets/trees/slender-bare.webp'
 import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
+import { farGround, farGroundShader } from './far-ground'
 import { sharpness } from './graphics'
 import { seasonTone, stockDust, stockLeaves, vary } from './leafage'
 import { type Leafage, type Scene, treeSlots } from './scenes/scene'
@@ -386,6 +387,39 @@ export function sownTint(
   color.g *= green
   color.b *= blue
   return color
+}
+
+export const rootLayout = {
+  recess: 0.1,
+  foot: 0.082,
+  margin: 0.1,
+  broad: 0.3,
+  steep: 0.12,
+  points: 8,
+  corridor: 30,
+} as const
+
+export function rootDepth(width: number, slope: number) {
+  return Math.max(rootLayout.recess, rootLayout.margin + slope * width * rootLayout.foot)
+}
+
+export function rootLevel(
+  level: (x: number, s: number) => number,
+  x: number,
+  s: number,
+  width: number,
+  ground: number,
+  slope: number,
+) {
+  let lowest = ground - rootDepth(width, slope)
+  const foot = width * rootLayout.foot
+  if (foot < rootLayout.broad) return lowest
+  for (let index = 0; index < rootLayout.points; index++) {
+    const angle = (index / rootLayout.points) * Math.PI * 2
+    const edge = level(x + Math.cos(angle) * foot, s + Math.sin(angle) * foot)
+    lowest = Math.min(lowest, edge)
+  }
+  return lowest
 }
 
 export function plantPose(
@@ -842,9 +876,10 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
       this.bend(shader)
       shader.uniforms.leafNormals = this.leafNormals
       Object.assign(shader.uniforms, this.grades)
+      shader.uniforms.farGround = farGround
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
-        '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+        `#include <common>\n${farGroundShader}\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;`,
       )
       shader.vertexShader = shader.vertexShader.replace(
         '#include <uv_vertex>',
@@ -891,7 +926,12 @@ float foliageSpread = length(instanceMatrix[0].xyz) * 0.5;
 vec4 foliageRoot = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
 float foliageSpread = 0.5;
 #endif
-foliageClear = length(foliageRoot.xz) - foliageSpread;`,
+foliageClear = length(foliageRoot.xz) - foliageSpread;
+#ifdef USE_INSTANCING
+vec3 foliageSunk = viewMatrix[1].xyz * farSunk((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz);
+mvPosition.xyz -= foliageSunk;
+gl_Position -= projectionMatrix * vec4(foliageSunk, 0.0);
+#endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',

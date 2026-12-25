@@ -18,11 +18,12 @@ import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
 import { crossingsIn } from './crossings'
 import { cuttingSteps } from './cuttings'
+import { setFarGround } from './far-ground'
 import { FarShadows, groundShade } from './far-shadows'
 import { FarShores } from './far-shores'
 import { farmClearing } from './farmsteads'
 import { type Clutter, clutterSteps, roadsideClutter } from './fences'
-import { evergreenRelief, Foliage, followSlope, plantPose, sownTint } from './foliage'
+import { evergreenRelief, Foliage, followSlope, plantPose, rootLevel, sownTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { keptClear, prepareGarages } from './garages'
 import {
@@ -77,7 +78,7 @@ import {
 import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
 import { originAlong, originSteps } from './origin'
-import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
+import { fernGeometry, palmDepth, palmGeometry, palmLayout, palmMaterial } from './palms'
 import { homesteadSteps } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
@@ -127,6 +128,7 @@ const grassSway = 1.5
 const canopyReach = 64
 export const stoneReach = { ahead: 5, lowAhead: 3 }
 export const poolReach = { ahead: 3 }
+export const looseTrail = 24
 
 export function stoneShowing(gap: number, low: boolean): 'near' | 'ahead' | 'behind' | null {
   const ahead = low ? stoneReach.lowAhead : stoneReach.ahead
@@ -135,14 +137,15 @@ export function stoneShowing(gap: number, low: boolean): 'near' | 'ahead' | 'beh
   return gap > 0 ? 'ahead' : 'behind'
 }
 
-export function looseShowing(gap: number, low: boolean) {
-  return stoneShowing(gap, low) === 'near' && gap >= 0
+export function looseShowing(gap: number, low: boolean, into: number = looseTrail) {
+  if (stoneShowing(gap, low) !== 'near') return false
+  return gap >= 0 || into < looseTrail
 }
 
-export function stonesFor(list: Boulder[], gap: number, low: boolean) {
+export function stonesFor(list: Boulder[], gap: number, low: boolean, into: number = looseTrail) {
   return {
     fixed: stoneShowing(gap, low) === null ? [] : list.filter((stone) => !stone.detail),
-    loose: looseShowing(gap, low) ? list.filter((stone) => stone.detail) : [],
+    loose: looseShowing(gap, low, into) ? list.filter((stone) => stone.detail) : [],
   }
 }
 
@@ -150,7 +153,6 @@ export function shadeShowing(gap: number) {
   return gap <= poolReach.ahead
 }
 
-const plantRootRecess = 0.1
 const bushBody = 0.7
 
 function placeGrassOnGround(matrix: THREE.Matrix4, ground: GroundSampler, anchor: number) {
@@ -322,7 +324,10 @@ export class Terrain {
   tiles = new Map<number, THREE.Group>()
   trunks = new Map<number, Trunk[]>()
   fences = new Map<number, FenceSpan[]>()
-  private clutters = new Map<number, { mesh: THREE.Mesh; rebuild: () => Clutter }>()
+  private clutters = new Map<
+    number,
+    { mesh: THREE.Mesh; wires: THREE.Mesh; rebuild: () => Clutter }
+  >()
   pools = new Map<number, CanopyIndex>()
   trees: TreePool
   unhurried = false
@@ -759,6 +764,7 @@ export class Terrain {
     group.userData.groundRows = rows
     yield
     const groundSurface = new GroundSampler(ground.geometry, start, rows, this.openAt)
+    const standing = (x: number, s: number) => groundSurface.sample(x, s)
     yield
     const { halfWidth, edgeInset, widening } = this.world.roadway
     const road = yield* roadStripSteps(
@@ -863,7 +869,13 @@ export class Terrain {
     )
     fencing.castShadow = true
     fencing.visible = !!clutter.geometry
-    this.clutters.set(id, { mesh: fencing, rebuild })
+    const fenceWires = this.addMesh(
+      group,
+      clutter.wires ?? new THREE.BufferGeometry(),
+      this.wireMaterial,
+    )
+    fenceWires.visible = !!clutter.wires
+    this.clutters.set(id, { mesh: fencing, wires: fenceWires, rebuild })
     yield* this.batchSteps(group, line.wires, this.wireMaterial)
     yield
     const softs: Soft[] = []
@@ -1057,7 +1069,9 @@ export class Terrain {
         if (!geometry.boundingBox) geometry.computeBoundingBox()
         const reachUp = geometry.boundingBox?.max.y ?? 0
         for (const [index, spot] of chosen.entries()) {
-          pose.position.set(spot.x, spot.ground - 0.05, start - spot.s)
+          const ground = groundSurface.sample(spot.x, spot.s)
+          const depth = palmDepth(palm ? spot.size : 0, groundSurface.slope())
+          pose.position.set(spot.x, ground - depth, start - spot.s)
           pose.rotation.set(0, spot.yaw, 0)
           pose.scale.setScalar(spot.size)
           pose.updateMatrix()
@@ -1118,8 +1132,12 @@ export class Terrain {
       const hedge = shrub ? thicket.filter((plant) => plant.variant === variant && !plant.dust) : []
       const dusty = shrub ? thicket.filter((plant) => plant.variant === variant && plant.dust) : []
       const sow = (mesh: THREE.InstancedMesh, index: number, plant: (typeof thicket)[number]) => {
-        const ground = groundSurface.sample(plant.x, plant.s) - plantRootRecess
+        const surface = groundSurface.sample(plant.x, plant.s)
+        const slope = groundSurface.slope()
         const { normal } = groundSurface
+        const slopeX = -normal.x / normal.y
+        const slopeS = normal.z / normal.y
+        const ground = rootLevel(standing, plant.x, plant.s, plant.width, surface, slope)
         matrix.position.set(plant.x, ground, start - plant.s)
         softs.push(
           bush(mesh, index, plant.x, plant.s, plant.width, ground + plant.height * bushBody),
@@ -1130,8 +1148,8 @@ export class Terrain {
           index,
           followSlope(
             plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
-            -normal.x / normal.y,
-            normal.z / normal.y,
+            slopeX,
+            slopeS,
           ),
         )
         mesh.setColorAt(
@@ -1158,7 +1176,12 @@ export class Terrain {
       for (const [i, plant] of sown.entries()) {
         if (i && i % tileStreaming.treeBatch === 0) yield
         const { x, s, width, height } = plant
-        matrix.position.set(x, groundSurface.sample(x, s) - plantRootRecess, start - s)
+        const surface = groundSurface.sample(x, s)
+        const slope = groundSurface.slope()
+        const { normal } = groundSurface
+        const slopeX = -normal.x / normal.y
+        const slopeS = normal.z / normal.y
+        matrix.position.set(x, rootLevel(standing, x, s, width, surface, slope), start - s)
         if (!shrub)
           trunks.push({
             x,
@@ -1170,9 +1193,8 @@ export class Terrain {
         else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
         shades.push(x, s, width)
         if (shrub) feet.push(x, s, width)
-        const { normal } = groundSurface
         const pose = plantPose(matrix, x, s, plant.yaw, width, height)
-        if (shrub) followSlope(pose, -normal.x / normal.y, normal.z / normal.y)
+        if (shrub) followSlope(pose, slopeX, slopeS)
         trees.setMatrixAt(placed, pose)
         trees.setColorAt(
           placed++,
@@ -1386,6 +1408,7 @@ export class Terrain {
     this.open.field.under =
       !moved && this.carpeted(x, s) ? Number.NEGATIVE_INFINITY : lodGuard.under
     this.open.field.update(x, s, floor, prefetch)
+    setFarGround(this.open.field.layout.reach, this.world.road(s).y)
     this.scenery.update(x, s, floor, prefetch)
     if (this.farShores) {
       const nodes = this.shoreNodes
@@ -1400,7 +1423,8 @@ export class Terrain {
       moved || this.rebuilding ? Number.POSITIVE_INFINITY : tileStreaming.settleBudget
     const settleBy = performance.now() + settling
     for (const [id, group] of this.tiles) {
-      if (performance.now() <= settleBy) this.settleStones(id, group)
+      if (performance.now() <= settleBy)
+        this.settleStones(id, group, s - current * groundLayout.tileLength)
       const gap = id - current
       const close = castsShadow(gap, light)
       if (group.userData.close !== close) {
@@ -1437,6 +1461,7 @@ export class Terrain {
             rows,
             this.openAt,
           )
+          const level = (x: number, s: number) => sampler.sample(x, s)
           const matrix = new THREE.Matrix4()
           const grass = group.getObjectByName('meadow')
           if (grass instanceof THREE.InstancedMesh) {
@@ -1456,11 +1481,12 @@ export class Terrain {
               continue
             for (let index = 0; index < plant.count; index++) {
               plant.getMatrixAt(index, matrix)
-              matrix.elements[13] =
-                sampler.sample(
-                  matrix.elements[12],
-                  id * groundLayout.tileLength - matrix.elements[14],
-                ) - plantRootRecess
+              const [across = 0, rise = 0, along = 0] = matrix.elements
+              const x = matrix.elements[12]
+              const s = id * groundLayout.tileLength - matrix.elements[14]
+              const surface = sampler.sample(x, s)
+              const width = Math.hypot(across, rise, along)
+              matrix.elements[13] = rootLevel(level, x, s, width, surface, sampler.slope())
               plant.setMatrixAt(index, matrix)
             }
             plant.instanceMatrix.needsUpdate = true
@@ -1612,10 +1638,15 @@ export class Terrain {
     for (const id of tiles) {
       const clutter = this.clutters.get(id)
       if (!clutter) continue
-      const fresh = clutter.rebuild().geometry
-      clutter.mesh.geometry.dispose()
-      clutter.mesh.geometry = fresh ?? new THREE.BufferGeometry()
-      clutter.mesh.visible = !!fresh
+      const fresh = clutter.rebuild()
+      for (const [mesh, geometry] of [
+        [clutter.mesh, fresh.geometry],
+        [clutter.wires, fresh.wires],
+      ] as const) {
+        mesh.geometry.dispose()
+        mesh.geometry = geometry ?? new THREE.BufferGeometry()
+        mesh.visible = !!geometry
+      }
     }
   }
   *trunksNear(s: number, x: number) {
@@ -1704,19 +1735,19 @@ export class Terrain {
     const group = this.retired.pop()
     if (group) this.disposeGroup(group)
   }
-  settleStones(id: number, group: THREE.Group) {
-    if (this.stonesShown(id, group) !== null) finished(this.stoneSteps(id, group))
+  settleStones(id: number, group: THREE.Group, into: number = looseTrail) {
+    if (this.stonesShown(id, group, into) !== null) finished(this.stoneSteps(id, group, into))
   }
-  private stonesShown(id: number, group: THREE.Group) {
+  private stonesShown(id: number, group: THREE.Group, into: number) {
     const stones = group.userData.stones as PlacedStones | undefined
     if (!stones || !this.boulders) return null
     const gap = id - this.current
     const low = this.quality === 'low'
-    const shown = `${stoneShowing(gap, low)}/${looseShowing(gap, low)}`
+    const shown = `${stoneShowing(gap, low)}/${looseShowing(gap, low, into)}`
     return stones.shown === shown && group.userData.loaded === this.boulders.revision ? null : shown
   }
-  *stoneSteps(id: number, group: THREE.Group): Steps<void> {
-    const shown = this.stonesShown(id, group)
+  *stoneSteps(id: number, group: THREE.Group, into: number = looseTrail): Steps<void> {
+    const shown = this.stonesShown(id, group, into)
     if (shown === null || !this.boulders) return
     const stones = group.userData.stones as PlacedStones
     const gap = id - this.current
@@ -1729,7 +1760,7 @@ export class Terrain {
       group.userData.release = undefined
       return
     }
-    const { fixed, loose } = stonesFor(stones.list, gap, low)
+    const { fixed, loose } = stonesFor(stones.list, gap, low, into)
     const seatOf = (stone: Boulder) => stones.seats.get(stone) as StoneSeat
     const releases: (() => void)[] = []
     group.userData.release = () => {

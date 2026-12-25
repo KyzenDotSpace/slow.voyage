@@ -1,6 +1,7 @@
 import { ShaderChunk } from 'three'
 
 export const shadowPlane = { limit: 0.006, footprint: 1 }
+export const shadowEdge = { from: 0.78, to: 0.98 }
 
 const sample =
   /texture\( shadowMap, vec3\( shadowCoord\.xy \+ (vogelDiskSample\( \d, 5, phi \) \* radius), shadowCoord\.z \) \)/g
@@ -34,6 +35,19 @@ const fit = /* glsl */ `
 			float planeLift = min( ( abs( planeSlope.x ) + abs( planeSlope.y ) ) * ${shadowPlane.footprint.toFixed(1)} / max( shadowMapSize.x, shadowMapSize.y ), ${shadowPlane.limit.toFixed(4)} );
 `
 
+const settled = 'return mix( 1.0, shadow, shadowIntensity );'
+
+const eased = /* glsl */ `vec2 shadowRim = abs( shadowCoord.xy * 2.0 - 1.0 );
+			float shadowKept = 1.0 - smoothstep( ${shadowEdge.from.toFixed(2)}, ${shadowEdge.to.toFixed(2)}, max( shadowRim.x, shadowRim.y ) );
+
+			return mix( 1.0, shadow, shadowIntensity * shadowKept );`
+
+export function shadowKept(x: number, y: number) {
+  const rim = Math.max(Math.abs(x * 2 - 1), Math.abs(y * 2 - 1))
+  const past = Math.min(1, Math.max(0, (rim - shadowEdge.from) / (shadowEdge.to - shadowEdge.from)))
+  return 1 - past * past * (3 - 2 * past)
+}
+
 export function planeSlope(across: [number, number, number], down: [number, number, number]) {
   const area = across[0] * down[1] - across[1] * down[0]
   if (Math.abs(area) <= 1e-14) return [0, 0] as const
@@ -50,10 +64,11 @@ export function planeFittedShadows(chunk: string) {
   if (start < 0 || end < 0 || chunk.includes('planeShadow')) return chunk
   const anchor = 'bool frustumTest = inFrustum && shadowCoord.z <= 1.0;'
   const filter = chunk.slice(start, end)
-  if (!filter.includes(anchor) || !sample.test(filter)) return chunk
+  if (!filter.includes(anchor) || !filter.includes(settled) || !sample.test(filter)) return chunk
   sample.lastIndex = 0
   const fitted = filter
     .replace(anchor, `${anchor}\n${fit}`)
+    .replace(settled, eased)
     .replace(sample, 'planeShadow( shadowMap, shadowCoord.xyz, $1, planeSlope, planeLift )')
   return `${chunk.slice(0, start)}${helper}\n\t\t${fitted}${chunk.slice(end)}`
 }

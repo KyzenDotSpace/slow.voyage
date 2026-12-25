@@ -103,7 +103,9 @@ test('furniture built in turns matches furniture built one after another', () =>
   expect(interleaved(fences())).toEqual(standing)
   const kinds = ['lighthouse', 'barn', 'tower'] as const
   const landmarks = () =>
-    kinds.map((kind, id) => landmarkSteps({ id, kind, x: 40, s: 900, height: 12, yaw: 1 }, 900))
+    kinds.map((kind, id) =>
+      landmarkSteps({ id, kind, x: 40, s: 900, height: 12, yaw: 1, drop: 0 }, 900),
+    )
   const built = landmarks().map((job) => contents(finished(job).body))
   expect(interleaved(landmarks()).map(({ body }) => contents(body))).toEqual(built)
 })

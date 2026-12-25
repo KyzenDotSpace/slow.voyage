@@ -100,3 +100,16 @@ test('a cleared spot keeps fences and signs away', () => {
   expect(kit.geometry()).toBeNull()
   expect(new THREE.Box3().isEmpty()).toBe(true)
 })
+
+test('fence wires are drawn apart from the posts, with the power line wires', () => {
+  const desert = new World({ ...defaults, landscape: 'desert' })
+  let wired = 0
+  for (let id = 0; id < 40; id++) {
+    const clutter = roadsideClutter(desert, id * groundLayout.tileLength, groundLayout.tileLength)
+    if (!clutter.wires) continue
+    wired++
+    expect(Object.keys(clutter.wires.attributes).sort()).toEqual(['normal', 'position'])
+    expect(clutter.wires.getAttribute('position').count).toBeGreaterThan(0)
+  }
+  expect(wired).toBeGreaterThan(2)
+})

@@ -385,7 +385,7 @@ test('plants lean with the ground under them and stones sit level on it', () => 
   expect(seat.ground).toBeCloseTo(5, 9)
   expect(seat.slope?.x).toBeCloseTo(0.2, 9)
   expect(seat.slope?.s).toBeCloseTo(-0.1, 9)
-  expect(stoneSeat({ ...at, kind: stone }, 'forest', ground)).toEqual({
+  expect(stoneSeat({ ...at, kind: stone }, 'forest', ground)).toMatchObject({
     ground: seat.ground,
     slope: null,
   })

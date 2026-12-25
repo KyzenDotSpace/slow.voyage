@@ -18,6 +18,14 @@ import { shadowLayer } from './shadow-layer'
 import { flareStems } from './shrub-stems'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
+import {
+  type GroundRing,
+  groundRing,
+  type ModelFoot,
+  modelFeet,
+  ringLevel,
+  standingLayout,
+} from './standing'
 import { StaticGroup } from './static-group'
 import { modelLoader } from './steady-load'
 import { finished, type Steps, sift } from './steps'
@@ -391,6 +399,7 @@ export interface Boulder {
   ground?: number
   slopeX?: number
   slopeS?: number
+  ring?: GroundRing
   detail?: boolean
 }
 
@@ -429,6 +438,19 @@ function footingSolids(plant: Boulder, footing: readonly Footing[]) {
 export interface StoneSeat {
   ground: number
   slope: { x: number; s: number } | null
+  ring?: GroundRing
+}
+
+function ringUnder(x: number, s: number, size: number, ground: (x: number, s: number) => number) {
+  const { few, reach, sectors, small } = standingLayout
+  if (size < small) return groundRing(x, s, [reach[1] * size, reach[2] * size], few, ground)
+  return groundRing(
+    x,
+    s,
+    reach.map((share) => share * size),
+    sectors,
+    ground,
+  )
 }
 
 export function stoneSeat(
@@ -436,16 +458,35 @@ export function stoneSeat(
   landscape: Landscape,
   ground: (x: number, s: number) => number,
 ): StoneSeat {
-  const { x, s } = boulder
+  const { x, s, size } = boulder
+  const centre = ground(x, s)
+  if (landscapeProfiles[landscape].kinds[boulder.kind]?.rock)
+    return { ground: centre, slope: null, ring: ringUnder(x, s, size, ground) }
   const { reach } = plantLean
+  const east = ground(x + reach, s)
+  const north = ground(x, s + reach)
+  const slight = size < standingLayout.slight
+  const west = slight ? centre * 2 - east : ground(x - reach, s)
+  const south = slight ? centre * 2 - north : ground(x, s - reach)
+  const ring =
+    size > standingLayout.large
+      ? ringUnder(x, s, size, ground)
+      : { points: 4, reaches: [reach], levels: [east, north, west, south] }
   return {
-    ground: ground(x, s),
-    slope: landscapeProfiles[landscape].kinds[boulder.kind]?.rock
-      ? null
-      : {
-          x: (ground(x + reach, s) - ground(x - reach, s)) / (reach * 2),
-          s: (ground(x, s + reach) - ground(x, s - reach)) / (reach * 2),
-        },
+    ground: centre,
+    slope: { x: (east - west) / (reach * 2), s: (north - south) / (reach * 2) },
+    ring,
+  }
+}
+
+function farSeat(boulder: Boulder, rock: boolean): StoneSeat {
+  const { x, s, size, ground = 0, slopeX = 0, slopeS = 0, ring } = boulder
+  const level = (across: number, along: number) =>
+    ground + (across - x) * slopeX + (along - s) * slopeS
+  return {
+    ground,
+    slope: rock ? null : { x: slopeX, s: slopeS },
+    ring: ring ?? ringUnder(x, s, size, level),
   }
 }
 
@@ -767,7 +808,11 @@ function* farSites(
       if (!onDryLand(world, x, s, spec.rock ? 0 : size * boulderLayout.plantReach)) continue
       if (!suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
       if (!shaded(world, group, x, s, rng)) continue
+      const firm = level === 0 && (spec.rock || spec.solid > 0)
       list.push({
+        ...(firm && {
+          ring: ringUnder(x, s, size, (across, along) => world.surface(across, along).height),
+        }),
         kind,
         x,
         s,
@@ -897,6 +942,9 @@ interface PlantModel {
   glow: number
   span: number
   base: number
+  height: number
+  soft: boolean
+  feet: readonly ModelFoot[]
 }
 
 export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
@@ -1139,6 +1187,7 @@ export class Boulders {
   private up = new THREE.Vector3(0, 1, 0)
   private normal = new THREE.Vector3()
   private tilt = new THREE.Quaternion()
+  private foot = new THREE.Vector3()
   private plain = new THREE.Color('#ffffff')
   private tone = new THREE.Color('#8c877a')
   private season: Season = 'summer'
@@ -1261,13 +1310,21 @@ export class Boulders {
       for (const part of parts)
         if (part.material instanceof THREE.MeshStandardMaterial)
           shadePlant(part.material, box.min.y, box.max.y - box.min.y, kind.grade)
+    const height = box.max.y - box.min.y
+    const base = rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping)
+    const stems = rock || kind.drooping ? [] : parts.filter((part) => part.material.alphaTest === 0)
+    const shapes = (stems.length ? stems : parts).map((part) => part.geometry)
+    const make = rock ? 'rock' : kind.solid === 0 ? 'soft' : 'wood'
     this.models.set(kind, {
       parts,
       rock,
       leafy: kind.leafy === true,
       glow,
       span,
-      base: rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping),
+      base,
+      height,
+      soft: make === 'soft',
+      feet: modelFeet(shapes, base, height, make),
     })
   }
   private wet = 0
@@ -1442,16 +1499,11 @@ export class Boulders {
   private placed(
     boulder: Boulder,
     model: PlantModel,
-    ground: number,
+    { ground, slope, ring }: StoneSeat,
     anchor: number,
-    slope: { x: number; s: number } | null = null,
   ) {
     const scale = boulder.size / model.span
-    this.pose.position.set(
-      boulder.x,
-      ground - model.base * scale - (model.rock ? boulder.size * boulderLayout.sink : 0.04),
-      anchor - boulder.s,
-    )
+    this.pose.position.set(boulder.x, ground, anchor - boulder.s)
     this.pose.rotation.set(0, boulder.yaw, 0)
     if (slope && !model.rock) {
       const lean = plantLean.share
@@ -1459,6 +1511,19 @@ export class Boulders {
       this.tilt.setFromUnitVectors(this.up, this.normal)
       this.pose.quaternion.premultiply(this.tilt)
     }
+    const buried = model.rock ? boulder.size * boulderLayout.sink : 0.04
+    const { soft, firm, share } = standingLayout.below
+    const below = Math.min(model.soft ? soft : firm, boulder.size * share)
+    let gap = -below
+    for (const { x, y, z } of model.feet) {
+      this.foot.set(x * scale, y * scale, z * scale).applyQuaternion(this.pose.quaternion)
+      const level = ring ? ringLevel(ring, ground, this.foot.x, -this.foot.z) : ground
+      gap = Math.max(gap, ground - buried + this.foot.y - level)
+    }
+    const shown = Math.max(0, model.height * scale - buried)
+    const most = shown * (model.rock ? standingLayout.rock : standingLayout.plant)
+    const settled = Math.min(most, gap + below)
+    this.pose.position.y = ground - model.base * scale - buried - settled
     this.pose.scale.setScalar(scale)
     this.pose.updateMatrix()
     return this.pose.matrix
@@ -1469,8 +1534,7 @@ export class Boulders {
     for (const boulder of list) {
       const model = this.model(boulder.kind)
       if (!model) continue
-      const { ground, slope } = seatOf(boulder)
-      const matrix = this.placed(boulder, model, ground, this.anchor, slope)
+      const matrix = this.placed(boulder, model, seatOf(boulder), this.anchor)
       const pool = this.pool(model, band === 'loose' ? 'loose' : 'standing')
       const slot = { index: pool.slots.length }
       if (slot.index >= pool.capacity) this.grow(pool)
@@ -1516,7 +1580,7 @@ export class Boulders {
       for (const part of model.parts) {
         const mesh = new THREE.InstancedMesh(part.geometry, part.material, members.length)
         for (const [index, boulder] of members.entries())
-          mesh.setMatrixAt(index, this.placed(boulder, model, boulder.ground ?? 0, anchor))
+          mesh.setMatrixAt(index, this.placed(boulder, model, farSeat(boulder, model.rock), anchor))
         mesh.receiveShadow = true
         mesh.computeBoundingSphere()
         meshes.push(mesh)

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { boreReach, type Crossing, crossingAt, crossingLayout, crossingSpan } from './crossings'
+import { farGround, farGroundShader } from './far-ground'
 import {
   fieldKeptShader,
   fieldNoiseLayout,
@@ -968,6 +969,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.fieldUniforms, {
         corridorSpan: this.corridorSpan,
+        farGround,
         originSteps,
       })
       shader.vertexShader = shader.vertexShader.replace(
@@ -979,6 +981,7 @@ attribute float bankHeight;
 #ifdef FIELD_OPEN
 attribute float corridorOffset;
 varying float fieldCorridorOffset;
+${farGroundShader}
 #endif
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
@@ -1011,6 +1014,7 @@ fieldSlope = clamp((1.0 - abs(fieldNormal.y)) * 2.0, 0.0, 1.0);
 ${wideVertex}
 #ifdef FIELD_OPEN
 fieldCorridorOffset = corridorOffset;
+transformed.y -= farSunk(vec3(fieldPosition.x, fieldHeight, fieldPosition.y));
 #endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(

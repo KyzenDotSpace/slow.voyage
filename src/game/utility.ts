@@ -13,6 +13,7 @@ export const utilityLayout = {
   stretch: 1260,
   height: 8.4,
   foot: 0.14,
+  buried: 0.7,
   solid: 0.16,
   crown: 0.1,
   arm: { width: 1.7, height: 0.1, depth: 0.1, below: 0.35 },
@@ -167,9 +168,9 @@ export function wireAnchor(pole: UtilityPole, wire: number) {
 }
 
 function poleGeometry() {
-  const { height, foot, crown, arm, insulator, wires } = utilityLayout
-  const shaft = weathered(new THREE.CylinderGeometry(crown, foot, height, 7, 1))
-  shaft.translate(0, height / 2, 0)
+  const { height, foot, buried, crown, arm, insulator, wires } = utilityLayout
+  const shaft = weathered(new THREE.CylinderGeometry(crown, foot, height + buried, 7, 1))
+  shaft.translate(0, (height - buried) / 2, 0)
   const parts = [shaft]
   const armY = height - arm.below
   const beam = painted(new THREE.BoxGeometry(arm.width, arm.height, arm.depth), utilityLook.wood)
@@ -221,13 +222,71 @@ export function catenary(span: number, sag: number, along: number) {
   return shape * (Math.cosh((along - middle) / shape) - Math.cosh(middle / shape))
 }
 
+const strandSides = 3
+const strandCorners = Array.from({ length: strandSides }, (_, index) => {
+  const angle = Math.PI / 2 + (index / strandSides) * Math.PI * 2
+  return [Math.cos(angle), Math.sin(angle)] as const
+})
+
+export function wireStrands(runs: readonly (readonly THREE.Vector3[])[]) {
+  let rings = 0
+  let spans = 0
+  for (const run of runs) {
+    rings += run.length
+    spans += run.length - 1
+  }
+  if (spans <= 0) return null
+  const positions = new Float32Array(rings * strandSides * 3)
+  const normals = new Float32Array(rings * strandSides * 3)
+  const indices = new Uint32Array(spans * strandSides * 6)
+  let at = 0
+  let cursor = 0
+  for (const run of runs)
+    for (const [step, point] of run.entries()) {
+      const before = run[Math.max(0, step - 1)] ?? point
+      const after = run[Math.min(run.length - 1, step + 1)] ?? point
+      const x = after.x - before.x
+      const y = after.y - before.y
+      const z = after.z - before.z
+      const flat = Math.hypot(x, z) || 1
+      const length = Math.hypot(flat, y)
+      const sideX = -z / flat
+      const sideZ = x / flat
+      const upX = (-x * y) / (flat * length)
+      const upY = flat / length
+      const upZ = (-z * y) / (flat * length)
+      const ring = at / 3
+      for (const [across, rise] of strandCorners) {
+        normals[at] = sideX * across + upX * rise
+        normals[at + 1] = upY * rise
+        normals[at + 2] = sideZ * across + upZ * rise
+        positions[at] = point.x + (normals[at] ?? 0) * utilityLayout.wireRadius
+        positions[at + 1] = point.y + (normals[at + 1] ?? 0) * utilityLayout.wireRadius
+        positions[at + 2] = point.z + (normals[at + 2] ?? 0) * utilityLayout.wireRadius
+        at += 3
+      }
+      if (step + 1 === run.length) continue
+      for (let side = 0; side < strandSides; side++) {
+        const a = ring + side
+        const b = ring + ((side + 1) % strandSides)
+        indices.set([a, a + strandSides, b, b, a + strandSides, b + strandSides], cursor)
+        cursor += 6
+      }
+    }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
+  return geometry
+}
+
 export function* wireSteps(
   from: UtilityPole,
   to: UtilityPole,
   anchor: number,
 ): Steps<THREE.BufferGeometry | null> {
-  const { wireSteps: pieces, wireRadius, sag } = utilityLayout
-  const parts: THREE.BufferGeometry[] = []
+  const { wireSteps: pieces, sag } = utilityLayout
+  const runs: THREE.Vector3[][] = []
   for (let wire = 0; wire < utilityLayout.wires.length; wire++) {
     if (wire) yield
     const a = wireAnchor(from, wire)
@@ -245,20 +304,10 @@ export function* wireSteps(
         ),
       )
     }
-    const tube = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3(points),
-      pieces,
-      wireRadius,
-      3,
-      false,
-    )
-    tube.deleteAttribute('uv')
-    parts.push(tube)
+    runs.push(points)
   }
   yield
-  const merged = mergeGeometries(parts)
-  for (const part of parts) part.dispose()
-  return merged
+  return wireStrands(runs)
 }
 
 export function utilityLine(world: World, start: number, length: number) {
@@ -287,21 +336,53 @@ export function* utilitySteps(
   return { poles, frames, wires }
 }
 
-export const wireReach = { pixel: 0.0006 }
+export const wireReach = { width: 1.3, prism: 1.5, faint: 0.5, least: 0.22 } as const
+
+export function wireDrawn(distance: number, lines: number, focal: number) {
+  const pixel = (2 * distance) / (focal * lines)
+  const radius = Math.max(utilityLayout.wireRadius, (pixel * wireReach.width) / wireReach.prism)
+  return {
+    pixels: (radius * wireReach.prism) / pixel,
+    opacity: Math.max(wireReach.least, (utilityLayout.wireRadius / radius) ** wireReach.faint),
+  }
+}
 
 export function wireMaterial() {
   const material = new THREE.MeshStandardMaterial({
     color: utilityLook.wire,
     roughness: 0.45,
     metalness: 0.6,
+    transparent: true,
   })
+  const lines = { value: 1080 }
+  const canvas = new THREE.Vector2()
+  material.onBeforeRender = (renderer) => {
+    const target = renderer.getRenderTarget()
+    lines.value = target?.height ?? renderer.getDrawingBufferSize(canvas).y
+  }
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <project_vertex>',
-      `vec4 wireView = modelViewMatrix * vec4(transformed, 1.0);
-transformed += objectNormal * max(0.0, -wireView.z * ${wireReach.pixel.toFixed(5)} - ${utilityLayout.wireRadius.toFixed(4)});
+    shader.uniforms.wireLines = lines
+    const radius = utilityLayout.wireRadius.toFixed(4)
+    const share = ((2 * wireReach.width) / wireReach.prism).toFixed(4)
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float wireLines;\nvarying float wireShown;',
+      )
+      .replace(
+        '#include <project_vertex>',
+        `vec4 wireView = modelViewMatrix * vec4(transformed, 1.0);
+float wireWide = max(${radius}, -wireView.z * ${share} / (projectionMatrix[1][1] * wireLines));
+wireShown = max(${wireReach.least.toFixed(2)}, pow(${radius} / wireWide, ${wireReach.faint.toFixed(2)}));
+transformed += objectNormal * (wireWide - ${radius});
 #include <project_vertex>`,
-    )
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float wireShown;')
+      .replace(
+        '#include <opaque_fragment>',
+        'diffuseColor.a *= wireShown;\n#include <opaque_fragment>',
+      )
   }
   material.customProgramCacheKey = () => 'utility-wire'
   return material

@@ -19,6 +19,10 @@ export class GroundSampler {
     this.columns = this.positions.count / (rows + 1)
   }
 
+  slope() {
+    return Math.hypot(this.normal.x, this.normal.z) / this.normal.y
+  }
+
   sample(x: number, s: number) {
     const position = this.positions
     const coordinate = clamp(((s - this.start) * this.rows) / groundLayout.tileLength, 0, this.rows)

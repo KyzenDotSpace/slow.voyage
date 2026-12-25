@@ -24,6 +24,9 @@ import {
   type Foliage,
   followSlope,
   plantPose,
+  rootDepth,
+  rootLayout,
+  rootLevel,
   sownTint,
   woodFill,
 } from './foliage'
@@ -54,7 +57,7 @@ import {
   type WoodlandTree,
   woodlandTreeSteps,
 } from './woodland'
-import type { Settings, World } from './world'
+import { type Settings, SurfaceSample, type World } from './world'
 
 export const sceneryLayout = {
   leaf: 256,
@@ -62,13 +65,12 @@ export const sceneryLayout = {
   detail: 0.8,
   reach: 1500,
   thinning: 3,
-  rootRecess: 0.1,
   band: 32,
   bucket: 16,
   crowns: { show: 150, hide: 190, passed: 0.5 },
 } as const
 
-export const scenerySlices = { cleared: 12, placed: 80, stood: 60, solid: 40 }
+export const scenerySlices = { cleared: 12, rooted: 6, placed: 80, stood: 60, solid: 40 }
 
 type Standing = readonly { x: number; s: number; width: number }[]
 
@@ -141,6 +143,39 @@ export function cardShare(crownShare: number) {
 }
 
 const noCasters = new Float64Array(0)
+
+const beneath = new SurfaceSample()
+
+export function rooted(
+  world: World,
+  plant: {
+    x: number
+    s: number
+    ground: number
+    width: number
+    slopeX?: number
+    slopeS?: number
+  },
+) {
+  const { x, s, ground, width, slopeX = 0, slopeS = 0 } = plant
+  const slope = Math.hypot(slopeX, slopeS)
+  const level = (across: number, along: number) =>
+    world.surface(across, along, undefined, beneath).height
+  if (Math.abs(x - world.lateral(s).x) > rootLayout.corridor) {
+    const lowest = ground - rootDepth(width, slope)
+    const foot = width * rootLayout.foot
+    if (foot < rootLayout.broad || slope < rootLayout.steep) return lowest
+    const across = (-slopeX * foot) / slope
+    const along = (-slopeS * foot) / slope
+    return Math.min(
+      lowest,
+      level(x + across, s + along),
+      level(x + along, s - across),
+      level(x - along, s + across),
+    )
+  }
+  return rootLevel(level, x, s, width, ground, slope)
+}
 
 const variants = [0, 1, 4, 5] as const
 
@@ -229,17 +264,28 @@ export class OpenScenery {
       yield
       for (const plant of yield* sift(plants, open, scenerySlices.cleared)) into.push(plant)
     }
+    const world = this.world
+    const root = function* (plants: WoodlandTree[]) {
+      const first = trees.length
+      yield* settle(trees, plants)
+      if (!close) return
+      for (let index = first; index < trees.length; index++) {
+        if ((index - first) % scenerySlices.rooted === 0) yield
+        const tree = trees[index] as WoodlandTree
+        tree.root = rooted(world, tree)
+      }
+    }
     const length = size / bands
     for (let band = 0; band < bands; band++) {
       const from = near + (band * size) / bands
-      yield* settle(trees, yield* woodlandTreeSteps(this.world, left, from, size, length, thin))
+      yield* root(yield* woodlandTreeSteps(this.world, left, from, size, length, thin))
       yield
       const scattered = yield* scatterSteps(this.world, left, from, size, length, thin)
-      yield* settle(trees, scattered.trees)
+      yield* root(scattered.trees)
       yield* settle(shrubs, scattered.shrubs)
       yield
       const hedges = yield* hedgerowSteps(this.world, left, from, size, length, thin)
-      yield* settle(trees, hedges.trees)
+      yield* root(hedges.trees)
       yield* settle(shrubs, hedges.shrubs)
       if (thin === 1 || (this.quality !== 'low' && node.level === 1))
         yield* settle(shrubs, yield* understorySteps(this.world, left, from, size, length, thin))
@@ -304,8 +350,13 @@ export class OpenScenery {
       yaw: number
       width: number
       height: number
+      slopeX?: number
+      slopeS?: number
+      root?: number
     }) => {
-      pose.position.set(tree.x, tree.ground - sceneryLayout.rootRecess, near - tree.s)
+      tree.root ??=
+        tree.ground - rootDepth(tree.width, Math.hypot(tree.slopeX ?? 0, tree.slopeS ?? 0))
+      pose.position.set(tree.x, tree.root, near - tree.s)
       return plantPose(pose, tree.x, tree.s, tree.yaw, tree.width, tree.height)
     }
     const placeShrub = (shrub: OpenShrub) => {
@@ -414,7 +465,7 @@ export class OpenScenery {
         x: tree.x,
         s: tree.s,
         radius: trunkRadius(tree.width),
-        top: tree.ground - sceneryLayout.rootRecess + tree.height,
+        top: (tree.root ?? tree.ground) + tree.height,
         material: 'tree',
       })
       grove.pools.push(tree.x, tree.s, tree.width)

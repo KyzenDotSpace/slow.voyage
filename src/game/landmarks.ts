@@ -20,6 +20,7 @@ export interface Landmark {
   x: number
   s: number
   height: number
+  drop: number
   yaw: number
 }
 
@@ -29,6 +30,10 @@ export const landmarkLayout = {
   farthest: 250,
   found: 75,
   remembered: 256,
+  settle: 0.15,
+  buried: 0.25,
+  fall: 1.2,
+  plinth: { rise: 0.2, reach: 0.12 },
 } as const
 
 export const landmarkFootprints: Record<LandmarkKind, number> = {
@@ -40,6 +45,59 @@ export const landmarkFootprints: Record<LandmarkKind, number> = {
   tower: 2.2,
   lookout: 1.9,
   cairn: 1.2,
+}
+
+type Foot = [x: number, z: number]
+
+function rim(radius: number, count: number, x = 0): Foot[] {
+  return Array.from({ length: count }, (_, index) => {
+    const angle = (index / count) * Math.PI * 2
+    return [x + Math.cos(angle) * radius, Math.sin(angle) * radius]
+  })
+}
+
+function floor(width: number, depth: number, x = 0): Foot[] {
+  const columns = Math.max(1, Math.ceil(width / 2))
+  const rows = Math.max(1, Math.ceil(depth / 2))
+  const feet: Foot[] = []
+  for (let column = 0; column <= columns; column++)
+    for (let row = 0; row <= rows; row++)
+      feet.push([x + (column / columns - 0.5) * width, (row / rows - 0.5) * depth])
+  return feet
+}
+
+const { reach: plinthReach, rise: plinthRise } = landmarkLayout.plinth
+const cabinFloor = [5.2 + plinthReach * 2, 4.2 + plinthReach * 2] as const
+const barnFloor = [8 + plinthReach * 2, 6 + plinthReach * 2] as const
+
+export const landmarkFeet: Record<LandmarkKind, readonly Foot[]> = {
+  lighthouse: rim(2.3, 14),
+  turbine: rim(1.05, 8),
+  mast: [...rim(0.34, 6), ...floor(2.4, 2.4, 3)],
+  cabin: floor(...cabinFloor),
+  barn: [...floor(...barnFloor), ...rim(1.5, 8, 6.2)],
+  tower: [...floor(3.36, 3.36), ...rim(0.2, 4)],
+  lookout: floor(3.02, 3.02),
+  cairn: [],
+}
+
+const facing: ReadonlySet<LandmarkKind> = new Set(['cabin', 'barn'])
+
+export function landmarkFooting(
+  world: World,
+  site: { kind: LandmarkKind; x: number; s: number; yaw: number },
+  centre: number,
+) {
+  const cos = Math.cos(site.yaw)
+  const sin = Math.sin(site.yaw)
+  let low = centre
+  let high = centre
+  for (const [x, z] of landmarkFeet[site.kind]) {
+    const { height } = world.surface(site.x + cos * x + sin * z, site.s + sin * x - cos * z)
+    low = Math.min(low, height)
+    high = Math.max(high, height)
+  }
+  return { height: high, drop: high - low }
 }
 
 export const landmarkHeights: Record<LandmarkKind, number> = {
@@ -87,6 +145,7 @@ function slotLandmark(world: World, slot: number): Landmark | null {
   const rng = random(seed * 7919 + Math.imul(slot, 104729) + landscapeIds.indexOf(landscape) * 31)
   const kind = pool[Math.floor(rng() * pool.length)] ?? 'cairn'
   let landmark: Landmark | null = null
+  let fallback: Landmark | null = null
   for (let attempt = 0; attempt < 14 && !landmark; attempt++) {
     const s = (slot + 0.25 + rng() * 0.5) * spacing
     const side = rng() > 0.5 ? 1 : -1
@@ -96,8 +155,16 @@ function slotLandmark(world: World, slot: number): Landmark | null {
     if (surface.height < shoreHeight + 1.2) continue
     if (Math.hypot(surface.slopeX, surface.slopeS) > (coastal ? 0.5 : 0.3)) continue
     if (coastal && attempt < 9 && surface.height > 14) continue
-    landmark = { id: slot, kind, x, s, height: surface.height, yaw: rng() * Math.PI * 2 }
+    const turn = rng()
+    const yaw = facing.has(kind)
+      ? Math.atan2(surface.slopeX, -surface.slopeS) + (turn - 0.5) * 0.7
+      : turn * Math.PI * 2
+    const site = { id: slot, kind, x, s, yaw }
+    const footing = landmarkFooting(world, site, surface.height)
+    if (!fallback || footing.drop < fallback.drop) fallback = { ...site, ...footing }
+    if (footing.drop <= landmarkLayout.fall) landmark = fallback
   }
+  landmark ??= fallback
   if (cached.slots.size >= landmarkLayout.remembered) cached.slots.clear()
   cached.slots.set(slot, landmark)
   return landmark
@@ -130,6 +197,10 @@ function shaped(geometry: THREE.BufferGeometry, color: string, x: number, y: num
   solid.setAttribute('color', new THREE.BufferAttribute(colors, 3))
   solid.computeVertexNormals()
   return solid
+}
+
+function plinth([width, depth]: readonly [number, number]) {
+  return part(new THREE.BoxGeometry(width, plinthRise, depth), '#8b8880', 0, plinthRise / 2)
 }
 
 function gable(width: number, depth: number, rise: number, color: string, y: number) {
@@ -182,18 +253,20 @@ const builders: Record<LandmarkKind, () => { body: Piece[]; glow: Piece[] }> = {
   }),
   cabin: () => ({
     body: [
+      plinth(cabinFloor),
       part(new THREE.BoxGeometry(5.2, 2.6, 4.2), '#8a6a4b', 0, 1.3),
       gable(6, 4.8, 1.9, '#4f5a55', 2.6),
       part(new THREE.BoxGeometry(0.7, 2.2, 0.7), '#77736c', 1.5, 3.9, -0.9),
-      part(new THREE.BoxGeometry(1, 1.9, 0.12), '#3c2f25', -1.1, 0.95, 2.12),
+      part(new THREE.BoxGeometry(1, 1.9, 0.12), '#3c2f25', -1.1, 0.95 + plinthRise, 2.12),
     ],
     glow: [part(new THREE.BoxGeometry(1.1, 0.9, 0.1), '#ffd98a', 1.2, 1.6, 2.13)],
   }),
   barn: () => ({
     body: [
+      plinth(barnFloor),
       part(new THREE.BoxGeometry(8, 4.2, 6), '#a23b30', 0, 2.1),
       gable(8.8, 6.6, 3, '#55504a', 4.2),
-      part(new THREE.BoxGeometry(2.6, 3, 0.14), '#f1ede2', 0, 1.5, 3.03),
+      part(new THREE.BoxGeometry(2.6, 3, 0.14), '#f1ede2', 0, 1.5 + plinthRise, 3.03),
       part(new THREE.CylinderGeometry(1.5, 1.5, 7, 12), '#d8d6cd', 6.2, 3.5),
       part(new THREE.ConeGeometry(1.6, 1.4, 12), '#8d9189', 6.2, 7.7),
     ],
@@ -251,19 +324,26 @@ function* settledSteps(
   pieces: readonly Piece[],
   landmark: Landmark,
   anchor: number,
+  base: number | null,
 ): Steps<THREE.BufferGeometry | null> {
   if (!pieces.length) return null
   const parts: THREE.BufferGeometry[] = []
   for (const piece of pieces) {
     yield
-    parts.push(piece())
+    const part = piece()
+    if (base !== null) {
+      const position = part.getAttribute('position')
+      for (let index = 0; index < position.count; index++)
+        if (Math.abs(position.getY(index)) < 0.001) position.setY(index, base)
+    }
+    parts.push(part)
   }
   const merged = yield* mergeSteps(parts)
   for (const part of parts) part.dispose()
   if (!merged) throw new Error('Landmark geometry could not be merged')
   yield
   merged.rotateY(landmark.yaw)
-  merged.translate(landmark.x, landmark.height - 0.15, anchor - landmark.s)
+  merged.translate(landmark.x, landmark.height - landmarkLayout.settle, anchor - landmark.s)
   return merged
 }
 
@@ -272,9 +352,13 @@ export function* landmarkSteps(
   anchor: number,
 ): Steps<{ body: THREE.BufferGeometry | null; glow: THREE.BufferGeometry | null }> {
   const built = builders[landmark.kind]()
+  const base =
+    landmark.kind === 'cairn'
+      ? null
+      : -landmark.drop - landmarkLayout.buried + landmarkLayout.settle
   return {
-    body: yield* settledSteps(built.body, landmark, anchor),
-    glow: yield* settledSteps(built.glow, landmark, anchor),
+    body: yield* settledSteps(built.body, landmark, anchor, base),
+    glow: yield* settledSteps(built.glow, landmark, anchor, null),
   }
 }
 
