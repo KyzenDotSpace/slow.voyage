@@ -15,27 +15,27 @@ export type DayPhase = Exclude<Daylight, 'cycle'>
 const clearSkies: Record<DayPhase, string> = {
   dawn: '#5d82b6',
   day: '#4d86c8',
-  sunset: '#4d7fa6',
+  sunset: '#4a90c8',
   dusk: '#253358',
   night: '#080f1b',
 }
 const clearHorizons: Record<DayPhase, string> = {
   dawn: '#e6cbbf',
   day: '#c6dbea',
-  sunset: '#f4bd7e',
+  sunset: '#e8cda6',
   dusk: '#bd8c84',
   night: '#30435e',
 }
 const clearClouds: Record<DayPhase, string> = {
   dawn: '#f7d9c8',
   day: '#f3f8f6',
-  sunset: '#f1cba4',
+  sunset: '#f8dfc6',
   dusk: '#8d7f93',
   night: '#35465e',
 }
 const lowSuns: Partial<Record<DayPhase, string>> = {
   dawn: '#ffcf9f',
-  sunset: '#ffbd78',
+  sunset: '#ffc890',
   dusk: '#ff9c7c',
   night: '#9db8e6',
 }
@@ -61,15 +61,15 @@ export const lightBalance = {
   lowSunZenith: 0.84,
   fillLevel: 0.6,
   fillWhitening: 0.25,
-  lowSunFill: '#93a59c',
-  lowSunNeutral: 0.45,
+  lowSunFill: '#86a0c2',
+  lowSunNeutral: 0.6,
   bounce: 0.5,
   environment: 0.16,
 }
 export const clearFill: Record<DayPhase, number> = {
   dawn: 0.75,
   day: 0.45,
-  sunset: 0.53,
+  sunset: 0.72,
   dusk: 2.4,
   night: 0.6,
 }
@@ -95,14 +95,14 @@ export const mistBanks = {
 const exposures: Record<DayPhase, number> = {
   dawn: 1.05,
   day: 1,
-  sunset: 1.08,
+  sunset: 1.32,
   dusk: 1,
   night: 0.94,
 }
 const clearGlow: Record<DayPhase, number> = {
   dawn: 1.2,
   day: 0.8,
-  sunset: 1.4,
+  sunset: 0.55,
   dusk: 0.9,
   night: 0.35,
 }

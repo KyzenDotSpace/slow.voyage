@@ -179,10 +179,15 @@ export function rainShare(look: keyof typeof rainLook, gloom: number) {
 export const goldenLook = {
   rise: [0.04, 0.12, 0.3, 0.42],
   warm: [0.03, 0.01, -0.026],
-  cool: [-0.012, 0.002, 0.02],
+  cool: [-0.014, 0.002, 0.03],
   high: [0.35, 0.95],
   low: [0.04, 0.38],
-  calm: 0.08,
+  calm: 0.04,
+  sky: [-0.02, 0.08],
+  skyColor: 1.1,
+  roll: [0.7, 1],
+  rollShare: 0.55,
+  rollTint: [1, 0.975, 0.91],
 } as const
 
 export function goldenAmount(sunRise: number, veil: number, day: number) {
@@ -198,9 +203,13 @@ vec3 goldenTone(vec3 shown, float golden) {
   if (golden <= 0.0) return shown;
   float level = dot(shown, vec3(0.2126, 0.7152, 0.0722));
   shown = mix(vec3(level), shown, 1.0 - golden * ${goldenLook.calm.toFixed(3)});
-  float high = smoothstep(${goldenLook.high[0].toFixed(3)}, ${goldenLook.high[1].toFixed(3)}, level);
+  float blue = smoothstep(${goldenLook.sky[0].toFixed(3)}, ${goldenLook.sky[1].toFixed(3)}, shown.b - shown.r) * smoothstep(${goldenLook.low[1].toFixed(3)}, ${goldenLook.high[1].toFixed(3)}, level + 0.2);
+  shown = max(mix(vec3(level), shown, 1.0 + golden * blue * ${goldenLook.skyColor.toFixed(3)}), 0.0);
+  float high = smoothstep(${goldenLook.high[0].toFixed(3)}, ${goldenLook.high[1].toFixed(3)}, level) * (1.0 - blue);
   float low = 1.0 - smoothstep(${goldenLook.low[0].toFixed(3)}, ${goldenLook.low[1].toFixed(3)}, level);
-  return max(shown + golden * (high * vec3(${triple(goldenLook.warm)}) + low * vec3(${triple(goldenLook.cool)})), 0.0);
+  shown = max(shown + golden * (high * vec3(${triple(goldenLook.warm)}) + low * vec3(${triple(goldenLook.cool)})), 0.0);
+  float roll = golden * ${goldenLook.rollShare.toFixed(3)} * smoothstep(${goldenLook.roll[0].toFixed(3)}, ${goldenLook.roll[1].toFixed(3)}, level);
+  return mix(shown, max(shown.r, max(shown.g, shown.b)) * vec3(${triple(goldenLook.rollTint)}), roll);
 }`
 
 export const dayChunk = `

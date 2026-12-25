@@ -11,6 +11,8 @@ export const leafageLook = {
   rustBlue: 0.66,
 } as const
 
+export const lowSunGlow = { leaves: 1.2, turf: 1.4 } as const
+
 export interface LeafGrade {
   tone: Tone
   turned: Tone

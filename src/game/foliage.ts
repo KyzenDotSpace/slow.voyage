@@ -14,7 +14,7 @@ import bareSlenderUrl from '../assets/trees/slender-bare.webp'
 import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
 import { sharpness } from './graphics'
-import { seasonTone, stockDust, stockLeaves, vary } from './leafage'
+import { lowSunGlow, seasonTone, stockDust, stockLeaves, vary } from './leafage'
 import { type Leafage, type Scene, treeSlots } from './scenes/scene'
 import { storage } from './settings'
 import { lighter } from './slow-link'
@@ -708,6 +708,7 @@ export const dustLook = { ...stockDust, floor: 0.55, lift: 0.5 } as const
 const boleMemory = new BoleMemory(import.meta.env.PROD ? storage() : null)
 
 export class Foliage {
+  private through: number = crownLight.through
   stale = false
   private loads = 0
   private waiting: ReturnType<typeof setTimeout> | undefined
@@ -1089,6 +1090,9 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.fetchOwn()
     this.fetchStock()
   }
+  backlight(golden: number) {
+    this.grades.leafThrough.value = this.through * (1 + lowSunGlow.leaves * golden)
+  }
   grade(leafage: Leafage | null) {
     const leaves = leafage ?? stockLeaves
     this.grades.leafTone.value.set(...leaves.tone)
@@ -1096,6 +1100,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.grades.leafKeep.value = leaves.keep
     this.grades.leafFlatten.value = -leaves.flatten
     this.grades.leafUnder.value = leaves.under
+    this.through = leaves.through
     this.grades.leafThrough.value = leaves.through
     const dust = leafage?.dust ?? stockDust
     this.dust.dustTone.value.set(...dust.tone)

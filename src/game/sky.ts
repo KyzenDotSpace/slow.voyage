@@ -9,6 +9,7 @@ export const skyLook = {
   moonSize: 0.0245,
   moonLevel: 1.9,
   wideGlow: { sun: 0.2, moon: 0.07 },
+  antisolar: 0.3,
   cloudLift: 1,
   cloudShade: 0.5,
 }
@@ -118,11 +119,13 @@ vec3 skySample(vec3 ray, float decor) {
   float low = rise * rise * rise * rise * rise;
   float sunLow = 1.0 - clamp(skySun.y * 2.4, 0.0, 1.0);
   float along = dot(normalize(ray.xz + vec2(1e-5)), normalize(skySun.xz + vec2(1e-5)));
-  float away = (0.5 - 0.5 * along) * sunLow * (1.0 - skyMoon) * smoothstep(0.02, 0.2, height);
+  float away = (0.5 - 0.5 * along) * sunLow * (1.0 - skyMoon) * mix(${skyLook.antisolar.toFixed(2)}, 1.0, smoothstep(0.02, 0.2, height));
   along = max(along, 0.0);
+  float narrow = sunLow * (1.0 - skyMoon) * (1.0 - skyVeil);
+  low *= mix(1.0, rise * rise * rise, narrow);
   vec3 rim = mix(skyHorizon, skyTop, away * 0.6);
   vec3 color = mix(skyTop, rim, low);
-  color = mix(color, mix(skyTop, rim, 0.5), rise * rise * 0.3);
+  color = mix(color, mix(skyTop, rim, 0.5), rise * rise * 0.3 * (1.0 - narrow));
   float band = along * along * along * exp(-height * 7.0) * sunLow;
   float close = facing * facing;
   close *= close;

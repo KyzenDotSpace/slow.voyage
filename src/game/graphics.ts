@@ -46,6 +46,14 @@ export function shadowOffset(shadowSize: number, span = shadowReach.span) {
   return (span / shadowSize) * shadowReach.texels
 }
 
+export const lowSunShadow = { rise: [0.12, 0.45], widen: 1.4 } as const
+
+export function shadowSoftness(sunRise: number) {
+  const { rise, widen } = lowSunShadow
+  const amount = Math.min(1, Math.max(0, (rise[1] - sunRise) / (rise[1] - rise[0])))
+  return 1 + (widen - 1) * amount * amount * (3 - 2 * amount)
+}
+
 const shadowAcross = new Vector3()
 const shadowUpward = new Vector3()
 

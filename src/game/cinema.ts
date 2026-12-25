@@ -146,6 +146,7 @@ export const airLook = {
   mieShare: 0.55,
   sunGlow: 0.7,
   warmth: [1.04, 1, 0.9],
+  antisolar: 0.6,
   floor: 0.2,
   cloudScale: 1 / 900,
   cloudSoft: 0.22,
@@ -228,7 +229,9 @@ float airLobe(float cosine) {
   return ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
 }
 vec3 airTint(vec3 ray) {
-  return hazeColor * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * airLobe(dot(ray, sunDirection)) * ${airLook.sunGlow.toFixed(2)};
+  float back = 0.5 - 0.5 * dot(normalize(ray.xz + vec2(1e-5)), normalize(skySun.xz + vec2(1e-5)));
+  float cool = back * clamp(1.0 - skySun.y * 2.4, 0.0, 1.0) * (1.0 - skyMoon) * (1.0 - skyVeil) * ${airLook.antisolar.toFixed(2)};
+  return mix(hazeColor, skyTop, cool) * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * airLobe(dot(ray, sunDirection)) * ${airLook.sunGlow.toFixed(2)};
 }
 vec3 closureLight(vec3 color, vec3 view) {
   if (closureMist.z <= 0.0) return color;

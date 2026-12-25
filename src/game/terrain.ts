@@ -27,6 +27,7 @@ import { evergreenRelief, Foliage, plantPose, sownTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { keptClear, prepareGarages } from './garages'
 import {
+  backlightTurf,
   gradeTurf,
   grassBloom,
   grassDead,
@@ -1417,6 +1418,10 @@ export class Terrain {
     const straws = leafage?.turf.straw
     const straw = straws?.[settings.season] ?? straws?.autumn
     if (straw) this.straw.value.set(straw)
+  }
+  backlight(golden: number) {
+    this.foliage.backlight(golden)
+    backlightTurf(this.turf, golden)
   }
   tintFoliage(settings: Settings) {
     const tint = landscapeProfiles[settings.landscape].foliage

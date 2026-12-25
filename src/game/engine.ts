@@ -14,6 +14,7 @@ import {
   noonWeight,
   scatterAir,
   scatterFor,
+  sunElevation,
   sunOffset,
 } from './atmosphere'
 import { DriveAudio } from './audio'
@@ -83,7 +84,7 @@ import {
 } from './garage-prefetch'
 import type { GarageJob, GarageStatus } from './garage-session'
 import { nightfall } from './gauges'
-import { nightWeight } from './grade'
+import { goldenAmount, nightWeight } from './grade'
 import {
   createGraphicsRenderer,
   displayCapped,
@@ -91,6 +92,7 @@ import {
   GpuClock,
   graphicsBudget,
   renderWait,
+  shadowSoftness,
   snapToShadowTexels,
   softwareRelief,
   textureDetail,
@@ -434,6 +436,7 @@ export class RoadEngine {
   frame = 0
   arrival = vehicleArrival.duration
   sunHeight = 110
+  shadowRadius = 1
   started = false
   paused = false
   idle = 0
@@ -1878,7 +1881,8 @@ export class RoadEngine {
       shadow.camera.right = shadow.camera.top = radius
       shadow.camera.updateProjectionMatrix()
     }
-    shadow.radius = budget.shadowRadius
+    this.shadowRadius = budget.shadowRadius
+    shadow.radius = budget.shadowRadius * shadowSoftness(sunElevation(this.sunHeight))
     shadow.bias = budget.shadowBias
     shadow.normalBias = budget.shadowNormalBias
     if (shadow.mapSize.x !== budget.shadowSize) {
@@ -2096,6 +2100,9 @@ export class RoadEngine {
       this.closure.setLight(this.scene.fog.color, night, this.terrain.quality === 'low')
     }
     lightSun(this.sun, profile)
+    const sunRise = sunElevation(profile.sunHeight)
+    this.sun.shadow.radius = this.shadowRadius * shadowSoftness(sunRise)
+    this.terrain.backlight(goldenAmount(sunRise, profile.veil, 1 - clamp(profile.dim, 0, 1)))
     this.terrain.farShadows?.light(profile)
     this.ambient.intensity = profile.fill
     fillColor(this.ambient.color, profile.skyFill)
