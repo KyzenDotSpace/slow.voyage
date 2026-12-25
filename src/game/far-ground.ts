@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-export const farGroundLayout = { from: 0.76, short: 40, clearance: 25 } as const
+export const farGroundLayout = { from: 0.74, short: 40, clearance: 25 } as const
 
 export const farGround = { value: new THREE.Vector3(1e9, 1e9 + 1, 0) }
 

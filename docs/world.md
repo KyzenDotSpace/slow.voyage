@@ -474,7 +474,7 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
 - Shadows fade out over the last part of the shadow map, so a tree further out
   gains its shadow gradually as the car comes closer.
 - Ground near the end of the view is lowered toward eye level, with the trees on
-  it, so a distant peak rises over about 600 m of driving instead of appearing
+  it, so a distant peak rises over about 900 m of driving instead of appearing
   whole. `src/game/far-ground.ts` holds the distances.
 - Tyres raise dust, smoke, and spray, and leave skid marks when they slide.
   `src/game/particles.ts` is one pooled, instanced particle draw whose motion,

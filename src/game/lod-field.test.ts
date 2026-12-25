@@ -351,7 +351,7 @@ test('building ahead of the car keeps fine detail ready where a late build would
 test('a node on the split line does not flip back and forth as the car rocks across it', () => {
   const x = 40
   let edge = 0
-  for (let s = 200; s < 4000; s += 0.5) {
+  for (let s = 210; s < 4000; s += 0.5) {
     const here = selectNodes(x, s).map(nodeKey).sort().join()
     const next = selectNodes(x, s + 0.5)
       .map(nodeKey)

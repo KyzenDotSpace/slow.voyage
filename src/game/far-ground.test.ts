@@ -10,7 +10,7 @@ test('ground near the end of the view lies at eye level, so no peak starts at fu
     setFarGround(reach, 100)
     for (const distance of [reach - farGroundLayout.short, reach, reach * 1.4])
       expect(farRise(900, distance)).toBeCloseTo(100 + farGroundLayout.clearance, 6)
-    expect(farRise(900, reach * 0.7)).toBe(900)
+    expect(farRise(900, reach * farGroundLayout.from)).toBe(900)
     expect(farRise(60, reach)).toBe(60)
   }
 })
@@ -43,4 +43,10 @@ test('peaks rise slowly as the car drives toward them', () => {
 test('only ground and trees beyond the last road tiles are lowered', () => {
   const { from } = farGroundLayout
   expect(openLayout.reach * from).toBeGreaterThan(15 * groundLayout.tileLength)
+})
+
+test('the view ends before the far plane of the camera', async () => {
+  const engine = await Bun.file(new URL('./engine.ts', import.meta.url)).text()
+  const far = Number(engine.match(/new THREE\.PerspectiveCamera\(68, 1, 0\.1, (\d+)\)/)?.[1])
+  expect(far).toBeGreaterThan(openLayout.reach)
 })

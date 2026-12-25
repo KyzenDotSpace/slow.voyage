@@ -13,7 +13,7 @@ export const openLayout = {
   leaf: 64,
   levels: 5,
   detail: 1.2,
-  reach: 2600,
+  reach: 3500,
   overlap: 3,
   skirt: 100,
 } as const
