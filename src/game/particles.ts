@@ -291,6 +291,17 @@ void main() {
   gl_FragColor = vec4(gl_FragColor.rgb * alpha, alpha * (1.0 - glow));
 }`
 
+export function readableDepth(
+  renderer: THREE.WebGLRenderer,
+  target: THREE.WebGLRenderTarget | null | undefined,
+) {
+  return target?.depthTexture &&
+    target.samples > 0 &&
+    !renderer.extensions.has('WEBGL_multisampled_render_to_texture')
+    ? target.depthTexture
+    : null
+}
+
 export class Particles {
   mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   level: EffectsLevel = 'off'
@@ -399,12 +410,7 @@ export class Particles {
   }
 
   soften(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null | undefined) {
-    const depth =
-      target?.depthTexture &&
-      target.samples > 0 &&
-      !renderer.extensions.has('WEBGL_multisampled_render_to_texture')
-        ? target.depthTexture
-        : null
+    const depth = readableDepth(renderer, target)
     const { softDepth, softSize, softRange } = this.uniforms
     if (!softDepth || !softSize || !softRange) return
     softDepth.value = depth
