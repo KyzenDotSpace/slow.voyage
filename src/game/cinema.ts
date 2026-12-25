@@ -533,6 +533,7 @@ uniform float shadeStrength;
 uniform float contrast;
 uniform float noon;
 uniform float day;
+uniform float white;
 uniform float toe;
 uniform float night;
 uniform float golden;
@@ -624,7 +625,7 @@ void main() {
     display = mix(display, crisp, (1.0 - solid) * noon);
     display = mix(display, max(display, vec3(${noonGrade.floor.toFixed(3)})), noon);
   }
-  display = mix(display, nightTone(goldenTone(dayPunch(graded(display), day, toe), golden), night), haze);
+  display = mix(display, nightTone(goldenTone(dayPunch(graded(display, white), day, toe), golden), night), haze);
   if (noon > 0.0) {
     vec4 skyRay = unprojection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     float skyRise = dot(normalize(skyRay.xyz / skyRay.w), viewUp);
@@ -651,6 +652,7 @@ void main() {
       contrast: { value: cinemaLook.contrast },
       noon: { value: 0 },
       day: { value: 0 },
+      white: { value: 0 },
       toe: { value: 0 },
       night: { value: 0 },
       golden: { value: 0 },
@@ -873,6 +875,7 @@ void main() {
       develop.day.value = this.air.day * this.finish * rainShare('day', this.air.gloom)
     if (develop.toe)
       develop.toe.value = dayToe(this.air) * this.finish * rainShare('toe', this.air.gloom)
+    if (develop.white) develop.white.value = this.air.white * this.finish
     if (develop.night) develop.night.value = this.air.night
     if (develop.golden)
       develop.golden.value =
@@ -944,6 +947,7 @@ export function skyAir() {
     veil: 0,
     noon: 0,
     day: 0,
+    white: 0,
     night: 0,
     gloom: 0,
     time: 0,

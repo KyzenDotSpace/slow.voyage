@@ -219,7 +219,12 @@ vec3 dayPunch(vec3 shown, float day, float toe) {
 
 export const gradeChunk = `
 uniform highp sampler3D gradeLut;
-vec3 graded(vec3 display) {
-  return texture(gradeLut, clamp(display, 0.0, 1.0) * ${scale} + ${offset}).rgb;
+vec3 graded(vec3 display, float white) {
+  const vec3 weights = vec3(0.2126, 0.7152, 0.0722);
+  vec3 seen = clamp(display, 0.0, 1.0);
+  vec3 shown = texture(gradeLut, seen * ${scale} + ${offset}).rgb;
+  if (white <= 0.0) return shown;
+  vec3 tint = texture(gradeLut, vec3(dot(seen, weights)) * ${scale} + ${offset}).rgb;
+  return shown + (dot(tint, weights) - tint) * white;
 }
 `

@@ -888,6 +888,15 @@ colour. `sunlight` and `ambient` multiply the direct and the sky light. White
 and 1 change nothing, and night, rain and fog keep their own character because
 the treatment only scales them.
 
+Clear noon is white balanced. `whitened` in `src/game/atmosphere.ts` works out
+the colour of the sun from the sky light, so the two add up to neutral on level
+ground at the same brightness, and `sun` has no effect on its hue there. The
+warm tint of the grade is taken out of greys by the `white` uniform under that
+same light. Both follow `white` on the atmosphere profile, which is 1 at clear
+noon, fades through the day cycle and is 0 at every other hour and in every
+other weather. `white-point.test.ts` pins the colour of a white card for each
+landscape, hour and weather.
+
 `low` replaces any of those fields while the sun is low, at dawn, sunset and
 dusk, so a landscape with a cool daytime tint can keep a warm evening glow:
 

@@ -348,6 +348,7 @@ export class RoadEngine {
   lampForced = false
   noon = 0
   day = 0
+  white = 0
   night = 0
   exposureBase = 1
   cloudBase = 0
@@ -2181,6 +2182,7 @@ export class RoadEngine {
     this.noon = noonWeight(profile)
     this.gloom = profile.gloom
     this.day = 1 - clamp(profile.dim, 0, 1)
+    this.white = profile.white
     this.night = nightWeight(profile.dim)
     if (!this.started) this.lampLevel = Math.max(this.weatherLamps, this.shelter.lamps > 0 ? 1 : 0)
     this.aimHeadlights(
@@ -3299,6 +3301,7 @@ export class RoadEngine {
       air.clouds = skyUniforms.skyClouds.value
       air.noon = this.noon
       air.day = this.day
+      air.white = this.white
       air.night = this.night * (1 - clamp(this.bayFill.intensity / garageLight.fill, 0, 1))
       air.mist = this.mistAmount
       if (this.aerial) thickenAir(air, this.aerial)
