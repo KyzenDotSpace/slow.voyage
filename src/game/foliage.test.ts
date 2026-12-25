@@ -11,6 +11,8 @@ import {
   crownBase,
   crownClearance,
   crownClusters,
+  crownGrain,
+  crownGrainChunk,
   crownLayers,
   crownLight,
   crownRag,
@@ -415,4 +417,11 @@ test('light through a crown reaches leaves only and is set by a uniform', () => 
   expect(leafFillChunk).toContain('max(foliageLeaf, foliageTurned)')
   expect(leafFillChunk).toContain('foliageCloud')
   expect(leafFillChunk).not.toContain('texture')
+})
+
+test('the noise that cuts crown rims goes level before its grains are finer than a pixel', () => {
+  expect(crownGrainChunk).toContain(`fwidth(vMapUv * ${crownGrain.cells.toFixed(1)})`)
+  expect(crownGrainChunk).toContain('0.5, smoothstep(')
+  expect(crownGrain.coarse[0]).toBeLessThan(crownGrain.coarse[1])
+  expect(crownGrain.coarse[1]).toBeLessThan(1)
 })

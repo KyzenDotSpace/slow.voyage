@@ -1308,8 +1308,10 @@ export class Boulders {
     }
     if (!rock)
       for (const part of parts)
-        if (part.material instanceof THREE.MeshStandardMaterial)
+        if (part.material instanceof THREE.MeshStandardMaterial) {
           shadePlant(part.material, box.min.y, box.max.y - box.min.y, kind.grade)
+          this.coverEdge(part.material)
+        }
     const height = box.max.y - box.min.y
     const base = rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping)
     const stems = rock || kind.drooping ? [] : parts.filter((part) => part.material.alphaTest === 0)
@@ -1328,6 +1330,7 @@ export class Boulders {
     })
   }
   private wet = 0
+  private sampled = false
   private dryWet = 0
   get plantLevel() {
     return plantLook.level * (1 - plantLook.soaked * this.wet)
@@ -1343,6 +1346,16 @@ export class Boulders {
             part.material.color.setScalar(model.glow * this.plantLevel)
     this.dress(this.season)
     this.tint(this.tone)
+  }
+  coverEdges(sampled: boolean) {
+    this.sampled = sampled
+    for (const model of this.models.values())
+      if (model && !model.rock) for (const part of model.parts) this.coverEdge(part.material)
+  }
+  private coverEdge(material: THREE.Material) {
+    if (material.alphaTest <= 0 || material.alphaToCoverage === this.sampled) return
+    material.alphaToCoverage = this.sampled
+    material.needsUpdate = true
   }
   dress(season: Season) {
     this.season = season

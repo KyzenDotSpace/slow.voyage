@@ -1853,6 +1853,7 @@ export class Terrain {
     }
   }
   coverEdges(sampled: boolean) {
+    this.boulders?.coverEdges(sampled)
     for (const material of [
       this.foliage.treeMaterial,
       this.foliage.dustMaterial,
