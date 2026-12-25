@@ -186,6 +186,17 @@ void main() {
     lens.position.z = eye
     world.updateMatrixWorld()
   }
+  const upright = (read: Uint8Array) => {
+    const { width, height } = canvas
+    const bytes = new Uint8Array(width * height * 3)
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++)
+        for (let channel = 0; channel < 3; channel++)
+          bytes[(y * width + x) * 3 + channel] = read[
+            ((height - 1 - y) * width + x) * 4 + channel
+          ] as number
+    return bytes
+  }
   const stage = {
     step(seconds: number) {
       clock.live = false
@@ -286,25 +297,23 @@ void main() {
       const passed = ahead.dot(lens.position.clone().sub(held.position))
       return { image: encoded(bytes), far: encoded(new Uint8Array(metres.buffer)), passed }
     },
-    crawl(shift: number) {
+    crawl() {
       const { width, height } = canvas
-      const read = new Uint8Array(width * height * 4)
       const context = renderer.getContext() as WebGL2RenderingContext
+      const shots = [0, 0.5].map((shift) => ({
+        shift,
+        read: new Uint8Array(width * height * 4),
+      }))
       stage.steady(() => {
         shade('still')
-        lens.setViewOffset(width, height, shift, 0, width, height)
-        stage.draw()
-        context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, read)
+        for (const { shift, read } of shots) {
+          lens.setViewOffset(width, height, shift, 0, width, height)
+          stage.draw()
+          context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, read)
+        }
         lens.clearViewOffset()
       })
-      const bytes = new Uint8Array(width * height * 3)
-      for (let y = 0; y < height; y++)
-        for (let x = 0; x < width; x++)
-          for (let channel = 0; channel < 3; channel++)
-            bytes[(y * width + x) * 3 + channel] = read[
-              ((height - 1 - y) * width + x) * 4 + channel
-            ] as number
-      return encoded(bytes)
+      return shots.map(({ read }) => encoded(upright(read)))
     },
     cockpit() {
       const { settings } = voyage
@@ -395,14 +404,11 @@ async function hunt(
     }
   }
   const crawl = async (name: string) => {
-    const [still = new Uint8Array(), half = new Uint8Array()] = await Promise.all(
-      [0, 0.5].map(async (shift) => {
-        const image = await page.evaluate(
-          (by) => (Reflect.get(window, 'stage') as { crawl(shift: number): string }).crawl(by),
-          shift,
-        )
-        return new Uint8Array(Buffer.from(image, 'base64'))
-      }),
+    const images = await page.evaluate(() =>
+      (Reflect.get(window, 'stage') as { crawl(): string[] }).crawl(),
+    )
+    const [still = new Uint8Array(), half = new Uint8Array()] = images.map(
+      (image) => new Uint8Array(Buffer.from(image, 'base64')),
     )
     await sharp(still, { raw: { ...size, channels: 3 } })
       .webp({ lossless: true })
