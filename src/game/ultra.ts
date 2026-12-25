@@ -127,6 +127,9 @@ class LensEffect extends Effect {
   mistBank = new THREE.Uniform(0)
   airAloft = new THREE.Uniform(0)
   airThin = new THREE.Uniform(0)
+  airDensity = new THREE.Uniform(0)
+  airFalloff = new THREE.Uniform(0)
+  valleyHaze = new THREE.Uniform(0)
   shafts = new THREE.Uniform<THREE.Texture | null>(null)
   shaftStrength = new THREE.Uniform(0)
 
@@ -220,6 +223,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'mistBank',
       'airAloft',
       'airThin',
+      'airDensity',
+      'airFalloff',
+      'valleyHaze',
       'shafts',
       'shaftStrength',
     ] as const)
@@ -425,6 +431,9 @@ export class UltraPipeline {
       lens.mistBank.value = this.air.mist
       lens.airAloft.value = this.air.aloft
       lens.airThin.value = this.air.thin
+      lens.airDensity.value = this.air.density
+      lens.airFalloff.value = this.air.falloff
+      lens.valleyHaze.value = this.air.valley
       lens.shafts.value = shaftsGlow(this.air)
         ? this.shafts.render(
             renderer,

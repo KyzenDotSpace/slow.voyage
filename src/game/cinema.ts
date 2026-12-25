@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { type AtmosphereProfile, openAir } from './atmosphere'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { dayChunk, dayLook, gradeChunk, gradeLut, nightChunk } from './grade'
 import { lensChunk, lensLook, sunOnScreen } from './lens'
@@ -126,9 +127,9 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
 }
 
 export const airLook = {
-  density: 0.00035,
+  density: openAir.density,
   clear: 300,
-  falloff: 1 / 650,
+  falloff: openAir.falloff,
   mie: 0.75,
   broad: 0.3,
   sharpShare: 0.6,
@@ -140,6 +141,8 @@ export const airLook = {
   cloudSoft: 0.22,
   cloudShade: 0.42,
   skyRise: 0.012,
+  valleyClear: 6,
+  valleyDeep: 120,
   ceiling: 0.85,
 } as const
 
@@ -181,6 +184,9 @@ uniform vec4 closureMist;
 uniform float mistBank;
 uniform float airAloft;
 uniform float airThin;
+uniform float airDensity;
+uniform float airFalloff;
+uniform float valleyHaze;
 ${skyChunk}
 uniform vec3 cloudShadow;
 float airHash(vec2 p) {
@@ -233,6 +239,15 @@ vec3 mistLight(vec3 color, vec3 world, vec3 eye, float reach, vec3 airColor, flo
   float mist = 1.0 - exp(-${mistLook.density.toFixed(5)} * mistBank * mistReach * mistLayer * mistPatch);
   return mix(color, airColor * mix(${mistLook.lift.toFixed(2)}, ${mistLook.seaLift.toFixed(2)}, sea), min(mist, mix(${mistLook.ceiling.toFixed(2)}, ${mistLook.seaCeiling.toFixed(2)}, sea)) * amount);
 }
+float airThickness(float eyeRise, float worldRise, float climb, float reach) {
+  float rise = climb * airFalloff;
+  float layer = abs(rise) > 1e-3 ? (1.0 - exp(-rise)) / rise : 1.0;
+  float span = airDensity * reach * reach / (reach + ${airLook.clear.toFixed(1)});
+  float thickness = span * exp(-max(eyeRise, 0.0) * airFalloff) * max(layer, ${airLook.floor.toFixed(2)});
+  float sunk = max(-climb - ${airLook.valleyClear.toFixed(1)}, 0.0);
+  thickness += span * valleyHaze * sunk / (sunk + ${airLook.valleyDeep.toFixed(1)});
+  return thickness * mix(1.0, exp(-max(worldRise - eyeRise - ${airAloft.from.toFixed(1)}, 0.0) / ${airAloft.scale.toFixed(1)}), airThin * smoothstep(${airAloft.near.toFixed(1)}, ${airAloft.far.toFixed(1)}, reach));
+}
 vec3 airLight(vec3 color, vec3 view, float solid, float mirrored) {
   vec3 world = (cameraWorld * vec4(view, 1.0)).xyz;
   vec3 eye = cameraWorld[3].xyz;
@@ -243,11 +258,7 @@ vec3 airLight(vec3 color, vec3 view, float solid, float mirrored) {
     vec2 aloft = world.xz + sunDirection.xz / sunDirection.y * 1500.0;
     color *= 1.0 - cloudCover(aloft) * cloudShadow.y * solid;
   }
-  float fall = ${airLook.falloff.toFixed(6)};
-  float rise = offset.y * fall;
-  float layer = abs(rise) > 1e-3 ? (1.0 - exp(-rise)) / rise : 1.0;
-  float thickness = ${airLook.density.toFixed(6)} * reach * reach / (reach + ${airLook.clear.toFixed(1)}) * exp(-max(eye.y, 0.0) * fall) * max(layer, ${airLook.floor.toFixed(2)});
-  thickness *= mix(1.0, exp(-max(world.y - eye.y - ${airAloft.from.toFixed(1)}, 0.0) / ${airAloft.scale.toFixed(1)}), airThin * smoothstep(${airAloft.near.toFixed(1)}, ${airAloft.far.toFixed(1)}, reach));
+  float thickness = airThickness(eye.y, world.y, offset.y, reach);
   float cosine = dot(ray, sunDirection);
   float lobe = airLobe(cosine);
   vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
@@ -673,6 +684,9 @@ void main() {
       mistBank: { value: 0 },
       airAloft: { value: 0 },
       airThin: { value: 0 },
+      airDensity: { value: openAir.density },
+      airFalloff: { value: openAir.falloff },
+      valleyHaze: { value: openAir.valley },
       exposureMap: this.exposure.uniform,
       gradeLut: { value: this.lut },
       sunSpot: { value: new THREE.Vector3() },
@@ -869,6 +883,9 @@ void main() {
     if (develop.mistBank) develop.mistBank.value = this.air.mist
     if (develop.airAloft) develop.airAloft.value = this.air.aloft
     if (develop.airThin) develop.airThin.value = this.air.thin
+    if (develop.airDensity) develop.airDensity.value = this.air.density
+    if (develop.airFalloff) develop.airFalloff.value = this.air.falloff
+    if (develop.valleyHaze) develop.valleyHaze.value = this.air.valley
     sunOnScreen(develop.sunSpot?.value, camera, this.air.sunDirection)
     develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
     if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
@@ -911,6 +928,9 @@ export function skyAir() {
     mist: 0,
     aloft: 0,
     thin: 0,
+    density: openAir.density as number,
+    falloff: openAir.falloff as number,
+    valley: openAir.valley as number,
     veil: 0,
     noon: 0,
     day: 0,
@@ -918,6 +938,14 @@ export function skyAir() {
     time: 0,
     shadow: null as THREE.LightShadow | null,
   }
+}
+
+export type AerialAir = Pick<AtmosphereProfile, 'airDensity' | 'airFalloff' | 'valleyHaze'>
+
+export function thickenAir(air: ReturnType<typeof skyAir>, aerial: AerialAir) {
+  air.density = aerial.airDensity
+  air.falloff = aerial.airFalloff
+  air.valley = aerial.valleyHaze
 }
 
 export function dayToe(air: Pick<ReturnType<typeof skyAir>, 'day' | 'veil' | 'noon'>) {

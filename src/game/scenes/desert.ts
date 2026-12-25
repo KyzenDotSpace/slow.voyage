@@ -509,7 +509,17 @@ export const desert: Scene = {
     bush: { leafed: milkbushUrl, bare: dryMilkbushUrl },
     leafyBush: { leafed: saltbushUrl, bare: drySaltbushUrl },
   },
-  air: { fog: 0.6, haze: '#ffe6c4', sky: '#d6efff', sun: '#fff0d8', sunlight: 1.08, ambient: 1.06 },
+  air: {
+    fog: 0.6,
+    haze: '#ffe6c4',
+    sky: '#d6efff',
+    sun: '#fff0d8',
+    sunlight: 1.08,
+    ambient: 1.06,
+    aerial: 1.2,
+    falloff: 320,
+    valley: 0.5,
+  },
   landform,
   leafage: {
     tone: [1.2, 1.15, 1.2],

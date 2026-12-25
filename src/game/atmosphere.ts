@@ -78,6 +78,7 @@ export const veiledSun = { overcast: 0.34, rain: 0.3, storm: 0.2, fog: 0.1 }
 export const sunVeil = { clear: 0, overcast: 0.9, rain: 1, storm: 1, fog: 1 } as const
 export const nightFog = '#41494f'
 export const fogBank = 0.009
+export const openAir = { density: 0.00035, falloff: 0.001538, valley: 0 } as const
 export const mistBanks = {
   overcast: 0.75,
   rain: 1,
@@ -198,6 +199,9 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     mist: (covered ? mistBanks[weather] : mistBanks[phase]) * (night ? mistBanks.night : 1),
     wet: raining && season !== 'winter',
     snow: raining && season === 'winter',
+    airDensity: openAir.density as number,
+    airFalloff: openAir.falloff as number,
+    valleyHaze: openAir.valley as number,
     downpour: storm ? 1 : 0,
     night: dim > 0.5 ? 1 : 0,
     dim,
@@ -230,6 +234,9 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
     ambient: profile.ambient * (air.ambient ?? 1),
     fill: profile.fill * (air.ambient ?? 1) * shade,
     fog: Math.max(profile.fog * (air.fog ?? 1), air.layers ?? 0, profile.shroud * fogBank),
+    airDensity: profile.airDensity * (air.aerial ?? 1),
+    airFalloff: air.falloff ? 1 / air.falloff : profile.airFalloff,
+    valleyHaze: air.valley ?? profile.valleyHaze,
   }
 }
 

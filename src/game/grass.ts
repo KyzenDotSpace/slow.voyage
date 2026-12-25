@@ -92,7 +92,7 @@ float grassThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0]
 float grassCloud = cloudLight(-vViewPosition);
 float grassReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3 * grassCloud;
 float grassSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(grassReach, 0.0001), 0.0, 1.0);
-outgoingLight += diffuseColor.rgb * directionalLights[0].color * grassCloud * (0.04 + grassBacklight * 0.1 + grassThrough * turfLook.z) * mix(0.2, 1.0, grassSunlit);
+outgoingLight += diffuseColor.rgb * directionalLights[0].color * grassCloud * terrainLit.y * (0.04 + grassBacklight * 0.1 + grassThrough * turfLook.z) * mix(0.2, 1.0, grassSunlit);
 outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunlit);
 #endif
 #include <opaque_fragment>`
