@@ -65,6 +65,9 @@ export const crownLight = {
   inside: 0.85,
   through: stockLeaves.through,
   glow: [1.15, 1, 0.45],
+  fill: 0.19,
+  tint: [0.86, 1, 0.5] as const,
+  shelter: 0.7,
 }
 export const crownClearance = { hidden: 2.6, shown: 3 }
 export const pictureWait = 1000
@@ -116,6 +119,17 @@ diffuseColor.rgb *= 1.0 + (crownLobe - 0.5) * ${(crownRag.shade * 2).toFixed(2)}
 
 function vector(values: readonly number[]) {
   return `vec3(${values.map((value) => value.toFixed(3)).join(', ')})`
+}
+
+export const leafFillChunk = `#ifdef USE_MAP
+float foliageDim = 1.0 - foliageWrap * crownWeight;
+outgoingLight += diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * ${vector(crownLight.tint)} * (leafFill * foliageDim * foliageDim * mix(${crownLight.shelter.toFixed(2)}, 1.0, foliageOpen) * max(foliageLeaf, foliageTurned));
+#endif`
+
+export function leafFill(facing: number, weight: number, open: number) {
+  const { wrap, fill, shelter } = crownLight
+  const lit = Math.min(1, Math.max(0, (facing + wrap) / (1 + wrap)))
+  return fill * (1 - lit * weight) ** 2 * (shelter + (1 - shelter) * open)
 }
 const crownShapes: Record<
   number,
@@ -724,6 +738,7 @@ export class Foliage {
     leafFlatten: { value: -leafGrade.flatten },
     leafUnder: { value: crownLight.under as number },
     leafThrough: { value: crownLight.through as number },
+    leafFill: { value: crownLight.fill },
   }
   dust = {
     dustTone: { value: new THREE.Vector3(...dustLook.tone) },
@@ -865,7 +880,7 @@ foliageClear = length(foliageRoot.xz) - foliageSpread;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform float leafNormals;\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+        '#include <common>\nuniform float leafNormals;\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
@@ -927,6 +942,7 @@ float foliageCloud = cloudLight(-vViewPosition) * terrainLit.y;
 vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * leafThrough * ${vector(crownLight.glow)});
 vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
 outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight.indirectDiffuse * foliageOpen + totalEmissiveRadiance, crownWeight);
+${leafFillChunk}
 #endif
 #include <opaque_fragment>`,
       )

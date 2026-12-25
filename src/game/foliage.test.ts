@@ -12,6 +12,7 @@ import {
   crownClearance,
   crownClusters,
   crownLayers,
+  crownLight,
   crownRag,
   crownRagChunk,
   crownShown,
@@ -19,6 +20,8 @@ import {
   evergreenRelief,
   evergreenTile,
   groveCast,
+  leafFill,
+  leafFillChunk,
   leafGrade,
   leafShare,
   leafy,
@@ -383,4 +386,33 @@ test('far stand stems fill with dark wood only past the crown hand-over, under b
   expect(woodFillChunk).toContain('foliageStand > 0.5')
   expect(woodFillChunk).toContain('foliageKind > 4.5')
   expect(woodFillChunk).not.toContain('foliageKind < 4.5')
+})
+
+test('leaves turned from the sun glow with light through the crown instead of going black', () => {
+  const { under, wrap, fill, tint } = crownLight
+  const lit = (facing: number) => Math.max(0, (facing + wrap) / (1 + wrap)) ** 2
+  expect(lit(-1)).toBe(0)
+  for (const facing of [-1, -0.7, -0.45]) expect(leafFill(facing, 1, under)).toBeGreaterThan(0.15)
+  expect(leafFill(-1, 0, under)).toBeGreaterThan(0.15)
+  expect(tint[1]).toBeGreaterThan(tint[0])
+  expect(tint[0]).toBeGreaterThan(tint[2])
+  expect(fill).toBeLessThan(0.3)
+})
+
+test('the light through a crown leaves its sunlit side alone and keeps the crown round', () => {
+  const { under, wrap } = crownLight
+  expect(leafFill(1, 1, 1)).toBe(0)
+  expect(leafFill(0.7, 1, 1)).toBeLessThan(0.02)
+  const total = (facing: number, open: number) =>
+    Math.max(0, (facing + wrap) / (1 + wrap)) ** 2 * (0.75 + 0.25 * open) +
+    leafFill(facing, 1, open)
+  expect(total(1, 1)).toBeGreaterThan(total(-1, under) * 4)
+  expect(leafFill(-1, 1, under)).toBeLessThan(leafFill(-1, 1, 1))
+})
+
+test('light through a crown reaches leaves only and is set by a uniform', () => {
+  expect(leafFillChunk).toContain('leafFill')
+  expect(leafFillChunk).toContain('max(foliageLeaf, foliageTurned)')
+  expect(leafFillChunk).toContain('foliageCloud')
+  expect(leafFillChunk).not.toContain('texture')
 })

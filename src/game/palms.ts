@@ -3,6 +3,7 @@ import { random } from './world'
 
 export const palmLayout = { nearest: 7, farthest: 85, trunk: 0.22, ferns: 3.4 } as const
 export const fernLight = { skyward: 0.6, under: 0.45 } as const
+export const frondLight = { through: 0.5, glow: [1.15, 1, 0.45] } as const
 export const palmTrunk = { rings: 22, sides: 10, flare: 0.9, scar: 0.8 }
 
 function leaf(
@@ -179,8 +180,10 @@ export function palmMaterial(wind: THREE.IUniform) {
     side: THREE.DoubleSide,
     roughness: 0.82,
   })
+  const through = { value: frondLight.through }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.palmWind = wind
+    shader.uniforms.frondThrough = through
     shader.vertexShader = `attribute vec3 frond;
 varying vec3 palmLeaf;
 uniform vec2 palmWind;
@@ -193,27 +196,36 @@ float gust=sin(1.5*palmWind.x+dot(instanceMatrix[3].xz,vec2(0.19,0.13))+position
 transformed.y += frond.x*gust*palmWind.y*0.043;
 #endif`,
     )
-    shader.fragmentShader = `varying vec3 palmLeaf;\n${shader.fragmentShader}`
-      .replace(
-        '#include <normal_fragment_begin>',
-        `#include <normal_fragment_begin>
+    shader.fragmentShader =
+      `varying vec3 palmLeaf;\nuniform float frondThrough;\n${shader.fragmentShader}`
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
 if (palmLeaf.z > 0.5) {
 vec3 fernSky = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 float fernUnder = max(-dot(normal, fernSky), 0.0);
 normal = normalize(normal + fernSky * (2.0 * fernUnder + ${fernLight.skyward.toFixed(2)}));
 diffuseColor.rgb *= 1.0 - ${fernLight.under.toFixed(2)} * smoothstep(0.0, 0.5, fernUnder);
 }`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `#if NUM_DIR_LIGHTS > 0
+float frondBehind = palmLeaf.x > 0.0 ? max(-dot(normal, directionalLights[0].direction), 0.0) : 0.0;
+if (frondBehind > 0.0) outgoingLight += diffuseColor.rgb * directionalLights[0].color * cloudLight(-vViewPosition) * terrainLit.y * RECIPROCAL_PI * vec3(${frondLight.glow.map((value) => value.toFixed(2)).join(', ')}) * (frondBehind * frondThrough);
+#endif
+#include <opaque_fragment>`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
 float spread=abs(palmLeaf.y);
 float rib=palmLeaf.x*28.0-spread*1.32+palmLeaf.y*0.37;
 float focus=1.0-smoothstep(0.2,0.85,fwidth(rib));
 float split=abs(fract(rib)-0.5);
 if (spread>0.065 && split<focus*spread*0.29) discard;
 diffuseColor.rgb*=1.0+focus*spread*(0.19*sin(rib*6.2832)-0.12);`,
-      )
+        )
   }
   return material
 }
