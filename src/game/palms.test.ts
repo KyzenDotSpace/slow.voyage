@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { landscapeIds, landscapeProfiles } from './landscapes'
-import { fernGeometry, palmGeometry, palmLayout, palmMaterial, palmTrunk } from './palms'
+import {
+  fernGeometry,
+  frondLight,
+  palmGeometry,
+  palmLayout,
+  palmMaterial,
+  palmTrunk,
+} from './palms'
 
 test('only the jungle grows palms', () => {
   for (const landscape of landscapeIds)
@@ -90,4 +97,26 @@ test('fern undersides take light from the sky while palms keep their own shading
     const marks = Array.from({ length: frond.count }, (_, vertex) => frond.getZ(vertex))
     expect(new Set(marks)).toEqual(new Set([ground]))
   }
+})
+
+test('palm fronds seen from below carry sunlight through the leaf and trunks do not', () => {
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  palmMaterial({ value: new THREE.Vector2() }).onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  const { fragmentShader } = shader
+  expect(shader.uniforms.frondThrough?.value).toBe(frondLight.through)
+  expect(fragmentShader).toContain('palmLeaf.x > 0.0 ? max(-dot(normal')
+  expect(fragmentShader.indexOf('frondBehind')).toBeGreaterThan(
+    fragmentShader.indexOf('#include <lights_fragment_end>'),
+  )
+  expect(fragmentShader.indexOf('frondBehind')).toBeLessThan(
+    fragmentShader.indexOf('#include <opaque_fragment>'),
+  )
+  const geometry = palmGeometry(1)
+  const frond = geometry.getAttribute('frond')
+  for (let vertex = 0; vertex < Number(geometry.userData.trunk); vertex++)
+    expect(frond.getX(vertex)).toBe(0)
 })
