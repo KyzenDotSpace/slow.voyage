@@ -11,7 +11,7 @@ import { wingMirror } from './car-cockpit'
 import { unshaded } from './cinema'
 import { dressVehicle } from './coachwork'
 import type { CarCockpitVehicle } from './cockpit-styles'
-import { aimDoorGlass, doorGlass, doorGlassMaterial } from './door-glass'
+import { aimDoorGlass, doorGlass, doorGlassMaterial, mirrorPicture, showMirror } from './door-glass'
 import { doorEye } from './driver-eye'
 import { takesGrime } from './grime'
 import { createVehicleModel } from './model'
@@ -261,4 +261,31 @@ test('the Ultra occlusion pass spares marked glass and nothing else', () => {
   expect(material.fragmentShader.indexOf(spared)).toBeLessThan(
     material.fragmentShader.indexOf('vec3 aoApplied'),
   )
+})
+
+test('the mirror glass is never left without a picture', () => {
+  const glass = doorGlassMaterial()
+  const environment = new THREE.Texture()
+  const probe = new THREE.Texture()
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: '',
+    fragmentShader: '#include <common>\n#include <opaque_fragment>\n#include <dithering_fragment>',
+  }
+  glass.onBeforeCompile(
+    shader as unknown as THREE.WebGLProgramParametersWithUniforms,
+    {} as THREE.WebGLRenderer,
+  )
+  expect(shader.fragmentShader).toContain('diffuseColor.rgb * mix(skylineSeen')
+  expect(shader.fragmentShader).toContain('max(skylineGain, 1.0 - smoothstep(')
+  const drawn = () => glass.envMapIntensity + Number(shader.uniforms.skylineGain?.value)
+  for (const dusk of [0, 0.5, 1]) {
+    showMirror(glass, null, environment, dusk)
+    expect(glass.envMap).toBe(environment)
+    expect(drawn()).toBeGreaterThanOrEqual(mirrorPicture.resting)
+    showMirror(glass, probe, environment, dusk)
+    expect(glass.envMap).toBe(probe)
+    expect(glass.envMapIntensity).toBeGreaterThanOrEqual(mirrorPicture.live)
+  }
+  expect(shader.uniforms.skylineGain?.value).toBeGreaterThan(0)
 })

@@ -4,6 +4,7 @@ import { cockpitFrame } from './bonnet'
 import { rearView, rearViewMask } from './car-cockpit'
 import { unshaded } from './cinema'
 import { type CarCockpitVehicle, cockpitStyle } from './cockpit-styles'
+import { mirrorPicture } from './door-glass'
 import { GrimeUniforms, ScreenSpan } from './grime'
 import { createVehicleModel } from './model'
 import { supercarModels } from './supercars'
@@ -55,10 +56,10 @@ test('most of the interior mirror shows the road behind, and the darkest part st
 test('the interior mirror neither swallows the light behind the car nor blows it out', () => {
   const { r, g, b } = new THREE.Color(rearView.glass)
   for (const channel of [r, g, b]) {
-    expect(channel * rearView.sky).toBeGreaterThan(0.6)
-    expect(channel * rearView.sky).toBeLessThan(1)
-    expect(channel * rearView.live).toBeGreaterThan(1)
-    expect(channel * rearView.live).toBeLessThan(1.6)
+    expect(channel * mirrorPicture.resting).toBeGreaterThan(0.6)
+    expect(channel * mirrorPicture.resting).toBeLessThan(1)
+    expect(channel * mirrorPicture.live).toBeGreaterThan(1)
+    expect(channel * mirrorPicture.live).toBeLessThan(1.6)
   }
 })
 

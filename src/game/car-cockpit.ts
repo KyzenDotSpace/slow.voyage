@@ -60,8 +60,6 @@ export const rearView = {
   rest: [0.1, 0.28],
   cabin: 0.16,
   glass: '#eef0ee',
-  sky: 0.8,
-  live: 1.7,
   tilt: 0.012,
   curve: 0.7,
 }
@@ -181,7 +179,6 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     new THREE.MeshStandardMaterial({
       color: rearView.glass,
       map: rearViewMask(),
-      envMapIntensity: rearView.sky,
     }),
   )
   const black = new THREE.MeshStandardMaterial({ color: '#0c0d0e', roughness: 0.6 })

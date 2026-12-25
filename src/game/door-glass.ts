@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { unshaded } from './cinema'
 import type { DriverEye } from './driver-eye'
 import { convexGlass } from './motorcycle-cabin'
+import { reflectSkyline, skylineGain } from './skyline'
 
 export const doorGlass = {
   color: '#aab4bb',
@@ -13,15 +14,43 @@ export const doorGlass = {
   rows: 6,
 } as const
 
+export const mirrorPicture = {
+  live: 1.7,
+  night: 2.2,
+  resting: 1,
+  gloom: 2.4,
+  glimmer: 0.35,
+  road: 0.36,
+  dark: [0.001, 0.01],
+} as const
+
+const skylineLook = 'skylineSeen * skylineGlance * skylineStrength * skylineGain'
+
+const mirrorLook = `diffuseColor.rgb * mix(skylineSeen, skylineHorizon * ${mirrorPicture.road.toFixed(2)}, smoothstep(0.0, 0.06, -skylineRise) * 0.8) * max(skylineGain, 1.0 - smoothstep(${mirrorPicture.dark[0].toFixed(3)}, ${mirrorPicture.dark[1].toFixed(3)}, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))))`
+
+export function showMirror(
+  material: THREE.MeshStandardMaterial,
+  live: THREE.Texture | null,
+  environment: THREE.Texture | null,
+  dusk: number,
+) {
+  const { live: day, night, resting, gloom, glimmer } = mirrorPicture
+  material.envMap = live ?? environment
+  material.envMapIntensity = live ? THREE.MathUtils.lerp(day, night, dusk) : 0
+  skylineGain(material, live ? glimmer * dusk : THREE.MathUtils.lerp(resting, gloom, dusk))
+}
+
 export function keepClear(material: THREE.Material) {
   const compile = material.onBeforeCompile
   const key = material.customProgramCacheKey()
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `#include <dithering_fragment>\ngl_FragColor.a = ${unshaded.mark.toFixed(4)};`,
-    )
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>\ngl_FragColor.a = ${unshaded.mark.toFixed(4)};`,
+      )
+      .replace(skylineLook, mirrorLook)
   }
   material.customProgramCacheKey = () => `${key}-clear-glass`
 }
@@ -30,6 +59,7 @@ export function polishGlass(material: THREE.MeshStandardMaterial) {
   material.metalness = 1
   material.roughness = 0
   material.userData.sky = true
+  reflectSkyline(material, mirrorPicture.resting, 1)
   keepClear(material)
   return material
 }

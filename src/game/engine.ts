@@ -21,7 +21,6 @@ import { rockSnow } from './boulders'
 import { Calipers } from './calipers'
 import { type CameraFraming, DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
-import { rearView } from './car-cockpit'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { CinematicPipeline, cinemaLook, mistFor } from './cinema'
@@ -56,6 +55,7 @@ import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { type CollisionSet, Director, sceneryField } from './director'
 import { DiscGlow } from './disc-glow'
+import { showMirror } from './door-glass'
 import { driverEye } from './driver-eye'
 import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
@@ -111,6 +111,7 @@ import {
   lampWarm,
   lampWeather,
   noseDive,
+  roundGlows,
 } from './lamps'
 import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone } from './landscapes'
@@ -162,6 +163,7 @@ import {
   tunnelLamps,
   uncovered,
 } from './shelter'
+import { SignalLamps } from './signal-lamps'
 import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
 import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
@@ -292,6 +294,8 @@ export class RoadEngine {
   ultra: UltraPipeline | null = null
   mirror: ReflectionProbe | null = null
   private mirrorHidden: THREE.Object3D[] = []
+  private tailHeld: number[] = []
+  private signalLamps: SignalLamps
   private reflectPlants = (camera: THREE.Camera) =>
     this.terrain.boulders?.reflect(camera, originAlong())
   warmth: MirrorWarmup | null = null
@@ -864,6 +868,7 @@ export class RoadEngine {
     this.crash.fit(this.settings)
     const noise = this.terrain.grassMaterial.fieldUniforms.fieldNoiseMap
     this.lamps = new Lamps()
+    this.signalLamps = new SignalLamps()
     expectArrival(new Promise<void>((resolve) => (this.bodyArrived = resolve)))
     const dressed = () => {
       this.bodyArrived()
@@ -1916,12 +1921,8 @@ export class RoadEngine {
       for (const material of materials) {
         shelterLit(material)
         if (material.userData.sky === true) {
-          if (material instanceof THREE.MeshStandardMaterial) {
-            material.envMap = live ?? environment
-            material.envMapIntensity = live
-              ? rearView.live * share
-              : rearView.sky * level * fallback
-          }
+          if (material instanceof THREE.MeshStandardMaterial)
+            showMirror(material, live, environment, this.lampDim)
         } else if (material instanceof THREE.MeshPhysicalMaterial) {
           material.envMap = live ?? environment
           const base: number = material.userData.envBase ?? material.envMapIntensity
@@ -2002,7 +2003,12 @@ export class RoadEngine {
     const tails =
       this.car.tailLightPositions ??
       heads.map(([x, y]) => [x * 0.92, y + 0.06, reach.rear - 0.06] as [number, number, number])
-    this.lamps.fit(heads, tails, this.car.lampGlows)
+    const turns = this.signalLamps.fit(
+      this.car,
+      fitCar(this.settings).brakes,
+      this.settings.vehicle !== 'motorcycle',
+    )
+    this.lamps.fit(heads, tails, this.car.lampGlows ?? roundGlows(heads, tails, turns))
     for (const [index, light] of this.tailGlow.entries()) {
       const spot = tails[index] ?? tails[0]
       if (spot) light.position.set(spot[0], spot[1] - tailSpill.lower, spot[2] + tailSpill.back)
@@ -2021,6 +2027,7 @@ export class RoadEngine {
   }
   applyLighting(drifting = false) {
     const profile = atmosphereProfile(this.settings, this.dayClock)
+    this.lampDim = profile.dim
     this.water.setAppearance(this.settings, profile)
     this.sunHeight = profile.sunHeight
     this.mistAmount = mistFor(profile.mist, this.settings.landscape)
@@ -2126,7 +2133,6 @@ export class RoadEngine {
       (profile.wet ? wetLook.envWet : 0.2) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
     this.weatherLamps = lampDemand(profile, this.settings.weather)
-    this.lampDim = profile.dim
     nightfall.value = profile.dim
     this.lampForced = lampWeather(profile, this.settings.weather)
     this.noon = noonWeight(profile)
@@ -2840,6 +2846,13 @@ export class RoadEngine {
       this.signals.blinkers,
     )
     this.lamps.damage(wrecked.heads, wrecked.tails)
+    this.signalLamps.update(
+      this.signals.blinkers,
+      p.gearbox.gear < 0 && !p.gearbox.neutral,
+      wrecked.heads,
+      wrecked.tails,
+      dt,
+    )
     const retro = this.terrain.roadSurface.marking.lamp
     retro.origin.value.copy(this.lampFront).applyMatrix4(this.car.group.matrixWorld)
     retro.aim.value.set(0, 0, -1).transformDirection(this.car.group.matrixWorld)
@@ -2866,7 +2879,7 @@ export class RoadEngine {
     this.wiperBlades.group.visible =
       !garaged &&
       this.settings.vehicle !== 'motorcycle' &&
-      (cameraMode === 'cockpit' || cameraMode === 'bonnet' || cameraMode === 'door')
+      (cameraMode === 'cockpit' || cameraMode === 'bonnet')
     this.seated.update(
       this.car.group,
       this.settings,
@@ -3169,6 +3182,10 @@ export class RoadEngine {
     if (this.cast) hidden.push(this.cast.group)
     const centre = this.mirrorCentre.copy(this.car.group.position)
     centre.z += originAlong()
+    for (const [index, light] of this.tailGlow.entries()) {
+      this.tailHeld[index] = light.intensity
+      light.intensity = 0
+    }
     mirror.update(
       this.renderer,
       this.scene,
@@ -3179,6 +3196,8 @@ export class RoadEngine {
         : probeDetail.frames + 2 * Math.round((1 - this.scaleTarget) / holdPlan.step),
       this.reflectPlants,
     )
+    for (const [index, light] of this.tailGlow.entries())
+      light.intensity = this.tailHeld[index] ?? 0
     if (plants) plants.mirrored.visible = false
     if (warmth.showing) {
       this.water.reflect(mirror.texture, mirror.target.width, warmth.share)
@@ -3302,6 +3321,7 @@ export class RoadEngine {
     this.effects?.dispose()
     this.workshop.dispose()
     this.lamps.dispose()
+    this.signalLamps.dispose()
     this.wiperBlades.dispose()
     this.wake?.dispose()
     this.debris.dispose()

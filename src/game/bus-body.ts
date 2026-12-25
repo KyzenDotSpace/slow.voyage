@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { busLayout } from './bus-layout'
 import { carSurface } from './car-body'
+import { aimDoorGlass, doorGlassPane } from './door-glass'
+import { doorEye } from './driver-eye'
 import { vehicleMetrics } from './vehicles'
 
 interface BusMaterials {
@@ -8,6 +10,7 @@ interface BusMaterials {
   glass: THREE.Material
   trim: THREE.Material
   metal: THREE.Material
+  mirror: THREE.Material
   well: THREE.Material
   brake: THREE.Material
   lights: THREE.Material
@@ -44,7 +47,7 @@ function depth(profile: readonly (readonly [number, number])[], y: number) {
 
 export function createBusBody(materials: BusMaterials) {
   const group = new THREE.Group()
-  const { paint, glass, trim, metal, well, brake, lights, plate } = materials
+  const { paint, glass, trim, metal, mirror, well, brake, lights, plate } = materials
   const { halfWidth, archRadius } = busLayout
   const metrics = vehicleMetrics.bus
   const archCenter = metrics.wheelRadius + metrics.suspensionTravel
@@ -302,7 +305,11 @@ export function createBusBody(materials: BusMaterials) {
     box([0.05, 0.045, 0.47], [sign * 1.09, 2.45, -4.22], trim)
     box([0.05, 0.45, 0.05], [sign * 1.09, 2.24, -4.44], trim)
     box([0.19, 0.4, 0.085], [sign * 1.12, 1.97, -4.44], trim)
-    box([0.16, 0.36, 0.015], [sign * 1.12, 1.97, -4.39], metal)
+    const pane = new THREE.Mesh<THREE.BufferGeometry>(doorGlassPane(0.16, 0.36), mirror)
+    pane.position.set(sign * 1.12, 1.97, -4.395)
+    pane.updateMatrixWorld()
+    aimDoorGlass(pane, group, doorEye('bus', halfWidth))
+    group.add(pane)
     const blade = box(
       [0.88, 0.024, 0.025],
       [sign * 0.52, 1.13, depth(frontProfile, 1.13) - 0.049],
