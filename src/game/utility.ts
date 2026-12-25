@@ -337,7 +337,6 @@ export function* utilitySteps(
 }
 
 export const wireReach = { width: 1.3, prism: 1.5, faint: 0.5, least: 0.22 } as const
-export const wireVeil = { clear: 0.22, wet: 0.08, thin: 0.0012, thick: 0.0032 } as const
 
 export function wireDrawn(distance: number, lines: number, focal: number) {
   const pixel = (2 * distance) / (focal * lines)
@@ -348,36 +347,22 @@ export function wireDrawn(distance: number, lines: number, focal: number) {
   }
 }
 
-export function wireAir(density: number) {
-  const { clear, wet, thin, thick } = wireVeil
-  return clear + (wet - clear) * THREE.MathUtils.smoothstep(density, thin, thick)
-}
-
 export function wireMaterial() {
   const material = new THREE.MeshStandardMaterial({
     color: utilityLook.wire,
     roughness: 0.45,
     metalness: 0.6,
     transparent: true,
-    blending: THREE.CustomBlending,
-    blendSrc: THREE.DstAlphaFactor,
-    blendDst: THREE.OneMinusSrcAlphaFactor,
-    blendSrcAlpha: THREE.ZeroFactor,
-    blendDstAlpha: THREE.OneFactor,
+    depthWrite: false,
   })
   const lines = { value: 1080 }
-  const veil = { value: 0 }
   const canvas = new THREE.Vector2()
-  material.onBeforeRender = (renderer, scene) => {
+  material.onBeforeRender = (renderer) => {
     const target = renderer.getRenderTarget()
     lines.value = target?.height ?? renderer.getDrawingBufferSize(canvas).y
-    const veiled = Boolean(target?.depthTexture)
-    veil.value = veiled && scene.fog instanceof THREE.FogExp2 ? wireAir(scene.fog.density) : 0
-    material.blendDstAlpha = veiled ? THREE.ZeroFactor : THREE.OneFactor
   }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wireLines = lines
-    shader.uniforms.wireVeil = veil
     const radius = utilityLayout.wireRadius.toFixed(4)
     const share = ((2 * wireReach.width) / wireReach.prism).toFixed(4)
     shader.vertexShader = shader.vertexShader
@@ -394,21 +379,10 @@ transformed += objectNormal * (wireWide - ${radius});
 #include <project_vertex>`,
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nuniform float wireVeil;\nvarying float wireShown;',
-      )
+      .replace('#include <common>', '#include <common>\nvarying float wireShown;')
       .replace(
         '#include <opaque_fragment>',
         'diffuseColor.a *= wireShown;\n#include <opaque_fragment>',
-      )
-      .replace(
-        '#include <dithering_fragment>',
-        `gl_FragColor.rgb *= gl_FragColor.a;
-#ifdef USE_FOG
-gl_FragColor.rgb += fogColor * (wireVeil * (1.0 - gl_FragColor.a));
-#endif
-#include <dithering_fragment>`,
       )
   }
   material.customProgramCacheKey = () => 'utility-wire'

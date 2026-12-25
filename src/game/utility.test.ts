@@ -9,13 +9,11 @@ import {
   utilityPoles,
   utilityShare,
   utilitySide,
-  wireAir,
   wireAnchor,
   wireDrawn,
   wireMaterial,
   wireReach,
   wireStrands,
-  wireVeil,
 } from './utility'
 import { defaults, World } from './world'
 
@@ -115,61 +113,12 @@ test('wires never draw thinner than a pixel at any distance or picture height', 
   expect(wireDrawn(2, 1080, focal).opacity).toBe(1)
 })
 
-test('a faint wire carries the haze of the ground behind it but never lightens the sky', () => {
+test('wires leave the depth of what is behind them, so haze falls on it and not on the wire', () => {
   const material = wireMaterial()
-  expect(material.blending).toBe(THREE.CustomBlending)
-  expect(material.blendSrc).toBe(THREE.DstAlphaFactor)
-  expect(material.blendDst).toBe(THREE.OneMinusSrcAlphaFactor)
-  expect([material.blendSrcAlpha, material.blendDstAlpha]).toEqual([
-    THREE.ZeroFactor,
-    THREE.OneFactor,
-  ])
-  const shader = {
-    uniforms: {} as Record<string, THREE.IUniform>,
-    vertexShader: THREE.ShaderLib.standard.vertexShader,
-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
-  }
-  material.onBeforeCompile(shader as never, null as never)
-  expect(shader.fragmentShader).toContain('fogColor * (wireVeil * (1.0 - gl_FragColor.a))')
-  expect(shader.uniforms.wireVeil?.value).toBe(0)
-  expect(wireAir(0)).toBe(wireVeil.clear)
-  expect(wireAir(0.008)).toBeCloseTo(wireVeil.wet)
-  expect(wireAir(0.002)).toBeLessThan(wireAir(0.0015))
-})
-
-test('wires that cross in the picture add the haze behind them only once', () => {
-  const material = wireMaterial()
-  const scene = new THREE.Scene()
-  scene.fog = new THREE.FogExp2('#ffffff', 0)
-  const draw = (target: THREE.WebGLRenderTarget | null) => {
-    const renderer = {
-      getRenderTarget: () => target,
-      getDrawingBufferSize: (size: THREE.Vector2) => size.set(640, 360),
-    }
-    material.onBeforeRender(
-      renderer as never,
-      scene,
-      null as never,
-      null as never,
-      null as never,
-      null as never,
-    )
-  }
-  draw(new THREE.WebGLRenderTarget(4, 4, { depthTexture: new THREE.DepthTexture(4, 4) }))
-  expect(material.blendDstAlpha).toBe(THREE.ZeroFactor)
-  draw(null)
-  expect(material.blendDstAlpha).toBe(THREE.OneFactor)
-  const layered = (wires: number, ground: number) => {
-    const share = wireReach.least
-    let picture = ground
-    let mark = 1
-    for (let wire = 0; wire < wires; wire++) {
-      picture = picture * (1 - share) + wireVeil.clear * (1 - share) * mark
-      mark = 0
-    }
-    return picture
-  }
-  for (const wires of [1, 2, 3, 6]) expect(layered(wires, 0.8)).toBeLessThanOrEqual(0.8)
+  expect(material.transparent).toBe(true)
+  expect(material.depthWrite).toBe(false)
+  expect(material.depthTest).toBe(true)
+  expect(material.blending).toBe(THREE.NormalBlending)
 })
 
 test('wire strands pass through every point and face outward', () => {
