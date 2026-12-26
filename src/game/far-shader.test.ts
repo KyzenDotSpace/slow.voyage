@@ -281,3 +281,14 @@ test('the border fades in over whole pixels and leaves flat ground alone', () =>
     last = alpha
   }
 })
+
+test('the ground shader is no longer than it was before the far look and the savings', () => {
+  patched(() => {
+    const { open } = groundMaterials(defaults)
+    const text = resolved(included(compiledText(open).fragmentShader), mapped)
+    const { sums, reads } = shaderWeight(text)
+    expect(text.length).toBeLessThan(68231)
+    expect(sums).toBeLessThan(5577)
+    expect(reads).toBeLessThanOrEqual(152)
+  })
+})
