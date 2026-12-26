@@ -12,7 +12,69 @@ None. The full check of land/21 passed at the first run. It ran alone. No file h
 
 14 passed, 0 failed, 96 expectations. The tests took 173 s, the limit of the script is 360 s. No limit was changed. Both cases that failed on land/19 pass: "a failed terrain image shows a recoverable error" and "a car model and a terrain image that answer 503 once are fetched again".
 
-## Not ended yet
+## b. The repair in the running game
 
-- The proof in the running game.
-- The unit tests in one process.
+It holds. Software renderer, 640 by 360, high quality, day, seed 42, 200 km/h, forest and desert, chase and cockpit, over road metres 1,024 and 2,048. The clock is simulated, so both builds draw the same frames. Sheets: blur-forest-1024.jpg, blur-forest-2048.jpg, blur-desert-1024.jpg, blur-desert-2048.jpg. The red boxes show where the road was measured, the blue ones where the car was.
+
+- land/20: the shutter opens to 0.5 in every frame, but to 0 in the step frame. That frame is sharp.
+- land/21: it opens to 0.5 in all of them. The step frame is as soft as its neighbours.
+- Two frames before and three frames after the step were compared too. There both builds match in every pixel. Only the step frame differs.
+
+Sharpness is the mean change between neighbouring pixels. Lower is softer. The road beside or behind the car, frame before, step frame, frame after:
+
+| Scene | land/20 | land/21 | land/21 step frame with the origin held back |
+| --- | --- | --- | --- |
+| forest chase 1,024 | 3.62, 5.69, 3.66 | 3.62, 3.64, 3.66 | 3.63 |
+| forest chase 2,048 | 3.78, 4.43, 3.71 | 3.78, 3.72, 3.71 | 3.72 |
+| forest cockpit 1,024 | 3.74, 4.20, 3.02 | 3.74, 2.76, 3.02 | 2.77 |
+| forest cockpit 2,048 | 3.88, 5.01, 3.89 | 3.88, 3.92, 3.89 | 3.92 |
+| desert chase 1,024 | 3.56, 4.76, 3.60 | 3.56, 3.57, 3.60 | 3.57 |
+| desert chase 2,048 | 3.48, 3.92, 3.42 | 3.48, 3.48, 3.42 | 3.48 |
+| desert cockpit 1,024 | 5.54, 8.94, 5.38 | 5.54, 5.40, 5.38 | 5.41 |
+| desert cockpit 2,048 | 4.76, 5.73, 4.81 | 4.76, 4.70, 4.81 | 4.70 |
+
+The road in the box changes from frame to frame, with light patches and shadows. Forest cockpit at 1,024 m shows this most: 3.74, 2.76, 3.02 is not equal by itself. So the last column was added: the same frame of land/21, but the origin does not step. It has the right blur without any repair. land/21 meets it within 0.01 in all eight scenes.
+
+The car itself, same order:
+
+| Scene | land/20 | land/21 |
+| --- | --- | --- |
+| forest chase 1,024 | 11.66, 11.91, 11.68 | 11.66, 11.89, 11.68 |
+| forest chase 2,048 | 11.30, 11.75, 11.49 | 11.30, 11.75, 11.49 |
+| forest cockpit 1,024 | 7.61, 7.62, 6.54 | 7.61, 7.59, 6.54 |
+| forest cockpit 2,048 | 6.63, 6.73, 6.66 | 6.63, 6.47, 6.66 |
+| desert chase 1,024 | 11.76, 12.34, 12.53 | 11.76, 12.33, 12.53 |
+| desert chase 2,048 | 12.69, 12.71, 12.73 | 12.69, 12.70, 12.73 |
+| desert cockpit 1,024 | 6.52, 6.62, 6.52 | 6.52, 6.54, 6.52 |
+| desert cockpit 2,048 | 6.62, 6.79, 6.55 | 6.62, 6.62, 6.55 |
+
+The car stays sharp on both builds. It moves within 7 percent between neighbours, apart from forest cockpit at 1,024 m, where the frame after is 14 percent lower on both builds alike. Against the held origin the car differs by at most 0.11.
+
+One small thing beside the task: at 1,024 m the origin step itself changes the colours by about 0.2 to 1.2 of 255 on average, and it stays so afterwards. At 2,048 m it is below 0.1. It is the same on land/20 and land/21, so this change does not cause it. The cause was not looked for.
+
+## c. Unit tests in one process
+
+Not ended yet.
+
+## Cost
+
+land/21 adds one matrix product and two additions at each origin step, once every 1,024 m. It changes no shader text and adds no program, so the cost on the graphics card should not change. This was read from the code, not timed.
+
+## Choices made
+
+- The full check and the browser tests ran alone. The drives ran four at a time, which cannot change a picture, because the clock is simulated.
+- The car was placed about 230 m before the step and the last 30 m were drawn. Its speed was held at 200 km/h along the road, as the existing upload script does.
+- Traffic could not hit the car in the drives.
+- Both builds for the drives were made with VITE_EXPOSE_VOYAGE=yes, as the browser tests do.
+- Bun here is 1.4.5. land/20 used the packages of land/21. Their lock files are the same.
+- Nothing was changed in land/21. Files outside the folder report/: none.
+
+## Not tested
+
+- The blur at the Ultra level. All drives used the high level. The code gives both the same call.
+- Night, rain and other landscapes.
+- Real frame times. This machine has no graphics card.
+
+## Worth a look on a real graphics card
+
+- A drive at 200 km/h on Ultra over 1,024 and 2,048 m: no single sharp frame should flash up.
