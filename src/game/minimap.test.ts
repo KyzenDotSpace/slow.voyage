@@ -232,3 +232,54 @@ test('a map surveyed beforehand is the map the first frame would have made, and 
     else Reflect.deleteProperty(globalThis, 'document')
   }
 })
+
+test('at 200 km/h a new map takes a few rows a frame and is ready long before its edge shows', () => {
+  const previousDocument = Reflect.get(globalThis, 'document')
+  Reflect.set(globalThis, 'document', {
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  })
+  try {
+    const { cells, cell, range, carDrop } = minimapLayout
+    const world = new World({ ...defaults, landscape: 'alpine' })
+    const map = new Minimap(world)
+    const sampled = world.height.bind(world)
+    let samples = 0
+    world.height = (x: number, s: number) => {
+      samples++
+      return sampled(x, s)
+    }
+    const advance = Reflect.get(map, 'advanceRaster') as (pose: MapPose) => void
+    const step = 200 / 3.6 / 60
+    let margin = Number.POSITIVE_INFINITY
+    let most = 0
+    let rasters = 0
+    let last: unknown = null
+    for (let frame = 0; frame < 1500; frame++) {
+      const s = 400 + frame * step
+      const road = world.road(s)
+      const pose = { x: road.x, s, yaw: road.yaw }
+      samples = 0
+      advance.call(map, pose)
+      if (frame) most = Math.max(most, samples)
+      const raster = Reflect.get(map, 'raster') as { x: number; s: number }
+      if (raster !== last) rasters++
+      last = raster
+      const x = pose.x - Math.sin(pose.yaw) * range * carDrop
+      const along = s + Math.cos(pose.yaw) * range * carDrop
+      const span = cells * cell
+      margin = Math.min(
+        margin,
+        x - range - raster.x,
+        raster.x + span - x - range,
+        along - range - raster.s,
+        raster.s + span - along - range,
+      )
+    }
+    expect(rasters).toBeGreaterThan(5)
+    expect(most).toBeLessThanOrEqual(3 * cells)
+    expect(margin).toBeGreaterThan(100)
+  } finally {
+    if (previousDocument) Reflect.set(globalThis, 'document', previousDocument)
+    else Reflect.deleteProperty(globalThis, 'document')
+  }
+})

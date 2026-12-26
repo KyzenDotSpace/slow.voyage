@@ -1012,3 +1012,25 @@ test('the reflection moves its anchor over a long drive without sending its tree
   pool.dispose()
   uploads.clear()
 })
+
+test('after two kilometres the pools move their anchors one a frame and draw the same trees', () => {
+  const { scene, pool, tiles, camera, sun, sources } = stand(5)
+  const pools = () => (['view', 'shade', 'mirror'] as const).flatMap((pass) => pool.meshes(pass))
+  pool.update(camera, sun)
+  const held = pools()
+  expect(held.length).toBeGreaterThan(4)
+  const before = held.map((mesh) => mesh.position.z)
+  for (const mesh of held) mesh.position.z += treePooling.reach + 1
+  const strayed = held.map((mesh) => mesh.position.z)
+  let still = held.length
+  for (let frame = 0; frame < held.length; frame++) {
+    for (const mesh of sources) mesh.instanceMatrix.needsUpdate = true
+    pool.update(camera, sun)
+    const left = held.filter((mesh, index) => mesh.position.z === strayed[index]).length
+    expect(left).toBe(still - 1)
+    still = left
+  }
+  expect(held.map((mesh) => mesh.position.z)).toEqual(before)
+  expect(drawn(pool, 'mirror').length).toBe(planted(sources).length)
+  expect(tiles.every((tile) => tile.parent === scene)).toBe(true)
+})

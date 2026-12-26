@@ -4,9 +4,12 @@ import { garageLayout, garagesNear, keptClear } from './garages'
 import { landscapeIds } from './landscapes'
 import {
   clearOf,
+  Life,
   lifeLayout,
+  type Member,
   placeMember,
   planSlot,
+  planSteps,
   stroll,
   walkRange,
   wander,
@@ -349,5 +352,81 @@ test('farmers potter about their yards and gates while joggers run the verge', (
     expect(plan.walkers).toBe(true)
     expect(plan.members.length).toBe(1)
     expect(plan.members[0]?.pace ?? 0).toBeGreaterThan(lifeLayout.jogPace[0] - 0.01)
+  }
+})
+
+test('a slot planned in many small steps is the slot planned in one go', () => {
+  for (const landscape of landscapeIds) {
+    const sliced = new World({ ...defaults, landscape, seed: 11 })
+    const whole = new World({ ...defaults, landscape, seed: 11 })
+    let rests = 0
+    for (let slot = 0; slot < 60; slot++) {
+      const steps = planSteps(sliced, slot, 'lively')
+      let step = steps.next()
+      while (!step.done) {
+        rests++
+        step = steps.next()
+      }
+      expect(step.value).toEqual(planSlot(whole, slot, 'lively'))
+    }
+    expect(rests).toBeGreaterThan(300)
+  }
+})
+
+test('company is planned and rehearsed before the car comes near, never in the frame it appears', () => {
+  const previousDocument = Reflect.get(globalThis, 'document')
+  Reflect.set(globalThis, 'document', {
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  })
+  try {
+    const settings = { ...defaults, landscape: 'highlands' as const }
+    const world = new World(settings)
+    const life = new Life(world)
+    const known = new Set<Member>()
+    let strangers = 0
+    let placed = 0
+    let frame = 0
+    life.stage = {
+      has: () => true,
+      begin() {},
+      place(spot) {
+        placed++
+        if (frame > 0 && !known.has(spot.member)) strangers++
+        known.add(spot.member)
+      },
+      rehearse(members) {
+        for (const member of members) known.add(member)
+        return true
+      },
+      end() {},
+    }
+    const settle = Reflect.get(life, 'settlePlan') as (...values: unknown[]) => unknown
+    let late = 0
+    Reflect.set(life, 'settlePlan', (...values: unknown[]) => {
+      if (frame > 0) late++
+      return settle.apply(life, values)
+    })
+    const from = 900
+    for (; frame < 1500; frame++) {
+      const s = from + (frame * 200) / 3.6 / 60
+      const road = world.road(s)
+      const car = {
+        x: road.x + 2,
+        y: road.y,
+        s,
+        yaw: road.yaw,
+        speed: 55,
+        halfWidth: 0.9,
+        front: 2,
+        rear: 2,
+      }
+      life.update(settings, car, frame / 60, true, true)
+    }
+    expect(placed).toBeGreaterThan(1000)
+    expect({ late, strangers }).toEqual({ late: 0, strangers: 0 })
+    const plans = Reflect.get(life, 'plans') as Map<number, unknown>
+    for (const [slot, plan] of plans) expect(plan).toEqual(planSlot(world, slot, 'lively'))
+  } finally {
+    Reflect.set(globalThis, 'document', previousDocument)
   }
 })

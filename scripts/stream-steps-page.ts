@@ -5,6 +5,8 @@ export interface StreamOptions {
   clock: 'real' | 'still'
   hashes: boolean
   bare: boolean
+  parts?: boolean
+  pilot?: boolean
 }
 
 export interface StepCost {
@@ -24,6 +26,10 @@ export interface StreamResult {
   names: string[]
   log: { names: number[]; spent: number[] }
   parts: StepCost[]
+  own: Record<string, number[]>
+  whole: Record<string, number[]>
+  poses: number[]
+  driven: Driven
   seen: Record<string, number>
   hashes: Record<string, string>
   gaps: number
@@ -31,6 +37,14 @@ export interface StreamResult {
   batches: { frame: number; name: string; bytes: number }[]
   travelled: number
   errors: string[]
+}
+
+export interface Driven {
+  hits: number
+  rescues: number
+  offroad: number
+  sideways: number
+  passed: number
 }
 
 type Bag = Record<string, unknown>
@@ -69,12 +83,20 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
     road(s: number): { x: number; yaw: number }
   }
   const traffic = voyage.traffic as Bag | null
-  if (traffic) traffic.collide = () => {}
+  if (traffic && !options.pilot) traffic.collide = () => {}
   const nativeUpdate = physics.update
   const lane = 2
+  const driven: Driven = { hits: 0, rescues: 0, offroad: 0, sideways: 0, passed: 0 }
   physics.update = function (this: Record<string, number>, ...values: unknown[]) {
     const from = this.s ?? 0
     const result = nativeUpdate.apply(this, values)
+    if (options.pilot) {
+      this.speed = Math.min(this.speed ?? 0, options.speed)
+      if (!metering) return result
+      if (this.offroad) driven.offroad += values[0] as number
+      driven.sideways = Math.max(driven.sideways, Math.abs(this.speed * (this.yawRate ?? 0)))
+      return result
+    }
     const s = from + options.speed * (values[0] as number)
     const road = world.road(s)
     this.s = s
@@ -91,6 +113,17 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
   let metering = false
   let frame = 0
   let frameParts = new Map<string, number>()
+  const own = new Map<string, number[]>()
+  const whole = new Map<string, number[]>()
+  const poses: number[] = []
+  const trace = (into: Map<string, number[]>, name: string, spent: number) => {
+    let line = into.get(name)
+    if (!line) {
+      line = new Array<number>(options.frames).fill(0)
+      into.set(name, line)
+    }
+    line[frame] = (line[frame] ?? 0) + spent
+  }
   const note = (into: Map<string, StepCost>, name: string, spent: number) => {
     let cost = into.get(name)
     if (!cost) {
@@ -121,6 +154,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
       note(parts, name, own)
       if (options.bare && /^(terrain|scatter)/.test(name)) keep(`call ${name}`, own)
       frameParts.set(name, (frameParts.get(name) ?? 0) + own)
+      if (options.parts) trace(whole, name, spent)
     }
   }
 
@@ -193,7 +227,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
     openMaterial: unknown
   }
   const tileLength = 120
-  if (options.bare) voyage.drawScene = () => {}
+  if (options.bare || options.pilot) voyage.drawScene = () => {}
   timed('', 'advance', 'drawScene', 'emitState', 'mirrorScene', 'driveTraffic')
   timed(
     'terrain',
@@ -222,6 +256,32 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
   timed('physics', 'update')
   timed('pilot', 'drive')
   timed('scene', 'updateMatrixWorld')
+  if (options.parts) {
+    timed(
+      'pilot',
+      'feel',
+      'shouldRoam',
+      'recover',
+      'plan',
+      'gather',
+      'avoid',
+      'meets',
+      'assemble',
+      'solve',
+      'profile',
+      'pedals',
+      'steer',
+    )
+    timed('pilot.overtake', 'update')
+    timed('minimap', 'advanceRaster', 'paintRow', 'show')
+    timed('terrain.boulders', 'shift')
+    timed('life', 'foresee', 'settlePlan')
+    timed('cast', 'actor', 'rehearse', 'end', 'cull')
+    timed('terrain.trees', 'restart', 'grow')
+    for (const path of ['terrain.scenery.field', 'terrain.open.field'])
+      timed(path, 'want', 'secure', 'lead')
+    timed('', 'follow')
+  }
   timed('renderer.shadowMap', 'render')
   const renderer = voyage.renderer as Bag
   const nativeRender = renderer.render as Call
@@ -441,10 +501,16 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
   }
   for (frame = -options.warm; frame < 0; frame++) await pump()
   const from = physics.s ?? 0
+  const hits = physics.hits ?? 0
+  if (options.pilot) physics.speed = options.speed
   metering = true
   for (frame = 0; frame < options.frames; frame++) {
     await pump()
     times.push(Math.round(lab.frameWork * 1000) / 1000)
+    if (options.parts) {
+      for (const [name, spent] of frameParts) trace(own, name, spent)
+    }
+    poses.push(physics.x ?? 0, physics.y ?? 0, physics.s ?? 0, physics.yaw ?? 0)
     let spent = 0
     for (const [name, own] of frameParts)
       if (/^(terrain|scatter|streaming)/.test(name)) spent += own
@@ -463,6 +529,9 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
       })
   }
   metering = false
+  driven.hits = (physics.hits ?? 0) - hits
+  driven.rescues = Number(at('pilot.rescues') ?? 0)
+  driven.passed = Number(at('pilot.overtake.passed') ?? 0)
   uploads.sort((a, b) => b.bytes - a.bytes)
   uploads.length = Math.min(30, uploads.length)
   heaviest.sort((a, b) => b.spent - a.spent)
@@ -474,6 +543,10 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
     names: [...names.keys()],
     log,
     parts: [...parts.values()].sort((a, b) => b.worst - a.worst),
+    own: Object.fromEntries(own),
+    whole: Object.fromEntries(whole),
+    poses,
+    driven,
     seen,
     hashes,
     gaps,

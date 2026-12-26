@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import type { Trunk } from './collision'
 import { fitCar, reachableSpeed } from './engines'
 import { CarPhysics } from './physics'
 import { judgement, Pilot, racecraft } from './pilot'
 import { roadCoordinates } from './road'
 import { decodeSettings } from './settings'
-import { angleDifference, defaults, type Settings, vehicles, World } from './world'
+import { angleDifference, defaults, random, type Settings, vehicles, World } from './world'
 
 const step = 1 / 120
 
@@ -356,5 +357,110 @@ describe('pilot', () => {
       hard: 0,
       rescues: 0,
     })
+  })
+})
+
+describe('solid things beside the road', () => {
+  const roadside = (landscape: Settings['landscape']) => {
+    const settings: Settings = { ...defaults, landscape, traffic: 'off' }
+    const world = new World(settings)
+    const rng = random(77)
+    const materials = ['tree', 'rock', 'car', 'animal'] as const
+    const tiles = new Map<number, Trunk[]>()
+    const tile = (id: number) => {
+      let trunks = tiles.get(id)
+      if (!trunks) {
+        trunks = Array.from({ length: 400 }, () => {
+          const s = (id + rng()) * 120
+          const near = rng() < 0.03
+          const across = (near ? 3.6 + rng() * 3 : 8 + rng() * 60) * (rng() < 0.5 ? -1 : 1)
+          const road = world.road(s)
+          return {
+            x: road.x + across,
+            s,
+            radius: 0.2 + rng() * 0.5,
+            top: road.y + (rng() < 0.2 ? 0.1 : 2),
+            material: materials[Math.floor(rng() * 4)] as Trunk['material'],
+          }
+        })
+        tiles.set(id, trunks)
+      }
+      return trunks
+    }
+    const roaming = (s: number): Trunk[] =>
+      Math.floor(s / 24) % 3 === 0
+        ? [{ x: world.road(s).x + 4.5, s, radius: 0.5, top: 900, material: 'animal' }]
+        : []
+    const around = (s: number) => {
+      const id = Math.floor(s / 120)
+      return [tile(id - 1), tile(id), tile(id + 1)]
+    }
+    return { settings, world, roaming, around }
+  }
+
+  test.each(['alpine', 'jungle'] as const)(
+    'are found the same from lists as one by one, and drive the same way, in %s',
+    (landscape) => {
+      const { settings, world, roaming, around } = roadside(landscape)
+      const drive = (listed: boolean) => {
+        const car = new CarPhysics(world)
+        const pilot = new Pilot(3)
+        let walked = 0
+        car.trunks = function* (s) {
+          for (const trunks of [...around(s), roaming(s)])
+            for (const trunk of trunks) {
+              walked++
+              yield trunk
+            }
+        }
+        if (listed)
+          pilot.lists = (s, _x, rows, loose) => {
+            rows.push(...around(s))
+            loose.push(...roaming(s))
+          }
+        car.reset(500, car.lane)
+        car.speed = 40
+        const path: number[] = []
+        const seen: Pilot['hazards'][] = []
+        for (let tick = 0; tick < 20 / step; tick++) {
+          car.update(step, pilot.drive(car, step), settings)
+          if (tick % 30) continue
+          path.push(car.x, car.s, car.yaw, car.speed)
+          seen.push(pilot.hazards.map((hazard) => ({ ...hazard })))
+        }
+        return { path, seen, walked }
+      }
+      const plain = drive(false)
+      const listed = drive(true)
+      expect(plain.seen.some((hazards) => hazards.length > 3)).toBe(true)
+      expect(listed.seen).toEqual(plain.seen)
+      expect(listed.path).toEqual(plain.path)
+    },
+  )
+
+  test('are looked up on the road once each, however often the list is read', () => {
+    const { world, around } = roadside('forest')
+    const car = new CarPhysics(world)
+    const pilot = new Pilot(3)
+    let read = 0
+    const watched = around(1000).map((trunks) =>
+      trunks.map((trunk) => ({
+        ...trunk,
+        get x() {
+          read++
+          return trunk.x
+        },
+      })),
+    )
+    pilot.lists = (_s, _x, rows) => rows.push(...watched)
+    const gather = Reflect.get(pilot, 'gather') as (car: CarPhysics, a: number, b: number) => void
+    gather.call(pilot, car, 900, 1120)
+    const first = read
+    const found = pilot.hazards.length
+    expect(found).toBeGreaterThan(0)
+    gather.call(pilot, car, 900, 1120)
+    expect(read).toBe(first)
+    expect(pilot.hazards.length).toBe(found)
+    expect(first).toBeLessThanOrEqual(watched.flat().length * 2)
   })
 })
