@@ -1,0 +1,13 @@
+diff --git a/src/game/arrivals.test.ts b/src/game/arrivals.test.ts
+index 4821200..a4b509e 100644
+--- a/src/game/arrivals.test.ts
++++ b/src/game/arrivals.test.ts
+@@ -1,5 +1,7 @@
+ import { expect, test } from 'bun:test'
+-import { allArrived, expectArrival } from './arrivals'
++
++const ownCopy: string = './arrivals.ts?own'
++const { allArrived, expectArrival } = (await import(ownCopy)) as typeof import('./arrivals')
+ 
+ test('waiting for arrivals covers loads that start while earlier ones finish', async () => {
+   const order: string[] = []
