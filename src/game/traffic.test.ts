@@ -5,23 +5,27 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bodyFootprint } from './car-bodies'
 import { reachableSpeed } from './engines'
 import { followLimit } from './following'
-import { parkedCars } from './parked'
+import { parkedCars, parkedLayout } from './parked'
 import { CarPhysics } from './physics'
 import { Pilot } from './pilot'
 import { roadCoordinates } from './road'
 import {
+  blinkers,
   cornerLimit,
   cornerSpeed,
   followAcceleration,
+  freshDetail,
   laneOffset,
   lodFor,
   readBody,
   signedCurvature,
+  stepDetail,
   Traffic,
   type TrafficBody,
   type TrafficDriver,
   trafficLayout,
   trafficPose,
+  wheelBlur,
 } from './traffic'
 import { pickModel, pickPaint, trafficModels, trafficRates } from './traffic-fleet'
 import { trafficLoudness, trafficTone } from './traffic-sound'
@@ -463,4 +467,125 @@ test('as light falls the oncoming drivers switch on one by one, some late and a 
   )
   expect(Math.min(...thresholds)).toBeLessThan(0.45)
   expect(Math.max(...thresholds)).toBeGreaterThan(0.6)
+})
+
+test('a change of detail blends in, even while time stands still, and never starts with a blend', () => {
+  const detail = freshDetail()
+  stepDetail(detail, 60, 1 / 60)
+  expect(detail).toEqual({ level: 1, from: -1, blend: 1 })
+  stepDetail(detail, 20, 1 / 60)
+  expect(detail).toEqual({ level: 0, from: 1, blend: 0 })
+  let frames = 0
+  let last = 0
+  while (detail.blend < 1 && frames < 200) {
+    stepDetail(detail, 20, frames < 5 ? 0 : 1 / 60)
+    expect(detail.blend).toBeGreaterThan(last)
+    expect(detail.blend - last).toBeLessThan(0.06)
+    last = detail.blend
+    frames++
+  }
+  expect(frames).toBeGreaterThan(15)
+  expect(frames).toBeLessThan(30)
+})
+
+test('a blending car draws both bodies inside the one batch, then hides the old one', async () => {
+  const { world, traffic } = await running({ life: 'none' })
+  const s = 900
+  const player = driver(world, s, 0)
+  traffic.update(view(world, player, 0), true)
+  for (const car of [...traffic.cars]) car.s = -1e6
+  traffic.update(view(world, player, 1 / 60), true)
+  const car = traffic.spawn(s + 60, 1, 0, false)
+  const batch = traffic.batch
+  if (!car || !batch) throw new Error('no room for a car')
+  Reflect.set(traffic, 'stream', () => {})
+  Reflect.set(traffic, 'drive', () => {})
+  Reflect.set(traffic, 'retire', () => {})
+  const { parts, capacity } = trafficLayout
+  const ghost = (capacity + parkedLayout.capacity) * parts
+  traffic.update(view(world, player, 1 / 60), true)
+  expect(batch.getVisibleAt(ghost)).toBe(false)
+  const near = driver(world, s + 45, 0)
+  traffic.update(view(world, near, 1 / 60), true)
+  expect(car.detail.blend).toBe(0)
+  expect(batch.getVisibleAt(ghost)).toBe(true)
+  expect(batch.getGeometryIdAt(ghost)).not.toBe(batch.getGeometryIdAt(car.slot * parts))
+  const meshes = traffic.group.children.length
+  for (let frame = 0; frame < 30; frame++) traffic.update(view(world, near, 1 / 60), true)
+  expect(car.detail.blend).toBe(1)
+  for (let item = 0; item < parts; item++) expect(batch.getVisibleAt(ghost + item)).toBe(false)
+  expect(traffic.group.children.length).toBe(meshes)
+  expect(meshes).toBe(3)
+})
+
+test('hazards flash both sides after a crash and a signal flashes one side', () => {
+  const seen = { hazard: new Set<string>(), right: new Set<string>(), none: new Set<string>() }
+  for (let clock = 0; clock < 2; clock += 0.05) {
+    const sides = (car: { stall: number; signal: number }) => {
+      const { left, right } = blinkers(car, clock)
+      return `${left}${right}`
+    }
+    seen.hazard.add(sides({ stall: 2, signal: 0 }))
+    seen.right.add(sides({ stall: 0, signal: 1 }))
+    seen.none.add(sides({ stall: 0, signal: 0 }))
+  }
+  expect([...seen.hazard].sort()).toEqual(['00', '11'])
+  expect([...seen.right].sort()).toEqual(['00', '01'])
+  expect([...seen.none]).toEqual(['00'])
+  expect(wheelBlur(0)).toBe(0)
+  expect(wheelBlur(30)).toBe(1)
+})
+
+test.each([true, false])(
+  'a car that pulls over for a follower signals toward its own kerb, left side %p',
+  async (rightHandDrive) => {
+    const { world, traffic } = await running({ life: 'none', rightHandDrive })
+    Reflect.set(traffic, 'stream', () => {})
+    const s = 900
+    traffic.update(view(world, driver(world, s, 0), 0), true)
+    for (const car of [...traffic.cars]) car.s = -1e6
+    traffic.update(view(world, driver(world, s, 0), 1 / 30), true)
+    const car = traffic.spawn(s + 20, 1, 15, false)
+    if (!car) throw new Error('no room for a car')
+    const signals = new Set<number>()
+    for (let step = 0; step < 30 * 14; step++) {
+      const player = driver(world, car.s - 14, car.speed)
+      traffic.update(view(world, player, 1 / 30, step / 30), true)
+      if (car.tailing <= trafficLayout.courtesy.follow) expect(car.signal).toBe(0)
+      signals.add(car.signal)
+    }
+    expect([...signals].filter((side) => side !== 0)).toEqual([rightHandDrive ? -1 : 1])
+    expect(car.signal).toBe(0)
+  },
+)
+
+test('braking lights the brake lamps and dips the nose, bends lean the body outward', async () => {
+  const { world, traffic } = await running({ life: 'none', roadMode: 'winding' })
+  Reflect.set(traffic, 'stream', () => {})
+  const s = 900
+  const player = driver(world, s, 0)
+  traffic.update(view(world, player, 0), true)
+  for (const car of [...traffic.cars]) car.s = -1e6
+  traffic.update(view(world, player, 1 / 30), true)
+  const car = traffic.spawn(s + 60, 1, 18, false)
+  if (!car) throw new Error('no room for a car')
+  car.stall = 2
+  for (let step = 0; step < 15; step++) traffic.update(view(world, player, 1 / 30), true)
+  expect(car.brake).toBeGreaterThan(0.9)
+  expect(car.pitch).toBeLessThan(-0.02)
+  car.stall = 0
+  let bends = 0
+  for (let step = 0; step < 30 * 40; step++) {
+    traffic.update(view(world, driver(world, car.s - 80, 0), 1 / 30), true)
+    const bend = signedCurvature(world, car.s)
+    if (car.speed * car.speed * Math.abs(bend) < 1.2) continue
+    const steady = [-8, -4].every(
+      (back) => Math.abs(signedCurvature(world, car.s + back) - bend) < Math.abs(bend) * 0.2,
+    )
+    if (!steady) continue
+    bends++
+    expect(Math.sign(car.roll)).toBe(-Math.sign(bend))
+    expect(Math.sign(car.steer)).toBe(Math.sign(bend))
+  }
+  expect(bends).toBeGreaterThan(5)
 })
