@@ -49,9 +49,12 @@ function shown(probe: typeof full, uniforms: Record<string, unknown>, ray: numbe
   return { color, reads: machine.reads.noise ?? 0 }
 }
 
-function clouded(uniforms: Record<string, unknown>, ray: number[]) {
+function clouded(
+  uniforms: Record<string, unknown>,
+  ray: number[],
+  color = shown(full, uniforms, ray).color,
+) {
   const bare = shown(full, { ...uniforms, skyClouds: 0 }, ray).color
-  const { color } = shown(full, uniforms, ray)
   const change = Math.max(...color.map((part, index) => Math.abs(part - (bare[index] ?? 0))))
   return change / Math.max(...(uniforms.skyCloudColor as number[]))
 }
@@ -115,7 +118,7 @@ test('a sky pixel samples no more noise than before, and none where clouds canno
 test('the bright side of a cloud follows the sun', () => {
   const uniforms = look('alpine', 'day', 'clear')
   const [x = 0, y = 0, z = 0] = uniforms.skySun as number[]
-  const lit = rays.filter((ray) => clouded(uniforms, ray) > 0.2)
+  const lit = rays.filter((ray) => clouded(uniforms, ray) > 0.12)
   expect(lit.length).toBeGreaterThan(40)
   let moved = 0
   for (const ray of lit) {
@@ -126,6 +129,44 @@ test('the bright side of a cloud follows the sun', () => {
     if (Math.abs(turned - same) > 0.03) moved++
   }
   expect(moved / lit.length).toBeGreaterThan(0.4)
+})
+
+test('seen from the side a cloud is brighter on top and flatter below', () => {
+  const uniforms = { ...look('alpine', 'day', 'clear'), skySunGlow: 0 }
+  const columns = Array.from({ length: 520 }, (_, column) => {
+    const turn = column * 0.012
+    const runs: { from: number; to: number; low: number; high: number }[] = []
+    let open: (typeof runs)[number] | null = null
+    for (let row = 0; row < 34; row++) {
+      const up = 0.13 + row * 0.007
+      const level = Math.sqrt(1 - up * up)
+      const ray = [level * Math.cos(turn), up, level * Math.sin(turn)]
+      const { color } = shown(full, uniforms, ray)
+      const [red = 0] = color
+      if (clouded(uniforms, ray, color) < 0.08) open = null
+      else if (open) {
+        open.to = row
+        open.high = red
+      } else {
+        open = { from: row, to: row, low: red, high: red }
+        runs.push(open)
+      }
+    }
+    return runs.filter((run) => run.to - run.from >= 3)
+  })
+  const runs = columns.flat()
+  expect(runs.length).toBeGreaterThan(60)
+  expect(runs.filter((run) => run.high > run.low).length / runs.length).toBeGreaterThan(0.6)
+  let base = 0
+  let top = 0
+  for (const [index, column] of columns.entries())
+    for (const run of column)
+      for (const next of columns[index + 1] ?? []) {
+        if (next.from > run.to || next.to < run.from) continue
+        base += Math.abs(next.from - run.from)
+        top += Math.abs(next.to - run.to)
+      }
+  expect(base).toBeLessThan(top)
 })
 
 test('the sky keeps its uniforms and its two programs', () => {
