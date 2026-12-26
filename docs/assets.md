@@ -18,11 +18,44 @@ textures, Python with numpy and Pillow.
 | Animals          | `src/assets/models/{sheep,horse,deer,cattle,bull,elephant}.glb`   | `python3 tools/assets/animals/generate.py`                                                            |
 | Rocks and plants | `src/assets/models/rocks/*.glb`, `src/assets/models/plants/*.glb` | `python3 tools/assets/vegetation/build.py`                                                            |
 | Landscape plants | `src/assets/scenes/<landscape>/*.glb`                             | `python3 tools/assets/vegetation/build.py --scene <landscape>`                                        |
-| Landscape trees  | `src/assets/scenes/<landscape>/*.webp`                            | `python3 tools/assets/trees/generate.py --scene <landscape>`                                          |
-| Trees            | `src/assets/trees/*.webp`                                         | `python3 tools/assets/trees/generate.py`                                                              |
-| Textures         | `src/assets/rock-*`, `asphalt-*`, `ground-detail.webp`            | `uv run --with-requirements tools/assets/textures/requirements.txt tools/assets/textures/generate.py` |
+| Landscape trees  | `src/assets/scenes/<landscape>/*.avif`                            | `python3 tools/assets/trees/generate.py --scene <landscape>`                                          |
+| Trees            | `src/assets/trees/*.avif`                                         | `python3 tools/assets/trees/generate.py`                                                              |
+| Textures         | `src/assets/rock-*`, `asphalt-*`, `ground-detail.avif`            | `uv run --with-requirements tools/assets/textures/requirements.txt tools/assets/textures/generate.py` |
+| Fonts            | `src/assets/fonts/*.woff2`                                        | `uv run --with-requirements tools/assets/fonts/requirements.txt tools/assets/fonts/generate.py`       |
 
 Most generators accept `--previews <dir>` to render preview images.
+
+## Pack
+
+Run the pack step after generating trees, textures, rocks, plants, people or the
+touring car:
+
+```sh
+bun tools/assets/pack.ts --surfaces=.review/surfaces
+```
+
+It turns tree pictures into AVIF, and with `--surfaces` the lossless rock, asphalt,
+ground and lamp maps too. Each picture is encoded, compared with its source and encoded
+again so that its average colour stays that of the picture it replaces: a quarter of a
+level is enough to change the light on a whole road. In the models the first drive needs
+it writes the pictures as AVIF, snaps car points to a grid no wider than 0.5 mm and
+roadside points to one no wider than 1.5 mm at their largest size in the game, leaves
+the outermost points of every part where they are (the size of a plant picks its tint),
+levels the stored normals of plants, which the game works out again, stores the turns of
+the people's clips in 16 bits, and writes the meshes with the first revision of the
+meshopt codec (`KHR_meshopt_compression`). A finished rock keeps every point where it
+is, because a small move can turn a sharp edge into a round one, and its normals are
+stored in 8 bits. A packed model is marked and is skipped by the next run, so a model is
+never packed twice.
+`scripts/first-files.test.ts` holds the size of what each landscape fetches first.
+After packing new tree pictures run `bun tools/assets/vegetation/outlines.ts`, which reads
+the outline of every tree from its AVIF picture.
+
+The game draws tree pictures through a canvas, which rounds the colour of almost
+transparent pixels down and turns fully transparent ones black. AVIF transparency is not
+exact right beside a leaf, so the pack step clears transparency below 22 and stores the
+rest of the rim as the canvas would hold it. Without this, distant trees get a rim up to
+18 levels too bright.
 
 ## Cars
 
@@ -139,8 +172,8 @@ Rock, asphalt, and ground detail maps are built from periodic noise, Worley cell
 and Poisson-disk aggregate so they tile without seams. Normals come from height by
 wrapped finite differences. The rock albedo mean matches the colour divisor in
 `src/game/ground.ts`, and asphalt and ground detail keep the brightness the
-shaders expect. The rock maps are 1024 pixels square, written as lossy WebP
-(albedo at quality 86, normals at 90). Over the bedding and the broad joints
+shaders expect. The rock maps are 1024 pixels square, written as AVIF
+(qualities in `tools/assets/pack.ts`). Over the bedding and the broad joints
 they carry a finer fractured scale: Worley blocks that each sit at their own
 height and bulge a little, split by ragged cracks that break off in places
 instead of closing into a mesh, with a soft occlusion halo darkening the stone

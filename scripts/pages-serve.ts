@@ -10,6 +10,7 @@ const types: Record<string, string> = {
   webmanifest: 'application/manifest+json',
   png: 'image/png',
   jpg: 'image/jpeg',
+  avif: 'image/avif',
   webp: 'image/webp',
   woff2: 'font/woff2',
   woff: 'font/woff',

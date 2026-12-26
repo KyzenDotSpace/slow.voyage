@@ -47,7 +47,7 @@ const light = (colour: readonly number[]) =>
 test('every tree tile has a photographed tree and the conifer keeps its own tile', () => {
   expect(treePhotos.length).toBe(6)
   expect(new Set(treePhotos).size).toBe(6)
-  for (const url of treePhotos) expect(url).toMatch(/\.webp$/)
+  for (const url of treePhotos) expect(url).toMatch(/\.avif$/)
   expect(treePhotos[evergreenTile]).toContain('conifer')
 })
 
@@ -253,7 +253,7 @@ test('every leaf shedding tree has a bare winter photo of its own and the conife
   bareTreePhotos.forEach((url, index) => {
     if (index === evergreenTile) expect(url).toBeNull()
     else {
-      expect(url).toMatch(/-bare.*\.webp$/)
+      expect(url).toMatch(/-bare.*\.avif$/)
       expect(url).not.toBe(treePhotos[index])
     }
   })

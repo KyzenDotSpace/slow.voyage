@@ -53,17 +53,19 @@ function lightFiles() {
   try {
     full = import.meta.glob<string>(
       [
-        '../assets/{asphalt-albedo,asphalt-normal,asphalt-orm,ground-detail,rock-albedo,rock-normal}.webp',
-        '../assets/trees/*.webp',
-        '../assets/scenes/*/*.webp',
+        '../assets/{asphalt-albedo,asphalt-normal,ground-detail,rock-albedo,rock-normal}.avif',
+        '../assets/asphalt-orm.webp',
+        '../assets/trees/*.avif',
+        '../assets/scenes/*/*.avif',
       ],
       { query: '?url', import: 'default', eager: true },
     )
     lighter = import.meta.glob<string>(
       [
-        '../assets/{asphalt-albedo,asphalt-normal,asphalt-orm,ground-detail,rock-albedo,rock-normal}.webp',
-        '../assets/trees/*.webp',
-        '../assets/scenes/*/*.webp',
+        '../assets/{asphalt-albedo,asphalt-normal,ground-detail,rock-albedo,rock-normal}.avif',
+        '../assets/asphalt-orm.webp',
+        '../assets/trees/*.avif',
+        '../assets/scenes/*/*.avif',
       ],
       { query: '?light', import: 'default', eager: true },
     )

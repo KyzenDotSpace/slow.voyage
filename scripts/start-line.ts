@@ -25,6 +25,7 @@ const types: Record<string, string> = {
   svg: 'image/svg+xml',
   webmanifest: 'application/manifest+json',
   png: 'image/png',
+  avif: 'image/avif',
   webp: 'image/webp',
   woff2: 'font/woff2',
   glb: 'model/gltf-binary',

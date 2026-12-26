@@ -1,6 +1,7 @@
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { leanUltra } from './scripts/lean-ultra.ts'
 import { lightTextures } from './scripts/light-textures.ts'
 import { reviewFiles } from './scripts/review-plugin.ts'
 
@@ -12,7 +13,7 @@ export default defineConfig({
     watch: { ignored: ['**/.review/**'] },
   },
   build: {
-    assetsInlineLimit: (file) => (file.endsWith('.webp') ? false : undefined),
+    assetsInlineLimit: (file) => (/\.(avif|webp)$/.test(file) ? false : undefined),
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -27,6 +28,7 @@ export default defineConfig({
   plugins: [
     reviewFiles(),
     lightTextures(),
+    leanUltra(),
     tanstackStart({
       prerender: {
         enabled: true,

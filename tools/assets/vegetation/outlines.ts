@@ -40,7 +40,7 @@ export function traceOutline(
 
 export async function traceOutlines(root: string) {
   const outlines: Record<string, string> = {}
-  const paths = ['trees/*.webp', 'scenes/*/*.webp']
+  const paths = ['trees/*.avif', 'scenes/*/*.avif']
     .flatMap((pattern) => [...new Glob(pattern).scanSync(root)])
     .sort()
   for (const path of paths) {
@@ -48,7 +48,7 @@ export async function traceOutlines(root: string) {
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true })
-    outlines[path.replace('.webp', '')] = traceOutline(
+    outlines[path.replace('.avif', '')] = traceOutline(
       (x, y) => data[(y * info.width + x) * 4 + 3] ?? 0,
       info.width,
       info.height,

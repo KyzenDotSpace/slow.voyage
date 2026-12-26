@@ -84,7 +84,7 @@ test('every tree picture a landscape shows has an outline, and an unknown one ke
     for (const picture of Object.values(landscapeProfiles[id].trees ?? {}))
       for (const url of [picture.leafed, picture.bare])
         if (url) expect(pictureOutline(url)).not.toBeNull()
-  expect(pictureOutline('/assets/unknown.webp')).toBeNull()
+  expect(pictureOutline('/assets/unknown.avif')).toBeNull()
   const table = hugTable()
   hugTree(table, 0, null, every, [0, 2, 6])
   hugShrub(table, 2, null, 0.13)
