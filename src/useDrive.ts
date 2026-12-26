@@ -7,10 +7,10 @@ import { findCalmStart } from './game/calm-start'
 import { bodyFootprint } from './game/car-bodies'
 import { adjustCruiseSpeed } from './game/cruise'
 import {
-  lowerRememberedTier,
   markQualityChosen,
   playerChoseQuality,
   StrainVisit,
+  strainedTier,
 } from './game/device-tier'
 import { nextDriveMode } from './game/drive-modes'
 import { RoadEngine } from './game/engine'
@@ -324,11 +324,11 @@ export function useDrive() {
       const visit = new StrainVisit(storage())
       instance.onQuality = (quality, lasting) => {
         handlers.current.applySettings({ quality })
-        if (lasting && !instance.qualityChosen) lowerRememberedTier(storage(), quality)
+        if (lasting && !instance.qualityChosen) visit.dropped(quality)
       }
-      instance.onStrain = () => {
-        if (!instance.qualityChosen)
-          instance.relieveProcessor(visit.strained(settingsRef.current.quality))
+      instance.onStrain = (driven) => {
+        const { quality } = settingsRef.current
+        return driven ? visit.strained(quality) : strainedTier(quality)
       }
       instance.onCalm = () => {
         if (!instance.qualityChosen) visit.calm()

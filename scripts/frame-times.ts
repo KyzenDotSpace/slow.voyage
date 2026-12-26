@@ -89,9 +89,11 @@ export async function measureFrames(quality: Settings['quality'], options: Frame
     await page.goto(`${options.url}${options.hash ? `#${options.hash}` : ''}`)
     await page.waitForFunction(() => 'voyage' in window, null, { timeout: 300000 })
     await page.evaluate(() => {
-      const scope = window as unknown as { voyage: { easeQuality: () => void } }
+      const scope = window as unknown as {
+        voyage: { easeQuality: () => void; quality: { step: () => null } }
+      }
       scope.voyage.easeQuality = () => {}
-      Reflect.set(scope.voyage, 'lowerQuality', () => false)
+      scope.voyage.quality.step = () => null
     })
     await page.locator('.intro .primary-button').click({ timeout: 300000 })
     await page.keyboard.press('y')
