@@ -16,6 +16,8 @@ import {
 import { CanopyIndex, canopyShade, contactSteps, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
+import { cragFootprintSteps, cragged } from './crag'
+import { cragMaterial, cragTones } from './crag-surface'
 import { crossingGlow, crossingMaterial, crossingSteps } from './crossing-build'
 import { crossingsIn, prepareCrossings } from './crossings'
 import { cuttingSteps } from './cuttings'
@@ -72,7 +74,7 @@ import { instances } from './instances'
 import { kerbSteps } from './kerbs'
 import { backscatterLit } from './lamps'
 import { landmarkSolid, landmarkSteps, landmarksBetween } from './landmarks'
-import { fieldTone, groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
+import { groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { buildLead, lodGuard } from './lod-field'
 import {
@@ -122,7 +124,6 @@ import { TreePool } from './tree-pool'
 import type { TrunkIndex } from './trunk-index'
 import { poleSolid, utilitySteps, wireMaterial } from './utility'
 import {
-  cragFootprint,
   cragSteps,
   prepareWaterfalls,
   readyWaterfalls,
@@ -379,6 +380,7 @@ export class Terrain {
     emissiveIntensity: 0.25,
     roughness: 0.4,
   })
+  cragMaterial: THREE.MeshStandardMaterial
   landmarkMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
     flatShading: true,
@@ -484,6 +486,12 @@ export class Terrain {
       world.settings,
       software,
       this.grassMaterial,
+    )
+    this.cragMaterial = cragMaterial(
+      this.grassMaterial,
+      this.groundTexture,
+      world.settings,
+      software,
     )
     this.open = new OpenGround(
       world,
@@ -627,6 +635,7 @@ export class Terrain {
       this.wireMaterial,
       this.reflectorMaterial,
       this.landmarkMaterial,
+      this.cragMaterial,
       this.fallMaterial,
       this.palmMaterial,
       this.chevronMaterial,
@@ -638,6 +647,7 @@ export class Terrain {
     for (const material of [
       this.grassMaterial,
       this.openMaterial,
+      this.cragMaterial,
       this.roadMaterial,
       this.edgeMaterial,
     ])
@@ -703,6 +713,7 @@ export class Terrain {
         { material, shadowed: true },
         { material, shadowed: true, batched: true },
       ]),
+      ...(cragged(this.world) ? [{ material: this.cragMaterial, shadowed: true }] : []),
       { material: this.palmMaterial, instanced: true, shadowed: true },
       { material: this.palmMaterial, instanced: true },
       { material: this.bladeMaterial, instanced: true, tinted: true },
@@ -967,10 +978,15 @@ export class Terrain {
       yield
       this.addMesh(
         group,
-        yield* cragSteps(this.world, fall, fieldTone(settings, 'rock', '#807d74'), start),
-        this.landmarkMaterial,
+        yield* cragSteps(
+          this.world,
+          fall,
+          cragTones(this.world, fall, terrainColors(settings)),
+          start,
+        ),
+        this.cragMaterial,
       ).castShadow = true
-      trunks.push(...cragFootprint(fall))
+      trunks.push(...(yield* cragFootprintSteps(fall, this.world)))
     }
     yield
     for (const landmark of landmarksBetween(this.world, start, start + groundLayout.tileLength)) {
@@ -1586,7 +1602,7 @@ export class Terrain {
       material.roughness = 1 - gloss.leaf * step
     this.palmMaterial.color.setScalar(soaked(step, 'leaf'))
     this.bladeMaterial.color.setScalar(soaked(step, 'grass'))
-    for (const material of [this.grassMaterial, this.openMaterial]) {
+    for (const material of [this.grassMaterial, this.openMaterial, this.cragMaterial]) {
       material.color.setScalar(soaked(step, 'ground'))
       material.roughness = 1 - gloss.ground * step
     }

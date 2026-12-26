@@ -1,0 +1,59 @@
+import { afterAll, expect, test } from 'bun:test'
+import * as THREE from 'three'
+import { cragMaterial, cragTones } from './crag-surface'
+import { MeadowMaterial } from './ground'
+import { stretchWaterfalls, type Waterfall } from './waterfalls'
+import { defaults, World } from './world'
+
+function compiled(material: THREE.MeshStandardMaterial) {
+  const shader = {
+    uniforms: THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms),
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as THREE.WebGLProgramParametersWithUniforms
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  return shader
+}
+
+Reflect.set(globalThis, 'document', {
+  createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+})
+const texture = new THREE.Texture()
+const ground = new MeadowMaterial(texture, defaults, false)
+afterAll(() => {
+  Reflect.deleteProperty(globalThis, 'document')
+})
+
+test('every crag shares one program that reads the uniforms of the ground', () => {
+  const alpine = cragMaterial(ground, texture, { ...defaults, landscape: 'alpine' }, false)
+  const jungle = cragMaterial(ground, texture, { ...defaults, landscape: 'jungle' }, false)
+  expect(alpine.customProgramCacheKey()).toBe(jungle.customProgramCacheKey())
+  expect(alpine.customProgramCacheKey()).not.toBe(ground.customProgramCacheKey())
+  expect(alpine.defines).toEqual(ground.defines)
+  expect(alpine.fieldUniforms).toBe(ground.fieldUniforms)
+  expect(alpine.normalMap).toBe(ground.fieldUniforms.fieldRockMap.value)
+})
+
+test('water darkens the rock through the shader alone and adds no uniform', () => {
+  const crag = compiled(cragMaterial(ground, texture, defaults, false))
+  const plain = compiled(ground)
+  expect(Object.keys(crag.uniforms).sort()).toEqual(Object.keys(plain.uniforms).sort())
+  expect(crag.vertexShader).toBe(plain.vertexShader)
+  for (const name of ['cragWet', 'cragStain', 'cragMoss'])
+    expect(crag.fragmentShader).toContain(`float ${name} =`)
+  const added = crag.fragmentShader.match(/float crag[A-Z]\w* =/g) ?? []
+  expect(added.length).toBeGreaterThan(4)
+  expect(new Set(added).size).toBe(added.length)
+  for (const name of ['cragWet', 'cragStain', 'cragDamp', 'cragTooth', 'cragMoss'])
+    expect(plain.fragmentShader).not.toMatch(new RegExp(`\\b${name}\\b`))
+})
+
+test('a crag in the woods takes the shade of the woodland floor around it', () => {
+  const tones = { base: new THREE.Color(), light: new THREE.Color() }
+  for (const landscape of ['alpine', 'forest', 'jungle'] as const) {
+    const world = new World({ ...defaults, landscape })
+    const { grove } = cragTones(world, stretchWaterfalls(world, 0)[0] as Waterfall, tones)
+    expect(grove).toBeGreaterThanOrEqual(0)
+    expect(grove).toBeLessThanOrEqual(1)
+  }
+})

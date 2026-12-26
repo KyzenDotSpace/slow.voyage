@@ -310,7 +310,8 @@ test('spray hangs across the foot of a fall, facing the way the water faces', ()
     const curtain = mist.filter((point) => point.u >= waterfallLook.sheet)
     expect(mist).toHaveLength(16)
     expect(curtain).toHaveLength(4)
-    for (const point of curtain) expect(point.ahead).toBeCloseTo(waterfallLook.spray.ahead, 2)
+    const { near, ahead } = waterfallLook.spray
+    for (const point of curtain) expect(point.ahead).toBeCloseTo(cliff ? near : ahead, 2)
     const wide = Math.max(...curtain.map((point) => Math.abs(point.aside))) * 2
     expect(wide).toBeCloseTo(fall.width * waterfallLook.spray.wide, 1)
     expect(Math.max(...curtain.map((point) => point.y)) - fall.foot.y).toBeLessThan(

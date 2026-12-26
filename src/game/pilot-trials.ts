@@ -33,7 +33,7 @@ export function obstacleField(world: World) {
     const trunks: Trunk[] = []
     const falls = waterfallsNear(world, start + groundLayout.tileLength / 2)
     for (const fall of falls)
-      if (fall.s >= start && fall.s < end && !fall.cliff) trunks.push(...cragFootprint(fall))
+      if (fall.s >= start && fall.s < end && !fall.cliff) trunks.push(...cragFootprint(fall, world))
     for (const landmark of landmarksBetween(world, start, end)) trunks.push(landmarkSolid(landmark))
     const clear = (x: number, s: number) =>
       !waterfallClearing(falls, x, s) && !keptClear(world, x, s)
