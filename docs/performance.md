@@ -329,3 +329,35 @@ The frame loop keeps to a few rules that this script guards:
 - Trunks near a wheel or an animal come from a small index, not from a walk over the whole tile
   (`trunk-index.ts`).
 - The parts of the car are placed once per frame, just before drawing.
+
+## Streaming while driving
+
+`scripts/stream-steps.ts` drives at 200 km/h with the same stand-in for WebGL and records every single
+step of streaming work: the name of the generator, the pause it started and ended at, and its time.
+Here the real clock limits the streaming, as in the game. It also counts long frames, frames that met
+missing ground, new uploads and the distance at which each tile, stone field and garage appeared.
+
+```sh
+bun scripts/stream-steps.ts --root=.review/stream/before,dist/client --seconds=120 --rounds=2
+bun scripts/stream-steps.ts --root=dist/client --clock=still --hashes --seconds=30
+bun scripts/stream-proof.ts forest jungle
+```
+
+Run it with nothing else busy. Streaming keeps to these rules:
+
+- A step stays under 2 ms on a laptop. Loops over ground reads, corners or instances pause every few
+  rounds, and the pause never changes the order of the work or of the random numbers.
+- A search that needs another search waits for it with a pause. `prepareCrossings`,
+  `prepareWaterfalls`, `prepareGarages` and `prepareFarmsteads` run ahead of the road, so the ground
+  is known before a tile asks for it.
+- All streaming in one frame shares one purse (`StreamPurse` in `stream-pace.ts`). Field updates and
+  far shores come out of it too. Frames that draw the reflections take less. What a frame leaves over
+  is owed (`purse.owed`) and later frames pay it back in full, so nothing is built later than before.
+- What a search found is kept with `remember`, which forgets only the oldest entry of a full memory.
+  Forgetting everything at once makes half built groves search it all again in one step.
+- Stones are placed while their tile is built. When a tile comes into reach, its matrices are only
+  copied (`Boulders.prepareSteps` and `Boulders.show`).
+- The roadside garage is built in slices from 300 m before it may appear and still appears at 650 m.
+- `scripts/stream-proof.test.ts` compares hashes of finished tiles, open ground, groves, garages and
+  waterfalls with those in `stream-proof.json`. After a wanted change to the world, write that file
+  again from the output of `scripts/stream-proof.ts`.

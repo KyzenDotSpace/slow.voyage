@@ -57,6 +57,9 @@ export class ReflectionProbe {
   get centre() {
     return this.rig.position
   }
+  due(cadence = 1) {
+    return probeDue(this.frame, cadence)
+  }
   update(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,

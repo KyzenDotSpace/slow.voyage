@@ -3144,6 +3144,10 @@ export class RoadEngine {
       light.pixel.value = this.precipitation.pixel.value
       this.effects.particles.soften(this.renderer, drawn)
     }
+    this.terrain.purse.reflecting =
+      !!this.warmth?.drawing &&
+      this.settings.quality !== 'low' &&
+      !!this.mirror?.due(this.mirrorCadence())
     this.terrain.update(p.s, time / 1000, -this.camera.position.z, p.x)
     this.scatter?.update(p.x, p.s)
     this.sky.position.copy(this.camera.position)
@@ -3259,6 +3263,11 @@ export class RoadEngine {
     shown.roll = held.roll + angleDifference(body.roll, held.roll) * blend
     return shown
   }
+  private mirrorCadence() {
+    return this.cinemaBlocked
+      ? probeDetail.frames * 3
+      : probeDetail.frames + 2 * Math.round((1 - this.scaleTarget) / holdPlan.step)
+  }
   mirrorScene() {
     const { mirror, warmth } = this
     this.water.reflect(null)
@@ -3291,9 +3300,7 @@ export class RoadEngine {
       this.scene,
       centre,
       hidden,
-      this.cinemaBlocked
-        ? probeDetail.frames * 3
-        : probeDetail.frames + 2 * Math.round((1 - this.scaleTarget) / holdPlan.step),
+      this.mirrorCadence(),
       this.reflectPlants,
     )
     for (const [index, light] of this.tailGlow.entries())

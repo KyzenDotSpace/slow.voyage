@@ -1,12 +1,15 @@
 import * as THREE from 'three'
+import { garageAsked, garageResolved } from './garages'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { anchored } from './origin'
 import { roadCoordinates, roadPoint } from './road'
-import { finished, type Steps } from './steps'
+import { finished, remember, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
 export const waterfallLayout = {
   slice: 6,
+  probes: 3,
+  looks: 12,
   crown: 1.02,
   remembered: 64,
   nearest: 30,
@@ -63,11 +66,18 @@ function slopeAt(world: World, x: number, s: number) {
   }
 }
 
-function trace(world: World, x: number, s: number) {
-  const { step, longest } = waterfallLayout
+function* traceSteps(
+  world: World,
+  stretch: number,
+  x: number,
+  s: number,
+): Steps<Waterfall['path']> {
+  const { step, longest, probes } = waterfallLayout
   let headX = x
   let headS = s
   for (let climb = 0; climb < 24; climb++) {
+    if (climb && climb % probes === 0) yield
+    yield* groundedSteps(world, stretch, headS)
     const slope = slopeAt(world, headX, headS)
     const grade = Math.hypot(slope.x, slope.s)
     if (grade < 0.3) break
@@ -77,6 +87,8 @@ function trace(world: World, x: number, s: number) {
   const path: Waterfall['path'] = []
   let gentle = 0
   for (let index = 0; index < longest / step; index++) {
+    if (index % probes === 0) yield
+    yield* groundedSteps(world, stretch, headS)
     const y = world.height(headX, headS)
     const slope = slopeAt(world, headX, headS)
     const grade = Math.hypot(slope.x, slope.s)
@@ -109,10 +121,19 @@ export function cliffTop(
   foot: { x: number; y: number; s: number },
   facing: Waterfall['facing'],
 ) {
+  return finished(cliffTopSteps(world, foot, facing))
+}
+
+function* cliffTopSteps(
+  world: World,
+  foot: { x: number; y: number; s: number },
+  facing: Waterfall['facing'],
+): Steps<{ rise: number; back: number }> {
   const { sheer, bench, shelf } = waterfallLayout
   const heights = [0]
   let top = { rise: 0, back: 0 }
   for (let back = 1; back <= shelf * 2; back++) {
+    if (back % waterfallLayout.looks === 0) yield
     const rise = world.height(foot.x - facing.x * back, foot.s - facing.s * back) - foot.y
     heights.push(rise)
     const span = Math.min(back, bench)
@@ -138,13 +159,13 @@ export function plungeCentre(
   return { x: fall.foot.x + fall.facing.x * ahead, s: fall.foot.s + fall.facing.s * ahead }
 }
 
-function runoff(
+function* runoffSteps(
   world: World,
   fall: Pick<Waterfall, 'foot' | 'facing' | 'width'>,
   pool: number,
   sheer: boolean,
-) {
-  const { step, runoff: reach } = waterfallLayout
+): Steps<Waterfall['path']> {
+  const { step, runoff: reach, probes } = waterfallLayout
   const start = plungeCentre(fall, pool, sheer)
   let headX = start.x
   let headS = start.s
@@ -153,6 +174,7 @@ function runoff(
   let alongS = fall.facing.s
   const path: Waterfall['path'] = []
   for (let index = 0; index <= reach / step; index++) {
+    if (index && index % probes === 0) yield
     if (headY < shoreHeight + 0.2) break
     if (Math.abs(roadCoordinates(world, headX, headS).distance) < world.roadway.halfWidth + 10)
       break
@@ -194,6 +216,7 @@ interface Remembered {
   stretches: Map<number, Waterfall[]>
   searches: Map<number, Search<Waterfall[]>>
   active: Set<number>
+  asking: Map<number, number>
 }
 
 let cached: Remembered | null = null
@@ -201,7 +224,13 @@ let cached: Remembered | null = null
 function remembered(world: World) {
   const key = world.course
   if (cached?.key !== key)
-    cached = { key, stretches: new Map(), searches: new Map(), active: new Set() }
+    cached = {
+      key,
+      stretches: new Map(),
+      searches: new Map(),
+      active: new Set(),
+      asking: new Map(),
+    }
   return cached
 }
 
@@ -226,9 +255,7 @@ function advanceWaterfalls(world: World, stretch: number, deadline: number) {
     memory.active.delete(stretch)
   }
   memory.searches.delete(stretch)
-  if (memory.stretches.size >= waterfallLayout.remembered) memory.stretches.clear()
-  memory.stretches.set(stretch, search.partial)
-  return search.partial
+  return remember(memory.stretches, stretch, search.partial, waterfallLayout.remembered)
 }
 
 export function stretchWaterfalls(world: World, stretch: number): Waterfall[] {
@@ -236,6 +263,27 @@ export function stretchWaterfalls(world: World, stretch: number): Waterfall[] {
   const known = memory.stretches.get(stretch)
   if (known) return known
   return advanceWaterfalls(world, stretch, Number.POSITIVE_INFINITY) ?? []
+}
+
+export function asWaterfallsAsked<T>(world: World, garage: number, search: () => T) {
+  const { active, asking } = remembered(world)
+  const asker = asking.get(garage)
+  if (asker === undefined || active.has(asker)) return search()
+  active.add(asker)
+  try {
+    return search()
+  } finally {
+    active.delete(asker)
+  }
+}
+
+function* groundedSteps(world: World, stretch: number, s: number): Steps<void> {
+  const garage = garageAsked(s)
+  if (garage === null || garageResolved(world, garage, 0)) return
+  const { asking } = remembered(world)
+  if (!asking.has(garage)) asking.set(garage, stretch)
+  while (!garageResolved(world, garage, 0)) yield
+  if (asking.get(garage) === stretch) asking.delete(garage)
 }
 
 export function* readyWaterfalls(world: World, s: number, reach = 400) {
@@ -274,7 +322,7 @@ function* searchWaterfalls(
     const span = 19 + rng() * 10
     if (list.some((fall) => Math.abs(fall.s - s) < apart)) continue
     const start = roadPoint(world.road(s), s, side * reach)
-    const path = trace(world, start.x, start.s)
+    const path = yield* traceSteps(world, stretch, start.x, start.s)
     const first = path[0]
     const last = path[path.length - 1]
     if (!first || !last || path.length < 12) continue
@@ -303,12 +351,21 @@ function* searchWaterfalls(
     if (toward < 0.72) continue
     if (seen.road.y > foot.y + 9) continue
     if (Math.abs(seen.distance) < 24) continue
-    const top = cliffTop(world, foot, facing)
+    yield
+    const top = yield* cliffTopSteps(world, foot, facing)
     const cliff = top.rise >= lowest
     if (!cliff && sheer !== undefined) continue
     const tall = cliff
       ? Math.min(waterfallLayout.sheerTallest, top.rise)
       : Math.min(tallest, height)
+    const course = cliff
+      ? yield* runoffSteps(
+          world,
+          { foot, facing, width: size },
+          poolReach({ width: size, cliff }, !!sheer),
+          !!sheer,
+        )
+      : path.slice(Math.min(path.length - 2, lip + 3))
     list.push({
       id: stretch * 64 + list.length,
       s: foot.s,
@@ -319,14 +376,7 @@ function* searchWaterfalls(
       span,
       foot: { x: foot.x, y: foot.y, s: foot.s },
       facing,
-      path: cliff
-        ? runoff(
-            world,
-            { foot, facing, width: size },
-            poolReach({ width: size, cliff }, !!sheer),
-            !!sheer,
-          )
-        : path.slice(Math.min(path.length - 2, lip + 3)),
+      path: course,
     })
   }
   return list
@@ -455,17 +505,18 @@ export function cragFootprint(fall: Waterfall) {
   }))
 }
 
-function faceBack(
+function* faceBackSteps(
   world: World,
   fall: Waterfall,
   y: number,
   spread: number,
   drift: number,
   across: number,
-) {
+): Steps<number> {
   const { foot, facing } = fall
   let nearest: number = waterfallLayout.shelf
   for (let column = 0; column < across; column++) {
+    yield
     const offset = (column / (across - 1) - 0.5) * spread + drift
     nearest = Math.min(
       nearest,
@@ -516,7 +567,8 @@ export function* waterfallSteps(
       const y = foot.y + top - fallen * (top + 0.3)
       const spread = fall.width * (0.8 + fallen * 0.5) * (1 - layer * 0.35)
       const drift = layer * fall.width * 0.12
-      const out = forward - (cliff ? faceBack(world, fall, y, spread, drift, across) : 0)
+      const out =
+        forward - (cliff ? yield* faceBackSteps(world, fall, y, spread, drift, across) : 0)
       for (let column = 0; column < across; column++) {
         const u = column / (across - 1)
         const x = foot.x + sideX * ((u - 0.5) * spread + drift)

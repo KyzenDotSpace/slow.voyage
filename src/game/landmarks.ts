@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { ObstacleMaterial, Trunk } from './collision'
 import { landscapeIds, landscapeProfiles } from './landscapes'
-import { finished, mergeSteps, type Steps } from './steps'
+import { finished, mergeSteps, remember, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
 export type LandmarkKind =
@@ -98,9 +98,7 @@ function slotLandmark(world: World, slot: number): Landmark | null {
     if (coastal && attempt < 9 && surface.height > 14) continue
     landmark = { id: slot, kind, x, s, height: surface.height, yaw: rng() * Math.PI * 2 }
   }
-  if (cached.slots.size >= landmarkLayout.remembered) cached.slots.clear()
-  cached.slots.set(slot, landmark)
-  return landmark
+  return remember(cached.slots, slot, landmark, landmarkLayout.remembered)
 }
 
 type Piece = () => THREE.BufferGeometry
@@ -115,8 +113,8 @@ export function landmarksBetween(world: World, from: number, to: number): Landma
   return list
 }
 
-function part(geometry: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0): Piece {
-  return () => shaped(geometry, color, x, y, z)
+function part(shape: Piece, color: string, x = 0, y = 0, z = 0): Piece {
+  return () => shaped(shape(), color, x, y, z)
 }
 
 function shaped(geometry: THREE.BufferGeometry, color: string, x: number, y: number, z: number) {
@@ -133,39 +131,43 @@ function shaped(geometry: THREE.BufferGeometry, color: string, x: number, y: num
 }
 
 function gable(width: number, depth: number, rise: number, color: string, y: number) {
-  const shape = new THREE.Shape()
-  shape.moveTo(-width / 2, 0)
-  shape.lineTo(width / 2, 0)
-  shape.lineTo(0, rise)
-  shape.closePath()
-  const roof = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false })
+  const roof = () => {
+    const shape = new THREE.Shape()
+    shape.moveTo(-width / 2, 0)
+    shape.lineTo(width / 2, 0)
+    shape.lineTo(0, rise)
+    shape.closePath()
+    return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false })
+  }
   return part(roof, color, 0, y, -depth / 2)
 }
 
 const builders: Record<LandmarkKind, () => { body: Piece[]; glow: Piece[] }> = {
   lighthouse: () => ({
     body: [
-      part(new THREE.CylinderGeometry(1.5, 2.3, 5, 14), '#f1ede2', 0, 2.5),
-      part(new THREE.CylinderGeometry(1.2, 1.5, 3, 14), '#c5483a', 0, 6.5),
-      part(new THREE.CylinderGeometry(0.95, 1.2, 4, 14), '#f1ede2', 0, 10),
-      part(new THREE.CylinderGeometry(1.5, 1.5, 0.25, 14), '#3a3f42', 0, 12.1),
-      part(new THREE.ConeGeometry(1.25, 1.3, 14), '#c5483a', 0, 14.6),
+      part(() => new THREE.CylinderGeometry(1.5, 2.3, 5, 14), '#f1ede2', 0, 2.5),
+      part(() => new THREE.CylinderGeometry(1.2, 1.5, 3, 14), '#c5483a', 0, 6.5),
+      part(() => new THREE.CylinderGeometry(0.95, 1.2, 4, 14), '#f1ede2', 0, 10),
+      part(() => new THREE.CylinderGeometry(1.5, 1.5, 0.25, 14), '#3a3f42', 0, 12.1),
+      part(() => new THREE.ConeGeometry(1.25, 1.3, 14), '#c5483a', 0, 14.6),
     ],
-    glow: [part(new THREE.CylinderGeometry(0.85, 0.85, 1.7, 12), '#ffe9a8', 0, 13.1)],
+    glow: [part(() => new THREE.CylinderGeometry(0.85, 0.85, 1.7, 12), '#ffe9a8', 0, 13.1)],
   }),
   turbine: () => {
     const blades: Piece[] = []
     for (let index = 0; index < 3; index++) {
-      const blade = new THREE.BoxGeometry(0.5, 13, 0.14)
-      blade.translate(0, 6.9, 0)
-      blade.rotateZ((index * Math.PI * 2) / 3 + 0.4)
+      const blade = () => {
+        const sail = new THREE.BoxGeometry(0.5, 13, 0.14)
+        sail.translate(0, 6.9, 0)
+        return sail.rotateZ((index * Math.PI * 2) / 3 + 0.4)
+      }
       blades.push(part(blade, '#f4f4ee', 0, 30, 1.3))
     }
     return {
       body: [
-        part(new THREE.CylinderGeometry(0.55, 1.05, 30, 12), '#eceee9', 0, 15),
-        part(new THREE.BoxGeometry(1.1, 1.1, 3), '#e2e5e0', 0, 30, 0.2),
-        part(new THREE.SphereGeometry(0.6, 10, 8), '#d5d9d4', 0, 30, 1.4),
+        part(() => new THREE.CylinderGeometry(0.55, 1.05, 30, 12), '#eceee9', 0, 15),
+        part(() => new THREE.BoxGeometry(1.1, 1.1, 3), '#e2e5e0', 0, 30, 0.2),
+        part(() => new THREE.SphereGeometry(0.6, 10, 8), '#d5d9d4', 0, 30, 1.4),
         ...blades,
       ],
       glow: [],
@@ -173,29 +175,29 @@ const builders: Record<LandmarkKind, () => { body: Piece[]; glow: Piece[] }> = {
   },
   mast: () => ({
     body: [
-      part(new THREE.CylinderGeometry(0.16, 0.34, 34, 6), '#c9cdc9', 0, 17),
-      part(new THREE.CylinderGeometry(0.7, 0.7, 0.12, 8), '#b8473b', 0, 22),
-      part(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 8), '#b8473b', 0, 29),
-      part(new THREE.BoxGeometry(2.4, 2.2, 2.4), '#8f9690', 3, 1.1),
+      part(() => new THREE.CylinderGeometry(0.16, 0.34, 34, 6), '#c9cdc9', 0, 17),
+      part(() => new THREE.CylinderGeometry(0.7, 0.7, 0.12, 8), '#b8473b', 0, 22),
+      part(() => new THREE.CylinderGeometry(0.55, 0.55, 0.12, 8), '#b8473b', 0, 29),
+      part(() => new THREE.BoxGeometry(2.4, 2.2, 2.4), '#8f9690', 3, 1.1),
     ],
-    glow: [part(new THREE.SphereGeometry(0.32, 8, 6), '#ff5a48', 0, 34.2)],
+    glow: [part(() => new THREE.SphereGeometry(0.32, 8, 6), '#ff5a48', 0, 34.2)],
   }),
   cabin: () => ({
     body: [
-      part(new THREE.BoxGeometry(5.2, 2.6, 4.2), '#8a6a4b', 0, 1.3),
+      part(() => new THREE.BoxGeometry(5.2, 2.6, 4.2), '#8a6a4b', 0, 1.3),
       gable(6, 4.8, 1.9, '#4f5a55', 2.6),
-      part(new THREE.BoxGeometry(0.7, 2.2, 0.7), '#77736c', 1.5, 3.9, -0.9),
-      part(new THREE.BoxGeometry(1, 1.9, 0.12), '#3c2f25', -1.1, 0.95, 2.12),
+      part(() => new THREE.BoxGeometry(0.7, 2.2, 0.7), '#77736c', 1.5, 3.9, -0.9),
+      part(() => new THREE.BoxGeometry(1, 1.9, 0.12), '#3c2f25', -1.1, 0.95, 2.12),
     ],
-    glow: [part(new THREE.BoxGeometry(1.1, 0.9, 0.1), '#ffd98a', 1.2, 1.6, 2.13)],
+    glow: [part(() => new THREE.BoxGeometry(1.1, 0.9, 0.1), '#ffd98a', 1.2, 1.6, 2.13)],
   }),
   barn: () => ({
     body: [
-      part(new THREE.BoxGeometry(8, 4.2, 6), '#a23b30', 0, 2.1),
+      part(() => new THREE.BoxGeometry(8, 4.2, 6), '#a23b30', 0, 2.1),
       gable(8.8, 6.6, 3, '#55504a', 4.2),
-      part(new THREE.BoxGeometry(2.6, 3, 0.14), '#f1ede2', 0, 1.5, 3.03),
-      part(new THREE.CylinderGeometry(1.5, 1.5, 7, 12), '#d8d6cd', 6.2, 3.5),
-      part(new THREE.ConeGeometry(1.6, 1.4, 12), '#8d9189', 6.2, 7.7),
+      part(() => new THREE.BoxGeometry(2.6, 3, 0.14), '#f1ede2', 0, 1.5, 3.03),
+      part(() => new THREE.CylinderGeometry(1.5, 1.5, 7, 12), '#d8d6cd', 6.2, 3.5),
+      part(() => new THREE.ConeGeometry(1.6, 1.4, 12), '#8d9189', 6.2, 7.7),
     ],
     glow: [],
   }),
@@ -205,13 +207,15 @@ const builders: Record<LandmarkKind, () => { body: Piece[]; glow: Piece[] }> = {
       [-1.5, 1.5],
       [1.5, -1.5],
       [-1.5, -1.5],
-    ].map(([x, z]) => part(new THREE.CylinderGeometry(0.14, 0.18, 9, 6), '#7d776c', x, 4.5, z))
+    ].map(([x, z]) =>
+      part(() => new THREE.CylinderGeometry(0.14, 0.18, 9, 6), '#7d776c', x, 4.5, z),
+    )
     return {
       body: [
         ...legs,
-        part(new THREE.CylinderGeometry(2.5, 2.3, 3.4, 16), '#c9c2b1', 0, 10.7),
-        part(new THREE.ConeGeometry(2.7, 1.3, 16), '#8f7a62', 0, 13.05),
-        part(new THREE.CylinderGeometry(0.2, 0.2, 9, 6), '#7d776c', 0, 4.5),
+        part(() => new THREE.CylinderGeometry(2.5, 2.3, 3.4, 16), '#c9c2b1', 0, 10.7),
+        part(() => new THREE.ConeGeometry(2.7, 1.3, 16), '#8f7a62', 0, 13.05),
+        part(() => new THREE.CylinderGeometry(0.2, 0.2, 9, 6), '#7d776c', 0, 4.5),
       ],
       glow: [],
     }
@@ -222,26 +226,26 @@ const builders: Record<LandmarkKind, () => { body: Piece[]; glow: Piece[] }> = {
       [-1.4, 1.4],
       [1.4, -1.4],
       [-1.4, -1.4],
-    ].map(([x, z]) => part(new THREE.BoxGeometry(0.22, 11, 0.22), '#6f563d', x, 5.5, z))
+    ].map(([x, z]) => part(() => new THREE.BoxGeometry(0.22, 11, 0.22), '#6f563d', x, 5.5, z))
     return {
       body: [
         ...legs,
-        part(new THREE.BoxGeometry(4.4, 0.25, 4.4), '#7b6146', 0, 11),
-        part(new THREE.BoxGeometry(3.4, 2.3, 3.4), '#8d6f4e', 0, 12.3),
+        part(() => new THREE.BoxGeometry(4.4, 0.25, 4.4), '#7b6146', 0, 11),
+        part(() => new THREE.BoxGeometry(3.4, 2.3, 3.4), '#8d6f4e', 0, 12.3),
         gable(4.6, 4.6, 1.3, '#3f4b44', 13.45),
-        part(new THREE.BoxGeometry(3, 0.16, 0.16), '#6f563d', 0, 5.5, 1.4),
-        part(new THREE.BoxGeometry(0.16, 0.16, 3), '#6f563d', 1.4, 7.5, 0),
+        part(() => new THREE.BoxGeometry(3, 0.16, 0.16), '#6f563d', 0, 5.5, 1.4),
+        part(() => new THREE.BoxGeometry(0.16, 0.16, 3), '#6f563d', 1.4, 7.5, 0),
       ],
-      glow: [part(new THREE.BoxGeometry(3.45, 0.9, 3.45), '#ffe2a6', 0, 12.5)],
+      glow: [part(() => new THREE.BoxGeometry(3.45, 0.9, 3.45), '#ffe2a6', 0, 12.5)],
     }
   },
   cairn: () => ({
     body: [
-      part(new THREE.DodecahedronGeometry(1.1, 0), '#8c8a83', 0, 0.7),
-      part(new THREE.DodecahedronGeometry(0.85, 0), '#9a978f', 0.15, 1.9),
-      part(new THREE.DodecahedronGeometry(0.62, 0), '#84827c', -0.1, 2.9),
-      part(new THREE.DodecahedronGeometry(0.42, 0), '#a19e96', 0.05, 3.65),
-      part(new THREE.DodecahedronGeometry(0.26, 0), '#8c8a83', 0, 4.15),
+      part(() => new THREE.DodecahedronGeometry(1.1, 0), '#8c8a83', 0, 0.7),
+      part(() => new THREE.DodecahedronGeometry(0.85, 0), '#9a978f', 0.15, 1.9),
+      part(() => new THREE.DodecahedronGeometry(0.62, 0), '#84827c', -0.1, 2.9),
+      part(() => new THREE.DodecahedronGeometry(0.42, 0), '#a19e96', 0.05, 3.65),
+      part(() => new THREE.DodecahedronGeometry(0.26, 0), '#8c8a83', 0, 4.15),
     ],
     glow: [],
   }),

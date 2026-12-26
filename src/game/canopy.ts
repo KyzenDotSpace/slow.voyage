@@ -29,8 +29,14 @@ export function canopyCover(pools: ArrayLike<number>, x: number, s: number) {
 
 export const tuftShade = { depth: 1.5, cell: 8 }
 
+const cellColumns = 2 ** 26
+
+function cellKey(column: number, row: number) {
+  return column * cellColumns + row
+}
+
 export class CanopyIndex {
-  private cells = new Map<string, number[]>()
+  private cells = new Map<number, number[]>()
   constructor(pools: ArrayLike<number> = []) {
     this.add(pools, 0, pools.length)
   }
@@ -60,7 +66,7 @@ export class CanopyIndex {
           row <= Math.floor((s + reach) / cell);
           row++
         ) {
-          const key = `${column}/${row}`
+          const key = cellKey(column, row)
           const list = this.cells.get(key)
           if (list) list.push(x, s, width)
           else this.cells.set(key, [x, s, width])
@@ -69,7 +75,7 @@ export class CanopyIndex {
   }
   cover(x: number, s: number) {
     const { cell } = tuftShade
-    const list = this.cells.get(`${Math.floor(x / cell)}/${Math.floor(s / cell)}`)
+    const list = this.cells.get(cellKey(Math.floor(x / cell), Math.floor(s / cell)))
     return list ? canopyCover(list, x, s) : 0
   }
 }

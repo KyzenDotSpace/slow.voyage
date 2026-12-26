@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { Trunk } from './collision'
 import { type Crossing, type CrossingWorld, crossingLayout, crossingWall } from './crossings'
 import { type RoadSample, roadLevel } from './road'
 import { shelterLit } from './shelter'
+import { finished, mergeSteps, normalSteps, type Steps } from './steps'
 
 type Shade = readonly [number, number, number]
 interface Point {
@@ -34,6 +34,8 @@ export const crossingLook = {
   lamp: [1.8, 1.55, 1.1],
   sweep: 2.5,
   arch: 14,
+  rows: 6,
+  bars: 6,
 } as const
 
 const grains = { smooth: 0, blocks: 1, metal: 2 } as const
@@ -66,11 +68,11 @@ class Parts {
     if (!geometry.index) geometry.setIndex(Array.from({ length: count }, (_, index) => index))
     this.list.push(geometry)
   }
-  merge() {
+  *merge(): Steps<THREE.BufferGeometry | null> {
     if (!this.list.length) return null
-    const merged = mergeGeometries(this.list)
+    const merged = yield* mergeSteps(this.list)
     for (const part of this.list) part.dispose()
-    merged?.computeVertexNormals()
+    if (merged) yield* normalSteps(merged)
     return merged
   }
 }
@@ -110,7 +112,7 @@ function block(
   parts.add(placed(box, road, s, anchor), shade, grain)
 }
 
-function sweep(
+function* sweepSteps(
   parts: Parts,
   world: CrossingWorld,
   from: number,
@@ -118,16 +120,19 @@ function sweep(
   anchor: number,
   section: (road: RoadSample, s: number) => Line[],
   step: number = crossingLook.sweep,
-) {
+): Steps<void> {
   if (to - from < 0.05) return
   const count = Math.max(1, Math.ceil((to - from) / step))
-  const rows = Array.from({ length: count + 1 }, (_, index) => {
+  const rows: { at: ReturnType<typeof frameOf>; lines: Line[] }[] = []
+  for (let index = 0; index <= count; index++) {
+    if (index % crossingLook.rows === 0) yield
     const s = from + ((to - from) * index) / count
     const road = world.road(s)
-    return { at: frameOf(road, s, anchor), lines: section(road, s) }
-  })
+    rows.push({ at: frameOf(road, s, anchor), lines: section(road, s) })
+  }
   const lines = rows[0]?.lines.length ?? 0
   for (let line = 0; line < lines; line++) {
+    yield
     const width = rows[0]?.lines[line]?.points.length ?? 0
     const positions: number[] = []
     const indices: number[] = []
@@ -208,7 +213,18 @@ function inside(start: number, length: number, s: number) {
   return s >= start && s < start + length
 }
 
-function tunnel(world: BuildWorld, site: Crossing, start: number, length: number) {
+interface Built {
+  parts: Parts
+  glow: Parts
+  solids: Trunk[]
+}
+
+function* tunnelSteps(
+  world: BuildWorld,
+  site: Crossing,
+  start: number,
+  length: number,
+): Steps<Built> {
   const parts = new Parts()
   const glow = new Parts()
   const solids: Trunk[] = []
@@ -217,7 +233,7 @@ function tunnel(world: BuildWorld, site: Crossing, start: number, length: number
   const [from, to] = clip(start, length, site.start - thickness + 0.1, site.end + thickness - 0.1)
   const arch = vault(wall)
   const [inner, outer] = clip(start, length, site.start, site.end)
-  sweep(parts, world, inner, outer, start, () => [
+  yield* sweepSteps(parts, world, inner, outer, start, () => [
     quad(
       [
         [wall, -0.3],
@@ -253,7 +269,7 @@ function tunnel(world: BuildWorld, site: Crossing, start: number, length: number
     ),
   ])
   const { halfWidth } = world.roadway
-  sweep(parts, world, from, to, start, (road) =>
+  yield* sweepSteps(parts, world, from, to, start, (road) =>
     [-1, 1].flatMap((side) => {
       const floor = deckFloor(world, road, side)
       const edge = side * (halfWidth + 0.05)
@@ -280,6 +296,7 @@ function tunnel(world: BuildWorld, site: Crossing, start: number, length: number
   )
   for (let s = site.start + lamp / 2; s < site.end; s += lamp) {
     if (!inside(start, length, s)) continue
+    yield
     const road = world.road(s)
     for (const side of [-1, 1]) {
       const across = (wall - 0.95) / wall
@@ -298,6 +315,7 @@ function tunnel(world: BuildWorld, site: Crossing, start: number, length: number
   ] as const) {
     const near = face + outward * (thickness - 0.1)
     if (!inside(start, length, near)) continue
+    yield
     const road = world.road(face)
     const reach = wall + wing
     const shape = new THREE.Shape()
@@ -351,7 +369,12 @@ function deckFloor(world: CrossingWorld, road: RoadSample, side: number) {
   return roadLevel(road, side * world.roadway.halfWidth, world.roadway) - road.y - 0.005
 }
 
-function bridge(world: BuildWorld, site: Crossing, start: number, length: number) {
+function* bridgeSteps(
+  world: BuildWorld,
+  site: Crossing,
+  start: number,
+  length: number,
+): Steps<Built> {
   const parts = new Parts()
   const solids: Trunk[] = []
   const stone = site.style === 'stone'
@@ -365,7 +388,7 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
   const pier = stone ? 2.6 : 1.6
   const deck = stone ? 1.3 : 0.4
   const body = stone ? crossingLook.stone : crossingLook.concrete
-  sweep(parts, world, from, to, start, (road) => {
+  yield* sweepSteps(parts, world, from, to, start, (road) => {
     const left = deckFloor(world, road, -1)
     const right = deckFloor(world, road, 1)
     const grain = stone ? grains.blocks : grains.smooth
@@ -420,7 +443,7 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
       const middle = (a + b) / 2
       const halfOpen = (b - a) / 2
       const [p, q] = clip(start, length, a, b)
-      sweep(
+      yield* sweepSteps(
         parts,
         world,
         p,
@@ -460,7 +483,7 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
       )
     }
   } else {
-    sweep(parts, world, from, to, start, () =>
+    yield* sweepSteps(parts, world, from, to, start, () =>
       [-1, 1].flatMap((side) => {
         const d = side * (halfWidth - 1)
         return [
@@ -488,6 +511,7 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
   for (let index = 1; index < bays; index++) {
     const s = site.start + index * bay
     if (!inside(start, length, s)) continue
+    yield
     const road = world.road(s)
     const floor =
       Math.min(
@@ -534,7 +558,7 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
   }
   const [p, q] = clip(start, length, site.start, site.end)
   if (stone)
-    sweep(parts, world, p, q, start, (road) =>
+    yield* sweepSteps(parts, world, p, q, start, (road) =>
       [-1, 1].flatMap((side) => {
         const floor = deckFloor(world, road, side)
         const near = side * railOffset
@@ -561,7 +585,7 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
       }),
     )
   else {
-    sweep(parts, world, p, q, start, (road) =>
+    yield* sweepSteps(parts, world, p, q, start, (road) =>
       [-1, 1].flatMap((side) => {
         const floor = deckFloor(world, road, side)
         const lines: Line[] = []
@@ -591,8 +615,10 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
         return lines
       }),
     )
+    let bars = 0
     for (let s = site.start; s <= site.end; s += 1.8) {
       if (!inside(start, length, s)) continue
+      if (bars++ % crossingLook.bars === 0) yield
       const road = world.road(s)
       for (const side of [-1, 1])
         block(
@@ -609,6 +635,7 @@ function bridge(world: BuildWorld, site: Crossing, start: number, length: number
   }
   for (const face of [site.start, site.end]) {
     if (!inside(start, length, face)) continue
+    yield
     const road = world.road(face)
     for (const side of [-1, 1]) {
       const d = side * (railOffset + barrier.thickness / 2)
@@ -656,9 +683,26 @@ export function crossingSolids(world: BuildWorld, site: Crossing, start: number,
 }
 
 export function crossingParts(world: BuildWorld, site: Crossing, start: number, length: number) {
-  const built =
-    site.kind === 'tunnel' ? tunnel(world, site, start, length) : bridge(world, site, start, length)
-  return { body: built.parts.merge(), glow: built.glow.merge(), solids: built.solids }
+  return finished(crossingSteps(world, site, start, length))
+}
+
+export function* crossingSteps(
+  world: BuildWorld,
+  site: Crossing,
+  start: number,
+  length: number,
+): Steps<{
+  body: THREE.BufferGeometry | null
+  glow: THREE.BufferGeometry | null
+  solids: Trunk[]
+}> {
+  const built = yield* site.kind === 'tunnel'
+    ? tunnelSteps(world, site, start, length)
+    : bridgeSteps(world, site, start, length)
+  yield
+  const body = yield* built.parts.merge()
+  const glow = yield* built.glow.merge()
+  return { body, glow, solids: built.solids }
 }
 
 export const crossingSnow = { value: 0 }
