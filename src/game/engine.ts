@@ -59,6 +59,7 @@ import { canvasRatio, limitedHardware } from './device'
 import { type CollisionSet, Director, sceneryField } from './director'
 import { DiscGlow } from './disc-glow'
 import { showMirror } from './door-glass'
+import { nearFirst, rankScene } from './draw-order'
 import { driverEye } from './driver-eye'
 import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
@@ -816,6 +817,8 @@ export class RoadEngine {
     this.scene.add(this.sky)
     this.water = new Water(this.scene, (x, s) => this.world.height(x, s))
     this.terrain = new Terrain(this.scene, this.world, budget.detail, budget.software, this.limited)
+    rankScene(this.terrain, this.water.mesh.material, this.sky.material)
+    this.renderer.setOpaqueSort(nearFirst)
     this.terrain.wallAt = () => this.physics.wall
     if (budget.software) scout?.dispose()
     else this.terrain.scout = scout

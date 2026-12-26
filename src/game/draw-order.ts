@@ -1,0 +1,92 @@
+import type * as THREE from 'three'
+
+export const drawRank = {
+  subject: 0,
+  road: 1,
+  marking: 2,
+  solid: 3,
+  beside: 4,
+  near: 5,
+  verge: 6,
+  ground: 7,
+  blades: 8,
+  strewn: 9,
+  plants: 10,
+  wood: 11,
+  distant: 12,
+  water: 13,
+  sky: 14,
+} as const
+
+export type DrawRank = (typeof drawRank)[keyof typeof drawRank]
+
+export const subjectReach = 12
+
+export interface Drawable {
+  id: number
+  object: THREE.Object3D
+  material: THREE.Material
+  materialVariant: number
+  groupOrder: number
+  renderOrder: number
+  z: number
+}
+
+export function rankMaterial(material: THREE.Material, rank: DrawRank) {
+  material.userData.drawRank = rank
+  return material
+}
+
+export function rankObject(object: THREE.Object3D, rank: DrawRank) {
+  object.userData.drawRank = rank
+  return object
+}
+
+export function subjectDepth(near: number, far: number, reach: number = subjectReach) {
+  return (far + near - (2 * far * near) / reach) / (far - near)
+}
+
+const subjectWithin = subjectDepth(0.1, 3600)
+
+export function rankOf({ object, material, z }: Pick<Drawable, 'object' | 'material' | 'z'>) {
+  const rank = object.userData.drawRank ?? material.userData.drawRank
+  if (rank !== undefined) return rank as DrawRank
+  const { isInstancedMesh, isBatchedMesh } = object as Partial<THREE.InstancedMesh> &
+    Partial<THREE.BatchedMesh>
+  if (isInstancedMesh) return drawRank.strewn
+  if (isBatchedMesh) return drawRank.solid
+  return z < subjectWithin || z > 1 ? drawRank.subject : drawRank.solid
+}
+
+export function nearFirst(a: Drawable, b: Drawable) {
+  return (
+    a.groupOrder - b.groupOrder ||
+    a.renderOrder - b.renderOrder ||
+    rankOf(a) - rankOf(b) ||
+    a.material.id - b.material.id ||
+    a.materialVariant - b.materialVariant ||
+    a.z - b.z ||
+    a.id - b.id
+  )
+}
+
+export interface Landed {
+  roadMaterial: THREE.Material
+  edgeMaterial: THREE.Material
+  grassMaterial: THREE.Material
+  openMaterial: THREE.Material
+  bladeMaterial: THREE.Material
+  foliage: { treeMaterial: THREE.Material; dustMaterial: THREE.Material }
+}
+
+export function rankScene(land: Landed, water: THREE.Material, sky: THREE.Material) {
+  rankMaterial(land.roadMaterial, drawRank.road)
+  rankMaterial(land.edgeMaterial, drawRank.marking)
+  rankMaterial(land.grassMaterial, drawRank.verge)
+  rankMaterial(land.openMaterial, drawRank.ground)
+  rankMaterial(land.bladeMaterial, drawRank.blades)
+  rankMaterial(land.foliage.treeMaterial, drawRank.plants)
+  rankMaterial(land.foliage.dustMaterial, drawRank.plants)
+  rankMaterial(water, drawRank.water)
+  rankMaterial(sky, drawRank.sky)
+}
