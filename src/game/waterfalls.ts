@@ -43,6 +43,27 @@ export const waterfallLayout = {
   nightShade: 0.3,
 } as const
 
+export const waterfallLook = {
+  gravity: 9.8,
+  push: 1.2,
+  sheet: 2,
+  share: 0.4,
+  thin: [0.24, 0.62],
+  spread: 0.2,
+  foot: 0.24,
+  veil: 0.34,
+  lip: { back: -0.9, leap: 2.6, rim: 0.97, notch: 0.55 },
+  spray: { wide: 3.4, tall: 0.62, ahead: 1.6 },
+  wet: [0.2, 0.27, 0.28],
+  body: [0.5, 0.58, 0.6],
+  crest: 0.94,
+} as const
+
+export function fallTime(metres: number) {
+  const { gravity, push } = waterfallLook
+  return (Math.sqrt(push * push + 2 * gravity * Math.max(0, metres)) - push) / gravity
+}
+
 export interface Waterfall {
   id: number
   s: number
@@ -562,8 +583,11 @@ export function* waterfallSteps(
       const fallen = row / sheet
       const forward = cliff
         ? waterfallLayout.standoff + layer * 0.35
-        : 1.5 + layer * 0.45 + fallen * fallen * (1.6 + layer * 0.9)
-      const top = height * (cliff ? 1 : 0.88)
+        : waterfallLook.lip.back +
+          layer * 0.35 +
+          Math.sqrt(fallen) * waterfallLook.lip.leap +
+          fallen * fallen * (1.2 + layer * 0.9)
+      const top = cliff ? height : height * waterfallLook.lip.rim - waterfallLook.lip.notch
       const y = foot.y + top - fallen * (top + 0.3)
       const spread = fall.width * (0.8 + fallen * 0.5) * (1 - layer * 0.35)
       const drift = layer * fall.width * 0.12
@@ -576,8 +600,8 @@ export function* waterfallSteps(
         const atX = x + facing.x * out
         const atS = s + facing.s * out
         positions.push(atX, cliff ? Math.max(y, world.height(atX, atS) - 0.2) : y, -atS)
-        uvs.push(u, fallen * height * (0.9 + layer * 0.35) + layer * 17)
-        flow.push(cliff ? 1.4 : 1, cliff ? 1 : Math.min(1, row / 1.2), 0)
+        uvs.push(u + waterfallLook.sheet * (layer + 1), fallen * height)
+        flow.push(cliff ? 1.4 : 1, cliff ? 1 : Math.min(1, row / 1.2), fallen * waterfallLook.share)
         side()
       }
       if (row < sheet)
@@ -687,6 +711,25 @@ export function* waterfallSteps(
     }
     indices.push(corner, corner + 1, corner + 2, corner + 1, corner + 3, corner + 2)
   }
+  const { wide, tall, ahead } = waterfallLook.spray
+  const curtain = positions.length / 3
+  for (const [u, v] of [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ] as const) {
+    const aside = (u - 0.5) * fall.width * wide
+    positions.push(
+      foot.x + sideX * aside + facing.x * ahead,
+      foot.y - 0.5 + v * size * tall,
+      -(foot.s + sideS * aside + facing.s * ahead),
+    )
+    uvs.push(u + waterfallLook.sheet, v)
+    flow.push(plunge, 1, 1)
+    side()
+  }
+  indices.push(curtain, curtain + 1, curtain + 2, curtain + 1, curtain + 3, curtain + 2)
   yield
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute(
@@ -709,6 +752,10 @@ export function* waterfallSteps(
 export function waterfallGeometry(world: World, fall: Waterfall, anchor: number) {
   return finished(waterfallSteps(world, fall, anchor))
 }
+
+const fixed = (value: number, digits = 2) => value.toFixed(digits)
+const tone = (values: readonly number[]) =>
+  `vec3(${values.map((value) => fixed(value)).join(', ')})`
 
 export function waterfallMaterial(
   noise: THREE.IUniform,
@@ -762,36 +809,68 @@ if (dot(fallSide, fallSide) > 0.25) {
 if (fallShape.z > 1.5 && dot(fallSide, fallSide) > 0.25) {
   float ringed = length(fallUv - 0.5) * 2.0;
   float churn = texture2D(fieldNoiseMap, fallUv * 0.22 + vec2(fallTime * 0.012, -fallTime * 0.009)).r;
-  float froth = smoothstep(0.42, 0.08, ringed + (churn - 0.5) * 0.35);
+  float bubbled = texture2D(fieldNoiseMap, (fallUv - 0.5) * (0.62 - 0.1 * ringed) - normalize(fallUv - 0.499) * fallTime * 0.006).r;
+  float froth = smoothstep(0.5, 0.06, ringed + (churn - 0.5) * 0.5) * smoothstep(0.18, 0.6, bubbled + 0.45 - ringed);
   float shallow = smoothstep(0.62, 0.98, ringed + (churn - 0.5) * 0.2);
-  diffuseColor.rgb = mix(mix(vec3(0.16, 0.27, 0.3), vec3(0.34, 0.4, 0.36), shallow), vec3(0.92), froth);
-  diffuseColor.a = (1.0 - smoothstep(0.9, 1.0, ringed)) * mix(0.94, 0.98, froth);
+  diffuseColor.rgb = mix(mix(vec3(0.13, 0.23, 0.25), vec3(0.3, 0.36, 0.32), shallow), vec3(0.88), froth);
+  diffuseColor.a = (1.0 - smoothstep(0.82, 1.0, ringed + (churn - 0.5) * 0.12)) * mix(0.9, 0.97, froth);
   diffuseColor.rgb *= fallShade;
 } else if (fallShape.z > 1.5) {
   float ringed = length(fallUv - 0.5) * 2.0;
   float churn = texture2D(fieldNoiseMap, fallUv * 0.22 + vec2(fallTime * 0.012, -fallTime * 0.009)).r;
+  float bubbled = texture2D(fieldNoiseMap, (fallUv - 0.5) * (0.5 - 0.1 * ringed) - normalize(fallUv - 0.499) * fallTime * 0.006).r;
   float plunge = fallShape.x;
-  float froth = smoothstep(mix(0.75, 0.5, plunge), 0.15, ringed + (churn - 0.5) * 0.5);
-  diffuseColor.rgb = mix(mix(vec3(0.36, 0.56, 0.62), vec3(0.32, 0.47, 0.5), plunge), vec3(1.0), froth);
-  diffuseColor.a = (1.0 - smoothstep(mix(0.7, 0.3, plunge), 1.0, ringed + (churn - 0.5) * 0.3)) * mix(mix(0.62, 0.7, plunge), 0.95, froth);
+  float froth = smoothstep(mix(0.75, 0.55, plunge), 0.1, ringed + (churn - 0.5) * 0.5) * smoothstep(0.18, 0.6, bubbled + 0.45 - ringed);
+  diffuseColor.rgb = mix(vec3(0.17, 0.25, 0.25), vec3(0.82), froth);
+  diffuseColor.a = (1.0 - smoothstep(mix(0.55, 0.3, plunge), 1.0, ringed + (churn - 0.5) * 0.3)) * mix(0.72, 0.95, froth);
   diffuseColor.rgb *= mix(1.0, fallShade, plunge);
 } else if (fallShape.z > 0.5) {
-  float puff = texture2D(fieldNoiseMap, vec2(fallUv.x * 0.09 + fallTime * 0.004, fallUv.y * 0.07 - fallTime * 0.022)).r;
-  float haze = texture2D(fieldNoiseMap, vec2(fallUv.x * 0.21 - fallTime * 0.006, fallUv.y * 0.16 - fallTime * 0.04)).r;
-  vec2 centred = (fallUv - vec2(0.5, 0.32)) * vec2(2.0, 1.5);
-  float body = 1.0 - smoothstep(0.15, 1.0, length(centred));
-  diffuseColor.rgb = vec3(0.96, 0.98, 1.0);
-  diffuseColor.a = body * smoothstep(0.25, 0.8, puff * 0.6 + haze * 0.5) * 0.42;
+  float curtain = step(1.5, fallUv.x);
+  vec2 mistUv = vec2(fallUv.x - ${fixed(waterfallLook.sheet, 1)} * curtain, fallUv.y);
+  float puff = texture2D(fieldNoiseMap, vec2(mistUv.x * 0.06 + fallTime * 0.0021, mistUv.y * 0.045 - fallTime * 0.0085)).r;
+  float haze = texture2D(fieldNoiseMap, vec2(mistUv.x * 0.15 - fallTime * 0.0034, mistUv.y * 0.11 - fallTime * 0.0165 + curtain * 0.4)).r;
+  float fine = texture2D(fieldNoiseMap, vec2(mistUv.x * 0.41 + puff * 0.05, mistUv.y * 0.3 - fallTime * 0.034)).r;
+  float cloud = puff * 0.5 + haze * 0.34 + fine * 0.16;
+  vec2 centred = (mistUv - vec2(0.5 + (puff - 0.5) * 0.18, 0.18)) * vec2(2.1, mistUv.y > 0.18 ? 1.35 : 4.5);
+  float plume = 1.0 - smoothstep(0.1, 1.0, length(centred) + (0.5 - haze) * 0.5);
+  float across = smoothstep(0.08, 0.5, abs(dot(normalize(vNormal), normalize(vViewPosition))));
+  diffuseColor.rgb = vec3(0.86, 0.89, 0.91);
+  diffuseColor.a = plume * across * smoothstep(0.16, 0.86, cloud) * ${fixed(waterfallLook.veil)} * mix(1.0, 1.25, curtain);
   diffuseColor.rgb *= mix(1.0, fallShade, fallShape.x);
-} else {
-  float streak = texture2D(fieldNoiseMap, vec2(fallUv.x * 0.1 + 0.31, fallUv.y * 0.0045 - fallTime * 0.03)).r * 0.6
-    + texture2D(fieldNoiseMap, vec2(fallUv.x * 0.27 + 0.7, fallUv.y * 0.012 - fallTime * 0.075)).r * 0.4;
-  float rim = texture2D(fieldNoiseMap, vec2(fallUv.y * 0.02, fallUv.x * 0.1)).r;
-  float sides = smoothstep(0.0, 0.16 + rim * 0.2, fallUv.x) * smoothstep(1.0, 0.84 - rim * 0.2, fallUv.x);
-  float foam = smoothstep(0.34, 0.66, streak + fallShape.x * 0.22);
-  diffuseColor.rgb = mix(vec3(0.42, 0.6, 0.66), vec3(1.0), foam);
-  diffuseColor.a = sides * fallShape.y * mix(0.5, 0.96, foam);
+} else if (fallUv.x > 1.5) {
+  float layer = step(3.5, fallUv.x);
+  float u = fallUv.x - ${fixed(waterfallLook.sheet, 1)} * (layer + 1.0);
+  float fallen = max(fallUv.y, 0.0);
+  float share = clamp(fallShape.z / ${fixed(waterfallLook.share)}, 0.0, 1.0);
+  float aloft = (sqrt(${fixed(waterfallLook.push ** 2)} + ${fixed(waterfallLook.gravity * 2)} * fallen) - ${fixed(waterfallLook.push)}) / ${fixed(waterfallLook.gravity)};
+  float beat = aloft - fallTime;
+  float wander = texture2D(fieldNoiseMap, vec2(beat * 0.006 + layer * 0.3, 0.37)).r - 0.5;
+  float x = u + wander * 0.09 * share;
+  float strand = texture2D(fieldNoiseMap, vec2(x * 0.075 + 0.31 + layer * 0.43, beat * 0.0016)).r;
+  float thread = texture2D(fieldNoiseMap, vec2(x * 0.24 + 0.7 + layer * 0.19, beat * 0.009)).r;
+  float clump = texture2D(fieldNoiseMap, vec2(x * 0.11 + layer * 0.57, beat * 0.034)).r;
+  float grain = texture2D(fieldNoiseMap, vec2(x * 0.52 + 0.13, beat * 0.075 + layer * 0.21)).r;
+  float dense = strand * 0.4 + thread * 0.24 + clump * 0.22 + grain * 0.14;
+  float ragged = texture2D(fieldNoiseMap, vec2(beat * 0.012 + 0.21, step(0.5, u) * 0.4 + layer * 0.17)).r;
+  float edge = min(u, 1.0 - u) * 2.0;
+  float sides = smoothstep(0.02, 0.5, edge - ragged * 0.34 * (0.4 + share) + 0.04);
+  float torn = mix(${fixed(waterfallLook.thin[0])}, ${fixed(waterfallLook.thin[0] + waterfallLook.spread)}, share) + layer * 0.06;
+  float body = smoothstep(torn, torn + ${fixed(waterfallLook.thin[1] - waterfallLook.thin[0])}, dense + 0.1 * sides);
+  float white = smoothstep(0.38, 0.68, dense + share * 0.12);
+  float broken = smoothstep(0.0, ${fixed(waterfallLook.foot)}, (1.0 - share) - (clump - 0.35) * 0.2);
+  diffuseColor.rgb = mix(${tone(waterfallLook.body)}, vec3(${fixed(waterfallLook.crest)}), white);
+  diffuseColor.a = sides * fallShape.y * body * mix(0.55, 0.97, white) * mix(0.25, 1.0, broken);
   if (fallShape.x > 1.2) diffuseColor.rgb *= fallShade;
+} else {
+  float rush = clamp(fallShape.x, 0.0, 1.0);
+  float ripple = texture2D(fieldNoiseMap, vec2(fallUv.x * 0.075 + 0.31, fallUv.y * 0.0042 - fallTime * 0.0065)).r;
+  float chop = texture2D(fieldNoiseMap, vec2(fallUv.x * 0.21 + ripple * 0.04 + 0.7, fallUv.y * 0.0125 - fallTime * 0.0175)).r;
+  float bank = texture2D(fieldNoiseMap, vec2(fallUv.y * 0.011, step(0.5, fallUv.x) * 0.31)).r;
+  float edge = min(fallUv.x, 1.0 - fallUv.x) * 2.0;
+  float sides = smoothstep(bank * 0.42, bank * 0.42 + 0.3, edge);
+  float foam = smoothstep(0.55, 0.98, ripple * 0.42 + chop * 0.58 + rush * 0.2) * mix(0.4, 0.9, rush);
+  diffuseColor.rgb = mix(${tone(waterfallLook.wet)} * mix(0.8, 1.25, ripple), vec3(0.8), foam);
+  diffuseColor.a = sides * fallShape.y * mix(0.66, 0.9, foam);
 }`,
       )
   }

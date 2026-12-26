@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
 import {
+  fallTime,
   plungeCentre,
   poolReach,
   stretchWaterfalls,
   waterfallClearing,
   waterfallGeometry,
   waterfallLayout,
+  waterfallLook,
 } from './waterfalls'
 import { defaults, shoreHeight, World } from './world'
 
@@ -220,5 +222,99 @@ test('a fall over sheer rock knows which way its cliff faces so it can lie in th
         expect(facing.getY(index)).toBe(0)
       }
     }
+  }
+})
+
+const poured = (landscape: 'alpine' | 'jungle' | 'fjord', cliff: boolean) => {
+  const world = new World({ ...defaults, landscape })
+  const fall = [0, 1, 2, 3]
+    .flatMap((stretch) => stretchWaterfalls(world, stretch))
+    .find((candidate) => candidate.cliff === cliff)
+  if (!fall) throw new Error(`no fall in ${landscape}`)
+  const geometry = waterfallGeometry(world, fall, 0)
+  const at = geometry.getAttribute('position')
+  const uv = geometry.getAttribute('uv')
+  const flow = geometry.getAttribute('fallFlow')
+  const points = Array.from({ length: at.count }, (_, index) => {
+    const x = at.getX(index)
+    const s = -at.getZ(index)
+    return {
+      y: at.getY(index),
+      ahead: (x - fall.foot.x) * fall.facing.x + (s - fall.foot.s) * fall.facing.s,
+      aside: -(x - fall.foot.x) * fall.facing.s + (s - fall.foot.s) * fall.facing.x,
+      u: uv.getX(index),
+      v: uv.getY(index),
+      kind: flow.getZ(index),
+    }
+  })
+  return {
+    fall,
+    falling: points.filter((point) => point.kind < 0.5 && point.u >= waterfallLook.sheet),
+    mist: points.filter((point) => point.kind === 1),
+  }
+}
+
+test('falling water gathers speed all the way down', () => {
+  expect(fallTime(0)).toBe(0)
+  expect(fallTime(-3)).toBe(0)
+  const times = [5, 10, 15, 20].map(fallTime)
+  const steps = times.map((time, index) => time - (times[index - 1] ?? 0))
+  for (let index = 1; index < steps.length; index++)
+    expect(steps[index] ?? 0).toBeLessThan((steps[index - 1] ?? 0) * 0.9)
+  const { gravity, push } = waterfallLook
+  const time = fallTime(20)
+  expect(push * time + (gravity * time * time) / 2).toBeCloseTo(20, 6)
+})
+
+test.each([
+  ['alpine', false],
+  ['jungle', false],
+  ['fjord', true],
+] as const)(
+  '%s falls carry the metres fallen and stay apart from the stream',
+  (landscape, cliff) => {
+    const { fall, falling } = poured(landscape, cliff)
+    expect(falling.length).toBeGreaterThan(50)
+    for (const point of falling) {
+      const layer = point.u >= waterfallLook.sheet * 2 ? 1 : 0
+      const across = point.u - waterfallLook.sheet * (layer + 1)
+      expect(across).toBeGreaterThanOrEqual(-0.001)
+      expect(across).toBeLessThanOrEqual(1.001)
+      expect(point.kind / waterfallLook.share).toBeCloseTo(point.v / fall.height, 4)
+    }
+    expect(Math.max(...falling.map((point) => point.v))).toBeCloseTo(fall.height, 3)
+  },
+)
+
+test('a hillside fall leaves from behind its lip and swings clear before it lands', () => {
+  for (const landscape of ['alpine', 'jungle'] as const) {
+    const { fall, falling } = poured(landscape, false)
+    const top = falling.filter((point) => point.v === 0)
+    const bottom = falling.filter((point) => point.v > fall.height - 0.001)
+    expect(Math.max(...top.map((point) => point.y))).toBeLessThan(fall.foot.y + fall.height)
+    expect(Math.min(...top.map((point) => point.ahead))).toBeLessThan(0)
+    expect(Math.min(...bottom.map((point) => point.ahead))).toBeGreaterThan(1.5)
+    const wide = (points: typeof top) =>
+      Math.max(...points.map((point) => point.aside)) -
+      Math.min(...points.map((point) => point.aside))
+    expect(wide(bottom)).toBeGreaterThan(wide(top) * 1.3)
+  }
+})
+
+test('spray hangs across the foot of a fall, facing the way the water faces', () => {
+  for (const [landscape, cliff] of [
+    ['alpine', false],
+    ['fjord', true],
+  ] as const) {
+    const { fall, mist } = poured(landscape, cliff)
+    const curtain = mist.filter((point) => point.u >= waterfallLook.sheet)
+    expect(mist).toHaveLength(16)
+    expect(curtain).toHaveLength(4)
+    for (const point of curtain) expect(point.ahead).toBeCloseTo(waterfallLook.spray.ahead, 2)
+    const wide = Math.max(...curtain.map((point) => Math.abs(point.aside))) * 2
+    expect(wide).toBeCloseTo(fall.width * waterfallLook.spray.wide, 1)
+    expect(Math.max(...curtain.map((point) => point.y)) - fall.foot.y).toBeLessThan(
+      fall.height * 0.7,
+    )
   }
 })
