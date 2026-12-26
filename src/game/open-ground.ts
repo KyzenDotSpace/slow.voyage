@@ -8,6 +8,7 @@ import { LodField, lodGuard } from './lod-field'
 import { type GridLayout, nodeSize, type OpenNode, openLayout } from './open-grid'
 import { StaticGroup } from './static-group'
 import type { Steps } from './steps'
+import { uploads } from './upload-desk'
 import type { World } from './world'
 
 const corridorEdges = [
@@ -120,6 +121,22 @@ function edgeStart(edge: number, cells: number) {
 
 const grids = new Map<number, Uint16Array | Uint32Array>()
 
+const shared = new Map<number, THREE.BufferAttribute>()
+
+export function shareGrid(geometry: THREE.BufferGeometry) {
+  const { index } = geometry
+  if (!index) return
+  const known = shared.get(index.count)
+  if (!known) shared.set(index.count, index)
+  geometry.setIndex(known ?? index)
+  geometry.addEventListener('dispose', leaveGrid)
+}
+
+function leaveGrid({ target }: { target: THREE.BufferGeometry }) {
+  target.removeEventListener('dispose', leaveGrid)
+  target.setIndex(null)
+}
+
 function gridIndices(cells: number) {
   const known = grids.get(cells)
   if (known) return known
@@ -174,12 +191,14 @@ export class OpenGround {
           fresh = yield* openGeometry(world, node, base, light, batch, columnBatch)
           yield
         }
+        shareGrid(fresh)
         const geometry = pool.take(fresh)
         if (geometry !== fresh) returnSheet(fresh)
         const mesh = new THREE.Mesh(geometry, material)
         mesh.position.z = -node.row * nodeSize(node.level)
         mesh.receiveShadow = true
         group.add(mesh)
+        uploads.deliver(mesh)
         return mesh
       },
       (mesh, amount) => fadeObject(mesh, amount),

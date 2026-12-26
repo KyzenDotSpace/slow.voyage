@@ -112,6 +112,45 @@ describe('a far shadow', () => {
   })
 })
 
+describe('sending', () => {
+  test('a changed tile sends itself alone, and what is drawn stays as if all were laid anew', () => {
+    const tiles = Array.from({ length: 30 }, (_, tile) =>
+      packCasters(
+        Array.from({ length: 5 + (tile % 7) }, (_, index) => ({
+          ...tree,
+          x: tile * 10 + index,
+          s: tile * 20,
+        })),
+      ),
+    )
+    const shadows = new FarShadows(disc())
+    shadows.light(profile('day'))
+    const drawn = ({ mesh }: FarShadows) => {
+      const rows: number[][] = []
+      for (let index = 0; index < mesh.count; index++) {
+        const row = Array.from(mesh.instanceMatrix.array.slice(index * 16, index * 16 + 16))
+        if (row[15]) rows.push(row)
+      }
+      return rows
+    }
+    let most = 0
+    for (let from = 0; from < 18; from++) {
+      const shown = tiles.slice(from, from + 12)
+      shadows.show(shown)
+      shadows.mesh.instanceMatrix.clearUpdateRanges()
+      shadows.aim(sunAt(110, 0, from * 2))
+      const { updateRanges } = shadows.mesh.instanceMatrix
+      if (from) most = Math.max(most, ...[updateRanges.reduce((sum, { count }) => sum + count, 0)])
+      const fresh = new FarShadows(disc())
+      fresh.light(profile('day'))
+      fresh.show(shown)
+      fresh.aim(sunAt(110))
+      expect(drawn(shadows)).toEqual(drawn(fresh))
+    }
+    expect(most).toBeLessThanOrEqual(22 * 16)
+  })
+})
+
 describe('fading', () => {
   test('starts at 30 m and is whole just before 75 m across the sun, where the shadow map stops', () => {
     expect(shadowFade(0, 0, 75, 0.67)).toBe(0)

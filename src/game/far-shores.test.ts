@@ -63,3 +63,37 @@ test('far lake shores carry villages past the scenery reach in one mesh, and non
   expect(houses(far)).toBeNull()
   far.dispose()
 })
+
+test('a rebuilt far shore keeps every house that stays in its place and writes only what changed', () => {
+  const world = new World({ ...defaults, landscape: 'alpine' })
+  const far = new FarShores(world)
+  const s = 3000
+  const x = world.road(s).x
+  settle(far, x, s, [])
+  const { geometry } = houses(far) as THREE.Mesh
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute
+  const all = geometry.drawRange.count
+  const before = position.array.slice(0, all * 3)
+  const middle = [...before.slice(Math.floor(all / 2) * 3, Math.floor(all / 2) * 3 + 3)]
+  const covered: OpenNode = {
+    level: 0,
+    column: Math.floor((middle[0] as number) / leaf),
+    row: Math.floor(-(middle[2] as number) / leaf),
+  }
+  for (const attribute of Object.values(geometry.attributes))
+    (attribute as THREE.BufferAttribute).clearUpdateRanges()
+  settle(far, x, s, [covered])
+  expect((houses(far) as THREE.Mesh).geometry).toBe(geometry)
+  const sent = position.updateRanges.reduce((sum, { count }) => sum + count, 0)
+  expect(sent).toBeGreaterThan(0)
+  expect(sent).toBeLessThan(all * 3)
+  const changed = new Set<number>()
+  for (const { start, count } of position.updateRanges)
+    for (let at = start; at < start + count; at++) changed.add(at)
+  for (let at = 0; at < before.length; at++)
+    if (!changed.has(at)) expect(position.array[at]).toBe(before[at] as number)
+  settle(far, x, s, [])
+  expect(geometry.drawRange.count).toBe(all)
+  expect(position.array.slice(0, all * 3)).toEqual(before)
+  far.dispose()
+})

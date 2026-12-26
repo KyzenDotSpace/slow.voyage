@@ -980,6 +980,7 @@ export class Terrain {
       if (built.glow) this.addMesh(group, built.glow, this.glowMaterial)
       trunks.push(landmarkSolid(landmark))
     }
+    yield* this.sections.placeSteps(group)
     yield
     const feet: number[] = []
     if (this.boulders && !this.boulders.failed) {
@@ -1550,7 +1551,7 @@ export class Terrain {
         (to + 1) * groundLayout.tileLength - originAlong(),
       )
     else this.openMaterial.corridorSpan.value.set(1, 0)
-    this.sections.update()
+    this.sections.update(this.pace.speed > 0)
   }
   dressGrass(settings: Settings) {
     const leafage = seasonLook(settings)?.snow

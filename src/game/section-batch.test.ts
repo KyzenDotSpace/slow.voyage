@@ -10,6 +10,7 @@ import { batchedVertex, RoomBatch, SectionBatch, sectionBatching } from './secti
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { StaticGroup } from './static-group'
+import { uploads } from './upload-desk'
 import { wireMaterial } from './utility'
 import { defaults } from './world'
 
@@ -506,4 +507,115 @@ test('the quick copy into a batch leaves the same bytes and ranges as the plain 
   const tight = new RoomBatch(1, 24, 36, material)
   const id = tight.addGeometry(small)
   expect(() => tight.setGeometryAt(id, large)).toThrow()
+})
+
+test('a section waits with its values until it is shown, and then every value goes in that frame', () => {
+  uploads.clear()
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const first = section(scene, batch, 0, [road])
+  batch.update()
+  const drawn = must(batch.drawn[0])
+  const position = drawn.geometry.getAttribute('position') as THREE.BufferAttribute
+  position.clearUpdateRanges()
+  const { version } = position
+  const { group, meshes } = section(scene, batch, 120, [road])
+  group.visible = false
+  for (const _ of batch.placeSteps(group));
+  expect(position.version).toBe(version)
+  expect(position.updateRanges).toEqual([])
+  const own = must(meshes[0]).geometry
+  const bytes = own.getAttribute('position').count
+  expect(uploads.waiting).toBeGreaterThanOrEqual(bytes * 12)
+  group.visible = true
+  batch.update()
+  expect(uploads.waiting).toBe(0)
+  expect(position.updateRanges).toEqual(
+    [{ start: drawn.getGeometryRangeAt(1)?.vertexStart as number, count: bytes }].map(
+      ({ start, count }) => ({ start: start * 3, count: count * 3 }),
+    ),
+  )
+  expect(must(first.meshes[0]).geometry.getAttribute('position').count).toBe(bytes)
+})
+
+test('kinds that vary with the land get their room at the start and none of it later', () => {
+  const { varied, least } = sectionBatching
+  const room = (moving: boolean, furnished = false) => {
+    const scene = new THREE.Scene()
+    const batch = new SectionBatch(scene)
+    batch.update(moving)
+    const { meshes } = section(scene, batch, 0, [new THREE.MeshStandardMaterial()])
+    must(meshes[0]).geometry = new THREE.PlaneGeometry(4, 4, 30, 30)
+    must(meshes[0]).castShadow = furnished
+    batch.update(moving)
+    const size = must(batch.drawn[0]).geometry.getAttribute('position').count
+    batch.dispose()
+    return size
+  }
+  expect(room(false)).toBe(varied.vertices)
+  expect(room(false, true)).toBe(varied.vertices * varied.furnished)
+  expect(room(true)).toBeLessThan(varied.vertices / 4)
+  expect(room(true)).toBeGreaterThanOrEqual(least)
+})
+
+test('throwing one world away leaves the uploads of the next one waiting', () => {
+  uploads.clear()
+  const [old, next] = [new THREE.Scene(), new THREE.Scene()]
+  const [first, second] = [new SectionBatch(old), new SectionBatch(next)]
+  const road = new THREE.MeshStandardMaterial({ name: 'road' })
+  const place = (scene: THREE.Scene, batch: SectionBatch) => {
+    const { group } = section(scene, batch, 120, [road])
+    group.visible = false
+    for (const _ of batch.placeSteps(group));
+    return uploads.waiting
+  }
+  const one = place(old, first)
+  expect(place(next, second)).toBe(one * 2)
+  first.dispose()
+  expect(uploads.waiting).toBe(one)
+  expect(uploads.courier.parent).toBe(second.group)
+  second.dispose()
+  expect(uploads.waiting).toBe(0)
+})
+
+test('the bounds of a batched shape are exactly those three.js measures', () => {
+  const shapes = [new THREE.TorusKnotGeometry(3, 1, 40, 7), new THREE.PlaneGeometry(9, 5, 6, 4)]
+  for (const shape of [...shapes, ...shapes.map((indexed) => indexed.toNonIndexed())]) {
+    shape.translate(1.37, -20.11, 733.913)
+    const plain = new THREE.BatchedMesh(2, 4000, 8000)
+    const batch = new RoomBatch(2, 4000, 8000)
+    const first = new THREE.BoxGeometry()
+    for (const target of [plain, batch]) {
+      target.addGeometry(shape.index ? first : first.toNonIndexed())
+      target.addGeometry(shape)
+    }
+    const [own, known] = [new THREE.Sphere(), new THREE.Sphere()]
+    for (const id of [0, 1]) {
+      batch.getBoundingSphereAt(id, own)
+      plain.getBoundingSphereAt(id, known)
+      expect(own).toEqual(known)
+      expect(batch.getBoundingBoxAt(id, new THREE.Box3())).toEqual(
+        plain.getBoundingBoxAt(id, new THREE.Box3()),
+      )
+    }
+  }
+})
+
+test('a kind that first appears while driving gets room for a few tiles, not for the whole road', () => {
+  const { late, sections, headroom } = sectionBatching
+  const room = (moving: boolean) => {
+    const scene = new THREE.Scene()
+    const batch = new SectionBatch(scene)
+    batch.update(moving)
+    const { meshes } = section(scene, batch, 0, [new THREE.MeshStandardMaterial()])
+    const shape = new THREE.PlaneGeometry(4, 4, 99, 99).toNonIndexed()
+    must(meshes[0]).geometry = shape
+    batch.update(moving)
+    const size = must(batch.drawn[0]).geometry.getAttribute('position').count
+    batch.dispose()
+    return size / Math.ceil(shape.getAttribute('position').count * headroom)
+  }
+  expect(room(false)).toBe(sections)
+  expect(room(true)).toBe(late)
 })

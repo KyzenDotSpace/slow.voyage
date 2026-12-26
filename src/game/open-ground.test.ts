@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { groundLayout } from './ground-grid'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
-import { normalSpan, openGeometry } from './open-ground'
+import { normalSpan, openGeometry, shareGrid } from './open-ground'
 import { defaults, World } from './world'
 
 function vertices(world: World, level: number) {
@@ -20,6 +20,21 @@ function vertices(world: World, level: number) {
     if (step.done) return step.value.getAttribute('position').count
   }
 }
+
+test('every tile of one grid shares a single index, and leaves it behind when thrown away', () => {
+  const sheet = (index: number[]) => new THREE.BufferGeometry().setIndex(index)
+  const [first, second, other] = [sheet([0, 1, 2]), sheet([0, 1, 2]), sheet([0, 1, 2, 2, 1, 3])]
+  for (const geometry of [first, second, other]) shareGrid(geometry)
+  expect(second.index).toBe(first.index)
+  expect(other.index).not.toBe(first.index)
+  let left: unknown = first.index
+  first.addEventListener('dispose', () => {
+    left = first.index
+  })
+  first.dispose()
+  expect(left).toBeNull()
+  expect(second.index?.count).toBe(3)
+})
 
 const grid = (cells: number) => (cells + 1) ** 2 + 4 * (cells + 1)
 
