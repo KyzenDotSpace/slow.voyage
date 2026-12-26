@@ -2,12 +2,13 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 21 land/21-blur | 63a883dad0ed | b76133f3e199ed466be3768c64f0a566f8850d7f | 5116 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 22 land/22-hold | c84928c1326d | f1765e04bfc24cb6c17051e1005261ba7d61b5b0 | 5216 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 23 land/23-corner | fbe1a7c60cd4 | 6e2f191b48ffc4a5fe4400729cde4ab233ae3a4c | 5217 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 
 A count stands in the table only when that run has ended.
 
 ## Failures
 
-None. The full checks of land/21 and land/22 passed at the first run. Each ran alone. No file had to be run again.
+None. The full checks of land/21, land/22 and land/23 passed at the first run. Each ran alone. No file had to be run again.
 
 ## a. Browser tests on land/21, software renderer
 
@@ -67,7 +68,7 @@ The same three cases fail in both runs. All three pass in the normal check, whic
 1. light-uniforms.test.ts, "every shared light uniform of the renderer is known". The code that sets up cloud shade and terrain light adds four names of its own to the shared light list of three.js. A test file that calls it before leaves them there. cloud-shade.test.ts is one: `bun test src/game/cloud-shade.test.ts src/game/light-uniforms.test.ts` fails every time.
 2. arrivals.test.ts, both cases, 60 s each. The list of loads under way in arrivals.ts is shared. Tests with a stand-in page start picture loads that never end, and these cases then wait for them. At least six files leave such loads behind: dark-lamps, open-look, ground-reads, section-batch, shore and terrain-light (.test.ts each). These were found by running 44 files that use a stand-in page or build models one by one. The other 275 were not looked at.
 
-Two patches lie beside this report. They change one test file each, no game code and no limit. They apply on land/21 and land/22, alone or together. Lint and types pass with own-arrivals.patch, lint with light-list.patch.
+Two patches lie beside this report. They change one test file each, no game code and no limit. They apply on land/21, land/22 and land/23, alone or together. Lint and types pass with own-arrivals.patch, lint with light-list.patch.
 
 - light-list.patch repairs the first. It leaves out only the four names of the project. Every name of three.js is still checked.
 - own-arrivals.patch repairs the second. The test takes a copy of arrivals.ts of its own, so loads of other tests cannot hold it up. `bun test` on shore, section-batch, ground-reads and arrivals passes 60 of 60 with it. Without it both cases run out of time.
@@ -85,11 +86,11 @@ land/21 adds one matrix product and two additions at each origin step, once ever
 - Traffic could not hit the car in the drives.
 - Both builds for the drives were made with VITE_EXPOSE_VOYAGE=yes, as the browser tests do.
 - Bun here is 1.4.5. land/20 used the packages of land/21. Their lock files are the same.
-- Nothing was changed in land/21. Files outside the folder report/: none.
+- Nothing was changed in the landing branches. Files outside the folder report/: none.
 
 ## Not tested
 
-- The browser tests and drives on land/22. Only its full check was run.
+- The browser tests and drives on land/22 and land/23. Only their full checks were run.
 - The full check with the two patches.
 - The blur at the Ultra level. All drives used the high level. The code gives both the same call.
 - Night, rain and other landscapes.
