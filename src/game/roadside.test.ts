@@ -41,7 +41,7 @@ test.each(landscapeIds)(
 
 test('every landmark kind builds finite coloured geometry at its site', () => {
   for (const kind of Object.keys(landmarkFootprints) as (keyof typeof landmarkFootprints)[]) {
-    const built = landmarkGeometry({ id: 0, kind, x: 40, s: 900, height: 12, yaw: 1 }, 900)
+    const built = landmarkGeometry({ id: 0, kind, x: 40, s: 900, height: 12, yaw: 1, drop: 0 }, 900)
     const body = built.body
     if (!body) throw new Error('Landmark body missing')
     const position = body.getAttribute('position')

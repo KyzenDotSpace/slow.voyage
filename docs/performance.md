@@ -42,6 +42,17 @@ moving things (the car, traffic, animals, particles) and hand-overs where a new 
 old one are not counted. It also lists downloads that were requested before Start and finished
 after it, and every quality change during the run.
 
+Sudden changes in the picture are found with `scripts/artifacts.ts`. It drives on autodrive, saves
+the chase view every 0.25 s and the cockpit every second, and once a second draws the same camera
+twice, a second apart, so that whatever differs is a change in the world and not the car moving.
+Each second that shows a difference is driven again and compared every 0.25 s, which tells a change
+that happens at once from a slow fade. Every 5 s it also moves the camera by half a pixel and lists
+detail that appears or vanishes between pixels:
+
+```sh
+bun scripts/artifacts.ts --url http://127.0.0.1:3002/ --landscape alpine --condition rain --seconds 90 --out .review/artifacts
+```
+
 ## Baseline, 19 December 2026
 
 ### What loads before the first frame

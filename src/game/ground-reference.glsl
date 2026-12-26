@@ -213,9 +213,10 @@ float cutFace = smoothstep(0.06, 0.32, fieldSlope)
   * (1.0 - smoothstep(6.0, 13.0, fieldRoadDistance))
   * smoothstep(0.15, 1.8, fieldBankHeight);
 float bankPatch = 0.0;
+float grassPocket = 0.0;
 if (cutFace > 0.0) {
-  bankPatch = fieldVariationAt(fieldPosition * 2.4 + vec2(19.1, 3.7), vec2(0.0, 2.4));
-  float grassPocket = (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * smoothstep(0.25, 0.55, bankPatch);
+  bankPatch = fieldVariationAt(fieldPosition * 2.4 + vec2(19.1, 3.7) + vec2(fieldHeight * 1.5), vec2(0.0, 2.4));
+  grassPocket = (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * smoothstep(0.25, 0.55, bankPatch);
   cutFace *= 1.0 - grassPocket * 0.88;
 }
 rockBlend = max(rockBlend, cutFace);
@@ -278,6 +279,11 @@ if (rockBlend > 0.0) {
 #endif
   float cutRock = cutFace * (1.0 - sheerFace) * (1.0 - earthBlend) * (1.0 - smoothstep(60.0, 90.0, fieldReach));
   if (cutRock > 0.0) {
+    float cutMossNoise = fieldVariationAt(fieldPosition * 0.45 + vec2(11.0, 43.0), vec2(0.0, 0.45));
+    float cutUp = smoothstep(0.50, 0.85, normalize(fieldNormal).y);
+    float cutMossy = cutMossNoise * 0.7 + cutUp * 0.45;
+    float cutGreen = smoothstep(0.02, 0.10, 1.0 - max(fieldRock.r * 0.8, fieldRock.b * 1.2) / max(fieldRock.g, 0.001));
+    float cutBare = 1.0 - max(max(cutGreen, grassPocket), max(smoothstep(0.0, 0.40, earthBlend), smoothstep(0.55, 0.75, cutMossy)));
     float cutLift = fieldHeight + (fieldVariationAt(fieldPosition * 0.06 + vec2(7.0, 29.0), vec2(0.0, 0.06)) - 0.5) * 1.20 + fieldPosition.x * 0.050;
     float cutCourse = cutLift / 0.55;
     float cutIndex = floor(cutCourse);
@@ -291,10 +297,8 @@ if (rockBlend > 0.0) {
     float cutJoint = (1.0 - smoothstep(0.0, 0.045, abs(cutJointNoise - 0.5))) * step(0.35, cutHash) * cutFade;
     vec3 cutTint = mix(vec3(0.8, 0.86, 0.95), vec3(1.3, 1.1, 0.86), cutHash * 0.6 + fieldDrift * 0.4) * (0.9 + cutHash * 0.2);
     vec3 cutShade = cutTint * (1.0 - 0.50 * cutParting) * (1.0 - 0.60 * cutJoint) * (1.0 + 0.32 * cutLip);
-    rockColor *= mix(vec3(1.0), cutShade, cutRock * cutFade);
-    float cutMossNoise = fieldVariationAt(fieldPosition * 0.45 + vec2(11.0, 43.0), vec2(0.0, 0.45));
-    float cutUp = smoothstep(0.50, 0.85, normalize(fieldNormal).y);
-    float cutMoss = smoothstep(0.55, 0.75, cutMossNoise * 0.7 + cutUp * 0.45 + (cutParting + cutJoint) * 0.2) * (1.0 - fieldFrost);
+    rockColor *= mix(vec3(1.0), cutShade, cutRock * cutFade * cutBare);
+    float cutMoss = smoothstep(0.55, 0.75, cutMossy + (cutParting + cutJoint) * cutBare * 0.2) * (1.0 - fieldFrost);
     rockColor = mix(rockColor, sheerGround * 0.85 / max(sampledDiffuseColor.rgb, vec3(0.05)), cutMoss * cutRock);
   }
   if (sheerFace > 0.0) {

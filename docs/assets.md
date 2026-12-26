@@ -105,6 +105,14 @@ leaf cards with painted 512 pixel leaf atlases. Wood and leaves use separate
 materials so only leaves turn in autumn and leafy plants are left out in winter.
 Software rendering leaves them out.
 
+The last step of the build, `tools/assets/vegetation/rocks.ts`, cuts each rock by
+flat planes, fills deep dents, turns folded faces back out and writes one normal
+per smooth face. The game loads the finished shape and never cuts a rock itself.
+The file keeps the size of the uncut rock, which sets how big it stands and its
+collision circle, and the build stops if a cut falls inside that circle. A
+finished rock is left alone when the step runs again, so rebuild the rock to
+change its cut.
+
 Models that belong to one landscape are kept apart from the shared ones. Their
 builders are in `tools/assets/scenes/<landscape>/flora.py`, on the same kit, with
 the names to build listed in `assets.json` beside it, and `--scene <landscape>`

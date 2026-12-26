@@ -17,7 +17,10 @@ import {
 
 interface Glb {
   nodes: { name?: string; translation?: number[]; scale?: number[]; mesh?: number }[]
-  meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[]
+  meshes: {
+    extras?: { uncut?: number[] }
+    primitives: { attributes: { POSITION: number }; indices: number }[]
+  }[]
   accessors: {
     min?: number[]
     max?: number[]
@@ -39,15 +42,19 @@ async function measure(file: string, part?: string) {
   for (const node of json.nodes) {
     const mesh = node.mesh === undefined ? undefined : json.meshes[node.mesh]
     if (!mesh || (part && node.name !== part)) continue
+    const uncut = mesh.extras?.uncut
     for (const primitive of mesh.primitives) {
       const accessor = json.accessors[primitive.attributes.POSITION]
       triangles += (json.accessors[primitive.indices]?.count ?? 0) / 3
       if (!accessor?.min || !accessor.max) continue
       const unit = accessor.normalized ? (accessor.componentType === 5122 ? 32767 : 127) : 1
       for (let axis = 0; axis < 3; axis++) {
-        const ends = [accessor.min[axis] ?? 0, accessor.max[axis] ?? 0].map(
-          (value) => (value / unit) * (node.scale?.[axis] ?? 1) + (node.translation?.[axis] ?? 0),
-        )
+        const ends = uncut
+          ? [uncut[axis] ?? 0, uncut[axis + 3] ?? 0]
+          : [accessor.min[axis] ?? 0, accessor.max[axis] ?? 0].map(
+              (value) =>
+                (value / unit) * (node.scale?.[axis] ?? 1) + (node.translation?.[axis] ?? 0),
+            )
         low[axis] = Math.min(low[axis] ?? 0, ...ends)
         high[axis] = Math.max(high[axis] ?? 0, ...ends)
       }

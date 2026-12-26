@@ -36,6 +36,7 @@ export interface WoodlandTree {
   shade: number
   slopeX: number
   slopeS: number
+  root?: number
 }
 
 export const dryLand = { margin: 0.3, probes: 8, drop: 1.5 } as const

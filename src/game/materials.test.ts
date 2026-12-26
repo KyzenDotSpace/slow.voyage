@@ -83,7 +83,7 @@ describe('every solid reports what it is made of', () => {
 
   test('landmarks, crags, garages, poles and signs each report their own material', () => {
     for (const kind of Object.keys(landmarkMaterials) as (keyof typeof landmarkMaterials)[])
-      expect(landmarkSolid({ id: 0, kind, x: 0, s: 0, height: 0, yaw: 0 }).material).toBe(
+      expect(landmarkSolid({ id: 0, kind, x: 0, s: 0, height: 0, yaw: 0, drop: 0 }).material).toBe(
         landmarkMaterials[kind],
       )
     expect(landmarkMaterials.cairn).toBe('rock')

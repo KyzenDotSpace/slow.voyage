@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { Trunk } from './collision'
 import { ClutterKit, clutterHash as hash } from './fences'
 import { keptClear } from './garages'
-import { landmarksBetween } from './landmarks'
+import { landmarksBetween, prepareLandmarks } from './landmarks'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
 import { finished, remember, type Steps } from './steps'
@@ -32,6 +32,7 @@ export const farmLayout = {
   silo: 0.3,
   hay: 0.45,
   bales: [3, 8],
+  bale: { rise: 0.66, radius: 0.72 },
 } as const
 
 export const farmShare: Record<Landscape, number> = {
@@ -643,8 +644,11 @@ export function farmsAskUntil(to: number) {
 }
 
 export function prepareFarmsteads(world: World, from: number, to: number, deadline: number) {
-  const last = Math.floor(to / farmLayout.stretch)
-  for (let index = Math.floor(from / farmLayout.stretch); index <= last; index++) {
+  const { stretch, lookout } = farmLayout
+  const first = Math.floor(from / stretch)
+  const last = Math.floor(to / stretch)
+  if (!prepareLandmarks(world, first * stretch - lookout, farmsAskUntil(to), deadline)) return false
+  for (let index = first; index <= last; index++) {
     if (cached?.key === world.course && cached.farms.has(index)) continue
     farmstead(world, index)
     if (performance.now() >= deadline) return false
@@ -1259,8 +1263,8 @@ export function* farmGeometrySteps(kit: ClutterKit, farm: Farmstead, anchor: num
   }
   for (const bale of farm.bales) {
     const place = new THREE.Matrix4().makeRotationY(bale.yaw)
-    place.setPosition(bale.x, bale.y + 0.7, anchor - bale.s)
-    kit.slab(place, polygon(12, 0.72), 1.2, bale.wrap, scaled(bale.wrap, 1.15))
+    place.setPosition(bale.x, bale.y + farmLayout.bale.rise, anchor - bale.s)
+    kit.slab(place, polygon(12, farmLayout.bale.radius), 1.2, bale.wrap, scaled(bale.wrap, 1.15))
   }
   for (const machine of farm.machines) {
     yield

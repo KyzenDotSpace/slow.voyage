@@ -109,6 +109,7 @@ def main():
     with ThreadPoolExecutor(max_workers=4) as pool:
         for name, size, counts in pool.map(lambda name: build(name, work, options.previews, assets, options.scene), names):
             print(name, size, "bytes", *counts)
+    print(run(["bun", os.path.join(HERE, "rocks.ts"), *names]), end="")
 
 
 main()
