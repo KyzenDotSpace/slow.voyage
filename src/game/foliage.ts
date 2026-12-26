@@ -13,6 +13,16 @@ import slenderUrl from '../assets/trees/slender.webp'
 import bareSlenderUrl from '../assets/trees/slender-bare.webp'
 import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
+import {
+  barkTone,
+  evened,
+  eveningTone,
+  type LeafLook,
+  leafLook,
+  lookKey,
+  paleShader,
+  paleTones,
+} from './dry-leaves'
 import { farGround, farGroundShader } from './far-ground'
 import { sharpness } from './graphics'
 import {
@@ -86,7 +96,7 @@ export const crownLight = {
 }
 export const crownClearance = { hidden: 2.6, shown: 3 }
 export const pictureWait = 1000
-export const leafTint = { soft: 0.2, bark: 1.15 }
+export const leafTint = { soft: 0.2, bark: barkTone }
 export const barkMoss = { fade: 0.85, root: 0.2, tone: [0.7, 0.85, 0.6] as const }
 export const crownLayers = { depth: 0.55, rim: 0.5, ragged: 0.45, lean: 0.3 }
 export const crownRag = {
@@ -416,11 +426,12 @@ export function sownTint(
     : bush
       ? leafage.shrub
       : stockCast
+  const [warm, mid, cool] = leafage.kinds?.[treeSlots[plant.variant] ?? 'broadleaf'] ?? stockCast
   const rust = season === 'autumn' && !evergreen && !(bush && leafage.dust)
   vary(color, leafage, plant.x, plant.s, crowd, rust)
-  color.r *= red
-  color.g *= green
-  color.b *= blue
+  color.r *= red * warm
+  color.g *= green * mid
+  color.b *= blue * cool
   return color
 }
 
@@ -781,15 +792,18 @@ export class Foliage {
   dustMaterial: THREE.MeshStandardMaterial
   shadowMaterial: THREE.MeshDepthMaterial
   leafNormals = { value: 1 }
+  private look: LeafLook = 'shared'
+  private leafage: Leafage | null = null
+  private groundLight = 1
   grades = {
-    leafTone: { value: new THREE.Vector3(...leafGrade.tone) },
-    leafTurned: { value: new THREE.Vector3(...leafGrade.turned) },
+    leafTone: { value: new THREE.Vector4(...leafGrade.tone, 0) },
+    leafTurned: { value: new THREE.Vector4(...leafGrade.turned, 0) },
     leafKeep: { value: leafGrade.keep as number },
     leafFlatten: { value: -leafGrade.flatten },
     leafUnder: { value: crownLight.under as number },
     leafThrough: { value: crownLight.through as number },
     leafFill: { value: crownLight.fill },
-    stemTone: { value: new THREE.Vector3(...stemLook.tone) },
+    stemTone: { value: new THREE.Vector4(...stemLook.tone, leafTint.bark) },
   }
   dust = {
     dustTone: { value: new THREE.Vector3(...dustLook.tone) },
@@ -1014,8 +1028,10 @@ ${leafFillChunk}
 #endif
 #include <opaque_fragment>`,
       )
+      shader.fragmentShader = paleShader(shader.fragmentShader, this.look)
     }
-    this.treeMaterial.customProgramCacheKey = () => 'seasonal-foliage-zenith-lit-sunlit-crown-snow'
+    this.treeMaterial.customProgramCacheKey = () =>
+      `seasonal-foliage-zenith-lit-sunlit-crown-snow${lookKey(this.look)}`
     this.dustMaterial = new THREE.MeshStandardMaterial({
       map: this.texture,
       side: THREE.DoubleSide,
@@ -1043,7 +1059,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           )
     }
     this.dustMaterial.customProgramCacheKey = () =>
-      'seasonal-foliage-zenith-lit-sunlit-crown-snow-dust'
+      `seasonal-foliage-zenith-lit-sunlit-crown-snow-dust${lookKey(this.look)}`
     this.shadowMaterial = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking,
       map: this.texture,
@@ -1201,17 +1217,44 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.fetchStock()
     if (this.season === 'winter') this.loadBare()
   }
+  lightGround(share: number) {
+    if (share === this.groundLight) return
+    this.groundLight = share
+    this.tint()
+  }
+  private tint() {
+    const share = this.groundLight
+    const { tone, turned } = paleTones(this.leafage)
+    const evening = evened(this.look === 'dry' ? eveningTone.leaves : 1, share)
+    this.grades.leafTone.value.set(...tone)
+    this.grades.leafTurned.value.set(...turned)
+    const bark = leafTint.bark * evened(this.look === 'dry' ? eveningTone.bark : 1, share)
+    this.grades.stemTone.value.set(...(this.leafage?.stem ?? stemLook.tone), bark)
+    for (const { value } of [this.grades.leafTone, this.grades.leafTurned, this.grades.stemTone]) {
+      value.x *= evening
+      value.y *= evening
+      value.z *= evening
+    }
+    this.grades.leafTurned.value.w *= share
+    const { tone: dust } = this.leafage?.dust ?? stockDust
+    const settled = evened(this.look === 'dry' ? eveningTone.dust : 1, share)
+    this.dust.dustTone.value.set(...dust).multiplyScalar(settled)
+  }
   grade(leafage: Leafage | null) {
     const leaves = leafage ?? stockLeaves
-    this.grades.leafTone.value.set(...leaves.tone)
-    this.grades.leafTurned.value.set(...leaves.turned)
+    const look = leafLook(leafage)
+    if (look !== this.look) {
+      this.look = look
+      this.treeMaterial.needsUpdate = true
+      this.dustMaterial.needsUpdate = true
+    }
+    this.leafage = leafage
+    this.tint()
     this.grades.leafKeep.value = leaves.keep
     this.grades.leafFlatten.value = -leaves.flatten
     this.grades.leafUnder.value = leaves.under
     this.grades.leafThrough.value = leaves.through
-    this.grades.stemTone.value.set(...(leafage?.stem ?? stemLook.tone))
     const dust = leafage?.dust ?? stockDust
-    this.dust.dustTone.value.set(...dust.tone)
     this.dust.dustCover.value = dust.cover
   }
   private fetchStock() {

@@ -2183,6 +2183,7 @@ export class RoadEngine {
       beamHaze(profile.fog, profile.wet || profile.snow, night, profile.shroud) * this.lampGloom
     this.beamHazeDry = beamHaze(profile.fog, false, night, profile.shroud) * this.lampGloom
     this.terrain.setNight(night)
+    this.terrain.lightGround(profile.dim)
     setCloudSky(this.settings.weather, profile)
     this.terrain.light.setSun(profile.sunHeight)
     this.cloudBase = cloudShade.value[0] ?? 0

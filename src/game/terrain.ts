@@ -21,6 +21,7 @@ import { cragMaterial, cragTones } from './crag-surface'
 import { crossingGlow, crossingMaterial, crossingSteps } from './crossing-build'
 import { crossingsIn, prepareCrossings } from './crossings'
 import { cuttingSteps } from './cuttings'
+import { groundLightLeft, lightPlants } from './dry-leaves'
 import { setFarGround } from './far-ground'
 import {
   type Caster,
@@ -1607,6 +1608,11 @@ export class Terrain {
       material.roughness = 1 - gloss.ground * step
     }
     this.boulders?.soak(step)
+  }
+  lightGround(dim: number) {
+    const share = groundLightLeft(dim)
+    this.foliage.lightGround(share)
+    lightPlants(share)
   }
   setNight(dark: boolean) {
     this.foliage.treeMaterial.emissiveIntensity = dark ? 0.1 : 1
