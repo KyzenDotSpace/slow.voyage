@@ -11,6 +11,7 @@ import {
   nearness,
   type Region,
   stillAhead,
+  strayPixels,
 } from './artifact-regions'
 import { browserExecutable } from './browser'
 import { option } from './media-capture'
@@ -38,7 +39,7 @@ interface Sample {
 }
 
 export interface Finding extends Region {
-  kind: 'change' | 'crawl' | 'sudden'
+  kind: 'change' | 'crawl' | 'stray' | 'sudden'
   away?: number
   time: number
   s: number
@@ -304,16 +305,26 @@ void main() {
         shift,
         read: new Uint8Array(width * height * 4),
       }))
+      const { scene } = voyage.cinema
+      const raws: Uint16Array[] = []
       stage.steady(() => {
         shade('still')
         for (const { shift, read } of shots) {
           lens.setViewOffset(width, height, shift, 0, width, height)
           stage.draw()
           context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, read)
+          const raw = new Uint16Array(scene.width * scene.height * 4)
+          renderer.readRenderTargetPixels(scene, 0, 0, scene.width, scene.height, raw)
+          renderer.setRenderTarget(null)
+          raws.push(raw)
         }
         lens.clearViewOffset()
       })
-      return shots.map(({ read }) => encoded(upright(read)))
+      return {
+        images: shots.map(({ read }) => encoded(upright(read))),
+        raws: raws.map((raw) => encoded(new Uint8Array(raw.buffer))),
+        across: scene.width as number,
+      }
     },
     cockpit() {
       const { settings } = voyage
@@ -343,6 +354,7 @@ type Stage = {
   picture(): string
   probe(): { image: string; far: string; passed: number }
   cockpit(): string
+  crawl(): { images: string[]; raws: string[]; across: number }
   where(): { s: number; x: number; speed: number }
 }
 
@@ -404,16 +416,22 @@ async function hunt(
     }
   }
   const crawl = async (name: string) => {
-    const images = await page.evaluate(() =>
-      (Reflect.get(window, 'stage') as { crawl(): string[] }).crawl(),
-    )
+    const { images, raws, across } = await staged<{
+      images: string[]
+      raws: string[]
+      across: number
+    }>(page, 'crawl')
     const [still = new Uint8Array(), half = new Uint8Array()] = images.map(
       (image) => new Uint8Array(Buffer.from(image, 'base64')),
     )
     await sharp(still, { raw: { ...size, channels: 3 } })
       .webp({ lossless: true })
       .toFile(`${out}/crawl/${name}.webp`)
-    return crawlingRegions(still, half, size.width, size.height)
+    const strays = raws.flatMap((raw) => {
+      const bytes = new Uint8Array(Buffer.from(raw, 'base64'))
+      return strayPixels(new Uint16Array(bytes.buffer), across)
+    })
+    return { crawls: crawlingRegions(still, half, size.width, size.height), strays }
   }
   const compare = async (
     before: Look,
@@ -488,9 +506,12 @@ async function hunt(
     await staged(page, 'hold')
     before = await probe()
     await keep(`${name}-held`, before.image)
-    if (frame % crawlEvery === 0)
-      for (const region of await crawl(name))
-        findings.push({ kind: 'crawl', time, s: at.s, x: at.x, ...region })
+    if (frame % crawlEvery === 0) {
+      const { crawls, strays } = await crawl(name)
+      const place = { time, s: at.s, x: at.x }
+      for (const region of crawls) findings.push({ kind: 'crawl', ...place, ...region })
+      for (const region of strays) findings.push({ kind: 'stray', ...place, ...region })
+    }
     if (frame % (fps * 5) === 0) {
       const spent = ((performance.now() - began) / 1000).toFixed(0)
       console.log(`${out} ${name}s s=${at.s.toFixed(0)} ${findings.length} regions, ${spent} s`)
@@ -544,12 +565,13 @@ if (import.meta.main) {
         }
         const findings = await drive(folder, null)
         const crawls = findings.filter(({ kind }) => kind === 'crawl')
+        const strays = findings.filter(({ kind }) => kind === 'stray')
         const doubts = new Set(
           findings.filter(({ kind }) => kind === 'change').map(({ time }) => time),
         )
         const sudden = doubts.size ? await drive(`${folder}/again`, doubts) : []
         console.log(
-          `${landscape} ${condition}: ${sudden.length} sudden changes, ${doubts.size} seconds with slower ones, ${crawls.length} crawling regions`,
+          `${landscape} ${condition}: ${sudden.length} sudden changes, ${doubts.size} seconds with slower ones, ${crawls.length} crawling regions, ${strays.length} stray pixels`,
         )
       } finally {
         await browser.close()
