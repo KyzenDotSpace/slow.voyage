@@ -3003,6 +3003,7 @@ export class RoadEngine {
     retro.origin.value.copy(this.lampFront).applyMatrix4(this.car.group.matrixWorld)
     retro.aim.value.set(0, 0, -1).transformDirection(this.car.group.matrixWorld)
     retro.rise.value.set(0, 1, 0).transformDirection(this.car.group.matrixWorld)
+    retro.high.value = beam.high
     retro.level.value = garaged
       ? 0
       : this.headlights.reduce((sum, light) => sum + light.intensity, 0)

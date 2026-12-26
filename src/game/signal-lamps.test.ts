@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import type { VehicleModel } from './model'
+import { lensSpots } from './lamp-glows'
+import { roundGlows } from './lamps'
+import { createVehicleModel, type VehicleModel } from './model'
 import { SignalLamps, signalLook, signalPatches } from './signal-lamps'
+import { defaults, vehicles } from './world'
 
 function lampBox(name: string, material: string, x: number, z: number, wide: number) {
   const mesh = new THREE.Mesh(
@@ -96,3 +99,86 @@ test('the lamps are found with the bodywork hidden and never draw while unlit', 
 test('a motorcycle has no reverse lamp', () => {
   expect(signalPatches(car(...lamps()), false).backs).toEqual([])
 })
+
+const rounded = (spots: readonly (readonly number[])[] = []) =>
+  spots.map((spot) => spot.map((value) => Math.round(value * 100) / 100)).sort()
+
+const facesFrom = (...parts: THREE.Mesh[]) =>
+  parts.flatMap((part) => {
+    part.updateMatrixWorld(true)
+    const position = part.geometry.getAttribute('position')
+    const index = part.geometry.getIndex()
+    return Array.from({ length: (index?.count ?? 0) / 3 }, (_, face) =>
+      [0, 1, 2].map((corner) =>
+        new THREE.Vector3()
+          .fromBufferAttribute(position, index?.getX(face * 3 + corner) ?? 0)
+          .applyMatrix4(part.matrixWorld),
+      ),
+    )
+  })
+
+const tail = (x: number, wide: number, y = 0.7) => {
+  const mesh = lampBox('Taillights', 'lens_tail', x, 2, wide)
+  mesh.position.y = y
+  return mesh
+}
+
+test('the glow of a lamp sits in the middle of its lens', () => {
+  const spots = (...parts: THREE.Mesh[]) => rounded(lensSpots(facesFrom(...parts), 1))
+  expect(spots(tail(-0.6, 0.3), tail(0.6, 0.3))).toEqual([
+    [-0.6, 0.7, 2.02],
+    [0.6, 0.7, 2.02],
+  ])
+  expect(spots(tail(-0.7, 0.1), tail(-0.5, 0.1), tail(0.5, 0.1), tail(0.7, 0.1))).toHaveLength(4)
+  expect(spots(tail(0, 1.6))).toEqual([
+    [-0.4, 0.7, 2.02],
+    [0.4, 0.7, 2.02],
+  ])
+  expect(spots(tail(0, 0.12))).toEqual([[0, 0.7, 2.02]])
+  expect(lensSpots(facesFrom(tail(0, 1)), -1)).toBeUndefined()
+})
+
+test('a high brake lamp has no glow of its own', () => {
+  const spots = lensSpots(facesFrom(tail(-0.6, 0.3), tail(0.6, 0.3), tail(0, 0.8, 2.2)), 1)
+  expect(rounded(spots)).toEqual([
+    [-0.6, 0.7, 2.02],
+    [0.6, 0.7, 2.02],
+  ])
+  const alone: [number, number, number][] = [
+    [-0.4, 2.2, 2],
+    [0.4, 2.2, 2],
+  ]
+  const known: [number, number, number][] = [
+    [-0.6, 0.7, 2],
+    [0.6, 0.7, 2],
+  ]
+  const kept = roundGlows([], known, [[], [], undefined, alone]).filter(({ lamp }) => lamp === 1)
+  expect(kept.map(({ at }) => at)).toEqual(known)
+})
+
+test('several lenses on one side share the glow between them', () => {
+  const pair: [number, number, number][] = [
+    [-0.7, 0.7, 2],
+    [-0.5, 0.7, 2],
+    [0.6, 0.7, 2],
+  ]
+  const glows = roundGlows([], [[0.6, 0.7, 2]], [[], [], undefined, pair])
+  expect(glows.map(({ strength }) => Math.round(strength * 100) / 100)).toEqual([0.71, 0.71, 1])
+})
+
+test.each(vehicles.filter((vehicle) => vehicle !== 'motorcycle'))(
+  'the %s drawn in code glows evenly left and right on its lit lenses',
+  (vehicle) => {
+    const model = createVehicleModel({ ...defaults, vehicle })
+    const [, , heads = [], tails = []] = new SignalLamps().fit(model, 'disc')
+    for (const spots of [heads, tails]) {
+      expect(spots.length).toBeGreaterThanOrEqual(2)
+      expect(spots.reduce((sum, [x]) => sum + x, 0)).toBeCloseTo(0, 1)
+    }
+    for (const [, y, z] of heads) {
+      const [, high, along] = model.headlightPositions[0] ?? [0, 0, 0]
+      expect(Math.abs(y - high)).toBeLessThan(0.15)
+      expect(Math.abs(z - along)).toBeLessThan(0.2)
+    }
+  },
+)

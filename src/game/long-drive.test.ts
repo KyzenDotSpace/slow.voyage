@@ -4,6 +4,7 @@ import { crossingLayout, crossingOn } from './crossings'
 import { FarShores, farCells, farShoreLayout } from './far-shores'
 import { groundLayout } from './ground-grid'
 import type { Landscape } from './landscapes'
+import { MeadowRows } from './meadow-rows'
 import { parkedStretch } from './parked'
 import { SectionBatch } from './section-batch'
 import { shoreLayout } from './shores'
@@ -85,14 +86,19 @@ test('the meadow of a tunnel tile without a blade asks for no shader program and
   const meadows = [3, 104].map((id) => {
     const group = new StaticGroup()
     finished(terrain.buildTile(id, groundLayout.fullRows, group))
-    return group.getObjectByName('meadow') as THREE.InstancedMesh
-  }) as [THREE.InstancedMesh, THREE.InstancedMesh]
+    return group.getObjectByName('meadow') as MeadowRows
+  }) as [MeadowRows, MeadowRows]
   const [open, tunnel] = meadows
-  expect(open.count).toBeGreaterThan(0)
-  expect(open.instanceColor).not.toBeNull()
-  expect(open.layers.mask).toBe(1)
-  expect(tunnel.count).toBe(0)
-  expect(tunnel.layers.mask).toBe(0)
+  expect(open.rows.length).toBeGreaterThan(0)
+  expect(open.children).toEqual(open.rows.map(({ mesh }) => mesh))
+  for (const { mesh } of open.rows) {
+    expect(mesh.count).toBeGreaterThan(0)
+    expect(mesh.instanceColor).not.toBeNull()
+    expect(mesh.layers.mask).toBe(1)
+  }
+  expect(tunnel).toBeInstanceOf(MeadowRows)
+  expect(tunnel.rows).toEqual([])
+  expect(tunnel.children).toEqual([])
 })
 
 test('a shape that is thrown away before it was ever shown leaves the batch too', () => {

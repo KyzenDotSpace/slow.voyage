@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { landscapeIds } from './landscapes'
 import { CarPhysics } from './physics'
 import { crossfall, type Roadway, roadWidths, roadways } from './road'
 import {
@@ -6,12 +7,15 @@ import {
   conditionRowLength,
   type DrainSample,
   levelBed,
+  paintConditionRow,
   potholeDepth,
   puddleBreakAt,
   puddleDepth,
   type RoadBed,
   roadConditionAt,
   roadConditionLayout,
+  skidAt,
+  skidLayout,
 } from './road-condition'
 import { defaults, World } from './world'
 
@@ -375,4 +379,64 @@ test('rain pools in the wheel ruts and along the edge in short broken patches, l
   expect(share('rut')).toBeLessThan(0.5)
   runs.sort((a, b) => a - b)
   expect(runs[runs.length >> 1] ?? 0).toBeLessThan(5)
+})
+
+const wheelsFeel = {
+  highlands: 3222173406,
+  alpine: 309906334,
+  desert: 3140875762,
+  forest: 1385743073,
+  canyon: 3438464134,
+  fjord: 907403518,
+  jungle: 4008209121,
+} as const
+
+test('the water, dirt and potholes the wheels feel are untouched by the skid marks', () => {
+  const row = new Uint8Array(roadConditionLayout.columns * 4)
+  for (const landscape of landscapeIds) {
+    const bed = new World({ ...defaults, landscape }).bed
+    let sum = 2166136261
+    for (let index = 0; index < 3000; index++) {
+      paintConditionRow(bed, index, row, 0)
+      for (let cell = 0; cell < row.length; cell++)
+        if (cell % 4 < 3) sum = Math.imul(sum ^ (row[cell] ?? 0), 16777619)
+    }
+    expect(sum >>> 0).toBe(wheelsFeel[landscape])
+  }
+})
+
+test('old skid marks lie before bends in the lane that enters them and never on a straight', () => {
+  expect(skidLayout.level).toBeLessThan(0.3)
+  const straight = levelBed(seed, roadway)
+  for (let s = 0; s < 4000; s += 2)
+    for (const side of [1, -1] as const) expect(skidAt(straight, s, side)).toBe(0)
+  for (const landscape of landscapeIds) {
+    const { bed } = new World({ ...defaults, landscape })
+    for (const side of [1, -1] as const) {
+      let marked = 0
+      let total = 0
+      let runs = 0
+      let last = 0
+      const reach = skidLayout.look + skidLayout.length[1] / 2
+      for (let step = 0; step < 12000; step++) {
+        const level = skidAt(bed, step * 0.5, side)
+        total++
+        expect(level).toBeLessThanOrEqual(skidLayout.level)
+        if (level > 0) {
+          marked++
+          if (last === 0) runs++
+        }
+        if (level > 0.1 && step % 7 === 0) {
+          let most = 0
+          for (let ahead = 0; ahead <= reach; ahead += 2)
+            most = Math.max(most, Math.abs(bed.drain(step * 0.5 + side * ahead).bank))
+          expect(most).toBeGreaterThanOrEqual(skidLayout.bend * 0.9)
+        }
+        last = level
+      }
+      expect(marked / total).toBeGreaterThan(0.005)
+      expect(marked / total).toBeLessThan(0.12)
+      expect(runs).toBeGreaterThan(5)
+    }
+  }
 })

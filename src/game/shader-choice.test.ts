@@ -79,6 +79,22 @@ void main() {
   expect(text).toContain('{ float part = other * 2.0; sum += part; }')
 })
 
+test('a blend that falls away to one side keeps that side together', () => {
+  const source = `uniform float sandy;
+uniform vec3 tone;
+uniform float tuft;
+void main() {
+  vec3 lone = mix(tone * tuft, tone, sandy);
+  gl_FragColor = vec4(lone + tone * mix(0.4 + tuft * 0.45, 0.72, sandy), 1.0);
+  gl_FragColor.rgb *= 1.0 - mix(tuft - 0.5, tuft, sandy);
+}`
+  const text = fold(source, { sandy: 0 }, new Set(['gl_FragColor']))
+  expect(text).toContain('vec3 lone = tone * tuft;')
+  expect(text).toContain('tone * (0.4 + tuft * 0.45)')
+  expect(text).toContain('1.0 - (tuft - 0.5)')
+  expect(text).not.toContain('sandy')
+})
+
 test('only a value that every offered setting shares counts as settled', () => {
   expect(settledWhere({ same: [2, 2, 2], moves: [0, 0, 1], unknown: [] })).toEqual({ same: 2 })
   expect(blocksKey({})).toBe('')
