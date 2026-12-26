@@ -22,6 +22,7 @@ import {
   sharpness,
   snapToShadowTexels,
   softwareRelief,
+  takeFlatFromFirstCorner,
   textureDetail,
 } from './graphics'
 import { holdPlan } from './quality-hold'
@@ -138,6 +139,20 @@ test('the graphics card is asked for its name once, however often the resolution
   expect(fast.asked.times).toBe(1)
   expect(slow.asked.times).toBe(1)
   globalThis.devicePixelRatio = before
+})
+
+test('flat values come from the first corner of a triangle where the browser offers the choice', () => {
+  const asked: number[] = []
+  const corner = {
+    FIRST_VERTEX_CONVENTION_WEBGL: 0x8e4d,
+    provokingVertexWEBGL: (mode: number) => asked.push(mode),
+  }
+  const context = (extension: typeof corner | null) =>
+    ({ getExtension: () => extension }) as unknown as WebGL2RenderingContext
+  takeFlatFromFirstCorner(context(null))
+  expect(asked).toEqual([])
+  takeFlatFromFirstCorner(context(corner))
+  expect(asked).toEqual([0x8e4d])
 })
 
 test('the canvas keeps one sample a pixel, since only finished pictures are copied to it', () => {

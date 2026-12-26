@@ -38,11 +38,18 @@ export function canvasLayout(limited: boolean) {
   }
 }
 
+export function takeFlatFromFirstCorner(context: Pick<WebGL2RenderingContext, 'getExtension'>) {
+  const corner = context.getExtension('WEBGL_provoking_vertex')
+  corner?.provokingVertexWEBGL(corner.FIRST_VERTEX_CONVENTION_WEBGL)
+}
+
 export function createGraphicsRenderer(canvas: HTMLCanvasElement) {
   const layout = canvasLayout(limitedHardware())
   const renderer = new WebGLRenderer({ canvas, ...layout })
   for (const name of promptExtensions) renderer.extensions.has(name)
-  uploads.watch(renderer.getContext() as WebGL2RenderingContext, canvas)
+  const context = renderer.getContext() as WebGL2RenderingContext
+  takeFlatFromFirstCorner(context)
+  uploads.watch(context, canvas)
   shareLightUniforms(renderer)
   keepDrawVariants(renderer)
   return renderer
