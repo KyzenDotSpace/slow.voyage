@@ -5,7 +5,7 @@ import { keptClear } from './garages'
 import { landmarksBetween } from './landmarks'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
-import { finished, type Steps } from './steps'
+import { finished, remember, type Steps } from './steps'
 import { waterfallClearing, waterfallsNear } from './waterfalls'
 import { woodlandCoverage } from './woodland'
 import { type Season, shoreHeight, type World } from './world'
@@ -14,6 +14,8 @@ export const farmLayout = {
   stretch: 1100,
   nearest: 40,
   farthest: 115,
+  lookout: 600,
+  remembered: 256,
   attempts: 8,
   spread: 2.8,
   woods: 0.45,
@@ -380,9 +382,7 @@ export function farmstead(world: World, index: number): Farmstead | null {
   const known = cached.farms.get(index)
   if (known !== undefined) return known
   const found = planFarmstead(world, index)
-  if (cached.farms.size > 256) cached.farms.clear()
-  cached.farms.set(index, found)
-  return found
+  return remember(cached.farms, index, found, farmLayout.remembered)
 }
 
 function planFarmstead(world: World, index: number): Farmstead | null {
@@ -638,6 +638,20 @@ function planFarmstead(world: World, index: number): Farmstead | null {
   return null
 }
 
+export function farmsAskUntil(to: number) {
+  return (Math.floor(to / farmLayout.stretch) + 1) * farmLayout.stretch + farmLayout.lookout
+}
+
+export function prepareFarmsteads(world: World, from: number, to: number, deadline: number) {
+  const last = Math.floor(to / farmLayout.stretch)
+  for (let index = Math.floor(from / farmLayout.stretch); index <= last; index++) {
+    if (cached?.key === world.course && cached.farms.has(index)) continue
+    farmstead(world, index)
+    if (performance.now() >= deadline) return false
+  }
+  return true
+}
+
 export function farmsteadsBetween(world: World, from: number, to: number) {
   const list: Farmstead[] = []
   const { stretch } = farmLayout
@@ -712,7 +726,9 @@ function blend(out: number[], tone: Tone, amount: number) {
       (out[channel] ?? 0) + ((tone[channel] ?? 0) - (out[channel] ?? 0)) * Math.min(1, amount)
 }
 
-function sheet(
+const sheetRows = 5
+
+function* sheetSteps(
   kit: ClutterKit,
   base: THREE.Matrix4,
   origin: THREE.Vector3,
@@ -722,11 +738,13 @@ function sheet(
   rows: number,
   paint: Paint,
   taper = false,
-) {
+): Steps<void> {
   sheetTurn.getNormalMatrix(base)
   sheetNormal.crossVectors(u, v).normalize().applyMatrix3(sheetTurn).normalize()
+  const { x: outX, y: outY, z: outZ } = sheetNormal
   const first = kit.positions.length / 3
   for (let row = 0; row <= rows; row++) {
+    if (row && row % sheetRows === 0) yield
     const b = row / rows
     for (let column = 0; column <= columns; column++) {
       const a = column / columns
@@ -734,7 +752,7 @@ function sheet(
       sheetPoint.copy(origin).addScaledVector(u, spread).addScaledVector(v, b)
       sheetWorld.copy(sheetPoint).applyMatrix4(base)
       kit.positions.push(sheetWorld.x, sheetWorld.y, sheetWorld.z)
-      kit.normals.push(sheetNormal.x, sheetNormal.y, sheetNormal.z)
+      kit.normals.push(outX, outY, outZ)
       paint(sheetPoint, a, b, sheetTone)
       kit.colors.push(sheetTone[0] ?? 0, sheetTone[1] ?? 0, sheetTone[2] ?? 0)
     }
@@ -847,7 +865,7 @@ function* roofPlanes(
       top - sin * eave + cos * lift,
       side * (width / 2 + cos * eave + sin * lift),
     )
-    sheet(
+    yield* sheetSteps(
       kit,
       base,
       origin,
@@ -958,7 +976,12 @@ function entrance(
   put(0.2, floor + 0.05, 1.4, 0.16, 0.42, dressing)
 }
 
-function windowsOn(kit: ClutterKit, base: THREE.Matrix4, building: Building, annexSide: number) {
+function* windowSteps(
+  kit: ClutterKit,
+  base: THREE.Matrix4,
+  building: Building,
+  annexSide: number,
+): Steps<void> {
   const { length, width, wall, floor, rise } = building
   const columns = Math.max(2, Math.floor(length / 2.7))
   const rows = wall > 4 ? [1.45, 3.75] : [1.45]
@@ -967,6 +990,7 @@ function windowsOn(kit: ClutterKit, base: THREE.Matrix4, building: Building, ann
   for (const out of [-1, 1]) {
     const face = { x: false, out, at: (out * width) / 2 }
     for (let column = 0; column < columns; column++) {
+      yield
       const x = -length / 2 + ((column + 0.5) * length) / columns
       for (const [row, lift] of rows.entries()) {
         if (out < 0 && row === 0 && column === middle) {
@@ -979,6 +1003,7 @@ function windowsOn(kit: ClutterKit, base: THREE.Matrix4, building: Building, ann
     }
   }
   for (const out of [-1, 1]) {
+    yield
     const face = { x: true, out, at: (out * length) / 2 }
     if (out !== annexSide) opening(kit, base, building, width * 0.18, floor + 1.45, face, size)
     if (wall > 4) opening(kit, base, building, -width * 0.2, floor + 3.75, face, size)
@@ -1022,7 +1047,7 @@ function* shell(kit: ClutterKit, base: THREE.Matrix4, building: Building): Steps
   ]
   for (const face of faces) {
     yield
-    sheet(
+    yield* sheetSteps(
       kit,
       base,
       face.origin,
@@ -1037,7 +1062,7 @@ function* shell(kit: ClutterKit, base: THREE.Matrix4, building: Building): Steps
     yield
     const lifted = face.origin.clone()
     lifted.y += wall
-    sheet(
+    yield* sheetSteps(
       kit,
       base,
       lifted,
@@ -1074,7 +1099,7 @@ function* house(
 ): Steps<void> {
   yield* shell(kit, base, building)
   const annex = farm.buildings.find((other) => other.kind === 'annex')
-  windowsOn(kit, base, building, annex ? Math.sign(annex.x) : 0)
+  yield* windowSteps(kit, base, building, annex ? Math.sign(annex.x) : 0)
   yield
   downpipes(kit, base, building, [-1, 1])
   const x = farm.side * (building.length / 2 - farmLayout.chimney.inset)

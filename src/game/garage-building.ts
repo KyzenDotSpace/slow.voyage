@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Trunk } from './collision'
 import { bayRoom } from './garage-plan'
-import { buildBayRig } from './garage-rig'
+import { type BayRig, buildBayRig } from './garage-rig'
 import {
   type Garage,
   type GarageFrame,
@@ -11,6 +11,7 @@ import {
   garageSolids,
 } from './garages'
 import { groundSurface } from './ground-grid'
+import { finished, mergeSteps, normalSteps, type Steps } from './steps'
 import type { World } from './world'
 
 export const garagePalette = {
@@ -63,19 +64,19 @@ class Kit {
     geometry.translate(this.side * v, y, -u)
     this.parts.push(this.paint(geometry, garagePalette.rubber))
   }
-  build() {
-    const merged = mergeGeometries(this.parts)
+  *build(): Steps<THREE.BufferGeometry> {
+    const merged = yield* mergeSteps(this.parts)
     for (const part of this.parts) part.dispose()
     this.parts = []
     if (!merged) throw new Error('Garage could not be assembled')
-    merged.computeVertexNormals()
+    yield* normalSteps(merged)
     return merged
   }
 }
 
 const lip = 0.006
 
-export const apronLayout = { columns: 60, rows: 18, road: 0.012, door: 0.016 } as const
+export const apronLayout = { columns: 60, rows: 18, batch: 16, road: 0.012, door: 0.016 } as const
 
 export function apronHeight(world: World, frame: GarageFrame, u: number, v: number) {
   const { apron, front } = garageLayout
@@ -85,7 +86,7 @@ export function apronHeight(world: World, frame: GarageFrame, u: number, v: numb
   return ground + apronLayout.road + (apronLayout.door - apronLayout.road) * along
 }
 
-function apronGeometry(world: World, frame: GarageFrame) {
+function* apronSteps(world: World, frame: GarageFrame): Steps<THREE.BufferGeometry> {
   const { apron, front } = garageLayout
   const { columns, rows } = apronLayout
   const positions: number[] = []
@@ -93,6 +94,7 @@ function apronGeometry(world: World, frame: GarageFrame) {
   const tone = new THREE.Color(garagePalette.apron)
   for (let row = 0; row <= rows; row++)
     for (let column = 0; column <= columns; column++) {
+      if (column % apronLayout.batch === 0) yield
       const u = -apron.u + (2 * apron.u * column) / columns
       const v = apron.v + ((front + 0.2 - apron.v) * row) / rows
       positions.push(frame.side * v, apronHeight(world, frame, u, v) - frame.y, -u)
@@ -112,7 +114,7 @@ function apronGeometry(world: World, frame: GarageFrame) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   geometry.setIndex(indices)
-  geometry.computeVertexNormals()
+  yield* normalSteps(geometry)
   return geometry
 }
 
@@ -247,7 +249,22 @@ function softPool(radius: number) {
   return geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3))
 }
 
+export interface BuiltGarage {
+  group: THREE.Group
+  trunks: Trunk[]
+  frame: GarageFrame
+  rig: BayRig
+}
+
 export function buildGarage(world: World, garage: Garage, materials: GarageMaterials) {
+  return finished(garageSteps(world, garage, materials))
+}
+
+export function* garageSteps(
+  world: World,
+  garage: Garage,
+  materials: GarageMaterials,
+): Steps<BuiltGarage> {
   const frame = garageFrame(world, garage)
   const side = garage.side
   const { front, back, half, door, bay } = garageLayout
@@ -276,6 +293,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
       kit.box(garagePalette.rubber, end - sign * 0.05, 1.04, v, 0.08, 0.16, 0.12)
     }
   }
+  yield
   for (const [from, to] of [
     [-half - 0.15 - lip, door.from - 0.24],
     [door.to + 0.24, half + 0.15 + lip],
@@ -313,6 +331,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
   kit.box(garagePalette.wall, (8.2 + half) / 2, 0.7, front, half - 8.2, wallHeight - 0.7, 0.3)
   kit.box(garagePalette.wall, 4.4, 2.9 + lip, front, 7.6, wallHeight - 2.9 - lip, 0.3)
   kit.box(garagePalette.wall, 2.2, 0.7, front, 0.5, 2.2 + 2 * lip, 0.3)
+  yield
   panes.box(garagePalette.glass, 1.15, 0.7 + lip, front, 1.6, 2.2, 0.08)
   panes.box(garagePalette.glass, 5.3, 0.9 + lip, front, 5.8, 2.0, 0.08)
   kit.box(garagePalette.frame, 5.3, 0.7 - lip, front - 0.06 + lip / 2, 6.0, 0.22 + lip, 0.2 + lip)
@@ -367,6 +386,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     0.45 + lip,
     0.06,
   )
+  yield
   const lift = bay.u
   for (const offset of [-bayRoom.post, bayRoom.post])
     kit.box(garagePalette.steel, lift + offset, 0.06, bay.v, 0.44, 0.08, 0.44)
@@ -384,6 +404,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
   for (const leg of [-2.6, 0.2]) kit.box(garagePalette.frame, leg, 0.06, back - 0.6, 0.08, 0.9, 0.8)
   kit.box(garagePalette.frame, -1.2, 1.2, back - 0.33, 3.2, 1.3, 0.04)
   for (let tool = 0; tool < 14; tool++) {
+    if (tool % 5 === 0) yield
     const u = -2.52 + tool * 0.19
     const high = 0.19 + (tool % 7) * 0.042
     kit.box(garagePalette.steel, u, 2.14 - high, back - 0.37, 0.027, high, 0.024)
@@ -399,6 +420,7 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     )
   }
   for (let bottle = 0; bottle < 6; bottle++) {
+    yield
     const u = -2.4 + bottle * 0.15
     const high = 0.18 + (bottle % 3) * 0.04
     kit.drum(
@@ -412,9 +434,11 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     kit.drum(garagePalette.line, u, 1.08, back - 0.58, 0.053, 0.085)
     kit.drum(garagePalette.frame, u, 1.03 + high, back - 0.58, 0.029, 0.038)
   }
+  yield
   for (let layer = 0; layer < 5; layer++)
     kit.tyre(1.4 + 0.02 * layer, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
   for (let layer = 0; layer < 4; layer++) kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
+  yield
   kit.drum(garagePalette.drum, 8.3, 0.06, front + 2.6, 0.3, 0.9)
   kit.drum(garagePalette.drum, 8.3, 0.06, front + 3.3, 0.3, 0.9)
   kit.drum('#c9a23a', 7.7, 0.06, front + 3.0, 0.3, 0.9)
@@ -452,13 +476,14 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     [4, middle],
   ] as const)
     shine.box('#ffffff', u, wallHeight - 0.12, v, 1.6, 0.06, 0.14)
-  const body = new THREE.Mesh(kit.build(), materials.body)
-  const floor = new THREE.Mesh(slab.build(), materials.body)
-  const guides = new THREE.Mesh(trim.build(), materials.body)
+  const body = new THREE.Mesh(yield* kit.build(), materials.body)
+  const floor = new THREE.Mesh(yield* slab.build(), materials.body)
+  const guides = new THREE.Mesh(yield* trim.build(), materials.body)
   guides.castShadow = true
-  const glow = new THREE.Mesh(shine.build(), materials.glow)
-  const glass = new THREE.Mesh(panes.build(), materials.glass)
-  const apron = new THREE.Mesh(apronGeometry(world, frame), materials.apron)
+  const glow = new THREE.Mesh(yield* shine.build(), materials.glow)
+  const glass = new THREE.Mesh(yield* panes.build(), materials.glass)
+  const apron = new THREE.Mesh(yield* apronSteps(world, frame), materials.apron)
+  yield
   const signGeometry = new THREE.PlaneGeometry(2 * half - 1, 1.1)
   if (side < 0) signGeometry.rotateY(Math.PI)
   const sign = new THREE.Mesh(signGeometry, materials.sign)
@@ -473,10 +498,12 @@ export function buildGarage(world: World, garage: Garage, materials: GarageMater
     roadSign.add(panel)
   }
   roadSign.position.set(side * (garageLayout.apron.v + 0.6), 4.8, -(garageLayout.apron.u - 2.2))
+  yield
   const pool = new THREE.Mesh(softPool(4.2), materials.pool)
   pool.rotation.x = -Math.PI / 2
   pool.position.set(side * bay.v, 0.075, -bay.u)
   const group = new THREE.Group()
+  yield
   const rig = buildBayRig(side, materials.body)
   group.add(body, floor, guides, glow, glass, apron, sign, roadSign, pool, rig.group)
   group.position.set(frame.x, frame.y, -frame.s)

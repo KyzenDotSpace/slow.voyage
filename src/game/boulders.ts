@@ -917,6 +917,18 @@ interface Pool {
   mirrors: Drawn[]
 }
 
+interface PreparedKind {
+  model: PlantModel
+  matrices: Float32Array
+  along: Float64Array
+  count: number
+}
+
+export interface PreparedStones {
+  revision: number
+  kinds: PreparedKind[]
+}
+
 interface Drawn {
   share: 'all' | 'close' | 'apart' | 'shadow' | 'mirrored'
   count: number
@@ -1493,25 +1505,57 @@ export class Boulders {
     this.pose.updateMatrix()
     return this.pose.matrix
   }
-  add(list: Boulder[], seatOf: (boulder: Boulder) => StoneSeat, band: StoneBand) {
-    const held: [Pool, { index: number }][] = []
-    if (!this.loaded) return () => {}
-    for (const boulder of list) {
+  *prepareSteps(
+    list: Boulder[],
+    seatOf: (boulder: Boulder) => StoneSeat,
+    batch: number,
+  ): Steps<PreparedStones> {
+    const { revision } = this
+    const sorted = new Map<PlantModel, Boulder[]>()
+    for (const boulder of this.loaded ? list : []) {
       const model = this.model(boulder.kind)
       if (!model) continue
-      const { ground, slope } = seatOf(boulder)
-      const matrix = this.placed(boulder, model, ground, this.anchor, slope)
-      const pool = this.pool(model, band === 'loose' ? 'loose' : 'standing')
-      const slot = { index: pool.slots.length }
-      if (slot.index >= pool.capacity) this.grow(pool)
-      pool.slots.push(slot)
-      matrix.toArray(pool.matrices.array, slot.index * 16)
-      measure(pool, slot.index)
-      if (pool.band === 'loose') pool.dirty.push(slot.index)
-      this.touch(pool)
-      held.push([pool, slot])
+      const same = sorted.get(model)
+      if (same) same.push(boulder)
+      else sorted.set(model, [boulder])
     }
-    for (const [pool] of held) this.flush(pool)
+    const kinds: PreparedKind[] = []
+    let sliced = 0
+    for (const [model, members] of sorted) {
+      const matrices = new Float32Array(members.length * 16)
+      const along = new Float64Array(members.length)
+      for (let index = 0; index < members.length; index++) {
+        if (sliced++ % batch === 0) yield
+        const boulder = members[index] as Boulder
+        const { ground, slope } = seatOf(boulder)
+        this.placed(boulder, model, ground, 0, slope).toArray(matrices, index * 16)
+        along[index] = boulder.s
+      }
+      kinds.push({ model, matrices, along, count: members.length })
+    }
+    return { revision, kinds }
+  }
+  add(list: Boulder[], seatOf: (boulder: Boulder) => StoneSeat, band: StoneBand) {
+    return this.show(finished(this.prepareSteps(list, seatOf, Number.POSITIVE_INFINITY)), band)
+  }
+  show({ kinds }: PreparedStones, band: StoneBand) {
+    const held: [Pool, { index: number }][] = []
+    for (const { model, matrices, along, count } of kinds) {
+      const pool = this.pool(model, band === 'loose' ? 'loose' : 'standing')
+      const first = pool.slots.length
+      while (first + count > pool.capacity) this.grow(pool)
+      const into = pool.matrices.array
+      into.set(matrices, first * 16)
+      for (let index = 0; index < count; index++) {
+        const slot = { index: first + index }
+        pool.slots.push(slot)
+        into[slot.index * 16 + 14] = this.anchor - (along[index] as number)
+        measure(pool, slot.index)
+        if (pool.band === 'loose') pool.dirty.push(slot.index)
+        held.push([pool, slot])
+      }
+    }
+    this.refresh(held)
     return () => {
       const gone = held.splice(0)
       for (const [pool, slot] of gone) {
@@ -1528,9 +1572,16 @@ export class Boulders {
         }
         if (pool.band === 'standing')
           for (const drawn of pool.drawn) leave(drawn, slot.index, count)
-        this.touch(pool)
       }
-      for (const [pool] of gone) this.flush(pool)
+      this.refresh(gone)
+    }
+  }
+  private refresh(held: readonly [Pool, unknown][]) {
+    const pools = new Set<Pool>()
+    for (const [pool] of held) pools.add(pool)
+    for (const pool of pools) {
+      this.touch(pool)
+      this.flush(pool)
     }
   }
   stand(list: Boulder[], anchor: number) {

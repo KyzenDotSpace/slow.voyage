@@ -207,6 +207,37 @@ describe('plants near the road', () => {
     expect(pictured(boulders)).toEqual([20])
   })
 
+  test('stones prepared in small batches before an origin shift land exactly where placing them lands', () => {
+    const list = Array.from({ length: 50 }, (_, index) => ({
+      ...at(2900 + index * 7.3),
+      yaw: index,
+    }))
+    const seat = (stone: { s: number }) => ({
+      ground: Math.sin(stone.s),
+      slope: { x: 0.2, s: -0.1 },
+    })
+    const matrices = (boulders: Boulders) => {
+      look(boulders, 3000)
+      return boulders.pictured.children.map((mesh) => {
+        const { count: held, instanceMatrix } = mesh as THREE.InstancedMesh
+        return Array.from(instanceMatrix.array.slice(0, held * 16))
+      })
+    }
+    const direct = plant().boulders
+    direct.follow(3000)
+    direct.add(list, seat, 'near')
+    const early = plant().boulders
+    const steps = early.prepareSteps(list, seat, 8)
+    let slices = 0
+    let step = steps.next()
+    for (; !step.done; step = steps.next()) slices++
+    expect(slices).toBe(7)
+    early.follow(3000)
+    early.show(step.value, 'near')
+    expect(matrices(early)).toEqual(matrices(direct))
+    expect(matrices(early).flat().length).toBeGreaterThan(160)
+  })
+
   const probe = new THREE.CubeCamera(0.4, 1400, new THREE.WebGLCubeRenderTarget(8))
   probe.coordinateSystem = THREE.WebGLCoordinateSystem
   probe.updateCoordinateSystem()

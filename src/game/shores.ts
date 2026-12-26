@@ -5,7 +5,7 @@ import { garageClearing } from './garages'
 import { landmarksBetween } from './landmarks'
 import { landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
-import { finished, mergeSteps, type Steps } from './steps'
+import { finished, mergeSteps, remember, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
 export const shoreLayout = {
@@ -301,9 +301,7 @@ export function* villageSteps(world: World, column: number, row: number): Steps<
   const known = cells.get(id)
   if (known !== undefined) return known
   const village = yield* plotSteps(world, column, row)
-  if (cells.size >= shoreLayout.remembered) cells.clear()
-  cells.set(id, village)
-  return village
+  return remember(cells, id, village, shoreLayout.remembered)
 }
 
 export function villageAt(world: World, column: number, row: number) {
@@ -311,10 +309,16 @@ export function villageAt(world: World, column: number, row: number) {
   return known === undefined ? finished(villageSteps(world, column, row)) : known
 }
 
-export function* readyVillages(world: World, left: number, near: number, size: number) {
+export function* readyVillages(
+  world: World,
+  left: number,
+  near: number,
+  size: number,
+  length = size,
+) {
   if (!palette(world)) return
   const { cell } = shoreLayout
-  const last = { column: Math.floor((left + size) / cell), row: Math.floor((near + size) / cell) }
+  const last = { column: Math.floor((left + size) / cell), row: Math.floor((near + length) / cell) }
   for (let column = Math.floor(left / cell) - 1; column <= last.column + 1; column++)
     for (let row = Math.floor(near / cell) - 1; row <= last.row + 1; row++)
       yield* villageSteps(world, column, row)
