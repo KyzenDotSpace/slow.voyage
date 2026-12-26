@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { type CoarseShape, coarseFrom } from './coarse-ground'
+import { MeadowRows } from './meadow-rows'
 import type { Steps } from './steps'
 import { type Load, uploadPace, uploads } from './upload-desk'
 
@@ -341,7 +342,8 @@ export class SectionBatch {
       if (slot) this.slots.set(mesh, slot)
     }
     for (const child of section.children)
-      if (child instanceof THREE.InstancedMesh) uploads.deliver(child)
+      if (child instanceof THREE.InstancedMesh || child instanceof MeadowRows)
+        uploads.deliver(child)
   }
   update(moving = true) {
     const step = sectionBatching.anchorStep

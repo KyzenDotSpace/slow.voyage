@@ -77,6 +77,7 @@ import { landmarkSolid, landmarkSteps, landmarksBetween } from './landmarks'
 import { fieldTone, groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { buildLead, lodGuard } from './lod-field'
+import { MeadowOrder, MeadowRows, meadowRowSteps } from './meadow-rows'
 import { type ShapeStep, SteppedMeshes } from './mesh-steps'
 import {
   easyOpenLayout,
@@ -426,6 +427,8 @@ export class Terrain {
   boulders: Boulders | null = null
   groundTexture: THREE.CanvasTexture
   meadow: RoamingMeadow | null = null
+  private meadowOrder = new MeadowOrder()
+  private meadowTiles: unknown[] = []
   light: TerrainLight
   rebuilding = false
   scout: GroundScout | null = null
@@ -1403,10 +1406,18 @@ export class Terrain {
     yield
     grass.count = placedGrass
     grass.geometry = this.blade
-    yield* boundSteps(grass)
-    yield
-    if (grass.boundingSphere) grass.boundingSphere.radius += grassSway
-    group.add(grass)
+    if (this.software) {
+      yield* boundSteps(grass)
+      yield
+      if (grass.boundingSphere) grass.boundingSphere.radius += grassSway
+      group.add(grass)
+    } else {
+      const { tileLength } = groundLayout
+      const { end } = grassViewDistance
+      const rows = yield* meadowRowSteps(grass, start, tileLength, end, grassSway)
+      group.userData.grass = rows
+      group.add(rows)
+    }
     yield* this.stoneSteps(id, group)
     yield* this.sections.placeSteps(group)
     this.trunks.set(id, trunks)
@@ -1544,8 +1555,10 @@ export class Terrain {
           )
           const level = (x: number, s: number) => sampler.sample(x, s)
           const matrix = new THREE.Matrix4()
-          const grass = group.getObjectByName('meadow')
-          if (grass instanceof THREE.InstancedMesh) {
+          const { grass } = group.userData
+          if (grass instanceof MeadowRows)
+            grass.reseat((tuft) => placeGrassOnGround(tuft, sampler, id * groundLayout.tileLength))
+          else if (grass instanceof THREE.InstancedMesh) {
             for (let index = 0; index < grass.count; index++) {
               grass.getMatrixAt(index, matrix)
               placeGrassOnGround(matrix, sampler, id * groundLayout.tileLength)
@@ -1596,6 +1609,11 @@ export class Terrain {
       )
     else this.openMaterial.corridorSpan.value.set(1, 0)
     this.sections.update(this.pace.speed > 0)
+  }
+  orderMeadow(camera: THREE.Camera) {
+    this.meadowTiles.length = 0
+    for (const group of this.tiles.values()) this.meadowTiles.push(group.userData.grass)
+    this.meadowOrder.arrange(this.meadowTiles, camera)
   }
   dressGrass(settings: Settings) {
     const leafage = seasonLook(settings)?.snow
@@ -1956,7 +1974,8 @@ export class Terrain {
       if (this.meadow) this.meadow.mesh.geometry = this.blade
       for (const tile of this.tiles.values()) {
         const grass = tile.userData.grass
-        if (grass instanceof THREE.InstancedMesh) grass.geometry = this.blade
+        if (grass instanceof MeadowRows) grass.dress(this.blade)
+        else if (grass instanceof THREE.InstancedMesh) grass.geometry = this.blade
       }
     }
     this.scenery.quality = quality
@@ -1970,7 +1989,8 @@ export class Terrain {
     if (quality === 'low') {
       for (const tile of this.tiles.values()) {
         const grass = tile.userData.grass
-        if (grass instanceof THREE.InstancedMesh) grass.count = Math.min(grass.count, 2800)
+        if (grass instanceof MeadowRows) grass.thin(2800)
+        else if (grass instanceof THREE.InstancedMesh) grass.count = Math.min(grass.count, 2800)
       }
     }
   }

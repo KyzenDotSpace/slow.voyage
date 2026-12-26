@@ -3385,6 +3385,7 @@ export class RoadEngine {
     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
     this.cast?.cull(this.camera, this.sun)
     this.terrain.thin(this.camera)
+    this.terrain.orderMeadow(this.camera)
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
     const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0

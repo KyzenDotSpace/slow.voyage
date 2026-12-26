@@ -2,6 +2,7 @@ import { fullGC, heapStats } from 'bun:jsc'
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { Boulders, plantDetail } from './boulders'
+import { drawRank } from './draw-order'
 import { lightened, simplifierReady } from './light-model'
 
 await simplifierReady
@@ -80,6 +81,21 @@ describe('plants near the road', () => {
     boulders.group.children.filter((mesh) => mesh.castShadow) as THREE.InstancedMesh[]
   const shadowing = (boulders: Boulders) => listed(casting(boulders))
   const row = Array.from({ length: 80 }, (_, index) => at(index * 4))
+
+  test('small plants are drawn after the trees that hide them, stones keep their place', () => {
+    for (const rock of [false, true]) {
+      const { boulders, model } = plant()
+      model.rock = rock
+      boulders.add([at(10)], () => ({ ground: 0, slope: { x: 0, s: 0 } }), 'near')
+      look(boulders, 0)
+      const drawn = [...boulders.pictured.children, ...boulders.stand([at(400)], 0)]
+      expect(drawn.length).toBeGreaterThan(1)
+      for (const mesh of drawn)
+        expect(mesh.userData.drawRank).toBe(rock ? undefined : drawRank.herbs)
+    }
+    expect(drawRank.herbs).toBeGreaterThan(drawRank.wood)
+    expect(drawRank.herbs).toBeLessThan(drawRank.distant)
+  })
 
   test('every plant ahead is drawn once, in full close to the camera and light further away', () => {
     const { boulders, model } = plant()

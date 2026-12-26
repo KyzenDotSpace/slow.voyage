@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { BufferSwap, originAhead } from './buffer-swap'
 import type { ObstacleMaterial } from './collision'
+import { drawRank, rankObject } from './draw-order'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { skipSun } from './leaf-light'
@@ -1790,6 +1791,7 @@ export class Boulders {
           part.material,
           members.length,
         )
+        if (!model.rock) rankObject(mesh, drawRank.herbs)
         for (const [member, boulder] of members.entries())
           mesh.setMatrixAt(
             member,
@@ -1893,6 +1895,7 @@ export class Boulders {
         const material =
           pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
         const mesh = new THREE.InstancedMesh(shape(part, index), material, 0)
+        if (!pool.model.rock) rankObject(mesh, drawRank.herbs)
         mesh.instanceMatrix = drawn.matrices
         mesh.castShadow = share === 'shadow'
         mesh.receiveShadow = share !== 'shadow'

@@ -4,12 +4,14 @@ import { crossingGlow, crossingMaterial } from './crossing-build'
 import { MeadowMaterial } from './ground'
 import { guardRailMaterial } from './guard-rail'
 import { backscatterLit } from './lamps'
+import { meadowRowSteps } from './meadow-rows'
 import { roadways } from './road'
 import { RoadSurface, retroreflective } from './road-surface'
 import { batchedVertex, RoomBatch, SectionBatch, sectionBatching } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { StaticGroup } from './static-group'
+import { finished } from './steps'
 import { uploads } from './upload-desk'
 import { wireMaterial } from './utility'
 import { defaults } from './world'
@@ -640,4 +642,37 @@ test('the coarse triangles of a tile reach the card together with its full ones'
   const start = must(must(batch.drawn[0]).getGeometryRangeAt(1)).indexStart as number
   expect(index.updateRanges).toEqual([{ start, count: full + 3 }])
   batch.dispose()
+})
+
+test('the rows of a meadow reach the card in pieces before their tile is shown', () => {
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const { group } = section(scene, batch, 0, [new THREE.MeshStandardMaterial()])
+  const sown = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(),
+    new THREE.MeshStandardMaterial(),
+    900,
+  )
+  for (let index = 0; index < sown.count; index++)
+    sown.setMatrixAt(index, new THREE.Matrix4().setPosition(0, 0, -index / 10))
+  const meadow = finished(meadowRowSteps(sown, 0, 120, 200, 0.5))
+  group.add(meadow)
+  group.visible = false
+  for (const _ of batch.placeSteps(group));
+  const [row] = meadow.rows
+  expect(meadow.rows.length).toBeGreaterThan(1)
+  expect(uploads.waiting).toBeGreaterThanOrEqual(sown.count * (16 + 3) * 4)
+  uploads.flush(20_000)
+  expect(uploads.waiting).toBeGreaterThan(0)
+  expect(must(row).mesh.instanceMatrix.updateRanges.length).toBeGreaterThan(0)
+  group.visible = true
+  uploads.flush(20_000)
+  for (const { mesh } of meadow.rows) {
+    const sent = mesh.instanceMatrix.updateRanges.reduce((sum, { count }) => sum + count, 0)
+    expect(sent).toBe(mesh.count * 16)
+  }
+  batch.dispose()
+  uploads.clear()
 })
