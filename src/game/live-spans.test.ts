@@ -26,10 +26,11 @@ test('an origin step sends only the particles that can still be seen', () => {
     particles.emit(0, 1, 2, 3, 0, 0, 0, life, 1, 1, 0, tone, 1, time)
   for (let index = 0; index < 100; index++) puff(0, 1)
   particles.update(0)
+  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
+  buffer.onUploadCallback()
   for (let index = 0; index < 10; index++) puff(5, 4)
   particles.update(6)
   particles.rebase(originLayout.step)
-  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
   expect(buffer.updateRanges).toEqual([{ start: 100 * 16, count: 10 * 16 }])
   expect(buffer.array[2]).toBe(3 + originLayout.step)
   particles.dispose()
@@ -48,6 +49,7 @@ test('particles that wrap around send both ends of the pool', () => {
   puffs(capacity - 3)
   particles.update(0)
   expect(buffer.updateRanges).toEqual([])
+  buffer.onUploadCallback()
   puffs(5)
   particles.update(0)
   expect(buffer.updateRanges).toEqual([

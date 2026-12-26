@@ -798,3 +798,30 @@ test('the shore map looks ahead so that a new line is read before it is needed',
   seen.dispose()
   plain.dispose()
 })
+
+test('the shore map waits one frame when the origin steps, and shows the same afterwards', () => {
+  const height = (x: number, s: number) => Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
+  const steps = originSteps.value
+  const water = new Water(new THREE.Scene(), height)
+  const shore = water.shore as ShoreDepth
+  try {
+    water.update(0, 1000, 0)
+    const center = shore.center.clone()
+    originSteps.value += 1
+    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
+    expect(shore.center).toEqual(center)
+    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
+    const plain = new ShoreDepth(height)
+    plain.update(shoreMap.cell, 1000 + shoreMap.cell)
+    expect(shore.center).toEqual(plain.center)
+    expect(shore.baked().data).toEqual(plain.baked().data)
+    originSteps.value += 1
+    water.update(500, 9000, 0)
+    plain.update(500, 9000)
+    expect(shore.center).toEqual(plain.center)
+    plain.dispose()
+  } finally {
+    originSteps.value = steps
+    water.dispose()
+  }
+})

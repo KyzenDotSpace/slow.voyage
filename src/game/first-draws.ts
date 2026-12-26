@@ -58,6 +58,21 @@ export class FirstDraws {
   }
 }
 
+const nextFrame = () => new Promise<unknown>((resolve) => requestAnimationFrame(resolve))
+
+export async function fewAFrame(
+  jobs: readonly (() => void)[],
+  going: () => boolean,
+  frame: () => Promise<unknown> = nextFrame,
+) {
+  for (let next = 0; next < jobs.length; next += introduction.parts) {
+    await frame()
+    if (!going()) return false
+    for (const job of jobs.slice(next, next + introduction.parts)) job()
+  }
+  return going()
+}
+
 export function drawables(root: THREE.Object3D) {
   const found: Drawn[] = []
   root.traverse((part) => {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import * as THREE from 'three'
 import { drawRank, rankOf } from './draw-order'
 import { atlasShift, plantPose } from './foliage'
@@ -7,6 +7,7 @@ import { landscapeProfiles } from './landscapes'
 import { fadedMaterial } from './lod-fade'
 import { isShrub, roadsidePlanting, treeVariants } from './roadside-planting'
 import { shadowLayer } from './shadow-layer'
+import { finished } from './steps'
 import { vergeThicket } from './thicket'
 import {
   bandOf,
@@ -171,6 +172,25 @@ function frustumOf(camera: THREE.Camera) {
 }
 
 describe('pooled roadside trees', () => {
+  test('trees whose cells were read while their tile was built are drawn the same and not read again', () => {
+    const { scene, pool, sources, camera, sun } = stand(11)
+    const ready = new TreePool(scene)
+    for (const mesh of sources)
+      ready.adopt(mesh, null, finished(gridSteps(mesh, placeOf(mesh), 30)))
+    const reads = sources.map((mesh) => spyOn(mesh, 'getMatrixAt'))
+    ready.update(camera, sun)
+    for (const read of reads) expect(read).not.toHaveBeenCalled()
+    pool.update(camera, sun)
+    scene.updateMatrixWorld(true)
+    for (const pass of ['view', 'mirror', 'shade'] as const) {
+      const trees = drawn(ready, pass)
+      const same = drawn(pool, pass)
+      expect(trees.length).toBeGreaterThan(0)
+      expect(trees).toHaveLength(same.length)
+      for (const { world } of trees) expect(found(same, world)).toBeDefined()
+    }
+  })
+
   test('each tree kind is drawn once per pass instead of once per section', () => {
     const { pool, camera, sun, shapes } = stand(11)
     pool.update(camera, sun)

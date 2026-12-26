@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { drawAlone, drawables, drawInto, FirstDraws, introduction, unveiled } from './first-draws'
+import {
+  drawAlone,
+  drawables,
+  drawInto,
+  FirstDraws,
+  fewAFrame,
+  introduction,
+  unveiled,
+} from './first-draws'
 import { ReflectionProbe } from './reflection-probe'
 import { shadowTwins } from './shadow-twins'
 
@@ -135,4 +143,19 @@ test('a batch casts its first shadow through a twin that shares its parts', () =
   expect(twin.instanceCount).toBe(1)
   expect(batch.material).toBeInstanceOf(THREE.MeshStandardMaterial)
   expect(batch.parent).toBe(root)
+})
+
+test('first draws after the start are spread over frames however fast they run', async () => {
+  const done: number[] = []
+  let frame = 0
+  const next = async () => {
+    frame++
+  }
+  const jobs = Array.from({ length: 5 }, () => () => done.push(frame))
+  expect(await fewAFrame(jobs, () => true, next)).toBe(true)
+  expect(done).toEqual([1, 1, 2, 2, 3])
+  expect(introduction.parts).toBe(2)
+  done.length = 0
+  expect(await fewAFrame(jobs, () => done.length < 2, next)).toBe(false)
+  expect(done).toHaveLength(2)
 })

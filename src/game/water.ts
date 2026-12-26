@@ -456,6 +456,7 @@ export class Water {
   private reflectionStrength = { value: 0 }
   private reflectionBlur = { value: 0 }
   shore: ShoreDepth | null
+  private steps = originSteps.value
   private traced = false
   private hue = { h: 0, s: 0, l: 0 }
   private tint = new THREE.Color()
@@ -533,7 +534,10 @@ void main() {
     this.mesh.position.x = x
     this.mesh.position.z = -s
     if (this.shore) {
-      if (this.shore.update(x, s)) {
+      const stepped = originSteps.value !== this.steps
+      this.steps = originSteps.value
+      const held = stepped && this.shore.near(x, s)
+      if (!held && this.shore.update(x, s)) {
         this.traced = false
         uploads.spend(this.shore.waiting)
       }
