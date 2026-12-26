@@ -15,6 +15,7 @@ import {
 } from './boulders'
 import { CanopyIndex, canopyShade, contactSteps, shadeStops, shadeTone, tuftLight } from './canopy'
 import { driftClouds, shadeClouds } from './cloud-shade'
+import { coarseGround } from './coarse-ground'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { crossingGlow, crossingMaterial, crossingSteps } from './crossing-build'
 import { crossingsIn, prepareCrossings } from './crossings'
@@ -64,7 +65,7 @@ import {
   meadowNoise,
   vergeStart,
 } from './ground'
-import { groundLayout } from './ground-grid'
+import { groundLayout, groundOffsets } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { type GroundScout, groveKey, lightKey, tileKey } from './ground-scout'
 import { sceneryLayout } from './grove-sowing'
@@ -76,6 +77,7 @@ import { landmarkSolid, landmarkSteps, landmarksBetween } from './landmarks'
 import { fieldTone, groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { buildLead, lodGuard } from './lod-field'
+import { type ShapeStep, SteppedMeshes } from './mesh-steps'
 import {
   easyOpenLayout,
   fogHiding,
@@ -89,7 +91,15 @@ import {
 import { OpenGround } from './open-ground'
 import { easySceneryLayout, lightSceneryLayout, OpenScenery } from './open-scenery'
 import { originAlong, originSteps } from './origin'
-import { fernGeometry, palmDepth, palmGeometry, palmLayout, palmMaterial } from './palms'
+import {
+  fernDetails,
+  fernGeometry,
+  palmDepth,
+  palmDetails,
+  palmGeometry,
+  palmLayout,
+  palmMaterial,
+} from './palms'
 import { homesteadSteps } from './parked'
 import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
@@ -394,6 +404,8 @@ export class Terrain {
   palmMaterial: THREE.MeshStandardMaterial
   palms = [palmGeometry(1), palmGeometry(2), palmGeometry(3)]
   fern = fernGeometry(1)
+  private frondSteps: ShapeStep[][] = []
+  private stepped = new SteppedMeshes()
   private shoreNodes: OpenNode[] = []
   shadeMaterial: THREE.MeshBasicMaterial | null = null
   shadeDisc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
@@ -667,6 +679,26 @@ export class Terrain {
       scene.add(this.birds.mesh)
     }
   }
+  private frondsOf(kind: number, full: THREE.BufferGeometry) {
+    let steps = this.frondSteps[kind]
+    if (!steps) {
+      steps = (kind === fernKind ? fernDetails : palmDetails).map((detail) => ({
+        error: detail.error,
+        geometry: !detail.error
+          ? full
+          : kind === fernKind
+            ? fernGeometry(1, detail)
+            : palmGeometry(kind + 1, detail),
+      }))
+      this.frondSteps[kind] = steps
+      for (const { geometry } of steps) if (geometry !== full) this.sharedGeometries.push(geometry)
+    }
+    return steps
+  }
+  thin(camera: THREE.PerspectiveCamera) {
+    this.meadow?.cull(camera)
+    this.stepped.choose(camera)
+  }
   openAt = (x: number, s: number) => openSurface(this.world, x, s)
   samplerAt(s: number) {
     const id = Math.floor(s / groundLayout.tileLength)
@@ -790,6 +822,14 @@ export class Terrain {
       this.grassMaterial,
     )
     ground.name = 'ground'
+    yield
+    if (rows === groundLayout.fullRows)
+      ground.geometry.userData.coarse = yield* coarseGround(
+        ground.geometry,
+        rows,
+        groundOffsets(this.world.roadway),
+        this.world.roadway.halfWidth + roadLayout.verge + 0.01,
+      )
     yield
     this.addMesh(group, edgeSkirt(ground.geometry, rows), this.grassMaterial).name = 'ground-skirt'
     group.userData.groundRows = rows
@@ -1121,7 +1161,9 @@ export class Terrain {
         mesh.castShadow = palm
         mesh.receiveShadow = true
         mesh.instanceMatrix.needsUpdate = true
+        this.stepped.add(mesh, this.frondsOf(kind, geometry))
         group.add(mesh)
+        yield
       }
     }
     yield

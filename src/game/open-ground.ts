@@ -142,7 +142,7 @@ function gridIndices(cells: number) {
   if (known) return known
   const line = cells + 1
   const vertices = line * line + line * 4
-  const indices = indexRoom(vertices, cells * cells * 6 + cells * 48)
+  const indices = indexRoom(vertices, cells * cells * 6 + cells * 24)
   let filled = 0
   for (let row = 0; row < cells; row++)
     for (let column = 0; column < cells; column++) {
@@ -154,12 +154,14 @@ function gridIndices(cells: number) {
     const from = edgeStart(edge, cells)
     const stride = edge < 2 ? 1 : line
     const first = line * line + edge * line
+    const turned = edge === 0 || edge === 3
     for (let along = 0; along < cells; along++) {
       const a = from + along * stride
       const b = a + stride
       const c = first + along
       const d = c + 1
-      for (const corner of [a, b, c, b, d, c, a, c, b, b, c, d]) indices[filled++] = corner
+      for (const corner of turned ? [a, c, b, b, c, d] : [a, b, c, b, d, c])
+        indices[filled++] = corner
     }
   }
   grids.set(cells, indices)

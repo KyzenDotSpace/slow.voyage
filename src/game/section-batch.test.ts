@@ -619,3 +619,25 @@ test('a kind that first appears while driving gets room for a few tiles, not for
   expect(room(false)).toBe(sections)
   expect(room(true)).toBe(late)
 })
+
+test('the coarse triangles of a tile reach the card together with its full ones', () => {
+  uploads.clear()
+  const scene = new THREE.Scene()
+  const batch = new SectionBatch(scene)
+  const ground = new THREE.MeshStandardMaterial({ name: 'ground' })
+  section(scene, batch, 0, [ground])
+  batch.update()
+  const index = must(must(batch.drawn[0]).geometry.index)
+  index.clearUpdateRanges()
+  const { group, meshes } = section(scene, batch, 120, [ground])
+  const { geometry } = must(meshes[0])
+  const full = must(geometry.index).count
+  geometry.userData.coarse = { index: new Uint32Array([0, 1, 2]), error: 0.1 }
+  group.visible = false
+  for (const _ of batch.placeSteps(group));
+  group.visible = true
+  batch.update()
+  const start = must(must(batch.drawn[0]).getGeometryRangeAt(1)).indexStart as number
+  expect(index.updateRanges).toEqual([{ start, count: full + 3 }])
+  batch.dispose()
+})

@@ -4,6 +4,15 @@ import type { ObstacleMaterial } from './collision'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { skipSun } from './leaf-light'
+import {
+  bestSteps,
+  breath,
+  coarseCopy,
+  leanFocal,
+  leanSteps,
+  type PlantStep,
+  shapeStep,
+} from './lean-plants'
 import { lightened, simplifierReady } from './light-model'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
@@ -906,7 +915,14 @@ export function* boulderSteps(
 }
 
 interface PlantModel {
-  parts: { geometry: THREE.BufferGeometry; light: THREE.BufferGeometry; material: THREE.Material }[]
+  parts: {
+    geometry: THREE.BufferGeometry
+    light: THREE.BufferGeometry
+    cast?: THREE.BufferGeometry
+    solid?: boolean
+    material: THREE.Material
+  }[]
+  steps?: readonly PlantStep[]
   rock: boolean
   leafy: boolean
   glow: number
@@ -930,11 +946,13 @@ interface Pool {
   capacity: number
   girth: number
   girths: Float64Array
+  bulk: number
   sorted: boolean
   nearby: number[]
   gathered: boolean
   dirty: number[]
   mirrors: Drawn[]
+  lean: Drawn[]
 }
 
 interface PreparedKind {
@@ -950,7 +968,7 @@ export interface PreparedStones {
 }
 
 interface Drawn {
-  share: 'all' | 'close' | 'apart' | 'shadow' | 'mirrored'
+  share: 'all' | 'close' | 'apart' | 'lean' | 'shadow' | 'mirrored'
   count: number
   matrices: THREE.InstancedBufferAttribute
   meshes: THREE.InstancedMesh[]
@@ -1040,6 +1058,14 @@ class PlantSight {
     const dx = x - this.focus.x
     const dz = z - this.focus.z
     return dx * dx + dz * dz < reach * reach
+  }
+  pixels(x: number, y: number, z: number, size: number) {
+    const { eye } = this
+    const dx = x - eye.x
+    const dy = y - eye.y
+    const dz = z - eye.z
+    const away = Math.sqrt(dx * dx + dy * dy + dz * dz) - plantDetail.step
+    return (size * leanFocal) / (this.lens * Math.max(1, away))
   }
   shades(x: number, y: number, z: number, girth: number) {
     const { centre, across, upward } = this
@@ -1319,7 +1345,8 @@ export class Boulders {
           material.color.setScalar(glow * this.plantLevel)
         }
       }
-      parts.push({ geometry, light: geometry, material })
+      const solid = kind.solid > 0 && !kind.leafy && material.alphaTest === 0
+      parts.push({ geometry, light: geometry, solid, material })
     })
     if (!parts.length) {
       this.models.set(kind, null)
@@ -1339,6 +1366,20 @@ export class Boulders {
       for (const part of parts)
         if (part.material instanceof THREE.MeshStandardMaterial) {
           shadePlant(part.material, box.min.y, box.max.y - box.min.y, kind.grade)
+        }
+    const tried: PlantStep[] = []
+    for (const pixels of leanSteps.sizes) {
+      await breath()
+      tried.push(shapeStep(parts, span, pixels))
+    }
+    const steps = bestSteps(parts, tried)
+    await breath()
+    for (const part of parts) part.cast = coarseCopy(part.geometry, span, kind.size[1], part.solid)
+    if (this.models.has(kind) || this.disposed) return
+    if (!rock)
+      for (const part of parts)
+        if (part.material instanceof THREE.MeshStandardMaterial) {
+          part.material.color.setScalar(glow * this.plantLevel)
           this.coverEdge(part.material)
         }
     const base = rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping)
@@ -1348,6 +1389,7 @@ export class Boulders {
     const make = rock ? 'rock' : kind.solid === 0 ? 'soft' : 'wood'
     this.models.set(kind, {
       parts,
+      ...(steps.length ? { steps } : {}),
       rock,
       leafy: kind.leafy === true,
       glow,
@@ -1501,7 +1543,36 @@ export class Boulders {
   ) {
     const moved = this.sight.aim(camera, sun, focus)
     for (const pool of this.everyPool())
-      if (pool.band === 'standing' && (moved || !pool.sorted)) this.share(pool)
+      if (moved || !pool.sorted) {
+        if (pool.band === 'standing') this.share(pool)
+        else this.shape(pool)
+      }
+  }
+  private stepFor(pool: Pool, pixels: number) {
+    const steps = pool.model.steps ?? []
+    let chosen = -1
+    for (let step = 0; step < steps.length; step++)
+      if (pixels < (steps[step] as PlantStep).pixels) chosen = step
+    return chosen
+  }
+  private shape(pool: Pool) {
+    pool.sorted = true
+    const from = pool.matrices.array
+    let largest = 0
+    for (let slot = 0; slot < pool.slots.length; slot++) {
+      const at = slot * 16
+      const z = (from[at + 14] ?? 0) - this.anchor
+      const size = (pool.girths[slot] as number) * pool.bulk
+      largest = Math.max(
+        largest,
+        this.sight.pixels(from[at + 12] ?? 0, from[at + 13] ?? 0, z, size),
+      )
+    }
+    const step = pool.model.steps?.[this.stepFor(pool, largest)]
+    for (const { meshes } of pool.drawn)
+      for (const [index, mesh] of meshes.entries())
+        mesh.geometry =
+          step?.geometries[index] ?? (pool.model.parts[index]?.geometry as THREE.BufferGeometry)
   }
   private share(pool: Pool) {
     pool.sorted = true
@@ -1511,6 +1582,8 @@ export class Boulders {
     const close = share('close')
     const apart = share('apart') ?? close
     const shadow = share('shadow')
+    const { steps } = pool.model
+    const { lean, bulk } = pool
     for (const drawn of pool.drawn) if (drawn.share !== 'mirrored') begin(drawn)
     for (let slot = 0; slot < pool.slots.length; slot++) {
       const at = slot * 16
@@ -1519,7 +1592,10 @@ export class Boulders {
       const z = (from[at + 14] ?? 0) - pool.anchor
       const girth = girths[slot] as number
       if (this.sight.sees(x, y, z, girth)) {
-        const drawn = this.sight.near(x, z) ? close : apart
+        let drawn = steps || this.sight.near(x, z) ? close : apart
+        if (steps) {
+          drawn = lean[this.stepFor(pool, this.sight.pixels(x, y, z, girth * bulk))] ?? close
+        }
         if (drawn) pick(drawn, slot)
       }
       if (shadow && this.sight.shades(x, y, z, girth)) pick(shadow, slot)
@@ -1706,15 +1782,24 @@ export class Boulders {
       if (same) same.push(boulder)
       else sorted.set(model, [boulder])
     }
-    for (const [model, members] of sorted)
-      for (const part of model.parts) {
-        const mesh = new THREE.InstancedMesh(part.geometry, part.material, members.length)
-        for (const [index, boulder] of members.entries())
-          mesh.setMatrixAt(index, this.placed(boulder, model, farSeat(boulder, model.rock), anchor))
+    for (const [model, members] of sorted) {
+      const first = model.steps?.find(({ pixels }) => pixels >= leanSteps.sizes[0])
+      for (const [index, part] of model.parts.entries()) {
+        const mesh = new THREE.InstancedMesh(
+          first?.geometries[index] ?? part.light,
+          part.material,
+          members.length,
+        )
+        for (const [member, boulder] of members.entries())
+          mesh.setMatrixAt(
+            member,
+            this.placed(boulder, model, farSeat(boulder, model.rock), anchor),
+          )
         mesh.receiveShadow = true
         mesh.computeBoundingSphere()
         meshes.push(mesh)
       }
+    }
     return meshes
   }
   private pool(model: PlantModel, band: Pool['band']) {
@@ -1725,6 +1810,13 @@ export class Boulders {
     }
     let pool = pair.get(band)
     if (!pool) {
+      const girth = Math.max(
+        ...model.parts.map(({ geometry }) => {
+          if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+          const ball = geometry.boundingSphere
+          return ball ? ball.radius + ball.center.length() : 0
+        }),
+      )
       pool = {
         model,
         band,
@@ -1734,19 +1826,15 @@ export class Boulders {
         drawn: [],
         slots: [],
         capacity: 0,
-        girth: Math.max(
-          ...model.parts.map(({ geometry }) => {
-            if (!geometry.boundingSphere) geometry.computeBoundingSphere()
-            const ball = geometry.boundingSphere
-            return ball ? ball.radius + ball.center.length() : 0
-          }),
-        ),
+        girth,
         girths: new Float64Array(0),
+        bulk: girth > 0 ? model.span / girth : 0,
         sorted: false,
         nearby: [],
         gathered: false,
         dirty: [],
         mirrors: [],
+        lean: [],
       }
       pair.set(band, pool)
       this.poolList.push(pool)
@@ -1780,7 +1868,11 @@ export class Boulders {
   }
   private open(pool: Pool) {
     const standing = pool.band === 'standing'
-    const draw = (home: THREE.Group, share: Drawn['share'], light: boolean) => {
+    const draw = (
+      home: THREE.Group,
+      share: Drawn['share'],
+      shape: (part: PlantModel['parts'][number], index: number) => THREE.BufferGeometry,
+    ) => {
       const drawn: Drawn = {
         share,
         count: 0,
@@ -1797,10 +1889,10 @@ export class Boulders {
         free: [],
         dirty: [],
       }
-      for (const part of pool.model.parts) {
+      for (const [index, part] of pool.model.parts.entries()) {
         const material =
           pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
-        const mesh = new THREE.InstancedMesh(light ? part.light : part.geometry, material, 0)
+        const mesh = new THREE.InstancedMesh(shape(part, index), material, 0)
         mesh.instanceMatrix = drawn.matrices
         mesh.castShadow = share === 'shadow'
         mesh.receiveShadow = share !== 'shadow'
@@ -1812,18 +1904,25 @@ export class Boulders {
       }
       pool.drawn.push(drawn)
       if (share === 'mirrored') pool.mirrors.push(drawn)
+      if (share === 'lean') pool.lean.push(drawn)
     }
     if (standing) {
-      draw(this.pictured, 'close', false)
-      if (pool.model.parts.some(({ geometry, light }) => geometry !== light))
-        draw(this.pictured, 'apart', true)
-      draw(this.group, 'shadow', true)
-      for (let face = 0; face < mirrorFaces; face++) draw(this.mirrored, 'mirrored', true)
-    } else draw(this.group, 'all', false)
+      const { parts, steps } = pool.model
+      draw(this.pictured, 'close', ({ geometry }) => geometry)
+      if (steps)
+        for (const { geometries } of steps)
+          draw(this.pictured, 'lean', (part, index) => geometries[index] ?? part.light)
+      else if (parts.some(({ geometry, light }) => geometry !== light))
+        draw(this.pictured, 'apart', ({ light }) => light)
+      draw(this.group, 'shadow', ({ cast, light }) => cast ?? light)
+      for (let face = 0; face < mirrorFaces; face++)
+        draw(this.mirrored, 'mirrored', ({ cast, light }) => cast ?? light)
+    } else draw(this.group, 'all', ({ geometry }) => geometry)
     this.group.refresh()
   }
   private clear(pool: Pool) {
     pool.mirrors.length = 0
+    pool.lean.length = 0
     for (const { meshes, ahead } of pool.drawn.splice(0)) {
       ahead.drop()
       for (const mesh of meshes) {
@@ -1848,13 +1947,17 @@ export class Boulders {
     this.pools.clear()
     this.poolList.length = 0
     this.group.clear()
-    for (const model of this.models.values())
+    for (const model of this.models.values()) {
+      for (const { geometries } of model?.steps ?? [])
+        for (const geometry of geometries) geometry.dispose()
       for (const part of model?.parts ?? []) {
         part.geometry.dispose()
         part.light.dispose()
+        part.cast?.dispose()
         for (const value of Object.values(part.material))
           if (value instanceof THREE.Texture) value.dispose()
         part.material.dispose()
       }
+    }
   }
 }
