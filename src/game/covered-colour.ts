@@ -9,7 +9,18 @@ export function coveredColour(chunk: string) {
   return chunk.replace(plain, covered)
 }
 
+const written = 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );'
+export const brightestLight = 4096
+const settled = `outgoingLight = all( lessThan( abs( outgoingLight ), vec3( ${brightestLight.toFixed(1)} ) ) ) ? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );`
+
+export function settledLight(chunk: string) {
+  if (chunk.includes(settled)) return chunk
+  if (!chunk.includes(written)) throw new Error('The written light has moved')
+  return chunk.replace(written, `${settled}\n${written}`)
+}
+
 export function applyCoveredColours() {
+  ShaderChunk.opaque_fragment = settledLight(ShaderChunk.opaque_fragment)
   ShaderChunk.color_pars_vertex = coveredColour(ShaderChunk.color_pars_vertex)
   ShaderChunk.color_pars_fragment = coveredColour(ShaderChunk.color_pars_fragment)
 }

@@ -811,6 +811,8 @@ const sheerRead = `float sheerAt(vec2 q, vec2 perMetre) {
   return texture2D(fieldNoiseMap, q / ${fieldNoiseLayout.size.toFixed(1)} + originCarry(perMetre / ${fieldNoiseLayout.size.toFixed(1)})).r;
 }`
 
+export const nearestSight = 0.1
+
 const wideVaryings = `centroid varying vec4 fieldWideNear;
 centroid varying vec4 fieldWideRock;
 centroid varying vec4 fieldWideBroad;
@@ -1094,6 +1096,7 @@ vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre, vec3 mean, float fr
         '#include <color_fragment>',
         `#include <color_fragment>
 #ifdef FIELD_OPEN
+if (abs(gl_FragCoord.w - ${(0.5 / nearestSight).toFixed(1)}) > ${(0.5 / nearestSight).toFixed(1)}) discard;
 if (abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
 #endif
 float fieldReach = length(vViewPosition);

@@ -111,6 +111,12 @@ test('grass tips finer than a pixel are left out instead of breaking into dashes
   expect(1 - grassTips.loss).toBeGreaterThan(0.4)
   expect(grassVertexBody).toContain('smoothstep(4.0, 24.0, grassTexels)')
   expect(grassVertexBody).toContain('smoothstep(0.30, 1.0, grassHeight)')
-  expect(grassVertexHead).toContain('varying float grassKeep;')
-  expect(grassFragmentHead).toContain('varying float grassKeep;')
+  expect(grassVertexHead).toContain('centroid varying float grassKeep;')
+  expect(grassFragmentHead).toContain('centroid varying float grassKeep;')
+})
+
+test('what grass blends by is read inside the covered part of a pixel in both shaders', () => {
+  const read = (text: string) => text.match(/centroid varying \w+ \w+/g)?.sort() ?? []
+  expect(read(grassVertexHead).length).toBe(4)
+  expect(read(grassVertexHead)).toEqual(read(grassFragmentHead))
 })

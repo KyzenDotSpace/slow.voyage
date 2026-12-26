@@ -322,7 +322,7 @@ export function shadePlant(
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec2 plantSpan;\nvarying float plantLift;\nvarying float plantCast;',
+        '#include <common>\nuniform vec2 plantSpan;\ncentroid varying float plantLift;\nvarying float plantCast;',
       )
       .replace(
         '#include <begin_vertex>',
@@ -337,7 +337,7 @@ plantCast = 0.5;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec3 plantLow;\nuniform vec3 plantHigh;\nuniform float plantKeep;\nuniform float plantBacklight;\nvarying float plantLift;\nvarying float plantCast;',
+        '#include <common>\nuniform vec3 plantLow;\nuniform vec3 plantHigh;\nuniform float plantKeep;\nuniform float plantBacklight;\ncentroid varying float plantLift;\nvarying float plantCast;',
       )
       .replace(
         '#include <normal_fragment_begin>',
