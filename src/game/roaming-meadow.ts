@@ -38,6 +38,7 @@ export class RoamingMeadow {
   private up = new THREE.Vector3(0, 1, 0)
   private hidden = new THREE.Matrix4().makeScale(0, 0, 0)
   anchor = 0
+  private next = 0
   private whole = true
   private ahead = new BufferSwap<THREE.InstancedBufferAttribute>(16)
   private spans: {
@@ -142,6 +143,7 @@ export class RoamingMeadow {
           this.columns[slot] = filled ? column : Number.NaN
           this.rows[slot] = filled ? row : Number.NaN
           this.send(slot)
+          this.renew(slot)
         }
     return this.finish(changed)
   }
@@ -171,13 +173,24 @@ export class RoamingMeadow {
   private prepare(s: number) {
     const next = originAhead(this.anchor, s)
     if (next === this.anchor) return
+    this.next = next
     this.ahead.prepare(this.mesh.instanceMatrix, next, (values) =>
       this.shift(values, next - this.anchor),
     )
   }
 
-  private shift(values: THREE.TypedArray, shift: number) {
-    for (let index = 0; index < this.mesh.count; index++)
+  private renew(slot: number) {
+    const { perCell, anchor } = this
+    const live = this.mesh.instanceMatrix.array
+    const first = slot * perCell
+    this.ahead.renew([[first, perCell]], (values) => {
+      values.set(live.subarray(first * 16, (first + perCell) * 16), first * 16)
+      this.shift(values, this.next - anchor, first, first + perCell)
+    })
+  }
+
+  private shift(values: THREE.TypedArray, shift: number, from = 0, to = this.mesh.count) {
+    for (let index = from; index < to; index++)
       values[index * 16 + 14] = (values[index * 16 + 14] ?? 0) + shift
   }
 

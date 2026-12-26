@@ -9,7 +9,7 @@ import {
   roadLayout,
   roadPoint,
 } from './road'
-import type { Steps } from './steps'
+import { remember, type Steps } from './steps'
 
 export type CrossingKind = 'tunnel' | 'bridge'
 export type CrossingStyle = 'stone' | 'steel'
@@ -39,6 +39,7 @@ export interface CrossingWorld {
 
 export const crossingLayout = {
   stretch: 5200,
+  remembered: 256,
   margin: 700,
   scan: 20,
   probed: 8,
@@ -313,8 +314,7 @@ function advanceCrossing(world: CrossingWorld, stretch: number, deadline: number
     step = search.next()
   }
   searches.delete(stretch)
-  stretches.set(stretch, step.value)
-  return step.value
+  return remember(stretches, stretch, step.value, crossingLayout.remembered)
 }
 
 export function crossingOn(world: CrossingWorld, stretch: number) {
