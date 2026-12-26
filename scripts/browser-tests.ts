@@ -1,8 +1,11 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { relative, resolve } from 'node:path'
+import { describeTimes, describeUnfinished, readMoments, timeTests } from './browser-report'
 
 const lockWaitSeconds = 600
 const runLimitSeconds = 360
+const stopGraceSeconds = 5
 const busy = 75
 const suites = process.argv.slice(2)
 
@@ -23,7 +26,11 @@ function underLock(path: string, command: string[]) {
 async function waitForLock() {
   const path = lockFile()
   const child = Bun.spawn(underLock(path, [process.execPath, import.meta.path, ...suites]), {
-    env: { ...process.env, BROWSER_TESTS_LOCKED: 'yes' },
+    env: {
+      ...process.env,
+      BROWSER_TESTS_LOCKED: 'yes',
+      BROWSER_TESTS_ASKED: String(Date.now()),
+    },
     stdio: ['inherit', 'inherit', 'inherit'],
   })
   const code = await child.exited
@@ -35,31 +42,70 @@ async function waitForLock() {
 }
 
 async function runLocked() {
-  const deadline = Date.now() + runLimitSeconds * 1000
-  const run = async (command: string[], env: Record<string, string> = {}) => {
+  const began = Date.now()
+  const deadline = began + runLimitSeconds * 1000
+  const phases = [
+    ['waiting for the lock', began - Number(process.env.BROWSER_TESTS_ASKED ?? began)],
+  ]
+  const run = async (
+    phase: string,
+    command: string[],
+    env: Record<string, string> = {},
+    beforeStop = () => {},
+  ) => {
+    const from = Date.now()
     const child = Bun.spawn(command, {
       env: { ...process.env, ...env },
       stdio: ['inherit', 'inherit', 'inherit'],
     })
-    const timer = setTimeout(() => child.kill('SIGINT'), Math.max(0, deadline - Date.now()))
+    let stopped = false
+    let force: ReturnType<typeof setTimeout> | undefined
+    const timer = setTimeout(
+      () => {
+        stopped = true
+        beforeStop()
+        child.kill('SIGINT')
+        force = setTimeout(() => child.kill('SIGKILL'), stopGraceSeconds * 1000)
+      },
+      Math.max(0, deadline - from),
+    )
     const code = await child.exited
     clearTimeout(timer)
-    if (Date.now() >= deadline) {
+    clearTimeout(force)
+    phases.push([phase, Date.now() - from])
+    if (stopped)
       console.error(`Browser tests passed the ${runLimitSeconds} s limit and were stopped.`)
-      return 1
-    }
-    return code
+    return { code: stopped ? 1 : code }
   }
-  const built = await run([process.execPath, 'run', 'build'], { VITE_EXPOSE_VOYAGE: 'yes' })
-  if (built !== 0) return built
+  const showPhases = () =>
+    console.log(
+      `Browser run: ${phases.map(([phase, time]) => `${phase} ${(Number(time) / 1000).toFixed(1)} s`).join(', ')}, limit ${runLimitSeconds} s`,
+    )
+  const built = await run('build', [process.execPath, 'run', 'build'], {
+    VITE_EXPOSE_VOYAGE: 'yes',
+  })
+  if (built.code !== 0) {
+    showPhases()
+    return built.code
+  }
   const root = resolve('.review/tmp')
   await mkdir(root, { recursive: true })
   const scratch = await mkdtemp(resolve(root, 'browser-tests-'))
-  const code = await run([process.execPath, 'test', ...suites], {
-    TMPDIR: scratch,
-    TMP: scratch,
-    TEMP: scratch,
-  })
+  const log = resolve(scratch, 'times.jsonl')
+  const readTests = () =>
+    existsSync(log) ? timeTests(readMoments(readFileSync(log, 'utf8')), Date.now()) : []
+  let atLimit: ReturnType<typeof readTests> | null = null
+  const { code } = await run(
+    'tests',
+    [process.execPath, 'test', ...suites],
+    { TMPDIR: scratch, TMP: scratch, TEMP: scratch, BROWSER_TESTS_LOG: log },
+    () => {
+      atLimit = readTests()
+    },
+  )
+  console.log(describeTimes(atLimit ?? readTests()))
+  if (atLimit) console.error(describeUnfinished(atLimit))
+  showPhases()
   if (code === 0) await rm(scratch, { recursive: true, force: true })
   else console.error(`Browser scratch retained: ${relative(process.cwd(), scratch)}`)
   return code
