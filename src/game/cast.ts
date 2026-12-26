@@ -155,14 +155,14 @@ export function partsMaterial(source: THREE.MeshStandardMaterial, tones: THREE.C
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nflat varying vec3 vCastTone;`,
+        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nvarying vec3 vCastTone;`,
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvCastTone = castTones[int(castPart)];',
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nflat varying vec3 vCastTone;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCastTone;')
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
         'vec4 diffuseColor = vec4( vCastTone, opacity );',
