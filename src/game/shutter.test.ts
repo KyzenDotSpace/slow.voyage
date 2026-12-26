@@ -84,3 +84,33 @@ test('the still box holds mirrors that reach past the listed body width', () => 
   expect(shutter.bounds.x).toBeGreaterThanOrEqual(width + 0.3)
   expect(shutter.bounds.z).toBeGreaterThanOrEqual(2.3 + 0.4)
 })
+
+test('the blur runs on through a step of the origin as if the origin had stayed', () => {
+  const suspension = new Suspension(new World({ ...defaults }))
+  const drive = (shift: number) => {
+    const shutter = new Shutter()
+    const camera = new THREE.PerspectiveCamera(50, 1.6, 0.1, 500)
+    const car = new THREE.Group()
+    const frame = (z: number, offset: number) => {
+      car.position.set(0.3, 0.4, z)
+      camera.position.set(0.8, 2.4, z + offset + 6)
+      camera.lookAt(0.3, 1, z + offset - 10)
+      camera.updateMatrixWorld()
+      shutter.track(car, offset, 0.95, 2.3, 2.2, 1.6, suspension)
+      return shutter.sample(camera, 0.4)
+    }
+    frame(-1023.4, 0)
+    if (shift) shutter.rebase(shift)
+    return { open: frame(-1024.3, shift), shutter }
+  }
+  const still = drive(0)
+  const stepped = drive(1024)
+  expect(still.open).toBe(0.4)
+  expect(stepped.open).toBe(0.4)
+  const point = new THREE.Vector3(0.6, -0.4, -7)
+  for (const name of ['previousClip', 'subjectClip'] as const) {
+    const before = point.clone().applyMatrix4(still.shutter[name])
+    const after = point.clone().applyMatrix4(stepped.shutter[name])
+    expect(after.distanceTo(before)).toBeLessThan(1e-6)
+  }
+})

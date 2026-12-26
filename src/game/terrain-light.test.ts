@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { atmosphereProfile, sunOffset } from './atmosphere'
 import { shadeClouds } from './cloud-shade'
@@ -28,6 +28,10 @@ const suns = { day: 110, dawn: 26, sunset: 24, dusk: 10 }
 const run = Math.hypot(sunOffset.x, sunOffset.z)
 const toSun = { x: sunOffset.x / run, s: -sunOffset.z / run }
 const { texels, step, cell } = terrainLightLayout
+
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, 'document')
+})
 const tileCount = (texels / cell) ** 2
 
 function baked(height: LandSource['height'], sun = suns.day, x = 0, s = 0) {
