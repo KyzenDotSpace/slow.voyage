@@ -108,7 +108,7 @@ import { prepareBatching, SectionBatch } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { shoreMaterial, villageClearing } from './shores'
-import { furnitureMaterial } from './slender'
+import { furnitureMaterial, pictureLines } from './slender'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, mergeSteps, type Steps, sift } from './steps'
@@ -619,8 +619,10 @@ export class Terrain {
       side: THREE.DoubleSide,
       roughness: 1,
     })
+    const lines = pictureLines(material)
     material.onBeforeCompile = (shader) => {
       shader.uniforms.windTime = this.windTime
+      shader.uniforms.slenderLines = lines
       shader.uniforms.grassReach = { value: new THREE.Vector2(reach.full, reach.end) }
       shader.uniforms.groveWind = this.foliage.wind
       shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
@@ -647,7 +649,7 @@ export class Terrain {
         )
         .replace(
           '#include <alphatest_fragment>',
-          `#include <alphatest_fragment>\n${grassFragmentColor}`,
+          `diffuseColor.a *= grassKeep;\n#include <alphatest_fragment>\n${grassFragmentColor}`,
         )
         .replace('#include <opaque_fragment>', grassLighting)
     }

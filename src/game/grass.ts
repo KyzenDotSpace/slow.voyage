@@ -97,9 +97,15 @@ outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunli
 #endif
 #include <opaque_fragment>`
 
+export const grassTexelsPerMetre = 512 / 0.75
+
+export const grassTips = { fine: 4, coarse: 24, from: 0.3, loss: 0.5 } as const
+
 export const grassVertexHead = `uniform float windTime;
 uniform vec2 groveWind;
 uniform vec2 grassReach;
+uniform float slenderLines;
+varying float grassKeep;
 uniform float fieldFrost;
 varying vec3 fieldGrassField;
 varying float fieldGrassVariation;
@@ -149,9 +155,12 @@ float wind = sin(root.x * 0.3 + root.z * 0.15 + originPhase(0.15) + windTime * 1
 float flutter=sin(root.z*1.43+originPhase(1.43)+windTime*3.7+fieldGrassVariation*4.0);
 transformed.xz += vec2(wind + flutter*0.36, wind * 0.6) * position.y * position.y * 0.15 * groveWind.y;
 float grassDistance = length((viewMatrix * vec4(root, 1.0)).xyz);
-transformed *= 1.0 - smoothstep(grassReach.x, grassReach.y, grassDistance);`
+transformed *= 1.0 - smoothstep(grassReach.x, grassReach.y, grassDistance);
+float grassTexels = grassDistance * ${(2 * grassTexelsPerMetre).toFixed(1)} / (projectionMatrix[1][1] * slenderLines);
+grassKeep = 1.0 - ${grassTips.loss.toFixed(2)} * smoothstep(${grassTips.fine.toFixed(1)}, ${grassTips.coarse.toFixed(1)}, grassTexels) * smoothstep(${grassTips.from.toFixed(2)}, 1.0, grassHeight);`
 
-export const grassFragmentHead = `varying vec3 fieldGrassField;
+export const grassFragmentHead = `varying float grassKeep;
+varying vec3 fieldGrassField;
 varying float fieldGrassVariation;
 varying vec3 fieldGrassNormal;
 varying float grassLush;

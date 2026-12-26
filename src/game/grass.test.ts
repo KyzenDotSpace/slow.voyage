@@ -1,13 +1,19 @@
 import { expect, test } from 'bun:test'
 import {
+  grassAtlas,
   grassAtlasCell,
   grassBloom,
   grassDead,
   grassFragmentColor,
+  grassFragmentHead,
+  grassGeometry,
   grassKinds,
   grassLighting,
   grassLook,
+  grassTexelsPerMetre,
+  grassTips,
   grassVertexBody,
+  grassVertexHead,
   slopeHeight,
   vergeBand,
   vergeHeight,
@@ -94,4 +100,17 @@ test('a band of taller, uneven grass runs a few metres out from the verge and se
   }
   const peaks = Array.from({ length: 80 }, (_, index) => vergeBand(4, index * 5))
   expect(Math.max(...peaks) - Math.min(...peaks)).toBeGreaterThan(rise * 0.5)
+})
+
+test('grass tips finer than a pixel are left out instead of breaking into dashes', () => {
+  expect(grassTexelsPerMetre).toBeCloseTo(
+    grassAtlas.cell / ((grassGeometry().boundingBox?.max.x ?? 0) * 2),
+    3,
+  )
+  expect(grassTips.coarse).toBeGreaterThan(grassTips.fine)
+  expect(1 - grassTips.loss).toBeGreaterThan(0.4)
+  expect(grassVertexBody).toContain('smoothstep(4.0, 24.0, grassTexels)')
+  expect(grassVertexBody).toContain('smoothstep(0.30, 1.0, grassHeight)')
+  expect(grassVertexHead).toContain('varying float grassKeep;')
+  expect(grassFragmentHead).toContain('varying float grassKeep;')
 })
