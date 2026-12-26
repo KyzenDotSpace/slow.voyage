@@ -151,6 +151,16 @@ export class Corridor {
   pace = new Float64Array(size)
   clock = new Float64Array(size)
   design = 25
+  private cos = new Float64Array(size)
+  private sin = new Float64Array(size)
+  private centreX = new Float64Array(size)
+  private centreS = new Float64Array(size)
+  private onward = new Float64Array(size)
+  private views = new Float64Array(size).fill(Number.NaN)
+  private viewLane = Number.NaN
+  private viewEye = Number.NaN
+  private viewReach = Number.NaN
+  private viewHalf = Number.NaN
 
   build(
     world: Pick<World, 'road'>,
@@ -164,6 +174,7 @@ export class Corridor {
     const count = size
     this.count = count
     this.from = from
+    this.views.fill(Number.NaN)
     for (let j = 0; j < count; j++) {
       const s = from + j * step
       const road = world.road(s)
@@ -171,6 +182,8 @@ export class Corridor {
       this.x[j] = road.x
       this.y[j] = road.y
       this.yaw[j] = road.yaw
+      this.cos[j] = Math.cos(road.yaw)
+      this.sin[j] = Math.sin(road.yaw)
     }
     this.arc[0] = 0
     for (let j = 1; j < count; j++)
@@ -253,41 +266,69 @@ export class Corridor {
 
   sight(eyeX: number, eyeS: number, eyeY: number, lane: number, reach: number, half: number) {
     const { step, height } = overtaking
+    const { x, y, s, cos, sin, arc, count, centreX, centreS, onward } = this
     const first = Math.max(1, Math.ceil((eyeS - this.from) / step))
     const base = this.arcAt(eyeS)
     let seen = first
-    for (let k = first + 1; k < this.count; k++) {
-      const yaw = this.yaw[k] as number
-      const targetX = (this.x[k] as number) + Math.cos(yaw) * lane - eyeX
-      const targetS = (this.s[k] as number) + Math.sin(yaw) * lane - eyeS
-      const targetY = (this.y[k] as number) + height - eyeY
+    for (let k = first + 1; k < count; k++) {
+      const nearer = k - 1
+      const besideX = (x[nearer] as number) - eyeX
+      const besideS = (s[nearer] as number) - eyeS
+      centreX[nearer] = besideX
+      centreS[nearer] = besideS
+      onward[nearer] = besideX * -(sin[nearer] as number) + besideS * (cos[nearer] as number)
+      const targetX = (x[k] as number) + (cos[k] as number) * lane - eyeX
+      const targetS = (s[k] as number) + (sin[k] as number) * lane - eyeS
+      const targetY = (y[k] as number) + height - eyeY
       let blocked = false
       for (let j = first; j < k; j++) {
-        const turn = this.yaw[j] as number
-        const tangentX = -Math.sin(turn)
-        const tangentS = Math.cos(turn)
-        const across = targetX * tangentX + targetS * tangentS
+        const turnCos = cos[j] as number
+        const turnSin = sin[j] as number
+        const across = targetX * -turnSin + targetS * turnCos
         if (across <= 0.000001) continue
-        const centreX = (this.x[j] as number) - eyeX
-        const centreS = (this.s[j] as number) - eyeS
-        const t = (centreX * tangentX + centreS * tangentS) / across
+        const t = (onward[j] as number) / across
         if (t <= 0 || t >= 1) continue
         const lateral =
-          (targetX * t - centreX) * Math.cos(turn) + (targetS * t - centreS) * Math.sin(turn)
-        if (Math.abs(lateral) > half) {
-          blocked = true
-          break
-        }
-        if (eyeY + targetY * t < (this.y[j] as number) + 0.1) {
+          (targetX * t - (centreX[j] as number)) * turnCos +
+          (targetS * t - (centreS[j] as number)) * turnSin
+        if (Math.abs(lateral) > half || eyeY + targetY * t < (y[j] as number) + 0.1) {
           blocked = true
           break
         }
       }
       if (blocked) break
       seen = k
-      if ((this.arc[k] as number) - base >= reach) break
+      if ((arc[k] as number) - base >= reach) break
     }
-    return Math.min(reach, (this.arc[seen] as number) - base)
+    return Math.min(reach, (arc[seen] as number) - base)
+  }
+
+  view(sample: number, lane: number, eye: number, reach: number, half: number) {
+    if (
+      this.viewLane !== lane ||
+      this.viewEye !== eye ||
+      this.viewReach !== reach ||
+      this.viewHalf !== half
+    ) {
+      this.views.fill(Number.NaN)
+      this.viewLane = lane
+      this.viewEye = eye
+      this.viewReach = reach
+      this.viewHalf = half
+    }
+    const index = clamp(sample, 1, this.count - 2)
+    const known = this.views[index] as number
+    if (!Number.isNaN(known)) return known
+    const seen = this.sight(
+      (this.x[index] as number) + (this.cos[index] as number) * lane,
+      (this.s[index] as number) + (this.sin[index] as number) * lane,
+      (this.y[index] as number) + eye,
+      -lane,
+      reach,
+      half,
+    )
+    this.views[index] = seen
+    return seen
   }
 }
 
@@ -984,20 +1025,13 @@ export class Overtaker {
   }
 
   private sightAt(sample: number, context: Context) {
-    const corridor = this.corridor
-    const index = clamp(sample, 1, corridor.count - 2)
-    const yaw = corridor.yaw[index] as number
-    const lane = this.side * this.lane
-    const eye = driverEye(context.settings.vehicle, context.settings.bike).y
-    return corridor.sight(
-      (corridor.x[index] as number) + Math.cos(yaw) * lane,
-      (corridor.s[index] as number) + Math.sin(yaw) * lane,
-      (corridor.y[index] as number) + eye,
-      -lane,
-      sightReach(context.settings.weather),
-      context.car.world.roadway.halfWidth +
-        roadLayout.verge +
-        overtaking.roadside[context.settings.landscape],
+    const { settings, car } = context
+    return this.corridor.view(
+      sample,
+      this.side * this.lane,
+      driverEye(settings.vehicle, settings.bike).y,
+      sightReach(settings.weather),
+      car.world.roadway.halfWidth + roadLayout.verge + overtaking.roadside[settings.landscape],
     )
   }
 

@@ -439,3 +439,26 @@ no program should be made after the first 5 s. These rules keep it so:
   appears while driving gets room for `sectionBatching.late` tiles.
 - The log counts buffers made by size alone as `reserved`, apart from the bytes sent. A browser may
   still clear them, so keep them small while driving.
+
+## Other parts at 200 km/h
+
+`--parts` makes `scripts/stream-steps.ts` keep the time of every named part in every frame.
+`scripts/drive-parts.ts` reads those files and lists the middle of the rounds for each frame, and how
+often a part passed 4 ms in every round. A frame that is slow in one round only is a pause of the
+machine. `scripts/drive-paths.ts` lets the self-driving car steer by itself in two builds and tells
+the first frame in which the two paths differ, with distance, hits, rescues, time off the road and
+the largest sideways acceleration.
+
+```sh
+bun scripts/stream-steps.ts --root=.review/drive/before,dist/client --rounds=3 --parts --out=.review/drive/runs.json
+bun scripts/drive-parts.ts --runs=.review/drive/runs.json --least=2
+bun scripts/drive-paths.ts --root=.review/drive/before,dist/client --speeds=100,200 --lanes=4
+```
+
+- The self-driving car plans every 0.1 s. It reads each list of trunks once per search, and what it
+  has worked out about the sight along the road is kept until the corridor is built again.
+- People and animals are planned two slots ahead in slices, and at most one model is copied a frame.
+- The minimap reads three rows of heights a frame.
+- One pool of trees moves its anchor per frame, unless a pool is twice as far away as allowed.
+- Each group of stones and small plants keeps an anchor of its own. At an origin step one group
+  follows per frame and swaps to its twin, and the twins are filled one group a frame before it.

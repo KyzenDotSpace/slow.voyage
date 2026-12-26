@@ -201,6 +201,18 @@ export interface RacingLine {
   limit: number
 }
 
+interface Beside {
+  s: number
+  offset: number
+  stamp: number
+}
+
+interface Row {
+  along: number[]
+  places: (Beside | null | undefined)[]
+  stamp: number
+}
+
 export function fenceSolids(car: CarPhysics, from: number, to: number) {
   const spans: FenceSpan[] = []
   for (let s = from; s <= to; s += 40) car.fences(s, spans, 24)
@@ -281,7 +293,11 @@ export class Pilot {
   rescues = 0
   overtake = new Overtaker()
   hazards: { s: number; offset: number; radius: number; wide: boolean }[] = []
-  private nearRoad = new WeakMap<Trunk, { s: number; offset: number; stamp: number } | null>()
+  lists: ((s: number, x: number, rows: (readonly Trunk[])[], loose: Trunk[]) => void) | null = null
+  private nearRoad = new WeakMap<Trunk, Beside | null>()
+  private rows = new WeakMap<readonly Trunk[], Row>()
+  private standing: (readonly Trunk[])[] = []
+  private loose: Trunk[] = []
   private stamp = 0
   private gathered = Number.NEGATIVE_INFINITY
   private watchClock = 0
@@ -1137,35 +1153,92 @@ export class Pilot {
 
   private gather(car: CarPhysics, from: number, to: number) {
     const world = car.world
-    const { sample, band, low } = racecraft.hazard
+    const { sample, band } = racecraft.hazard
     const edge = world.roadway.halfWidth + band
-    const list = this.hazards
-    list.length = 0
+    this.hazards.length = 0
     const stamp = ++this.stamp
-    for (let s = from; s <= to + sample; s += sample) {
-      for (const solid of car.trunks(s, world.road(s).x)) {
-        if (solid.s < from - sample || solid.s > to + sample) continue
-        let known = this.nearRoad.get(solid)
-        if (known === undefined) {
-          const centre = world.road(solid.s)
-          known = null
-          if (Math.abs(solid.x - centre.x) * Math.cos(centre.yaw) < edge + solid.radius + 3) {
-            const frame = roadCoordinates(world, solid.x, solid.s)
-            if (Math.abs(frame.distance) - solid.radius < edge && solid.top - frame.road.y > low)
-              known = { s: frame.s, offset: frame.distance, stamp: 0 }
-          }
-          this.nearRoad.set(solid, known)
-        }
-        if (!known || known.stamp === stamp) continue
-        known.stamp = stamp
-        list.push({
-          s: known.s,
-          offset: known.offset,
-          radius: solid.radius,
-          wide: solid.material === 'car' || solid.material === 'animal',
-        })
-      }
+    const { lists, standing, loose } = this
+    const least = from - sample
+    const most = to + sample
+    for (let s = from; s <= most; s += sample) {
+      const x = world.road(s).x
+      let solids: Iterable<Trunk> = loose
+      if (lists) {
+        standing.length = loose.length = 0
+        lists(s, x, standing, loose)
+        for (const trunks of standing) this.gatherRow(world, trunks, least, most, edge)
+      } else solids = car.trunks(s, x)
+      for (const solid of solids)
+        if (solid.s >= least && solid.s <= most)
+          this.beware(solid, this.besideRoad(world, solid, edge), stamp)
     }
+  }
+
+  private gatherRow(
+    world: World,
+    trunks: readonly Trunk[],
+    least: number,
+    most: number,
+    edge: number,
+  ) {
+    const row = this.rowOf(trunks)
+    if (row.stamp === this.stamp) return
+    row.stamp = this.stamp
+    const { along, places } = row
+    for (let index = 0; index < along.length; index++) {
+      const at = along[index] as number
+      if (at < least || at > most) continue
+      let known = places[index]
+      if (known === null) continue
+      const solid = trunks[index] as Trunk
+      if (known === undefined) {
+        known = this.besideRoad(world, solid, edge)
+        places[index] = known
+      }
+      this.beware(solid, known, this.stamp)
+    }
+  }
+
+  private rowOf(solids: readonly Trunk[]) {
+    let row = this.rows.get(solids)
+    if (row?.along.length !== solids.length) {
+      row = {
+        along: solids.map((solid) => solid.s),
+        places: new Array<undefined>(solids.length).fill(undefined),
+        stamp: 0,
+      }
+      this.rows.set(solids, row)
+    }
+    return row
+  }
+
+  private besideRoad(world: World, solid: Trunk, edge: number) {
+    let known = this.nearRoad.get(solid)
+    if (known === undefined) {
+      const centre = world.road(solid.s)
+      known = null
+      if (Math.abs(solid.x - centre.x) * Math.cos(centre.yaw) < edge + solid.radius + 3) {
+        const frame = roadCoordinates(world, solid.x, solid.s)
+        if (
+          Math.abs(frame.distance) - solid.radius < edge &&
+          solid.top - frame.road.y > racecraft.hazard.low
+        )
+          known = { s: frame.s, offset: frame.distance, stamp: 0 }
+      }
+      this.nearRoad.set(solid, known)
+    }
+    return known
+  }
+
+  private beware(solid: Trunk, known: Beside | null, stamp: number) {
+    if (!known || known.stamp === stamp) return
+    known.stamp = stamp
+    this.hazards.push({
+      s: known.s,
+      offset: known.offset,
+      radius: solid.radius,
+      wide: solid.material === 'car' || solid.material === 'animal',
+    })
   }
 
   private avoid(

@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bodyFootprint } from './car-bodies'
 import { Director } from './director'
+import { landscapeIds } from './landscapes'
 import { Corridor, overtaking } from './overtake'
 import { CarPhysics } from './physics'
 import { Pilot } from './pilot'
@@ -522,6 +523,89 @@ test('sight reaches far on a flat straight and stops at a crest and inside a ben
   const bend = new Bend(settings)
   corridor.build(bend, 800, 7)
   expect(corridor.sight(2, 860, 1.15, -2, 2000, 7.3)).toBeLessThan(220)
+})
+
+function pairwiseSight(
+  corridor: Corridor,
+  eyeX: number,
+  eyeS: number,
+  eyeY: number,
+  lane: number,
+  reach: number,
+  half: number,
+) {
+  const { step, height } = overtaking
+  const at = (list: Float64Array, index: number) => list[index] as number
+  const first = Math.max(1, Math.ceil((eyeS - corridor.from) / step))
+  const base = corridor.arcAt(eyeS)
+  let seen = first
+  for (let k = first + 1; k < corridor.count; k++) {
+    const yaw = at(corridor.yaw, k)
+    const targetX = at(corridor.x, k) + Math.cos(yaw) * lane - eyeX
+    const targetS = at(corridor.s, k) + Math.sin(yaw) * lane - eyeS
+    const targetY = at(corridor.y, k) + height - eyeY
+    for (let j = first; j < k; j++) {
+      const turn = at(corridor.yaw, j)
+      const across = targetX * -Math.sin(turn) + targetS * Math.cos(turn)
+      if (across <= 0.000001) continue
+      const centreX = at(corridor.x, j) - eyeX
+      const centreS = at(corridor.s, j) - eyeS
+      const t = (centreX * -Math.sin(turn) + centreS * Math.cos(turn)) / across
+      if (t <= 0 || t >= 1) continue
+      const lateral =
+        (targetX * t - centreX) * Math.cos(turn) + (targetS * t - centreS) * Math.sin(turn)
+      if (Math.abs(lateral) > half || eyeY + targetY * t < at(corridor.y, j) + 0.1)
+        return Math.min(reach, at(corridor.arc, seen) - base)
+    }
+    seen = k
+    if (at(corridor.arc, k) - base >= reach) break
+  }
+  return Math.min(reach, at(corridor.arc, seen) - base)
+}
+
+test('stored angles and remembered views give exactly the sight worked out pair by pair', () => {
+  const corridor = new Corridor()
+  for (const landscape of landscapeIds)
+    for (const roadMode of ['winding', 'straight'] as const) {
+      const world = new World({ ...defaults, landscape, roadMode })
+      for (let from = 100; from < 9000; from += 1711.3) {
+        corridor.build(world, from, 7, 40)
+        for (let sample = 3; sample < corridor.count; sample += 17)
+          for (const lane of [2, -1.5]) {
+            const yaw = corridor.yaw[sample] as number
+            const eye = [
+              (corridor.x[sample] as number) + Math.cos(yaw) * lane,
+              (corridor.s[sample] as number) + Math.sin(yaw) * lane,
+              (corridor.y[sample] as number) + 1.15,
+            ] as const
+            const truth = pairwiseSight(corridor, ...eye, -lane, 860, 12)
+            expect(corridor.sight(...eye, -lane, 860, 12)).toBe(truth)
+            if (sample > corridor.count - 2) continue
+            expect(corridor.view(sample, lane, 1.15, 860, 12)).toBe(truth)
+            expect(corridor.view(sample, lane, 1.15, 860, 12)).toBe(truth)
+          }
+      }
+    }
+})
+
+test('a view is worked out once for each place until the road ahead is read again', () => {
+  const corridor = new Corridor()
+  const world = new World({ ...defaults, landscape: 'fjord' })
+  let looks = 0
+  const sight = corridor.sight.bind(corridor)
+  corridor.sight = (...values) => {
+    looks++
+    return sight(...values)
+  }
+  corridor.build(world, 100, 7)
+  for (let round = 0; round < 5; round++)
+    for (let sample = 20; sample < 48; sample++) corridor.view(sample, 2, 1.15, 860, 12)
+  expect(looks).toBe(28)
+  corridor.view(20, -2, 1.15, 860, 12)
+  expect(looks).toBe(29)
+  corridor.build(world, 105, 7)
+  corridor.view(20, -2, 1.15, 860, 12)
+  expect(looks).toBe(30)
 })
 
 test('the cinematic autodrive camera cuts to live overtakes as they happen', async () => {
