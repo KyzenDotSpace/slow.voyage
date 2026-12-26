@@ -16,6 +16,7 @@ import {
   vergeStart,
 } from './ground'
 import { landscapeIds, landscapeProfiles } from './landscapes'
+import { moorTones } from './moor'
 import { roadways } from './road'
 import { defaults } from './world'
 
@@ -219,7 +220,13 @@ test('fields break into scrub, straw, terraces and scree, and rock stops tiling 
   expect(source).toContain(`uv * ${rockFacing.farScale.toFixed(2)}`)
   expect(rockFacing.farScale).toBeLessThan(0.5)
   expect(plain.material.defines).toHaveProperty('FIELD_PLAIN')
-  expect(full.shader.uniforms.fieldBreakup?.value).toBe(1)
+  expect(full.shader.uniforms.fieldBreakup?.value).toBe(moorTones(defaults)?.breakup)
+  const alpine = new MeadowMaterial(
+    new THREE.Texture(),
+    { ...defaults, landscape: 'alpine' },
+    false,
+  )
+  expect(alpine.fieldUniforms.fieldBreakup.value).toBe(1)
   const winter = new MeadowMaterial(new THREE.Texture(), { ...defaults, season: 'winter' }, false)
   expect(winter.fieldUniforms.fieldBreakup.value).toBe(groundBreakup.winter)
   expect(winter.fieldUniforms.fieldScrubTint.value.toArray()).toEqual([...groundBreakup.frost])

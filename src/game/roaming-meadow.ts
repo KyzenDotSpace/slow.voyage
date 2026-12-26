@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { smoothStep } from './field'
 import { slopeHeight } from './grass'
 import type { GroundSampler } from './ground-sample'
+import { tintTuft } from './moor'
 import { nextOrigin } from './origin'
 import { Draws, type World } from './world'
 
@@ -204,12 +205,13 @@ export class RoamingMeadow {
       values[1] = xSlope * values[0] + zSlope * values[2]
       values[9] = xSlope * values[8] + zSlope * values[10]
       this.mesh.setMatrixAt(first + index, this.matrix)
+      this.color
+        .copy(this.palette.base)
+        .lerp(this.palette.light, 0.12 + shade * 0.7)
+        .multiplyScalar(0.88 + shade * 0.2)
       this.mesh.setColorAt(
         first + index,
-        this.color
-          .copy(this.palette.base)
-          .lerp(this.palette.light, 0.12 + shade * 0.7)
-          .multiplyScalar(0.88 + shade * 0.2),
+        tintTuft(this.color, this.world, x, s, elevation, ground.normal.y),
       )
     }
     return complete

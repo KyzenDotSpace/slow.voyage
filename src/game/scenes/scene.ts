@@ -70,6 +70,7 @@ export interface FloraGroup {
   woodland?: number
   light?: number
   understorey?: boolean
+  patch?: MoorKind
 }
 
 export interface GroundTones {
@@ -77,7 +78,22 @@ export interface GroundTones {
   light: string
 }
 
+export type MoorKind = 'heather' | 'bracken' | 'moss' | 'grass' | 'crag'
+
+export interface MoorTones {
+  grass: string
+  heather: string
+  bloom: string
+  bracken: string
+  moss: string
+  peat: string
+  crag: string
+  path: string
+  breakup: number
+}
+
 export interface FieldTones {
+  moor?: MoorTones
   dry: string
   dryness: number
   shade: Tone

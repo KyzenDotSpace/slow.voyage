@@ -23,7 +23,6 @@ test('the low sun is warm but not orange, over a sky that is warm at the horizon
     expect(sun.g).toBeGreaterThan(sun.b)
     expect(sun.g / sun.r).toBeGreaterThan(0.45)
     expect(sky.b).toBeGreaterThan(sky.r * 1.8)
-    if (landscape === 'highlands') continue
     const horizon = new THREE.Color(profile.horizon)
     expect(horizon.r).toBeGreaterThan(horizon.b)
   }

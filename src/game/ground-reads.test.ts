@@ -19,7 +19,7 @@ const wideNames = [
 ]
 const vertexInputs = 'uniform mat4 modelMatrix; attribute vec3 position; attribute vec3 normal;\n'
 const pixelInputs =
-  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame;\n'
+  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec3 vColor; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame;\n'
 const kept = [
   'map_fragment',
   'normal_fragment_begin',
@@ -230,6 +230,7 @@ async function sampled(
     uniforms[key] = value instanceof THREE.Color ? value.toArray() : value
   }
   uniforms.fieldFrost = snowCover(settings)
+  uniforms.fieldMoor = 0
   Object.assign(uniforms, samplers)
   const place: Surface = surfaces[name]
   const seed = [...`${settings.landscape}${settings.season}${name}`].reduce(

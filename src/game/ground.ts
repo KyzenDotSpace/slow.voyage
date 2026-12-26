@@ -9,6 +9,7 @@ import {
 import { sharpness } from './graphics'
 import { groundLayout, groundOffsets } from './ground-grid'
 import { landscapeProfiles, seasonLook } from './landscapes'
+import { dressMoor, MoorField, moorShader, moorTones, moorUniforms } from './moor'
 import { openLayout } from './open-grid'
 import { originSteps } from './origin'
 import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
@@ -151,6 +152,7 @@ export class GroundWriter {
   private sheet: Sheet
   private rough: Rough
   private frame = new RoadFrame()
+  private moor: MoorField | null
 
   constructor(
     private world: World,
@@ -162,6 +164,7 @@ export class GroundWriter {
     this.shore = new THREE.Color(world.settings.season === 'winter' ? '#dde3dc' : '#c5c1a3')
     this.sheet = spareSheets.get(vertices)?.pop() ?? new Sheet(vertices)
     this.rough = takeRough(vertices)
+    this.moor = moorTones(world.settings) ? MoorField.of(world) : null
   }
 
   private forward: number[] = []
@@ -252,9 +255,8 @@ export class GroundWriter {
         clamp((elevation - profile.snowLine) / 80, 0, 1) *
           clamp((normal.y - snowHold.steep[0]) / (snowHold.steep[1] - snowHold.steep[0]), 0, 1),
       )
-    sheet.color[at] = color.r
-    sheet.color[at + 1] = color.g
-    sheet.color[at + 2] = color.b
+    if (this.moor) this.moor.write(sheet.color, at, x, s, elevation, normal.y, this.span)
+    else color.toArray(sheet.color, at)
     let forest = 0
     if (profile.woodland && elevation > 0.7) {
       const grove = woodlandCoverage(x, s, settings.seed, settings.landscape)
@@ -764,6 +766,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldRockColorMap: { value: rock.albedo },
     fieldRockLayers: { value: 2 },
     fieldStoneMap: { value: null as THREE.Texture | null },
+    ...moorUniforms(),
   }
 }
 
@@ -880,6 +883,7 @@ uniform float fieldFoam;
 uniform sampler2D fieldRockMap;
 uniform sampler2D fieldRockColorMap;
 uniform float fieldRockLayers;
+${moorShader.head}
 ${meadowNoise}
 ${fieldPartsShader}
 ${sheerRead}
@@ -941,7 +945,7 @@ bool fieldSnowy = fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 30.0;
 bool fieldBuried = fieldFrost >= 0.001 && rockBlend <= 0.0;
 bool fieldCovered = fieldBuried || rockBlend >= 1.0 && (fieldFrost >= 1.0 || cutFace <= 0.0 && sheerFace <= 0.0);
 float dryBlend = smoothstep(0.35, 0.7, fieldVariation) * fieldDryness;
-diffuseColor.rgb = mix(diffuseColor.rgb, fieldDryGrass * sampledDiffuseColor.rgb, dryBlend);
+${moorShader.patches} else diffuseColor.rgb = mix(diffuseColor.rgb, fieldDryGrass * sampledDiffuseColor.rgb, dryBlend);
 diffuseColor.rgb *= mix(vec3(1.0), fieldMeadowShade, smoothstep(0.28, 0.68, ${handedOver('fieldWideNear.y', `fieldVariationAt(${wideMeadow})`)}));
 diffuseColor.rgb *= 0.78 + fieldVariation * 0.4;
 float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;
@@ -984,10 +988,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, fieldDryGrass * sampledDiffuseColor.rgb
 float fieldAltitude = smoothstep(30.0, 150.0, fieldHeight + (fieldPatch - 0.5) * 60.0);
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(fieldDryGrass, fieldSoil, 0.35) * sampledDiffuseColor.rgb * 0.85, fieldAltitude * 0.4 * fieldBreakup);
 float fieldStep = fieldHeight * 5.5 + fieldClump * 7.0;
+${moorShader.paths} else {
 float fieldTerrace = smoothstep(0.55, 0.95, sin(fieldStep) * 0.5 + 0.5)
   * smoothstep(0.1, 0.22, fieldSlope) * (1.0 - smoothstep(0.45, 0.6, fieldSlope))
   * (1.0 - smoothstep(0.6, 1.6, fwidth(fieldStep))) * smoothstep(0.5, 0.64, fieldPatch);
 diffuseColor.rgb *= 1.0 - fieldTerrace * 0.12 * fieldBreakup;
+}
 float fieldLoose = clamp((fieldClump * 0.6 + fieldPatch * 0.4 - 0.5) * 2.4 + 0.5, 0.0, 1.0);
 fieldScree = smoothstep(0.0, 0.12, fieldSlope - mix(0.56, 0.2, fieldLoose)) * fieldBreakup;
 #endif
@@ -1338,6 +1344,10 @@ if (fieldSwardFar > 0.0) {
 #endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_physical_fragment>',
+        `${moorShader.gloss}\n#include <lights_physical_fragment>`,
+      )
+      shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS > 0
@@ -1425,7 +1435,10 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
     this.fieldUniforms.fieldScrubTint.value.fromArray(
       winter ? groundBreakup.frost : sand ? groundBreakup.pavement : groundBreakup.scrub,
     )
-    this.fieldUniforms.fieldBreakup.value = winter ? groundBreakup.winter : 1
+    this.fieldUniforms.fieldBreakup.value = winter
+      ? groundBreakup.winter
+      : (moorTones(settings)?.breakup ?? 1)
+    dressMoor(this.fieldUniforms, settings)
     this.fieldUniforms.fieldSand.value = sand ? 1 : 0
     this.fieldUniforms.fieldCrag.value = landscapeProfiles[settings.landscape].crags ? 1 : 0
     this.fieldUniforms.fieldSheer.value = sheerSlope(landscapeProfiles[settings.landscape].sheer)

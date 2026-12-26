@@ -22,7 +22,7 @@ import {
   terrainField,
   type Wave,
 } from '../field'
-import type { FieldTones, FloraGroup, Landform, RoadsideKind, Scene } from './scene'
+import type { FieldTones, FloraGroup, Landform, MoorTones, RoadsideKind, Scene } from './scene'
 import { hillBrush, smallBush, stockRocks } from './stock'
 
 type Span = RoadsideKind['size']
@@ -81,19 +81,20 @@ const flora: FloraGroup[] = [
   },
   {
     ...dry,
-    kinds: ['heather', 'heather', 'heatherDark', 'heatherDark', 'deerGrass', 'deerGrass'],
-    count: 300,
-    patchSize: 16,
+    kinds: ['heather', 'heather', 'heatherDark', 'heatherDark', 'heatherDark'],
+    count: 215,
+    patch: 'heather',
     band: [4.6, 50],
     bias: 1.8,
   },
-  { ...dry, kinds: ['deerGrass'], count: 30, band: [6, 50], bias: 1.2, slope: 0.4, patchSize: 8 },
+  { ...dry, kinds: ['deerGrass'], count: 160, band: [4.6, 50], bias: 1.6, patch: 'grass' },
   {
     kinds: ['bracken'],
-    count: 24,
-    band: [9, 56],
+    count: 50,
+    band: [6, 56],
     bias: 1.3,
     slope: 0.6,
+    patch: 'bracken',
     altitude: [3, 90],
     seasons: ['summer', 'autumn'],
   },
@@ -309,12 +310,25 @@ const mountains: Landform = (ground, x, s, distance, seed) => {
   return relief + lift * crumpled + behind * glen.plateau * rise * (rough / 160)
 }
 
+const moor: MoorTones = {
+  grass: '#958c74',
+  heather: '#2d3429',
+  bloom: '#6a5080',
+  bracken: '#6a4d33',
+  moss: '#54633c',
+  peat: '#2c231a',
+  crag: '#7a7e80',
+  path: '#94825f',
+  breakup: 0.25,
+}
+
 const field: FieldTones = {
-  dry: '#5e3a5e',
-  dryness: 0.42,
-  shade: [0.6, 0.72, 0.54],
-  rock: '#4f5254',
-  soil: '#3f4128',
+  moor,
+  dry: '#8a7d50',
+  dryness: 0.2,
+  shade: [0.85, 0.86, 0.82],
+  rock: '#5c5f60',
+  soil: '#4a402c',
   gravel: '#6b5f4c',
 }
 
@@ -343,8 +357,16 @@ export const highlands: Scene = {
       ground: { base: '#3e4a2e', light: '#6e7442' },
       field: {
         ...field,
-        dry: '#5c3624',
-        dryness: 0.38,
+        moor: {
+          ...moor,
+          grass: '#927a48',
+          heather: '#43352a',
+          bloom: '#5c4038',
+          bracken: '#83441f',
+          moss: '#66752f',
+        },
+        dry: '#8a6a42',
+        dryness: 0.24,
         shade: [0.72, 0.82, 0.7],
         rock: '#4e4c4c',
         soil: '#45402e',
@@ -374,12 +396,14 @@ export const highlands: Scene = {
     falloff: 260,
     valley: 0.6,
     low: {
-      fog: 0.3,
-      haze: '#a8b2d4',
-      sky: '#f2e2d6',
-      sun: '#f2eee8',
-      sunlight: 0.85,
-      ambient: 1.6,
+      fog: 0.36,
+      haze: '#ecebe8',
+      sky: '#e6f2ff',
+      sun: '#f8f0e2',
+      sunlight: 1,
+      ambient: 1,
+      aerial: 0.75,
+      valley: 0.35,
     },
     night: { ambient: 3.6, sunlight: 1.2, aerial: 1, valley: 0.5 },
   },
