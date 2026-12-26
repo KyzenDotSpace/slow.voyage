@@ -18,7 +18,7 @@ slow.voyage requires Bun 1.4.2 or newer and Git. The browser suites also need a
 Chrome or Chromium install.
 
 ```sh
-git clone https://github.com/pulkitxm/slow.voyage.git
+git clone https://github.com/KyzenDotSpace/slow.voyage.git
 cd slow.voyage
 bun install
 bun run dev
