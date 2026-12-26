@@ -260,6 +260,7 @@ const perPart: Record<string, (...parts: number[]) => number> = {
   sin: Math.sin,
   cos: Math.cos,
   exp: Math.exp,
+  log2: Math.log2,
   sqrt: Math.sqrt,
   sign: Math.sign,
   pow: (base = 0, power = 0) => base ** power,
@@ -340,6 +341,12 @@ class Machine {
         const across = this.along(key, values[1], 0) as number[]
         const down = this.along(key, values[1], 1) as number[]
         return sampler.read(second?.[0] ?? 0, second?.[1] ?? 0, across, down)
+      }
+      case 'textureLod': {
+        const sampler = values[0] as unknown as Sampler
+        this.reads[sampler.name] = (this.reads[sampler.name] ?? 0) + 1
+        const width = 2 ** Number(values[2]) / 128
+        return sampler.read(second?.[0] ?? 0, second?.[1] ?? 0, [width, 0], [0, width])
       }
       case 'dFdx':
         return this.along(key, values[0], 0)

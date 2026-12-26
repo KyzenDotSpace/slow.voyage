@@ -1,10 +1,13 @@
 import * as THREE from 'three'
+import { fallRise, waterDrop } from './crag'
 import { garageAsked, garageResolved } from './garages'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { anchored } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { finished, remember, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
+
+export { cragFootprint, cragSteps } from './crag'
 
 export const waterfallLayout = {
   slice: 6,
@@ -53,7 +56,7 @@ export const waterfallLook = {
   foot: 0.24,
   veil: 0.34,
   lip: { back: -0.9, leap: 2.6, rim: 0.97, notch: 0.55 },
-  spray: { wide: 3.4, tall: 0.62, ahead: 1.6 },
+  spray: { wide: 3.4, tall: 0.62, near: 1.6, ahead: 4.6 },
   wet: [0.2, 0.27, 0.28],
   body: [0.5, 0.58, 0.6],
   crest: 0.94,
@@ -378,7 +381,7 @@ function* searchWaterfalls(
     if (!cliff && sheer !== undefined) continue
     const tall = cliff
       ? Math.min(waterfallLayout.sheerTallest, top.rise)
-      : Math.min(tallest, height)
+      : Math.min(tallest, height, fallRise(world, foot, facing))
     const course = cliff
       ? yield* runoffSteps(
           world,
@@ -408,91 +411,6 @@ function wobble(a: number, b: number, salt: number) {
   return value - Math.floor(value)
 }
 
-export function* cragSteps(
-  world: World,
-  fall: Waterfall,
-  tone: string,
-  anchor: number,
-): Steps<THREE.BufferGeometry> {
-  const { foot, facing, height, span } = fall
-  const sideX = -facing.s
-  const sideS = facing.x
-  const columns = 22
-  const rows = 7
-  const positions: number[] = []
-  const colors: number[] = []
-  const indices: number[] = []
-  const rock = new THREE.Color(tone)
-  const moss = new THREE.Color('#5f7a3e')
-  const shade = new THREE.Color()
-  const rim: number[] = []
-  const place = (across: number, depth: number, y: number, tint: THREE.Color) => {
-    positions.push(
-      foot.x + sideX * across - facing.x * depth,
-      y,
-      -(foot.s + sideS * across - facing.s * depth),
-    )
-    colors.push(tint.r, tint.g, tint.b)
-    return positions.length / 3 - 1
-  }
-  for (let column = 0; column <= columns; column++) {
-    if (column && column % waterfallLayout.slice === 0) yield
-    const angle = (column / columns) * Math.PI
-    const across = (span / 2) * Math.cos(angle)
-    const round = Math.sin(angle) ** 0.55
-    const depth = waterfallLayout.shelf * (1 - round)
-    const ground = world.height(
-      foot.x + sideX * across - facing.x * depth,
-      foot.s + sideS * across - facing.s * depth,
-    )
-    const notch = Math.abs(across) < fall.width * 0.6 ? 0.7 : 0
-    const top = foot.y + height * (0.94 + wobble(column, fall.id, 1) * 0.08) - notch
-    const base = Math.min(ground, foot.y) - 2
-    for (let row = 0; row <= rows; row++) {
-      const lift = row / rows
-      const y = base + (top - base) * lift
-      const bulge =
-        (wobble(column, row, fall.id + 3) - 0.5) * 1.7 * Math.sin(lift * Math.PI) + lift * -1.1
-      const outX = Math.cos(angle) * 0.6
-      const band = 0.72 + wobble(row, fall.id, 5) * 0.34 + (wobble(column, row, 9) - 0.5) * 0.16
-      shade.copy(rock).multiplyScalar(band)
-      if (row === rows) shade.lerp(moss, 0.45)
-      const index = place(across + outX * bulge, depth - round * bulge, y, shade)
-      if (row === rows) rim.push(index)
-      if (column < columns && row < rows) {
-        const a = column * (rows + 1) + row
-        const b = a + rows + 1
-        indices.push(a, a + 1, b, a + 1, b + 1, b)
-      }
-    }
-  }
-  shade.copy(rock).lerp(moss, 0.6)
-  const crown = place(
-    0,
-    waterfallLayout.shelf * 0.62,
-    foot.y + height * waterfallLayout.crown,
-    shade,
-  )
-  for (let column = 0; column < columns; column++) {
-    const a = rim[column]
-    const b = rim[column + 1]
-    if (a !== undefined && b !== undefined) indices.push(a, crown, b)
-  }
-  yield
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(anchored(positions, anchor), 3),
-  )
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  const flat = geometry.toNonIndexed()
-  geometry.dispose()
-  yield
-  flat.computeVertexNormals()
-  return flat
-}
-
 export function waterfallClearing(
   falls: Waterfall[],
   x: number,
@@ -513,17 +431,6 @@ export function waterfallClearing(
       return true
   }
   return false
-}
-
-export function cragFootprint(fall: Waterfall) {
-  const { foot, facing, span } = fall
-  return [-0.36, -0.12, 0.12, 0.36].map((share) => ({
-    x: foot.x - facing.s * span * share - facing.x * 3.4,
-    s: foot.s + facing.x * span * share - facing.s * 3.4,
-    radius: span * 0.16,
-    top: fall.foot.y + fall.height * waterfallLayout.crown,
-    material: 'rock' as const,
-  }))
 }
 
 function* faceBackSteps(
@@ -577,6 +484,9 @@ export function* waterfallSteps(
   const sideS = facing.x
   const sheet = cliff ? Math.max(9, Math.ceil(height / waterfallLayout.rowHeight)) : 9
   for (const layer of [0, 1]) {
+    const drop = cliff
+      ? 0.3
+      : waterDrop(world, fall, waterfallLook.lip.back + waterfallLook.lip.leap + 1.2 + layer * 1.25)
     const first = positions.length / 3
     for (let row = 0; row <= sheet; row++) {
       if (row || layer) yield
@@ -588,7 +498,7 @@ export function* waterfallSteps(
           Math.sqrt(fallen) * waterfallLook.lip.leap +
           fallen * fallen * (1.2 + layer * 0.9)
       const top = cliff ? height : height * waterfallLook.lip.rim - waterfallLook.lip.notch
-      const y = foot.y + top - fallen * (top + 0.3)
+      const y = foot.y + top - fallen * (top + drop)
       const spread = fall.width * (0.8 + fallen * 0.5) * (1 - layer * 0.35)
       const drift = layer * fall.width * 0.12
       const out =
@@ -599,7 +509,8 @@ export function* waterfallSteps(
         const s = foot.s + sideS * ((u - 0.5) * spread + drift)
         const atX = x + facing.x * out
         const atS = s + facing.s * out
-        positions.push(atX, cliff ? Math.max(y, world.height(atX, atS) - 0.2) : y, -atS)
+        const ground = cliff || row === sheet ? world.height(atX, atS) : y
+        positions.push(atX, cliff ? Math.max(y, ground - 0.2) : Math.min(y, ground), -atS)
         uvs.push(u + waterfallLook.sheet * (layer + 1), fallen * height)
         flow.push(cliff ? 1.4 : 1, cliff ? 1 : Math.min(1, row / 1.2), fallen * waterfallLook.share)
         side()
@@ -627,7 +538,7 @@ export function* waterfallSteps(
     if (!backed || ground <= still + waterfallLayout.bank) return ground
     return Math.max(waterfallLayout.lift, still - waterfallLayout.sunk)
   }
-  const rings = backed ? waterfallLayout.poolRings : 1
+  const rings = backed || !cliff ? waterfallLayout.poolRings : 1
   const ring = backed ? waterfallLayout.poolSides : 14
   positions.push(centreX, level(centreX, centreS), -centreS)
   uvs.push(0.5, 0.5)
@@ -688,6 +599,7 @@ export function* waterfallSteps(
     }
   }
   const base = positions.length / 3
+  const sunk = cliff ? 0 : waterDrop(world, fall) - 0.3
   const size = Math.min(8, Math.max(fall.width * 2, height * 0.5))
   for (let blade = 0; blade < 3; blade++) {
     const angle = (blade / 3) * Math.PI + fall.id
@@ -700,18 +612,20 @@ export function* waterfallSteps(
       [0, 1],
       [1, 1],
     ] as const) {
-      positions.push(
-        centreX + (u - 0.5) * dx,
-        foot.y - 0.6 + v * size * 0.9,
-        -(centreS + (u - 0.5) * ds),
-      )
+      const x = centreX + (u - 0.5) * dx
+      const s = centreS + (u - 0.5) * ds
+      const low = foot.y - 0.6 - sunk
+      const ground = cliff || v ? low : world.height(x, s) - 0.2
+      positions.push(x, Math.min(low, ground) + v * size * 0.9, -s)
       uvs.push(u, v)
       flow.push(plunge, 1, 1)
       side()
     }
     indices.push(corner, corner + 1, corner + 2, corner + 1, corner + 3, corner + 2)
   }
-  const { wide, tall, ahead } = waterfallLook.spray
+  const { wide, tall } = waterfallLook.spray
+  const ahead = cliff ? waterfallLook.spray.near : waterfallLook.spray.ahead
+  const low = foot.y - 0.2 - (cliff ? 0.3 : waterDrop(world, fall, ahead))
   const curtain = positions.length / 3
   for (const [u, v] of [
     [0, 0],
@@ -720,11 +634,10 @@ export function* waterfallSteps(
     [1, 1],
   ] as const) {
     const aside = (u - 0.5) * fall.width * wide
-    positions.push(
-      foot.x + sideX * aside + facing.x * ahead,
-      foot.y - 0.5 + v * size * tall,
-      -(foot.s + sideS * aside + facing.s * ahead),
-    )
+    const x = foot.x + sideX * aside + facing.x * ahead
+    const s = foot.s + sideS * aside + facing.s * ahead
+    const ground = cliff || v ? low : world.height(x, s) - 0.2
+    positions.push(x, Math.min(low, ground) + v * size * tall, -s)
     uvs.push(u + waterfallLook.sheet, v)
     flow.push(plunge, 1, 1)
     side()

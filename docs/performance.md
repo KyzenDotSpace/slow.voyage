@@ -422,6 +422,11 @@ The frame loop keeps to a few rules that this script guards:
 
 - Lights are read once per pass, and each shader is sent only the lamp fields it does not hold yet
   (`light-uniforms.ts`).
+- Ground and road leave out work that ends up weighed with zero, and take slow noise and near cloud
+  shade from the corners of the mesh (`slow-clouds.ts`, `plain-light.ts`). Ground tiles beyond 256 m
+  use a shorter shader of their own (`far-shader.ts`), and a test keeps the near one from growing.
+- The text of ground, road and paint is folded for the loaded landscape (`shader-choice.ts`,
+  `ground-blocks.ts`): what no season, weather or hour of it can show is left out.
 - Two-sided and shadow materials keep one settled copy per use, so no shader is looked up again
   between draws (`draw-variants.ts`).
 - People and animals that neither the camera nor the shadow box can see are not posed or drawn
