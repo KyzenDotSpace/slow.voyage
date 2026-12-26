@@ -24,7 +24,16 @@ export const overcastSky = {
   close: 0.12,
 } as const
 
+export const fairSky = {
+  from: 0.06,
+  until: 0.65,
+} as const
+
 export const skyBreakShare = { overcast: 1, rain: 0.06, storm: 0 } as const
+
+export function heapSize({ airFalloff }: Pick<AtmosphereProfile, 'airFalloff'>) {
+  return Math.min(1, Math.max(0, (1 / airFalloff - 260) / 640))
+}
 
 export const skyUniforms = {
   skyTop: new THREE.Uniform(new THREE.Color()),
@@ -112,6 +121,116 @@ float skyCloudShape(vec2 p, vec2 wind) {
     return mass * 0.64 + detail * 0.26 + fringe * 0.10;
   #endif
 }
+vec4 skyDeck(vec3 ray, float height, float close, float low, vec3 halo) {
+  vec2 wind = vec2(skyTime * 0.0016, skyTime * 0.0006);
+  vec2 plane = ray.xz / (height + 0.075) * 1.65;
+  float closing = smoothstep(${overcastSky.from.toFixed(2)}, 1.0, skyClouds) * (1.0 - skyBreaks);
+  float cut = mix(0.79, 0.28, skyClouds) - closing * ${overcastSky.close.toFixed(2)};
+  float soft = mix(0.035, 0.17, skyClouds);
+  float shape = skyCloudShape(plane, wind);
+  float cover = max(smoothstep(cut, cut + soft, shape), closing) * smoothstep(0.015, 0.16, height);
+  if (cover > 0.001) {
+    vec2 toward = normalize(skySun.xz + vec2(1e-5)) * (0.5 - skySun.y * 0.3);
+    #ifdef LEAN_SKY
+      float behind = 0.5;
+    #else
+      float behind = smoothstep(cut, cut + soft, skyBillow((plane + toward * 0.68) * 0.6 + wind));
+    #endif
+    float core = smoothstep(cut + soft * 0.4, cut + soft * 2.4, shape);
+    float lit = (1.0 - core * ${skyLook.cloudShade.toFixed(2)}) * (1.0 - behind * 0.3) * mix(1.0, 0.62 + shape * 0.55, skyClouds * skyClouds);
+    vec3 shade = mix(skyTop, skyCloudColor, 0.45) * 0.46;
+    lit = clamp(lit + (shape - behind * 0.1 - 0.54) * 0.7,0.0,1.0);
+    float sheet = smoothstep(${overcastSky.from.toFixed(2)}, 1.0, skyClouds);
+    if (sheet > 0.0) {
+      float depth = smoothstep(${overcastSky.thin.toFixed(2)}, ${overcastSky.thick.toFixed(2)}, shape * 0.7 + behind * 0.3);
+      float sheetLit = mix(${overcastSky.bright.toFixed(2)}, ${overcastSky.dark.toFixed(2)}, depth) + (1.0 - depth) * close * ${overcastSky.glow.toFixed(2)};
+      lit = mix(lit, clamp(sheetLit, 0.0, 1.0), sheet);
+    }
+    vec3 body = mix(shade, skyCloudColor * ${skyLook.cloudLift.toFixed(2)}, lit);
+    body += halo * (0.35 + (1.0 - core) * 1.4);
+    body = mix(body, skyHorizon, low * 0.85);
+    return vec4(body, cover);
+  }
+  return vec4(0.0);
+}
+vec4 skyHeaps(vec3 ray, float height, float low, vec3 halo) {
+  float size = clamp(skyBreaks - 1.0, 0.0, 1.0);
+  float far = length(ray.xz);
+  vec2 heading = ray.xz / max(far, 1e-4);
+  vec2 toward = normalize(skySun.xz + vec2(1e-5));
+  float spread = 1.65 / (height + 0.075);
+  float scale = mix(1.3, 0.92, size);
+  vec2 foot = heading * far * spread;
+  vec2 at = foot * scale + skyTime * vec2(0.0016, 0.0006) + size * vec2(37.0, 91.0);
+  vec2 lean = heading * min(far * spread * 0.42, 1.25) * scale;
+  float present = smoothstep(0.05, 0.4, skyClouds);
+  float cut = 0.7 + 0.7 * (1.0 - present) + 0.07 * sin(at.x * 0.53 + 1.0) * sin(at.y * 0.47);
+  #ifdef LEAN_SKY
+    vec4 mass = vec4(skyNoise(at), skyNoise(at + lean * 0.667), 0.0, 0.0);
+    mass = vec4(mass.x, (mass.x + mass.y) * 0.5, mass.y, mass.y);
+  #else
+    vec4 mass = vec4(skyNoise(at), skyNoise(at + lean * 0.333), skyNoise(at + lean * 0.667), skyNoise(at + lean));
+  #endif
+  vec4 over = mass - cut - vec4(0.0, 0.04, 0.13, 0.30);
+  float peak = max(max(over.x, over.y), max(over.z, over.w));
+  float fade = smoothstep(0.015, 0.16, height);
+  vec4 cloud = vec4(0.0);
+  if (peak > -0.13) {
+    vec4 share = max(over + 0.2, 0.0);
+    share *= share;
+    float total = 1.0 / (share.x + share.y + share.z + share.w);
+    float up = (share.y * 0.333 + share.z * 0.667 + share.w) * total;
+    vec2 core = at + lean * up;
+    vec2 grain = core - heading * up * 0.7;
+    float lump = skyNoise(grain * 2.1);
+    vec2 finer = skyTurn * grain * 5.3;
+    float knot = skyNoise(finer);
+    #ifdef LEAN_SKY
+      float curl = 0.5;
+      float wisp = knot;
+    #else
+      float curl = skyNoise(skyTurn * finer * 2.3);
+      vec2 thread = skyTurn * finer * 5.3 + curl * 0.6;
+      float wisp = skyNoise(thread);
+      wisp += (skyNoise(skyTurn * thread * 2.3) - 0.5) * 0.6 * smoothstep(0.14, 0.4, height);
+    #endif
+    float round = smoothstep(0.1, 0.5, up);
+    float bulge = mix(lump, abs(lump * 2.0 - 1.0), round) * 0.42 + mix(knot, abs(knot * 2.0 - 1.0), round) * 0.28 + curl * 0.18 + wisp * 0.12;
+    float body = peak + (bulge - 0.5) * mix(0.34, 0.5, smoothstep(-0.12, 0.06, peak));
+    float alpha = smoothstep(0.0, mix(0.16, 0.045, round), body);
+    if (alpha > 0.0) {
+      #ifdef LEAN_SKY
+        float slope = 0.0;
+        float side = lump;
+      #else
+        float slope = dot(share, mass) * total - skyNoise(core + toward * 0.45);
+        float side = skyNoise((grain + toward * 0.12) * 2.1);
+      #endif
+      float under = smoothstep(0.0, 0.22, over.x + (bulge - 0.5) * 0.45) * (1.0 - up);
+      float lit = clamp(0.52 + up * 0.36 + slope * 0.8 + (lump - side) * 0.8 + (bulge - 0.45) * 0.9 - under * 0.7, 0.0, 1.0);
+      lit *= 0.55 + 0.45 * lit;
+      vec3 shade = mix(skyTop, skyCloudColor, 0.28) * 0.56;
+      vec3 tone = mix(shade, skyCloudColor, lit);
+      tone += halo * (0.2 + (1.0 - smoothstep(0.0, 0.3, body)) * 1.2);
+      cloud = vec4(tone, alpha);
+    }
+  }
+  #ifndef LEAN_SKY
+    float patches = 0.1 + sin(foot.x * 0.93 + size * 9.0) * sin(foot.y * 0.81 + 2.0);
+    if (patches > 0.0 && cloud.a < 0.98) {
+      vec2 combed = skyTurn * (foot + 0.3 * sin(foot.yx * vec2(1.7, 1.3))) * vec2(1.0, 3.2) + skyTime * vec2(0.0004, 0.0008) + size * 53.0;
+      float strand = skyNoise(combed);
+      strand = strand * 0.6 + skyNoise(combed * vec2(2.3, 4.3) + strand * 2.6) * 0.4;
+      float veil = smoothstep(0.44, 0.98, strand) * min(patches, 1.0) * 0.32 * present;
+      float whole = cloud.a + veil * (1.0 - cloud.a);
+      cloud.rgb = mix(skyCloudColor + halo * 0.5, cloud.rgb, cloud.a / max(whole, 1e-4));
+      cloud.a = whole;
+    }
+  #endif
+  cloud.rgb = mix(cloud.rgb, skyHorizon, low * 0.85);
+  cloud.a *= fade;
+  return cloud;
+}
 vec3 skySample(vec3 ray, float decor) {
   float height = max(ray.y, 0.0);
   float facing = max(dot(ray, skySun), 0.0);
@@ -138,34 +257,11 @@ vec3 skySample(vec3 ray, float decor) {
     vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.78, 0.88, 1.0), skyHash3(floor(ray * 150.0) + 5.0));
     color += tint * field * skyStars * decor * smoothstep(0.02, 0.28, height) * (1.0 - near);
   }
-  vec2 wind = vec2(skyTime * 0.0016, skyTime * 0.0006);
-  vec2 plane = ray.xz / (height + 0.075) * 1.65;
-  float closing = smoothstep(${overcastSky.from.toFixed(2)}, 1.0, skyClouds) * (1.0 - skyBreaks);
-  float cut = mix(0.79, 0.28, skyClouds) - closing * ${overcastSky.close.toFixed(2)};
-  float soft = mix(0.035, 0.17, skyClouds);
-  float shape = skyCloudShape(plane, wind);
-  float cover = max(smoothstep(cut, cut + soft, shape), closing) * smoothstep(0.015, 0.16, height) * decor;
-  if (cover > 0.001) {
-    vec2 toward = normalize(skySun.xz + vec2(1e-5)) * (0.5 - skySun.y * 0.3);
-    #ifdef LEAN_SKY
-      float behind = 0.5;
-    #else
-      float behind = smoothstep(cut, cut + soft, skyBillow((plane + toward * 0.68) * 0.6 + wind));
-    #endif
-    float core = smoothstep(cut + soft * 0.4, cut + soft * 2.4, shape);
-    float lit = (1.0 - core * ${skyLook.cloudShade.toFixed(2)}) * (1.0 - behind * 0.3) * mix(1.0, 0.62 + shape * 0.55, skyClouds * skyClouds);
-    vec3 shade = mix(skyTop, skyCloudColor, 0.45) * 0.46;
-    lit = clamp(lit + (shape - behind * 0.1 - 0.54) * 0.7,0.0,1.0);
-    float sheet = smoothstep(${overcastSky.from.toFixed(2)}, 1.0, skyClouds);
-    if (sheet > 0.0) {
-      float depth = smoothstep(${overcastSky.thin.toFixed(2)}, ${overcastSky.thick.toFixed(2)}, shape * 0.7 + behind * 0.3);
-      float sheetLit = mix(${overcastSky.bright.toFixed(2)}, ${overcastSky.dark.toFixed(2)}, depth) + (1.0 - depth) * close * ${overcastSky.glow.toFixed(2)};
-      lit = mix(lit, clamp(sheetLit, 0.0, 1.0), sheet);
-    }
-    vec3 body = mix(shade, skyCloudColor * ${skyLook.cloudLift.toFixed(2)}, lit);
-    body += halo * (0.35 + (1.0 - core) * 1.4);
-    body = mix(body, skyHorizon, low * 0.85);
-    color = mix(color, body, cover * 0.94);
+  float cover = 0.0;
+  if (decor > 0.0 && height > 0.015 && skyClouds > ${fairSky.from.toFixed(2)}) {
+    vec4 cloud = skyClouds < ${fairSky.until.toFixed(2)} ? skyHeaps(ray, height, low, halo) : skyDeck(ray, height, close, low, halo);
+    cover = cloud.a * decor;
+    if (cover > 0.001) color = mix(color, cloud.rgb, cover * 0.94);
   }
   float reach = mix(${skyLook.sunReach.toFixed(5)}, ${skyLook.moonReach.toFixed(5)}, skyMoon);
   float disc = smoothstep(reach, reach + (1.0 - reach) * 0.45, facing) * step(0.0, ray.y) * (1.0 - cover * 0.92);
@@ -237,6 +333,8 @@ void main() {
         ? skyBreakShare.storm
         : profile.wet || profile.snow
           ? skyBreakShare.rain
-          : skyBreakShare.overcast
+          : profile.clouds < fairSky.until
+            ? skyBreakShare.overcast + heapSize(profile)
+            : skyBreakShare.overcast
   }
 }
