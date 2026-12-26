@@ -13,6 +13,7 @@ const types: Record<string, string> = {
   json: 'application/json',
   svg: 'image/svg+xml',
   png: 'image/png',
+  avif: 'image/avif',
   webp: 'image/webp',
   woff2: 'font/woff2',
   glb: 'model/gltf-binary',

@@ -282,7 +282,9 @@ export async function countPops(options: {
         (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
           .filter(
             (entry) =>
-              entry.startTime < at && entry.responseEnd > at && /\.(webp|glb|js)$/.test(entry.name),
+              entry.startTime < at &&
+              entry.responseEnd > at &&
+              /\.(avif|webp|glb|js)$/.test(entry.name),
           )
           .map(
             (entry) =>

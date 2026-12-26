@@ -2,7 +2,7 @@
 
 How fast slow.voyage loads and runs, measured the same way each time so changes can be
 compared. Production is GitHub Pages: every file is served with `cache-control: max-age=600`,
-HTML, JS, CSS and GLB are gzipped, WebP is not, and there is no brotli.
+HTML, JS, CSS and GLB are gzipped, AVIF, WebP and WOFF2 are not, and there is no brotli.
 
 ## Measure
 
@@ -273,6 +273,24 @@ link on `--link-lanes=4` threads. Each run ends with the processor score of `dev
 an empty page, so that times from two machines can be compared. `--drive=10` stays for ten seconds
 after the first driving frame and counts the long tasks of the page in that time, idle work included. `--gl=software` uses the software renderer, for the time of picture
 decoding inside uploads.
+
+## First files
+
+What a first visit fetches before the car can drive, compressed as on GitHub Pages:
+
+| Landscape | Before  | After   |
+| --------- | ------- | ------- |
+| alpine    | 4.04 MB | 2.81 MB |
+| fjord     | 4.12 MB | 2.83 MB |
+| forest    | 3.84 MB | 2.67 MB |
+| jungle    | 3.91 MB | 2.73 MB |
+
+Pictures and models go through `tools/assets/pack.ts` (see [assets.md](assets.md)).
+`scripts/lean-ultra.ts` leaves unused data out of three libraries at build time: the weights
+of a denoiser that stays off, the sections of the edge smoothing table that only temporal
+modes read, and the mesh decoder for browsers without wide instructions. All browsers the
+build targets have those instructions (Chrome 91, Firefox 89, Safari 16.4); older ones can no
+longer load the models. None of it changes a pixel.
 
 ## Slow links
 

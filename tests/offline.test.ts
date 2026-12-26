@@ -161,7 +161,7 @@ test('installs only the application shell before taking control', () => {
   const installed = Array.from(cache?.keys() ?? [])
   expect(installed.some((path) => path.endsWith('.js'))).toBe(true)
   expect(installed.some((path) => path.endsWith('.css'))).toBe(true)
-  expect(installed.filter((path) => /\.(glb|webp|jpg|woff)$/.test(path))).toEqual([])
+  expect(installed.filter((path) => /\.(glb|avif|webp|jpg|woff)$/.test(path))).toEqual([])
 })
 test('reloads the application shell while the origin is offline', async () => {
   const response = await request('/', 'navigate')
@@ -194,7 +194,9 @@ test('keeps car bodies out of the install and stores each when first driven', as
 })
 test('keeps every asset the page already loaded in one request', async () => {
   const cache = gameCache()
-  const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+  const names = Array.from(
+    new Bun.Glob('assets/*.{glb,avif,webp}').scanSync({ cwd: 'dist/client' }),
+  )
   const loaded = ['rock-a-', 'touring-', 'broadleaf-a-'].map((prefix) =>
     names.find((name) => name.startsWith(`assets/${prefix}`)),
   )
@@ -212,7 +214,9 @@ test('keeps every asset the page already loaded in one request', async () => {
 })
 test('a fill on a metered link keeps the scenery and leaves the vehicles for later', async () => {
   const cache = gameCache()
-  const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+  const names = Array.from(
+    new Bun.Glob('assets/*.{glb,avif,webp}').scanSync({ cwd: 'dist/client' }),
+  )
   const scenery = names.filter((name) => name.startsWith('assets/fank-'))
   const vehicles = names.filter((name) =>
     ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
@@ -232,7 +236,9 @@ test('a fill on a metered link keeps the scenery and leaves the vehicles for lat
 })
 test('fills the scenery, its light textures and every vehicle later', async () => {
   const cache = gameCache()
-  const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+  const names = Array.from(
+    new Bun.Glob('assets/*.{glb,avif,webp}').scanSync({ cwd: 'dist/client' }),
+  )
   const pictured = names.filter((name) =>
     ['fank-', 'broadleaf-b-', 'conifer-', 'sheep-'].some((prefix) =>
       name.startsWith(`assets/${prefix}`),

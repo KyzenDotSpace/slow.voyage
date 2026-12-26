@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import sharp from 'sharp'
 import { boulderLayout, planBoulders, planFlora, planPlants } from '../boulders'
 import { groundTones, landscapeProfiles, seasonLook } from '../landscapes'
 import { roadCoordinates } from '../road'
@@ -154,7 +155,7 @@ test('every season has its own ground and field and none of them is snow', () =>
   expect(desert.snowLine).toBeNull()
 })
 
-test('the trees and shrubs are the desert’s own pictures, with a dry season dress', () => {
+test('the trees and shrubs are the desert’s own pictures, with a dry season dress', async () => {
   const slots: readonly string[] = treeSlots
   const pictures = Object.entries(desert.trees ?? {})
   expect(pictures.map(([slot]) => slot).sort()).toEqual([
@@ -167,11 +168,9 @@ test('the trees and shrubs are the desert’s own pictures, with a dry season dr
     expect(slots).toContain(slot)
     for (const url of [picture.leafed, picture.bare]) {
       if (!url) throw new Error(`${slot} has no dry season picture`)
-      const data = readFileSync(url)
-      expect(data.subarray(8, 12).toString()).toBe('WEBP')
-      expect(data.subarray(12, 16).toString()).toBe('VP8X')
-      expect(data.readUIntLE(24, 3) + 1).toBe(768)
-      expect(data.readUIntLE(27, 3) + 1).toBe(768)
+      const { format, compression, width, height, hasAlpha } = await sharp(url).metadata()
+      expect(`${format}/${compression}`).toBe('heif/av1')
+      expect([width, height, hasAlpha]).toEqual([768, 768, true])
     }
     expect(picture.bare).not.toBe(picture.leafed)
   }
