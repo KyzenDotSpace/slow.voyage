@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { BrakeType } from './brakes'
 import { lampKind, rampLamp } from './lamp-glow'
+import { lensSpots } from './lamp-glows'
 import type { VehicleModel } from './model'
 import { reflectSkyline } from './skyline'
 
@@ -146,7 +147,7 @@ export function signalPatches(model: VehicleModel, reverses = true) {
         }
         return null
       })
-  return { turns, backs }
+  return { turns, backs, heads: lensSpots(lamps, -1), tails: lensSpots(lamps, 1) }
 }
 
 function middleOf(geometry: THREE.BufferGeometry) {
@@ -178,7 +179,10 @@ export class SignalLamps {
   fit(model: VehicleModel, brakes: BrakeType, reverses = true) {
     this.clear()
     this.kind = lampKind(brakes)
-    const { turns, backs } = signalPatches(model, reverses)
+    for (const light of model.group.children)
+      if (light instanceof THREE.SpotLight)
+        light.userData.kind = model.lampGlows ? 'led' : this.kind
+    const { turns, backs, heads, tails } = signalPatches(model, reverses)
     const hang = (geometry: THREE.BufferGeometry | null, material: THREE.Material) => {
       if (!geometry) return null
       const mesh = new THREE.Mesh(geometry, material)
@@ -191,10 +195,11 @@ export class SignalLamps {
     )
     this.backs = backs.map((geometry) => hang(geometry, this.white))
     ;(model.exterior ?? model.group).add(this.group)
-    return [this.turns.slice(0, 2), this.turns.slice(2)].map((pair) => {
+    const [front, rear] = [this.turns.slice(0, 2), this.turns.slice(2)].map((pair) => {
       const spots = pair.flatMap((mesh) => (mesh ? [middleOf(mesh.geometry)] : []))
       return spots.length ? spots : undefined
     })
+    return [front, rear, heads, tails]
   }
 
   update(

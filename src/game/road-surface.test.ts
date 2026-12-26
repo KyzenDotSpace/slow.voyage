@@ -1,19 +1,40 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { fieldNoisePixels } from './field-noise'
+import { cinemaLook } from './cinema'
+import { fieldGrain, fieldNoisePixels, fieldVariation } from './field-noise'
+import { terrainColors } from './ground-tones'
+import { headBeam, nightMain } from './lamps'
+import { landscapeIds } from './landscapes'
 import { roadLayout, roadways } from './road'
-import { roadConditionLayout } from './road-condition'
+import {
+  levelBed,
+  puddleBreakAt,
+  puddleDepth,
+  puddleLevel,
+  roadConditionAt,
+  roadConditionLayout,
+  skidLayout,
+} from './road-condition'
+import { filmLayout } from './road-film'
 import {
   asphaltLook,
   crackPatch,
   creepLook,
+  heldLamps,
+  holdBoards,
+  mainAnswer,
   markingLook,
   markingWear,
   RoadSurface,
+  retroreflective,
+  roadBeamLook,
   roadWearLook,
   steadyLamps,
   wetLook,
 } from './road-surface'
+import { defaults } from './world'
+
+const seasons = ['summer', 'autumn', 'winter'] as const
 
 function compiled(material: THREE.MeshStandardMaterial) {
   const shader = {
@@ -61,8 +82,11 @@ test('asphalt is dark, aged in sections and carries wheel tracks, oil, seals and
     expect(source).toContain(part)
   expect(compiled(road.material).uniforms.roadOrmMap?.value).toBeInstanceOf(THREE.Texture)
   expect(source).not.toContain('roadOrm.b')
-  expect(asphaltLook.polish).toBeGreaterThan(0)
-  expect(asphaltLook.polish).toBeLessThan(0.2)
+  expect(asphaltLook.trackShade).toBeGreaterThan(0.1)
+  expect(asphaltLook.trackShade).toBeLessThan(0.4)
+  expect(source).toContain(
+    `diffuseColor.rgb *= (1.0 - roadPolish * ${asphaltLook.trackShade.toFixed(2)})`,
+  )
   expect(asphaltLook.gloss).toBeLessThanOrEqual(0.35)
   expect(asphaltLook.tar).toBeLessThan(0.7)
   expect(asphaltLook.sealZone[0]).toBeLessThan(asphaltLook.sealZone[1])
@@ -105,7 +129,9 @@ test('markings are off white, chip with wear and follow the road condition', () 
   expect(markingWear.fresh).toBeLessThan(markingWear.worn)
   expect(markingWear.worn).toBeLessThan(markingWear.broken)
   const shader = compiled(road.marking.material)
-  expect(shader.fragmentShader).toContain('if (markCover < markLoss * markNear) discard;')
+  expect(shader.fragmentShader).toContain('float markKept = smoothstep(markLoss - markSoft')
+  expect(shader.fragmentShader).toContain('if (markKept < mix(0.50, 0.08, markFar)) discard;')
+  expect(shader.fragmentShader).toContain('diffuseColor.rgb, mix(1.0, markKept, markFar));')
   expect(shader.uniforms.markWear).toBe(road.marking.wear)
   const sky = new THREE.Color()
   for (const wear of ['fresh', 'worn', 'broken'] as const) {
@@ -136,7 +162,7 @@ test('markings glow back toward the headlights at night and fray at their edges'
   expect(shader.uniforms.markLamp).toBe(road.marking.lamp.origin)
   expect(shader.uniforms.markLevel).toBe(road.marking.lamp.level)
   expect(shader.fragmentShader).toContain('totalEmissiveRadiance += diffuseColor.rgb * markLevel')
-  expect(shader.fragmentShader).toContain('discard;\nfloat markRagNear')
+  expect(shader.fragmentShader).toContain('markKept *= mix(1.0, smoothstep(')
   expect(markingLook.returnSharpness).toBeGreaterThan(8)
   const beam = shader.fragmentShader.match(
     /float dippedBeam\(float aside, float upward\) \{[^}]*\}/,
@@ -165,14 +191,16 @@ test('grass creeps over the edge of worn and broken roads only on the full surfa
   plain.dispose()
 })
 
-test('soaked asphalt goes dark while puddles stay bright mirrors over a rougher film', () => {
-  expect(wetLook.darken + wetLook.darkenVary).toBeLessThan(0.75)
-  expect(wetLook.puddleDiffuse).toBeLessThan(wetLook.darken)
-  expect(wetLook.puddleSheen).toBeGreaterThan(wetLook.filmSheen * 10)
-  expect(wetLook.filmMirror[1]).toBeLessThan(0.72)
+test('soaked asphalt goes dark and richer everywhere, darkest under standing water', () => {
+  const [crown, path] = wetLook.darken
+  expect(crown).toBeLessThan(0.6)
+  expect(path).toBeLessThan(crown)
+  expect(wetLook.puddleDiffuse).toBeLessThan(0.75)
+  expect(wetLook.richer).toBeGreaterThan(0.1)
   const source = compiled(surface(false).material).fragmentShader
-  expect(source).toContain(`mix(1.0, ${wetLook.darken.toFixed(3)} + roadSurfaceNoise`)
-  expect(source).toContain(`roadSheen * ${wetLook.puddleSheen.toFixed(3)}`)
+  expect(source).toContain(
+    `mix(1.0, mix(${crown.toFixed(3)}, ${path.toFixed(3)}, roadRun), roadWetted)`,
+  )
   for (const { scale, amount } of roadConditionLayout.puddleBreak)
     expect(source).toContain(`vec2(0.0, ${scale.toFixed(3)})) - 0.5) * ${amount.toFixed(3)}`)
   expect(source).toContain('fwidth(roadPuddleAt)')
@@ -182,12 +210,16 @@ test('lit tail lamps streak across wet tarmac and puddles but leave a dry road a
   const road = surface(false)
   const source = compiled(road.material).fragmentShader
   expect(source).toContain('uniform vec3 roadLamps[2];')
-  expect(source).toContain('if (roadLampWet > 0.0)')
-  expect(source).toContain('float roadLampWet = clamp(roadPuddle + roadWetness')
+  expect(source).toContain('if (roadShone && roadLampWet > 0.0)')
+  expect(source).toContain('float roadLampWet = clamp(roadPuddle + roadSheet')
   expect(source).toContain('roadLampGlow[lamp] * streak * roadStreakWet')
   expect(wetLook.glintAlong).toBeGreaterThan(wetLook.glintAcross * 5)
   expect(source).toContain('float laid = dot(fromFoot, toEye);')
   expect(wetLook.layAlong).toBeGreaterThan(wetLook.layAcross[0] * 5)
+  expect(source).toContain('streak * roadStreakWet * roadScatter')
+  expect(source.match(/\* roadScatter/g)?.length).toBe(2)
+  for (const grain of ['roadVariation', 'roadSurfaceNoise', 'roadOilBlot', 'roadGrit', 'roadChip'])
+    expect(source.match(/float roadShard = [^;]*;/)?.[0]).toContain(grain)
   const lamps = [new THREE.SpotLight('#ff2812', 2), new THREE.SpotLight('#ff2812', 0)]
   for (const lamp of lamps) {
     lamp.position.set(0.6, 0.7, 2)
@@ -319,7 +351,7 @@ test('a low sun streaks down wet tarmac toward the camera and the sky side sets 
   expect(wetLook.skyToward).toBeGreaterThan(1)
   expect(wetLook.shadeAway).toBeLessThan(1)
   expect(source).toContain(
-    `gl_FragColor.rgb *= mix(1.0, ${wetLook.shadeAway.toFixed(3)}, roadWetness`,
+    `gl_FragColor.rgb *= mix(1.0, ${wetLook.shadeAway.toFixed(3)}, roadWater`,
   )
   expect(source).toContain('#if NUM_DIR_LIGHTS > 0')
   expect(source).toContain('vec3 roadSunToward = directionalLights[0].direction;')
@@ -328,39 +360,35 @@ test('a low sun streaks down wet tarmac toward the camera and the sky side sets 
   expect(wetLook.sunSpread).toBeGreaterThan(wetLook.sunAcross * 4)
   expect(source).toContain('* roadSunFresnel * roadSunFar')
   expect(source).not.toContain('roadSunHalo')
-  expect(source).toContain('gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen')
+  expect(source).toContain('vec3 roadImage = roadSky * roadSkySide')
   expect(source.indexOf('float roadLampWet')).toBeLessThan(source.indexOf('roadSunStreak'))
   const plain = compiled(surface(true).material).fragmentShader
   expect(plain.includes('roadSunStreak')).toBe(source.includes('roadSunStreak'))
 })
 
-test('puddles are dark water that mirror the scene only toward grazing angles, broken by ripples', () => {
+test('a wet road mirrors the scene toward the horizon and hardly at all straight down', () => {
   const source = compiled(surface(false).material).fragmentShader
-  expect(source).toContain('if (roadProbeLive > 0.0 && roadPuddle > 0.0) {')
+  const { base, film, filmPower, pool, blur, power, exposure, grain } = wetLook.mirror
+  const mirrored = (cosine: number, shine: number, floor: number) =>
+    (floor + (1 - floor) * (1 - cosine) ** (floor === base[0] ? filmPower : power)) * shine
+  for (const shine of film) expect(mirrored(1, shine, base[0])).toBeLessThan(0.02)
+  expect(mirrored(1, pool, base[1])).toBeLessThan(0.08)
+  expect(mirrored(0.05, film[1], base[0])).toBeGreaterThan(0.7)
+  expect(mirrored(0.05, film[1], base[0])).toBeGreaterThan(mirrored(0.5, film[1], base[0]) * 8)
+  expect(mirrored(0.35, film[0], base[0])).toBeGreaterThan(0.1)
+  expect(film[0]).toBeLessThan(film[1] * 0.7)
+  expect(pool).toBeGreaterThanOrEqual(film[1])
+  expect(blur[0]).toBeGreaterThan(blur[1] + 2)
+  expect(exposure).toBeLessThanOrEqual(1)
+  expect(source).toContain('if (roadProbeLive > 0.0) {')
+  expect(source).toContain('textureLod(roadProbe, normalize(roadFromProbe + roadSeen')
   expect(source).toContain(
-    'textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit)',
+    `pow(roadGrazing, mix(${filmPower.toFixed(1)}, ${power.toFixed(1)}, roadPuddle))`,
   )
-  expect(wetLook.puddleImage.base).toBeLessThan(0.05)
-  expect(source).toContain(
-    `float roadPuddleFresnel = ${wetLook.puddleImage.base.toFixed(2)} + ${(1 - wetLook.puddleImage.base).toFixed(2)} * pow(`,
-  )
-  expect(source).toContain(
-    `gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${wetLook.puddleImage.exposure.toFixed(2)}, roadPuddleShine * roadProbeLive);`,
-  )
-  expect(wetLook.puddleImage.exposure).toBeLessThan(1)
-  expect(wetLook.puddleImage.rimShine).toBeLessThan(1)
-  expect(source).toContain(
-    `roadPuddle * (1.0 - ${wetLook.puddleImage.sheenKeep.toFixed(2)} * roadProbeLive));`,
-  )
-  expect(source).toContain(
-    'float roadPuddleShine = roadPuddle * roadPuddleDeep * roadPuddleFresnel',
-  )
-  expect(source).toContain(
-    `min(1.0, roadPuddleFresnel * ${wetLook.puddleImage.mirror.toFixed(2)} + ${wetLook.puddleImage.trace.toFixed(2)})`,
-  )
-  expect(source).toContain('float roadSheen = roadPuddle * (1.0 - roadProbeLive)')
-  expect(wetLook.puddleDiffuse).toBeLessThan(wetLook.soak)
-  expect(wetLook.soak).toBeLessThan(1)
+  expect(source).toContain(`(roadGrit - 0.5) * ${grain.toFixed(3)})`)
+  expect(grain / 2).toBeLessThan(0.3)
+  expect(source).toContain('gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage, roadMirrored')
+  expect(source).toContain('gl_FragColor.a = 1.0 + clamp(roadMirrored')
   const road = surface(false)
   expect(road.uniforms.roadProbeLive.value).toBe(0)
   road.reflect(new THREE.CubeTexture(), new THREE.Vector3(1, 2, 3))
@@ -383,4 +411,474 @@ test('lamp reflections use wetness averaged along the road so they hold steady a
   expect(loop).toBeGreaterThan(before)
   expect(after).toBeGreaterThan(loop)
   expect(lit.indexOf('i < NUM_DIR_LIGHTS')).toBeGreaterThan(after)
+})
+
+const readCosts = [
+  [/fieldVariation(?:At|Steady)\(/g, 3],
+  [/field(?:Grain|Coarse|Middle|Fine)At\(/g, 1],
+  [/texture(?:2D|Grad|Lod)\(/g, 1],
+] as const
+
+function textureReads(fragment: string, skipped: readonly string[]) {
+  const scopes: number[] = []
+  let total = 0
+  for (const line of fragment.slice(fragment.indexOf('void main()')).split('\n')) {
+    const outside = scopes.at(-1) ?? 1
+    if (line.trimStart().startsWith('}')) scopes.pop()
+    const weight = scopes.at(-1) ?? outside
+    if (line.trimEnd().endsWith('{')) {
+      const turns = line.includes('int tap') ? wetLook.streakTaps : 1
+      scopes.push(skipped.some((condition) => line.includes(condition)) ? 0 : weight * turns)
+      continue
+    }
+    for (const [call, cost] of readCosts) total += (line.match(call)?.length ?? 0) * cost * weight
+  }
+  return total
+}
+
+test('the aged look costs far fewer texture reads than the plain road did', () => {
+  const road = surface(false)
+  const source = compiled(road.material).fragmentShader
+  const water = ['roadWetness > 0.0', 'roadPuddleLevelField < 2.0', 'roadProbeLive > 0.0']
+  const dry = [...water, 'roadRain > 0.0', 'roadSnow > 0.0', 'pathDistance<']
+  const rain = ['if (roadSnow > 0.0) {', 'roadProbeLive > 0.0']
+  const plain = ['roadCrackZone > 0.0', 'roadPatch > 0.0']
+  const middle = ['roadEdgeReach > -1.3']
+  const whole = ['roadPit > 0.0']
+  const film = ['if (roadSnow > 0.0) {']
+  const before = { middle: 62, edge: 70, rain: 73, most: 90, marking: 11 }
+  const most: [string[], number][] = [
+    [[...dry, ...plain, ...middle, ...whole], before.middle - 33],
+    [[...dry, ...plain, ...middle], before.middle - 23],
+    [[...dry, ...plain, ...whole], before.edge - 33],
+    [[...dry, ...plain], before.edge - 23],
+    [[...rain, ...plain, ...middle, ...whole], before.rain - 24],
+    [[...rain, ...plain, ...middle], before.rain - 14],
+    [[...film, ...plain, ...middle], before.rain - 13],
+    [[], before.most - 11],
+  ]
+  expect(most.map(([skipped]) => textureReads(source, skipped))).toEqual(
+    most.map(([, reads]) => reads),
+  )
+  expect(textureReads(compiled(road.marking.material).fragmentShader, [])).toBe(before.marking)
+  road.dispose()
+})
+
+test('road condition changes only uniforms, never the shader program', () => {
+  const road = surface(false)
+  const programs = new Set<string>()
+  const sources = new Set<string>()
+  for (const wear of ['fresh', 'worn', 'broken'] as const)
+    for (const raining of [false, true]) {
+      road.setCondition(wear, raining ? 0.46 : 2, raining, '#807350', new THREE.Color())
+      programs.add(road.material.customProgramCacheKey())
+      programs.add(road.marking.material.customProgramCacheKey())
+      sources.add(compiled(road.material).fragmentShader)
+      sources.add(compiled(road.marking.material).fragmentShader)
+      expect(road.material.defines).toEqual({ STANDARD: '' })
+      expect(road.marking.material.defines).toEqual({ STANDARD: '' })
+    }
+  expect(programs.size).toBe(2)
+  expect(sources.size).toBe(2)
+  road.dispose()
+})
+
+test('wheel paths run dark between a lighter crown and edges', () => {
+  const { trackShade, crown, trackOffset } = asphaltLook
+  const { lane, halfWidth } = roadways.normal
+  const tone = (across: number) => {
+    const inner = (across - lane + trackOffset) / asphaltLook.trackWidth
+    const outer = (across - lane - trackOffset) / asphaltLook.trackWidth
+    const tracks = Math.min(1, Math.exp(-inner * inner) + Math.exp(-outer * outer))
+    const edge = THREE.MathUtils.smoothstep(across - lane, trackOffset + 0.3, trackOffset + 0.8)
+    const shed = Math.min(1, Math.exp(-((across / crown.width) ** 2)) + edge)
+    return (1 - tracks * trackShade) * (1 + shed * crown.lift)
+  }
+  for (const path of [lane - trackOffset, lane + trackOffset]) {
+    expect(tone(path)).toBeLessThan(tone(0) * 0.75)
+    expect(tone(path)).toBeLessThan(tone(lane) * 0.85)
+    expect(tone(path)).toBeLessThan(tone(halfWidth - 0.1) * 0.75)
+  }
+  expect(asphaltLook.smooth).toBeGreaterThan(0.2)
+  expect(asphaltLook.smooth).toBeLessThan(1)
+})
+
+test('stone grain fades with the ground one pixel covers, before it can sparkle', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  expect(source).toContain('roadFoot = length(abs(roadSteps[0]) + abs(roadSteps[1]));')
+  expect(source).toContain('float chipDetail = 1.0 - smoothstep(0.008, 0.035, roadFoot);')
+  expect(source).toContain('roadSkidBand')
+  expect(source).toContain('0.03 + roadLaneFoot, roadSkidAt)')
+})
+
+test('skid marks sit below the level the road reads as a repair', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  expect(source).toContain('float roadRepair = smoothstep(0.4, 0.5, roadState.a)')
+  expect(source).toContain('float roadSkid = smoothstep(0.05, 0.27, roadState.a)')
+  expect(skidLayout.level).toBeLessThan(0.3)
+})
+
+test('sand drifts over the edge in dry country and grass in green country, in every season', () => {
+  const { sand } = asphaltLook
+  for (const landscape of landscapeIds)
+    for (const season of seasons) {
+      const { base } = terrainColors({ ...defaults, landscape, season })
+      const sandy = THREE.MathUtils.smoothstep(base.r / base.g, sand.from, sand.to)
+      const dry = (landscape === 'desert' || landscape === 'canyon') && season !== 'winter'
+      if (dry) expect(sandy).toBeGreaterThan(0.99)
+      else if (landscape !== 'desert' && landscape !== 'canyon') expect(sandy).toBeLessThan(0.01)
+    }
+})
+
+test('sand fills the gaps before it covers the stones, and bare asphalt gets none', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  expect(source).toContain(
+    'smoothstep(roadSettled - roadSettle, roadSettled + roadSettle, roadCreep)',
+  )
+  const { low, high, soft } = asphaltLook.sand
+  const lying = (pebble: number, creep: number, settle: number) => {
+    const between = THREE.MathUtils.smoothstep(pebble, low, high)
+    const settled = THREE.MathUtils.lerp(settle, 1 - settle, between)
+    return THREE.MathUtils.smoothstep(creep, settled - settle, settled + settle)
+  }
+  for (const settle of soft)
+    for (const pebble of [0.05, 0.24, 0.6]) {
+      expect(lying(pebble, 0, settle)).toBeCloseTo(0, 6)
+      expect(lying(pebble, 1, settle)).toBeCloseTo(1, 6)
+    }
+  expect(lying(0.1, 0.4, soft[0])).toBeGreaterThan(0.9)
+  expect(lying(0.6, 0.4, soft[0])).toBeLessThan(0.1)
+})
+
+function paintKept(wear: 'fresh' | 'worn' | 'broken', seed: number) {
+  const pixels = fieldNoisePixels(seed)
+  const stretches: number[] = []
+  for (let from = 0; from < 6000; from += 12) {
+    let kept = 0
+    let seen = 0
+    for (let along = 0; along < 3; along += 0.05)
+      for (const x of [-0.04, 0, 0.04]) {
+        const z = -(from + along)
+        const stretch = THREE.MathUtils.smoothstep(
+          fieldVariation(pixels, x * 1.7 + 5, z * 1.7 + 11),
+          0.3,
+          0.75,
+        )
+        const blotch = 1 - fieldVariation(pixels, x * 6 + 91, z * 6 + 37)
+        const cover =
+          blotch * 0.5 +
+          fieldGrain(pixels, x * 23, z * 23) * 0.32 +
+          fieldGrain(pixels, x * 71, z * 71) * 0.18
+        const loss =
+          (markingLook.loss[0] + stretch * stretch * markingLook.loss[1]) * markingWear[wear]
+        kept += cover > loss ? 1 : 0
+        seen++
+      }
+    stretches.push(kept / seen)
+  }
+  stretches.sort((a, b) => a - b)
+  const at = (share: number) => stretches[Math.floor(share * (stretches.length - 1))] ?? 0
+  return { worst: at(0.02), poor: at(0.2), middle: at(0.5), best: at(0.95) }
+}
+
+test('painted lines are whole in places and nearly gone in others as the road ages', () => {
+  for (const seed of [42, 7]) {
+    const fresh = paintKept('fresh', seed)
+    const worn = paintKept('worn', seed)
+    const broken = paintKept('broken', seed)
+    expect(fresh.worst).toBeGreaterThan(0.97)
+    expect(worn.best).toBeGreaterThan(0.95)
+    expect(worn.middle).toBeGreaterThan(0.75)
+    expect(worn.worst).toBeLessThan(0.6)
+    expect(broken.worst).toBeLessThan(0.25)
+    expect(broken.poor).toBeLessThan(worn.poor)
+    expect(broken.middle).toBeGreaterThan(0.45)
+  }
+})
+
+function drawnWater(weather: 'rain' | 'storm', seed: number, s: number, across: number) {
+  const { long, soft } = wetLook.lie
+  const { streakTaps, streakReach } = wetLook
+  const bed = levelBed(seed, roadways.normal)
+  const here = roadConditionAt(bed, s, across).water
+  let along = 0
+  let shares = 0
+  for (let tap = 0; tap < streakTaps; tap++) {
+    const ahead = (tap / (streakTaps - 1)) * 2 - 1
+    const share = 1 - Math.abs(ahead) * 0.75
+    along += roadConditionAt(bed, s + ahead * streakReach, across).water * share
+    shares += share
+  }
+  const breakup = puddleBreakAt(seed, across, s)
+  const head = here + breakup + (along / shares - here) * long - puddleLevel(weather)
+  return {
+    drawn: THREE.MathUtils.smoothstep(head, -soft, soft),
+    felt: puddleDepth(weather, bed, s, across, undefined, breakup),
+  }
+}
+
+test('standing water is drawn where the tyres find it and nowhere they would stay dry', () => {
+  for (const weather of ['rain', 'storm'] as const)
+    for (const seed of [42, 7]) {
+      let deep = 0
+      let covered = 0
+      let bright = 0
+      let felt = 0
+      for (let s = 0; s < 420; s += 0.9)
+        for (let across = -3.9; across < 4; across += 0.3) {
+          const water = drawnWater(weather, seed, s, across)
+          if (water.felt > 0.9) {
+            deep++
+            if (water.drawn > 0.5) covered++
+          }
+          if (water.drawn > 0.8) {
+            bright++
+            if (water.felt > 0.1) felt++
+          }
+        }
+      expect(deep).toBeGreaterThan(200)
+      expect(covered / deep).toBeGreaterThan(0.92)
+      expect(felt / bright).toBeGreaterThan(0.97)
+    }
+})
+
+test('pools have soft edges, and stones stand proud of them only near the camera', () => {
+  const { soft, stone, fine } = wetLook.lie
+  expect(soft).toBeGreaterThan(0.06)
+  expect(stone).toBeGreaterThan(0.03)
+  expect(fine).toBeLessThan(soft * 1.5)
+  const source = compiled(surface(false).material).fragmentShader
+  expect(source.match(/float roadProud = [^;]*;/)?.[0]).toContain('* chipDetail')
+  expect(source).toContain('smoothstep(-roadPuddleEdge, roadPuddleEdge, roadHead - roadProud)')
+})
+
+test('after rain the crown dries first and the wheel paths and seams last', () => {
+  const { damp, hold } = wetLook
+  const dampAt = (wetness: number, held: number) =>
+    THREE.MathUtils.clamp(
+      (Math.min(1, wetness / damp.full) * (damp.spread + damp.soft) - (1 - held) * damp.spread) /
+        damp.soft,
+      0,
+      1,
+    )
+  for (const held of [0, 0.3, 0.6, 1]) {
+    expect(dampAt(1, held)).toBeCloseTo(1, 6)
+    expect(dampAt(filmLayout.dampLook, held)).toBeCloseTo(1, 6)
+    expect(dampAt(0, held)).toBe(0)
+  }
+  const crown = 0.3
+  const path = crown + hold.track
+  const seam = path + hold.seam
+  expect(dampAt(0.25, crown)).toBeLessThan(0.3)
+  expect(dampAt(0.25, path)).toBeGreaterThan(0.95)
+  expect(dampAt(0.1, path)).toBeLessThan(dampAt(0.1, Math.min(1, seam)))
+  const { from, share } = wetLook.linger
+  const sheen = (wetness: number, held: number) =>
+    THREE.MathUtils.smoothstep(wetness, from[0], from[1]) * dampAt(wetness, held) * share
+  expect(sheen(0, seam)).toBe(0)
+  expect(sheen(0.3, path)).toBeGreaterThan(0.5)
+  expect(sheen(0.3, path)).toBeGreaterThan(sheen(0.3, 0.1) * 3)
+  expect(sheen(0.1, seam)).toBeLessThan(0.1)
+  expect(wetLook.sheet[0]).toBeLessThan(filmLayout.dampLook)
+  expect(wetLook.sheet[1]).toBeGreaterThan(filmLayout.dampLook + 0.3)
+})
+
+test('a dry road takes no part of the wet look', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  for (const part of [
+    'if (roadWetness > 0.0 || roadPuddle > 0.0) {',
+    'if (roadWater > 0.0) {',
+    '} else gl_FragColor.a = 1.0;',
+    'if (roadShone && roadLampWet > 0.0) {',
+    'if (roadWetnessField > 0.0 || roadPuddleLevelField < 2.0) {',
+    'step(0.001, roadWetness)',
+    'roadCrown = roadDrops.y * roadSheet;',
+  ])
+    expect(source).toContain(part)
+  expect(source).not.toContain('roadSpeck')
+})
+
+test('drops ring and splash only close to the camera and never where a pixel covers a whole ring', () => {
+  const { near, cells, film } = wetLook.rings
+  expect(near[1]).toBeLessThanOrEqual(20)
+  expect(1 / cells).toBeLessThan(0.4)
+  expect(film).toBeLessThan(0.4)
+  const source = compiled(surface(false).material).fragmentShader
+  const nearness = source.match(/float roadNear = [^;]*;/)?.[0]
+  expect(nearness).toContain('roadRain')
+  expect(nearness).toContain('roadFoot')
+  expect(source).toContain('if (roadNear > 0.0) {')
+})
+
+test('paint wears away on the stretches where the edge breaks up', () => {
+  const road = surface(false)
+  const asphalt = compiled(road.material).fragmentShader
+  const paint = compiled(road.marking.material).fragmentShader
+  expect(asphalt).toContain('fieldVariationAt(roadPosition * 1.7 + vec2(5.0, 11.0)')
+  expect(paint).toContain('fieldVariationAt(markPosition * 1.7 + vec2(5.0, 11.0)')
+  expect(asphalt).toContain('fieldVariationAt(roadPosition * 6.0 + vec2(91.0, 37.0)')
+  expect(paint).toContain('fieldVariationAt(markPosition * 6.0 + vec2(91.0, 37.0)')
+  road.dispose()
+})
+
+const glsl = {
+  smoothstep: (from: number, to: number, value: number) => {
+    const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
+    return amount * amount * (3 - 2 * amount)
+  },
+  clamp: THREE.MathUtils.clamp,
+  mix: (from: number, to: number, share: number) => from + (to - from) * share,
+  exp: Math.exp,
+  max: Math.max,
+  min: Math.min,
+}
+
+function shaderFunction(source: string, name: string) {
+  const found = source.match(new RegExp(`float ${name}\\(([^)]*)\\) \\{([^}]*)\\}`))
+  if (!found) throw new Error(`${name} is missing from the shader`)
+  const inputs = (found[1] ?? '').replaceAll('float ', '').split(', ')
+  const body = (found[2] ?? '').replaceAll('float ', 'let ')
+  const built = new Function(...Object.keys(glsl), ...inputs, body)
+  return (...values: number[]) => built(...Object.values(glsl), ...values) as number
+}
+
+function boardShader() {
+  const road = surface(false)
+  const material = new THREE.MeshStandardMaterial()
+  retroreflective(material, road.marking.lamp, 'sign')
+  holdBoards(material)
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader.replace(
+      '#include <lights_fragment_begin>',
+      THREE.ShaderChunk.lights_fragment_begin,
+    ),
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  return { road, material, shader }
+}
+
+test('on main beam signs and paint answer far out, and fade by distance', () => {
+  const { shader } = boardShader()
+  const answer = shaderFunction(shader.fragmentShader, 'mainBeam')
+  const sign = (away: number) => answer(0.01, 1.3 / away, away)
+  const paint = (away: number) => answer(0.01, -headBeam.height / away, away)
+  for (const light of [sign, paint]) {
+    expect(light(150)).toBeGreaterThan(light(300) * 1.5)
+    expect(light(300)).toBeGreaterThan(light(80) * 0.1)
+    expect(light(400)).toBeGreaterThan(0)
+    expect(light(mainAnswer.fade[1])).toBe(0)
+    for (let away = 90; away < 420; away += 10)
+      expect(light(away + 10)).toBeLessThanOrEqual(light(away))
+  }
+  expect(mainAnswer.fade[1]).toBeGreaterThan(headBeam.reach * 4)
+  expect(mainAnswer.fade[1]).toBeLessThan(nightMain.reach)
+})
+
+test('the main beam answer stays wide enough for signs beside the road', () => {
+  const answer = shaderFunction(boardShader().shader.fragmentShader, 'mainBeam')
+  const middle = answer(0, 0.01, 100)
+  for (const away of [30, 60, 100, 200])
+    expect(answer(5 / away, 1.5 / away, 100)).toBeGreaterThan(middle * 0.35)
+  for (const across of [0.03, 0.08, 0.15, 0.3]) {
+    expect(answer(across, 0.01, 100)).toBeLessThan(middle)
+    expect(answer(across, 0.12, 100)).toBeLessThan(answer(across, 0.05, 100))
+  }
+  expect(answer(0, -headBeam.height / 15, 15)).toBe(0)
+})
+
+test('dipped beam leaves the answer as it was beyond the near range', () => {
+  const { shader } = boardShader()
+  const source = shader.fragmentShader
+  const near = source.match(/pow\(max\(boardReachLength, ([\d.]+)\), 2\.00\)/)?.[1]
+  expect(Number(near)).toBe(mainAnswer.near)
+  expect(source).toContain('if (boardHigh > 0.0) boardLit += boardHigh *')
+  expect(source).toContain(
+    `(1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, boardReachLength))`,
+  )
+  const paint = compiled(surface(false).marking.material).fragmentShader
+  expect(paint).toContain('if (markHigh > 0.0) markLit += markHigh *')
+  expect(paint).toContain(
+    `(1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, markReach))`,
+  )
+})
+
+function lampLimit(source: string, name: string, reach: string) {
+  const share = source.match(new RegExp(`${name} = ([^;]*clamp[^;]*);`))?.[1]
+  if (!share) throw new Error(`${name} is missing from the shader`)
+  const limit = new Function(...Object.keys(glsl), reach, `return ${share}`)
+  return (away: number) => limit(...Object.values(glsl), away) as number
+}
+
+function lampLimits() {
+  const { road, shader } = boardShader()
+  const paint = compiled(road.marking.material).fragmentShader
+  return {
+    sign: lampLimit(shader.fragmentShader, 'boardMost', 'boardReachLength'),
+    paint: lampLimit(paint, 'markMost', 'markReach'),
+  }
+}
+
+test('a sign gives less back when the car is close, evenly and never to black', () => {
+  const { sign } = lampLimits()
+  expect(sign(14)).toBeCloseTo(mainAnswer.most, 3)
+  expect(sign(40)).toBeCloseTo(mainAnswer.most, 6)
+  expect(sign(7)).toBeLessThan(sign(14) * 0.7)
+  expect(sign(0)).toBeCloseTo(mainAnswer.most * mainAnswer.least, 5)
+  for (let away = 1; away < 14; away++) expect(sign(away)).toBeGreaterThan(sign(away - 1))
+  for (let away = 1; away < 460; away++)
+    expect(Math.abs(sign(away) - sign(away - 1))).toBeLessThan(mainAnswer.most * 0.08)
+})
+
+test('a sign you can read stays under the bloom, and paint stays under the sign', () => {
+  const white = 0.92
+  const { sign, paint } = lampLimits()
+  const { bloomThreshold, bloomKnee } = cinemaLook
+  for (let away = 0; away <= mainAnswer.loosen.from; away += 2)
+    expect(sign(away) * white).toBeLessThan(bloomThreshold - bloomKnee / 2)
+  for (let away = 0; away < 460; away += 5) {
+    expect(paint(away)).toBeLessThan(sign(away) * white)
+    expect(paint(away)).toBeGreaterThan(sign(away) * white * 0.75)
+  }
+  const { road, shader } = boardShader()
+  const marking = compiled(road.marking.material).fragmentShader
+  for (const source of [shader.fragmentShader, marking]) {
+    const held = source.indexOf('float lampsHeld')
+    expect(held).toBeGreaterThan(source.indexOf('i < NUM_SPOT_LIGHTS'))
+    expect(held).toBeLessThan(source.indexOf('i < NUM_DIR_LIGHTS'))
+  }
+  expect(heldLamps('nothing to hold', 'lit', 'answer', 'most')).toBe('nothing to hold')
+})
+
+test('with the lamps off signs and paint take no part in any of it', () => {
+  const { road, shader } = boardShader()
+  expect(road.marking.lamp.level.value).toBe(0)
+  expect(shader.uniforms.boardHigh).toBe(road.marking.lamp.high)
+  for (const [source, lit, level] of [
+    [shader.fragmentShader, 'boardLit', 'boardLevel'],
+    [compiled(road.marking.material).fragmentShader, 'markLit', 'markLevel'],
+  ] as const) {
+    expect(source).toContain(`float ${lit} = 0.0;`)
+    expect(source).toContain(`if (${level} > 0.0) {`)
+    expect(source).toContain(`if (${level} * ${lit} > 0.0) {`)
+  }
+  const plain = THREE.ShaderLib.standard.fragmentShader.replace(
+    '#include <lights_fragment_begin>',
+    THREE.ShaderChunk.lights_fragment_begin,
+  )
+  expect(textureReads(shader.fragmentShader, [])).toBe(textureReads(plain, []))
+  road.dispose()
+})
+
+test('oncoming lamps throw a warm white with no green in it', () => {
+  const [red = 0, green = 0, blue = 0] = (roadBeamLook.color.match(/[\d.]+(?=[,)])/g) ?? []).map(
+    Number,
+  )
+  const wetRoad = [1, 1.058, 1.119] as const
+  const shown = [red * wetRoad[0], green * wetRoad[1], blue * wetRoad[2]] as const
+  expect(shown[0]).toBeGreaterThan(shown[1])
+  expect(shown[1]).toBeGreaterThan(shown[2])
+  expect(shown[1]).toBeLessThan((shown[0] + shown[2]) / 2)
+  expect(shown[2]).toBeGreaterThan(shown[0] * 0.85)
 })

@@ -33,7 +33,7 @@ function guarded(source: string, opening: string) {
   throw new Error(`${opening} never closes`)
 }
 
-const noise = /field(?:Variation|Grain)At\(/g
+const noise = /field(?:Variation(?:At|Steady)|GrainAt)\(/g
 
 test('an unbroken road never looks for potholes', () => {
   const source = pixel()
@@ -57,9 +57,12 @@ test('a road without a patch pays only for the question whether there is one', (
 
 test('a line drawn inside a branch never grows wider than its own pixel', () => {
   const source = pixel()
-  const line = guarded(source, 'float roadLine(float offset, float width)')
-  expect(line).toContain('min(fwidth(offset), roadFoot * 6.0) * 1.3')
-  const foot = source.indexOf('roadFoot = length(fwidth(roadPosition));')
+  const line = guarded(source, 'float roadLineWide(float offset, float width, float spread)')
+  expect(line).toContain('min(spread, roadFoot * 6.0) * 1.3')
+  expect(guarded(source, 'float roadLine(float offset, float width)')).toContain(
+    'return roadLineWide(offset, width, fwidth(offset));',
+  )
+  const foot = source.indexOf('roadFoot = length(abs(roadSteps[0]) + abs(roadSteps[1]));')
   expect(foot).toBeGreaterThan(0)
   expect(source.search(/roadPatchRim = roadLine\(/)).toBeGreaterThan(foot)
 })
@@ -73,11 +76,44 @@ test('a joint is drawn only close to it', () => {
 test('oil, seals and cracks are drawn only where they carry weight', () => {
   const source = pixel()
   for (const opening of [
-    'if (abs(roadLaneMid) < 2.6) {',
+    'if (roadShone || abs(roadLaneMid) < 2.6) {',
     'if (roadSealZone > 0.0) {',
-    'if (roadCrossHas > 0.0) {',
-    'if (roadCrackZone > 0.0 || roadHairRun > 0.0) {',
+    'if (roadWear.z > 0.0 && abs(roadCrossLine) < max(0.07, roadCrossSpread * 1.3)) {',
+    'if (roadSkid > 0.0) {',
+    'if (roadCrackZone > 0.0 || roadHairRun > 0.0 || roadCrossOpen > 0.0) {',
   ])
     expect(guarded(source, opening).length).toBeGreaterThan(opening.length + 40)
   expect(source).toContain('if (roadCrackLift > roadCrackFrom - 1.0 && roadWear.z > 0.0) {')
+})
+
+test('a line that is skipped away from its middle measures its pixel before it is skipped', () => {
+  const source = pixel()
+  for (const name of ['roadSeal', 'roadCross']) {
+    const at = name === 'roadSeal' ? 'roadSealAt' : 'roadCrossLine'
+    const measured = source.indexOf(`float ${name}Spread = fwidth(${at});`)
+    expect(measured, name).toBeGreaterThan(0)
+    expect(source.indexOf(`abs(${at}) < max(0.07, ${name}Spread * 1.3)`)).toBeGreaterThan(measured)
+  }
+  expect(0.03 + 0.04).toBeLessThanOrEqual(0.07)
+})
+
+test('noise first read inside a branch brings the size of its pixel along', () => {
+  const source = pixel()
+  const once = guarded(source, 'float roadSurfaceOnce()')
+  expect(once).toContain('fieldVariationSteady(')
+  expect(once).toContain('roadSteps[0] * 45.0, roadSteps[1] * 45.0')
+  expect(guarded(source, 'float fieldVariationSteady(').match(/textureGrad\(/g)?.length).toBe(3)
+  const steps = source.indexOf('roadSteps = mat2(dFdx(roadPosition), dFdy(roadPosition));')
+  const [, main = ''] = source.split('void main() {')
+  expect(steps).toBeGreaterThan(0)
+  expect(steps).toBeLessThan(source.length - main.length + main.indexOf('roadSurfaceOnce()'))
+})
+
+test('rain by day reads nothing for lamps that are off', () => {
+  const source = pixel()
+  expect(source).toContain(
+    'bool roadShone = roadLamplight > 0.0 && (roadWetnessField > 0.0 || roadPuddleLevelField < 2.0);',
+  )
+  expect(source).toContain('if (roadShone || roadSnowField + roadWear.y > 0.0) roadSurfaceNoise = ')
+  expect(guarded(source, 'if (roadShone && roadLampWet > 0.0) {')).toContain('float roadShard')
 })

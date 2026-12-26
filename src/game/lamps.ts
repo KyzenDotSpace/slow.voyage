@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { nightfall } from './gauges'
+import type { LampKind } from './lamp-glow'
 import type { LampGlow } from './lamp-glows'
 import { type EffectsLevel, readableDepth } from './particles'
 import { programKey } from './shader-choice'
@@ -34,7 +36,7 @@ export const headBeam = {
   rim: [0.6, 0.97],
 } as const
 
-export const haloLook = { size: 0.4, glow: 1.1 } as const
+export const haloLook = { size: 0.4, glow: 1.1, stray: 0.4, lift: 0.12 } as const
 
 export const dippedPattern = {
   hot: 40,
@@ -57,6 +59,48 @@ export const mainPattern = {
   most: 45,
   above: 0.035,
 } as const
+
+export const nightPattern = {
+  decay: 1,
+  norm: 28,
+  edge: 0.005,
+  near: 0.6,
+  rise: [2, 20],
+  verge: 10.5,
+  base: 0.8,
+  core: 1,
+  coreNear: 0.3,
+  coreWide: 0.12,
+  fade: [22, 24],
+  tail: 0.45,
+  hold: 62,
+  spill: 0.09,
+  spillWide: 0.6,
+  spillRise: 0.09,
+  rim: [0.3, 0.97],
+} as const
+
+export const nightMain = {
+  decay: 0.8,
+  reach: 460,
+  norm: 300,
+  peak: 0.73,
+  at: 150,
+  from: 24,
+  full: 140,
+  centre: 0.032,
+  lift: 0.018,
+  verge: 0.34,
+  vergeFull: 60,
+  wide: 0.4,
+  rise: 0.11,
+  rim: [0.45, 0.95],
+  tint: [1, 0.93, 0.8],
+} as const
+
+export const nightHandover = { from: 0.3, to: 0.56, ease: 0.7, snap: 0.002, jump: 0.1 } as const
+
+export const nightBuild = { near: 0.02, budget: 0.7, rows: 64, check: 2 } as const
 
 function smooth(from: number, to: number, value: number) {
   const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
@@ -170,9 +214,9 @@ export function lowBeam(across: number, upward: number, kerb: 1 | -1) {
   return (lit * ground * spreadOver(distance, side) + glow) * beamRim(across, upward)
 }
 
-export function highBeam(across: number, upward: number, kerb: 1 | -1) {
+function mainBeam(across: number, upward: number, above: number = mainPattern.above) {
   const { height } = headBeam
-  const { far, from, fade, furthest, centre, wide, share, most, above } = mainPattern
+  const { far, from, fade, furthest, centre, wide, share, most } = mainPattern
   const horizon = height / furthest
   const distance = height / Math.max(horizon, -Math.tan(upward))
   const level =
@@ -183,16 +227,155 @@ export function highBeam(across: number, upward: number, kerb: 1 | -1) {
   const raised = upward > -horizon ? Math.exp(-(((upward + horizon) / above) ** 2)) : 1
   const reach =
     Math.min(most, level * lateral * spreadOver(distance, distance * Math.tan(across))) * raised
-  return Math.max(lowBeam(across, upward, kerb), reach * beamRim(across, upward))
+  return reach * beamRim(across, upward)
 }
 
-export function headlightCookiePixels(kerb: 1 | -1) {
+export function highBeam(across: number, upward: number, kerb: 1 | -1) {
+  return Math.max(lowBeam(across, upward, kerb), mainBeam(across, upward))
+}
+
+export function nightReach(across: number, upward: number, furthest: number) {
+  const { height } = headBeam
+  const ahead = height / Math.max(height / furthest, -Math.tan(upward))
+  return Math.hypot(ahead, ahead * Math.tan(across), height)
+}
+
+export function nightLow(across: number, upward: number, kerb: 1 | -1) {
+  const { cutoff, kick, kickTop, height } = headBeam
+  const look = nightPattern
+  const line = cutoff + Math.min(Math.max(0, across * kerb) * kick, kickTop)
+  const lit = smooth(line + look.edge, line - look.edge, upward)
+  const distance = height / Math.max(height / look.hold, -Math.tan(upward))
+  const side = distance * Math.tan(across)
+  const ahead = smooth(look.rise[0], look.rise[1], distance)
+  const past = Math.max(0, distance - look.fade[0]) / look.fade[1]
+  const ground =
+    (look.base * (look.near + (1 - look.near) * ahead) * Math.exp(-((side / look.verge) ** 2)) +
+      look.core *
+        (look.coreNear + (1 - look.coreNear) * ahead) *
+        Math.exp(-((across / look.coreWide) ** 2))) /
+    (1 + past ** 2 + look.tail * past ** 4)
+  const spill =
+    look.spill *
+    Math.exp(-((across / look.spillWide) ** 2)) *
+    Math.exp(-Math.abs(upward - line) / look.spillRise)
+  const far = nightReach(across, upward, look.hold)
+  const { hot } = dippedPattern
+  const even = (look.norm * far) / (hot * hot + height * height)
+  return (lit * ground * even + spill) * beamRim(across, upward, look.rim)
+}
+
+const hotSpot =
+  (nightPattern.base + nightPattern.core) / (dippedPattern.hot ** 2 + headBeam.height ** 2)
+
+const mainTop = () => hotSpot * nightMain.peak * nightMain.norm * nightMain.at ** nightMain.decay
+
+function mainRow(upward: number) {
+  const { from, full, vergeFull, lift, verge, rise } = nightMain
+  if (upward < 0) {
+    const along = headBeam.height / Math.max(1e-6, -Math.tan(upward))
+    return { core: smooth(from, full, along), side: verge * smooth(from, vergeFull, along) }
+  }
+  return {
+    core: Math.exp(-((upward / lift) ** 2)),
+    side: verge / (1 + (upward / rise) ** 2) ** 2,
+  }
+}
+
+function mainSpread({ core, side }: ReturnType<typeof mainRow>, turn: number) {
+  const { centre, wide } = nightMain
+  return core * Math.exp(-((turn / centre) ** 2)) + side / (1 + (turn / wide) ** 2)
+}
+
+export function nightHigh(across: number, upward: number, kerb: 1 | -1): Tint {
+  const { decay, norm, rim } = nightMain
+  const far = nightReach(across, upward, nightPattern.hold)
+  const dipped =
+    (nightLow(across, upward, kerb) * norm * far ** (decay - nightPattern.decay)) /
+    nightPattern.norm
+  const main = mainTop() * mainSpread(mainRow(upward), across) * beamRim(across, upward, rim)
+  return nightMain.tint.map((tone) => dipped + main * tone) as [number, number, number]
+}
+
+type Pixels = Uint16Array<ArrayBuffer>
+type Painter = (row: number) => void
+
+const emptyCookie = () =>
+  new Uint16Array(headBeam.cookie.width * headBeam.cookie.height * 4) as Pixels
+
+function nightRows(low: Pixels, high: Pixels, kerb: 1 | -1): Painter {
+  const { width, height } = headBeam.cookie
+  const { cutoff, kick, kickTop, height: lamp, angle } = headBeam
+  const look = nightPattern
+  const main = nightMain
+  const reach = Math.tan(angle)
+  const base = dippedPattern.hot ** 2 + lamp * lamp
+  const half = THREE.DataUtils.toHalfFloat
+  const one = half(1)
+  const bend = (main.decay - look.decay) / 2
+  const scale = main.norm / look.norm
+  const edge = Math.max(look.rim[1], main.rim[1])
+  const columns = Array.from({ length: width }, (_, column) => {
+    const turn = Math.atan((((column + 0.5) / width) * 2 - 1) * reach)
+    return {
+      turn,
+      slant: Math.tan(turn),
+      line: cutoff + Math.min(Math.max(0, turn * kerb) * kick, kickTop),
+      core: look.core * Math.exp(-((turn / look.coreWide) ** 2)),
+      spill: look.spill * Math.exp(-((turn / look.spillWide) ** 2)),
+    }
+  })
+  return (row) => {
+    const upward = Math.atan((((row + 0.5) / height) * 2 - 1) * reach)
+    const near = lamp / Math.max(lamp / look.hold, -Math.tan(upward))
+    const ahead = smooth(look.rise[0], look.rise[1], near)
+    const wide = look.base * (look.near + (1 - look.near) * ahead)
+    const middle = look.coreNear + (1 - look.coreNear) * ahead
+    const past = Math.max(0, near - look.fade[0]) / look.fade[1]
+    const falloff = look.norm / (1 + past ** 2 + look.tail * past ** 4) / base
+    const spread = mainRow(upward)
+    const top = mainTop()
+    for (let column = 0; column < width; column++) {
+      const index = (row * width + column) * 4
+      low[index + 3] = high[index + 3] = one
+      const { turn, slant, line, core, spill } = columns[column] as (typeof columns)[number]
+      const off = Math.sqrt(turn * turn + upward * upward) / angle
+      if (off >= edge) continue
+      const lit = smooth(line + look.edge, line - look.edge, upward)
+      const side = near * slant
+      const squared = near * near + side * side + lamp * lamp
+      let dipped = 0
+      if (lit > 0)
+        dipped =
+          lit *
+          (wide * Math.exp(-((side / look.verge) ** 2)) + core * middle) *
+          falloff *
+          Math.sqrt(squared)
+      dipped += spill * Math.exp(-Math.abs(upward - line) / look.spillRise)
+      dipped *= 1 - smooth(look.rim[0], look.rim[1], off)
+      const level = half(dipped)
+      low[index] = low[index + 1] = low[index + 2] = level
+      const kept = dipped * scale * squared ** bend
+      const raised = top * mainSpread(spread, turn) * (1 - smooth(main.rim[0], main.rim[1], off))
+      for (let channel = 0; channel < 3; channel++)
+        high[index + channel] = half(kept + raised * (main.tint[channel] ?? 1))
+    }
+  }
+}
+
+export function nightCookiePixels(kerb: 1 | -1) {
+  const low = emptyCookie()
+  const high = emptyCookie()
+  const paint = nightRows(low, high, kerb)
+  for (let row = 0; row < headBeam.cookie.height; row++) paint(row)
+  return { low, high }
+}
+
+function dayRows(dipped: Pixels, main: Pixels, kerb: 1 | -1): Painter {
   const { width, height } = headBeam.cookie
   const { cutoff, kick, kickTop, edge, glare, glareRise, height: lamp, angle, rim } = headBeam
   const { hot, near, rise, fade: dim, verge, core, coreWide } = dippedPattern
   const { far, from, fade, furthest, centre, wide, share, most, above } = mainPattern
-  const dipped = new Uint16Array(width * height * 4)
-  const main = new Uint16Array(width * height * 4)
   const reach = Math.tan(angle)
   const one = THREE.DataUtils.toHalfFloat(1)
   const across = new Float64Array(width)
@@ -218,7 +401,7 @@ export function headlightCookiePixels(kerb: 1 | -1) {
     pixels[index + 1] = THREE.DataUtils.toHalfFloat(level * 0.98)
     pixels[index + 2] = THREE.DataUtils.toHalfFloat(level * 0.933)
   }
-  for (let row = 0; row < height; row++) {
+  return (row) => {
     const upward = Math.atan((((row + 0.5) / height) * 2 - 1) * reach)
     const drop = -Math.tan(upward)
     const close = lamp / Math.max(lamp / hot, drop)
@@ -274,26 +457,150 @@ export function headlightCookiePixels(kerb: 1 | -1) {
       put(main, index, Math.max(low, high))
     }
   }
+}
+
+export function headlightCookiePixels(kerb: 1 | -1) {
+  const dipped = emptyCookie()
+  const main = emptyCookie()
+  const paint = dayRows(dipped, main, kerb)
+  for (let row = 0; row < headBeam.cookie.height; row++) paint(row)
   return { dipped, main }
 }
 
-export function headlightCookies(kerb: 1 | -1) {
+function cookieTexture() {
   const { width, height } = headBeam.cookie
-  const { dipped, main } = headlightCookiePixels(kerb)
-  const cookie = (pixels: Uint16Array<ArrayBuffer>) => {
-    const texture = new THREE.DataTexture(
-      pixels,
-      width,
-      height,
-      THREE.RGBAFormat,
-      THREE.HalfFloatType,
+  const texture = new THREE.DataTexture(
+    emptyCookie(),
+    width,
+    height,
+    THREE.RGBAFormat,
+    THREE.HalfFloatType,
+  )
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearFilter
+  return texture
+}
+
+class CookiePair {
+  ready = false
+  readonly low = cookieTexture()
+  readonly high = cookieTexture()
+  private paint: Painter | null = null
+  private row = 0
+
+  constructor(
+    private painter: (low: Pixels, high: Pixels, kerb: 1 | -1) => Painter,
+    private kerb: 1 | -1,
+  ) {}
+
+  build(budget: number = Number.POSITIVE_INFINITY) {
+    if (this.ready) return true
+    const until = performance.now() + budget
+    this.paint ??= this.painter(
+      this.low.image.data as Pixels,
+      this.high.image.data as Pixels,
+      this.kerb,
     )
-    texture.magFilter = THREE.LinearFilter
-    texture.minFilter = THREE.LinearFilter
-    texture.needsUpdate = true
-    return texture
+    const { height } = headBeam.cookie
+    const last = Number.isFinite(budget) ? Math.min(height, this.row + nightBuild.rows) : height
+    while (this.row < last) {
+      this.paint(this.row++)
+      if (this.row % nightBuild.check === 0 && performance.now() >= until) break
+    }
+    if (this.row < height) return false
+    this.paint = null
+    this.low.needsUpdate = this.high.needsUpdate = true
+    this.ready = true
+    return true
   }
-  return { dipped: cookie(dipped), main: cookie(main) }
+}
+
+export interface BeamCookies {
+  day: CookiePair
+  night: CookiePair
+}
+
+export function headlightCookies(kerb: 1 | -1) {
+  const cookies: BeamCookies = {
+    day: new CookiePair(dayRows, kerb),
+    night: new CookiePair(nightRows, kerb),
+  }
+  const { low: dipped, high: main } = cookies.day
+  for (const { low, high } of [cookies.day, cookies.night]) {
+    low.userData.beam = { cookies, high: false }
+    high.userData.beam = { cookies, high: true }
+  }
+  dipped.addEventListener('dispose', () => cookies.night.low.dispose())
+  main.addEventListener('dispose', () => cookies.night.high.dispose())
+  return { dipped, main }
+}
+
+type Tint = readonly [red: number, green: number, blue: number]
+
+export const lampTint = {
+  day: [1, 0.862, 0.815],
+  bulb: [1, 0.8, 0.56],
+  led: [1, 0.94, 0.9],
+} as const satisfies Record<'day' | LampKind, Tint>
+
+export const nightTail = { angle: 1.35, penumbra: 1, share: 0.5 } as const
+
+interface DayTail {
+  angle: number
+  penumbra: number
+  color: THREE.Color
+}
+
+function softenTail(light: THREE.SpotLight, share: number) {
+  const data = light.userData as { day?: DayTail }
+  if (!data.day) {
+    if (light.color.r <= light.color.g * 4) return
+    data.day = { angle: light.angle, penumbra: light.penumbra, color: light.color.clone() }
+  }
+  const { angle, penumbra, color } = data.day
+  light.angle = angle + (nightTail.angle - angle) * share
+  light.penumbra = penumbra + (nightTail.penumbra - penumbra) * share
+  light.color.copy(color).multiplyScalar(1 + (nightTail.share - 1) * share)
+}
+
+export function duskShare(dim: number) {
+  return smooth(nightHandover.from, nightHandover.to, dim)
+}
+
+export function handOver(share: number, left: number, right: number) {
+  const both = left + right
+  if (share < 0.25) {
+    const lent = right * share * 4
+    return { left: left + lent, right: right - lent, night: [false, false] }
+  }
+  if (share < 0.75) {
+    const passed = both * (share - 0.25) * 2
+    return { left: both - passed, right: passed, night: [false, true] }
+  }
+  const back = left * (share - 0.75) * 4
+  return { left: back, right: both - back, night: [true, true] }
+}
+
+function beamOf(light: THREE.SpotLight | undefined) {
+  return light?.map?.userData.beam as { cookies: BeamCookies; high: boolean } | undefined
+}
+
+function aimBeam(light: THREE.SpotLight, night: boolean) {
+  const beam = beamOf(light)
+  if (!beam) return
+  const pair = beam.cookies[night ? 'night' : 'day']
+  const map = beam.high ? pair.high : pair.low
+  if (light.map !== map) light.map = map
+  if (!night) {
+    light.decay = headBeam.decay
+    light.color.setRGB(...lampTint.day)
+    return
+  }
+  const { decay, norm } = beam.high ? nightMain : nightPattern
+  if (beam.high) light.distance = nightMain.reach
+  light.decay = decay
+  const [red, green, blue]: Tint = lampTint[light.userData.kind === 'led' ? 'led' : 'bulb']
+  light.color.setRGB(red, green, blue).multiplyScalar(1 / norm)
 }
 
 type Spot = readonly [number, number, number]
@@ -337,7 +644,13 @@ export const hazeLook = {
   fullest: 1.6,
   strength: 0.17,
   margin: 0.4,
+  veil: { from: 7, to: 24, along: 0.4, thick: [1, 1.7], keep: 0.6 },
 } as const
+
+export function veilKept(haze: number) {
+  const { thick, keep } = hazeLook.veil
+  return smooth(thick[0], thick[1], haze) * keep
+}
 
 const beneathAll = -100000
 const hazeSlope = (beamLayout.spread - hazeLook.mouth) / beamLayout.reach
@@ -439,6 +752,12 @@ float beamGlow(float eyeX, float eyeY, float eyeZ, float eyeAbove, float rayX, f
   return ${hazeLook.fullest.toFixed(2)} * (1.0 - exp(-total * stride / gap / ${hazeLook.fullest.toFixed(2)}));
 }`
 
+export const beamVeil = `
+float beamVeil(float along, float struck, float kept) {
+  float close = smoothstep(0.0, ${hazeLook.veil.along.toFixed(2)}, along) * (1.0 - smoothstep(${hazeLook.veil.from.toFixed(1)}, ${hazeLook.veil.to.toFixed(1)}, struck));
+  return 1.0 - close * (1.0 - kept);
+}`
+
 const beamVertex = `
 attribute vec3 lamp;
 uniform vec3 beamAim;
@@ -464,6 +783,7 @@ void main() {
 const beamFragment = `
 uniform float beamLevel;
 uniform float beamHigh;
+uniform float beamKept;
 uniform float floorHeight;
 uniform sampler2D softDepth;
 uniform vec2 softSize;
@@ -473,6 +793,7 @@ varying vec3 hazeRay;
 varying vec2 hazeUp;
 varying vec2 hazeLens;
 ${beamGlow}
+${beamVeil}
 void main() {
   float span = length(hazeRay);
   vec3 ray = hazeRay / span;
@@ -481,9 +802,9 @@ void main() {
     float depth = texture2D(softDepth, gl_FragCoord.xy / softSize).x;
     if (depth > 0.0) limit = min(limit, hazeLens.x / (depth * 2.0 - 1.0 + hazeLens.y) * span / hazeUp.y);
   }
-  float glow = beamLevel * ${hazeLook.strength.toFixed(2)} * beamGlow(hazeEye.x, hazeEye.y, hazeEye.z, cameraPosition.y - floorHeight, ray.x, ray.y, ray.z, hazeUp.x / span, limit, beamHigh);
+  float glow = beamLevel * ${hazeLook.strength.toFixed(2)} * beamGlow(hazeEye.x, hazeEye.y, hazeEye.z, cameraPosition.y - floorHeight, ray.x, ray.y, ray.z, hazeUp.x / span, limit, beamHigh) * beamVeil(ray.z, hazeEye.z + ray.z * limit, beamKept);
   if (glow <= 0.0) discard;
-  gl_FragColor = vec4(vec3(1.0, 0.94, 0.84) * glow, 0.0);
+  gl_FragColor = vec4(vec3(1.0, 0.905, 0.83) * glow, 0.0);
 }`
 
 const haloVertex = `
@@ -507,7 +828,8 @@ void main() {
   float shown = level * smoothstep(blinker ? -0.45 : -0.05, 0.55, toward);
   haloColor = blinker ? vec3(1.0, 0.42, 0.03) * shown * 3.2 : lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * ${haloLook.glow.toFixed(2)} : vec3(1.0, 0.06, 0.02) * shown * 3.0;
   haloColor *= spread.y;
-  vec4 mvPosition = viewMatrix * vec4(world + facing * (spread.x < 1.0 ? 0.03 : 0.12), 1.0);
+  vec4 mvPosition = viewMatrix * vec4(world + facing * 0.03, 1.0);
+  if (spread.x >= 1.0) mvPosition.xyz *= 1.0 - min(0.5, ${haloLook.lift.toFixed(2)} / length(mvPosition.xyz));
   gl_Position = projectionMatrix * mvPosition;
   float size = blinker ? 0.4 : lamp < 0.5 ? ${haloLook.size.toFixed(2)} : 0.33 + tailLevel * 0.22;
   gl_PointSize = shown > 0.002 ? haloScale * size * spread.x * (0.55 + 0.45 * toward) / max(0.5, -mvPosition.z) : 0.0;
@@ -532,9 +854,9 @@ const additive = {
   blendDstAlpha: THREE.OneFactor,
 } as const
 
-type Turns = readonly (Spot[] | undefined)[]
+type Turns = readonly (readonly Spot[] | undefined)[]
 
-function blinkers(spots: Spot[]): Spot[] {
+function blinkers(spots: readonly Spot[]): Spot[] {
   const outboard: Spot[] = []
   for (const side of [-1, 1]) {
     const outer = spots.reduce<Spot | null>(
@@ -547,14 +869,23 @@ function blinkers(spots: Spot[]): Spot[] {
 }
 
 export function roundGlows(heads: Spot[], tails: Spot[], turns: Turns = []): LampGlow[] {
-  const [front = blinkers(heads), rear = blinkers(tails)] = turns
-  return [heads, tails, front, rear].flatMap((spots, lamp) =>
+  const [front = blinkers(heads), rear = blinkers(tails), headLenses, tailLenses] = turns
+  const near = (lenses: readonly Spot[] | undefined, [known]: readonly Spot[]) => {
+    const kept = lenses?.filter(([, y]) => !known || Math.abs(y - known[1]) < haloLook.stray)
+    return kept?.length ? kept : undefined
+  }
+  const lenses = [near(headLenses, heads), near(tailLenses, tails)]
+  const faint = (spots: readonly Spot[] | undefined, x: number) => {
+    const beside = spots?.filter(([other]) => Math.sign(other) === Math.sign(x)).length ?? 1
+    return 1 / Math.sqrt(Math.max(1, beside))
+  }
+  return [lenses[0] ?? heads, lenses[1] ?? tails, front, rear].flatMap((spots, lamp) =>
     spots.map((at) => ({
       at,
       aim: [0, 0, lamp % 2 ? 1 : -1] as Spot,
       lamp,
       size: 1,
-      strength: 1,
+      strength: faint(lenses[lamp], at[0]),
     })),
   )
 }
@@ -574,11 +905,19 @@ export class Lamps {
     lampHealth: { value: new THREE.Vector4(1, 1, 1, 1) },
   }
   private heads: Spot[] = []
+  private lit: THREE.SpotLight[] = []
+  private share = -1
+  private dim = 0
+  private seen = 0
+  private leap = true
+  private unsent: THREE.Texture[] = []
+  private kept: BeamCookies | null = null
 
   constructor() {
     this.beamUniforms = {
       beamLevel: { value: 0 },
       beamHigh: { value: 0 },
+      beamKept: { value: 1 },
       floorHeight: { value: 0 },
       softDepth: { value: null },
       softSize: { value: new THREE.Vector2(1, 1) },
@@ -619,6 +958,67 @@ export class Lamps {
     this.halos.geometry.dispose()
     this.halos.geometry = geometry
     this.rebuildBeams()
+    if (this.group.parent) this.readyCookies(beamOf(this.findHeads()[0])?.cookies)
+  }
+
+  private findHeads() {
+    this.lit.length = 0
+    for (const light of this.group.parent?.children ?? [])
+      if (light instanceof THREE.SpotLight && light.map) this.lit.push(light)
+    return this.lit
+  }
+
+  private readyCookies(cookies: BeamCookies | undefined) {
+    if (!cookies) return
+    const { day, night } = cookies
+    const dim = nightfall.value
+    if (this.kept !== cookies) {
+      this.kept = cookies
+      this.leap = true
+      this.unsent = [night.low, night.high]
+    }
+    if (!day.ready && !night.ready) (duskShare(dim) < 0.5 ? day : night).build()
+    else if (!night.ready && dim > nightBuild.near) night.build(nightBuild.budget)
+    else if (!day.ready && dim < 1 - nightBuild.near) day.build(nightBuild.budget)
+  }
+
+  private followDusk() {
+    const cookies = this.kept
+    const dim = nightfall.value
+    const now = performance.now()
+    const dt = Math.min(0.1, Math.max(0, now - this.seen) / 1000)
+    this.seen = now
+    if (Math.abs(dim - this.dim) > nightHandover.jump) this.leap = true
+    this.dim = dim
+    const wanted = duskShare(dim)
+    const ready =
+      !cookies || (wanted < 1 && !cookies.day.ready ? false : wanted <= 0 || cookies.night.ready)
+    if (!ready) {
+      this.share = cookies?.night.ready ? 1 : 0
+      return
+    }
+    if (this.leap) this.share = wanted
+    else this.share += (wanted - this.share) * (1 - Math.exp(-dt / nightHandover.ease))
+    if (Math.abs(wanted - this.share) < nightHandover.snap) this.share = wanted
+    this.leap = false
+  }
+
+  private dressLights() {
+    const heads = this.findHeads()
+    this.readyCookies(beamOf(heads[0])?.cookies)
+    this.followDusk()
+    const { night } = handOver(this.share, 0, 0)
+    for (const [index, light] of heads.entries()) aimBeam(light, night[Math.min(index, 1)] ?? false)
+    for (const light of this.group.parent?.children ?? [])
+      if (light instanceof THREE.SpotLight && !light.map) softenTail(light, this.share)
+  }
+
+  private shareLight() {
+    const [left, right] = this.lit
+    if (!left || !right || this.share <= 0 || this.share >= 1) return
+    const dealt = handOver(this.share, left.intensity, right.intensity)
+    left.intensity = dealt.left
+    right.intensity = dealt.right
   }
 
   setLevel(level: EffectsLevel) {
@@ -661,6 +1061,11 @@ export class Lamps {
   }
 
   soften(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null | undefined) {
+    this.shareLight()
+    if (this.kept?.night.ready) {
+      const texture = this.unsent.pop()
+      if (texture) renderer.initTexture(texture)
+    }
     const depth = readableDepth(renderer, target)
     const { softDepth, softSize, softShare, floorHeight } = this.beamUniforms
     if (!softDepth || !softSize || !softShare || !floorHeight) return
@@ -681,6 +1086,7 @@ export class Lamps {
     blinkers: readonly [number, number],
     high = 0,
   ) {
+    this.dressLights()
     this.haloUniforms.blinkers.value.set(blinkers[0], blinkers[1])
     this.haloUniforms.headLevel.value = headLevel * (0.55 + haze * 0.6)
     this.haloUniforms.tailLevel.value = tailLevel
@@ -688,6 +1094,7 @@ export class Lamps {
     const level = this.beamUniforms.beamLevel
     if (level) level.value = headLevel * haze
     if (this.beamUniforms.beamHigh) this.beamUniforms.beamHigh.value = high
+    if (this.beamUniforms.beamKept) this.beamUniforms.beamKept.value = veilKept(haze)
     const ground = this.beamUniforms.floorHeight
     if (ground) ground.value = floor
     if (this.beams) this.beams.visible = beamsShown && headLevel * haze > 0.01

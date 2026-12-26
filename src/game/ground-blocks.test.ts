@@ -3,10 +3,12 @@ import * as THREE from 'three'
 import { GroundWriter, MeadowMaterial } from './ground'
 import { groundBlocks, offered, roadBlocks } from './ground-blocks'
 import { compiled, programsFor, spotsOf, surfaceNames } from './ground-probe'
+import { terrainColors } from './ground-tones'
 import { backscatterLit } from './lamps'
 import { type Landscape, landscapeIds, landscapeProfiles } from './landscapes'
 import { fadedMaterial } from './lod-fade'
 import { roadways } from './road'
+import { roadSandiness } from './road-sand'
 import { RoadSurface } from './road-surface'
 import { prepareBatching } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
@@ -43,8 +45,13 @@ test('what the text takes for settled is what every offered season, weather and 
         uniforms.fieldFrost = { value: snowCover(settings) }
         for (const [name, value] of Object.entries(settled))
           if (name !== 'fieldGroveCover') expect(uniforms[name]?.value, name).toBe(value)
-        for (const value of Object.values(roadBlocks(landscape)))
-          expect(snowCover(settings)).toBe(value)
+        const road: Record<string, number> = {
+          roadSnowField: snowCover(settings),
+          markSnow: snowCover(settings),
+          roadSandy: roadSandiness(terrainColors(settings).base),
+        }
+        for (const [name, value] of Object.entries(roadBlocks(landscape)))
+          expect(road[name], name).toBe(value)
       }
     }
 })

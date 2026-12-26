@@ -342,6 +342,16 @@ class Machine {
         const down = this.along(key, values[1], 1) as number[]
         return sampler.read(second?.[0] ?? 0, second?.[1] ?? 0, across, down)
       }
+      case 'textureGrad': {
+        const sampler = values[0] as unknown as Sampler
+        this.reads[sampler.name] = (this.reads[sampler.name] ?? 0) + 1
+        return sampler.read(
+          second?.[0] ?? 0,
+          second?.[1] ?? 0,
+          values[2] as number[],
+          values[3] as number[],
+        )
+      }
       case 'textureLod': {
         const sampler = values[0] as unknown as Sampler
         this.reads[sampler.name] = (this.reads[sampler.name] ?? 0) + 1
