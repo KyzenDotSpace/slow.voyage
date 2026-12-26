@@ -11,6 +11,21 @@ import { type RoadSample, roadCoordinates, roadPoint } from './road'
 import { type RoadBeam, roadBeamLook } from './road-surface'
 import { modelLoader } from './steady-load'
 import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
+import {
+  type CarDress,
+  type CarTone,
+  carDress,
+  dustTone,
+  flattenPanels,
+  packTone,
+  packWheel,
+  readCabin,
+  shadeDepth,
+  sortSurfaces,
+  tightenShade,
+  trafficMaterial,
+  winterDust,
+} from './traffic-look'
 import type { TrafficVoice } from './traffic-sound'
 import { angleDifference, clamp, damp, random, type World } from './world'
 
@@ -28,6 +43,8 @@ export const trafficLayout = {
   near: 30,
   mid: 110,
   hysteresis: 4,
+  blend: 0.35,
+  ghosts: 8,
   cornering: 2.8,
   wetCornering: 2.3,
   comfort: 2,
@@ -69,15 +86,18 @@ export const trafficLayout = {
 export const trafficLamps = {
   daytime: 0.08,
   tail: 0.22,
-  hazard: 0.6,
   blink: 1.4,
   brake: -0.9,
   fade: 8,
+  daylightGlow: 0.3,
+  signal: 0.12,
 } as const
 
 export const trafficGlare = { size: 0.05, from: 0.55, boost: 2.5 } as const
 
 export const trafficBeams = { reach: 160 } as const
+
+export const wheelLook = { blurFrom: 5, blurFull: 17, steer: 0.5 } as const
 
 export interface TrafficDriver {
   x: number
@@ -131,6 +151,16 @@ export interface TrafficShape {
   ground: number
 }
 
+export interface Detail {
+  level: number
+  from: number
+  blend: number
+}
+
+export function freshDetail(): Detail {
+  return { level: -1, from: -1, blend: 1 }
+}
+
 export interface TrafficCar {
   slot: number
   shape: number
@@ -149,7 +179,12 @@ export interface TrafficCar {
   roll: number
   rollRate: number
   spin: number
-  lod: number
+  detail: Detail
+  dress: CarDress
+  signal: number
+  left: number
+  right: number
+  steer: number
   paint: THREE.Color
   brake: number
   stall: number
@@ -233,6 +268,31 @@ export function lodFor(distance: number, current = -1) {
   while (level < 2 && distance > (edges[level] ?? 0) + hysteresis) level++
   while (level > 0 && distance < (edges[level - 1] ?? 0) - hysteresis) level--
   return level
+}
+
+export function stepDetail(detail: Detail, distance: number, dt: number) {
+  const next = lodFor(distance, detail.level)
+  if (next !== detail.level) {
+    detail.from = detail.level
+    detail.level = next
+    detail.blend = detail.from < 0 ? 1 : 0
+  } else if (detail.blend < 1)
+    detail.blend = Math.min(1, detail.blend + (dt || 1 / 60) / trafficLayout.blend)
+  return detail
+}
+
+export function blinkers(car: Pick<TrafficCar, 'stall' | 'signal'>, clock: number) {
+  const lit = Math.sin(clock * Math.PI * 2 * trafficLamps.blink) > 0 ? 1 : 0
+  const hazard = car.stall > 0
+  return {
+    left: lit && (hazard || car.signal < 0) ? 1 : 0,
+    right: lit && (hazard || car.signal > 0) ? 1 : 0,
+  }
+}
+
+export function wheelBlur(speed: number) {
+  const { blurFrom, blurFull } = wheelLook
+  return clamp((speed - blurFrom) / (blurFull - blurFrom), 0, 1)
 }
 
 export function spacing(rate: number, roll: number) {
@@ -342,67 +402,26 @@ export function readBody(scene: THREE.Object3D) {
   const box = far?.boundingBox ?? new THREE.Box3(new THREE.Vector3(-0.9), new THREE.Vector3(0.9))
   const extras = scene.userData as Record<string, unknown>
   const hubs = spots(extras.hubs, 4)
+  const heads = spots(extras.heads, 2)
+  const tails = spots(extras.tails, 2)
+  const near = geometries[0]
+  if (near) {
+    const cabin = readCabin(near, hubs[0]?.[2] ?? -1.3)
+    for (const geometry of geometries) {
+      flattenPanels(geometry)
+      sortSurfaces(geometry, cabin, heads, tails)
+    }
+  }
   return {
     geometries,
     hubs,
-    heads: spots(extras.heads, 2),
-    tails: spots(extras.tails, 2),
+    heads,
+    tails,
     radius: Math.max(0.2, hubs[0]?.[1] ?? 0.32),
     halfWidth: Math.max(Math.abs(box.min.x), Math.abs(box.max.x)),
     halfLength: Math.max(Math.abs(box.min.z), Math.abs(box.max.z)),
     ground: box.min.y,
   }
-}
-
-const bodyVertex = `
-attribute vec4 _surface;
-varying vec4 trafficSurface;
-varying vec2 trafficLamps;
-`
-
-const bodyColor = `
-vColor = vec4(color, 1.0);
-trafficSurface = _surface;
-trafficLamps = vec2(0.0);
-#ifdef USE_BATCHING_COLOR
-  vec4 trafficTone = getBatchingColor(getIndirectIndex(gl_DrawID));
-  vColor.rgb *= mix(vec3(1.0), trafficTone.rgb, _surface.x);
-  trafficLamps = vec2(floor(trafficTone.a / 256.0), mod(trafficTone.a, 256.0)) / 255.0;
-#endif
-`
-
-const bodyFragment = `
-varying vec4 trafficSurface;
-varying vec2 trafficLamps;
-`
-
-function bodyMaterial() {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${bodyVertex}`)
-      .replace('#include <color_vertex>', bodyColor)
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${bodyFragment}`)
-      .replace(
-        '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = max(0.04, trafficSurface.z);',
-      )
-      .replace(
-        '#include <metalnessmap_fragment>',
-        '#include <metalnessmap_fragment>\nmetalnessFactor = trafficSurface.w;',
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-float trafficHead = step(0.25, trafficSurface.y) * step(trafficSurface.y, 0.75);
-float trafficTail = step(0.75, trafficSurface.y);
-totalEmissiveRadiance += vec3(1.0, 0.94, 0.84) * trafficHead * trafficLamps.x * 2.4;
-totalEmissiveRadiance += vec3(1.0, 0.05, 0.02) * trafficTail * trafficLamps.y * 7.0;`,
-      )
-  }
-  material.customProgramCacheKey = () => 'traffic-body'
-  return material
 }
 
 const haloVertex = `
@@ -411,6 +430,7 @@ attribute float lamp;
 attribute float level;
 uniform float haloScale;
 uniform float fogDensity;
+uniform float haloDay;
 varying vec3 haloColor;
 void main() {
   vec3 world = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -419,7 +439,7 @@ void main() {
   float reach = length(sight);
   float toward = dot(facing, sight / max(reach, 0.001));
   float shown = level * smoothstep(-0.05, 0.55, toward) * exp(-pow(fogDensity * reach, 2.0));
-  haloColor = lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : vec3(1.0, 0.06, 0.02) * shown * 3.0;
+  haloColor = lamp < 0.5 ? vec3(1.0, 0.93, 0.8) * shown * 2.4 : (lamp < 1.5 ? vec3(1.0, 0.06, 0.02) : vec3(1.0, 0.3, 0.02)) * shown * 3.0 * haloDay;
   vec4 mvPosition = viewMatrix * vec4(world + facing * 0.12, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   float glare = lamp < 0.5 ? smoothstep(${trafficGlare.from.toFixed(2)}, 1.0, toward) : 0.0;
@@ -456,7 +476,7 @@ function haloPoints(count: number) {
       blendDst: THREE.OneFactor,
       blendSrcAlpha: THREE.ZeroFactor,
       blendDstAlpha: THREE.OneFactor,
-      uniforms: { haloScale: { value: 400 }, fogDensity: { value: 0 } },
+      uniforms: { haloScale: { value: 400 }, fogDensity: { value: 0 }, haloDay: { value: 1 } },
       vertexShader: haloVertex,
       fragmentShader: haloFragment,
     }),
@@ -482,6 +502,8 @@ const lampPoint = new THREE.Vector3()
 const lampAim = new THREE.Vector3()
 const lie = new THREE.Matrix4()
 const paint = new THREE.Color()
+const wheelTone = new THREE.Vector4()
+const calmTone = { head: 0, tail: 0, brake: 0, left: 0, right: 0 }
 
 export class Traffic {
   group = new THREE.Group()
@@ -491,7 +513,7 @@ export class Traffic {
   batch: THREE.BatchedMesh | null = null
   requested = false
   revealed = false
-  private halos = haloPoints(trafficLayout.capacity * 4)
+  private halos = haloPoints(trafficLayout.capacity * 8)
   beams: RoadBeam[] = Array.from({ length: roadBeamLook.count }, () => ({
     position: new THREE.Vector3(),
     aim: new THREE.Vector3(),
@@ -504,7 +526,9 @@ export class Traffic {
     distance: 0,
   }))
   private shade = underbodyShadows(trafficLayout.capacity + parkedLayout.capacity)
-  private material = bodyMaterial()
+  private look = trafficMaterial()
+  private ghosts = 0
+  private ghostsShown = 0
   private free: number[] = []
   private roll: () => number
   private bends = new Map<number, number>()
@@ -517,13 +541,13 @@ export class Traffic {
   private mass = 1400
   parked: ParkedCar[] = []
   private parkedFrom = Number.NaN
-  private parkedLod = new Array<number>(parkedLayout.capacity).fill(-1)
   private parkedShown = 0
   private parkedCourse = ''
 
   constructor(private world: World) {
     this.roll = random(world.settings.seed * 131 + 7)
     this.group.visible = false
+    tightenShade(this.shade.material.map)
     this.group.add(this.halos, this.shade)
     for (let slot = trafficLayout.capacity - 1; slot >= 0; slot--) this.free.push(slot)
   }
@@ -535,7 +559,11 @@ export class Traffic {
   async load(read: (id: string) => Promise<THREE.Object3D> = fetchBody) {
     this.requested = true
     const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
-    const bodies = scenes.map((scene) => readBody(scene))
+    const bodies: ReturnType<typeof readBody>[] = []
+    for (const scene of scenes) {
+      bodies.push(readBody(scene))
+      await new Promise((settle) => setTimeout(settle))
+    }
     let vertices = 0
     let indices = 0
     for (const { geometries } of bodies)
@@ -544,8 +572,8 @@ export class Traffic {
         indices += geometry.getIndex()?.count ?? 0
       }
     const { parts } = trafficLayout
-    const capacity = trafficLayout.capacity + parkedLayout.capacity
-    const batch = new THREE.BatchedMesh(capacity * parts, vertices, indices, this.material)
+    const capacity = trafficLayout.capacity + parkedLayout.capacity + trafficLayout.ghosts
+    const batch = new THREE.BatchedMesh(capacity * parts, vertices, indices, this.look.material)
     batch.castShadow = true
     batch.receiveShadow = true
     batch.frustumCulled = false
@@ -557,7 +585,14 @@ export class Traffic {
         parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0],
       }
     })
-    tone.set(1, 1, 1, 0)
+    packTone(tone, {
+      ...calmTone,
+      paint: paint.set(1, 1, 1),
+      dirt: 0,
+      seed: 0,
+      metallic: false,
+      driven: false,
+    })
     for (let instance = 0; instance < capacity * parts; instance++) {
       const id = batch.addInstance(this.shapes[0]?.parts[0] ?? 0)
       batch.setVisibleAt(id, false)
@@ -645,7 +680,12 @@ export class Traffic {
       roll: 0,
       rollRate: 0,
       spin: roll() * Math.PI * 2,
-      lod: -1,
+      detail: freshDetail(),
+      dress: { dirt: 0, seed: 0, metallic: false, running: trafficLamps.daytime },
+      signal: 0,
+      left: 0,
+      right: 0,
+      steer: 0,
       paint: new THREE.Color(paint.color),
       brake: 0,
       stall: 0,
@@ -665,6 +705,7 @@ export class Traffic {
       cant: 0,
     }
     car.lampAt = lampThreshold((car.voice - 0.85) / 0.3, car.spin / (Math.PI * 2))
+    car.dress = carDress(car.spin + car.voice, paint.finish, settings.landscape)
     this.cars.push(car)
     this.place(car)
     return car
@@ -790,7 +831,6 @@ export class Traffic {
     )
     this.parked.sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s))
     if (this.parked.length > parkedLayout.capacity) this.parked.length = parkedLayout.capacity
-    this.parkedLod.fill(-1)
   }
 
   *parkedNear(s: number): Generator<Trunk> {
@@ -898,12 +938,20 @@ export class Traffic {
       car.s += car.direction * advance
       const outward = Math.sign(car.lane) || 1
       const target = car.lane + car.drift + outward * car.shift
+      car.signal =
+        yielding && !threat && room - car.shift > trafficLamps.signal ? outward * car.direction : 0
       const before = car.offset
       car.offset = damp(car.offset, target, trafficLayout.steer, dt)
       const drift = dt > 0 ? (car.offset - before) / dt : 0
       car.yawShift = -car.direction * Math.atan2(drift, Math.max(2, car.speed))
       const bendHere = this.curvature(car.s)
       const sideways = car.speed * car.speed * car.direction * bendHere
+      const wheelbase = (this.shapes[car.shape]?.hubs[2]?.[2] ?? 1.35) * 2
+      car.steer = clamp(
+        Math.atan(wheelbase * car.direction * bendHere) + car.yawShift,
+        -wheelLook.steer,
+        wheelLook.steer,
+      )
       const { stiffness, damping } = trafficLayout.sway
       const spring = (value: number, rate: number, goal: number) =>
         rate + (stiffness * stiffness * (goal - value) - 2 * damping * stiffness * rate) * dt
@@ -952,15 +1000,15 @@ export class Traffic {
     const aim = halos.getAttribute('aim') as THREE.BufferAttribute
     const lamp = halos.getAttribute('lamp') as THREE.BufferAttribute
     const level = halos.getAttribute('level') as THREE.BufferAttribute
-    const blink = Math.sin(view.clock * Math.PI * 2 * trafficLamps.blink) > 0 ? 1 : 0
     let halo = 0
     let shaded = 0
     let beamed = 0
+    this.ghosts = 0
     for (const car of this.cars) {
       const shape = this.shapes[car.shape]
       if (!shape) continue
       const distance = Math.hypot(car.x - eye.x, car.y - eye.y, car.along + eye.z)
-      car.lod = lodFor(distance, car.lod)
+      stepDetail(car.detail, distance, view.dt)
       tilt.set(car.slope, car.yaw, car.cant, 'YXZ')
       turn.setFromEuler(tilt)
       place.set(car.x, car.y, anchor - car.along)
@@ -984,48 +1032,32 @@ export class Traffic {
         view.dt,
       )
       const lit = car.lamp > trafficLamps.daytime
-      const head = lit ? car.lamp : trafficLamps.daytime
-      const hazard = car.stall > 0 ? trafficLamps.hazard * blink : 0
-      const tail = Math.min(
-        1,
-        Math.max(
-          (lit ? trafficLamps.tail * car.lamp : 0) +
-            car.brake * (1 - (lit ? trafficLamps.tail * car.lamp : 0)),
-          hazard,
-        ),
+      const head = lit ? car.lamp : car.dress.running
+      const tail = lit ? trafficLamps.tail * car.lamp : 0
+      const { left, right } = blinkers(car, view.clock + car.voice * 40)
+      car.left = left
+      car.right = right
+      this.dressCar(
+        batch,
+        car.slot * trafficLayout.parts,
+        shape,
+        car.detail,
+        {
+          paint: car.paint,
+          dirt: car.dress.dirt,
+          seed: car.dress.seed,
+          metallic: car.dress.metallic,
+          driven: true,
+          head,
+          tail,
+          brake: car.brake,
+          left,
+          right,
+        },
+        car.spin,
+        car.steer,
+        wheelBlur(car.speed),
       )
-      tone.set(
-        car.paint.r,
-        car.paint.g,
-        car.paint.b,
-        Math.round(clamp(head, 0, 1) * 255) * 256 + Math.round(clamp(tail, 0, 1) * 255),
-      )
-      const first = car.slot * trafficLayout.parts
-      const [near, nearWheel, mid, midWheel, far] = shape.parts
-      const wheel = car.lod === 0 ? nearWheel : car.lod === 1 ? midWheel : -1
-      batch.setGeometryIdAt(first, car.lod === 0 ? near : car.lod === 1 ? mid : far)
-      batch.setMatrixAt(first, car.lod === 2 ? chassis : body)
-      batch.setColorAt(first, tone)
-      batch.setVisibleAt(first, true)
-      for (let index = 0; index < 4; index++) {
-        const id = first + 1 + index
-        const hub = shape.hubs[index]
-        if (wheel < 0 || !hub) {
-          batch.setVisibleAt(id, false)
-          continue
-        }
-        const right = index % 2 === 1
-        const size = hub[1] / shape.radius
-        const spin = car.spin / size
-        part.copy(chassis).multiply(lift.makeTranslation(hub[0], hub[1], hub[2]))
-        if (right) part.multiply(flip)
-        part.multiply(wheelTurn.makeRotationX(right ? -spin : spin))
-        if (size !== 1) part.multiply(wheelTurn.makeScale(size, size, size))
-        batch.setGeometryIdAt(id, wheel)
-        batch.setMatrixAt(id, part)
-        batch.setColorAt(id, tone)
-        batch.setVisibleAt(id, true)
-      }
       const road = this.world.road(car.s)
       const grade = road.dy / (1 + road.dx * road.dx)
       this.shade.setMatrixAt(
@@ -1058,18 +1090,27 @@ export class Traffic {
         beam.distance = distance
         beamed++
       }
-      for (const [kind, list] of [shape.heads, shape.tails].entries())
-        for (const spot of list) {
+      for (let end = 0; end < 2; end++)
+        for (const spot of end ? shape.tails : shape.heads) {
           lampPoint.set(spot[0], spot[1], spot[2]).applyMatrix4(body)
-          lampAim.set(0, 0, kind ? 1 : -1).transformDirection(body)
-          position.setXYZ(halo, lampPoint.x, lampPoint.y, lampPoint.z)
-          aim.setXYZ(halo, lampAim.x, lampAim.y, lampAim.z)
-          lamp.setX(halo, kind)
-          level.setX(halo, kind ? tail : headShown)
-          halo++
+          lampAim.set(0, 0, end ? 1 : -1).transformDirection(body)
+          const turning = spot[0] < 0 ? left : right
+          for (let kind = end; kind <= 2; kind += 2 - end) {
+            const amber = kind === 2
+            if (amber && !turning) continue
+            position.setXYZ(halo, lampPoint.x, lampPoint.y, lampPoint.z)
+            aim.setXYZ(halo, lampAim.x, lampAim.y, lampAim.z)
+            lamp.setX(halo, kind)
+            level.setX(
+              halo,
+              amber ? 0.6 : end ? Math.min(1, tail + car.brake * (1 - tail)) : headShown,
+            )
+            halo++
+          }
         }
     }
-    shaded = this.drawParked(batch, eye, anchor, shaded)
+    shaded = this.drawParked(batch, view, anchor, shaded)
+    this.hideGhosts(batch)
     this.shade.count = shaded
     this.shade.instanceMatrix.needsUpdate = true
     const nearest = this.beamPool.slice(0, beamed).sort((a, b) => a.distance - b.distance)
@@ -1089,46 +1130,143 @@ export class Traffic {
     const uniforms = this.halos.material.uniforms
     if (uniforms.haloScale) uniforms.haloScale.value = view.height * 0.5
     if (uniforms.fogDensity) uniforms.fogDensity.value = view.fog
+    const dark = view.forced ? 1 : clamp(view.dim, 0, 1)
+    if (uniforms.haloDay)
+      uniforms.haloDay.value = trafficLamps.daylightGlow + (1 - trafficLamps.daylightGlow) * dark
+    const settings = this.world.settings
+    const look = this.look.uniforms
+    look.trafficDriver.value = settings.rightHandDrive ? 1 : -1
+    look.trafficDark.value = dark
+    this.shade.material.opacity = shadeDepth(dark)
+    look.trafficWet.value = view.wet ? 1 : 0
+    look.trafficDust.value.set(
+      settings.season === 'winter' ? winterDust : dustTone[settings.landscape],
+    )
   }
 
-  private drawParked(batch: THREE.BatchedMesh, eye: THREE.Vector3, anchor: number, shaded: number) {
+  private dressCar(
+    batch: THREE.BatchedMesh,
+    first: number,
+    shape: TrafficShape,
+    detail: Detail,
+    look: CarTone,
+    spin: number,
+    steer: number,
+    blur: number,
+  ) {
+    const blending = detail.blend < 1 && this.ghosts < trafficLayout.ghosts
+    this.layCar(
+      batch,
+      first,
+      shape,
+      detail.level,
+      look,
+      blending ? detail.blend : 1,
+      spin,
+      steer,
+      blur,
+    )
+    if (!blending) return
+    const ghost = trafficLayout.capacity + parkedLayout.capacity + this.ghosts++
+    this.layCar(
+      batch,
+      ghost * trafficLayout.parts,
+      shape,
+      detail.from,
+      look,
+      detail.blend - 1,
+      spin,
+      steer,
+      blur,
+    )
+  }
+
+  private layCar(
+    batch: THREE.BatchedMesh,
+    first: number,
+    shape: TrafficShape,
+    lod: number,
+    look: CarTone,
+    fade: number,
+    spin: number,
+    steer: number,
+    blur: number,
+  ) {
+    packTone(tone, look, fade)
+    const [near, nearWheel, mid, midWheel, far] = shape.parts
+    const wheel = lod === 0 ? nearWheel : lod === 1 ? midWheel : -1
+    batch.setGeometryIdAt(first, lod === 0 ? near : lod === 1 ? mid : far)
+    batch.setMatrixAt(first, body)
+    batch.setColorAt(first, tone)
+    batch.setVisibleAt(first, true)
+    packWheel(wheelTone, tone, blur)
+    for (let index = 0; index < 4; index++) {
+      const id = first + 1 + index
+      const hub = shape.hubs[index]
+      if (wheel < 0 || !hub) {
+        batch.setVisibleAt(id, false)
+        continue
+      }
+      const right = index % 2 === 1
+      const size = hub[1] / shape.radius
+      part.copy(chassis).multiply(lift.makeTranslation(hub[0], hub[1], hub[2]))
+      if (index < 2 && steer !== 0) part.multiply(wheelTurn.makeRotationY(steer))
+      if (right) part.multiply(flip)
+      part.multiply(wheelTurn.makeRotationX((right ? -spin : spin) / size))
+      if (size !== 1) part.multiply(wheelTurn.makeScale(size, size, size))
+      batch.setGeometryIdAt(id, wheel)
+      batch.setMatrixAt(id, part)
+      batch.setColorAt(id, wheelTone)
+      batch.setVisibleAt(id, true)
+    }
+  }
+
+  private hideGhosts(batch: THREE.BatchedMesh) {
+    const { capacity, parts } = trafficLayout
+    for (let ghost = this.ghosts; ghost < this.ghostsShown; ghost++)
+      for (let item = 0; item < parts; item++)
+        batch.setVisibleAt((capacity + parkedLayout.capacity + ghost) * parts + item, false)
+    this.ghostsShown = this.ghosts
+  }
+
+  private parkedLook(car: ParkedCar) {
+    car.dress ??= carDress(car.id + 0.37, car.finish, this.world.settings.landscape)
+    return car.dress
+  }
+
+  private drawParked(batch: THREE.BatchedMesh, view: TrafficView, anchor: number, shaded: number) {
     const { parts, capacity } = trafficLayout
+    const { eye } = view
     let shown = 0
-    for (const [index, car] of this.parked.entries()) {
+    for (const car of this.parked) {
       const shape = this.shapes[car.model]
       if (!shape) continue
       const distance = Math.hypot(car.x - eye.x, car.y - eye.y, car.s + eye.z)
-      const lod = lodFor(distance, this.parkedLod[index] ?? -1)
-      this.parkedLod[index] = lod
+      car.detail ??= freshDetail()
+      stepDetail(car.detail, distance, view.dt)
       tilt.set(car.pitch, car.yaw, car.roll, 'YXZ')
       turn.setFromEuler(tilt)
       place.set(car.x, car.y, anchor - car.s)
       chassis.compose(place, turn, unit)
-      paint.set(car.color)
-      tone.set(paint.r, paint.g, paint.b, 0)
-      const first = (capacity + shown) * parts
-      const [near, nearWheel, mid, midWheel, far] = shape.parts
-      const wheel = lod === 0 ? nearWheel : lod === 1 ? midWheel : -1
-      batch.setGeometryIdAt(first, lod === 0 ? near : lod === 1 ? mid : far)
-      batch.setMatrixAt(first, chassis)
-      batch.setColorAt(first, tone)
-      batch.setVisibleAt(first, true)
-      for (let item = 0; item < 4; item++) {
-        const id = first + 1 + item
-        const hub = shape.hubs[item]
-        if (wheel < 0 || !hub) {
-          batch.setVisibleAt(id, false)
-          continue
-        }
-        const size = hub[1] / shape.radius
-        part.copy(chassis).multiply(lift.makeTranslation(hub[0], hub[1], hub[2]))
-        if (item % 2 === 1) part.multiply(flip)
-        if (size !== 1) part.multiply(wheelTurn.makeScale(size, size, size))
-        batch.setGeometryIdAt(id, wheel)
-        batch.setMatrixAt(id, part)
-        batch.setColorAt(id, tone)
-        batch.setVisibleAt(id, true)
-      }
+      body.copy(chassis)
+      const dress = this.parkedLook(car)
+      this.dressCar(
+        batch,
+        (capacity + shown) * parts,
+        shape,
+        car.detail,
+        {
+          ...calmTone,
+          paint: paint.set(car.color),
+          dirt: dress.dirt,
+          seed: dress.seed,
+          metallic: dress.metallic,
+          driven: false,
+        },
+        0,
+        0,
+        0,
+      )
       if (shaded < this.shade.instanceMatrix.count && distance < trafficLayout.mid * 2)
         this.shade.setMatrixAt(
           shaded++,
@@ -1295,7 +1433,7 @@ export class Traffic {
   dispose() {
     this.group.removeFromParent()
     this.batch?.dispose()
-    this.material.dispose()
+    this.look.material.dispose()
     this.halos.geometry.dispose()
     this.halos.material.dispose()
     this.shade.geometry.dispose()

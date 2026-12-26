@@ -17,13 +17,16 @@ import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
 import { clearOfRoad, roadsideNearest } from './road-clearance'
 import { roadCurvature, roadsideLayout } from './roadside'
+import type { Detail } from './traffic'
 import {
+  type PaintFinish,
   pickModel,
   pickPaint,
   type TrafficKind,
   trafficModels,
   weightedPick,
 } from './traffic-fleet'
+import type { CarDress } from './traffic-look'
 import { utilityLayout, utilityPole } from './utility'
 import { shoreHeight, type World } from './world'
 
@@ -75,7 +78,10 @@ export interface ParkedCar {
   roll: number
   model: number
   color: string
+  finish: PaintFinish
   solids?: Trunk[]
+  detail?: Detail
+  dress?: CarDress
 }
 
 interface ParkedStretch {
@@ -133,6 +139,7 @@ function parkCar(
     ...pose,
     model: kind === 'yard' ? yardModel(roll(405)) : pickModel(world.settings.landscape, roll(405)),
     color: paint.color,
+    finish: paint.finish,
   }
 }
 

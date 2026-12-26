@@ -43,17 +43,17 @@ export interface TrafficPaint {
 }
 
 export const trafficPaints: readonly TrafficPaint[] = [
-  { family: 'white', share: 0.25, shades: ['#ecedeb', '#f2f1ec', '#e3e5e4'], finish: 'solid' },
-  { family: 'grey', share: 0.18, shades: ['#5d6266', '#73787b', '#46494c'], finish: 'metallic' },
-  { family: 'black', share: 0.18, shades: ['#121314', '#1b1c1f', '#0d0f12'], finish: 'metallic' },
-  { family: 'silver', share: 0.12, shades: ['#b4b8bb', '#a5aaae', '#c3c5c6'], finish: 'metallic' },
-  { family: 'blue', share: 0.09, shades: ['#1f3a66', '#2c4f86', '#16294a'], finish: 'metallic' },
-  { family: 'red', share: 0.07, shades: ['#9d1a1c', '#7e1418', '#b42620'], finish: 'solid' },
-  { family: 'beige', share: 0.03, shades: ['#b9a989', '#a39274'], finish: 'metallic' },
-  { family: 'green', share: 0.03, shades: ['#2b4434', '#3d5a3a'], finish: 'metallic' },
-  { family: 'brown', share: 0.02, shades: ['#4a3426', '#5e4433'], finish: 'metallic' },
-  { family: 'orange', share: 0.015, shades: ['#c8561c'], finish: 'solid' },
-  { family: 'yellow', share: 0.015, shades: ['#d9ad1a'], finish: 'solid' },
+  { family: 'white', share: 0.28, shades: ['#d9dad7', '#dedcd5', '#d2d5d5'], finish: 'solid' },
+  { family: 'grey', share: 0.21, shades: ['#5a5f63', '#6d7276', '#43474a'], finish: 'metallic' },
+  { family: 'black', share: 0.19, shades: ['#1d1f21', '#24262a', '#181b20'], finish: 'metallic' },
+  { family: 'silver', share: 0.12, shades: ['#a9adb0', '#9b9fa3', '#b5b7b8'], finish: 'metallic' },
+  { family: 'blue', share: 0.1, shades: ['#28374d', '#3b4d63', '#1b2536'], finish: 'metallic' },
+  { family: 'red', share: 0.04, shades: ['#7a1a1c', '#5e1519', '#8f2420'], finish: 'solid' },
+  { family: 'beige', share: 0.02, shades: ['#a39a86', '#8f8674'], finish: 'metallic' },
+  { family: 'green', share: 0.02, shades: ['#2c3a32', '#3f4b3e'], finish: 'metallic' },
+  { family: 'brown', share: 0.01, shades: ['#40332a', '#54443a'], finish: 'metallic' },
+  { family: 'orange', share: 0.005, shades: ['#a84a1e'], finish: 'solid' },
+  { family: 'yellow', share: 0.005, shades: ['#c09a24'], finish: 'solid' },
 ]
 
 export interface TrafficDensity {
