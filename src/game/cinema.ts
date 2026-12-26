@@ -15,7 +15,7 @@ import {
 } from './last-pass'
 import { lensChunk, lensLook, lensVertex, sunOnScreen } from './lens'
 import { lensBendAt, RainPane } from './rain-pane'
-import { shaftLook, shaftMarch } from './shafts'
+import { ShaftMarch, shaftLook, shaftRise } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyChunk, skyLook, skyUniforms } from './sky'
 
@@ -412,7 +412,6 @@ export const passLayout = { settleFrames: 24 }
 
 export const hazeLayer = {
   occlusionTaps: 8,
-  shaftSteps: 10,
   occlusionMatch: 0.012,
 } as const
 
@@ -542,6 +541,7 @@ export class CinematicPipeline {
   private bloom = Array.from({ length: cinemaLook.bloomLevels }, glowBuffer)
   private rise = Array.from({ length: cinemaLook.bloomLevels - 1 }, glowBuffer)
   private occlusion = [layer(), layer()]
+  private rays = new ShaftMarch()
   private size = new THREE.Vector2()
   private laid = { width: 0, height: 0 }
   private laidDrawing = new THREE.Vector2()
@@ -616,7 +616,7 @@ uniform float beams;
 varying vec2 vUv;
 ${depthSpot}
 ${packChunk}
-${shaftMarch(hazeLayer.shaftSteps)}
+${shaftRise}
 vec3 viewPosition(vec2 uv) {
   vec2 spot = depthSpot(uv);
   vec4 clip = vec4(spot * 2.0 - 1.0, texture2D(depth, spot).x * 2.0 - 1.0, 1.0);
@@ -655,11 +655,10 @@ void main() {
   vec4 view = unprojection * vec4(spot * 2.0 - 1.0, min(value, 0.999999) * 2.0 - 1.0, 1.0);
   vec3 origin = view.xyz / view.w;
   bool solid = value < 1.0;
-  float start = grain(gl_FragCoord.xy);
   float distance = -origin.z;
-  float open = solid && distance <= fade.y ? openness(origin, distance, start * 6.2831853) : 1.0;
+  float open = solid && distance <= fade.y ? openness(origin, distance, grain(gl_FragCoord.xy) * 6.2831853) : 1.0;
   float far = solid ? min(length(origin), ${shaftLook.reach.toFixed(1)}) : ${shaftLook.reach.toFixed(1)};
-  float beam = beams > 0.5 ? shaftScatter(origin, far, start) : 0.0;
+  float beam = beams > 0.5 ? shaftScatter(origin, far, vUv) : 0.0;
   gl_FragColor = vec4(open, solid ? min(distance / ${shaftLook.reach.toFixed(1)}, 1.0) : 1.0, packed(beam));
 }`,
     {
@@ -670,9 +669,7 @@ void main() {
       radius: { value: cinemaLook.occlusionRadius },
       fade: { value: new THREE.Vector2(...cinemaLook.occlusionFade) },
       beams: { value: 0 },
-      shadowed: { value: 0 },
-      sunShadow: { value: null },
-      shadowMatrix: { value: new THREE.Matrix4() },
+      source: { value: null },
       cameraWorld: { value: new THREE.Matrix4() },
       sunDirection: { value: new THREE.Vector3(0, 1, 0) },
     },
@@ -682,21 +679,18 @@ void main() {
 uniform sampler2D source;
 uniform vec2 step;
 varying vec2 vUv;
-${packChunk}
 void main() {
   vec4 centre = texture2D(source, vUv);
-  vec2 total = vec2(centre.r * 2.0, unpacked(centre.ba));
-  vec2 weight = vec2(2.0, 1.0);
+  float total = centre.r * 2.0;
+  float weight = 2.0;
   for (int index = -2; index <= 2; index++) {
     if (index == 0) continue;
-    vec4 tap = texture2D(source, vUv + step * (float(index) * 2.0 - sign(float(index))));
-    float gap = abs(tap.g - centre.g);
-    vec2 match = 1.0 - smoothstep(vec2(0.0), vec2(${((hazeLayer.occlusionMatch * cinemaLook.occlusionFade[1]) / shaftLook.reach).toFixed(5)}, ${shaftLook.match.toFixed(3)}), vec2(gap));
-    total += vec2(tap.r, unpacked(tap.ba)) * match;
+    vec2 tap = texture2D(source, vUv + step * (float(index) * 2.0 - sign(float(index)))).rg;
+    float match = 1.0 - smoothstep(0.0, ${((hazeLayer.occlusionMatch * cinemaLook.occlusionFade[1]) / shaftLook.reach).toFixed(5)}, abs(tap.g - centre.g));
+    total += tap.r * match;
     weight += match;
   }
-  total /= weight;
-  gl_FragColor = vec4(total.x, centre.g, packed(total.y));
+  gl_FragColor = vec4(total / weight, centre.gba);
 }`,
     { source: { value: null }, step: { value: new THREE.Vector2() } },
   )
@@ -909,6 +903,7 @@ void main() {
     this.laidBare = this.bare
     if (this.bare) {
       for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.setSize(1, 1)
+      this.rays.rest()
       return
     }
     let w = width
@@ -921,11 +916,13 @@ void main() {
     }
     for (const target of this.occlusion)
       target.setSize(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2)))
+    this.rays.resize(width, height)
   }
 
   rest() {
     this.scene.setSize(1, 1)
     for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.setSize(1, 1)
+    this.rays.rest()
     this.laidDrawing.set(0, 0)
     this.laid.width = this.laid.height = 0
   }
@@ -950,7 +947,14 @@ void main() {
     const renderer = this.renderer
     const reset = renderer.info.autoReset
     renderer.info.autoReset = false
-    for (const material of [this.bright, this.shrink, this.grow, this.veil, this.soften]) {
+    for (const material of [
+      this.bright,
+      this.shrink,
+      this.grow,
+      this.rays.march,
+      this.veil,
+      this.soften,
+    ]) {
       this.draw(material, this.occlusion[0] ?? null)
     }
     this.draw(this.table.material, this.table.target)
@@ -1000,17 +1004,16 @@ void main() {
       if (!rough || !smooth) return
       const veil = this.veil.uniforms
       const beams = shaftsGlow(this.air)
-      const shadow = this.air.shadow
-      const map = shadow?.map?.depthTexture ?? null
-      this.bind(this.veil, 'depth', this.scene.depthTexture)
-      this.bind(this.veil, 'sunShadow', map)
+      const depth = this.scene.depthTexture
+      const { sunDirection, shadow } = this.air
+      const rays = beams ? this.rays.trace(renderer, depth, camera, sunDirection, shadow) : null
+      this.bind(this.veil, 'depth', depth)
+      this.bind(this.veil, 'source', rays)
       veil.projection?.value.copy(camera.projectionMatrix)
       veil.unprojection?.value.copy(camera.projectionMatrixInverse)
       veil.cameraWorld?.value.copy(camera.matrixWorld)
-      veil.sunDirection?.value.copy(this.air.sunDirection)
-      if (shadow) veil.shadowMatrix?.value.copy(shadow.matrix)
-      if (veil.shadowed) veil.shadowed.value = map ? 1 : 0
-      if (veil.beams) veil.beams.value = beams ? 1 : 0
+      veil.sunDirection?.value.copy(sunDirection)
+      if (veil.beams) veil.beams.value = rays ? 1 : 0
       veil.texel?.value.set(1 / rough.width, 1 / rough.height)
       this.draw(this.veil, rough)
       this.bind(this.soften, 'source', rough.texture)
@@ -1124,6 +1127,7 @@ void main() {
     this.scene.depthTexture?.dispose()
     this.scene.dispose()
     for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.dispose()
+    this.rays.dispose()
     for (const material of [
       this.bright,
       this.shrink,
