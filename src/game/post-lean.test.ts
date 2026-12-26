@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { bloomTaps, CinematicPipeline, hazeLayer, packChunk } from './cinema'
 import { lensChunk, lensVertex } from './lens'
-import { LightShafts, shaftLook } from './shafts'
+import { LightShafts, type ShaftMarch, shaftLook, shaftRise, shaftSteps } from './shafts'
 import { expose } from './shutter'
 
 const drawing = { width: 2937, height: 1700 }
@@ -12,6 +12,7 @@ interface Draw {
   height: number
   bytes: number
   screen: boolean
+  texture?: THREE.Texture
 }
 
 function stage(floatTargets = true) {
@@ -32,11 +33,13 @@ function stage(floatTargets = true) {
     render: () => {
       const { width, height } = target ?? drawing
       const type = target?.texture.type ?? THREE.UnsignedByteType
+      const channels = target?.texture.format === THREE.RGFormat ? 2 : 4
       draws.push({
         width,
         height,
-        bytes: type === THREE.HalfFloatType ? 8 : 4,
+        bytes: type === THREE.HalfFloatType ? channels * 2 : 4,
         screen: target === null,
+        texture: target?.texture,
       })
     },
   } as unknown as THREE.WebGLRenderer
@@ -55,12 +58,15 @@ function material(cinema: CinematicPipeline, name: string) {
   return Reflect.get(cinema, name) as THREE.ShaderMaterial
 }
 
-test('high finishes a sunny frame in 14 passes that write 10 bytes a pixel', () => {
-  const { frame } = stage()
+test('high finishes a frame in 14 passes and a quarter size march while the sun shines, and writes 10 bytes a pixel', () => {
+  const { cinema, frame } = stage()
   const baked = frame().filter(({ width }) => width === 640 || width === 4032)
   expect(baked).toHaveLength(2)
+  cinema.air.sunColor.setRGB(0, 0, 0)
+  expect(frame()).toHaveLength(14)
+  cinema.air.sunColor.setRGB(1, 0.9, 0.8)
   const draws = frame()
-  expect(draws).toHaveLength(14)
+  expect(draws).toHaveLength(15)
   expect(draws.filter(({ screen }) => screen)).toHaveLength(1)
   const pixels = drawing.width * drawing.height
   for (const { width, height, screen } of draws)
@@ -78,9 +84,13 @@ test('occlusion and light beams share one layer and one blur', () => {
     expect(texture.magFilter).toBe(THREE.NearestFilter)
   }
   expect(Reflect.get(cinema, 'shafts')).toBeUndefined()
-  expect(hazeLayer.occlusionTaps + hazeLayer.shaftSteps).toBeLessThanOrEqual(18)
+  expect(Reflect.get(Reflect.get(cinema, 'rays') as ShaftMarch, 'layers')).toHaveLength(1)
+  expect(hazeLayer.occlusionTaps + shaftSteps.most / 4).toBeLessThanOrEqual(12)
   const { fragmentShader } = material(cinema, 'veil')
   expect(fragmentShader).toContain('beams > 0.5 ? shaftScatter(')
+  expect(fragmentShader).toContain(shaftRise)
+  expect(fragmentShader).not.toContain('sunShadow')
+  expect(material(cinema, 'soften').fragmentShader).toContain('centre.gba)')
   expect(material(cinema, 'develop').fragmentShader).not.toContain('uniform sampler2D shafts')
 })
 
@@ -98,6 +108,28 @@ test('beams are marched only while the sun can light the air, and never tint a b
   cinema.bare = true
   frame()
   expect(strength()).toBe(0)
+})
+
+test('high marches the shadow map a quarter as wide and high as the picture, and only under the sun', () => {
+  const { cinema, frame } = stage()
+  const rays = Reflect.get(cinema, 'rays') as ShaftMarch
+  const [rough] = Reflect.get(rays, 'layers') as THREE.WebGLRenderTarget[]
+  const marches = () => frame().filter(({ texture }) => texture === rough?.texture)
+  const source = () => material(cinema, 'veil').uniforms.source?.value
+  const [march, ...others] = marches()
+  if (!march) throw new Error('The shafts must be marched under the sun.')
+  expect(others).toHaveLength(0)
+  expect(source()).toBe(rough?.texture)
+  expect([march.width, march.height, march.bytes]).toEqual([
+    Math.round(drawing.width * 0.25),
+    Math.round(drawing.height * 0.25),
+    4,
+  ])
+  const share = (march.width * march.height) / (drawing.width * drawing.height)
+  expect(share * shaftSteps.most).toBeLessThan(2.5 * 0.4)
+  cinema.air.sunColor.setRGB(0, 0, 0)
+  expect(marches()).toHaveLength(0)
+  expect(source()).toBeNull()
 })
 
 test('sixteen packed bits hold a beam without a visible step', () => {
@@ -179,8 +211,10 @@ test('ultra reads the occluded picture where it was drawn and keeps its last pic
   expect(library.split('for(int y = -1; y <= 1; y++) {')).toHaveLength(2)
   expect(ultra).toContain('private graded = gradedBuffer()')
   expect(ultra).toContain('colorSpace: THREE.SRGBColorSpace')
-  expect(shaftLook.steps).toBeLessThanOrEqual(14)
+  expect(shaftSteps.most).toBeLessThanOrEqual(14)
   const layers = Reflect.get(new LightShafts(), 'layers') as THREE.WebGLRenderTarget[]
-  for (const { texture } of layers)
-    expect([texture.format, texture.type]).toEqual([THREE.RGFormat, THREE.HalfFloatType])
+  expect(layers.map(({ texture }) => [texture.format, texture.type])).toEqual([
+    [THREE.RGFormat, THREE.HalfFloatType],
+    [THREE.RedFormat, THREE.HalfFloatType],
+  ])
 })
