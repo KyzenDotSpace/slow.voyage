@@ -13,7 +13,7 @@ to the `main` branch, which is what <https://slow.voyage> serves.
 ## Reporting a Vulnerability
 
 Do not open a public issue for a suspected vulnerability. Use GitHub's
-[private vulnerability reporting form](https://github.com/pulkitxm/slow.voyage/security/advisories/new)
+[private vulnerability reporting form](https://github.com/KyzenDotSpace/slow.voyage/security/advisories/new)
 so the report and any follow-up remain confidential.
 
 Include the affected commit or page, browser and platform, reproduction steps,

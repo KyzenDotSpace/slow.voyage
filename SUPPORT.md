@@ -2,7 +2,7 @@
 
 ## Questions and Bugs
 
-Use the repository's [issue forms](https://github.com/pulkitxm/slow.voyage/issues/new/choose)
+Use the repository's [issue forms](https://github.com/KyzenDotSpace/slow.voyage/issues/new/choose)
 for reproducible bugs, performance problems, and focused feature requests. Search
 existing issues first. Include your browser and version, operating system,
 device, and the settings you were driving with when they are relevant. A shared
