@@ -10,6 +10,7 @@
 | 23 land/23-long-drive | e1695d92daef | a1c98940d7c758d97a475f68039ba03d6bb7394f | 5139 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 24 land/24-hold | 2d0fb493176b | 75b47567be19b939b193aa74f5d67bb2ff4e9917 | 5239 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 26 land/26-lean-forest | d31090d4af34 | 17af15f0aef520de1feeb0db6b0e94a3ba3dfcb7 | 5466 passed, 1 failed | not run | 14 | failed |
+| 26 land/26-forest | 8ae8d377134f | 7413b445af5aec353de7b7579c21369868a343b5 | 5467 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 
 A count stands in the table only when that run has ended.
 
@@ -28,7 +29,7 @@ Up to land/25 none. Those full checks all passed at the first run. No file had t
 - Cause: land/24 brought this test. It expects the meadow of a tile to be one mesh with a count of blades. land/26 splits the meadow into rows of 30 m (src/game/meadow-rows.ts), so the meadow is now a group and has no count. The test was not brought along.
 - The game itself looks right here. A tunnel tile without a blade now gets no row at all, so there is nothing to compile or to send.
 - meadow-rows-test.patch brings the test along. It asks the same of the new form: every row of the open tile has blades, colours and is drawn, and the tunnel tile has no row and no mesh. With it all 9 cases of the file pass, three times out of three. Lint and types pass. The full check was not run with it.
-- The branches came again with this patch in them, as land/26-forest, land/27-picture, land/28-shafts and land/29-glow. The first three differ from their old versions only by it. They are being checked. The run of the old land/27-lean-picture was stopped after 7 minutes, with the same failure and no other until then. The old land/28-lean-shafts and land/29-lean-glow were not checked.
+- The branches came again with this patch in them, as land/26-forest, land/27-picture, land/28-shafts and land/29-glow. All four differ from their old versions only by it. They are being checked. The run of the old land/27-lean-picture was stopped after 7 minutes, with the same failure and no other until then. The old land/28-lean-shafts and land/29-lean-glow were not checked.
 
 ## a. Browser tests on land/21, software renderer
 
