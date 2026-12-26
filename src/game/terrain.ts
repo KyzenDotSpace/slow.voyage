@@ -32,15 +32,7 @@ import {
 import { FarShores } from './far-shores'
 import { farmClearing, farmsAskUntil, prepareFarmsteads } from './farmsteads'
 import { type Clutter, clutterSteps, noFence, noWires, roadsideClutter } from './fences'
-import {
-  evergreenRelief,
-  Foliage,
-  followSlope,
-  plantPose,
-  rootLayout,
-  rootLevel,
-  sownTint,
-} from './foliage'
+import { evergreenRelief, Foliage, followSlope, plantPose, sownTint } from './foliage'
 import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
 import { keptClear, prepareGarages } from './garages'
 import {
@@ -73,7 +65,8 @@ import {
 } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
-import { type GroundScout, tileKey } from './ground-scout'
+import { type GroundScout, groveKey, lightKey, tileKey } from './ground-scout'
+import { sceneryLayout } from './grove-sowing'
 import { guardRailMaterial, guardRailSteps } from './guard-rail'
 import { instances } from './instances'
 import { kerbSteps } from './kerbs'
@@ -93,7 +86,7 @@ import {
   selectNodes,
 } from './open-grid'
 import { OpenGround } from './open-ground'
-import { easySceneryLayout, lightSceneryLayout, OpenScenery, sceneryLayout } from './open-scenery'
+import { easySceneryLayout, lightSceneryLayout, OpenScenery } from './open-scenery'
 import { originAlong, originSteps } from './origin'
 import { fernGeometry, palmDepth, palmGeometry, palmLayout, palmMaterial } from './palms'
 import { homesteadSteps } from './parked'
@@ -112,6 +105,7 @@ import {
 import { fernKind, plantingSteps, treeVariants } from './roadside-planting'
 import { RoamingMeadow } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
+import { rootLayout, rootLevel } from './rooting'
 import { rubbleSteps, scrubSteps } from './scrub'
 import { prepareBatching, SectionBatch } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
@@ -235,10 +229,15 @@ export function primedTiles(s: number) {
 }
 
 export function primedGround(quality: Settings['quality'], x: number, s: number, wall: number) {
-  const { open } = viewLayouts(quality, false)
+  const { open, scenery } = viewLayouts(quality, false)
+  const floor = retireLine(wall)
+  const rear = rearDetail(quality)
   return {
     tiles: primedTiles(s),
-    nodes: selectNodes(x, s, open, retireLine(wall), rearDetail(quality)),
+    groves: selectNodes(x, s, scenery, floor, rear),
+    light: quality === 'low',
+    nodes: selectNodes(x, s, open, floor, rear),
+    lit: { x, s },
   }
 }
 
@@ -519,6 +518,7 @@ export class Terrain {
       this.boulders,
       this.farShadows,
       this.trees,
+      (node, light) => this.scout?.takeGrove(node, this.world.settings, light) ?? null,
     )
     if (limited) {
       this.open.field.linger = 20
@@ -1626,12 +1626,26 @@ export class Terrain {
       if (performance.now() >= deadline) break
     }
     const strips = ids.length
-    if (ready < strips) return ready / (strips + 1)
-    if (!plants) return 1
+    const laid = ready / (strips + 1)
+    if (!plants) return ready < strips ? laid : 1
+    if (performance.now() >= deadline) return laid
     const floor = retireLine(this.wallAt())
     const { scout } = this
     this.aimLight(x, s)
-    return this.scenery.field.prime(x, s, floor, deadline) &&
+    const lit = () => {
+      if (scout?.expects(lightKey, settings)) return false
+      const baked = scout?.takeLight(settings)
+      if (baked) this.light.adopt(baked)
+      return this.light.prime(deadline)
+    }
+    const planted =
+      this.scenery.field.prime(
+        x,
+        s,
+        floor,
+        deadline,
+        (node) => scout?.expects(groveKey(node), settings) ?? false,
+      ) &&
       this.open.field.prime(
         x,
         s,
@@ -1639,9 +1653,8 @@ export class Terrain {
         deadline,
         (node) => scout?.expects(nodeKey(node), settings) ?? false,
       ) &&
-      this.light.prime(deadline)
-      ? 1
-      : strips / (strips + 1)
+      lit()
+    return planted && ready === strips ? 1 : laid
   }
   grassCover(cover: THREE.Object3D[]) {
     if (this.meadow) cover.push(this.meadow.mesh)

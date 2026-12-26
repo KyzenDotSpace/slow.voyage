@@ -14,7 +14,8 @@ import {
   wallObstacle,
 } from './frontier'
 import { groundLayout } from './ground-grid'
-import { crownReach, sceneryLayout, standingTrees } from './open-scenery'
+import { sceneryLayout } from './grove-sowing'
+import { crownReach, standingTrees } from './open-scenery'
 import { CarPhysics, type Input } from './physics'
 import { roadWidths } from './road'
 import {

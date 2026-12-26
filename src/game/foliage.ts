@@ -424,39 +424,6 @@ export function sownTint(
   return color
 }
 
-export const rootLayout = {
-  recess: 0.1,
-  foot: 0.082,
-  margin: 0.1,
-  broad: 0.3,
-  steep: 0.12,
-  points: 8,
-  corridor: 30,
-} as const
-
-export function rootDepth(width: number, slope: number) {
-  return Math.max(rootLayout.recess, rootLayout.margin + slope * width * rootLayout.foot)
-}
-
-export function rootLevel(
-  level: (x: number, s: number) => number,
-  x: number,
-  s: number,
-  width: number,
-  ground: number,
-  slope: number,
-) {
-  let lowest = ground - rootDepth(width, slope)
-  const foot = width * rootLayout.foot
-  if (foot < rootLayout.broad) return lowest
-  for (let index = 0; index < rootLayout.points; index++) {
-    const angle = (index / rootLayout.points) * Math.PI * 2
-    const edge = level(x + Math.cos(angle) * foot, s + Math.sin(angle) * foot)
-    lowest = Math.min(lowest, edge)
-  }
-  return lowest
-}
-
 export function plantPose(
   pose: THREE.Object3D,
   x: number,
@@ -835,7 +802,7 @@ export class Foliage {
   farShrubs: THREE.BufferGeometry[]
   photos: (HTMLImageElement | null)[] = treePhotos.map(() => null)
   bare: (HTMLImageElement | null)[] = bareTreePhotos.map(() => null)
-  private bareLoading: Promise<void> | null = null
+  private bareLoading: Promise<unknown> | null = null
   private pictures: Scene['trees']
   private chosen = false
   private own = new Map<string, HTMLImageElement | null>()
@@ -1232,6 +1199,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.pictures = pictures
     this.fetchOwn()
     this.fetchStock()
+    if (this.season === 'winter') this.loadBare()
   }
   grade(leafage: Leafage | null) {
     const leaves = leafage ?? stockLeaves
@@ -1263,15 +1231,12 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           () => {},
         ),
       ),
-    ).then(() => {
-      if (!this.disposed) this.update(this.season)
-    })
+    )
     this.ready = Promise.all([this.ready, this.track(loading)]).then(() => {})
     return loading
   }
   private fetchOwn() {
-    const pictures = this.pictures
-    const wanted = Object.values(pictures ?? {})
+    const wanted = Object.values(this.pictures ?? {})
       .flatMap((picture) =>
         this.season === 'winter' ? [picture.leafed, picture.bare] : [picture.leafed],
       )
@@ -1289,17 +1254,16 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           },
         ),
       ),
-    )
-      .then(() => this.fetchStock())
-      .then(() => {
-        if (!this.disposed && this.pictures === pictures) this.update(this.season)
-      })
+    ).then(async () => {
+      await this.fetchStock()
+    })
     this.ready = Promise.all([this.ready, this.track(loading)]).then(() => {})
   }
   private track(loading: Promise<unknown>) {
     this.loads++
     return loading.finally(() => {
       this.loads--
+      if (!this.loads && !this.disposed) this.update(this.season)
     })
   }
   get loading() {
@@ -1334,10 +1298,8 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
             )
           : undefined,
       ),
-    ).then(() => {
-      if (!this.disposed && this.season === 'winter') this.update(this.season)
-    })
-    void this.track(this.bareLoading)
+    )
+    this.ready = Promise.all([this.ready, this.track(this.bareLoading)]).then(() => {})
     return this.bareLoading
   }
   private probe: CanvasRenderingContext2D | null = null

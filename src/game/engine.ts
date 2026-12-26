@@ -107,6 +107,7 @@ import { railLook } from './guard-rail'
 import { beamBlocked, beamWanted } from './high-beam'
 import { HoodGauge } from './hood'
 import { hudCards } from './hud-cards'
+import { idleSteps } from './idle-steps'
 import {
   beamGloom,
   beamHaze,
@@ -124,8 +125,15 @@ import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone, landscapeProfiles } from './landscapes'
 import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
-import { Minimap, roadGuide } from './minimap'
-import { inSlices, type LinkingProgram, MirrorWarmup, reflectiveParts } from './mirror-warmup'
+import { Minimap, rasterAim, roadGuide } from './minimap'
+import { mapCorner } from './minimap-survey'
+import {
+  inSlices,
+  type LinkingProgram,
+  MirrorWarmup,
+  reflectiveParts,
+  warmthPace,
+} from './mirror-warmup'
 import {
   arrivalPose,
   createVehicleModel,
@@ -188,7 +196,7 @@ import { Traffic, trafficLayout } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { treePooling } from './tree-pool'
 import { cockpitLooks } from './trim'
-import { allTrimTextures } from './trim-textures'
+import { allTrimSteps, allTrimTextures } from './trim-textures'
 import { TrunkIndex, trunkReach } from './trunk-index'
 import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
@@ -329,6 +337,7 @@ export class RoadEngine {
   cast: Cast | null = null
   traffic: Traffic | null = null
   private bodyArrived = () => {}
+  private carArrived: Promise<void> = Promise.resolve()
   contact = contactShadow()
   seated = new SeatedDriver()
   wheelShade = tyreShadow(4)
@@ -798,7 +807,9 @@ export class RoadEngine {
     if (!budget.software) {
       const { x, s, wall } = this.physics
       const { base, light } = terrainColors(this.settings)
-      scout?.send(this.settings, primedGround(budget.detail, x, s, wall), base, light)
+      const plan = primedGround(budget.detail, x, s, wall)
+      const map = mapCorner(rasterAim(this.physics, null))
+      scout?.send(this.settings, { ...plan, map }, base, light)
     }
     if (!budget.software)
       this.gpuClock = new GpuClock(this.renderer.getContext() as WebGL2RenderingContext)
@@ -901,18 +912,15 @@ export class RoadEngine {
       () => this.car,
       () => this.settings,
     )
-    if (!this.limited || budget.software) {
-      this.bikeLooks = bikeLooks(this.workshop.grime)
-      this.cockpitLooks = cockpitLooks(this.workshop.grime)
-    }
+    if (!this.limited || budget.software) this.bikeLooks = bikeLooks(this.workshop.grime)
     this.keeper = new ProgramKeeper(this.renderer.properties)
-    this.car = createVehicleModel(this.settings, budget.software)
+    this.car = createVehicleModel(this.settings, budget.software, !budget.software)
     this.workshop.outfit(this.car)
     this.crash.fit(this.settings)
     const noise = this.terrain.grassMaterial.fieldUniforms.fieldNoiseMap
     this.lamps = new Lamps()
     this.signalLamps = new SignalLamps()
-    expectArrival(new Promise<void>((resolve) => (this.bodyArrived = resolve)))
+    this.carArrived = expectArrival(new Promise<void>((resolve) => (this.bodyArrived = resolve)))
     const dressed = () => {
       this.bodyArrived()
       this.workshop.dressed(this.car)
@@ -924,12 +932,13 @@ export class RoadEngine {
       this.bodyArrived()
       this.bodyMissing(body)
     }
-    if (budget.software || !dressVehicle(this.car, this.settings, dressed, missing)) {
+    const awaiting = !budget.software && dressVehicle(this.car, this.settings, dressed, missing)
+    if (!awaiting) {
       this.bodyArrived()
       this.workshop.dressed(this.car)
     }
     finishPaint(this.car.body, this.settings.color)
-    this.shadeUnderside(this.car)
+    if (!awaiting) this.shadeUnderside(this.car)
     this.contact.add(this.wheelShade)
     this.scene.add(
       this.car.group,
@@ -977,18 +986,24 @@ export class RoadEngine {
     if (this.disposed) return
     const p = this.physics
     this.follow(p.s)
-    const dressed = Promise.all([
+    const pictures = Promise.all([
       this.terrain.grassMaterial.rock.ready,
-      this.terrain.boulders?.ready,
       this.terrain.foliage.ready,
       allArrived(),
     ])
-    const laid = this.paint(false)
-    const ahead = dressed.then(() => this.warmAhead(laid))
-    const [warming] = await Promise.all([ahead, laid])
+    const models = Promise.all([this.terrain.boulders?.ready, this.carArrived])
+    const laid = this.paint(models)
+    const ahead = models.then(() => this.warmAhead(laid))
+    const [warming] = await Promise.all([ahead, laid, pictures])
     if (this.disposed) return warming.dispose()
     warming.group.position.set(p.x, p.y, -p.s)
-    await Promise.all([this.paint(true), this.linkPrograms()])
+    await this.linkPrograms()
+    const shore = this.terrain.scout?.takeShore(this.settings)
+    if (shore) this.water.shore?.adopt(shore)
+    const road = this.terrain.scout?.takeRoad(this.settings)
+    if (road) this.terrain.roadSurface.window.adopt(road)
+    const map = this.terrain.scout?.takeMap(this.settings)
+    if (map) this.minimap.adopt(map)
     this.terrain.scout?.dispose()
     this.terrain.scout = null
     if (this.disposed) return warming.dispose()
@@ -1045,8 +1060,7 @@ export class RoadEngine {
     if (this.warmth)
       void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(warming.dispose)
     else warming.dispose()
-    this.warmBikes()
-    this.warmCabins()
+    void this.warmBikes().then(() => this.warmCabins())
     this.startPrefetch()
     const waiting = () => !this.disposed && !this.started
     void idle()
@@ -1195,32 +1209,58 @@ export class RoadEngine {
     this.renderer.setRenderTarget(target)
     return compiled.then(() => this.readyPrograms())
   }
-  warmBikes() {
+  async compileInSlices(group: THREE.Object3D, plain = false) {
+    const going = () => !this.disposed
+    const jobs = [...group.children].map((part) => () => {
+      const target = this.renderer.getRenderTarget()
+      this.renderer.setRenderTarget(plain ? null : ((this.ultra ?? this.cinema)?.scene ?? null))
+      this.renderer.compile(part, this.camera, this.scene)
+      this.renderer.setRenderTarget(target)
+    })
+    if (!(await inSlices(jobs, going))) return
+    await this.linkPrograms()
+    const held = () => (this.renderer.info.programs ?? []) as unknown as LinkingProgram[]
+    await inSlices(
+      [...held()].map((program) => () => {
+        if (held().includes(program) && program.isReady()) program.getUniforms()
+      }),
+      going,
+    )
+  }
+  async warmBikes() {
     if (!this.bikeLooks) return
     const warming = specimens(this.bikeLooks.specimens())
-    void this.compileAside(warming.group)
-      .then(() => (this.lowered() ? this.compileAside(warming.group, true) : undefined))
-      .finally(() => warming.dispose())
+    try {
+      await this.compileInSlices(warming.group)
+      if (this.lowered()) await this.compileInSlices(warming.group, true)
+    } finally {
+      warming.dispose()
+    }
   }
-  warmCabins() {
+  async warmCabins() {
+    if (!this.limited || this.software) {
+      if (!(await idleSteps(allTrimSteps(), () => !this.disposed))) return
+      this.cockpitLooks ??= cockpitLooks(this.workshop.grime)
+    }
     const warming = specimens([
       ...(this.limited && !this.software ? [] : this.workshop.specimens()),
       ...(this.cockpitLooks?.specimens() ?? []),
     ])
-    void this.compileAside(warming.group)
-      .then(() =>
-        this.uploadInSlices([
-          ...texturesIn(warming.group),
-          ...(this.cockpitLooks ? allTrimTextures() : []),
-        ]),
-      )
-      .finally(() => warming.dispose())
+    try {
+      await this.compileInSlices(warming.group)
+      await this.uploadInSlices([
+        ...texturesIn(warming.group),
+        ...(this.cockpitLooks ? allTrimTextures() : []),
+      ])
+    } finally {
+      warming.dispose()
+    }
   }
   async uploadInSlices(textures: Iterable<THREE.Texture>) {
     const waiting = [...textures]
     while (waiting.length && !this.disposed) {
       await idle()
-      const deadline = performance.now() + paintBudget
+      const deadline = performance.now() + warmthPace.slice
       while (waiting.length && !this.disposed && performance.now() < deadline) {
         const texture = waiting.shift()
         if (texture) this.renderer.initTexture(texture)
@@ -1335,9 +1375,14 @@ export class RoadEngine {
       settle()
     })
   }
-  paint(plants: boolean) {
+  paint(models: Promise<unknown>) {
     return new Promise<void>((resolve) => {
       const channel = new MessageChannel()
+      const again = () => channel.port2.postMessage(null)
+      let modelled = false
+      const arrived = models.then(() => {
+        modelled = true
+      })
       const stroke = () => {
         if (this.disposed) {
           channel.port1.close()
@@ -1345,9 +1390,10 @@ export class RoadEngine {
         }
         const painted = this.software
           ? 1
-          : this.terrain.prime(this.physics.s, paintBudget, this.physics.x, plants)
-        if (!plants) this.onProgress?.(0.1 + painted * 0.78, 'hills')
-        if (painted < 1) return channel.port2.postMessage(null)
+          : this.terrain.prime(this.physics.s, paintBudget, this.physics.x, modelled)
+        this.onProgress?.(0.1 + painted * 0.78, 'hills')
+        if (painted < 1) return again()
+        if (!modelled) return void arrived.then(again)
         channel.port1.close()
         resolve()
       }

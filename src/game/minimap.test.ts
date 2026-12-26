@@ -7,11 +7,13 @@ import {
   mapOffset,
   mapReach,
   minimapLayout,
+  rasterAim,
   rasterRows,
   roadGuide,
   terrainTone,
   wallLine,
 } from './minimap'
+import { mapCorner, surveyMap } from './minimap-survey'
 import { roadPoint } from './road'
 import { defaults, shoreHeight, World } from './world'
 
@@ -103,7 +105,8 @@ test('at 600 km/h the map is drawn ahead of the car before it gets there', () =>
       expect(shortest).toBeGreaterThan(0)
     }
   } finally {
-    Reflect.set(globalThis, 'document', previousDocument)
+    if (previousDocument) Reflect.set(globalThis, 'document', previousDocument)
+    else Reflect.deleteProperty(globalThis, 'document')
   }
 })
 
@@ -172,7 +175,8 @@ test('while driving, no frame samples and paints more of the map than its share'
     }
     expect(rasters).toBeGreaterThan(1)
   } finally {
-    Reflect.set(globalThis, 'document', previousDocument)
+    if (previousDocument) Reflect.set(globalThis, 'document', previousDocument)
+    else Reflect.deleteProperty(globalThis, 'document')
   }
 })
 
@@ -192,4 +196,39 @@ test('the map is drawn again only once something on it would move by half a pixe
   map.dim = 1
   map.found.add(7)
   expect(changed({ x: 0, s: 0, yaw: 0 })).toBe(true)
+})
+
+test('a map surveyed beforehand is the map the first frame would have made, and only near its place', () => {
+  const previousDocument = Reflect.get(globalThis, 'document')
+  Reflect.set(globalThis, 'document', {
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  })
+  try {
+    const settings = { ...defaults, seed: 918 }
+    const pose = { x: new World(settings).road(900).x, s: 900, yaw: 0.2 }
+    const survey = structuredClone(surveyMap(new World(settings), mapCorner(rasterAim(pose, null))))
+    const first = (at: MapPose, helped: boolean) => {
+      const world = new World(settings)
+      const map = new Minimap(world)
+      const sampled = world.height.bind(world)
+      let samples = 0
+      world.height = (x: number, s: number) => {
+        samples++
+        return sampled(x, s)
+      }
+      if (helped) map.adopt(structuredClone(survey))
+      Reflect.apply(Reflect.get(map, 'advanceRaster'), map, [at])
+      const { x, s } = Reflect.get(map, 'raster') as { x: number; s: number }
+      return { samples, x, s, pixels: Reflect.get(map, 'pixels') as Uint8ClampedArray }
+    }
+    const plain = first(pose, false)
+    const helped = first(pose, true)
+    expect(plain.samples).toBe(minimapLayout.cells ** 2)
+    expect(helped).toEqual({ ...plain, samples: 0 })
+    const far = { ...pose, s: pose.s + 400 }
+    expect(first(far, true)).toEqual(first(far, false))
+  } finally {
+    if (previousDocument) Reflect.set(globalThis, 'document', previousDocument)
+    else Reflect.deleteProperty(globalThis, 'document')
+  }
 })

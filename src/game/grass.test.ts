@@ -9,6 +9,7 @@ import {
   grassLook,
   grassVertexBody,
   slopeHeight,
+  tintClear,
   vergeBand,
   vergeHeight,
 } from './grass'
@@ -94,4 +95,10 @@ test('a band of taller, uneven grass runs a few metres out from the verge and se
   }
   const peaks = Array.from({ length: 80 }, (_, index) => vergeBand(4, index * 5))
   expect(Math.max(...peaks) - Math.min(...peaks)).toBeGreaterThan(rise * 0.5)
+})
+
+test('only the clear pixels of the grass picture take the straw tint, and stay clear', () => {
+  const data = new Uint8ClampedArray([9, 8, 7, 0, 9, 8, 7, 1, 0, 0, 0, 0, 1, 2, 3, 255])
+  tintClear(data)
+  expect([...data]).toEqual([214, 214, 128, 0, 9, 8, 7, 1, 214, 214, 128, 0, 1, 2, 3, 255])
 })

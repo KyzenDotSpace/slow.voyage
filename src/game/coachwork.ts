@@ -219,12 +219,21 @@ export function dressVehicle(
   }
   const chosen = bodyFor(settings)
   if (chosen && !bodyUrl(chosen.id)) {
+    model.buildShell?.()
     queueMicrotask(() => onMissing?.(chosen))
     return false
   }
   const spec = coachworkFor(settings)
   const exterior = model.exterior
-  if (!spec || !exterior) return false
+  if (!spec || !exterior) {
+    model.buildShell?.()
+    return false
+  }
+  const unloaded = () => {
+    model.buildShell?.()
+    if (spec.body) onMissing?.(spec.body)
+    else onReady?.()
+  }
   const lean = grandTourer(settings)
   let cancelled = false
   const owned = new Set<THREE.Material>()
@@ -271,8 +280,7 @@ export function dressVehicle(
       const rears = wheels.filter((wheel) => !spec.front.test(wheel.node.name))
       if (wheels.length !== model.wheels.length || !fronts.length || !rears.length) {
         exterior.remove(shell)
-        if (spec.body) onMissing?.(spec.body)
-        else onReady?.()
+        unloaded()
         return
       }
       const mean = (list: typeof wheels) =>
@@ -484,9 +492,7 @@ export function dressVehicle(
     },
     undefined,
     () => {
-      if (cancelled) return
-      if (spec.body) onMissing?.(spec.body)
-      else onReady?.()
+      if (!cancelled) unloaded()
     },
   )
   return true

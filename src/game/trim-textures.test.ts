@@ -11,6 +11,24 @@ describe('trim textures', () => {
     expect(allTrimTextures().length).toBe(trimGrains.length * 2)
   })
 
+  test('every grain keeps the exact pixels it was drawn with', () => {
+    const sum = (grain: (typeof trimGrains)[number], kind: 'map' | 'normal') =>
+      Bun.hash.crc32(trimTextures(grain)[kind].image.data as Uint8Array).toString(16)
+    expect(
+      Object.fromEntries(
+        trimGrains.map((grain) => [grain, `${sum(grain, 'map')}/${sum(grain, 'normal')}`]),
+      ),
+    ).toEqual({
+      leather: '210a7b75/cbdf83ce',
+      suede: 'c119f5e/661907a6',
+      carbon: '41baa0e2/e0350066',
+      wood: 'd4a4dd5c/c960f133',
+      brushed: '987102bc/c1508882',
+      plastic: 'c0cbc6bb/e587ccf1',
+      woven: 'bc9f40f2/b2e776ab',
+    })
+  })
+
   test('the woven cloth crosses its threads and repeats without a seam', () => {
     const normal = pixels('woven', 'normal')
     const width = trimTextures('woven').normal.image.width

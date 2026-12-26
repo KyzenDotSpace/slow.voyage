@@ -3,20 +3,16 @@ import * as THREE from 'three'
 import { atmosphereProfile } from './atmosphere'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { originLayout, originSteps } from './origin'
+import { bedDepth, ShoreDepth, shoreMap, touchesShore, waterEdge } from './shore-depth'
 import {
   bankTone,
-  bedDepth,
   bedTone,
   probeBlur,
-  ShoreDepth,
-  shoreMap,
   skylineShare,
-  touchesShore,
   Water,
   waterBody,
   waterClarity,
   waterCover,
-  waterEdge,
   waterFresnel,
   waterGlitter,
   waterHash,
