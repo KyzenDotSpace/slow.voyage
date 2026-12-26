@@ -3,9 +3,10 @@ import type { AtmosphereProfile } from './atmosphere'
 import type { Boulder } from './boulders'
 import { BufferSwap, originAhead } from './buffer-swap'
 import { instances } from './instances'
+import { LoosePlaces } from './loose-places'
 import { nextOrigin } from './origin'
 import { shadowEdge } from './shadow-filter'
-import { type Placing, ShadowPlaces } from './shadow-places'
+import type { Placing } from './shadow-places'
 import type { House } from './shores'
 import { StaticGroup } from './static-group'
 import { finished, type Steps, sift } from './steps'
@@ -30,6 +31,8 @@ export const farShadowLook = {
   turned: 0.02,
   faintest: 0.01,
   room: 49152,
+  slack: 8192,
+  slice: 2048,
   change: 300_000,
 } as const
 
@@ -213,6 +216,8 @@ export function packCasters(casters: readonly Caster[]) {
   return packed
 }
 
+const countOf = (tile: Float64Array) => tile.length / stride
+
 function layShadows(
   matrices: ArrayLike<number> & { [index: number]: number },
   start: number,
@@ -345,7 +350,10 @@ export class FarShadows {
   private anchor = 0
   private dirty = false
   private turned = true
-  private places = new ShadowPlaces<Float64Array>()
+  private next = 0
+  private waiting: Float64Array[] = []
+  private laid = 0
+  private places = new LoosePlaces<Float64Array>()
   private ahead = new BufferSwap<THREE.InstancedBufferAttribute>(16)
   private away = new THREE.Vector2(1, 0)
   private cotangent = Number.NaN
@@ -375,7 +383,7 @@ export class FarShadows {
       this.tiles.length = index
       this.dirty = true
     }
-    if (this.dirty) uploads.spend(farShadowLook.change)
+    if (this.dirty && this.mesh.visible) uploads.spend(farShadowLook.change)
   }
 
   light(profile: AtmosphereProfile) {
@@ -397,7 +405,10 @@ export class FarShadows {
     if (anchor !== this.anchor) {
       this.anchor = anchor
       this.group.anchorAlong(anchor)
-      this.turned = true
+      while (this.waiting.length) this.layAhead()
+      const matrices = this.turned ? null : this.ahead.take(this.mesh.instanceMatrix, anchor)
+      if (matrices) this.mesh.instanceMatrix = matrices
+      else this.turned = true
     }
     const cotangent = flat / y
     const { turned, steepest } = farShadowLook
@@ -413,10 +424,37 @@ export class FarShadows {
     this.uniforms.shadeCentre.value.set(target.x, target.z + anchor, sun.shadow.camera.right, 1)
     this.uniforms.shadeLevel.value.set(target.y, Math.sqrt(1 - rise * rise))
     if (this.dirty || this.turned) this.lay()
-    const next = originAhead(anchor, -target.z)
-    if (next !== anchor)
-      this.ahead.prepare(this.mesh.instanceMatrix, next, (array) => this.write(array, next))
+    else this.send(this.places.tighten(farShadowLook.slack))
+    this.foresee(originAhead(anchor, -target.z))
     this.mesh.visible = this.mesh.count > 0
+  }
+
+  private foresee(next: number) {
+    if (next === this.anchor) return
+    const array = this.ahead.begin(this.mesh.instanceMatrix, next)
+    if (array) {
+      array.fill(0)
+      this.next = next
+      this.laid = 0
+      this.waiting = this.places.inOrder()
+    }
+    if (this.waiting.length) this.layAhead()
+  }
+
+  private layAhead() {
+    const from = this.laid
+    const rows: Float64Array[] = []
+    while (this.waiting.length && this.laid - from < farShadowLook.slice) {
+      const tile = this.waiting.shift() as Float64Array
+      const place = this.places.at(tile)
+      if (!place) continue
+      rows.push(tile)
+      this.laid = Math.max(this.laid, place.start + place.count)
+    }
+    if (!this.waiting.length) this.laid = Math.max(this.laid, this.places.end)
+    this.ahead.renew([[from, this.laid - from]], (array) => {
+      for (const tile of rows) this.put(array, this.places.at(tile)?.start ?? 0, tile, this.next)
+    })
   }
 
   private write(array: THREE.TypedArray, anchor: number) {
@@ -424,24 +462,27 @@ export class FarShadows {
     for (const [tile, { start }] of this.places.each()) this.put(array, start, tile, anchor)
   }
 
-  private put(array: THREE.TypedArray, start: number, tile: Float64Array, anchor = this.anchor) {
+  private put(array: THREE.TypedArray, start: number, tile: Float64Array, anchor: number) {
     layShadows(array, start, tile, this.away.x, this.away.y, this.cotangent, anchor)
   }
 
   private lay() {
     this.dirty = false
+    if (this.turned) while (this.waiting.length) this.layAhead()
     let count = 0
-    for (const tile of this.tiles) count += tile.length / stride
+    for (const tile of this.tiles) count += countOf(tile)
     if (count > this.capacity) {
       while (this.capacity < count) this.capacity *= 2
       this.mesh.dispose()
-      this.ahead.drop()
       this.mesh.instanceMatrix = this.matrices()
-      this.places.clear()
-      this.turned = true
+      this.restart()
     }
-    const placing = this.places.arrange(this.tiles, (tile) => tile.length / stride, this.capacity)
-    if (!this.turned) return this.send(placing)
+    const placing = this.places.arrange(this.tiles, countOf, this.capacity)
+    if (!placing) {
+      this.restart()
+      this.places.arrange(this.tiles, countOf, this.capacity)
+    }
+    if (placing && !this.turned) return this.send(placing)
     this.turned = false
     this.mesh.count = this.places.end
     const live = this.mesh.instanceMatrix
@@ -456,26 +497,33 @@ export class FarShadows {
     matrices.needsUpdate = true
   }
 
+  private restart() {
+    this.ahead.drop()
+    this.places.clear()
+    this.waiting = []
+    this.turned = true
+  }
+
   private matrices() {
     return streamed(new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 16), 16))
   }
 
-  private send(placing: Placing<Float64Array>) {
-    const matrices = this.mesh.instanceMatrix
+  private send({ put, empty }: Placing<Float64Array>) {
     this.mesh.count = this.places.end
-    const changed = (start: number, count: number) => {
-      if (!count) return
-      matrices.addUpdateRange(start * 16, count * 16)
-      matrices.needsUpdate = true
+    if (!put.length && !empty.length) return
+    const matrices = this.mesh.instanceMatrix
+    const change = (array: THREE.TypedArray, anchor: number) => {
+      for (const { start, count } of empty) array.fill(0, start * 16, (start + count) * 16)
+      for (const { tile, start } of put) this.put(array, start, tile, anchor)
     }
-    for (const { start, count } of placing.empty) {
-      matrices.array.fill(0, start * 16, (start + count) * 16)
-      changed(start, count)
-    }
-    for (const { tile, start } of placing.put) {
-      this.put(matrices.array, start, tile)
-      changed(start, tile.length / stride)
-    }
+    const rows = [
+      ...empty.map(({ start, count }) => [start, count] as const),
+      ...put.map(({ tile, start }) => [start, countOf(tile)] as const),
+    ]
+    change(matrices.array, this.anchor)
+    for (const [start, count] of rows) matrices.addUpdateRange(start * 16, count * 16)
+    matrices.needsUpdate = true
+    this.ahead.renew(rows, (array) => change(array, this.next))
   }
 
   dispose() {

@@ -203,6 +203,8 @@ test('no step of the origin sends the meadow whole while driving, and the card a
   }
   const buffers = new Set<THREE.BufferAttribute>()
   let most = 0
+  let atSteps = 0
+  let anchor = 0
   for (let frame = 0; frame < 1300; frame++) {
     const s = 600 + frame * 2
     meadow.update(world.road(s).x - 205, s)
@@ -211,7 +213,10 @@ test('no step of the origin sends the meadow whole while driving, and the card a
     let bytes = 0
     for (const attribute of Object.values(uploads.courier.geometry.attributes))
       bytes += upload(attribute as THREE.BufferAttribute)
-    bytes += upload(instanceMatrix)
+    const own = upload(instanceMatrix)
+    bytes += own
+    if (frame > 60 && meadow.anchor !== anchor) atSteps = Math.max(atSteps, own)
+    anchor = meadow.anchor
     if (frame > 60) most = Math.max(most, bytes)
     buffers.add(instanceMatrix)
     if (frame % 10 === 0)
@@ -220,6 +225,7 @@ test('no step of the origin sends the meadow whole while driving, and the card a
   expect(meadow.anchor).toBe(3072)
   expect(buffers.size).toBe(2)
   expect(most).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength)
+  expect(atSteps).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength / 8)
   dispose()
   uploads.clear()
 })

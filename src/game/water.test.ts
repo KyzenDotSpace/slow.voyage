@@ -4,6 +4,7 @@ import { atmosphereProfile } from './atmosphere'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { originLayout, originSteps } from './origin'
 import { bedDepth, ShoreDepth, shoreMap, touchesShore, waterEdge } from './shore-depth'
+import { uploads } from './upload-desk'
 import {
   bankTone,
   bedTone,
@@ -768,4 +769,25 @@ test('the shore map sends only the rows that are new and never misses one', () =
     if (frame === 100) expect(sent).toBeLessThanOrEqual(size * 4 * 3)
   }
   shore.dispose()
+})
+
+test('a shore map that moves sideways takes its bytes out of the budget of that frame', () => {
+  const { cell } = shoreMap
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const shore = new ShoreDepth((x) => x * 0.01)
+  const other = new THREE.BufferAttribute(new Float32Array(100_000), 1)
+  const sentBeside = (x: number, s: number) => {
+    shore.update(x, s)
+    other.clearUpdateRanges()
+    uploads.flush(uploads.pace)
+    return other.updateRanges.reduce((sum, { count }) => sum + count * 4, 0)
+  }
+  sentBeside(1, 1)
+  uploads.bring(other)
+  expect(sentBeside(1, 1 + cell)).toBeGreaterThan(200_000)
+  uploads.bring(other)
+  expect(sentBeside(1 + cell, 1 + cell)).toBeLessThan(150_000)
+  shore.dispose()
+  uploads.clear()
 })

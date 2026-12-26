@@ -1034,3 +1034,35 @@ test('after two kilometres the pools move their anchors one a frame and draw the
   expect(drawn(pool, 'mirror').length).toBe(planted(sources).length)
   expect(tiles.every((tile) => tile.parent === scene)).toBe(true)
 })
+
+test('a pool moves its anchor in a frame in which the desk sends little, and never waits too long', () => {
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const { pool, camera, sun, sources } = stand(5)
+  pool.update(camera, sun)
+  const [mesh] = pool.meshes('view') as [THREE.InstancedMesh]
+  const home = mesh.position.z
+  const load = new THREE.BufferAttribute(new Float32Array(uploadPace.driving / 2), 1)
+  const next = () => {
+    for (const source of sources) source.instanceMatrix.needsUpdate = true
+    pool.update(camera, sun)
+    return mesh.position.z
+  }
+  const strayed = home + treePooling.reach + 1
+  for (const other of pool.meshes('view')) other.position.z = strayed
+  uploads.bring(load)
+  uploads.flush(uploadPace.driving)
+  expect(uploads.carrying).toBe(true)
+  for (let frame = 0; frame < 20; frame++) expect(next()).toBe(strayed)
+  for (const attribute of Object.values(uploads.courier.geometry.attributes))
+    (attribute as THREE.BufferAttribute).clearUpdateRanges()
+  expect(uploads.carrying).toBe(false)
+  for (let frame = 0; frame < 20; frame++) next()
+  expect(mesh.position.z).toBe(home)
+  mesh.position.z = home + treePooling.reach * 2 + 1
+  uploads.flush(uploadPace.driving)
+  expect(uploads.carrying).toBe(true)
+  expect(next()).toBe(home)
+  uploads.clear()
+  pool.dispose()
+})
