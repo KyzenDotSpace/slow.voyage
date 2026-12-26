@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MirrorFilter } from './mirror-filter'
 
 export const probeDetail = {
   size: 256,
@@ -38,21 +39,26 @@ export function hideUnlit(hidden: THREE.Object3D[], group: THREE.Object3D) {
 export class ReflectionProbe {
   target: THREE.WebGLCubeRenderTarget
   rig: THREE.CubeCamera
+  filter: MirrorFilter
   ready = false
   private frame = 0
   private slot = 0
   private drawn = 0
   private shown: boolean[] = []
-  constructor(size = probeDetail.size) {
+  constructor(renderer: THREE.WebGLRenderer, size = probeDetail.size) {
     this.target = new THREE.WebGLCubeRenderTarget(size, {
       type: THREE.HalfFloatType,
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
     })
     this.rig = new THREE.CubeCamera(probeDetail.near, probeDetail.far, this.target)
+    this.filter = new MirrorFilter(renderer, size)
   }
   get texture() {
     return this.target.texture
+  }
+  get glossy() {
+    return this.filter.texture
   }
   get centre() {
     return this.rig.position
@@ -68,7 +74,16 @@ export class ReflectionProbe {
     cadence = 1,
     before: (camera: THREE.PerspectiveCamera) => void = untouched,
   ) {
-    if (!probeDue(this.frame++, cadence)) return
+    if (probeDue(this.frame++, cadence)) this.draw(renderer, scene, centre, hidden, before)
+    if (this.filter.step(renderer, this.target.texture)) this.ready = true
+  }
+  private draw(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    centre: THREE.Vector3,
+    hidden: readonly THREE.Object3D[],
+    before: (camera: THREE.PerspectiveCamera) => void,
+  ) {
     const face = probeFace(this.slot)
     const band = probeBand(this.slot++)
     const rig = this.rig
@@ -120,12 +135,10 @@ export class ReflectionProbe {
     for (let index = 0; index < hidden.length; index++)
       (hidden[index] as THREE.Object3D).visible = shown[index] ?? true
     this.drawn++
-    if (last && this.drawn >= slots) {
-      texture.needsPMREMUpdate = true
-      this.ready = true
-    }
+    if (last && this.drawn >= slots) this.filter.start(renderer)
   }
   dispose() {
     this.target.dispose()
+    this.filter.dispose()
   }
 }

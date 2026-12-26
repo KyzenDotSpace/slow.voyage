@@ -257,7 +257,18 @@ interface ShadeUniforms {
 
 const decimal = (value: number) => value.toFixed(4)
 
+const shadeIdle = `vec3 shadeWide = instanceMatrix[0].xyz;
+  vec3 shadeLong = instanceMatrix[2].xyz;
+  vec3 shadeMiddle = instanceMatrix[3].xyz;
+  vec2 shadeFrom = shadeMiddle.xz - shadeCentre.xy;
+  vec2 shadeSide = vec2(-shadeSun.y, shadeSun.x);
+  float shadeAcross = abs(dot(shadeFrom, shadeSide)) + abs(dot(shadeWide.xz, shadeSide)) + abs(dot(shadeLong.xz, shadeSide));
+  float shadeSlant = abs(dot(shadeFrom, shadeSun.xy) * shadeSun.z + (shadeMiddle.y - shadeLevel.x) * shadeLevel.y) + abs(dot(shadeWide.xz, shadeSun.xy) * shadeSun.z + shadeWide.y * shadeLevel.y) + abs(dot(shadeLong.xz, shadeSun.xy) * shadeSun.z + shadeLong.y * shadeLevel.y);
+  float shadeNearest = length(shadeFrom) - length(shadeWide.xz) - length(shadeLong.xz);
+  bool shadeUnseen = max(shadeAcross, shadeSlant) < shadeCentre.z * ${decimal(farShadowLook.handover[0])} || shadeNearest > ${decimal(farShadowLook.farthest[1])};`
+
 export const shadeShader = {
+  vertexIdle: shadeIdle,
   vertexHead: `uniform vec4 shadeSun;
 uniform vec4 shadeCentre;
 uniform vec2 shadeLevel;
@@ -272,6 +283,8 @@ if (shadeCentre.w > 0.0) {
   float shadeAlong = dot(shadeSpot, shadeSun.xy);
   vShadeAway = vec3(dot(shadeSpot, vec2(-shadeSun.y, shadeSun.x)), shadeAlong, shadeAlong * shadeSun.z + (shadePlace.y - shadeLevel.x) * shadeLevel.y);
   gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${decimal(1 - farShadowLook.toward)}, 1.0);
+  ${shadeIdle}
+  if (shadeUnseen) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 #endif`,
   fragmentHead: `uniform vec4 shadeSun;

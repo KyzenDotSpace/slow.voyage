@@ -1163,7 +1163,7 @@ export class RoadEngine {
         [...reflectiveParts(this.car.group)].map(
           ([material, group]) =>
             () =>
-              this.compileMirrored(material, group, mirror.texture),
+              this.compileMirrored(material, group, mirror.glossy),
         ),
     })
   }
@@ -1206,7 +1206,7 @@ export class RoadEngine {
   }
   get liveMirror() {
     return this.mirror && this.warmth?.showing && this.settings.quality !== 'low'
-      ? this.mirror.texture
+      ? this.mirror.glossy
       : null
   }
   judgeUltra() {
@@ -1853,7 +1853,7 @@ export class RoadEngine {
     }
     if (budget.cinematic && !this.mirror) {
       this.mirrorTrees = new MirrorTrees(this.terrain.trees, this.eachLoosePlant)
-      this.mirror = new ReflectionProbe(probeSize)
+      this.mirror = new ReflectionProbe(this.renderer, probeSize)
       for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
       this.warmMirror(this.mirror)
     }
@@ -2048,7 +2048,7 @@ export class RoadEngine {
     )
   }
   reflect(group: THREE.Object3D, environment: THREE.Texture | null, live = this.liveMirror) {
-    const stale = this.mirror?.texture ?? null
+    const stale = this.mirror?.glossy ?? null
     const level = live ? 1 : this.atmosphere.level
     const share = live ? (this.warmth?.share ?? 1) : 0
     const fallback = this.warmth?.fallback ?? 1

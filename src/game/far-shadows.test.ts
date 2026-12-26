@@ -21,10 +21,11 @@ import {
 import type { Foliage } from './foliage'
 import { landscapeIds } from './landscapes'
 import { OpenScenery } from './open-scenery'
+import { shaderProbe } from './shader-probe'
 import { shadowKept } from './shadow-filter'
 import { castsAfar } from './terrain'
 import { terrainLightMap } from './terrain-light'
-import { type Daylight, defaults, type Weather, World } from './world'
+import { type Daylight, defaults, random, type Weather, World } from './world'
 
 const disc = () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
 
@@ -255,6 +256,60 @@ describe('fading', () => {
       expect(shader.uniforms.shadeLevel?.value).toBeInstanceOf(THREE.Vector2)
       expect(shader.uniforms.terrainLightMap).toBe(terrainLightMap)
     }
+  })
+
+  test('a shadow is folded away only when every part of it is faded out', () => {
+    const probe = shaderProbe(
+      'uniform vec4 shadeSun;\nuniform vec4 shadeCentre;\nuniform vec2 shadeLevel;\nattribute mat4 instanceMatrix;',
+      shadeShader.vertexIdle,
+      ['shadeUnseen'],
+    )
+    expect(shadeShader.vertexBody).toContain(shadeShader.vertexIdle)
+    const between = random(77)
+    const span = (from: number, to: number) => from + (to - from) * between()
+    const half = 75
+    const folded = { near: 0, far: 0 }
+    let shown = 0
+    let wasted = 0
+    for (let index = 0; index < 1500; index++) {
+      const turn = span(0, Math.PI * 2)
+      const rise = span(0.1, 0.98)
+      const steep = Math.max(farShadowLook.steepest, rise)
+      const distance = index % 3 ? span(0, 90) : span(600, 1000)
+      const bearing = span(0, Math.PI * 2)
+      const place = [Math.cos(bearing) * distance, span(-20, 20), Math.sin(bearing) * distance]
+      const side = span(0.5, 6)
+      const reach = span(0.5, farShadowLook.longest / 2)
+      const sun = [Math.cos(turn), Math.sin(turn)] as const
+      const wide = [sun[1] * side, span(-1, 1), -sun[0] * side, 0]
+      const long = [sun[0] * reach, span(-4, 4), sun[1] * reach, 0]
+      const { values } = probe.run({
+        shadeSun: [...sun, steep, 0],
+        shadeCentre: [0, 0, half, 1],
+        shadeLevel: [0, Math.sqrt(1 - rise * rise)],
+        instanceMatrix: { columns: [wide, [0, 1, 0, 0], long, [...place, 1]] },
+      })
+      let most = 0
+      for (let across = -1; across <= 1; across += 0.25)
+        for (let along = -1; along <= 1; along += 0.25) {
+          const [x, y, z] = [0, 1, 2].map(
+            (part) => (place[part] ?? 0) + (wide[part] ?? 0) * across + (long[part] ?? 0) * along,
+          ) as [number, number, number]
+          most = Math.max(
+            most,
+            shadowFade(z * sun[0] - x * sun[1], x * sun[0] + z * sun[1], half, rise, y),
+          )
+        }
+      if (values.shadeUnseen) {
+        expect(most).toBe(0)
+        folded[distance < 300 ? 'near' : 'far']++
+      } else if (most > 0) shown++
+      else wasted++
+    }
+    expect(folded.near).toBeGreaterThan(50)
+    expect(folded.far).toBeGreaterThan(150)
+    expect(shown).toBeGreaterThan(400)
+    expect(wasted).toBeLessThan(40)
   })
 
   test('a far shadow on ground a hill already shades keeps only the baked sun it would block', () => {

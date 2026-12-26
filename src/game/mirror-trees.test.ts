@@ -48,7 +48,7 @@ function stand(seed = 3) {
   scene.add(grove)
   const loose: THREE.Object3D[] = [cards]
   const trees = new MirrorTrees(pool, (visit) => loose.forEach(visit))
-  const rig = new ReflectionProbe(size).rig
+  const rig = new ReflectionProbe({} as THREE.WebGLRenderer, size).rig
   rig.coordinateSystem = THREE.WebGLCoordinateSystem
   rig.updateCoordinateSystem()
   const eye = new THREE.PerspectiveCamera()
