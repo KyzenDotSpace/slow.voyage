@@ -1,11 +1,26 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { drawRank, rankOf } from './draw-order'
 import { atlasShift, plantPose } from './foliage'
 import { groundLayout } from './ground-grid'
 import { landscapeProfiles } from './landscapes'
+import { fadedMaterial } from './lod-fade'
 import { isShrub, roadsidePlanting, treeVariants } from './roadside-planting'
+import { shadowLayer } from './shadow-layer'
 import { vergeThicket } from './thicket'
-import { depthOf, type PoolPass, passLayer, spans, TreePool, treePooling } from './tree-pool'
+import {
+  bandOf,
+  depthOf,
+  gridSteps,
+  type PoolPass,
+  passLayer,
+  placeOf,
+  reachOf,
+  spans,
+  TreePool,
+  treePooling,
+  viewBands,
+} from './tree-pool'
 import { defaults, random, World } from './world'
 
 const tileLength = 120
@@ -158,8 +173,12 @@ describe('pooled roadside trees', () => {
   test('each tree kind is drawn once per pass instead of once per section', () => {
     const { pool, camera, sun, shapes } = stand(11)
     pool.update(camera, sun)
-    for (const pass of ['view', 'mirror', 'shade'] as const) {
+    for (const pass of ['mirror', 'shade'] as const)
       expect(pool.meshes(pass)).toHaveLength(shapes.length)
+    for (const band of viewBands.names)
+      expect(pool.shelf(band).length).toBeLessThanOrEqual(shapes.length)
+    for (const pass of ['view', 'mirror', 'shade'] as const) {
+      expect(pool.meshes(pass).length).toBeGreaterThan(0)
       for (const mesh of pool.meshes(pass)) expect(mesh.layers.mask).toBe(1 << passLayer[pass])
     }
     for (const mesh of pool.meshes('shade')) expect(mesh.castShadow).toBe(true)
@@ -458,8 +477,11 @@ describe('far roadside trees', () => {
     const near = spent('view')
     const far = spent('far')
     expect(near.instances + far.instances).toBe(whole.instances)
-    expect(whole.draws).toBe(6)
-    expect(near.draws).toBeLessThanOrEqual(6)
+    for (const band of viewBands.names) {
+      expect(before.pool.shelf(band).length).toBeLessThanOrEqual(6)
+      expect(pool.shelf(band).length).toBeLessThanOrEqual(6)
+    }
+    expect(whole.draws).toBeLessThanOrEqual(6 * viewBands.names.length)
     expect(far.draws).toBe(3)
     pool.update(camera, sun, 900)
     const kept = spent('far')
@@ -644,5 +666,255 @@ describe('far roadside trees', () => {
     const sent = pool.meshes('far').flatMap((mesh) => mesh.instanceMatrix.updateRanges)
     expect(sent.map((range) => range.count)).toEqual([16])
     expect(pool.meshes('far').reduce((sum, mesh) => sum + mesh.count, 0)).toBe(count)
+  })
+})
+
+describe('trees drawn from near to far', () => {
+  const places = (meshes: THREE.InstancedMesh[]) =>
+    meshes.flatMap((mesh) =>
+      Array.from({ length: mesh.count }, (_, index) => {
+        const matrix = new THREE.Matrix4()
+        mesh.getMatrixAt(index, matrix)
+        return new THREE.Vector3().setFromMatrixPosition(matrix).add(mesh.position)
+      }),
+    )
+
+  test('the ground comes after the near trees and before the far ones', () => {
+    const { pool, camera, sun } = forest()
+    pool.update(camera, sun)
+    const material = new THREE.MeshStandardMaterial()
+    const ranks = [...viewBands.names, 'far' as const].map((shelf) => {
+      const meshes = pool.shelf(shelf)
+      expect(meshes.length).toBeGreaterThan(0)
+      return meshes.map((object) => rankOf({ object, material, z: 0.99 }))[0] as number
+    })
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b))
+    expect(new Set(ranks).size).toBe(ranks.length)
+    expect(ranks[1]).toBeLessThan(drawRank.verge)
+    expect(ranks[2]).toBeGreaterThan(drawRank.ground)
+  })
+
+  test('each band holds the trees of its distance and no tree is in two bands', () => {
+    const { pool, camera, sun } = forest()
+    const eye = camera.position.clone()
+    eye.z -= 1024
+    pool.update(camera, sun)
+    const seen = new Set<string>()
+    let total = 0
+    for (const [band, name] of viewBands.names.entries())
+      for (const place of places(pool.shelf(name))) {
+        total++
+        seen.add(place.toArray().join('/'))
+        const away = Math.hypot(place.x - eye.x, place.z - eye.z)
+        expect(away).toBeGreaterThanOrEqual(band ? (viewBands.reach[band - 1] as number) : 0)
+        const most = viewBands.reach[band]
+        if (most !== undefined)
+          expect(away).toBeLessThan(most + viewBands.hold + (treePooling.cell + 30) * Math.SQRT2)
+      }
+    expect(total).toBeGreaterThan(1000)
+    expect(seen.size).toBe(total)
+  })
+
+  test('the order is made again only after the eye has moved some metres', () => {
+    const { pool, camera, sun } = forest()
+    pool.update(camera, sun)
+    const held = () => viewBands.names.map((name) => places(pool.shelf(name)).length).join('/')
+    const first = held()
+    const sent = () =>
+      pool.meshes('view').reduce((sum, mesh) => sum + mesh.instanceMatrix.version, 0)
+    const versions = sent()
+    for (let step = 0; step < 6; step++) {
+      camera.position.z -= 0.0001
+      pool.update(camera, sun)
+    }
+    expect(sent()).toBe(versions)
+    expect(held()).toBe(first)
+    camera.position.z -= 60
+    pool.update(camera, sun)
+    expect(held()).not.toBe(first)
+  })
+
+  test('inside the three nearest bands the plants stand from near to far once every pool had its turn', () => {
+    const { pool, camera, sun } = forest()
+    const rings = () =>
+      viewBands.names
+        .slice(0, viewBands.sorted)
+        .flatMap((name) =>
+          pool
+            .shelf(name)
+            .map((mesh) =>
+              places([mesh]).map((at) =>
+                Math.floor(Math.hypot(at.x - camera.position.x, at.z - camera.position.z + 1024)),
+              ),
+            ),
+        )
+    const plants = () =>
+      places(pool.meshes('view'))
+        .map((at) =>
+          at
+            .toArray()
+            .map((value) => value.toFixed(2))
+            .join('/'),
+        )
+        .sort()
+    pool.update(camera, sun)
+    camera.position.z -= 40
+    pool.update(camera, sun)
+    const before = plants()
+    for (let turn = 0; turn < 40; turn++) pool.update(camera, sun)
+    expect(plants()).toEqual(before)
+    expect(rings().flat().length).toBeGreaterThan(200)
+    for (const ring of rings()) expect(ring).toEqual([...ring].sort((a, b) => a - b))
+  })
+
+  test('one update puts only a small batch in order and a car standing still puts none', () => {
+    const scene = new THREE.Scene()
+    const pool = new TreePool(scene)
+    const group = new THREE.Group()
+    scene.add(group)
+    const rng = random(9)
+    const pose = new THREE.Object3D()
+    const shape = new THREE.SphereGeometry(1, 6, 4)
+    for (let kind = 0; kind < 5; kind++) {
+      const mesh = new THREE.InstancedMesh(shape, new THREE.MeshStandardMaterial(), 400)
+      for (let index = 0; index < 400; index++) {
+        pose.position.set(rng() * 28 + 1, 0, -31 - rng() * 28)
+        pose.updateMatrix()
+        mesh.setMatrixAt(index, pose.matrix)
+      }
+      group.add(mesh)
+      pool.adopt(mesh)
+    }
+    const camera = new THREE.PerspectiveCamera(90, 1, 0.1, 1000)
+    camera.position.set(15, 2, 0)
+    const sun = new THREE.DirectionalLight()
+    const step = () => {
+      const before = new Map(pool.meshes('view').map((mesh) => [mesh, mesh.instanceMatrix.version]))
+      pool.update(camera, sun)
+      return pool
+        .meshes('view')
+        .filter((mesh) => mesh.instanceMatrix.version !== before.get(mesh))
+        .map((mesh) => mesh.count)
+    }
+    step()
+    for (let turn = 0; turn < 8; turn++) step()
+    camera.position.x += 14
+    const turns = Array.from({ length: 12 }, step)
+    expect(turns.slice(0, 5)).toEqual(Array(5).fill([400]))
+    expect(turns.slice(5).flat()).toHaveLength(0)
+    expect(400).toBeLessThanOrEqual(viewBands.batch)
+  })
+
+  test('a cell at the edge of a band stays where it is until it is clearly past it', () => {
+    const [edge] = viewBands.reach
+    expect(bandOf(edge - 0.1, -1)).toBe(0)
+    expect(bandOf(edge + viewBands.hold - 0.1, 0)).toBe(0)
+    expect(bandOf(edge + viewBands.hold, 0)).toBe(1)
+    expect(bandOf(edge + 0.1, 1)).toBe(1)
+    expect(bandOf(edge - 0.1, 1)).toBe(0)
+    expect(bandOf(5000, 0)).toBe(viewBands.names.length - 1)
+    const box = new THREE.Box3(new THREE.Vector3(10, 0, -40), new THREE.Vector3(40, 9, -10))
+    expect(reachOf(box, new THREE.Vector3(6, 90, -7))).toBeCloseTo(5, 9)
+    expect(reachOf(box, new THREE.Vector3(20, 90, -20))).toBe(0)
+  })
+})
+
+describe('woodland crowns in the pool', () => {
+  function grove() {
+    const scene = new THREE.Scene()
+    scene.position.z = 1000
+    const shape = new THREE.SphereGeometry(1, 6, 4)
+    const leaves = new THREE.MeshStandardMaterial()
+    const pool = new TreePool(scene)
+    const scenery = new THREE.Group()
+    const node = new THREE.Group()
+    node.position.z = -900
+    const crowns = new THREE.Group()
+    const mesh: THREE.InstancedMesh = new THREE.InstancedMesh(shape, leaves, 400)
+    const rng = random(5)
+    const pose = new THREE.Object3D()
+    for (let index = 0; index < 400; index++) {
+      pose.position.set((rng() - 0.5) * 256, rng() * 4, -rng() * 256)
+      pose.scale.setScalar(1 + rng())
+      pose.updateMatrix()
+      mesh.setMatrixAt(index, pose.matrix)
+      mesh.setColorAt(index, new THREE.Color(rng(), rng(), rng()))
+    }
+    mesh.castShadow = true
+    crowns.add(mesh)
+    node.add(crowns)
+    scenery.add(node)
+    let slices = 0
+    const steps = gridSteps(mesh, placeOf(mesh, true), 80)
+    let step = steps.next()
+    while (!step.done) {
+      slices++
+      step = steps.next()
+    }
+    expect(slices).toBe(4)
+    pool.adoptCrown(mesh, step.value)
+    scene.add(scenery)
+    const camera = new THREE.PerspectiveCamera(68, 1.7, 0.1, 3600)
+    camera.position.set(0, 3, 1000 - 880)
+    const sun = new THREE.DirectionalLight()
+    sun.castShadow = true
+    scene.updateMatrixWorld(true)
+    return { scene, pool, mesh, node, crowns, camera, sun, leaves }
+  }
+
+  test('every crown in view is drawn by the pool where the grove would have drawn it', () => {
+    const { pool, mesh, camera, sun } = grove()
+    pool.update(camera, sun)
+    const pooled = drawn(pool, 'view')
+    const seen = frustumOf(camera)
+    const trees = planted([mesh])
+    const wanted = trees.filter((tree) => seen.intersectsSphere(tree.sphere))
+    expect(wanted.length).toBeGreaterThan(50)
+    for (const tree of wanted) {
+      const match = found(pooled, tree.world)
+      expect(match).toBeDefined()
+      expect(match?.color?.getHex()).toBe(tree.color.getHex())
+      expect((match as Placed).local.x + (match as Placed).shift.x).toBeCloseTo(tree.local.x, 3)
+      expect((match as Placed).local.z + (match as Placed).shift.y).toBeCloseTo(tree.local.z, 3)
+    }
+    expect(pooled.length).toBeLessThan(trees.length)
+  })
+
+  test('the grove keeps its own shadow and reflection and leaves only the picture', () => {
+    const { pool, mesh, camera, sun } = grove()
+    pool.update(camera, sun)
+    const sees = (layer: number) => (mesh.layers.mask & (1 << layer)) !== 0
+    expect(sees(shadowLayer)).toBe(true)
+    expect(sees(treePooling.mirrorLayer)).toBe(true)
+    expect(sees(0)).toBe(false)
+    expect(sees(treePooling.viewLayer)).toBe(false)
+    expect(drawn(pool, 'shade')).toHaveLength(0)
+    expect(drawn(pool, 'mirror')).toHaveLength(0)
+  })
+
+  test('a fading or hidden grove leaves the pool at once and comes back whole', () => {
+    const { pool, mesh, node, crowns, camera, sun, leaves } = grove()
+    pool.update(camera, sun)
+    const count = drawn(pool, 'view').length
+    mesh.material = fadedMaterial(leaves, 0.5)
+    pool.update(camera, sun)
+    expect(drawn(pool, 'view')).toHaveLength(0)
+    expect(mesh.layers.mask & 1).toBe(1)
+    mesh.material = leaves
+    pool.update(camera, sun)
+    expect(drawn(pool, 'view')).toHaveLength(count)
+    expect(mesh.layers.mask & 1).toBe(0)
+    for (const part of [node, crowns]) {
+      part.visible = false
+      pool.update(camera, sun)
+      expect(drawn(pool, 'view')).toHaveLength(0)
+      part.visible = true
+      pool.update(camera, sun)
+      expect(drawn(pool, 'view')).toHaveLength(count)
+    }
+    mesh.dispose()
+    pool.update(camera, sun)
+    expect(drawn(pool, 'view')).toHaveLength(0)
+    expect(pool.adopted).toBe(0)
   })
 })

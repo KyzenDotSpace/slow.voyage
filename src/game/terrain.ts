@@ -518,6 +518,7 @@ export class Terrain {
       view.scenery,
       this.boulders,
       this.farShadows,
+      this.trees,
     )
     if (limited) {
       this.open.field.linger = 20

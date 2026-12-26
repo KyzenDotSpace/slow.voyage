@@ -9,6 +9,7 @@ import {
 import { CanopyIndex, canopyShade, contactPool } from './canopy'
 import { type Trunk, trunkRadius } from './collision'
 import { crossingClearing } from './crossings'
+import { drawRank, rankObject } from './draw-order'
 import {
   type FarShadows,
   farShadowLook,
@@ -48,6 +49,7 @@ import {
 import { leavesOnly } from './shrub-stems'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, type Steps, sift } from './steps'
+import { gridSteps, type PlantCells, placeOf, type TreePool } from './tree-pool'
 import { trunkSpan } from './trunk-index'
 import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
 import {
@@ -199,6 +201,7 @@ export class OpenScenery {
     layout: GridLayout = sceneryLayout,
     private flora: Boulders | null = null,
     private shadows: FarShadows | null = null,
+    private trees: TreePool | null = null,
   ) {
     this.field = new LodField<Grove>(
       layout,
@@ -417,6 +420,7 @@ export class OpenScenery {
     cards.geometry.setAttribute('standWood', new THREE.InstancedBufferAttribute(stands, 1))
     yield
     yield* boundSteps(cards)
+    rankObject(cards, drawRank.distant)
     grove.cards = cards
     grove.group.add(cards)
     yield
@@ -465,6 +469,13 @@ export class OpenScenery {
       yield* boundSteps(mesh)
       crowns.add(mesh)
     }
+    grove.group.add(crowns)
+    const cells: PlantCells[] = []
+    if (this.trees)
+      for (const mesh of crowns.children as THREE.InstancedMesh[]) {
+        yield
+        cells.push(yield* gridSteps(mesh, placeOf(mesh, true), scenerySlices.placed))
+      }
     yield
     for (const tree of trees) {
       grove.trunks.push({
@@ -478,7 +489,8 @@ export class OpenScenery {
     }
     yield
     grove.crowns = crowns
-    grove.group.add(crowns)
+    for (const [index, held] of cells.entries())
+      this.trees?.adoptCrown(crowns.children[index] as THREE.InstancedMesh, held)
     return grove
   }
 
