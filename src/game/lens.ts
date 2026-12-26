@@ -84,7 +84,9 @@ float filmNoise(vec2 pixel, float frame) {
 float ghost(vec2 uv, vec2 sun, float place, float size) {
   vec2 centre = mix(sun, vec2(0.5), place);
   vec2 offset = (uv - centre) * vec2(aspect, 1.0);
-  float reach = length(offset) / size;
+  float spread = dot(offset, offset);
+  if (spread >= size * size) return 0.0;
+  float reach = sqrt(spread) / size;
   float ring = smoothstep(1.0, 0.45, reach);
   return ring * (0.35 + 0.65 * smoothstep(0.2, 0.95, reach));
 }
