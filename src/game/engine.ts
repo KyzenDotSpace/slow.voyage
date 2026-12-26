@@ -162,7 +162,8 @@ import { dispatchScout } from './scout-link'
 import { SeatedDriver } from './seated'
 import { prepareBatching } from './section-batch'
 import { fitShadowsToSurfaces } from './shadow-filter'
-import { shadowLayer } from './shadow-layer'
+import { holdShadowMap, shadowLayer } from './shadow-layer'
+import { readShadowsLean } from './shadow-receiver'
 import { shadowTwins } from './shadow-twins'
 import {
   coveredExposure,
@@ -786,6 +787,7 @@ export class RoadEngine {
     this.minimap = new Minimap(this.world)
     this.crossfade = new SceneCrossfade(canvas)
     fitShadowsToSurfaces()
+    readShadowsLean()
     shadeTerrain()
     skipDarkLamps()
     keepBumpsFinite()
@@ -3373,12 +3375,15 @@ export class RoadEngine {
   drawScene() {
     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
     this.cast?.cull(this.camera, this.sun)
+    this.terrain.thin(this.camera)
+    this.terrain.orderMeadow(this.camera)
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
     const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0
     this.terrain.trees.update(this.camera, this.sun, fogReach(fog))
     this.scene.updateMatrixWorld()
     this.mirrorScene()
+    holdShadowMap(this.sun.shadow)
     const pipeline = this.ultra ?? this.cinema
     if (pipeline) {
       const air = pipeline.air
