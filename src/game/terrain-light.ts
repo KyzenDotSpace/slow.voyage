@@ -54,6 +54,22 @@ export interface LandSource {
   ready?(from: number, to: number, deadline: number): boolean
 }
 
+export interface BakedLight {
+  x: number
+  s: number
+  course: string
+  angle: number
+  pixels: Uint8Array<ArrayBuffer>
+  heights: Float32Array<ArrayBuffer>
+  horizons: Float32Array<ArrayBuffer>
+  cellColumns: Int32Array<ArrayBuffer>
+  cellRows: Int32Array<ArrayBuffer>
+  cellLevels: Uint8Array<ArrayBuffer>
+  tileColumns: Int32Array<ArrayBuffer>
+  tileRows: Int32Array<ArrayBuffer>
+  tileLevels: Uint8Array<ArrayBuffer>
+}
+
 export function worldLand(world: World): LandSource {
   return {
     height(x, s) {
@@ -202,8 +218,8 @@ export class TerrainLight {
   private pixels: Uint8Array
   private whole = true
   private era = 0
-  private heights = new Float32Array(0)
-  private horizons = new Float32Array(0)
+  private heights: Float32Array<ArrayBuffer> = new Float32Array(0)
+  private horizons: Float32Array<ArrayBuffer> = new Float32Array(0)
   private cellColumns = new Int32Array(cells * cells)
   private cellRows = new Int32Array(cells * cells)
   private cellLevels = new Uint8Array(cells * cells)
@@ -266,6 +282,11 @@ export class TerrainLight {
     if (Math.abs(sunAngle(height) - this.bakedAngle) < slack) return false
     this.aimSun()
     if (!this.horizons.length) return false
+    this.shineAll()
+    return true
+  }
+
+  private shineAll() {
     for (let slot = 0; slot < tiles * tiles; slot++) {
       if (this.tileLevels[slot] === unbaked) continue
       const start = this.tileStart(slot)
@@ -274,7 +295,6 @@ export class TerrainLight {
     }
     this.counts.sunPasses++
     this.send()
-    return true
   }
 
   private send(slot = -1) {
@@ -400,6 +420,43 @@ export class TerrainLight {
       if (this.baking.steps.next().done) this.baking = null
       if (performance.now() >= deadline) return false
     }
+  }
+
+  baked(): BakedLight {
+    const { x, s, course, heights, horizons, cellColumns, cellRows, cellLevels } = this
+    const { tileColumns, tileRows, tileLevels } = this
+    return {
+      x,
+      s,
+      course,
+      angle: this.bakedAngle,
+      pixels: this.pixels.slice(),
+      heights,
+      horizons,
+      cellColumns,
+      cellRows,
+      cellLevels,
+      tileColumns,
+      tileRows,
+      tileLevels,
+    }
+  }
+
+  adopt(baked: BakedLight) {
+    if (!this.active || this.baking || this.tileLevels.some((level) => level !== unbaked)) return
+    if (baked.x !== this.x || baked.s !== this.s || baked.course !== this.course) return
+    this.heights = baked.heights
+    this.horizons = baked.horizons
+    this.cellColumns = baked.cellColumns
+    this.cellRows = baked.cellRows
+    this.cellLevels = baked.cellLevels
+    this.tileColumns = baked.tileColumns
+    this.tileRows = baked.tileRows
+    this.tileLevels = baked.tileLevels
+    this.pixels.set(baked.pixels)
+    this.send()
+    this.covered = !this.tileLevels.includes(unbaked)
+    if (baked.angle !== this.bakedAngle) this.shineAll()
   }
 
   prime(deadline: number) {

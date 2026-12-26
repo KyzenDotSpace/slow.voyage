@@ -85,10 +85,10 @@ function programKey(mesh: THREE.Mesh) {
   ].join()
 }
 
-async function driven(choice: Partial<Settings>) {
+async function driven(choice: Partial<Settings>, awaiting = false) {
   const settings: Settings = { ...defaults, ...choice }
   const grime = new GrimeUniforms()
-  const model = createVehicleModel(settings)
+  const model = createVehicleModel(settings, false, awaiting)
   const outfit = () => {
     applyGrime(model.body, grime, true)
     grimeVehicle(model.exterior ?? model.group, grime)
@@ -197,6 +197,53 @@ describe('draws and programs of each car', () => {
     }
     model.dispose()
   })
+})
+
+function outline(model: VehicleModel) {
+  model.group.updateMatrixWorld(true)
+  return meshesIn(model.group)
+    .map((mesh) => {
+      const position = mesh.geometry.getAttribute('position').array as Float32Array
+      return [
+        programKey(mesh),
+        mesh.visible,
+        mesh.castShadow,
+        mesh.receiveShadow,
+        Bun.hash.crc32(new Uint8Array(position.slice().buffer)),
+        mesh.geometry.index?.count ?? 0,
+        ...mesh.matrixWorld.elements.map((value) => value.toFixed(5)),
+      ].join()
+    })
+    .sort()
+}
+
+describe('a car whose model file is on its way', () => {
+  test.each(['touring', 'roadster', 'hatchback', 'pickup', 'supercar', 'bus'] as const)(
+    '%s leaves the stand-in shell out and ends exactly the same',
+    async (vehicle) => {
+      const whole = await driven({ vehicle })
+      const spared = await driven({ vehicle }, true)
+      expect(outline(spared)).toEqual(outline(whole))
+      expect(spared.headlightPositions).toEqual(whole.headlightPositions)
+      whole.dispose()
+      spared.dispose()
+    },
+  )
+
+  test.each(['roadster', 'bus'] as const)(
+    '%s builds the same stand-in shell when the file never comes',
+    (vehicle) => {
+      const settings = { ...defaults, vehicle }
+      const whole = createVehicleModel(settings)
+      const late = createVehicleModel(settings, false, true)
+      expect(meshesIn(late.group).length).toBeLessThan(meshesIn(whole.group).length)
+      late.buildShell?.()
+      expect(late.buildShell).toBeNull()
+      expect(outline(late)).toEqual(outline(whole))
+      whole.dispose()
+      late.dispose()
+    },
+  )
 })
 
 interface Corner {

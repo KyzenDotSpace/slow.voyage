@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { type AtmosphereProfile, sunDirection, sunElevation } from './atmosphere'
 import { iced, type Landscape, landscapeProfiles } from './landscapes'
 import { originAlong, originShader, originSteps } from './origin'
-import { fordDepth, fordShelf, type Settings } from './world'
+import { ShoreDepth, shoreMap, waterEdge } from './shore-depth'
+import type { Settings } from './world'
 
 export const waterOptics = {
   head: 0.02,
@@ -13,7 +14,6 @@ export const waterOptics = {
   low: 0.02,
   high: 0.45,
 } as const
-export const shoreMap = { size: 256, cell: 3, deepest: 8, level: 3 }
 export const waterBody = {
   clarity: 0.92,
   bend: 1.77,
@@ -68,37 +68,6 @@ export const waterRain = {
   spatter: 0.32,
 } as const
 
-export const waterEdge = {
-  lift: 0.09,
-  rise: 0.015,
-  span: 648,
-  touch: [-0.06, 0.1, 0.5],
-  cut: -0.085,
-  most: 49152,
-  reach: [-1.75, 1.9],
-  wet: 0.55,
-  dry: [0.15, 0.95],
-  top: [0.045, 0.085],
-  line: [0.053, 4.5],
-  brim: [0.055, 0.25, 0.92],
-  strip: [0.6, 1.4],
-  afloat: [0.25, 0.45],
-  foam: [-0.5, 0.65],
-  gentlest: 0.02,
-  lap: 0.2,
-  far: [0.35, 1.6],
-  pebble: 2.6,
-  mottle: 0.35,
-  soil: 0.95,
-  shelf: 1.1,
-  shallow: [0.7, 1.7],
-  pebbles: [0.15, 0.7],
-  grain: [0.12, 0.45],
-  still: 0.32,
-  froth: 6.1,
-  stone: [0.45, 0.72],
-} as const
-
 export interface WaterClarity {
   absorb: readonly [number, number, number]
   tint: readonly [number, number, number]
@@ -147,19 +116,8 @@ const vector = (values: readonly number[]) =>
 
 export const openWinter = { saturation: 0.4, lightness: 0.8, bed: '#4e585d' } as const
 
-export function bedDepth(height: number) {
-  if (height >= 0) return 0
-  const lift = (height - fordDepth) / -fordDepth
-  return lift <= 0 ? shoreMap.deepest : Math.min(shoreMap.deepest, -fordShelf * Math.log(lift))
-}
-
 export function waterMirror(landscape: Landscape) {
   return landscapeProfiles[landscape].mirrorWater === false ? 0 : 1
-}
-
-export function touchesShore(low: number, high: number) {
-  const [under, over, steep] = waterEdge.touch
-  return high > under && low < over + steep * (high - low)
 }
 
 export function bankTone(landscape: Landscape) {
@@ -175,192 +133,6 @@ export function bedTone(landscape: Landscape, winter: boolean) {
     profile.shore ? (winter ? '#dde3dc' : '#c5c1a3') : (profile.ground?.light ?? '#c5c1a3'),
   )
   return shore.lerp(soil.multiplyScalar(0.55), 0.6)
-}
-
-const around = [0, 0, 1, 0, 1, 1, 0, 1]
-
-export class ShoreDepth {
-  texture: THREE.DataTexture
-  center = new THREE.Vector2()
-  ready = false
-  private whole = true
-  private data = new Uint16Array(shoreMap.size * shoreMap.size * 2)
-  private column = 0
-  private row = 0
-  private levels = new Float32Array(shoreMap.size * shoreMap.size)
-  private strip = new Set<number>()
-  private ring = new Float32Array(12)
-  private high = new Float32Array(4)
-
-  constructor(private height: (x: number, s: number) => number) {
-    this.texture = new THREE.DataTexture(
-      this.data,
-      shoreMap.size,
-      shoreMap.size,
-      THREE.RGFormat,
-      THREE.HalfFloatType,
-    )
-    this.texture.wrapS = this.texture.wrapT = THREE.RepeatWrapping
-    this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter
-    this.texture.onUpdate = () => {
-      this.whole = false
-    }
-    this.texture.needsUpdate = true
-  }
-
-  private send(from: number, to: number) {
-    const { size } = shoreMap
-    if (!this.whole)
-      for (let row = from; row < to; row++)
-        this.texture.addUpdateRange((this.slot(0, row) / 2) * 4, size * 4)
-    this.texture.needsUpdate = true
-  }
-
-  private sendWhole() {
-    this.whole = true
-    this.texture.clearUpdateRanges()
-    this.texture.needsUpdate = true
-  }
-
-  reset() {
-    this.ready = false
-  }
-
-  private slot(column: number, row: number) {
-    const { size } = shoreMap
-    return 2 * ((((row % size) + size) % size) * size + (((column % size) + size) % size))
-  }
-
-  private write(column: number, row: number) {
-    const { cell, level } = shoreMap
-    const height = this.height((column + 0.5) * cell, (row + 0.5) * cell)
-    const at = this.slot(column, row)
-    this.data[at] = THREE.DataUtils.toHalfFloat(bedDepth(height))
-    this.levels[at / 2] = Math.max(-level, Math.min(level, height))
-    this.data[at + 1] = THREE.DataUtils.toHalfFloat(this.levels[at / 2] ?? 0)
-    this.trace(column, row)
-    this.trace(column - 1, row)
-    this.trace(column, row - 1)
-    this.trace(column - 1, row - 1)
-  }
-
-  private trace(column: number, row: number) {
-    const { levels } = this
-    const a = levels[this.slot(column, row) / 2] ?? 0
-    const b = levels[this.slot(column + 1, row) / 2] ?? 0
-    const c = levels[this.slot(column, row + 1) / 2] ?? 0
-    const d = levels[this.slot(column + 1, row + 1) / 2] ?? 0
-    const cell = this.slot(column, row) / 2
-    if (touchesShore(Math.min(a, b, c, d), Math.max(a, b, c, d))) this.strip.add(cell)
-    else this.strip.delete(cell)
-  }
-
-  outline(sheet: THREE.BufferGeometry) {
-    const { size, cell } = shoreMap
-    const { levels, ring, high } = this
-    const { most, cut } = waterEdge
-    const position = sheet.getAttribute('position') as THREE.BufferAttribute
-    const corners = position.array
-    const half = size / 2
-    const reach = waterEdge.span / 2 / cell
-    const west = half - (((this.column % size) + size) % size) + size
-    const south = half - (((this.row % size) + size) % size) + size
-    let used = 0
-    for (const at of this.strip) {
-      const column = at % size
-      const row = (at - column) / size
-      const left = ((column + west) % size) - half
-      const near = ((row + south) % size) - half
-      if (left < -reach || left >= reach || near < -reach || near >= reach) continue
-      if (used + 12 > most) break
-      const east = column + 1 === size ? at + 1 - size : at + 1
-      const up = row + 1 === size ? -row * size : size
-      high[0] = levels[at] ?? 0
-      high[1] = levels[east] ?? 0
-      high[2] = levels[east + up] ?? 0
-      high[3] = levels[at + up] ?? 0
-      let count = 0
-      for (let side = 0; side < 4; side++) {
-        const next = (side + 1) & 3
-        const from = high[side] ?? 0
-        const to = high[next] ?? 0
-        const x = left + (around[side * 2] ?? 0)
-        const y = near + (around[side * 2 + 1] ?? 0)
-        if (from > cut) {
-          ring[count++] = x * cell
-          ring[count++] = y * cell
-        }
-        if (from > cut !== to > cut) {
-          const share = (cut - from) / (to - from)
-          ring[count++] = (x + (left + (around[next * 2] ?? 0) - x) * share) * cell
-          ring[count++] = (y + (near + (around[next * 2 + 1] ?? 0) - y) * share) * cell
-        }
-      }
-      for (let tip = 2; tip < count - 2; tip += 2) {
-        const start = used * 3
-        corners[start] = ring[0] ?? 0
-        corners[start + 1] = ring[1] ?? 0
-        corners[start + 3] = ring[tip] ?? 0
-        corners[start + 4] = ring[tip + 1] ?? 0
-        corners[start + 6] = ring[tip + 2] ?? 0
-        corners[start + 7] = ring[tip + 3] ?? 0
-        used += 3
-      }
-    }
-    sheet.setDrawRange(0, used)
-    if (!used) return
-    position.clearUpdateRanges()
-    position.addUpdateRange(0, used * 3)
-    position.needsUpdate = true
-  }
-
-  update(x: number, s: number) {
-    const { size, cell } = shoreMap
-    const half = size / 2
-    const column = Math.floor(x / cell)
-    const row = Math.floor(s / cell)
-    this.center.set((column + 0.5) * cell, (row + 0.5) * cell)
-    const across = column - this.column
-    const along = row - this.row
-    if (this.ready && !across && !along) return false
-    if (!this.ready || Math.abs(across) >= half || Math.abs(along) >= half) {
-      this.sendWhole()
-      for (let r = row - half; r < row + half; r++)
-        for (let c = column - half; c < column + half; c++) this.write(c, r)
-    } else {
-      const columns =
-        across > 0 ? [this.column + half, column + half] : [column - half, this.column - half]
-      for (let c = columns[0] ?? 0; c < (columns[1] ?? 0); c++)
-        for (let r = row - half; r < row + half; r++) this.write(c, r)
-      const rows = along > 0 ? [this.row + half, row + half] : [row - half, this.row - half]
-      for (let r = rows[0] ?? 0; r < (rows[1] ?? 0); r++)
-        for (let c = column - half; c < column + half; c++) this.write(c, r)
-      if (across) this.sendWhole()
-      else this.send(rows[0] ?? 0, rows[1] ?? 0)
-    }
-    this.column = column
-    this.row = row
-    this.ready = true
-    return true
-  }
-
-  depthAt(x: number, s: number) {
-    return this.read(x, s, 0)
-  }
-
-  levelAt(x: number, s: number) {
-    return this.read(x, s, 1)
-  }
-
-  private read(x: number, s: number, channel: number) {
-    const { cell } = shoreMap
-    const at = this.slot(Math.floor(x / cell), Math.floor(s / cell))
-    return THREE.DataUtils.fromHalfFloat(this.data[at + channel] ?? 0)
-  }
-
-  dispose() {
-    this.texture.dispose()
-  }
 }
 
 export function skylineShare(bounce: number, rough: number) {

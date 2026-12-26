@@ -247,8 +247,15 @@ export function paintConditionRow(bed: RoadBed, row: number, target: Uint8Array,
   }
 }
 
+export interface BakedCondition {
+  data: Uint8Array<ArrayBuffer>
+  first: number
+  key: string
+}
+
 export class ConditionWindow {
-  data = new Uint8Array(roadConditionLayout.rows * texels)
+  private baked: BakedCondition | null = null
+  data = new Uint8Array(new ArrayBuffer(roadConditionLayout.rows * texels))
   first = Number.NaN
   key = ''
 
@@ -260,13 +267,26 @@ export class ConditionWindow {
     const to = fresh ? first + rows : first > this.first ? first + rows : this.first
     this.key = bed.key
     this.first = first
+    const { baked } = this
+    const painted = fresh && baked?.key === bed.key && baked.first === first
+    this.baked = null
+    if (painted) this.data.set(baked.data)
     const dirty: number[] = []
     for (let row = from; row < to; row++) {
       const slot = ((row % rows) + rows) % rows
-      paintConditionRow(bed, row, this.data, slot * texels)
+      if (!painted) paintConditionRow(bed, row, this.data, slot * texels)
       dirty.push(slot)
     }
     return { fresh, dirty }
+  }
+
+  bake(bed: RoadBed, s: number): BakedCondition {
+    this.cover(bed, s)
+    return { data: this.data, first: this.first, key: this.key }
+  }
+
+  adopt(baked: BakedCondition) {
+    this.baked = baked
   }
 
   holds(row: number) {

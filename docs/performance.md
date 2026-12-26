@@ -205,9 +205,11 @@ the current season can show.
 
 The build lists those files for every landscape and season (`src/game/first-scene.ts`), and
 `scripts/preload-scene.ts` writes a small script into the page head that picks the visitor's
-landscape and season from the link or their saved settings and preloads that list, four files at a
-time with the car and models first, once at most one code file is still on its way. The code gets
-the link first because the engine cannot start without it. The same script adds up the bytes of
+landscape and season from the link or their saved settings and preloads that list with the car and
+models first (`scripts/start-script.ts`). The code gets the link first because the engine cannot
+start without it. On a fast link the whole list is asked for at once when less than 120 kB of code
+is still on its way. A slow or light link takes four files at a time, once at most one code file is
+missing, and so does a browser that cannot follow a download as it streams. The same script adds up the bytes of
 finished downloads, and the cover's trace, bar and percentage show that share together with the
 engine's own building progress. The ultra effects code is preloaded when the remembered tier is
 ultra, or on a first visit when the device can reach ultra (not mobile, more than four cores and
@@ -236,10 +238,41 @@ spread out:
   being laid, and the engine polls them instead of blocking on the first one.
 - WebGL extensions are asked for right after the renderer is made. Asking for one while programs
   compile makes the page wait for all of them.
+- After the near tiles the worker sows the first groves (`grove-sowing.ts`), shapes the far ground, bakes
+  the hillside light on landscapes that shade themselves, measures the shore, paints the puddle and
+  dirt map of the road and surveys the ground for the first minimap. The page takes each over as it is, in the order it needs them. Tests compare every
+  one with what the page would have made.
+- The stand-in car shell is built only when the car's model file does not come.
+- The ground is laid while pictures and models still arrive. Planting waits only for the models.
+- The tree pictures are painted into their atlas once, when the last one is in.
+- Fabric patterns of cabins that are not on the road yet are painted after Start opens, in steps of
+  2 ms of idle time, and the programs of motorcycles and other cabins link in slices of 4 ms.
 - Both headlight patterns come from one sweep, and the garage search is skipped where no garage can
   reach.
 
 `load-profile --network=cable` loads at 20 Mbps with 40 ms latency.
+
+`scripts/start-line.ts` prints the time line of a start: every request with its size, start and end,
+module evaluation, long tasks, pictures, ground, trees, the car, the programs linked before Start opens
+and how long the page waits on them. It serves a build over HTTP/2 with 20 Mbps and 40 ms delay, opens
+it with an empty profile, waits for the offline worker to keep what was loaded, closes the browser and
+opens it again for the warm visit. It presses Start the moment it can be pressed.
+
+```sh
+VITE_EXPOSE_VOYAGE=yes bun run build
+cp -r dist/client .review/start-before
+bun scripts/start-line.ts --root=.review/start-before,dist/client --rounds=3
+bun scripts/start-line.ts --root=dist/client --landscape=forest --rounds=1 --profile=.review/start
+bun scripts/start-line.ts --root=dist/client --landscape=forest --rounds=1 --gl=software
+```
+
+By default WebGL is the silent stand-in of `frame-cpu`, on the real clock and with the real ground
+worker, so the numbers are the page's own processor time on the path a graphics card takes. The first
+run learns the shaders and is slower, so throw it away. `--link=30` makes every program take 30 ms to
+link on `--link-lanes=4` threads. Each run ends with the processor score of `device-tier.ts`, taken on
+an empty page, so that times from two machines can be compared. `--drive=10` stays for ten seconds
+after the first driving frame and counts the long tasks of the page in that time, idle work included. `--gl=software` uses the software renderer, for the time of picture
+decoding inside uploads.
 
 ## Slow links
 

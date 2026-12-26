@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { finished, type Steps } from './steps'
 
 export const trimGrains = [
   'leather',
@@ -12,11 +13,26 @@ export const trimGrains = [
 export type TrimGrain = (typeof trimGrains)[number]
 
 const size = 256
+const rowsAtOnce = 16
 
 function hash(x: number, y: number, seed: number) {
   let h = Math.imul(x * 374761393 + y * 668265263 + seed * 2147483647, 1274126177)
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295
+}
+
+const lattices = new Map<number, Float64Array>()
+
+function lattice(cell: number, seed: number) {
+  const key = cell * 16 + seed
+  const known = lattices.get(key)
+  if (known) return known
+  const wrap = Math.round(size / cell)
+  const values = new Float64Array(wrap * wrap)
+  for (let y = 0; y < wrap; y++)
+    for (let x = 0; x < wrap; x++) values[y * wrap + x] = hash(x, y, seed)
+  lattices.set(key, values)
+  return values
 }
 
 function smooth(x: number, y: number, cell: number, seed: number) {
@@ -27,12 +43,19 @@ function smooth(x: number, y: number, cell: number, seed: number) {
   const tx = gx - x0,
     ty = gy - y0
   const wrap = Math.round(size / cell)
-  const at = (i: number, j: number) =>
-    hash(((i % wrap) + wrap) % wrap, ((j % wrap) + wrap) % wrap, seed)
+  const values = lattice(cell, seed)
+  const left = x0 % wrap,
+    right = (x0 + 1) % wrap
+  const upper = (y0 % wrap) * wrap,
+    lower = ((y0 + 1) % wrap) * wrap
   const sx = tx * tx * (3 - 2 * tx),
     sy = ty * ty * (3 - 2 * ty)
-  const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx
-  const bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx
+  const a = values[upper + left] as number,
+    b = values[upper + right] as number
+  const c = values[lower + left] as number,
+    d = values[lower + right] as number
+  const top = a + (b - a) * sx
+  const bottom = c + (d - c) * sx
   return top + (bottom - top) * sy
 }
 
@@ -81,30 +104,47 @@ function tint(grain: TrimGrain, value: number) {
 const made = new Map<TrimGrain, { map: THREE.DataTexture; normal: THREE.DataTexture }>()
 
 export function trimTextures(grain: TrimGrain) {
+  return finished(trimSteps(grain))
+}
+
+export function* trimSteps(
+  grain: TrimGrain,
+): Steps<{ map: THREE.DataTexture; normal: THREE.DataTexture }> {
   const cached = made.get(grain)
   if (cached) return cached
   const heights = new Float32Array(size * size)
-  for (let y = 0; y < size; y++)
+  for (let y = 0; y < size; y++) {
+    if (y && y % rowsAtOnce === 0) yield
     for (let x = 0; x < size; x++) heights[y * size + x] = height(grain, x, y)
+  }
   const colour = new Uint8Array(size * size * 4)
   const normal = new Uint8Array(size * size * 4)
   const strength = grain === 'carbon' ? 2.2 : grain === 'leather' ? 3 : grain === 'wood' ? 1 : 1.4
-  const sample = (x: number, y: number) =>
-    heights[(((y + size) % size) * size + ((x + size) % size)) | 0] ?? 0
-  for (let y = 0; y < size; y++)
+  const last = size - 1
+  for (let y = 0; y < size; y++) {
+    if (y % rowsAtOnce === 0) yield
+    const row = y * size
+    const above = ((y - 1) & last) * size
+    const below = ((y + 1) & last) * size
     for (let x = 0; x < size; x++) {
-      const index = (y * size + x) * 4
-      const shade = Math.round(Math.min(1, tint(grain, sample(x, y))) * 255)
+      const index = (row + x) * 4
+      const shade = Math.round(Math.min(1, tint(grain, heights[row + x] as number)) * 255)
       colour[index] = colour[index + 1] = colour[index + 2] = shade
       colour[index + 3] = 255
-      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength
-      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength
-      const length = Math.hypot(dx, dy, 1)
+      const dx =
+        ((heights[row + ((x + 1) & last)] as number) -
+          (heights[row + ((x - 1) & last)] as number)) *
+        strength
+      const dy = ((heights[below + x] as number) - (heights[above + x] as number)) * strength
+      const length = Math.sqrt(dx * dx + dy * dy + 1)
       normal[index] = Math.round((-dx / length) * 127.5 + 127.5)
       normal[index + 1] = Math.round((-dy / length) * 127.5 + 127.5)
       normal[index + 2] = Math.round((1 / length) * 127.5 + 127.5)
       normal[index + 3] = 255
     }
+  }
+  const meanwhile = made.get(grain)
+  if (meanwhile) return meanwhile
   const texture = (data: Uint8Array, srgb: boolean) => {
     const result = new THREE.DataTexture(data, size, size)
     result.wrapS = result.wrapT = THREE.RepeatWrapping
@@ -119,6 +159,10 @@ export function trimTextures(grain: TrimGrain) {
   const result = { map: texture(colour, true), normal: texture(normal, false) }
   made.set(grain, result)
   return result
+}
+
+export function* allTrimSteps(): Steps<void> {
+  for (const grain of trimGrains) yield* trimSteps(grain)
 }
 
 export function allTrimTextures() {

@@ -467,8 +467,9 @@ export function installFrameLab(options: PageOptions) {
       if (!program.look) {
         const text = (type: number) =>
           String(program.shaders.find((shader) => shader.type === type)?.source ?? '')
-        const vertex = text(0x8b31)
-        const fragment = text(0x8b30)
+        const unnamed = (type: number) => text(type).replace(/^#define SHADER_NAME.*\n/gm, '')
+        const vertex = unnamed(0x8b31)
+        const fragment = unnamed(0x8b30)
         program.look = reflectProgram(vertex, fragment)
         program.outline =
           /#define DEPTH_PACKING/.test(fragment) && !/#define USE_ALPHA/.test(fragment)

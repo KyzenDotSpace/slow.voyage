@@ -385,6 +385,14 @@ function tussockCell(context: CanvasRenderingContext2D) {
   }
 }
 
+export function tintClear(data: Uint8ClampedArray) {
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index + 3] !== 0) continue
+    data[index] = data[index + 1] = 214
+    data[index + 2] = 128
+  }
+}
+
 export function grassTexture() {
   const { cell, columns } = grassAtlas
   const size = cell * columns
@@ -403,9 +411,7 @@ export function grassTexture() {
     context.restore()
   }
   const pixels = context.getImageData(0, 0, size, size)
-  for (let index = 0; index < pixels.data.length; index += 4) {
-    if (pixels.data[index + 3] === 0) pixels.data.set([214, 214, 128], index)
-  }
+  tintClear(pixels.data)
   const texture = new THREE.DataTexture(pixels.data, size, size)
   texture.flipY = true
   texture.magFilter = THREE.LinearFilter
