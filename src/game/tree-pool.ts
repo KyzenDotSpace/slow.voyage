@@ -300,6 +300,7 @@ function mix(sign: number, value: number) {
 
 export class TreePool {
   group = new THREE.Group()
+  reflects = true
   private sources = new Map<THREE.InstancedMesh, Source>()
   private kinds = new Map<string, Kind>()
   private next = 0
@@ -347,6 +348,13 @@ export class TreePool {
     this.sources.set(mesh, source)
     mesh.addEventListener('dispose', () => this.sources.delete(mesh))
     return source
+  }
+  eachStanding(
+    visit: (mesh: THREE.InstancedMesh, place: THREE.Vector3, cells: readonly Cell[]) => void,
+  ) {
+    for (const source of this.sources.values())
+      if (source.count === source.mesh.count && this.live(source))
+        visit(source.mesh, source.place, source.cells)
   }
   get adopted() {
     return this.sources.size
@@ -425,7 +433,7 @@ export class TreePool {
       const { far } = source
       const thin = far ? this.kindOf(source.farKey, source.mesh, far.geometry) : null
       for (const cell of source.cells) {
-        if (!source.crown) kind.picks.mirror.push(cell)
+        if (this.reflects && !source.crown) kind.picks.mirror.push(cell)
         if (sorting || cell.band < 0) cell.band = bandOf(reachOf(cell.box, this.spot), cell.band)
         if (this.eye.intersectsBox(cell.box)) {
           const depth = far ? depthOf(cell.box, this.spot, ahead) : 0
