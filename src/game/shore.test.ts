@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import {
   farCrag,
@@ -18,6 +18,10 @@ import {
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadways } from './road'
 import { defaults } from './world'
+
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, 'document')
+})
 
 test('the meadow shader wears bare earth into the grass, darkens a wet shore band and draws a foam line', () => {
   Reflect.set(globalThis, 'document', {

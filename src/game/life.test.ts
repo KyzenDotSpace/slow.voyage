@@ -427,6 +427,7 @@ test('company is planned and rehearsed before the car comes near, never in the f
     const plans = Reflect.get(life, 'plans') as Map<number, unknown>
     for (const [slot, plan] of plans) expect(plan).toEqual(planSlot(world, slot, 'lively'))
   } finally {
-    Reflect.set(globalThis, 'document', previousDocument)
+    if (previousDocument) Reflect.set(globalThis, 'document', previousDocument)
+    else Reflect.deleteProperty(globalThis, 'document')
   }
 })

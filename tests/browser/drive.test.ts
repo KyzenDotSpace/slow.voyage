@@ -76,7 +76,7 @@ check(
           await scripts.promise
           await route.continue()
         })
-        await page.route(/\/assets\/rock-.*\.avif$/, async (route) => {
+        await page.route(/\/assets\/rock-.*\.(avif|webp)$/, async (route) => {
           await images.promise
           await route.continue()
         })
@@ -85,7 +85,7 @@ check(
     const { page, errors, fixture } = session
     run.phase('page load')
     try {
-      const requested = page.waitForRequest(/\/assets\/rock-normal[^/]*\.avif$/, {
+      const requested = page.waitForRequest(/\/assets\/rock-normal[^/]*\.(avif|webp)$/, {
         timeout: 60000,
       })
       await page.goto(fixture.url, { waitUntil: 'commit' })
@@ -115,7 +115,7 @@ check(
 )
 
 check('a failed terrain image shows a recoverable error', 90000, async (run) => {
-  const pattern = /\/assets\/rock-normal[^/]*\.avif$/
+  const pattern = /\/assets\/rock-normal[^/]*\.(avif|webp)$/
   const session = await run.session({
     reuse: true,
     prepare: (page) => page.route(pattern, (route) => route.abort()),
@@ -214,7 +214,7 @@ check(
   'a car model and a terrain image that answer 503 once are fetched again',
   90000,
   async (run) => {
-    const patterns = [/\/assets\/touring-[^/]+\.glb$/, /\/assets\/rock-normal[^/]*\.avif$/]
+    const patterns = [/\/assets\/touring-[^/]+\.glb$/, /\/assets\/rock-normal[^/]*\.(avif|webp)$/]
     const statuses = new Map<RegExp, number[]>(patterns.map((pattern) => [pattern, []]))
     const session = await run.session({
       lowest: true,

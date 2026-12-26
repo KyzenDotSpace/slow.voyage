@@ -52,6 +52,7 @@ export class Shutter {
   private subject = new THREE.Matrix4()
   private body = new THREE.Matrix4()
   private lastBody = new THREE.Matrix4()
+  private carry = new THREE.Matrix4()
   private size = new THREE.Vector3(1, 1, 1)
   private centre = new THREE.Vector3()
 
@@ -87,6 +88,13 @@ export class Shutter {
         )
     }
   }
+
+  rebase(shift: number) {
+    this.eye.z += shift
+    this.lastBody.elements[14] += shift
+    this.previous.multiply(this.carry.makeTranslation(0, 0, -shift))
+  }
+
   sample(camera: THREE.PerspectiveCamera, strength: number) {
     const exposed = this.live && camera.position.distanceToSquared(this.eye) < 36
     this.previousClip.multiplyMatrices(this.previous, camera.matrixWorld)

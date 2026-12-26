@@ -1518,6 +1518,8 @@ export class RoadEngine {
     this.scene.matrixWorld.copy(this.scene.matrix)
     this.effects?.particles.rebase(shift)
     this.skids.rebase(shift)
+    this.ultra?.shutter.rebase(shift)
+    this.cinema?.shutter.rebase(shift)
   }
   travelTo(s: number) {
     this.physics.reset(s, this.physics.drivingOffset)
