@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { BufferSwap } from './buffer-swap'
+import { type CrownCores, coredBands } from './crown-core'
 import { drawRank } from './draw-order'
 import { crownRun, ShadowCover, ShadowReach, shadowLayer } from './shadow-layer'
 import { leavesOnly } from './shrub-stems'
@@ -359,11 +360,19 @@ export class TreePool {
   private seen = new THREE.Matrix4()
   private banded = new THREE.Vector3(Number.NaN, 0, 0)
   private queue: Pool[] = []
+  private cores: CrownCores | null = null
   constructor(public parent: THREE.Object3D) {
     this.group.name = 'tree-pool'
     this.group.matrixAutoUpdate = false
     this.group.add(this.cover.mesh)
     parent.add(this.group)
+  }
+  fillCores(cores: CrownCores) {
+    this.cores = cores
+    this.group.add(cores.group)
+  }
+  coverEdges() {
+    this.cores?.refresh()
   }
   adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
     if (this.sources.has(mesh)) return
@@ -516,6 +525,16 @@ export class TreePool {
     if (this.shadeStale) this.shadeAll()
     if (sorting) this.enqueue()
     this.arrange()
+    this.follow()
+  }
+  private follow() {
+    const { cores } = this
+    if (!cores) return
+    for (const kind of this.kinds.values())
+      for (const name of coredBands) {
+        const pool = kind.pools[name]
+        if (pool) cores.follow(pool.mesh, name)
+      }
   }
   private watch({ mesh, shade }: Source, on: boolean) {
     if (
@@ -1008,6 +1027,7 @@ export class TreePool {
     this.sources.clear()
     this.queue.length = 0
     this.cover.dispose()
+    this.cores?.dispose()
     this.parent.remove(this.group)
   }
 }

@@ -19,6 +19,7 @@ import { coarseGround } from './coarse-ground'
 import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
 import { crossingGlow, crossingMaterial, crossingSteps } from './crossing-build'
 import { crossingsIn, prepareCrossings } from './crossings'
+import { CrownCores } from './crown-core'
 import { cuttingSteps } from './cuttings'
 import { setFarGround } from './far-ground'
 import {
@@ -516,6 +517,7 @@ export class Terrain {
     this.trees = new TreePool(scene)
     scene.add(this.open.group)
     this.foliage = new Foliage(leafSeason(world.settings), software || limited)
+    if (!software) this.trees.fillCores(new CrownCores(this.foliage))
     this.palmMaterial = palmMaterial(this.foliage.wind)
     this.foliage.use(
       landscapeProfiles[world.settings.landscape].trees,
@@ -2024,6 +2026,7 @@ export class Terrain {
       material.alphaToCoverage = sampled
       material.needsUpdate = true
     }
+    this.trees.coverEdges()
   }
   dispose() {
     this.scout?.dispose()

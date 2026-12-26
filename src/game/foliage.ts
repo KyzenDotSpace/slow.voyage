@@ -13,6 +13,7 @@ import slenderUrl from '../assets/trees/slender.avif'
 import bareSlenderUrl from '../assets/trees/slender-bare.avif'
 import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
+import { samePlace } from './crown-core'
 import { farGround, farGroundShader } from './far-ground'
 import { sharpness } from './graphics'
 import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
@@ -911,6 +912,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
     this.treeMaterial.onBeforeCompile = (shader) => {
       this.bend(shader)
       shader.uniforms.leafNormals = this.leafNormals
+      shader.vertexShader = samePlace(shader.vertexShader)
       Object.assign(shader.uniforms, this.grades)
       shader.uniforms.farGround = farGround
       shader.vertexShader = shader.vertexShader.replace(
