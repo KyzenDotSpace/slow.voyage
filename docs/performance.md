@@ -280,10 +280,13 @@ What a first visit fetches before the car can drive, compressed as on GitHub Pag
 
 | Landscape | Before  | After   |
 | --------- | ------- | ------- |
-| alpine    | 4.04 MB | 2.81 MB |
-| fjord     | 4.12 MB | 2.83 MB |
-| forest    | 3.84 MB | 2.67 MB |
-| jungle    | 3.91 MB | 2.73 MB |
+| alpine    | 4.08 MB | 2.86 MB |
+| canyon    | 3.89 MB | 2.72 MB |
+| desert    | 3.95 MB | 2.79 MB |
+| fjord     | 4.16 MB | 2.89 MB |
+| forest    | 3.88 MB | 2.73 MB |
+| highlands | 4.03 MB | 2.83 MB |
+| jungle    | 3.95 MB | 2.79 MB |
 
 Pictures and models go through `tools/assets/pack.ts` (see [assets.md](assets.md)).
 `scripts/lean-ultra.ts` leaves unused data out of three libraries at build time: the weights
