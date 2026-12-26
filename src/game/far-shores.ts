@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { OpenNode } from './open-grid'
 import { nodeSize } from './open-grid'
+import { ShadowPlaces } from './shadow-places'
 import {
   type House,
   houseParts,
@@ -10,6 +11,7 @@ import {
   villageSteps,
 } from './shores'
 import type { Steps } from './steps'
+import { uploads } from './upload-desk'
 import type { World } from './world'
 
 export const farShoreLayout = {
@@ -18,9 +20,11 @@ export const farShoreLayout = {
   moved: 300,
   budget: 1.5,
   checked: 200,
-  copied: 60000,
+  room: 32768,
   measured: 12000,
 } as const
+
+const shoreValues = ['position', 'normal', 'color'] as const
 
 interface Cached {
   house: House
@@ -88,24 +92,32 @@ function farthest(
   return reach
 }
 
-function* boundedSteps(geometry: THREE.BufferGeometry): Steps<void> {
-  const { array } = geometry.getAttribute('position')
+function* boundedSteps(entries: readonly Cached[]): Steps<THREE.Sphere> {
   const box = new THREE.Box3()
-  const slice = farShoreLayout.measured * 3
-  for (let from = 0; from < array.length; from += slice) {
-    const to = Math.min(array.length, from + slice)
-    widen(box, array, 'x', from, to)
-    widen(box, array, 'y', from + 1, to)
-    widen(box, array, 'z', from + 2, to)
-    yield
+  let measured = 0
+  for (const { position } of entries) {
+    if (measured > farShoreLayout.measured * 3) {
+      measured = 0
+      yield
+    }
+    measured += position.length
+    widen(box, position, 'x', 0, position.length)
+    widen(box, position, 'y', 1, position.length)
+    widen(box, position, 'z', 2, position.length)
   }
   const center = new THREE.Vector3().addVectors(box.min, box.max).multiplyScalar(0.5)
   let reach = 0
-  for (let from = 0; from < array.length; from += slice) {
-    if (from) yield
-    reach = Math.max(reach, farthest(center, array, from, Math.min(array.length, from + slice)))
+  measured = 0
+  yield
+  for (const { position } of entries) {
+    if (measured > farShoreLayout.measured * 3) {
+      measured = 0
+      yield
+    }
+    measured += position.length
+    reach = Math.max(reach, farthest(center, position, 0, position.length))
   }
-  geometry.boundingSphere = new THREE.Sphere(center, Math.sqrt(reach))
+  return new THREE.Sphere(center, Math.sqrt(reach))
 }
 
 function flattened(house: House, anchor: number): Cached {
@@ -138,7 +150,9 @@ function sameShown(shown: readonly OpenNode[], last: readonly OpenNode[]) {
 
 export class FarShores {
   group = new THREE.Group()
-  private mesh: THREE.Mesh | null = null
+  private mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null = null
+  private places = new ShadowPlaces<Cached>()
+  private room: number = farShoreLayout.room
   private villages = new Map<string, Village | null>()
   private houses = new Map<string, Cached[]>()
   private queue: [number, number][] = []
@@ -214,44 +228,73 @@ export class FarShores {
         if (!nearCovers(shown, leaf, entry.house.x, entry.house.s)) chosen.push(entry)
       }
     }
-    if (!chosen.length) return this.drop()
+    if (!chosen.length) return this.hide()
     yield
-    const count = chosen.reduce((sum, entry) => sum + entry.position.length, 0)
-    const position = new Float32Array(count)
+    const sphere = yield* boundedSteps(chosen)
     yield
-    const normal = new Float32Array(count)
-    yield
-    const color = new Float32Array(count)
-    yield
-    let offset = 0
-    let copied = 0
-    for (const entry of chosen) {
-      if (copied > farShoreLayout.copied) {
-        copied = 0
-        yield
-      }
-      copied += entry.position.length
-      position.set(entry.position, offset)
-      normal.set(entry.normal, offset)
-      color.set(entry.color, offset)
-      offset += entry.position.length
+    this.show(chosen, sphere)
+  }
+
+  private show(chosen: readonly Cached[], sphere: THREE.Sphere) {
+    const count = chosen.reduce((sum, entry) => sum + entry.position.length / 3, 0)
+    if (count > this.room) {
+      while (this.room < count) this.room *= 2
+      this.drop()
     }
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3))
-    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
-    geometry.setAttribute('color', new THREE.BufferAttribute(color, 3))
-    yield* boundedSteps(geometry)
-    this.drop()
-    this.mesh = new THREE.Mesh(geometry, shoreMaterial())
-    this.mesh.castShadow = false
-    this.mesh.receiveShadow = false
-    this.mesh.userData.label = 'far-shore-houses'
+    const first = chosen[0] as Cached
+    this.mesh ??= this.made(first)
+    const { geometry } = this.mesh
+    const { put, empty } = this.places.arrange(
+      chosen,
+      (entry) => entry.position.length / 3,
+      this.room,
+    )
+    for (const name of shoreValues) {
+      const attribute = geometry.getAttribute(name) as THREE.BufferAttribute
+      for (const { start, count } of empty) {
+        attribute.array.fill(0, start * 3, (start + count) * 3)
+        attribute.addUpdateRange(start * 3, count * 3)
+        uploads.spend(count * 12)
+      }
+      for (const { tile, start } of put) {
+        attribute.array.set(tile[name], start * 3)
+        attribute.addUpdateRange(start * 3, tile[name].length)
+        uploads.spend(tile[name].byteLength)
+      }
+      if (put.length || empty.length) attribute.needsUpdate = true
+    }
+    geometry.setDrawRange(0, this.places.end)
+    geometry.boundingSphere = sphere
     this.group.add(this.mesh)
   }
 
+  private made(filler: Cached) {
+    const geometry = new THREE.BufferGeometry()
+    for (const name of shoreValues) {
+      const values = new Float32Array(this.room * 3)
+      values.set(filler[name].subarray(0, 3))
+      for (let filled = 3; filled < values.length; filled *= 2) values.copyWithin(filled, 0, filled)
+      const attribute = new THREE.BufferAttribute(values, 3)
+      attribute.onUpload(() => attribute.clearUpdateRanges())
+      attribute.setUsage(THREE.DynamicDrawUsage)
+      uploads.reserve(attribute)
+      geometry.setAttribute(name, attribute)
+    }
+    const mesh = new THREE.Mesh(geometry, shoreMaterial())
+    mesh.castShadow = false
+    mesh.receiveShadow = false
+    mesh.userData.label = 'far-shore-houses'
+    return mesh
+  }
+
+  private hide() {
+    if (this.mesh) this.group.remove(this.mesh)
+  }
+
   private drop() {
+    this.places.clear()
     if (!this.mesh) return
-    this.group.remove(this.mesh)
+    this.hide()
     this.mesh.geometry.dispose()
     this.mesh = null
   }

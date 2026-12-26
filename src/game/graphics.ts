@@ -10,6 +10,7 @@ import {
 import { limitedHardware } from './device'
 import { keepDrawVariants } from './draw-variants'
 import { shareLightUniforms } from './light-uniforms'
+import { uploads } from './upload-desk'
 import type { Settings } from './world'
 
 type Context = WebGLRenderingContext | WebGL2RenderingContext
@@ -41,6 +42,7 @@ export function createGraphicsRenderer(canvas: HTMLCanvasElement) {
   const layout = canvasLayout(limitedHardware())
   const renderer = new WebGLRenderer({ canvas, ...layout })
   for (const name of promptExtensions) renderer.extensions.has(name)
+  uploads.watch(renderer.getContext() as WebGL2RenderingContext, canvas)
   shareLightUniforms(renderer)
   keepDrawVariants(renderer)
   return renderer

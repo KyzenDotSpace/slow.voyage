@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { BufferSwap, originAhead } from './buffer-swap'
 import { smoothStep } from './field'
 import { slopeHeight } from './grass'
 import type { GroundSampler } from './ground-sample'
@@ -38,6 +39,7 @@ export class RoamingMeadow {
   private hidden = new THREE.Matrix4().makeScale(0, 0, 0)
   anchor = 0
   private whole = true
+  private ahead = new BufferSwap<THREE.InstancedBufferAttribute>(16)
   private spans: {
     matrix: { start: number; count: number }
     color: { start: number; count: number }
@@ -75,9 +77,14 @@ export class RoamingMeadow {
       matrix: { start: slot * per * 16, count: per * 16 },
       color: { start: slot * per * 3, count: per * 3 },
     }))
-    this.mesh.instanceMatrix.onUploadCallback = () => {
-      this.whole = false
-    }
+    this.listen(this.mesh.instanceMatrix)
+  }
+
+  private listen(matrices: THREE.InstancedBufferAttribute) {
+    matrices.onUpload(() => {
+      matrices.clearUpdateRanges()
+      if (matrices === this.mesh.instanceMatrix) this.whole = false
+    })
   }
 
   private sendWhole() {
@@ -149,15 +156,29 @@ export class RoamingMeadow {
 
   private follow(s: number) {
     const next = nextOrigin(this.anchor, s)
-    if (next === this.anchor) return
+    if (next === this.anchor) return this.prepare(s)
     const shift = next - this.anchor
     this.anchor = next
     this.mesh.position.z = -next
+    const live = this.mesh.instanceMatrix
+    this.shift(live.array, shift)
+    this.mesh.instanceMatrix = this.ahead.swap(live, this.mesh.count)
+    if (this.mesh.instanceMatrix !== live) return this.listen(this.mesh.instanceMatrix)
     this.sendWhole()
-    const values = this.mesh.instanceMatrix.array
+    live.needsUpdate = true
+  }
+
+  private prepare(s: number) {
+    const next = originAhead(this.anchor, s)
+    if (next === this.anchor) return
+    this.ahead.prepare(this.mesh.instanceMatrix, next, (values) =>
+      this.shift(values, next - this.anchor),
+    )
+  }
+
+  private shift(values: THREE.TypedArray, shift: number) {
     for (let index = 0; index < this.mesh.count; index++)
       values[index * 16 + 14] = (values[index * 16 + 14] ?? 0) + shift
-    this.mesh.instanceMatrix.needsUpdate = true
   }
 
   private fill(slot: number, column: number, row: number, deadline: number) {
@@ -216,6 +237,7 @@ export class RoamingMeadow {
   }
 
   dispose() {
+    this.ahead.drop()
     this.mesh.dispose()
   }
 }

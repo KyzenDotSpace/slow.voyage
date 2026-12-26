@@ -5,6 +5,7 @@ import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { RoamingMeadow, roamingLayout } from './roaming-meadow'
+import { uploads } from './upload-desk'
 import { defaults, World } from './world'
 
 function fixture() {
@@ -179,4 +180,46 @@ test('roaming meadow sends only the cells it changed, and what was sent always m
   expect(meadow.anchor).toBeGreaterThan(0)
   expect(bytes).toBeLessThan(whole * 0.2)
   dispose()
+})
+
+test('no step of the origin sends the meadow whole while driving, and the card always matches', () => {
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const { world, meadow, dispose } = fixture()
+  const card = new Map<THREE.BufferAttribute, { version: number; copy: Float32Array }>()
+  const upload = (attribute: THREE.BufferAttribute) => {
+    const known = card.get(attribute)
+    const { array, version, updateRanges } = attribute
+    if (known?.version === version) return 0
+    const held = known ?? { version, copy: new Float32Array(array.length) }
+    card.set(attribute, held)
+    held.version = version
+    const ranges = updateRanges.length ? [...updateRanges] : [{ start: 0, count: array.length }]
+    for (const { start, count } of ranges)
+      held.copy.set(array.subarray(start, start + count) as Float32Array, start)
+    if (known) attribute.clearUpdateRanges()
+    attribute.onUploadCallback()
+    return ranges.reduce((sum, { count }) => sum + count * 4, 0)
+  }
+  const buffers = new Set<THREE.BufferAttribute>()
+  let most = 0
+  for (let frame = 0; frame < 1300; frame++) {
+    const s = 600 + frame * 2
+    meadow.update(world.road(s).x - 205, s)
+    uploads.flush(160_000)
+    const { instanceMatrix } = meadow.mesh
+    let bytes = 0
+    for (const attribute of Object.values(uploads.courier.geometry.attributes))
+      bytes += upload(attribute as THREE.BufferAttribute)
+    bytes += upload(instanceMatrix)
+    if (frame > 60) most = Math.max(most, bytes)
+    buffers.add(instanceMatrix)
+    if (frame % 10 === 0)
+      expect(card.get(instanceMatrix)?.copy).toEqual(instanceMatrix.array as never)
+  }
+  expect(meadow.anchor).toBe(3072)
+  expect(buffers.size).toBe(2)
+  expect(most).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength)
+  dispose()
+  uploads.clear()
 })

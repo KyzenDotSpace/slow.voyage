@@ -21,6 +21,7 @@ import {
   treePooling,
   viewBands,
 } from './tree-pool'
+import { uploadPace, uploads } from './upload-desk'
 import { defaults, random, World } from './world'
 
 const tileLength = 120
@@ -917,4 +918,97 @@ describe('woodland crowns in the pool', () => {
     expect(drawn(pool, 'view')).toHaveLength(0)
     expect(pool.adopted).toBe(0)
   })
+})
+
+test('the reflection moves its anchor over a long drive without sending its trees at once', () => {
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const scene = new THREE.Scene()
+  const pool = new TreePool(scene)
+  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 100)
+  const sun = new THREE.DirectionalLight()
+  const cone = new THREE.ConeGeometry(2, 9, 6)
+  const leaves = new THREE.MeshStandardMaterial()
+  const rng = random(5)
+  const pose = new THREE.Matrix4()
+  const tiles: THREE.Group[] = []
+  const card = new Map<THREE.BufferAttribute, { version: number; copy: Float32Array }>()
+  const upload = (attribute: THREE.BufferAttribute) => {
+    const known = card.get(attribute)
+    const { array, version, updateRanges } = attribute
+    if (known?.version === version) return 0
+    const held = known ?? { version, copy: new Float32Array(array.length) }
+    card.set(attribute, held)
+    held.version = version
+    const ranges = updateRanges.length ? [...updateRanges] : [{ start: 0, count: array.length }]
+    for (const { start, count } of ranges)
+      held.copy.set(array.subarray(start, start + count) as Float32Array, start)
+    if (known) attribute.clearUpdateRanges()
+    attribute.onUploadCallback()
+    return ranges.reduce((sum, { count }) => sum + count * 4, 0)
+  }
+  const rows = (mesh: THREE.InstancedMesh) => {
+    const shift = mesh.geometry.getAttribute('treeShift')
+    return Array.from({ length: mesh.count }, (_, index) =>
+      [
+        ...mesh.instanceMatrix.array.slice(index * 16, index * 16 + 16),
+        ...(mesh.instanceColor?.array.slice(index * 3, index * 3 + 3) ?? []),
+        shift.getX(index),
+        shift.getY(index),
+      ].join(),
+    ).sort()
+  }
+  const anchors = new Set<number>()
+  let most = 0
+  for (let frame = 0; frame < 60 * 60; frame++) {
+    if (frame % 60 === 0) {
+      const id = frame / 60
+      const group = new THREE.Group()
+      group.position.set(0, id % 3, -id * tileLength)
+      const mesh = new THREE.InstancedMesh(cone, leaves, 200)
+      for (let index = 0; index < 200; index++) {
+        mesh.setMatrixAt(
+          index,
+          pose.makeTranslation((rng() - 0.5) * 300, rng() * 6, -rng() * tileLength),
+        )
+        mesh.setColorAt(index, new THREE.Color(rng(), rng(), rng()))
+      }
+      group.add(mesh)
+      pool.adopt(mesh)
+      scene.add(group)
+      tiles.push(group)
+      if (tiles.length > 14) tiles.shift()?.removeFromParent()
+    }
+    pool.update(camera, sun)
+    uploads.flush(uploadPace.driving)
+    const [mesh] = pool.meshes('mirror') as [THREE.InstancedMesh]
+    const drawn = [mesh.instanceMatrix, mesh.instanceColor, mesh.geometry.getAttribute('treeShift')]
+    let bytes = 0
+    for (const attribute of new Set([
+      ...Object.values(uploads.courier.geometry.attributes),
+      ...drawn,
+    ]))
+      bytes += upload(attribute as THREE.BufferAttribute)
+    if (frame > 15 * 60) most = Math.max(most, bytes)
+    if (!anchors.has(mesh.position.z) || frame % 200 === 0) {
+      for (const attribute of drawn as THREE.InstancedBufferAttribute[]) {
+        const end = mesh.count * attribute.itemSize
+        expect(card.get(attribute)?.copy.slice(0, end)).toEqual(
+          attribute.array.slice(0, end) as never,
+        )
+      }
+    }
+    if (!anchors.has(mesh.position.z)) {
+      anchors.add(mesh.position.z)
+      const fresh = new TreePool(scene)
+      for (const tile of tiles) fresh.adopt(tile.children[0] as THREE.InstancedMesh)
+      fresh.update(camera, sun)
+      expect(rows(fresh.meshes('mirror')[0] as THREE.InstancedMesh)).toEqual(rows(mesh))
+      fresh.dispose()
+    }
+  }
+  expect(anchors.size).toBeGreaterThan(2)
+  expect(most).toBeLessThan(uploadPace.driving + 300 * 64)
+  pool.dispose()
+  uploads.clear()
 })

@@ -9,6 +9,7 @@ import { stepDoor } from './garage-rig'
 import { type Garage, garageLayout, garagesNear } from './garages'
 import type { Specimen } from './specimens'
 import { finished, type Steps } from './steps'
+import { uploads } from './upload-desk'
 import type { World } from './world'
 
 export const garageStreaming = {
@@ -79,7 +80,10 @@ export class GarageSites {
   private raise(garage: Garage) {
     const { made, steps } = this.begin(garage)
     this.raising = null
-    return made ?? finished(steps)
+    if (made) return made
+    const built = finished(steps)
+    uploads.deliver(built.group)
+    return built
   }
   private drop() {
     if (this.raising?.made) clearParts(this.raising.made.group)
@@ -95,7 +99,10 @@ export class GarageSites {
     const deadline = performance.now() + budget
     while (!raising.made) {
       const step = raising.steps.next()
-      if (step.done) raising.made = step.value
+      if (step.done) {
+        raising.made = step.value
+        uploads.deliver(step.value.group)
+      }
       if (performance.now() >= deadline) return
     }
   }

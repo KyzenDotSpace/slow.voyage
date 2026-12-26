@@ -1,8 +1,10 @@
 import * as THREE from 'three'
+import { BufferSwap } from './buffer-swap'
 import { drawRank, rankObject } from './draw-order'
 import { shadowLayer } from './shadow-layer'
 import { leavesOnly } from './shrub-stems'
 import { finished, type Steps } from './steps'
+import { uploads } from './upload-desk'
 
 export const treePooling = {
   cell: 30,
@@ -10,6 +12,7 @@ export const treePooling = {
   mirrorLayer: 6,
   least: 64,
   reach: 2048,
+  notice: 500,
   ranges: 32,
   near: 8,
   waiting: 128,
@@ -106,6 +109,8 @@ interface Pool {
   free: number[]
   dirty: number[]
   waiting: boolean
+  next: THREE.Vector3 | null
+  ahead: Record<'matrices' | 'shift', BufferSwap<THREE.InstancedBufferAttribute>>
 }
 
 interface Kind {
@@ -573,17 +578,80 @@ export class TreePool {
     }
     if (pool.sign === sign) return
     pool.sign = sign
+    const grown = !pool.held.size || total > pool.shift.count
     if (total > pool.shift.count) this.grow(pool, pass, total)
     const first = picks[0]?.source.place
     if (first && (!pool.held.size || pool.mesh.position.distanceTo(first) > treePooling.reach))
-      this.restart(pool, first)
+      if (pool.next?.equals(first) && pool.held.size) this.rebase(pool, pool.next)
+      else this.restart(pool, first)
+    else if (first && pass === 'mirror' && !pool.next) this.foresee(pool, first, picks)
     this.vacate(pool, picks)
     for (const cell of picks) this.place(pool, cell)
     this.close(pool, total)
     pool.mesh.count = total
     this.send(pool)
+    if (grown && pass === 'mirror') uploads.deliver(pool.mesh)
+  }
+  private foresee(pool: Pool, first: THREE.Vector3, picks: readonly Cell[]) {
+    const { reach, notice } = treePooling
+    const { position, instanceMatrix } = pool.mesh
+    if (position.distanceTo(first) < reach - notice) return
+    const cell = picks.find(({ source }) => position.distanceTo(source.place) > reach)
+    if (!cell) return
+    const next = cell.source.place.clone()
+    pool.next = next
+    pool.ahead.matrices.prepare(instanceMatrix, cell.id, (matrices) => {
+      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { matrices })
+    })
+    pool.ahead.shift.prepare(pool.shift, cell.id, (shifts) => {
+      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { shifts })
+    })
+  }
+  private lie(
+    pool: Pool,
+    slot: number,
+    anchor: THREE.Vector3,
+    { matrices, shifts }: { matrices?: THREE.TypedArray; shifts?: THREE.TypedArray },
+  ) {
+    const held = pool.owners[slot]
+    const index = held?.cell.members[pool.seats[slot] as number]
+    if (!held || index === undefined) return
+    const { mesh, place } = held.cell.source
+    const dx = place.x - anchor.x
+    const dy = place.y - anchor.y
+    const dz = place.z - anchor.z
+    if (matrices) {
+      const from = mesh.instanceMatrix.array
+      const read = index * 16
+      const write = slot * 16
+      for (let k = 0; k < 16; k++) matrices[write + k] = from[read + k] as number
+      matrices[write + 12] = (from[read + 12] as number) + dx
+      matrices[write + 13] = (from[read + 13] as number) + dy
+      matrices[write + 14] = (from[read + 14] as number) + dz
+    }
+    if (shifts) {
+      shifts[slot * 2] = -dx
+      shifts[slot * 2 + 1] = -dz
+    }
+  }
+  private rebase(pool: Pool, anchor: THREE.Vector3) {
+    const { mesh, ahead, owners } = pool
+    pool.next = null
+    mesh.position.copy(anchor)
+    mesh.updateMatrix()
+    mesh.updateMatrixWorld()
+    const matrices = mesh.instanceMatrix
+    const { shift } = pool
+    for (let slot = 0; slot < owners.length; slot++)
+      this.lie(pool, slot, anchor, { matrices: matrices.array, shifts: shift.array })
+    mesh.instanceMatrix = ahead.matrices.swap(matrices, owners.length)
+    pool.shift = ahead.shift.swap(shift, owners.length)
+    mesh.geometry.setAttribute('treeShift', pool.shift)
+    if (mesh.instanceMatrix === matrices || pool.shift === shift)
+      for (let slot = 0; slot < owners.length; slot++) pool.dirty.push(slot)
   }
   private empty(pool: Pool) {
+    pool.next = null
     pool.held.clear()
     pool.owners.length = 0
     pool.seats.length = 0
@@ -699,10 +767,20 @@ export class TreePool {
     )
     pool.dirty.length = 0
     if (!ranges.length) return
+    if (pool.next) this.renew(pool, pool.next, ranges)
     sendRanges(pool.mesh.instanceMatrix, ranges)
     sendRanges(pool.shift, ranges)
     if (pool.tile) sendRanges(pool.tile, ranges)
     if (pool.mesh.instanceColor) sendRanges(pool.mesh.instanceColor, ranges)
+  }
+  private renew(pool: Pool, anchor: THREE.Vector3, ranges: readonly [number, number][]) {
+    const lay = (into: 'matrices' | 'shifts') => (array: THREE.TypedArray) => {
+      for (const [start, count] of ranges)
+        for (let slot = start; slot < start + count; slot++)
+          this.lie(pool, slot, anchor, { [into]: array })
+    }
+    pool.ahead.matrices.renew(ranges, lay('matrices'))
+    pool.ahead.shift.renew(ranges, lay('shifts'))
   }
   private open({ source, geometry: shape }: Kind, pass: Shelf, total: number): Pool {
     const geometry = new THREE.BufferGeometry()
@@ -737,6 +815,8 @@ export class TreePool {
       free: [],
       dirty: [],
       waiting: false,
+      next: null,
+      ahead: { matrices: new BufferSwap(16), shift: new BufferSwap(2) },
     }
     this.grow(pool, pass, total)
     this.group.add(mesh)
@@ -776,6 +856,7 @@ export class TreePool {
     for (const kind of this.kinds.values())
       for (const pool of Object.values(kind.pools)) {
         pool.mesh.dispose()
+        for (const ahead of Object.values(pool.ahead)) ahead.drop()
         this.group.remove(pool.mesh)
       }
     this.kinds.clear()

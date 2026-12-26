@@ -132,6 +132,38 @@ test('moving the car bakes only the new strip and lands on the same light as a f
     expect(light.lightAt(x, s)).toEqual(fresh.lightAt(x, s))
 })
 
+test('a new strip sends only the rows of its own tiles, and the card ends with every pixel', () => {
+  const height = cone(200, 600, 500, 900)
+  const { light, pixels, texture } = baked(height)
+  const card = new Uint8Array(pixels.length)
+  const send = () => {
+    const { updateRanges } = texture
+    let sent = 0
+    if (!updateRanges.length) card.set(pixels)
+    for (const { start, count } of updateRanges) {
+      const from = (start / 4) * 2
+      const to = from + (count / 4) * 2
+      expect(Math.floor(from / (texels * 2))).toBe(Math.floor((to - 1) / (texels * 2)))
+      card.set(pixels.subarray(from, to), from)
+      sent += to - from
+    }
+    texture.clearUpdateRanges()
+    ;(texture as unknown as { onUpdate(): void }).onUpdate()
+    return sent
+  }
+  expect(texture.updateRanges).toEqual([])
+  send()
+  light.follow(0, cell * step, 'stub', true)
+  expect(texture.updateRanges.length).toBe((texels / cell) * cell)
+  light.work(forever)
+  expect(send()).toBeLessThan(pixels.length)
+  expect(card).toEqual(pixels)
+  light.setSun(suns.dawn)
+  expect(texture.updateRanges).toEqual([])
+  send()
+  expect(card).toEqual(pixels)
+})
+
 test('a phase change rebakes only the sun channel', () => {
   const { light, pixels, texture } = baked(rolling, suns.day)
   const before = { ...light.counts }
