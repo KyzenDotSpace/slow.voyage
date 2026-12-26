@@ -711,3 +711,65 @@ test('the ripple noise has no pull to one side and no link between neighbours', 
     for (const axis of [0, 1] as const)
       expect(Math.abs(link(dx, dy, axis, axis))).toBeLessThan(0.03)
 })
+
+test('a shore sheet without a waterline sends nothing', () => {
+  let bank = 0
+  const shore = new ShoreDepth((x) => (x - bank) * 0.1)
+  const sheet = new THREE.BufferGeometry()
+  const position = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 3), 3)
+  sheet.setAttribute('position', position)
+  shore.update(0, 0)
+  shore.outline(sheet)
+  const { count } = sheet.drawRange
+  const { version } = position
+  expect(count).toBeGreaterThan(0)
+  expect(position.updateRanges).toEqual([{ start: 0, count: count * 3 }])
+  bank = -5000
+  shore.reset()
+  shore.update(3, 0)
+  shore.outline(sheet)
+  expect(sheet.drawRange.count).toBe(0)
+  expect(position.version).toBe(version)
+  expect(position.updateRanges.every((range) => range.count > 0)).toBe(true)
+  shore.dispose()
+})
+
+test('the shore map sends only the rows that are new and never misses one', () => {
+  const { size, cell } = shoreMap
+  const shore = new ShoreDepth((x, s) => Math.sin(x * 0.07) * 2 + Math.cos(s * 0.05) * 2)
+  const { texture } = shore
+  const data = texture.image.data as Uint16Array<ArrayBuffer>
+  const card = new Uint16Array(data.length)
+  let held = -1
+  const upload = () => {
+    if (texture.version === held) return 0
+    held = texture.version
+    const { updateRanges } = texture
+    const spans = updateRanges.length
+      ? updateRanges.map(({ start, count }) => [start / 2, count / 2] as const)
+      : [[0, data.length] as const]
+    let sent = 0
+    for (const [start, count] of spans) {
+      card.set(data.subarray(start, start + count), start)
+      sent += count * data.BYTES_PER_ELEMENT
+    }
+    texture.clearUpdateRanges()
+    texture.onUpdate?.(texture)
+    return sent
+  }
+  shore.update(1, 1)
+  expect(upload()).toBe(data.byteLength)
+  let s = 1
+  let x = 1
+  for (let frame = 0; frame < 400; frame++) {
+    s += frame < 300 ? 3.3 : -7
+    if (frame % 50 === 20) x += cell
+    if (frame === 200) s += size * cell
+    shore.update(x, s)
+    if (frame % 7 === 3) continue
+    const sent = upload()
+    expect(card).toEqual(data)
+    if (frame === 100) expect(sent).toBeLessThanOrEqual(size * 4 * 3)
+  }
+  shore.dispose()
+})

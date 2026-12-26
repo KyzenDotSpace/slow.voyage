@@ -183,6 +183,7 @@ export class ShoreDepth {
   texture: THREE.DataTexture
   center = new THREE.Vector2()
   ready = false
+  private whole = true
   private data = new Uint16Array(shoreMap.size * shoreMap.size * 2)
   private column = 0
   private row = 0
@@ -201,6 +202,23 @@ export class ShoreDepth {
     )
     this.texture.wrapS = this.texture.wrapT = THREE.RepeatWrapping
     this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter
+    this.texture.onUpdate = () => {
+      this.whole = false
+    }
+    this.texture.needsUpdate = true
+  }
+
+  private send(from: number, to: number) {
+    const { size } = shoreMap
+    if (!this.whole)
+      for (let row = from; row < to; row++)
+        this.texture.addUpdateRange((this.slot(0, row) / 2) * 4, size * 4)
+    this.texture.needsUpdate = true
+  }
+
+  private sendWhole() {
+    this.whole = true
+    this.texture.clearUpdateRanges()
     this.texture.needsUpdate = true
   }
 
@@ -290,6 +308,7 @@ export class ShoreDepth {
       }
     }
     sheet.setDrawRange(0, used)
+    if (!used) return
     position.clearUpdateRanges()
     position.addUpdateRange(0, used * 3)
     position.needsUpdate = true
@@ -305,6 +324,7 @@ export class ShoreDepth {
     const along = row - this.row
     if (this.ready && !across && !along) return false
     if (!this.ready || Math.abs(across) >= half || Math.abs(along) >= half) {
+      this.sendWhole()
       for (let r = row - half; r < row + half; r++)
         for (let c = column - half; c < column + half; c++) this.write(c, r)
     } else {
@@ -315,11 +335,12 @@ export class ShoreDepth {
       const rows = along > 0 ? [this.row + half, row + half] : [row - half, this.row - half]
       for (let r = rows[0] ?? 0; r < (rows[1] ?? 0); r++)
         for (let c = column - half; c < column + half; c++) this.write(c, r)
+      if (across) this.sendWhole()
+      else this.send(rows[0] ?? 0, rows[1] ?? 0)
     }
     this.column = column
     this.row = row
     this.ready = true
-    this.texture.needsUpdate = true
     return true
   }
 
