@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { unshaded } from './cinema'
 import type { DriverEye } from './driver-eye'
 import { convexGlass } from './motorcycle-cabin'
-import { reflectSkyline, skylineGain } from './skyline'
+import { reflectSkyline, skylineGain, skylineShown } from './skyline'
 
 export const doorGlass = {
   color: '#aab4bb',
@@ -50,6 +50,7 @@ export function keepClear(material: THREE.Material) {
         '#include <dithering_fragment>',
         `#include <dithering_fragment>\ngl_FragColor.a = ${unshaded.mark.toFixed(4)};`,
       )
+      .replace(skylineShown, 'true')
       .replace(skylineLook, mirrorLook)
   }
   material.customProgramCacheKey = () => `${key}-clear-glass`
