@@ -199,11 +199,13 @@ void RE_Direct_Flaked(const in IncidentLight directLight, const in vec3 geometry
 #define RE_Direct RE_Direct_Flaked`
 
 const flakeSurface = `
+if (paintFlakes > 0.0) {
 vec3 paintCell = floor(paintSpot * ${paintFlakes.scale.toFixed(1)});
 vec3 paintRoll = paintHash(paintCell + 17.0);
 float paintFoot = length(fwidth(paintSpot)) * ${paintFlakes.scale.toFixed(1)};
 paintFlakeShare = paintFlakes * step(${(1 - paintFlakes.coverage).toFixed(2)}, paintRoll.z) * (1.0 - smoothstep(0.7, 2.2, paintFoot));
-paintFlakeNormal = normalize(normal + paintTurn * ((paintHash(paintCell) - 0.5) * ${(paintFlakes.spread * 2).toFixed(2)}));`
+paintFlakeNormal = normalize(normal + paintTurn * ((paintHash(paintCell) - 0.5) * ${(paintFlakes.spread * 2).toFixed(2)}));
+}`
 
 const peelSurface = `
 #ifdef USE_CLEARCOAT

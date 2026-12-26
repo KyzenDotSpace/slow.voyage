@@ -84,6 +84,7 @@ export function cloudCover(clouds: number, billow: number) {
 }
 
 export const skylineShade = 'float skylineShade = 1.0;'
+export const skylineShown = 'skylineStrength * skylineGain > 0.0'
 
 const skylineSteady = new SteadyValues()
   .keep(skyline.horizon, 'value', 0, 64)
@@ -176,7 +177,8 @@ float skylineNoise(vec2 p) {
       )
       .replace(
         '#include <opaque_fragment>',
-        `vec3 skylineView = normalize(vViewPosition);
+        `if (${skylineShown}) {
+vec3 skylineView = normalize(vViewPosition);
 vec3 skylineBounce = inverseTransformDirection(reflect(-skylineView, normal), viewMatrix);
 float skylineRise = skylineBounce.y;
 vec3 skylineAbove = mix(skylineHorizon, skylineZenith, pow(clamp(skylineRise, 0.0, 1.0), 0.45));
@@ -198,6 +200,7 @@ float skylineGlance = skylineFloor + (1.0 - skylineFloor) * pow(1.0 - clamp(dot(
 vec3 skylineLight = skylineSeen * skylineGlance * skylineStrength * skylineGain;
 ${skylineShade}
 outgoingLight += skylineSettled(skylineLight, skylineShade);
+}
 #include <opaque_fragment>`,
       )
   }
