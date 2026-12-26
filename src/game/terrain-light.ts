@@ -3,6 +3,7 @@ import { sunOffset } from './atmosphere'
 import { prepareGarages } from './garages'
 import type { Landscape } from './landscapes'
 import { originAlong, worldZ } from './origin'
+import { uploads } from './upload-desk'
 import type { World } from './world'
 
 export const terrainLightLayout = {
@@ -80,6 +81,8 @@ function lightTexture() {
   texture.clone = () => texture
   return texture
 }
+
+const rangeStride = 4
 
 export const terrainLightMap = { value: lightTexture() }
 export const terrainLightFrame = { value: new Float32Array(4) }
@@ -197,6 +200,8 @@ export class TerrainLight {
   strength = 0
   covered = false
   private pixels: Uint8Array
+  private whole = true
+  private era = 0
   private heights = new Float32Array(0)
   private horizons = new Float32Array(0)
   private cellColumns = new Int32Array(cells * cells)
@@ -231,7 +236,11 @@ export class TerrainLight {
   ) {
     this.pixels = texture.image.data as Uint8Array
     this.pixels.fill(255)
-    this.texture.needsUpdate = true
+    this.texture.onUpdate = () => {
+      this.whole = false
+      this.era = uploads.era
+    }
+    this.send()
     this.frame.fill(0)
     this.aimSun()
   }
@@ -264,8 +273,20 @@ export class TerrainLight {
         for (let column = 0; column < cell; column++) this.shine(start + row * texels + column)
     }
     this.counts.sunPasses++
-    this.texture.needsUpdate = true
+    this.send()
     return true
+  }
+
+  private send(slot = -1) {
+    const { texture } = this
+    if (slot < 0 || this.era !== uploads.era) this.whole = true
+    if (this.whole) texture.clearUpdateRanges()
+    else {
+      const start = this.tileStart(slot)
+      for (let row = 0; row < cell; row++)
+        texture.addUpdateRange((start + row * texels) * rangeStride, cell * rangeStride)
+    }
+    texture.needsUpdate = true
   }
 
   private aimSun() {
@@ -327,7 +348,7 @@ export class TerrainLight {
           const at = (start + line * texels) * 2
           this.pixels.fill(255, at, at + cell * 2)
         }
-        this.texture.needsUpdate = true
+        this.send(slot)
       }
   }
 
@@ -524,7 +545,7 @@ export class TerrainLight {
         this.shine(texel)
       }
     this.tileLevels[slot] = level
-    this.texture.needsUpdate = true
+    this.send(slot)
     if (!this.covered) this.covered = !this.tileLevels.includes(unbaked)
   }
 

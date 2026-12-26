@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { BufferSwap, originAhead } from './buffer-swap'
 import type { ObstacleMaterial } from './collision'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
@@ -944,6 +945,7 @@ interface Drawn {
   rounds: Uint32Array
   round: number
   shifted: boolean
+  ahead: BufferSwap<THREE.InstancedBufferAttribute>
   free: number[]
   dirty: number[]
 }
@@ -1114,6 +1116,7 @@ function settle(drawn: Drawn, from: THREE.TypedArray) {
     slots[at] = -1
     free.push(at)
   }
+  const { shifted } = drawn
   drawn.shifted = false
   let end = drawn.count
   let coming = 0
@@ -1137,7 +1140,32 @@ function settle(drawn: Drawn, from: THREE.TypedArray) {
     mesh.count = picked
     mesh.visible = picked > 0
   }
+  if (shifted && swapped(drawn)) return
   send(drawn.matrices, drawn.dirty, picked)
+}
+
+function swapped(drawn: Drawn) {
+  const next = drawn.ahead.swap(drawn.matrices, drawn.count)
+  if (next === drawn.matrices) return false
+  drawn.matrices = next
+  for (const mesh of drawn.meshes) mesh.instanceMatrix = next
+  drawn.dirty.length = 0
+  return true
+}
+
+function loosened(material: THREE.MeshStandardMaterial) {
+  const clone = material.clone()
+  snowOnRock(clone, true)
+  return clone
+}
+
+function shiftAhead(drawn: readonly Drawn[], next: number, by: number) {
+  for (const { share, matrices, ahead, count } of drawn)
+    if (share !== 'mirrored')
+      ahead.prepare(matrices, next, (values) => {
+        for (let slot = 0; slot < count; slot++)
+          values[slot * 16 + 14] = (values[slot * 16 + 14] as number) + by
+      })
 }
 
 function send(matrices: THREE.InstancedBufferAttribute, dirty: number[], count: number) {
@@ -1176,6 +1204,7 @@ export class Boulders {
   private pools = new Map<PlantModel, Map<Pool['band'], Pool>>()
   private poolList: Pool[] = []
   private looseLooks = new Map<THREE.Material, THREE.Material>()
+  private warmLooks: THREE.Material[] = []
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
   private kinds: Record<string, RoadsideKind> = {}
@@ -1378,7 +1407,15 @@ export class Boulders {
       for (const part of model?.parts ?? [])
         for (const shadowed of [true, false])
           list.push({ material: part.material, instanced: true, shadowed })
-    return withFades(list)
+    return [...withFades(list), ...this.looseSpecimens()]
+  }
+  private looseSpecimens(): Specimen[] {
+    if (!this.warmLooks.length)
+      for (const model of this.models.values())
+        for (const { material } of model?.rock ? model.parts : [])
+          if (material instanceof THREE.MeshStandardMaterial)
+            this.warmLooks.push(loosened(material))
+    return this.warmLooks.map((material) => ({ material, instanced: true }))
   }
   private model(kind: string) {
     const spec = this.kinds[kind]
@@ -1386,7 +1423,13 @@ export class Boulders {
   }
   follow(s: number) {
     const next = nextOrigin(this.anchor, s)
-    if (next === this.anchor) return
+    if (next === this.anchor) {
+      const ahead = originAhead(next, s)
+      if (ahead !== next)
+        for (const pool of this.everyPool())
+          if (pool.band === 'standing') shiftAhead(pool.drawn, ahead, ahead - next)
+      return
+    }
     const shift = next - this.anchor
     this.anchor = next
     this.group.anchorAlong(next)
@@ -1712,6 +1755,7 @@ export class Boulders {
         rounds: new Uint32Array(0),
         round: 0,
         shifted: false,
+        ahead: new BufferSwap(16),
         free: [],
         dirty: [],
       }
@@ -1742,25 +1786,25 @@ export class Boulders {
   }
   private clear(pool: Pool) {
     pool.mirrors.length = 0
-    for (const { meshes } of pool.drawn.splice(0))
+    for (const { meshes, ahead } of pool.drawn.splice(0)) {
+      ahead.drop()
       for (const mesh of meshes) {
         mesh.removeFromParent()
         mesh.dispose()
       }
+    }
   }
   private looseLook(material: THREE.Material) {
     let look = this.looseLooks.get(material)
     if (!look && material instanceof THREE.MeshStandardMaterial) {
-      const clone = material.clone()
-      snowOnRock(clone, true)
-      look = clone
+      look = loosened(material)
       this.looseLooks.set(material, look)
     }
     return look ?? material
   }
   dispose() {
     this.disposed = true
-    for (const look of this.looseLooks.values()) look.dispose()
+    for (const look of [...this.looseLooks.values(), ...this.warmLooks]) look.dispose()
     this.looseLooks.clear()
     for (const pool of this.everyPool()) this.clear(pool)
     this.pools.clear()

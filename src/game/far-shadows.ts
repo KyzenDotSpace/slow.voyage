@@ -1,13 +1,17 @@
 import * as THREE from 'three'
 import type { AtmosphereProfile } from './atmosphere'
 import type { Boulder } from './boulders'
+import { BufferSwap, originAhead } from './buffer-swap'
 import { instances } from './instances'
 import { nextOrigin } from './origin'
 import { shadowEdge } from './shadow-filter'
+import { type Placing, ShadowPlaces } from './shadow-places'
 import type { House } from './shores'
 import { StaticGroup } from './static-group'
 import { finished, type Steps, sift } from './steps'
 import { terrainLightFrame, terrainLightMap, terrainLightShader } from './terrain-light'
+import { streamed } from './tree-pool'
+import { uploads } from './upload-desk'
 
 export const farShadowLook = {
   peak: 0.78,
@@ -25,6 +29,8 @@ export const farShadowLook = {
   cell: 16,
   turned: 0.02,
   faintest: 0.01,
+  room: 49152,
+  change: 300_000,
 } as const
 
 export interface Caster {
@@ -334,16 +340,20 @@ export class FarShadows {
   mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   private uniforms = shadeUniforms()
   private tiles: Float64Array[] = []
-  private capacity = 256
+  private capacity: number = farShadowLook.room
   private profile: AtmosphereProfile | null = null
   private anchor = 0
   private dirty = false
+  private turned = true
+  private places = new ShadowPlaces<Float64Array>()
+  private ahead = new BufferSwap<THREE.InstancedBufferAttribute>(16)
   private away = new THREE.Vector2(1, 0)
   private cotangent = Number.NaN
 
   constructor(disc: THREE.BufferGeometry) {
-    this.mesh = instances(disc, farShadowMaterial(this.uniforms), this.capacity) as typeof this.mesh
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    this.mesh = instances(disc, farShadowMaterial(this.uniforms), 1) as typeof this.mesh
+    this.mesh.instanceMatrix = this.matrices()
+    uploads.reserve(this.mesh.instanceMatrix)
     this.mesh.count = 0
     this.mesh.visible = false
     this.mesh.frustumCulled = false
@@ -361,9 +371,11 @@ export class FarShadows {
       }
       index++
     }
-    if (index === this.tiles.length) return
-    this.tiles.length = index
-    this.dirty = true
+    if (index !== this.tiles.length) {
+      this.tiles.length = index
+      this.dirty = true
+    }
+    if (this.dirty) uploads.spend(farShadowLook.change)
   }
 
   light(profile: AtmosphereProfile) {
@@ -385,7 +397,7 @@ export class FarShadows {
     if (anchor !== this.anchor) {
       this.anchor = anchor
       this.group.anchorAlong(anchor)
-      this.dirty = true
+      this.turned = true
     }
     const cotangent = flat / y
     const { turned, steepest } = farShadowLook
@@ -395,13 +407,25 @@ export class FarShadows {
     ) {
       this.cotangent = cotangent
       this.away.set(x / flat, z / flat)
-      this.dirty = true
+      this.turned = true
     }
     this.uniforms.shadeSun.value.set(this.away.x, this.away.y, Math.max(steepest, rise), 0)
     this.uniforms.shadeCentre.value.set(target.x, target.z + anchor, sun.shadow.camera.right, 1)
     this.uniforms.shadeLevel.value.set(target.y, Math.sqrt(1 - rise * rise))
-    if (this.dirty) this.lay()
+    if (this.dirty || this.turned) this.lay()
+    const next = originAhead(anchor, -target.z)
+    if (next !== anchor)
+      this.ahead.prepare(this.mesh.instanceMatrix, next, (array) => this.write(array, next))
     this.mesh.visible = this.mesh.count > 0
+  }
+
+  private write(array: THREE.TypedArray, anchor: number) {
+    array.fill(0, 0, this.places.end * 16)
+    for (const [tile, { start }] of this.places.each()) this.put(array, start, tile, anchor)
+  }
+
+  private put(array: THREE.TypedArray, start: number, tile: Float64Array, anchor = this.anchor) {
+    layShadows(array, start, tile, this.away.x, this.away.y, this.cotangent, anchor)
   }
 
   private lay() {
@@ -411,26 +435,52 @@ export class FarShadows {
     if (count > this.capacity) {
       while (this.capacity < count) this.capacity *= 2
       this.mesh.dispose()
-      this.mesh.instanceMatrix = new THREE.InstancedBufferAttribute(
-        new Float32Array(this.capacity * 16),
-        16,
-      ).setUsage(THREE.DynamicDrawUsage)
+      this.ahead.drop()
+      this.mesh.instanceMatrix = this.matrices()
+      this.places.clear()
+      this.turned = true
     }
-    const matrices = this.mesh.instanceMatrix
-    let start = 0
-    for (const tile of this.tiles) {
-      layShadows(matrices.array, start, tile, this.away.x, this.away.y, this.cotangent, this.anchor)
-      start += tile.length / stride
-    }
-    this.mesh.count = count
+    const placing = this.places.arrange(this.tiles, (tile) => tile.length / stride, this.capacity)
+    if (!this.turned) return this.send(placing)
+    this.turned = false
+    this.mesh.count = this.places.end
+    const live = this.mesh.instanceMatrix
+    this.write(live.array, this.anchor)
+    const matrices = this.ahead.swap(live, this.places.end)
+    this.mesh.instanceMatrix = matrices
+    if (matrices !== live) return
+    this.ahead.ready(live)
     matrices.clearUpdateRanges()
-    if (!count) return
-    matrices.addUpdateRange(0, count * 16)
+    if (!this.mesh.count) return
+    matrices.addUpdateRange(0, this.mesh.count * 16)
     matrices.needsUpdate = true
+  }
+
+  private matrices() {
+    return streamed(new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 16), 16))
+  }
+
+  private send(placing: Placing<Float64Array>) {
+    const matrices = this.mesh.instanceMatrix
+    this.mesh.count = this.places.end
+    const changed = (start: number, count: number) => {
+      if (!count) return
+      matrices.addUpdateRange(start * 16, count * 16)
+      matrices.needsUpdate = true
+    }
+    for (const { start, count } of placing.empty) {
+      matrices.array.fill(0, start * 16, (start + count) * 16)
+      changed(start, count)
+    }
+    for (const { tile, start } of placing.put) {
+      this.put(matrices.array, start, tile)
+      changed(start, tile.length / stride)
+    }
   }
 
   dispose() {
     this.group.removeFromParent()
+    this.ahead.drop()
     this.mesh.dispose()
     this.mesh.material.alphaMap?.dispose()
     this.mesh.material.dispose()

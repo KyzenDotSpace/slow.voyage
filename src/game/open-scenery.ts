@@ -51,6 +51,7 @@ import { StaticGroup } from './static-group'
 import { boundSteps, finished, type Steps, sift } from './steps'
 import { gridSteps, type PlantCells, placeOf, type TreePool } from './tree-pool'
 import { trunkSpan } from './trunk-index'
+import { uploads } from './upload-desk'
 import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
 import {
   hedgerowSteps,
@@ -227,6 +228,7 @@ export class OpenScenery {
   private *plant(node: OpenNode): Steps<Grove> {
     const grove = yield* this.grow(node)
     this.group.add(grove.group)
+    uploads.deliver(grove.group)
     return grove
   }
 
@@ -511,8 +513,10 @@ export class OpenScenery {
     this.field.update(x, s, floor, ahead)
     if (this.undressed.size && this.flora?.loaded) {
       for (const grove of this.undressed)
-        for (const mesh of this.flora.stand(grove.far, -grove.group.position.z))
+        for (const mesh of this.flora.stand(grove.far, -grove.group.position.z)) {
           grove.group.add(mesh)
+          uploads.deliver(mesh)
+        }
       this.undressed.clear()
       this.group.refresh()
     }

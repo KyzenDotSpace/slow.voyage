@@ -372,3 +372,37 @@ Run it with nothing else busy. Streaming keeps to these rules:
 - `scripts/stream-proof.test.ts` compares hashes of finished tiles, open ground, groves, garages and
   waterfalls with those in `stream-proof.json`. After a wanted change to the world, write that file
   again from the output of `scripts/stream-proof.ts`.
+
+## Sending to the graphics card while driving
+
+`scripts/upload-log.ts` drives at 200 km/h with the stand-in for WebGL and logs for every frame the
+bytes of each kind of upload, the owner of each large one, mipmaps, new programs, and buffers and
+textures made and thrown away. `--check=60` also keeps its own copy of every buffer from the first
+byte on and compares, in every sixtieth frame, all values that a draw reads with those in memory. A
+buffer that was sent too late or in part is reported as stale, and the script then ends with an error.
+
+```sh
+bun scripts/upload-log.ts --root=.review/uploads/before,dist/client --seconds=120
+bun scripts/upload-log.ts --landscape=jungle --seconds=30 --check=60 --least=1000
+```
+
+Use one lane for times and at most two for bytes. No frame of a drive should send more than 1 MB, and
+no program should be made after the first 5 s. These rules keep it so:
+
+- What is built ahead of the car goes through the desk in `upload-desk.ts`. `uploads.deliver(object)`
+  queues its buffers, and `uploads.flush` sends up to `uploadPace.driving` bytes a frame, more when
+  the queue is long. This byte budget works beside the time budget in `stream-pace.ts`.
+- Nothing waits for the desk. When an object is shown, the rest of its buffers go in that same frame.
+- What others send in the same frame is taken off the budget with `uploads.spend`. In the frame of an
+  origin step the queue waits, because tyre marks and particles are sent whole there.
+- Three.js forgets to clear the ranges of a buffer when it creates it, so the next small change sends
+  everything again. Use `streamed` or clear them in `onUpload`.
+- `uploads.reserve` makes a buffer by its size alone. Then only the used part is sent.
+- A list that must keep its order gives each tile a place of its own (`shadow-places.ts`).
+- Buffers that move as a whole at an origin step have a twin (`buffer-swap.ts`). The twin is filled a
+  few metres ahead, and at the step only the rows that changed since then are sent.
+- Kinds whose size varies with the land get their full room at the start
+  (`sectionBatching.varied`), so that no second batch is needed while driving. A kind that first
+  appears while driving gets room for `sectionBatching.late` tiles.
+- The log counts buffers made by size alone as `reserved`, apart from the bytes sent. A browser may
+  still clear them, so keep them small while driving.
