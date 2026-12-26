@@ -315,19 +315,24 @@ export class TreePool {
     this.group.matrixAutoUpdate = false
     parent.add(this.group)
   }
-  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
+  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null, cells: PlantCells | null = null) {
     if (this.sources.has(mesh)) return
     mesh.layers.disableAll()
-    this.enter(mesh, far, null)
+    const source = this.enter(mesh, far, null)
+    if (cells) this.know(source, cells)
   }
   adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells) {
     if (this.sources.has(mesh)) return
     const source = this.enter(mesh, null, mesh.material as THREE.Material)
     crownLayers(mesh, false)
+    this.know(source, cells)
+  }
+  private know(source: Source, cells: PlantCells) {
+    const { mesh } = source
     source.count = mesh.count
     source.matrices = mesh.instanceMatrix.version
     source.colors = mesh.instanceColor?.version ?? -1
-    placeOf(mesh, true, source.place)
+    placeOf(mesh, source.crown !== null, source.place)
     source.cells = this.cellsOf(source, cells)
   }
   private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: THREE.Material | null) {

@@ -303,6 +303,16 @@ export class ShoreDepth {
     position.needsUpdate = true
   }
 
+  near(x: number, s: number) {
+    const { cell } = shoreMap
+    return (
+      this.ready &&
+      !this.adopted &&
+      Math.abs(Math.floor(x / cell) - this.column) <= shoreAhead.lines &&
+      Math.abs(Math.floor(s / cell) - this.row) <= shoreAhead.lines
+    )
+  }
+
   update(x: number, s: number) {
     const { size, cell } = shoreMap
     const half = size / 2

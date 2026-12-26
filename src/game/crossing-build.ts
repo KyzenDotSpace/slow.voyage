@@ -336,7 +336,9 @@ function* tunnelSteps(
     shape.holes.push(hole)
     const face3 = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
     face3.translate(0, 0, outward > 0 ? -0.1 : 0.1 - thickness)
+    yield
     parts.add(placed(face3, road, face, start), crossingLook.stone, grains.blocks)
+    yield
     block(
       parts,
       road,
