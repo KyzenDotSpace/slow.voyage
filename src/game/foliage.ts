@@ -15,6 +15,7 @@ import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
 import { farGround, farGroundShader } from './far-ground'
 import { sharpness } from './graphics'
+import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
 import {
   hugHead,
   hugLayout,
@@ -138,7 +139,7 @@ float clusterLevel = clamp(log2(max(max(clusterStep.x, clusterStep.y), 1e-4) * $
 float clusterFine = exp2(-floor(clusterLevel));
 float clusterGrain = mix(${grainOf('clusterFine')}, ${grainOf('clusterFine * 0.5')}, fract(clusterLevel));`
 
-export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001) {
+export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001 && foliageDistance < ${crownRag.fade[1].toFixed(1)}) {
 vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;
 float crownLobe = 0.5 + 0.25 * sin(lobeUv.x * 6.2832 + sin(lobeUv.y * 4.7) * 1.8) + 0.25 * sin(lobeUv.y * 6.2832 + sin(lobeUv.x * 5.3) * 1.8);
 float crownRagged = 1.0 - smoothstep(${crownRag.fade[0].toFixed(1)}, ${crownRag.fade[1].toFixed(1)}, foliageDistance);
@@ -889,7 +890,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
       shader.uniforms.farGround = farGround
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
-        `#include <common>\n${farGroundShader}\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;\n${hugHead}`,
+        `#include <common>\n${farGroundShader}\nuniform float leafNormals;\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageShown;\nvarying float foliageFar;\nvarying float foliageFull;\nvarying vec3 foliageNormal;\nvarying float foliageSquash;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;\n${hugHead}`,
       )
       shader.vertexShader = shader.vertexShader.replace(
         '#include <uv_vertex>',
@@ -912,7 +913,7 @@ vec3 crownNormal = vec3(crownUnit.x, crownUnit.y * crownSquash, crownUnit.z);
 crownNormal = mat3(crownInstance[0] / crownScale.x, crownInstance[1] / crownScale.y, crownInstance[2] / crownScale.z) * crownNormal;
 #endif
 foliageNormal = normalMatrix * crownNormal;
-foliageCrown = vec2(crownUnit.y, crownSquash * crownSquash - 1.0);
+foliageSquash = crownSquash * crownSquash - 1.0;
 foliageUnit = crownUnit;
 foliageKind = crownKind;
 foliageStand = standWood;
@@ -936,7 +937,9 @@ float foliageSpread = length(instanceMatrix[0].xyz) * 0.5;
 vec4 foliageRoot = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
 float foliageSpread = 0.5;
 #endif
-foliageClear = length(foliageRoot.xz) - foliageSpread;
+foliageShown = smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, length(foliageRoot.xz) - foliageSpread);
+foliageFar = smoothstep(180.0, 650.0, foliageDistance);
+foliageFull = crownKind > 3.5 && crownKind < 4.5 ? 1.0 : leafNormals;
 #ifdef USE_INSTANCING
 vec3 foliageSunk = viewMatrix[1].xyz * farSunk((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz);
 mvPosition.xyz -= foliageSunk;
@@ -945,18 +948,18 @@ gl_Position -= projectionMatrix * vec4(foliageSunk, 0.0);
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform float leafNormals;\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nuniform vec3 stemTone;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+        '#include <common>\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nuniform vec3 stemTone;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageShown;\nvarying float foliageFar;\nvarying float foliageFull;\nvarying vec3 foliageNormal;\nvarying float foliageSquash;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
 if (abs(dot(normal, normalize(vViewPosition))) < mix(${edgeOn.hidden.toFixed(2)}, ${edgeOn.shown.toFixed(2)}, foliageDither)) discard;
 vec2 foliageUv = fract(vMapUv * vec2(2.0, 3.0));
-float evergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));
-float crownWeight = smoothstep(0.24, 0.48, foliageUv.y) * max(leafNormals, evergreen);
-float crownRim = clamp(dot(foliageNormal, foliageNormal) - foliageCrown.x * foliageCrown.x * foliageCrown.y, 0.0, 1.0);
+float crownWeight = smoothstep(0.24, 0.48, foliageUv.y) * foliageFull;
+float crownRim = clamp(dot(foliageNormal, foliageNormal) - foliageUnit.y * foliageUnit.y * foliageSquash, 0.0, 1.0);
 vec3 crownNormal = foliageNormal + normalize(vViewPosition) * (sqrt(1.0 - crownRim) + 0.05);
-normal = normalize(mix(normal, normalize(crownNormal), crownWeight));
+crownNormal = normalize(crownNormal);
+normal = crownWeight < 0.999 ? normalize(mix(normal, crownNormal, crownWeight)) : crownNormal;
 nonPerturbedNormal = normal;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -967,7 +970,7 @@ vec2 foliageTile = vMapUv * vec2(${atlasColumns.toFixed(1)}, ${atlasRows.toFixed
 vec2 foliageInset = min(fract(foliageTile), 1.0 - fract(foliageTile)) / max(fwidth(foliageTile) * ${tileBleed.toFixed(1)}, vec2(1e-5));
 diffuseColor.a *= clamp(min(foliageInset.x, foliageInset.y), 0.0, 1.0);
 #if defined(USE_ALPHATEST) && !defined(ALPHA_TO_COVERAGE)
-if (foliageStand < 0.5 && diffuseColor.a < mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance))) discard;
+if (foliageStand < 0.5 && diffuseColor.a < mix(alphaTest, 0.28, foliageFar)) discard;
 #endif
 #endif`,
       )
@@ -979,41 +982,53 @@ float foliageLeaf = smoothstep(0.0, ${leafTint.soft.toFixed(2)}, (sampledDiffuse
 float foliageLeafLike = foliageLeaf;
 float foliageMoss = foliageBole > 0.0 ? 1.0 - smoothstep(foliageBole * ${barkMoss.fade.toFixed(2)}, foliageBole, fract(vMapUv.y * 3.0)) : 0.0;
 foliageLeaf *= 1.0 - foliageMoss;
-float foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf) * (1.0 - foliageMoss);
+float foliageTurned = 0.0;
+vec3 foliageBark = vec3(0.0);
+if (foliageLeaf < 1.0) {
+foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf) * (1.0 - foliageMoss);
 float foliageSnow = smoothstep(0.08, 0.2, min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b))) * (1.0 - smoothstep(1.0, 1.25, sampledDiffuseColor.r / max(sampledDiffuseColor.b, 0.001)));
-vec3 foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bark.toFixed(2)} * mix(${vector(leafGrade.bark)}, vec3(0.8), foliageSnow);
+foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bark.toFixed(2)} * mix(${vector(leafGrade.bark)}, vec3(0.8), foliageSnow);
 foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, ${barkMoss.root.toFixed(2)}, fract(vMapUv.y * 3.0)));
 foliageBark *= mix(vec3(1.0), ${vector(barkMoss.tone)}, foliageMoss * foliageLeafLike);
+}
 float foliageLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
 vec3 foliageGraded = diffuseColor.rgb * pow(foliageLevel / ${leafGrade.level.toFixed(2)} + 0.02, leafFlatten);
 foliageGraded = mix(vec3(dot(foliageGraded, vec3(0.3, 0.59, 0.11))), foliageGraded, leafKeep);
 foliageGraded *= mix(leafTone, leafTurned, foliageTurned);
 #ifdef USE_COLOR
+if (foliageTurned > 0.0) {
 vec3 foliageCast = vColor.rgb / max(vColor.g, 0.001);
 foliageGraded *= mix(vec3(1.0), foliageCast * foliageCast, foliageTurned);
+}
 #endif
 diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurned));
 #endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <alphatest_fragment>',
-        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\n${crownGrainChunk}\nif (max(leafNormals, clusterEvergreen) < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
+        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, foliageFar);\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\n${crownGrainChunk}\nif (foliageFull < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (foliageShown < foliageDither) discard;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `#if NUM_DIR_LIGHTS > 0
 vec3 foliageSun = directionalLights[0].direction;
 float foliageWrap = clamp((dot(normal, foliageSun) + ${crownLight.wrap.toFixed(2)}) / ${(1 + crownLight.wrap).toFixed(2)}, 0.0, 1.0);
-float foliageThrough = pow(max(dot(-normalize(vViewPosition), foliageSun), 0.0), 3.0) * (0.25 + 0.75 * crownRim);
+float foliageThrough = max(dot(-normalize(vViewPosition), foliageSun), 0.0);
+foliageThrough *= foliageThrough * foliageThrough * (0.25 + 0.75 * crownRim);
 float foliageOpen = mix(leafUnder, 1.0, smoothstep(0.3, 0.85, foliageUv.y)) * mix(${crownLight.inside.toFixed(2)}, 1.0, crownRim);
 float foliageCloud = cloudLight(-vViewPosition) * terrainLit.y;
 vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * leafThrough * ${vector(crownLight.glow)});
-vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
+vec3 foliageLamps = vec3(0.0);
+if (reflectedLight.directDiffuse.r + reflectedLight.directDiffuse.g + reflectedLight.directDiffuse.b > 0.0) foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
 outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight.indirectDiffuse * foliageOpen + totalEmissiveRadiance, crownWeight);
 ${leafFillChunk}
 #endif
 #include <opaque_fragment>`,
       )
+      shadeByVertex(shader)
+      lightMatte(shader, 'roughness < 1.0 && crownWeight <= 0.999')
+      skipSun(shader, 'crownWeight > 0.999')
+      hazeByVertex(shader)
     }
     this.treeMaterial.customProgramCacheKey = () => 'seasonal-foliage-zenith-lit-sunlit-crown-snow'
     this.dustMaterial = new THREE.MeshStandardMaterial({

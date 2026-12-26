@@ -3,6 +3,7 @@ import { BufferSwap, originAhead } from './buffer-swap'
 import type { ObstacleMaterial } from './collision'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
+import { skipSun } from './leaf-light'
 import { lightened, simplifierReady } from './light-model'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
@@ -203,7 +204,7 @@ ${rockNoise}`,
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-float rockUp = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+float rockUp = dot(normal, viewMatrix[1].xyz);
 float rockNear = 1.0 - smoothstep(${rockFace.detail[0].toFixed(1)}, ${rockFace.detail[1].toFixed(1)}, length(vViewPosition));
 float rockLow = rockValue(rockLocal * ${rockFace.lowScale.toFixed(2)} + vec3(rockSeed, 3.0, 5.0));
 float rockCourse = (rockLevel + (rockLow - 0.5) * 0.5) / ${rockFace.bed.toFixed(2)};
@@ -235,15 +236,25 @@ if (rockStreaks + rockWet > 0.0) {
   diffuseColor.rgb *= mix(vec3(1.0), vec3(${triple(rockFace.streakTone)}), rockStreak * rockStreaks) * mix(vec3(1.0), vec3(${triple(rockFace.wetTone)}), rockStreak * rockWet);
   roughnessFactor *= 1.0 - ${rockFace.wetGloss.toFixed(2)} * rockStreak * rockWet;
 }
-float rockMoss = smoothstep(0.62, 0.8, rockLow * 0.5 + rockGrain * 0.25 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.4 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)})) * rockMossDepth;
+float rockMoss = 0.0;
+if (rockMossDepth > 0.0) {
+rockMoss = smoothstep(0.62, 0.8, rockLow * 0.5 + rockGrain * 0.25 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.4 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)})) * rockMossDepth;
 diffuseColor.rgb = mix(diffuseColor.rgb, rockMossTone * (0.7 + rockGrain * 0.6), rockMoss);
+}
+if (rockLichenCover > 0.0) {
 float rockLichen = (1.0 - smoothstep(${rockFace.lichenEdge[0].toFixed(2)}, ${rockFace.lichenEdge[1].toFixed(2)}, rockGrain)) * smoothstep(0.3, 0.5, rockLow) * (1.0 - rockMoss) * rockLichenCover;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(rockLichenPale, rockLichenWarm, smoothstep(0.52, 0.6, rockLow)), rockLichen);
+}
+if (rockDustDepth > 0.0) {
 float rockDust = smoothstep(${rockFace.dustUp[0].toFixed(2)}, ${rockFace.dustUp[1].toFixed(2)}, rockUp + (rockLow - 0.5) * 0.3) * rockDustDepth;
 diffuseColor.rgb = mix(diffuseColor.rgb, rockDustTone * (0.85 + rockGrain * 0.3), rockDust);
+}
+if (rockSnow > 0.0) {
 float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].toFixed(2)}, rockUp) * min(1.0, rockSnow / ${rockCap.slope.toFixed(2)});
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);
+}`,
       )
+    skipSun(shader)
   }
   material.customProgramCacheKey = () => (loose ? 'rock-surface-loose' : 'rock-surface')
 }
@@ -298,7 +309,7 @@ plantCast = 0.5;
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
 #ifdef USE_ALPHATEST
-vec3 plantSky = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+vec3 plantSky = viewMatrix[1].xyz;
 normal -= 2.0 * min(dot(normal, plantSky), 0.0) * plantSky;
 normal = normalize(normal + plantSky * ${plantLook.skyward.toFixed(2)});
 #endif`,
@@ -313,13 +324,15 @@ diffuseColor.rgb *= mix(plantLow, plantHigh, plantCast);`,
       .replace(
         '#include <opaque_fragment>',
         `#if NUM_DIR_LIGHTS > 0
-float plantThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 3.0) * plantLift;
+float plantThrough = max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0);
+plantThrough *= plantThrough * plantThrough * plantLift;
 float plantReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3;
 float plantSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(plantReach, 0.0001), 0.0, 1.0);
 outgoingLight += diffuseColor.rgb * directionalLights[0].color * terrainLit.y * RECIPROCAL_PI * plantThrough * plantBacklight * mix(0.25, 1.0, plantSunlit);
 #endif
 #include <opaque_fragment>`,
       )
+    skipSun(shader)
   }
   material.customProgramCacheKey = () => 'grounded-muted-plant'
 }

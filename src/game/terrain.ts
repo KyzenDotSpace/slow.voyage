@@ -48,6 +48,7 @@ import {
   grassVertexBody,
   grassVertexHead,
   grassVertexNormal,
+  lightGrass,
   slopeHeight,
   turfUniforms,
   vergeBand,
@@ -575,6 +576,7 @@ export class Terrain {
           `#include <alphatest_fragment>\n${grassFragmentColor}`,
         )
         .replace('#include <opaque_fragment>', grassLighting)
+      lightGrass(shader)
     }
     this.bladeMaterial.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
     this.bladeMaterial.userData.fadeEnd = grassViewDistance.end
