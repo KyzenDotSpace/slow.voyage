@@ -4,12 +4,14 @@
 | 22 land/22-hold | c84928c1326d | f1765e04bfc24cb6c17051e1005261ba7d61b5b0 | 5216 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 23 land/23-corner | fbe1a7c60cd4 | 6e2f191b48ffc4a5fe4400729cde4ab233ae3a4c | 5217 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 | 22 land/22-corner | b658f4484e94 | 0bf1d889af7eff3a5ad125ab014b32e9ef68840c | 5117 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 23 land/23-hold | b2259605cf68 | 6e2f191b48ffc4a5fe4400729cde4ab233ae3a4c | 5217 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 
 A count stands in the table only when that run has ended.
 
 - land/21 is on main now as 7f22d16 (#461). Its tree there is the one checked here.
 - The next steps came again in another order, as land/22-corner and land/23-hold.
-- land/23-hold has the same tree as land/23-corner, letter for letter. Its own check is running, and land/24-long-drive follows.
+- land/23-hold has the same tree as land/23-corner, letter for letter. Both were checked.
+- land/24-long-drive, land/25-lean-ground and land/26-lean-forest are being checked in this order.
 
 ## Failures
 
