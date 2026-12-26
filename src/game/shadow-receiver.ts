@@ -18,3 +18,23 @@ export function receiveUnbiasedShadows(material: Material) {
   }
   material.customProgramCacheKey = () => `${key}-unbiased-receiver`
 }
+
+const softSum = /shadow = \(\s*(planeShadow\([\s\S]*?planeLift \))\s*\) \* 0\.2;/
+
+export function leanShadowReads(chunk: string) {
+  const found = softSum.exec(chunk)?.[1]
+  if (!found) return chunk
+  const reads = found.split(/\s*\+\s*(?=planeShadow\()/)
+  if (reads.length !== 5) return chunk
+  const [first, second, ...rim] = reads
+  return chunk.replace(
+    softSum,
+    () => `float shadowRim = ${rim.join(' + ')};
+				if ( shadowRim < 0.001 || shadowRim > 2.999 ) shadow = shadowRim / 3.0;
+				else shadow = ( shadowRim + ${first} + ${second} ) * 0.2;`,
+  )
+}
+
+export function readShadowsLean() {
+  ShaderChunk.shadowmap_pars_fragment = leanShadowReads(ShaderChunk.shadowmap_pars_fragment)
+}

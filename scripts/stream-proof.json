@@ -8,7 +8,7 @@
     "farm tile 79": "c6d5d2a5",
     "waterfall tile 62": "6cd6d257",
     "ground node": "eaff2855",
-    "scenery node": "006fd4a1",
+    "scenery node": "ed259b81",
     "garage": "83e28fc5"
   },
   "canyon": {
@@ -19,7 +19,7 @@
     "landmark tile 5": "48a07400",
     "farm tile 49": "9b7f7ca2",
     "ground node": "d0534131",
-    "scenery node": "a57768ed",
+    "scenery node": "2f246945",
     "garage": "13c91afe"
   },
   "desert": {
@@ -40,7 +40,7 @@
     "farm tile 13": "3da4422a",
     "waterfall tile 22": "7fda6912",
     "ground node": "152dc67e",
-    "scenery node": "d2cb00fc",
+    "scenery node": "cd9eb9ec",
     "garage": "2b37fea1"
   },
   "forest": {
@@ -51,7 +51,7 @@
     "landmark tile 6": "23be2633",
     "waterfall tile 17": "6d931bf8",
     "ground node": "9cba3232",
-    "scenery node": "482fb642",
+    "scenery node": "3d8f8792",
     "garage": "35f51403"
   },
   "highlands": {
@@ -61,7 +61,7 @@
     "landmark tile 5": "b998829f",
     "farm tile 5": "b998829f",
     "ground node": "101c11a5",
-    "scenery node": "bcb9f731",
+    "scenery node": "965edc49",
     "garage": "e9000c81"
   },
   "jungle": {
@@ -72,7 +72,7 @@
     "landmark tile 8": "b9f331ce",
     "waterfall tile 77": "4f4503a8",
     "ground node": "a192d571",
-    "scenery node": "f674161b",
+    "scenery node": "cd3de46b",
     "garage": "2e4f5583"
   }
 }

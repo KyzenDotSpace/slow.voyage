@@ -1,13 +1,14 @@
 import * as THREE from 'three'
 import { BufferSwap } from './buffer-swap'
 import { drawRank, rankObject } from './draw-order'
-import { shadowLayer } from './shadow-layer'
+import { crownRun, ShadowCover, ShadowReach, shadowLayer } from './shadow-layer'
 import { leavesOnly } from './shrub-stems'
 import { finished, type Steps } from './steps'
 import { uploads } from './upload-desk'
 
 export const treePooling = {
   cell: 30,
+  shadeCell: 15,
   viewLayer: 5,
   mirrorLayer: 6,
   least: 64,
@@ -37,7 +38,8 @@ export type PoolPass = 'view' | 'far' | 'mirror' | 'shade'
 
 type Shelf = PoolPass | ViewBand
 
-const shelves: readonly Shelf[] = [...viewBands.names, 'far', 'mirror', 'shade']
+const seenShelves: readonly Shelf[] = [...viewBands.names, 'far', 'mirror']
+const shelves: readonly Shelf[] = [...seenShelves, 'shade']
 
 const shelfRank = {
   beside: drawRank.beside,
@@ -78,7 +80,7 @@ interface Cell {
 
 interface Source {
   mesh: THREE.InstancedMesh
-  crown: THREE.Material | null
+  crown: boolean
   fading: boolean
   far: FarPlant | null
   key: string
@@ -88,6 +90,10 @@ interface Source {
   colors: number
   place: THREE.Vector3
   cells: Cell[]
+  material: THREE.Material
+  kind: Kind | null
+  thin: Kind | null
+  shade: { cells: Cell[]; box: THREE.Box3; matrices: number; count: number; on: boolean }
 }
 
 interface Held {
@@ -115,6 +121,7 @@ interface Pool {
 
 interface Kind {
   source: THREE.InstancedMesh
+  material: THREE.Material
   geometry: THREE.BufferGeometry
   pools: Partial<Record<Shelf, Pool>>
   picks: Record<Shelf, Picks>
@@ -138,6 +145,8 @@ const instance = new THREE.Matrix4()
 const corner = new THREE.Vector3()
 const ahead = new THREE.Vector3()
 const root = new THREE.Vector3()
+const away = new THREE.Vector3()
+const bounds = new THREE.Box3()
 const seating = 65536
 const lifted = {
   keys: new Float64Array(0),
@@ -181,9 +190,7 @@ export function placeOf(
 export type PlantCells = Map<string, { box: THREE.Box3; members: number[] }>
 
 function crownLayers(mesh: THREE.InstancedMesh, whole: boolean) {
-  mesh.layers.disableAll()
-  mesh.layers.enable(shadowLayer)
-  mesh.layers.enable(treePooling.mirrorLayer)
+  mesh.layers.set(treePooling.mirrorLayer)
   if (whole) mesh.layers.enable(0)
 }
 
@@ -214,6 +221,32 @@ export function* gridSteps(
     cell.members.push(index)
     cell.box.expandByPoint(corner.copy(sphere.center).subScalar(sphere.radius))
     cell.box.expandByPoint(corner.copy(sphere.center).addScalar(sphere.radius))
+  }
+  return cells
+}
+
+export function* shadeSteps(
+  mesh: THREE.InstancedMesh,
+  place: THREE.Vector3,
+  batch: number,
+): Steps<PlantCells> {
+  const { geometry } = mesh
+  if (!geometry.boundingBox) geometry.computeBoundingBox()
+  const shape = geometry.boundingBox as THREE.Box3
+  const cells: PlantCells = new Map()
+  for (let index = 0; index < mesh.count; index++) {
+    if (index && index % batch === 0) yield
+    mesh.getMatrixAt(index, instance)
+    const x = (instance.elements[12] as number) + place.x
+    const z = (instance.elements[14] as number) + place.z
+    const key = `${Math.floor(x / treePooling.shadeCell)}/${Math.floor(z / treePooling.shadeCell)}`
+    let cell = cells.get(key)
+    if (!cell) {
+      cell = { box: new THREE.Box3(), members: [] }
+      cells.set(key, cell)
+    }
+    cell.members.push(index)
+    cell.box.union(bounds.copy(shape).applyMatrix4(instance).translate(place))
   }
   return cells
 }
@@ -307,30 +340,37 @@ export class TreePool {
   private eye = new THREE.Frustum()
   private spot = new THREE.Vector3()
   private sun = new THREE.Frustum()
+  private reach = new ShadowReach()
+  private middle = new THREE.Vector3()
+  private shadeStale = true
+  private cover = new ShadowCover()
   private seen = new THREE.Matrix4()
   private banded = new THREE.Vector3(Number.NaN, 0, 0)
   private queue: Pool[] = []
   constructor(public parent: THREE.Object3D) {
     this.group.name = 'tree-pool'
     this.group.matrixAutoUpdate = false
+    this.group.add(this.cover.mesh)
     parent.add(this.group)
   }
   adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
     if (this.sources.has(mesh)) return
     mesh.layers.disableAll()
-    this.enter(mesh, far, null)
+    this.enter(mesh, far, false)
   }
-  adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells) {
+  adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells, shades: PlantCells) {
     if (this.sources.has(mesh)) return
-    const source = this.enter(mesh, null, mesh.material as THREE.Material)
+    const source = this.enter(mesh, null, true)
+    mesh.castShadow = false
     crownLayers(mesh, false)
-    source.count = mesh.count
-    source.matrices = mesh.instanceMatrix.version
+    source.count = source.shade.count = mesh.count
+    source.matrices = source.shade.matrices = mesh.instanceMatrix.version
     source.colors = mesh.instanceColor?.version ?? -1
     placeOf(mesh, true, source.place)
-    source.cells = this.cellsOf(source, cells)
+    source.cells = this.cellsOf(source, source.cells, cells)
+    this.keepShades(source, shades)
   }
-  private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: THREE.Material | null) {
+  private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: boolean) {
     const source: Source = {
       mesh,
       crown,
@@ -343,9 +383,16 @@ export class TreePool {
       colors: -1,
       place: new THREE.Vector3(),
       cells: [],
+      material: mesh.material as THREE.Material,
+      kind: null,
+      thin: null,
+      shade: { cells: [], box: new THREE.Box3(), matrices: -1, count: -1, on: false },
     }
     this.sources.set(mesh, source)
-    mesh.addEventListener('dispose', () => this.sources.delete(mesh))
+    mesh.addEventListener('dispose', () => {
+      this.sources.delete(mesh)
+      this.shadeStale = true
+    })
     return source
   }
   get adopted() {
@@ -361,14 +408,8 @@ export class TreePool {
       return pool ? [pool.mesh] : []
     })
   }
-  private standing(source: Source) {
-    const { mesh, crown } = source
-    const fading = mesh.material !== crown
-    if (fading !== source.fading) {
-      source.fading = fading
-      crownLayers(mesh, fading)
-    }
-    if (fading || !mesh.count) return false
+  private shown({ mesh }: Source) {
+    if (!mesh.count) return false
     let at: THREE.Object3D | null = mesh
     while (at && at !== this.parent) {
       if (!at.visible) return false
@@ -376,8 +417,17 @@ export class TreePool {
     }
     return at !== null
   }
+  private whole(source: Source) {
+    const { mesh, material } = source
+    const fading = mesh.material !== material
+    if (fading !== source.fading) {
+      source.fading = fading
+      crownLayers(mesh, fading)
+    }
+    return !fading
+  }
   private live(source: Source) {
-    if (source.crown) return this.standing(source)
+    if (source.crown) return this.shown(source)
     const { mesh } = source
     const group = mesh.parent
     return Boolean(
@@ -412,18 +462,27 @@ export class TreePool {
         .multiplyMatrices(shadowCamera.projectionMatrix, shadowCamera.matrixWorldInverse)
         .multiply(this.parent.matrixWorld)
       this.sun.setFromProjectionMatrix(this.seen, shadowCamera.coordinateSystem)
+      this.middle.setFromMatrixPosition(light.target.matrixWorld).sub(root)
+      if (this.reach.follow(this.eye, this.sun, shadowCamera.getWorldDirection(away), this.middle))
+        this.shadeStale = true
+      this.cover.aim(this.eye, shadowCamera, root)
     }
     const sorting = !(
       Math.hypot(this.spot.x - this.banded.x, this.spot.z - this.banded.z) < viewBands.step
     )
     if (sorting) this.banded.copy(this.spot)
-    for (const kind of this.kinds.values()) for (const pass of shelves) kind.picks[pass].count = 0
+    for (const kind of this.kinds.values())
+      for (const pass of seenShelves) kind.picks[pass].count = 0
     for (const source of this.sources.values()) {
-      if (!this.live(source)) continue
+      const live = this.live(source)
+      this.watch(source, live && shading && (source.crown || source.mesh.castShadow))
+      if (source.crown && !this.whole(source)) continue
+      if (!live) continue
       this.survey(source)
-      const kind = this.kindOf(source.key, source.mesh, source.mesh.geometry)
+      source.kind ??= this.kindOf(source.key, source, source.mesh.geometry)
       const { far } = source
-      const thin = far ? this.kindOf(source.farKey, source.mesh, far.geometry) : null
+      if (far) source.thin ??= this.kindOf(source.farKey, source, far.geometry)
+      const { kind, thin } = source
       for (const cell of source.cells) {
         if (!source.crown) kind.picks.mirror.push(cell)
         if (sorting || cell.band < 0) cell.band = bandOf(reachOf(cell.box, this.spot), cell.band)
@@ -433,14 +492,50 @@ export class TreePool {
           if (!thin || !cell.far) kind.picks[viewBands.names[cell.band] as ViewBand].push(cell)
           else if (!far?.low || depth < fogged) thin.picks.far.push(cell)
         }
-        if (shading && !source.crown && source.mesh.castShadow && this.sun.intersectsBox(cell.box))
-          kind.picks.shade.push(cell)
       }
     }
     for (const kind of this.kinds.values())
-      for (const pass of shelves) this.fill(kind, pass, kind.picks[pass])
+      for (const pass of seenShelves) this.fill(kind, pass, kind.picks[pass])
+    if (this.shadeStale) this.shadeAll()
     if (sorting) this.enqueue()
     this.arrange()
+  }
+  private watch({ mesh, shade }: Source, on: boolean) {
+    if (
+      shade.on === on &&
+      (!on || (shade.count === mesh.count && shade.matrices === mesh.instanceMatrix.version))
+    )
+      return
+    shade.on = on
+    this.shadeStale = true
+  }
+  private shadeAll() {
+    this.shadeStale = false
+    for (const kind of this.kinds.values()) kind.picks.shade.count = 0
+    for (const source of this.sources.values()) if (source.shade.on) this.shade(source)
+    for (const kind of this.kinds.values()) this.fill(kind, 'shade', kind.picks.shade)
+  }
+  private shade(source: Source) {
+    const { mesh, shade } = source
+    if (shade.count !== mesh.count || shade.matrices !== mesh.instanceMatrix.version)
+      this.surveyShade(source)
+    if (!this.reach.box(shade.box)) return
+    source.kind ??= this.kindOf(source.key, source, mesh.geometry)
+    const { picks } = source.kind
+    for (const cell of shade.cells) if (this.reach.box(cell.box)) picks.shade.push(cell)
+  }
+  private surveyShade(source: Source) {
+    const { mesh, shade, place } = source
+    shade.count = mesh.count
+    shade.matrices = mesh.instanceMatrix.version
+    placeOf(mesh, source.crown, place)
+    this.keepShades(source, finished(shadeSteps(mesh, place, Number.POSITIVE_INFINITY)))
+  }
+  private keepShades(source: Source, cells: PlantCells) {
+    const { shade } = source
+    shade.cells = this.cellsOf(source, shade.cells, cells)
+    shade.box.makeEmpty()
+    for (const { box } of shade.cells) shade.box.union(box)
   }
   private enqueue() {
     for (let band = 0; band < viewBands.sorted; band++)
@@ -518,11 +613,11 @@ export class TreePool {
     source.count = mesh.count
     source.matrices = matrices
     source.colors = colors
-    placeOf(mesh, source.crown !== null, source.place)
-    source.cells = this.cellsOf(source, gridOf(mesh, source.place))
+    placeOf(mesh, source.crown, source.place)
+    source.cells = this.cellsOf(source, source.cells, gridOf(mesh, source.place))
   }
-  private cellsOf(source: Source, cells: PlantCells) {
-    const known = new Map(source.cells.map((cell) => [cell.key, cell]))
+  private cellsOf(source: Source, before: Cell[], cells: PlantCells) {
+    const known = new Map(before.map((cell) => [cell.key, cell]))
     return Array.from(cells, ([key, { box, members }]): Cell => {
       const cell = known.get(key)
       if (!cell)
@@ -542,11 +637,12 @@ export class TreePool {
       return cell
     })
   }
-  private kindOf(key: string, source: THREE.InstancedMesh, geometry: THREE.BufferGeometry) {
+  private kindOf(key: string, { mesh, material }: Source, geometry: THREE.BufferGeometry) {
     let kind = this.kinds.get(key)
     if (!kind) {
       kind = {
-        source,
+        source: mesh,
+        material,
         geometry,
         pools: {},
         picks: {
@@ -792,7 +888,7 @@ export class TreePool {
     pool.ahead.matrices.renew(ranges, lay('matrices'))
     pool.ahead.shift.renew(ranges, lay('shifts'))
   }
-  private open({ source, geometry: shape }: Kind, pass: Shelf, total: number): Pool {
+  private open({ source, material, geometry: shape }: Kind, pass: Shelf, total: number): Pool {
     const geometry = new THREE.BufferGeometry()
     geometry.setIndex(shape.index)
     for (const [name, attribute] of Object.entries(shape.attributes))
@@ -803,7 +899,11 @@ export class TreePool {
       geometry.drawRange = { ...shape.drawRange }
       leavesOnly(geometry, shape)
     }
-    const mesh = new THREE.InstancedMesh(geometry, source.material, 0)
+    if (pass === 'shade') {
+      const { start, count } = geometry.drawRange
+      geometry.setDrawRange(start, Math.min(count, crownRun(shape) - start))
+    }
+    const mesh = new THREE.InstancedMesh(geometry, material, 0)
     mesh.name = `tree-pool-${pass}`
     rankObject(mesh, shelfRank[pass])
     mesh.frustumCulled = false
@@ -853,6 +953,7 @@ export class TreePool {
     this.empty(pool)
   }
   clear() {
+    this.shadeStale = true
     for (const kind of this.kinds.values())
       for (const pass of shelves) {
         const pool = kind.pools[pass]
@@ -872,6 +973,7 @@ export class TreePool {
     this.kinds.clear()
     this.sources.clear()
     this.queue.length = 0
+    this.cover.dispose()
     this.parent.remove(this.group)
   }
 }
