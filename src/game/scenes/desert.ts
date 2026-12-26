@@ -20,8 +20,10 @@ import tussockUrl from '../../assets/scenes/desert/tussock.glb?url'
 import welwitschiaUrl from '../../assets/scenes/desert/welwitschia.glb?url'
 import windpumpUrl from '../../assets/scenes/desert/windpump.glb?url'
 import { latticeValue, smoothStep } from '../field'
-import type { FieldTones, Landform, RoadsideKind, Scene } from './scene'
+import type { FieldTones, Landform, PlantGrade, RoadsideKind, Scene } from './scene'
 import { dryPlant, quiver } from './stock'
+
+const paleWood: PlantGrade = { tone: [1.4, 1.22, 0.98], keep: 0.72, through: 0, fill: 1.5 }
 
 const road = [20, 3, 12.5] as const
 
@@ -306,35 +308,43 @@ const kokerboom: RoadsideKind = {
   solid: 0.16,
   rise: 1.24,
   glow: 2.1,
+  grade: paleWood,
 }
-const snag: RoadsideKind = { url: snagUrl, size: [3.2, 5.5], solid: 0.06, rise: 0.93, glow: 1.3 }
+const snag: RoadsideKind = {
+  url: snagUrl,
+  size: [3.2, 5.5],
+  solid: 0.06,
+  rise: 0.93,
+  glow: 1.3,
+  grade: { ...paleWood, tone: [3.8, 3.1, 2.3], dusk: 1 },
+}
 const hoodia: RoadsideKind = {
   url: hoodiaUrl,
   size: [0.6, 1.1],
   solid: 0,
   glow: 1.5,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.7, 1.6, 1.45], fill: 1.8 },
 }
 const welwitschia: RoadsideKind = {
   url: welwitschiaUrl,
   size: [1.4, 3.2],
   solid: 0,
   glow: 1.6,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.35, 1.2, 1.1], fill: 1.4 },
 }
 const tussock: RoadsideKind = {
   url: tussockUrl,
   size: [0.5, 1],
   solid: 0,
   glow: 1.5,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.8, 1.5, 1.05], fill: 1.8, dusk: 0.35 },
 }
 const devilthorn: RoadsideKind = {
   url: devilthornUrl,
   size: [1.2, 2.6],
   solid: 0,
   glow: 1.6,
-  grade: { ...dryPlant, keep: 0.56 },
+  grade: { ...dryPlant, keep: 0.56, fill: 1, dusk: 0.47 },
 }
 const scrub: RoadsideKind = {
   url: dollarbushUrl,
@@ -342,7 +352,7 @@ const scrub: RoadsideKind = {
   size: [0.7, 1.5],
   solid: 0,
   glow: 1.7,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.5, 1.28, 1.2], keep: 0.55, fill: 1.5, dusk: 0.52 },
 }
 const windpump: RoadsideKind = {
   url: windpumpUrl,
@@ -354,6 +364,7 @@ const windpump: RoadsideKind = {
   solid: 0.45,
   rise: 1.38,
   glow: 1.2,
+  grade: { tone: [1, 1, 1], keep: 0.72, fill: 0 },
 }
 const deadvlei: RoadsideKind = {
   url: deadvleiUrl,
@@ -365,6 +376,7 @@ const deadvlei: RoadsideKind = {
   solid: 0.035,
   rise: 0.56,
   glow: 5,
+  grade: { ...paleWood, tone: [1.1, 1, 0.85], dusk: 0.9 },
 }
 
 const highest = road[0] + road[1] + road[2]
@@ -449,7 +461,7 @@ export const desert: Scene = {
     cobble,
     flagstone,
     kopje,
-    quiver,
+    quiver: { ...quiver, grade: paleWood },
     kokerboom,
     scrub,
     snag,
@@ -542,17 +554,25 @@ export const desert: Scene = {
   landform,
   leafage: {
     tone: [1.2, 1.15, 1.2],
-    turned: [1.72, 1.76, 2.2],
-    keep: 0.6,
-    flatten: 0.14,
+    turned: [2.8, 2.75, 2.65],
+    keep: 0.52,
+    flatten: 0.32,
     under: 0.56,
-    through: 0.4,
+    through: 0.5,
     evergreen: [0.8, 0.76, 0.8],
     shrub: [0.95, 0.97, 1.05],
     stem: [0.1, 0.078, 0.058],
-    variety: [0.14, 0.34],
+    kinds: {
+      broadleaf: [1.75, 1.62, 1.65],
+      spreading: [2.8, 2.5, 2.4],
+      bush: [1.28, 1.2, 1.08],
+      leafyBush: [1.22, 1.12, 1.08],
+    },
+    olive: 0.3,
+    fill: 1,
+    variety: [0.12, 0.2],
     crowded: 0.16,
-    dust: { tone: [0.6, 0.6, 0.46], cover: 0.4 },
+    dust: { tone: [0.66, 0.64, 0.44], cover: 0.4 },
     turf: {
       tone: [0.75, 0.82, 0.6],
       keep: 0.42,

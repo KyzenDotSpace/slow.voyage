@@ -56,44 +56,63 @@ export function driftClouds(time: number, steps: number) {
 }
 
 function cloudOctaves() {
-  return cloudLayout.cells
+  const { cells, weights, edge } = cloudLayout
+  return cells
     .map((cell, index) => {
       const lift = (originLayout.step / cell).toFixed(1)
       const offset = (index * 17).toFixed(1)
-      return `cloudNoise(cloudAt / ${cell.toFixed(1)} + ${offset}, cloudSlant.z * ${lift}) * ${(cloudLayout.weights[index] ?? 0).toFixed(2)}`
+      const left = weights.slice(index + 1).reduce((sum, weight) => sum + weight, 0)
+      return `cloudMass += cloudNoise(cloudAt / ${cell.toFixed(1)} + ${offset}, cloudSlant.z * ${lift}) * ${(weights[index] ?? 0).toFixed(2)};${
+        left > 0
+          ? `
+  if (cloudMass >= cloudShade.y + ${edge.toFixed(2)}) return 1.0 - cloudShade.x;
+  if (cloudMass + ${left.toFixed(2)} <= cloudShade.y) return 1.0;`
+          : ''
+      }`
     })
-    .join('\n    + ')
+    .join('\n  ')
 }
 
 export const cloudShader = `uniform vec4 cloudShade;
 uniform vec4 cloudSlant;
 float cloudHash(vec2 cell) {
-  cell = mod(cell, ${cloudLayout.period.toFixed(1)});
   return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
 }
 float cloudNoise(vec2 p, float lift) {
   vec2 cell = floor(p);
   vec2 inside = p - cell;
   cell.y -= lift;
+  vec2 next = mod(cell + 1.0, ${cloudLayout.period.toFixed(1)});
+  cell = mod(cell, ${cloudLayout.period.toFixed(1)});
   inside = inside * inside * (3.0 - 2.0 * inside);
-  return mix(mix(cloudHash(cell), cloudHash(cell + vec2(1.0, 0.0)), inside.x), mix(cloudHash(cell + vec2(0.0, 1.0)), cloudHash(cell + vec2(1.0)), inside.x), inside.y);
+  return mix(mix(cloudHash(cell), cloudHash(vec2(next.x, cell.y)), inside.x), mix(cloudHash(vec2(cell.x, next.y)), cloudHash(next), inside.x), inside.y);
 }
 float cloudLight(vec3 viewPosition) {
   if (cloudShade.x <= 0.0) return 1.0;
   vec3 cloudWorld = (viewPosition - viewMatrix[3].xyz) * mat3(viewMatrix);
   vec2 cloudAt = cloudWorld.xz - cloudSlant.xy * cloudWorld.y + cloudShade.zw;
-  float cloudMass = ${cloudOctaves()};
+  float cloudMass = 0.0;
+  ${cloudOctaves()}
   return 1.0 - cloudShade.x * smoothstep(cloudShade.y, cloudShade.y + ${cloudLayout.edge.toFixed(2)}, cloudMass);
 }
 `
 
 const sunShadow = 'directionalLightShadow = directionalLightShadows[ i ];'
+const sunBounce =
+  /#endif\s*(RE_Direct\( directLight, [^;]*;)(?=\s*}\s*#pragma unroll_loop_end\s*#endif\s*#if \( NUM_RECT_AREA_LIGHTS)/
+const sunLeft =
+  'if ( max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) > 0.0 )'
 
 export function cloudedSun(chunk: string) {
-  if (!chunk.includes(sunShadow) || chunk.includes('cloudLight')) return chunk
+  if (!chunk.includes(sunShadow) || !sunBounce.test(chunk) || chunk.includes('cloudLight'))
+    return chunk
   return chunk.replace(
-    sunShadow,
-    `${sunShadow}\n\t\tdirectLight.color *= cloudLight( geometryPosition );`,
+    sunBounce,
+    `#endif
+		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
+		${sunLeft} directLight.color *= cloudLight( geometryPosition );
+		#endif
+		${sunLeft} $1`,
   )
 }
 

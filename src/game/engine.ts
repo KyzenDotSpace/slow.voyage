@@ -1708,6 +1708,7 @@ export class RoadEngine {
       settings.landscape !== this.settings.landscape ||
       settings.season !== this.settings.season ||
       snowLies(settings) !== snowLies(this.settings)
+    const landChange = settings.landscape !== this.settings.landscape
     const assistanceChange = settings.autodriveMode !== this.settings.autodriveMode
     if (roadChange || vehicleChange || settings.laneCruise !== this.settings.laneCruise)
       this.pilot.reset()
@@ -1757,6 +1758,7 @@ export class RoadEngine {
       this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
     this.dressGround(refresh, budget.detail)
+    if (refresh && this.rendered) void this.terrain.open.far.warm((far) => this.compileAside(far))
     this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
@@ -1767,7 +1769,19 @@ export class RoadEngine {
     this.configureShadows(graphicsBudget(this.renderer, this.shadowQuality))
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
-    if (chosenQuality && this.rendered) this.precompile()
+    if (landChange && this.rendered) void this.warmLand()
+    else if (chosenQuality && this.rendered) this.precompile()
+  }
+  async warmLand() {
+    if (this.software) return
+    await this.compiling
+    if (this.disposed) return
+    const warming = this.sceneSpecimens()
+    this.precompile()
+    await this.compiling
+    warming.group.removeFromParent()
+    await this.warmLowered(warming.group)
+    warming.dispose()
   }
   dressGround(refresh: boolean, detail: 'high' | 'low') {
     const scatter = this.scatter
@@ -2178,6 +2192,7 @@ export class RoadEngine {
       beamHaze(profile.fog, profile.wet || profile.snow, night, profile.shroud) * this.lampGloom
     this.beamHazeDry = beamHaze(profile.fog, false, night, profile.shroud) * this.lampGloom
     this.terrain.setNight(night)
+    this.terrain.lightGround(profile.dim)
     setCloudSky(this.settings.weather, profile)
     this.terrain.light.setSun(profile.sunHeight)
     this.cloudBase = cloudShade.value[0] ?? 0

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { BufferSwap, originAhead } from './buffer-swap'
 import type { ObstacleMaterial } from './collision'
+import { litPlant } from './dry-leaves'
 import { fault, latticeValue } from './field'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { lightened, simplifierReady } from './light-model'
@@ -251,15 +252,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => valu
 export function plantGrade(grade?: PlantGrade) {
   const cast = grade?.cast ?? plantLook.cast
   const [red, green, blue] = grade?.tone ?? [1, 1, 1]
+  const low = new THREE.Vector3(red * (1 - cast), green * (1 - cast * 0.5), blue * (1 - cast * 0.7))
+  const high = new THREE.Vector3(
+    red * (1 + cast),
+    green * (1 + cast * 0.4),
+    blue * (1 - cast * 0.6),
+  )
   return {
-    plantLow: {
-      value: new THREE.Vector3(red * (1 - cast), green * (1 - cast * 0.5), blue * (1 - cast * 0.7)),
-    },
-    plantHigh: {
-      value: new THREE.Vector3(red * (1 + cast), green * (1 + cast * 0.4), blue * (1 - cast * 0.6)),
-    },
+    plantLow: { value: low },
+    plantHigh: { value: high },
     plantKeep: { value: grade?.keep ?? plantLook.keep },
     plantBacklight: { value: grade?.through ?? plantLook.through },
+    ...(grade?.fill === undefined ? {} : litPlant(grade, grade.fill, low, high)),
   }
 }
 
@@ -270,6 +274,7 @@ export function shadePlant(
   grade?: PlantGrade,
 ) {
   const graded = plantGrade(grade)
+  const lit = grade?.fill !== undefined
   const span = { value: new THREE.Vector2(base, Math.max(rise, 0.001)) }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.plantSpan = span
@@ -320,8 +325,19 @@ outgoingLight += diffuseColor.rgb * directionalLights[0].color * terrainLit.y * 
 #endif
 #include <opaque_fragment>`,
       )
+    if (lit)
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float plantFill;')
+        .replace(
+          '#include <opaque_fragment>',
+          `#if NUM_HEMI_LIGHTS > 0
+outgoingLight += diffuseColor.rgb * hemisphereLights[0].groundColor * plantFill;
+#endif
+#include <opaque_fragment>`,
+        )
   }
-  material.customProgramCacheKey = () => 'grounded-muted-plant'
+  material.customProgramCacheKey = () =>
+    lit ? 'grounded-muted-plant-filled' : 'grounded-muted-plant'
 }
 
 export function soilLine(

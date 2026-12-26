@@ -85,7 +85,7 @@ test('the open patchwork is one uniform gated branch that reads noise only past 
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  meadow.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  meadow.write(shader)
   const from = shader.fragmentShader.indexOf('if (fieldPatchwork > 0.0) {')
   expect(from).toBeGreaterThan(0)
   const branch = shader.fragmentShader.slice(

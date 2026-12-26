@@ -1,0 +1,396 @@
+import { expect, test } from 'bun:test'
+import * as THREE from 'three'
+import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
+import { type Landscape, landscapeIds } from './landscapes'
+import { roadProfile, roadways } from './road'
+import { RoadSurface, roadWearLook } from './road-surface'
+import { chunked, type Probe, type Sampler, shaderProbe } from './shader-probe'
+import { defaults, random } from './world'
+
+const outputs = ['diffuseColor', 'roughnessFactor', 'roadRelief', 'roadPuddle']
+const kept = ['map_fragment']
+const helpers = `float mod(float a, float b) { return a - b * floor(a / b); }
+float radians(float angle) { return angle * 0.017453292; }
+float tan(float angle) { return sin(angle) / cos(angle); }
+vec4 textureGrad(sampler2D held, vec2 place, vec2 across, vec2 down) { return texture2D(held, place); }
+vec4 textureLod(sampler2D held, vec2 place, float level) { return texture2D(held, place); }
+float shelterAt(vec3 place) { return 0.0; }
+`
+
+function closing(source: string, start: number) {
+  let depth = 0
+  for (let at = source.indexOf('{', start); at < source.length; at++) {
+    if (source[at] === '{') depth++
+    if (source[at] === '}' && --depth === 0) return at + 1
+  }
+  return source.length
+}
+
+function without(source: string, opening: string) {
+  let text = source
+  for (let at = text.indexOf(opening); at >= 0; at = text.indexOf(opening))
+    text = text.slice(0, at) + text.slice(closing(text, at))
+  return text
+}
+
+function compiled(landscape?: Landscape) {
+  const flat = new THREE.Texture()
+  const road = new RoadSurface(
+    flat,
+    { albedo: flat, normal: flat, orm: flat },
+    { value: null },
+    { value: 0 },
+    true,
+    roadways.normal,
+    landscape,
+  )
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  const marking = { ...shader }
+  road.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  road.marking.material.onBeforeCompile(marking, {} as THREE.WebGLRenderer)
+  const keys = [road.material, road.marking.material].map((held) => held.customProgramCacheKey())
+  return { ...shader, marking, road, keys }
+}
+
+function pixelParts(fragment: string) {
+  const [head = '', main = ''] = fragment.split('void main() {')
+  const own = head.slice(head.indexOf('varying vec2 roadPosition;'))
+  const plain = ['float shelterAt(', 'float shelterPool(', 'float dippedBeam(']
+    .reduce(without, own)
+    .replace(/#define .*/g, '')
+    .replace(/uniform [^;]*\[[^;]*;/g, '')
+    .replace(/#include.*/g, '')
+  const macros = [...own.matchAll(/#define (\w+) (.*)/g)]
+  const body = without(
+    main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('normal = perturbNormalArb')),
+    'for (int tap',
+  )
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.98;')
+    .replace('#include <normal_fragment_maps>', '')
+  const spelled = macros.reduce(
+    (text, [, name = '', value = '']) =>
+      text.replace(new RegExp(`\\b${name}\\b`, 'g'), `(${value})`),
+    body,
+  )
+  return { head: plain, body: spelled }
+}
+
+const inputs = `varying vec2 vMapUv; varying vec3 vViewPosition; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec3 diffuse; uniform vec4 diffuseColor; uniform vec3 normal; uniform vec3 nonPerturbedNormal;
+${helpers}`
+
+function pixelProbe({ head, body }: { head: string; body: string }) {
+  return shaderProbe(
+    inputs + head,
+    chunked(body, kept).replace(/#ifdef USE_MAP|#ifdef DECODE_VIDEO[\s\S]*?#endif|#endif/g, ''),
+    outputs,
+  )
+}
+
+function mapped(name: string, size: number, parts: number, texels: ArrayLike<number>): Sampler {
+  const levels = [Array.from(texels)]
+  for (let wide = size; wide > 1; wide /= 2) {
+    const last = levels[levels.length - 1] ?? []
+    const half = wide / 2
+    levels.push(
+      Array.from({ length: half * half * parts }, (_, at) => {
+        const cell = Math.floor(at / parts)
+        const row = Math.floor(cell / half) * 2
+        const column = (cell % half) * 2
+        const texel = (x: number, y: number) =>
+          last[((row + y) * wide + column + x) * parts + (at % parts)] ?? 0
+        return (texel(0, 0) + texel(1, 0) + texel(0, 1) + texel(1, 1)) / 4
+      }),
+    )
+  }
+  const flat = (level: number, u: number, v: number) => {
+    const at = Math.min(level, levels.length - 1)
+    const wide = size / 2 ** at
+    const x = u * wide - 0.5
+    const y = v * wide - 0.5
+    const [column, row] = [Math.floor(x), Math.floor(y)]
+    const wrap = (value: number) => ((value % wide) + wide) % wide
+    const texel = (right: number, below: number, part: number) =>
+      levels[at]?.[(wrap(row + below) * wide + wrap(column + right)) * parts + part] ?? 0
+    return Array.from({ length: parts }, (_, part) => {
+      const top = texel(0, 0, part) * (1 - x + column) + texel(1, 0, part) * (x - column)
+      const bottom = texel(0, 1, part) * (1 - x + column) + texel(1, 1, part) * (x - column)
+      return top * (1 - y + row) + bottom * (y - row)
+    })
+  }
+  return {
+    name,
+    read(u, v, across = [0, 0], down = [0, 0]) {
+      const lod = Math.log2(Math.max(1, Math.hypot(...across) * size, Math.hypot(...down) * size))
+      const level = Math.floor(lod)
+      const near = flat(level, u, v)
+      const far = flat(level + 1, u, v)
+      return near.map((value, part) => value * (1 - lod + level) + (far[part] ?? 0) * (lod - level))
+    },
+  }
+}
+
+function grain(name: string, size: number, seed: number, low: number, high: number) {
+  const rng = random(seed)
+  return mapped(
+    name,
+    size,
+    4,
+    Array.from({ length: size * size * 4 }, () => low + rng() * (high - low)),
+  )
+}
+
+const noise = mapped(
+  'noise',
+  fieldNoiseLayout.size,
+  1,
+  Array.from(fieldNoisePixels(defaults.seed), (value) => value / 255),
+)
+
+function condition(depth: number, holes: number): Sampler {
+  const slow = grain('condition', 16, 23, 0, 1)
+  return {
+    name: 'condition',
+    read(u, v) {
+      const [r = 0, g = 0, b = 0, a = 0] = slow.read(u * 0.4, v * 9)
+      return [r * depth, g, b * holes, a * 0.62]
+    },
+  }
+}
+
+interface Case {
+  wear: keyof typeof roadWearLook
+  wet: number
+  level: number
+  snow?: number
+}
+
+const cases = {
+  dry: { wear: 'worn', wet: 0, level: 2 },
+  fresh: { wear: 'fresh', wet: 0, level: 2 },
+  broken: { wear: 'broken', wet: 0, level: 2 },
+  rain: { wear: 'worn', wet: 1, level: 0.46 },
+  snow: { wear: 'worn', wet: 0.4, level: 2, snow: 1 },
+} satisfies Record<string, Case>
+
+const reaches = [5, 9, 16, 30, 70, 160] as const
+
+function display(value: number) {
+  const light = Math.max(0, Math.min(1, value))
+  return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055)
+}
+
+function vertexProbe(landscape?: Landscape) {
+  const { vertexShader } = compiled(landscape)
+  const from = vertexShader.indexOf('roadPosition = (modelMatrix')
+  const [head = ''] = vertexShader.split('void main() {')
+  const own = [...head.matchAll(/varying \w+ (road\w+);/g)].map(([, name = '']) => name)
+  return shaderProbe(
+    `uniform mat4 modelMatrix; attribute vec3 position; attribute vec2 uv;\n${head.slice(head.indexOf('varying vec2 roadPosition;')).replace(/#include.*/g, '')}`,
+    vertexShader.slice(from, vertexShader.indexOf('#include <', from)),
+    own,
+  )
+}
+
+async function probes() {
+  const reference = await Bun.file(new URL('./road-reference.glsl', import.meta.url)).text()
+  const [head = '', body = ''] = reference.split('void main() {')
+  return {
+    now: pixelProbe(pixelParts(compiled().fragmentShader)),
+    was: pixelProbe({ head, body }),
+    vertex: vertexProbe(),
+    bare: pixelProbe(pixelParts(compiled('jungle').fragmentShader)),
+    bareVertex: vertexProbe('jungle'),
+  }
+}
+
+let ready: ReturnType<typeof probes> | null = null
+const width = roadways.normal.halfWidth * 2
+const columns = [-width / 2, -2, -1, 0, 1, 2, width / 2].map((at) =>
+  Math.abs(at) < width / 2 ? at * roadProfile.crest : at,
+)
+const identity = {
+  columns: [
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ],
+}
+
+async function sampled(name: keyof typeof cases, count: number, landscape?: Landscape) {
+  ready ??= probes()
+  const held = await ready
+  const was = landscape ? held.now : held.was
+  const now = landscape ? held.bare : held.now
+  const { wear, wet, level, snow = 0 }: Case = cases[name]
+  const rng = random(name.length * 977 + count)
+  const shared = {
+    originSteps: 0,
+    fieldNoiseMap: noise,
+    map: grain('asphalt', 64, 5, 0.1, 0.4),
+    roadOrmMap: grain('orm', 64, 9, 0.2, 0.9),
+    roadPaths: grain('paths', 16, 3, 0, 0),
+    roadConditionMap: condition(wet > 0 ? 1.1 : 0.4, 1),
+    roadWetnessField: wet,
+    roadPuddleLevelField: level,
+    roadRainField: wet >= 1 ? 1 : 0,
+    roadSnowField: snow,
+    roadWear: roadWearLook[wear],
+    roadDirtColor: [0.27, 0.21, 0.12],
+    roadGravelColor: [0.27, 0.26, 0.22],
+    roadVerge: [0.2, 0.28, 0.06],
+    roadDryTint: [1, 1, 1],
+    roadSpan: [width, roadways.normal.lane],
+    roadPathCenter: 1e6,
+    roadProbeLive: 0,
+    diffuse: [0.55, 0.6, 0.63],
+    diffuseColor: [0.55, 0.6, 0.63, 1],
+    normal: [0, 1, 0],
+    nonPerturbedNormal: [0, 1, 0],
+  }
+  const samples: { reach: number; before: number; after: number; colour: number; rough: number }[] =
+    []
+  for (const reach of reaches)
+    for (let index = 0; index < count; index++) {
+      const across = (rng() - 0.5) * width * 0.98
+      const row = Math.floor(rng() * 6000) * 1.25
+      const cell = Math.max(
+        1,
+        columns.findIndex((at) => at > across),
+      )
+      const [left = 0, right = 1] = columns.slice(cell - 1, cell + 1)
+      const corner = (vertex: Probe, x: number, z: number) =>
+        vertex.run({
+          ...shared,
+          modelMatrix: identity,
+          position: [x, 20, z],
+          uv: [x / width + 0.5, 0],
+        }).values
+      const cornersOf = (vertex: Probe) => [
+        corner(vertex, left, -row),
+        corner(vertex, right, -row),
+        corner(vertex, left, -row - 1.25),
+      ]
+      const shares = [(across - left) / (right - left), rng()]
+      const eye = [reach * 0.1, 2, reach]
+      const pixel = reach / 1400
+      const spot = (corners: Record<string, unknown>[]) => (dx: number, dy: number) => {
+        const x = left + (shares[0] ?? 0) * (right - left) + dx * pixel
+        const along = (shares[1] ?? 0) * 1.25 + (dy * pixel * reach) / 2
+        const weights = [1 - (x - left) / (right - left) - along / 1.25, 0, along / 1.25]
+        weights[1] = (x - left) / (right - left)
+        const values: Record<string, unknown> = { ...shared }
+        for (const key of Object.keys(corners[0] ?? {})) {
+          const parts = corners.map((set) => [set[key]].flat() as number[])
+          const mixed = (parts[0] ?? []).map((_, at) =>
+            parts.reduce((sum, part, which) => sum + (part[at] ?? 0) * (weights[which] ?? 0), 0),
+          )
+          values[key] = mixed.length === 1 ? mixed[0] : mixed
+        }
+        return Object.assign(values, {
+          vMapUv: [x / 3, (row + along) / 3],
+          vViewPosition: eye,
+          cameraPosition: [x + (eye[0] ?? 0), 22, -row - along + reach],
+        })
+      }
+      const [old, lean] = [
+        was.quad(spot(cornersOf(held.vertex))),
+        now.quad(spot(cornersOf(landscape ? held.bareVertex : held.vertex))),
+      ]
+      const [from, to] = [old, lean].map(({ values }) => values.diffuseColor as number[])
+      samples.push({
+        reach,
+        before: old.total,
+        after: lean.total,
+        colour: Math.max(
+          ...[0, 1, 2].map((part) =>
+            Math.abs(display(from?.[part] ?? 0) - display(to?.[part] ?? 0)),
+          ),
+        ),
+        rough: Math.abs(Number(old.values.roughnessFactor) - Number(lean.values.roughnessFactor)),
+      })
+    }
+  return samples
+}
+
+const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+
+const roadCeilings: Record<keyof typeof cases, { before: number; after: number }> = {
+  dry: { before: 60, after: 23 },
+  fresh: { before: 60, after: 19 },
+  broken: { before: 60, after: 29 },
+  rain: { before: 60, after: 35 },
+  snow: { before: 60, after: 28 },
+}
+
+for (const name of Object.keys(cases) as (keyof typeof cases)[])
+  test(`the ${name} road looks the same with far fewer texture reads`, async () => {
+    const samples = await sampled(name, 40)
+    expect(mean(samples.map((sample) => sample.before))).toBeGreaterThan(roadCeilings[name].before)
+    expect(mean(samples.map((sample) => sample.after))).toBeLessThan(roadCeilings[name].after)
+    for (const sample of samples) expect(sample.after).toBeLessThanOrEqual(sample.before)
+    expect(mean(samples.map((sample) => sample.colour))).toBeLessThan(0.15)
+    expect(mean(samples.map((sample) => sample.rough))).toBeLessThan(0.002)
+  })
+
+for (const name of ['dry', 'fresh', 'broken', 'rain'] as const)
+  test(`the ${name} road of a landscape without winter is the same picture without its snow`, async () => {
+    const samples = await sampled(name, 20, 'jungle')
+    expect(samples.length).toBe(20 * reaches.length)
+    for (const sample of samples) {
+      expect(sample.after).toBeLessThanOrEqual(sample.before)
+      expect(sample.colour).toBeLessThan(1e-4)
+      expect(sample.rough).toBeLessThan(1e-6)
+    }
+  })
+
+test('road and paint leave out snow only where it never lies and stay as they were elsewhere', () => {
+  const whole = compiled()
+  const bare = compiled('jungle')
+  for (const landscape of landscapeIds) {
+    const own = compiled(landscape)
+    const same = landscape === 'jungle' || landscape === 'desert' ? bare : whole
+    expect(own.fragmentShader, landscape).toBe(same.fragmentShader)
+    expect(own.vertexShader, landscape).toBe(same.vertexShader)
+    expect(own.marking.fragmentShader, landscape).toBe(same.marking.fragmentShader)
+    expect(own.marking.vertexShader, landscape).toBe(same.marking.vertexShader)
+    expect(own.keys).toEqual(same.keys)
+  }
+  expect(bare.keys[0]).not.toBe(whole.keys[0])
+  expect(bare.keys[1]).not.toBe(whole.keys[1])
+  for (const text of [bare.fragmentShader, bare.marking.fragmentShader])
+    expect(text).not.toMatch(/roadSnow|markSnow|markDrift|roadSlush|roadIce/)
+  expect(whole.fragmentShader).toContain('roadSnow')
+})
+
+test('the paint of a road without winter loses nothing but its snow test', () => {
+  const lines = (text: string) =>
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => /\bmark[A-Z]/.test(line) && !/^(?:uniform|varying)/.test(line))
+  const whole = lines(compiled().marking.fragmentShader)
+  const bare = lines(compiled('jungle').marking.fragmentShader)
+  expect(whole.filter((line) => !bare.includes(line))).toEqual([
+    'float markDrift = markSnow * (1.0 - shelterAt(markWorld));',
+    'if (markDrift > 0.0 && markStretch*0.52+markCover*0.48 < markDrift*0.81) discard;',
+  ])
+  expect(bare.filter((line) => !whole.includes(line))).toEqual([])
+})
+
+test('road and paint are renewed when the landscape changes and left alone otherwise', () => {
+  const { road } = compiled('alpine')
+  const materials = [road.material, road.marking.material]
+  const versions = () => materials.map((material) => material.version)
+  const keys = () => materials.map((material) => material.customProgramCacheKey())
+  const [first, before] = [versions(), keys()]
+  road.dress('alpine')
+  expect(versions()).toEqual(first)
+  road.dress('desert')
+  for (const [at, version] of versions().entries()) expect(version).toBeGreaterThan(first[at] ?? 0)
+  for (const [at, key] of keys().entries()) expect(key).not.toBe(before[at] ?? '')
+})
