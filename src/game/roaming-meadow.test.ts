@@ -4,6 +4,7 @@ import { grassGeometry } from './grass'
 import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
+import { originLayout } from './origin'
 import { RoamingMeadow, roamingLayout } from './roaming-meadow'
 import { uploads } from './upload-desk'
 import { defaults, World } from './world'
@@ -267,4 +268,53 @@ test('only the cells of the roaming meadow in the picture are drawn, and none of
   meadow.mesh.count = capacity
   expect(blades().map(key).sort()).toEqual(moved)
   dispose()
+})
+
+test('cells swapped in the last metres before a step of the origin are in the copy that takes over', () => {
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const { world, meadow, settle, dispose } = fixture()
+  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
+  const card = new Map<THREE.BufferAttribute, Float32Array>()
+  const upload = (attribute: THREE.BufferAttribute) => {
+    const { array, updateRanges } = attribute
+    const held = card.get(attribute) ?? new Float32Array(array.length).fill(Number.NaN)
+    const ranges = updateRanges.length ? [...updateRanges] : [{ start: 0, count: array.length }]
+    for (const { start, count } of ranges)
+      held.set(array.subarray(start, start + count) as Float32Array, start)
+    card.set(attribute, held)
+    attribute.clearUpdateRanges()
+    attribute.onUploadCallback()
+  }
+  const frame = () => {
+    uploads.flush(Number.POSITIVE_INFINITY)
+    for (const attribute of Object.values(uploads.courier.geometry.attributes))
+      upload(attribute as THREE.BufferAttribute)
+    const { instanceMatrix } = meadow.mesh
+    if (!card.has(instanceMatrix) || instanceMatrix.updateRanges.length) upload(instanceMatrix)
+  }
+  const s = originLayout.reach - 3
+  const x = world.road(s).x - 205
+  settle(x, s)
+  frame()
+  const live = meadow.mesh.instanceMatrix
+  for (let turn = 0; turn < 5; turn++) {
+    const before = Float32Array.from(live.array)
+    camera.position.set(x, 30, -s)
+    camera.rotation.set(0, turn * 1.3, 0)
+    camera.updateMatrixWorld()
+    meadow.cull(camera)
+    expect(live.array).not.toEqual(before as never)
+    frame()
+  }
+  expect(meadow.anchor).toBe(0)
+  expect(meadow.mesh.instanceMatrix).toBe(live)
+  meadow.update(x, originLayout.reach + 1)
+  const taken = meadow.mesh.instanceMatrix
+  expect(meadow.anchor).toBe(originLayout.step)
+  expect(taken).not.toBe(live)
+  expect(taken.updateRanges).toEqual([])
+  expect(card.get(taken)).toEqual(taken.array as never)
+  dispose()
+  uploads.clear()
 })
