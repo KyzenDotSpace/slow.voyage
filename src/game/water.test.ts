@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { atmosphereProfile } from './atmosphere'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { originLayout, originSteps } from './origin'
-import { bedDepth, ShoreDepth, shoreMap, touchesShore, waterEdge } from './shore-depth'
+import { bedDepth, ShoreDepth, shoreAhead, shoreMap, touchesShore, waterEdge } from './shore-depth'
 import {
   bankTone,
   bedTone,
@@ -768,4 +768,33 @@ test('the shore map sends only the rows that are new and never misses one', () =
     if (frame === 100) expect(sent).toBeLessThanOrEqual(size * 4 * 3)
   }
   shore.dispose()
+})
+
+test('the shore map looks ahead so that a new line is read before it is needed', () => {
+  let calls = 0
+  const height = (x: number, s: number) => {
+    calls++
+    return Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
+  }
+  const seen = new ShoreDepth(height)
+  const plain = new ShoreDepth(height)
+  const drive = (shore: ShoreDepth, frame: number) =>
+    shore.update(Math.sin(frame / 90) * 60, frame * 1.16)
+  let late = 0
+  let all = 0
+  for (let frame = 0; frame < 900; frame++) {
+    calls = 0
+    drive(seen, frame)
+    if (frame) late += calls
+    calls = 0
+    seen.foresee()
+    expect(calls).toBeLessThanOrEqual(shoreAhead.cells)
+    calls = 0
+    drive(plain, frame)
+    if (frame) all += calls
+  }
+  expect(late).toBeLessThan(all / 5)
+  expect(seen.baked()).toEqual(plain.baked())
+  seen.dispose()
+  plain.dispose()
 })

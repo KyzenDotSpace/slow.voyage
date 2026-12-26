@@ -518,3 +518,26 @@ bun scripts/drive-paths.ts --root=.review/drive/before,dist/client --speeds=100,
 - One pool of trees moves its anchor per frame, unless a pool is twice as far away as allowed.
 - Each group of stones and small plants keeps an anchor of its own. At an origin step one group
   follows per frame and swaps to its twin, and the twins are filled one group a frame before it.
+
+## Long single steps
+
+`scripts/long-steps.ts` drives every landscape in summer and winter and keeps the time of every step
+of the game loop, of streaming and of building, with the function it belongs to. Every drive runs
+several times. A step counts with the middle of its rounds, so a pause of the machine in one round
+does not make a step slow. The build needs its names, so it is made without minifying.
+
+```sh
+VITE_EXPOSE_VOYAGE=yes bun run --bun vite build --minify false
+bun scripts/long-steps.ts --seconds=180 --speed=130,250 --rounds=3 --out=.review/long-steps
+bun scripts/first-draws.ts --clock=real --landscape=jungle --speed=200
+```
+
+`scripts/first-draws.ts` tells for every frame what is drawn for the first time, which programs and
+textures are made and how many bytes are sent. The card makes a pipeline at the first draw of a
+program with its layout of corners, so a frame can take 60 ms with little script.
+
+- The shore map reads two lines ahead of the car, 128 heights a frame, and is only moved when it steps.
+- The mirror takes on two new kinds of drawing a frame.
+- Models of people, animals and cars are taken apart in slices after the first frames.
+- After an origin step only living particles and visible tyre marks are sent again.
+- Garages and the far houses are built in steps that pause.

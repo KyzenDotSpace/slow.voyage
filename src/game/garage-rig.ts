@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bayRoom, type LiftReach, liftGeometry } from './garage-plan'
 import { garageLayout } from './garages'
+import { finished, type Steps } from './steps'
 
 export const rigPalette = {
   slat: '#9aa0a3',
@@ -48,6 +49,10 @@ export interface BayRig {
 }
 
 export function buildBayRig(side: 1 | -1, material: THREE.Material): BayRig {
+  return finished(bayRigSteps(side, material))
+}
+
+export function* bayRigSteps(side: 1 | -1, material: THREE.Material): Steps<BayRig> {
   const { door, front, bay } = garageLayout
   const group = new THREE.Group()
   group.name = 'bay-rig'
@@ -69,6 +74,7 @@ export function buildBayRig(side: 1 | -1, material: THREE.Material): BayRig {
     shutter.add(mesh)
   }
   group.add(shutter)
+  yield
   const posts: THREE.Mesh[] = []
   const column = tinted(
     new THREE.BoxGeometry(bayRoom.postSize, bayRoom.postHeight, bayRoom.postSize),
@@ -101,6 +107,7 @@ export function buildBayRig(side: 1 | -1, material: THREE.Material): BayRig {
   )
   disc.translate(0, 0.025 + liftGeometry.pad / 2, 0)
   const padGeometry = merged([stem, disc])
+  yield
   const blockGeometry = tinted(
     new THREE.BoxGeometry(liftGeometry.carriage, 0.3, liftGeometry.carriage - 0.02),
     rigPalette.carriage,

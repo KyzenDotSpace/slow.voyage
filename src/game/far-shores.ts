@@ -232,10 +232,10 @@ export class FarShores {
     yield
     const sphere = yield* boundedSteps(chosen)
     yield
-    this.show(chosen, sphere)
+    yield* this.showSteps(chosen, sphere)
   }
 
-  private show(chosen: readonly Cached[], sphere: THREE.Sphere) {
+  private *showSteps(chosen: readonly Cached[], sphere: THREE.Sphere): Steps<void> {
     const count = chosen.reduce((sum, entry) => sum + entry.position.length / 3, 0)
     if (count > this.room) {
       while (this.room < count) this.room *= 2
@@ -250,19 +250,24 @@ export class FarShores {
       this.room,
     )
     for (const name of shoreValues) {
+      yield
       const attribute = geometry.getAttribute(name) as THREE.BufferAttribute
       for (const { start, count } of empty) {
         attribute.array.fill(0, start * 3, (start + count) * 3)
         attribute.addUpdateRange(start * 3, count * 3)
-        uploads.spend(count * 12)
       }
       for (const { tile, start } of put) {
         attribute.array.set(tile[name], start * 3)
         attribute.addUpdateRange(start * 3, tile[name].length)
-        uploads.spend(tile[name].byteLength)
       }
-      if (put.length || empty.length) attribute.needsUpdate = true
     }
+    yield
+    if (put.length || empty.length)
+      for (const name of shoreValues) {
+        const attribute = geometry.getAttribute(name) as THREE.BufferAttribute
+        attribute.needsUpdate = true
+        for (const { count } of attribute.updateRanges) uploads.spend(count * 4)
+      }
     geometry.setDrawRange(0, this.places.end)
     geometry.boundingSphere = sphere
     this.group.add(this.mesh)

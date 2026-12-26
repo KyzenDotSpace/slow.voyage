@@ -3,6 +3,7 @@ import { type AtmosphereProfile, sunDirection, sunElevation } from './atmosphere
 import { iced, type Landscape, landscapeProfiles } from './landscapes'
 import { originAlong, originShader, originSteps } from './origin'
 import { ShoreDepth, shoreMap, waterEdge } from './shore-depth'
+import { uploads } from './upload-desk'
 import type { Settings } from './world'
 
 export const waterOptics = {
@@ -440,7 +441,7 @@ void main() {
 
 function shoreSheet() {
   const geometry = new THREE.BufferGeometry()
-  const corners = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 3), 3)
+  const corners = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 2), 2)
   corners.setUsage(THREE.DynamicDrawUsage)
   geometry.setAttribute('position', corners)
   geometry.setDrawRange(0, 0)
@@ -455,6 +456,7 @@ export class Water {
   private reflectionStrength = { value: 0 }
   private reflectionBlur = { value: 0 }
   shore: ShoreDepth | null
+  private traced = false
   private hue = { h: 0, s: 0, l: 0 }
   private tint = new THREE.Color()
   constructor(scene: THREE.Scene, height?: (x: number, s: number) => number) {
@@ -531,7 +533,11 @@ void main() {
     this.mesh.position.x = x
     this.mesh.position.z = -s
     if (this.shore) {
-      if (this.shore.update(x, s)) this.shore.outline(this.film.geometry)
+      if (this.shore.update(x, s)) {
+        this.traced = false
+        uploads.spend(this.shore.waiting)
+      }
+      this.shore.foresee()
       this.mesh.material.uniforms.shoreCenter?.value.set(
         this.shore.center.x,
         this.shore.center.y - originAlong(),
@@ -540,6 +546,11 @@ void main() {
       this.film.position.y = this.shore.center.y - s
       if (this.mesh.material.uniforms.shoreReady) this.mesh.material.uniforms.shoreReady.value = 1
       this.film.visible = this.mesh.material.uniforms.frozen?.value === 0
+      if (this.film.visible && !this.traced) {
+        this.traced = true
+        this.shore.outline(this.film.geometry)
+        uploads.spend(this.film.geometry.drawRange.count * 8)
+      }
     }
     if (this.mesh.material.uniforms.time) this.mesh.material.uniforms.time.value = time
   }

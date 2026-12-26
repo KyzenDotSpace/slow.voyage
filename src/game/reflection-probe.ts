@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { type Drawn, drawAlone, drawInto, FirstDraws } from './first-draws'
 
 export const probeDetail = {
   size: 256,
@@ -43,6 +44,7 @@ export class ReflectionProbe {
   private slot = 0
   private drawn = 0
   private shown: boolean[] = []
+  private meeting: FirstDraws | null = new FirstDraws()
   constructor(size = probeDetail.size) {
     this.target = new THREE.WebGLCubeRenderTarget(size, {
       type: THREE.HalfFloatType,
@@ -68,6 +70,10 @@ export class ReflectionProbe {
     cadence = 1,
     before: (camera: THREE.PerspectiveCamera) => void = untouched,
   ) {
+    if (this.meeting) {
+      this.meet(this.meeting, renderer, scene, hidden, before)
+      return
+    }
     if (!probeDue(this.frame++, cadence)) return
     const face = probeFace(this.slot)
     const band = probeBand(this.slot++)
@@ -83,13 +89,7 @@ export class ReflectionProbe {
     }
     const camera = rig.children[face]
     if (!(camera instanceof THREE.PerspectiveCamera)) return
-    const shown = this.shown
-    shown.length = hidden.length
-    for (let index = 0; index < hidden.length; index++) {
-      const object = hidden[index] as THREE.Object3D
-      shown[index] = object.visible
-      object.visible = false
-    }
+    this.hide(hidden)
     const held = renderer.getRenderTarget()
     const shadows = renderer.shadowMap.autoUpdate
     const xr = renderer.xr.enabled
@@ -117,13 +117,53 @@ export class ReflectionProbe {
     renderer.shadowMap.autoUpdate = shadows
     renderer.xr.enabled = xr
     renderer.toneMapping = tone
-    for (let index = 0; index < hidden.length; index++)
-      (hidden[index] as THREE.Object3D).visible = shown[index] ?? true
+    this.show(hidden)
     this.drawn++
     if (last && this.drawn >= slots) {
       texture.needsPMREMUpdate = true
       this.ready = true
     }
+  }
+  introduce(renderer: THREE.WebGLRenderer, scene: THREE.Scene, parts: readonly Drawn[]) {
+    const camera = this.rig.children[0]
+    if (!(camera instanceof THREE.PerspectiveCamera)) return
+    const { texture } = this.target
+    const { generateMipmaps } = texture
+    const tone = renderer.toneMapping
+    renderer.toneMapping = THREE.NoToneMapping
+    texture.generateMipmaps = false
+    drawInto(this.target, renderer, () => drawAlone(renderer, scene, camera, parts))
+    texture.generateMipmaps = generateMipmaps
+    renderer.toneMapping = tone
+  }
+  private meet(
+    meeting: FirstDraws,
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    hidden: readonly THREE.Object3D[],
+    before: (camera: THREE.PerspectiveCamera) => void,
+  ) {
+    const camera = this.rig.children[0]
+    if (!(camera instanceof THREE.PerspectiveCamera)) return
+    this.hide(hidden)
+    before(camera)
+    const parts = meeting.fresh(renderer, scene, camera)
+    if (parts.length) this.introduce(renderer, scene, parts)
+    else this.meeting = null
+    this.show(hidden)
+  }
+  private hide(hidden: readonly THREE.Object3D[]) {
+    const shown = this.shown
+    shown.length = hidden.length
+    for (let index = 0; index < hidden.length; index++) {
+      const object = hidden[index] as THREE.Object3D
+      shown[index] = object.visible
+      object.visible = false
+    }
+  }
+  private show(hidden: readonly THREE.Object3D[]) {
+    for (let index = 0; index < hidden.length; index++)
+      (hidden[index] as THREE.Object3D).visible = this.shown[index] ?? true
   }
   dispose() {
     this.target.dispose()

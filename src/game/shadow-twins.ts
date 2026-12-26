@@ -44,6 +44,12 @@ export function shadowTwins(root: THREE.Object3D) {
         const many = new THREE.InstancedMesh(part.geometry, depth, 1)
         many.instanceColor = part.instanceColor
         twin = many
+      } else if (part instanceof THREE.BatchedMesh) {
+        twin = Object.create(part, {
+          children: { value: [] },
+          parent: { value: null, writable: true },
+          material: { value: depth },
+        }) as THREE.BatchedMesh
       } else twin = new THREE.Mesh(part.geometry, depth)
       twin.frustumCulled = false
       group.add(twin)

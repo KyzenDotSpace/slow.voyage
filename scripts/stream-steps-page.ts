@@ -7,6 +7,7 @@ export interface StreamOptions {
   bare: boolean
   parts?: boolean
   pilot?: boolean
+  every?: boolean
 }
 
 export interface StepCost {
@@ -24,11 +25,13 @@ export interface StreamResult {
   heaviest: { frame: number; spent: number; parts: [string, number][] }[]
   steps: StepCost[]
   names: string[]
-  log: { names: number[]; spent: number[] }
+  log: { names: number[]; spent: number[]; frames: number[] }
+  packed: string
   parts: StepCost[]
   own: Record<string, number[]>
   whole: Record<string, number[]>
   poses: number[]
+  owners: Record<string, string>
   driven: Driven
   seen: Record<string, number>
   hashes: Record<string, string>
@@ -152,14 +155,15 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
       const own = spent - (stack.pop() ?? 0)
       if (stack.length) stack[stack.length - 1] = (stack[stack.length - 1] ?? 0) + spent
       note(parts, name, own)
-      if (options.bare && /^(terrain|scatter)/.test(name)) keep(`call ${name}`, own)
+      if (options.every || (options.bare && /^(terrain|scatter)/.test(name)))
+        keep(`call ${name}`, own)
       frameParts.set(name, (frameParts.get(name) ?? 0) + own)
       if (options.parts) trace(whole, name, spent)
     }
   }
 
   const names = new Map<string, number>()
-  const log = { names: [] as number[], spent: [] as number[] }
+  const log = { names: [] as number[], spent: [] as number[], frames: [] as number[] }
   const keep = (name: string, spent: number) => {
     let id = names.get(name)
     if (id === undefined) {
@@ -167,7 +171,8 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
       names.set(name, id)
     }
     log.names.push(id)
-    log.spent.push(Math.round(spent * 1000))
+    log.spent.push(Math.max(0, Math.round(spent * 1000)))
+    log.frames.push(frame)
   }
   const probe = function* () {}
   const generator = Object.getPrototypeOf(Object.getPrototypeOf(probe())) as { next: Call }
@@ -192,7 +197,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
     if (marked || known) {
       const name = `${known?.slice(1) ?? 'start'} > ${marked ? label.slice(1) : 'end'}`
       note(steps, name, spent)
-      if (options.bare) keep(name, spent)
+      if (options.bare || options.every) keep(name, spent)
       if (stack.length) stack[stack.length - 1] = (stack[stack.length - 1] ?? 0) + spent
       const kind = 'streaming steps'
       frameParts.set(kind, (frameParts.get(kind) ?? 0) + spent)
@@ -282,10 +287,59 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
       timed(path, 'want', 'secure', 'lead')
     timed('', 'follow')
   }
+  const owners: Record<string, string> = {}
+  const calls = new Map<string, { count: number; restore: () => void }>()
+  const discover = () => {
+    const visited = new Set<unknown>()
+    const enter = (path: string, depth: number) => {
+      const holder = at(path) as Bag | null | undefined
+      if (!holder || typeof holder !== 'object' || visited.has(holder)) return
+      if (Array.isArray(holder) || holder instanceof Map || holder instanceof Set) return
+      if (ArrayBuffer.isView(holder) || holder instanceof Node) return
+      visited.add(holder)
+      const place = Object.getPrototypeOf(holder) as Bag | null
+      const kind = holder.constructor?.name ?? ''
+      if (!place || place === Object.prototype || 'isObject3D' in holder || 'isMaterial' in holder)
+        return
+      if ('isBufferGeometry' in holder || 'isTexture' in holder || 'getContext' in holder) return
+      for (const name of Object.getOwnPropertyNames(place)) {
+        const listed = Object.getOwnPropertyDescriptor(place, name)
+        const native = listed?.value
+        if (name === 'constructor' || typeof native !== 'function') continue
+        const label = `${path || 'voyage'}.${name}`
+        owners[label] = `${kind}.${name}`
+        if (Object.hasOwn(holder, name) || Object.getPrototypeOf(native) !== Function.prototype)
+          continue
+        const entry = { count: 0, restore: () => Reflect.deleteProperty(holder, name) }
+        calls.set(label, entry)
+        Object.defineProperty(holder, name, {
+          configurable: true,
+          writable: true,
+          value: function (this: unknown, ...values: unknown[]) {
+            entry.count++
+            if (!metering) return (native as Call).apply(this, values)
+            return metered(label, () => (native as Call).apply(this, values))
+          },
+        })
+      }
+      if (depth < 3)
+        for (const key of Object.keys(holder)) enter(path ? `${path}.${key}` : key, depth + 1)
+    }
+    enter('', 0)
+  }
+  const thin = (frames: number) => {
+    for (const [label, entry] of calls)
+      if (entry.count > frames * 12) {
+        entry.restore()
+        calls.delete(label)
+      }
+  }
+  if (options.every) discover()
   timed('renderer.shadowMap', 'render')
   const renderer = voyage.renderer as Bag
   const nativeRender = renderer.render as Call
   renderer.render = (...values: unknown[]) => {
+    if (options.every && metering && frame % 4) return
     const draw = () => nativeRender.apply(renderer, values)
     if (!metering) return draw()
     const pass =
@@ -500,6 +554,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
     inspect()
   }
   for (frame = -options.warm; frame < 0; frame++) await pump()
+  if (options.every) thin(Math.max(1, options.warm))
   const from = physics.s ?? 0
   const hits = physics.hits ?? 0
   if (options.pilot) physics.speed = options.speed
@@ -535,6 +590,19 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
   uploads.sort((a, b) => b.bytes - a.bytes)
   uploads.length = Math.min(30, uploads.length)
   heaviest.sort((a, b) => b.spent - a.spent)
+  let packed = ''
+  if (options.every) {
+    const words = new Uint32Array(log.names.length * 3)
+    words.set(log.names)
+    words.set(log.spent, log.names.length)
+    words.set(log.frames, log.names.length * 2)
+    const bytes = new Uint8Array(words.buffer)
+    const parts: string[] = []
+    for (let at = 0; at < bytes.length; at += 24576)
+      parts.push(btoa(String.fromCharCode(...bytes.subarray(at, at + 24576))))
+    packed = parts.join('')
+    log.names = log.spent = log.frames = []
+  }
   return {
     frames: times,
     streaming,
@@ -542,10 +610,12 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
     steps: [...steps.values()].sort((a, b) => b.worst - a.worst),
     names: [...names.keys()],
     log,
+    packed,
     parts: [...parts.values()].sort((a, b) => b.worst - a.worst),
     own: Object.fromEntries(own),
     whole: Object.fromEntries(whole),
     poses,
+    owners,
     driven,
     seen,
     hashes,

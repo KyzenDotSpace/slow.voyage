@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Trunk } from './collision'
 import { bayRoom } from './garage-plan'
-import { type BayRig, buildBayRig } from './garage-rig'
+import { type BayRig, bayRigSteps } from './garage-rig'
 import {
   type Garage,
   type GarageFrame,
@@ -283,6 +283,7 @@ export function* garageSteps(
   for (const end of [-half, half])
     kit.box(garagePalette.wall, end, 0, middle, 0.3, wallHeight, depth)
   for (const sign of [-1, 1]) {
+    yield
     const end = sign * (half - 0.16)
     kit.box(garagePalette.plinth, end, 0.06, middle, 0.04, 0.86, lining)
     kit.box(garagePalette.stripe, end, 0.96, middle, 0.045, 0.09, lining)
@@ -435,17 +436,23 @@ export function* garageSteps(
     kit.drum(garagePalette.frame, u, 1.03 + high, back - 0.58, 0.029, 0.038)
   }
   yield
-  for (let layer = 0; layer < 5; layer++)
+  for (let layer = 0; layer < 5; layer++) {
     kit.tyre(1.4 + 0.02 * layer, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
-  for (let layer = 0; layer < 4; layer++) kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
-  yield
+    if (layer % 3 === 2) yield
+  }
+  for (let layer = 0; layer < 4; layer++) {
+    kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
+    if (layer % 2) yield
+  }
   kit.drum(garagePalette.drum, 8.3, 0.06, front + 2.6, 0.3, 0.9)
   kit.drum(garagePalette.drum, 8.3, 0.06, front + 3.3, 0.3, 0.9)
   kit.drum('#c9a23a', 7.7, 0.06, front + 3.0, 0.3, 0.9)
   kit.box('#c33a2c', 8.3, 0.06, front + 4.4, 0.5, 0.95, 0.6)
   kit.drum(garagePalette.rubber, 8.3, 0.25, front + 4.4, 0.24, 0.1)
+  yield
   for (let rack = 0; rack < 4; rack++)
     kit.tyre(3.1 + rack * 1.2, 1.4, front - 1.0, 0.33, 0.22, false)
+  yield
   kit.box(garagePalette.frame, 4.9, 0.06, front - 1.0, 4.6, 0.08, 0.5)
   for (const post of [2.7, 7.1])
     kit.box(garagePalette.frame, post, 0.06, front - 1.0, 0.08, 1.8, 0.08)
@@ -504,7 +511,7 @@ export function* garageSteps(
   pool.position.set(side * bay.v, 0.075, -bay.u)
   const group = new THREE.Group()
   yield
-  const rig = buildBayRig(side, materials.body)
+  const rig = yield* bayRigSteps(side, materials.body)
   group.add(body, floor, guides, glow, glass, apron, sign, roadSign, pool, rig.group)
   group.position.set(frame.x, frame.y, -frame.s)
   group.rotation.y = frame.yaw

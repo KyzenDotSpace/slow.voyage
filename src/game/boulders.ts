@@ -1199,7 +1199,7 @@ export class Boulders {
   private pools = new Map<PlantModel, Map<Pool['band'], Pool>>()
   private poolList: Pool[] = []
   private looseLooks = new Map<THREE.Material, THREE.Material>()
-  private warmLooks: THREE.Material[] = []
+  private warmLooks: Specimen[] = []
   private models = new Map<RoadsideKind, PlantModel | null>()
   private files = new Map<string, Promise<THREE.Object3D>>()
   private kinds: Record<string, RoadsideKind> = {}
@@ -1401,16 +1401,16 @@ export class Boulders {
     for (const model of this.models.values())
       for (const part of model?.parts ?? [])
         for (const shadowed of [true, false])
-          list.push({ material: part.material, instanced: true, shadowed })
+          list.push({ material: part.material, geometry: part.geometry, instanced: true, shadowed })
     return [...withFades(list), ...this.looseSpecimens()]
   }
   private looseSpecimens(): Specimen[] {
     if (!this.warmLooks.length)
       for (const model of this.models.values())
-        for (const { material } of model?.rock ? model.parts : [])
+        for (const { geometry, material } of model?.rock ? model.parts : [])
           if (material instanceof THREE.MeshStandardMaterial)
-            this.warmLooks.push(loosened(material))
-    return this.warmLooks.map((material) => ({ material, instanced: true }))
+            this.warmLooks.push({ material: loosened(material), geometry, instanced: true })
+    return this.warmLooks
   }
   private model(kind: string) {
     const spec = this.kinds[kind]
@@ -1829,7 +1829,8 @@ export class Boulders {
   }
   dispose() {
     this.disposed = true
-    for (const look of [...this.looseLooks.values(), ...this.warmLooks]) look.dispose()
+    for (const look of this.looseLooks.values()) look.dispose()
+    for (const { material } of this.warmLooks) material.dispose()
     this.looseLooks.clear()
     for (const pool of this.everyPool()) this.clear(pool)
     this.pools.clear()

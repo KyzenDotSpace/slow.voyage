@@ -53,6 +53,59 @@ export function touchesShore(low: number, high: number) {
   return high > under && low < over + steep * (high - low)
 }
 
+export const shoreAhead = { lines: 2, cells: 128 }
+
+class AheadLines {
+  private lines = Array.from({ length: shoreAhead.lines }, () => ({
+    line: Number.NaN,
+    next: 0,
+    places: new Int32Array(shoreMap.size).fill(0x7fffffff),
+    heights: new Float64Array(shoreMap.size),
+  }))
+
+  find(line: number, place: number) {
+    const held = this.lines[line & (shoreAhead.lines - 1)]
+    const at = place & (shoreMap.size - 1)
+    return held?.line === line && held.places[at] === place
+      ? (held.heights[at] as number)
+      : Number.NaN
+  }
+
+  fill(
+    first: number,
+    way: number,
+    from: number,
+    most: number,
+    read: (l: number, p: number) => number,
+  ) {
+    const { size } = shoreMap
+    let left = most
+    for (let index = 0; index < shoreAhead.lines && left > 0; index++) {
+      const line = first + index * way
+      const held = this.lines[line & (shoreAhead.lines - 1)]
+      if (!held) continue
+      if (held.line !== line) {
+        held.line = line
+        held.next = 0
+        held.places.fill(0x7fffffff)
+      }
+      for (; held.next < size && left > 0; held.next++) {
+        const place: number = from + held.next
+        const at = place & (size - 1)
+        if (held.places[at] === place) continue
+        held.heights[at] = read(line, place)
+        held.places[at] = place
+        left--
+      }
+    }
+    return left
+  }
+
+  clear() {
+    for (const held of this.lines) held.line = Number.NaN
+  }
+}
+
 const around = [0, 0, 1, 0, 1, 1, 0, 1]
 
 export class ShoreDepth {
@@ -68,6 +121,11 @@ export class ShoreDepth {
   private strip = new Set<number>()
   private ring = new Float32Array(12)
   private high = new Float32Array(4)
+
+  private rows = new AheadLines()
+  private columns = new AheadLines()
+  private along = 1
+  private across = 1
 
   constructor(private height: (x: number, s: number) => number) {
     this.texture = new THREE.DataTexture(
@@ -101,6 +159,41 @@ export class ShoreDepth {
 
   reset() {
     this.ready = false
+    this.rows.clear()
+    this.columns.clear()
+  }
+
+  foresee(cells = shoreAhead.cells) {
+    if (!this.ready) return
+    const half = shoreMap.size / 2
+    const { row, column, along, across } = this
+    const left = this.rows.fill(
+      along > 0 ? row + half : row - half - 1,
+      along,
+      column - half,
+      cells,
+      this.readRow,
+    )
+    this.columns.fill(
+      across > 0 ? column + half : column - half - 1,
+      across,
+      row - half,
+      left,
+      this.readColumn,
+    )
+  }
+
+  private measure(column: number, row: number) {
+    const { cell } = shoreMap
+    return this.height((column + 0.5) * cell, (row + 0.5) * cell)
+  }
+
+  private readRow = (row: number, column: number) => this.measure(column, row)
+
+  private readColumn = (column: number, row: number) => this.measure(column, row)
+
+  get waiting() {
+    return this.whole ? this.data.byteLength : 0
   }
 
   baked(): BakedShore {
@@ -125,8 +218,10 @@ export class ShoreDepth {
   }
 
   private write(column: number, row: number) {
-    const { cell, level } = shoreMap
-    const height = this.height((column + 0.5) * cell, (row + 0.5) * cell)
+    const { level } = shoreMap
+    let height = this.rows.find(row, column)
+    if (Number.isNaN(height)) height = this.columns.find(column, row)
+    if (Number.isNaN(height)) height = this.measure(column, row)
     const at = this.slot(column, row)
     this.data[at] = THREE.DataUtils.toHalfFloat(bedDepth(height))
     this.levels[at / 2] = Math.max(-level, Math.min(level, height))
@@ -154,6 +249,7 @@ export class ShoreDepth {
     const { most, cut } = waterEdge
     const position = sheet.getAttribute('position') as THREE.BufferAttribute
     const corners = position.array
+    const { itemSize } = position
     const half = size / 2
     const reach = waterEdge.span / 2 / cell
     const west = half - (((this.column % size) + size) % size) + size
@@ -190,20 +286,20 @@ export class ShoreDepth {
         }
       }
       for (let tip = 2; tip < count - 2; tip += 2) {
-        const start = used * 3
+        const start = used * itemSize
         corners[start] = ring[0] ?? 0
         corners[start + 1] = ring[1] ?? 0
-        corners[start + 3] = ring[tip] ?? 0
-        corners[start + 4] = ring[tip + 1] ?? 0
-        corners[start + 6] = ring[tip + 2] ?? 0
-        corners[start + 7] = ring[tip + 3] ?? 0
+        corners[start + itemSize] = ring[tip] ?? 0
+        corners[start + itemSize + 1] = ring[tip + 1] ?? 0
+        corners[start + itemSize * 2] = ring[tip + 2] ?? 0
+        corners[start + itemSize * 2 + 1] = ring[tip + 3] ?? 0
         used += 3
       }
     }
     sheet.setDrawRange(0, used)
     if (!used) return
     position.clearUpdateRanges()
-    position.addUpdateRange(0, used * 3)
+    position.addUpdateRange(0, used * itemSize)
     position.needsUpdate = true
   }
 
@@ -233,6 +329,8 @@ export class ShoreDepth {
       if (across) this.sendWhole()
       else this.send(rows[0] ?? 0, rows[1] ?? 0)
     }
+    if (across) this.across = Math.sign(across)
+    if (along) this.along = Math.sign(along)
     this.column = column
     this.row = row
     this.ready = true

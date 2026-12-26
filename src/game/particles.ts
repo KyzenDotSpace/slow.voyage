@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { liveSpans } from './live-spans'
 import { pinToWorld } from './origin'
 
 export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4, vapour: 5 } as const
@@ -313,6 +314,8 @@ export class Particles {
   private first = -1
   private last = -1
   private wrapped = false
+  private emitted = 0
+  private cleared = true
   private uniforms: Record<string, THREE.IUniform>
 
   constructor(noise: THREE.IUniform) {
@@ -381,8 +384,19 @@ export class Particles {
     const data = this.data
     for (let at = 2; at < data.length; at += stride) data[at] = (data[at] ?? 0) + shift
     this.buffer.clearUpdateRanges()
-    this.buffer.addUpdateRange(0, this.capacity * stride)
-    this.buffer.needsUpdate = true
+    const time = Number(this.uniforms.time?.value ?? 0)
+    const pending = (slot: number) =>
+      this.first >= 0 && (this.wrapped || (slot >= this.first && slot <= this.last))
+    const alive = (slot: number) => {
+      const at = slot * stride
+      return (data[at + 3] as number) + (data[at + 7] as number) > time || pending(slot)
+    }
+    const spans = liveSpans(this.capacity, alive)
+    if (!this.cleared)
+      for (const [slot, count] of spans) this.buffer.addUpdateRange(slot * stride, count * stride)
+    if (this.cleared || spans.length) this.buffer.needsUpdate = true
+    this.cleared = false
+    this.emitted = 0
     this.first = this.last = -1
     this.wrapped = false
   }
@@ -469,6 +483,7 @@ export class Particles {
     data[at + 15] = floor
     if (this.first < 0) this.first = slot
     this.last = slot
+    this.emitted++
     return slot
   }
 
@@ -478,11 +493,16 @@ export class Particles {
     if (this.first < 0) return
     const buffer = this.buffer
     buffer.clearUpdateRanges()
-    if (this.wrapped || this.last < this.first) buffer.addUpdateRange(0, this.capacity * stride)
-    else buffer.addUpdateRange(this.first * stride, (this.last - this.first + 1) * stride)
+    if (this.cleared) this.cleared = false
+    else if (this.emitted >= this.capacity) buffer.addUpdateRange(0, this.capacity * stride)
+    else if (this.last < this.first) {
+      buffer.addUpdateRange(this.first * stride, (this.capacity - this.first) * stride)
+      buffer.addUpdateRange(0, (this.last + 1) * stride)
+    } else buffer.addUpdateRange(this.first * stride, (this.last - this.first + 1) * stride)
     buffer.needsUpdate = true
     this.first = this.last = -1
     this.wrapped = false
+    this.emitted = 0
   }
 
   clear() {
@@ -491,6 +511,8 @@ export class Particles {
     this.cursor = 0
     this.first = -1
     this.wrapped = false
+    this.emitted = 0
+    this.cleared = true
     this.buffer.clearUpdateRanges()
     this.buffer.needsUpdate = true
   }

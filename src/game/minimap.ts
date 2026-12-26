@@ -266,6 +266,7 @@ export class Minimap {
     if (!build) return
     let budget = this.raster ? rasterRows(moved < refresh ? moved : 0) : Number.POSITIVE_INFINITY
     const { heights, woods } = this
+    const finished = build.painted === cells || budget === Number.POSITIVE_INFINITY
     for (; budget > 0 && build.row < cells; budget--, build.row++)
       surveyRow(this.world, build, build.row, heights, woods)
     if (build.row < cells) return
@@ -276,7 +277,7 @@ export class Minimap {
     }
     for (; budget > 0 && build.painted < cells; budget -= minimapLayout.paintCost, build.painted++)
       this.paintRow(build.painted, build.mean)
-    if (build.painted < cells) return
+    if (build.painted < cells || !finished) return
     this.raster = { canvas: this.show(), x: build.x, s: build.s }
     this.build = null
   }

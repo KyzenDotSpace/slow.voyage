@@ -21,7 +21,7 @@ test('every pause is named after the builder it sits in', () => {
 test('the quickest round of each step is kept', () => {
   const round = (spent: number[], names = ['a', 'b']) => ({
     names,
-    log: { names: [0, 1, 0], spent },
+    log: { names: [0, 1, 0], spent, frames: [0, 0, 0] },
   })
   const table = quietSteps([round([5000, 900, 300]), round([1500, 2500, 400])])
   expect(table).toEqual([

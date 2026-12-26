@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { chromium } from 'playwright-core'
+import { type BrowserContext, chromium, type Page } from 'playwright-core'
 import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
+import type { Season } from '../src/game/world'
 import { browserExecutable } from './browser'
 import { installFrameLab, openFrameLab, type Reflection } from './frame-cpu-page'
 import { driveStream, type StreamOptions, type StreamResult } from './stream-steps-page'
@@ -61,16 +62,22 @@ function serve(root: string) {
   })
 }
 
-interface Setup {
+interface LabSetup {
   root: string
   landscape: Landscape
+  season?: Season
+  settings?: Record<string, unknown>
+}
+
+interface Setup extends LabSetup {
   profile?: string
 }
 
-export async function streamOnce(
-  { root, landscape, profile }: Setup,
-  options: StreamOptions,
-): Promise<StreamResult> {
+export async function openDriveLab<Result>(
+  { root, landscape, season, settings }: LabSetup,
+  prepare: (page: Page) => Promise<unknown>,
+  run: (page: Page, context: BrowserContext) => Promise<Result>,
+): Promise<Result> {
   const server = serve(root)
   const browser = await chromium.launch({
     executablePath: browserExecutable(),
@@ -105,6 +112,8 @@ export async function streamOnce(
         quality: 'high',
         cinematicAutodrive: false,
         autodriveMode: 'full',
+        ...(season ? { season } : {}),
+        ...settings,
       },
     )
     await page.addInitScript(installFrameLab, {
@@ -114,20 +123,11 @@ export async function streamOnce(
       drawn: false,
       reflections,
     })
+    await prepare(page)
     page.on('pageerror', (error) => console.error(`  page: ${error.message}`))
     await page.goto(`${server.url}#${landscape}-42@0.0`)
     await page.evaluate(openFrameLab)
-    const client = await context.newCDPSession(page)
-    if (profile) {
-      await client.send('Profiler.enable')
-      await client.send('Profiler.setSamplingInterval', { interval: 200 })
-      await client.send('Profiler.start')
-    }
-    const result = await page.evaluate(driveStream, options)
-    if (profile) {
-      const taken = await client.send('Profiler.stop')
-      await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
-    }
+    const result = await run(page, context)
     const learned = (await page.evaluate(
       () => (window as unknown as { frameLab: { learned: object } }).frameLab.learned,
     )) as Record<string, Reflection>
@@ -141,6 +141,35 @@ export async function streamOnce(
     await browser.close()
     server.stop(true)
   }
+}
+
+export async function streamOnce(setup: Setup, options: StreamOptions): Promise<StreamResult> {
+  const { landscape, profile } = setup
+  return openDriveLab(
+    setup,
+    async () => {},
+    async (page, context) => {
+      const client = await context.newCDPSession(page)
+      if (profile) {
+        await client.send('Profiler.enable')
+        await client.send('Profiler.setSamplingInterval', { interval: 200 })
+        await client.send('Profiler.start')
+      }
+      const result = await page.evaluate(driveStream, options)
+      if (profile) {
+        const taken = await client.send('Profiler.stop')
+        await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
+      }
+      return result
+    },
+  )
+}
+
+export function unpackLog(packed: string): StreamResult['log'] {
+  const words = new Uint32Array(new Uint8Array(Buffer.from(packed, 'base64')).buffer)
+  const part = words.length / 3
+  const list = (index: number) => Array.from(words.subarray(index * part, (index + 1) * part))
+  return { names: list(0), spent: list(1), frames: list(2) }
 }
 
 export function countOver(frames: readonly number[], limit: number) {
