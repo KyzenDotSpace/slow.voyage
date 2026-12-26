@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import {
+  Cast,
   castGait,
   castLight,
   castPace,
@@ -15,6 +16,7 @@ import {
   standing,
   stridePace,
 } from './cast'
+import type { Member, Placed } from './life'
 
 test('cattle come as a cow and a bull and the elephant has a model of its own', () => {
   const cattle = castSources.filter((source) => source.kind === 'cow')
@@ -206,4 +208,60 @@ test('a walker made of six coloured parts is drawn as one skinned mesh with the 
     expect(shader.fragmentShader).toContain('vec4( vCastTone, opacity )')
     expect(shader.vertexShader).toContain('vCastTone = castTones[int(castPart)]')
   }
+})
+
+test('models for company ahead are copied one a frame and stay unseen until they are placed', () => {
+  const cast = new Cast()
+  const template = (order: number, share: number) => ({
+    scene: new THREE.Group().add(
+      new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()),
+    ),
+    clips: [],
+    scale: 1,
+    reach: 1,
+    pace: new Map(),
+    base: 0,
+    share,
+    order,
+  })
+  Reflect.set(cast, 'templates', new Map([['cow', [template(0, 3), template(1, 1)]]]))
+  Reflect.set(cast, 'requested', new Set(['cow']))
+  const herd = Array.from({ length: 6 }, (_, index) => ({
+    kind: 'cow',
+    phase: index * 1.37,
+    scale: 1,
+    along: 0,
+  })) as unknown as Member[]
+  let frames = 0
+  while (!cast.rehearse(herd)) {
+    frames++
+    expect(cast.group.children.length).toBe(frames)
+  }
+  expect(frames).toBe(herd.length)
+  expect(cast.group.children.every((root) => !root.visible)).toBe(true)
+  cast.begin()
+  for (const member of herd)
+    cast.place(
+      {
+        kind: 'cow',
+        x: 0,
+        y: 0,
+        s: 0,
+        yaw: 0,
+        shade: 0,
+        stride: 0,
+        graze: 0,
+        mood: 0,
+        tip: 0,
+        age: 0,
+        pace: 0,
+        member,
+      } as Placed,
+      1 / 60,
+      200,
+    )
+  cast.end()
+  expect(cast.group.children.length).toBe(herd.length)
+  expect(cast.group.children.every((root) => root.visible)).toBe(true)
+  expect(cast.rehearse(herd)).toBe(true)
 })

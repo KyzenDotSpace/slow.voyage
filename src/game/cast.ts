@@ -11,7 +11,7 @@ import sheepUrl from '../assets/models/sheep.glb?url'
 import womanUrl from '../assets/models/woman.glb?url'
 import { CastSight } from './cast-sight'
 import type { Creature } from './creatures'
-import type { Placed, Stage } from './life'
+import type { Member, Placed, Stage } from './life'
 import { shadowLayer } from './shadow-layer'
 import { modelLoader } from './steady-load'
 
@@ -541,16 +541,36 @@ export class Cast implements Stage {
     this.group.add(root)
     return actor
   }
-  place(spot: Placed, dt: number, near: number) {
-    const options = this.templates.get(spot.kind)
-    if (!options?.length) return
-    const template =
+  private templateFor(kind: Creature, phase: number) {
+    const options = this.templates.get(kind)
+    if (!options?.length) return undefined
+    return (
       options[
         castPick(
           options.map((option) => option.share),
-          spot.member.phase,
+          phase,
         )
       ] ?? options[0]
+    )
+  }
+  rehearse(members: Iterable<Member>) {
+    const wanted = new Map<Template, number>()
+    let ready = true
+    for (const member of members) {
+      if (!this.has(member.kind)) ready = false
+      const template = this.templateFor(member.kind, member.phase)
+      if (template) wanted.set(template, (wanted.get(template) ?? 0) + 1)
+    }
+    for (const [template, count] of wanted) {
+      const held = this.actors.get(template)?.length ?? 0
+      if (held >= count) continue
+      this.actor(template, held).root.visible = false
+      return false
+    }
+    return ready
+  }
+  place(spot: Placed, dt: number, near: number) {
+    const template = this.templateFor(spot.kind, spot.member.phase)
     if (!template) return
     const index = this.used.get(template) ?? 0
     this.used.set(template, index + 1)

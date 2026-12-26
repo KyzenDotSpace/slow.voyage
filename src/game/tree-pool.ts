@@ -303,6 +303,7 @@ export class TreePool {
   private sources = new Map<THREE.InstancedMesh, Source>()
   private kinds = new Map<string, Kind>()
   private next = 0
+  private moved = false
   private eye = new THREE.Frustum()
   private spot = new THREE.Vector3()
   private sun = new THREE.Frustum()
@@ -388,6 +389,7 @@ export class TreePool {
     light: THREE.DirectionalLight,
     fogged: number = Number.POSITIVE_INFINITY,
   ) {
+    this.moved = false
     this.parent.updateWorldMatrix(true, false)
     camera.updateMatrixWorld()
     this.seen
@@ -581,8 +583,9 @@ export class TreePool {
     const grown = !pool.held.size || total > pool.shift.count
     if (total > pool.shift.count) this.grow(pool, pass, total)
     const first = picks[0]?.source.place
-    if (first && (!pool.held.size || pool.mesh.position.distanceTo(first) > treePooling.reach))
-      if (pool.next?.equals(first) && pool.held.size) this.rebase(pool, pool.next)
+    if (first && this.strayed(pool, first))
+      if (pool.held.size && pool.next && pool.next.distanceTo(first) <= treePooling.reach)
+        this.rebase(pool, pool.next)
       else this.restart(pool, first)
     else if (first && pass === 'mirror' && !pool.next) this.foresee(pool, first, picks)
     this.vacate(pool, picks)
@@ -649,6 +652,13 @@ export class TreePool {
     mesh.geometry.setAttribute('treeShift', pool.shift)
     if (mesh.instanceMatrix === matrices || pool.shift === shift)
       for (let slot = 0; slot < owners.length; slot++) pool.dirty.push(slot)
+  }
+  private strayed(pool: Pool, anchor: THREE.Vector3) {
+    if (!pool.held.size) return true
+    const apart = pool.mesh.position.distanceTo(anchor)
+    if (apart <= treePooling.reach || (this.moved && apart <= treePooling.reach * 2)) return false
+    this.moved = true
+    return true
   }
   private empty(pool: Pool) {
     pool.next = null

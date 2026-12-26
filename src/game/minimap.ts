@@ -20,7 +20,7 @@ export const minimapLayout = {
   carDrop: 0.42,
   ...mapGrid,
   refresh: 150,
-  rowsPerStep: 8,
+  rowsPerStep: 3,
   paintCost: 0.12,
   roadSpan: 700,
   roadStep: 6,

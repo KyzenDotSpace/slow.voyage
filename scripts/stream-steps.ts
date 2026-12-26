@@ -203,6 +203,7 @@ if (import.meta.main) {
     clock: value('clock') === 'still' ? 'still' : 'real',
     hashes: flags.includes('--hashes'),
     bare: flags.includes('--bare'),
+    parts: flags.includes('--parts'),
   }
   const output = value('out') ?? '.review/stream/runs.json'
   const jobs = landscapes.flatMap((landscape) =>

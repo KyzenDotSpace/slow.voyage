@@ -102,6 +102,7 @@ import {
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
 import { farMurk, farThin, farVeil } from './ground'
+import { groundLayout } from './ground-grid'
 import { GroundScatter } from './ground-scatter'
 import { railLook } from './guard-rail'
 import { beamBlocked, beamWanted } from './high-beam'
@@ -885,6 +886,18 @@ export class RoadEngine {
       if (sites) yield* sites.trunksNear(s)
       if (life) yield* life.obstacles(s)
       if (traffic) yield* traffic.parkedNear(s)
+    }
+    this.pilot.lists = (s, x, rows, loose) => {
+      const tile = Math.floor(s / groundLayout.tileLength)
+      for (let id = tile - 1; id <= tile + 1; id++) {
+        const trunks = terrain.trunks.get(id)
+        if (trunks) rows.push(trunks)
+      }
+      for (const trunk of terrain.scenery.trunksNear(x, s)) loose.push(trunk)
+      const sites = garages()
+      if (sites) for (const trunk of sites.trunksNear(s)) loose.push(trunk)
+      if (life) for (const trunk of life.obstacles(s)) loose.push(trunk)
+      if (traffic) for (const trunk of traffic.parkedNear(s)) loose.push(trunk)
     }
     const carIndex = new TrunkIndex(trunkReach.car)
     const carTrunks: Trunk[] = []

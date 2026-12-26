@@ -47,6 +47,7 @@ export const boulderLayout = {
   plantBias: 2.6,
   lowUnderstorey: 1 / 3,
   looseReach: [70, 90],
+  adrift: 2048,
 } as const
 
 export const plantLook = {
@@ -908,6 +909,8 @@ export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
 interface Pool {
   model: PlantModel
   band: 'standing' | 'loose'
+  anchor: number
+  foreseen: number
   matrices: THREE.InstancedBufferAttribute
   drawn: Drawn[]
   slots: { index: number }[]
@@ -1116,7 +1119,6 @@ function settle(drawn: Drawn, from: THREE.TypedArray) {
     slots[at] = -1
     free.push(at)
   }
-  const { shifted } = drawn
   drawn.shifted = false
   let end = drawn.count
   let coming = 0
@@ -1140,7 +1142,6 @@ function settle(drawn: Drawn, from: THREE.TypedArray) {
     mesh.count = picked
     mesh.visible = picked > 0
   }
-  if (shifted && swapped(drawn)) return
   send(drawn.matrices, drawn.dirty, picked)
 }
 
@@ -1149,7 +1150,6 @@ function swapped(drawn: Drawn) {
   if (next === drawn.matrices) return false
   drawn.matrices = next
   for (const mesh of drawn.meshes) mesh.instanceMatrix = next
-  drawn.dirty.length = 0
   return true
 }
 
@@ -1157,15 +1157,6 @@ function loosened(material: THREE.MeshStandardMaterial) {
   const clone = material.clone()
   snowOnRock(clone, true)
   return clone
-}
-
-function shiftAhead(drawn: readonly Drawn[], next: number, by: number) {
-  for (const { share, matrices, ahead, count } of drawn)
-    if (share !== 'mirrored')
-      ahead.prepare(matrices, next, (values) => {
-        for (let slot = 0; slot < count; slot++)
-          values[slot * 16 + 14] = (values[slot * 16 + 14] as number) + by
-      })
 }
 
 function send(matrices: THREE.InstancedBufferAttribute, dirty: number[], count: number) {
@@ -1187,6 +1178,10 @@ function leave(drawn: Drawn, slot: number, last: number) {
     if (at >= 0) slots[at] = slot
   }
   seats[last] = -1
+}
+
+function slide(values: THREE.TypedArray, count: number, shift: number) {
+  for (let at = 14; at < count * 16; at += 16) values[at] = (values[at] as number) + shift
 }
 
 function matricesFor(capacity: number) {
@@ -1423,25 +1418,53 @@ export class Boulders {
   }
   follow(s: number) {
     const next = nextOrigin(this.anchor, s)
-    if (next === this.anchor) {
-      const ahead = originAhead(next, s)
-      if (ahead !== next)
-        for (const pool of this.everyPool())
-          if (pool.band === 'standing') shiftAhead(pool.drawn, ahead, ahead - next)
-      return
+    if (next !== this.anchor) {
+      this.anchor = next
+      this.group.anchorAlong(next)
+      for (const pool of this.poolList) this.offset(pool)
     }
-    const shift = next - this.anchor
-    this.anchor = next
-    this.group.anchorAlong(next)
-    for (const pool of this.everyPool()) {
-      const values = pool.matrices.array
-      for (let slot = 0; slot < pool.slots.length; slot++)
-        values[slot * 16 + 14] = (values[slot * 16 + 14] ?? 0) + shift
-      for (const drawn of pool.drawn) drawn.shifted = true
-      if (pool.band === 'loose') for (const slot of pool.slots) pool.dirty.push(slot.index)
-      this.touch(pool)
-      this.flush(pool)
+    let turn = true
+    for (const pool of this.poolList) {
+      const apart = Math.abs(pool.anchor - next)
+      if (!apart || !(turn || apart > boulderLayout.adrift)) continue
+      turn = false
+      this.rebase(pool)
     }
+    if (turn) this.foresee(originAhead(next, s))
+  }
+  private foresee(next: number) {
+    if (next === this.anchor) return
+    const pool = this.poolList.find(
+      ({ band, foreseen }) => band === 'standing' && foreseen !== next,
+    )
+    if (!pool) return
+    pool.foreseen = next
+    for (const { share, matrices, ahead, count } of pool.drawn)
+      if (share !== 'mirrored')
+        ahead.prepare(matrices, next, (values) => slide(values, count, next - pool.anchor))
+  }
+  private offset(pool: Pool) {
+    for (const { meshes } of pool.drawn)
+      for (const mesh of meshes) mesh.position.z = this.anchor - pool.anchor
+    this.group.refresh()
+  }
+  private rebase(pool: Pool) {
+    const shift = this.anchor - pool.anchor
+    const { length } = pool.slots
+    pool.anchor = this.anchor
+    pool.foreseen = Number.NaN
+    slide(pool.matrices.array, length, shift)
+    if (pool.band === 'loose') {
+      if (length) sendRanges(pool.matrices, [[0, length]])
+      for (const { meshes } of pool.drawn) for (const mesh of meshes) mesh.boundingSphere = null
+    } else
+      for (const drawn of pool.drawn) {
+        const { matrices, count } = drawn
+        if (!count) continue
+        slide(matrices.array, count, shift)
+        if (!swapped(drawn)) sendRanges(matrices, [[0, count]])
+      }
+    this.offset(pool)
   }
   private *everyPool() {
     for (const pair of this.pools.values()) yield* pair.values()
@@ -1480,7 +1503,7 @@ export class Boulders {
       const at = slot * 16
       const x = from[at + 12] ?? 0
       const y = from[at + 13] ?? 0
-      const z = (from[at + 14] ?? 0) - this.anchor
+      const z = (from[at + 14] ?? 0) - pool.anchor
       const girth = girths[slot] as number
       if (this.sight.sees(x, y, z, girth)) {
         const drawn = this.sight.near(x, z) ? close : apart
@@ -1522,7 +1545,7 @@ export class Boulders {
           const girth = girths[slot] as number
           const dx = (from[at + 12] ?? 0) - this.mirrorEye.x
           const dy = (from[at + 13] ?? 0) - this.mirrorEye.y
-          const dz = (from[at + 14] ?? 0) - this.anchor - this.mirrorEye.z
+          const dz = (from[at + 14] ?? 0) - pool.anchor - this.mirrorEye.z
           const reach = (girth < car ? small : large) + girth + plantDetail.step
           if (dx * dx + dy * dy + dz * dz < reach * reach) pool.nearby.push(at)
         }
@@ -1532,7 +1555,7 @@ export class Boulders {
         const at = pool.nearby[near] ?? 0
         const x = (from[at + 12] ?? 0) - eye.x
         const y = (from[at + 13] ?? 0) - eye.y
-        const z = (from[at + 14] ?? 0) - this.anchor - eye.z
+        const z = (from[at + 14] ?? 0) - pool.anchor - eye.z
         const edge = (girths[at / 16] as number) * Math.SQRT2
         const ahead = -(x * bx + y * by + z * bz)
         if (Math.abs(x * rx + y * ry + z * rz) - ahead > edge) continue
@@ -1624,7 +1647,7 @@ export class Boulders {
       for (let index = 0; index < count; index++) {
         const slot = { index: first + index }
         pool.slots.push(slot)
-        into[slot.index * 16 + 14] = this.anchor - (along[index] as number)
+        into[slot.index * 16 + 14] = pool.anchor - (along[index] as number)
         measure(pool, slot.index)
         if (pool.band === 'loose') pool.dirty.push(slot.index)
         held.push([pool, slot])
@@ -1692,6 +1715,8 @@ export class Boulders {
       pool = {
         model,
         band,
+        anchor: this.anchor,
+        foreseen: Number.NaN,
         matrices: matricesFor(0),
         drawn: [],
         slots: [],

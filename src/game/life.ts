@@ -36,6 +36,7 @@ import { guardrailAt, roadPoint } from './road'
 import { chevronPanel, chevronSpots, roadsideLayout } from './roadside'
 import { villageClearing } from './shores'
 import type { CryVoice } from './sound-design'
+import { finished, type Steps } from './steps'
 import { type LifeLevel, random, type Settings, shoreHeight, type World } from './world'
 
 export function voiceOf(phase: number): CryVoice {
@@ -64,6 +65,8 @@ export const lifeLayout = {
   tendPace: 1.05,
   tendRoam: [1.8, 4.2],
   herdRoom: 12,
+  early: 2,
+  budget: 0.3,
 } as const
 
 export const workwear = {
@@ -93,7 +96,7 @@ const herdSize: Record<Species, [fewest: number, most: number]> = {
 
 export const walkerDrift = { surge: 0.45, surgeRate: 0.23, weave: 0.16, weaveRate: 0.31 } as const
 
-interface Member {
+export interface Member {
   kind: Creature
   along: number
   across: number
@@ -108,7 +111,7 @@ interface Member {
   home?: { x: number; s: number }
 }
 
-interface Plan {
+export interface Plan {
   base: number
   side: number
   walkers: boolean
@@ -121,31 +124,41 @@ export function walkRange(base: number) {
   return { from: base + 8 - lifeLayout.turn - 1.6, to: base + 8 + lifeLayout.stride + 3.6 }
 }
 
-export function walkBlocked(world: World, base: number, side: number) {
+function* walkBlocked(world: World, base: number, side: number): Steps<boolean> {
   const { from, to } = walkRange(base)
-  for (let s = from - lifeLayout.railEnd; s <= to + lifeLayout.railEnd; s += 2.5)
+  for (let s = from - lifeLayout.railEnd; s <= to + lifeLayout.railEnd; s += 2.5) {
     if (guardrailAt(world, s, side)) return true
+    yield
+  }
   const reach = garageLayout.apron.u + garageLayout.approach
   for (const garage of garagesNear(world, (from + to) / 2, (to - from) / 2 + reach))
     if (garage.s > from - reach && garage.s < to + reach) return true
   return false
 }
 
-export function walkPosts(world: World, base: number, side: number): Trunk[] {
+function* walkPosts(world: World, base: number, side: number): Steps<Trunk[]> {
   const { from, to } = walkRange(base)
   const posts: Trunk[] = []
-  for (const spot of chevronSpots(world, from - 20, to - from + 40))
-    if (spot.side === side)
-      posts.push({
-        x: spot.x,
-        s: spot.s,
-        radius: lifeLayout.sign,
-        top: spot.ground + chevronPanel.top,
-        material: 'metal',
-      })
-  const { postSpacing } = roadsideLayout
+  const { chevronSpacing, postSpacing } = roadsideLayout
+  for (
+    let s = Math.ceil((from - 20) / chevronSpacing) * chevronSpacing;
+    s < to + 20;
+    s += chevronSpacing
+  ) {
+    yield
+    for (const spot of chevronSpots(world, s, chevronSpacing / 2))
+      if (spot.side === side)
+        posts.push({
+          x: spot.x,
+          s: spot.s,
+          radius: lifeLayout.sign,
+          top: spot.ground + chevronPanel.top,
+          material: 'metal',
+        })
+  }
   const postOffset = roadsideLayout.postOffset + world.roadway.widening
   for (let s = Math.ceil((from - 5) / postSpacing) * postSpacing; s < to + 5; s += postSpacing) {
+    yield
     const point = roadPoint(world.road(s), s, side * postOffset)
     posts.push({
       x: point.x,
@@ -253,6 +266,7 @@ export interface Stage {
   has(kind: Creature): boolean
   begin(): void
   place(spot: Placed, dt: number, near: number): void
+  rehearse(members: Iterable<Member>): boolean
   end(): void
 }
 
@@ -284,13 +298,18 @@ function tender(
   }
 }
 
-function tendSlot(world: World, slot: number, level: Exclude<LifeLevel, 'none'>): Plan | null {
+function* tendSteps(
+  world: World,
+  slot: number,
+  level: Exclude<LifeLevel, 'none'>,
+): Steps<Plan | null> {
   const { seed } = world.settings
   const base = slot * lifeLayout.slot
   const end = base + lifeLayout.slot
   const rng = random(seed * 53 + Math.imul(slot, 104729) + 991)
   const farmIndex = Math.floor(base / farmLayout.stretch)
   for (const index of [farmIndex, farmIndex + 1]) {
+    yield
     const farm = farmstead(world, index)
     const house = farm?.buildings[0]
     if (!farm || !house || farm.s < base || farm.s >= end) continue
@@ -307,6 +326,7 @@ function tendSlot(world: World, slot: number, level: Exclude<LifeLevel, 'none'>)
   for (const side of [-1, 1]) {
     const found = fenceStretch(world, base + 1, side)
     if (!found || found.gate === null) continue
+    yield
     const hinge = fencePost(world, side, found.gate)
     const latch = fencePost(world, side, found.gate + 1)
     if (!hinge?.gate || !latch?.gate) continue
@@ -328,10 +348,14 @@ function tendSlot(world: World, slot: number, level: Exclude<LifeLevel, 'none'>)
 }
 
 export function planSlot(world: World, slot: number, level: LifeLevel): Plan | null {
+  return finished(planSteps(world, slot, level))
+}
+
+export function* planSteps(world: World, slot: number, level: LifeLevel): Steps<Plan | null> {
   if (level === 'none') return null
   const { landscape, seed, season } = world.settings
   const base = slot * lifeLayout.slot
-  const tended = tendSlot(world, slot, level)
+  const tended = yield* tendSteps(world, slot, level)
   if (tended) return tended
   const rng = random(seed * 31 + slot * 7919 + landscapeIds.indexOf(landscape) * 131 + 17)
   const roll = rng()
@@ -344,6 +368,7 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
     for (const side of [firstSide, -firstSide]) {
       let flat = true
       for (let step = 0; step <= 6 && flat; step++) {
+        yield
         const s = base + 6 + (step * (lifeLayout.slot - 12)) / 6
         const road = world.road(s)
         for (const reach of [verge, verge + 2.2]) {
@@ -353,7 +378,7 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
         }
         if (world.guardrail(s, side)) flat = false
       }
-      if (!flat || walkBlocked(world, base, side)) continue
+      if (!flat || (yield* walkBlocked(world, base, side))) continue
       const jogging = hashed(slot, seed * 13 + 4099) < lifeLayout.joggers[level]
       const grouped = 1 + Math.floor(rng() * rng() * 6.9)
       const count = jogging ? 1 : grouped
@@ -389,7 +414,7 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
         walkers: true,
         activity: jogging ? 'jog' : 'stroll',
         members,
-        posts: walkPosts(world, base, side),
+        posts: yield* walkPosts(world, base, side),
       }
     }
     return null
@@ -410,6 +435,7 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
         [0, 9],
         [0, -9],
       ] as const) {
+        yield
         const here = world.height(home.x + dx, home.s + ds)
         const slope =
           Math.hypot(
@@ -443,7 +469,13 @@ export function planSlot(world: World, slot: number, level: LifeLevel): Plan | n
           tints: [new THREE.Color(coat), new THREE.Color(patch), new THREE.Color(coat)],
         })
       }
-      if (members.some((member) => onForecourt(world, base, side, member))) continue
+      let trespassing = false
+      for (const member of members) {
+        yield
+        trespassing = onForecourt(world, base, side, member)
+        if (trespassing) break
+      }
+      if (trespassing) continue
       return { base, side, walkers: false, activity: 'graze', members, posts: [] }
     }
   }
@@ -939,6 +971,9 @@ export class Life {
   private material = lifeMaterial()
   private troupes = new Map<Creature, Troupe>()
   private plans = new Map<number, Plan | null>()
+  private ahead: { slot: number; steps: Steps<Plan | null> } | null = null
+  private rehearsed: boolean | null = null
+  private company: Member[] = []
   private key = ''
   private pose = new THREE.Object3D()
   private lie = new THREE.Matrix4()
@@ -963,6 +998,8 @@ export class Life {
     if (key !== this.key) {
       this.key = key
       this.plans.clear()
+      this.ahead = null
+      this.rehearsed = null
       this.fates.clear()
       this.trails.clear()
       this.scare = null
@@ -995,11 +1032,8 @@ export class Life {
       }
       for (let slot = first; slot <= last; slot++) {
         let plan = this.plans.get(slot)
-        if (plan === undefined) {
-          plan = planSlot(this.world, slot, settings.life)
-          this.plans.set(slot, plan)
-        }
-        if (!plan || ((plan.walkers || plan.activity === 'tend') && !(daytime && calm))) continue
+        if (plan === undefined) plan = this.settlePlan(slot, settings.life)
+        if (!plan || !this.outside(plan, daytime && calm)) continue
         for (const member of plan.members) {
           const troupe = this.troupes.get(member.kind)
           const index = counts.get(member.kind) ?? 0
@@ -1177,6 +1211,7 @@ export class Life {
             troupe.tints[slotIndex]?.setXYZ(index, tint.r, tint.g, tint.b)
         }
       }
+      this.foresee(first, last, settings.life, daytime && calm)
     }
     this.stage?.end()
     this.shade.count = Math.min(this.placed.length, this.shade.instanceMatrix.count)
@@ -1190,6 +1225,45 @@ export class Life {
       troupe.gait.needsUpdate = true
       for (const tint of troupe.tints) tint.needsUpdate = true
     }
+  }
+  private outside(plan: Plan, fair: boolean) {
+    return fair || !(plan.walkers || plan.activity === 'tend')
+  }
+  private settlePlan(slot: number, level: LifeLevel) {
+    const steps = this.ahead?.slot === slot ? this.ahead.steps : planSteps(this.world, slot, level)
+    if (this.ahead?.slot === slot) this.ahead = null
+    const plan = finished(steps)
+    this.plans.set(slot, plan)
+    this.rehearsed = null
+    return plan
+  }
+  private foresee(first: number, last: number, level: LifeLevel, fair: boolean) {
+    const deadline = performance.now() + lifeLayout.budget
+    for (let slot = last + 1; slot <= last + lifeLayout.early; slot++) {
+      if (this.plans.has(slot)) continue
+      if (this.ahead?.slot !== slot)
+        this.ahead = { slot, steps: planSteps(this.world, slot, level) }
+      const { steps } = this.ahead
+      for (;;) {
+        const step = steps.next()
+        if (step.done) {
+          this.ahead = null
+          this.plans.set(slot, step.value)
+          this.rehearsed = null
+          break
+        }
+        if (performance.now() >= deadline) return
+      }
+      if (performance.now() >= deadline) return
+    }
+    if (this.rehearsed === fair || !this.stage) return
+    const { company } = this
+    company.length = 0
+    for (let slot = first; slot <= last + 1; slot++) {
+      const plan = this.plans.get(slot)
+      if (plan && this.outside(plan, fair)) company.push(...plan.members)
+    }
+    this.rehearsed = this.stage.rehearse(company) ? fair : null
   }
   *obstacles(s: number): Generator<Trunk> {
     const solid = Math.abs(this.pace) < reactionLayout.knock
