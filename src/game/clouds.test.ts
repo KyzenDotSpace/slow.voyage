@@ -17,6 +17,11 @@ function tapped(defines: Record<string, number>) {
 const output = 'vec4 seen = vec4(skySample(ray, decor), 0.0);'
 const inputs = '\nuniform vec3 ray; uniform float decor;'
 const full = shaderProbe(tapped({}) + inputs, output, ['seen'])
+const heaps = shaderProbe(
+  tapped({}) + inputs,
+  'vec4 seen = skyHeaps(ray, ray.y, 0.0, vec3(0.0));',
+  ['seen'],
+)
 const lean = shaderProbe(tapped({ LEAN_SKY: 1 }) + inputs, output, ['seen'])
 
 function look(landscape: Landscape, daylight: Daylight, weather: Weather) {
@@ -36,6 +41,9 @@ const rays = Array.from({ length: 700 }, (_, index) => {
   return [level * Math.cos(turn), up, level * Math.sin(turn)]
 })
 
+const tap = { name: 'noise', read: () => [0, 0, 0, 0] }
+const mean = (list: number[]) => list.reduce((sum, value) => sum + value, 0) / list.length
+
 const moments = [0, 2500, 5000, 7500]
 
 function shown(probe: typeof full, uniforms: Record<string, unknown>, ray: number[], decor = 1) {
@@ -43,7 +51,7 @@ function shown(probe: typeof full, uniforms: Record<string, unknown>, ray: numbe
     ...uniforms,
     ray,
     decor,
-    tap: { name: 'noise', read: () => [0, 0, 0, 0] },
+    tap,
   })
   const color = (values.seen as number[]).slice(0, 3)
   return { color, reads: machine.reads.noise ?? 0 }
@@ -66,7 +74,7 @@ test('fair weather leaves most of the sky blue in every landscape and still has 
     for (const skyTime of moments)
       clear += rays.filter((ray) => clouded({ ...uniforms, skyTime }, ray) < 0.05).length
     const open = clear / rays.length / moments.length
-    expect(open).toBeGreaterThan(0.55)
+    expect(open).toBeGreaterThan(0.65)
     expect(open).toBeLessThan(0.9)
   }
 })
@@ -167,6 +175,32 @@ test('seen from the side a cloud is brighter on top and flatter below', () => {
         top += Math.abs(next.to - run.to)
       }
   expect(base).toBeLessThan(top)
+})
+
+test('a large cloud overhead is darker inside, bright and thin at its border, and never one flat grey', () => {
+  const up = rays.filter((ray) => (ray[1] ?? 0) > 0.5)
+  for (const landscape of ['alpine', 'desert'] as const) {
+    const uniforms = look(landscape, 'day', 'clear')
+    const inside: number[] = []
+    const border: number[] = []
+    let crisp = 0
+    for (let skyTime = 0; skyTime < 10000; skyTime += 1250)
+      for (const ray of up) {
+        const { values } = heaps.run({ ...uniforms, skyTime, ray, decor: 1, tap })
+        const [red = 0, , , alpha = 0] = values.seen as number[]
+        if (alpha > 0.95) inside.push(red)
+        else if (alpha > 0.35 && alpha < 0.75) border.push(red)
+        else if (alpha >= 0.75) crisp++
+      }
+    const middle = mean(inside)
+    const spread = Math.sqrt(mean(inside.map((red) => (red - middle) ** 2)))
+    const floor = Math.min(...inside)
+    expect(inside.length).toBeGreaterThan(60)
+    expect(mean(border)).toBeGreaterThan(middle * 1.4)
+    expect((border.length + crisp) / (inside.length + border.length + crisp)).toBeGreaterThan(0.38)
+    expect(spread / middle).toBeGreaterThan(0.1)
+    expect(inside.filter((red) => red < floor * 1.02).length / inside.length).toBeLessThan(0.1)
+  }
 })
 
 test('the sky keeps its uniforms and its two programs', () => {

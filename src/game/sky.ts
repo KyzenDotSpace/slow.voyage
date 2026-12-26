@@ -155,75 +155,88 @@ vec4 skyDeck(vec3 ray, float height, float close, float low, vec3 halo) {
 }
 vec4 skyHeaps(vec3 ray, float height, float low, vec3 halo) {
   float size = clamp(skyBreaks - 1.0, 0.0, 1.0);
-  float far = length(ray.xz);
-  vec2 heading = ray.xz / max(far, 1e-4);
   vec2 toward = normalize(skySun.xz + vec2(1e-5));
   float spread = 1.65 / (height + 0.075);
   float scale = mix(1.3, 0.92, size);
-  vec2 foot = heading * far * spread;
-  vec2 at = foot * scale + skyTime * vec2(0.0016, 0.0006) + size * vec2(37.0, 91.0);
-  vec2 lean = heading * min(far * spread * 0.42, 1.25) * scale;
+  float beneath = smoothstep(0.34, 0.6, height);
+  vec2 foot = ray.xz * spread;
+  vec2 place = size * vec2(37.0, 91.0);
+  vec2 at = foot * scale + skyTime * vec2(0.0016, 0.0006) + place;
+  vec2 sway = sin(at.yx * vec2(2.1, 2.9));
+  at += sway * 0.09;
+  vec2 lean = foot * min(0.42, 1.25 / length(foot)) * scale;
   float present = smoothstep(0.05, 0.4, skyClouds);
-  float cut = 0.7 + 0.7 * (1.0 - present) + 0.07 * sin(at.x * 0.53 + 1.0) * sin(at.y * 0.47);
+  float cut = 1.4 - 0.7 * present + 0.07 * sin(at.x * 0.53 + 1.0) * sin(at.y * 0.47) + 0.05 * sway.x * sway.y;
   #ifdef LEAN_SKY
     vec4 mass = vec4(skyNoise(at), skyNoise(at + lean * 0.667), 0.0, 0.0);
     mass = vec4(mass.x, (mass.x + mass.y) * 0.5, mass.y, mass.y);
   #else
     vec4 mass = vec4(skyNoise(at), skyNoise(at + lean * 0.333), skyNoise(at + lean * 0.667), skyNoise(at + lean));
   #endif
-  vec4 over = mass - cut - vec4(0.0, 0.04, 0.13, 0.30);
+  vec4 rises = vec4(0.0, 0.04, 0.13, 0.30);
+  #ifndef LEAN_SKY
+    rises *= 1.1 + sway.x * 0.45;
+  #endif
+  vec4 over = mass - cut - rises;
   float peak = max(max(over.x, over.y), max(over.z, over.w));
-  float fade = smoothstep(0.015, 0.16, height);
+  float fade = min(height * 6.9 - 0.1, 1.0);
   vec4 cloud = vec4(0.0);
-  if (peak > -0.13) {
+  if (peak > -0.1) {
     vec4 share = max(over + 0.2, 0.0);
     share *= share;
     float total = 1.0 / (share.x + share.y + share.z + share.w);
     float up = (share.y * 0.333 + share.z * 0.667 + share.w) * total;
     vec2 core = at + lean * up;
-    vec2 grain = core - heading * up * 0.7;
+    vec2 grain = at + lean * up * (0.5 - 0.6 * height * height);
+    #ifndef LEAN_SKY
+      grain -= place;
+    #endif
     float lump = skyNoise(grain * 2.1);
-    vec2 finer = skyTurn * grain * 5.3;
+    vec2 finer = skyTurn * grain * 4.8;
     float knot = skyNoise(finer);
     float dome = smoothstep(0.1, 0.5, up);
     #ifdef LEAN_SKY
+      float reach = min(peak + 0.45, 0.5);
       float fray = 0.09 + knot * 0.12;
-      float grip = 1.0;
+      float puffed = dome;
     #else
-      float curl = skyNoise(skyTurn * finer * 2.3);
-      vec2 thread = skyTurn * finer * 5.3 + curl * 0.6;
+      float curl = skyNoise(skyTurn * finer * 2.4);
+      vec2 thread = skyTurn * finer * 5.7 + curl * 0.2;
       float wisp = skyNoise(thread);
-      wisp += (skyNoise(skyTurn * thread * 2.3) - 0.5) * 0.6 * smoothstep(0.14, 0.4, height);
+      wisp += (skyNoise(skyTurn * thread * 2.3) - 0.5) * 0.6 * beneath;
       float fray = curl * 0.18 + wisp * 0.12;
-      float grip = mix(0.4, 1.0, max(dome, smoothstep(0.2, 0.5, height)));
+      float puffed = max(dome, beneath * 0.65);
+      float reach = min(peak + 0.45, 0.5) * mix(0.25, 1.0, max(dome, beneath));
     #endif
-    float bulge = mix(lump, abs(lump * 2.0 - 1.0), dome) * 0.42 + mix(knot, abs(knot * 2.0 - 1.0), dome) * 0.28 + fray;
-    float body = peak + (bulge - 0.5) * mix(0.34, 0.5, smoothstep(-0.12, 0.06, peak)) * grip;
-    float alpha = smoothstep(0.0, mix(0.16, 0.045, dome), body);
+    float bulge = mix(lump, abs(lump * 2.0 - 1.0), puffed) * 0.44 + mix(knot, abs(knot * 2.0 - 1.0), puffed) * 0.28 + fray;
+    float swell = bulge - 0.5;
+    float body = peak + swell * reach;
+    float alpha = smoothstep(0.0, mix(0.16 - dome * 0.115, 0.2, beneath), body);
     if (alpha > 0.0) {
-      #ifdef LEAN_SKY
-        float turned = 0.0;
-      #else
+      float roll = swell * 1.5;
+      #ifndef LEAN_SKY
         float slope = dot(share, mass) * total - skyNoise(core + toward * 0.45);
         float side = skyNoise((grain + toward * 0.12) * 2.1);
-        float turned = slope * 0.8 + (lump - side) * 0.8;
+        roll += (slope + lump - side) * 0.8;
       #endif
-      float under = smoothstep(0.0, 0.22, over.x + (bulge - 0.5) * 0.45) * (1.0 - up);
-      float lit = clamp(0.52 + up * 0.36 + turned + (bulge - 0.45) * 1.5 - under * 0.6, 0.0, 1.0);
+      float under = clamp(over.x * 4.5 + swell * 2.0, 0.0, 1.0) * (1.0 - up);
+      float lit = clamp(0.595 + up * 0.36 + roll - under * 0.6, 0.0, 1.0);
+      float deep = smoothstep(0.03, 0.3, body + peak * 0.5);
+      lit = mix(lit, min(1.0 - deep * min(0.74 - roll * 0.7, 0.98), 1.0), beneath);
       lit *= 0.55 + 0.45 * lit;
-      vec3 shade = vec3(dot(skyCloudColor, vec3(0.21, 0.72, 0.07)) * 0.21) + skyTop * mix(0.24, 0.07, smoothstep(0.2, 0.6, skySun.y));
+      vec3 shade = vec3(dot(skyCloudColor, vec3(0.21, 0.72, 0.07)) * 0.21) + skyTop * clamp(0.325 - skySun.y * 0.425, 0.07, 0.24);
       vec3 tone = mix(shade, skyCloudColor * 0.74, lit);
-      tone += halo * (0.2 + (1.0 - smoothstep(0.0, 0.3, body)) * 1.2);
+      tone += halo * (0.2 + (1.0 - deep) * 1.2);
       cloud = vec4(tone, alpha);
     }
   }
   #ifndef LEAN_SKY
     float patches = 0.1 + sin(foot.x * 0.93 + size * 9.0) * sin(foot.y * 0.81 + 2.0);
-    if (patches > 0.0 && cloud.a < 0.98) {
+    if (patches > 0.0 && cloud.a < 0.9) {
       vec2 combed = skyTurn * (foot + 0.3 * sin(foot.yx * vec2(1.7, 1.3))) * vec2(1.0, 3.2) + skyTime * vec2(0.0004, 0.0008) + size * 53.0;
       float strand = skyNoise(combed);
       strand = strand * 0.6 + skyNoise(combed * vec2(2.3, 4.3) + strand * 2.6) * 0.4;
-      float veil = smoothstep(0.44, 0.98, strand) * min(patches, 1.0) * 0.32 * present * max(1.0 - halo.r * 2.0, 0.0);
+      float veil = smoothstep(0.44, 0.98, strand) * patches * 0.32 * present * max(1.0 - halo.r * 2.0, 0.0);
       float whole = cloud.a + veil * (1.0 - cloud.a);
       cloud.rgb = mix(skyCloudColor + halo * 0.5, cloud.rgb, cloud.a / max(whole, 1e-4));
       cloud.a = whole;
