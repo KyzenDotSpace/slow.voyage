@@ -596,7 +596,10 @@ export const farCrag = {
   streak: 5.5,
   fall: 13,
   line: [0.72, 0.9],
+  drawn: 1.6,
+  widest: 3,
   grain: 2.6,
+  grainFrom: 1.6,
   step: 26,
   wander: 1.6,
   shade: 0.9,
@@ -815,13 +818,34 @@ const sheerRead = `float sheerAt(vec2 q, vec2 perMetre) {
   return texture2D(fieldNoiseMap, q / ${fieldNoiseLayout.size.toFixed(1)} + originCarry(perMetre / ${fieldNoiseLayout.size.toFixed(1)})).r;
 }`
 
-const wideVaryings = `varying vec4 fieldWideNear;
-varying vec4 fieldWideRock;
-varying vec4 fieldWideBroad;
-varying vec4 fieldWideCover;
-varying vec4 fieldWideFace;
-varying vec4 fieldWideSheer;
-varying float fieldWideChannel;`
+export const nearestSight = 0.1
+
+const cragLineEdge = `${farCrag.line[0].toFixed(2)}, ${farCrag.line[1].toFixed(2)}`
+export const cragDashes = {
+  line: `cragLine = smoothstep(${cragLineEdge}, 1.0 - abs(cragRun - 0.5) * 3.2 + (cragGrain - 0.5) * 0.7);`,
+  snow: `float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - mix(cragRun, cragGrain, 0.5)) * ${farCrag.tear.toFixed(2)});
+    float cragStreak = cragLine * smoothstep(0.42, 0.58, cragBroad);
+    farSnow = mix(farSnow, smoothstep(0.35, 0.65, max(cragFlat, cragStreak) + (cragGrain - 0.5) * 0.6), cragFar);`,
+}
+export const cragStreaks = {
+  start: `
+float cragWide = 1.0;
+float cragSpeck = 0.0;`,
+  line: `cragWide = clamp(fieldSharp / ${farCrag.drawn.toFixed(2)}, 1.0, ${farCrag.widest.toFixed(1)});
+  cragSpeck = (cragGrain - 0.5) * fieldKept(fieldSharp, ${farCrag.grainFrom.toFixed(2)});
+  cragLine = smoothstep(${cragLineEdge}, 1.0 - abs(cragRun - 0.5) * 3.2 / cragWide + cragSpeck * 0.7);`,
+  snow: `float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - mix(cragRun, cragSpeck + 0.5, 0.5)) * ${farCrag.tear.toFixed(2)});
+    float cragStreak = cragLine * smoothstep(0.42, 0.58, cragBroad);
+    farSnow = mix(farSnow, max(smoothstep(0.35, 0.65, cragFlat + cragSpeck * 0.6), smoothstep(0.35, 0.65, cragStreak + cragSpeck * 0.6) / cragWide), cragFar);`,
+}
+
+const wideVaryings = `centroid varying vec4 fieldWideNear;
+centroid varying vec4 fieldWideRock;
+centroid varying vec4 fieldWideBroad;
+centroid varying vec4 fieldWideCover;
+centroid varying vec4 fieldWideFace;
+centroid varying vec4 fieldWideSheer;
+centroid varying float fieldWideChannel;`
 
 const wideVariation = 'fieldPosition, vec2(0.0, 1.0)'
 
@@ -990,10 +1014,10 @@ ${farGroundShader}
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
-varying float fieldBankHeight;
-varying float fieldRoadDistance;
-varying float fieldGroveCover;
-varying float fieldSlope;
+centroid varying float fieldBankHeight;
+centroid varying float fieldRoadDistance;
+centroid varying float fieldGroveCover;
+centroid varying float fieldSlope;
 ${wideVaryings}
 uniform sampler2D fieldNoiseMap;
 uniform float fieldSand;
@@ -1027,10 +1051,10 @@ transformed.y -= farSunk(vec3(fieldPosition.x, fieldHeight, fieldPosition.y));
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
-varying float fieldBankHeight;
-varying float fieldRoadDistance;
-varying float fieldGroveCover;
-varying float fieldSlope;
+centroid varying float fieldBankHeight;
+centroid varying float fieldRoadDistance;
+centroid varying float fieldGroveCover;
+centroid varying float fieldSlope;
 ${wideVaryings}
 #ifdef FIELD_OPEN
 varying float fieldCorridorOffset;
@@ -1098,6 +1122,7 @@ vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre, vec3 mean, float fr
         '#include <color_fragment>',
         `#include <color_fragment>
 #ifdef FIELD_OPEN
+if (abs(gl_FragCoord.w - ${(0.5 / nearestSight).toFixed(1)}) > ${(0.5 / nearestSight).toFixed(1)}) discard;
 if (abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
 #endif
 float fieldReach = length(vViewPosition);
@@ -1437,7 +1462,7 @@ float cragStep = 0.5;
 float cragPatch = 0.0;
 float cragLine = 0.0;
 float cragRun = 0.5;
-float cragGrain = 0.5;
+float cragGrain = 0.5;${this.crags ? cragStreaks.start : ''}
 float fieldPack = 0.0;
 #ifndef FIELD_PLAIN
 cragFar = fieldCrag * smoothstep(${farCrag.from.toFixed(1)}, ${farCrag.to.toFixed(1)}, fieldReach) * (1.0 - smoothstep(${farCrag.fade[0].toFixed(1)}, ${farCrag.fade[1].toFixed(1)}, fieldReach));
@@ -1452,7 +1477,7 @@ if (cragFar > 0.0) {
   cragGrain = ${bothSides(`sheerAt(cragFront / ${farCrag.grain.toFixed(1)} + vec2(29.3, 7.7), vec2(0.0))`, `sheerAt(cragFlank / ${farCrag.grain.toFixed(1)} + vec2(29.3, 7.7), cragSpots)`, 'cragSide')};
   vec2 cragFall = vec2(${(1 / farCrag.streak).toFixed(5)}, ${(farCrag.along / farCrag.streak / farCrag.fall).toFixed(5)});
   cragRun = ${bothSides(`sheerAt(cragFront * cragFall + vec2(5.9, 21.3), vec2(0.0))`, `sheerAt(cragFlank * cragFall + vec2(5.9, 21.3), vec2(${(1 / farCrag.streak).toFixed(5)}, 0.0))`, 'cragSide')};
-  cragLine = smoothstep(${farCrag.line[0].toFixed(2)}, ${farCrag.line[1].toFixed(2)}, 1.0 - abs(cragRun - 0.5) * 3.2 + (cragGrain - 0.5) * 0.7);
+  ${this.crags ? cragStreaks.line : cragDashes.line}
   crag = cragFar * smoothstep(${farCrag.steep[0].toFixed(2)}, ${farCrag.steep[1].toFixed(2)}, fieldSlope);
   float cragPhase = fieldHeight / ${farCrag.step.toFixed(1)} + cragBroad * ${farCrag.wander.toFixed(1)};
   cragStep = fract(cragPhase);
@@ -1521,9 +1546,7 @@ if (farFace > 0.0) {
   float farAbove = smoothstep(fieldSnowLine, fieldSnowLine + ${farRelief.snowSpread.toFixed(1)}, fieldHeight + (farBroad - 0.5) * ${(farRelief.snowRise * 2).toFixed(1)});
   float farSnow = smoothstep(0.35, 0.55, max(farGully * ${farRelief.couloir.toFixed(2)}, 1.0 - smoothstep(0.45, 0.75, fieldSlope)) + (farFine - 0.5) * 0.6);
   if (cragFar > 0.0) {
-    float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - mix(cragRun, cragGrain, 0.5)) * ${farCrag.tear.toFixed(2)});
-    float cragStreak = cragLine * smoothstep(0.42, 0.58, cragBroad);
-    farSnow = mix(farSnow, smoothstep(0.35, 0.65, max(cragFlat, cragStreak) + (cragGrain - 0.5) * 0.6), cragFar);
+    ${this.crags ? cragStreaks.snow : cragDashes.snow}
   }
   farSnow *= farAbove * farFace;
   farSnowCover = farSnow;
@@ -1697,8 +1720,11 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
       ? shoreFoam.peat
       : shoreFoam.open
   }
+  get crags() {
+    return this.fieldUniforms.fieldCrag.value > 0
+  }
   override customProgramCacheKey() {
-    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand${this.open ? '-open' : ''}`
+    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand${this.open ? '-open' : ''}${this.crags ? '-whole-streaks' : ''}`
   }
   override dispose() {
     super.dispose()

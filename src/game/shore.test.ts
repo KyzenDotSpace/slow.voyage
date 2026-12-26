@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import {
+  cragDashes,
+  cragStreaks,
   farCrag,
   farRelief,
   GroundWriter,
@@ -16,7 +18,9 @@ import {
   vergeStart,
 } from './ground'
 import { landscapeIds, landscapeProfiles } from './landscapes'
+import { fadedMaterial, restate } from './lod-fade'
 import { roadways } from './road'
+import { receiveUnbiasedShadows } from './shadow-receiver'
 import { defaults } from './world'
 
 afterEach(() => {
@@ -422,4 +426,48 @@ test('only the fjord grows far crags and dims their snow, so every other landsca
   }
   expect(farCrag.streak).toBeLessThan(farCrag.fine)
   expect(farCrag.grain).toBeLessThan(farCrag.streak)
+})
+
+test('whole snow streaks are only in the ground shader of the fjord, and follow a change of landscape', () => {
+  Reflect.set(globalThis, 'document', {
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+  })
+  const texts = new Map<string, string>()
+  const keys = new Map<string, string>()
+  const corridor = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  const open = new MeadowMaterial(new THREE.Texture(), defaults, false, corridor)
+  receiveUnbiasedShadows(open)
+  const fading = fadedMaterial(open, 0.5)
+  const { version } = fading
+  for (const landscape of landscapeIds) {
+    corridor.setAppearance({ ...defaults, landscape })
+    const { vertexShader, fragmentShader } = THREE.ShaderLib.standard
+    const shader = { uniforms: {}, vertexShader, fragmentShader }
+    open.onBeforeCompile(shader as never, null as never)
+    texts.set(landscape, shader.vertexShader + shader.fragmentShader)
+    keys.set(landscape, open.customProgramCacheKey())
+    expect(fading.customProgramCacheKey()).toBe(`${open.customProgramCacheKey()}-lod-fade`)
+  }
+  restate(open)
+  expect(fading.version).toBeGreaterThan(version)
+  const fjord = texts.get('fjord') ?? ''
+  const plain = texts.get('highlands') ?? ''
+  for (const landscape of landscapeIds) {
+    if (landscape === 'fjord') continue
+    expect(texts.get(landscape)).toBe(plain)
+    expect(keys.get(landscape)).toBe(keys.get('highlands'))
+  }
+  expect(keys.get('fjord')).not.toBe(keys.get('highlands'))
+  expect(plain).not.toContain('cragWide')
+  expect(plain).not.toContain('cragSpeck')
+  const back = fjord
+    .replace(cragStreaks.start, '')
+    .replace(cragStreaks.line, cragDashes.line)
+    .replace(cragStreaks.snow, cragDashes.snow)
+  expect(back).toBe(plain)
+  expect(cragStreaks.line).toContain(`fieldSharp / ${farCrag.drawn.toFixed(2)}, 1.0, `)
+  expect(cragStreaks.line).toContain('abs(cragRun - 0.5) * 3.2 / cragWide')
+  expect(cragStreaks.snow).toContain('cragStreak + cragSpeck * 0.6) / cragWide')
+  expect(farCrag.drawn).toBeGreaterThan(1)
+  expect(farCrag.widest).toBeGreaterThan(farCrag.drawn)
 })

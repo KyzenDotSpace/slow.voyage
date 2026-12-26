@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { grassGeometry } from './grass'
+import { grassGeometry, grassVertexBody, grassVertexHead } from './grass'
 import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
@@ -222,4 +222,12 @@ test('no step of the origin sends the meadow whole while driving, and the card a
   expect(most).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength)
   dispose()
   uploads.clear()
+})
+
+test('open country grass has shrunk away before the edge of the squares it is laid in', () => {
+  const { cell, span, fade } = roamingLayout
+  expect(fade.end).toBeLessThan(Math.floor(span / 2) * cell)
+  expect(fade.end - fade.full).toBeGreaterThan(cell * 2)
+  expect(grassVertexHead).toContain('uniform vec2 grassReach;')
+  expect(grassVertexBody).toContain('smoothstep(grassReach.x, grassReach.y, grassDistance)')
 })

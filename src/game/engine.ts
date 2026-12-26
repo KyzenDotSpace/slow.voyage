@@ -47,6 +47,7 @@ import {
   SteeringHandover,
   steers,
 } from './controls'
+import { applyCoveredColours } from './covered-colour'
 import { Crash, resetPlan, tipped, turnedAcross } from './crash'
 import { SceneCrossfade } from './crossfade'
 import { crossingSnow } from './crossing-build'
@@ -101,7 +102,7 @@ import {
   textureDetail,
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
-import { farMurk, farThin, farVeil } from './ground'
+import { farMurk, farThin, farVeil, nearestSight } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundScatter } from './ground-scatter'
 import { railLook } from './guard-rail'
@@ -181,7 +182,7 @@ import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from 
 import { chooseTextures, slowLink } from './slow-link'
 import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
-import { specimens } from './specimens'
+import { type Specimen, specimens } from './specimens'
 import { openDrive } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
@@ -402,7 +403,7 @@ export class RoadEngine {
     gpu: 0,
   }
   scene = Object.assign(new THREE.Scene(), { matrixWorldAutoUpdate: false })
-  camera = new THREE.PerspectiveCamera(68, 1, 0.1, 3600)
+  camera = new THREE.PerspectiveCamera(68, 1, nearestSight, 3600)
   settings: Settings
   world: World
   physics: CarPhysics
@@ -789,6 +790,7 @@ export class RoadEngine {
     shadeTerrain()
     skipDarkLamps()
     keepBumpsFinite()
+    applyCoveredColours()
     developOnFilm()
     scatterAir()
     this.renderer = createGraphicsRenderer(canvas)
@@ -1753,8 +1755,9 @@ export class RoadEngine {
       this.physics.steeringControl.releaseInput()
       this.cancelLook()
     }
+    let restated: Specimen[] = []
     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
-      this.terrain.refresh(this.settings, budget.detail)
+      restated = this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
     this.dressGround(refresh, budget.detail)
     this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
@@ -1767,7 +1770,7 @@ export class RoadEngine {
     this.configureShadows(graphicsBudget(this.renderer, this.shadowQuality))
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
-    if (chosenQuality && this.rendered) this.precompile()
+    if ((chosenQuality || restated.length) && this.rendered) this.precompile(restated)
   }
   dressGround(refresh: boolean, detail: 'high' | 'low') {
     const scatter = this.scatter
@@ -1941,13 +1944,16 @@ export class RoadEngine {
     this.scaleApplied = applied
     this.applyRenderScale(graphicsBudget(this.renderer, this.settings.quality))
   }
-  precompile() {
+  precompile(extra: readonly Specimen[] = []) {
     if (this.software || this.compiling) return
+    const warming = specimens(extra)
+    this.scene.add(warming.group)
     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
     const previous = this.renderer.getRenderTarget()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
     const compiled = this.renderer.compileAsync(this.scene, this.camera)
     this.renderer.setRenderTarget(previous)
+    warming.dispose()
     const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
     const compiling = Promise.race([compiled, patience]).catch(() => {})
     this.compiling = compiling

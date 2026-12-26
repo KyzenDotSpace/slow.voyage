@@ -93,12 +93,12 @@ export function spotBackscatter(fragmentShader: string) {
 
 export function backscatterLit(material: THREE.Material) {
   const compile = material.onBeforeCompile
-  const key = material.customProgramCacheKey()
+  const key = material.customProgramCacheKey.bind(material)
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     shader.fragmentShader = spotBackscatter(shader.fragmentShader)
   }
-  material.customProgramCacheKey = () => `${key}-backscatter`
+  material.customProgramCacheKey = () => `${key()}-backscatter`
 }
 
 export function beamRim(

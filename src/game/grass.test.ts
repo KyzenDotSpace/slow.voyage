@@ -1,13 +1,19 @@
 import { expect, test } from 'bun:test'
 import {
+  grassAtlas,
   grassAtlasCell,
   grassBloom,
   grassDead,
   grassFragmentColor,
+  grassFragmentHead,
+  grassGeometry,
   grassKinds,
   grassLighting,
   grassLook,
+  grassTexelsPerMetre,
+  grassTips,
   grassVertexBody,
+  grassVertexHead,
   slopeHeight,
   tintClear,
   vergeBand,
@@ -65,7 +71,7 @@ test('each grass kind reads its own atlas cell, matching the vertex remap', () =
     expect(u).toBe((kind % 2) * 0.5)
     expect(v).toBe((1 - Math.floor(kind / 2)) * 0.5)
   }
-  const body = grassVertexBody(40, 60)
+  const body = grassVertexBody
   expect(body).toContain(
     'vMapUv = vMapUv * 0.5 + vec2(mod(float(grassForm), 2.0), 1.0 - floor(float(grassForm) / 2.0)) * 0.5;',
   )
@@ -81,7 +87,7 @@ test('meadow flowers bloom in summer and are gone under winter frost', () => {
 })
 
 test('weeds only grow where the grass is left unmown', () => {
-  expect(grassVertexBody(40, 60)).toMatch(/float grassWeeds = .*\* grassMown;/)
+  expect(grassVertexBody).toMatch(/float grassWeeds = .*\* grassMown;/)
 })
 
 test('a band of taller, uneven grass runs a few metres out from the verge and settles beyond it', () => {
@@ -101,4 +107,23 @@ test('only the clear pixels of the grass picture take the straw tint, and stay c
   const data = new Uint8ClampedArray([9, 8, 7, 0, 9, 8, 7, 1, 0, 0, 0, 0, 1, 2, 3, 255])
   tintClear(data)
   expect([...data]).toEqual([214, 214, 128, 0, 9, 8, 7, 1, 214, 214, 128, 0, 1, 2, 3, 255])
+})
+
+test('grass tips finer than a pixel are left out instead of breaking into dashes', () => {
+  expect(grassTexelsPerMetre).toBeCloseTo(
+    grassAtlas.cell / ((grassGeometry().boundingBox?.max.x ?? 0) * 2),
+    3,
+  )
+  expect(grassTips.coarse).toBeGreaterThan(grassTips.fine)
+  expect(1 - grassTips.loss).toBeGreaterThan(0.4)
+  expect(grassVertexBody).toContain('smoothstep(4.0, 24.0, grassTexels)')
+  expect(grassVertexBody).toContain('smoothstep(0.30, 1.0, grassHeight)')
+  expect(grassVertexHead).toContain('centroid varying float grassKeep;')
+  expect(grassFragmentHead).toContain('centroid varying float grassKeep;')
+})
+
+test('what grass blends by is read inside the covered part of a pixel in both shaders', () => {
+  const read = (text: string) => text.match(/centroid varying \w+ \w+/g)?.sort() ?? []
+  expect(read(grassVertexHead).length).toBe(4)
+  expect(read(grassVertexHead)).toEqual(read(grassFragmentHead))
 })

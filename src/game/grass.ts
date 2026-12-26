@@ -97,14 +97,21 @@ outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunli
 #endif
 #include <opaque_fragment>`
 
+export const grassTexelsPerMetre = 512 / 0.75
+
+export const grassTips = { fine: 4, coarse: 24, from: 0.3, loss: 0.5 } as const
+
 export const grassVertexHead = `uniform float windTime;
 uniform vec2 groveWind;
+uniform vec2 grassReach;
+uniform float slenderLines;
+centroid varying float grassKeep;
 uniform float fieldFrost;
-varying vec3 fieldGrassField;
+centroid varying vec3 fieldGrassField;
 varying float fieldGrassVariation;
 varying vec3 fieldGrassNormal;
-varying float grassLush;
-varying float grassHeight;
+centroid varying float grassLush;
+centroid varying float grassHeight;
 varying float grassKind;
 const float grassRise[4] = ${floats(grassKinds.rise)};
 const float grassSpread[4] = ${floats(grassKinds.spread)};
@@ -125,8 +132,7 @@ mat3 grassNormal = mat3(cross(grassInstance[1], grassInstance[2]), cross(grassIn
 transformedNormal = normalMatrix * grassNormal * objectNormal;
 fieldGrassNormal = normalMatrix * grassNormal * vec3(0.0, 1.0, 0.0);`
 
-export function grassVertexBody(full: number, end: number) {
-  return `vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+export const grassVertexBody = `vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 fieldGrassField = vec3(fieldVariationAt(root.xz, vec2(0.0, 1.0)), fieldMeadowAt(root.xz, vec2(0.0, 1.0)), fieldVariationAt(root.xz * 0.13 + vec2(17.3, 61.9), vec2(0.0, 0.13)));
 fieldGrassVariation = fract(sin(dot(instanceMatrix[0].xz, vec2(12.9898, 78.233)) * 61.7) * 43758.5453);
 grassLush = clamp(grassPatch(root.xz * 0.29, vec2(0.0, 0.29)) * 0.6 + grassPatch(root.xz * 0.073 + vec2(13.7, 4.1), vec2(0.0, 0.073)) * 0.6 - 0.1, 0.0, 1.0);
@@ -149,14 +155,16 @@ float wind = sin(root.x * 0.3 + root.z * 0.15 + originPhase(0.15) + windTime * 1
 float flutter=sin(root.z*1.43+originPhase(1.43)+windTime*3.7+fieldGrassVariation*4.0);
 transformed.xz += vec2(wind + flutter*0.36, wind * 0.6) * position.y * position.y * 0.15 * groveWind.y;
 float grassDistance = length((viewMatrix * vec4(root, 1.0)).xyz);
-transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);`
-}
+transformed *= 1.0 - smoothstep(grassReach.x, grassReach.y, grassDistance);
+float grassTexels = grassDistance * ${(2 * grassTexelsPerMetre).toFixed(1)} / (projectionMatrix[1][1] * slenderLines);
+grassKeep = 1.0 - ${grassTips.loss.toFixed(2)} * smoothstep(${grassTips.fine.toFixed(1)}, ${grassTips.coarse.toFixed(1)}, grassTexels) * smoothstep(${grassTips.from.toFixed(2)}, 1.0, grassHeight);`
 
-export const grassFragmentHead = `varying vec3 fieldGrassField;
+export const grassFragmentHead = `centroid varying float grassKeep;
+centroid varying vec3 fieldGrassField;
 varying float fieldGrassVariation;
 varying vec3 fieldGrassNormal;
-varying float grassLush;
-varying float grassHeight;
+centroid varying float grassLush;
+centroid varying float grassHeight;
 varying float grassKind;
 const vec3 grassTint[4] = vec3[4](${grassKinds.tint.map(vector).join(', ')});
 const float grassDrier[4] = ${floats(grassKinds.drier)};

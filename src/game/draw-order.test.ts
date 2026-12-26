@@ -21,6 +21,7 @@ function land() {
     grassMaterial: plain(),
     openMaterial: plain(),
     bladeMaterial: plain(),
+    roamingMaterial: plain(),
     foliage: { treeMaterial: plain(), dustMaterial: plain() },
   }
 }
@@ -55,6 +56,7 @@ describe('draw order', () => {
       ['open ground', item(mesh(), scene.openMaterial, 0.99)],
       ['verge', item(mesh(), scene.grassMaterial, 0.99)],
       ['blades', item(mesh(), scene.bladeMaterial, 0.99)],
+      ['roaming blades', item(mesh(), scene.roamingMaterial, 0.99)],
       ['rail', item(mesh(), plain(), 0.995)],
       ['beside', item(beside, scene.foliage.treeMaterial, 0.99)],
       ['marking', item(mesh(), scene.edgeMaterial, 0.99)],
@@ -72,6 +74,7 @@ describe('draw order', () => {
       'verge',
       'open ground',
       'blades',
+      'roaming blades',
       'plants',
       'water',
       'sky',

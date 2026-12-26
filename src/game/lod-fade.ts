@@ -36,8 +36,8 @@ function ditheredCopy(base: THREE.Material, amount: number) {
         `#include <clipping_planes_fragment>\n${ditherShader.test}`,
       )
   }
-  const key = base.customProgramCacheKey()
-  copy.customProgramCacheKey = () => `${key}-lod-fade`
+  const key = base.customProgramCacheKey.bind(base)
+  copy.customProgramCacheKey = () => `${key()}-lod-fade`
   amounts.set(copy, amount)
   return copy
 }
@@ -55,6 +55,11 @@ export function fadedMaterial(base: THREE.Material, amount: number) {
     pool.set(step, copy)
   }
   return copy
+}
+
+export function restate(base: THREE.Material) {
+  base.needsUpdate = true
+  for (const copy of pools.get(base)?.values() ?? []) copy.needsUpdate = true
 }
 
 export function fadeAmount(material: THREE.Material | THREE.Material[]) {

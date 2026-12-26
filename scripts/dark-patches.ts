@@ -44,6 +44,7 @@ interface Voyage {
     fern: Shape
     palms: Shape[]
     bladeMaterial: Surface
+    roamingMaterial: Surface
     grassMaterial: Surface
     openMaterial: Surface
     landmarkMaterial: Surface
@@ -202,7 +203,7 @@ async function light(target: Page, kind: string, on: boolean) {
         trees: [terrain.foliage.treeMaterial, terrain.foliage.dustMaterial],
         palms: [terrain.palmMaterial],
         ferns: [terrain.palmMaterial],
-        blades: [terrain.bladeMaterial],
+        blades: [terrain.bladeMaterial, terrain.roamingMaterial],
         ground: [terrain.grassMaterial, terrain.openMaterial],
         tunnel: [terrain.crossingMaterial],
         crags: [terrain.landmarkMaterial],

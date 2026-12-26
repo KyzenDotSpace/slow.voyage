@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels, fieldVariation } from './field-noise'
-import { groundSettle, MeadowMaterial, nearGround } from './ground'
+import { cragDashes, cragStreaks, groundSettle, MeadowMaterial, nearGround } from './ground'
 import { landscapeIds } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
 import { chunked, preprocessed, type Sampler, shaderProbe } from './shader-probe'
@@ -609,9 +609,12 @@ test('the cheaper near ground adds no uniform, define or program', () => {
   )
   for (const landscape of landscapeIds)
     for (const season of ['summer', 'winter'] as const)
-      expect(compiled({ ...defaults, landscape, season }).shader.fragmentShader).toBe(
-        summer.shader.fragmentShader,
-      )
+      expect(
+        compiled({ ...defaults, landscape, season })
+          .shader.fragmentShader.replace(cragStreaks.start, '')
+          .replace(cragStreaks.line, cragDashes.line)
+          .replace(cragStreaks.snow, cragDashes.snow),
+      ).toBe(summer.shader.fragmentShader)
 })
 
 test('vertices close to the camera carry the same noise the reference reads', async () => {
