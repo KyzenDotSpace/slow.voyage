@@ -6,6 +6,10 @@
 
 A count stands in the table only when that run has ended.
 
+- land/21 is on main now as 7f22d16 (#461). Its tree there is the one checked here.
+- The next steps came again in another order, as land/22-corner and land/23-hold. The full check of land/22-corner is running.
+- land/23-hold has the same tree as land/23-corner, letter for letter. Its own check follows after land/22-corner.
+
 ## Failures
 
 None. The full checks of land/21, land/22 and land/23 passed at the first run. Each ran alone. No file had to be run again.
