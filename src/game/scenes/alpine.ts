@@ -94,9 +94,9 @@ const church: RoadsideKind = {
   ],
 }
 
-const limestone = { rock: '#656c72', soil: '#6d695c', gravel: '#b6b5ab' }
+const limestone = { rock: '#656c72', soil: '#665c4a', gravel: '#8e8778' }
 const meadow: FieldTones = {
-  dry: '#a6ac74',
+  dry: '#8c9a56',
   dryness: 0.22,
   shade: [0.7, 0.82, 0.62],
   patchwork: 0.8,
@@ -164,8 +164,8 @@ export const alpine: Scene = {
         share: 0.7,
         size: [0.03, 0.15],
         tall: 0.55,
-        dark: '#84857e',
-        light: '#cbcac0',
+        dark: '#6e6b62',
+        light: '#aaa698',
       },
       {
         shape: 'cone',
@@ -178,7 +178,7 @@ export const alpine: Scene = {
       },
     ],
   },
-  ground: { base: '#4c6a34', light: '#80964e' },
+  ground: { base: '#486a32', light: '#80964a' },
   field: meadow,
   seasons: {
     autumn: {
@@ -198,6 +198,7 @@ export const alpine: Scene = {
       },
     },
   },
+  asphalt: '#9c9a95',
   reflection: '#4c6a3a',
   foliage: null,
   map: { low: [84, 126, 60], high: [142, 172, 92] },

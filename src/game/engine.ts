@@ -150,7 +150,7 @@ import { hideUnlit, probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
 import { RoadClosure } from './road-closure'
 import { rainFalling } from './road-film'
-import { moonGloss, nightFilm, wetLook } from './road-surface'
+import { dryTarmac, moonGloss, nightFilm, tarmacRatio, tarmacTone, wetLook } from './road-surface'
 import { AntilockRumble, ShuntRumble } from './rumble'
 import { dispatchScout } from './scout-link'
 import { SeatedDriver } from './seated'
@@ -284,14 +284,6 @@ export const cabinLight = {
   toward: 0.6,
   drop: 0.12,
 } as const
-
-const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
-function colourRatio(over: string, under: string) {
-  const top = new THREE.Color(over)
-  const bottom = new THREE.Color(under)
-  return top.setRGB(top.r / bottom.r, top.g / bottom.g, top.b / bottom.b)
-}
-const tarmacDrying = colourRatio(tarmacTone.dry, tarmacTone.wet)
 
 export class RoadEngine {
   renderer: THREE.WebGLRenderer
@@ -2164,6 +2156,12 @@ export class RoadEngine {
     crossingSnow.value = snow
     rockSnow.value = snow
     this.terrain.soak(this.world.film.look)
+    this.noon = noonWeight(profile)
+    const tarmac = dryTarmac(this.terrain.roadMaterial.color, this.settings.landscape, this.noon)
+    if (profile.wet) {
+      tarmacRatio(this.tarmacDrying, tarmac)
+      tarmac.set(tarmacTone.wet)
+    }
     this.terrain.roadSurface.setCondition(
       this.settings.roadWear,
       this.world.film.level,
@@ -2171,16 +2169,14 @@ export class RoadEngine {
       fieldTone(this.settings, 'soil', '#7d6a4f', '#b9bcb8'),
       this.skyTone.set(profile.horizon).multiplyScalar(clamp(profile.ambient / 2.6, 0.12, 1) * 0.9),
       fieldTone(this.settings, 'gravel', '#a9a99b', '#b4bab8'),
-      profile.wet ? tarmacDrying : null,
+      profile.wet ? this.tarmacDrying : null,
     )
-    this.terrain.roadMaterial.color.set(profile.wet ? tarmacTone.wet : tarmacTone.dry)
     this.terrain.roadMaterial.envMapIntensity =
       (profile.wet ? wetLook.envWet : 0.2) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
     this.weatherLamps = lampDemand(profile, this.settings.weather)
     nightfall.value = profile.dim
     this.lampForced = lampWeather(profile, this.settings.weather)
-    this.noon = noonWeight(profile)
     this.gloom = profile.gloom
     this.day = 1 - clamp(profile.dim, 0, 1)
     this.white = profile.white
@@ -2191,6 +2187,7 @@ export class RoadEngine {
       this.signals.beam(this.lampLevel).level,
     )
   }
+  private tarmacDrying = new THREE.Color()
   private lampAt = new THREE.Vector3()
   private lampAim = new THREE.Vector3()
   private lampBeside = new THREE.Vector3()

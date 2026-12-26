@@ -873,6 +873,11 @@ much of it shows, the meadow shade, and the rock, soil and gravel tones, which
 also tint the boulders, the road verge and the dust from the verge. The minimap
 keeps the tones in `map`.
 
+`asphalt` is the tone of the dry road under a high sun. It fades back to the
+shared tone of `tarmacTone` in `src/game/road-surface.ts` as `noonWeight` falls,
+so dawn, sunset and night keep their road. The open scenes use a darker grey.
+The forest and the jungle leave it out and keep the shared tone.
+
 `scatter` lays stones, twigs and cones of 3 to 20 cm on the ground within 24 m of
 the car (`src/game/ground-scatter.ts`), or nothing when it is `null`. `near` and
 `far` are the pieces in each square metre inside and beyond 10 m, at most 16 and

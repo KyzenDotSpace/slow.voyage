@@ -206,6 +206,7 @@ export interface Scene {
   ground: GroundTones | null
   field: FieldTones | null
   seasons?: Partial<Record<Season, { ground?: GroundTones; field?: FieldTones; snow?: boolean }>>
+  asphalt?: string
   reflection: string | null
   mirrorWater?: boolean
   foliage: string | null

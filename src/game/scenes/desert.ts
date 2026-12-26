@@ -370,14 +370,14 @@ const deadvlei: RoadsideKind = {
 const highest = road[0] + road[1] + road[2]
 
 const rock = '#4e3d36'
-const gravel = '#bcae98'
+const gravel = '#b2a288'
 
 const field: FieldTones = {
-  dry: '#d2c4a8',
+  dry: '#c4ae8a',
   dryness: 0.4,
-  shade: [0.94, 0.9, 0.88],
+  shade: [0.93, 0.91, 0.88],
   rock: '#9f8160',
-  soil: '#94563a',
+  soil: '#9a7c5a',
   gravel: '#b8ae9e',
   patchwork: 0.85,
   grit: 1.2,
@@ -415,11 +415,11 @@ export const desert: Scene = {
       { shape: 'twig', share: 0.18, size: [0.09, 0.2], tall: 1, dark: '#6e553a', light: '#b09468' },
     ],
   },
-  ground: { base: '#ac8468', light: '#dac4a4' },
+  ground: { base: '#aa8c68', light: '#d0ba96' },
   field,
   seasons: {
     summer: {
-      ground: { base: '#ac8468', light: '#d4bc9c' },
+      ground: { base: '#aa8c68', light: '#cab48e' },
       field: { ...field, rock, gravel },
     },
     autumn: {
@@ -438,6 +438,7 @@ export const desert: Scene = {
       },
     },
   },
+  asphalt: '#9c9a95',
   reflection: '#b58c5e',
   foliage: '#f4ecdc',
   map: { low: [196, 168, 120], high: [226, 201, 152] },

@@ -2,9 +2,11 @@ import * as THREE from 'three'
 import { fieldGrain, fieldVariation } from './field-noise'
 import { meadowNoise } from './ground'
 import { dippedPattern, headBeam } from './lamps'
+import { type Landscape, landscapeProfiles } from './landscapes'
 import { originSteps } from './origin'
 import type { Roadway } from './road'
 import { ConditionWindow, type RoadBed, type RoadWear, roadConditionLayout } from './road-condition'
+import type { Scene } from './scenes/scene'
 import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
 import { pathSpan, WheelPaths } from './wheel-paths'
 
@@ -40,6 +42,19 @@ export const asphaltLook = {
   cavity: 0.12,
   joint: { tiltLeast: 3, tiltMost: 8, jitter: 0.3, overband: 0.06, blend: 0.4 },
   patch: { cell: 23, shortest: 5, longest: 15, worn: 0.15, broken: 0.24, turn: 0.026 },
+}
+
+export const tarmacTone = { wet: '#a9b1b6', dry: '#cbc9c4' } as const
+const paleTarmac = new THREE.Color(tarmacTone.dry)
+const wetTarmac = new THREE.Color(tarmacTone.wet)
+
+export function dryTarmac(target: THREE.Color, landscape: Landscape, noon: number) {
+  const scene: Scene = landscapeProfiles[landscape]
+  return target.set(scene.asphalt ?? tarmacTone.dry).lerp(paleTarmac, 1 - noon)
+}
+
+export function tarmacRatio(target: THREE.Color, dry: THREE.Color) {
+  return target.setRGB(dry.r / wetTarmac.r, dry.g / wetTarmac.g, dry.b / wetTarmac.b)
 }
 
 export const asphaltGrain = { painted: 1, photo: 5 / 6 }

@@ -315,9 +315,9 @@ const mountains: Landform = (ground, x, s, distance, seed) => {
 }
 
 const field: FieldTones = {
-  dry: '#8a6a50',
+  dry: '#7a6e48',
   dryness: 0.42,
-  shade: [0.76, 0.66, 0.68],
+  shade: [0.74, 0.74, 0.62],
   rock: '#4f5254',
   soil: '#4a3a2c',
   gravel: '#6b5f4c',
@@ -365,7 +365,7 @@ export const highlands: Scene = {
       },
     ],
   },
-  ground: { base: '#525636', light: '#908656' },
+  ground: { base: '#4c5a32', light: '#7c8a4c' },
   field,
   seasons: {
     autumn: {
@@ -414,6 +414,7 @@ export const highlands: Scene = {
   },
   landform: mountains,
   sheer: 56,
+  asphalt: '#9c9a95',
   reflection: '#3e4834',
   foliage: null,
   map: null,
