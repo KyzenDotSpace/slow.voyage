@@ -1,12 +1,13 @@
 | branch | commit | tree | unit tests | offline tests | minutes | state |
 | --- | --- | --- | --- | --- | --- | --- |
 | 21 land/21-blur | 63a883dad0ed | b76133f3e199ed466be3768c64f0a566f8850d7f | 5116 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 22 land/22-hold | c84928c1326d | f1765e04bfc24cb6c17051e1005261ba7d61b5b0 | 5216 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 
 A count stands in the table only when that run has ended.
 
 ## Failures
 
-None. The full check of land/21 passed at the first run. It ran alone. No file had to be run again.
+None. The full checks of land/21 and land/22 passed at the first run. Each ran alone. No file had to be run again.
 
 ## a. Browser tests on land/21, software renderer
 
