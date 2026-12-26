@@ -22,11 +22,9 @@ function renderer() {
 }
 
 function passTargets(cinema: CinematicPipeline) {
-  const named = ['bloom', 'rise', 'occlusion'].flatMap(
+  return ['bloom', 'rise', 'occlusion'].flatMap(
     (name) => Reflect.get(cinema, name) as THREE.WebGLRenderTarget[],
   )
-  const shafts = Reflect.get(Reflect.get(cinema, 'shafts'), 'layers') as THREE.WebGLRenderTarget[]
-  return [...named, ...shafts]
 }
 
 function drawn(scale: number) {
@@ -51,8 +49,7 @@ function mainLayout(scale: number) {
     bloom.push([w, h])
   }
   const half = [Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))]
-  const shaft = [Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5))]
-  return [...bloom, ...bloom.slice(0, 4), half, half, shaft, shaft]
+  return [...bloom, ...bloom.slice(0, 4), half, half]
 }
 
 function settle(cinema: CinematicPipeline) {

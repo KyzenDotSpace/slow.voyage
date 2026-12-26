@@ -129,6 +129,9 @@ export function expose(texture: string, uv: string, depth: string) {
   } = shutterLook
   const depthAt = (spot: string) =>
     texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
+  const kept = (name: string, spot: string) => `probe = ${depthAt(spot)};
+        seen = vec4(${spot} * 2.0 - 1.0, probe * 2.0 - 1.0, 1.0);
+        ${name} = step(reach, -viewDepth(probe)) * step(dot(rise, seen) / dot(away, seen), overhead);`
   return `
   if (rush > 0.002 && ${depth} < 1.0) {
     vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth}*2.0 - 1.0, 1.0);
@@ -157,12 +160,25 @@ export function expose(texture: string, uv: string, depth: string) {
         float overhead = beside ? local.y + ${ground.toFixed(2)} : 1000.0;
         vec4 rise = vec4(subjectFrame[0].y, subjectFrame[1].y, subjectFrame[2].y, subjectFrame[3].y) * unprojection;
         vec4 away = vec4(unprojection[0].w, unprojection[1].w, unprojection[2].w, unprojection[3].w);
+        float base = jitter - float(count) * 0.5;
+        float probe;
+        vec4 seen;
+        float ahead;
+        float keep = 1.0;
+        ${kept('ahead', `(${uv} + stride * base)`)}
         for(int i=0;i<${most};i++) {
           if (i >= count) break;
-          vec2 spot = ${uv}+stride*(float(i)+jitter-float(count)*0.5);
-          float spotDepth = ${depthAt('spot')};
-          vec4 seen = vec4(spot * 2.0 - 1.0, spotDepth * 2.0 - 1.0, 1.0);
-          float keep = step(reach, -viewDepth(spotDepth)) * step(dot(rise, seen) / dot(away, seen), overhead);
+          vec2 spot = ${uv} + stride * (float(i) + base);
+          if (i % 2 == 0) keep = ahead;
+          else {
+            bool last = i + 1 >= count;
+            if (!last) {
+              ${kept('ahead', '(spot + stride)')}
+            }
+            if (last || keep != ahead) {
+              ${kept('keep', 'spot')}
+            }
+          }
           gathered += texture2D(${texture},spot).rgb * keep;
           weight += keep;
         }

@@ -1,4 +1,12 @@
-import { Vector3, WebGLRenderer } from 'three'
+import {
+  type Camera,
+  type Scene,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three'
 import { limitedHardware } from './device'
 import { keepDrawVariants } from './draw-variants'
 import { shareLightUniforms } from './light-uniforms'
@@ -21,22 +29,66 @@ function softwareRendering(context: Context | null) {
 
 export const promptExtensions = ['WEBGL_multi_draw', 'KHR_parallel_shader_compile'] as const
 
-export function createGraphicsRenderer(canvas: HTMLCanvasElement) {
-  const limited = limitedHardware()
-  const powerPreference = limited ? 'default' : 'high-performance'
-  const probe = document.createElement('canvas').getContext('webgl2', { powerPreference })
-  const software = softwareRendering(probe)
-  probe?.getExtension('WEBGL_lose_context')?.loseContext()
-  const renderer = new WebGLRenderer({
-    canvas,
-    antialias: !software && !limited,
-    powerPreference,
+export function canvasLayout(limited: boolean) {
+  return {
+    antialias: false,
+    powerPreference: limited ? ('default' as const) : ('high-performance' as const),
     preserveDrawingBuffer: true,
-  })
+  }
+}
+
+export function createGraphicsRenderer(canvas: HTMLCanvasElement) {
+  const layout = canvasLayout(limitedHardware())
+  const renderer = new WebGLRenderer({ canvas, ...layout })
   for (const name of promptExtensions) renderer.extensions.has(name)
   shareLightUniforms(renderer)
   keepDrawVariants(renderer)
   return renderer
+}
+
+export class PlainFrame {
+  target = Object.assign(
+    new WebGLRenderTarget(1, 1, {
+      samples: 4,
+      colorSpace: SRGBColorSpace,
+      internalFormat: 'RGBA8',
+      generateMipmaps: false,
+      resolveDepthBuffer: false,
+    }),
+    { isXRRenderTarget: true },
+  )
+  private size = new Vector2()
+
+  constructor(
+    private renderer: WebGLRenderer,
+    private smooth: boolean,
+  ) {}
+
+  render(scene: Scene, camera: Camera) {
+    const { renderer, target, size } = this
+    if (!this.smooth) {
+      renderer.render(scene, camera)
+      return
+    }
+    const { x, y } = renderer.getDrawingBufferSize(size)
+    if (target.width !== x || target.height !== y) target.setSize(x, y)
+    renderer.setRenderTarget(target)
+    renderer.render(scene, camera)
+    renderer.setRenderTarget(null)
+    const gl = renderer.getContext() as WebGL2RenderingContext
+    const held = renderer.properties.get(target) as { __webglFramebuffer: WebGLFramebuffer }
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, held.__webglFramebuffer)
+    gl.blitFramebuffer(0, 0, x, y, 0, 0, x, y, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+  }
+
+  rest() {
+    if (this.target.width > 1) this.target.setSize(1, 1)
+  }
+
+  dispose() {
+    this.target.dispose()
+  }
 }
 
 export const shadowReach = { span: 150, texels: 1.4 }
