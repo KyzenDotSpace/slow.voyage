@@ -16,12 +16,21 @@ export const asphaltLook = {
   sectionLength: 96,
   trackOffset: 0.76,
   trackWidth: 0.34,
-  polish: 0.15,
-  gloss: 0.3,
-  oilWidth: 0.36,
-  oil: 0.32,
+  grain: 1.35,
+  stones: { from: 0.74, to: 0.94, gain: 0.5 },
+  fresh: 0.86,
+  trackShade: 0.36,
+  smooth: 0.45,
+  crown: { width: 0.62, lift: 0.2 },
+  gloss: 0.07,
+  oilWidth: 0.3,
+  oil: 0.15,
+  skid: { half: 0.1, aside: 0.17, darken: 0.62, fade: [0.12, 0.4] as [number, number] },
   crumble: 0.34,
-  tar: 0.6,
+  bite: { dirt: 0.55, broken: 0.75 },
+  sand: { from: 1.18, to: 1.42 },
+  lane: { tone: 0.07, seam: 0.022 },
+  tar: 0.68,
   sealZone: [0.38, 0.54] as [number, number],
   crossSeal: 0.5,
   cracking: {
@@ -62,34 +71,57 @@ export const asphaltGrain = { painted: 1, photo: 5 / 6 }
 export const moonGloss = 0.2
 
 export const wetLook = {
-  darken: 0.37,
-  darkenVary: 0.16,
-  puddleDiffuse: 0.32,
-  filmRough: [0.27, 0.5],
+  damp: { full: 0.5, spread: 1.1, soft: 0.34 },
+  sheet: [0.46, 0.96],
+  linger: { from: [0.06, 0.42], share: 1 },
+  darken: [0.5, 0.36],
+  richer: 0.3,
+  hold: { track: 0.42, seam: 0.5, low: 1.5, vary: 1.7 },
+  run: { base: 0.14, track: 0.42, low: 2.6, vary: 2.6 },
+  lie: { long: 0.5, soft: 0.085, stone: 0.075, fine: 0.09 },
+  puddleDiffuse: 0.42,
+  soak: 0.72,
+  soakReach: 0.2,
+  filmRough: [0.66, 0.4],
+  dampRough: 0.86,
   puddleSheen: 0.62,
-  filmSheen: 0.03,
-  filmMirror: [0.12, 0.34],
   filmNight: 1.3,
   envWet: 0.42,
+  mirror: {
+    base: [0.015, 0.06],
+    film: [0.32, 1],
+    pool: 1,
+    rippled: 0.3,
+    blur: [3.2, 0.4],
+    beaten: 0.8,
+    tilt: 0.5,
+    lift: 0.42,
+    grain: 0.5,
+    exposure: 1,
+    power: 4.4,
+    reach: 40,
+    trace: 1.15,
+  },
+  rings: { cells: 3.4, relief: 0.0075, film: 0.3, near: [5, 17], crown: 0.22 },
+  mist: 0.2,
   glintAcross: 0.05,
   glintAlong: 1.25,
   glintFilm: 0.5,
   glintFade: 0.06,
   glintTurn: 0.35,
-  layAcross: [0.05, 0.05],
+  layAcross: [0.05, 0.055],
   layRise: [0, 0.9],
-  layAlong: 1.5,
-  layGain: 1.1,
-  layRagged: 0.5,
+  layAlong: 1.7,
+  layGain: 0.5,
+  layRagged: 1.5,
+  layBreak: [0.38, 0.64],
+  layGap: [0.44, 0.55],
   streakReach: 9,
   streakTaps: 7,
   streakSoft: 0.12,
-  streakRough: [0.44, 0.24],
+  streakRough: [0.5, 0.3],
   glintGain: 0.7,
-  edge: 0.018,
-  soak: 0.5,
-  soakReach: 0.07,
-  puddleMirror: [0.86, 0.14],
+  edge: 0.03,
   sunAcross: 0.045,
   sunAlong: 0.35,
   sunNear: [6, 30],
@@ -99,37 +131,12 @@ export const wetLook = {
   skyToward: 1.7,
   skyAway: 0.45,
   shadeAway: 0.72,
-  beaten: {
-    near: [2, 9],
-    far: [55, 120],
-    grain: 7,
-    pace: 9,
-    speck: [0.6, 0.82],
-    splash: 0.2,
-    mist: 0.34,
-    drift: 0.6,
-  },
-  puddleImage: {
-    sharp: 0,
-    exposure: 0.75,
-    rim: 0.06,
-    rimShine: 0.3,
-    sheenKeep: 0.65,
-    rippled: 2,
-    tilt: 8,
-    base: 0.02,
-    mirror: 2.2,
-    trace: 0.1,
-    broken: 0.5,
-    ripple: 0.005,
-    reach: 40,
-  },
 } as const
 
 export function nightFilm(dim: number) {
   return 1 + (wetLook.filmNight - 1) * Math.min(1, Math.max(0, dim)) ** 3
 }
-export const drySheen = { power: 9, gain: 0.26, wetKeep: 0.4 } as const
+export const drySheen = { power: 9, gain: 0.26, wetKeep: 0.4, grain: 1.6, track: 0.5 } as const
 
 const fixed = (value: number, digits = 3) => value.toFixed(digits)
 
@@ -146,11 +153,45 @@ const dippedBeam = `float dippedBeam(float aside, float upward) {
   return (lit * ground * spreadOver + ${fixed(headBeam.glare, 4)} * fringe * exp(-abs(upward - ${fixed(headBeam.cutoff, 4)}) / ${fixed(headBeam.glareRise, 4)}) * (1.0 - lit)) * rim;
 }`
 
+export const mainAnswer = {
+  near: 14,
+  least: 0.5,
+  most: 1.4,
+  paintMost: 1.1,
+  loosen: { from: 60, most: 1.8 },
+  half: 130,
+  fade: [300, 420],
+  board: 0.75,
+  paint: 0.55,
+  from: 24,
+  full: 80,
+  centre: 0.045,
+  share: 0.5,
+  wide: 0.34,
+  rise: 1.15,
+} as const
+
+const lampLimit = (most: number, reach: string) =>
+  `${fixed(most, 2)} * clamp(${reach} * ${fixed(1 / mainAnswer.loosen.from, 6)}, 1.0, ${fixed(mainAnswer.loosen.most, 2)}) * mix(${fixed(mainAnswer.least, 2)}, 1.0, min(1.0, ${reach} * ${reach} * ${fixed(1 / mainAnswer.near ** 2, 6)}))`
+
+const mainBeam = `float mainBeam(float aside, float upward, float away) {
+  float above = max(upward, 0.0) * ${fixed(mainAnswer.rise, 2)};
+  float turned = aside * aside + above * above;
+  float opening = upward < 0.0 ? smoothstep(${fixed(mainAnswer.from, 1)}, ${fixed(mainAnswer.full, 1)}, ${fixed(headBeam.height, 3)} / max(1e-3, -upward)) : 1.0;
+  float spread = ${fixed(mainAnswer.share, 3)} * exp(-turned * ${fixed(1 / mainAnswer.centre ** 2, 2)}) + ${fixed(1 - mainAnswer.share, 3)} / (1.0 + turned * ${fixed(1 / mainAnswer.wide ** 2, 3)});
+  float far = away * ${fixed(1 / mainAnswer.half, 6)};
+  return opening * spread / (1.0 + far * far) * (1.0 - smoothstep(${fixed(mainAnswer.fade[0], 1)}, ${fixed(mainAnswer.fade[1], 1)}, away));
+}`
+
 export const markingLook = {
   color: '#c6c4b8',
   roughness: 0.72,
-  chipNear: 30,
-  chipFar: 80,
+  loss: [0.1, 0.44] as [number, number],
+  soft: [0.03, 0.2] as [number, number],
+  softFoot: [0.01, 0.3] as [number, number],
+  clear: [0.5, 0.08] as [number, number],
+  clearFoot: [0.08, 0.5] as [number, number],
+  dust: [0.1, 0.34] as [number, number],
   rag: 0.32,
   ragNear: 45,
   retro: 2.6,
@@ -159,6 +200,7 @@ export const markingLook = {
 
 export const creepLook = {
   reach: 0.25,
+  drift: 0.7,
   tuftInset: 0.04,
   worn: 0.6,
   share: { fresh: 0, worn: 0.02, broken: 0.045 },
@@ -227,8 +269,8 @@ export function steadyLamps(fragmentShader: string) {
       `${spotsBegin}
 	float roadOwnRough = material.roughness;
 	vec3 roadOwnNormal = geometryNormal;
-	material.roughness = mix( material.roughness, mix( ${film.toFixed(2)}, ${puddle.toFixed(2)}, roadStreakPuddle ), roadWetness );
-	geometryNormal = normalize( mix( geometryNormal, nonPerturbedNormal, roadWetness ) );`,
+	material.roughness = mix( material.roughness, mix( ${film.toFixed(2)}, ${puddle.toFixed(2)}, roadStreakPuddle ), roadSheet );
+	geometryNormal = normalize( mix( geometryNormal, nonPerturbedNormal, roadSheet ) );`,
     )
     .replace(
       spotsEnd,
@@ -263,21 +305,23 @@ float roadCells(vec2 p) {
 `
 
 const ripples = `
-float roadRipple(vec2 p, float time) {
+vec2 roadRipple(vec2 p, float time) {
   vec2 cell = floor(p);
   vec2 local = p - cell;
-  float total = 0.0;
+  vec2 total = vec2(0.0);
   for (int row = -1; row <= 1; row++) {
     for (int column = -1; column <= 1; column++) {
       vec2 offset = vec2(float(column), float(row));
       vec2 id = mod(cell + offset, 512.0);
       vec2 seed = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)))) * 43758.5453);
-      float clock = time * (1.1 + seed.y * 0.7) + seed.x * 9.0;
+      float clock = time * (1.5 + seed.y * 1.3) + seed.x * 9.0;
       float phase = fract(clock);
       vec2 jump = fract(seed * 7.31 + floor(clock) * vec2(0.37, 0.71));
+      float size = 0.35 + fract(jump.x * 17.3 + jump.y * 5.1) * 0.65;
       float reach = length(local - offset - 0.15 - jump * 0.7);
-      float front = reach - phase * 0.85;
-      total += sin(front * 46.0) * exp(-abs(front) * 13.0) * (1.0 - phase) * (1.0 - phase);
+      float front = reach - phase * 0.8 * size;
+      total.x += sin(front * 46.0) * exp(-abs(front) * 15.0) * (1.0 - phase) * (1.0 - phase) * size;
+      total.y += exp(-reach * reach * 900.0) * (1.0 - smoothstep(0.05, 0.16, phase)) * size;
     }
   }
   return total;
@@ -299,7 +343,9 @@ function boardReach() {
   float boardToward = (boardUpward - ${fixed(headBeam.peak, 4)}) / ${fixed(headBeam.peakSpread, 4)};
   boardCone *= ${fixed(headBeam.floor, 4)} * min(1.0, pow(${fixed(headBeam.nearFade, 4)} / max(-boardUpward, 1e-3), 2.0)) + ${fixed(1 - headBeam.floor, 4)} / (1.0 + boardToward * boardToward);
   float boardReturn = pow(max(dot(normalize(cameraPosition - boardWorld), -boardRay), 0.0), ${boardRetro.sharpness.toFixed(1)});
-  float boardLit = boardCone * boardReturn / pow(max(boardReachLength, 2.0), ${headBeam.decay.toFixed(2)});`
+  boardLit = boardCone * boardReturn / pow(max(boardReachLength, ${fixed(mainAnswer.near, 1)}), ${headBeam.decay.toFixed(2)}) * ${fixed(boardRetro.gain / Math.PI, 4)};
+  if (boardHigh > 0.0) boardLit += boardHigh * ${fixed(mainAnswer.board / (headBeam.intensity * 2), 8)} * boardReturn * mainBeam(boardAcross, boardUpward, boardReachLength);
+  boardMost = ${lampLimit(mainAnswer.most, 'boardReachLength')};`
 }
 
 export function retroreflective(
@@ -313,6 +359,7 @@ export function retroreflective(
       boardAim: lamp.aim,
       boardRise: lamp.rise,
       boardLevel: lamp.level,
+      boardHigh: lamp.high,
     })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 boardWorld;')
@@ -328,14 +375,18 @@ varying vec3 boardWorld;
 uniform vec3 boardLamp;
 uniform vec3 boardAim;
 uniform vec3 boardRise;
-uniform float boardLevel;`,
+uniform float boardLevel;
+uniform float boardHigh;
+${mainBeam}`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
+float boardLit = 0.0;
+float boardMost = 1.0;
 if (boardLevel > 0.0) {
 ${boardReach()}
-  totalEmissiveRadiance += diffuseColor.rgb * boardLevel * boardLit * ${(boardRetro.gain / Math.PI).toFixed(4)};
+  totalEmissiveRadiance += diffuseColor.rgb * boardLevel * boardLit;
 }`,
       )
   }
@@ -343,13 +394,62 @@ ${boardReach()}
   return material
 }
 
-export function roadMarkingMaterial(noise: THREE.IUniform, snow: THREE.IUniform = { value: 0 }) {
+const boardAnswer =
+  'boardLevel * boardLit + dot(reflectedLight.directDiffuse, vec3(1.0)) / max(dot(material.diffuseColor, vec3(1.0)), 1e-3)'
+const paintAnswer = 'dot(reflectedLight.directDiffuse + totalEmissiveRadiance, vec3(0.3333))'
+
+export function heldLamps(fragment: string, lit: string, answer: string, most: string) {
+  return fragment.replace(
+    spotsEnd,
+    `if (${lit} > 0.0) {
+  float lampsHeld = min(1.0, ${most} / max(${answer}, 1e-3));
+  reflectedLight.directDiffuse *= lampsHeld;
+  totalEmissiveRadiance *= lampsHeld;
+}
+${spotsEnd}`,
+  )
+}
+
+function wrapFragment(material: THREE.Material, tag: string, change: (fragment: string) => string) {
+  const compile = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.fragmentShader = change(shader.fragmentShader)
+  }
+  material.customProgramCacheKey = () => `${key}-${tag}`
+}
+
+export function holdBoards(material: THREE.Material) {
+  wrapFragment(material, 'held', (fragment) =>
+    heldLamps(fragment, 'boardLevel * boardLit', boardAnswer, 'boardMost'),
+  )
+}
+
+export interface MarkingGround {
+  tone: { value: THREE.Color }
+  dirt: { value: THREE.Color }
+  wetness: { value: number }
+}
+
+const bareGround = (): MarkingGround => ({
+  tone: { value: new THREE.Color(tarmacTone.dry) },
+  dirt: { value: new THREE.Color('#8d7f63') },
+  wetness: { value: 0 },
+})
+
+export function roadMarkingMaterial(
+  noise: THREE.IUniform,
+  snow: THREE.IUniform = { value: 0 },
+  ground: MarkingGround = bareGround(),
+) {
   const wear = { value: markingWear.worn }
   const lamp = {
     origin: { value: new THREE.Vector3() },
     aim: { value: new THREE.Vector3(0, 0, -1) },
     rise: { value: new THREE.Vector3(0, 1, 0) },
     level: { value: 0 },
+    high: { value: 0 },
   }
   const material = new THREE.MeshStandardMaterial({
     color: markingLook.color,
@@ -361,10 +461,14 @@ export function roadMarkingMaterial(noise: THREE.IUniform, snow: THREE.IUniform 
       markWear: wear,
       originSteps,
       markSnow: snow,
+      markGround: ground.tone,
+      markDirt: ground.dirt,
+      markWet: ground.wetness,
       markLamp: lamp.origin,
       markAim: lamp.aim,
       markRise: lamp.rise,
       markLevel: lamp.level,
+      markHigh: lamp.high,
     })
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
@@ -382,36 +486,48 @@ varying vec3 markWorld;
 varying float markAcross;
 uniform float markWear;
 uniform float markSnow;
+uniform vec3 markGround;
+uniform vec3 markDirt;
+uniform float markWet;
 uniform vec3 markLamp;
 uniform vec3 markAim;
 uniform vec3 markRise;
 uniform float markLevel;
+uniform float markHigh;
 ${meadowNoise}
-${dippedBeam}`,
+${dippedBeam}
+${mainBeam}`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-float markNear = 1.0 - smoothstep(${markingLook.chipNear.toFixed(1)}, ${markingLook.chipFar.toFixed(1)}, length(vViewPosition));
-float markStretch = smoothstep(0.3, 0.75, fieldVariationAt(markPosition * 1.3 + vec2(40.0, 9.0), vec2(0.0, 1.3)));
-float markBlotch = fieldVariationAt(markPosition * 14.0 + vec2(3.0, 71.0), vec2(0.0, 14.0));
+float markFoot = length(fwidth(markPosition));
+float markStretch = smoothstep(0.3, 0.75, fieldVariationAt(markPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7)));
+float markBlotch = 1.0 - fieldVariationAt(markPosition * 6.0 + vec2(91.0, 37.0), vec2(0.0, 6.0));
 float markChip = fieldGrainAt(markPosition * 23.0, vec2(0.0, 23.0));
 float markFleck = fieldGrainAt(markPosition * 71.0, vec2(0.0, 71.0));
-float markCover = markBlotch * 0.55 + markChip * 0.3 + markFleck * 0.15;
-float markLoss = (0.18 + markStretch * 0.2) * markWear;
-if (markCover < markLoss * markNear) discard;
+float markCover = markBlotch * 0.5 + markChip * 0.32 + markFleck * 0.18;
+float markLoss = (${markingLook.loss[0].toFixed(2)} + markStretch * markStretch * ${markingLook.loss[1].toFixed(2)}) * markWear;
+float markSoft = mix(${markingLook.soft[0].toFixed(2)}, ${markingLook.soft[1].toFixed(2)}, smoothstep(${markingLook.softFoot[0].toFixed(2)}, ${markingLook.softFoot[1].toFixed(2)}, markFoot));
+float markKept = smoothstep(markLoss - markSoft, markLoss + markSoft, markCover);
 float markRagNear = 1.0 - smoothstep(${(markingLook.ragNear * 0.5).toFixed(1)}, ${markingLook.ragNear.toFixed(1)}, length(vViewPosition));
-float markRag = (fieldGrainAt(markPosition * vec2(9.0, 5.5) + vec2(17.0, 3.0), vec2(0.0, 5.5)) * 0.65 + markStretch * 0.35) * ${markingLook.rag.toFixed(2)} * min(markWear, 1.2);
-if (abs(markAcross - 0.5) * 2.0 > 1.0 - markRag * markRagNear) discard;
+float markRag = (fieldGrainAt(markPosition * vec2(9.0, 5.5) + vec2(17.0, 3.0), vec2(0.0, 5.5)) * 0.65 + markStretch * 0.35) * ${markingLook.rag.toFixed(2)} * min(markWear, 1.2) * markRagNear;
+float markFrayed = 1.0 - abs(markAcross - 0.5) * 2.0 - markRag;
+markKept *= mix(1.0, smoothstep(-0.02, min(0.25, fwidth(markAcross) * 2.0) + 0.02, markFrayed), markRagNear);
+float markFar = smoothstep(${markingLook.clearFoot[0].toFixed(2)}, ${markingLook.clearFoot[1].toFixed(2)}, markFoot);
+if (markKept < mix(${markingLook.clear[0].toFixed(2)}, ${markingLook.clear[1].toFixed(2)}, markFar)) discard;
 float markDrift = markSnow * (1.0 - shelterAt(markWorld));
 if (markDrift > 0.0 && markStretch*0.52+markCover*0.48 < markDrift*0.81) discard;
 float markThin = smoothstep(markLoss, markLoss + 0.22, markCover);
-diffuseColor.rgb *= mix(0.62, 1.0, markThin) * (0.82 + markBlotch * 0.22) * mix(1.0, 0.86, (1.0 - markNear) * markStretch * min(1.0, markWear));
-diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.9, 0.82), markStretch * 0.5 * min(1.0, markWear));`,
+diffuseColor.rgb *= mix(0.72, 1.0, markThin) * (0.8 + markBlotch * 0.16 + markFleck * 0.1);
+diffuseColor.rgb = mix(diffuseColor.rgb, markDirt * (0.7 + markChip * 0.4), min(0.5, mix(${markingLook.dust[0].toFixed(2)}, ${markingLook.dust[1].toFixed(2)}, markStretch) * markWear * (1.3 - markBlotch)));
+diffuseColor.rgb = mix(markGround * ${(0.25 * asphaltLook.albedo).toFixed(4)} * (0.7 + markFleck * 0.6) * mix(1.0, 0.5, markWet), diffuseColor.rgb, mix(1.0, markKept, markFar));`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
+float markLit = 0.0;
+float markMost = 1.0;
 if (markLevel > 0.0) {
   vec3 markBeam = markWorld - markLamp;
   float markReach = length(markBeam);
@@ -423,12 +539,19 @@ if (markLevel > 0.0) {
   float markCone = smoothstep(0.0, 0.25, markAhead) * dippedBeam(markAcrossBeam / markForward, markUpward / markForward)
     * (1.0 - smoothstep(${(headBeam.reach * 0.7).toFixed(1)}, ${headBeam.reach.toFixed(1)}, markReach));
   float markReturn = pow(max(dot(normalize(cameraPosition - markWorld), -markRay), 0.0), ${markingLook.returnSharpness.toFixed(1)});
-  totalEmissiveRadiance += diffuseColor.rgb * markLevel * markCone * markReturn * ${(markingLook.retro / Math.PI).toFixed(4)} / pow(max(markReach, 2.0), ${headBeam.decay.toFixed(2)});
+  markLit = markCone * ${(markingLook.retro / Math.PI).toFixed(4)} / pow(max(markReach, 2.0), ${headBeam.decay.toFixed(2)});
+  if (markHigh > 0.0) markLit += markHigh * ${fixed(mainAnswer.paint / (headBeam.intensity * 2), 8)} * mainBeam(markAcrossBeam / markForward, markUpward / markForward, markReach);
+  markLit *= markKept * markReturn;
+  markMost = ${lampLimit(mainAnswer.paintMost, 'markReach')};
+  totalEmissiveRadiance += diffuseColor.rgb * markLevel * markLit;
 }`,
     )
   }
   material.customProgramCacheKey = () => 'road-marking-worn-chipped-ragged-retroreflective'
   shelterLit(material)
+  wrapFragment(material, 'held', (fragment) =>
+    heldLamps(fragment, 'markLevel * markLit', paintAnswer, 'markMost'),
+  )
   return { material, wear, lamp }
 }
 
@@ -442,7 +565,7 @@ export const roadBeamLook = {
   count: 4,
   lamps: 2,
   glint: 9,
-  color: 'vec3(1.0, 0.94, 0.84)',
+  color: 'vec3(1.0, 0.89, 0.82)',
 } as const
 
 const beamPlace = new THREE.Vector3()
@@ -490,7 +613,6 @@ export class RoadSurface {
     software: boolean,
     roadway: Roadway,
   ) {
-    this.marking = roadMarkingMaterial(noise, this.uniforms.roadSnow)
     this.condition.onUpdate = () => {
       this.uploaded = true
     }
@@ -502,6 +624,11 @@ export class RoadSurface {
       bumpScale: photo ? 0.0006 : 0.0015,
       color: '#c4ccd1',
       roughness: 0.98,
+    })
+    this.marking = roadMarkingMaterial(noise, this.uniforms.roadSnow, {
+      tone: { value: this.material.color },
+      dirt: this.uniforms.roadDirtColor,
+      wetness: this.uniforms.roadWetness,
     })
     const orm = { value: photo?.orm ?? null }
     const { roughness, joint, patch, cracking } = asphaltLook
@@ -591,6 +718,14 @@ float roadAcross = abs(roadGrid.x - 0.5) * roadSpan.x;
 float roadAlong = -roadPosition.y;
 vec2 roadFrame = vec2((roadGrid.x - 0.5) * roadSpan.x, roadAlong);
 float roadAged = mix(0.3, 1.0, roadWear.z);
+float roadFoot = length(fwidth(roadPosition));
+float roadLaneFoot = fwidth(roadFrame.x);
+float roadPatchy = fieldVariationAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
+float laneWander=(fieldGrainAt(vec2(roadAlong*0.028,sign(roadFrame.x)*13.0),vec2(-0.028,0.0))-0.5)*0.44;
+float trackSpan=${asphaltLook.trackWidth.toFixed(2)}*(0.9+roadPatchy*0.2);
+float roadTrackInner = (roadAcross - roadSpan.y + ${asphaltLook.trackOffset.toFixed(2)}+laneWander) / trackSpan;
+float roadTrackOuter = (roadAcross - roadSpan.y - ${asphaltLook.trackOffset.toFixed(2)}+laneWander) / trackSpan;
+float roadTracks = exp(-roadTrackInner * roadTrackInner) + exp(-roadTrackOuter * roadTrackOuter);
 float roadPatchCarry = originCarry(-1.0 / ${patch.cell.toFixed(1)});
 float roadPatchAt = roadAlong / ${patch.cell.toFixed(1)} + roadPatchCarry;
 float roadPatchSide = step(0.0, roadFrame.x) * 2.0 - 1.0;
@@ -608,16 +743,21 @@ float roadPatchHas = step(roadPatchRoll.x, roadWear.z * (${patch.worn.toFixed(2)
 float roadPatchEdge = min(fwidth(roadPatchBox) * 0.7, 0.08) + 0.004;
 float roadPatch = (1.0 - smoothstep(-roadPatchEdge, roadPatchEdge, roadPatchBox)) * roadPatchHas;
 float roadPatchRim = roadLine(roadPatchBox, 0.035) * roadPatchHas;
-diffuseColor.rgb = diffuse * mix(vec3(${photo ? '0.25' : '0.245'}), sampledDiffuseColor.rgb, ${asphaltLook.contrast.toFixed(2)}) * ${asphaltLook.albedo.toFixed(2)};
+float roadPolish = min(1.0, roadTracks * (0.8 + roadPatchy * 0.2)) * roadAged * (1.0 - roadPatch * 0.75);
+float roadStone = mix(1.0, ${(1 - asphaltLook.smooth).toFixed(2)}, roadPolish);
+diffuseColor.rgb = diffuse * max(vec3(0.05), vec3(${photo ? '0.25' : '0.245'}) + (sampledDiffuseColor.rgb - ${photo ? '0.25' : '0.245'}) * ${photo ? asphaltLook.grain.toFixed(2) : asphaltLook.contrast.toFixed(2)} * roadStone) * ${asphaltLook.albedo.toFixed(2)};
+float roadCrownAt = roadFrame.x / ${asphaltLook.crown.width.toFixed(2)};
+float roadShed = exp(-roadCrownAt * roadCrownAt) + smoothstep(${(asphaltLook.trackOffset + 0.3).toFixed(2)}, ${(asphaltLook.trackOffset + 0.8).toFixed(2)}, roadAcross - roadSpan.y);
+float roadSkid = smoothstep(0.05, 0.27, roadState.a) * (1.0 - smoothstep(0.3, 0.36, roadState.a)) * (1.0 - roadPatch) * (1.0 - smoothstep(${asphaltLook.skid.fade[0].toFixed(2)}, ${asphaltLook.skid.fade[1].toFixed(2)}, roadLaneFoot));
 vec2 roadPatchUv = vMapUv * 1.63 + vec2(0.37, 0.71);
 vec2 roadPatchDx = dFdx(roadPatchUv);
 vec2 roadPatchDy = dFdy(roadPatchUv);
 if (roadPatch > 0.0) {
   vec3 roadPatchGrain = textureGrad(map, roadPatchUv, roadPatchDx, roadPatchDy).rgb;
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * mix(vec3(0.25), roadPatchGrain, ${(asphaltLook.contrast * 0.8).toFixed(2)}) * ${asphaltLook.albedo.toFixed(2)} * mix(0.82, 1.0, roadPatchShape.x * 0.5 + roadPatchRoll.z * 0.5), roadPatch);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * mix(vec3(0.25), roadPatchGrain, ${asphaltLook.contrast.toFixed(2)}) * ${asphaltLook.albedo.toFixed(2)} * mix(0.66, 1.08, fract(roadPatchShape.x * 7.3 + roadPatchRoll.z)), roadPatch);
 }
-diffuseColor.rgb *= 1.0 - roadOrm.r * ${asphaltLook.cavity.toFixed(2)};
-diffuseColor.rgb *= (0.92 + roadVariation * 0.16) * mix(1.0, ${fixed(wetLook.darken)} + roadSurfaceNoise * ${fixed(wetLook.darkenVary)}, roadWetness);
+diffuseColor.rgb *= 1.0 - roadOrm.r * ${asphaltLook.cavity.toFixed(2)} * roadStone;
+diffuseColor.rgb *= (0.92 + roadVariation * 0.16);
 float roadSectionCarry = originCarry(-1.0 / ${asphaltLook.sectionLength.toFixed(1)});
 float roadSectionAt = roadAlong / ${asphaltLook.sectionLength.toFixed(1)} + roadSectionCarry;
 float roadJointIndex = mod(floor(roadSectionAt + 0.5) + originWhole(-1.0 / ${asphaltLook.sectionLength.toFixed(1)}, roadSectionCarry), 1024.0);
@@ -627,35 +767,37 @@ float roadJointRag = (fieldGrainAt(vec2(roadFrame.x * 2.3, roadJointIndex * 7.1)
 float roadJointAt = (fract(roadSectionAt + 0.5) - 0.5) * ${asphaltLook.sectionLength.toFixed(1)} - roadFrame.x * roadJointTilt - (roadJointRoll.z - 0.5) * ${(joint.jitter * 2).toFixed(2)};
 float roadSectionTone = mix(fract(sin(mod(roadJointIndex + 1023.0, 1024.0) * 91.7) * 43758.5453), fract(sin(roadJointIndex * 91.7) * 43758.5453), smoothstep(${(-joint.blend / 2).toFixed(2)}, ${(joint.blend / 2).toFixed(2)}, roadJointAt + roadJointRag));
 diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.85, 0.87), vec3(1.1, 1.08, 1.03), roadSectionTone), roadAged * (1.0 - roadPatch));
+diffuseColor.rgb *= 1.0 + (fract(sin((roadJointIndex + step(0.0, roadFrame.x) * 0.37) * 57.1) * 43758.5453) - 0.5) * ${(asphaltLook.lane.tone * 2).toFixed(2)} * roadAged * (1.0 - roadPatch);
 float roadJoint = roadLine(roadJointAt + roadJointRag * 0.35, ${(joint.overband * 0.75).toFixed(3)}) * roadAged * (0.55 + 0.45 * smoothstep(0.3, 0.7, roadSurfaceNoise));
-float roadPatchy = fieldVariationAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
-float laneWander=(fieldGrainAt(vec2(roadAlong*0.028,sign(roadFrame.x)*13.0),vec2(-0.028,0.0))-0.5)*0.44;
-float trackSpan=${asphaltLook.trackWidth.toFixed(2)}*(0.9+roadPatchy*0.2);
-float roadTrackInner = (roadAcross - roadSpan.y + ${asphaltLook.trackOffset.toFixed(2)}+laneWander) / trackSpan;
-float roadTrackOuter = (roadAcross - roadSpan.y - ${asphaltLook.trackOffset.toFixed(2)}+laneWander) / trackSpan;
-float roadTracks = exp(-roadTrackInner * roadTrackInner) + exp(-roadTrackOuter * roadTrackOuter);
-float roadPolish = roadTracks * (0.8 + roadPatchy * 0.2) * roadAged * (1.0 - roadPatch * 0.75);
-diffuseColor.rgb *= 1.0 + min(1.0, roadPolish) * ${asphaltLook.polish.toFixed(2)};
+diffuseColor.rgb *= (1.0 - roadPolish * ${asphaltLook.trackShade.toFixed(2)}) * mix(${asphaltLook.fresh.toFixed(2)}, 0.89 + roadPatchy * 0.22, roadWear.z) * (1.0 + min(1.0, roadShed) * ${asphaltLook.crown.lift.toFixed(2)} * roadAged * (1.0 - roadPatch));
 float roadLaneMid = (roadAcross - roadSpan.y) / ${asphaltLook.oilWidth.toFixed(2)};
 float roadOilBlot = fieldVariationAt(roadFrame * vec2(7.0, 1.6) + vec2(13.0, 57.0), vec2(0.0, -1.6));
 float roadOilDrip = fieldGrainAt(roadFrame * vec2(9.0, 4.0), vec2(0.0, -4.0));
 float roadOil = exp(-roadLaneMid * roadLaneMid) * (0.45 + smoothstep(0.38, 0.7, roadOilBlot) * 0.35 + smoothstep(0.7, 0.9, roadOilDrip) * 0.25) * roadAged * (1.0 - roadPatch * 0.8);
 diffuseColor.rgb *= 1.0 - min(roadOil, 1.2) * ${asphaltLook.oil.toFixed(2)};
 diffuseColor.rgb *= 1.0 - smoothstep(0.69, 0.72, fieldVariationAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9))) * 0.1;
-float roadMidJoint = roadLine(roadFrame.x + (roadPatchy - 0.5) * 0.12, 0.009) * roadAged * smoothstep(0.41,0.72,roadPatchy);
+float roadMidJoint = roadLine(roadFrame.x + (roadPatchy - 0.5) * 0.16 + (roadVariation - 0.5) * 0.05, ${asphaltLook.lane.seam.toFixed(3)}) * roadAged * smoothstep(0.36, 0.56, roadPatchy);
 float roadSealSide = sign(roadFrame.x + 0.25);
 float roadSealZone = smoothstep(${asphaltLook.sealZone[0].toFixed(2)}, ${asphaltLook.sealZone[1].toFixed(2)}, fieldGrainAt(vec2(roadAlong * 0.031, 17.0 + roadSealSide * 40.0), vec2(-0.031, 0.0))) * roadWear.z;
 float roadSealWobble = (fieldGrainAt(vec2(roadAlong * 0.23, 91.0 + roadSealSide * 13.0), vec2(-0.23, 0.0)) - 0.5) * 0.5;
-float roadSeal = roadLine(abs(roadFrame.x + 0.25) - 1.25 - roadSealWobble, 0.03) * roadSealZone;
+float roadSeal = roadLine(abs(roadFrame.x + 0.25) - 1.25 - roadSealWobble - (roadVariation - 0.5) * 0.12, 0.03 + roadSurfaceNoise * 0.04) * roadSealZone;
 float roadCrossCarry = originCarry(-1.0 / 7.0);
 float roadCrossAt = roadAlong / 7.0 + roadCrossCarry + (roadPatchy - 0.5) * 0.12;
 float roadCrossIndex = mod(floor(roadCrossAt) + originWhole(-1.0 / 7.0, roadCrossCarry), 1024.0);
 vec3 roadCrossRoll = fract(sin(roadCrossIndex * vec3(37.3, 71.9, 19.1)) * 43758.5453);
+float roadCrossWander = (fract(roadCrossRoll.z * 19.7) - 0.5) * 4.4 + (roadVariation - 0.5) * 0.34;
 float roadCrossSpan = mix(1.0, step(0.0, roadFrame.x * (roadCrossRoll.y - 0.5)), step(0.45, roadCrossRoll.y) * step(roadCrossRoll.y, 0.9));
-roadSeal = max(roadSeal, roadLine((fract(roadCrossAt) - 0.5) * 7.0 - roadFrame.x * (roadCrossRoll.z - 0.5) * 0.22, 0.03) * step(${(1 - asphaltLook.crossSeal).toFixed(2)}, roadCrossRoll.x) * roadCrossSpan * roadWear.z);
+float roadCrossLine = (fract(roadCrossAt) - 0.5) * 7.0 - roadFrame.x * (roadCrossRoll.z - 0.5) * 0.3 - roadCrossWander;
+float roadCrossHere = roadCrossSpan * roadWear.z * (1.0 - roadPatch);
+roadSeal = max(roadSeal, roadLine(roadCrossLine, 0.03 + roadSurfaceNoise * 0.04) * step(${(1 - asphaltLook.crossSeal).toFixed(2)}, roadCrossRoll.x) * roadCrossHere);
+float roadCrossOpen = roadLine(roadCrossLine, 0.014) * step(roadCrossRoll.x, 0.16 + roadWear.y * 0.2) * roadCrossHere;
 roadSeal = max(roadSeal, roadPatchRim * roadAged);
-float roadTar = max(max(roadJoint, roadMidJoint * 0.5), roadSeal * (0.28 + 0.62*roadVariation));
+float roadTar = max(max(roadJoint, roadMidJoint * 0.7), roadSeal * (0.62 + 0.38 * smoothstep(0.3, 0.6, roadVariation)));
 diffuseColor.rgb *= 1.0 - roadTar * ${asphaltLook.tar.toFixed(2)};
+vec2 roadSkidAt = abs(vec2(roadTrackInner, roadTrackOuter) * trackSpan + ${asphaltLook.skid.aside.toFixed(2)});
+vec2 roadSkidBand = 1.0 - smoothstep(${asphaltLook.skid.half.toFixed(3)} - 0.03, ${asphaltLook.skid.half.toFixed(3)} + 0.03 + roadLaneFoot, roadSkidAt);
+roadSkid *= max(roadSkidBand.x, roadSkidBand.y) * (0.65 + 0.5 * roadSurfaceNoise) * mix(0.55, 1.0, roadWear.z);
+diffuseColor.rgb *= 1.0 - roadSkid * ${asphaltLook.skid.darken.toFixed(2)};
 float roadRepair = smoothstep(0.4, 0.5, roadState.a) * roadWear.z;
 float roadSeam = (1.0 - smoothstep(0.0, 0.07, abs(roadState.a - 0.45))) * roadWear.z;
 diffuseColor.rgb *= mix(1.0, 0.76 + roadPatchy * 0.12, roadRepair);
@@ -675,6 +817,7 @@ float roadHairWobble = (fieldGrainAt(vec2(roadAlong * 0.35, 7.0 + roadHairSide *
 float roadHairRun = smoothstep(${cracking.hairline.from.toFixed(2)}, ${(cracking.hairline.from + 0.06).toFixed(2)}, fieldGrainAt(vec2(roadAlong * ${cracking.hairline.run.toFixed(3)}, 51.0 + roadHairSide * 11.0), vec2(-${cracking.hairline.run.toFixed(3)}, 0.0)) + (roadCrackAge - 0.5) * 0.3) * roadWear.z * (1.0 - roadPatch) * (1.0 - roadRepair);
 float roadHairAt = roadAcross - roadSpan.y - ${(asphaltLook.trackOffset + cracking.hairline.offset).toFixed(2)} - roadHairWobble;
 float roadCrack = roadLine(roadHairAt, ${(cracking.width * 0.8).toFixed(4)}) * roadHairRun * (1.0 - roadCrackSealed) * (0.45 + 0.55 * roadCrackBreak);
+roadCrack = max(roadCrack, roadCrossOpen * (0.5 + 0.5 * roadCrackBreak));
 float roadCrackSeal = roadLine(roadHairAt, 0.03) * roadHairRun * roadCrackSealed;
 ${
   software
@@ -700,27 +843,36 @@ float roadHole = smoothstep(${(roadConditionLayout.potholeEdge - 0.14).toFixed(2
 float roadRim = smoothstep(0.26, 0.44, roadBroken) * (1.0 - roadHole) * roadWear.y;
 float roadPit = smoothstep(0.47, 0.53, roadBroken) * roadWear.y;
 float roadGrit = fieldVariationAt(roadPosition * 140.0 + vec2(9.0, 4.0), vec2(0.0, 140.0));
-vec3 roadEye = normalize(cameraPosition - vec3(roadPosition.x, roadLevel, roadPosition.y));
-vec2 roadSink = -roadEye.xz / max(roadEye.y, 0.12) * 0.11;
-vec2 roadBelow = roadPosition + roadSink;
-float roadDeep = texture2D(roadConditionMap, roadGrid + roadGridCarry + vec2(roadSink.x / roadSpan.x, -roadSink.y / ${roadConditionLayout.span.toFixed(1)})).b + (fieldVariationAt(roadBelow * 45.0, vec2(0.0, 45.0)) - 0.5) * 0.16 + (fieldVariationAt(roadBelow * 25.0, vec2(0.0, 25.0)) - 0.5) * 0.1;
-float roadFloor = roadPit * smoothstep(0.47, 0.53, roadDeep);
-float roadWall = roadPit - roadFloor;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.14, 0.13) * (0.45 + fieldVariationAt(roadBelow * 140.0, vec2(0.0, 140.0)) * 1.2), roadFloor * 0.95);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.185, 0.175) * (0.6 + roadGrit * 0.7), roadWall * 0.92);
-diffuseColor.rgb *= 1.0 - roadFloor * (1.0 - roadHole) * 0.4;
-diffuseColor.rgb *= 1.0 + roadRim * (1.0 - roadPit) * (roadGrit - 0.3) * 0.7;
-float roadDirt = smoothstep(0.3, 0.9, roadState.g * (0.5 + roadVariation * 1.0)) * roadWear.x;
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(roadDirtColor, vec3(0.42, 0.4, 0.37), 0.35) * (0.6 + roadSurfaceNoise * 0.5) * mix(1.0, 0.5, roadWetness), roadDirt * 0.7);
+float roadFloor = 0.0;
+float roadWall = 0.0;
+if (roadWear.y > 0.0) {
+  vec3 roadEye = normalize(cameraPosition - vec3(roadPosition.x, roadLevel, roadPosition.y));
+  vec2 roadSink = -roadEye.xz / max(roadEye.y, 0.12) * 0.11;
+  vec2 roadBelow = roadPosition + roadSink;
+  float roadDeep = texture2D(roadConditionMap, roadGrid + roadGridCarry + vec2(roadSink.x / roadSpan.x, -roadSink.y / ${roadConditionLayout.span.toFixed(1)})).b + (fieldVariationAt(roadBelow * 45.0, vec2(0.0, 45.0)) - 0.5) * 0.16 + (fieldVariationAt(roadBelow * 25.0, vec2(0.0, 25.0)) - 0.5) * 0.1;
+  roadFloor = roadPit * smoothstep(0.47, 0.53, roadDeep);
+  roadWall = roadPit - roadFloor;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.14, 0.13) * (0.45 + fieldVariationAt(roadBelow * 140.0, vec2(0.0, 140.0)) * 1.2), roadFloor * 0.95);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.185, 0.175) * (0.6 + roadGrit * 0.7), roadWall * 0.92);
+  diffuseColor.rgb *= 1.0 - roadFloor * (1.0 - roadHole) * 0.4;
+  diffuseColor.rgb *= 1.0 + roadRim * (1.0 - roadPit) * (roadGrit - 0.3) * 0.7;
+}
+float roadSandy = smoothstep(${asphaltLook.sand.from.toFixed(2)}, ${asphaltLook.sand.to.toFixed(2)}, roadVerge.r / max(roadVerge.g, 0.001));
+float roadDirt = smoothstep(0.3 - roadSandy * 0.12, 0.9 - roadSandy * 0.3, roadState.g * (0.5 + roadVariation) * (1.0 - roadPolish * 0.45)) * roadWear.x;
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(roadDirtColor, vec3(0.42, 0.4, 0.37), 0.35), roadVerge, roadSandy * 0.7) * (0.6 + roadSurfaceNoise * 0.5), roadDirt * 0.7);
 float roadCrumble = 0.0;
 float roadCreep = 0.0;
 float roadEdgeReach = (roadAcross - roadSpan.x * 0.5 + ${asphaltLook.crumble.toFixed(2)}) / ${asphaltLook.crumble.toFixed(2)};
+float roadBite = (roadState.g * ${asphaltLook.bite.dirt.toFixed(2)} + roadWear.y * ${asphaltLook.bite.broken.toFixed(2)} * smoothstep(0.42, 0.62, roadPatchy)) * roadWear.z;
 if (roadEdgeReach > -1.3) {
+  float roadLoose = 0.45 + clamp(sampledDiffuseColor.g * 2.2, 0.0, 1.3);
   float roadEdgeRag = fieldVariationAt(roadPosition * 6.0 + vec2(91.0, 37.0), vec2(0.0, 6.0));
   float roadEdgeFine = fieldGrainAt(roadPosition * 3.3, vec2(0.0, 3.3));
-  roadCrumble = smoothstep(0.42, 0.62, roadEdgeReach + (roadEdgeRag - 0.5) * 1.3 + (roadEdgeFine - 0.5) * 0.45) * mix(0.55, 1.0, roadWear.z);
+  float roadEdgeAt = roadEdgeReach + roadBite + (roadEdgeRag - 0.5) * 1.3 + (roadEdgeFine - 0.5) * 0.45;
+  roadCrumble = smoothstep(0.46, 0.58, roadEdgeAt) * mix(0.55, 1.0, roadWear.z);
+  diffuseColor.rgb *= 1.0 - smoothstep(0.3, 0.46, roadEdgeAt) * (1.0 - roadCrumble) * roadWear.z * 0.35;
   float roadDust = smoothstep(-0.6, 1.0, roadEdgeReach + (roadEdgeRag - 0.5) * 1.2) * 0.3 * (1.0 - roadCrumble);
-  vec3 roadShoulder = mix(roadGravelColor, roadDirtColor, 0.45 + (roadVariation - 0.5) * 0.5) * (0.5 + roadGrit * 0.55) * mix(1.0, 0.55, roadWetness);
+  vec3 roadShoulder = mix(roadGravelColor, roadDirtColor, 0.45 + (roadVariation - 0.5) * 0.5) * (0.42 + roadGrit * 0.75) * roadLoose;
   diffuseColor.rgb = mix(diffuseColor.rgb, roadShoulder, roadCrumble * 0.92 + roadDust);
 ${
   software
@@ -728,17 +880,46 @@ ${
     : `  if (roadWear.z > 0.0) {
     float roadCreepPatch = fieldVariationAt(roadPosition * vec2(0.9, 0.35) + vec2(7.0, 29.0), vec2(0.0, 0.35));
     float roadCreepTuft = fieldGrainAt(roadPosition * 11.0 + vec2(5.0, 9.0), vec2(0.0, 11.0));
-    float roadCreepReach = (roadAcross - roadSpan.x * 0.5 + ${creepLook.reach.toFixed(2)}) / ${creepLook.reach.toFixed(2)};
-    roadCreep = smoothstep(0.45, 0.8, roadCreepReach + (roadCreepPatch - 0.5) * 1.4 + (roadCreepTuft - 0.5) * 0.6) * roadWear.z * mix(${creepLook.worn.toFixed(2)}, 1.0, roadWear.y) * smoothstep(0.35, 0.55, roadCreepPatch);
-    diffuseColor.rgb = mix(diffuseColor.rgb, roadVerge * (0.4 + roadCreepTuft * 0.45) * mix(1.0, 0.6, roadWetness), roadCreep * 0.9);
+    float roadCreepBand = mix(${creepLook.reach.toFixed(2)}, ${creepLook.drift.toFixed(2)}, roadSandy);
+    float roadCreepReach = (roadAcross - roadSpan.x * 0.5 + roadCreepBand) / roadCreepBand + roadBite * 0.4 * (1.0 - roadSandy);
+    roadCreep = smoothstep(0.45 - roadSandy * 0.25, 0.8 + roadSandy * 0.2, roadCreepReach + (roadCreepPatch - 0.5) * 1.4 + (roadCreepTuft - 0.5) * 0.6 * (1.0 - roadSandy * 0.7)) * roadWear.z * mix(${creepLook.worn.toFixed(2)}, 1.0, roadWear.y) * smoothstep(0.35, 0.55, roadCreepPatch);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(roadVerge, roadDirtColor, 0.35 * (1.0 - roadSandy)) * mix(0.4 + roadCreepTuft * 0.45, (0.72 + roadGrit * 0.4) * mix(1.0, roadLoose, 0.6), roadSandy), roadCreep * 0.9);
   }`
 }
 }
 float roadPuddleBreak = ${roadConditionLayout.puddleBreak.map(({ scale, amount, shift }) => `(fieldVariationAt(roadPosition * ${fixed(scale)} + vec2(${fixed(shift[0])}, ${fixed(shift[1])}), vec2(0.0, ${fixed(scale)})) - 0.5) * ${fixed(amount)}`).join(' + ')};
 float roadPuddleAt = roadState.r + roadHole * 0.3 + (roadVariation - 0.5) * 0.05 + roadPuddleBreak;
-float roadPuddleEdge = max(${fixed(wetLook.edge)}, fwidth(roadPuddleAt) * 0.75);
-float roadPuddle = smoothstep(roadPuddleLevel - roadPuddleEdge, roadPuddleLevel + roadPuddleEdge, roadPuddleAt);
-float roadSoak = smoothstep(roadPuddleLevel - ${fixed(wetLook.soakReach)}, roadPuddleLevel, roadPuddleAt) * (1.0 - roadPuddle) * roadWetness;
+float roadPuddleEdge = max(${fixed(wetLook.lie.soft)}, fwidth(roadPuddleAt) * 0.75);
+float roadChip = fieldGrainAt(roadPosition * 63.0, vec2(0.0,63.0));
+float chipDetail = 1.0 - smoothstep(0.008, 0.035, roadFoot);
+float roadStreakPuddle = 0.0;
+float roadLying = roadState.r;
+if (roadWetness > 0.0) {
+  float along = 0.0;
+  for (int tap = 0; tap < ${wetLook.streakTaps}; tap++) {
+    float ahead = float(tap) / ${fixed(wetLook.streakTaps - 1, 1)} * 2.0 - 1.0;
+    float state = textureLod(roadConditionMap, roadGrid + roadGridCarry + vec2(0.0, ahead * ${fixed(wetLook.streakReach / roadConditionLayout.span, 6)}), 0.0).r;
+    roadStreakPuddle += smoothstep(roadPuddleLevel - ${fixed(wetLook.streakSoft)}, roadPuddleLevel + ${fixed(wetLook.streakSoft)}, state);
+    along += state * (1.0 - abs(ahead) * 0.75);
+  }
+  roadStreakPuddle /= ${fixed(wetLook.streakTaps, 1)};
+  roadLying = along / ${fixed(
+    Array.from(
+      { length: wetLook.streakTaps },
+      (_, tap) => 1 - Math.abs((tap / (wetLook.streakTaps - 1)) * 2 - 1) * 0.75,
+    ).reduce((sum, share) => sum + share, 0),
+    4,
+  )};
+}
+float roadHead = roadPuddleAt + (roadLying - roadState.r) * ${fixed(wetLook.lie.long)} * (1.0 - roadHole) - roadPuddleLevel;
+float roadProud = ((roadChip - 0.5) * ${fixed(wetLook.lie.stone)} + (0.5 - roadOrm.r) * 0.02) * chipDetail + (roadGrit - 0.5) * ${fixed(wetLook.lie.fine)};
+float roadPuddle = smoothstep(-roadPuddleEdge, roadPuddleEdge, roadHead - roadProud);
+float roadUneven = roadPatchy * 0.45 + roadCrackAge * 0.35 + roadVariation * 0.2 - 0.5;
+float roadHold = clamp(0.3 + min(1.0, roadTracks) * ${fixed(wetLook.hold.track)} + max(roadTar, roadCrack) * ${fixed(wetLook.hold.seam)} + (roadLying - 0.4) * ${fixed(wetLook.hold.low)} + roadUneven * ${fixed(wetLook.hold.vary)} - roadProud, 0.0, 1.0);
+float roadDamp = clamp((min(1.0, roadWetness * ${fixed(1 / wetLook.damp.full)}) * ${fixed(wetLook.damp.spread + wetLook.damp.soft)} - (1.0 - roadHold) * ${fixed(wetLook.damp.spread)}) * ${fixed(1 / wetLook.damp.soft)}, 0.0, 1.0);
+float roadRun = clamp(${fixed(wetLook.run.base)} + min(1.0, roadTracks) * ${fixed(wetLook.run.track)} + (roadHead + 0.12) * ${fixed(wetLook.run.low)} + roadUneven * ${fixed(wetLook.run.vary)}, 0.0, 1.0);
+float roadSheet = max(smoothstep(${fixed(wetLook.sheet[0])}, ${fixed(wetLook.sheet[1])}, roadWetness), smoothstep(${fixed(wetLook.linger.from[0])}, ${fixed(wetLook.linger.from[1])}, roadWetness) * roadDamp * (0.25 + 0.75 * roadRun) * ${fixed(wetLook.linger.share)});
+float roadSoak = smoothstep(-${fixed(wetLook.soakReach)}, 0.0, roadHead) * (1.0 - roadPuddle) * step(0.001, roadWetness);
 float roadPath = 0.0;
 float pathDistance=abs(roadAlong-roadPathCenter);
 if ((roadSnow>0.0 || roadWetness>0.0) && pathDistance<${(pathSpan / 2).toFixed(1)}) {
@@ -746,19 +927,10 @@ if ((roadSnow>0.0 || roadWetness>0.0) && pathDistance<${(pathSpan / 2).toFixed(1
   roadPath*=1.0-smoothstep(${(pathSpan * 0.33).toFixed(1)},${(pathSpan * 0.48).toFixed(1)},pathDistance);
 }
 roadPuddle*=1.0-roadPath*0.88;
-float roadStreakPuddle = 0.0;
-if (roadWetness > 0.0) {
-  for (int tap = 0; tap < ${wetLook.streakTaps}; tap++) {
-    float ahead = (float(tap) / ${fixed(wetLook.streakTaps - 1, 1)} * 2.0 - 1.0) * ${fixed(wetLook.streakReach / roadConditionLayout.span, 6)};
-    float state = textureLod(roadConditionMap, roadGrid + roadGridCarry + vec2(0.0, ahead), 0.0).r;
-    roadStreakPuddle += smoothstep(roadPuddleLevel - ${fixed(wetLook.streakSoft)}, roadPuddleLevel + ${fixed(wetLook.streakSoft)}, state);
-  }
-  roadStreakPuddle /= ${fixed(wetLook.streakTaps, 1)};
-}
-float roadStreakWet = roadWetness * mix(${fixed(wetLook.glintFilm)}, 1.0, roadStreakPuddle) * (1.0 - roadPath * 0.6);
-float roadChip = fieldGrainAt(roadPosition * 63.0, vec2(0.0,63.0));
-float chipDetail = 1.0 - smoothstep(0.008,0.035,length(fwidth(roadPosition)));
-diffuseColor.rgb *= (0.81+0.38*roadGrit) * (1.0+(roadChip-0.5)*0.52*chipDetail);
+roadSheet*=1.0-roadPath*0.6;
+float roadStreakWet = max(roadSheet, roadPuddle) * mix(${fixed(wetLook.glintFilm)}, 1.0, roadStreakPuddle);
+diffuseColor.rgb *= (0.81+0.38*roadGrit) * (1.0+(roadChip-0.5)*0.52*chipDetail*roadStone);
+diffuseColor.rgb *= 1.0 + smoothstep(${asphaltLook.stones.from.toFixed(2)}, ${asphaltLook.stones.to.toFixed(2)}, roadChip) * chipDetail * roadStone * (1.0 - roadTar) * ${asphaltLook.stones.gain.toFixed(2)};
 float roadIce = 0.0;
 float roadSlush = 0.0;
 if (roadSnow > 0.0) {
@@ -775,36 +947,46 @@ if (roadSnow > 0.0) {
   diffuseColor.rgb *= 1.0-roadIce*0.36;
   diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.48,0.54,0.6)*(0.61+roadGrit*0.56),roadSlush);
 }
-diffuseColor.rgb *= mix(1.0, ${fixed(wetLook.puddleDiffuse)}, roadPuddle) * mix(1.0, ${fixed(wetLook.soak)}, roadSoak * (1.0 - roadPath));`,
+if (roadWetness > 0.0 || roadPuddle > 0.0) {
+  float roadWetted = max(roadDamp, roadPuddle);
+  float roadPlain = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  diffuseColor.rgb = max(mix(vec3(roadPlain), diffuseColor.rgb, 1.0 + ${fixed(wetLook.richer)} * roadWetted), vec3(0.0));
+  diffuseColor.rgb *= mix(1.0, mix(${fixed(wetLook.darken[0])}, ${fixed(wetLook.darken[1])}, roadRun), roadWetted) * mix(1.0, ${fixed(wetLook.puddleDiffuse)}, roadPuddle) * mix(1.0, ${fixed(wetLook.soak)}, roadSoak * (1.0 - roadPath));
+}`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
 roughnessFactor *= (0.94 + roadVariation * 0.06) * roadOrmRough * mix(1.0, 0.9 + roadPatchRoll.z * 0.2, roadPatch);
 roughnessFactor *= 1.0 - min(1.0, roadPolish) * ${asphaltLook.gloss.toFixed(2)} - min(1.0, roadOil) * 0.16 - roadRepair * 0.08;
-roughnessFactor = mix(roughnessFactor, 0.38, roadTar * 0.8);
+roughnessFactor = mix(roughnessFactor, 0.66, roadTar * 0.8);
+roughnessFactor = mix(roughnessFactor, 0.62, roadSkid * 0.7);
 roughnessFactor = mix(roughnessFactor, 1.0, roadCrumble);
 roughnessFactor = mix(roughnessFactor, 1.0, roadCreep);
-float surfaceWetness = smoothstep(0.25, 0.75, roadSurfaceNoise);
-roughnessFactor = mix(roughnessFactor, mix(${fixed(wetLook.filmRough[0])}, ${fixed(wetLook.filmRough[1])}, surfaceWetness), roadWetness);
-roughnessFactor = mix(roughnessFactor, mix(1.0, 0.5, roadWetness), roadDirt * 0.7);
+roughnessFactor = mix(roughnessFactor, 1.0, roadDirt * 0.7);
+roughnessFactor = mix(roughnessFactor, roughnessFactor * ${fixed(wetLook.dampRough)}, roadDamp);
+roughnessFactor = mix(roughnessFactor, mix(${fixed(wetLook.filmRough[0])}, ${fixed(wetLook.filmRough[1])}, roadRun), roadSheet * (1.0 - roadDirt * 0.5));
 roughnessFactor = mix(roughnessFactor,0.29+0.16*roadVariation,roadIce);
 roughnessFactor = mix(roughnessFactor,0.83,roadSlush);
-roughnessFactor = mix(roughnessFactor, 0.07+roadGrit*0.09+roadRain*0.11, roadPuddle * (1.0 - ${fixed(wetLook.puddleImage.sheenKeep, 2)} * roadProbeLive));
-roughnessFactor = mix(roughnessFactor,0.52,roadWetness*roadPath);`,
+roughnessFactor = mix(roughnessFactor, 0.12+roadGrit*0.09+roadRain*0.11, roadPuddle * 0.8);`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-normal = normalize(mix(normal, nonPerturbedNormal, roadPuddle));
+normal = normalize(mix(normal, nonPerturbedNormal, max(roadPuddle, roadSheet * roadRun * 0.45)));
+float roadCrown = 0.0;
 float roadRelief = roadCrumble * (roadGrit - 0.6) * 0.008 + roadPatch * 0.0012 - roadTar * 0.0015 - roadPit * 0.02 + roadPit * roadGrit * 0.012 - roadHole * ${roadConditionLayout.potholeDepth.toFixed(3)} + roadRim * roadSurfaceNoise * 0.006 - roadCrack * 0.0012;
 ${
   software
     ? ''
-    : `float roadNear = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
-if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * ${wetLook.puddleImage.ripple.toFixed(4)};`
+    : `float roadNear = roadRain * (1.0 - smoothstep(${fixed(wetLook.rings.near[0], 1)}, ${fixed(wetLook.rings.near[1], 1)}, length(vViewPosition))) * (1.0 - smoothstep(0.012, 0.03, roadFoot));
+if (roadNear > 0.0) {
+  vec2 roadDrops = roadRipple(roadPosition * ${fixed(wetLook.rings.cells, 1)} + 512.0 * originCarry(vec2(0.0, ${fixed(wetLook.rings.cells, 1)} / 512.0)), roadTime) * roadNear;
+  roadRelief += roadDrops.x * mix(${fixed(wetLook.rings.film)} * roadRun, 1.0, roadPuddle) * ${fixed(wetLook.rings.relief, 4)};
+  roadCrown = roadDrops.y * roadSheet;
+}`
 }
-roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 - roadPath*roadWetness*0.002;
+roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 ;
 normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(roadRelief)), faceDirection);`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -815,7 +997,8 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
 float roadGlance = 0.05 + 0.95 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
-float roadSheen = roadPuddle * (1.0 - roadProbeLive) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
+float roadBare = 1.0 - max(roadDirt * 0.3, max(roadCrumble, roadCreep) * 0.85);
+float roadWater = max(roadPuddle, roadSheet * roadBare);
 float roadSkySide = 1.0;
 #if NUM_DIR_LIGHTS > 0
 vec3 roadSunMirror = reflect(normalize(-vViewPosition), normal);
@@ -826,45 +1009,43 @@ vec3 roadSunFlat = roadSunToward - roadSunUp * dot(roadSunToward, roadSunUp);
 float roadSunward = dot(roadMirrorFlat, roadSunFlat) / max(length(roadMirrorFlat) * length(roadSunFlat), 1e-3);
 float roadSunLow = 1.0 - smoothstep(0.2, 0.75, dot(roadSunToward, roadSunUp));
 roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)}, roadSunward * 0.5 + 0.5), roadSunLow);
-gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
+gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWater * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
 float roadDryGlow = pow(max(dot(roadSunMirror, roadSunToward), 0.0), ${fixed(drySheen.power, 1)}) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
+float roadGlint = max(0.0, 1.0 + (roadGrit - 0.5) * ${fixed(drySheen.grain)} + (roadChip - 0.5) * chipDetail) * (1.0 + (roadPolish + roadTar - 0.4) * ${fixed(drySheen.track)}) * (1.0 - max(roadCrumble, roadCreep) * 0.7) * (1.0 - roadDirt * 0.5);
+roadDryGlow *= mix(roadGlint, 1.0, roadWetness);
 gl_FragColor.rgb += directLight.color * roadDryGlow * ${fixed(drySheen.gain)};
 #endif
-gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
-float roadRippled = clamp(length(normal - nonPerturbedNormal) * ${fixed(wetLook.puddleImage.tilt, 1)}, 0.0, 1.0) * roadRain;
-float roadPuddleFresnel = ${fixed(wetLook.puddleImage.base, 2)} + ${fixed(1 - wetLook.puddleImage.base, 2)} * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
-float roadPuddleDeep = mix(${fixed(wetLook.puddleImage.rimShine, 2)}, 1.0, smoothstep(roadPuddleLevel, roadPuddleLevel + ${fixed(wetLook.puddleImage.rim, 2)}, roadPuddleAt));
-float roadPuddleShine = roadPuddle * roadPuddleDeep * roadPuddleFresnel * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)});
-if (roadProbeLive > 0.0 && roadPuddle > 0.0) {
-  vec3 roadSeen = inverseTransformDirection(reflect(normalize(-vViewPosition), normal), viewMatrix);
-  roadSeen = normalize(vec3(roadSeen.x, max(roadSeen.y, 0.006), roadSeen.z));
-  vec3 roadFromProbe = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz - roadProbeCentre;
-  float roadProbeAlong = dot(roadFromProbe, roadSeen);
-  float roadProbeHit = -roadProbeAlong + sqrt(max(roadProbeAlong * roadProbeAlong - dot(roadFromProbe, roadFromProbe) + ${fixed(wetLook.puddleImage.reach ** 2, 1)}, 0.0));
-  vec3 roadImage = textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit), ${fixed(wetLook.puddleImage.sharp, 2)} + roadRippled * ${fixed(wetLook.puddleImage.rippled, 2)}).rgb;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${fixed(wetLook.puddleImage.exposure, 2)}, roadPuddleShine * roadProbeLive);
-}
-float roadFilm = (1.0 - roadProbeLive) * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath) * roadFilmGain;
-if (roadRain > 0.0) {
-  float roadAway = length(vViewPosition);
-  float roadLow = 1.0 - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0.0, 1.0);
-  float roadBeat = floor(roadTime * ${fixed(wetLook.beaten.pace, 1)});
-  float roadSpeck = fieldGrainAt(roadPosition * ${fixed(wetLook.beaten.grain, 1)} + fract(roadBeat * vec2(0.618, 0.387)) * 64.0, vec2(0.0, ${fixed(wetLook.beaten.grain, 1)}));
-  float roadDrift = fieldVariationAt(roadPosition * vec2(0.22, 0.09) + vec2(roadTime * ${fixed(wetLook.beaten.drift * 0.22)}, 0.0), vec2(0.0, 0.09));
-  float roadSpan01 = smoothstep(${fixed(wetLook.beaten.near[0], 1)}, ${fixed(wetLook.beaten.near[1], 1)}, roadAway);
-  float roadSplash = smoothstep(${fixed(wetLook.beaten.speck[0], 2)}, ${fixed(wetLook.beaten.speck[1], 2)}, roadSpeck) * roadSpan01 * (1.0 - smoothstep(${fixed(wetLook.beaten.far[0] * 0.3, 1)}, ${fixed(wetLook.beaten.far[0], 1)}, roadAway)) * ${fixed(wetLook.beaten.splash, 2)};
-  float roadMist = pow(roadLow, 12.0) * roadSpan01 * (0.35 + 1.3 * roadDrift) * (1.0 - 0.6 * smoothstep(${fixed(wetLook.beaten.far[0], 1)}, ${fixed(wetLook.beaten.far[1], 1)}, roadAway)) * ${fixed(wetLook.beaten.mist, 2)};
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, roadSky, clamp(roadSplash + roadMist, 0.0, 0.6) * roadRain);
-}
-gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm + roadPuddle * roadPuddleDeep * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * min(1.0, roadPuddleFresnel * ${fixed(wetLook.puddleImage.mirror, 2)} + ${fixed(wetLook.puddleImage.trace, 2)}) * roadProbeLive, 0.0, 1.0);
-float roadLampWet = clamp(roadPuddle + roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, 0.0, 1.0) * (1.0 - roadPath * 0.6);
+float roadRippled = clamp(length(normal - nonPerturbedNormal) * 6.0, 0.0, 1.0) * roadRain * roadPuddle;
+if (roadWater > 0.0) {
+  vec3 roadLook = normalize(vViewPosition);
+  float roadGrazing = 1.0 - clamp(dot(nonPerturbedNormal, roadLook), 0.0, 1.0);
+  float roadFresnel = mix(mix(${fixed(wetLook.mirror.base[0])}, ${fixed(wetLook.mirror.base[1])}, roadPuddle), 1.0, pow(roadGrazing, ${fixed(wetLook.mirror.power, 1)}));
+  float roadShine = max(roadSheet * roadBare * mix(${fixed(wetLook.mirror.film[0])}, ${fixed(wetLook.mirror.film[1])}, roadRun), roadPuddle * ${fixed(wetLook.mirror.pool)}) * (1.0 - roadRippled * ${fixed(wetLook.mirror.rippled)});
+  float roadMirrored = roadFresnel * roadShine;
+  vec3 roadImage = roadSky * roadSkySide * ${fixed(wetLook.puddleSheen)};
+  if (roadProbeLive > 0.0) {
+    vec3 roadSeen = inverseTransformDirection(reflect(-roadLook, normalize(mix(nonPerturbedNormal, normal, ${fixed(wetLook.mirror.tilt)}))), viewMatrix);
+    roadSeen.y += (0.35 + (roadGrit - 0.5) * ${fixed(wetLook.mirror.grain)}) * ${fixed(wetLook.mirror.lift)} * (1.0 - roadPuddle) * roadGrazing;
+    roadSeen = normalize(vec3(roadSeen.x, max(roadSeen.y, 0.006), roadSeen.z));
+    vec3 roadFromProbe = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz - roadProbeCentre;
+    float roadProbeAlong = dot(roadFromProbe, roadSeen);
+    float roadProbeHit = -roadProbeAlong + sqrt(max(roadProbeAlong * roadProbeAlong - dot(roadFromProbe, roadFromProbe) + ${fixed(wetLook.mirror.reach ** 2, 1)}, 0.0));
+    vec3 roadScene = textureLod(roadProbe, normalize(roadFromProbe + roadSeen * roadProbeHit), mix(${fixed(wetLook.mirror.blur[0])}, ${fixed(wetLook.mirror.blur[1])}, roadPuddle) + roadRain * ${fixed(wetLook.mirror.beaten)}).rgb;
+    roadImage = mix(roadImage, roadScene * ${fixed(wetLook.mirror.exposure)}, roadProbeLive);
+  }
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage, roadMirrored * mix(1.0, roadFilmGain, 0.5));
+  gl_FragColor.rgb += roadSky * roadCrown * ${fixed(wetLook.rings.crown)};
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, roadSky, pow(roadGrazing, 14.0) * roadRain * smoothstep(8.0, 60.0, length(vViewPosition)) * (0.6 + roadPatchy * 0.8) * ${fixed(wetLook.mist)});
+  gl_FragColor.a = 1.0 + clamp(roadMirrored * ${fixed(wetLook.mirror.trace)} * roadFilmGain, 0.0, 1.0);
+} else gl_FragColor.a = 1.0;
+float roadLampWet = clamp(roadPuddle + roadSheet * roadBare * ${fixed(wetLook.glintFilm)}, 0.0, 1.0);
 #if NUM_DIR_LIGHTS > 0
 if (roadLampWet > 0.0) {
   float roadSunAside = 2.0 * max(1.0 - roadSunward, 0.0);
   float roadSunAbove = max(dot(roadSunMirror, roadSunUp) - dot(roadSunToward, roadSunUp), 0.0);
   float roadSunFar = smoothstep(${fixed(wetLook.sunNear[0], 1)}, ${fixed(wetLook.sunNear[1], 1)}, length(vViewPosition));
   float roadSunFresnel = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
-  float roadSunBroken = mix(roadPuddle + surfaceWetness * roadWetness * (1.0 - roadDirt) * ${fixed(wetLook.glintFilm)}, roadLampWet, roadSunFar);
+  float roadSunBroken = mix(roadPuddle + roadRun * roadSheet * roadBare * ${fixed(wetLook.glintFilm)}, roadLampWet, roadSunFar);
   float roadSunRise = exp(-roadSunAbove * roadSunAbove / ${fixed(wetLook.sunAlong ** 2)}) * roadSunFresnel * roadSunFar;
   float roadSunStreak = (exp(-roadSunAside / ${fixed(wetLook.sunAcross ** 2, 5)}) * ${fixed(wetLook.sunStreak / wetLook.sunGlow)} + exp(-roadSunAside / ${fixed(wetLook.sunSpread ** 2)})) * roadSunRise;
   gl_FragColor.rgb += directLight.color * clamp(roadSunBroken, 0.0, 1.0) * roadSunLow * roadSunStreak * ${fixed(wetLook.sunGlow)};
@@ -875,6 +1056,9 @@ if (roadLampWet > 0.0) {
   vec3 roadMirror = reflect(normalize(roadPoint), nonPerturbedNormal);
   vec3 roadRise = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
   vec3 roadRagged = normal - nonPerturbedNormal;
+  float roadShard = smoothstep(${fixed(wetLook.layBreak[0])}, ${fixed(wetLook.layBreak[1])}, roadVariation * 0.4 + roadSurfaceNoise * 0.35 + roadOilBlot * 0.25 + (roadGrit - 0.5) * 0.5 + (roadChip - 0.5) * 0.3 * chipDetail);
+  float roadGap = smoothstep(${fixed(wetLook.layGap[0])}, ${fixed(wetLook.layGap[1])}, roadCrackAge * 0.35 + roadOilBlot * 0.4 + roadVariation * 0.25);
+  float roadScatter = mix((0.12 + 1.3 * roadShard) * (0.2 + 1.1 * roadGap), 0.3 + 0.8 * roadGap, roadPuddle * 0.2);
   for (int lamp = 0; lamp < 2; lamp++) {
     vec3 toLamp = roadLamps[lamp] - roadPoint;
     float lampReach = length(toLamp);
@@ -883,9 +1067,10 @@ if (roadLampWet > 0.0) {
     toEye /= max(length(toEye), 1e-3);
     vec3 acrossRoad = cross(roadRise, toEye);
     float laid = dot(fromFoot, toEye);
-    float aside = dot(fromFoot, acrossRoad) + dot(roadRagged, acrossRoad) * ${fixed(wetLook.layRagged)} * laid;
+    float aside = dot(fromFoot, acrossRoad) + (dot(roadRagged, acrossRoad) * ${fixed(wetLook.layRagged)} + (roadVariation - roadSurfaceNoise) * 0.5 + (roadPatchy - 0.5) * 0.3) * max(laid, 0.0);
     float breadth = ${fixed(wetLook.layAcross[0], 3)} + ${fixed(wetLook.layAcross[1], 3)} * max(laid, 0.0);
-    float streak = exp(-aside * aside / (breadth * breadth) - max(laid, 0.0) / ${fixed(wetLook.layAlong)}) * smoothstep(${fixed(wetLook.layRise[0])}, ${fixed(wetLook.layRise[1])}, laid) * ${fixed(wetLook.layGain)} * (0.4 + roadVariation) * (1.0 - 0.75 * surfaceWetness * (1.0 - roadPuddle));
+    float reach = aside * aside / (breadth * breadth);
+    float streak = (exp(-reach) + 0.22 * exp(-reach * 0.1)) * exp(-max(laid, 0.0) / ${fixed(wetLook.layAlong)}) * smoothstep(${fixed(wetLook.layRise[0])}, ${fixed(wetLook.layRise[1])}, laid) * ${fixed(wetLook.layGain)} * roadScatter * (0.35 + 0.65 * roadRun);
     gl_FragColor.rgb += roadLampGlow[lamp] * streak * roadStreakWet * (0.3 + 0.7 * roadGlance) * ${fixed(wetLook.glintGain)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
   }
   for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
@@ -896,7 +1081,7 @@ if (roadLampWet > 0.0) {
     float lampReach = length(toLamp);
     vec3 miss = roadMirror - toLamp / max(lampReach, 1e-3);
     float streak = exp(-miss.x * miss.x / ${fixed(wetLook.glintAcross ** 2)} - dot(miss.yz, miss.yz) / ${fixed(wetLook.glintAlong ** 2)});
-    gl_FragColor.rgb += ${roadBeamLook.color} * beamAt.w * facing * facing * streak * roadStreakWet * (0.3 + 0.7 * roadGlance) * ${fixed(roadBeamLook.glint)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
+    gl_FragColor.rgb += ${roadBeamLook.color} * beamAt.w * facing * facing * streak * roadStreakWet * roadScatter * (0.3 + 0.7 * roadGlance) * ${fixed(roadBeamLook.glint)} / (1.0 + lampReach * lampReach * ${fixed(wetLook.glintFade)});
   }
 }
 vec3 roadUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);

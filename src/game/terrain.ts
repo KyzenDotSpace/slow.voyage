@@ -101,7 +101,7 @@ import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip, roadStripSteps } from './road-mesh'
 import { fieldDiscs, signAtlas, signBack, signBoards, signSilhouette } from './road-signs'
-import { creepLook, RoadSurface, retroreflective } from './road-surface'
+import { creepLook, holdBoards, RoadSurface, retroreflective } from './road-surface'
 import {
   chevronSteps,
   chevronTexture,
@@ -608,6 +608,7 @@ export class Terrain {
     this.edgeMaterial = this.roadSurface.marking.material
     retroreflective(this.chevronMaterial, this.roadSurface.marking.lamp, 'chevron')
     retroreflective(this.signMaterial, this.roadSurface.marking.lamp, 'sign')
+    retroreflective(this.reflectorMaterial, this.roadSurface.marking.lamp, 'stud')
     this.roadWetness = this.roadSurface.uniforms.roadWetness
     const bounds = this.blade.boundingBox
     if (!bounds) throw new Error('Grass bounds are unavailable')
@@ -635,6 +636,8 @@ export class Terrain {
       this.bladeMaterial,
     ]
     for (const material of this.materials) receiveUnbiasedShadows(material)
+    for (const material of [this.chevronMaterial, this.signMaterial, this.reflectorMaterial])
+      holdBoards(material)
     for (const material of [
       this.grassMaterial,
       this.openMaterial,
