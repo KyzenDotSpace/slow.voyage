@@ -17,11 +17,15 @@ import { farGround, farGroundShader } from './far-ground'
 import { sharpness } from './graphics'
 import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
 import {
+  hangLeaves,
+  hangsLow,
+  hemLine,
   hugHead,
   hugLayout,
   hugShrub,
   hugTable,
   hugTree,
+  leafHem,
   noSpan,
   type Outline,
   pictureOutline,
@@ -90,6 +94,13 @@ export const pictureWait = 1000
 export const leafTint = { soft: 0.2, bark: 1.15 }
 export const barkMoss = { fade: 0.85, root: 0.2, tone: [0.7, 0.85, 0.6] as const }
 export const crownLayers = { depth: 0.55, rim: 0.5, ragged: 0.45, lean: 0.3 }
+export const crownEdge = {
+  blend: [1.6, 2.4],
+  lobe: [17, 23],
+  leaf: 0.36,
+  middle: 0.62,
+  swing: 0.26,
+} as const
 export const crownRag = {
   lobes: 7,
   edge: [0.6, 1.05],
@@ -133,12 +144,6 @@ export function crownGrainOctaves(step: number) {
 const grainOf = (scale: string) =>
   `fract(sin(dot(floor(clusterSpot * ${scale}), vec2(12.9898, 78.233))) * 43758.5453)`
 
-export const crownGrainChunk = `vec2 clusterSpot = vMapUv * ${crownGrain.cells.toFixed(1)};
-vec2 clusterStep = fwidth(clusterSpot);
-float clusterLevel = clamp(log2(max(max(clusterStep.x, clusterStep.y), 1e-4) * ${crownGrain.pixels.toFixed(1)}), 0.0, ${crownGrain.octaves.toFixed(1)});
-float clusterFine = exp2(-floor(clusterLevel));
-float clusterGrain = mix(${grainOf('clusterFine')}, ${grainOf('clusterFine * 0.5')}, fract(clusterLevel));`
-
 export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001 && foliageDistance < ${crownRag.fade[1].toFixed(1)}) {
 vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;
 float crownLobe = 0.5 + 0.25 * sin(lobeUv.x * 6.2832 + sin(lobeUv.y * 4.7) * 1.8) + 0.25 * sin(lobeUv.y * 6.2832 + sin(lobeUv.x * 5.3) * 1.8);
@@ -148,6 +153,26 @@ float crownOuter = length(vec3(foliageUnit.x, max(foliageUnit.y, 0.0), foliageUn
 crownRagged *= smoothstep(${crownRag.crown[0].toFixed(2)}, ${crownRag.crown[1].toFixed(2)}, fract(vMapUv.y * 3.0));
 if (crownLobe < (smoothstep(${crownRag.edge[0].toFixed(2)}, ${crownRag.edge[1].toFixed(2)}, crownOuter) * ${crownRag.notch.toFixed(2)} + ${crownRag.hole.toFixed(2)} * crownHoles) * crownRagged) discard;
 diffuseColor.rgb *= 1.0 + (crownLobe - 0.5) * ${(crownRag.shade * 2).toFixed(2)} * crownRagged;
+}`
+
+const atlasColumns = 2
+const atlasRows = 3
+const edgeBlend = 1 / (1 / crownEdge.blend[0] - 1 / crownEdge.blend[1])
+export const crownGrainChunk = `if (clusterRim > ${crownLayers.rim.toFixed(2)}) {
+float clusterNear = clamp(${(edgeBlend / crownEdge.blend[0]).toFixed(2)} - foliageStep.y * ${((edgeBlend * crownGrain.cells) / atlasRows).toFixed(1)}, 0.0, 1.0);
+float clusterGrain = 0.0;
+if (clusterNear < 1.0) {
+vec2 clusterSpot = vMapUv * ${crownGrain.cells.toFixed(1)};
+vec2 clusterStep = foliageStep * vec2(${(crownGrain.cells / atlasColumns).toFixed(1)}, ${(crownGrain.cells / atlasRows).toFixed(1)});
+float clusterLevel = clamp(log2(max(max(clusterStep.x, clusterStep.y), 1e-4) * ${crownGrain.pixels.toFixed(1)}), 0.0, ${crownGrain.octaves.toFixed(1)});
+float clusterFine = exp2(-floor(clusterLevel));
+clusterGrain = mix(${grainOf('clusterFine')}, ${grainOf('clusterFine * 0.5')}, fract(clusterLevel));
+}
+if (clusterNear > 0.0) {
+vec2 clusterWave = sin(foliageCluster / clusterRim * vec2(${crownEdge.lobe.map((value) => value.toFixed(1)).join(', ')}));
+clusterGrain = mix(clusterGrain, (${crownEdge.middle.toFixed(3)} + ${crownEdge.swing.toFixed(3)} * clusterWave.x * clusterWave.y - ${crownEdge.leaf.toFixed(3)} * sqrt(sampledDiffuseColor.g)) * max(max(foliageLeaf, foliageTurned), foliageSnow), clusterNear);
+}
+if (clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;
 }`
 
 function vector(values: readonly number[]) {
@@ -562,8 +587,6 @@ function drawPhoto(
   context.putImageData(image, left, top)
 }
 
-const atlasColumns = 2
-const atlasRows = 3
 export const atlasTile = { full: 768, coarse: 256 }
 const tileBleed = 1.5
 
@@ -967,7 +990,8 @@ nonPerturbedNormal = normal;`,
         `#include <map_fragment>
 #ifdef USE_MAP
 vec2 foliageTile = vMapUv * vec2(${atlasColumns.toFixed(1)}, ${atlasRows.toFixed(1)});
-vec2 foliageInset = min(fract(foliageTile), 1.0 - fract(foliageTile)) / max(fwidth(foliageTile) * ${tileBleed.toFixed(1)}, vec2(1e-5));
+vec2 foliageStep = fwidth(foliageTile);
+vec2 foliageInset = min(fract(foliageTile), 1.0 - fract(foliageTile)) / max(foliageStep * ${tileBleed.toFixed(1)}, vec2(1e-5));
 diffuseColor.a *= clamp(min(foliageInset.x, foliageInset.y), 0.0, 1.0);
 #if defined(USE_ALPHATEST) && !defined(ALPHA_TO_COVERAGE)
 if (foliageStand < 0.5 && diffuseColor.a < mix(alphaTest, 0.28, foliageFar)) discard;
@@ -983,10 +1007,11 @@ float foliageLeafLike = foliageLeaf;
 float foliageMoss = foliageBole > 0.0 ? 1.0 - smoothstep(foliageBole * ${barkMoss.fade.toFixed(2)}, foliageBole, fract(vMapUv.y * 3.0)) : 0.0;
 foliageLeaf *= 1.0 - foliageMoss;
 float foliageTurned = 0.0;
+float foliageSnow = 0.0;
 vec3 foliageBark = vec3(0.0);
 if (foliageLeaf < 1.0) {
 foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf) * (1.0 - foliageMoss);
-float foliageSnow = smoothstep(0.08, 0.2, min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b))) * (1.0 - smoothstep(1.0, 1.25, sampledDiffuseColor.r / max(sampledDiffuseColor.b, 0.001)));
+foliageSnow = smoothstep(0.08, 0.2, min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b))) * (1.0 - smoothstep(1.0, 1.25, sampledDiffuseColor.r / max(sampledDiffuseColor.b, 0.001)));
 foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bark.toFixed(2)} * mix(${vector(leafGrade.bark)}, vec3(0.8), foliageSnow);
 foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, ${barkMoss.root.toFixed(2)}, fract(vMapUv.y * 3.0)));
 foliageBark *= mix(vec3(1.0), ${vector(barkMoss.tone)}, foliageMoss * foliageLeafLike);
@@ -1006,7 +1031,7 @@ diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurne
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <alphatest_fragment>',
-        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, foliageFar);\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\n${crownGrainChunk}\nif (foliageFull < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (foliageShown < foliageDither) discard;`,
+        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, foliageFar);\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nif (foliageFull < 0.5) discard;\n${crownGrainChunk}\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (foliageShown < foliageDither) discard;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -1196,7 +1221,8 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         boleVertex(row / boleLayout.segments, base),
       )
       hugTree(this.hug.leafHug.value, variant, outline, heights, kept)
-      if (slot < 0) hugShrub(this.hug.leafHug.value, variant, outline, leafCut)
+      const cut = hangsLow(outline, leafCut) ? leafCut - leafHem.deep : leafCut
+      if (slot < 0) hugShrub(this.hug.leafHug.value, variant, outline, cut)
     }
   }
   farPlant(variant: number, winter: boolean): FarPlant {
@@ -1381,6 +1407,8 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         context.restore()
       }
       const slot = boleLayout.kinds.indexOf(variant as (typeof boleLayout.kinds)[number])
+      if (slot < 0 && hangsLow(this.outlines[variant] ?? null, leafCut))
+        hangLeaves(context, left, top, tileSize, hemLine(random(8111 + variant), leafCut))
       if (slot < 0) continue
       const measure = () => this.measureBole(left, top, tileSize)
       this.boles.value.setComponent(

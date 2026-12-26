@@ -179,11 +179,7 @@ test('a pure leaf pixel skips the bark and turned leaf work', () => {
   const { fragmentShader } = compiled(new Foliage('summer').treeMaterial)
   const branch = fragmentShader.indexOf('if (foliageLeaf < 1.0) {')
   const close = fragmentShader.indexOf('}', branch)
-  for (const part of [
-    'float foliageSnow =',
-    'foliageBark = diffuseColor.rgb',
-    'foliageTurned = s',
-  ]) {
+  for (const part of ['foliageSnow = s', 'foliageBark = diffuseColor.rgb', 'foliageTurned = s']) {
     const at = fragmentShader.indexOf(part)
     expect(at).toBeGreaterThan(branch)
     expect(at).toBeLessThan(close)
