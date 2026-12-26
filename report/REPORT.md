@@ -65,14 +65,14 @@ One small thing beside the task: at 1,024 m the origin step itself changes the c
 The same three cases fail in both runs. All three pass in the normal check, which runs every file apart from the others. So nothing here speaks against landing. They are leftovers of other test files, not faults of the game:
 
 1. light-uniforms.test.ts, "every shared light uniform of the renderer is known". The code that sets up cloud shade and terrain light adds four names of its own to the shared light list of three.js. A test file that calls it before leaves them there. cloud-shade.test.ts is one: `bun test src/game/cloud-shade.test.ts src/game/light-uniforms.test.ts` fails every time.
-2. arrivals.test.ts, both cases, 60 s each. The list of loads under way in arrivals.ts is shared. Tests with a stand-in page start picture loads that never end, and these cases then wait for them. At least six files leave such loads behind: dark-lamps, open-look, ground-reads, section-batch, shore and terrain-light (.test.ts each). These were found by running 44 files that use a stand-in page or build models one by one. The other 276 were not looked at.
+2. arrivals.test.ts, both cases, 60 s each. The list of loads under way in arrivals.ts is shared. Tests with a stand-in page start picture loads that never end, and these cases then wait for them. At least six files leave such loads behind: dark-lamps, open-look, ground-reads, section-batch, shore and terrain-light (.test.ts each). These were found by running 44 files that use a stand-in page or build models one by one. The other 275 were not looked at.
 
 Two patches lie beside this report. They change one test file each, no game code and no limit. They apply on land/21 and land/22, alone or together. Lint and types pass with own-arrivals.patch, lint with light-list.patch.
 
 - light-list.patch repairs the first. It leaves out only the four names of the project. Every name of three.js is still checked.
 - own-arrivals.patch repairs the second. The test takes a copy of arrivals.ts of its own, so loads of other tests cannot hold it up. `bun test` on shore, section-batch, ground-reads and arrivals passes 60 of 60 with it. Without it both cases run out of time.
 
-A whole run in one process with both patches is under way.
+A whole run in one process with both patches was stopped by the limit of 40 minutes. Until then no test had failed, and light-uniforms.test.ts was past. It is being repeated with a log of its progress and 70 minutes.
 
 ## Cost
 
