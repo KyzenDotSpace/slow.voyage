@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { bloomTaps, CinematicPipeline, hazeLayer, packChunk } from './cinema'
+import { CinematicPipeline, hazeLayer, packChunk } from './cinema'
+import { glowTaps } from './glow'
 import { lensChunk, lensVertex } from './lens'
 import { LightShafts, type ShaftMarch, shaftLook, shaftRise, shaftSteps } from './shafts'
 import { expose } from './shutter'
@@ -32,12 +33,16 @@ function stage(floatTargets = true) {
     getRenderTarget: () => target,
     render: () => {
       const { width, height } = target ?? drawing
-      const type = target?.texture.type ?? THREE.UnsignedByteType
-      const channels = target?.texture.format === THREE.RGFormat ? 2 : 4
       draws.push({
         width,
         height,
-        bytes: type === THREE.HalfFloatType ? channels * 2 : 4,
+        bytes: target
+          ? target.textures.reduce(
+              (sum, { type, format }) =>
+                sum + (type === THREE.HalfFloatType && format !== THREE.RGFormat ? 8 : 4),
+              0,
+            )
+          : 4,
         screen: target === null,
         texture: target?.texture,
       })
@@ -58,30 +63,45 @@ function material(cinema: CinematicPipeline, name: string) {
   return Reflect.get(cinema, name) as THREE.ShaderMaterial
 }
 
-test('high finishes a frame in 14 passes and a quarter size march while the sun shines, and writes 10 bytes a pixel', () => {
+test('high finishes a frame in 8 passes and a quarter size march while the sun shines, and writes 10 bytes a pixel', () => {
   const { cinema, frame } = stage()
   const baked = frame().filter(({ width }) => width === 640 || width === 4032)
   expect(baked).toHaveLength(2)
-  cinema.air.sunColor.setRGB(0, 0, 0)
-  expect(frame()).toHaveLength(14)
-  cinema.air.sunColor.setRGB(1, 0.9, 0.8)
   const draws = frame()
-  expect(draws).toHaveLength(15)
+  expect(draws).toHaveLength(9)
+  cinema.air.sunColor.setRGB(0, 0, 0)
+  expect(frame()).toHaveLength(8)
   expect(draws.filter(({ screen }) => screen)).toHaveLength(1)
   const pixels = drawing.width * drawing.height
   for (const { width, height, screen } of draws)
     if (!screen) expect(width * height).toBeLessThanOrEqual(pixels / 4)
   const written = draws.reduce((sum, draw) => sum + draw.width * draw.height * draw.bytes, 0)
-  expect(written / pixels).toBeLessThan(10)
+  expect(written / pixels).toBeLessThan(9.95)
 })
 
-test('occlusion and light beams share one layer and one blur', () => {
+test('occlusion and light beams share one layer and one blur, and ride along with the glow', () => {
   const { cinema } = stage()
-  const layers = Reflect.get(cinema, 'occlusion') as THREE.WebGLRenderTarget[]
-  expect(layers).toHaveLength(2)
-  for (const { texture } of layers) {
-    expect(texture.type).toBe(THREE.UnsignedByteType)
-    expect(texture.magFilter).toBe(THREE.NearestFilter)
+  const layers = ['rough', 'smooth'].map(
+    (name) =>
+      Reflect.get(cinema, name) as { target: THREE.WebGLRenderTarget; shade: THREE.Texture },
+  )
+  for (const { target, shade } of layers) {
+    expect(target.textures).toHaveLength(2)
+    expect(target.textures[1]).toBe(shade)
+    expect(target.depthBuffer).toBe(false)
+    expect(shade.type).toBe(THREE.UnsignedByteType)
+    expect(shade.magFilter).toBe(THREE.NearestFilter)
+  }
+  const between = Reflect.get(cinema, 'shade') as THREE.WebGLRenderTarget
+  expect([between.texture.type, between.texture.magFilter]).toEqual([
+    THREE.UnsignedByteType,
+    THREE.NearestFilter,
+  ])
+  for (const name of ['veil', 'soften']) {
+    const { fragmentShader, glslVersion } = material(cinema, name)
+    expect(glslVersion).toBe(THREE.GLSL3)
+    for (const output of ['glowLight = vec4(', 'shadeLayer = '])
+      expect(fragmentShader).toContain(output)
   }
   expect(Reflect.get(cinema, 'shafts')).toBeUndefined()
   expect(Reflect.get(Reflect.get(cinema, 'rays') as ShaftMarch, 'layers')).toHaveLength(1)
@@ -155,18 +175,53 @@ test('four bloom taps spread light exactly as wide as the five and eight they re
     return low * low * (1 - share) + (low + 1) ** 2 * share
   }
   const shrunk = (linear(0) * 4 + linear(-1) * 2 + linear(1) * 2) / 8
-  expect((linear(-bloomTaps.shrink) + linear(bloomTaps.shrink)) / 2).toBeCloseTo(shrunk, 6)
+  expect((linear(-glowTaps.shrink) + linear(glowTaps.shrink)) / 2).toBeCloseTo(shrunk, 6)
   const grown = (2 * 1 + 4 * 2 * 0.25) / 12
-  expect(bloomTaps.grow ** 2).toBeCloseTo(grown, 3)
+  expect(glowTaps.grow ** 2).toBeCloseTo(grown, 3)
+})
+
+test('the corner shade finds the place of a depth pixel exactly as the full matrix does', () => {
+  const camera = new THREE.PerspectiveCamera(62, 2937 / 1700, 0.12, 6000)
+  camera.setViewOffset(2937, 1700, 20, -12, 2937, 1700)
+  const held = camera.projectionMatrixInverse.elements
+  const at = (column: number, row: number) => held[column * 4 + row] as number
+  const slope = [2 * at(2, 3), at(2, 3) + at(3, 3)] as const
+  for (const depth of [0.5, 3, 40, 85, 900])
+    for (const [column, row] of [
+      [0.5, 0.5],
+      [1468.5, 850.5],
+      [2900.5, 1200.5],
+    ] as const) {
+      const spot = [column / 2937, row / 1700] as const
+      const value = new THREE.Vector3(0, 0, -depth).applyMatrix4(camera.projectionMatrix).z
+      const full = new THREE.Vector3(spot[0] * 2 - 1, spot[1] * 2 - 1, value).applyMatrix4(
+        camera.projectionMatrixInverse,
+      )
+      const share = 1 / (((value + 1) / 2 - 1) * slope[0] + slope[1])
+      expect((spot[0] * 2 * at(0, 0) + at(3, 0) - at(0, 0)) * share).toBeCloseTo(full.x, 6)
+      expect((spot[1] * 2 * at(1, 1) + at(3, 1) - at(1, 1)) * share).toBeCloseTo(full.y, 6)
+      expect(-share / full.z).toBeCloseTo(1, 6)
+    }
+  const { fragmentShader } = material(stage().cinema, 'veil')
+  for (const line of [
+    'slant = vec4(2.0 * field * cellAcross, unprojection[3].xy - field);',
+    'slope = vec2(2.0 * unprojection[2].w, unprojection[2].w + unprojection[3].w);',
+    'return vec3(spot * slant.xy + slant.zw, -1.0) / (value * slope.x + slope.y);',
+    'vec2 spot = floor(uv * grid) + 0.5;',
+  ])
+    expect(fragmentShader).toContain(line)
 })
 
 test('bloom uses the small light format only where the card can draw to it', () => {
   const glow = (floatTargets: boolean) =>
-    ['bloom', 'rise'].flatMap((name) =>
-      (Reflect.get(stage(floatTargets).cinema, name) as THREE.WebGLRenderTarget[]).map(
-        ({ texture }) => [texture.type, texture.format],
-      ),
-    )
+    ['rough', 'smooth', 'quarter', 'levels', 'spread'].map((name) => {
+      const { texture, glow } = Reflect.get(stage(floatTargets).cinema, name) as {
+        texture?: THREE.Texture
+        glow: THREE.Texture
+      }
+      const { type, format } = texture ?? glow
+      return [type, format]
+    })
   for (const layout of glow(true))
     expect(layout).toEqual([THREE.UnsignedInt101111Type, THREE.RGBFormat])
   for (const layout of glow(false)) expect(layout).toEqual([THREE.HalfFloatType, THREE.RGBAFormat])
