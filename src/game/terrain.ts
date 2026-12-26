@@ -72,13 +72,14 @@ import {
 import { groundLayout, groundOffsets } from './ground-grid'
 import { GroundSampler } from './ground-sample'
 import { type GroundScout, groveKey, lightKey, tileKey } from './ground-scout'
+import { palettes, terrainColors } from './ground-tones'
 import { sceneryLayout } from './grove-sowing'
 import { guardRailMaterial, guardRailSteps } from './guard-rail'
 import { instances } from './instances'
 import { kerbSteps } from './kerbs'
 import { backscatterLit } from './lamps'
 import { landmarkSolid, landmarkSteps, landmarksBetween } from './landmarks'
-import { groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
+import { landscapeProfiles, leafSeason, seasonLook } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { buildLead, lodGuard } from './lod-field'
 import { MeadowOrder, MeadowRows, meadowRowSteps } from './meadow-rows'
@@ -110,7 +111,7 @@ import { carFrame, type Driver } from './reactions'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
 import { roadStrip, roadStripSteps } from './road-mesh'
 import { fieldDiscs, signAtlas, signBack, signBoards, signSilhouette } from './road-signs'
-import { creepLook, RoadSurface, retroreflective } from './road-surface'
+import { creepLook, holdBoards, RoadSurface, retroreflective } from './road-surface'
 import {
   chevronSteps,
   chevronTexture,
@@ -196,19 +197,7 @@ function placeGrassOnGround(matrix: THREE.Matrix4, ground: GroundSampler, anchor
   values[9] = xSlope * values[8] + zSlope * values[10]
 }
 
-export const palettes = {
-  summer: { grass: '#7b9145', light: '#afbd70', tree: '#698344', shrub: '#72804d' },
-  autumn: { grass: '#a69a64', light: '#c9b77a', tree: '#ad703b', shrub: '#b58d43' },
-  winter: { grass: '#d7dfdc', light: '#edf0e7', tree: '#6f8176', shrub: '#9bada2' },
-}
-export function terrainColors(settings: Settings) {
-  const palette = palettes[settings.season]
-  const ground = groundTones(settings)
-  return {
-    base: new THREE.Color(ground?.base ?? palette.grass),
-    light: new THREE.Color(ground?.light ?? palette.light),
-  }
-}
+export { terrainColors }
 export const foliageWarmth = 1.2
 function shadeTexture() {
   const canvas = document.createElement('canvas')
@@ -637,6 +626,7 @@ export class Terrain {
     this.edgeMaterial = this.roadSurface.marking.material
     retroreflective(this.chevronMaterial, this.roadSurface.marking.lamp, 'chevron')
     retroreflective(this.signMaterial, this.roadSurface.marking.lamp, 'sign')
+    retroreflective(this.reflectorMaterial, this.roadSurface.marking.lamp, 'stud')
     this.roadWetness = this.roadSurface.uniforms.roadWetness
     const bounds = this.blade.boundingBox
     if (!bounds) throw new Error('Grass bounds are unavailable')
@@ -665,6 +655,8 @@ export class Terrain {
       this.bladeMaterial,
     ]
     for (const material of this.materials) receiveUnbiasedShadows(material)
+    for (const material of [this.chevronMaterial, this.signMaterial, this.reflectorMaterial])
+      holdBoards(material)
     for (const material of [
       this.grassMaterial,
       this.openMaterial,
@@ -824,7 +816,7 @@ export class Terrain {
     group.anchorAlong(start)
     const rng = random(Math.imul(id, 967) + settings.seed * 137)
     const { base, light } = terrainColors(settings)
-    this.roadSurface.uniforms.roadVerge.value.copy(base)
+    this.roadSurface.verge(base)
     const color = new THREE.Color()
     const ground = this.addMesh(
       group,

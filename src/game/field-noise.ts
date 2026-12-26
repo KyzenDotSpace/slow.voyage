@@ -79,6 +79,22 @@ float fieldVariationAt(vec2 p, vec2 perMetre) {
 }
 `
 
+function steadyRead(scale: number) {
+  return `textureGrad(fieldNoiseMap, (turned * ${scale} + 0.5) / ${size} + originCarry(drift * ${scale}), across * ${scale}, down * ${scale}).r`
+}
+
+export const fieldSteadyShader = `
+float fieldVariationSteady(vec2 p, vec2 perMetre, vec2 stepAcross, vec2 stepDown) {
+  vec2 turned = fieldTurn * p;
+  vec2 drift = fieldTurn * perMetre / ${size};
+  vec2 across = fieldTurn * stepAcross / ${size};
+  vec2 down = fieldTurn * stepDown / ${size};
+  return ${fieldNoiseLayout.octaves
+    .map(([scale, weight]) => `${steadyRead(scale)} * ${weight}`)
+    .join('\n    + ')};
+}
+`
+
 const [coarse, middle, fine] = fieldNoiseLayout.octaves
 
 export const fieldPartsShader = `

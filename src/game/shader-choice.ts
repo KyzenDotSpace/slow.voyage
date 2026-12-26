@@ -10,6 +10,8 @@ interface Part {
   type?: string
   value?: Fixed
   weight?: number
+  open?: boolean
+  alone?: string
   even?: number
 }
 
@@ -106,11 +108,15 @@ function joined(operator: string, left: Part, right: Part): Part | null {
   return operator === '*' && (left.even === 0 || right.even === 0) ? fixed(0, type) : null
 }
 
+function closed(part: Part): Part {
+  return part.open ? { ...part, text: `(${part.text})`, open: false, alone: part.text } : part
+}
+
 function called(name: string, inputs: Part[], text: string, own: string | undefined): Part {
   const [first, second, third] = inputs
   if (name === 'mix' && first && second && third) {
-    if (third.even === 0) return first
-    if (third.even === 1) return second
+    if (third.even === 0) return closed(first)
+    if (third.even === 1) return closed(second)
   }
   const work = worked[name]
   const values = inputs.map((part) => part.value).filter((value) => typeof value === 'number')
@@ -339,7 +345,7 @@ class Reader {
       const list = this.at > mark ? this.since(mark) : ''
       const equals = this.peek() === '=' ? this.gap() + this.take() + this.gap() : ''
       const part = equals ? this.expression() : undefined
-      const value = type === 'float' && part?.even === 0 ? '0.0' : part?.text
+      const value = type === 'float' && part?.even === 0 ? '0.0' : (part?.alone ?? part?.text)
       if (this.facts.unread.has(name) || this.facts.known.has(name)) continue
       this.declare(name, list ? '' : type, value)
       items.push(before + name + list + equals + (value ?? ''))
@@ -359,7 +365,8 @@ class Reader {
     const before = this.gap()
     const operator = this.take()
     const after = this.gap()
-    const value = this.expression()
+    const part = this.expression()
+    const value = { ...part, text: part.alone ?? part.text }
     this.take(';')
     const place = this.met.get(name) ?? 0
     this.met.set(name, place + 1)
@@ -398,6 +405,7 @@ class Reader {
     return {
       text: condition.text + opening + chosen.text + middle + other.text,
       type: chosen.type === other.type ? chosen.type : undefined,
+      open: true,
     }
   }
 
@@ -414,6 +422,7 @@ class Reader {
         text: left.text + before + sign + after + right.text,
         type: level < 4 ? 'bool' : wider(left, right),
         even: sign === '*' && (left.even === 0 || right.even === 0) ? 0 : undefined,
+        open: true,
       }
     }
     return left
@@ -458,7 +467,7 @@ class Reader {
       const after = this.gap()
       this.take(')')
       if (/^[\w.]+$/.test(part.text)) return part
-      return { ...part, text: `(${before}${part.text}${after})` }
+      return { ...part, text: `(${before}${part.text}${after})`, open: false, alone: undefined }
     }
     if (/^[\d.]/.test(first)) {
       if (!/[.eE]/.test(first)) return { text: first, type: 'int' }
