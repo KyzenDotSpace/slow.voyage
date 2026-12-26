@@ -15,6 +15,19 @@ import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
 import { farGround, farGroundShader } from './far-ground'
 import { sharpness } from './graphics'
+import {
+  hugHead,
+  hugLayout,
+  hugShrub,
+  hugTable,
+  hugTree,
+  noSpan,
+  type Outline,
+  pictureOutline,
+  rimCard,
+  spanLeaf,
+  thinSpans,
+} from './leaf-outline'
 import { seasonTone, stockDust, stockLeaves, vary } from './leafage'
 import { type Leafage, type Scene, treeSlots } from './scenes/scene'
 import { storage } from './settings'
@@ -222,6 +235,7 @@ export function cardRows(bases: readonly number[], lift: number) {
 export function farCardGeometry(full: THREE.BufferGeometry) {
   const far = new THREE.BufferGeometry()
   for (const [name, attribute] of Object.entries(full.attributes)) far.setAttribute(name, attribute)
+  thinSpans(far)
   far.setIndex(new THREE.BufferAttribute(new Uint16Array(boleLayout.segments * 18), 1))
   far.boundingSphere = full.boundingSphere
   return far
@@ -265,6 +279,10 @@ export function farShrubGeometry(full: THREE.BufferGeometry, cards: readonly num
       position.setXYZ(index, vertex.x, vertex.y, vertex.z)
     }
   }
+  const spans = far.getAttribute('leafSpan')
+  for (let index = 0; index < spans.count; index++)
+    for (const axis of [0, 1, 2])
+      spans.setComponent(index, axis, spans.getComponent(index, axis) * farShrub.grow)
   far.setIndex(cards.flatMap((_, card) => [0, 2, 1, 2, 3, 1].map((vertex) => card * 4 + vertex)))
   far.boundingSphere = full.boundingSphere
   return far
@@ -829,14 +847,21 @@ export class Foliage {
   wind = { value: new THREE.Vector2() }
   boles = { value: new THREE.Vector4() }
   lift = { value: 0 }
+  private outlines: (Outline | null)[] = treePhotos.map(() => null)
+  hug = {
+    leafHug: { value: hugTable() },
+    leafGrain: { value: hugLayout.grain.fine as number },
+  }
   private bend(shader: THREE.WebGLProgramParametersWithUniforms) {
     shader.uniforms.groveWind = this.wind
     shader.uniforms.groveBoles = this.boles
     shader.uniforms.groveLift = this.lift
+    Object.assign(shader.uniforms, this.hug)
     shader.vertexShader =
       `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\nattribute vec2 treeShift;\nvarying float foliageBole;\n${shader.vertexShader}`.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+transformed = leafAt;
 float boleKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
 float boleBase = boleKind < 0.5 ? groveBoles.x : boleKind < 1.5 ? groveBoles.y : boleKind < 3.5 ? 0.0 : boleKind < 4.5 ? groveBoles.z : groveBoles.w;
 foliageBole = dot(cluster, cluster) < 0.5 ? boleBase : 0.0;
@@ -860,7 +885,7 @@ if (boleBase > 0.0 && groveLift > 0.0) {
 float phase = dot(instanceMatrix[3].xz + treeShift,vec2(0.21,0.13));
 float gust = sin(groveWind.x*1.12+phase)*0.53 + sin(groveWind.x*2.31+phase*1.42)*0.29;
 vec3 breeze=vec3(0.94,0.0,0.33)*(0.35+gust)*groveWind.y;
-float flex=clamp(position.y,0.0,1.0);
+float flex=clamp(leafAt.y,0.0,1.0);
 transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(normalize(instanceMatrix[2].xyz),breeze))*0.012;
 #endif`,
       )
@@ -874,6 +899,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
     shadeClouds()
     shadeTerrain()
     this.tile = coarse ? atlasTile.coarse : atlasTile.full
+    if (coarse) this.hug.leafGrain.value = hugLayout.grain.coarse
     this.season = season
     this.ready = Promise.resolve()
     this.canvas = document.createElement('canvas')
@@ -896,18 +922,18 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
       shader.uniforms.farGround = farGround
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
-        `#include <common>\n${farGroundShader}\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;`,
+        `#include <common>\n${farGroundShader}\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;\n${hugHead}`,
       )
       shader.vertexShader = shader.vertexShader.replace(
         '#include <uv_vertex>',
-        '#include <uv_vertex>\nvMapUv += atlasShift;',
+        '#include <uv_vertex>\nvMapUv += atlasShift + hugLeaf(standWood);',
       )
       shader.vertexShader = shader.vertexShader.replace(
         '#include <defaultnormal_vertex>',
         `#include <defaultnormal_vertex>
 float crownKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
 vec3 crownShape = crownKind < 0.5 ? ${vector(crownForms.broad)} : crownKind < 1.5 ? ${vector(crownForms.spreading)} : crownKind < 3.5 ? ${vector(crownForms.shrub)} : crownKind < 4.5 ? ${vector(crownForms.conifer)} : ${vector(crownForms.slender)};
-vec3 crownUnit = vec3(position.x / crownShape.z, (position.y - crownShape.x) / crownShape.y, position.z / crownShape.z);
+vec3 crownUnit = vec3(leafAt.x / crownShape.z, (leafAt.y - crownShape.x) / crownShape.y, leafAt.z / crownShape.z);
 float crownSquash = crownShape.z / crownShape.y;
 #ifdef USE_INSTANCING
 mat3 crownInstance = mat3(instanceMatrix);
@@ -973,6 +999,9 @@ nonPerturbedNormal = normal;`,
 vec2 foliageTile = vMapUv * vec2(${atlasColumns.toFixed(1)}, ${atlasRows.toFixed(1)});
 vec2 foliageInset = min(fract(foliageTile), 1.0 - fract(foliageTile)) / max(fwidth(foliageTile) * ${tileBleed.toFixed(1)}, vec2(1e-5));
 diffuseColor.a *= clamp(min(foliageInset.x, foliageInset.y), 0.0, 1.0);
+#if defined(USE_ALPHATEST) && !defined(ALPHA_TO_COVERAGE)
+if (foliageStand < 0.5 && diffuseColor.a < mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance))) discard;
+#endif
 #endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -1059,8 +1088,9 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;',
+          `#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\n${hugHead}`,
         )
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += hugLeaf(0.0);')
         .replace(
           '#include <project_vertex>',
           '#include <project_vertex>\nif (dot(cluster, cluster) > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);',
@@ -1102,6 +1132,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
               Math.floor(atlasVariant / atlasColumns)) /
               atlasRows,
           )
+        spanLeaf(plane, shrub)
         plane.setAttribute(
           'cluster',
           new THREE.BufferAttribute(new Float32Array(plane.getAttribute('position').count * 2), 2),
@@ -1109,11 +1140,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         planes.push(plane)
       }
       for (const cluster of coarse || variant >= 6 ? [] : crownClusters(variant)) {
-        const plane = new THREE.PlaneGeometry(cluster.size, cluster.size)
-        plane.setAttribute(
-          'cluster',
-          new THREE.BufferAttribute(new Float32Array([-1, 1, 1, 1, -1, -1, 1, -1]), 2),
-        )
+        const plane = rimCard(cluster.size, crownLayers.rim + crownLayers.ragged)
         plane.rotateX(-cluster.lean)
         plane.rotateY(Math.PI / 2 - cluster.turn)
         plane.translate(cluster.x, cluster.y, cluster.z)
@@ -1141,6 +1168,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
           stemGeometry(shrubStems(variant), [column + 0.5 / atlasColumns, row + 0.02 / atlasRows]),
         )
       }
+      for (const plane of planes) noSpan(plane)
       const merged = mergeGeometries(planes)
       if (!merged) throw new Error('Tree geometry could not be assembled')
       merged.setAttribute(
@@ -1177,7 +1205,17 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.layFarCard()
   }
   private layFarCard() {
-    layCardRows(this.farCard, cardRows(this.boles.value.toArray(), this.lift.value))
+    const kept = cardRows(this.boles.value.toArray(), this.lift.value)
+    layCardRows(this.farCard, kept)
+    for (const [variant, outline] of this.outlines.entries()) {
+      const slot = boleLayout.kinds.indexOf(variant as (typeof boleLayout.kinds)[number])
+      const base = slot >= 0 && this.lift.value > 0 ? this.boles.value.getComponent(slot) : 0
+      const heights = Array.from({ length: hugLayout.rows }, (_, row) =>
+        boleVertex(row / boleLayout.segments, base),
+      )
+      hugTree(this.hug.leafHug.value, variant, outline, heights, kept)
+      if (slot < 0) hugShrub(this.hug.leafHug.value, variant, outline, leafCut)
+    }
   }
   farPlant(variant: number, winter: boolean): FarPlant {
     const low = variant >= 2 && variant < 4
@@ -1345,6 +1383,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         : leafless
           ? bareTreePhotos[variant]
           : treePhotos[variant]
+      this.outlines[variant] = photo ? pictureOutline(source) : null
       if (photo)
         drawPhoto(
           context,
