@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { type CrossingWorld, crossingLayout, shelterLayout, tunnelPath } from './crossings'
 import { worldZ } from './origin'
+import { programKey } from './shader-choice'
 
 export const shelterLight = {
   glow: [0.4, 0.35, 0.28],
@@ -115,7 +116,7 @@ export function shelterLit(material: THREE.Material) {
   if (sheltered.has(material) || !('isMeshStandardMaterial' in material)) return
   sheltered.add(material)
   const compile = material.onBeforeCompile
-  const key = material.customProgramCacheKey()
+  const key = programKey(material)
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     shareShelter(shader.uniforms)
@@ -143,7 +144,7 @@ shelterPlace = (modelMatrix * shelterLocal).xyz;`,
       'shelterOpen',
     )
   }
-  material.customProgramCacheKey = () => `${key}-sheltered`
+  material.customProgramCacheKey = () => `${key()}-sheltered`
 }
 
 export function shelteredMaterial<Material extends THREE.Material>(material: Material) {

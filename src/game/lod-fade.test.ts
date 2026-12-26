@@ -61,3 +61,19 @@ test('a fading object swaps to dithered copies mid-fade and back to its own mate
   releaseFade(group)
   expect(mesh.material).toBe(material)
 })
+
+test('a fading copy follows a base whose program was renewed', () => {
+  let look = 'jungle'
+  const base = new THREE.MeshStandardMaterial()
+  base.customProgramCacheKey = () => look
+  const copy = fadedMaterial(base, 0.5)
+  const first = copy.version
+  expect(fadedMaterial(base, 0.5).version).toBe(first)
+  look = 'fjord'
+  base.needsUpdate = true
+  expect(fadedMaterial(base, 0.5)).toBe(copy)
+  expect(copy.version).toBeGreaterThan(first)
+  expect(copy.customProgramCacheKey()).toBe('fjord-lod-fade')
+  const renewed = copy.version
+  expect(fadedMaterial(base, 0.5).version).toBe(renewed)
+})

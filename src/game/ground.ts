@@ -9,17 +9,21 @@ import {
   fieldPartsShader,
 } from './field-noise'
 import { sharpness } from './graphics'
+import { groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
 import { groundLayout, groundOffsets } from './ground-grid'
-import { landscapeProfiles, seasonLook } from './landscapes'
+import { type Landscape, landscapeProfiles, seasonLook } from './landscapes'
 import { openLayout } from './open-grid'
 import { originSteps } from './origin'
 import { plainLight } from './plain-light'
 import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
 import { loadGroundDetail, loadRockSurface } from './rock'
+import { chooseBlocks } from './shader-choice'
 import { slowClouds } from './slow-clouds'
 import { finished, type Steps } from './steps'
 import { woodlandCoverage } from './woodland'
 import { clamp, random, type Settings, shoreHeight, type Weather, type World } from './world'
+
+export { sheerSlope }
 
 export function groundGeometry(
   world: World,
@@ -721,10 +725,6 @@ function vector(values: readonly number[]) {
   return `vec3(${values.map((value) => value.toFixed(3)).join(', ')})`
 }
 
-export function sheerSlope(degrees?: number) {
-  return degrees === undefined ? 2 : (1 - Math.cos((degrees * Math.PI) / 180)) * 2
-}
-
 export const nearGround = {
   fineHandover: [45, 70],
   handover: [220, 300],
@@ -947,7 +947,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldSand: { value: 0 },
     fieldSheer: { value: sheerSlope() },
     fieldFrost: { value: 0 },
-    fieldSnowLine: { value: 10000 },
+    fieldSnowLine: { value: noSnowLine },
     fieldThaw: { value: new THREE.Color() },
     fieldFoam: { value: shoreFoam.open },
     fieldRockMap: { value: rock.normal },
@@ -962,6 +962,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
   fieldUniforms: ReturnType<typeof fieldUniforms>
   corridorSpan = { value: new THREE.Vector2(1, 0) }
   private open: boolean
+  private land: { landscape: Landscape; worn: MeadowMaterial[] }
   constructor(
     texture: THREE.Texture,
     settings: Settings,
@@ -976,6 +977,8 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
       roughness: 1,
     })
     this.open = corridor !== undefined
+    this.land = corridor?.land ?? { landscape: settings.landscape, worn: [] }
+    this.land.worn.push(this)
     this.rock = corridor?.rock ?? loadRockSurface()
     this.fieldUniforms = corridor?.fieldUniforms ?? fieldUniforms(this.rock)
     if (software) this.defines = { ...this.defines, FIELD_PLAIN: '' }
@@ -985,14 +988,19 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.fieldUniforms.fieldDetail.value = software ? 0 : 1
     this.setAppearance(settings)
     this.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.fieldUniforms, {
-        corridorSpan: this.corridorSpan,
-        farGround,
-        originSteps,
-      })
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <common>',
-        `#include <common>
+      this.write(shader)
+      chooseBlocks(shader, groundBlocks(this.land.landscape, software))
+    }
+  }
+  write(shader: THREE.WebGLProgramParametersWithUniforms) {
+    Object.assign(shader.uniforms, this.fieldUniforms, {
+      corridorSpan: this.corridorSpan,
+      farGround,
+      originSteps,
+    })
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      `#include <common>
 attribute float roadDistance;
 attribute float groveCover;
 attribute float bankHeight;
@@ -1018,10 +1026,10 @@ uniform float fieldUndergrowth;
 ${fieldNoiseShader}
 ${fieldPartsShader}
 ${sheerRead}`,
-      )
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
+    )
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
 fieldPosition = (modelMatrix * vec4(position, 1.0)).xz;
 fieldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
 fieldHeight = (modelMatrix * vec4(position, 1.0)).y;
@@ -1034,10 +1042,10 @@ ${wideVertex}
 fieldCorridorOffset = corridorOffset;
 transformed.y -= farSunk(vec3(fieldPosition.x, fieldHeight, fieldPosition.y));
 #endif`,
-      )
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <common>',
-        `#include <common>
+    )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
@@ -1107,10 +1115,10 @@ vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre, vec3 mean, float fr
   }
   return surface;
 }`,
-      )
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+    )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
 #ifdef FIELD_OPEN
 if (abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
 #endif
@@ -1154,9 +1162,9 @@ if (fieldSheer < 1.0) {
   }
   sheerFace = smoothstep(sheerFoot, sheerEdge, fieldSlope + sheerRag * sheerRagged);
   sheerFar = sheerFace * sheerDistant;
+  rockBlend = max(rockBlend, sheerFace);
 }
-rockBlend = max(rockBlend, sheerFace);
-bool fieldSnowy = fieldFrost > 0.0 || fieldHeight > fieldSnowLine - 30.0;
+bool fieldSnowy = fieldFrost > 0.0 || fieldSnowLine < ${noSnowLine.toFixed(1)} && fieldHeight > fieldSnowLine - 30.0;
 bool fieldBuried = fieldFrost >= 0.001 && rockBlend <= 0.0;
 vec3 rockWeights = rockBlend > 0.0 ? pow(abs(normalize(fieldNormal)), vec3(${rockFacing.sharpness.toFixed(1)})) : vec3(0.0, 1.0, 0.0);
 if (rockBlend > 0.0) rockWeights /= dot(rockWeights, vec3(1.0));
@@ -1494,7 +1502,7 @@ if (fieldSnowy) {
   float lee = dot(fieldNormal.xz,vec2(-0.84,0.34));
   float shelter = fieldGroveCover*0.13 + lee*0.23;
   float retention = 1.0 - smoothstep(0.16,0.61,fieldSlope - drift*0.38 - shelter*0.26);
-  float alpine = smoothstep(fieldSnowLine-30.0,fieldSnowLine+78.0,fieldHeight);
+  float alpine = fieldSnowLine < ${noSnowLine.toFixed(1)} ? smoothstep(fieldSnowLine-30.0,fieldSnowLine+78.0,fieldHeight) : 0.0;
   float cover = max(alpine,fieldFrost*0.66 + 0.15*smoothstep(5.0,165.0,fieldHeight));
   float plow=(1.0-smoothstep(0.1,2.4,fieldRoadDistance))*fieldFrost;
   float pack = smoothstep(0.29,0.56,cover+drift+shelter-fieldSlope*0.68-0.14*fieldBare+plow*0.25) * retention * smoothstep(${snowHold.from.toFixed(2)},${snowHold.to.toFixed(2)},cover);
@@ -1543,6 +1551,7 @@ if (farFace > 0.0) {
   farRidge = smoothstep(0.34, 0.66, farBroad * 0.6 + farFine * 0.4);
   float farGully = 1.0 - smoothstep(0.25, 0.6, farRidge);
   diffuseColor.rgb *= mix(1.0, (1.0 - farGully * ${farRelief.shade.toFixed(2)}) * (1.0 + smoothstep(0.6, 0.9, farRidge) * ${farRelief.lift.toFixed(2)}), farFace);
+  if (fieldSnowLine < ${noSnowLine.toFixed(1)}) {
   float farAbove = smoothstep(fieldSnowLine, fieldSnowLine + ${farRelief.snowSpread.toFixed(1)}, fieldHeight + (farBroad - 0.5) * ${(farRelief.snowRise * 2).toFixed(1)});
   float farSnow = smoothstep(0.35, 0.55, max(farGully * ${farRelief.couloir.toFixed(2)}, 1.0 - smoothstep(0.45, 0.75, fieldSlope)) + (farFine - 0.5) * 0.6);
   if (cragFar > 0.0) {
@@ -1553,6 +1562,7 @@ if (farFace > 0.0) {
   farSnow *= farAbove * farFace;
   farSnowCover = farSnow;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.81, 0.85) * (0.9 + farFine * 0.1), farSnow);
+  }
 }
 #endif
 float farVeiled = smoothstep(${farRange.from.toFixed(1)}, ${farRange.to.toFixed(1)}, fieldReach) * fieldVeil;
@@ -1576,7 +1586,7 @@ if (crag > 0.0) {
 }
 if (fieldCrag * fieldNight > 0.0) diffuseColor.rgb *= mix(1.0, ${farCrag.nightSnow.toFixed(2)}, fieldCrag * fieldNight * max(fieldPack, farSnowCover) * smoothstep(${farCrag.nightReach[0].toFixed(1)}, ${farCrag.nightReach[1].toFixed(1)}, fieldReach));
 #ifdef FOG_EXP2
-if (fieldMurk > 0.0) {
+if (fieldMurk > 0.0 && fieldSnowLine < ${noSnowLine.toFixed(1)}) {
   float snowAloft = smoothstep(fieldSnowLine - ${snowHaze.below.toFixed(1)}, fieldSnowLine, fieldHeight);
   float snowBright = smoothstep(${snowHaze.white[0].toFixed(2)}, ${snowHaze.white[1].toFixed(2)}, dot(diffuseColor.rgb, vec3(0.3333)));
   float snowHazed = smoothstep(${snowHaze.haze[0].toFixed(2)}, ${snowHaze.haze[1].toFixed(2)}, 1.0 - exp(-fogDensity * fogDensity * fieldReach * fieldReach));
@@ -1617,10 +1627,10 @@ if (fieldSwardFar > 0.0) {
   diffuseColor.rgb *= mix(1.0, (${(1 - meadowSward.clump / 2).toFixed(2)} + swardClump * ${meadowSward.clump.toFixed(2)}) * (1.0 - swardGraze * swardGraze * ${meadowSward.graze.toFixed(2)}), fieldSwardFar);
 }
 #endif`,
-      )
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
+    )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS > 0
 if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= 1.0 + pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 5.0) * ${meadowSward.sheen.toFixed(2)} * fieldSwardFar;
 #endif
@@ -1628,11 +1638,11 @@ if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= 1.0 + pow(max(dot(-norm
 if (sheerFace > 0.0) reflectedLight.indirectDiffuse += sheerFace * ${sheerLook.fill.toFixed(2)} * BRDF_Lambert(diffuseColor.rgb) * hemisphereLights[0].skyColor * terrainLit.x;
 if (rockBlend * fieldFrost > 0.0) reflectedLight.indirectDiffuse += rockBlend * fieldFrost * BRDF_Lambert(max(diffuseColor.rgb,fieldRock*0.48)) * hemisphereLights[0].skyColor * 0.62 * terrainLit.x;
 #endif`,
-      )
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <aomap_fragment>',
-          `#include <aomap_fragment>
+    )
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
 #if NUM_DIR_LIGHTS > 0
 if (farUnshaded > 0.0) {
 float farLean = dot(normal, directionalLights[0].direction) * 0.5 + 0.5;
@@ -1640,11 +1650,11 @@ farSky *= mix(1.0, mix(${farRange.lean[0].toFixed(2)}, ${farRange.lean[1].toFixe
 }
 #endif
 reflectedLight.indirectDiffuse *= farSky;`,
-        )
-        .replace('#include <fog_fragment>', farFog(THREE.ShaderChunk.fog_fragment))
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <normal_fragment_maps>',
-        `#ifdef USE_BUMPMAP
+      )
+      .replace('#include <fog_fragment>', farFog(THREE.ShaderChunk.fog_fragment))
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `#ifdef USE_BUMPMAP
 float bumpKept = fieldKept(fieldSharp, ${groundSettle.bump.toFixed(3)});
 if (bumpKept > 0.0 && rockBlend * (1.0 - sheerFar) < 1.0) {
   vec2 bumpRise = vec2(texture2D(bumpMap, vBumpMapUv + dFdx(vBumpMapUv)).x, texture2D(bumpMap, vBumpMapUv + dFdy(vBumpMapUv)).x) - sampledDiffuseColor.x;
@@ -1672,12 +1682,15 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
   normal = normalize(mix(normal, rockNormal, rockBlend * (1.0 - sheerFar)));
 }
 #endif`,
-      )
-      shader.fragmentShader = plainLight(shader.fragmentShader)
-      slowClouds(shader, { name: 'fieldWideChannel', when: 'fieldSheer >= 1.0' })
-    }
+    )
+    shader.fragmentShader = plainLight(shader.fragmentShader)
+    slowClouds(shader, { name: 'fieldWideChannel', when: 'fieldSheer >= 1.0' })
   }
   setAppearance(settings: Settings) {
+    if (this.land.landscape !== settings.landscape) {
+      this.land.landscape = settings.landscape
+      for (const material of this.land.worn) material.needsUpdate = true
+    }
     const noise = this.fieldUniforms.fieldNoiseMap.value
     if (noise.userData.seed !== settings.seed) {
       noise.userData.seed = settings.seed
@@ -1722,7 +1735,7 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
     this.fieldUniforms.fieldCrag.value = landscapeProfiles[settings.landscape].crags ? 1 : 0
     this.fieldUniforms.fieldSheer.value = sheerSlope(landscapeProfiles[settings.landscape].sheer)
     const scene = landscapeProfiles[settings.landscape]
-    this.fieldUniforms.fieldSnowLine.value = scene.snowLine ?? 10000
+    this.fieldUniforms.fieldSnowLine.value = scene.snowLine ?? noSnowLine
     this.fieldUniforms.fieldThaw.value.set(scene.field?.soil ?? '#63583f')
     if (winter) {
       this.fieldUniforms.fieldRock.value.set(scene.field?.rock ?? '#696864')
@@ -1733,7 +1746,7 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
       : shoreFoam.open
   }
   override customProgramCacheKey() {
-    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand${this.open ? '-open' : ''}`
+    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-${this.land.landscape}${this.open ? '-open' : ''}`
   }
   override dispose() {
     super.dispose()

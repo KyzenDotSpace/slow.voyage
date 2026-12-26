@@ -3,6 +3,7 @@ import { type CragTones, cragLook } from './crag'
 import { drawRank, rankMaterial } from './draw-order'
 import { MeadowMaterial } from './ground'
 import { landscapeProfiles } from './landscapes'
+import { programKey } from './shader-choice'
 import type { Waterfall } from './waterfalls'
 import { woodlandCoverage } from './woodland'
 import type { Settings, World } from './world'
@@ -30,10 +31,10 @@ export function cragMaterial(
 ) {
   const material = new MeadowMaterial(texture, settings, software, ground)
   delete material.defines?.FIELD_OPEN
-  const compile = material.onBeforeCompile
-  const key = material.customProgramCacheKey()
-  material.onBeforeCompile = function (shader, renderer) {
-    compile.call(this, shader, renderer)
+  const write = material.write
+  const key = programKey(material)
+  material.write = (shader) => {
+    write.call(material, shader)
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
@@ -47,6 +48,6 @@ diffuseColor.rgb *= mix(vec3(mix(1.0, ${cragLook.bleached.toFixed(2)}, rockBlend
 roughnessFactor *= 1.0 - ${cragLook.gloss.toFixed(2)} * cragStain;`,
     )
   }
-  material.customProgramCacheKey = () => `${key}-waterfall-crag`
+  material.customProgramCacheKey = () => `${key()}-waterfall-crag`
   return rankMaterial(material, drawRank.verge) as MeadowMaterial
 }

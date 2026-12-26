@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { fieldGrain, fieldNoiseShader, fieldPartsShader, fieldVariation } from './field-noise'
 import { meadowNoise } from './ground'
+import { roadBlocks } from './ground-blocks'
 import { dippedPattern, headBeam } from './lamps'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { originSteps } from './origin'
@@ -8,6 +9,7 @@ import { plainLight } from './plain-light'
 import type { Roadway } from './road'
 import { ConditionWindow, type RoadBed, type RoadWear, roadConditionLayout } from './road-condition'
 import type { Scene } from './scenes/scene'
+import { blocksKey, chooseBlocks } from './shader-choice'
 import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
 import { slowClouds } from './slow-clouds'
 import { pathSpan, WheelPaths } from './wheel-paths'
@@ -345,7 +347,11 @@ ${boardReach()}
   return material
 }
 
-export function roadMarkingMaterial(noise: THREE.IUniform, snow: THREE.IUniform = { value: 0 }) {
+export function roadMarkingMaterial(
+  noise: THREE.IUniform,
+  snow: THREE.IUniform = { value: 0 },
+  land: { landscape?: Landscape } = {},
+) {
   const wear = { value: markingWear.worn }
   const lamp = {
     origin: { value: new THREE.Vector3() },
@@ -430,8 +436,10 @@ if (markLevel > 0.0) {
     )
     shader.fragmentShader = plainLight(shader.fragmentShader)
     slowClouds(shader)
+    chooseBlocks(shader, roadBlocks(land.landscape))
   }
-  material.customProgramCacheKey = () => 'road-marking-worn-chipped-ragged-retroreflective'
+  material.customProgramCacheKey = () =>
+    `road-marking-worn-chipped-ragged-retroreflective-${blocksKey(roadBlocks(land.landscape))}`
   shelterLit(material)
   return { material, wear, lamp }
 }
@@ -503,6 +511,7 @@ export class RoadSurface {
   material: THREE.MeshStandardMaterial
   marking: ReturnType<typeof roadMarkingMaterial>
   streakGain = 1
+  private land: { landscape?: Landscape } = {}
   constructor(
     private asphalt: THREE.Texture,
     private photo: { albedo: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture } | null,
@@ -510,8 +519,10 @@ export class RoadSurface {
     time: THREE.IUniform,
     software: boolean,
     roadway: Roadway,
+    landscape?: Landscape,
   ) {
-    this.marking = roadMarkingMaterial(noise, this.uniforms.roadSnow)
+    this.land.landscape = landscape
+    this.marking = roadMarkingMaterial(noise, this.uniforms.roadSnow, this.land)
     this.condition.onUpdate = () => {
       this.uploaded = true
     }
@@ -1003,11 +1014,17 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
       )
       shader.fragmentShader = plainLight(steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')))
       slowClouds(shader)
+      chooseBlocks(shader, roadBlocks(this.land.landscape))
     }
     this.material.customProgramCacheKey = () =>
-      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered`
+      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered-${blocksKey(roadBlocks(this.land.landscape))}`
     this.roadway = roadway
     this.span(roadway)
+  }
+  dress(landscape: Landscape) {
+    if (this.land.landscape === landscape) return
+    this.land.landscape = landscape
+    this.material.needsUpdate = this.marking.material.needsUpdate = true
   }
   private span(roadway: Roadway) {
     const width = roadway.halfWidth * 2

@@ -46,7 +46,7 @@ test('the meadow shader wears bare earth into the grass, darkens a wet shore ban
     shader.fragmentShader.indexOf('vec3 sheerGround = diffuseColor.rgb'),
   )
   expect(material.customProgramCacheKey()).toBe(
-    'triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand',
+    'triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-highlands',
   )
   Reflect.deleteProperty(globalThis, 'document')
 })
@@ -88,7 +88,7 @@ test('the software ground skips its bump and close detail lookups without changi
       vertexShader: THREE.ShaderLib.standard.vertexShader,
       fragmentShader: THREE.ShaderLib.standard.fragmentShader,
     } as unknown as THREE.WebGLProgramParametersWithUniforms
-    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+    material.write(shader)
     return { material, shader }
   }
   const plain = compile(true)
@@ -268,7 +268,7 @@ test('weathered rock, seeps, moss and sky fill shade only the sheer faces of a l
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  material.write(shader)
   const source = shader.fragmentShader
   const face = source.indexOf('if (sheerFace > 0.0) {\n  float sheerSeep')
   expect(face).toBeGreaterThan(-1)
@@ -365,7 +365,7 @@ test('far crags lay snow in gully streaks and on broken ledges, shade bare rock 
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  material.write(shader)
   const source = shader.fragmentShader
   const crag = source.indexOf('cragFar = fieldCrag * smoothstep(')
   const pack = source.indexOf('float pack = smoothstep(')
@@ -398,7 +398,7 @@ test('far snow gives up most of its white at night instead of standing out as a 
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  material.write(shader)
   const source = shader.fragmentShader
   const night = source.indexOf('fieldNight * max(fieldPack, farSnowCover)')
   expect(night).toBeGreaterThan(source.indexOf('farSnowCover = farSnow;'))

@@ -65,3 +65,17 @@ test('the rock behind a fall is drawn before the hill it stands in front of', ()
   expect(rank).toBeGreaterThan(drawRank.beside)
   expect(rank).toBeLessThan(drawRank.ground)
 })
+
+test('the rock behind a fall takes the short text of its landscape and follows a new one', () => {
+  const land = new MeadowMaterial(texture, { ...defaults, landscape: 'jungle' }, false)
+  const material = cragMaterial(land, texture, { ...defaults, landscape: 'jungle' }, false)
+  const [version, jungle] = [material.version, compiled(material).fragmentShader]
+  expect(material.customProgramCacheKey()).toContain('-jungle')
+  land.setAppearance({ ...defaults, landscape: 'alpine' })
+  expect(material.version).toBeGreaterThan(version)
+  expect(material.customProgramCacheKey()).toContain('-alpine')
+  const alpine = compiled(material).fragmentShader
+  expect(jungle.length).toBeLessThan(alpine.length)
+  for (const text of [jungle, alpine]) expect(text).toContain('float cragMoss =')
+  expect(jungle).not.toContain('fieldFrost')
+})

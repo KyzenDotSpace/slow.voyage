@@ -13,16 +13,15 @@ afterAll(() => {
   Reflect.deleteProperty(globalThis, 'document')
 })
 
-function pixel() {
+function pixel(whole = false) {
   const shader = {
     uniforms: {},
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  new MeadowMaterial(new THREE.Texture(), defaults, false).onBeforeCompile(
-    shader,
-    {} as THREE.WebGLRenderer,
-  )
+  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  if (whole) material.write(shader)
+  else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   return shader.fragmentShader
 }
 
@@ -71,7 +70,7 @@ test('only rock pays for the three rock directions', () => {
 })
 
 test('close ground takes its slow noise from the corners and cliffs keep their own', () => {
-  const source = pixel()
+  const source = pixel(true)
   expect(source).toContain('float fieldLate = fieldSheer < 1.0 ? 1.0 : smoothstep(')
   expect(source.split(', fieldLate > 0.0 ? field').length).toBe(5)
   expect(nearGround.fineHandover[1]).toBeLessThan(nearGround.sheerHandover[0])

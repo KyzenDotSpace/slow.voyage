@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
+import { type Landscape, landscapeIds } from './landscapes'
 import { roadProfile, roadways } from './road'
 import { RoadSurface, roadWearLook } from './road-surface'
-import { chunked, type Sampler, shaderProbe } from './shader-probe'
+import { chunked, type Probe, type Sampler, shaderProbe } from './shader-probe'
 import { defaults, random } from './world'
 
 const outputs = ['diffuseColor', 'roughnessFactor', 'roadRelief', 'roadPuddle']
@@ -32,7 +33,7 @@ function without(source: string, opening: string) {
   return text
 }
 
-function compiled() {
+function compiled(landscape?: Landscape) {
   const flat = new THREE.Texture()
   const road = new RoadSurface(
     flat,
@@ -41,14 +42,18 @@ function compiled() {
     { value: 0 },
     true,
     roadways.normal,
+    landscape,
   )
   const shader = {
     uniforms: {} as Record<string, THREE.IUniform>,
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
+  const marking = { ...shader }
   road.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
-  return shader
+  road.marking.material.onBeforeCompile(marking, {} as THREE.WebGLRenderer)
+  const keys = [road.material, road.marking.material].map((held) => held.customProgramCacheKey())
+  return { ...shader, marking, road, keys }
 }
 
 function pixelParts(fragment: string) {
@@ -178,8 +183,8 @@ function display(value: number) {
   return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055)
 }
 
-function vertexProbe() {
-  const { vertexShader } = compiled()
+function vertexProbe(landscape?: Landscape) {
+  const { vertexShader } = compiled(landscape)
   const from = vertexShader.indexOf('roadPosition = (modelMatrix')
   const [head = ''] = vertexShader.split('void main() {')
   const own = [...head.matchAll(/varying \w+ (road\w+);/g)].map(([, name = '']) => name)
@@ -197,6 +202,8 @@ async function probes() {
     now: pixelProbe(pixelParts(compiled().fragmentShader)),
     was: pixelProbe({ head, body }),
     vertex: vertexProbe(),
+    bare: pixelProbe(pixelParts(compiled('jungle').fragmentShader)),
+    bareVertex: vertexProbe('jungle'),
   }
 }
 
@@ -214,9 +221,11 @@ const identity = {
   ],
 }
 
-async function sampled(name: keyof typeof cases, count: number) {
+async function sampled(name: keyof typeof cases, count: number, landscape?: Landscape) {
   ready ??= probes()
-  const { now, was, vertex } = await ready
+  const held = await ready
+  const was = landscape ? held.now : held.was
+  const now = landscape ? held.bare : held.now
   const { wear, wet, level, snow = 0 }: Case = cases[name]
   const rng = random(name.length * 977 + count)
   const shared = {
@@ -254,25 +263,29 @@ async function sampled(name: keyof typeof cases, count: number) {
         columns.findIndex((at) => at > across),
       )
       const [left = 0, right = 1] = columns.slice(cell - 1, cell + 1)
-      const corner = (x: number, z: number) =>
+      const corner = (vertex: Probe, x: number, z: number) =>
         vertex.run({
           ...shared,
           modelMatrix: identity,
           position: [x, 20, z],
           uv: [x / width + 0.5, 0],
         }).values
-      const held = [corner(left, -row), corner(right, -row), corner(left, -row - 1.25)]
+      const cornersOf = (vertex: Probe) => [
+        corner(vertex, left, -row),
+        corner(vertex, right, -row),
+        corner(vertex, left, -row - 1.25),
+      ]
       const shares = [(across - left) / (right - left), rng()]
       const eye = [reach * 0.1, 2, reach]
       const pixel = reach / 1400
-      const spot = (dx: number, dy: number) => {
+      const spot = (corners: Record<string, unknown>[]) => (dx: number, dy: number) => {
         const x = left + (shares[0] ?? 0) * (right - left) + dx * pixel
         const along = (shares[1] ?? 0) * 1.25 + (dy * pixel * reach) / 2
         const weights = [1 - (x - left) / (right - left) - along / 1.25, 0, along / 1.25]
         weights[1] = (x - left) / (right - left)
         const values: Record<string, unknown> = { ...shared }
-        for (const key of Object.keys(held[0] ?? {})) {
-          const parts = held.map((set) => [set[key]].flat() as number[])
+        for (const key of Object.keys(corners[0] ?? {})) {
+          const parts = corners.map((set) => [set[key]].flat() as number[])
           const mixed = (parts[0] ?? []).map((_, at) =>
             parts.reduce((sum, part, which) => sum + (part[at] ?? 0) * (weights[which] ?? 0), 0),
           )
@@ -284,7 +297,10 @@ async function sampled(name: keyof typeof cases, count: number) {
           cameraPosition: [x + (eye[0] ?? 0), 22, -row - along + reach],
         })
       }
-      const [old, lean] = [was.quad(spot), now.quad(spot)]
+      const [old, lean] = [
+        was.quad(spot(cornersOf(held.vertex))),
+        now.quad(spot(cornersOf(landscape ? held.bareVertex : held.vertex))),
+      ]
       const [from, to] = [old, lean].map(({ values }) => values.diffuseColor as number[])
       samples.push({
         reach,
@@ -320,3 +336,61 @@ for (const name of Object.keys(cases) as (keyof typeof cases)[])
     expect(mean(samples.map((sample) => sample.colour))).toBeLessThan(0.15)
     expect(mean(samples.map((sample) => sample.rough))).toBeLessThan(0.002)
   })
+
+for (const name of ['dry', 'fresh', 'broken', 'rain'] as const)
+  test(`the ${name} road of a landscape without winter is the same picture without its snow`, async () => {
+    const samples = await sampled(name, 20, 'jungle')
+    expect(samples.length).toBe(20 * reaches.length)
+    for (const sample of samples) {
+      expect(sample.after).toBeLessThanOrEqual(sample.before)
+      expect(sample.colour).toBeLessThan(1e-4)
+      expect(sample.rough).toBeLessThan(1e-6)
+    }
+  })
+
+test('road and paint leave out snow only where it never lies and stay as they were elsewhere', () => {
+  const whole = compiled()
+  const bare = compiled('jungle')
+  for (const landscape of landscapeIds) {
+    const own = compiled(landscape)
+    const same = landscape === 'jungle' || landscape === 'desert' ? bare : whole
+    expect(own.fragmentShader, landscape).toBe(same.fragmentShader)
+    expect(own.vertexShader, landscape).toBe(same.vertexShader)
+    expect(own.marking.fragmentShader, landscape).toBe(same.marking.fragmentShader)
+    expect(own.marking.vertexShader, landscape).toBe(same.marking.vertexShader)
+    expect(own.keys).toEqual(same.keys)
+  }
+  expect(bare.keys[0]).not.toBe(whole.keys[0])
+  expect(bare.keys[1]).not.toBe(whole.keys[1])
+  for (const text of [bare.fragmentShader, bare.marking.fragmentShader])
+    expect(text).not.toMatch(/roadSnow|markSnow|markDrift|roadSlush|roadIce/)
+  expect(whole.fragmentShader).toContain('roadSnow')
+})
+
+test('the paint of a road without winter loses nothing but its snow test', () => {
+  const lines = (text: string) =>
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => /\bmark[A-Z]/.test(line) && !/^(?:uniform|varying)/.test(line))
+  const whole = lines(compiled().marking.fragmentShader)
+  const bare = lines(compiled('jungle').marking.fragmentShader)
+  expect(whole.filter((line) => !bare.includes(line))).toEqual([
+    'float markDrift = markSnow * (1.0 - shelterAt(markWorld));',
+    'if (markDrift > 0.0 && markStretch*0.52+markCover*0.48 < markDrift*0.81) discard;',
+  ])
+  expect(bare.filter((line) => !whole.includes(line))).toEqual([])
+})
+
+test('road and paint are renewed when the landscape changes and left alone otherwise', () => {
+  const { road } = compiled('alpine')
+  const materials = [road.material, road.marking.material]
+  const versions = () => materials.map((material) => material.version)
+  const keys = () => materials.map((material) => material.customProgramCacheKey())
+  const [first, before] = [versions(), keys()]
+  road.dress('alpine')
+  expect(versions()).toEqual(first)
+  road.dress('desert')
+  for (const [at, version] of versions().entries()) expect(version).toBeGreaterThan(first[at] ?? 0)
+  for (const [at, key] of keys().entries()) expect(key).not.toBe(before[at] ?? '')
+})

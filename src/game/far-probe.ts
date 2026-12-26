@@ -109,7 +109,7 @@ function probed(shader: Shader, landscape: Landscape, season: Settings['season']
   const probe = shaderProbe(
     inputs + preprocessed(chunked(head, kept), known),
     preprocessed(chunked(main, kept), known),
-    outputs[shader],
+    outputs[shader].filter((name) => text.includes(name)),
   )
   const uniforms: Record<string, unknown> = {}
   for (const [name, uniform] of Object.entries(open.fieldUniforms)) {

@@ -36,10 +36,7 @@ test('close to the camera the cloud shade comes from the corners', () => {
 
 test('the ground lends a corner value only cliffs use, so no new value is passed on', () => {
   const shader = standard()
-  new MeadowMaterial(new THREE.Texture(), defaults, false).onBeforeCompile(
-    shader,
-    {} as THREE.WebGLRenderer,
-  )
+  new MeadowMaterial(new THREE.Texture(), defaults, false).write(shader)
   expect(shader.fragmentShader).not.toContain('slowCloud')
   expect(shader.vertexShader).toContain('if (fieldSheer >= 1.0 && dot(mvPosition.xyz')
   expect(shader.fragmentShader).toContain(

@@ -1698,6 +1698,7 @@ export class RoadEngine {
       settings.landscape !== this.settings.landscape ||
       settings.season !== this.settings.season ||
       snowLies(settings) !== snowLies(this.settings)
+    const landChange = settings.landscape !== this.settings.landscape
     const assistanceChange = settings.autodriveMode !== this.settings.autodriveMode
     if (roadChange || vehicleChange || settings.laneCruise !== this.settings.laneCruise)
       this.pilot.reset()
@@ -1758,7 +1759,19 @@ export class RoadEngine {
     this.configureShadows(graphicsBudget(this.renderer, this.shadowQuality))
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
-    if (chosenQuality && this.rendered) this.precompile()
+    if (landChange && this.rendered) void this.warmLand()
+    else if (chosenQuality && this.rendered) this.precompile()
+  }
+  async warmLand() {
+    if (this.software) return
+    await this.compiling
+    if (this.disposed) return
+    const warming = this.sceneSpecimens()
+    this.precompile()
+    await this.compiling
+    warming.group.removeFromParent()
+    await this.warmLowered(warming.group)
+    warming.dispose()
   }
   dressGround(refresh: boolean, detail: 'high' | 'low') {
     const scatter = this.scatter
