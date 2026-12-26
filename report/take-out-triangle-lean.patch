@@ -1,0 +1,2592 @@
+diff --git a/scripts/stream-proof.json b/scripts/stream-proof.json
+index ad26f65..baeb2fe 100644
+--- a/scripts/stream-proof.json
++++ b/scripts/stream-proof.json
+@@ -7,7 +7,7 @@
+     "landmark tile 7": "643db223",
+     "farm tile 79": "4d07d732",
+     "waterfall tile 62": "343ac754",
+-    "ground node": "f769c155",
++    "ground node": "eaff2855",
+     "scenery node": "ed259b81",
+     "garage": "83e28fc5"
+   },
+@@ -18,7 +18,7 @@
+     "tunnel tile 229": "4c8e2c93",
+     "landmark tile 5": "a15d6c91",
+     "farm tile 49": "ff2d590f",
+-    "ground node": "02d99831",
++    "ground node": "d0534131",
+     "scenery node": "2f246945",
+     "garage": "13c91afe"
+   },
+@@ -27,7 +27,7 @@
+     "open tile 3": "2938ccd9",
+     "landmark tile 3": "2938ccd9",
+     "farm tile 49": "000a650b",
+-    "ground node": "dbd1ef13",
++    "ground node": "33aaa613",
+     "scenery node": "c73ca055",
+     "garage": "eec2ba93"
+   },
+@@ -39,7 +39,7 @@
+     "landmark tile 8": "335ea977",
+     "farm tile 13": "3d85f621",
+     "waterfall tile 22": "911bb915",
+-    "ground node": "825b717e",
++    "ground node": "152dc67e",
+     "scenery node": "cd9eb9ec",
+     "garage": "2b37fea1"
+   },
+@@ -50,7 +50,7 @@
+     "bridge tile 189": "c76ab378",
+     "landmark tile 6": "ed86711a",
+     "waterfall tile 17": "c004e57f",
+-    "ground node": "a6801932",
++    "ground node": "9cba3232",
+     "scenery node": "3d8f8792",
+     "garage": "35f51403"
+   },
+@@ -60,7 +60,7 @@
+     "bridge tile 113": "4e1d5ef7",
+     "landmark tile 5": "ac16b9ba",
+     "farm tile 5": "ac16b9ba",
+-    "ground node": "4adc74a5",
++    "ground node": "101c11a5",
+     "scenery node": "965edc49",
+     "garage": "e9000c81"
+   },
+@@ -71,7 +71,7 @@
+     "tunnel tile 143": "c859e568",
+     "landmark tile 8": "1bccc1fb",
+     "waterfall tile 77": "19bf4af5",
+-    "ground node": "8071f471",
++    "ground node": "a192d571",
+     "scenery node": "cd3de46b",
+     "garage": "2e4f5583"
+   }
+diff --git a/scripts/triangle-count.ts b/scripts/triangle-count.ts
+deleted file mode 100644
+index 6681971..0000000
+--- a/scripts/triangle-count.ts
++++ /dev/null
+@@ -1,546 +0,0 @@
+-import { mkdir } from 'node:fs/promises'
+-import type { Page } from 'playwright-core'
+-import type * as THREE from 'three'
+-import { advance, openCapture, option, pace } from './media-capture'
+-
+-export interface Tally {
+-  pass: string
+-  kind: string
+-  part: string
+-  draws: number
+-  instances: number
+-  triangles: number
+-  vertices: number
+-  tiny: number
+-  outside: number
+-  turned: number
+-}
+-
+-const frozen = 1e-6
+-const reference = { width: 2937, height: 1700 }
+-
+-export const countedScenes = ['forest', 'jungle', 'alpine', 'fjord'] as const
+-
+-function installCounter(reference: { width: number; height: number }) {
+-  const voyage = Reflect.get(window, 'voyage')
+-  const renderer = voyage.renderer as THREE.WebGLRenderer
+-  const terrain = voyage.terrain
+-  type Row = {
+-    pass: string
+-    kind: string
+-    part: string
+-    draws: number
+-    instances: number
+-    triangles: number
+-    vertices: number
+-    tiny: number
+-    outside: number
+-    turned: number
+-  }
+-  type Drawn = THREE.Object3D & {
+-    material: THREE.Material
+-    isInstancedMesh?: boolean
+-    isBatchedMesh?: boolean
+-    isLine?: boolean
+-    isPoints?: boolean
+-    count: number
+-    instanceMatrix: THREE.InstancedBufferAttribute
+-    castShadow: boolean
+-  }
+-  const Matrix = voyage.camera.matrixWorld.constructor as typeof THREE.Matrix4
+-  let rows = new Map<string, Row>()
+-  let counting = false
+-  let mirrorOnly = false
+-  const mirrorFrames = 48
+-  const materialNames = new Map<unknown, string>()
+-  const learn = () => {
+-    materialNames.clear()
+-    for (const holder of [terrain, terrain.foliage, terrain.roadSurface, voyage.water, voyage.sky])
+-      for (const [key, value] of Object.entries(holder ?? {}))
+-        if ((value as THREE.Material)?.isMaterial) materialNames.set(value, key)
+-    const boulders = terrain.boulders
+-    if (boulders)
+-      for (const [name, kind] of Object.entries(boulders.kinds)) {
+-        const model = boulders.models.get(kind)
+-        for (const [index, part] of (model?.parts ?? []).entries()) {
+-          materialNames.set(part.material, `plant:${name}#${index}`)
+-          const loose = boulders.looseLooks.get(part.material)
+-          if (loose) materialNames.set(loose, `loose:${name}#${index}`)
+-        }
+-      }
+-  }
+-  const chainOf = (object: THREE.Object3D) => {
+-    const chain: string[] = []
+-    for (let node: THREE.Object3D | null = object; node; node = node.parent)
+-      chain.push(node.name || node.userData?.label || node.constructor.name)
+-    return chain
+-  }
+-  const corners = (geometry: THREE.BufferGeometry) =>
+-    geometry.index?.count ?? geometry.getAttribute('position').count
+-  const inside = (object: THREE.Object3D, root: THREE.Object3D | null | undefined) => {
+-    for (let node: THREE.Object3D | null = object; node; node = node.parent)
+-      if (node === root) return true
+-    return false
+-  }
+-  const traffic = voyage.traffic?.group ?? null
+-  const kindOf = (object: Drawn, geometry: THREE.BufferGeometry, material: THREE.Material) => {
+-    const chain = chainOf(object)
+-    const name = materialNames.get(object.material ?? material) ?? ''
+-    const label = `${name || material.name || material.type}/${object.name || object.constructor.name}/${geometry.id}`
+-    if (inside(object, voyage.car.group))
+-      return ['own car', `${chain.slice(0, 3).join('<')}/${material.name || material.type}`]
+-    if (traffic && inside(object, traffic)) return ['traffic', chain.slice(0, 2).join('<')]
+-    if (chain.some((entry) => entry === 'tree-pool')) {
+-      const variant = terrain.foliage.treeGeometries.findIndex(
+-        (shape: THREE.BufferGeometry) =>
+-          shape.getAttribute('position') === geometry.getAttribute('position'),
+-      )
+-      return [
+-        variant === 2 || variant === 3 ? 'shrubs' : 'tree crowns and trunks',
+-        `pool ${object.name} v${variant} x${geometry.index ? geometry.index.count / 3 : 0}`,
+-      ]
+-    }
+-    if (inside(object, terrain.scenery.group)) return ['far trees and plants', label]
+-    if (name.startsWith('plant:'))
+-      return ['ferns, small plants, rocks', `${name} x${corners(geometry) / 3}`]
+-    if (name.startsWith('loose:')) return ['ferns, small plants, rocks', name]
+-    if (inside(object, terrain.open.group)) return ['open ground', label.replace(/\/\d+$/, '')]
+-    if (name === 'grassMaterial' || object.name.includes('grassMaterial'))
+-      return ['corridor ground', label]
+-    if (name === 'palmMaterial')
+-      return [geometry === terrain.fern ? 'jungle ferns' : 'palms', `x${corners(geometry) / 3}`]
+-    if (inside(object, terrain.farShadows?.group)) return ['far shadows', 'far-shadows']
+-    if (object.name === 'shade') return ['contact shade', 'shade']
+-    if (name === 'bladeMaterial') return ['grass', object.name || 'blade']
+-    if (object.isBatchedMesh) return ['sections', `${name}/${object.name}`]
+-    return ['other', `${chain.slice(0, 4).join('<')}|${label}`]
+-  }
+-  const seen = new Matrix()
+-  const placed = new Matrix()
+-  let points = new Float32Array(3000)
+-  const original = renderer.renderBufferDirect.bind(renderer)
+-  renderer.renderBufferDirect = ((
+-    camera: THREE.Camera,
+-    scene: THREE.Scene,
+-    geometry: THREE.BufferGeometry,
+-    material: THREE.Material,
+-    object: Drawn,
+-    group: { start: number; count: number } | null,
+-  ) => {
+-    if (counting && !object.isLine && !object.isPoints) {
+-      const target = renderer.getRenderTarget()
+-      const shadow =
+-        renderer.shadowMap.autoUpdate !== undefined && camera === voyage.sun.shadow.camera
+-      const main = camera === voyage.camera
+-      const face = voyage.mirror?.rig?.children?.includes(camera)
+-      const pass = shadow
+-        ? 'sun shadow'
+-        : main
+-          ? 'picture'
+-          : face
+-            ? 'mirror'
+-            : `${(camera as THREE.OrthographicCamera).isOrthographicCamera ? 'flat' : 'camera'}`
+-      const [kind, part] = kindOf(object, geometry, material) as [string, string]
+-      if (pass !== 'flat' && mirrorOnly === (pass === 'mirror')) {
+-        const width = main ? reference.width : (target?.width ?? reference.width)
+-        const height = main ? reference.height : (target?.height ?? reference.height)
+-        const key = `${pass}|${kind}|${part}`
+-        let row = rows.get(key)
+-        if (!row) {
+-          row = {
+-            pass,
+-            kind,
+-            part,
+-            draws: 0,
+-            instances: 0,
+-            triangles: 0,
+-            vertices: 0,
+-            tiny: 0,
+-            outside: 0,
+-            turned: 0,
+-          }
+-          rows.set(key, row)
+-        }
+-        row.draws++
+-        const position = geometry.getAttribute('position')
+-        const index = geometry.index
+-        const from = geometry.drawRange.start
+-        const most = index ? index.count : position.count
+-        const spans: { start: number; count: number; matrix: THREE.Matrix4 | null }[] = []
+-        if (object.isBatchedMesh) {
+-          const batch = object as unknown as {
+-            _multiDrawStarts: Int32Array
+-            _multiDrawCounts: Int32Array
+-            _multiDrawCount: number
+-            _indirectTexture: { image: { data: Uint32Array } }
+-            getMatrixAt(id: number, into: THREE.Matrix4): void
+-          }
+-          const size = index ? index.array.BYTES_PER_ELEMENT : 1
+-          for (let at = 0; at < batch._multiDrawCount; at++) {
+-            const matrix = new Matrix()
+-            batch.getMatrixAt(batch._indirectTexture.image.data[at] as number, matrix)
+-            spans.push({
+-              start: (batch._multiDrawStarts[at] as number) / size,
+-              count: batch._multiDrawCounts[at] as number,
+-              matrix,
+-            })
+-          }
+-        } else {
+-          let start = Math.max(from, group?.start ?? 0)
+-          let end = Math.min(
+-            most,
+-            from + geometry.drawRange.count,
+-            group ? group.start + group.count : Infinity,
+-          )
+-          if ((material as THREE.MeshBasicMaterial).wireframe) end = start = 0
+-          const copies = object.isInstancedMesh ? object.count : 1
+-          for (let copy = 0; copy < copies; copy++)
+-            spans.push({ start, count: Math.max(0, end - start), matrix: null })
+-        }
+-        const side = material.side
+-        seen
+-          .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+-          .multiply(object.matrixWorld)
+-        const array = position.array as Float32Array
+-        const unit = !position.normalized
+-          ? 1
+-          : 1 /
+-            (2 **
+-              (array.BYTES_PER_ELEMENT * 8 - (array.constructor.name.startsWith('Int') ? 1 : 0)) -
+-              1)
+-        const flat = (position as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
+-        const stride = flat
+-          ? (position as THREE.InterleavedBufferAttribute).data.stride
+-          : position.itemSize
+-        const offset = flat ? (position as THREE.InterleavedBufferAttribute).offset : 0
+-        const data = flat
+-          ? ((position as THREE.InterleavedBufferAttribute).data.array as Float32Array)
+-          : array
+-        for (const [copy, span] of spans.entries()) {
+-          placed.copy(seen)
+-          if (span.matrix) placed.multiply(span.matrix)
+-          else if (object.isInstancedMesh) {
+-            const one = new Matrix().fromArray(object.instanceMatrix.array, copy * 16)
+-            placed.multiply(one)
+-          }
+-          const e = placed.elements
+-          if (points.length < position.count * 4) points = new Float32Array(position.count * 4)
+-          let low = Infinity
+-          let high = -1
+-          for (let at = span.start; at < span.start + span.count; at++) {
+-            const vertex = index ? (index.array[at] as number) : at
+-            if (vertex < low) low = vertex
+-            if (vertex > high) high = vertex
+-          }
+-          for (let vertex = low; vertex <= high; vertex++) {
+-            const x = (data[vertex * stride + offset] as number) * unit
+-            const y = (data[vertex * stride + offset + 1] as number) * unit
+-            const z = (data[vertex * stride + offset + 2] as number) * unit
+-            points[vertex * 4] =
+-              (e[0] as number) * x + (e[4] as number) * y + (e[8] as number) * z + (e[12] as number)
+-            points[vertex * 4 + 1] =
+-              (e[1] as number) * x + (e[5] as number) * y + (e[9] as number) * z + (e[13] as number)
+-            points[vertex * 4 + 2] =
+-              (e[2] as number) * x +
+-              (e[6] as number) * y +
+-              (e[10] as number) * z +
+-              (e[14] as number)
+-            points[vertex * 4 + 3] =
+-              (e[3] as number) * x +
+-              (e[7] as number) * y +
+-              (e[11] as number) * z +
+-              (e[15] as number)
+-          }
+-          row.instances++
+-          row.triangles += span.count / 3
+-          row.vertices += Math.max(0, high - low + 1)
+-          for (let at = span.start; at + 2 < span.start + span.count; at += 3) {
+-            const a = (index ? (index.array[at] as number) : at) * 4
+-            const b = (index ? (index.array[at + 1] as number) : at + 1) * 4
+-            const c = (index ? (index.array[at + 2] as number) : at + 2) * 4
+-            const aw = points[a + 3] as number
+-            const bw = points[b + 3] as number
+-            const cw = points[c + 3] as number
+-            let out = false
+-            for (let axis = 0; axis < 3 && !out; axis++) {
+-              const pa = points[a + axis] as number
+-              const pb = points[b + axis] as number
+-              const pc = points[c + axis] as number
+-              out = (pa > aw && pb > bw && pc > cw) || (pa < -aw && pb < -bw && pc < -cw)
+-            }
+-            if (out) {
+-              row.outside++
+-              continue
+-            }
+-            if (aw <= 0 || bw <= 0 || cw <= 0) continue
+-            const ax = (points[a] as number) / aw
+-            const ay = (points[a + 1] as number) / aw
+-            const bx = (points[b] as number) / bw
+-            const by = (points[b + 1] as number) / bw
+-            const cx = (points[c] as number) / cw
+-            const cy = (points[c + 1] as number) / cw
+-            const twice = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+-            if ((side === 0 && twice <= 0) || (side === 1 && twice >= 0)) {
+-              row.turned++
+-              continue
+-            }
+-            if ((Math.abs(twice) * width * height) / 8 < 1) row.tiny++
+-          }
+-        }
+-      }
+-    }
+-    return original(camera, scene, geometry, material, object, group as THREE.GeometryGroup)
+-  }) as typeof renderer.renderBufferDirect
+-  Reflect.set(window, 'countTriangles', () => {
+-    learn()
+-    rows = new Map()
+-    counting = true
+-    renderer.info.autoReset = false
+-    renderer.info.reset()
+-    voyage.drawScene()
+-    const total = renderer.info.render.triangles
+-    const calls = renderer.info.render.calls
+-    mirrorOnly = true
+-    for (let frame = 0; frame < mirrorFrames; frame++) voyage.drawScene()
+-    mirrorOnly = false
+-    counting = false
+-    renderer.info.autoReset = true
+-    for (const row of rows.values())
+-      if (row.pass === 'mirror')
+-        for (const field of [
+-          'draws',
+-          'instances',
+-          'triangles',
+-          'vertices',
+-          'tiny',
+-          'outside',
+-          'turned',
+-        ] as const)
+-          row[field] /= mirrorFrames
+-    return {
+-      rows: [...rows.values()],
+-      total,
+-      calls,
+-      programs: renderer.info.programs?.length ?? 0,
+-      textures: renderer.info.memory.textures,
+-      geometries: renderer.info.memory.geometries,
+-    }
+-  })
+-}
+-
+-export async function openGame(width: number, height: number) {
+-  const { browser, page } = await openCapture(width, height, 1)
+-  await page.addInitScript((scale) => {
+-    let state = 20260601
+-    Math.random = () => {
+-      state = (state + 0x6d2b79f5) | 0
+-      let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+-      mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)
+-      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+-    }
+-    ;(window as unknown as { timeScale: number }).timeScale = scale
+-    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 12 })
+-    Object.defineProperty(navigator, 'deviceMemory', { get: () => 16 })
+-    for (const kind of [WebGLRenderingContext, WebGL2RenderingContext]) {
+-      const read = kind.prototype.getParameter
+-      kind.prototype.getParameter = function (name: number) {
+-        return name === 37446
+-          ? 'ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max)'
+-          : read.call(this, name)
+-      }
+-    }
+-    const muted = new WeakSet<object>()
+-    const mute = (holder: object | null) => {
+-      if (!holder || muted.has(holder)) return holder
+-      muted.add(holder)
+-      const calls = holder as Record<string, (...values: unknown[]) => void>
+-      for (const name of [
+-        'drawElements',
+-        'drawArrays',
+-        'drawElementsInstanced',
+-        'drawArraysInstanced',
+-        'multiDrawElementsWEBGL',
+-        'multiDrawArraysWEBGL',
+-      ]) {
+-        const draw = calls[name]
+-        if (!draw) continue
+-        calls[name] = function (...values) {
+-          if (Reflect.get(window, 'painting')) draw.apply(this, values)
+-        }
+-      }
+-      return holder
+-    }
+-    mute(WebGL2RenderingContext.prototype)
+-    const context = WebGL2RenderingContext.prototype as unknown as {
+-      getExtension(name: string): object | null
+-    }
+-    const extend = context.getExtension
+-    context.getExtension = function (name) {
+-      const found = extend.call(this, name)
+-      return name === 'WEBGL_multi_draw' ? mute(found) : found
+-    }
+-  }, frozen)
+-  return { browser, page }
+-}
+-
+-export async function start(
+-  page: Page,
+-  base: string,
+-  landscape: string,
+-  seed: number,
+-  metres: number,
+-  settings: Record<string, unknown>,
+-) {
+-  await page.goto(`${base}#${landscape}-${seed}@${metres / 1000}`)
+-  await page.evaluate(
+-    (value) => {
+-      localStorage.setItem('slow-voyage-settings', JSON.stringify(value))
+-      localStorage.setItem('slow-voyage-quality-chosen', 'yes')
+-    },
+-    {
+-      quality: 'high',
+-      volume: 0,
+-      weather: 'clear',
+-      daylight: 'day',
+-      season: 'summer',
+-      camera: 'chase',
+-      landscape,
+-      seed,
+-      ...settings,
+-    },
+-  )
+-  await page.goto(
+-    `${base}?scene=${landscape}-${metres}-${settings.camera ?? 'chase'}#${landscape}-${seed}@${metres / 1000}`,
+-  )
+-  const began = Date.now()
+-  while (Date.now() - began < 280000) {
+-    await page.clock.runFor(100)
+-    if (await page.locator('.intro .primary-button:not([disabled])').count()) break
+-    await Bun.sleep(50)
+-  }
+-  await page.locator('.intro .primary-button').click({ timeout: 20000 })
+-  await page.evaluate(() => {
+-    const voyage = Reflect.get(window, 'voyage')
+-    voyage.easeQuality = () => {}
+-    voyage.quality.step = () => null
+-  })
+-}
+-
+-export async function settle(page: Page, limit = 400) {
+-  let calm = 0
+-  for (let frames = 0; calm < 4 && frames < limit; frames += 2) {
+-    await advance(page, 2)
+-    const busy = await page.evaluate(() => {
+-      const { terrain, incoming, warmth } = Reflect.get(window, 'voyage')
+-      return (
+-        terrain.builds.size +
+-        terrain.open.field.pending +
+-        terrain.scenery.field.pending +
+-        (terrain.rebuilding ? 1 : 0) +
+-        (terrain.boulders && !terrain.boulders.loaded ? 1 : 0) +
+-        (incoming ? 1 : 0) +
+-        (warmth && warmth.share < 1 ? 0 : 0)
+-      )
+-    })
+-    calm = busy === 0 ? calm + 1 : 0
+-    await Bun.sleep(busy ? 20 : 60)
+-  }
+-}
+-
+-export async function paint(page: Page, on: boolean) {
+-  await page.evaluate((value) => {
+-    Reflect.set(window, 'painting', value)
+-    const { cinema, ultra } = Reflect.get(window, 'voyage')
+-    for (const pipeline of [cinema, ultra]) if (pipeline) pipeline.frame = 0
+-  }, on)
+-}
+-
+-export async function count(page: Page) {
+-  await page.evaluate(() => {
+-    if (!Reflect.get(window, '__name')) Reflect.set(window, '__name', (value: unknown) => value)
+-  })
+-  if (!(await page.evaluate(() => Boolean(Reflect.get(window, 'countTriangles')))))
+-    await page.evaluate(installCounter, reference)
+-  return (await page.evaluate(() => Reflect.get(window, 'countTriangles')())) as {
+-    rows: Tally[]
+-    total: number
+-    calls: number
+-    programs: number
+-    textures: number
+-    geometries: number
+-  }
+-}
+-
+-export function byKind(rows: readonly Tally[]) {
+-  const kinds = new Map<string, Tally>()
+-  for (const row of rows) {
+-    const key = `${row.pass}|${row.kind}`
+-    const known = kinds.get(key)
+-    if (!known) {
+-      kinds.set(key, { ...row, part: '' })
+-      continue
+-    }
+-    for (const field of [
+-      'draws',
+-      'instances',
+-      'triangles',
+-      'vertices',
+-      'tiny',
+-      'outside',
+-      'turned',
+-    ] as const)
+-      known[field] += row[field]
+-  }
+-  return [...kinds.values()].sort((a, b) => b.triangles - a.triangles)
+-}
+-
+-if (import.meta.main) {
+-  const base = option('url') ?? 'http://127.0.0.1:3002/'
+-  const out = option('out') ?? '.review/triangles'
+-  const metres = Number(option('at') ?? 4417)
+-  const seed = Number(option('seed') ?? 42)
+-  const width = Number(option('width') ?? 864)
+-  const height = Math.round((width * reference.height) / reference.width)
+-  const scenes = (option('landscapes') ?? countedScenes.join(',')).split(',')
+-  const cameras = (option('cameras') ?? 'chase,cockpit').split(',')
+-  const verbose = process.argv.includes('--verbose')
+-  const pictured = process.argv.includes('--pictures')
+-  await mkdir(out, { recursive: true })
+-  const { browser, page } = await openGame(width, height)
+-  page.on('pageerror', (error) => console.error(error.message))
+-  try {
+-    for (const landscape of scenes)
+-      for (const camera of cameras) {
+-        const began = Date.now()
+-        const say = (step: string) =>
+-          verbose && console.log(`${step} ${((Date.now() - began) / 1000).toFixed(1)} s`)
+-        await start(page, base, landscape, seed, metres, { camera })
+-        say('started')
+-        await settle(page)
+-        say('settled')
+-        await pace(page, 1)
+-        await advance(page, 90)
+-        await pace(page, frozen)
+-        await settle(page)
+-        say('ready')
+-        const result = await count(page)
+-        say('counted')
+-        const name = `${landscape}-${camera}`
+-        if (pictured) {
+-          await paint(page, true)
+-          await advance(page, Number(option('frames') ?? 6))
+-        }
+-        await Bun.write(`${out}/${name}.json`, JSON.stringify(result, null, 1))
+-        if (pictured) await page.screenshot({ path: `${out}/${name}.png` })
+-        await paint(page, false)
+-        if (process.argv.includes('--kinds'))
+-          for (const { pass, kind, triangles, draws } of byKind(result.rows).slice(0, 16))
+-            console.log(`  ${pass}, ${kind}: ${Math.round(triangles)} in ${draws} draws`)
+-        console.log(
+-          `${name}: ${result.total} triangles, ${result.calls} draws, ${result.programs} programs`,
+-        )
+-      }
+-  } finally {
+-    await browser.close()
+-  }
+-}
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 56d1333..0a3cbc5 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -5,15 +5,6 @@ import { drawRank, rankObject } from './draw-order'
+ import { fault, latticeValue } from './field'
+ import { type Landscape, landscapeProfiles } from './landscapes'
+ import { skipSun } from './leaf-light'
+-import {
+-  bestSteps,
+-  breath,
+-  coarseCopy,
+-  leanFocal,
+-  leanSteps,
+-  type PlantStep,
+-  shapeStep,
+-} from './lean-plants'
+ import { lightened, simplifierReady } from './light-model'
+ import { nextOrigin } from './origin'
+ import { roadCoordinates, roadPoint } from './road'
+@@ -916,14 +907,7 @@ export function* boulderSteps(
+ }
+ 
+ interface PlantModel {
+-  parts: {
+-    geometry: THREE.BufferGeometry
+-    light: THREE.BufferGeometry
+-    cast?: THREE.BufferGeometry
+-    solid?: boolean
+-    material: THREE.Material
+-  }[]
+-  steps?: readonly PlantStep[]
++  parts: { geometry: THREE.BufferGeometry; light: THREE.BufferGeometry; material: THREE.Material }[]
+   rock: boolean
+   leafy: boolean
+   glow: number
+@@ -947,13 +931,11 @@ interface Pool {
+   capacity: number
+   girth: number
+   girths: Float64Array
+-  bulk: number
+   sorted: boolean
+   nearby: number[]
+   gathered: boolean
+   dirty: number[]
+   mirrors: Drawn[]
+-  lean: Drawn[]
+ }
+ 
+ interface PreparedKind {
+@@ -969,7 +951,7 @@ export interface PreparedStones {
+ }
+ 
+ interface Drawn {
+-  share: 'all' | 'close' | 'apart' | 'lean' | 'shadow' | 'mirrored'
++  share: 'all' | 'close' | 'apart' | 'shadow' | 'mirrored'
+   count: number
+   matrices: THREE.InstancedBufferAttribute
+   meshes: THREE.InstancedMesh[]
+@@ -1060,14 +1042,6 @@ class PlantSight {
+     const dz = z - this.focus.z
+     return dx * dx + dz * dz < reach * reach
+   }
+-  pixels(x: number, y: number, z: number, size: number) {
+-    const { eye } = this
+-    const dx = x - eye.x
+-    const dy = y - eye.y
+-    const dz = z - eye.z
+-    const away = Math.sqrt(dx * dx + dy * dy + dz * dz) - plantDetail.step
+-    return (size * leanFocal) / (this.lens * Math.max(1, away))
+-  }
+   shades(x: number, y: number, z: number, girth: number) {
+     const { centre, across, upward } = this
+     const dx = x - centre.x
+@@ -1346,8 +1320,7 @@ export class Boulders {
+           material.color.setScalar(glow * this.plantLevel)
+         }
+       }
+-      const solid = kind.solid > 0 && !kind.leafy && material.alphaTest === 0
+-      parts.push({ geometry, light: geometry, solid, material })
++      parts.push({ geometry, light: geometry, material })
+     })
+     if (!parts.length) {
+       this.models.set(kind, null)
+@@ -1367,20 +1340,6 @@ export class Boulders {
+       for (const part of parts)
+         if (part.material instanceof THREE.MeshStandardMaterial) {
+           shadePlant(part.material, box.min.y, box.max.y - box.min.y, kind.grade)
+-        }
+-    const tried: PlantStep[] = []
+-    for (const pixels of leanSteps.sizes) {
+-      await breath()
+-      tried.push(shapeStep(parts, span, pixels))
+-    }
+-    const steps = bestSteps(parts, tried)
+-    await breath()
+-    for (const part of parts) part.cast = coarseCopy(part.geometry, span, kind.size[1], part.solid)
+-    if (this.models.has(kind) || this.disposed) return
+-    if (!rock)
+-      for (const part of parts)
+-        if (part.material instanceof THREE.MeshStandardMaterial) {
+-          part.material.color.setScalar(glow * this.plantLevel)
+           this.coverEdge(part.material)
+         }
+     const base = rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping)
+@@ -1390,7 +1349,6 @@ export class Boulders {
+     const make = rock ? 'rock' : kind.solid === 0 ? 'soft' : 'wood'
+     this.models.set(kind, {
+       parts,
+-      ...(steps.length ? { steps } : {}),
+       rock,
+       leafy: kind.leafy === true,
+       glow,
+@@ -1544,36 +1502,7 @@ export class Boulders {
+   ) {
+     const moved = this.sight.aim(camera, sun, focus)
+     for (const pool of this.everyPool())
+-      if (moved || !pool.sorted) {
+-        if (pool.band === 'standing') this.share(pool)
+-        else this.shape(pool)
+-      }
+-  }
+-  private stepFor(pool: Pool, pixels: number) {
+-    const steps = pool.model.steps ?? []
+-    let chosen = -1
+-    for (let step = 0; step < steps.length; step++)
+-      if (pixels < (steps[step] as PlantStep).pixels) chosen = step
+-    return chosen
+-  }
+-  private shape(pool: Pool) {
+-    pool.sorted = true
+-    const from = pool.matrices.array
+-    let largest = 0
+-    for (let slot = 0; slot < pool.slots.length; slot++) {
+-      const at = slot * 16
+-      const z = (from[at + 14] ?? 0) - this.anchor
+-      const size = (pool.girths[slot] as number) * pool.bulk
+-      largest = Math.max(
+-        largest,
+-        this.sight.pixels(from[at + 12] ?? 0, from[at + 13] ?? 0, z, size),
+-      )
+-    }
+-    const step = pool.model.steps?.[this.stepFor(pool, largest)]
+-    for (const { meshes } of pool.drawn)
+-      for (const [index, mesh] of meshes.entries())
+-        mesh.geometry =
+-          step?.geometries[index] ?? (pool.model.parts[index]?.geometry as THREE.BufferGeometry)
++      if (pool.band === 'standing' && (moved || !pool.sorted)) this.share(pool)
+   }
+   private share(pool: Pool) {
+     pool.sorted = true
+@@ -1583,8 +1512,6 @@ export class Boulders {
+     const close = share('close')
+     const apart = share('apart') ?? close
+     const shadow = share('shadow')
+-    const { steps } = pool.model
+-    const { lean, bulk } = pool
+     for (const drawn of pool.drawn) if (drawn.share !== 'mirrored') begin(drawn)
+     for (let slot = 0; slot < pool.slots.length; slot++) {
+       const at = slot * 16
+@@ -1593,10 +1520,7 @@ export class Boulders {
+       const z = (from[at + 14] ?? 0) - pool.anchor
+       const girth = girths[slot] as number
+       if (this.sight.sees(x, y, z, girth)) {
+-        let drawn = steps || this.sight.near(x, z) ? close : apart
+-        if (steps) {
+-          drawn = lean[this.stepFor(pool, this.sight.pixels(x, y, z, girth * bulk))] ?? close
+-        }
++        const drawn = this.sight.near(x, z) ? close : apart
+         if (drawn) pick(drawn, slot)
+       }
+       if (shadow && this.sight.shades(x, y, z, girth)) pick(shadow, slot)
+@@ -1783,25 +1707,16 @@ export class Boulders {
+       if (same) same.push(boulder)
+       else sorted.set(model, [boulder])
+     }
+-    for (const [model, members] of sorted) {
+-      const first = model.steps?.find(({ pixels }) => pixels >= leanSteps.sizes[0])
+-      for (const [index, part] of model.parts.entries()) {
+-        const mesh = new THREE.InstancedMesh(
+-          first?.geometries[index] ?? part.light,
+-          part.material,
+-          members.length,
+-        )
++    for (const [model, members] of sorted)
++      for (const part of model.parts) {
++        const mesh = new THREE.InstancedMesh(part.geometry, part.material, members.length)
+         if (!model.rock) rankObject(mesh, drawRank.herbs)
+-        for (const [member, boulder] of members.entries())
+-          mesh.setMatrixAt(
+-            member,
+-            this.placed(boulder, model, farSeat(boulder, model.rock), anchor),
+-          )
++        for (const [index, boulder] of members.entries())
++          mesh.setMatrixAt(index, this.placed(boulder, model, farSeat(boulder, model.rock), anchor))
+         mesh.receiveShadow = true
+         mesh.computeBoundingSphere()
+         meshes.push(mesh)
+       }
+-    }
+     return meshes
+   }
+   private pool(model: PlantModel, band: Pool['band']) {
+@@ -1812,13 +1727,6 @@ export class Boulders {
+     }
+     let pool = pair.get(band)
+     if (!pool) {
+-      const girth = Math.max(
+-        ...model.parts.map(({ geometry }) => {
+-          if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+-          const ball = geometry.boundingSphere
+-          return ball ? ball.radius + ball.center.length() : 0
+-        }),
+-      )
+       pool = {
+         model,
+         band,
+@@ -1828,15 +1736,19 @@ export class Boulders {
+         drawn: [],
+         slots: [],
+         capacity: 0,
+-        girth,
++        girth: Math.max(
++          ...model.parts.map(({ geometry }) => {
++            if (!geometry.boundingSphere) geometry.computeBoundingSphere()
++            const ball = geometry.boundingSphere
++            return ball ? ball.radius + ball.center.length() : 0
++          }),
++        ),
+         girths: new Float64Array(0),
+-        bulk: girth > 0 ? model.span / girth : 0,
+         sorted: false,
+         nearby: [],
+         gathered: false,
+         dirty: [],
+         mirrors: [],
+-        lean: [],
+       }
+       pair.set(band, pool)
+       this.poolList.push(pool)
+@@ -1870,11 +1782,7 @@ export class Boulders {
+   }
+   private open(pool: Pool) {
+     const standing = pool.band === 'standing'
+-    const draw = (
+-      home: THREE.Group,
+-      share: Drawn['share'],
+-      shape: (part: PlantModel['parts'][number], index: number) => THREE.BufferGeometry,
+-    ) => {
++    const draw = (home: THREE.Group, share: Drawn['share'], light: boolean) => {
+       const drawn: Drawn = {
+         share,
+         count: 0,
+@@ -1891,10 +1799,10 @@ export class Boulders {
+         free: [],
+         dirty: [],
+       }
+-      for (const [index, part] of pool.model.parts.entries()) {
++      for (const part of pool.model.parts) {
+         const material =
+           pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
+-        const mesh = new THREE.InstancedMesh(shape(part, index), material, 0)
++        const mesh = new THREE.InstancedMesh(light ? part.light : part.geometry, material, 0)
+         if (!pool.model.rock) rankObject(mesh, drawRank.herbs)
+         mesh.instanceMatrix = drawn.matrices
+         mesh.castShadow = share === 'shadow'
+@@ -1907,25 +1815,18 @@ export class Boulders {
+       }
+       pool.drawn.push(drawn)
+       if (share === 'mirrored') pool.mirrors.push(drawn)
+-      if (share === 'lean') pool.lean.push(drawn)
+     }
+     if (standing) {
+-      const { parts, steps } = pool.model
+-      draw(this.pictured, 'close', ({ geometry }) => geometry)
+-      if (steps)
+-        for (const { geometries } of steps)
+-          draw(this.pictured, 'lean', (part, index) => geometries[index] ?? part.light)
+-      else if (parts.some(({ geometry, light }) => geometry !== light))
+-        draw(this.pictured, 'apart', ({ light }) => light)
+-      draw(this.group, 'shadow', ({ cast, light }) => cast ?? light)
+-      for (let face = 0; face < mirrorFaces; face++)
+-        draw(this.mirrored, 'mirrored', ({ cast, light }) => cast ?? light)
+-    } else draw(this.group, 'all', ({ geometry }) => geometry)
++      draw(this.pictured, 'close', false)
++      if (pool.model.parts.some(({ geometry, light }) => geometry !== light))
++        draw(this.pictured, 'apart', true)
++      draw(this.group, 'shadow', true)
++      for (let face = 0; face < mirrorFaces; face++) draw(this.mirrored, 'mirrored', true)
++    } else draw(this.group, 'all', false)
+     this.group.refresh()
+   }
+   private clear(pool: Pool) {
+     pool.mirrors.length = 0
+-    pool.lean.length = 0
+     for (const { meshes, ahead } of pool.drawn.splice(0)) {
+       ahead.drop()
+       for (const mesh of meshes) {
+@@ -1950,17 +1851,13 @@ export class Boulders {
+     this.pools.clear()
+     this.poolList.length = 0
+     this.group.clear()
+-    for (const model of this.models.values()) {
+-      for (const { geometries } of model?.steps ?? [])
+-        for (const geometry of geometries) geometry.dispose()
++    for (const model of this.models.values())
+       for (const part of model?.parts ?? []) {
+         part.geometry.dispose()
+         part.light.dispose()
+-        part.cast?.dispose()
+         for (const value of Object.values(part.material))
+           if (value instanceof THREE.Texture) value.dispose()
+         part.material.dispose()
+       }
+-    }
+   }
+ }
+diff --git a/src/game/coarse-ground.test.ts b/src/game/coarse-ground.test.ts
+deleted file mode 100644
+index 9c2672e..0000000
+--- a/src/game/coarse-ground.test.ts
++++ /dev/null
+@@ -1,121 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { coarseColumns, coarseFrom, coarseGround } from './coarse-ground'
+-import { groundGeometry } from './ground'
+-import { groundLayout, groundOffsets } from './ground-grid'
+-import { roadLayout } from './road'
+-import { RoomBatch } from './section-batch'
+-import { finished } from './steps'
+-import { defaults, World } from './world'
+-
+-const world = new World({ ...defaults, landscape: 'alpine' })
+-const offsets = groundOffsets(world.roadway)
+-const band = world.roadway.halfWidth + roadLayout.verge + 0.01
+-const rows = groundLayout.fullRows
+-const line = offsets.length
+-const tile = () => groundGeometry(world, 4320, new THREE.Color(), new THREE.Color())
+-const shaped = (geometry: THREE.BufferGeometry) =>
+-  finished(coarseGround(geometry, rows, offsets, band))
+-
+-const plan = (index: ArrayLike<number>) => {
+-  let area = 0
+-  let least = Number.POSITIVE_INFINITY
+-  for (let at = 0; at < index.length; at += 3) {
+-    const [a, b, c] = [0, 1, 2].map((corner) => {
+-      const vertex = index[at + corner] as number
+-      return [vertex % line, Math.floor(vertex / line)] as const
+-    }) as [readonly [number, number], readonly [number, number], readonly [number, number]]
+-    const twice = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+-    area += twice / 2
+-    least = Math.min(least, twice)
+-  }
+-  return { area, least }
+-}
+-
+-test('the coarse ground covers the whole tile once with under a quarter of the triangles', () => {
+-  const geometry = tile()
+-  const { index } = shaped(geometry)
+-  expect(index.length).toBeLessThan((geometry.index?.count ?? 0) / 4)
+-  const { area, least } = plan(index)
+-  expect(area).toBe(rows * (line - 1))
+-  expect(least).toBeGreaterThan(0)
+-})
+-
+-test('the coarse ground keeps every vertex under the road and at both ends of the tile', () => {
+-  const { index } = shaped(tile())
+-  const used = new Set(index)
+-  for (let row = 0; row <= rows; row++)
+-    for (const [column, offset] of offsets.entries())
+-      if (Math.abs(offset) <= band || row === 0 || row === rows)
+-        expect(used.has(row * line + column)).toBe(true)
+-  expect(coarseColumns(offsets, band)[0]).toBe(0)
+-})
+-
+-test('no point of the ground is further from the coarse ground than its error says', () => {
+-  const geometry = tile()
+-  const { index, error } = shaped(geometry)
+-  const mesh = new THREE.Mesh(
+-    new THREE.BufferGeometry()
+-      .setAttribute('position', geometry.getAttribute('position'))
+-      .setIndex(new THREE.BufferAttribute(index, 1)),
+-    new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+-  )
+-  const ray = new THREE.Raycaster()
+-  const point = new THREE.Vector3()
+-  const down = new THREE.Vector3(0, -1, 0)
+-  let worst = 0
+-  for (let vertex = line + 5; vertex < line * rows; vertex += 397) {
+-    point.fromBufferAttribute(geometry.getAttribute('position') as THREE.BufferAttribute, vertex)
+-    const height = point.y
+-    point.y += 100
+-    ray.set(point, down)
+-    const [hit] = ray.intersectObject(mesh)
+-    if (hit) worst = Math.max(worst, Math.abs(hit.point.y - height))
+-  }
+-  expect(worst).toBeGreaterThan(0)
+-  expect(worst).toBeLessThanOrEqual(error * 1.5)
+-  expect(error).toBeLessThan(0.6)
+-})
+-
+-test('a tile is drawn coarse only where its error is under half a pixel, and the full ground stays for the car', () => {
+-  const geometry = tile()
+-  const full = geometry.index?.count ?? 0
+-  const kept = Array.from(geometry.index?.array ?? [])
+-  const coarse = shaped(geometry)
+-  geometry.userData.coarse = coarse
+-  const vertices = geometry.getAttribute('position').count
+-  const batch = new RoomBatch(2, vertices * 2, full * 3, new THREE.MeshBasicMaterial())
+-  const id = batch.addGeometry(geometry, vertices, Math.ceil(full * 1.25))
+-  batch.addInstance(id)
+-  batch.updateMatrixWorld()
+-  const renderer = {
+-    getRenderTarget: () => null,
+-    domElement: { height: 1700 },
+-  } as unknown as THREE.WebGLRenderer
+-  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 5000)
+-  const inner = batch as unknown as { _multiDrawCounts: Int32Array; _multiDrawCount: number }
+-  const focal = 850 / Math.tan(Math.PI / 6)
+-  geometry.computeBoundingBox()
+-  const box = geometry.boundingBox as THREE.Box3
+-  const drawn = (away: number) => {
+-    const centre = box.getCenter(new THREE.Vector3())
+-    camera.position.set(centre.x, centre.y, box.max.z + away)
+-    camera.updateMatrixWorld()
+-    batch.onBeforeRender(
+-      renderer,
+-      new THREE.Scene(),
+-      camera,
+-      batch.geometry,
+-      batch.material as THREE.Material,
+-      new THREE.Group(),
+-    )
+-    expect(inner._multiDrawCount).toBe(1)
+-    return inner._multiDrawCounts[0]
+-  }
+-  const from = coarseFrom(coarse.error, focal)
+-  expect((coarse.error * focal) / from).toBeCloseTo(0.5, 6)
+-  expect(drawn(from * 0.9)).toBe(full)
+-  expect(drawn(from * 1.1)).toBe(coarse.index.length)
+-  expect(drawn(1)).toBe(full)
+-  expect(Array.from(geometry.index?.array ?? [])).toEqual(kept)
+-})
+diff --git a/src/game/coarse-ground.ts b/src/game/coarse-ground.ts
+deleted file mode 100644
+index 1209378..0000000
+--- a/src/game/coarse-ground.ts
++++ /dev/null
+@@ -1,95 +0,0 @@
+-import type * as THREE from 'three'
+-import type { Steps } from './steps'
+-
+-export const coarseGrid = { rows: 4, columns: 2, slip: 0.5, batch: 6 } as const
+-
+-export interface CoarseShape {
+-  index: Uint16Array | Uint32Array
+-  error: number
+-}
+-
+-export function coarseColumns(offsets: readonly number[], band: number) {
+-  const kept: number[] = []
+-  const last = offsets.length - 1
+-  const middle = last / 2
+-  for (let column = 0; column <= last; column++) {
+-    const apart = Math.abs(column - middle)
+-    const inner = Math.abs(offsets[column] as number) <= band
+-    if (inner || column === 0 || column === last || (middle - apart) % coarseGrid.columns === 0)
+-      kept.push(column)
+-  }
+-  return kept
+-}
+-
+-export function* coarseGround(
+-  geometry: THREE.BufferGeometry,
+-  rows: number,
+-  offsets: readonly number[],
+-  band: number,
+-): Steps<CoarseShape> {
+-  const at = geometry.getAttribute('position').array
+-  const line = offsets.length
+-  const columns = coarseColumns(offsets, band)
+-  const index: number[] = []
+-  let error = 0
+-  const slack = (vertex: number, a: number, b: number, c: number, v: number, w: number) => {
+-    let square = 0
+-    for (let axis = 0; axis < 3; axis++) {
+-      const flat =
+-        (at[a * 3 + axis] as number) * (1 - v - w) +
+-        (at[b * 3 + axis] as number) * v +
+-        (at[c * 3 + axis] as number) * w
+-      square += (flat - (at[vertex * 3 + axis] as number)) ** 2
+-    }
+-    if (square > error) error = square
+-  }
+-  const add = (ar: number, ac: number, br: number, bc: number, cr: number, cc: number) => {
+-    const a = ar * line + ac
+-    let b = br * line + bc
+-    let c = cr * line + cc
+-    const twice = (bc - ac) * (cr - ar) - (cc - ac) * (br - ar)
+-    if (!twice) return
+-    for (let row = Math.min(ar, br, cr); row <= Math.max(ar, br, cr); row++)
+-      for (let column = Math.min(ac, bc, cc); column <= Math.max(ac, bc, cc); column++) {
+-        const v = ((column - ac) * (cr - ar) - (cc - ac) * (row - ar)) / twice
+-        const w = ((bc - ac) * (row - ar) - (column - ac) * (br - ar)) / twice
+-        if (v >= 0 && w >= 0 && v + w <= 1) slack(row * line + column, a, b, c, v, w)
+-      }
+-    if (twice < 0) [b, c] = [c, b]
+-    index.push(a, b, c)
+-  }
+-  const inBand = (column: number) => Math.abs(offsets[column] as number) <= band
+-  for (let next = 1; next < columns.length; next++) {
+-    if (next % coarseGrid.batch === 0) yield
+-    const left = columns[next - 1] as number
+-    const right = columns[next] as number
+-    const inner = inBand(left) && inBand(right)
+-    const step = inner ? 1 : coarseGrid.rows
+-    for (let low = 0; low < rows; low += step) {
+-      const high = Math.min(rows, low + step)
+-      const fineLeft = inBand(left)
+-      const fineRight = inBand(right)
+-      const apexColumn = fineLeft ? right : left
+-      const sideColumn = fineLeft ? left : right
+-      const apexRow = low === 0 ? high : low
+-      const sideRow = low === 0 ? low : high
+-      const fineSide = !inner && (fineLeft || fineRight)
+-      const fineRow = low === 0 || high === rows
+-      const stride = fineSide ? 1 : high - low
+-      for (let row = low; row < high; row += stride)
+-        add(apexRow, apexColumn, row, sideColumn, row + stride, sideColumn)
+-      const span = fineRow ? 1 : right - left
+-      for (let column = left; column < right; column += span)
+-        add(apexRow, apexColumn, sideRow, column, sideRow, column + span)
+-    }
+-  }
+-  const large = (geometry.index?.array.BYTES_PER_ELEMENT ?? 4) > 2
+-  return {
+-    index: large ? Uint32Array.from(index) : Uint16Array.from(index),
+-    error: Math.sqrt(error),
+-  }
+-}
+-
+-export function coarseFrom(error: number, focal: number) {
+-  return (error * focal) / coarseGrid.slip
+-}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index ca9743e..bcf09aa 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -3382,7 +3382,6 @@ export class RoadEngine {
+   drawScene() {
+     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
+     this.cast?.cull(this.camera, this.sun)
+-    this.terrain.thin(this.camera)
+     this.terrain.orderMeadow(this.camera)
+     const eye = this.camera.position.z
+     this.camera.position.z = eye + originAlong()
+diff --git a/src/game/lean-plants.test.ts b/src/game/lean-plants.test.ts
+deleted file mode 100644
+index 242d3e2..0000000
+--- a/src/game/lean-plants.test.ts
++++ /dev/null
+@@ -1,327 +0,0 @@
+-import { describe, expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+-import { Boulders } from './boulders'
+-import {
+-  bestSteps,
+-  coarseCopy,
+-  leaner,
+-  leanFocal,
+-  leanSteps,
+-  piecesOf,
+-  shapeStep,
+-  spreadOrder,
+-} from './lean-plants'
+-import { simplifierReady } from './light-model'
+-import { random } from './world'
+-
+-await simplifierReady
+-
+-const triangles = (geometry: THREE.BufferGeometry) => (geometry.index?.count ?? 0) / 3
+-const span = 2
+-
+-function leaves(count = 200) {
+-  const rng = random(7)
+-  const positions: number[] = []
+-  const uvs: number[] = []
+-  const index: number[] = []
+-  for (let card = 0; card < count; card++) {
+-    const turn = rng() * Math.PI * 2
+-    const [x, y, z] = [rng() * 2 - 1, rng() * 2, rng() * 2 - 1]
+-    const first = positions.length / 3
+-    for (let across = 0; across < 3; across++)
+-      for (const up of [0, 1]) {
+-        const side = (across - 1) * 0.12
+-        positions.push(x + Math.cos(turn) * side, y + up * 0.24, z + Math.sin(turn) * side)
+-        uvs.push(across / 2, up)
+-      }
+-    for (const at of [0, 2])
+-      index.push(
+-        first + at,
+-        first + at + 2,
+-        first + at + 1,
+-        first + at + 1,
+-        first + at + 2,
+-        first + at + 3,
+-      )
+-  }
+-  const geometry = new THREE.BufferGeometry()
+-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+-  geometry.setIndex(index)
+-  geometry.computeVertexNormals()
+-  return geometry
+-}
+-
+-const bounds = (geometry: THREE.BufferGeometry) => {
+-  geometry.computeBoundingBox()
+-  return geometry.boundingBox as THREE.Box3
+-}
+-
+-test('pieces of a shape are found by the vertices they share', () => {
+-  const { of, count } = piecesOf([0, 1, 2, 3, 4, 5, 2, 1, 6], 7)
+-  expect(count).toBe(2)
+-  expect(Array.from(of)).toEqual([0, 1, 0])
+-})
+-
+-test('the first few of a spread order already reach across all points', () => {
+-  const points = Array.from({ length: 50 }, (_, index) => new THREE.Vector3(index, 0, 0))
+-  const order = spreadOrder(points)
+-  expect(new Set(order).size).toBe(50)
+-  expect(order.slice(0, 2).sort((a, b) => a - b)).toEqual([0, 49])
+-})
+-
+-test('a rock keeps its outline within half a pixel at every step', () => {
+-  const sphere = new THREE.SphereGeometry(1, 40, 30)
+-  for (const pixels of leanSteps.sizes) {
+-    const lean = leaner(sphere, span, pixels)
+-    expect(triangles(lean)).toBeLessThan(triangles(sphere) / 2)
+-    const size = bounds(lean).getSize(new THREE.Vector3())
+-    const pixel = span / pixels
+-    for (const side of [size.x, size.y, size.z]) expect(2 - side).toBeLessThan(pixel * 1.2)
+-  }
+-})
+-
+-test('a hut of loose boards keeps every board in its place, in the picture and in its shadow', () => {
+-  const size = 7
+-  const boards = Array.from({ length: 24 }, (_, index) => {
+-    const board = new THREE.BoxGeometry(0.03, 0.5, 1, 1, 1, 12)
+-    return board.translate((index - 12) * 0.05, 0.25 + (index % 3) * 0.05, 0)
+-  })
+-  const hut = mergeGeometries(boards)
+-  const wide = bounds(hut).getSize(new THREE.Vector3()).x
+-  const shapes = [
+-    [coarseCopy(hut, wide, size, true), (0.02 / size) * wide],
+-    ...leanSteps.sizes.map((pixels) => [leaner(hut, wide, pixels, true), wide / pixels] as const),
+-  ] as const
+-  for (const [lean, slack] of shapes) {
+-    const at = lean.getAttribute('position') as THREE.BufferAttribute
+-    expect(triangles(lean)).toBeLessThan(triangles(hut))
+-    const point = new THREE.Vector3()
+-    for (const board of boards) {
+-      const box = bounds(board)
+-      for (const y of [box.min.y, box.max.y])
+-        for (const z of [box.min.z, box.max.z]) {
+-          let nearest = Number.POSITIVE_INFINITY
+-          for (let vertex = 0; vertex < at.count; vertex++) {
+-            point.fromBufferAttribute(at, vertex)
+-            const across = Math.max(box.min.x - point.x, 0, point.x - box.max.x)
+-            nearest = Math.min(nearest, Math.hypot(across, point.y - y, point.z - z))
+-          }
+-          expect(nearest).toBeLessThanOrEqual(slack)
+-        }
+-    }
+-  }
+-})
+-
+-test('leaf cards become fewer and larger far away, inside the same outline and with as much cover', () => {
+-  const full = leaves()
+-  const cover = (geometry: THREE.BufferGeometry) => {
+-    const at = geometry.getAttribute('position') as THREE.BufferAttribute
+-    const corners = geometry.index?.array ?? []
+-    let sum = 0
+-    for (let index = 0; index < corners.length; index += 3) {
+-      const [a, b, c] = [0, 1, 2].map((corner) =>
+-        new THREE.Vector3().fromBufferAttribute(at, corners[index + corner] as number),
+-      ) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]
+-      sum += b.sub(a).cross(c.sub(a)).length() / 2
+-    }
+-    return sum
+-  }
+-  let last = triangles(full)
+-  for (const pixels of leanSteps.sizes) {
+-    const lean = leaner(full, span, pixels)
+-    expect(triangles(lean)).toBeLessThanOrEqual(last)
+-    last = triangles(lean)
+-    expect(cover(lean) / cover(full)).toBeGreaterThan(0.85)
+-    expect(cover(lean) / cover(full)).toBeLessThan(1.15)
+-    const slack = (span / pixels) * 1.5
+-    expect(bounds(full).clone().expandByScalar(slack).containsBox(bounds(lean))).toBe(true)
+-  }
+-  expect(last).toBeLessThan(triangles(full) / 4)
+-})
+-
+-test('each plant keeps at most the two steps that save the most, and none that saves little', () => {
+-  const small = [{ geometry: new THREE.PlaneGeometry(1, 1, 2, 2) }]
+-  const tried = (parts: { geometry: THREE.BufferGeometry }[]) =>
+-    leanSteps.sizes.map((pixels) => shapeStep(parts, span, pixels))
+-  expect(bestSteps(small, tried(small))).toEqual([])
+-  const rock = [{ geometry: new THREE.SphereGeometry(1, 40, 30) }]
+-  const steps = bestSteps(rock, tried(rock))
+-  expect(steps).toHaveLength(2)
+-  const [first, second] = steps
+-  expect(first?.pixels).toBeGreaterThan(second?.pixels ?? 0)
+-})
+-
+-describe('plants chosen by their size in the picture', () => {
+-  const grown = () => {
+-    const boulders = new Boulders('highlands', 'summer')
+-    const geometry = new THREE.SphereGeometry(1, 40, 30)
+-    const parts = [{ geometry }]
+-    const steps = bestSteps(
+-      parts,
+-      leanSteps.sizes.map((pixels) => shapeStep(parts, span, pixels)),
+-    )
+-    const cast = coarseCopy(geometry, span, 2)
+-    const model = {
+-      parts: [{ geometry, light: geometry, cast, material: new THREE.MeshStandardMaterial() }],
+-      steps,
+-      rock: false,
+-      leafy: true,
+-      glow: 1,
+-      span,
+-      base: 0,
+-      height: 2,
+-      soft: true,
+-      feet: [{ x: 0, y: 0, z: 0 }],
+-    }
+-    const internal = boulders as unknown as {
+-      loaded: boolean
+-      models: Map<unknown, unknown>
+-      kinds: Record<string, unknown>
+-    }
+-    internal.loaded = true
+-    internal.kinds = { bush: model }
+-    internal.models.set(model, model)
+-    return { boulders, geometry, steps, cast }
+-  }
+-  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
+-  const sun = new THREE.DirectionalLight()
+-  sun.shadow.camera.right = 75
+-  sun.position.set(-90, 110, -65)
+-  const flat = () => ({ ground: 0, slope: null })
+-  const at = (s: number, size: number) => ({
+-    kind: 'bush',
+-    x: 4,
+-    s,
+-    yaw: 0,
+-    size,
+-    radius: 0,
+-    rise: 1,
+-  })
+-  camera.position.set(0, 2, 0)
+-  camera.updateMatrixWorld()
+-  const drawn = (boulders: Boulders) =>
+-    (boulders.pictured.children as THREE.InstancedMesh[]).flatMap((mesh) =>
+-      mesh.visible
+-        ? Array.from({ length: mesh.count }, (_, index) => ({
+-            geometry: mesh.geometry,
+-            s: -(mesh.instanceMatrix.array[index * 16 + 14] ?? 0),
+-            size: (mesh.instanceMatrix.array[index * 16] ?? 0) * span,
+-          }))
+-        : [],
+-    )
+-
+-  test('every plant is drawn once, never coarser than its size in the picture allows', () => {
+-    const { boulders, geometry, steps } = grown()
+-    const row = Array.from({ length: 200 }, (_, index) =>
+-      at(8 + index * 6, 0.5 + (index % 7) * 0.4),
+-    )
+-    boulders.add(row, flat, 'near')
+-    boulders.sort(camera, sun)
+-    const all = drawn(boulders)
+-    expect(all).toHaveLength(row.length)
+-    expect(new Set(all.map(({ s }) => s)).size).toBe(row.length)
+-    const used = new Set<THREE.BufferGeometry>()
+-    const lens = leanFocal / Math.tan(Math.PI / 6)
+-    for (const plant of all) {
+-      used.add(plant.geometry)
+-      const pixels = (plant.size * lens) / plant.s
+-      const step = steps.find((entry) => entry.geometries[0] === plant.geometry)
+-      if (step) expect(pixels).toBeLessThan(step.pixels)
+-      else expect(plant.geometry).toBe(geometry)
+-    }
+-    expect(used.size).toBe(steps.length + 1)
+-  })
+-
+-  test('small plants change earlier than large ones, and a long lens holds the change back', () => {
+-    const { boulders, geometry } = grown()
+-    boulders.add([at(60, 0.6), at(62, 6)], flat, 'near')
+-    boulders.sort(camera, sun)
+-    const full = () =>
+-      drawn(boulders)
+-        .filter((plant) => plant.geometry === geometry)
+-        .map(({ s }) => s)
+-    expect(full()).toEqual([62])
+-    camera.zoom = 8
+-    boulders.sort(camera, sun)
+-    expect(full().sort()).toEqual([60, 62])
+-    camera.zoom = 1
+-  })
+-
+-  test('loose stones share one list, shaped for the largest of them in the picture', () => {
+-    const { boulders, geometry, steps } = grown()
+-    boulders.add([at(200, 0.4), at(260, 0.5)], flat, 'loose')
+-    const loose = () =>
+-      (boulders.group.children as THREE.InstancedMesh[]).filter((mesh) => mesh.isInstancedMesh)
+-    boulders.sort(camera, sun)
+-    expect(loose()).toHaveLength(1)
+-    expect(loose()[0]?.geometry).toBe(steps.at(-1)?.geometries[0] as THREE.BufferGeometry)
+-    boulders.add([at(9, 0.5)], flat, 'loose')
+-    boulders.sort(camera, sun)
+-    expect(loose()).toHaveLength(1)
+-    expect(loose()[0]?.geometry).toBe(geometry)
+-  })
+-
+-  test('plants in open country never take a step made for less than 50 pixels', () => {
+-    const { boulders, geometry, steps } = grown()
+-    const standing = () => boulders.stand([at(80, 2)], 0).map((mesh) => mesh.geometry)
+-    const first = steps[0] as (typeof steps)[number]
+-    expect(standing()).toEqual([
+-      first.pixels >= 50 ? (first.geometries[0] as THREE.BufferGeometry) : geometry,
+-    ])
+-    first.pixels = 14
+-    expect(standing()).toEqual([geometry])
+-  })
+-
+-  test('the shadow copy of a rock stays within two centimetres, so the rock never shades itself', () => {
+-    const rng = random(11)
+-    const rock = new THREE.IcosahedronGeometry(1, 6)
+-    const lumps = Array.from({ length: 5 }, () => [rng() * 4, rng() * 6, rng() * 4] as const)
+-    const at = rock.getAttribute('position')
+-    const point = new THREE.Vector3()
+-    for (let vertex = 0; vertex < at.count; vertex++) {
+-      point.fromBufferAttribute(at, vertex)
+-      const lump = lumps.reduce(
+-        (sum, [x, y, z]) => sum + Math.sin(point.x * x + point.y * y + point.z * z) * 0.05,
+-        1,
+-      )
+-      at.setXYZ(vertex, point.x * lump, point.y * lump, point.z * lump)
+-    }
+-    rock.deleteAttribute('normal')
+-    rock.deleteAttribute('uv')
+-    const solid = mergeVertices(rock)
+-    const size = 3.4
+-    const cast = coarseCopy(solid, span, size, true)
+-    expect(triangles(cast)).toBeLessThan(triangles(solid))
+-    const corners = cast.getAttribute('position')
+-    const index = cast.index as THREE.BufferAttribute
+-    const faces = Array.from({ length: index.count / 3 }, (_, face) =>
+-      new THREE.Triangle().setFromAttributeAndIndices(
+-        corners,
+-        index.getX(face * 3),
+-        index.getX(face * 3 + 1),
+-        index.getX(face * 3 + 2),
+-      ),
+-    )
+-    const near = new THREE.Vector3()
+-    const full = solid.getAttribute('position')
+-    let worst = 0
+-    for (let vertex = 0; vertex < full.count; vertex++) {
+-      point.fromBufferAttribute(full, vertex)
+-      let least = Number.POSITIVE_INFINITY
+-      for (const face of faces)
+-        least = Math.min(least, face.closestPointToPoint(point, near).distanceTo(point))
+-      worst = Math.max(worst, least)
+-    }
+-    expect((worst * size) / span).toBeLessThan(0.02)
+-  })
+-
+-  test('the shadow takes the coarse copy made for the size of a shadow dot', () => {
+-    const { boulders, cast, geometry } = grown()
+-    boulders.add([at(10, 1)], flat, 'near')
+-    const casting = boulders.group.children.filter((mesh) => mesh.castShadow) as THREE.Mesh[]
+-    expect(casting.map((mesh) => mesh.geometry)).toEqual([cast])
+-    expect(triangles(cast)).toBeLessThan(triangles(geometry))
+-  })
+-})
+diff --git a/src/game/lean-plants.ts b/src/game/lean-plants.ts
+deleted file mode 100644
+index 91286b2..0000000
+--- a/src/game/lean-plants.ts
++++ /dev/null
+@@ -1,248 +0,0 @@
+-import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
+-import * as THREE from 'three'
+-
+-export const leanSteps = {
+-  lines: 1700,
+-  sizes: [50, 14, 7, 4.5],
+-  crowd: [1, 3, 4, 3, 2],
+-  slip: 0.5,
+-  leafSlip: 0.9,
+-  card: 4.5,
+-  fewest: 6,
+-  least: 24,
+-  spread: 0.5,
+-  gain: 0.85,
+-  dot: { solid: 0.02, plant: 0.1 },
+-} as const
+-
+-export const leanFocal = leanSteps.lines / 2
+-
+-export interface PlantStep {
+-  pixels: number
+-  geometries: THREE.BufferGeometry[]
+-}
+-
+-export const breath = () => new Promise<void>((resolve) => setTimeout(resolve))
+-
+-export interface Pieces {
+-  of: Uint32Array
+-  count: number
+-}
+-
+-export function piecesOf(index: ArrayLike<number>, vertices: number): Pieces {
+-  const root = Uint32Array.from({ length: vertices }, (_, vertex) => vertex)
+-  const find = (vertex: number) => {
+-    let at = vertex
+-    while (root[at] !== at) {
+-      root[at] = root[root[at] as number] as number
+-      at = root[at] as number
+-    }
+-    return at
+-  }
+-  for (let at = 0; at < index.length; at += 3) {
+-    const first = find(index[at] as number)
+-    root[find(index[at + 1] as number)] = first
+-    root[find(index[at + 2] as number)] = first
+-  }
+-  const names = new Map<number, number>()
+-  const of = new Uint32Array(index.length / 3)
+-  for (let triangle = 0; triangle < of.length; triangle++) {
+-    const at = find(index[triangle * 3] as number)
+-    let name = names.get(at)
+-    if (name === undefined) {
+-      name = names.size
+-      names.set(at, name)
+-    }
+-    of[triangle] = name
+-  }
+-  return { of, count: names.size }
+-}
+-
+-interface Piece {
+-  centre: THREE.Vector3
+-  size: number
+-}
+-
+-function measure(geometry: THREE.BufferGeometry, index: ArrayLike<number>, pieces: Pieces) {
+-  const position = geometry.getAttribute('position')
+-  const boxes = Array.from({ length: pieces.count }, () => new THREE.Box3())
+-  const point = new THREE.Vector3()
+-  for (let at = 0; at < index.length; at++)
+-    boxes[pieces.of[Math.floor(at / 3)] as number]?.expandByPoint(
+-      point.fromBufferAttribute(position, index[at] as number),
+-    )
+-  return boxes.map(
+-    (box): Piece => ({
+-      centre: box.getCenter(new THREE.Vector3()),
+-      size: box.getSize(point).length() / Math.SQRT2,
+-    }),
+-  )
+-}
+-
+-export function spreadOrder(points: readonly THREE.Vector3[]) {
+-  const order: number[] = []
+-  if (!points.length) return order
+-  const middle = points
+-    .reduce((sum, point) => sum.add(point), new THREE.Vector3())
+-    .divideScalar(points.length)
+-  const apart = points.map((point) => point.distanceTo(middle) + 1e6)
+-  for (let turn = 0; turn < points.length; turn++) {
+-    let next = 0
+-    for (let at = 1; at < points.length; at++)
+-      if ((apart[at] as number) > (apart[next] as number)) next = at
+-    order.push(next)
+-    const chosen = points[next] as THREE.Vector3
+-    for (let at = 0; at < points.length; at++)
+-      apart[at] = Math.min(apart[at] as number, chosen.distanceTo(points[at] as THREE.Vector3))
+-    apart[next] = Number.NEGATIVE_INFINITY
+-  }
+-  return order
+-}
+-
+-function compact(geometry: THREE.BufferGeometry, index: Uint32Array) {
+-  const [remap, count] = MeshoptSimplifier.compactMesh(index)
+-  const lean = new THREE.BufferGeometry()
+-  for (const [name, source] of Object.entries(geometry.attributes)) {
+-    const attribute = source as THREE.BufferAttribute
+-    const size = attribute.itemSize
+-    const values = new (attribute.array.constructor as new (length: number) => THREE.TypedArray)(
+-      count * size,
+-    )
+-    for (let vertex = 0; vertex < remap.length; vertex++) {
+-      const to = remap[vertex] as number
+-      if (to === 0xffffffff) continue
+-      for (let part = 0; part < size; part++)
+-        values[to * size + part] = attribute.array[vertex * size + part] as number
+-    }
+-    lean.setAttribute(name, new THREE.BufferAttribute(values, size, attribute.normalized))
+-  }
+-  lean.setIndex(new THREE.BufferAttribute(Uint16Array.from(index), 1))
+-  return lean
+-}
+-
+-function simplified(geometry: THREE.BufferGeometry, wanted: number, slip: number) {
+-  const index = geometry.index as THREE.BufferAttribute
+-  const [kept] = MeshoptSimplifier.simplify(
+-    Uint32Array.from(index.array),
+-    geometry.getAttribute('position').array as Float32Array,
+-    3,
+-    Math.min(index.count, wanted * 3),
+-    slip,
+-    ['ErrorAbsolute'],
+-  )
+-  return kept
+-}
+-
+-function thinned(geometry: THREE.BufferGeometry, pieces: Pieces, cards: Piece[], keep: number) {
+-  const index = (geometry.index as THREE.BufferAttribute).array
+-  const order = spreadOrder(cards.map(({ centre }) => centre))
+-  const kept = new Uint8Array(pieces.count)
+-  const wanted = Math.min(pieces.count, Math.max(leanSteps.fewest, Math.ceil(pieces.count * keep)))
+-  for (const piece of order.slice(0, wanted)) kept[piece] = 1
+-  const chosen: number[] = []
+-  const owner = new Int32Array(geometry.getAttribute('position').count).fill(-1)
+-  for (let triangle = 0; triangle < pieces.of.length; triangle++) {
+-    const piece = pieces.of[triangle] as number
+-    if (!kept[piece]) continue
+-    for (let corner = 0; corner < 3; corner++) {
+-      const vertex = index[triangle * 3 + corner] as number
+-      owner[vertex] = piece
+-      chosen.push(vertex)
+-    }
+-  }
+-  const grown = geometry.clone()
+-  const position = grown.getAttribute('position')
+-  const growth = (pieces.count / wanted) ** leanSteps.spread
+-  const box = new THREE.Box3().setFromBufferAttribute(position as THREE.BufferAttribute)
+-  const middle = box.getCenter(new THREE.Vector3())
+-  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5)
+-  const mean = cards.reduce((sum, { size }) => sum + size, 0) / cards.length / 2
+-  const drawn = (reach: number) => {
+-    const room = Math.max(reach - mean, reach * 0.2)
+-    return Math.max(0.3, Math.min(1, (reach - mean * growth) / room))
+-  }
+-  const pull = new THREE.Vector3(drawn(half.x), drawn(half.y), drawn(half.z))
+-  const point = new THREE.Vector3()
+-  const seat = new THREE.Vector3()
+-  for (let vertex = 0; vertex < position.count; vertex++) {
+-    const card = cards[owner[vertex] as number]
+-    if (!card) continue
+-    seat.copy(card.centre).sub(middle).multiply(pull).add(middle)
+-    point.fromBufferAttribute(position, vertex).sub(card.centre).multiplyScalar(growth).add(seat)
+-    position.setXYZ(vertex, point.x, point.y, point.z)
+-  }
+-  grown.setIndex(new THREE.BufferAttribute(Uint32Array.from(chosen), 1))
+-  return { grown, wanted }
+-}
+-
+-export function leaner(
+-  geometry: THREE.BufferGeometry,
+-  span: number,
+-  pixels: number,
+-  solid = false,
+-) {
+-  const index = geometry.index
+-  if (!index || index.count / 3 <= leanSteps.least) return geometry
+-  const pixel = span / pixels
+-  const slip = pixel * leanSteps.slip
+-  const pieces = piecesOf(index.array, geometry.getAttribute('position').count)
+-  if (solid || pieces.count < leanSteps.fewest * 2) {
+-    const kept = simplified(geometry, 4, slip)
+-    return kept.length < index.count ? compact(geometry, kept) : geometry
+-  }
+-  const cards = measure(geometry, index.array, pieces)
+-  const mean = cards.reduce((sum, { size }) => sum + size, 0) / cards.length
+-  const keep = Math.min(1, (mean / pixel / leanSteps.card) ** 2)
+-  const { grown, wanted } = thinned(geometry, pieces, cards, keep)
+-  return compact(grown, simplified(grown, wanted * 2, pixel * leanSteps.leafSlip))
+-}
+-
+-const trianglesOf = (geometries: readonly THREE.BufferGeometry[]) =>
+-  geometries.reduce((sum, { index }) => sum + (index?.count ?? 0) / 3, 0)
+-
+-export function shapeStep(
+-  parts: readonly { geometry: THREE.BufferGeometry; solid?: boolean }[],
+-  span: number,
+-  pixels: number,
+-): PlantStep {
+-  return {
+-    pixels,
+-    geometries: parts.map(({ geometry, solid }) => leaner(geometry, span, pixels, solid)),
+-  }
+-}
+-
+-function costOf(full: number, steps: readonly PlantStep[]) {
+-  return leanSteps.crowd.reduce((sum, crowd, band) => {
+-    const below = leanSteps.sizes[band - 1] ?? Number.POSITIVE_INFINITY
+-    const shown = steps.filter(({ pixels }) => pixels >= below).at(-1)
+-    return sum + crowd * (shown ? trianglesOf(shown.geometries) : full)
+-  }, 0)
+-}
+-
+-export function bestSteps(
+-  parts: readonly { geometry: THREE.BufferGeometry }[],
+-  steps: readonly PlantStep[],
+-): readonly PlantStep[] {
+-  const own = new Set(parts.map(({ geometry }) => geometry))
+-  const full = trianglesOf([...own])
+-  let kept: readonly PlantStep[] = []
+-  const compare = (sets: readonly (readonly PlantStep[])[]) => {
+-    const [least] = [...sets].sort((a, b) => costOf(full, a) - costOf(full, b))
+-    if (least && costOf(full, least) < costOf(full, kept) * leanSteps.gain) kept = least
+-  }
+-  compare(steps.map((step) => [step]))
+-  compare(steps.flatMap((step, index) => steps.slice(index + 1).map((other) => [step, other])))
+-  for (const step of steps)
+-    if (!kept.includes(step))
+-      for (const geometry of step.geometries) if (!own.has(geometry)) geometry.dispose()
+-  return kept
+-}
+-
+-export function coarseCopy(
+-  geometry: THREE.BufferGeometry,
+-  span: number,
+-  size: number,
+-  solid = false,
+-) {
+-  return leaner(geometry, span, size / leanSteps.dot[solid ? 'solid' : 'plant'], solid)
+-}
+diff --git a/src/game/mesh-steps.test.ts b/src/game/mesh-steps.test.ts
+deleted file mode 100644
+index 96174c7..0000000
+--- a/src/game/mesh-steps.test.ts
++++ /dev/null
+@@ -1,78 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { coarseFrom } from './coarse-ground'
+-import { leanFocal } from './lean-plants'
+-import { type ShapeStep, SteppedMeshes } from './mesh-steps'
+-import { fernDetails, fernGeometry, palmDetails, palmGeometry } from './palms'
+-
+-const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 5000)
+-const focal = leanFocal / Math.tan(Math.PI / 6)
+-
+-test('a tile of palms takes the coarsest shape whose error stays under half a pixel', () => {
+-  const steps: ShapeStep[] = palmDetails.map((detail) => ({
+-    error: detail.error,
+-    geometry: palmGeometry(1, detail),
+-  }))
+-  const mesh = new THREE.InstancedMesh(
+-    steps[0]?.geometry as THREE.BufferGeometry,
+-    new THREE.MeshBasicMaterial(),
+-    2,
+-  )
+-  mesh.setMatrixAt(0, new THREE.Matrix4())
+-  mesh.setMatrixAt(1, new THREE.Matrix4().makeTranslation(3, 0, -100))
+-  const tile = new THREE.Group()
+-  tile.position.z = -5000
+-  tile.add(mesh)
+-  const field = new SteppedMeshes()
+-  field.add(mesh, steps)
+-  const near = (mesh.boundingBox as THREE.Box3).max.z
+-  const chosen = (away: number) => {
+-    camera.position.set(0, 2, -5000 + near + away)
+-    field.choose(camera)
+-    return steps.findIndex(({ geometry }) => geometry === mesh.geometry)
+-  }
+-  expect(chosen(0)).toBe(0)
+-  for (const [index, { error }] of steps.entries()) {
+-    const from = coarseFrom(error, focal)
+-    if (index) expect(chosen(from - 1)).toBe(index - 1)
+-    expect(chosen(from + 1)).toBe(index)
+-  }
+-  mesh.dispose()
+-  expect(field.size).toBe(0)
+-})
+-
+-test('the coarser palms and ferns keep the size, the leaf cover and the attributes of the full ones', () => {
+-  const cover = (geometry: THREE.BufferGeometry) => {
+-    const at = geometry.getAttribute('position') as THREE.BufferAttribute
+-    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+-    let sum = 0
+-    for (let index = Number(geometry.userData.trunk ?? 0); index < at.count; index += 3) {
+-      a.fromBufferAttribute(at, index)
+-      b.fromBufferAttribute(at, index + 1).sub(a)
+-      c.fromBufferAttribute(at, index + 2).sub(a)
+-      sum += b.cross(c).length() / 2
+-    }
+-    return sum
+-  }
+-  for (const [details, build] of [
+-    [palmDetails, palmGeometry],
+-    [fernDetails, fernGeometry],
+-  ] as const) {
+-    const full = build(1)
+-    full.computeBoundingBox()
+-    let last = Number.POSITIVE_INFINITY
+-    for (const detail of details) {
+-      const lean = build(1, detail)
+-      lean.computeBoundingBox()
+-      const count = lean.getAttribute('position').count
+-      expect(count).toBeLessThan(last)
+-      last = count
+-      expect(Object.keys(lean.attributes)).toEqual(Object.keys(full.attributes))
+-      expect(cover(lean) / cover(full)).toBeGreaterThan(0.85)
+-      expect(cover(lean) / cover(full)).toBeLessThan(1.15)
+-      const [box, whole] = [lean.boundingBox, full.boundingBox] as [THREE.Box3, THREE.Box3]
+-      expect(box.min.distanceTo(whole.min)).toBeLessThan(detail.error * 4 + 0.001)
+-      expect(box.max.distanceTo(whole.max)).toBeLessThan(detail.error * 4 + 0.001)
+-    }
+-  }
+-})
+diff --git a/src/game/mesh-steps.ts b/src/game/mesh-steps.ts
+deleted file mode 100644
+index b26c41a..0000000
+--- a/src/game/mesh-steps.ts
++++ /dev/null
+@@ -1,39 +0,0 @@
+-import * as THREE from 'three'
+-import { coarseFrom } from './coarse-ground'
+-import { leanFocal } from './lean-plants'
+-
+-export interface ShapeStep {
+-  geometry: THREE.BufferGeometry
+-  error: number
+-}
+-
+-interface Stepped {
+-  mesh: THREE.InstancedMesh
+-  steps: readonly ShapeStep[]
+-  box: THREE.Box3
+-}
+-
+-const eye = new THREE.Vector3()
+-
+-export class SteppedMeshes {
+-  private held = new Set<Stepped>()
+-  get size() {
+-    return this.held.size
+-  }
+-  add(mesh: THREE.InstancedMesh, steps: readonly ShapeStep[]) {
+-    mesh.computeBoundingBox()
+-    const stepped = { mesh, steps, box: (mesh.boundingBox as THREE.Box3).clone() }
+-    this.held.add(stepped)
+-    mesh.addEventListener('dispose', () => this.held.delete(stepped))
+-  }
+-  choose(camera: THREE.Camera) {
+-    const focal = (camera.projectionMatrix.elements[5] as number) * leanFocal
+-    for (const { mesh, steps, box } of this.held) {
+-      if (!mesh.parent) continue
+-      const away = box.distanceToPoint(eye.copy(camera.position).sub(mesh.parent.position))
+-      let chosen = steps[0] as ShapeStep
+-      for (const step of steps) if (away >= coarseFrom(step.error, focal)) chosen = step
+-      if (mesh.geometry !== chosen.geometry) mesh.geometry = chosen.geometry
+-    }
+-  }
+-}
+diff --git a/src/game/open-ground.ts b/src/game/open-ground.ts
+index 3bfecf4..f606a11 100644
+--- a/src/game/open-ground.ts
++++ b/src/game/open-ground.ts
+@@ -142,7 +142,7 @@ function gridIndices(cells: number) {
+   if (known) return known
+   const line = cells + 1
+   const vertices = line * line + line * 4
+-  const indices = indexRoom(vertices, cells * cells * 6 + cells * 24)
++  const indices = indexRoom(vertices, cells * cells * 6 + cells * 48)
+   let filled = 0
+   for (let row = 0; row < cells; row++)
+     for (let column = 0; column < cells; column++) {
+@@ -154,14 +154,12 @@ function gridIndices(cells: number) {
+     const from = edgeStart(edge, cells)
+     const stride = edge < 2 ? 1 : line
+     const first = line * line + edge * line
+-    const turned = edge === 0 || edge === 3
+     for (let along = 0; along < cells; along++) {
+       const a = from + along * stride
+       const b = a + stride
+       const c = first + along
+       const d = c + 1
+-      for (const corner of turned ? [a, c, b, b, c, d] : [a, b, c, b, d, c])
+-        indices[filled++] = corner
++      for (const corner of [a, b, c, b, d, c, a, c, b, b, c, d]) indices[filled++] = corner
+     }
+   }
+   grids.set(cells, indices)
+diff --git a/src/game/palms.ts b/src/game/palms.ts
+index 19ab326..480dc40 100644
+--- a/src/game/palms.ts
++++ b/src/game/palms.ts
+@@ -10,38 +10,6 @@ export function palmDepth(size: number, slope: number) {
+   return 0.05 + slope * palmLayout.trunk * (1 + palmTrunk.flare) * 1.07 * size
+ }
+ 
+-export interface FrondDetail {
+-  segments: number
+-  levels?: readonly number[]
+-  sides?: number
+-  error: number
+-}
+-
+-const fullFronds: FrondDetail = { segments: 7, error: 0 }
+-
+-export const palmDetails: readonly FrondDetail[] = [
+-  fullFronds,
+-  { segments: 4, levels: [0, 1, 2, 4, 9, 15, 22], sides: 6, error: 0.08 },
+-  { segments: 3, levels: [0, 2, 11, 22], sides: 4, error: 0.14 },
+-  { segments: 2, levels: [0, 2, 22], sides: 3, error: 0.3 },
+-]
+-
+-export const fernDetails: readonly FrondDetail[] = [
+-  fullFronds,
+-  { segments: 4, error: 0.022 },
+-  { segments: 3, error: 0.04 },
+-  { segments: 2, error: 0.09 },
+-]
+-
+-const spreadAt = (along: number) =>
+-  Math.sin(Math.PI * Math.min(1, along * 1.08)) ** 0.7 * (1 - along * 0.35)
+-
+-function areaOf(segments: number) {
+-  let sum = 0
+-  for (let index = 1; index < segments; index++) sum += spreadAt(index / segments)
+-  return sum / segments
+-}
+-
+ function leaf(
+   positions: number[],
+   colors: number[],
+@@ -52,9 +20,8 @@ function leaf(
+   droop: number,
+   width: number,
+   tone: THREE.Color,
+-  segments: number,
+ ) {
+-  const fill = areaOf(fullFronds.segments) / areaOf(segments)
++  const segments = 7
+   const outX = Math.sin(yaw)
+   const outZ = Math.cos(yaw)
+   const rows: [THREE.Vector3, THREE.Vector3, number][] = []
+@@ -62,7 +29,7 @@ function leaf(
+     const along = index / segments
+     const reach = length * along
+     const lift = rise * along - droop * along * along
+-    const spread = width * fill * spreadAt(along)
++    const spread = width * Math.sin(Math.PI * Math.min(1, along * 1.08)) ** 0.7 * (1 - along * 0.35)
+     const centreX = root.x + outX * reach
+     const centreZ = root.z + outZ * reach
+     const y = root.y + lift
+@@ -102,13 +69,7 @@ function leaf(
+   }
+ }
+ 
+-function finish(
+-  positions: number[],
+-  colors: number[],
+-  trunk: number,
+-  ground: 0 | 1,
+-  segments: number,
+-) {
++function finish(positions: number[], colors: number[], trunk: number, ground: 0 | 1) {
+   const geometry = new THREE.BufferGeometry()
+   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+@@ -117,7 +78,7 @@ function finish(
+     const n = vertex - trunk
+     const corner = n % 6
+     const tip = corner === 2 || corner === 4 || corner === 5
+-    blades[vertex * 3] = ((Math.floor(n / 12) % segments) + Number(tip)) / segments
++    blades[vertex * 3] = ((Math.floor(n / 12) % 7) + Number(tip)) / 7
+     blades[vertex * 3 + 1] =
+       corner === 0 || corner === 2 || corner === 5 ? (n % 12 < 6 ? -1 : 1) : 0
+     blades[vertex * 3 + 2] = ground
+@@ -127,7 +88,7 @@ function finish(
+   return geometry
+ }
+ 
+-export function palmGeometry(seed: number, detail: FrondDetail = fullFronds) {
++export function palmGeometry(seed: number) {
+   const rng = random(seed * 613 + 41)
+   const positions: number[] = []
+   const colors: number[] = []
+@@ -135,9 +96,7 @@ export function palmGeometry(seed: number, detail: FrondDetail = fullFronds) {
+   const lean = 0.6 + rng() * 1.4
+   const heading = rng() * Math.PI * 2
+   const bark = new THREE.Color('#6f6253')
+-  const { rings, flare, scar } = palmTrunk
+-  const { segments, levels, sides = palmTrunk.sides } = detail
+-  const stops = levels ?? Array.from({ length: rings + 1 }, (_, index) => index)
++  const { rings, sides, flare, scar } = palmTrunk
+   const core = (along: number) => {
+     const bend = lean * along * along
+     return new THREE.Vector3(Math.sin(heading) * bend, height * along, Math.cos(heading) * bend)
+@@ -146,19 +105,13 @@ export function palmGeometry(seed: number, detail: FrondDetail = fullFronds) {
+     const along = index / rings
+     const root = Math.max(0, 1 - along * 9)
+     return (
+-      palmLayout.trunk *
+-      (1 - along * 0.45) *
+-      (1 + flare * root * root) *
+-      (levels ? 1.035 : index % 2 ? 1 : 1.07)
++      palmLayout.trunk * (1 - along * 0.45) * (1 + flare * root * root) * (index % 2 ? 1 : 1.07)
+     )
+   }
+   const outward: THREE.Vector3[] = []
+-  for (let stop = 1; stop < stops.length; stop++) {
+-    const index = stops[stop - 1] as number
+-    const next = stops[stop] as number
+-    const mark = levels ? (1 + scar) / 2 : index % 2 ? 1 : scar
+-    const shade = mark * (0.8 + 0.2 * ((index + next - 1) / 2 / rings))
+-    const ends = [index, next].map((level) => ({
++  for (let index = 0; index < rings; index++) {
++    const shade = (index % 2 ? 1 : scar) * (0.8 + 0.2 * (index / rings))
++    const ends = [index, index + 1].map((level) => ({
+       centre: core(level / rings),
+       radius: girth(level),
+     }))
+@@ -195,10 +148,9 @@ export function palmGeometry(seed: number, detail: FrondDetail = fullFronds) {
+       upright ? 2.6 + rng() : 2.8 + rng() * 1.8,
+       0.55 + rng() * 0.2,
+       tone,
+-      segments,
+     )
+   }
+-  const geometry = finish(positions, colors, outward.length, 0, segments)
++  const geometry = finish(positions, colors, outward.length, 0)
+   const normals = geometry.getAttribute('normal')
+   for (const [index, facing] of outward.entries())
+     normals.setXYZ(index, facing.x, facing.y, facing.z)
+@@ -206,7 +158,7 @@ export function palmGeometry(seed: number, detail: FrondDetail = fullFronds) {
+   return geometry
+ }
+ 
+-export function fernGeometry(seed: number, { segments }: FrondDetail = fullFronds) {
++export function fernGeometry(seed: number) {
+   const rng = random(seed * 271 + 7)
+   const positions: number[] = []
+   const colors: number[] = []
+@@ -222,9 +174,8 @@ export function fernGeometry(seed: number, { segments }: FrondDetail = fullFrond
+       0.55 + rng() * 0.4,
+       0.2 + rng() * 0.08,
+       new THREE.Color().setHSL(0.26 + rng() * 0.06, 0.45, 0.1 + rng() * 0.07),
+-      segments,
+     )
+-  return finish(positions, colors, 0, 1, segments)
++  return finish(positions, colors, 0, 1)
+ }
+ 
+ export function palmMaterial(wind: THREE.IUniform) {
+diff --git a/src/game/roaming-meadow.test.ts b/src/game/roaming-meadow.test.ts
+index d8b49ef..11797a0 100644
+--- a/src/game/roaming-meadow.test.ts
++++ b/src/game/roaming-meadow.test.ts
+@@ -223,42 +223,3 @@ test('no step of the origin sends the meadow whole while driving, and the card a
+   dispose()
+   uploads.clear()
+ })
+-
+-test('only the cells of the roaming meadow in the picture are drawn, and none of their blades is missing', () => {
+-  const { world, meadow, settle, blades, dispose } = fixture()
+-  const s = 900
+-  const x = world.road(s).x - 220
+-  settle(x, s)
+-  const capacity = meadow.mesh.count
+-  const key = ({ x, z }: THREE.Vector3) => `${x.toFixed(2)},${z.toFixed(2)}`
+-  const all = blades()
+-  const middle = all.reduce((sum, { y }) => sum + y, 0) / all.length
+-  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
+-  const view = new THREE.Frustum()
+-  for (const yaw of [0, 1.1, 2.4, Math.PI, 4.2]) {
+-    camera.position.set(x, middle + 2, -s)
+-    camera.rotation.set(0, yaw, 0)
+-    camera.updateMatrixWorld()
+-    meadow.cull(camera)
+-    expect(meadow.mesh.count).toBeLessThan(capacity * 0.5)
+-    expect(meadow.mesh.count).toBeGreaterThan(0)
+-    view.setFromProjectionMatrix(
+-      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+-    )
+-    const drawn = new Set(blades().map(key))
+-    for (const blade of all) if (view.containsPoint(blade)) expect(drawn.has(key(blade))).toBe(true)
+-  }
+-  const versions = meadow.mesh.instanceMatrix.version
+-  meadow.cull(camera)
+-  expect(meadow.mesh.instanceMatrix.version).toBe(versions)
+-  meadow.mesh.count = capacity
+-  expect(blades().map(key).sort()).toEqual(all.map(key).sort())
+-  settle(x + 60, s + 40)
+-  meadow.mesh.count = capacity
+-  const moved = blades().map(key).sort()
+-  meadow.reset()
+-  settle(x + 60, s + 40)
+-  meadow.mesh.count = capacity
+-  expect(blades().map(key).sort()).toEqual(moved)
+-  dispose()
+-})
+diff --git a/src/game/roaming-meadow.ts b/src/game/roaming-meadow.ts
+index eafe253..41e8882 100644
+--- a/src/game/roaming-meadow.ts
++++ b/src/game/roaming-meadow.ts
+@@ -13,7 +13,6 @@ export const roamingLayout = {
+   roadsideFull: 34,
+   budget: 1,
+   check: 8,
+-  margin: 2,
+ }
+ 
+ export interface MeadowPalette {
+@@ -41,13 +40,6 @@ export class RoamingMeadow {
+   anchor = 0
+   private whole = true
+   private ahead = new BufferSwap<THREE.InstancedBufferAttribute>(16)
+-  private blocks: Int32Array
+-  private filled: Uint8Array
+-  private levels: Float32Array
+-  private seen: Uint8Array
+-  private sight = new THREE.Frustum()
+-  private view = new THREE.Matrix4()
+-  private ball = new THREE.Sphere()
+   private spans: {
+     matrix: { start: number; count: number }
+     color: { start: number; count: number }
+@@ -81,10 +73,6 @@ export class RoamingMeadow {
+       this.mesh.setColorAt(index, this.color.setRGB(1, 1, 1))
+     }
+     const per = this.perCell
+-    this.blocks = Int32Array.from({ length: cells }, (_, slot) => slot)
+-    this.filled = new Uint8Array(cells)
+-    this.levels = new Float32Array(cells * 2)
+-    this.seen = new Uint8Array(cells)
+     this.spans = Array.from({ length: cells }, (_, slot) => ({
+       matrix: { start: slot * per * 16, count: per * 16 },
+       color: { start: slot * per * 3, count: per * 3 },
+@@ -105,20 +93,20 @@ export class RoamingMeadow {
+     this.mesh.instanceColor?.clearUpdateRanges()
+   }
+ 
+-  private send(block: number) {
++  private send(slot: number) {
+     if (this.whole) return
+-    const span = this.spans[block]
++    const span = this.spans[slot]
+     if (!span) return
+     const per = this.perCell
+     const matrices = this.mesh.instanceMatrix.updateRanges
+     if (!matrices.includes(span.matrix)) {
+-      span.matrix.start = block * per * 16
++      span.matrix.start = slot * per * 16
+       span.matrix.count = per * 16
+       matrices.push(span.matrix)
+     }
+     const colors = this.mesh.instanceColor?.updateRanges
+     if (colors && !colors.includes(span.color)) {
+-      span.color.start = block * per * 3
++      span.color.start = slot * per * 3
+       span.color.count = per * 3
+       colors.push(span.color)
+     }
+@@ -127,10 +115,9 @@ export class RoamingMeadow {
+   reset() {
+     this.columns.fill(Number.NaN)
+     this.rows.fill(Number.NaN)
+-    this.filled.fill(0)
+     this.part = null
+     this.sendWhole()
+-    for (let index = 0; index < this.capacity; index++) this.mesh.setMatrixAt(index, this.hidden)
++    for (let index = 0; index < this.mesh.count; index++) this.mesh.setMatrixAt(index, this.hidden)
+     this.mesh.instanceMatrix.needsUpdate = true
+   }
+ 
+@@ -154,7 +141,7 @@ export class RoamingMeadow {
+           const filled = this.fill(slot, column, row, deadline)
+           this.columns[slot] = filled ? column : Number.NaN
+           this.rows[slot] = filled ? row : Number.NaN
+-          this.send(this.blocks[slot] as number)
++          this.send(slot)
+         }
+     return this.finish(changed)
+   }
+@@ -175,7 +162,7 @@ export class RoamingMeadow {
+     this.mesh.position.z = -next
+     const live = this.mesh.instanceMatrix
+     this.shift(live.array, shift)
+-    this.mesh.instanceMatrix = this.ahead.swap(live, this.capacity)
++    this.mesh.instanceMatrix = this.ahead.swap(live, this.mesh.count)
+     if (this.mesh.instanceMatrix !== live) return this.listen(this.mesh.instanceMatrix)
+     this.sendWhole()
+     live.needsUpdate = true
+@@ -190,80 +177,18 @@ export class RoamingMeadow {
+   }
+ 
+   private shift(values: THREE.TypedArray, shift: number) {
+-    for (let index = 0; index < this.capacity; index++)
++    for (let index = 0; index < this.mesh.count; index++)
+       values[index * 16 + 14] = (values[index * 16 + 14] ?? 0) + shift
+   }
+ 
+-  private get capacity() {
+-    return this.perCell * this.blocks.length
+-  }
+-
+-  private sees(slot: number) {
+-    if (!this.filled[slot]) return false
+-    const { cell, margin } = roamingLayout
+-    const { columns, rows, levels, ball, part } = this
+-    const column = columns[slot] as number
+-    const row = rows[slot] as number
+-    if (Number.isNaN(column) || part?.slot === slot) return true
+-    const low = levels[slot * 2] as number
+-    const high = levels[slot * 2 + 1] as number
+-    ball.center.set((column + 0.5) * cell, (low + high) / 2, -(row + 0.5) * cell)
+-    ball.radius = Math.hypot(cell / 2, cell / 2, (high - low) / 2) + margin
+-    return this.sight.intersectsSphere(ball)
+-  }
+-
+-  private swap(first: number, other: number) {
+-    const swapped = (values: THREE.TypedArray, size: number) => {
+-      const length = this.perCell * size
+-      const a = first * length
+-      const b = other * length
+-      for (let at = 0; at < length; at++) {
+-        const held = values[a + at] as number
+-        values[a + at] = values[b + at] as number
+-        values[b + at] = held
+-      }
+-    }
+-    swapped(this.mesh.instanceMatrix.array, 16)
+-    if (this.mesh.instanceColor) swapped(this.mesh.instanceColor.array, 3)
+-    this.send(first)
+-    this.send(other)
+-  }
+-
+-  cull(camera: THREE.Camera) {
+-    this.view.compose(camera.position, camera.quaternion, camera.scale).invert()
+-    this.view.premultiply(camera.projectionMatrix)
+-    this.sight.setFromProjectionMatrix(this.view)
+-    const { blocks, seen } = this
+-    let shown = 0
+-    for (let slot = 0; slot < blocks.length; slot++) {
+-      seen[slot] = this.sees(slot) ? 1 : 0
+-      shown += seen[slot] as number
+-    }
+-    let changed = false
+-    let spare = 0
+-    for (let slot = 0; slot < blocks.length; slot++) {
+-      if (!seen[slot] || (blocks[slot] as number) < shown) continue
+-      while (seen[spare] || (blocks[spare] as number) >= shown) spare++
+-      const from = blocks[slot] as number
+-      const to = blocks[spare] as number
+-      this.swap(to, from)
+-      blocks[slot] = to
+-      blocks[spare] = from
+-      changed = true
+-    }
+-    this.mesh.count = shown * this.perCell
+-    if (changed) this.finish(true)
+-  }
+-
+   private fill(slot: number, column: number, row: number, deadline: number) {
+     const { cell, roadsideStart, roadsideFull } = roamingLayout
+     const { draws, part } = this
+     const resumed =
+       part && part.slot === slot && part.column === column && part.row === row ? part : null
+     if (!resumed) draws.restart(cellSeed(column, row, this.world.settings.seed))
+-    const first = (this.blocks[slot] as number) * this.perCell
++    const first = slot * this.perCell
+     let complete = resumed?.complete ?? true
+-    if (!resumed) this.filled[slot] = 0
+     this.part = null
+     for (let index = resumed?.index ?? 0; index < this.perCell; index++) {
+       if (index && index % roamingLayout.check === 0 && performance.now() >= deadline) {
+@@ -288,13 +213,6 @@ export class RoamingMeadow {
+         this.mesh.setMatrixAt(first + index, this.hidden)
+         continue
+       }
+-      if (this.filled[slot]) {
+-        this.levels[slot * 2] = Math.min(this.levels[slot * 2] as number, elevation)
+-        this.levels[slot * 2 + 1] = Math.max(this.levels[slot * 2 + 1] as number, elevation)
+-      } else {
+-        this.filled[slot] = 1
+-        this.levels[slot * 2] = this.levels[slot * 2 + 1] = elevation
+-      }
+       this.rotation.setFromAxisAngle(this.up, turn)
+       this.matrix.compose(
+         this.position.set(x, elevation - 0.025, this.anchor - s),
+diff --git a/src/game/section-batch.test.ts b/src/game/section-batch.test.ts
+index 9a2a007..80f7922 100644
+--- a/src/game/section-batch.test.ts
++++ b/src/game/section-batch.test.ts
+@@ -622,28 +622,6 @@ test('a kind that first appears while driving gets room for a few tiles, not for
+   expect(room(true)).toBe(late)
+ })
+ 
+-test('the coarse triangles of a tile reach the card together with its full ones', () => {
+-  uploads.clear()
+-  const scene = new THREE.Scene()
+-  const batch = new SectionBatch(scene)
+-  const ground = new THREE.MeshStandardMaterial({ name: 'ground' })
+-  section(scene, batch, 0, [ground])
+-  batch.update()
+-  const index = must(must(batch.drawn[0]).geometry.index)
+-  index.clearUpdateRanges()
+-  const { group, meshes } = section(scene, batch, 120, [ground])
+-  const { geometry } = must(meshes[0])
+-  const full = must(geometry.index).count
+-  geometry.userData.coarse = { index: new Uint32Array([0, 1, 2]), error: 0.1 }
+-  group.visible = false
+-  for (const _ of batch.placeSteps(group));
+-  group.visible = true
+-  batch.update()
+-  const start = must(must(batch.drawn[0]).getGeometryRangeAt(1)).indexStart as number
+-  expect(index.updateRanges).toEqual([{ start, count: full + 3 }])
+-  batch.dispose()
+-})
+-
+ test('the rows of a meadow reach the card in pieces before their tile is shown', () => {
+   uploads.clear()
+   uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+diff --git a/src/game/section-batch.ts b/src/game/section-batch.ts
+index b3b21f4..44cbd4c 100644
+--- a/src/game/section-batch.ts
++++ b/src/game/section-batch.ts
+@@ -1,5 +1,4 @@
+ import * as THREE from 'three'
+-import { type CoarseShape, coarseFrom } from './coarse-ground'
+ import { MeadowRows } from './meadow-rows'
+ import type { Steps } from './steps'
+ import { type Load, uploadPace, uploads } from './upload-desk'
+@@ -180,82 +179,16 @@ function measure(span: Span, points: ArrayLike<number>, corners?: ArrayLike<numb
+   span.boundingSphere = sphere
+ }
+ 
+-interface Coarse {
+-  start: number
+-  count: number
+-  error: number
+-}
+-
+-const lens = new THREE.Vector3()
+-const place = new THREE.Matrix4()
+-const box = new THREE.Box3()
+-
+ export class RoomBatch extends THREE.BatchedMesh {
+   override getBoundingSphereAt(geometryId: number, target: THREE.Sphere) {
+-    this.bound(geometryId)
+-    return super.getBoundingSphereAt(geometryId, target)
+-  }
+-  override getBoundingBoxAt(geometryId: number, target: THREE.Box3) {
+-    this.bound(geometryId)
+-    return super.getBoundingBoxAt(geometryId, target)
+-  }
+-  private bound(geometryId: number) {
+-    const span = (this as unknown as { _geometryInfo: Span[] })._geometryInfo[geometryId]
+-    if (!span || (span.boundingSphere && span.boundingBox)) return
+-    const { index } = this.geometry
+-    measure(span, this.geometry.getAttribute('position').array, index?.array)
+-  }
+-  cornersAt(geometryId: number) {
+     const span = (this as unknown as { _geometryInfo: Span[] })._geometryInfo[geometryId]
+-    return (span?.indexCount ?? 0) + (this.coarse.get(geometryId)?.count ?? 0)
+-  }
+-
+-  private coarse = new Map<number, Coarse>()
+-  private lay(geometryId: number, span: Span, geometry: THREE.BufferGeometry) {
+-    const shape = geometry.userData.coarse as CoarseShape | undefined
+-    const corners = this.geometry.index
+-    this.coarse.delete(geometryId)
+-    if (!shape || !corners) return
+-    const { index, error } = shape
+-    if (span.indexCount + index.length > span.reservedIndexCount) return
+-    const start = span.indexStart + span.indexCount
+-    for (let at = 0; at < index.length; at++)
+-      corners.array[start + at] = span.vertexStart + (index[at] as number)
+-    this.coarse.set(geometryId, { start, count: index.length, error })
+-  }
+-  override onBeforeRender(
+-    renderer: THREE.WebGLRenderer,
+-    scene: THREE.Scene,
+-    camera: THREE.Camera,
+-    geometry: THREE.BufferGeometry,
+-    material: THREE.Material,
+-    group: THREE.Group,
+-  ) {
+-    if (this.coarse.size) this.choose(renderer, camera)
+-    super.onBeforeRender(renderer, scene, camera, geometry, material, group)
+-  }
+-  private choose(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+-    const spans = (this as unknown as { _geometryInfo: Span[] })._geometryInfo
+-    const height = renderer.getRenderTarget()?.height ?? renderer.domElement.height
+-    const focal = ((camera.projectionMatrix.elements[5] as number) * height) / 2
+-    const flat = (camera as THREE.OrthographicCamera).isOrthographicCamera === true
+-    lens
+-      .setFromMatrixPosition(camera.matrixWorld)
+-      .applyMatrix4(place.copy(this.matrixWorld).invert())
+-    for (let id = 0; id < this.instanceCount; id++) {
+-      const geometryId = this.getGeometryIdAt(id)
+-      const coarse = this.coarse.get(geometryId)
+-      const span = spans[geometryId]
+-      if (!coarse || !span) continue
+-      let far = false
+-      if (!flat && this.getBoundingBoxAt(geometryId, box)) {
+-        this.getMatrixAt(id, place)
+-        far = box.applyMatrix4(place).distanceToPoint(lens) > coarseFrom(coarse.error, focal)
+-      }
+-      span.start = far ? coarse.start : span.indexStart
+-      span.count = far ? coarse.count : span.indexCount
++    if (span && !span.boundingSphere) {
++      const { index } = this.geometry
++      measure(span, this.geometry.getAttribute('position').array, index?.array)
+     }
++    return super.getBoundingSphereAt(geometryId, target)
+   }
++
+   override setGeometryAt(geometryId: number, geometry: THREE.BufferGeometry) {
+     const inner = this as unknown as { _geometryInfo: Span[]; _visibilityChanged: boolean }
+     const span = inner._geometryInfo[geometryId]
+@@ -285,7 +218,6 @@ export class RoomBatch extends THREE.BatchedMesh {
+         into[indexStart + index] = vertexStart + (array[index] as number)
+       into.fill(vertexStart, indexStart + count, indexStart + Math.max(count, reservedIndexCount))
+       span.indexCount = count
+-      this.lay(geometryId, span, geometry)
+       corners.needsUpdate = true
+       corners.addUpdateRange(indexStart, reservedIndexCount)
+       uploads.spend(reservedIndexCount * into.BYTES_PER_ELEMENT)
+@@ -528,7 +460,7 @@ export class SectionBatch {
+             reserve.indices,
+           ),
+           material,
+-        ) as unknown as THREE.BatchedMesh
++        )
+         batch.name = `sections-${mesh.name || material.name || material.type}`
+         batch.frustumCulled = false
+         batch.castShadow = mesh.castShadow
+@@ -583,7 +515,6 @@ export class SectionBatch {
+   ) {
+     const span = batch.getGeometryRangeAt(geometryId) as Span
+     const { index } = batch.geometry
+-    const corners = batch instanceof RoomBatch ? batch.cornersAt(geometryId) : span.indexCount
+     const pieces = buffersOf(batch).map((attribute, at) => {
+       const { version = 0, ranges = 0 } = held[at] ?? {}
+       attribute.version = version
+@@ -591,7 +522,7 @@ export class SectionBatch {
+       if (!held.length) uploads.reserve(attribute)
+       const [from, count] =
+         attribute === index
+-          ? [span.indexStart, corners]
++          ? [span.indexStart, span.indexCount]
+           : [span.vertexStart * attribute.itemSize, span.vertexCount * attribute.itemSize]
+       return { attribute, from, to: from + count }
+     })
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index ddbea8a..ea1d431 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -15,7 +15,6 @@ import {
+ } from './boulders'
+ import { CanopyIndex, canopyShade, contactSteps, shadeStops, shadeTone, tuftLight } from './canopy'
+ import { driftClouds, shadeClouds } from './cloud-shade'
+-import { coarseGround } from './coarse-ground'
+ import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
+ import { crossingGlow, crossingMaterial, crossingSteps } from './crossing-build'
+ import { crossingsIn, prepareCrossings } from './crossings'
+@@ -66,7 +65,7 @@ import {
+   meadowNoise,
+   vergeStart,
+ } from './ground'
+-import { groundLayout, groundOffsets } from './ground-grid'
++import { groundLayout } from './ground-grid'
+ import { GroundSampler } from './ground-sample'
+ import { type GroundScout, groveKey, lightKey, tileKey } from './ground-scout'
+ import { sceneryLayout } from './grove-sowing'
+@@ -79,7 +78,6 @@ import { fieldTone, groundTones, landscapeProfiles, leafSeason, seasonLook } fro
+ import { crowdSteps, leafageOf, unevenSteps } from './leafage'
+ import { buildLead, lodGuard } from './lod-field'
+ import { MeadowOrder, MeadowRows, meadowRowSteps } from './meadow-rows'
+-import { type ShapeStep, SteppedMeshes } from './mesh-steps'
+ import {
+   easyOpenLayout,
+   fogHiding,
+@@ -93,15 +91,7 @@ import {
+ import { OpenGround } from './open-ground'
+ import { easySceneryLayout, lightSceneryLayout, OpenScenery } from './open-scenery'
+ import { originAlong, originSteps } from './origin'
+-import {
+-  fernDetails,
+-  fernGeometry,
+-  palmDepth,
+-  palmDetails,
+-  palmGeometry,
+-  palmLayout,
+-  palmMaterial,
+-} from './palms'
++import { fernGeometry, palmDepth, palmGeometry, palmLayout, palmMaterial } from './palms'
+ import { homesteadSteps } from './parked'
+ import { carFrame, type Driver } from './reactions'
+ import { roadCoordinates, roadLayout, roadPoint } from './road'
+@@ -406,8 +396,6 @@ export class Terrain {
+   palmMaterial: THREE.MeshStandardMaterial
+   palms = [palmGeometry(1), palmGeometry(2), palmGeometry(3)]
+   fern = fernGeometry(1)
+-  private frondSteps: ShapeStep[][] = []
+-  private stepped = new SteppedMeshes()
+   private shoreNodes: OpenNode[] = []
+   shadeMaterial: THREE.MeshBasicMaterial | null = null
+   shadeDisc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
+@@ -684,26 +672,6 @@ export class Terrain {
+       scene.add(this.birds.mesh)
+     }
+   }
+-  private frondsOf(kind: number, full: THREE.BufferGeometry) {
+-    let steps = this.frondSteps[kind]
+-    if (!steps) {
+-      steps = (kind === fernKind ? fernDetails : palmDetails).map((detail) => ({
+-        error: detail.error,
+-        geometry: !detail.error
+-          ? full
+-          : kind === fernKind
+-            ? fernGeometry(1, detail)
+-            : palmGeometry(kind + 1, detail),
+-      }))
+-      this.frondSteps[kind] = steps
+-      for (const { geometry } of steps) if (geometry !== full) this.sharedGeometries.push(geometry)
+-    }
+-    return steps
+-  }
+-  thin(camera: THREE.PerspectiveCamera) {
+-    this.meadow?.cull(camera)
+-    this.stepped.choose(camera)
+-  }
+   openAt = (x: number, s: number) => openSurface(this.world, x, s)
+   samplerAt(s: number) {
+     const id = Math.floor(s / groundLayout.tileLength)
+@@ -828,14 +796,6 @@ export class Terrain {
+     )
+     ground.name = 'ground'
+     yield
+-    if (rows === groundLayout.fullRows)
+-      ground.geometry.userData.coarse = yield* coarseGround(
+-        ground.geometry,
+-        rows,
+-        groundOffsets(this.world.roadway),
+-        this.world.roadway.halfWidth + roadLayout.verge + 0.01,
+-      )
+-    yield
+     this.addMesh(group, edgeSkirt(ground.geometry, rows), this.grassMaterial).name = 'ground-skirt'
+     group.userData.groundRows = rows
+     yield
+@@ -1166,9 +1126,7 @@ export class Terrain {
+         mesh.castShadow = palm
+         mesh.receiveShadow = true
+         mesh.instanceMatrix.needsUpdate = true
+-        this.stepped.add(mesh, this.frondsOf(kind, geometry))
+         group.add(mesh)
+-        yield
+       }
+     }
+     yield

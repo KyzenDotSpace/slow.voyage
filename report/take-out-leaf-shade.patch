@@ -1,0 +1,854 @@
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 56d1333..3034cc5 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -4,7 +4,6 @@ import type { ObstacleMaterial } from './collision'
+ import { drawRank, rankObject } from './draw-order'
+ import { fault, latticeValue } from './field'
+ import { type Landscape, landscapeProfiles } from './landscapes'
+-import { skipSun } from './leaf-light'
+ import {
+   bestSteps,
+   breath,
+@@ -214,7 +213,7 @@ ${rockNoise}`,
+       .replace(
+         '#include <normal_fragment_maps>',
+         `#include <normal_fragment_maps>
+-float rockUp = dot(normal, viewMatrix[1].xyz);
++float rockUp = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+ float rockNear = 1.0 - smoothstep(${rockFace.detail[0].toFixed(1)}, ${rockFace.detail[1].toFixed(1)}, length(vViewPosition));
+ float rockLow = rockValue(rockLocal * ${rockFace.lowScale.toFixed(2)} + vec3(rockSeed, 3.0, 5.0));
+ float rockCourse = (rockLevel + (rockLow - 0.5) * 0.5) / ${rockFace.bed.toFixed(2)};
+@@ -246,25 +245,15 @@ if (rockStreaks + rockWet > 0.0) {
+   diffuseColor.rgb *= mix(vec3(1.0), vec3(${triple(rockFace.streakTone)}), rockStreak * rockStreaks) * mix(vec3(1.0), vec3(${triple(rockFace.wetTone)}), rockStreak * rockWet);
+   roughnessFactor *= 1.0 - ${rockFace.wetGloss.toFixed(2)} * rockStreak * rockWet;
+ }
+-float rockMoss = 0.0;
+-if (rockMossDepth > 0.0) {
+-rockMoss = smoothstep(0.62, 0.8, rockLow * 0.5 + rockGrain * 0.25 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.4 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)})) * rockMossDepth;
++float rockMoss = smoothstep(0.62, 0.8, rockLow * 0.5 + rockGrain * 0.25 + smoothstep(${rockFace.mossUp[0].toFixed(2)}, ${rockFace.mossUp[1].toFixed(2)}, rockUp) * 0.4 + (rockParting + rockCrack) * 0.15) * (1.0 - min(1.0, rockSnow / ${rockCap.slope.toFixed(2)})) * rockMossDepth;
+ diffuseColor.rgb = mix(diffuseColor.rgb, rockMossTone * (0.7 + rockGrain * 0.6), rockMoss);
+-}
+-if (rockLichenCover > 0.0) {
+ float rockLichen = (1.0 - smoothstep(${rockFace.lichenEdge[0].toFixed(2)}, ${rockFace.lichenEdge[1].toFixed(2)}, rockGrain)) * smoothstep(0.3, 0.5, rockLow) * (1.0 - rockMoss) * rockLichenCover;
+ diffuseColor.rgb = mix(diffuseColor.rgb, mix(rockLichenPale, rockLichenWarm, smoothstep(0.52, 0.6, rockLow)), rockLichen);
+-}
+-if (rockDustDepth > 0.0) {
+ float rockDust = smoothstep(${rockFace.dustUp[0].toFixed(2)}, ${rockFace.dustUp[1].toFixed(2)}, rockUp + (rockLow - 0.5) * 0.3) * rockDustDepth;
+ diffuseColor.rgb = mix(diffuseColor.rgb, rockDustTone * (0.85 + rockGrain * 0.3), rockDust);
+-}
+-if (rockSnow > 0.0) {
+ float rockCover = smoothstep(${rockCap.flat[0].toFixed(2)}, ${rockCap.flat[1].toFixed(2)}, rockUp) * min(1.0, rockSnow / ${rockCap.slope.toFixed(2)});
+-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);
+-}`,
++diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => value.toFixed(2)).join(', ')}), rockCover);`,
+       )
+-    skipSun(shader)
+   }
+   material.customProgramCacheKey = () => (loose ? 'rock-surface-loose' : 'rock-surface')
+ }
+@@ -319,7 +308,7 @@ plantCast = 0.5;
+         '#include <normal_fragment_begin>',
+         `#include <normal_fragment_begin>
+ #ifdef USE_ALPHATEST
+-vec3 plantSky = viewMatrix[1].xyz;
++vec3 plantSky = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+ normal -= 2.0 * min(dot(normal, plantSky), 0.0) * plantSky;
+ normal = normalize(normal + plantSky * ${plantLook.skyward.toFixed(2)});
+ #endif`,
+@@ -334,15 +323,13 @@ diffuseColor.rgb *= mix(plantLow, plantHigh, plantCast);`,
+       .replace(
+         '#include <opaque_fragment>',
+         `#if NUM_DIR_LIGHTS > 0
+-float plantThrough = max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0);
+-plantThrough *= plantThrough * plantThrough * plantLift;
++float plantThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 3.0) * plantLift;
+ float plantReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3;
+ float plantSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(plantReach, 0.0001), 0.0, 1.0);
+ outgoingLight += diffuseColor.rgb * directionalLights[0].color * terrainLit.y * RECIPROCAL_PI * plantThrough * plantBacklight * mix(0.25, 1.0, plantSunlit);
+ #endif
+ #include <opaque_fragment>`,
+       )
+-    skipSun(shader)
+   }
+   material.customProgramCacheKey = () => 'grounded-muted-plant'
+ }
+diff --git a/src/game/foliage.ts b/src/game/foliage.ts
+index 832afa1..2260dad 100644
+--- a/src/game/foliage.ts
++++ b/src/game/foliage.ts
+@@ -16,7 +16,6 @@ import { shadeClouds } from './cloud-shade'
+ import { samePlace } from './crown-core'
+ import { farGround, farGroundShader } from './far-ground'
+ import { sharpness } from './graphics'
+-import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
+ import {
+   hangLeaves,
+   hangsLow,
+@@ -146,7 +145,7 @@ export function crownGrainOctaves(step: number) {
+ const grainOf = (scale: string) =>
+   `fract(sin(dot(floor(clusterSpot * ${scale}), vec2(12.9898, 78.233))) * 43758.5453)`
+ 
+-export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001 && foliageDistance < ${crownRag.fade[1].toFixed(1)}) {
++export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001) {
+ vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;
+ float crownLobe = 0.5 + 0.25 * sin(lobeUv.x * 6.2832 + sin(lobeUv.y * 4.7) * 1.8) + 0.25 * sin(lobeUv.y * 6.2832 + sin(lobeUv.x * 5.3) * 1.8);
+ float crownRagged = 1.0 - smoothstep(${crownRag.fade[0].toFixed(1)}, ${crownRag.fade[1].toFixed(1)}, foliageDistance);
+@@ -917,7 +916,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
+       shader.uniforms.farGround = farGround
+       shader.vertexShader = shader.vertexShader.replace(
+         '#include <common>',
+-        `#include <common>\n${farGroundShader}\nuniform float leafNormals;\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageShown;\nvarying float foliageFar;\nvarying float foliageFull;\nvarying vec3 foliageNormal;\nvarying float foliageSquash;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;\n${hugHead}`,
++        `#include <common>\n${farGroundShader}\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;\n${hugHead}`,
+       )
+       shader.vertexShader = shader.vertexShader.replace(
+         '#include <uv_vertex>',
+@@ -940,7 +939,7 @@ vec3 crownNormal = vec3(crownUnit.x, crownUnit.y * crownSquash, crownUnit.z);
+ crownNormal = mat3(crownInstance[0] / crownScale.x, crownInstance[1] / crownScale.y, crownInstance[2] / crownScale.z) * crownNormal;
+ #endif
+ foliageNormal = normalMatrix * crownNormal;
+-foliageSquash = crownSquash * crownSquash - 1.0;
++foliageCrown = vec2(crownUnit.y, crownSquash * crownSquash - 1.0);
+ foliageUnit = crownUnit;
+ foliageKind = crownKind;
+ foliageStand = standWood;
+@@ -964,9 +963,7 @@ float foliageSpread = length(instanceMatrix[0].xyz) * 0.5;
+ vec4 foliageRoot = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+ float foliageSpread = 0.5;
+ #endif
+-foliageShown = smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, length(foliageRoot.xz) - foliageSpread);
+-foliageFar = smoothstep(180.0, 650.0, foliageDistance);
+-foliageFull = crownKind > 3.5 && crownKind < 4.5 ? 1.0 : leafNormals;
++foliageClear = length(foliageRoot.xz) - foliageSpread;
+ #ifdef USE_INSTANCING
+ vec3 foliageSunk = viewMatrix[1].xyz * farSunk((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz);
+ mvPosition.xyz -= foliageSunk;
+@@ -975,18 +972,18 @@ gl_Position -= projectionMatrix * vec4(foliageSunk, 0.0);
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <common>',
+-        '#include <common>\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nuniform vec3 stemTone;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageShown;\nvarying float foliageFar;\nvarying float foliageFull;\nvarying vec3 foliageNormal;\nvarying float foliageSquash;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
++        '#include <common>\nuniform float leafNormals;\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nuniform vec3 stemTone;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <normal_fragment_begin>',
+         `#include <normal_fragment_begin>
+ if (abs(dot(normal, normalize(vViewPosition))) < mix(${edgeOn.hidden.toFixed(2)}, ${edgeOn.shown.toFixed(2)}, foliageDither)) discard;
+ vec2 foliageUv = fract(vMapUv * vec2(2.0, 3.0));
+-float crownWeight = smoothstep(0.24, 0.48, foliageUv.y) * foliageFull;
+-float crownRim = clamp(dot(foliageNormal, foliageNormal) - foliageUnit.y * foliageUnit.y * foliageSquash, 0.0, 1.0);
++float evergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));
++float crownWeight = smoothstep(0.24, 0.48, foliageUv.y) * max(leafNormals, evergreen);
++float crownRim = clamp(dot(foliageNormal, foliageNormal) - foliageCrown.x * foliageCrown.x * foliageCrown.y, 0.0, 1.0);
+ vec3 crownNormal = foliageNormal + normalize(vViewPosition) * (sqrt(1.0 - crownRim) + 0.05);
+-crownNormal = normalize(crownNormal);
+-normal = crownWeight < 0.999 ? normalize(mix(normal, crownNormal, crownWeight)) : crownNormal;
++normal = normalize(mix(normal, normalize(crownNormal), crownWeight));
+ nonPerturbedNormal = normal;`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+@@ -998,7 +995,7 @@ vec2 foliageStep = fwidth(foliageTile);
+ vec2 foliageInset = min(fract(foliageTile), 1.0 - fract(foliageTile)) / max(foliageStep * ${tileBleed.toFixed(1)}, vec2(1e-5));
+ diffuseColor.a *= clamp(min(foliageInset.x, foliageInset.y), 0.0, 1.0);
+ #if defined(USE_ALPHATEST) && !defined(ALPHA_TO_COVERAGE)
+-if (foliageStand < 0.5 && diffuseColor.a < mix(alphaTest, 0.28, foliageFar)) discard;
++if (foliageStand < 0.5 && diffuseColor.a < mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance))) discard;
+ #endif
+ #endif`,
+       )
+@@ -1010,54 +1007,41 @@ float foliageLeaf = smoothstep(0.0, ${leafTint.soft.toFixed(2)}, (sampledDiffuse
+ float foliageLeafLike = foliageLeaf;
+ float foliageMoss = foliageBole > 0.0 ? 1.0 - smoothstep(foliageBole * ${barkMoss.fade.toFixed(2)}, foliageBole, fract(vMapUv.y * 3.0)) : 0.0;
+ foliageLeaf *= 1.0 - foliageMoss;
+-float foliageTurned = 0.0;
+-float foliageSnow = 0.0;
+-vec3 foliageBark = vec3(0.0);
+-if (foliageLeaf < 1.0) {
+-foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf) * (1.0 - foliageMoss);
+-foliageSnow = smoothstep(0.08, 0.2, min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b))) * (1.0 - smoothstep(1.0, 1.25, sampledDiffuseColor.r / max(sampledDiffuseColor.b, 0.001)));
+-foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bark.toFixed(2)} * mix(${vector(leafGrade.bark)}, vec3(0.8), foliageSnow);
++float foliageTurned = smoothstep(0.7, 0.88, 1.0 - sampledDiffuseColor.b / max(sampledDiffuseColor.r, 0.001)) * (1.0 - foliageLeaf) * (1.0 - foliageMoss);
++float foliageSnow = smoothstep(0.08, 0.2, min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b))) * (1.0 - smoothstep(1.0, 1.25, sampledDiffuseColor.r / max(sampledDiffuseColor.b, 0.001)));
++vec3 foliageBark = diffuseColor.rgb / max(diffuse, vec3(0.001)) * ${leafTint.bark.toFixed(2)} * mix(${vector(leafGrade.bark)}, vec3(0.8), foliageSnow);
+ foliageBark *= mix(${leafGrade.root.toFixed(2)}, 1.0, smoothstep(0.0, ${barkMoss.root.toFixed(2)}, fract(vMapUv.y * 3.0)));
+ foliageBark *= mix(vec3(1.0), ${vector(barkMoss.tone)}, foliageMoss * foliageLeafLike);
+-}
+ float foliageLevel = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+ vec3 foliageGraded = diffuseColor.rgb * pow(foliageLevel / ${leafGrade.level.toFixed(2)} + 0.02, leafFlatten);
+ foliageGraded = mix(vec3(dot(foliageGraded, vec3(0.3, 0.59, 0.11))), foliageGraded, leafKeep);
+ foliageGraded *= mix(leafTone, leafTurned, foliageTurned);
+ #ifdef USE_COLOR
+-if (foliageTurned > 0.0) {
+ vec3 foliageCast = vColor.rgb / max(vColor.g, 0.001);
+ foliageGraded *= mix(vec3(1.0), foliageCast * foliageCast, foliageTurned);
+-}
+ #endif
+ diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurned));
+ #endif`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <alphatest_fragment>',
+-        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, foliageFar);\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nif (foliageFull < 0.5) discard;\n${crownGrainChunk}\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (foliageShown < foliageDither) discard;`,
++        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\nif (max(leafNormals, clusterEvergreen) < 0.5) discard;\n${crownGrainChunk}\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <opaque_fragment>',
+         `#if NUM_DIR_LIGHTS > 0
+ vec3 foliageSun = directionalLights[0].direction;
+ float foliageWrap = clamp((dot(normal, foliageSun) + ${crownLight.wrap.toFixed(2)}) / ${(1 + crownLight.wrap).toFixed(2)}, 0.0, 1.0);
+-float foliageThrough = max(dot(-normalize(vViewPosition), foliageSun), 0.0);
+-foliageThrough *= foliageThrough * foliageThrough * (0.25 + 0.75 * crownRim);
++float foliageThrough = pow(max(dot(-normalize(vViewPosition), foliageSun), 0.0), 3.0) * (0.25 + 0.75 * crownRim);
+ float foliageOpen = mix(leafUnder, 1.0, smoothstep(0.3, 0.85, foliageUv.y)) * mix(${crownLight.inside.toFixed(2)}, 1.0, crownRim);
+ float foliageCloud = cloudLight(-vViewPosition) * terrainLit.y;
+ vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * (foliageWrap * foliageWrap * mix(0.75, 1.0, foliageOpen) + foliageThrough * leafThrough * ${vector(crownLight.glow)});
+-vec3 foliageLamps = vec3(0.0);
+-if (reflectedLight.directDiffuse.r + reflectedLight.directDiffuse.g + reflectedLight.directDiffuse.b > 0.0) foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
++vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
+ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight.indirectDiffuse * foliageOpen + totalEmissiveRadiance, crownWeight);
+ ${leafFillChunk}
+ #endif
+ #include <opaque_fragment>`,
+       )
+-      shadeByVertex(shader)
+-      lightMatte(shader, 'roughness < 1.0 && crownWeight <= 0.999')
+-      skipSun(shader, 'crownWeight > 0.999')
+-      hazeByVertex(shader)
+     }
+     this.treeMaterial.customProgramCacheKey = () => 'seasonal-foliage-zenith-lit-sunlit-crown-snow'
+     this.dustMaterial = new THREE.MeshStandardMaterial({
+diff --git a/src/game/grass.test.ts b/src/game/grass.test.ts
+index b5e1726..3441355 100644
+--- a/src/game/grass.test.ts
++++ b/src/game/grass.test.ts
+@@ -1,6 +1,5 @@
+ import { expect, test } from 'bun:test'
+ import {
+-  bladeRise,
+   grassAtlasCell,
+   grassBloom,
+   grassDead,
+@@ -8,7 +7,6 @@ import {
+   grassKinds,
+   grassLighting,
+   grassLook,
+-  grassTuftColor,
+   grassVertexBody,
+   slopeHeight,
+   tintClear,
+@@ -55,8 +53,7 @@ test('blades darken toward the root and every season has its own dead straw', ()
+   for (const season of ['summer', 'autumn', 'winter'] as const)
+     expect(grassDead(season)).toMatch(/^#[0-9a-f]{6}$/)
+   expect(grassFragmentColor).toContain('bladeId')
+-  expect(grassTuftColor).toContain('mix(vec3(1.12, 1.03, 0.8), vec3(0.78, 0.93, 0.84), grassLush)')
+-  expect(grassFragmentColor).toContain('grassTuft')
++  expect(grassFragmentColor).toContain('grassLush')
+   expect(grassFragmentColor).toContain('fieldDryGrass')
+ })
+ 
+@@ -105,21 +102,3 @@ test('only the clear pixels of the grass picture take the straw tint, and stay c
+   tintClear(data)
+   expect([...data]).toEqual([214, 214, 128, 0, 9, 8, 7, 1, 214, 214, 128, 0, 1, 2, 3, 255])
+ })
+-
+-test('the tint of a tuft is worked out at its corners and the blade only blends it', () => {
+-  const body = grassVertexBody(40, 60)
+-  expect(body).toContain(grassTuftColor)
+-  expect(body.indexOf('int grassForm')).toBeLessThan(body.indexOf(grassTuftColor))
+-  expect(grassFragmentColor).not.toContain('grassTint')
+-  expect(grassFragmentColor).not.toContain('pow(')
+-  expect(grassLighting).not.toContain('pow(')
+-})
+-
+-test('the cheap curve from root to tip stays close to the power it replaces', () => {
+-  for (let step = 0; step <= 200; step++) {
+-    const height = step / 200
+-    const root = Math.sqrt(height)
+-    const cheap = root * (bladeRise[0] + root * (bladeRise[1] + root * bladeRise[2]))
+-    expect(Math.abs(cheap - height ** 0.8)).toBeLessThan(0.004)
+-  }
+-})
+diff --git a/src/game/grass.ts b/src/game/grass.ts
+index fc04a27..b32477b 100644
+--- a/src/game/grass.ts
++++ b/src/game/grass.ts
+@@ -1,7 +1,6 @@
+ import * as THREE from 'three'
+ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+ import { sharpness } from './graphics'
+-import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
+ import { stockTurf } from './leafage'
+ import type { Leafage } from './scenes/scene'
+ import { random, type Season } from './world'
+@@ -88,11 +87,8 @@ export function slopeHeight(level: number) {
+ }
+ 
+ export const grassLighting = `#if NUM_DIR_LIGHTS > 0
+-float grassBacklight = max(dot(-normal, directionalLights[0].direction), 0.0);
+-grassBacklight *= grassBacklight;
+-float grassThrough = max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0);
+-grassThrough *= grassThrough;
+-grassThrough *= grassThrough * grassHeight;
++float grassBacklight = pow(max(dot(-normal, directionalLights[0].direction), 0.0), 2.0);
++float grassThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 4.0) * grassHeight;
+ float grassCloud = cloudLight(-vViewPosition);
+ float grassReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3 * grassCloud;
+ float grassSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(grassReach, 0.0001), 0.0, 1.0);
+@@ -104,20 +100,12 @@ outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunli
+ export const grassVertexHead = `uniform float windTime;
+ uniform vec2 groveWind;
+ uniform float fieldFrost;
+-uniform vec3 diffuse;
+-uniform float fieldDryness;
+-uniform vec3 fieldMeadowShade;
+-uniform vec3 turfTone;
+-uniform vec4 turfLook;
+-varying vec4 grassTuft;
++varying vec3 fieldGrassField;
++varying float fieldGrassVariation;
+ varying vec3 fieldGrassNormal;
++varying float grassLush;
+ varying float grassHeight;
+-varying float grassBlur;
+-vec3 fieldGrassField;
+-float fieldGrassVariation;
+-float grassLush;
+-const vec3 grassTint[4] = vec3[4](${grassKinds.tint.map(vector).join(', ')});
+-const float grassDrier[4] = ${floats(grassKinds.drier)};
++varying float grassKind;
+ const float grassRise[4] = ${floats(grassKinds.rise)};
+ const float grassSpread[4] = ${floats(grassKinds.spread)};
+ float grassCell(vec2 p) {
+@@ -135,18 +123,7 @@ float grassPatch(vec2 p, vec2 perMetre) {
+ export const grassVertexNormal = `mat3 grassInstance = mat3(instanceMatrix);
+ mat3 grassNormal = mat3(cross(grassInstance[1], grassInstance[2]), cross(grassInstance[2], grassInstance[0]), cross(grassInstance[0], grassInstance[1]));
+ transformedNormal = normalMatrix * grassNormal * objectNormal;
+-fieldGrassNormal = normalize(normalMatrix * grassNormal[1]);`
+-
+-export const grassTuftColor = `vec3 tuftGreen = diffuse * vColor.rgb;
+-tuftGreen *= grassTint[grassForm];
+-tuftGreen *= mix(vec3(1.0), fieldMeadowShade, fieldGrassField.y);
+-tuftGreen *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldGrassField.z) * turfTone;
+-tuftGreen *= mix(vec3(1.12, 1.03, 0.8), vec3(0.78, 0.93, 0.84), grassLush);
+-tuftGreen *= mix(vec3(0.93, 1.0, 0.92), vec3(1.08, 1.0, 0.84), fract(fieldGrassVariation * 7.31));
+-tuftGreen = mix(vec3(dot(tuftGreen, vec3(0.3, 0.59, 0.11))), tuftGreen, turfLook.w);
+-float tuftDry = clamp(grassDrier[grassForm] + turfLook.x + smoothstep(0.35, 0.7, fieldGrassField.x) * fieldDryness * ${grassLook.dry.field.toFixed(2)} + (1.0 - grassLush) * turfLook.y * (0.4 + fieldDryness), 0.0, 0.94);
+-grassTuft = vec4(tuftGreen, tuftDry);
+-grassBlur = 0.07 + smoothstep(6.0, 34.0, grassDistance) * 0.5;`
++fieldGrassNormal = normalMatrix * grassNormal * vec3(0.0, 1.0, 0.0);`
+ 
+ export function grassVertexBody(full: number, end: number) {
+   return `vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+@@ -161,7 +138,7 @@ float grassPick = fract(fieldGrassVariation * 13.7);
+ float grassWeeds = step(grassPick, smoothstep(${grassKinds.weeds.from.toFixed(2)}, ${grassKinds.weeds.to.toFixed(2)}, grassWide) * ${grassKinds.weeds.share.toFixed(2)}) * grassMown;
+ float grassForbs = step(grassPick, smoothstep(${grassKinds.forbs.from.toFixed(2)}, ${grassKinds.forbs.to.toFixed(2)}, grassTight) * ${grassKinds.forbs.share.toFixed(2)} * (0.4 + 0.6 * fieldGrassField.y)) * (1.0 - grassWeeds);
+ float grassTussock = step(grassPick, smoothstep(${grassKinds.tussock.from.toFixed(2)}, ${grassKinds.tussock.to.toFixed(2)}, 1.0 - grassLush + grassTight * 0.3) * ${grassKinds.tussock.share.toFixed(2)}) * (1.0 - grassWeeds) * (1.0 - grassForbs);
+-float grassKind = grassWeeds + grassForbs * 2.0 + grassTussock * 3.0;
++grassKind = grassWeeds + grassForbs * 2.0 + grassTussock * 3.0;
+ int grassForm = int(grassKind + 0.5);
+ vMapUv = vMapUv * 0.5 + vec2(mod(float(grassForm), 2.0), 1.0 - floor(float(grassForm) / 2.0)) * 0.5;
+ transformed.y *= grassRise[grassForm];
+@@ -172,44 +149,47 @@ float wind = sin(root.x * 0.3 + root.z * 0.15 + originPhase(0.15) + windTime * 1
+ float flutter=sin(root.z*1.43+originPhase(1.43)+windTime*3.7+fieldGrassVariation*4.0);
+ transformed.xz += vec2(wind + flutter*0.36, wind * 0.6) * position.y * position.y * 0.15 * groveWind.y;
+ float grassDistance = length((viewMatrix * vec4(root, 1.0)).xyz);
+-transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);
+-${grassTuftColor}`
++transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);`
+ }
+ 
+-export const grassFragmentHead = `varying vec4 grassTuft;
++export const grassFragmentHead = `varying vec3 fieldGrassField;
++varying float fieldGrassVariation;
+ varying vec3 fieldGrassNormal;
++varying float grassLush;
+ varying float grassHeight;
+-varying float grassBlur;
++varying float grassKind;
++const vec3 grassTint[4] = vec3[4](${grassKinds.tint.map(vector).join(', ')});
++const float grassDrier[4] = ${floats(grassKinds.drier)};
+ uniform float grassBloom;
+ uniform vec3 fieldDryGrass;
++uniform float fieldDryness;
++uniform vec3 fieldMeadowShade;
+ uniform vec3 grassDead;
++uniform vec3 turfTone;
+ uniform vec4 turfLook;
+ uniform float fieldFrost;`
+ 
+ export const grassFragmentNormal =
+-  'normal = normalize(mix(normal, fieldGrassNormal, 0.7));\nnonPerturbedNormal = normal;'
+-
+-export const bladeRise = [0.1668, 1.12586, -0.29556] as const
++  'normal = normalize(mix(normal, normalize(fieldGrassNormal), 0.7));\nnonPerturbedNormal = normal;'
+ 
+ export const grassFragmentColor = `float bladeTone = sampledDiffuseColor.r;
+ float bladeId = sampledDiffuseColor.b;
+ float bladePetal = smoothstep(0.03, 0.12, sampledDiffuseColor.g - sampledDiffuseColor.r);
+-float bladeDry = smoothstep(-grassBlur, grassBlur, bladeId - (1.0 - grassTuft.w));
++int bladeForm = int(grassKind + 0.5);
++vec3 tuftGreen = diffuse * vColor.rgb;
++tuftGreen *= grassTint[bladeForm];
++tuftGreen *= mix(vec3(1.0), fieldMeadowShade, fieldGrassField.y);
++tuftGreen *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldGrassField.z) * turfTone;
++tuftGreen *= mix(vec3(1.12, 1.03, 0.8), vec3(0.78, 0.93, 0.84), grassLush);
++tuftGreen *= mix(vec3(0.93, 1.0, 0.92), vec3(1.08, 1.0, 0.84), fract(fieldGrassVariation * 7.31));
++tuftGreen = mix(vec3(dot(tuftGreen, vec3(0.3, 0.59, 0.11))), tuftGreen, turfLook.w);
++float tuftDry = clamp(grassDrier[bladeForm] + turfLook.x + smoothstep(0.35, 0.7, fieldGrassField.x) * fieldDryness * ${grassLook.dry.field.toFixed(2)} + (1.0 - grassLush) * turfLook.y * (0.4 + fieldDryness), 0.0, 0.94);
++float bladeBlur = 0.07 + smoothstep(6.0, 34.0, length(vViewPosition)) * 0.5;
++float bladeDry = smoothstep(-bladeBlur, bladeBlur, bladeId - (1.0 - tuftDry));
+ vec3 tuftStraw = mix(fieldDryGrass * ${grassLook.straw.toFixed(2)}, grassDead, smoothstep(0.86, 1.0, bladeId));
+-float bladeRoot = sqrt(clamp(grassHeight, 0.0, 1.0));
+-bladeRoot *= ${bladeRise[0].toFixed(5)} + bladeRoot * (${bladeRise[1].toFixed(5)} + bladeRoot * (${bladeRise[2].toFixed(5)}));
+-diffuseColor.rgb = mix(grassTuft.rgb, tuftStraw, bladeDry * (1.0 - bladePetal)) * bladeTone * mix(${grassLook.root.toFixed(2)}, ${grassLook.tip.toFixed(2)}, bladeRoot);
+-if (bladePetal > 0.0) {
++diffuseColor.rgb = mix(tuftGreen, tuftStraw, bladeDry * (1.0 - bladePetal)) * bladeTone * mix(${grassLook.root.toFixed(2)}, ${grassLook.tip.toFixed(2)}, pow(clamp(grassHeight, 0.0, 1.0), 0.8));
+ vec3 petalTone = mix(${vector(petalLook.yellow)}, ${vector(petalLook.white)}, step(0.5, bladeId)) * (0.55 + bladeTone * 0.6);
+-diffuseColor.rgb = mix(diffuseColor.rgb, petalTone, bladePetal * grassBloom * (1.0 - fieldFrost));
+-}`
+-
+-export function lightGrass(shader: Parameters<typeof lightMatte>[0]) {
+-  shadeByVertex(shader)
+-  lightMatte(shader)
+-  skipSun(shader)
+-  hazeByVertex(shader)
+-}
++diffuseColor.rgb = mix(diffuseColor.rgb, petalTone, bladePetal * grassBloom * (1.0 - fieldFrost));`
+ 
+ export const grassAtlas = { cell: 512, columns: 2 } as const
+ 
+diff --git a/src/game/leaf-light.test.ts b/src/game/leaf-light.test.ts
+deleted file mode 100644
+index 6738513..0000000
+--- a/src/game/leaf-light.test.ts
++++ /dev/null
+@@ -1,236 +0,0 @@
+-import { afterAll, beforeAll, expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { shadePlant, snowOnRock } from './boulders'
+-import { Foliage } from './foliage'
+-import { lightGrass } from './grass'
+-import { matteFit } from './leaf-light'
+-import { soakLook } from './terrain'
+-
+-const stubbed = ['document', 'Image'] as const
+-const saved = new Map(
+-  stubbed.filter((key) => key in globalThis).map((key) => [key, Reflect.get(globalThis, key)]),
+-)
+-
+-class StubImage {
+-  addEventListener() {}
+-  removeEventListener() {}
+-}
+-
+-const context = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(4) }) })
+-
+-beforeAll(() => {
+-  Object.assign(globalThis, {
+-    Image: StubImage,
+-    document: {
+-      createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+-      createElementNS: () => new StubImage(),
+-    },
+-  })
+-})
+-
+-afterAll(() => {
+-  for (const key of stubbed)
+-    if (saved.has(key)) Reflect.set(globalThis, key, saved.get(key))
+-    else Reflect.deleteProperty(globalThis, key)
+-})
+-
+-function compiled(material: THREE.Material) {
+-  const shader = {
+-    uniforms: {},
+-    vertexShader: THREE.ShaderLib.standard.vertexShader,
+-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+-  } as unknown as THREE.WebGLProgramParametersWithUniforms
+-  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+-  return shader
+-}
+-
+-const count = (text: string, part: string) => text.split(part).length - 1
+-
+-test('cloud shade and hillside light on a leaf are worked out once for each corner', () => {
+-  const { vertexShader, fragmentShader } = compiled(new Foliage('summer').treeMaterial)
+-  expect(count(vertexShader, 'leafSky = vec3(cloudLight(')).toBe(1)
+-  expect(count(vertexShader, 'varying vec3 leafSky;')).toBe(1)
+-  expect(count(fragmentShader, 'varying vec3 leafSky;')).toBe(1)
+-  expect(fragmentShader).toContain('#define cloudLight( at ) leafSky.x')
+-  expect(fragmentShader).toContain('#define terrainLightAt( at ) leafSky.yz')
+-  expect(fragmentShader.indexOf('#define cloudLight( at )')).toBeLessThan(
+-    fragmentShader.indexOf('#include <lights_fragment_begin>'),
+-  )
+-})
+-
+-test('the leaf shader keeps the light includes that later patches look for', () => {
+-  const { fragmentShader } = compiled(new Foliage('summer').treeMaterial)
+-  for (const part of ['lights_fragment_begin', 'lights_fragment_maps', 'opaque_fragment'])
+-    expect(count(fragmentShader, `#include <${part}>`)).toBe(1)
+-})
+-
+-test('trees and dusty trees still build one program each', () => {
+-  const foliage = new Foliage('summer')
+-  expect(foliage.treeMaterial.customProgramCacheKey()).toBe(
+-    'seasonal-foliage-zenith-lit-sunlit-crown-snow',
+-  )
+-  expect(foliage.treeMaterial.defines).toEqual({ STANDARD: '' })
+-})
+-
+-function half(bits: number) {
+-  const exponent = (bits >> 10) & 31
+-  const part = bits & 1023
+-  return exponent ? 2 ** (exponent - 15) * (1 + part / 1024) : (2 ** -14 * part) / 1024
+-}
+-
+-test('the short gloss curves stay within half a hundredth of the full table for a matte leaf', async () => {
+-  const source = await Bun.file(
+-    new URL('../../node_modules/three/src/renderers/shaders/DFGLUTData.js', import.meta.url),
+-  ).text()
+-  const bits = [...source.matchAll(/0x[0-9a-f]{4}\b/g)].map(([value]) => half(Number(value)))
+-  expect(bits.length).toBe(512)
+-  const read = (facing: number, channel: number) => {
+-    const row = Math.min(15, Math.max(0, facing * 16 - 0.5))
+-    const low = Math.min(14, Math.floor(row))
+-    const at = (index: number) => bits[(index * 16 + 15) * 2 + channel] ?? Number.NaN
+-    return at(low) + (at(low + 1) - at(low)) * (row - low)
+-  }
+-  const curve = (terms: readonly number[], at: number) =>
+-    terms.reduce((sum, term, power) => sum + term * at ** power, 0)
+-  for (let step = 0; step <= 200; step++) {
+-    const facing = step / 200
+-    const scale = read(facing, 0)
+-    const bias = read(facing, 1)
+-    const once = 0.04 * scale + bias
+-    const lost = 1 - scale - bias
+-    const mean = 0.04 + 0.96 * 0.047619
+-    const scatter = once + ((once * mean) / (1 - lost * mean)) * lost
+-    const gain = 1 + 0.04 * (1 / (scale + bias) - 1)
+-    expect(Math.abs(curve(matteFit.scatter, facing) - scatter)).toBeLessThan(0.005)
+-    expect(Math.abs(curve(matteFit.gain, facing) - gain)).toBeLessThan(0.005)
+-  }
+-})
+-
+-test('dry leaves are fully matte, and their light reads neither the gloss table nor a second sky picture', () => {
+-  const foliage = new Foliage('summer')
+-  for (const material of [foliage.treeMaterial, foliage.dustMaterial]) {
+-    expect(material.roughness).toBe(1)
+-    expect(material.metalness).toBe(0)
+-    expect(material.roughnessMap).toBeNull()
+-  }
+-  const { fragmentShader } = compiled(foliage.treeMaterial)
+-  expect(fragmentShader).toContain('#define RE_Direct RE_Direct_Matte')
+-  expect(fragmentShader).toContain('#define RE_IndirectSpecular RE_IndirectSpecular_Matte')
+-  expect(fragmentShader).toContain('#define getIBLRadiance( view, normal, rough ) leafRadiance(')
+-  expect(fragmentShader).toMatch(
+-    /#undef STANDARD\n[\s\S]*#include <lights_fragment_begin>\n#define STANDARD/,
+-  )
+-  const edge = /-\s*5\.55473 \* \w+ - 6\.98316 \) \* \w+/
+-  expect(THREE.ShaderChunk.common).toMatch(edge)
+-  expect(fragmentShader).toContain('exp2((-5.55473 * halfway - 6.98316) * halfway)')
+-  expect(THREE.ShaderChunk.lights_fragment_begin).toMatch(/#ifdef STANDARD\s[\s\S]*dfgLUT/)
+-})
+-
+-test('leaves that rain has made glossy keep the full light outside a full crown', () => {
+-  const { fragmentShader } = compiled(new Foliage('summer').treeMaterial)
+-  expect(soakLook.gloss.leaf).toBeGreaterThan(0)
+-  expect(fragmentShader).toContain('leafGlossy = roughness < 1.0 && crownWeight <= 0.999;')
+-  expect(fragmentShader).toContain(
+-    'material.dfg = texture2D(dfgLUT, vec2(material.roughness, leafFacing)).rg;',
+-  )
+-  for (const call of [
+-    'RE_Direct_Physical(light, at, normal, view, coat, material, lit);',
+-    'RE_IndirectDiffuse_Physical(irradiance, at, normal, view, coat, material, lit);',
+-    'RE_IndirectSpecular_Physical(radiance, irradiance, polish, at, normal, view, coat, material, lit);',
+-    'return getIBLRadiance(view, normal, rough);',
+-  ])
+-    expect(fragmentShader).toMatch(
+-      new RegExp(`if \\(leafGlossy\\) (\\{\\s*)?${call.replace(/[()]/g, '\\$&')}`),
+-    )
+-})
+-
+-test('the sun shadow is skipped where a leaf faces away or its crown light replaces it with no lamp lit', () => {
+-  const { fragmentShader } = compiled(new Foliage('summer').treeMaterial)
+-  const weight = fragmentShader.indexOf('float crownWeight =')
+-  const skip = fragmentShader.indexOf('leafSunless = crownWeight > 0.999;')
+-  const light = fragmentShader.indexOf('#include <lights_fragment_begin>')
+-  const mix = fragmentShader.indexOf('outgoingLight = mix(outgoingLight, foliageDirect')
+-  expect(weight).toBeGreaterThan(0)
+-  expect(skip).toBeGreaterThan(weight)
+-  expect(light).toBeGreaterThan(skip)
+-  expect(mix).toBeGreaterThan(light)
+-  expect(fragmentShader).toContain(
+-    'light.visible = dot(normal, source.direction) > 0.0 && (!leafSunless || lamps.r + lamps.g + lamps.b > 0.0);',
+-  )
+-  const chunk = THREE.ShaderChunk.lights_fragment_begin
+-  expect(chunk.indexOf('getSpotLightInfo')).toBeLessThan(chunk.indexOf('getDirectionalLightInfo'))
+-  expect(chunk).toMatch(/directLight\.visible && receiveShadow \) \? getShadow\( directionalShadow/)
+-})
+-
+-test('air light on a leaf is worked out at its corners with the shared fog, for every channel', () => {
+-  const { vertexShader, fragmentShader } = compiled(new Foliage('summer').treeMaterial)
+-  expect(count(vertexShader, 'varying vec3 leafHaze;')).toBe(1)
+-  expect(count(fragmentShader, 'varying vec3 leafHaze;')).toBe(1)
+-  expect(vertexShader).toContain('leafHaze = hazed.rgb;')
+-  expect(vertexShader).not.toContain('gl_FragColor')
+-  expect(fragmentShader).toContain('mix(gl_FragColor.rgb, fogColor, leafHaze)')
+-  expect(fragmentShader).not.toContain('#include <fog_fragment>')
+-  expect(vertexShader.indexOf('#include <fog_vertex>')).toBeLessThan(
+-    vertexShader.indexOf('vec4 hazed'),
+-  )
+-})
+-
+-test('a pure leaf pixel skips the bark and turned leaf work', () => {
+-  const { fragmentShader } = compiled(new Foliage('summer').treeMaterial)
+-  const branch = fragmentShader.indexOf('if (foliageLeaf < 1.0) {')
+-  const close = fragmentShader.indexOf('}', branch)
+-  for (const part of ['foliageSnow = s', 'foliageBark = diffuseColor.rgb', 'foliageTurned = s']) {
+-    const at = fragmentShader.indexOf(part)
+-    expect(at).toBeGreaterThan(branch)
+-    expect(at).toBeLessThan(close)
+-  }
+-  expect(fragmentShader).toContain('float foliageTurned = 0.0;')
+-  expect(fragmentShader).toContain('if (foliageTurned > 0.0) {\nvec3 foliageCast')
+-})
+-
+-test('distance fades of a crown come from its corners', () => {
+-  const { vertexShader, fragmentShader } = compiled(new Foliage('summer').treeMaterial)
+-  for (const fade of ['foliageShown', 'foliageFar', 'foliageFull']) {
+-    expect(vertexShader).toContain(`${fade} = `)
+-    expect(fragmentShader).toContain(`varying float ${fade};`)
+-    expect(fragmentShader).not.toContain(`${fade} = `)
+-  }
+-  expect(fragmentShader).not.toContain('smoothstep(180.0, 650.0')
+-  expect(fragmentShader).toContain('if (foliageShown < foliageDither) discard;')
+-})
+-
+-test('grass takes the same slow light from its corners and has no crown to hide the sun', () => {
+-  const shader = {
+-    vertexShader: THREE.ShaderLib.standard.vertexShader,
+-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+-  }
+-  lightGrass(shader)
+-  expect(count(shader.vertexShader, 'leafSky = vec3(cloudLight(')).toBe(1)
+-  expect(count(shader.vertexShader, 'leafHaze = hazed.rgb;')).toBe(1)
+-  expect(shader.fragmentShader).toContain('#define RE_Direct RE_Direct_Matte')
+-  expect(shader.fragmentShader).toContain('leafSunless = false;')
+-})
+-
+-test('ferns and bushes skip the sun shadow where they face away and keep the full gloss', () => {
+-  const plant = new THREE.MeshStandardMaterial()
+-  shadePlant(plant, 0, 1)
+-  const { vertexShader, fragmentShader } = compiled(plant)
+-  expect(fragmentShader).toContain('leafSunless = false;')
+-  expect(fragmentShader).toContain('leafSun( source, reflectedLight.directDiffuse, normal, light )')
+-  expect(fragmentShader).not.toContain('RE_Direct_Matte')
+-  expect(vertexShader).not.toContain('leafSky')
+-})
+-
+-test('rocks skip a hidden sun and leave out weathering that weighs nothing', () => {
+-  const rock = new THREE.MeshStandardMaterial()
+-  snowOnRock(rock)
+-  const { fragmentShader } = compiled(rock)
+-  expect(fragmentShader).toContain('leafSunless = false;')
+-  for (const [gate, part] of [
+-    ['rockMossDepth', 'rockMoss = smoothstep('],
+-    ['rockLichenCover', 'float rockLichen ='],
+-    ['rockDustDepth', 'float rockDust ='],
+-    ['rockSnow', 'float rockCover ='],
+-  ])
+-    expect(fragmentShader).toContain(`if (${gate} > 0.0) {\n${part}`)
+-})
+diff --git a/src/game/leaf-light.ts b/src/game/leaf-light.ts
+deleted file mode 100644
+index 403eb80..0000000
+--- a/src/game/leaf-light.ts
++++ /dev/null
+@@ -1,167 +0,0 @@
+-import { ShaderChunk, type WebGLProgramParametersWithUniforms } from 'three'
+-import { cloudShader } from './cloud-shade'
+-import { terrainLightShader } from './terrain-light'
+-
+-type Shader = Pick<WebGLProgramParametersWithUniforms, 'vertexShader' | 'fragmentShader'>
+-
+-export const matteFit = {
+-  scatter: [0.07708, -0.21583, 0.276, -0.12435],
+-  gain: [1.00284, 0.09018, -0.01593],
+-} as const
+-
+-function horner(terms: readonly number[], at: string) {
+-  return terms.reduceRight(
+-    (inner, term) => (inner ? `${term.toFixed(5)} + ${at} * (${inner})` : term.toFixed(5)),
+-    '',
+-  )
+-}
+-
+-export function shadeByVertex(shader: Shader) {
+-  shader.vertexShader = shader.vertexShader
+-    .replace(
+-      '#include <common>',
+-      `#include <common>\nvarying vec3 leafSky;\n${cloudShader}${terrainLightShader}`,
+-    )
+-    .replace(
+-      '#include <project_vertex>',
+-      `#include <project_vertex>
+-leafSky = vec3(cloudLight(mvPosition.xyz), terrainLightAt(mvPosition.xyz));`,
+-    )
+-  shader.fragmentShader = shader.fragmentShader.replace(
+-    '#include <lights_physical_pars_fragment>',
+-    `#include <lights_physical_pars_fragment>
+-varying vec3 leafSky;
+-#define cloudLight( at ) leafSky.x
+-#define terrainLightAt( at ) leafSky.yz`,
+-  )
+-}
+-
+-export const matteLight = `
+-float leafFacing;
+-float leafKept;
+-bool leafGlossy = false;
+-void RE_Direct_Matte(const in IncidentLight light, const in vec3 at, const in vec3 normal, const in vec3 view, const in vec3 coat, const in PhysicalMaterial material, inout ReflectedLight lit) {
+-  if (leafGlossy) {
+-    RE_Direct_Physical(light, at, normal, view, coat, material, lit);
+-    return;
+-  }
+-  float facing = dot(normal, light.direction);
+-  if (facing <= 0.0 || !light.visible) return;
+-  float halfway = sqrt(max(0.5 + 0.5 * dot(light.direction, view), 0.0));
+-  float gloss = 0.04 + 0.96 * exp2((-5.55473 * halfway - 6.98316) * halfway);
+-  vec3 power = light.color * (facing * RECIPROCAL_PI);
+-  lit.directDiffuse += power * material.diffuseContribution * (1.0 - gloss);
+-  lit.directSpecular += power * (gloss * 0.5 / max(facing + leafFacing, EPSILON) * (${horner(matteFit.gain, 'leafFacing')}));
+-}
+-void RE_IndirectDiffuse_Matte(const in vec3 irradiance, const in vec3 at, const in vec3 normal, const in vec3 view, const in vec3 coat, const in PhysicalMaterial material, inout ReflectedLight lit) {
+-  if (leafGlossy) {
+-    RE_IndirectDiffuse_Physical(irradiance, at, normal, view, coat, material, lit);
+-    return;
+-  }
+-  lit.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseContribution) * leafKept;
+-}
+-void RE_IndirectSpecular_Matte(const in vec3 radiance, const in vec3 irradiance, const in vec3 polish, const in vec3 at, const in vec3 normal, const in vec3 view, const in vec3 coat, const in PhysicalMaterial material, inout ReflectedLight lit) {
+-  if (leafGlossy) {
+-    RE_IndirectSpecular_Physical(radiance, irradiance, polish, at, normal, view, coat, material, lit);
+-    return;
+-  }
+-  vec3 level = irradiance * RECIPROCAL_PI;
+-  lit.indirectDiffuse += material.diffuseContribution * level * leafKept;
+-  lit.indirectSpecular += level * (1.0 - leafKept);
+-}
+-#undef RE_Direct
+-#undef RE_IndirectDiffuse
+-#undef RE_IndirectSpecular
+-#define RE_Direct RE_Direct_Matte
+-#define RE_IndirectDiffuse RE_IndirectDiffuse_Matte
+-#define RE_IndirectSpecular RE_IndirectSpecular_Matte
+-#ifdef USE_ENVMAP
+-vec3 leafRadiance(const in vec3 view, const in vec3 normal, const in float rough, const in vec3 soft) {
+-  if (leafGlossy) return getIBLRadiance(view, normal, rough);
+-  return soft * RECIPROCAL_PI;
+-}
+-#define getIBLRadiance( view, normal, rough ) leafRadiance( view, normal, rough, iblIrradiance )
+-#endif`
+-
+-export function lightMatte(shader: Shader, glossy = 'false') {
+-  shader.fragmentShader = shader.fragmentShader
+-    .replace(
+-      '#include <lights_physical_pars_fragment>',
+-      `#include <lights_physical_pars_fragment>${matteLight}`,
+-    )
+-    .replace(
+-      '#include <lights_fragment_begin>',
+-      `leafFacing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+-leafKept = 1.0 - (${horner(matteFit.scatter, 'leafFacing')});
+-leafGlossy = ${glossy};
+-if (leafGlossy) {
+-  material.dfg = texture2D(dfgLUT, vec2(material.roughness, leafFacing)).rg;
+-  material.multiScatteringCompensation = 1.0 + material.specularColorBlended * (1.0 / (material.dfg.x + material.dfg.y) - 1.0);
+-}
+-#undef STANDARD
+-#include <lights_fragment_begin>
+-#define STANDARD`,
+-    )
+-}
+-
+-export function skipSun(shader: Shader, hidden = 'false') {
+-  shader.fragmentShader = shader.fragmentShader
+-    .replace(
+-      '#include <lights_physical_pars_fragment>',
+-      `#include <lights_physical_pars_fragment>
+-#if NUM_DIR_LIGHTS > 0
+-bool leafSunless = false;
+-void leafSun(const in DirectionalLight source, const in vec3 lamps, const in vec3 normal, out IncidentLight light) {
+-  light.color = source.color;
+-  light.direction = source.direction;
+-  light.visible = dot(normal, source.direction) > 0.0 && (!leafSunless || lamps.r + lamps.g + lamps.b > 0.0);
+-}
+-#define getDirectionalLightInfo( source, light ) leafSun( source, reflectedLight.directDiffuse, normal, light )
+-#endif`,
+-    )
+-    .replace(
+-      '#include <lights_fragment_begin>',
+-      `#if NUM_DIR_LIGHTS > 0
+-leafSunless = ${hidden};
+-#endif
+-#include <lights_fragment_begin>`,
+-    )
+-}
+-
+-export function hazeByVertex(shader: Shader) {
+-  const veil = ShaderChunk.fog_fragment
+-    .replaceAll('gl_FragColor', 'hazed')
+-    .replaceAll('fogColor', 'vec3( 1.0 )')
+-  shader.vertexShader = shader.vertexShader
+-    .replace(
+-      '#include <common>',
+-      `#include <common>
+-#ifdef USE_FOG
+-varying vec3 leafHaze;
+-#ifdef FOG_EXP2
+-uniform float fogDensity;
+-#else
+-uniform float fogNear;
+-uniform float fogFar;
+-#endif
+-#endif`,
+-    )
+-    .replace(
+-      '#include <fog_vertex>',
+-      `#include <fog_vertex>
+-vec4 hazed = vec4(0.0, 0.0, 0.0, 1.0);
+-${veil}
+-#ifdef USE_FOG
+-leafHaze = hazed.rgb;
+-#endif`,
+-    )
+-  shader.fragmentShader = shader.fragmentShader
+-    .replace(
+-      '#include <fog_pars_fragment>',
+-      '#include <fog_pars_fragment>\n#ifdef USE_FOG\nvarying vec3 leafHaze;\n#endif',
+-    )
+-    .replace(
+-      '#include <fog_fragment>',
+-      '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, leafHaze);\n#endif',
+-    )
+-}
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index ddbea8a..733d9cc 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -50,7 +50,6 @@ import {
+   grassVertexBody,
+   grassVertexHead,
+   grassVertexNormal,
+-  lightGrass,
+   slopeHeight,
+   turfUniforms,
+   vergeBand,
+@@ -593,7 +592,6 @@ export class Terrain {
+           `#include <alphatest_fragment>\n${grassFragmentColor}`,
+         )
+         .replace('#include <opaque_fragment>', grassLighting)
+-      lightGrass(shader)
+     }
+     this.bladeMaterial.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
+     this.bladeMaterial.userData.fadeEnd = grassViewDistance.end

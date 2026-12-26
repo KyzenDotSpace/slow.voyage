@@ -1,0 +1,575 @@
+diff --git a/src/game/foliage-pictures.test.ts b/src/game/foliage-pictures.test.ts
+index 7891fe5..a9f99ea 100644
+--- a/src/game/foliage-pictures.test.ts
++++ b/src/game/foliage-pictures.test.ts
+@@ -13,7 +13,6 @@ import {
+   pictureWait,
+ } from './foliage'
+ import { landscapeIds, landscapeProfiles } from './landscapes'
+-import { stepFrom } from './tree-cards'
+ 
+ const requested: string[] = []
+ const stubbed = ['document', 'Image'] as const
+@@ -146,17 +145,14 @@ test('far trees share one light card and far bushes keep five of their eight', (
+       geometry: foliage.farCard,
+       tile: atlasShift(variant) as [number, number],
+       low: false,
+-      from: stepFrom(variant),
+     })
+   }
+   for (const variant of [2, 3]) {
+-    const { geometry, tile, low, from } = foliage.farPlant(variant, false)
++    const { geometry, tile, low } = foliage.farPlant(variant, false)
+     expect(geometry.index?.count).toBe(30)
+     expect(geometry.getAttribute('position').count).toBe(20)
+     expect(tile).toBeUndefined()
+     expect(low).toBe(true)
+-    expect(from).toBe(stepFrom(variant))
+-    expect(foliage.farPlant(variant, true).from).toBeUndefined()
+     expect(foliage.farPlant(variant, true).geometry).toBe(foliage.farCard)
+   }
+   foliage.dispose()
+diff --git a/src/game/foliage.ts b/src/game/foliage.ts
+index 832afa1..6b58646 100644
+--- a/src/game/foliage.ts
++++ b/src/game/foliage.ts
+@@ -41,7 +41,6 @@ import { leafCut, shrubStems, stemChunk, stemGeometry, stemLook } from './shrub-
+ import { lighter } from './slow-link'
+ import { loadImage } from './steady-load'
+ import { shadeTerrain } from './terrain-light'
+-import { stepFrom, takesStep } from './tree-cards'
+ import type { FarPlant } from './tree-pool'
+ import { random, type Season } from './world'
+ 
+@@ -313,7 +312,6 @@ export function farShrubGeometry(full: THREE.BufferGeometry, cards: readonly num
+       spans.setComponent(index, axis, spans.getComponent(index, axis) * farShrub.grow)
+   far.setIndex(cards.flatMap((_, card) => [0, 2, 1, 2, 3, 1].map((vertex) => card * 4 + vertex)))
+   far.boundingSphere = full.boundingSphere
+-  far.userData.leaves = cards.length * 6
+   return far
+ }
+ 
+@@ -1209,8 +1207,6 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
+     const [tree, , ...shrubs] = this.treeGeometries
+     if (!tree) throw new Error('Tree geometry could not be assembled')
+     this.farCard = farCardGeometry(tree)
+-    for (const [variant, geometry] of this.treeGeometries.entries())
+-      if (takesStep(variant)) geometry.userData.far = this.farPlant(variant, false)
+     this.farShrubs = farShrub.cards.flatMap((cards, index) => {
+       const shrub = shrubs[index]
+       return shrub ? [farShrubGeometry(shrub, cards)] : []
+@@ -1234,10 +1230,9 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
+   farPlant(variant: number, winter: boolean): FarPlant {
+     const low = variant >= 2 && variant < 4
+     const shrub = low && !winter ? this.farShrubs[variant - 2] : undefined
+-    const from = stepFrom(variant, winter)
+-    if (shrub) return { geometry: shrub, low, from }
++    if (shrub) return { geometry: shrub, low }
+     const [across = 0, up = 0] = atlasShift(variant)
+-    return { geometry: this.farCard, tile: [across, up], low, from }
++    return { geometry: this.farCard, tile: [across, up], low }
+   }
+   use(pictures: Scene['trees'], lift = 0) {
+     this.lift.value = lift
+diff --git a/src/game/tree-cards.test.ts b/src/game/tree-cards.test.ts
+deleted file mode 100644
+index 1f603c1..0000000
+--- a/src/game/tree-cards.test.ts
++++ /dev/null
+@@ -1,250 +0,0 @@
+-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { drawRank, rankOf } from './draw-order'
+-import { atlasShift, Foliage } from './foliage'
+-import { finished } from './steps'
+-import { middleStep, stepFrom, takesStep } from './tree-cards'
+-import {
+-  gridSteps,
+-  passRank,
+-  placeOf,
+-  shadeSteps,
+-  TreePool,
+-  treePooling,
+-  viewBands,
+-} from './tree-pool'
+-import { random } from './world'
+-
+-const variants = [0, 1, 4, 5] as const
+-const stubbed = ['document', 'Image'] as const
+-const saved = new Map(
+-  stubbed.filter((key) => key in globalThis).map((key) => [key, Reflect.get(globalThis, key)]),
+-)
+-
+-class StubImage {
+-  src = ''
+-  addEventListener() {}
+-  removeEventListener() {}
+-}
+-
+-const context = new Proxy({}, { get: () => () => ({ data: new Uint8ClampedArray(4) }) })
+-
+-beforeAll(() => {
+-  Object.assign(globalThis, {
+-    Image: StubImage,
+-    document: {
+-      createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+-      createElementNS: () => new StubImage(),
+-    },
+-  })
+-})
+-
+-afterAll(() => {
+-  for (const key of stubbed)
+-    if (saved.has(key)) Reflect.set(globalThis, key, saved.get(key))
+-    else Reflect.deleteProperty(globalThis, key)
+-})
+-
+-function kindAt(mesh: THREE.InstancedMesh, index: number) {
+-  const color = new THREE.Color()
+-  mesh.getColorAt(index, color)
+-  return Math.round(color.r * 10)
+-}
+-
+-function wood(low = false) {
+-  const scene = new THREE.Scene()
+-  const foliage = new Foliage('summer')
+-  const pool = new TreePool(scene)
+-  const rng = random(77)
+-  const pose = new THREE.Object3D()
+-  const crowns = new THREE.Group()
+-  scene.add(crowns)
+-  for (const variant of variants) {
+-    const geometry = foliage.treeGeometries[variant] as THREE.BufferGeometry
+-    const mesh = new THREE.InstancedMesh(geometry, foliage.treeMaterial, 500)
+-    for (let index = 0; index < 500; index++) {
+-      pose.position.set((rng() - 0.5) * 120, 0, -rng() * 700)
+-      pose.scale.set(8, 20, 8)
+-      pose.updateMatrix()
+-      mesh.setMatrixAt(index, pose.matrix)
+-      mesh.setColorAt(index, new THREE.Color(variant / 10, rng(), rng()))
+-    }
+-    crowns.add(mesh)
+-    const at = placeOf(mesh, true)
+-    pool.adoptCrown(mesh, finished(gridSteps(mesh, at, 5000)), finished(shadeSteps(mesh, at, 5000)))
+-  }
+-  if (low) {
+-    const group = new THREE.Group()
+-    const geometry = foliage.treeGeometries[2] as THREE.BufferGeometry
+-    const mesh = new THREE.InstancedMesh(geometry, foliage.treeMaterial, 400)
+-    for (let index = 0; index < 400; index++) {
+-      pose.position.set((rng() - 0.5) * 100, 0, -rng() * 700)
+-      pose.scale.setScalar(2)
+-      pose.updateMatrix()
+-      mesh.setMatrixAt(index, pose.matrix)
+-    }
+-    group.add(mesh)
+-    scene.add(group)
+-    pool.adopt(mesh, foliage.farPlant(2, false))
+-  }
+-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 3600)
+-  camera.position.set(0, 3, 0)
+-  const sun = new THREE.DirectionalLight()
+-  scene.updateMatrixWorld(true)
+-  const light = (mesh: THREE.InstancedMesh) => mesh.geometry.index === foliage.farCard.index
+-  const trees = () =>
+-    [...pool.meshes('view'), ...pool.meshes('far')].flatMap((mesh) => {
+-      const tile = mesh.geometry.getAttribute('atlasShift')
+-      return Array.from({ length: mesh.count }, (_, index) => {
+-        const matrix = new THREE.Matrix4()
+-        mesh.getMatrixAt(index, matrix)
+-        return {
+-          mesh,
+-          variant: kindAt(mesh, index),
+-          light: light(mesh),
+-          at: new THREE.Vector3().setFromMatrixPosition(matrix).add(mesh.position),
+-          tile: light(mesh) ? [tile?.getX(index), tile?.getY(index)] : null,
+-        }
+-      })
+-    })
+-  const settle = () => {
+-    for (let turn = 0; turn < 12; turn++) pool.update(camera, sun)
+-  }
+-  return { pool, camera, sun, foliage, trees, light, settle }
+-}
+-
+-const spot = (at: THREE.Vector3) => `${at.x.toFixed(2)}/${at.z.toFixed(2)}`
+-
+-describe('the middle step of the trees', () => {
+-  test('every kind has its own distance and bare bushes keep the old one', () => {
+-    expect(middleStep.names.map((_, variant) => stepFrom(variant))).toEqual([
+-      250, 300, 150, 150, 100, 100,
+-    ])
+-    expect(stepFrom(2, true)).toBeUndefined()
+-    expect(stepFrom(4, true)).toBe(100)
+-    expect([0, 1, 2, 3, 4, 5].filter(takesStep)).toEqual([...variants])
+-    for (const from of middleStep.from) {
+-      expect(from).toBeGreaterThanOrEqual(viewBands.reach[2])
+-      expect(from).toBeLessThanOrEqual(treePooling.far)
+-    }
+-  })
+-
+-  test('woodland crowns take the light tree from their distance on and never before it', () => {
+-    const { camera, trees, settle, foliage } = wood()
+-    settle()
+-    const shown = trees()
+-    let light = 0
+-    for (const tree of shown) {
+-      const { variant } = tree
+-      const from = stepFrom(variant) as number
+-      const depth = camera.position.z - tree.at.z
+-      if (tree.light) {
+-        light++
+-        expect(depth).toBeGreaterThan(from)
+-        expect(tree.tile?.map((value) => value?.toFixed(4))).toEqual(
+-          atlasShift(variant).map((value) => value.toFixed(4)),
+-        )
+-      } else expect(depth).toBeLessThan(from * treePooling.hold + treePooling.cell + 40)
+-    }
+-    expect(light).toBeGreaterThan(500)
+-    expect(new Set(shown.map(({ at }) => spot(at))).size).toBe(shown.length)
+-    foliage.dispose()
+-  })
+-
+-  test('the change drops no tree', () => {
+-    const { pool, camera, sun, trees, settle, foliage } = wood()
+-    settle()
+-    const stepped = trees().map(({ at }) => spot(at))
+-    for (const variant of variants) {
+-      const far = foliage.treeGeometries[variant]?.userData.far
+-      expect(far.geometry).toBe(foliage.farCard)
+-    }
+-    const whole = wood()
+-    for (const source of (
+-      whole.pool as unknown as { sources: Map<unknown, { far: unknown }> }
+-    ).sources.values())
+-      source.far = null
+-    whole.settle()
+-    expect(stepped.sort()).toEqual(
+-      whole
+-        .trees()
+-        .map(({ at }) => spot(at))
+-        .sort(),
+-    )
+-    pool.update(camera, sun)
+-    whole.foliage.dispose()
+-    foliage.dispose()
+-  })
+-
+-  test('all kinds share one draw that stands from near to far, also after a drive', () => {
+-    const { pool, camera, light, settle, foliage } = wood()
+-    for (const z of [0, -37, -90]) {
+-      camera.position.z = z
+-      settle()
+-      const middle = pool.shelf('wood').filter((mesh) => mesh.count && light(mesh))
+-      expect(middle).toHaveLength(1)
+-      const mesh = middle[0] as THREE.InstancedMesh
+-      expect(mesh.count).toBeGreaterThan(100)
+-      const tile = mesh.geometry.getAttribute('atlasShift')
+-      let last = 0
+-      for (let index = 0; index < mesh.count; index++) {
+-        const matrix = new THREE.Matrix4()
+-        mesh.getMatrixAt(index, matrix)
+-        const at = new THREE.Vector3().setFromMatrixPosition(matrix).add(mesh.position)
+-        const away = Math.floor(Math.hypot(at.x, at.z - z) + 1e-3)
+-        expect(away).toBeGreaterThanOrEqual(last - 1 - viewBands.step)
+-        last = Math.max(last, away)
+-        const [across = 0, up = 0] = atlasShift(kindAt(mesh, index))
+-        expect(tile.getX(index)).toBeCloseTo(across, 5)
+-        expect(tile.getY(index)).toBeCloseTo(up, 5)
+-      }
+-    }
+-    foliage.dispose()
+-  })
+-
+-  test('light bushes are drawn after the trees and fog takes none that stood there before', () => {
+-    const { pool, camera, sun, foliage } = wood(true)
+-    const shrub = foliage.farPlant(2, false).geometry.index
+-    const bushes = () => pool.shelf('far').filter((mesh) => mesh.geometry.index === shrub)
+-    const count = () => bushes().reduce((sum, mesh) => sum + mesh.count, 0)
+-    pool.update(camera, sun, 0)
+-    const kept = count()
+-    expect(kept).toBeGreaterThan(20)
+-    for (const mesh of pool.shelf('wood')) expect(mesh.geometry.index).not.toBe(shrub)
+-    pool.update(camera, sun)
+-    expect(count()).toBeGreaterThan(kept)
+-    foliage.dispose()
+-  })
+-
+-  test('bushes are drawn before the trees of their band, and behind them in the distance', () => {
+-    const { pool, settle, foliage } = wood(true)
+-    settle()
+-    const { treeMaterial: material } = foliage
+-    const ranks = (pass: 'near' | 'view' | 'wood' | 'far', bush: boolean) =>
+-      pool
+-        .shelf(pass)
+-        .filter((mesh) => (mesh.geometry.getIndex()?.count ?? 0) < 100 === bush)
+-        .map((object) => rankOf({ object, material, z: 0.5 }) as number)
+-    for (const pass of ['near', 'view', 'wood'] as const) {
+-      expect(ranks(pass, true).length).toBeGreaterThan(0)
+-      expect(ranks(pass, false).length).toBeGreaterThan(0)
+-      expect(Math.max(...ranks(pass, true))).toBeLessThan(Math.min(...ranks(pass, false)))
+-    }
+-    expect(Math.max(...ranks('far', false))).toBeLessThan(Math.min(...ranks('far', true)))
+-    expect(passRank('near', false)).toBeLessThan(drawRank.verge)
+-    expect(passRank('wood', false)).toBeLessThan(drawRank.distant)
+-    expect(passRank('far', true)).toBeLessThan(drawRank.water)
+-    for (const pass of ['mirror', 'shade'] as const)
+-      expect(passRank(pass, true)).toBe(passRank(pass, false))
+-    foliage.dispose()
+-  })
+-
+-  test('the light tree keeps the program of the full one', () => {
+-    const { pool, light, settle, foliage } = wood()
+-    settle()
+-    const middle = [...pool.shelf('wood'), ...pool.shelf('far')].filter(light)
+-    expect(middle.length).toBeGreaterThan(1)
+-    for (const mesh of middle) expect(mesh.material).toBe(foliage.treeMaterial)
+-    foliage.dispose()
+-  })
+-})
+diff --git a/src/game/tree-cards.ts b/src/game/tree-cards.ts
+deleted file mode 100644
+index 5a00b75..0000000
+--- a/src/game/tree-cards.ts
++++ /dev/null
+@@ -1,13 +0,0 @@
+-export const middleStep = {
+-  names: ['broad', 'spreading', 'bush', 'fern', 'conifer', 'slender'],
+-  from: [250, 300, 150, 150, 100, 100],
+-} as const
+-
+-export function stepFrom(variant: number, winter = false): number | undefined {
+-  const shrub = variant === 2 || variant === 3
+-  return shrub && winter ? undefined : middleStep.from[variant]
+-}
+-
+-export function takesStep(variant: number) {
+-  return variant !== 2 && variant !== 3
+-}
+diff --git a/src/game/tree-pool.ts b/src/game/tree-pool.ts
+index eb24196..7e90b59 100644
+--- a/src/game/tree-pool.ts
++++ b/src/game/tree-pool.ts
+@@ -1,7 +1,7 @@
+ import * as THREE from 'three'
+ import { BufferSwap } from './buffer-swap'
+ import { type CrownCores, coredBands } from './crown-core'
+-import { drawRank } from './draw-order'
++import { drawRank, rankObject } from './draw-order'
+ import { crownRun, ShadowCover, ShadowReach, shadowLayer } from './shadow-layer'
+ import { leavesOnly } from './shrub-stems'
+ import { finished, type Steps } from './steps'
+@@ -31,7 +31,6 @@ export const viewBands = {
+   sorted: 3,
+   grain: 1,
+   batch: 512,
+-  middle: 2048,
+ } as const
+ 
+ export type ViewBand = (typeof viewBands.names)[number]
+@@ -53,17 +52,10 @@ const shelfRank = {
+   shade: drawRank.plants,
+ } as const
+ 
+-export function passRank(pass: Shelf, bush: boolean): number {
+-  const rank = shelfRank[pass]
+-  if (pass === 'mirror' || pass === 'shade') return rank
+-  return bush === (pass === 'far') ? rank + 0.5 : rank
+-}
+-
+ export interface FarPlant {
+   geometry: THREE.BufferGeometry
+   tile?: readonly [number, number]
+   low?: boolean
+-  from?: number | undefined
+ }
+ 
+ export const passLayer: Record<Shelf, number> = {
+@@ -116,7 +108,6 @@ interface Pool {
+   mesh: THREE.InstancedMesh
+   shift: THREE.InstancedBufferAttribute
+   tile: THREE.InstancedBufferAttribute | null
+-  thin: boolean
+   sign: number
+   round: number
+   owners: (Held | null)[]
+@@ -133,7 +124,6 @@ interface Kind {
+   source: THREE.InstancedMesh
+   material: THREE.Material
+   geometry: THREE.BufferGeometry
+-  thin: boolean
+   pools: Partial<Record<Shelf, Pool>>
+   picks: Record<Shelf, Picks>
+ }
+@@ -164,7 +154,6 @@ const lifted = {
+   matrices: new Float32Array(0),
+   shifts: new Float32Array(0),
+   colors: new Float32Array(0),
+-  tiles: new Float32Array(0),
+   owners: [] as (Held | null)[],
+   seats: [] as number[],
+ }
+@@ -176,7 +165,6 @@ function makeRoom(count: number) {
+   lifted.matrices = new Float32Array(size * 16)
+   lifted.shifts = new Float32Array(size * 2)
+   lifted.colors = new Float32Array(size * 3)
+-  lifted.tiles = new Float32Array(size * 2)
+ }
+ 
+ function keyOf(mesh: THREE.InstancedMesh) {
+@@ -392,14 +380,13 @@ export class TreePool {
+     this.keepShades(source, shades)
+   }
+   private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: boolean) {
+-    const step: FarPlant | null = far ?? mesh.geometry.userData.far ?? null
+     const source: Source = {
+       mesh,
+       crown,
+       fading: false,
+-      far: step,
++      far,
+       key: keyOf(mesh),
+-      farKey: step ? `far/${step.geometry.id}/${(mesh.material as THREE.Material).id}` : '',
++      farKey: far ? `far/${far.geometry.id}/${(mesh.material as THREE.Material).id}` : '',
+       count: -1,
+       matrices: -1,
+       colors: -1,
+@@ -473,8 +460,7 @@ export class TreePool {
+       .setFromMatrixPosition(camera.matrixWorld)
+       .sub(root.setFromMatrixPosition(this.parent.matrixWorld))
+     const lens = (camera.projectionMatrix.elements[5] as number) / treePooling.lens
+-    const zoom = Math.max(1, lens)
+-    const distant = treePooling.far * zoom
++    const near = treePooling.far * Math.max(1, lens)
+     const shading = light.castShadow
+     if (shading) {
+       light.updateWorldMatrix(true, false)
+@@ -504,8 +490,7 @@ export class TreePool {
+       this.survey(source)
+       source.kind ??= this.kindOf(source.key, source, source.mesh.geometry)
+       const { far } = source
+-      const near = (far?.from ?? treePooling.far) * zoom
+-      if (far) source.thin ??= this.kindOf(source.farKey, source, far.geometry, true)
++      if (far) source.thin ??= this.kindOf(source.farKey, source, far.geometry)
+       const { kind, thin } = source
+       for (const cell of source.cells) {
+         if (!source.crown) kind.picks.mirror.push(cell)
+@@ -514,9 +499,7 @@ export class TreePool {
+           const depth = far ? depthOf(cell.box, this.spot, ahead) : 0
+           cell.far = depth > (cell.far ? near : near * treePooling.hold)
+           if (!thin || !cell.far) kind.picks[viewBands.names[cell.band] as ViewBand].push(cell)
+-          else if (far?.from && !far.low && depth < distant) thin.picks.wood.push(cell)
+-          else if (!far?.low || depth < Math.max(fogged, far.from ? distant : 0))
+-            thin.picks.far.push(cell)
++          else if (!far?.low || depth < fogged) thin.picks.far.push(cell)
+         }
+       }
+     }
+@@ -574,10 +557,9 @@ export class TreePool {
+     for (const { box } of shade.cells) shade.box.union(box)
+   }
+   private enqueue() {
+-    for (const [band, name] of viewBands.names.entries())
++    for (let band = 0; band < viewBands.sorted; band++)
+       for (const kind of this.kinds.values()) {
+-        if (band >= viewBands.sorted && !kind.thin) continue
+-        const pool = kind.pools[name]
++        const pool = kind.pools[viewBands.names[band] as ViewBand]
+         if (!pool || pool.waiting || pool.owners.length < 2) continue
+         pool.waiting = true
+         this.queue.push(pool)
+@@ -592,8 +574,7 @@ export class TreePool {
+       this.queue.shift()
+       pool.waiting = false
+       left -= count
+-      if (count > 1 && count <= (pool.thin ? viewBands.middle : viewBands.batch * 2))
+-        this.sortSeats(pool, count)
++      if (count > 1 && count <= viewBands.batch * 2) this.sortSeats(pool, count)
+     }
+   }
+   private sortSeats(pool: Pool, count: number) {
+@@ -602,7 +583,6 @@ export class TreePool {
+     const matrices = mesh.instanceMatrix.array as Float32Array
+     const shifts = shift.array as Float32Array
+     const colors = mesh.instanceColor?.array as Float32Array
+-    const tiles = pool.tile?.array as Float32Array | undefined
+     const x = this.spot.x - mesh.position.x
+     const z = this.spot.z - mesh.position.z
+     const keys = lifted.keys.subarray(0, count)
+@@ -625,7 +605,6 @@ export class TreePool {
+       lifted.matrices.set(matrices.subarray(0, count * 16))
+       lifted.shifts.set(shifts.subarray(0, count * 2))
+       lifted.colors.set(colors.subarray(0, count * 3))
+-      if (tiles) lifted.tiles.set(tiles.subarray(0, count * 2))
+       for (let slot = 0; slot < count; slot++) {
+         const from = (keys[slot] as number) % seating
+         if (from === slot) continue
+@@ -633,8 +612,6 @@ export class TreePool {
+           matrices[slot * 16 + k] = lifted.matrices[from * 16 + k] as number
+         for (let k = 0; k < 2; k++) shifts[slot * 2 + k] = lifted.shifts[from * 2 + k] as number
+         for (let k = 0; k < 3; k++) colors[slot * 3 + k] = lifted.colors[from * 3 + k] as number
+-        if (tiles)
+-          for (let k = 0; k < 2; k++) tiles[slot * 2 + k] = lifted.tiles[from * 2 + k] as number
+         const owner = lifted.owners[from] as Held
+         const seat = lifted.seats[from] as number
+         owner.slots[seat] = slot
+@@ -679,19 +656,13 @@ export class TreePool {
+       return cell
+     })
+   }
+-  private kindOf(
+-    key: string,
+-    { mesh, material }: Source,
+-    geometry: THREE.BufferGeometry,
+-    thin = false,
+-  ) {
++  private kindOf(key: string, { mesh, material }: Source, geometry: THREE.BufferGeometry) {
+     let kind = this.kinds.get(key)
+     if (!kind) {
+       kind = {
+         source: mesh,
+         material,
+         geometry,
+-        thin,
+         pools: {},
+         picks: {
+           beside: new Picks(),
+@@ -936,11 +907,7 @@ export class TreePool {
+     pool.ahead.matrices.renew(ranges, lay('matrices'))
+     pool.ahead.shift.renew(ranges, lay('shifts'))
+   }
+-  private open(
+-    { source, material, geometry: shape, thin }: Kind,
+-    pass: Shelf,
+-    total: number,
+-  ): Pool {
++  private open({ source, material, geometry: shape }: Kind, pass: Shelf, total: number): Pool {
+     const geometry = new THREE.BufferGeometry()
+     geometry.setIndex(shape.index)
+     for (const [name, attribute] of Object.entries(shape.attributes))
+@@ -957,7 +924,7 @@ export class TreePool {
+     }
+     const mesh = new THREE.InstancedMesh(geometry, material, 0)
+     mesh.name = `tree-pool-${pass}`
+-    mesh.userData.drawRank = passRank(pass, shape.userData.leaves !== undefined)
++    rankObject(mesh, shelfRank[pass])
+     mesh.frustumCulled = false
+     mesh.layers.set(passLayer[pass])
+     mesh.castShadow = pass === 'shade'
+@@ -969,7 +936,6 @@ export class TreePool {
+       mesh,
+       shift: new THREE.InstancedBufferAttribute(new Float32Array(0), 2),
+       tile: null,
+-      thin,
+       sign: 0,
+       round: 0,
+       owners: [],
+@@ -998,7 +964,7 @@ export class TreePool {
+       )
+     pool.shift = streamed(new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2))
+     mesh.geometry.setAttribute('treeShift', pool.shift)
+-    if (pool.thin) {
++    if (pass === 'far') {
+       pool.tile = streamed(new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2))
+       mesh.geometry.setAttribute('atlasShift', pool.tile)
+     }

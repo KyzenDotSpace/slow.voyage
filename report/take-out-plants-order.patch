@@ -1,0 +1,854 @@
+diff --git a/scripts/stream-proof.json b/scripts/stream-proof.json
+index ad26f65..296cfb4 100644
+--- a/scripts/stream-proof.json
++++ b/scripts/stream-proof.json
+@@ -1,76 +1,76 @@
+ {
+   "alpine": {
+     "waterfalls": "593111a8",
+-    "open tile 3": "439d54c9",
+-    "tunnel tile 71": "fe8cfb92",
+-    "bridge tile 108": "bccff0f7",
+-    "landmark tile 7": "643db223",
+-    "farm tile 79": "4d07d732",
+-    "waterfall tile 62": "343ac754",
++    "open tile 3": "4f9968ca",
++    "tunnel tile 71": "bb0df5f1",
++    "bridge tile 108": "e692c764",
++    "landmark tile 7": "68d3473a",
++    "farm tile 79": "c6d5d2a5",
++    "waterfall tile 62": "6cd6d257",
+     "ground node": "f769c155",
+     "scenery node": "ed259b81",
+     "garage": "83e28fc5"
+   },
+   "canyon": {
+     "waterfalls": "0400064c",
+-    "open tile 3": "649087d4",
+-    "bridge tile 79": "867a16c9",
+-    "tunnel tile 229": "4c8e2c93",
+-    "landmark tile 5": "a15d6c91",
+-    "farm tile 49": "ff2d590f",
++    "open tile 3": "57e7b40f",
++    "bridge tile 79": "ad60f7d8",
++    "tunnel tile 229": "d1049cda",
++    "landmark tile 5": "48a07400",
++    "farm tile 49": "9b7f7ca2",
+     "ground node": "02d99831",
+     "scenery node": "2f246945",
+     "garage": "13c91afe"
+   },
+   "desert": {
+     "waterfalls": "0400064c",
+-    "open tile 3": "2938ccd9",
+-    "landmark tile 3": "2938ccd9",
+-    "farm tile 49": "000a650b",
++    "open tile 3": "a3863764",
++    "landmark tile 3": "a3863764",
++    "farm tile 49": "c5797d4c",
+     "ground node": "dbd1ef13",
+     "scenery node": "c73ca055",
+     "garage": "eec2ba93"
+   },
+   "fjord": {
+     "waterfalls": "e23e8d19",
+-    "open tile 3": "700656b6",
+-    "bridge tile 66": "9bd41a55",
+-    "tunnel tile 314": "0aa4b8e3",
+-    "landmark tile 8": "335ea977",
+-    "farm tile 13": "3d85f621",
+-    "waterfall tile 22": "911bb915",
++    "open tile 3": "42d1d235",
++    "bridge tile 66": "3cf76d9d",
++    "tunnel tile 314": "9c2e1544",
++    "landmark tile 8": "bb36fcf2",
++    "farm tile 13": "3da4422a",
++    "waterfall tile 22": "7fda6912",
+     "ground node": "825b717e",
+     "scenery node": "cd9eb9ec",
+     "garage": "2b37fea1"
+   },
+   "forest": {
+     "waterfalls": "bd46c867",
+-    "open tile 3": "ee810109",
+-    "tunnel tile 104": "50ef10b3",
+-    "bridge tile 189": "c76ab378",
+-    "landmark tile 6": "ed86711a",
+-    "waterfall tile 17": "c004e57f",
++    "open tile 3": "77413dd4",
++    "tunnel tile 104": "5a7cb196",
++    "bridge tile 189": "fc9186e1",
++    "landmark tile 6": "23be2633",
++    "waterfall tile 17": "6d931bf8",
+     "ground node": "a6801932",
+     "scenery node": "3d8f8792",
+     "garage": "35f51403"
+   },
+   "highlands": {
+     "waterfalls": "0400064c",
+-    "open tile 3": "5d379df2",
+-    "bridge tile 113": "4e1d5ef7",
+-    "landmark tile 5": "ac16b9ba",
+-    "farm tile 5": "ac16b9ba",
++    "open tile 3": "47d265ef",
++    "bridge tile 113": "abd3d51b",
++    "landmark tile 5": "b998829f",
++    "farm tile 5": "b998829f",
+     "ground node": "4adc74a5",
+     "scenery node": "965edc49",
+     "garage": "e9000c81"
+   },
+   "jungle": {
+     "waterfalls": "8a59d358",
+-    "open tile 3": "8ed1555c",
+-    "bridge tile 65": "aacea9bf",
+-    "tunnel tile 143": "c859e568",
+-    "landmark tile 8": "1bccc1fb",
+-    "waterfall tile 77": "19bf4af5",
++    "open tile 3": "1acfde81",
++    "bridge tile 65": "0107cdf3",
++    "tunnel tile 143": "48a7654a",
++    "landmark tile 8": "b9f331ce",
++    "waterfall tile 77": "4f4503a8",
+     "ground node": "8071f471",
+     "scenery node": "cd3de46b",
+     "garage": "2e4f5583"
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 56d1333..ea1b157 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -1,7 +1,6 @@
+ import * as THREE from 'three'
+ import { BufferSwap, originAhead } from './buffer-swap'
+ import type { ObstacleMaterial } from './collision'
+-import { drawRank, rankObject } from './draw-order'
+ import { fault, latticeValue } from './field'
+ import { type Landscape, landscapeProfiles } from './landscapes'
+ import { skipSun } from './leaf-light'
+@@ -1791,7 +1790,6 @@ export class Boulders {
+           part.material,
+           members.length,
+         )
+-        if (!model.rock) rankObject(mesh, drawRank.herbs)
+         for (const [member, boulder] of members.entries())
+           mesh.setMatrixAt(
+             member,
+@@ -1895,7 +1893,6 @@ export class Boulders {
+         const material =
+           pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
+         const mesh = new THREE.InstancedMesh(shape(part, index), material, 0)
+-        if (!pool.model.rock) rankObject(mesh, drawRank.herbs)
+         mesh.instanceMatrix = drawn.matrices
+         mesh.castShadow = share === 'shadow'
+         mesh.receiveShadow = share !== 'shadow'
+diff --git a/src/game/draw-order.test.ts b/src/game/draw-order.test.ts
+index 6bb6faf..97dd7eb 100644
+--- a/src/game/draw-order.test.ts
++++ b/src/game/draw-order.test.ts
+@@ -47,8 +47,6 @@ describe('draw order', () => {
+       1,
+     )
+     rankObject(beside, drawRank.beside)
+-    const ranked = (rank: Parameters<typeof rankObject>[1]) =>
+-      rankObject(new THREE.InstancedMesh(new THREE.BufferGeometry(), scene.bladeMaterial, 1), rank)
+     const mesh = () => new THREE.Mesh()
+     const named: [string, Drawable][] = [
+       ['sky', item(mesh(), sky, 0.2)],
+@@ -57,8 +55,6 @@ describe('draw order', () => {
+       ['open ground', item(mesh(), scene.openMaterial, 0.99)],
+       ['verge', item(mesh(), scene.grassMaterial, 0.99)],
+       ['blades', item(mesh(), scene.bladeMaterial, 0.99)],
+-      ['herbs', item(ranked(drawRank.herbs), plain(), 0.98)],
+-      ['tufts', item(ranked(drawRank.tufts), scene.bladeMaterial, 0.99)],
+       ['rail', item(mesh(), plain(), 0.995)],
+       ['beside', item(beside, scene.foliage.treeMaterial, 0.99)],
+       ['marking', item(mesh(), scene.edgeMaterial, 0.99)],
+@@ -73,12 +69,10 @@ describe('draw order', () => {
+       'marking',
+       'rail',
+       'beside',
+-      'tufts',
+       'verge',
+       'open ground',
+-      'plants',
+       'blades',
+-      'herbs',
++      'plants',
+       'water',
+       'sky',
+     ])
+diff --git a/src/game/draw-order.ts b/src/game/draw-order.ts
+index 5d99d7b..441dd0a 100644
+--- a/src/game/draw-order.ts
++++ b/src/game/draw-order.ts
+@@ -7,17 +7,15 @@ export const drawRank = {
+   solid: 3,
+   beside: 4,
+   near: 5,
+-  tufts: 6,
+-  verge: 7,
+-  ground: 8,
++  verge: 6,
++  ground: 7,
++  blades: 8,
+   strewn: 9,
+   plants: 10,
+   wood: 11,
+-  blades: 12,
+-  herbs: 13,
+-  distant: 14,
+-  water: 15,
+-  sky: 16,
++  distant: 12,
++  water: 13,
++  sky: 14,
+ } as const
+ 
+ export type DrawRank = (typeof drawRank)[keyof typeof drawRank]
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index ca9743e..51fada3 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -3383,7 +3383,6 @@ export class RoadEngine {
+     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
+     this.cast?.cull(this.camera, this.sun)
+     this.terrain.thin(this.camera)
+-    this.terrain.orderMeadow(this.camera)
+     const eye = this.camera.position.z
+     this.camera.position.z = eye + originAlong()
+     const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0
+diff --git a/src/game/light-model.test.ts b/src/game/light-model.test.ts
+index c2bd376..ef28abf 100644
+--- a/src/game/light-model.test.ts
++++ b/src/game/light-model.test.ts
+@@ -2,7 +2,6 @@ import { fullGC, heapStats } from 'bun:jsc'
+ import { describe, expect, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { Boulders, plantDetail } from './boulders'
+-import { drawRank } from './draw-order'
+ import { lightened, simplifierReady } from './light-model'
+ 
+ await simplifierReady
+@@ -82,21 +81,6 @@ describe('plants near the road', () => {
+   const shadowing = (boulders: Boulders) => listed(casting(boulders))
+   const row = Array.from({ length: 80 }, (_, index) => at(index * 4))
+ 
+-  test('small plants are drawn after the trees that hide them, stones keep their place', () => {
+-    for (const rock of [false, true]) {
+-      const { boulders, model } = plant()
+-      model.rock = rock
+-      boulders.add([at(10)], () => ({ ground: 0, slope: { x: 0, s: 0 } }), 'near')
+-      look(boulders, 0)
+-      const drawn = [...boulders.pictured.children, ...boulders.stand([at(400)], 0)]
+-      expect(drawn.length).toBeGreaterThan(1)
+-      for (const mesh of drawn)
+-        expect(mesh.userData.drawRank).toBe(rock ? undefined : drawRank.herbs)
+-    }
+-    expect(drawRank.herbs).toBeGreaterThan(drawRank.wood)
+-    expect(drawRank.herbs).toBeLessThan(drawRank.distant)
+-  })
+-
+   test('every plant ahead is drawn once, in full close to the camera and light further away', () => {
+     const { boulders, model } = plant()
+     boulders.add(row, flat, 'near')
+diff --git a/src/game/meadow-rows.test.ts b/src/game/meadow-rows.test.ts
+deleted file mode 100644
+index e65ad6d..0000000
+--- a/src/game/meadow-rows.test.ts
++++ /dev/null
+@@ -1,235 +0,0 @@
+-import { describe, expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { drawRank } from './draw-order'
+-import { instances } from './instances'
+-import { MeadowOrder, type MeadowRows, meadowRowSteps, meadowRows } from './meadow-rows'
+-import { finished } from './steps'
+-import { random } from './world'
+-
+-const start = 240
+-const length = 120
+-const reach = 120
+-const sway = 1.5
+-const blade = new THREE.PlaneGeometry(0.75, 0.5)
+-
+-function sow(count = 900) {
+-  const rng = random(77)
+-  const sown = instances(blade, new THREE.MeshBasicMaterial(), count + 40)
+-  const pose = new THREE.Matrix4()
+-  const color = new THREE.Color()
+-  for (let index = 0; index < count; index++) {
+-    pose.makeRotationY(rng() * 6)
+-    pose.setPosition((rng() - 0.5) * 46, rng(), -rng() * length)
+-    sown.setMatrixAt(index, pose)
+-    sown.setColorAt(index, color.setRGB(rng(), rng(), rng()))
+-  }
+-  sown.count = count
+-  sown.receiveShadow = true
+-  return sown
+-}
+-
+-function part(sown: THREE.InstancedMesh) {
+-  return finished(meadowRowSteps(sown, start, length, reach, sway))
+-}
+-
+-function tufts(mesh: THREE.InstancedMesh) {
+-  return Array.from({ length: mesh.count }, (_, index) =>
+-    [
+-      ...mesh.instanceMatrix.array.slice(index * 16, index * 16 + 16),
+-      ...(mesh.instanceColor?.array.slice(index * 3, index * 3 + 3) ?? []),
+-    ].join(),
+-  )
+-}
+-
+-function along(mesh: THREE.InstancedMesh) {
+-  return Array.from(
+-    { length: mesh.count },
+-    (_, index) => -(mesh.instanceMatrix.array[index * 16 + 14] as number),
+-  )
+-}
+-
+-function camera(s: number, turn = 0) {
+-  const eye = new THREE.PerspectiveCamera()
+-  eye.position.set(0, 2, -s)
+-  eye.rotation.y = turn
+-  return eye
+-}
+-
+-function climbs(values: number[]) {
+-  return values.every(
+-    (value, index) => index === 0 || value >= (values[index - 1] as number) - 0.01,
+-  )
+-}
+-
+-const all = (meadow: MeadowRows) => meadow.rows.flatMap(({ mesh }) => tufts(mesh)).sort()
+-
+-describe('meadow rows', () => {
+-  test('every tuft keeps its place, turn, size and colour, once', () => {
+-    const sown = sow()
+-    const meadow = part(sown)
+-    expect(meadow.rows.length).toBe(length / meadowRows.length)
+-    expect(all(meadow)).toEqual(tufts(sown).sort())
+-    for (const { mesh } of meadow.rows) {
+-      expect(mesh.geometry).toBe(sown.geometry)
+-      expect(mesh.material).toBe(sown.material)
+-      expect(mesh.receiveShadow).toBe(true)
+-      expect(mesh.castShadow).toBe(false)
+-    }
+-  })
+-
+-  test('a row holds its own stretch of road from near to far, inside its bound', () => {
+-    const meadow = part(sow())
+-    const at = new THREE.Vector3()
+-    for (const [index, { mesh, from, to }] of meadow.rows.entries()) {
+-      expect([from, to]).toEqual([
+-        start + index * meadowRows.length,
+-        start + (index + 1) * meadowRows.length,
+-      ])
+-      const stretch = along(mesh)
+-      expect(climbs(stretch)).toBe(true)
+-      expect(stretch.every((s) => start + s >= from && start + s <= to)).toBe(true)
+-      for (let tuft = 0; tuft < mesh.count; tuft++) {
+-        at.fromArray(mesh.instanceMatrix.array, tuft * 16 + 12)
+-        expect(mesh.boundingSphere?.containsPoint(at)).toBe(true)
+-      }
+-    }
+-  })
+-
+-  test('the row by the camera comes before the ground and the others after the trees', () => {
+-    const meadow = part(sow())
+-    new MeadowOrder().arrange([meadow], camera(start - 5))
+-    const ranks = meadow.rows.map(({ mesh }) => mesh.userData.drawRank)
+-    expect(ranks).toEqual([drawRank.tufts, drawRank.blades, drawRank.blades, drawRank.blades])
+-    expect(drawRank.tufts).toBeLessThan(drawRank.verge)
+-    expect(drawRank.blades).toBeGreaterThan(drawRank.wood)
+-  })
+-
+-  test('only rows whose tufts can still stand are drawn', () => {
+-    const meadow = part(sow())
+-    const order = new MeadowOrder()
+-    const shown = (s: number) => {
+-      order.arrange([meadow], camera(s))
+-      return meadow.rows.map(({ mesh }) => mesh.visible)
+-    }
+-    expect(shown(start - reach - 1)).toEqual([false, false, false, false])
+-    expect(shown(start - reach + 31)).toEqual([true, true, false, false])
+-    expect(shown(start + 60)).toEqual([true, true, true, true])
+-    expect(shown(start + length + reach - 1)).toEqual([false, false, false, true])
+-  })
+-
+-  test('a look back turns the rows round one at a time and keeps every tuft', () => {
+-    const meadow = part(sow())
+-    const before = all(meadow)
+-    const order = new MeadowOrder()
+-    const back = camera(start + 60, Math.PI)
+-    const turned = () => meadow.rows.filter(({ mesh }) => !climbs(along(mesh))).length
+-    order.arrange([meadow], camera(start + 60))
+-    expect(turned()).toBe(0)
+-    for (let frame = 1; frame <= 6; frame++) {
+-      order.arrange([meadow], back)
+-      expect(turned()).toBe(Math.min(frame, 4))
+-    }
+-    for (const { mesh } of meadow.rows) expect(climbs(along(mesh).reverse())).toBe(true)
+-    expect(all(meadow)).toEqual(before)
+-  })
+-
+-  test('a long row turns in small steps, keeps every tuft on the way and sends only what moved', () => {
+-    const meadow = part(sow(8000))
+-    const [row] = meadow.rows
+-    if (!row) throw new Error('A sown tile has rows')
+-    const before = all(meadow)
+-    const order = new MeadowOrder()
+-    const back = camera(start - 60, Math.PI)
+-    const { mesh } = row
+-    const steps = Math.ceil(Math.floor(mesh.count / 2) / meadowRows.swaps)
+-    expect(steps).toBeGreaterThan(1)
+-    for (let step = 1; step <= steps; step++) {
+-      expect(row.ahead).toBe(true)
+-      const old = tufts(mesh)
+-      mesh.instanceMatrix.clearUpdateRanges()
+-      order.arrange([meadow], back)
+-      const sent = mesh.instanceMatrix.updateRanges
+-      for (const [index, tuft] of tufts(mesh).entries())
+-        if (tuft !== old[index])
+-          expect(
+-            sent.some(
+-              (range) => index * 16 >= range.start && index * 16 < range.start + range.count,
+-            ),
+-          ).toBe(true)
+-      expect(sent.reduce((sum, range) => sum + range.count, 0)).toBeLessThanOrEqual(
+-        meadowRows.swaps * 32,
+-      )
+-      expect(all(meadow)).toEqual(before)
+-    }
+-    expect(row.ahead).toBe(false)
+-    expect(climbs(along(mesh).reverse())).toBe(true)
+-  })
+-
+-  test('a look aside, driving on and standing still send nothing to the card', () => {
+-    const meadow = part(sow())
+-    const order = new MeadowOrder()
+-    const versions = () =>
+-      meadow.rows.map(
+-        ({ mesh }) => mesh.instanceMatrix.version + (mesh.instanceColor?.version ?? 0),
+-      )
+-    const before = versions()
+-    for (let frame = 0; frame < 60; frame++)
+-      order.arrange([meadow, undefined], camera(start + frame, frame % 2 ? 1.5 : -1.6))
+-    expect(versions()).toEqual(before)
+-  })
+-
+-  test('a weaker card keeps the tufts that were sown first, in order', () => {
+-    const sown = sow()
+-    const meadow = part(sown)
+-    meadow.thin(300)
+-    expect(all(meadow)).toEqual(tufts(sown).slice(0, 300).sort())
+-    for (const { mesh } of meadow.rows) expect(climbs(along(mesh))).toBe(true)
+-    const turning = part(sow(8000))
+-    const whole = sow(8000)
+-    new MeadowOrder().arrange([turning], camera(start - 60, Math.PI))
+-    turning.thin(3000)
+-    expect(all(turning)).toEqual(tufts(whole).slice(0, 3000).sort())
+-    const light = new THREE.PlaneGeometry()
+-    meadow.dress(light)
+-    expect(meadow.rows.every(({ mesh }) => mesh.geometry === light)).toBe(true)
+-  })
+-
+-  test('every tuft moves to its new ground when the tile changes shape', () => {
+-    const meadow = part(sow())
+-    const ground = (x: number, z: number) => Math.sin(x) + z * 0.1
+-    const versions = meadow.rows.map(({ mesh }) => mesh.instanceMatrix.version)
+-    meadow.reseat((tuft) => {
+-      tuft.elements[13] = ground(tuft.elements[12], tuft.elements[14])
+-    })
+-    for (const [index, { mesh }] of meadow.rows.entries()) {
+-      const { array, version } = mesh.instanceMatrix
+-      expect(version).toBeGreaterThan(versions[index] as number)
+-      for (let tuft = 0; tuft < mesh.count; tuft++)
+-        expect(array[tuft * 16 + 13]).toBeCloseTo(
+-          ground(array[tuft * 16 + 12] as number, array[tuft * 16 + 14] as number),
+-          4,
+-        )
+-    }
+-  })
+-
+-  test('a row that changed out of sight still sends all of it after a turn', () => {
+-    const covers = (mesh: THREE.InstancedMesh) =>
+-      mesh.instanceMatrix.updateRanges.some(
+-        ({ start, count }) => start === 0 && count >= mesh.count * 16,
+-      )
+-    for (const change of [
+-      (meadow: MeadowRows) => meadow.thin(3000),
+-      (meadow: MeadowRows) => meadow.reseat(() => {}),
+-    ]) {
+-      const meadow = part(sow(8000))
+-      for (const { mesh } of meadow.rows) mesh.instanceMatrix.clearUpdateRanges()
+-      change(meadow)
+-      new MeadowOrder().arrange([meadow], camera(start - 60, Math.PI))
+-      expect(meadow.rows.every(({ mesh }) => covers(mesh))).toBe(true)
+-    }
+-  })
+-
+-  test('a bare tile has no rows', () => {
+-    expect(part(sow(0)).rows).toEqual([])
+-  })
+-})
+diff --git a/src/game/meadow-rows.ts b/src/game/meadow-rows.ts
+deleted file mode 100644
+index 43103c4..0000000
+--- a/src/game/meadow-rows.ts
++++ /dev/null
+@@ -1,188 +0,0 @@
+-import * as THREE from 'three'
+-import { drawRank, rankObject } from './draw-order'
+-import { instances } from './instances'
+-import { boundSteps, type Steps } from './steps'
+-import { sendRanges, streamed } from './tree-pool'
+-
+-export const meadowRows = {
+-  length: 30,
+-  near: 30,
+-  turn: 0.2,
+-  batch: 700,
+-  swaps: 500,
+-} as const
+-
+-interface Row {
+-  mesh: THREE.InstancedMesh
+-  sown: Uint32Array
+-  from: number
+-  to: number
+-  ahead: boolean
+-  swapped: number
+-}
+-
+-const seating = 65536
+-const look = new THREE.Vector3()
+-const tuft = new THREE.Matrix4()
+-
+-function swap(values: THREE.TypedArray, size: number, a: number, b: number) {
+-  for (let part = 0; part < size; part++) {
+-    const held = values[a * size + part] as number
+-    values[a * size + part] = values[b * size + part] as number
+-    values[b * size + part] = held
+-  }
+-}
+-
+-function sendWhole(attribute: THREE.BufferAttribute, count: number) {
+-  attribute.clearUpdateRanges()
+-  if (count) sendRanges(attribute, [[0, count]])
+-}
+-
+-export class MeadowRows extends THREE.Group {
+-  rows: Row[] = []
+-  constructor(readonly end: number) {
+-    super()
+-    this.name = 'meadow'
+-  }
+-  dress(blade: THREE.BufferGeometry) {
+-    for (const { mesh } of this.rows) mesh.geometry = blade
+-  }
+-  reseat(seat: (tuft: THREE.Matrix4) => void) {
+-    for (const { mesh } of this.rows) {
+-      for (let index = 0; index < mesh.count; index++) {
+-        mesh.getMatrixAt(index, tuft)
+-        seat(tuft)
+-        mesh.setMatrixAt(index, tuft)
+-      }
+-      sendWhole(mesh.instanceMatrix, mesh.count)
+-    }
+-  }
+-  thin(most: number) {
+-    for (const row of this.rows) {
+-      const { mesh, sown } = row
+-      while (row.swapped) this.reverse(row)
+-      const matrices = mesh.instanceMatrix.array
+-      const colors = mesh.instanceColor?.array
+-      let kept = 0
+-      for (let index = 0; index < mesh.count; index++) {
+-        if ((sown[index] as number) >= most) continue
+-        matrices.copyWithin(kept * 16, index * 16, index * 16 + 16)
+-        colors?.copyWithin(kept * 3, index * 3, index * 3 + 3)
+-        sown[kept++] = sown[index] as number
+-      }
+-      if (kept === mesh.count) continue
+-      row.swapped = 0
+-      mesh.count = kept
+-      mesh.visible = kept > 0
+-      sendWhole(mesh.instanceMatrix, kept)
+-      if (mesh.instanceColor) sendWhole(mesh.instanceColor, kept)
+-    }
+-  }
+-  arrange(eye: number, ahead: boolean, turning: boolean) {
+-    let turned = false
+-    for (const row of this.rows) {
+-      const gap = Math.max(row.from - eye, eye - row.to, 0)
+-      row.mesh.visible = gap < this.end && row.mesh.count > 0
+-      rankObject(row.mesh, gap < meadowRows.near ? drawRank.tufts : drawRank.blades)
+-      if (!turning || turned || !row.mesh.visible) continue
+-      if (row.ahead === ahead && !row.swapped) continue
+-      this.reverse(row)
+-      turned = true
+-    }
+-    return turned
+-  }
+-  private reverse(row: Row) {
+-    const { mesh, sown } = row
+-    const matrices = mesh.instanceMatrix.array
+-    const colors = mesh.instanceColor?.array
+-    const { count } = mesh
+-    const half = Math.floor(count / 2)
+-    const first = row.swapped
+-    const end = Math.min(half, first + meadowRows.swaps)
+-    for (let from = first; from < end; from++) {
+-      const to = count - 1 - from
+-      swap(matrices, 16, from, to)
+-      if (colors) swap(colors, 3, from, to)
+-      swap(sown, 1, from, to)
+-    }
+-    if (end > first) {
+-      const moved = [
+-        [first, end - first],
+-        [count - end, end - first],
+-      ] as const
+-      sendRanges(mesh.instanceMatrix, moved)
+-      if (mesh.instanceColor) sendRanges(mesh.instanceColor, moved)
+-    }
+-    row.swapped = end < half ? end : 0
+-    if (end === half) row.ahead = !row.ahead
+-  }
+-}
+-
+-export function* meadowRowSteps(
+-  sown: THREE.InstancedMesh,
+-  start: number,
+-  length: number,
+-  end: number,
+-  sway: number,
+-): Steps<MeadowRows> {
+-  const meadow = new MeadowRows(end)
+-  const many = Math.round(length / meadowRows.length)
+-  const matrices = sown.instanceMatrix.array
+-  const colors = sown.instanceColor?.array
+-  const keys: number[][] = Array.from({ length: many }, () => [])
+-  for (let index = 0; index < sown.count; index++) {
+-    if (index && index % (meadowRows.batch * 2) === 0) yield
+-    const along = -(matrices[index * 16 + 14] as number)
+-    const row = Math.min(many - 1, Math.max(0, Math.floor(along / meadowRows.length)))
+-    keys[row]?.push(Math.round((along + 1) * 256) * seating + index)
+-  }
+-  for (const [at, held] of keys.entries()) {
+-    if (!held.length) continue
+-    yield
+-    const order = Float64Array.from(held).sort()
+-    yield
+-    const mesh = instances(sown.geometry, sown.material as THREE.Material, order.length)
+-    const placed = new Uint32Array(order.length)
+-    const tints = new Float32Array(order.length * 3)
+-    mesh.instanceColor = streamed(new THREE.InstancedBufferAttribute(tints, 3))
+-    streamed(mesh.instanceMatrix)
+-    for (let index = 0; index < order.length; index++) {
+-      if (index && index % meadowRows.batch === 0) yield
+-      const from = (order[index] as number) % seating
+-      placed[index] = from
+-      for (let part = 0; part < 16; part++)
+-        mesh.instanceMatrix.array[index * 16 + part] = matrices[from * 16 + part] as number
+-      for (let part = 0; part < 3; part++)
+-        tints[index * 3 + part] = (colors?.[from * 3 + part] as number) ?? 1
+-    }
+-    yield
+-    yield* boundSteps(mesh)
+-    if (mesh.boundingSphere) mesh.boundingSphere.radius += sway
+-    mesh.name = 'meadow-row'
+-    mesh.receiveShadow = sown.receiveShadow
+-    rankObject(mesh, drawRank.blades)
+-    meadow.add(mesh)
+-    const from = start + at * meadowRows.length
+-    meadow.rows.push({
+-      mesh,
+-      sown: placed,
+-      from,
+-      to: from + meadowRows.length,
+-      ahead: true,
+-      swapped: 0,
+-    })
+-  }
+-  return meadow
+-}
+-
+-export class MeadowOrder {
+-  private ahead = true
+-  arrange(meadows: Iterable<unknown>, camera: THREE.Camera) {
+-    const { z } = look.set(0, 0, -1).applyQuaternion(camera.quaternion)
+-    if (this.ahead ? z > meadowRows.turn : z < -meadowRows.turn) this.ahead = !this.ahead
+-    const eye = -camera.position.z
+-    let turning = true
+-    for (const meadow of meadows)
+-      if (meadow instanceof MeadowRows && meadow.arrange(eye, this.ahead, turning)) turning = false
+-  }
+-}
+diff --git a/src/game/section-batch.test.ts b/src/game/section-batch.test.ts
+index 9a2a007..f5abf08 100644
+--- a/src/game/section-batch.test.ts
++++ b/src/game/section-batch.test.ts
+@@ -4,14 +4,12 @@ import { crossingGlow, crossingMaterial } from './crossing-build'
+ import { MeadowMaterial } from './ground'
+ import { guardRailMaterial } from './guard-rail'
+ import { backscatterLit } from './lamps'
+-import { meadowRowSteps } from './meadow-rows'
+ import { roadways } from './road'
+ import { RoadSurface, retroreflective } from './road-surface'
+ import { batchedVertex, RoomBatch, SectionBatch, sectionBatching } from './section-batch'
+ import { receiveUnbiasedShadows } from './shadow-receiver'
+ import { shelteredMaterial } from './shelter'
+ import { StaticGroup } from './static-group'
+-import { finished } from './steps'
+ import { uploads } from './upload-desk'
+ import { wireMaterial } from './utility'
+ import { defaults } from './world'
+@@ -643,36 +641,3 @@ test('the coarse triangles of a tile reach the card together with its full ones'
+   expect(index.updateRanges).toEqual([{ start, count: full + 3 }])
+   batch.dispose()
+ })
+-
+-test('the rows of a meadow reach the card in pieces before their tile is shown', () => {
+-  uploads.clear()
+-  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+-  const scene = new THREE.Scene()
+-  const batch = new SectionBatch(scene)
+-  const { group } = section(scene, batch, 0, [new THREE.MeshStandardMaterial()])
+-  const sown = new THREE.InstancedMesh(
+-    new THREE.PlaneGeometry(),
+-    new THREE.MeshStandardMaterial(),
+-    900,
+-  )
+-  for (let index = 0; index < sown.count; index++)
+-    sown.setMatrixAt(index, new THREE.Matrix4().setPosition(0, 0, -index / 10))
+-  const meadow = finished(meadowRowSteps(sown, 0, 120, 200, 0.5))
+-  group.add(meadow)
+-  group.visible = false
+-  for (const _ of batch.placeSteps(group));
+-  const [row] = meadow.rows
+-  expect(meadow.rows.length).toBeGreaterThan(1)
+-  expect(uploads.waiting).toBeGreaterThanOrEqual(sown.count * (16 + 3) * 4)
+-  uploads.flush(20_000)
+-  expect(uploads.waiting).toBeGreaterThan(0)
+-  expect(must(row).mesh.instanceMatrix.updateRanges.length).toBeGreaterThan(0)
+-  group.visible = true
+-  uploads.flush(20_000)
+-  for (const { mesh } of meadow.rows) {
+-    const sent = mesh.instanceMatrix.updateRanges.reduce((sum, { count }) => sum + count, 0)
+-    expect(sent).toBe(mesh.count * 16)
+-  }
+-  batch.dispose()
+-  uploads.clear()
+-})
+diff --git a/src/game/section-batch.ts b/src/game/section-batch.ts
+index b3b21f4..8d30387 100644
+--- a/src/game/section-batch.ts
++++ b/src/game/section-batch.ts
+@@ -1,6 +1,5 @@
+ import * as THREE from 'three'
+ import { type CoarseShape, coarseFrom } from './coarse-ground'
+-import { MeadowRows } from './meadow-rows'
+ import type { Steps } from './steps'
+ import { type Load, uploadPace, uploads } from './upload-desk'
+ 
+@@ -342,8 +341,7 @@ export class SectionBatch {
+       if (slot) this.slots.set(mesh, slot)
+     }
+     for (const child of section.children)
+-      if (child instanceof THREE.InstancedMesh || child instanceof MeadowRows)
+-        uploads.deliver(child)
++      if (child instanceof THREE.InstancedMesh) uploads.deliver(child)
+   }
+   update(moving = true) {
+     const step = sectionBatching.anchorStep
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index ddbea8a..fe8fb83 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -78,7 +78,6 @@ import { landmarkSolid, landmarkSteps, landmarksBetween } from './landmarks'
+ import { fieldTone, groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
+ import { crowdSteps, leafageOf, unevenSteps } from './leafage'
+ import { buildLead, lodGuard } from './lod-field'
+-import { MeadowOrder, MeadowRows, meadowRowSteps } from './meadow-rows'
+ import { type ShapeStep, SteppedMeshes } from './mesh-steps'
+ import {
+   easyOpenLayout,
+@@ -428,8 +427,6 @@ export class Terrain {
+   boulders: Boulders | null = null
+   groundTexture: THREE.CanvasTexture
+   meadow: RoamingMeadow | null = null
+-  private meadowOrder = new MeadowOrder()
+-  private meadowTiles: unknown[] = []
+   light: TerrainLight
+   rebuilding = false
+   scout: GroundScout | null = null
+@@ -1408,18 +1405,10 @@ export class Terrain {
+     yield
+     grass.count = placedGrass
+     grass.geometry = this.blade
+-    if (this.software) {
+-      yield* boundSteps(grass)
+-      yield
+-      if (grass.boundingSphere) grass.boundingSphere.radius += grassSway
+-      group.add(grass)
+-    } else {
+-      const { tileLength } = groundLayout
+-      const { end } = grassViewDistance
+-      const rows = yield* meadowRowSteps(grass, start, tileLength, end, grassSway)
+-      group.userData.grass = rows
+-      group.add(rows)
+-    }
++    yield* boundSteps(grass)
++    yield
++    if (grass.boundingSphere) grass.boundingSphere.radius += grassSway
++    group.add(grass)
+     yield* this.stoneSteps(id, group)
+     yield* this.sections.placeSteps(group)
+     this.trunks.set(id, trunks)
+@@ -1557,10 +1546,8 @@ export class Terrain {
+           )
+           const level = (x: number, s: number) => sampler.sample(x, s)
+           const matrix = new THREE.Matrix4()
+-          const { grass } = group.userData
+-          if (grass instanceof MeadowRows)
+-            grass.reseat((tuft) => placeGrassOnGround(tuft, sampler, id * groundLayout.tileLength))
+-          else if (grass instanceof THREE.InstancedMesh) {
++          const grass = group.getObjectByName('meadow')
++          if (grass instanceof THREE.InstancedMesh) {
+             for (let index = 0; index < grass.count; index++) {
+               grass.getMatrixAt(index, matrix)
+               placeGrassOnGround(matrix, sampler, id * groundLayout.tileLength)
+@@ -1612,11 +1599,6 @@ export class Terrain {
+     else this.openMaterial.corridorSpan.value.set(1, 0)
+     this.sections.update(this.pace.speed > 0)
+   }
+-  orderMeadow(camera: THREE.Camera) {
+-    this.meadowTiles.length = 0
+-    for (const group of this.tiles.values()) this.meadowTiles.push(group.userData.grass)
+-    this.meadowOrder.arrange(this.meadowTiles, camera)
+-  }
+   dressGrass(settings: Settings) {
+     const leafage = seasonLook(settings)?.snow
+       ? null
+@@ -1976,8 +1958,7 @@ export class Terrain {
+       if (this.meadow) this.meadow.mesh.geometry = this.blade
+       for (const tile of this.tiles.values()) {
+         const grass = tile.userData.grass
+-        if (grass instanceof MeadowRows) grass.dress(this.blade)
+-        else if (grass instanceof THREE.InstancedMesh) grass.geometry = this.blade
++        if (grass instanceof THREE.InstancedMesh) grass.geometry = this.blade
+       }
+     }
+     this.scenery.quality = quality
+@@ -1991,8 +1972,7 @@ export class Terrain {
+     if (quality === 'low') {
+       for (const tile of this.tiles.values()) {
+         const grass = tile.userData.grass
+-        if (grass instanceof MeadowRows) grass.thin(2800)
+-        else if (grass instanceof THREE.InstancedMesh) grass.count = Math.min(grass.count, 2800)
++        if (grass instanceof THREE.InstancedMesh) grass.count = Math.min(grass.count, 2800)
+       }
+     }
+   }

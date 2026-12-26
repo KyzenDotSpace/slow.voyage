@@ -1,0 +1,1256 @@
+diff --git a/scripts/stream-proof.json b/scripts/stream-proof.json
+index ad26f65..a76ac37 100644
+--- a/scripts/stream-proof.json
++++ b/scripts/stream-proof.json
+@@ -8,7 +8,7 @@
+     "farm tile 79": "4d07d732",
+     "waterfall tile 62": "343ac754",
+     "ground node": "f769c155",
+-    "scenery node": "ed259b81",
++    "scenery node": "006fd4a1",
+     "garage": "83e28fc5"
+   },
+   "canyon": {
+@@ -19,7 +19,7 @@
+     "landmark tile 5": "a15d6c91",
+     "farm tile 49": "ff2d590f",
+     "ground node": "02d99831",
+-    "scenery node": "2f246945",
++    "scenery node": "a57768ed",
+     "garage": "13c91afe"
+   },
+   "desert": {
+@@ -40,7 +40,7 @@
+     "farm tile 13": "3d85f621",
+     "waterfall tile 22": "911bb915",
+     "ground node": "825b717e",
+-    "scenery node": "cd9eb9ec",
++    "scenery node": "d2cb00fc",
+     "garage": "2b37fea1"
+   },
+   "forest": {
+@@ -51,7 +51,7 @@
+     "landmark tile 6": "ed86711a",
+     "waterfall tile 17": "c004e57f",
+     "ground node": "a6801932",
+-    "scenery node": "3d8f8792",
++    "scenery node": "482fb642",
+     "garage": "35f51403"
+   },
+   "highlands": {
+@@ -61,7 +61,7 @@
+     "landmark tile 5": "ac16b9ba",
+     "farm tile 5": "ac16b9ba",
+     "ground node": "4adc74a5",
+-    "scenery node": "965edc49",
++    "scenery node": "bcb9f731",
+     "garage": "e9000c81"
+   },
+   "jungle": {
+@@ -72,7 +72,7 @@
+     "landmark tile 8": "1bccc1fb",
+     "waterfall tile 77": "19bf4af5",
+     "ground node": "8071f471",
+-    "scenery node": "cd3de46b",
++    "scenery node": "f674161b",
+     "garage": "2e4f5583"
+   }
+ }
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index ca9743e..4b11ec9 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -169,8 +169,7 @@ import { dispatchScout } from './scout-link'
+ import { SeatedDriver } from './seated'
+ import { prepareBatching } from './section-batch'
+ import { fitShadowsToSurfaces } from './shadow-filter'
+-import { holdShadowMap, shadowLayer } from './shadow-layer'
+-import { readShadowsLean } from './shadow-receiver'
++import { shadowLayer } from './shadow-layer'
+ import { shadowTwins } from './shadow-twins'
+ import {
+   coveredExposure,
+@@ -793,7 +792,6 @@ export class RoadEngine {
+     this.minimap = new Minimap(this.world)
+     this.crossfade = new SceneCrossfade(canvas)
+     fitShadowsToSurfaces()
+-    readShadowsLean()
+     shadeTerrain()
+     skipDarkLamps()
+     keepBumpsFinite()
+@@ -3390,7 +3388,6 @@ export class RoadEngine {
+     this.terrain.trees.update(this.camera, this.sun, fogReach(fog))
+     this.scene.updateMatrixWorld()
+     this.mirrorScene()
+-    holdShadowMap(this.sun.shadow)
+     const pipeline = this.ultra ?? this.cinema
+     if (pipeline) {
+       const air = pipeline.air
+diff --git a/src/game/open-scenery.ts b/src/game/open-scenery.ts
+index 91130df..858f43e 100644
+--- a/src/game/open-scenery.ts
++++ b/src/game/open-scenery.ts
+@@ -48,7 +48,7 @@ import {
+ import { leavesOnly } from './shrub-stems'
+ import { StaticGroup } from './static-group'
+ import { boundSteps, finished, type Steps, sift } from './steps'
+-import { gridSteps, type PlantCells, placeOf, shadeSteps, type TreePool } from './tree-pool'
++import { gridSteps, type PlantCells, placeOf, type TreePool } from './tree-pool'
+ import { trunkSpan } from './trunk-index'
+ import { uploads } from './upload-desk'
+ import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
+@@ -386,14 +386,11 @@ export class OpenScenery {
+       crowns.add(mesh)
+     }
+     grove.group.add(crowns)
+-    const cells: [PlantCells, PlantCells][] = []
++    const cells: PlantCells[] = []
+     if (this.trees)
+       for (const mesh of crowns.children as THREE.InstancedMesh[]) {
+         yield
+-        const at = placeOf(mesh, true)
+-        const seen = yield* gridSteps(mesh, at, scenerySlices.placed)
+-        yield
+-        cells.push([seen, yield* shadeSteps(mesh, at, scenerySlices.placed)])
++        cells.push(yield* gridSteps(mesh, placeOf(mesh, true), scenerySlices.placed))
+       }
+     yield
+     for (const tree of trees) {
+@@ -408,8 +405,8 @@ export class OpenScenery {
+     }
+     yield
+     grove.crowns = crowns
+-    for (const [index, [seen, shades]] of cells.entries())
+-      this.trees?.adoptCrown(crowns.children[index] as THREE.InstancedMesh, seen, shades)
++    for (const [index, held] of cells.entries())
++      this.trees?.adoptCrown(crowns.children[index] as THREE.InstancedMesh, held)
+     return grove
+   }
+ 
+diff --git a/src/game/shadow-layer.test.ts b/src/game/shadow-layer.test.ts
+deleted file mode 100644
+index 1e2c112..0000000
+--- a/src/game/shadow-layer.test.ts
++++ /dev/null
+@@ -1,166 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { crownRun, holdShadowMap, leanShadowMap, ShadowCover, ShadowReach } from './shadow-layer'
+-import { random } from './world'
+-
+-function view(yaw: number, pitch: number) {
+-  const camera = new THREE.PerspectiveCamera(68, 1.7, 0.1, 3600)
+-  camera.position.set(3, 4, 8)
+-  camera.rotation.set(pitch, yaw, 0, 'YXZ')
+-  camera.updateMatrixWorld()
+-  const frustum = new THREE.Frustum().setFromProjectionMatrix(
+-    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+-  )
+-  return { camera, frustum }
+-}
+-
+-const everywhere = new THREE.Frustum(
+-  ...Array.from({ length: 6 }, () => new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6)),
+-)
+-
+-const suns = [new THREE.Vector3(90, -110, 65), new THREE.Vector3(90, -24, 65)]
+-
+-test('no caster whose shadow crosses the view is left out', () => {
+-  const rng = random(5)
+-  const reach = new ShadowReach()
+-  let kept = 0
+-  let dropped = 0
+-  let crossing = 0
+-  for (const sun of suns)
+-    for (let turn = 0; turn < 8; turn++) {
+-      const away = sun.clone().normalize()
+-      const { frustum } = view((turn * Math.PI) / 4, -0.1)
+-      reach.aim(frustum, everywhere, away)
+-      for (let index = 0; index < 150; index++) {
+-        const low = new THREE.Vector3((rng() - 0.5) * 160, rng() * 6, (rng() - 0.5) * 160)
+-        const box = new THREE.Box3(
+-          low,
+-          low.clone().add(new THREE.Vector3(1 + rng() * 9, 1 + rng() * 25, 1 + rng() * 9)),
+-        )
+-        const held = reach.box(box)
+-        if (held) kept++
+-        else dropped++
+-        let crosses = false
+-        for (let probe = 0; probe < 24 && !crosses; probe++) {
+-          const from = new THREE.Vector3(rng(), rng(), rng())
+-            .multiply(box.getSize(new THREE.Vector3()))
+-            .add(low)
+-          for (let along = 0; along < 300 && !crosses; along += 4)
+-            crosses = frustum.containsPoint(from.clone().addScaledVector(away, along))
+-        }
+-        if (!crosses) continue
+-        crossing++
+-        expect(held).toBe(true)
+-      }
+-    }
+-  expect(crossing).toBeGreaterThan(300)
+-  expect(dropped).toBeGreaterThan(kept * 0.8)
+-})
+-
+-test('a held choice of casters stays right until the view or the light has moved too far', () => {
+-  const rng = random(41)
+-  const reach = new ShadowReach()
+-  const centre = new THREE.Vector3()
+-  const away = (suns[0] as THREE.Vector3).clone().normalize()
+-  let held = 0
+-  let renewed = 0
+-  let crossing = 0
+-  for (let frame = 0; frame < 120; frame++) {
+-    const { frustum } = view(frame < 60 ? 0.3 : 0.3 + (frame - 60) * 0.012, -0.1)
+-    const shift = new THREE.Vector3(0, 0, -frame * 0.463)
+-    for (const plane of frustum.planes) plane.translate(shift)
+-    centre.copy(shift)
+-    if (reach.follow(frustum, everywhere, away, centre)) renewed++
+-    else held++
+-    for (let index = 0; index < 60; index++) {
+-      const low = new THREE.Vector3((rng() - 0.5) * 140, rng() * 6, (rng() - 0.5) * 140).add(shift)
+-      let crosses = false
+-      for (let along = 0; along < 200 && !crosses; along += 2)
+-        crosses = frustum.containsPoint(low.clone().addScaledVector(away, along))
+-      if (!crosses) continue
+-      crossing++
+-      expect(reach.box(new THREE.Box3(low, low))).toBe(true)
+-    }
+-  }
+-  expect(crossing).toBeGreaterThan(500)
+-  expect(held).toBeGreaterThan(renewed * 1.5)
+-})
+-
+-test('the covered part of the shadow map is never read from the view and is nearly all of the rest', () => {
+-  const rng = random(17)
+-  const home = new THREE.Vector3(0, 0, 3000)
+-  let covered = 0
+-  let free = 0
+-  for (const sun of suns)
+-    for (let turn = 0; turn < 8; turn++) {
+-      const { frustum } = view((turn * Math.PI) / 4 + 0.2, -0.1)
+-      const cover = new ShadowCover()
+-      const light = new THREE.OrthographicCamera(-75, 75, 75, -75, 1, 350)
+-      light.position.set(3, 1, -4).sub(sun).add(home)
+-      light.lookAt(home.x + 3, home.y + 1, home.z - 4)
+-      light.updateMatrixWorld(true)
+-      cover.aim(frustum, light, home)
+-      const { drawRange } = cover.mesh.geometry
+-      expect(cover.mesh.visible).toBe(drawRange.count > 0)
+-      for (let index = 0; index < 500; index++) {
+-        const x = (rng() - 0.5) * 150
+-        const y = (rng() - 0.5) * 150
+-        let read = false
+-        for (let depth = 1; depth < 350 && !read; depth += 0.5) {
+-          const at = new THREE.Vector3(x, y, -depth).applyMatrix4(light.matrixWorld).sub(home)
+-          read = frustum.containsPoint(at)
+-        }
+-        if (read) expect(cover.covers(x, y)).toBe(false)
+-        else if (cover.covers(x, y)) covered++
+-        else free++
+-      }
+-      expect(cover.mesh.material).toBeInstanceOf(THREE.MeshBasicMaterial)
+-      Reflect.apply(cover.mesh.onAfterShadow, cover.mesh, [])
+-      expect(cover.mesh.material).toEqual([])
+-      cover.dispose()
+-    }
+-  expect(covered).toBeGreaterThan(1500)
+-  expect(free).toBeLessThan(covered * 0.06)
+-})
+-
+-test('leaf clusters that the shadow map throws away are not sent to it', () => {
+-  const crown = new THREE.BufferGeometry()
+-  crown.setAttribute('position', new THREE.BufferAttribute(new Float32Array(27), 3))
+-  crown.setAttribute(
+-    'cluster',
+-    new THREE.BufferAttribute(
+-      new Float32Array(Array.from({ length: 18 }, (_, at) => (at < 6 ? 0 : 0.9))),
+-      2,
+-    ),
+-  )
+-  crown.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8])
+-  expect(crownRun(crown)).toBe(3)
+-  expect(crownRun(new THREE.BoxGeometry())).toBe(Number.POSITIVE_INFINITY)
+-})
+-
+-test('the shadow map keeps its depth and a colour of one byte', () => {
+-  const map = leanShadowMap(4096)
+-  expect([map.width, map.height]).toEqual([4096, 4096])
+-  expect(map.texture.format).toBe(THREE.RedFormat)
+-  expect(map.texture.type).toBe(THREE.UnsignedByteType)
+-  expect(map.depthTexture?.type).toBe(THREE.UnsignedIntType)
+-  expect(map.depthTexture?.compareFunction).toBe(THREE.LessEqualCompare)
+-  expect(map.depthTexture?.magFilter).toBe(THREE.LinearFilter)
+-  expect(map.texture.generateMipmaps).toBe(false)
+-  map.dispose()
+-})
+-
+-test('the shadow map is made only in a frame that draws it', () => {
+-  const { shadow } = new THREE.DirectionalLight()
+-  shadow.mapSize.set(1024, 1024)
+-  shadow.autoUpdate = false
+-  holdShadowMap(shadow)
+-  expect(shadow.map).toBeNull()
+-  shadow.autoUpdate = true
+-  holdShadowMap(shadow)
+-  const held = shadow.map
+-  expect(held?.width).toBe(1024)
+-  holdShadowMap(shadow)
+-  expect(shadow.map).toBe(held)
+-  shadow.dispose()
+-})
+diff --git a/src/game/shadow-layer.ts b/src/game/shadow-layer.ts
+index fc2cbb5..053d690 100644
+--- a/src/game/shadow-layer.ts
++++ b/src/game/shadow-layer.ts
+@@ -1,265 +1 @@
+-import * as THREE from 'three'
+-
+ export const shadowLayer = 1
+-
+-export const shadowReach = { slack: 0.5, roam: 6, round: 260 } as const
+-
+-export function leanShadowMap(size: number) {
+-  const depth = new THREE.DepthTexture(size, size, THREE.UnsignedIntType)
+-  depth.name = 'sun-shadow'
+-  depth.compareFunction = THREE.LessEqualCompare
+-  depth.minFilter = depth.magFilter = THREE.LinearFilter
+-  return new THREE.WebGLRenderTarget(size, size, {
+-    format: THREE.RedFormat,
+-    depthTexture: depth,
+-  })
+-}
+-
+-export function holdShadowMap(shadow: THREE.LightShadow) {
+-  if (shadow.autoUpdate && !shadow.map) shadow.map = leanShadowMap(shadow.mapSize.x)
+-}
+-
+-export class ShadowReach {
+-  private at = new Float64Array(48)
+-  private run = new Float64Array(12)
+-  private away = new THREE.Vector3()
+-  follow(view: THREE.Frustum, map: THREE.Frustum, away: THREE.Vector3, centre: THREE.Vector3) {
+-    if (this.holds(view, map, away, centre)) return false
+-    this.aim(view, map, away)
+-    return true
+-  }
+-  private holds(
+-    view: THREE.Frustum,
+-    map: THREE.Frustum,
+-    away: THREE.Vector3,
+-    { x, y, z }: THREE.Vector3,
+-  ) {
+-    const { at } = this
+-    const { round, roam } = shadowReach
+-    let spare = roam - this.away.distanceTo(away) * round * 2
+-    for (let index = 0; index < 12; index++) {
+-      const { normal, constant } = (index < 6 ? map : view).planes[index % 6] as THREE.Plane
+-      const across = normal.x - (at[index * 4] as number)
+-      const upward = normal.y - (at[index * 4 + 1] as number)
+-      const along = normal.z - (at[index * 4 + 2] as number)
+-      const lift = constant + roam + shadowReach.slack - (at[index * 4 + 3] as number)
+-      const moved = Math.abs(across * x + upward * y + along * z + lift)
+-      const turned = Math.sqrt(across * across + upward * upward + along * along) * round
+-      if (!(moved + turned <= spare)) spare = -1
+-    }
+-    return spare >= 0
+-  }
+-  aim(view: THREE.Frustum, map: THREE.Frustum, away: THREE.Vector3) {
+-    this.away.copy(away)
+-    for (let index = 0; index < 12; index++) {
+-      const swept = index >= 6
+-      const { normal, constant } = (swept ? view : map).planes[index % 6] as THREE.Plane
+-      this.at[index * 4] = normal.x
+-      this.at[index * 4 + 1] = normal.y
+-      this.at[index * 4 + 2] = normal.z
+-      this.at[index * 4 + 3] = constant + shadowReach.roam + shadowReach.slack
+-      this.run[index] = swept ? normal.dot(away) : 0
+-    }
+-  }
+-  box({ min, max }: THREE.Box3) {
+-    const { at, run } = this
+-    const x = (min.x + max.x) / 2
+-    const y = (min.y + max.y) / 2
+-    const z = (min.z + max.z) / 2
+-    const wide = max.x - x
+-    const high = max.y - y
+-    const deep = max.z - z
+-    let from = 0
+-    let to = Number.POSITIVE_INFINITY
+-    for (let index = 0; index < 12; index++) {
+-      const across = at[index * 4] as number
+-      const upward = at[index * 4 + 1] as number
+-      const along = at[index * 4 + 2] as number
+-      const inside =
+-        across * x +
+-        upward * y +
+-        along * z +
+-        (at[index * 4 + 3] as number) +
+-        Math.abs(across) * wide +
+-        Math.abs(upward) * high +
+-        Math.abs(along) * deep
+-      const step = run[index] as number
+-      if (step > 0) from = Math.max(from, -inside / step)
+-      else if (step < 0) to = Math.min(to, -inside / step)
+-      else if (inside < 0) return false
+-      if (from > to) return false
+-    }
+-    return true
+-  }
+-}
+-
+-const pieces = 24
+-
+-export class ShadowCover {
+-  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>
+-  private solid = new THREE.MeshBasicMaterial()
+-  private places = new Float32Array(pieces * 18)
+-  private filled = 0
+-  private left: number[] = []
+-  private kept: number[] = []
+-  private cut: number[] = []
+-  private offset = new Float64Array(8)
+-  private across = new Float64Array(8)
+-  private upward = new Float64Array(8)
+-  private run = new Float64Array(8)
+-  constructor() {
+-    const geometry = new THREE.BufferGeometry()
+-    const places = new THREE.BufferAttribute(this.places, 3).setUsage(THREE.DynamicDrawUsage)
+-    geometry.setAttribute('position', places)
+-    geometry.setDrawRange(0, 0)
+-    geometry.setAttribute('normal', places)
+-    this.mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(
+-      geometry,
+-      [],
+-    )
+-    this.mesh.onAfterShadow = () => {
+-      this.mesh.material = []
+-    }
+-    this.mesh.name = 'shadow-cover'
+-    this.mesh.castShadow = true
+-    this.mesh.frustumCulled = false
+-    this.mesh.matrixAutoUpdate = false
+-    this.mesh.layers.set(shadowLayer)
+-  }
+-  aim(view: THREE.Frustum, light: THREE.OrthographicCamera, home: THREE.Vector3) {
+-    const { elements } = light.matrixWorld
+-    const at = (index: number) => elements[index] as number
+-    let index = 0
+-    for (const plane of view.planes) {
+-      const { x, y, z } = plane.normal
+-      this.offset[index] =
+-        x * (at(12) - home.x) + y * (at(13) - home.y) + z * (at(14) - home.z) + plane.constant
+-      this.across[index] = x * at(0) + y * at(1) + z * at(2)
+-      this.upward[index] = x * at(4) + y * at(5) + z * at(6)
+-      this.run[index++] = -(x * at(8) + y * at(9) + z * at(10))
+-    }
+-    this.offset[6] = -light.near
+-    this.run[6] = 1
+-    this.offset[7] = light.far
+-    this.run[7] = -1
+-    this.left = [
+-      light.left,
+-      light.bottom,
+-      light.right,
+-      light.bottom,
+-      light.right,
+-      light.top,
+-      light.left,
+-      light.top,
+-    ]
+-    this.filled = 0
+-    for (let from = 0; from < 8; from++) {
+-      const enter = this.run[from] as number
+-      if (Math.abs(enter) < 1e-6) this.halve(from, 1, from, 0)
+-      else if (enter > 0)
+-        for (let to = 0; to < 8; to++) {
+-          const leave = this.run[to] as number
+-          if (leave < -1e-6) this.halve(from, 1 / enter, to, -1 / leave)
+-        }
+-    }
+-    const { geometry, matrixWorld, matrix } = this.mesh
+-    matrix.copy(light.matrixWorld).setPosition(at(12) - home.x, at(13) - home.y, at(14) - home.z)
+-    matrixWorld.copy(light.matrixWorld)
+-    const depth = -light.near * 1.001
+-    for (let corner = 0; corner < this.filled; corner++) this.places[corner * 3 + 2] = depth
+-    geometry.setDrawRange(0, this.filled)
+-    this.mesh.visible = this.filled > 0
+-    this.mesh.material = this.solid
+-    const places = geometry.getAttribute('position') as THREE.BufferAttribute
+-    places.clearUpdateRanges()
+-    places.addUpdateRange(0, this.filled * 3)
+-    places.needsUpdate = this.filled > 0
+-  }
+-  covers(x: number, y: number) {
+-    const { places } = this
+-    for (let corner = 0; corner < this.filled; corner += 3) {
+-      let inside = true
+-      for (let edge = 0; edge < 3 && inside; edge++) {
+-        const a = (corner + edge) * 3
+-        const b = (corner + ((edge + 1) % 3)) * 3
+-        const ax = places[a] as number
+-        const ay = places[a + 1] as number
+-        const bx = places[b] as number
+-        const by = places[b + 1] as number
+-        inside = (bx - ax) * (y - ay) - (by - ay) * (x - ax) <= 0
+-      }
+-      if (inside) return true
+-    }
+-    return false
+-  }
+-  private halve(a: number, aShare: number, b: number, bShare: number) {
+-    const sum = (values: Float64Array) =>
+-      (values[a] as number) * aShare + (values[b] as number) * bShare
+-    const x = sum(this.across)
+-    const y = sum(this.upward)
+-    const steep = Math.hypot(x, y)
+-    if (steep < 1e-9) return
+-    const offset = sum(this.offset) / steep + shadowReach.slack
+-    this.split(x / steep, y / steep, offset)
+-  }
+-  private split(x: number, y: number, offset: number) {
+-    const { left, kept, cut } = this
+-    kept.length = 0
+-    cut.length = 0
+-    for (let corner = 0; corner < left.length; corner += 2) {
+-      const next = (corner + 2) % left.length
+-      const ax = left[corner] as number
+-      const ay = left[corner + 1] as number
+-      const bx = left[next] as number
+-      const by = left[next + 1] as number
+-      const here = ax * x + ay * y + offset
+-      const there = bx * x + by * y + offset
+-      if (here >= 0) kept.push(ax, ay)
+-      if (here <= 0) cut.push(ax, ay)
+-      if (here * there >= 0) continue
+-      const share = here / (here - there)
+-      const cx = ax + (bx - ax) * share
+-      const cy = ay + (by - ay) * share
+-      kept.push(cx, cy)
+-      cut.push(cx, cy)
+-    }
+-    this.left = kept
+-    this.kept = left
+-    this.fan(cut)
+-  }
+-  private fan(polygon: number[]) {
+-    for (let corner = 2; corner + 3 < polygon.length; corner += 2) {
+-      if (this.filled + 3 > pieces * 6) return
+-      for (const from of [0, corner + 2, corner]) {
+-        this.places[this.filled * 3] = polygon[from] as number
+-        this.places[this.filled * 3 + 1] = polygon[from + 1] as number
+-        this.filled++
+-      }
+-    }
+-  }
+-  dispose() {
+-    this.mesh.removeFromParent()
+-    this.mesh.geometry.dispose()
+-    this.solid.dispose()
+-  }
+-}
+-
+-const crowns = new WeakMap<THREE.BufferGeometry, number>()
+-
+-export function crownRun(shape: THREE.BufferGeometry) {
+-  const known = crowns.get(shape)
+-  if (known !== undefined) return known
+-  const cluster = shape.getAttribute('cluster')
+-  const { index } = shape
+-  let run = Number.POSITIVE_INFINITY
+-  if (cluster && index) {
+-    run = index.count
+-    const leaf = (at: number) => {
+-      const vertex = index.getX(at)
+-      return cluster.getX(vertex) ** 2 + cluster.getY(vertex) ** 2 > 0.5
+-    }
+-    while (run >= 3 && leaf(run - 1) && leaf(run - 2) && leaf(run - 3)) run -= 3
+-  }
+-  crowns.set(shape, run)
+-  return run
+-}
+diff --git a/src/game/shadow-receiver.test.ts b/src/game/shadow-receiver.test.ts
+deleted file mode 100644
+index dd8381c..0000000
+--- a/src/game/shadow-receiver.test.ts
++++ /dev/null
+@@ -1,35 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import { ShaderChunk } from 'three'
+-import { planeFittedShadows } from './shadow-filter'
+-import { leanShadowReads } from './shadow-receiver'
+-
+-const fitted = planeFittedShadows(ShaderChunk.shadowmap_pars_fragment)
+-
+-test('the three outer shadow reads come first and settle even light and full shade', () => {
+-  const lean = leanShadowReads(fitted)
+-  expect(lean).not.toBe(fitted)
+-  const start = lean.indexOf('float shadowRim')
+-  const early = lean.slice(start, lean.indexOf('if ( shadowRim', start))
+-  const late = lean.slice(lean.indexOf('else shadow =', start), lean.indexOf('* 0.2;', start))
+-  expect([...early.matchAll(/vogelDiskSample\( (\d)/g)].map(([, index]) => index)).toEqual([
+-    '2',
+-    '3',
+-    '4',
+-  ])
+-  expect([...late.matchAll(/vogelDiskSample\( (\d)/g)].map(([, index]) => index)).toEqual([
+-    '0',
+-    '1',
+-  ])
+-})
+-
+-test('an edge still gets all five shadow reads and other filters stay as they are', () => {
+-  const lean = leanShadowReads(fitted)
+-  expect(lean.match(/planeShadow\( shadowMap, shadowCoord/g)).toHaveLength(5)
+-  expect(lean).toContain('shadow = ( shadowRim + ')
+-  const tail = (chunk: string) => chunk.slice(chunk.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )'))
+-  expect(tail(lean)).toBe(tail(fitted))
+-  expect(leanShadowReads(lean)).toBe(lean)
+-  expect(leanShadowReads(ShaderChunk.shadowmap_pars_fragment)).toBe(
+-    ShaderChunk.shadowmap_pars_fragment,
+-  )
+-})
+diff --git a/src/game/shadow-receiver.ts b/src/game/shadow-receiver.ts
+index 209e420..acb4179 100644
+--- a/src/game/shadow-receiver.ts
++++ b/src/game/shadow-receiver.ts
+@@ -18,23 +18,3 @@ export function receiveUnbiasedShadows(material: Material) {
+   }
+   material.customProgramCacheKey = () => `${key}-unbiased-receiver`
+ }
+-
+-const softSum = /shadow = \(\s*(planeShadow\([\s\S]*?planeLift \))\s*\) \* 0\.2;/
+-
+-export function leanShadowReads(chunk: string) {
+-  const found = softSum.exec(chunk)?.[1]
+-  if (!found) return chunk
+-  const reads = found.split(/\s*\+\s*(?=planeShadow\()/)
+-  if (reads.length !== 5) return chunk
+-  const [first, second, ...rim] = reads
+-  return chunk.replace(
+-    softSum,
+-    () => `float shadowRim = ${rim.join(' + ')};
+-				if ( shadowRim < 0.001 || shadowRim > 2.999 ) shadow = shadowRim / 3.0;
+-				else shadow = ( shadowRim + ${first} + ${second} ) * 0.2;`,
+-  )
+-}
+-
+-export function readShadowsLean() {
+-  ShaderChunk.shadowmap_pars_fragment = leanShadowReads(ShaderChunk.shadowmap_pars_fragment)
+-}
+diff --git a/src/game/tree-cards.test.ts b/src/game/tree-cards.test.ts
+index 1f603c1..3f9e695 100644
+--- a/src/game/tree-cards.test.ts
++++ b/src/game/tree-cards.test.ts
+@@ -4,15 +4,7 @@ import { drawRank, rankOf } from './draw-order'
+ import { atlasShift, Foliage } from './foliage'
+ import { finished } from './steps'
+ import { middleStep, stepFrom, takesStep } from './tree-cards'
+-import {
+-  gridSteps,
+-  passRank,
+-  placeOf,
+-  shadeSteps,
+-  TreePool,
+-  treePooling,
+-  viewBands,
+-} from './tree-pool'
++import { gridSteps, passRank, placeOf, TreePool, treePooling, viewBands } from './tree-pool'
+ import { random } from './world'
+ 
+ const variants = [0, 1, 4, 5] as const
+@@ -71,7 +63,7 @@ function wood(low = false) {
+     }
+     crowns.add(mesh)
+     const at = placeOf(mesh, true)
+-    pool.adoptCrown(mesh, finished(gridSteps(mesh, at, 5000)), finished(shadeSteps(mesh, at, 5000)))
++    pool.adoptCrown(mesh, finished(gridSteps(mesh, at, 5000)))
+   }
+   if (low) {
+     const group = new THREE.Group()
+diff --git a/src/game/tree-pool.test.ts b/src/game/tree-pool.test.ts
+index c65b078..07c2f9a 100644
+--- a/src/game/tree-pool.test.ts
++++ b/src/game/tree-pool.test.ts
+@@ -7,7 +7,6 @@ import { landscapeProfiles } from './landscapes'
+ import { fadedMaterial } from './lod-fade'
+ import { isShrub, roadsidePlanting, treeVariants } from './roadside-planting'
+ import { shadowLayer } from './shadow-layer'
+-import { finished } from './steps'
+ import { vergeThicket } from './thicket'
+ import {
+   bandOf,
+@@ -17,7 +16,6 @@ import {
+   passLayer,
+   placeOf,
+   reachOf,
+-  shadeSteps,
+   spans,
+   TreePool,
+   treePooling,
+@@ -172,19 +170,6 @@ function frustumOf(camera: THREE.Camera) {
+   )
+ }
+ 
+-function shades(
+-  { sphere, world }: { sphere: THREE.Sphere; world: THREE.Matrix4 },
+-  sun: THREE.DirectionalLight,
+-  seen: THREE.Frustum,
+-) {
+-  const away = sun.target.position.clone().sub(sun.position).normalize()
+-  const foot = new THREE.Vector3().setFromMatrixPosition(world)
+-  for (const from of [foot, sphere.center])
+-    for (let along = 0; along < 200; along += 1)
+-      if (seen.containsPoint(from.clone().addScaledVector(away, along))) return true
+-  return false
+-}
+-
+ describe('pooled roadside trees', () => {
+   test('each tree kind is drawn once per pass instead of once per section', () => {
+     const { pool, camera, sun, shapes } = stand(11)
+@@ -253,99 +238,17 @@ describe('pooled roadside trees', () => {
+     pool.update(camera, sun)
+     const pooled = drawn(pool, 'shade')
+     const area = frustumOf(sun.shadow.camera)
+-    const seen = frustumOf(camera)
+     const trees = planted(sources)
+-    let shading = 0
+     for (const tree of trees) {
+       const present = found(pooled, tree.world) !== undefined
+       if (!tree.mesh.castShadow) expect(present).toBe(false)
+-      else if (area.containsPoint(tree.sphere.center) && shades(tree, sun, seen)) {
+-        shading++
+-        expect(present).toBe(true)
+-      }
++      else if (area.intersectsSphere(tree.sphere)) expect(present).toBe(true)
+     }
+     const casting = trees.filter((tree) => tree.mesh.castShadow).length
+-    expect(shading).toBeGreaterThan(5)
++    expect(pooled.length).toBeGreaterThan(0)
+     expect(pooled.length).toBeLessThan(casting)
+   })
+ 
+-  test('a caster leaves the shadow map only while its shadow is out of the picture', () => {
+-    const { pool, sources, camera, sun } = stand(23)
+-    pool.update(camera, sun)
+-    const trees = planted(sources).filter((tree) => tree.mesh.castShadow)
+-    let left = 0
+-    let total = 0
+-    for (let frame = 0; frame < 10; frame++) {
+-      camera.position.z -= 100 / 3.6 / 60
+-      camera.rotation.y += 0.02
+-      sun.target.position.z -= 100 / 3.6 / 60
+-      sun.position.z -= 100 / 3.6 / 60
+-      sun.updateMatrixWorld(true)
+-      sun.target.updateMatrixWorld(true)
+-      pool.update(camera, sun)
+-      const pooled = drawn(pool, 'shade')
+-      const area = frustumOf(sun.shadow.camera)
+-      const seen = frustumOf(camera)
+-      for (const tree of trees) {
+-        if (!area.containsPoint(tree.sphere.center)) continue
+-        total++
+-        const present = found(pooled, tree.world) !== undefined
+-        if (!present) left++
+-        if (shades(tree, sun, seen)) expect(present).toBe(true)
+-      }
+-    }
+-    expect(left).toBeGreaterThan(total * 0.15)
+-  })
+-
+-  test('trees of the open ground share the shadow draws of the roadside and leave them when hidden', () => {
+-    const { scene, pool, sources, camera, sun, shapes } = stand(31)
+-    pool.update(camera, sun)
+-    const before = pool.meshes('shade').length
+-    const roadside = drawn(pool, 'shade').length
+-    const views = drawn(pool, 'view').length
+-    const outer = new THREE.Group()
+-    const inner = new THREE.Group()
+-    inner.position.z = -24.5 * tileLength
+-    const crowns = new THREE.InstancedMesh(
+-      shapes[0] as THREE.BufferGeometry,
+-      sources[0]?.material as THREE.Material,
+-      3,
+-    )
+-    crowns.customDepthMaterial = sources[0]?.customDepthMaterial
+-    for (let index = 0; index < 3; index++)
+-      crowns.setMatrixAt(index, new THREE.Matrix4().makeTranslation(6 + index, 0, -12))
+-    inner.add(crowns)
+-    outer.add(inner)
+-    scene.add(outer)
+-    scene.updateMatrixWorld(true)
+-    const at = placeOf(crowns, true)
+-    pool.adoptCrown(
+-      crowns,
+-      finished(gridSteps(crowns, at, 80)),
+-      finished(shadeSteps(crowns, at, 80)),
+-    )
+-    pool.update(camera, sun)
+-    expect(crowns.castShadow).toBe(false)
+-    expect(crowns.layers.mask).toBe(1 << treePooling.mirrorLayer)
+-    expect(pool.meshes('shade')).toHaveLength(before)
+-    expect(drawn(pool, 'view')).toHaveLength(views + 3)
+-    const pooled = drawn(pool, 'shade')
+-    expect(pooled).toHaveLength(roadside + 3)
+-    for (const tree of planted([crowns])) {
+-      const match = found(pooled, tree.world)
+-      expect(match).toBeDefined()
+-      expect((match?.local.x ?? 0) + (match?.shift.x ?? 0)).toBeCloseTo(tree.local.x, 3)
+-      expect((match?.local.z ?? 0) + (match?.shift.y ?? 0)).toBeCloseTo(tree.local.z, 3)
+-    }
+-    outer.visible = false
+-    pool.update(camera, sun)
+-    expect(drawn(pool, 'shade')).toHaveLength(roadside)
+-    outer.visible = true
+-    crowns.dispose()
+-    pool.update(camera, sun)
+-    expect(drawn(pool, 'shade')).toHaveLength(roadside)
+-  })
+-
+   test('wind sway and leaf tint keep reading the position inside the section', () => {
+     const { pool, sources, camera, sun } = stand(18)
+     pool.update(camera, sun)
+@@ -943,15 +846,14 @@ describe('woodland crowns in the pool', () => {
+     node.add(crowns)
+     scenery.add(node)
+     let slices = 0
+-    const at = placeOf(mesh, true)
+-    const steps = gridSteps(mesh, at, 80)
++    const steps = gridSteps(mesh, placeOf(mesh, true), 80)
+     let step = steps.next()
+     while (!step.done) {
+       slices++
+       step = steps.next()
+     }
+     expect(slices).toBe(4)
+-    pool.adoptCrown(mesh, step.value, finished(shadeSteps(mesh, at, 80)))
++    pool.adoptCrown(mesh, step.value)
+     scene.add(scenery)
+     const camera = new THREE.PerspectiveCamera(68, 1.7, 0.1, 3600)
+     camera.position.set(0, 3, 1000 - 880)
+@@ -979,41 +881,16 @@ describe('woodland crowns in the pool', () => {
+     expect(pooled.length).toBeLessThan(trees.length)
+   })
+ 
+-  test('the grove keeps only its reflection and the pool draws its picture and its shadow', () => {
++  test('the grove keeps its own shadow and reflection and leaves only the picture', () => {
+     const { pool, mesh, camera, sun } = grove()
+-    sun.position.set(-90, 110, 1000 - 945)
+-    sun.target.position.set(0, 0, 1000 - 880)
+-    const { camera: light } = sun.shadow
+-    light.left = light.bottom = -75
+-    light.right = light.top = 75
+-    light.near = 1
+-    light.far = 350
+-    light.updateProjectionMatrix()
+-    sun.updateMatrixWorld(true)
+-    sun.target.updateMatrixWorld(true)
+     pool.update(camera, sun)
+     const sees = (layer: number) => (mesh.layers.mask & (1 << layer)) !== 0
+-    expect(sees(shadowLayer)).toBe(false)
+-    expect(mesh.castShadow).toBe(false)
++    expect(sees(shadowLayer)).toBe(true)
+     expect(sees(treePooling.mirrorLayer)).toBe(true)
+     expect(sees(0)).toBe(false)
+     expect(sees(treePooling.viewLayer)).toBe(false)
++    expect(drawn(pool, 'shade')).toHaveLength(0)
+     expect(drawn(pool, 'mirror')).toHaveLength(0)
+-    const pooled = drawn(pool, 'shade')
+-    const area = frustumOf(light)
+-    const seen = frustumOf(camera)
+-    let shading = 0
+-    for (const tree of planted([mesh])) {
+-      if (!area.containsPoint(tree.sphere.center) || !shades(tree, sun, seen)) continue
+-      shading++
+-      expect(found(pooled, tree.world)).toBeDefined()
+-    }
+-    expect(shading).toBeGreaterThan(20)
+-    expect(pooled.length).toBeLessThan(mesh.count)
+-    mesh.material = fadedMaterial(mesh.material as THREE.Material, 0.5)
+-    pool.update(camera, sun)
+-    expect(drawn(pool, 'view')).toHaveLength(0)
+-    expect(drawn(pool, 'shade')).toHaveLength(pooled.length)
+   })
+ 
+   test('a fading or hidden grove leaves the pool at once and comes back whole', () => {
+diff --git a/src/game/tree-pool.ts b/src/game/tree-pool.ts
+index eb24196..114c3f5 100644
+--- a/src/game/tree-pool.ts
++++ b/src/game/tree-pool.ts
+@@ -2,14 +2,13 @@ import * as THREE from 'three'
+ import { BufferSwap } from './buffer-swap'
+ import { type CrownCores, coredBands } from './crown-core'
+ import { drawRank } from './draw-order'
+-import { crownRun, ShadowCover, ShadowReach, shadowLayer } from './shadow-layer'
++import { shadowLayer } from './shadow-layer'
+ import { leavesOnly } from './shrub-stems'
+ import { finished, type Steps } from './steps'
+ import { uploads } from './upload-desk'
+ 
+ export const treePooling = {
+   cell: 30,
+-  shadeCell: 15,
+   viewLayer: 5,
+   mirrorLayer: 6,
+   least: 64,
+@@ -40,8 +39,7 @@ export type PoolPass = 'view' | 'far' | 'mirror' | 'shade'
+ 
+ type Shelf = PoolPass | ViewBand
+ 
+-const seenShelves: readonly Shelf[] = [...viewBands.names, 'far', 'mirror']
+-const shelves: readonly Shelf[] = [...seenShelves, 'shade']
++const shelves: readonly Shelf[] = [...viewBands.names, 'far', 'mirror', 'shade']
+ 
+ const shelfRank = {
+   beside: drawRank.beside,
+@@ -89,7 +87,7 @@ interface Cell {
+ 
+ interface Source {
+   mesh: THREE.InstancedMesh
+-  crown: boolean
++  crown: THREE.Material | null
+   fading: boolean
+   far: FarPlant | null
+   key: string
+@@ -99,10 +97,6 @@ interface Source {
+   colors: number
+   place: THREE.Vector3
+   cells: Cell[]
+-  material: THREE.Material
+-  kind: Kind | null
+-  thin: Kind | null
+-  shade: { cells: Cell[]; box: THREE.Box3; matrices: number; count: number; on: boolean }
+ }
+ 
+ interface Held {
+@@ -131,7 +125,6 @@ interface Pool {
+ 
+ interface Kind {
+   source: THREE.InstancedMesh
+-  material: THREE.Material
+   geometry: THREE.BufferGeometry
+   thin: boolean
+   pools: Partial<Record<Shelf, Pool>>
+@@ -156,8 +149,6 @@ const instance = new THREE.Matrix4()
+ const corner = new THREE.Vector3()
+ const ahead = new THREE.Vector3()
+ const root = new THREE.Vector3()
+-const away = new THREE.Vector3()
+-const bounds = new THREE.Box3()
+ const seating = 65536
+ const lifted = {
+   keys: new Float64Array(0),
+@@ -203,7 +194,9 @@ export function placeOf(
+ export type PlantCells = Map<string, { box: THREE.Box3; members: number[] }>
+ 
+ function crownLayers(mesh: THREE.InstancedMesh, whole: boolean) {
+-  mesh.layers.set(treePooling.mirrorLayer)
++  mesh.layers.disableAll()
++  mesh.layers.enable(shadowLayer)
++  mesh.layers.enable(treePooling.mirrorLayer)
+   if (whole) mesh.layers.enable(0)
+ }
+ 
+@@ -238,32 +231,6 @@ export function* gridSteps(
+   return cells
+ }
+ 
+-export function* shadeSteps(
+-  mesh: THREE.InstancedMesh,
+-  place: THREE.Vector3,
+-  batch: number,
+-): Steps<PlantCells> {
+-  const { geometry } = mesh
+-  if (!geometry.boundingBox) geometry.computeBoundingBox()
+-  const shape = geometry.boundingBox as THREE.Box3
+-  const cells: PlantCells = new Map()
+-  for (let index = 0; index < mesh.count; index++) {
+-    if (index && index % batch === 0) yield
+-    mesh.getMatrixAt(index, instance)
+-    const x = (instance.elements[12] as number) + place.x
+-    const z = (instance.elements[14] as number) + place.z
+-    const key = `${Math.floor(x / treePooling.shadeCell)}/${Math.floor(z / treePooling.shadeCell)}`
+-    let cell = cells.get(key)
+-    if (!cell) {
+-      cell = { box: new THREE.Box3(), members: [] }
+-      cells.set(key, cell)
+-    }
+-    cell.members.push(index)
+-    cell.box.union(bounds.copy(shape).applyMatrix4(instance).translate(place))
+-  }
+-  return cells
+-}
+-
+ export function depthOf(box: THREE.Box3, eye: THREE.Vector3, forward: THREE.Vector3) {
+   const { min, max } = box
+   return (
+@@ -353,10 +320,6 @@ export class TreePool {
+   private eye = new THREE.Frustum()
+   private spot = new THREE.Vector3()
+   private sun = new THREE.Frustum()
+-  private reach = new ShadowReach()
+-  private middle = new THREE.Vector3()
+-  private shadeStale = true
+-  private cover = new ShadowCover()
+   private seen = new THREE.Matrix4()
+   private banded = new THREE.Vector3(Number.NaN, 0, 0)
+   private queue: Pool[] = []
+@@ -364,7 +327,6 @@ export class TreePool {
+   constructor(public parent: THREE.Object3D) {
+     this.group.name = 'tree-pool'
+     this.group.matrixAutoUpdate = false
+-    this.group.add(this.cover.mesh)
+     parent.add(this.group)
+   }
+   fillCores(cores: CrownCores) {
+@@ -377,21 +339,19 @@ export class TreePool {
+   adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
+     if (this.sources.has(mesh)) return
+     mesh.layers.disableAll()
+-    this.enter(mesh, far, false)
++    this.enter(mesh, far, null)
+   }
+-  adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells, shades: PlantCells) {
++  adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells) {
+     if (this.sources.has(mesh)) return
+-    const source = this.enter(mesh, null, true)
+-    mesh.castShadow = false
++    const source = this.enter(mesh, null, mesh.material as THREE.Material)
+     crownLayers(mesh, false)
+-    source.count = source.shade.count = mesh.count
+-    source.matrices = source.shade.matrices = mesh.instanceMatrix.version
++    source.count = mesh.count
++    source.matrices = mesh.instanceMatrix.version
+     source.colors = mesh.instanceColor?.version ?? -1
+     placeOf(mesh, true, source.place)
+-    source.cells = this.cellsOf(source, source.cells, cells)
+-    this.keepShades(source, shades)
++    source.cells = this.cellsOf(source, cells)
+   }
+-  private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: boolean) {
++  private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: THREE.Material | null) {
+     const step: FarPlant | null = far ?? mesh.geometry.userData.far ?? null
+     const source: Source = {
+       mesh,
+@@ -405,16 +365,9 @@ export class TreePool {
+       colors: -1,
+       place: new THREE.Vector3(),
+       cells: [],
+-      material: mesh.material as THREE.Material,
+-      kind: null,
+-      thin: null,
+-      shade: { cells: [], box: new THREE.Box3(), matrices: -1, count: -1, on: false },
+     }
+     this.sources.set(mesh, source)
+-    mesh.addEventListener('dispose', () => {
+-      this.sources.delete(mesh)
+-      this.shadeStale = true
+-    })
++    mesh.addEventListener('dispose', () => this.sources.delete(mesh))
+     return source
+   }
+   get adopted() {
+@@ -430,8 +383,14 @@ export class TreePool {
+       return pool ? [pool.mesh] : []
+     })
+   }
+-  private shown({ mesh }: Source) {
+-    if (!mesh.count) return false
++  private standing(source: Source) {
++    const { mesh, crown } = source
++    const fading = mesh.material !== crown
++    if (fading !== source.fading) {
++      source.fading = fading
++      crownLayers(mesh, fading)
++    }
++    if (fading || !mesh.count) return false
+     let at: THREE.Object3D | null = mesh
+     while (at && at !== this.parent) {
+       if (!at.visible) return false
+@@ -439,17 +398,8 @@ export class TreePool {
+     }
+     return at !== null
+   }
+-  private whole(source: Source) {
+-    const { mesh, material } = source
+-    const fading = mesh.material !== material
+-    if (fading !== source.fading) {
+-      source.fading = fading
+-      crownLayers(mesh, fading)
+-    }
+-    return !fading
+-  }
+   private live(source: Source) {
+-    if (source.crown) return this.shown(source)
++    if (source.crown) return this.standing(source)
+     const { mesh } = source
+     const group = mesh.parent
+     return Boolean(
+@@ -485,28 +435,19 @@ export class TreePool {
+         .multiplyMatrices(shadowCamera.projectionMatrix, shadowCamera.matrixWorldInverse)
+         .multiply(this.parent.matrixWorld)
+       this.sun.setFromProjectionMatrix(this.seen, shadowCamera.coordinateSystem)
+-      this.middle.setFromMatrixPosition(light.target.matrixWorld).sub(root)
+-      if (this.reach.follow(this.eye, this.sun, shadowCamera.getWorldDirection(away), this.middle))
+-        this.shadeStale = true
+-      this.cover.aim(this.eye, shadowCamera, root)
+     }
+     const sorting = !(
+       Math.hypot(this.spot.x - this.banded.x, this.spot.z - this.banded.z) < viewBands.step
+     )
+     if (sorting) this.banded.copy(this.spot)
+-    for (const kind of this.kinds.values())
+-      for (const pass of seenShelves) kind.picks[pass].count = 0
++    for (const kind of this.kinds.values()) for (const pass of shelves) kind.picks[pass].count = 0
+     for (const source of this.sources.values()) {
+-      const live = this.live(source)
+-      this.watch(source, live && shading && (source.crown || source.mesh.castShadow))
+-      if (source.crown && !this.whole(source)) continue
+-      if (!live) continue
++      if (!this.live(source)) continue
+       this.survey(source)
+-      source.kind ??= this.kindOf(source.key, source, source.mesh.geometry)
++      const kind = this.kindOf(source.key, source.mesh, source.mesh.geometry)
+       const { far } = source
+       const near = (far?.from ?? treePooling.far) * zoom
+-      if (far) source.thin ??= this.kindOf(source.farKey, source, far.geometry, true)
+-      const { kind, thin } = source
++      const thin = far ? this.kindOf(source.farKey, source.mesh, far.geometry, true) : null
+       for (const cell of source.cells) {
+         if (!source.crown) kind.picks.mirror.push(cell)
+         if (sorting || cell.band < 0) cell.band = bandOf(reachOf(cell.box, this.spot), cell.band)
+@@ -518,11 +459,12 @@ export class TreePool {
+           else if (!far?.low || depth < Math.max(fogged, far.from ? distant : 0))
+             thin.picks.far.push(cell)
+         }
++        if (shading && !source.crown && source.mesh.castShadow && this.sun.intersectsBox(cell.box))
++          kind.picks.shade.push(cell)
+       }
+     }
+     for (const kind of this.kinds.values())
+-      for (const pass of seenShelves) this.fill(kind, pass, kind.picks[pass])
+-    if (this.shadeStale) this.shadeAll()
++      for (const pass of shelves) this.fill(kind, pass, kind.picks[pass])
+     if (sorting) this.enqueue()
+     this.arrange()
+     this.follow()
+@@ -536,43 +478,6 @@ export class TreePool {
+         if (pool) cores.follow(pool.mesh, name)
+       }
+   }
+-  private watch({ mesh, shade }: Source, on: boolean) {
+-    if (
+-      shade.on === on &&
+-      (!on || (shade.count === mesh.count && shade.matrices === mesh.instanceMatrix.version))
+-    )
+-      return
+-    shade.on = on
+-    this.shadeStale = true
+-  }
+-  private shadeAll() {
+-    this.shadeStale = false
+-    for (const kind of this.kinds.values()) kind.picks.shade.count = 0
+-    for (const source of this.sources.values()) if (source.shade.on) this.shade(source)
+-    for (const kind of this.kinds.values()) this.fill(kind, 'shade', kind.picks.shade)
+-  }
+-  private shade(source: Source) {
+-    const { mesh, shade } = source
+-    if (shade.count !== mesh.count || shade.matrices !== mesh.instanceMatrix.version)
+-      this.surveyShade(source)
+-    if (!this.reach.box(shade.box)) return
+-    source.kind ??= this.kindOf(source.key, source, mesh.geometry)
+-    const { picks } = source.kind
+-    for (const cell of shade.cells) if (this.reach.box(cell.box)) picks.shade.push(cell)
+-  }
+-  private surveyShade(source: Source) {
+-    const { mesh, shade, place } = source
+-    shade.count = mesh.count
+-    shade.matrices = mesh.instanceMatrix.version
+-    placeOf(mesh, source.crown, place)
+-    this.keepShades(source, finished(shadeSteps(mesh, place, Number.POSITIVE_INFINITY)))
+-  }
+-  private keepShades(source: Source, cells: PlantCells) {
+-    const { shade } = source
+-    shade.cells = this.cellsOf(source, shade.cells, cells)
+-    shade.box.makeEmpty()
+-    for (const { box } of shade.cells) shade.box.union(box)
+-  }
+   private enqueue() {
+     for (const [band, name] of viewBands.names.entries())
+       for (const kind of this.kinds.values()) {
+@@ -655,11 +560,11 @@ export class TreePool {
+     source.count = mesh.count
+     source.matrices = matrices
+     source.colors = colors
+-    placeOf(mesh, source.crown, source.place)
+-    source.cells = this.cellsOf(source, source.cells, gridOf(mesh, source.place))
++    placeOf(mesh, source.crown !== null, source.place)
++    source.cells = this.cellsOf(source, gridOf(mesh, source.place))
+   }
+-  private cellsOf(source: Source, before: Cell[], cells: PlantCells) {
+-    const known = new Map(before.map((cell) => [cell.key, cell]))
++  private cellsOf(source: Source, cells: PlantCells) {
++    const known = new Map(source.cells.map((cell) => [cell.key, cell]))
+     return Array.from(cells, ([key, { box, members }]): Cell => {
+       const cell = known.get(key)
+       if (!cell)
+@@ -681,15 +586,14 @@ export class TreePool {
+   }
+   private kindOf(
+     key: string,
+-    { mesh, material }: Source,
++    source: THREE.InstancedMesh,
+     geometry: THREE.BufferGeometry,
+     thin = false,
+   ) {
+     let kind = this.kinds.get(key)
+     if (!kind) {
+       kind = {
+-        source: mesh,
+-        material,
++        source,
+         geometry,
+         thin,
+         pools: {},
+@@ -936,11 +840,7 @@ export class TreePool {
+     pool.ahead.matrices.renew(ranges, lay('matrices'))
+     pool.ahead.shift.renew(ranges, lay('shifts'))
+   }
+-  private open(
+-    { source, material, geometry: shape, thin }: Kind,
+-    pass: Shelf,
+-    total: number,
+-  ): Pool {
++  private open({ source, geometry: shape, thin }: Kind, pass: Shelf, total: number): Pool {
+     const geometry = new THREE.BufferGeometry()
+     geometry.setIndex(shape.index)
+     for (const [name, attribute] of Object.entries(shape.attributes))
+@@ -951,11 +851,7 @@ export class TreePool {
+       geometry.drawRange = { ...shape.drawRange }
+       leavesOnly(geometry, shape)
+     }
+-    if (pass === 'shade') {
+-      const { start, count } = geometry.drawRange
+-      geometry.setDrawRange(start, Math.min(count, crownRun(shape) - start))
+-    }
+-    const mesh = new THREE.InstancedMesh(geometry, material, 0)
++    const mesh = new THREE.InstancedMesh(geometry, source.material, 0)
+     mesh.name = `tree-pool-${pass}`
+     mesh.userData.drawRank = passRank(pass, shape.userData.leaves !== undefined)
+     mesh.frustumCulled = false
+@@ -1006,7 +902,6 @@ export class TreePool {
+     this.empty(pool)
+   }
+   clear() {
+-    this.shadeStale = true
+     for (const kind of this.kinds.values())
+       for (const pass of shelves) {
+         const pool = kind.pools[pass]
+@@ -1026,7 +921,6 @@ export class TreePool {
+     this.kinds.clear()
+     this.sources.clear()
+     this.queue.length = 0
+-    this.cover.dispose()
+     this.cores?.dispose()
+     this.parent.remove(this.group)
+   }
