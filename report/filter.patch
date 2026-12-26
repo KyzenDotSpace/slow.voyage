@@ -1,0 +1,449 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index f9e37f4..0510237 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -1163,7 +1163,7 @@ export class RoadEngine {
+         [...reflectiveParts(this.car.group)].map(
+           ([material, group]) =>
+             () =>
+-              this.compileMirrored(material, group, mirror.texture),
++              this.compileMirrored(material, group, mirror.glossy),
+         ),
+     })
+   }
+@@ -1206,7 +1206,7 @@ export class RoadEngine {
+   }
+   get liveMirror() {
+     return this.mirror && this.warmth?.showing && this.settings.quality !== 'low'
+-      ? this.mirror.texture
++      ? this.mirror.glossy
+       : null
+   }
+   judgeUltra() {
+@@ -1853,7 +1853,7 @@ export class RoadEngine {
+     }
+     if (budget.cinematic && !this.mirror) {
+       this.mirrorTrees = new MirrorTrees(this.terrain.trees, this.eachLoosePlant)
+-      this.mirror = new ReflectionProbe(probeSize)
++      this.mirror = new ReflectionProbe(this.renderer, probeSize)
+       for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
+       this.warmMirror(this.mirror)
+     }
+@@ -2048,7 +2048,7 @@ export class RoadEngine {
+     )
+   }
+   reflect(group: THREE.Object3D, environment: THREE.Texture | null, live = this.liveMirror) {
+-    const stale = this.mirror?.texture ?? null
++    const stale = this.mirror?.glossy ?? null
+     const level = live ? 1 : this.atmosphere.level
+     const share = live ? (this.warmth?.share ?? 1) : 0
+     const fallback = this.warmth?.fallback ?? 1
+diff --git a/src/game/mirror-trees.test.ts b/src/game/mirror-trees.test.ts
+index ad1cafb..6bd3d2e 100644
+--- a/src/game/mirror-trees.test.ts
++++ b/src/game/mirror-trees.test.ts
+@@ -48,7 +48,7 @@ function stand(seed = 3) {
+   scene.add(grove)
+   const loose: THREE.Object3D[] = [cards]
+   const trees = new MirrorTrees(pool, (visit) => loose.forEach(visit))
+-  const rig = new ReflectionProbe(size).rig
++  const rig = new ReflectionProbe({} as THREE.WebGLRenderer, size).rig
+   rig.coordinateSystem = THREE.WebGLCoordinateSystem
+   rig.updateCoordinateSystem()
+   const eye = new THREE.PerspectiveCamera()
+diff --git a/src/game/reflection-probe.ts b/src/game/reflection-probe.ts
+index 29b174c..90b7eb5 100644
+--- a/src/game/reflection-probe.ts
++++ b/src/game/reflection-probe.ts
+@@ -1,4 +1,5 @@
+ import * as THREE from 'three'
++import { MirrorFilter } from './mirror-filter'
+ 
+ export const probeDetail = {
+   size: 256,
+@@ -38,22 +39,27 @@ export function hideUnlit(hidden: THREE.Object3D[], group: THREE.Object3D) {
+ export class ReflectionProbe {
+   target: THREE.WebGLCubeRenderTarget
+   rig: THREE.CubeCamera
++  filter: MirrorFilter
+   ready = false
+   private frame = 0
+   private slot = 0
+   private drawn = 0
+   private shown: boolean[] = []
+-  constructor(size = probeDetail.size) {
++  constructor(renderer: THREE.WebGLRenderer, size = probeDetail.size) {
+     this.target = new THREE.WebGLCubeRenderTarget(size, {
+       type: THREE.HalfFloatType,
+       generateMipmaps: true,
+       minFilter: THREE.LinearMipmapLinearFilter,
+     })
+     this.rig = new THREE.CubeCamera(probeDetail.near, probeDetail.far, this.target)
++    this.filter = new MirrorFilter(renderer, size)
+   }
+   get texture() {
+     return this.target.texture
+   }
++  get glossy() {
++    return this.filter.texture
++  }
+   get centre() {
+     return this.rig.position
+   }
+@@ -68,7 +74,16 @@ export class ReflectionProbe {
+     cadence = 1,
+     before: (camera: THREE.PerspectiveCamera) => void = untouched,
+   ) {
+-    if (!probeDue(this.frame++, cadence)) return
++    if (probeDue(this.frame++, cadence)) this.draw(renderer, scene, centre, hidden, before)
++    if (this.filter.step(renderer, this.target.texture)) this.ready = true
++  }
++  private draw(
++    renderer: THREE.WebGLRenderer,
++    scene: THREE.Scene,
++    centre: THREE.Vector3,
++    hidden: readonly THREE.Object3D[],
++    before: (camera: THREE.PerspectiveCamera) => void,
++  ) {
+     const face = probeFace(this.slot)
+     const band = probeBand(this.slot++)
+     const rig = this.rig
+@@ -120,12 +135,10 @@ export class ReflectionProbe {
+     for (let index = 0; index < hidden.length; index++)
+       (hidden[index] as THREE.Object3D).visible = shown[index] ?? true
+     this.drawn++
+-    if (last && this.drawn >= slots) {
+-      texture.needsPMREMUpdate = true
+-      this.ready = true
+-    }
++    if (last && this.drawn >= slots) this.filter.start(renderer)
+   }
+   dispose() {
+     this.target.dispose()
++    this.filter.dispose()
+   }
+ }
+diff --git a/src/game/render-garbage.test.ts b/src/game/render-garbage.test.ts
+index 2a08502..8a97716 100644
+--- a/src/game/render-garbage.test.ts
++++ b/src/game/render-garbage.test.ts
+@@ -28,6 +28,7 @@ function made(frame: () => void) {
+ 
+ function renderer() {
+   let target: THREE.WebGLRenderTarget | null = null
++  const records = new WeakMap<object, object>()
+   return {
+     info: { autoReset: true },
+     shadowMap: { autoUpdate: true },
+@@ -39,6 +40,14 @@ function renderer() {
+       target = next
+     },
+     getRenderTarget: () => target,
++    initRenderTarget: () => {},
++    properties: {
++      get: (object: object) => {
++        const record = records.get(object) ?? {}
++        records.set(object, record)
++        return record
++      },
++    },
+     render: () => {},
+   } as unknown as THREE.WebGLRenderer
+ }
+@@ -58,7 +67,7 @@ test('600 drawn frames make no new objects in the picture passes, the mirror or
+   const car = new THREE.Group()
+   car.add(new THREE.Mesh(), new THREE.Mesh(), new THREE.PointLight())
+   const suspension = new Suspension(new World({ ...defaults }))
+-  const probe = new ReflectionProbe(256)
++  const probe = new ReflectionProbe(gl, 256)
+   const hidden: THREE.Object3D[] = []
+   const centre = new THREE.Vector3()
+   const spot = new THREE.Vector3()
+diff --git a/src/game/mirror-filter.test.ts b/src/game/mirror-filter.test.ts
+new file mode 100644
+index 0000000..c5f25eb
+--- /dev/null
++++ b/src/game/mirror-filter.test.ts
+@@ -0,0 +1,146 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { filterPace, filterPlan, MirrorFilter } from './mirror-filter'
++import { probeDetail, probeDue } from './reflection-probe'
++
++interface Pass {
++  name: string
++  target: THREE.WebGLCubeRenderTarget
++  face: number
++  level: number
++  look: string
++}
++
++function bench() {
++  const records = new WeakMap<object, Record<string, unknown>>()
++  const passes: Pass[] = []
++  let target: THREE.WebGLCubeRenderTarget | null = null
++  let face = 0
++  let level = 0
++  const get = (object: object) => {
++    const record = records.get(object) ?? {}
++    records.set(object, record)
++    return record
++  }
++  const renderer = {
++    xr: { enabled: true },
++    coordinateSystem: THREE.WebGLCoordinateSystem,
++    state: { buffers: { depth: { getReversed: () => false } } },
++    isWebGLRenderer: true,
++    autoClear: true,
++    properties: { get },
++    initRenderTarget: (made: THREE.WebGLCubeRenderTarget) => {
++      get(made).__webglFramebuffer ??= { of: made }
++      get(made.texture).__webglTexture ??= { of: made.texture }
++    },
++    getRenderTarget: () => target,
++    getActiveCubeFace: () => face,
++    getActiveMipmapLevel: () => level,
++    setRenderTarget: (next: THREE.WebGLCubeRenderTarget | null, side = 0, mip = 0) => {
++      target = next
++      face = side
++      level = mip
++    },
++    render: (box: THREE.Mesh, camera: THREE.PerspectiveCamera) => {
++      if (!target) throw new Error('drawn to the screen')
++      const material = box.material as THREE.ShaderMaterial
++      const numbers = Object.entries(material.uniforms).filter(
++        ([, uniform]) => typeof uniform.value === 'number',
++      )
++      const turn = camera.matrixWorld.elements.map((value) => Math.round(value * 1e6) + 0)
++      passes.push({
++        name: material.name,
++        target,
++        face,
++        level,
++        look: JSON.stringify([
++          material.name,
++          face,
++          level,
++          target.viewport.toArray(),
++          target.texture.generateMipmaps && target.texture.mipmapsAutoUpdate,
++          numbers.map(([name, uniform]) => [name, uniform.value]),
++          turn,
++          camera.projectionMatrix.elements,
++        ]),
++      })
++    },
++  }
++  return { renderer: renderer as unknown as THREE.WebGLRenderer, passes, get }
++}
++
++function image(size: number) {
++  return new THREE.WebGLCubeRenderTarget(size, { generateMipmaps: true }).texture
++}
++
++test.each([probeDetail.size, probeDetail.ultra])(
++  'the split filter draws the same passes as the whole one at %d',
++  (size) => {
++    const whole = bench()
++    const raw = image(size)
++    new THREE.PMREMGenerator(whole.renderer).fromCubemap(raw)
++    const split = bench()
++    const filter = new MirrorFilter(split.renderer, size)
++    filter.start(split.renderer)
++    let steps = 0
++    const spread: number[] = []
++    do {
++      const before = split.passes.length
++      steps++
++      const done = filter.step(split.renderer, raw)
++      spread.push(split.passes.length - before)
++      if (done) break
++    } while (steps < 20)
++    expect(steps).toBe(filterPace.frames)
++    expect(split.passes.map((pass) => pass.look).sort()).toEqual(
++      whole.passes.map((pass) => pass.look).sort(),
++    )
++    expect(Math.min(...spread)).toBeGreaterThan(0)
++    expect(split.renderer.xr.enabled).toBe(true)
++    expect(split.renderer.getRenderTarget()).toBeNull()
++    expect(filter.step(split.renderer, raw)).toBe(false)
++  },
++)
++
++test('a finished image is shown at once and never drawn on while it is shown', () => {
++  const { renderer, passes, get } = bench()
++  const raw = image(256)
++  const filter = new MirrorFilter(renderer, 256)
++  const texture = filter.texture
++  const handle = (object: object) => get(object).__webglTexture ?? get(object).__webglFramebuffer
++  let last: unknown
++  for (let round = 0; round < 3; round++) {
++    filter.start(renderer)
++    const shown = handle(texture)
++    if (last) expect(shown).toBe(last)
++    for (let step = 1; step < filterPace.frames; step++) {
++      expect(filter.step(renderer, raw)).toBe(false)
++      expect(handle(texture)).toBe(shown)
++    }
++    expect(passes.every((pass) => pass.target !== filter.target)).toBe(true)
++    expect(filter.step(renderer, raw)).toBe(true)
++    expect(handle(texture)).not.toBe(shown)
++    expect(filter.texture).toBe(texture)
++    expect((texture as THREE.Texture & { isPMREMTexture?: boolean }).isPMREMTexture).toBe(true)
++    last = handle(texture)
++  }
++})
++
++test('no frame carries more than its share of the texture reads', () => {
++  for (const size of [probeDetail.size, probeDetail.ultra]) {
++    const plan = filterPlan(size, Math.log2(size) - 2)
++    const total = plan.reduce((sum, step) => sum + step.reads, 0)
++    const most = Math.max(...plan.map((step) => step.reads))
++    expect(most / total).toBeLessThan(size === probeDetail.size ? 0.26 : 0.27)
++    const faces = plan.flatMap((step) => [...step.faces])
++    expect(new Set(faces).size).toBe(faces.length)
++    expect(faces).toHaveLength(6 * (Math.log2(size) - 2))
++  }
++})
++
++test('the filter is done before the next image can be', () => {
++  let drawn = 0
++  let frame = 0
++  while (drawn < 6 * probeDetail.bands) if (probeDue(frame++, probeDetail.frames)) drawn++
++  expect(frame).toBeGreaterThan(filterPace.frames * 4)
++})
+diff --git a/src/game/mirror-filter.ts b/src/game/mirror-filter.ts
+new file mode 100644
+index 0000000..5230c57
+--- /dev/null
++++ b/src/game/mirror-filter.ts
+@@ -0,0 +1,130 @@
++import * as THREE from 'three'
++
++export const filterPace = {
++  frames: 4,
++  samples: 256,
++  rough: 768,
++  roughest: 3,
++}
++
++type Render = (target: THREE.WebGLCubeRenderTarget, level: number, material: THREE.Material) => void
++
++interface Workings {
++  _boxMesh: THREE.Mesh
++  _setSize: (size: number) => void
++  _allocateTarget: () => THREE.WebGLCubeRenderTarget
++  _getSourceTarget: () => THREE.WebGLCubeRenderTarget
++  _textureToCubemap: (texture: THREE.Texture) => void
++  _applyPMREM: (target: THREE.WebGLCubeRenderTarget) => void
++  _renderCube: Render
++}
++
++export function filterReads(size: number, level: number, levels: number) {
++  const side = size >> level
++  const samples =
++    level === 0 ? 1 : level >= levels - filterPace.roughest ? filterPace.rough : filterPace.samples
++  return side * side * samples
++}
++
++export function filterPlan(size: number, levels: number, frames = filterPace.frames) {
++  const steps = Array.from({ length: frames }, () => ({ reads: 0, faces: new Set<number>() }))
++  const first = steps[0]
++  if (!first) return []
++  for (let face = 0; face < 6; face++) {
++    first.faces.add(face)
++    first.reads += (2 + 1 / 3) * size * size
++  }
++  for (let level = 1; level < levels; level++)
++    for (let face = 0; face < 6; face++) {
++      const step = steps.reduce((least, other) => (other.reads < least.reads ? other : least))
++      step.faces.add(level * 6 + face)
++      step.reads += filterReads(size, level, levels)
++    }
++  return steps
++}
++
++function exchange(renderer: THREE.WebGLRenderer, one: object, other: object, key: string) {
++  const left = renderer.properties.get(one) as Record<string, unknown>
++  const right = renderer.properties.get(other) as Record<string, unknown>
++  const held = left[key]
++  left[key] = right[key]
++  right[key] = held
++}
++
++export class MirrorFilter {
++  readonly target: THREE.WebGLCubeRenderTarget
++  readonly plan: ReturnType<typeof filterPlan>
++  private readonly spare: THREE.WebGLCubeRenderTarget
++  private readonly generator: THREE.PMREMGenerator
++  private readonly workings: Workings
++  private readonly rig: THREE.CubeCamera
++  private stage = -1
++
++  constructor(renderer: THREE.WebGLRenderer, size: number) {
++    this.generator = new THREE.PMREMGenerator(renderer)
++    const workings = this.generator as unknown as Workings
++    this.workings = workings
++    workings._setSize(size)
++    this.target = workings._allocateTarget()
++    this.spare = workings._allocateTarget()
++    this.rig = new THREE.CubeCamera(1, 10, this.target)
++    this.plan = filterPlan(size, this.target.texture.mipmaps.length)
++    workings._renderCube = (target, level, material) => {
++      const faces = target === this.spare ? this.plan[this.stage]?.faces : null
++      const side = target.width >> level
++      workings._boxMesh.material = material
++      target.viewport.set(0, 0, side, side)
++      for (let face = 0; face < 6; face++) {
++        if (faces && !faces.has(level * 6 + face)) continue
++        const camera = this.rig.children[face]
++        if (!(camera instanceof THREE.PerspectiveCamera)) continue
++        target.texture.mipmapsAutoUpdate = face === 5
++        renderer.setRenderTarget(target, face, level)
++        renderer.render(workings._boxMesh as unknown as THREE.Scene, camera)
++      }
++      target.viewport.set(0, 0, target.width, target.height)
++    }
++  }
++
++  get texture() {
++    return this.target.texture
++  }
++
++  get busy() {
++    return this.stage >= 0
++  }
++
++  start(renderer: THREE.WebGLRenderer) {
++    if (this.busy) return
++    renderer.initRenderTarget(this.target)
++    renderer.initRenderTarget(this.spare)
++    if (this.rig.coordinateSystem !== renderer.coordinateSystem) {
++      this.rig.coordinateSystem = renderer.coordinateSystem
++      this.rig.updateCoordinateSystem()
++    }
++    this.rig.updateMatrixWorld(true)
++    this.stage = 0
++  }
++
++  step(renderer: THREE.WebGLRenderer, image: THREE.Texture) {
++    if (!this.busy) return false
++    const held = renderer.getRenderTarget()
++    const xr = renderer.xr.enabled
++    renderer.xr.enabled = false
++    if (this.stage === 0) this.workings._textureToCubemap(image)
++    this.workings._applyPMREM(this.spare)
++    renderer.setRenderTarget(held)
++    renderer.xr.enabled = xr
++    if (++this.stage < this.plan.length) return false
++    this.stage = -1
++    exchange(renderer, this.target, this.spare, '__webglFramebuffer')
++    exchange(renderer, this.target.texture, this.spare.texture, '__webglTexture')
++    return true
++  }
++
++  dispose() {
++    this.generator.dispose()
++    this.target.dispose()
++    this.spare.dispose()
++  }
++}
