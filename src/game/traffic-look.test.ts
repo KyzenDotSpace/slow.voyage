@@ -27,6 +27,7 @@ import {
   trafficMaterial,
 } from './traffic-look'
 import { loadModels, readModel } from './traffic-trials'
+import { random } from './world'
 
 beforeAll(loadModels)
 
@@ -320,4 +321,84 @@ test('the dark under a car deepens at night and keeps its daylight strength', ()
   expect(shadeDepth(0)).toBe(contactShade.opacity)
   expect(shadeDepth(1)).toBeCloseTo(fleetShade.dark)
   expect(shadeDepth(0.5)).toBeGreaterThan(shadeDepth(0))
+})
+
+function compiledLook() {
+  const { material } = trafficMaterial()
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib.physical.vertexShader,
+    fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+  }
+  material.onBeforeCompile(
+    shader as THREE.WebGLProgramParametersWithUniforms,
+    undefined as unknown as THREE.WebGLRenderer,
+  )
+  material.dispose()
+  return shader
+}
+
+function runs(source: string, inputs: string, output: string) {
+  const plain = source
+    .replace(/\b(float|vec2|vec3|vec4) (\w+) = /g, 'const $2 = ')
+    .replace(/\bfloor\(tone\.rgb\)/g, '{ r: floor(tone.r), g: floor(tone.g), b: floor(tone.b) }')
+    .replace(/\bfloor\(trafficCode \+ 0\.5\)/g, 'trafficCode.map((value) => floor(value + 0.5))')
+    .replace(/\bvec[24]\(/g, 'list(')
+    .replace(
+      /trafficWhole\.([xyzw])/g,
+      (_, axis: string) => `trafficWhole[${'xyzw'.indexOf(axis)}]`,
+    )
+  return new Function(
+    inputs,
+    `const floor = Math.floor; const mod = (a, b) => a - b * Math.floor(a / b); const list = (...values) => values; ${plain}; ${output}`,
+  ) as (value: unknown) => unknown
+}
+
+test('paint, lamps, dirt and fade reach every pixel exactly, however the card blends equal corners', () => {
+  const { vertexShader, fragmentShader } = compiledLook()
+  for (const text of [vertexShader, fragmentShader]) expect(text).not.toMatch(/\bflat\b/)
+  const packing = /vec4 trafficPacked\(vec4 tone\) \{([^}]*)\}/.exec(vertexShader)?.[1] ?? ''
+  const from = fragmentShader.indexOf('vec4 trafficWhole')
+  const reading = fragmentShader
+    .slice(from, fragmentShader.indexOf('float trafficRough'))
+    .replace(/if \(trafficFade[\s\S]*?\n\}/, '')
+  const pack = runs(packing, 'tone', '') as (tone: unknown) => number[]
+  const read = runs(
+    reading,
+    'trafficCode',
+    'return { flags: trafficFlags, fade: trafficFade, trait: trafficTrait, head: trafficHead, tail: trafficTail, brake: trafficBrake, left: trafficLeft, right: trafficRight }',
+  )
+  const roll = random(77)
+  const spread = (steps: number) => Math.round(roll() * steps) / steps
+  const target = new THREE.Vector4()
+  for (let round = 0; round < 4000; round++) {
+    const look = {
+      paint: new THREE.Color(roll(), roll(), roll()),
+      dirt: spread(63),
+      seed: Math.floor(roll() * 256),
+      metallic: roll() > 0.5,
+      driven: roll() > 0.5,
+      head: spread(63),
+      tail: spread(63),
+      brake: spread(63),
+      left: spread(7),
+      right: spread(7),
+    }
+    const fade = Math.round(spread(32) * 32 - 16) / 16
+    packTone(target, look, fade)
+    const [x, y, z, w] = target.toArray().map(Math.fround) as [number, number, number, number]
+    const sent = pack({ r: x, g: y, b: z, a: w })
+    for (const value of sent) expect(value).toBeLessThan(2 ** 14)
+    const blended = sent.map((value) => Math.fround(value * (1 + (roll() - 0.5) * 2e-5)))
+    expect(read(blended)).toEqual({
+      flags: (look.metallic ? 1 : 0) + (look.driven ? 2 : 0),
+      fade,
+      trait: [Math.round(look.dirt * 63), look.seed],
+      head: look.head,
+      tail: look.tail,
+      brake: look.brake,
+      left: look.left,
+      right: look.right,
+    })
+  }
 })

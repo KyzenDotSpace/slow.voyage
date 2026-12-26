@@ -207,6 +207,13 @@ test('a walker made of six coloured parts is drawn as one skinned mesh with the 
     )
     expect(shader.fragmentShader).toContain('vec4( vCastTone, opacity )')
     expect(shader.vertexShader).toContain('vCastTone = castTones[int(castPart)]')
+    expect(`${shader.vertexShader}${shader.fragmentShader}`).not.toContain('flat varying')
+    const order = fused.geometry.getIndex()
+    for (let corner = 0; order && corner < order.count; corner += 3) {
+      const first = parts.getX(order.getX(corner))
+      expect(parts.getX(order.getX(corner + 1))).toBe(first)
+      expect(parts.getX(order.getX(corner + 2))).toBe(first)
+    }
   }
 })
 
