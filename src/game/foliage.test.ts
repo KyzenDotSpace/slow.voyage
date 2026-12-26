@@ -11,6 +11,7 @@ import {
   crownBase,
   crownClearance,
   crownClusters,
+  crownEdge,
   crownGrain,
   crownGrainChunk,
   crownGrainOctaves,
@@ -380,6 +381,43 @@ test('broadleaf crowns break into lobes and sky gaps near the rim, fading out wi
   expect(crownRag.holeReach[0]).toBeLessThan(crownRag.holeReach[1])
   expect(crownRag.holeWide[0]).toBeGreaterThan(0.6)
   expect(crownRagChunk).toContain('foliageWide')
+})
+
+test('a near crown layer frays along the leaves in its picture and never leaves its card', () => {
+  const { middle, swing, leaf, blend } = crownEdge
+  expect(middle - swing - leaf).toBeGreaterThanOrEqual(0)
+  expect(middle + swing).toBeLessThanOrEqual(1)
+  expect((blend[0] + blend[1]) / 2).toBeCloseTo(2, 9)
+  expect(blend[1]).toBeGreaterThan(blend[0])
+  expect(crownGrainChunk).toContain('foliageCluster / clusterRim')
+  expect(crownGrainChunk).toContain('max(max(foliageLeaf, foliageTurned), foliageSnow)')
+  expect(crownGrainChunk).toContain('sampledDiffuseColor.g')
+  expect(crownGrainChunk).toContain('if (clusterNear > 0.0)')
+  expect(crownGrainChunk).toContain('if (clusterNear < 1.0) {')
+  expect(crownGrainChunk).toContain('discard;\n}')
+})
+
+test('the leafy rim keeps as many leaves as the scattered cells it replaces', () => {
+  const { middle, swing, leaf, lobe } = crownEdge
+  const { rim, ragged } = crownLayers
+  const steps = 2000
+  const cells = Array.from({ length: steps }, (_, step) => (rim + ragged * (step / steps)) ** 2)
+  const leafy = Array.from({ length: steps }, (_, step) => {
+    const turn = (step / steps) * Math.PI * 2
+    const wave = Math.sin(Math.cos(turn) * lobe[0]) * Math.sin(Math.sin(turn) * lobe[1])
+    return (rim + ragged * (middle + swing * wave - leaf * Math.sqrt(0.09))) ** 2
+  })
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+  expect(Math.abs(mean(leafy) / mean(cells) - 1)).toBeLessThan(0.1)
+})
+
+test('the leafy rim reads no further picture, adds no variant and works on rim pixels only', () => {
+  expect(crownGrainChunk).not.toContain('texture')
+  expect(crownGrainChunk).not.toContain('#')
+  expect(crownGrainChunk.startsWith(`if (clusterRim > ${crownLayers.rim.toFixed(2)}) {`)).toBe(true)
+  expect(crownGrainChunk).not.toContain('fwidth')
+  expect(crownGrainChunk).toContain('foliageStep.y')
+  expect(crownGrainChunk.match(/sin\(/g)).toHaveLength(3)
 })
 
 test('far stand stems fill with dark wood only past the crown hand-over, under broadleaf and slender crowns', () => {

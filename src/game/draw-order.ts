@@ -7,15 +7,17 @@ export const drawRank = {
   solid: 3,
   beside: 4,
   near: 5,
-  verge: 6,
-  ground: 7,
-  blades: 8,
+  tufts: 6,
+  verge: 7,
+  ground: 8,
   strewn: 9,
   plants: 10,
   wood: 11,
-  distant: 12,
-  water: 13,
-  sky: 14,
+  blades: 12,
+  herbs: 13,
+  distant: 14,
+  water: 15,
+  sky: 16,
 } as const
 
 export type DrawRank = (typeof drawRank)[keyof typeof drawRank]

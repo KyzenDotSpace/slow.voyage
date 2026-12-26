@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import {
+  bladeRise,
   grassAtlasCell,
   grassBloom,
   grassDead,
@@ -7,6 +8,7 @@ import {
   grassKinds,
   grassLighting,
   grassLook,
+  grassTuftColor,
   grassVertexBody,
   slopeHeight,
   tintClear,
@@ -53,7 +55,8 @@ test('blades darken toward the root and every season has its own dead straw', ()
   for (const season of ['summer', 'autumn', 'winter'] as const)
     expect(grassDead(season)).toMatch(/^#[0-9a-f]{6}$/)
   expect(grassFragmentColor).toContain('bladeId')
-  expect(grassFragmentColor).toContain('grassLush')
+  expect(grassTuftColor).toContain('mix(vec3(1.12, 1.03, 0.8), vec3(0.78, 0.93, 0.84), grassLush)')
+  expect(grassFragmentColor).toContain('grassTuft')
   expect(grassFragmentColor).toContain('fieldDryGrass')
 })
 
@@ -101,4 +104,22 @@ test('only the clear pixels of the grass picture take the straw tint, and stay c
   const data = new Uint8ClampedArray([9, 8, 7, 0, 9, 8, 7, 1, 0, 0, 0, 0, 1, 2, 3, 255])
   tintClear(data)
   expect([...data]).toEqual([214, 214, 128, 0, 9, 8, 7, 1, 214, 214, 128, 0, 1, 2, 3, 255])
+})
+
+test('the tint of a tuft is worked out at its corners and the blade only blends it', () => {
+  const body = grassVertexBody(40, 60)
+  expect(body).toContain(grassTuftColor)
+  expect(body.indexOf('int grassForm')).toBeLessThan(body.indexOf(grassTuftColor))
+  expect(grassFragmentColor).not.toContain('grassTint')
+  expect(grassFragmentColor).not.toContain('pow(')
+  expect(grassLighting).not.toContain('pow(')
+})
+
+test('the cheap curve from root to tip stays close to the power it replaces', () => {
+  for (let step = 0; step <= 200; step++) {
+    const height = step / 200
+    const root = Math.sqrt(height)
+    const cheap = root * (bladeRise[0] + root * (bladeRise[1] + root * bladeRise[2]))
+    expect(Math.abs(cheap - height ** 0.8)).toBeLessThan(0.004)
+  }
 })
