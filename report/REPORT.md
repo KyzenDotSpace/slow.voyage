@@ -19,7 +19,15 @@ A count stands in the table only when that run has ended.
 
 ## Failures
 
-None. All full checks in the table passed at the first run. Each ran alone. No file had to be run again.
+Up to land/25 none. Those full checks all passed at the first run. No file had to be run again. Each check ran alone.
+
+**land/26-lean-forest fails one unit test.** It is not chance: run alone it fails three times out of three.
+
+- File and case: src/game/long-drive.test.ts, "the meadow of a tunnel tile without a blade asks for no shader program and no upload".
+- Cause: land/24 brought this test. It expects the meadow of a tile to be one mesh with a count of blades. land/26 splits the meadow into rows of 30 m (src/game/meadow-rows.ts), so the meadow is now a group and has no count. The test was not brought along.
+- The game itself looks right here. A tunnel tile without a blade now gets no row at all, so there is nothing to compile or to send.
+- meadow-rows-test.patch brings the test along. It asks the same of the new form: every row of the open tile has blades, colours and is drawn, and the tunnel tile has no row and no mesh. With it all 9 cases of the file pass, three times out of three. Lint and types pass. The full check was not run with it.
+- land/27, land/28 and land/29 stand on land/26 and hold the same test, so the same failure is to be expected there. The patch applies on them too.
 
 ## a. Browser tests on land/21, software renderer
 
