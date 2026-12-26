@@ -174,7 +174,7 @@ function programs() {
   const near = shaderProbe(
     pixelInputs + preprocessed(chunked(head, kept), defines),
     preprocessed(chunked(main, kept), defines),
-    outputs,
+    [...outputs, 'cutLayers'],
   )
   const vertex = shader.vertexShader
   const from = vertex.indexOf('fieldPosition = (modelMatrix')
@@ -258,6 +258,7 @@ interface Sample {
   colour: number
   turn: number
   sward: number
+  layers: number
   shown: number[]
   shownBefore: number[]
 }
@@ -381,6 +382,9 @@ async function sampled(
         ),
         turn: Math.hypot(...was.normal.map((part, at) => part - (now.normal[at] ?? 0))),
         sward: Math.abs(was.sward - now.sward),
+        layers: Math.max(
+          ...(current.values.cutLayers as number[]).map((part) => Math.abs(part - 1)),
+        ),
         shown: now.colour.slice(0, 3).map(display),
         shownBefore: was.colour.slice(0, 3).map(display),
       })
@@ -581,6 +585,15 @@ test('the ground stays within the fifteen interpolated rows every WebGL 2 device
   const pairs = Math.ceil((count('vec2') + uvs) / 2)
   const singles = Math.ceil(Math.max(0, count('float') + fog - triples) / 4)
   expect(full + triples + pairs + singles).toBeLessThanOrEqual(15)
+})
+
+test('moss and earth banks carry no rock layers at all while bare rock cuttings keep theirs', async () => {
+  const layers = async (landscape: Settings['landscape'], name: SurfaceName) =>
+    (await sampled({ ...defaults, landscape }, name, 6, [10, 22])).map((sample) => sample.layers)
+  for (const landscape of ['forest', 'jungle'] as const)
+    expect(await layers(landscape, 'cut')).toEqual(new Array(12).fill(0))
+  for (const landscape of ['alpine', 'canyon', 'desert'] as const)
+    expect(mean(await layers(landscape, 'cut'))).toBeGreaterThan(0.1)
 })
 
 test('the cheaper near ground adds no uniform, define or program', () => {

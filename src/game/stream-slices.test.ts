@@ -6,6 +6,7 @@ import { farmsAskUntil, farmsteadsBetween, prepareFarmsteads } from './farmstead
 import type { GarageMaterials } from './garage-building'
 import { GarageSites, garageStreaming } from './garage-sites'
 import { garagesNear, prepareGarages } from './garages'
+import { landmarksBetween, prepareLandmarks } from './landmarks'
 import { readyVillages, villageClearing } from './shores'
 import { finished, normalSteps, remember } from './steps'
 import { StreamPurse } from './stream-pace'
@@ -234,3 +235,20 @@ test('villages made ready for one grove are still known after its neighbours wer
   }
   expect(most).toBe(0)
 })
+
+test.each(['highlands', 'jungle', 'alpine'] as const)(
+  'a landmark in %s is searched attempt by attempt and ends up in the same place',
+  (landscape) => {
+    const { world, reads } = probed(landscape)
+    const ready = Number.POSITIVE_INFINITY
+    while (!prepareCrossings(world, 0, 27000, ready));
+    while (!prepareGarages(world, 0, 26000, ready));
+    while (!prepareWaterfalls(world, 0, 26000, ready));
+    const { most, steps } = longest(reads, () => prepareLandmarks(world, 0, 24000, 0))
+    expect(steps).toBeGreaterThan(20)
+    expect(most).toBeLessThanOrEqual(200)
+    const prepared = landmarksBetween(world, 0, 24000)
+    landmarksBetween(new World({ ...defaults, landscape, seed: 7 }), 0, 1)
+    expect(landmarksBetween(probed(landscape).world, 0, 24000)).toEqual(prepared)
+  },
+)

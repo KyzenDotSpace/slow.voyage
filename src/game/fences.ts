@@ -6,6 +6,7 @@ import type { Landscape } from './landscapes'
 import { guardrailAt, roadPoint } from './road'
 import { fieldPost } from './road-signs'
 import { finished, type Steps } from './steps'
+import { wireStrands } from './utility'
 import type { World } from './world'
 
 export const fenceLayout = {
@@ -77,6 +78,7 @@ export class ClutterKit {
   normals: number[] = []
   colors: number[] = []
   indices: number[] = []
+  wires: THREE.Vector3[][] = []
   private point = new THREE.Vector3()
   private normal = new THREE.Vector3()
   private turn = new THREE.Matrix3()
@@ -91,6 +93,10 @@ export class ClutterKit {
     this.normals.push(this.normal.x, this.normal.y, this.normal.z)
     this.colors.push(tone[0] ?? 0, tone[1] ?? 0, tone[2] ?? 0)
     return this.positions.length / 3 - 1
+  }
+
+  wiring() {
+    return wireStrands(this.wires)
   }
 
   slab(
@@ -162,6 +168,15 @@ export class ClutterKit {
     return geometry
   }
 }
+
+export function standIn(names: readonly ('position' | 'normal' | 'color')[]) {
+  const geometry = new THREE.BufferGeometry()
+  for (const name of names) geometry.setAttribute(name, new THREE.Float32BufferAttribute([], 3))
+  return geometry
+}
+
+export const noFence = () => standIn(['position', 'normal', 'color'])
+export const noWires = () => standIn(['position', 'normal'])
 
 function polygon(sides: number, radius: number, turn = 0) {
   return Array.from({ length: sides }, (_, index) => {
@@ -354,6 +369,7 @@ function gateLeaf(kit: ClutterKit, hinge: FencePost, latch: FencePost, anchor: n
 
 export interface Clutter {
   geometry: THREE.BufferGeometry | null
+  wires: THREE.BufferGeometry | null
   feet: Trunk[]
   spans: FenceSpan[]
   posts: number
@@ -484,11 +500,7 @@ export function* fenceSteps(
               else {
                 const middle = from.clone().lerp(to, 0.5)
                 middle.y -= 0.035 + hash(seed, bay, side, 83) * 0.05
-                for (const [a, b] of [
-                  [from, middle],
-                  [middle, to],
-                ] as const)
-                  span(kit, a, b, fenceLayout.wire, fenceLayout.wire, clutterTones.wire)
+                kit.wires.push([from, middle, to])
               }
             }
             const reach = Math.hypot(next.x - post.x, next.s - post.s)
@@ -643,6 +655,7 @@ export function* clutterSteps(
   yield
   return {
     geometry: yield* kit.geometrySteps(),
+    wires: kit.wiring(),
     feet,
     spans: fences.spans,
     posts: fences.posts,

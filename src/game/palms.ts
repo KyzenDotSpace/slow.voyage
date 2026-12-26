@@ -6,6 +6,10 @@ export const fernLight = { skyward: 0.6, under: 0.45 } as const
 export const frondLight = { through: 0.5, glow: [1.15, 1, 0.45] } as const
 export const palmTrunk = { rings: 22, sides: 10, flare: 0.9, scar: 0.8 }
 
+export function palmDepth(size: number, slope: number) {
+  return 0.05 + slope * palmLayout.trunk * (1 + palmTrunk.flare) * 1.07 * size
+}
+
 function leaf(
   positions: number[],
   colors: number[],

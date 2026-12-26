@@ -25,15 +25,18 @@ function model(url: string) {
     const move: number[] = node.translation ?? [0, 0, 0]
     const grown = scale.map((value, axis) => value * (own[axis] ?? 1))
     const moved = shift.map((value, axis) => value + (scale[axis] ?? 1) * (move[axis] ?? 0))
-    for (const primitive of node.mesh === undefined ? [] : document.meshes[node.mesh].primitives) {
+    const mesh = node.mesh === undefined ? null : document.meshes[node.mesh]
+    const uncut: number[] | undefined = mesh?.extras?.uncut
+    for (const primitive of mesh?.primitives ?? []) {
       const accessor = document.accessors[primitive.attributes.POSITION]
       triangles += document.accessors[primitive.indices].count / 3
       parts++
       for (let axis = 0; axis < 3; axis++)
-        for (const bound of [accessor.min[axis], accessor.max[axis]]) {
-          const value = bound * (grown[axis] ?? 1) + (moved[axis] ?? 0)
-          low[axis] = Math.min(low[axis] ?? value, value)
-          high[axis] = Math.max(high[axis] ?? value, value)
+        for (const bound of [accessor.min[axis], accessor.max[axis]].map(
+          (edge, end) => uncut?.[axis + end * 3] ?? edge * (grown[axis] ?? 1) + (moved[axis] ?? 0),
+        )) {
+          low[axis] = Math.min(low[axis] ?? bound, bound)
+          high[axis] = Math.max(high[axis] ?? bound, bound)
         }
     }
     for (const child of node.children ?? []) visit(child, grown, moved)

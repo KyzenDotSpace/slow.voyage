@@ -18,6 +18,15 @@ import { shadowLayer } from './shadow-layer'
 import { flareStems } from './shrub-stems'
 import { snowLies } from './snow'
 import { type Specimen, withFades } from './specimens'
+import {
+  type GroundRing,
+  groundRing,
+  type ModelFoot,
+  modelFeet,
+  ringLevel,
+  ringRelief,
+  standingLayout,
+} from './standing'
 import { StaticGroup } from './static-group'
 import { modelLoader } from './steady-load'
 import { finished, type Steps, sift } from './steps'
@@ -79,8 +88,9 @@ export const rockFace = {
   dustUp: [0.4, 1],
   dustDepth: 0.5,
   detail: [40, 60],
-  cool: [0.86, 0.9, 0.97],
-  warm: [1.12, 1.04, 0.92],
+  cool: [0.925, 0.935, 0.9575],
+  warm: [1.055, 1.005, 0.9325],
+  bandEdge: 0.3,
 } as const
 
 export const rockWeather = {
@@ -108,8 +118,6 @@ export function weatherRocks(scene: Pick<Scene, 'damp' | 'dust' | 'weathering'>)
   rockWeather.rockDustTone.value.set(scene.dust)
   rockWeather.rockDustDepth.value = dust * rockFace.dustDepth
 }
-
-export const rockFacets = { planes: 6, depth: [0.6, 0.8], cap: [0.84, 0.94], tilt: 0.35 } as const
 
 export const rockLattice = { size: 32, seed: 0x5eed } as const
 
@@ -215,7 +223,7 @@ if (rockNear > 0.0) {
   rockCrack = max(rockLineA, rockLineB * 0.8) * smoothstep(0.35, 0.6, rockLow) * rockNear;
   rockGrain = mix(0.5, rockValue(rockLocal * ${rockFace.mossGrain.toFixed(2)} + vec3(rockSeed, 2.0, 9.0)), rockNear);
 }
-vec3 rockTint = mix(vec3(${triple(rockFace.cool)}), vec3(${triple(rockFace.warm)}), rockBand);
+vec3 rockTint = mix(vec3(${triple(rockFace.cool)}), vec3(${triple(rockFace.warm)}), mix(0.5, rockBand, smoothstep(0.0, ${rockFace.bandEdge.toFixed(2)}, min(rockInside, 1.0 - rockInside))));
 diffuseColor.rgb *= mix(vec3(1.0), rockTint, rockFade) * (1.0 - ${rockFace.partingShade.toFixed(2)} * rockParting) * (1.0 - ${rockFace.crackShade.toFixed(2)} * rockCrack) * (1.0 + ${rockFace.lipLight.toFixed(2)} * rockLip);
 if (rockStreaks + rockWet > 0.0) {
   vec2 rockSide = rockLocal.xz / max(length(rockLocal.xz), 0.05);
@@ -236,52 +244,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rockCap.tone.map((value) => valu
       )
   }
   material.customProgramCacheKey = () => (loose ? 'rock-surface-loose' : 'rock-surface')
-}
-
-export function fractured(geometry: THREE.BufferGeometry, seed: string, keep = 0) {
-  geometry.computeBoundingBox()
-  const box = geometry.boundingBox
-  if (!box) return geometry
-  const centre = box.getCenter(new THREE.Vector3())
-  const position = geometry.getAttribute('position')
-  let state = 0
-  for (const letter of seed) state = (Math.imul(state, 31) + letter.charCodeAt(0)) | 0
-  const next = () => {
-    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
-    return ((state >>> 0) % 100000) / 100000
-  }
-  const planes: { normal: THREE.Vector3; depth: number }[] = []
-  const point = new THREE.Vector3()
-  for (let index = 0; index < rockFacets.planes; index++) {
-    const turn = next() * Math.PI * 2
-    const rise = index === 0 ? 0.9 + (next() * 2 - 1) * rockFacets.tilt : 0
-    const normal = new THREE.Vector3(Math.cos(turn), rise, Math.sin(turn)).normalize()
-    let reach = 0
-    for (let vertex = 0; vertex < position.count; vertex++)
-      reach = Math.max(reach, point.fromBufferAttribute(position, vertex).sub(centre).dot(normal))
-    const [shallow, deep] = index === 0 ? rockFacets.cap : rockFacets.depth
-    const solid = keep * Math.hypot(normal.x, normal.z)
-    planes.push({ normal, depth: Math.max(solid, reach * (shallow + next() * (deep - shallow))) })
-  }
-  const cut = new Uint8Array(position.count).fill(255)
-  for (let vertex = 0; vertex < position.count; vertex++) {
-    point.fromBufferAttribute(position, vertex).sub(centre)
-    for (const [index, plane] of planes.entries()) {
-      const over = point.dot(plane.normal) - plane.depth
-      if (over <= 0) continue
-      point.addScaledVector(plane.normal, -over)
-      cut[vertex] = index
-    }
-    position.setXYZ(vertex, point.x + centre.x, point.y + centre.y, point.z + centre.z)
-  }
-  geometry.computeVertexNormals()
-  const normals = geometry.getAttribute('normal')
-  for (let vertex = 0; vertex < position.count; vertex++) {
-    const plane = planes[cut[vertex] ?? 255]
-    if (plane) normals.setXYZ(vertex, plane.normal.x, plane.normal.y, plane.normal.z)
-  }
-  geometry.computeBoundingBox()
-  return geometry
 }
 
 export function plantGrade(grade?: PlantGrade) {
@@ -391,6 +353,7 @@ export interface Boulder {
   ground?: number
   slopeX?: number
   slopeS?: number
+  ring?: GroundRing
   detail?: boolean
 }
 
@@ -429,6 +392,20 @@ function footingSolids(plant: Boulder, footing: readonly Footing[]) {
 export interface StoneSeat {
   ground: number
   slope: { x: number; s: number } | null
+  ring?: GroundRing
+  rest?: { model: object; y: number }
+}
+
+function ringUnder(x: number, s: number, size: number, ground: (x: number, s: number) => number) {
+  const { few, reach, sectors, small } = standingLayout
+  if (size < small) return groundRing(x, s, [reach[1] * size, reach[2] * size], few, ground)
+  return groundRing(
+    x,
+    s,
+    reach.map((share) => share * size),
+    sectors,
+    ground,
+  )
 }
 
 export function stoneSeat(
@@ -436,16 +413,35 @@ export function stoneSeat(
   landscape: Landscape,
   ground: (x: number, s: number) => number,
 ): StoneSeat {
-  const { x, s } = boulder
+  const { x, s, size } = boulder
+  const centre = ground(x, s)
+  if (landscapeProfiles[landscape].kinds[boulder.kind]?.rock)
+    return { ground: centre, slope: null, ring: ringUnder(x, s, size, ground) }
   const { reach } = plantLean
+  const east = ground(x + reach, s)
+  const north = ground(x, s + reach)
+  const slight = size < standingLayout.slight
+  const west = slight ? centre * 2 - east : ground(x - reach, s)
+  const south = slight ? centre * 2 - north : ground(x, s - reach)
+  const ring =
+    size > standingLayout.large
+      ? ringUnder(x, s, size, ground)
+      : { points: 4, reaches: [reach], levels: [east, north, west, south] }
   return {
-    ground: ground(x, s),
-    slope: landscapeProfiles[landscape].kinds[boulder.kind]?.rock
-      ? null
-      : {
-          x: (ground(x + reach, s) - ground(x - reach, s)) / (reach * 2),
-          s: (ground(x, s + reach) - ground(x, s - reach)) / (reach * 2),
-        },
+    ground: centre,
+    slope: { x: (east - west) / (reach * 2), s: (north - south) / (reach * 2) },
+    ring,
+  }
+}
+
+function farSeat(boulder: Boulder, rock: boolean): StoneSeat {
+  const { x, s, size, ground = 0, slopeX = 0, slopeS = 0, ring } = boulder
+  const level = (across: number, along: number) =>
+    ground + (across - x) * slopeX + (along - s) * slopeS
+  return {
+    ground,
+    slope: rock ? null : { x: slopeX, s: slopeS },
+    ring: ring ?? ringUnder(x, s, size, level),
   }
 }
 
@@ -767,7 +763,11 @@ function* farSites(
       if (!onDryLand(world, x, s, spec.rock ? 0 : size * boulderLayout.plantReach)) continue
       if (!suits(group, surface.height, surface.slopeX, surface.slopeS)) continue
       if (!shaded(world, group, x, s, rng)) continue
+      const firm = level === 0 && (spec.rock || spec.solid > 0)
       list.push({
+        ...(firm && {
+          ring: ringUnder(x, s, size, (across, along) => world.surface(across, along).height),
+        }),
         kind,
         x,
         s,
@@ -897,6 +897,9 @@ interface PlantModel {
   glow: number
   span: number
   base: number
+  height: number
+  soft: boolean
+  feet: readonly ModelFoot[]
 }
 
 export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
@@ -1180,6 +1183,7 @@ export class Boulders {
   private up = new THREE.Vector3(0, 1, 0)
   private normal = new THREE.Vector3()
   private tilt = new THREE.Quaternion()
+  private foot = new THREE.Vector3()
   private plain = new THREE.Color('#ffffff')
   private tone = new THREE.Color('#8c877a')
   private season: Season = 'summer'
@@ -1261,7 +1265,9 @@ export class Boulders {
       geometry.applyMatrix4(part.matrixWorld)
       geometry.deleteAttribute('color')
       geometry.computeBoundingBox()
-      if (geometry.boundingBox) box.union(geometry.boundingBox)
+      const uncut: number[] | undefined = part.userData.uncut
+      if (rock && uncut) box.setFromArray(uncut)
+      else if (geometry.boundingBox) box.union(geometry.boundingBox)
       const source = Array.isArray(part.material) ? part.material[0] : part.material
       if (!source) return
       const material = rock ? source : source.clone()
@@ -1287,31 +1293,36 @@ export class Boulders {
       if (kind.leafy && part.material.alphaTest === 0)
         flareStems(part.geometry, box.max.y - box.min.y, span)
       part.geometry.translate(-(box.min.x + box.max.x) / 2, 0, -(box.min.z + box.max.z) / 2)
-      if (rock)
-        fractured(
-          part.geometry,
-          kind.url,
-          kind.solid * Math.max(box.max.x - box.min.x, box.max.z - box.min.z),
-        )
-      else {
+      if (!rock) {
         part.geometry.computeVertexNormals()
         part.light = lightened(part.geometry, kind.size[1])
       }
     }
     if (!rock)
       for (const part of parts)
-        if (part.material instanceof THREE.MeshStandardMaterial)
+        if (part.material instanceof THREE.MeshStandardMaterial) {
           shadePlant(part.material, box.min.y, box.max.y - box.min.y, kind.grade)
+          this.coverEdge(part.material)
+        }
+    const base = rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping)
+    const height = box.max.y - base
+    const wood = kind.leafy ? parts.filter((part) => part.material.alphaTest === 0) : []
+    const shapes = (wood.length ? wood : parts).map((part) => part.geometry)
+    const make = rock ? 'rock' : kind.solid === 0 ? 'soft' : 'wood'
     this.models.set(kind, {
       parts,
       rock,
       leafy: kind.leafy === true,
       glow,
       span,
-      base: rock ? box.min.y : soilLine(parts, box.min.y, kind.drooping),
+      base,
+      height,
+      soft: make === 'soft',
+      feet: kind.drooping ? [{ x: 0, y: 0, z: 0 }] : modelFeet(shapes, base, height, make),
     })
   }
   private wet = 0
+  private sampled = false
   private dryWet = 0
   get plantLevel() {
     return plantLook.level * (1 - plantLook.soaked * this.wet)
@@ -1327,6 +1338,16 @@ export class Boulders {
             part.material.color.setScalar(model.glow * this.plantLevel)
     this.dress(this.season)
     this.tint(this.tone)
+  }
+  coverEdges(sampled: boolean) {
+    this.sampled = sampled
+    for (const model of this.models.values())
+      if (model && !model.rock) for (const part of model.parts) this.coverEdge(part.material)
+  }
+  private coverEdge(material: THREE.Material) {
+    if (material.alphaTest <= 0 || material.alphaToCoverage === this.sampled) return
+    material.alphaToCoverage = this.sampled
+    material.needsUpdate = true
   }
   dress(season: Season) {
     this.season = season
@@ -1481,19 +1502,10 @@ export class Boulders {
     }
     this.mirrorFace = face
   }
-  private placed(
-    boulder: Boulder,
-    model: PlantModel,
-    ground: number,
-    anchor: number,
-    slope: { x: number; s: number } | null = null,
-  ) {
+  private placed(boulder: Boulder, model: PlantModel, seat: StoneSeat, anchor: number) {
+    const { ground, slope } = seat
     const scale = boulder.size / model.span
-    this.pose.position.set(
-      boulder.x,
-      ground - model.base * scale - (model.rock ? boulder.size * boulderLayout.sink : 0.04),
-      anchor - boulder.s,
-    )
+    this.pose.position.set(boulder.x, ground, anchor - boulder.s)
     this.pose.rotation.set(0, boulder.yaw, 0)
     if (slope && !model.rock) {
       const lean = plantLean.share
@@ -1501,9 +1513,30 @@ export class Boulders {
       this.tilt.setFromUnitVectors(this.up, this.normal)
       this.pose.quaternion.premultiply(this.tilt)
     }
+    if (seat.rest?.model !== model)
+      seat.rest = { model, y: this.restingLevel(boulder, model, seat) }
+    this.pose.position.y = seat.rest.y
     this.pose.scale.setScalar(scale)
     this.pose.updateMatrix()
     return this.pose.matrix
+  }
+  private restingLevel(boulder: Boulder, model: PlantModel, { ground, ring }: StoneSeat) {
+    const scale = boulder.size / model.span
+    const buried = model.rock ? boulder.size * boulderLayout.sink : 0.04
+    const { soft, firm, share, relief } = standingLayout.below
+    const below =
+      Math.min(model.soft ? soft : firm, boulder.size * share) +
+      (model.rock && ring ? ringRelief(ring) * relief : 0)
+    let gap = -below
+    for (const { x, y, z } of model.feet) {
+      this.foot.set(x * scale, y * scale, z * scale).applyQuaternion(this.pose.quaternion)
+      const level = ring ? ringLevel(ring, ground, this.foot.x, -this.foot.z) : ground
+      gap = Math.max(gap, ground - buried + this.foot.y - level)
+    }
+    const shown = Math.max(0, model.height * scale - buried)
+    const most = shown * (model.rock ? standingLayout.rock : standingLayout.plant)
+    const settled = Math.min(most, gap + below)
+    return ground - model.base * scale - buried - settled
   }
   *prepareSteps(
     list: Boulder[],
@@ -1527,8 +1560,7 @@ export class Boulders {
       for (let index = 0; index < members.length; index++) {
         if (sliced++ % batch === 0) yield
         const boulder = members[index] as Boulder
-        const { ground, slope } = seatOf(boulder)
-        this.placed(boulder, model, ground, 0, slope).toArray(matrices, index * 16)
+        this.placed(boulder, model, seatOf(boulder), 0).toArray(matrices, index * 16)
         along[index] = boulder.s
       }
       kinds.push({ model, matrices, along, count: members.length })
@@ -1599,7 +1631,7 @@ export class Boulders {
       for (const part of model.parts) {
         const mesh = new THREE.InstancedMesh(part.geometry, part.material, members.length)
         for (const [index, boulder] of members.entries())
-          mesh.setMatrixAt(index, this.placed(boulder, model, boulder.ground ?? 0, anchor))
+          mesh.setMatrixAt(index, this.placed(boulder, model, farSeat(boulder, model.rock), anchor))
         mesh.receiveShadow = true
         mesh.computeBoundingSphere()
         meshes.push(mesh)
