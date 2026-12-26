@@ -109,3 +109,15 @@ test('light thrown back to the driver stays inside the lit part of the loop', ()
   expect(from).toBeGreaterThan(0)
   expect(count(part, '{') - count(part, '}')).toBe(2)
 })
+
+test('the place in a beam is worked out only on lit pixels, not carried from every vertex', () => {
+  const spots = loops(chunks.lights_fragment_begin).find(({ kind }) => kind === 'SPOT')?.body ?? ''
+  const placed = spots.indexOf('beamPlace = spotLightMatrix[ i ]')
+  expect(placed).toBeGreaterThan(spots.indexOf(lampIsLit('spotLight')))
+  expect(placed).toBeLessThan(spots.indexOf(lampIsLit('directLight')))
+  expect(chunks.shadowmap_pars_fragment).toContain('uniform mat4 spotLightMatrix')
+  for (const name of ['shadowmap_pars_vertex', 'shadowmap_vertex'] as const) {
+    expect(chunks[name]).toContain('#if NUM_SPOT_LIGHT_SHADOWS > 0')
+    expect(chunks[name]).not.toContain('NUM_SPOT_LIGHT_COORDS > 0')
+  }
+})
