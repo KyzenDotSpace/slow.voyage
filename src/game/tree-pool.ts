@@ -656,7 +656,8 @@ export class TreePool {
   private strayed(pool: Pool, anchor: THREE.Vector3) {
     if (!pool.held.size) return true
     const apart = pool.mesh.position.distanceTo(anchor)
-    if (apart <= treePooling.reach || (this.moved && apart <= treePooling.reach * 2)) return false
+    if (apart <= treePooling.reach) return false
+    if (apart <= treePooling.reach * 2 && (this.moved || uploads.carrying)) return false
     this.moved = true
     return true
   }

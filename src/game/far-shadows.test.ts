@@ -24,7 +24,8 @@ import { OpenScenery } from './open-scenery'
 import { shadowKept } from './shadow-filter'
 import { castsAfar } from './terrain'
 import { terrainLightMap } from './terrain-light'
-import { type Daylight, defaults, type Weather, World } from './world'
+import { uploads } from './upload-desk'
+import { type Daylight, defaults, random, type Weather, World } from './world'
 
 const disc = () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
 
@@ -145,7 +146,8 @@ describe('sending', () => {
       fresh.light(profile('day'))
       fresh.show(shown)
       fresh.aim(sunAt(110))
-      expect(drawn(shadows)).toEqual(drawn(fresh))
+      const sorted = (rows: number[][]) => rows.map((row) => row.join(' ')).sort()
+      expect(sorted(drawn(shadows))).toEqual(sorted(drawn(fresh)))
     }
     expect(most).toBeLessThanOrEqual(22 * 16)
   })
@@ -265,8 +267,11 @@ describe('fading', () => {
     expect(body.indexOf('terrainLightAt')).toBeLessThan(body.indexOf('gl_FragColor'))
   })
 
-  test('it multiplies the ground and leaves depth alone', () => {
+  test('it multiplies the ground and leaves depth alone, so shadows look the same in any order', () => {
     const { material } = new FarShadows(disc()).mesh
+    expect(material.color.getHex()).toBe(0)
+    expect(material.blendEquation).toBe(THREE.AddEquation)
+    expect(shadeShader.fragmentBody).toContain('gl_FragColor = vec4(diffuse * shade, shade);')
     expect(material.blending).toBe(THREE.CustomBlending)
     expect(material.blendSrc).toBe(THREE.DstColorFactor)
     expect(material.blendDst).toBe(THREE.OneMinusSrcAlphaFactor)
@@ -438,4 +443,191 @@ test('every landscape adds one draw at most, with a shadow under what stands the
   }
   expect(cast.forest).toBeGreaterThan(100)
   expect(cast.alpine).toBeGreaterThan(20)
+})
+
+const flat = Math.hypot(sunOffset.x, sunOffset.z)
+const lean = -sunOffset.z / flat / 2
+
+const bytesOf = (values: THREE.TypedArray, end: number) =>
+  Buffer.from(values.buffer, values.byteOffset, end * values.BYTES_PER_ELEMENT)
+
+function graphicsCard() {
+  uploads.clear()
+  const context = { bufferData: () => {}, bufferSubData: () => {} }
+  uploads.watch(context as unknown as WebGL2RenderingContext)
+  const cards = new Map<object, Float32Array>()
+  return (attribute: THREE.BufferAttribute) => {
+    const { array } = attribute
+    const card = cards.get(array) ?? new Float32Array(array.length).fill(Number.NaN)
+    cards.set(array, card)
+    let sent = 0
+    for (const { start, count } of attribute.updateRanges) {
+      card.set(array.subarray(start, start + count), start)
+      sent += count * 4
+    }
+    attribute.clearUpdateRanges()
+    return { sent, card }
+  }
+}
+
+test('a long drive never moves many shadows at once, and none is missing, double or stale', () => {
+  const send = graphicsCard()
+  const shadows = new FarShadows(disc())
+  shadows.light(profile('day'))
+  const draws = random(9)
+  const places: number[] = []
+  const tiles = new Map<string, Float64Array>()
+  const tile = (row: number, part: string, size: number) => {
+    const key = `${part}/${row}`
+    const held = tiles.get(key)
+    if (held) return held
+    const casters = Array.from({ length: Math.round(size * (0.4 + draws() * 0.6)) }, (_, at) => {
+      const s = row * 128 + at / 8
+      return { ...tree, slopeX: 0, slopeS: 0, ground: places.push(s) - 1, s }
+    })
+    const made = packCasters(casters)
+    tiles.set(key, made)
+    return made
+  }
+  const around = (from: number, count: number, parts: number, name: string, size: number) =>
+    Array.from({ length: count * parts }, (_, at) =>
+      tile(from + Math.floor(at / parts), `${name} ${at % parts}`, size),
+    )
+  const shownAt = (road: number, field: number) => [
+    ...around(road - 1, 7, 1, 'road', 500),
+    ...around(field - 1, 3, 4, 'near', 700),
+    ...around(field + 2, 3, 3, 'far', 800),
+  ]
+  const { mesh, group } = shadows
+  let [most, highest, fullest, used, quietly, steps] = [0, 0, 0, 0, 0, 0]
+  let shown: Float64Array[] = []
+  let last = ''
+  let origin = group.position.z
+  for (let frame = 0; frame < 54_000; frame++) {
+    const s = (frame * 200) / 3.6 / 60
+    const [road, field] = [Math.floor(s / 128), Math.floor((s + 60) / 256)]
+    const quiet = last === `${road}/${field}`
+    if (!quiet) {
+      last = `${road}/${field}`
+      shown = shownAt(road, field)
+      used = shown.reduce((sum, { length }) => sum + length / 7, 0)
+      for (const [key, held] of tiles) if (!shown.includes(held)) tiles.delete(key)
+    }
+    shadows.show(shown)
+    shadows.aim(sunAt(110, 0, s))
+    uploads.flush(uploads.pace)
+    for (const attribute of Object.values(uploads.courier.geometry.attributes))
+      send(attribute as THREE.BufferAttribute)
+    const { sent, card } = send(mesh.instanceMatrix)
+    if (frame) most = Math.max(most, sent)
+    if (quiet && sent) quietly++
+    if (group.position.z !== origin) steps++
+    highest = Math.max(highest, mesh.count)
+    fullest = Math.max(fullest, used)
+    if (!sent && group.position.z === origin) continue
+    origin = group.position.z
+    const { array } = mesh.instanceMatrix
+    const end = mesh.count * 16
+    expect(Buffer.compare(bytesOf(card, end), bytesOf(array, end))).toBe(0)
+    const drawn = new Set<number>()
+    let rows = 0
+    let aside = 0
+    for (let at = 0; at < end; at += 16) {
+      if (!array[at + 15]) continue
+      const id = Math.round((array[at + 13] as number) - farShadowLook.lift)
+      rows++
+      drawn.add(id)
+      const z = (array[at + 14] as number) + origin + (places[id] as number)
+      aside = Math.max(aside, Math.abs(z - shadowLength(tree.height, flat / 110) * lean))
+    }
+    let missing = 0
+    for (const held of shown)
+      for (let from = 2; from < held.length; from += 7)
+        if (!drawn.has(held[from] as number)) missing++
+    expect([rows, drawn.size, missing]).toEqual([used, used, 0])
+    expect(aside).toBeLessThan(0.01)
+  }
+  expect(steps).toBeGreaterThan(40)
+  expect(quietly).toBeGreaterThan(0)
+  expect(fullest).toBeGreaterThan(12_000)
+  expect(highest).toBeLessThan(fullest + 12_288)
+  expect(most).toBeLessThan(500_000)
+  uploads.clear()
+  shadows.dispose()
+})
+
+test('the copy for the next origin is laid in slices, and a sun that turns meanwhile leaves nothing stale', () => {
+  const send = graphicsCard()
+  const shadows = new FarShadows(disc())
+  shadows.light(profile('day'))
+  const tiles = Array.from({ length: 24 }, (_, row) =>
+    packCasters(Array.from({ length: 700 }, (_, at) => ({ ...tree, x: at, s: row * 60 }))),
+  )
+  const { mesh } = shadows
+  const check = () => {
+    uploads.flush(uploads.pace)
+    for (const attribute of Object.values(uploads.courier.geometry.attributes))
+      send(attribute as THREE.BufferAttribute)
+    const { sent, card } = send(mesh.instanceMatrix)
+    const end = mesh.count * 16
+    expect(Buffer.compare(bytesOf(card, end), bytesOf(mesh.instanceMatrix.array, end))).toBe(0)
+    return sent
+  }
+  const drive = (s: number, height: number, gone: number[]) => {
+    shadows.show(tiles.filter((_, index) => !gone.includes(index)))
+    shadows.aim(sunAt(height, 0, s))
+    return check()
+  }
+  const away = [...tiles.keys()].reverse()
+  let missing: number[] = []
+  for (let s = 0; s < 3000; s += 20) drive(s, 110, missing)
+  for (const [turn, border] of [3072, 4096, 5120, 6144].entries()) {
+    missing = [18 - turn, 12 - turn]
+    drive(border - 45, 110, missing)
+    for (let s = border - 44; s < border - 37; s += 1) drive(s, 110, missing)
+    const { instanceMatrix } = mesh
+    if (turn % 2) drive(border - 37, 60, missing)
+    else
+      for (let s = border - 37; s < border; s++) drive(s, 110, [...missing, away[turn] as number])
+    const sent = drive(border + 1, turn % 2 ? 60 : 110, [...missing, away[turn] as number])
+    if (turn % 2 === 0) {
+      expect(sent).toBeLessThan(mesh.count * 64)
+      expect(mesh.instanceMatrix).not.toBe(instanceMatrix)
+    }
+    for (let s = border + 2; s < border + 900; s += 20) drive(s, 110, [])
+  }
+  uploads.clear()
+  shadows.dispose()
+})
+
+test('a list too full of small gaps for one more tile is laid anew at once, even while the next copy waits', () => {
+  const send = graphicsCard()
+  const shadows = new FarShadows(disc())
+  shadows.light(profile('day'))
+  const make = (count: number, x: number) =>
+    packCasters(Array.from({ length: count }, (_, at) => ({ ...tree, x, s: at / 8 })))
+  const small = Array.from({ length: 70 }, (_, at) => make(700, at))
+  const { mesh } = shadows
+  const drive = (s: number, shown: Float64Array[]) => {
+    shadows.show(shown)
+    shadows.aim(sunAt(110, 0, s))
+    uploads.flush(uploads.pace)
+    for (const attribute of Object.values(uploads.courier.geometry.attributes))
+      send(attribute as THREE.BufferAttribute)
+    const { card } = send(mesh.instanceMatrix)
+    const end = mesh.count * 16
+    const { array } = mesh.instanceMatrix
+    expect(Buffer.compare(bytesOf(card, end), bytesOf(array, end))).toBe(0)
+    let drawn = 0
+    for (let at = 15; at < end; at += 16) drawn += array[at] as number
+    expect(drawn).toBe(shown.reduce((sum, { length }) => sum + length / 7, 0))
+  }
+  for (let s = 900; s < 983; s++) drive(s, small)
+  const half = small.filter((_, at) => at % 2)
+  drive(984.5, half)
+  drive(985.5, [...half, make(1500, 90)])
+  expect(mesh.count).toBe(35 * 700 + 1500)
+  for (let s = 986; s < 1100; s++) drive(s, [...half, small[0] as Float64Array])
+  uploads.clear()
+  shadows.dispose()
 })

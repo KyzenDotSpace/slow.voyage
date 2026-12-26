@@ -1362,6 +1362,7 @@ export class Terrain {
     yield* boundSteps(grass)
     yield
     if (grass.boundingSphere) grass.boundingSphere.radius += grassSway
+    if (!placedGrass) grass.layers.disableAll()
     group.add(grass)
     yield* this.stoneSteps(id, group)
     yield* this.sections.placeSteps(group)

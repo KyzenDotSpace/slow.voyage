@@ -38,6 +38,23 @@ export class BufferSwap<Attribute extends THREE.InstancedBufferAttribute> {
     uploads.bring(spare)
   }
 
+  begin(live: Attribute, key: number) {
+    if (key === this.key || !uploads.active) return null
+    this.match(live)
+    this.key = key
+    return (this.spare as Attribute).array
+  }
+
+  take(live: Attribute, key: number): Attribute | null {
+    const { spare } = this
+    if (!spare || key !== this.key || spare.array.length !== live.array.length) return null
+    this.key = Number.NaN
+    uploads.settle(spare)
+    live.clearUpdateRanges()
+    this.spare = live
+    return spare
+  }
+
   renew(rows: readonly (readonly [number, number])[], change: (array: THREE.TypedArray) => void) {
     const { spare, size } = this
     if (!spare || Number.isNaN(this.key)) return

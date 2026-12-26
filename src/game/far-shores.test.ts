@@ -1,15 +1,22 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { FarShadows } from './far-shadows'
 import { FarShores, farCells, farShoreLayout, nearCovers } from './far-shores'
+import type { LoosePlaces } from './loose-places'
 import type { OpenNode } from './open-grid'
 import { shoreLayout } from './shores'
+import { uploads } from './upload-desk'
 import { defaults, World } from './world'
 
 const leaf = 256
 
+const bytesOf = (values: THREE.TypedArray, end: number) =>
+  Buffer.from(values.buffer, values.byteOffset, end * 4)
+
 function settle(far: FarShores, x: number, s: number, shown: OpenNode[]) {
   for (let frame = 0; frame < 2000; frame++) {
     far.update(x, s, shown, leaf)
+    if (uploads.active) uploads.flush(uploads.pace)
     if (far.settled) break
   }
   far.update(x, s, shown, leaf)
@@ -95,5 +102,123 @@ test('a rebuilt far shore keeps every house that stays in its place and writes o
   settle(far, x, s, [])
   expect(geometry.drawRange.count).toBe(all)
   expect(position.array.slice(0, all * 3)).toEqual(before)
+  far.dispose()
+})
+
+test('far shores never change in the frame in which far shadows change', () => {
+  const world = new World({ ...defaults, landscape: 'alpine' })
+  const far = new FarShores(world)
+  const shadows = new FarShadows(new THREE.PlaneGeometry())
+  const x = world.road(3000).x
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  try {
+    shadows.mesh.visible = true
+    for (let frame = 0; frame < 2000; frame++) {
+      shadows.show([new Float64Array(7)])
+      far.update(x, 3000, [], leaf)
+      expect(houses(far)).toBeNull()
+      uploads.flush(uploads.pace)
+      if (Reflect.get(far, 'rebuild')) break
+    }
+    expect(Reflect.get(far, 'rebuild')).not.toBeNull()
+    settle(far, x, 3000, [])
+    expect(houses(far)).not.toBeNull()
+  } finally {
+    uploads.clear()
+    far.dispose()
+    shadows.dispose()
+  }
+})
+
+test('a long drive changes far shores in small parts, and a house that stays is always there once', () => {
+  const world = new World({ ...defaults, landscape: 'forest' })
+  const far = new FarShores(world)
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const drawn = () => {
+    const mesh = houses(far)
+    const found = new Set<object>()
+    if (!mesh) return found
+    const { array } = mesh.geometry.getAttribute('position')
+    const { count } = mesh.geometry.drawRange
+    let rows = 0
+    const places = Reflect.get(far, 'places') as LoosePlaces<{
+      house: object
+      position: Float32Array
+    }>
+    for (const [entry, place] of places.each()) {
+      expect(place.start + place.count).toBeLessThanOrEqual(count)
+      expect(array[place.start * 3]).toBe(entry.position[0] as number)
+      expect(array[(place.start + place.count) * 3 - 1]).toBe(entry.position.at(-1) as number)
+      found.add(entry.house)
+      rows += place.count
+    }
+    let filled = 0
+    for (let at = 0; at < count; at++)
+      if (array[at * 3] || array[at * 3 + 1] || array[at * 3 + 2]) filled++
+    expect(filled).toBe(rows)
+    return found
+  }
+  const card = new Map<object, Float32Array>()
+  const send = (attribute: THREE.BufferAttribute) => {
+    const { array } = attribute
+    const copy = card.get(attribute) ?? new Float32Array(array.length).fill(Number.NaN)
+    card.set(attribute, copy)
+    let bytes = 0
+    for (const { start, count } of attribute.updateRanges) {
+      copy.set(array.subarray(start, start + count), start)
+      bytes += count * 4
+    }
+    attribute.clearUpdateRanges()
+    return bytes
+  }
+  let most = 0
+  let total = 0
+  let before = new Set<object>()
+  let between: Set<object>[] = []
+  let changes = 0
+  for (let s = 33000; s < 38600; s += 2) {
+    const { x } = world.road(s)
+    const column = Math.round(x / 1024) * 2
+    const row = Math.floor(s / 512)
+    const shown: OpenNode[] = []
+    for (let across = -2; across <= 2; across++)
+      for (let along = -1; along <= 3; along++)
+        shown.push({ level: 1, column: column + across, row: row + along })
+    far.update(x, s, shown, leaf)
+    uploads.flush(uploads.pace)
+    let bytes = 0
+    for (const attribute of Object.values(uploads.courier.geometry.attributes))
+      bytes += send(attribute as THREE.BufferAttribute)
+    const mesh = houses(far)
+    if (mesh)
+      for (const attribute of Object.values(mesh.geometry.attributes)) {
+        bytes += send(attribute as THREE.BufferAttribute)
+        if (s % 40) continue
+        const end = mesh.geometry.drawRange.count * 3
+        const { array } = attribute as THREE.BufferAttribute
+        expect(
+          Buffer.compare(bytesOf(card.get(attribute) as Float32Array, end), bytesOf(array, end)),
+        ).toBe(0)
+      }
+    if (s > 33400) most = Math.max(most, bytes)
+    total += bytes
+    const { opening, dirty } = far as unknown as { opening: object | null; dirty: boolean }
+    if (!far.settled && !opening && !dirty) between.push(drawn())
+    if (!far.settled || !between.length) continue
+    const now = drawn()
+    for (const seen of between) {
+      for (const house of before) if (now.has(house)) expect(seen.has(house)).toBe(true)
+      for (const house of seen) expect(before.has(house) || now.has(house)).toBe(true)
+    }
+    changes++
+    before = now
+    between = []
+  }
+  expect(changes).toBeGreaterThan(10)
+  expect(total).toBeGreaterThan(2_000_000)
+  expect(most).toBeLessThan(410_000)
+  uploads.clear()
   far.dispose()
 })

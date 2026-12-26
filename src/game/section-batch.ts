@@ -263,6 +263,7 @@ export class SectionBatch {
     this.masks.set(mesh, mesh.layers.mask)
     mesh.layers.disableAll()
     this.slots.set(mesh, null)
+    this.heed(mesh.geometry)
   }
   *placeSteps(section: THREE.Object3D): Steps<void> {
     for (const mesh of [...section.children]) {
@@ -309,7 +310,10 @@ export class SectionBatch {
         mesh.visible &&
         hasShape(geometry)
       if (!slot) {
-        if (!live) continue
+        if (!live) {
+          this.heed(geometry)
+          continue
+        }
         slot = this.place(mesh)
         if (!slot) continue
         this.slots.set(mesh, slot)
@@ -488,7 +492,7 @@ export class SectionBatch {
       }
       const load = this.defer(batch, room.geometryId, held)
       batch.setVisibleAt(room.instanceId, false)
-      if (!this.gone.has(geometry)) geometry.addEventListener('dispose', this.forget)
+      this.heed(geometry)
       return {
         batch,
         geometry,
@@ -535,6 +539,10 @@ export class SectionBatch {
     rooms.push({ geometryId, instanceId, vertices, indices })
     this.spare.set(slot.batch, rooms)
   }
+  private heed(geometry: THREE.BufferGeometry) {
+    if (!this.gone.has(geometry)) geometry.addEventListener('dispose', this.forget)
+  }
+
   private forget = (event: { target: THREE.BufferGeometry }) => {
     this.gone.add(event.target)
     event.target.removeEventListener('dispose', this.forget)

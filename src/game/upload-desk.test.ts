@@ -179,6 +179,18 @@ test('what others send in a frame, and the frame of an origin step, leave less f
   }
 })
 
+test('a frame is crowded from what others send until the queue has had its turn', () => {
+  const { desk } = card()
+  expect(desk.crowded).toBe(false)
+  desk.spend(uploadPace.crowded + 1)
+  expect(desk.crowded).toBe(true)
+  desk.flush(uploadPace.driving)
+  expect(desk.crowded).toBe(false)
+  const deaf = new UploadDesk()
+  deaf.spend(uploadPace.crowded * 2)
+  expect(deaf.crowded).toBe(false)
+})
+
 test('what is released because it is shown counts against the same frame', () => {
   const { desk } = card()
   const [shown, tile] = [20_000, 50_000].map(
@@ -190,4 +202,48 @@ test('what is released because it is shown counts against the same frame', () =>
   expect(bytesIn(shown)).toBe(80_000)
   desk.flush(100_000)
   expect(bytesIn(tile)).toBe(20_000)
+})
+
+test('a long drive past many tiles leaves no buffer of theirs on the card', () => {
+  const { desk } = card()
+  const scene = new THREE.Scene()
+  const alive = new Set<THREE.BufferAttribute>()
+  const { courier } = desk
+  let known = false
+  const forget = () => {
+    for (const attribute of Object.values(courier.geometry.attributes))
+      alive.delete(attribute as THREE.BufferAttribute)
+    courier.geometry.removeEventListener('dispose', forget)
+    known = false
+  }
+  const draw = () => {
+    if (!courier.visible) return
+    if (!known) courier.geometry.addEventListener('dispose', forget)
+    known = true
+    for (const attribute of Object.values(courier.geometry.attributes)) {
+      alive.add(attribute as THREE.BufferAttribute)
+      ;(attribute as THREE.BufferAttribute).clearUpdateRanges()
+    }
+  }
+  const tiles: THREE.InstancedMesh[][] = []
+  let most = 0
+  for (let frame = 0; frame < 600; frame++) {
+    if (frame % 3 === 0) {
+      const tile = Array.from({ length: 6 }, (_, at) => meshIn(scene, 3 + at))
+      for (const mesh of tile) desk.deliver(mesh)
+      tiles.push(tile)
+      if (tiles.length > 8) for (const mesh of tiles.shift() ?? []) mesh.dispose()
+    }
+    desk.flush(uploadPace.driving)
+    draw()
+    if (frame > 60) most = Math.max(most, alive.size)
+  }
+  expect(most).toBeLessThanOrEqual(9 * 6)
+  for (const mesh of tiles.flat()) mesh.dispose()
+  for (let frame = 0; frame < 3; frame++) {
+    desk.flush(uploadPace.driving)
+    draw()
+  }
+  expect(alive.size).toBe(0)
+  expect(courier.visible).toBe(false)
 })

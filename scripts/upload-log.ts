@@ -86,7 +86,7 @@ export function offenders(large: readonly LargeUpload[], from = 0) {
   return [...table.values()].sort((a, b) => b.worst - a.worst || b.total - a.total)
 }
 
-function serve(root: string) {
+export function serve(root: string) {
   return Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
