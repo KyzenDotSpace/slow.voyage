@@ -107,6 +107,7 @@ import { screeSteps } from './talus'
 import { shadesItself, TerrainLight, worldLand } from './terrain-light'
 import { thicketSteps } from './thicket'
 import { TreePool } from './tree-pool'
+import type { TrunkIndex } from './trunk-index'
 import { poleSolid, utilitySteps, wireMaterial } from './utility'
 import {
   cragFootprint,
@@ -1622,6 +1623,14 @@ export class Terrain {
     const tile = Math.floor(s / groundLayout.tileLength)
     for (let id = tile - 1; id <= tile + 1; id++) yield* this.trunks.get(id) ?? []
     yield* this.scenery.trunksNear(x, s)
+  }
+  trunksAround(s: number, x: number, index: TrunkIndex, out: Trunk[]) {
+    const tile = Math.floor(s / groundLayout.tileLength)
+    for (let id = tile - 1; id <= tile + 1; id++) {
+      const trunks = this.trunks.get(id)
+      if (trunks) index.collect(trunks, x, s, out)
+    }
+    this.scenery.trunksAround(x, s, index.margin, out)
   }
   foresee(s: number) {
     const deadline = performance.now() + foresight.budget

@@ -27,6 +27,7 @@ import { Cast } from './cast'
 import { type AerialAir, CinematicPipeline, cinemaLook, mistFor, thickenAir } from './cinema'
 import { cloudShade, setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle, grandTourer } from './coachwork'
+import type { Trunk } from './collision'
 import {
   contactPatch,
   contactShade,
@@ -185,6 +186,7 @@ import type { TrafficVoice } from './traffic-sound'
 import { treePooling } from './tree-pool'
 import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
+import { TrunkIndex, trunkReach } from './trunk-index'
 import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
 import { vehicleMetrics } from './vehicles'
@@ -848,17 +850,33 @@ export class RoadEngine {
     const life = this.life
     const traffic = this.traffic
     const garages = () => this.workshop?.sites
-    if (life)
-      life.solids = function* (s, x) {
-        yield* terrain.trunksNear(s, x)
-        if (traffic) yield* traffic.parkedNear(s)
+    if (life) {
+      const index = new TrunkIndex(trunkReach.life)
+      const close: Trunk[] = []
+      life.solids = (s, x) => {
+        close.length = 0
+        terrain.trunksAround(s, x, index, close)
+        if (traffic) for (const trunk of traffic.parkedNear(s)) close.push(trunk)
+        return close
       }
+    }
     this.physics.trunks = function* (s, x) {
       yield* terrain.trunksNear(s, x)
       const sites = garages()
       if (sites) yield* sites.trunksNear(s)
       if (life) yield* life.obstacles(s)
       if (traffic) yield* traffic.parkedNear(s)
+    }
+    const carIndex = new TrunkIndex(trunkReach.car)
+    const carTrunks: Trunk[] = []
+    this.physics.close = (s, x) => {
+      carTrunks.length = 0
+      terrain.trunksAround(s, x, carIndex, carTrunks)
+      const sites = garages()
+      if (sites) for (const trunk of sites.trunksNear(s)) carTrunks.push(trunk)
+      if (life) for (const trunk of life.obstacles(s)) carTrunks.push(trunk)
+      if (traffic) for (const trunk of traffic.parkedNear(s)) carTrunks.push(trunk)
+      return carTrunks
     }
     this.physics.fences = (s, out, reach) => terrain.fencesNear(s, out, reach)
     if (traffic) {
@@ -3150,7 +3168,8 @@ export class RoadEngine {
     this.closure.update(this.physics.wall, p, time / 1000)
     this.minimap.wall = this.physics.wall
     if (this.started) this.minimap.update(p)
-    this.car.group.updateMatrixWorld()
+    if (this.compiling) this.car.group.updateMatrixWorld()
+    else this.car.group.updateWorldMatrix(false, false)
     this.workshop.frame(this.car)
   }
   behindGlass() {
@@ -3285,6 +3304,7 @@ export class RoadEngine {
   }
   drawScene() {
     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
+    this.cast?.cull(this.camera, this.sun)
     const eye = this.camera.position.z
     this.camera.position.z = eye + originAlong()
     const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0

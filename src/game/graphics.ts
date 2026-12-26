@@ -1,5 +1,7 @@
 import { Vector3, WebGLRenderer } from 'three'
 import { limitedHardware } from './device'
+import { keepDrawVariants } from './draw-variants'
+import { shareLightUniforms } from './light-uniforms'
 import type { Settings } from './world'
 
 type Context = WebGLRenderingContext | WebGL2RenderingContext
@@ -32,6 +34,8 @@ export function createGraphicsRenderer(canvas: HTMLCanvasElement) {
     preserveDrawingBuffer: true,
   })
   for (const name of promptExtensions) renderer.extensions.has(name)
+  shareLightUniforms(renderer)
+  keepDrawVariants(renderer)
   return renderer
 }
 
