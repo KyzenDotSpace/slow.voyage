@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { type CoarseShape, coarseFrom } from './coarse-ground'
+import { MeadowRows } from './meadow-rows'
 import type { Steps } from './steps'
 import { type Load, uploadPace, uploads } from './upload-desk'
 
@@ -178,16 +180,82 @@ function measure(span: Span, points: ArrayLike<number>, corners?: ArrayLike<numb
   span.boundingSphere = sphere
 }
 
+interface Coarse {
+  start: number
+  count: number
+  error: number
+}
+
+const lens = new THREE.Vector3()
+const place = new THREE.Matrix4()
+const box = new THREE.Box3()
+
 export class RoomBatch extends THREE.BatchedMesh {
   override getBoundingSphereAt(geometryId: number, target: THREE.Sphere) {
-    const span = (this as unknown as { _geometryInfo: Span[] })._geometryInfo[geometryId]
-    if (span && !span.boundingSphere) {
-      const { index } = this.geometry
-      measure(span, this.geometry.getAttribute('position').array, index?.array)
-    }
+    this.bound(geometryId)
     return super.getBoundingSphereAt(geometryId, target)
   }
+  override getBoundingBoxAt(geometryId: number, target: THREE.Box3) {
+    this.bound(geometryId)
+    return super.getBoundingBoxAt(geometryId, target)
+  }
+  private bound(geometryId: number) {
+    const span = (this as unknown as { _geometryInfo: Span[] })._geometryInfo[geometryId]
+    if (!span || (span.boundingSphere && span.boundingBox)) return
+    const { index } = this.geometry
+    measure(span, this.geometry.getAttribute('position').array, index?.array)
+  }
+  cornersAt(geometryId: number) {
+    const span = (this as unknown as { _geometryInfo: Span[] })._geometryInfo[geometryId]
+    return (span?.indexCount ?? 0) + (this.coarse.get(geometryId)?.count ?? 0)
+  }
 
+  private coarse = new Map<number, Coarse>()
+  private lay(geometryId: number, span: Span, geometry: THREE.BufferGeometry) {
+    const shape = geometry.userData.coarse as CoarseShape | undefined
+    const corners = this.geometry.index
+    this.coarse.delete(geometryId)
+    if (!shape || !corners) return
+    const { index, error } = shape
+    if (span.indexCount + index.length > span.reservedIndexCount) return
+    const start = span.indexStart + span.indexCount
+    for (let at = 0; at < index.length; at++)
+      corners.array[start + at] = span.vertexStart + (index[at] as number)
+    this.coarse.set(geometryId, { start, count: index.length, error })
+  }
+  override onBeforeRender(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    group: THREE.Group,
+  ) {
+    if (this.coarse.size) this.choose(renderer, camera)
+    super.onBeforeRender(renderer, scene, camera, geometry, material, group)
+  }
+  private choose(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+    const spans = (this as unknown as { _geometryInfo: Span[] })._geometryInfo
+    const height = renderer.getRenderTarget()?.height ?? renderer.domElement.height
+    const focal = ((camera.projectionMatrix.elements[5] as number) * height) / 2
+    const flat = (camera as THREE.OrthographicCamera).isOrthographicCamera === true
+    lens
+      .setFromMatrixPosition(camera.matrixWorld)
+      .applyMatrix4(place.copy(this.matrixWorld).invert())
+    for (let id = 0; id < this.instanceCount; id++) {
+      const geometryId = this.getGeometryIdAt(id)
+      const coarse = this.coarse.get(geometryId)
+      const span = spans[geometryId]
+      if (!coarse || !span) continue
+      let far = false
+      if (!flat && this.getBoundingBoxAt(geometryId, box)) {
+        this.getMatrixAt(id, place)
+        far = box.applyMatrix4(place).distanceToPoint(lens) > coarseFrom(coarse.error, focal)
+      }
+      span.start = far ? coarse.start : span.indexStart
+      span.count = far ? coarse.count : span.indexCount
+    }
+  }
   override setGeometryAt(geometryId: number, geometry: THREE.BufferGeometry) {
     const inner = this as unknown as { _geometryInfo: Span[]; _visibilityChanged: boolean }
     const span = inner._geometryInfo[geometryId]
@@ -217,6 +285,7 @@ export class RoomBatch extends THREE.BatchedMesh {
         into[indexStart + index] = vertexStart + (array[index] as number)
       into.fill(vertexStart, indexStart + count, indexStart + Math.max(count, reservedIndexCount))
       span.indexCount = count
+      this.lay(geometryId, span, geometry)
       corners.needsUpdate = true
       corners.addUpdateRange(indexStart, reservedIndexCount)
       uploads.spend(reservedIndexCount * into.BYTES_PER_ELEMENT)
@@ -273,7 +342,8 @@ export class SectionBatch {
       if (slot) this.slots.set(mesh, slot)
     }
     for (const child of section.children)
-      if (child instanceof THREE.InstancedMesh) uploads.deliver(child)
+      if (child instanceof THREE.InstancedMesh || child instanceof MeadowRows)
+        uploads.deliver(child)
   }
   update(moving = true) {
     const step = sectionBatching.anchorStep
@@ -458,7 +528,7 @@ export class SectionBatch {
             reserve.indices,
           ),
           material,
-        )
+        ) as unknown as THREE.BatchedMesh
         batch.name = `sections-${mesh.name || material.name || material.type}`
         batch.frustumCulled = false
         batch.castShadow = mesh.castShadow
@@ -513,6 +583,7 @@ export class SectionBatch {
   ) {
     const span = batch.getGeometryRangeAt(geometryId) as Span
     const { index } = batch.geometry
+    const corners = batch instanceof RoomBatch ? batch.cornersAt(geometryId) : span.indexCount
     const pieces = buffersOf(batch).map((attribute, at) => {
       const { version = 0, ranges = 0 } = held[at] ?? {}
       attribute.version = version
@@ -520,7 +591,7 @@ export class SectionBatch {
       if (!held.length) uploads.reserve(attribute)
       const [from, count] =
         attribute === index
-          ? [span.indexStart, span.indexCount]
+          ? [span.indexStart, corners]
           : [span.vertexStart * attribute.itemSize, span.vertexCount * attribute.itemSize]
       return { attribute, from, to: from + count }
     })

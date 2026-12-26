@@ -3,12 +3,16 @@ import * as THREE from 'three'
 import { traceOutlines } from '../../tools/assets/vegetation/outlines'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import {
+  hangLeaves,
+  hangsLow,
+  hemLine,
   hugHead,
   hugLayout,
   hugRows,
   hugShrub,
   hugTable,
   hugTree,
+  leafHem,
   outlineBins,
   outlineCode,
   outlineFrom,
@@ -18,6 +22,8 @@ import {
   thinSpans,
 } from './leaf-outline'
 import codes from './leaf-outlines.json'
+import { leafCut } from './shrub-stems'
+import { random } from './world'
 
 const every = [0, 1, 2, 3, 4, 5, 6].map((row) => row / 6)
 const some = [0, 2, 6].map((row) => row / 6)
@@ -139,6 +145,69 @@ test('a ragged leaf cluster keeps its whole rim inside a six sided card', () => 
     expect(card.getAttribute('uv').getY(at)).toBeCloseTo(0.5 + cluster.getY(at) / 2, 6)
   }
   expect(card.index?.count).toBe(12)
+})
+
+test('only a shrub whose leaves reach the cut gets a hem', () => {
+  const hems = (name: string) => hangsLow(pictureOutline(`assets/${name}.avif`), leafCut)
+  expect(hems('scenes/forest/salal')).toBe(true)
+  expect(hems('scenes/forest/salmonberry')).toBe(false)
+  expect(hems('trees/bush-a')).toBe(false)
+  expect(hems('trees/bush-b')).toBe(false)
+  expect(hangsLow(null, leafCut)).toBe(false)
+})
+
+test('the hem hangs in strands of different lengths around the old cut and inside the card', () => {
+  for (const seed of [8113, 8114, 5]) {
+    const line = hemLine(random(seed), leafCut)
+    const tips = line.map(({ tip }) => tip)
+    expect(line.length).toBeGreaterThan(20)
+    expect(line.at(-1)?.side).toBe(1)
+    expect(Math.min(...tips)).toBeGreaterThanOrEqual(leafCut - leafHem.deep)
+    expect(leafCut - leafHem.deep).toBeGreaterThan(0)
+    expect(Math.max(...tips) - Math.min(...tips)).toBeGreaterThan(0.05)
+    let from = 0
+    for (const { side, middle, notch, tip } of line) {
+      expect(middle).toBeGreaterThan(from)
+      expect(middle).toBeLessThan(side)
+      expect(notch).toBeGreaterThan(tip)
+      expect(notch).toBeLessThanOrEqual(leafCut + leafHem.high)
+      from = side
+    }
+    expect(hemLine(random(seed), leafCut)).toEqual(line)
+  }
+})
+
+test('cutting the hem only clears picture inside its own tile', () => {
+  const points: [number, number][] = []
+  let mode = ''
+  let filled = ''
+  const note = (...values: number[]) => {
+    for (let at = 0; at < values.length; at += 2)
+      points.push([values[at] ?? 0, values[at + 1] ?? 0])
+  }
+  const context = {
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo: note,
+    lineTo: note,
+    quadraticCurveTo: note,
+    fill() {
+      filled = mode
+    },
+    set globalCompositeOperation(value: string) {
+      mode = value
+    },
+  } as unknown as CanvasRenderingContext2D
+  hangLeaves(context, 768, 1536, 768, hemLine(random(8113), leafCut))
+  expect(filled).toBe('destination-out')
+  for (const [x, y] of points) {
+    expect(x).toBeGreaterThanOrEqual(768)
+    expect(x).toBeLessThanOrEqual(1536)
+    expect(y).toBeLessThanOrEqual(2304)
+    expect(y).toBeGreaterThanOrEqual(2304 - 768 * (leafCut + leafHem.high) - 1e-6)
+  }
 })
 
 test('the card corners move by uniforms alone, so no shader variant is added', () => {

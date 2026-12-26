@@ -223,3 +223,42 @@ test('no step of the origin sends the meadow whole while driving, and the card a
   dispose()
   uploads.clear()
 })
+
+test('only the cells of the roaming meadow in the picture are drawn, and none of their blades is missing', () => {
+  const { world, meadow, settle, blades, dispose } = fixture()
+  const s = 900
+  const x = world.road(s).x - 220
+  settle(x, s)
+  const capacity = meadow.mesh.count
+  const key = ({ x, z }: THREE.Vector3) => `${x.toFixed(2)},${z.toFixed(2)}`
+  const all = blades()
+  const middle = all.reduce((sum, { y }) => sum + y, 0) / all.length
+  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
+  const view = new THREE.Frustum()
+  for (const yaw of [0, 1.1, 2.4, Math.PI, 4.2]) {
+    camera.position.set(x, middle + 2, -s)
+    camera.rotation.set(0, yaw, 0)
+    camera.updateMatrixWorld()
+    meadow.cull(camera)
+    expect(meadow.mesh.count).toBeLessThan(capacity * 0.5)
+    expect(meadow.mesh.count).toBeGreaterThan(0)
+    view.setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    )
+    const drawn = new Set(blades().map(key))
+    for (const blade of all) if (view.containsPoint(blade)) expect(drawn.has(key(blade))).toBe(true)
+  }
+  const versions = meadow.mesh.instanceMatrix.version
+  meadow.cull(camera)
+  expect(meadow.mesh.instanceMatrix.version).toBe(versions)
+  meadow.mesh.count = capacity
+  expect(blades().map(key).sort()).toEqual(all.map(key).sort())
+  settle(x + 60, s + 40)
+  meadow.mesh.count = capacity
+  const moved = blades().map(key).sort()
+  meadow.reset()
+  settle(x + 60, s + 40)
+  meadow.mesh.count = capacity
+  expect(blades().map(key).sort()).toEqual(moved)
+  dispose()
+})
