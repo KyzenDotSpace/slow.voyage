@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { uploads } from './upload-desk'
 import { fordDepth, fordShelf } from './world'
 
 export const shoreMap = { size: 256, cell: 3, deepest: 8, level: 3 }
@@ -204,6 +205,7 @@ export class ShoreDepth {
     if (!used) return
     position.clearUpdateRanges()
     position.addUpdateRange(0, used * 3)
+    uploads.spend(used * 3 * corners.BYTES_PER_ELEMENT)
     position.needsUpdate = true
   }
 
@@ -230,8 +232,10 @@ export class ShoreDepth {
       const rows = along > 0 ? [this.row + half, row + half] : [row - half, this.row - half]
       for (let r = rows[0] ?? 0; r < (rows[1] ?? 0); r++)
         for (let c = column - half; c < column + half; c++) this.write(c, r)
-      if (across) this.sendWhole()
-      else this.send(rows[0] ?? 0, rows[1] ?? 0)
+      if (across) {
+        this.sendWhole()
+        uploads.spend(this.data.byteLength)
+      } else this.send(rows[0] ?? 0, rows[1] ?? 0)
     }
     this.column = column
     this.row = row

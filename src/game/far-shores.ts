@@ -1,7 +1,8 @@
 import * as THREE from 'three'
+import { LoosePlaces } from './loose-places'
 import type { OpenNode } from './open-grid'
 import { nodeSize } from './open-grid'
-import { ShadowPlaces } from './shadow-places'
+import type { Placing } from './shadow-places'
 import {
   type House,
   houseParts,
@@ -11,7 +12,7 @@ import {
   villageSteps,
 } from './shores'
 import type { Steps } from './steps'
-import { uploads } from './upload-desk'
+import { type Load, uploads } from './upload-desk'
 import type { World } from './world'
 
 export const farShoreLayout = {
@@ -22,6 +23,8 @@ export const farShoreLayout = {
   checked: 200,
   room: 32768,
   measured: 12000,
+  batch: 2048,
+  slack: 8192,
 } as const
 
 const shoreValues = ['position', 'normal', 'color'] as const
@@ -138,6 +141,25 @@ function flattened(house: House, anchor: number): Cached {
   return { house, position, normal, color }
 }
 
+function attributesOf(geometry: THREE.BufferGeometry) {
+  return shoreValues.map((name) => geometry.getAttribute(name) as THREE.BufferAttribute)
+}
+
+const verticesOf = (entry: Cached) => entry.position.length / 3
+
+function* batches(entries: readonly Cached[]) {
+  const past = new Set<Cached>()
+  let count = 0
+  for (const entry of entries) {
+    past.add(entry)
+    count += verticesOf(entry)
+    if (count < farShoreLayout.batch) continue
+    yield past
+    count = 0
+  }
+  if (count) yield past
+}
+
 function sameShown(shown: readonly OpenNode[], last: readonly OpenNode[]) {
   if (shown.length !== last.length) return false
   for (let at = 0; at < shown.length; at++) {
@@ -151,7 +173,7 @@ function sameShown(shown: readonly OpenNode[], last: readonly OpenNode[]) {
 export class FarShores {
   group = new THREE.Group()
   private mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null = null
-  private places = new ShadowPlaces<Cached>()
+  private places = new LoosePlaces<Cached>()
   private room: number = farShoreLayout.room
   private villages = new Map<string, Village | null>()
   private houses = new Map<string, Cached[]>()
@@ -160,6 +182,7 @@ export class FarShores {
   private lastShown: readonly OpenNode[] = []
   private dirty = false
   private rebuild: Steps<void> | null = null
+  private opening: { mesh: THREE.Mesh<THREE.BufferGeometry>; load: Load } | null = null
   private search: Steps<Village | null> | null = null
 
   constructor(private world: World) {
@@ -175,6 +198,7 @@ export class FarShores {
     if (!centre || Math.hypot(x - centre.x, s - centre.s) > farShoreLayout.moved) {
       this.centre = { x, s }
       this.search = null
+      this.forget(x, s)
       this.queue = farCells(x, s).filter(([column, row]) => !this.villages.has(`${column}/${row}`))
       this.dirty = true
     }
@@ -195,9 +219,23 @@ export class FarShores {
       if (performance.now() >= deadline) return
     }
     if (this.dirty && !this.rebuild) this.rebuild = this.rebuildSteps([...shown], leaf)
-    while (this.rebuild) {
+    if (this.opening?.load.pieces.length) return
+    while (this.rebuild && !uploads.crowded && !this.opening?.load.pieces.length) {
       if (this.rebuild.next().done) this.rebuild = null
       if (performance.now() >= deadline) return
+    }
+  }
+
+  private forget(x: number, s: number) {
+    const { reach } = farShoreLayout
+    const { cell } = shoreLayout
+    const near = (at: number, middle: number) =>
+      (at + 2) * cell >= middle - reach && (at - 1) * cell <= middle + reach
+    for (const key of this.villages.keys()) {
+      const [column = 0, row = 0] = key.split('/').map(Number)
+      if (near(column, x) && near(row, s)) continue
+      this.villages.delete(key)
+      this.houses.delete(key)
     }
   }
 
@@ -221,7 +259,7 @@ export class FarShores {
           yield
           cached.push(flattened(house, 0))
         }
-        this.houses.set(key, cached)
+        if (this.villages.has(key)) this.houses.set(key, cached)
       }
       for (const entry of cached) {
         if (++checked % farShoreLayout.checked === 0) yield
@@ -232,40 +270,106 @@ export class FarShores {
     yield
     const sphere = yield* boundedSteps(chosen)
     yield
-    this.show(chosen, sphere)
+    yield* this.showSteps(chosen, sphere)
   }
 
-  private show(chosen: readonly Cached[], sphere: THREE.Sphere) {
-    const count = chosen.reduce((sum, entry) => sum + entry.position.length / 3, 0)
-    if (count > this.room) {
-      while (this.room < count) this.room *= 2
-      this.drop()
+  private *showSteps(chosen: readonly Cached[], sphere: THREE.Sphere): Steps<void> {
+    const count = chosen.reduce((sum, entry) => sum + verticesOf(entry), 0)
+    const { mesh } = this
+    if (!mesh || count > this.room) return yield* this.openSteps(chosen, sphere, count, true)
+    if (!mesh.parent) return yield* this.openSteps(chosen, sphere, count)
+    const { geometry } = mesh
+    if (geometry.boundingSphere)
+      geometry.boundingSphere = geometry.boundingSphere.clone().union(sphere)
+    const wanted = new Set(chosen)
+    const held = [...this.places.each()].map(([entry]) => entry)
+    const shown = new Set(held)
+    for (const left of batches(held.filter((entry) => !wanted.has(entry)))) {
+      this.place(this.arranged(held.filter((entry) => wanted.has(entry) || !left.has(entry))))
+      yield
     }
-    const first = chosen[0] as Cached
-    this.mesh ??= this.made(first)
-    const { geometry } = this.mesh
-    const { put, empty } = this.places.arrange(
-      chosen,
-      (entry) => entry.position.length / 3,
-      this.room,
-    )
+    for (const come of batches(chosen.filter((entry) => !shown.has(entry)))) {
+      const placing = this.arranged(chosen.filter((entry) => shown.has(entry) || come.has(entry)))
+      if (!placing) return yield* this.openSteps(chosen, sphere, count, true)
+      this.place(placing)
+      yield
+    }
+    for (let last = 1; last; yield) {
+      const placing = this.places.tighten(farShoreLayout.slack)
+      this.place(placing)
+      last = placing.put.length
+    }
+    geometry.boundingSphere = sphere
+  }
+
+  private *openSteps(
+    chosen: readonly Cached[],
+    sphere: THREE.Sphere,
+    count: number,
+    anew = false,
+  ): Steps<void> {
+    const before = this.mesh
+    const placing = anew ? null : this.arranged(chosen)
+    let mesh = placing && before
+    if (!mesh) {
+      while (this.room < count) this.room *= 2
+      this.places.clear()
+      mesh = this.made(chosen[0] as Cached)
+    }
+    const { geometry } = mesh
+    const rows = this.write(geometry, placing ?? (this.arranged(chosen) as Placing<Cached>))
+    if (uploads.active) {
+      const pieces = rows.flatMap(([start, count]) =>
+        attributesOf(geometry).map((attribute) => ({
+          attribute,
+          from: start * 3,
+          to: (start + count) * 3,
+        })),
+      )
+      this.opening = { mesh, load: uploads.hold(pieces, mesh, true) }
+      yield
+      this.opening = null
+    } else this.send(geometry, rows)
+    geometry.setDrawRange(0, this.places.end)
+    geometry.boundingSphere = sphere
+    this.group.add(mesh)
+    this.mesh = mesh
+    if (!before || before === mesh) return
+    this.group.remove(before)
+    before.geometry.dispose()
+  }
+
+  private arranged(entries: readonly Cached[]) {
+    return this.places.arrange(entries, verticesOf, this.room)
+  }
+
+  private place(placing: Placing<Cached> | null) {
+    if (!placing) return
+    const { geometry } = this.mesh as THREE.Mesh
+    this.send(geometry, this.write(geometry, placing))
+    geometry.setDrawRange(0, this.places.end)
+  }
+
+  private write(geometry: THREE.BufferGeometry, { put, empty }: Placing<Cached>) {
     for (const name of shoreValues) {
-      const attribute = geometry.getAttribute(name) as THREE.BufferAttribute
-      for (const { start, count } of empty) {
-        attribute.array.fill(0, start * 3, (start + count) * 3)
+      const { array } = geometry.getAttribute(name)
+      for (const { start, count } of empty) array.fill(0, start * 3, (start + count) * 3)
+      for (const { tile, start } of put) array.set(tile[name], start * 3)
+    }
+    return [
+      ...empty.map(({ start, count }) => [start, count] as const),
+      ...put.map(({ tile, start }) => [start, verticesOf(tile)] as const),
+    ]
+  }
+
+  private send(geometry: THREE.BufferGeometry, rows: readonly (readonly [number, number])[]) {
+    for (const attribute of attributesOf(geometry)) {
+      for (const [start, count] of rows) {
         attribute.addUpdateRange(start * 3, count * 3)
         uploads.spend(count * 12)
       }
-      for (const { tile, start } of put) {
-        attribute.array.set(tile[name], start * 3)
-        attribute.addUpdateRange(start * 3, tile[name].length)
-        uploads.spend(tile[name].byteLength)
-      }
-      if (put.length || empty.length) attribute.needsUpdate = true
+      if (rows.length) attribute.needsUpdate = true
     }
-    geometry.setDrawRange(0, this.places.end)
-    geometry.boundingSphere = sphere
-    this.group.add(this.mesh)
   }
 
   private made(filler: Cached) {
@@ -293,6 +397,13 @@ export class FarShores {
 
   private drop() {
     this.places.clear()
+    if (this.opening) {
+      const { mesh, load } = this.opening
+      uploads.cancel(load)
+      uploads.free(load.attributes)
+      if (mesh !== this.mesh) mesh.geometry.dispose()
+      this.opening = null
+    }
     if (!this.mesh) return
     this.hide()
     this.mesh.geometry.dispose()
