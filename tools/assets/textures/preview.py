@@ -25,11 +25,11 @@ def main():
     assets = Path(sys.argv[1])
     previews = Path(sys.argv[2])
     previews.mkdir(parents=True, exist_ok=True)
-    rock_albedo = load(assets / 'rock-albedo.webp')
-    rock_normal = load(assets / 'rock-normal.webp')
-    asphalt_albedo = load(assets / 'asphalt-albedo.webp')
-    asphalt_normal = load(assets / 'asphalt-normal.webp')
-    ground = load(assets / 'ground-detail.webp')
+    rock_albedo = load(assets / 'rock-albedo.png')
+    rock_normal = load(assets / 'rock-normal.png')
+    asphalt_albedo = load(assets / 'asphalt-albedo.png')
+    asphalt_normal = load(assets / 'asphalt-normal.png')
+    ground = load(assets / 'ground-detail.png')
     sheets = {
         'rock-albedo-tiled': tiled(rock_albedo),
         'rock-normal-tiled': tiled(rock_normal),

@@ -825,8 +825,8 @@ Woodland, roadside trees and the far tree cards all draw six pictures: `broadlea
 of them for its own:
 
 ```ts
-import larchUrl from '../../assets/scenes/alpine/larch.webp'
-import bareLarchUrl from '../../assets/scenes/alpine/larch-bare.webp'
+import larchUrl from '../../assets/scenes/alpine/larch.avif'
+import bareLarchUrl from '../../assets/scenes/alpine/larch-bare.avif'
 
 trees: { slender: { leafed: larchUrl, bare: bareLarchUrl } },
 ```
@@ -1025,7 +1025,8 @@ python3 tools/assets/vegetation/build.py --scene <name> --previews .review/<name
 ```
 
 which writes `src/assets/scenes/<name>/<model>.glb`, welded, with WebP textures
-and meshopt compression, and a preview picture of each. Import the file with
+and meshopt compression, and a preview picture of each. Then run
+`bun tools/assets/pack.ts`. Import the file with
 `?url` in the scene and add it to `kinds`. Tree pictures work the same way: put
 a `SPECIES` table in `tools/assets/scenes/<name>/trees.py` and run
 `python3 tools/assets/trees/generate.py --scene <name> --previews .review/<name>-trees`.

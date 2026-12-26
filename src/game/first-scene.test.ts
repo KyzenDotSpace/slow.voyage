@@ -8,22 +8,22 @@ const names = (landscape: Parameters<typeof firstSceneFiles>[0], season: 'summer
 test('the first scene lists the road, ground, car, roadside models and tree pictures it waits for', () => {
   const summer = names('highlands', 'summer')
   for (const file of [
-    'asphalt-albedo.webp',
-    'asphalt-normal.webp',
-    'ground-detail.webp',
-    'rock-normal.webp',
-    'lamp-lens.webp',
+    'asphalt-albedo.avif',
+    'asphalt-normal.avif',
+    'ground-detail.avif',
+    'rock-normal.avif',
+    'lamp-lens.avif',
     'touring.glb',
     'heather.glb',
     'erratic.glb',
-    'downy-birch.webp',
-    'willow.webp',
+    'downy-birch.avif',
+    'willow.avif',
   ])
     expect(summer).toContain(file)
   expect(summer).not.toContain('peat-hag-snow.glb')
-  expect(summer).not.toContain('downy-birch-bare.webp')
+  expect(summer).not.toContain('downy-birch-bare.avif')
   expect(names('highlands', 'winter')).toContain('peat-hag-snow.glb')
-  expect(names('highlands', 'winter')).toContain('downy-birch-bare.webp')
+  expect(names('highlands', 'winter')).toContain('downy-birch-bare.avif')
 })
 
 test('every landscape lists each file once with a loader that matches how the game fetches it', () => {
@@ -41,7 +41,7 @@ test('every landscape lists each file once with a loader that matches how the ga
 
 test('every file with a light copy sits where the light build makes one', () => {
   const made =
-    /\/assets\/((asphalt-albedo|asphalt-normal|asphalt-orm|ground-detail|rock-albedo|rock-normal)\.webp|trees\/[^/]+\.webp|scenes\/[^/]+\/[^/]+\.webp)$/
+    /\/assets\/((asphalt-albedo|asphalt-normal|ground-detail|rock-albedo|rock-normal)\.avif|asphalt-orm\.webp|trees\/[^/]+\.avif|scenes\/[^/]+\/[^/]+\.avif)$/
   for (const landscape of landscapeIds)
     for (const season of ['summer', 'autumn', 'winter'] as const)
       for (const file of firstSceneFiles(landscape, season))

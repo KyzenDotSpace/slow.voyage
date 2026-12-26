@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import lampLensUrl from '../assets/lamp-lens.webp'
+import lampLensUrl from '../assets/lamp-lens.avif'
 import { expectArrival } from './arrivals'
 import { loadImage } from './steady-load'
 

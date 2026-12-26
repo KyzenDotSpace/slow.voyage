@@ -1,4 +1,4 @@
-import lampLensUrl from '../assets/lamp-lens.webp'
+import lampLensUrl from '../assets/lamp-lens.avif'
 import { seasonKinds } from './boulders'
 import { coachworkFor } from './coachwork'
 import { bareTreePhotos, treePhotos } from './foliage'

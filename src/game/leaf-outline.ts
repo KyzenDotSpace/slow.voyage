@@ -37,7 +37,7 @@ function pictureNames() {
   if (named) return named
   let urls: Record<string, string> = {}
   try {
-    urls = import.meta.glob<string>(['../assets/trees/*.webp', '../assets/scenes/*/*.webp'], {
+    urls = import.meta.glob<string>(['../assets/trees/*.avif', '../assets/scenes/*/*.avif'], {
       query: '?url',
       import: 'default',
       eager: true,
@@ -50,7 +50,7 @@ function pictureNames() {
 export function pictureOutline(url: string | null | undefined) {
   if (!url) return null
   const path = pictureNames().get(url) ?? url
-  const name = /assets\/((?:trees|scenes\/[^/]+)\/[^/.]+)\.webp/.exec(path)?.[1]
+  const name = /assets\/((?:trees|scenes\/[^/]+)\/[^/.]+)\.avif/.exec(path)?.[1]
   const code = name && (codes as Record<string, string>)[name]
   return code ? outlineFrom(code) : null
 }
