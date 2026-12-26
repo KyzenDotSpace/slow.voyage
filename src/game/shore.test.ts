@@ -378,6 +378,9 @@ test('far crags lay snow in gully streaks and on broken ledges, shade bare rock 
   expect(veil).toBeGreaterThan(streak)
   expect(tone).toBeGreaterThan(veil)
   expect(source).toContain('crag * (1.0 - max(fieldPack, farSnowCover))')
+  expect(source.replaceAll(/\s+/g, ' ')).toMatch(
+    /cragWide = clamp\(fieldSharp \/ [\d.]+, 1\.0, 3\.0\); .*abs\(cragRun - 0\.5\) \* 3\.2 \/ cragWide .*cragStreak \+ cragSpeck \* 0\.6\) \/ cragWide/,
+  )
   expect(source).toContain('float farHollow = mix(')
   expect(farCrag.fine).toBeLessThan(farCrag.across)
   expect(farCrag.fine).toBeGreaterThanOrEqual(6)

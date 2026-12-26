@@ -592,7 +592,10 @@ export const farCrag = {
   streak: 5.5,
   fall: 13,
   line: [0.72, 0.9],
+  drawn: 1.6,
+  widest: 3,
   grain: 2.6,
+  grainFrom: 1.6,
   step: 26,
   wander: 1.6,
   shade: 0.9,
@@ -1430,6 +1433,8 @@ float cragFine = 0.5;
 float cragStep = 0.5;
 float cragPatch = 0.0;
 float cragLine = 0.0;
+float cragWide = 1.0;
+float cragSpeck = 0.0;
 float cragRun = 0.5;
 float cragGrain = 0.5;
 float fieldPack = 0.0;
@@ -1446,7 +1451,9 @@ if (cragFar > 0.0) {
   cragGrain = ${bothSides(`sheerAt(cragFront / ${farCrag.grain.toFixed(1)} + vec2(29.3, 7.7), vec2(0.0))`, `sheerAt(cragFlank / ${farCrag.grain.toFixed(1)} + vec2(29.3, 7.7), cragSpots)`, 'cragSide')};
   vec2 cragFall = vec2(${(1 / farCrag.streak).toFixed(5)}, ${(farCrag.along / farCrag.streak / farCrag.fall).toFixed(5)});
   cragRun = ${bothSides(`sheerAt(cragFront * cragFall + vec2(5.9, 21.3), vec2(0.0))`, `sheerAt(cragFlank * cragFall + vec2(5.9, 21.3), vec2(${(1 / farCrag.streak).toFixed(5)}, 0.0))`, 'cragSide')};
-  cragLine = smoothstep(${farCrag.line[0].toFixed(2)}, ${farCrag.line[1].toFixed(2)}, 1.0 - abs(cragRun - 0.5) * 3.2 + (cragGrain - 0.5) * 0.7);
+  cragWide = clamp(fieldSharp / ${farCrag.drawn.toFixed(2)}, 1.0, ${farCrag.widest.toFixed(1)});
+  cragSpeck = (cragGrain - 0.5) * fieldKept(fieldSharp, ${farCrag.grainFrom.toFixed(2)});
+  cragLine = smoothstep(${farCrag.line[0].toFixed(2)}, ${farCrag.line[1].toFixed(2)}, 1.0 - abs(cragRun - 0.5) * 3.2 / cragWide + cragSpeck * 0.7);
   crag = cragFar * smoothstep(${farCrag.steep[0].toFixed(2)}, ${farCrag.steep[1].toFixed(2)}, fieldSlope);
   float cragPhase = fieldHeight / ${farCrag.step.toFixed(1)} + cragBroad * ${farCrag.wander.toFixed(1)};
   cragStep = fract(cragPhase);
@@ -1515,9 +1522,9 @@ if (farFace > 0.0) {
   float farAbove = smoothstep(fieldSnowLine, fieldSnowLine + ${farRelief.snowSpread.toFixed(1)}, fieldHeight + (farBroad - 0.5) * ${(farRelief.snowRise * 2).toFixed(1)});
   float farSnow = smoothstep(0.35, 0.55, max(farGully * ${farRelief.couloir.toFixed(2)}, 1.0 - smoothstep(0.45, 0.75, fieldSlope)) + (farFine - 0.5) * 0.6);
   if (cragFar > 0.0) {
-    float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - mix(cragRun, cragGrain, 0.5)) * ${farCrag.tear.toFixed(2)});
+    float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - mix(cragRun, cragSpeck + 0.5, 0.5)) * ${farCrag.tear.toFixed(2)});
     float cragStreak = cragLine * smoothstep(0.42, 0.58, cragBroad);
-    farSnow = mix(farSnow, smoothstep(0.35, 0.65, max(cragFlat, cragStreak) + (cragGrain - 0.5) * 0.6), cragFar);
+    farSnow = mix(farSnow, max(smoothstep(0.35, 0.65, cragFlat + cragSpeck * 0.6), smoothstep(0.35, 0.65, cragStreak + cragSpeck * 0.6) / cragWide), cragFar);
   }
   farSnow *= farAbove * farFace;
   farSnowCover = farSnow;
