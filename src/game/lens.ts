@@ -51,10 +51,32 @@ const ghosts = lensLook.ghosts
 
 const glare = lensLook.glare
 
+export const lensVertex = `
+uniform vec3 sunSpot;
+varying float flareSeen;
+varying float exposed;
+float sunLevel(vec3 color) {
+  return max(color.r, max(color.g, color.b));
+}
+float sunSeen(sampler2D image) {
+  if (sunSpot.z <= 0.0) return 0.0;
+  vec2 tap = 0.004 * vec2(1.0 / aspect, 1.0);
+  float seen = 0.0;
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy + tap).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy - tap).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy + tap * vec2(1.0, -1.0)).rgb));
+  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy - tap * vec2(1.0, -1.0)).rgb));
+  return seen / 5.0 * sunSpot.z;
+}
+`
+
 export const lensChunk = `
 uniform vec3 sunSpot;
 uniform vec3 flareColor;
 uniform float lensFrame;
+varying float flareSeen;
+varying float exposed;
 float filmNoise(vec2 pixel, float frame) {
   pixel += frame * vec2(47.0, 17.0) * 0.695;
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -66,9 +88,6 @@ float ghost(vec2 uv, vec2 sun, float place, float size) {
   float ring = smoothstep(1.0, 0.45, reach);
   return ring * (0.35 + 0.65 * smoothstep(0.2, 0.95, reach));
 }
-float sunLevel(vec3 color) {
-  return max(color.r, max(color.g, color.b));
-}
 vec3 sunGlare(vec2 uv) {
   vec2 fromSun = (uv - sunSpot.xy) * vec2(aspect, 1.0);
   float spread = dot(fromSun, fromSun);
@@ -77,16 +96,8 @@ vec3 sunGlare(vec2 uv) {
   float veil = ${glare.veil.toFixed(3)} / (1.0 + spread * ${(1 / glare.veilReach ** 2).toFixed(3)});
   return core + (haze + veil) * vec3(${glare.warmth.map((value) => value.toFixed(2)).join(', ')});
 }
-vec3 sunFlare(sampler2D image, vec2 uv) {
-  if (sunSpot.z <= 0.0) return vec3(0.0);
-  vec2 tap = 0.004 * vec2(1.0 / aspect, 1.0);
-  float seen = 0.0;
-  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy).rgb));
-  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy + tap).rgb));
-  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy - tap).rgb));
-  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy + tap * vec2(1.0, -1.0)).rgb));
-  seen += smoothstep(${lensLook.seen[0].toFixed(1)}, ${lensLook.seen[1].toFixed(1)}, sunLevel(texture2D(image, sunSpot.xy - tap * vec2(1.0, -1.0)).rgb));
-  float shown = seen / 5.0 * sunSpot.z;
+vec3 sunFlare(vec2 uv) {
+  float shown = flareSeen;
   if (shown <= 0.0) return vec3(0.0);
   vec3 flare = vec3(0.0);
   ${ghosts}

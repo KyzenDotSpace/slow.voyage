@@ -1,9 +1,20 @@
 import { expect, test } from 'bun:test'
-import { DirectionalLight, Vector3, type WebGLRenderer } from 'three'
 import {
+  DirectionalLight,
+  PerspectiveCamera,
+  Scene,
+  SRGBColorSpace,
+  type Vector2,
+  Vector3,
+  type WebGLRenderer,
+  type WebGLRenderTarget,
+} from 'three'
+import {
+  canvasLayout,
   displayCapped,
   frameStrained,
   graphicsBudget,
+  PlainFrame,
   renderPace,
   renderWait,
   shadowOffset,
@@ -127,4 +138,57 @@ test('the graphics card is asked for its name once, however often the resolution
   expect(fast.asked.times).toBe(1)
   expect(slow.asked.times).toBe(1)
   globalThis.devicePixelRatio = before
+})
+
+test('the canvas keeps one sample a pixel, since only finished pictures are copied to it', () => {
+  for (const limited of [false, true]) {
+    expect(canvasLayout(limited).antialias).toBe(false)
+    expect(canvasLayout(limited).preserveDrawingBuffer).toBe(true)
+  }
+  expect(canvasLayout(false).powerPreference).toBe('high-performance')
+  expect(canvasLayout(true).powerPreference).toBe('default')
+})
+
+function plainRenderer() {
+  const drawn: (WebGLRenderTarget | null)[] = []
+  const copies: number[][] = []
+  let target: WebGLRenderTarget | null = null
+  const renderer = {
+    getDrawingBufferSize: (size: Vector2) => size.set(1280, 720),
+    setRenderTarget: (next: WebGLRenderTarget | null) => {
+      target = next
+    },
+    render: () => drawn.push(target),
+    properties: { get: () => ({ __webglFramebuffer: {} }) },
+    state: { bindFramebuffer: () => true },
+    getContext: () => ({ blitFramebuffer: (...place: number[]) => copies.push(place) }),
+  } as unknown as WebGLRenderer
+  return { drawn, copies, renderer, bound: () => target }
+}
+
+test('the low picture keeps four samples and its own colours, then lands on the canvas in one copy', () => {
+  const { drawn, copies, renderer, bound } = plainRenderer()
+  const plain = new PlainFrame(renderer, true)
+  plain.render(new Scene(), new PerspectiveCamera())
+  expect(drawn).toEqual([plain.target])
+  expect(plain.target.samples).toBe(4)
+  expect([plain.target.width, plain.target.height]).toEqual([1280, 720])
+  expect(plain.target.texture.internalFormat).toBe('RGBA8')
+  expect(plain.target.texture.colorSpace).toBe(SRGBColorSpace)
+  expect(plain.target.isXRRenderTarget).toBe(true)
+  expect(plain.target.resolveDepthBuffer).toBe(false)
+  expect(copies).toHaveLength(1)
+  expect(copies[0]?.slice(0, 8)).toEqual([0, 0, 1280, 720, 0, 0, 1280, 720])
+  expect(bound()).toBeNull()
+  plain.rest()
+  expect(plain.target.width).toBe(1)
+})
+
+test('phones and software renderers draw the low picture straight to the canvas as before', () => {
+  const { drawn, copies, renderer } = plainRenderer()
+  const plain = new PlainFrame(renderer, false)
+  plain.render(new Scene(), new PerspectiveCamera())
+  expect(drawn).toEqual([null])
+  expect(copies).toHaveLength(0)
+  expect(plain.target.width).toBe(1)
 })
