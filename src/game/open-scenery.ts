@@ -45,6 +45,7 @@ import {
 import { leavesOnly } from './shrub-stems'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, type Steps, sift } from './steps'
+import { trunkSpan } from './trunk-index'
 import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
 import {
   hedgerowSteps,
@@ -124,7 +125,7 @@ interface Grove {
   trunks: Trunk[]
   pools: number[]
   canopy: CanopyIndex | null
-  buckets: Map<string, Trunk[]> | null
+  buckets: Map<number, Trunk[]> | null
   far: Boulder[]
   casters: Float64Array
   floraCasters: Float64Array | null
@@ -143,6 +144,10 @@ export function cardShare(crownShare: number) {
 const noCasters = new Float64Array(0)
 
 const variants = [0, 1, 4, 5] as const
+
+function bucketKey(column: number, row: number) {
+  return column * 2 ** 24 + row
+}
 
 export class OpenScenery {
   group = new StaticGroup()
@@ -475,6 +480,20 @@ export class OpenScenery {
     }
   }
 
+  private bucketsOf(grove: Grove) {
+    if (grove.buckets) return grove.buckets
+    const cell = sceneryLayout.bucket
+    const buckets = new Map<number, Trunk[]>()
+    for (const trunk of grove.trunks) {
+      const key = bucketKey(Math.floor(trunk.x / cell), Math.floor(trunk.s / cell))
+      const bucket = buckets.get(key)
+      if (bucket) bucket.push(trunk)
+      else buckets.set(key, [trunk])
+    }
+    grove.buckets = buckets
+    return buckets
+  }
+
   *trunksNear(x: number, s: number, reach = 12) {
     const cell = sceneryLayout.bucket
     for (
@@ -484,17 +503,29 @@ export class OpenScenery {
     )
       for (let row = Math.floor((s - reach) / cell); row <= Math.floor((s + reach) / cell); row++) {
         const grove = this.field.at((column + 0.5) * cell, (row + 0.5) * cell)
-        if (!grove) continue
-        if (!grove.buckets) {
-          grove.buckets = new Map()
-          for (const trunk of grove.trunks) {
-            const key = `${Math.floor(trunk.x / cell)}/${Math.floor(trunk.s / cell)}`
-            const bucket = grove.buckets.get(key)
-            if (bucket) bucket.push(trunk)
-            else grove.buckets.set(key, [trunk])
-          }
+        if (grove) yield* this.bucketsOf(grove).get(bucketKey(column, row)) ?? []
+      }
+  }
+
+  trunksAround(x: number, s: number, margin: number, out: Trunk[], reach = 12) {
+    const { bucket: cell, leaf } = sceneryLayout
+    const lastColumn = Math.floor((x + reach) / cell)
+    const lastRow = Math.floor((s + reach) / cell)
+    let grove: Grove | null = null
+    let known = Number.NaN
+    for (let column = Math.floor((x - reach) / cell); column <= lastColumn; column++)
+      for (let row = Math.floor((s - reach) / cell); row <= lastRow; row++) {
+        const tile = bucketKey(Math.floor((column * cell) / leaf), Math.floor((row * cell) / leaf))
+        if (tile !== known) {
+          known = tile
+          grove = this.field.at((column + 0.5) * cell, (row + 0.5) * cell)
         }
-        yield* grove.buckets.get(`${column}/${row}`) ?? []
+        const bucket = grove && this.bucketsOf(grove).get(bucketKey(column, row))
+        if (!bucket) continue
+        for (const trunk of bucket) {
+          const span = trunkSpan(trunk) + margin
+          if (Math.abs(trunk.x - x) <= span && Math.abs(trunk.s - s) <= span) out.push(trunk)
+        }
       }
   }
 

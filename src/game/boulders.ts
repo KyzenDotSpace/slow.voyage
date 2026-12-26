@@ -909,6 +909,7 @@ interface Pool {
   slots: { index: number }[]
   capacity: number
   girth: number
+  girths: Float64Array
   sorted: boolean
   nearby: number[]
   gathered: boolean
@@ -955,7 +956,6 @@ class PlantSight {
   shade = 0
   private look = new THREE.Vector3()
   private ray = new THREE.Vector3()
-  private at = new THREE.Vector3()
   private sin = 0
   private cos = 1
   aim(
@@ -994,25 +994,37 @@ class PlantSight {
     return true
   }
   sees(x: number, y: number, z: number, girth: number) {
-    const at = this.at.set(x, y, z).sub(this.eye)
-    const along = at.dot(this.ahead)
-    const aside = Math.sqrt(Math.max(0, at.lengthSq() - along * along))
+    const { eye, ahead } = this
+    const dx = x - eye.x
+    const dy = y - eye.y
+    const dz = z - eye.z
+    const along = dx * ahead.x + dy * ahead.y + dz * ahead.z
+    const aside = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along))
     return aside * this.cos - along * this.sin < girth + plantDetail.step
   }
   near(x: number, z: number) {
     const reach = plantDetail.reach * Math.max(1, plantDetail.lens / this.lens)
-    return Math.hypot(x - this.focus.x, z - this.focus.z) < reach
+    const dx = x - this.focus.x
+    const dz = z - this.focus.z
+    return dx * dx + dz * dz < reach * reach
   }
   shades(x: number, y: number, z: number, girth: number) {
-    const at = this.at.set(x, y, z).sub(this.centre)
+    const { centre, across, upward } = this
+    const dx = x - centre.x
+    const dy = y - centre.y
+    const dz = z - centre.z
     const reach = this.shade + girth + plantDetail.step * 2
-    return Math.abs(at.dot(this.across)) < reach && Math.abs(at.dot(this.upward)) < reach
+    return (
+      Math.abs(dx * across.x + dy * across.y + dz * across.z) < reach &&
+      Math.abs(dx * upward.x + dy * upward.y + dz * upward.z) < reach
+    )
   }
 }
 
-function girthAt(pool: Pool, at: number) {
+function measure(pool: Pool, slot: number) {
   const from = pool.matrices.array
-  return pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
+  const at = slot * 16
+  pool.girths[slot] = pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
 }
 
 const mirrorFaces = 6
@@ -1051,8 +1063,25 @@ function write(drawn: Drawn, slot: number, at: number, from: THREE.TypedArray) {
   drawn.dirty.push(at)
 }
 
-function alongRoad(slots: Int32Array, from: THREE.TypedArray) {
-  slots.sort((a, b) => (from[a * 16 + 14] as number) - (from[b * 16 + 14] as number))
+const fewSlots = 24
+
+function alongRoad(picks: Int32Array, count: number, from: THREE.TypedArray) {
+  if (count > fewSlots) {
+    picks
+      .subarray(0, count)
+      .sort((a, b) => (from[a * 16 + 14] as number) - (from[b * 16 + 14] as number))
+    return
+  }
+  for (let next = 1; next < count; next++) {
+    const slot = picks[next] as number
+    const along = from[slot * 16 + 14] as number
+    let at = next
+    while (at > 0 && (from[(picks[at - 1] as number) * 16 + 14] as number) > along) {
+      picks[at] = picks[at - 1] as number
+      at--
+    }
+    picks[at] = slot
+  }
 }
 
 function settle(drawn: Drawn, from: THREE.TypedArray) {
@@ -1077,7 +1106,7 @@ function settle(drawn: Drawn, from: THREE.TypedArray) {
     const slot = picks[index] as number
     if ((seats[slot] as number) < 0) picks[coming++] = slot
   }
-  if (coming > 1) alongRoad(picks.subarray(0, coming), from)
+  if (coming > 1) alongRoad(picks, coming, from)
   for (let index = 0; index < coming; index++)
     seat(drawn, picks[index] as number, free.pop() ?? end++, from)
   while (free.length) {
@@ -1365,6 +1394,7 @@ export class Boulders {
   private share(pool: Pool) {
     pool.sorted = true
     const from = pool.matrices.array
+    const { girths } = pool
     const share = (name: Drawn['share']) => pool.drawn.find((drawn) => drawn.share === name)
     const close = share('close')
     const apart = share('apart') ?? close
@@ -1375,7 +1405,7 @@ export class Boulders {
       const x = from[at + 12] ?? 0
       const y = from[at + 13] ?? 0
       const z = (from[at + 14] ?? 0) - this.anchor
-      const girth = girthAt(pool, at)
+      const girth = girths[slot] as number
       if (this.sight.sees(x, y, z, girth)) {
         const drawn = this.sight.near(x, z) ? close : apart
         if (drawn) pick(drawn, slot)
@@ -1407,18 +1437,18 @@ export class Boulders {
       const mirrored = pool.mirrors[face]
       if (!mirrored) continue
       const from = pool.matrices.array
+      const { girths } = pool
       if (moved || !pool.gathered) {
         pool.gathered = true
         pool.nearby.length = 0
         for (let slot = 0; slot < pool.slots.length; slot++) {
           const at = slot * 16
-          const girth = girthAt(pool, at)
-          const away = Math.hypot(
-            (from[at + 12] ?? 0) - this.mirrorEye.x,
-            (from[at + 13] ?? 0) - this.mirrorEye.y,
-            (from[at + 14] ?? 0) - this.anchor - this.mirrorEye.z,
-          )
-          if (away < (girth < car ? small : large) + girth + plantDetail.step) pool.nearby.push(at)
+          const girth = girths[slot] as number
+          const dx = (from[at + 12] ?? 0) - this.mirrorEye.x
+          const dy = (from[at + 13] ?? 0) - this.mirrorEye.y
+          const dz = (from[at + 14] ?? 0) - this.anchor - this.mirrorEye.z
+          const reach = (girth < car ? small : large) + girth + plantDetail.step
+          if (dx * dx + dy * dy + dz * dz < reach * reach) pool.nearby.push(at)
         }
       }
       begin(mirrored)
@@ -1427,7 +1457,7 @@ export class Boulders {
         const x = (from[at + 12] ?? 0) - eye.x
         const y = (from[at + 13] ?? 0) - eye.y
         const z = (from[at + 14] ?? 0) - this.anchor - eye.z
-        const edge = girthAt(pool, at) * Math.SQRT2
+        const edge = (girths[at / 16] as number) * Math.SQRT2
         const ahead = -(x * bx + y * by + z * bz)
         if (Math.abs(x * rx + y * ry + z * rz) - ahead > edge) continue
         if (Math.abs(x * ux + y * uy + z * uz) - ahead > edge) continue
@@ -1476,6 +1506,7 @@ export class Boulders {
       if (slot.index >= pool.capacity) this.grow(pool)
       pool.slots.push(slot)
       matrix.toArray(pool.matrices.array, slot.index * 16)
+      measure(pool, slot.index)
       if (pool.band === 'loose') pool.dirty.push(slot.index)
       this.touch(pool)
       held.push([pool, slot])
@@ -1492,6 +1523,7 @@ export class Boulders {
         const count = pool.slots.length
         if (slot.index < count) {
           pool.matrices.array.copyWithin(slot.index * 16, count * 16, (count + 1) * 16)
+          pool.girths[slot.index] = pool.girths[count] as number
           if (pool.band === 'loose') pool.dirty.push(slot.index)
         }
         if (pool.band === 'standing')
@@ -1545,6 +1577,7 @@ export class Boulders {
             return ball ? ball.radius + ball.center.length() : 0
           }),
         ),
+        girths: new Float64Array(0),
         sorted: false,
         nearby: [],
         gathered: false,
@@ -1562,6 +1595,9 @@ export class Boulders {
     const matrices = matricesFor(capacity)
     matrices.array.set(pool.matrices.array)
     pool.matrices = matrices
+    const girths = new Float64Array(capacity)
+    girths.set(pool.girths)
+    pool.girths = girths
     pool.capacity = capacity
     if (!pool.drawn.length) this.open(pool)
     for (const drawn of pool.drawn) {

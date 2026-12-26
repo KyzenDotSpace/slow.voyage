@@ -79,7 +79,20 @@ interface Kind {
   source: THREE.InstancedMesh
   geometry: THREE.BufferGeometry
   pools: Partial<Record<PoolPass, Pool>>
-  picks: Record<PoolPass, Cell[]>
+  picks: Record<PoolPass, Picks>
+}
+
+class Picks {
+  cells: Cell[] = []
+  count = 0
+
+  push(cell: Cell) {
+    this.cells[this.count++] = cell
+  }
+
+  trim() {
+    if (this.cells.length > this.count) this.cells.length = this.count
+  }
 }
 
 const sphere = new THREE.Sphere()
@@ -263,7 +276,7 @@ export class TreePool {
         .multiply(this.parent.matrixWorld)
       this.sun.setFromProjectionMatrix(this.seen, shadowCamera.coordinateSystem)
     }
-    for (const kind of this.kinds.values()) for (const pass of passes) kind.picks[pass].length = 0
+    for (const kind of this.kinds.values()) for (const pass of passes) kind.picks[pass].count = 0
     for (const source of this.sources.values()) {
       if (!this.live(source)) continue
       this.survey(source)
@@ -308,12 +321,19 @@ export class TreePool {
   private kindOf(key: string, source: THREE.InstancedMesh, geometry: THREE.BufferGeometry) {
     let kind = this.kinds.get(key)
     if (!kind) {
-      kind = { source, geometry, pools: {}, picks: { view: [], far: [], mirror: [], shade: [] } }
+      kind = {
+        source,
+        geometry,
+        pools: {},
+        picks: { view: new Picks(), far: new Picks(), mirror: new Picks(), shade: new Picks() },
+      }
       this.kinds.set(key, kind)
     }
     return kind
   }
-  private fill(kind: Kind, pass: PoolPass, picks: Cell[]) {
+  private fill(kind: Kind, pass: PoolPass, chosen: Picks) {
+    chosen.trim()
+    const picks = chosen.cells
     let sign = mix(2166136261, picks.length)
     let total = 0
     for (const cell of picks) {
