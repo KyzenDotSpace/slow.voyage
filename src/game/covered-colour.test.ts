@@ -71,6 +71,10 @@ test('light that is negative, endless or not a number never reaches the picture'
   expect(chunk.indexOf('? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );')).toBeLessThan(
     chunk.indexOf('gl_FragColor'),
   )
+  expect(chunk).toMatch(/^#if defined\( STANDARD \)[^\n]*\n[^\n]*\n#endif\ngl_FragColor/)
+  expect(THREE.ShaderLib.basic.fragmentShader).not.toMatch(/#define (STANDARD|LAMBERT|PHONG)/)
+  for (const name of ['standard', 'lambert', 'phong'] as const)
+    expect(THREE.ShaderLib[name].fragmentShader).toContain(`#define ${name.toUpperCase()}`)
   const kept = (light: number) => (Math.abs(light) < brightestLight ? Math.max(light, 0) : 0)
   expect([Number.NaN, Number.POSITIVE_INFINITY, -65504, -0.5, 0.4, 64].map(kept)).toEqual([
     0, 0, 0, 0, 0.4, 64,

@@ -11,7 +11,10 @@ export function coveredColour(chunk: string) {
 
 const written = 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );'
 export const brightestLight = 4096
-const settled = `outgoingLight = all( lessThan( abs( outgoingLight ), vec3( ${brightestLight.toFixed(1)} ) ) ) ? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );`
+const lit = 'defined( STANDARD ) || defined( LAMBERT ) || defined( PHONG )'
+const settled = `#if ${lit}
+outgoingLight = all( lessThan( abs( outgoingLight ), vec3( ${brightestLight.toFixed(1)} ) ) ) ? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );
+#endif`
 
 export function settledLight(chunk: string) {
   if (chunk.includes(settled)) return chunk

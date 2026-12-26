@@ -1,0 +1,632 @@
+== 71d3fd7 Scenery stands on the ground, wires stay whole and shadows fade in
+   docs/performance.md: 1 of 5 added lines missing
+       |twice, a second apart, so that whatever differs is a change in the world and not the car moving:
+   docs/world.md: 3 of 15 added lines missing
+       |  rather than breaking into dashes.
+       |- Shadows fade out over the last part of the shadow map, so a tree further out
+       |  gains its shadow gradually as the car comes closer.
+   scripts/artifact-regions.test.ts: 1 of 30 added lines missing
+       |import { changedRegions } from './artifact-regions'
+   scripts/artifact-regions.ts: 3 of 66 added lines missing
+       |      const at = (y * width + x) * 3
+       |        most = Math.max(
+       |          Math.abs((before[at + channel] as number) - (after[at + channel] as number)),
+   scripts/artifacts.ts: 23 of 298 added lines missing
+       |import { changedRegions, type Region } from './artifact-regions'
+       |const pacing = { fps: 20, every: 5, cockpitEvery: 20, probe: { width: 480, height: 270 } }
+       |  const target = new Target(size.width, size.height, { type: voyage.cinema.scene.texture.type })
+       |  probe(): string
+       |  await page.locator('.intro .primary-button').dispatchEvent('click')
+       |async function hunt(page: Page, out: string, seconds: number) {
+       |  for (const folder of ['chase', 'cockpit', 'probe'])
+       |  const { probe: size, fps, every, cockpitEvery } = pacing
+       |    sharp(image, { raw: { ...size, channels: 3 } })
+       |  const probe = async () =>
+       |    new Uint8Array(Buffer.from(await staged<string>(page, 'probe'), 'base64'))
+       |  const frames = seconds * fps
+       |  let before: Uint8Array | null = null
+       |  for (let frame = 0; frame <= frames; frame++) {
+       |    await save(`chase/${name}.jpg`, await staged<string>(page, 'picture'))
+       |      const regions = changedRegions(before, after, size.width, size.height)
+       |      for (const region of regions) findings.push({ time, s: at.s, x: at.x, ...region })
+       |      await keep(`${name}-after`, after)
+       |    await keep(`${name}-held`, before)
+       |    await save(`cockpit/${name}.jpg`, await staged<string>(page, 'cockpit'))
+       |        args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+       |        const findings = await hunt(page, `${out}/${landscape}-${condition}`, seconds)
+       |        console.log(`${landscape} ${condition}: ${findings.length} changed regions`)
+   scripts/pop-count.ts: 0 of 8 added lines missing
+   src/game/anchoring.test.ts: 0 of 4 added lines missing
+   src/game/boulders.test.ts: 0 of 1 added lines missing
+   src/game/boulders.ts: 9 of 73 added lines missing
+       |    const height = box.max.y - box.min.y
+       |    const stems = rock || kind.drooping ? [] : parts.filter((part) => part.material.alphaTest === 0)
+       |    const shapes = (stems.length ? stems : parts).map((part) => part.geometry)
+       |      feet: modelFeet(shapes, base, height, make),
+       |    { ground, slope, ring }: StoneSeat,
+       |    const { soft, firm, share } = standingLayout.below
+       |    const below = Math.min(model.soft ? soft : firm, boulder.size * share)
+       |    this.pose.position.y = ground - model.base * scale - buried - settled
+       |      const matrix = this.placed(boulder, model, seatOf(boulder), this.anchor)
+   src/game/cuttings.test.ts: 0 of 8 added lines missing
+   src/game/far-ground.test.ts: 2 of 35 added lines missing
+       |import { easyOpenLayout, lightOpenLayout, openLayout } from './open-grid'
+       |    expect(farRise(900, reach * 0.7)).toBe(900)
+   src/game/far-ground.ts: 1 of 12 added lines missing
+       |export const farGroundLayout = { from: 0.76, short: 40, clearance: 25 } as const
+   src/game/farmsteads.ts: 0 of 3 added lines missing
+   src/game/fences.test.ts: 0 of 10 added lines missing
+   src/game/fences.ts: 0 of 9 added lines missing
+   src/game/foliage.ts: 1 of 35 added lines missing
+       |        `#include <common>\n${farGroundShader}\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;`,
+   src/game/footing.test.ts: 3 of 236 added lines missing
+       |import { rootLayout, rootLevel } from './foliage'
+       |import { rooted } from './open-scenery'
+       |import { groundRing, ringLevel, standingLayout } from './standing'
+   src/game/ground-sample.ts: 0 of 2 added lines missing
+   src/game/ground.ts: 0 of 4 added lines missing
+   src/game/landmarks.ts: 9 of 74 added lines missing
+       |    const { height } = world.surface(site.x + cos * x + sin * z, site.s + sin * x - cos * z)
+       |  let fallback: Landmark | null = null
+       |    const footing = landmarkFooting(world, site, surface.height)
+       |    if (!fallback || footing.drop < fallback.drop) fallback = { ...site, ...footing }
+       |    if (footing.drop <= landmarkLayout.fall) landmark = fallback
+       |  landmark ??= fallback
+       |  return part(new THREE.BoxGeometry(width, plinthRise, depth), '#8b8880', 0, plinthRise / 2)
+       |      part(new THREE.BoxGeometry(1, 1.9, 0.12), '#3c2f25', -1.1, 0.95 + plinthRise, 2.12),
+       |      part(new THREE.BoxGeometry(2.6, 3, 0.14), '#f1ede2', 0, 1.5 + plinthRise, 3.03),
+   src/game/light-model.test.ts: 0 of 3 added lines missing
+   src/game/materials.test.ts: 0 of 1 added lines missing
+   src/game/open-scenery.ts: 6 of 50 added lines missing
+       |  rootDepth,
+       |  rootLayout,
+       |  rootLevel,
+       |import { type Settings, SurfaceSample, type World } from './world'
+       |      if (!close) return
+       |      yield* root(yield* woodlandTreeSteps(this.world, left, from, size, length, thin))
+   src/game/palms.ts: 0 of 2 added lines missing
+   src/game/roadside.test.ts: 0 of 1 added lines missing
+   src/game/scenes/scenes.test.ts: 0 of 4 added lines missing
+   src/game/shadow-filter.test.ts: 0 of 22 added lines missing
+   src/game/shadow-filter.ts: 4 of 11 added lines missing
+       |export const shadowEdge = { from: 0.78, to: 0.98 }
+       |			float shadowKept = 1.0 - smoothstep( ${shadowEdge.from.toFixed(2)}, ${shadowEdge.to.toFixed(2)}, max( shadowRim.x, shadowRim.y ) );
+       |  const past = Math.min(1, Math.max(0, (rim - shadowEdge.from) / (shadowEdge.to - shadowEdge.from)))
+       |  return 1 - past * past * (3 - 2 * past)
+   src/game/solid-heights.test.ts: 0 of 1 added lines missing
+   src/game/standing.ts: 2 of 83 added lines missing
+       |  below: { soft: 0.07, firm: 0.1, share: 0.06 },
+       |  return feet.filter((foot): foot is ModelFoot => foot !== null)
+   src/game/steps.test.ts: 0 of 2 added lines missing
+   src/game/terrain.ts: 17 of 61 added lines missing
+       |import { evergreenRelief, Foliage, followSlope, plantPose, rootLevel, sownTint } from './foliage'
+       |    const fenceWires = this.addMesh(
+       |      clutter.wires ?? new THREE.BufferGeometry(),
+       |        const surface = groundSurface.sample(plant.x, plant.s)
+       |        const slopeX = -normal.x / normal.y
+       |        const slopeS = normal.z / normal.y
+       |        const ground = rootLevel(standing, plant.x, plant.s, plant.width, surface, slope)
+       |        const slopeX = -normal.x / normal.y
+       |        const slopeS = normal.z / normal.y
+       |        matrix.position.set(x, rootLevel(standing, x, s, width, surface, slope), start - s)
+       |              matrix.elements[13] = rootLevel(level, x, s, width, surface, sampler.slope())
+       |      for (const [mesh, geometry] of [
+       |        [clutter.mesh, fresh.geometry],
+       |        [clutter.wires, fresh.wires],
+       |        mesh.geometry = geometry ?? new THREE.BufferGeometry()
+       |    const shown = `${stoneShowing(gap, low)}/${looseShowing(gap, low, into)}`
+       |    const { fixed, loose } = stonesFor(stones.list, gap, low, into)
+   src/game/utility.test.ts: 0 of 41 added lines missing
+   src/game/utility.ts: 0 of 89 added lines missing
+   src/game/woodland.ts: 0 of 1 added lines missing
+== f9e6abb Distant peaks keep their height out to where the old view ended
+   docs/world.md: 1 of 1 added lines missing
+       |  it, so a distant peak rises over about 900 m of driving instead of appearing
+   src/game/far-ground.test.ts: 0 of 5 added lines missing
+   src/game/far-ground.ts: 1 of 1 added lines missing
+       |export const farGroundLayout = { from: 0.74, short: 40, clearance: 25 } as const
+   src/game/lod-field.test.ts: 1 of 1 added lines missing
+       |  for (let s = 210; s < 4000; s += 0.5) {
+   src/game/open-grid.ts: 1 of 1 added lines missing
+       |  reach: 3500,
+== 2bd1cc3 The picture check ignores the lights of passing cars
+   docs/world.md: 1 of 1 added lines missing
+       |  car, out to 3.5 km ahead and to both sides and back to the end of the mist
+   scripts/artifacts.ts: 8 of 34 added lines missing
+       |    for (const lamp of wet.roadLampGlow.value) {
+       |      const glow = lamp.clone()
+       |      lamp.setRGB(0, 0, 0)
+       |      kept.push(() => lamp.copy(glow))
+       |    for (const beam of wet.roadBeams.value) {
+       |      const { w } = beam
+       |      beam.w = 0
+       |        beam.w = w
+== e7f87a4 The picture check finds crawling detail and tells pops from fades
+   docs/performance.md: 0 of 4 added lines missing
+   scripts/artifact-regions.test.ts: 0 of 29 added lines missing
+   scripts/artifact-regions.ts: 0 of 51 added lines missing
+   scripts/artifacts.ts: 8 of 176 added lines missing
+       |    crawl(shift: number) {
+       |      const read = new Uint8Array(width * height * 4)
+       |      return encoded(bytes)
+       |    const [still = new Uint8Array(), half = new Uint8Array()] = await Promise.all(
+       |      [0, 0.5].map(async (shift) => {
+       |        const image = await page.evaluate(
+       |          (by) => (Reflect.get(window, 'stage') as { crawl(shift: number): string }).crawl(by),
+       |        return new Uint8Array(Buffer.from(image, 'base64'))
+== 162d905 Distant cliffs and woodland change detail over seconds
+   docs/world.md: 2 of 2 added lines missing
+       |- Squares of ground and woodland more than about 300 m away swap detail over 2.4 s, nearer ones
+       |  over 0.4 s, so a distant cliff never changes shape at once.
+   src/game/lod-field.test.ts: 17 of 21 added lines missing
+       |  swapLevel,
+       |  swapsFar,
+       |import { sceneryLayout } from './open-scenery'
+       |  time += lodFade.farSeconds * 2
+       |test('far squares swap detail slowly together and near ones quickly', () => {
+       |  const whole = { level: 3, column: 0, row: 0 }
+       |  const parts = new Set(['2/0/0', '2/1/0', '2/0/1', '1/2/2'])
+       |  const levels = openLayout.levels
+       |  expect(swapLevel(whole, parts, levels)).toBe(3)
+       |  for (const node of [
+       |    { level: 2, column: 0, row: 0 },
+       |    { level: 1, column: 2, row: 2 },
+       |    expect(swapLevel(node, new Set([nodeKey(whole)]), levels)).toBe(3)
+       |  expect(swapLevel({ level: 0, column: 3, row: 5 }, new Set(['1/1/2']), levels)).toBe(1)
+       |  expect(lodFade.farSeconds).toBeGreaterThan(2)
+       |  expect([0, 1, 2, 3].map((level) => swapsFar(level, openLayout))).toEqual([
+       |  expect([0, 1].map((level) => swapsFar(level, sceneryLayout))).toEqual([false, true])
+   src/game/lod-field.ts: 14 of 15 added lines missing
+       |export const lodFade = { seconds: 0.4, farSeconds: 2.4, farFrom: 300 }
+       |export function swapLevel(node: OpenNode, others: ReadonlySet<string>, levels: number) {
+       |  for (let outer = parentNode(node); outer.level < levels; outer = parentNode(outer))
+       |    if (others.has(nodeKey(outer))) return outer.level
+       |  return node.level
+       |export function swapsFar(level: number, { leaf, detail }: GridLayout) {
+       |  return nodeSize(level, leaf) * detail >= lodFade.farFrom
+       |    const farStep = this.fade > 0 ? (step * lodFade.seconds) / lodFade.farSeconds : 1
+       |    const { levels } = this.layout
+       |      if (shown !== this.shown.has(key)) {
+       |        tile.far = swapsFar(swapLevel(tile.node, shown ? this.shown : show, levels), this.layout)
+       |      const pace = tile.far ? farStep : step
+       |      const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, pace)
+       |    this.tiles.set(key, { node, item, idle: 0, amount: 0, far: false })
+== 707b188 Leaf edges stay calm on thin and distant plants
+   src/game/boulders.test.ts: 0 of 19 added lines missing
+   src/game/boulders.ts: 0 of 11 added lines missing
+   src/game/foliage.test.ts: 5 of 7 added lines missing
+       |test('the noise that cuts crown rims goes level before its grains are finer than a pixel', () => {
+       |  expect(crownGrainChunk).toContain(`fwidth(vMapUv * ${crownGrain.cells.toFixed(1)})`)
+       |  expect(crownGrainChunk).toContain('0.5, smoothstep(')
+       |  expect(crownGrain.coarse[0]).toBeLessThan(crownGrain.coarse[1])
+       |  expect(crownGrain.coarse[1]).toBeLessThan(1)
+   src/game/foliage.ts: 3 of 4 added lines missing
+       |export const crownGrain = { cells: 380, coarse: [0.35, 0.9] } as const
+       |export const crownGrainChunk = `vec2 clusterStep = fwidth(vMapUv * ${crownGrain.cells.toFixed(1)});
+       |float clusterGrain = mix(fract(sin(dot(floor(vMapUv * ${crownGrain.cells.toFixed(1)}), vec2(12.9898, 78.233))) * 43758.5453), 0.5, smoothstep(${crownGrain.coarse[0].toFixed(2)}, ${crownGrain.coarse[1].toFixed(2)}, max(clusterStep.x, clusterStep.y)));`
+   src/game/terrain.ts: 0 of 1 added lines missing
+== dc094c6 Shadows arrive gradually on hillsides and under roadside trees
+   docs/world.md: 0 of 6 added lines missing
+   src/game/far-shadows.test.ts: 0 of 61 added lines missing
+   src/game/far-shadows.ts: 0 of 38 added lines missing
+   src/game/open-scenery.ts: 0 of 2 added lines missing
+   src/game/shadow-filter.ts: 0 of 3 added lines missing
+   src/game/terrain.ts: 1 of 19 added lines missing
+       |        if (!shrub && this.farShadows) casters.push(groundCaster(plant, surface, normal))
+== c3acc73 Rocks on steep banks sit on the whole rim of their base
+   src/game/boulders.ts: 0 of 5 added lines missing
+   src/game/footing.test.ts: 0 of 26 added lines missing
+   src/game/standing.ts: 0 of 17 added lines missing
+== 2476808 Far crowns keep a ragged edge without shimmer
+   src/game/foliage.test.ts: 0 of 18 added lines missing
+   src/game/foliage.ts: 0 of 12 added lines missing
+== 2f2b341 Tiles without fence wires no longer add a shader program
+   src/game/fences.test.ts: 0 of 9 added lines missing
+   src/game/fences.ts: 0 of 6 added lines missing
+   src/game/terrain.ts: 0 of 7 added lines missing
+== 62b1ec6 Far wires are as faint over mountains as over the sky
+   docs/world.md: 2 of 2 added lines missing
+       |  rather than breaking into dashes, and tints it with the haze behind it so it is
+       |  as faint in front of a mountain as in the sky.
+   src/game/utility.test.ts: 12 of 21 added lines missing
+       |  wireVeil,
+       |  wireVeiled,
+       |test('a faint wire carries the haze of the ground behind it but never lightens the sky', () => {
+       |  expect(material.blendSrc).toBe(THREE.DstAlphaFactor)
+       |  expect([material.blendSrcAlpha, material.blendDstAlpha]).toEqual([
+       |    THREE.ZeroFactor,
+       |    THREE.OneFactor,
+       |  expect(shader.fragmentShader).toContain('fogColor * (wireVeil * wireShown.y')
+       |  expect(shader.uniforms.wireVeil?.value).toBe(0)
+       |  expect(wireVeiled(10)).toBe(wireVeil.near)
+       |  expect(wireVeiled(800)).toBe(wireVeil.far)
+       |  expect(wireVeiled(200)).toBeGreaterThan(wireVeiled(100))
+   src/game/utility.ts: 17 of 27 added lines missing
+       |export const wireVeil = { near: 0.3, far: 0.8, from: 50, to: 500 } as const
+       |export function wireVeiled(distance: number) {
+       |  const { near, far, from, to } = wireVeil
+       |  return near + (far - near) * THREE.MathUtils.smoothstep(distance, from, to)
+       |    blendSrc: THREE.DstAlphaFactor,
+       |  const veil = { value: 0 }
+       |    veil.value = target?.depthTexture ? 1 : 0
+       |    shader.uniforms.wireVeil = veil
+       |        '#include <common>\nuniform float wireLines;\nvarying vec2 wireShown;',
+       |wireShown = vec2(
+       |  max(${wireReach.least.toFixed(2)}, pow(${radius} / wireWide, ${wireReach.faint.toFixed(2)})),
+       |  mix(${wireVeil.near.toFixed(2)}, ${wireVeil.far.toFixed(2)}, smoothstep(${wireVeil.from.toFixed(1)}, ${wireVeil.to.toFixed(1)}, -wireView.z))
+       |        '#include <common>\nuniform float wireVeil;\nvarying vec2 wireShown;',
+       |        'diffuseColor.a *= wireShown.x;\n#include <opaque_fragment>',
+       |        `gl_FragColor.rgb *= gl_FragColor.a;
+       |gl_FragColor.rgb += fogColor * (wireVeil * wireShown.y * (1.0 - gl_FragColor.a));
+       |#include <dithering_fragment>`,
+== 03f3a66 Crossing wires no longer glow in the haze
+   src/game/utility.test.ts: 26 of 33 added lines missing
+       |  wireAir,
+       |  expect(shader.fragmentShader).toContain('fogColor * (wireVeil * (1.0 - gl_FragColor.a))')
+       |  expect(wireAir(0)).toBe(wireVeil.clear)
+       |  expect(wireAir(0.008)).toBeCloseTo(wireVeil.wet)
+       |  expect(wireAir(0.002)).toBeLessThan(wireAir(0.0015))
+       |test('wires that cross in the picture add the haze behind them only once', () => {
+       |  scene.fog = new THREE.FogExp2('#ffffff', 0)
+       |  const draw = (target: THREE.WebGLRenderTarget | null) => {
+       |    material.onBeforeRender(
+       |      renderer as never,
+       |      null as never,
+       |      null as never,
+       |      null as never,
+       |      null as never,
+       |  draw(new THREE.WebGLRenderTarget(4, 4, { depthTexture: new THREE.DepthTexture(4, 4) }))
+       |  expect(material.blendDstAlpha).toBe(THREE.ZeroFactor)
+       |  draw(null)
+       |  expect(material.blendDstAlpha).toBe(THREE.OneFactor)
+       |  const layered = (wires: number, ground: number) => {
+       |    const share = wireReach.least
+       |    let picture = ground
+       |    let mark = 1
+       |    for (let wire = 0; wire < wires; wire++) {
+       |      picture = picture * (1 - share) + wireVeil.clear * (1 - share) * mark
+       |      mark = 0
+       |  for (const wires of [1, 2, 3, 6]) expect(layered(wires, 0.8)).toBeLessThanOrEqual(0.8)
+   src/game/utility.ts: 10 of 13 added lines missing
+       |export const wireVeil = { clear: 0.22, wet: 0.08, thin: 0.0012, thick: 0.0032 } as const
+       |export function wireAir(density: number) {
+       |  const { clear, wet, thin, thick } = wireVeil
+       |  return clear + (wet - clear) * THREE.MathUtils.smoothstep(density, thin, thick)
+       |  material.onBeforeRender = (renderer, scene) => {
+       |    const veiled = Boolean(target?.depthTexture)
+       |    veil.value = veiled && scene.fog instanceof THREE.FogExp2 ? wireAir(scene.fog.density) : 0
+       |    material.blendDstAlpha = veiled ? THREE.ZeroFactor : THREE.OneFactor
+       |        '#include <common>\nuniform float wireVeil;\nvarying float wireShown;',
+       |gl_FragColor.rgb += fogColor * (wireVeil * (1.0 - gl_FragColor.a));
+== 27b86ce Wires take the haze of what is behind them
+   docs/world.md: 0 of 2 added lines missing
+   src/game/utility.test.ts: 0 of 5 added lines missing
+   src/game/utility.ts: 0 of 3 added lines missing
+== f9647d2 The crawl check draws both pictures in one go
+   scripts/artifacts.ts: 0 of 23 added lines missing
+== 65183d5 Fjord bushes no longer pick up white specks from the snow patch
+   src/game/scenes/fjord.test.ts: 0 of 22 added lines missing
+== e48a2fd Open country grass grows in instead of arriving by the square
+   scripts/dark-patches.ts: 2 of 2 added lines missing
+       |    roamingMaterial: Surface
+       |        blades: [terrain.bladeMaterial, terrain.roamingMaterial],
+   src/game/grass.test.ts: 2 of 2 added lines missing
+       |  const body = grassVertexBody
+       |  expect(grassVertexBody).toMatch(/float grassWeeds = .*\* grassMown;/)
+   src/game/grass.ts: 3 of 3 added lines missing
+       |uniform vec2 grassReach;
+       |export const grassVertexBody = `vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+       |transformed *= 1.0 - smoothstep(grassReach.x, grassReach.y, grassDistance);`
+   src/game/roaming-meadow.test.ts: 7 of 7 added lines missing
+       |import { grassGeometry, grassVertexBody, grassVertexHead } from './grass'
+       |test('open country grass has shrunk away before the edge of the squares it is laid in', () => {
+       |  const { cell, span, fade } = roamingLayout
+       |  expect(fade.end).toBeLessThan(Math.floor(span / 2) * cell)
+       |  expect(fade.end - fade.full).toBeGreaterThan(cell * 2)
+       |  expect(grassVertexHead).toContain('uniform vec2 grassReach;')
+       |  expect(grassVertexBody).toContain('smoothstep(grassReach.x, grassReach.y, grassDistance)')
+   src/game/roaming-meadow.ts: 1 of 1 added lines missing
+       |  fade: { full: 26, end: 48 },
+   src/game/terrain.ts: 13 of 48 added lines missing
+       |  roamingMaterial: THREE.MeshStandardMaterial
+       |    this.bladeMaterial = this.blades(grassViewDistance)
+       |    this.roamingMaterial = this.blades(roamingLayout.fade)
+       |      this.roamingMaterial,
+       |        this.roamingMaterial,
+       |  private blades(reach: { full: number; end: number }) {
+       |      shader.uniforms.grassReach = { value: new THREE.Vector2(reach.full, reach.end) }
+       |        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grassVertexBody}`)
+       |    material.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
+       |    material.userData.fadeEnd = reach.end
+       |      { material: this.roamingMaterial, instanced: true, tinted: true },
+       |    this.roamingMaterial.color.copy(this.bladeMaterial.color)
+       |      this.roamingMaterial,
+== 2b7efc2 Far poles stay whole instead of breaking into floating pieces
+   src/game/slender.test.ts: 44 of 60 added lines missing
+       |import { batchedVertex } from './section-batch'
+       |import { furnitureMaterial, slenderGrowth } from './slender'
+       |import { poleGeometries, type UtilityPole, utilityLayout } from './utility'
+       |test('a far pole never draws thinner than a pixel at any distance or picture height', () => {
+       |  for (const lines of [360, 720, 1080, 2160])
+       |    for (let distance = 1; distance < 900; distance += 7) {
+       |      const wide = 2 * (utilityLayout.crown + slenderGrowth(distance, lines, focal))
+       |      expect(wide / pixel).toBeGreaterThan(1.19)
+       |test('roadside furniture keeps its true size up close and grows by less than a pixel far away', () => {
+       |  expect(slenderGrowth(100, 1080, focal)).toBe(0)
+       |  expect(slenderGrowth(30, 360, focal)).toBe(0)
+       |  for (let distance = 1; distance < 900; distance += 7) {
+       |    const pixel = (2 * distance) / (focal * 1080)
+       |    expect(slenderGrowth(distance, 1080, focal)).toBeLessThan(pixel)
+       |test('the growth follows furniture that is drawn in a batch', () => {
+       |  const material = furnitureMaterial()
+       |  expect(shader.uniforms.slenderLines).toBeDefined()
+       |  expect(shader.vertexShader).toContain('* step(1.50, length(objectNormal)) * max(0.0, slenderAway')
+       |  expect(batchedVertex(shader.vertexShader)).toContain(
+       |    '(batchedModelView * vec4(transformed, 1.0)).z',
+       |test('only utility poles are marked to grow, and their crossarm grows up and down as well', () => {
+       |  const pole: UtilityPole = {
+       |    station: 42,
+       |    x: 3,
+       |    s: 42,
+       |    lean: 0,
+       |    tilt: 0,
+       |    old: false,
+       |  const [geometry] = poleGeometries([pole], 0)
+       |  const normal = geometry?.getAttribute('normal')
+       |  const position = geometry?.getAttribute('position')
+       |  if (!geometry || !normal || !position) throw new Error('The pole has no shape')
+       |  const arm = pole.y + utilityLayout.height - utilityLayout.arm.below
+       |  let lifted = 0
+       |    direction.fromBufferAttribute(normal, index)
+       |    expect(direction.length()).toBeCloseTo(2, 4)
+       |    if (Math.abs(position.getX(index) - pole.x) < utilityLayout.arm.width / 2 - 0.01) continue
+       |    const above = position.getY(index) - arm
+       |    if (Math.abs(above) > utilityLayout.arm.height) continue
+       |    expect(direction.y * above).toBeGreaterThan(0)
+       |    lifted++
+       |  expect(lifted).toBe(24)
+       |  const fence = new THREE.BoxGeometry(0.1, 1, 0.1).getAttribute('normal')
+       |  expect(direction.fromBufferAttribute(fence, 0).length()).toBe(1)
+   src/game/slender.ts: 19 of 42 added lines missing
+       |export const slenderLook = { half: 0.6, spared: 0.1, mark: 2 } as const
+       |export function markSlender(geometry: THREE.BufferGeometry) {
+       |  for (let index = 0; index < normal.count; index++)
+       |      normal.setComponent(index, axis, normal.getComponent(index, axis) * slenderLook.mark)
+       |export function roundedAcross(geometry: THREE.BufferGeometry, along: 0 | 1 | 2) {
+       |  for (let index = 0; index < normal.count; index++)
+       |      normal.setComponent(
+       |        axis === along ? 0 : Math.sign(position.getComponent(index, axis)) * Math.SQRT1_2,
+       |export function slenderGrowth(distance: number, lines: number, focal: number) {
+       |  return Math.max(0, pixel * slenderLook.half - slenderLook.spared)
+       |export function pictureLines(material: THREE.Material) {
+       |export function furnitureMaterial() {
+       |  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
+       |  const lines = pictureLines(material)
+       |    shader.uniforms.slenderLines = lines
+       |      .replace('#include <common>', '#include <common>\nuniform float slenderLines;')
+       |        `float slenderAway = max(0.0, -(modelViewMatrix * vec4(transformed, 1.0)).z);
+       |transformed += objectNormal * ${(1 / slenderLook.mark).toFixed(2)} * step(${((1 + slenderLook.mark) / 2).toFixed(2)}, length(objectNormal)) * max(0.0, slenderAway * ${(2 * slenderLook.half).toFixed(2)} / (projectionMatrix[1][1] * slenderLines) - ${slenderLook.spared.toFixed(2)});
+       |  material.customProgramCacheKey = () => 'slender-furniture'
+   src/game/terrain.ts: 2 of 2 added lines missing
+       |import { furnitureMaterial } from './slender'
+       |  furnitureMaterial = furnitureMaterial()
+   src/game/utility.ts: 6 of 6 added lines missing
+       |import { markSlender, pictureLines, roundedAcross } from './slender'
+       |  const beam = painted(
+       |    roundedAcross(new THREE.BoxGeometry(arm.width, arm.height, arm.depth), 0),
+       |    utilityLook.wood,
+       |    markSlender(geometry.applyMatrix4(polePose(pole, anchor, pose)))
+       |  const lines = pictureLines(material)
+== 56e5bd5 Grass tips finer than a pixel are left out
+   src/game/grass.test.ts: 12 of 15 added lines missing
+       |  grassAtlas,
+       |  grassTexelsPerMetre,
+       |  grassTips,
+       |test('grass tips finer than a pixel are left out instead of breaking into dashes', () => {
+       |  expect(grassTexelsPerMetre).toBeCloseTo(
+       |    grassAtlas.cell / ((grassGeometry().boundingBox?.max.x ?? 0) * 2),
+       |  expect(grassTips.coarse).toBeGreaterThan(grassTips.fine)
+       |  expect(1 - grassTips.loss).toBeGreaterThan(0.4)
+       |  expect(grassVertexBody).toContain('smoothstep(4.0, 24.0, grassTexels)')
+       |  expect(grassVertexBody).toContain('smoothstep(0.30, 1.0, grassHeight)')
+       |  expect(grassVertexHead).toContain('varying float grassKeep;')
+       |  expect(grassFragmentHead).toContain('varying float grassKeep;')
+   src/game/grass.ts: 8 of 9 added lines missing
+       |export const grassTexelsPerMetre = 512 / 0.75
+       |export const grassTips = { fine: 4, coarse: 24, from: 0.3, loss: 0.5 } as const
+       |uniform float slenderLines;
+       |varying float grassKeep;
+       |transformed *= 1.0 - smoothstep(grassReach.x, grassReach.y, grassDistance);
+       |float grassTexels = grassDistance * ${(2 * grassTexelsPerMetre).toFixed(1)} / (projectionMatrix[1][1] * slenderLines);
+       |grassKeep = 1.0 - ${grassTips.loss.toFixed(2)} * smoothstep(${grassTips.fine.toFixed(1)}, ${grassTips.coarse.toFixed(1)}, grassTexels) * smoothstep(${grassTips.from.toFixed(2)}, 1.0, grassHeight);`
+       |export const grassFragmentHead = `varying float grassKeep;
+   src/game/terrain.ts: 4 of 4 added lines missing
+       |import { furnitureMaterial, pictureLines } from './slender'
+       |    const lines = pictureLines(material)
+       |      shader.uniforms.slenderLines = lines
+       |          `diffuseColor.a *= grassKeep;\n#include <alphatest_fragment>\n${grassFragmentColor}`,
+== 47295ea Far poles are one and a half pixels wide
+   src/game/slender.test.ts: 2 of 2 added lines missing
+       |test('a far pole draws one and a half pixels wide, so it covers a steady three samples at any distance', () => {
+       |      expect(wide / pixel).toBeCloseTo(Math.max(1.5, (2 * utilityLayout.crown) / pixel), 5)
+   src/game/slender.ts: 1 of 1 added lines missing
+       |export const slenderLook = { half: 0.75, spared: 0.1, mark: 2 } as const
+== daea594 No more stray black or glowing pixels at ground edges
+   src/game/covered-colour.test.ts: 13 of 27 added lines missing
+       |import { applyCoveredColours, coveredColour } from './covered-colour'
+       |test('vertex colour is read inside the covered part of a pixel, so edges never run past its range', () => {
+       |  applyCoveredColours()
+       |  for (const chunk of [THREE.ShaderChunk.color_pars_vertex, THREE.ShaderChunk.color_pars_fragment])
+       |    expect(chunk).toContain('centroid varying vec4 vColor;')
+       |test('applying it twice changes nothing and a moved varying is reported', () => {
+       |  const once = coveredColour(THREE.ShaderChunk.color_pars_fragment)
+       |  expect(coveredColour(once)).toBe(once)
+       |  expect(() => coveredColour('varying vec3 vTone;')).toThrow()
+       |test('what the ground blends by is read inside the covered part of a pixel in both shaders', () => {
+       |  const read = (text: string) => text.match(/centroid varying \w+ field\w+/g) ?? []
+       |  expect(read(shader.fragmentShader).length).toBe(11)
+       |  expect(read(shader.vertexShader)).toEqual(read(shader.fragmentShader))
+   src/game/covered-colour.ts: 9 of 10 added lines missing
+       |const plain = 'varying vec4 vColor;'
+       |const covered = `centroid ${plain}`
+       |export function coveredColour(chunk: string) {
+       |  if (chunk.includes(covered)) return chunk
+       |  if (!chunk.includes(plain)) throw new Error('The vertex colour varying has moved')
+       |  return chunk.replace(plain, covered)
+       |export function applyCoveredColours() {
+       |  ShaderChunk.color_pars_vertex = coveredColour(ShaderChunk.color_pars_vertex)
+       |  ShaderChunk.color_pars_fragment = coveredColour(ShaderChunk.color_pars_fragment)
+   src/game/engine.ts: 2 of 2 added lines missing
+       |import { applyCoveredColours } from './covered-colour'
+       |    applyCoveredColours()
+   src/game/ground.ts: 15 of 15 added lines missing
+       |const wideVaryings = `centroid varying vec4 fieldWideNear;
+       |centroid varying vec4 fieldWideRock;
+       |centroid varying vec4 fieldWideBroad;
+       |centroid varying vec4 fieldWideCover;
+       |centroid varying vec4 fieldWideFace;
+       |centroid varying vec4 fieldWideSheer;
+       |centroid varying float fieldWideChannel;`
+       |centroid varying float fieldBankHeight;
+       |centroid varying float fieldRoadDistance;
+       |centroid varying float fieldGroveCover;
+       |centroid varying float fieldSlope;
+       |centroid varying float fieldBankHeight;
+       |centroid varying float fieldRoadDistance;
+       |centroid varying float fieldGroveCover;
+       |centroid varying float fieldSlope;
+   src/game/shader-probe.ts: 1 of 1 added lines missing
+       |      if (word === ';' || word === 'centroid') this.at++
+== 008d977 The artifact check counts stray pixels
+   scripts/artifact-regions.test.ts: 11 of 18 added lines missing
+       |  strayPixels,
+       |test('a pixel that is negative, not a number or far too bright is a stray, at its place from the top', () => {
+       |  const halves = new Uint16Array(8 * 4 * 4).fill(0x3c00)
+       |  expect(strayPixels(halves, 8)).toEqual([])
+       |  halves[(1 * 8 + 2) * 4] = 0xc000
+       |  halves[(2 * 8 + 5) * 4 + 1] = 0x7e00
+       |  halves[(3 * 8 + 7) * 4 + 2] = 0x77ff
+       |  halves[(0 * 8 + 1) * 4] = 0x8400
+       |  expect(strayPixels(halves, 8).map(({ left, top }) => [left, top])).toEqual([
+       |    [5, 1],
+       |    [7, 0],
+   scripts/artifact-regions.ts: 14 of 15 added lines missing
+       |export const strayRule = { below: 0x211f, above: 0x63d0 }
+       |export function strayPixels(halves: Uint16Array, width: number): Region[] {
+       |  const strays: Region[] = []
+       |  for (let at = 0; at * 4 < halves.length; at++) {
+       |    let strength = 0
+       |      const bits = halves[at * 4 + channel] as number
+       |      const size = bits & 0x7fff
+       |      if (size > (bits & 0x8000 ? strayRule.below : strayRule.above))
+       |        strength = Math.max(strength, size)
+       |    if (!strength) continue
+       |    const row = Math.floor(at / width)
+       |    const top = halves.length / 4 / width - 1 - row
+       |    strays.push({ left: at % width, top, width: 1, height: 1, pixels: 1, strength })
+       |  return strays
+   scripts/artifacts.ts: 26 of 29 added lines missing
+       |  strayPixels,
+       |  kind: 'change' | 'crawl' | 'stray' | 'sudden'
+       |      const { scene } = voyage.cinema
+       |      const raws: Uint16Array[] = []
+       |          const raw = new Uint16Array(scene.width * scene.height * 4)
+       |          renderer.readRenderTargetPixels(scene, 0, 0, scene.width, scene.height, raw)
+       |          raws.push(raw)
+       |        images: shots.map(({ read }) => encoded(upright(read))),
+       |        raws: raws.map((raw) => encoded(new Uint8Array(raw.buffer))),
+       |        across: scene.width as number,
+       |  crawl(): { images: string[]; raws: string[]; across: number }
+       |    const { images, raws, across } = await staged<{
+       |      images: string[]
+       |      raws: string[]
+       |    }>(page, 'crawl')
+       |    const strays = raws.flatMap((raw) => {
+       |      const bytes = new Uint8Array(Buffer.from(raw, 'base64'))
+       |      return strayPixels(new Uint16Array(bytes.buffer), across)
+       |    return { crawls: crawlingRegions(still, half, size.width, size.height), strays }
+       |    if (frame % crawlEvery === 0) {
+       |      const { crawls, strays } = await crawl(name)
+       |      const place = { time, s: at.s, x: at.x }
+       |      for (const region of crawls) findings.push({ kind: 'crawl', ...place, ...region })
+       |      for (const region of strays) findings.push({ kind: 'stray', ...place, ...region })
+       |        const strays = findings.filter(({ kind }) => kind === 'stray')
+       |          `${landscape} ${condition}: ${sudden.length} sudden changes, ${doubts.size} seconds with slower ones, ${crawls.length} crawling regions, ${strays.length} stray pixels`,
+== d3644a3 Impossible light never reaches the picture
+   src/game/boulders.ts: 2 of 2 added lines missing
+       |        '#include <common>\nuniform vec2 plantSpan;\ncentroid varying float plantLift;\nvarying float plantCast;',
+       |        '#include <common>\nuniform vec3 plantLow;\nuniform vec3 plantHigh;\nuniform float plantKeep;\nuniform float plantBacklight;\ncentroid varying float plantLift;\nvarying float plantCast;',
+   src/game/covered-colour.test.ts: 24 of 35 added lines missing
+       |import { shadePlant } from './boulders'
+       |import { applyCoveredColours, brightestLight, coveredColour, settledLight } from './covered-colour'
+       |import { MeadowMaterial, nearestSight } from './ground'
+       |test('the height a plant is lit by is read inside the covered part of a pixel', () => {
+       |  const { vertexShader, fragmentShader } = THREE.ShaderLib.standard
+       |  const shader = { uniforms: {}, vertexShader, fragmentShader }
+       |  for (const text of [shader.vertexShader, shader.fragmentShader])
+       |    expect(text).toContain('centroid varying float plantLift;')
+       |test('a sliver of far ground closer than anything can be seen is not drawn', () => {
+       |  const { vertexShader, fragmentShader } = THREE.ShaderLib.standard
+       |  const shader = { uniforms: {}, vertexShader, fragmentShader }
+       |    '#ifdef FIELD_OPEN\nif (abs(gl_FragCoord.w - 5.0) > 5.0) discard;',
+       |  const drawn = (distance: number) => Math.abs(1 / distance - 5) <= 5
+       |  for (const distance of [nearestSight, 1, 50, 3500]) expect(drawn(distance)).toBe(true)
+       |  for (const distance of [-0.07, -300, 0.05]) expect(drawn(distance)).toBe(false)
+       |test('light that is negative, endless or not a number never reaches the picture', () => {
+       |  const chunk = settledLight('gl_FragColor = vec4( outgoingLight, diffuseColor.a );')
+       |  expect(settledLight(chunk)).toBe(chunk)
+       |  expect(() => settledLight('gl_FragColor = vec4( 1.0 );')).toThrow()
+       |  expect(chunk.indexOf('? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );')).toBeLessThan(
+       |    chunk.indexOf('gl_FragColor'),
+       |  const kept = (light: number) => (Math.abs(light) < brightestLight ? Math.max(light, 0) : 0)
+       |  expect([Number.NaN, Number.POSITIVE_INFINITY, -65504, -0.5, 0.4, 64].map(kept)).toEqual([
+       |    0, 0, 0, 0, 0.4, 64,
+   src/game/covered-colour.ts: 8 of 8 added lines missing
+       |const written = 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );'
+       |export const brightestLight = 4096
+       |const settled = `outgoingLight = all( lessThan( abs( outgoingLight ), vec3( ${brightestLight.toFixed(1)} ) ) ) ? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );`
+       |export function settledLight(chunk: string) {
+       |  if (chunk.includes(settled)) return chunk
+       |  if (!chunk.includes(written)) throw new Error('The written light has moved')
+       |  return chunk.replace(written, `${settled}\n${written}`)
+       |  ShaderChunk.opaque_fragment = settledLight(ShaderChunk.opaque_fragment)
+   src/game/engine.ts: 2 of 2 added lines missing
+       |import { farMurk, farThin, farVeil, nearestSight } from './ground'
+       |  camera = new THREE.PerspectiveCamera(68, 1, nearestSight, 3600)
+   src/game/far-ground.test.ts: 2 of 2 added lines missing
+       |  const far = Number(
+       |    engine.match(/new THREE\.PerspectiveCamera\(68, 1, nearestSight, (\d+)\)/)?.[1],
+   src/game/grass.test.ts: 6 of 6 added lines missing
+       |  expect(grassVertexHead).toContain('centroid varying float grassKeep;')
+       |  expect(grassFragmentHead).toContain('centroid varying float grassKeep;')
+       |test('what grass blends by is read inside the covered part of a pixel in both shaders', () => {
+       |  const read = (text: string) => text.match(/centroid varying \w+ \w+/g)?.sort() ?? []
+       |  expect(read(grassVertexHead).length).toBe(4)
+       |  expect(read(grassVertexHead)).toEqual(read(grassFragmentHead))
+   src/game/grass.ts: 8 of 8 added lines missing
+       |centroid varying float grassKeep;
+       |centroid varying vec3 fieldGrassField;
+       |centroid varying float grassLush;
+       |centroid varying float grassHeight;
+       |export const grassFragmentHead = `centroid varying float grassKeep;
+       |centroid varying vec3 fieldGrassField;
+       |centroid varying float grassLush;
+       |centroid varying float grassHeight;
+   src/game/ground.ts: 2 of 2 added lines missing
+       |export const nearestSight = 0.1
+       |if (abs(gl_FragCoord.w - ${(0.5 / nearestSight).toFixed(1)}) > ${(0.5 / nearestSight).toFixed(1)}) discard;
+== 426c798 Far snow streaks stay whole lines instead of dashes
+   src/game/ground.ts: 10 of 10 added lines missing
+       |  drawn: 1.6,
+       |  widest: 3,
+       |  grainFrom: 1.6,
+       |float cragWide = 1.0;
+       |float cragSpeck = 0.0;
+       |  cragWide = clamp(fieldSharp / ${farCrag.drawn.toFixed(2)}, 1.0, ${farCrag.widest.toFixed(1)});
+       |  cragSpeck = (cragGrain - 0.5) * fieldKept(fieldSharp, ${farCrag.grainFrom.toFixed(2)});
+       |  cragLine = smoothstep(${farCrag.line[0].toFixed(2)}, ${farCrag.line[1].toFixed(2)}, 1.0 - abs(cragRun - 0.5) * 3.2 / cragWide + cragSpeck * 0.7);
+       |    float cragFlat = 1.0 - smoothstep(0.3, 0.7, fieldSlope + (0.5 - mix(cragRun, cragSpeck + 0.5, 0.5)) * ${farCrag.tear.toFixed(2)});
+       |    farSnow = mix(farSnow, max(smoothstep(0.35, 0.65, cragFlat + cragSpeck * 0.6), smoothstep(0.35, 0.65, cragStreak + cragSpeck * 0.6) / cragWide), cragFar);
+   src/game/shore.test.ts: 2 of 2 added lines missing
+       |  expect(source.replaceAll(/\s+/g, ' ')).toMatch(
+       |    /cragWide = clamp\(fieldSharp \/ [\d.]+, 1\.0, 3\.0\); .*abs\(cragRun - 0\.5\) \* 3\.2 \/ cragWide .*cragStreak \+ cragSpeck \* 0\.6\) \/ cragWide/,
