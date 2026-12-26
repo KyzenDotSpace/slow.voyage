@@ -811,13 +811,13 @@ const sheerRead = `float sheerAt(vec2 q, vec2 perMetre) {
   return texture2D(fieldNoiseMap, q / ${fieldNoiseLayout.size.toFixed(1)} + originCarry(perMetre / ${fieldNoiseLayout.size.toFixed(1)})).r;
 }`
 
-const wideVaryings = `varying vec4 fieldWideNear;
-varying vec4 fieldWideRock;
-varying vec4 fieldWideBroad;
-varying vec4 fieldWideCover;
-varying vec4 fieldWideFace;
-varying vec4 fieldWideSheer;
-varying float fieldWideChannel;`
+const wideVaryings = `centroid varying vec4 fieldWideNear;
+centroid varying vec4 fieldWideRock;
+centroid varying vec4 fieldWideBroad;
+centroid varying vec4 fieldWideCover;
+centroid varying vec4 fieldWideFace;
+centroid varying vec4 fieldWideSheer;
+centroid varying float fieldWideChannel;`
 
 const wideVariation = 'fieldPosition, vec2(0.0, 1.0)'
 
@@ -986,10 +986,10 @@ ${farGroundShader}
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
-varying float fieldBankHeight;
-varying float fieldRoadDistance;
-varying float fieldGroveCover;
-varying float fieldSlope;
+centroid varying float fieldBankHeight;
+centroid varying float fieldRoadDistance;
+centroid varying float fieldGroveCover;
+centroid varying float fieldSlope;
 ${wideVaryings}
 uniform sampler2D fieldNoiseMap;
 uniform float fieldSand;
@@ -1023,10 +1023,10 @@ transformed.y -= farSunk(vec3(fieldPosition.x, fieldHeight, fieldPosition.y));
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
-varying float fieldBankHeight;
-varying float fieldRoadDistance;
-varying float fieldGroveCover;
-varying float fieldSlope;
+centroid varying float fieldBankHeight;
+centroid varying float fieldRoadDistance;
+centroid varying float fieldGroveCover;
+centroid varying float fieldSlope;
 ${wideVaryings}
 #ifdef FIELD_OPEN
 varying float fieldCorridorOffset;

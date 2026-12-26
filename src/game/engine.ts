@@ -46,6 +46,7 @@ import {
   SteeringHandover,
   steers,
 } from './controls'
+import { applyCoveredColours } from './covered-colour'
 import { Crash, resetPlan, tipped, turnedAcross } from './crash'
 import { SceneCrossfade } from './crossfade'
 import { crossingSnow } from './crossing-build'
@@ -786,6 +787,7 @@ export class RoadEngine {
     fitShadowsToSurfaces()
     shadeTerrain()
     keepBumpsFinite()
+    applyCoveredColours()
     developOnFilm()
     scatterAir()
     this.renderer = createGraphicsRenderer(canvas)
