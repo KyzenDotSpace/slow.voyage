@@ -368,20 +368,23 @@ test('a low sun streaks down wet tarmac toward the camera and the sky side sets 
 
 test('a wet road mirrors the scene toward the horizon and hardly at all straight down', () => {
   const source = compiled(surface(false).material).fragmentShader
-  const { base, film, pool, blur, power, exposure, grain } = wetLook.mirror
+  const { base, film, filmPower, pool, blur, power, exposure, grain } = wetLook.mirror
   const mirrored = (cosine: number, shine: number, floor: number) =>
-    (floor + (1 - floor) * (1 - cosine) ** power) * shine
+    (floor + (1 - floor) * (1 - cosine) ** (floor === base[0] ? filmPower : power)) * shine
   for (const shine of film) expect(mirrored(1, shine, base[0])).toBeLessThan(0.02)
   expect(mirrored(1, pool, base[1])).toBeLessThan(0.08)
   expect(mirrored(0.05, film[1], base[0])).toBeGreaterThan(0.7)
   expect(mirrored(0.05, film[1], base[0])).toBeGreaterThan(mirrored(0.5, film[1], base[0]) * 8)
-  expect(film[0]).toBeLessThan(film[1] * 0.4)
+  expect(mirrored(0.35, film[0], base[0])).toBeGreaterThan(0.1)
+  expect(film[0]).toBeLessThan(film[1] * 0.7)
   expect(pool).toBeGreaterThanOrEqual(film[1])
   expect(blur[0]).toBeGreaterThan(blur[1] + 2)
   expect(exposure).toBeLessThanOrEqual(1)
   expect(source).toContain('if (roadProbeLive > 0.0) {')
   expect(source).toContain('textureLod(roadProbe, normalize(roadFromProbe + roadSeen')
-  expect(source).toContain(`pow(roadGrazing, ${power.toFixed(1)})`)
+  expect(source).toContain(
+    `pow(roadGrazing, mix(${filmPower.toFixed(1)}, ${power.toFixed(1)}, roadPuddle))`,
+  )
   expect(source).toContain(`(roadGrit - 0.5) * ${grain.toFixed(3)})`)
   expect(grain / 2).toBeLessThan(0.3)
   expect(source).toContain('gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage, roadMirrored')
@@ -519,6 +522,26 @@ test('sand drifts over the edge in dry country and grass in green country, in ev
       if (dry) expect(sandy).toBeGreaterThan(0.99)
       else if (landscape !== 'desert' && landscape !== 'canyon') expect(sandy).toBeLessThan(0.01)
     }
+})
+
+test('sand fills the gaps before it covers the stones, and bare asphalt gets none', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  expect(source).toContain(
+    'smoothstep(roadSettled - roadSettle, roadSettled + roadSettle, roadCreep)',
+  )
+  const { low, high, soft } = asphaltLook.sand
+  const lying = (pebble: number, creep: number, settle: number) => {
+    const between = THREE.MathUtils.smoothstep(pebble, low, high)
+    const settled = THREE.MathUtils.lerp(settle, 1 - settle, between)
+    return THREE.MathUtils.smoothstep(creep, settled - settle, settled + settle)
+  }
+  for (const settle of soft)
+    for (const pebble of [0.05, 0.24, 0.6]) {
+      expect(lying(pebble, 0, settle)).toBeCloseTo(0, 6)
+      expect(lying(pebble, 1, settle)).toBeCloseTo(1, 6)
+    }
+  expect(lying(0.1, 0.4, soft[0])).toBeGreaterThan(0.9)
+  expect(lying(0.6, 0.4, soft[0])).toBeLessThan(0.1)
 })
 
 function paintKept(wear: 'fresh' | 'worn' | 'broken', seed: number) {
