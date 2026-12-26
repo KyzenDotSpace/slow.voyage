@@ -36,6 +36,8 @@ interface Stand {
   kind: Kind
   extras: THREE.BufferAttribute[]
   place: THREE.Vector3
+  box: THREE.Box3
+  girth: number
   cells: Cell[]
   matrices: THREE.InstancedBufferAttribute
   version: number
@@ -176,14 +178,20 @@ export class MirrorTrees {
       kind: this.kindOf(mesh, names),
       extras: names.map((name) => mesh.geometry.getAttribute(name) as THREE.BufferAttribute),
       place: place.clone(),
+      box: new THREE.Box3(),
+      girth: 0,
       cells: [],
       matrices: mesh.instanceMatrix,
       version: mesh.instanceMatrix.version,
       colors: mesh.instanceColor?.version ?? -1,
       count: mesh.count,
     }
-    for (const { box, members } of cells)
-      stand.cells.push({ box, members, girth: widestIn(mesh, members), stand })
+    for (const { box, members } of cells) {
+      const girth = widestIn(mesh, members)
+      stand.cells.push({ box, members, girth, stand })
+      stand.box.union(box)
+      stand.girth = Math.max(stand.girth, girth)
+    }
     this.stands.set(mesh, stand)
     return stand
   }
@@ -224,20 +232,26 @@ export class MirrorTrees {
       kind.picks.length = 0
       kind.count = 0
     }
-    for (const { kind, cells } of this.listed)
+    for (const stand of this.listed) {
+      if (!this.sees(stand, size)) continue
+      const { kind, cells } = stand
       for (const cell of cells) {
-        const away = cell.box.distanceToPoint(this.eye)
-        if (texelsOf(cell.girth, away, size) < mirrorTreeLook.texels) continue
-        if (!this.frustum.intersectsBox(cell.box)) continue
+        if (cells.length > 1 && !this.sees(cell, size)) continue
         kind.picks.push(cell)
         kind.count += cell.members.length
       }
+    }
     for (const kind of this.kinds.values())
       for (let index = 0; index < slots; index++) {
         const plot = kind.plots[index]
         if (index === slot) this.fill(kind, slot)
         else if (plot) plot.mesh.visible = false
       }
+  }
+
+  private sees({ box, girth }: { box: THREE.Box3; girth: number }, size: number) {
+    if (!this.frustum.intersectsBox(box)) return false
+    return texelsOf(girth, box.distanceToPoint(this.eye), size) >= mirrorTreeLook.texels
   }
 
   private fill(kind: Kind, slot: number) {
