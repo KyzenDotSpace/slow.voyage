@@ -6,6 +6,7 @@
 | 22 land/22-corner | b658f4484e94 | 0bf1d889af7eff3a5ad125ab014b32e9ef68840c | 5117 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 23 land/23-hold | b2259605cf68 | 6e2f191b48ffc4a5fe4400729cde4ab233ae3a4c | 5217 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 24 land/24-long-drive | 9a19ea711c23 | 75b47567be19b939b193aa74f5d67bb2ff4e9917 | 5239 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 25 land/25-lean-ground | 827cb2ca89d4 | 040f602e3bfb32fadda9f91a5796012b5911df91 | 5386 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 
 A count stands in the table only when that run has ended.
 
