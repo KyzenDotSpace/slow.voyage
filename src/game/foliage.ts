@@ -40,6 +40,7 @@ import { leafCut, shrubStems, stemChunk, stemGeometry, stemLook } from './shrub-
 import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
 import { shadeTerrain } from './terrain-light'
+import { stepFrom, takesStep } from './tree-cards'
 import type { FarPlant } from './tree-pool'
 import { random, type Season } from './world'
 
@@ -311,6 +312,7 @@ export function farShrubGeometry(full: THREE.BufferGeometry, cards: readonly num
       spans.setComponent(index, axis, spans.getComponent(index, axis) * farShrub.grow)
   far.setIndex(cards.flatMap((_, card) => [0, 2, 1, 2, 3, 1].map((vertex) => card * 4 + vertex)))
   far.boundingSphere = full.boundingSphere
+  far.userData.leaves = cards.length * 6
   return far
 }
 
@@ -1205,6 +1207,8 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     const [tree, , ...shrubs] = this.treeGeometries
     if (!tree) throw new Error('Tree geometry could not be assembled')
     this.farCard = farCardGeometry(tree)
+    for (const [variant, geometry] of this.treeGeometries.entries())
+      if (takesStep(variant)) geometry.userData.far = this.farPlant(variant, false)
     this.farShrubs = farShrub.cards.flatMap((cards, index) => {
       const shrub = shrubs[index]
       return shrub ? [farShrubGeometry(shrub, cards)] : []
@@ -1228,9 +1232,10 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
   farPlant(variant: number, winter: boolean): FarPlant {
     const low = variant >= 2 && variant < 4
     const shrub = low && !winter ? this.farShrubs[variant - 2] : undefined
-    if (shrub) return { geometry: shrub, low }
+    const from = stepFrom(variant, winter)
+    if (shrub) return { geometry: shrub, low, from }
     const [across = 0, up = 0] = atlasShift(variant)
-    return { geometry: this.farCard, tile: [across, up], low }
+    return { geometry: this.farCard, tile: [across, up], low, from }
   }
   use(pictures: Scene['trees'], lift = 0) {
     this.lift.value = lift

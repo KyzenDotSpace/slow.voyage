@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { BufferSwap } from './buffer-swap'
-import { drawRank, rankObject } from './draw-order'
+import { drawRank } from './draw-order'
 import { crownRun, ShadowCover, ShadowReach, shadowLayer } from './shadow-layer'
 import { leavesOnly } from './shrub-stems'
 import { finished, type Steps } from './steps'
@@ -30,6 +30,7 @@ export const viewBands = {
   sorted: 3,
   grain: 1,
   batch: 512,
+  middle: 2048,
 } as const
 
 export type ViewBand = (typeof viewBands.names)[number]
@@ -51,10 +52,17 @@ const shelfRank = {
   shade: drawRank.plants,
 } as const
 
+export function passRank(pass: Shelf, bush: boolean): number {
+  const rank = shelfRank[pass]
+  if (pass === 'mirror' || pass === 'shade') return rank
+  return bush === (pass === 'far') ? rank + 0.5 : rank
+}
+
 export interface FarPlant {
   geometry: THREE.BufferGeometry
   tile?: readonly [number, number]
   low?: boolean
+  from?: number | undefined
 }
 
 export const passLayer: Record<Shelf, number> = {
@@ -107,6 +115,7 @@ interface Pool {
   mesh: THREE.InstancedMesh
   shift: THREE.InstancedBufferAttribute
   tile: THREE.InstancedBufferAttribute | null
+  thin: boolean
   sign: number
   round: number
   owners: (Held | null)[]
@@ -123,6 +132,7 @@ interface Kind {
   source: THREE.InstancedMesh
   material: THREE.Material
   geometry: THREE.BufferGeometry
+  thin: boolean
   pools: Partial<Record<Shelf, Pool>>
   picks: Record<Shelf, Picks>
 }
@@ -153,6 +163,7 @@ const lifted = {
   matrices: new Float32Array(0),
   shifts: new Float32Array(0),
   colors: new Float32Array(0),
+  tiles: new Float32Array(0),
   owners: [] as (Held | null)[],
   seats: [] as number[],
 }
@@ -164,6 +175,7 @@ function makeRoom(count: number) {
   lifted.matrices = new Float32Array(size * 16)
   lifted.shifts = new Float32Array(size * 2)
   lifted.colors = new Float32Array(size * 3)
+  lifted.tiles = new Float32Array(size * 2)
 }
 
 function keyOf(mesh: THREE.InstancedMesh) {
@@ -371,13 +383,14 @@ export class TreePool {
     this.keepShades(source, shades)
   }
   private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: boolean) {
+    const step: FarPlant | null = far ?? mesh.geometry.userData.far ?? null
     const source: Source = {
       mesh,
       crown,
       fading: false,
-      far,
+      far: step,
       key: keyOf(mesh),
-      farKey: far ? `far/${far.geometry.id}/${(mesh.material as THREE.Material).id}` : '',
+      farKey: step ? `far/${step.geometry.id}/${(mesh.material as THREE.Material).id}` : '',
       count: -1,
       matrices: -1,
       colors: -1,
@@ -451,7 +464,8 @@ export class TreePool {
       .setFromMatrixPosition(camera.matrixWorld)
       .sub(root.setFromMatrixPosition(this.parent.matrixWorld))
     const lens = (camera.projectionMatrix.elements[5] as number) / treePooling.lens
-    const near = treePooling.far * Math.max(1, lens)
+    const zoom = Math.max(1, lens)
+    const distant = treePooling.far * zoom
     const shading = light.castShadow
     if (shading) {
       light.updateWorldMatrix(true, false)
@@ -481,7 +495,8 @@ export class TreePool {
       this.survey(source)
       source.kind ??= this.kindOf(source.key, source, source.mesh.geometry)
       const { far } = source
-      if (far) source.thin ??= this.kindOf(source.farKey, source, far.geometry)
+      const near = (far?.from ?? treePooling.far) * zoom
+      if (far) source.thin ??= this.kindOf(source.farKey, source, far.geometry, true)
       const { kind, thin } = source
       for (const cell of source.cells) {
         if (!source.crown) kind.picks.mirror.push(cell)
@@ -490,7 +505,9 @@ export class TreePool {
           const depth = far ? depthOf(cell.box, this.spot, ahead) : 0
           cell.far = depth > (cell.far ? near : near * treePooling.hold)
           if (!thin || !cell.far) kind.picks[viewBands.names[cell.band] as ViewBand].push(cell)
-          else if (!far?.low || depth < fogged) thin.picks.far.push(cell)
+          else if (far?.from && !far.low && depth < distant) thin.picks.wood.push(cell)
+          else if (!far?.low || depth < Math.max(fogged, far.from ? distant : 0))
+            thin.picks.far.push(cell)
         }
       }
     }
@@ -538,9 +555,10 @@ export class TreePool {
     for (const { box } of shade.cells) shade.box.union(box)
   }
   private enqueue() {
-    for (let band = 0; band < viewBands.sorted; band++)
+    for (const [band, name] of viewBands.names.entries())
       for (const kind of this.kinds.values()) {
-        const pool = kind.pools[viewBands.names[band] as ViewBand]
+        if (band >= viewBands.sorted && !kind.thin) continue
+        const pool = kind.pools[name]
         if (!pool || pool.waiting || pool.owners.length < 2) continue
         pool.waiting = true
         this.queue.push(pool)
@@ -555,7 +573,8 @@ export class TreePool {
       this.queue.shift()
       pool.waiting = false
       left -= count
-      if (count > 1 && count <= viewBands.batch * 2) this.sortSeats(pool, count)
+      if (count > 1 && count <= (pool.thin ? viewBands.middle : viewBands.batch * 2))
+        this.sortSeats(pool, count)
     }
   }
   private sortSeats(pool: Pool, count: number) {
@@ -564,6 +583,7 @@ export class TreePool {
     const matrices = mesh.instanceMatrix.array as Float32Array
     const shifts = shift.array as Float32Array
     const colors = mesh.instanceColor?.array as Float32Array
+    const tiles = pool.tile?.array as Float32Array | undefined
     const x = this.spot.x - mesh.position.x
     const z = this.spot.z - mesh.position.z
     const keys = lifted.keys.subarray(0, count)
@@ -586,6 +606,7 @@ export class TreePool {
       lifted.matrices.set(matrices.subarray(0, count * 16))
       lifted.shifts.set(shifts.subarray(0, count * 2))
       lifted.colors.set(colors.subarray(0, count * 3))
+      if (tiles) lifted.tiles.set(tiles.subarray(0, count * 2))
       for (let slot = 0; slot < count; slot++) {
         const from = (keys[slot] as number) % seating
         if (from === slot) continue
@@ -593,6 +614,8 @@ export class TreePool {
           matrices[slot * 16 + k] = lifted.matrices[from * 16 + k] as number
         for (let k = 0; k < 2; k++) shifts[slot * 2 + k] = lifted.shifts[from * 2 + k] as number
         for (let k = 0; k < 3; k++) colors[slot * 3 + k] = lifted.colors[from * 3 + k] as number
+        if (tiles)
+          for (let k = 0; k < 2; k++) tiles[slot * 2 + k] = lifted.tiles[from * 2 + k] as number
         const owner = lifted.owners[from] as Held
         const seat = lifted.seats[from] as number
         owner.slots[seat] = slot
@@ -637,13 +660,19 @@ export class TreePool {
       return cell
     })
   }
-  private kindOf(key: string, { mesh, material }: Source, geometry: THREE.BufferGeometry) {
+  private kindOf(
+    key: string,
+    { mesh, material }: Source,
+    geometry: THREE.BufferGeometry,
+    thin = false,
+  ) {
     let kind = this.kinds.get(key)
     if (!kind) {
       kind = {
         source: mesh,
         material,
         geometry,
+        thin,
         pools: {},
         picks: {
           beside: new Picks(),
@@ -888,7 +917,11 @@ export class TreePool {
     pool.ahead.matrices.renew(ranges, lay('matrices'))
     pool.ahead.shift.renew(ranges, lay('shifts'))
   }
-  private open({ source, material, geometry: shape }: Kind, pass: Shelf, total: number): Pool {
+  private open(
+    { source, material, geometry: shape, thin }: Kind,
+    pass: Shelf,
+    total: number,
+  ): Pool {
     const geometry = new THREE.BufferGeometry()
     geometry.setIndex(shape.index)
     for (const [name, attribute] of Object.entries(shape.attributes))
@@ -905,7 +938,7 @@ export class TreePool {
     }
     const mesh = new THREE.InstancedMesh(geometry, material, 0)
     mesh.name = `tree-pool-${pass}`
-    rankObject(mesh, shelfRank[pass])
+    mesh.userData.drawRank = passRank(pass, shape.userData.leaves !== undefined)
     mesh.frustumCulled = false
     mesh.layers.set(passLayer[pass])
     mesh.castShadow = pass === 'shade'
@@ -917,6 +950,7 @@ export class TreePool {
       mesh,
       shift: new THREE.InstancedBufferAttribute(new Float32Array(0), 2),
       tile: null,
+      thin,
       sign: 0,
       round: 0,
       owners: [],
@@ -945,7 +979,7 @@ export class TreePool {
       )
     pool.shift = streamed(new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2))
     mesh.geometry.setAttribute('treeShift', pool.shift)
-    if (pass === 'far') {
+    if (pool.thin) {
       pool.tile = streamed(new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2))
       mesh.geometry.setAttribute('atlasShift', pool.tile)
     }
