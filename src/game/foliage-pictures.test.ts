@@ -135,7 +135,7 @@ test('a new landscape keeps its old tree atlas until its own pictures arrive, an
 test('far trees share one light card and far bushes keep five of their eight', () => {
   const foliage = new Foliage('summer')
   expect(foliage.treeGeometries.map((geometry) => geometry.index?.count)).toEqual([
-    162, 168, 84, 84, 168, 144,
+    216, 228, 84, 84, 228, 180,
   ])
   for (const shrub of foliage.treeGeometries.slice(2, 4)) expect(shrub.userData.leaves).toBe(48)
   layCardRows(foliage.farCard, cardRows([0.390625, 0.234375, 0.1171875, 0.2734375], 0.45))
