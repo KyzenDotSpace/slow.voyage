@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import { type CragTones, cragLook } from './crag'
+import { drawRank, rankMaterial } from './draw-order'
 import { MeadowMaterial } from './ground'
 import { landscapeProfiles } from './landscapes'
 import type { Waterfall } from './waterfalls'
@@ -47,5 +48,5 @@ roughnessFactor *= 1.0 - ${cragLook.gloss.toFixed(2)} * cragStain;`,
     )
   }
   material.customProgramCacheKey = () => `${key}-waterfall-crag`
-  return material
+  return rankMaterial(material, drawRank.verge) as MeadowMaterial
 }

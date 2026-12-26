@@ -731,6 +731,7 @@ export class Terrain {
         })),
         ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
       ]),
+      ...this.open.far.specimens(),
       ...(this.birds ? [{ material: this.birds.material, instanced: true, tinted: true }] : []),
     ]
   }
@@ -1461,6 +1462,7 @@ export class Terrain {
     const prefetch = lead > 0 ? { x: this.world.road(s + lead).x, s: s + lead, reach: lead } : null
     this.open.field.under =
       !moved && this.carpeted(x, s) ? Number.NEGATIVE_INFINITY : lodGuard.under
+    this.open.far.aim(x, s)
     this.open.field.update(x, s, floor, prefetch)
     setFarGround(this.open.field.layout.reach, this.world.road(s).y)
     this.scenery.update(x, s, floor, prefetch)

@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { cragMaterial, cragTones } from './crag-surface'
+import { drawRank, rankOf } from './draw-order'
 import { MeadowMaterial } from './ground'
 import { stretchWaterfalls, type Waterfall } from './waterfalls'
 import { defaults, World } from './world'
@@ -56,4 +57,11 @@ test('a crag in the woods takes the shade of the woodland floor around it', () =
     expect(grove).toBeGreaterThanOrEqual(0)
     expect(grove).toBeLessThanOrEqual(1)
   }
+})
+
+test('the rock behind a fall is drawn before the hill it stands in front of', () => {
+  const material = cragMaterial(ground, texture, defaults, false)
+  const rank = rankOf({ object: new THREE.Mesh(), material, z: 0.99 })
+  expect(rank).toBeGreaterThan(drawRank.beside)
+  expect(rank).toBeLessThan(drawRank.ground)
 })

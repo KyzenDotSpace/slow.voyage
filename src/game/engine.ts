@@ -1747,6 +1747,7 @@ export class RoadEngine {
       this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
     this.dressGround(refresh, budget.detail)
+    if (refresh && this.rendered) void this.terrain.open.far.warm((far) => this.compileAside(far))
     this.minimap.drawEvery = budget.detail === 'low' ? 3 : 2
     if (roadChange) this.water.shore?.reset()
     if (vehicleChange) this.swapVehicle()
