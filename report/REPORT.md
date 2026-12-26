@@ -8,13 +8,14 @@
 | 24 land/24-long-drive | 9a19ea711c23 | 75b47567be19b939b193aa74f5d67bb2ff4e9917 | 5239 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 25 land/25-lean-ground | 827cb2ca89d4 | 040f602e3bfb32fadda9f91a5796012b5911df91 | 5386 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 | 23 land/23-long-drive | e1695d92daef | a1c98940d7c758d97a475f68039ba03d6bb7394f | 5139 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 24 land/24-hold | 2d0fb493176b | 75b47567be19b939b193aa74f5d67bb2ff4e9917 | 5239 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 
 A count stands in the table only when that run has ended.
 
-- land/21 is on main now as 7f22d16 (#461). Its tree there is the one checked here.
-- The next steps came again in another order, as land/22-corner and land/23-hold.
-- land/23-hold has the same tree as land/23-corner, letter for letter. Both were checked.
-- The branches from land/24 on are checked one after the other as they come. A line is added when its check has ended.
+- The stack was put into another order twice while the checks ran. So some steps stand in the table under an old and a new name. Rows with the same tree hold the same files.
+- A branch that was only moved onto a newer main, with the same tree as a row here, is not checked again. land/23-long-drive moved to 0d712632ab62 in this way.
+- On main now with the tree that was checked here: land/21-blur as #461 and land/22-corner as #462.
+- The branches are checked one after the other as they come. A line is added when its check has ended.
 
 ## Failures
 
