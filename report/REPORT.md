@@ -54,7 +54,19 @@ One small thing beside the task: at 1,024 m the origin step itself changes the c
 
 ## c. Unit tests in one process
 
-Not ended yet.
+`bun test --timeout 60000 src scripts` on land/21, two runs side by side, each in its own folder. Both ended by themselves before the limit of 40 minutes. The runs on land/18 never ended, so the three repaired files work.
+
+| Run | Result | Minutes |
+| --- | --- | --- |
+| 1 | 5113 passed, 3 failed | 38 |
+| 2 | 5113 passed, 3 failed | 37 |
+
+The same three cases fail in both runs. All three pass in the normal check, which runs every file apart from the others. So nothing here speaks against landing. They are leftovers of other test files, not faults of the game:
+
+1. light-uniforms.test.ts, "every shared light uniform of the renderer is known". The code that sets up cloud shade and terrain light adds four names of its own to the shared light list of three.js. A test file that calls it before leaves them there. cloud-shade.test.ts is one: `bun test src/game/cloud-shade.test.ts src/game/light-uniforms.test.ts` fails every time.
+2. arrivals.test.ts, both cases, 60 s each. The list of loads under way in arrivals.ts is shared. Tests with a stand-in page start picture loads that never end, and these cases then wait for them.
+
+light-list.patch repairs the first. It leaves out only the four names of the project. A patch for the second follows.
 
 ## Cost
 

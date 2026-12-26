@@ -1,0 +1,18 @@
+diff --git a/src/game/light-uniforms.test.ts b/src/game/light-uniforms.test.ts
+index a524581..8da52c4 100644
+--- a/src/game/light-uniforms.test.ts
++++ b/src/game/light-uniforms.test.ts
+@@ -25,8 +25,12 @@ function rig() {
+ describe('light uniforms', () => {
+   test('every shared light uniform of the renderer is known', () => {
+     const samplers = ['ltc_1', 'ltc_2']
++    const ours = ['cloudShade', 'cloudSlant', 'terrainLightMap', 'terrainLightFrame']
+     const known = Object.keys(UniformsLib.lights).filter(
+-      (name) => !samplers.includes(name) && !/ShadowMap$|^spotLightMap$|^probes/.test(name),
++      (name) =>
++        !samplers.includes(name) &&
++        !ours.includes(name) &&
++        !/ShadowMap$|^spotLightMap$|^probes/.test(name),
+     )
+     expect(known.filter((name) => !lightUniforms.has(name))).toEqual([])
+   })
