@@ -6,12 +6,12 @@ import { poleGeometries, type UtilityPole, utilityLayout } from './utility'
 
 const focal = 1 / Math.tan((55 * Math.PI) / 360)
 
-test('a far pole never draws thinner than a pixel at any distance or picture height', () => {
+test('a far pole draws one and a half pixels wide, so it covers a steady three samples at any distance', () => {
   for (const lines of [360, 720, 1080, 2160])
     for (let distance = 1; distance < 900; distance += 7) {
       const pixel = (2 * distance) / (focal * lines)
       const wide = 2 * (utilityLayout.crown + slenderGrowth(distance, lines, focal))
-      expect(wide / pixel).toBeGreaterThan(1.19)
+      expect(wide / pixel).toBeCloseTo(Math.max(1.5, (2 * utilityLayout.crown) / pixel), 5)
     }
 })
 

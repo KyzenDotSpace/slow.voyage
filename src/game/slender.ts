@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-export const slenderLook = { half: 0.6, spared: 0.1, mark: 2 } as const
+export const slenderLook = { half: 0.75, spared: 0.1, mark: 2 } as const
 
 export function markSlender(geometry: THREE.BufferGeometry) {
   const normal = geometry.getAttribute('normal')
