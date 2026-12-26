@@ -53,6 +53,7 @@ import { crossingSnow } from './crossing-build'
 import { crossingLayout, shelterAt, underRoof } from './crossings'
 import { hideDamage, showDamage } from './damage-cards'
 import { crackLook, type GlintSource } from './damage-view'
+import { skipDarkLamps } from './dark-lamps'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { type CollisionSet, Director, sceneryField } from './director'
@@ -779,6 +780,7 @@ export class RoadEngine {
     this.crossfade = new SceneCrossfade(canvas)
     fitShadowsToSurfaces()
     shadeTerrain()
+    skipDarkLamps()
     keepBumpsFinite()
     developOnFilm()
     scatterAir()
