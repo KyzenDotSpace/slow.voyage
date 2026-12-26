@@ -108,6 +108,7 @@ import { prepareBatching, SectionBatch } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { shoreMaterial, villageClearing } from './shores'
+import { furnitureMaterial } from './slender'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, mergeSteps, type Steps, sift } from './steps'
@@ -358,7 +359,7 @@ export class Terrain {
   roadMaterial: THREE.MeshStandardMaterial
   edgeMaterial: THREE.MeshStandardMaterial
   railMaterial: THREE.MeshStandardMaterial
-  furnitureMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
+  furnitureMaterial = furnitureMaterial()
   wireMaterial = wireMaterial()
   reflectorMaterial = new THREE.MeshStandardMaterial({
     color: '#ffd27a',
