@@ -312,12 +312,12 @@ const mountains: Landform = (ground, x, s, distance, seed) => {
 
 const moor: MoorTones = {
   grass: '#958c74',
-  heather: '#2d3429',
-  bloom: '#6a5080',
+  heather: '#30363a',
+  bloom: '#7560a6',
   bracken: '#6a4d33',
-  moss: '#54633c',
+  moss: '#56643f',
   peat: '#2c231a',
-  crag: '#7a7e80',
+  crag: '#959ba2',
   path: '#94825f',
   breakup: 0.25,
 }
