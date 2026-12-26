@@ -32,14 +32,19 @@ export interface VehicleModel {
     gear?: number,
     dt?: number,
   ): void
+  buildShell?: (() => void) | null
   dispose(): void
 }
 
-export function createVehicleModel(settings: Settings, software = false): VehicleModel {
+export function createVehicleModel(
+  settings: Settings,
+  software = false,
+  awaiting = false,
+): VehicleModel {
   if (settings.vehicle === 'motorcycle') return new MotorcycleModel(settings, software)
   const body = software ? null : bodyFor(settings)
   if (isLoftVehicle(settings.vehicle)) return new LoftCarModel(settings, software, body)
-  return new CarModel(settings, software, body)
+  return new CarModel(settings, software, body, awaiting)
 }
 
 export const vehicleArrival = { duration: 0.55, lift: 0.12, shrink: 0.03 }

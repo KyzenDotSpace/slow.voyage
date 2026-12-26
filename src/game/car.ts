@@ -14,6 +14,7 @@ import { createPaint } from './paint'
 import { glassFace, reflectSkyline } from './skyline'
 import { subdividePlanarSurface } from './surface-subdivide'
 import type { WheelState } from './suspension'
+import { tireDimensions } from './tire-dimensions'
 import { textured } from './trim'
 import { vehicleMetrics } from './vehicles'
 import type { Settings } from './world'
@@ -44,7 +45,8 @@ export class CarModel {
   wheelRadii: number[] = []
   headlightPositions: [number, number, number][]
   cabinSteering: THREE.Object3D | undefined
-  constructor(settings: Settings, software = false, body: CarBody | null = null) {
+  buildShell: (() => void) | null = null
+  constructor(settings: Settings, software = false, body: CarBody | null = null, awaiting = false) {
     const dimensions = vehicleMetrics[settings.vehicle]
     const geometry = wheelGeometry(settings.vehicle, body)
     this.wheelbase = dimensions.wheelbase
@@ -99,199 +101,214 @@ export class CarModel {
         ? [side * busLayout.headlights.x, busLayout.headlights.y, busLayout.headlights.z]
         : [side * 0.553, 0.77, carFrontDepth(0.77, side * 0.553) - 0.025],
     )
-    if (isBus) {
-      const mirror = doorGlassMaterial()
-      this.materials.push(mirror)
-      this.exterior.add(
-        createBusBody({
-          paint: this.body,
+    const shell = () => {
+      if (isBus) {
+        const mirror = doorGlassMaterial()
+        this.materials.push(mirror)
+        this.exterior.add(
+          createBusBody({
+            paint: this.body,
+            glass,
+            trim: black,
+            metal: chrome,
+            mirror,
+            well: wheelWell,
+            brake: this.brake,
+            lights: this.lights,
+            plate,
+          }),
+        )
+      } else {
+        this.exterior.add(
+          createCarBody(this.wheelbase, this.wheelRadius, this.body, black, wheelWell),
+        )
+        const cabin = createCarCabin(
+          isRoadster,
+          this.body,
           glass,
-          trim: black,
-          metal: chrome,
-          mirror,
-          well: wheelWell,
-          brake: this.brake,
-          lights: this.lights,
-          plate,
-        }),
-      )
-    } else {
-      this.exterior.add(
-        createCarBody(this.wheelbase, this.wheelRadius, this.body, black, wheelWell),
-      )
-      const cabin = createCarCabin(
-        isRoadster,
-        this.body,
-        glass,
-        black,
-        upholstery,
-        settings.rightHandDrive,
-      )
-      this.exterior.add(cabin)
-      this.cabinSteering = cabin.getObjectByName('exterior-steering-wheel')
-    }
-    if (!isBus) {
-      const rearSurface = (y: number, x: number) => carRearDepth(y, x, this.wheelbase)
-      const endPanel = (
-        points: [number, number][],
-        material: THREE.Material,
-        direction = 1,
-        depth = 0.018,
-      ) => {
-        const mesh = carSurface(
-          points.map(([x, y]) => [x, y, 0]),
-          [0, 0, direction],
-          material,
+          black,
+          upholstery,
+          settings.rightHandDrive,
         )
-        const geometry = subdividePlanarSurface(mesh.geometry, 0.065)
-        mesh.geometry.dispose()
-        const positions = geometry.getAttribute('position')
-        for (let i = 0; i < positions.count; i++) {
-          const x = positions.getX(i),
-            y = positions.getY(i)
-          positions.setZ(
-            i,
-            (direction > 0 ? rearSurface(y, x) : carFrontDepth(y, x)) + direction * depth,
-          )
-        }
-        const normals = geometry.getAttribute('normal')
-        const normal = new THREE.Vector3()
-        for (let vertex = 0; vertex < positions.count; vertex++) {
-          carEndNormal(
-            positions.getY(vertex),
-            positions.getX(vertex),
-            this.wheelbase,
-            direction,
-            normal,
-          )
-          normals.setXYZ(vertex, normal.x, normal.y, normal.z)
-        }
-        mesh.geometry = geometry
-        this.exterior.add(mesh)
+        this.exterior.add(cabin)
+        this.cabinSteering = cabin.getObjectByName('exterior-steering-wheel')
       }
-      {
-        const rows = [
-          [0.38, 0.56],
-          [0.44, 0.68],
-          [0.5, 0.705],
-          [0.56, 0.71],
-          [0.65, 0.62],
-        ] as const
-        const geometry = new THREE.BufferGeometry()
-        const fractions = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1]
-        geometry.setAttribute(
-          'position',
-          new THREE.Float32BufferAttribute(
-            rows.flatMap(([y, width]) =>
-              fractions.flatMap((fraction) => {
-                const x = width * fraction
-                return [x, y, rearSurface(y, x) + 0.014]
-              }),
-            ),
-            3,
-          ),
-        )
-        const indices: number[] = []
-        for (let i = 0; i < rows.length - 1; i++) {
-          for (let j = 0; j < fractions.length - 1; j++) {
-            const n = i * fractions.length + j,
-              next = n + fractions.length
-            indices.push(n, n + 1, next, n + 1, next + 1, next)
+      if (!isBus) {
+        const rearSurface = (y: number, x: number) => carRearDepth(y, x, this.wheelbase)
+        const endPanel = (
+          points: [number, number][],
+          material: THREE.Material,
+          direction = 1,
+          depth = 0.018,
+        ) => {
+          const mesh = carSurface(
+            points.map(([x, y]) => [x, y, 0]),
+            [0, 0, direction],
+            material,
+          )
+          const geometry = subdividePlanarSurface(mesh.geometry, 0.065)
+          mesh.geometry.dispose()
+          const positions = geometry.getAttribute('position')
+          for (let i = 0; i < positions.count; i++) {
+            const x = positions.getX(i),
+              y = positions.getY(i)
+            positions.setZ(
+              i,
+              (direction > 0 ? rearSurface(y, x) : carFrontDepth(y, x)) + direction * depth,
+            )
           }
+          const normals = geometry.getAttribute('normal')
+          const normal = new THREE.Vector3()
+          for (let vertex = 0; vertex < positions.count; vertex++) {
+            carEndNormal(
+              positions.getY(vertex),
+              positions.getX(vertex),
+              this.wheelbase,
+              direction,
+              normal,
+            )
+            normals.setXYZ(vertex, normal.x, normal.y, normal.z)
+          }
+          mesh.geometry = geometry
+          this.exterior.add(mesh)
         }
-        geometry.setIndex(indices)
-        geometry.computeVertexNormals()
-        this.exterior.add(new THREE.Mesh(geometry, diffuser))
-      }
-      endPanel(
-        [
-          [-0.65, 0.25],
-          [0.65, 0.25],
-          [0.56, 0.43],
-          [-0.56, 0.43],
-        ],
-        black,
-        -1,
-      )
-      for (const side of [-1, 1]) {
+        {
+          const rows = [
+            [0.38, 0.56],
+            [0.44, 0.68],
+            [0.5, 0.705],
+            [0.56, 0.71],
+            [0.65, 0.62],
+          ] as const
+          const geometry = new THREE.BufferGeometry()
+          const fractions = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1]
+          geometry.setAttribute(
+            'position',
+            new THREE.Float32BufferAttribute(
+              rows.flatMap(([y, width]) =>
+                fractions.flatMap((fraction) => {
+                  const x = width * fraction
+                  return [x, y, rearSurface(y, x) + 0.014]
+                }),
+              ),
+              3,
+            ),
+          )
+          const indices: number[] = []
+          for (let i = 0; i < rows.length - 1; i++) {
+            for (let j = 0; j < fractions.length - 1; j++) {
+              const n = i * fractions.length + j,
+                next = n + fractions.length
+              indices.push(n, n + 1, next, n + 1, next + 1, next)
+            }
+          }
+          geometry.setIndex(indices)
+          geometry.computeVertexNormals()
+          this.exterior.add(new THREE.Mesh(geometry, diffuser))
+        }
         endPanel(
           [
-            [side * 0.29, 0.856],
-            [side * 0.75, 0.856],
-            [side * 0.72, 0.786],
-            [side * 0.325, 0.786],
-          ],
-          black,
-        )
-        endPanel(
-          [
-            [side * 0.32, 0.839],
-            [side * 0.728, 0.839],
-            [side * 0.71, 0.814],
-            [side * 0.335, 0.814],
-          ],
-          this.brake,
-          1,
-          0.021,
-        )
-        endPanel(
-          [
-            [side * 0.31, 0.815],
-            [side * 0.73, 0.815],
-            [side * 0.72, 0.763],
-            [side * 0.33, 0.763],
+            [-0.65, 0.25],
+            [0.65, 0.25],
+            [0.56, 0.43],
+            [-0.56, 0.43],
           ],
           black,
           -1,
         )
-        endPanel(
-          [
-            [side * 0.335, 0.802],
-            [side * 0.708, 0.802],
-            [side * 0.701, 0.773],
-            [side * 0.346, 0.773],
-          ],
-          this.lights,
-          -1,
-          0.021,
-        )
+        for (const side of [-1, 1]) {
+          endPanel(
+            [
+              [side * 0.29, 0.856],
+              [side * 0.75, 0.856],
+              [side * 0.72, 0.786],
+              [side * 0.325, 0.786],
+            ],
+            black,
+          )
+          endPanel(
+            [
+              [side * 0.32, 0.839],
+              [side * 0.728, 0.839],
+              [side * 0.71, 0.814],
+              [side * 0.335, 0.814],
+            ],
+            this.brake,
+            1,
+            0.021,
+          )
+          endPanel(
+            [
+              [side * 0.31, 0.815],
+              [side * 0.73, 0.815],
+              [side * 0.72, 0.763],
+              [side * 0.33, 0.763],
+            ],
+            black,
+            -1,
+          )
+          endPanel(
+            [
+              [side * 0.335, 0.802],
+              [side * 0.708, 0.802],
+              [side * 0.701, 0.773],
+              [side * 0.346, 0.773],
+            ],
+            this.lights,
+            -1,
+            0.021,
+          )
+        }
       }
     }
     const axles = [geometry.wheelbase / 2, -geometry.wheelbase / 2]
     for (const [axle, z] of axles.entries())
       for (const side of [-1, 1]) {
         const pivot = new THREE.Group(),
-          spin = isBus
-            ? createBusWheel(side, tire, chrome, black)
-            : createCarWheel(settings.vehicle, tire, chrome, black)
+          spin = new THREE.Group()
         const radius = geometry.radius[1 - axle] ?? this.wheelRadius
         const track = geometry.track[1 - axle] ?? dimensions.trackWidth
         pivot.position.set(side * track * 0.5, radius, z)
+        if (isBus) spin.position.x = -side * tireDimensions.bus.inset
         pivot.add(spin)
-        batchMeshes(spin)
         this.wheels.push(spin)
         this.wheelPivots.push(pivot)
         this.wheelRadii.push(radius)
         this.exterior.add(pivot)
       }
-    if (this.cabinSteering instanceof THREE.Group) batchMeshes(this.cabinSteering)
-    batchMeshes(this.exterior, [
-      ...this.wheelPivots,
-      ...(this.cabinSteering ? [this.cabinSteering] : []),
-    ])
+    const shadows = (root: THREE.Object3D) =>
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.castShadow =
+            o.material !== glass &&
+            (Array.isArray(o.material) || !o.material.transparent) &&
+            !textured(o.material)
+          o.receiveShadow = true
+        }
+      })
+    this.buildShell = () => {
+      this.buildShell = null
+      shell()
+      for (const [index, spin] of this.wheels.entries()) {
+        const made = isBus
+          ? createBusWheel(index % 2 ? 1 : -1, tire, chrome, black)
+          : createCarWheel(settings.vehicle, tire, chrome, black)
+        spin.add(...made.children)
+        batchMeshes(spin)
+      }
+      if (this.cabinSteering instanceof THREE.Group) batchMeshes(this.cabinSteering)
+      batchMeshes(this.exterior, [
+        ...this.wheelPivots,
+        ...(this.cabinSteering ? [this.cabinSteering] : []),
+      ])
+      shadows(this.exterior)
+    }
+    if (!awaiting) this.buildShell()
     this.bonnet = createBonnet(settings, this.body, black, software)
     this.materials.push(...this.bonnet.materials)
     this.firstPerson = this.bonnet.group
     this.group.add(this.exterior, this.firstPerson)
-    this.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow =
-          o.material !== glass &&
-          (Array.isArray(o.material) || !o.material.transparent) &&
-          !textured(o.material)
-        o.receiveShadow = true
-      }
-    })
+    shadows(this.firstPerson)
   }
   setExteriorVisible(visible: boolean) {
     if (this.exteriorVisible === visible) return

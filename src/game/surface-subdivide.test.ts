@@ -84,3 +84,19 @@ test('repeated subdivisions are reused but handed out as independent copies', ()
   const finer = subdividePlanarSurface(new THREE.ShapeGeometry(shape), 0.1)
   expect(finer.getAttribute('position').count).toBeGreaterThan(positions.count)
 })
+
+test('a subdivided pane keeps its exact points and triangles', () => {
+  const pane = new THREE.Shape([
+    new THREE.Vector2(-1, 0),
+    new THREE.Vector2(-0.7, 0.5),
+    new THREE.Vector2(0.8, 0.55),
+    new THREE.Vector2(1.1, 0.05),
+  ])
+  const surface = subdividePlanarSurface(new THREE.ShapeGeometry(pane), 0.09)
+  const points = surface.getAttribute('position').array as Float32Array
+  const corners = Uint32Array.from(surface.index?.array ?? [])
+  const sum = (values: Float32Array | Uint32Array) =>
+    Bun.hash.crc32(new Uint8Array(values.slice().buffer)).toString(16)
+  expect([points.length, corners.length]).toEqual([2043, 3840])
+  expect([sum(points), sum(corners)]).toEqual(['9cc03226', '41f19b73'])
+})

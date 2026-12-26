@@ -1,16 +1,35 @@
 import * as THREE from 'three'
 
-const subdivided = new Map<string, THREE.BufferGeometry>()
+interface Shaped {
+  position: ArrayLike<number>
+  index: ArrayLike<number> | null
+  surface: THREE.BufferGeometry
+}
+
+const subdivided = new Map<string, Shaped[]>()
+const edgeSpan = 2 ** 26
+
+function alike(a: ArrayLike<number> | null, b: ArrayLike<number> | null) {
+  if (!a || !b) return a === b
+  if (a.length !== b.length) return false
+  for (let at = 0; at < a.length; at++) if (a[at] !== b[at]) return false
+  return true
+}
 
 export function subdividePlanarSurface(source: THREE.BufferGeometry, edgeLength: number) {
   if (!Number.isFinite(edgeLength) || edgeLength <= 0)
     throw new Error('Surface edge length must be positive and finite')
-  const key = `${edgeLength}|${source.getAttribute('position').array.join(',')}|${source.index?.array.join(',') ?? ''}`
-  let surface = subdivided.get(key)
-  if (!surface) {
-    surface = subdivide(source, edgeLength)
-    subdivided.set(key, surface)
-  }
+  const position = source.getAttribute('position').array
+  const index = source.index?.array ?? null
+  const key = `${edgeLength}|${position.length}|${index?.length ?? 0}|${position[0]}|${position[1]}`
+  const held = subdivided.get(key) ?? []
+  const known = held.find(
+    (shaped) => alike(shaped.position, position) && alike(shaped.index, index),
+  )
+  if (known) return known.surface.clone()
+  const surface = subdivide(source, edgeLength)
+  held.push({ position: position.slice(), index: index?.slice() ?? null, surface })
+  subdivided.set(key, held)
   return surface.clone()
 }
 
@@ -23,9 +42,9 @@ function subdivide(source: THREE.BufferGeometry, edgeLength: number) {
   let triangles = source.index
     ? Array.from(source.index.array)
     : Array.from({ length: attribute.count }, (_, index) => index)
-  const edgeKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`)
+  const edgeKey = (a: number, b: number) => (a < b ? a * edgeSpan + b : b * edgeSpan + a)
   for (;;) {
-    const midpoints = new Map<string, number>()
+    const midpoints = new Map<number, number>()
     for (let index = 0; index < triangles.length; index += 3) {
       for (let edge = 0; edge < 3; edge++) {
         const a = triangles[index + edge]

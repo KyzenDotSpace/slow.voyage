@@ -1,8 +1,15 @@
 import { landmarksBetween } from './landmarks'
 import { landscapeProfiles } from './landscapes'
+import {
+  blankSurvey,
+  type MapCorner,
+  type MapSurvey,
+  mapCorner,
+  mapGrid,
+  surveyRow,
+} from './minimap-survey'
 import { roadCoordinates } from './road'
 import type { Scene } from './scenes/scene'
-import { woodlandCoverage } from './woodland'
 import { angleDifference, clamp, type Settings, shoreHeight, type World } from './world'
 
 export const minimapLayout = {
@@ -11,8 +18,7 @@ export const minimapLayout = {
   radius: 82,
   range: 320,
   carDrop: 0.42,
-  cells: 140,
-  cell: 10,
+  ...mapGrid,
   refresh: 150,
   rowsPerStep: 8,
   paintCost: 0.12,
@@ -175,8 +181,9 @@ export class Minimap {
   private context: CanvasRenderingContext2D | null = null
   private raster: Raster | null = null
   private build: RasterBuild | null = null
-  private heights = new Float32Array(minimapLayout.cells * minimapLayout.cells)
-  private woods = new Float32Array(minimapLayout.cells * minimapLayout.cells)
+  private heights = blankSurvey().heights
+  private woods = blankSurvey().woods
+  private survey: MapSurvey | null = null
   private pixels = new Uint8ClampedArray(minimapLayout.cells * minimapLayout.cells * 4)
   private image: ImageData | null = null
   private frame = 0
@@ -209,6 +216,7 @@ export class Minimap {
   }
 
   invalidate() {
+    this.survey = null
     this.raster = null
     this.build = null
     this.previous = null
@@ -219,6 +227,26 @@ export class Minimap {
     if (!this.context || !this.target) return
     this.advanceRaster(pose)
     if (this.frame++ % this.drawEvery === 0 && this.changed(pose)) this.draw(pose)
+  }
+
+  adopt(survey: MapSurvey) {
+    this.survey = survey
+  }
+
+  private surveyed(corner: MapCorner): RasterBuild {
+    const { survey } = this
+    this.survey = null
+    const near = minimapLayout.refresh / 2
+    if (
+      !survey ||
+      this.raster ||
+      Math.abs(survey.x - corner.x) > near ||
+      Math.abs(survey.s - corner.s) > near
+    )
+      return { ...corner, row: 0, painted: 0, mean: 0 }
+    this.heights = survey.heights
+    this.woods = survey.woods
+    return { x: survey.x, s: survey.s, row: minimapLayout.cells, painted: 0, mean: 0 }
   }
 
   private advanceRaster(pose: MapPose) {
@@ -233,28 +261,13 @@ export class Minimap {
       !this.raster ||
       Math.abs(this.raster.x + span / 2 - view.x) > refresh ||
       Math.abs(this.raster.s + span / 2 - view.s) > refresh
-    if (stale && !this.build)
-      this.build = {
-        x: Math.round((aim.x - span / 2) / cell) * cell,
-        s: Math.round((aim.s - span / 2) / cell) * cell,
-        row: 0,
-        painted: 0,
-        mean: 0,
-      }
+    if (stale && !this.build) this.build = this.surveyed(mapCorner(aim))
     const build = this.build
     if (!build) return
-    const settings = this.world.settings
     let budget = this.raster ? rasterRows(moved < refresh ? moved : 0) : Number.POSITIVE_INFINITY
     const { heights, woods } = this
-    for (; budget > 0 && build.row < cells; budget--, build.row++) {
-      const s = build.s + (cells - build.row - 0.5) * cell
-      for (let column = 0; column < cells; column++) {
-        const x = build.x + (column + 0.5) * cell
-        const index = build.row * cells + column
-        heights[index] = this.world.height(x, s)
-        woods[index] = woodlandCoverage(x, s, settings.seed, settings.landscape)
-      }
-    }
+    for (; budget > 0 && build.row < cells; budget--, build.row++)
+      surveyRow(this.world, build, build.row, heights, woods)
     if (build.row < cells) return
     if (build.painted === 0) {
       let total = 0
