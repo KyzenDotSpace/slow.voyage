@@ -197,19 +197,16 @@ export function* houseSteps(
 
 export function packCasters(casters: readonly Caster[]) {
   const packed = new Float64Array(casters.length * stride)
-  for (const [index, caster] of casters.entries())
-    packed.set(
-      [
-        caster.x,
-        caster.s,
-        caster.ground,
-        caster.slopeX,
-        caster.slopeS,
-        caster.width,
-        caster.height,
-      ],
-      index * stride,
-    )
+  let at = 0
+  for (const caster of casters) {
+    packed[at++] = caster.x
+    packed[at++] = caster.s
+    packed[at++] = caster.ground
+    packed[at++] = caster.slopeX
+    packed[at++] = caster.slopeS
+    packed[at++] = caster.width
+    packed[at++] = caster.height
+  }
   return packed
 }
 

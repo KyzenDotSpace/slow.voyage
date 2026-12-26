@@ -169,7 +169,10 @@ test('while driving, no frame samples and paints more of the map than its share'
       advance.call(map, { x: world.road(s).x, s, yaw: 0 })
       const raster = Reflect.get(map, 'raster')
       if (frame === 0) continue
-      if (raster !== last) rasters++
+      if (raster !== last) {
+        rasters++
+        expect(painted).toBe(0)
+      }
       last = raster
       expect(samples / cells + painted * paintCost).toBeLessThanOrEqual(rasterRows(step) + 1)
     }

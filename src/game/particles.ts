@@ -330,6 +330,9 @@ export class Particles {
       this.data[slot * stride + 3] = -1e5
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride, 1)
     this.buffer.setUsage(THREE.DynamicDrawUsage)
+    this.buffer.onUpload(() => {
+      this.cleared = false
+    })
     for (const [index, name] of ['start', 'motion', 'tone', 'shape'].entries())
       geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, index * 4))
     geometry.instanceCount = 0
@@ -395,7 +398,6 @@ export class Particles {
     if (!this.cleared)
       for (const [slot, count] of spans) this.buffer.addUpdateRange(slot * stride, count * stride)
     if (this.cleared || spans.length) this.buffer.needsUpdate = true
-    this.cleared = false
     this.emitted = 0
     this.first = this.last = -1
     this.wrapped = false
@@ -493,7 +495,7 @@ export class Particles {
     if (this.first < 0) return
     const buffer = this.buffer
     buffer.clearUpdateRanges()
-    if (this.cleared) this.cleared = false
+    if (this.cleared) buffer.clearUpdateRanges()
     else if (this.emitted >= this.capacity) buffer.addUpdateRange(0, this.capacity * stride)
     else if (this.last < this.first) {
       buffer.addUpdateRange(this.first * stride, (this.capacity - this.first) * stride)

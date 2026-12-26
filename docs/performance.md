@@ -540,4 +540,6 @@ program with its layout of corners, so a frame can take 60 ms with little script
 - The mirror takes on two new kinds of drawing a frame.
 - Models of people, animals and cars are taken apart in slices after the first frames.
 - After an origin step only living particles and visible tyre marks are sent again.
-- Garages and the far houses are built in steps that pause.
+- Garages, tunnel portals and the far houses are built in steps that pause.
+- The shore map waits one frame when the origin steps, so that it does not meet the tyre marks.
+- What is drawn for the first time after the start is spread over frames, two kinds a frame.
