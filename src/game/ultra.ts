@@ -17,6 +17,7 @@ import {
   cinemaLook,
   cloudShading,
   dayToe,
+  lightFormat,
   reflectionTrace,
   shaftDaylight,
   shaftsGlow,
@@ -33,7 +34,7 @@ import {
   nightChunk,
   rainShare,
 } from './grade'
-import { lensChunk, sunOnScreen } from './lens'
+import { lensChunk, lensVertex, sunOnScreen } from './lens'
 import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
@@ -83,6 +84,8 @@ void main() {
   }
 }
 
+type MipLevels = 'downsamplingMipmaps' | 'upsamplingMipmaps'
+
 class GlowEffect extends BloomEffect {
   active = true
   bright = new BrightMaterial()
@@ -104,6 +107,20 @@ class GlowEffect extends BloomEffect {
     if (!this.active) return
     this.bright.uniforms.texel?.value.set(1 / inputBuffer.width, 1 / inputBuffer.height)
     super.update(renderer, inputBuffer)
+  }
+
+  lighten(renderer: THREE.WebGLRenderer) {
+    const blur = this.mipmapBlurPass as unknown as Record<MipLevels, THREE.WebGLRenderTarget[]>
+    const { renderTarget } = this.luminancePass as unknown as Record<
+      'renderTarget',
+      THREE.WebGLRenderTarget
+    >
+    for (const { texture } of [
+      renderTarget,
+      ...blur.downsamplingMipmaps,
+      ...blur.upsamplingMipmaps,
+    ])
+      lightFormat(texture, renderer)
   }
 
   show(active: boolean) {
@@ -252,14 +269,13 @@ uniform float white;
 uniform float toe;
 uniform float night;
 uniform float golden;
-${exposureChunk}
 ${gradeChunk}
 ${dayChunk}
 ${nightChunk}
 ${goldenChunk}
 ${lensChunk}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 light = (inputColor.rgb + sunFlare(inputBuffer, uv)) * exposureScale();
+  vec3 light = (inputColor.rgb + sunFlare(uv)) * exposed;
   vec3 color = clamp(CustomToneMapping(light), 0.0, 1.0);
   vec3 display = pow(color, vec3(0.4545));
   display = mix(display, display * display * (3.0 - 2.0 * display), contrast);
@@ -269,6 +285,14 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   outputColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
 }`,
       {
+        vertexShader: `
+uniform sampler2D inputBuffer;
+${exposureChunk}
+${lensVertex}
+void mainSupport(const in vec2 uv) {
+  flareSeen = sunSeen(inputBuffer);
+  exposed = exposureScale();
+}`,
         uniforms: new Map<string, THREE.Uniform>([['gradeLut', new THREE.Uniform(lut)]]),
       },
     )
@@ -301,9 +325,29 @@ export function spareGlass(material: THREE.ShaderMaterial) {
   material.needsUpdate = true
 }
 
+const occlusionRow = 'for(int y = -1; y <= 1; y++) {'
+
+export function trimLookup(material: THREE.ShaderMaterial) {
+  material.fragmentShader = material.fragmentShader.replace(
+    occlusionRow,
+    `${occlusionRow}
+                if (x * y != 0) continue;`,
+  )
+}
+
 function buffer() {
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
+    depthBuffer: false,
+  })
+  target.texture.generateMipmaps = false
+  return target
+}
+
+function gradedBuffer() {
+  const target = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.UnsignedByteType,
+    colorSpace: THREE.SRGBColorSpace,
     depthBuffer: false,
   })
   target.texture.generateMipmaps = false
@@ -331,7 +375,7 @@ export class UltraPipeline {
   private grade = new GradeEffect(this.exposure, this.lut)
   private frame = 0
   private shaded = buffer()
-  private graded = buffer()
+  private graded = gradedBuffer()
   private size = new THREE.Vector2()
   private occlusion: N8AOPostPass
   private lens = new LensEffect()
@@ -356,7 +400,9 @@ export class UltraPipeline {
     occlusion.aoRadius = ultraLook.occlusionRadius
     occlusion.distanceFalloff = ultraLook.occlusionFalloff
     occlusion.intensity = ultraLook.occlusionStrength
+    trimLookup(this.occlusion.effectCompositerQuad.material)
     spareGlass(this.occlusion.effectCompositerQuad.material)
+    this.occlusion.copyQuad.render = () => {}
     this.develop = new EffectPass(
       camera,
       this.lens,
@@ -379,6 +425,7 @@ export class UltraPipeline {
       pass.initialize(renderer, alpha, THREE.HalfFloatType)
       if (depth) pass.setDepthTexture(depth)
     }
+    this.glow.lighten(renderer)
   }
 
   tune(scale: number) {
@@ -391,7 +438,6 @@ export class UltraPipeline {
     const height = Math.max(1, Math.round(this.size.y * this.scale))
     if (this.scene.width === width && this.scene.height === height) return
     this.scene.setSize(width, height)
-    this.shaded.setSize(width, height)
     this.graded.setSize(width, height)
     for (const pass of [this.occlusion, this.develop, this.smooth]) pass.setSize(width, height)
     this.shafts.resize(width, height)
@@ -408,7 +454,7 @@ export class UltraPipeline {
       let source = this.scene
       if (this.occlusion.enabled) {
         this.occlusion.render(renderer, source, this.shaded)
-        source = this.shaded
+        source = this.occlusion.outputTargetInternal
       }
       const lens = this.lens
       lens.rush.value = this.shutter.sample(camera, this.rush)

@@ -94,6 +94,7 @@ import {
   frameStrained,
   GpuClock,
   graphicsBudget,
+  PlainFrame,
   renderWait,
   snapToShadowTexels,
   softwareRelief,
@@ -292,6 +293,7 @@ export const cabinLight = {
 export class RoadEngine {
   renderer: THREE.WebGLRenderer
   antialiasing: SoftwareAntialias | null
+  plain: PlainFrame
   cinema: CinematicPipeline | null = null
   ultra: UltraPipeline | null = null
   mirror: ReflectionProbe | null = null
@@ -790,6 +792,7 @@ export class RoadEngine {
     textureDetail.anisotropy = budget.anisotropy
     this.antialiasing = budget.software ? new SoftwareAntialias() : null
     this.software = budget.software
+    this.plain = new PlainFrame(this.renderer, !budget.software && !this.limited)
     this.shadowQuality = this.settings.quality
     this.quality.reset(budget.software ? holdPlan.softwareSlow : holdPlan.slow)
     if (!budget.software) {
@@ -1818,6 +1821,7 @@ export class RoadEngine {
     this.lamps.setLevel(level)
     const solid = this.sky.material.uniforms.solid
     if (solid) solid.value = this.cinema || this.ultra ? 0 : 1
+    if (this.cinema || this.ultra) this.plain.rest()
     this.terrain.coverEdges(!!(this.cinema || this.ultra))
   }
   probe() {
@@ -3399,7 +3403,7 @@ export class RoadEngine {
       this.gpuClock?.end()
     } else {
       this.gpuClock?.begin()
-      this.renderer.render(this.scene, this.camera)
+      this.plain.render(this.scene, this.camera)
       this.gpuClock?.end()
     }
     this.camera.position.z = eye
@@ -3474,6 +3478,7 @@ export class RoadEngine {
     this.sun.shadow.dispose()
     this.audio.dispose()
     this.antialiasing?.dispose()
+    this.plain.dispose()
     this.cinema?.dispose()
     this.warmth?.drop()
     this.mirror?.dispose()

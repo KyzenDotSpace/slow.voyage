@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 
 export const shaftLook = {
-  steps: 28,
+  steps: 14,
   reach: 110,
   density: 0.004,
   forward: 0.68,
@@ -39,15 +39,42 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`
 
-const marchShader = `
-uniform sampler2D depth;
+export function shaftMarch(steps: number) {
+  return `
 uniform sampler2DShadow sunShadow;
 uniform mat4 shadowMatrix;
-uniform mat4 unprojection;
 uniform mat4 cameraWorld;
 uniform vec3 sunDirection;
 uniform float shadowed;
+float shaftScatter(vec3 point, float far, float start) {
+  vec3 eye = cameraWorld[3].xyz;
+  vec3 ray = normalize(mat3(cameraWorld) * point);
+  float stride = far / ${steps.toFixed(1)};
+  float travelled = start * stride;
+  float lit = 0.0;
+  float shade = 0.0;
+  for (int index = 0; index < ${steps}; index++) {
+    vec4 coord = shadowMatrix * vec4(eye + ray * travelled, 1.0);
+    bool inside = all(greaterThan(coord.xyz, vec3(0.0))) && all(lessThan(coord.xyz, vec3(1.0)));
+    float tap = inside && shadowed > 0.5 ? texture(sunShadow, coord.xyz) : 1.0;
+    lit += tap;
+    shade += 1.0 - tap;
+    travelled += stride;
+  }
+  float broken = smoothstep(${shaftLook.broken[0].toFixed(2)}, ${shaftLook.broken[1].toFixed(2)}, shade / ${steps.toFixed(1)});
+  float cosine = dot(ray, sunDirection);
+  float forward = ${shaftLook.forward.toFixed(3)};
+  float lobe = (1.0 - forward * forward) / pow(1.0 + forward * forward - 2.0 * forward * cosine, 1.5);
+  float phase = min(${shaftLook.peak.toFixed(2)}, ${shaftLook.forwardShare.toFixed(3)} * lobe + ${(1 - shaftLook.forwardShare).toFixed(3)});
+  return phase * (1.0 - exp(-${shaftLook.density.toFixed(4)} * far * lit / ${steps.toFixed(1)})) * mix(${shaftLook.openVeil.toFixed(2)}, 1.0, broken);
+}`
+}
+
+const marchShader = `
+uniform sampler2D depth;
+uniform mat4 unprojection;
 varying vec2 vUv;
+${shaftMarch(shaftLook.steps)}
 float marchNoise(vec2 pixel) {
   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
@@ -57,27 +84,7 @@ void main() {
   vec3 point = view.xyz / view.w;
   float reach = ${shaftLook.reach.toFixed(1)};
   float far = value >= 1.0 ? reach : min(length(point), reach);
-  vec3 eye = cameraWorld[3].xyz;
-  vec3 ray = normalize(mat3(cameraWorld) * point);
-  float stride = far / ${shaftLook.steps.toFixed(1)};
-  float travelled = marchNoise(gl_FragCoord.xy) * stride;
-  float lit = 0.0;
-  float shade = 0.0;
-  for (int index = 0; index < ${shaftLook.steps}; index++) {
-    vec4 coord = shadowMatrix * vec4(eye + ray * travelled, 1.0);
-    bool inside = all(greaterThan(coord.xyz, vec3(0.0))) && all(lessThan(coord.xyz, vec3(1.0)));
-    float tap = inside && shadowed > 0.5 ? texture(sunShadow, coord.xyz) : 1.0;
-    lit += tap;
-    shade += 1.0 - tap;
-    travelled += stride;
-  }
-  float broken = smoothstep(${shaftLook.broken[0].toFixed(2)}, ${shaftLook.broken[1].toFixed(2)}, shade / ${shaftLook.steps.toFixed(1)});
-  float cosine = dot(ray, sunDirection);
-  float forward = ${shaftLook.forward.toFixed(3)};
-  float lobe = (1.0 - forward * forward) / pow(1.0 + forward * forward - 2.0 * forward * cosine, 1.5);
-  float phase = min(${shaftLook.peak.toFixed(2)}, ${shaftLook.forwardShare.toFixed(3)} * lobe + ${(1 - shaftLook.forwardShare).toFixed(3)});
-  float scatter = phase * (1.0 - exp(-${shaftLook.density.toFixed(4)} * far * lit / ${shaftLook.steps.toFixed(1)})) * mix(${shaftLook.openVeil.toFixed(2)}, 1.0, broken);
-  gl_FragColor = vec4(scatter, far / reach, 0.0, 1.0);
+  gl_FragColor = vec4(shaftScatter(point, far, marchNoise(gl_FragCoord.xy)), far / reach, 0.0, 1.0);
 }`
 
 const blurShader = `
@@ -100,6 +107,7 @@ void main() {
 
 function layer() {
   const target = new THREE.WebGLRenderTarget(1, 1, {
+    format: THREE.RGFormat,
     type: THREE.HalfFloatType,
     depthBuffer: false,
   })
@@ -115,13 +123,6 @@ vec3 shaftLight(vec2 uv) {
   return sunColor * texture2D(shafts, uv).r * shaftStrength;
 }
 `
-
-export function shaftUniforms() {
-  return {
-    shafts: { value: null as THREE.Texture | null },
-    shaftStrength: { value: 0 },
-  }
-}
 
 export class LightShafts {
   private layers = [layer(), layer()]
