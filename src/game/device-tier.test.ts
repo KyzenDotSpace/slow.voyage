@@ -10,6 +10,7 @@ import {
   recallTier,
   StrainVisit,
   startingTier,
+  strainedTier,
   strongDesktop,
   tierForScore,
   tierPlan,
@@ -236,4 +237,40 @@ test('strain keeps a strong desktop at high and works without storage', () => {
   const visit = new StrainVisit(null)
   visit.calm()
   expect(visit.strained('high', modest)).toBe('low')
+})
+
+test('one visit with an overloaded graphics card leaves the next start alone', () => {
+  const store = memoryStore()
+  const visit = new StrainVisit(store)
+  visit.dropped('high', desktop)
+  visit.dropped('high', desktop)
+  visit.calm()
+  expect(startingTier(store, desktop, () => 15)).toBe('ultra')
+})
+
+test('a second visit with an overloaded graphics card starts the next one lower', () => {
+  const store = memoryStore()
+  const morning = 1_000_000
+  new StrainVisit(store).dropped('high', desktop, morning)
+  new StrainVisit(store).dropped('high', desktop, morning + 1000)
+  expect(startingTier(store, desktop, () => 15, morning + 2000)).toBe('high')
+  new StrainVisit(store).calm(morning + 3000)
+  expect(startingTier(store, desktop, () => 15, morning + 4000)).toBe('high')
+  expect(startingTier(store, desktop, () => 15, morning + tierPlan.remembered)).toBe('ultra')
+})
+
+test('a good visit between two overloaded ones keeps the start level', () => {
+  const store = memoryStore()
+  new StrainVisit(store).dropped('high', desktop)
+  new StrainVisit(store).calm()
+  new StrainVisit(store).dropped('high', desktop)
+  expect(startingTier(store, desktop, () => 15)).toBe('ultra')
+})
+
+test('strain seen by the start probe picks a level and leaves no memory', () => {
+  const store = memoryStore()
+  expect(strainedTier('high', modest)).toBe('low')
+  expect(strainedTier('low', modest)).toBe('low')
+  expect(strainedTier('high', desktop)).toBe('high')
+  expect(store.getItem(tierPlan.storageKey)).toBeNull()
 })
