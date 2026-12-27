@@ -379,6 +379,7 @@ export const alpine: Scene = {
     aerial: 1.25,
     falloff: 900,
     valley: 0.6,
+    deck: { top: 84, floor: 70, swell: 10 },
   },
   landform: (relief, x, s, distance, seed) => {
     const away = share((Math.abs(distance) - massif.from) / massif.over)

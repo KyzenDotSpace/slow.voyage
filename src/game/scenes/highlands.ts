@@ -402,6 +402,7 @@ export const highlands: Scene = {
     aerial: 1.2,
     falloff: 260,
     valley: 0.6,
+    deck: { top: 13, floor: 6, swell: 5 },
     low: {
       fog: 0.3,
       haze: '#a8b2d4',

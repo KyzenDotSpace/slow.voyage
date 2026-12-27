@@ -110,4 +110,18 @@ test('snow on the road leaves the pressing to the road surface, snow off it take
   expect(trackSurface({ ...ground, onRoad: false, snow: false, damp: true })).toBe('mud')
   expect(trackSurface({ ...ground, onRoad: false, snow: false, verge: true })).toBe('dirt')
   expect(trackSurface({ ...ground, onRoad: false, snow: false })).toBe('grass')
+  expect(trackSurface({ ...ground, onRoad: false, snow: false, bare: true })).toBe('dirt')
+})
+
+test('ruts in dirt take the soil of the landscape and darken with the light', () => {
+  const marks = new SkidMarks()
+  marks.setGround('#6b4535', 0.3)
+  for (const z of [0, -1]) marks.trace(0, true, 0, 0, z, 0.2, 'dirt', 0.2)
+  const tint = marks.mesh.geometry.getAttribute('color')
+  expect(tint.getX(0)).toBeCloseTo(marks.soil.r, 2)
+  expect(tint.getX(0)).toBeGreaterThan(tint.getZ(0))
+  expect(marks.mesh.material.color.r).toBeCloseTo(0.3)
+  marks.setGround('#6b4535', 4)
+  expect(marks.mesh.material.color.r).toBe(1)
+  marks.dispose()
 })

@@ -47,13 +47,27 @@ export const effectsLayout = {
   wispOpacity: 0.75,
   wispCarry: 0.15,
   wispSunlit: 0.3,
-  dustCarry: 0.55,
-  dustOpacity: 0.65,
-  dustLife: [1, 1],
-  dustRise: [0.3, 1.1],
-  dustGrowth: [0.9, 0.5],
+  dustCarry: 0.5,
+  dustOpacity: 0.92,
+  dustLife: [1.1, 1.1],
+  dustRise: [0.4, 1.5],
+  dustGrowth: [1.4, 0.8],
+  dustMost: 2.7,
+  dustDry: 0.1,
+  dustGale: [24, 40, 0.35],
+  hangShare: 0.38,
+  hangLife: [3.4, 2.6],
+  hangCarry: 0.22,
+  hangGrowth: [2, 1.3],
+  hangRise: [0.7, 1.9],
+  hangOpacity: 0.7,
+  stoneRate: 30,
+  stoneLoose: [0.3, 0.85],
+  stoneStart: 4,
+  stoneFull: 18,
+  stoneSize: [0.007, 0.02],
   dustFling: [1.5, 3],
-  dustSunlit: 0.18,
+  dustSunlit: 0.36,
   shroud: 0.15,
   waist: 0.85,
   mist: 0.12,
@@ -84,7 +98,7 @@ export const chimneyLayout = {
   jitter: 0.12,
 } as const
 
-const plumeRates = { smoke: 70, dust: 80, spray: 300, splash: 340 } as const
+export const plumeRates = { smoke: 70, dust: 95, spray: 300, splash: 340 } as const
 const dropRates = { spray: 420, splash: 640 } as const
 
 const winds: Record<Settings['weather'], number> = {
@@ -131,6 +145,7 @@ export function wheelPlume(
     cover: number
     tyres: number
     damp?: number
+    soil?: number
     raining?: boolean
   },
 ) {
@@ -153,6 +168,7 @@ export function wheelPlume(
   const scrub = clamp01(
     (Math.abs(wheel.lateralSpeed ?? 0) - effectsLayout.scrubFrom) / effectsLayout.scrubSpan,
   )
+  const dry = ground.snowy ? 1 : clamp01(1 - (ground.soil ?? 0) / effectsLayout.dustDry)
   if (!wheel.onRoad) {
     const roost = clamp01((wheel.slip - effectsLayout.roostSlip) / effectsLayout.roostSpan)
     const drive = Math.max(pace, roost * effectsLayout.roostPace)
@@ -164,10 +180,18 @@ export function wheelPlume(
         drive ** 0.8 * effectsLayout.mireSpray * (1 + roost * 0.5 + scrub * effectsLayout.scrubMire)
       return out
     }
+    if (dry <= 0) return out
+    const [from, to, gale] = effectsLayout.dustGale
     out.kind = 'dust'
     out.roost = roost
-    out.strength =
-      drive * ground.cover * (1 + Math.min(1, wheel.slip) + scrub * effectsLayout.scrubDust)
+    out.strength = Math.min(
+      effectsLayout.dustMost,
+      drive *
+        ground.cover *
+        dry *
+        (1 + Math.min(1, wheel.slip) + scrub * effectsLayout.scrubDust) *
+        (1 + gale * clamp01((speed - from) / (to - from))),
+    )
     return out
   }
   const spin = Math.max(
@@ -194,12 +218,20 @@ export function wheelPlume(
     out.strength += Math.max(0, spin) * 0.4 + scrub * effectsLayout.scrubSpray
     return out
   }
-  const haze = ground.tyres * pace
+  const haze = ground.tyres * pace * dry
   if (haze <= effectsLayout.hazeFloor) return out
   out.kind = 'dust'
   out.strength = haze * effectsLayout.hazeShare
   out.reach = effectsLayout.hazeReach
   return out
+}
+
+export function stoneShare(plume: Plume, cover: number, speed: number, snowy: boolean) {
+  if (plume.kind !== 'dust' || plume.reach < 1 || snowy) return 0
+  const { stoneLoose, stoneStart, stoneFull } = effectsLayout
+  const loose = clamp01((cover - stoneLoose[0]) / (stoneLoose[1] - stoneLoose[0]))
+  const pace = clamp01((speed - stoneStart) / (stoneFull - stoneStart))
+  return Math.max(loose * pace, plume.roost * (0.4 + 0.6 * loose)) * Math.min(1.6, plume.strength)
 }
 
 export function scrubFling(lateral = 0) {
@@ -221,6 +253,7 @@ export class RoadEffects {
   private body = { front: 2, rear: 2, halfWidth: 0.9 }
   private carry = new Float32Array(16)
   private dropCarry = new Float32Array(16)
+  private stoneCarry = new Float32Array(16)
   private plume = stillPlume()
   private ground = {
     wet: false,
@@ -229,6 +262,7 @@ export class RoadEffects {
     cover: 0,
     tyres: 0,
     damp: 0,
+    soil: 0,
     raining: true,
   }
   private dust = new THREE.Color()
@@ -238,6 +272,7 @@ export class RoadEffects {
   private wispTone = new THREE.Color()
   private mist = new THREE.Color('#c2ccd2')
   private mire = new THREE.Color()
+  private stone = new THREE.Color()
   private drop = new THREE.Color('#c4d0d8')
   private spark = new THREE.Color()
   private emberRail = new THREE.Color(14, 6.5, 2)
@@ -272,6 +307,7 @@ export class RoadEffects {
     this.dust.set(tone.plume).lerp(this.sunlit, effectsLayout.dustSunlit)
     this.wispTone.copy(this.dust).lerp(this.sunlit, effectsLayout.wispSunlit)
     this.mire.set(tone.mud).lerp(this.mist, 0.45)
+    this.stone.set(tone.mud).lerp(this.dust, 0.35)
     this.verge.set(fieldTone(settings, 'gravel', '#b3ab9c', '#e8ecee'))
     this.verge.lerp(this.dust, 0.5)
     const footprint = bodyFootprint(settings)
@@ -301,6 +337,7 @@ export class RoadEffects {
     const ground = this.ground
     const wet = world.film.wet
     ground.damp = world.film.waterHere
+    ground.soil = world.film.here
     const shelter = p.shelter
     if (wet && shelter >= dripLayout.enter && this.covered < dripLayout.enter)
       this.dripping = dripLayout.seconds
@@ -314,7 +351,7 @@ export class RoadEffects {
       const wheel = wheels[index]
       if (!wheel) continue
       if (!active) {
-        this.carry[index] = this.dropCarry[index] = 0
+        this.carry[index] = this.dropCarry[index] = this.stoneCarry[index] = 0
         continue
       }
       ground.wet = wet && wheel.shelter < 0.5
@@ -376,51 +413,157 @@ export class RoadEffects {
             0.36 + plume.strength * 0.34,
             seconds,
           )
-        } else if (plume.kind === 'dust') {
-          const lift = Math.min(1, speed / effectsLayout.dustFull)
-          const reach = plume.reach
-          const fling =
-            plume.roost *
-            (effectsLayout.dustFling[0] + r3 * effectsLayout.dustFling[1]) *
-            (p.speed < -0.5 ? -1 : 1)
-          const fan = outward * (1.2 + r3 * 2.6 * lift) + push * (0.5 + r3)
-          const wisp = reach < 1
-          const lag = Math.random() * dt
-          particles.emit(
-            particleKind.dust,
-            x + r1 * 0.4 - moveX * lag,
-            y + (wisp ? effectsLayout.wispFloor : 0.2),
-            z + r2 * 0.4 - moveZ * lag,
-            wisp
-              ? moveX * effectsLayout.wispCarry + r1 * 0.3
-              : moveX * effectsLayout.dustCarry + r1 * 1.6 + rightX * fan - forwardX * fling,
-            (effectsLayout.dustRise[0] + r3 * effectsLayout.dustRise[1] * lift) * reach +
-              plume.roost * (0.3 + r3 * 0.8),
-            wisp
-              ? moveZ * effectsLayout.wispCarry + r2 * 0.3
-              : moveZ * effectsLayout.dustCarry + r2 * 1.6 + rightZ * fan - forwardZ * fling,
-            wisp
-              ? (2.4 + r3 * 2.4) * reach
-              : effectsLayout.dustLife[0] + r3 * effectsLayout.dustLife[1],
-            (0.5 + lift * 0.25) * (0.35 + 0.65 * reach) * (wisp ? 0.45 + r3 * 1.1 : 1 + r1 * 0.5),
-            wisp
-              ? (1.8 + lift * 0.8) * (0.35 + 0.65 * reach) * 0.6
-              : effectsLayout.dustGrowth[0] + lift * effectsLayout.dustGrowth[1],
-            wisp ? effectsLayout.wispFloor : 0.2,
-            wisp ? this.wispTone : this.tone,
-            Math.min(
-              effectsLayout.dustOpacity,
-              (0.26 + plume.strength * 0.36 + plume.roost * 0.1) *
-                (wisp ? effectsLayout.wispOpacity * (0.4 + Math.random() * 1.2) : 1),
-            ),
-            seconds,
-          )
-        }
+        } else if (plume.reach < 1) this.wisp(x, y, z, r1, r2, r3, moveX, moveZ, speed, seconds, dt)
+        else this.billow(plume, x, y, z, r1, r2, r3, outward, push, p, moveX, moveZ, seconds, dt)
       }
       this.carry[index] = carry
+      const thrown = stoneShare(plume, ground.cover, speed, this.snowy)
+      if (thrown > 0)
+        this.stones(index, thrown * share, x, y, z, outward, push, p, moveX, moveZ, seconds, dt)
+      else this.stoneCarry[index] = 0
     }
     this.sparks(p, active, moveX, moveZ, seconds, dt)
     particles.update(seconds)
+  }
+
+  private wisp(
+    x: number,
+    y: number,
+    z: number,
+    r1: number,
+    r2: number,
+    r3: number,
+    moveX: number,
+    moveZ: number,
+    speed: number,
+    seconds: number,
+    dt: number,
+  ) {
+    const { dustFull, dustRise, dustOpacity, wispCarry, wispFloor, wispOpacity, hazeReach } =
+      effectsLayout
+    const lift = Math.min(1, speed / dustFull)
+    const lag = Math.random() * dt
+    const girth = 0.35 + 0.65 * hazeReach
+    this.particles.emit(
+      particleKind.dust,
+      x + r1 * 0.4 - moveX * lag,
+      y + wispFloor,
+      z + r2 * 0.4 - moveZ * lag,
+      moveX * wispCarry + r1 * 0.3,
+      (dustRise[0] + r3 * dustRise[1] * lift) * hazeReach,
+      moveZ * wispCarry + r2 * 0.3,
+      (2.4 + r3 * 2.4) * hazeReach,
+      (0.5 + lift * 0.25) * girth * (0.45 + r3 * 1.1),
+      (1.8 + lift * 0.8) * girth * 0.6,
+      wispFloor,
+      this.wispTone,
+      Math.min(
+        dustOpacity,
+        (0.26 + this.plume.strength * 0.36) * wispOpacity * (0.4 + Math.random() * 1.2),
+      ),
+      seconds,
+    )
+  }
+
+  private billow(
+    plume: Plume,
+    x: number,
+    y: number,
+    z: number,
+    r1: number,
+    r2: number,
+    r3: number,
+    outward: number,
+    push: number,
+    p: CarPhysics,
+    moveX: number,
+    moveZ: number,
+    seconds: number,
+    dt: number,
+  ) {
+    const layout = effectsLayout
+    const lift = Math.min(1, Math.hypot(moveX, moveZ) / layout.dustFull)
+    const hang = Math.random() < layout.hangShare
+    const life = hang ? layout.hangLife : layout.dustLife
+    const growth = hang ? layout.hangGrowth : layout.dustGrowth
+    const rise = hang ? layout.hangRise : layout.dustRise
+    const carry = (hang ? layout.hangCarry : layout.dustCarry) * (0.75 + r3 * 0.5)
+    const fling =
+      plume.roost * (layout.dustFling[0] + r3 * layout.dustFling[1]) * (p.speed < -0.5 ? -1 : 1)
+    const fan = outward * (0.8 + Math.random() * 2.6 * lift) + push * (0.5 + r3)
+    const sin = Math.sin(p.yaw)
+    const cos = Math.cos(p.yaw)
+    const lag = Math.random() * dt
+    const churn = 1 + lift * 1.4
+    const fill = this.particles.rate < 1 ? 1.2 : 1
+    this.particles.emit(
+      particleKind.dust,
+      x + r1 * 0.4 - moveX * lag,
+      y + 0.2,
+      z + r2 * 0.4 - moveZ * lag,
+      moveX * carry + r1 * churn + cos * fan + sin * fling,
+      rise[0] + Math.random() * rise[1] * lift + plume.roost * (0.4 + r3 * 1.1),
+      moveZ * carry + r2 * churn - sin * fan + cos * fling,
+      (life[0] + Math.random() * life[1]) * (0.55 + 0.45 * Math.max(lift, plume.roost)),
+      (0.5 + lift * 0.2) * (1 + r1 * 0.5),
+      growth[0] + lift * growth[1],
+      0.2,
+      this.tone,
+      Math.min(
+        layout.dustOpacity,
+        (0.46 + Math.min(1, plume.strength) * 0.38 + plume.roost * 0.1) *
+          fill *
+          (hang ? layout.hangOpacity : 1),
+      ),
+      seconds - lag,
+    )
+  }
+
+  private stones(
+    index: number,
+    share: number,
+    x: number,
+    y: number,
+    z: number,
+    outward: number,
+    push: number,
+    p: CarPhysics,
+    moveX: number,
+    moveZ: number,
+    seconds: number,
+    dt: number,
+  ) {
+    const { stoneRate, stoneSize } = effectsLayout
+    let carry = (this.stoneCarry[index] ?? 0) + stoneRate * share * this.particles.rate * dt
+    const sin = Math.sin(p.yaw)
+    const cos = Math.cos(p.yaw)
+    const back = p.speed < -0.5 ? -1 : 1
+    while (carry >= 1) {
+      carry -= 1
+      const r1 = Math.random()
+      const r2 = Math.random()
+      const lag = Math.random() * dt
+      const keep = 0.25 + Math.random() * 0.5
+      const fling = this.plume.roost * (3 + r1 * 6) * back
+      const fan = outward * (0.3 + r2 * 1.8) + (Math.random() - 0.5) * 1.4 + push * r2
+      this.particles.emit(
+        particleKind.stone,
+        x - moveX * lag,
+        y + 0.06,
+        z - moveZ * lag,
+        moveX * keep + cos * fan + sin * fling,
+        1.2 + r1 * r1 * 3.6 + this.plume.roost * r2 * 1.6,
+        moveZ * keep - sin * fan + cos * fling,
+        0.9 + r1 * 0.7,
+        stoneSize[0] + r2 * r2 * r2 * (stoneSize[1] - stoneSize[0]),
+        0,
+        0.05,
+        this.stone,
+        1,
+        seconds - lag,
+      )
+    }
+    this.stoneCarry[index] = carry
   }
 
   private spray(

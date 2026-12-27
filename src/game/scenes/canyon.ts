@@ -534,6 +534,7 @@ export const canyon: Scene = {
     aerial: 1.1,
     falloff: 420,
     valley: 0.9,
+    low: { haze: '#fff4e4', sky: '#d8f0ff' },
   },
   landform: canyonLand,
   groundDetail: 2,

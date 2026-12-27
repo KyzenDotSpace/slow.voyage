@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { sharpness } from './graphics'
-import { stockTurf } from './leafage'
+import { lowSunGlow, stockTurf } from './leafage'
 import type { Leafage } from './scenes/scene'
 import { random, type Season } from './world'
 
@@ -50,15 +50,21 @@ export const petalLook = { white: [0.62, 0.62, 0.56], yellow: [0.66, 0.5, 0.06] 
 export function turfUniforms() {
   return {
     turfTone: { value: new THREE.Vector3(...stockTurf.tone) },
+    turfThrough: { value: stockTurf.through as number },
     turfLook: {
       value: new THREE.Vector4(stockTurf.worn, stockTurf.sparse, stockTurf.through, stockTurf.keep),
     },
   }
 }
 
+export function backlightTurf(turf: ReturnType<typeof turfUniforms>, golden: number) {
+  turf.turfLook.value.z = turf.turfThrough.value * (1 + lowSunGlow.turf * golden)
+}
+
 export function gradeTurf(turf: ReturnType<typeof turfUniforms>, leafage: Leafage | null) {
   const { tone, keep, worn, sparse, through } = leafage?.turf ?? stockTurf
   turf.turfTone.value.set(...tone)
+  turf.turfThrough.value = through
   turf.turfLook.value.set(worn, sparse, through, keep)
 }
 

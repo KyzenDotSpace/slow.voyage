@@ -13,29 +13,29 @@ export function sunDirection(height: number) {
 export type DayPhase = Exclude<Daylight, 'cycle'>
 
 const clearSkies: Record<DayPhase, string> = {
-  dawn: '#5d82b6',
+  dawn: '#5285b6',
   day: '#4d86c8',
-  sunset: '#4d7fa6',
+  sunset: '#4a80b4',
   dusk: '#253358',
   night: '#080f1b',
 }
 const clearHorizons: Record<DayPhase, string> = {
-  dawn: '#e6cbbf',
+  dawn: '#e4cdb4',
   day: '#c6dbea',
-  sunset: '#f4bd7e',
+  sunset: '#e0caa0',
   dusk: '#bd8c84',
   night: '#30435e',
 }
 const clearClouds: Record<DayPhase, string> = {
   dawn: '#f7d9c8',
   day: '#f6f7f7',
-  sunset: '#f1cba4',
+  sunset: '#f8dfc6',
   dusk: '#8d7f93',
   night: '#35465e',
 }
 const lowSuns: Partial<Record<DayPhase, string>> = {
   dawn: '#ffcf9f',
-  sunset: '#ffbd78',
+  sunset: '#ffcf99',
   dusk: '#ff9c7c',
   night: '#9db8e6',
 }
@@ -63,13 +63,15 @@ export const lightBalance = {
   fillWhitening: 0.25,
   lowSunFill: '#93a59c',
   lowSunNeutral: 0.45,
+  goldenFill: '#86a0c2',
+  goldenNeutral: 0.6,
   bounce: 0.5,
   environment: 0.16,
 }
 export const clearFill: Record<DayPhase, number> = {
-  dawn: 0.75,
+  dawn: 0.88,
   day: 0.45,
-  sunset: 0.53,
+  sunset: 0.86,
   dusk: 2.4,
   night: 0.6,
 }
@@ -92,6 +94,27 @@ export const mistBanks = {
   night: 0.4,
   cycle: 0,
 } as const
+export const valleyDecks = {
+  dawn: 1,
+  sunset: 0.8,
+  dusk: 0.6,
+  day: 0,
+  night: 0,
+  cycle: 0,
+  clear: 0,
+  overcast: 0,
+  fog: 0,
+  rain: 0.9,
+  storm: 0.5,
+  nightShare: 0.4,
+} as const
+export const deckLifts: Record<DayPhase, number> = {
+  dawn: 1,
+  day: 0.85,
+  sunset: 0.88,
+  dusk: 0.92,
+  night: 1,
+}
 const exposures: Record<DayPhase, number> = {
   dawn: 1.05,
   day: 1,
@@ -99,10 +122,11 @@ const exposures: Record<DayPhase, number> = {
   dusk: 1,
   night: 0.94,
 }
+const goldenExposures: Partial<Record<DayPhase, number>> = { dawn: 1.2, sunset: 1.32 }
 const clearGlow: Record<DayPhase, number> = {
-  dawn: 1.2,
+  dawn: 0.5,
   day: 0.8,
-  sunset: 1.4,
+  sunset: 0.42,
   dusk: 0.9,
   night: 0.35,
 }
@@ -122,12 +146,14 @@ function mixColor(from: string, to: string, amount: number) {
   return `#${scratch.set(from).lerp(scratchTarget.set(to), amount).getHexString()}`
 }
 
-function coolFill(color: string, zenithShare: number) {
+function coolFill(color: string, zenithShare: number, golden: number) {
   const { zenithShare: usual, lowSunZenith, lowSunFill, lowSunNeutral } = lightBalance
+  const { goldenFill, goldenNeutral } = lightBalance
   return mixColor(
     color,
-    lowSunFill,
-    ((zenithShare - usual) / (lowSunZenith - usual)) * lowSunNeutral,
+    mixColor(lowSunFill, goldenFill, golden),
+    ((zenithShare - usual) / (lowSunZenith - usual)) *
+      (lowSunNeutral + (goldenNeutral - lowSunNeutral) * golden),
   )
 }
 
@@ -152,6 +178,7 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
       : lowSun.includes(phase)
         ? lightBalance.lowSunZenith
         : lightBalance.clearZenith
+  const golden = phase === 'dawn' || phase === 'sunset' ? 1 : 0
   const twilight = phase === 'dawn' ? 0.8 : phase === 'dusk' ? 0.35 : 1
   const sky = covered
     ? shaded(storm ? '#5e6e78' : raining ? '#6f838e' : '#8c9da6', clearSkies.night)
@@ -181,8 +208,9 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     moon: night ? 1 : 0,
     sky,
     horizon,
-    skyFill: coolFill(mixColor(horizon, sky, zenithShare), zenithShare),
+    skyFill: coolFill(mixColor(horizon, sky, zenithShare), zenithShare, golden),
     zenithShare,
+    golden,
     cloudColor: covered
       ? shaded(storm ? '#7c8b92' : raining ? '#9dafb4' : '#d0d9d7', clearClouds.night)
       : clearClouds[phase],
@@ -192,13 +220,20 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     fill:
       ambient * (covered && !night ? coveredFill : clearFill[phase]) +
       direct * veil * sunElevation(sunHeights[phase]),
-    exposure: night ? exposures.night : exposures[phase],
+    exposure: (covered ? undefined : goldenExposures[phase]) ?? exposures[phase],
     fog: Math.max(
       night ? 0.0018 : phase === 'dawn' ? 0.00102 : phase === 'dusk' ? 0.0012 : 0.0009,
       weather === 'fog' ? 0.008 : storm ? 0.004 : raining ? 0.0032 : covered ? 0.0018 : 0,
     ),
     clouds: night ? (covered ? 0.8 : 0.05) : covered ? 1 : phase === 'dusk' ? 0.4 : 0.5,
     mist: (covered ? mistBanks[weather] : mistBanks[phase]) * (night ? mistBanks.night : 1),
+    deck: covered
+      ? valleyDecks[weather] * (night ? valleyDecks.nightShare : 1)
+      : valleyDecks[phase],
+    deckRain: valleyDecks.rain * (night ? valleyDecks.nightShare : 1),
+    deckTop: deckLifts[phase],
+    deckFloor: 0,
+    deckSwell: 0,
     wet: raining && season !== 'winter',
     snow: raining && season === 'winter',
     airDensity: openAir.density as number,
@@ -249,7 +284,11 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
     ...profile,
     horizon,
     sky,
-    skyFill: coolFill(mixColor(horizon, sky, profile.zenithShare), profile.zenithShare),
+    skyFill: coolFill(
+      mixColor(horizon, sky, profile.zenithShare),
+      profile.zenithShare,
+      profile.golden,
+    ),
     sun: tinted(profile.sun, air.sun),
     sunlight: profile.sunlight * (air.sunlight ?? 1),
     ambient: profile.ambient * (air.ambient ?? 1),
@@ -263,6 +302,11 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
     airDensity: profile.airDensity * (air.aerial ?? 1),
     airFalloff: air.falloff ? 1 / air.falloff : profile.airFalloff,
     valleyHaze: air.valley ?? profile.valleyHaze,
+    deck: air.deck ? profile.deck * (1 - (1 - (air.deck.clear ?? 1)) * (1 - profile.veil)) : 0,
+    deckRain: air.deck ? profile.deckRain : 0,
+    deckTop: profile.deckTop * (air.deck?.top ?? 0),
+    deckFloor: air.deck?.floor ?? 0,
+    deckSwell: air.deck?.swell ?? 0,
   })
 }
 

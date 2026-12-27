@@ -537,6 +537,7 @@ export const desert: Scene = {
     aerial: 1.2,
     falloff: 320,
     valley: 0.5,
+    low: { haze: '#fff4e2', sky: '#dcf4ff' },
   },
   landform,
   leafage: {

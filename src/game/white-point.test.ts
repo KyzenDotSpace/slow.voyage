@@ -107,8 +107,8 @@ const leans: Record<
   Record<keyof typeof hours, readonly [redOverGreen: number, blueOverGreen: number]>
 > = {
   highlands: {
-    dawn: [3, -9],
-    sunset: [10, -17],
+    dawn: [1, -3],
+    sunset: [2, -5],
     dusk: [-1, -12],
     night: [-9, 12],
     overcast: [-3, -9],
@@ -117,8 +117,8 @@ const leans: Record<
     fog: [-3, -8],
   },
   alpine: {
-    dawn: [13, -9],
-    sunset: [24, -21],
+    dawn: [10, -2],
+    sunset: [11, -6],
     dusk: [0, -6],
     night: [-5, 7],
     overcast: [-3, -5],
@@ -127,8 +127,8 @@ const leans: Record<
     fog: [-3, -4],
   },
   desert: {
-    dawn: [14, -11],
-    sunset: [25, -21],
+    dawn: [10, -3],
+    sunset: [11, -6],
     dusk: [1, -8],
     night: [-3, 2],
     overcast: [0, -12],
@@ -137,8 +137,8 @@ const leans: Record<
     fog: [0, -12],
   },
   forest: {
-    dawn: [7, -11],
-    sunset: [15, -20],
+    dawn: [3, -4],
+    sunset: [4, -6],
     dusk: [2, -12],
     night: [-5, 6],
     overcast: [2, -15],
@@ -147,8 +147,8 @@ const leans: Record<
     fog: [2, -16],
   },
   canyon: {
-    dawn: [15, -10],
-    sunset: [26, -20],
+    dawn: [11, -3],
+    sunset: [12, -6],
     dusk: [1, -7],
     night: [-4, 3],
     overcast: [1, -9],
@@ -157,8 +157,8 @@ const leans: Record<
     fog: [1, -8],
   },
   fjord: {
-    dawn: [14, -10],
-    sunset: [24, -20],
+    dawn: [11, -2],
+    sunset: [12, -5],
     dusk: [0, -7],
     night: [-5, 8],
     overcast: [-5, -6],
@@ -167,8 +167,8 @@ const leans: Record<
     fog: [-4, -5],
   },
   jungle: {
-    dawn: [10, -10],
-    sunset: [20, -22],
+    dawn: [6, -3],
+    sunset: [8, -6],
     dusk: [0, -7],
     night: [-6, 8],
     overcast: [-2, -10],

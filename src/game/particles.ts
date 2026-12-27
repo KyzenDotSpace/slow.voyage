@@ -1,7 +1,15 @@
 import * as THREE from 'three'
 import { pinToWorld } from './origin'
 
-export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4, vapour: 5 } as const
+export const particleKind = {
+  smoke: 0,
+  dust: 1,
+  mist: 2,
+  drop: 3,
+  spark: 4,
+  vapour: 5,
+  stone: 6,
+} as const
 
 export const sprayNear = [1.5, 4.5] as const
 export type ParticleKind = (typeof particleKind)[keyof typeof particleKind]
@@ -14,6 +22,17 @@ export const particleBudget: Record<EffectsLevel, { capacity: number; rate: numb
 }
 
 export const particleSoftness = 1
+
+export const dustLook = {
+  shade: 0.4,
+  rim: 2.4,
+  focus: 3.2,
+  dome: 1.35,
+  hollow: 4,
+  settle: 0.5,
+  crowd: [0.8, 5, 1.5],
+  faint: 0.02,
+} as const
 
 const stride = 16
 const vertexShader = `
@@ -33,6 +52,9 @@ uniform vec3 tailAcross;
 uniform float tailLevel;
 uniform vec3 drift;
 uniform float pixel;
+uniform float dustSettle;
+uniform vec3 dustCrowd;
+uniform float dustFaint;
 varying vec4 puffTone;
 varying vec4 puffShape;
 varying vec3 puffLamp;
@@ -42,6 +64,14 @@ varying vec3 puffWorld;
 varying vec2 puffRest;
 varying float puffSmear;
 varying vec3 puffDepth;
+float dustRoom(float reach, float turn) {
+  float gate = dustCrowd.x + turn * (dustCrowd.y - dustCrowd.x) * 0.75;
+  float open = smoothstep(gate, gate + (dustCrowd.y - dustCrowd.x) * 0.25, reach);
+  return open * mix(dustCrowd.z, 1.0, smoothstep(dustCrowd.x, dustCrowd.y, reach));
+}
+float dustSeen(float strength) {
+  return strength * smoothstep(dustFaint, dustFaint * 3.0, strength);
+}
 void main() {
   float age = time - start.w;
   float spent = age / motion.w;
@@ -52,6 +82,8 @@ void main() {
   float kind = floor(shape.z);
   bool vapour = kind == ${particleKind.vapour.toFixed(1)};
   if (vapour) kind = ${particleKind.mist.toFixed(1)};
+  bool stone = kind == ${particleKind.stone.toFixed(1)};
+  if (stone) kind = ${particleKind.drop.toFixed(1)};
   float seed = fract(shape.z);
   bool streak = kind > 2.5;
   float drag = kind < 0.5 ? 1.4 : kind < 1.5 ? 1.3 : kind < 2.5 ? 4.5 : kind < 3.5 ? 0.9 : 0.35;
@@ -69,7 +101,7 @@ void main() {
     if (age < landing) {
       place.y = start.y + rise * age - 4.905 * age * age;
       velocity.y = rise - 9.81 * age;
-    } else if (kind > 3.5) {
+    } else if (kind > 3.5 || stone) {
       float bounce = (9.81 * landing - rise) * 0.32;
       float after = age - landing;
       place.y = ground + max(0.0, bounce * after - 4.905 * after * after);
@@ -82,7 +114,7 @@ void main() {
       fade = 0.0;
     }
   } else {
-    float lift = vapour ? 0.16 : kind < 0.5 ? 0.7 : kind < 1.5 ? 0.22 : 0.35;
+    float lift = vapour ? 0.16 : kind < 0.5 ? 0.7 : kind < 1.5 ? dustSettle * (1.0 - 1.25 * spent) : 0.35;
     place.y += lift * age;
   }
   vec4 centre = modelViewMatrix * vec4(place, 1.0);
@@ -112,12 +144,13 @@ void main() {
     radius = reach;
   } else if (streak) {
     float girth = max(shape.x, -centre.z * pixel * 0.75);
-    float reach = clamp(pace * 0.011, girth, 0.2);
+    float reach = stone ? clamp(pace * 0.003, girth, girth * 2.2) : clamp(pace * 0.011, girth, 0.2);
     fine = shape.x / girth;
     offset = aim * (corner.y * reach) + vec2(aim.y, -aim.x) * (corner.x * girth);
     radius = reach;
   } else {
-    radius = shape.x * (0.45 + shape.y * (kind < 0.5 ? sqrt(spent) : 1.0 - exp(-age * 2.2)));
+    float swell = kind < 0.5 ? sqrt(spent) : kind < 1.5 ? 1.0 - exp(-age * 1.6) + age * 0.16 : 1.0 - exp(-age * 2.2);
+    radius = shape.x * (0.45 + shape.y * swell);
     if (vapour) {
       float turn = seed * 6.2832 + age * (seed - 0.5) * 2.2;
       float c = cos(turn);
@@ -156,18 +189,22 @@ void main() {
   }
   puffDepth = vec3(wisp ? -centre.z : -mvPosition.z, projectionMatrix[3][2], projectionMatrix[2][2]);
   float bloom = kind < 1.5
-    ? smoothstep(0.0, kind < 0.5 ? 0.05 : 0.03, spent) * pow(1.0 - spent, kind < 0.5 ? 1.5 : 1.9)
+    ? (kind < 0.5 ? smoothstep(0.0, 0.05, spent) : smoothstep(0.0, 0.07, age)) * pow(1.0 - spent, 1.5)
     : kind < 2.5
       ? smoothstep(0.0, 0.03, spent) * pow(1.0 - spent, 1.2)
+      : stone ? 1.0 - smoothstep(0.7, 1.0, spent)
       : kind < 3.5 ? (1.0 - spent) * (1.0 - spent) : (1.0 - spent);
-  float near = streak ? 1.0 : kind > 1.5 ? smoothstep(0.6, 3.2, -centre.z) : smoothstep(0.4, 3.0, -centre.z - radius * 0.3);
+  float near = stone ? smoothstep(1.6, 3.6, -centre.z) : streak ? 1.0 : kind > 1.5 ? smoothstep(0.6, 3.2, -centre.z) : smoothstep(0.4, 3.0, -centre.z - radius * 0.3);
   if (vapour) near = smoothstep(0.22, 1.1, -centre.z - radius);
-  puffTone = vec4(tone.rgb, tone.a * bloom * fade * near * fine);
+  if (kind > 0.5 && kind < 1.5 && !wisp) near *= dustRoom(-centre.z / radius, fract(seed * 13.17));
+  float mottle = kind > 0.5 && kind < 1.5 ? 0.88 + 0.22 * fract(seed * 7.31) : 1.0;
+  puffTone = vec4(tone.rgb * mottle, tone.a * bloom * fade * near * fine);
+  if (kind > 0.5 && kind < 1.5 && !wisp) puffTone.a = dustSeen(puffTone.a);
   if (puffTone.a < 0.003) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  puffShape = vec4(corner, vapour ? ${particleKind.vapour.toFixed(1)} : kind, seed + age * 0.05);
+  puffShape = vec4(corner, vapour ? ${particleKind.vapour.toFixed(1)} : stone ? ${particleKind.stone.toFixed(1)} : kind, seed + age * 0.05);
   vec3 fromLamp = place - lampOrigin;
   float lampReach = length(fromLamp);
   float beam = smoothstep(0.8, 0.96, dot(fromLamp / max(lampReach, 0.001), lampAim));
@@ -195,6 +232,8 @@ uniform vec2 carSize;
 uniform sampler2D softDepth;
 uniform vec2 softSize;
 uniform float softRange;
+uniform vec4 dustLight;
+uniform float dustHollow;
 varying vec4 puffTone;
 varying vec4 puffShape;
 varying vec3 puffLamp;
@@ -204,11 +243,19 @@ varying vec3 puffWorld;
 varying vec2 puffRest;
 varying float puffSmear;
 varying vec3 puffDepth;
+float dustSun(float facing, float toward, float thin, float hollow) {
+  float side = smoothstep(-0.65, 0.85, facing - hollow);
+  float body = mix(dustLight.x, 1.0, side);
+  float rim = pow(max(toward, 0.0), dustLight.z) * dustLight.y * (0.12 + thin * thin);
+  return mix(body, 1.0, thin * 0.35) + rim;
+}
 void main() {
   vec2 corner = puffShape.xy;
   float kind = puffShape.z;
   bool vapour = kind == ${particleKind.vapour.toFixed(1)};
   if (vapour) kind = ${particleKind.mist.toFixed(1)};
+  bool stone = kind == ${particleKind.stone.toFixed(1)};
+  if (stone) kind = ${particleKind.drop.toFixed(1)};
   vec3 color;
   float alpha;
   float glow = 0.0;
@@ -221,6 +268,11 @@ void main() {
       alpha = puffTone.a * across * head * (1.0 - smoothstep(0.75, 1.0, corner.y));
       color = puffTone.rgb * mix(vec3(0.7, 0.32, 0.12), vec3(1.0, 0.9, 0.75), head * head);
       glow = 1.0;
+    } else if (stone) {
+      float round = 1.0 - smoothstep(0.55, 1.0, dot(corner, corner));
+      vec3 face = normalize(vec3(corner, 0.8));
+      alpha = puffTone.a * round;
+      color = puffTone.rgb * (sunColor * max(0.12, dot(face, puffSun)) + mix(groundColor, skyColor, face.y * 0.5 + 0.5) + puffLamp * 0.6);
     } else {
       color = puffTone.rgb * (hazeColor * 1.7 + puffLamp * 0.6);
       alpha *= 0.85;
@@ -230,15 +282,16 @@ void main() {
     if (spread > 1.0) discard;
     vec2 swirl = corner * 0.025 + vec2(puffShape.w * 1.7, puffShape.w * 0.9);
     float grain = texture2D(noiseMap, kind > 1.5 && !vapour ? vec2(corner.x * 0.11, corner.y * 0.012) + swirl.yx * 3.0 : swirl * 2.7 + 0.31).r;
-    float billow = texture2D(noiseMap, swirl).r * 0.62 + grain * 0.38;
+    float cloud = texture2D(noiseMap, swirl).r;
+    float billow = cloud * 0.62 + grain * 0.38;
     float body = (1.0 - spread) * (0.2 + billow * 1.6);
     float dense = kind > 1.5
       ? (1.0 - spread) * (1.0 - spread) * mix(0.5 + billow, 0.35 + grain * grain * 1.9, puffSmear)
-      : smoothstep(0.12 + 0.25 * puffSmear * step(0.5, kind), 0.85, body);
+      : smoothstep(0.12 + 0.2 * puffSmear * step(0.5, kind), 0.85 + 0.3 * puffSmear * step(0.5, kind), body);
     if (vapour) dense *= smoothstep(0.13, 0.68, billow);
     float rest = puffWorld.y - puffRest.x;
     float settled = softRange > 0.0
-      ? smoothstep(-0.1, 0.3, rest)
+      ? smoothstep(-0.1, 0.1 + 0.18 * max(1.12, puffRest.y * step(0.5, kind) * step(kind, 1.5)), rest)
       : smoothstep(0.15 + 0.3 * fract(puffShape.w * 7.31), puffRest.y * (0.9 + 0.6 * fract(puffShape.w * 3.17)), rest);
     alpha = puffTone.a * dense * settled;
     if (kind > 1.5 && !vapour) alpha *= smoothstep(${sprayNear[0].toFixed(1)}, ${sprayNear[1].toFixed(1)}, length(puffWorld - cameraPosition));
@@ -254,26 +307,33 @@ void main() {
         vec3 behind = cameraPosition + ray * depth - carOrigin;
         float hidden = length(behind - carAxis * clamp(dot(behind, carAxis), -carSize.x, carSize.x));
         float front = smoothstep(0.3, 1.2, depth - gap);
-        alpha *= 1.0 - 0.85 * front * (1.0 - smoothstep(carSize.y * 0.75, carSize.y * 1.15, hidden));
+        alpha *= 1.0 - 0.85 * front * (1.0 - smoothstep(carSize.y * 0.45, carSize.y * 1.45, hidden));
       }
     }
+    if (alpha < 0.003) discard;
     vec3 normal = normalize(vec3(corner + (billow - 0.5) * 0.7, sqrt(1.0 - spread) + 0.15));
     float facing = dot(normal, puffSun);
     float sunlit = clamp(facing * 0.6 + 0.4, 0.0, 1.0) * (0.55 + 0.45 * billow);
     float shaded = 0.6 + 0.4 * sunlit;
     float scatter = pow(max(0.0, dot(puffView, puffSun)), 5.0) * (kind < 0.5 ? 0.9 : 0.5);
     vec3 dome = mix(groundColor, skyColor, normal.y * 0.5 + 0.5);
-    float soil = step(0.5, kind) * step(kind, 1.5);
-    dome = mix(dome, vec3(dot(dome, vec3(0.333))), 0.6 * soil) * 1.8;
     vec3 lit = kind > 1.5
       ? hazeColor * (0.85 + 0.4 * sunlit) + sunColor * scatter
-      : sunColor * (shaded + 0.1 * soil + scatter) + dome;
+      : sunColor * (shaded + scatter) + dome * 1.8;
+    if (kind > 0.5 && kind < 1.5) {
+      float beyond = texture2D(noiseMap, swirl + puffSun.xy * 0.006).r;
+      float hollow = clamp((beyond - cloud) * dustHollow, -0.35, 0.6);
+      float thin = clamp(1.0 - dense * puffTone.a * 1.6, 0.0, 1.0) * smoothstep(0.2, 0.75, billow);
+      dome = mix(dome, vec3(dot(dome, vec3(0.333))), 0.6) * dustLight.w * (0.8 + 0.35 * normal.y);
+      float buried = mix(0.74, 1.0, smoothstep(0.0, 1.8, rest));
+      lit = (sunColor * dustSun(facing, dot(puffView, puffSun), thin, hollow) + dome) * buried;
+    }
     color = puffTone.rgb * (lit + puffLamp * (0.6 + 0.4 * billow));
   }
   if (softRange > 0.0 && kind < 3.5 && puffWorld.y - puffRest.x < 5.0) {
     float sceneDepth = texture2D(softDepth, gl_FragCoord.xy / softSize).x * 2.0 - 1.0;
     float sceneReach = puffDepth.y / (sceneDepth + puffDepth.z);
-    float softness = softRange * (kind > 2.5 ? 0.12 : kind > 1.5 ? 0.35 : 0.6);
+    float softness = softRange * (kind > 2.5 ? 0.12 : kind > 1.5 ? 0.35 : kind > 0.5 ? 0.6 * clamp(puffRest.y, 1.0, 1.8) : 0.6);
     alpha *= clamp((sceneReach - puffDepth.x) / softness, 0.0, 1.0);
   }
   if (alpha < 0.003) discard;
@@ -353,6 +413,13 @@ export class Particles {
         carSize: { value: new THREE.Vector2(2.2, 1.05) },
         softSize: { value: new THREE.Vector2(1, 1) },
         softRange: { value: 0 },
+        dustLight: {
+          value: new THREE.Vector4(dustLook.shade, dustLook.rim, dustLook.focus, dustLook.dome),
+        },
+        dustHollow: { value: dustLook.hollow },
+        dustSettle: { value: dustLook.settle },
+        dustCrowd: { value: new THREE.Vector3(...dustLook.crowd) },
+        dustFaint: { value: dustLook.faint },
       },
     ])
     this.uniforms.noiseMap = noise
@@ -364,7 +431,7 @@ export class Particles {
       blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
-      blendSrcAlpha: THREE.ZeroFactor,
+      blendSrcAlpha: THREE.OneMinusDstAlphaFactor,
       blendDstAlpha: THREE.OneFactor,
       uniforms: this.uniforms,
       vertexShader,

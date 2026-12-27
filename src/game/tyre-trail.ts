@@ -15,6 +15,8 @@ export const trailLayout = {
   fadeFrom: 12,
   fadeTo: 50,
   sheltered: 0.5,
+  bareGround: 0.7,
+  depth: { grass: 0, dirt: 0.24, sand: 0.24, mud: 0.27, snow: 0.27 },
 } as const
 
 const deposits = {
@@ -34,12 +36,13 @@ export function trackSurface(ground: {
   sand: boolean
   damp: boolean
   verge: boolean
+  bare?: boolean
 }): TrackSurface {
   if (ground.onRoad) return 'asphalt'
   if (ground.snow) return 'snow'
   if (ground.sand) return 'sand'
   if (ground.damp) return 'mud'
-  return ground.verge ? 'dirt' : 'grass'
+  return ground.verge || ground.bare ? 'dirt' : 'grass'
 }
 
 export function impression(
@@ -69,8 +72,7 @@ export function impression(
     const heat = wheel.spinning ? 1 : THREE.MathUtils.smoothstep(speed, 2, 12)
     return 0.46 * pressure * scrub * heat * (wet ? 0.24 : 1) * Math.max(0, 1 - wheel.puddle * 2)
   }
-  const depth =
-    surface === 'grass' ? 0 : surface === 'dirt' ? 0.14 : surface === 'sand' ? 0.18 : 0.27
+  const depth = trailLayout.depth[surface]
   return pressure * (depth + scrub * 0.16)
 }
 
@@ -92,6 +94,7 @@ export class SkidMarks {
   private tracks: MarkTrack[] = []
   clock = { value: 0 }
   written = 0
+  soil = deposits.dirt.clone()
 
   constructor() {
     const quads = trailLayout.marks
@@ -160,6 +163,11 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     pinToWorld(this.mesh)
   }
 
+  setGround(mud: string, light: number) {
+    this.soil.set(mud)
+    this.mesh.material.color.setScalar(Math.max(0.02, Math.min(1, light)))
+  }
+
   age(dt: number) {
     this.clock.value += dt
   }
@@ -213,7 +221,7 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     this.position.setXYZ(base + 1, track.x + sideX, track.y + bank, track.z + sideZ)
     this.position.setXYZ(base + 2, x - sideX, y - bank, z - sideZ)
     this.position.setXYZ(base + 3, x + sideX, y + bank, z + sideZ)
-    const tint = deposits[surface]
+    const tint = surface === 'dirt' ? this.soil : deposits[surface]
     for (let i = 0; i < 4; i++)
       this.color.setXYZW(base + i, tint.r, tint.g, tint.b, i < 2 ? track.alpha : alpha)
     this.color.addUpdateRange(base * 4, 16)

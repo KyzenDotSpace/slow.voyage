@@ -14,6 +14,7 @@ import {
   noonWeight,
   scatterAir,
   scatterFor,
+  sunElevation,
   sunOffset,
 } from './atmosphere'
 import { DriveAudio } from './audio'
@@ -24,7 +25,14 @@ import { type CameraFraming, DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
-import { type AerialAir, CinematicPipeline, cinemaLook, mistFor, thickenAir } from './cinema'
+import {
+  type AerialAir,
+  CinematicPipeline,
+  cinemaLook,
+  mistFor,
+  type skyAir,
+  thickenAir,
+} from './cinema'
 import { cloudShade, setCloudSky } from './cloud-shade'
 import { coachworkFor, dressVehicle, grandTourer } from './coachwork'
 import {
@@ -55,6 +63,7 @@ import { crackLook, type GlintSource } from './damage-view'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { type CollisionSet, Director, sceneryField } from './director'
+import { dirtTone, groundCover } from './dirt'
 import { DiscGlow } from './disc-glow'
 import { showMirror } from './door-glass'
 import { driverEye } from './driver-eye'
@@ -84,7 +93,7 @@ import {
 import type { GarageJob, GarageStatus } from './garage-session'
 import { keptClear } from './garages'
 import { nightfall } from './gauges'
-import { nightWeight } from './grade'
+import { goldenAmount, nightWeight } from './grade'
 import {
   createGraphicsRenderer,
   displayCapped,
@@ -92,6 +101,7 @@ import {
   GpuClock,
   graphicsBudget,
   renderWait,
+  shadowSoftness,
   snapToShadowTexels,
   softwareRelief,
   textureDetail,
@@ -187,6 +197,7 @@ import { cockpitLooks } from './trim'
 import { allTrimTextures } from './trim-textures'
 import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
+import { DeckCourse, deckAmount, deckLook, deckShown } from './valley-deck'
 import { vehicleMetrics } from './vehicles'
 import { Wake, type WakeSource, wakeDensity, wakeLayout, wakeStrength } from './wake'
 import { Water } from './water'
@@ -339,6 +350,9 @@ export class RoadEngine {
   groundLevel = 1
   mistAmount = 0
   aerial: AerialAir | null = null
+  deck = { amount: 0, afterRain: 0, top: 0, floor: 0, swell: 0 }
+  deckCourse = new DeckCourse()
+  deckPose: ReturnType<World['road']> | undefined
   wheelMatrix = new THREE.Matrix4()
   effects: RoadEffects | null = null
   lamps: Lamps
@@ -358,6 +372,7 @@ export class RoadEngine {
   rainfall = 0
   snowfall = 0
   skids = new SkidMarks()
+  bareGround = false
   discGlow = new DiscGlow()
   calipers = new Calipers()
   wake: Wake | null = null
@@ -438,6 +453,7 @@ export class RoadEngine {
   frame = 0
   arrival = vehicleArrival.duration
   sunHeight = 110
+  shadowRadius = 1
   started = false
   paused = false
   idle = 0
@@ -1913,7 +1929,8 @@ export class RoadEngine {
       shadow.camera.right = shadow.camera.top = radius
       shadow.camera.updateProjectionMatrix()
     }
-    shadow.radius = budget.shadowRadius
+    this.shadowRadius = budget.shadowRadius
+    shadow.radius = budget.shadowRadius * shadowSoftness(sunElevation(this.sunHeight))
     shadow.bias = budget.shadowBias
     shadow.normalBias = budget.shadowNormalBias
     if (shadow.mapSize.x !== budget.shadowSize) {
@@ -2074,6 +2091,11 @@ export class RoadEngine {
     this.sunHeight = profile.sunHeight
     this.aerial = profile
     this.mistAmount = mistFor(profile.mist, this.settings.landscape)
+    this.deck.amount = profile.deck
+    this.deck.afterRain = profile.deckRain
+    this.deck.top = profile.deckTop
+    this.deck.floor = profile.deckFloor
+    this.deck.swell = profile.deckSwell
     if (!drifting || this.dayClock - this.reflectionAt >= lightingPace.reflection) {
       this.reflectionAt = this.dayClock
       const environment = this.atmosphere.setAppearance(this.settings, profile)
@@ -2098,6 +2120,13 @@ export class RoadEngine {
         1,
       ) ** 1.4,
     )
+    this.skids.setGround(
+      dirtTone(this.settings).mud,
+      (profile.sunlight * sunElevation(profile.sunHeight) + profile.fill) / Math.PI,
+    )
+    this.bareGround =
+      groundCover(false, false, false, landscapeProfiles[this.settings.landscape].grass) >
+      trailLayout.bareGround
     if (this.effects) {
       this.effects.setScene(this.settings)
       const light = this.effects.particles.light
@@ -2131,6 +2160,9 @@ export class RoadEngine {
       this.closure.setLight(this.scene.fog.color, night, this.terrain.quality === 'low')
     }
     lightSun(this.sun, profile)
+    const sunRise = sunElevation(profile.sunHeight)
+    this.sun.shadow.radius = this.shadowRadius * shadowSoftness(sunRise)
+    this.terrain.backlight(goldenAmount(sunRise, profile.veil, 1 - clamp(profile.dim, 0, 1)))
     this.terrain.farShadows?.light(profile)
     this.ambient.intensity = profile.fill
     fillColor(this.ambient.color, profile.skyFill)
@@ -2351,6 +2383,7 @@ export class RoadEngine {
         verge:
           Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
           this.world.roadway.halfWidth + roadLayout.verge,
+        bare: this.bareGround,
       })
       const work =
         Math.abs(p.yawRate * p.speed) /
@@ -3286,6 +3319,24 @@ export class RoadEngine {
       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre, warmth.share)
     }
   }
+  layDeck(air: ReturnType<typeof skyAir>) {
+    const { amount, afterRain, top, floor, swell } = this.deck
+    const strength = deckAmount(amount, afterRain, this.world.film.wetness)
+    if (strength <= 0 || this.workshop.session.active) {
+      air.deck.set(0, 0, 0, 0)
+      return
+    }
+    const { deckCourse, world } = this
+    const { s } = this.physics
+    deckCourse.lay(world, s, top, floor, air.course.elements, air.line.elements)
+    this.deckPose = world.road(s, this.deckPose)
+    air.deck.set(
+      deckCourse.first,
+      strength * deckShown(this.deckPose.y, top),
+      swell,
+      skyUniforms.skyTime.value * deckLook.drift,
+    )
+  }
   drawScene() {
     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
     const eye = this.camera.position.z
@@ -3309,6 +3360,7 @@ export class RoadEngine {
       air.night = this.night * (1 - clamp(this.bayFill.intensity / garageLight.fill, 0, 1))
       air.mist = this.mistAmount
       if (this.aerial) thickenAir(air, this.aerial)
+      this.layDeck(air)
       air.aloft = this.terrain.grassMaterial.fieldUniforms.fieldVeil.value
       air.thin = this.terrain.grassMaterial.fieldUniforms.fieldThin.value
       air.shadow = this.sun.castShadow ? this.sun.shadow : null

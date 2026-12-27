@@ -8,13 +8,14 @@ export const lensLook = {
   glare: {
     core: 4,
     coreReach: 0.035,
-    haze: 0.3,
+    haze: 0.22,
     hazeReach: 0.14,
-    veil: 0.05,
+    veil: 0.04,
     veilReach: 0.5,
     warmth: [1, 0.86, 0.66],
     chroma: 0.6,
   },
+  facing: { edge: 0.55, from: 0.64, to: 0.97 },
   ghosts: [
     [-0.32, 0.045, 1, 0.72, 0.42],
     [0.26, 0.03, 0.55, 0.78, 1],
@@ -27,6 +28,12 @@ export const lensLook = {
 
 const scratch = new THREE.Vector3()
 
+export function glareFacing(cosine: number) {
+  const { edge, from, to } = lensLook.facing
+  const near = Math.min(1, Math.max(0, (cosine - from) / (to - from)))
+  return edge + (1 - edge) * near * near * (3 - 2 * near)
+}
+
 export function sunOnScreen(
   target: THREE.Vector3,
   camera: THREE.Camera,
@@ -34,12 +41,13 @@ export function sunOnScreen(
 ) {
   scratch.copy(sunDirection).transformDirection(camera.matrixWorldInverse)
   if (scratch.z >= -0.05) return target.set(0.5, 0.5, 0)
+  const strength = glareFacing(-scratch.z)
   scratch.applyMatrix4(camera.projectionMatrix)
   const x = scratch.x * 0.5 + 0.5
   const y = scratch.y * 0.5 + 0.5
   const margin = 0.08
   const inside = Math.min(x + margin, 1 + margin - x, y + margin, 1 + margin - y) / margin
-  return target.set(x, y, Math.min(1, Math.max(0, inside)))
+  return target.set(x, y, Math.min(1, Math.max(0, inside)) * strength)
 }
 
 const ghosts = lensLook.ghosts

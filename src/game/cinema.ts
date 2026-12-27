@@ -17,6 +17,7 @@ import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
 import { LightShafts, shaftChunk, shaftLook, shaftUniforms } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyChunk, skyUniforms } from './sky'
+import { deckChunk } from './valley-deck'
 
 export const mirrorTrace = {
   steps: 24,
@@ -146,6 +147,8 @@ export const airLook = {
   mieShare: 0.55,
   sunGlow: 0.7,
   warmth: [1.04, 1, 0.9],
+  antisolar: 1,
+  sunward: { shade: 0.8, near: 400, far: 2000 },
   floor: 0.2,
   cloudScale: 1 / 900,
   cloudSoft: 0.22,
@@ -224,11 +227,17 @@ float cloudCover(vec2 ground) {
   float cut = mix(0.79, 0.28, cloudShadow.x);
   return smoothstep(cut - 0.04, cut + ${airLook.cloudSoft.toFixed(2)}, total);
 }
+float airLow() {
+  return clamp(1.0 - skySun.y * 2.4, 0.0, 1.0) * (1.0 - skyMoon) * (1.0 - skyVeil);
+}
+${deckChunk}
 float airLobe(float cosine) {
   return ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
 }
 vec3 airTint(vec3 ray) {
-  return hazeColor * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * airLobe(dot(ray, sunDirection)) * ${airLook.sunGlow.toFixed(2)};
+  float back = 0.5 - 0.5 * dot(normalize(ray.xz + vec2(1e-5)), normalize(skySun.xz + vec2(1e-5)));
+  float cool = back * airLow() * ${airLook.antisolar.toFixed(2)};
+  return mix(hazeColor, skyTop, cool) * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * airLobe(dot(ray, sunDirection)) * ${airLook.sunGlow.toFixed(2)};
 }
 vec3 closureLight(vec3 color, vec3 view) {
   if (closureMist.z <= 0.0) return color;
@@ -258,7 +267,7 @@ float airThickness(float eyeRise, float worldRise, float climb, float reach) {
   thickness += span * valleyHaze * sunk / (sunk + ${airLook.valleyDeep.toFixed(1)});
   return thickness * mix(1.0, exp(-max(worldRise - eyeRise - ${airAloft.from.toFixed(1)}, 0.0) / ${airAloft.scale.toFixed(1)}), airThin * smoothstep(${airAloft.near.toFixed(1)}, ${airAloft.far.toFixed(1)}, reach));
 }
-vec3 airLight(vec3 color, vec3 view, float solid, float mirrored) {
+vec3 airLight(vec3 color, vec3 view, float solid, float mirrored, float deck) {
   vec3 world = (cameraWorld * vec4(view, 1.0)).xyz;
   vec3 eye = cameraWorld[3].xyz;
   vec3 offset = world - eye;
@@ -273,10 +282,14 @@ vec3 airLight(vec3 color, vec3 view, float solid, float mirrored) {
   float lobe = airLobe(cosine);
   vec3 thick = 1.0 - exp(-thickness * scatter * (1.0 + lobe * ${airLook.mieShare.toFixed(2)}));
   vec3 behind = skySample(normalize(vec3(ray.x, max(ray.y, ${airLook.skyRise.toFixed(3)} * length(ray.xz)), ray.z)), 0.0);
+  float sunward = max(cosine, 0.0);
+  sunward *= sunward;
+  behind *= 1.0 - sunward * sunward * airLow() * smoothstep(${airLook.sunward.near.toFixed(1)}, ${airLook.sunward.far.toFixed(1)}, reach) * ${airLook.sunward.shade.toFixed(2)};
   vec3 airColor = min(airTint(ray), behind);
   color = mix(color, airColor, clamp(thick, 0.0, ${airLook.ceiling.toFixed(2)}) * solid);
   float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, world.y));
-  return mistLight(color, world, eye, reach, airColor, solid, sea);
+  color = mistLight(color, world, eye, reach, airColor, solid, sea);
+  return deckOver(color, world, eye, reach, airColor, deck);
 }
 vec3 skyMist(vec3 color, vec3 view) {
   vec3 eye = cameraWorld[3].xyz;
@@ -597,9 +610,9 @@ void main() {
   if (haze > 0.0) {
     vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
     if (depthValue < 1.0) {
-      color = airLight(color, view.xyz / view.w, solid * haze, scene.a);
+      color = airLight(color, view.xyz / view.w, solid * haze, scene.a, haze);
       color = mix(color, closureLight(color, view.xyz / view.w), haze);
-    } else color = mix(color, skyMist(color, view.xyz / view.w), haze);
+    } else color = mix(color, skyMist(color, view.xyz / view.w), haze * (1.0 - solid));
   }
   color += shaftLight(sight);
   color += texture2D(glow, sight).rgb * glowStrength;
@@ -684,6 +697,9 @@ void main() {
       airDensity: { value: openAir.density },
       airFalloff: { value: openAir.falloff },
       valleyHaze: { value: openAir.valley },
+      valleyDeck: { value: new THREE.Vector4() },
+      valleyCourse: { value: new THREE.Matrix4() },
+      valleyLine: { value: new THREE.Matrix4() },
       exposureMap: this.exposure.uniform,
       gradeLut: { value: this.lut },
       sunSpot: { value: new THREE.Vector3() },
@@ -899,6 +915,9 @@ void main() {
     if (develop.airDensity) develop.airDensity.value = this.air.density
     if (develop.airFalloff) develop.airFalloff.value = this.air.falloff
     if (develop.valleyHaze) develop.valleyHaze.value = this.air.valley
+    develop.valleyDeck?.value.copy(this.air.deck)
+    develop.valleyCourse?.value.copy(this.air.course)
+    develop.valleyLine?.value.copy(this.air.line)
     sunOnScreen(develop.sunSpot?.value, camera, skyUniforms.skySun.value)
     develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
     if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
@@ -944,6 +963,9 @@ export function skyAir() {
     density: openAir.density as number,
     falloff: openAir.falloff as number,
     valley: openAir.valley as number,
+    deck: new THREE.Vector4(),
+    course: new THREE.Matrix4(),
+    line: new THREE.Matrix4(),
     veil: 0,
     noon: 0,
     day: 0,
