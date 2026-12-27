@@ -222,3 +222,45 @@ test('a long drive changes far shores in small parts, and a house that stays is 
   uploads.clear()
   far.dispose()
 })
+
+test('every triangle of the far shores belongs to one house or to none, all along a drive', () => {
+  const world = new World({ ...defaults, landscape: 'fjord', weather: 'rain' })
+  const far = new FarShores(world)
+  let seen = 0
+  let emptied = 0
+  const torn: string[] = []
+  for (const s of [60, 300, 800, 1400, 2000, 2600, 3200, 3800, 4400, 5000, 5600, 6200, 6800]) {
+    const { x } = world.road(s)
+    const near: OpenNode[] = []
+    for (let column = -3; column <= 3; column++)
+      for (let row = -1; row <= 4; row++)
+        near.push({
+          level: 0,
+          column: Math.floor(x / leaf) + column,
+          row: Math.floor(s / leaf) + row,
+        })
+    settle(far, x, s, near)
+    const mesh = houses(far)
+    if (!mesh) continue
+    const { geometry } = mesh
+    expect(geometry.index).toBeNull()
+    expect(geometry.drawRange.count % 3).toBe(0)
+    const normals = geometry.getAttribute('normal') as THREE.BufferAttribute
+    const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const
+    for (let at = 0; at < geometry.drawRange.count; at += 3) {
+      corners.forEach((corner, index) => {
+        corner.fromBufferAttribute(normals, at + index)
+      })
+      const bare = corners.filter((corner) => corner.lengthSq() < 0.5).length
+      if (bare === 3) emptied++
+      else seen++
+      const [a, b, c] = corners
+      const opposed = Math.min(a.dot(b), b.dot(c), c.dot(a)) < -0.01
+      if (bare === 1 || bare === 2 || (!bare && opposed)) torn.push(`${s} m, corner ${at}`)
+    }
+  }
+  expect(seen).toBeGreaterThan(1000)
+  expect(emptied).toBeGreaterThan(0)
+  expect(torn.slice(0, 5)).toEqual([])
+  far.dispose()
+})
