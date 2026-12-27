@@ -36,8 +36,8 @@ function ditheredCopy(base: THREE.Material, amount: number) {
         `#include <clipping_planes_fragment>\n${ditherShader.test}`,
       )
   }
-  const key = base.customProgramCacheKey()
-  copy.customProgramCacheKey = () => `${key}-lod-fade`
+  copy.customProgramCacheKey = () => `${base.customProgramCacheKey()}-lod-fade`
+  Object.defineProperty(copy, 'version', { get: () => base.version, set: () => {} })
   amounts.set(copy, amount)
   return copy
 }

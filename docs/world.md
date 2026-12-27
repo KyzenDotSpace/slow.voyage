@@ -848,8 +848,10 @@ spreading: { leafed: mapleUrl, bare: bareMapleUrl, turn: [-1, -0.4] },
 
 `leafage` gives a landscape its own look for tree pictures, desert scrub and
 grass blades. Without it a landscape keeps the shared look, as the forest and
-the jungle do. Every value is a uniform or an instance colour, so it never adds a
-shader program:
+the jungle do. The values are uniforms and instance colours. Light from the
+ground and the olive shift are in the leaf shader text only for the landscapes
+that use them (`leafLooks` in `dry-leaves.ts`), so the others pay nothing and one
+landscape still loads the same number of programs:
 
 - `tone`, `keep` and `flatten` grade green leaves: `keep` is how much of the
   picture's colour stays, `tone` sets the hue it settles on, and `flatten` evens
@@ -858,6 +860,15 @@ shader program:
   sun pushes through leaves and needles.
 - `evergreen` and `shrub` multiply conifers and bushes. Conifers ease back
   toward their picture in winter so snow stays white.
+- `kinds` multiplies one tree picture at a time, such as `leafyBush`. `olive`
+  helps a dry landscape tell dull olive leaves from pale wood, so they are not
+  darkened as bark, and lifts the wood too. `fill` is light thrown back up from
+  bright ground onto the shaded side; it follows the ground colour of the sky
+  light and is faded out by dusk (`Terrain.lightGround`), together with the tones
+  that lift a dry landscape at noon, so pale plants do not glow beside dark sand.
+  Noon and sunset are untouched. `kinds` and `olive` are off unless set. A landscape
+  with its own `leafage` but no `fill` gets `openGroundLight`, so the middle of an
+  open crown is not black at noon; the forest and the jungle get none.
 - `variety` spreads single plants from yellow olive to blue grey, with most near
   the middle. `crowded` darkens a crown by how closely its neighbours stand.
   Autumn leaves drop the blue side of the spread, so rust never turns mauve.
@@ -868,8 +879,9 @@ Plants in these landscapes are also up to a quarter shorter and an eighth
 slimmer than planned, never larger, so clearances hold; those in a stand keep
 more of their size, which makes it look denser.
 
-A modelled plant takes a `grade: { tone, keep, cast, through }` of its own: hue,
-colour kept, difference between plants and backlight. `stock.ts` has `hillBrush`,
+A modelled plant takes a `grade: { tone, keep, cast, through, fill, dusk }` of its
+own: hue, colour kept, difference between plants, backlight, light from the ground
+and the share of the tone that is left at dusk. `stock.ts` has `hillBrush`,
 `hillFern` and `dryPlant` ready to use.
 
 ### Ground and field palette per season
