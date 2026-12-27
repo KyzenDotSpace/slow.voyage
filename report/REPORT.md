@@ -26,6 +26,7 @@
 | 29 land/29-own-car | 3bf50278bc0b | 1cd4c13c53081c38770cda604ba8ba04b98d813a | 5399 passed, 0 failed | 14 passed, 0 failed | 17 | passed |
 | 31 land/31-ground-corners | f644bbf2813d | 4cbfcf12443366dfa6bab81e25b61130278ea106 | 5435 passed, 0 failed | 14 passed, 0 failed | 15 | passed |
 | 30 land/30-dry-colours | a613a72514f6 | 5d774254b342990854e634371fd9056a4ee2f28c | 5402 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
+| 31 land/31-finite-normals | 3d0e6c9c4d65 | b900945e5d32e37af6de40bd8e3b89c1be9e3c35 | 5411 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
 
 A count stands in the table only when that run has ended.
 
