@@ -66,7 +66,7 @@ function pixelParts(fragment: string) {
     .replace(/#include.*/g, '')
   const macros = [...own.matchAll(/#define (\w+) (.*)/g)]
   const body = without(
-    main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('normal = perturbNormalArb')),
+    main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('vec2 roadTilt = ')),
     'for (int tap',
   )
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.98;')

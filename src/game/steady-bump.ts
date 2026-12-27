@@ -4,7 +4,7 @@ type Triple = readonly [number, number, number]
 
 export const bumpFloor = 1e-24
 
-const steadyPerturb = /* glsl */ `vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection ) {
+export const steadyPerturb = /* glsl */ `vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection ) {
 
 		vec3 vSigmaX = dFdx( surf_pos.xyz );
 		vec3 vSigmaY = dFdy( surf_pos.xyz );
