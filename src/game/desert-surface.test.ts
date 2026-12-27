@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { desertFar, desertGround, dryTinted } from './desert-surface'
 import { peakLooks } from './far-peaks'
 import { farFragment } from './far-shader'
-import { compiled, programsFor, spotsOf } from './ground-probe'
+import { compiled, programsFor, programsOf, spotsOf } from './ground-probe'
 import { landscapeIds } from './landscapes'
 import { defaults, type Season } from './world'
 
@@ -90,4 +90,72 @@ test('green tints become dry ones and every other colour stays', () => {
 test('the desert refuses a ground text it does not fit', () => {
   expect(() => desertGround({ fragmentShader: 'void main() {}' })).toThrow('The desert has no')
   expect(() => desertFar('void main() {}')).toThrow('The desert has no')
+})
+
+const settings = { ...defaults, landscape: 'desert' as const }
+type Triple = [number, number, number]
+
+function onDune(tilt: number, reach: number) {
+  const { near } = programsFor('desert', false, true)
+  const up = Math.sqrt(1 - tilt * tilt)
+  const facing = [0.8 * tilt, up, 0.6 * tilt]
+  return spotsOf(settings, 'meadow', 40, [reach], {}, true).map((spot) => {
+    const { diffuseColor, normal } = near.quad((across, down) => ({
+      ...spot.own(across, down),
+      fieldNormal: facing,
+      vNormal: facing,
+      fieldSlope: (1 - up) * 2,
+    })).values as { diffuseColor: Triple; normal: Triple }
+    const [red, green, blue] = diffuseColor
+    const [x, , z] = normal
+    return { light: red + green + blue, wind: (x * 0.8 + z * 0.6) / Math.hypot(...normal) }
+  })
+}
+
+const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+
+test('the slip side of a dune is paler than its windward side', () => {
+  const light = (tilt: number) => mean(onDune(tilt, 150).map((at) => at.light))
+  expect(light(-0.3)).toBeGreaterThan(light(0.3) * 1.05)
+})
+
+test('wind bands turn the light on far dunes and leave the ground beside the road alone', () => {
+  const spread = (reach: number) => {
+    const winds = onDune(0.3, reach).map((at) => at.wind)
+    return Math.max(...winds) - Math.min(...winds)
+  }
+  expect(spread(150)).toBeGreaterThan(0.1)
+  expect(spread(45)).toBeLessThan(spread(150) / 2)
+})
+
+test('the plain falls into dark gravel and pale crust, not one tone', () => {
+  const { near } = programsFor('desert', false, true)
+  const lights = spotsOf(settings, 'meadow', 200, [60], {}, true)
+    .map((spot) => {
+      const [red, green, blue] = near.quad(spot.own).values.diffuseColor as Triple
+      return red + green + blue
+    })
+    .sort((first, second) => first - second)
+  expect(lights.at(180) ?? 0).toBeGreaterThan((lights.at(20) ?? 1) * 1.4)
+})
+
+test('sand reaches over the gravel beside the road in tongues', () => {
+  const kept = (dressed: boolean) => {
+    const { shader } = compiled(settings, false, undefined, false, !dressed)
+    const fragmentShader = shader.fragmentShader.replace(
+      'diffuseColor.rgb = mix(diffuseColor.rgb, gravelTone, gravelBlend);',
+      'sandRelief = gravelBlend;',
+    )
+    expect(fragmentShader.includes('sandRelief = gravelBlend;')).toBe(true)
+    const { near } = programsOf({ vertexShader: shader.vertexShader, fragmentShader })
+    return spotsOf(settings, 'verge', 120, [15], {}, dressed).map(
+      (spot) => near.quad(spot.own).values.sandRelief as number,
+    )
+  }
+  const dressed = kept(true)
+  const shares = kept(false).flatMap((gravel, at) =>
+    gravel > 0.5 ? [(dressed[at] ?? 0) / gravel] : [],
+  )
+  expect(shares.filter((share) => share < 0.5).length).toBeGreaterThan(shares.length * 0.1)
+  expect(shares.filter((share) => share > 0.9).length).toBeGreaterThan(shares.length * 0.1)
 })
