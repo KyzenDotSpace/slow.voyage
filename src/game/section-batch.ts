@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { type CoarseShape, coarseFrom } from './coarse-ground'
+import { ListedBatch } from './listed-batch'
 import { MeadowRows } from './meadow-rows'
 import type { Steps } from './steps'
 import { type Load, uploadPace, uploads } from './upload-desk'
@@ -88,7 +89,7 @@ export function batchableMesh(mesh: THREE.Object3D): mesh is THREE.Mesh {
 type Room = { geometryId: number; instanceId: number; vertices: number; indices: number }
 
 type Slot = Room & {
-  batch: THREE.BatchedMesh
+  batch: RoomBatch
   geometry: THREE.BufferGeometry
   stamp: number
   shown: boolean
@@ -190,7 +191,7 @@ const lens = new THREE.Vector3()
 const place = new THREE.Matrix4()
 const box = new THREE.Box3()
 
-export class RoomBatch extends THREE.BatchedMesh {
+export class RoomBatch extends ListedBatch {
   override getBoundingSphereAt(geometryId: number, target: THREE.Sphere) {
     this.bound(geometryId)
     return super.getBoundingSphereAt(geometryId, target)
@@ -309,7 +310,7 @@ export class SectionBatch {
   readonly group = new THREE.Group()
   private slots = new Map<THREE.Mesh, Slot | null>()
   private masks = new Map<THREE.Mesh, number>()
-  private batches = new Map<string, THREE.BatchedMesh[]>()
+  private batches = new Map<string, RoomBatch[]>()
   private spare = new Map<THREE.BatchedMesh, Room[]>()
   private gone = new WeakSet<THREE.BufferGeometry>()
   private started = false
@@ -499,7 +500,7 @@ export class SectionBatch {
       this.batches.set(key, kin)
       let room: Room | null = null
       let fresh = false
-      let batch: THREE.BatchedMesh | undefined
+      let batch: RoomBatch | undefined
       for (const candidate of kin) {
         room = this.reuse(candidate, geometry)
         if (!room) continue
@@ -532,7 +533,7 @@ export class SectionBatch {
             reserve.indices,
           ),
           material,
-        ) as unknown as THREE.BatchedMesh
+        )
         batch.name = `sections-${mesh.name || material.name || material.type}`
         batch.frustumCulled = false
         batch.castShadow = mesh.castShadow

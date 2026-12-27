@@ -6,9 +6,11 @@ import { fitCar } from './engines'
 import type { Leader } from './following'
 import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
 import { lampThreshold, lampWarm } from './lamps'
+import { ListedBatch } from './listed-batch'
 import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
 import { type RoadSample, roadCoordinates, roadPoint } from './road'
 import { type RoadBeam, roadBeamLook } from './road-surface'
+import { sendFirst } from './send-first'
 import { modelLoader } from './steady-load'
 import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
 import {
@@ -510,7 +512,7 @@ export class Traffic {
   cars: TrafficCar[] = []
   shapes: TrafficShape[] = []
   voices: TrafficVoice[] = []
-  batch: THREE.BatchedMesh | null = null
+  batch: ListedBatch | null = null
   requested = false
   revealed = false
   private halos = haloPoints(trafficLayout.capacity * 8)
@@ -573,7 +575,7 @@ export class Traffic {
       }
     const { parts } = trafficLayout
     const capacity = trafficLayout.capacity + parkedLayout.capacity + trafficLayout.ghosts
-    const batch = new THREE.BatchedMesh(capacity * parts, vertices, indices, this.look.material)
+    const batch = new ListedBatch(capacity * parts, vertices, indices, this.look.material)
     batch.castShadow = true
     batch.receiveShadow = true
     batch.frustumCulled = false
@@ -1098,13 +1100,12 @@ export class Traffic {
           for (let kind = end; kind <= 2; kind += 2 - end) {
             const amber = kind === 2
             if (amber && !turning) continue
+            const shine = amber ? 0.6 : end ? Math.min(1, tail + car.brake * (1 - tail)) : headShown
+            if (shine <= 0) continue
             position.setXYZ(halo, lampPoint.x, lampPoint.y, lampPoint.z)
             aim.setXYZ(halo, lampAim.x, lampAim.y, lampAim.z)
             lamp.setX(halo, kind)
-            level.setX(
-              halo,
-              amber ? 0.6 : end ? Math.min(1, tail + car.brake * (1 - tail)) : headShown,
-            )
+            level.setX(halo, shine)
             halo++
           }
         }
@@ -1112,7 +1113,7 @@ export class Traffic {
     shaded = this.drawParked(batch, view, anchor, shaded)
     this.hideGhosts(batch)
     this.shade.count = shaded
-    this.shade.instanceMatrix.needsUpdate = true
+    sendFirst(this.shade.instanceMatrix, shaded)
     const nearest = this.beamPool.slice(0, beamed).sort((a, b) => a.distance - b.distance)
     for (const [index, beam] of this.beams.entries()) {
       const from = nearest[index]
@@ -1122,11 +1123,7 @@ export class Traffic {
       beam.aim.copy(from.aim)
     }
     halos.setDrawRange(0, halo)
-    for (const attribute of [position, aim, lamp, level]) {
-      attribute.clearUpdateRanges()
-      attribute.addUpdateRange(0, halo * attribute.itemSize)
-      attribute.needsUpdate = true
-    }
+    for (const attribute of [position, aim, lamp, level]) sendFirst(attribute, halo)
     const uniforms = this.halos.material.uniforms
     if (uniforms.haloScale) uniforms.haloScale.value = view.height * 0.5
     if (uniforms.fogDensity) uniforms.fogDensity.value = view.fog
@@ -1145,7 +1142,7 @@ export class Traffic {
   }
 
   private dressCar(
-    batch: THREE.BatchedMesh,
+    batch: ListedBatch,
     first: number,
     shape: TrafficShape,
     detail: Detail,
@@ -1182,7 +1179,7 @@ export class Traffic {
   }
 
   private layCar(
-    batch: THREE.BatchedMesh,
+    batch: ListedBatch,
     first: number,
     shape: TrafficShape,
     lod: number,
@@ -1221,7 +1218,7 @@ export class Traffic {
     }
   }
 
-  private hideGhosts(batch: THREE.BatchedMesh) {
+  private hideGhosts(batch: ListedBatch) {
     const { capacity, parts } = trafficLayout
     for (let ghost = this.ghosts; ghost < this.ghostsShown; ghost++)
       for (let item = 0; item < parts; item++)
@@ -1234,7 +1231,7 @@ export class Traffic {
     return car.dress
   }
 
-  private drawParked(batch: THREE.BatchedMesh, view: TrafficView, anchor: number, shaded: number) {
+  private drawParked(batch: ListedBatch, view: TrafficView, anchor: number, shaded: number) {
     const { parts, capacity } = trafficLayout
     const { eye } = view
     let shown = 0
