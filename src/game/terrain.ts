@@ -732,6 +732,15 @@ export class Terrain {
       )
     return group.userData.sampler as GroundSampler
   }
+  groundSpecimens() {
+    const ground: THREE.Material[] = [
+      this.grassMaterial,
+      this.openMaterial,
+      this.roadMaterial,
+      this.edgeMaterial,
+    ]
+    return this.specimens().filter(({ material }) => ground.includes(material))
+  }
   specimens(): Specimen[] {
     const plain = [
       this.grassMaterial,
@@ -2024,6 +2033,8 @@ export class Terrain {
     }
   }
   refresh(settings: Settings, quality: Settings['quality']) {
+    const texts = () => this.grassMaterial.version + this.roadMaterial.version
+    const before = texts()
     this.clear()
     this.setDetail(quality)
     this.rebuilding = true
@@ -2042,6 +2053,7 @@ export class Terrain {
       this.meadow.palette = terrainColors(settings)
       this.meadow.reset()
     }
+    return texts() !== before
   }
   coverEdges(sampled: boolean) {
     this.boulders?.coverEdges(sampled)

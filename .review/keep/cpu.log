@@ -1,0 +1,13 @@
+.review/b/before forest chase day: mean 13.73 median 11.66 p99 70.67 longest 189.3 ms, 0 MB/min, 286.9 m, path d2fd59afa8e5bdc3, pictures 0, programs 220
+    main view 4.493, terrain stream 3.038, mirror view 1.213, shadow map 0.626, tree lists 0.618, life 0.504, car physics 0.474, frame rest 0.317, scene matrices 0.224, autodrive 0.220
+.review/b/two forest chase day: mean 14.59 median 12.11 p99 73.11 longest 227.8 ms, 0 MB/min, 286.9 m, path d2fd59afa8e5bdc3, pictures 0, programs 220
+    main view 4.692, terrain stream 3.264, mirror view 1.258, tree lists 0.642, shadow map 0.637, life 0.561, car physics 0.532, frame rest 0.351, scene matrices 0.254, autodrive 0.236
+.review/b/before forest chase day: mean 15.57 median 13.44 p99 75.27 longest 249.8 ms, 0 MB/min, 286.9 m, path d2fd59afa8e5bdc3, pictures 0, programs 220
+    main view 5.197, terrain stream 3.471, mirror view 1.365, shadow map 0.718, tree lists 0.673, life 0.575, car physics 0.534, frame rest 0.355, scene matrices 0.250, autodrive 0.243
+.review/b/two forest chase day: mean 14.85 median 12.26 p99 82.96 longest 215.2 ms, 0 MB/min, 286.9 m, path d2fd59afa8e5bdc3, pictures 0, programs 220
+    main view 4.860, terrain stream 3.355, mirror view 1.310, tree lists 0.720, shadow map 0.661, life 0.520, car physics 0.504, frame rest 0.340, autodrive 0.247, scene matrices 0.224
+.review/b/before forest chase day: mean 15.21 median 13.07 p99 84.20 longest 215.5 ms, 0 MB/min, 286.9 m, path d2fd59afa8e5bdc3, pictures 0, programs 220
+    main view 5.109, terrain stream 3.309, mirror view 1.345, shadow map 0.709, tree lists 0.631, life 0.578, car physics 0.512, frame rest 0.350, scene matrices 0.291, autodrive 0.237
+.review/b/two forest chase day: mean 16.23 median 13.73 p99 83.55 longest 241.6 ms, 0 MB/min, 286.9 m, path d2fd59afa8e5bdc3, pictures 0, programs 220
+    main view 5.333, terrain stream 3.609, mirror view 1.442, shadow map 0.747, tree lists 0.709, life 0.587, car physics 0.573, frame rest 0.385, autodrive 0.277, scene matrices 0.237
+exit 0

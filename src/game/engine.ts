@@ -215,6 +215,7 @@ import {
 const paintBudget = 30
 const retireDelay = 90
 const compileGrace = 1.5
+const landGrace = 8
 const linkPoll = 8
 
 function texturesIn(root: THREE.Object3D, visibleOnly = false) {
@@ -1078,13 +1079,9 @@ export class RoadEngine {
       .then(idle)
       .then(() => waiting() && this.audio.prepare(this.settings.volume))
   }
-  sceneSpecimens() {
+  sceneSpecimens(parts = this.landSpecimens()) {
     const p = this.physics
-    const warming = specimens([
-      ...this.terrain.specimens(),
-      ...(this.terrain.boulders?.specimens() ?? []),
-      ...this.sectionSpecimens(),
-    ])
+    const warming = specimens(parts)
     const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
     bare.receiveShadow = true
     warming.group.add(bare)
@@ -1097,6 +1094,13 @@ export class RoadEngine {
         bare.geometry.dispose()
       },
     }
+  }
+  landSpecimens() {
+    return [
+      ...this.terrain.specimens(),
+      ...(this.terrain.boulders?.specimens() ?? []),
+      ...this.sectionSpecimens(),
+    ]
   }
   async warmAhead(laid: Promise<unknown>) {
     await Promise.race([this.ultraPending, laid])
@@ -1756,8 +1760,9 @@ export class RoadEngine {
       this.physics.steeringControl.releaseInput()
       this.cancelLook()
     }
+    let renewed = false
     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
-      this.terrain.refresh(this.settings, budget.detail)
+      renewed = this.terrain.refresh(this.settings, budget.detail)
     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
     this.dressGround(refresh, budget.detail)
     if (refresh && this.rendered) void this.terrain.open.far.warm((far) => this.compileAside(far))
@@ -1772,14 +1777,15 @@ export class RoadEngine {
     this.applyLighting()
     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
     if (landChange && this.rendered) void this.warmLand()
+    else if (renewed && this.rendered) void this.warmLand(this.terrain.groundSpecimens())
     else if (chosenQuality && this.rendered) this.precompile()
   }
-  async warmLand() {
+  async warmLand(parts?: ReturnType<RoadEngine['landSpecimens']>) {
     if (this.software) return
     await this.compiling
     if (this.disposed) return
-    const warming = this.sceneSpecimens()
-    this.precompile()
+    const warming = this.sceneSpecimens(parts)
+    this.precompile(true)
     await this.compiling
     warming.group.removeFromParent()
     await this.warmLowered(warming.group)
@@ -1957,15 +1963,20 @@ export class RoadEngine {
     this.scaleApplied = applied
     this.applyRenderScale(graphicsBudget(this.renderer, this.settings.quality))
   }
-  precompile() {
+  precompile(land = false) {
     if (this.software || this.compiling) return
     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
     const previous = this.renderer.getRenderTarget()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
     const compiled = this.renderer.compileAsync(this.scene, this.camera)
     this.renderer.setRenderTarget(previous)
-    const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
-    const compiling = Promise.race([compiled, patience]).catch(() => {})
+    const patience = new Promise((done) =>
+      setTimeout(done, (land ? landGrace : compileGrace) * 1000),
+    )
+    const ready = land
+      ? compiled.then(() => this.linkPrograms()).then(() => this.readyPrograms())
+      : compiled
+    const compiling = Promise.race([ready, patience]).catch(() => {})
     this.compiling = compiling
     compiling.then(() => {
       if (this.compiling === compiling) this.compiling = null

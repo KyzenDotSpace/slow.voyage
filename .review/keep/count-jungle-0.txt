@@ -1,0 +1,8 @@
+== jungle chase km 2 programs 166 twins corridor road corridor road corridor open open fading
+road: 44.4% of the picture, 1 draws 17k tris, per px work 2496 reads 28.0, weighted 2944, frame 1308/px
+   start 4+1.0, state 54+5.1, patch 95+0.0, joints 75+0.0, tracks 144+5.3, seal 146+0.9, crack 583+3.7, grit 81+3.0, edge 26+0.9, wet 44+0.9, rough 293+1.0, lamps 114+1.0, sun 350+3.3, sky 230+2.0, end 257+0.0
+corridor: 3.7% of the picture, 2 draws 95k tris, per px work 1673 reads 17.6, weighted 1955, frame 73/px
+   start 151+2.1, cut 50+0.0, tint 217+4.0, folds 143+1.9, worn 81+0.7, rock 33+0.4, verge 54+1.5, snow 22+0.1, grove 20+0.0, sward 52+0.7, normal 138+1.9, lamps 83+1.0, sun 371+2.4, sky 170+1.0, end 90+0.0
+open: 1.5% of the picture, 62 draws 143k tris, per px work 2024 reads 19.7, weighted 2338, frame 35/px
+   start 165+2.6, cut 75+0.0, tint 237+3.7, folds 208+2.8, worn 99+1.5, rock 161+2.9, verge 3+0.0, snow 72+2.3, grove 17+0.0, sward 63+0.9, normal 172+0.9, lamps 83+1.0, sun 401+0.0, sky 177+1.0, end 90+0.0
+all 1416/px
