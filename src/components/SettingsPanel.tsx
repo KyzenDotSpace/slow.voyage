@@ -61,7 +61,7 @@ const assistanceNotes = {
   speed: 'Holds your cruise speed while you steer.',
 } as const
 
-export type SettingsTab = 'journey' | 'vehicle' | 'controls' | 'display'
+export type SettingsTab = 'journey' | 'vehicle' | 'controls' | 'display' | 'friends'
 interface Props {
   settings: Settings
   update: <K extends keyof Settings>(key: K, value: Settings[K]) => void
@@ -116,7 +116,7 @@ export function SettingsPanel({
         </IconButton>
       </div>
       <div className="panel-tabs" role="tablist" aria-label="Settings categories">
-        {(['journey', 'vehicle', 'controls', 'display'] as const).map((item) => (
+        {(['journey', 'vehicle', 'controls', 'display', 'friends'] as const).map((item) => (
           <button
             key={item}
             type="button"
@@ -312,11 +312,10 @@ export function SettingsPanel({
               <button type="button" className="secondary-button" onClick={onShare}>
                 <Link2 size={15} /> Copy a link to this spot
               </button>
-              {!room.view && <RoomSection room={room} settings={settings} />}
             </section>
-            {room.view && <RoomSection room={room} settings={settings} />}
           </>
         )}
+        {tab === 'friends' && <RoomSection room={room} settings={settings} />}
         {tab === 'vehicle' && (
           <>
             <CarChoice settings={settings} apply={apply} />

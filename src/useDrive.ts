@@ -257,6 +257,7 @@ export function useDrive() {
       onWorld: (world) => handlers.current.applySettings(world),
       onNews: (words) => announce(words),
       onEnd: (words) => {
+        if (room.current !== session) return
         handlers.current.leaveRoom()
         announce(words)
       },
@@ -277,10 +278,15 @@ export function useDrive() {
     const { traffic } = session.solo
     if (traffic) handlers.current.applySettings({ traffic })
   }
-  const inviteFriends = () =>
+  const inviteFriends = () => {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches)
+      void navigator.share({ title: 'Drive with me', url: location.href }).catch(() => {})
+    else copyInvite()
+  }
+  const copyInvite = () =>
     void navigator.clipboard
       ?.writeText(location.href)
-      .then(() => announce('Invite link copied'))
+      .then(() => announce('Invite link copied. Send it to your friends', 5000))
       .catch(() => announce('The invite link is in your address bar'))
   const joinRoom = async (code: string) => {
     const session = await enterRoom(code)
@@ -295,7 +301,7 @@ export function useDrive() {
     openingRoom.current = true
     const code = newRoomCode()
     history.replaceState(null, '', roomHash(code))
-    inviteFriends()
+    copyInvite()
     try {
       const joined = await joinRoom(code)
       if (joined && engine.current) joined.session.attach(engine.current)
@@ -305,6 +311,15 @@ export function useDrive() {
     } finally {
       openingRoom.current = false
     }
+  }
+  const showFriends = () => {
+    setTab('friends')
+    setPanel(true)
+  }
+  const driveWithFriends = () => {
+    start()
+    showFriends()
+    void openRoom()
   }
   const renameDriver = (name: string) => {
     keepName(name)
@@ -397,8 +412,8 @@ export function useDrive() {
       return
     }
     let gone = false
-    void handlers.current
-      .joinRoom(code)
+    void Promise.resolve()
+      .then(() => (gone ? null : handlers.current.joinRoom(code)))
       .then((joined) => {
         if (joined && joined.spot !== null) startingDistance.current = joined.spot
       })
@@ -612,6 +627,9 @@ export function useDrive() {
   const roomControls: RoomControls = {
     view: roomView,
     open: () => void openRoom(),
+    join: (code) => {
+      location.hash = roomHash(code)
+    },
     invite: inviteFriends,
     rename: renameDriver,
     leave: leaveRoom,
@@ -622,6 +640,8 @@ export function useDrive() {
   }
   return {
     room: roomControls,
+    showFriends,
+    driveWithFriends,
     canvas,
     minimap,
     engine,

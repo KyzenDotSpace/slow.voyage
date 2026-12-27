@@ -2506,6 +2506,8 @@ input[type="range"] {
     font-size: 22px;
   }
   .panel-tabs {
+    justify-content: space-between;
+    gap: 8px;
     padding: 0 20px;
   }
   .panel-content {
@@ -2595,6 +2597,9 @@ input[type="range"] {
   }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-width: 640px) {
+  .hud-tools [aria-label="Drive with friends"] {
+    display: none;
+  }
   .place {
     width: min(
       176px,
@@ -2680,10 +2685,32 @@ input[type="range"] {
 .room .check-option + .secondary-button {
   margin-top: 14px;
 }
-.room-note {
-  margin: 0 0 12px;
-  color: var(--muted);
-  font-size: 13px;
+.room-code {
+  color: var(--ink);
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+.room-join {
+  display: flex;
+  gap: 7px;
+}
+.room-join input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--control);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.room-join .secondary-button {
+  width: auto;
+  padding: 11px 20px;
+}
+.room-join .secondary-button:disabled {
+  opacity: 0.45;
 }
 .friend-tags {
   position: absolute;

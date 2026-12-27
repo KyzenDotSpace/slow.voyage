@@ -27,6 +27,12 @@ export function standingWords(ahead: number, speed: number, units: Settings['uni
   return `${gapWords(ahead, units)} ${ahead > 0 ? 'ahead' : 'behind'}, ${pace}`
 }
 
+export function companyWords(names: readonly string[]) {
+  const [first, ...others] = names
+  if (!first) return null
+  return others.length ? `Drive with ${first} and ${others.length} more` : `Drive with ${first}`
+}
+
 const journeyWords: Partial<Record<keyof Settings, string>> = {
   landscape: 'scenery',
   season: 'season',

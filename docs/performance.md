@@ -1,8 +1,8 @@
 # Performance
 
 How fast slow.voyage loads and runs, measured the same way each time so changes can be
-compared. Production is GitHub Pages: every file is served with `cache-control: max-age=600`,
-HTML, JS, CSS and GLB are gzipped, AVIF, WebP and WOFF2 are not, and there is no brotli.
+compared. The numbers here were measured on GitHub Pages, which served production until the move to
+Cloudflare Workers: every file came with `cache-control: max-age=600`, HTML, JS, CSS and GLB are gzipped, AVIF, WebP and WOFF2 are not, and there is no brotli.
 
 ## Measure
 

@@ -36,6 +36,11 @@ export function readRoomHash(hash: string) {
   return code && roomCodePattern.test(code) ? code : null
 }
 
+export function readInvite(text: string) {
+  const code = text.trim().toLowerCase().split('#room-').at(-1) ?? ''
+  return roomCodePattern.test(code) ? code : null
+}
+
 export type Choice = string | number | boolean
 export type Choices = Record<string, Choice>
 

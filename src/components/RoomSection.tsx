@@ -2,7 +2,13 @@ import { FastForward, Link2, LogOut, UserMinus, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Settings } from '../game/world'
 import { cleanName } from '../rooms/driver-name'
-import { journeyPickers, type RoomRules, roomLimits, roomSizes } from '../rooms/protocol'
+import {
+  journeyPickers,
+  type RoomRules,
+  readInvite,
+  roomLimits,
+  roomSizes,
+} from '../rooms/protocol'
 import type { RoomView } from '../rooms/room-session'
 import { standingWords } from '../rooms/room-words'
 import { IconButton } from './IconButton'
@@ -10,6 +16,7 @@ import { IconButton } from './IconButton'
 export interface RoomControls {
   view: RoomView | null
   open: () => void
+  join: (code: string) => void
   invite: () => void
   rename: (name: string) => void
   leave: () => void
@@ -90,13 +97,50 @@ function HostChoices({ rules, rule }: { rules: RoomRules; rule: RoomControls['ru
   )
 }
 
+function JoinByCode({ join }: { join: RoomControls['join'] }) {
+  const [text, setText] = useState('')
+  const code = readInvite(text)
+  return (
+    <form
+      className="setting-section"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (code) join(code)
+      }}
+    >
+      <h3>Have an invite?</h3>
+      <div className="room-join">
+        <input
+          aria-label="Invite link or code"
+          placeholder="Paste the link or type the code"
+          value={text}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button type="submit" className="secondary-button" disabled={!code}>
+          Join
+        </button>
+      </div>
+    </form>
+  )
+}
+
 export function RoomSection({ room, settings }: { room: RoomControls; settings: Settings }) {
   const { view } = room
   if (!view)
     return (
-      <button type="button" className="secondary-button" onClick={room.open}>
-        <Users size={15} /> Drive with friends
-      </button>
+      <>
+        <section className="setting-section">
+          <h3>Drive with friends</h3>
+          <p>Whoever opens your link lands on the road right behind you.</p>
+          <button type="button" className="secondary-button" onClick={room.open}>
+            <Users size={15} /> Invite friends
+          </button>
+        </section>
+        <JoinByCode join={room.join} />
+      </>
     )
   return (
     <section className="setting-section room" aria-label="Drive with friends">
@@ -106,6 +150,12 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
           {view.drivers.length + 1} of {view.rules.size}
         </small>
       </h3>
+      <button type="button" className="secondary-button" onClick={room.invite}>
+        <Link2 size={15} /> Send the invite link
+      </button>
+      <p>
+        Or tell them the code <strong className="room-code">{view.code}</strong>
+      </p>
       <ul className="room-drivers">
         <li>
           <i style={{ background: settings.color }} />
@@ -152,11 +202,8 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
       {view.host ? (
         <HostChoices rules={view.rules} rule={room.rule} />
       ) : (
-        view.rules.journey === 'host' && <p className="room-note">The host picks the journey.</p>
+        view.rules.journey === 'host' && <p>The host picks the journey.</p>
       )}
-      <button type="button" className="secondary-button" onClick={room.invite}>
-        <Link2 size={15} /> Copy invite link
-      </button>
       <button type="button" className="secondary-button" onClick={room.leave}>
         <LogOut size={15} /> Leave the room
       </button>

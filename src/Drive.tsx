@@ -17,6 +17,7 @@ import {
   Route,
   Settings2,
   Truck,
+  Users,
   Volume2,
   VolumeX,
   Warehouse,
@@ -39,6 +40,7 @@ import { calmDrive, IdlePointer, restsOver } from './game/idle-pointer'
 import { freshSeed } from './game/settings'
 import { vehicleNames } from './game/vehicles'
 import type { Vehicle } from './game/world'
+import { companyWords } from './rooms/room-words'
 import { useDrive } from './useDrive'
 
 const vehicleIcons: Record<Vehicle, typeof Car> = {
@@ -91,7 +93,10 @@ export function Drive() {
     skipGarage,
     garageJob,
     room,
+    showFriends,
+    driveWithFriends,
   } = useDrive()
+  const company = companyWords(room.view?.drivers.map((driver) => driver.name) ?? [])
   const garaged = state.garage.phase !== 'idle'
   const named = (mode: typeof state.assistance) =>
     mode === 'full' && settings.laneCruise ? 'Lane cruise' : assistanceLabels[mode]
@@ -235,6 +240,13 @@ export function Drive() {
                 <IconButton label="Fullscreen" onClick={fullscreen}>
                   <Expand />
                 </IconButton>
+                <IconButton
+                  label="Drive with friends"
+                  active={Boolean(room.view)}
+                  onClick={showFriends}
+                >
+                  <Users />
+                </IconButton>
                 <IconButton label="Open settings" onClick={() => setPanel(true)}>
                   <Settings2 />
                 </IconButton>
@@ -290,7 +302,7 @@ export function Drive() {
                 aria-busy={!ready}
                 onClick={() => start()}
               >
-                {ready ? 'Start driving' : 'Preparing the road'}
+                {ready ? (company ?? 'Start driving') : 'Preparing the road'}
               </button>
               <button
                 type="button"
@@ -300,6 +312,16 @@ export function Drive() {
               >
                 Autodrive
               </button>
+              {!room.view && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={!ready}
+                  onClick={driveWithFriends}
+                >
+                  Drive with friends
+                </button>
+              )}
             </div>
             {!ready && (
               <div

@@ -61,6 +61,7 @@ interface Friend extends Player {
 
 export interface RoomView {
   linked: boolean
+  code: string
   name: string
   host: boolean
   rules: RoomRules
@@ -323,6 +324,7 @@ export class RoomSession {
   private show() {
     this.events.onView({
       linked: this.linked,
+      code: this.code,
       name: this.name,
       host: this.host === this.seat,
       rules: this.rules,

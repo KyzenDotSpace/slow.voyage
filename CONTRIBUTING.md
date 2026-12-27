@@ -82,4 +82,4 @@ instead.
 ## Releases
 
 A push to `main` builds the site with Bun and deploys it to <https://slow.voyage>
-through the `Pages` workflow. There are no versioned releases.
+on Cloudflare Workers through the `Deploy` workflow. There are no versioned releases.
