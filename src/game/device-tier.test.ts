@@ -98,9 +98,14 @@ test('the warm-up benchmark stays well under the loading budget', () => {
   })
   expect(clock).toBeLessThanOrEqual(tierPlan.benchmarkCap + 200)
   expect(slowest).toBeGreaterThan(0)
-  const began = performance.now()
+  let readings = 0
+  const calm = benchmarkCpu(() => {
+    readings++
+    return 0
+  })
+  expect(calm).toBeGreaterThan(slowest)
+  expect(readings).toBe(1 + (2 * tierPlan.benchmarkUnits) / tierPlan.burstUnits)
   expect(benchmarkCpu()).toBeGreaterThan(0)
-  expect(performance.now() - began).toBeLessThan(300)
 })
 
 test('a busy start is measured again on the next visit instead of being remembered', () => {

@@ -1,0 +1,111 @@
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index c038ac3..10bf581 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -118,7 +118,7 @@ import { leapt, StreamPace, StreamPurse, tilesUnder } from './stream-pace'
+ import { screeSteps } from './talus'
+ import { shadesItself, TerrainLight, worldLand } from './terrain-light'
+ import { thicketSteps } from './thicket'
+-import { TreePool } from './tree-pool'
++import { gridSteps, placeOf, TreePool } from './tree-pool'
+ import type { TrunkIndex } from './trunk-index'
+ import { poleSolid, utilitySteps, wireMaterial } from './utility'
+ import {
+@@ -1195,7 +1195,9 @@ export class Terrain {
+         scrub.castShadow = true
+         scrub.customDepthMaterial = this.foliage.shadowMaterial
+         group.add(scrub)
+-        this.trees.adopt(scrub, this.foliage.farPlant(variant, winter))
++        yield
++        const cells = yield* gridSteps(scrub, placeOf(scrub), tileStreaming.treeBatch)
++        this.trees.adopt(scrub, this.foliage.farPlant(variant, winter), cells)
+         yield
+       }
+       if (!count && !hedge.length) continue
+@@ -1242,7 +1244,9 @@ export class Terrain {
+       trees.castShadow = true
+       trees.customDepthMaterial = this.foliage.shadowMaterial
+       group.add(trees)
+-      this.trees.adopt(trees, this.foliage.farPlant(variant, winter))
++      yield
++      const cells = yield* gridSteps(trees, placeOf(trees), tileStreaming.treeBatch)
++      this.trees.adopt(trees, this.foliage.farPlant(variant, winter), cells)
+       yield
+     }
+     if (casters.length) group.userData.casters = packCasters(spacedCasters(casters))
+diff --git a/src/game/tree-pool.test.ts b/src/game/tree-pool.test.ts
+index 07c2f9a..00d484e 100644
+--- a/src/game/tree-pool.test.ts
++++ b/src/game/tree-pool.test.ts
+@@ -1,4 +1,4 @@
+-import { describe, expect, test } from 'bun:test'
++import { describe, expect, spyOn, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { drawRank, rankOf } from './draw-order'
+ import { atlasShift, plantPose } from './foliage'
+@@ -7,6 +7,7 @@ import { landscapeProfiles } from './landscapes'
+ import { fadedMaterial } from './lod-fade'
+ import { isShrub, roadsidePlanting, treeVariants } from './roadside-planting'
+ import { shadowLayer } from './shadow-layer'
++import { finished } from './steps'
+ import { vergeThicket } from './thicket'
+ import {
+   bandOf,
+@@ -171,6 +172,25 @@ function frustumOf(camera: THREE.Camera) {
+ }
+ 
+ describe('pooled roadside trees', () => {
++  test('trees whose cells were read while their tile was built are drawn the same and not read again', () => {
++    const { scene, pool, sources, camera, sun } = stand(11)
++    const ready = new TreePool(scene)
++    for (const mesh of sources)
++      ready.adopt(mesh, null, finished(gridSteps(mesh, placeOf(mesh), 30)))
++    const reads = sources.map((mesh) => spyOn(mesh, 'getMatrixAt'))
++    ready.update(camera, sun)
++    for (const read of reads) expect(read).not.toHaveBeenCalled()
++    pool.update(camera, sun)
++    scene.updateMatrixWorld(true)
++    for (const pass of ['view', 'mirror', 'shade'] as const) {
++      const trees = drawn(ready, pass)
++      const same = drawn(pool, pass)
++      expect(trees.length).toBeGreaterThan(0)
++      expect(trees).toHaveLength(same.length)
++      for (const { world } of trees) expect(found(same, world)).toBeDefined()
++    }
++  })
++
+   test('each tree kind is drawn once per pass instead of once per section', () => {
+     const { pool, camera, sun, shapes } = stand(11)
+     pool.update(camera, sun)
+diff --git a/src/game/tree-pool.ts b/src/game/tree-pool.ts
+index d092018..d5a2a3a 100644
+--- a/src/game/tree-pool.ts
++++ b/src/game/tree-pool.ts
+@@ -315,19 +315,24 @@ export class TreePool {
+     this.group.matrixAutoUpdate = false
+     parent.add(this.group)
+   }
+-  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
++  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null, cells: PlantCells | null = null) {
+     if (this.sources.has(mesh)) return
+     mesh.layers.disableAll()
+-    this.enter(mesh, far, null)
++    const source = this.enter(mesh, far, null)
++    if (cells) this.know(source, cells)
+   }
+   adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells) {
+     if (this.sources.has(mesh)) return
+     const source = this.enter(mesh, null, mesh.material as THREE.Material)
+     crownLayers(mesh, false)
++    this.know(source, cells)
++  }
++  private know(source: Source, cells: PlantCells) {
++    const { mesh } = source
+     source.count = mesh.count
+     source.matrices = mesh.instanceMatrix.version
+     source.colors = mesh.instanceColor?.version ?? -1
+-    placeOf(mesh, true, source.place)
++    placeOf(mesh, source.crown !== null, source.place)
+     source.cells = this.cellsOf(source, cells)
+   }
+   private enter(mesh: THREE.InstancedMesh, far: FarPlant | null, crown: THREE.Material | null) {

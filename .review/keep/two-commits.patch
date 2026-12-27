@@ -1,0 +1,2821 @@
+diff --git a/docs/performance.md b/docs/performance.md
+index 2a757de..18a00e3 100644
+--- a/docs/performance.md
++++ b/docs/performance.md
+@@ -523,3 +523,28 @@ bun scripts/drive-paths.ts --root=.review/drive/before,dist/client --speeds=100,
+ - One pool of trees moves its anchor per frame, unless a pool is twice as far away as allowed.
+ - Each group of stones and small plants keeps an anchor of its own. At an origin step one group
+   follows per frame and swaps to its twin, and the twins are filled one group a frame before it.
++
++## Long single steps
++
++`scripts/long-steps.ts` drives every landscape in summer and winter and keeps the time of every step
++of the game loop, of streaming and of building, with the function it belongs to. Every drive runs
++several times. A step counts with the middle of its rounds, so a pause of the machine in one round
++does not make a step slow. The build needs its names, so it is made without minifying.
++
++```sh
++VITE_EXPOSE_VOYAGE=yes bun run --bun vite build --minify false
++bun scripts/long-steps.ts --seconds=180 --speed=130,250 --rounds=3 --out=.review/long-steps
++bun scripts/first-draws.ts --clock=real --landscape=jungle --speed=200
++```
++
++`scripts/first-draws.ts` tells for every frame what is drawn for the first time, which programs and
++textures are made and how many bytes are sent. The card makes a pipeline at the first draw of a
++program with its layout of corners, so a frame can take 60 ms with little script.
++
++- The shore map reads two lines ahead of the car, 128 heights a frame, and is only moved when it steps.
++- The mirror takes on two new kinds of drawing a frame.
++- Models of people, animals and cars are taken apart in slices after the first frames.
++- After an origin step only living particles and visible tyre marks are sent again.
++- Garages, tunnel portals and the far houses are built in steps that pause.
++- The shore map waits one frame when the origin steps, so that it does not meet the tyre marks.
++- What is drawn for the first time after the start is spread over frames, two kinds a frame.
+diff --git a/scripts/first-draws-page.ts b/scripts/first-draws-page.ts
+new file mode 100644
+index 0000000..fd9234f
+--- /dev/null
++++ b/scripts/first-draws-page.ts
+@@ -0,0 +1,454 @@
++export interface FirstDraw {
++  frame: number
++  phase: string
++  at: number
++  key: string
++  owner: string
++  known: boolean
++}
++
++export interface FirstFrame {
++  frame: number
++  phase: string
++  at: number
++  spent: number
++  sent: number
++  reserved: number
++  mipmaps: number
++  linked: number
++  draws: number
++  pipelines: number
++  textures: number
++}
++
++export interface FirstLink {
++  frame: number
++  phase: string
++  name: string
++  from: string
++}
++
++export interface FirstDrawOptions {
++  frames: number
++  waiting: number
++  speed: number
++  clock: 'real' | 'still'
++}
++
++export interface FirstDrawResult {
++  frames: FirstFrame[]
++  draws: FirstDraw[]
++  links: FirstLink[]
++  sent: { frame: number; phase: string; owner: string; bytes: number }[]
++  errors: string[]
++}
++
++type Bag = Record<string, unknown>
++type Call = (...values: unknown[]) => unknown
++
++export function installFirstDraws() {
++  interface Layout {
++    slots: Map<number, { on: boolean; shape: string; divisor: number }>
++  }
++  interface Target {
++    parts: Map<number, object>
++    buffers: string
++  }
++  Error.stackTraceLimit = 40
++  const blank = () => ({
++    sent: 0,
++    reserved: 0,
++    mipmaps: 0,
++    linked: 0,
++    draws: 0,
++    pipelines: 0,
++    textures: 0,
++  })
++  const log = {
++    frame: 0,
++    phase: 'load',
++    owner: 'load',
++    counts: blank(),
++    blank,
++    draws: [] as FirstDraw[],
++    uploads: [] as { frame: number; phase: string; owner: string; bytes: number }[],
++    opened: [] as FirstFrame[],
++    links: [] as FirstLink[],
++    place: () => 0,
++  }
++  Reflect.set(window, 'firstDraws', log)
++  const seen = new Set<string>()
++  const used = new Set<string>()
++  const drawnTextures = new WeakSet<object>()
++  const programs = new WeakMap<object, string>()
++  const sources = new WeakMap<object, string>()
++  const formats = new WeakMap<object, string>()
++  const layouts = new WeakMap<object, Layout>()
++  const targets = new WeakMap<object, Target>()
++  const plain: Layout = { slots: new Map() }
++  let layout = plain
++  let program: object | null = null
++  let target: object | null = null
++  let renderbuffer: object | null = null
++  let unit = 0
++  const bound = new Map<string, object | null>()
++  const flags = new Map<number, boolean>()
++  let blend = ''
++  let equation = ''
++  let mask = 'true,true,true,true'
++  let count = 0
++  const slot = (index: unknown) => {
++    const { slots } = layout
++    const held = slots.get(Number(index)) ?? { on: false, shape: '', divisor: 0 }
++    slots.set(Number(index), held)
++    return held
++  }
++  const sizeOf = (values: unknown[]) => {
++    const view = values.find((value) => ArrayBuffer.isView(value)) as ArrayBufferView | undefined
++    if (view) return view.byteLength
++    const picture = values.find(
++      (value) => value && typeof value === 'object' && 'width' in value,
++    ) as { width: number; height: number } | undefined
++    return picture ? picture.width * picture.height * 4 : 0
++  }
++  const upload = (bytes: number) => {
++    log.counts.sent += bytes
++    if (bytes > 20000 && log.phase !== 'load')
++      log.uploads.push({ frame: log.frame, phase: log.phase, owner: log.owner, bytes })
++  }
++  const textured = (format: unknown) => {
++    const texture = bound.get(`${unit}/3553`) ?? null
++    if (texture) formats.set(texture, String(format))
++  }
++  const listeners: Record<string, (values: unknown[], result: unknown) => void> = {
++    shaderSource: ([shader, text]) => {
++      sources.set(shader as object, /#define SHADER_NAME (.*)/.exec(String(text))?.[1] ?? '')
++    },
++    attachShader: ([to, shader]) => {
++      if (!programs.has(to as object))
++        programs.set(to as object, `${++count} ${sources.get(shader as object) ?? ''}`)
++    },
++    linkProgram: ([next]) => {
++      log.counts.linked++
++      if (log.phase === 'load') return
++      const callers = [
++        ...String(new Error().stack).matchAll(/at (?:async )?([\w$.]+) \(.*?(?:routes|ground)-/g),
++      ]
++      log.links.push({
++        frame: log.frame,
++        phase: log.phase,
++        name: programs.get(next as object) ?? '',
++        from: callers
++          .map(([, name]) => name)
++          .slice(0, 6)
++          .join(' < '),
++      })
++    },
++    useProgram: ([next]) => {
++      program = next as object | null
++    },
++    bindVertexArray: ([next]) => {
++      if (!next) layout = plain
++      else {
++        const held = layouts.get(next as object) ?? { slots: new Map() }
++        layouts.set(next as object, held)
++        layout = held
++      }
++    },
++    enableVertexAttribArray: ([index]) => {
++      slot(index).on = true
++    },
++    disableVertexAttribArray: ([index]) => {
++      slot(index).on = false
++    },
++    vertexAttribPointer: ([index, size, type, normal, stride]) => {
++      slot(index).shape = `${size}/${type}/${normal}/${stride}`
++    },
++    vertexAttribIPointer: ([index, size, type, stride]) => {
++      slot(index).shape = `${size}/${type}/whole/${stride}`
++    },
++    vertexAttribDivisor: ([index, divisor]) => {
++      slot(index).divisor = Number(divisor)
++    },
++    bindFramebuffer: ([kind, next]) => {
++      if (kind !== 0x8ca8) target = next as object | null
++      if (next && !targets.has(next as object))
++        targets.set(next as object, { parts: new Map(), buffers: '' })
++    },
++    framebufferTexture2D: ([, point, , texture]) => {
++      if (target && texture) targets.get(target)?.parts.set(Number(point), texture as object)
++    },
++    framebufferRenderbuffer: ([, point, , buffer]) => {
++      if (target && buffer) targets.get(target)?.parts.set(Number(point), buffer as object)
++    },
++    drawBuffers: ([list]) => {
++      const held = target && targets.get(target)
++      if (held) held.buffers = String(list)
++    },
++    bindRenderbuffer: ([, next]) => {
++      renderbuffer = next as object | null
++    },
++    renderbufferStorage: ([, format]) => {
++      if (renderbuffer) formats.set(renderbuffer, String(format))
++    },
++    renderbufferStorageMultisample: ([, samples, format]) => {
++      if (renderbuffer) formats.set(renderbuffer, `${format}x${samples}`)
++    },
++    activeTexture: ([next]) => {
++      unit = Number(next)
++    },
++    bindTexture: ([kind, texture]) => {
++      bound.set(`${unit}/${kind}`, texture as object | null)
++    },
++    texStorage2D: ([, , format, width, height]) => {
++      textured(format)
++      log.counts.reserved += Number(width) * Number(height) * 4
++    },
++    texImage2D: (values) => {
++      textured(values[2])
++      const bytes = sizeOf(values)
++      if (bytes) upload(bytes)
++      else log.counts.reserved += Number(values[3]) * Number(values[4]) * 4
++    },
++    texSubImage2D: (values) => {
++      const view = values.find((value) => ArrayBuffer.isView(value)) as Uint8Array | undefined
++      const parts = new Map([
++        [0x1903, 1],
++        [0x8d94, 1],
++        [0x8227, 2],
++        [0x8228, 2],
++      ])
++      const whole = sizeOf(values)
++      const area = Number(values[4]) * Number(values[5]) * (parts.get(Number(values[6])) ?? 4)
++      upload(view && values.length > 7 ? Math.min(whole, area * view.BYTES_PER_ELEMENT) : whole)
++    },
++    texSubImage3D: (values) => upload(sizeOf(values)),
++    compressedTexSubImage2D: (values) => upload(sizeOf(values)),
++    generateMipmap: () => {
++      log.counts.mipmaps++
++    },
++    bufferData: ([, data, , from, length]) => {
++      if (typeof data === 'number') log.counts.reserved += data
++      else if (ArrayBuffer.isView(data)) {
++        const size = (data as Uint8Array).BYTES_PER_ELEMENT ?? 1
++        upload(length ? Number(length) * size : data.byteLength - Number(from ?? 0) * size)
++      }
++    },
++    bufferSubData: ([, , data, from, length]) => {
++      if (!ArrayBuffer.isView(data)) return
++      const size = (data as Uint8Array).BYTES_PER_ELEMENT ?? 1
++      upload(length ? Number(length) * size : data.byteLength - Number(from ?? 0) * size)
++    },
++    enable: ([flag]) => {
++      flags.set(Number(flag), true)
++    },
++    disable: ([flag]) => {
++      flags.set(Number(flag), false)
++    },
++    blendFunc: (values) => {
++      blend = values.join()
++    },
++    blendFuncSeparate: (values) => {
++      blend = values.join()
++    },
++    blendEquation: (values) => {
++      equation = values.join()
++    },
++    blendEquationSeparate: (values) => {
++      equation = values.join()
++    },
++    colorMask: (values) => {
++      mask = values.join()
++    },
++  }
++  const drawn = (mode: unknown) => {
++    log.counts.draws++
++    if (!program) return
++    const name = programs.get(program) ?? ''
++    const shape = [...layout.slots]
++      .filter(([, held]) => held.on)
++      .sort(([a], [b]) => a - b)
++      .map(([index, held]) => `${index}:${held.shape}/${held.divisor}`)
++      .join(' ')
++    const held = target && targets.get(target)
++    const into = held
++      ? `${[...held.parts]
++          .sort(([a], [b]) => a - b)
++          .map(([point, part]) => `${point}:${formats.get(part) ?? 'texture'}`)
++          .join(' ')} ${held.buffers}`
++      : 'canvas'
++    const mixing = flags.get(0x0be2) ? `${blend} ${equation}` : 'solid'
++    const kind = Number(mode) === 0 ? 'points' : Number(mode) < 4 ? 'lines' : 'triangles'
++    const cover = flags.get(0x809e) ? 'cover' : ''
++    const key = [name, kind, into, mixing, mask, cover, shape].join(' | ')
++    for (const texture of bound.values())
++      if (texture && !drawnTextures.has(texture)) {
++        drawnTextures.add(texture)
++        log.counts.textures++
++      }
++    if (seen.has(key)) return
++    seen.add(key)
++    log.counts.pipelines++
++    log.draws.push({
++      frame: log.frame,
++      phase: log.phase,
++      at: Math.round(log.place()),
++      key,
++      owner: log.owner,
++      known: used.has(name),
++    })
++    used.add(name)
++  }
++  const lab = Reflect.get(window, 'frameLab') as { frameWork: number; pump(): Promise<void> }
++  const { pump } = lab
++  let hooked = false
++  const hook = () => {
++    const voyage = Reflect.get(window, 'voyage') as Bag | undefined
++    const renderer = voyage?.renderer as Bag | undefined
++    if (!renderer || hooked) return
++    hooked = true
++    const physics = voyage?.physics as { s: number } | undefined
++    log.place = () => physics?.s ?? 0
++    const native = renderer.renderBufferDirect as Call
++    renderer.renderBufferDirect = (...values: unknown[]) => {
++      const material = values[3] as { name: string; type: string }
++      const object = values[4] as { name: string; type: string; parent: { name: string } | null }
++      log.owner = `${object.parent?.name ?? ''}/${object.name || object.type} (${material.name || material.type})`
++      const result = native.apply(renderer, values)
++      log.owner = 'between draws'
++      return result
++    }
++  }
++  lab.pump = async () => {
++    hook()
++    const voyage = Reflect.get(window, 'voyage') as { frame: number; rendered: boolean } | undefined
++    if (!voyage?.frame || voyage.rendered) return pump()
++    const { counts } = log
++    log.phase = 'open'
++    log.counts = blank()
++    console.profile('open')
++    await pump()
++    console.profileEnd('open')
++    if (voyage.rendered)
++      log.opened.push({ frame: 0, phase: 'open', at: 0, spent: lab.frameWork, ...log.counts })
++    log.phase = 'load'
++    log.counts = counts
++  }
++  const native = HTMLCanvasElement.prototype.getContext as unknown as Call
++  const relayed = new WeakSet<object>()
++  HTMLCanvasElement.prototype.getContext = function (
++    this: HTMLCanvasElement,
++    ...values: unknown[]
++  ) {
++    const context = native.apply(this, values) as Bag | null
++    if (!context || !/^webgl/.test(String(values[0])) || relayed.has(context)) return context
++    relayed.add(context)
++    for (const [name, listen] of Object.entries(listeners)) {
++      const call = context[name] as Call
++      context[name] = (...input: unknown[]) => {
++        const result = call.apply(context, input)
++        listen(input, result)
++        return result
++      }
++    }
++    const multi = (context.getExtension as Call)('WEBGL_multi_draw') as Bag
++    for (const holder of [context, multi])
++      for (const name of Object.keys(holder)) {
++        if (!/^(draw(Arrays|Elements|RangeElements)|multiDraw)/.test(name)) continue
++        const call = holder[name] as Call
++        holder[name] = (...input: unknown[]) => {
++          drawn(input[0])
++          return call.apply(holder, input)
++        }
++      }
++    return context
++  } as typeof HTMLCanvasElement.prototype.getContext
++}
++
++export async function watchFirstDraws(options: FirstDrawOptions): Promise<FirstDrawResult> {
++  interface Lab {
++    clock: number
++    seed: number
++    errors: string[]
++    pump(): Promise<void>
++    frameWork: number
++    realNow(): number
++  }
++  const scope = window as unknown as {
++    frameLab: Lab
++    voyage: Bag
++    firstDraws: {
++      frame: number
++      phase: string
++      counts: Omit<FirstFrame, 'frame' | 'phase' | 'at' | 'spent'>
++      blank(): Omit<FirstFrame, 'frame' | 'phase' | 'at' | 'spent'>
++      draws: FirstDraw[]
++      opened: FirstFrame[]
++      links: FirstLink[]
++      uploads: FirstDrawResult['sent']
++    }
++  }
++  const { frameLab: lab, voyage, firstDraws: log } = scope
++  if (options.clock === 'real') {
++    let clock = lab.clock
++    let began = lab.realNow()
++    Object.defineProperty(lab, 'clock', {
++      configurable: true,
++      get: () => clock,
++      set: (value: number) => {
++        clock = value
++        began = lab.realNow()
++      },
++    })
++    performance.now = () => clock + Math.min(1000, lab.realNow() - began)
++  }
++  const physics = voyage.physics as Record<string, number> & { update: Call }
++  const world = voyage.world as { road(s: number): { x: number; yaw: number } }
++  const frames: FirstFrame[] = []
++  const step = async () => {
++    log.counts = log.blank()
++    await lab.pump()
++    frames.push({
++      frame: log.frame,
++      phase: log.phase,
++      at: Math.round(physics.s ?? 0),
++      spent: Math.round(lab.frameWork * 100) / 100,
++      ...log.counts,
++    })
++  }
++  frames.push({
++    frame: 0,
++    phase: 'load',
++    at: 0,
++    spent: 0,
++    ...log.counts,
++    pipelines: log.draws.filter(({ phase }) => phase === 'load').length,
++  })
++  frames.push(...log.opened)
++  log.phase = 'wait'
++  for (log.frame = 0; log.frame < options.waiting; log.frame++) await step()
++  lab.seed = 20240607
++  log.phase = 'drive'
++  log.frame = 0
++  document.querySelector<HTMLButtonElement>('.intro .primary-button')?.click()
++  console.profile('start')
++  await step()
++  console.profileEnd('start')
++  ;(voyage.setAssistance as Call)('full')
++  const traffic = voyage.traffic as Bag | null
++  if (traffic) traffic.collide = () => {}
++  const nativeUpdate = physics.update
++  physics.update = function (this: Record<string, number>, ...values: unknown[]) {
++    const from = this.s ?? 0
++    const result = nativeUpdate.apply(this, values)
++    const s = from + options.speed * (values[0] as number)
++    const road = world.road(s)
++    this.s = s
++    this.x = road.x + 2
++    this.yaw = road.yaw
++    this.speed = options.speed
++    return result
++  }
++  for (log.frame = 1; log.frame < options.frames; log.frame++) await step()
++  return { frames, draws: log.draws, links: log.links, sent: log.uploads, errors: lab.errors }
++}
+diff --git a/scripts/first-draws.ts b/scripts/first-draws.ts
+new file mode 100644
+index 0000000..e86cd57
+--- /dev/null
++++ b/scripts/first-draws.ts
+@@ -0,0 +1,86 @@
++import { mkdir } from 'node:fs/promises'
++import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
++import type { Season } from '../src/game/world'
++import {
++  type FirstDrawOptions,
++  type FirstDrawResult,
++  installFirstDraws,
++  watchFirstDraws,
++} from './first-draws-page'
++import { openDriveLab } from './stream-steps'
++
++export function lateDraws(result: Pick<FirstDrawResult, 'draws'>, from = 0) {
++  return result.draws.filter(({ phase, frame }) => phase === 'drive' && frame >= from)
++}
++
++if (import.meta.main) {
++  const flags = process.argv.slice(2)
++  const value = (name: string) =>
++    flags.find((flag) => flag.startsWith(`--${name}=`))?.slice(name.length + 3)
++  const list = (name: string, fallback: string) => (value(name) ?? fallback).split(',')
++  const root = value('root') ?? 'dist/client'
++  const folder = value('out') ?? '.review/first-draws'
++  await mkdir(folder, { recursive: true })
++  const jobs = list('landscape', Object.keys(landscapeProfiles).sort().join(',')).flatMap(
++    (landscape) => list('season', 'summer').map((season) => ({ landscape, season })),
++  )
++  const options: FirstDrawOptions = {
++    frames: Number(value('seconds') ?? 60) * 60,
++    waiting: Number(value('waiting') ?? 30),
++    speed: Number(value('speed') ?? 200) / 3.6,
++    clock: value('clock') === 'real' ? 'real' : 'still',
++  }
++  const lane = async () => {
++    for (let job = jobs.shift(); job; job = jobs.shift()) {
++      const { landscape, season } = job
++      const result = await openDriveLab(
++        {
++          root,
++          landscape: landscape as Landscape,
++          season: season as Season,
++          settings: {
++            quality: value('quality') ?? 'high',
++            daylight: value('daylight') ?? 'day',
++            weather: value('weather') ?? 'clear',
++          },
++        },
++        async (page) => {
++          await page.addInitScript(installFirstDraws)
++          if (!flags.includes('--profile')) return
++          const client = await page.context().newCDPSession(page)
++          await client.send('Profiler.enable')
++          await client.send('Profiler.setSamplingInterval', { interval: 100 })
++          client.on('Profiler.consoleProfileFinished', ({ title, profile }) =>
++            Bun.write(`${folder}/${landscape}-${title}.cpuprofile`, JSON.stringify(profile)),
++          )
++        },
++        (page) => page.evaluate(watchFirstDraws, options),
++      )
++      await Bun.write(`${folder}/${landscape}-${season}.json`, JSON.stringify(result))
++      const shown = result.frames.filter(
++        ({ phase, frame, pipelines, linked }) =>
++          phase === 'load' || phase === 'open' || frame < 2 || pipelines || linked,
++      )
++      const lines = [`${landscape} ${season}: ${lateDraws(result).length} first draws in the drive`]
++      for (const row of shown)
++        lines.push(
++          `  ${row.phase} ${row.frame} at ${row.at} m: ${row.pipelines} first draws, ${row.linked} programs, ${row.textures} textures, ${row.mipmaps} mipmaps, ${(row.sent / 1e6).toFixed(2)} MB sent, ${(row.reserved / 1e6).toFixed(2)} MB made, ${row.draws} draws, ${row.spent} ms`,
++        )
++      for (const draw of result.draws)
++        if (draw.phase !== 'load')
++          lines.push(
++            `    ${draw.phase} ${draw.frame} at ${draw.at} m: ${draw.known ? 'known shader ' : 'new shader '}${draw.owner} ${draw.key}`,
++          )
++      const links = new Map<string, number>()
++      for (const { phase, frame, from } of result.links) {
++        const place = `${phase} ${frame}: ${from}`
++        links.set(place, (links.get(place) ?? 0) + 1)
++      }
++      for (const [place, count] of links) lines.push(`    ${count} programs in ${place}`)
++      for (const error of new Set(result.errors)) lines.push(`    error: ${error}`)
++      console.log(lines.join('\n'))
++    }
++  }
++  await Promise.all(Array.from({ length: Number(value('lanes') ?? 1) }, lane))
++  process.exit(0)
++}
+diff --git a/scripts/long-steps.test.ts b/scripts/long-steps.test.ts
+new file mode 100644
+index 0000000..99f3932
+--- /dev/null
++++ b/scripts/long-steps.test.ts
+@@ -0,0 +1,77 @@
++import { expect, test } from 'bun:test'
++import { gather, longSteps, placeSteps } from './long-steps'
++
++const round = (...spent: number[]) => ({
++  names: ['call build', 'steps#1 > steps#2'],
++  log: {
++    names: Uint32Array.from(spent, (_, index) => index % 2),
++    spent: Uint32Array.from(spent, (value) => value * 1000),
++    frames: Uint32Array.from(spent, (_, index) => index),
++  },
++})
++
++test('one slow round does not make a step an offender', () => {
++  const table = longSteps(
++    [round(1, 2, 1, 2), round(9, 2, 1, 2), round(1, 3, 1, 8)] as never,
++    'fjord',
++    1.5,
++  )
++  expect(table).toEqual([
++    {
++      name: 'steps#1 > steps#2',
++      drive: 'fjord',
++      count: 2,
++      middle: 2,
++      typical: 2,
++      worst: 2,
++      over: 2,
++      at: [1, 3],
++    },
++    {
++      name: 'call build',
++      drive: 'fjord',
++      count: 2,
++      middle: 1,
++      typical: 0,
++      worst: 1,
++      over: 0,
++      at: [],
++    },
++  ])
++  expect(() => longSteps([round(1, 2), round(1, 2, 3)] as never, 'fjord', 1.5)).toThrow()
++})
++
++test('the drives of one step are gathered, the worst first', () => {
++  const step = { name: 'a', count: 3, middle: 1, over: 1, at: [] }
++  const [found] = gather(
++    [
++      { ...step, drive: 'alpine', typical: 2, worst: 2 },
++      { ...step, drive: 'jungle', typical: 3, worst: 4 },
++      { ...step, drive: 'desert', typical: 0, worst: 1, over: 0 },
++    ],
++    () => 'somewhere',
++    2,
++  )
++  expect(found).toEqual({
++    name: 'a',
++    typical: 2.5,
++    worst: 4,
++    over: 2,
++    count: 9,
++    drives: ['jungle', 'alpine'],
++    place: 'somewhere',
++  })
++  expect(gather([{ ...step, drive: 'alpine', typical: 2, worst: 2 }], () => '')).toEqual([])
++})
++
++test('steps are found by file and line', () => {
++  const place = placeSteps([
++    {
++      path: 'a.ts',
++      text: 'export class Pool {\n  fill(count: number) {\n  }\n}\nfunction* rows() {\n  yield\n  yield\n}',
++    },
++  ])
++  expect(place('rows#2 > rows#1')).toBe('a.ts:7')
++  expect(place('start > rows#1')).toBe('before a.ts:6')
++  expect(place('call pools.fill', { 'pools.fill': 'Pool.fill' })).toBe('a.ts:2')
++})
+diff --git a/scripts/long-steps.ts b/scripts/long-steps.ts
+new file mode 100644
+index 0000000..973e532
+--- /dev/null
++++ b/scripts/long-steps.ts
+@@ -0,0 +1,228 @@
++import { mkdir } from 'node:fs/promises'
++import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
++import type { Season } from '../src/game/world'
++import { streamOnce, unpackLog } from './stream-steps'
++import type { StreamResult } from './stream-steps-page'
++
++export interface LongStep {
++  name: string
++  drive: string
++  count: number
++  middle: number
++  typical: number
++  worst: number
++  over: number
++  at: number[]
++}
++
++type Round = Pick<StreamResult, 'names' | 'log'>
++
++export function longSteps(rounds: readonly Round[], drive: string, limit: number): LongStep[] {
++  const lines = rounds.map((round) => {
++    const steps = new Map<string, number[]>()
++    for (let index = 0; index < round.log.names.length; index++) {
++      const name = round.names[round.log.names[index] ?? 0] ?? ''
++      const line = steps.get(name)
++      if (line) line.push(round.log.spent[index] ?? 0)
++      else steps.set(name, [round.log.spent[index] ?? 0])
++    }
++    return steps
++  })
++  const [first] = lines
++  if (!first) return []
++  const places = new Map<string, number[]>()
++  const [{ names, log }] = rounds as [Round]
++  for (let index = 0; index < log.names.length; index++) {
++    const name = names[log.names[index] ?? 0] ?? ''
++    const line = places.get(name)
++    if (line) line.push(log.frames[index] ?? 0)
++    else places.set(name, [log.frames[index] ?? 0])
++  }
++  const table: LongStep[] = []
++  for (const [name, steps] of first) {
++    for (const line of lines)
++      if (line.get(name)?.length !== steps.length)
++        throw new Error(`${drive}: ${name} did not run as often in every round.`)
++    const middles = steps.map((_, index) => {
++      const same = lines.map((line) => line.get(name)?.[index] ?? 0).sort((a, b) => a - b)
++      return (same[same.length >> 1] ?? 0) / 1000
++    })
++    const worst = middles.reduce((most, spent) => Math.max(most, spent), 0)
++    const at = middles.flatMap((spent, index) =>
++      spent > limit ? [places.get(name)?.[index] ?? 0] : [],
++    )
++    const long = middles.filter((spent) => spent > limit).sort((a, b) => a - b)
++    const sorted = middles.sort((a, b) => a - b)
++    table.push({
++      name,
++      drive,
++      count: steps.length,
++      middle: sorted[sorted.length >> 1] ?? 0,
++      typical: long[long.length >> 1] ?? 0,
++      worst,
++      over: long.length,
++      at,
++    })
++  }
++  return table.sort((a, b) => b.worst - a.worst)
++}
++
++export interface Offender {
++  name: string
++  typical: number
++  worst: number
++  over: number
++  count: number
++  drives: string[]
++  place: string
++}
++
++export function gather(
++  tables: readonly LongStep[],
++  place: (name: string) => string,
++  repeats = 5,
++): Offender[] {
++  const found = new Map<string, Offender & { steps: LongStep[] }>()
++  for (const step of tables) {
++    const entry = found.get(step.name) ?? {
++      name: step.name,
++      typical: 0,
++      worst: 0,
++      over: 0,
++      count: 0,
++      drives: [],
++      place: '',
++      steps: [],
++    }
++    entry.over += step.over
++    entry.count += step.count
++    entry.worst = Math.max(entry.worst, step.worst)
++    if (step.over) entry.steps.push(step)
++    found.set(step.name, entry)
++  }
++  return [...found.values()]
++    .filter(({ over }) => over >= repeats)
++    .map(({ steps, ...entry }) => ({
++      ...entry,
++      typical:
++        steps.reduce((sum, step) => sum + step.typical * step.over, 0) / Math.max(1, entry.over),
++      drives: steps.sort((a, b) => b.worst - a.worst).map((step) => step.drive),
++      place: place(entry.name),
++    }))
++    .sort((a, b) => b.typical - a.typical)
++}
++
++export function placeSteps(files: readonly { path: string; text: string }[]) {
++  const pauses = new Map<string, string[]>()
++  const methods = new Map<string, string>()
++  const heads = /function\*\s*(\w*)\s*\(|^\s*(?:private\s+|static\s+)*\*(\w+)\s*\(|\byield$/
++  for (const { path, text } of files) {
++    let owner = 'steps'
++    let count = 0
++    let kind = ''
++    const add = (name: string, line: number) => {
++      const places = pauses.get(name) ?? []
++      places.push(`${path}:${line}`)
++      pauses.set(name, places)
++    }
++    for (const [index, row] of text.split('\n').entries()) {
++      const holder = /^(?:export )?(?:abstract )?class (\w+)/.exec(row)?.[1]
++      if (holder) kind = holder
++      const method = /^ {2}(?:private |static |override )*(\w+)(?:<[^>]*>)?\(/.exec(row)?.[1]
++      if (method && kind) methods.set(`${kind}.${method}`, `${path}:${index + 1}`)
++      const head = heads.exec(row)
++      if (!head) continue
++      if (head[0] !== 'yield') {
++        owner = head[1] || head[2] || 'steps'
++        count = 0
++        add(owner, index + 1)
++      } else {
++        count++
++        add(`${owner}#${count}`, index + 1)
++      }
++    }
++  }
++  return (name: string, owners: Record<string, string> = {}) => {
++    if (name.startsWith('call '))
++      return methods.get((owners[name.slice(5)] ?? '').replace(/\$\d+\./, '.')) ?? ''
++    const [from, to] = name.split(' > ')
++    const at = (label: string | undefined) =>
++      (pauses.get(label ?? '') ?? []).slice(0, 3).join(' or ')
++    return from === 'start' ? `before ${at(to)}` : at(from)
++  }
++}
++
++if (import.meta.main) {
++  const flags = process.argv.slice(2)
++  const value = (name: string) =>
++    flags.find((flag) => flag.startsWith(`--${name}=`))?.slice(name.length + 3)
++  const list = (name: string, fallback: string) => (value(name) ?? fallback).split(',')
++  const root = value('root') ?? 'dist/client'
++  const landscapes = list('landscape', Object.keys(landscapeProfiles).sort().join(','))
++  const seasons = list('season', 'summer,winter')
++  const speeds = list('speed', '250,130').map(Number)
++  const rounds = Number(value('rounds') ?? 3)
++  const limit = Number(value('limit') ?? 1.5)
++  const folder = value('out') ?? '.review/long-steps'
++  await mkdir(folder, { recursive: true })
++  const drives = seasons.flatMap((season) =>
++    speeds.flatMap((speed) =>
++      landscapes.map((landscape) => ({ landscape, season, speed, results: [] as Round[] })),
++    ),
++  )
++  const jobs = drives.flatMap((drive) => Array.from({ length: rounds }, () => drive))
++  const owners: Record<string, string> = {}
++  const tables: LongStep[] = []
++  let failed = 0
++  const lane = async () => {
++    for (let drive = jobs.shift(); drive; drive = jobs.shift()) {
++      const label = `${drive.landscape} ${drive.season} ${drive.speed}`
++      try {
++        const result = await streamOnce(
++          { root, landscape: drive.landscape as Landscape, season: drive.season as Season },
++          {
++            frames: Number(value('seconds') ?? 180) * 60,
++            warm: 60,
++            speed: drive.speed / 3.6,
++            clock: 'still',
++            hashes: false,
++            bare: false,
++            every: true,
++          },
++        )
++        Object.assign(owners, result.owners)
++        drive.results.push({ names: result.names, log: unpackLog(result.packed) })
++        for (const error of new Set(result.errors)) console.log(`    ${label}: ${error}`)
++        if (drive.results.length < rounds) continue
++        const table = longSteps(drive.results, label, limit)
++        drive.results = []
++        tables.push(...table)
++        await Bun.write(`${folder}/${label.replaceAll(' ', '-')}.json`, JSON.stringify(table))
++        const over = table.filter((step) => step.over)
++        console.log(
++          `${label}: ${over.length} kinds of step over ${limit} ms, ${over.reduce((sum, step) => sum + step.over, 0)} steps, longest ${(table[0]?.worst ?? 0).toFixed(1)} ms ${table[0]?.name}`,
++        )
++      } catch (error) {
++        failed++
++        console.error(`${label}: ${error instanceof Error ? error.message : error}`)
++      }
++    }
++  }
++  await Promise.all(Array.from({ length: Number(value('lanes') ?? 1) }, lane))
++  const source = value('source') ?? '.'
++  const names = [...new Bun.Glob('src/game/**/*.ts').scanSync(source)].filter(
++    (path) => !path.endsWith('.test.ts'),
++  )
++  const files = await Promise.all(
++    names.sort().map(async (path) => ({ path, text: await Bun.file(`${source}/${path}`).text() })),
++  )
++  const place = placeSteps(files)
++  const table = gather(tables, (name) => place(name, owners), Number(value('repeats') ?? 5))
++  await Bun.write(`${folder}/table.json`, JSON.stringify(table))
++  console.log('\ntypical ms | longest ms | over | times | step | place | drives')
++  for (const step of table.slice(0, Number(value('top') ?? 30)))
++    console.log(
++      `${step.typical.toFixed(2)} | ${step.worst.toFixed(2)} | ${step.over} | ${step.count} | ${step.name} | ${step.place} | ${step.drives.slice(0, 3).join(', ')}${step.drives.length > 3 ? ` and ${step.drives.length - 3} more` : ''}`,
++    )
++  process.exit(failed ? 1 : 0)
++}
+diff --git a/scripts/stream-steps-page.ts b/scripts/stream-steps-page.ts
+index 83df3aa..10ce157 100644
+--- a/scripts/stream-steps-page.ts
++++ b/scripts/stream-steps-page.ts
+@@ -7,6 +7,7 @@ export interface StreamOptions {
+   bare: boolean
+   parts?: boolean
+   pilot?: boolean
++  every?: boolean
+ }
+ 
+ export interface StepCost {
+@@ -24,11 +25,13 @@ export interface StreamResult {
+   heaviest: { frame: number; spent: number; parts: [string, number][] }[]
+   steps: StepCost[]
+   names: string[]
+-  log: { names: number[]; spent: number[] }
++  log: { names: number[]; spent: number[]; frames: number[] }
++  packed: string
+   parts: StepCost[]
+   own: Record<string, number[]>
+   whole: Record<string, number[]>
+   poses: number[]
++  owners: Record<string, string>
+   driven: Driven
+   seen: Record<string, number>
+   hashes: Record<string, string>
+@@ -152,14 +155,15 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+       const own = spent - (stack.pop() ?? 0)
+       if (stack.length) stack[stack.length - 1] = (stack[stack.length - 1] ?? 0) + spent
+       note(parts, name, own)
+-      if (options.bare && /^(terrain|scatter)/.test(name)) keep(`call ${name}`, own)
++      if (options.every || (options.bare && /^(terrain|scatter)/.test(name)))
++        keep(`call ${name}`, own)
+       frameParts.set(name, (frameParts.get(name) ?? 0) + own)
+       if (options.parts) trace(whole, name, spent)
+     }
+   }
+ 
+   const names = new Map<string, number>()
+-  const log = { names: [] as number[], spent: [] as number[] }
++  const log = { names: [] as number[], spent: [] as number[], frames: [] as number[] }
+   const keep = (name: string, spent: number) => {
+     let id = names.get(name)
+     if (id === undefined) {
+@@ -167,7 +171,8 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+       names.set(name, id)
+     }
+     log.names.push(id)
+-    log.spent.push(Math.round(spent * 1000))
++    log.spent.push(Math.max(0, Math.round(spent * 1000)))
++    log.frames.push(frame)
+   }
+   const probe = function* () {}
+   const generator = Object.getPrototypeOf(Object.getPrototypeOf(probe())) as { next: Call }
+@@ -192,7 +197,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+     if (marked || known) {
+       const name = `${known?.slice(1) ?? 'start'} > ${marked ? label.slice(1) : 'end'}`
+       note(steps, name, spent)
+-      if (options.bare) keep(name, spent)
++      if (options.bare || options.every) keep(name, spent)
+       if (stack.length) stack[stack.length - 1] = (stack[stack.length - 1] ?? 0) + spent
+       const kind = 'streaming steps'
+       frameParts.set(kind, (frameParts.get(kind) ?? 0) + spent)
+@@ -282,10 +287,59 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+       timed(path, 'want', 'secure', 'lead')
+     timed('', 'follow')
+   }
++  const owners: Record<string, string> = {}
++  const calls = new Map<string, { count: number; restore: () => void }>()
++  const discover = () => {
++    const visited = new Set<unknown>()
++    const enter = (path: string, depth: number) => {
++      const holder = at(path) as Bag | null | undefined
++      if (!holder || typeof holder !== 'object' || visited.has(holder)) return
++      if (Array.isArray(holder) || holder instanceof Map || holder instanceof Set) return
++      if (ArrayBuffer.isView(holder) || holder instanceof Node) return
++      visited.add(holder)
++      const place = Object.getPrototypeOf(holder) as Bag | null
++      const kind = holder.constructor?.name ?? ''
++      if (!place || place === Object.prototype || 'isObject3D' in holder || 'isMaterial' in holder)
++        return
++      if ('isBufferGeometry' in holder || 'isTexture' in holder || 'getContext' in holder) return
++      for (const name of Object.getOwnPropertyNames(place)) {
++        const listed = Object.getOwnPropertyDescriptor(place, name)
++        const native = listed?.value
++        if (name === 'constructor' || typeof native !== 'function') continue
++        const label = `${path || 'voyage'}.${name}`
++        owners[label] = `${kind}.${name}`
++        if (Object.hasOwn(holder, name) || Object.getPrototypeOf(native) !== Function.prototype)
++          continue
++        const entry = { count: 0, restore: () => Reflect.deleteProperty(holder, name) }
++        calls.set(label, entry)
++        Object.defineProperty(holder, name, {
++          configurable: true,
++          writable: true,
++          value: function (this: unknown, ...values: unknown[]) {
++            entry.count++
++            if (!metering) return (native as Call).apply(this, values)
++            return metered(label, () => (native as Call).apply(this, values))
++          },
++        })
++      }
++      if (depth < 3)
++        for (const key of Object.keys(holder)) enter(path ? `${path}.${key}` : key, depth + 1)
++    }
++    enter('', 0)
++  }
++  const thin = (frames: number) => {
++    for (const [label, entry] of calls)
++      if (entry.count > frames * 12) {
++        entry.restore()
++        calls.delete(label)
++      }
++  }
++  if (options.every) discover()
+   timed('renderer.shadowMap', 'render')
+   const renderer = voyage.renderer as Bag
+   const nativeRender = renderer.render as Call
+   renderer.render = (...values: unknown[]) => {
++    if (options.every && metering && frame % 4) return
+     const draw = () => nativeRender.apply(renderer, values)
+     if (!metering) return draw()
+     const pass =
+@@ -500,6 +554,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+     inspect()
+   }
+   for (frame = -options.warm; frame < 0; frame++) await pump()
++  if (options.every) thin(Math.max(1, options.warm))
+   const from = physics.s ?? 0
+   const hits = physics.hits ?? 0
+   if (options.pilot) physics.speed = options.speed
+@@ -535,6 +590,19 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+   uploads.sort((a, b) => b.bytes - a.bytes)
+   uploads.length = Math.min(30, uploads.length)
+   heaviest.sort((a, b) => b.spent - a.spent)
++  let packed = ''
++  if (options.every) {
++    const words = new Uint32Array(log.names.length * 3)
++    words.set(log.names)
++    words.set(log.spent, log.names.length)
++    words.set(log.frames, log.names.length * 2)
++    const bytes = new Uint8Array(words.buffer)
++    const parts: string[] = []
++    for (let at = 0; at < bytes.length; at += 24576)
++      parts.push(btoa(String.fromCharCode(...bytes.subarray(at, at + 24576))))
++    packed = parts.join('')
++    log.names = log.spent = log.frames = []
++  }
+   return {
+     frames: times,
+     streaming,
+@@ -542,10 +610,12 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+     steps: [...steps.values()].sort((a, b) => b.worst - a.worst),
+     names: [...names.keys()],
+     log,
++    packed,
+     parts: [...parts.values()].sort((a, b) => b.worst - a.worst),
+     own: Object.fromEntries(own),
+     whole: Object.fromEntries(whole),
+     poses,
++    owners,
+     driven,
+     seen,
+     hashes,
+diff --git a/scripts/stream-steps.test.ts b/scripts/stream-steps.test.ts
+index 6435452..f4d0d4c 100644
+--- a/scripts/stream-steps.test.ts
++++ b/scripts/stream-steps.test.ts
+@@ -21,7 +21,7 @@ test('every pause is named after the builder it sits in', () => {
+ test('the quickest round of each step is kept', () => {
+   const round = (spent: number[], names = ['a', 'b']) => ({
+     names,
+-    log: { names: [0, 1, 0], spent },
++    log: { names: [0, 1, 0], spent, frames: [0, 0, 0] },
+   })
+   const table = quietSteps([round([5000, 900, 300]), round([1500, 2500, 400])])
+   expect(table).toEqual([
+diff --git a/scripts/stream-steps.ts b/scripts/stream-steps.ts
+index 16b4af7..6dab34a 100644
+--- a/scripts/stream-steps.ts
++++ b/scripts/stream-steps.ts
+@@ -1,7 +1,8 @@
+ import { existsSync } from 'node:fs'
+ import { mkdir } from 'node:fs/promises'
+-import { chromium } from 'playwright-core'
++import { type BrowserContext, chromium, type Page } from 'playwright-core'
+ import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
++import type { Season } from '../src/game/world'
+ import { browserExecutable } from './browser'
+ import { installFrameLab, openFrameLab, type Reflection } from './frame-cpu-page'
+ import { driveStream, type StreamOptions, type StreamResult } from './stream-steps-page'
+@@ -61,16 +62,22 @@ function serve(root: string) {
+   })
+ }
+ 
+-interface Setup {
++interface LabSetup {
+   root: string
+   landscape: Landscape
++  season?: Season
++  settings?: Record<string, unknown>
++}
++
++interface Setup extends LabSetup {
+   profile?: string
+ }
+ 
+-export async function streamOnce(
+-  { root, landscape, profile }: Setup,
+-  options: StreamOptions,
+-): Promise<StreamResult> {
++export async function openDriveLab<Result>(
++  { root, landscape, season, settings }: LabSetup,
++  prepare: (page: Page) => Promise<unknown>,
++  run: (page: Page, context: BrowserContext) => Promise<Result>,
++): Promise<Result> {
+   const server = serve(root)
+   const browser = await chromium.launch({
+     executablePath: browserExecutable(),
+@@ -105,6 +112,8 @@ export async function streamOnce(
+         quality: 'high',
+         cinematicAutodrive: false,
+         autodriveMode: 'full',
++        ...(season ? { season } : {}),
++        ...settings,
+       },
+     )
+     await page.addInitScript(installFrameLab, {
+@@ -114,20 +123,11 @@ export async function streamOnce(
+       drawn: false,
+       reflections,
+     })
++    await prepare(page)
+     page.on('pageerror', (error) => console.error(`  page: ${error.message}`))
+     await page.goto(`${server.url}#${landscape}-42@0.0`)
+     await page.evaluate(openFrameLab)
+-    const client = await context.newCDPSession(page)
+-    if (profile) {
+-      await client.send('Profiler.enable')
+-      await client.send('Profiler.setSamplingInterval', { interval: 200 })
+-      await client.send('Profiler.start')
+-    }
+-    const result = await page.evaluate(driveStream, options)
+-    if (profile) {
+-      const taken = await client.send('Profiler.stop')
+-      await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
+-    }
++    const result = await run(page, context)
+     const learned = (await page.evaluate(
+       () => (window as unknown as { frameLab: { learned: object } }).frameLab.learned,
+     )) as Record<string, Reflection>
+@@ -143,6 +143,35 @@ export async function streamOnce(
+   }
+ }
+ 
++export async function streamOnce(setup: Setup, options: StreamOptions): Promise<StreamResult> {
++  const { landscape, profile } = setup
++  return openDriveLab(
++    setup,
++    async () => {},
++    async (page, context) => {
++      const client = await context.newCDPSession(page)
++      if (profile) {
++        await client.send('Profiler.enable')
++        await client.send('Profiler.setSamplingInterval', { interval: 200 })
++        await client.send('Profiler.start')
++      }
++      const result = await page.evaluate(driveStream, options)
++      if (profile) {
++        const taken = await client.send('Profiler.stop')
++        await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
++      }
++      return result
++    },
++  )
++}
++
++export function unpackLog(packed: string): StreamResult['log'] {
++  const words = new Uint32Array(new Uint8Array(Buffer.from(packed, 'base64')).buffer)
++  const part = words.length / 3
++  const list = (index: number) => Array.from(words.subarray(index * part, (index + 1) * part))
++  return { names: list(0), spent: list(1), frames: list(2) }
++}
++
+ export function countOver(frames: readonly number[], limit: number) {
+   return frames.reduce((count, spent) => count + (spent > limit ? 1 : 0), 0)
+ }
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index f751864..6222fcc 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -1255,7 +1255,7 @@ export class Boulders {
+   private pools = new Map<PlantModel, Map<Pool['band'], Pool>>()
+   private poolList: Pool[] = []
+   private looseLooks = new Map<THREE.Material, THREE.Material>()
+-  private warmLooks: THREE.Material[] = []
++  private warmLooks: Specimen[] = []
+   private models = new Map<RoadsideKind, PlantModel | null>()
+   private files = new Map<string, Promise<THREE.Object3D>>()
+   private kinds: Record<string, RoadsideKind> = {}
+@@ -1473,16 +1473,16 @@ export class Boulders {
+     for (const model of this.models.values())
+       for (const part of model?.parts ?? [])
+         for (const shadowed of [true, false])
+-          list.push({ material: part.material, instanced: true, shadowed })
++          list.push({ material: part.material, geometry: part.geometry, instanced: true, shadowed })
+     return [...withFades(list), ...this.looseSpecimens()]
+   }
+   private looseSpecimens(): Specimen[] {
+     if (!this.warmLooks.length)
+       for (const model of this.models.values())
+-        for (const { material } of model?.rock ? model.parts : [])
++        for (const { geometry, material } of model?.rock ? model.parts : [])
+           if (material instanceof THREE.MeshStandardMaterial)
+-            this.warmLooks.push(loosened(material))
+-    return this.warmLooks.map((material) => ({ material, instanced: true }))
++            this.warmLooks.push({ material: loosened(material), geometry, instanced: true })
++    return this.warmLooks
+   }
+   private model(kind: string) {
+     const spec = this.kinds[kind]
+@@ -1960,7 +1960,8 @@ export class Boulders {
+   }
+   dispose() {
+     this.disposed = true
+-    for (const look of [...this.looseLooks.values(), ...this.warmLooks]) look.dispose()
++    for (const look of this.looseLooks.values()) look.dispose()
++    for (const { material } of this.warmLooks) material.dispose()
+     this.looseLooks.clear()
+     for (const pool of this.everyPool()) this.clear(pool)
+     this.pools.clear()
+diff --git a/src/game/cast.ts b/src/game/cast.ts
+index 6b72143..bea2525 100644
+--- a/src/game/cast.ts
++++ b/src/game/cast.ts
+@@ -12,6 +12,7 @@ import womanUrl from '../assets/models/woman.glb?url'
+ import { CastSight } from './cast-sight'
+ import type { Creature } from './creatures'
+ import type { Member, Placed, Stage } from './life'
++import { paced } from './paced'
+ import { shadowLayer } from './shadow-layer'
+ import { modelLoader } from './steady-load'
+ 
+@@ -98,7 +99,7 @@ export function stridePace(root: THREE.Object3D, clip: THREE.AnimationClip, samp
+     mixer.setTime((clip.duration * index) / samples)
+     root.updateMatrixWorld(true)
+     for (const [bone, path] of paths.entries())
+-      path.push((bones[bone] as THREE.Bone).getWorldPosition(new THREE.Vector3()))
++      path.push(new THREE.Vector3().setFromMatrixPosition((bones[bone] as THREE.Bone).matrixWorld))
+   }
+   mixer.stopAllAction()
+   mixer.uncacheRoot(root)
+@@ -421,47 +422,61 @@ export class Cast implements Stage {
+   }
+   private load(source: (typeof sources)[number]) {
+     modelLoader().load(source.url, (file) => {
+-      if (this.disposed) return
+-      const { height: tall, base } = standing(file.scene)
+-      const clips = file.animations.some((clip) => clip.name === 'Idle')
+-        ? file.animations
+-        : [...file.animations, restClip(file.scene, 'Idle')]
+-      file.scene.traverse((part) => {
+-        if (!(part instanceof THREE.Mesh)) return
+-        part.castShadow = true
+-        part.receiveShadow = true
+-        part.frustumCulled = false
+-        for (const material of Array.isArray(part.material) ? part.material : [part.material])
+-          if (material instanceof THREE.MeshStandardMaterial) {
+-            material.metalness = 0
+-            material.roughness = 0.88
+-            material.color.multiplyScalar(source.glow ?? 1)
+-          }
+-      })
+-      fuseParts(file.scene)
+-      const list = this.templates.get(source.kind) ?? []
+-      const scale = tall > 0 ? source.height / tall : 1
+-      const pace = new Map<string, number>()
+-      for (const clip of clips)
+-        if (clip.name === 'Walk' || clip.name === 'Run')
+-          pace.set(clip.name, stridePace(file.scene, clip) * scale)
+-      const template: Template = {
+-        scene: file.scene,
+-        clips,
+-        scale,
+-        reach: reachOf(file.scene),
+-        pace,
+-        base,
+-        share: source.share ?? 1,
+-        order: sources.indexOf(source),
+-      }
+-      list.push(template)
+-      list.sort((a, b) => a.order - b.order)
+-      this.templates.set(source.kind, list)
+-      const rehearsal = this.actor(template, 0).root
+-      this.warm?.(rehearsal)
+-      rehearsal.visible = false
++      void paced(this.prepare(source, file))
++    })
++  }
++  private *prepare(
++    source: (typeof sources)[number],
++    file: { scene: THREE.Group; animations: THREE.AnimationClip[] },
++  ) {
++    if (this.disposed) return
++    const { scene, animations } = file
++    const { height: tall, base } = standing(scene)
++    yield
++    const clips = animations.some((clip) => clip.name === 'Idle')
++      ? animations
++      : [...animations, restClip(scene, 'Idle')]
++    scene.traverse((part) => {
++      if (!(part instanceof THREE.Mesh)) return
++      part.castShadow = true
++      part.receiveShadow = true
++      part.frustumCulled = false
++      for (const material of Array.isArray(part.material) ? part.material : [part.material])
++        if (material instanceof THREE.MeshStandardMaterial) {
++          material.metalness = 0
++          material.roughness = 0.88
++          material.color.multiplyScalar(source.glow ?? 1)
++        }
+     })
++    fuseParts(scene)
++    yield
++    const scale = tall > 0 ? source.height / tall : 1
++    const pace = new Map<string, number>()
++    for (const clip of clips)
++      if (clip.name === 'Walk' || clip.name === 'Run') {
++        pace.set(clip.name, stridePace(scene, clip) * scale)
++        yield
++      }
++    const reach = reachOf(scene)
++    yield
++    if (this.disposed) return
++    const template: Template = {
++      scene,
++      clips,
++      scale,
++      reach,
++      pace,
++      base,
++      share: source.share ?? 1,
++      order: sources.indexOf(source),
++    }
++    const rehearsal = this.actor(template, 0).root
++    const list = this.templates.get(source.kind) ?? []
++    list.push(template)
++    list.sort((a, b) => a.order - b.order)
++    this.templates.set(source.kind, list)
++    this.warm?.(rehearsal)
++    rehearsal.visible = false
+   }
+   has(kind: Creature) {
+     this.request(kind)
+diff --git a/src/game/crossing-build.ts b/src/game/crossing-build.ts
+index 09efa6b..5353f08 100644
+--- a/src/game/crossing-build.ts
++++ b/src/game/crossing-build.ts
+@@ -336,7 +336,9 @@ function* tunnelSteps(
+     shape.holes.push(hole)
+     const face3 = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
+     face3.translate(0, 0, outward > 0 ? -0.1 : 0.1 - thickness)
++    yield
+     parts.add(placed(face3, road, face, start), crossingLook.stone, grains.blocks)
++    yield
+     block(
+       parts,
+       road,
+diff --git a/src/game/far-shadows.ts b/src/game/far-shadows.ts
+index b90c6eb..52879fa 100644
+--- a/src/game/far-shadows.ts
++++ b/src/game/far-shadows.ts
+@@ -200,19 +200,16 @@ export function* houseSteps(
+ 
+ export function packCasters(casters: readonly Caster[]) {
+   const packed = new Float64Array(casters.length * stride)
+-  for (const [index, caster] of casters.entries())
+-    packed.set(
+-      [
+-        caster.x,
+-        caster.s,
+-        caster.ground,
+-        caster.slopeX,
+-        caster.slopeS,
+-        caster.width,
+-        caster.height,
+-      ],
+-      index * stride,
+-    )
++  let at = 0
++  for (const caster of casters) {
++    packed[at++] = caster.x
++    packed[at++] = caster.s
++    packed[at++] = caster.ground
++    packed[at++] = caster.slopeX
++    packed[at++] = caster.slopeS
++    packed[at++] = caster.width
++    packed[at++] = caster.height
++  }
+   return packed
+ }
+ 
+diff --git a/src/game/first-draws.test.ts b/src/game/first-draws.test.ts
+new file mode 100644
+index 0000000..cc80649
+--- /dev/null
++++ b/src/game/first-draws.test.ts
+@@ -0,0 +1,161 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import {
++  drawAlone,
++  drawables,
++  drawInto,
++  FirstDraws,
++  fewAFrame,
++  introduction,
++  unveiled,
++} from './first-draws'
++import { ReflectionProbe } from './reflection-probe'
++import { shadowTwins } from './shadow-twins'
++
++const box = new THREE.BoxGeometry()
++
++function stage(render: (scene: THREE.Scene, camera: THREE.Camera) => void = () => {}) {
++  const programs = new Map<unknown, { currentProgram: { id: number } }>()
++  let target: THREE.WebGLRenderTarget | null = null
++  return {
++    render,
++    autoClear: true,
++    coordinateSystem: THREE.WebGLCoordinateSystem,
++    toneMapping: THREE.ACESFilmicToneMapping as THREE.ToneMapping,
++    shadowMap: { autoUpdate: true },
++    xr: { enabled: false },
++    properties: {
++      get: (material: unknown) => {
++        const held = programs.get(material) ?? { currentProgram: { id: programs.size } }
++        programs.set(material, held)
++        return held
++      },
++    },
++    getRenderTarget: () => target,
++    setRenderTarget: (next: THREE.WebGLRenderTarget | null) => {
++      target = next
++    },
++  }
++}
++
++test('every kind of drawing is new once, a few at a time', () => {
++  const scene = new THREE.Scene()
++  const same = new THREE.MeshBasicMaterial()
++  scene.add(new THREE.Mesh(box, same), new THREE.Mesh(box, same))
++  for (let index = 0; index < 4; index++)
++    scene.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
++  const unseen = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
++  unseen.visible = false
++  scene.add(unseen, new THREE.InstancedMesh(box, same, 0))
++  const meeting = new FirstDraws()
++  const camera = new THREE.PerspectiveCamera()
++  const found: number[] = []
++  for (let round = 0; round < 5; round++)
++    found.push(meeting.fresh(stage() as never, scene, camera).length)
++  expect(introduction.parts).toBe(2)
++  expect(found.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(6)
++  expect(Math.max(...found)).toBe(2)
++  expect(found.at(-1)).toBe(0)
++})
++
++test('a part drawn alone leaves everything as it was', () => {
++  const scene = new THREE.Scene()
++  const light = new THREE.DirectionalLight()
++  const empty = new THREE.InstancedMesh(box.clone(), new THREE.MeshBasicMaterial(), 3)
++  empty.count = 0
++  empty.geometry.setDrawRange(0, 0)
++  const other = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
++  scene.add(light, empty, other)
++  const camera = new THREE.PerspectiveCamera()
++  camera.layers.enable(3)
++  const { mask } = camera.layers
++  const renderer = stage((_, seen) => {
++    expect(empty.layers.test(seen.layers)).toBe(true)
++    expect(light.layers.test(seen.layers)).toBe(true)
++    expect(other.layers.test(seen.layers)).toBe(false)
++    expect(empty.count).toBe(1)
++    expect(empty.geometry.drawRange.count).toBe(1)
++    expect(renderer.autoClear).toBe(false)
++    expect(renderer.shadowMap.autoUpdate).toBe(false)
++  })
++  drawAlone(renderer as never, scene, camera, [empty])
++  expect.assertions(7 + 8)
++  expect(empty.count).toBe(0)
++  expect(empty.geometry.drawRange.count).toBe(0)
++  expect(empty.frustumCulled).toBe(true)
++  expect(empty.layers.mask).toBe(1)
++  expect(light.layers.mask).toBe(1)
++  expect(camera.layers.mask).toBe(mask)
++  expect(renderer.autoClear).toBe(true)
++  expect(renderer.shadowMap.autoUpdate).toBe(true)
++})
++
++test('hidden parts are shown for one drawing only', () => {
++  const group = new THREE.Group()
++  const part = new THREE.Mesh(box)
++  part.visible = false
++  group.add(part)
++  unveiled(group, () => expect(part.visible).toBe(true))
++  expect(part.visible).toBe(false)
++  expect(drawables(group)).toEqual([part])
++})
++
++test('a first drawing touches one pixel of its target', () => {
++  const renderer = stage()
++  const target = new THREE.WebGLRenderTarget(64, 64)
++  drawInto(target, renderer, () => {
++    expect(renderer.getRenderTarget()).toBe(target)
++    expect(target.scissorTest).toBe(true)
++    expect(target.scissor.toArray()).toEqual([0, 0, 1, 1])
++  })
++  expect(renderer.getRenderTarget()).toBeNull()
++  expect(target.scissorTest).toBe(false)
++  expect(target.scissor.toArray()).toEqual([0, 0, 64, 64])
++})
++
++test('the mirror meets the world a few parts a frame before it is filled', () => {
++  const scene = new THREE.Scene()
++  for (let index = 0; index < 5; index++)
++    scene.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
++  const layers: number[] = []
++  const renderer = stage((_, camera) => layers.push(camera.layers.mask))
++  const probe = new ReflectionProbe()
++  const introduced = 1 << introduction.layer
++  for (let frame = 0; frame < 4; frame++)
++    probe.update(renderer as never, scene, new THREE.Vector3(), [])
++  expect(layers).toEqual([introduced, introduced, introduced])
++  expect(probe.ready).toBe(false)
++  for (let frame = 0; frame < 200 && !probe.ready; frame++)
++    probe.update(renderer as never, scene, new THREE.Vector3(), [])
++  expect(probe.ready).toBe(true)
++  expect(layers.slice(3).some((mask) => mask === introduced)).toBe(false)
++})
++
++test('a batch casts its first shadow through a twin that shares its parts', () => {
++  const batch = new THREE.BatchedMesh(1, 24, 36, new THREE.MeshStandardMaterial())
++  batch.addInstance(batch.addGeometry(box))
++  batch.castShadow = true
++  const root = new THREE.Group().add(batch)
++  const twin = shadowTwins(root).children[0] as THREE.BatchedMesh
++  expect(twin.isBatchedMesh).toBe(true)
++  expect(twin.material).toBeInstanceOf(THREE.MeshDepthMaterial)
++  expect(twin.geometry).toBe(batch.geometry)
++  expect(twin.instanceCount).toBe(1)
++  expect(batch.material).toBeInstanceOf(THREE.MeshStandardMaterial)
++  expect(batch.parent).toBe(root)
++})
++
++test('first draws after the start are spread over frames however fast they run', async () => {
++  const done: number[] = []
++  let frame = 0
++  const next = async () => {
++    frame++
++  }
++  const jobs = Array.from({ length: 5 }, () => () => done.push(frame))
++  expect(await fewAFrame(jobs, () => true, next)).toBe(true)
++  expect(done).toEqual([1, 1, 2, 2, 3])
++  expect(introduction.parts).toBe(2)
++  done.length = 0
++  expect(await fewAFrame(jobs, () => done.length < 2, next)).toBe(false)
++  expect(done).toHaveLength(2)
++})
+diff --git a/src/game/first-draws.ts b/src/game/first-draws.ts
+new file mode 100644
+index 0000000..9fcd84a
+--- /dev/null
++++ b/src/game/first-draws.ts
+@@ -0,0 +1,169 @@
++import * as THREE from 'three'
++
++export const introduction = { layer: 29, parts: 2 }
++
++export type Drawn = THREE.Mesh | THREE.Points | THREE.Line
++
++export type DrawingRenderer = Pick<THREE.WebGLRenderer, 'render' | 'autoClear' | 'shadowMap'> & {
++  properties: { get: (material: unknown) => unknown }
++}
++
++function drawn(part: THREE.Object3D): part is Drawn {
++  return part instanceof THREE.Mesh || part instanceof THREE.Points || part instanceof THREE.Line
++}
++
++function layoutOf(part: Drawn) {
++  const { attributes } = part.geometry as THREE.BufferGeometry
++  let layout = part.type
++  if (part instanceof THREE.InstancedMesh) layout += part.instanceColor ? '+colour' : '+instances'
++  if (part instanceof THREE.BatchedMesh) layout += '+batch'
++  if (part.receiveShadow) layout += '+shade'
++  for (const name in attributes) {
++    const { itemSize, normalized } = attributes[name] as THREE.BufferAttribute
++    const { array } = attributes[name] as THREE.BufferAttribute
++    layout += ` ${name}${itemSize}${normalized ? 'n' : ''}${array.BYTES_PER_ELEMENT}`
++  }
++  return layout
++}
++
++export type TargetRenderer = Pick<THREE.WebGLRenderer, 'getRenderTarget' | 'setRenderTarget'>
++
++export class FirstDraws {
++  private known = new Set<string>()
++
++  fresh(renderer: DrawingRenderer, scene: THREE.Object3D, camera: THREE.Camera) {
++    const found: Drawn[] = []
++    scene.traverseVisible((part) => {
++      if (found.length >= introduction.parts || !drawn(part)) return
++      if (!part.layers.test(camera.layers)) return
++      if ((part as THREE.InstancedMesh).isInstancedMesh && !(part as THREE.InstancedMesh).count)
++        return
++      const layout = layoutOf(part)
++      let met = true
++      for (const material of [part.material].flat() as THREE.Material[]) {
++        if (!material.visible) continue
++        const held = renderer.properties.get(material) as { currentProgram?: { id: number } }
++        const key = `${held.currentProgram?.id ?? material.uuid} ${material.side} ${material.blending} ${material.transparent} ${layout}`
++        if (this.known.has(key)) continue
++        this.known.add(key)
++        met = false
++      }
++      if (!met) found.push(part)
++    })
++    return found
++  }
++
++  forget() {
++    this.known.clear()
++  }
++}
++
++const nextFrame = () => new Promise<unknown>((resolve) => requestAnimationFrame(resolve))
++
++export async function fewAFrame(
++  jobs: readonly (() => void)[],
++  going: () => boolean,
++  frame: () => Promise<unknown> = nextFrame,
++) {
++  for (let next = 0; next < jobs.length; next += introduction.parts) {
++    await frame()
++    if (!going()) return false
++    for (const job of jobs.slice(next, next + introduction.parts)) job()
++  }
++  return going()
++}
++
++export function drawables(root: THREE.Object3D) {
++  const found: Drawn[] = []
++  root.traverse((part) => {
++    if (drawn(part)) found.push(part)
++  })
++  return found
++}
++
++export function unveiled(root: THREE.Object3D, run: () => void) {
++  const veiled: THREE.Object3D[] = []
++  root.traverse((part) => {
++    if (part.visible || part instanceof THREE.Light) return
++    part.visible = true
++    veiled.push(part)
++  })
++  try {
++    run()
++  } finally {
++    for (const part of veiled) part.visible = false
++  }
++}
++
++function readied(part: Drawn) {
++  const { geometry, frustumCulled } = part
++  const { count } = geometry.drawRange
++  const many = part instanceof THREE.InstancedMesh ? part : null
++  const batch = part instanceof THREE.BatchedMesh ? part : null
++  const placed = many?.count ?? 0
++  const sorted = batch?.perObjectFrustumCulled ?? false
++  const shown = batch?.instanceCount ? batch.getVisibleAt(0) : true
++  part.frustumCulled = false
++  part.layers.enable(introduction.layer)
++  if (!count) geometry.drawRange.count = 1
++  if (many && !placed && many.instanceMatrix.count) many.count = 1
++  if (batch) batch.perObjectFrustumCulled = false
++  if (batch && !shown) batch.setVisibleAt(0, true)
++  return () => {
++    part.frustumCulled = frustumCulled
++    part.layers.disable(introduction.layer)
++    geometry.drawRange.count = count
++    if (many) many.count = placed
++    if (batch) batch.perObjectFrustumCulled = sorted
++    if (batch && !shown) batch.setVisibleAt(0, false)
++  }
++}
++
++export function drawAlone(
++  renderer: DrawingRenderer,
++  scene: THREE.Scene,
++  camera: THREE.Camera,
++  parts: readonly Drawn[],
++) {
++  const sight = camera.layers.mask
++  const { autoClear } = renderer
++  const shadows = renderer.shadowMap.autoUpdate
++  const lights: THREE.Object3D[] = []
++  scene.traverseVisible((part) => {
++    if (part instanceof THREE.Light && part.layers.test(camera.layers)) lights.push(part)
++  })
++  for (const light of lights) light.layers.enable(introduction.layer)
++  const restores = parts.map(readied)
++  camera.layers.set(introduction.layer)
++  renderer.autoClear = false
++  renderer.shadowMap.autoUpdate = false
++  try {
++    renderer.render(scene, camera)
++  } finally {
++    renderer.autoClear = autoClear
++    renderer.shadowMap.autoUpdate = shadows
++    camera.layers.mask = sight
++    for (const restore of restores) restore()
++    for (const light of lights) light.layers.disable(introduction.layer)
++  }
++}
++
++export function drawInto(
++  target: THREE.WebGLRenderTarget,
++  renderer: TargetRenderer,
++  run: () => void,
++) {
++  const held = renderer.getRenderTarget()
++  const { scissorTest } = target
++  const { x, y, z, w } = target.scissor
++  target.scissor.set(0, 0, 1, 1)
++  target.scissorTest = true
++  renderer.setRenderTarget(target, 0)
++  try {
++    run()
++  } finally {
++    target.scissor.set(x, y, z, w)
++    target.scissorTest = scissorTest
++    renderer.setRenderTarget(held)
++  }
++}
+diff --git a/src/game/garage-building.ts b/src/game/garage-building.ts
+index f9371dd..535dfed 100644
+--- a/src/game/garage-building.ts
++++ b/src/game/garage-building.ts
+@@ -1,7 +1,7 @@
+ import * as THREE from 'three'
+ import type { Trunk } from './collision'
+ import { bayRoom } from './garage-plan'
+-import { type BayRig, buildBayRig } from './garage-rig'
++import { type BayRig, bayRigSteps } from './garage-rig'
+ import {
+   type Garage,
+   type GarageFrame,
+@@ -283,6 +283,7 @@ export function* garageSteps(
+   for (const end of [-half, half])
+     kit.box(garagePalette.wall, end, 0, middle, 0.3, wallHeight, depth)
+   for (const sign of [-1, 1]) {
++    yield
+     const end = sign * (half - 0.16)
+     kit.box(garagePalette.plinth, end, 0.06, middle, 0.04, 0.86, lining)
+     kit.box(garagePalette.stripe, end, 0.96, middle, 0.045, 0.09, lining)
+@@ -435,17 +436,23 @@ export function* garageSteps(
+     kit.drum(garagePalette.frame, u, 1.03 + high, back - 0.58, 0.029, 0.038)
+   }
+   yield
+-  for (let layer = 0; layer < 5; layer++)
++  for (let layer = 0; layer < 5; layer++) {
+     kit.tyre(1.4 + 0.02 * layer, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
+-  for (let layer = 0; layer < 4; layer++) kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
+-  yield
++    if (layer % 3 === 2) yield
++  }
++  for (let layer = 0; layer < 4; layer++) {
++    kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
++    if (layer % 2) yield
++  }
+   kit.drum(garagePalette.drum, 8.3, 0.06, front + 2.6, 0.3, 0.9)
+   kit.drum(garagePalette.drum, 8.3, 0.06, front + 3.3, 0.3, 0.9)
+   kit.drum('#c9a23a', 7.7, 0.06, front + 3.0, 0.3, 0.9)
+   kit.box('#c33a2c', 8.3, 0.06, front + 4.4, 0.5, 0.95, 0.6)
+   kit.drum(garagePalette.rubber, 8.3, 0.25, front + 4.4, 0.24, 0.1)
++  yield
+   for (let rack = 0; rack < 4; rack++)
+     kit.tyre(3.1 + rack * 1.2, 1.4, front - 1.0, 0.33, 0.22, false)
++  yield
+   kit.box(garagePalette.frame, 4.9, 0.06, front - 1.0, 4.6, 0.08, 0.5)
+   for (const post of [2.7, 7.1])
+     kit.box(garagePalette.frame, post, 0.06, front - 1.0, 0.08, 1.8, 0.08)
+@@ -504,7 +511,7 @@ export function* garageSteps(
+   pool.position.set(side * bay.v, 0.075, -bay.u)
+   const group = new THREE.Group()
+   yield
+-  const rig = buildBayRig(side, materials.body)
++  const rig = yield* bayRigSteps(side, materials.body)
+   group.add(body, floor, guides, glow, glass, apron, sign, roadSign, pool, rig.group)
+   group.position.set(frame.x, frame.y, -frame.s)
+   group.rotation.y = frame.yaw
+diff --git a/src/game/garage-rig.test.ts b/src/game/garage-rig.test.ts
+index 22802ab..4ad8e57 100644
+--- a/src/game/garage-rig.test.ts
++++ b/src/game/garage-rig.test.ts
+@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
+ import * as THREE from 'three'
+ import { bayRoom, liftGeometry, liftReach } from './garage-plan'
+ import {
++  bayRigSteps,
+   buildBayRig,
+   disposeBayRig,
+   GarageProps,
+@@ -12,6 +13,7 @@ import {
+   shadeLayout,
+ } from './garage-rig'
+ import { garageLayout } from './garages'
++import { finished } from './steps'
+ 
+ const { bay } = garageLayout
+ 
+@@ -26,6 +28,23 @@ const car = {
+ }
+ 
+ describe('garage rig', () => {
++  it('pauses between the door, the posts and the arms', () => {
++    const material = new THREE.MeshStandardMaterial()
++    const steps = bayRigSteps(1, material)
++    let pauses = 0
++    let step = steps.next()
++    for (; !step.done; step = steps.next()) pauses++
++    expect(pauses).toBe(2)
++    const whole = finished(bayRigSteps(1, material))
++    const count = (group: THREE.Object3D) => {
++      let parts = 0
++      group.traverse(() => parts++)
++      return parts
++    }
++    expect(count(step.value.group)).toBe(count(whole.group))
++    disposeBayRig(step.value)
++    disposeBayRig(whole)
++  })
+   it('stands a post either side of the bay centre with two arms each', () => {
+     for (const side of [1, -1] as const) {
+       const rig = buildBayRig(side, new THREE.MeshStandardMaterial())
+diff --git a/src/game/garage-rig.ts b/src/game/garage-rig.ts
+index 9a56192..3a64146 100644
+--- a/src/game/garage-rig.ts
++++ b/src/game/garage-rig.ts
+@@ -2,6 +2,7 @@ import * as THREE from 'three'
+ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+ import { bayRoom, type LiftReach, liftGeometry } from './garage-plan'
+ import { garageLayout } from './garages'
++import { finished, type Steps } from './steps'
+ 
+ export const rigPalette = {
+   slat: '#9aa0a3',
+@@ -48,6 +49,10 @@ export interface BayRig {
+ }
+ 
+ export function buildBayRig(side: 1 | -1, material: THREE.Material): BayRig {
++  return finished(bayRigSteps(side, material))
++}
++
++export function* bayRigSteps(side: 1 | -1, material: THREE.Material): Steps<BayRig> {
+   const { door, front, bay } = garageLayout
+   const group = new THREE.Group()
+   group.name = 'bay-rig'
+@@ -69,6 +74,7 @@ export function buildBayRig(side: 1 | -1, material: THREE.Material): BayRig {
+     shutter.add(mesh)
+   }
+   group.add(shutter)
++  yield
+   const posts: THREE.Mesh[] = []
+   const column = tinted(
+     new THREE.BoxGeometry(bayRoom.postSize, bayRoom.postHeight, bayRoom.postSize),
+@@ -101,6 +107,7 @@ export function buildBayRig(side: 1 | -1, material: THREE.Material): BayRig {
+   )
+   disc.translate(0, 0.025 + liftGeometry.pad / 2, 0)
+   const padGeometry = merged([stem, disc])
++  yield
+   const blockGeometry = tinted(
+     new THREE.BoxGeometry(liftGeometry.carriage, 0.3, liftGeometry.carriage - 0.02),
+     rigPalette.carriage,
+diff --git a/src/game/live-spans.test.ts b/src/game/live-spans.test.ts
+new file mode 100644
+index 0000000..016d346
+--- /dev/null
++++ b/src/game/live-spans.test.ts
+@@ -0,0 +1,79 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { liveSpans, spanGap } from './live-spans'
++import { originLayout } from './origin'
++import { Particles, particleBudget } from './particles'
++import { SkidMarks, trailLayout } from './tyre-trail'
++
++const tone = new THREE.Color()
++
++test('spans hold every live slot and join over small gaps', () => {
++  const live = new Set([0, 1, 5, 200, 201, 400])
++  expect(liveSpans(500, (slot) => live.has(slot))).toEqual([
++    [0, 6],
++    [200, 2],
++    [400, 1],
++  ])
++  expect(liveSpans(500, () => true)).toEqual([[0, 500]])
++  expect(liveSpans(500, () => false)).toEqual([])
++  expect(liveSpans(100, (slot) => slot === 0 || slot === spanGap)).toEqual([[0, spanGap + 1]])
++})
++
++test('an origin step sends only the particles that can still be seen', () => {
++  const particles = new Particles({ value: null })
++  particles.setLevel('ultra')
++  const puff = (time: number, life: number) =>
++    particles.emit(0, 1, 2, 3, 0, 0, 0, life, 1, 1, 0, tone, 1, time)
++  for (let index = 0; index < 100; index++) puff(0, 1)
++  particles.update(0)
++  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
++  buffer.onUploadCallback()
++  for (let index = 0; index < 10; index++) puff(5, 4)
++  particles.update(6)
++  particles.rebase(originLayout.step)
++  expect(buffer.updateRanges).toEqual([{ start: 100 * 16, count: 10 * 16 }])
++  expect(buffer.array[2]).toBe(3 + originLayout.step)
++  particles.dispose()
++})
++
++test('particles that wrap around send both ends of the pool', () => {
++  const particles = new Particles({ value: null })
++  particles.setLevel('high')
++  const { capacity } = particleBudget.high
++  const whole = { start: 0, count: capacity * 16 }
++  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
++  const puffs = (count: number) => {
++    for (let index = 0; index < count; index++)
++      particles.emit(0, 1, 2, 3, 0, 0, 0, 4, 1, 1, 0, tone, 1, 0)
++  }
++  puffs(capacity - 3)
++  particles.update(0)
++  expect(buffer.updateRanges).toEqual([])
++  buffer.onUploadCallback()
++  puffs(5)
++  particles.update(0)
++  expect(buffer.updateRanges).toEqual([
++    { start: (capacity - 3) * 16, count: 3 * 16 },
++    { start: 0, count: 2 * 16 },
++  ])
++  puffs(capacity + 7)
++  particles.update(0)
++  expect(buffer.updateRanges).toEqual([whole])
++  puffs(capacity)
++  particles.update(0)
++  expect(buffer.updateRanges).toEqual([whole])
++  particles.dispose()
++})
++
++test('an origin step sends only the marks that have not faded', () => {
++  const marks = new SkidMarks()
++  for (let step = 0; step <= 40; step++) marks.trace(0, true, 1, 0, step)
++  marks.age(trailLayout.fadeTo + 1)
++  for (let step = 41; step <= 43; step++) marks.trace(0, true, 1, 0, step)
++  const position = marks.mesh.geometry.getAttribute('position') as THREE.BufferAttribute
++  const before = position.getZ(0)
++  marks.rebase(originLayout.step)
++  expect(position.updateRanges).toEqual([{ start: 40 * 12, count: 3 * 12 }])
++  expect(position.getZ(0)).toBe(before + originLayout.step)
++  marks.dispose()
++})
+diff --git a/src/game/live-spans.ts b/src/game/live-spans.ts
+new file mode 100644
+index 0000000..a898b47
+--- /dev/null
++++ b/src/game/live-spans.ts
+@@ -0,0 +1,14 @@
++export const spanGap = 24
++
++export function liveSpans(count: number, alive: (slot: number) => boolean) {
++  const spans: [number, number][] = []
++  let end = Number.NEGATIVE_INFINITY
++  for (let slot = 0; slot < count; slot++) {
++    if (!alive(slot)) continue
++    const last = spans[spans.length - 1]
++    if (last && slot - end <= spanGap) last[1] = slot - last[0] + 1
++    else spans.push([slot, 1])
++    end = slot
++  }
++  return spans
++}
+diff --git a/src/game/minimap.test.ts b/src/game/minimap.test.ts
+index d7e3c4c..d622633 100644
+--- a/src/game/minimap.test.ts
++++ b/src/game/minimap.test.ts
+@@ -169,7 +169,10 @@ test('while driving, no frame samples and paints more of the map than its share'
+       advance.call(map, { x: world.road(s).x, s, yaw: 0 })
+       const raster = Reflect.get(map, 'raster')
+       if (frame === 0) continue
+-      if (raster !== last) rasters++
++      if (raster !== last) {
++        rasters++
++        expect(painted).toBe(0)
++      }
+       last = raster
+       expect(samples / cells + painted * paintCost).toBeLessThanOrEqual(rasterRows(step) + 1)
+     }
+diff --git a/src/game/minimap.ts b/src/game/minimap.ts
+index dd4871e..4a75767 100644
+--- a/src/game/minimap.ts
++++ b/src/game/minimap.ts
+@@ -266,6 +266,7 @@ export class Minimap {
+     if (!build) return
+     let budget = this.raster ? rasterRows(moved < refresh ? moved : 0) : Number.POSITIVE_INFINITY
+     const { heights, woods } = this
++    const finished = build.painted === cells || budget === Number.POSITIVE_INFINITY
+     for (; budget > 0 && build.row < cells; budget--, build.row++)
+       surveyRow(this.world, build, build.row, heights, woods)
+     if (build.row < cells) return
+@@ -276,7 +277,7 @@ export class Minimap {
+     }
+     for (; budget > 0 && build.painted < cells; budget -= minimapLayout.paintCost, build.painted++)
+       this.paintRow(build.painted, build.mean)
+-    if (build.painted < cells) return
++    if (build.painted < cells || !finished) return
+     this.raster = { canvas: this.show(), x: build.x, s: build.s }
+     this.build = null
+   }
+diff --git a/src/game/paced.test.ts b/src/game/paced.test.ts
+new file mode 100644
+index 0000000..53f4c3d
+--- /dev/null
++++ b/src/game/paced.test.ts
+@@ -0,0 +1,35 @@
++import { expect, test } from 'bun:test'
++import { warmthPace } from './mirror-warmup'
++import { paced } from './paced'
++
++function* count(to: number, tick: () => void) {
++  for (let at = 0; at < to; at++) {
++    tick()
++    yield
++  }
++  return to
++}
++
++test('paced work gives the frame back after every slice and ends with the same result', async () => {
++  let now = 0
++  let rests = 0
++  const longest: number[] = []
++  let began = 0
++  const pacing = {
++    now: () => now,
++    idle: async () => {
++      longest.push(now - began)
++      rests++
++      began = now
++    },
++  }
++  const value = await paced(
++    count(30, () => {
++      now++
++    }),
++    pacing,
++  )
++  expect(value).toBe(30)
++  expect(rests).toBe(Math.ceil(31 / warmthPace.slice))
++  expect(Math.max(...longest)).toBe(warmthPace.slice)
++})
+diff --git a/src/game/paced.ts b/src/game/paced.ts
+new file mode 100644
+index 0000000..3f2d97d
+--- /dev/null
++++ b/src/game/paced.ts
+@@ -0,0 +1,17 @@
++import { idle } from './garage-prefetch'
++import { type Pacing, warmthPace } from './mirror-warmup'
++
++const browserPacing: Pacing = { idle, now: () => performance.now() }
++
++export async function paced<Result>(
++  steps: Generator<unknown, Result>,
++  pacing: Pacing = browserPacing,
++) {
++  for (;;) {
++    await pacing.idle()
++    const deadline = pacing.now() + warmthPace.slice
++    let turn = steps.next()
++    while (!turn.done && pacing.now() < deadline) turn = steps.next()
++    if (turn.done) return turn.value
++  }
++}
+diff --git a/src/game/particles.test.ts b/src/game/particles.test.ts
+index b6e671b..10575ed 100644
+--- a/src/game/particles.test.ts
++++ b/src/game/particles.test.ts
+@@ -31,3 +31,31 @@ test('spray fades out close to the lens so a low camera never sits inside a whit
+     `smoothstep(${sprayNear[0].toFixed(1)}, ${sprayNear[1].toFixed(1)}, length(puffWorld - cameraPosition))`,
+   )
+ })
++
++test('a cleared pool is sent whole once and then only where particles are born', () => {
++  const particles = new Particles({ value: null })
++  particles.setLevel('ultra')
++  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
++  const born = () => particles.emit(0, 1, 2, 3, 0, 0, 0, 2, 1, 1, 0, new THREE.Color(), 1, 0)
++  const sent = () => {
++    const ranges = buffer.updateRanges.length
++    buffer.onUploadCallback()
++    buffer.clearUpdateRanges()
++    return ranges
++  }
++  born()
++  particles.update(0)
++  expect(sent()).toBe(0)
++  born()
++  particles.update(0)
++  expect(sent()).toBe(1)
++  particles.clear()
++  born()
++  particles.update(0)
++  born()
++  particles.update(0)
++  expect(sent()).toBe(0)
++  born()
++  particles.update(0)
++  expect(sent()).toBe(1)
++})
+diff --git a/src/game/particles.ts b/src/game/particles.ts
+index 846723f..4c904f3 100644
+--- a/src/game/particles.ts
++++ b/src/game/particles.ts
+@@ -1,4 +1,5 @@
+ import * as THREE from 'three'
++import { liveSpans } from './live-spans'
+ import { pinToWorld } from './origin'
+ 
+ export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4, vapour: 5 } as const
+@@ -313,6 +314,8 @@ export class Particles {
+   private first = -1
+   private last = -1
+   private wrapped = false
++  private emitted = 0
++  private cleared = true
+   private uniforms: Record<string, THREE.IUniform>
+ 
+   constructor(noise: THREE.IUniform) {
+@@ -327,6 +330,9 @@ export class Particles {
+       this.data[slot * stride + 3] = -1e5
+     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride, 1)
+     this.buffer.setUsage(THREE.DynamicDrawUsage)
++    this.buffer.onUpload(() => {
++      this.cleared = false
++    })
+     for (const [index, name] of ['start', 'motion', 'tone', 'shape'].entries())
+       geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, index * 4))
+     geometry.instanceCount = 0
+@@ -381,8 +387,18 @@ export class Particles {
+     const data = this.data
+     for (let at = 2; at < data.length; at += stride) data[at] = (data[at] ?? 0) + shift
+     this.buffer.clearUpdateRanges()
+-    this.buffer.addUpdateRange(0, this.capacity * stride)
+-    this.buffer.needsUpdate = true
++    const time = Number(this.uniforms.time?.value ?? 0)
++    const pending = (slot: number) =>
++      this.first >= 0 && (this.wrapped || (slot >= this.first && slot <= this.last))
++    const alive = (slot: number) => {
++      const at = slot * stride
++      return (data[at + 3] as number) + (data[at + 7] as number) > time || pending(slot)
++    }
++    const spans = liveSpans(this.capacity, alive)
++    if (!this.cleared)
++      for (const [slot, count] of spans) this.buffer.addUpdateRange(slot * stride, count * stride)
++    if (this.cleared || spans.length) this.buffer.needsUpdate = true
++    this.emitted = 0
+     this.first = this.last = -1
+     this.wrapped = false
+   }
+@@ -469,6 +485,7 @@ export class Particles {
+     data[at + 15] = floor
+     if (this.first < 0) this.first = slot
+     this.last = slot
++    this.emitted++
+     return slot
+   }
+ 
+@@ -478,11 +495,16 @@ export class Particles {
+     if (this.first < 0) return
+     const buffer = this.buffer
+     buffer.clearUpdateRanges()
+-    if (this.wrapped || this.last < this.first) buffer.addUpdateRange(0, this.capacity * stride)
+-    else buffer.addUpdateRange(this.first * stride, (this.last - this.first + 1) * stride)
++    if (this.cleared) buffer.clearUpdateRanges()
++    else if (this.emitted >= this.capacity) buffer.addUpdateRange(0, this.capacity * stride)
++    else if (this.last < this.first) {
++      buffer.addUpdateRange(this.first * stride, (this.capacity - this.first) * stride)
++      buffer.addUpdateRange(0, (this.last + 1) * stride)
++    } else buffer.addUpdateRange(this.first * stride, (this.last - this.first + 1) * stride)
+     buffer.needsUpdate = true
+     this.first = this.last = -1
+     this.wrapped = false
++    this.emitted = 0
+   }
+ 
+   clear() {
+@@ -491,6 +513,8 @@ export class Particles {
+     this.cursor = 0
+     this.first = -1
+     this.wrapped = false
++    this.emitted = 0
++    this.cleared = true
+     this.buffer.clearUpdateRanges()
+     this.buffer.needsUpdate = true
+   }
+diff --git a/src/game/reflection-probe.ts b/src/game/reflection-probe.ts
+index 29b174c..528ce14 100644
+--- a/src/game/reflection-probe.ts
++++ b/src/game/reflection-probe.ts
+@@ -1,4 +1,5 @@
+ import * as THREE from 'three'
++import { type Drawn, drawAlone, drawInto, FirstDraws } from './first-draws'
+ 
+ export const probeDetail = {
+   size: 256,
+@@ -43,6 +44,7 @@ export class ReflectionProbe {
+   private slot = 0
+   private drawn = 0
+   private shown: boolean[] = []
++  private meeting: FirstDraws | null = new FirstDraws()
+   constructor(size = probeDetail.size) {
+     this.target = new THREE.WebGLCubeRenderTarget(size, {
+       type: THREE.HalfFloatType,
+@@ -68,6 +70,10 @@ export class ReflectionProbe {
+     cadence = 1,
+     before: (camera: THREE.PerspectiveCamera) => void = untouched,
+   ) {
++    if (this.meeting) {
++      this.meet(this.meeting, renderer, scene, hidden, before)
++      return
++    }
+     if (!probeDue(this.frame++, cadence)) return
+     const face = probeFace(this.slot)
+     const band = probeBand(this.slot++)
+@@ -83,13 +89,7 @@ export class ReflectionProbe {
+     }
+     const camera = rig.children[face]
+     if (!(camera instanceof THREE.PerspectiveCamera)) return
+-    const shown = this.shown
+-    shown.length = hidden.length
+-    for (let index = 0; index < hidden.length; index++) {
+-      const object = hidden[index] as THREE.Object3D
+-      shown[index] = object.visible
+-      object.visible = false
+-    }
++    this.hide(hidden)
+     const held = renderer.getRenderTarget()
+     const shadows = renderer.shadowMap.autoUpdate
+     const xr = renderer.xr.enabled
+@@ -117,14 +117,54 @@ export class ReflectionProbe {
+     renderer.shadowMap.autoUpdate = shadows
+     renderer.xr.enabled = xr
+     renderer.toneMapping = tone
+-    for (let index = 0; index < hidden.length; index++)
+-      (hidden[index] as THREE.Object3D).visible = shown[index] ?? true
++    this.show(hidden)
+     this.drawn++
+     if (last && this.drawn >= slots) {
+       texture.needsPMREMUpdate = true
+       this.ready = true
+     }
+   }
++  introduce(renderer: THREE.WebGLRenderer, scene: THREE.Scene, parts: readonly Drawn[]) {
++    const camera = this.rig.children[0]
++    if (!(camera instanceof THREE.PerspectiveCamera)) return
++    const { texture } = this.target
++    const { generateMipmaps } = texture
++    const tone = renderer.toneMapping
++    renderer.toneMapping = THREE.NoToneMapping
++    texture.generateMipmaps = false
++    drawInto(this.target, renderer, () => drawAlone(renderer, scene, camera, parts))
++    texture.generateMipmaps = generateMipmaps
++    renderer.toneMapping = tone
++  }
++  private meet(
++    meeting: FirstDraws,
++    renderer: THREE.WebGLRenderer,
++    scene: THREE.Scene,
++    hidden: readonly THREE.Object3D[],
++    before: (camera: THREE.PerspectiveCamera) => void,
++  ) {
++    const camera = this.rig.children[0]
++    if (!(camera instanceof THREE.PerspectiveCamera)) return
++    this.hide(hidden)
++    before(camera)
++    const parts = meeting.fresh(renderer, scene, camera)
++    if (parts.length) this.introduce(renderer, scene, parts)
++    else this.meeting = null
++    this.show(hidden)
++  }
++  private hide(hidden: readonly THREE.Object3D[]) {
++    const shown = this.shown
++    shown.length = hidden.length
++    for (let index = 0; index < hidden.length; index++) {
++      const object = hidden[index] as THREE.Object3D
++      shown[index] = object.visible
++      object.visible = false
++    }
++  }
++  private show(hidden: readonly THREE.Object3D[]) {
++    for (let index = 0; index < hidden.length; index++)
++      (hidden[index] as THREE.Object3D).visible = this.shown[index] ?? true
++  }
+   dispose() {
+     this.target.dispose()
+   }
+diff --git a/src/game/shadow-twins.ts b/src/game/shadow-twins.ts
+index 79ddf40..d0dfa4e 100644
+--- a/src/game/shadow-twins.ts
++++ b/src/game/shadow-twins.ts
+@@ -44,6 +44,12 @@ export function shadowTwins(root: THREE.Object3D) {
+         const many = new THREE.InstancedMesh(part.geometry, depth, 1)
+         many.instanceColor = part.instanceColor
+         twin = many
++      } else if (part instanceof THREE.BatchedMesh) {
++        twin = Object.create(part, {
++          children: { value: [] },
++          parent: { value: null, writable: true },
++          material: { value: depth },
++        }) as THREE.BatchedMesh
+       } else twin = new THREE.Mesh(part.geometry, depth)
+       twin.frustumCulled = false
+       group.add(twin)
+diff --git a/src/game/shore-depth.ts b/src/game/shore-depth.ts
+index 738be86..778a25a 100644
+--- a/src/game/shore-depth.ts
++++ b/src/game/shore-depth.ts
+@@ -54,6 +54,59 @@ export function touchesShore(low: number, high: number) {
+   return high > under && low < over + steep * (high - low)
+ }
+ 
++export const shoreAhead = { lines: 2, cells: 128 }
++
++class AheadLines {
++  private lines = Array.from({ length: shoreAhead.lines }, () => ({
++    line: Number.NaN,
++    next: 0,
++    places: new Int32Array(shoreMap.size).fill(0x7fffffff),
++    heights: new Float64Array(shoreMap.size),
++  }))
++
++  find(line: number, place: number) {
++    const held = this.lines[line & (shoreAhead.lines - 1)]
++    const at = place & (shoreMap.size - 1)
++    return held?.line === line && held.places[at] === place
++      ? (held.heights[at] as number)
++      : Number.NaN
++  }
++
++  fill(
++    first: number,
++    way: number,
++    from: number,
++    most: number,
++    read: (l: number, p: number) => number,
++  ) {
++    const { size } = shoreMap
++    let left = most
++    for (let index = 0; index < shoreAhead.lines && left > 0; index++) {
++      const line = first + index * way
++      const held = this.lines[line & (shoreAhead.lines - 1)]
++      if (!held) continue
++      if (held.line !== line) {
++        held.line = line
++        held.next = 0
++        held.places.fill(0x7fffffff)
++      }
++      for (; held.next < size && left > 0; held.next++) {
++        const place: number = from + held.next
++        const at = place & (size - 1)
++        if (held.places[at] === place) continue
++        held.heights[at] = read(line, place)
++        held.places[at] = place
++        left--
++      }
++    }
++    return left
++  }
++
++  clear() {
++    for (const held of this.lines) held.line = Number.NaN
++  }
++}
++
+ const around = [0, 0, 1, 0, 1, 1, 0, 1]
+ 
+ export class ShoreDepth {
+@@ -70,6 +123,11 @@ export class ShoreDepth {
+   private ring = new Float32Array(12)
+   private high = new Float32Array(4)
+ 
++  private rows = new AheadLines()
++  private columns = new AheadLines()
++  private along = 1
++  private across = 1
++
+   constructor(private height: (x: number, s: number) => number) {
+     this.texture = new THREE.DataTexture(
+       this.data,
+@@ -102,8 +160,39 @@ export class ShoreDepth {
+ 
+   reset() {
+     this.ready = false
++    this.rows.clear()
++    this.columns.clear()
+   }
+ 
++  foresee(cells = shoreAhead.cells) {
++    if (!this.ready) return
++    const half = shoreMap.size / 2
++    const { row, column, along, across } = this
++    const left = this.rows.fill(
++      along > 0 ? row + half : row - half - 1,
++      along,
++      column - half,
++      cells,
++      this.readRow,
++    )
++    this.columns.fill(
++      across > 0 ? column + half : column - half - 1,
++      across,
++      row - half,
++      left,
++      this.readColumn,
++    )
++  }
++
++  private measure(column: number, row: number) {
++    const { cell } = shoreMap
++    return this.height((column + 0.5) * cell, (row + 0.5) * cell)
++  }
++
++  private readRow = (row: number, column: number) => this.measure(column, row)
++
++  private readColumn = (column: number, row: number) => this.measure(column, row)
++
+   baked(): BakedShore {
+     const { data, levels, column, row } = this
+     return { data, levels, strip: Uint32Array.from(this.strip), column, row }
+@@ -126,8 +215,10 @@ export class ShoreDepth {
+   }
+ 
+   private write(column: number, row: number) {
+-    const { cell, level } = shoreMap
+-    const height = this.height((column + 0.5) * cell, (row + 0.5) * cell)
++    const { level } = shoreMap
++    let height = this.rows.find(row, column)
++    if (Number.isNaN(height)) height = this.columns.find(column, row)
++    if (Number.isNaN(height)) height = this.measure(column, row)
+     const at = this.slot(column, row)
+     this.data[at] = THREE.DataUtils.toHalfFloat(bedDepth(height))
+     this.levels[at / 2] = Math.max(-level, Math.min(level, height))
+@@ -155,6 +246,7 @@ export class ShoreDepth {
+     const { most, cut } = waterEdge
+     const position = sheet.getAttribute('position') as THREE.BufferAttribute
+     const corners = position.array
++    const { itemSize } = position
+     const half = size / 2
+     const reach = waterEdge.span / 2 / cell
+     const west = half - (((this.column % size) + size) % size) + size
+@@ -191,24 +283,34 @@ export class ShoreDepth {
+         }
+       }
+       for (let tip = 2; tip < count - 2; tip += 2) {
+-        const start = used * 3
++        const start = used * itemSize
+         corners[start] = ring[0] ?? 0
+         corners[start + 1] = ring[1] ?? 0
+-        corners[start + 3] = ring[tip] ?? 0
+-        corners[start + 4] = ring[tip + 1] ?? 0
+-        corners[start + 6] = ring[tip + 2] ?? 0
+-        corners[start + 7] = ring[tip + 3] ?? 0
++        corners[start + itemSize] = ring[tip] ?? 0
++        corners[start + itemSize + 1] = ring[tip + 1] ?? 0
++        corners[start + itemSize * 2] = ring[tip + 2] ?? 0
++        corners[start + itemSize * 2 + 1] = ring[tip + 3] ?? 0
+         used += 3
+       }
+     }
+     sheet.setDrawRange(0, used)
+     if (!used) return
+     position.clearUpdateRanges()
+-    position.addUpdateRange(0, used * 3)
+-    uploads.spend(used * 3 * corners.BYTES_PER_ELEMENT)
++    position.addUpdateRange(0, used * itemSize)
++    uploads.spend(used * itemSize * corners.BYTES_PER_ELEMENT)
+     position.needsUpdate = true
+   }
+ 
++  near(x: number, s: number) {
++    const { cell } = shoreMap
++    return (
++      this.ready &&
++      !this.adopted &&
++      Math.abs(Math.floor(x / cell) - this.column) <= shoreAhead.lines &&
++      Math.abs(Math.floor(s / cell) - this.row) <= shoreAhead.lines
++    )
++  }
++
+   update(x: number, s: number) {
+     const { size, cell } = shoreMap
+     const half = size / 2
+@@ -237,6 +339,8 @@ export class ShoreDepth {
+         uploads.spend(this.data.byteLength)
+       } else this.send(rows[0] ?? 0, rows[1] ?? 0)
+     }
++    if (across) this.across = Math.sign(across)
++    if (along) this.along = Math.sign(along)
+     this.column = column
+     this.row = row
+     this.ready = true
+diff --git a/src/game/specimens.ts b/src/game/specimens.ts
+index 6ff9afa..dfa6a39 100644
+--- a/src/game/specimens.ts
++++ b/src/game/specimens.ts
+@@ -4,6 +4,7 @@ import { fadedMaterial } from './lod-fade'
+ 
+ export interface Specimen {
+   material: THREE.Material
++  geometry?: THREE.BufferGeometry
+   instanced?: boolean
+   batched?: boolean
+   tinted?: boolean
+@@ -41,15 +42,16 @@ export function specimens(list: readonly Specimen[]) {
+   const shape = specimenShape(3)
+   const rgbaShape = specimenShape(4)
+   const group = new THREE.Group()
+-  for (const { material, instanced, batched, tinted, shadowed, rgba, depth } of list) {
+-    const form = rgba ? rgbaShape : shape
++  for (const { material, geometry, instanced, batched, tinted, shadowed, rgba, depth } of list) {
++    const form = geometry ?? (rgba ? rgbaShape : shape)
+     const mesh = batched
+       ? batchedSpecimen(form, material)
+       : instanced
+         ? instances(form, material, 1)
+         : new THREE.Mesh(form, material)
+     if (mesh instanceof THREE.InstancedMesh) {
+-      mesh.setMatrixAt(0, new THREE.Matrix4())
++      const at = geometry ? new THREE.Matrix4().makeScale(0, 0, 0) : new THREE.Matrix4()
++      mesh.setMatrixAt(0, at)
+       if (tinted) mesh.setColorAt(0, new THREE.Color())
+     }
+     mesh.frustumCulled = false
+diff --git a/src/game/steps.ts b/src/game/steps.ts
+index ee88640..9be7d06 100644
+--- a/src/game/steps.ts
++++ b/src/game/steps.ts
+@@ -9,7 +9,7 @@ export const sliceSize = {
+   parts: 48,
+   indices: 6000,
+   values: 30000,
+-  corners: 9000,
++  corners: 6000,
+ } as const
+ 
+ export function remember<Key, Value>(
+@@ -126,7 +126,7 @@ export function* mergeSteps(
+       const source = (parts[index] as THREE.BufferGeometry).attributes[
+         name
+       ] as THREE.BufferAttribute
+-      if (copied > sliceSize.values || (index && index % (sliceSize.parts * 4) === 0)) {
++      if (copied > sliceSize.values || (index && index % sliceSize.parts === 0)) {
+         copied = 0
+         yield
+       }
+diff --git a/src/game/traffic.ts b/src/game/traffic.ts
+index 31430c1..2a9886d 100644
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -6,10 +6,12 @@ import { fitCar } from './engines'
+ import type { Leader } from './following'
+ import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
+ import { lampThreshold, lampWarm } from './lamps'
++import { paced } from './paced'
+ import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
+ import { type RoadSample, roadCoordinates, roadPoint } from './road'
+ import { type RoadBeam, roadBeamLook } from './road-surface'
+ import { modelLoader } from './steady-load'
++import { finished } from './steps'
+ import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
+ import {
+   type CarDress,
+@@ -390,13 +392,30 @@ function spots(value: unknown, count: number): Spot[] {
+   })
+ }
+ 
++interface Body {
++  geometries: THREE.BufferGeometry[]
++  hubs: Spot[]
++  heads: Spot[]
++  tails: Spot[]
++  radius: number
++  halfWidth: number
++  halfLength: number
++  ground: number
++}
++
+ export function readBody(scene: THREE.Object3D) {
++  return finished(bodySteps(scene))
++}
++
++export function* bodySteps(scene: THREE.Object3D): Generator<undefined, Body, undefined> {
+   scene.updateMatrixWorld(true)
+-  const geometries = partNames.map((name) => {
++  const geometries: THREE.BufferGeometry[] = []
++  for (const name of partNames) {
+     const mesh = scene.getObjectByName(name)
+     if (!(mesh instanceof THREE.Mesh)) throw new Error(`Traffic body lost ${name}`)
+-    return flattened(mesh)
+-  })
++    geometries.push(flattened(mesh))
++    yield
++  }
+   const far = geometries[4]
+   far?.computeBoundingBox()
+   const box = far?.boundingBox ?? new THREE.Box3(new THREE.Vector3(-0.9), new THREE.Vector3(0.9))
+@@ -409,7 +428,9 @@ export function readBody(scene: THREE.Object3D) {
+     const cabin = readCabin(near, hubs[0]?.[2] ?? -1.3)
+     for (const geometry of geometries) {
+       flattenPanels(geometry)
++      yield
+       sortSurfaces(geometry, cabin, heads, tails)
++      yield
+     }
+   }
+   return {
+@@ -559,11 +580,12 @@ export class Traffic {
+   async load(read: (id: string) => Promise<THREE.Object3D> = fetchBody) {
+     this.requested = true
+     const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
+-    const bodies: ReturnType<typeof readBody>[] = []
+-    for (const scene of scenes) {
+-      bodies.push(readBody(scene))
+-      await new Promise((settle) => setTimeout(settle))
+-    }
++    const bodies: Body[] = []
++    for (const scene of scenes) bodies.push(await paced(bodySteps(scene)))
++    return paced(this.assemble(bodies))
++  }
++
++  private *assemble(bodies: readonly Body[]) {
+     let vertices = 0
+     let indices = 0
+     for (const { geometries } of bodies)
+@@ -577,14 +599,18 @@ export class Traffic {
+     batch.castShadow = true
+     batch.receiveShadow = true
+     batch.frustumCulled = false
+-    this.shapes = bodies.map(({ geometries, ...shape }) => {
++    const shapes: TrafficShape[] = []
++    for (const { geometries, ...shape } of bodies) {
++      yield
+       const ids = geometries.map((geometry) => batch.addGeometry(geometry))
+       for (const geometry of geometries) geometry.dispose()
+-      return {
++      shapes.push({
+         ...shape,
+         parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0],
+-      }
+-    })
++      })
++    }
++    this.shapes = shapes
++    yield
+     packTone(tone, {
+       ...calmTone,
+       paint: paint.set(1, 1, 1),
+diff --git a/src/game/tyre-trail.ts b/src/game/tyre-trail.ts
+index 9e0c197..ec8ceb2 100644
+--- a/src/game/tyre-trail.ts
++++ b/src/game/tyre-trail.ts
+@@ -1,4 +1,5 @@
+ import * as THREE from 'three'
++import { liveSpans } from './live-spans'
+ import { pinToWorld } from './origin'
+ import type { WheelState } from './suspension'
+ 
+@@ -168,8 +169,12 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
+     const values = this.position.array
+     for (let at = 2; at < values.length; at += 3) values[at] = (values[at] ?? 0) + shift
+     this.position.clearUpdateRanges()
+-    this.position.addUpdateRange(0, values.length)
+-    this.position.needsUpdate = true
++    const drawn = Math.ceil(this.mesh.geometry.drawRange.count / 6)
++    const born = this.born.array
++    const oldest = this.clock.value - trailLayout.fadeTo
++    const spans = liveSpans(drawn, (quad) => (born[quad * 4] as number) >= oldest)
++    for (const [quad, count] of spans) this.position.addUpdateRange(quad * 12, count * 12)
++    if (spans.length) this.position.needsUpdate = true
+     for (const track of this.tracks) if (track) track.z += shift
+   }
+ 
+diff --git a/src/game/water.test.ts b/src/game/water.test.ts
+index bf9fc37..65ce34d 100644
+--- a/src/game/water.test.ts
++++ b/src/game/water.test.ts
+@@ -3,7 +3,7 @@ import * as THREE from 'three'
+ import { atmosphereProfile } from './atmosphere'
+ import { landscapeIds, landscapeProfiles } from './landscapes'
+ import { originLayout, originSteps } from './origin'
+-import { bedDepth, ShoreDepth, shoreMap, touchesShore, waterEdge } from './shore-depth'
++import { bedDepth, ShoreDepth, shoreAhead, shoreMap, touchesShore, waterEdge } from './shore-depth'
+ import { uploads } from './upload-desk'
+ import {
+   bankTone,
+@@ -791,3 +791,59 @@ test('a shore map that moves sideways takes its bytes out of the budget of that
+   shore.dispose()
+   uploads.clear()
+ })
++
++test('the shore map looks ahead so that a new line is read before it is needed', () => {
++  let calls = 0
++  const height = (x: number, s: number) => {
++    calls++
++    return Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
++  }
++  const seen = new ShoreDepth(height)
++  const plain = new ShoreDepth(height)
++  const drive = (shore: ShoreDepth, frame: number) =>
++    shore.update(Math.sin(frame / 90) * 60, frame * 1.16)
++  let late = 0
++  let all = 0
++  for (let frame = 0; frame < 900; frame++) {
++    calls = 0
++    drive(seen, frame)
++    if (frame) late += calls
++    calls = 0
++    seen.foresee()
++    expect(calls).toBeLessThanOrEqual(shoreAhead.cells)
++    calls = 0
++    drive(plain, frame)
++    if (frame) all += calls
++  }
++  expect(late).toBeLessThan(all / 5)
++  expect(seen.baked()).toEqual(plain.baked())
++  seen.dispose()
++  plain.dispose()
++})
++
++test('the shore map waits one frame when the origin steps, and shows the same afterwards', () => {
++  const height = (x: number, s: number) => Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
++  const steps = originSteps.value
++  const water = new Water(new THREE.Scene(), height)
++  const shore = water.shore as ShoreDepth
++  try {
++    water.update(0, 1000, 0)
++    const center = shore.center.clone()
++    originSteps.value += 1
++    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
++    expect(shore.center).toEqual(center)
++    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
++    const plain = new ShoreDepth(height)
++    plain.update(shoreMap.cell, 1000 + shoreMap.cell)
++    expect(shore.center).toEqual(plain.center)
++    expect(shore.baked().data).toEqual(plain.baked().data)
++    originSteps.value += 1
++    water.update(500, 9000, 0)
++    plain.update(500, 9000)
++    expect(shore.center).toEqual(plain.center)
++    plain.dispose()
++  } finally {
++    originSteps.value = steps
++    water.dispose()
++  }
++})
+diff --git a/src/game/water.ts b/src/game/water.ts
+index 98094fc..53a8fed 100644
+--- a/src/game/water.ts
++++ b/src/game/water.ts
+@@ -440,7 +440,7 @@ void main() {
+ 
+ function shoreSheet() {
+   const geometry = new THREE.BufferGeometry()
+-  const corners = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 3), 3)
++  const corners = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 2), 2)
+   corners.setUsage(THREE.DynamicDrawUsage)
+   geometry.setAttribute('position', corners)
+   geometry.setDrawRange(0, 0)
+@@ -455,6 +455,8 @@ export class Water {
+   private reflectionStrength = { value: 0 }
+   private reflectionBlur = { value: 0 }
+   shore: ShoreDepth | null
++  private steps = originSteps.value
++  private traced = false
+   private hue = { h: 0, s: 0, l: 0 }
+   private tint = new THREE.Color()
+   constructor(scene: THREE.Scene, height?: (x: number, s: number) => number) {
+@@ -531,7 +533,11 @@ void main() {
+     this.mesh.position.x = x
+     this.mesh.position.z = -s
+     if (this.shore) {
+-      if (this.shore.update(x, s)) this.shore.outline(this.film.geometry)
++      const stepped = originSteps.value !== this.steps
++      this.steps = originSteps.value
++      const held = stepped && this.shore.near(x, s)
++      if (!held && this.shore.update(x, s)) this.traced = false
++      this.shore.foresee()
+       this.mesh.material.uniforms.shoreCenter?.value.set(
+         this.shore.center.x,
+         this.shore.center.y - originAlong(),
+@@ -540,6 +546,10 @@ void main() {
+       this.film.position.y = this.shore.center.y - s
+       if (this.mesh.material.uniforms.shoreReady) this.mesh.material.uniforms.shoreReady.value = 1
+       this.film.visible = this.mesh.material.uniforms.frozen?.value === 0
++      if (this.film.visible && !this.traced) {
++        this.traced = true
++        this.shore.outline(this.film.geometry)
++      }
+     }
+     if (this.mesh.material.uniforms.time) this.mesh.material.uniforms.time.value = time
+   }
