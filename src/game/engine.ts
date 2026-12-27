@@ -190,7 +190,7 @@ import { chooseTextures, slowLink } from './slow-link'
 import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
-import { drawnParts, openDrive } from './start-order'
+import { drawnParts, openDrive, QuietStart } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
 import { shadeTerrain } from './terrain-light'
@@ -332,6 +332,7 @@ export class RoadEngine {
   private towed = 0
   redraw = false
   framePace = 1 / 60
+  quiet = new QuietStart(() => this.framePace)
   frameJitter = 0
   dayClock = 0
   lifeClock = 0
@@ -1041,7 +1042,8 @@ export class RoadEngine {
     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
     const opened = await openDrive({
       compile: async () => {
-        const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
+        const parts = drawnParts(this.scene, this.hiddenCabin())
+        const compiled = this.renderer.compileAsync(parts, this.camera, this.scene)
         this.renderer.setRenderTarget(null)
         await compiled
       },
@@ -1066,6 +1068,7 @@ export class RoadEngine {
           this.settings,
           atmosphereProfile(this.settings, this.dayClock),
         )
+        this.askAhead()
       },
       open: () => {
         this.frame = requestAnimationFrame(this.render)
@@ -1073,15 +1076,48 @@ export class RoadEngine {
     })
     if (!opened) return warming.dispose()
     if (this.warmth)
-      void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(warming.dispose)
+      void this.warmth.settled
+        .then(() => this.quiet.over())
+        .then(() => this.warmLowered(warming.group))
+        .finally(warming.dispose)
     else warming.dispose()
-    void this.warmBikes().then(() => this.warmCabins())
+    void this.quiet
+      .over()
+      .then(() => this.warmBikes())
+      .then(() => this.quiet.over())
+      .then(() => this.warmCabins())
     this.startPrefetch()
     const waiting = () => !this.disposed && !this.started
     void idle()
       .then(() => waiting() && this.audio.open())
       .then(idle)
       .then(() => waiting() && this.audio.prepare(this.settings.volume))
+  }
+  hiddenCabin() {
+    if (this.settings.camera === 'cockpit') return null
+    return this.car.group.getObjectByName('cockpit') ?? null
+  }
+  askAhead() {
+    if (this.software) return
+    const target = this.renderer.getRenderTarget()
+    const scene = (this.ultra ?? this.cinema)?.scene ?? null
+    if (this.mirror) this.askMirror(this.mirror)
+    this.renderer.setRenderTarget(scene)
+    const cabin = this.hiddenCabin()
+    if (cabin) this.renderer.compile(drawnParts(cabin), this.camera, this.scene)
+    if (this.wantsTraffic() && this.traffic) {
+      const cars = specimens([this.traffic.specimen()])
+      this.renderer.compile(cars.group, this.camera, this.scene)
+      cars.dispose()
+    }
+    this.renderer.setRenderTarget(target)
+  }
+  askMirror(mirror: ReflectionProbe) {
+    this.prepareMirror(mirror)
+    const live = mirror.standIn()
+    for (const [material, group] of reflectiveParts(this.car.group))
+      this.compileMirrored(material, group, live)
+    live.dispose()
   }
   sceneSpecimens() {
     const p = this.physics
@@ -1103,7 +1139,8 @@ export class RoadEngine {
     const pipeline = this.ultra ?? this.cinema
     pipeline?.resize()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
-    this.renderer.compile(drawnParts(this.scene), this.camera, this.scene)
+    this.renderer.compile(drawnParts(this.scene, this.hiddenCabin()), this.camera, this.scene)
+    if (this.ultra) this.cinema?.ask()
     this.renderer.setRenderTarget(null)
     this.renderer.getContext().flush()
     return warming
@@ -1131,12 +1168,7 @@ export class RoadEngine {
   }
   warmMirror(mirror: ReflectionProbe) {
     this.warmth = new MirrorWarmup({
-      prepare: () => {
-        const target = this.renderer.getRenderTarget()
-        this.renderer.setRenderTarget(mirror.target)
-        this.atmosphere.generator.compileCubemapShader()
-        this.renderer.setRenderTarget(target)
-      },
+      prepare: () => this.prepareMirror(mirror),
       parts: () =>
         [...reflectiveParts(this.car.group)].map(
           ([material, group]) =>
@@ -1144,6 +1176,12 @@ export class RoadEngine {
               this.compileMirrored(material, group, mirror.texture),
         ),
     })
+  }
+  prepareMirror(mirror: ReflectionProbe) {
+    const target = this.renderer.getRenderTarget()
+    this.renderer.setRenderTarget(mirror.target)
+    this.atmosphere.generator.compileCubemapShader()
+    this.renderer.setRenderTarget(target)
   }
   compileMirrored(
     material: THREE.MeshStandardMaterial,
@@ -1165,6 +1203,13 @@ export class RoadEngine {
     }
     return [...(record.programs?.values() ?? [])]
   }
+  unhurried = {
+    idle: async () => {
+      await this.quiet.over()
+      await idle()
+    },
+    now: () => performance.now(),
+  }
   async warmLowered(group: THREE.Object3D) {
     const jobs = [...group.children].map((part) => () => {
       if (!this.lowered()) return
@@ -1173,7 +1218,7 @@ export class RoadEngine {
       this.renderer.compile(part, this.camera, this.scene)
       this.renderer.setRenderTarget(target)
     })
-    if (await inSlices(jobs, () => this.lowered())) this.readyPrograms()
+    if (await inSlices(jobs, () => this.lowered(), this.unhurried)) this.readyPrograms()
   }
   turnMirror(seconds: number) {
     const { mirror, warmth } = this
@@ -1223,7 +1268,7 @@ export class RoadEngine {
       this.renderer.compile(part, this.camera, this.scene)
       this.renderer.setRenderTarget(target)
     })
-    if (!(await inSlices(jobs, going))) return
+    if (!(await inSlices(jobs, going, this.unhurried))) return
     await this.linkPrograms()
     const held = () => (this.renderer.info.programs ?? []) as unknown as LinkingProgram[]
     await inSlices(
@@ -1409,6 +1454,7 @@ export class RoadEngine {
   }
   start(assistance: AssistanceMode = 'off') {
     this.started = true
+    this.quiet.begin()
     this.traffic?.holdOncoming(trafficLayout.quietStart)
     this.physics.chillTyres(this.settings)
     this.assistance = assistance
@@ -3295,10 +3341,12 @@ export class RoadEngine {
       !garaged && !this.workshop.session.active,
     )
   }
+  wantsTraffic() {
+    return this.settings.traffic !== 'off' || this.settings.life !== 'none'
+  }
   requestTraffic() {
     const traffic = this.traffic
-    if (!traffic || traffic.requested) return
-    if (this.settings.traffic === 'off' && this.settings.life === 'none') return
+    if (!traffic || traffic.requested || !this.wantsTraffic()) return
     void traffic
       .load()
       .then(() => {

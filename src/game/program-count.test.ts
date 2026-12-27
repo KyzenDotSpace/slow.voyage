@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { groundLayout } from './ground-grid'
 import type { Landscape } from './landscapes'
+import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { specimens } from './specimens'
 import { drawnParts } from './start-order'
 import { StaticGroup } from './static-group'
@@ -113,5 +114,31 @@ test.each(asked)(
     expect(pairs.size).toBe(now)
     renderer.compile(scene, camera)
     expect(programs).toHaveLength(all)
+  },
+)
+
+test.each([probeDetail.size, probeDetail.ultra])(
+  'paint asked for before the mirror of %i is filled is the paint of the live mirror',
+  (size) => {
+    const texts: string[] = []
+    const renderer = new THREE.WebGLRenderer({
+      canvas: paper() as unknown as HTMLCanvasElement,
+      context: context(texts) as WebGL2RenderingContext,
+    })
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera()
+    const probe = new ReflectionProbe(size)
+    const paint = new THREE.MeshStandardMaterial({ metalness: 1 })
+    const body = new THREE.Mesh(new THREE.BoxGeometry(), paint)
+    const standIn = probe.standIn()
+    paint.envMap = standIn
+    renderer.compile(body, camera, scene)
+    const asked = renderer.info.programs?.map(({ cacheKey }) => cacheKey) ?? []
+    expect(asked).toHaveLength(1)
+    expect(texts.join()).toContain(`#define ENVMAP_SIZE ${size}.0`)
+    paint.envMap = probe.texture
+    renderer.compile(body, camera, scene)
+    const keys = renderer.info.programs?.map(({ cacheKey }) => cacheKey)
+    expect(keys?.filter((key) => key.startsWith('physical,'))).toEqual(asked)
   },
 )

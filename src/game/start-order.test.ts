@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { MirrorWarmup, warmthPace } from './mirror-warmup'
 import { SectionBatch } from './section-batch'
-import { drawnParts, openDrive } from './start-order'
+import { drawnParts, openDrive, QuietStart, quietPlan } from './start-order'
 
 function deferred() {
   let release = () => {}
@@ -124,4 +124,52 @@ test('hidden parts are asked for ahead, the lamps are counted once', () => {
   const lamps: THREE.Object3D[] = []
   drawnParts(scene).traverseVisible((part) => lamps.push(part))
   expect(lamps).toHaveLength(0)
+})
+
+test('the cabin nobody sees yet is left for later with all its parts', () => {
+  const scene = new THREE.Scene()
+  const cabin = new THREE.Group()
+  const seat = new THREE.Mesh()
+  const body = new THREE.Mesh()
+  cabin.add(seat)
+  scene.add(cabin, body)
+  expect(visited(drawnParts(scene, cabin))).toEqual([scene, body])
+  expect(visited(drawnParts(scene))).toContain(seat)
+  expect(visited(drawnParts(cabin))).toEqual([cabin, seat])
+})
+
+function quietly(pace: () => number) {
+  let clock = 0
+  const start = new QuietStart(
+    pace,
+    () => clock,
+    async (time) => {
+      clock += time
+    },
+  )
+  return { start, time: () => clock }
+}
+
+test('nothing waits on the start screen and everything waits for the first ten seconds', async () => {
+  const { start, time } = quietly(() => 1 / 60)
+  await start.over()
+  expect(time()).toBe(0)
+  start.begin()
+  await Promise.all([start.over(), start.over()])
+  expect(time()).toBe(quietPlan.seconds * 1000)
+  start.begin()
+  await start.over()
+  expect(time()).toBe(quietPlan.seconds * 1000)
+})
+
+test('a drive that stays slow gets the programs of the lower quality early', async () => {
+  const slow = quietly(() => 1 / 25)
+  slow.start.begin()
+  await slow.start.over()
+  expect(slow.time()).toBe(quietPlan.poll * quietPlan.patience)
+  const paces = [1 / 20, 1 / 20, 1 / 60]
+  const hitch = quietly(() => paces.shift() ?? 1 / 60)
+  hitch.start.begin()
+  await hitch.start.over()
+  expect(hitch.time()).toBe(quietPlan.seconds * 1000)
 })

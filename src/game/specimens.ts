@@ -48,6 +48,7 @@ export function specimens(list: readonly Specimen[]) {
       : instanced
         ? instances(form, material, 1)
         : new THREE.Mesh(form, material)
+    if (tinted && mesh instanceof THREE.BatchedMesh) mesh.setColorAt(0, new THREE.Color())
     if (mesh instanceof THREE.InstancedMesh) {
       mesh.setMatrixAt(0, new THREE.Matrix4())
       if (tinted) mesh.setColorAt(0, new THREE.Color())

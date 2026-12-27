@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { askPasses } from './ask-passes'
 import { type AtmosphereProfile, openAir } from './atmosphere'
 import { ExposureMeter, exposureChunk } from './exposure'
 import { dayLook, goldenAmount, gradeLut, rainShare } from './grade'
@@ -943,22 +944,29 @@ void main() {
     material.uniforms.texel?.value.set(1 / source.width, 1 / source.height)
   }
 
+  private stages(): [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] {
+    const shade = this.occlusion[0] ?? null
+    return [
+      [this.bright, shade],
+      [this.shrink, shade],
+      [this.grow, shade],
+      [this.rays.march, shade],
+      [this.veil, shade],
+      [this.soften, shade],
+      [this.table.material, this.table.target],
+      [this.clouds.material, this.clouds.target],
+    ]
+  }
+
+  ask() {
+    askPasses(this.renderer, [...this.stages(), [this.develop, null]])
+  }
+
   warm() {
     const renderer = this.renderer
     const reset = renderer.info.autoReset
     renderer.info.autoReset = false
-    for (const material of [
-      this.bright,
-      this.shrink,
-      this.grow,
-      this.rays.march,
-      this.veil,
-      this.soften,
-    ]) {
-      this.draw(material, this.occlusion[0] ?? null)
-    }
-    this.draw(this.table.material, this.table.target)
-    this.draw(this.clouds.material, this.clouds.target)
+    for (const [material, target] of this.stages()) this.draw(material, target)
     this.develop.colorWrite = false
     this.draw(this.develop, null)
     this.develop.colorWrite = true
