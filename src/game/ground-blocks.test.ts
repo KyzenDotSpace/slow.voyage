@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { desertGround } from './desert-surface'
 import { GroundWriter, MeadowMaterial } from './ground'
 import { groundBlocks, offered, roadBlocks } from './ground-blocks'
 import { compiled, programsFor, spotsOf, surfaceNames } from './ground-probe'
@@ -130,6 +131,7 @@ test('a chosen text names nothing it does not declare and passes on only what it
   for (const landscape of landscapeIds) {
     const { shader } = compiled({ ...defaults, landscape })
     const { shader: whole } = compiled(defaults, false, undefined, true)
+    if (landscape === 'desert') desertGround(whole)
     const known = words(whole.fragmentShader)
     for (const word of words(shader.fragmentShader)) expect(known.has(word), word).toBe(true)
     const given = passed(shader.vertexShader)

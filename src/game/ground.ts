@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { boreReach, type Crossing, crossingAt, crossingLayout, crossingSpan } from './crossings'
+import { desertGround } from './desert-surface'
 import { farGround, farGroundShader } from './far-ground'
 import {
   fieldKeptShader,
@@ -989,6 +990,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.setAppearance(settings)
     this.onBeforeCompile = (shader) => {
       this.write(shader)
+      if (this.land.landscape === 'desert') desertGround(shader)
       chooseBlocks(shader, groundBlocks(this.land.landscape, software))
     }
   }

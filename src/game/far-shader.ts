@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { desertFar } from './desert-surface'
 import { farGroundShader } from './far-ground'
 import {
   farPeaks,
@@ -7,6 +8,7 @@ import {
   peakFog,
   peakGate,
   peakHead,
+  peakLooks,
   peakSeen,
   peakShape,
   peakTone,
@@ -497,7 +499,9 @@ ${fieldNoiseShader}${fieldPartsShader}${fieldKeptShader}${isSheer(traits) ? shee
     '#include <fog_pars_fragment>',
     chunks.fog_pars_fragment.replace(/varying float vFogDepth;/, ''),
   )
-  .replace('#include <color_fragment>', farSurface(traits))
+  .replace('#include <color_fragment>', () =>
+    traits.look === peakLooks.desert ? desertFar(farSurface(traits)) : farSurface(traits),
+  )
   .replace(
     '#include <normal_fragment_begin>',
     `vec3 normal = normalize((viewMatrix * vec4(fieldNormal, 0.0)).xyz);

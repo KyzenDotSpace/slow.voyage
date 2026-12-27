@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
 import { groundSettle, MeadowMaterial } from './ground'
+import { groundBlocks } from './ground-blocks'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
+import { chooseBlocks } from './shader-choice'
 import { chunked, type Probe, preprocessed, type Sampler, shaderProbe } from './shader-probe'
 import { snowCover } from './snow'
 import { defaults, random, type Settings } from './world'
@@ -38,6 +40,7 @@ export function compiled(
   software = false,
   corridor?: MeadowMaterial,
   whole = false,
+  shared = false,
 ) {
   const material = new MeadowMaterial(new THREE.Texture(), settings, software, corridor)
   const shader = {
@@ -45,8 +48,9 @@ export function compiled(
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  if (whole) material.write(shader)
-  else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  if (whole || shared) material.write(shader)
+  if (shared && !whole) chooseBlocks(shader, groundBlocks(settings.landscape, software))
+  if (!whole && !shared) material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   return { material, shader }
 }
 
@@ -207,11 +211,11 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
 
 const made = new Map<string, ReturnType<typeof programsOf>>()
 
-export function programsFor(landscape: Landscape, whole = false) {
-  const key = whole ? 'whole' : landscape
+export function programsFor(landscape: Landscape, whole = false, dressed = false) {
+  const key = whole ? 'whole' : `${landscape}${dressed ? '-dressed' : ''}`
   const programs =
     made.get(key) ??
-    programsOf(compiled({ ...defaults, landscape }, false, undefined, whole).shader)
+    programsOf(compiled({ ...defaults, landscape }, false, undefined, whole, !dressed).shader)
   made.set(key, programs)
   return programs
 }
@@ -272,9 +276,10 @@ export function spotsOf(
   count: number,
   distances: readonly number[],
   changed: Varied = {},
+  dressed = false,
 ) {
   const whole = programsFor(settings.landscape, true)
-  const own = programsFor(settings.landscape)
+  const own = programsFor(settings.landscape, false, dressed)
   const { material } = compiled(settings)
   const uniforms: Record<string, unknown> = {
     originSteps: 0,
