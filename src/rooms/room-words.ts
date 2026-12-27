@@ -1,0 +1,40 @@
+import type { Settings } from '../game/world'
+
+const measures = {
+  km: { small: 1, smallUnit: 'm', large: 1000, largeUnit: 'km', pace: 3.6, paceUnit: 'km/h' },
+  mi: {
+    small: 0.9144,
+    smallUnit: 'yd',
+    large: 1609.344,
+    largeUnit: 'mi',
+    pace: 2.23694,
+    paceUnit: 'mph',
+  },
+} as const
+const smallest = { shown: 10, most: 1000 } as const
+
+export function gapWords(metres: number, units: Settings['units']) {
+  const measure = measures[units]
+  const small = Math.round(Math.abs(metres) / measure.small / smallest.shown) * smallest.shown
+  if (small < smallest.most) return `${small} ${measure.smallUnit}`
+  return `${(Math.abs(metres) / measure.large).toFixed(1)} ${measure.largeUnit}`
+}
+
+export function standingWords(ahead: number, speed: number, units: Settings['units']) {
+  const measure = measures[units]
+  const pace = `${Math.round(Math.abs(speed) * measure.pace)} ${measure.paceUnit}`
+  if (Math.abs(ahead) < smallest.shown) return `Beside you, ${pace}`
+  return `${gapWords(ahead, units)} ${ahead > 0 ? 'ahead' : 'behind'}, ${pace}`
+}
+
+const journeyWords: Partial<Record<keyof Settings, string>> = {
+  landscape: 'scenery',
+  season: 'season',
+  daylight: 'time of day',
+  weather: 'weather',
+}
+
+export function journeyNews(name: string, changed: readonly (keyof Settings)[]) {
+  const words = changed.length === 1 && changed[0] ? journeyWords[changed[0]] : undefined
+  return `${name} changed the ${words ?? 'journey'}`
+}

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { carFlags } from '../rooms/car-frame'
 import { allArrived, expectArrival } from './arrivals'
 import {
   Atmosphere,
@@ -65,6 +66,8 @@ import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
 import { layFallenSigns } from './fallen-signs'
 import { developOnFilm, undevelop } from './film'
+import type { RoadUser } from './following'
+import type { Friends } from './friends'
 import { Frontier } from './frontier'
 import {
   type ControllerLook,
@@ -275,6 +278,7 @@ export interface DriveState extends Telemetry {
   beam: HeadlightMode | 'high'
 }
 const quietRoad: readonly TrafficVoice[] = []
+const noCars: readonly RoadUser[] = []
 const noWakes: readonly WakeSource[] = []
 
 export const tailSpill = {
@@ -342,6 +346,7 @@ export class RoadEngine {
   life: Life | null = null
   cast: Cast | null = null
   traffic: Traffic | null = null
+  friends: Friends | null = null
   private bodyArrived = () => {}
   private carArrived: Promise<void> = Promise.resolve()
   contact = contactShadow()
@@ -920,9 +925,16 @@ export class RoadEngine {
       return carTrunks
     }
     this.physics.fences = (s, out, reach) => terrain.fencesNear(s, out, reach)
-    if (traffic) {
-      this.physics.leader = () => traffic.leaderFor(this.physics, bodyFootprint(this.settings))
-      this.physics.traffic = () => traffic.nearby()
+    this.physics.leader = () => {
+      const footprint = bodyFootprint(this.settings)
+      const car = traffic?.leaderFor(this.physics, footprint) ?? null
+      const friend = this.friends?.leaderFor(this.physics, footprint) ?? null
+      return car && friend ? (car.gap < friend.gap ? car : friend) : (car ?? friend)
+    }
+    this.physics.traffic = () => {
+      const cars = traffic?.nearby() ?? noCars
+      const friends = this.friends?.roadUsers() ?? noCars
+      return friends.length ? [...cars, ...friends] : cars
     }
     this.atmosphere = new Atmosphere(this.renderer, budget.software)
     this.precipitation = new Precipitation(this.scene, budget.software)
@@ -2245,6 +2257,7 @@ export class RoadEngine {
       this.scene.environment = environment
       this.scene.environmentIntensity = lightBalance.environment * this.atmosphere.level
       this.reflect(this.car.group, environment)
+      this.friends?.relight()
       this.terrain.roadMaterial.envMap = environment
       this.terrain.railMaterial.envMap = environment
     }
@@ -2870,6 +2883,7 @@ export class RoadEngine {
             }
           this.physics.update(step, input, this.settings)
           this.traffic?.collide(this.physics, bodyFootprint(this.settings))
+          this.friends?.collide(this.physics, bodyFootprint(this.settings))
           this.crash.sense(this.physics, step, this.started)
           body.wall = this.frontier.reach(body.s)
         })
@@ -3145,9 +3159,7 @@ export class RoadEngine {
     const live = this.warmth?.share ?? 0
     const mix = THREE.MathUtils.lerp
     this.car.body.envMapIntensity = mix(
-      (cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase) *
-        this.atmosphere.level *
-        (1 - skyCover.dim * (1 - this.skyOpen)),
+      this.shadedPaint(cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase),
       layerPaint(this.car.body, grandTourer(this.settings) ? live : 0),
       live,
     )
@@ -3266,6 +3278,13 @@ export class RoadEngine {
         )
     }
     this.driveTraffic(p, footprint, garaged, simulated)
+    this.friends?.frame(
+      dt,
+      elapsed,
+      (braking ? carFlags.braking : 0) |
+        (lamps > 0.05 ? carFlags.lamps : 0) |
+        (garaged ? carFlags.away : 0),
+    )
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
     this.shelterFrame(this.paused || this.photo ? 0 : dt)
     this.precipitation.cover(garaged)
@@ -3318,9 +3337,8 @@ export class RoadEngine {
       this.dayClock,
       this.viewMode(),
     )
-    this.audio.traffic(
-      this.paused || this.photo || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
-    )
+    const passing = this.friends?.voices.length ? this.friends.voices : this.traffic?.voices
+    this.audio.traffic(this.paused || this.photo || garaged ? quietRoad : (passing ?? quietRoad))
     this.audio.wildlife(
       p,
       this.paused || this.photo || garaged || !this.started,
@@ -3341,6 +3359,9 @@ export class RoadEngine {
       this.settings.vehicle !== 'motorcycle' &&
       !this.workshop.session.active
     )
+  }
+  shadedPaint(finish: number) {
+    return finish * this.atmosphere.level * (1 - skyCover.dim * (1 - this.skyOpen))
   }
   driveTraffic(
     p: CarPhysics,
@@ -3614,6 +3635,7 @@ export class RoadEngine {
     this.precipitation.dispose()
     this.life?.dispose()
     this.traffic?.dispose()
+    this.friends?.dispose()
     this.cast?.dispose()
     this.atmosphere.dispose()
     this.seated.dispose()

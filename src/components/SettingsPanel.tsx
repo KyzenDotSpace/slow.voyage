@@ -53,6 +53,7 @@ import {
   vehicles,
   weather,
 } from './options'
+import { type RoomControls, RoomSection } from './RoomSection'
 
 const assistanceNotes = {
   full: null,
@@ -72,6 +73,7 @@ interface Props {
   onNewJourney: () => void
   onShare: () => void
   onCapture: () => void
+  room: RoomControls
 }
 export function SettingsPanel({
   settings,
@@ -84,6 +86,7 @@ export function SettingsPanel({
   onNewJourney,
   onShare,
   onCapture,
+  room,
 }: Props) {
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -309,7 +312,9 @@ export function SettingsPanel({
               <button type="button" className="secondary-button" onClick={onShare}>
                 <Link2 size={15} /> Copy a link to this spot
               </button>
+              {!room.view && <RoomSection room={room} settings={settings} />}
             </section>
+            {room.view && <RoomSection room={room} settings={settings} />}
           </>
         )}
         {tab === 'vehicle' && (

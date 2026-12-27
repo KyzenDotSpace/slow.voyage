@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { RoomControls } from './components/RoomSection'
 import type { SettingsTab } from './components/SettingsPanel'
 import { initial } from './drive-state'
 import { calloutTick } from './game/callout-sound'
@@ -25,6 +26,9 @@ import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
+import { keepName, loadName } from './rooms/driver-name'
+import { newRoomCode, readRoomHash, roomHash } from './rooms/protocol'
+import type { RoomSession, RoomView } from './rooms/room-session'
 import { explainFailure, startWords } from './start-failure'
 import { TelemetryStore } from './telemetry'
 
@@ -55,6 +59,7 @@ async function keepLoaded(worker: ServiceWorker) {
 }
 
 const noteCard = 'note'
+const catchUpGap = 14
 
 export function useDrive() {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -82,6 +87,10 @@ export function useDrive() {
   const settingsRef = useRef(settings)
   const rebuild = useRef<number | null>(null)
   const [callouts] = useState(() => new DrivingCallouts())
+  const room = useRef<RoomSession | null>(null)
+  const [roomView, setRoomView] = useState<RoomView | null>(null)
+  const [placed, setPlaced] = useState(false)
+  const openingRoom = useRef(false)
   const applySettings = (changes: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...changes }
     settingsRef.current = next
@@ -96,20 +105,29 @@ export function useDrive() {
         })
     } else live?.setSettings(next)
     setSettings(next)
+    room.current?.share(next)
     try {
-      localStorage.setItem('slow-voyage-settings', JSON.stringify(next))
+      localStorage.setItem(
+        'slow-voyage-settings',
+        JSON.stringify({ ...next, ...room.current?.solo }),
+      )
     } catch {}
+  }
+  const choose = (changes: Partial<Settings>) => {
+    const allowed = room.current?.permit(changes) ?? changes
+    if (allowed !== changes) announce('Only the host picks the journey here')
+    applySettings(allowed)
   }
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     if (key === 'quality') {
       markQualityChosen(storage())
       if (engine.current) engine.current.qualityChosen = true
     }
-    applySettings({ [key]: value })
+    choose({ [key]: value })
   }
   const cycleJourney = (direction: number) => {
     const next = nextJourney(settingsRef.current, direction)
-    applySettings({
+    choose({
       landscape: next.landscape,
       season: next.season,
       daylight: next.daylight,
@@ -230,6 +248,75 @@ export function useDrive() {
       .then(() => announce('Link to this spot copied.'))
       .catch(() => announce('The link is in your address bar.'))
   }
+  const enterRoom = async (code: string) => {
+    const { RoomSession } = await import('./rooms/room-session')
+    const session = new RoomSession(code, loadName(), settingsRef.current, {
+      onView: (view) => {
+        if (room.current === session) setRoomView(view)
+      },
+      onWorld: (world) => handlers.current.applySettings(world),
+      onNews: (words) => announce(words),
+      onEnd: (words) => {
+        handlers.current.leaveRoom()
+        announce(words)
+      },
+    })
+    room.current = session
+    history.replaceState(null, '', roomHash(code))
+    return session
+  }
+  const leaveRoom = () => {
+    if (readRoomHash(location.hash))
+      history.replaceState(null, '', location.pathname + location.search)
+    const session = room.current
+    if (!session) return
+    room.current = null
+    if (engine.current) session.detach(engine.current)
+    session.close()
+    setRoomView(null)
+    const { traffic } = session.solo
+    if (traffic) handlers.current.applySettings({ traffic })
+  }
+  const inviteFriends = () =>
+    void navigator.clipboard
+      ?.writeText(location.href)
+      .then(() => announce('Invite link copied'))
+      .catch(() => announce('The invite link is in your address bar'))
+  const joinRoom = async (code: string) => {
+    const session = await enterRoom(code)
+    const arrival = await session.arrival
+    if (room.current !== session) return null
+    if (!arrival) throw new Error('The room did not answer')
+    handlers.current.applySettings({ traffic: 'off' })
+    return { session, spot: arrival.spot }
+  }
+  const openRoom = async () => {
+    if (room.current || openingRoom.current) return
+    openingRoom.current = true
+    const code = newRoomCode()
+    history.replaceState(null, '', roomHash(code))
+    inviteFriends()
+    try {
+      const joined = await joinRoom(code)
+      if (joined && engine.current) joined.session.attach(engine.current)
+    } catch {
+      leaveRoom()
+      announce('Rooms cannot be reached')
+    } finally {
+      openingRoom.current = false
+    }
+  }
+  const renameDriver = (name: string) => {
+    keepName(name)
+    room.current?.rename(name)
+  }
+  const catchUp = (seat: number) => {
+    const instance = engine.current
+    const standing = room.current?.standing(seat)
+    if (!instance || !standing) return
+    instance.travelTo(Math.max(0, instance.physics.s + standing.ahead - catchUpGap))
+    setPanel(false)
+  }
   const fullscreen = () => {
     if (document.fullscreenElement)
       void document.exitFullscreen().catch(() => announce('Fullscreen is unavailable'))
@@ -259,6 +346,8 @@ export function useDrive() {
     leaveGarage,
     skipGarage,
     applySettings,
+    joinRoom,
+    leaveRoom,
   })
   handlers.current = {
     togglePhoto,
@@ -281,6 +370,8 @@ export function useDrive() {
     leaveGarage,
     skipGarage,
     applySettings,
+    joinRoom,
+    leaveRoom,
   }
   const startingDistance = useRef(0)
   useLayoutEffect(() => {
@@ -300,9 +391,41 @@ export function useDrive() {
       if (press === 'Driving controls') setHelp(true)
       if (press === 'Mute sound' && loaded.volume) handlers.current.toggleMute()
     }
+    const code = readRoomHash(location.hash)
+    if (!code) {
+      setPlaced(true)
+      return
+    }
+    let gone = false
+    void handlers.current
+      .joinRoom(code)
+      .then((joined) => {
+        if (joined && joined.spot !== null) startingDistance.current = joined.spot
+      })
+      .catch(() => {
+        if (gone) return
+        handlers.current.leaveRoom()
+        announce('The room cannot be reached', 6000)
+      })
+      .finally(() => {
+        if (!gone) setPlaced(true)
+      })
+    return () => {
+      gone = true
+      room.current?.close()
+      room.current = null
+    }
+  }, [announce])
+  useEffect(() => {
+    const follow = () => {
+      const code = readRoomHash(location.hash)
+      if (code && code !== room.current?.code) location.reload()
+    }
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
   }, [])
   useEffect(() => {
-    if (!canvas.current) return
+    if (!canvas.current || !placed) return
     let rendered = false
     let shown = ''
     let left = false
@@ -324,6 +447,7 @@ export function useDrive() {
         Reflect.set(window, 'voyageCards', hudCards)
       }
       instance.travelTo(startingDistance.current)
+      room.current?.attach(instance)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
       instance.qualityChosen = playerChoseQuality(storage())
@@ -390,7 +514,7 @@ export function useDrive() {
       engine.current = null
       hudCards.clear()
     }
-  }, [telemetry.set, lifetime.set])
+  }, [telemetry.set, lifetime.set, placed])
   useEffect(() => {
     if (!ready) return
     let filling: ReturnType<typeof setTimeout> | undefined
@@ -485,7 +609,19 @@ export function useDrive() {
     if (!engine.current) return
     engine.current.setTouch(key, value)
   }
+  const roomControls: RoomControls = {
+    view: roomView,
+    open: () => void openRoom(),
+    invite: inviteFriends,
+    rename: renameDriver,
+    leave: leaveRoom,
+    standing: (seat) => room.current?.standing(seat) ?? null,
+    catchUp,
+    rule: (change) => room.current?.rule(change),
+    remove: (seat) => room.current?.remove(seat),
+  }
   return {
+    room: roomControls,
     canvas,
     minimap,
     engine,
@@ -506,7 +642,7 @@ export function useDrive() {
     error,
     setError,
     update,
-    apply: applySettings,
+    apply: choose,
     start,
     pause,
     toggleAuto,

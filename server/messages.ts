@@ -1,0 +1,33 @@
+import { z } from 'zod'
+import { journeyPickers, roomLimits, roomSizes, type ToRoom } from '../src/rooms/protocol'
+
+const choices = z
+  .record(
+    z.string().max(roomLimits.text),
+    z.union([z.string().max(roomLimits.text), z.number(), z.boolean()]),
+  )
+  .refine((record) => Object.keys(record).length <= 24)
+const name = z.string().trim().min(1).max(roomLimits.name)
+const rules = z.object({
+  size: z.literal(roomSizes),
+  journey: z.enum(journeyPickers),
+  open: z.boolean(),
+  contact: z.boolean(),
+})
+
+const message = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hello'), world: choices, name, look: choices }),
+  z.object({ type: z.literal('world'), world: choices }),
+  z.object({ type: z.literal('look'), name, look: choices }),
+  z.object({ type: z.literal('rules'), rules }),
+  z.object({ type: z.literal('remove'), seat: z.number().int() }),
+])
+
+export function readMessage(raw: string): ToRoom | null {
+  if (raw.length > roomLimits.message) return null
+  try {
+    return message.safeParse(JSON.parse(raw)).data ?? null
+  } catch {
+    return null
+  }
+}

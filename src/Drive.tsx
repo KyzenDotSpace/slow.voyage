@@ -90,6 +90,7 @@ export function Drive() {
     leaveGarage,
     skipGarage,
     garageJob,
+    room,
   } = useDrive()
   const garaged = state.garage.phase !== 'idle'
   const named = (mode: typeof state.assistance) =>
@@ -397,6 +398,7 @@ export function Drive() {
           }}
           onShare={copyLink}
           onCapture={savePhoto}
+          room={room}
         />
       )}
       {started && state.paused && (

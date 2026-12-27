@@ -2613,3 +2613,104 @@ input[type="range"] {
       drop-shadow(0 0 8px #000000b0);
   }
 }
+.room-drivers {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.room-drivers li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.room-drivers li + li {
+  border-top: 1px solid var(--line);
+}
+.room-drivers i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+.room-drivers input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.room-drivers input:focus-visible {
+  box-shadow: 0 1px 0 var(--accent);
+}
+.room small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.room-drivers li > div {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+}
+.room-drivers div > small:last-child {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.room-drivers .icon-button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.room h4 {
+  margin: 16px 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.room .segmented + .check-option {
+  margin-top: 12px;
+}
+.room .check-option + .secondary-button {
+  margin-top: 14px;
+}
+.room-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.friend-tags {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.friend-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 8px 3px;
+  border-bottom: 2px solid var(--paint);
+  border-radius: 3px;
+  background: #0d100f8c;
+  color: var(--hud-ink);
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.friend-tag:not([data-gap=""])::after {
+  content: " " attr(data-gap);
+  opacity: 0.75;
+}
+.friend-tag[hidden],
+.is-photo .friend-tags,
+.is-garage .friend-tags,
+.is-welcome .friend-tags {
+  display: none;
+}

@@ -191,6 +191,7 @@ export class Minimap {
   dim = 1
   wall = Number.NEGATIVE_INFINITY
   found = new Set<number>()
+  friends: readonly { x: number; s: number; color: string }[] = []
   private scale = 1
   drawEvery = 2
   private drawn: {
@@ -200,6 +201,7 @@ export class Minimap {
     dim: number
     wall: number
     found: number
+    friends: number
     raster: Raster | null
   } | null = null
   private road = new Float64Array(0)
@@ -322,6 +324,8 @@ export class Minimap {
     const drawn = this.drawn
     if (
       !drawn ||
+      this.friends.length > 0 ||
+      drawn.friends > 0 ||
       drawn.raster !== this.raster ||
       drawn.wall !== this.wall ||
       drawn.found !== this.found.size ||
@@ -342,6 +346,7 @@ export class Minimap {
       dim: this.dim,
       wall: this.wall,
       found: this.found.size,
+      friends: this.friends.length,
       raster: this.raster,
     }
     const context = this.context
@@ -448,6 +453,20 @@ export class Minimap {
       context.setLineDash([])
     }
     context.restore()
+
+    for (const friend of this.friends) {
+      const { right, forward } = mapOffset(pose, friend.x, friend.s)
+      const across = right * zoom
+      const down = carY - center - forward * zoom
+      const inside = Math.min(1, (radius - 6) / Math.max(1, Math.hypot(across, down)))
+      context.beginPath()
+      context.arc(center + across * inside, center + down * inside, 5, 0, Math.PI * 2)
+      context.fillStyle = friend.color
+      context.strokeStyle = '#ffffff'
+      context.lineWidth = 2
+      context.fill()
+      context.stroke()
+    }
 
     context.beginPath()
     context.moveTo(center, carY - 10)

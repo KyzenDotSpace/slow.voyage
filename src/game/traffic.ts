@@ -4,7 +4,7 @@ import { layShade, underbodyShadows } from './contact-shadow'
 import { underRoof } from './crossings'
 import { fitCar } from './engines'
 import { farBody } from './far-body'
-import type { Leader } from './following'
+import type { Leader, RoadUser } from './following'
 import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
 import { lampThreshold, lampWarm } from './lamps'
 import { ListedBatch } from './listed-batch'
@@ -215,6 +215,109 @@ export interface TrafficCar {
   yaw: number
   slope: number
   cant: number
+}
+
+export interface CarBox {
+  x: number
+  along: number
+  yaw: number
+  speed: number
+  halfLength: number
+  halfWidth: number
+}
+
+export function strikeCar(
+  body: TrafficBody,
+  footprint: Footprint,
+  car: CarBox,
+  mass: number,
+  carMass: number,
+): number | null {
+  if (Math.abs(car.along - body.s) > 12) return null
+  const length = (footprint.front + footprint.rear) / 2
+  const centre = (footprint.front - footprint.rear) / 2
+  const forward = [-Math.sin(body.yaw), Math.cos(body.yaw)] as const
+  const side = [Math.cos(body.yaw), Math.sin(body.yaw)] as const
+  const theirs = [-Math.sin(car.yaw), Math.cos(car.yaw)] as const
+  const across = [Math.cos(car.yaw), Math.sin(car.yaw)] as const
+  const dx = body.x + forward[0] * centre - car.x
+  const ds = body.s + forward[1] * centre - car.along
+  let depth = Number.POSITIVE_INFINITY
+  let normalX = 0
+  let normalS = 0
+  for (const axis of [forward, side, theirs, across]) {
+    const project = (direction: readonly [number, number], extent: number) =>
+      Math.abs(direction[0] * axis[0] + direction[1] * axis[1]) * extent
+    const mine = project(forward, length) + project(side, footprint.halfWidth)
+    const other = project(theirs, car.halfLength) + project(across, car.halfWidth)
+    const separation = dx * axis[0] + ds * axis[1]
+    const overlap = mine + other - Math.abs(separation)
+    if (overlap <= 0) return null
+    if (overlap < depth) {
+      depth = overlap
+      const sign = separation < 0 ? -1 : 1
+      normalX = axis[0] * sign
+      normalS = axis[1] * sign
+    }
+  }
+  if (!Number.isFinite(depth)) return null
+  body.x += normalX * (depth + 0.001)
+  body.s += normalS * (depth + 0.001)
+  const velocityX = forward[0] * body.speed + side[0] * body.lateralSpeed
+  const velocityS = forward[1] * body.speed + side[1] * body.lateralSpeed
+  const approach =
+    (velocityX - theirs[0] * car.speed) * normalX + (velocityS - theirs[1] * car.speed) * normalS
+  if (approach >= 0) return null
+  const share = carMass / (carMass + mass)
+  const kick = -(1 + 0.15) * approach
+  const nextX = velocityX + normalX * kick * share
+  const nextS = velocityS + normalS * kick * share
+  body.speed = nextX * forward[0] + nextS * forward[1]
+  body.lateralSpeed = nextX * side[0] + nextS * side[1]
+  const strength = -approach
+  body.impact = Math.max(body.impact, clamp(strength / 8, 0, 1))
+  if (strength > 0.8) {
+    body.hits++
+    body.hitStrength = clamp(strength / 10, 0, 1)
+    body.hitMaterial = 'car'
+    body.hitMass = carMass
+    body.hitBroke = false
+    body.strike?.(body.x, body.s, -normalX, -normalS, strength)
+  }
+  return -(normalX * theirs[0] + normalS * theirs[1]) * kick * (1 - share)
+}
+
+export function leaderAmong(
+  world: World,
+  cars: readonly (RoadUser & { lane: number })[],
+  body: Pick<TrafficBody, 'x' | 's' | 'yaw' | 'speed'>,
+  footprint: Footprint,
+): Leader | null {
+  if (!cars.length || body.speed < 0) return null
+  const frame = roadCoordinates(world, body.x, body.s)
+  const heading = angleDifference(body.yaw, frame.road.yaw)
+  if (Math.abs(heading) > 1.2) return null
+  const stretch = Math.hypot(1, frame.road.dx)
+  let best: Leader | null = null
+  for (const car of cars) {
+    const ahead = (car.s - frame.s) * stretch
+    if (ahead <= 0 || ahead > trafficLayout.watch) continue
+    if (car.direction < 0) {
+      if (!crossesCentre(frame.distance, car.lane, footprint.halfWidth)) continue
+      if (Math.abs(car.offset - frame.distance) > car.halfWidth + footprint.halfWidth) continue
+    } else {
+      const across = frame.distance + Math.sin(heading) * -ahead
+      if (
+        Math.abs(car.offset - across) >
+        car.halfWidth + footprint.halfWidth + trafficLayout.clearance
+      )
+        continue
+    }
+    const room = ahead - footprint.front - car.halfLength
+    const gap = car.direction > 0 ? room : room - car.speed * 2
+    if (!best || gap < best.gap) best = { gap, speed: car.direction > 0 ? car.speed : 0 }
+  }
+  return best
 }
 
 export function laneOffset(lane: number, rightHandDrive: boolean, direction: 1 | -1) {
@@ -1382,96 +1485,17 @@ export class Traffic {
     body: Pick<TrafficBody, 'x' | 's' | 'yaw' | 'speed'>,
     footprint: Footprint,
   ): Leader | null {
-    if (!this.ready || !this.cars.length || body.speed < 0 || !this.group.visible) return null
-    const frame = roadCoordinates(this.world, body.x, body.s)
-    const heading = angleDifference(body.yaw, frame.road.yaw)
-    if (Math.abs(heading) > 1.2) return null
-    const stretch = Math.hypot(1, frame.road.dx)
-    let best: Leader | null = null
-    for (const car of this.cars) {
-      const ahead = (car.s - frame.s) * stretch
-      if (ahead <= 0 || ahead > trafficLayout.watch) continue
-      if (car.direction < 0) {
-        if (!crossesCentre(frame.distance, car.lane, footprint.halfWidth)) continue
-        if (Math.abs(car.offset - frame.distance) > car.halfWidth + footprint.halfWidth) continue
-      } else {
-        const across = frame.distance + Math.sin(heading) * -ahead
-        if (
-          Math.abs(car.offset - across) >
-          car.halfWidth + footprint.halfWidth + trafficLayout.clearance
-        )
-          continue
-      }
-      const room = ahead - footprint.front - car.halfLength
-      const gap = car.direction > 0 ? room : room - car.speed * 2
-      if (!best || gap < best.gap) best = { gap, speed: car.direction > 0 ? car.speed : 0 }
-    }
-    return best
+    if (!this.ready || !this.group.visible) return null
+    return leaderAmong(this.world, this.cars, body, footprint)
   }
 
   collide(body: TrafficBody, footprint: Footprint) {
     if (!this.ready || !this.group.visible) return
-    const length = (footprint.front + footprint.rear) / 2
-    const centre = (footprint.front - footprint.rear) / 2
     for (const car of this.cars) {
-      if (Math.abs(car.along - body.s) > 12) continue
-      const forward = [-Math.sin(body.yaw), Math.cos(body.yaw)] as const
-      const side = [Math.cos(body.yaw), Math.sin(body.yaw)] as const
-      const theirs = [-Math.sin(car.yaw), Math.cos(car.yaw)] as const
-      const across = [Math.cos(car.yaw), Math.sin(car.yaw)] as const
-      const mineX = body.x + forward[0] * centre
-      const mineS = body.s + forward[1] * centre
-      const dx = mineX - car.x
-      const ds = mineS - car.along
-      let depth = Number.POSITIVE_INFINITY
-      let normalX = 0
-      let normalS = 0
-      for (const axis of [forward, side, theirs, across]) {
-        const project = (direction: readonly [number, number], extent: number) =>
-          Math.abs(direction[0] * axis[0] + direction[1] * axis[1]) * extent
-        const mine = project(forward, length) + project(side, footprint.halfWidth)
-        const other = project(theirs, car.halfLength) + project(across, car.halfWidth)
-        const separation = dx * axis[0] + ds * axis[1]
-        const overlap = mine + other - Math.abs(separation)
-        if (overlap <= 0) {
-          depth = 0
-          break
-        }
-        if (overlap < depth) {
-          depth = overlap
-          const sign = separation < 0 ? -1 : 1
-          normalX = axis[0] * sign
-          normalS = axis[1] * sign
-        }
-      }
-      if (depth <= 0 || !Number.isFinite(depth)) continue
-      body.x += normalX * (depth + 0.001)
-      body.s += normalS * (depth + 0.001)
-      const velocityX = forward[0] * body.speed + side[0] * body.lateralSpeed
-      const velocityS = forward[1] * body.speed + side[1] * body.lateralSpeed
-      const approach =
-        (velocityX - theirs[0] * car.speed) * normalX +
-        (velocityS - theirs[1] * car.speed) * normalS
-      if (approach >= 0) continue
-      const share = trafficMass / (trafficMass + this.mass)
-      const kick = -(1 + 0.15) * approach
-      const nextX = velocityX + normalX * kick * share
-      const nextS = velocityS + normalS * kick * share
-      body.speed = nextX * forward[0] + nextS * forward[1]
-      body.lateralSpeed = nextX * side[0] + nextS * side[1]
-      const pushed = -(normalX * theirs[0] + normalS * theirs[1]) * kick * (1 - share)
+      const pushed = strikeCar(body, footprint, car, this.mass, trafficMass)
+      if (pushed === null) continue
       car.speed = Math.max(0, car.speed + pushed)
       car.stall = trafficLayout.stall
-      const strength = -approach
-      body.impact = Math.max(body.impact, clamp(strength / 8, 0, 1))
-      if (strength > 0.8) {
-        body.hits++
-        body.hitStrength = clamp(strength / 10, 0, 1)
-        body.hitMaterial = 'car'
-        body.hitMass = trafficMass
-        body.hitBroke = false
-        body.strike?.(body.x, body.s, -normalX, -normalS, strength)
-      }
     }
   }
 
