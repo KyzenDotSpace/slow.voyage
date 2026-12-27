@@ -613,3 +613,20 @@ test('by day no lamp glow is drawn or sent, at night every lit lamp has one', as
   for (let index = 0; index < geometry.drawRange.count; index++)
     expect(level.getX(index)).toBeGreaterThan(0)
 })
+
+test('a still road sends none of the lists of the traffic bodies again', async () => {
+  const { world, traffic } = await running()
+  const day = { ...view(world, driver(world, 900, 0), 0), dim: 0, forced: false }
+  traffic.update(day, true)
+  for (const car of traffic.cars) car.brake = 0
+  traffic.update(day, true)
+  const { batch } = traffic
+  if (!batch) throw new Error('Traffic did not load')
+  const versions = () => batch.lists.map((list) => list?.version)
+  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 2000)
+  batch.arrange(camera)
+  const held = versions()
+  traffic.update(day, true)
+  batch.arrange(camera)
+  expect(versions()).toEqual(held)
+})
