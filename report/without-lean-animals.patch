@@ -1,0 +1,25 @@
+diff --git a/src/game/cast.ts b/src/game/cast.ts
+index ec774e8..0c78e8b 100644
+--- a/src/game/cast.ts
++++ b/src/game/cast.ts
+@@ -12,7 +12,7 @@ import womanUrl from '../assets/models/woman.glb?url'
+ import { CastSight } from './cast-sight'
+ import type { Creature } from './creatures'
+ import { Crowd, crowdDepth } from './crowd'
+-import { castShapes, castStep, leanSoon } from './far-cast'
++import { castShapes, castStep } from './far-cast'
+ import type { Member, Placed, Stage } from './life'
+ import { modelLoader } from './steady-load'
+ 
+@@ -482,11 +482,6 @@ export class Cast implements Stage {
+       fuseParts(file.scene)
+       const list = this.templates.get(source.kind) ?? []
+       const scale = tall > 0 ? source.height / tall : 1
+-      const span = Math.max(...boundsOf(file.scene).getSize(new THREE.Vector3()).toArray())
+-      file.scene.traverse((part) => {
+-        if (part instanceof THREE.SkinnedMesh)
+-          leanSoon(part.geometry, span * scale, () => !this.disposed)
+-      })
+       const pace = new Map<string, number>()
+       for (const clip of clips)
+         if (clip.name === 'Walk' || clip.name === 'Run')

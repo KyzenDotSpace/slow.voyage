@@ -1,0 +1,163 @@
+diff --git a/src/game/traffic.test.ts b/src/game/traffic.test.ts
+index a738d2b..0ba567a 100644
+--- a/src/game/traffic.test.ts
++++ b/src/game/traffic.test.ts
+@@ -25,7 +25,6 @@ import {
+   type TrafficDriver,
+   trafficLayout,
+   trafficPose,
+-  trafficSpot,
+   wheelBlur,
+ } from './traffic'
+ import { pickModel, pickPaint, trafficModels, trafficRates } from './traffic-fleet'
+@@ -636,49 +635,3 @@ test('a still road sends none of the lists of the traffic bodies again', async (
+   batch.arrange(camera)
+   expect(versions()).toEqual(held)
+ })
+-
+-test('nothing of the traffic is drawn while no car is in view, and no visible car is missed', async () => {
+-  const { world, traffic } = await running()
+-  const player = driver(world, 900, 0)
+-  const day = view(world, player, 0)
+-  traffic.update({ ...day, dim: 1, forced: true }, true)
+-  const { batch, group } = traffic
+-  if (!batch) throw new Error('Traffic did not load')
+-  group.updateMatrixWorld(true)
+-  const looks = group.children.filter((child) => child !== batch)
+-  const camera = new THREE.PerspectiveCamera(40, 1.7, 0.1, 2000)
+-  const lens = new THREE.Matrix4()
+-  const frustum = new THREE.Frustum()
+-  const box = new THREE.Box3()
+-  const pose = new THREE.Matrix4()
+-  for (const { parts } of traffic.shapes)
+-    for (const part of [parts[0], parts[2], parts[4], parts[5]]) {
+-      batch.getBoundingBoxAt(part, box)
+-      const corner = box.max.max(box.min.negate())
+-      expect(corner.length()).toBeLessThan(trafficSpot.reach)
+-    }
+-  const tally = { seen: 0, empty: 0 }
+-  for (let turn = 0; turn < 72; turn++) {
+-    camera.position.copy(day.eye)
+-    camera.rotation.set(0, (turn / 36) * Math.PI, 0)
+-    camera.updateMatrixWorld()
+-    frustum.setFromProjectionMatrix(
+-      lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+-    )
+-    let bodies = 0
+-    for (let id = 0; id < batch.instanceCount; id++) {
+-      if (!batch.getVisibleAt(id)) continue
+-      batch.getBoundingBoxAt(batch.getGeometryIdAt(id), box)
+-      box.applyMatrix4(batch.getMatrixAt(id, pose)).applyMatrix4(batch.matrixWorld)
+-      if (frustum.intersectsBox(box)) bodies++
+-    }
+-    if (bodies) tally.seen++
+-    for (const object of [batch, ...looks]) {
+-      const drawn = object.intersectsFrustum(frustum)
+-      if (bodies) expect(drawn).toBe(true)
+-      else if (!drawn) tally.empty++
+-    }
+-  }
+-  expect(tally.seen).toBeGreaterThan(5)
+-  expect(tally.empty).toBeGreaterThan(20)
+-})
+diff --git a/src/game/traffic.ts b/src/game/traffic.ts
+index 72799d1..c9998c1 100644
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -97,8 +97,6 @@ export const trafficLamps = {
+   signal: 0.12,
+ } as const
+ 
+-export const trafficSpot = { reach: 5, spread: 0.03 } as const
+-
+ export const trafficGlare = { size: 0.05, from: 0.55, boost: 2.5 } as const
+ 
+ export const trafficBeams = { reach: 160 } as const
+@@ -516,7 +514,6 @@ const lampAim = new THREE.Vector3()
+ const lie = new THREE.Matrix4()
+ const paint = new THREE.Color()
+ const wheelTone = new THREE.Vector4()
+-const seen = new THREE.Sphere()
+ const calmTone = { head: 0, tail: 0, brake: 0, left: 0, right: 0 }
+ 
+ export class Traffic {
+@@ -541,8 +538,6 @@ export class Traffic {
+   }))
+   private shade = underbodyShadows(trafficLayout.capacity + parkedLayout.capacity)
+   private look = trafficMaterial()
+-  private spots: THREE.Vector4[] = []
+-  private spotted = 0
+   private ghosts = 0
+   private ghostsShown = 0
+   private free: number[] = []
+@@ -565,8 +560,6 @@ export class Traffic {
+     this.group.visible = false
+     tightenShade(this.shade.material.map)
+     this.group.add(this.halos, this.shade)
+-    this.drawOnlyInView(this.halos)
+-    this.drawOnlyInView(this.shade)
+     for (let slot = trafficLayout.capacity - 1; slot >= 0; slot--) this.free.push(slot)
+   }
+ 
+@@ -597,7 +590,7 @@ export class Traffic {
+     const batch = new ListedBatch(capacity * parts, vertices, indices, this.look.material)
+     batch.castShadow = true
+     batch.receiveShadow = true
+-    this.drawOnlyInView(batch)
++    batch.frustumCulled = false
+     this.shapes = bodies.map(({ geometries, ...shape }) => {
+       const ids = geometries.map((geometry) => batch.addGeometry(geometry))
+       for (const geometry of geometries) geometry.dispose()
+@@ -624,28 +617,6 @@ export class Traffic {
+     return batch
+   }
+ 
+-  private drawOnlyInView(object: THREE.Object3D) {
+-    object.frustumCulled = true
+-    object.intersectsFrustum = (frustum) => this.touches(frustum as THREE.Frustum)
+-  }
+-
+-  private touches(frustum: THREE.Frustum) {
+-    const { matrixWorld } = this.group
+-    for (let index = 0; index < this.spotted; index++) {
+-      const { x, y, z, w } = this.spots[index] as THREE.Vector4
+-      seen.center.set(x, y, z).applyMatrix4(matrixWorld)
+-      seen.radius = w
+-      if (frustum.intersectsSphere(seen)) return true
+-    }
+-    return false
+-  }
+-
+-  private spot({ x, y, z }: THREE.Vector3, distance: number) {
+-    const { reach, spread } = trafficSpot
+-    const spot = this.spots[this.spotted] ?? new THREE.Vector4()
+-    this.spots[this.spotted++] = spot.set(x, y, z, reach + distance * spread)
+-  }
+-
+   holdOncoming(seconds = Number.POSITIVE_INFINITY) {
+     this.oncomingHold = seconds
+   }
+@@ -1047,7 +1018,6 @@ export class Traffic {
+     let shaded = 0
+     let beamed = 0
+     this.ghosts = 0
+-    this.spotted = 0
+     for (const car of this.cars) {
+       const shape = this.shapes[car.shape]
+       if (!shape) continue
+@@ -1056,7 +1026,6 @@ export class Traffic {
+       tilt.set(car.slope, car.yaw, car.cant, 'YXZ')
+       turn.setFromEuler(tilt)
+       place.set(car.x, car.y, anchor - car.along)
+-      this.spot(place, distance)
+       chassis.compose(place, turn, unit)
+       lift.makeTranslation(0, trafficLayout.pivot, 0)
+       tilt.set(car.pitch, 0, car.roll, 'YXZ')
+@@ -1287,7 +1256,6 @@ export class Traffic {
+       tilt.set(car.pitch, car.yaw, car.roll, 'YXZ')
+       turn.setFromEuler(tilt)
+       place.set(car.x, car.y, anchor - car.s)
+-      this.spot(place, distance)
+       chassis.compose(place, turn, unit)
+       body.copy(chassis)
+       const dress = this.parkedLook(car)
