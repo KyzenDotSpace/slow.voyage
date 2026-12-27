@@ -38,6 +38,18 @@ export const drainLayout = {
   low: [0.55, 1],
 } as const
 
+export const skidLayout = {
+  spacing: 42,
+  share: 0.62,
+  look: 34,
+  bend: 0.022,
+  entry: 0.6,
+  length: [7, 21],
+  bite: 0.7,
+  level: 0.28,
+  remembered: 256,
+} as const
+
 export interface DrainSample {
   grade: number
   bank: number
@@ -194,6 +206,58 @@ function mend(seed: number, row: number) {
   }
 }
 
+interface SkidRun {
+  slot: number
+  from: number
+  length: number
+  strength: number
+}
+
+const skidRuns = {
+  key: '',
+  runs: [1, -1].map(() =>
+    Array.from(
+      { length: skidLayout.remembered },
+      (): SkidRun => ({ slot: Number.NaN, from: 0, length: 0, strength: 0 }),
+    ),
+  ),
+}
+
+function skidRun(bed: RoadBed, slot: number, side: 1 | -1) {
+  const { spacing, share, look, bend, entry, length, remembered: kept } = skidLayout
+  if (skidRuns.key !== bed.key) {
+    skidRuns.key = bed.key
+    for (const lane of skidRuns.runs) for (const run of lane) run.slot = Number.NaN
+  }
+  const run = skidRuns.runs[side > 0 ? 0 : 1]?.[((slot % kept) + kept) % kept]
+  if (!run || run.slot === slot) return run
+  const salt = side > 0 ? 103 : 107
+  run.slot = slot
+  run.strength = 0
+  if (hash(slot, 1, salt, bed.seed) > share) return run
+  run.length = length[0] + hash(slot, 2, salt, bed.seed) * (length[1] - length[0])
+  run.from = (slot + hash(slot, 3, salt, bed.seed)) * spacing
+  const ahead = Math.abs(bed.drain(run.from + side * look).bank)
+  if (ahead < bend || Math.abs(bed.drain(run.from).bank) > ahead * entry) return run
+  run.strength = 0.55 + hash(slot, 4, salt, bed.seed) * 0.45
+  return run
+}
+
+export function skidAt(bed: RoadBed, s: number, side: 1 | -1) {
+  const slot = Math.floor(s / skidLayout.spacing)
+  let level = 0
+  for (let index = slot - 1; index <= slot + 1; index++) {
+    const run = skidRun(bed, index, side)
+    if (!run || run.strength <= 0) continue
+    const along = ((s - run.from) * side) / run.length + 0.5
+    if (along <= 0 || along >= 1) continue
+    const { bite } = skidLayout
+    const shape = ease(Math.min(1, along / bite)) * ease(Math.min(1, (1 - along) / 0.08))
+    level = Math.max(level, shape * run.strength)
+  }
+  return level * skidLayout.level
+}
+
 export function paintConditionRow(bed: RoadBed, row: number, target: Uint8Array, offset: number) {
   const { columns } = roadConditionLayout
   const { seed, roadway } = bed
@@ -206,6 +270,8 @@ export function paintConditionRow(bed: RoadBed, row: number, target: Uint8Array,
   mend(seed, row)
   const stretch = band(noise(0, along / 140, 71, seed), 0.3, 0.75)
   const crossing = band(noise(0, along / 60, 79, seed), 0.74, 0.86)
+  const skidLeft = skidAt(bed, along, -1)
+  const skidRight = skidAt(bed, along, 1)
   for (let column = 0; column < columns; column++) {
     const across = (column + 0.5) / columns
     const out = Math.abs(across - 0.5) * width
@@ -243,7 +309,8 @@ export function paintConditionRow(bed: RoadBed, row: number, target: Uint8Array,
     target[cell] = Math.round(water * 255)
     target[cell + 1] = Math.round(dirt * 255)
     target[cell + 2] = Math.round(hole * 255)
-    target[cell + 3] = Math.round((patch[column] ?? 0) * 255)
+    const skid = across < 0.5 ? skidLeft : skidRight
+    target[cell + 3] = Math.round(Math.max(patch[column] ?? 0, skid) * 255)
   }
 }
 

@@ -1,4 +1,6 @@
+import { terrainColors } from './ground-tones'
 import { type Landscape, landscapeProfiles, seasonLook } from './landscapes'
+import { roadSandiness } from './road-sand'
 import type { Scene } from './scenes/scene'
 import { type Settled, settledWhere } from './shader-choice'
 import { snowCover } from './snow'
@@ -59,5 +61,7 @@ export function groundBlocks(landscape: Landscape, software: boolean, season?: S
 
 export function roadBlocks(landscape?: Landscape, season?: Season): Settled {
   const snow = landscape ? covers(landscape, season) : []
-  return settledWhere({ roadSnowField: snow, markSnow: snow })
+  const every = landscape ? offered(landscape) : []
+  const sand = every.map((settings) => roadSandiness(terrainColors(settings).base))
+  return settledWhere({ roadSnowField: snow, markSnow: snow, roadSandy: sand })
 }
