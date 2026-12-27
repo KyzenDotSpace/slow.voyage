@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { ObstacleMaterial, Trunk } from './collision'
+import { boxCircles, type ObstacleMaterial, type Trunk } from './collision'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { finished, mergeSteps, remember, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
@@ -35,17 +35,6 @@ export const landmarkLayout = {
   fall: 1.2,
   plinth: { rise: 0.2, reach: 0.12 },
 } as const
-
-export const landmarkFootprints: Record<LandmarkKind, number> = {
-  lighthouse: 2.6,
-  turbine: 1.1,
-  mast: 0.5,
-  cabin: 3.2,
-  barn: 4.6,
-  tower: 2.2,
-  lookout: 1.9,
-  cairn: 1.2,
-}
 
 type Foot = [x: number, z: number]
 
@@ -112,14 +101,37 @@ export const landmarkHeights: Record<LandmarkKind, number> = {
   cairn: 4.3,
 }
 
-export function landmarkSolid(landmark: Landmark): Trunk {
-  return {
-    x: landmark.x,
-    s: landmark.s,
-    radius: landmarkFootprints[landmark.kind],
-    top: landmark.height + landmarkHeights[landmark.kind],
-    material: landmarkMaterials[landmark.kind],
-  }
+const corners = (reach: number, radius: number) =>
+  [
+    [reach, reach],
+    [-reach, reach],
+    [reach, -reach],
+    [-reach, -reach],
+  ].map(([x = 0, z = 0]) => ({ x, z, radius }))
+
+const landmarkCircles: Record<LandmarkKind, readonly { x: number; z: number; radius: number }[]> = {
+  lighthouse: [{ x: 0, z: 0, radius: 2.3 }],
+  turbine: [{ x: 0, z: 0, radius: 1.1 }],
+  mast: [{ x: 0, z: 0, radius: 0.36 }, ...boxCircles(2.4, 2.4, 3)],
+  cabin: boxCircles(...cabinFloor),
+  barn: [...boxCircles(...barnFloor), { x: 6.2, z: 0, radius: 1.5 }],
+  tower: [...corners(1.5, 0.2), { x: 0, z: 0, radius: 0.22 }],
+  lookout: corners(1.4, 0.16),
+  cairn: [{ x: 0, z: 0, radius: 1.1 }],
+}
+
+export function landmarkSolids(landmark: Landmark): Trunk[] {
+  const cos = Math.cos(landmark.yaw)
+  const sin = Math.sin(landmark.yaw)
+  const top = landmark.height + landmarkHeights[landmark.kind]
+  const material = landmarkMaterials[landmark.kind]
+  return landmarkCircles[landmark.kind].map(({ x, z, radius }) => ({
+    x: landmark.x + cos * x + sin * z,
+    s: landmark.s + sin * x - cos * z,
+    radius,
+    top,
+    material,
+  }))
 }
 
 export const landmarkMaterials: Record<LandmarkKind, ObstacleMaterial> = {

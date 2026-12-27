@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { aired, atmosphereProfile, phaseAir } from '../atmosphere'
 import { boulderLayout, planBoulders, planFarFlora, planPlants } from '../boulders'
 import { species } from '../creatures'
-import { landmarkFootprints } from '../landmarks'
+import { landmarkHeights } from '../landmarks'
 import { fieldTone, groundTones, landscapeIds, landscapeProfiles, seasonLook } from '../landscapes'
 import { roadCoordinates, roadways } from '../road'
 import { snowLies } from '../snow'
@@ -49,7 +49,7 @@ test.each(landscapeIds)('%s is a complete definition', (landscape) => {
   expect(scene.herds.species.length).toBeGreaterThan(0)
   for (const animal of scene.herds.species) expect(species).toContain(animal)
   expect(scene.landmarks.length).toBeGreaterThan(0)
-  for (const landmark of scene.landmarks) expect(landmarkFootprints[landmark]).toBeGreaterThan(0)
+  for (const landmark of scene.landmarks) expect(landmarkHeights[landmark]).toBeGreaterThan(0)
   expect(['temperate', 'hot', 'lush']).toContain(scene.sound.climate)
   expect(Object.keys(scene.kinds).length).toBeGreaterThanOrEqual(4)
   for (const kind of Object.values(scene.kinds)) {

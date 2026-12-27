@@ -5,7 +5,7 @@ import { farmSolids, farmsteadsBetween, framePoint, machineSolids } from './farm
 import { roadsideClutter } from './fences'
 import { garageFrame, garageSolids, garagesNear } from './garages'
 import { groundLayout } from './ground-grid'
-import { landmarkMaterials, landmarkSolid } from './landmarks'
+import { landmarkMaterials, landmarkSolids } from './landmarks'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { parkedMass, parkedSolids } from './parked'
 import { CarPhysics } from './physics'
@@ -83,9 +83,8 @@ describe('every solid reports what it is made of', () => {
 
   test('landmarks, crags, garages, poles and signs each report their own material', () => {
     for (const kind of Object.keys(landmarkMaterials) as (keyof typeof landmarkMaterials)[])
-      expect(landmarkSolid({ id: 0, kind, x: 0, s: 0, height: 0, yaw: 0, drop: 0 }).material).toBe(
-        landmarkMaterials[kind],
-      )
+      for (const solid of landmarkSolids({ id: 0, kind, x: 0, s: 0, height: 0, yaw: 0, drop: 0 }))
+        expect(solid.material).toBe(landmarkMaterials[kind])
     expect(landmarkMaterials.cairn).toBe('rock')
     expect(landmarkMaterials.mast).toBe('metal')
     expect(landmarkMaterials.lighthouse).toBe('masonry')
