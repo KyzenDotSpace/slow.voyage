@@ -115,7 +115,7 @@ Two patches lie beside this report. They change one test file each, no game code
 - light-list.patch repairs the first. It leaves out only the four names of the project. Every name of three.js is still checked.
 - own-arrivals.patch repairs the second. The test takes a copy of arrivals.ts of its own, so loads of other tests cannot hold it up. `bun test` on shore, section-batch, ground-reads and arrivals passes 60 of 60 with it. Without it both cases run out of time.
 
-A whole run in one process with both patches was stopped by the limit of 40 minutes. Until then no test had failed, and light-uniforms.test.ts was past. A later one was cut off by the restart of the machine. It is being repeated from the start with a limit of 90 minutes.
+The whole of land/21 in one process with both patches: 5116 passed, 0 failed, in 30 minutes. It ran alone, with a limit of 90 minutes for the whole run and no change to the limit of any test. Four tries before it did not end: one reached a limit of 40 minutes, two were stopped to make room for the checks of new branches, and one was paused for such checks and then cut off by a restart of the machine. A fifth was cut off by a second restart. In the paused one a single test failed on its clock, because the pause of two hours counted: autodrive-extremes-touring.test.ts. It passes in the run that ended.
 
 ## Cost
 
@@ -133,7 +133,7 @@ land/21 adds one matrix product and two additions at each origin step, once ever
 ## Not tested
 
 - The browser tests on the other branches from land/22 on, and drives on any of them. Only their full checks were run.
-- The full check with the two patches.
+- The full check with the two patches. Only the unit tests in one process ran with both.
 - The blur at the Ultra level. All drives used the high level. The code gives both the same call.
 - Night, rain and other landscapes.
 - Real frame times. This machine has no graphics card.
