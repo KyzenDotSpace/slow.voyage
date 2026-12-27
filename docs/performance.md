@@ -397,7 +397,8 @@ The frame loop keeps to a few rules that this script guards:
 - The text of ground, road and paint is folded for the loaded landscape (`shader-choice.ts`,
   `ground-blocks.ts`): what no season, weather or hour of it can show is left out. Snow is in the
   text of ground and road only in a season that has it, so a change into or out of winter links new
-  programs.
+  programs. `warmLand` makes them ready first, and the old picture stays until then, for at most 8
+  seconds.
 - Open ground is drawn after the trees and before the blades of grass (`draw-order.ts`), so ground
   behind trunks and leaves is not shaded.
 - Two-sided and shadow materials keep one settled copy per use, so no shader is looked up again
