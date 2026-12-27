@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
 import { type Landscape, landscapeIds } from './landscapes'
 import { roadProfile, roadways } from './road'
-import { RoadSurface, roadWearLook } from './road-surface'
+import { longestStep, RoadSurface, roadWearLook } from './road-surface'
 import { chunked, type Probe, type Sampler, shaderProbe } from './shader-probe'
 import { defaults, random } from './world'
 
@@ -461,4 +461,35 @@ test('road and paint are renewed when the landscape changes and left alone other
   road.dress('desert')
   for (const [at, version] of versions().entries()) expect(version).toBeGreaterThan(first[at] ?? 0)
   for (const [at, key] of keys().entries()) expect(key).not.toBe(before[at] ?? '')
+})
+
+test('a pixel beside the horizon keeps finite lines, whatever the step to its neighbour', () => {
+  const { fragmentShader, marking } = compiled()
+  for (const text of [fragmentShader, marking.fragmentShader]) {
+    const main = text.slice(text.indexOf('void main() {'))
+    const steps = [...main.matchAll(/[\w(]*\((?:fwidth|dFdx|dFdy)\(\w+/g)].map(([step]) => step)
+    expect(steps.length).toBeGreaterThan(1)
+    for (const step of steps)
+      expect(step).toMatch(/roadStep(?:Pair)?\((?:fwidth|dFdx|dFdy)\(|vec2\(dFdx\(roadRelief/)
+  }
+  const head = fragmentShader.slice(
+    fragmentShader.indexOf('float roadStep('),
+    fragmentShader.indexOf('float roadSurfaceNoise'),
+  )
+  const from = head.indexOf('float roadFoot')
+  const lines = head.slice(from, closing(head, head.indexOf('float roadLine(')))
+  const probe = shaderProbe(
+    `varying vec2 place;\n${head.slice(0, from)}\n${lines}`,
+    'mat2 steps = mat2(roadStepPair(dFdx(place)), roadStepPair(dFdy(place)));\nroadFoot = length(abs(steps[0]) + abs(steps[1]));\nfloat line = roadLine(place.x, 0.03);',
+    ['line', 'roadFoot'],
+  )
+  const line = (far: number) =>
+    probe.quad((x, y) => ({ place: y ? [far, far] : [0.4 + x * 0.02, 7] })).values
+  for (const far of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e30]) {
+    const { line: shown, roadFoot } = line(far)
+    expect(Number(shown)).toBeGreaterThanOrEqual(0)
+    expect(Number(shown)).toBeLessThan(1e-4)
+    expect(Number.isFinite(Number(roadFoot))).toBe(true)
+  }
+  expect(Number(line(0.41).roadFoot)).toBeLessThan(longestStep)
 })

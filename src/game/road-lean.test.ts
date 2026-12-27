@@ -60,7 +60,7 @@ test('a line drawn inside a branch never grows wider than its own pixel', () => 
   const line = guarded(source, 'float roadLineWide(float offset, float width, float spread)')
   expect(line).toContain('min(spread, roadFoot * 6.0) * 1.3')
   expect(guarded(source, 'float roadLine(float offset, float width)')).toContain(
-    'return roadLineWide(offset, width, fwidth(offset));',
+    'return roadLineWide(offset, width, roadStep(fwidth(offset)));',
   )
   const foot = source.indexOf('roadFoot = length(abs(roadSteps[0]) + abs(roadSteps[1]));')
   expect(foot).toBeGreaterThan(0)
@@ -90,7 +90,7 @@ test('a line that is skipped away from its middle measures its pixel before it i
   const source = pixel()
   for (const name of ['roadSeal', 'roadCross']) {
     const at = name === 'roadSeal' ? 'roadSealAt' : 'roadCrossLine'
-    const measured = source.indexOf(`float ${name}Spread = fwidth(${at});`)
+    const measured = source.indexOf(`float ${name}Spread = roadStep(fwidth(${at}));`)
     expect(measured, name).toBeGreaterThan(0)
     expect(source.indexOf(`abs(${at}) < max(0.07, ${name}Spread * 1.3)`)).toBeGreaterThan(measured)
   }
@@ -103,7 +103,9 @@ test('noise first read inside a branch brings the size of its pixel along', () =
   expect(once).toContain('fieldVariationSteady(')
   expect(once).toContain('roadSteps[0] * 45.0, roadSteps[1] * 45.0')
   expect(guarded(source, 'float fieldVariationSteady(').match(/textureGrad\(/g)?.length).toBe(3)
-  const steps = source.indexOf('roadSteps = mat2(dFdx(roadPosition), dFdy(roadPosition));')
+  const steps = source.indexOf(
+    'roadSteps = mat2(roadStepPair(dFdx(roadPosition)), roadStepPair(dFdy(roadPosition)));',
+  )
   const [, main = ''] = source.split('void main() {')
   expect(steps).toBeGreaterThan(0)
   expect(steps).toBeLessThan(source.length - main.length + main.indexOf('roadSurfaceOnce()'))
