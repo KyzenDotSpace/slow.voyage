@@ -1,4 +1,14 @@
-export const carFlags = { braking: 1, lamps: 2, away: 4 } as const
+export const carFlags = {
+  braking: 1,
+  lamps: 2,
+  away: 4,
+  high: 8,
+  left: 16,
+  right: 32,
+  horn: 64,
+  boost: 128,
+  reverse: 256,
+} as const
 
 const layout = [
   ['time', 'Uint32', 1000],
@@ -9,18 +19,23 @@ const layout = [
   ['pitch', 'Int16', 10000],
   ['roll', 'Int16', 10000],
   ['speed', 'Int16', 100],
+  ['accel', 'Int16', 100],
+  ['lateralSpeed', 'Int16', 100],
   ['steering', 'Int16', 10000],
   ['yawRate', 'Int16', 1000],
-  ['flags', 'Uint8', 1],
+  ['rpm', 'Uint8', 0.02],
+  ['slip', 'Uint8', 255],
+  ['flags', 'Uint16', 1],
 ] as const
 
 export type CarState = Record<(typeof layout)[number][0], number>
 
-const widths = { Uint32: 4, Int32: 4, Int16: 2, Uint8: 1 } as const
+const widths = { Uint32: 4, Int32: 4, Int16: 2, Uint16: 2, Uint8: 1 } as const
 const ranges = {
   Uint32: [0, 2 ** 32 - 1],
   Int32: [-(2 ** 31), 2 ** 31 - 1],
   Int16: [-(2 ** 15), 2 ** 15 - 1],
+  Uint16: [0, 2 ** 16 - 1],
   Uint8: [0, 255],
 } as const
 

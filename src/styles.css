@@ -899,6 +899,15 @@ button.hud-card:active {
     user-select: none;
     backdrop-filter: blur(6px);
   }
+  .touch-controls .touch-signals {
+    position: absolute;
+    bottom: calc(100% + 14px);
+    left: 0;
+  }
+  .touch-controls .touch-signals button {
+    width: 48px;
+    height: 48px;
+  }
   .touch-controls .touch-boost {
     background: linear-gradient(
       to top,
@@ -2594,6 +2603,17 @@ input[type="range"] {
   }
   .gauge-unit {
     font-size: 13px;
+  }
+}
+@media (pointer: coarse) and (max-width: 360px) {
+  .touch-controls .touch-signals {
+    flex-direction: column;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 350px) {
+  .touch-controls .touch-signals {
+    bottom: 5px;
+    left: 140px;
   }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-width: 640px) {

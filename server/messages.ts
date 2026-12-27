@@ -13,6 +13,7 @@ const rules = z.object({
   journey: z.enum(journeyPickers),
   open: z.boolean(),
   contact: z.boolean(),
+  autodrive: z.boolean(),
 })
 
 const message = z.discriminatedUnion('type', [
@@ -21,6 +22,7 @@ const message = z.discriminatedUnion('type', [
   z.object({ type: z.literal('look'), name, look: choices }),
   z.object({ type: z.literal('rules'), rules }),
   z.object({ type: z.literal('remove'), seat: z.number().int() }),
+  z.object({ type: z.literal('clock'), asked: z.number() }),
 ])
 
 export function readMessage(raw: string): ToRoom | null {

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { basename, delimiter } from 'node:path'
 import { type CarState, readPassedFrame, writeCarFrame } from '../src/rooms/car-frame'
+import { readHitFrame, type Shock, writeHitFrame } from '../src/rooms/hit-frame'
 import {
   type Choices,
   type FromRoom,
@@ -43,7 +44,10 @@ afterAll(async () => {
   await server.exited
 })
 
-type Heard = FromRoom | { type: 'car'; seat: number; state: CarState }
+type Heard =
+  | FromRoom
+  | { type: 'car'; seat: number; state: CarState }
+  | { type: 'hit'; seat: number; shock: Shock }
 
 class Guest {
   readonly heard: Heard[] = []
@@ -51,8 +55,14 @@ class Guest {
   private constructor(readonly socket: WebSocket) {
     socket.binaryType = 'arraybuffer'
     socket.addEventListener('message', ({ data }) => {
-      const passed = typeof data === 'string' ? null : readPassedFrame(data as ArrayBuffer)
-      this.heard.push(passed ? { type: 'car', ...passed } : JSON.parse(String(data)))
+      if (typeof data === 'string') {
+        this.heard.push(JSON.parse(data))
+        return
+      }
+      const hit = readHitFrame(data as ArrayBuffer)
+      if (hit) this.heard.push({ type: 'hit', ...hit })
+      const passed = readPassedFrame(data as ArrayBuffer)
+      if (passed) this.heard.push({ type: 'car', ...passed })
     })
     this.closed = new Promise((resolve) =>
       socket.addEventListener('close', (event) => resolve(event.code)),
@@ -100,8 +110,12 @@ const car = (x: number): CarState => ({
   pitch: 0,
   roll: 0,
   speed: 20,
+  accel: 0,
+  lateralSpeed: 0,
   steering: 0,
   yawRate: 0,
+  rpm: 0,
+  slip: 0,
   flags: 0,
 })
 
@@ -188,6 +202,44 @@ test.concurrent('only the host rules, removes drivers and picks a kept journey',
   expect((await host.hear('left')).seat).toBe(2)
   expect(await (await Guest.knock(code, 'friend')).closed).toBe(roomClosings.removed)
   host.socket.close()
+}, 20000)
+
+test.concurrent('the host decides whether drivers can use autodrive', async () => {
+  const code = newRoomCode()
+  const { guest: host, welcome } = await Guest.enter(code, 'host')
+  const { guest: friend } = await Guest.enter(code, 'friend')
+  expect(welcome.rules.autodrive).toBe(false)
+  host.say({ type: 'rules', rules: { ...usualRules, autodrive: true } })
+  expect((await friend.hear('rules')).rules.autodrive).toBe(true)
+  host.socket.close()
+  friend.socket.close()
+}, 20000)
+
+test.concurrent('a hit reaches only the driver who was hit', async () => {
+  const code = newRoomCode()
+  const guests = []
+  for (const name of ['host', 'friend', 'third']) guests.push((await Guest.enter(code, name)).guest)
+  const [host, friend, third] = guests as [Guest, Guest, Guest]
+  const shock = { x: 1.25, s: -9.5, spin: 0.4 }
+  friend.socket.send(writeHitFrame(1, shock))
+  expect(await host.hear('hit')).toEqual({ type: 'hit', seat: 2, shock })
+  await Bun.sleep(200)
+  for (const guest of [friend, third])
+    expect(guest.heard.filter((message) => message.type === 'hit')).toEqual([])
+  for (const guest of guests) guest.socket.close()
+}, 20000)
+
+test.concurrent('every driver can read the clock of the room', async () => {
+  const { guest } = await Guest.enter(newRoomCode(), 'host')
+  guest.say({ type: 'clock', asked: 12 })
+  const first = await guest.hear('clock')
+  expect(first.asked).toBe(12)
+  await Bun.sleep(300)
+  guest.say({ type: 'clock', asked: 13 })
+  const later = (await guest.hear('clock')).room - first.room
+  expect(later).toBeGreaterThan(250)
+  expect(later).toBeLessThan(2000)
+  guest.socket.close()
 }, 20000)
 
 test.concurrent('the next driver hosts while the host is away', async () => {

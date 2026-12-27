@@ -2,7 +2,7 @@ export const roomLimits = {
   name: 16,
   text: 64,
   message: 2048,
-  perSecond: 45,
+  perSecond: 90,
   emptyMinutes: 60,
   remembered: 64,
 } as const
@@ -52,9 +52,16 @@ export interface RoomRules {
   journey: (typeof journeyPickers)[number]
   open: boolean
   contact: boolean
+  autodrive: boolean
 }
 
-export const usualRules: RoomRules = { size: 6, journey: 'everyone', open: true, contact: true }
+export const usualRules: RoomRules = {
+  size: 6,
+  journey: 'everyone',
+  open: true,
+  contact: true,
+  autodrive: false,
+}
 
 export interface Player {
   seat: number
@@ -68,6 +75,7 @@ export type ToRoom =
   | { type: 'look'; name: string; look: Choices }
   | { type: 'rules'; rules: RoomRules }
   | { type: 'remove'; seat: number }
+  | { type: 'clock'; asked: number }
 
 export type FromRoom =
   | {
@@ -83,3 +91,4 @@ export type FromRoom =
   | { type: 'look'; seat: number; name: string; look: Choices }
   | { type: 'rules'; rules: RoomRules }
   | { type: 'left'; host: number; seat: number }
+  | { type: 'clock'; asked: number; room: number }

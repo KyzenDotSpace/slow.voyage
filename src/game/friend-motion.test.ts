@@ -10,6 +10,8 @@ const still: FriendPose = {
   pitch: 0,
   roll: 0,
   speed: 0,
+  accel: 0,
+  lateralSpeed: 0,
   steering: 0,
   yawRate: 0,
 }
@@ -17,6 +19,8 @@ const still: FriendPose = {
 const packState = (time: number, pose: FriendPose, flags: number): CarState => ({
   ...pose,
   time,
+  rpm: 0,
+  slip: 0,
   flags,
 })
 

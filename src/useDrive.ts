@@ -167,6 +167,7 @@ export function useDrive() {
     update('autodriveMode', next)
   }
   const cycleDriveMode = () => update('driveMode', nextDriveMode(settingsRef.current.driveMode))
+  const refuseAuto = () => announce('The host turned autodrive off in this room')
   const teachStall = () => teach('stall', 'Engine stalled. Press I to restart')
   const adjustCruise = (direction: number) => {
     const speed = adjustCruiseSpeed(
@@ -351,6 +352,7 @@ export function useDrive() {
     cycleAssistance,
     cycleDriveMode,
     teachStall,
+    refuseAuto,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -375,6 +377,7 @@ export function useDrive() {
     cycleAssistance,
     cycleDriveMode,
     teachStall,
+    refuseAuto,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -500,6 +503,7 @@ export function useDrive() {
         if (action === 'autoMode') handlers.current.cycleAssistance()
         if (action === 'driveMode') handlers.current.cycleDriveMode()
         if (action === 'stalled') handlers.current.teachStall()
+        if (action === 'manualOnly') handlers.current.refuseAuto()
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()
@@ -624,6 +628,8 @@ export function useDrive() {
     if (!engine.current) return
     engine.current.setTouch(key, value)
   }
+  const horn = (held: boolean) => engine.current?.sound(held)
+  const flash = (held: boolean) => engine.current?.flash(held)
   const roomControls: RoomControls = {
     view: roomView,
     open: () => void openRoom(),
@@ -675,6 +681,8 @@ export function useDrive() {
     copyLink,
     fullscreen,
     touch,
+    horn,
+    flash,
     enterGarage,
     leaveGarage,
     skipGarage,

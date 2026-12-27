@@ -67,6 +67,11 @@ export const overtaking = {
   coach: { out: 2.6, back: 2.4, margin: 1.25 },
   swerve: { turn: 2.2, lateral: 2.5 },
   still: 0.5,
+  parked: 1.5,
+  jam: 3,
+  berth: { side: 0.35, spare: 0.8, crawl: 2, rest: 1.5, most: 8, behind: 6 },
+  habit: { settle: 0.3, foresee: 1.4, fade: 0.15, moved: 0.25, least: 0.15 },
+  tight: { gap: 0.5, room: 0.8, pace: 7, perMetre: 14 },
   dropped: 1,
   visibility: { clear: 2000, overcast: 2000, rain: 470, storm: 380, fog: 190 },
   slot: { brake: 3, wet: 2.2, firm: 4.5, tuck: 0.4 },
@@ -98,6 +103,21 @@ interface Seen {
   rear: number
   front: number
   side: number
+}
+
+const isParked = (car: RoadUser) => Math.abs(car.speed) < overtaking.parked
+
+interface Habit {
+  offset: number
+  rate: number
+  low: number
+  high: number
+}
+
+interface Berth {
+  line: number
+  room: number
+  inside: boolean
 }
 
 interface Assessment {
@@ -364,6 +384,12 @@ export class Overtaker {
   private crossing = false
   private confidence = 0
   private tucking = false
+  private beside = Number.POSITIVE_INFINITY
+  private inside = false
+  private habits = new WeakMap<RoadUser, Habit>()
+  private berth = 0
+  private jammed = 0
+  backing = false
   private side = 1
   private lane = 2
   private desired = 0
@@ -440,6 +466,7 @@ export class Overtaker {
       this.rest = Math.max(this.rest, overtaking.rest.abort * (1 + this.nerve))
     }
     this.bumps = car.hits
+    this.study(cars, dt)
     this.brake = car.world.film.here > 0.3 ? overtaking.slot.wet : overtaking.slot.brake
     if (!cars.length) {
       if (this.phase !== 'cruise' || this.shift) {
@@ -447,6 +474,7 @@ export class Overtaker {
         this.replan = true
       }
       this.watching = false
+      this.backing = false
       this.leader = null
       return
     }
@@ -497,7 +525,7 @@ export class Overtaker {
       this.desired = slowest
       this.garages = garagesNear(world, frame.s + 400, 600).map((garage) => garage.s)
     }
-    this.classify(cars, frame.s)
+    this.classify(cars, frame.s, footprint.halfWidth)
     const bike = settings.vehicle === 'motorcycle'
     const coach = settings.vehicle === 'bus'
     const timing = {
@@ -517,6 +545,7 @@ export class Overtaker {
     const context: Context = { car, v, metrics, footprint, grip, top, timing, settings, frame }
     this.press = false
     this.cap = Number.POSITIVE_INFINITY
+    this.settleBerth(lead, own, v, footprint, metrics.wheelbase, world.roadway.halfWidth)
     if (this.phase === 'cruise' || this.phase === 'follow' || this.phase === 'signal') {
       const gap = lead ? lead.rear - front : Number.POSITIVE_INFINITY
       this.phase =
@@ -531,7 +560,11 @@ export class Overtaker {
         this.indicator = 0
       } else if (lead) {
         const closing = Math.max(0, v - lead.car.speed)
-        const start = this.window(lead.car.speed, closing, timing.out)
+        const start = Math.max(
+          this.window(lead.car.speed, closing, timing.out),
+          this.berth > 0 ? following.standstill + this.berth + overtaking.berth.rest : 0,
+          v < 1 && isParked(lead.car) ? gap : 0,
+        )
         const launch = Math.max(start, v * overtaking.launch)
         const signalAt = Math.max(
           start + closing * overtaking.signal,
@@ -594,14 +627,17 @@ export class Overtaker {
         if (this.phase === 'signal') {
           this.signalFor += dt
           this.indicator = this.outward
-          if (this.signalFor >= overtaking.signal && gap <= launch && this.prospect) {
+          if (
+            this.signalFor >= overtaking.signal &&
+            gap <= launch &&
+            this.prospect &&
+            !this.backing
+          ) {
             this.phase = 'out'
             this.committed = false
-            const target = Math.min(
-              own,
-              this.passLine(v, footprint.halfWidth, world.roadway.halfWidth),
-            )
-            const swing = Math.min(25, turnLength(own - target, v, metrics.wheelbase))
+            const target = this.passLine(own, v, footprint.halfWidth, world.roadway.halfWidth)
+            this.inside = target > own
+            const swing = Math.min(25, turnLength(Math.abs(own - target), v, metrics.wheelbase))
             this.shift = {
               from: own,
               to: target,
@@ -614,16 +650,23 @@ export class Overtaker {
         if ((this.phase === 'signal' && this.prospect) || this.eager) this.press = true
       }
     }
+    this.jammed = (this.passing || this.phase === 'abort') && v < 0.5 ? this.jammed + dt : 0
+    if (this.jammed > overtaking.jam) this.giveUp()
     if (this.phase === 'out' || this.phase === 'pass') {
       this.press = true
       this.group = this.group.filter((member) => this.find(member))
-      const last = this.find(this.group[this.group.length - 1])
-      const first = this.find(this.group[0])
+      const members = this.group
+        .map((member) => this.find(member) as Seen)
+        .sort((one, other) => one.front - other.front)
+      const last = members[members.length - 1]
+      const first = members[0]
+      const { room, pace, perMetre } = overtaking.tight
+      if (this.beside < room) this.cap = pace + perMetre * Math.max(0, this.beside)
       if (!last || !first) this.returnHome(frame.s, own, v, timing.back)
       else {
         if (this.phase === 'out') {
           this.indicator = this.outward
-          const beside = this.side * first.car.offset - own
+          const beside = Math.abs(this.side * first.car.offset - own)
           const overlap =
             beside < footprint.halfWidth + first.car.halfWidth + overtaking.swingOut.side
           const room = first.rear - front - overtaking.swingOut.gap
@@ -640,7 +683,8 @@ export class Overtaker {
             this.indicator = 0
           }
         }
-        if (fresh && !this.committed) {
+        if (fresh) this.follow(frame.s, own, v, front, first, context)
+        if (fresh && !this.committed && this.passing) {
           const need = last.front + this.rearGap(last.car.speed, bike, false) + rear
           const plan = this.assess(
             this.group.map((car) => this.find(car) as Seen),
@@ -667,6 +711,7 @@ export class Overtaker {
         }
         if (
           this.phase === 'pass' &&
+          !isParked(first.car) &&
           front < first.rear - overtaking.dropped &&
           v <= first.car.speed + overtaking.nudge
         ) {
@@ -781,7 +826,16 @@ export class Overtaker {
       this.indicator = this.inward
       if (this.home(frame.s, own, footprint.halfWidth, v)) this.settle(overtaking.rest.done)
     }
-    this.findLeader(frame.distance, frame.road.yaw, car.yaw, v, footprint, lead, bike)
+    this.findLeader(
+      frame.distance,
+      frame.road.yaw,
+      car.yaw,
+      v,
+      footprint,
+      lead,
+      bike,
+      metrics.wheelbase,
+    )
   }
 
   private get outward(): -1 | 1 {
@@ -839,6 +893,17 @@ export class Overtaker {
     this.replan = true
   }
 
+  private giveUp() {
+    this.phase = 'follow'
+    this.group = []
+    this.shift = null
+    this.committed = false
+    this.jammed = 0
+    this.indicator = 0
+    this.rest = overtaking.rest.cancel
+    this.replan = true
+  }
+
   private returnHome(s: number, own: number, v: number, time: number) {
     this.phase = 'back'
     this.shift = {
@@ -868,14 +933,156 @@ export class Overtaker {
     return Math.max(rule.least, time * speed)
   }
 
-  private passLine(v: number, halfWidth: number, roadHalf: number) {
-    const clearance = overtaking.clearance.base + overtaking.clearance.perSpeed * v
-    let line = Number.POSITIVE_INFINITY
-    for (const member of this.group) {
-      const own = this.side * member.offset
-      line = Math.min(line, Math.min(own, this.lane) - member.halfWidth - halfWidth - clearance)
+  private study(cars: readonly RoadUser[], dt: number) {
+    if (dt <= 0) return
+    const { settle, fade } = overtaking.habit
+    for (const car of cars) {
+      const { offset } = car
+      const habit = this.habits.get(car)
+      if (!habit) {
+        this.habits.set(car, { offset, rate: 0, low: offset, high: offset })
+        continue
+      }
+      const rate = clamp((offset - habit.offset) / dt, -6, 6)
+      habit.rate += (rate - habit.rate) * Math.min(1, dt / settle)
+      habit.offset = offset
+      habit.low = Math.min(offset, habit.low + fade * dt)
+      habit.high = Math.max(offset, habit.high - fade * dt)
     }
-    return Math.max(-(roadHalf - halfWidth - 0.3), line)
+  }
+
+  private span(car: RoadUser) {
+    const habit = this.habits.get(car)
+    if (!habit) return { near: this.side * car.offset, far: this.side * car.offset }
+    const drifted = habit.offset + habit.rate * overtaking.habit.foresee
+    const ends = [
+      this.side * Math.min(habit.low, drifted),
+      this.side * Math.max(habit.high, drifted),
+    ]
+    return { near: Math.min(...ends), far: Math.max(...ends) }
+  }
+
+  private clearLine(
+    group: readonly RoadUser[],
+    v: number,
+    halfWidth: number,
+    roadHalf: number,
+    committed: boolean | null = null,
+  ): Berth {
+    const clearance = overtaking.clearance.base + overtaking.clearance.perSpeed * v
+    const edge = roadHalf - halfWidth - 0.3
+    const places = group.map((member) => ({
+      ...this.span(member),
+      half: member.halfWidth + halfWidth,
+    }))
+    const outer = Math.min(...places.map(({ near, half }) => Math.min(near, this.lane) - half))
+    const inner = Math.max(...places.map(({ far, half }) => far + half))
+    const outside = outer + edge
+    const inside = edge - inner
+    if (committed ?? (outside < overtaking.tight.gap && inside > outside))
+      return { line: Math.min(edge, inner + clearance), room: inside, inside: true }
+    return { line: Math.max(-edge, outer - clearance), room: outside, inside: false }
+  }
+
+  private crowd(group: readonly Seen[]) {
+    const reach = Math.max(...group.map((seen) => seen.front)) + overtaking.berth.most
+    const opposite = this.seen.filter(
+      (seen) => seen.side < 0 && isParked(seen.car) && seen.front > 0 && seen.rear < reach,
+    )
+    return [...group, ...opposite].map((seen) => seen.car)
+  }
+
+  private get company() {
+    return this.crowd(this.seen.filter((seen) => this.group.includes(seen.car)))
+  }
+
+  private passLine(own: number, v: number, halfWidth: number, roadHalf: number) {
+    const { line, room, inside } = this.clearLine(this.company, v, halfWidth, roadHalf)
+    this.beside = room
+    return inside ? Math.max(own, line) : Math.min(own, line)
+  }
+
+  private settleBerth(
+    lead: Seen | undefined,
+    own: number,
+    v: number,
+    footprint: Context['footprint'],
+    wheelbase: number,
+    roadHalf: number,
+  ) {
+    const { spare, crawl, rest, most, behind } = overtaking.berth
+    this.berth = 0
+    const waiting = this.phase === 'follow' || this.phase === 'signal'
+    const reach = footprint.halfWidth + overtaking.berth.side
+    const aside = this.seen.find(
+      (seen) =>
+        this.standsAside(seen) && seen.rear > footprint.front && this.aside(seen, own, reach) > 0,
+    )
+    const next = lead && waiting && isParked(lead.car) ? lead : undefined
+    const nearest = next && aside ? (aside.rear < next.rear ? aside : next) : (next ?? aside)
+    if (!nearest || this.passing || this.phase === 'abort') {
+      this.backing = false
+      return
+    }
+    const shortfall =
+      nearest === aside
+        ? this.aside(nearest, own, reach)
+        : this.clearLine([nearest.car], v, footprint.halfWidth, roadHalf).inside
+          ? this.aside(nearest, own, reach)
+          : own - this.side * nearest.car.offset + nearest.car.halfWidth + reach
+    const need = turnLength(shortfall, crawl, wheelbase) + spare
+    if (nearest === next) this.berth = clamp(need + rest / 2 - following.standstill, 0, most)
+    const gap = nearest.rear - footprint.front
+    const blocked = this.seen.some(
+      (seen) =>
+        seen.front < 0 &&
+        seen.front > -footprint.rear - behind &&
+        Math.abs(this.side * seen.car.offset - own) < seen.car.halfWidth + reach,
+    )
+    this.backing =
+      !blocked && v < 1 && shortfall > 0 && gap < need + (this.backing ? rest : 0) && this.rest <= 0
+  }
+
+  private standsAside(seen: Seen) {
+    return seen.side < 0 && seen.centre > 0 && isParked(seen.car)
+  }
+
+  private aside(seen: Seen, own: number, reach: number) {
+    return this.side * seen.car.offset + seen.car.halfWidth + reach - own
+  }
+
+  private follow(s: number, own: number, v: number, front: number, first: Seen, context: Context) {
+    const { footprint, car, metrics } = context
+    const { moved } = overtaking.habit
+    const { line, room } = this.clearLine(
+      this.company,
+      v,
+      footprint.halfWidth,
+      car.world.roadway.halfWidth,
+      this.inside,
+    )
+    this.beside = room
+    if (room < 0 && front < first.rear) {
+      this.phase = 'abort'
+      this.tucking = false
+      this.committed = false
+      this.aborts++
+      this.strikes += overtaking.nerve.abort
+      this.indicator = this.inward
+      this.hold = own
+      return
+    }
+    const target = this.shift?.to ?? own
+    const further = this.inside ? line - target : target - line
+    if (further < moved) return
+    const from = this.offsetAt(s) ?? own
+    this.shift = {
+      from,
+      to: line,
+      start: s,
+      end: s + Math.max(12, turnLength(Math.abs(line - from), v, metrics.wheelbase)),
+    }
+    this.replan = true
   }
 
   private find(car: RoadUser | undefined) {
@@ -883,7 +1090,7 @@ export class Overtaker {
     return this.seen.find((seen) => seen.car === car)
   }
 
-  private classify(cars: readonly RoadUser[], s: number) {
+  private classify(cars: readonly RoadUser[], s: number, halfWidth: number) {
     const corridor = this.corridor
     const here = corridor.arcAt(s)
     this.seen = []
@@ -891,14 +1098,16 @@ export class Overtaker {
     for (const car of cars) {
       const centre = corridor.arcAt(car.s) - here
       if (centre < -overtaking.behind || centre > overtaking.ahead) continue
+      const beside = this.side * car.offset
+      const blocks = beside >= 0 || beside + car.halfWidth > this.lane - halfWidth - 0.35
       const seen = {
         car,
         centre,
         rear: centre - car.halfLength,
         front: centre + car.halfLength,
-        side: Math.sign(this.side * car.offset) || 1,
+        side: blocks ? 1 : -1,
       }
-      if (car.direction > 0) this.seen.push(seen)
+      if (car.direction > 0 || isParked(car)) this.seen.push(seen)
       else this.oncoming.push(seen)
     }
     this.seen.sort((a, b) => a.centre - b.centre)
@@ -1046,6 +1255,17 @@ export class Overtaker {
     if (!last) return null
     const { v, footprint, timing, settings, frame } = context
     const { opening } = plan
+    if (opening && !plan.out) {
+      const crowd = this.crowd(group)
+      const patient = crowd.length > group.length && !group.every((seen) => isParked(seen.car))
+      const { room } = this.clearLine(
+        crowd,
+        v,
+        footprint.halfWidth,
+        context.car.world.roadway.halfWidth,
+      )
+      if (room < (patient ? overtaking.tight.room : overtaking.habit.least)) return null
+    }
     const coach = settings.vehicle === 'bus'
     const lead = Math.max(...group.map((seen) => seen.car.speed))
     const need =
@@ -1120,7 +1340,8 @@ export class Overtaker {
     const drop = overtaking.drop
     let hint = corridor.indexAt(origin)
     let blind = false
-    for (const moment of run.path) {
+    const known = settings.traffic === 'off'
+    for (const moment of known ? [] : run.path) {
       const here = origin + moment.travelled
       const remaining = finish - moment.time
       const past = moment.gained - behind
@@ -1158,7 +1379,7 @@ export class Overtaker {
         return null
       }
     }
-    if (opening) {
+    if (opening && !group.every((seen) => isParked(seen.car))) {
       const until = corridor.indexAt(origin + reach)
       for (let i = corridor.indexAt(start); i <= until; i++)
         if ((corridor.bend[i] as number) > 1 / overtaking.radius) return null
@@ -1178,6 +1399,7 @@ export class Overtaker {
     footprint: { front: number; rear: number; halfWidth: number },
     lead: Seen | undefined,
     bike: boolean,
+    wheelbase: number,
   ) {
     const heading = angleDifference(yaw, roadYaw)
     let best: Leader | null = null
@@ -1211,7 +1433,7 @@ export class Overtaker {
       consider(beyond.rear - footprint.front, beyond.car.speed, this.brake, overtaking.front.time)
     for (const seen of this.seen) {
       if (seen.centre <= 0 || seen === beyond) continue
-      const gap = seen.rear - footprint.front
+      const gap = seen.rear - footprint.front - (seen === lead ? this.berth : 0)
       if (gap > look) continue
       const other = this.side * seen.car.offset
       const reach = seen.car.halfWidth + footprint.halfWidth
@@ -1226,6 +1448,16 @@ export class Overtaker {
       const shifted = this.offsetAt(seen.car.s)
       const planned = shifted ?? own - Math.sin(heading) * gap * this.side
       const sharing = shifted === null && seen.side > 0 && own > 0
+      if (shifted === null && this.standsAside(seen)) {
+        if (gap < overtaking.berth.spare && Math.abs(other - own) > reach) continue
+        const shortfall = this.aside(seen, own, footprint.halfWidth + overtaking.berth.side)
+        const swing = turnLength(
+          Math.max(0, shortfall),
+          Math.max(v, overtaking.berth.crawl),
+          wheelbase,
+        )
+        if (swing + overtaking.berth.spare < gap) continue
+      }
       if (!sharing && Math.abs(other - planned) > reach + 0.35) continue
       if (
         ((this.phase === 'signal' && this.prospect) || (this.phase === 'follow' && this.eager)) &&

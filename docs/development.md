@@ -49,15 +49,21 @@ development server on port 3002 forwards `/rooms` there, so run both to work on 
   shares and passes messages on. It hibernates while nobody sends, and forgets everything an
   hour after the last driver left.
 - `src/rooms/protocol.ts` holds the messages, rules and limits both sides use.
-- `src/rooms/car-frame.ts` packs a moving car into 29 bytes. The server adds one byte for the
+- `src/rooms/car-frame.ts` packs a moving car into 36 bytes. The server adds one byte for the
   seat and passes the frame on without reading it. Rare messages, such as a new driver or a
   change of weather, are JSON text.
 - `src/rooms/room-session.ts` links the page to the room. It is only loaded for a room, so a
   solo drive opens no socket and works offline.
 - `src/game/friends.ts` draws the other cars, and `src/game/friend-motion.ts` predicts them
-  between frames. Each browser drives its own car and sends it twenty times a second while a
-  friend is within 200 metres and five times a second otherwise, only while something changes
-  and only when somebody else is there. Each driver works out their own half of a crash.
+  between frames. Each browser drives its own car and sends it thirty times a second while a
+  friend is within 40 metres, twenty times within 200 metres and five times otherwise, only
+  while something changes and only when somebody else is there. Lights, horn, boost and
+  skids travel with the car, so a friend sees and hears them.
+- `src/rooms/room-clock.ts` gives every driver the same clock. A friend's car is carried
+  forward to the present, so both screens show the two cars the same distance apart.
+- `src/game/friend-crash.ts` works out a crash from both masses, speeds and angles. The
+  driver who feels it first tells the other in a 7 byte message (`src/rooms/hit-frame.ts`),
+  and a hit both of them noticed counts once.
 
 The room shares landscape, seed, road, season, time of day, weather and road surface.
 Traffic starts switched off in a room because every browser drives its own, and people and
@@ -65,8 +71,8 @@ animals differ between drivers. Changes made in a room do not replace the journe
 had saved.
 
 Whoever opens a room is its host. The host sets how many drivers fit (two to eight, six at
-first), who picks the journey, whether new drivers can join and whether cars can crash into
-each other, and can remove a driver. The server checks all of it. While the host is away the
+first), who picks the journey, whether new drivers can join, whether cars can crash into each
+other and whether drivers can use autodrive (off at first), and can remove a driver. The server checks all of it. While the host is away the
 driver who has been there longest is the host.
 
 ## Controls

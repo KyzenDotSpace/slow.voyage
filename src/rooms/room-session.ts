@@ -5,6 +5,7 @@ import { decodeSettings } from '../game/settings'
 import type { Settings } from '../game/world'
 import { type CarState, readPassedFrame } from './car-frame'
 import { driverKey } from './driver-name'
+import { readHitFrame } from './hit-frame'
 import {
   type Choices,
   type FromRoom,
@@ -15,6 +16,7 @@ import {
   type ToRoom,
   usualRules,
 } from './protocol'
+import { clockPace, RoomClock } from './room-clock'
 import { journeyNews } from './room-words'
 
 const worldFields = [
@@ -94,7 +96,10 @@ export class RoomSession {
   readonly arrival: Promise<Arrival | null>
   private readonly socket: PartySocket
   private readonly players = new Map<number, Friend>()
+  private readonly clock = new RoomClock()
+  private asking: ReturnType<typeof setInterval> | undefined
   private friends: Friends | null = null
+  private engine: RoadEngine | null = null
   private world: Pick<Settings, (typeof worldFields)[number]>
   private look: Pick<Settings, (typeof lookFields)[number]>
   private unanswered = 0
@@ -148,19 +153,23 @@ export class RoomSession {
 
   attach(engine: RoadEngine) {
     this.friends?.dispose()
-    this.friends = new Friends(engine)
+    this.friends = new Friends(engine, (at) => this.clock.seconds(at))
     this.friends.contact = this.rules.contact
     this.friends.onFrame = (frame) => {
       if (this.socket.readyState === WebSocket.OPEN) this.socket.send(frame)
     }
     this.friends.welcome([...this.players.values()].map((player) => this.dressed(player)))
     engine.friends = this.friends
+    this.engine = engine
+    engine.setManualOnly(!this.rules.autodrive)
     engine.minimap.friends = this.friends.marks
   }
 
   detach(engine: RoadEngine) {
     this.friends?.dispose()
     this.friends = null
+    this.engine = null
+    engine.setManualOnly(false)
     engine.friends = null
     engine.minimap.friends = []
   }
@@ -211,6 +220,7 @@ export class RoomSession {
 
   close() {
     clearTimeout(this.placing)
+    clearInterval(this.asking)
     this.arrive(null)
     this.socket.close()
   }
@@ -226,7 +236,22 @@ export class RoomSession {
     return true
   }
 
+  private ask() {
+    this.say({ type: 'clock', asked: performance.now() })
+  }
+
+  private keepTime() {
+    clearInterval(this.asking)
+    for (let turn = 0; turn < clockPace.burst; turn++)
+      setTimeout(() => this.ask(), turn * clockPace.gap)
+    this.asking = setInterval(() => {
+      if (this.players.size) this.ask()
+    }, clockPace.every)
+  }
+
   private follow(data: ArrayBuffer) {
+    const hit = readHitFrame(data)
+    if (hit) return this.friends?.feel(hit.seat, hit.shock)
     const passed = readPassedFrame(data)
     const player = passed && this.players.get(passed.seat)
     if (!player) return
@@ -236,6 +261,8 @@ export class RoomSession {
   }
 
   private hear(message: FromRoom) {
+    if (message.type === 'clock')
+      return this.clock.hear(message.asked, message.room, performance.now())
     if (message.type === 'world') {
       if (message.by === this.seat) this.unanswered = Math.max(0, this.unanswered - 1)
       if (this.unanswered) return
@@ -278,6 +305,7 @@ export class RoomSession {
 
   private welcome({ seat, host, world, rules, players }: Extract<FromRoom, { type: 'welcome' }>) {
     this.linked = true
+    this.keepTime()
     this.seat = seat
     this.host = host
     this.obey(rules)
@@ -301,6 +329,7 @@ export class RoomSession {
   private obey(rules: RoomRules) {
     this.rules = rules
     if (this.friends) this.friends.contact = rules.contact
+    this.engine?.setManualOnly(!rules.autodrive)
   }
 
   private adopt(choices: Choices) {

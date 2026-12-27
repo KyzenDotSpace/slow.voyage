@@ -7,6 +7,7 @@ import {
   type Trunk,
   terrainBounds,
 } from './collision'
+import { neutralInput } from './controls'
 import { cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce } from './drive'
 import { fitCar, reachableSpeed } from './engines'
@@ -22,6 +23,7 @@ import { type Mark, type Way, Wayfinder, type WayRequest, wayfinding } from './w
 import { angleDifference, clamp, random, type Settings, type World } from './world'
 
 export const racecraft = {
+  company: { behind: 250, ahead: 900 },
   spacing: 5,
   nearest: 160,
   farthest: 700,
@@ -83,6 +85,7 @@ export const racecraft = {
     edge: 0.2,
     slot: 0.15,
     stop: 3,
+    beside: 25,
     oncoming: 2.5,
     meet: 25,
     pinch: 0.3,
@@ -396,6 +399,11 @@ export class Pilot {
       return car.autoInput(settings.cruiseSpeed, car.lane)
     }
     this.overtake.update(car, car.traffic(), dt)
+    if (this.overtake.backing) {
+      this.stuck = 0
+      this.line.count = 0
+      return { ...neutralInput, brake: 1, steeringSource: 'automatic' }
+    }
     if (this.overtake.replan) {
       this.overtake.replan = false
       this.wait = 0
@@ -1032,7 +1040,7 @@ export class Pilot {
     line.count = count
     const rider = settings.vehicle === 'motorcycle' ? racecraft.rider.margin : 0
     const room = world.roadway.halfWidth - footprint.halfWidth - rider
-    const keepLane = settings.traffic !== 'off'
+    const keepLane = this.sharing(car)
     const side = Math.sign(car.lane) || 1
     const inner = Math.max(
       footprint.halfWidth + racecraft.centreLine,
@@ -1266,6 +1274,7 @@ export class Pilot {
     const length = Math.max(footprint.front, footprint.rear)
     const edge = world.roadway.halfWidth - half - hazard.edge
     const side = Math.sign(car.lane) || 1
+    const own = roadCoordinates(world, car.x, car.s).distance
     let blocked = count
     let squeeze = Number.POSITIVE_INFINITY
     let squeezeEnd = 0
@@ -1274,6 +1283,10 @@ export class Pilot {
       const need =
         solid.radius + half + (solid.wide ? hazard.wide : hazard.clearance) + hazard.perSpeed * v
       const span = solid.radius + length + 2
+      const beside =
+        solid.wide &&
+        solid.s - along < hazard.beside &&
+        Math.abs(solid.offset - own) > solid.radius + half
       const first = Math.max(1, Math.ceil((solid.s - span - along) / spacing))
       const last = Math.min(count - 1, Math.floor((solid.s + span - along) / spacing))
       for (let i = first; i <= last; i++) {
@@ -1282,7 +1295,7 @@ export class Pilot {
         let low = middle - bound
         let high = middle + bound
         const homeward = (side > 0 ? low : -high) >= half + racecraft.centreLine
-        const leftward = solid.offset >= middle
+        const leftward = solid.offset >= (beside ? own : middle)
         if (leftward) high = Math.min(high, solid.offset - need)
         else low = Math.max(low, solid.offset + need)
         if (high < low) {
@@ -1313,7 +1326,7 @@ export class Pilot {
       }
     }
     let crawl = Number.POSITIVE_INFINITY
-    if (squeeze < Number.POSITIVE_INFINITY && car.world.settings.traffic !== 'off') {
+    if (squeeze < Number.POSITIVE_INFINITY && this.sharing(car)) {
       const clearIn = (squeezeEnd + length - along) / Math.max(v, 5)
       for (const other of car.traffic()) {
         if (other.direction > 0) continue
@@ -1360,9 +1373,19 @@ export class Pilot {
     return false
   }
 
+  private sharing(car: CarPhysics) {
+    if (car.world.settings.traffic !== 'off') return true
+    const { behind, ahead } = racecraft.company
+    for (const other of car.traffic()) {
+      const along = other.s - car.s
+      if (along > -behind && along < ahead) return true
+    }
+    return false
+  }
+
   private stationary(car: CarPhysics, along: number, reach: number) {
     const found: { s: number; offset: number; radius: number; wide: boolean }[] = []
-    if (car.world.settings.traffic === 'off') return found
+    if (!this.sharing(car)) return found
     for (const other of car.traffic()) {
       if (Math.abs(other.speed) > racecraft.hazard.still) continue
       if (other.s < along - other.halfLength || other.s > along + reach) continue

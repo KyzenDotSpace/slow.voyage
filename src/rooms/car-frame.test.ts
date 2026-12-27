@@ -18,14 +18,18 @@ const state: CarState = {
   pitch: -0.0912,
   roll: 0.0333,
   speed: 83.21,
+  accel: -9.4,
+  lateralSpeed: -2.35,
   steering: -0.41,
   yawRate: 1.207,
-  flags: 5,
+  rpm: 6350,
+  slip: 0.6,
+  flags: 325,
 }
 
-test('a car fits in 29 bytes and arrives as it was sent', () => {
+test('a car fits in 36 bytes and arrives as it was sent', () => {
   const frame = writeCarFrame(state)
-  expect(carFrameBytes).toBe(29)
+  expect(carFrameBytes).toBe(36)
   expect(frame).toHaveLength(carFrameBytes)
   const passed = passFrame(7, frame)
   expect(passed).toHaveLength(passedFrameBytes)
