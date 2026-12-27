@@ -227,7 +227,10 @@ test('far flora stands beyond its roadside band, the same every time and thinner
   const middle = planFarFlora(world, -512, 0, 1024, 1024, 1)
   expect(middle.length).toBeGreaterThan(20)
   expect(middle.length).toBeLessThan(near.length * 0.6)
-  for (const plant of middle) expect(near).toContainEqual(plant)
+  const planted = near.map(({ ring, ...plant }) => plant)
+  for (const plant of middle) expect(planted).toContainEqual(plant)
+  expect(near.some((plant) => plant.ring)).toBe(true)
+  expect(middle.every((plant) => !plant.ring)).toBe(true)
   expect(planFarFlora(world, -512, 0, 1024, 1024, 2)).toEqual([])
   const halves = [
     ...planFarFlora(world, -512, 0, 512, 1024, 0),

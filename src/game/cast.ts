@@ -9,8 +9,10 @@ import horseUrl from '../assets/models/horse.glb?url'
 import manUrl from '../assets/models/man.glb?url'
 import sheepUrl from '../assets/models/sheep.glb?url'
 import womanUrl from '../assets/models/woman.glb?url'
+import { CastSight } from './cast-sight'
 import type { Creature } from './creatures'
 import type { Placed, Stage } from './life'
+import { shadowLayer } from './shadow-layer'
 import { modelLoader } from './steady-load'
 
 export const castSources: {
@@ -269,6 +271,7 @@ interface Template {
   scene: THREE.Object3D
   clips: THREE.AnimationClip[]
   scale: number
+  reach: number
   base: number
   order: number
   share: number
@@ -294,10 +297,84 @@ interface Actor {
   shaded: boolean
   owed: number
   idle: number
+  bones: CastBones[]
+  size: number
+  posed: boolean
+}
+
+export const castReach = { swing: 1.5, spare: 0.5 }
+
+export function reachOf(root: THREE.Object3D) {
+  const corner = new THREE.Vector3()
+  const box = new THREE.Box3()
+  let far = 0
+  root.updateMatrixWorld(true)
+  root.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return
+    if (part instanceof THREE.SkinnedMesh) {
+      part.computeBoundingBox()
+      if (part.boundingBox) box.copy(part.boundingBox).applyMatrix4(part.matrixWorld)
+    } else box.setFromObject(part)
+    corner.set(
+      Math.max(-box.min.x, box.max.x),
+      Math.max(-box.min.y, box.max.y),
+      Math.max(-box.min.z, box.max.z),
+    )
+    far = Math.max(far, corner.length())
+  })
+  return far * castReach.swing
+}
+
+export class CastBones {
+  stale = true
+
+  constructor(private skeleton: THREE.Skeleton) {
+    skeleton.update = () => this.settle()
+  }
+
+  settle() {
+    const { bones, boneInverses, boneMatrices, boneTexture } = this.skeleton
+    if (!this.stale || !boneMatrices) return
+    this.stale = false
+    for (let index = 0; index < bones.length; index++) {
+      const a = (bones[index] as THREE.Bone).matrixWorld.elements
+      const b = (boneInverses[index] as THREE.Matrix4).elements
+      const at = index * 16
+      for (let row = 0; row < 4; row++) {
+        const a1 = a[row] as number
+        const a2 = a[row + 4] as number
+        const a3 = a[row + 8] as number
+        const a4 = a[row + 12] as number
+        for (let column = 0; column < 16; column += 4)
+          boneMatrices[at + column + row] =
+            a1 * (b[column] as number) +
+            a2 * (b[column + 1] as number) +
+            a3 * (b[column + 2] as number) +
+            a4 * (b[column + 3] as number)
+      }
+    }
+    if (boneTexture) boneTexture.needsUpdate = true
+  }
+}
+
+class CastGroup extends THREE.Group {
+  settle: (force: boolean) => void = () => {}
+  private along = Number.NaN
+
+  override updateMatrixWorld() {
+    this.updateMatrix()
+    if (this.parent) this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix)
+    else this.matrixWorld.copy(this.matrix)
+    this.matrixWorldNeedsUpdate = false
+    const along = this.matrixWorld.elements[14] as number
+    this.settle(along !== this.along)
+    this.along = along
+  }
 }
 
 export class Cast implements Stage {
-  group = new THREE.Group()
+  group = new CastGroup()
+  private sight = new CastSight()
   private templates = new Map<Creature, Template[]>()
   private actors = new Map<Template, Actor[]>()
   private used = new Map<Template, number>()
@@ -305,6 +382,35 @@ export class Cast implements Stage {
   private beat = 0
   private requested = new Set<Creature>()
   warm?: (actor: THREE.Object3D) => void
+  constructor() {
+    this.group.settle = (force) => this.settle(force)
+  }
+  cull(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) {
+    this.sight.aim(camera, sun)
+    for (const [template, pool] of this.actors) {
+      const used = this.used.get(template) ?? 0
+      for (let index = 0; index < used; index++) {
+        const actor = pool[index]
+        if (!actor) continue
+        const { root } = actor
+        const reach = template.reach * actor.size + castReach.spare
+        const seen = this.sight.sees(root.position, reach)
+        root.visible = seen || (actor.shaded && this.sight.shades(root.position, reach))
+        const mask = seen ? 1 : 1 << shadowLayer
+        for (const mesh of actor.meshes) mesh.layers.mask = mask
+      }
+    }
+  }
+  private settle(force: boolean) {
+    for (const pool of this.actors.values())
+      for (const actor of pool) {
+        if (force) actor.posed = false
+        if (actor.posed || !actor.root.visible) continue
+        actor.root.updateMatrixWorld(true)
+        for (const bones of actor.bones) bones.stale = true
+        actor.posed = true
+      }
+  }
   expect(kinds: Iterable<Creature>) {
     for (const kind of kinds) this.request(kind)
   }
@@ -343,6 +449,7 @@ export class Cast implements Stage {
         scene: file.scene,
         clips,
         scale,
+        reach: reachOf(file.scene),
         pace,
         base,
         share: source.share ?? 1,
@@ -424,6 +531,11 @@ export class Cast implements Stage {
       shaded: true,
       owed: 0,
       idle: 0,
+      bones: meshes.flatMap((mesh) =>
+        mesh instanceof THREE.SkinnedMesh ? [new CastBones(mesh.skeleton)] : [],
+      ),
+      size: 1,
+      posed: false,
     }
     pool[index] = actor
     this.group.add(root)
@@ -447,11 +559,25 @@ export class Cast implements Stage {
     actor.idle = 0
     const felled = spot.mood === 2
     const lying = felled && !actor.actions.has('Death') ? spot.tip : 0
-    actor.root.rotation.order = 'YXZ'
     const size = template.scale * spot.member.scale
-    actor.root.position.set(spot.x, spot.y + lying * 0.2 - template.base * size, -spot.s)
-    actor.root.rotation.set((-Math.PI / 2) * lying, spot.yaw, 0)
-    actor.root.scale.setScalar(size)
+    const { position, rotation } = actor.root
+    const y = spot.y + lying * 0.2 - template.base * size
+    const tilt = (-Math.PI / 2) * lying
+    if (
+      position.x !== spot.x ||
+      position.y !== y ||
+      position.z !== -spot.s ||
+      rotation.x !== tilt ||
+      rotation.y !== spot.yaw ||
+      actor.size !== size
+    ) {
+      actor.size = size
+      rotation.order = 'YXZ'
+      position.set(spot.x, y, -spot.s)
+      rotation.set(tilt, spot.yaw, 0)
+      actor.root.scale.setScalar(size)
+      actor.posed = false
+    }
     const fresh = actor.member !== spot.member
     if (fresh) {
       actor.member = spot.member
@@ -514,6 +640,7 @@ export class Cast implements Stage {
     const turn = near < castPace.detail ? 1 : near < castPace.detail * 2.5 ? 2 : 4
     if (fresh || (this.beat + index) % turn === 0) {
       actor.mixer.update(actor.owed)
+      actor.posed = false
       actor.owed = 0
     }
   }

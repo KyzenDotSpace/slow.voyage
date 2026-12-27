@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { cuttingLayout, planCuttings } from './cuttings'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
-import { stonesFor } from './terrain'
+import { looseTrail, stonesFor } from './terrain'
 import { defaults, random, World } from './world'
 
 test.each(landscapeIds)('%s builds its cuttings only from rocks it defines', (landscape) => {
@@ -123,4 +123,13 @@ test('a cutting foot gathers loose scree that the car hits, and its joints sprou
     expect(stonesFor(rocks, gap, false).fixed).toHaveLength(rocks.length - detail.length)
   }
   expect(stonesFor(rocks, 9, false).fixed).toEqual([])
+})
+
+test('loose stones beside the camera stay until the car is well into the next section', () => {
+  const loose = { kind: 'x', x: 0, s: 0, yaw: 0, size: 1, radius: 0, rise: 0, detail: true }
+  for (const into of [0, 8, looseTrail - 1])
+    expect(stonesFor([loose], -1, false, into).loose).toEqual([loose])
+  expect(stonesFor([loose], -1, false, looseTrail).loose).toEqual([])
+  expect(stonesFor([loose], -2, false, 0).loose).toEqual([])
+  expect(looseTrail).toBeGreaterThan(15)
 })

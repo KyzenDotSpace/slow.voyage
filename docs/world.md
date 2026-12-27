@@ -78,7 +78,7 @@ barriers and fog beyond them.
   rocks, plants and grass. Sections that fall out of range are removed and
   their buffers freed.
 - Open ground beyond the corridor is a quadtree of square chunks around the
-  car, out to 2.6 km ahead and to both sides and back to the end of the mist
+  car, out to 3.2 km ahead and to both sides and back to the end of the mist
   (`src/game/open-grid.ts`, `src/game/open-ground.ts`). Ground the car has
   already passed is drawn one step coarser than ground the same distance ahead,
   and chunks ahead are built before chunks behind. Chunks are 64 m across with 2 m cells under the
@@ -461,6 +461,23 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   Photo mode freezes the drive and hides the interface.
 - The road carries delineator posts and bend chevrons. A landmark stands
   about every 1.5 km and is counted when the car comes close.
+- Everything planted or placed reaches the ground it is drawn on.
+  `src/game/standing.ts` holds how far each kind of model may sit into the
+  ground, and rocks and plants are lowered until their lowest corners touch it.
+  Trees go deeper on steep ground (`rootLevel` in `src/game/foliage.ts`), power
+  poles run 0.7 m below the surface, and a landmark is built down to the lowest
+  ground under it, on a site that falls no more than 1.2 m where one can be found.
+  `src/game/footing.test.ts` fails when anything stands more than 5 cm clear.
+- Power lines and fence wires share one material that never draws a wire thinner
+  than about a pixel. It fades the wire instead, so distant lines stay whole
+  rather than breaking into dashes. Wires leave the depth of what is behind
+  them, so the haze of a far mountain also covers the wire in front of it.
+- Shadows fade out over the outer three fifths of the shadow map, and the soft far shadows
+  take over exactly what it lets go of, on hillsides too, where the edge of the map
+  meets the ground sooner.
+- Ground near the end of the view is lowered toward eye level, with the trees on
+  it, so a distant peak rises over about 600 m of driving instead of appearing
+  whole. `src/game/far-ground.ts` holds the distances.
 - Tyres raise dust, smoke, and spray, and leave skid marks when they slide.
   `src/game/particles.ts` is one pooled, instanced particle draw whose motion,
   drag, wind drift, gravity, and bounce run in the vertex shader, so the
@@ -629,10 +646,10 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   distant hills instead of a plain gradient, so paint shows moving highlights
   as the car turns. Window glass takes the same reflection much more strongly
   and stays see-through, and lamp lenses keep a faint glow by day.
-- Trees, tall plants and buildings on open ground beyond the sun's shadow map
-  each lay one soft ellipse on the ground, pointing away from the sun and
+- Roadside trees, and trees, tall plants and buildings on open ground, beyond the
+  sun's shadow map each lay one soft ellipse on the ground, pointing away from the sun and
   longer as the sun sinks (`src/game/far-shadows.ts`). They fade in over the
-  outer fifth of the shadow map, 60 to 75 m from the car, and out again by
+  outer three fifths of the shadow map, 30 to 74 m from its centre, and out again by
   800 m, and are one draw for the whole landscape. They share a shader program
   with the canopy shade, are laid again only when the sun has moved or the
   chunks change, and rest at night and in rain, storm and fog. A software
@@ -663,6 +680,8 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
 - Rock on banks and cliffs is drawn from the one facing that suits each slope
   instead of two blended together, so road cuts show strata and cracks rather
   than a smear.
+- Rock layers on roadside cuttings show only on bare rock. Where moss, earth or
+  grass covers the bank there are no layer lines and no colour bands.
 - Water far from the car mirrors sky from a little above the horizon and keeps
   part of its own colour, so distant lakes read as blue water instead of a
   white sheet.

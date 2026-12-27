@@ -38,6 +38,9 @@ describe('plants near the road', () => {
       glow: 1,
       span: 1,
       base: 0,
+      height: 1,
+      soft: false,
+      feet: [],
     }
     const internal = boulders as unknown as {
       loaded: boolean

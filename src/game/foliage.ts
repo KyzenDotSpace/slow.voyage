@@ -13,6 +13,7 @@ import slenderUrl from '../assets/trees/slender.webp'
 import bareSlenderUrl from '../assets/trees/slender-bare.webp'
 import { BoleMemory, boleKey } from './bole-memory'
 import { shadeClouds } from './cloud-shade'
+import { farGround, farGroundShader } from './far-ground'
 import { sharpness } from './graphics'
 import { seasonTone, stockDust, stockLeaves, vary } from './leafage'
 import { type Leafage, type Scene, treeSlots } from './scenes/scene'
@@ -107,6 +108,23 @@ float woodReach = smoothstep(${woodFill.reach[0].toFixed(1)}, ${woodFill.reach[1
 float woodDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 if (woodHeight < woodTop - 0.06 * woodGrain && woodSide < woodWidth && woodReach > woodDither) diffuseColor = vec4(${vector(woodFill.shade)} * mix(1.0, 1.35, woodGrain), 1.0);
 }`
+export const crownGrain = { cells: 380, pixels: 2, octaves: 6 } as const
+
+export function crownGrainOctaves(step: number) {
+  const level = Math.min(crownGrain.octaves, Math.max(0, Math.log2(step * crownGrain.pixels)))
+  const fine = Math.floor(level)
+  return { fine: 2 ** -fine, coarse: 2 ** -(fine + 1), blend: level - fine }
+}
+
+const grainOf = (scale: string) =>
+  `fract(sin(dot(floor(clusterSpot * ${scale}), vec2(12.9898, 78.233))) * 43758.5453)`
+
+export const crownGrainChunk = `vec2 clusterSpot = vMapUv * ${crownGrain.cells.toFixed(1)};
+vec2 clusterStep = fwidth(clusterSpot);
+float clusterLevel = clamp(log2(max(max(clusterStep.x, clusterStep.y), 1e-4) * ${crownGrain.pixels.toFixed(1)}), 0.0, ${crownGrain.octaves.toFixed(1)});
+float clusterFine = exp2(-floor(clusterLevel));
+float clusterGrain = mix(${grainOf('clusterFine')}, ${grainOf('clusterFine * 0.5')}, fract(clusterLevel));`
+
 export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001) {
 vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;
 float crownLobe = 0.5 + 0.25 * sin(lobeUv.x * 6.2832 + sin(lobeUv.y * 4.7) * 1.8) + 0.25 * sin(lobeUv.y * 6.2832 + sin(lobeUv.x * 5.3) * 1.8);
@@ -386,6 +404,39 @@ export function sownTint(
   color.g *= green
   color.b *= blue
   return color
+}
+
+export const rootLayout = {
+  recess: 0.1,
+  foot: 0.082,
+  margin: 0.1,
+  broad: 0.3,
+  steep: 0.12,
+  points: 8,
+  corridor: 30,
+} as const
+
+export function rootDepth(width: number, slope: number) {
+  return Math.max(rootLayout.recess, rootLayout.margin + slope * width * rootLayout.foot)
+}
+
+export function rootLevel(
+  level: (x: number, s: number) => number,
+  x: number,
+  s: number,
+  width: number,
+  ground: number,
+  slope: number,
+) {
+  let lowest = ground - rootDepth(width, slope)
+  const foot = width * rootLayout.foot
+  if (foot < rootLayout.broad) return lowest
+  for (let index = 0; index < rootLayout.points; index++) {
+    const angle = (index / rootLayout.points) * Math.PI * 2
+    const edge = level(x + Math.cos(angle) * foot, s + Math.sin(angle) * foot)
+    lowest = Math.min(lowest, edge)
+  }
+  return lowest
 }
 
 export function plantPose(
@@ -842,9 +893,10 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
       this.bend(shader)
       shader.uniforms.leafNormals = this.leafNormals
       Object.assign(shader.uniforms, this.grades)
+      shader.uniforms.farGround = farGround
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
-        '#include <common>\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+        `#include <common>\n${farGroundShader}\nattribute vec2 cluster;\nattribute vec2 atlasShift;\nattribute float kind;\nattribute float standWood;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageClear;\nvarying vec3 foliageNormal;\nvarying vec2 foliageCrown;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;`,
       )
       shader.vertexShader = shader.vertexShader.replace(
         '#include <uv_vertex>',
@@ -891,7 +943,12 @@ float foliageSpread = length(instanceMatrix[0].xyz) * 0.5;
 vec4 foliageRoot = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
 float foliageSpread = 0.5;
 #endif
-foliageClear = length(foliageRoot.xz) - foliageSpread;`,
+foliageClear = length(foliageRoot.xz) - foliageSpread;
+#ifdef USE_INSTANCING
+vec3 foliageSunk = viewMatrix[1].xyz * farSunk((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz);
+mvPosition.xyz -= foliageSunk;
+gl_Position -= projectionMatrix * vec4(foliageSunk, 0.0);
+#endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
@@ -944,7 +1001,7 @@ diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurne
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <alphatest_fragment>',
-        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\nfloat clusterGrain = fract(sin(dot(floor(vMapUv * 380.0), vec2(12.9898, 78.233))) * 43758.5453);\nif (max(leafNormals, clusterEvergreen) < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
+        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, smoothstep(180.0, 650.0, foliageDistance));\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nfloat clusterEvergreen = step(2.0 / 3.0, vMapUv.y) * (1.0 - step(0.5, vMapUv.x));\n${crownGrainChunk}\nif (max(leafNormals, clusterEvergreen) < 0.5 || clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (smoothstep(${crownClearance.hidden.toFixed(1)}, ${crownClearance.shown.toFixed(1)}, foliageClear) < foliageDither) discard;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',

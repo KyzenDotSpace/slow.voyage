@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import sharp from 'sharp'
 import { planFlora } from '../boulders'
 import { roadCoordinates } from '../road'
 import { defaults, type Season, shoreHeight, World } from '../world'
@@ -60,4 +61,29 @@ test('houses wear snow in winter and nothing solid stands within seven metres of
     }
   for (const kind of Object.values(fjord.kinds))
     if (kind.url.includes('rock')) expect(kind.rock).toBe(true)
+})
+
+test('the snow patch in the tundra picture is see-through, so no bush picks up white specks', async () => {
+  const bytes = Buffer.from(
+    await Bun.file(new URL('../../assets/scenes/fjord/tundra.glb', import.meta.url)).arrayBuffer(),
+  )
+  const length = bytes.readUInt32LE(12)
+  const model = JSON.parse(bytes.subarray(20, 20 + length).toString())
+  const snow = model.materials.find(({ name }: { name: string }) => name === 'snow')
+  expect(snow.alphaMode ?? 'OPAQUE').toBe('OPAQUE')
+  const { byteOffset, byteLength } = model.bufferViews[model.images[0].bufferView]
+  const from = 28 + length + byteOffset
+  const { data, info } = await sharp(bytes.subarray(from, from + byteLength))
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const texel = (x: number, y: number) => (y * info.width + x) * info.channels
+  let covered = 0
+  let brightness = 0
+  for (let y = info.height * 0.75; y < info.height; y++)
+    for (let x = info.width / 2; x < info.width; x++) {
+      covered += data[texel(x, y) + 3] ?? 255
+      brightness += data[texel(x, y) + 1] ?? 0
+    }
+  expect(covered).toBe(0)
+  expect(brightness / (info.width * info.height * 0.125)).toBeGreaterThan(170)
 })

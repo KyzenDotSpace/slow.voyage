@@ -17,7 +17,7 @@ export interface PopCount {
   qualities: string[]
 }
 
-interface Watch {
+export interface Watch {
   pops: string[]
   vanishes: string[]
   crossFades: number
@@ -27,7 +27,7 @@ interface Watch {
   done: boolean
 }
 
-const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => {
+export const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => {
   const voyage = Reflect.get(window, 'voyage')
   if (!voyage)
     throw new Error(
@@ -80,12 +80,16 @@ const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => 
         if (taken.has(`${Math.round(spot.x / 2) + dx},${Math.round(spot.z / 2) + dz}`)) return true
     return false
   }
+  const pooled = (object: THREE.Object3D) => {
+    for (let node: THREE.Object3D | null = object; node; node = node.parent)
+      if (node === voyage.terrain.boulders?.group) return true
+    return false
+  }
   const label = (object: THREE.Object3D, material: THREE.Material, count: number) => {
     if (labels.has(object.id)) return
     const chain: string[] = []
-    let inBoulders = false
+    const inBoulders = pooled(object)
     for (let node: THREE.Object3D | null = object; node; node = node.parent) {
-      if (node === voyage.terrain.boulders?.group) inBoulders = true
       if (node !== object)
         chain.push(String(node.userData?.label || node.name || node.constructor.name))
     }
@@ -140,7 +144,7 @@ const watchScenery = ({ limit, behind }: { limit: number; behind: boolean }) => 
       }
       if (object.isInstancedMesh) {
         if (object.count > 4000) return
-        if (object.count < 400) {
+        if (object.count < 400 && !pooled(object)) {
           const now = new Float32Array(object.count * 3)
           for (let index = 0; index < object.count; index++) {
             object.getMatrixAt(index, instance)

@@ -82,7 +82,7 @@ describe('static geometry is stored next to its own anchor', () => {
       for (const part of [...signs.posts, ...signs.panels]) within(depths(part), -tile - 6, 6)
     }
     const landmark = landmarkGeometry(
-      { id: 0, kind: 'cairn', x: 30, s: start + 40, height: 3, yaw: 0.4 },
+      { id: 0, kind: 'cairn', x: 30, s: start + 40, height: 3, yaw: 0.4, drop: 0 },
       start,
     )
     if (!landmark.body) throw new Error('Landmark body missing')
@@ -178,6 +178,9 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
       glow: 1,
       span: 1,
       base: 0,
+      height: 1,
+      soft: false,
+      feet: [],
     }
     const internal = boulders as unknown as {
       loaded: boolean

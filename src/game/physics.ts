@@ -197,6 +197,7 @@ export class CarPhysics {
   tireSteeringLimit = Number.POSITIVE_INFINITY
   wall = Number.NEGATIVE_INFINITY
   trunks: (s: number, x: number) => Iterable<Trunk> = () => []
+  close: ((s: number, x: number) => Iterable<Trunk>) | null = null
   fences: (s: number, out: FenceSpan[], reach?: number) => void = () => {}
   private spans: FenceSpan[] = []
   private pressed = 0
@@ -711,7 +712,7 @@ export class CarPhysics {
     let pressing = false
     this.pressed *= Math.exp(-dt / fencePush.memory)
     const damage = this.world.fences
-    for (const trunk of this.trunks(this.s, this.x)) {
+    for (const trunk of (this.close ?? this.trunks)(this.s, this.x)) {
       if (rideable(trunk, wheelRadius)) {
         if (Math.hypot(trunk.x - this.x, trunk.s - this.s) < within + trunk.radius)
           mounds.push(trunk)

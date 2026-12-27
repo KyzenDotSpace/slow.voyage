@@ -6,6 +6,7 @@ import {
   type Caster,
   FarShadows,
   farShadowLook,
+  groundCaster,
   groundShade,
   houseCasters,
   packCasters,
@@ -20,6 +21,8 @@ import {
 import type { Foliage } from './foliage'
 import { landscapeIds } from './landscapes'
 import { OpenScenery } from './open-scenery'
+import { shadowKept } from './shadow-filter'
+import { castsAfar } from './terrain'
 import { terrainLightMap } from './terrain-light'
 import { type Daylight, defaults, type Weather, World } from './world'
 
@@ -110,16 +113,55 @@ describe('a far shadow', () => {
 })
 
 describe('fading', () => {
-  test('starts at 60 m and ends at 75 m across the sun, where the shadow map stops', () => {
+  test('starts at 30 m and is whole just before 75 m across the sun, where the shadow map stops', () => {
     expect(shadowFade(0, 0, 75, 0.67)).toBe(0)
-    expect(shadowFade(60, 0, 75, 0.67)).toBe(0)
-    expect(shadowFade(67.5, 0, 75, 0.67)).toBeCloseTo(0.5, 6)
+    expect(shadowFade(30, 0, 75, 0.67)).toBe(0)
+    expect(shadowFade(51.75, 0, 75, 0.67)).toBeCloseTo(0.5, 6)
     expect(shadowFade(75, 0, 75, 0.67)).toBe(1)
     expect(shadowFade(-300, 0, 75, 0.67)).toBe(1)
   })
 
+  test('takes over exactly what the shadow map lets go of, slowly enough to never show at speed', () => {
+    for (let across = 0; across <= 75; across++)
+      expect(shadowFade(across, 0, 75, 0.67) + shadowKept(0.5 + across / 150, 0.5)).toBeCloseTo(
+        1,
+        9,
+      )
+    const [from, to] = farShadowLook.handover
+    expect((to - from) * 75).toBeGreaterThan(43)
+  })
+
+  test('follows the shadow map up and down a hillside, where the light meets the ground sooner', () => {
+    const sun = sunAt(110)
+    sun.shadow.camera.left = sun.shadow.camera.bottom = -75
+    sun.shadow.camera.top = 75
+    sun.shadow.camera.updateProjectionMatrix()
+    sun.updateMatrixWorld(true)
+    sun.target.updateMatrixWorld(true)
+    sun.shadow.updateMatrices(sun)
+    const centre = sun.target.position
+    const flat = new THREE.Vector2(centre.x - sun.position.x, centre.z - sun.position.z)
+    const rise = (sun.position.y - centre.y) / sun.position.distanceTo(centre)
+    const away = flat.normalize()
+    const spot = new THREE.Vector3()
+    let blended = 0
+    for (const across of [-40, 0, 55])
+      for (const along of [-90, -30, 0, 45, 70, 100])
+        for (const climb of [-45, -12, 0, 20, 40]) {
+          spot
+            .set(away.x * along - away.y * across, climb, away.y * along + away.x * across)
+            .add(centre)
+            .project(sun.shadow.camera)
+          const kept = shadowKept(spot.x * 0.5 + 0.5, spot.y * 0.5 + 0.5)
+          const far = shadowFade(across, along, 75, rise, climb)
+          if (kept > 0 && kept < 1) blended++
+          expect(far + kept).toBeCloseTo(1, 5)
+        }
+    expect(blended).toBeGreaterThan(8)
+  })
+
   test('waits along the sun for as long as the slanted shadow map still covers the ground', () => {
-    expect(shadowFade(0, 80, 75, 0.67)).toBe(0)
+    expect(shadowFade(0, 30 / 0.67, 75, 0.67)).toBeCloseTo(0, 6)
     expect(shadowFade(0, 75 / 0.67, 75, 0.67)).toBeCloseTo(1, 6)
     expect(shadowFade(0, 150, 75, 0.1)).toBe(1)
   })
@@ -138,7 +180,7 @@ describe('fading', () => {
   })
 
   test('the shader follows the same numbers and shares one program with the canopy shade', () => {
-    for (const edge of [...farShadowLook.handover, ...farShadowLook.farthest])
+    for (const edge of [farShadowLook.handover[0], ...farShadowLook.farthest])
       expect(shadeShader.fragmentBody).toContain(edge.toFixed(4))
     const shadows = new FarShadows(disc())
     const pool = groundShade(
@@ -171,6 +213,7 @@ describe('fading', () => {
       expect(shader.fragmentShader).toContain(shadeShader.fragmentHead)
       expect(shader.fragmentShader).toContain(shadeShader.fragmentBody)
       expect(shader.uniforms.shadeCentre?.value.w).toBe(0)
+      expect(shader.uniforms.shadeLevel?.value).toBeInstanceOf(THREE.Vector2)
       expect(shader.uniforms.terrainLightMap).toBe(terrainLightMap)
     }
   })
@@ -268,6 +311,30 @@ describe('what casts', () => {
     expect(plantCasters([{ ...plant, rise: 4, slopeX: 0.1, slopeS: 0.2 }])).toEqual([
       { x: 1, s: 2, ground: 4, slopeX: 0.1, slopeS: 0.2, width: 6, height: 4 },
     ])
+  })
+
+  test('a roadside tree lays its shadow along the slope it stands on', () => {
+    const rise = (x: number, s: number) => 3 + 0.2 * x - 0.1 * s
+    const normal = new THREE.Vector3(-0.2, 1, -0.1).normalize()
+    const cast = groundCaster(tree, rise(tree.x, tree.s), normal)
+    expect(cast.slopeX).toBeCloseTo(0.2, 9)
+    expect(cast.slopeS).toBeCloseTo(-0.1, 9)
+    const shadows = new FarShadows(disc())
+    shadows.light(profile('day'))
+    const scenery = new OpenScenery(
+      new World(defaults),
+      {} as Foliage,
+      null,
+      'high',
+      { leaf: 256, levels: 1, detail: 0.8, reach: 10 },
+      null,
+      shadows,
+    )
+    expect([-2, -1, 0, 6, 7].map(castsAfar)).toEqual([false, true, true, true, false])
+    scenery.roadside = () => [packCasters([cast])]
+    scenery.update(0, 0)
+    shadows.aim(sunAt(110))
+    expect(shadows.mesh.count).toBe(1)
   })
 
   test('a house on a plinth is measured from the ground', () => {

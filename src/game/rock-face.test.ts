@@ -1,14 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import {
-  boulderLayout,
-  fractured,
-  rockFace,
-  rockFacets,
-  rockLattice,
-  rockNoiseMap,
-  snowOnRock,
-} from './boulders'
+import { fractured, rockFacets } from '../../tools/assets/vegetation/rocks'
+import { boulderLayout, rockFace, rockLattice, rockNoiseMap, snowOnRock } from './boulders'
 
 test('a rock model is cut by flat fracture planes into chunky facets', () => {
   const geometry = new THREE.IcosahedronGeometry(1, 4)

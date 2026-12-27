@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { peakSpanStep } from './far-peaks'
 import { GeometryPool } from './geometry-pool'
 import { GroundWriter, indexRoom, returnSheet, sheerLook } from './ground'
 import { groundLayout } from './ground-grid'
@@ -48,7 +49,9 @@ export function* openGeometry(
   const line = cells + 1
   const vertices = line * line + line * 4
   const writer = new GroundWriter(world, base, light, near, vertices)
-  writer.span = Math.max(writer.span, normalSpan(world.settings.landscape, step))
+  const { landscape } = world.settings
+  const spread = peakSpanStep(landscape, node.level, openLayout.levels, step)
+  writer.span = Math.max(writer.span, normalSpan(landscape, spread))
   const offsets = new Float64Array(vertices)
   const crossed = new Uint8Array(line)
   const banks = new Float64Array(line * corridorEdges.length)
