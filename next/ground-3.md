@@ -1,11 +1,11 @@
-# Next task: the desert must look like a photograph
+# Wrap up now: the owner pauses the project
 
-Ground, road and the change of season are reviewed and good; another session joins them. Do not change work/ground-3 any more. New work branch: work/desert-real, started from the newest origin/main (far mountains and dry plants are in it), with its own report. All rules of your first task still hold.
+This replaces your current task. Start nothing new. Finish the edit you are in, do not stop in the middle of one, then:
 
-The task: Your part: the desert must look like a photograph. First take stills at noon, low sun, dusk and night, chase and cockpit, at six places, and write down what gives it away. Likely: dunes and plains in one flat orange, hills like smooth dough, a hard line between road edge and sand, no gravel, crust, tracks or drifts, rocks set on the ground instead of sunk in it, the far range like cardboard. Real deserts have wind ripples only on the windward side and at the right scale (5 to 15 cm apart), coarse gravel plains between dunes, pale dry crust in hollows, sand blown over the road edge in tongues, dark varnish on old stones, sand heaped behind bushes, and air that fades far ranges to pale violet. Judge every picture as a photograph, not as a game: light, scale, colour, wear, joints between things. Costs count: no new shader program, at most 5 percent more triangles in the frame, no longer building step per road section than today plus 0.2 ms, no larger first download, and no line of your shader code in the text of any other landscape. Other sessions own ground.ts, road-surface.ts, foliage.ts, tree-pool.ts, grass.ts, engine.ts, sky.ts and the final passes. Files you own: scenes/desert.ts, a new desert surface file whose text is joined into the ground shader for the desert only at one call site, talus.ts and landmarks.ts for the desert only, and their tests. Branch: work/desert-real, with the report in its last commit.
+1. Bring your work to a coherent point: it type-checks and the closest tests pass. If the full check has passed on it, or can pass within 30 minutes, commit with the hook as usual. If not, commit what you have as one last commit with the subject "Unfinished: <what it is>" and LEFTHOOK_EXCLUDE=validate,browser. This one time that is allowed. Leave the start and the earlier commits as they are.
+2. Push it to your own work branch, not only to the -save branch.
+3. Write report/REPORT.md as the last commit (subject "Report"): what is done and proven, what is open, what was tried and dropped, which tests ran with counts and which did not run, known faults, and the exact next steps for somebody who does not know this session. Keep pictures and tables you already have beside it. No new pictures, no new measurements. Push it.
+4. Check with git ls-remote that both commits are on GitHub.
+5. Then end. Stop your servers and background commands by process number, do not wait for another task and do not look for one.
 
-New since this task was written:
-- Speed was won with much work: the ground may cost at most 3 percent more weighted sums for each desert pixel than now, by your own count, and no more texture reads. Put slow changes on the corners of the mesh, as you did for the road.
-- Name the three largest things that give the desert away first, repair those, and stop there. Small things go into a list at the end of the report.
-- Beside every picture put the same view of the start build. Judge both on a scale of 1 to 10 as photographs, with one sentence of reason, and be strict.
-- Commit 1 with the largest repair within the first 90 minutes.
+Delete no branch. Aim for 20 minutes, 40 at most.

@@ -1,14 +1,11 @@
-# Next task: almost no memory garbage while driving
+# Wrap up now: the owner pauses the project
 
-Both of your tasks are reviewed and very good. The long steps go live as one step soon, the tests with their own clock come right behind. Do not change work/long-steps-2 any more. New work branch: work/lean-memory, started from origin/work/stack-37 (commit b9726165: newest main, your long steps, calmer far detail, the new look of the road), with its own report. The checksum file there is known to be out of date, so the test in scripts/stream-proof.test.ts fails for now; when main holds the same three commits, move onto main. All rules of your first task still hold.
+This replaces your current task. Start nothing new. Finish the edit you are in, do not stop in the middle of one, then:
 
-You found it yourself: the game makes about 0.9 MB of garbage a frame, and collections of about 10 ms are the largest remaining cause of long frames. The goal: at most 0.1 MB a frame in a settled drive at High, and no collection over 4 ms in a drive of 180 s at 130 km/h, in forest, jungle, desert and alpine, with traffic and animals.
+1. Bring your work to a coherent point: it type-checks and the closest tests pass. If the full check has passed on it, or can pass within 30 minutes, commit with the hook as usual. If not, commit what you have as one last commit with the subject "Unfinished: <what it is>" and LEFTHOOK_EXCLUDE=validate,browser. This one time that is allowed. Leave the start and the earlier commits as they are.
+2. Push it to your own work branch, not only to the -save branch.
+3. Write report/REPORT.md as the last commit (subject "Report"): what is done and proven, what is open, what was tried and dropped, which tests ran with counts and which did not run, known faults, and the exact next steps for somebody who does not know this session. Keep pictures and tables you already have beside it. No new pictures, no new measurements. Push it.
+4. Check with git ls-remote that both commits are on GitHub.
+5. Then end. Stop your servers and background commands by process number, do not wait for another task and do not look for one.
 
-1. Measure first: who makes the garbage. Use the sampling heap profiler of the browser over a settled drive (after second 20), sorted by the function that allocates, own code and libraries apart, in bytes a frame. Also count what the engine code makes a frame by kind: small arrays, spread copies, closures, Map and Set iterators, new vectors and colours, strings used as keys, numbers boxed in arrays, typed arrays and their views, event and React state objects. Put the first twenty into the report.
-2. Then take them away, the largest first: reuse of scratch objects held by the owner, loops instead of map, filter, spread and destructuring in code that runs each frame, number keys instead of strings, typed arrays that are kept and refilled, lists that are only rebuilt when their input changed. The HUD must not make a new state object when the shown text is the same.
-3. Libraries: do not patch them in place. Where three itself makes garbage each frame because of how it is called (for example uniforms set as new arrays, lists sorted with new objects, updates of buffers with new ranges), change how it is called.
-4. What building new ground costs is a second kind: name how much of the garbage comes from tiles being built ahead and keep pools of typed arrays for the largest.
-
-Limits: the picture, the path of the car and the checksums of the world do not change by a single bit. No code that is harder to read without a number that pays for it: leave alone what makes less than 1 KB a frame. No change in processor time for the worse. Tests: one that drives a settled world for some hundred frames without a browser and holds the bytes a frame under a limit, for the parts where that is possible.
-
-Report: bytes a frame before and after by landscape, number and length of collections in 180 s before and after, the first twenty, what is left and why. Commit 1 with the largest savings within the first 90 minutes.
+Delete no branch. Aim for 20 minutes, 40 at most.
