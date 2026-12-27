@@ -14,6 +14,8 @@ export interface PlantGrade {
   keep: number
   cast?: number
   through?: number
+  fill?: number
+  dusk?: number
 }
 
 export interface Leafage {
@@ -26,6 +28,9 @@ export interface Leafage {
   evergreen: Tone
   shrub: Tone
   stem?: Tone
+  kinds?: Partial<Record<TreeSlot, Tone>>
+  olive?: number
+  fill?: number
   variety: readonly [warm: number, cool: number]
   crowded: number
   dust?: { tone: Tone; cover: number }

@@ -1,9 +1,10 @@
 import * as THREE from 'three'
+import { peakSpanStep } from './far-peaks'
+import { FarGround } from './far-tiles'
 import { GeometryPool } from './geometry-pool'
 import { GroundWriter, indexRoom, returnSheet, sheerLook } from './ground'
 import { groundLayout } from './ground-grid'
 import { type Landscape, landscapeProfiles } from './landscapes'
-import { fadeObject, releaseFade } from './lod-fade'
 import { LodField, lodGuard } from './lod-field'
 import { type GridLayout, nodeSize, type OpenNode, openLayout } from './open-grid'
 import { StaticGroup } from './static-group'
@@ -49,7 +50,9 @@ export function* openGeometry(
   const line = cells + 1
   const vertices = line * line + line * 4
   const writer = new GroundWriter(world, base, light, near, vertices)
-  writer.span = Math.max(writer.span, normalSpan(world.settings.landscape, step))
+  const { landscape } = world.settings
+  const spread = peakSpanStep(landscape, node.level, openLayout.levels, step)
+  writer.span = Math.max(writer.span, normalSpan(landscape, spread))
   const offsets = new Float64Array(vertices)
   const crossed = new Uint8Array(line)
   const banks = new Float64Array(line * corridorEdges.length)
@@ -170,6 +173,7 @@ export class OpenGround {
   group = new StaticGroup()
   pool = new GeometryPool()
   field: LodField<THREE.Mesh>
+  far: FarGround
 
   constructor(
     world: World,
@@ -182,6 +186,8 @@ export class OpenGround {
   ) {
     const group = this.group
     const pool = this.pool
+    const far = new FarGround(world, material, group)
+    this.far = far
     this.field = new LodField<THREE.Mesh>(
       layout,
       function* (node) {
@@ -199,11 +205,11 @@ export class OpenGround {
         mesh.receiveShadow = true
         group.add(mesh)
         uploads.deliver(mesh)
-        return mesh
+        return far.keep(mesh, node)
       },
-      (mesh, amount) => fadeObject(mesh, amount),
+      (mesh, amount) => far.fade(mesh, amount),
       (mesh) => {
-        releaseFade(mesh)
+        far.drop(mesh)
         group.remove(mesh)
         pool.give(mesh.geometry)
       },

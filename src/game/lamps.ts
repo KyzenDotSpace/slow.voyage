@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { LampGlow } from './lamp-glows'
 import { type EffectsLevel, readableDepth } from './particles'
+import { programKey } from './shader-choice'
 import type { CameraMode, Weather } from './world'
 
 export const beamLayout = { reach: 32, spread: 10.4, tall: 0.6, drop: 0.045, segments: 28 } as const
@@ -93,12 +94,12 @@ export function spotBackscatter(fragmentShader: string) {
 
 export function backscatterLit(material: THREE.Material) {
   const compile = material.onBeforeCompile
-  const key = material.customProgramCacheKey()
+  const key = programKey(material)
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     shader.fragmentShader = spotBackscatter(shader.fragmentShader)
   }
-  material.customProgramCacheKey = () => `${key}-backscatter`
+  material.customProgramCacheKey = () => `${key()}-backscatter`
 }
 
 export function beamRim(

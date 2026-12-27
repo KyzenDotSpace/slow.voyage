@@ -314,7 +314,7 @@ const sage: RoadsideKind = {
   size: [0.8, 1.6],
   solid: 0,
   glow: 1.5,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.3, 1.22, 1.12], fill: 1.8, dusk: 0.47 },
 }
 const blackbrush: RoadsideKind = {
   url: brushUrl,
@@ -323,7 +323,7 @@ const blackbrush: RoadsideKind = {
   size: [0.7, 1.3],
   solid: 0,
   glow: 1.5,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.6, 1.4, 1.15], fill: 1.8, dusk: 0.4 },
 }
 const rabbitbrushBloom: RoadsideKind = {
   url: rabbitbrushUrl,
@@ -331,6 +331,7 @@ const rabbitbrushBloom: RoadsideKind = {
   size: [0.7, 1.4],
   solid: 0,
   glow: 1.6,
+  grade: { ...dryPlant, tone: [1.5, 1.2, 1.05], fill: 1.8, dusk: 0.4 },
 }
 const rabbitbrush: RoadsideKind = {
   ...rabbitbrushBloom,
@@ -343,7 +344,7 @@ const yuccaDry: RoadsideKind = {
   size: [0.6, 1],
   solid: 0,
   glow: 1.7,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.4, 1.3, 1.15], fill: 1.8, dusk: 0.45 },
 }
 const yucca: RoadsideKind = {
   ...yuccaDry,
@@ -355,7 +356,7 @@ const pricklypear: RoadsideKind = {
   size: [0.6, 1.4],
   solid: 0,
   glow: 1.6,
-  grade: dryPlant,
+  grade: { ...dryPlant, tone: [1.45, 1.35, 1.2], fill: 1.8, dusk: 0.47 },
 }
 const hoodoo: RoadsideKind = { url: hoodooUrl, size: [4, 9], rock: true, solid: 0.3, rise: 1.03 }
 const arch: RoadsideKind = { url: archUrl, size: [14, 24], rock: true, solid: 0.46, rise: 0.66 }
@@ -540,17 +541,26 @@ export const canyon: Scene = {
   groundDetail: 2,
   leafage: {
     tone: [1.18, 1.14, 1.16],
-    turned: [1.45, 1.64, 1.95],
-    keep: 0.6,
-    flatten: 0.16,
+    turned: [2.95, 3, 2.85],
+    keep: 0.52,
+    flatten: 0.32,
     under: 0.56,
-    through: 0.4,
+    through: 0.5,
     evergreen: [0.8, 0.74, 0.76],
     shrub: [0.95, 0.96, 1.02],
     stem: [0.082, 0.056, 0.042],
-    variety: [0.15, 0.36],
+    kinds: {
+      broadleaf: [1.6, 1.6, 1.6],
+      spreading: [1.7, 1.7, 1.7],
+      bush: [1.27, 1.2, 1.12],
+      leafyBush: [1.42, 1.34, 1.26],
+      conifer: [2.6, 2.1, 1.75],
+    },
+    olive: 0.3,
+    fill: 1,
+    variety: [0.12, 0.2],
     crowded: 0.16,
-    dust: { tone: [0.56, 0.58, 0.47], cover: 0.42 },
+    dust: { tone: [0.6, 0.6, 0.45], cover: 0.42 },
     turf: {
       tone: [0.62, 0.92, 0.55],
       keep: 0.42,
