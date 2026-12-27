@@ -13,8 +13,23 @@ export const slopeCover = {
     tone: [1.3, 1.27, 1.18],
   },
   straw: 0.6,
+  turf: { edge: [0.41, 0.54], steep: [0.52, 0.67] },
+  shore: { weed: [0.35, 0.65], stone: [0.7, 1.1], tone: [0.03, 0.029, 0.011] },
   relief: 40,
   reach: [22, 40, 260, 420],
+} as const
+
+export const fjordWall = {
+  rock: [0.86, 0.8, 0.68],
+  green: {
+    height: [110, 420],
+    drift: [170, 110],
+    steep: [2.4, 4.6],
+    ledge: 3,
+    share: 0.92,
+    grass: [0.062, 0.078, 0.024],
+  },
+  wood: { height: [90, 300], drift: 160, edge: [0.47, 0.56], tone: [0.017, 0.029, 0.011] },
 } as const
 
 const number = (value: number) =>
@@ -34,6 +49,28 @@ function between(text: string, from: string, until: string, to: string) {
   const end = text.indexOf(until, start)
   if (start < 0 || end < 0) throw new Error(`The fjord has no part from ${from} to ${until}`)
   return text.slice(0, start) + to + text.slice(end)
+}
+
+function shore(text: string, until: string) {
+  const { weed, stone, tone } = slopeCover.shore
+  return between(
+    text,
+    'float shoreWet =',
+    until,
+    `float shoreLine = fieldHeight + (fieldVariation - 0.5) * 0.4 + (bankPebble - 0.5) * 0.2;
+  diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * (0.6 + bankPebble * 0.9), 0.75 - 0.75 * ${ramp(stone, 'shoreLine')});
+  diffuseColor.rgb = mix(diffuseColor.rgb, ${vector(tone)} * (0.5 + bankPebble), 0.92 - 0.92 * ${ramp(weed, 'shoreLine')});
+`,
+  )
+}
+
+function turf(text: string, mixed: string) {
+  const { edge, steep } = slopeCover.turf
+  return swapped(
+    text,
+    `${mixed}, rockBlend);`,
+    `${mixed}, rockBlend * (1.0 - ${ramp(edge, 'fieldClump * 0.55 + fieldHearth * 0.2 + fieldFold * 0.25')} * (1.0 - ${ramp(steep, 'fieldSlope')})));`,
+  )
 }
 
 function cover(grain: string, tuft: string) {
@@ -56,7 +93,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - coverFoot * ${number(slab.shade
 export function fjordGround(text: string) {
   const { reach, relief } = slopeCover
   const read = swapped(
-    text,
+    shore(turf(text, 'rockColor * sampledDiffuseColor.rgb'), '  if (fieldHeight > -0.018'),
     'if (fieldFar > 0.0 && !fieldCovered) {\n  diffuseColor.rgb *= mix(1.0, 0.62 + ',
     'float coverRead = fieldGrain;\nif (fieldFar > 0.0 && !fieldCovered) {\n  coverRead = mix(fieldGrain, ',
   )
@@ -80,9 +117,25 @@ if (coverNear > 0.0) sandRelief += (coverFine * (0.4 + coverHeath + coverFern) +
   )
 }
 
-export function fjordFar(text: string) {
-  const read = swapped(
+function wall(text: string) {
+  const { rock, green, wood } = fjordWall
+  return swapped(
     text,
+    '  float peakOpen =',
+    `  float wallGreen = (1.0 - ${ramp(green.height, `fieldHeight + (peakBroad - 0.5) * ${number(green.drift[0])} + (peakMiddle - 0.5) * ${number(green.drift[1])}`)}) * (1.0 - ${ramp(green.steep, `peakSteep + (peakFine - peakLedge * 0.5 - 0.25) * ${number(green.ledge)}`)}) * ${number(green.share)};
+  float wallWood = ${ramp(wood.edge, 'peakMiddle * 0.6 + peakFine * 0.4')} * (1.0 - ${ramp(wood.height, `fieldHeight + (peakBroad - 0.5) * ${number(wood.drift)}`)});
+  vec3 wallTone = mix(mix(${vector(green.grass)}, fieldDryGrass * 0.5, fieldDryness * 0.4), ${vector(wood.tone)}, wallWood) * (0.6 + peakFine * 0.8);
+  peakRock = mix(peakRock * ${vector(rock)}, wallTone, wallGreen);
+  peakRubble = mix(peakRubble, wallTone, wallGreen);
+  float peakOpen =`,
+  )
+}
+
+export function fjordFar(text: string) {
+  const walled = text.includes('  float peakOpen =') ? wall(text) : text
+  const turfed = turf(walled, `rockColor * ${number(0.8341)}`)
+  const read = swapped(
+    shore(turfed, '  float foamRise ='),
     'if (fieldFar > 0.0) diffuseColor.rgb *= mix(1.0, 0.62 + 0.76 * ',
     `float coverRead = ${number(slopeCover.tuft.mean)};
   if (fieldFar > 0.0) coverRead = mix(coverRead, `,

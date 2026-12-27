@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { peakLooks } from './far-peaks'
 import { type FarTraits, farFragment } from './far-shader'
-import { fjordFar, fjordGround } from './fjord-surface'
+import { fjordFar, fjordGround, fjordWall } from './fjord-surface'
 import { MeadowMaterial } from './ground'
 import { compiled, programsFor, sharedFor, spotsOf, surfaceNames } from './ground-probe'
 import { landscapeIds } from './landscapes'
@@ -139,6 +139,16 @@ test('a slope of the fjord carries grass, heath and bare slabs instead of one to
   expect(shares.fern).toBeGreaterThan(0.08)
   expect(shares.slab).toBeGreaterThan(0.01)
   expect(shares.slab).toBeLessThan(0.15)
+})
+
+test('the mountains of the fjord are green at the foot and bare above', () => {
+  const text = farText('fjord', 'summer')?.dressed ?? ''
+  expect(text).toContain('float wallGreen')
+  const { height, drift } = fjordWall.green
+  expect(height[1] + (drift[0] + drift[1]) / 2).toBeLessThan(600)
+  const [red, green, blue] = fjordWall.green.grass
+  expect(green).toBeGreaterThan(Math.max(red, blue))
+  expect(Math.max(...fjordWall.wood.tone)).toBeLessThan(green)
 })
 
 test('the fjord refuses a ground text it does not fit', () => {
