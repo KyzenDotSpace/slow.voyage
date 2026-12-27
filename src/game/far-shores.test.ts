@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { tickingClock } from './clock-fixture'
 import { FarShadows } from './far-shadows'
 import { FarShores, farCells, farShoreLayout, nearCovers } from './far-shores'
 import type { LoosePlaces } from './loose-places'
@@ -9,6 +10,7 @@ import { uploads } from './upload-desk'
 import { defaults, World } from './world'
 
 const leaf = 256
+const tick = 0.1
 
 const bytesOf = (values: THREE.TypedArray, end: number) =>
   Buffer.from(values.buffer, values.byteOffset, end * 4)
@@ -50,7 +52,7 @@ test('a house is left to the near scenery only where a shown near tile holds it'
 
 test('far lake shores carry villages past the scenery reach in one mesh, and none where near tiles show them', () => {
   const world = new World({ ...defaults, landscape: 'alpine' })
-  const far = new FarShores(world)
+  const far = new FarShores(world, tickingClock(tick))
   const s = 3000
   const x = world.road(s).x
   settle(far, x, s, [])
@@ -73,7 +75,7 @@ test('far lake shores carry villages past the scenery reach in one mesh, and non
 
 test('a rebuilt far shore keeps every house that stays in its place and writes only what changed', () => {
   const world = new World({ ...defaults, landscape: 'alpine' })
-  const far = new FarShores(world)
+  const far = new FarShores(world, tickingClock(tick))
   const s = 3000
   const x = world.road(s).x
   settle(far, x, s, [])
@@ -107,7 +109,7 @@ test('a rebuilt far shore keeps every house that stays in its place and writes o
 
 test('far shores never change in the frame in which far shadows change', () => {
   const world = new World({ ...defaults, landscape: 'alpine' })
-  const far = new FarShores(world)
+  const far = new FarShores(world, tickingClock(tick))
   const shadows = new FarShadows(new THREE.PlaneGeometry())
   const x = world.road(3000).x
   uploads.clear()
@@ -133,7 +135,7 @@ test('far shores never change in the frame in which far shadows change', () => {
 
 test('a long drive changes far shores in small parts, and a house that stays is always there once', () => {
   const world = new World({ ...defaults, landscape: 'forest' })
-  const far = new FarShores(world)
+  const far = new FarShores(world, tickingClock(tick))
   uploads.clear()
   uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
   const drawn = () => {
