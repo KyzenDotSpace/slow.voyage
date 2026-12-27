@@ -10,7 +10,7 @@ import { defaults, type Settings } from './world'
 
 const defines = { USE_MAP: '', USE_BUMPMAP: '', USE_NORMALMAP: '', USE_NORMALMAP_TANGENTSPACE: '' }
 const inputs =
-  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame; uniform mat4 viewMatrix;\n'
+  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame; uniform mat4 viewMatrix; uniform vec4 gl_FragCoord;\n'
 const kept = [
   'map_fragment',
   'normal_fragment_begin',
@@ -230,6 +230,7 @@ export function shaded(spot: Spot) {
       ...uniforms,
       ...samplers,
       viewMatrix: upright,
+      gl_FragCoord: [0, 0, 0, 1 / reach],
       originSteps: steps,
       corridorSpan: [1, 0],
       farWhole: whole,

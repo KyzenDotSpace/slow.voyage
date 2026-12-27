@@ -78,6 +78,7 @@ export interface Landed {
   grassMaterial: THREE.Material
   openMaterial: THREE.Material
   bladeMaterial: THREE.Material
+  roamingMaterial: THREE.Material
   foliage: { treeMaterial: THREE.Material; dustMaterial: THREE.Material }
 }
 
@@ -87,6 +88,7 @@ export function rankScene(land: Landed, water: THREE.Material, sky: THREE.Materi
   rankMaterial(land.grassMaterial, drawRank.verge)
   rankMaterial(land.openMaterial, drawRank.ground)
   rankMaterial(land.bladeMaterial, drawRank.blades)
+  rankMaterial(land.roamingMaterial, drawRank.blades)
   rankMaterial(land.foliage.treeMaterial, drawRank.plants)
   rankMaterial(land.foliage.dustMaterial, drawRank.plants)
   rankMaterial(water, drawRank.water)
