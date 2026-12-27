@@ -42,6 +42,8 @@ Up to land/25 none. Those full checks all passed at the first run. No file had t
 
 14 passed, 0 failed, 96 expectations. The tests took 173 s, the limit of the script is 360 s. No limit was changed. Both cases that failed on land/19 pass: "a failed terrain image shows a recoverable error" and "a car model and a terrain image that answer 503 once are fetched again".
 
+land/24-old-browser changes the browser tests, so they ran on it too: 15 passed, 0 failed, 98 expectations, in 187 s of 360 s. This is the tree of main at #464.
+
 ## b. The repair in the running game
 
 It holds. Software renderer, 640 by 360, high quality, day, seed 42, 200 km/h, forest and desert, chase and cockpit, over road metres 1,024 and 2,048. The clock is simulated, so both builds draw the same frames. Sheets: blur-forest-1024.jpg, blur-forest-2048.jpg, blur-desert-1024.jpg, blur-desert-2048.jpg. The red boxes show where the road was measured, the blue ones where the car was.
@@ -118,7 +120,7 @@ land/21 adds one matrix product and two additions at each origin step, once ever
 
 ## Not tested
 
-- The browser tests and drives on land/22 and later. Only their full checks were run.
+- The browser tests on the other branches from land/22 on, and drives on any of them. Only their full checks were run.
 - The full check with the two patches.
 - The blur at the Ultra level. All drives used the high level. The code gives both the same call.
 - Night, rain and other landscapes.
