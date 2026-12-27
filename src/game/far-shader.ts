@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { desertFar } from './desert-surface'
+import { desertFar, duneTurn } from './desert-surface'
 import { farGroundShader } from './far-ground'
 import {
   farPeaks,
@@ -509,7 +509,7 @@ vec3 nonPerturbedNormal = normal;`,
   )
   .replace(
     '#include <normal_fragment_maps>',
-    `if (rockBlend > 0.0 && dot(farTurn, farTurn) > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(farTurn, 0.0)).xyz), rockBlend));\n${traits.mountains ? peakTurn : ''}`,
+    `if (rockBlend > 0.0 && dot(farTurn, farTurn) > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(farTurn, 0.0)).xyz), rockBlend));\n${traits.mountains ? peakTurn : ''}${traits.look === peakLooks.desert ? duneTurn : ''}`,
   )
   .replace('#include <lights_fragment_begin>', farLights(chunks.lights_fragment_begin))
   .replace(

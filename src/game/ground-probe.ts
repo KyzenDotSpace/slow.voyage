@@ -27,7 +27,7 @@ export const wideNames = [
 const vertexInputs =
   'uniform mat4 modelMatrix; uniform vec3 cameraPosition; attribute vec3 position; attribute vec3 normal;\n'
 export const pixelInputs =
-  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame;\n'
+  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame; uniform mat4 viewMatrix;\n'
 export const kept = [
   'map_fragment',
   'normal_fragment_begin',
@@ -283,6 +283,7 @@ export function spotsOf(
   const { material } = compiled(settings)
   const uniforms: Record<string, unknown> = {
     originSteps: 0,
+    viewMatrix: identity,
     bumpScale: 0.02,
     terrainLightFrame: [0, 0, 0, 0],
   }

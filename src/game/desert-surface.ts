@@ -39,7 +39,9 @@ export const duneLook = {
   wind: [0.8, 0.6],
   band: 0.42,
   bend: 5,
-  bandTone: 0.17,
+  bandTone: 0.12,
+  bandTilt: 0.2,
+  tilted: [50, 120],
   streak: 0.45,
   fall: 0.05,
   streakTone: 0.5,
@@ -89,11 +91,17 @@ export function dryTinted(text: string) {
 const [windX, windZ] = duneLook.wind
 
 const dunes = `float duneFacing = dot(fieldNormal.xz, ${vector(duneLook.wind)});
-  float duneSlip = smoothstep(0.08, 0.3, -duneFacing);
+  float duneSlip = smoothstep(0.09, 0.2, -duneFacing);
   float duneBare = smoothstep(0.008, 0.07, fieldSlope) * (1.0 - duneSlip);
   float dunePhase = dot(fieldPosition, ${vector(duneLook.wind)}) * ${number(duneLook.band)} + originPhase(${number(windZ * duneLook.band)}) + fieldHearth * ${number(duneLook.bend)};
-  float duneBand = duneBare > 0.0 ? (sin(dunePhase) * 0.6 + sin(dunePhase * 0.27 + fieldClump * 4.0)) * duneBare * (1.0 - smoothstep(0.5, 1.8, fwidth(dunePhase))) : 0.0;
+  if (duneBare > 0.0) {
+    float duneWidth = fwidth(dunePhase);
+    duneBand = (sin(dunePhase) * 0.6 * (1.0 - smoothstep(0.5, 1.8, duneWidth)) + sin(dunePhase * 0.27 + fieldClump * 4.0) * (1.0 - smoothstep(1.8, 6.0, duneWidth))) * duneBare;
+  }
   diffuseColor.rgb *= mix(vec3(1.0 + duneBand * ${number(duneLook.bandTone)}), ${vector(duneLook.slip)}, duneSlip) * mix(vec3(1.0), ${vector(duneLook.scoured)}, duneBare);
+`
+
+export const duneTurn = `if (duneBand != 0.0 && fieldReach > ${number(duneLook.tilted[0])}) normal = normalize(normal + (viewMatrix * vec4(${number(windX)}, 0.0, ${number(windZ)}, 0.0)).xyz * duneBand * (1.0 - rockBlend) * ${ramp(duneLook.tilted, 'fieldReach')} * ${number(duneLook.bandTilt)});
 `
 
 const plains = `if (fieldSand > 0.0) {
@@ -101,13 +109,15 @@ const plains = `if (fieldSand > 0.0) {
   if (desertNear > 0.0) {
     if (duneSlip > 0.0 && rockBlend < 1.0 && fieldReach > 20.0) diffuseColor.rgb *= 1.0 + (fieldGrainKept(vec2(dot(fieldPosition, ${vector([-windZ, windX])}) * ${number(duneLook.streak)}, fieldHeight * ${number(duneLook.fall)}), vec2(${number(windX * duneLook.streak)}, 0.0), 1.6) - 0.5) * ${number(duneLook.streakTone)} * duneSlip * desertNear;
     float desertStony = ${ramp(plainLook.stony, 'fieldHearth * 0.35 + fieldClump * 0.65 + fieldVariationFine * 1.8 + fieldGrain * 0.45 - 0.384')} * (1.0 - smoothstep(0.03, 0.14, fieldSlope)) * desertNear;
-    float desertGrit = 1.0 - smoothstep(40.0, 62.0, fieldReach);
     float desertCrust = ${ramp(plainLook.crust, 'fieldWorn')} * (1.0 - ${ramp(plainLook.flat, 'fieldSlope')}) * (1.0 - desertStony) * desertNear;
-    float desertStone = desertStony > 0.0 && desertGrit > 0.0 ? mix(0.5, stoneAt(fieldPosition * 0.13 + originCarry(vec2(0.0, 0.13))), desertGrit) : 0.5;
-    vec3 desertLag = mix(fieldRock, fieldGravel, desertStone * desertStone * 0.9 + fieldGrain * 0.35) * ${vector(plainLook.varnish)} * sampledDiffuseColor.rgb;
-    diffuseColor.rgb = mix(mix(diffuseColor.rgb, fieldDryGrass * sampledDiffuseColor.rgb, ${number(plainLook.sand)} * desertNear), desertLag, desertStony * ${number(plainLook.gravel)});
-    diffuseColor.rgb = mix(diffuseColor.rgb, fieldGravel * sampledDiffuseColor.rgb * (0.85 + fieldGrain * 0.25), desertCrust * 0.75);
-    float sandOpen = (1.0 - smoothstep(14.0, 48.0, fieldReach)) * (1.0 - desertStony - desertCrust) * (1.0 - duneSlip) * (1.0 - rockBlend);
+    diffuseColor.rgb = mix(diffuseColor.rgb, fieldDryGrass * sampledDiffuseColor.rgb, ${number(plainLook.sand)} * desertNear);
+    if (desertStony > 0.0) {
+      float desertGrit = 1.0 - smoothstep(40.0, 62.0, fieldReach);
+      float desertStone = desertGrit > 0.0 ? mix(0.5, stoneAt(fieldPosition * 0.13 + originCarry(vec2(0.0, 0.13))), desertGrit) : 0.5;
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(fieldRock, fieldGravel, desertStone * desertStone * 0.9 + fieldGrain * 0.35) * ${vector(plainLook.varnish)} * sampledDiffuseColor.rgb, desertStony * ${number(plainLook.gravel)});
+    }
+    if (desertCrust > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, fieldGravel * sampledDiffuseColor.rgb * (0.85 + fieldGrain * 0.25), desertCrust * 0.75);
+    float sandOpen = fieldReach < 48.0 ? (1.0 - smoothstep(14.0, 48.0, fieldReach)) * (1.0 - desertStony - desertCrust) * (1.0 - duneSlip) * (1.0 - rockBlend) : 0.0;
     if (sandOpen > 0.0) {
       float sandPhase = dot(fieldPosition, ${vector(duneLook.wind)}) * ${number(duneLook.ripple)} + originPhase(${number(windZ * duneLook.ripple)})
         + fieldVariationAt(fieldPosition * 9.0 + vec2(3.0, 77.0), vec2(0.0, 9.0)) * 6.0 + fieldClump * 9.0;
@@ -140,6 +150,12 @@ export function desertGround(shader: { fragmentShader: string }) {
     '0.06',
   )
   dry = between(dry, 'float fieldHeightWidth =', 'float fieldSwardFar = 0.0;', '')
+  dry = swapped(dry, 'float sandRelief = 0.0;', 'float sandRelief = 0.0;\nfloat duneBand = 0.0;')
+  dry = swapped(
+    dry,
+    'if (sandRelief > 0.0) {\n  float sandHeight',
+    `${duneTurn}if (sandRelief > 0.0) {\n  float sandHeight`,
+  )
   shader.fragmentShader = swapped(
     dry,
     'float gravelBlend = 1.0 - smoothstep(-0.07, 0.09, gravelEdge);',
@@ -148,10 +164,11 @@ export function desertGround(shader: { fragmentShader: string }) {
 }
 
 export function desertFar(text: string) {
-  return between(
+  const dressed = between(
     between(dryTinted(text), 'float fieldScrub =', '  float fieldLoose =', ''),
     'float sandLee =',
     '  if (fieldScree > 0.0',
     dunes,
   )
+  return `float duneBand = 0.0;\n${dressed}${text.includes('float peakShare') ? '\nduneBand *= 1.0 - peakShare;' : ''}`
 }
