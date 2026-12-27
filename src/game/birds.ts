@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Landscape } from './landscapes'
 import { originLayout } from './origin'
+import { sendFirst } from './send-first'
 import { random, type Weather, type World } from './world'
 
 export const birdLayout = {
@@ -278,9 +279,9 @@ export class Birds {
       }
     }
     this.mesh.count = index
-    this.mesh.instanceMatrix.needsUpdate = true
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
-    this.flap.needsUpdate = true
+    sendFirst(this.mesh.instanceMatrix, index)
+    sendFirst(this.mesh.instanceColor, index)
+    sendFirst(this.flap, index)
   }
 
   dispose() {

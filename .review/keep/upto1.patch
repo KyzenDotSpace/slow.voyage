@@ -1,0 +1,263 @@
+diff --git a/src/game/cast.test.ts b/src/game/cast.test.ts
+index 53cedef..20c57d9 100644
+--- a/src/game/cast.test.ts
++++ b/src/game/cast.test.ts
+@@ -207,6 +207,13 @@ test('a walker made of six coloured parts is drawn as one skinned mesh with the
+     )
+     expect(shader.fragmentShader).toContain('vec4( vCastTone, opacity )')
+     expect(shader.vertexShader).toContain('vCastTone = castTones[int(castPart)]')
++    expect(`${shader.vertexShader}${shader.fragmentShader}`).not.toContain('flat varying')
++    const order = fused.geometry.getIndex()
++    for (let corner = 0; order && corner < order.count; corner += 3) {
++      const first = parts.getX(order.getX(corner))
++      expect(parts.getX(order.getX(corner + 1))).toBe(first)
++      expect(parts.getX(order.getX(corner + 2))).toBe(first)
++    }
+   }
+ })
+ 
+diff --git a/src/game/cast.ts b/src/game/cast.ts
+index 6b72143..bf344f1 100644
+--- a/src/game/cast.ts
++++ b/src/game/cast.ts
+@@ -155,14 +155,14 @@ export function partsMaterial(source: THREE.MeshStandardMaterial, tones: THREE.C
+     shader.vertexShader = shader.vertexShader
+       .replace(
+         '#include <common>',
+-        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nflat varying vec3 vCastTone;`,
++        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nvarying vec3 vCastTone;`,
+       )
+       .replace(
+         '#include <begin_vertex>',
+         '#include <begin_vertex>\nvCastTone = castTones[int(castPart)];',
+       )
+     shader.fragmentShader = shader.fragmentShader
+-      .replace('#include <common>', '#include <common>\nflat varying vec3 vCastTone;')
++      .replace('#include <common>', '#include <common>\nvarying vec3 vCastTone;')
+       .replace(
+         'vec4 diffuseColor = vec4( diffuse, opacity );',
+         'vec4 diffuseColor = vec4( vCastTone, opacity );',
+diff --git a/src/game/long-drive.test.ts b/src/game/long-drive.test.ts
+index 566edc9..862d9a2 100644
+--- a/src/game/long-drive.test.ts
++++ b/src/game/long-drive.test.ts
+@@ -78,22 +78,40 @@ test.each(['forest', 'jungle'] as const)(
+   },
+ )
+ 
+-test('the meadow of a tunnel tile without a blade asks for no shader program and no upload', () => {
+-  const world = new World({ ...defaults, landscape: 'forest' })
+-  const terrain = new Terrain(new THREE.Scene(), world, 'high', false)
+-  if (terrain.boulders) terrain.boulders.failed = false
+-  const meadows = [3, 104].map((id) => {
+-    const group = new StaticGroup()
+-    finished(terrain.buildTile(id, groundLayout.fullRows, group))
+-    return group.getObjectByName('meadow') as THREE.InstancedMesh
+-  }) as [THREE.InstancedMesh, THREE.InstancedMesh]
+-  const [open, tunnel] = meadows
+-  expect(open.count).toBeGreaterThan(0)
+-  expect(open.instanceColor).not.toBeNull()
+-  expect(open.layers.mask).toBe(1)
+-  expect(tunnel.count).toBe(0)
+-  expect(tunnel.layers.mask).toBe(0)
+-})
++test.each([
++  ['a graphics card', false],
++  ['the software renderer', true],
++] as const)(
++  'the meadow of a tunnel tile without a blade asks for no shader program and no upload on %s',
++  (_, software) => {
++    const world = new World({ ...defaults, landscape: 'forest' })
++    const terrain = new Terrain(new THREE.Scene(), world, 'high', software)
++    if (terrain.boulders) terrain.boulders.failed = false
++    const [open, tunnel] = [3, 104].map((id) => {
++      const group = new StaticGroup()
++      finished(terrain.buildTile(id, groundLayout.fullRows, group))
++      const meadow = group.getObjectByName('meadow')
++      if (!meadow) throw new Error(`tile ${id} has no meadow`)
++      expect(meadow).toBe(group.userData.grass)
++      const blades: THREE.InstancedMesh[] = []
++      meadow.traverse((part) => {
++        if (part instanceof THREE.InstancedMesh) blades.push(part)
++      })
++      return blades
++    }) as [THREE.InstancedMesh[], THREE.InstancedMesh[]]
++    expect(open.length).toBeGreaterThan(0)
++    for (const mesh of open) {
++      expect(mesh.count).toBeGreaterThan(0)
++      expect(mesh.instanceColor).not.toBeNull()
++      expect(mesh.layers.mask).toBe(1)
++    }
++    expect(tunnel.length).toBe(software ? 1 : 0)
++    for (const mesh of tunnel) {
++      expect(mesh.count).toBe(0)
++      expect(mesh.layers.mask).toBe(0)
++    }
++  },
++)
+ 
+ test('a shape that is thrown away before it was ever shown leaves the batch too', () => {
+   const scene = new THREE.Scene()
+diff --git a/src/game/traffic-look.test.ts b/src/game/traffic-look.test.ts
+index 1e85d99..d4a5388 100644
+--- a/src/game/traffic-look.test.ts
++++ b/src/game/traffic-look.test.ts
+@@ -27,6 +27,7 @@ import {
+   trafficMaterial,
+ } from './traffic-look'
+ import { loadModels, readModel } from './traffic-trials'
++import { random } from './world'
+ 
+ beforeAll(loadModels)
+ 
+@@ -321,3 +322,83 @@ test('the dark under a car deepens at night and keeps its daylight strength', ()
+   expect(shadeDepth(1)).toBeCloseTo(fleetShade.dark)
+   expect(shadeDepth(0.5)).toBeGreaterThan(shadeDepth(0))
+ })
++
++function compiledLook() {
++  const { material } = trafficMaterial()
++  const shader = {
++    uniforms: {} as Record<string, THREE.IUniform>,
++    vertexShader: THREE.ShaderLib.physical.vertexShader,
++    fragmentShader: THREE.ShaderLib.physical.fragmentShader,
++  }
++  material.onBeforeCompile(
++    shader as THREE.WebGLProgramParametersWithUniforms,
++    undefined as unknown as THREE.WebGLRenderer,
++  )
++  material.dispose()
++  return shader
++}
++
++function runs(source: string, inputs: string, output: string) {
++  const plain = source
++    .replace(/\b(float|vec2|vec3|vec4) (\w+) = /g, 'const $2 = ')
++    .replace(/\bfloor\(tone\.rgb\)/g, '{ r: floor(tone.r), g: floor(tone.g), b: floor(tone.b) }')
++    .replace(/\bfloor\(trafficCode \+ 0\.5\)/g, 'trafficCode.map((value) => floor(value + 0.5))')
++    .replace(/\bvec[24]\(/g, 'list(')
++    .replace(
++      /trafficWhole\.([xyzw])/g,
++      (_, axis: string) => `trafficWhole[${'xyzw'.indexOf(axis)}]`,
++    )
++  return new Function(
++    inputs,
++    `const floor = Math.floor; const mod = (a, b) => a - b * Math.floor(a / b); const list = (...values) => values; ${plain}; ${output}`,
++  ) as (value: unknown) => unknown
++}
++
++test('paint, lamps, dirt and fade reach every pixel exactly, however the card blends equal corners', () => {
++  const { vertexShader, fragmentShader } = compiledLook()
++  for (const text of [vertexShader, fragmentShader]) expect(text).not.toMatch(/\bflat\b/)
++  const packing = /vec4 trafficPacked\(vec4 tone\) \{([^}]*)\}/.exec(vertexShader)?.[1] ?? ''
++  const from = fragmentShader.indexOf('vec4 trafficWhole')
++  const reading = fragmentShader
++    .slice(from, fragmentShader.indexOf('float trafficRough'))
++    .replace(/if \(trafficFade[\s\S]*?\n\}/, '')
++  const pack = runs(packing, 'tone', '') as (tone: unknown) => number[]
++  const read = runs(
++    reading,
++    'trafficCode',
++    'return { flags: trafficFlags, fade: trafficFade, trait: trafficTrait, head: trafficHead, tail: trafficTail, brake: trafficBrake, left: trafficLeft, right: trafficRight }',
++  )
++  const roll = random(77)
++  const spread = (steps: number) => Math.round(roll() * steps) / steps
++  const target = new THREE.Vector4()
++  for (let round = 0; round < 4000; round++) {
++    const look = {
++      paint: new THREE.Color(roll(), roll(), roll()),
++      dirt: spread(63),
++      seed: Math.floor(roll() * 256),
++      metallic: roll() > 0.5,
++      driven: roll() > 0.5,
++      head: spread(63),
++      tail: spread(63),
++      brake: spread(63),
++      left: spread(7),
++      right: spread(7),
++    }
++    const fade = Math.round(spread(32) * 32 - 16) / 16
++    packTone(target, look, fade)
++    const [x, y, z, w] = target.toArray().map(Math.fround) as [number, number, number, number]
++    const sent = pack({ r: x, g: y, b: z, a: w })
++    for (const value of sent) expect(value).toBeLessThan(2 ** 14)
++    const blended = sent.map((value) => Math.fround(value * (1 + (roll() - 0.5) * 2e-5)))
++    expect(read(blended)).toEqual({
++      flags: (look.metallic ? 1 : 0) + (look.driven ? 2 : 0),
++      fade,
++      trait: [Math.round(look.dirt * 63), look.seed],
++      head: look.head,
++      tail: look.tail,
++      brake: look.brake,
++      left: look.left,
++      right: look.right,
++    })
++  }
++})
+diff --git a/src/game/traffic-look.ts b/src/game/traffic-look.ts
+index a23f545..9172b15 100644
+--- a/src/game/traffic-look.ts
++++ b/src/game/traffic-look.ts
+@@ -425,15 +425,22 @@ attribute vec4 _surface;
+ varying vec4 trafficSurface;
+ varying vec3 trafficSpot;
+ varying vec3 trafficSight;
+-flat varying vec4 trafficTone;
++varying vec4 trafficCode;
++vec4 trafficPacked(vec4 tone) {
++  vec3 whole = floor(tone.rgb);
++  float lamps = floor(tone.a / 4096.0);
++  float extra = floor(whole.b / 4.0);
++  return vec4(lamps, tone.a - lamps * 4096.0, whole.r + 64.0 * (whole.b - extra * 4.0), whole.g + 256.0 * extra);
++}
+ `
+ 
+ const lookColor = `
+ trafficSurface = _surface;
+-trafficTone = vec4(0.0, 0.0, 130.0, 0.0);
++vec4 trafficTone = vec4(0.0, 0.0, 130.0, 0.0);
+ #ifdef USE_BATCHING_COLOR
+   trafficTone = getBatchingColor(getIndirectIndex(gl_DrawID));
+ #endif
++trafficCode = trafficPacked(trafficTone);
+ vColor = vec4(color * mix(vec3(1.0), fract(trafficTone.rgb) / 0.99, _surface.x), 1.0);
+ `
+ 
+@@ -451,7 +458,7 @@ const lookCommon = `
+ varying vec4 trafficSurface;
+ varying vec3 trafficSpot;
+ varying vec3 trafficSight;
+-flat varying vec4 trafficTone;
++varying vec4 trafficCode;
+ uniform vec3 trafficDust;
+ uniform float trafficWet;
+ uniform float trafficDriver;
+@@ -479,18 +486,20 @@ float trafficBit(float glyph, vec2 cell) {
+ 
+ const lookSurface = `
+ float trafficKind = floor(trafficSurface.y * 7.96875 + 0.5);
+-vec3 trafficTrait = floor(trafficTone.rgb);
+-float trafficFlags = mod(trafficTrait.b, 4.0);
+-float trafficFade = floor(trafficTrait.b / 4.0) / ${fadeCodes.toFixed(1)} - 1.0;
++vec4 trafficWhole = floor(trafficCode + 0.5);
++float trafficFlags = floor(trafficWhole.z / 64.0);
++float trafficExtra = floor(trafficWhole.w / 256.0);
++vec2 trafficTrait = vec2(trafficWhole.z - 64.0 * trafficFlags, trafficWhole.w - 256.0 * trafficExtra);
++float trafficFade = trafficExtra / ${fadeCodes.toFixed(1)} - 1.0;
+ if (trafficFade < 1.0) {
+   float trafficDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+   if (trafficFade >= 0.0 ? trafficDither >= trafficFade : trafficDither < 1.0 + trafficFade) discard;
+ }
+-float trafficRight = mod(trafficTone.a, 8.0) / 7.0;
+-float trafficLeft = mod(floor(trafficTone.a / 8.0), 8.0) / 7.0;
+-float trafficBrake = mod(floor(trafficTone.a / 64.0), 64.0) / 63.0;
+-float trafficTail = mod(floor(trafficTone.a / 4096.0), 64.0) / 63.0;
+-float trafficHead = floor(trafficTone.a / 262144.0) / 63.0;
++float trafficRight = mod(trafficWhole.y, 8.0) / 7.0;
++float trafficLeft = mod(floor(trafficWhole.y / 8.0), 8.0) / 7.0;
++float trafficBrake = floor(trafficWhole.y / 64.0) / 63.0;
++float trafficTail = mod(trafficWhole.x, 64.0) / 63.0;
++float trafficHead = floor(trafficWhole.x / 64.0) / 63.0;
+ float trafficRough = trafficSurface.z;
+ float trafficMetal = trafficSurface.w;
+ float trafficCoat = 0.0;

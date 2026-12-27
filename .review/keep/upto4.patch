@@ -1,0 +1,2869 @@
+diff --git a/src/game/birds.test.ts b/src/game/birds.test.ts
+index 93c1834..21cc46d 100644
+--- a/src/game/birds.test.ts
++++ b/src/game/birds.test.ts
+@@ -20,6 +20,9 @@ test('flocks circle ahead in clear daylight and vanish at night or in rain', ()
+   expect(birds.mesh.visible).toBe(true)
+   expect(birds.mesh.count).toBeGreaterThanOrEqual(birdLayout.flocks.high * birdLayout.members.least)
+   expect(birds.mesh.count).toBeLessThanOrEqual(birds.mesh.instanceMatrix.count)
++  expect(birds.mesh.instanceMatrix.updateRanges).toEqual([
++    { start: 0, count: birds.mesh.count * 16 },
++  ])
+   birds.setDaylight(false)
+   birds.update(11, 500)
+   expect(birds.mesh.visible).toBe(false)
+diff --git a/src/game/birds.ts b/src/game/birds.ts
+index 72a141d..343ef50 100644
+--- a/src/game/birds.ts
++++ b/src/game/birds.ts
+@@ -1,6 +1,7 @@
+ import * as THREE from 'three'
+ import type { Landscape } from './landscapes'
+ import { originLayout } from './origin'
++import { sendFirst } from './send-first'
+ import { random, type Weather, type World } from './world'
+ 
+ export const birdLayout = {
+@@ -278,9 +279,9 @@ export class Birds {
+       }
+     }
+     this.mesh.count = index
+-    this.mesh.instanceMatrix.needsUpdate = true
+-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+-    this.flap.needsUpdate = true
++    sendFirst(this.mesh.instanceMatrix, index)
++    sendFirst(this.mesh.instanceColor, index)
++    sendFirst(this.flap, index)
+   }
+ 
+   dispose() {
+diff --git a/src/game/cast-sight.test.ts b/src/game/cast-sight.test.ts
+index 527f150..99db596 100644
+--- a/src/game/cast-sight.test.ts
++++ b/src/game/cast-sight.test.ts
+@@ -1,6 +1,6 @@
+ import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
+-import { CastBones } from './cast'
++import { poseBones } from './cast'
+ import { CastSight } from './cast-sight'
+ import { random } from './world'
+ 
+@@ -58,7 +58,7 @@ test('nobody who touches the picture or the shadow map is left out', () => {
+   expect(spared).toBeGreaterThan(kept)
+ })
+ 
+-test('bones match the plain skeleton and rest until they move', () => {
++test('the written bones match the plain skeleton in every bit', () => {
+   const rng = random(9)
+   const bones = Array.from({ length: 6 }, () => new THREE.Bone())
+   const pose = () => {
+@@ -71,18 +71,12 @@ test('bones match the plain skeleton and rest until they move', () => {
+   }
+   pose()
+   const plain = new THREE.Skeleton(bones)
+-  const quick = new THREE.Skeleton(bones)
+-  const held = new CastBones(quick)
+-  pose()
+-  plain.update()
+-  quick.update()
+-  expect(quick.boneMatrices).toEqual(plain.boneMatrices)
+-  const before = [...(quick.boneMatrices ?? [])]
+-  pose()
+-  quick.update()
+-  expect([...(quick.boneMatrices ?? [])]).toEqual(before)
+-  held.stale = true
+-  quick.update()
+-  plain.update()
+-  expect(quick.boneMatrices).toEqual(plain.boneMatrices)
++  const written = new Float32Array(16 + 6 * 16)
++  for (let round = 0; round < 3; round++) {
++    pose()
++    plain.update()
++    poseBones(plain, written, 16)
++    expect([...written.subarray(16)]).toEqual([...(plain.boneMatrices ?? [])].slice(0, 96))
++    expect(written.subarray(0, 16).every((value) => value === 0)).toBe(true)
++  }
+ })
+diff --git a/src/game/cast.test.ts b/src/game/cast.test.ts
+index 53cedef..d49808d 100644
+--- a/src/game/cast.test.ts
++++ b/src/game/cast.test.ts
+@@ -207,6 +207,13 @@ test('a walker made of six coloured parts is drawn as one skinned mesh with the
+     )
+     expect(shader.fragmentShader).toContain('vec4( vCastTone, opacity )')
+     expect(shader.vertexShader).toContain('vCastTone = castTones[int(castPart)]')
++    expect(`${shader.vertexShader}${shader.fragmentShader}`).not.toContain('flat varying')
++    const order = fused.geometry.getIndex()
++    for (let corner = 0; order && corner < order.count; corner += 3) {
++      const first = parts.getX(order.getX(corner))
++      expect(parts.getX(order.getX(corner + 1))).toBe(first)
++      expect(parts.getX(order.getX(corner + 2))).toBe(first)
++    }
+   }
+ })
+ 
+@@ -235,10 +242,10 @@ test('models for company ahead are copied one a frame and stay unseen until they
+   let frames = 0
+   while (!cast.rehearse(herd)) {
+     frames++
+-    expect(cast.group.children.length).toBe(frames)
++    expect(cast.stage.children.length).toBe(frames)
+   }
+   expect(frames).toBe(herd.length)
+-  expect(cast.group.children.every((root) => !root.visible)).toBe(true)
++  expect(cast.stage.children.every((root) => !root.visible)).toBe(true)
+   cast.begin()
+   for (const member of herd)
+     cast.place(
+@@ -261,7 +268,7 @@ test('models for company ahead are copied one a frame and stay unseen until they
+       200,
+     )
+   cast.end()
+-  expect(cast.group.children.length).toBe(herd.length)
+-  expect(cast.group.children.every((root) => root.visible)).toBe(true)
++  expect(cast.stage.children.length).toBe(herd.length)
++  expect(cast.stage.children.every((root) => root.visible)).toBe(true)
+   expect(cast.rehearse(herd)).toBe(true)
+ })
+diff --git a/src/game/cast.ts b/src/game/cast.ts
+index 6b72143..ec774e8 100644
+--- a/src/game/cast.ts
++++ b/src/game/cast.ts
+@@ -11,8 +11,9 @@ import sheepUrl from '../assets/models/sheep.glb?url'
+ import womanUrl from '../assets/models/woman.glb?url'
+ import { CastSight } from './cast-sight'
+ import type { Creature } from './creatures'
++import { Crowd, crowdDepth } from './crowd'
++import { castShapes, castStep, leanSoon } from './far-cast'
+ import type { Member, Placed, Stage } from './life'
+-import { shadowLayer } from './shadow-layer'
+ import { modelLoader } from './steady-load'
+ 
+ export const castSources: {
+@@ -71,6 +72,13 @@ export function restClip(root: THREE.Object3D, name: string) {
+ }
+ 
+ export function standing(root: THREE.Object3D) {
++  const bounds = boundsOf(root)
++  return bounds.isEmpty()
++    ? { height: 0, base: 0 }
++    : { height: bounds.max.y - bounds.min.y, base: bounds.min.y }
++}
++
++function boundsOf(root: THREE.Object3D) {
+   root.updateMatrixWorld(true)
+   const bounds = new THREE.Box3()
+   root.traverse((part) => {
+@@ -79,9 +87,7 @@ export function standing(root: THREE.Object3D) {
+       if (part.boundingBox) bounds.union(part.boundingBox.clone().applyMatrix4(part.matrixWorld))
+     } else if (part instanceof THREE.Mesh) bounds.expandByObject(part)
+   })
+-  return bounds.isEmpty()
+-    ? { height: 0, base: 0 }
+-    : { height: bounds.max.y - bounds.min.y, base: bounds.min.y }
++  return bounds
+ }
+ 
+ export function stridePace(root: THREE.Object3D, clip: THREE.AnimationClip, samples = 48) {
+@@ -155,14 +161,14 @@ export function partsMaterial(source: THREE.MeshStandardMaterial, tones: THREE.C
+     shader.vertexShader = shader.vertexShader
+       .replace(
+         '#include <common>',
+-        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nflat varying vec3 vCastTone;`,
++        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nvarying vec3 vCastTone;`,
+       )
+       .replace(
+         '#include <begin_vertex>',
+         '#include <begin_vertex>\nvCastTone = castTones[int(castPart)];',
+       )
+     shader.fragmentShader = shader.fragmentShader
+-      .replace('#include <common>', '#include <common>\nflat varying vec3 vCastTone;')
++      .replace('#include <common>', '#include <common>\nvarying vec3 vCastTone;')
+       .replace(
+         'vec4 diffuseColor = vec4( diffuse, opacity );',
+         'vec4 diffuseColor = vec4( vCastTone, opacity );',
+@@ -278,6 +284,16 @@ interface Template {
+   pace: Map<string, number>
+ }
+ 
++type Skinned = THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
++
++function skinnedPart(root: THREE.Object3D) {
++  const found: Skinned[] = []
++  root.traverse((part) => {
++    if (part instanceof THREE.SkinnedMesh) found.push(part as Skinned)
++  })
++  return found[0] ?? null
++}
++
+ interface Tone {
+   color: THREE.Color
+   base: THREE.Color
+@@ -292,14 +308,14 @@ interface Actor {
+   dyed: (Tone | undefined)[]
+   tones: Tone[]
+   shade: number
+-  owned: THREE.Material[]
+-  meshes: THREE.Mesh[]
++  step: number
+   shaded: boolean
+   owed: number
+   idle: number
+-  bones: CastBones[]
++  skeleton: THREE.Skeleton | null
+   size: number
+   posed: boolean
++  stale: boolean
+ }
+ 
+ export const castReach = { swing: 1.5, spare: 0.5 }
+@@ -325,35 +341,27 @@ export function reachOf(root: THREE.Object3D) {
+   return far * castReach.swing
+ }
+ 
+-export class CastBones {
+-  stale = true
+-
+-  constructor(private skeleton: THREE.Skeleton) {
+-    skeleton.update = () => this.settle()
+-  }
+-
+-  settle() {
+-    const { bones, boneInverses, boneMatrices, boneTexture } = this.skeleton
+-    if (!this.stale || !boneMatrices) return
+-    this.stale = false
+-    for (let index = 0; index < bones.length; index++) {
+-      const a = (bones[index] as THREE.Bone).matrixWorld.elements
+-      const b = (boneInverses[index] as THREE.Matrix4).elements
+-      const at = index * 16
+-      for (let row = 0; row < 4; row++) {
+-        const a1 = a[row] as number
+-        const a2 = a[row + 4] as number
+-        const a3 = a[row + 8] as number
+-        const a4 = a[row + 12] as number
+-        for (let column = 0; column < 16; column += 4)
+-          boneMatrices[at + column + row] =
+-            a1 * (b[column] as number) +
+-            a2 * (b[column + 1] as number) +
+-            a3 * (b[column + 2] as number) +
+-            a4 * (b[column + 3] as number)
+-      }
++export function poseBones(
++  { bones, boneInverses }: THREE.Skeleton,
++  into: Float32Array,
++  from: number,
++) {
++  for (let index = 0; index < bones.length; index++) {
++    const a = (bones[index] as THREE.Bone).matrixWorld.elements
++    const b = (boneInverses[index] as THREE.Matrix4).elements
++    const at = from + index * 16
++    for (let row = 0; row < 4; row++) {
++      const a1 = a[row] as number
++      const a2 = a[row + 4] as number
++      const a3 = a[row + 8] as number
++      const a4 = a[row + 12] as number
++      for (let column = 0; column < 16; column += 4)
++        into[at + column + row] =
++          a1 * (b[column] as number) +
++          a2 * (b[column + 1] as number) +
++          a3 * (b[column + 2] as number) +
++          a4 * (b[column + 3] as number)
+     }
+-    if (boneTexture) boneTexture.needsUpdate = true
+   }
+ }
+ 
+@@ -374,6 +382,9 @@ class CastGroup extends THREE.Group {
+ 
+ export class Cast implements Stage {
+   group = new CastGroup()
++  readonly stage = new THREE.Group()
++  private crowds = new Map<Template, Crowd>()
++  private depth = crowdDepth()
+   private sight = new CastSight()
+   private templates = new Map<Creature, Template[]>()
+   private actors = new Map<Template, Actor[]>()
+@@ -384,32 +395,62 @@ export class Cast implements Stage {
+   warm?: (actor: THREE.Object3D) => void
+   constructor() {
+     this.group.settle = (force) => this.settle(force)
++    this.stage.name = 'cast-stage'
++    this.stage.visible = false
++    this.group.add(this.stage)
+   }
+   cull(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) {
+     this.sight.aim(camera, sun)
+     for (const [template, pool] of this.actors) {
+       const used = this.used.get(template) ?? 0
++      const crowd = this.crowds.get(template)
++      crowd?.begin()
+       for (let index = 0; index < used; index++) {
+         const actor = pool[index]
+         if (!actor) continue
+         const { root } = actor
+         const reach = template.reach * actor.size + castReach.spare
+         const seen = this.sight.sees(root.position, reach)
+-        root.visible = seen || (actor.shaded && this.sight.shades(root.position, reach))
+-        const mask = seen ? 1 : 1 << shadowLayer
+-        for (const mesh of actor.meshes) mesh.layers.mask = mask
++        const shaded = actor.shaded && this.sight.shades(root.position, reach)
++        root.visible = seen || shaded
++        const distance = root.position.distanceTo(camera.position)
++        actor.step = castStep(distance, actor.step)
++        if (root.visible) crowd?.add(index, actor.step, root.position, distance, seen, shaded)
+       }
++      crowd?.end()
++    }
++  }
++  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
++    if (!this.group.visible) return
++    for (const [template, crowd] of this.crowds)
++      if (this.write(template)) renderer.initTexture(crowd.texture)
++  }
++  get crowded() {
++    return [...this.crowds.values()].map(({ group }) => group)
++  }
++  private write(template: Template) {
++    const crowd = this.crowds.get(template)
++    let fresh = false
++    for (const [row, actor] of (this.actors.get(template) ?? []).entries()) {
++      const { skeleton } = actor
++      if (!crowd || !skeleton || !actor.stale || !actor.root.visible) continue
++      actor.stale = false
++      fresh = true
++      crowd.write(row, actor.tones, (into, at) => poseBones(skeleton, into, at))
+     }
++    return fresh
+   }
+   private settle(force: boolean) {
++    this.stage.matrixWorld.copy(this.group.matrixWorld)
+     for (const pool of this.actors.values())
+       for (const actor of pool) {
+         if (force) actor.posed = false
+         if (actor.posed || !actor.root.visible) continue
+         actor.root.updateMatrixWorld(true)
+-        for (const bones of actor.bones) bones.stale = true
++        actor.stale = true
+         actor.posed = true
+       }
++    for (const crowd of this.crowds.values()) crowd.group.updateMatrixWorld(true)
+   }
+   expect(kinds: Iterable<Creature>) {
+     for (const kind of kinds) this.request(kind)
+@@ -441,6 +482,11 @@ export class Cast implements Stage {
+       fuseParts(file.scene)
+       const list = this.templates.get(source.kind) ?? []
+       const scale = tall > 0 ? source.height / tall : 1
++      const span = Math.max(...boundsOf(file.scene).getSize(new THREE.Vector3()).toArray())
++      file.scene.traverse((part) => {
++        if (part instanceof THREE.SkinnedMesh)
++          leanSoon(part.geometry, span * scale, () => !this.disposed)
++      })
+       const pace = new Map<string, number>()
+       for (const clip of clips)
+         if (clip.name === 'Walk' || clip.name === 'Run')
+@@ -458,9 +504,9 @@ export class Cast implements Stage {
+       list.push(template)
+       list.sort((a, b) => a.order - b.order)
+       this.templates.set(source.kind, list)
+-      const rehearsal = this.actor(template, 0).root
+-      this.warm?.(rehearsal)
+-      rehearsal.visible = false
++      this.actor(template, 0).root.visible = false
++      const crowd = this.crowds.get(template)
++      if (crowd) this.warm?.(crowd.group)
+     })
+   }
+   has(kind: Creature) {
+@@ -477,43 +523,21 @@ export class Cast implements Stage {
+     let actor = pool[index]
+     if (actor) return actor
+     const root = clone(template.scene)
+-    const owned: THREE.Material[] = []
+     const dyed: Actor['dyed'] = []
+     const tones: Tone[] = []
+-    const copies = new Map<THREE.Material, THREE.Material>()
+-    const meshes: THREE.Mesh[] = []
+-    root.traverse((part) => {
+-      if (!(part instanceof THREE.Mesh)) return
+-      meshes.push(part)
+-      const swap = (material: THREE.Material) => {
+-        if (!(material instanceof THREE.MeshStandardMaterial)) return material
+-        let copy = copies.get(material)
+-        if (copy) return copy
+-        const fused = fusedParts.get(material)
+-        const dye = (tone: Tone, name: string) => {
+-          tones.push(tone)
+-          const slot = dyes[name]
+-          if (slot !== undefined) dyed[slot] = tone
+-        }
+-        if (fused) {
+-          const colors = fused.tones.map((tone) => tone.clone())
+-          copy = partsMaterial(material, colors)
+-          for (const [index, name] of fused.names.entries()) {
+-            const color = colors[index]
+-            const base = fused.tones[index]
+-            if (color && base) dye({ color, base: base.clone() }, name)
+-          }
+-        } else {
+-          const single = material.clone()
+-          copy = single
+-          dye({ color: single.color, base: material.color.clone() }, material.name)
+-        }
+-        copies.set(material, copy)
+-        owned.push(copy)
+-        return copy
++    const mesh = skinnedPart(root)
++    this.crowdFor(template)
++    if (mesh) {
++      const { material } = mesh
++      const fused = fusedParts.get(material) ?? { names: [material.name], tones: [material.color] }
++      for (const [part, base] of fused.tones.entries()) {
++        const tone = { color: base.clone(), base: base.clone() }
++        tones.push(tone)
++        const slot = dyes[fused.names[part] ?? '']
++        if (slot !== undefined) dyed[slot] = tone
+       }
+-      part.material = Array.isArray(part.material) ? part.material.map(swap) : swap(part.material)
+-    })
++      mesh.removeFromParent()
++    }
+     const mixer = new THREE.AnimationMixer(root)
+     const actions = new Map<string, THREE.AnimationAction>()
+     for (const clip of template.clips) actions.set(clip.name, mixer.clipAction(clip))
+@@ -526,21 +550,27 @@ export class Cast implements Stage {
+       dyed,
+       tones,
+       shade: -1,
+-      owned,
+-      meshes,
++      step: 0,
+       shaded: true,
+       owed: 0,
+       idle: 0,
+-      bones: meshes.flatMap((mesh) =>
+-        mesh instanceof THREE.SkinnedMesh ? [new CastBones(mesh.skeleton)] : [],
+-      ),
++      skeleton: mesh?.skeleton ?? null,
+       size: 1,
+       posed: false,
++      stale: true,
+     }
+     pool[index] = actor
+-    this.group.add(root)
++    this.stage.add(root)
+     return actor
+   }
++  private crowdFor(template: Template) {
++    const source = this.crowds.has(template) ? null : skinnedPart(template.scene)
++    if (!source) return
++    const crowd = new Crowd(source, this.depth)
++    crowd.settle = () => void this.write(template)
++    this.crowds.set(template, crowd)
++    this.group.add(crowd.group)
++  }
+   private templateFor(kind: Creature, phase: number) {
+     const options = this.templates.get(kind)
+     if (!options?.length) return undefined
+@@ -610,6 +640,7 @@ export class Cast implements Stage {
+       actor.shade = shade
+       const light = castLight(shade)
+       for (const tone of actor.tones) tone.color.copy(tone.base).multiplyScalar(light)
++      actor.stale = true
+     }
+     const walker = spot.kind === 'person'
+     const strides = {
+@@ -652,10 +683,7 @@ export class Cast implements Stage {
+     }
+     if (next && gait && !felled) next.timeScale = gait.rate
+     const shaded = near < castPace.shadows
+-    if (shaded !== actor.shaded) {
+-      actor.shaded = shaded
+-      for (const mesh of actor.meshes) mesh.castShadow = shaded
+-    }
++    actor.shaded = shaded
+     actor.owed += dt
+     const turn = near < castPace.detail ? 1 : near < castPace.detail * 2.5 ? 2 : 4
+     if (fresh || (this.beat + index) % turn === 0) {
+@@ -684,20 +712,19 @@ export class Cast implements Stage {
+     actor.mixer.stopAllAction()
+     actor.mixer.uncacheRoot(actor.root)
+     actor.root.removeFromParent()
+-    actor.root.traverse((part) => {
+-      if (part instanceof THREE.SkinnedMesh) part.skeleton.dispose()
+-    })
+-    for (const material of actor.owned) material.dispose()
+   }
+   dispose() {
+     this.disposed = true
+     this.group.removeFromParent()
+     for (const pool of this.actors.values()) for (const actor of pool) this.retire(actor)
++    for (const crowd of this.crowds.values()) crowd.dispose()
++    this.crowds.clear()
++    this.depth.dispose()
+     for (const list of this.templates.values())
+       for (const template of list)
+         template.scene.traverse((part) => {
+           if (!(part instanceof THREE.Mesh)) return
+-          part.geometry.dispose()
++          for (const shape of castShapes(part.geometry)) shape.dispose()
+           for (const material of Array.isArray(part.material) ? part.material : [part.material])
+             material.dispose()
+         })
+diff --git a/src/game/crowd.test.ts b/src/game/crowd.test.ts
+new file mode 100644
+index 0000000..ef73aa0
+--- /dev/null
++++ b/src/game/crowd.test.ts
+@@ -0,0 +1,242 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { Cast, poseBones } from './cast'
++import { Crowd, crowdDepth, crowdLayout, crowdMaterial } from './crowd'
++import type { Member, Placed } from './life'
++import { shadowLayer } from './shadow-layer'
++
++function body() {
++  const bone = new THREE.Bone()
++  bone.name = 'hip'
++  const geometry = new THREE.BoxGeometry()
++  const corners = geometry.getAttribute('position').count
++  geometry.setAttribute(
++    'skinIndex',
++    new THREE.BufferAttribute(new Uint16Array(corners * 4).fill(0), 4),
++  )
++  geometry.setAttribute(
++    'skinWeight',
++    new THREE.BufferAttribute(new Float32Array(corners * 4).fill(0.25), 4),
++  )
++  const mesh = new THREE.SkinnedMesh(
++    geometry,
++    new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x806040 }),
++  )
++  mesh.bind(new THREE.Skeleton([bone]))
++  return new THREE.Group().add(bone, mesh)
++}
++
++function herd(count: number) {
++  const cast = new Cast()
++  const scene = body()
++  const template = {
++    scene,
++    clips: [],
++    scale: 1,
++    reach: 2,
++    pace: new Map(),
++    base: 0,
++    share: 1,
++    order: 0,
++  }
++  Reflect.set(cast, 'templates', new Map([['cow', [template]]]))
++  Reflect.set(cast, 'requested', new Set(['cow']))
++  const members = Array.from({ length: count }, () => ({
++    kind: 'cow',
++    phase: 0,
++    scale: 1,
++    along: 0,
++    tints: [],
++  })) as unknown as Member[]
++  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 2000)
++  const sun = new THREE.DirectionalLight()
++  sun.position.set(-60, 90, -40)
++  const lens = sun.shadow.camera
++  lens.left = lens.bottom = -75
++  lens.right = lens.top = 75
++  lens.far = 500
++  lens.updateProjectionMatrix()
++  sun.updateMatrixWorld()
++  sun.target.updateMatrixWorld()
++  sun.shadow.updateMatrices(sun)
++  const sent: THREE.Texture[] = []
++  const renderer = {
++    initTexture(texture: THREE.Texture) {
++      sent.push(texture)
++      texture.onUpdate?.(texture)
++      texture.clearUpdateRanges()
++    },
++  }
++  const frame = (at: (index: number) => { x: number; s: number; shade?: number }, near = 20) => {
++    cast.begin()
++    for (const [index, member] of members.entries())
++      cast.place(
++        {
++          kind: 'cow',
++          y: 0,
++          yaw: 0,
++          shade: 0,
++          stride: 0,
++          graze: 0,
++          mood: 0,
++          tip: 0,
++          age: 0,
++          pace: 0,
++          member,
++          ...at(index),
++        } as Placed,
++        1 / 60,
++        near,
++      )
++    cast.end()
++    cast.cull(camera, sun)
++    cast.group.updateMatrixWorld()
++    sent.length = 0
++    cast.send(renderer)
++  }
++  const drawn = (name: string) =>
++    cast.crowded.flatMap(({ children }) =>
++      (children as THREE.SkinnedMesh<THREE.InstancedBufferGeometry>[]).filter(
++        (mesh) => mesh.visible && mesh.name === name,
++      ),
++    )
++  return { cast, frame, drawn, sent, template }
++}
++
++const rowOf = (mesh: THREE.SkinnedMesh, row: number) => {
++  const { data, width } = (mesh.skeleton.boneTexture as THREE.DataTexture).image as {
++    data: Float32Array
++    width: number
++  }
++  return [...data.subarray(row * width * 4, (row + 1) * width * 4)]
++}
++
++test('a whole herd is one draw in the picture and one in the shadow map', () => {
++  const { frame, drawn } = herd(20)
++  frame((index) => ({ x: index % 5, s: 12 + index }))
++  const [seen, ...others] = drawn('crowd')
++  expect(others.length).toBe(0)
++  expect(seen?.geometry.instanceCount).toBe(20)
++  expect(seen?.receiveShadow).toBe(true)
++  expect(seen?.castShadow).toBe(false)
++  expect(seen?.layers.mask).toBe(1)
++  expect(seen?.boundingSphere?.center.toArray()).toEqual([0, 0, 0])
++  expect(seen?.position.toArray()).toEqual([0, 0, -12])
++  const [shaded, ...rest] = drawn('crowd-shadow')
++  expect(rest.length).toBe(0)
++  expect(shaded?.castShadow).toBe(true)
++  expect(shaded?.layers.mask).toBe(1 << shadowLayer)
++  const seats = [...(seen?.geometry.getAttribute('castSeat').array ?? [])].slice(0, 20)
++  expect(seats).toEqual(Array.from({ length: 20 }, (_, index) => index))
++})
++
++test('nothing is drawn or sent for those out of view and no shadow is cast from afar', () => {
++  const { frame, drawn, sent } = herd(4)
++  frame(() => ({ x: 0, s: -900 }))
++  expect(drawn('crowd').length).toBe(0)
++  expect(drawn('crowd-shadow').length).toBe(0)
++  expect(sent.length).toBe(0)
++  frame(() => ({ x: 0, s: 30 }), 400)
++  expect(drawn('crowd')[0]?.geometry.instanceCount).toBe(4)
++  expect(drawn('crowd-shadow').length).toBe(0)
++})
++
++test('every row holds the bones of this very frame, also after an origin step', () => {
++  const { cast, frame, drawn, sent } = herd(12)
++  const world = new THREE.Group().add(cast.group)
++  for (const [step, along] of [0, 0, 512].entries()) {
++    world.position.z = along
++    world.updateMatrixWorld()
++    frame((index) => ({ x: index * 0.3 + step, s: 20 + step - along }))
++    const [mesh] = drawn('crowd')
++    if (!mesh) {
++      expect(along).toBe(512)
++      continue
++    }
++    const actors = [...Reflect.get(cast, 'actors').values()][0] as {
++      skeleton: THREE.Skeleton
++      root: THREE.Object3D
++    }[]
++    for (const [row, { skeleton, root }] of actors.entries()) {
++      const wanted = new Float32Array(16)
++      poseBones(skeleton, wanted, 0)
++      expect(rowOf(mesh, row).slice(crowdLayout.tones * 4)).toEqual([...wanted])
++      expect(wanted[12]).toBeCloseTo(root.position.x, 5)
++      expect(wanted[14]).toBeCloseTo(root.position.z + along, 3)
++    }
++    expect(sent.length).toBe(1)
++  }
++})
++
++test('an origin step writes everyone anew though nobody moved', () => {
++  const { cast, frame, drawn } = herd(3)
++  const world = new THREE.Group().add(cast.group)
++  frame(() => ({ x: 1, s: 20 }))
++  const [mesh] = drawn('crowd')
++  const at = crowdLayout.tones * 4 + 14
++  expect(rowOf(mesh as THREE.SkinnedMesh, 2)[at]).toBe(-20)
++  world.position.z = 64
++  world.updateMatrixWorld()
++  cast.send({ initTexture() {} })
++  for (const row of [0, 1, 2]) expect(rowOf(mesh as THREE.SkinnedMesh, row)[at]).toBe(44)
++  expect((mesh as THREE.SkinnedMesh).matrixWorld.elements[14]).toBe(44)
++})
++
++test('shade reaches the row of the one in the shade alone', () => {
++  const { frame, drawn } = herd(2)
++  frame((index) => ({ x: index, s: 20, shade: index }))
++  const [mesh] = drawn('crowd')
++  const light = rowOf(mesh as THREE.SkinnedMesh, 0).slice(0, 3)
++  const dark = rowOf(mesh as THREE.SkinnedMesh, 1).slice(0, 3)
++  const color = new THREE.Color(0x806040).toArray()
++  for (const channel of [0, 1, 2]) {
++    expect(light[channel]).toBeCloseTo(color[channel] as number, 6)
++    expect(dark[channel]).toBeCloseTo((color[channel] as number) * 0.15, 6)
++  }
++})
++
++test('a growing crowd keeps the rows it has', () => {
++  const mesh = body().children[1] as THREE.SkinnedMesh<
++    THREE.BufferGeometry,
++    THREE.MeshStandardMaterial
++  >
++  const crowd = new Crowd(mesh, crowdDepth())
++  const first = crowd.texture
++  for (let row = 0; row < 40; row++)
++    crowd.write(row, [], (into, at) => into.fill(row + 1, at, at + 16))
++  expect(crowd.texture).not.toBe(first)
++  expect(crowd.texture.image.height).toBe(64)
++  const shown = crowd.group.children[0] as THREE.SkinnedMesh
++  for (let row = 0; row < 40; row++)
++    expect(rowOf(shown, row).slice(crowdLayout.tones * 4)).toEqual(Array(16).fill(row + 1))
++  crowd.dispose()
++})
++
++test('the crowd shaders read pose and tone by seat and share one program for a kind of body', () => {
++  const compiled = (material: THREE.Material, vertexShader: string, fragmentShader: string) => {
++    const shader = { uniforms: {}, vertexShader, fragmentShader }
++    material.onBeforeCompile(shader as never, null as never)
++    return shader
++  }
++  const { standard, depth } = THREE.ShaderLib
++  const source = new THREE.MeshStandardMaterial()
++  for (const parted of [true, false]) {
++    const material = crowdMaterial(source, parted)
++    const { vertexShader, fragmentShader } = compiled(
++      material,
++      standard.vertexShader,
++      standard.fragmentShader,
++    )
++    expect(vertexShader).toContain('attribute float castSeat')
++    expect(vertexShader).not.toContain('#include <skinning_pars_vertex>')
++    expect(vertexShader.includes('castPart')).toBe(parted)
++    expect(vertexShader).not.toContain('flat')
++    expect(fragmentShader).toContain('vec4( vCastTone, opacity )')
++    expect(material.customProgramCacheKey()).toBe(
++      crowdMaterial(source, parted).customProgramCacheKey(),
++    )
++  }
++  expect(compiled(crowdDepth(), depth.vertexShader, depth.fragmentShader).vertexShader).toContain(
++    'castSeat',
++  )
++})
+diff --git a/src/game/crowd.ts b/src/game/crowd.ts
+new file mode 100644
+index 0000000..85cdc27
+--- /dev/null
++++ b/src/game/crowd.ts
+@@ -0,0 +1,227 @@
++import * as THREE from 'three'
++import { castShapes } from './far-cast'
++import { sendFirst } from './send-first'
++import { shadowLayer } from './shadow-layer'
++
++export const crowdLayout = { tones: 8, rows: 8, most: 256 } as const
++
++const poseReader = `
++#ifdef USE_SKINNING
++uniform mat4 bindMatrix;
++uniform mat4 bindMatrixInverse;
++uniform highp sampler2D boneTexture;
++attribute float castSeat;
++vec4 castTexel(int at) {
++  return texelFetch(boneTexture, ivec2(at, int(castSeat + 0.5)), 0);
++}
++mat4 getBoneMatrix(const in float i) {
++  int at = ${crowdLayout.tones} + int(i) * 4;
++  return mat4(castTexel(at), castTexel(at + 1), castTexel(at + 2), castTexel(at + 3));
++}
++#endif
++`
++
++function swap(source: string, from: string, to: string) {
++  if (!source.includes(from)) throw new Error(`Crowd shader lost ${from}`)
++  return source.replace(from, to)
++}
++
++export function crowdMaterial(source: THREE.MeshStandardMaterial, parted: boolean) {
++  const material = source.clone()
++  material.onBeforeCompile = (shader) => {
++    const head = parted ? 'attribute float castPart;\n' : ''
++    const vertex = swap(
++      swap(shader.vertexShader, '#include <skinning_pars_vertex>', poseReader),
++      '#include <common>',
++      `#include <common>\n${head}varying vec3 vCastTone;`,
++    )
++    shader.vertexShader = swap(
++      vertex,
++      '#include <begin_vertex>',
++      `#include <begin_vertex>\nvCastTone = castTexel(${parted ? 'int(castPart)' : '0'}).rgb;`,
++    )
++    shader.fragmentShader = swap(
++      swap(
++        shader.fragmentShader,
++        '#include <common>',
++        '#include <common>\nvarying vec3 vCastTone;',
++      ),
++      'vec4 diffuseColor = vec4( diffuse, opacity );',
++      'vec4 diffuseColor = vec4( vCastTone, opacity );',
++    )
++  }
++  material.customProgramCacheKey = () => (parted ? 'cast-crowd-parts' : 'cast-crowd')
++  return material
++}
++
++export function crowdDepth() {
++  const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide })
++  material.onBeforeCompile = (shader) => {
++    shader.vertexShader = swap(shader.vertexShader, '#include <skinning_pars_vertex>', poseReader)
++  }
++  material.customProgramCacheKey = () => 'cast-crowd-depth'
++  return material
++}
++
++class Band {
++  readonly mesh: THREE.SkinnedMesh<THREE.InstancedBufferGeometry>
++  private seats = new THREE.InstancedBufferAttribute(new Float32Array(crowdLayout.most), 1)
++  private count = 0
++  private closest = Number.POSITIVE_INFINITY
++
++  constructor(
++    shape: THREE.BufferGeometry,
++    material: THREE.Material,
++    depth: THREE.Material,
++    shadow: boolean,
++  ) {
++    const geometry = new THREE.InstancedBufferGeometry()
++    for (const [name, attribute] of Object.entries(shape.attributes))
++      geometry.setAttribute(name, attribute)
++    geometry.setAttribute('castSeat', this.seats.setUsage(THREE.DynamicDrawUsage))
++    geometry.setIndex(shape.index)
++    this.mesh = new THREE.SkinnedMesh(geometry, material)
++    this.mesh.name = shadow ? 'crowd-shadow' : 'crowd'
++    this.mesh.frustumCulled = false
++    this.mesh.boundingSphere = new THREE.Sphere()
++    this.mesh.visible = false
++    this.mesh.customDepthMaterial = depth
++    if (shadow) {
++      this.mesh.castShadow = true
++      this.mesh.layers.set(shadowLayer)
++    } else this.mesh.receiveShadow = true
++  }
++
++  begin() {
++    this.count = 0
++    this.closest = Number.POSITIVE_INFINITY
++  }
++
++  add(row: number, at: THREE.Vector3, distance: number) {
++    if (this.count >= crowdLayout.most) return
++    this.seats.array[this.count++] = row
++    if (distance >= this.closest) return
++    this.closest = distance
++    this.mesh.position.copy(at)
++  }
++
++  end() {
++    const { mesh, count, seats } = this
++    mesh.visible = count > 0
++    mesh.geometry.instanceCount = count
++    sendFirst(seats, count)
++  }
++}
++
++export class Crowd {
++  readonly group = new THREE.Group()
++  readonly skeleton = new THREE.Skeleton()
++  readonly width: number
++  readonly material: THREE.MeshStandardMaterial
++  private bands: { seen: Band; shaded: Band }[] = []
++  private data = new Float32Array(0)
++  private rows = 0
++  private whole = true
++  settle = () => {}
++
++  constructor(
++    private source: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
++    private depth: THREE.Material,
++  ) {
++    this.width = crowdLayout.tones + source.skeleton.bones.length * 4
++    this.material = crowdMaterial(source.material, source.geometry.hasAttribute('castPart'))
++    this.skeleton.update = () => this.settle()
++    this.reserve(crowdLayout.rows)
++    this.band(0)
++  }
++
++  get texture() {
++    return this.skeleton.boneTexture as THREE.DataTexture
++  }
++
++  private reserve(wanted: number) {
++    if (wanted <= this.rows) return
++    let rows = Math.max(crowdLayout.rows, this.rows)
++    while (rows < wanted) rows *= 2
++    const data = new Float32Array(this.width * rows * 4)
++    data.set(this.data)
++    this.data = data
++    this.rows = rows
++    this.whole = true
++    this.skeleton.boneTexture?.dispose()
++    const texture = new THREE.DataTexture(data, this.width, rows, THREE.RGBAFormat, THREE.FloatType)
++    texture.onUpdate = () => {
++      this.whole = false
++    }
++    texture.needsUpdate = true
++    this.skeleton.boneTexture = texture
++  }
++
++  private band(step: number) {
++    const known = this.bands[step]
++    if (known) return known
++    if (step > this.bands.length) this.band(step - 1)
++    const { source, material, depth, skeleton, group } = this
++    const shape = castShapes(source.geometry)[step]
++    if (!shape) return null
++    const pair = {
++      seen: new Band(shape, material, depth, false),
++      shaded: new Band(shape, material, depth, true),
++    }
++    for (const { mesh } of [pair.seen, pair.shaded]) {
++      mesh.bind(skeleton, source.bindMatrix)
++      group.add(mesh)
++    }
++    this.bands[step] = pair
++    return pair
++  }
++
++  write(
++    row: number,
++    tones: readonly { color: THREE.Color }[],
++    pose: (into: Float32Array, at: number) => void,
++  ) {
++    this.reserve(row + 1)
++    const { data, width, texture } = this
++    const start = row * width * 4
++    for (const [index, { color }] of tones.entries()) color.toArray(data, start + index * 4)
++    pose(data, start + crowdLayout.tones * 4)
++    if (!this.whole) texture.addUpdateRange(start, width * 4)
++    texture.needsUpdate = true
++  }
++
++  begin() {
++    for (const { seen, shaded } of this.bands) {
++      seen.begin()
++      shaded.begin()
++    }
++  }
++
++  add(
++    row: number,
++    step: number,
++    at: THREE.Vector3,
++    distance: number,
++    seen: boolean,
++    shaded: boolean,
++  ) {
++    const band = this.band(step) ?? this.band(0)
++    if (seen) band?.seen.add(row, at, distance)
++    if (shaded) band?.shaded.add(row, at, distance)
++  }
++
++  end() {
++    for (const { seen, shaded } of this.bands) {
++      seen.end()
++      shaded.end()
++    }
++  }
++
++  dispose() {
++    this.group.removeFromParent()
++    for (const { seen, shaded } of this.bands)
++      for (const { mesh } of [seen, shaded]) mesh.geometry.dispose()
++    this.material.dispose()
++    this.skeleton.dispose()
++  }
++}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 4fc4a1d..90e8609 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -161,6 +161,7 @@ import { AntilockRumble, ShuntRumble } from './rumble'
+ import { dispatchScout } from './scout-link'
+ import { SeatedDriver } from './seated'
+ import { prepareBatching } from './section-batch'
++import { SendAhead } from './send-ahead'
+ import { fitShadowsToSurfaces } from './shadow-filter'
+ import { holdShadowMap, shadowLayer } from './shadow-layer'
+ import { readShadowsLean } from './shadow-receiver'
+@@ -186,7 +187,7 @@ import { specimens } from './specimens'
+ import { openDrive } from './start-order'
+ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
+-import { shadeTerrain } from './terrain-light'
++import { shadeTerrain, terrainLightMap } from './terrain-light'
+ import { Traffic, trafficLayout } from './traffic'
+ import type { TrafficVoice } from './traffic-sound'
+ import { treePooling } from './tree-pool'
+@@ -407,6 +408,7 @@ export class RoadEngine {
+   settings: Settings
+   world: World
+   physics: CarPhysics
++  private ahead: SendAhead
+   frontier = new Frontier()
+   closure: RoadClosure
+   minimap: Minimap
+@@ -819,6 +821,8 @@ export class RoadEngine {
+     this.renderer.toneMappingExposure = 1.1
+     this.scene.fog = new THREE.FogExp2('#d3ddd2', 0.00095)
+     this.scene.add(this.ambient, this.sun, this.sun.target)
++    this.ahead = new SendAhead(this.renderer)
++    this.scene.add(this.ahead.courier)
+     this.sun.castShadow = true
+     this.sun.shadow.camera.layers.enable(shadowLayer)
+     this.camera.layers.enable(treePooling.viewLayer)
+@@ -3372,6 +3376,21 @@ export class RoadEngine {
+       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre, warmth.share)
+     }
+   }
++  private sendAhead() {
++    const { sections, roadSurface, boulders, trees } = this.terrain
++    const cars = this.traffic?.batch
++    this.ahead.update(this.camera, {
++      batches: cars ? [...sections.drawn, cars] : sections.drawn,
++      textures: [
++        roadSurface.condition,
++        roadSurface.paths.texture,
++        this.water.shore?.texture,
++        terrainLightMap.value,
++      ],
++      shaded: [boulders?.group, trees.group, ...(this.cast?.crowded ?? [])],
++    })
++    this.cast?.send(this.renderer)
++  }
+   drawScene() {
+     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
+     this.cast?.cull(this.camera, this.sun)
+@@ -3382,6 +3401,7 @@ export class RoadEngine {
+     const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0
+     this.terrain.trees.update(this.camera, this.sun, fogReach(fog))
+     this.scene.updateMatrixWorld()
++    this.sendAhead()
+     this.mirrorScene()
+     holdShadowMap(this.sun.shadow)
+     const pipeline = this.ultra ?? this.cinema
+diff --git a/src/game/far-body.test.ts b/src/game/far-body.test.ts
+new file mode 100644
+index 0000000..d4eb3e8
+--- /dev/null
++++ b/src/game/far-body.test.ts
+@@ -0,0 +1,138 @@
++import { beforeAll, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { chaseFraming } from './camera'
++import { farBodies, farBody } from './far-body'
++import { readBody, trafficLayout } from './traffic'
++import { trafficModels } from './traffic-fleet'
++import { kindScale } from './traffic-look'
++import { loadModels, readModel } from './traffic-trials'
++
++beforeAll(loadModels)
++
++const tones = [0.05, 0.12, 0.7, 0.9, 0.3, 0.03, 0.4, 0.6]
++const fine = 4
++
++function picture(geometry: THREE.BufferGeometry, turn: number, scale: number) {
++  const size = Math.ceil(6.8 * scale) * fine
++  const depth = new Float32Array(size * size).fill(Number.NEGATIVE_INFINITY)
++  const light = new Float32Array(size * size)
++  const position = geometry.getAttribute('position')
++  const normal = geometry.getAttribute('normal')
++  const surface = geometry.getAttribute('_surface') as THREE.BufferAttribute
++  const index = geometry.getIndex()
++  const cos = Math.cos(turn)
++  const sin = Math.sin(turn)
++  const at = (corner: number) => {
++    const vertex = index?.getX(corner) ?? 0
++    const x = position.getX(vertex)
++    const z = position.getZ(vertex)
++    const paint = surface.getX(vertex) > 0.5
++    const tone = paint ? 0.5 : (tones[(surface.array[vertex * 4 + 1] ?? 0) / kindScale] ?? 0)
++    return {
++      x: (x * cos + z * sin + 3.4) * scale * fine,
++      y: (position.getY(vertex) + 1) * scale * fine,
++      z: z * cos - x * sin,
++      light: tone * (0.6 + 0.4 * normal.getY(vertex)),
++    }
++  }
++  for (let corner = 0; index && corner < index.count; corner += 3) {
++    const [a, b, c] = [at(corner), at(corner + 1), at(corner + 2)]
++    const twice = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
++    if (twice < 1e-9) continue
++    for (let y = Math.floor(Math.min(a.y, b.y, c.y)); y <= Math.max(a.y, b.y, c.y); y++)
++      for (let x = Math.floor(Math.min(a.x, b.x, c.x)); x <= Math.max(a.x, b.x, c.x); x++) {
++        const v = ((x + 0.5 - a.x) * (c.y - a.y) - (c.x - a.x) * (y + 0.5 - a.y)) / twice
++        const w = ((b.x - a.x) * (y + 0.5 - a.y) - (x + 0.5 - a.x) * (b.y - a.y)) / twice
++        if (v < 0 || w < 0 || v + w > 1) continue
++        const near = a.z * (1 - v - w) + b.z * v + c.z * w
++        const cell = y * size + x
++        if (near <= (depth[cell] ?? 0)) continue
++        depth[cell] = near
++        light[cell] = 0.02 + a.light * (1 - v - w) + b.light * v + c.light * w
++      }
++  }
++  const wide = size / fine
++  const pixels = new Float32Array(wide * wide)
++  for (let y = 0; y < size; y++)
++    for (let x = 0; x < size; x++) {
++      const pixel = Math.floor(y / fine) * wide + Math.floor(x / fine)
++      const lit = light[y * size + x] || 0.25
++      pixels[pixel] = (pixels[pixel] ?? 0) + lit / (fine * fine)
++    }
++  return pixels
++}
++
++const focal = 1700 / 2 / Math.tan((chaseFraming.fov * Math.PI) / 360)
++
++function unlike(one: THREE.BufferGeometry, other: THREE.BufferGeometry, turn: number, far: number) {
++  const mine = picture(one, turn, focal / far)
++  const theirs = picture(other, turn, focal / far)
++  let sum = 0
++  let shown = 0
++  for (const [pixel, value] of mine.entries()) {
++    const beside = theirs[pixel] ?? 0
++    if (value === 0.25 && beside === 0.25) continue
++    shown++
++    sum += Math.abs(value - beside)
++  }
++  return sum / shown
++}
++
++test('a distant body looks alike and keeps its glass and lamps with under half the triangles', async () => {
++  const apart: number[] = []
++  const known: number[] = []
++  let before = 0
++  let after = 0
++  for (const { id } of trafficModels) {
++    const { geometries } = readBody(await readModel(id))
++    const [mid, full] = [geometries[2], geometries[4]]
++    if (!mid || !full) throw new Error('Traffic body lost its far part')
++    const lean = await farBody(full)
++    const corners = lean.getIndex()
++    const surface = lean.getAttribute('_surface') as THREE.BufferAttribute
++    before += (full.getIndex()?.count ?? 0) / 3
++    after += (corners?.count ?? 0) / 3
++    const kinds = new Set<number>()
++    const kindOf = (corner: number) => surface.array[(corners?.getX(corner) ?? 0) * 4 + 1] ?? 0
++    for (let corner = 0; corners && corner < corners.count; corner += 3) {
++      kinds.add(kindOf(corner))
++      expect(kindOf(corner + 1)).toBe(kindOf(corner))
++      expect(kindOf(corner + 2)).toBe(kindOf(corner))
++    }
++    const wanted = new Set<number>()
++    const { array } = full.getAttribute('_surface') as THREE.BufferAttribute
++    for (const vertex of full.getIndex()?.array ?? []) wanted.add(array[vertex * 4 + 1] ?? 0)
++    for (const kind of [0, 32, 96, 128]) if (wanted.has(kind)) expect(kinds).toContain(kind)
++    for (const name of ['position', 'normal', 'color', '_surface']) {
++      const [from, to] = [full.getAttribute(name), lean.getAttribute(name)]
++      expect(to.itemSize).toBe(from.itemSize)
++      expect(to.normalized).toBe(from.normalized)
++      expect(to.array.constructor).toBe(from.array.constructor)
++    }
++    full.computeBoundingBox()
++    lean.computeBoundingBox()
++    const [own, box] = [full.boundingBox ?? new THREE.Box3(), lean.boundingBox ?? new THREE.Box3()]
++    const mirrors = 0.2
++    for (const [axis, most] of [
++      ['x', mirrors],
++      ['y', farBodies.slip],
++      ['z', farBodies.slip],
++    ] as const) {
++      expect(Math.abs(own.min[axis] - box.min[axis])).toBeLessThan(most)
++      expect(Math.abs(own.max[axis] - box.max[axis])).toBeLessThan(most)
++    }
++    for (const turn of [0, 0.4, Math.PI / 2, Math.PI, 4]) {
++      apart.push(unlike(full, lean, turn, trafficLayout.far))
++      known.push(unlike(mid, full, turn, trafficLayout.mid))
++    }
++  }
++  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
++  expect(Math.max(...apart)).toBeLessThan(0.05)
++  expect(mean(apart)).toBeLessThan(0.022)
++  expect(mean(apart)).toBeLessThan(mean(known) * 0.65)
++  expect(after).toBeLessThan(before * 0.48)
++})
++
++test('the slip of a distant body stays near half a pixel at the finest picture', () => {
++  expect((farBodies.slip * focal) / trafficLayout.far).toBeLessThan(0.5)
++})
+diff --git a/src/game/far-body.ts b/src/game/far-body.ts
+new file mode 100644
+index 0000000..40f45e7
+--- /dev/null
++++ b/src/game/far-body.ts
+@@ -0,0 +1,62 @@
++import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
++import * as THREE from 'three'
++import { kindScale, surfaceKind } from './traffic-look'
++
++export const farBodies = { slip: 0.06, least: 12, facing: 0.02, kind: 1 } as const
++
++const whole: ReadonlySet<number> = new Set([surfaceKind.glass, surfaceKind.head, surfaceKind.tail])
++
++const kindAt = (surface: THREE.BufferAttribute, vertex: number) =>
++  (surface.array[vertex * 4 + 1] as number) / kindScale
++
++function traits(geometry: THREE.BufferGeometry) {
++  const normal = geometry.getAttribute('normal')
++  const surface = geometry.getAttribute('_surface') as THREE.BufferAttribute
++  const values = new Float32Array(normal.count * 5)
++  for (let vertex = 0; vertex < normal.count; vertex++)
++    values.set(
++      [
++        normal.getX(vertex),
++        normal.getY(vertex),
++        normal.getZ(vertex),
++        kindAt(surface, vertex),
++        surface.getX(vertex),
++      ],
++      vertex * 5,
++    )
++  return values
++}
++
++export async function farBody(geometry: THREE.BufferGeometry) {
++  await MeshoptSimplifier.ready
++  const { slip, least, facing, kind } = farBodies
++  const surface = geometry.getAttribute('_surface') as THREE.BufferAttribute
++  const held = Uint8Array.from({ length: surface.count }, (_, vertex) =>
++    whole.has(kindAt(surface, vertex)) ? 1 : 0,
++  )
++  const [index] = MeshoptSimplifier.simplifyWithAttributes(
++    Uint32Array.from(geometry.getIndex()?.array ?? []),
++    geometry.getAttribute('position').array as Float32Array,
++    3,
++    traits(geometry),
++    5,
++    [facing, facing, facing, kind, kind],
++    held,
++    least * 3,
++    slip,
++    ['ErrorAbsolute', 'Permissive'],
++  )
++  const [places, count] = MeshoptSimplifier.compactMesh(index)
++  const lean = new THREE.BufferGeometry()
++  for (const [name, source] of Object.entries(geometry.attributes)) {
++    const { array, itemSize, normalized } = source as THREE.BufferAttribute
++    const values = array instanceof Uint8Array ? Uint8Array : Float32Array
++    const kept = new values(count * itemSize)
++    for (const [vertex, place] of places.entries())
++      if (place < count)
++        kept.set(array.subarray(vertex * itemSize, (vertex + 1) * itemSize), place * itemSize)
++    lean.setAttribute(name, new THREE.BufferAttribute(kept, itemSize, normalized))
++  }
++  lean.setIndex(new THREE.BufferAttribute(index, 1))
++  return lean
++}
+diff --git a/src/game/far-cast.test.ts b/src/game/far-cast.test.ts
+new file mode 100644
+index 0000000..546c750
+--- /dev/null
++++ b/src/game/far-cast.test.ts
+@@ -0,0 +1,175 @@
++import { expect, test } from 'bun:test'
++import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
++import * as THREE from 'three'
++import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
++import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
++import { chaseFraming } from './camera'
++import { Cast, fuseParts, standing } from './cast'
++import { castShapes, castStep, castSteps, leanCast } from './far-cast'
++
++const kinds = {
++  man: 1.78,
++  woman: 1.68,
++  cattle: 1.78,
++  bull: 1.84,
++  elephant: 3.1,
++  horse: 1.85,
++  deer: 1.6,
++  sheep: 0.95,
++}
++const focal = 1700 / 2 / Math.tan((chaseFraming.fov * Math.PI) / 360)
++
++async function model(name: string) {
++  const data = await Bun.file(
++    new URL(`../assets/models/${name}.glb`, import.meta.url),
++  ).arrayBuffer()
++  const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '')
++  fuseParts(scene)
++  const meshes: THREE.SkinnedMesh[] = []
++  scene.traverse((part) => {
++    if (part instanceof THREE.SkinnedMesh) meshes.push(part)
++  })
++  const [mesh] = meshes
++  if (!mesh || meshes.length > 1) throw new Error(`${name} is not one skinned mesh`)
++  return { scene, mesh }
++}
++
++function outline(
++  mesh: THREE.SkinnedMesh,
++  geometry: THREE.BufferGeometry,
++  turn: number,
++  scale: number,
++) {
++  const fine = 4
++  const size = Math.ceil(6 * scale * fine)
++  const cells = new Uint8Array(size * size)
++  const point = new THREE.Vector3()
++  const order = geometry.getIndex()
++  const at = (corner: number) => {
++    mesh.getVertexPosition(order?.getX(corner) ?? 0, point).applyMatrix4(mesh.matrixWorld)
++    return [
++      (point.x * Math.cos(turn) + point.z * Math.sin(turn) + 3) * scale * fine,
++      (point.y + 1) * scale * fine,
++    ] as const
++  }
++  for (let corner = 0; order && corner < order.count; corner += 3) {
++    const [a, b, c] = [at(corner), at(corner + 1), at(corner + 2)]
++    const twice = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
++    if (Math.abs(twice) < 1e-9) continue
++    for (let y = Math.floor(Math.min(a[1], b[1], c[1])); y <= Math.max(a[1], b[1], c[1]); y++)
++      for (let x = Math.floor(Math.min(a[0], b[0], c[0])); x <= Math.max(a[0], b[0], c[0]); x++) {
++        const v = ((x + 0.5 - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y + 0.5 - a[1])) / twice
++        const w = ((b[0] - a[0]) * (y + 0.5 - a[1]) - (x + 0.5 - a[0]) * (b[1] - a[1])) / twice
++        if (v >= 0 && w >= 0 && v + w <= 1) cells[y * size + x] = 1
++      }
++  }
++  const wide = Math.ceil(size / fine)
++  const pixels = new Float32Array(wide * wide)
++  for (const [cell, value] of cells.entries()) {
++    const pixel =
++      Math.floor(Math.floor(cell / size) / fine) * wide + Math.floor((cell % size) / fine)
++    pixels[pixel] = (pixels[pixel] ?? 0) + value / (fine * fine)
++  }
++  return pixels
++}
++
++test('animals and people far away keep their outline and colours with a fraction of the triangles', async () => {
++  await MeshoptSimplifier.ready
++  const totals = [0, 0, 0]
++  const lost: number[][] = [[], []]
++  for (const [name, height] of Object.entries(kinds)) {
++    const { scene, mesh } = await model(name)
++    scene.scale.setScalar(height / standing(scene).height)
++    scene.updateMatrixWorld(true)
++    const span = new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3())
++    const steps = leanCast(mesh.geometry, Math.max(...span.toArray()))
++    expect(steps).toHaveLength(3)
++    expect(castShapes(mesh.geometry)).toBe(steps)
++    const part = mesh.geometry.getAttribute('castPart')
++    for (const [step, geometry] of steps.entries()) {
++      const corners = geometry.getIndex()?.array ?? []
++      totals[step] = (totals[step] ?? 0) + corners.length / 3
++      expect(geometry.attributes).toBe(mesh.geometry.attributes)
++      if (part)
++        for (let corner = 0; corner < corners.length; corner += 3)
++          for (const other of [1, 2])
++            expect(part.getX(corners[corner + other] ?? 0)).toBe(part.getX(corners[corner] ?? 0))
++      if (!step) continue
++      const scale = focal / (castSteps.from[step - 1] ?? 1)
++      for (const turn of [0, 0.8, Math.PI / 2]) {
++        const full = outline(mesh, mesh.geometry, turn, scale)
++        const lean = outline(mesh, geometry, turn, scale)
++        let apart = 0
++        let shown = 0
++        for (const [pixel, value] of full.entries()) {
++          shown += value
++          apart += Math.abs(value - (lean[pixel] ?? 0))
++        }
++        lost[step - 1]?.push(apart / shown)
++      }
++    }
++  }
++  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
++  for (const [step, values] of lost.entries()) {
++    expect(Math.max(...values)).toBeLessThan([0.08, 0.15][step] ?? 0)
++    expect(mean(values)).toBeLessThan([0.03, 0.06][step] ?? 0)
++  }
++  const [full = 0, near = 0, far = 0] = totals
++  expect(near).toBeLessThan(full * 0.45)
++  expect(far).toBeLessThan(full * 0.32)
++})
++
++test('the slip of a far body stays under a third of a pixel at the finest picture', () => {
++  for (const [step, slip] of castSteps.slip.entries())
++    expect((slip * focal) / (castSteps.from[step] ?? 1)).toBeLessThan(0.3)
++})
++
++test('the step follows the distance with a margin against flicker', () => {
++  const [first, second] = castSteps.from
++  const { hysteresis } = castSteps
++  expect(castStep(5, 0)).toBe(0)
++  expect(castStep(first + hysteresis / 2, 0)).toBe(0)
++  expect(castStep(first + hysteresis + 1, 0)).toBe(1)
++  expect(castStep(first - hysteresis / 2, 1)).toBe(1)
++  expect(castStep(second + hysteresis + 1, 0)).toBe(2)
++  expect(castStep(5, 2)).toBe(0)
++})
++
++test('an actor takes the lean body when the camera is far, at once and without a new material', async () => {
++  await MeshoptSimplifier.ready
++  const { scene, mesh } = await model('deer')
++  const steps = leanCast(mesh.geometry, 1.6)
++  const cast = new Cast()
++  const actor = Reflect.get(cast, 'actor') as (
++    template: object,
++    index: number,
++  ) => { root: THREE.Object3D }
++  const template = {
++    scene,
++    clips: [],
++    scale: 1,
++    reach: 2,
++    pace: new Map(),
++    base: 0,
++    share: 1,
++    order: 0,
++  }
++  const { root } = actor.call(cast, template, 0)
++  Reflect.set(cast, 'used', new Map([[template, 1]]))
++  const [crowd] = cast.crowded
++  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 2000)
++  const sun = new THREE.DirectionalLight()
++  const materials = new Set<unknown>()
++  const look = (distance: number) => {
++    root.position.set(0, 0, -distance)
++    cast.cull(camera, sun)
++    const shown = (crowd?.children ?? []).filter(
++      (part) => part.visible && part.name === 'crowd',
++    ) as THREE.Mesh[]
++    expect(shown.length).toBe(1)
++    materials.add(shown[0]?.material)
++    return steps.findIndex((step) => step.index === shown[0]?.geometry.index)
++  }
++  expect([10, 62, 70, 58, 50, 200, 118, 110, 5].map(look)).toEqual([0, 0, 1, 1, 0, 2, 2, 1, 0])
++  expect(materials.size).toBe(1)
++})
+diff --git a/src/game/far-cast.ts b/src/game/far-cast.ts
+new file mode 100644
+index 0000000..9159978
+--- /dev/null
++++ b/src/game/far-cast.ts
+@@ -0,0 +1,83 @@
++import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
++import * as THREE from 'three'
++
++export const castSteps = {
++  from: [60, 120],
++  slip: [0.01, 0.016],
++  hysteresis: 4,
++  least: 48,
++  tint: 0.1,
++  part: 1,
++} as const
++
++const leaned = new WeakMap<THREE.BufferGeometry, readonly THREE.BufferGeometry[]>()
++
++function traits(geometry: THREE.BufferGeometry) {
++  const tint = geometry.getAttribute('color')
++  const part = geometry.getAttribute('castPart')
++  const { count } = geometry.getAttribute('position')
++  const values = new Float32Array(count * 4)
++  for (let vertex = 0; vertex < count; vertex++) {
++    if (tint) values.set([tint.getX(vertex), tint.getY(vertex), tint.getZ(vertex)], vertex * 4)
++    if (part) values[vertex * 4 + 3] = part.getX(vertex)
++  }
++  return values
++}
++
++function* placesOf(geometry: THREE.BufferGeometry) {
++  const position = geometry.getAttribute('position')
++  for (let vertex = 0; vertex < position.count; vertex++) {
++    yield position.getX(vertex)
++    yield position.getY(vertex)
++    yield position.getZ(vertex)
++  }
++}
++
++export function leanCast(geometry: THREE.BufferGeometry, span: number) {
++  const { index } = geometry
++  if (!index || !(span > 0)) return [geometry]
++  const places = Float32Array.from(placesOf(geometry))
++  const looks = traits(geometry)
++  const { slip, least, tint, part } = castSteps
++  const steps = [geometry]
++  for (const error of slip) {
++    const [kept] = MeshoptSimplifier.simplifyWithAttributes(
++      Uint32Array.from(index.array),
++      places,
++      3,
++      looks,
++      4,
++      [tint, tint, tint, part],
++      null,
++      least * 3,
++      error / span,
++      ['Permissive'],
++    )
++    const lean = new THREE.BufferGeometry()
++    lean.attributes = geometry.attributes
++    lean.setIndex(new THREE.BufferAttribute(Uint16Array.from(kept), 1))
++    steps.push(lean)
++  }
++  leaned.set(geometry, steps)
++  return steps
++}
++
++export async function leanSoon(
++  geometry: THREE.BufferGeometry,
++  span: number,
++  wanted: () => boolean,
++) {
++  await MeshoptSimplifier.ready
++  await new Promise((settle) => setTimeout(settle))
++  if (wanted()) leanCast(geometry, span)
++}
++
++export const castShapes = (geometry: THREE.BufferGeometry) => leaned.get(geometry) ?? [geometry]
++
++export function castStep(distance: number, current: number) {
++  const { from, hysteresis } = castSteps
++  let step = current
++  while (step < from.length && distance > (from[step] ?? 0) + hysteresis) step++
++  while (step > 0 && distance < (from[step - 1] ?? 0) - hysteresis) step--
++  return step
++}
+diff --git a/src/game/life.test.ts b/src/game/life.test.ts
+index 5107b6b..1400c30 100644
+--- a/src/game/life.test.ts
++++ b/src/game/life.test.ts
+@@ -1,4 +1,5 @@
+ import { expect, test } from 'bun:test'
++import type * as THREE from 'three'
+ import type { Trunk } from './collision'
+ import { garageLayout, garagesNear, keptClear } from './garages'
+ import { landscapeIds } from './landscapes'
+@@ -401,6 +402,8 @@ test('company is planned and rehearsed before the car comes near, never in the f
+       end() {},
+     }
+     const settle = Reflect.get(life, 'settlePlan') as (...values: unknown[]) => unknown
++    const shade = Reflect.get(life, 'shade') as THREE.InstancedMesh
++    let sent = 0
+     let late = 0
+     Reflect.set(life, 'settlePlan', (...values: unknown[]) => {
+       if (frame > 0) late++
+@@ -421,7 +424,12 @@ test('company is planned and rehearsed before the car comes near, never in the f
+         rear: 2,
+       }
+       life.update(settings, car, frame / 60, true, true)
++      if (shade.count) sent++
++      expect(shade.instanceMatrix.version).toBe(sent)
++      if (shade.count)
++        expect(shade.instanceMatrix.updateRanges).toEqual([{ start: 0, count: shade.count * 16 }])
+     }
++    expect(sent).toBeGreaterThan(0)
+     expect(placed).toBeGreaterThan(1000)
+     expect({ late, strangers }).toEqual({ late: 0, strangers: 0 })
+     const plans = Reflect.get(life, 'plans') as Map<number, unknown>
+diff --git a/src/game/life.ts b/src/game/life.ts
+index a1de7b1..19cc9e3 100644
+--- a/src/game/life.ts
++++ b/src/game/life.ts
+@@ -34,6 +34,7 @@ import {
+ } from './reactions'
+ import { guardrailAt, roadPoint } from './road'
+ import { chevronPanel, chevronSpots, roadsideLayout } from './roadside'
++import { sendFirst } from './send-first'
+ import { villageClearing } from './shores'
+ import type { CryVoice } from './sound-design'
+ import { finished, type Steps } from './steps'
+@@ -1215,15 +1216,15 @@ export class Life {
+     }
+     this.stage?.end()
+     this.shade.count = Math.min(this.placed.length, this.shade.instanceMatrix.count)
+-    this.shade.instanceMatrix.needsUpdate = true
++    sendFirst(this.shade.instanceMatrix, this.shade.count)
+     this.stain.count = stained
+-    this.stain.instanceMatrix.needsUpdate = true
++    sendFirst(this.stain.instanceMatrix, stained)
+     for (const [kind, troupe] of this.troupes) {
+-      troupe.mesh.count = counts.get(kind) ?? 0
+-      if (!troupe.mesh.count) continue
+-      troupe.mesh.instanceMatrix.needsUpdate = true
+-      troupe.gait.needsUpdate = true
+-      for (const tint of troupe.tints) tint.needsUpdate = true
++      const count = counts.get(kind) ?? 0
++      troupe.mesh.count = count
++      sendFirst(troupe.mesh.instanceMatrix, count)
++      sendFirst(troupe.gait, count)
++      for (const tint of troupe.tints) sendFirst(tint, count)
+     }
+   }
+   private outside(plan: Plan, fair: boolean) {
+diff --git a/src/game/listed-batch.test.ts b/src/game/listed-batch.test.ts
+new file mode 100644
+index 0000000..932a35f
+--- /dev/null
++++ b/src/game/listed-batch.test.ts
+@@ -0,0 +1,199 @@
++import { describe, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { ListedBatch } from './listed-batch'
++import { SendAhead } from './send-ahead'
++import { random } from './world'
++
++interface Inner {
++  _multiDrawStarts: Int32Array
++  _multiDrawCounts: Int32Array
++  _multiDrawCount: number
++  _indirectTexture: THREE.DataTexture
++  _matricesTexture: THREE.DataTexture
++  _colorsTexture: THREE.DataTexture
++}
++
++const inside = (batch: THREE.BatchedMesh) => batch as unknown as Inner
++
++function draws(batch: THREE.BatchedMesh, camera: THREE.Camera) {
++  const before = batch.onBeforeRender as (...values: unknown[]) => void
++  before.call(batch, {}, null, camera, batch.geometry, batch.material, null)
++  const { _multiDrawStarts, _multiDrawCounts, _multiDrawCount, _indirectTexture } = inside(batch)
++  const ids = _indirectTexture.image.data as Uint32Array
++  return Array.from({ length: _multiDrawCount }, (_, at) => ({
++    id: ids[at] as number,
++    start: _multiDrawStarts[at] as number,
++    count: _multiDrawCounts[at] as number,
++  })).filter(({ count }) => count > 0)
++}
++
++function field(seed: number) {
++  const roll = random(seed)
++  const boxes = [1, 2, 3].map((size) => new THREE.BoxGeometry(size, size, size, size))
++  const spots = Array.from({ length: 60 }, (_, index) => ({
++    shape: index % 3,
++    shown: roll() > 0.2,
++    matrix: new THREE.Matrix4().makeTranslation(roll() * 90 - 45, roll() * 6, roll() * 180 - 90),
++  }))
++  const make = <Batch extends THREE.BatchedMesh>(batch: Batch) => {
++    const shapes = boxes.map((box) => batch.addGeometry(box))
++    for (const { shape, shown, matrix } of spots) {
++      const id = batch.addInstance(shapes[shape] as number)
++      batch.setMatrixAt(id, matrix)
++      batch.setColorAt(id, new THREE.Vector4(shape, 0, 0, 1))
++      batch.setVisibleAt(id, shown)
++    }
++    batch.position.set(3, 1, -20)
++    batch.updateMatrixWorld()
++    return batch
++  }
++  const material = new THREE.MeshBasicMaterial()
++  return {
++    roll,
++    plain: make(new THREE.BatchedMesh(60, 600, 2000, material)),
++    listed: make(new ListedBatch(60, 600, 2000, material)),
++  }
++}
++
++function eyes(roll: () => number) {
++  const main = new THREE.PerspectiveCamera(60, 1.7, 0.1, 400)
++  main.position.set(roll() * 20 - 10, 3, roll() * 100 - 50)
++  main.rotation.y = roll() * Math.PI * 2
++  const sun = new THREE.OrthographicCamera(-30, 30, 30, -30, 1, 200)
++  sun.position.set(roll() * 40, 60, roll() * 40)
++  sun.lookAt(0, 0, -20)
++  const mirror = new THREE.PerspectiveCamera(90, 1, 0.1, 100)
++  mirror.position.copy(main.position)
++  mirror.rotation.y = roll() * Math.PI * 2
++  for (const camera of [main, sun, mirror]) camera.updateMatrixWorld()
++  return { main, sun, mirror }
++}
++
++function desk() {
++  const sent: THREE.Texture[] = []
++  const ahead = new SendAhead({ initTexture: (texture: THREE.Texture) => void sent.push(texture) })
++  const send = (camera: THREE.Camera, batches: ListedBatch[], shaded: THREE.Object3D[] = []) =>
++    ahead.update(camera, { batches, textures: [], shaded })
++  return { sent, ahead, send }
++}
++
++const byId = (a: { id: number }, b: { id: number }) => a.id - b.id
++
++describe('listed batch', () => {
++  test('every camera draws the same parts as a plain batch, the main view in the same order', () => {
++    let drawn = 0
++    for (let seed = 1; seed < 30; seed++) {
++      const { roll, plain, listed } = field(seed)
++      const { send } = desk()
++      for (let step = 0; step < 6; step++) {
++        const { main, sun, mirror } = eyes(roll)
++        const id = Math.floor(roll() * 60)
++        for (const batch of [plain, listed]) {
++          batch.setVisibleAt(id, step % 2 === 0)
++          batch.setGeometryIdAt((id + 7) % 60, step % 3)
++          batch.setMatrixAt((id + 3) % 60, new THREE.Matrix4().makeTranslation(step, 0, -step * 9))
++        }
++        send(main, [listed])
++        for (const camera of [mirror, sun])
++          expect(draws(listed, camera).sort(byId)).toEqual(draws(plain, camera).sort(byId))
++        const view = draws(listed, main)
++        expect(view).toEqual(draws(plain, main))
++        drawn += view.length
++      }
++    }
++    expect(drawn).toBeGreaterThan(1000)
++  })
++
++  test('no camera touches the lists again once they are sent', () => {
++    const { roll, listed } = field(4)
++    const { send, sent } = desk()
++    for (let step = 0; step < 10; step++) {
++      const { main, sun, mirror } = eyes(roll)
++      send(main, [listed])
++      const { _indirectTexture, _matricesTexture, _colorsTexture } = inside(listed)
++      const held = [_indirectTexture, _matricesTexture, _colorsTexture].map((each) => each.version)
++      for (const camera of [mirror, sun, main]) draws(listed, camera)
++      expect(
++        [_indirectTexture, _matricesTexture, _colorsTexture].map((each) => each.version),
++      ).toEqual(held)
++    }
++    expect(sent.length).toBeGreaterThan(3)
++  })
++
++  test('nothing is sent for a view that stands still, and only what changed otherwise', () => {
++    const { roll, listed } = field(9)
++    const { send, sent } = desk()
++    const { main } = eyes(roll)
++    send(main, [listed])
++    expect(sent.length).toBe(3)
++    sent.length = 0
++    const matrix = new THREE.Matrix4()
++    const tone = new THREE.Vector4()
++    for (let id = 0; id < 60; id++) {
++      listed.setMatrixAt(id, listed.getMatrixAt(id, matrix).clone())
++      listed.setColorAt(id, (listed.getColorAt(id, tone) as THREE.Vector4).clone())
++      listed.setGeometryIdAt(id, listed.getGeometryIdAt(id))
++    }
++    send(main, [listed])
++    expect(sent).toEqual([])
++    listed.setColorAt(5, new THREE.Vector4(9, 8, 7, 6))
++    send(main, [listed])
++    expect(sent).toEqual([inside(listed)._colorsTexture])
++    expect(listed.getColorAt(5, tone)).toEqual(new THREE.Vector4(9, 8, 7, 6))
++  })
++
++  test('a batch that is not shown sends nothing', () => {
++    const { roll, listed } = field(2)
++    const { send, sent } = desk()
++    const group = new THREE.Group().add(listed)
++    group.visible = false
++    send(eyes(roll).main, [listed])
++    expect(sent).toEqual([])
++  })
++
++  test('a view that was not announced still draws the right parts', () => {
++    const { roll, plain, listed } = field(12)
++    const { main, sun } = eyes(roll)
++    expect(draws(listed, sun).sort(byId)).toEqual(draws(plain, sun).sort(byId))
++    expect(draws(listed, main).sort(byId)).toEqual(draws(plain, main).sort(byId))
++    const away = eyes(() => 0.9).main
++    away.position.set(0, 0, 5000)
++    away.rotation.y = Math.PI
++    away.updateMatrixWorld()
++    draws(listed, away)
++    expect(inside(listed)._multiDrawCount).toBe(0)
++  })
++
++  test('lists that only shadows read go out before the shadows, once for each change', () => {
++    const { ahead, send } = desk()
++    const { main } = eyes(random(3))
++    const make = (mask: number, count: number) => {
++      const mesh = new THREE.InstancedMesh(
++        new THREE.BoxGeometry(),
++        new THREE.MeshBasicMaterial(),
++        4,
++      )
++      mesh.layers.mask = mask
++      mesh.count = count
++      return mesh
++    }
++    const shade = make(2, 4)
++    const shift = new THREE.InstancedBufferAttribute(new Float32Array(4), 1)
++    shade.geometry.setAttribute('treeShift', shift)
++    const group = new THREE.Group().add(shade, make(1, 4), make(2, 0))
++    const carried = () => Object.values(ahead.courier.geometry.attributes)
++    send(main, [], [group])
++    expect(carried()).toEqual([shade.instanceMatrix, shift])
++    expect(ahead.courier.visible).toBe(true)
++    send(main, [], [group])
++    expect(carried()).toEqual([])
++    expect(ahead.courier.visible).toBe(false)
++    shift.needsUpdate = true
++    send(main, [], [group])
++    expect(carried()).toEqual([shift])
++    group.visible = false
++    shift.needsUpdate = true
++    send(main, [], [group])
++    expect(carried()).toEqual([])
++  })
++})
+diff --git a/src/game/listed-batch.ts b/src/game/listed-batch.ts
+new file mode 100644
+index 0000000..2bf4ac9
+--- /dev/null
++++ b/src/game/listed-batch.ts
+@@ -0,0 +1,176 @@
++import * as THREE from 'three'
++
++interface Held {
++  visible: boolean
++  active: boolean
++  geometryIndex: number
++}
++
++interface Inner {
++  _instanceInfo: Held[]
++  _geometryInfo: { start: number; count: number }[]
++  _multiDrawStarts: Int32Array
++  _multiDrawCounts: Int32Array
++  _multiDrawCount: number
++  _multiDrawBytesPerElement: number
++  _visibilityChanged: boolean
++  _indirectTexture: THREE.DataTexture
++  _matricesTexture: THREE.DataTexture
++  _colorsTexture: THREE.DataTexture | null
++}
++
++interface Entry {
++  id: number
++  depth: number
++}
++
++const local = new THREE.Matrix4()
++const pose = new THREE.Matrix4()
++const clip = new THREE.Matrix4()
++const frustum = new THREE.Frustum()
++const sphere = new THREE.Sphere()
++const eye = new THREE.Vector3()
++const forward = new THREE.Vector3()
++const values = new Float32Array(16)
++
++const nearest = (a: Entry, b: Entry) => a.depth - b.depth
++const farthest = (a: Entry, b: Entry) => b.depth - a.depth
++
++function kept(array: ArrayLike<number>, start: number, count: number) {
++  for (let index = 0; index < count; index++)
++    if (array[start + index] !== values[index]) return false
++  return true
++}
++
++export class ListedBatch extends THREE.BatchedMesh {
++  declare customSort: null
++  private listed = 0
++  private seen = 0
++  private moved = true
++  private aimed = new THREE.Matrix4()
++  private pool: Entry[] = []
++  private shown: Entry[] = []
++
++  private get inner() {
++    return this as unknown as Inner
++  }
++
++  override setMatrixAt(instanceId: number, matrix: THREE.Matrix4) {
++    matrix.toArray(values)
++    if (kept(this.inner._matricesTexture.image.data as Float32Array, instanceId * 16, 16))
++      return this
++    this.moved = true
++    return super.setMatrixAt(instanceId, matrix)
++  }
++
++  override setColorAt(instanceId: number, color: THREE.Color | THREE.Vector4) {
++    const colors = this.inner._colorsTexture
++    if (colors && color instanceof THREE.Vector4) {
++      color.toArray(values)
++      if (kept(colors.image.data as Float32Array, instanceId * 4, 4)) return this
++    }
++    return super.setColorAt(instanceId, color)
++  }
++
++  override setGeometryIdAt(instanceId: number, geometryId: number) {
++    if (this.getGeometryIdAt(instanceId) === geometryId) return this
++    return super.setGeometryIdAt(instanceId, geometryId)
++  }
++
++  private aim(camera: THREE.Camera) {
++    clip
++      .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
++      .multiply(this.matrixWorld)
++    frustum.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth)
++  }
++
++  private touches(id: number, geometryId: number) {
++    this.getMatrixAt(id, pose)
++    this.getBoundingSphereAt(geometryId, sphere)
++    return frustum.intersectsSphere(sphere.applyMatrix4(pose))
++  }
++
++  arrange(camera: THREE.Camera, transparent = false) {
++    this.aim(camera)
++    this.aimed.copy(clip)
++    this.moved = false
++    const { inner, pool, shown } = this
++    const held = inner._instanceInfo
++    local.copy(this.matrixWorld).invert()
++    eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(local)
++    forward.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(local)
++    shown.length = 0
++    let apart = 0
++    for (let id = 0; id < held.length; id++) {
++      const { visible, active, geometryIndex } = held[id] as Held
++      if (!visible || !active) continue
++      if (!this.touches(id, geometryIndex)) {
++        apart++
++        continue
++      }
++      let entry = pool[shown.length]
++      if (!entry) {
++        entry = { id, depth: 0 }
++        pool.push(entry)
++      }
++      entry.id = id
++      entry.depth = sphere.center.sub(eye).dot(forward)
++      shown.push(entry)
++    }
++    shown.sort(transparent ? farthest : nearest)
++    const texture = inner._indirectTexture
++    const list = texture.image.data as Uint32Array
++    let changed = false
++    const put = (at: number, id: number) => {
++      if (list[at] === id) return
++      list[at] = id
++      changed = true
++    }
++    for (let at = 0; at < shown.length; at++) put(at, (shown[at] as Entry).id)
++    this.seen = shown.length
++    this.listed = shown.length + apart
++    if (apart) {
++      const inView = new Set<number>()
++      for (const { id } of shown) inView.add(id)
++      let at = shown.length
++      for (let id = 0; id < held.length; id++) {
++        const { visible, active } = held[id] as Held
++        if (visible && active && !inView.has(id)) put(at++, id)
++      }
++    }
++    if (changed) texture.needsUpdate = true
++    inner._visibilityChanged = false
++  }
++
++  get lists() {
++    const { _indirectTexture, _matricesTexture, _colorsTexture } = this.inner
++    return [_indirectTexture, _matricesTexture, _colorsTexture]
++  }
++
++  _updateDrawParameters(
++    camera: THREE.Camera,
++    geometry: THREE.BufferGeometry,
++    material: THREE.Material,
++  ) {
++    const { inner } = this
++    if (inner._visibilityChanged) this.arrange(camera, material.transparent)
++    else this.aim(camera)
++    const settled = !this.moved && clip.equals(this.aimed)
++    const { _instanceInfo, _geometryInfo, _multiDrawStarts, _multiDrawCounts } = inner
++    const list = inner._indirectTexture.image.data as Uint32Array
++    const bytes = geometry.index?.array.BYTES_PER_ELEMENT ?? 1
++    const until = settled ? this.seen : this.listed
++    let count = 0
++    for (let at = 0; at < until; at++) {
++      const id = list[at] as number
++      const { geometryIndex } = _instanceInfo[id] as Held
++      const range = _geometryInfo[geometryIndex] as { start: number; count: number }
++      const drawn = settled || this.touches(id, geometryIndex)
++      _multiDrawStarts[at] = drawn ? range.start * bytes : 0
++      _multiDrawCounts[at] = drawn ? range.count : 0
++      if (drawn) count = at + 1
++    }
++    inner._multiDrawCount = count
++    inner._multiDrawBytesPerElement = bytes
++  }
++}
+diff --git a/src/game/long-drive.test.ts b/src/game/long-drive.test.ts
+index 566edc9..862d9a2 100644
+--- a/src/game/long-drive.test.ts
++++ b/src/game/long-drive.test.ts
+@@ -78,22 +78,40 @@ test.each(['forest', 'jungle'] as const)(
+   },
+ )
+ 
+-test('the meadow of a tunnel tile without a blade asks for no shader program and no upload', () => {
+-  const world = new World({ ...defaults, landscape: 'forest' })
+-  const terrain = new Terrain(new THREE.Scene(), world, 'high', false)
+-  if (terrain.boulders) terrain.boulders.failed = false
+-  const meadows = [3, 104].map((id) => {
+-    const group = new StaticGroup()
+-    finished(terrain.buildTile(id, groundLayout.fullRows, group))
+-    return group.getObjectByName('meadow') as THREE.InstancedMesh
+-  }) as [THREE.InstancedMesh, THREE.InstancedMesh]
+-  const [open, tunnel] = meadows
+-  expect(open.count).toBeGreaterThan(0)
+-  expect(open.instanceColor).not.toBeNull()
+-  expect(open.layers.mask).toBe(1)
+-  expect(tunnel.count).toBe(0)
+-  expect(tunnel.layers.mask).toBe(0)
+-})
++test.each([
++  ['a graphics card', false],
++  ['the software renderer', true],
++] as const)(
++  'the meadow of a tunnel tile without a blade asks for no shader program and no upload on %s',
++  (_, software) => {
++    const world = new World({ ...defaults, landscape: 'forest' })
++    const terrain = new Terrain(new THREE.Scene(), world, 'high', software)
++    if (terrain.boulders) terrain.boulders.failed = false
++    const [open, tunnel] = [3, 104].map((id) => {
++      const group = new StaticGroup()
++      finished(terrain.buildTile(id, groundLayout.fullRows, group))
++      const meadow = group.getObjectByName('meadow')
++      if (!meadow) throw new Error(`tile ${id} has no meadow`)
++      expect(meadow).toBe(group.userData.grass)
++      const blades: THREE.InstancedMesh[] = []
++      meadow.traverse((part) => {
++        if (part instanceof THREE.InstancedMesh) blades.push(part)
++      })
++      return blades
++    }) as [THREE.InstancedMesh[], THREE.InstancedMesh[]]
++    expect(open.length).toBeGreaterThan(0)
++    for (const mesh of open) {
++      expect(mesh.count).toBeGreaterThan(0)
++      expect(mesh.instanceColor).not.toBeNull()
++      expect(mesh.layers.mask).toBe(1)
++    }
++    expect(tunnel.length).toBe(software ? 1 : 0)
++    for (const mesh of tunnel) {
++      expect(mesh.count).toBe(0)
++      expect(mesh.layers.mask).toBe(0)
++    }
++  },
++)
+ 
+ test('a shape that is thrown away before it was ever shown leaves the batch too', () => {
+   const scene = new THREE.Scene()
+diff --git a/src/game/section-batch.ts b/src/game/section-batch.ts
+index 26a8a51..f17c6a1 100644
+--- a/src/game/section-batch.ts
++++ b/src/game/section-batch.ts
+@@ -1,5 +1,6 @@
+ import * as THREE from 'three'
+ import { type CoarseShape, coarseFrom } from './coarse-ground'
++import { ListedBatch } from './listed-batch'
+ import { MeadowRows } from './meadow-rows'
+ import type { Steps } from './steps'
+ import { type Load, uploadPace, uploads } from './upload-desk'
+@@ -88,7 +89,7 @@ export function batchableMesh(mesh: THREE.Object3D): mesh is THREE.Mesh {
+ type Room = { geometryId: number; instanceId: number; vertices: number; indices: number }
+ 
+ type Slot = Room & {
+-  batch: THREE.BatchedMesh
++  batch: RoomBatch
+   geometry: THREE.BufferGeometry
+   stamp: number
+   shown: boolean
+@@ -190,7 +191,7 @@ const lens = new THREE.Vector3()
+ const place = new THREE.Matrix4()
+ const box = new THREE.Box3()
+ 
+-export class RoomBatch extends THREE.BatchedMesh {
++export class RoomBatch extends ListedBatch {
+   override getBoundingSphereAt(geometryId: number, target: THREE.Sphere) {
+     this.bound(geometryId)
+     return super.getBoundingSphereAt(geometryId, target)
+@@ -309,7 +310,7 @@ export class SectionBatch {
+   readonly group = new THREE.Group()
+   private slots = new Map<THREE.Mesh, Slot | null>()
+   private masks = new Map<THREE.Mesh, number>()
+-  private batches = new Map<string, THREE.BatchedMesh[]>()
++  private batches = new Map<string, RoomBatch[]>()
+   private spare = new Map<THREE.BatchedMesh, Room[]>()
+   private gone = new WeakSet<THREE.BufferGeometry>()
+   private started = false
+@@ -499,7 +500,7 @@ export class SectionBatch {
+       this.batches.set(key, kin)
+       let room: Room | null = null
+       let fresh = false
+-      let batch: THREE.BatchedMesh | undefined
++      let batch: RoomBatch | undefined
+       for (const candidate of kin) {
+         room = this.reuse(candidate, geometry)
+         if (!room) continue
+@@ -532,7 +533,7 @@ export class SectionBatch {
+             reserve.indices,
+           ),
+           material,
+-        ) as unknown as THREE.BatchedMesh
++        )
+         batch.name = `sections-${mesh.name || material.name || material.type}`
+         batch.frustumCulled = false
+         batch.castShadow = mesh.castShadow
+diff --git a/src/game/send-ahead.test.ts b/src/game/send-ahead.test.ts
+new file mode 100644
+index 0000000..7c532f1
+--- /dev/null
++++ b/src/game/send-ahead.test.ts
+@@ -0,0 +1,58 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { SendAhead } from './send-ahead'
++import { shadowLayer } from './shadow-layer'
++
++function sender() {
++  const sent: THREE.Texture[] = []
++  const ahead = new SendAhead({ initTexture: (texture) => void sent.push(texture) })
++  const camera = new THREE.PerspectiveCamera()
++  const bring = (textures: (THREE.Texture | null)[], shaded: (THREE.Object3D | null)[] = []) => {
++    sent.length = 0
++    ahead.update(camera, { batches: [], textures, shaded })
++    return [...sent]
++  }
++  return { ahead, bring }
++}
++
++test('a texture goes out ahead when it changed and only then', () => {
++  const { bring } = sender()
++  const texture = new THREE.Texture()
++  expect(bring([texture, null])).toEqual([])
++  texture.needsUpdate = true
++  expect(bring([texture])).toEqual([texture])
++  expect(bring([texture])).toEqual([])
++  texture.needsUpdate = true
++  expect(bring([texture])).toEqual([texture])
++})
++
++test('the courier carries changed lists that only the shadow map reads', () => {
++  const { ahead, bring } = sender()
++  const shadow = new THREE.InstancedMesh(new THREE.BoxGeometry(), [], 4)
++  shadow.layers.set(shadowLayer)
++  const picture = new THREE.InstancedMesh(new THREE.BoxGeometry(), [], 4)
++  const seats = new THREE.InstancedBufferAttribute(new Float32Array(4), 1)
++  const crowd = new THREE.Mesh(
++    new THREE.InstancedBufferGeometry().setAttribute('castSeat', seats),
++    [],
++  )
++  crowd.layers.set(shadowLayer)
++  const group = new THREE.Group().add(shadow, picture, crowd)
++  const carried = () => {
++    bring([], [group, null])
++    return ahead.courier.visible ? Object.values(ahead.courier.geometry.attributes) : []
++  }
++  expect(carried()).toEqual([shadow.instanceMatrix, seats])
++  expect(carried()).toEqual([])
++  seats.needsUpdate = true
++  picture.instanceMatrix.needsUpdate = true
++  expect(carried()).toEqual([seats])
++  shadow.instanceMatrix.needsUpdate = true
++  shadow.count = 0
++  expect(carried()).toEqual([])
++  shadow.count = 2
++  group.visible = false
++  expect(carried()).toEqual([])
++  group.visible = true
++  expect(carried()).toEqual([shadow.instanceMatrix])
++})
+diff --git a/src/game/send-ahead.ts b/src/game/send-ahead.ts
+new file mode 100644
+index 0000000..c5e92b9
+--- /dev/null
++++ b/src/game/send-ahead.ts
+@@ -0,0 +1,73 @@
++import * as THREE from 'three'
++import type { ListedBatch } from './listed-batch'
++import { shadowLayer } from './shadow-layer'
++
++export interface Ahead {
++  batches: Iterable<ListedBatch>
++  textures: Iterable<THREE.Texture | null | undefined>
++  shaded: Iterable<THREE.Object3D | null | undefined>
++}
++
++function standing(object: THREE.Object3D) {
++  for (let at: THREE.Object3D | null = object; at; at = at.parent) if (!at.visible) return false
++  return true
++}
++
++export class SendAhead {
++  readonly courier = new THREE.Mesh(new THREE.BufferGeometry(), [] as THREE.Material[])
++  private sent = new WeakMap<object, number>()
++
++  constructor(private renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
++    this.courier.name = 'shadow-courier'
++    this.courier.frustumCulled = false
++    this.courier.matrixAutoUpdate = false
++    this.courier.visible = false
++    this.courier.geometry.boundingSphere = new THREE.Sphere()
++  }
++
++  update(camera: THREE.Camera, { batches, textures, shaded }: Ahead) {
++    camera.updateMatrixWorld()
++    for (const batch of batches) {
++      if (!standing(batch)) continue
++      batch.arrange(camera, (batch.material as THREE.Material).transparent)
++      this.bring(batch.lists)
++    }
++    this.bring(textures)
++    this.carry(shaded)
++  }
++
++  private fresh(held: { version: number }) {
++    if (this.sent.get(held) === held.version) return false
++    this.sent.set(held, held.version)
++    return true
++  }
++
++  private bring(textures: Iterable<THREE.Texture | null | undefined>) {
++    for (const texture of textures)
++      if (texture?.version && this.fresh(texture)) this.renderer.initTexture(texture)
++  }
++
++  private carry(groups: Ahead['shaded']) {
++    const attributes: Record<string, THREE.BufferAttribute> = {}
++    let count = 0
++    const add = (attribute: THREE.BufferAttribute | null) => {
++      if (attribute && this.fresh(attribute)) attributes[`shade${count++}`] = attribute
++    }
++    for (const group of groups) {
++      if (!group || !standing(group)) continue
++      for (const mesh of group.children) {
++        if (mesh.layers.mask !== 1 << shadowLayer || !mesh.visible) continue
++        if (!(mesh instanceof THREE.Mesh)) continue
++        if (mesh instanceof THREE.InstancedMesh) {
++          if (!mesh.count) continue
++          add(mesh.instanceMatrix)
++          add(mesh.instanceColor)
++        }
++        for (const attribute of Object.values(mesh.geometry.attributes))
++          if (attribute instanceof THREE.InstancedBufferAttribute) add(attribute)
++      }
++    }
++    this.courier.geometry.attributes = attributes
++    this.courier.visible = count > 0
++  }
++}
+diff --git a/src/game/send-first.test.ts b/src/game/send-first.test.ts
+new file mode 100644
+index 0000000..535132f
+--- /dev/null
++++ b/src/game/send-first.test.ts
+@@ -0,0 +1,15 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { sendFirst } from './send-first'
++
++test('only the used head of a buffer is sent, and nothing when none is used', () => {
++  const matrices = new THREE.InstancedBufferAttribute(new Float32Array(160), 16)
++  sendFirst(matrices, 0)
++  expect(matrices.version).toBe(0)
++  expect(matrices.updateRanges).toEqual([])
++  sendFirst(matrices, 7)
++  sendFirst(matrices, 3)
++  expect(matrices.version).toBe(2)
++  expect(matrices.updateRanges).toEqual([{ start: 0, count: 48 }])
++  sendFirst(null, 4)
++})
+diff --git a/src/game/send-first.ts b/src/game/send-first.ts
+new file mode 100644
+index 0000000..bf8d6c4
+--- /dev/null
++++ b/src/game/send-first.ts
+@@ -0,0 +1,8 @@
++import type { BufferAttribute } from 'three'
++
++export function sendFirst(attribute: BufferAttribute | null, count: number) {
++  if (!attribute || !count) return
++  attribute.clearUpdateRanges()
++  attribute.addUpdateRange(0, count * attribute.itemSize)
++  attribute.needsUpdate = true
++}
+diff --git a/src/game/shadow-twins.ts b/src/game/shadow-twins.ts
+index 79ddf40..199ec53 100644
+--- a/src/game/shadow-twins.ts
++++ b/src/game/shadow-twins.ts
+@@ -34,7 +34,7 @@ export function shadowTwins(root: THREE.Object3D) {
+   root.traverse((part) => {
+     if (!(part instanceof THREE.Mesh)) return
+     for (const material of [part.material].flat()) {
+-      const depth = depthFor(material)
++      const depth = part.customDepthMaterial ?? depthFor(material)
+       let twin: THREE.Mesh
+       if (part instanceof THREE.SkinnedMesh) {
+         const skinned = new THREE.SkinnedMesh(part.geometry, depth)
+diff --git a/src/game/traffic-look.test.ts b/src/game/traffic-look.test.ts
+index 1e85d99..d4a5388 100644
+--- a/src/game/traffic-look.test.ts
++++ b/src/game/traffic-look.test.ts
+@@ -27,6 +27,7 @@ import {
+   trafficMaterial,
+ } from './traffic-look'
+ import { loadModels, readModel } from './traffic-trials'
++import { random } from './world'
+ 
+ beforeAll(loadModels)
+ 
+@@ -321,3 +322,83 @@ test('the dark under a car deepens at night and keeps its daylight strength', ()
+   expect(shadeDepth(1)).toBeCloseTo(fleetShade.dark)
+   expect(shadeDepth(0.5)).toBeGreaterThan(shadeDepth(0))
+ })
++
++function compiledLook() {
++  const { material } = trafficMaterial()
++  const shader = {
++    uniforms: {} as Record<string, THREE.IUniform>,
++    vertexShader: THREE.ShaderLib.physical.vertexShader,
++    fragmentShader: THREE.ShaderLib.physical.fragmentShader,
++  }
++  material.onBeforeCompile(
++    shader as THREE.WebGLProgramParametersWithUniforms,
++    undefined as unknown as THREE.WebGLRenderer,
++  )
++  material.dispose()
++  return shader
++}
++
++function runs(source: string, inputs: string, output: string) {
++  const plain = source
++    .replace(/\b(float|vec2|vec3|vec4) (\w+) = /g, 'const $2 = ')
++    .replace(/\bfloor\(tone\.rgb\)/g, '{ r: floor(tone.r), g: floor(tone.g), b: floor(tone.b) }')
++    .replace(/\bfloor\(trafficCode \+ 0\.5\)/g, 'trafficCode.map((value) => floor(value + 0.5))')
++    .replace(/\bvec[24]\(/g, 'list(')
++    .replace(
++      /trafficWhole\.([xyzw])/g,
++      (_, axis: string) => `trafficWhole[${'xyzw'.indexOf(axis)}]`,
++    )
++  return new Function(
++    inputs,
++    `const floor = Math.floor; const mod = (a, b) => a - b * Math.floor(a / b); const list = (...values) => values; ${plain}; ${output}`,
++  ) as (value: unknown) => unknown
++}
++
++test('paint, lamps, dirt and fade reach every pixel exactly, however the card blends equal corners', () => {
++  const { vertexShader, fragmentShader } = compiledLook()
++  for (const text of [vertexShader, fragmentShader]) expect(text).not.toMatch(/\bflat\b/)
++  const packing = /vec4 trafficPacked\(vec4 tone\) \{([^}]*)\}/.exec(vertexShader)?.[1] ?? ''
++  const from = fragmentShader.indexOf('vec4 trafficWhole')
++  const reading = fragmentShader
++    .slice(from, fragmentShader.indexOf('float trafficRough'))
++    .replace(/if \(trafficFade[\s\S]*?\n\}/, '')
++  const pack = runs(packing, 'tone', '') as (tone: unknown) => number[]
++  const read = runs(
++    reading,
++    'trafficCode',
++    'return { flags: trafficFlags, fade: trafficFade, trait: trafficTrait, head: trafficHead, tail: trafficTail, brake: trafficBrake, left: trafficLeft, right: trafficRight }',
++  )
++  const roll = random(77)
++  const spread = (steps: number) => Math.round(roll() * steps) / steps
++  const target = new THREE.Vector4()
++  for (let round = 0; round < 4000; round++) {
++    const look = {
++      paint: new THREE.Color(roll(), roll(), roll()),
++      dirt: spread(63),
++      seed: Math.floor(roll() * 256),
++      metallic: roll() > 0.5,
++      driven: roll() > 0.5,
++      head: spread(63),
++      tail: spread(63),
++      brake: spread(63),
++      left: spread(7),
++      right: spread(7),
++    }
++    const fade = Math.round(spread(32) * 32 - 16) / 16
++    packTone(target, look, fade)
++    const [x, y, z, w] = target.toArray().map(Math.fround) as [number, number, number, number]
++    const sent = pack({ r: x, g: y, b: z, a: w })
++    for (const value of sent) expect(value).toBeLessThan(2 ** 14)
++    const blended = sent.map((value) => Math.fround(value * (1 + (roll() - 0.5) * 2e-5)))
++    expect(read(blended)).toEqual({
++      flags: (look.metallic ? 1 : 0) + (look.driven ? 2 : 0),
++      fade,
++      trait: [Math.round(look.dirt * 63), look.seed],
++      head: look.head,
++      tail: look.tail,
++      brake: look.brake,
++      left: look.left,
++      right: look.right,
++    })
++  }
++})
+diff --git a/src/game/traffic-look.ts b/src/game/traffic-look.ts
+index a23f545..9172b15 100644
+--- a/src/game/traffic-look.ts
++++ b/src/game/traffic-look.ts
+@@ -425,15 +425,22 @@ attribute vec4 _surface;
+ varying vec4 trafficSurface;
+ varying vec3 trafficSpot;
+ varying vec3 trafficSight;
+-flat varying vec4 trafficTone;
++varying vec4 trafficCode;
++vec4 trafficPacked(vec4 tone) {
++  vec3 whole = floor(tone.rgb);
++  float lamps = floor(tone.a / 4096.0);
++  float extra = floor(whole.b / 4.0);
++  return vec4(lamps, tone.a - lamps * 4096.0, whole.r + 64.0 * (whole.b - extra * 4.0), whole.g + 256.0 * extra);
++}
+ `
+ 
+ const lookColor = `
+ trafficSurface = _surface;
+-trafficTone = vec4(0.0, 0.0, 130.0, 0.0);
++vec4 trafficTone = vec4(0.0, 0.0, 130.0, 0.0);
+ #ifdef USE_BATCHING_COLOR
+   trafficTone = getBatchingColor(getIndirectIndex(gl_DrawID));
+ #endif
++trafficCode = trafficPacked(trafficTone);
+ vColor = vec4(color * mix(vec3(1.0), fract(trafficTone.rgb) / 0.99, _surface.x), 1.0);
+ `
+ 
+@@ -451,7 +458,7 @@ const lookCommon = `
+ varying vec4 trafficSurface;
+ varying vec3 trafficSpot;
+ varying vec3 trafficSight;
+-flat varying vec4 trafficTone;
++varying vec4 trafficCode;
+ uniform vec3 trafficDust;
+ uniform float trafficWet;
+ uniform float trafficDriver;
+@@ -479,18 +486,20 @@ float trafficBit(float glyph, vec2 cell) {
+ 
+ const lookSurface = `
+ float trafficKind = floor(trafficSurface.y * 7.96875 + 0.5);
+-vec3 trafficTrait = floor(trafficTone.rgb);
+-float trafficFlags = mod(trafficTrait.b, 4.0);
+-float trafficFade = floor(trafficTrait.b / 4.0) / ${fadeCodes.toFixed(1)} - 1.0;
++vec4 trafficWhole = floor(trafficCode + 0.5);
++float trafficFlags = floor(trafficWhole.z / 64.0);
++float trafficExtra = floor(trafficWhole.w / 256.0);
++vec2 trafficTrait = vec2(trafficWhole.z - 64.0 * trafficFlags, trafficWhole.w - 256.0 * trafficExtra);
++float trafficFade = trafficExtra / ${fadeCodes.toFixed(1)} - 1.0;
+ if (trafficFade < 1.0) {
+   float trafficDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+   if (trafficFade >= 0.0 ? trafficDither >= trafficFade : trafficDither < 1.0 + trafficFade) discard;
+ }
+-float trafficRight = mod(trafficTone.a, 8.0) / 7.0;
+-float trafficLeft = mod(floor(trafficTone.a / 8.0), 8.0) / 7.0;
+-float trafficBrake = mod(floor(trafficTone.a / 64.0), 64.0) / 63.0;
+-float trafficTail = mod(floor(trafficTone.a / 4096.0), 64.0) / 63.0;
+-float trafficHead = floor(trafficTone.a / 262144.0) / 63.0;
++float trafficRight = mod(trafficWhole.y, 8.0) / 7.0;
++float trafficLeft = mod(floor(trafficWhole.y / 8.0), 8.0) / 7.0;
++float trafficBrake = floor(trafficWhole.y / 64.0) / 63.0;
++float trafficTail = mod(trafficWhole.x, 64.0) / 63.0;
++float trafficHead = floor(trafficWhole.x / 64.0) / 63.0;
+ float trafficRough = trafficSurface.z;
+ float trafficMetal = trafficSurface.w;
+ float trafficCoat = 0.0;
+diff --git a/src/game/traffic.test.ts b/src/game/traffic.test.ts
+index 735c7e6..a738d2b 100644
+--- a/src/game/traffic.test.ts
++++ b/src/game/traffic.test.ts
+@@ -25,6 +25,7 @@ import {
+   type TrafficDriver,
+   trafficLayout,
+   trafficPose,
++  trafficSpot,
+   wheelBlur,
+ } from './traffic'
+ import { pickModel, pickPaint, trafficModels, trafficRates } from './traffic-fleet'
+@@ -180,14 +181,19 @@ test('following keeps a gap and closes it gently', () => {
+ test('level of detail switches at range with a margin against flicker', () => {
+   expect(lodFor(5)).toBe(0)
+   expect(lodFor(60)).toBe(1)
+-  expect(lodFor(400)).toBe(2)
+-  const { near, mid, hysteresis } = trafficLayout
++  expect(lodFor(200)).toBe(2)
++  expect(lodFor(400)).toBe(3)
++  const { near, mid, far, hysteresis } = trafficLayout
+   expect(lodFor(near + hysteresis / 2, 0)).toBe(0)
+   expect(lodFor(near + hysteresis + 1, 0)).toBe(1)
+   expect(lodFor(near - hysteresis / 2, 1)).toBe(1)
+   expect(lodFor(near - hysteresis - 1, 1)).toBe(0)
+   expect(lodFor(mid + hysteresis + 1, 0)).toBe(2)
+   expect(lodFor(near - hysteresis - 1, 2)).toBe(0)
++  expect(lodFor(far + hysteresis / 2, 2)).toBe(2)
++  expect(lodFor(far + hysteresis + 1, 0)).toBe(3)
++  expect(lodFor(far - hysteresis / 2, 3)).toBe(3)
++  expect(lodFor(far - hysteresis - 1, 3)).toBe(2)
+ })
+ 
+ test('density follows the landscape, hour, weather and setting', () => {
+@@ -589,3 +595,90 @@ test('braking lights the brake lamps and dips the nose, bends lean the body outw
+   }
+   expect(bends).toBeGreaterThan(5)
+ })
++
++test('by day no lamp glow is drawn or sent, at night every lit lamp has one', async () => {
++  const { world, traffic } = await running()
++  const player = driver(world, 900, 0)
++  const day = { ...view(world, player, 0), dim: 0, forced: false }
++  traffic.update(day, true)
++  for (const car of traffic.cars) car.brake = 0
++  traffic.update(day, true)
++  const points = traffic.group.children.find((child) => child instanceof THREE.Points)
++  if (!(points instanceof THREE.Points)) throw new Error('Traffic did not load')
++  const { geometry } = points
++  expect(traffic.cars.length).toBeGreaterThan(0)
++  expect(geometry.drawRange.count).toBe(0)
++  const glow = geometry.getAttribute('position') as THREE.BufferAttribute
++  const sent = glow.version
++  traffic.update(day, true)
++  expect(glow.version).toBe(sent)
++  const night = { ...day, dim: 1, forced: true, dt: 1 }
++  for (let step = 0; step < 4; step++) traffic.update(night, true)
++  expect(geometry.drawRange.count).toBeGreaterThanOrEqual(traffic.cars.length * 4)
++  const level = geometry.getAttribute('level')
++  for (let index = 0; index < geometry.drawRange.count; index++)
++    expect(level.getX(index)).toBeGreaterThan(0)
++})
++
++test('a still road sends none of the lists of the traffic bodies again', async () => {
++  const { world, traffic } = await running()
++  const day = { ...view(world, driver(world, 900, 0), 0), dim: 0, forced: false }
++  traffic.update(day, true)
++  for (const car of traffic.cars) car.brake = 0
++  traffic.update(day, true)
++  const { batch } = traffic
++  if (!batch) throw new Error('Traffic did not load')
++  const versions = () => batch.lists.map((list) => list?.version)
++  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 2000)
++  batch.arrange(camera)
++  const held = versions()
++  traffic.update(day, true)
++  batch.arrange(camera)
++  expect(versions()).toEqual(held)
++})
++
++test('nothing of the traffic is drawn while no car is in view, and no visible car is missed', async () => {
++  const { world, traffic } = await running()
++  const player = driver(world, 900, 0)
++  const day = view(world, player, 0)
++  traffic.update({ ...day, dim: 1, forced: true }, true)
++  const { batch, group } = traffic
++  if (!batch) throw new Error('Traffic did not load')
++  group.updateMatrixWorld(true)
++  const looks = group.children.filter((child) => child !== batch)
++  const camera = new THREE.PerspectiveCamera(40, 1.7, 0.1, 2000)
++  const lens = new THREE.Matrix4()
++  const frustum = new THREE.Frustum()
++  const box = new THREE.Box3()
++  const pose = new THREE.Matrix4()
++  for (const { parts } of traffic.shapes)
++    for (const part of [parts[0], parts[2], parts[4], parts[5]]) {
++      batch.getBoundingBoxAt(part, box)
++      const corner = box.max.max(box.min.negate())
++      expect(corner.length()).toBeLessThan(trafficSpot.reach)
++    }
++  const tally = { seen: 0, empty: 0 }
++  for (let turn = 0; turn < 72; turn++) {
++    camera.position.copy(day.eye)
++    camera.rotation.set(0, (turn / 36) * Math.PI, 0)
++    camera.updateMatrixWorld()
++    frustum.setFromProjectionMatrix(
++      lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
++    )
++    let bodies = 0
++    for (let id = 0; id < batch.instanceCount; id++) {
++      if (!batch.getVisibleAt(id)) continue
++      batch.getBoundingBoxAt(batch.getGeometryIdAt(id), box)
++      box.applyMatrix4(batch.getMatrixAt(id, pose)).applyMatrix4(batch.matrixWorld)
++      if (frustum.intersectsBox(box)) bodies++
++    }
++    if (bodies) tally.seen++
++    for (const object of [batch, ...looks]) {
++      const drawn = object.intersectsFrustum(frustum)
++      if (bodies) expect(drawn).toBe(true)
++      else if (!drawn) tally.empty++
++    }
++  }
++  expect(tally.seen).toBeGreaterThan(5)
++  expect(tally.empty).toBeGreaterThan(20)
++})
+diff --git a/src/game/traffic.ts b/src/game/traffic.ts
+index 31430c1..72799d1 100644
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -3,12 +3,15 @@ import type { Footprint, ObstacleMaterial, Trunk } from './collision'
+ import { layShade, underbodyShadows } from './contact-shadow'
+ import { underRoof } from './crossings'
+ import { fitCar } from './engines'
++import { farBody } from './far-body'
+ import type { Leader } from './following'
+ import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
+ import { lampThreshold, lampWarm } from './lamps'
++import { ListedBatch } from './listed-batch'
+ import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
+ import { type RoadSample, roadCoordinates, roadPoint } from './road'
+ import { type RoadBeam, roadBeamLook } from './road-surface'
++import { sendFirst } from './send-first'
+ import { modelLoader } from './steady-load'
+ import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
+ import {
+@@ -42,6 +45,7 @@ export const trafficLayout = {
+   parts: 5,
+   near: 30,
+   mid: 110,
++  far: 240,
+   hysteresis: 4,
+   blend: 0.35,
+   ghosts: 8,
+@@ -93,6 +97,8 @@ export const trafficLamps = {
+   signal: 0.12,
+ } as const
+ 
++export const trafficSpot = { reach: 5, spread: 0.03 } as const
++
+ export const trafficGlare = { size: 0.05, from: 0.55, boost: 2.5 } as const
+ 
+ export const trafficBeams = { reach: 160 } as const
+@@ -141,7 +147,14 @@ export interface TrafficBody {
+ }
+ 
+ export interface TrafficShape {
+-  parts: readonly [near: number, nearWheel: number, mid: number, midWheel: number, far: number]
++  parts: readonly [
++    near: number,
++    nearWheel: number,
++    mid: number,
++    midWheel: number,
++    far: number,
++    distant: number,
++  ]
+   hubs: readonly [number, number, number][]
+   heads: readonly [number, number, number][]
+   tails: readonly [number, number, number][]
+@@ -262,10 +275,10 @@ export function followAcceleration(speed: number, desired: number, gap: number,
+ }
+ 
+ export function lodFor(distance: number, current = -1) {
+-  const { near, mid, hysteresis } = trafficLayout
+-  const edges = [near, mid]
+-  let level = current < 0 ? (distance < near ? 0 : distance < mid ? 1 : 2) : current
+-  while (level < 2 && distance > (edges[level] ?? 0) + hysteresis) level++
++  const { near, mid, far, hysteresis } = trafficLayout
++  const edges = [near, mid, far]
++  let level = current < 0 ? edges.filter((edge) => distance >= edge).length : current
++  while (level < 3 && distance > (edges[level] ?? 0) + hysteresis) level++
+   while (level > 0 && distance < (edges[level - 1] ?? 0) - hysteresis) level--
+   return level
+ }
+@@ -503,6 +516,7 @@ const lampAim = new THREE.Vector3()
+ const lie = new THREE.Matrix4()
+ const paint = new THREE.Color()
+ const wheelTone = new THREE.Vector4()
++const seen = new THREE.Sphere()
+ const calmTone = { head: 0, tail: 0, brake: 0, left: 0, right: 0 }
+ 
+ export class Traffic {
+@@ -510,7 +524,7 @@ export class Traffic {
+   cars: TrafficCar[] = []
+   shapes: TrafficShape[] = []
+   voices: TrafficVoice[] = []
+-  batch: THREE.BatchedMesh | null = null
++  batch: ListedBatch | null = null
+   requested = false
+   revealed = false
+   private halos = haloPoints(trafficLayout.capacity * 8)
+@@ -527,6 +541,8 @@ export class Traffic {
+   }))
+   private shade = underbodyShadows(trafficLayout.capacity + parkedLayout.capacity)
+   private look = trafficMaterial()
++  private spots: THREE.Vector4[] = []
++  private spotted = 0
+   private ghosts = 0
+   private ghostsShown = 0
+   private free: number[] = []
+@@ -549,6 +565,8 @@ export class Traffic {
+     this.group.visible = false
+     tightenShade(this.shade.material.map)
+     this.group.add(this.halos, this.shade)
++    this.drawOnlyInView(this.halos)
++    this.drawOnlyInView(this.shade)
+     for (let slot = trafficLayout.capacity - 1; slot >= 0; slot--) this.free.push(slot)
+   }
+ 
+@@ -561,7 +579,10 @@ export class Traffic {
+     const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
+     const bodies: ReturnType<typeof readBody>[] = []
+     for (const scene of scenes) {
+-      bodies.push(readBody(scene))
++      const body = readBody(scene)
++      const far = body.geometries[4]
++      if (far) body.geometries.push(await farBody(far))
++      bodies.push(body)
+       await new Promise((settle) => setTimeout(settle))
+     }
+     let vertices = 0
+@@ -573,16 +594,16 @@ export class Traffic {
+       }
+     const { parts } = trafficLayout
+     const capacity = trafficLayout.capacity + parkedLayout.capacity + trafficLayout.ghosts
+-    const batch = new THREE.BatchedMesh(capacity * parts, vertices, indices, this.look.material)
++    const batch = new ListedBatch(capacity * parts, vertices, indices, this.look.material)
+     batch.castShadow = true
+     batch.receiveShadow = true
+-    batch.frustumCulled = false
++    this.drawOnlyInView(batch)
+     this.shapes = bodies.map(({ geometries, ...shape }) => {
+       const ids = geometries.map((geometry) => batch.addGeometry(geometry))
+       for (const geometry of geometries) geometry.dispose()
+       return {
+         ...shape,
+-        parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0],
++        parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0, ids[5] ?? 0],
+       }
+     })
+     packTone(tone, {
+@@ -603,6 +624,28 @@ export class Traffic {
+     return batch
+   }
+ 
++  private drawOnlyInView(object: THREE.Object3D) {
++    object.frustumCulled = true
++    object.intersectsFrustum = (frustum) => this.touches(frustum as THREE.Frustum)
++  }
++
++  private touches(frustum: THREE.Frustum) {
++    const { matrixWorld } = this.group
++    for (let index = 0; index < this.spotted; index++) {
++      const { x, y, z, w } = this.spots[index] as THREE.Vector4
++      seen.center.set(x, y, z).applyMatrix4(matrixWorld)
++      seen.radius = w
++      if (frustum.intersectsSphere(seen)) return true
++    }
++    return false
++  }
++
++  private spot({ x, y, z }: THREE.Vector3, distance: number) {
++    const { reach, spread } = trafficSpot
++    const spot = this.spots[this.spotted] ?? new THREE.Vector4()
++    this.spots[this.spotted++] = spot.set(x, y, z, reach + distance * spread)
++  }
++
+   holdOncoming(seconds = Number.POSITIVE_INFINITY) {
+     this.oncomingHold = seconds
+   }
+@@ -1004,6 +1047,7 @@ export class Traffic {
+     let shaded = 0
+     let beamed = 0
+     this.ghosts = 0
++    this.spotted = 0
+     for (const car of this.cars) {
+       const shape = this.shapes[car.shape]
+       if (!shape) continue
+@@ -1012,6 +1056,7 @@ export class Traffic {
+       tilt.set(car.slope, car.yaw, car.cant, 'YXZ')
+       turn.setFromEuler(tilt)
+       place.set(car.x, car.y, anchor - car.along)
++      this.spot(place, distance)
+       chassis.compose(place, turn, unit)
+       lift.makeTranslation(0, trafficLayout.pivot, 0)
+       tilt.set(car.pitch, 0, car.roll, 'YXZ')
+@@ -1098,13 +1143,12 @@ export class Traffic {
+           for (let kind = end; kind <= 2; kind += 2 - end) {
+             const amber = kind === 2
+             if (amber && !turning) continue
++            const shine = amber ? 0.6 : end ? Math.min(1, tail + car.brake * (1 - tail)) : headShown
++            if (shine <= 0) continue
+             position.setXYZ(halo, lampPoint.x, lampPoint.y, lampPoint.z)
+             aim.setXYZ(halo, lampAim.x, lampAim.y, lampAim.z)
+             lamp.setX(halo, kind)
+-            level.setX(
+-              halo,
+-              amber ? 0.6 : end ? Math.min(1, tail + car.brake * (1 - tail)) : headShown,
+-            )
++            level.setX(halo, shine)
+             halo++
+           }
+         }
+@@ -1112,7 +1156,7 @@ export class Traffic {
+     shaded = this.drawParked(batch, view, anchor, shaded)
+     this.hideGhosts(batch)
+     this.shade.count = shaded
+-    this.shade.instanceMatrix.needsUpdate = true
++    sendFirst(this.shade.instanceMatrix, shaded)
+     const nearest = this.beamPool.slice(0, beamed).sort((a, b) => a.distance - b.distance)
+     for (const [index, beam] of this.beams.entries()) {
+       const from = nearest[index]
+@@ -1122,11 +1166,7 @@ export class Traffic {
+       beam.aim.copy(from.aim)
+     }
+     halos.setDrawRange(0, halo)
+-    for (const attribute of [position, aim, lamp, level]) {
+-      attribute.clearUpdateRanges()
+-      attribute.addUpdateRange(0, halo * attribute.itemSize)
+-      attribute.needsUpdate = true
+-    }
++    for (const attribute of [position, aim, lamp, level]) sendFirst(attribute, halo)
+     const uniforms = this.halos.material.uniforms
+     if (uniforms.haloScale) uniforms.haloScale.value = view.height * 0.5
+     if (uniforms.fogDensity) uniforms.fogDensity.value = view.fog
+@@ -1145,7 +1185,7 @@ export class Traffic {
+   }
+ 
+   private dressCar(
+-    batch: THREE.BatchedMesh,
++    batch: ListedBatch,
+     first: number,
+     shape: TrafficShape,
+     detail: Detail,
+@@ -1182,7 +1222,7 @@ export class Traffic {
+   }
+ 
+   private layCar(
+-    batch: THREE.BatchedMesh,
++    batch: ListedBatch,
+     first: number,
+     shape: TrafficShape,
+     lod: number,
+@@ -1193,9 +1233,9 @@ export class Traffic {
+     blur: number,
+   ) {
+     packTone(tone, look, fade)
+-    const [near, nearWheel, mid, midWheel, far] = shape.parts
++    const [near, nearWheel, mid, midWheel, far, distant] = shape.parts
+     const wheel = lod === 0 ? nearWheel : lod === 1 ? midWheel : -1
+-    batch.setGeometryIdAt(first, lod === 0 ? near : lod === 1 ? mid : far)
++    batch.setGeometryIdAt(first, [near, mid, far, distant][lod] ?? distant)
+     batch.setMatrixAt(first, body)
+     batch.setColorAt(first, tone)
+     batch.setVisibleAt(first, true)
+@@ -1221,7 +1261,7 @@ export class Traffic {
+     }
+   }
+ 
+-  private hideGhosts(batch: THREE.BatchedMesh) {
++  private hideGhosts(batch: ListedBatch) {
+     const { capacity, parts } = trafficLayout
+     for (let ghost = this.ghosts; ghost < this.ghostsShown; ghost++)
+       for (let item = 0; item < parts; item++)
+@@ -1234,7 +1274,7 @@ export class Traffic {
+     return car.dress
+   }
+ 
+-  private drawParked(batch: THREE.BatchedMesh, view: TrafficView, anchor: number, shaded: number) {
++  private drawParked(batch: ListedBatch, view: TrafficView, anchor: number, shaded: number) {
+     const { parts, capacity } = trafficLayout
+     const { eye } = view
+     let shown = 0
+@@ -1247,6 +1287,7 @@ export class Traffic {
+       tilt.set(car.pitch, car.yaw, car.roll, 'YXZ')
+       turn.setFromEuler(tilt)
+       place.set(car.x, car.y, anchor - car.s)
++      this.spot(place, distance)
+       chassis.compose(place, turn, unit)
+       body.copy(chassis)
+       const dress = this.parkedLook(car)

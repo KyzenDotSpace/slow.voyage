@@ -1,0 +1,304 @@
+--- a/src/game/cast.ts
++++ b/src/game/cast.ts
+@@ -355,6 +355,14 @@
+     }
+     if (boneTexture) boneTexture.needsUpdate = true
+   }
++
++  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
++    if (!this.stale) return
++    this.settle()
++    const { skeleton } = this
++    if (!skeleton.boneTexture) skeleton.computeBoneTexture()
++    if (skeleton.boneTexture) renderer.initTexture(skeleton.boneTexture)
++  }
+ }
+ 
+ class CastGroup extends THREE.Group {
+@@ -401,6 +409,12 @@
+       }
+     }
+   }
++  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
++    if (!this.group.visible) return
++    for (const pool of this.actors.values())
++      for (const actor of pool)
++        if (actor.root.visible) for (const bones of actor.bones) bones.send(renderer)
++  }
+   private settle(force: boolean) {
+     for (const pool of this.actors.values())
+       for (const actor of pool) {
+--- a/src/game/cast.test.ts
++++ b/src/game/cast.test.ts
+@@ -4,6 +4,7 @@
+ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+ import {
+   Cast,
++  CastBones,
+   castGait,
+   castLight,
+   castPace,
+@@ -272,3 +273,28 @@
+   expect(cast.group.children.every((root) => root.visible)).toBe(true)
+   expect(cast.rehearse(herd)).toBe(true)
+ })
++
++test('the bones of everyone in view go out before the picture, and only when they moved', () => {
++  const cast = new Cast()
++  const bone = new THREE.Bone()
++  const mesh = new THREE.SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())
++  mesh.bind(new THREE.Skeleton([bone]))
++  const bones = new CastBones(mesh.skeleton)
++  const root = new THREE.Group().add(bone, mesh)
++  Reflect.get(cast, 'actors').set({}, [{ root, bones: [bones] }])
++  const sent: THREE.Texture[] = []
++  const renderer = { initTexture: (texture: THREE.Texture) => void sent.push(texture) }
++  bone.position.x = 3
++  root.updateMatrixWorld(true)
++  root.visible = false
++  cast.send(renderer)
++  expect(sent.length).toBe(0)
++  root.visible = true
++  cast.send(renderer)
++  cast.send(renderer)
++  expect(sent).toEqual([mesh.skeleton.boneTexture as THREE.Texture])
++  expect(mesh.skeleton.boneMatrices?.[12]).toBe(3)
++  const { version } = sent[0] as THREE.Texture
++  mesh.skeleton.update()
++  expect(sent[0]?.version).toBe(version)
++})
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -6,6 +6,7 @@
+ import type { Leader } from './following'
+ import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
+ import { lampThreshold, lampWarm } from './lamps'
++import { ListedBatch } from './listed-batch'
+ import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
+ import { type RoadSample, roadCoordinates, roadPoint } from './road'
+ import { type RoadBeam, roadBeamLook } from './road-surface'
+@@ -511,7 +512,7 @@
+   cars: TrafficCar[] = []
+   shapes: TrafficShape[] = []
+   voices: TrafficVoice[] = []
+-  batch: THREE.BatchedMesh | null = null
++  batch: ListedBatch | null = null
+   requested = false
+   revealed = false
+   private halos = haloPoints(trafficLayout.capacity * 8)
+@@ -574,7 +575,7 @@
+       }
+     const { parts } = trafficLayout
+     const capacity = trafficLayout.capacity + parkedLayout.capacity + trafficLayout.ghosts
+-    const batch = new THREE.BatchedMesh(capacity * parts, vertices, indices, this.look.material)
++    const batch = new ListedBatch(capacity * parts, vertices, indices, this.look.material)
+     batch.castShadow = true
+     batch.receiveShadow = true
+     batch.frustumCulled = false
+@@ -1141,7 +1142,7 @@
+   }
+ 
+   private dressCar(
+-    batch: THREE.BatchedMesh,
++    batch: ListedBatch,
+     first: number,
+     shape: TrafficShape,
+     detail: Detail,
+@@ -1178,7 +1179,7 @@
+   }
+ 
+   private layCar(
+-    batch: THREE.BatchedMesh,
++    batch: ListedBatch,
+     first: number,
+     shape: TrafficShape,
+     lod: number,
+@@ -1217,7 +1218,7 @@
+     }
+   }
+ 
+-  private hideGhosts(batch: THREE.BatchedMesh) {
++  private hideGhosts(batch: ListedBatch) {
+     const { capacity, parts } = trafficLayout
+     for (let ghost = this.ghosts; ghost < this.ghostsShown; ghost++)
+       for (let item = 0; item < parts; item++)
+@@ -1230,7 +1231,7 @@
+     return car.dress
+   }
+ 
+-  private drawParked(batch: THREE.BatchedMesh, view: TrafficView, anchor: number, shaded: number) {
++  private drawParked(batch: ListedBatch, view: TrafficView, anchor: number, shaded: number) {
+     const { parts, capacity } = trafficLayout
+     const { eye } = view
+     let shown = 0
+--- a/src/game/traffic.test.ts
++++ b/src/game/traffic.test.ts
+@@ -613,3 +613,20 @@
+   for (let index = 0; index < geometry.drawRange.count; index++)
+     expect(level.getX(index)).toBeGreaterThan(0)
+ })
++
++test('a still road sends none of the lists of the traffic bodies again', async () => {
++  const { world, traffic } = await running()
++  const day = { ...view(world, driver(world, 900, 0), 0), dim: 0, forced: false }
++  traffic.update(day, true)
++  for (const car of traffic.cars) car.brake = 0
++  traffic.update(day, true)
++  const { batch } = traffic
++  if (!batch) throw new Error('Traffic did not load')
++  const versions = () => batch.lists.map((list) => list?.version)
++  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 2000)
++  batch.arrange(camera)
++  const held = versions()
++  traffic.update(day, true)
++  batch.arrange(camera)
++  expect(versions()).toEqual(held)
++})
+--- a/src/game/section-batch.ts
++++ b/src/game/section-batch.ts
+@@ -1,4 +1,5 @@
+ import * as THREE from 'three'
++import { ListedBatch } from './listed-batch'
+ import type { Steps } from './steps'
+ import { type Load, uploadPace, uploads } from './upload-desk'
+ 
+@@ -86,7 +87,7 @@
+ type Room = { geometryId: number; instanceId: number; vertices: number; indices: number }
+ 
+ type Slot = Room & {
+-  batch: THREE.BatchedMesh
++  batch: RoomBatch
+   geometry: THREE.BufferGeometry
+   stamp: number
+   shown: boolean
+@@ -178,7 +179,7 @@
+   span.boundingSphere = sphere
+ }
+ 
+-export class RoomBatch extends THREE.BatchedMesh {
++export class RoomBatch extends ListedBatch {
+   override getBoundingSphereAt(geometryId: number, target: THREE.Sphere) {
+     const span = (this as unknown as { _geometryInfo: Span[] })._geometryInfo[geometryId]
+     if (span && !span.boundingSphere) {
+@@ -230,7 +231,7 @@
+   }
+ }
+ 
+-function buffersOf(batch: THREE.BatchedMesh) {
++function buffersOf(batch: RoomBatch) {
+   const { attributes, index } = batch.geometry
+   const buffers = Object.values(attributes) as THREE.BufferAttribute[]
+   return index ? [...buffers, index] : buffers
+@@ -240,8 +241,8 @@
+   readonly group = new THREE.Group()
+   private slots = new Map<THREE.Mesh, Slot | null>()
+   private masks = new Map<THREE.Mesh, number>()
+-  private batches = new Map<string, THREE.BatchedMesh[]>()
+-  private spare = new Map<THREE.BatchedMesh, Room[]>()
++  private batches = new Map<string, RoomBatch[]>()
++  private spare = new Map<RoomBatch, Room[]>()
+   private gone = new WeakSet<THREE.BufferGeometry>()
+   private started = false
+   private placing = new THREE.Matrix4()
+@@ -359,7 +360,7 @@
+     this.spare.clear()
+     this.group.removeFromParent()
+   }
+-  private matches(batch: THREE.BatchedMesh, mesh: THREE.Mesh) {
++  private matches(batch: RoomBatch, mesh: THREE.Mesh) {
+     return (
+       batch.material === mesh.material &&
+       batch.castShadow === mesh.castShadow &&
+@@ -373,7 +374,7 @@
+       (geometry.index?.count ?? 0) <= room.indices
+     )
+   }
+-  private reuse(batch: THREE.BatchedMesh, geometry: THREE.BufferGeometry) {
++  private reuse(batch: RoomBatch, geometry: THREE.BufferGeometry) {
+     const rooms = this.spare.get(batch)
+     if (!rooms) return null
+     let best = -1
+@@ -425,7 +426,7 @@
+       this.batches.set(key, kin)
+       let room: Room | null = null
+       let fresh = false
+-      let batch: THREE.BatchedMesh | undefined
++      let batch: RoomBatch | undefined
+       for (const candidate of kin) {
+         room = this.reuse(candidate, geometry)
+         if (!room) continue
+@@ -507,7 +508,7 @@
+     }
+   }
+   private defer(
+-    batch: THREE.BatchedMesh,
++    batch: RoomBatch,
+     geometryId: number,
+     held: readonly { version: number; ranges: number }[],
+   ) {
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -161,6 +161,7 @@
+ import { dispatchScout } from './scout-link'
+ import { SeatedDriver } from './seated'
+ import { prepareBatching } from './section-batch'
++import { SendAhead } from './send-ahead'
+ import { fitShadowsToSurfaces } from './shadow-filter'
+ import { shadowLayer } from './shadow-layer'
+ import { shadowTwins } from './shadow-twins'
+@@ -185,7 +186,7 @@
+ import { openDrive } from './start-order'
+ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
+-import { shadeTerrain } from './terrain-light'
++import { shadeTerrain, terrainLightMap } from './terrain-light'
+ import { Traffic, trafficLayout } from './traffic'
+ import type { TrafficVoice } from './traffic-sound'
+ import { treePooling } from './tree-pool'
+@@ -406,6 +407,7 @@
+   settings: Settings
+   world: World
+   physics: CarPhysics
++  private ahead: SendAhead
+   frontier = new Frontier()
+   closure: RoadClosure
+   minimap: Minimap
+@@ -817,6 +819,8 @@
+     this.renderer.toneMappingExposure = 1.1
+     this.scene.fog = new THREE.FogExp2('#d3ddd2', 0.00095)
+     this.scene.add(this.ambient, this.sun, this.sun.target)
++    this.ahead = new SendAhead(this.renderer)
++    this.scene.add(this.ahead.courier)
+     this.sun.castShadow = true
+     this.sun.shadow.camera.layers.enable(shadowLayer)
+     this.camera.layers.enable(treePooling.viewLayer)
+@@ -3355,6 +3359,21 @@
+       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre, warmth.share)
+     }
+   }
++  private sendAhead() {
++    const { sections, roadSurface, boulders, trees } = this.terrain
++    const cars = this.traffic?.batch
++    this.ahead.update(this.camera, {
++      batches: cars ? [...sections.drawn, cars] : sections.drawn,
++      textures: [
++        roadSurface.condition,
++        roadSurface.paths.texture,
++        this.water.shore?.texture,
++        terrainLightMap.value,
++      ],
++      shaded: [boulders?.group, trees.group],
++    })
++    this.cast?.send(this.renderer)
++  }
+   drawScene() {
+     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
+     this.cast?.cull(this.camera, this.sun)
+@@ -3363,6 +3382,7 @@
+     const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0
+     this.terrain.trees.update(this.camera, this.sun, fogReach(fog))
+     this.scene.updateMatrixWorld()
++    this.sendAhead()
+     this.mirrorScene()
+     const pipeline = this.ultra ?? this.cinema
+     if (pipeline) {

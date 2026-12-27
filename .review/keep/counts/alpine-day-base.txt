@@ -1,0 +1,32 @@
+0:v277 r0 1:v278 r0 3:v279 r0 4:v280 r0 5:v281 r0 6:v282 r0 8:v283 r0 9:v284 r0 10:v285 r0 11:v286 r0 12:v287 r0 14:v288 r0 15:v289 r0 16:v290 r0 17:v291 r0 18:v292 r0 20:v293 r0 21:v294 r0 22:v295 r0 23:v296 r0 [
+  48, 4096
+]
+.review/out/base alpine day clear s 549.5 cars 2.6577777777777776 parked 0 ultra true vertices 95545 programs 254
+per frame: draws 399.34 subs 569.30 passes 36.10 KB 213.60 breaks 36.99 (shadow 4.36, scene 27.55, mirror 5.08, post 0.00)
+traffic: draws 1.00 subs 2.66 tris 3361.06 shadow subs 0.00 tris 0.00; cast draws 15.05 shadow 2.61
+all tris 1845750.53 cast draws 15.05, tris 0.00, tris scene 30054.67, shadow 2.61, tris shadow 4418.82 | extra mirror traffic Mesh 0.50, mirror traffic Points 0.50, scene traffic Mesh 1.00, scene traffic Points 1.00
+ 11.57   11.57     26.03 scene | cast | texture 12x12 
+ 10.86   10.87      1.53 scene | sections-MeshStandardMaterial | texture 6x6 
+  3.64    3.97      0.56 mirror | sections-MeshStandardMaterial | texture 6x6 
+  2.54    2.61      5.86 shadow | cast | texture 12x12 
+  1.00    1.00      0.25 shadow | sections-MeshStandardMaterial | texture 8x8 
+  1.00    1.00      0.25 scene | sections-MeshStandardMaterial | texture 8x8 
+  1.00    1.00      0.14 scene | sections-MeshBasicMaterial | texture 6x6 
+  1.00    1.00      0.06 scene | sections-MeshStandardMaterial | texture 4x4 
+  1.00    1.00      0.25 scene | sections-ground | texture 8x8 
+  0.82    0.82     10.00 scene | traffic | texture 28x28 
+  0.50    0.50      0.13 mirror | sections-MeshStandardMaterial | texture 8x8 
+  0.45    0.50      0.13 mirror | sections-ground | texture 8x8 
+  0.35    0.46      0.02 shadow | none | buffer treeShift mask2 <tree-pool-shade<tree-pool<Scene
+  0.21    0.26      0.06 shadow | none | buffer matrix mask2 <Mesh<Group<Scene
+  0.19    0.19      0.01 mirror | sections-MeshStandardMaterial | texture 4x4 
+  0.18    1.88      3.47 scene | traffic | texture 14x14 
+  0.13    0.13      0.02 shadow | sections-MeshStandardMaterial | texture 6x6 
+  0.12    0.12      1.44 mirror | traffic | texture 28x28 
+  0.09    0.10      0.01 mirror | sections-MeshBasicMaterial | texture 6x6 
+  0.07    0.07      0.07 mirror | Mesh ShaderMaterial | texture 256x1 Ee<Fh.he<wm.$p<Object.upload
+  0.07    0.07      0.80 shadow | traffic | texture 28x28 
+  0.06    0.06      0.06 scene | Mesh ShaderMaterial | texture 256x1 Ee<Fh.he<wm.$p<Object.upload
+  0.06    0.13      0.10 shadow | traffic | texture 14x14 
+  0.03    0.03      7.11 scene | Mesh ShaderMaterial | texture 256x256 
+  0.02    0.02      0.03 scene | Mesh MeshStandardMaterial | buffer 

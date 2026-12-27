@@ -34,6 +34,7 @@ import {
 } from './reactions'
 import { guardrailAt, roadPoint } from './road'
 import { chevronPanel, chevronSpots, roadsideLayout } from './roadside'
+import { sendFirst } from './send-first'
 import { villageClearing } from './shores'
 import type { CryVoice } from './sound-design'
 import { finished, type Steps } from './steps'
@@ -1215,15 +1216,15 @@ export class Life {
     }
     this.stage?.end()
     this.shade.count = Math.min(this.placed.length, this.shade.instanceMatrix.count)
-    this.shade.instanceMatrix.needsUpdate = true
+    sendFirst(this.shade.instanceMatrix, this.shade.count)
     this.stain.count = stained
-    this.stain.instanceMatrix.needsUpdate = true
+    sendFirst(this.stain.instanceMatrix, stained)
     for (const [kind, troupe] of this.troupes) {
-      troupe.mesh.count = counts.get(kind) ?? 0
-      if (!troupe.mesh.count) continue
-      troupe.mesh.instanceMatrix.needsUpdate = true
-      troupe.gait.needsUpdate = true
-      for (const tint of troupe.tints) tint.needsUpdate = true
+      const count = counts.get(kind) ?? 0
+      troupe.mesh.count = count
+      sendFirst(troupe.mesh.instanceMatrix, count)
+      sendFirst(troupe.gait, count)
+      for (const tint of troupe.tints) sendFirst(tint, count)
     }
   }
   private outside(plan: Plan, fair: boolean) {

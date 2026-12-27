@@ -1,0 +1,61 @@
+diff --git a/src/game/long-drive.test.ts b/src/game/long-drive.test.ts
+index 566edc9..862d9a2 100644
+--- a/src/game/long-drive.test.ts
++++ b/src/game/long-drive.test.ts
+@@ -78,22 +78,40 @@ test.each(['forest', 'jungle'] as const)(
+   },
+ )
+ 
+-test('the meadow of a tunnel tile without a blade asks for no shader program and no upload', () => {
+-  const world = new World({ ...defaults, landscape: 'forest' })
+-  const terrain = new Terrain(new THREE.Scene(), world, 'high', false)
+-  if (terrain.boulders) terrain.boulders.failed = false
+-  const meadows = [3, 104].map((id) => {
+-    const group = new StaticGroup()
+-    finished(terrain.buildTile(id, groundLayout.fullRows, group))
+-    return group.getObjectByName('meadow') as THREE.InstancedMesh
+-  }) as [THREE.InstancedMesh, THREE.InstancedMesh]
+-  const [open, tunnel] = meadows
+-  expect(open.count).toBeGreaterThan(0)
+-  expect(open.instanceColor).not.toBeNull()
+-  expect(open.layers.mask).toBe(1)
+-  expect(tunnel.count).toBe(0)
+-  expect(tunnel.layers.mask).toBe(0)
+-})
++test.each([
++  ['a graphics card', false],
++  ['the software renderer', true],
++] as const)(
++  'the meadow of a tunnel tile without a blade asks for no shader program and no upload on %s',
++  (_, software) => {
++    const world = new World({ ...defaults, landscape: 'forest' })
++    const terrain = new Terrain(new THREE.Scene(), world, 'high', software)
++    if (terrain.boulders) terrain.boulders.failed = false
++    const [open, tunnel] = [3, 104].map((id) => {
++      const group = new StaticGroup()
++      finished(terrain.buildTile(id, groundLayout.fullRows, group))
++      const meadow = group.getObjectByName('meadow')
++      if (!meadow) throw new Error(`tile ${id} has no meadow`)
++      expect(meadow).toBe(group.userData.grass)
++      const blades: THREE.InstancedMesh[] = []
++      meadow.traverse((part) => {
++        if (part instanceof THREE.InstancedMesh) blades.push(part)
++      })
++      return blades
++    }) as [THREE.InstancedMesh[], THREE.InstancedMesh[]]
++    expect(open.length).toBeGreaterThan(0)
++    for (const mesh of open) {
++      expect(mesh.count).toBeGreaterThan(0)
++      expect(mesh.instanceColor).not.toBeNull()
++      expect(mesh.layers.mask).toBe(1)
++    }
++    expect(tunnel.length).toBe(software ? 1 : 0)
++    for (const mesh of tunnel) {
++      expect(mesh.count).toBe(0)
++      expect(mesh.layers.mask).toBe(0)
++    }
++  },
++)
+ 
+ test('a shape that is thrown away before it was ever shown leaves the batch too', () => {
+   const scene = new THREE.Scene()

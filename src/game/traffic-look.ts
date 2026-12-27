@@ -425,15 +425,22 @@ attribute vec4 _surface;
 varying vec4 trafficSurface;
 varying vec3 trafficSpot;
 varying vec3 trafficSight;
-flat varying vec4 trafficTone;
+varying vec4 trafficCode;
+vec4 trafficPacked(vec4 tone) {
+  vec3 whole = floor(tone.rgb);
+  float lamps = floor(tone.a / 4096.0);
+  float extra = floor(whole.b / 4.0);
+  return vec4(lamps, tone.a - lamps * 4096.0, whole.r + 64.0 * (whole.b - extra * 4.0), whole.g + 256.0 * extra);
+}
 `
 
 const lookColor = `
 trafficSurface = _surface;
-trafficTone = vec4(0.0, 0.0, 130.0, 0.0);
+vec4 trafficTone = vec4(0.0, 0.0, 130.0, 0.0);
 #ifdef USE_BATCHING_COLOR
   trafficTone = getBatchingColor(getIndirectIndex(gl_DrawID));
 #endif
+trafficCode = trafficPacked(trafficTone);
 vColor = vec4(color * mix(vec3(1.0), fract(trafficTone.rgb) / 0.99, _surface.x), 1.0);
 `
 
@@ -451,7 +458,7 @@ const lookCommon = `
 varying vec4 trafficSurface;
 varying vec3 trafficSpot;
 varying vec3 trafficSight;
-flat varying vec4 trafficTone;
+varying vec4 trafficCode;
 uniform vec3 trafficDust;
 uniform float trafficWet;
 uniform float trafficDriver;
@@ -479,18 +486,20 @@ float trafficBit(float glyph, vec2 cell) {
 
 const lookSurface = `
 float trafficKind = floor(trafficSurface.y * 7.96875 + 0.5);
-vec3 trafficTrait = floor(trafficTone.rgb);
-float trafficFlags = mod(trafficTrait.b, 4.0);
-float trafficFade = floor(trafficTrait.b / 4.0) / ${fadeCodes.toFixed(1)} - 1.0;
+vec4 trafficWhole = floor(trafficCode + 0.5);
+float trafficFlags = floor(trafficWhole.z / 64.0);
+float trafficExtra = floor(trafficWhole.w / 256.0);
+vec2 trafficTrait = vec2(trafficWhole.z - 64.0 * trafficFlags, trafficWhole.w - 256.0 * trafficExtra);
+float trafficFade = trafficExtra / ${fadeCodes.toFixed(1)} - 1.0;
 if (trafficFade < 1.0) {
   float trafficDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (trafficFade >= 0.0 ? trafficDither >= trafficFade : trafficDither < 1.0 + trafficFade) discard;
 }
-float trafficRight = mod(trafficTone.a, 8.0) / 7.0;
-float trafficLeft = mod(floor(trafficTone.a / 8.0), 8.0) / 7.0;
-float trafficBrake = mod(floor(trafficTone.a / 64.0), 64.0) / 63.0;
-float trafficTail = mod(floor(trafficTone.a / 4096.0), 64.0) / 63.0;
-float trafficHead = floor(trafficTone.a / 262144.0) / 63.0;
+float trafficRight = mod(trafficWhole.y, 8.0) / 7.0;
+float trafficLeft = mod(floor(trafficWhole.y / 8.0), 8.0) / 7.0;
+float trafficBrake = floor(trafficWhole.y / 64.0) / 63.0;
+float trafficTail = mod(trafficWhole.x, 64.0) / 63.0;
+float trafficHead = floor(trafficWhole.x / 64.0) / 63.0;
 float trafficRough = trafficSurface.z;
 float trafficMetal = trafficSurface.w;
 float trafficCoat = 0.0;

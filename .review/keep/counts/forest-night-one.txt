@@ -1,0 +1,32 @@
+0:v333 r0 1:v334 r0 2:v335 r0 4:v336 r0 5:v337 r0 6:v338 r0 7:v339 r0 8:v340 r0 9:v341 r0 10:v342 r0 11:v343 r0 12:v344 r0 13:v345 r0 14:v346 r0 15:v347 r0 16:v348 r0 17:v349 r0 18:v350 r0 19:v351 r0 20:v352 r0 [
+  48, 4096
+]
+.review/out/one forest night rain s 737.2 cars 1.6577777777777778 parked 1 ultra true vertices 95545 programs 242
+per frame: draws 463.60 subs 624.41 passes 32.10 KB 207.79 breaks 21.87 (shadow 0.00, scene 17.41, mirror 4.46, post 0.00)
+traffic: draws 1.00 subs 2.66 tris 3311.96 shadow subs 0.00 tris 0.00; cast draws 5.09 shadow 0.00
+all tris 3080391.99 cast draws 5.09, tris 0.00, tris scene 14889.66 | extra mirror traffic Mesh 0.50, mirror traffic Points 0.50, scene traffic Mesh 1.00, scene traffic Points 1.00
+  9.97   10.00      1.41 scene | sections-MeshStandardMaterial | texture 6x6 
+  3.05    3.63      0.51 mirror | sections-MeshStandardMaterial | texture 6x6 
+  2.93    2.93      6.59 scene | cast | texture 12x12 
+  1.00    1.00      0.25 scene | sections-MeshStandardMaterial | texture 8x8 
+  1.00    1.00      0.25 scene | sections-ground | texture 8x8 
+  0.88    0.88     10.74 scene | traffic | texture 28x28 
+  0.69    0.69      0.01 scene | sections-MeshStandardMaterial | texture 2x2 
+  0.50    0.50      0.01 scene | sections-MeshBasicMaterial | texture 2x2 
+  0.50    0.50      0.13 mirror | sections-MeshStandardMaterial | texture 8x8 
+  0.45    0.50      0.13 mirror | sections-ground | texture 8x8 
+  0.12    0.12      0.00 scene | sections-MeshStandardMaterial | texture 3x3 
+  0.12    1.88      3.45 scene | traffic | texture 14x14 
+  0.12    0.12      1.51 mirror | traffic | texture 28x28 
+  0.10    0.10      0.10 scene | Mesh ShaderMaterial | texture 256x1 Ee<Fh.he<wm.$p<Object.upload
+  0.10    0.10      0.10 mirror | Mesh ShaderMaterial | texture 256x1 Ee<Fh.he<wm.$p<Object.upload
+  0.09    0.10      0.00 mirror | sections-MeshBasicMaterial | texture 2x2 
+  0.08    0.08      0.00 mirror | sections-MeshStandardMaterial | texture 2x2 
+  0.06    0.06      0.00 mirror | sections-MeshStandardMaterial | texture 3x3 
+  0.04    0.04      0.03 scene | Mesh MeshStandardMaterial | buffer 
+  0.03    0.03      0.06 scene | sections-MeshStandardMaterial | texture 12x12 
+  0.02    0.02      5.12 scene | Mesh ShaderMaterial | texture 256x256 
+  0.01    0.01      2.56 mirror | Mesh ShaderMaterial | texture 256x256 
+  0.01    0.01      0.00 mirror | Mesh MeshStandardMaterial | buffer 
+  0.00    0.00      0.02 scene | sections-ground | texture 16x16 
+  0.00    0.00      0.01 scene | sections-MeshStandardMaterial | texture 16x16 
