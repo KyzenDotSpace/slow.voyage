@@ -115,6 +115,17 @@ test('the skyline reflection reaches the shader finite and drops out rather than
   paint.dispose()
 })
 
+test('a skyline at zero strength is stepped over', () => {
+  const paint = new THREE.MeshPhysicalMaterial()
+  reflectSkyline(paint)
+  const { fragmentShader } = compiled(paint)
+  const open = fragmentShader.indexOf('if (skylineStrength * skylineGain > 0.0) {')
+  expect(open).toBeGreaterThan(0)
+  expect(fragmentShader.indexOf('vec3 skylineView')).toBeGreaterThan(open)
+  expect(fragmentShader.indexOf('outgoingLight += skylineSettled')).toBeGreaterThan(open)
+  paint.dispose()
+})
+
 test('the reflected ridge rises where real ground climbs above the car and stays flat on open land', () => {
   const flat = () => 0
   const valley = (x: number) => Math.abs(x) * 0.6

@@ -135,6 +135,7 @@ export class GlassCubes {
       mesh.receiveShadow = true
       for (let slot = 0; slot < mesh.count; slot++) mesh.setMatrixAt(slot, hidden)
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      mesh.count = 0
     }
     this.road.name = 'glass-cubes-road'
     this.cabin.name = 'glass-cubes-cabin'
@@ -155,6 +156,10 @@ export class GlassCubes {
 
   burst(burst: CubeBurst, frame: THREE.Matrix4, car: { velocityX: number; velocityS: number }) {
     const world = new THREE.Vector3()
+    if (burst.points.length) {
+      this.road.count = cubeLayout.outside
+      this.cabin.count = cubeLayout.inside
+    }
     for (const point of burst.points) {
       const size = between(cubeLayout.size, Math.random())
       const inward = Math.random() < burst.share
@@ -292,12 +297,14 @@ export class GlassCubes {
   private clearRoad() {
     for (const cube of this.outside) this.road.setMatrixAt(cube.slot, hidden)
     this.outside = []
+    this.road.count = 0
     this.road.instanceMatrix.needsUpdate = true
   }
 
   private clearCabin() {
     for (const cube of this.inside) this.cabin.setMatrixAt(cube.slot, hidden)
     this.inside = []
+    this.cabin.count = 0
     this.cabin.instanceMatrix.needsUpdate = true
   }
 }
