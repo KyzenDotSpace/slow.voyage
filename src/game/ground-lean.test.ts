@@ -13,13 +13,13 @@ afterAll(() => {
   Reflect.deleteProperty(globalThis, 'document')
 })
 
-function pixel(whole = false) {
+function pixel(whole = false, season = defaults.season) {
   const shader = {
     uniforms: {},
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season }, false)
   if (whole) material.write(shader)
   else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   return shader.fragmentShader
@@ -59,7 +59,10 @@ test('near ground skips the far look, its bump and the lights it does not get', 
   )
   expect(source).toContain('if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= ')
   expect(source).toContain('if (sheerFace > 0.0) reflectedLight.indirectDiffuse += ')
-  expect(source).toContain('if (rockBlend * fieldFrost > 0.0) reflectedLight.indirectDiffuse += ')
+  expect(source).not.toContain('fieldFrost')
+  expect(pixel(false, 'winter')).toContain(
+    'if (rockBlend * fieldFrost > 0.0) reflectedLight.indirectDiffuse += ',
+  )
 })
 
 test('only rock pays for the three rock directions', () => {

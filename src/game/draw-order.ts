@@ -13,6 +13,7 @@ export const drawRank = {
   strewn: 9,
   plants: 10,
   wood: 11,
+  open: 11.7,
   blades: 12,
   herbs: 13,
   distant: 14,
@@ -85,7 +86,7 @@ export function rankScene(land: Landed, water: THREE.Material, sky: THREE.Materi
   rankMaterial(land.roadMaterial, drawRank.road)
   rankMaterial(land.edgeMaterial, drawRank.marking)
   rankMaterial(land.grassMaterial, drawRank.verge)
-  rankMaterial(land.openMaterial, drawRank.ground)
+  rankMaterial(land.openMaterial, drawRank.open)
   rankMaterial(land.bladeMaterial, drawRank.blades)
   rankMaterial(land.foliage.treeMaterial, drawRank.plants)
   rankMaterial(land.foliage.dustMaterial, drawRank.plants)

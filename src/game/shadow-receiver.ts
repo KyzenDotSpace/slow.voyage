@@ -1,5 +1,6 @@
 import { type Material, ShaderChunk } from 'three'
 import { programKey } from './shader-choice'
+import { turnShadowReadsOnce } from './shadow-turn'
 
 export function receiveUnbiasedShadows(material: Material) {
   const compile = material.onBeforeCompile
@@ -37,5 +38,7 @@ export function leanShadowReads(chunk: string) {
 }
 
 export function readShadowsLean() {
-  ShaderChunk.shadowmap_pars_fragment = leanShadowReads(ShaderChunk.shadowmap_pars_fragment)
+  ShaderChunk.shadowmap_pars_fragment = turnShadowReadsOnce(
+    leanShadowReads(ShaderChunk.shadowmap_pars_fragment),
+  )
 }

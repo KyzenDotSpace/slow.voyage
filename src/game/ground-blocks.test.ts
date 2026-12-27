@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { GroundWriter, MeadowMaterial } from './ground'
-import { groundBlocks, offered, roadBlocks } from './ground-blocks'
+import { bareSeason, groundBlocks, offered, roadBlocks } from './ground-blocks'
 import { compiled, programsFor, spotsOf, surfaceNames } from './ground-probe'
 import { backscatterLit } from './lamps'
 import { type Landscape, landscapeIds, landscapeProfiles } from './landscapes'
@@ -9,6 +9,7 @@ import { fadedMaterial } from './lod-fade'
 import { roadways } from './road'
 import { RoadSurface } from './road-surface'
 import { prepareBatching } from './section-batch'
+import { chooseBlocks } from './shader-choice'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelterLit } from './shelter'
 import { snowCover } from './snow'
@@ -73,18 +74,18 @@ const distances = [10, 45, 90, 180, 600, 1800]
 for (const landscape of landscapeIds)
   test(`the ${landscape} ground gives every pixel the same picture without the blocks it never uses`, () => {
     const whole = programsFor(landscape, true)
-    const own = programsFor(landscape)
-    const settled = groundBlocks(landscape, false)
     const rng = random(landscape.length * 71)
-    const idle = new Map<string, number>()
     let compared = 0
-    for (const season of seasons)
+    for (const season of seasons) {
+      const own = programsFor(landscape, false, season)
+      const settled = groundBlocks(landscape, false, season)
+      const idle = new Map<string, number>()
       for (const name of surfaceNames) {
         const all = offered(landscape).filter((choice) => choice.season === season)
         const choice = all[Math.floor(rng() * all.length)]
         const settings = { ...defaults, ...choice, landscape }
         const changed =
-          settled.fieldFrost === undefined && season === 'autumn' ? { fieldFrost: rng() } : {}
+          settled.fieldFrost === undefined && name === 'rock' ? { fieldFrost: rng() } : {}
         for (const spot of spotsOf(settings, name, 1, distances, changed)) {
           const before = whole.near.quad(spot.whole)
           const after = own.near.quad(spot.own)
@@ -103,18 +104,19 @@ for (const landscape of landscapeIds)
               idle.set(key, Math.max(idle.get(key) ?? 0, ...[value].flat().map(Number)))
         }
       }
-    expect(compared).toBeGreaterThan(7 * 3 * 6 * 20)
-    const tail = new Set(lines(own.tail))
-    for (const line of lines(whole.tail).filter((line) => !tail.has(line))) {
-      if (line.startsWith('#')) continue
-      const gate = /^if \(([\w *]+) > 0\.0\) reflectedLight/.exec(line)?.[1]
-      const nothing = gate
-        ?.split(' * ')
-        .some((name) => settled[name as keyof typeof settled] === 0 || idle.get(name) === 0)
-      expect(nothing, line).toBe(true)
+      const tail = new Set(lines(own.tail))
+      for (const line of lines(whole.tail).filter((line) => !tail.has(line))) {
+        if (line.startsWith('#')) continue
+        const gate = /^if \(([\w *]+) > 0\.0\) reflectedLight/.exec(line)?.[1]
+        const nothing = gate
+          ?.split(' * ')
+          .some((name) => settled[name as keyof typeof settled] === 0 || idle.get(name) === 0)
+        expect(nothing, line).toBe(true)
+      }
+      const first = new Set(lines(whole.tail))
+      for (const line of tail) expect(first.has(line), line).toBe(true)
     }
-    const first = new Set(lines(whole.tail))
-    for (const line of tail) expect(first.has(line), line).toBe(true)
+    expect(compared).toBeGreaterThan(7 * 3 * 6 * 20)
   })
 
 test('a chosen text names nothing it does not declare and passes on only what it reads', () => {
@@ -153,14 +155,26 @@ const ceilings: Record<Landscape, number> = {
   jungle: 32400,
 }
 
-test('each landscape carries a shorter text of its own, the same in every season', () => {
+test('each landscape carries a shorter text of its own, and snow only in the season that has it', () => {
   const whole = compiled(defaults, false, undefined, true).shader.fragmentShader.length
   expect(whole).toBeGreaterThan(49000)
   const texts = landscapeIds.map((landscape) => {
     const made = seasons.map((season) => compiled({ ...defaults, landscape, season }).shader)
-    expect(new Set(made.map((shader) => shader.fragmentShader)).size).toBe(1)
-    expect(new Set(made.map((shader) => shader.vertexShader)).size).toBe(1)
-    const length = made[0]?.fragmentShader.length ?? whole
+    const [summer, autumn, winter] = made
+    expect(autumn?.fragmentShader).toBe(summer?.fragmentShader)
+    expect(autumn?.vertexShader).toBe(summer?.vertexShader)
+    const { shader: every } = compiled({ ...defaults, landscape }, false, undefined, true)
+    chooseBlocks(every, groundBlocks(landscape, false))
+    expect(winter?.fragmentShader).toBe(every.fragmentShader)
+    expect(winter?.vertexShader).toBe(every.vertexShader)
+    if (bareSeason(landscape, 'summer')) {
+      expect(summer?.fragmentShader).not.toContain('fieldFrost')
+      expect(winter?.fragmentShader).toContain('if (fieldSnowy) {')
+      expect(
+        (winter?.fragmentShader.length ?? 0) - (summer?.fragmentShader.length ?? 0),
+      ).toBeGreaterThan(1000)
+    } else expect(winter?.fragmentShader).toBe(summer?.fragmentShader)
+    const length = winter?.fragmentShader.length ?? whole
     expect(length, landscape).toBeLessThan(ceilings[landscape])
     return made[0]?.fragmentShader
   })
@@ -183,6 +197,39 @@ test('a new landscape renews the ground beside the road and the open ground toge
   expect(open.version).toBeGreaterThan(versions[1] ?? 0)
   expect(keys()[0]).toEndWith('-fjord')
   expect(keys()[1]).toEndWith('-fjord-open')
+})
+
+test('ground and road drop their snow when the season changes and take it back in winter', () => {
+  const forest = { ...defaults, landscape: 'forest' as const }
+  const corridor = compiled(forest).material
+  const open = compiled(forest, false, corridor).material
+  const flat = new THREE.Texture()
+  const road = new RoadSurface(
+    flat,
+    { albedo: flat, normal: flat, orm: flat },
+    { value: null },
+    { value: 0 },
+    false,
+    roadways.normal,
+    'forest',
+    'summer',
+  )
+  const materials = [corridor, open, road.material, road.marking.material]
+  const versions = () => materials.map(({ version }) => version)
+  const keys = () => materials.map((material) => material.customProgramCacheKey())
+  const wear = (season: (typeof seasons)[number]) => {
+    corridor.setAppearance({ ...forest, season })
+    road.dress('forest', season)
+  }
+  const [bare, first] = [keys(), versions()]
+  wear('autumn')
+  expect(keys()).toEqual(bare)
+  expect(versions()).toEqual(first)
+  wear('winter')
+  for (const [at, key] of keys().entries()) expect(key).not.toBe(bare[at] ?? '')
+  for (const [at, version] of versions().entries()) expect(version).toBeGreaterThan(first[at] ?? 0)
+  wear('summer')
+  expect(keys()).toEqual(bare)
 })
 
 test('every light and fade wrapped around ground and road still lets a new landscape through', () => {

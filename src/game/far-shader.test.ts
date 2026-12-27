@@ -175,7 +175,7 @@ test('shadows and lamps end before the far shader starts', () => {
 
 test('the far shader is shorter than the ground shader in every count', () => {
   patched(() => {
-    const { open } = groundMaterials(defaults)
+    const { open } = groundMaterials({ ...defaults, season: 'winter' })
     const main = shaderWeight(resolved(included(compiledText(open).fragmentShader), mapped))
     expect(main.reads).toBeGreaterThan(100)
     for (const landscape of peaked)
