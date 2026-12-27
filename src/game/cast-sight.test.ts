@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { CastBones } from './cast'
+import { poseBones } from './cast'
 import { CastSight } from './cast-sight'
 import { random } from './world'
 
@@ -58,7 +58,7 @@ test('nobody who touches the picture or the shadow map is left out', () => {
   expect(spared).toBeGreaterThan(kept)
 })
 
-test('bones match the plain skeleton and rest until they move', () => {
+test('the written bones match the plain skeleton in every bit', () => {
   const rng = random(9)
   const bones = Array.from({ length: 6 }, () => new THREE.Bone())
   const pose = () => {
@@ -71,18 +71,12 @@ test('bones match the plain skeleton and rest until they move', () => {
   }
   pose()
   const plain = new THREE.Skeleton(bones)
-  const quick = new THREE.Skeleton(bones)
-  const held = new CastBones(quick)
-  pose()
-  plain.update()
-  quick.update()
-  expect(quick.boneMatrices).toEqual(plain.boneMatrices)
-  const before = [...(quick.boneMatrices ?? [])]
-  pose()
-  quick.update()
-  expect([...(quick.boneMatrices ?? [])]).toEqual(before)
-  held.stale = true
-  quick.update()
-  plain.update()
-  expect(quick.boneMatrices).toEqual(plain.boneMatrices)
+  const written = new Float32Array(16 + 6 * 16)
+  for (let round = 0; round < 3; round++) {
+    pose()
+    plain.update()
+    poseBones(plain, written, 16)
+    expect([...written.subarray(16)]).toEqual([...(plain.boneMatrices ?? [])].slice(0, 96))
+    expect(written.subarray(0, 16).every((value) => value === 0)).toBe(true)
+  }
 })

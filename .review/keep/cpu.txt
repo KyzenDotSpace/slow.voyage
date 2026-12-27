@@ -1,0 +1,23 @@
+.review/out/base forest chase day: mean 8.02 median 6.87 p99 25.92 longest 160.4 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.775, terrain stream 1.618, mirror view 0.739, shadow map 0.383, tree lists 0.364, life 0.311, car physics 0.221, plant sorting 0.159, frame rest 0.151, scene matrices 0.136
+.review/out/four forest chase day: mean 7.49 median 6.42 p99 26.30 longest 143.0 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.375, terrain stream 1.543, mirror view 0.671, tree lists 0.352, life 0.297, shadow map 0.270, draw rest 0.229, car physics 0.220, plant sorting 0.155, frame rest 0.146
+.review/out/four forest chase day: mean 7.36 median 6.23 p99 26.51 longest 140.5 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.372, terrain stream 1.513, mirror view 0.667, tree lists 0.349, life 0.282, shadow map 0.264, draw rest 0.229, car physics 0.214, plant sorting 0.146, frame rest 0.141
+.review/out/base forest chase day: mean 7.56 median 6.48 p99 25.92 longest 118.6 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.614, terrain stream 1.474, mirror view 0.712, shadow map 0.358, tree lists 0.350, life 0.292, car physics 0.212, plant sorting 0.159, frame rest 0.142, scene matrices 0.133
+.review/out/two forest chase day: mean 7.89 median 6.83 p99 25.29 longest 143.6 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.589, terrain stream 1.571, mirror view 0.721, tree lists 0.372, shadow map 0.322, life 0.295, car physics 0.228, draw rest 0.215, plant sorting 0.159, frame rest 0.153
+.review/out/base forest chase day: mean 8.19 median 7.01 p99 27.21 longest 158.3 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.770, terrain stream 1.682, mirror view 0.771, tree lists 0.381, shadow map 0.376, life 0.315, car physics 0.236, plant sorting 0.164, frame rest 0.155, autodrive 0.132
+.review/out/base forest chase day: mean 8.34 median 7.20 p99 26.88 longest 151.5 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.872, terrain stream 1.640, mirror view 0.779, shadow map 0.407, tree lists 0.384, life 0.335, car physics 0.237, plant sorting 0.165, frame rest 0.156, scene matrices 0.141
+.review/out/two forest chase day: mean 7.85 median 6.73 p99 24.19 longest 135.6 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.556, terrain stream 1.570, mirror view 0.710, tree lists 0.374, shadow map 0.322, life 0.306, car physics 0.231, draw rest 0.212, plant sorting 0.165, frame rest 0.149
+.review/out/four forest chase day: mean 8.05 median 6.86 p99 25.96 longest 146.1 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.582, terrain stream 1.607, mirror view 0.734, tree lists 0.386, life 0.329, shadow map 0.294, draw rest 0.246, car physics 0.229, plant sorting 0.170, frame rest 0.155
+.review/out/base forest chase day: mean 8.17 median 7.00 p99 30.21 longest 130.0 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.837, terrain stream 1.594, mirror view 0.779, shadow map 0.393, tree lists 0.375, life 0.316, car physics 0.225, frame rest 0.164, plant sorting 0.162, scene matrices 0.135
+.review/out/base forest chase day: mean 8.33 median 7.22 p99 33.83 longest 148.1 ms, 0 MB/min, 758.5 m, path b7adc9c97bf4781a, pictures 0, programs 221
+    main view 2.836, terrain stream 1.647, mirror view 0.781, tree lists 0.398, shadow map 0.390, life 0.336, car physics 0.236, plant sorting 0.172, frame rest 0.157, scene matrices 0.145
+.review/out/four forest chase day: evaluate: Target page, context or browser has been closed

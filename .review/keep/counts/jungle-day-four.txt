@@ -1,0 +1,32 @@
+0:v403 r0 1:v404 r0 2:v405 r0 3:v406 r0 4:v407 r0 5:v408 r0 6:v409 r0 7:v410 r0 8:v411 r0 9:v412 r0 10:v413 r0 11:v414 r0 12:v415 r0 13:v416 r0 14:v417 r0 15:v418 r0 16:v419 r0 17:v420 r0 18:v421 r0 19:v422 r0 [
+  48, 4096
+]
+.review/out/four jungle day clear s 913.3 cars 2.5144444444444445 parked 0 ultra true vertices 100929 programs 251
+per frame: draws 478.95 subs 632.89 passes 36.10 KB 157.44 breaks 0.07 (shadow 0.00, scene 0.04, mirror 0.03, post 0.00)
+traffic: draws 1.00 subs 3.41 tris 2797.74 shadow subs 2.75 tris 3415.09; cast draws 3.37 shadow 1.74
+all tris 2939193.30 cast draws 3.37, tris 0.00, shadow 1.74, tris shadow 7451.42, tris scene 13677.63 | extra mirror traffic Mesh 0.12, mirror traffic Points 0.12, scene traffic Mesh 1.00, scene traffic Points 1.00
+  0.02    0.02      0.01 scene | Mesh MeshStandardMaterial | buffer 
+  0.02    0.02      0.01 mirror | Mesh MeshStandardMaterial | buffer 
+  0.01    0.02      0.16 mirror | sections-MeshStandardMaterial | buffer 
+  0.01    0.01      0.07 scene | sections-MeshStandardMaterial | buffer 
+  0.00    0.01      0.87 mirror | sections-ground | buffer 
+  0.00    0.00      0.58 scene | sections-ground | buffer 
+  0.00    0.00      0.04 shadow | sections-MeshStandardMaterial | buffer 
+  0.00    0.00      0.02 scene | cast | buffer 
+  0.00    0.00      0.03 shadow | cast | buffer 
+  0.00    0.08     21.33 post | none | texture 256x256 
+  0.00    1.91     15.58 scene | none | buffer matrix mask1 <roaming-meadow<Scene
+  0.00    1.00     12.25 post | none | texture 28x28 
+  0.00    0.15      9.89 scene | none | buffer position mask1 <Mesh<Mesh<Scene
+  0.00    3.93      9.58 post | none | texture 156x1 Ee<Fh.he<Jh.initTexture<SN.send
+  0.00    7.25      9.52 post | none | texture 84x1 Ee<Fh.he<Jh.initTexture<SN.send
+  0.00    0.15      9.51 mirror | none | buffer position mask1 <Mesh<Mesh<Scene
+  0.00    0.04      5.55 scene | none | buffer matrix mask1 <meadow-row<meadow<Group<Scene
+  0.00    0.03      3.98 mirror | none | buffer matrix mask1 <meadow-row<meadow<Group<Scene
+  0.00    4.06      3.08 scene | none | buffer matrix mask32 <tree-pool-wood<tree-pool<Scene
+  0.00    1.91      2.92 scene | none | buffer colour mask1 <roaming-meadow<Scene
+  0.00    1.02      2.64 scene | none | buffer matrix mask32 <tree-pool-beside<tree-pool<Scene
+  0.00    1.95      2.20 scene | none | buffer matrix mask1 <Mesh<Group<Scene
+  0.00    1.61      2.18 scene | none | buffer matrix mask32 <tree-pool-view<tree-pool<Scene
+  0.00    0.10      1.74 mirror | none | buffer load0 mask1 <courier<section-batch<Scene
+  0.00    0.09      1.35 scene | none | buffer load0 mask1 <courier<section-batch<Scene
