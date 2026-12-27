@@ -1,0 +1,227 @@
+diff --git a/src/game/birds.test.ts b/src/game/birds.test.ts
+index 21cc46d..93c1834 100644
+--- a/src/game/birds.test.ts
++++ b/src/game/birds.test.ts
+@@ -20,9 +20,6 @@ test('flocks circle ahead in clear daylight and vanish at night or in rain', ()
+   expect(birds.mesh.visible).toBe(true)
+   expect(birds.mesh.count).toBeGreaterThanOrEqual(birdLayout.flocks.high * birdLayout.members.least)
+   expect(birds.mesh.count).toBeLessThanOrEqual(birds.mesh.instanceMatrix.count)
+-  expect(birds.mesh.instanceMatrix.updateRanges).toEqual([
+-    { start: 0, count: birds.mesh.count * 16 },
+-  ])
+   birds.setDaylight(false)
+   birds.update(11, 500)
+   expect(birds.mesh.visible).toBe(false)
+diff --git a/src/game/birds.ts b/src/game/birds.ts
+index 343ef50..72a141d 100644
+--- a/src/game/birds.ts
++++ b/src/game/birds.ts
+@@ -1,7 +1,6 @@
+ import * as THREE from 'three'
+ import type { Landscape } from './landscapes'
+ import { originLayout } from './origin'
+-import { sendFirst } from './send-first'
+ import { random, type Weather, type World } from './world'
+ 
+ export const birdLayout = {
+@@ -279,9 +278,9 @@ export class Birds {
+       }
+     }
+     this.mesh.count = index
+-    sendFirst(this.mesh.instanceMatrix, index)
+-    sendFirst(this.mesh.instanceColor, index)
+-    sendFirst(this.flap, index)
++    this.mesh.instanceMatrix.needsUpdate = true
++    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
++    this.flap.needsUpdate = true
+   }
+ 
+   dispose() {
+diff --git a/src/game/life.test.ts b/src/game/life.test.ts
+index 1400c30..5107b6b 100644
+--- a/src/game/life.test.ts
++++ b/src/game/life.test.ts
+@@ -1,5 +1,4 @@
+ import { expect, test } from 'bun:test'
+-import type * as THREE from 'three'
+ import type { Trunk } from './collision'
+ import { garageLayout, garagesNear, keptClear } from './garages'
+ import { landscapeIds } from './landscapes'
+@@ -402,8 +401,6 @@ test('company is planned and rehearsed before the car comes near, never in the f
+       end() {},
+     }
+     const settle = Reflect.get(life, 'settlePlan') as (...values: unknown[]) => unknown
+-    const shade = Reflect.get(life, 'shade') as THREE.InstancedMesh
+-    let sent = 0
+     let late = 0
+     Reflect.set(life, 'settlePlan', (...values: unknown[]) => {
+       if (frame > 0) late++
+@@ -424,12 +421,7 @@ test('company is planned and rehearsed before the car comes near, never in the f
+         rear: 2,
+       }
+       life.update(settings, car, frame / 60, true, true)
+-      if (shade.count) sent++
+-      expect(shade.instanceMatrix.version).toBe(sent)
+-      if (shade.count)
+-        expect(shade.instanceMatrix.updateRanges).toEqual([{ start: 0, count: shade.count * 16 }])
+     }
+-    expect(sent).toBeGreaterThan(0)
+     expect(placed).toBeGreaterThan(1000)
+     expect({ late, strangers }).toEqual({ late: 0, strangers: 0 })
+     const plans = Reflect.get(life, 'plans') as Map<number, unknown>
+diff --git a/src/game/life.ts b/src/game/life.ts
+index 19cc9e3..a1de7b1 100644
+--- a/src/game/life.ts
++++ b/src/game/life.ts
+@@ -34,7 +34,6 @@ import {
+ } from './reactions'
+ import { guardrailAt, roadPoint } from './road'
+ import { chevronPanel, chevronSpots, roadsideLayout } from './roadside'
+-import { sendFirst } from './send-first'
+ import { villageClearing } from './shores'
+ import type { CryVoice } from './sound-design'
+ import { finished, type Steps } from './steps'
+@@ -1216,15 +1215,15 @@ export class Life {
+     }
+     this.stage?.end()
+     this.shade.count = Math.min(this.placed.length, this.shade.instanceMatrix.count)
+-    sendFirst(this.shade.instanceMatrix, this.shade.count)
++    this.shade.instanceMatrix.needsUpdate = true
+     this.stain.count = stained
+-    sendFirst(this.stain.instanceMatrix, stained)
++    this.stain.instanceMatrix.needsUpdate = true
+     for (const [kind, troupe] of this.troupes) {
+-      const count = counts.get(kind) ?? 0
+-      troupe.mesh.count = count
+-      sendFirst(troupe.mesh.instanceMatrix, count)
+-      sendFirst(troupe.gait, count)
+-      for (const tint of troupe.tints) sendFirst(tint, count)
++      troupe.mesh.count = counts.get(kind) ?? 0
++      if (!troupe.mesh.count) continue
++      troupe.mesh.instanceMatrix.needsUpdate = true
++      troupe.gait.needsUpdate = true
++      for (const tint of troupe.tints) tint.needsUpdate = true
+     }
+   }
+   private outside(plan: Plan, fair: boolean) {
+diff --git a/src/game/send-first.test.ts b/src/game/send-first.test.ts
+deleted file mode 100644
+index 535132f..0000000
+--- a/src/game/send-first.test.ts
++++ /dev/null
+@@ -1,15 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { sendFirst } from './send-first'
+-
+-test('only the used head of a buffer is sent, and nothing when none is used', () => {
+-  const matrices = new THREE.InstancedBufferAttribute(new Float32Array(160), 16)
+-  sendFirst(matrices, 0)
+-  expect(matrices.version).toBe(0)
+-  expect(matrices.updateRanges).toEqual([])
+-  sendFirst(matrices, 7)
+-  sendFirst(matrices, 3)
+-  expect(matrices.version).toBe(2)
+-  expect(matrices.updateRanges).toEqual([{ start: 0, count: 48 }])
+-  sendFirst(null, 4)
+-})
+diff --git a/src/game/send-first.ts b/src/game/send-first.ts
+deleted file mode 100644
+index bf8d6c4..0000000
+--- a/src/game/send-first.ts
++++ /dev/null
+@@ -1,8 +0,0 @@
+-import type { BufferAttribute } from 'three'
+-
+-export function sendFirst(attribute: BufferAttribute | null, count: number) {
+-  if (!attribute || !count) return
+-  attribute.clearUpdateRanges()
+-  attribute.addUpdateRange(0, count * attribute.itemSize)
+-  attribute.needsUpdate = true
+-}
+diff --git a/src/game/traffic.test.ts b/src/game/traffic.test.ts
+index a2fe5fb..55c9069 100644
+--- a/src/game/traffic.test.ts
++++ b/src/game/traffic.test.ts
+@@ -590,30 +590,6 @@ test('braking lights the brake lamps and dips the nose, bends lean the body outw
+   expect(bends).toBeGreaterThan(5)
+ })
+ 
+-test('by day no lamp glow is drawn or sent, at night every lit lamp has one', async () => {
+-  const { world, traffic } = await running()
+-  const player = driver(world, 900, 0)
+-  const day = { ...view(world, player, 0), dim: 0, forced: false }
+-  traffic.update(day, true)
+-  for (const car of traffic.cars) car.brake = 0
+-  traffic.update(day, true)
+-  const points = traffic.group.children.find((child) => child instanceof THREE.Points)
+-  if (!(points instanceof THREE.Points)) throw new Error('Traffic did not load')
+-  const { geometry } = points
+-  expect(traffic.cars.length).toBeGreaterThan(0)
+-  expect(geometry.drawRange.count).toBe(0)
+-  const glow = geometry.getAttribute('position') as THREE.BufferAttribute
+-  const sent = glow.version
+-  traffic.update(day, true)
+-  expect(glow.version).toBe(sent)
+-  const night = { ...day, dim: 1, forced: true, dt: 1 }
+-  for (let step = 0; step < 4; step++) traffic.update(night, true)
+-  expect(geometry.drawRange.count).toBeGreaterThanOrEqual(traffic.cars.length * 4)
+-  const level = geometry.getAttribute('level')
+-  for (let index = 0; index < geometry.drawRange.count; index++)
+-    expect(level.getX(index)).toBeGreaterThan(0)
+-})
+-
+ test('a still road sends none of the lists of the traffic bodies again', async () => {
+   const { world, traffic } = await running()
+   const day = { ...view(world, driver(world, 900, 0), 0), dim: 0, forced: false }
+diff --git a/src/game/traffic.ts b/src/game/traffic.ts
+index f4f0832..1cb1a9d 100644
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -10,7 +10,6 @@ import { ListedBatch } from './listed-batch'
+ import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
+ import { type RoadSample, roadCoordinates, roadPoint } from './road'
+ import { type RoadBeam, roadBeamLook } from './road-surface'
+-import { sendFirst } from './send-first'
+ import { modelLoader } from './steady-load'
+ import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
+ import {
+@@ -1100,12 +1099,13 @@ export class Traffic {
+           for (let kind = end; kind <= 2; kind += 2 - end) {
+             const amber = kind === 2
+             if (amber && !turning) continue
+-            const shine = amber ? 0.6 : end ? Math.min(1, tail + car.brake * (1 - tail)) : headShown
+-            if (shine <= 0) continue
+             position.setXYZ(halo, lampPoint.x, lampPoint.y, lampPoint.z)
+             aim.setXYZ(halo, lampAim.x, lampAim.y, lampAim.z)
+             lamp.setX(halo, kind)
+-            level.setX(halo, shine)
++            level.setX(
++              halo,
++              amber ? 0.6 : end ? Math.min(1, tail + car.brake * (1 - tail)) : headShown,
++            )
+             halo++
+           }
+         }
+@@ -1113,7 +1113,7 @@ export class Traffic {
+     shaded = this.drawParked(batch, view, anchor, shaded)
+     this.hideGhosts(batch)
+     this.shade.count = shaded
+-    sendFirst(this.shade.instanceMatrix, shaded)
++    this.shade.instanceMatrix.needsUpdate = true
+     const nearest = this.beamPool.slice(0, beamed).sort((a, b) => a.distance - b.distance)
+     for (const [index, beam] of this.beams.entries()) {
+       const from = nearest[index]
+@@ -1123,7 +1123,11 @@ export class Traffic {
+       beam.aim.copy(from.aim)
+     }
+     halos.setDrawRange(0, halo)
+-    for (const attribute of [position, aim, lamp, level]) sendFirst(attribute, halo)
++    for (const attribute of [position, aim, lamp, level]) {
++      attribute.clearUpdateRanges()
++      attribute.addUpdateRange(0, halo * attribute.itemSize)
++      attribute.needsUpdate = true
++    }
+     const uniforms = this.halos.material.uniforms
+     if (uniforms.haloScale) uniforms.haloScale.value = view.height * 0.5
+     if (uniforms.fogDensity) uniforms.fogDensity.value = view.fog
