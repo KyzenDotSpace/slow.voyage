@@ -574,7 +574,8 @@ test('the ground stays within the fifteen interpolated rows every WebGL 2 device
   const shadow = 1
   const shelterPlace = 1
   const normal = 1
-  const uvs = 3
+  const uvs =
+    3 - [...shader.fragmentShader.matchAll(/#define v(?:Bump|Normal)MapUv vMapUv/g)].length
   const fog = 1
   const full = count('vec4') + colour + shadow
   const triples = count('vec3') + normal + shelterPlace

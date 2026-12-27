@@ -1,21 +1,25 @@
 import * as THREE from 'three'
 import { GeometryPool } from './geometry-pool'
 import { GroundWriter, indexRoom, returnSheet, sheerLook } from './ground'
+import { foldAttribute } from './ground-fold'
 import { groundLayout } from './ground-grid'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { fadeObject, releaseFade } from './lod-fade'
 import { LodField, lodGuard } from './lod-field'
 import { type GridLayout, nodeSize, type OpenNode, openLayout } from './open-grid'
+import { laidGround } from './shore-line'
 import { StaticGroup } from './static-group'
 import type { Steps } from './steps'
 import type { World } from './world'
 
-const corridorEdges = [
-  -groundLayout.reach,
-  openLayout.overlap - groundLayout.reach,
-  groundLayout.reach - openLayout.overlap,
-  groundLayout.reach,
-]
+export const corridorCut = {
+  shader: groundLayout.reach - openLayout.overlap,
+  finest: 25.7,
+} as const
+
+export function cutAt(level: number) {
+  return level === 0 ? corridorCut.finest : corridorCut.shader
+}
 
 const neighbours = [
   [0, -1],
@@ -49,6 +53,8 @@ export function* openGeometry(
   const vertices = line * line + line * 4
   const writer = new GroundWriter(world, base, light, near, vertices)
   writer.span = Math.max(writer.span, normalSpan(world.settings.landscape, step))
+  const cut = cutAt(node.level)
+  const corridorEdges = [-groundLayout.reach, -cut, cut, groundLayout.reach]
   const offsets = new Float64Array(vertices)
   const crossed = new Uint8Array(line)
   const banks = new Float64Array(line * corridorEdges.length)
@@ -91,7 +97,7 @@ export function* openGeometry(
             const share = (edge - outside) / (inside - outside)
             const here = banks[row * corridorEdges.length + at] ?? 0
             const there = banks[otherRow * corridorEdges.length + at] ?? 0
-            const bank = crossed[otherRow] ? Math.min(here, there) : here
+            const bank = crossed[otherRow] ? there + (here - there) * share : here
             writer.lower(index, base + (bank - base) / share)
           }
         }
@@ -109,7 +115,15 @@ export function* openGeometry(
   }
   yield
   const geometry = writer.geometry(gridIndices(cells))
-  geometry.setAttribute('corridorOffset', new THREE.BufferAttribute(new Float32Array(offsets), 1))
+  const carried = new Float32Array(vertices)
+  const scale = corridorCut.shader / cut
+  for (let index = 0; index < vertices; index++) carried[index] = (offsets[index] ?? 0) * scale
+  geometry.setAttribute('corridorOffset', new THREE.BufferAttribute(carried, 1))
+  yield
+  geometry.setAttribute(
+    'groundFold',
+    foldAttribute(geometry.getAttribute('normal').array, cells, size, vertices),
+  )
   return geometry
 }
 
@@ -163,6 +177,7 @@ export class OpenGround {
     columnBatch = Number.POSITIVE_INFINITY,
     scouted: (node: OpenNode) => THREE.BufferGeometry | null = () => null,
   ) {
+    laidGround.world = world
     const group = this.group
     const pool = this.pool
     this.field = new LodField<THREE.Mesh>(

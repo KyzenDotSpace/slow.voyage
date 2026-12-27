@@ -300,6 +300,7 @@ test('only a landscape with peat lochs dims the pale foam line along its shores'
   } as unknown as THREE.WebGLProgramParametersWithUniforms
   material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   expect(shader.fragmentShader).toContain('foamLine * fieldFoam')
+  expect(shader.fragmentShader).toContain('* clamp(foamTorn * 5.0 - 2.0, 0.0, 1.0);')
   expect(shoreFoam.open).toBe(0.4)
   expect(shoreFoam.peat).toBeLessThan(shoreFoam.open / 3)
   for (const landscape of landscapeIds) {

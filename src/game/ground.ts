@@ -8,6 +8,7 @@ import {
   fieldPartsShader,
 } from './field-noise'
 import { sharpness } from './graphics'
+import { foldAttributeShader, foldShader, foldVertex, sharedUv } from './ground-fold'
 import { groundLayout, groundOffsets } from './ground-grid'
 import { landscapeProfiles, seasonLook } from './landscapes'
 import { openLayout } from './open-grid'
@@ -979,6 +980,7 @@ attribute float bankHeight;
 #ifdef FIELD_OPEN
 attribute float corridorOffset;
 varying float fieldCorridorOffset;
+${foldAttributeShader}
 #endif
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
@@ -1011,8 +1013,10 @@ fieldSlope = clamp((1.0 - abs(fieldNormal.y)) * 2.0, 0.0, 1.0);
 ${wideVertex}
 #ifdef FIELD_OPEN
 fieldCorridorOffset = corridorOffset;
+${foldVertex}
 #endif`,
       )
+      shader.fragmentShader = shader.fragmentShader.replace('#include <uv_pars_fragment>', sharedUv)
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
         `#include <common>
@@ -1027,6 +1031,7 @@ ${wideVaryings}
 #ifdef FIELD_OPEN
 varying float fieldCorridorOffset;
 uniform vec2 corridorSpan;
+${foldShader}
 #endif
 uniform vec3 fieldDryGrass;
 uniform float fieldDryness;
@@ -1091,6 +1096,7 @@ vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre, vec3 mean, float fr
         `#include <color_fragment>
 #ifdef FIELD_OPEN
 if (abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
+float fieldSlope = unfoldedSlope();
 #endif
 float fieldReach = length(vViewPosition);
 float fieldAway = ${smoothed(nearGround.handover, 'fieldReach')};
@@ -1559,8 +1565,9 @@ if (fieldHeight < 1.4) {
   float shoreWet = (1.0 - smoothstep(0.04, 0.85 + fieldVariation * 0.5, fieldHeight)) * step(-0.4, fieldHeight);
   diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * sampledDiffuseColor.rgb * 0.55, shoreWet * 0.7);
   if (fieldHeight > -0.018 && fieldHeight < 0.053) {
-    float foamWidth = min(0.035, max(fieldHeightWidth * 1.5, 0.004) * (1.0 + fieldVariationAt(fieldPosition * 6.0 + vec2(2.9, 7.3), vec2(0.0, 6.0))));
-    float foamLine = (1.0 - smoothstep(0.0, foamWidth, abs(fieldHeight - foamWidth * 0.5))) * step(-0.4, fieldHeight);
+    float foamTorn = fieldVariationAt(fieldPosition * 6.0 + vec2(2.9, 7.3), vec2(0.0, 6.0));
+    float foamWidth = min(0.035, max(fieldHeightWidth * 1.5, 0.004) * (1.0 + foamTorn));
+    float foamLine = (1.0 - smoothstep(0.0, foamWidth, abs(fieldHeight - foamWidth * 0.5))) * clamp(foamTorn * 5.0 - 2.0, 0.0, 1.0);
     if (fieldSheer < 1.0) foamLine *= min(1.0, foamWidth / max(fieldHeightWidth * 1.5, 0.0001)) * (1.0 - 0.6 * smoothstep(0.3, 0.8, fieldSlope));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.9), foamLine * fieldFoam);
   }
