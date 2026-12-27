@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
 import { ShaderChunk } from 'three'
 import { preprocessed, shaderProbe } from './shader-probe'
-import { bentNormal, steadyBumps, steadyFrames } from './steady-bump'
+import { bentNormal, keepBumpsFinite, steadyBumps, steadyFlats, steadyFrames } from './steady-bump'
 
 type Triple = readonly [number, number, number]
 
 const original = ShaderChunk.bumpmap_pars_fragment
 const frames = ShaderChunk.normalmap_pars_fragment
+const flats = ShaderChunk.normal_fragment_begin
 
 function length(value: Triple) {
   return Math.hypot(value[0], value[1], value[2])
@@ -149,4 +150,75 @@ test('the normal map frame is patched once and other text is left alone', () => 
   expect(steadyFrames(steady)).toBe(steady)
   expect(steady).not.toContain('det == 0.0')
   expect(steadyFrames('mat3 other() {}')).toBe('mat3 other() {}')
+})
+
+function faced(chunk: string, [here, across, down]: readonly [Triple, Triple, Triple]) {
+  const probe = shaderProbe(
+    'varying vec3 vViewPosition;',
+    preprocessed(chunk, { FLAT_SHADED: '' }).replace(/float faceDirection[^;]*;/, ''),
+    ['normal'],
+  )
+  const { values } = probe.quad((x, y) => ({ vViewPosition: x ? across : y ? down : here }))
+  return values.normal as unknown as Triple
+}
+
+const rim: Triple = [38, -14, 258]
+const along: Triple = [39, -14, 258]
+
+test('a thin edge of a distant mast has no usable flat normal as three ships it', () => {
+  for (const far of beyond)
+    expect(faced(flats, [rim, along, [far, far, far]]).some(Number.isNaN)).toBe(true)
+  for (const down of [[40, -14, 258], rim] as Triple[])
+    expect(length(faced(flats, [rim, along, down])) > 0.5).toBe(false)
+})
+
+test('a flat normal without a finite plane looks at the eye', () => {
+  const steady = steadyFlats(flats)
+  const eye = unit(rim)
+  for (const down of [
+    ...beyond.map((far): Triple => [far, far, far]),
+    [40, -14, 258],
+    rim,
+  ] as Triple[])
+    for (const pixels of [
+      [rim, along, down],
+      [rim, down, along],
+      [rim, down, down],
+    ] as const) {
+      const normal = faced(steady, pixels)
+      for (let axis = 0; axis < 3; axis++)
+        expect(normal[axis] as number).toBeCloseTo(eye[axis] as number, 9)
+    }
+})
+
+test('every flat pixel with a real plane keeps the normal three gives it', () => {
+  const steady = steadyFlats(flats)
+  for (const down of [
+    [38, -13.5, 258],
+    [37.9, -14.1, 260.4],
+    [-4e5, 9e3, 3e6],
+  ] as Triple[]) {
+    const normal = faced(steady, [rim, along, down])
+    const reference = faced(flats, [rim, along, down])
+    expect(length(normal)).toBeCloseTo(1, 9)
+    for (let axis = 0; axis < 3; axis++)
+      expect(normal[axis] as number).toBeCloseTo(reference[axis] as number, 12)
+  }
+})
+
+test('the flat normal is mended once, in the chunk every flat material reads', () => {
+  const steady = steadyFlats(flats)
+  expect(steady).not.toBe(flats)
+  expect(steadyFlats(steady)).toBe(steady)
+  expect(steady).not.toContain('normalize( cross(')
+  const held = {
+    bump: ShaderChunk.bumpmap_pars_fragment,
+    frame: ShaderChunk.normalmap_pars_fragment,
+    flat: ShaderChunk.normal_fragment_begin,
+  }
+  keepBumpsFinite()
+  expect(ShaderChunk.normal_fragment_begin).toBe(steadyFlats(flats))
+  ShaderChunk.bumpmap_pars_fragment = held.bump
+  ShaderChunk.normalmap_pars_fragment = held.frame
+  ShaderChunk.normal_fragment_begin = held.flat
 })
