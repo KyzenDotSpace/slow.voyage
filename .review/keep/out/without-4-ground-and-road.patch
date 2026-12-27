@@ -1,0 +1,1441 @@
+diff --git a/docs/performance.md b/docs/performance.md
+index 3d8e5e8..ddc5832 100644
+--- a/docs/performance.md
++++ b/docs/performance.md
+@@ -391,16 +391,8 @@ The frame loop keeps to a few rules that this script guards:
+ - Ground and road leave out work that ends up weighed with zero, and take slow noise and near cloud
+   shade from the corners of the mesh (`slow-clouds.ts`, `plain-light.ts`). Ground tiles beyond 256 m
+   use a shorter shader of their own (`far-shader.ts`), and a test keeps the near one from growing.
+-- The road, and the ground beside it, read the baked light of the land at the corners of the mesh
+-  (`known-place.ts`) and leave a bump alone when it would tilt the surface by less than a thousandth
+-  (`slight-tilt.ts`).
+ - The text of ground, road and paint is folded for the loaded landscape (`shader-choice.ts`,
+-  `ground-blocks.ts`): what no season, weather or hour of it can show is left out. Snow is in the
+-  text of ground and road only in a season that has it, so a change into or out of winter links new
+-  programs. `warmLand` makes them ready first, and the old picture stays until then, for at most 8
+-  seconds.
+-- Open ground is drawn after the trees and before the blades of grass (`draw-order.ts`), so ground
+-  behind trunks and leaves is not shaded.
++  `ground-blocks.ts`): what no season, weather or hour of it can show is left out.
+ - Two-sided and shadow materials keep one settled copy per use, so no shader is looked up again
+   between draws (`draw-variants.ts`).
+ - People and animals that neither the camera nor the shadow box can see are not posed or drawn
+diff --git a/src/game/draw-order.test.ts b/src/game/draw-order.test.ts
+index 7e4f63d..619ad4b 100644
+--- a/src/game/draw-order.test.ts
++++ b/src/game/draw-order.test.ts
+@@ -77,8 +77,8 @@ describe('draw order', () => {
+       'beside',
+       'tufts',
+       'verge',
+-      'plants',
+       'open ground',
++      'plants',
+       'blades',
+       'roaming blades',
+       'herbs',
+diff --git a/src/game/draw-order.ts b/src/game/draw-order.ts
+index 72cfd30..8528843 100644
+--- a/src/game/draw-order.ts
++++ b/src/game/draw-order.ts
+@@ -13,7 +13,6 @@ export const drawRank = {
+   strewn: 9,
+   plants: 10,
+   wood: 11,
+-  open: 11.7,
+   blades: 12,
+   herbs: 13,
+   distant: 14,
+@@ -89,7 +88,7 @@ export function rankScene(land: Landed, water: THREE.Material, sky: THREE.Materi
+   rankMaterial(land.roadMaterial, drawRank.road)
+   rankMaterial(land.edgeMaterial, drawRank.marking)
+   rankMaterial(land.grassMaterial, drawRank.verge)
+-  rankMaterial(land.openMaterial, drawRank.open)
++  rankMaterial(land.openMaterial, drawRank.ground)
+   rankMaterial(land.bladeMaterial, drawRank.blades)
+   rankMaterial(land.roamingMaterial, drawRank.blades)
+   rankMaterial(land.foliage.treeMaterial, drawRank.plants)
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 5fda2f8..3706abb 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -225,7 +225,6 @@ import {
+ const paintBudget = 30
+ const retireDelay = 90
+ const compileGrace = 1.5
+-const landGrace = 8
+ const linkPoll = 8
+ 
+ function texturesIn(root: THREE.Object3D, visibleOnly = false) {
+@@ -1101,9 +1100,13 @@ export class RoadEngine {
+       .then(idle)
+       .then(() => waiting() && this.audio.prepare(this.settings.volume))
+   }
+-  sceneSpecimens(parts = this.landSpecimens()) {
++  sceneSpecimens() {
+     const p = this.physics
+-    const warming = specimens(parts)
++    const warming = specimens([
++      ...this.terrain.specimens(),
++      ...(this.terrain.boulders?.specimens() ?? []),
++      ...this.sectionSpecimens(),
++    ])
+     const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
+     bare.receiveShadow = true
+     warming.group.add(bare)
+@@ -1117,13 +1120,6 @@ export class RoadEngine {
+       },
+     }
+   }
+-  landSpecimens() {
+-    return [
+-      ...this.terrain.specimens(),
+-      ...(this.terrain.boulders?.specimens() ?? []),
+-      ...this.sectionSpecimens(),
+-    ]
+-  }
+   async warmAhead(laid: Promise<unknown>) {
+     await Promise.race([this.ultraPending, laid])
+     const warming = this.sceneSpecimens()
+@@ -1824,9 +1820,8 @@ export class RoadEngine {
+       this.physics.steeringControl.releaseInput()
+       this.cancelLook()
+     }
+-    let renewed = false
+     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
+-      renewed = this.terrain.refresh(this.settings, budget.detail)
++      this.terrain.refresh(this.settings, budget.detail)
+     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
+     this.dressGround(refresh, budget.detail)
+     if (refresh && this.rendered) void this.terrain.open.far.warm((far) => this.compileAside(far))
+@@ -1841,15 +1836,14 @@ export class RoadEngine {
+     this.applyLighting()
+     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
+     if (landChange && this.rendered) void this.warmLand()
+-    else if (renewed && this.rendered) void this.warmLand(this.terrain.groundSpecimens())
+     else if (chosenQuality && this.rendered) this.precompile()
+   }
+-  async warmLand(parts?: ReturnType<RoadEngine['landSpecimens']>) {
++  async warmLand() {
+     if (this.software) return
+     await this.compiling
+     if (this.disposed) return
+-    const warming = this.sceneSpecimens(parts)
+-    this.precompile(true)
++    const warming = this.sceneSpecimens()
++    this.precompile()
+     await this.compiling
+     warming.group.removeFromParent()
+     await this.warmLowered(warming.group)
+@@ -2042,20 +2036,15 @@ export class RoadEngine {
+     this.scaleApplied = applied
+     this.applyRenderScale(graphicsBudget(this.renderer, this.settings.quality))
+   }
+-  precompile(land = false) {
++  precompile() {
+     if (this.software || this.compiling) return
+     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
+     const previous = this.renderer.getRenderTarget()
+     this.renderer.setRenderTarget(pipeline?.scene ?? null)
+     const compiled = this.renderer.compileAsync(this.scene, this.camera)
+     this.renderer.setRenderTarget(previous)
+-    const patience = new Promise((done) =>
+-      setTimeout(done, (land ? landGrace : compileGrace) * 1000),
+-    )
+-    const ready = land
+-      ? compiled.then(() => this.linkPrograms()).then(() => this.readyPrograms())
+-      : compiled
+-    const compiling = Promise.race([ready, patience]).catch(() => {})
++    const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
++    const compiling = Promise.race([compiled, patience]).catch(() => {})
+     this.compiling = compiling
+     compiling.then(() => {
+       if (this.compiling === compiling) this.compiling = null
+diff --git a/src/game/far-probe.ts b/src/game/far-probe.ts
+index 8652a26..45410ba 100644
+--- a/src/game/far-probe.ts
++++ b/src/game/far-probe.ts
+@@ -15,7 +15,6 @@ const kept = [
+   'map_fragment',
+   'normal_fragment_begin',
+   'bumpmap_pars_fragment',
+-  'slight_tilt',
+   'normalmap_pars_fragment',
+ ]
+ const upright = {
+diff --git a/src/game/far-shader.test.ts b/src/game/far-shader.test.ts
+index 7524c24..e24d3a9 100644
+--- a/src/game/far-shader.test.ts
++++ b/src/game/far-shader.test.ts
+@@ -188,7 +188,7 @@ test('shadows and lamps end before the far shader starts', () => {
+ 
+ test('the far shader is shorter than the ground shader in every count', () => {
+   patched(() => {
+-    const { open } = groundMaterials({ ...defaults, season: 'winter' })
++    const { open } = groundMaterials(defaults)
+     const main = shaderWeight(resolved(included(compiledText(open).fragmentShader), mapped))
+     expect(main.reads).toBeGreaterThan(100)
+     for (const landscape of peaked)
+diff --git a/src/game/ground-blocks.test.ts b/src/game/ground-blocks.test.ts
+index 638ff78..5a44508 100644
+--- a/src/game/ground-blocks.test.ts
++++ b/src/game/ground-blocks.test.ts
+@@ -1,7 +1,7 @@
+ import { afterAll, beforeAll, expect, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { GroundWriter, MeadowMaterial } from './ground'
+-import { bareSeason, groundBlocks, offered, roadBlocks } from './ground-blocks'
++import { groundBlocks, offered, roadBlocks } from './ground-blocks'
+ import { compiled, programsFor, spotsOf, surfaceNames } from './ground-probe'
+ import { terrainColors } from './ground-tones'
+ import { backscatterLit } from './lamps'
+@@ -11,7 +11,6 @@ import { roadways } from './road'
+ import { roadSandiness } from './road-sand'
+ import { RoadSurface } from './road-surface'
+ import { prepareBatching } from './section-batch'
+-import { chooseBlocks } from './shader-choice'
+ import { receiveUnbiasedShadows } from './shadow-receiver'
+ import { shelterLit } from './shelter'
+ import { snowCover } from './snow'
+@@ -81,18 +80,18 @@ const distances = [10, 45, 90, 180, 600, 1800]
+ for (const landscape of landscapeIds)
+   test(`the ${landscape} ground gives every pixel the same picture without the blocks it never uses`, () => {
+     const whole = programsFor(landscape, true)
++    const own = programsFor(landscape)
++    const settled = groundBlocks(landscape, false)
+     const rng = random(landscape.length * 71)
++    const idle = new Map<string, number>()
+     let compared = 0
+-    for (const season of seasons) {
+-      const own = programsFor(landscape, false, season)
+-      const settled = groundBlocks(landscape, false, season)
+-      const idle = new Map<string, number>()
++    for (const season of seasons)
+       for (const name of surfaceNames) {
+         const all = offered(landscape).filter((choice) => choice.season === season)
+         const choice = all[Math.floor(rng() * all.length)]
+         const settings = { ...defaults, ...choice, landscape }
+         const changed =
+-          settled.fieldFrost === undefined && name === 'rock' ? { fieldFrost: rng() } : {}
++          settled.fieldFrost === undefined && season === 'autumn' ? { fieldFrost: rng() } : {}
+         for (const spot of spotsOf(settings, name, 1, distances, changed)) {
+           const before = whole.near.quad(spot.whole)
+           const after = own.near.quad(spot.own)
+@@ -111,19 +110,18 @@ for (const landscape of landscapeIds)
+               idle.set(key, Math.max(idle.get(key) ?? 0, ...[value].flat().map(Number)))
+         }
+       }
+-      const tail = new Set(lines(own.tail))
+-      for (const line of lines(whole.tail).filter((line) => !tail.has(line))) {
+-        if (line.startsWith('#')) continue
+-        const gate = /^if \(([\w *]+) > 0\.0\) reflectedLight/.exec(line)?.[1]
+-        const nothing = gate
+-          ?.split(' * ')
+-          .some((name) => settled[name as keyof typeof settled] === 0 || idle.get(name) === 0)
+-        expect(nothing, line).toBe(true)
+-      }
+-      const first = new Set(lines(whole.tail))
+-      for (const line of tail) expect(first.has(line), line).toBe(true)
+-    }
+     expect(compared).toBeGreaterThan(7 * 3 * 6 * 20)
++    const tail = new Set(lines(own.tail))
++    for (const line of lines(whole.tail).filter((line) => !tail.has(line))) {
++      if (line.startsWith('#')) continue
++      const gate = /^if \(([\w *]+) > 0\.0\) reflectedLight/.exec(line)?.[1]
++      const nothing = gate
++        ?.split(' * ')
++        .some((name) => settled[name as keyof typeof settled] === 0 || idle.get(name) === 0)
++      expect(nothing, line).toBe(true)
++    }
++    const first = new Set(lines(whole.tail))
++    for (const line of tail) expect(first.has(line), line).toBe(true)
+   })
+ 
+ test('a chosen text names nothing it does not declare and passes on only what it reads', () => {
+@@ -162,26 +160,14 @@ const ceilings: Record<Landscape, number> = {
+   jungle: 32400,
+ }
+ 
+-test('each landscape carries a shorter text of its own, and snow only in the season that has it', () => {
++test('each landscape carries a shorter text of its own, the same in every season', () => {
+   const whole = compiled(defaults, false, undefined, true).shader.fragmentShader.length
+   expect(whole).toBeGreaterThan(49000)
+   const texts = landscapeIds.map((landscape) => {
+     const made = seasons.map((season) => compiled({ ...defaults, landscape, season }).shader)
+-    const [summer, autumn, winter] = made
+-    expect(autumn?.fragmentShader).toBe(summer?.fragmentShader)
+-    expect(autumn?.vertexShader).toBe(summer?.vertexShader)
+-    const { shader: every } = compiled({ ...defaults, landscape }, false, undefined, true)
+-    chooseBlocks(every, groundBlocks(landscape, false))
+-    expect(winter?.fragmentShader).toBe(every.fragmentShader)
+-    expect(winter?.vertexShader).toBe(every.vertexShader)
+-    if (bareSeason(landscape, 'summer')) {
+-      expect(summer?.fragmentShader).not.toContain('fieldFrost')
+-      expect(winter?.fragmentShader).toContain('if (fieldSnowy) {')
+-      expect(
+-        (winter?.fragmentShader.length ?? 0) - (summer?.fragmentShader.length ?? 0),
+-      ).toBeGreaterThan(1000)
+-    } else expect(winter?.fragmentShader).toBe(summer?.fragmentShader)
+-    const length = winter?.fragmentShader.length ?? whole
++    expect(new Set(made.map((shader) => shader.fragmentShader)).size).toBe(1)
++    expect(new Set(made.map((shader) => shader.vertexShader)).size).toBe(1)
++    const length = made[0]?.fragmentShader.length ?? whole
+     expect(length, landscape).toBeLessThan(ceilings[landscape])
+     return made[0]?.fragmentShader
+   })
+@@ -206,39 +192,6 @@ test('a new landscape renews the ground beside the road and the open ground toge
+   expect(keys()[1]).toEndWith('-fjord-open')
+ })
+ 
+-test('ground and road drop their snow when the season changes and take it back in winter', () => {
+-  const forest = { ...defaults, landscape: 'forest' as const }
+-  const corridor = compiled(forest).material
+-  const open = compiled(forest, false, corridor).material
+-  const flat = new THREE.Texture()
+-  const road = new RoadSurface(
+-    flat,
+-    { albedo: flat, normal: flat, orm: flat },
+-    { value: null },
+-    { value: 0 },
+-    false,
+-    roadways.normal,
+-    'forest',
+-    'summer',
+-  )
+-  const materials = [corridor, open, road.material, road.marking.material]
+-  const versions = () => materials.map(({ version }) => version)
+-  const keys = () => materials.map((material) => material.customProgramCacheKey())
+-  const wear = (season: (typeof seasons)[number]) => {
+-    corridor.setAppearance({ ...forest, season })
+-    road.dress('forest', season)
+-  }
+-  const [bare, first] = [keys(), versions()]
+-  wear('autumn')
+-  expect(keys()).toEqual(bare)
+-  expect(versions()).toEqual(first)
+-  wear('winter')
+-  for (const [at, key] of keys().entries()) expect(key).not.toBe(bare[at] ?? '')
+-  for (const [at, version] of versions().entries()) expect(version).toBeGreaterThan(first[at] ?? 0)
+-  wear('summer')
+-  expect(keys()).toEqual(bare)
+-})
+-
+ test('every light and fade wrapped around ground and road still lets a new landscape through', () => {
+   const flat = new THREE.Texture()
+   const settings = { ...defaults, landscape: 'jungle' as const }
+diff --git a/src/game/ground-blocks.ts b/src/game/ground-blocks.ts
+index 6b79ff2..0a1f48b 100644
+--- a/src/game/ground-blocks.ts
++++ b/src/game/ground-blocks.ts
+@@ -24,20 +24,7 @@ export function sheerSlope(degrees?: number) {
+   return degrees === undefined ? 2 : (1 - Math.cos((degrees * Math.PI) / 180)) * 2
+ }
+ 
+-const covers = (landscape: Landscape, season?: Season) =>
+-  offered(landscape)
+-    .filter((settings) => season === undefined || settings.season === season)
+-    .map(snowCover)
+-
+-export function bareSeason(landscape: Landscape, season?: Season) {
+-  return (
+-    season !== undefined &&
+-    covers(landscape).some((cover) => cover > 0) &&
+-    covers(landscape, season).every((cover) => cover === 0)
+-  )
+-}
+-
+-export function groundBlocks(landscape: Landscape, software: boolean, season?: Season): Settled {
++export function groundBlocks(landscape: Landscape, software: boolean): Settled {
+   const scene: Scene = landscapeProfiles[landscape]
+   const every = offered(landscape)
+   const fields = every.map(
+@@ -48,7 +35,7 @@ export function groundBlocks(landscape: Landscape, software: boolean, season?: S
+     fieldPatchwork: fields.map((field) => field?.patchwork ?? 0),
+     fieldPatchGrit: fields.map((field) => field?.grit ?? 0),
+     fieldSand: fields.map((field) => (scene.sand ? 1 : (field?.sandy ?? 0))),
+-    fieldFrost: covers(landscape, season),
++    fieldFrost: every.map(snowCover),
+     fieldUndergrowth: [scene.woodland?.undergrowth ?? 0],
+     fieldCrag: [scene.crags ? 1 : 0],
+     fieldSheer: [sheerSlope(scene.sheer)],
+@@ -59,9 +46,9 @@ export function groundBlocks(landscape: Landscape, software: boolean, season?: S
+   })
+ }
+ 
+-export function roadBlocks(landscape?: Landscape, season?: Season): Settled {
+-  const snow = landscape ? covers(landscape, season) : []
++export function roadBlocks(landscape?: Landscape): Settled {
+   const every = landscape ? offered(landscape) : []
++  const snow = every.map(snowCover)
+   const sand = every.map((settings) => roadSandiness(terrainColors(settings).base))
+   return settledWhere({ roadSnowField: snow, markSnow: snow, roadSandy: sand })
+ }
+diff --git a/src/game/ground-lean.test.ts b/src/game/ground-lean.test.ts
+index 170a441..a217bc3 100644
+--- a/src/game/ground-lean.test.ts
++++ b/src/game/ground-lean.test.ts
+@@ -13,13 +13,13 @@ afterAll(() => {
+   Reflect.deleteProperty(globalThis, 'document')
+ })
+ 
+-function pixel(whole = false, season = defaults.season) {
++function pixel(whole = false) {
+   const shader = {
+     uniforms: {},
+     vertexShader: THREE.ShaderLib.standard.vertexShader,
+     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+   } as unknown as THREE.WebGLProgramParametersWithUniforms
+-  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season }, false)
++  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+   if (whole) material.write(shader)
+   else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+   return shader.fragmentShader
+@@ -59,10 +59,7 @@ test('near ground skips the far look, its bump and the lights it does not get',
+   )
+   expect(source).toContain('if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= ')
+   expect(source).toContain('if (sheerFace > 0.0) reflectedLight.indirectDiffuse += ')
+-  expect(source).not.toContain('fieldFrost')
+-  expect(pixel(false, 'winter')).toContain(
+-    'if (rockBlend * fieldFrost > 0.0) reflectedLight.indirectDiffuse += ',
+-  )
++  expect(source).toContain('if (rockBlend * fieldFrost > 0.0) reflectedLight.indirectDiffuse += ')
+ })
+ 
+ test('only rock pays for the three rock directions', () => {
+diff --git a/src/game/ground-probe.ts b/src/game/ground-probe.ts
+index 491ed5a..0a5d235 100644
+--- a/src/game/ground-probe.ts
++++ b/src/game/ground-probe.ts
+@@ -30,7 +30,6 @@ export const kept = [
+   'map_fragment',
+   'normal_fragment_begin',
+   'bumpmap_pars_fragment',
+-  'slight_tilt',
+   'normalmap_pars_fragment',
+ ]
+ 
+@@ -208,15 +207,11 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
+ 
+ const made = new Map<string, ReturnType<typeof programsOf>>()
+ 
+-export function programsFor(
+-  landscape: Landscape,
+-  whole = false,
+-  season: Settings['season'] = defaults.season,
+-) {
+-  const key = whole ? 'whole' : `${landscape} ${season}`
++export function programsFor(landscape: Landscape, whole = false) {
++  const key = whole ? 'whole' : landscape
+   const programs =
+     made.get(key) ??
+-    programsOf(compiled({ ...defaults, landscape, season }, false, undefined, whole).shader)
++    programsOf(compiled({ ...defaults, landscape }, false, undefined, whole).shader)
+   made.set(key, programs)
+   return programs
+ }
+@@ -279,7 +274,7 @@ export function spotsOf(
+   changed: Varied = {},
+ ) {
+   const whole = programsFor(settings.landscape, true)
+-  const own = programsFor(settings.landscape, false, settings.season)
++  const own = programsFor(settings.landscape)
+   const { material } = compiled(settings)
+   const uniforms: Record<string, unknown> = {
+     originSteps: 0,
+diff --git a/src/game/ground-reads.test.ts b/src/game/ground-reads.test.ts
+index 5e65357..966e64a 100644
+--- a/src/game/ground-reads.test.ts
++++ b/src/game/ground-reads.test.ts
+@@ -68,7 +68,7 @@ async function sampled(
+   distances: readonly number[] = reaches,
+ ) {
+   const old = await probes()
+-  const { near } = programsFor(settings.landscape, false, settings.season)
++  const { near } = programsFor(settings.landscape)
+   const samples: Sample[] = []
+   for (const spot of spotsOf(settings, name, count, distances)) {
+     const previous = old.quad(spot.whole)
+diff --git a/src/game/ground.ts b/src/game/ground.ts
+index 5f1a0ea..b95503a 100644
+--- a/src/game/ground.ts
++++ b/src/game/ground.ts
+@@ -9,9 +9,8 @@ import {
+   fieldPartsShader,
+ } from './field-noise'
+ import { sharpness } from './graphics'
+-import { bareSeason, groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
++import { groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
+ import { groundLayout, groundOffsets } from './ground-grid'
+-import { lightFromCorners } from './known-place'
+ import { type Landscape, landscapeProfiles, seasonLook } from './landscapes'
+ import { openLayout } from './open-grid'
+ import { originSteps } from './origin'
+@@ -19,19 +18,10 @@ import { plainLight } from './plain-light'
+ import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
+ import { loadGroundDetail, loadRockSurface } from './rock'
+ import { chooseBlocks } from './shader-choice'
+-import { slightTilts } from './slight-tilt'
+ import { slowClouds } from './slow-clouds'
+ import { finished, type Steps } from './steps'
+ import { woodlandCoverage } from './woodland'
+-import {
+-  clamp,
+-  random,
+-  type Season,
+-  type Settings,
+-  shoreHeight,
+-  type Weather,
+-  type World,
+-} from './world'
++import { clamp, random, type Settings, shoreHeight, type Weather, type World } from './world'
+ 
+ export { sheerSlope }
+ 
+@@ -974,7 +964,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
+   fieldUniforms: ReturnType<typeof fieldUniforms>
+   corridorSpan = { value: new THREE.Vector2(1, 0) }
+   private open: boolean
+-  private land: { landscape: Landscape; season: Season; worn: MeadowMaterial[] }
++  private land: { landscape: Landscape; worn: MeadowMaterial[] }
+   constructor(
+     texture: THREE.Texture,
+     settings: Settings,
+@@ -989,11 +979,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
+       roughness: 1,
+     })
+     this.open = corridor !== undefined
+-    this.land = corridor?.land ?? {
+-      landscape: settings.landscape,
+-      season: settings.season,
+-      worn: [],
+-    }
++    this.land = corridor?.land ?? { landscape: settings.landscape, worn: [] }
+     this.land.worn.push(this)
+     this.rock = corridor?.rock ?? loadRockSurface()
+     this.fieldUniforms = corridor?.fieldUniforms ?? fieldUniforms(this.rock)
+@@ -1005,7 +991,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
+     this.setAppearance(settings)
+     this.onBeforeCompile = (shader) => {
+       this.write(shader)
+-      chooseBlocks(shader, groundBlocks(this.land.landscape, software, this.land.season))
++      chooseBlocks(shader, groundBlocks(this.land.landscape, software))
+     }
+   }
+   write(shader: THREE.WebGLProgramParametersWithUniforms) {
+@@ -1109,8 +1095,6 @@ float sheerOn(vec3 point, vec2 scale, vec2 offset, float side) {
+   if (side < 1.0) value += sheerAt(point.xy * scale + offset, vec2(0.0)) * (1.0 - side);
+   return value;
+ }
+-float pow5(float x) { return pow4(x) * x; }
+-${slightTilts()}
+ float farReliefAt(vec2 p, vec2 perMetre, float from) {
+   return fieldBroadAt(p, perMetre) + fieldFineKept(p, perMetre, from);
+ }
+@@ -1147,10 +1131,8 @@ vec3 footPlace = vec3(fieldPosition.x, fieldHeight, fieldPosition.y);
+ vec3 footAcross = dFdx(footPlace);
+ vec3 footDown = dFdy(footPlace);
+ float footLeast = fieldReach * ${groundSettle.pixel.toFixed(4)};
+-vec2 flats = vec2(dot(footAcross.xz, footAcross.xz), dot(footDown.xz, footDown.xz));
+-vec2 spans = flats + vec2(footAcross.y * footAcross.y, footDown.y * footDown.y);
+-fieldFoot = max(footLeast, sqrt(max(flats.x, flats.y)));
+-fieldSharp = max(footLeast, sqrt(max(min(spans.x, spans.y), max(spans.x, spans.y) / 64.0)));
++fieldFoot = max(footLeast, max(length(footAcross.xz), length(footDown.xz)));
++fieldSharp = max(footLeast, max(min(length(footAcross), length(footDown)), max(length(footAcross), length(footDown)) / 8.0));
+ float fieldLate = fieldSheer < 1.0 ? 1.0 : ${smoothed(nearGround.fineHandover, 'fieldReach')};
+ float fieldVariationFine = ${kept('Fine', wideVariation, groundSettle.variation)};
+ float fieldVariation = ${regained('fieldWideNear.x', kept('Middle', wideVariation, groundSettle.variationMiddle), 'fieldOut')} + fieldVariationFine;
+@@ -1642,7 +1624,7 @@ float fieldSwardFar = 0.0;
+ #ifndef FIELD_PLAIN
+ fieldSwardFar = smoothstep(${meadowSward.from[0].toFixed(1)}, ${meadowSward.from[1].toFixed(1)}, fieldReach) * (1.0 - smoothstep(${meadowSward.to[0].toFixed(1)}, ${meadowSward.to[1].toFixed(1)}, fieldReach)) * fieldSward;
+ if (fieldSwardFar > 0.0) {
+-  vec3 swardEye = normalize(cameraPosition - footPlace);
++  vec3 swardEye = normalize(cameraPosition - vec3(fieldPosition.x, fieldHeight, fieldPosition.y));
+   float swardGraze = 1.0 - clamp(dot(swardEye, fieldNormal), 0.0, 1.0);
+   float swardClump = ${kept('Grain', 'fieldPosition * 0.55 + vec2(9.0, 3.0), vec2(0.0, 0.55)', groundSettle.sward)} * 0.5 + fieldVariation * 0.5;
+   diffuseColor.rgb *= mix(1.0, (${(1 - meadowSward.clump / 2).toFixed(2)} + swardClump * ${meadowSward.clump.toFixed(2)}) * (1.0 - swardGraze * swardGraze * ${meadowSward.graze.toFixed(2)}), fieldSwardFar);
+@@ -1653,7 +1635,7 @@ if (fieldSwardFar > 0.0) {
+       '#include <lights_fragment_end>',
+       `#include <lights_fragment_end>
+ #if NUM_DIR_LIGHTS > 0
+-if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= 1.0 + pow5(max(dot(vViewPosition, directionalLights[0].direction) / -fieldReach, 0.0)) * ${meadowSward.sheen.toFixed(2)} * fieldSwardFar;
++if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= 1.0 + pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 5.0) * ${meadowSward.sheen.toFixed(2)} * fieldSwardFar;
+ #endif
+ #if NUM_HEMI_LIGHTS > 0
+ if (sheerFace > 0.0) reflectedLight.indirectDiffuse += sheerFace * ${sheerLook.fill.toFixed(2)} * BRDF_Lambert(diffuseColor.rgb) * hemisphereLights[0].skyColor * terrainLit.x;
+@@ -1678,8 +1660,8 @@ reflectedLight.indirectDiffuse *= farSky;`,
+       `#ifdef USE_BUMPMAP
+ float bumpKept = fieldKept(fieldSharp, ${groundSettle.bump.toFixed(3)});
+ if (bumpKept > 0.0 && rockBlend * (1.0 - sheerFar) < 1.0) {
+-  vec2 bumpRise = vec2(texture2D(bumpMap, vMapUv + dFdx(vMapUv)).x, texture2D(bumpMap, vMapUv + dFdy(vMapUv)).x) - sampledDiffuseColor.x;
+-  normal = slightTilt(normal, bumpRise * bumpScale * bumpKept, faceDirection);
++  vec2 bumpRise = vec2(texture2D(bumpMap, vBumpMapUv + dFdx(vBumpMapUv)).x, texture2D(bumpMap, vBumpMapUv + dFdy(vBumpMapUv)).x) - sampledDiffuseColor.x;
++  normal = perturbNormalArb(-vViewPosition, normal, bumpRise * bumpScale * bumpKept, faceDirection);
+ }
+ if (sandRelief > 0.0) {
+   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
+@@ -1704,18 +1686,12 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
+ }
+ #endif`,
+     )
+-    shader.fragmentShader = plainLight(
+-      shader.fragmentShader,
+-      this.open ? 'fieldPosition' : undefined,
+-    )
+-    if (!this.open) lightFromCorners(shader, 'fieldPosition')
++    shader.fragmentShader = plainLight(shader.fragmentShader)
+     slowClouds(shader, { name: 'fieldWideChannel', when: 'fieldSheer >= 1.0' })
+   }
+   setAppearance(settings: Settings) {
+-    const worn = this.customProgramCacheKey()
+-    this.land.landscape = settings.landscape
+-    this.land.season = settings.season
+-    if (this.customProgramCacheKey() !== worn) {
++    if (this.land.landscape !== settings.landscape) {
++      this.land.landscape = settings.landscape
+       for (const material of this.land.worn) material.needsUpdate = true
+     }
+     const noise = this.fieldUniforms.fieldNoiseMap.value
+@@ -1773,7 +1749,7 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
+       : shoreFoam.open
+   }
+   override customProgramCacheKey() {
+-    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-${bareSeason(this.land.landscape, this.land.season) ? 'bare-' : ''}${this.land.landscape}${this.open ? '-open' : ''}`
++    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-${this.land.landscape}${this.open ? '-open' : ''}`
+   }
+   override dispose() {
+     super.dispose()
+diff --git a/src/game/known-place.test.ts b/src/game/known-place.test.ts
+deleted file mode 100644
+index 2f9f261..0000000
+--- a/src/game/known-place.test.ts
++++ /dev/null
+@@ -1,81 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { lightFromCorners, lightFromPlace, placedLight, skyTurns, turnSkyOnce } from './known-place'
+-import { plainLight } from './plain-light'
+-import { shadeTerrain, terrainLightShader } from './terrain-light'
+-
+-const body = (text: string) => text.slice(text.indexOf(') {'))
+-
+-test('ground and road look up the light of the land at the place they already know', () => {
+-  expect(placedLight).toStartWith('vec2 terrainLightOver(vec2 place) {')
+-  expect(placedLight).not.toContain('viewMatrix')
+-  expect(placedLight).not.toContain('lightPlace')
+-  const again = body(terrainLightShader)
+-    .replace(/ {2}vec3 lightPlace = [^\n]*\n/, '')
+-    .replaceAll('lightPlace.xz', 'place')
+-    .replaceAll('lightPlace.x', 'place.x')
+-    .replaceAll('lightPlace.z', 'place.y')
+-  expect(body(placedLight)).toBe(again)
+-  const kept = {
+-    begin: THREE.ShaderChunk.lights_pars_begin,
+-    lit: THREE.ShaderChunk.lights_fragment_begin,
+-    end: THREE.ShaderChunk.lights_fragment_end,
+-  }
+-  const standard = THREE.ShaderLib.standard.fragmentShader
+-  if (!kept.begin.includes('terrainLightAt')) expect(lightFromPlace(standard, 'at')).toBe(standard)
+-  shadeTerrain()
+-  const placed = plainLight(standard, 'fieldPosition')
+-  expect(placed).toContain(
+-    '#define terrainLightAt(away) terrainLightOver(fieldPosition)\nvoid main',
+-  )
+-  expect(plainLight(standard)).not.toContain('terrainLightOver')
+-  const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: standard }
+-  lightFromCorners(shader, 'roadPosition')
+-  expect(shader.vertexShader).toContain('cornerLight = terrainLightOver(roadPosition);')
+-  expect(shader.vertexShader).toContain('uniform sampler2D terrainLightMap;')
+-  expect(shader.fragmentShader).toContain('#define terrainLightAt(away) cornerLight\nvoid main')
+-  expect(shader.fragmentShader).not.toContain('terrainLightOver')
+-  Object.assign(THREE.ShaderChunk, {
+-    lights_pars_begin: kept.begin,
+-    lights_fragment_begin: kept.lit,
+-    lights_fragment_end: kept.end,
+-  })
+-})
+-
+-test('a sky reading turns its direction once and asks for no length', () => {
+-  const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment
+-  for (const [from] of skyTurns) expect(chunk.split(from).length, from).toBe(2)
+-  const turned = turnSkyOnce(chunk)
+-  const read = turned.slice(
+-    turned.indexOf('vec3 getIBLIrradiance('),
+-    turned.indexOf('#ifdef USE_RETROREFLECTION'),
+-  )
+-  expect(read).not.toContain('normalize(')
+-  expect(read).not.toContain('InverseViewMatrix')
+-  expect(read.split('( envMapRotation * transpose( mat3( viewMatrix ) ) ) * ').length).toBe(3)
+-  expect(turnSkyOnce(turned)).toBe(turned)
+-  expect(THREE.ShaderChunk.envmap_physical_pars_fragment).toBe(chunk)
+-})
+-
+-test('a turned direction points where the start text pointed', () => {
+-  const view = new THREE.Matrix4().lookAt(
+-    new THREE.Vector3(3, 2, 9),
+-    new THREE.Vector3(-4, 0.5, -20),
+-    new THREE.Vector3(0, 1, 0),
+-  )
+-  const turn = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationY(0.7))
+-  const once = turn.clone().multiply(new THREE.Matrix3().setFromMatrix4(view).transpose())
+-  for (const way of [
+-    [0, 1, 0],
+-    [0.3, 0.8, -0.5],
+-    [-1.4, 0.2, 0.6],
+-  ] as const) {
+-    const direction = new THREE.Vector3(...way)
+-    const before = direction
+-      .clone()
+-      .applyMatrix3(new THREE.Matrix3().setFromMatrix4(view).transpose())
+-      .normalize()
+-      .applyMatrix3(turn)
+-    expect(direction.applyMatrix3(once).normalize().distanceTo(before)).toBeLessThan(1e-9)
+-  }
+-})
+diff --git a/src/game/known-place.ts b/src/game/known-place.ts
+deleted file mode 100644
+index 82325fd..0000000
+--- a/src/game/known-place.ts
++++ /dev/null
+@@ -1,65 +0,0 @@
+-import * as THREE from 'three'
+-import { terrainLightShader } from './terrain-light'
+-
+-const asked = 'vec2 terrainLightAt(vec3 viewPosition) {'
+-const worked = '  vec3 lightPlace = (viewPosition - viewMatrix[3].xyz) * mat3(viewMatrix);\n'
+-
+-export const placedLight = terrainLightShader
+-  .slice(terrainLightShader.indexOf(asked))
+-  .replace(asked, 'vec2 terrainLightOver(vec2 place) {')
+-  .replace(worked, '')
+-  .replaceAll('lightPlace.xz', 'place')
+-  .replaceAll('lightPlace.x', 'place.x')
+-  .replaceAll('lightPlace.z', 'place.y')
+-
+-const carried = `varying vec2 cornerLight;
+-`
+-const uniforms = terrainLightShader.slice(0, terrainLightShader.indexOf(asked))
+-
+-export function lightFromCorners(
+-  shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'vertexShader' | 'fragmentShader'>,
+-  place: string,
+-) {
+-  if (!THREE.ShaderChunk.lights_pars_begin.includes(asked)) return
+-  shader.vertexShader = shader.vertexShader
+-    .replace('void main() {', `${uniforms}${carried}${placedLight}\nvoid main() {`)
+-    .replace(
+-      '#include <project_vertex>',
+-      `#include <project_vertex>\ncornerLight = terrainLightOver(${place});`,
+-    )
+-  shader.fragmentShader = shader.fragmentShader.replace(
+-    'void main() {',
+-    `${carried}#define terrainLightAt(away) cornerLight\nvoid main() {`,
+-  )
+-}
+-
+-export function lightFromPlace(fragmentShader: string, place: string) {
+-  if (!THREE.ShaderChunk.lights_pars_begin.includes(asked)) return fragmentShader
+-  return fragmentShader.replace(
+-    'void main() {',
+-    `${placedLight}#define terrainLightAt(away) terrainLightOver(${place})
+-void main() {`,
+-  )
+-}
+-
+-export const skyTurns = [
+-  ['vec3 worldNormal = transformNormalByInverseViewMatrix( normal, viewMatrix );', ''],
+-  [
+-    'textureLod( envMap, envMapRotation * worldNormal, ENVMAP_MAX_LOD )',
+-    'textureLod( envMap, ( envMapRotation * transpose( mat3( viewMatrix ) ) ) * normal, ENVMAP_MAX_LOD )',
+-  ],
+-  [
+-    'reflectVec = normalize( mix( reflectVec, normal, pow4( roughness ) ) );',
+-    'reflectVec = mix( reflectVec, normal, pow4( roughness ) );',
+-  ],
+-  ['reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );', ''],
+-  [
+-    'textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) )',
+-    'textureLod( envMap, ( envMapRotation * transpose( mat3( viewMatrix ) ) ) * reflectVec, roughnessToMip( roughness ) )',
+-  ],
+-] as const
+-
+-export function turnSkyOnce(chunk: string) {
+-  if (skyTurns.some(([from]) => chunk.split(from).length !== 2)) return chunk
+-  return skyTurns.reduce((text, [from, to]) => text.replace(from, to), chunk)
+-}
+diff --git a/src/game/plain-light.ts b/src/game/plain-light.ts
+index 18aba15..ff7f194 100644
+--- a/src/game/plain-light.ts
++++ b/src/game/plain-light.ts
+@@ -1,5 +1,4 @@
+ import * as THREE from 'three'
+-import { lightFromPlace, turnSkyOnce } from './known-place'
+ 
+ const scatterSum = 'computeMultiscattering( material.dfg, material.'
+ const skyRead = 'getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )'
+@@ -93,16 +92,14 @@ export function plainSky(chunk: string) {
+   )
+ }
+ 
+-export function plainLight(fragmentShader: string, place?: string) {
++export function plainLight(fragmentShader: string) {
+   const chunks = THREE.ShaderChunk
+   Object.assign(chunks, {
+     plain_physical_pars: plainScatter(chunks.lights_physical_pars_fragment),
+     plain_light_maps: plainSky(chunks.lights_fragment_maps),
+-    plain_sky_pars: turnSkyOnce(chunks.envmap_physical_pars_fragment),
+   })
+-  return (place ? lightFromPlace(fragmentShader, place) : fragmentShader)
++  return fragmentShader
+     .replace('#include <metalnessmap_fragment>', 'const float metalnessFactor = 0.0;')
+     .replace('#include <lights_physical_pars_fragment>', '#include <plain_physical_pars>')
+     .replace('#include <lights_fragment_maps>', '#include <plain_light_maps>')
+-    .replace('#include <envmap_physical_pars_fragment>', '#include <plain_sky_pars>')
+ }
+diff --git a/src/game/road-reads.test.ts b/src/game/road-reads.test.ts
+index 01db50d..a495d22 100644
+--- a/src/game/road-reads.test.ts
++++ b/src/game/road-reads.test.ts
+@@ -84,7 +84,7 @@ function pixelParts(fragment: string) {
+     .replace(/#include.*/g, '')
+   const macros = [...own.matchAll(/#define (\w+) (.*)/g)]
+   const body = unrolled(
+-    main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('vec2 roadTilt = ')),
++    main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('normal = perturbNormalArb')),
+   )
+     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.98;')
+     .replace('#include <normal_fragment_maps>', '')
+diff --git a/src/game/road-surface.test.ts b/src/game/road-surface.test.ts
+index c241e3d..4929491 100644
+--- a/src/game/road-surface.test.ts
++++ b/src/game/road-surface.test.ts
+@@ -449,14 +449,14 @@ test('the aged look costs far fewer texture reads than the plain road did', () =
+   const film = ['if (roadSnow > 0.0) {']
+   const before = { middle: 62, edge: 70, rain: 73, most: 90, marking: 11 }
+   const most: [string[], number][] = [
+-    [[...dry, ...plain, ...middle, ...whole], before.middle - 35],
+-    [[...dry, ...plain, ...middle], before.middle - 25],
+-    [[...dry, ...plain, ...whole], before.edge - 35],
+-    [[...dry, ...plain], before.edge - 25],
+-    [[...rain, ...plain, ...middle, ...whole], before.rain - 26],
+-    [[...rain, ...plain, ...middle], before.rain - 16],
+-    [[...film, ...plain, ...middle], before.rain - 15],
+-    [[], before.most - 13],
++    [[...dry, ...plain, ...middle, ...whole], before.middle - 33],
++    [[...dry, ...plain, ...middle], before.middle - 23],
++    [[...dry, ...plain, ...whole], before.edge - 33],
++    [[...dry, ...plain], before.edge - 23],
++    [[...rain, ...plain, ...middle, ...whole], before.rain - 24],
++    [[...rain, ...plain, ...middle], before.rain - 14],
++    [[...film, ...plain, ...middle], before.rain - 13],
++    [[], before.most - 11],
+   ]
+   expect(most.map(([skipped]) => textureReads(source, skipped))).toEqual(
+     most.map(([, reads]) => reads),
+@@ -713,11 +713,9 @@ test('drops ring and splash only close to the camera and never where a pixel cov
+ 
+ test('paint wears away on the stretches where the edge breaks up', () => {
+   const road = surface(false)
+-  const { vertexShader, fragmentShader: asphalt } = compiled(road.material)
++  const asphalt = compiled(road.material).fragmentShader
+   const paint = compiled(road.marking.material).fragmentShader
+-  const place = 'roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7)'
+-  expect(vertexShader).toContain(`roadBroad = fieldBroadAt(${place});`)
+-  expect(asphalt).toContain(`float roadPatchy = roadBroad + fieldFineAt(${place});`)
++  expect(asphalt).toContain('fieldVariationAt(roadPosition * 1.7 + vec2(5.0, 11.0)')
+   expect(paint).toContain('fieldVariationAt(markPosition * 1.7 + vec2(5.0, 11.0)')
+   expect(asphalt).toContain('fieldVariationAt(roadPosition * 6.0 + vec2(91.0, 37.0)')
+   expect(paint).toContain('fieldVariationAt(markPosition * 6.0 + vec2(91.0, 37.0)')
+diff --git a/src/game/road-surface.ts b/src/game/road-surface.ts
+index 03e1da6..a2e389c 100644
+--- a/src/game/road-surface.ts
++++ b/src/game/road-surface.ts
+@@ -8,7 +8,6 @@ import {
+ } from './field-noise'
+ import { meadowNoise } from './ground'
+ import { roadBlocks } from './ground-blocks'
+-import { lightFromCorners } from './known-place'
+ import { dippedPattern, headBeam } from './lamps'
+ import { type Landscape, landscapeProfiles } from './landscapes'
+ import { originSteps } from './origin'
+@@ -19,10 +18,8 @@ import { roadSandiness, sandRange } from './road-sand'
+ import type { Scene } from './scenes/scene'
+ import { blocksKey, chooseBlocks, programKey } from './shader-choice'
+ import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
+-import { slightTilts } from './slight-tilt'
+ import { slowClouds } from './slow-clouds'
+ import { pathSpan, WheelPaths } from './wheel-paths'
+-import type { Season } from './world'
+ 
+ export const asphaltLook = {
+   albedo: 0.68,
+@@ -440,15 +437,14 @@ function wrapFragment(material: THREE.Material, tag: string, change: (fragment:
+   material.customProgramCacheKey = () => `${key()}-${tag}`
+ }
+ 
+-function settleBlocks(material: THREE.Material, land: { landscape?: Landscape; season?: Season }) {
++function settleBlocks(material: THREE.Material, land: { landscape?: Landscape }) {
+   const compile = material.onBeforeCompile
+   const key = programKey(material)
+   material.onBeforeCompile = function (shader, renderer) {
+     compile.call(this, shader, renderer)
+-    chooseBlocks(shader, roadBlocks(land.landscape, land.season))
++    chooseBlocks(shader, roadBlocks(land.landscape))
+   }
+-  material.customProgramCacheKey = () =>
+-    `${key()}-${blocksKey(roadBlocks(land.landscape, land.season))}`
++  material.customProgramCacheKey = () => `${key()}-${blocksKey(roadBlocks(land.landscape))}`
+ }
+ 
+ export function holdBoards(material: THREE.Material) {
+@@ -473,7 +469,7 @@ export function roadMarkingMaterial(
+   noise: THREE.IUniform,
+   snow: THREE.IUniform = { value: 0 },
+   ground: MarkingGround = bareGround(),
+-  land: { landscape?: Landscape; season?: Season } = {},
++  land: { landscape?: Landscape } = {},
+ ) {
+   const wear = { value: markingWear.worn }
+   const lamp = {
+@@ -579,7 +575,7 @@ if (markLevel > 0.0) {
+   totalEmissiveRadiance += diffuseColor.rgb * markLevel * markLit;
+ }`,
+     )
+-    shader.fragmentShader = plainLight(shader.fragmentShader, 'markPosition')
++    shader.fragmentShader = plainLight(shader.fragmentShader)
+     slowClouds(shader)
+   }
+   material.customProgramCacheKey = () => 'road-marking-worn-chipped-ragged-retroreflective'
+@@ -609,11 +605,9 @@ export const roadSettle = { grit: [3, 0.6] } as const
+ const beamPlace = new THREE.Vector3()
+ 
+ const roadSlowVaryings = `varying vec4 roadSlow;
+-varying vec4 roadSides;
+-varying float roadBroad;`
++varying vec4 roadSides;`
+ 
+ const roadSlowVertex = `float slowAlong = -roadPosition.y;
+-roadBroad = fieldBroadAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
+ roadSlow = vec4(
+   fieldGrainAt(vec2(slowAlong * ${asphaltLook.cracking.hairline.run.toFixed(3)}, 40.0), vec2(-${asphaltLook.cracking.hairline.run.toFixed(3)}, 0.0)),
+   fieldBroadAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9)),
+@@ -662,7 +656,7 @@ export class RoadSurface {
+   material: THREE.MeshStandardMaterial
+   marking: ReturnType<typeof roadMarkingMaterial>
+   streakGain = 1
+-  private land: { landscape?: Landscape; season?: Season } = {}
++  private land: { landscape?: Landscape } = {}
+   constructor(
+     private asphalt: THREE.Texture,
+     private photo: { albedo: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture } | null,
+@@ -671,10 +665,8 @@ export class RoadSurface {
+     software: boolean,
+     roadway: Roadway,
+     landscape?: Landscape,
+-    season?: Season,
+   ) {
+     this.land.landscape = landscape
+-    this.land.season = season
+     this.condition.onUpdate = () => {
+       this.uploaded = true
+     }
+@@ -786,7 +778,6 @@ float roadSurfaceOnce() {
+   return roadSurfaceNoise;
+ }
+ ${fieldPartsShader}
+-${slightTilts()}
+ ${software ? '' : `${cells}${ripples}`}`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+@@ -808,7 +799,7 @@ float roadAged = mix(0.3, 1.0, roadWear.z);
+ roadSteps = mat2(roadStepPair(dFdx(roadPosition)), roadStepPair(dFdy(roadPosition)));
+ roadFoot = length(abs(roadSteps[0]) + abs(roadSteps[1]));
+ float roadLaneFoot = roadStep(fwidth(roadFrame.x));
+-float roadPatchy = roadBroad + fieldFineAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
++float roadPatchy = fieldVariationAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
+ float laneWander=((roadFrame.x > 0.0 ? roadSides.x : roadSides.y)-0.5)*0.44;
+ float trackSpan=${asphaltLook.trackWidth.toFixed(2)}*(0.9+roadPatchy*0.2);
+ float roadTrackInner = (roadAcross - roadSpan.y + ${asphaltLook.trackOffset.toFixed(2)}+laneWander) / trackSpan;
+@@ -881,10 +872,7 @@ roadOil = exp(-roadLaneMid * roadLaneMid) * (0.45 + smoothstep(0.38, 0.7, roadOi
+ }
+ diffuseColor.rgb *= 1.0 - min(roadOil, 1.2) * ${asphaltLook.oil.toFixed(2)};
+ if (roadSlow.y > 0.57) diffuseColor.rgb *= 1.0 - smoothstep(0.69, 0.72, roadSlow.y + fieldFineAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9))) * 0.1;
+-float roadMidJoint = 0.0;
+-float roadMidOff = roadFrame.x + (roadPatchy - 0.5) * 0.16 + (roadVariation - 0.5) * 0.05;
+-float roadMidSpread = roadStep(fwidth(roadMidOff));
+-if (abs(roadMidOff) < max(${asphaltLook.lane.seam.toFixed(3)}, roadMidSpread * 1.3)) roadMidJoint = roadLineWide(roadMidOff, ${asphaltLook.lane.seam.toFixed(3)}, roadMidSpread) * roadAged * smoothstep(0.36, 0.56, roadPatchy);
++float roadMidJoint = roadLine(roadFrame.x + (roadPatchy - 0.5) * 0.16 + (roadVariation - 0.5) * 0.05, ${asphaltLook.lane.seam.toFixed(3)}) * roadAged * smoothstep(0.36, 0.56, roadPatchy);
+ float roadSealSide = sign(roadFrame.x + 0.25);
+ float roadSealZone = smoothstep(${asphaltLook.sealZone[0].toFixed(2)}, ${asphaltLook.sealZone[1].toFixed(2)}, roadSealSide > 0.0 ? roadSides.z : roadSides.w) * roadWear.z;
+ float roadSeal = 0.0;
+@@ -1135,8 +1123,7 @@ if (roadNear > 0.0) {
+ }`
+ }
+ roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008;
+-vec2 roadTilt = vec2(dFdx(roadRelief), dFdy(roadRelief));
+-normal = slightTilt(normal, roadTilt, faceDirection);`,
++normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(roadRelief)), faceDirection);`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <lights_fragment_end>',
+@@ -1145,14 +1132,9 @@ normal = slightTilt(normal, roadTilt, faceDirection);`,
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <opaque_fragment>',
+         `#include <opaque_fragment>
++float roadGlance = 0.05 + 0.95 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+ float roadBare = 1.0 - max(roadDirt * 0.3, max(roadCrumble, roadCreep) * 0.85);
+ float roadWater = max(roadPuddle, roadSheet * roadBare);
+-bool roadSoaked = roadWater > 0.0;
+-bool roadLit = false;
+-#if NUM_DIR_LIGHTS > 0
+-roadLit = directLight.color.r + directLight.color.g + directLight.color.b > 0.0;
+-#endif
+-float roadGlance = roadSoaked || roadLit ? 0.05 + 0.95 * pow4(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0)) : 0.0;
+ float roadSkySide = 1.0;
+ #if NUM_DIR_LIGHTS > 0
+ vec3 roadSunMirror = vec3(0.0);
+@@ -1160,22 +1142,18 @@ float roadSunward = 0.0;
+ vec3 roadSunToward = directionalLights[0].direction;
+ vec3 roadSunUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
+ float roadSunLow = 1.0 - smoothstep(0.2, 0.75, dot(roadSunToward, roadSunUp));
+-if (roadSunLow > 0.0 && (roadSoaked || roadLit)) {
++if (roadSunLow > 0.0) {
+ roadSunMirror = reflect(normalize(-vViewPosition), normal);
+-if (roadSoaked) {
+ vec3 roadMirrorFlat = roadSunMirror - roadSunUp * dot(roadSunMirror, roadSunUp);
+ vec3 roadSunFlat = roadSunToward - roadSunUp * dot(roadSunToward, roadSunUp);
+ roadSunward = dot(roadMirrorFlat, roadSunFlat) / max(length(roadMirrorFlat) * length(roadSunFlat), 1e-3);
+ roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)}, roadSunward * 0.5 + 0.5), roadSunLow);
+ gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWater * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
+-}
+-if (roadLit) {
+-float roadDryGlow = pow3(pow3(max(dot(roadSunMirror, roadSunToward), 0.0))) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
++float roadDryGlow = pow(max(dot(roadSunMirror, roadSunToward), 0.0), ${fixed(drySheen.power, 1)}) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
+ float roadGlint = max(0.0, 1.0 + (roadGrit - 0.5) * ${fixed(drySheen.grain)} + (roadChip - 0.5) * chipDetail) * (1.0 + (roadPolish + roadTar - 0.4) * ${fixed(drySheen.track)}) * (1.0 - max(roadCrumble, roadCreep) * 0.7) * (1.0 - roadDirt * 0.5);
+ roadDryGlow *= mix(roadGlint, 1.0, roadWetness);
+ gl_FragColor.rgb += directLight.color * roadDryGlow * ${fixed(drySheen.gain)};
+ }
+-}
+ #endif
+ float roadRippled = clamp(length(normal - nonPerturbedNormal) * 6.0, 0.0, 1.0) * roadRain * roadPuddle;
+ if (roadWater > 0.0) {
+@@ -1271,20 +1249,17 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
+ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
+       )
+       shader.fragmentShader = plainLight(steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')))
+-      lightFromCorners(shader, 'roadPosition')
+       slowClouds(shader)
+-      chooseBlocks(shader, roadBlocks(this.land.landscape, this.land.season))
++      chooseBlocks(shader, roadBlocks(this.land.landscape))
+     }
+     this.material.customProgramCacheKey = () =>
+-      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered-${blocksKey(roadBlocks(this.land.landscape, this.land.season))}`
++      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered-${blocksKey(roadBlocks(this.land.landscape))}`
+     this.roadway = roadway
+     this.span(roadway)
+   }
+-  dress(landscape: Landscape, season?: Season) {
+-    const worn = this.material.customProgramCacheKey()
++  dress(landscape: Landscape) {
++    if (this.land.landscape === landscape) return
+     this.land.landscape = landscape
+-    this.land.season = season
+-    if (this.material.customProgramCacheKey() === worn) return
+     this.material.needsUpdate = this.marking.material.needsUpdate = true
+   }
+   verge(tone: THREE.Color) {
+diff --git a/src/game/season-change.test.ts b/src/game/season-change.test.ts
+deleted file mode 100644
+index 6186fbe..0000000
+--- a/src/game/season-change.test.ts
++++ /dev/null
+@@ -1,94 +0,0 @@
+-import { afterAll, beforeAll, expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { bareSeason } from './ground-blocks'
+-import { landscapeIds } from './landscapes'
+-import { Terrain } from './terrain'
+-import { uploads } from './upload-desk'
+-import { defaults, type Settings, World } from './world'
+-
+-const page = globalThis as { document?: unknown }
+-const { document: held } = page
+-
+-function paper() {
+-  const blank: unknown = new Proxy(() => blank, {
+-    get: (_, name) => (name === Symbol.toPrimitive ? () => 0 : blank),
+-    set: () => true,
+-    apply: () => blank,
+-  })
+-  const idle = () => {}
+-  return {
+-    width: 0,
+-    height: 0,
+-    style: {},
+-    getContext: () => blank,
+-    addEventListener: idle,
+-    removeEventListener: idle,
+-  }
+-}
+-
+-beforeAll(() => {
+-  page.document = { createElement: paper, createElementNS: paper }
+-})
+-
+-afterAll(async () => {
+-  await new Promise((settle) => setTimeout(settle, 50))
+-  page.document = held
+-  uploads.clear()
+-})
+-
+-test('the land says when its ground and road need new programs, and only then', () => {
+-  const snowy = landscapeIds.filter((landscape) => bareSeason(landscape, 'summer'))
+-  expect(snowy.length).toBeGreaterThan(0)
+-  expect(snowy.length).toBeLessThan(landscapeIds.length)
+-  const world = new World({ ...defaults, landscape: 'desert', season: 'summer' })
+-  const terrain = new Terrain(new THREE.Scene(), world, 'high', false)
+-  const ground = [
+-    terrain.grassMaterial,
+-    terrain.openMaterial,
+-    terrain.roadMaterial,
+-    terrain.edgeMaterial,
+-  ]
+-  const shown = terrain.groundSpecimens().map(({ material }) => material as THREE.Material)
+-  expect(new Set(shown)).toEqual(new Set<THREE.Material>(ground))
+-  const turn = (change: Partial<Settings>) => {
+-    const settings = { ...world.settings, ...change }
+-    world.settings = settings
+-    const versions = ground.map((material) => material.version)
+-    const keys = ground.map((material) => material.customProgramCacheKey())
+-    const renewed = terrain.refresh(settings, 'high')
+-    for (const [at, material] of ground.entries()) {
+-      const changed = material.customProgramCacheKey() !== keys[at]
+-      if (changed) expect(material.version).toBeGreaterThan(versions[at] ?? 0)
+-      if (changed) expect(renewed).toBe(true)
+-    }
+-    return renewed
+-  }
+-  for (const landscape of landscapeIds) {
+-    if (landscape !== world.settings.landscape) expect(turn({ landscape })).toBe(true)
+-    const snows = snowy.includes(landscape)
+-    expect([landscape, turn({ season: 'autumn' })]).toEqual([landscape, false])
+-    expect([landscape, turn({ season: 'winter' })]).toEqual([landscape, snows])
+-    expect([landscape, turn({ season: 'winter', rocks: false })]).toEqual([landscape, false])
+-    expect([landscape, turn({ season: 'summer', rocks: true })]).toEqual([landscape, snows])
+-  }
+-  terrain.dispose()
+-})
+-
+-test('new programs of the land are made ready before the scene is drawn again', async () => {
+-  const engine = await Bun.file(new URL('./engine.ts', import.meta.url)).text()
+-  const change = engine.slice(engine.indexOf('  setSettings('), engine.indexOf('  async warmLand('))
+-  expect(change).toContain('renewed = this.terrain.refresh(')
+-  expect(change).toContain('if (landChange && this.rendered) void this.warmLand()')
+-  expect(change).toContain(
+-    'else if (renewed && this.rendered) void this.warmLand(this.terrain.groundSpecimens())',
+-  )
+-  const warm = engine.slice(engine.indexOf('  async warmLand('), engine.indexOf('  dressGround('))
+-  expect(warm.indexOf('this.precompile(true)')).toBeGreaterThan(
+-    warm.indexOf('this.sceneSpecimens(parts)'),
+-  )
+-  const ready = engine.slice(engine.indexOf('  precompile('), engine.indexOf('  frameBudget()'))
+-  expect(ready).toContain(
+-    'compiled.then(() => this.linkPrograms()).then(() => this.readyPrograms())',
+-  )
+-  expect(engine).toContain('if (!this.compiling) this.drawScene()')
+-})
+diff --git a/src/game/shadow-receiver.ts b/src/game/shadow-receiver.ts
+index 7f01378..f8d4cb6 100644
+--- a/src/game/shadow-receiver.ts
++++ b/src/game/shadow-receiver.ts
+@@ -1,6 +1,5 @@
+ import { type Material, ShaderChunk } from 'three'
+ import { programKey } from './shader-choice'
+-import { turnShadowReadsOnce } from './shadow-turn'
+ 
+ export function receiveUnbiasedShadows(material: Material) {
+   const compile = material.onBeforeCompile
+@@ -38,7 +37,5 @@ export function leanShadowReads(chunk: string) {
+ }
+ 
+ export function readShadowsLean() {
+-  ShaderChunk.shadowmap_pars_fragment = turnShadowReadsOnce(
+-    leanShadowReads(ShaderChunk.shadowmap_pars_fragment),
+-  )
++  ShaderChunk.shadowmap_pars_fragment = leanShadowReads(ShaderChunk.shadowmap_pars_fragment)
+ }
+diff --git a/src/game/shadow-turn.test.ts b/src/game/shadow-turn.test.ts
+deleted file mode 100644
+index d5e46f9..0000000
+--- a/src/game/shadow-turn.test.ts
++++ /dev/null
+@@ -1,47 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import { ShaderChunk } from 'three'
+-import { planeFittedShadows } from './shadow-filter'
+-import { leanShadowReads } from './shadow-receiver'
+-import { softOffset, turnShadowReadsOnce } from './shadow-turn'
+-
+-const lean = leanShadowReads(planeFittedShadows(ShaderChunk.shadowmap_pars_fragment))
+-const turned = turnShadowReadsOnce(lean)
+-
+-test('one turn of the pattern puts all five soft shadow reads where they were', () => {
+-  const offsets = [...turned.matchAll(/softTurn \* vec2\( (\S+), (\S+) \)/g)].map(
+-    ([, x, y]) => [Number(x), Number(y)] as const,
+-  )
+-  expect(offsets).toHaveLength(5)
+-  const order = [2, 3, 4, 0, 1]
+-  const radius = [1.7 / 2048, 1.7 / 1024] as const
+-  for (const phi of [0, 0.4, 2.1, 3.9, 6.2]) {
+-    const [c, s] = [Math.cos(phi), Math.sin(phi)]
+-    offsets.forEach(([x, y], at) => {
+-      const index = order[at] as number
+-      const reach = Math.sqrt((index + 0.5) / 5)
+-      const theta = index * 2.399963229728653 + phi
+-      expect((c * x - s * y) * radius[0]).toBeCloseTo(Math.cos(theta) * reach * radius[0], 9)
+-      expect((s * x + c * y) * radius[1]).toBeCloseTo(Math.sin(theta) * reach * radius[1], 9)
+-    })
+-  }
+-})
+-
+-test('the soft filter works out one sine and one cosine a pixel instead of one pair a read', () => {
+-  const start = turned.indexOf('float phi = interleavedGradientNoise')
+-  const filter = turned.slice(start, turned.indexOf('#elif', start))
+-  expect(filter.match(/\bcos\(/g)).toHaveLength(1)
+-  expect(filter.match(/\bsin\(/g)).toHaveLength(1)
+-  expect(filter).not.toContain('vogelDiskSample')
+-  expect(filter).toContain('mat2( softSpin * radius, vec2( - softSpin.y, softSpin.x ) * radius )')
+-  expect(softOffset(0)[1]).toBe(0)
+-})
+-
+-test('the other shadow filters stay as they are and a second pass changes nothing', () => {
+-  const tail = (chunk: string) => chunk.slice(chunk.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )'))
+-  expect(tail(turned)).toBe(tail(lean))
+-  expect(turned.slice(0, turned.indexOf('float phi'))).toBe(
+-    lean.slice(0, lean.indexOf('float phi')),
+-  )
+-  expect(turnShadowReadsOnce(turned)).toBe(turned)
+-  expect(turnShadowReadsOnce('void main() {}')).toBe('void main() {}')
+-})
+diff --git a/src/game/shadow-turn.ts b/src/game/shadow-turn.ts
+deleted file mode 100644
+index d8df6c3..0000000
+--- a/src/game/shadow-turn.ts
++++ /dev/null
+@@ -1,31 +0,0 @@
+-const soft = /vogelDiskSample\( (\d), 5, phi \) \* radius/g
+-const angle = /float phi = interleavedGradientNoise\( gl_FragCoord\.xy \) \* PI2;/
+-
+-const golden = 2.399963229728653
+-
+-export function softOffset(index: number, count = 5) {
+-  const reach = Math.sqrt((index + 0.5) / count)
+-  return [Math.cos(index * golden) * reach, Math.sin(index * golden) * reach] as const
+-}
+-
+-const placed = (index: number) => {
+-  const [x, y] = softOffset(index)
+-  return `softTurn * vec2( ${x.toFixed(8)}, ${y.toFixed(8)} )`
+-}
+-
+-export function turnShadowReadsOnce(chunk: string) {
+-  const start = chunk.search(angle)
+-  const end = chunk.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', start)
+-  if (start < 0 || end < 0) return chunk
+-  const filter = chunk.slice(start, end)
+-  if ([...filter.matchAll(soft)].length !== 5) return chunk
+-  const turned = filter
+-    .replace(
+-      angle,
+-      (found) => `${found}
+-				vec2 softSpin = vec2( cos( phi ), sin( phi ) );
+-				mat2 softTurn = mat2( softSpin * radius, vec2( - softSpin.y, softSpin.x ) * radius );`,
+-    )
+-    .replace(soft, (_, index) => placed(Number(index)))
+-  return chunk.slice(0, start) + turned + chunk.slice(end)
+-}
+diff --git a/src/game/shore.test.ts b/src/game/shore.test.ts
+index d29cd41..1cfa81d 100644
+--- a/src/game/shore.test.ts
++++ b/src/game/shore.test.ts
+@@ -50,7 +50,7 @@ test('the meadow shader wears bare earth into the grass, darkens a wet shore ban
+     shader.fragmentShader.indexOf('vec3 sheerGround = diffuseColor.rgb'),
+   )
+   expect(material.customProgramCacheKey()).toBe(
+-    'triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-bare-highlands',
++    'triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-highlands',
+   )
+   Reflect.deleteProperty(globalThis, 'document')
+ })
+@@ -115,7 +115,7 @@ test('rock, bank, gravel and shore lookups run only where they can show', () =>
+   Reflect.set(globalThis, 'document', {
+     createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+   })
+-  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season: 'winter' }, false)
++  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+   const shader = {
+     uniforms: {},
+     vertexShader: THREE.ShaderLib.standard.vertexShader,
+@@ -323,7 +323,7 @@ test('summer ground just below the snow line stays snow free while winter and hi
+   Reflect.set(globalThis, 'document', {
+     createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+   })
+-  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season: 'winter' }, false)
++  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+   const shader = {
+     uniforms: {},
+     vertexShader: THREE.ShaderLib.standard.vertexShader,
+diff --git a/src/game/slight-tilt.test.ts b/src/game/slight-tilt.test.ts
+deleted file mode 100644
+index 2a478ab..0000000
+--- a/src/game/slight-tilt.test.ts
++++ /dev/null
+@@ -1,56 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { shaderProbe } from './shader-probe'
+-import { leastTilt, slightTilts, tiltShader } from './slight-tilt'
+-import { steadyPerturb } from './steady-bump'
+-import { random } from './world'
+-
+-const held = (text: string, place: string) =>
+-  text.replace(`dFdx( ${place} )`, 'across').replace(`dFdy( ${place} )`, 'down')
+-
+-test('a tilt turns the surface as before, and the turns that are left out are too small to see', async () => {
+-  const probe = await shaderProbe(
+-    `uniform vec3 across; uniform vec3 down; uniform vec3 facing; uniform vec2 rise;
+-${held(steadyPerturb, 'surf_pos.xyz')}
+-${held(tiltShader, '-vViewPosition')}`,
+-    'vec3 was = perturbNormalArb(across, facing, rise, 1.0); vec3 now = slightTilt(facing, rise, 1.0);',
+-    ['was', 'now'],
+-  )
+-  const rng = random(8)
+-  const sided = () => rng() * 2 - 1
+-  for (let index = 0; index < 200; index++) {
+-    const facing = new THREE.Vector3(sided() * 0.3, 1, sided() * 0.3).normalize()
+-    const [across, down] = [
+-      new THREE.Vector3(1, sided() * 0.1, sided() * 0.2),
+-      new THREE.Vector3(sided() * 0.2, sided() * 0.1, -8),
+-    ].map((way) => way.projectOnPlane(facing).multiplyScalar(0.01))
+-    for (const size of [0.2, leastTilt * 0.999]) {
+-      const turn = rng() * Math.PI * 2
+-      const part = size / (Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn)))
+-      const { values } = probe.run({
+-        across: across?.toArray(),
+-        down: down?.toArray(),
+-        facing: facing.toArray(),
+-        rise: [Math.cos(turn) * part, Math.sin(turn) * part],
+-      })
+-      const [was, now] = [values.was, values.now].map((value) =>
+-        new THREE.Vector3().fromArray(value as number[]),
+-      ) as [THREE.Vector3, THREE.Vector3]
+-      if (size > leastTilt) expect(now.distanceTo(was)).toBe(0)
+-      else {
+-        expect(now.distanceTo(facing)).toBe(0)
+-        expect(was.distanceTo(facing) * 255).toBeLessThan(0.5)
+-      }
+-    }
+-  }
+-})
+-
+-test('slopes are read before the choice, so no pixel reads a neighbour that left it out', () => {
+-  expect(tiltShader).not.toContain('surf_pos')
+-  const [slopes = '', chosen = ''] = tiltShader.split('if ( abs( dHdxy.x )')
+-  expect(slopes.match(/dFd[xy]\( -vViewPosition \)/g)).toHaveLength(2)
+-  expect(chosen).toContain('return surf_norm;')
+-  expect(chosen).not.toMatch(/dFd|fwidth/)
+-  expect(slightTilts()).toBe('#include <slight_tilt>')
+-  expect(Reflect.get(THREE.ShaderChunk, 'slight_tilt')).toBe(tiltShader)
+-})
+diff --git a/src/game/slight-tilt.ts b/src/game/slight-tilt.ts
+deleted file mode 100644
+index 61ddf97..0000000
+--- a/src/game/slight-tilt.ts
++++ /dev/null
+@@ -1,21 +0,0 @@
+-import { ShaderChunk } from 'three'
+-import { steadyPerturb } from './steady-bump'
+-
+-export const leastTilt = 0.001
+-
+-export const tiltShader = steadyPerturb
+-  .replace(
+-    'vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection )',
+-    'vec3 slightTilt( vec3 surf_norm, vec2 dHdxy, float faceDirection )',
+-  )
+-  .replace('dFdx( surf_pos.xyz )', 'dFdx( -vViewPosition )')
+-  .replace(
+-    'dFdy( surf_pos.xyz );',
+-    `dFdy( -vViewPosition );
+-		if ( abs( dHdxy.x ) + abs( dHdxy.y ) <= ${leastTilt.toFixed(4)} ) return surf_norm;`,
+-  )
+-
+-export function slightTilts() {
+-  Object.assign(ShaderChunk, { slight_tilt: tiltShader })
+-  return '#include <slight_tilt>'
+-}
+diff --git a/src/game/steady-bump.ts b/src/game/steady-bump.ts
+index 6d7f782..9964618 100644
+--- a/src/game/steady-bump.ts
++++ b/src/game/steady-bump.ts
+@@ -4,7 +4,7 @@ type Triple = readonly [number, number, number]
+ 
+ export const bumpFloor = 1e-24
+ 
+-export const steadyPerturb = /* glsl */ `vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection ) {
++const steadyPerturb = /* glsl */ `vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection ) {
+ 
+ 		vec3 vSigmaX = dFdx( surf_pos.xyz );
+ 		vec3 vSigmaY = dFdy( surf_pos.xyz );
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index 7e21baf..385633b 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -580,7 +580,6 @@ export class Terrain {
+       software,
+       world.roadway,
+       world.settings.landscape,
+-      world.settings.season,
+     )
+     this.sections = new SectionBatch(scene)
+     this.roadMaterial = this.roadSurface.material
+@@ -733,15 +732,6 @@ export class Terrain {
+       )
+     return group.userData.sampler as GroundSampler
+   }
+-  groundSpecimens() {
+-    const ground: THREE.Material[] = [
+-      this.grassMaterial,
+-      this.openMaterial,
+-      this.roadMaterial,
+-      this.edgeMaterial,
+-    ]
+-    return this.specimens().filter(({ material }) => ground.includes(material))
+-  }
+   specimens(): Specimen[] {
+     const plain = [
+       this.grassMaterial,
+@@ -2040,8 +2030,6 @@ export class Terrain {
+     }
+   }
+   refresh(settings: Settings, quality: Settings['quality']) {
+-    const texts = () => this.grassMaterial.version + this.roadMaterial.version
+-    const before = texts()
+     this.clear()
+     this.setDetail(quality)
+     this.rebuilding = true
+@@ -2053,14 +2041,13 @@ export class Terrain {
+     this.foliage.repaint(leafSeason(settings))
+     this.tintFoliage(settings)
+     this.grassMaterial.setAppearance(settings)
+-    this.roadSurface.dress(settings.landscape, settings.season)
++    this.roadSurface.dress(settings.landscape)
+     this.dressGrass(settings)
+     this.birds?.reset()
+     if (this.meadow) {
+       this.meadow.palette = terrainColors(settings)
+       this.meadow.reset()
+     }
+-    return texts() !== before
+   }
+   coverEdges(sampled: boolean) {
+     this.boulders?.coverEdges(sampled)

@@ -1,0 +1,97 @@
+diff --git a/docs/performance.md b/docs/performance.md
+index bb5ef62..e4406b9 100644
+--- a/docs/performance.md
++++ b/docs/performance.md
+@@ -391,8 +391,15 @@ The frame loop keeps to a few rules that this script guards:
+ - Ground and road leave out work that ends up weighed with zero, and take slow noise and near cloud
+   shade from the corners of the mesh (`slow-clouds.ts`, `plain-light.ts`). Ground tiles beyond 256 m
+   use a shorter shader of their own (`far-shader.ts`), and a test keeps the near one from growing.
++- The road, and the ground beside it, read the baked light of the land at the corners of the mesh
++  (`known-place.ts`) and leave a bump alone when it would tilt the surface by less than a thousandth
++  (`slight-tilt.ts`).
+ - The text of ground, road and paint is folded for the loaded landscape (`shader-choice.ts`,
+-  `ground-blocks.ts`): what no season, weather or hour of it can show is left out.
++  `ground-blocks.ts`): what no season, weather or hour of it can show is left out. Snow is in the
++  text of ground and road only in a season that has it, so a change into or out of winter links new
++  programs.
++- Open ground is drawn after the trees and before the blades of grass (`draw-order.ts`), so ground
++  behind trunks and leaves is not shaded.
+ - Two-sided and shadow materials keep one settled copy per use, so no shader is looked up again
+   between draws (`draw-variants.ts`).
+ - People and animals that neither the camera nor the shadow box can see are not posed or drawn
+diff --git a/src/game/far-probe.ts b/src/game/far-probe.ts
+index 45410ba..8652a26 100644
+--- a/src/game/far-probe.ts
++++ b/src/game/far-probe.ts
+@@ -15,6 +15,7 @@ const kept = [
+   'map_fragment',
+   'normal_fragment_begin',
+   'bumpmap_pars_fragment',
++  'slight_tilt',
+   'normalmap_pars_fragment',
+ ]
+ const upright = {
+diff --git a/src/game/ground-probe.ts b/src/game/ground-probe.ts
+index a058973..491ed5a 100644
+--- a/src/game/ground-probe.ts
++++ b/src/game/ground-probe.ts
+@@ -30,6 +30,7 @@ export const kept = [
+   'map_fragment',
+   'normal_fragment_begin',
+   'bumpmap_pars_fragment',
++  'slight_tilt',
+   'normalmap_pars_fragment',
+ ]
+ 
+diff --git a/src/game/ground.ts b/src/game/ground.ts
+index 4e3ebc8..5f1a0ea 100644
+--- a/src/game/ground.ts
++++ b/src/game/ground.ts
+@@ -11,6 +11,7 @@ import {
+ import { sharpness } from './graphics'
+ import { bareSeason, groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
+ import { groundLayout, groundOffsets } from './ground-grid'
++import { lightFromCorners } from './known-place'
+ import { type Landscape, landscapeProfiles, seasonLook } from './landscapes'
+ import { openLayout } from './open-grid'
+ import { originSteps } from './origin'
+@@ -18,6 +19,7 @@ import { plainLight } from './plain-light'
+ import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
+ import { loadGroundDetail, loadRockSurface } from './rock'
+ import { chooseBlocks } from './shader-choice'
++import { slightTilts } from './slight-tilt'
+ import { slowClouds } from './slow-clouds'
+ import { finished, type Steps } from './steps'
+ import { woodlandCoverage } from './woodland'
+@@ -1108,6 +1110,7 @@ float sheerOn(vec3 point, vec2 scale, vec2 offset, float side) {
+   return value;
+ }
+ float pow5(float x) { return pow4(x) * x; }
++${slightTilts()}
+ float farReliefAt(vec2 p, vec2 perMetre, float from) {
+   return fieldBroadAt(p, perMetre) + fieldFineKept(p, perMetre, from);
+ }
+@@ -1675,8 +1678,8 @@ reflectedLight.indirectDiffuse *= farSky;`,
+       `#ifdef USE_BUMPMAP
+ float bumpKept = fieldKept(fieldSharp, ${groundSettle.bump.toFixed(3)});
+ if (bumpKept > 0.0 && rockBlend * (1.0 - sheerFar) < 1.0) {
+-  vec2 bumpRise = vec2(texture2D(bumpMap, vBumpMapUv + dFdx(vBumpMapUv)).x, texture2D(bumpMap, vBumpMapUv + dFdy(vBumpMapUv)).x) - sampledDiffuseColor.x;
+-  normal = perturbNormalArb(-vViewPosition, normal, bumpRise * bumpScale * bumpKept, faceDirection);
++  vec2 bumpRise = vec2(texture2D(bumpMap, vMapUv + dFdx(vMapUv)).x, texture2D(bumpMap, vMapUv + dFdy(vMapUv)).x) - sampledDiffuseColor.x;
++  normal = slightTilt(normal, bumpRise * bumpScale * bumpKept, faceDirection);
+ }
+ if (sandRelief > 0.0) {
+   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
+@@ -1701,7 +1704,11 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
+ }
+ #endif`,
+     )
+-    shader.fragmentShader = plainLight(shader.fragmentShader, 'fieldPosition')
++    shader.fragmentShader = plainLight(
++      shader.fragmentShader,
++      this.open ? 'fieldPosition' : undefined,
++    )
++    if (!this.open) lightFromCorners(shader, 'fieldPosition')
+     slowClouds(shader, { name: 'fieldWideChannel', when: 'fieldSheer >= 1.0' })
+   }
+   setAppearance(settings: Settings) {

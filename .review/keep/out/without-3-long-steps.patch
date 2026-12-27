@@ -1,0 +1,4236 @@
+diff --git a/docs/performance.md b/docs/performance.md
+index 6daebd9..2dd123a 100644
+--- a/docs/performance.md
++++ b/docs/performance.md
+@@ -496,50 +496,3 @@ bun scripts/drive-paths.ts --root=.review/drive/before,dist/client --speeds=100,
+ - One pool of trees moves its anchor per frame, unless a pool is twice as far away as allowed.
+ - Each group of stones and small plants keeps an anchor of its own. At an origin step one group
+   follows per frame and swaps to its twin, and the twins are filled one group a frame before it.
+-
+-## Long single steps
+-
+-`scripts/long-steps.ts` drives every landscape in summer and winter and keeps the time of every step
+-of the game loop, of streaming and of building, with the function it belongs to. Every drive runs
+-several times. A step counts with the middle of its rounds, so a pause of the machine in one round
+-does not make a step slow. The table is ranked by the share of calls that run long, or by their middle
+-time with `--by=typical`. The build needs its names, so it is made without minifying.
+-
+-```sh
+-VITE_EXPOSE_VOYAGE=yes bun run --bun vite build --minify false
+-bun scripts/long-steps.ts --seconds=180 --speed=130,250 --rounds=3 --out=.review/long-steps
+-bun scripts/first-draws.ts --clock=real --landscape=jungle --speed=200
+-```
+-
+-The browser cleans up memory after a set amount of garbage. The page makes the same garbage in every
+-round, so such a pause falls on the same small call each time and looks like slow code. The script
+-gives the browser a large young heap, listens for its collections and takes each off the innermost
+-step it fell into. It prints how many it left out. Read the rest of the table with these in mind:
+-
+-- `field.work` and `field.update` have no time limit on the still clock and hold thousands of steps.
+-- A single long call in one drive is often the compiler, which sets aside a function after its first
+-  thousands of calls. Trust a step that is long in several drives.
+-
+-`scripts/first-draws.ts` tells for every frame what is drawn for the first time, which programs and
+-textures are made and how many bytes are sent. The card makes a pipeline at the first draw of a
+-program with its layout of corners, so a frame can take 60 ms with little script.
+-
+-- The shore map reads two lines ahead of the car, 128 heights a frame, and is only moved when it steps.
+-- The shore map waits one frame when the origin steps, so that it does not meet the tyre marks.
+-- The mirror takes on everything it will show in the last frame behind the loading screen, so its first
+-  picture brings nothing new and it is live on the same frame as before. A mirror made later takes on two
+-  new kinds a frame.
+-- Interior pictures are sent by bytes as well as by time, at most about half a megabyte a turn.
+-- Models of people, animals and cars are taken apart in slices after the first frames.
+-- What is drawn for the first time after the start is spread over frames, two kinds a frame. All callers
+-  share one line, and it rests in a frame in which the mirror takes on something new.
+-- Traffic goes to the head of that line, the mirror waits for it, and its models are fetched and taken
+-  apart while the programs link, so the first cars come no later for being spread.
+-- After an origin step only living particles and visible tyre marks are sent again.
+-- The trees of the reflection are laid around their next anchor 1024 a frame, long before it is needed,
+-  so moving the anchor only changes two buffers over.
+-- The grass around the car keeps its twin up to date with every cell it fills, so an origin step only
+-  changes the two over and neither moves nor compares a blade.
+-- The trees of a tile are sorted into their cells while the tile is built, for the picture and for the
+-  shadow, not in the frame that shows them.
+-- Garages, tunnel portals and the far houses are built in steps that pause.
+diff --git a/scripts/first-draws-page.ts b/scripts/first-draws-page.ts
+deleted file mode 100644
+index e426e98..0000000
+--- a/scripts/first-draws-page.ts
++++ /dev/null
+@@ -1,465 +0,0 @@
+-export interface FirstDraw {
+-  frame: number
+-  phase: string
+-  at: number
+-  key: string
+-  owner: string
+-  known: boolean
+-}
+-
+-export interface FirstFrame {
+-  frame: number
+-  phase: string
+-  at: number
+-  spent: number
+-  sent: number
+-  reserved: number
+-  mipmaps: number
+-  linked: number
+-  draws: number
+-  pipelines: number
+-  textures: number
+-}
+-
+-export interface FirstLink {
+-  frame: number
+-  phase: string
+-  name: string
+-  from: string
+-}
+-
+-export interface FirstDrawOptions {
+-  frames: number
+-  waiting: number
+-  speed: number
+-  clock: 'real' | 'still'
+-}
+-
+-export interface FirstDrawResult {
+-  frames: FirstFrame[]
+-  draws: FirstDraw[]
+-  links: FirstLink[]
+-  sent: { frame: number; phase: string; owner: string; bytes: number }[]
+-  traffic: string
+-  errors: string[]
+-}
+-
+-type Bag = Record<string, unknown>
+-type Call = (...values: unknown[]) => unknown
+-
+-export function installFirstDraws() {
+-  interface Layout {
+-    slots: Map<number, { on: boolean; shape: string; divisor: number }>
+-  }
+-  interface Target {
+-    parts: Map<number, object>
+-    buffers: string
+-  }
+-  Error.stackTraceLimit = 40
+-  const blank = () => ({
+-    sent: 0,
+-    reserved: 0,
+-    mipmaps: 0,
+-    linked: 0,
+-    draws: 0,
+-    pipelines: 0,
+-    textures: 0,
+-  })
+-  const log = {
+-    frame: 0,
+-    phase: 'load',
+-    owner: 'load',
+-    counts: blank(),
+-    blank,
+-    draws: [] as FirstDraw[],
+-    uploads: [] as { frame: number; phase: string; owner: string; bytes: number }[],
+-    opened: [] as FirstFrame[],
+-    links: [] as FirstLink[],
+-    place: () => 0,
+-  }
+-  Reflect.set(window, 'firstDraws', log)
+-  const seen = new Set<string>()
+-  const used = new Set<string>()
+-  const drawnTextures = new WeakSet<object>()
+-  const programs = new WeakMap<object, string>()
+-  const sources = new WeakMap<object, string>()
+-  const formats = new WeakMap<object, string>()
+-  const layouts = new WeakMap<object, Layout>()
+-  const targets = new WeakMap<object, Target>()
+-  const plain: Layout = { slots: new Map() }
+-  let layout = plain
+-  let program: object | null = null
+-  let target: object | null = null
+-  let renderbuffer: object | null = null
+-  let unit = 0
+-  const bound = new Map<string, object | null>()
+-  const flags = new Map<number, boolean>()
+-  let blend = ''
+-  let equation = ''
+-  let mask = 'true,true,true,true'
+-  let count = 0
+-  const slot = (index: unknown) => {
+-    const { slots } = layout
+-    const held = slots.get(Number(index)) ?? { on: false, shape: '', divisor: 0 }
+-    slots.set(Number(index), held)
+-    return held
+-  }
+-  const sizeOf = (values: unknown[]) => {
+-    const view = values.find((value) => ArrayBuffer.isView(value)) as ArrayBufferView | undefined
+-    if (view) return view.byteLength
+-    const picture = values.find(
+-      (value) => value && typeof value === 'object' && 'width' in value,
+-    ) as { width: number; height: number } | undefined
+-    return picture ? picture.width * picture.height * 4 : 0
+-  }
+-  const upload = (bytes: number) => {
+-    log.counts.sent += bytes
+-    if (bytes > 20000 && log.phase !== 'load')
+-      log.uploads.push({ frame: log.frame, phase: log.phase, owner: log.owner, bytes })
+-  }
+-  const textured = (kind: unknown, format: unknown) => {
+-    const cube = Number(kind) >= 34069 && Number(kind) <= 34074
+-    const texture = bound.get(`${unit}/${cube ? 34067 : kind}`) ?? null
+-    if (texture) formats.set(texture, String(format))
+-  }
+-  const listeners: Record<string, (values: unknown[], result: unknown) => void> = {
+-    shaderSource: ([shader, text]) => {
+-      sources.set(shader as object, /#define SHADER_NAME (.*)/.exec(String(text))?.[1] ?? '')
+-    },
+-    attachShader: ([to, shader]) => {
+-      if (!programs.has(to as object))
+-        programs.set(to as object, `${++count} ${sources.get(shader as object) ?? ''}`)
+-    },
+-    linkProgram: ([next]) => {
+-      log.counts.linked++
+-      if (log.phase === 'load') return
+-      const callers = [
+-        ...String(new Error().stack).matchAll(/at (?:async )?([\w$.]+) \(.*?(?:routes|ground)-/g),
+-      ]
+-      log.links.push({
+-        frame: log.frame,
+-        phase: log.phase,
+-        name: programs.get(next as object) ?? '',
+-        from: callers
+-          .map(([, name]) => name)
+-          .slice(0, 6)
+-          .join(' < '),
+-      })
+-    },
+-    useProgram: ([next]) => {
+-      program = next as object | null
+-    },
+-    bindVertexArray: ([next]) => {
+-      if (!next) layout = plain
+-      else {
+-        const held = layouts.get(next as object) ?? { slots: new Map() }
+-        layouts.set(next as object, held)
+-        layout = held
+-      }
+-    },
+-    enableVertexAttribArray: ([index]) => {
+-      slot(index).on = true
+-    },
+-    disableVertexAttribArray: ([index]) => {
+-      slot(index).on = false
+-    },
+-    vertexAttribPointer: ([index, size, type, normal, stride]) => {
+-      slot(index).shape = `${size}/${type}/${normal}/${stride}`
+-    },
+-    vertexAttribIPointer: ([index, size, type, stride]) => {
+-      slot(index).shape = `${size}/${type}/whole/${stride}`
+-    },
+-    vertexAttribDivisor: ([index, divisor]) => {
+-      slot(index).divisor = Number(divisor)
+-    },
+-    bindFramebuffer: ([kind, next]) => {
+-      if (kind !== 0x8ca8) target = next as object | null
+-      if (next && !targets.has(next as object))
+-        targets.set(next as object, { parts: new Map(), buffers: '' })
+-    },
+-    framebufferTexture2D: ([, point, , texture]) => {
+-      if (target && texture) targets.get(target)?.parts.set(Number(point), texture as object)
+-    },
+-    framebufferRenderbuffer: ([, point, , buffer]) => {
+-      if (target && buffer) targets.get(target)?.parts.set(Number(point), buffer as object)
+-    },
+-    drawBuffers: ([list]) => {
+-      const held = target && targets.get(target)
+-      if (held) held.buffers = String(list)
+-    },
+-    bindRenderbuffer: ([, next]) => {
+-      renderbuffer = next as object | null
+-    },
+-    renderbufferStorage: ([, format]) => {
+-      if (renderbuffer) formats.set(renderbuffer, String(format))
+-    },
+-    renderbufferStorageMultisample: ([, samples, format]) => {
+-      if (renderbuffer) formats.set(renderbuffer, `${format}x${samples}`)
+-    },
+-    activeTexture: ([next]) => {
+-      unit = Number(next)
+-    },
+-    bindTexture: ([kind, texture]) => {
+-      bound.set(`${unit}/${kind}`, texture as object | null)
+-    },
+-    texStorage2D: ([kind, , format, width, height]) => {
+-      textured(kind, format)
+-      log.counts.reserved += Number(width) * Number(height) * 4
+-    },
+-    texImage2D: (values) => {
+-      textured(values[0], values[2])
+-      const bytes = sizeOf(values)
+-      if (bytes) upload(bytes)
+-      else log.counts.reserved += Number(values[3]) * Number(values[4]) * 4
+-    },
+-    texSubImage2D: (values) => {
+-      const view = values.find((value) => ArrayBuffer.isView(value)) as Uint8Array | undefined
+-      const parts = new Map([
+-        [0x1903, 1],
+-        [0x8d94, 1],
+-        [0x8227, 2],
+-        [0x8228, 2],
+-      ])
+-      const whole = sizeOf(values)
+-      const area = Number(values[4]) * Number(values[5]) * (parts.get(Number(values[6])) ?? 4)
+-      upload(view && values.length > 7 ? Math.min(whole, area * view.BYTES_PER_ELEMENT) : whole)
+-    },
+-    texSubImage3D: (values) => upload(sizeOf(values)),
+-    compressedTexSubImage2D: (values) => upload(sizeOf(values)),
+-    generateMipmap: () => {
+-      log.counts.mipmaps++
+-    },
+-    bufferData: ([, data, , from, length]) => {
+-      if (typeof data === 'number') log.counts.reserved += data
+-      else if (ArrayBuffer.isView(data)) {
+-        const size = (data as Uint8Array).BYTES_PER_ELEMENT ?? 1
+-        upload(length ? Number(length) * size : data.byteLength - Number(from ?? 0) * size)
+-      }
+-    },
+-    bufferSubData: ([, , data, from, length]) => {
+-      if (!ArrayBuffer.isView(data)) return
+-      const size = (data as Uint8Array).BYTES_PER_ELEMENT ?? 1
+-      upload(length ? Number(length) * size : data.byteLength - Number(from ?? 0) * size)
+-    },
+-    enable: ([flag]) => {
+-      flags.set(Number(flag), true)
+-    },
+-    disable: ([flag]) => {
+-      flags.set(Number(flag), false)
+-    },
+-    blendFunc: (values) => {
+-      blend = values.join()
+-    },
+-    blendFuncSeparate: (values) => {
+-      blend = values.join()
+-    },
+-    blendEquation: (values) => {
+-      equation = values.join()
+-    },
+-    blendEquationSeparate: (values) => {
+-      equation = values.join()
+-    },
+-    colorMask: (values) => {
+-      mask = values.join()
+-    },
+-  }
+-  const drawn = (mode: unknown) => {
+-    log.counts.draws++
+-    if (!program) return
+-    const name = programs.get(program) ?? ''
+-    const shape = [...layout.slots]
+-      .filter(([, held]) => held.on)
+-      .sort(([a], [b]) => a - b)
+-      .map(([index, held]) => `${index}:${held.shape}/${held.divisor}`)
+-      .join(' ')
+-    const held = target && targets.get(target)
+-    const into = held
+-      ? `${[...held.parts]
+-          .sort(([a], [b]) => a - b)
+-          .map(([point, part]) => `${point}:${formats.get(part) ?? 'texture'}`)
+-          .join(' ')} ${held.buffers}`
+-      : 'canvas'
+-    const mixing = flags.get(0x0be2) ? `${blend} ${equation}` : 'solid'
+-    const kind = Number(mode) === 0 ? 'points' : Number(mode) < 4 ? 'lines' : 'triangles'
+-    const cover = flags.get(0x809e) ? 'cover' : ''
+-    const key = [name, kind, into, mixing, mask, cover, shape].join(' | ')
+-    for (const texture of bound.values())
+-      if (texture && !drawnTextures.has(texture)) {
+-        drawnTextures.add(texture)
+-        log.counts.textures++
+-      }
+-    if (seen.has(key)) return
+-    seen.add(key)
+-    log.counts.pipelines++
+-    log.draws.push({
+-      frame: log.frame,
+-      phase: log.phase,
+-      at: Math.round(log.place()),
+-      key,
+-      owner: log.owner,
+-      known: used.has(name),
+-    })
+-    used.add(name)
+-  }
+-  const lab = Reflect.get(window, 'frameLab') as { frameWork: number; pump(): Promise<void> }
+-  const { pump } = lab
+-  let hooked = false
+-  const hook = () => {
+-    const voyage = Reflect.get(window, 'voyage') as Bag | undefined
+-    const renderer = voyage?.renderer as Bag | undefined
+-    if (!renderer || hooked) return
+-    hooked = true
+-    const physics = voyage?.physics as { s: number } | undefined
+-    log.place = () => physics?.s ?? 0
+-    const native = renderer.renderBufferDirect as Call
+-    renderer.renderBufferDirect = (...values: unknown[]) => {
+-      const material = values[3] as { name: string; type: string }
+-      const object = values[4] as { name: string; type: string; parent: { name: string } | null }
+-      log.owner = `${object.parent?.name ?? ''}/${object.name || object.type} (${material.name || material.type})`
+-      const result = native.apply(renderer, values)
+-      log.owner = 'between draws'
+-      return result
+-    }
+-  }
+-  lab.pump = async () => {
+-    hook()
+-    const voyage = Reflect.get(window, 'voyage') as { frame: number; rendered: boolean } | undefined
+-    if (!voyage?.frame || voyage.rendered) return pump()
+-    const { counts } = log
+-    log.phase = 'open'
+-    log.counts = blank()
+-    console.profile('open')
+-    await pump()
+-    console.profileEnd('open')
+-    if (voyage.rendered)
+-      log.opened.push({ frame: 0, phase: 'open', at: 0, spent: lab.frameWork, ...log.counts })
+-    log.phase = 'load'
+-    log.counts = counts
+-  }
+-  const native = HTMLCanvasElement.prototype.getContext as unknown as Call
+-  const relayed = new WeakSet<object>()
+-  HTMLCanvasElement.prototype.getContext = function (
+-    this: HTMLCanvasElement,
+-    ...values: unknown[]
+-  ) {
+-    const context = native.apply(this, values) as Bag | null
+-    if (!context || !/^webgl/.test(String(values[0])) || relayed.has(context)) return context
+-    relayed.add(context)
+-    for (const [name, listen] of Object.entries(listeners)) {
+-      const call = context[name] as Call
+-      context[name] = (...input: unknown[]) => {
+-        const result = call.apply(context, input)
+-        listen(input, result)
+-        return result
+-      }
+-    }
+-    const multi = (context.getExtension as Call)('WEBGL_multi_draw') as Bag
+-    for (const holder of [context, multi])
+-      for (const name of Object.keys(holder)) {
+-        if (!/^(draw(Arrays|Elements|RangeElements)|multiDraw)/.test(name)) continue
+-        const call = holder[name] as Call
+-        holder[name] = (...input: unknown[]) => {
+-          drawn(input[0])
+-          return call.apply(holder, input)
+-        }
+-      }
+-    return context
+-  } as typeof HTMLCanvasElement.prototype.getContext
+-}
+-
+-export async function watchFirstDraws(options: FirstDrawOptions): Promise<FirstDrawResult> {
+-  interface Lab {
+-    clock: number
+-    seed: number
+-    errors: string[]
+-    pump(): Promise<void>
+-    frameWork: number
+-    realNow(): number
+-  }
+-  const scope = window as unknown as {
+-    frameLab: Lab
+-    voyage: Bag
+-    firstDraws: {
+-      frame: number
+-      phase: string
+-      counts: Omit<FirstFrame, 'frame' | 'phase' | 'at' | 'spent'>
+-      blank(): Omit<FirstFrame, 'frame' | 'phase' | 'at' | 'spent'>
+-      draws: FirstDraw[]
+-      opened: FirstFrame[]
+-      links: FirstLink[]
+-      uploads: FirstDrawResult['sent']
+-    }
+-  }
+-  const { frameLab: lab, voyage, firstDraws: log } = scope
+-  if (options.clock === 'real') {
+-    let clock = lab.clock
+-    let began = lab.realNow()
+-    Object.defineProperty(lab, 'clock', {
+-      configurable: true,
+-      get: () => clock,
+-      set: (value: number) => {
+-        clock = value
+-        began = lab.realNow()
+-      },
+-    })
+-    performance.now = () => clock + Math.min(1000, lab.realNow() - began)
+-  }
+-  const physics = voyage.physics as Record<string, number> & { update: Call }
+-  const world = voyage.world as { road(s: number): { x: number; yaw: number } }
+-  const frames: FirstFrame[] = []
+-  let revealed = ''
+-  const step = async () => {
+-    log.counts = log.blank()
+-    await lab.pump()
+-    if (!revealed && (voyage.traffic as Bag | null)?.ready) revealed = `${log.phase} ${log.frame}`
+-    frames.push({
+-      frame: log.frame,
+-      phase: log.phase,
+-      at: Math.round(physics.s ?? 0),
+-      spent: Math.round(lab.frameWork * 100) / 100,
+-      ...log.counts,
+-    })
+-  }
+-  frames.push({
+-    frame: 0,
+-    phase: 'load',
+-    at: 0,
+-    spent: 0,
+-    ...log.counts,
+-    pipelines: log.draws.filter(({ phase }) => phase === 'load').length,
+-  })
+-  frames.push(...log.opened)
+-  log.phase = 'wait'
+-  for (log.frame = 0; log.frame < options.waiting; log.frame++) await step()
+-  lab.seed = 20240607
+-  log.phase = 'drive'
+-  log.frame = 0
+-  document.querySelector<HTMLButtonElement>('.intro .primary-button')?.click()
+-  console.profile('start')
+-  await step()
+-  console.profileEnd('start')
+-  ;(voyage.setAssistance as Call)('full')
+-  const traffic = voyage.traffic as Bag | null
+-  if (traffic) traffic.collide = () => {}
+-  const nativeUpdate = physics.update
+-  physics.update = function (this: Record<string, number>, ...values: unknown[]) {
+-    const from = this.s ?? 0
+-    const result = nativeUpdate.apply(this, values)
+-    const s = from + options.speed * (values[0] as number)
+-    const road = world.road(s)
+-    this.s = s
+-    this.x = road.x + 2
+-    this.yaw = road.yaw
+-    this.speed = options.speed
+-    return result
+-  }
+-  for (log.frame = 1; log.frame < options.frames; log.frame++) await step()
+-  return {
+-    frames,
+-    draws: log.draws,
+-    links: log.links,
+-    sent: log.uploads,
+-    traffic: revealed,
+-    errors: lab.errors,
+-  }
+-}
+diff --git a/scripts/first-draws.ts b/scripts/first-draws.ts
+deleted file mode 100644
+index 92dd8df..0000000
+--- a/scripts/first-draws.ts
++++ /dev/null
+@@ -1,88 +0,0 @@
+-import { mkdir } from 'node:fs/promises'
+-import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
+-import type { Season } from '../src/game/world'
+-import {
+-  type FirstDrawOptions,
+-  type FirstDrawResult,
+-  installFirstDraws,
+-  watchFirstDraws,
+-} from './first-draws-page'
+-import { openDriveLab } from './stream-steps'
+-
+-export function lateDraws(result: Pick<FirstDrawResult, 'draws'>, from = 0) {
+-  return result.draws.filter(({ phase, frame }) => phase === 'drive' && frame >= from)
+-}
+-
+-if (import.meta.main) {
+-  const flags = process.argv.slice(2)
+-  const value = (name: string) =>
+-    flags.find((flag) => flag.startsWith(`--${name}=`))?.slice(name.length + 3)
+-  const list = (name: string, fallback: string) => (value(name) ?? fallback).split(',')
+-  const root = value('root') ?? 'dist/client'
+-  const folder = value('out') ?? '.review/first-draws'
+-  await mkdir(folder, { recursive: true })
+-  const jobs = list('landscape', Object.keys(landscapeProfiles).sort().join(',')).flatMap(
+-    (landscape) => list('season', 'summer').map((season) => ({ landscape, season })),
+-  )
+-  const options: FirstDrawOptions = {
+-    frames: Number(value('seconds') ?? 60) * 60,
+-    waiting: Number(value('waiting') ?? 30),
+-    speed: Number(value('speed') ?? 200) / 3.6,
+-    clock: value('clock') === 'real' ? 'real' : 'still',
+-  }
+-  const lane = async () => {
+-    for (let job = jobs.shift(); job; job = jobs.shift()) {
+-      const { landscape, season } = job
+-      const result = await openDriveLab(
+-        {
+-          root,
+-          landscape: landscape as Landscape,
+-          season: season as Season,
+-          settings: {
+-            quality: value('quality') ?? 'high',
+-            daylight: value('daylight') ?? 'day',
+-            weather: value('weather') ?? 'clear',
+-          },
+-        },
+-        async (page) => {
+-          await page.addInitScript(installFirstDraws)
+-          if (!flags.includes('--profile')) return
+-          const client = await page.context().newCDPSession(page)
+-          await client.send('Profiler.enable')
+-          await client.send('Profiler.setSamplingInterval', { interval: 100 })
+-          client.on('Profiler.consoleProfileFinished', ({ title, profile }) =>
+-            Bun.write(`${folder}/${landscape}-${title}.cpuprofile`, JSON.stringify(profile)),
+-          )
+-        },
+-        (page) => page.evaluate(watchFirstDraws, options),
+-      )
+-      await Bun.write(`${folder}/${landscape}-${season}.json`, JSON.stringify(result))
+-      const shown = result.frames.filter(
+-        ({ phase, frame, pipelines, linked }) =>
+-          phase === 'load' || phase === 'open' || frame < 2 || pipelines || linked,
+-      )
+-      const lines = [
+-        `${landscape} ${season}: ${lateDraws(result).length} first draws in the drive, traffic from ${result.traffic}`,
+-      ]
+-      for (const row of shown)
+-        lines.push(
+-          `  ${row.phase} ${row.frame} at ${row.at} m: ${row.pipelines} first draws, ${row.linked} programs, ${row.textures} textures, ${row.mipmaps} mipmaps, ${(row.sent / 1e6).toFixed(2)} MB sent, ${(row.reserved / 1e6).toFixed(2)} MB made, ${row.draws} draws, ${row.spent} ms`,
+-        )
+-      for (const draw of result.draws)
+-        if (draw.phase !== 'load')
+-          lines.push(
+-            `    ${draw.phase} ${draw.frame} at ${draw.at} m: ${draw.known ? 'known shader ' : 'new shader '}${draw.owner} ${draw.key}`,
+-          )
+-      const links = new Map<string, number>()
+-      for (const { phase, frame, from } of result.links) {
+-        const place = `${phase} ${frame}: ${from}`
+-        links.set(place, (links.get(place) ?? 0) + 1)
+-      }
+-      for (const [place, count] of links) lines.push(`    ${count} programs in ${place}`)
+-      for (const error of new Set(result.errors)) lines.push(`    error: ${error}`)
+-      console.log(lines.join('\n'))
+-    }
+-  }
+-  await Promise.all(Array.from({ length: Number(value('lanes') ?? 1) }, lane))
+-  process.exit(0)
+-}
+diff --git a/scripts/long-steps.test.ts b/scripts/long-steps.test.ts
+deleted file mode 100644
+index 961fdd1..0000000
+--- a/scripts/long-steps.test.ts
++++ /dev/null
+@@ -1,84 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import { gather, longSteps, placeSteps } from './long-steps'
+-
+-const round = (...spent: number[]) => ({
+-  names: ['call build', 'steps#1 > steps#2'],
+-  log: {
+-    names: Uint32Array.from(spent, (_, index) => index % 2),
+-    spent: Uint32Array.from(spent, (value) => value * 1000),
+-    frames: Uint32Array.from(spent, (_, index) => index),
+-  },
+-})
+-
+-test('one slow round does not make a step an offender', () => {
+-  const table = longSteps(
+-    [round(1, 2, 1, 2), round(9, 2, 1, 2), round(1, 3, 1, 8)] as never,
+-    'fjord',
+-    1.5,
+-  )
+-  expect(table).toEqual([
+-    {
+-      name: 'steps#1 > steps#2',
+-      drive: 'fjord',
+-      count: 2,
+-      middle: 2,
+-      typical: 2,
+-      worst: 2,
+-      over: 2,
+-      at: [1, 3],
+-    },
+-    {
+-      name: 'call build',
+-      drive: 'fjord',
+-      count: 2,
+-      middle: 1,
+-      typical: 0,
+-      worst: 1,
+-      over: 0,
+-      at: [],
+-    },
+-  ])
+-  expect(() => longSteps([round(1, 2), round(1, 2, 3)] as never, 'fjord', 1.5)).toThrow()
+-})
+-
+-test('the drives of one step are gathered, the worst first', () => {
+-  const step = { name: 'a', count: 3, middle: 1, over: 1, at: [] }
+-  const [found] = gather(
+-    [
+-      { ...step, drive: 'alpine', typical: 2, worst: 2 },
+-      { ...step, drive: 'jungle', typical: 3, worst: 4 },
+-      { ...step, drive: 'desert', typical: 0, worst: 1, over: 0 },
+-    ],
+-    () => 'somewhere',
+-    2,
+-  )
+-  expect(found).toEqual({
+-    name: 'a',
+-    typical: 2.5,
+-    worst: 4,
+-    over: 2,
+-    count: 9,
+-    share: 2 / 9,
+-    drives: ['jungle', 'alpine'],
+-    place: 'somewhere',
+-  })
+-  const rare = { ...step, name: 'b', count: 90, typical: 9, worst: 9, over: 2, drive: 'fjord' }
+-  const often = { ...step, drive: 'jungle', typical: 3, worst: 4, over: 2 }
+-  const names = (order?: 'share' | 'typical') =>
+-    gather([rare, often], () => '', 2, order).map(({ name }) => name)
+-  expect(names()).toEqual(['a', 'b'])
+-  expect(names('typical')).toEqual(['b', 'a'])
+-  expect(gather([{ ...step, drive: 'alpine', typical: 2, worst: 2 }], () => '')).toEqual([])
+-})
+-
+-test('steps are found by file and line', () => {
+-  const place = placeSteps([
+-    {
+-      path: 'a.ts',
+-      text: 'export class Pool {\n  fill(count: number) {\n  }\n}\nfunction* rows() {\n  yield\n  yield\n}',
+-    },
+-  ])
+-  expect(place('rows#2 > rows#1')).toBe('a.ts:7')
+-  expect(place('start > rows#1')).toBe('before a.ts:6')
+-  expect(place('call pools.fill', { 'pools.fill': 'Pool.fill' })).toBe('a.ts:2')
+-})
+diff --git a/scripts/long-steps.ts b/scripts/long-steps.ts
+deleted file mode 100644
+index a86ce06..0000000
+--- a/scripts/long-steps.ts
++++ /dev/null
+@@ -1,252 +0,0 @@
+-import { mkdir } from 'node:fs/promises'
+-import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
+-import type { Season } from '../src/game/world'
+-import { streamOnce, unpackLog, withoutCollections } from './stream-steps'
+-import type { StreamResult } from './stream-steps-page'
+-
+-export interface LongStep {
+-  name: string
+-  drive: string
+-  count: number
+-  middle: number
+-  typical: number
+-  worst: number
+-  over: number
+-  at: number[]
+-}
+-
+-type Round = Pick<StreamResult, 'names' | 'log'>
+-
+-export function longSteps(rounds: readonly Round[], drive: string, limit: number): LongStep[] {
+-  const lines = rounds.map((round) => {
+-    const steps = new Map<string, number[]>()
+-    for (let index = 0; index < round.log.names.length; index++) {
+-      const name = round.names[round.log.names[index] ?? 0] ?? ''
+-      const line = steps.get(name)
+-      if (line) line.push(round.log.spent[index] ?? 0)
+-      else steps.set(name, [round.log.spent[index] ?? 0])
+-    }
+-    return steps
+-  })
+-  const [first] = lines
+-  if (!first) return []
+-  const places = new Map<string, number[]>()
+-  const [{ names, log }] = rounds as [Round]
+-  for (let index = 0; index < log.names.length; index++) {
+-    const name = names[log.names[index] ?? 0] ?? ''
+-    const line = places.get(name)
+-    if (line) line.push(log.frames[index] ?? 0)
+-    else places.set(name, [log.frames[index] ?? 0])
+-  }
+-  const table: LongStep[] = []
+-  for (const [name, steps] of first) {
+-    for (const line of lines)
+-      if (line.get(name)?.length !== steps.length)
+-        throw new Error(`${drive}: ${name} did not run as often in every round.`)
+-    const middles = steps.map((_, index) => {
+-      const same = lines.map((line) => line.get(name)?.[index] ?? 0).sort((a, b) => a - b)
+-      return (same[same.length >> 1] ?? 0) / 1000
+-    })
+-    const worst = middles.reduce((most, spent) => Math.max(most, spent), 0)
+-    const at = middles.flatMap((spent, index) =>
+-      spent > limit ? [places.get(name)?.[index] ?? 0] : [],
+-    )
+-    const long = middles.filter((spent) => spent > limit).sort((a, b) => a - b)
+-    const sorted = middles.sort((a, b) => a - b)
+-    table.push({
+-      name,
+-      drive,
+-      count: steps.length,
+-      middle: sorted[sorted.length >> 1] ?? 0,
+-      typical: long[long.length >> 1] ?? 0,
+-      worst,
+-      over: long.length,
+-      at,
+-    })
+-  }
+-  return table.sort((a, b) => b.worst - a.worst)
+-}
+-
+-export interface Offender {
+-  name: string
+-  typical: number
+-  worst: number
+-  over: number
+-  count: number
+-  share: number
+-  drives: string[]
+-  place: string
+-}
+-
+-export type Order = 'share' | 'typical'
+-
+-export function gather(
+-  tables: readonly LongStep[],
+-  place: (name: string) => string,
+-  repeats = 5,
+-  order: Order = 'share',
+-): Offender[] {
+-  const found = new Map<string, Offender & { steps: LongStep[] }>()
+-  for (const step of tables) {
+-    const entry = found.get(step.name) ?? {
+-      name: step.name,
+-      typical: 0,
+-      worst: 0,
+-      over: 0,
+-      count: 0,
+-      share: 0,
+-      drives: [],
+-      place: '',
+-      steps: [],
+-    }
+-    entry.over += step.over
+-    entry.count += step.count
+-    entry.worst = Math.max(entry.worst, step.worst)
+-    if (step.over) entry.steps.push(step)
+-    found.set(step.name, entry)
+-  }
+-  return [...found.values()]
+-    .filter(({ over }) => over >= repeats)
+-    .map(({ steps, ...entry }) => ({
+-      ...entry,
+-      share: entry.over / Math.max(1, entry.count),
+-      typical:
+-        steps.reduce((sum, step) => sum + step.typical * step.over, 0) / Math.max(1, entry.over),
+-      drives: steps.sort((a, b) => b.worst - a.worst).map((step) => step.drive),
+-      place: place(entry.name),
+-    }))
+-    .sort((a, b) => b[order] - a[order] || b.typical - a.typical)
+-}
+-
+-export function placeSteps(files: readonly { path: string; text: string }[]) {
+-  const pauses = new Map<string, string[]>()
+-  const methods = new Map<string, string>()
+-  const heads = /function\*\s*(\w*)\s*\(|^\s*(?:private\s+|static\s+)*\*(\w+)\s*\(|\byield$/
+-  for (const { path, text } of files) {
+-    let owner = 'steps'
+-    let count = 0
+-    let kind = ''
+-    const add = (name: string, line: number) => {
+-      const places = pauses.get(name) ?? []
+-      places.push(`${path}:${line}`)
+-      pauses.set(name, places)
+-    }
+-    for (const [index, row] of text.split('\n').entries()) {
+-      const holder = /^(?:export )?(?:abstract )?class (\w+)/.exec(row)?.[1]
+-      if (holder) kind = holder
+-      const method = /^ {2}(?:private |static |override )*(\w+)(?:<[^>]*>)?\(/.exec(row)?.[1]
+-      if (method && kind) methods.set(`${kind}.${method}`, `${path}:${index + 1}`)
+-      const head = heads.exec(row)
+-      if (!head) continue
+-      if (head[0] !== 'yield') {
+-        owner = head[1] || head[2] || 'steps'
+-        count = 0
+-        add(owner, index + 1)
+-      } else {
+-        count++
+-        add(`${owner}#${count}`, index + 1)
+-      }
+-    }
+-  }
+-  return (name: string, owners: Record<string, string> = {}) => {
+-    if (name.startsWith('call '))
+-      return methods.get((owners[name.slice(5)] ?? '').replace(/\$\d+\./, '.')) ?? ''
+-    const [from, to] = name.split(' > ')
+-    const at = (label: string | undefined) =>
+-      (pauses.get(label ?? '') ?? []).slice(0, 3).join(' or ')
+-    return from === 'start' ? `before ${at(to)}` : at(from)
+-  }
+-}
+-
+-if (import.meta.main) {
+-  const flags = process.argv.slice(2)
+-  const value = (name: string) =>
+-    flags.find((flag) => flag.startsWith(`--${name}=`))?.slice(name.length + 3)
+-  const list = (name: string, fallback: string) => (value(name) ?? fallback).split(',')
+-  const root = value('root') ?? 'dist/client'
+-  const landscapes = list('landscape', Object.keys(landscapeProfiles).sort().join(','))
+-  const seasons = list('season', 'summer,winter')
+-  const speeds = list('speed', '250,130').map(Number)
+-  const rounds = Number(value('rounds') ?? 3)
+-  const limit = Number(value('limit') ?? 1.5)
+-  const folder = value('out') ?? '.review/long-steps'
+-  await mkdir(folder, { recursive: true })
+-  const drives = seasons.flatMap((season) =>
+-    speeds.flatMap((speed) =>
+-      landscapes.map((landscape) => ({ landscape, season, speed, results: [] as Round[] })),
+-    ),
+-  )
+-  const jobs = drives.flatMap((drive) => Array.from({ length: rounds }, () => drive))
+-  const owners: Record<string, string> = {}
+-  const tables: LongStep[] = []
+-  const pauses: number[] = []
+-  let failed = 0
+-  const lane = async () => {
+-    for (let drive = jobs.shift(); drive; drive = jobs.shift()) {
+-      const label = `${drive.landscape} ${drive.season} ${drive.speed}`
+-      try {
+-        const result = await streamOnce(
+-          {
+-            root,
+-            landscape: drive.landscape as Landscape,
+-            season: drive.season as Season,
+-            roomy: true,
+-          },
+-          {
+-            frames: Number(value('seconds') ?? 180) * 60,
+-            warm: 60,
+-            speed: drive.speed / 3.6,
+-            clock: 'still',
+-            hashes: false,
+-            bare: false,
+-            every: true,
+-          },
+-        )
+-        Object.assign(owners, result.owners)
+-        const log = unpackLog(result.packed)
+-        log.spent = withoutCollections(log.spent, result.noticed, result.collections ?? [])
+-        drive.results.push({ names: result.names, log })
+-        pauses.push(...(result.collections ?? []).map(({ spent }) => spent))
+-        for (const error of new Set(result.errors)) console.log(`    ${label}: ${error}`)
+-        if (drive.results.length < rounds) continue
+-        const table = longSteps(drive.results, label, limit)
+-        drive.results = []
+-        tables.push(...table)
+-        await Bun.write(`${folder}/${label.replaceAll(' ', '-')}.json`, JSON.stringify(table))
+-        const over = table.filter((step) => step.over)
+-        console.log(
+-          `${label}: ${over.length} kinds of step over ${limit} ms, ${over.reduce((sum, step) => sum + step.over, 0)} steps, longest ${(table[0]?.worst ?? 0).toFixed(1)} ms ${table[0]?.name}`,
+-        )
+-      } catch (error) {
+-        failed++
+-        console.error(`${label}: ${error instanceof Error ? error.message : error}`)
+-      }
+-    }
+-  }
+-  await Promise.all(Array.from({ length: Number(value('lanes') ?? 1) }, lane))
+-  const source = value('source') ?? '.'
+-  const names = [...new Bun.Glob('src/game/**/*.ts').scanSync(source)].filter(
+-    (path) => !path.endsWith('.test.ts'),
+-  )
+-  const files = await Promise.all(
+-    names.sort().map(async (path) => ({ path, text: await Bun.file(`${source}/${path}`).text() })),
+-  )
+-  const place = placeSteps(files)
+-  const table = gather(
+-    tables,
+-    (name) => place(name, owners),
+-    Number(value('repeats') ?? 5),
+-    value('by') === 'typical' ? 'typical' : 'share',
+-  )
+-  await Bun.write(`${folder}/table.json`, JSON.stringify(table))
+-  console.log('\nshare | typical ms | longest ms | over | times | step | place | drives')
+-  for (const step of table.slice(0, Number(value('top') ?? 30)))
+-    console.log(
+-      `${(step.share * 100).toFixed(2)} % | ${step.typical.toFixed(2)} | ${step.worst.toFixed(2)} | ${step.over} | ${step.count} | ${step.name} | ${step.place} | ${step.drives.slice(0, 3).join(', ')}${step.drives.length > 3 ? ` and ${step.drives.length - 3} more` : ''}`,
+-    )
+-  pauses.sort((a, b) => a - b)
+-  console.log(
+-    `\n${pauses.length} collections of memory left out, ${pauses.filter((spent) => spent > 4).length} over 4 ms, middle ${(pauses[pauses.length >> 1] ?? 0).toFixed(1)} ms, longest ${(pauses.at(-1) ?? 0).toFixed(1)} ms`,
+-  )
+-  process.exit(failed ? 1 : 0)
+-}
+diff --git a/scripts/stream-steps-page.ts b/scripts/stream-steps-page.ts
+index 241a53e..83df3aa 100644
+--- a/scripts/stream-steps-page.ts
++++ b/scripts/stream-steps-page.ts
+@@ -7,7 +7,6 @@ export interface StreamOptions {
+   bare: boolean
+   parts?: boolean
+   pilot?: boolean
+-  every?: boolean
+ }
+ 
+ export interface StepCost {
+@@ -25,14 +24,11 @@ export interface StreamResult {
+   heaviest: { frame: number; spent: number; parts: [string, number][] }[]
+   steps: StepCost[]
+   names: string[]
+-  log: { names: number[]; spent: number[]; frames: number[] }
+-  packed: string
+-  noticed: { index: number; began: number; whole: number }[]
++  log: { names: number[]; spent: number[] }
+   parts: StepCost[]
+   own: Record<string, number[]>
+   whole: Record<string, number[]>
+   poses: number[]
+-  owners: Record<string, string>
+   driven: Driven
+   seen: Record<string, number>
+   hashes: Record<string, string>
+@@ -41,7 +37,6 @@ export interface StreamResult {
+   batches: { frame: number; name: string; bytes: number }[]
+   travelled: number
+   errors: string[]
+-  collections?: { began: number; spent: number }[]
+ }
+ 
+ export interface Driven {
+@@ -157,27 +152,22 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+       const own = spent - (stack.pop() ?? 0)
+       if (stack.length) stack[stack.length - 1] = (stack[stack.length - 1] ?? 0) + spent
+       note(parts, name, own)
+-      if (options.every || (options.bare && /^(terrain|scatter)/.test(name)))
+-        keep(`call ${name}`, own, start, spent)
++      if (options.bare && /^(terrain|scatter)/.test(name)) keep(`call ${name}`, own)
+       frameParts.set(name, (frameParts.get(name) ?? 0) + own)
+       if (options.parts) trace(whole, name, spent)
+     }
+   }
+ 
+   const names = new Map<string, number>()
+-  const log = { names: [] as number[], spent: [] as number[], frames: [] as number[] }
+-  const noticed: StreamResult['noticed'] = []
+-  const keep = (name: string, spent: number, began: number, whole: number) => {
++  const log = { names: [] as number[], spent: [] as number[] }
++  const keep = (name: string, spent: number) => {
+     let id = names.get(name)
+     if (id === undefined) {
+       id = names.size
+       names.set(name, id)
+     }
+-    if (options.every && spent > 0.25)
+-      noticed.push({ index: log.names.length, began: began - opened, whole })
+     log.names.push(id)
+-    log.spent.push(Math.max(0, Math.round(spent * 1000)))
+-    log.frames.push(frame)
++    log.spent.push(Math.round(spent * 1000))
+   }
+   const probe = function* () {}
+   const generator = Object.getPrototypeOf(Object.getPrototypeOf(probe())) as { next: Call }
+@@ -202,7 +192,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+     if (marked || known) {
+       const name = `${known?.slice(1) ?? 'start'} > ${marked ? label.slice(1) : 'end'}`
+       note(steps, name, spent)
+-      if (options.bare || options.every) keep(name, spent, start, spent)
++      if (options.bare) keep(name, spent)
+       if (stack.length) stack[stack.length - 1] = (stack[stack.length - 1] ?? 0) + spent
+       const kind = 'streaming steps'
+       frameParts.set(kind, (frameParts.get(kind) ?? 0) + spent)
+@@ -292,59 +282,10 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+       timed(path, 'want', 'secure', 'lead')
+     timed('', 'follow')
+   }
+-  const owners: Record<string, string> = {}
+-  const calls = new Map<string, { count: number; restore: () => void }>()
+-  const discover = () => {
+-    const visited = new Set<unknown>()
+-    const enter = (path: string, depth: number) => {
+-      const holder = at(path) as Bag | null | undefined
+-      if (!holder || typeof holder !== 'object' || visited.has(holder)) return
+-      if (Array.isArray(holder) || holder instanceof Map || holder instanceof Set) return
+-      if (ArrayBuffer.isView(holder) || holder instanceof Node) return
+-      visited.add(holder)
+-      const place = Object.getPrototypeOf(holder) as Bag | null
+-      const kind = holder.constructor?.name ?? ''
+-      if (!place || place === Object.prototype || 'isObject3D' in holder || 'isMaterial' in holder)
+-        return
+-      if ('isBufferGeometry' in holder || 'isTexture' in holder || 'getContext' in holder) return
+-      for (const name of Object.getOwnPropertyNames(place)) {
+-        const listed = Object.getOwnPropertyDescriptor(place, name)
+-        const native = listed?.value
+-        if (name === 'constructor' || typeof native !== 'function') continue
+-        const label = `${path || 'voyage'}.${name}`
+-        owners[label] = `${kind}.${name}`
+-        if (Object.hasOwn(holder, name) || Object.getPrototypeOf(native) !== Function.prototype)
+-          continue
+-        const entry = { count: 0, restore: () => Reflect.deleteProperty(holder, name) }
+-        calls.set(label, entry)
+-        Object.defineProperty(holder, name, {
+-          configurable: true,
+-          writable: true,
+-          value: function (this: unknown, ...values: unknown[]) {
+-            entry.count++
+-            if (!metering) return (native as Call).apply(this, values)
+-            return metered(label, () => (native as Call).apply(this, values))
+-          },
+-        })
+-      }
+-      if (depth < 3)
+-        for (const key of Object.keys(holder)) enter(path ? `${path}.${key}` : key, depth + 1)
+-    }
+-    enter('', 0)
+-  }
+-  const thin = (frames: number) => {
+-    for (const [label, entry] of calls)
+-      if (entry.count > frames * 12) {
+-        entry.restore()
+-        calls.delete(label)
+-      }
+-  }
+-  if (options.every) discover()
+   timed('renderer.shadowMap', 'render')
+   const renderer = voyage.renderer as Bag
+   const nativeRender = renderer.render as Call
+   renderer.render = (...values: unknown[]) => {
+-    if (options.every && metering && frame % 5) return
+     const draw = () => nativeRender.apply(renderer, values)
+     if (!metering) return draw()
+     const pass =
+@@ -559,13 +500,10 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+     inspect()
+   }
+   for (frame = -options.warm; frame < 0; frame++) await pump()
+-  if (options.every) thin(Math.max(1, options.warm))
+   const from = physics.s ?? 0
+   const hits = physics.hits ?? 0
+   if (options.pilot) physics.speed = options.speed
+   metering = true
+-  if (options.every) performance.mark('drive')
+-  const opened = now()
+   for (frame = 0; frame < options.frames; frame++) {
+     await pump()
+     times.push(Math.round(lab.frameWork * 1000) / 1000)
+@@ -597,19 +535,6 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+   uploads.sort((a, b) => b.bytes - a.bytes)
+   uploads.length = Math.min(30, uploads.length)
+   heaviest.sort((a, b) => b.spent - a.spent)
+-  let packed = ''
+-  if (options.every) {
+-    const words = new Uint32Array(log.names.length * 3)
+-    words.set(log.names)
+-    words.set(log.spent, log.names.length)
+-    words.set(log.frames, log.names.length * 2)
+-    const bytes = new Uint8Array(words.buffer)
+-    const parts: string[] = []
+-    for (let at = 0; at < bytes.length; at += 24576)
+-      parts.push(btoa(String.fromCharCode(...bytes.subarray(at, at + 24576))))
+-    packed = parts.join('')
+-    log.names = log.spent = log.frames = []
+-  }
+   return {
+     frames: times,
+     streaming,
+@@ -617,13 +542,10 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
+     steps: [...steps.values()].sort((a, b) => b.worst - a.worst),
+     names: [...names.keys()],
+     log,
+-    packed,
+-    noticed,
+     parts: [...parts.values()].sort((a, b) => b.worst - a.worst),
+     own: Object.fromEntries(own),
+     whole: Object.fromEntries(whole),
+     poses,
+-    owners,
+     driven,
+     seen,
+     hashes,
+diff --git a/scripts/stream-steps.test.ts b/scripts/stream-steps.test.ts
+index 4a8f8ba..6435452 100644
+--- a/scripts/stream-steps.test.ts
++++ b/scripts/stream-steps.test.ts
+@@ -1,5 +1,5 @@
+ import { expect, test } from 'bun:test'
+-import { collectionsIn, countOver, nameSteps, quietSteps, withoutCollections } from './stream-steps'
++import { countOver, nameSteps, quietSteps } from './stream-steps'
+ 
+ test('every pause is named after the builder it sits in', () => {
+   const source = [
+@@ -21,7 +21,7 @@ test('every pause is named after the builder it sits in', () => {
+ test('the quickest round of each step is kept', () => {
+   const round = (spent: number[], names = ['a', 'b']) => ({
+     names,
+-    log: { names: [0, 1, 0], spent, frames: [0, 0, 0] },
++    log: { names: [0, 1, 0], spent },
+   })
+   const table = quietSteps([round([5000, 900, 300]), round([1500, 2500, 400])])
+   expect(table).toEqual([
+@@ -34,33 +34,3 @@ test('the quickest round of each step is kept', () => {
+ test('frames over a limit are counted', () => {
+   expect(countOver([10, 16.7, 16.8, 51], 16.7)).toBe(2)
+ })
+-
+-test('a collection of memory is taken off the innermost step it fell into', () => {
+-  const event = (name: string, ph: string, at: number, dur?: number, tid = 7) => ({
+-    name,
+-    ph,
+-    ts: 1000 + at,
+-    tid,
+-    ...(dur === undefined ? {} : { dur }),
+-  })
+-  const collections = collectionsIn([
+-    event('MinorGC', 'X', 9000, 3000),
+-    event('MajorGC', 'E', 26000),
+-    event('MajorGC', 'B', 21000),
+-    event('MinorGC', 'X', 9000, 3000, 8),
+-    event('drive', 'I', 0),
+-  ])
+-  expect(collections).toEqual([
+-    { began: 9, spent: 3 },
+-    { began: 21, spent: 5 },
+-  ])
+-  const noticed = [
+-    { index: 0, began: 8, whole: 10 },
+-    { index: 1, began: 8.5, whole: 4 },
+-    { index: 2, began: 20, whole: 7 },
+-  ]
+-  expect(withoutCollections([6000, 4000, 7000, 900], noticed, collections)).toEqual([
+-    6000, 1000, 2000, 900,
+-  ])
+-  expect(collectionsIn([event('MinorGC', 'X', 9000, 3000)])).toEqual([])
+-})
+diff --git a/scripts/stream-steps.ts b/scripts/stream-steps.ts
+index db7ff31..16b4af7 100644
+--- a/scripts/stream-steps.ts
++++ b/scripts/stream-steps.ts
+@@ -1,8 +1,7 @@
+ import { existsSync } from 'node:fs'
+ import { mkdir } from 'node:fs/promises'
+-import { type BrowserContext, chromium, type Page } from 'playwright-core'
++import { chromium } from 'playwright-core'
+ import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
+-import type { Season } from '../src/game/world'
+ import { browserExecutable } from './browser'
+ import { installFrameLab, openFrameLab, type Reflection } from './frame-cpu-page'
+ import { driveStream, type StreamOptions, type StreamResult } from './stream-steps-page'
+@@ -21,8 +20,6 @@ const types: Record<string, string> = {
+   wasm: 'application/wasm',
+ }
+ 
+-export const roomyHeap = '--min-semi-space-size=512 --max-semi-space-size=512'
+-
+ const memoryFile = '.review/frame-cpu/reflections.json'
+ 
+ export function nameSteps(source: string) {
+@@ -64,23 +61,16 @@ function serve(root: string) {
+   })
+ }
+ 
+-interface LabSetup {
++interface Setup {
+   root: string
+   landscape: Landscape
+-  season?: Season
+-  settings?: Record<string, unknown>
+-  roomy?: boolean
+-}
+-
+-interface Setup extends LabSetup {
+   profile?: string
+ }
+ 
+-export async function openDriveLab<Result>(
+-  { root, landscape, season, settings, roomy }: LabSetup,
+-  prepare: (page: Page) => Promise<unknown>,
+-  run: (page: Page, context: BrowserContext) => Promise<Result>,
+-): Promise<Result> {
++export async function streamOnce(
++  { root, landscape, profile }: Setup,
++  options: StreamOptions,
++): Promise<StreamResult> {
+   const server = serve(root)
+   const browser = await chromium.launch({
+     executablePath: browserExecutable(),
+@@ -90,7 +80,6 @@ export async function openDriveLab<Result>(
+       '--enable-unsafe-swiftshader',
+       '--autoplay-policy=no-user-gesture-required',
+       '--mute-audio',
+-      ...(roomy ? [`--js-flags=${roomyHeap}`] : []),
+     ],
+   })
+   try {
+@@ -116,8 +105,6 @@ export async function openDriveLab<Result>(
+         quality: 'high',
+         cinematicAutodrive: false,
+         autodriveMode: 'full',
+-        ...(season ? { season } : {}),
+-        ...settings,
+       },
+     )
+     await page.addInitScript(installFrameLab, {
+@@ -127,11 +114,20 @@ export async function openDriveLab<Result>(
+       drawn: false,
+       reflections,
+     })
+-    await prepare(page)
+     page.on('pageerror', (error) => console.error(`  page: ${error.message}`))
+     await page.goto(`${server.url}#${landscape}-42@0.0`)
+     await page.evaluate(openFrameLab)
+-    const result = await run(page, context)
++    const client = await context.newCDPSession(page)
++    if (profile) {
++      await client.send('Profiler.enable')
++      await client.send('Profiler.setSamplingInterval', { interval: 200 })
++      await client.send('Profiler.start')
++    }
++    const result = await page.evaluate(driveStream, options)
++    if (profile) {
++      const taken = await client.send('Profiler.stop')
++      await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
++    }
+     const learned = (await page.evaluate(
+       () => (window as unknown as { frameLab: { learned: object } }).frameLab.learned,
+     )) as Record<string, Reflection>
+@@ -147,107 +143,6 @@ export async function openDriveLab<Result>(
+   }
+ }
+ 
+-export interface Collection {
+-  began: number
+-  spent: number
+-}
+-
+-interface TraceEvent {
+-  name: string
+-  ph: string
+-  ts: number
+-  dur?: number
+-  tid: number
+-}
+-
+-export function collectionsIn(events: readonly TraceEvent[]): Collection[] {
+-  const mark = events.find(({ name }) => name === 'drive')
+-  if (!mark) return []
+-  const found: Collection[] = []
+-  const open: number[] = []
+-  const own = events.filter(({ name, tid }) => tid === mark.tid && /^M..orGC$/.test(name))
+-  for (const { ph, ts, dur = 0 } of own.sort((a, b) => a.ts - b.ts)) {
+-    if (ph === 'B') open.push(ts)
+-    const from = ph === 'X' ? ts : ph === 'E' ? open.pop() : undefined
+-    if (from === undefined) continue
+-    const spent = ph === 'X' ? dur : ts - from
+-    found.push({ began: (from - mark.ts) / 1000, spent: spent / 1000 })
+-  }
+-  return found
+-}
+-
+-export function withoutCollections(
+-  spent: readonly number[],
+-  noticed: StreamResult['noticed'],
+-  collections: readonly Collection[],
+-) {
+-  const own = [...spent]
+-  for (const { began, spent: held } of collections) {
+-    const middle = began + held / 2
+-    let inner: StreamResult['noticed'][number] | null = null
+-    for (const step of noticed)
+-      if (step.began <= middle && step.began + step.whole >= middle)
+-        if (!inner || step.whole < inner.whole) inner = step
+-    if (inner) own[inner.index] = Math.max(0, Math.round((own[inner.index] ?? 0) - held * 1000))
+-  }
+-  return own
+-}
+-
+-async function traced<Result>(context: BrowserContext, run: () => Promise<Result>) {
+-  const client = await context.browser()?.newBrowserCDPSession()
+-  if (!client) throw new Error('The browser cannot be traced.')
+-  const events: TraceEvent[] = []
+-  client.on('Tracing.dataCollected', ({ value }) => {
+-    for (const event of value as unknown as TraceEvent[])
+-      if (/^(M..orGC|drive)$/.test(event.name)) events.push(event)
+-  })
+-  await client.send('Tracing.start', {
+-    transferMode: 'ReportEvents',
+-    traceConfig: {
+-      includedCategories: ['v8', 'blink.user_timing'],
+-      excludedCategories: ['*'],
+-    },
+-  })
+-  const result = await run()
+-  const ended = new Promise((resolve) => client.once('Tracing.tracingComplete', resolve))
+-  await client.send('Tracing.end')
+-  await ended
+-  return { result, collections: collectionsIn(events) }
+-}
+-
+-export async function streamOnce(setup: Setup, options: StreamOptions): Promise<StreamResult> {
+-  const { landscape, profile } = setup
+-  return openDriveLab(
+-    setup,
+-    async () => {},
+-    async (page, context) => {
+-      const client = await context.newCDPSession(page)
+-      if (profile) {
+-        await client.send('Profiler.enable')
+-        await client.send('Profiler.setSamplingInterval', { interval: 200 })
+-        await client.send('Profiler.start')
+-      }
+-      const drive = () => page.evaluate(driveStream, options)
+-      const { result, collections } = options.every
+-        ? await traced(context, drive)
+-        : { result: await drive(), collections: [] }
+-      result.collections = collections
+-      if (profile) {
+-        const taken = await client.send('Profiler.stop')
+-        await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
+-      }
+-      return result
+-    },
+-  )
+-}
+-
+-export function unpackLog(packed: string): StreamResult['log'] {
+-  const words = new Uint32Array(new Uint8Array(Buffer.from(packed, 'base64')).buffer)
+-  const part = words.length / 3
+-  const list = (index: number) => Array.from(words.subarray(index * part, (index + 1) * part))
+-  return { names: list(0), spent: list(1), frames: list(2) }
+-}
+-
+ export function countOver(frames: readonly number[], limit: number) {
+   return frames.reduce((count, spent) => count + (spent > limit ? 1 : 0), 0)
+ }
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 3da0fe7..a3967d1 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -1255,7 +1255,7 @@ export class Boulders {
+   private pools = new Map<PlantModel, Map<Pool['band'], Pool>>()
+   private poolList: Pool[] = []
+   private looseLooks = new Map<THREE.Material, THREE.Material>()
+-  private warmLooks: Specimen[] = []
++  private warmLooks: THREE.Material[] = []
+   private models = new Map<RoadsideKind, PlantModel | null>()
+   private files = new Map<string, Promise<THREE.Object3D>>()
+   private kinds: Record<string, RoadsideKind> = {}
+@@ -1473,16 +1473,16 @@ export class Boulders {
+     for (const model of this.models.values())
+       for (const part of model?.parts ?? [])
+         for (const shadowed of [true, false])
+-          list.push({ material: part.material, geometry: part.geometry, instanced: true, shadowed })
++          list.push({ material: part.material, instanced: true, shadowed })
+     return [...withFades(list), ...this.looseSpecimens()]
+   }
+   private looseSpecimens(): Specimen[] {
+     if (!this.warmLooks.length)
+       for (const model of this.models.values())
+-        for (const { geometry, material } of model?.rock ? model.parts : [])
++        for (const { material } of model?.rock ? model.parts : [])
+           if (material instanceof THREE.MeshStandardMaterial)
+-            this.warmLooks.push({ material: loosened(material), geometry, instanced: true })
+-    return this.warmLooks
++            this.warmLooks.push(loosened(material))
++    return this.warmLooks.map((material) => ({ material, instanced: true }))
+   }
+   private model(kind: string) {
+     const spec = this.kinds[kind]
+@@ -1960,8 +1960,7 @@ export class Boulders {
+   }
+   dispose() {
+     this.disposed = true
+-    for (const look of this.looseLooks.values()) look.dispose()
+-    for (const { material } of this.warmLooks) material.dispose()
++    for (const look of [...this.looseLooks.values(), ...this.warmLooks]) look.dispose()
+     this.looseLooks.clear()
+     for (const pool of this.everyPool()) this.clear(pool)
+     this.pools.clear()
+diff --git a/src/game/buffer-swap.ts b/src/game/buffer-swap.ts
+index 9e53fcc..e2641c1 100644
+--- a/src/game/buffer-swap.ts
++++ b/src/game/buffer-swap.ts
+@@ -9,10 +9,6 @@ export function originAhead(origin: number, s: number) {
+   return forward === origin ? nextOrigin(origin, s - swapReach) : forward
+ }
+ 
+-function wordsOf({ buffer, byteOffset, byteLength }: THREE.TypedArray) {
+-  return new Uint32Array(buffer, byteOffset, byteLength / 4)
+-}
+-
+ export class BufferSwap<Attribute extends THREE.InstancedBufferAttribute> {
+   private spare: Attribute | null = null
+   private key = Number.NaN
+@@ -74,14 +70,12 @@ export class BufferSwap<Attribute extends THREE.InstancedBufferAttribute> {
+     const { array } = live
+     const end = Math.min(array.length, count * size)
+     const held = spare.array
+-    const wanted = wordsOf(array)
+-    const found = wordsOf(held)
+     let from = -1
+     for (let start = 0; start <= end; start += size) {
+-      const stop = Math.min(end, start + size)
+-      let apart = 0
+-      for (let at = start; at < stop; at++) apart |= (wanted[at] as number) ^ (found[at] as number)
+-      if (!apart) {
++      let same = true
++      for (let at = start; same && at < Math.min(end, start + size); at++)
++        same = Object.is(array[at], held[at])
++      if (same) {
+         if (from >= 0) spare.addUpdateRange(from, start - from)
+         from = -1
+       } else if (from < 0) from = start
+diff --git a/src/game/cast.ts b/src/game/cast.ts
+index b7bba47..ec774e8 100644
+--- a/src/game/cast.ts
++++ b/src/game/cast.ts
+@@ -14,7 +14,6 @@ import type { Creature } from './creatures'
+ import { Crowd, crowdDepth } from './crowd'
+ import { castShapes, castStep, leanSoon } from './far-cast'
+ import type { Member, Placed, Stage } from './life'
+-import { paced } from './paced'
+ import { modelLoader } from './steady-load'
+ 
+ export const castSources: {
+@@ -105,7 +104,7 @@ export function stridePace(root: THREE.Object3D, clip: THREE.AnimationClip, samp
+     mixer.setTime((clip.duration * index) / samples)
+     root.updateMatrixWorld(true)
+     for (const [bone, path] of paths.entries())
+-      path.push(new THREE.Vector3().setFromMatrixPosition((bones[bone] as THREE.Bone).matrixWorld))
++      path.push((bones[bone] as THREE.Bone).getWorldPosition(new THREE.Vector3()))
+   }
+   mixer.stopAllAction()
+   mixer.uncacheRoot(root)
+@@ -463,71 +462,52 @@ export class Cast implements Stage {
+   }
+   private load(source: (typeof sources)[number]) {
+     modelLoader().load(source.url, (file) => {
+-      void paced(this.prepare(source, file))
+-    })
+-  }
+-  private *prepare(
+-    source: (typeof sources)[number],
+-    file: { scene: THREE.Group; animations: THREE.AnimationClip[] },
+-  ) {
+-    if (this.disposed) return
+-    const { scene, animations } = file
+-    const { height: tall, base } = standing(scene)
+-    yield
+-    const clips = animations.some((clip) => clip.name === 'Idle')
+-      ? animations
+-      : [...animations, restClip(scene, 'Idle')]
+-    scene.traverse((part) => {
+-      if (!(part instanceof THREE.Mesh)) return
+-      part.castShadow = true
+-      part.receiveShadow = true
+-      part.frustumCulled = false
+-      for (const material of Array.isArray(part.material) ? part.material : [part.material])
+-        if (material instanceof THREE.MeshStandardMaterial) {
+-          material.metalness = 0
+-          material.roughness = 0.88
+-          material.color.multiplyScalar(source.glow ?? 1)
+-        }
+-    })
+-    fuseParts(scene)
+-    yield
+-    const scale = tall > 0 ? source.height / tall : 1
+-    const span = Math.max(...boundsOf(scene).getSize(new THREE.Vector3()).toArray())
+-    const geometries: THREE.BufferGeometry[] = []
+-    scene.traverse((part) => {
+-      if (part instanceof THREE.SkinnedMesh) geometries.push(part.geometry)
+-    })
+-    for (const geometry of geometries) {
+-      yield
+-      leanSoon(geometry, span * scale, () => !this.disposed)
+-    }
+-    yield
+-    const pace = new Map<string, number>()
+-    for (const clip of clips)
+-      if (clip.name === 'Walk' || clip.name === 'Run') {
+-        pace.set(clip.name, stridePace(scene, clip) * scale)
+-        yield
++      if (this.disposed) return
++      const { height: tall, base } = standing(file.scene)
++      const clips = file.animations.some((clip) => clip.name === 'Idle')
++        ? file.animations
++        : [...file.animations, restClip(file.scene, 'Idle')]
++      file.scene.traverse((part) => {
++        if (!(part instanceof THREE.Mesh)) return
++        part.castShadow = true
++        part.receiveShadow = true
++        part.frustumCulled = false
++        for (const material of Array.isArray(part.material) ? part.material : [part.material])
++          if (material instanceof THREE.MeshStandardMaterial) {
++            material.metalness = 0
++            material.roughness = 0.88
++            material.color.multiplyScalar(source.glow ?? 1)
++          }
++      })
++      fuseParts(file.scene)
++      const list = this.templates.get(source.kind) ?? []
++      const scale = tall > 0 ? source.height / tall : 1
++      const span = Math.max(...boundsOf(file.scene).getSize(new THREE.Vector3()).toArray())
++      file.scene.traverse((part) => {
++        if (part instanceof THREE.SkinnedMesh)
++          leanSoon(part.geometry, span * scale, () => !this.disposed)
++      })
++      const pace = new Map<string, number>()
++      for (const clip of clips)
++        if (clip.name === 'Walk' || clip.name === 'Run')
++          pace.set(clip.name, stridePace(file.scene, clip) * scale)
++      const template: Template = {
++        scene: file.scene,
++        clips,
++        scale,
++        reach: reachOf(file.scene),
++        pace,
++        base,
++        share: source.share ?? 1,
++        order: sources.indexOf(source),
+       }
+-    const reach = reachOf(scene)
+-    yield
+-    if (this.disposed) return
+-    const template: Template = {
+-      scene,
+-      clips,
+-      scale,
+-      reach,
+-      pace,
+-      base,
+-      share: source.share ?? 1,
+-      order: sources.indexOf(source),
+-    }
+-    this.actor(template, 0).root.visible = false
+-    const list = this.templates.get(source.kind) ?? []
+-    list.push(template)
+-    list.sort((a, b) => a.order - b.order)
+-    this.templates.set(source.kind, list)
+-    const crowd = this.crowds.get(template)
+-    if (crowd) this.warm?.(crowd.group)
++      list.push(template)
++      list.sort((a, b) => a.order - b.order)
++      this.templates.set(source.kind, list)
++      this.actor(template, 0).root.visible = false
++      const crowd = this.crowds.get(template)
++      if (crowd) this.warm?.(crowd.group)
++    })
+   }
+   has(kind: Creature) {
+     this.request(kind)
+diff --git a/src/game/crossing-build.ts b/src/game/crossing-build.ts
+index 5353f08..09efa6b 100644
+--- a/src/game/crossing-build.ts
++++ b/src/game/crossing-build.ts
+@@ -336,9 +336,7 @@ function* tunnelSteps(
+     shape.holes.push(hole)
+     const face3 = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
+     face3.translate(0, 0, outward > 0 ? -0.1 : 0.1 - thickness)
+-    yield
+     parts.add(placed(face3, road, face, start), crossingLook.stone, grains.blocks)
+-    yield
+     block(
+       parts,
+       road,
+diff --git a/src/game/draw-order.ts b/src/game/draw-order.ts
+index 72cfd30..5482eb6 100644
+--- a/src/game/draw-order.ts
++++ b/src/game/draw-order.ts
+@@ -51,28 +51,26 @@ export function subjectDepth(near: number, far: number, reach: number = subjectR
+ 
+ const subjectWithin = subjectDepth(0.1, 3600)
+ 
+-export function rankOf(drawn: Pick<Drawable, 'object' | 'material' | 'z'>) {
+-  const { object, material } = drawn
++export function rankOf({ object, material, z }: Pick<Drawable, 'object' | 'material' | 'z'>) {
+   const rank = object.userData.drawRank ?? material.userData.drawRank
+   if (rank !== undefined) return rank as DrawRank
+   const { isInstancedMesh, isBatchedMesh } = object as Partial<THREE.InstancedMesh> &
+     Partial<THREE.BatchedMesh>
+   if (isInstancedMesh) return drawRank.strewn
+   if (isBatchedMesh) return drawRank.solid
+-  return drawn.z < subjectWithin || drawn.z > 1 ? drawRank.subject : drawRank.solid
++  return z < subjectWithin || z > 1 ? drawRank.subject : drawRank.solid
+ }
+ 
+ export function nearFirst(a: Drawable, b: Drawable) {
+-  const settled =
++  return (
+     a.groupOrder - b.groupOrder ||
+     a.renderOrder - b.renderOrder ||
+     rankOf(a) - rankOf(b) ||
+     a.material.id - b.material.id ||
+-    a.materialVariant - b.materialVariant
+-  if (settled) return settled
+-  if (a.z < b.z) return -1
+-  if (a.z > b.z) return 1
+-  return a.id - b.id
++    a.materialVariant - b.materialVariant ||
++    a.z - b.z ||
++    a.id - b.id
++  )
+ }
+ 
+ export interface Landed {
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 3706abb..e4b05b7 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -66,7 +66,6 @@ import { effectsLevel, RoadEffects } from './effects'
+ import { fitCar } from './engines'
+ import { layFallenSigns } from './fallen-signs'
+ import { developOnFilm, undevelop } from './film'
+-import { type Drawn, drawAlone, drawables, drawInto, introductions, unveiled } from './first-draws'
+ import { Frontier } from './frontier'
+ import {
+   type ControllerLook,
+@@ -135,7 +134,7 @@ import {
+   type LinkingProgram,
+   MirrorWarmup,
+   reflectiveParts,
+-  sendInSlices,
++  warmthPace,
+ } from './mirror-warmup'
+ import {
+   arrivalPose,
+@@ -341,8 +340,6 @@ export class RoadEngine {
+   life: Life | null = null
+   cast: Cast | null = null
+   traffic: Traffic | null = null
+-  trafficFetched: Promise<unknown> | null = null
+-  trafficAsked = false
+   private bodyArrived = () => {}
+   private carArrived: Promise<void> = Promise.resolve()
+   contact = contactShadow()
+@@ -866,7 +863,7 @@ export class RoadEngine {
+       this.life = new Life(this.world)
+       this.cast = new Cast()
+       this.cast.warm = (actor) => {
+-        void this.compileAside(actor).then(() => this.drawInSlices(actor, true, false))
++        void this.compileAside(actor)
+         void this.compileShadows(actor)
+       }
+       this.life.stage = this.cast
+@@ -1021,7 +1018,6 @@ export class RoadEngine {
+     const [warming] = await Promise.all([ahead, laid, pictures])
+     if (this.disposed) return warming.dispose()
+     warming.group.position.set(p.x, p.y, -p.s)
+-    this.fetchTraffic()
+     await this.linkPrograms()
+     const shore = this.terrain.scout?.takeShore(this.settings)
+     if (shore) this.water.shore?.adopt(shore)
+@@ -1066,11 +1062,7 @@ export class RoadEngine {
+       gone: () => this.disposed,
+       draw: () => {
+         this.onProgress?.(1, 'light')
+-        if (!this.software) {
+-          this.drawScene()
+-          this.mirrorScene(true)
+-          unveiled(this.car.group, () => this.drawFirst(drawables(this.car.group)))
+-        }
++        if (!this.software) this.drawScene()
+         glowing()
+         warming.group.removeFromParent()
+         if (!this.software) this.renderer.getContext().finish()
+@@ -1087,10 +1079,7 @@ export class RoadEngine {
+     })
+     if (!opened) return warming.dispose()
+     if (this.warmth)
+-      void this.warmth.settled
+-        .then(() => this.warmLowered(warming.group))
+-        .then(() => this.drawInSlices(warming.group, false))
+-        .finally(warming.dispose)
++      void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(warming.dispose)
+     else warming.dispose()
+     void this.warmBikes().then(() => this.warmCabins())
+     this.startPrefetch()
+@@ -1144,13 +1133,6 @@ export class RoadEngine {
+     for (const program of (this.renderer.info.programs ?? []) as unknown as LinkingProgram[])
+       if (all || program.isReady()) program.getUniforms()
+   }
+-  readyInSlices() {
+-    const programs = (this.renderer.info.programs ?? []) as unknown as LinkingProgram[]
+-    const jobs = programs.map((program) => () => {
+-      if (program.isReady()) program.getUniforms()
+-    })
+-    return inSlices(jobs, () => !this.disposed)
+-  }
+   sectionSpecimens() {
+     const { fallMaterial, crossingMaterial, crossingGlow } = this.terrain
+     for (const material of [fallMaterial, crossingMaterial, crossingGlow]) prepareBatching(material)
+@@ -1206,7 +1188,7 @@ export class RoadEngine {
+       this.renderer.compile(part, this.camera, this.scene)
+       this.renderer.setRenderTarget(target)
+     })
+-    if (await inSlices(jobs, () => this.lowered())) await this.readyInSlices()
++    if (await inSlices(jobs, () => this.lowered())) this.readyPrograms()
+   }
+   turnMirror(seconds: number) {
+     const { mirror, warmth } = this
+@@ -1229,35 +1211,13 @@ export class RoadEngine {
+     this.ultra?.tune(shown)
+     if (slow) this.easeQuality('high')
+   }
+-  drawFirst(parts: readonly Drawn[]) {
+-    const pipeline = this.ultra ?? this.cinema
+-    if (!pipeline || this.disposed) return
+-    drawInto(pipeline.scene, this.renderer, () =>
+-      drawAlone(this.renderer, this.scene, this.camera, parts),
+-    )
+-  }
+-  drawInSlices(group: THREE.Object3D, main = true, mirrored = true, urgent = false) {
+-    const loose = !group.parent
+-    const showing = (run: () => void) => () => {
+-      if (loose) this.scene.add(group)
+-      unveiled(group, run)
+-      if (loose) group.removeFromParent()
+-    }
+-    const jobs = drawables(group).flatMap((part) => [
+-      ...(main ? [showing(() => this.drawFirst([part]))] : []),
+-      ...(mirrored
+-        ? [showing(() => this.mirror?.introduce(this.renderer, this.scene, [part]))]
+-        : []),
+-    ])
+-    return introductions.add(jobs, () => !this.disposed, urgent)
+-  }
+   compileAside(group: THREE.Object3D, plain = false) {
+     const target = this.renderer.getRenderTarget()
+     const pipeline = plain ? null : (this.ultra ?? this.cinema)
+     this.renderer.setRenderTarget(pipeline ? pipeline.scene : null)
+     const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
+     this.renderer.setRenderTarget(target)
+-    return compiled.then(() => this.readyInSlices())
++    return compiled.then(() => this.readyPrograms())
+   }
+   compileShadows(object: THREE.Object3D) {
+     const target = this.renderer.getRenderTarget()
+@@ -1265,25 +1225,10 @@ export class RoadEngine {
+     this.renderer.setRenderTarget(this.shadowWarming)
+     const fog = this.scene.fog
+     this.scene.fog = null
+-    const twins = shadowTwins(object)
+-    const compiled = this.renderer.compileAsync(twins, this.camera, this.scene)
++    const compiled = this.renderer.compileAsync(shadowTwins(object), this.camera, this.scene)
+     this.scene.fog = fog
+     this.renderer.setRenderTarget(target)
+-    return compiled.then(async () => {
+-      if (await this.readyInSlices()) this.drawShadows(twins)
+-    })
+-  }
+-  drawShadows(twins: THREE.Object3D) {
+-    const { shadowWarming, scene } = this
+-    if (!shadowWarming || this.disposed) return
+-    const fog = scene.fog
+-    scene.fog = null
+-    scene.add(twins)
+-    drawInto(shadowWarming, this.renderer, () =>
+-      drawAlone(this.renderer, scene, this.camera, drawables(twins)),
+-    )
+-    twins.removeFromParent()
+-    scene.fog = fog
++    return compiled.then(() => this.readyPrograms())
+   }
+   async compileInSlices(group: THREE.Object3D, plain = false) {
+     const going = () => !this.disposed
+@@ -1308,7 +1253,6 @@ export class RoadEngine {
+     const warming = specimens(this.bikeLooks.specimens())
+     try {
+       await this.compileInSlices(warming.group)
+-      await this.drawInSlices(warming.group, true, false)
+       if (this.lowered()) await this.compileInSlices(warming.group, true)
+     } finally {
+       warming.dispose()
+@@ -1329,17 +1273,20 @@ export class RoadEngine {
+         ...texturesIn(warming.group),
+         ...(this.cockpitLooks ? allTrimTextures() : []),
+       ])
+-      await this.drawInSlices(warming.group)
+     } finally {
+       warming.dispose()
+     }
+   }
+-  uploadInSlices(textures: Iterable<THREE.Texture>) {
+-    return sendInSlices(
+-      textures,
+-      (texture) => this.renderer.initTexture(texture),
+-      () => !this.disposed,
+-    )
++  async uploadInSlices(textures: Iterable<THREE.Texture>) {
++    const waiting = [...textures]
++    while (waiting.length && !this.disposed) {
++      await idle()
++      const deadline = performance.now() + warmthPace.slice
++      while (waiting.length && !this.disposed && performance.now() < deadline) {
++        const texture = waiting.shift()
++        if (texture) this.renderer.initTexture(texture)
++      }
++    }
+   }
+   lowered() {
+     return !this.disposed && this.settings.quality !== 'low' && (this.ultra ?? this.cinema) !== null
+@@ -3364,33 +3311,21 @@ export class RoadEngine {
+       !garaged && !this.workshop.session.active,
+     )
+   }
+-  fetchTraffic() {
+-    if (this.settings.traffic === 'off' && this.settings.life === 'none') return null
+-    if (this.trafficFetched || !this.traffic) return this.trafficFetched
+-    const fetched = this.traffic.load()
+-    fetched.catch(() => {})
+-    this.trafficFetched = fetched
+-    return fetched
+-  }
+   requestTraffic() {
+-    const { traffic } = this
+-    if (!traffic || this.trafficAsked) return
+-    const fetched = this.fetchTraffic()
+-    if (!fetched) return
+-    this.trafficAsked = true
+-    void fetched
++    const traffic = this.traffic
++    if (!traffic || traffic.requested) return
++    if (this.settings.traffic === 'off' && this.settings.life === 'none') return
++    void traffic
++      .load()
+       .then(() => {
+         if (this.disposed) return
+         const group = traffic.group
+         group.visible = true
+-        const compiled = this.compileAside(group)
+-        const shaded = this.compileShadows(group)
++        const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
+         group.visible = false
+-        return Promise.all([compiled, shaded])
+-          .then(() => this.drawInSlices(group, true, true, true))
+-          .then(() => {
+-            if (!this.disposed) traffic.reveal()
+-          })
++        return compiled.then(() => {
++          if (!this.disposed) traffic.reveal()
++        })
+       })
+       .catch(() => {})
+   }
+@@ -3425,12 +3360,12 @@ export class RoadEngine {
+       ? probeDetail.frames * 3
+       : probeDetail.frames + 2 * Math.round((1 - this.scaleTarget) / holdPlan.step)
+   }
+-  mirrorScene(opening = false) {
++  mirrorScene() {
+     const { mirror, warmth } = this
+     this.water.reflect(null)
+     this.terrain.roadSurface.reflect(null)
+     if (!mirror || !warmth || this.software || this.settings.quality === 'low') return
+-    if (!opening && !warmth.drawing) return
++    if (!warmth.drawing) return
+     const hidden = this.mirrorHidden
+     hidden.length = 0
+     hideUnlit(hidden, this.car.group)
+@@ -3452,16 +3387,14 @@ export class RoadEngine {
+       this.tailHeld[index] = light.intensity
+       light.intensity = 0
+     }
+-    if (opening) mirror.meetAll(this.renderer, this.scene, hidden, this.reflectPlants)
+-    else
+-      mirror.update(
+-        this.renderer,
+-        this.scene,
+-        centre,
+-        hidden,
+-        this.mirrorCadence(),
+-        this.reflectPlants,
+-      )
++    mirror.update(
++      this.renderer,
++      this.scene,
++      centre,
++      hidden,
++      this.mirrorCadence(),
++      this.reflectPlants,
++    )
+     for (const [index, light] of this.tailGlow.entries())
+       light.intensity = this.tailHeld[index] ?? 0
+     if (plants) plants.mirrored.visible = false
+diff --git a/src/game/far-body.ts b/src/game/far-body.ts
+index 104c266..40f45e7 100644
+--- a/src/game/far-body.ts
++++ b/src/game/far-body.ts
+@@ -27,14 +27,8 @@ function traits(geometry: THREE.BufferGeometry) {
+   return values
+ }
+ 
+-export const farBodiesReady = () => MeshoptSimplifier.ready
+-
+ export async function farBody(geometry: THREE.BufferGeometry) {
+-  await farBodiesReady()
+-  return leanBody(geometry)
+-}
+-
+-export function leanBody(geometry: THREE.BufferGeometry) {
++  await MeshoptSimplifier.ready
+   const { slip, least, facing, kind } = farBodies
+   const surface = geometry.getAttribute('_surface') as THREE.BufferAttribute
+   const held = Uint8Array.from({ length: surface.count }, (_, vertex) =>
+diff --git a/src/game/far-cast.ts b/src/game/far-cast.ts
+index 2f40d5d..9159978 100644
+--- a/src/game/far-cast.ts
++++ b/src/game/far-cast.ts
+@@ -1,7 +1,5 @@
+ import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
+ import * as THREE from 'three'
+-import { paced } from './paced'
+-import { finished, type Steps } from './steps'
+ 
+ export const castSteps = {
+   from: [60, 120],
+@@ -35,7 +33,7 @@ function* placesOf(geometry: THREE.BufferGeometry) {
+   }
+ }
+ 
+-function* leanSteps(geometry: THREE.BufferGeometry, span: number): Steps<THREE.BufferGeometry[]> {
++export function leanCast(geometry: THREE.BufferGeometry, span: number) {
+   const { index } = geometry
+   if (!index || !(span > 0)) return [geometry]
+   const places = Float32Array.from(placesOf(geometry))
+@@ -43,7 +41,6 @@ function* leanSteps(geometry: THREE.BufferGeometry, span: number): Steps<THREE.B
+   const { slip, least, tint, part } = castSteps
+   const steps = [geometry]
+   for (const error of slip) {
+-    yield
+     const [kept] = MeshoptSimplifier.simplifyWithAttributes(
+       Uint32Array.from(index.array),
+       places,
+@@ -65,20 +62,14 @@ function* leanSteps(geometry: THREE.BufferGeometry, span: number): Steps<THREE.B
+   return steps
+ }
+ 
+-export const leanCast = (geometry: THREE.BufferGeometry, span: number) =>
+-  finished(leanSteps(geometry, span))
+-
+-function* whileWanted(steps: Steps<unknown>, wanted: () => boolean): Steps<void> {
+-  while (wanted() && !steps.next().done) yield
+-}
+-
+ export async function leanSoon(
+   geometry: THREE.BufferGeometry,
+   span: number,
+   wanted: () => boolean,
+ ) {
+   await MeshoptSimplifier.ready
+-  await paced(whileWanted(leanSteps(geometry, span), wanted))
++  await new Promise((settle) => setTimeout(settle))
++  if (wanted()) leanCast(geometry, span)
+ }
+ 
+ export const castShapes = (geometry: THREE.BufferGeometry) => leaned.get(geometry) ?? [geometry]
+diff --git a/src/game/far-shadows.ts b/src/game/far-shadows.ts
+index 52879fa..b90c6eb 100644
+--- a/src/game/far-shadows.ts
++++ b/src/game/far-shadows.ts
+@@ -200,16 +200,19 @@ export function* houseSteps(
+ 
+ export function packCasters(casters: readonly Caster[]) {
+   const packed = new Float64Array(casters.length * stride)
+-  let at = 0
+-  for (const caster of casters) {
+-    packed[at++] = caster.x
+-    packed[at++] = caster.s
+-    packed[at++] = caster.ground
+-    packed[at++] = caster.slopeX
+-    packed[at++] = caster.slopeS
+-    packed[at++] = caster.width
+-    packed[at++] = caster.height
+-  }
++  for (const [index, caster] of casters.entries())
++    packed.set(
++      [
++        caster.x,
++        caster.s,
++        caster.ground,
++        caster.slopeX,
++        caster.slopeS,
++        caster.width,
++        caster.height,
++      ],
++      index * stride,
++    )
+   return packed
+ }
+ 
+diff --git a/src/game/first-draws.test.ts b/src/game/first-draws.test.ts
+deleted file mode 100644
+index d3fb1ff..0000000
+--- a/src/game/first-draws.test.ts
++++ /dev/null
+@@ -1,289 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { Crowd, crowdDepth } from './crowd'
+-import {
+-  drawAlone,
+-  drawables,
+-  drawInto,
+-  FirstDraws,
+-  Introductions,
+-  introduction,
+-  introductions,
+-  unveiled,
+-} from './first-draws'
+-import { probeDetail, ReflectionProbe } from './reflection-probe'
+-import { shadowTwins } from './shadow-twins'
+-
+-const box = new THREE.BoxGeometry()
+-
+-function stage(render: (scene: THREE.Scene, camera: THREE.Camera) => void = () => {}) {
+-  const programs = new Map<unknown, { currentProgram: { id: number } }>()
+-  let target: THREE.WebGLRenderTarget | null = null
+-  return {
+-    render,
+-    autoClear: true,
+-    coordinateSystem: THREE.WebGLCoordinateSystem,
+-    toneMapping: THREE.ACESFilmicToneMapping as THREE.ToneMapping,
+-    shadowMap: { autoUpdate: true },
+-    xr: { enabled: false },
+-    properties: {
+-      get: (material: unknown) => {
+-        const held = programs.get(material) ?? { currentProgram: { id: programs.size } }
+-        programs.set(material, held)
+-        return held
+-      },
+-    },
+-    getRenderTarget: () => target,
+-    setRenderTarget: (next: THREE.WebGLRenderTarget | null) => {
+-      target = next
+-    },
+-  }
+-}
+-
+-test('every kind of drawing is new once, a few at a time', () => {
+-  const scene = new THREE.Scene()
+-  const same = new THREE.MeshBasicMaterial()
+-  scene.add(new THREE.Mesh(box, same), new THREE.Mesh(box, same))
+-  for (let index = 0; index < 4; index++)
+-    scene.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
+-  const unseen = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
+-  unseen.visible = false
+-  scene.add(unseen, new THREE.InstancedMesh(box, same, 0))
+-  const meeting = new FirstDraws()
+-  const camera = new THREE.PerspectiveCamera()
+-  const found: number[] = []
+-  for (let round = 0; round < 5; round++)
+-    found.push(meeting.fresh(stage() as never, scene, camera).length)
+-  expect(introduction.parts).toBe(2)
+-  expect(found.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(6)
+-  expect(Math.max(...found)).toBe(2)
+-  expect(found.at(-1)).toBe(0)
+-})
+-
+-test('a part drawn alone leaves everything as it was', () => {
+-  const scene = new THREE.Scene()
+-  const light = new THREE.DirectionalLight()
+-  const empty = new THREE.InstancedMesh(box.clone(), new THREE.MeshBasicMaterial(), 3)
+-  empty.count = 0
+-  empty.geometry.setDrawRange(0, 0)
+-  const other = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
+-  scene.add(light, empty, other)
+-  const camera = new THREE.PerspectiveCamera()
+-  camera.layers.enable(3)
+-  const { mask } = camera.layers
+-  const renderer = stage((_, seen) => {
+-    expect(empty.layers.test(seen.layers)).toBe(true)
+-    expect(light.layers.test(seen.layers)).toBe(true)
+-    expect(other.layers.test(seen.layers)).toBe(false)
+-    expect(empty.count).toBe(1)
+-    expect(empty.geometry.drawRange.count).toBe(1)
+-    expect(renderer.autoClear).toBe(false)
+-    expect(renderer.shadowMap.autoUpdate).toBe(false)
+-  })
+-  drawAlone(renderer as never, scene, camera, [empty])
+-  expect.assertions(7 + 8)
+-  expect(empty.count).toBe(0)
+-  expect(empty.geometry.drawRange.count).toBe(0)
+-  expect(empty.frustumCulled).toBe(true)
+-  expect(empty.layers.mask).toBe(1)
+-  expect(light.layers.mask).toBe(1)
+-  expect(camera.layers.mask).toBe(mask)
+-  expect(renderer.autoClear).toBe(true)
+-  expect(renderer.shadowMap.autoUpdate).toBe(true)
+-})
+-
+-test('a crowd nobody stands in yet is drawn once ahead, in the picture and in the shadow', () => {
+-  const shape = new THREE.BufferGeometry()
+-  const corners = (size: number) => new THREE.BufferAttribute(new Float32Array(3 * size), size)
+-  shape.setAttribute('position', corners(3))
+-  shape.setAttribute('skinIndex', corners(4))
+-  const weights = corners(4)
+-  shape.setAttribute('skinWeight', weights)
+-  for (let corner = 0; corner < 3; corner++) weights.setX(corner, 1)
+-  shape.setIndex([0, 1, 2])
+-  const source = new THREE.SkinnedMesh(shape, new THREE.MeshStandardMaterial())
+-  source.bind(new THREE.Skeleton([new THREE.Bone()]), new THREE.Matrix4())
+-  const crowd = new Crowd(source as never, crowdDepth())
+-  crowd.begin()
+-  crowd.end()
+-  const scene = new THREE.Scene()
+-  for (const group of [crowd.group, shadowTwins(crowd.group)]) {
+-    const parts = drawables(group)
+-    const counts = () =>
+-      parts.map(({ geometry }) => (geometry as THREE.InstancedBufferGeometry).instanceCount)
+-    expect(counts()).toEqual([0, 0])
+-    scene.add(group)
+-    let drawn: number[] = []
+-    const renderer = stage(() => {
+-      for (const part of parts as THREE.SkinnedMesh[])
+-        if (part.boundingSphere === null) part.computeBoundingSphere()
+-      drawn = counts()
+-    })
+-    unveiled(group, () => drawAlone(renderer as never, scene, new THREE.PerspectiveCamera(), parts))
+-    expect(drawn).toEqual([1, 1])
+-    expect(counts()).toEqual([0, 0])
+-  }
+-  crowd.dispose()
+-})
+-
+-test('hidden parts are shown for one drawing only', () => {
+-  const group = new THREE.Group()
+-  const part = new THREE.Mesh(box)
+-  part.visible = false
+-  group.add(part)
+-  unveiled(group, () => expect(part.visible).toBe(true))
+-  expect(part.visible).toBe(false)
+-  expect(drawables(group)).toEqual([part])
+-})
+-
+-test('a first drawing touches one pixel of its target', () => {
+-  const renderer = stage()
+-  const target = new THREE.WebGLRenderTarget(64, 64)
+-  drawInto(target, renderer, () => {
+-    expect(renderer.getRenderTarget()).toBe(target)
+-    expect(target.scissorTest).toBe(true)
+-    expect(target.scissor.toArray()).toEqual([0, 0, 1, 1])
+-  })
+-  expect(renderer.getRenderTarget()).toBeNull()
+-  expect(target.scissorTest).toBe(false)
+-  expect(target.scissor.toArray()).toEqual([0, 0, 64, 64])
+-})
+-
+-test('the mirror meets the world a few parts a frame before it is filled', () => {
+-  const scene = new THREE.Scene()
+-  for (let index = 0; index < 5; index++)
+-    scene.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
+-  const layers: number[] = []
+-  const renderer = stage((_, camera) => layers.push(camera.layers.mask))
+-  const probe = new ReflectionProbe()
+-  const introduced = 1 << introduction.layer
+-  for (let frame = 0; frame < 4; frame++)
+-    probe.update(renderer as never, scene, new THREE.Vector3(), [])
+-  expect(layers).toEqual([introduced, introduced, introduced])
+-  expect(probe.ready).toBe(false)
+-  for (let frame = 0; frame < 200 && !probe.ready; frame++)
+-    probe.update(renderer as never, scene, new THREE.Vector3(), [])
+-  expect(probe.ready).toBe(true)
+-  expect(layers.slice(3).some((mask) => mask === introduced)).toBe(false)
+-})
+-
+-test('the mirror meets the whole world behind the loading screen and then fills at once', () => {
+-  const scene = new THREE.Scene()
+-  for (let index = 0; index < 5; index++)
+-    scene.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
+-  const sky = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
+-  scene.add(sky)
+-  const layers: number[] = []
+-  const renderer = stage((_, camera) => {
+-    layers.push(camera.layers.mask)
+-    expect(sky.visible).toBe(false)
+-  })
+-  const probe = new ReflectionProbe()
+-  probe.meetAll(renderer as never, scene, [sky])
+-  probe.meetAll(renderer as never, scene, [sky])
+-  expect(layers).toEqual([1 << introduction.layer])
+-  expect(sky.visible).toBe(true)
+-  let frames = 0
+-  while (!probe.ready && frames < 100) {
+-    probe.update(renderer as never, scene, new THREE.Vector3(), [sky])
+-    frames++
+-  }
+-  expect(frames).toBe(6 * probeDetail.bands)
+-  expect(layers.slice(1)).not.toContain(1 << introduction.layer)
+-})
+-
+-test('a batch casts its first shadow through a twin that shares its parts', () => {
+-  const batch = new THREE.BatchedMesh(1, 24, 36, new THREE.MeshStandardMaterial())
+-  batch.addInstance(batch.addGeometry(box))
+-  batch.castShadow = true
+-  const root = new THREE.Group().add(batch)
+-  const twin = shadowTwins(root).children[0] as THREE.BatchedMesh
+-  expect(twin.isBatchedMesh).toBe(true)
+-  expect(twin.material).toBeInstanceOf(THREE.MeshDepthMaterial)
+-  expect(twin.geometry).toBe(batch.geometry)
+-  expect(twin.instanceCount).toBe(1)
+-  expect(batch.material).toBeInstanceOf(THREE.MeshStandardMaterial)
+-  expect(batch.parent).toBe(root)
+-})
+-
+-test('first draws after the start are spread over frames however fast they run', async () => {
+-  const done: number[] = []
+-  let frame = 0
+-  const line = new Introductions(async () => {
+-    frame++
+-  })
+-  const jobs = Array.from({ length: 5 }, () => () => done.push(frame))
+-  expect(await line.add(jobs, () => true)).toBe(true)
+-  expect(done).toEqual([1, 1, 2, 2, 3])
+-  expect(introduction.parts).toBe(2)
+-  done.length = 0
+-  expect(await line.add(jobs, () => done.length < 2)).toBe(false)
+-  expect(done).toHaveLength(2)
+-})
+-
+-test('several groups share the two first draws of a frame and urgent ones go first', async () => {
+-  const done: string[] = []
+-  let frame = 0
+-  const line = new Introductions(async () => {
+-    frame++
+-  })
+-  const jobs = (name: string, count: number) =>
+-    Array.from({ length: count }, () => () => done.push(`${name}${frame}`))
+-  const calm = line.add(jobs('calm', 3), () => true)
+-  const other = line.add(jobs('other', 1), () => true)
+-  const urgent = line.add(jobs('urgent', 3), () => true, true)
+-  line.hold()
+-  expect(line.pressing).toBe(true)
+-  expect(await Promise.all([calm, other, urgent])).toEqual([true, true, true])
+-  expect(line.pressing).toBe(false)
+-  expect(done).toEqual(['urgent1', 'urgent1', 'urgent2', 'calm2', 'calm3', 'calm3', 'other4'])
+-})
+-
+-test('a frame in which the mirror meets something new draws nothing else for the first time', async () => {
+-  const done: number[] = []
+-  let frame = 0
+-  const line = new Introductions(async () => {
+-    if (++frame === 2) line.hold()
+-  })
+-  const jobs = Array.from({ length: 4 }, () => () => done.push(frame))
+-  await line.add(jobs, () => true)
+-  expect(done).toEqual([1, 1, 3, 3])
+-})
+-
+-test('the mirror waits while traffic is drawn for the first time', async () => {
+-  const scene = new THREE.Scene().add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
+-  let drawn = 0
+-  const renderer = stage(() => drawn++)
+-  const probe = new ReflectionProbe()
+-  const meet = () => probe.update(renderer as never, scene, new THREE.Vector3(), [])
+-  const native = globalThis.requestAnimationFrame
+-  globalThis.requestAnimationFrame = ((run: FrameRequestCallback) =>
+-    setTimeout(() => run(0))) as never
+-  try {
+-    const urgent = introductions.add([() => {}], () => true, true)
+-    meet()
+-    expect(drawn).toBe(0)
+-    await urgent
+-    meet()
+-    expect(drawn).toBe(1)
+-  } finally {
+-    globalThis.requestAnimationFrame = native
+-  }
+-})
+-
+-test('a first draw that fails does not hold up the others', async () => {
+-  const done: string[] = []
+-  const line = new Introductions(async () => {})
+-  const failing = line.add(
+-    [
+-      () => {
+-        throw new Error('lost')
+-      },
+-      () => done.push('never'),
+-    ],
+-    () => true,
+-  )
+-  const next = line.add([() => done.push('next')], () => true)
+-  expect(await Promise.all([failing, next])).toEqual([true, true])
+-  expect(done).toEqual(['next'])
+-})
+diff --git a/src/game/first-draws.ts b/src/game/first-draws.ts
+deleted file mode 100644
+index 4e94b3c..0000000
+--- a/src/game/first-draws.ts
++++ /dev/null
+@@ -1,227 +0,0 @@
+-import * as THREE from 'three'
+-
+-export const introduction = { layer: 29, parts: 2 }
+-
+-export type Drawn = THREE.Mesh | THREE.Points | THREE.Line
+-
+-export type DrawingRenderer = Pick<THREE.WebGLRenderer, 'render' | 'autoClear' | 'shadowMap'> & {
+-  properties: { get: (material: unknown) => unknown }
+-}
+-
+-function drawn(part: THREE.Object3D): part is Drawn {
+-  return part instanceof THREE.Mesh || part instanceof THREE.Points || part instanceof THREE.Line
+-}
+-
+-function layoutOf(part: Drawn) {
+-  const { attributes } = part.geometry as THREE.BufferGeometry
+-  let layout = part.type
+-  if (part instanceof THREE.InstancedMesh) layout += part.instanceColor ? '+colour' : '+instances'
+-  if (part instanceof THREE.BatchedMesh) layout += '+batch'
+-  if (part.receiveShadow) layout += '+shade'
+-  for (const name in attributes) {
+-    const { itemSize, normalized } = attributes[name] as THREE.BufferAttribute
+-    const { array } = attributes[name] as THREE.BufferAttribute
+-    layout += ` ${name}${itemSize}${normalized ? 'n' : ''}${array.BYTES_PER_ELEMENT}`
+-  }
+-  return layout
+-}
+-
+-export type TargetRenderer = Pick<THREE.WebGLRenderer, 'getRenderTarget' | 'setRenderTarget'>
+-
+-export class FirstDraws {
+-  private known = new Set<string>()
+-
+-  fresh(
+-    renderer: DrawingRenderer,
+-    scene: THREE.Object3D,
+-    camera: THREE.Camera,
+-    most: number = introduction.parts,
+-  ) {
+-    const found: Drawn[] = []
+-    scene.traverseVisible((part) => {
+-      if (found.length >= most || !drawn(part)) return
+-      if (!part.layers.test(camera.layers)) return
+-      if ((part as THREE.InstancedMesh).isInstancedMesh && !(part as THREE.InstancedMesh).count)
+-        return
+-      const layout = layoutOf(part)
+-      let met = true
+-      for (const material of [part.material].flat() as THREE.Material[]) {
+-        if (!material.visible) continue
+-        const held = renderer.properties.get(material) as { currentProgram?: { id: number } }
+-        const key = `${held.currentProgram?.id ?? material.uuid} ${material.side} ${material.blending} ${material.transparent} ${layout}`
+-        if (this.known.has(key)) continue
+-        this.known.add(key)
+-        met = false
+-      }
+-      if (!met) found.push(part)
+-    })
+-    return found
+-  }
+-
+-  forget() {
+-    this.known.clear()
+-  }
+-}
+-
+-const nextFrame = () => new Promise<unknown>((resolve) => requestAnimationFrame(resolve))
+-
+-interface Introduction {
+-  jobs: readonly (() => void)[]
+-  next: number
+-  going: () => boolean
+-  settle: (done: boolean) => void
+-}
+-
+-export class Introductions {
+-  private readonly urgent: Introduction[] = []
+-  private readonly calm: Introduction[] = []
+-  private running = false
+-  private held = false
+-
+-  constructor(private readonly frame: () => Promise<unknown> = nextFrame) {}
+-
+-  add(jobs: readonly (() => void)[], going: () => boolean, urgent = false) {
+-    return new Promise<boolean>((settle) => {
+-      const line = urgent ? this.urgent : this.calm
+-      line.push({ jobs, next: 0, going, settle })
+-      if (!this.running) void this.run()
+-    })
+-  }
+-
+-  get pressing() {
+-    return this.urgent.length > 0
+-  }
+-
+-  hold() {
+-    this.held = true
+-  }
+-
+-  private async run() {
+-    this.running = true
+-    while (this.urgent.length || this.calm.length) {
+-      await this.frame()
+-      const held = this.held && !this.pressing
+-      this.held = false
+-      for (let left = held ? 0 : introduction.parts; left > 0; ) {
+-        const line = this.urgent.length ? this.urgent : this.calm
+-        const first = line[0]
+-        if (!first) break
+-        const going = first.going()
+-        const job = going ? first.jobs[first.next++] : undefined
+-        if (job) {
+-          left--
+-          try {
+-            job()
+-          } catch {
+-            first.next = first.jobs.length
+-          }
+-        }
+-        if (going && first.next < first.jobs.length) continue
+-        line.shift()
+-        first.settle(going)
+-      }
+-    }
+-    this.running = false
+-  }
+-}
+-
+-export const introductions = new Introductions()
+-
+-export function drawables(root: THREE.Object3D) {
+-  const found: Drawn[] = []
+-  root.traverse((part) => {
+-    if (drawn(part)) found.push(part)
+-  })
+-  return found
+-}
+-
+-export function unveiled(root: THREE.Object3D, run: () => void) {
+-  const veiled: THREE.Object3D[] = []
+-  root.traverse((part) => {
+-    if (part.visible || part instanceof THREE.Light) return
+-    part.visible = true
+-    veiled.push(part)
+-  })
+-  try {
+-    run()
+-  } finally {
+-    for (const part of veiled) part.visible = false
+-  }
+-}
+-
+-function readied(part: Drawn) {
+-  const { geometry, frustumCulled } = part
+-  const { count } = geometry.drawRange
+-  const many = part instanceof THREE.InstancedMesh ? part : null
+-  const batch = part instanceof THREE.BatchedMesh ? part : null
+-  const placed = many?.count ?? 0
+-  const herd = geometry instanceof THREE.InstancedBufferGeometry ? geometry : null
+-  const members = herd?.instanceCount ?? 0
+-  const sorted = batch?.perObjectFrustumCulled ?? false
+-  const shown = batch?.instanceCount ? batch.getVisibleAt(0) : true
+-  part.frustumCulled = false
+-  part.layers.enable(introduction.layer)
+-  if (!count) geometry.drawRange.count = 1
+-  if (many && !placed && many.instanceMatrix.count) many.count = 1
+-  if (herd && !members) herd.instanceCount = 1
+-  if (batch) batch.perObjectFrustumCulled = false
+-  if (batch && !shown) batch.setVisibleAt(0, true)
+-  return () => {
+-    part.frustumCulled = frustumCulled
+-    part.layers.disable(introduction.layer)
+-    geometry.drawRange.count = count
+-    if (many) many.count = placed
+-    if (herd) herd.instanceCount = members
+-    if (batch) batch.perObjectFrustumCulled = sorted
+-    if (batch && !shown) batch.setVisibleAt(0, false)
+-  }
+-}
+-
+-export function drawAlone(
+-  renderer: DrawingRenderer,
+-  scene: THREE.Scene,
+-  camera: THREE.Camera,
+-  parts: readonly Drawn[],
+-) {
+-  const sight = camera.layers.mask
+-  const { autoClear } = renderer
+-  const shadows = renderer.shadowMap.autoUpdate
+-  const lights: THREE.Object3D[] = []
+-  scene.traverseVisible((part) => {
+-    if (part instanceof THREE.Light && part.layers.test(camera.layers)) lights.push(part)
+-  })
+-  for (const light of lights) light.layers.enable(introduction.layer)
+-  const restores = parts.map(readied)
+-  camera.layers.set(introduction.layer)
+-  renderer.autoClear = false
+-  renderer.shadowMap.autoUpdate = false
+-  try {
+-    renderer.render(scene, camera)
+-  } finally {
+-    renderer.autoClear = autoClear
+-    renderer.shadowMap.autoUpdate = shadows
+-    camera.layers.mask = sight
+-    for (const restore of restores) restore()
+-    for (const light of lights) light.layers.disable(introduction.layer)
+-  }
+-}
+-
+-export function drawInto(
+-  target: THREE.WebGLRenderTarget,
+-  renderer: TargetRenderer,
+-  run: () => void,
+-) {
+-  const held = renderer.getRenderTarget()
+-  const { scissorTest } = target
+-  const { x, y, z, w } = target.scissor
+-  target.scissor.set(0, 0, 1, 1)
+-  target.scissorTest = true
+-  renderer.setRenderTarget(target, 0)
+-  try {
+-    run()
+-  } finally {
+-    target.scissor.set(x, y, z, w)
+-    target.scissorTest = scissorTest
+-    renderer.setRenderTarget(held)
+-  }
+-}
+diff --git a/src/game/garage-building.ts b/src/game/garage-building.ts
+index a86e4a4..f9371dd 100644
+--- a/src/game/garage-building.ts
++++ b/src/game/garage-building.ts
+@@ -1,7 +1,7 @@
+ import * as THREE from 'three'
+ import type { Trunk } from './collision'
+ import { bayRoom } from './garage-plan'
+-import { type BayRig, bayRigSteps } from './garage-rig'
++import { type BayRig, buildBayRig } from './garage-rig'
+ import {
+   type Garage,
+   type GarageFrame,
+@@ -283,7 +283,6 @@ export function* garageSteps(
+   for (const end of [-half, half])
+     kit.box(garagePalette.wall, end, 0, middle, 0.3, wallHeight, depth)
+   for (const sign of [-1, 1]) {
+-    yield
+     const end = sign * (half - 0.16)
+     kit.box(garagePalette.plinth, end, 0.06, middle, 0.04, 0.86, lining)
+     kit.box(garagePalette.stripe, end, 0.96, middle, 0.045, 0.09, lining)
+@@ -436,24 +435,17 @@ export function* garageSteps(
+     kit.drum(garagePalette.frame, u, 1.03 + high, back - 0.58, 0.029, 0.038)
+   }
+   yield
+-  for (let layer = 0; layer < 5; layer++) {
++  for (let layer = 0; layer < 5; layer++)
+     kit.tyre(1.4 + 0.02 * layer, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
+-    yield
+-  }
+-  for (let layer = 0; layer < 4; layer++) {
+-    kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
+-    yield
+-  }
++  for (let layer = 0; layer < 4; layer++) kit.tyre(2.2, 0.2 + layer * 0.27, back - 0.75, 0.34, 0.24)
++  yield
+   kit.drum(garagePalette.drum, 8.3, 0.06, front + 2.6, 0.3, 0.9)
+   kit.drum(garagePalette.drum, 8.3, 0.06, front + 3.3, 0.3, 0.9)
+   kit.drum('#c9a23a', 7.7, 0.06, front + 3.0, 0.3, 0.9)
+   kit.box('#c33a2c', 8.3, 0.06, front + 4.4, 0.5, 0.95, 0.6)
+   kit.drum(garagePalette.rubber, 8.3, 0.25, front + 4.4, 0.24, 0.1)
+-  yield
+-  for (let rack = 0; rack < 4; rack++) {
++  for (let rack = 0; rack < 4; rack++)
+     kit.tyre(3.1 + rack * 1.2, 1.4, front - 1.0, 0.33, 0.22, false)
+-    yield
+-  }
+   kit.box(garagePalette.frame, 4.9, 0.06, front - 1.0, 4.6, 0.08, 0.5)
+   for (const post of [2.7, 7.1])
+     kit.box(garagePalette.frame, post, 0.06, front - 1.0, 0.08, 1.8, 0.08)
+@@ -512,7 +504,7 @@ export function* garageSteps(
+   pool.position.set(side * bay.v, 0.075, -bay.u)
+   const group = new THREE.Group()
+   yield
+-  const rig = yield* bayRigSteps(side, materials.body)
++  const rig = buildBayRig(side, materials.body)
+   group.add(body, floor, guides, glow, glass, apron, sign, roadSign, pool, rig.group)
+   group.position.set(frame.x, frame.y, -frame.s)
+   group.rotation.y = frame.yaw
+diff --git a/src/game/garage-rig.test.ts b/src/game/garage-rig.test.ts
+index 4ad8e57..22802ab 100644
+--- a/src/game/garage-rig.test.ts
++++ b/src/game/garage-rig.test.ts
+@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
+ import * as THREE from 'three'
+ import { bayRoom, liftGeometry, liftReach } from './garage-plan'
+ import {
+-  bayRigSteps,
+   buildBayRig,
+   disposeBayRig,
+   GarageProps,
+@@ -13,7 +12,6 @@ import {
+   shadeLayout,
+ } from './garage-rig'
+ import { garageLayout } from './garages'
+-import { finished } from './steps'
+ 
+ const { bay } = garageLayout
+ 
+@@ -28,23 +26,6 @@ const car = {
+ }
+ 
+ describe('garage rig', () => {
+-  it('pauses between the door, the posts and the arms', () => {
+-    const material = new THREE.MeshStandardMaterial()
+-    const steps = bayRigSteps(1, material)
+-    let pauses = 0
+-    let step = steps.next()
+-    for (; !step.done; step = steps.next()) pauses++
+-    expect(pauses).toBe(2)
+-    const whole = finished(bayRigSteps(1, material))
+-    const count = (group: THREE.Object3D) => {
+-      let parts = 0
+-      group.traverse(() => parts++)
+-      return parts
+-    }
+-    expect(count(step.value.group)).toBe(count(whole.group))
+-    disposeBayRig(step.value)
+-    disposeBayRig(whole)
+-  })
+   it('stands a post either side of the bay centre with two arms each', () => {
+     for (const side of [1, -1] as const) {
+       const rig = buildBayRig(side, new THREE.MeshStandardMaterial())
+diff --git a/src/game/garage-rig.ts b/src/game/garage-rig.ts
+index 3a64146..9a56192 100644
+--- a/src/game/garage-rig.ts
++++ b/src/game/garage-rig.ts
+@@ -2,7 +2,6 @@ import * as THREE from 'three'
+ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+ import { bayRoom, type LiftReach, liftGeometry } from './garage-plan'
+ import { garageLayout } from './garages'
+-import { finished, type Steps } from './steps'
+ 
+ export const rigPalette = {
+   slat: '#9aa0a3',
+@@ -49,10 +48,6 @@ export interface BayRig {
+ }
+ 
+ export function buildBayRig(side: 1 | -1, material: THREE.Material): BayRig {
+-  return finished(bayRigSteps(side, material))
+-}
+-
+-export function* bayRigSteps(side: 1 | -1, material: THREE.Material): Steps<BayRig> {
+   const { door, front, bay } = garageLayout
+   const group = new THREE.Group()
+   group.name = 'bay-rig'
+@@ -74,7 +69,6 @@ export function* bayRigSteps(side: 1 | -1, material: THREE.Material): Steps<BayR
+     shutter.add(mesh)
+   }
+   group.add(shutter)
+-  yield
+   const posts: THREE.Mesh[] = []
+   const column = tinted(
+     new THREE.BoxGeometry(bayRoom.postSize, bayRoom.postHeight, bayRoom.postSize),
+@@ -107,7 +101,6 @@ export function* bayRigSteps(side: 1 | -1, material: THREE.Material): Steps<BayR
+   )
+   disc.translate(0, 0.025 + liftGeometry.pad / 2, 0)
+   const padGeometry = merged([stem, disc])
+-  yield
+   const blockGeometry = tinted(
+     new THREE.BoxGeometry(liftGeometry.carriage, 0.3, liftGeometry.carriage - 0.02),
+     rigPalette.carriage,
+diff --git a/src/game/landmarks.ts b/src/game/landmarks.ts
+index e21d44a..ea59b72 100644
+--- a/src/game/landmarks.ts
++++ b/src/game/landmarks.ts
+@@ -378,7 +378,6 @@ function* settledSteps(
+   if (!merged) throw new Error('Landmark geometry could not be merged')
+   yield
+   merged.rotateY(landmark.yaw)
+-  yield
+   merged.translate(landmark.x, landmark.height - landmarkLayout.settle, anchor - landmark.s)
+   return merged
+ }
+diff --git a/src/game/listed-batch.test.ts b/src/game/listed-batch.test.ts
+index 643fa32..238fcb1 100644
+--- a/src/game/listed-batch.test.ts
++++ b/src/game/listed-batch.test.ts
+@@ -1,6 +1,5 @@
+ import { describe, expect, test } from 'bun:test'
+ import * as THREE from 'three'
+-import { drawAlone } from './first-draws'
+ import { ListedBatch } from './listed-batch'
+ import { SendAhead } from './send-ahead'
+ import { random } from './world'
+@@ -222,33 +221,3 @@ describe('listed batch', () => {
+     expect(carried()).toEqual([])
+   })
+ })
+-
+-test.each(['fresh', 'arranged'] as const)(
+-  'a %s batch behind the view is still drawn once when it is drawn alone',
+-  (state) => {
+-    const batch = field(5).listed
+-    const scene = new THREE.Scene()
+-    scene.add(batch)
+-    for (let id = 0; id < 60; id++) {
+-      batch.setMatrixAt(id, new THREE.Matrix4().makeTranslation(0, 0, 500 + id))
+-      batch.setVisibleAt(id, state === 'arranged' && id === 0)
+-    }
+-    const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 400)
+-    camera.updateMatrixWorld()
+-    if (state === 'arranged') batch.arrange(camera)
+-    expect(draws(batch, camera)).toEqual([])
+-    let alone: ReturnType<typeof draws> = []
+-    const renderer = {
+-      autoClear: true,
+-      shadowMap: { autoUpdate: true },
+-      render: () => {
+-        alone = draws(batch, camera)
+-      },
+-    }
+-    drawAlone(renderer as never, scene, camera, [batch])
+-    expect(alone.map(({ id }) => id)).toEqual([0])
+-    expect(batch.perObjectFrustumCulled).toBe(true)
+-    batch.arrange(camera)
+-    expect(draws(batch, camera)).toEqual([])
+-  },
+-)
+diff --git a/src/game/listed-batch.ts b/src/game/listed-batch.ts
+index 47ad9a8..aaf56ba 100644
+--- a/src/game/listed-batch.ts
++++ b/src/game/listed-batch.ts
+@@ -102,7 +102,6 @@ export class ListedBatch extends THREE.BatchedMesh {
+   }
+ 
+   private touches(id: number, geometryId: number) {
+-    if (!this.perObjectFrustumCulled) return true
+     const { balls, known, inner } = this
+     const at = id * 4
+     const span = inner._geometryInfo[geometryId] as Span
+@@ -195,7 +194,7 @@ export class ListedBatch extends THREE.BatchedMesh {
+     const { inner } = this
+     if (inner._visibilityChanged) this.arrange(camera, material.transparent)
+     else this.aim(camera)
+-    const settled = this.perObjectFrustumCulled && !this.moved && clip.equals(this.aimed)
++    const settled = !this.moved && clip.equals(this.aimed)
+     const { _instanceInfo, _geometryInfo, _multiDrawStarts, _multiDrawCounts } = inner
+     const list = inner._indirectTexture.image.data as Uint32Array
+     const bytes = geometry.index?.array.BYTES_PER_ELEMENT ?? 1
+diff --git a/src/game/live-spans.test.ts b/src/game/live-spans.test.ts
+deleted file mode 100644
+index 016d346..0000000
+--- a/src/game/live-spans.test.ts
++++ /dev/null
+@@ -1,79 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { liveSpans, spanGap } from './live-spans'
+-import { originLayout } from './origin'
+-import { Particles, particleBudget } from './particles'
+-import { SkidMarks, trailLayout } from './tyre-trail'
+-
+-const tone = new THREE.Color()
+-
+-test('spans hold every live slot and join over small gaps', () => {
+-  const live = new Set([0, 1, 5, 200, 201, 400])
+-  expect(liveSpans(500, (slot) => live.has(slot))).toEqual([
+-    [0, 6],
+-    [200, 2],
+-    [400, 1],
+-  ])
+-  expect(liveSpans(500, () => true)).toEqual([[0, 500]])
+-  expect(liveSpans(500, () => false)).toEqual([])
+-  expect(liveSpans(100, (slot) => slot === 0 || slot === spanGap)).toEqual([[0, spanGap + 1]])
+-})
+-
+-test('an origin step sends only the particles that can still be seen', () => {
+-  const particles = new Particles({ value: null })
+-  particles.setLevel('ultra')
+-  const puff = (time: number, life: number) =>
+-    particles.emit(0, 1, 2, 3, 0, 0, 0, life, 1, 1, 0, tone, 1, time)
+-  for (let index = 0; index < 100; index++) puff(0, 1)
+-  particles.update(0)
+-  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
+-  buffer.onUploadCallback()
+-  for (let index = 0; index < 10; index++) puff(5, 4)
+-  particles.update(6)
+-  particles.rebase(originLayout.step)
+-  expect(buffer.updateRanges).toEqual([{ start: 100 * 16, count: 10 * 16 }])
+-  expect(buffer.array[2]).toBe(3 + originLayout.step)
+-  particles.dispose()
+-})
+-
+-test('particles that wrap around send both ends of the pool', () => {
+-  const particles = new Particles({ value: null })
+-  particles.setLevel('high')
+-  const { capacity } = particleBudget.high
+-  const whole = { start: 0, count: capacity * 16 }
+-  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
+-  const puffs = (count: number) => {
+-    for (let index = 0; index < count; index++)
+-      particles.emit(0, 1, 2, 3, 0, 0, 0, 4, 1, 1, 0, tone, 1, 0)
+-  }
+-  puffs(capacity - 3)
+-  particles.update(0)
+-  expect(buffer.updateRanges).toEqual([])
+-  buffer.onUploadCallback()
+-  puffs(5)
+-  particles.update(0)
+-  expect(buffer.updateRanges).toEqual([
+-    { start: (capacity - 3) * 16, count: 3 * 16 },
+-    { start: 0, count: 2 * 16 },
+-  ])
+-  puffs(capacity + 7)
+-  particles.update(0)
+-  expect(buffer.updateRanges).toEqual([whole])
+-  puffs(capacity)
+-  particles.update(0)
+-  expect(buffer.updateRanges).toEqual([whole])
+-  particles.dispose()
+-})
+-
+-test('an origin step sends only the marks that have not faded', () => {
+-  const marks = new SkidMarks()
+-  for (let step = 0; step <= 40; step++) marks.trace(0, true, 1, 0, step)
+-  marks.age(trailLayout.fadeTo + 1)
+-  for (let step = 41; step <= 43; step++) marks.trace(0, true, 1, 0, step)
+-  const position = marks.mesh.geometry.getAttribute('position') as THREE.BufferAttribute
+-  const before = position.getZ(0)
+-  marks.rebase(originLayout.step)
+-  expect(position.updateRanges).toEqual([{ start: 40 * 12, count: 3 * 12 }])
+-  expect(position.getZ(0)).toBe(before + originLayout.step)
+-  marks.dispose()
+-})
+diff --git a/src/game/live-spans.ts b/src/game/live-spans.ts
+deleted file mode 100644
+index a898b47..0000000
+--- a/src/game/live-spans.ts
++++ /dev/null
+@@ -1,14 +0,0 @@
+-export const spanGap = 24
+-
+-export function liveSpans(count: number, alive: (slot: number) => boolean) {
+-  const spans: [number, number][] = []
+-  let end = Number.NEGATIVE_INFINITY
+-  for (let slot = 0; slot < count; slot++) {
+-    if (!alive(slot)) continue
+-    const last = spans[spans.length - 1]
+-    if (last && slot - end <= spanGap) last[1] = slot - last[0] + 1
+-    else spans.push([slot, 1])
+-    end = slot
+-  }
+-  return spans
+-}
+diff --git a/src/game/minimap.test.ts b/src/game/minimap.test.ts
+index d622633..d7e3c4c 100644
+--- a/src/game/minimap.test.ts
++++ b/src/game/minimap.test.ts
+@@ -169,10 +169,7 @@ test('while driving, no frame samples and paints more of the map than its share'
+       advance.call(map, { x: world.road(s).x, s, yaw: 0 })
+       const raster = Reflect.get(map, 'raster')
+       if (frame === 0) continue
+-      if (raster !== last) {
+-        rasters++
+-        expect(painted).toBe(0)
+-      }
++      if (raster !== last) rasters++
+       last = raster
+       expect(samples / cells + painted * paintCost).toBeLessThanOrEqual(rasterRows(step) + 1)
+     }
+diff --git a/src/game/minimap.ts b/src/game/minimap.ts
+index 4a75767..dd4871e 100644
+--- a/src/game/minimap.ts
++++ b/src/game/minimap.ts
+@@ -266,7 +266,6 @@ export class Minimap {
+     if (!build) return
+     let budget = this.raster ? rasterRows(moved < refresh ? moved : 0) : Number.POSITIVE_INFINITY
+     const { heights, woods } = this
+-    const finished = build.painted === cells || budget === Number.POSITIVE_INFINITY
+     for (; budget > 0 && build.row < cells; budget--, build.row++)
+       surveyRow(this.world, build, build.row, heights, woods)
+     if (build.row < cells) return
+@@ -277,7 +276,7 @@ export class Minimap {
+     }
+     for (; budget > 0 && build.painted < cells; budget -= minimapLayout.paintCost, build.painted++)
+       this.paintRow(build.painted, build.mean)
+-    if (build.painted < cells || !finished) return
++    if (build.painted < cells) return
+     this.raster = { canvas: this.show(), x: build.x, s: build.s }
+     this.build = null
+   }
+diff --git a/src/game/mirror-warmup.test.ts b/src/game/mirror-warmup.test.ts
+index 727012e..82f7ac8 100644
+--- a/src/game/mirror-warmup.test.ts
++++ b/src/game/mirror-warmup.test.ts
+@@ -5,7 +5,6 @@ import {
+   MirrorWarmup,
+   mirrorsLive,
+   reflectiveParts,
+-  sendInSlices,
+   type WarmthStage,
+   warmthPace,
+ } from './mirror-warmup'
+@@ -202,30 +201,3 @@ test('only surfaces that show the mirror are compiled, each once, without their
+   expect(body.material).toEqual([paint, chrome])
+   expect(badge.parent).toBe(body)
+ })
+-
+-test('pictures are sent a few at a time however fast they are taken', async () => {
+-  let idles = 0
+-  const sent: number[][] = []
+-  const picture = (size: number) => ({ image: { width: size, height: 256 } })
+-  const pictures = [640, 256, 256, 256, 256, 256, 256].map(picture)
+-  const pacing = {
+-    now: () => 0,
+-    idle: async () => {
+-      idles++
+-      sent.push([])
+-    },
+-  }
+-  const send = ({ image }: { image: { width: number } }) => sent.at(-1)?.push(image.width)
+-  expect(await sendInSlices(pictures, send, () => true, pacing)).toBe(true)
+-  expect(sent).toEqual([[640], [256, 256], [256, 256], [256, 256]])
+-  expect(await sendInSlices(pictures, send, () => idles < 6, pacing)).toBe(false)
+-  expect(sent.flat()).toHaveLength(8)
+-  expect(
+-    await sendInSlices(
+-      [{ image: undefined }],
+-      () => {},
+-      () => true,
+-      pacing,
+-    ),
+-  ).toBe(true)
+-})
+diff --git a/src/game/mirror-warmup.ts b/src/game/mirror-warmup.ts
+index 3f72be0..28898cd 100644
+--- a/src/game/mirror-warmup.ts
++++ b/src/game/mirror-warmup.ts
+@@ -4,7 +4,6 @@ import { idle } from './garage-prefetch'
+ export const warmthPace = {
+   frames: 3,
+   slice: 4,
+-  bytes: 540_000,
+   step: 0.05,
+   dim: 0.3,
+   rise: 1.2,
+@@ -54,37 +53,6 @@ export async function inSlices(
+   return going()
+ }
+ 
+-export function textureBytes({ image }: { image: unknown }) {
+-  const { width = 0, height = 0 } = (image ?? {}) as { width?: number; height?: number }
+-  return width * height * 4
+-}
+-
+-export async function sendInSlices<Picture extends { image: unknown }>(
+-  pictures: Iterable<Picture>,
+-  send: (picture: Picture) => void,
+-  going: () => boolean,
+-  pacing: Pacing = browserPacing,
+-) {
+-  const waiting = [...pictures]
+-  let next = 0
+-  while (next < waiting.length) {
+-    await pacing.idle()
+-    if (!going()) return false
+-    const deadline = pacing.now() + warmthPace.slice
+-    let left = warmthPace.bytes
+-    do {
+-      const picture = waiting[next++] as Picture
+-      left -= textureBytes(picture)
+-      send(picture)
+-    } while (
+-      next < waiting.length &&
+-      pacing.now() < deadline &&
+-      textureBytes(waiting[next] as Picture) <= left
+-    )
+-  }
+-  return going()
+-}
+-
+ function eased(share: number) {
+   return share * share * (3 - 2 * share)
+ }
+diff --git a/src/game/paced.test.ts b/src/game/paced.test.ts
+deleted file mode 100644
+index 53f4c3d..0000000
+--- a/src/game/paced.test.ts
++++ /dev/null
+@@ -1,35 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import { warmthPace } from './mirror-warmup'
+-import { paced } from './paced'
+-
+-function* count(to: number, tick: () => void) {
+-  for (let at = 0; at < to; at++) {
+-    tick()
+-    yield
+-  }
+-  return to
+-}
+-
+-test('paced work gives the frame back after every slice and ends with the same result', async () => {
+-  let now = 0
+-  let rests = 0
+-  const longest: number[] = []
+-  let began = 0
+-  const pacing = {
+-    now: () => now,
+-    idle: async () => {
+-      longest.push(now - began)
+-      rests++
+-      began = now
+-    },
+-  }
+-  const value = await paced(
+-    count(30, () => {
+-      now++
+-    }),
+-    pacing,
+-  )
+-  expect(value).toBe(30)
+-  expect(rests).toBe(Math.ceil(31 / warmthPace.slice))
+-  expect(Math.max(...longest)).toBe(warmthPace.slice)
+-})
+diff --git a/src/game/paced.ts b/src/game/paced.ts
+deleted file mode 100644
+index 3f2d97d..0000000
+--- a/src/game/paced.ts
++++ /dev/null
+@@ -1,17 +0,0 @@
+-import { idle } from './garage-prefetch'
+-import { type Pacing, warmthPace } from './mirror-warmup'
+-
+-const browserPacing: Pacing = { idle, now: () => performance.now() }
+-
+-export async function paced<Result>(
+-  steps: Generator<unknown, Result>,
+-  pacing: Pacing = browserPacing,
+-) {
+-  for (;;) {
+-    await pacing.idle()
+-    const deadline = pacing.now() + warmthPace.slice
+-    let turn = steps.next()
+-    while (!turn.done && pacing.now() < deadline) turn = steps.next()
+-    if (turn.done) return turn.value
+-  }
+-}
+diff --git a/src/game/particles.test.ts b/src/game/particles.test.ts
+index 10575ed..b6e671b 100644
+--- a/src/game/particles.test.ts
++++ b/src/game/particles.test.ts
+@@ -31,31 +31,3 @@ test('spray fades out close to the lens so a low camera never sits inside a whit
+     `smoothstep(${sprayNear[0].toFixed(1)}, ${sprayNear[1].toFixed(1)}, length(puffWorld - cameraPosition))`,
+   )
+ })
+-
+-test('a cleared pool is sent whole once and then only where particles are born', () => {
+-  const particles = new Particles({ value: null })
+-  particles.setLevel('ultra')
+-  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
+-  const born = () => particles.emit(0, 1, 2, 3, 0, 0, 0, 2, 1, 1, 0, new THREE.Color(), 1, 0)
+-  const sent = () => {
+-    const ranges = buffer.updateRanges.length
+-    buffer.onUploadCallback()
+-    buffer.clearUpdateRanges()
+-    return ranges
+-  }
+-  born()
+-  particles.update(0)
+-  expect(sent()).toBe(0)
+-  born()
+-  particles.update(0)
+-  expect(sent()).toBe(1)
+-  particles.clear()
+-  born()
+-  particles.update(0)
+-  born()
+-  particles.update(0)
+-  expect(sent()).toBe(0)
+-  born()
+-  particles.update(0)
+-  expect(sent()).toBe(1)
+-})
+diff --git a/src/game/particles.ts b/src/game/particles.ts
+index 4c904f3..846723f 100644
+--- a/src/game/particles.ts
++++ b/src/game/particles.ts
+@@ -1,5 +1,4 @@
+ import * as THREE from 'three'
+-import { liveSpans } from './live-spans'
+ import { pinToWorld } from './origin'
+ 
+ export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4, vapour: 5 } as const
+@@ -314,8 +313,6 @@ export class Particles {
+   private first = -1
+   private last = -1
+   private wrapped = false
+-  private emitted = 0
+-  private cleared = true
+   private uniforms: Record<string, THREE.IUniform>
+ 
+   constructor(noise: THREE.IUniform) {
+@@ -330,9 +327,6 @@ export class Particles {
+       this.data[slot * stride + 3] = -1e5
+     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, stride, 1)
+     this.buffer.setUsage(THREE.DynamicDrawUsage)
+-    this.buffer.onUpload(() => {
+-      this.cleared = false
+-    })
+     for (const [index, name] of ['start', 'motion', 'tone', 'shape'].entries())
+       geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, index * 4))
+     geometry.instanceCount = 0
+@@ -387,18 +381,8 @@ export class Particles {
+     const data = this.data
+     for (let at = 2; at < data.length; at += stride) data[at] = (data[at] ?? 0) + shift
+     this.buffer.clearUpdateRanges()
+-    const time = Number(this.uniforms.time?.value ?? 0)
+-    const pending = (slot: number) =>
+-      this.first >= 0 && (this.wrapped || (slot >= this.first && slot <= this.last))
+-    const alive = (slot: number) => {
+-      const at = slot * stride
+-      return (data[at + 3] as number) + (data[at + 7] as number) > time || pending(slot)
+-    }
+-    const spans = liveSpans(this.capacity, alive)
+-    if (!this.cleared)
+-      for (const [slot, count] of spans) this.buffer.addUpdateRange(slot * stride, count * stride)
+-    if (this.cleared || spans.length) this.buffer.needsUpdate = true
+-    this.emitted = 0
++    this.buffer.addUpdateRange(0, this.capacity * stride)
++    this.buffer.needsUpdate = true
+     this.first = this.last = -1
+     this.wrapped = false
+   }
+@@ -485,7 +469,6 @@ export class Particles {
+     data[at + 15] = floor
+     if (this.first < 0) this.first = slot
+     this.last = slot
+-    this.emitted++
+     return slot
+   }
+ 
+@@ -495,16 +478,11 @@ export class Particles {
+     if (this.first < 0) return
+     const buffer = this.buffer
+     buffer.clearUpdateRanges()
+-    if (this.cleared) buffer.clearUpdateRanges()
+-    else if (this.emitted >= this.capacity) buffer.addUpdateRange(0, this.capacity * stride)
+-    else if (this.last < this.first) {
+-      buffer.addUpdateRange(this.first * stride, (this.capacity - this.first) * stride)
+-      buffer.addUpdateRange(0, (this.last + 1) * stride)
+-    } else buffer.addUpdateRange(this.first * stride, (this.last - this.first + 1) * stride)
++    if (this.wrapped || this.last < this.first) buffer.addUpdateRange(0, this.capacity * stride)
++    else buffer.addUpdateRange(this.first * stride, (this.last - this.first + 1) * stride)
+     buffer.needsUpdate = true
+     this.first = this.last = -1
+     this.wrapped = false
+-    this.emitted = 0
+   }
+ 
+   clear() {
+@@ -513,8 +491,6 @@ export class Particles {
+     this.cursor = 0
+     this.first = -1
+     this.wrapped = false
+-    this.emitted = 0
+-    this.cleared = true
+     this.buffer.clearUpdateRanges()
+     this.buffer.needsUpdate = true
+   }
+diff --git a/src/game/reflection-probe.ts b/src/game/reflection-probe.ts
+index 17d74ee..29b174c 100644
+--- a/src/game/reflection-probe.ts
++++ b/src/game/reflection-probe.ts
+@@ -1,5 +1,4 @@
+ import * as THREE from 'three'
+-import { type Drawn, drawAlone, drawInto, FirstDraws, introductions } from './first-draws'
+ 
+ export const probeDetail = {
+   size: 256,
+@@ -44,7 +43,6 @@ export class ReflectionProbe {
+   private slot = 0
+   private drawn = 0
+   private shown: boolean[] = []
+-  private meeting: FirstDraws | null = new FirstDraws()
+   constructor(size = probeDetail.size) {
+     this.target = new THREE.WebGLCubeRenderTarget(size, {
+       type: THREE.HalfFloatType,
+@@ -70,10 +68,6 @@ export class ReflectionProbe {
+     cadence = 1,
+     before: (camera: THREE.PerspectiveCamera) => void = untouched,
+   ) {
+-    if (this.meeting) {
+-      this.meet(this.meeting, renderer, scene, hidden, before)
+-      return
+-    }
+     if (!probeDue(this.frame++, cadence)) return
+     const face = probeFace(this.slot)
+     const band = probeBand(this.slot++)
+@@ -89,7 +83,13 @@ export class ReflectionProbe {
+     }
+     const camera = rig.children[face]
+     if (!(camera instanceof THREE.PerspectiveCamera)) return
+-    this.hide(hidden)
++    const shown = this.shown
++    shown.length = hidden.length
++    for (let index = 0; index < hidden.length; index++) {
++      const object = hidden[index] as THREE.Object3D
++      shown[index] = object.visible
++      object.visible = false
++    }
+     const held = renderer.getRenderTarget()
+     const shadows = renderer.shadowMap.autoUpdate
+     const xr = renderer.xr.enabled
+@@ -117,71 +117,14 @@ export class ReflectionProbe {
+     renderer.shadowMap.autoUpdate = shadows
+     renderer.xr.enabled = xr
+     renderer.toneMapping = tone
+-    this.show(hidden)
++    for (let index = 0; index < hidden.length; index++)
++      (hidden[index] as THREE.Object3D).visible = shown[index] ?? true
+     this.drawn++
+     if (last && this.drawn >= slots) {
+       texture.needsPMREMUpdate = true
+       this.ready = true
+     }
+   }
+-  meetAll(
+-    renderer: THREE.WebGLRenderer,
+-    scene: THREE.Scene,
+-    hidden: readonly THREE.Object3D[],
+-    before: (camera: THREE.PerspectiveCamera) => void = untouched,
+-  ) {
+-    const camera = this.rig.children[0]
+-    if (!this.meeting || !(camera instanceof THREE.PerspectiveCamera)) return
+-    this.hide(hidden)
+-    before(camera)
+-    const parts = this.meeting.fresh(renderer, scene, camera, Number.POSITIVE_INFINITY)
+-    if (parts.length) this.introduce(renderer, scene, parts)
+-    this.meeting = null
+-    this.show(hidden)
+-  }
+-  introduce(renderer: THREE.WebGLRenderer, scene: THREE.Scene, parts: readonly Drawn[]) {
+-    const camera = this.rig.children[0]
+-    if (!(camera instanceof THREE.PerspectiveCamera)) return
+-    const { texture } = this.target
+-    const { generateMipmaps } = texture
+-    const tone = renderer.toneMapping
+-    renderer.toneMapping = THREE.NoToneMapping
+-    texture.generateMipmaps = false
+-    drawInto(this.target, renderer, () => drawAlone(renderer, scene, camera, parts))
+-    texture.generateMipmaps = generateMipmaps
+-    renderer.toneMapping = tone
+-  }
+-  private meet(
+-    meeting: FirstDraws,
+-    renderer: THREE.WebGLRenderer,
+-    scene: THREE.Scene,
+-    hidden: readonly THREE.Object3D[],
+-    before: (camera: THREE.PerspectiveCamera) => void,
+-  ) {
+-    const camera = this.rig.children[0]
+-    if (!(camera instanceof THREE.PerspectiveCamera) || introductions.pressing) return
+-    this.hide(hidden)
+-    before(camera)
+-    const parts = meeting.fresh(renderer, scene, camera)
+-    if (parts.length) {
+-      this.introduce(renderer, scene, parts)
+-      introductions.hold()
+-    } else this.meeting = null
+-    this.show(hidden)
+-  }
+-  private hide(hidden: readonly THREE.Object3D[]) {
+-    const shown = this.shown
+-    shown.length = hidden.length
+-    for (let index = 0; index < hidden.length; index++) {
+-      const object = hidden[index] as THREE.Object3D
+-      shown[index] = object.visible
+-      object.visible = false
+-    }
+-  }
+-  private show(hidden: readonly THREE.Object3D[]) {
+-    for (let index = 0; index < hidden.length; index++)
+-      (hidden[index] as THREE.Object3D).visible = this.shown[index] ?? true
+-  }
+   dispose() {
+     this.target.dispose()
+   }
+diff --git a/src/game/roaming-meadow.test.ts b/src/game/roaming-meadow.test.ts
+index 73cca47..842cc2c 100644
+--- a/src/game/roaming-meadow.test.ts
++++ b/src/game/roaming-meadow.test.ts
+@@ -1,6 +1,6 @@
+-import { expect, spyOn, test } from 'bun:test'
++import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
+-import { BufferSwap, swapReach } from './buffer-swap'
++import { swapReach } from './buffer-swap'
+ import { grassGeometry, grassVertexBody, grassVertexHead } from './grass'
+ import { groundGeometry } from './ground'
+ import { groundLayout } from './ground-grid'
+@@ -187,7 +187,7 @@ test('roaming meadow sends only the cells it changed, and what was sent always m
+ test('no step of the origin sends the meadow whole while driving, and the card always matches', () => {
+   uploads.clear()
+   uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+-  const { world, meadow, sampler, blades, dispose } = fixture()
++  const { world, meadow, dispose } = fixture()
+   const card = new Map<THREE.BufferAttribute, { version: number; copy: Float32Array }>()
+   const upload = (attribute: THREE.BufferAttribute) => {
+     const known = card.get(attribute)
+@@ -207,8 +207,6 @@ test('no step of the origin sends the meadow whole while driving, and the card a
+   let most = 0
+   let atSteps = 0
+   let anchor = 0
+-  let steps = 0
+-  const swapped = spyOn(BufferSwap.prototype, 'swap')
+   for (let frame = 0; frame < 1300; frame++) {
+     const s = 600 + frame * 2
+     meadow.update(world.road(s).x - 205, s)
+@@ -219,17 +217,7 @@ test('no step of the origin sends the meadow whole while driving, and the card a
+       bytes += upload(attribute as THREE.BufferAttribute)
+     const own = upload(instanceMatrix)
+     bytes += own
+-    if (frame > 60 && meadow.anchor !== anchor) {
+-      steps++
+-      atSteps = Math.max(atSteps, own)
+-      const standing = blades()
+-      expect(standing.length).toBeGreaterThan(2000)
+-      for (const { x, y, z } of standing) {
+-        const along = meadow.anchor - z
+-        const ground = sampler(along)?.sample(x, along) ?? Number.NaN
+-        expect(Math.abs(y - ground + 0.025)).toBeLessThan(1e-3)
+-      }
+-    }
++    if (frame > 60 && meadow.anchor !== anchor) atSteps = Math.max(atSteps, own)
+     anchor = meadow.anchor
+     if (frame > 60) most = Math.max(most, bytes)
+     buffers.add(instanceMatrix)
+@@ -237,9 +225,6 @@ test('no step of the origin sends the meadow whole while driving, and the card a
+       expect(card.get(instanceMatrix)?.copy).toEqual(instanceMatrix.array as never)
+   }
+   expect(meadow.anchor).toBe(3072)
+-  expect(steps).toBe(3)
+-  expect(swapped).not.toHaveBeenCalled()
+-  swapped.mockRestore()
+   expect(buffers.size).toBe(2)
+   expect(most).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength)
+   expect(atSteps).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength / 8)
+diff --git a/src/game/roaming-meadow.ts b/src/game/roaming-meadow.ts
+index 4e4adee..062c235 100644
+--- a/src/game/roaming-meadow.ts
++++ b/src/game/roaming-meadow.ts
+@@ -131,7 +131,6 @@ export class RoamingMeadow {
+     this.rows.fill(Number.NaN)
+     this.filled.fill(0)
+     this.part = null
+-    this.ahead.drop()
+     this.sendWhole()
+     for (let index = 0; index < this.capacity; index++) this.mesh.setMatrixAt(index, this.hidden)
+     this.mesh.instanceMatrix.needsUpdate = true
+@@ -179,12 +178,9 @@ export class RoamingMeadow {
+     this.anchor = next
+     this.mesh.position.z = -next
+     const live = this.mesh.instanceMatrix
+-    const twin = this.ahead.take(live, next)
+-    if (twin) {
+-      this.mesh.instanceMatrix = twin
+-      return this.listen(twin)
+-    }
+     this.shift(live.array, shift)
++    this.mesh.instanceMatrix = this.ahead.swap(live, this.capacity)
++    if (this.mesh.instanceMatrix !== live) return this.listen(this.mesh.instanceMatrix)
+     this.sendWhole()
+     live.needsUpdate = true
+   }
+diff --git a/src/game/shadow-twins.ts b/src/game/shadow-twins.ts
+index 1a1d563..01557a9 100644
+--- a/src/game/shadow-twins.ts
++++ b/src/game/shadow-twins.ts
+@@ -45,12 +45,6 @@ export function shadowTwins(root: THREE.Object3D) {
+         const many = new THREE.InstancedMesh(part.geometry, depth, 1)
+         many.instanceColor = part.instanceColor
+         twin = many
+-      } else if (part instanceof THREE.BatchedMesh) {
+-        twin = Object.create(part, {
+-          children: { value: [] },
+-          parent: { value: null, writable: true },
+-          material: { value: depth },
+-        }) as THREE.BatchedMesh
+       } else twin = new THREE.Mesh(part.geometry, depth)
+       twin.frustumCulled = false
+       group.add(twin)
+diff --git a/src/game/shore-depth.ts b/src/game/shore-depth.ts
+index 778a25a..738be86 100644
+--- a/src/game/shore-depth.ts
++++ b/src/game/shore-depth.ts
+@@ -54,59 +54,6 @@ export function touchesShore(low: number, high: number) {
+   return high > under && low < over + steep * (high - low)
+ }
+ 
+-export const shoreAhead = { lines: 2, cells: 128 }
+-
+-class AheadLines {
+-  private lines = Array.from({ length: shoreAhead.lines }, () => ({
+-    line: Number.NaN,
+-    next: 0,
+-    places: new Int32Array(shoreMap.size).fill(0x7fffffff),
+-    heights: new Float64Array(shoreMap.size),
+-  }))
+-
+-  find(line: number, place: number) {
+-    const held = this.lines[line & (shoreAhead.lines - 1)]
+-    const at = place & (shoreMap.size - 1)
+-    return held?.line === line && held.places[at] === place
+-      ? (held.heights[at] as number)
+-      : Number.NaN
+-  }
+-
+-  fill(
+-    first: number,
+-    way: number,
+-    from: number,
+-    most: number,
+-    read: (l: number, p: number) => number,
+-  ) {
+-    const { size } = shoreMap
+-    let left = most
+-    for (let index = 0; index < shoreAhead.lines && left > 0; index++) {
+-      const line = first + index * way
+-      const held = this.lines[line & (shoreAhead.lines - 1)]
+-      if (!held) continue
+-      if (held.line !== line) {
+-        held.line = line
+-        held.next = 0
+-        held.places.fill(0x7fffffff)
+-      }
+-      for (; held.next < size && left > 0; held.next++) {
+-        const place: number = from + held.next
+-        const at = place & (size - 1)
+-        if (held.places[at] === place) continue
+-        held.heights[at] = read(line, place)
+-        held.places[at] = place
+-        left--
+-      }
+-    }
+-    return left
+-  }
+-
+-  clear() {
+-    for (const held of this.lines) held.line = Number.NaN
+-  }
+-}
+-
+ const around = [0, 0, 1, 0, 1, 1, 0, 1]
+ 
+ export class ShoreDepth {
+@@ -123,11 +70,6 @@ export class ShoreDepth {
+   private ring = new Float32Array(12)
+   private high = new Float32Array(4)
+ 
+-  private rows = new AheadLines()
+-  private columns = new AheadLines()
+-  private along = 1
+-  private across = 1
+-
+   constructor(private height: (x: number, s: number) => number) {
+     this.texture = new THREE.DataTexture(
+       this.data,
+@@ -160,39 +102,8 @@ export class ShoreDepth {
+ 
+   reset() {
+     this.ready = false
+-    this.rows.clear()
+-    this.columns.clear()
+   }
+ 
+-  foresee(cells = shoreAhead.cells) {
+-    if (!this.ready) return
+-    const half = shoreMap.size / 2
+-    const { row, column, along, across } = this
+-    const left = this.rows.fill(
+-      along > 0 ? row + half : row - half - 1,
+-      along,
+-      column - half,
+-      cells,
+-      this.readRow,
+-    )
+-    this.columns.fill(
+-      across > 0 ? column + half : column - half - 1,
+-      across,
+-      row - half,
+-      left,
+-      this.readColumn,
+-    )
+-  }
+-
+-  private measure(column: number, row: number) {
+-    const { cell } = shoreMap
+-    return this.height((column + 0.5) * cell, (row + 0.5) * cell)
+-  }
+-
+-  private readRow = (row: number, column: number) => this.measure(column, row)
+-
+-  private readColumn = (column: number, row: number) => this.measure(column, row)
+-
+   baked(): BakedShore {
+     const { data, levels, column, row } = this
+     return { data, levels, strip: Uint32Array.from(this.strip), column, row }
+@@ -215,10 +126,8 @@ export class ShoreDepth {
+   }
+ 
+   private write(column: number, row: number) {
+-    const { level } = shoreMap
+-    let height = this.rows.find(row, column)
+-    if (Number.isNaN(height)) height = this.columns.find(column, row)
+-    if (Number.isNaN(height)) height = this.measure(column, row)
++    const { cell, level } = shoreMap
++    const height = this.height((column + 0.5) * cell, (row + 0.5) * cell)
+     const at = this.slot(column, row)
+     this.data[at] = THREE.DataUtils.toHalfFloat(bedDepth(height))
+     this.levels[at / 2] = Math.max(-level, Math.min(level, height))
+@@ -246,7 +155,6 @@ export class ShoreDepth {
+     const { most, cut } = waterEdge
+     const position = sheet.getAttribute('position') as THREE.BufferAttribute
+     const corners = position.array
+-    const { itemSize } = position
+     const half = size / 2
+     const reach = waterEdge.span / 2 / cell
+     const west = half - (((this.column % size) + size) % size) + size
+@@ -283,34 +191,24 @@ export class ShoreDepth {
+         }
+       }
+       for (let tip = 2; tip < count - 2; tip += 2) {
+-        const start = used * itemSize
++        const start = used * 3
+         corners[start] = ring[0] ?? 0
+         corners[start + 1] = ring[1] ?? 0
+-        corners[start + itemSize] = ring[tip] ?? 0
+-        corners[start + itemSize + 1] = ring[tip + 1] ?? 0
+-        corners[start + itemSize * 2] = ring[tip + 2] ?? 0
+-        corners[start + itemSize * 2 + 1] = ring[tip + 3] ?? 0
++        corners[start + 3] = ring[tip] ?? 0
++        corners[start + 4] = ring[tip + 1] ?? 0
++        corners[start + 6] = ring[tip + 2] ?? 0
++        corners[start + 7] = ring[tip + 3] ?? 0
+         used += 3
+       }
+     }
+     sheet.setDrawRange(0, used)
+     if (!used) return
+     position.clearUpdateRanges()
+-    position.addUpdateRange(0, used * itemSize)
+-    uploads.spend(used * itemSize * corners.BYTES_PER_ELEMENT)
++    position.addUpdateRange(0, used * 3)
++    uploads.spend(used * 3 * corners.BYTES_PER_ELEMENT)
+     position.needsUpdate = true
+   }
+ 
+-  near(x: number, s: number) {
+-    const { cell } = shoreMap
+-    return (
+-      this.ready &&
+-      !this.adopted &&
+-      Math.abs(Math.floor(x / cell) - this.column) <= shoreAhead.lines &&
+-      Math.abs(Math.floor(s / cell) - this.row) <= shoreAhead.lines
+-    )
+-  }
+-
+   update(x: number, s: number) {
+     const { size, cell } = shoreMap
+     const half = size / 2
+@@ -339,8 +237,6 @@ export class ShoreDepth {
+         uploads.spend(this.data.byteLength)
+       } else this.send(rows[0] ?? 0, rows[1] ?? 0)
+     }
+-    if (across) this.across = Math.sign(across)
+-    if (along) this.along = Math.sign(along)
+     this.column = column
+     this.row = row
+     this.ready = true
+diff --git a/src/game/specimens.ts b/src/game/specimens.ts
+index dfa6a39..6ff9afa 100644
+--- a/src/game/specimens.ts
++++ b/src/game/specimens.ts
+@@ -4,7 +4,6 @@ import { fadedMaterial } from './lod-fade'
+ 
+ export interface Specimen {
+   material: THREE.Material
+-  geometry?: THREE.BufferGeometry
+   instanced?: boolean
+   batched?: boolean
+   tinted?: boolean
+@@ -42,16 +41,15 @@ export function specimens(list: readonly Specimen[]) {
+   const shape = specimenShape(3)
+   const rgbaShape = specimenShape(4)
+   const group = new THREE.Group()
+-  for (const { material, geometry, instanced, batched, tinted, shadowed, rgba, depth } of list) {
+-    const form = geometry ?? (rgba ? rgbaShape : shape)
++  for (const { material, instanced, batched, tinted, shadowed, rgba, depth } of list) {
++    const form = rgba ? rgbaShape : shape
+     const mesh = batched
+       ? batchedSpecimen(form, material)
+       : instanced
+         ? instances(form, material, 1)
+         : new THREE.Mesh(form, material)
+     if (mesh instanceof THREE.InstancedMesh) {
+-      const at = geometry ? new THREE.Matrix4().makeScale(0, 0, 0) : new THREE.Matrix4()
+-      mesh.setMatrixAt(0, at)
++      mesh.setMatrixAt(0, new THREE.Matrix4())
+       if (tinted) mesh.setColorAt(0, new THREE.Color())
+     }
+     mesh.frustumCulled = false
+diff --git a/src/game/steps.ts b/src/game/steps.ts
+index 9be7d06..ee88640 100644
+--- a/src/game/steps.ts
++++ b/src/game/steps.ts
+@@ -9,7 +9,7 @@ export const sliceSize = {
+   parts: 48,
+   indices: 6000,
+   values: 30000,
+-  corners: 6000,
++  corners: 9000,
+ } as const
+ 
+ export function remember<Key, Value>(
+@@ -126,7 +126,7 @@ export function* mergeSteps(
+       const source = (parts[index] as THREE.BufferGeometry).attributes[
+         name
+       ] as THREE.BufferAttribute
+-      if (copied > sliceSize.values || (index && index % sliceSize.parts === 0)) {
++      if (copied > sliceSize.values || (index && index % (sliceSize.parts * 4) === 0)) {
+         copied = 0
+         yield
+       }
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index 94c8e0b..b9f1127 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -137,7 +137,7 @@ import { leapt, StreamPace, StreamPurse, tilesUnder } from './stream-pace'
+ import { screeSteps } from './talus'
+ import { shadesItself, TerrainLight, worldLand } from './terrain-light'
+ import { thicketSteps } from './thicket'
+-import { readSteps, TreePool } from './tree-pool'
++import { TreePool } from './tree-pool'
+ import type { TrunkIndex } from './trunk-index'
+ import { poleSolid, utilitySteps, wireMaterial } from './utility'
+ import {
+@@ -1266,9 +1266,7 @@ export class Terrain {
+         scrub.castShadow = true
+         scrub.customDepthMaterial = this.foliage.shadowMaterial
+         group.add(scrub)
+-        yield
+-        const cells = yield* readSteps(scrub, tileStreaming.treeBatch)
+-        this.trees.adopt(scrub, this.foliage.farPlant(variant, winter), cells)
++        this.trees.adopt(scrub, this.foliage.farPlant(variant, winter))
+         yield
+       }
+       if (!count && !hedge.length) continue
+@@ -1315,9 +1313,7 @@ export class Terrain {
+       trees.castShadow = true
+       trees.customDepthMaterial = this.foliage.shadowMaterial
+       group.add(trees)
+-      yield
+-      const cells = yield* readSteps(trees, tileStreaming.treeBatch)
+-      this.trees.adopt(trees, this.foliage.farPlant(variant, winter), cells)
++      this.trees.adopt(trees, this.foliage.farPlant(variant, winter))
+       yield
+     }
+     if (casters.length) group.userData.casters = packCasters(spacedCasters(casters))
+diff --git a/src/game/traffic.ts b/src/game/traffic.ts
+index 1a25eb3..72799d1 100644
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -3,18 +3,16 @@ import type { Footprint, ObstacleMaterial, Trunk } from './collision'
+ import { layShade, underbodyShadows } from './contact-shadow'
+ import { underRoof } from './crossings'
+ import { fitCar } from './engines'
+-import { farBodiesReady, leanBody } from './far-body'
++import { farBody } from './far-body'
+ import type { Leader } from './following'
+ import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
+ import { lampThreshold, lampWarm } from './lamps'
+ import { ListedBatch } from './listed-batch'
+-import { paced } from './paced'
+ import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
+ import { type RoadSample, roadCoordinates, roadPoint } from './road'
+ import { type RoadBeam, roadBeamLook } from './road-surface'
+ import { sendFirst } from './send-first'
+ import { modelLoader } from './steady-load'
+-import { finished } from './steps'
+ import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
+ import {
+   type CarDress,
+@@ -405,30 +403,13 @@ function spots(value: unknown, count: number): Spot[] {
+   })
+ }
+ 
+-interface Body {
+-  geometries: THREE.BufferGeometry[]
+-  hubs: Spot[]
+-  heads: Spot[]
+-  tails: Spot[]
+-  radius: number
+-  halfWidth: number
+-  halfLength: number
+-  ground: number
+-}
+-
+ export function readBody(scene: THREE.Object3D) {
+-  return finished(bodySteps(scene))
+-}
+-
+-export function* bodySteps(scene: THREE.Object3D): Generator<undefined, Body, undefined> {
+   scene.updateMatrixWorld(true)
+-  const geometries: THREE.BufferGeometry[] = []
+-  for (const name of partNames) {
++  const geometries = partNames.map((name) => {
+     const mesh = scene.getObjectByName(name)
+     if (!(mesh instanceof THREE.Mesh)) throw new Error(`Traffic body lost ${name}`)
+-    geometries.push(flattened(mesh))
+-    yield
+-  }
++    return flattened(mesh)
++  })
+   const far = geometries[4]
+   far?.computeBoundingBox()
+   const box = far?.boundingBox ?? new THREE.Box3(new THREE.Vector3(-0.9), new THREE.Vector3(0.9))
+@@ -441,9 +422,7 @@ export function* bodySteps(scene: THREE.Object3D): Generator<undefined, Body, un
+     const cabin = readCabin(near, hubs[0]?.[2] ?? -1.3)
+     for (const geometry of geometries) {
+       flattenPanels(geometry)
+-      yield
+       sortSurfaces(geometry, cabin, heads, tails)
+-      yield
+     }
+   }
+   return {
+@@ -597,22 +576,14 @@ export class Traffic {
+ 
+   async load(read: (id: string) => Promise<THREE.Object3D> = fetchBody) {
+     this.requested = true
+-    const [scenes] = await Promise.all([
+-      Promise.all(trafficModels.map((model) => read(model.id))),
+-      farBodiesReady(),
+-    ])
+-    return paced(this.assemble(scenes))
+-  }
+-
+-  private *assemble(scenes: readonly THREE.Object3D[]) {
+-    const bodies: Body[] = []
++    const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
++    const bodies: ReturnType<typeof readBody>[] = []
+     for (const scene of scenes) {
+-      const body = yield* bodySteps(scene)
+-      yield
++      const body = readBody(scene)
+       const far = body.geometries[4]
+-      if (far) body.geometries.push(leanBody(far))
++      if (far) body.geometries.push(await farBody(far))
+       bodies.push(body)
+-      yield
++      await new Promise((settle) => setTimeout(settle))
+     }
+     let vertices = 0
+     let indices = 0
+@@ -627,18 +598,14 @@ export class Traffic {
+     batch.castShadow = true
+     batch.receiveShadow = true
+     this.drawOnlyInView(batch)
+-    const shapes: TrafficShape[] = []
+-    for (const { geometries, ...shape } of bodies) {
+-      yield
++    this.shapes = bodies.map(({ geometries, ...shape }) => {
+       const ids = geometries.map((geometry) => batch.addGeometry(geometry))
+       for (const geometry of geometries) geometry.dispose()
+-      shapes.push({
++      return {
+         ...shape,
+         parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0, ids[5] ?? 0],
+-      })
+-    }
+-    this.shapes = shapes
+-    yield
++      }
++    })
+     packTone(tone, {
+       ...calmTone,
+       paint: paint.set(1, 1, 1),
+diff --git a/src/game/tree-pool.test.ts b/src/game/tree-pool.test.ts
+index 2e6cf2e..a2aa94b 100644
+--- a/src/game/tree-pool.test.ts
++++ b/src/game/tree-pool.test.ts
+@@ -1,6 +1,5 @@
+-import { describe, expect, spyOn, test } from 'bun:test'
++import { describe, expect, test } from 'bun:test'
+ import * as THREE from 'three'
+-import { BufferSwap } from './buffer-swap'
+ import { drawRank, rankOf } from './draw-order'
+ import { atlasShift, plantPose } from './foliage'
+ import { groundLayout } from './ground-grid'
+@@ -18,7 +17,6 @@ import {
+   passLayer,
+   placeOf,
+   reachOf,
+-  readSteps,
+   shadeSteps,
+   spans,
+   TreePool,
+@@ -188,24 +186,6 @@ function shades(
+ }
+ 
+ describe('pooled roadside trees', () => {
+-  test('trees whose cells were read while their tile was built are drawn the same and not read again', () => {
+-    const { scene, pool, sources, camera, sun } = stand(11)
+-    const ready = new TreePool(scene)
+-    for (const mesh of sources) ready.adopt(mesh, null, finished(readSteps(mesh, 30)))
+-    const reads = sources.map((mesh) => spyOn(mesh, 'getMatrixAt'))
+-    ready.update(camera, sun)
+-    for (const read of reads) expect(read).not.toHaveBeenCalled()
+-    pool.update(camera, sun)
+-    scene.updateMatrixWorld(true)
+-    for (const pass of ['view', 'mirror', 'shade'] as const) {
+-      const trees = drawn(ready, pass)
+-      const same = drawn(pool, pass)
+-      expect(trees.length).toBeGreaterThan(0)
+-      expect(trees).toHaveLength(same.length)
+-      for (const { world } of trees) expect(found(same, world)).toBeDefined()
+-    }
+-  })
+-
+   test('each tree kind is drawn once per pass instead of once per section', () => {
+     const { pool, camera, sun, shapes } = stand(11)
+     pool.update(camera, sun)
+@@ -1102,9 +1082,6 @@ test('the reflection moves its anchor over a long drive without sending its tree
+     ).sort()
+   }
+   const anchors = new Set<number>()
+-  const swapped = spyOn(BufferSwap.prototype, 'swap')
+-  const taken = spyOn(BufferSwap.prototype, 'take')
+-  const renewed = spyOn(BufferSwap.prototype, 'renew')
+   let most = 0
+   for (let frame = 0; frame < 60 * 60; frame++) {
+     if (frame % 60 === 0) {
+@@ -1154,12 +1131,6 @@ test('the reflection moves its anchor over a long drive without sending its tree
+     }
+   }
+   expect(anchors.size).toBeGreaterThan(2)
+-  expect(swapped).not.toHaveBeenCalled()
+-  expect(taken.mock.results.every(({ value }) => value)).toBe(true)
+-  expect(taken.mock.calls).toHaveLength(2 * (anchors.size - 1))
+-  const laid = renewed.mock.calls.map(([rows]) => rows.reduce((sum, [, count]) => sum + count, 0))
+-  expect(Math.max(...laid)).toBe(treePooling.lay)
+-  for (const spy of [swapped, taken, renewed]) spy.mockRestore()
+   expect(most).toBeLessThan(uploadPace.driving + 300 * 64)
+   pool.dispose()
+   uploads.clear()
+diff --git a/src/game/tree-pool.ts b/src/game/tree-pool.ts
+index 86dd6b7..4252e62 100644
+--- a/src/game/tree-pool.ts
++++ b/src/game/tree-pool.ts
+@@ -15,7 +15,6 @@ export const treePooling = {
+   least: 64,
+   reach: 2048,
+   notice: 500,
+-  lay: 1024,
+   ranges: 32,
+   near: 8,
+   waiting: 128,
+@@ -127,8 +126,6 @@ interface Pool {
+   dirty: number[]
+   waiting: boolean
+   next: THREE.Vector3 | null
+-  key: number
+-  laid: number
+   ahead: Record<'matrices' | 'shift', BufferSwap<THREE.InstancedBufferAttribute>>
+ }
+ 
+@@ -205,11 +202,6 @@ export function placeOf(
+ 
+ export type PlantCells = Map<string, { box: THREE.Box3; members: number[] }>
+ 
+-export interface ReadCells {
+-  cells: PlantCells
+-  shades: PlantCells
+-}
+-
+ function crownLayers(mesh: THREE.InstancedMesh, whole: boolean) {
+   mesh.layers.set(treePooling.mirrorLayer)
+   if (whole) mesh.layers.enable(0)
+@@ -272,13 +264,6 @@ export function* shadeSteps(
+   return cells
+ }
+ 
+-export function* readSteps(mesh: THREE.InstancedMesh, batch: number): Steps<ReadCells> {
+-  const place = placeOf(mesh)
+-  const cells = yield* gridSteps(mesh, place, batch)
+-  yield
+-  return { cells, shades: yield* shadeSteps(mesh, place, batch) }
+-}
+-
+ export function depthOf(box: THREE.Box3, eye: THREE.Vector3, forward: THREE.Vector3) {
+   const { min, max } = box
+   return (
+@@ -365,7 +350,6 @@ export class TreePool {
+   private kinds = new Map<string, Kind>()
+   private next = 0
+   private moved = false
+-  private laying = 0
+   private eye = new THREE.Frustum()
+   private spot = new THREE.Vector3()
+   private sun = new THREE.Frustum()
+@@ -390,25 +374,20 @@ export class TreePool {
+   coverEdges() {
+     this.cores?.refresh()
+   }
+-  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null, read: ReadCells | null = null) {
++  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
+     if (this.sources.has(mesh)) return
+     mesh.layers.disableAll()
+-    const source = this.enter(mesh, far, false)
+-    if (read) this.know(source, read)
++    this.enter(mesh, far, false)
+   }
+   adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells, shades: PlantCells) {
+     if (this.sources.has(mesh)) return
+     const source = this.enter(mesh, null, true)
+     mesh.castShadow = false
+     crownLayers(mesh, false)
+-    this.know(source, { cells, shades })
+-  }
+-  private know(source: Source, { cells, shades }: ReadCells) {
+-    const { mesh } = source
+     source.count = source.shade.count = mesh.count
+     source.matrices = source.shade.matrices = mesh.instanceMatrix.version
+     source.colors = mesh.instanceColor?.version ?? -1
+-    placeOf(mesh, source.crown, source.place)
++    placeOf(mesh, true, source.place)
+     source.cells = this.cellsOf(source, source.cells, cells)
+     this.keepShades(source, shades)
+   }
+@@ -483,7 +462,6 @@ export class TreePool {
+     fogged: number = Number.POSITIVE_INFINITY,
+   ) {
+     this.moved = false
+-    this.laying = treePooling.lay
+     this.parent.updateWorldMatrix(true, false)
+     camera.updateMatrixWorld()
+     this.seen
+@@ -745,7 +723,6 @@ export class TreePool {
+       pool = this.open(kind, pass, total)
+       kind.pools[pass] = pool
+     }
+-    if (pool.next) this.laying -= this.layOn(pool, pool.next, this.laying)
+     if (pool.sign === sign) return
+     pool.sign = sign
+     const grown = !pool.held.size || total > pool.shift.count
+@@ -769,18 +746,14 @@ export class TreePool {
+     if (position.distanceTo(first) < reach - notice) return
+     const cell = picks.find(({ source }) => position.distanceTo(source.place) > reach)
+     if (!cell) return
+-    const { matrices, shift } = pool.ahead
+-    if (!matrices.begin(instanceMatrix, cell.id) || !shift.begin(pool.shift, cell.id)) return
+-    pool.key = cell.id
+-    pool.laid = 0
+-    pool.next = cell.source.place.clone()
+-  }
+-  private layOn(pool: Pool, next: THREE.Vector3, most: number) {
+-    const count = Math.max(0, Math.min(most, pool.owners.length - pool.laid))
+-    if (!count) return 0
+-    this.renew(pool, next, [[pool.laid, count]])
+-    pool.laid += count
+-    return count
++    const next = cell.source.place.clone()
++    pool.next = next
++    pool.ahead.matrices.prepare(instanceMatrix, cell.id, (matrices) => {
++      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { matrices })
++    })
++    pool.ahead.shift.prepare(pool.shift, cell.id, (shifts) => {
++      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { shifts })
++    })
+   }
+   private lie(
+     pool: Pool,
+@@ -815,21 +788,15 @@ export class TreePool {
+     mesh.position.copy(anchor)
+     mesh.updateMatrix()
+     mesh.updateMatrixWorld()
+-    this.layOn(pool, anchor, owners.length)
+-    const matrices = ahead.matrices.take(mesh.instanceMatrix, pool.key)
+-    const shift = ahead.shift.take(pool.shift, pool.key)
+-    if (matrices && shift) {
+-      mesh.instanceMatrix = matrices
+-      pool.shift = shift
+-    } else
+-      for (let slot = 0; slot < owners.length; slot++) {
+-        this.lie(pool, slot, anchor, {
+-          matrices: mesh.instanceMatrix.array,
+-          shifts: pool.shift.array,
+-        })
+-        pool.dirty.push(slot)
+-      }
++    const matrices = mesh.instanceMatrix
++    const { shift } = pool
++    for (let slot = 0; slot < owners.length; slot++)
++      this.lie(pool, slot, anchor, { matrices: matrices.array, shifts: shift.array })
++    mesh.instanceMatrix = ahead.matrices.swap(matrices, owners.length)
++    pool.shift = ahead.shift.swap(shift, owners.length)
+     mesh.geometry.setAttribute('treeShift', pool.shift)
++    if (mesh.instanceMatrix === matrices || pool.shift === shift)
++      for (let slot = 0; slot < owners.length; slot++) pool.dirty.push(slot)
+   }
+   private strayed(pool: Pool, anchor: THREE.Vector3) {
+     if (!pool.held.size) return true
+@@ -841,8 +808,6 @@ export class TreePool {
+   }
+   private empty(pool: Pool) {
+     pool.next = null
+-    pool.ahead.matrices.drop()
+-    pool.ahead.shift.drop()
+     pool.held.clear()
+     pool.owners.length = 0
+     pool.seats.length = 0
+@@ -1016,8 +981,6 @@ export class TreePool {
+       dirty: [],
+       waiting: false,
+       next: null,
+-      key: 0,
+-      laid: 0,
+       ahead: { matrices: new BufferSwap(16), shift: new BufferSwap(2) },
+     }
+     this.grow(pool, pass, total)
+diff --git a/src/game/tyre-trail.ts b/src/game/tyre-trail.ts
+index ec8ceb2..9e0c197 100644
+--- a/src/game/tyre-trail.ts
++++ b/src/game/tyre-trail.ts
+@@ -1,5 +1,4 @@
+ import * as THREE from 'three'
+-import { liveSpans } from './live-spans'
+ import { pinToWorld } from './origin'
+ import type { WheelState } from './suspension'
+ 
+@@ -169,12 +168,8 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
+     const values = this.position.array
+     for (let at = 2; at < values.length; at += 3) values[at] = (values[at] ?? 0) + shift
+     this.position.clearUpdateRanges()
+-    const drawn = Math.ceil(this.mesh.geometry.drawRange.count / 6)
+-    const born = this.born.array
+-    const oldest = this.clock.value - trailLayout.fadeTo
+-    const spans = liveSpans(drawn, (quad) => (born[quad * 4] as number) >= oldest)
+-    for (const [quad, count] of spans) this.position.addUpdateRange(quad * 12, count * 12)
+-    if (spans.length) this.position.needsUpdate = true
++    this.position.addUpdateRange(0, values.length)
++    this.position.needsUpdate = true
+     for (const track of this.tracks) if (track) track.z += shift
+   }
+ 
+diff --git a/src/game/water.test.ts b/src/game/water.test.ts
+index 65ce34d..bf9fc37 100644
+--- a/src/game/water.test.ts
++++ b/src/game/water.test.ts
+@@ -3,7 +3,7 @@ import * as THREE from 'three'
+ import { atmosphereProfile } from './atmosphere'
+ import { landscapeIds, landscapeProfiles } from './landscapes'
+ import { originLayout, originSteps } from './origin'
+-import { bedDepth, ShoreDepth, shoreAhead, shoreMap, touchesShore, waterEdge } from './shore-depth'
++import { bedDepth, ShoreDepth, shoreMap, touchesShore, waterEdge } from './shore-depth'
+ import { uploads } from './upload-desk'
+ import {
+   bankTone,
+@@ -791,59 +791,3 @@ test('a shore map that moves sideways takes its bytes out of the budget of that
+   shore.dispose()
+   uploads.clear()
+ })
+-
+-test('the shore map looks ahead so that a new line is read before it is needed', () => {
+-  let calls = 0
+-  const height = (x: number, s: number) => {
+-    calls++
+-    return Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
+-  }
+-  const seen = new ShoreDepth(height)
+-  const plain = new ShoreDepth(height)
+-  const drive = (shore: ShoreDepth, frame: number) =>
+-    shore.update(Math.sin(frame / 90) * 60, frame * 1.16)
+-  let late = 0
+-  let all = 0
+-  for (let frame = 0; frame < 900; frame++) {
+-    calls = 0
+-    drive(seen, frame)
+-    if (frame) late += calls
+-    calls = 0
+-    seen.foresee()
+-    expect(calls).toBeLessThanOrEqual(shoreAhead.cells)
+-    calls = 0
+-    drive(plain, frame)
+-    if (frame) all += calls
+-  }
+-  expect(late).toBeLessThan(all / 5)
+-  expect(seen.baked()).toEqual(plain.baked())
+-  seen.dispose()
+-  plain.dispose()
+-})
+-
+-test('the shore map waits one frame when the origin steps, and shows the same afterwards', () => {
+-  const height = (x: number, s: number) => Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
+-  const steps = originSteps.value
+-  const water = new Water(new THREE.Scene(), height)
+-  const shore = water.shore as ShoreDepth
+-  try {
+-    water.update(0, 1000, 0)
+-    const center = shore.center.clone()
+-    originSteps.value += 1
+-    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
+-    expect(shore.center).toEqual(center)
+-    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
+-    const plain = new ShoreDepth(height)
+-    plain.update(shoreMap.cell, 1000 + shoreMap.cell)
+-    expect(shore.center).toEqual(plain.center)
+-    expect(shore.baked().data).toEqual(plain.baked().data)
+-    originSteps.value += 1
+-    water.update(500, 9000, 0)
+-    plain.update(500, 9000)
+-    expect(shore.center).toEqual(plain.center)
+-    plain.dispose()
+-  } finally {
+-    originSteps.value = steps
+-    water.dispose()
+-  }
+-})
+diff --git a/src/game/water.ts b/src/game/water.ts
+index 53a8fed..98094fc 100644
+--- a/src/game/water.ts
++++ b/src/game/water.ts
+@@ -440,7 +440,7 @@ void main() {
+ 
+ function shoreSheet() {
+   const geometry = new THREE.BufferGeometry()
+-  const corners = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 2), 2)
++  const corners = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 3), 3)
+   corners.setUsage(THREE.DynamicDrawUsage)
+   geometry.setAttribute('position', corners)
+   geometry.setDrawRange(0, 0)
+@@ -455,8 +455,6 @@ export class Water {
+   private reflectionStrength = { value: 0 }
+   private reflectionBlur = { value: 0 }
+   shore: ShoreDepth | null
+-  private steps = originSteps.value
+-  private traced = false
+   private hue = { h: 0, s: 0, l: 0 }
+   private tint = new THREE.Color()
+   constructor(scene: THREE.Scene, height?: (x: number, s: number) => number) {
+@@ -533,11 +531,7 @@ void main() {
+     this.mesh.position.x = x
+     this.mesh.position.z = -s
+     if (this.shore) {
+-      const stepped = originSteps.value !== this.steps
+-      this.steps = originSteps.value
+-      const held = stepped && this.shore.near(x, s)
+-      if (!held && this.shore.update(x, s)) this.traced = false
+-      this.shore.foresee()
++      if (this.shore.update(x, s)) this.shore.outline(this.film.geometry)
+       this.mesh.material.uniforms.shoreCenter?.value.set(
+         this.shore.center.x,
+         this.shore.center.y - originAlong(),
+@@ -546,10 +540,6 @@ void main() {
+       this.film.position.y = this.shore.center.y - s
+       if (this.mesh.material.uniforms.shoreReady) this.mesh.material.uniforms.shoreReady.value = 1
+       this.film.visible = this.mesh.material.uniforms.frozen?.value === 0
+-      if (this.film.visible && !this.traced) {
+-        this.traced = true
+-        this.shore.outline(this.film.geometry)
+-      }
+     }
+     if (this.mesh.material.uniforms.time) this.mesh.material.uniforms.time.value = time
+   }
