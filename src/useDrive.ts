@@ -25,6 +25,7 @@ import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
+import { explainFailure, startWords } from './start-failure'
 import { TelemetryStore } from './telemetry'
 
 if (typeof document !== 'undefined') summonScout()
@@ -304,6 +305,11 @@ export function useDrive() {
     if (!canvas.current) return
     let rendered = false
     let shown = ''
+    let left = false
+    const explain = async (usual: string) => {
+      const words = await explainFailure(usual)
+      if (!left) setError(words)
+    }
     setReady(false)
     const odometer = new Odometer(storage())
     lifetime.set(odometer.shown)
@@ -333,8 +339,7 @@ export function useDrive() {
       instance.onCalm = () => {
         if (!instance.qualityChosen) visit.calm()
       }
-      instance.onError = () =>
-        setError('The renderer could not prepare the road. Reload to try again.')
+      instance.onError = () => void explain(startWords.road)
       instance.onState = (state) => {
         if (!rendered) {
           rendered = true
@@ -374,11 +379,10 @@ export function useDrive() {
         if (action === 'garageSkip') handlers.current.skipGarage()
       }
     } catch {
-      setError(
-        'The road needs WebGL to render. Enable hardware acceleration in your browser, then reload to try again.',
-      )
+      void explain(startWords.graphics)
     }
     return () => {
+      left = true
       odometer.keep()
       window.removeEventListener('pagehide', keepOdometer)
       document.removeEventListener('visibilitychange', keepOdometer)
