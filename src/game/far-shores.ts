@@ -218,8 +218,11 @@ export class FarShores {
     yield
     const count = chosen.reduce((sum, entry) => sum + entry.position.length, 0)
     const position = new Float32Array(count)
+    yield
     const normal = new Float32Array(count)
+    yield
     const color = new Float32Array(count)
+    yield
     let offset = 0
     let copied = 0
     for (const entry of chosen) {

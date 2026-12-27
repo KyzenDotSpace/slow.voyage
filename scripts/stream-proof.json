@@ -1,0 +1,78 @@
+{
+  "alpine": {
+    "waterfalls": "593111a8",
+    "open tile 3": "cb9103bf",
+    "tunnel tile 71": "b9a3413d",
+    "bridge tile 108": "f04324f4",
+    "landmark tile 7": "4e48bbef",
+    "farm tile 79": "d112310e",
+    "waterfall tile 62": "42bfe653",
+    "ground node": "1953e9a0",
+    "scenery node": "a3de43bd",
+    "garage": "83e28fc5"
+  },
+  "canyon": {
+    "waterfalls": "0400064c",
+    "open tile 3": "e08500b3",
+    "bridge tile 79": "b8ff1a61",
+    "tunnel tile 229": "e055eec4",
+    "landmark tile 5": "c8955a32",
+    "farm tile 49": "94c134a3",
+    "ground node": "d0534131",
+    "scenery node": "a72dfb07",
+    "garage": "13c91afe"
+  },
+  "desert": {
+    "waterfalls": "0400064c",
+    "open tile 3": "4cb00464",
+    "landmark tile 3": "4cb00464",
+    "farm tile 49": "48fcec89",
+    "ground node": "58fc536b",
+    "scenery node": "c73ca055",
+    "garage": "eec2ba93"
+  },
+  "fjord": {
+    "waterfalls": "e23e8d19",
+    "open tile 3": "20a18288",
+    "bridge tile 66": "3387c6d5",
+    "tunnel tile 314": "01e7ad09",
+    "landmark tile 8": "396c5ed4",
+    "farm tile 13": "56da6841",
+    "waterfall tile 22": "3d7f5d4f",
+    "ground node": "152dc67e",
+    "scenery node": "532527a6",
+    "garage": "2b37fea1"
+  },
+  "forest": {
+    "waterfalls": "bd46c867",
+    "open tile 3": "e0659ff5",
+    "tunnel tile 104": "aa9a69e7",
+    "bridge tile 189": "0bf65e3d",
+    "landmark tile 6": "ce87d85d",
+    "waterfall tile 17": "8dda11fd",
+    "ground node": "9cba3232",
+    "scenery node": "cbe99324",
+    "garage": "35f51403"
+  },
+  "highlands": {
+    "waterfalls": "0400064c",
+    "open tile 3": "2b219281",
+    "bridge tile 113": "e3e8e508",
+    "landmark tile 5": "fb8c0b0f",
+    "farm tile 5": "fb8c0b0f",
+    "ground node": "b9e8869e",
+    "scenery node": "6c7401b2",
+    "garage": "e9000c81"
+  },
+  "jungle": {
+    "waterfalls": "8a59d358",
+    "open tile 3": "02212e6c",
+    "bridge tile 65": "77cf8dbe",
+    "tunnel tile 143": "da70acee",
+    "landmark tile 8": "0151557c",
+    "waterfall tile 77": "b4b4ac83",
+    "ground node": "a192d571",
+    "scenery node": "6478079b",
+    "garage": "2e4f5583"
+  }
+}

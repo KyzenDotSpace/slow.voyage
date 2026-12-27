@@ -1,7 +1,17 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { guardRailMaterial, guardRails, railLook, railProfile } from './guard-rail'
-import { guardrailAt, roadLayout } from './road'
+import {
+  guardRailMaterial,
+  guardRailSteps,
+  guardRails,
+  railHash,
+  railLook,
+  railProfile,
+  railRoom,
+  railWear,
+} from './guard-rail'
+import { guardrailAt, roadCoordinates, roadLayout, roadLevel } from './road'
+import { finished } from './steps'
 import { defaults, World } from './world'
 
 test('the rail is a W beam with two crests facing the road and a recessed valley', () => {
@@ -73,4 +83,97 @@ test('the rail material is weathered galvanised steel that mirrors its surroundi
   expect(shader.vertexShader).toContain('railPosition = (modelMatrix * vec4(position, 1.0)).xyz;')
   expect(material.customProgramCacheKey()).toBe('galvanised-rail-spangle-grime')
   material.dispose()
+})
+
+test('sheets overlap at every post, dents bend away from the road and posts go into the ground', () => {
+  const world = new World({ ...defaults, landscape: 'alpine', seed: 3 })
+  const { railOffset } = world.roadway
+  const span = roadLayout.railSegmentLength
+  let sheets = 0
+  let dents = 0
+  let posts = 0
+  for (let start = 0; start < 6000; start += 120)
+    for (const part of guardRails(world, start, 120)) {
+      const position = part.getAttribute('position')
+      const places = Array.from({ length: position.count }, (_, index) => ({
+        ...roadCoordinates(world, position.getX(index), start - position.getZ(index)),
+        y: position.getY(index),
+      }))
+      const along = places.map(({ s }) => s)
+      const reach = Math.max(...along) - Math.min(...along)
+      const crest = railProfile.findIndex(([, offset]) => offset === 0)
+      const wide = position.count / railProfile.length
+      if (Number.isInteger(wide) && wide >= 2 && reach > span - 0.5) {
+        sheets++
+        expect(reach).toBeGreaterThan(span + railWear.lap.reach)
+        const row = places.slice(crest * wide, (crest + 1) * wide)
+        const deepest = Math.max(...row.map(({ distance }) => Math.abs(distance) - railOffset))
+        expect(deepest).toBeLessThan(railWear.dent.deep[1] + 0.005)
+        if (deepest > railWear.dent.deep[0] * 0.4) dents++
+      }
+      if (position.count !== 24 || reach > 0.2) continue
+      posts++
+      const low = places.reduce((lowest, place) => (place.y < lowest.y ? place : lowest))
+      expect(low.y).toBeLessThan(
+        roadLevel(low.road, low.distance, world.roadway) - railWear.sunk + 0.02,
+      )
+    }
+  expect(sheets).toBeGreaterThan(20)
+  expect(posts).toBeGreaterThan(sheets)
+  expect(dents).toBeGreaterThan(0)
+  expect(dents).toBeLessThan(sheets * 0.4)
+})
+
+test('sheets differ in tone and never follow a short pattern', () => {
+  const tones = Array.from({ length: 200 }, (_, index) => railHash(index * 5, 1, 1))
+  for (let period = 1; period < 40; period++) {
+    let same = 0
+    for (let index = period; index < tones.length; index++)
+      if (Math.abs((tones[index] ?? 0) - (tones[index - period] ?? 0)) < 0.05) same++
+    expect(same / (tones.length - period)).toBeLessThan(0.25)
+  }
+})
+
+test('the turned down end of a rail always reaches into the ground', () => {
+  const world = new World({ ...defaults, landscape: 'highlands', seed: 42 })
+  let ends = 0
+  for (let start = 0; start < 6000; start += 120)
+    for (const part of guardRails(world, start, 120)) {
+      const position = part.getAttribute('position')
+      if (position.count !== railProfile.length * 2) continue
+      const sides = [0, 1].map((column) => {
+        const x = position.getX(column)
+        const s = start - position.getZ(column)
+        return { s, over: position.getY(column) - world.height(x, s) }
+      })
+      if (Math.abs((sides[0]?.s ?? 0) - (sides[1]?.s ?? 0)) > 4) continue
+      ends++
+      expect(Math.min(...sides.map(({ over }) => over))).toBeLessThan(0)
+    }
+  expect(ends).toBeGreaterThan(10)
+})
+
+test('every tile fills the same least room so the shared rail batch is not split', () => {
+  const world = new World({ ...defaults, landscape: 'canyon', seed: 42 })
+  let built = 0
+  let padded = 0
+  for (let start = 0; start < 2400; start += 120) {
+    const parts = finished(guardRailSteps(world, start, 120))
+    if (!parts.length) continue
+    built++
+    const total = (read: (part: THREE.BufferGeometry) => number) =>
+      parts.reduce((sum, part) => sum + read(part), 0)
+    expect(total((part) => part.getAttribute('position').count)).toBeGreaterThanOrEqual(
+      railRoom.vertices,
+    )
+    expect(total((part) => part.index?.count ?? 0)).toBeGreaterThanOrEqual(railRoom.indices)
+    const last = parts.at(-1)
+    if (new Set(last?.index?.array).size !== 1) continue
+    padded++
+    expect(Object.keys(last?.attributes ?? {}).sort()).toEqual(
+      Object.keys(parts[0]?.attributes ?? {}).sort(),
+    )
+  }
+  expect(built).toBeGreaterThan(5)
+  expect(padded).toBeGreaterThan(0)
 })

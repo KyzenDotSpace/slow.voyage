@@ -3,7 +3,8 @@ import { crossingClearing } from './crossings'
 import { smoothStep } from './field'
 import { landscapeIds } from './landscapes'
 import { guardrailAt, roadLayout, roadPoint, roadways } from './road'
-import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
+import { remember, type Steps } from './steps'
+import { asWaterfallsAsked, readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
 import { angleDifference, clamp, random, shoreHeight, type World } from './world'
 
 export interface Garage {
@@ -70,9 +71,14 @@ export function mayHoldGarage(stretch: number, s: number, reach: number) {
   return s >= start - reach && s <= start + span * length + reach
 }
 
-export function garageBeside(world: World, s: number) {
+export function garageAsked(s: number) {
   const stretch = Math.floor(s / garageLayout.stretch)
-  if (!mayHoldGarage(stretch, s, padLayout.reach)) return null
+  return mayHoldGarage(stretch, s, padLayout.reach) ? stretch : null
+}
+
+export function garageBeside(world: World, s: number) {
+  const stretch = garageAsked(s)
+  if (stretch === null) return null
   const garage = stretchGarage(world, stretch)
   return garage && Math.abs(s - garage.s) <= padLayout.reach ? garage : null
 }
@@ -163,13 +169,18 @@ function siteGrade(world: World, s: number) {
   return grade
 }
 
-function siteHeights(world: World, s: number, side: 1 | -1) {
+function* siteHeightSteps(
+  world: World,
+  s: number,
+  side: 1 | -1,
+): Steps<{ pad: number; highest: number; lowest: number }> {
   const road = world.road(s)
   const frame = kerbFrame(world, s, side, road.y)
   const pad = world.road(s + garageLayout.bay.u * Math.cos(road.yaw)).y - roadLayout.surfaceRecess
   let highest = Number.NEGATIVE_INFINITY
   let lowest = Number.POSITIVE_INFINITY
   for (const u of siteSpan) {
+    yield
     for (const v of [4, 7, 11, 14, 17, 20.5]) {
       const point = garagePoint(frame, u, v)
       const height = world.natural(point.x, point.s)
@@ -201,26 +212,26 @@ function advanceGarage(world: World, stretch: number, deadline: number) {
   const known = memory.stretches.get(stretch)
   if (known !== undefined) return known
   if (memory.active.has(stretch)) return null
-  let search = memory.searches.get(stretch)
-  if (!search) {
-    search = searchGarage(world, stretch)
-    memory.searches.set(stretch, search)
-  }
-  let step: IteratorResult<undefined, Garage | null>
+  const search = memory.searches.get(stretch) ?? searchGarage(world, stretch)
+  memory.searches.set(stretch, search)
   memory.active.add(stretch)
-  try {
-    for (;;) {
-      step = search.next()
-      if (step.done) break
-      if (performance.now() >= deadline) return undefined
+  const step = asWaterfallsAsked(world, stretch, () => {
+    try {
+      for (;;) {
+        const next = search.next()
+        if (next.done || performance.now() >= deadline) return next
+      }
+    } finally {
+      memory.active.delete(stretch)
     }
-  } finally {
-    memory.active.delete(stretch)
-  }
+  })
+  if (!step.done) return undefined
   memory.searches.delete(stretch)
-  if (memory.stretches.size >= garageLayout.remembered) memory.stretches.clear()
-  memory.stretches.set(stretch, step.value)
-  return step.value
+  return remember(memory.stretches, stretch, step.value, garageLayout.remembered)
+}
+
+export function garageResolved(world: World, stretch: number, deadline: number) {
+  return advanceGarage(world, stretch, deadline) !== undefined
 }
 
 export function searchingGarage() {
@@ -258,19 +269,23 @@ function* searchGarage(
     const side: 1 | -1 = rng() > 0.5 ? 1 : -1
     const turn = Math.abs(angleDifference(world.road(s + 25).yaw, world.road(s - 25).yaw))
     if (turn > 0.16) continue
+    yield
     const grade = siteGrade(world, s)
     if (grade > garageLayout.grade) continue
     let railed = false
-    for (let along = -30; along <= 30; along += 5)
+    for (let along = -30; along <= 30; along += 5) {
+      yield
       if (guardrailAt(world, s + along, side)) railed = true
+    }
     if (railed) continue
-    const heights = siteHeights(world, s, side)
+    const heights = yield* siteHeightSteps(world, s, side)
     if (heights.lowest < shoreHeight + 0.6 || heights.pad < shoreHeight + 0.6) continue
     const rise = heights.highest - heights.pad
     const dip = heights.pad - heights.lowest
     if (rise > garageLayout.rise || dip > garageLayout.dip) continue
     const centre = roadPoint(world.road(s), s, side * (15 + world.roadway.widening))
     yield* readyWaterfalls(world, s)
+    yield
     if (waterfallClearing(waterfallsNear(world, s), centre.x, centre.s)) continue
     const score = turn * 20 + Math.max(0, rise) + Math.max(0, dip) * 0.5 + grade
     if (!best || score < best.score) {

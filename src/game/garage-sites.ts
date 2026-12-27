@@ -1,32 +1,52 @@
 import * as THREE from 'three'
-import type { Trunk } from './collision'
-import { buildGarage, type GarageMaterials, garageMaterials } from './garage-building'
-import type { BayRig } from './garage-rig'
+import {
+  type BuiltGarage,
+  type GarageMaterials,
+  garageMaterials,
+  garageSteps,
+} from './garage-building'
 import { stepDoor } from './garage-rig'
-import { type Garage, type GarageFrame, garageLayout, garagesNear } from './garages'
+import { type Garage, garageLayout, garagesNear } from './garages'
 import type { Specimen } from './specimens'
+import { finished, type Steps } from './steps'
 import type { World } from './world'
 
-export const garageStreaming = { reach: 650, keep: 800, footprint: 48 } as const
+export const garageStreaming = {
+  reach: 650,
+  lead: 300,
+  keep: 800,
+  footprint: 48,
+  budget: 0.5,
+} as const
 
-interface Built {
+interface Built extends BuiltGarage {
   garage: Garage
-  group: THREE.Group
-  trunks: Trunk[]
-  frame: GarageFrame
-  rig: BayRig
+}
+
+interface Raising {
+  garage: Garage
+  steps: Steps<BuiltGarage>
+  made: BuiltGarage | null
+}
+
+function clearParts(group: THREE.Group) {
+  group.traverse((part) => {
+    if (part instanceof THREE.Mesh) part.geometry.dispose()
+  })
 }
 
 export class GarageSites {
-  materials: GarageMaterials = garageMaterials()
   built = new Map<number, Built>()
+  private raising: Raising | null = null
   constructor(
     private scene: THREE.Scene,
     private world: World,
+    public materials: GarageMaterials = garageMaterials(),
   ) {}
   refresh() {
     for (const site of this.built.values()) this.retire(site)
     this.built.clear()
+    this.drop()
   }
   update(s: number, dark: number, dt = 0, floor = Number.NEGATIVE_INFINITY) {
     for (const site of this.built.values()) stepDoor(site.rig, dt)
@@ -34,10 +54,11 @@ export class GarageSites {
     for (const garage of garagesNear(this.world, s, garageStreaming.reach)) {
       if (Math.abs(garage.s - s) > garageStreaming.reach || this.built.has(garage.id)) continue
       if (garage.s < gone) continue
-      const made = buildGarage(this.world, garage, this.materials)
+      const made = this.raise(garage)
       this.scene.add(made.group)
       this.built.set(garage.id, { garage, ...made })
     }
+    this.prepare(s, gone)
     for (const [id, site] of this.built)
       if (Math.abs(site.garage.s - s) > garageStreaming.keep || site.garage.s < gone) {
         this.retire(site)
@@ -48,6 +69,35 @@ export class GarageSites {
     glow.emissiveIntensity = 0.6 + dark * 2.4
     sign.emissiveIntensity = 0.15 + dark * 1.1
     pool.opacity = dark * 0.16
+  }
+  private begin(garage: Garage) {
+    if (this.raising?.garage === garage) return this.raising
+    this.drop()
+    this.raising = { garage, steps: garageSteps(this.world, garage, this.materials), made: null }
+    return this.raising
+  }
+  private raise(garage: Garage) {
+    const { made, steps } = this.begin(garage)
+    this.raising = null
+    return made ?? finished(steps)
+  }
+  private drop() {
+    if (this.raising?.made) clearParts(this.raising.made.group)
+    this.raising = null
+  }
+  private prepare(s: number, gone: number) {
+    const { reach, lead, budget } = garageStreaming
+    const garage = garagesNear(this.world, s + reach + lead / 2, lead / 2).find(
+      (site) => site.s > s + reach && site.s <= s + reach + lead && site.s >= gone,
+    )
+    if (!garage || this.built.has(garage.id)) return
+    const raising = this.begin(garage)
+    const deadline = performance.now() + budget
+    while (!raising.made) {
+      const step = raising.steps.next()
+      if (step.done) raising.made = step.value
+      if (performance.now() >= deadline) return
+    }
   }
   specimens(): Specimen[] {
     const { body, apron, glass, glow, sign, pool } = this.materials
@@ -65,9 +115,7 @@ export class GarageSites {
   }
   private retire(site: Built) {
     site.group.removeFromParent()
-    site.group.traverse((part) => {
-      if (part instanceof THREE.Mesh) part.geometry.dispose()
-    })
+    clearParts(site.group)
   }
   dispose() {
     this.refresh()

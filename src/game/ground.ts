@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { boreReach, type Crossing, crossingAt, crossingLayout, crossingSpan } from './crossings'
+import { farGround, farGroundShader } from './far-ground'
 import {
   fieldKeptShader,
   fieldNoiseLayout,
@@ -538,6 +539,10 @@ export const cutLook = {
   bed: 0.55,
   dip: 0.05,
   warp: 1.2,
+  climb: 1.5,
+  earth: 0.4,
+  green: [0.02, 0.1],
+  olive: [0.8, 1.2],
   parting: 0.22,
   partingShade: 0.5,
   lip: 0.18,
@@ -783,7 +788,7 @@ const wideFault = `fieldPosition * 0.036 + vec2(fieldHeight * 0.004, 3.7), ${alo
 const wideSpeckle = `${shifted(11, 3.1, 8.7)}, ${along(11)}`
 const wideWarp = `fieldPosition * 4.0, ${along(4)}`
 const wideRag = `fieldPosition * ${sheerLook.ragScale.toFixed(2)} + vec2(fieldHeight * 0.7, 5.3), ${along(sheerLook.ragScale)}`
-const wideBank = `${shifted(2.4, 19.1, 3.7)}, ${along(2.4)}`
+const wideBank = `${shifted(2.4, 19.1, 3.7)} + vec2(fieldHeight * ${cutLook.climb.toFixed(1)}), ${along(2.4)}`
 const [, [, middleWeight], [, fineWeight]] = fieldNoiseLayout.octaves
 const patchDetail = Math.hypot(middleWeight, fineWeight)
 
@@ -968,6 +973,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.fieldUniforms, {
         corridorSpan: this.corridorSpan,
+        farGround,
         originSteps,
       })
       shader.vertexShader = shader.vertexShader.replace(
@@ -979,6 +985,7 @@ attribute float bankHeight;
 #ifdef FIELD_OPEN
 attribute float corridorOffset;
 varying float fieldCorridorOffset;
+${farGroundShader}
 #endif
 varying vec2 fieldPosition;
 varying vec3 fieldNormal;
@@ -1011,6 +1018,7 @@ fieldSlope = clamp((1.0 - abs(fieldNormal.y)) * 2.0, 0.0, 1.0);
 ${wideVertex}
 #ifdef FIELD_OPEN
 fieldCorridorOffset = corridorOffset;
+transformed.y -= farSunk(vec3(fieldPosition.x, fieldHeight, fieldPosition.y));
 #endif`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -1110,9 +1118,10 @@ float cutFace = smoothstep(0.06, 0.32, fieldSlope)
   * (1.0 - smoothstep(6.0, 13.0, fieldRoadDistance))
   * smoothstep(0.15, 1.8, fieldBankHeight);
 float bankPatch = 0.0;
+float grassPocket = 0.0;
 if (cutFace > 0.0) {
   bankPatch = ${handedOver('fieldWideCover.w', `fieldBroadAt(${wideBank})`)} + ${kept('Fine', wideBank, 5)};
-  float grassPocket = (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * smoothstep(0.25, 0.55, bankPatch);
+  grassPocket = (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * smoothstep(0.25, 0.55, bankPatch);
   cutFace *= 1.0 - grassPocket * 0.88;
 }
 rockBlend = max(rockBlend, cutFace);
@@ -1155,26 +1164,32 @@ if (sheerFace > 0.0) {
 }
 float earthBlend = cutFace * (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * bankPatch;
 float cutRock = cutFace * (1.0 - sheerFace) * (1.0 - earthBlend) * (1.0 - smoothstep(${cutLook.detail[0].toFixed(1)}, ${cutLook.detail[1].toFixed(1)}, fieldReach));
-float cutHash = 0.0;
-float cutFade = 0.0;
-float cutParting = 0.0;
-float cutLip = 0.0;
-float cutJoint = 0.0;
 float cutMoss = 0.0;
+vec3 cutLayers = vec3(1.0);
 if (cutRock > 0.0) {
-  float cutLift = fieldHeight + (fieldWideFace.z - 0.5) * ${cutLook.warp.toFixed(2)} + fieldPosition.x * ${cutLook.dip.toFixed(3)};
-  float cutCourse = cutLift / ${cutLook.bed.toFixed(2)};
-  float cutIndex = floor(cutCourse);
-  float cutInside = fract(cutCourse);
-  cutHash = fract(sin(cutIndex * 12.9898 + 4.1) * 43758.5453);
-  cutFade = 1.0 - smoothstep(0.25, 0.8, fwidth(cutCourse));
-  cutParting = 1.0 - smoothstep(0.0, ${cutLook.parting.toFixed(2)}, cutInside);
-  cutLip = smoothstep(1.0 - ${cutLook.lip.toFixed(2)}, 1.0, cutInside);
-  vec2 cutAlong = vec2((fieldPosition.x + fieldPosition.y) * ${cutLook.joint.toFixed(2)}, cutIndex * 1.37 + cutHash * 5.0);
-  float cutJointNoise = cutHash >= 0.35 && cutFade > 0.0 ? fieldVariationAt(cutAlong, vec2(${cutLook.joint.toFixed(2)}, 0.0)) : 0.0;
-  cutJoint = (1.0 - smoothstep(0.0, ${cutLook.jointWidth.toFixed(3)}, abs(cutJointNoise - 0.5))) * step(0.35, cutHash) * cutFade;
   float cutUp = smoothstep(${cutLook.mossUp[0].toFixed(2)}, ${cutLook.mossUp[1].toFixed(2)}, normalize(fieldNormal).y);
-  cutMoss = smoothstep(0.55, 0.75, fieldWideFace.w * 0.7 + cutUp * 0.45 + (cutParting + cutJoint) * 0.2) * (1.0 - fieldFrost) * cutRock;
+  float cutMossy = fieldWideFace.w * 0.7 + cutUp * 0.45;
+  float cutGreen = smoothstep(${cutLook.green[0].toFixed(2)}, ${cutLook.green[1].toFixed(2)}, 1.0 - max(fieldRock.r * ${cutLook.olive[0].toFixed(1)}, fieldRock.b * ${cutLook.olive[1].toFixed(1)}) / max(fieldRock.g, 0.001));
+  float cutBare = 1.0 - max(max(cutGreen, grassPocket), max(smoothstep(0.0, ${cutLook.earth.toFixed(2)}, earthBlend), smoothstep(0.55, 0.75, cutMossy)));
+  float cutGaps = 0.0;
+  if (cutBare > 0.0) {
+    float cutLift = fieldHeight + (fieldWideFace.z - 0.5) * ${cutLook.warp.toFixed(2)} + fieldPosition.x * ${cutLook.dip.toFixed(3)};
+    float cutCourse = cutLift / ${cutLook.bed.toFixed(2)};
+    float cutIndex = floor(cutCourse);
+    float cutInside = fract(cutCourse);
+    float cutHash = fract(sin(cutIndex * 12.9898 + 4.1) * 43758.5453);
+    float cutFade = 1.0 - smoothstep(0.25, 0.8, fwidth(cutCourse));
+    float cutParting = 1.0 - smoothstep(0.0, ${cutLook.parting.toFixed(2)}, cutInside);
+    float cutLip = smoothstep(1.0 - ${cutLook.lip.toFixed(2)}, 1.0, cutInside);
+    vec2 cutAlong = vec2((fieldPosition.x + fieldPosition.y) * ${cutLook.joint.toFixed(2)}, cutIndex * 1.37 + cutHash * 5.0);
+    float cutJointNoise = cutHash >= 0.35 && cutFade > 0.0 ? fieldVariationAt(cutAlong, vec2(${cutLook.joint.toFixed(2)}, 0.0)) : 0.0;
+    float cutJoint = (1.0 - smoothstep(0.0, ${cutLook.jointWidth.toFixed(3)}, abs(cutJointNoise - 0.5))) * step(0.35, cutHash) * cutFade;
+    vec3 cutTint = mix(vec3(${strataLook.cool}), vec3(${strataLook.warm}), cutHash * 0.6 + fieldDrift * 0.4) * (0.9 + cutHash * 0.2);
+    vec3 cutShade = cutTint * (1.0 - ${cutLook.partingShade.toFixed(2)} * cutParting) * (1.0 - ${cutLook.jointShade.toFixed(2)} * cutJoint) * (1.0 + ${cutLook.under.toFixed(2)} * cutLip);
+    cutLayers = mix(vec3(1.0), cutShade, cutRock * cutFade * cutBare);
+    cutGaps = (cutParting + cutJoint) * cutBare;
+  }
+  cutMoss = smoothstep(0.55, 0.75, cutMossy + cutGaps * 0.2) * (1.0 - fieldFrost) * cutRock;
 }
 bool fieldMossy = sheerGreen > 0.0 || cutMoss > 0.0;
 bool fieldSeen = rockBlend < 1.0 || fieldMossy;
@@ -1339,9 +1354,7 @@ if (rockBlend > 0.0) {
   }
 #endif
   if (cutRock > 0.0) {
-    vec3 cutTint = mix(vec3(${strataLook.cool}), vec3(${strataLook.warm}), cutHash * 0.6 + fieldDrift * 0.4) * (0.9 + cutHash * 0.2);
-    vec3 cutShade = cutTint * (1.0 - ${cutLook.partingShade.toFixed(2)} * cutParting) * (1.0 - ${cutLook.jointShade.toFixed(2)} * cutJoint) * (1.0 + ${cutLook.under.toFixed(2)} * cutLip);
-    rockColor *= mix(vec3(1.0), cutShade, cutRock * cutFade);
+    rockColor *= cutLayers;
     rockColor = mix(rockColor, sheerGround * ${cutLook.moss.toFixed(2)} / max(sampledDiffuseColor.rgb, vec3(0.05)), cutMoss);
   }
   if (sheerFace > 0.0) {

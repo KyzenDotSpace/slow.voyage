@@ -14,7 +14,9 @@ import {
   signBoards,
   signFaces,
   signLayout,
+  signLean,
   signPlates,
+  signWear,
 } from './road-signs'
 import { delineatorLook, roadCurvature } from './roadside'
 import { defaults, type Settings, World } from './world'
@@ -199,4 +201,30 @@ test('a field sign carries its rails and clamps on its own post', () => {
   }
   expect(box.max.z + spot.s).toBeCloseTo(0, 5)
   expect(box.min.z + spot.s).toBeLessThan(fieldPost.middle - fieldPost.size / 2)
+})
+
+test('signs lean a touch, darken towards the foot and stand in the ground', () => {
+  const world = new World({ ...defaults, landscape: 'fjord' })
+  const leans = new Set<string>()
+  for (let start = 0; start < 9000; start += 120) {
+    const [sign, ...others] = roadSigns(world, start, 120)
+    if (!sign || others.length) continue
+    const lean = signLean(sign)
+    expect(Math.abs(lean)).toBeLessThanOrEqual(signWear.lean)
+    leans.add(lean.toFixed(5))
+    const { faces, posts } = signBoards(world, start, 120)
+    for (const face of faces) {
+      const position = face.getAttribute('position')
+      const color = face.getAttribute('color')
+      const order = Array.from({ length: position.count }, (_, index) => index).sort(
+        (a, b) => position.getY(a) - position.getY(b),
+      )
+      expect(color.getX(order[0] ?? 0)).toBeLessThanOrEqual(color.getX(order.at(-1) ?? 0))
+      expect(color.getX(order[0] ?? 0)).toBeGreaterThan(0.6)
+    }
+    const [post] = posts
+    if (!post) throw new Error('A sign has no post')
+    expect(local(post, sign, start).min.y).toBeLessThan(-0.3)
+  }
+  expect(leans.size).toBeGreaterThan(2)
 })

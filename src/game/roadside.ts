@@ -4,6 +4,7 @@ import { plateOf, type Trunk } from './collision'
 import { keptClear } from './garages'
 import { sharpness } from './graphics'
 import type { Landscape } from './landscapes'
+import { wornMarker } from './marker-wear'
 import { guardrailAt, roadLevel, roadPoint } from './road'
 import { finished, type Steps } from './steps'
 import { angleDifference, type World } from './world'
@@ -152,25 +153,33 @@ export function* delineatorSteps(
           start,
         ),
       )
+      wornMarker([...posts.slice(-1), ...reflectors.slice(-1)], ground, postHeight, seed, s, side)
     }
   }
   return { posts, reflectors, spots }
 }
 
+interface ChevronSpot {
+  x: number
+  s: number
+  yaw: number
+  side: number
+  ground: number
+  base: number
+  railed: boolean
+}
+
 export function chevronSpots(world: World, start: number, length: number) {
-  const spots: {
-    x: number
-    s: number
-    yaw: number
-    side: number
-    ground: number
-    base: number
-    railed: boolean
-  }[] = []
+  return finished(chevronSpotSteps(world, start, length))
+}
+
+function* chevronSpotSteps(world: World, start: number, length: number): Steps<ChevronSpot[]> {
+  const spots: ChevronSpot[] = []
   const { chevronSpacing, chevronCurve, chevronRail, chevronDeep } = roadsideLayout
   const chevronOffset = roadsideLayout.chevronOffset + world.roadway.widening
   const first = Math.ceil(start / chevronSpacing) * chevronSpacing
   for (let s = first; s < start + length; s += chevronSpacing) {
+    yield
     const curve = roadCurvature(world, s)
     if (Math.abs(curve) < chevronCurve) continue
     const side = Math.sign(curve)
@@ -199,11 +208,20 @@ export function chevronSpots(world: World, start: number, length: number) {
 export const chevronPanel = { top: 1.8, width: 1, height: 0.8, foot: 0.09 }
 
 export function chevrons(world: World, start: number, length: number) {
+  return finished(chevronSteps(world, start, length))
+}
+
+export function* chevronSteps(
+  world: World,
+  start: number,
+  length: number,
+): Steps<{ posts: THREE.BufferGeometry[]; panels: THREE.BufferGeometry[]; feet: Trunk[] }> {
   const posts: THREE.BufferGeometry[] = []
   const panels: THREE.BufferGeometry[] = []
   const feet: Trunk[] = []
   const row = chevronStyles[world.settings.landscape] === 'amber' ? 0.5 : 0
-  for (const spot of chevronSpots(world, start, length)) {
+  for (const spot of yield* chevronSpotSteps(world, start, length)) {
+    yield
     feet.push({
       x: spot.x,
       s: spot.s,

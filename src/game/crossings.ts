@@ -9,6 +9,7 @@ import {
   roadLayout,
   roadPoint,
 } from './road'
+import type { Steps } from './steps'
 
 export type CrossingKind = 'tunnel' | 'bridge'
 export type CrossingStyle = 'stone' | 'steel'
@@ -40,6 +41,7 @@ export const crossingLayout = {
   stretch: 5200,
   margin: 700,
   scan: 20,
+  probed: 8,
   probe: 38,
   straight: 0.45,
   row: 1.25,
@@ -111,7 +113,13 @@ const crossingPlans: Record<
   desert: { tunnel: 0, bridge: 0, style: 'steel', water: false },
 }
 
-const plans = new WeakMap<object, { course: string; stretches: Map<number, Crossing | null> }>()
+interface Plans {
+  course: string
+  stretches: Map<number, Crossing | null>
+  searches: Map<number, Steps<Crossing | null>>
+}
+
+const plans = new WeakMap<object, Plans>()
 
 function angleGap(a: number, b: number) {
   return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
@@ -205,9 +213,15 @@ export function channelPoint(world: CrossingWorld, site: Crossing, distance: num
   }
 }
 
-function outletFrom(world: CrossingWorld, site: Crossing, side: number, level: number) {
+function* outletSteps(
+  world: CrossingWorld,
+  site: Crossing,
+  side: number,
+  level: number,
+): Steps<number | null> {
   const { reach, step, rise, wet } = crossingLayout.bridge.outlet
   for (let away = step * 2; away <= reach; away += step) {
+    if (away % (step * crossingLayout.probed) === 0) yield
     const point = channelPoint(world, site, side * away)
     const ground = world.wild(point.x, point.s)
     if (ground <= wet) return away + step
@@ -216,7 +230,7 @@ function outletFrom(world: CrossingWorld, site: Crossing, side: number, level: n
   return null
 }
 
-function planStretch(world: CrossingWorld, stretch: number): Crossing | null {
+function* planSteps(world: CrossingWorld, stretch: number): Steps<Crossing | null> {
   const plan = crossingPlans[world.settings.landscape]
   let draw = 0
   const roll = () => (latticeValue(stretch, draw++, world.shapeSeed + 7717) + 1) / 2
@@ -231,7 +245,9 @@ function planStretch(world: CrossingWorld, stretch: number): Crossing | null {
   const from = stretch * crossingLayout.stretch + crossingLayout.margin
   const to = (stretch + 1) * crossingLayout.stretch - crossingLayout.margin
   let best = { score: Number.NEGATIVE_INFINITY, s: 0 }
+  let scanned = 0
   for (let s = from; s <= to; s += crossingLayout.scan) {
+    if (scanned++ % crossingLayout.probed === 0) yield
     const reach = length / 2 + flank
     if (angleGap(world.road(s + reach).yaw, world.road(s - reach).yaw) > crossingLayout.straight)
       continue
@@ -268,23 +284,55 @@ function planStretch(world: CrossingWorld, stretch: number): Crossing | null {
     key: stretch,
   }
   if (!wet) return site
-  const left = outletFrom(world, site, -1, level)
-  const right = outletFrom(world, site, 1, level)
+  const left = yield* outletSteps(world, site, -1, level)
+  const right = yield* outletSteps(world, site, 1, level)
   const { inlet } = crossingLayout.bridge.outlet
   if (left !== null || right !== null) return { ...site, outlets: [left ?? inlet, right ?? inlet] }
   return { ...site, water: false, height: lerp(crossingLayout.bridge.depth, roll()) }
 }
 
-export function crossingOn(world: CrossingWorld, stretch: number) {
-  if (stretch < 1) return null
+function plansOf(world: CrossingWorld) {
   let cache = plans.get(world)
   const course = world.course
   if (!cache || cache.course !== course) {
-    cache = { course, stretches: new Map() }
+    cache = { course, stretches: new Map(), searches: new Map() }
     plans.set(world, cache)
   }
-  if (!cache.stretches.has(stretch)) cache.stretches.set(stretch, planStretch(world, stretch))
-  return cache.stretches.get(stretch) ?? null
+  return cache
+}
+
+function advanceCrossing(world: CrossingWorld, stretch: number, deadline: number) {
+  const { stretches, searches } = plansOf(world)
+  const known = stretches.get(stretch)
+  if (known !== undefined) return known
+  const search = searches.get(stretch) ?? planSteps(world, stretch)
+  searches.set(stretch, search)
+  let step = search.next()
+  while (!step.done) {
+    if (performance.now() >= deadline) return undefined
+    step = search.next()
+  }
+  searches.delete(stretch)
+  stretches.set(stretch, step.value)
+  return step.value
+}
+
+export function crossingOn(world: CrossingWorld, stretch: number) {
+  if (stretch < 1) return null
+  const known = plansOf(world).stretches.get(stretch)
+  if (known !== undefined) return known
+  return advanceCrossing(world, stretch, Number.POSITIVE_INFINITY) ?? null
+}
+
+export function prepareCrossings(world: CrossingWorld, from: number, to: number, deadline: number) {
+  const last = Math.floor(to / crossingLayout.stretch)
+  for (
+    let stretch = Math.max(1, Math.floor(from / crossingLayout.stretch));
+    stretch <= last;
+    stretch++
+  )
+    if (advanceCrossing(world, stretch, deadline) === undefined) return false
+  return true
 }
 
 export function crossingAt(world: CrossingWorld, s: number, reach?: number) {

@@ -9,7 +9,19 @@ export const sliceSize = {
   parts: 48,
   indices: 6000,
   values: 30000,
+  corners: 9000,
 } as const
+
+export function remember<Key, Value>(
+  memory: Map<Key, Value>,
+  key: Key,
+  value: Value,
+  most: number,
+) {
+  if (!memory.has(key)) while (memory.size >= most) memory.delete(memory.keys().next().value as Key)
+  memory.set(key, value)
+  return value
+}
 
 export function finished<Result>(steps: Steps<Result>) {
   let step = steps.next()
@@ -127,4 +139,74 @@ export function* mergeSteps(
     merged.setAttribute(name, joined)
   }
   return merged
+}
+
+function* unitSteps(normals: Float32Array): Steps<void> {
+  for (let at = 0; at < normals.length; at += 3) {
+    if (at && at % (sliceSize.corners * 3) === 0) yield
+    const x = normals[at] as number
+    const y = normals[at + 1] as number
+    const z = normals[at + 2] as number
+    const share = 1 / (Math.sqrt(x * x + y * y + z * z) || 1)
+    normals[at] = x * share
+    normals[at + 1] = y * share
+    normals[at + 2] = z * share
+  }
+}
+
+export function* normalSteps(geometry: THREE.BufferGeometry): Steps<void> {
+  const { index } = geometry
+  const position = geometry.getAttribute('position')
+  if (
+    geometry.getAttribute('normal') ||
+    !(position instanceof THREE.BufferAttribute) ||
+    position.itemSize !== 3 ||
+    position.normalized
+  ) {
+    geometry.computeVertexNormals()
+    return
+  }
+  const spots = position.array
+  const corners = index?.array
+  const count = index?.count ?? position.count
+  const normals = new Float32Array(position.count * 3)
+  for (let at = 0; at < count; at += 3) {
+    if (at && at % sliceSize.corners === 0) yield
+    const a = (corners ? (corners[at] as number) : at) * 3
+    const b = (corners ? (corners[at + 1] as number) : at + 1) * 3
+    const c = (corners ? (corners[at + 2] as number) : at + 2) * 3
+    const bx = spots[b] as number
+    const by = spots[b + 1] as number
+    const bz = spots[b + 2] as number
+    const ex = (spots[c] as number) - bx
+    const ey = (spots[c + 1] as number) - by
+    const ez = (spots[c + 2] as number) - bz
+    const fx = (spots[a] as number) - bx
+    const fy = (spots[a + 1] as number) - by
+    const fz = (spots[a + 2] as number) - bz
+    const x = ey * fz - ez * fy
+    const y = ez * fx - ex * fz
+    const z = ex * fy - ey * fx
+    const ax = (normals[a] as number) + x
+    const ay = (normals[a + 1] as number) + y
+    const az = (normals[a + 2] as number) + z
+    const mx = (normals[b] as number) + x
+    const my = (normals[b + 1] as number) + y
+    const mz = (normals[b + 2] as number) + z
+    const nx = (normals[c] as number) + x
+    const ny = (normals[c + 1] as number) + y
+    const nz = (normals[c + 2] as number) + z
+    normals[a] = ax
+    normals[a + 1] = ay
+    normals[a + 2] = az
+    normals[b] = mx
+    normals[b + 1] = my
+    normals[b + 2] = mz
+    normals[c] = nx
+    normals[c + 1] = ny
+    normals[c + 2] = nz
+  }
+  yield
+  yield* unitSteps(normals)
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
 }

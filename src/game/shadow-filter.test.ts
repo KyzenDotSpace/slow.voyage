@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test'
 import { ShaderChunk } from 'three'
-import { planeFittedShadows, planeSlope, shadowPlane } from './shadow-filter'
+import {
+  planeFittedShadows,
+  planeSlope,
+  shadowEdge,
+  shadowKept,
+  shadowPlane,
+} from './shadow-filter'
 
 const original = ShaderChunk.shadowmap_pars_fragment
 
@@ -42,4 +48,23 @@ test('the fitted slope reproduces the depth of a tilted panel at any offset', ()
 test('a panel seen edge on from the light falls back to no slope instead of blowing up', () => {
   expect(planeSlope([0.002, 0.001, 0.3], [0.004, 0.002, 0.1])).toEqual([0, 0])
   expect(shadowPlane.limit).toBeLessThan(0.02)
+})
+
+test('shadows ease out before the edge of the shadow map instead of ending in a line', () => {
+  const fitted = planeFittedShadows(original)
+  expect(fitted).toContain('return mix( 1.0, shadow, shadowIntensity * shadowKept );')
+  expect(shadowEdge.to).toBeLessThan(1)
+  expect(shadowKept(0.5, 0.5)).toBe(1)
+  expect(shadowKept(0.5 + shadowEdge.from / 2, 0.5)).toBe(1)
+  for (const at of [0, 1]) {
+    expect(shadowKept(at, 0.5)).toBe(0)
+    expect(shadowKept(0.5, at)).toBe(0)
+  }
+  let last = 1
+  for (let step = 0; step <= 100; step++) {
+    const kept = shadowKept(0.5 + step / 200, 0.5)
+    expect(kept).toBeLessThanOrEqual(last)
+    expect(last - kept).toBeLessThan(0.1)
+    last = kept
+  }
 })

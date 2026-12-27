@@ -3,19 +3,20 @@ import type { AtmosphereProfile } from './atmosphere'
 import type { Boulder } from './boulders'
 import { instances } from './instances'
 import { nextOrigin } from './origin'
+import { shadowEdge } from './shadow-filter'
 import type { House } from './shores'
 import { StaticGroup } from './static-group'
 import { finished, type Steps, sift } from './steps'
 import { terrainLightFrame, terrainLightMap, terrainLightShader } from './terrain-light'
 
 export const farShadowLook = {
-  peak: 0.62,
-  core: 0.3,
+  peak: 0.78,
+  core: 0.45,
   stretch: 3,
   longest: 40,
   lift: 0.07,
   toward: 0.004,
-  handover: [0.8, 1],
+  handover: [shadowEdge.from, shadowEdge.to],
   steepest: 0.5,
   farthest: [620, 800],
   levels: 2,
@@ -57,11 +58,18 @@ function smooth(from: number, to: number, value: number) {
   return amount * amount * (3 - 2 * amount)
 }
 
-export function shadowFade(across: number, along: number, half: number, sunRise: number) {
+export function shadowFade(
+  across: number,
+  along: number,
+  half: number,
+  sunRise: number,
+  climb = 0,
+) {
   const { handover, steepest, farthest } = farShadowLook
-  const edge = Math.max(Math.abs(across), Math.abs(along) * Math.max(steepest, sunRise)) / half
+  const slant = along * Math.max(steepest, sunRise) + climb * Math.sqrt(1 - sunRise * sunRise)
+  const edge = Math.max(Math.abs(across), Math.abs(slant)) / half
   return (
-    smooth(handover[0], handover[1], edge) *
+    Math.min(1, Math.max(0, (edge - handover[0]) / (handover[1] - handover[0]))) *
     (1 - smooth(farthest[0], farthest[1], Math.hypot(across, along)))
   )
 }
@@ -117,6 +125,22 @@ export function spacedSteps(casters: readonly Caster[]): Steps<Caster[]> {
     return true
   }
   return sift(casters, apart, casterSlices.spaced)
+}
+
+export function groundCaster(
+  { x, s, width, height }: { x: number; s: number; width: number; height: number },
+  ground: number,
+  normal: { x: number; y: number; z: number },
+): Caster {
+  return {
+    x,
+    s,
+    ground,
+    slopeX: -normal.x / normal.y,
+    slopeS: normal.z / normal.y,
+    width,
+    height,
+  }
 }
 
 export function plantCasters(plants: readonly Boulder[]): Caster[] {
@@ -222,6 +246,7 @@ function layShadows(
 interface ShadeUniforms {
   shadeSun: { value: THREE.Vector4 }
   shadeCentre: { value: THREE.Vector4 }
+  shadeLevel: { value: THREE.Vector2 }
 }
 
 const decimal = (value: number) => value.toFixed(4)
@@ -229,26 +254,29 @@ const decimal = (value: number) => value.toFixed(4)
 export const shadeShader = {
   vertexHead: `uniform vec4 shadeSun;
 uniform vec4 shadeCentre;
-varying vec2 vShadeAway;
+uniform vec2 shadeLevel;
+varying vec3 vShadeAway;
 varying vec3 vShadeView;`,
-  vertexBody: `vShadeAway = vec2(0.0);
+  vertexBody: `vShadeAway = vec3(0.0);
 vShadeView = mvPosition.xyz;
 #ifdef USE_INSTANCING
 if (shadeCentre.w > 0.0) {
-  vec2 shadeSpot = (instanceMatrix * vec4(transformed, 1.0)).xz - shadeCentre.xy;
-  vShadeAway = vec2(dot(shadeSpot, vec2(-shadeSun.y, shadeSun.x)), dot(shadeSpot, shadeSun.xy));
+  vec3 shadePlace = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+  vec2 shadeSpot = shadePlace.xz - shadeCentre.xy;
+  float shadeAlong = dot(shadeSpot, shadeSun.xy);
+  vShadeAway = vec3(dot(shadeSpot, vec2(-shadeSun.y, shadeSun.x)), shadeAlong, shadeAlong * shadeSun.z + (shadePlace.y - shadeLevel.x) * shadeLevel.y);
   gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${decimal(1 - farShadowLook.toward)}, 1.0);
 }
 #endif`,
   fragmentHead: `uniform vec4 shadeSun;
 uniform vec4 shadeCentre;
-varying vec2 vShadeAway;
+varying vec3 vShadeAway;
 varying vec3 vShadeView;
 ${terrainLightShader}`,
   fragmentBody: `if (shadeCentre.w > 0.0) {
-  float shadeEdge = max(abs(vShadeAway.x), abs(vShadeAway.y) * shadeSun.z) / shadeCentre.z;
-  float shade = diffuseColor.a * smoothstep(${decimal(farShadowLook.handover[0])}, ${decimal(farShadowLook.handover[1])}, shadeEdge);
-  shade *= 1.0 - smoothstep(${decimal(farShadowLook.farthest[0])}, ${decimal(farShadowLook.farthest[1])}, length(vShadeAway));
+  float shadeEdge = max(abs(vShadeAway.x), abs(vShadeAway.z)) / shadeCentre.z;
+  float shade = diffuseColor.a * clamp((shadeEdge - ${decimal(farShadowLook.handover[0])}) * ${decimal(1 / (farShadowLook.handover[1] - farShadowLook.handover[0]))}, 0.0, 1.0);
+  shade *= 1.0 - smoothstep(${decimal(farShadowLook.farthest[0])}, ${decimal(farShadowLook.farthest[1])}, length(vShadeAway.xy));
   shade *= terrainLightAt(vShadeView).y;
 #ifdef USE_FOG
   shade *= 1.0 - dot(vec3(fogFactor), vec3(1.0 / 3.0));
@@ -261,6 +289,7 @@ function shadeUniforms(): ShadeUniforms {
   return {
     shadeSun: { value: new THREE.Vector4(1, 0, 1, 0) },
     shadeCentre: { value: new THREE.Vector4(0, 0, 1, 0) },
+    shadeLevel: { value: new THREE.Vector2() },
   }
 }
 
@@ -370,6 +399,7 @@ export class FarShadows {
     }
     this.uniforms.shadeSun.value.set(this.away.x, this.away.y, Math.max(steepest, rise), 0)
     this.uniforms.shadeCentre.value.set(target.x, target.z + anchor, sun.shadow.camera.right, 1)
+    this.uniforms.shadeLevel.value.set(target.y, Math.sqrt(1 - rise * rise))
     if (this.dirty) this.lay()
     this.mesh.visible = this.mesh.count > 0
   }

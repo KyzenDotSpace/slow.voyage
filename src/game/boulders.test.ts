@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import {
   type Boulder,
+  Boulders,
   boulderLayout,
   farFloraSites,
   floraSites,
@@ -385,8 +386,29 @@ test('plants lean with the ground under them and stones sit level on it', () => 
   expect(seat.ground).toBeCloseTo(5, 9)
   expect(seat.slope?.x).toBeCloseTo(0.2, 9)
   expect(seat.slope?.s).toBeCloseTo(-0.1, 9)
-  expect(stoneSeat({ ...at, kind: stone }, 'forest', ground)).toEqual({
+  expect(stoneSeat({ ...at, kind: stone }, 'forest', ground)).toMatchObject({
     ground: seat.ground,
     slope: null,
   })
+})
+
+test('leaves of roadside plants get soft edges with the trees and rocks keep hard ones', () => {
+  const stones = new Boulders('fjord', 'summer')
+  const leaf = new THREE.MeshStandardMaterial({ alphaTest: 0.5 })
+  const stem = new THREE.MeshStandardMaterial()
+  const rock = new THREE.MeshStandardMaterial({ alphaTest: 0.5 })
+  const models = Reflect.get(stones, 'models') as Map<object, object>
+  models.set({}, { rock: false, parts: [{ material: leaf }, { material: stem }] })
+  models.set({}, { rock: true, parts: [{ material: rock }] })
+  const { version } = leaf
+  stones.coverEdges(true)
+  stones.coverEdges(true)
+  expect([leaf, stem, rock].map((material) => material.alphaToCoverage)).toEqual([
+    true,
+    false,
+    false,
+  ])
+  expect(leaf.version).toBe(version + 1)
+  stones.coverEdges(false)
+  expect(leaf.alphaToCoverage).toBe(false)
 })

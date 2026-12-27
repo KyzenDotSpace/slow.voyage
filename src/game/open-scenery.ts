@@ -24,6 +24,9 @@ import {
   type Foliage,
   followSlope,
   plantPose,
+  rootDepth,
+  rootLayout,
+  rootLevel,
   sownTint,
   woodFill,
 } from './foliage'
@@ -45,6 +48,7 @@ import {
 import { leavesOnly } from './shrub-stems'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, type Steps, sift } from './steps'
+import { trunkSpan } from './trunk-index'
 import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
 import {
   hedgerowSteps,
@@ -54,7 +58,7 @@ import {
   type WoodlandTree,
   woodlandTreeSteps,
 } from './woodland'
-import type { Settings, World } from './world'
+import { type Settings, SurfaceSample, type World } from './world'
 
 export const sceneryLayout = {
   leaf: 256,
@@ -62,13 +66,12 @@ export const sceneryLayout = {
   detail: 0.8,
   reach: 1500,
   thinning: 3,
-  rootRecess: 0.1,
   band: 32,
   bucket: 16,
   crowns: { show: 150, hide: 190, passed: 0.5 },
 } as const
 
-export const scenerySlices = { cleared: 12, placed: 80, stood: 60, solid: 40 }
+export const scenerySlices = { cleared: 12, rooted: 6, placed: 80, stood: 60, solid: 40 }
 
 type Standing = readonly { x: number; s: number; width: number }[]
 
@@ -124,7 +127,7 @@ interface Grove {
   trunks: Trunk[]
   pools: number[]
   canopy: CanopyIndex | null
-  buckets: Map<string, Trunk[]> | null
+  buckets: Map<number, Trunk[]> | null
   far: Boulder[]
   casters: Float64Array
   floraCasters: Float64Array | null
@@ -142,13 +145,51 @@ export function cardShare(crownShare: number) {
 
 const noCasters = new Float64Array(0)
 
+const beneath = new SurfaceSample()
+
+export function rooted(
+  world: World,
+  plant: {
+    x: number
+    s: number
+    ground: number
+    width: number
+    slopeX?: number
+    slopeS?: number
+  },
+) {
+  const { x, s, ground, width, slopeX = 0, slopeS = 0 } = plant
+  const slope = Math.hypot(slopeX, slopeS)
+  const level = (across: number, along: number) =>
+    world.surface(across, along, undefined, beneath).height
+  if (Math.abs(x - world.lateral(s).x) > rootLayout.corridor) {
+    const lowest = ground - rootDepth(width, slope)
+    const foot = width * rootLayout.foot
+    if (foot < rootLayout.broad || slope < rootLayout.steep) return lowest
+    const across = (-slopeX * foot) / slope
+    const along = (-slopeS * foot) / slope
+    return Math.min(
+      lowest,
+      level(x + across, s + along),
+      level(x + along, s - across),
+      level(x - along, s + across),
+    )
+  }
+  return rootLevel(level, x, s, width, ground, slope)
+}
+
 const variants = [0, 1, 4, 5] as const
+
+function bucketKey(column: number, row: number) {
+  return column * 2 ** 24 + row
+}
 
 export class OpenScenery {
   group = new StaticGroup()
   field: LodField<Grove>
   private undressed = new Set<Grove>()
   private crownFrame = Number.NaN
+  roadside: () => Iterable<Float64Array> = () => []
 
   constructor(
     private world: World,
@@ -229,17 +270,28 @@ export class OpenScenery {
       yield
       for (const plant of yield* sift(plants, open, scenerySlices.cleared)) into.push(plant)
     }
+    const world = this.world
+    const root = function* (plants: WoodlandTree[]) {
+      const first = trees.length
+      yield* settle(trees, plants)
+      if (!close) return
+      for (let index = first; index < trees.length; index++) {
+        if ((index - first) % scenerySlices.rooted === 0) yield
+        const tree = trees[index] as WoodlandTree
+        tree.root = rooted(world, tree)
+      }
+    }
     const length = size / bands
     for (let band = 0; band < bands; band++) {
       const from = near + (band * size) / bands
-      yield* settle(trees, yield* woodlandTreeSteps(this.world, left, from, size, length, thin))
+      yield* root(yield* woodlandTreeSteps(this.world, left, from, size, length, thin))
       yield
       const scattered = yield* scatterSteps(this.world, left, from, size, length, thin)
-      yield* settle(trees, scattered.trees)
+      yield* root(scattered.trees)
       yield* settle(shrubs, scattered.shrubs)
       yield
       const hedges = yield* hedgerowSteps(this.world, left, from, size, length, thin)
-      yield* settle(trees, hedges.trees)
+      yield* root(hedges.trees)
       yield* settle(shrubs, hedges.shrubs)
       if (thin === 1 || (this.quality !== 'low' && node.level === 1))
         yield* settle(shrubs, yield* understorySteps(this.world, left, from, size, length, thin))
@@ -304,12 +356,17 @@ export class OpenScenery {
       yaw: number
       width: number
       height: number
+      slopeX?: number
+      slopeS?: number
+      root?: number
     }) => {
-      pose.position.set(tree.x, tree.ground - sceneryLayout.rootRecess, near - tree.s)
+      tree.root ??=
+        tree.ground - rootDepth(tree.width, Math.hypot(tree.slopeX ?? 0, tree.slopeS ?? 0))
+      pose.position.set(tree.x, tree.root, near - tree.s)
       return plantPose(pose, tree.x, tree.s, tree.yaw, tree.width, tree.height)
     }
     const placeShrub = (shrub: OpenShrub) => {
-      const matrix = place(shrub)
+      const matrix = place({ ...shrub, root: shrub.ground - rootLayout.recess })
       if (shrub.length) {
         pose.scale.x *= shrub.length / shrub.width
         pose.updateMatrix()
@@ -414,7 +471,7 @@ export class OpenScenery {
         x: tree.x,
         s: tree.s,
         radius: trunkRadius(tree.width),
-        top: tree.ground - sceneryLayout.rootRecess + tree.height,
+        top: (tree.root ?? tree.ground) + tree.height,
         material: 'tree',
       })
       grove.pools.push(tree.x, tree.s, tree.width)
@@ -426,6 +483,7 @@ export class OpenScenery {
   }
 
   private *shownCasters() {
+    yield* this.roadside()
     for (const { item } of this.field.visible()) {
       if (item.casters.length) yield item.casters
       if (item.floraCasters?.length && !this.undressed.has(item)) yield item.floraCasters
@@ -475,6 +533,20 @@ export class OpenScenery {
     }
   }
 
+  private bucketsOf(grove: Grove) {
+    if (grove.buckets) return grove.buckets
+    const cell = sceneryLayout.bucket
+    const buckets = new Map<number, Trunk[]>()
+    for (const trunk of grove.trunks) {
+      const key = bucketKey(Math.floor(trunk.x / cell), Math.floor(trunk.s / cell))
+      const bucket = buckets.get(key)
+      if (bucket) bucket.push(trunk)
+      else buckets.set(key, [trunk])
+    }
+    grove.buckets = buckets
+    return buckets
+  }
+
   *trunksNear(x: number, s: number, reach = 12) {
     const cell = sceneryLayout.bucket
     for (
@@ -484,17 +556,29 @@ export class OpenScenery {
     )
       for (let row = Math.floor((s - reach) / cell); row <= Math.floor((s + reach) / cell); row++) {
         const grove = this.field.at((column + 0.5) * cell, (row + 0.5) * cell)
-        if (!grove) continue
-        if (!grove.buckets) {
-          grove.buckets = new Map()
-          for (const trunk of grove.trunks) {
-            const key = `${Math.floor(trunk.x / cell)}/${Math.floor(trunk.s / cell)}`
-            const bucket = grove.buckets.get(key)
-            if (bucket) bucket.push(trunk)
-            else grove.buckets.set(key, [trunk])
-          }
+        if (grove) yield* this.bucketsOf(grove).get(bucketKey(column, row)) ?? []
+      }
+  }
+
+  trunksAround(x: number, s: number, margin: number, out: Trunk[], reach = 12) {
+    const { bucket: cell, leaf } = sceneryLayout
+    const lastColumn = Math.floor((x + reach) / cell)
+    const lastRow = Math.floor((s + reach) / cell)
+    let grove: Grove | null = null
+    let known = Number.NaN
+    for (let column = Math.floor((x - reach) / cell); column <= lastColumn; column++)
+      for (let row = Math.floor((s - reach) / cell); row <= lastRow; row++) {
+        const tile = bucketKey(Math.floor((column * cell) / leaf), Math.floor((row * cell) / leaf))
+        if (tile !== known) {
+          known = tile
+          grove = this.field.at((column + 0.5) * cell, (row + 0.5) * cell)
         }
-        yield* grove.buckets.get(`${column}/${row}`) ?? []
+        const bucket = grove && this.bucketsOf(grove).get(bucketKey(column, row))
+        if (!bucket) continue
+        for (const trunk of bucket) {
+          const span = trunkSpan(trunk) + margin
+          if (Math.abs(trunk.x - x) <= span && Math.abs(trunk.s - s) <= span) out.push(trunk)
+        }
       }
   }
 

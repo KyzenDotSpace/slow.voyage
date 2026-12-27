@@ -60,3 +60,34 @@ export class StreamPace {
     return Math.max(least, Math.min(streamPace.ceiling, rate * this.frame * streamPace.margin))
   }
 }
+
+export const streamPurse = {
+  reflected: 0.7,
+  calm: 3.5,
+  busy: 6,
+  extra: 0.4,
+  urgent: 1.25,
+  least: 1,
+  owed: 80,
+}
+
+export class StreamPurse {
+  reflecting = false
+  owed = 0
+
+  open(needed: number, budget: number, spent = 0) {
+    const { reflected, calm, busy, extra, urgent, least, owed } = streamPurse
+    const steady = needed > calm ? needed * (this.reflecting ? 2 - urgent : urgent) : 0
+    const wanted = this.reflecting
+      ? Math.max(steady, Math.min(calm, budget * reflected))
+      : budget + this.owed + extra
+    const room = (this.reflecting ? calm : busy) - spent
+    const given = Math.min(wanted, Math.max(least, room, steady))
+    this.owed = Math.min(owed, Math.max(0, this.owed + budget - given))
+    return given
+  }
+
+  reset() {
+    this.owed = 0
+  }
+}

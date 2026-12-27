@@ -42,6 +42,17 @@ moving things (the car, traffic, animals, particles) and hand-overs where a new 
 old one are not counted. It also lists downloads that were requested before Start and finished
 after it, and every quality change during the run.
 
+Sudden changes in the picture are found with `scripts/artifacts.ts`. It drives on autodrive, saves
+the chase view every 0.25 s and the cockpit every second, and once a second draws the same camera
+twice, a second apart, so that whatever differs is a change in the world and not the car moving.
+Each second that shows a difference is driven again and compared every 0.25 s, which tells a change
+that happens at once from a slow fade. Every 5 s it also moves the camera by half a pixel and lists
+detail that appears or vanishes between pixels:
+
+```sh
+bun scripts/artifacts.ts --url http://127.0.0.1:3002/ --landscape alpine --condition rain --seconds 90 --out .review/artifacts
+```
+
 ## Baseline, 19 December 2026
 
 ### What loads before the first frame
@@ -274,3 +285,90 @@ after the first frame was tried: it took 30 KB off the start bundle but Start di
 code, and V8 parses function bodies lazily, so fewer bytes barely change the parse and compile
 time (53 ms against 54 ms at a 6x CPU throttle). `load-profile --cpu=6` loads with a throttled
 CPU for low-end checks.
+
+## Steady frame cost
+
+`scripts/frame-cpu.ts` measures the JavaScript of one frame without a graphics card. It opens a
+build in headless Chromium, replaces WebGL with a silent stand-in that still answers for shaders
+and their uniforms, and runs the page on its own clock at 60 frames a second, so every run drives
+the same road and draws the same frames. Loads and messages between tasks are handed over in the
+order they were asked for.
+
+```sh
+VITE_EXPOSE_VOYAGE=yes bun run --bun vite build --minify false
+cp -r dist/client .review/frame-cpu/before
+bun scripts/frame-cpu.ts --root=.review/frame-cpu/before,dist/client --rounds=3
+bun scripts/frame-cpu.ts --root=dist/client --garbage --rounds=1
+bun scripts/frame-cpu.ts --root=.review/frame-cpu/before,dist/client --compare --proof=30 --rounds=1 --lanes=4 --warm=5 --seconds=30
+bun scripts/frame-cpu.ts --root=.review/frame-cpu/before,dist/client --compare --proof=1 --rounds=20 --lanes=4 --warm=0 --seconds=0.1 --busy=10 --landscape=desert --camera=cockpit --daylight=day
+bun scripts/frame-cpu.ts --root=dist/client --landscape=forest --rounds=1 --profile=.review/frame-cpu/forest
+```
+
+By default it drives 60 seconds in every landscape, chase and cockpit, day and night, each in a
+new browser. Every part of the frame is timed without the parts it calls. Terrain streaming has no
+time limit on this clock, so it is listed on its own. `--proof=30` hashes what every draw of each
+thirtieth frame would show (program, uniforms, textures, buffers and state) with the page's own
+dials, and the car and camera at every frame. `--garbage` counts memory made per part, and
+`--profile` writes a CPU profile. What the graphics driver costs is not measured, only how many
+calls reach it.
+
+`--compare` checks every run against the first run of the first build, scene by scene, and ends with
+an error when one differs. The draws of a frame are compared as a bag of hashes, so their order does
+not matter. The clock at the opening, the path and the page with its minimap must match exactly. The
+only draws that may be missing are those of people and animals, whose labels end in an asterisk, and
+only between two builds. Each one left out is also posed by the script, which checks that none of its
+points lies in the view or in the shadow box. `--busy=10` keeps ten extra processes spinning, to show
+that a slow machine changes nothing.
+
+`--shots=.review/frame-cpu/shots` draws one still per scene and build at the end of `--seconds`, with
+the software renderer in place of the stand-in. Clock, seed and road are the same, so two builds that
+draw the same give the same file.
+
+React announces the start screen through a message channel. While that channel ran in real time, a
+busy machine could see the start screen one frame late, and the whole drive then ran 16.7 ms later on
+the script's clock: the same draw count and distance, but another path hash and most draws different.
+The script now delivers those messages itself.
+
+The frame loop keeps to a few rules that this script guards:
+
+- Lights are read once per pass, and each shader is sent only the lamp fields it does not hold yet
+  (`light-uniforms.ts`).
+- Two-sided and shadow materials keep one settled copy per use, so no shader is looked up again
+  between draws (`draw-variants.ts`).
+- People and animals that neither the camera nor the shadow box can see are not posed or drawn
+  (`cast.ts`).
+- Trunks near a wheel or an animal come from a small index, not from a walk over the whole tile
+  (`trunk-index.ts`).
+- The parts of the car are placed once per frame, just before drawing.
+
+## Streaming while driving
+
+`scripts/stream-steps.ts` drives at 200 km/h with the same stand-in for WebGL and records every single
+step of streaming work: the name of the generator, the pause it started and ended at, and its time.
+Here the real clock limits the streaming, as in the game. It also counts long frames, frames that met
+missing ground, new uploads and the distance at which each tile, stone field and garage appeared.
+
+```sh
+bun scripts/stream-steps.ts --root=.review/stream/before,dist/client --seconds=120 --rounds=2
+bun scripts/stream-steps.ts --root=dist/client --clock=still --hashes --seconds=30
+bun scripts/stream-proof.ts forest jungle
+```
+
+Run it with nothing else busy. Streaming keeps to these rules:
+
+- A step stays under 2 ms on a laptop. Loops over ground reads, corners or instances pause every few
+  rounds, and the pause never changes the order of the work or of the random numbers.
+- A search that needs another search waits for it with a pause. `prepareCrossings`,
+  `prepareWaterfalls`, `prepareGarages` and `prepareFarmsteads` run ahead of the road, so the ground
+  is known before a tile asks for it.
+- All streaming in one frame shares one purse (`StreamPurse` in `stream-pace.ts`). Field updates and
+  far shores come out of it too. Frames that draw the reflections take less. What a frame leaves over
+  is owed (`purse.owed`) and later frames pay it back in full, so nothing is built later than before.
+- What a search found is kept with `remember`, which forgets only the oldest entry of a full memory.
+  Forgetting everything at once makes half built groves search it all again in one step.
+- Stones are placed while their tile is built. When a tile comes into reach, its matrices are only
+  copied (`Boulders.prepareSteps` and `Boulders.show`).
+- The roadside garage is built in slices from 300 m before it may appear and still appears at 650 m.
+- `scripts/stream-proof.test.ts` compares hashes of finished tiles, open ground, groves, garages and
+  waterfalls with those in `stream-proof.json`. After a wanted change to the world, write that file
+  again from the output of `scripts/stream-proof.ts`.
