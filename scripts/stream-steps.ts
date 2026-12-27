@@ -152,7 +152,7 @@ export interface Collection {
   spent: number
 }
 
-interface TraceEvent {
+export interface TraceEvent {
   name: string
   ph: string
   ts: number
