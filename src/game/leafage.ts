@@ -85,6 +85,13 @@ export function vary(
   return color
 }
 
+export function calmTint(color: { r: number; g: number; b: number }, kept: number) {
+  if (kept === 1) return color
+  color.r = color.g * (color.r / color.g) ** kept
+  color.b = color.g * (color.b / color.g) ** kept
+  return color
+}
+
 type Crowded = readonly { x: number; s: number; width: number }[]
 
 export const crowdSlices = { crowded: 24, evened: 400 }

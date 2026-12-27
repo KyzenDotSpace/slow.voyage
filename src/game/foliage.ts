@@ -44,7 +44,7 @@ import {
   spanLeaf,
   thinSpans,
 } from './leaf-outline'
-import { seasonTone, stockDust, stockLeaves, vary } from './leafage'
+import { calmTint, seasonTone, stockDust, stockLeaves, vary } from './leafage'
 import { type Leafage, type Scene, treeSlots } from './scenes/scene'
 import { storage } from './settings'
 import { leafCut, shrubStems, stemChunk, stemGeometry, stemLook } from './shrub-stems'
@@ -455,9 +455,11 @@ export function sownTint(
     : bush
       ? leafage.shrub
       : stockCast
-  const [warm, mid, cool] = leafage.kinds?.[treeSlots[plant.variant] ?? 'broadleaf'] ?? stockCast
+  const slot = treeSlots[plant.variant] ?? 'broadleaf'
+  const [warm, mid, cool] = leafage.kinds?.[slot] ?? stockCast
   const rust = season === 'autumn' && !evergreen && !(bush && leafage.dust)
   vary(color, leafage, plant.x, plant.s, crowd, rust)
+  if (!rust) calmTint(color, leafage.calm?.[slot] ?? 1)
   color.r *= red * warm
   color.g *= green * mid
   color.b *= blue * cool

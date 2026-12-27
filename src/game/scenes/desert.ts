@@ -568,6 +568,7 @@ export const desert: Scene = {
       bush: [1.28, 1.2, 1.08],
       leafyBush: [1.22, 1.12, 1.08],
     },
+    calm: { broadleaf: 0.35, spreading: 0.35, bush: 0.35, leafyBush: 0.35 },
     olive: 0.3,
     fill: 1,
     variety: [0.12, 0.2],
