@@ -496,3 +496,50 @@ bun scripts/drive-paths.ts --root=.review/drive/before,dist/client --speeds=100,
 - One pool of trees moves its anchor per frame, unless a pool is twice as far away as allowed.
 - Each group of stones and small plants keeps an anchor of its own. At an origin step one group
   follows per frame and swaps to its twin, and the twins are filled one group a frame before it.
+
+## Long single steps
+
+`scripts/long-steps.ts` drives every landscape in summer and winter and keeps the time of every step
+of the game loop, of streaming and of building, with the function it belongs to. Every drive runs
+several times. A step counts with the middle of its rounds, so a pause of the machine in one round
+does not make a step slow. The table is ranked by the share of calls that run long, or by their middle
+time with `--by=typical`. The build needs its names, so it is made without minifying.
+
+```sh
+VITE_EXPOSE_VOYAGE=yes bun run --bun vite build --minify false
+bun scripts/long-steps.ts --seconds=180 --speed=130,250 --rounds=3 --out=.review/long-steps
+bun scripts/first-draws.ts --clock=real --landscape=jungle --speed=200
+```
+
+The browser cleans up memory after a set amount of garbage. The page makes the same garbage in every
+round, so such a pause falls on the same small call each time and looks like slow code. The script
+gives the browser a large young heap, listens for its collections and takes each off the innermost
+step it fell into. It prints how many it left out. Read the rest of the table with these in mind:
+
+- `field.work` and `field.update` have no time limit on the still clock and hold thousands of steps.
+- A single long call in one drive is often the compiler, which sets aside a function after its first
+  thousands of calls. Trust a step that is long in several drives.
+
+`scripts/first-draws.ts` tells for every frame what is drawn for the first time, which programs and
+textures are made and how many bytes are sent. The card makes a pipeline at the first draw of a
+program with its layout of corners, so a frame can take 60 ms with little script.
+
+- The shore map reads two lines ahead of the car, 128 heights a frame, and is only moved when it steps.
+- The shore map waits one frame when the origin steps, so that it does not meet the tyre marks.
+- The mirror takes on everything it will show in the last frame behind the loading screen, so its first
+  picture brings nothing new and it is live on the same frame as before. A mirror made later takes on two
+  new kinds a frame.
+- Interior pictures are sent by bytes as well as by time, at most about half a megabyte a turn.
+- Models of people, animals and cars are taken apart in slices after the first frames.
+- What is drawn for the first time after the start is spread over frames, two kinds a frame. All callers
+  share one line, and it rests in a frame in which the mirror takes on something new.
+- Traffic goes to the head of that line, the mirror waits for it, and its models are fetched and taken
+  apart while the programs link, so the first cars come no later for being spread.
+- After an origin step only living particles and visible tyre marks are sent again.
+- The trees of the reflection are laid around their next anchor 1024 a frame, long before it is needed,
+  so moving the anchor only changes two buffers over.
+- The grass around the car keeps its twin up to date with every cell it fills, so an origin step only
+  changes the two over and neither moves nor compares a blade.
+- The trees of a tile are sorted into their cells while the tile is built, for the picture and for the
+  shadow, not in the frame that shows them.
+- Garages, tunnel portals and the far houses are built in steps that pause.

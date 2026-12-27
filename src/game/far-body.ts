@@ -27,8 +27,14 @@ function traits(geometry: THREE.BufferGeometry) {
   return values
 }
 
+export const farBodiesReady = () => MeshoptSimplifier.ready
+
 export async function farBody(geometry: THREE.BufferGeometry) {
-  await MeshoptSimplifier.ready
+  await farBodiesReady()
+  return leanBody(geometry)
+}
+
+export function leanBody(geometry: THREE.BufferGeometry) {
   const { slip, least, facing, kind } = farBodies
   const surface = geometry.getAttribute('_surface') as THREE.BufferAttribute
   const held = Uint8Array.from({ length: surface.count }, (_, vertex) =>

@@ -4,6 +4,7 @@ import { fadedMaterial } from './lod-fade'
 
 export interface Specimen {
   material: THREE.Material
+  geometry?: THREE.BufferGeometry
   instanced?: boolean
   batched?: boolean
   tinted?: boolean
@@ -41,15 +42,16 @@ export function specimens(list: readonly Specimen[]) {
   const shape = specimenShape(3)
   const rgbaShape = specimenShape(4)
   const group = new THREE.Group()
-  for (const { material, instanced, batched, tinted, shadowed, rgba, depth } of list) {
-    const form = rgba ? rgbaShape : shape
+  for (const { material, geometry, instanced, batched, tinted, shadowed, rgba, depth } of list) {
+    const form = geometry ?? (rgba ? rgbaShape : shape)
     const mesh = batched
       ? batchedSpecimen(form, material)
       : instanced
         ? instances(form, material, 1)
         : new THREE.Mesh(form, material)
     if (mesh instanceof THREE.InstancedMesh) {
-      mesh.setMatrixAt(0, new THREE.Matrix4())
+      const at = geometry ? new THREE.Matrix4().makeScale(0, 0, 0) : new THREE.Matrix4()
+      mesh.setMatrixAt(0, at)
       if (tinted) mesh.setColorAt(0, new THREE.Color())
     }
     mesh.frustumCulled = false

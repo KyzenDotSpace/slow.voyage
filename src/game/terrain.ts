@@ -134,7 +134,7 @@ import { leapt, StreamPace, StreamPurse, tilesUnder } from './stream-pace'
 import { screeSteps } from './talus'
 import { shadesItself, TerrainLight, worldLand } from './terrain-light'
 import { thicketSteps } from './thicket'
-import { TreePool } from './tree-pool'
+import { readSteps, TreePool } from './tree-pool'
 import type { TrunkIndex } from './trunk-index'
 import { poleSolid, utilitySteps, wireMaterial } from './utility'
 import {
@@ -1273,7 +1273,9 @@ export class Terrain {
         scrub.castShadow = true
         scrub.customDepthMaterial = this.foliage.shadowMaterial
         group.add(scrub)
-        this.trees.adopt(scrub, this.foliage.farPlant(variant, winter))
+        yield
+        const cells = yield* readSteps(scrub, tileStreaming.treeBatch)
+        this.trees.adopt(scrub, this.foliage.farPlant(variant, winter), cells)
         yield
       }
       if (!count && !hedge.length) continue
@@ -1320,7 +1322,9 @@ export class Terrain {
       trees.castShadow = true
       trees.customDepthMaterial = this.foliage.shadowMaterial
       group.add(trees)
-      this.trees.adopt(trees, this.foliage.farPlant(variant, winter))
+      yield
+      const cells = yield* readSteps(trees, tileStreaming.treeBatch)
+      this.trees.adopt(trees, this.foliage.farPlant(variant, winter), cells)
       yield
     }
     if (casters.length) group.userData.casters = packCasters(spacedCasters(casters))

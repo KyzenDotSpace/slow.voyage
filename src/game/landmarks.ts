@@ -378,6 +378,7 @@ function* settledSteps(
   if (!merged) throw new Error('Landmark geometry could not be merged')
   yield
   merged.rotateY(landmark.yaw)
+  yield
   merged.translate(landmark.x, landmark.height - landmarkLayout.settle, anchor - landmark.s)
   return merged
 }
