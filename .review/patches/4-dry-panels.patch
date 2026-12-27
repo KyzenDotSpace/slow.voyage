@@ -1,0 +1,69 @@
+diff --git a/src/game/grime.test.ts b/src/game/grime.test.ts
+index 48b1a84..3aa65f2 100644
+--- a/src/game/grime.test.ts
++++ b/src/game/grime.test.ts
+@@ -370,6 +370,12 @@ test('the body shader steps over the dirt of a clean car and the coats of an unt
+   for (const part of ['texture2D(grimeCoats', 'grimeBubbles = grimeNoise('])
+     expect(paint.indexOf(part)).toBeGreaterThan(coated)
+   expect(paint.match(/if \(grimeWorn\) \{/g)).toHaveLength(2)
++  expect(paint.indexOf('grimeDots(vGrimePosition * vec3(18.0')).toBeGreaterThan(
++    paint.indexOf('if (grimeThrown > 0.02) {'),
++  )
++  expect(paint.indexOf('grimePlate = grimeCloud(')).toBeGreaterThan(
++    paint.indexOf('if (grimeCaked > 0.0) {'),
++  )
+   body.dispose()
+ })
+ 
+diff --git a/src/game/grime.ts b/src/game/grime.ts
+index d95a839..5d795b7 100644
+--- a/src/game/grime.ts
++++ b/src/game/grime.ts
+@@ -442,13 +442,15 @@ if (grimeLayered) {
+   }
+   if (grimeLayers.y > 0.002) {
+     float grimeThrown = min(1.0, grimeLayers.y * 1.2) * max(max(grimeFan, grimeArc * 0.9), max(grimeTail * 0.5, grimeLow * 0.4)) * grimeOpen;
+-    vec3 grimeDrawn = vec3(vGrimePosition.x * 5.0, (grimeAbove - 0.12 * vGrimePosition.z) * 42.0, vGrimePosition.z * 3.2);
+-    float grimeStreaks = 0.6 * smoothstep(0.56, 0.7, grimeCloud(grimeDrawn)) * smoothstep(0.15, 0.5, grimeThrown);
+-    float grimeDrops = max(
+-      grimeDots(vGrimePosition * vec3(18.0, 18.0, 8.0), min(0.4, grimeThrown * 0.7)) * 0.8,
+-      grimeDots(vGrimePosition * vec3(40.0, 40.0, 17.0) + 5.0, min(0.5, grimeThrown * 0.85)) * 0.7
+-    );
+-    grimeFlung = max(grimeStreaks, grimeDrops) * smoothstep(0.02, 0.2, grimeThrown);
++    if (grimeThrown > 0.02) {
++      vec3 grimeDrawn = vec3(vGrimePosition.x * 5.0, (grimeAbove - 0.12 * vGrimePosition.z) * 42.0, vGrimePosition.z * 3.2);
++      float grimeStreaks = grimeThrown > 0.15 ? 0.6 * smoothstep(0.56, 0.7, grimeCloud(grimeDrawn)) * smoothstep(0.15, 0.5, grimeThrown) : 0.0;
++      float grimeDrops = max(
++        grimeDots(vGrimePosition * vec3(18.0, 18.0, 8.0), min(0.4, grimeThrown * 0.7)) * 0.8,
++        grimeDots(vGrimePosition * vec3(40.0, 40.0, 17.0) + 5.0, min(0.5, grimeThrown * 0.85)) * 0.7
++      );
++      grimeFlung = max(grimeStreaks, grimeDrops) * smoothstep(0.02, 0.2, grimeThrown);
++    }
+   }
+   float grimeCake = grimeLayers.z + grimeLayers.w;
+   if (grimeCake > 0.002) {
+@@ -458,14 +460,16 @@ if (grimeLayered) {
+     grimeCaked = smoothstep(0.06, 0.4, min(1.0, grimeCake * 2.0) * grimeMudSeat * (0.75 + 0.5 * grimeLump));
+     float grimeSplash = grimeDots(vGrimePosition * vec3(20.0, 20.0, 9.0) + 2.0, min(0.35, grimeCake * grimeSeat * 0.7));
+     grimeCaked = max(grimeCaked, grimeSplash * grimeOpen * 0.6 * (1.0 - grimeCrusted));
+-    grimeClump = smoothstep(0.5, 0.68, grimeCloud(vGrimePosition * 13.0 + 4.0)) * smoothstep(0.4, 0.9, grimeCaked);
+-    grimePlate = grimeCloud(grimeTurn * vGrimePosition * 11.0);
+-    float grimeVein = abs(grimeNoise(grimeTurn * vGrimePosition * 21.0) - 0.5) + 0.3 * abs(grimeNoise(vGrimePosition * 47.0 + 9.0) - 0.5);
+-    grimeCrack = (1.0 - smoothstep(0.01, 0.07, grimeVein)) * grimeCrusted;
+-    float grimeFlake = smoothstep(0.58, 0.74, grimeCloud(vGrimePosition * 7.0 + 11.0)) * grimeCrusted;
+-    grimeCaked *= 1.0 - 0.7 * grimeFlake;
+-    float grimePatch = 0.3 + 0.7 * smoothstep(0.34, 0.6, grimeCloud(vGrimePosition * vec3(4.5, 6.0, 3.5) + 6.0) + 0.25 * grimeMudSeat);
+-    grimeCaked *= mix(1.0, grimePatch * (0.55 + 0.45 * smoothstep(0.0, 0.6, grimeMudSeat)), grimeCrusted);
++    if (grimeCaked > 0.0) {
++      grimeClump = smoothstep(0.5, 0.68, grimeCloud(vGrimePosition * 13.0 + 4.0)) * smoothstep(0.4, 0.9, grimeCaked);
++      grimePlate = grimeCloud(grimeTurn * vGrimePosition * 11.0);
++      float grimeVein = abs(grimeNoise(grimeTurn * vGrimePosition * 21.0) - 0.5) + 0.3 * abs(grimeNoise(vGrimePosition * 47.0 + 9.0) - 0.5);
++      grimeCrack = (1.0 - smoothstep(0.01, 0.07, grimeVein)) * grimeCrusted;
++      float grimeFlake = smoothstep(0.58, 0.74, grimeCloud(vGrimePosition * 7.0 + 11.0)) * grimeCrusted;
++      grimeCaked *= 1.0 - 0.7 * grimeFlake;
++      float grimePatch = 0.3 + 0.7 * smoothstep(0.34, 0.6, grimeCloud(vGrimePosition * vec3(4.5, 6.0, 3.5) + 6.0) + 0.25 * grimeMudSeat);
++      grimeCaked *= mix(1.0, grimePatch * (0.55 + 0.45 * smoothstep(0.0, 0.6, grimeMudSeat)), grimeCrusted);
++    }
+   }
+ }
+ if (grimeCoated) {

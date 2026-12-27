@@ -59,6 +59,30 @@ describe('glass cubes', () => {
     cubes.dispose()
   })
 
+  test('no cube is drawn before a pane breaks or after the cubes are cleared', () => {
+    const cubes = new GlassCubes()
+    const car = new THREE.Group()
+    const road = cubes.group.children[0] as THREE.InstancedMesh
+    const drawn = () => [road.count, cubes.cabin.count]
+    const kept = [road.instanceMatrix.count, cubes.cabin.instanceMatrix.count]
+    const seat = { floor: 0.5, halfWidth: 0.6, front: 0.6, rear: 1.2 }
+    cubes.fit(car, seat)
+    cubes.update(1 / 60, flat, null)
+    expect(drawn()).toEqual([0, 0])
+    expect(kept).toEqual([cubeLayout.outside, cubeLayout.inside])
+    cubes.burst(
+      { points: scatter(pane(), 20), inward: new THREE.Vector3(-1, 0, 0), share: 0.5 },
+      new THREE.Matrix4(),
+      { velocityX: 0, velocityS: 0 },
+    )
+    expect(drawn()).toEqual(kept)
+    cubes.sync('another road')
+    expect(drawn()).toEqual([0, cubeLayout.inside])
+    cubes.fit(car, seat)
+    expect(drawn()).toEqual([0, 0])
+    cubes.dispose()
+  })
+
   test('a resting cube on the road is pushed by a tyre', () => {
     const cubes = new GlassCubes()
     cubes.burst(
