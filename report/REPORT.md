@@ -19,7 +19,9 @@ A count stands in the table only when that run has ended.
 
 - The stack was put into another order twice while the checks ran. So some steps stand in the table under an old and a new name. Rows with the same tree hold the same files.
 - A branch that was only moved onto a newer main, with the same tree as a row here, is not checked again. land/23-long-drive moved to 0d712632ab62 in this way.
-- On main now with the tree that was checked here: land/21-blur as #461 and land/22-corner as #462.
+- On main now with the tree that was checked here: land/21-blur as #461, land/22-corner as #462 and land/23-long-drive as #463.
+- land/24-old-browser went to main as #464 before its check here had ended. The check runs on.
+- The steps after it are new trees, because that change is in them now. So they are checked again, as land/25-hold, land/26-ground and so on.
 - The branches are checked one after the other as they come. A line is added when its check has ended.
 
 ## Failures
