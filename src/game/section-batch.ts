@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { ListedBatch } from './listed-batch'
 import type { Steps } from './steps'
 import { type Load, uploadPace, uploads } from './upload-desk'
 
@@ -86,7 +87,7 @@ export function batchableMesh(mesh: THREE.Object3D): mesh is THREE.Mesh {
 type Room = { geometryId: number; instanceId: number; vertices: number; indices: number }
 
 type Slot = Room & {
-  batch: THREE.BatchedMesh
+  batch: RoomBatch
   geometry: THREE.BufferGeometry
   stamp: number
   shown: boolean
@@ -178,7 +179,7 @@ function measure(span: Span, points: ArrayLike<number>, corners?: ArrayLike<numb
   span.boundingSphere = sphere
 }
 
-export class RoomBatch extends THREE.BatchedMesh {
+export class RoomBatch extends ListedBatch {
   override getBoundingSphereAt(geometryId: number, target: THREE.Sphere) {
     const span = (this as unknown as { _geometryInfo: Span[] })._geometryInfo[geometryId]
     if (span && !span.boundingSphere) {
@@ -230,7 +231,7 @@ export class RoomBatch extends THREE.BatchedMesh {
   }
 }
 
-function buffersOf(batch: THREE.BatchedMesh) {
+function buffersOf(batch: RoomBatch) {
   const { attributes, index } = batch.geometry
   const buffers = Object.values(attributes) as THREE.BufferAttribute[]
   return index ? [...buffers, index] : buffers
@@ -240,8 +241,8 @@ export class SectionBatch {
   readonly group = new THREE.Group()
   private slots = new Map<THREE.Mesh, Slot | null>()
   private masks = new Map<THREE.Mesh, number>()
-  private batches = new Map<string, THREE.BatchedMesh[]>()
-  private spare = new Map<THREE.BatchedMesh, Room[]>()
+  private batches = new Map<string, RoomBatch[]>()
+  private spare = new Map<RoomBatch, Room[]>()
   private gone = new WeakSet<THREE.BufferGeometry>()
   private started = false
   private placing = new THREE.Matrix4()
@@ -359,7 +360,7 @@ export class SectionBatch {
     this.spare.clear()
     this.group.removeFromParent()
   }
-  private matches(batch: THREE.BatchedMesh, mesh: THREE.Mesh) {
+  private matches(batch: RoomBatch, mesh: THREE.Mesh) {
     return (
       batch.material === mesh.material &&
       batch.castShadow === mesh.castShadow &&
@@ -373,7 +374,7 @@ export class SectionBatch {
       (geometry.index?.count ?? 0) <= room.indices
     )
   }
-  private reuse(batch: THREE.BatchedMesh, geometry: THREE.BufferGeometry) {
+  private reuse(batch: RoomBatch, geometry: THREE.BufferGeometry) {
     const rooms = this.spare.get(batch)
     if (!rooms) return null
     let best = -1
@@ -425,7 +426,7 @@ export class SectionBatch {
       this.batches.set(key, kin)
       let room: Room | null = null
       let fresh = false
-      let batch: THREE.BatchedMesh | undefined
+      let batch: RoomBatch | undefined
       for (const candidate of kin) {
         room = this.reuse(candidate, geometry)
         if (!room) continue
@@ -507,7 +508,7 @@ export class SectionBatch {
     }
   }
   private defer(
-    batch: THREE.BatchedMesh,
+    batch: RoomBatch,
     geometryId: number,
     held: readonly { version: number; ranges: number }[],
   ) {
