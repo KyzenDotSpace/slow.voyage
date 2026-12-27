@@ -213,6 +213,7 @@ void main() {
 }`,
       }),
     )
+    this.geometry.deleteAttribute('normal')
     this.frustumCulled = false
   }
 

@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import {
   BackSide,
+  BatchedMesh,
   BoxGeometry,
+  Color,
   DoubleSide,
   FrontSide,
   InstancedMesh,
@@ -9,8 +11,9 @@ import {
   MeshDepthMaterial,
   MeshStandardMaterial,
   Texture,
+  type WebGLRenderer,
 } from 'three'
-import { DrawVariants, emptyDraws } from './draw-variants'
+import { DrawVariants, emptyDraws, keepDrawVariants } from './draw-variants'
 
 function twice(variants: DrawVariants, material: MeshStandardMaterial) {
   material.side = BackSide
@@ -102,5 +105,40 @@ describe('draw variants', () => {
     expect(cut).not.toBe(whole)
     expect(cut.map).toBe(depth.map)
     expect(cut.alphaTest).toBe(0.5)
+  })
+
+  test('a shadow is drawn without the colours, so a tinted mesh needs no program of its own', () => {
+    const seen: [boolean, boolean][] = []
+    let fail = false
+    const renderer = {
+      renderBufferDirect: (...values: unknown[]) => {
+        const object = values[4] as InstancedMesh & { _colorsTexture?: object | null }
+        seen.push([!!object.instanceColor, !!object._colorsTexture])
+        if (fail) throw new Error('lost')
+      },
+    } as unknown as WebGLRenderer
+    keepDrawVariants(renderer)
+    const box = new BoxGeometry()
+    const depth = new MeshDepthMaterial()
+    const many = new InstancedMesh(box, depth, 2)
+    many.setColorAt(0, new Color())
+    const batch = new BatchedMesh(1, 24, 36, depth)
+    batch.setColorAt(batch.addInstance(batch.addGeometry(box)), new Color())
+    Reflect.set(batch, '_multiDrawCount', 1)
+    const draw = (object: Mesh, scene: unknown) =>
+      Reflect.apply(renderer.renderBufferDirect, null, [null, scene, box, depth, object, null])
+    draw(many, null)
+    draw(batch as unknown as Mesh, null)
+    draw(many, {})
+    draw(batch as unknown as Mesh, {})
+    expect(seen).toEqual([
+      [false, false],
+      [false, false],
+      [true, false],
+      [false, true],
+    ])
+    fail = true
+    expect(() => draw(many, null)).toThrow('lost')
+    expect(many.instanceColor).not.toBeNull()
   })
 })

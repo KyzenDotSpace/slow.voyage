@@ -55,6 +55,11 @@ export function drawsNothing(object: Object3D) {
   return batched.isBatchedMesh === true && batched._multiDrawCount === 0
 }
 
+interface Coloured {
+  instanceColor?: object | null
+  _colorsTexture?: object | null
+}
+
 export const emptyDraws = { every: 64 }
 
 interface Faces {
@@ -129,13 +134,16 @@ export function keepDrawVariants(renderer: WebGLRenderer) {
     group: Parameters<WebGLRenderer['renderBufferDirect']>[5],
   ) => {
     if (variants.idle(object)) return
-    draw(
-      camera,
-      scene,
-      geometry,
-      scene === null ? variants.cast(material, object) : variants.face(material),
-      object,
-      group,
-    )
+    if (scene !== null) return draw(camera, scene, geometry, variants.face(material), object, group)
+    const coloured = object as Object3D & Coloured
+    const { instanceColor, _colorsTexture } = coloured
+    if (instanceColor) coloured.instanceColor = null
+    if (_colorsTexture) coloured._colorsTexture = null
+    try {
+      draw(camera, scene, geometry, variants.cast(material, object), object, group)
+    } finally {
+      if (instanceColor) coloured.instanceColor = instanceColor
+      if (_colorsTexture) coloured._colorsTexture = _colorsTexture
+    }
   }
 }
