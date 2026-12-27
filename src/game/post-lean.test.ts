@@ -57,6 +57,8 @@ function material(cinema: CinematicPipeline, name: string) {
 
 test('high finishes a sunny frame in 14 passes that write 10 bytes a pixel', () => {
   const { frame } = stage()
+  const baked = frame().filter(({ width }) => width === 640 || width === 4032)
+  expect(baked).toHaveLength(2)
   const draws = frame()
   expect(draws).toHaveLength(14)
   expect(draws.filter(({ screen }) => screen)).toHaveLength(1)
@@ -155,8 +157,9 @@ test('motion blur reads its own depth for every second tap only at an edge', () 
     expose('source', 'sight', 'depthValue'),
     expose('inputBuffer', 'uv', 'depth'),
   ]) {
-    expect(source).toContain('if (i % 2 == 0) keep = ahead;')
-    expect(source).toContain('if (last || keep != ahead)')
+    expect(source).toContain('bool keep = ahead;')
+    expect(source).toContain('if (left == 2 || keep != ahead) {')
+    expect(source.split('probe = ')).toHaveLength(4)
   }
   for (let count = 4; count <= 24; count++) {
     let reads = 1

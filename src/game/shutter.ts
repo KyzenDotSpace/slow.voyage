@@ -12,6 +12,7 @@ export const shutterLook = {
   nearer: 0.8,
   slack: 0.5,
   beside: 2,
+  ceiling: 1000,
   ground: 0.11,
   margin: { side: 0.35, end: 0.42 },
   rim: [0.2, 0.62],
@@ -119,7 +120,7 @@ uniform vec4 spin;
 uniform vec3 subjectBounds;
 uniform float rushEdge;`
 
-export function expose(texture: string, uv: string, depth: string) {
+export function expose(texture: string, uv: string, depth: string, seat?: string) {
   const {
     spacing,
     fewest,
@@ -130,6 +131,7 @@ export function expose(texture: string, uv: string, depth: string) {
     nearer,
     slack,
     beside,
+    ceiling,
     ground,
     rim,
     centre,
@@ -137,58 +139,76 @@ export function expose(texture: string, uv: string, depth: string) {
   } = shutterLook
   const depthAt = (spot: string) =>
     texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
-  const kept = (name: string, spot: string) => `probe = ${depthAt(spot)};
-        seen = vec4(${spot} * 2.0 - 1.0, probe * 2.0 - 1.0, 1.0);
-        ${name} = step(reach, -viewDepth(probe)) * step(dot(rise, seen) / dot(away, seen), overhead);`
+  const clear = (name: string, spot: string, height: string) => `probe = ${depthAt(spot)} - 1.0;
+            ${name} = probe >= gate && probe * fall + ${height} <= 0.0;`
+  const point = seat
+    ? `vec4 point = vec4(${seat}, 1.0);`
+    : `vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth} * 2.0 - 1.0, 1.0);
+    point /= point.w;`
   return `
   if (rush > 0.002 && ${depth} < 1.0) {
-    vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth}*2.0 - 1.0, 1.0);
-    point /= point.w;
-    vec3 local = (subjectFrame * point).xyz;
-    vec4 last = previousClip * point;
+    ${point}
+    vec3 local = mat3(subjectFrame) * point.xyz + subjectFrame[3].xyz;
     vec3 beyond = abs(local) - subjectBounds;
-    float outside = smoothstep(-0.12,0.08,max(max(beyond.x,beyond.y),beyond.z));
+    float aside = max(max(beyond.x,beyond.y),beyond.z);
+    float outside = smoothstep(-0.12,0.08,aside);
     float pavement = 1.0 - smoothstep(0.018,${ground.toFixed(2)},local.y);
     float moving = max(pavement,outside);
-    if (last.w > 0.0 && moving > 0.01) {
-      vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
+    vec3 last = mat3(previousClip[0].xyw, previousClip[1].xyw, previousClip[2].xyw) * point.xyz + previousClip[3].xyw;
+    if (last.z > 0.0 && moving > 0.01) {
+      vec2 flow = (last.xy/last.z * 0.5 + 0.5 - ${uv}) * rush;
       float travel = length(flow);
       if (travel > 0.00055) {
         float rim = smoothstep(${rim[0].toFixed(2)}, ${rim[1].toFixed(2)}, length((${uv} - 0.5) * vec2(aspect, 1.0)));
         float gain = mix(mix(1.0, ${centre.toFixed(2)}, rushEdge), 1.0 + ${boost.toFixed(2)} * rushEdge, rim);
-        vec2 smear = flow * gain * min(1.0, rushReach * max(gain, 1.0) / (travel * gain)) * moving;
+        vec2 smear = flow * (min(gain, rushReach * max(gain, 1.0) / travel) * moving);
         float pixels = length(smear * vec2(textureSize(${texture}, 0)));
         int count = int(clamp(ceil(pixels / ${spacing.toFixed(1)}), ${fewest.toFixed(1)}, ${most.toFixed(1)}));
         vec2 stride = smear / float(count);
-        float jitter = grain(gl_FragCoord.xy);
-        float reach = -viewDepth(${depth}) * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
+        float base = grain(gl_FragCoord.xy) - float(count) * 0.5;
+        vec2 slope = vec2(unprojection[2].w, unprojection[3].w);
+        float brink = slope.x + slope.y;
+        vec2 edge = vec2(-brink, 1.0) * (0.5 / slope.x);
+        float reach = -point.z * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
+        float gate = reach > 0.0 ? edge.y / reach + edge.x : -1.0;
+        float overhead = aside < ${beside.toFixed(1)} ? local.y + ${ground.toFixed(2)} : ${ceiling.toFixed(1)};
+        vec3 rise = vec3(subjectFrame[0].y, subjectFrame[1].y, subjectFrame[2].y);
+        vec2 across = 2.0 * rise.xy * vec2(unprojection[0].x, unprojection[1].y);
+        float level = dot(rise.xy, unprojection[3].xy) - rise.z - 0.5 * (across.x + across.y);
+        float under = subjectFrame[3].y - overhead;
+        float fall = under * (2.0 * slope.x);
+        float climb = dot(across, stride);
+        vec2 spot = ${uv} + stride * base;
+        float lift = dot(across, spot) + (level + under * brink);
+        vec2 leap = stride * 2.0;
+        float hop = climb * 2.0;
         vec3 gathered = vec3(0.0);
         float weight = 0.0;
-        bool beside = max(max(beyond.x,beyond.y),beyond.z) < ${beside.toFixed(1)};
-        float overhead = beside ? local.y + ${ground.toFixed(2)} : 1000.0;
-        vec4 rise = vec4(subjectFrame[0].y, subjectFrame[1].y, subjectFrame[2].y, subjectFrame[3].y) * unprojection;
-        vec4 away = vec4(unprojection[0].w, unprojection[1].w, unprojection[2].w, unprojection[3].w);
-        float base = jitter - float(count) * 0.5;
         float probe;
-        vec4 seen;
-        float ahead;
-        float keep = 1.0;
-        ${kept('ahead', `(${uv} + stride * base)`)}
-        for(int i=0;i<${most};i++) {
-          if (i >= count) break;
-          vec2 spot = ${uv} + stride * (float(i) + base);
-          if (i % 2 == 0) keep = ahead;
-          else {
-            bool last = i + 1 >= count;
-            if (!last) {
-              ${kept('ahead', '(spot + stride)')}
+        bool ahead;
+        ${clear('ahead', 'spot', 'lift')}
+        for (int left = count; left > 0; left -= 2) {
+          bool keep = ahead;
+          if (keep) {
+            gathered += texture2D(${texture}, spot).rgb;
+            weight += 1.0;
+          }
+          if (left > 1) {
+            vec2 middle = spot + stride;
+            float between = lift + climb;
+            spot += leap;
+            lift += hop;
+            if (left > 2) {
+              ${clear('ahead', 'spot', 'lift')}
             }
-            if (last || keep != ahead) {
-              ${kept('keep', 'spot')}
+            if (left == 2 || keep != ahead) {
+              ${clear('keep', 'middle', 'between')}
+            }
+            if (keep) {
+              gathered += texture2D(${texture}, middle).rgb;
+              weight += 1.0;
             }
           }
-          gathered += texture2D(${texture},spot).rgb * keep;
-          weight += keep;
         }
         if (weight > 0.5) color = mix(color, gathered / weight, min(1.0, weight / max(1.0, float(count) * 0.25)));
       }
