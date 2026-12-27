@@ -1,9 +1,12 @@
 import * as THREE from 'three'
 import { dressCanyon } from './canyon-rock'
+import { desertGround } from './desert-surface'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
 import { groundSettle, MeadowMaterial } from './ground'
+import { groundBlocks } from './ground-blocks'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
+import { chooseBlocks } from './shader-choice'
 import { chunked, type Probe, preprocessed, type Sampler, shaderProbe } from './shader-probe'
 import { snowCover } from './snow'
 import { defaults, random, type Settings } from './world'
@@ -40,6 +43,7 @@ export function compiled(
   software = false,
   corridor?: MeadowMaterial,
   whole = false,
+  shared = false,
 ) {
   const material = new MeadowMaterial(new THREE.Texture(), settings, software, corridor)
   const shader = {
@@ -47,8 +51,10 @@ export function compiled(
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  if (whole) material.write(shader)
-  else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  if (whole || shared) material.write(shader)
+  if (shared && !whole)
+    chooseBlocks(shader, groundBlocks(settings.landscape, software, settings.season))
+  if (!whole && !shared) material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   return { material, shader }
 }
 
@@ -209,20 +215,31 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
 
 const made = new Map<string, ReturnType<typeof programsOf>>()
 
-function textFor(landscape: Landscape, whole: boolean, season: Settings['season']) {
-  const { shader } = compiled({ ...defaults, landscape, season }, false, undefined, whole)
-  if (whole) dressCanyon(landscape, shader)
+function textFor(
+  landscape: Landscape,
+  whole: boolean,
+  season: Settings['season'],
+  shared: boolean,
+) {
+  const { shader } = compiled({ ...defaults, landscape, season }, false, undefined, whole, shared)
+  if (whole && !shared) {
+    dressCanyon(landscape, shader)
+    if (landscape === 'desert') desertGround(shader)
+  }
   return shader
 }
+
+const dressedLands: readonly Landscape[] = ['canyon', 'desert']
 
 export function programsFor(
   landscape: Landscape,
   whole = false,
   season: Settings['season'] = defaults.season,
+  shared = false,
 ) {
-  const dressed = whole && landscape === 'canyon'
-  const key = whole ? `whole${dressed}` : `${landscape} ${season}`
-  const programs = made.get(key) ?? programsOf(textFor(landscape, whole, season))
+  const land = whole && !(dressedLands.includes(landscape) && !shared) ? 'any' : landscape
+  const key = [land, whole ? 'whole' : season, shared ? 'shared' : 'own'].join(' ')
+  const programs = made.get(key) ?? programsOf(textFor(landscape, whole, season, shared))
   made.set(key, programs)
   return programs
 }
@@ -283,9 +300,10 @@ export function spotsOf(
   count: number,
   distances: readonly number[],
   changed: Varied = {},
+  shared = false,
 ) {
-  const whole = programsFor(settings.landscape, true)
-  const own = programsFor(settings.landscape, false, settings.season)
+  const whole = programsFor(settings.landscape, true, settings.season, shared)
+  const own = programsFor(settings.landscape, false, settings.season, shared)
   const { material } = compiled(settings)
   const uniforms: Record<string, unknown> = {
     originSteps: 0,

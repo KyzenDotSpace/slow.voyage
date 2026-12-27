@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { dressCanyon } from './canyon-rock'
+import { desertGround } from './desert-surface'
 import { GroundWriter, MeadowMaterial } from './ground'
 import { bareSeason, groundBlocks, offered, roadBlocks } from './ground-blocks'
 import { compiled, programsFor, spotsOf, surfaceNames } from './ground-probe'
@@ -141,6 +142,7 @@ test('a chosen text names nothing it does not declare and passes on only what it
     const { shader } = compiled({ ...defaults, landscape })
     const { shader: whole } = compiled(defaults, false, undefined, true)
     dressCanyon(landscape, whole)
+    if (landscape === 'desert') desertGround(whole)
     const known = words(whole.fragmentShader)
     for (const word of words(shader.fragmentShader)) expect(known.has(word), word).toBe(true)
     const given = passed(shader.vertexShader)
@@ -174,6 +176,7 @@ test('each landscape carries a shorter text of its own, and snow only in the sea
     expect(autumn?.vertexShader).toBe(summer?.vertexShader)
     const { shader: every } = compiled({ ...defaults, landscape }, false, undefined, true)
     dressCanyon(landscape, every)
+    if (landscape === 'desert') desertGround(every)
     chooseBlocks(every, groundBlocks(landscape, false))
     expect(winter?.fragmentShader).toBe(every.fragmentShader)
     expect(winter?.vertexShader).toBe(every.vertexShader)

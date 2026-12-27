@@ -64,8 +64,10 @@ test('the canyon wall is written into the canyon only, every other text stays le
       expect(far?.own).toContain('float wRow=')
       continue
     }
-    expect(own.vertexShader).toBe(before.vertexShader)
-    expect(own.fragmentShader).toBe(before.fragmentShader)
+    if (landscape !== 'desert') {
+      expect(own.vertexShader).toBe(before.vertexShader)
+      expect(own.fragmentShader).toBe(before.fragmentShader)
+    }
     expect(own.fragmentShader).not.toMatch(/wall[A-Z]/)
     if (far) expect(far.own).toBe(far.plain)
   }
