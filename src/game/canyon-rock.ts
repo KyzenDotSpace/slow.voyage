@@ -23,6 +23,14 @@ export const canyonWall = {
   cream: [2.1, 2.55, 2.85],
 } as const satisfies Record<string, number | readonly number[] | Readonly<Record<string, number>>>
 
+export const canyonFoot = {
+  gate: 0.05,
+  firm: 0.34,
+  loose: 0.05,
+  dark: 0.3,
+  stone: 0.9,
+} as const
+
 export const canyonFar = {
   dark: [0.5, 0.43, 0.4],
   pale: [1.42, 1.55, 1.6],
@@ -47,7 +55,9 @@ function tight(text: string) {
   return text
     .replace(/ ([-+*/=<>?:]|\*=|\+=) /g, '$1')
     .replace(/, /g, ',')
+    .replace(/\b0\.(?=\d)/g, '.')
     .replace(/^ +/gm, '')
+    .replace(/;\n/g, ';')
 }
 
 function wall(open = '') {
@@ -58,15 +68,16 @@ function wall(open = '') {
   float wallUp = fract(wallRow);
   float wallDie = fract(sin(floor(wallRow) * 12.9898 + 4.1) * 43758.5);
   float wallEdge = fwidth(wallRow) * 2.0 + 0.001;
+  float wallSeam = step(0.001, fwidth(wallDie));
   bool wallBy = abs(fieldNormal.x) > abs(fieldNormal.z);
   float wallWay = wallBy ? fieldPosition.y : fieldPosition.x;
   float wallBed = fieldGrainAt(vec2(wallY * ${sized(bed)}, wallDie * 90.0 + wallWay * 0.02), vec2(0.0, wallBy ? 0.02 : 0.0));
   float wallGap = fieldGrainAt(vec2(wallWay * ${sized(joint)}, wallDie * 70.0 + wallUp * 1.2), vec2(wallBy ? ${sized(joint)} : 0.0, 0.0));
-  float wallHard = ${ramp(ledge, 'wallUp + (wallBed - 0.5) * 0.3')} * min((1.0 - wallUp) / wallEdge, 1.0);
+  float wallHard = ${ramp(ledge, 'wallUp + (wallBed - 0.5) * 0.3')} * min((1.0 - wallUp) / wallEdge, 1.0) * (1.0 - wallSeam);
   float wallOn = ${ramp(steep, 'fieldSlope')} * (1.0 - ${ramp(lost, 'wallEdge')})${open};
   float wallCut = smoothstep(0.45, 0.55, wallGap);
   vec3 wallTone = mix(mix(${list(rust)}, ${list(buff)}, smoothstep(0.4, 0.56, wallBed)), ${list(cream)}, smoothstep(0.62, 0.74, wallDie * 0.55 + wallBed * 0.5));
-  wallTone *= (1.0 - ${sized(shade)} * smoothstep(0.02, 0.26, wallUp) * (1.0 - wallHard)) * (1.0 - wallHard * max(wallCut * (1.0 - wallCut) * ${sized(crack * 4)}, ${sized(streak)} * smoothstep(0.6, 0.76, wallGap + wallUp * 0.16)));
+  wallTone *= (1.0 - ${sized(shade)} * max(smoothstep(0.02, 0.26, wallUp), wallSeam * 0.6) * (1.0 - wallHard)) * (1.0 - wallHard * max(wallCut * (1.0 - wallCut) * ${sized(crack * 4)}, ${sized(streak)} * smoothstep(0.6, 0.76, wallGap + wallUp * 0.16)));
   rockColor *= mix(vec3(0.72, 0.77, 0.81), vec3(1.14, 1.07, 0.97), fieldDrift) * mix(vec3(1.0), wallTone, wallOn);
   wallTurn = (vec3(fieldNormal.z, 0.0, -fieldNormal.x) * (wallCut - 0.5) * wallHard * ${sized(lean)} + vec3(0.0, mix(${sized(rise[0])}, ${sized(rise[1])}, wallHard), 0.0)) * wallOn;
 `)
@@ -86,6 +97,19 @@ function after(text: string, line: string, put: string) {
   return `${text.slice(0, at)}\n${put}${text.slice(at)}`
 }
 
+function rubble(source: string) {
+  const { gate, firm, loose, dark, stone } = canyonFoot
+  const [from, to] = ['mix(0.56, 0.2, ', `mix(${sized(firm)}, ${sized(loose)}, `]
+  if (!source.includes(from)) throw new Error(`Canyon rock found no ${from}`)
+  return source
+    .replace(from, to)
+    .replace('if (fieldSlope > 0.2) {', `if (fieldSlope > ${sized(gate)}) {`)
+    .replace(
+      '(0.5 + screeGrain * 0.45 + screeRubble * 0.5)',
+      `(${sized(dark)} + screeGrain * 0.45 + screeRubble * ${sized(stone)})`,
+    )
+}
+
 export function canyonGround(source: string) {
   const veins = source.indexOf('float fissure=')
   const last = source.slice(source.indexOf('#endif', veins))
@@ -96,7 +120,8 @@ export function canyonGround(source: string) {
   text = swapped(text, 'float rockGrain = ', 'float rockWarp = ', '')
   text = swapped(text, '(0.8 + rockGrain * 0.2)', ';', '0.9')
   text = swapped(text, 'vec3 sheerGround = ', 'vec3 sheerGround = ', still)
-  return after(text, 'normal = normalize(mix(normal, rockNormal, rockBlend', wallNormal)
+  text = after(text, 'normal = normalize(mix(normal, rockNormal, rockBlend', wallNormal)
+  return rubble(text)
 }
 
 export function dressCanyon(landscape: Landscape, shader: Text) {
@@ -116,7 +141,7 @@ export function canyonDistance(source: string) {
     'normal = normalize(mix(normal, normalize((viewMatrix * vec4(farTurn',
     wallNormal,
   )
-  return text.replace(
+  return rubble(text).replace(
     /mix\(vec3\([\d., ]+\), vec3\([\d., ]+\), peakLayer\)/,
     `mix(${list(canyonFar.dark)}, ${list(canyonFar.pale)}, peakLayer)`,
   )
