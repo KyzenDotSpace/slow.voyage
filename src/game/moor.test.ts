@@ -162,3 +162,77 @@ test('tufts take the tone of their patch and other landscapes keep theirs', () =
   expect(tintTuft(base.clone(), alpine, 40, 500, 20, 1).equals(base)).toBe(true)
   expect(tintTuft(base.clone(), highlands, 40, 500, 20, 1).equals(base)).toBe(false)
 })
+
+function lie(world: World, x: number, s: number) {
+  const reach = 0.4
+  const height = world.height(x, s)
+  const across = (world.height(x + reach, s) - world.height(x - reach, s)) / (2 * reach)
+  const onward = (world.height(x, s + reach) - world.height(x, s - reach)) / (2 * reach)
+  return { height, normal: new THREE.Vector3(-across, 1, onward).normalize() }
+}
+
+test('bracken on the banks beside the road stands in tongues, never in a long band', () => {
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  let longest = 0
+  let covered = 0
+  let banks = 0
+  for (const side of [-1, 1])
+    for (let away = 6; away <= 13; away += 1) {
+      let run = 0
+      for (let s = 200; s < 12000; s += 1) {
+        const road = world.road(s)
+        const x = road.x + side * away
+        const { height, normal } = lie(world, x, s)
+        if (height - road.y < 1) {
+          run = 0
+          continue
+        }
+        banks++
+        const { bracken } = MoorField.of(world).at(x, s, height, normal.y, 0.5, road)
+        run = bracken > 0.5 ? run + 1 : 0
+        if (run) covered++
+        longest = Math.max(longest, run)
+      }
+    }
+  expect(banks).toBeGreaterThan(5000)
+  expect(covered / banks).toBeGreaterThan(0.02)
+  expect(covered / banks).toBeLessThan(0.3)
+  expect(longest).toBeLessThan(28)
+})
+
+test('heather on a slope runs further down the hill than along it', () => {
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  const field = MoorField.of(world)
+  let down = 0
+  let along = 0
+  for (let s = 300; s < 12000; s += 23)
+    for (const offset of [-160, -110, 110, 160]) {
+      const x = world.road(s).x + offset
+      const here = lie(world, x, s)
+      const steep = Math.hypot(here.normal.x, here.normal.z)
+      if (steep < 0.24 || here.height < 8) continue
+      const [dx, ds] = [here.normal.x / steep, -here.normal.z / steep]
+      const share = (px: number, ps: number) => {
+        const there = lie(world, px, ps)
+        return field.at(px, ps, there.height, there.normal.y, 1).heather
+      }
+      const own = share(x, s)
+      down += Math.abs(share(x + dx * 5, s + ds * 5) - own)
+      along += Math.abs(share(x - ds * 5, s + dx * 5) - own)
+    }
+  expect(along).toBeGreaterThan(20)
+  expect(down).toBeLessThan(along * 0.85)
+})
+
+test('moss is dull and dark, not a bright yellow green', () => {
+  for (const season of ['summer', 'autumn'] as const) {
+    const tones = moorTones({ ...defaults, landscape: 'highlands', season })
+    const { h, s, l } = new THREE.Color(tones?.moss).getHSL(
+      { h: 0, s: 0, l: 0 },
+      THREE.SRGBColorSpace,
+    )
+    expect(h * 360).toBeLessThan(95)
+    expect(s).toBeLessThan(0.36)
+    expect(l).toBeLessThan(0.3)
+  }
+})

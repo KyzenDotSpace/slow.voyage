@@ -102,6 +102,25 @@ test('the moor weighs at most three percent more sums than the shared ground', (
     }
 })
 
+test('green on a steep face comes in with the steepness instead of starting at a hard edge', () => {
+  const { main } = programsFor('highlands', false, 'summer', true)
+  const shared = programsFor('highlands').main
+  const growth = /, sheerGreen( \* smoothstep\(0\.0, [\d.]+, sheerFace\) \* smoothstep\(.*\))?\);/
+  expect(growth.exec(shared)?.[1]).toBeUndefined()
+  expect(growth.exec(main)?.[1]).toBeDefined()
+})
+
+test('tussocks fade out before the far grain ends', () => {
+  const { main } = programsFor('highlands', false, 'summer', true)
+  const read = main
+    .split('\n')
+    .find((line) => line.includes('moorRag = 0.6129 + (fieldDetailKept('))
+  expect(read).toContain(' - 0.6129) * fieldFar * ')
+  expect(main).toContain(
+    'float fieldFar = smoothstep(30.0, 90.0, fieldReach) * (1.0 - smoothstep(260.0, 520.0, fieldReach));',
+  )
+})
+
 test('the means the moor falls back to are the means of the ground', () => {
   expect(moorLook.mean).toBe(groundSettle.detailMean)
   expect(moorLook.grain).toBe(farSplit.grain)

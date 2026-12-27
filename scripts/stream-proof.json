@@ -56,11 +56,11 @@
   },
   "highlands": {
     "waterfalls": "0400064c",
-    "open tile 3": "d2a4a583",
-    "bridge tile 113": "4dd3736d",
-    "landmark tile 5": "38ab3a82",
-    "farm tile 5": "38ab3a82",
-    "ground node": "df71e39d",
+    "open tile 3": "cb7809e0",
+    "bridge tile 113": "aac6188d",
+    "landmark tile 5": "fdbcc686",
+    "farm tile 5": "fdbcc686",
+    "ground node": "a60b203b",
     "scenery node": "965edc49",
     "garage": "e9000c81"
   },

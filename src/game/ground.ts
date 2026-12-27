@@ -314,7 +314,7 @@ export class GroundWriter {
         clamp((elevation - profile.snowLine) / 80, 0, 1) *
           clamp((normal.y - snowHold.steep[0]) / (snowHold.steep[1] - snowHold.steep[0]), 0, 1),
       )
-    if (this.moor) this.moor.write(sheet.color, at, x, s, elevation, normal.y, this.span)
+    if (this.moor) this.moor.write(sheet.color, at, x, s, elevation, normal.y, this.span, road)
     else color.toArray(sheet.color, at)
     let forest = 0
     if (profile.woodland && elevation > 0.7) {

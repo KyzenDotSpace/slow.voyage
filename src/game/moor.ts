@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { fault } from './field'
+import { fault, smoothStep } from './field'
 import { landscapeProfiles, seasonLook } from './landscapes'
+import { RoadPose, type RoadSample } from './road'
 import type { MoorKind, MoorTones } from './scenes/scene'
 import type { Settings, World } from './world'
 
@@ -12,9 +13,16 @@ export const moorLook = {
   crisp: 1.7,
   mean: 0.6129,
   grain: 0.8341,
+  tussock: { scale: 0.013, gain: 2.2 },
   peat: 2.6,
+  worn: [0.55, 0.95],
+  peaty: 0.55,
+  veiled: 0.5,
+  ledge: { face: [0, 0.3], torn: [0.6, 1] },
   tuft: 0.6,
   hollow: 34,
+  streak: { across: [15, 5.5], fall: [46, 17], slope: [0.05, 0.22], share: 1.3, calm: 0.7 },
+  bank: { reach: [13, 22], rise: [0.15, 0.9], tongue: [5, 2.6], tear: 0.95, bare: 0.24 },
   path: { spacing: 0.013, width: 0.011, share: 0.55, slope: [0.015, 0.05] },
 } as const
 
@@ -63,6 +71,10 @@ function clamp(value: number) {
   return Math.min(1, Math.max(0, value))
 }
 
+function ramp([from, to]: readonly [number, number], value: number) {
+  return smoothStep(clamp((value - from) / (to - from)))
+}
+
 function crisp(value: number) {
   return clamp(0.5 + (value - 0.5) * moorLook.crisp)
 }
@@ -84,6 +96,8 @@ export class MoorField {
   private rows = new Float64Array(slots)
   private cells = new Float64Array(slots)
   private heights = new Float64Array(slots)
+  private lean = { x: 0, s: 0 }
+  private place = new RoadPose()
   private shares: MoorShares = { heather: 0, bracken: 0, wet: 0 }
 
   private constructor(private world: World) {}
@@ -120,12 +134,47 @@ export class MoorField {
     const north =
       this.height(column, row + 2, cell) * (1 - across) +
       this.height(column + 1, row + 2, cell) * across
+    this.lean.x = (east - west) / (3 * cell)
+    this.lean.s = (north - south) / (3 * cell)
     const sides =
       west + (east - west) * ((across + 1) / 3) + south + (north - south) * ((along + 1) / 3)
     return (sides / 2 - elevation) / (cell * cell)
   }
 
-  at(x: number, s: number, elevation: number, level: number, span = 0) {
+  private streak(x: number, s: number, elevation: number, span: number, seed: number) {
+    const { across, fall } = moorLook.streak
+    const { lean } = this
+    const steep = lean.x * lean.x + lean.s * lean.s
+    const side = steep > 0 ? (lean.x * lean.x) / steep : 0
+    const share = side * side * (3 - 2 * side)
+    let value = 0
+    for (const at of [0, 1] as const) {
+      const wide = across[at]
+      const held = (at ? 0.45 : 0.55) * Math.max(at ? 0 : 0.35, 1 - span / wide)
+      if (held <= 0) continue
+      const drop = elevation / fall[at]
+      const strip = seed + at * 37
+      if (share < 1) value += fault(x / wide, drop, strip) * (1 - share) * held
+      if (share > 0) value += fault(s / wide, drop, strip + 11) * share * held
+    }
+    return value
+  }
+
+  private cutting(x: number, elevation: number, road: RoadSample) {
+    const { reach, rise } = moorLook.bank
+    const away = Math.abs(x - road.x)
+    if (away >= reach[1]) return 0
+    return ramp(rise, elevation - road.y) * (1 - ramp(reach, away))
+  }
+
+  at(
+    x: number,
+    s: number,
+    elevation: number,
+    level: number,
+    span = 0,
+    road = this.world.road(s, this.place),
+  ) {
     const { world, shares } = this
     if (this.course !== world.course) {
       this.course = world.course
@@ -140,20 +189,29 @@ export class MoorField {
     const fine =
       Math.max(0, 1 - span / 10) * fault(p / 7, q / 7, seed + 6133) +
       Math.max(0, 1 - span / 4) * fault(u / 3.7, v / 4.1, seed + 6143) * 0.8
-    const middle = Math.max(0.3, 1 - span / 60)
+    const slope = Math.sqrt(Math.max(0, 1 / (level * level) - 1))
+    const raw = this.hollow(x, s, elevation, span)
+    const { streak, bank } = moorLook
+    const rise = ramp(streak.slope, slope)
+    const run = rise > 0 ? this.streak(x, s, elevation, span, seed + 6301) * rise : 0
+    const middle = Math.max(0.3, 1 - span / 60) * (1 - rise * streak.calm)
+    const cut = this.cutting(x, elevation, road)
+    const tongue =
+      cut > 0
+        ? fault(s / bank.tongue[0], (elevation - road.y) / 1.6, seed + 6353) * 0.65 +
+          fault(s / bank.tongue[1], elevation / 0.9, seed + 6361) * 0.35
+        : 0
     const dry =
-      fault(p / 52, q / 45, seed + 6173) * 0.5 +
+      fault(p / 52, q / 45, seed + 6173) * 0.5 * (1 - rise * streak.calm * 0.6) +
       fault(p / 17, q / 14.5, seed + 6197) * 0.78 * middle +
+      run * streak.share +
       fine * 0.42
     const deep =
       fault(p / 46, q / 54, seed + 6211) * 0.5 +
       fault(p / 14.5, q / 18, seed + 6221) * 0.78 * middle -
+      run * streak.share * 0.4 -
       fine * 0.4
-    const slope = Math.sqrt(Math.max(0, 1 / (level * level) - 1))
-    const hollow = Math.max(
-      -1,
-      Math.min(0.62, this.hollow(x, s, elevation, span) * moorLook.hollow),
-    )
+    const hollow = Math.max(-1, Math.min(0.62, raw * moorLook.hollow))
     const shore = clamp((3.2 - elevation) / 2.4)
     const wet =
       0.22 + hollow * 0.8 + shore * 0.35 - slope * 0.6 - dry * 0.4 + deep * 0.25 + fine * 0.12
@@ -171,7 +229,8 @@ export class MoorField {
     shares.bracken = crisp(
       -0.03 +
         deep * 0.95 +
-        clamp(slope / 0.3) * 0.26 -
+        clamp(slope / 0.3) * 0.26 * (1 - cut) +
+        cut * (tongue * bank.tear - bank.bare) -
         clamp((slope - 0.6) / 0.3) * 0.3 -
         clamp((elevation - 70) / 70) * 0.6 -
         shore,
@@ -188,8 +247,9 @@ export class MoorField {
     elevation: number,
     level: number,
     span: number,
+    road: RoadSample,
   ) {
-    const { heather, bracken, wet } = this.at(x, s, elevation, level, span)
+    const { heather, bracken, wet } = this.at(x, s, elevation, level, span, road)
     into[index] = heather
     into[index + 1] = bracken
     into[index + 2] = wet

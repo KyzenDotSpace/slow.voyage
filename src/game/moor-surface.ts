@@ -29,10 +29,13 @@ uniform vec3 moorPath;
 
 const closer = 'if (fieldClose > 0.0) moorRag = mix(moorRag, moorNear, fieldClose);\n'
 
+const tussock = (read: string) =>
+  `${number(moorLook.mean)} + (${read.replaceAll('0.031', String(moorLook.tussock.scale))} - ${number(moorLook.mean)}) * fieldFar * ${number(moorLook.tussock.gain)}`
+
 const patches = `vec4 moorEdge = ${ramp(moorLook.edge, 'vec4(vColor.rgb, -vColor.b) + moorRag')};
-vec3 moorTone = mix(moorGrass, mix(moorHeather, moorBloom, moorRag * ${number(moorLook.bloom)}), moorEdge.x);
+vec3 moorTone = mix(moorGrass, mix(moorHeather, moorBloom, moorRag * ${number(moorLook.bloom)}), moorEdge.x * (1.0 - fieldVeil * ${number(moorLook.veiled)}));
 moorTone = mix(moorTone, moorBracken, moorEdge.y);
-moorTone = mix(moorTone, moorMoss, moorEdge.z);
+moorTone = mix(moorTone, mix(moorMoss, moorPeat, ${ramp(moorLook.worn, 'fieldVariation + moorRag * 0.4')} * ${number(moorLook.peaty)}), moorEdge.z);
 moorTone = mix(moorTone, moorPeat, (moorEdge.z - moorEdge.z * moorEdge.z) * ${number(moorLook.peat)});
 diffuseColor.rgb *= mix(moorTone, moorCrag, moorEdge.w) * (${number(moorLook.clump[0])} + moorRag * ${number(moorLook.clump[1])});
 `
@@ -82,7 +85,7 @@ float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;`,
   text = swapped(
     text,
     'if (fieldFar > 0.0 && !fieldCovered) {\n',
-    `if (fieldFar > 0.0 && !fieldCovered) {\n  moorRag = ${far};\n`,
+    `if (fieldFar > 0.0 && !fieldCovered) {\n  moorRag = ${tussock(far)};\n`,
   )
   text = swapped(text, `0.62 + ${far}`, '0.62 + moorRag')
   text = swapped(
@@ -102,6 +105,11 @@ float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;`,
     '#ifndef FIELD_PLAIN\nif (fieldSand > 0.0) {',
     '',
   )
+  text = swapped(
+    text,
+    ' / max(sampledDiffuseColor.rgb, vec3(0.05)), sheerGreen);',
+    ` / max(sampledDiffuseColor.rgb, vec3(0.05)), sheerGreen * ${ramp(moorLook.ledge.face, 'sheerFace')} * ${ramp(moorLook.ledge.torn, 'moorRag * 0.8 + fieldVariation * 0.6')});`,
+  )
   shader.fragmentShader = text
 }
 
@@ -117,7 +125,7 @@ export function moorFar(text: string) {
   far = swapped(
     far,
     '  if (fieldFar > 0.0) diffuseColor.rgb *= ',
-    `  float moorRag = fieldFar > 0.0 ? ${read} : ${number(moorLook.mean)};\n  if (fieldFar > 0.0) diffuseColor.rgb *= `,
+    `  float moorRag = fieldFar > 0.0 ? ${tussock(read)} : ${number(moorLook.mean)};\n  if (fieldFar > 0.0) diffuseColor.rgb *= `,
   )
   far = swapped(far, `0.76 * ${read}`, '0.76 * moorRag')
   far = swapped(
