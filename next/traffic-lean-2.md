@@ -1,0 +1,11 @@
+# Next task: fewer shader programs at the start
+
+The traffic work is reviewed and good. Another session joins it with the rest; do not change work/traffic-lean-2 any more. New work branch: work/program-share, started from origin/land/29-fewer-passes, with its own report. All rules of your first task still hold.
+
+The task: Goal: from a click to driving in 2.0 s on a warm start. A landscape makes about 210 shader programs while loading, and making them is a large part of the wait. First list for alpine, forest, fjord and jungle, noon, night and rain, every program: what draws with it, its key, length of its text, and which others differ from it only in a define, a light count, a flag or an unused texture slot. Then join them: same defines for things that look the same, uniforms where the block is short, one key where two texts are equal, no program for things that are not in this landscape, and the ones that are not visible in the first ten seconds made after the start in idle time, one per frame, before they can come into view. Never put a long block of one landscape behind a switch in a shared shader: unused code costs time on the real card. Goal: at most 150 programs before the drive and none during it, picture identical (mean difference 0 or below 0.05 out of 255). Extend the existing test that counts programs. Give the count for each landscape before and after and the total length of text to compile. Files you own: program-keeper.ts, start-order.ts, mirror-warmup.ts and compact edits where materials are made, with patch files instead for ground.ts, foliage.ts and grass.ts. Branch: work/program-share, with the report in its last commit.
+
+What is new since this task was written:
+- The session ground-3 works on changes of landscape and season (their programs must be built without a pause). Leave that path to it. Yours is the first start only, from the click to the first drawn frame of driving.
+- A program that is needed in the first ten seconds must never be built late in the drive. Count programs built after the first drawn frame, before and after: the number may not rise.
+- Merging two programs must not make either one slower for each pixel. Where joining needs a switch inside the shader, leave them apart.
+- Give the counts for High and Ultra, noon, night and rain, in alpine, forest, fjord and jungle.
