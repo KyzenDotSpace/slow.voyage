@@ -1,6 +1,10 @@
 # Older attempts
 
-Patches of work that never went live. Each one applies to the commit it names, not to today's main. Pictures and models are left out. Nothing here has been tested again.
+Patches of work that never went live. Each one applies to the commit it names, not to today's main. Nothing here has been tested again.
+
+Take a patch over with `git apply --exclude="*.webp" --exclude="*.glb" <patch>` on its start commit. Without the excludes env-trees, stand, tonetrees, showroom, grass-overdraw and feature-supercar-garage-exhaust stop at their pictures.
+
+The pictures and models that no other branch holds lie in `files/`, under the path they had in the game: `files/env-trees` also serves stand and tonetrees, `files/showroom` holds two pictures of the bus. Those of grass-overdraw and the supercar garage are in the history of main.
 
 | Patch | Start | Date | What it is |
 | --- | --- | --- | --- |
@@ -35,3 +39,4 @@ Patches of work that never went live. Each one applies to the commit it names, n
 | wipers.patch | f415803f | 2026-12-23 | Wipers clear rain and dirt from the windscreen. Unfinished |
 | bike-sound.patch | 9079888b | 2026-12-01 | Older engine data for motorcycles |
 | feature-supercar-garage-exhaust.patch | 08795a8d | 2026-11-28 | Older plan for driving into the garage |
+| paint-reflection.patch | 238f262b | 2026-12-22 | Car paint fades from one reflection picture to the next instead of jumping. Parked: it has to move onto the newer reflection and its second lookup has to be measured |

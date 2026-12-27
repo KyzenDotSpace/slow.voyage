@@ -1,0 +1,217 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 2f89944..71a9db9 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -123,7 +123,7 @@ import { Precipitation } from './precipitation'
+ import { ProgramKeeper } from './program-keeper'
+ import { holdPlan, QualityHold, quantizedScale, rampScale } from './quality-hold'
+ import { bulky, carFrame, heft, reactionLayout } from './reactions'
+-import { probeDetail, ReflectionProbe } from './reflection-probe'
++import { easeReflection, probeDetail, ReflectionProbe } from './reflection-probe'
+ import { roadCoordinates, roadLayout } from './road'
+ import { RoadClosure } from './road-closure'
+ import { rainFalling } from './road-film'
+@@ -1639,15 +1639,16 @@ export class RoadEngine {
+   reflect(
+     group: THREE.Object3D,
+     environment: THREE.Texture | null,
+-    live = this.mirror?.ready && this.settings.quality !== 'low' ? this.mirror.texture : null,
++    live = this.mirror?.ready && this.settings.quality !== 'low' ? this.mirror.paint : null,
+   ) {
+-    const stale = this.mirror?.texture ?? null
++    const stale = this.mirror?.paint
+     const level = live ? 1 : this.atmosphere.level
+     group.traverse((object) => {
+       if (!(object instanceof THREE.Mesh)) return
+       const materials = Array.isArray(object.material) ? object.material : [object.material]
+       for (const material of materials) {
+         shelterLit(material)
++        easeReflection(material)
+         if (material.userData.sky === true) {
+           if (material instanceof THREE.MeshStandardMaterial) {
+             material.envMap = live ?? environment
+diff --git a/src/game/paint.test.ts b/src/game/paint.test.ts
+index 2339296..9b54fe7 100644
+--- a/src/game/paint.test.ts
++++ b/src/game/paint.test.ts
+@@ -1,7 +1,7 @@
+ import { describe, expect, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { finishPaint, paintFinish, paintKind, paintLooks, paintTone, tintPaint } from './paint'
+-import { probeFace } from './reflection-probe'
++import { easedLookups, PaintBlend, probeFace } from './reflection-probe'
+ 
+ describe('paint', () => {
+   test('paint is toned below full saturation and never to a dead channel', () => {
+@@ -72,4 +72,41 @@ describe('reflection probe', () => {
+     expect(probeFace(22, 2)).toBe(5)
+     expect(probeFace(24, 2)).toBe(0)
+   })
++
++  test.each([
++    [1, 1],
++    [2, 2],
++    [6, 6],
++    [6, 2],
++    [2, 6],
++  ])('paint never jumps to a new picture, cadence %d then %d', (early, late) => {
++    const blend = new PaintBlend()
++    const next = [68, 12, 90, 90, 0]
++    const pictures: [number, number] = [34, 34]
++    let fresh = false
++    let swaps = 0
++    let shown = 34
++    for (let frame = 0; frame < 300; frame++) {
++      const cadence = frame < 100 ? early : late
++      if (probeFace(frame, cadence) === 5) fresh = true
++      if (fresh && blend.settled) {
++        fresh = false
++        pictures[blend.goal ? 0 : 1] = next[swaps++ % next.length] as number
++        blend.begin(cadence)
++      }
++      const share = blend.advance()
++      const now = pictures[0] * (1 - share) + pictures[1] * share
++      expect(Math.abs(now - shown)).toBeLessThanOrEqual(90 / (6 * Math.min(early, late)) + 1e-6)
++      shown = now
++    }
++    expect(swaps).toBeGreaterThan(5)
++  })
++
++  test('every reflection lookup in the paint is eased', () => {
++    const lookups = THREE.ShaderChunk.envmap_physical_pars_fragment.match(/textureLod\(/g)
++    const chunk = easedLookups(THREE.ShaderChunk.envmap_physical_pars_fragment)
++    expect(lookups?.length).toBeGreaterThan(1)
++    expect(chunk.match(/easedEnvironment\( /g)?.length).toBe(lookups?.length)
++    expect(chunk.match(/textureLod\(/g)?.length).toBe(2)
++  })
+ })
+diff --git a/src/game/reflection-probe.ts b/src/game/reflection-probe.ts
+index 208f4c8..777741c 100644
+--- a/src/game/reflection-probe.ts
++++ b/src/game/reflection-probe.ts
+@@ -6,10 +6,65 @@ export function probeFace(frame: number, cadence: number) {
+   return frame % cadence === 0 ? Math.floor(frame / cadence) % 6 : -1
+ }
+ 
++export class PaintBlend {
++  at = 0
++  goal = 0
++  private left = 0
++  get settled() {
++    return this.left === 0
++  }
++  begin(cadence: number) {
++    this.goal = 1 - this.goal
++    this.left = 6 * cadence
++  }
++  advance() {
++    if (this.left > 0) this.at += (this.goal - this.at) / this.left--
++    return this.at
++  }
++}
++
++const paintMix = {
++  envMapOther: { value: null as THREE.CubeTexture | null },
++  envMapMix: { value: 0 },
++}
++
++export function easedLookups(chunk: string) {
++  return `#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_PMREM )
++uniform samplerCube envMapOther;
++uniform float envMapMix;
++vec4 easedEnvironment(const in vec3 along, const in float level) {
++  return mix(textureLod(envMap, along, level), textureLod(envMapOther, along, level), envMapMix);
++}
++#endif
++${chunk.replaceAll('textureLod( envMap, ', 'easedEnvironment( ')}`
++}
++
++const eased = new WeakSet<THREE.Material>()
++
++export function easeReflection(material: THREE.Material) {
++  if (eased.has(material) || !(material instanceof THREE.MeshStandardMaterial)) return
++  eased.add(material)
++  const compile = material.onBeforeCompile
++  const key = material.customProgramCacheKey()
++  material.onBeforeCompile = function (shader, renderer) {
++    compile.call(this, shader, renderer)
++    Object.assign(shader.uniforms, paintMix)
++    shader.fragmentShader = shader.fragmentShader.replace(
++      '#include <envmap_physical_pars_fragment>',
++      easedLookups(THREE.ShaderChunk.envmap_physical_pars_fragment),
++    )
++  }
++  material.customProgramCacheKey = () => `${key}-eased`
++}
++
+ export class ReflectionProbe {
+   target: THREE.WebGLCubeRenderTarget
+   rig: THREE.CubeCamera
+   ready = false
++  private blend = new PaintBlend()
++  private fresh = false
++  private generator: THREE.PMREMGenerator | null = null
++  private pictures: [THREE.WebGLCubeRenderTarget, THREE.WebGLCubeRenderTarget] | null = null
+   private frame = 0
+   private drawn = 0
+   constructor(size = probeDetail.size) {
+@@ -23,6 +78,9 @@ export class ReflectionProbe {
+   get texture() {
+     return this.target.texture
+   }
++  get paint() {
++    return this.pictures?.[0].texture ?? null
++  }
+   get centre() {
+     return this.rig.position
+   }
+@@ -34,7 +92,18 @@ export class ReflectionProbe {
+     cadence = 1,
+   ) {
+     const face = probeFace(this.frame++, cadence)
+-    if (face < 0) return
++    if (face >= 0) this.redraw(renderer, scene, centre, hidden, face)
++    if (face === 5 && this.drawn >= 6) this.fresh = true
++    if (this.fresh && this.blend.settled) this.prepare(renderer, cadence)
++    paintMix.envMapMix.value = this.blend.advance()
++  }
++  private redraw(
++    renderer: THREE.WebGLRenderer,
++    scene: THREE.Scene,
++    centre: THREE.Vector3,
++    hidden: readonly THREE.Object3D[],
++    face: number,
++  ) {
+     const rig = this.rig
+     if (face === 0 || !this.drawn) {
+       rig.position.copy(centre)
+@@ -66,12 +135,27 @@ export class ReflectionProbe {
+     renderer.toneMapping = tone
+     for (const [index, object] of hidden.entries()) object.visible = shown[index] ?? true
+     this.drawn++
+-    if (face === 5 && this.drawn >= 6) {
+-      texture.needsPMREMUpdate = true
++  }
++  private prepare(renderer: THREE.WebGLRenderer, cadence: number) {
++    this.fresh = false
++    const held = renderer.getRenderTarget()
++    this.generator ??= new THREE.PMREMGenerator(renderer)
++    const { texture } = this.target
++    if (this.pictures) {
++      this.generator.fromCubemap(texture, this.pictures[1 - this.blend.goal])
++      this.blend.begin(cadence)
++    } else {
++      this.pictures = [this.generator.fromCubemap(texture), this.generator.fromCubemap(texture)]
++      paintMix.envMapOther.value = this.pictures[1].texture
+       this.ready = true
+     }
++    renderer.setRenderTarget(held)
+   }
+   dispose() {
++    paintMix.envMapOther.value = null
++    paintMix.envMapMix.value = 0
+     this.target.dispose()
++    for (const picture of this.pictures ?? []) picture.dispose()
++    this.generator?.dispose()
+   }
+ }
