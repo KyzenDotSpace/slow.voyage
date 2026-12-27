@@ -180,6 +180,81 @@ export function hugShrub(table: Float32Array, tile: number, outline: Outline | n
     table.set([...(rows[row] ?? whole), height, 0], ((tile + 4) * hugLayout.rows + row) * 4)
 }
 
+export const leafHem = {
+  span: 0.5,
+  deep: 0.075,
+  high: 0.075,
+  strand: [0.012, 0.034],
+  clump: [2, 5],
+} as const
+
+export function hangsLow(outline: Outline | null, cut: number) {
+  if (!outline) return false
+  const bin = Math.floor(cut * outlineBins)
+  return (outline.right[bin] ?? 0) - (outline.left[bin] ?? 0) >= leafHem.span
+}
+
+export function hemLine(rng: () => number, cut: number) {
+  const { deep, high, strand, clump } = leafHem
+  const line: { side: number; notch: number; middle: number; tip: number }[] = []
+  let side = 0
+  let left = 0
+  let sway = 0
+  while (side < 1) {
+    if (left-- <= 0) {
+      left = clump[0] + Math.floor(rng() * (clump[1] - clump[0] + 1))
+      sway = rng()
+    }
+    const from = side
+    side = Math.min(1, side + strand[0] + rng() ** 2 * (strand[1] - strand[0]))
+    const tip = cut + high * 0.6 - (deep + high * 0.6) * (sway * 0.65 + rng() * 0.35)
+    line.push({
+      side,
+      notch: tip + (cut + high - tip) * (0.25 + rng() * 0.6),
+      middle: from + (side - from) * (0.2 + rng() * 0.6),
+      tip,
+    })
+  }
+  return line
+}
+
+export function hangLeaves(
+  context: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  size: number,
+  line: ReturnType<typeof hemLine>,
+) {
+  const at = (height: number) => top + size * (1 - height)
+  context.save()
+  context.globalCompositeOperation = 'destination-out'
+  context.beginPath()
+  context.moveTo(left, top + size)
+  let from = 0
+  let notch = line.at(-1)?.notch ?? 0
+  context.lineTo(left, at(notch))
+  for (const strand of line) {
+    context.quadraticCurveTo(
+      left + from * size,
+      at((notch + strand.tip) / 2),
+      left + strand.middle * size,
+      at(strand.tip),
+    )
+    context.quadraticCurveTo(
+      left + strand.side * size,
+      at((strand.notch + strand.tip) / 2),
+      left + strand.side * size,
+      at(strand.notch),
+    )
+    from = strand.side
+    notch = strand.notch
+  }
+  context.lineTo(left + size, top + size)
+  context.closePath()
+  context.fill()
+  context.restore()
+}
+
 const real = (value: number) => value.toFixed(5)
 
 export const hugHead = `uniform vec4 leafHug[${hugLayout.tiles * hugLayout.rows}];
