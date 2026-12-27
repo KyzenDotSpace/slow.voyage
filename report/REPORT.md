@@ -15,6 +15,7 @@
 | 28 land/28-shafts | bcdaedfc07a4 | 855ae37c452ae47f127d4cba284c79c95bff6953 | 5485 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 | 29 land/29-glow | eb464849c817 | af8a76d9a8c3d285e1932baba2c76f266f77d58c | 5493 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 | 24 land/24-old-browser | 8906bdfde2a4 | 08b577cc00e0e41f4044d700bef51c3800b96b7e | 5145 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
+| 25 land/25-hold | da19068cc0a3 | 604047e6afc10964b9e117a00a22b007e3bfe86b | 5245 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 
 A count stands in the table only when that run has ended.
 
