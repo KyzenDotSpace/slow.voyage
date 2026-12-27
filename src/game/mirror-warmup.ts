@@ -4,6 +4,7 @@ import { idle } from './garage-prefetch'
 export const warmthPace = {
   frames: 3,
   slice: 4,
+  bytes: 540_000,
   step: 0.05,
   dim: 0.3,
   rise: 1.2,
@@ -50,6 +51,37 @@ export async function inSlices(
     const deadline = pacing.now() + (pacing.slice?.() ?? warmthPace.slice)
     do jobs[next++]?.()
     while (next < jobs.length && pacing.now() < deadline)
+  }
+  return going()
+}
+
+export function textureBytes({ image }: { image: unknown }) {
+  const { width = 0, height = 0 } = (image ?? {}) as { width?: number; height?: number }
+  return width * height * 4
+}
+
+export async function sendInSlices<Picture extends { image: unknown }>(
+  pictures: Iterable<Picture>,
+  send: (picture: Picture) => void,
+  going: () => boolean,
+  pacing: Pacing = browserPacing,
+) {
+  const waiting = [...pictures]
+  let next = 0
+  while (next < waiting.length) {
+    await pacing.idle()
+    if (!going()) return false
+    const deadline = pacing.now() + warmthPace.slice
+    let left = warmthPace.bytes
+    do {
+      const picture = waiting[next++] as Picture
+      left -= textureBytes(picture)
+      send(picture)
+    } while (
+      next < waiting.length &&
+      pacing.now() < deadline &&
+      textureBytes(waiting[next] as Picture) <= left
+    )
   }
   return going()
 }

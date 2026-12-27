@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { GarageSites, garageStreaming } from './garage-sites'
+import { garagesNear } from './garages'
 import { groundLayout } from './ground-grid'
 import type { Landscape } from './landscapes'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
@@ -161,4 +163,60 @@ test('every pass of ultra is asked for before the first picture and none is aske
   expect(new Set(asked).size).toBe(asked.length)
   ultra.render(scene, camera)
   expect(keys()).toEqual(asked)
+})
+
+function garageAhead(warmed: boolean) {
+  const { renderer, scene } = land('jungle')
+  const camera = new THREE.PerspectiveCamera()
+  const world = new World({ ...defaults, landscape: 'jungle' })
+  const garage = garagesNear(world, 4500, 4500).find((site) => site.s > 2000)
+  if (!garage) throw new Error('no garage ahead')
+  const sites = new GarageSites(scene, world)
+  renderer.compile(drawnParts(scene), camera, scene)
+  const asked: number[] = []
+  const linked = Promise.withResolvers<void>()
+  if (warmed)
+    sites.warm = (group) => {
+      expect(group.parent).toBeNull()
+      renderer.compile(group, camera, scene)
+      asked.push(renderer.info.programs?.length ?? 0)
+      return linked.promise
+    }
+  let s = garage.s - garageStreaming.reach - garageStreaming.lead - 20
+  const near = () => {
+    while (!sites.built.has(garage.id)) sites.update(++s, 0)
+    return sites.built.get(garage.id)?.group
+  }
+  const drawn = () => {
+    const parts: THREE.Object3D[] = []
+    scene.traverseVisible((part) => parts.push(part))
+    for (const part of parts)
+      if (part instanceof THREE.Mesh) renderer.compile(standing(part), camera, scene)
+    return renderer.info.programs?.length ?? 0
+  }
+  return { sites, near, drawn, asked, linked }
+}
+
+const standing = (part: THREE.Mesh) =>
+  Object.create(part, { children: { value: [] } }) as THREE.Object3D
+
+test('a garage is asked for while it is prepared and adds no program when it comes into sight', async () => {
+  const { sites, near, drawn, asked, linked } = garageAhead(true)
+  const before = drawn()
+  const group = near()
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toBeGreaterThan(before)
+  expect(group?.visible).toBe(false)
+  expect(drawn()).toBe(asked[0] as number)
+  linked.resolve()
+  await linked.promise
+  await Promise.resolve()
+  expect(group?.visible).toBe(true)
+  expect(drawn()).toBe(asked[0] as number)
+  sites.dispose()
+  const plain = garageAhead(false)
+  const without = plain.drawn()
+  plain.near()
+  expect(plain.drawn()).toBeGreaterThan(without)
+  plain.sites.dispose()
 })

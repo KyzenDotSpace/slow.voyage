@@ -102,6 +102,7 @@ export class ListedBatch extends THREE.BatchedMesh {
   }
 
   private touches(id: number, geometryId: number) {
+    if (!this.perObjectFrustumCulled) return true
     const { balls, known, inner } = this
     const at = id * 4
     const span = inner._geometryInfo[geometryId] as Span
@@ -194,7 +195,7 @@ export class ListedBatch extends THREE.BatchedMesh {
     const { inner } = this
     if (inner._visibilityChanged) this.arrange(camera, material.transparent)
     else this.aim(camera)
-    const settled = !this.moved && clip.equals(this.aimed)
+    const settled = this.perObjectFrustumCulled && !this.moved && clip.equals(this.aimed)
     const { _instanceInfo, _geometryInfo, _multiDrawStarts, _multiDrawCounts } = inner
     const list = inner._indirectTexture.image.data as Uint32Array
     const bytes = geometry.index?.array.BYTES_PER_ELEMENT ?? 1

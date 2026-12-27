@@ -31,3 +31,31 @@ test('spray fades out close to the lens so a low camera never sits inside a whit
     `smoothstep(${sprayNear[0].toFixed(1)}, ${sprayNear[1].toFixed(1)}, length(puffWorld - cameraPosition))`,
   )
 })
+
+test('a cleared pool is sent whole once and then only where particles are born', () => {
+  const particles = new Particles({ value: null })
+  particles.setLevel('ultra')
+  const { buffer } = particles as unknown as { buffer: THREE.InstancedInterleavedBuffer }
+  const born = () => particles.emit(0, 1, 2, 3, 0, 0, 0, 2, 1, 1, 0, new THREE.Color(), 1, 0)
+  const sent = () => {
+    const ranges = buffer.updateRanges.length
+    buffer.onUploadCallback()
+    buffer.clearUpdateRanges()
+    return ranges
+  }
+  born()
+  particles.update(0)
+  expect(sent()).toBe(0)
+  born()
+  particles.update(0)
+  expect(sent()).toBe(1)
+  particles.clear()
+  born()
+  particles.update(0)
+  born()
+  particles.update(0)
+  expect(sent()).toBe(0)
+  born()
+  particles.update(0)
+  expect(sent()).toBe(1)
+})

@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { chromium } from 'playwright-core'
+import { type BrowserContext, chromium, type Page } from 'playwright-core'
 import { type Landscape, landscapeProfiles } from '../src/game/landscapes'
+import type { Season } from '../src/game/world'
 import { browserExecutable } from './browser'
 import { installFrameLab, openFrameLab, type Reflection } from './frame-cpu-page'
 import { driveStream, type StreamOptions, type StreamResult } from './stream-steps-page'
@@ -19,6 +20,8 @@ const types: Record<string, string> = {
   glb: 'model/gltf-binary',
   wasm: 'application/wasm',
 }
+
+export const roomyHeap = '--min-semi-space-size=512 --max-semi-space-size=512'
 
 const memoryFile = '.review/frame-cpu/reflections.json'
 
@@ -61,16 +64,23 @@ function serve(root: string) {
   })
 }
 
-interface Setup {
+interface LabSetup {
   root: string
   landscape: Landscape
+  season?: Season
+  settings?: Record<string, unknown>
+  roomy?: boolean
+}
+
+interface Setup extends LabSetup {
   profile?: string
 }
 
-export async function streamOnce(
-  { root, landscape, profile }: Setup,
-  options: StreamOptions,
-): Promise<StreamResult> {
+export async function openDriveLab<Result>(
+  { root, landscape, season, settings, roomy }: LabSetup,
+  prepare: (page: Page) => Promise<unknown>,
+  run: (page: Page, context: BrowserContext) => Promise<Result>,
+): Promise<Result> {
   const server = serve(root)
   const browser = await chromium.launch({
     executablePath: browserExecutable(),
@@ -80,6 +90,7 @@ export async function streamOnce(
       '--enable-unsafe-swiftshader',
       '--autoplay-policy=no-user-gesture-required',
       '--mute-audio',
+      ...(roomy ? [`--js-flags=${roomyHeap}`] : []),
     ],
   })
   try {
@@ -105,6 +116,8 @@ export async function streamOnce(
         quality: 'high',
         cinematicAutodrive: false,
         autodriveMode: 'full',
+        ...(season ? { season } : {}),
+        ...settings,
       },
     )
     await page.addInitScript(installFrameLab, {
@@ -114,20 +127,11 @@ export async function streamOnce(
       drawn: false,
       reflections,
     })
+    await prepare(page)
     page.on('pageerror', (error) => console.error(`  page: ${error.message}`))
     await page.goto(`${server.url}#${landscape}-42@0.0`)
     await page.evaluate(openFrameLab)
-    const client = await context.newCDPSession(page)
-    if (profile) {
-      await client.send('Profiler.enable')
-      await client.send('Profiler.setSamplingInterval', { interval: 200 })
-      await client.send('Profiler.start')
-    }
-    const result = await page.evaluate(driveStream, options)
-    if (profile) {
-      const taken = await client.send('Profiler.stop')
-      await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
-    }
+    const result = await run(page, context)
     const learned = (await page.evaluate(
       () => (window as unknown as { frameLab: { learned: object } }).frameLab.learned,
     )) as Record<string, Reflection>
@@ -141,6 +145,107 @@ export async function streamOnce(
     await browser.close()
     server.stop(true)
   }
+}
+
+export interface Collection {
+  began: number
+  spent: number
+}
+
+interface TraceEvent {
+  name: string
+  ph: string
+  ts: number
+  dur?: number
+  tid: number
+}
+
+export function collectionsIn(events: readonly TraceEvent[]): Collection[] {
+  const mark = events.find(({ name }) => name === 'drive')
+  if (!mark) return []
+  const found: Collection[] = []
+  const open: number[] = []
+  const own = events.filter(({ name, tid }) => tid === mark.tid && /^M..orGC$/.test(name))
+  for (const { ph, ts, dur = 0 } of own.sort((a, b) => a.ts - b.ts)) {
+    if (ph === 'B') open.push(ts)
+    const from = ph === 'X' ? ts : ph === 'E' ? open.pop() : undefined
+    if (from === undefined) continue
+    const spent = ph === 'X' ? dur : ts - from
+    found.push({ began: (from - mark.ts) / 1000, spent: spent / 1000 })
+  }
+  return found
+}
+
+export function withoutCollections(
+  spent: readonly number[],
+  noticed: StreamResult['noticed'],
+  collections: readonly Collection[],
+) {
+  const own = [...spent]
+  for (const { began, spent: held } of collections) {
+    const middle = began + held / 2
+    let inner: StreamResult['noticed'][number] | null = null
+    for (const step of noticed)
+      if (step.began <= middle && step.began + step.whole >= middle)
+        if (!inner || step.whole < inner.whole) inner = step
+    if (inner) own[inner.index] = Math.max(0, Math.round((own[inner.index] ?? 0) - held * 1000))
+  }
+  return own
+}
+
+async function traced<Result>(context: BrowserContext, run: () => Promise<Result>) {
+  const client = await context.browser()?.newBrowserCDPSession()
+  if (!client) throw new Error('The browser cannot be traced.')
+  const events: TraceEvent[] = []
+  client.on('Tracing.dataCollected', ({ value }) => {
+    for (const event of value as unknown as TraceEvent[])
+      if (/^(M..orGC|drive)$/.test(event.name)) events.push(event)
+  })
+  await client.send('Tracing.start', {
+    transferMode: 'ReportEvents',
+    traceConfig: {
+      includedCategories: ['v8', 'blink.user_timing'],
+      excludedCategories: ['*'],
+    },
+  })
+  const result = await run()
+  const ended = new Promise((resolve) => client.once('Tracing.tracingComplete', resolve))
+  await client.send('Tracing.end')
+  await ended
+  return { result, collections: collectionsIn(events) }
+}
+
+export async function streamOnce(setup: Setup, options: StreamOptions): Promise<StreamResult> {
+  const { landscape, profile } = setup
+  return openDriveLab(
+    setup,
+    async () => {},
+    async (page, context) => {
+      const client = await context.newCDPSession(page)
+      if (profile) {
+        await client.send('Profiler.enable')
+        await client.send('Profiler.setSamplingInterval', { interval: 200 })
+        await client.send('Profiler.start')
+      }
+      const drive = () => page.evaluate(driveStream, options)
+      const { result, collections } = options.every
+        ? await traced(context, drive)
+        : { result: await drive(), collections: [] }
+      result.collections = collections
+      if (profile) {
+        const taken = await client.send('Profiler.stop')
+        await Bun.write(`${profile}-${landscape}.cpuprofile`, JSON.stringify(taken.profile))
+      }
+      return result
+    },
+  )
+}
+
+export function unpackLog(packed: string): StreamResult['log'] {
+  const words = new Uint32Array(new Uint8Array(Buffer.from(packed, 'base64')).buffer)
+  const part = words.length / 3
+  const list = (index: number) => Array.from(words.subarray(index * part, (index + 1) * part))
+  return { names: list(0), spent: list(1), frames: list(2) }
 }
 
 export function countOver(frames: readonly number[], limit: number) {

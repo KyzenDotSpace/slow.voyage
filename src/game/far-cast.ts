@@ -1,5 +1,7 @@
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
 import * as THREE from 'three'
+import { paced } from './paced'
+import { finished, type Steps } from './steps'
 
 export const castSteps = {
   from: [60, 120],
@@ -33,7 +35,7 @@ function* placesOf(geometry: THREE.BufferGeometry) {
   }
 }
 
-export function leanCast(geometry: THREE.BufferGeometry, span: number) {
+function* leanSteps(geometry: THREE.BufferGeometry, span: number): Steps<THREE.BufferGeometry[]> {
   const { index } = geometry
   if (!index || !(span > 0)) return [geometry]
   const places = Float32Array.from(placesOf(geometry))
@@ -41,6 +43,7 @@ export function leanCast(geometry: THREE.BufferGeometry, span: number) {
   const { slip, least, tint, part } = castSteps
   const steps = [geometry]
   for (const error of slip) {
+    yield
     const [kept] = MeshoptSimplifier.simplifyWithAttributes(
       Uint32Array.from(index.array),
       places,
@@ -62,14 +65,20 @@ export function leanCast(geometry: THREE.BufferGeometry, span: number) {
   return steps
 }
 
+export const leanCast = (geometry: THREE.BufferGeometry, span: number) =>
+  finished(leanSteps(geometry, span))
+
+function* whileWanted(steps: Steps<unknown>, wanted: () => boolean): Steps<void> {
+  while (wanted() && !steps.next().done) yield
+}
+
 export async function leanSoon(
   geometry: THREE.BufferGeometry,
   span: number,
   wanted: () => boolean,
 ) {
   await MeshoptSimplifier.ready
-  await new Promise((settle) => setTimeout(settle))
-  if (wanted()) leanCast(geometry, span)
+  await paced(whileWanted(leanSteps(geometry, span), wanted))
 }
 
 export const castShapes = (geometry: THREE.BufferGeometry) => leaned.get(geometry) ?? [geometry]

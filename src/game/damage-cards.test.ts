@@ -1,7 +1,11 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, jest, test } from 'bun:test'
 import { CarDamage, type Chassis, type Impact } from './damage'
 import { cardId, damageCard, hideDamage, showDamage } from './damage-cards'
 import { CardDeck } from './hud-cards'
+
+afterEach(() => {
+  jest.useRealTimers()
+})
 
 const chassis: Chassis = {
   footprint: { front: 2.1, rear: 2, halfWidth: 0.85 },
@@ -70,14 +74,15 @@ test('repair clears the damage cards without a card of its own', () => {
   deck.clear()
 })
 
-test('a damage card fades after its hold and comes back for new damage', async () => {
+test('a damage card fades after its hold and comes back for new damage', () => {
+  jest.useFakeTimers()
   const deck = new CardDeck()
   const damage = crashed()
   damageCard.hold = 80
   damage.strike(kerb(14))
   showDamage(damage.drain(), deck)
   expect(deck.cards.map((card) => card.id)).toContain(cardId('wheels'))
-  await new Promise((resolve) => setTimeout(resolve, 140))
+  jest.advanceTimersByTime(140)
   expect(deck.cards).toEqual([])
   damage.strike(kerb(30))
   showDamage(damage.drain(), deck)

@@ -28,6 +28,7 @@ interface Raising {
   garage: Garage
   steps: Steps<BuiltGarage>
   made: BuiltGarage | null
+  ready: Promise<unknown> | null
 }
 
 function clearParts(group: THREE.Group) {
@@ -38,6 +39,7 @@ function clearParts(group: THREE.Group) {
 
 export class GarageSites {
   built = new Map<number, Built>()
+  warm: ((group: THREE.Group, wanted: () => boolean) => Promise<unknown>) | null = null
   private raising: Raising | null = null
   constructor(
     private scene: THREE.Scene,
@@ -55,8 +57,9 @@ export class GarageSites {
     for (const garage of garagesNear(this.world, s, garageStreaming.reach)) {
       if (Math.abs(garage.s - s) > garageStreaming.reach || this.built.has(garage.id)) continue
       if (garage.s < gone) continue
-      const made = this.raise(garage)
+      const { made, ready } = this.raise(garage)
       this.scene.add(made.group)
+      if (ready) this.reveal(made.group, ready)
       this.built.set(garage.id, { garage, ...made })
     }
     this.prepare(s, gone)
@@ -74,16 +77,37 @@ export class GarageSites {
   private begin(garage: Garage) {
     if (this.raising?.garage === garage) return this.raising
     this.drop()
-    this.raising = { garage, steps: garageSteps(this.world, garage, this.materials), made: null }
+    this.raising = {
+      garage,
+      steps: garageSteps(this.world, garage, this.materials),
+      made: null,
+      ready: null,
+    }
     return this.raising
   }
   private raise(garage: Garage) {
-    const { made, steps } = this.begin(garage)
+    const raising = this.begin(garage)
     this.raising = null
-    if (made) return made
-    const built = finished(steps)
-    uploads.deliver(built.group)
-    return built
+    return {
+      made: raising.made ?? this.complete(raising, finished(raising.steps)),
+      ready: raising.ready,
+    }
+  }
+  private complete(raising: Raising, made: BuiltGarage) {
+    raising.made = made
+    uploads.deliver(made.group)
+    const { group } = made
+    const wanted = () =>
+      this.raising === raising || this.built.get(raising.garage.id)?.group === group
+    raising.ready = this.warm?.(group, wanted) ?? null
+    return made
+  }
+  private reveal(group: THREE.Group, ready: Promise<unknown>) {
+    group.visible = false
+    const show = () => {
+      group.visible = true
+    }
+    void ready.then(show, show)
   }
   private drop() {
     if (this.raising?.made) clearParts(this.raising.made.group)
@@ -99,10 +123,7 @@ export class GarageSites {
     const deadline = performance.now() + budget
     while (!raising.made) {
       const step = raising.steps.next()
-      if (step.done) {
-        raising.made = step.value
-        uploads.deliver(step.value.group)
-      }
+      if (step.done) this.complete(raising, step.value)
       if (performance.now() >= deadline) return
     }
   }
