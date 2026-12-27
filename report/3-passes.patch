@@ -1,0 +1,211 @@
+From 2f5bb2c4af59d5258a07bcd24a769f2c7fad5d93 Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sun, 27 Dec 2026 05:12:12 +0000
+Subject: [PATCH] Ask for the passes of the picture with everything else
+
+The passes of Ultra and High were built one after the other inside the
+first draw, and each one held up the page. They are now asked for
+together with the scene and link side by side.
+A test draws Ultra after asking and finds nothing left to build.
+---
+ src/game/cinema.ts             |  6 ++++-
+ src/game/engine.ts             |  3 ++-
+ src/game/last-pass.test.ts     |  4 +++-
+ src/game/program-count.test.ts | 20 ++++++++++++++++
+ src/game/shafts.ts             |  4 ++++
+ src/game/ultra.ts              | 43 ++++++++++++++++++++++++++++++----
+ 6 files changed, 73 insertions(+), 7 deletions(-)
+
+diff --git a/src/game/cinema.ts b/src/game/cinema.ts
+index 2a2bc83..0e2286c 100644
+--- a/src/game/cinema.ts
++++ b/src/game/cinema.ts
+@@ -959,7 +959,11 @@ void main() {
+   }
+ 
+   ask() {
+-    askPasses(this.renderer, [...this.stages(), [this.develop, null]])
++    askPasses(this.renderer, [
++      ...this.stages(),
++      [this.exposure.material, this.occlusion[0] ?? null],
++      [this.develop, null],
++    ])
+   }
+ 
+   warm() {
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index fa8f129..66fbb63 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -1140,7 +1140,8 @@ export class RoadEngine {
+     pipeline?.resize()
+     this.renderer.setRenderTarget(pipeline?.scene ?? null)
+     this.renderer.compile(drawnParts(this.scene, this.hiddenCabin()), this.camera, this.scene)
+-    if (this.ultra) this.cinema?.ask()
++    this.ultra?.ask()
++    this.cinema?.ask()
+     this.renderer.setRenderTarget(null)
+     this.renderer.getContext().flush()
+     return warming
+diff --git a/src/game/last-pass.test.ts b/src/game/last-pass.test.ts
+index fcd7b67..93ad9c3 100644
+--- a/src/game/last-pass.test.ts
++++ b/src/game/last-pass.test.ts
+@@ -221,5 +221,7 @@ test('the spare stages are asked for together, each for the target it is drawn i
+   })
+   cinema.ask()
+   expect(target).toBe('before')
+-  expect(asked).toEqual(drawn)
++  for (const pair of drawn) expect(asked).toContainEqual(pair)
++  expect(asked.map(([material]) => material)).toContain(cinema.exposure.material)
++  expect(asked).toHaveLength(drawn.length + 1)
+ })
+diff --git a/src/game/program-count.test.ts b/src/game/program-count.test.ts
+index afbee00..5347f2d 100644
+--- a/src/game/program-count.test.ts
++++ b/src/game/program-count.test.ts
+@@ -8,6 +8,7 @@ import { drawnParts } from './start-order'
+ import { StaticGroup } from './static-group'
+ import { finished } from './steps'
+ import { Terrain } from './terrain'
++import { UltraPipeline } from './ultra'
+ import { uploads } from './upload-desk'
+ import { defaults, World } from './world'
+ 
+@@ -142,3 +143,22 @@ test.each([probeDetail.size, probeDetail.ultra])(
+     expect(keys?.filter((key) => key.startsWith('physical,'))).toEqual(asked)
+   },
+ )
++
++test('every pass of ultra is asked for before the first picture and none is asked for twice', () => {
++  const renderer = new THREE.WebGLRenderer({
++    canvas: paper() as unknown as HTMLCanvasElement,
++    context: context([]) as WebGL2RenderingContext,
++  })
++  const scene = new THREE.Scene()
++  const camera = new THREE.PerspectiveCamera()
++  const ultra = new UltraPipeline(renderer, scene, camera)
++  ultra.air.sunDirection.set(0, 0.5, 0)
++  ultra.resize()
++  ultra.ask()
++  const keys = () => (renderer.info.programs ?? []).map(({ cacheKey }) => cacheKey)
++  const asked = keys()
++  expect(asked).toHaveLength(15)
++  expect(new Set(asked).size).toBe(asked.length)
++  ultra.render(scene, camera)
++  expect(keys()).toEqual(asked)
++})
+diff --git a/src/game/shafts.ts b/src/game/shafts.ts
+index 1886bd4..f9f431b 100644
+--- a/src/game/shafts.ts
++++ b/src/game/shafts.ts
+@@ -253,6 +253,10 @@ export class LightShafts extends ShaftMarch {
+     return this.smooth.texture
+   }
+ 
++  get stages() {
++    return [this.march, this.resolve]
++  }
++
+   override dispose() {
+     super.dispose()
+     this.resolve.dispose()
+diff --git a/src/game/ultra.ts b/src/game/ultra.ts
+index d074ec8..985da3b 100644
+--- a/src/game/ultra.ts
++++ b/src/game/ultra.ts
+@@ -11,6 +11,8 @@ import {
+   VignetteEffect,
+ } from 'postprocessing'
+ import * as THREE from 'three'
++import type { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
++import { askPasses } from './ask-passes'
+ import {
+   airChunk,
+   brightFragment,
+@@ -84,6 +86,7 @@ void main() {
+   }
+ }
+ 
++type MipSteps = 'downsamplingMaterial' | 'upsamplingMaterial'
+ type MipLevels = 'downsamplingMipmaps' | 'upsamplingMipmaps'
+ 
+ class GlowEffect extends BloomEffect {
+@@ -109,6 +112,11 @@ class GlowEffect extends BloomEffect {
+     super.update(renderer, inputBuffer)
+   }
+ 
++  get stages() {
++    const blur = this.mipmapBlurPass as unknown as Record<MipSteps, THREE.ShaderMaterial>
++    return [this.bright, blur.downsamplingMaterial, blur.upsamplingMaterial]
++  }
++
+   lighten(renderer: THREE.WebGLRenderer) {
+     const blur = this.mipmapBlurPass as unknown as Record<MipLevels, THREE.WebGLRenderTarget[]>
+     const { renderTarget } = this.luminancePass as unknown as Record<
+@@ -314,6 +322,15 @@ void mainSupport(const in vec2 uv) {
+   }
+ }
+ 
++const occlusionQuads = [
++  'depthDownsampleQuad',
++  'effectShaderQuad',
++  'poissonBlurQuad',
++  'effectCompositerQuad',
++] as const
++
++type OcclusionQuad = (typeof occlusionQuads)[number]
++
+ const occlusionFade = 'finalAo = mix(finalAo, 1.0, fogFactor);'
+ 
+ export function spareGlass(material: THREE.ShaderMaterial) {
+@@ -383,6 +400,10 @@ export class UltraPipeline {
+   private glow = new GlowEffect()
+   private develop: EffectPass
+   private smooth: EffectPass
++  private edges = new SMAAEffect({
++    preset: SMAAPreset.HIGH,
++    edgeDetectionMode: EdgeDetectionMode.COLOR,
++  })
+ 
+   constructor(
+     private renderer: THREE.WebGLRenderer,
+@@ -413,10 +434,7 @@ export class UltraPipeline {
+         darkness: ultraLook.vignetteDarkness,
+       }),
+     )
+-    this.smooth = new EffectPass(
+-      camera,
+-      new SMAAEffect({ preset: SMAAPreset.HIGH, edgeDetectionMode: EdgeDetectionMode.COLOR }),
+-    )
++    this.smooth = new EffectPass(camera, this.edges)
+     this.smooth.renderToScreen = true
+     this.smooth.dithering = true
+     const alpha = renderer.getContext().getContextAttributes()?.alpha ?? false
+@@ -428,6 +446,23 @@ export class UltraPipeline {
+     this.glow.lighten(renderer)
+   }
+ 
++  ask() {
++    const quads = this.occlusion as unknown as Record<OcclusionQuad, FullScreenQuad>
++    const mips = this.occlusion.depthMipAtlas as unknown as { quad: FullScreenQuad }
++    askPasses(this.renderer, [
++      ...[mips.quad, ...occlusionQuads.map((name) => quads[name])].map(
++        ({ material }) => [material as THREE.Material, this.shaded] as const,
++      ),
++      ...[...this.shafts.stages, this.exposure.material, ...this.glow.stages].map(
++        (material) => [material, this.shaded] as const,
++      ),
++      [this.develop.fullscreenMaterial, this.graded],
++      [this.edges.edgeDetectionMaterial, this.shaded],
++      [this.edges.weightsMaterial, this.shaded],
++      [this.smooth.fullscreenMaterial, null],
++    ])
++  }
++
+   tune(scale: number) {
+     this.scale = scale
+   }
+-- 
+2.43.0
+

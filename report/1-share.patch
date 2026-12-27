@@ -1,0 +1,519 @@
+From 1158a8b3a1129474d30b6ae0c13dd24e9f3c1776 Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sun, 27 Dec 2026 03:56:41 +0000
+Subject: [PATCH] Share shader programs that draw the same thing
+
+Shadows are drawn without the colours of a mesh, so a tinted mesh no
+longer needs a shadow program of its own. Rain, skid marks and the glow
+of the brakes are drawn in one pass instead of two. Road sections ask
+only for the program of the batch that draws them. The sky drops an
+attribute it never reads. Traffic asks for its programs for the picture
+it is drawn into, so none is built twice.
+A test counts the programs the ground asks for in four landscapes.
+---
+ src/game/disc-glow.ts          |   1 +
+ src/game/draw-variants.test.ts |  40 ++++++++++-
+ src/game/draw-variants.ts      |  24 ++++---
+ src/game/engine.ts             |  25 +++----
+ src/game/precipitation.ts      |   1 +
+ src/game/program-count.test.ts | 117 +++++++++++++++++++++++++++++++++
+ src/game/shadow-twins.ts       |   4 +-
+ src/game/sky.ts                |   1 +
+ src/game/start-order.test.ts   |  41 +++++++++++-
+ src/game/start-order.ts        |  12 ++++
+ src/game/terrain.ts            |  12 ++--
+ src/game/tyre-trail.ts         |   1 +
+ 12 files changed, 241 insertions(+), 38 deletions(-)
+ create mode 100644 src/game/program-count.test.ts
+
+diff --git a/src/game/disc-glow.ts b/src/game/disc-glow.ts
+index 40b2553..d3531ca 100644
+--- a/src/game/disc-glow.ts
++++ b/src/game/disc-glow.ts
+@@ -107,6 +107,7 @@ function glowMaterial() {
+     depthWrite: false,
+     blending: THREE.AdditiveBlending,
+     side: THREE.DoubleSide,
++    forceSinglePass: true,
+   })
+   material.name = glowName
+   return material
+diff --git a/src/game/draw-variants.test.ts b/src/game/draw-variants.test.ts
+index 3dbf6b0..1b88d39 100644
+--- a/src/game/draw-variants.test.ts
++++ b/src/game/draw-variants.test.ts
+@@ -1,7 +1,9 @@
+ import { describe, expect, test } from 'bun:test'
+ import {
+   BackSide,
++  BatchedMesh,
+   BoxGeometry,
++  Color,
+   DoubleSide,
+   FrontSide,
+   InstancedMesh,
+@@ -9,8 +11,9 @@ import {
+   MeshDepthMaterial,
+   MeshStandardMaterial,
+   Texture,
++  type WebGLRenderer,
+ } from 'three'
+-import { DrawVariants, emptyDraws } from './draw-variants'
++import { DrawVariants, emptyDraws, keepDrawVariants } from './draw-variants'
+ 
+ function twice(variants: DrawVariants, material: MeshStandardMaterial) {
+   material.side = BackSide
+@@ -103,4 +106,39 @@ describe('draw variants', () => {
+     expect(cut.map).toBe(depth.map)
+     expect(cut.alphaTest).toBe(0.5)
+   })
++
++  test('a shadow is drawn without the colours, so a tinted mesh needs no program of its own', () => {
++    const seen: [boolean, boolean][] = []
++    let fail = false
++    const renderer = {
++      renderBufferDirect: (...values: unknown[]) => {
++        const object = values[4] as InstancedMesh & { _colorsTexture?: object | null }
++        seen.push([!!object.instanceColor, !!object._colorsTexture])
++        if (fail) throw new Error('lost')
++      },
++    } as unknown as WebGLRenderer
++    keepDrawVariants(renderer)
++    const box = new BoxGeometry()
++    const depth = new MeshDepthMaterial()
++    const many = new InstancedMesh(box, depth, 2)
++    many.setColorAt(0, new Color())
++    const batch = new BatchedMesh(1, 24, 36, depth)
++    batch.setColorAt(batch.addInstance(batch.addGeometry(box)), new Color())
++    Reflect.set(batch, '_multiDrawCount', 1)
++    const draw = (object: Mesh, scene: unknown) =>
++      Reflect.apply(renderer.renderBufferDirect, null, [null, scene, box, depth, object, null])
++    draw(many, null)
++    draw(batch as unknown as Mesh, null)
++    draw(many, {})
++    draw(batch as unknown as Mesh, {})
++    expect(seen).toEqual([
++      [false, false],
++      [false, false],
++      [true, false],
++      [false, true],
++    ])
++    fail = true
++    expect(() => draw(many, null)).toThrow('lost')
++    expect(many.instanceColor).not.toBeNull()
++  })
+ })
+diff --git a/src/game/draw-variants.ts b/src/game/draw-variants.ts
+index aab28db..f8be955 100644
+--- a/src/game/draw-variants.ts
++++ b/src/game/draw-variants.ts
+@@ -55,6 +55,11 @@ export function drawsNothing(object: Object3D) {
+   return batched.isBatchedMesh === true && batched._multiDrawCount === 0
+ }
+ 
++interface Coloured {
++  instanceColor?: object | null
++  _colorsTexture?: object | null
++}
++
+ export const emptyDraws = { every: 64 }
+ 
+ interface Faces {
+@@ -129,13 +134,16 @@ export function keepDrawVariants(renderer: WebGLRenderer) {
+     group: Parameters<WebGLRenderer['renderBufferDirect']>[5],
+   ) => {
+     if (variants.idle(object)) return
+-    draw(
+-      camera,
+-      scene,
+-      geometry,
+-      scene === null ? variants.cast(material, object) : variants.face(material),
+-      object,
+-      group,
+-    )
++    if (scene !== null) return draw(camera, scene, geometry, variants.face(material), object, group)
++    const coloured = object as Object3D & Coloured
++    const { instanceColor, _colorsTexture } = coloured
++    if (instanceColor) coloured.instanceColor = null
++    if (_colorsTexture) coloured._colorsTexture = null
++    try {
++      draw(camera, scene, geometry, variants.cast(material, object), object, group)
++    } finally {
++      if (instanceColor) coloured.instanceColor = instanceColor
++      if (_colorsTexture) coloured._colorsTexture = _colorsTexture
++    }
+   }
+ }
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 4eb3226..40c844e 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -190,7 +190,7 @@ import { chooseTextures, slowLink } from './slow-link'
+ import { snowCover, snowLies } from './snow'
+ import { SoftwareAntialias } from './software-antialias'
+ import { specimens } from './specimens'
+-import { openDrive } from './start-order'
++import { drawnParts, openDrive } from './start-order'
+ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
+ import { shadeTerrain } from './terrain-light'
+@@ -1041,7 +1041,7 @@ export class RoadEngine {
+     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
+     const opened = await openDrive({
+       compile: async () => {
+-        const compiled = this.renderer.compileAsync(this.scene, this.camera)
++        const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
+         this.renderer.setRenderTarget(null)
+         await compiled
+       },
+@@ -1085,23 +1085,16 @@ export class RoadEngine {
+   }
+   sceneSpecimens() {
+     const p = this.physics
++    shelterLit(this.calipers.material)
+     const warming = specimens([
+       ...this.terrain.specimens(),
+       ...(this.terrain.boulders?.specimens() ?? []),
+       ...this.sectionSpecimens(),
++      { material: this.calipers.material },
+     ])
+-    const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
+-    bare.receiveShadow = true
+-    warming.group.add(bare)
+     warming.group.position.set(p.x, p.y, -p.s)
+     this.scene.add(warming.group)
+-    return {
+-      group: warming.group,
+-      dispose: () => {
+-        warming.dispose()
+-        bare.geometry.dispose()
+-      },
+-    }
++    return warming
+   }
+   async warmAhead(laid: Promise<unknown>) {
+     await Promise.race([this.ultraPending, laid])
+@@ -1110,7 +1103,7 @@ export class RoadEngine {
+     const pipeline = this.ultra ?? this.cinema
+     pipeline?.resize()
+     this.renderer.setRenderTarget(pipeline?.scene ?? null)
+-    this.renderer.compile(this.scene, this.camera)
++    this.renderer.compile(drawnParts(this.scene), this.camera, this.scene)
+     this.renderer.setRenderTarget(null)
+     this.renderer.getContext().flush()
+     return warming
+@@ -1132,9 +1125,7 @@ export class RoadEngine {
+     for (const material of [fallMaterial, crossingMaterial, crossingGlow]) prepareBatching(material)
+     return [
+       { material: fallMaterial, batched: true },
+-      { material: crossingGlow },
+       { material: crossingGlow, batched: true },
+-      { material: crossingMaterial, shadowed: true },
+       { material: crossingMaterial, shadowed: true, batched: true },
+     ]
+   }
+@@ -1982,7 +1973,7 @@ export class RoadEngine {
+     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
+     const previous = this.renderer.getRenderTarget()
+     this.renderer.setRenderTarget(pipeline?.scene ?? null)
+-    const compiled = this.renderer.compileAsync(this.scene, this.camera)
++    const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
+     this.renderer.setRenderTarget(previous)
+     const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
+     const compiling = Promise.race([compiled, patience]).catch(() => {})
+@@ -3314,7 +3305,7 @@ export class RoadEngine {
+         if (this.disposed) return
+         const group = traffic.group
+         group.visible = true
+-        const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
++        const compiled = this.compileAside(group)
+         group.visible = false
+         return compiled.then(() => {
+           if (!this.disposed) traffic.reveal()
+diff --git a/src/game/precipitation.ts b/src/game/precipitation.ts
+index 4c09edf..d9fcdbb 100644
+--- a/src/game/precipitation.ts
++++ b/src/game/precipitation.ts
+@@ -269,6 +269,7 @@ export class Precipitation {
+       opacity: 0.4,
+       depthWrite: false,
+       side: THREE.DoubleSide,
++      forceSinglePass: true,
+       fog: true,
+     })
+     const snowMaterial = new THREE.PointsMaterial({
+diff --git a/src/game/program-count.test.ts b/src/game/program-count.test.ts
+new file mode 100644
+index 0000000..6c8c238
+--- /dev/null
++++ b/src/game/program-count.test.ts
+@@ -0,0 +1,117 @@
++import { afterAll, beforeAll, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { groundLayout } from './ground-grid'
++import type { Landscape } from './landscapes'
++import { specimens } from './specimens'
++import { drawnParts } from './start-order'
++import { StaticGroup } from './static-group'
++import { finished } from './steps'
++import { Terrain } from './terrain'
++import { uploads } from './upload-desk'
++import { defaults, World } from './world'
++
++const page = globalThis as { document?: unknown }
++const { document: held } = page
++
++function answers(known: Record<string, unknown> = {}) {
++  const blank: unknown = new Proxy(() => blank, {
++    get: (_, name) => {
++      if (typeof name === 'string' && name in known) return known[name]
++      if (typeof name === 'string' && /^[A-Z][A-Z0-9_]+$/.test(name)) return name
++      return name === Symbol.toPrimitive ? () => 0 : blank
++    },
++    set: () => true,
++    apply: () => blank,
++  })
++  return blank
++}
++
++const limits: Record<string, unknown> = {
++  VERSION: 'WebGL 2.0',
++  SCISSOR_BOX: new Int32Array(4),
++  VIEWPORT: new Int32Array(4),
++}
++
++function context(texts: string[]) {
++  return answers({
++    getContextAttributes: () => ({ alpha: true }),
++    getParameter: (name: string) => limits[name] ?? 4096,
++    getExtension: () => answers(),
++    getSupportedExtensions: () => [],
++    getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
++    shaderSource: (_: unknown, text: string) => texts.push(text),
++    createProgram: () => ({}),
++    createShader: () => ({}),
++    createTexture: () => ({}),
++    createBuffer: () => ({}),
++    createFramebuffer: () => ({}),
++    createVertexArray: () => ({}),
++    isContextLost: () => false,
++  })
++}
++
++function paper() {
++  const idle = () => {}
++  return {
++    width: 0,
++    height: 0,
++    style: {},
++    getContext: () => answers(),
++    addEventListener: idle,
++    removeEventListener: idle,
++  }
++}
++
++beforeAll(() => {
++  page.document = { createElement: paper, createElementNS: paper }
++})
++
++afterAll(async () => {
++  await new Promise((settle) => setTimeout(settle, 50))
++  page.document = held
++  uploads.clear()
++})
++
++function land(landscape: Landscape) {
++  const texts: string[] = []
++  const renderer = new THREE.WebGLRenderer({
++    canvas: paper() as unknown as HTMLCanvasElement,
++    context: context(texts) as WebGL2RenderingContext,
++  })
++  const scene = new THREE.Scene()
++  const terrain = new Terrain(scene, new World({ ...defaults, landscape }), 'high', false)
++  if (terrain.boulders) terrain.boulders.failed = false
++  for (let id = 3; id < 9; id++) {
++    const group = new StaticGroup()
++    finished(terrain.buildTile(id, groundLayout.fullRows, group))
++    scene.add(group)
++  }
++  terrain.sections.update()
++  const warming = specimens(terrain.specimens())
++  scene.add(warming.group)
++  return { renderer, scene, texts }
++}
++
++const asked: [Landscape, number, number][] = [
++  ['alpine', 42, 30],
++  ['forest', 38, 27],
++  ['fjord', 37, 27],
++  ['jungle', 40, 29],
++]
++
++test.each(asked)(
++  'the ground of %s asks for few programs before the drive',
++  (landscape, all, now) => {
++    const { renderer, scene, texts } = land(landscape)
++    const camera = new THREE.PerspectiveCamera()
++    renderer.compile(drawnParts(scene), camera, scene)
++    const programs = renderer.info.programs ?? []
++    expect(programs).toHaveLength(now)
++    expect(new Set(programs.map(({ cacheKey }) => cacheKey)).size).toBe(now)
++    const pairs = new Set<string>()
++    for (let at = 0; at < texts.length; at += 2) pairs.add(`${texts[at]}|${texts[at + 1]}`)
++    expect(pairs.size).toBe(now)
++    renderer.compile(scene, camera)
++    expect(programs).toHaveLength(all)
++  },
++)
+diff --git a/src/game/shadow-twins.ts b/src/game/shadow-twins.ts
+index 79ddf40..0f6b119 100644
+--- a/src/game/shadow-twins.ts
++++ b/src/game/shadow-twins.ts
+@@ -41,9 +41,7 @@ export function shadowTwins(root: THREE.Object3D) {
+         skinned.bind(part.skeleton, part.bindMatrix)
+         twin = skinned
+       } else if (part instanceof THREE.InstancedMesh) {
+-        const many = new THREE.InstancedMesh(part.geometry, depth, 1)
+-        many.instanceColor = part.instanceColor
+-        twin = many
++        twin = new THREE.InstancedMesh(part.geometry, depth, 1)
+       } else twin = new THREE.Mesh(part.geometry, depth)
+       twin.frustumCulled = false
+       group.add(twin)
+diff --git a/src/game/sky.ts b/src/game/sky.ts
+index 81ccd8f..5654496 100644
+--- a/src/game/sky.ts
++++ b/src/game/sky.ts
+@@ -213,6 +213,7 @@ void main() {
+ }`,
+       }),
+     )
++    this.geometry.deleteAttribute('normal')
+     this.frustumCulled = false
+   }
+ 
+diff --git a/src/game/start-order.test.ts b/src/game/start-order.test.ts
+index 330cdc1..71df3e9 100644
+--- a/src/game/start-order.test.ts
++++ b/src/game/start-order.test.ts
+@@ -1,6 +1,8 @@
+ import { expect, test } from 'bun:test'
++import * as THREE from 'three'
+ import { MirrorWarmup, warmthPace } from './mirror-warmup'
+-import { openDrive } from './start-order'
++import { SectionBatch } from './section-batch'
++import { drawnParts, openDrive } from './start-order'
+ 
+ function deferred() {
+   let release = () => {}
+@@ -86,3 +88,40 @@ test('a drive closed while loading neither draws nor opens', async () => {
+   expect(log).not.toContain('draw')
+   expect(log).not.toContain('open')
+ })
++
++function visited(parts: THREE.Object3D) {
++  const seen: THREE.Object3D[] = []
++  parts.traverse((part) => seen.push(part))
++  return seen
++}
++
++test('a road section asks for the program of its batch and never for one of its own', () => {
++  const scene = new THREE.Scene()
++  const material = new THREE.MeshStandardMaterial()
++  const section = new THREE.Group()
++  const shape = new THREE.BoxGeometry()
++  shape.clearGroups()
++  const mesh = new THREE.Mesh(shape, material)
++  section.add(mesh)
++  scene.add(section)
++  const sections = new SectionBatch(scene)
++  sections.adopt(mesh)
++  sections.update()
++  const asked = visited(drawnParts(scene))
++  expect(asked).not.toContain(mesh)
++  for (const batch of sections.drawn) expect(asked).toContain(batch)
++  expect(sections.drawn).toHaveLength(1)
++  sections.dispose()
++  expect(visited(drawnParts(scene))).toContain(mesh)
++})
++
++test('hidden parts are asked for ahead, the lamps are counted once', () => {
++  const scene = new THREE.Scene()
++  const signal = new THREE.Mesh()
++  signal.visible = false
++  scene.add(signal, new THREE.PointLight())
++  expect(visited(drawnParts(scene))).toContain(signal)
++  const lamps: THREE.Object3D[] = []
++  drawnParts(scene).traverseVisible((part) => lamps.push(part))
++  expect(lamps).toHaveLength(0)
++})
+diff --git a/src/game/start-order.ts b/src/game/start-order.ts
+index 533f5bf..e774207 100644
+--- a/src/game/start-order.ts
++++ b/src/game/start-order.ts
+@@ -1,3 +1,15 @@
++import * as THREE from 'three'
++
++export function drawnParts(root: THREE.Object3D) {
++  const parts = new THREE.Group()
++  parts.traverse = (visit) =>
++    root.traverse((object) => {
++      if (object.layers.mask) visit(object)
++    })
++  parts.traverseVisible = () => {}
++  return parts
++}
++
+ export interface StartSteps {
+   compile: () => Promise<unknown>
+   plant: () => Promise<unknown>
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index 7b49103..c79049d 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -748,12 +748,8 @@ export class Terrain {
+     const shadowed = [this.furnitureMaterial, this.landmarkMaterial]
+     for (const material of [...plain, ...shadowed]) prepareBatching(material)
+     return [
+-      ...plain.map((material) => ({ material })),
+       ...plain.map((material) => ({ material, batched: true })),
+-      ...shadowed.flatMap((material) => [
+-        { material, shadowed: true },
+-        { material, shadowed: true, batched: true },
+-      ]),
++      ...shadowed.map((material) => ({ material, shadowed: true, batched: true })),
+       ...(cragged(this.world) ? [{ material: this.cragMaterial, shadowed: true }] : []),
+       { material: this.palmMaterial, instanced: true, shadowed: true },
+       { material: this.palmMaterial, instanced: true },
+@@ -762,13 +758,13 @@ export class Terrain {
+         { material: this.openMaterial },
+         { material: shoreMaterial(), shadowed: true },
+         { material: shoreMaterial() },
+-        ...[true, false].map((tinted) => ({
++        {
+           material: this.foliage.treeMaterial,
+           instanced: true,
+-          tinted,
++          tinted: true,
+           shadowed: true,
+           depth: this.foliage.shadowMaterial,
+-        })),
++        },
+         ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
+       ]),
+       ...this.open.far.specimens(),
+diff --git a/src/game/tyre-trail.ts b/src/game/tyre-trail.ts
+index 9e0c197..7fadec3 100644
+--- a/src/game/tyre-trail.ts
++++ b/src/game/tyre-trail.ts
+@@ -121,6 +121,7 @@ export class SkidMarks {
+         transparent: true,
+         depthWrite: false,
+         side: THREE.DoubleSide,
++        forceSinglePass: true,
+         polygonOffset: true,
+         polygonOffsetFactor: -3,
+         polygonOffsetUnits: -3,
+-- 
+2.43.0
+

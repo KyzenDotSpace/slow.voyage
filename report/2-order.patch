@@ -1,0 +1,545 @@
+From b8877ed45956075b196566c7048fbae9fd43a457 Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sun, 27 Dec 2026 04:56:44 +0000
+Subject: [PATCH] Ask early for what the drive needs and later for the rest
+
+The drive now waits only for the programs of the first picture. The
+paint for the live mirror, the hidden cabin and the traffic are asked
+for just before it opens and nobody waits for them. Bikes, other cabins
+and the plain picture wait until ten seconds into the drive, or less on
+a slow machine that may need the plain picture sooner.
+The passes kept ready for High are asked for with everything else.
+---
+ src/game/ask-passes.ts         | 15 +++++++
+ src/game/cinema.ts             | 32 ++++++++------
+ src/game/engine.ts             | 78 +++++++++++++++++++++++++++-------
+ src/game/last-pass.test.ts     | 22 ++++++++++
+ src/game/program-count.test.ts | 27 ++++++++++++
+ src/game/reflection-probe.ts   | 14 ++++++
+ src/game/specimens.ts          |  1 +
+ src/game/start-order.test.ts   | 50 +++++++++++++++++++++-
+ src/game/start-order.ts        | 49 ++++++++++++++++++---
+ src/game/traffic.ts            |  4 ++
+ 10 files changed, 259 insertions(+), 33 deletions(-)
+ create mode 100644 src/game/ask-passes.ts
+
+diff --git a/src/game/ask-passes.ts b/src/game/ask-passes.ts
+new file mode 100644
+index 0000000..0d8ede8
+--- /dev/null
++++ b/src/game/ask-passes.ts
+@@ -0,0 +1,15 @@
++import * as THREE from 'three'
++
++export type PassStage = readonly [THREE.Material, THREE.WebGLRenderTarget | null]
++
++export function askPasses(renderer: THREE.WebGLRenderer, stages: Iterable<PassStage>) {
++  const held = renderer.getRenderTarget()
++  const shape = new THREE.PlaneGeometry(2, 2)
++  shape.deleteAttribute('normal')
++  const camera = new THREE.Camera()
++  for (const [material, target] of stages) {
++    renderer.setRenderTarget(target)
++    renderer.compile(new THREE.Mesh(shape, material), camera)
++  }
++  renderer.setRenderTarget(held)
++}
+diff --git a/src/game/cinema.ts b/src/game/cinema.ts
+index ec8cc7c..2a2bc83 100644
+--- a/src/game/cinema.ts
++++ b/src/game/cinema.ts
+@@ -1,5 +1,6 @@
+ import * as THREE from 'three'
+ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
++import { askPasses } from './ask-passes'
+ import { type AtmosphereProfile, openAir } from './atmosphere'
+ import { ExposureMeter, exposureChunk } from './exposure'
+ import { dayLook, goldenAmount, gradeLut, rainShare } from './grade'
+@@ -943,22 +944,29 @@ void main() {
+     material.uniforms.texel?.value.set(1 / source.width, 1 / source.height)
+   }
+ 
++  private stages(): [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] {
++    const shade = this.occlusion[0] ?? null
++    return [
++      [this.bright, shade],
++      [this.shrink, shade],
++      [this.grow, shade],
++      [this.rays.march, shade],
++      [this.veil, shade],
++      [this.soften, shade],
++      [this.table.material, this.table.target],
++      [this.clouds.material, this.clouds.target],
++    ]
++  }
++
++  ask() {
++    askPasses(this.renderer, [...this.stages(), [this.develop, null]])
++  }
++
+   warm() {
+     const renderer = this.renderer
+     const reset = renderer.info.autoReset
+     renderer.info.autoReset = false
+-    for (const material of [
+-      this.bright,
+-      this.shrink,
+-      this.grow,
+-      this.rays.march,
+-      this.veil,
+-      this.soften,
+-    ]) {
+-      this.draw(material, this.occlusion[0] ?? null)
+-    }
+-    this.draw(this.table.material, this.table.target)
+-    this.draw(this.clouds.material, this.clouds.target)
++    for (const [material, target] of this.stages()) this.draw(material, target)
+     this.develop.colorWrite = false
+     this.draw(this.develop, null)
+     this.develop.colorWrite = true
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 40c844e..fa8f129 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -190,7 +190,7 @@ import { chooseTextures, slowLink } from './slow-link'
+ import { snowCover, snowLies } from './snow'
+ import { SoftwareAntialias } from './software-antialias'
+ import { specimens } from './specimens'
+-import { drawnParts, openDrive } from './start-order'
++import { drawnParts, openDrive, QuietStart } from './start-order'
+ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
+ import { shadeTerrain } from './terrain-light'
+@@ -332,6 +332,7 @@ export class RoadEngine {
+   private towed = 0
+   redraw = false
+   framePace = 1 / 60
++  quiet = new QuietStart(() => this.framePace)
+   frameJitter = 0
+   dayClock = 0
+   lifeClock = 0
+@@ -1041,7 +1042,8 @@ export class RoadEngine {
+     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
+     const opened = await openDrive({
+       compile: async () => {
+-        const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
++        const parts = drawnParts(this.scene, this.hiddenCabin())
++        const compiled = this.renderer.compileAsync(parts, this.camera, this.scene)
+         this.renderer.setRenderTarget(null)
+         await compiled
+       },
+@@ -1066,6 +1068,7 @@ export class RoadEngine {
+           this.settings,
+           atmosphereProfile(this.settings, this.dayClock),
+         )
++        this.askAhead()
+       },
+       open: () => {
+         this.frame = requestAnimationFrame(this.render)
+@@ -1073,9 +1076,16 @@ export class RoadEngine {
+     })
+     if (!opened) return warming.dispose()
+     if (this.warmth)
+-      void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(warming.dispose)
++      void this.warmth.settled
++        .then(() => this.quiet.over())
++        .then(() => this.warmLowered(warming.group))
++        .finally(warming.dispose)
+     else warming.dispose()
+-    void this.warmBikes().then(() => this.warmCabins())
++    void this.quiet
++      .over()
++      .then(() => this.warmBikes())
++      .then(() => this.quiet.over())
++      .then(() => this.warmCabins())
+     this.startPrefetch()
+     const waiting = () => !this.disposed && !this.started
+     void idle()
+@@ -1083,6 +1093,32 @@ export class RoadEngine {
+       .then(idle)
+       .then(() => waiting() && this.audio.prepare(this.settings.volume))
+   }
++  hiddenCabin() {
++    if (this.settings.camera === 'cockpit') return null
++    return this.car.group.getObjectByName('cockpit') ?? null
++  }
++  askAhead() {
++    if (this.software) return
++    const target = this.renderer.getRenderTarget()
++    const scene = (this.ultra ?? this.cinema)?.scene ?? null
++    if (this.mirror) this.askMirror(this.mirror)
++    this.renderer.setRenderTarget(scene)
++    const cabin = this.hiddenCabin()
++    if (cabin) this.renderer.compile(drawnParts(cabin), this.camera, this.scene)
++    if (this.wantsTraffic() && this.traffic) {
++      const cars = specimens([this.traffic.specimen()])
++      this.renderer.compile(cars.group, this.camera, this.scene)
++      cars.dispose()
++    }
++    this.renderer.setRenderTarget(target)
++  }
++  askMirror(mirror: ReflectionProbe) {
++    this.prepareMirror(mirror)
++    const live = mirror.standIn()
++    for (const [material, group] of reflectiveParts(this.car.group))
++      this.compileMirrored(material, group, live)
++    live.dispose()
++  }
+   sceneSpecimens() {
+     const p = this.physics
+     shelterLit(this.calipers.material)
+@@ -1103,7 +1139,8 @@ export class RoadEngine {
+     const pipeline = this.ultra ?? this.cinema
+     pipeline?.resize()
+     this.renderer.setRenderTarget(pipeline?.scene ?? null)
+-    this.renderer.compile(drawnParts(this.scene), this.camera, this.scene)
++    this.renderer.compile(drawnParts(this.scene, this.hiddenCabin()), this.camera, this.scene)
++    if (this.ultra) this.cinema?.ask()
+     this.renderer.setRenderTarget(null)
+     this.renderer.getContext().flush()
+     return warming
+@@ -1131,12 +1168,7 @@ export class RoadEngine {
+   }
+   warmMirror(mirror: ReflectionProbe) {
+     this.warmth = new MirrorWarmup({
+-      prepare: () => {
+-        const target = this.renderer.getRenderTarget()
+-        this.renderer.setRenderTarget(mirror.target)
+-        this.atmosphere.generator.compileCubemapShader()
+-        this.renderer.setRenderTarget(target)
+-      },
++      prepare: () => this.prepareMirror(mirror),
+       parts: () =>
+         [...reflectiveParts(this.car.group)].map(
+           ([material, group]) =>
+@@ -1145,6 +1177,12 @@ export class RoadEngine {
+         ),
+     })
+   }
++  prepareMirror(mirror: ReflectionProbe) {
++    const target = this.renderer.getRenderTarget()
++    this.renderer.setRenderTarget(mirror.target)
++    this.atmosphere.generator.compileCubemapShader()
++    this.renderer.setRenderTarget(target)
++  }
+   compileMirrored(
+     material: THREE.MeshStandardMaterial,
+     group: THREE.Object3D,
+@@ -1165,6 +1203,13 @@ export class RoadEngine {
+     }
+     return [...(record.programs?.values() ?? [])]
+   }
++  unhurried = {
++    idle: async () => {
++      await this.quiet.over()
++      await idle()
++    },
++    now: () => performance.now(),
++  }
+   async warmLowered(group: THREE.Object3D) {
+     const jobs = [...group.children].map((part) => () => {
+       if (!this.lowered()) return
+@@ -1173,7 +1218,7 @@ export class RoadEngine {
+       this.renderer.compile(part, this.camera, this.scene)
+       this.renderer.setRenderTarget(target)
+     })
+-    if (await inSlices(jobs, () => this.lowered())) this.readyPrograms()
++    if (await inSlices(jobs, () => this.lowered(), this.unhurried)) this.readyPrograms()
+   }
+   turnMirror(seconds: number) {
+     const { mirror, warmth } = this
+@@ -1223,7 +1268,7 @@ export class RoadEngine {
+       this.renderer.compile(part, this.camera, this.scene)
+       this.renderer.setRenderTarget(target)
+     })
+-    if (!(await inSlices(jobs, going))) return
++    if (!(await inSlices(jobs, going, this.unhurried))) return
+     await this.linkPrograms()
+     const held = () => (this.renderer.info.programs ?? []) as unknown as LinkingProgram[]
+     await inSlices(
+@@ -1409,6 +1454,7 @@ export class RoadEngine {
+   }
+   start(assistance: AssistanceMode = 'off') {
+     this.started = true
++    this.quiet.begin()
+     this.traffic?.holdOncoming(trafficLayout.quietStart)
+     this.physics.chillTyres(this.settings)
+     this.assistance = assistance
+@@ -3295,10 +3341,12 @@ export class RoadEngine {
+       !garaged && !this.workshop.session.active,
+     )
+   }
++  wantsTraffic() {
++    return this.settings.traffic !== 'off' || this.settings.life !== 'none'
++  }
+   requestTraffic() {
+     const traffic = this.traffic
+-    if (!traffic || traffic.requested) return
+-    if (this.settings.traffic === 'off' && this.settings.life === 'none') return
++    if (!traffic || traffic.requested || !this.wantsTraffic()) return
+     void traffic
+       .load()
+       .then(() => {
+diff --git a/src/game/last-pass.test.ts b/src/game/last-pass.test.ts
+index a921d02..fcd7b67 100644
+--- a/src/game/last-pass.test.ts
++++ b/src/game/last-pass.test.ts
+@@ -201,3 +201,25 @@ test('the air of ultra is letter for letter what it was', () => {
+   expect(leanAirChunk).not.toBe(airChunk)
+   expect(airChunk).toContain(cloudFieldChunk.trim().split('\n').at(-2) ?? '')
+ })
++
++test('the spare stages are asked for together, each for the target it is drawn into', () => {
++  const { cinema } = stage()
++  const drawn: [unknown, unknown][] = []
++  Reflect.set(cinema, 'draw', (material: unknown, target: unknown) =>
++    drawn.push([material, target]),
++  )
++  cinema.warm()
++  const asked: [unknown, unknown][] = []
++  const renderer = Reflect.get(cinema, 'renderer') as THREE.WebGLRenderer
++  let target: unknown = 'before'
++  Object.assign(renderer, {
++    getRenderTarget: () => target,
++    setRenderTarget: (next: unknown) => {
++      target = next
++    },
++    compile: (part: THREE.Mesh) => asked.push([part.material, target]),
++  })
++  cinema.ask()
++  expect(target).toBe('before')
++  expect(asked).toEqual(drawn)
++})
+diff --git a/src/game/program-count.test.ts b/src/game/program-count.test.ts
+index 6c8c238..afbee00 100644
+--- a/src/game/program-count.test.ts
++++ b/src/game/program-count.test.ts
+@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { groundLayout } from './ground-grid'
+ import type { Landscape } from './landscapes'
++import { probeDetail, ReflectionProbe } from './reflection-probe'
+ import { specimens } from './specimens'
+ import { drawnParts } from './start-order'
+ import { StaticGroup } from './static-group'
+@@ -115,3 +116,29 @@ test.each(asked)(
+     expect(programs).toHaveLength(all)
+   },
+ )
++
++test.each([probeDetail.size, probeDetail.ultra])(
++  'paint asked for before the mirror of %i is filled is the paint of the live mirror',
++  (size) => {
++    const texts: string[] = []
++    const renderer = new THREE.WebGLRenderer({
++      canvas: paper() as unknown as HTMLCanvasElement,
++      context: context(texts) as WebGL2RenderingContext,
++    })
++    const scene = new THREE.Scene()
++    const camera = new THREE.PerspectiveCamera()
++    const probe = new ReflectionProbe(size)
++    const paint = new THREE.MeshStandardMaterial({ metalness: 1 })
++    const body = new THREE.Mesh(new THREE.BoxGeometry(), paint)
++    const standIn = probe.standIn()
++    paint.envMap = standIn
++    renderer.compile(body, camera, scene)
++    const asked = renderer.info.programs?.map(({ cacheKey }) => cacheKey) ?? []
++    expect(asked).toHaveLength(1)
++    expect(texts.join()).toContain(`#define ENVMAP_SIZE ${size}.0`)
++    paint.envMap = probe.texture
++    renderer.compile(body, camera, scene)
++    const keys = renderer.info.programs?.map(({ cacheKey }) => cacheKey)
++    expect(keys?.filter((key) => key.startsWith('physical,'))).toEqual(asked)
++  },
++)
+diff --git a/src/game/reflection-probe.ts b/src/game/reflection-probe.ts
+index 29b174c..59fe491 100644
+--- a/src/game/reflection-probe.ts
++++ b/src/game/reflection-probe.ts
+@@ -8,6 +8,7 @@ export const probeDetail = {
+   lift: 1.05,
+   bands: 2,
+   frames: 4,
++  blurred: 8,
+ }
+ 
+ const slots = 6 * probeDetail.bands
+@@ -54,6 +55,19 @@ export class ReflectionProbe {
+   get texture() {
+     return this.target.texture
+   }
++  standIn() {
++    const { width } = this.target
++    const faces = Array.from({ length: 6 }, () => ({ width, height: width }))
++    const texture = new THREE.CubeTexture(faces)
++    const mipmaps = Array.from(
++      { length: Math.log2(width / probeDetail.blurred) + 1 },
++      (_, lod) => ({
++        width: width >> lod,
++        height: width >> lod,
++      }),
++    )
++    return Object.assign(texture, { isPMREMTexture: true, mipmaps }) as THREE.CubeTexture
++  }
+   get centre() {
+     return this.rig.position
+   }
+diff --git a/src/game/specimens.ts b/src/game/specimens.ts
+index 6ff9afa..609bfa7 100644
+--- a/src/game/specimens.ts
++++ b/src/game/specimens.ts
+@@ -48,6 +48,7 @@ export function specimens(list: readonly Specimen[]) {
+       : instanced
+         ? instances(form, material, 1)
+         : new THREE.Mesh(form, material)
++    if (tinted && mesh instanceof THREE.BatchedMesh) mesh.setColorAt(0, new THREE.Color())
+     if (mesh instanceof THREE.InstancedMesh) {
+       mesh.setMatrixAt(0, new THREE.Matrix4())
+       if (tinted) mesh.setColorAt(0, new THREE.Color())
+diff --git a/src/game/start-order.test.ts b/src/game/start-order.test.ts
+index 71df3e9..65581fb 100644
+--- a/src/game/start-order.test.ts
++++ b/src/game/start-order.test.ts
+@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { MirrorWarmup, warmthPace } from './mirror-warmup'
+ import { SectionBatch } from './section-batch'
+-import { drawnParts, openDrive } from './start-order'
++import { drawnParts, openDrive, QuietStart, quietPlan } from './start-order'
+ 
+ function deferred() {
+   let release = () => {}
+@@ -125,3 +125,51 @@ test('hidden parts are asked for ahead, the lamps are counted once', () => {
+   drawnParts(scene).traverseVisible((part) => lamps.push(part))
+   expect(lamps).toHaveLength(0)
+ })
++
++test('the cabin nobody sees yet is left for later with all its parts', () => {
++  const scene = new THREE.Scene()
++  const cabin = new THREE.Group()
++  const seat = new THREE.Mesh()
++  const body = new THREE.Mesh()
++  cabin.add(seat)
++  scene.add(cabin, body)
++  expect(visited(drawnParts(scene, cabin))).toEqual([scene, body])
++  expect(visited(drawnParts(scene))).toContain(seat)
++  expect(visited(drawnParts(cabin))).toEqual([cabin, seat])
++})
++
++function quietly(pace: () => number) {
++  let clock = 0
++  const start = new QuietStart(
++    pace,
++    () => clock,
++    async (time) => {
++      clock += time
++    },
++  )
++  return { start, time: () => clock }
++}
++
++test('nothing waits on the start screen and everything waits for the first ten seconds', async () => {
++  const { start, time } = quietly(() => 1 / 60)
++  await start.over()
++  expect(time()).toBe(0)
++  start.begin()
++  await Promise.all([start.over(), start.over()])
++  expect(time()).toBe(quietPlan.seconds * 1000)
++  start.begin()
++  await start.over()
++  expect(time()).toBe(quietPlan.seconds * 1000)
++})
++
++test('a drive that stays slow gets the programs of the lower quality early', async () => {
++  const slow = quietly(() => 1 / 25)
++  slow.start.begin()
++  await slow.start.over()
++  expect(slow.time()).toBe(quietPlan.poll * quietPlan.patience)
++  const paces = [1 / 20, 1 / 20, 1 / 60]
++  const hitch = quietly(() => paces.shift() ?? 1 / 60)
++  hitch.start.begin()
++  await hitch.start.over()
++  expect(hitch.time()).toBe(quietPlan.seconds * 1000)
++})
+diff --git a/src/game/start-order.ts b/src/game/start-order.ts
+index e774207..051a0a6 100644
+--- a/src/game/start-order.ts
++++ b/src/game/start-order.ts
+@@ -1,15 +1,54 @@
+ import * as THREE from 'three'
+ 
+-export function drawnParts(root: THREE.Object3D) {
++export const quietPlan = { seconds: 10, poll: 500, slow: 1 / 40, patience: 3 }
++
++export function drawnParts(root: THREE.Object3D, later: THREE.Object3D | null = null) {
+   const parts = new THREE.Group()
+-  parts.traverse = (visit) =>
+-    root.traverse((object) => {
+-      if (object.layers.mask) visit(object)
+-    })
++  const walk = (object: THREE.Object3D, visit: (object: THREE.Object3D) => unknown) => {
++    if (object === later) return
++    if (object.layers.mask) visit(object)
++    for (const child of object.children) walk(child, visit)
++  }
++  parts.traverse = (visit) => walk(root, visit)
+   parts.traverseVisible = () => {}
+   return parts
+ }
+ 
++export class QuietStart {
++  private since = Number.NaN
++  private slow = 0
++  private waiting: Promise<void> | null = null
++
++  constructor(
++    private readonly pace: () => number,
++    private readonly now: () => number = () => performance.now(),
++    private readonly rest: (time: number) => Promise<unknown> = (time) =>
++      new Promise((resolve) => setTimeout(resolve, time)),
++  ) {}
++
++  begin() {
++    if (Number.isNaN(this.since)) this.since = this.now()
++  }
++
++  get quiet() {
++    return this.slow < quietPlan.patience && this.now() - this.since < quietPlan.seconds * 1000
++  }
++
++  over() {
++    this.waiting ??= this.wait().finally(() => {
++      this.waiting = null
++    })
++    return this.waiting
++  }
++
++  private async wait() {
++    while (this.quiet) {
++      await this.rest(quietPlan.poll)
++      this.slow = this.pace() > quietPlan.slow ? this.slow + 1 : 0
++    }
++  }
++}
++
+ export interface StartSteps {
+   compile: () => Promise<unknown>
+   plant: () => Promise<unknown>
+diff --git a/src/game/traffic.ts b/src/game/traffic.ts
+index 31430c1..28f7aa2 100644
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -607,6 +607,10 @@ export class Traffic {
+     this.oncomingHold = seconds
+   }
+ 
++  specimen() {
++    return { material: this.look.material, batched: true, tinted: true, shadowed: true }
++  }
++
+   reveal() {
+     this.revealed = true
+     this.reset(trafficLayout.revealGap)
+-- 
+2.43.0
+
