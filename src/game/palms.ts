@@ -4,7 +4,13 @@ import { random } from './world'
 export const palmLayout = { nearest: 7, farthest: 85, trunk: 0.22, ferns: 3.4 } as const
 export const fernLight = { skyward: 0.6, under: 0.45 } as const
 export const frondLight = { through: 0.5, glow: [1.15, 1, 0.45] } as const
-export const palmTrunk = { rings: 22, sides: 10, flare: 0.9, scar: 0.8 }
+export const palmTrunk = {
+  rings: 22,
+  sides: 10,
+  flare: 0.9,
+  scar: 0.8,
+  shaded: { gain: 1.3, tone: [1.2, 1, 0.8] },
+}
 
 export function palmDepth(size: number, slope: number) {
   return 0.05 + slope * palmLayout.trunk * (1 + palmTrunk.flare) * 1.07 * size
@@ -263,7 +269,8 @@ diffuseColor.rgb *= 1.0 - ${fernLight.under.toFixed(2)} * smoothstep(0.0, 0.5, f
         )
         .replace(
           '#include <opaque_fragment>',
-          `#if NUM_DIR_LIGHTS > 0
+          `if (palmLeaf.x == 0.0 && palmLeaf.z < 0.5) outgoingLight += max(reflectedLight.indirectDiffuse * vec3(${palmTrunk.shaded.tone.map((value) => (value * palmTrunk.shaded.gain).toFixed(2)).join(', ')}) - reflectedLight.directDiffuse, vec3(0.0));
+#if NUM_DIR_LIGHTS > 0
 float frondBehind = palmLeaf.x > 0.0 ? max(-dot(normal, directionalLights[0].direction), 0.0) : 0.0;
 if (frondBehind > 0.0) outgoingLight += diffuseColor.rgb * directionalLights[0].color * cloudLight(-vViewPosition) * terrainLit.y * RECIPROCAL_PI * vec3(${frondLight.glow.map((value) => value.toFixed(2)).join(', ')}) * (frondBehind * frondThrough);
 #endif

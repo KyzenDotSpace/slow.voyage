@@ -51,7 +51,7 @@ import { boundSteps, finished, type Steps, sift } from './steps'
 import { gridSteps, type PlantCells, placeOf, shadeSteps, type TreePool } from './tree-pool'
 import { trunkSpan } from './trunk-index'
 import { uploads } from './upload-desk'
-import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
+import { fallsBarPlants, readyWaterfalls, waterfallsNear } from './waterfalls'
 import type { OpenShrub } from './woodland'
 import type { Settings, World } from './world'
 
@@ -192,7 +192,7 @@ export class OpenScenery {
     yield* readyWaterfalls(this.world, near + size / 2, size)
     const falls = waterfallsNear(this.world, near + size / 2, size)
     const clear = (x: number, s: number) =>
-      !waterfallClearing(falls, x, s) &&
+      !fallsBarPlants(falls, x, s) &&
       !farmClearing(this.world, x, s) &&
       !villageClearing(this.world, x, s) &&
       !crossingClearing(this.world, x, s)

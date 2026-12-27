@@ -340,23 +340,18 @@ test.each(craggy)('%s mist hangs before the rock and starts in the ground', (lan
     const water = waterfallGeometry(world, fall, 0)
     const at = water.getAttribute('position')
     const flow = water.getAttribute('fallFlow')
-    const from = at.count - 4
+    const { columns, rows } = waterfallLook.mist
+    const sheet = (columns + 1) * (rows + 1)
+    const from = at.count - sheet
     for (let index = from; index < at.count; index++) {
-      expect(flow.getZ(index)).toBe(1)
       const dx = at.getX(index) - fall.foot.x
       const ds = -at.getZ(index) - fall.foot.s
       expect(dx * fall.facing.x + ds * fall.facing.s).toBeCloseTo(waterfallLook.spray.ahead, 2)
     }
-    for (const index of [
-      from - 12,
-      from - 11,
-      from - 8,
-      from - 7,
-      from - 4,
-      from - 3,
-      from,
-      from + 1,
-    ])
+    for (let index = at.count - sheet * 4; index < at.count; index++) {
+      expect(flow.getZ(index)).toBe(1)
+      if ((index - from + sheet * 3) % (rows + 1) !== 0) continue
       expect(at.getY(index) - world.height(at.getX(index), -at.getZ(index))).toBeLessThan(0.05)
+    }
   }
 })
