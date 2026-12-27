@@ -9,7 +9,8 @@ import {
 import { type GarageFrame, garageFrame, garageLayout, garageSpot, garagesNear } from './garages'
 import { groundLayout } from './ground-grid'
 import { CarPhysics, type Input } from './physics'
-import type { DrawnThing, DrawnTile } from './solid-drawn'
+import { roadCoordinates } from './road'
+import { type DrawnThing, type DrawnTile, drawnLayout } from './solid-drawn'
 import type { Settings, Vehicle, World } from './world'
 
 export const sweepLayout = {
@@ -22,6 +23,8 @@ export const sweepLayout = {
   into: 0.3,
   brush: 0.05,
   nose: 0.35,
+  edge: 1,
+  gap: 0.35,
   unseen: 0.6,
   ridden: 0.5,
   thrown: 0.9,
@@ -103,8 +106,10 @@ export class SolidSweep {
   constructor(
     readonly world: World,
     tiles: readonly DrawnTile[],
+    middle?: DrawnTile,
   ) {
-    this.things = tiles.flatMap((tile) => tile.things)
+    const things = tiles.flatMap((tile) => tile.things)
+    this.things = middle ? middle.things : things
     const { tileLength } = groundLayout
     this.from = Math.min(...tiles.map((tile) => tile.id)) * tileLength
     this.to = (Math.max(...tiles.map((tile) => tile.id)) + 1) * tileLength
@@ -112,7 +117,7 @@ export class SolidSweep {
       (garage) => garageFrame(world, garage),
     )
     this.spans = tiles.flatMap((tile) => tile.fences)
-    for (const thing of this.things)
+    for (const thing of things)
       for (const name of ['solid', 'shown'] as const)
         for (let at = 0; at < thing[name].length; at += 3) {
           const [x, s, y] = thing[name].slice(at, at + 3) as [number, number, number]
@@ -165,6 +170,27 @@ export class SolidSweep {
     for (const spot of this.shown.near(x, s, 2.5))
       least = Math.min(least, Math.hypot(spot.x - x, spot.s - s))
     return least
+  }
+
+  private gapTo(pose: { x: number; s: number; yaw: number }, footprint: Footprint) {
+    const cos = Math.cos(pose.yaw)
+    const sin = Math.sin(pose.yaw)
+    const reach = Math.hypot(Math.max(footprint.front, footprint.rear), footprint.halfWidth)
+    let least = 2.5
+    for (const spot of this.shown.near(pose.x, pose.s, reach + 2.5)) {
+      const dx = spot.x - pose.x
+      const ds = spot.s - pose.s
+      const right = Math.abs(dx * cos + ds * sin) - footprint.halfWidth
+      const forward = -dx * sin + ds * cos
+      const along = Math.max(forward - footprint.front, -footprint.rear - forward)
+      least = Math.min(least, Math.hypot(Math.max(0, right), Math.max(0, along)))
+    }
+    return least
+  }
+
+  private outside(x: number, s: number) {
+    const away = Math.abs(roadCoordinates(this.world, x, s).distance)
+    return away > drawnLayout.corridor + drawnLayout.margin - 1
   }
 
   private ground(car: CarPhysics, footprint: Footprint) {
@@ -272,9 +298,10 @@ export class SolidSweep {
             car.hitMaterial !== 'water' &&
             car.hitS > this.from + 1 &&
             car.hitS < this.to - 1 &&
+            !(car.hitMaterial === 'tree' && this.outside(car.hitX, car.hitS)) &&
             !this.ground(car, footprint)
           )
-            unseen = Math.max(unseen, this.seenFrom(car.hitX, car.hitS))
+            unseen = Math.max(unseen, this.gapTo(car, footprint))
         }
         this.inside(this.solid, car, footprint, (spot, depth, right, forward) => {
           if (bodyHeight(car, right, forward) + sweepLayout.brush < spot.y)
@@ -302,12 +329,13 @@ export class SolidSweep {
         side,
       })
     for (const [by, depth] of run.deepest) {
+      if (by.s < this.from + sweepLayout.edge || by.s > this.to - sweepLayout.edge) continue
       if (depth < sweepLayout.into) continue
       if (run.broke && breakable.has(by.kind)) continue
       if (by.tall < sweepLayout.ridden) continue
       note('passes', by, depth)
     }
-    if (run.unseen > sweepLayout.unseen) note('unseen', thing, run.unseen)
+    if (run.unseen > sweepLayout.gap) note('unseen', thing, run.unseen)
     if (run.over > sweepLayout.thrown || run.under < -sweepLayout.sunk) {
       const free = lift(false)
       if (run.over > free.over + sweepLayout.thrown) note('thrown', thing, run.over)

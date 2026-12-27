@@ -7,7 +7,7 @@ import type { Landscape } from './landscapes'
 import { parkedCars } from './parked'
 import { roadCoordinates } from './road'
 import { housesIn } from './shores'
-import { type DrawnThing, DrawnWorld, drawnLayout } from './solid-drawn'
+import { type DrawnThing, type DrawnTile, DrawnWorld, drawnLayout } from './solid-drawn'
 import { type Miss, SolidSweep, sweepLayout } from './solid-sweep'
 import { waterfallsNear } from './waterfalls'
 import { defaults, World } from './world'
@@ -105,13 +105,22 @@ export async function sweepLandscape(landscape: Landscape, plan: SweepPlan) {
   let runs = 0
   let blocked = 0
   const marks = { drawn: 0, driven: 0 }
+  const built = new Map<number, DrawnTile>()
+  const tileOf = async (id: number) => {
+    const tile = built.get(id) ?? (await drawn.tile(id))
+    built.set(id, tile)
+    return tile
+  }
   for (const id of sweepTiles(world, plan)) {
     const from = performance.now()
-    const tile = await drawn.tile(id)
-    const built = performance.now()
-    marks.drawn += built - from
+    for (const known of built.keys()) if (known < id - 1) built.delete(known)
+    const tile = await tileOf(id)
+    const beside =
+      plan.every === 1 && id > 0 ? [await tileOf(id - 1), tile, await tileOf(id + 1)] : [tile]
+    const ready = performance.now()
+    marks.drawn += ready - from
     for (const [kind, count] of tile.soft) soft[kind] = (soft[kind] ?? 0) + count
-    const sweep = new SolidSweep(world, [tile])
+    const sweep = new SolidSweep(world, beside, tile)
     const reached = tile.things.filter(
       (thing) =>
         thing.solid.length && (thing.away <= drawnLayout.corridor || standsFar.test(thing.kind)),
@@ -143,7 +152,7 @@ export async function sweepLandscape(landscape: Landscape, plan: SweepPlan) {
     )
     runs += sweep.runs
     blocked += sweep.blocked
-    marks.driven += performance.now() - built
+    marks.driven += performance.now() - ready
   }
   drawn.dispose()
   return { landscape, runs, blocked, counts, soft, misses, unseen, marks }

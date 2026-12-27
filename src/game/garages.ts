@@ -131,23 +131,33 @@ export function garagePoint(frame: GarageFrame, u: number, v: number) {
   }
 }
 
+const garageWall = { radius: 0.35, pitch: 0.55, reach: 0.15 } as const
+
 export function garageSolids(frame: GarageFrame): Trunk[] {
-  const { front, back, half } = garageLayout
+  const { front, back, half, apron } = garageLayout
+  const { radius, pitch, reach } = garageWall
   const trunks: Trunk[] = []
   const top = frame.y + garageLayout.wall + garageLayout.roof
-  const block = (u: number, v: number, radius: number) => {
+  const block = (u: number, v: number, size: number) => {
     const point = garagePoint(frame, u, v)
-    trunks.push({ x: point.x, s: point.s, radius, top, material: 'masonry' })
+    trunks.push({ x: point.x, s: point.s, radius: size, top, material: 'masonry' })
   }
-  for (let u = -half; u <= half; u += 1.6) {
-    block(u, front + 0.6, 0.9)
-    block(u, back - 0.6, 0.9)
+  const row = (fromU: number, fromV: number, toU: number, toV: number, size: number) => {
+    const count = Math.max(1, Math.ceil(Math.hypot(toU - fromU, toV - fromV) / pitch))
+    for (let step = 0; step <= count; step++) {
+      const share = step / count
+      block(fromU + (toU - fromU) * share, fromV + (toV - fromV) * share, size)
+    }
   }
-  for (let v = front + 0.6; v <= back; v += 1.6) {
-    block(-half + 0.6, v, 0.9)
-    block(half - 0.6, v, 0.9)
-  }
-  block(garageLayout.apron.u - 2.2, garageLayout.apron.v + 0.6, 0.2)
+  const side = half + reach - radius
+  const near = front - reach + radius
+  const far = back - radius
+  row(-side, near, side, near, radius)
+  row(-side, far, side, far, radius)
+  row(-side, near + pitch, -side, far - pitch, radius)
+  row(side, near + pitch, side, far - pitch, radius)
+  row(2.7, front - 1, 7.1, front - 1, 0.27)
+  block(apron.u - 2.2, apron.v + 0.6, 0.2)
   return trunks
 }
 

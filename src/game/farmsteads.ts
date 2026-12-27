@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Trunk } from './collision'
+import { boxCircles, type Trunk } from './collision'
 import { ClutterKit, clutterHash as hash } from './fences'
 import { keptClear } from './garages'
 import { landmarksBetween, prepareLandmarks } from './landmarks'
@@ -1273,48 +1273,18 @@ export function* farmGeometrySteps(kit: ClutterKit, farm: Farmstead, anchor: num
 }
 
 export const farmSolidity = {
-  wall: 0.8,
-  inset: 0.56,
-  pitch: 1,
   bale: { radius: 0.75, height: 1.44 },
   machine: { tractor: 4200, trailer: 2600 },
 }
 
 export function farmSolids(farm: Farmstead): Trunk[] {
   const solids: Trunk[] = []
-  const { wall, inset, pitch } = farmSolidity
   for (const building of farm.buildings) {
-    const radius = building.width / 2
     const top = building.floor + building.wall + building.rise
-    const count = Math.max(1, Math.ceil(building.length / building.width))
-    const place = (bx: number, bz: number, size: number) => {
-      const { lx, lz } = localPoint(building, bx, bz)
+    for (const { x, z, radius } of boxCircles(building.length, building.width)) {
+      const { lx, lz } = localPoint(building, x, z)
       const point = framePoint(farm.x, farm.s, farm.yaw, lx, lz)
-      solids.push({ x: point.x, s: point.s, radius: size, top, material: 'masonry' })
-    }
-    for (let index = 0; index < count; index++)
-      place(
-        count > 1
-          ? -building.length / 2 +
-              radius +
-              (index * (building.length - radius * 2)) / Math.max(1, count - 1)
-          : 0,
-        0,
-        radius,
-      )
-    const halfLength = Math.max(0, building.length / 2 - inset)
-    const halfWidth = Math.max(0, building.width / 2 - inset)
-    const along = Math.max(1, Math.ceil((halfLength * 2) / pitch))
-    const across = Math.max(1, Math.ceil((halfWidth * 2) / pitch))
-    for (let step = 0; step <= along; step++) {
-      const bx = -halfLength + (step / along) * halfLength * 2
-      place(bx, -halfWidth, wall)
-      place(bx, halfWidth, wall)
-    }
-    for (let step = 1; step < across; step++) {
-      const bz = -halfWidth + (step / across) * halfWidth * 2
-      place(-halfLength, bz, wall)
-      place(halfLength, bz, wall)
+      solids.push({ x: point.x, s: point.s, radius, top, material: 'masonry' })
     }
   }
   if (farm.silo) {

@@ -3,7 +3,7 @@ import type { Trunk } from './collision'
 import { planCuttings } from './cuttings'
 import { fenceLine, signFace, signSpots } from './fences'
 import { groundLayout } from './ground-grid'
-import { landmarkSolid, landmarksBetween } from './landmarks'
+import { landmarkSolids, landmarksBetween } from './landmarks'
 import { landscapeProfiles } from './landscapes'
 import { homesteads, parkedBody, parkedCars, parkedSolids } from './parked'
 import { crownReach, roadGap } from './road-clearance'
@@ -143,7 +143,7 @@ export function tileFootprints(world: World, id: number): SceneryFootprint[] {
   for (const pole of utilityPoles(world, start, length))
     out.push(solid('utility pole', poleSolid(pole)))
   for (const landmark of landmarksBetween(world, start, start + length))
-    out.push(solid('landmark', landmarkSolid(landmark)))
+    for (const part of landmarkSolids(landmark)) out.push(solid('landmark', part))
   for (const car of parkedCars(world, start, start + length))
     for (const part of parkedSolids(car, parkedBody.halfWidth, parkedBody.halfLength))
       out.push(solid(`parked ${car.kind}`, part))

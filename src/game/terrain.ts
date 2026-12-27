@@ -7,6 +7,7 @@ import {
   boulderMaterial,
   boulderSteps,
   floraSteps,
+  leaningSolids,
   type PreparedStones,
   patchiness,
   plantSolids,
@@ -77,7 +78,7 @@ import { guardRailMaterial, guardRailSteps } from './guard-rail'
 import { instances } from './instances'
 import { kerbSteps } from './kerbs'
 import { backscatterLit } from './lamps'
-import { landmarkSolid, landmarkSteps, landmarksBetween } from './landmarks'
+import { landmarkSolids, landmarkSteps, landmarksBetween } from './landmarks'
 import { groundTones, landscapeProfiles, leafSeason, seasonLook } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { buildLead, lodGuard } from './lod-field'
@@ -1054,7 +1055,7 @@ export class Terrain {
       const built = yield* landmarkSteps(landmark, start)
       if (built.body) this.addMesh(group, built.body, this.landmarkMaterial).castShadow = true
       if (built.glow) this.addMesh(group, built.glow, this.glowMaterial)
-      trunks.push(landmarkSolid(landmark))
+      trunks.push(...landmarkSolids(landmark))
     }
     yield* this.sections.placeSteps(group)
     yield
@@ -1107,13 +1108,12 @@ export class Terrain {
       })
       for (const boulder of scattered)
         if (boulder.radius > 0)
-          trunks.push({
-            x: boulder.x,
-            s: boulder.s,
-            radius: boulder.radius,
-            material: boulderMaterial(settings.landscape, boulder.kind),
-            ...standing(boulder),
-          })
+          for (const solid of plantSolids(settings.landscape, boulder))
+            trunks.push({
+              ...solid,
+              material: boulderMaterial(settings.landscape, boulder.kind),
+              ...standing(boulder),
+            })
       yield
       const flora = yield* floraSteps(this.world, start, groundLayout.tileLength, id)
       const planted = yield* sift(
@@ -1129,7 +1129,9 @@ export class Terrain {
       yield
       for (const plant of planted)
         if (plant.radius > 0)
-          for (const solid of plantSolids(settings.landscape, plant))
+          for (const solid of leaningSolids(settings.landscape, plant, (x, s) =>
+            groundSurface.sample(x, s),
+          ))
             trunks.push({
               ...solid,
               material: boulderMaterial(settings.landscape, plant.kind),
