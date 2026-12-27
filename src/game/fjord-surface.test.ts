@@ -141,6 +141,27 @@ test('a slope of the fjord carries grass, heath and bare slabs instead of one to
   expect(shares.slab).toBeLessThan(0.15)
 })
 
+test('turf climbs steep rock in summer and leaves it to the snow in winter', () => {
+  const green = (season: Season, text: 'own' | 'shared') => {
+    const settings = { ...defaults, landscape: 'fjord' as const, season }
+    const { near } =
+      text === 'own' ? programsFor('fjord', false, season) : sharedFor('fjord', season)
+    let sum = 0
+    for (const spot of spotsOf(settings, 'rock', 60, [60, 140])) {
+      const { values } = near.quad((across, down) => ({
+        ...spot.own(across, down),
+        fieldSlope: 0.5,
+        fieldFrost: season === 'winter' ? 1 : 0,
+      }))
+      const [red = 0, lush = 0] = values.diffuseColor as number[]
+      sum += lush / red / 60
+    }
+    return sum
+  }
+  expect(green('summer', 'own')).toBeGreaterThan(green('summer', 'shared') + 0.02)
+  expect(green('winter', 'own')).toBeLessThan(green('winter', 'shared') + 0.02)
+})
+
 test('the mountains of the fjord are green at the foot and bare above', () => {
   const text = farText('fjord', 'summer')?.dressed ?? ''
   expect(text).toContain('float wallGreen')
