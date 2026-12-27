@@ -33,6 +33,7 @@
 | 36 land/36-winter-hills | 81bc969aad2a | 7dbd7eb8ca7ba6cb2b9bdab058a8840303653b50 | 5451 passed, 0 failed | 14 passed, 0 failed | 12 | passed |
 | 37 land/37-short-start | 5dc46567b8c2 | 7181a282c2e3126af897a421621dfb29a48a9f0e | 5467 passed, 0 failed | 14 passed, 0 failed | 12 | passed |
 | 38 land/38-long-steps | 25ee764a74ef | ff4516e34794f887bdc18c8f7df1d1e9706c0db6 | 5499 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
+| 39 land/39-far-detail | 785ae837501a | ac10a476bf98b3de763d0206c979c77513396989 | 5521 passed, 0 failed | 14 passed, 0 failed | 12 | passed |
 
 A count stands in the table only when that run has ended.
 
