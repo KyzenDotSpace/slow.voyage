@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import * as THREE from 'three'
-import { swapReach } from './buffer-swap'
+import { BufferSwap, swapReach } from './buffer-swap'
+import { tickingClock } from './clock-fixture'
 import { grassGeometry } from './grass'
 import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
@@ -32,10 +33,9 @@ function fixture() {
   }
   const blade = grassGeometry()
   const material = new THREE.MeshBasicMaterial()
-  const meadow = new RoamingMeadow(blade, material, 6000, world, sampler, {
-    base: new THREE.Color('#7b9145'),
-    light: new THREE.Color('#afbd70'),
-  })
+  const palette = { base: new THREE.Color('#7b9145'), light: new THREE.Color('#afbd70') }
+  const clock = tickingClock(0.1)
+  const meadow = new RoamingMeadow(blade, material, 6000, world, sampler, palette, clock)
   const settle = (x: number, s: number) => {
     for (let frame = 0; frame < 5000 && meadow.update(x, s); frame++);
   }
@@ -187,7 +187,7 @@ test('roaming meadow sends only the cells it changed, and what was sent always m
 test('no step of the origin sends the meadow whole while driving, and the card always matches', () => {
   uploads.clear()
   uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
-  const { world, meadow, dispose } = fixture()
+  const { world, meadow, sampler, blades, dispose } = fixture()
   const card = new Map<THREE.BufferAttribute, { version: number; copy: Float32Array }>()
   const upload = (attribute: THREE.BufferAttribute) => {
     const known = card.get(attribute)
@@ -207,6 +207,8 @@ test('no step of the origin sends the meadow whole while driving, and the card a
   let most = 0
   let atSteps = 0
   let anchor = 0
+  let steps = 0
+  const swapped = spyOn(BufferSwap.prototype, 'swap')
   for (let frame = 0; frame < 1300; frame++) {
     const s = 600 + frame * 2
     meadow.update(world.road(s).x - 205, s)
@@ -217,7 +219,17 @@ test('no step of the origin sends the meadow whole while driving, and the card a
       bytes += upload(attribute as THREE.BufferAttribute)
     const own = upload(instanceMatrix)
     bytes += own
-    if (frame > 60 && meadow.anchor !== anchor) atSteps = Math.max(atSteps, own)
+    if (frame > 60 && meadow.anchor !== anchor) {
+      steps++
+      atSteps = Math.max(atSteps, own)
+      const standing = blades()
+      expect(standing.length).toBeGreaterThan(2000)
+      for (const { x, y, z } of standing) {
+        const along = meadow.anchor - z
+        const ground = sampler(along)?.sample(x, along) ?? Number.NaN
+        expect(Math.abs(y - ground + 0.025)).toBeLessThan(1e-3)
+      }
+    }
     anchor = meadow.anchor
     if (frame > 60) most = Math.max(most, bytes)
     buffers.add(instanceMatrix)
@@ -225,6 +237,9 @@ test('no step of the origin sends the meadow whole while driving, and the card a
       expect(card.get(instanceMatrix)?.copy).toEqual(instanceMatrix.array as never)
   }
   expect(meadow.anchor).toBe(3072)
+  expect(steps).toBe(3)
+  expect(swapped).not.toHaveBeenCalled()
+  swapped.mockRestore()
   expect(buffers.size).toBe(2)
   expect(most).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength)
   expect(atSteps).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength / 8)

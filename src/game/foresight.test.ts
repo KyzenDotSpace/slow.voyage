@@ -24,9 +24,7 @@ function sliced(world: World) {
   let slices = 0
   for (;;) {
     slices++
-    const ready =
-      prepareGarages(world, 0, reach, performance.now()) &&
-      prepareWaterfalls(world, 0, reach, performance.now())
+    const ready = prepareGarages(world, 0, reach, 0) && prepareWaterfalls(world, 0, reach, 0)
     if (ready) break
   }
   return slices
@@ -47,10 +45,19 @@ test.each(['highlands', 'fjord', 'jungle'] as const)(
 
 test('a prepared stretch is read without searching again', () => {
   const world = new World({ ...defaults, landscape: 'fjord', seed: 7 })
+  let reads = 0
+  for (const name of ['height', 'natural', 'wild'] as const) {
+    const read = world[name].bind(world)
+    world[name] = (x: number, s: number) => {
+      reads++
+      return read(x, s)
+    }
+  }
   sliced(world)
-  const before = performance.now()
+  expect(reads).toBeGreaterThan(1000)
+  reads = 0
   for (let stretch = 0; stretch <= reach / garageLayout.stretch; stretch++)
     stretchGarage(world, stretch)
   stretchWaterfalls(world, Math.floor(reach / waterfallStretch))
-  expect(performance.now() - before).toBeLessThan(20)
+  expect(reads).toBe(0)
 })

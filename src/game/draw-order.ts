@@ -51,26 +51,28 @@ export function subjectDepth(near: number, far: number, reach: number = subjectR
 
 const subjectWithin = subjectDepth(0.1, 3600)
 
-export function rankOf({ object, material, z }: Pick<Drawable, 'object' | 'material' | 'z'>) {
+export function rankOf(drawn: Pick<Drawable, 'object' | 'material' | 'z'>) {
+  const { object, material } = drawn
   const rank = object.userData.drawRank ?? material.userData.drawRank
   if (rank !== undefined) return rank as DrawRank
   const { isInstancedMesh, isBatchedMesh } = object as Partial<THREE.InstancedMesh> &
     Partial<THREE.BatchedMesh>
   if (isInstancedMesh) return drawRank.strewn
   if (isBatchedMesh) return drawRank.solid
-  return z < subjectWithin || z > 1 ? drawRank.subject : drawRank.solid
+  return drawn.z < subjectWithin || drawn.z > 1 ? drawRank.subject : drawRank.solid
 }
 
 export function nearFirst(a: Drawable, b: Drawable) {
-  return (
+  const settled =
     a.groupOrder - b.groupOrder ||
     a.renderOrder - b.renderOrder ||
     rankOf(a) - rankOf(b) ||
     a.material.id - b.material.id ||
-    a.materialVariant - b.materialVariant ||
-    a.z - b.z ||
-    a.id - b.id
-  )
+    a.materialVariant - b.materialVariant
+  if (settled) return settled
+  if (a.z < b.z) return -1
+  if (a.z > b.z) return 1
+  return a.id - b.id
 }
 
 export interface Landed {
