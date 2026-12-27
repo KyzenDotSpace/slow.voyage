@@ -11,6 +11,7 @@
 | 24 land/24-hold | 2d0fb493176b | 75b47567be19b939b193aa74f5d67bb2ff4e9917 | 5239 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 26 land/26-lean-forest | d31090d4af34 | 17af15f0aef520de1feeb0db6b0e94a3ba3dfcb7 | 5466 passed, 1 failed | not run | 14 | failed |
 | 26 land/26-forest | 8ae8d377134f | 7413b445af5aec353de7b7579c21369868a343b5 | 5467 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 27 land/27-picture | 46dce731628c | 47b27eea30c57a4b5beeffd20f27f76520db11c6 | 5476 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 
 A count stands in the table only when that run has ended.
 
