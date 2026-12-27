@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { fieldGrain, fieldNoiseShader, fieldPartsShader, fieldVariation } from './field-noise'
 import { meadowNoise } from './ground'
 import { roadBlocks } from './ground-blocks'
+import { lightFromCorners } from './known-place'
 import { dippedPattern, headBeam } from './lamps'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { originSteps } from './origin'
@@ -11,6 +12,7 @@ import { ConditionWindow, type RoadBed, type RoadWear, roadConditionLayout } fro
 import type { Scene } from './scenes/scene'
 import { blocksKey, chooseBlocks } from './shader-choice'
 import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
+import { slightTilts } from './slight-tilt'
 import { slowClouds } from './slow-clouds'
 import { pathSpan, WheelPaths } from './wheel-paths'
 import type { Season } from './world'
@@ -463,9 +465,11 @@ export const roadSettle = { grit: [3, 0.6] } as const
 const beamPlace = new THREE.Vector3()
 
 const roadSlowVaryings = `varying vec4 roadSlow;
-varying vec4 roadSides;`
+varying vec4 roadSides;
+varying float roadBroad;`
 
 const roadSlowVertex = `float slowAlong = -roadPosition.y;
+roadBroad = fieldBroadAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
 roadSlow = vec4(
   fieldGrainAt(vec2(slowAlong * ${asphaltLook.cracking.hairline.run.toFixed(3)}, 40.0), vec2(-${asphaltLook.cracking.hairline.run.toFixed(3)}, 0.0)),
   fieldBroadAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9)),
@@ -614,6 +618,7 @@ float roadLine(float offset, float width) {
   return (1.0 - smoothstep(reach * 0.5, reach, abs(offset))) * min(1.0, width / reach * 1.6);
 }
 ${fieldPartsShader}
+${slightTilts()}
 ${software ? '' : `${cells}${ripples}`}`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -681,7 +686,7 @@ if (roadSurfaceNoise == 0.5) roadSurfaceNoise = fieldVariationAt(roadPosition * 
 roadJoint = roadLine(roadJointAt + roadJointRag * 0.35, ${(joint.overband * 0.75).toFixed(3)}) * roadAged * (0.55 + 0.45 * smoothstep(0.3, 0.7, roadSurfaceNoise));
 } else roadSectionTone = fract(sin(mod(roadJointIndex + step(roadJointOff, 0.0) * 1023.0, 1024.0) * 91.7) * 43758.5453);
 diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.85, 0.87), vec3(1.1, 1.08, 1.03), roadSectionTone), roadAged * (1.0 - roadPatch));
-float roadPatchy = fieldVariationAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
+float roadPatchy = roadBroad + fieldFineAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
 float laneWander=((roadFrame.x > 0.0 ? roadSides.x : roadSides.y)-0.5)*0.44;
 float trackSpan=${asphaltLook.trackWidth.toFixed(2)}*(0.9+roadPatchy*0.2);
 float roadTrackInner = (roadAcross - roadSpan.y + ${asphaltLook.trackOffset.toFixed(2)}+laneWander) / trackSpan;
@@ -698,7 +703,9 @@ roadOil = exp(-roadLaneMid * roadLaneMid) * (0.45 + smoothstep(0.38, 0.7, roadOi
 }
 diffuseColor.rgb *= 1.0 - min(roadOil, 1.2) * ${asphaltLook.oil.toFixed(2)};
 if (roadSlow.y > 0.57) diffuseColor.rgb *= 1.0 - smoothstep(0.69, 0.72, roadSlow.y + fieldFineAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9))) * 0.1;
-float roadMidJoint = roadLine(roadFrame.x + (roadPatchy - 0.5) * 0.12, 0.009) * roadAged * smoothstep(0.41,0.72,roadPatchy);
+float roadMidJoint = 0.0;
+float roadMidOff = roadFrame.x + (roadPatchy - 0.5) * 0.12;
+if (abs(roadMidOff) < max(0.009, roadFoot * 7.8)) roadMidJoint = roadLine(roadMidOff, 0.009) * roadAged * smoothstep(0.41,0.72,roadPatchy);
 float roadSealSide = sign(roadFrame.x + 0.25);
 float roadSealZone = smoothstep(${asphaltLook.sealZone[0].toFixed(2)}, ${asphaltLook.sealZone[1].toFixed(2)}, roadSealSide > 0.0 ? roadSides.z : roadSides.w) * roadWear.z;
 float roadSeal = 0.0;
@@ -891,7 +898,8 @@ ${
 if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * ${wetLook.puddleImage.ripple.toFixed(4)};`
 }
 roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 - roadPath*roadWetness*0.002;
-normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(roadRelief)), faceDirection);`,
+vec2 roadTilt = vec2(dFdx(roadRelief), dFdy(roadRelief));
+normal = slightTilt(normal, roadTilt, faceDirection);`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
@@ -900,7 +908,12 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
-float roadGlance = 0.05 + 0.95 * pow4(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0));
+bool roadDamp = roadPuddle > 0.0 || roadWetness > 0.0;
+bool roadLit = false;
+#if NUM_DIR_LIGHTS > 0
+roadLit = directLight.color.r + directLight.color.g + directLight.color.b > 0.0;
+#endif
+float roadGlance = roadDamp || roadLit ? 0.05 + 0.95 * pow4(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0)) : 0.0;
 float roadSheen = roadPuddle * (1.0 - roadProbeLive) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
 float roadSkySide = 1.0;
 #if NUM_DIR_LIGHTS > 0
@@ -909,19 +922,23 @@ float roadSunward = 0.0;
 vec3 roadSunToward = directionalLights[0].direction;
 vec3 roadSunUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
 float roadSunLow = 1.0 - smoothstep(0.2, 0.75, dot(roadSunToward, roadSunUp));
-if (roadSunLow > 0.0) {
+if (roadSunLow > 0.0 && (roadDamp || roadLit)) {
 roadSunMirror = reflect(normalize(-vViewPosition), normal);
+if (roadDamp) {
 vec3 roadMirrorFlat = roadSunMirror - roadSunUp * dot(roadSunMirror, roadSunUp);
 vec3 roadSunFlat = roadSunToward - roadSunUp * dot(roadSunToward, roadSunUp);
 roadSunward = dot(roadMirrorFlat, roadSunFlat) / max(length(roadMirrorFlat) * length(roadSunFlat), 1e-3);
 roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)}, roadSunward * 0.5 + 0.5), roadSunLow);
 gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
+}
+if (roadLit) {
 float roadDryGlow = pow3(pow3(max(dot(roadSunMirror, roadSunToward), 0.0))) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
 gl_FragColor.rgb += directLight.color * roadDryGlow * ${fixed(drySheen.gain)};
 }
+}
 #endif
 gl_FragColor.a = 1.0;
-if (roadPuddle > 0.0 || roadWetness > 0.0) {
+if (roadDamp) {
 gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
 float roadRippled = clamp(length(normal - nonPerturbedNormal) * ${fixed(wetLook.puddleImage.tilt, 1)}, 0.0, 1.0) * roadRain;
 float roadPuddleFresnel = ${fixed(wetLook.puddleImage.base, 2)} + ${fixed(1 - wetLook.puddleImage.base, 2)} * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
@@ -1015,10 +1032,8 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
         `#include <lights_physical_fragment>
 material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
       )
-      shader.fragmentShader = plainLight(
-        steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')),
-        'roadPosition',
-      )
+      shader.fragmentShader = plainLight(steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')))
+      lightFromCorners(shader, 'roadPosition')
       slowClouds(shader)
       chooseBlocks(shader, roadBlocks(this.land.landscape, this.land.season))
     }

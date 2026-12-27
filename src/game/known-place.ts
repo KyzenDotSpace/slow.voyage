@@ -12,6 +12,27 @@ export const placedLight = terrainLightShader
   .replaceAll('lightPlace.x', 'place.x')
   .replaceAll('lightPlace.z', 'place.y')
 
+const carried = `varying vec2 cornerLight;
+`
+const uniforms = terrainLightShader.slice(0, terrainLightShader.indexOf(asked))
+
+export function lightFromCorners(
+  shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'vertexShader' | 'fragmentShader'>,
+  place: string,
+) {
+  if (!THREE.ShaderChunk.lights_pars_begin.includes(asked)) return
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', `${uniforms}${carried}${placedLight}\nvoid main() {`)
+    .replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>\ncornerLight = terrainLightOver(${place});`,
+    )
+  shader.fragmentShader = shader.fragmentShader.replace(
+    'void main() {',
+    `${carried}#define terrainLightAt(away) cornerLight\nvoid main() {`,
+  )
+}
+
 export function lightFromPlace(fragmentShader: string, place: string) {
   if (!THREE.ShaderChunk.lights_pars_begin.includes(asked)) return fragmentShader
   return fragmentShader.replace(

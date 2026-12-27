@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { lightFromPlace, placedLight, skyTurns, turnSkyOnce } from './known-place'
+import { lightFromCorners, lightFromPlace, placedLight, skyTurns, turnSkyOnce } from './known-place'
 import { plainLight } from './plain-light'
 import { shadeTerrain, terrainLightShader } from './terrain-light'
 
@@ -29,6 +29,12 @@ test('ground and road look up the light of the land at the place they already kn
     '#define terrainLightAt(away) terrainLightOver(fieldPosition)\nvoid main',
   )
   expect(plainLight(standard)).not.toContain('terrainLightOver')
+  const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: standard }
+  lightFromCorners(shader, 'roadPosition')
+  expect(shader.vertexShader).toContain('cornerLight = terrainLightOver(roadPosition);')
+  expect(shader.vertexShader).toContain('uniform sampler2D terrainLightMap;')
+  expect(shader.fragmentShader).toContain('#define terrainLightAt(away) cornerLight\nvoid main')
+  expect(shader.fragmentShader).not.toContain('terrainLightOver')
   Object.assign(THREE.ShaderChunk, {
     lights_pars_begin: kept.begin,
     lights_fragment_begin: kept.lit,
