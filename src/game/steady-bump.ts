@@ -76,6 +76,35 @@ export function steadyBumps(chunk: string) {
   return `${chunk.slice(0, start)}${steadyPerturb}${chunk.slice(end + 3)}`
 }
 
+export const frameSpan = 1e30
+
+const shippedScale =
+  /float det = max\( dot\( T, T \), dot\( B, B \) \);[^}]*?return mat3\( T \* scale, B \* scale, N \);/
+
+const steadyScale = `float frameSpan = dot( T, T ) + dot( B, B );
+		if ( frameSpan > 0.0 && frameSpan < ${frameSpan.toExponential()} ) {
+			float scale = inversesqrt( max( dot( T, T ), dot( B, B ) ) );
+			return mat3( T * scale, B * scale, N );
+		}
+
+		return mat3( vec3( 0.0 ), vec3( 0.0 ), N );`
+
+export function steadyFrames(chunk: string) {
+  return chunk.replace(shippedScale, steadyScale)
+}
+
+const shippedFlat = 'vec3 normal = normalize( cross( fdx, fdy ) );'
+
+const steadyFlat = `vec3 normal = cross( fdx, fdy );
+	float flatSpan = dot( normal, normal );
+	normal = flatSpan > 0.0 && flatSpan < ${frameSpan.toExponential()} ? normal * inversesqrt( flatSpan ) : normalize( vViewPosition );`
+
+export function steadyFlats(chunk: string) {
+  return chunk.replace(shippedFlat, steadyFlat)
+}
+
 export function keepBumpsFinite() {
   ShaderChunk.bumpmap_pars_fragment = steadyBumps(ShaderChunk.bumpmap_pars_fragment)
+  ShaderChunk.normalmap_pars_fragment = steadyFrames(ShaderChunk.normalmap_pars_fragment)
+  ShaderChunk.normal_fragment_begin = steadyFlats(ShaderChunk.normal_fragment_begin)
 }
