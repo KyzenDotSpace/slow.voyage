@@ -3387,7 +3387,7 @@ export class RoadEngine {
         this.water.shore?.texture,
         terrainLightMap.value,
       ],
-      shaded: [boulders?.group, trees.group],
+      shaded: [boulders?.group, trees.group, ...(this.cast?.crowded ?? [])],
     })
     this.cast?.send(this.renderer)
   }
