@@ -3,6 +3,7 @@ import type { Footprint, ObstacleMaterial, Trunk } from './collision'
 import { layShade, underbodyShadows } from './contact-shadow'
 import { underRoof } from './crossings'
 import { fitCar } from './engines'
+import { farBody } from './far-body'
 import type { Leader } from './following'
 import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
 import { lampThreshold, lampWarm } from './lamps'
@@ -44,6 +45,7 @@ export const trafficLayout = {
   parts: 5,
   near: 30,
   mid: 110,
+  far: 240,
   hysteresis: 4,
   blend: 0.35,
   ghosts: 8,
@@ -95,6 +97,8 @@ export const trafficLamps = {
   signal: 0.12,
 } as const
 
+export const trafficSpot = { reach: 5, spread: 0.03 } as const
+
 export const trafficGlare = { size: 0.05, from: 0.55, boost: 2.5 } as const
 
 export const trafficBeams = { reach: 160 } as const
@@ -143,7 +147,14 @@ export interface TrafficBody {
 }
 
 export interface TrafficShape {
-  parts: readonly [near: number, nearWheel: number, mid: number, midWheel: number, far: number]
+  parts: readonly [
+    near: number,
+    nearWheel: number,
+    mid: number,
+    midWheel: number,
+    far: number,
+    distant: number,
+  ]
   hubs: readonly [number, number, number][]
   heads: readonly [number, number, number][]
   tails: readonly [number, number, number][]
@@ -264,10 +275,10 @@ export function followAcceleration(speed: number, desired: number, gap: number, 
 }
 
 export function lodFor(distance: number, current = -1) {
-  const { near, mid, hysteresis } = trafficLayout
-  const edges = [near, mid]
-  let level = current < 0 ? (distance < near ? 0 : distance < mid ? 1 : 2) : current
-  while (level < 2 && distance > (edges[level] ?? 0) + hysteresis) level++
+  const { near, mid, far, hysteresis } = trafficLayout
+  const edges = [near, mid, far]
+  let level = current < 0 ? edges.filter((edge) => distance >= edge).length : current
+  while (level < 3 && distance > (edges[level] ?? 0) + hysteresis) level++
   while (level > 0 && distance < (edges[level - 1] ?? 0) - hysteresis) level--
   return level
 }
@@ -505,6 +516,7 @@ const lampAim = new THREE.Vector3()
 const lie = new THREE.Matrix4()
 const paint = new THREE.Color()
 const wheelTone = new THREE.Vector4()
+const seen = new THREE.Sphere()
 const calmTone = { head: 0, tail: 0, brake: 0, left: 0, right: 0 }
 
 export class Traffic {
@@ -529,6 +541,8 @@ export class Traffic {
   }))
   private shade = underbodyShadows(trafficLayout.capacity + parkedLayout.capacity)
   private look = trafficMaterial()
+  private spots: THREE.Vector4[] = []
+  private spotted = 0
   private ghosts = 0
   private ghostsShown = 0
   private free: number[] = []
@@ -551,6 +565,8 @@ export class Traffic {
     this.group.visible = false
     tightenShade(this.shade.material.map)
     this.group.add(this.halos, this.shade)
+    this.drawOnlyInView(this.halos)
+    this.drawOnlyInView(this.shade)
     for (let slot = trafficLayout.capacity - 1; slot >= 0; slot--) this.free.push(slot)
   }
 
@@ -563,7 +579,10 @@ export class Traffic {
     const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
     const bodies: ReturnType<typeof readBody>[] = []
     for (const scene of scenes) {
-      bodies.push(readBody(scene))
+      const body = readBody(scene)
+      const far = body.geometries[4]
+      if (far) body.geometries.push(await farBody(far))
+      bodies.push(body)
       await new Promise((settle) => setTimeout(settle))
     }
     let vertices = 0
@@ -578,13 +597,13 @@ export class Traffic {
     const batch = new ListedBatch(capacity * parts, vertices, indices, this.look.material)
     batch.castShadow = true
     batch.receiveShadow = true
-    batch.frustumCulled = false
+    this.drawOnlyInView(batch)
     this.shapes = bodies.map(({ geometries, ...shape }) => {
       const ids = geometries.map((geometry) => batch.addGeometry(geometry))
       for (const geometry of geometries) geometry.dispose()
       return {
         ...shape,
-        parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0],
+        parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0, ids[5] ?? 0],
       }
     })
     packTone(tone, {
@@ -603,6 +622,28 @@ export class Traffic {
     this.batch = batch
     this.group.add(batch)
     return batch
+  }
+
+  private drawOnlyInView(object: THREE.Object3D) {
+    object.frustumCulled = true
+    object.intersectsFrustum = (frustum) => this.touches(frustum as THREE.Frustum)
+  }
+
+  private touches(frustum: THREE.Frustum) {
+    const { matrixWorld } = this.group
+    for (let index = 0; index < this.spotted; index++) {
+      const { x, y, z, w } = this.spots[index] as THREE.Vector4
+      seen.center.set(x, y, z).applyMatrix4(matrixWorld)
+      seen.radius = w
+      if (frustum.intersectsSphere(seen)) return true
+    }
+    return false
+  }
+
+  private spot({ x, y, z }: THREE.Vector3, distance: number) {
+    const { reach, spread } = trafficSpot
+    const spot = this.spots[this.spotted] ?? new THREE.Vector4()
+    this.spots[this.spotted++] = spot.set(x, y, z, reach + distance * spread)
   }
 
   holdOncoming(seconds = Number.POSITIVE_INFINITY) {
@@ -1006,6 +1047,7 @@ export class Traffic {
     let shaded = 0
     let beamed = 0
     this.ghosts = 0
+    this.spotted = 0
     for (const car of this.cars) {
       const shape = this.shapes[car.shape]
       if (!shape) continue
@@ -1014,6 +1056,7 @@ export class Traffic {
       tilt.set(car.slope, car.yaw, car.cant, 'YXZ')
       turn.setFromEuler(tilt)
       place.set(car.x, car.y, anchor - car.along)
+      this.spot(place, distance)
       chassis.compose(place, turn, unit)
       lift.makeTranslation(0, trafficLayout.pivot, 0)
       tilt.set(car.pitch, 0, car.roll, 'YXZ')
@@ -1190,9 +1233,9 @@ export class Traffic {
     blur: number,
   ) {
     packTone(tone, look, fade)
-    const [near, nearWheel, mid, midWheel, far] = shape.parts
+    const [near, nearWheel, mid, midWheel, far, distant] = shape.parts
     const wheel = lod === 0 ? nearWheel : lod === 1 ? midWheel : -1
-    batch.setGeometryIdAt(first, lod === 0 ? near : lod === 1 ? mid : far)
+    batch.setGeometryIdAt(first, [near, mid, far, distant][lod] ?? distant)
     batch.setMatrixAt(first, body)
     batch.setColorAt(first, tone)
     batch.setVisibleAt(first, true)
@@ -1244,6 +1287,7 @@ export class Traffic {
       tilt.set(car.pitch, car.yaw, car.roll, 'YXZ')
       turn.setFromEuler(tilt)
       place.set(car.x, car.y, anchor - car.s)
+      this.spot(place, distance)
       chassis.compose(place, turn, unit)
       body.copy(chassis)
       const dress = this.parkedLook(car)

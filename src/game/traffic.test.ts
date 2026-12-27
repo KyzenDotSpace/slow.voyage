@@ -25,6 +25,7 @@ import {
   type TrafficDriver,
   trafficLayout,
   trafficPose,
+  trafficSpot,
   wheelBlur,
 } from './traffic'
 import { pickModel, pickPaint, trafficModels, trafficRates } from './traffic-fleet'
@@ -180,14 +181,19 @@ test('following keeps a gap and closes it gently', () => {
 test('level of detail switches at range with a margin against flicker', () => {
   expect(lodFor(5)).toBe(0)
   expect(lodFor(60)).toBe(1)
-  expect(lodFor(400)).toBe(2)
-  const { near, mid, hysteresis } = trafficLayout
+  expect(lodFor(200)).toBe(2)
+  expect(lodFor(400)).toBe(3)
+  const { near, mid, far, hysteresis } = trafficLayout
   expect(lodFor(near + hysteresis / 2, 0)).toBe(0)
   expect(lodFor(near + hysteresis + 1, 0)).toBe(1)
   expect(lodFor(near - hysteresis / 2, 1)).toBe(1)
   expect(lodFor(near - hysteresis - 1, 1)).toBe(0)
   expect(lodFor(mid + hysteresis + 1, 0)).toBe(2)
   expect(lodFor(near - hysteresis - 1, 2)).toBe(0)
+  expect(lodFor(far + hysteresis / 2, 2)).toBe(2)
+  expect(lodFor(far + hysteresis + 1, 0)).toBe(3)
+  expect(lodFor(far - hysteresis / 2, 3)).toBe(3)
+  expect(lodFor(far - hysteresis - 1, 3)).toBe(2)
 })
 
 test('density follows the landscape, hour, weather and setting', () => {
@@ -629,4 +635,50 @@ test('a still road sends none of the lists of the traffic bodies again', async (
   traffic.update(day, true)
   batch.arrange(camera)
   expect(versions()).toEqual(held)
+})
+
+test('nothing of the traffic is drawn while no car is in view, and no visible car is missed', async () => {
+  const { world, traffic } = await running()
+  const player = driver(world, 900, 0)
+  const day = view(world, player, 0)
+  traffic.update({ ...day, dim: 1, forced: true }, true)
+  const { batch, group } = traffic
+  if (!batch) throw new Error('Traffic did not load')
+  group.updateMatrixWorld(true)
+  const looks = group.children.filter((child) => child !== batch)
+  const camera = new THREE.PerspectiveCamera(40, 1.7, 0.1, 2000)
+  const lens = new THREE.Matrix4()
+  const frustum = new THREE.Frustum()
+  const box = new THREE.Box3()
+  const pose = new THREE.Matrix4()
+  for (const { parts } of traffic.shapes)
+    for (const part of [parts[0], parts[2], parts[4], parts[5]]) {
+      batch.getBoundingBoxAt(part, box)
+      const corner = box.max.max(box.min.negate())
+      expect(corner.length()).toBeLessThan(trafficSpot.reach)
+    }
+  const tally = { seen: 0, empty: 0 }
+  for (let turn = 0; turn < 72; turn++) {
+    camera.position.copy(day.eye)
+    camera.rotation.set(0, (turn / 36) * Math.PI, 0)
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(
+      lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    )
+    let bodies = 0
+    for (let id = 0; id < batch.instanceCount; id++) {
+      if (!batch.getVisibleAt(id)) continue
+      batch.getBoundingBoxAt(batch.getGeometryIdAt(id), box)
+      box.applyMatrix4(batch.getMatrixAt(id, pose)).applyMatrix4(batch.matrixWorld)
+      if (frustum.intersectsBox(box)) bodies++
+    }
+    if (bodies) tally.seen++
+    for (const object of [batch, ...looks]) {
+      const drawn = object.intersectsFrustum(frustum)
+      if (bodies) expect(drawn).toBe(true)
+      else if (!drawn) tally.empty++
+    }
+  }
+  expect(tally.seen).toBeGreaterThan(5)
+  expect(tally.empty).toBeGreaterThan(20)
 })
