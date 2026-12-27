@@ -11,6 +11,7 @@ import sheepUrl from '../assets/models/sheep.glb?url'
 import womanUrl from '../assets/models/woman.glb?url'
 import { CastSight } from './cast-sight'
 import type { Creature } from './creatures'
+import { castShapes, castStep, leanSoon } from './far-cast'
 import type { Member, Placed, Stage } from './life'
 import { shadowLayer } from './shadow-layer'
 import { modelLoader } from './steady-load'
@@ -71,6 +72,13 @@ export function restClip(root: THREE.Object3D, name: string) {
 }
 
 export function standing(root: THREE.Object3D) {
+  const bounds = boundsOf(root)
+  return bounds.isEmpty()
+    ? { height: 0, base: 0 }
+    : { height: bounds.max.y - bounds.min.y, base: bounds.min.y }
+}
+
+function boundsOf(root: THREE.Object3D) {
   root.updateMatrixWorld(true)
   const bounds = new THREE.Box3()
   root.traverse((part) => {
@@ -79,9 +87,7 @@ export function standing(root: THREE.Object3D) {
       if (part.boundingBox) bounds.union(part.boundingBox.clone().applyMatrix4(part.matrixWorld))
     } else if (part instanceof THREE.Mesh) bounds.expandByObject(part)
   })
-  return bounds.isEmpty()
-    ? { height: 0, base: 0 }
-    : { height: bounds.max.y - bounds.min.y, base: bounds.min.y }
+  return bounds
 }
 
 export function stridePace(root: THREE.Object3D, clip: THREE.AnimationClip, samples = 48) {
@@ -155,14 +161,14 @@ export function partsMaterial(source: THREE.MeshStandardMaterial, tones: THREE.C
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nflat varying vec3 vCastTone;`,
+        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nvarying vec3 vCastTone;`,
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvCastTone = castTones[int(castPart)];',
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nflat varying vec3 vCastTone;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCastTone;')
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
         'vec4 diffuseColor = vec4( vCastTone, opacity );',
@@ -294,6 +300,8 @@ interface Actor {
   shade: number
   owned: THREE.Material[]
   meshes: THREE.Mesh[]
+  shapes: THREE.BufferGeometry[]
+  step: number
   shaded: boolean
   owed: number
   idle: number
@@ -355,6 +363,14 @@ export class CastBones {
     }
     if (boneTexture) boneTexture.needsUpdate = true
   }
+
+  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
+    if (!this.stale) return
+    this.settle()
+    const { skeleton } = this
+    if (!skeleton.boneTexture) skeleton.computeBoneTexture()
+    if (skeleton.boneTexture) renderer.initTexture(skeleton.boneTexture)
+  }
 }
 
 class CastGroup extends THREE.Group {
@@ -397,9 +413,20 @@ export class Cast implements Stage {
         const seen = this.sight.sees(root.position, reach)
         root.visible = seen || (actor.shaded && this.sight.shades(root.position, reach))
         const mask = seen ? 1 : 1 << shadowLayer
-        for (const mesh of actor.meshes) mesh.layers.mask = mask
+        actor.step = castStep(root.position.distanceTo(camera.position), actor.step)
+        for (const [each, mesh] of actor.meshes.entries()) {
+          mesh.layers.mask = mask
+          const full = actor.shapes[each] as THREE.BufferGeometry
+          mesh.geometry = castShapes(full)[actor.step] ?? full
+        }
       }
     }
+  }
+  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
+    if (!this.group.visible) return
+    for (const pool of this.actors.values())
+      for (const actor of pool)
+        if (actor.root.visible) for (const bones of actor.bones) bones.send(renderer)
   }
   private settle(force: boolean) {
     for (const pool of this.actors.values())
@@ -441,6 +468,11 @@ export class Cast implements Stage {
       fuseParts(file.scene)
       const list = this.templates.get(source.kind) ?? []
       const scale = tall > 0 ? source.height / tall : 1
+      const span = Math.max(...boundsOf(file.scene).getSize(new THREE.Vector3()).toArray())
+      file.scene.traverse((part) => {
+        if (part instanceof THREE.SkinnedMesh)
+          leanSoon(part.geometry, span * scale, () => !this.disposed)
+      })
       const pace = new Map<string, number>()
       for (const clip of clips)
         if (clip.name === 'Walk' || clip.name === 'Run')
@@ -528,6 +560,8 @@ export class Cast implements Stage {
       shade: -1,
       owned,
       meshes,
+      shapes: meshes.map((mesh) => mesh.geometry),
+      step: 0,
       shaded: true,
       owed: 0,
       idle: 0,
@@ -697,7 +731,7 @@ export class Cast implements Stage {
       for (const template of list)
         template.scene.traverse((part) => {
           if (!(part instanceof THREE.Mesh)) return
-          part.geometry.dispose()
+          for (const shape of castShapes(part.geometry)) shape.dispose()
           for (const material of Array.isArray(part.material) ? part.material : [part.material])
             material.dispose()
         })

@@ -20,6 +20,9 @@ test('flocks circle ahead in clear daylight and vanish at night or in rain', () 
   expect(birds.mesh.visible).toBe(true)
   expect(birds.mesh.count).toBeGreaterThanOrEqual(birdLayout.flocks.high * birdLayout.members.least)
   expect(birds.mesh.count).toBeLessThanOrEqual(birds.mesh.instanceMatrix.count)
+  expect(birds.mesh.instanceMatrix.updateRanges).toEqual([
+    { start: 0, count: birds.mesh.count * 16 },
+  ])
   birds.setDaylight(false)
   birds.update(11, 500)
   expect(birds.mesh.visible).toBe(false)

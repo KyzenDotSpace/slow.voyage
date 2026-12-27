@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import type * as THREE from 'three'
 import type { Trunk } from './collision'
 import { garageLayout, garagesNear, keptClear } from './garages'
 import { landscapeIds } from './landscapes'
@@ -401,6 +402,8 @@ test('company is planned and rehearsed before the car comes near, never in the f
       end() {},
     }
     const settle = Reflect.get(life, 'settlePlan') as (...values: unknown[]) => unknown
+    const shade = Reflect.get(life, 'shade') as THREE.InstancedMesh
+    let sent = 0
     let late = 0
     Reflect.set(life, 'settlePlan', (...values: unknown[]) => {
       if (frame > 0) late++
@@ -421,7 +424,12 @@ test('company is planned and rehearsed before the car comes near, never in the f
         rear: 2,
       }
       life.update(settings, car, frame / 60, true, true)
+      if (shade.count) sent++
+      expect(shade.instanceMatrix.version).toBe(sent)
+      if (shade.count)
+        expect(shade.instanceMatrix.updateRanges).toEqual([{ start: 0, count: shade.count * 16 }])
     }
+    expect(sent).toBeGreaterThan(0)
     expect(placed).toBeGreaterThan(1000)
     expect({ late, strangers }).toEqual({ late: 0, strangers: 0 })
     const plans = Reflect.get(life, 'plans') as Map<number, unknown>
