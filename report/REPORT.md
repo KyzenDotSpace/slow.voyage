@@ -29,16 +29,18 @@
 A count stands in the table only when that run has ended.
 
 - The stack was put into another order several times while the checks ran. So some steps stand in the table under an old and a new name. Rows with the same tree hold the same files.
-- A branch that was only moved onto a newer main, with the same tree as a row here, is not checked again. land/23-long-drive moved to 0d712632ab62 in this way.
-- On main now with the tree that was checked here: land/21-blur as #461, land/22-corner as #462 and land/23-long-drive as #463.
+- A branch that was only moved onto a newer main, with the same tree as a row here, is not checked again. Before they went to main, land/23-long-drive, land/25-ground, land/26-woods, land/27-last-pass and land/28-sun-shafts moved in this way. The table names the commit that was checked.
+- On main now with the tree that was checked here: land/21-blur as #461, land/22-corner as #462, land/23-long-drive as #463, land/25-ground as #465, land/26-woods as #466, land/27-last-pass as #467 and land/28-sun-shafts as #468.
 - land/24-old-browser went to main as #464 before its check here had ended. The check then passed, and the tree on main is the same.
 - The steps after it are new trees, because that change is in them now. So they are checked again, as land/25-hold and land/26-ground.
-- Then the stack came without the step hold: land/25-ground, land/26-woods, land/27-last-pass, land/28-sun-shafts and land/29-fewer-passes. These are new trees too and are checked in this order. This is the newest order.
+- Then the stack came without the step hold: land/25-ground, land/26-woods, land/27-last-pass, land/28-sun-shafts and land/29-fewer-passes. These are new trees too and were checked in this order.
+- After #468 came land/29-own-car, land/30-road-users and land/31-ground-corners, one on the other. This is the newest order. land/30-road-users was checked before land/29-own-car, because its commit was fetched first.
+- The first run of land/30-road-users was cut off when the machine restarted. It counts for nothing. The row is from a new run, from the start. The machine was slower after the restart, so the minutes of the last three rows do not compare with the others.
 - The branches are checked one after the other as they come. A line is added when its check has ended.
 
 ## Failures
 
-Up to land/25 none. Those full checks all passed at the first run. No file had to be run again. Each check ran alone.
+Only one branch failed, land/26-lean-forest. All other full checks passed at the first run that ended. Each check ran alone.
 
 **land/26-lean-forest failed one unit test.** It is not chance: run alone it fails three times out of three.
 
@@ -113,7 +115,7 @@ Two patches lie beside this report. They change one test file each, no game code
 - light-list.patch repairs the first. It leaves out only the four names of the project. Every name of three.js is still checked.
 - own-arrivals.patch repairs the second. The test takes a copy of arrivals.ts of its own, so loads of other tests cannot hold it up. `bun test` on shore, section-batch, ground-reads and arrivals passes 60 of 60 with it. Without it both cases run out of time.
 
-A whole run in one process with both patches was stopped by the limit of 40 minutes. Until then no test had failed, and light-uniforms.test.ts was past. It is being repeated with a log of its progress and 70 minutes.
+A whole run in one process with both patches was stopped by the limit of 40 minutes. Until then no test had failed, and light-uniforms.test.ts was past. A later one was cut off by the restart of the machine. It is being repeated from the start with a limit of 90 minutes.
 
 ## Cost
 
