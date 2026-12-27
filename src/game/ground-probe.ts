@@ -1,8 +1,11 @@
 import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
+import { dressFjord } from './fjord-surface'
 import { groundSettle, MeadowMaterial } from './ground'
+import { groundBlocks } from './ground-blocks'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
+import { chooseBlocks } from './shader-choice'
 import { chunked, type Probe, preprocessed, type Sampler, shaderProbe } from './shader-probe'
 import { snowCover } from './snow'
 import { defaults, random, type Settings } from './world'
@@ -39,6 +42,7 @@ export function compiled(
   software = false,
   corridor?: MeadowMaterial,
   whole = false,
+  shared = false,
 ) {
   const material = new MeadowMaterial(new THREE.Texture(), settings, software, corridor)
   const shader = {
@@ -46,8 +50,10 @@ export function compiled(
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  if (whole) material.write(shader)
-  else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  if (whole || shared) material.write(shader)
+  if (shared && !whole)
+    chooseBlocks(shader, groundBlocks(settings.landscape, software, settings.season))
+  if (!whole && !shared) material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   return { material, shader }
 }
 
@@ -208,15 +214,29 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
 
 const made = new Map<string, ReturnType<typeof programsOf>>()
 
+function textFor(landscape: Landscape, whole: boolean, season: Settings['season']) {
+  const { shader } = compiled({ ...defaults, landscape, season }, false, undefined, whole)
+  if (whole) dressFjord(landscape, shader)
+  return shader
+}
+
 export function programsFor(
   landscape: Landscape,
   whole = false,
   season: Settings['season'] = defaults.season,
 ) {
-  const key = whole ? 'whole' : `${landscape} ${season}`
+  const key = whole ? `whole${landscape === 'fjord' ? ' fjord' : ''}` : `${landscape} ${season}`
+  const programs = made.get(key) ?? programsOf(textFor(landscape, whole, season))
+  made.set(key, programs)
+  return programs
+}
+
+export function sharedFor(landscape: Landscape, season: Settings['season'] = defaults.season) {
+  if (landscape !== 'fjord') return programsFor(landscape, false, season)
+  const key = `shared ${landscape} ${season}`
+  const settings = { ...defaults, landscape, season }
   const programs =
-    made.get(key) ??
-    programsOf(compiled({ ...defaults, landscape, season }, false, undefined, whole).shader)
+    made.get(key) ?? programsOf(compiled(settings, false, undefined, false, true).shader)
   made.set(key, programs)
   return programs
 }

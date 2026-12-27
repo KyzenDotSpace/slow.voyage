@@ -8,6 +8,7 @@ import {
   fieldNoiseShader,
   fieldPartsShader,
 } from './field-noise'
+import { dressFjord } from './fjord-surface'
 import { sharpness } from './graphics'
 import { bareSeason, groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
 import { groundLayout, groundOffsets } from './ground-grid'
@@ -1003,6 +1004,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.setAppearance(settings)
     this.onBeforeCompile = (shader) => {
       this.write(shader)
+      dressFjord(this.land.landscape, shader, software)
       chooseBlocks(shader, groundBlocks(this.land.landscape, software, this.land.season))
     }
   }

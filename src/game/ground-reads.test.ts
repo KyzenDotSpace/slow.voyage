@@ -13,6 +13,7 @@ import {
   programsFor,
   type SurfaceName,
   samplers,
+  sharedFor,
   spotsOf,
   surfaceNames,
   wideNames,
@@ -68,7 +69,7 @@ async function sampled(
   distances: readonly number[] = reaches,
 ) {
   const old = await probes()
-  const { near } = programsFor(settings.landscape, false, settings.season)
+  const { near } = sharedFor(settings.landscape, settings.season)
   const samples: Sample[] = []
   for (const spot of spotsOf(settings, name, count, distances)) {
     const previous = old.quad(spot.whole)
