@@ -580,12 +580,15 @@ export class Traffic {
   async load(read: (id: string) => Promise<THREE.Object3D> = fetchBody) {
     this.requested = true
     const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
-    const bodies: Body[] = []
-    for (const scene of scenes) bodies.push(await paced(bodySteps(scene)))
-    return paced(this.assemble(bodies))
+    return paced(this.assemble(scenes))
   }
 
-  private *assemble(bodies: readonly Body[]) {
+  private *assemble(scenes: readonly THREE.Object3D[]) {
+    const bodies: Body[] = []
+    for (const scene of scenes) {
+      bodies.push(yield* bodySteps(scene))
+      yield
+    }
     let vertices = 0
     let indices = 0
     for (const { geometries } of bodies)

@@ -10,7 +10,7 @@ import {
   introductions,
   unveiled,
 } from './first-draws'
-import { ReflectionProbe } from './reflection-probe'
+import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { shadowTwins } from './shadow-twins'
 
 const box = new THREE.BoxGeometry()
@@ -130,6 +130,31 @@ test('the mirror meets the world a few parts a frame before it is filled', () =>
     probe.update(renderer as never, scene, new THREE.Vector3(), [])
   expect(probe.ready).toBe(true)
   expect(layers.slice(3).some((mask) => mask === introduced)).toBe(false)
+})
+
+test('the mirror meets the whole world behind the loading screen and then fills at once', () => {
+  const scene = new THREE.Scene()
+  for (let index = 0; index < 5; index++)
+    scene.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
+  const sky = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
+  scene.add(sky)
+  const layers: number[] = []
+  const renderer = stage((_, camera) => {
+    layers.push(camera.layers.mask)
+    expect(sky.visible).toBe(false)
+  })
+  const probe = new ReflectionProbe()
+  probe.meetAll(renderer as never, scene, [sky])
+  probe.meetAll(renderer as never, scene, [sky])
+  expect(layers).toEqual([1 << introduction.layer])
+  expect(sky.visible).toBe(true)
+  let frames = 0
+  while (!probe.ready && frames < 100) {
+    probe.update(renderer as never, scene, new THREE.Vector3(), [sky])
+    frames++
+  }
+  expect(frames).toBe(6 * probeDetail.bands)
+  expect(layers.slice(1)).not.toContain(1 << introduction.layer)
 })
 
 test('a batch casts its first shadow through a twin that shares its parts', () => {

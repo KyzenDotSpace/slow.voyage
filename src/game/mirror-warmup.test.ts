@@ -5,6 +5,7 @@ import {
   MirrorWarmup,
   mirrorsLive,
   reflectiveParts,
+  sendInSlices,
   type WarmthStage,
   warmthPace,
 } from './mirror-warmup'
@@ -200,4 +201,31 @@ test('only surfaces that show the mirror are compiled, each once, without their 
   expect(body.children).toHaveLength(2)
   expect(body.material).toEqual([paint, chrome])
   expect(badge.parent).toBe(body)
+})
+
+test('pictures are sent a few at a time however fast they are taken', async () => {
+  let idles = 0
+  const sent: number[][] = []
+  const picture = (size: number) => ({ image: { width: size, height: 256 } })
+  const pictures = [640, 256, 256, 256, 256, 256, 256].map(picture)
+  const pacing = {
+    now: () => 0,
+    idle: async () => {
+      idles++
+      sent.push([])
+    },
+  }
+  const send = ({ image }: { image: { width: number } }) => sent.at(-1)?.push(image.width)
+  expect(await sendInSlices(pictures, send, () => true, pacing)).toBe(true)
+  expect(sent).toEqual([[640], [256, 256], [256, 256], [256, 256]])
+  expect(await sendInSlices(pictures, send, () => idles < 6, pacing)).toBe(false)
+  expect(sent.flat()).toHaveLength(8)
+  expect(
+    await sendInSlices(
+      [{ image: undefined }],
+      () => {},
+      () => true,
+      pacing,
+    ),
+  ).toBe(true)
 })

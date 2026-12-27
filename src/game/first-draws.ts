@@ -31,10 +31,15 @@ export type TargetRenderer = Pick<THREE.WebGLRenderer, 'getRenderTarget' | 'setR
 export class FirstDraws {
   private known = new Set<string>()
 
-  fresh(renderer: DrawingRenderer, scene: THREE.Object3D, camera: THREE.Camera) {
+  fresh(
+    renderer: DrawingRenderer,
+    scene: THREE.Object3D,
+    camera: THREE.Camera,
+    most: number = introduction.parts,
+  ) {
     const found: Drawn[] = []
     scene.traverseVisible((part) => {
-      if (found.length >= introduction.parts || !drawn(part)) return
+      if (found.length >= most || !drawn(part)) return
       if (!part.layers.test(camera.layers)) return
       if ((part as THREE.InstancedMesh).isInstancedMesh && !(part as THREE.InstancedMesh).count)
         return

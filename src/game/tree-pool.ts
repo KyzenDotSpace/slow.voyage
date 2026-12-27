@@ -15,6 +15,7 @@ export const treePooling = {
   least: 64,
   reach: 2048,
   notice: 500,
+  lay: 1024,
   ranges: 32,
   near: 8,
   waiting: 128,
@@ -126,6 +127,8 @@ interface Pool {
   dirty: number[]
   waiting: boolean
   next: THREE.Vector3 | null
+  key: number
+  laid: number
   ahead: Record<'matrices' | 'shift', BufferSwap<THREE.InstancedBufferAttribute>>
 }
 
@@ -362,6 +365,7 @@ export class TreePool {
   private kinds = new Map<string, Kind>()
   private next = 0
   private moved = false
+  private laying = 0
   private eye = new THREE.Frustum()
   private spot = new THREE.Vector3()
   private sun = new THREE.Frustum()
@@ -479,6 +483,7 @@ export class TreePool {
     fogged: number = Number.POSITIVE_INFINITY,
   ) {
     this.moved = false
+    this.laying = treePooling.lay
     this.parent.updateWorldMatrix(true, false)
     camera.updateMatrixWorld()
     this.seen
@@ -740,6 +745,7 @@ export class TreePool {
       pool = this.open(kind, pass, total)
       kind.pools[pass] = pool
     }
+    if (pool.next) this.laying -= this.layOn(pool, pool.next, this.laying)
     if (pool.sign === sign) return
     pool.sign = sign
     const grown = !pool.held.size || total > pool.shift.count
@@ -763,14 +769,18 @@ export class TreePool {
     if (position.distanceTo(first) < reach - notice) return
     const cell = picks.find(({ source }) => position.distanceTo(source.place) > reach)
     if (!cell) return
-    const next = cell.source.place.clone()
-    pool.next = next
-    pool.ahead.matrices.prepare(instanceMatrix, cell.id, (matrices) => {
-      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { matrices })
-    })
-    pool.ahead.shift.prepare(pool.shift, cell.id, (shifts) => {
-      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { shifts })
-    })
+    const { matrices, shift } = pool.ahead
+    if (!matrices.begin(instanceMatrix, cell.id) || !shift.begin(pool.shift, cell.id)) return
+    pool.key = cell.id
+    pool.laid = 0
+    pool.next = cell.source.place.clone()
+  }
+  private layOn(pool: Pool, next: THREE.Vector3, most: number) {
+    const count = Math.max(0, Math.min(most, pool.owners.length - pool.laid))
+    if (!count) return 0
+    this.renew(pool, next, [[pool.laid, count]])
+    pool.laid += count
+    return count
   }
   private lie(
     pool: Pool,
@@ -805,15 +815,21 @@ export class TreePool {
     mesh.position.copy(anchor)
     mesh.updateMatrix()
     mesh.updateMatrixWorld()
-    const matrices = mesh.instanceMatrix
-    const { shift } = pool
-    for (let slot = 0; slot < owners.length; slot++)
-      this.lie(pool, slot, anchor, { matrices: matrices.array, shifts: shift.array })
-    mesh.instanceMatrix = ahead.matrices.swap(matrices, owners.length)
-    pool.shift = ahead.shift.swap(shift, owners.length)
+    this.layOn(pool, anchor, owners.length)
+    const matrices = ahead.matrices.take(mesh.instanceMatrix, pool.key)
+    const shift = ahead.shift.take(pool.shift, pool.key)
+    if (matrices && shift) {
+      mesh.instanceMatrix = matrices
+      pool.shift = shift
+    } else
+      for (let slot = 0; slot < owners.length; slot++) {
+        this.lie(pool, slot, anchor, {
+          matrices: mesh.instanceMatrix.array,
+          shifts: pool.shift.array,
+        })
+        pool.dirty.push(slot)
+      }
     mesh.geometry.setAttribute('treeShift', pool.shift)
-    if (mesh.instanceMatrix === matrices || pool.shift === shift)
-      for (let slot = 0; slot < owners.length; slot++) pool.dirty.push(slot)
   }
   private strayed(pool: Pool, anchor: THREE.Vector3) {
     if (!pool.held.size) return true
@@ -825,6 +841,8 @@ export class TreePool {
   }
   private empty(pool: Pool) {
     pool.next = null
+    pool.ahead.matrices.drop()
+    pool.ahead.shift.drop()
     pool.held.clear()
     pool.owners.length = 0
     pool.seats.length = 0
@@ -998,6 +1016,8 @@ export class TreePool {
       dirty: [],
       waiting: false,
       next: null,
+      key: 0,
+      laid: 0,
       ahead: { matrices: new BufferSwap(16), shift: new BufferSwap(2) },
     }
     this.grow(pool, pass, total)
