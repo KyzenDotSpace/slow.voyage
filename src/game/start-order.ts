@@ -1,3 +1,15 @@
+import * as THREE from 'three'
+
+export function drawnParts(root: THREE.Object3D) {
+  const parts = new THREE.Group()
+  parts.traverse = (visit) =>
+    root.traverse((object) => {
+      if (object.layers.mask) visit(object)
+    })
+  parts.traverseVisible = () => {}
+  return parts
+}
+
 export interface StartSteps {
   compile: () => Promise<unknown>
   plant: () => Promise<unknown>

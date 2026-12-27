@@ -190,7 +190,7 @@ import { chooseTextures, slowLink } from './slow-link'
 import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
-import { openDrive } from './start-order'
+import { drawnParts, openDrive } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
 import { shadeTerrain } from './terrain-light'
@@ -1041,7 +1041,7 @@ export class RoadEngine {
     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
     const opened = await openDrive({
       compile: async () => {
-        const compiled = this.renderer.compileAsync(this.scene, this.camera)
+        const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
         this.renderer.setRenderTarget(null)
         await compiled
       },
@@ -1085,23 +1085,16 @@ export class RoadEngine {
   }
   sceneSpecimens() {
     const p = this.physics
+    shelterLit(this.calipers.material)
     const warming = specimens([
       ...this.terrain.specimens(),
       ...(this.terrain.boulders?.specimens() ?? []),
       ...this.sectionSpecimens(),
+      { material: this.calipers.material },
     ])
-    const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
-    bare.receiveShadow = true
-    warming.group.add(bare)
     warming.group.position.set(p.x, p.y, -p.s)
     this.scene.add(warming.group)
-    return {
-      group: warming.group,
-      dispose: () => {
-        warming.dispose()
-        bare.geometry.dispose()
-      },
-    }
+    return warming
   }
   async warmAhead(laid: Promise<unknown>) {
     await Promise.race([this.ultraPending, laid])
@@ -1110,7 +1103,7 @@ export class RoadEngine {
     const pipeline = this.ultra ?? this.cinema
     pipeline?.resize()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
-    this.renderer.compile(this.scene, this.camera)
+    this.renderer.compile(drawnParts(this.scene), this.camera, this.scene)
     this.renderer.setRenderTarget(null)
     this.renderer.getContext().flush()
     return warming
@@ -1132,9 +1125,7 @@ export class RoadEngine {
     for (const material of [fallMaterial, crossingMaterial, crossingGlow]) prepareBatching(material)
     return [
       { material: fallMaterial, batched: true },
-      { material: crossingGlow },
       { material: crossingGlow, batched: true },
-      { material: crossingMaterial, shadowed: true },
       { material: crossingMaterial, shadowed: true, batched: true },
     ]
   }
@@ -1982,7 +1973,7 @@ export class RoadEngine {
     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
     const previous = this.renderer.getRenderTarget()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
-    const compiled = this.renderer.compileAsync(this.scene, this.camera)
+    const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
     this.renderer.setRenderTarget(previous)
     const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
     const compiling = Promise.race([compiled, patience]).catch(() => {})
@@ -3314,7 +3305,7 @@ export class RoadEngine {
         if (this.disposed) return
         const group = traffic.group
         group.visible = true
-        const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
+        const compiled = this.compileAside(group)
         group.visible = false
         return compiled.then(() => {
           if (!this.disposed) traffic.reveal()

@@ -269,6 +269,7 @@ export class Precipitation {
       opacity: 0.4,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       fog: true,
     })
     const snowMaterial = new THREE.PointsMaterial({
