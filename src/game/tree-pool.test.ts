@@ -7,6 +7,7 @@ import { landscapeProfiles } from './landscapes'
 import { fadedMaterial } from './lod-fade'
 import { isShrub, roadsidePlanting, treeVariants } from './roadside-planting'
 import { shadowLayer } from './shadow-layer'
+import { finished } from './steps'
 import { vergeThicket } from './thicket'
 import {
   bandOf,
@@ -16,6 +17,7 @@ import {
   passLayer,
   placeOf,
   reachOf,
+  shadeSteps,
   spans,
   TreePool,
   treePooling,
@@ -170,6 +172,19 @@ function frustumOf(camera: THREE.Camera) {
   )
 }
 
+function shades(
+  { sphere, world }: { sphere: THREE.Sphere; world: THREE.Matrix4 },
+  sun: THREE.DirectionalLight,
+  seen: THREE.Frustum,
+) {
+  const away = sun.target.position.clone().sub(sun.position).normalize()
+  const foot = new THREE.Vector3().setFromMatrixPosition(world)
+  for (const from of [foot, sphere.center])
+    for (let along = 0; along < 200; along += 1)
+      if (seen.containsPoint(from.clone().addScaledVector(away, along))) return true
+  return false
+}
+
 describe('pooled roadside trees', () => {
   test('each tree kind is drawn once per pass instead of once per section', () => {
     const { pool, camera, sun, shapes } = stand(11)
@@ -238,15 +253,97 @@ describe('pooled roadside trees', () => {
     pool.update(camera, sun)
     const pooled = drawn(pool, 'shade')
     const area = frustumOf(sun.shadow.camera)
+    const seen = frustumOf(camera)
     const trees = planted(sources)
+    let shading = 0
     for (const tree of trees) {
       const present = found(pooled, tree.world) !== undefined
       if (!tree.mesh.castShadow) expect(present).toBe(false)
-      else if (area.intersectsSphere(tree.sphere)) expect(present).toBe(true)
+      else if (area.containsPoint(tree.sphere.center) && shades(tree, sun, seen)) {
+        shading++
+        expect(present).toBe(true)
+      }
     }
     const casting = trees.filter((tree) => tree.mesh.castShadow).length
-    expect(pooled.length).toBeGreaterThan(0)
+    expect(shading).toBeGreaterThan(5)
     expect(pooled.length).toBeLessThan(casting)
+  })
+
+  test('a caster leaves the shadow map only while its shadow is out of the picture', () => {
+    const { pool, sources, camera, sun } = stand(23)
+    pool.update(camera, sun)
+    const trees = planted(sources).filter((tree) => tree.mesh.castShadow)
+    let left = 0
+    let total = 0
+    for (let frame = 0; frame < 10; frame++) {
+      camera.position.z -= 100 / 3.6 / 60
+      camera.rotation.y += 0.02
+      sun.target.position.z -= 100 / 3.6 / 60
+      sun.position.z -= 100 / 3.6 / 60
+      sun.updateMatrixWorld(true)
+      sun.target.updateMatrixWorld(true)
+      pool.update(camera, sun)
+      const pooled = drawn(pool, 'shade')
+      const area = frustumOf(sun.shadow.camera)
+      const seen = frustumOf(camera)
+      for (const tree of trees) {
+        if (!area.containsPoint(tree.sphere.center)) continue
+        total++
+        const present = found(pooled, tree.world) !== undefined
+        if (!present) left++
+        if (shades(tree, sun, seen)) expect(present).toBe(true)
+      }
+    }
+    expect(left).toBeGreaterThan(total * 0.15)
+  })
+
+  test('trees of the open ground share the shadow draws of the roadside and leave them when hidden', () => {
+    const { scene, pool, sources, camera, sun, shapes } = stand(31)
+    pool.update(camera, sun)
+    const before = pool.meshes('shade').length
+    const roadside = drawn(pool, 'shade').length
+    const views = drawn(pool, 'view').length
+    const outer = new THREE.Group()
+    const inner = new THREE.Group()
+    inner.position.z = -24.5 * tileLength
+    const crowns = new THREE.InstancedMesh(
+      shapes[0] as THREE.BufferGeometry,
+      sources[0]?.material as THREE.Material,
+      3,
+    )
+    crowns.customDepthMaterial = sources[0]?.customDepthMaterial
+    for (let index = 0; index < 3; index++)
+      crowns.setMatrixAt(index, new THREE.Matrix4().makeTranslation(6 + index, 0, -12))
+    inner.add(crowns)
+    outer.add(inner)
+    scene.add(outer)
+    scene.updateMatrixWorld(true)
+    const at = placeOf(crowns, true)
+    pool.adoptCrown(
+      crowns,
+      finished(gridSteps(crowns, at, 80)),
+      finished(shadeSteps(crowns, at, 80)),
+    )
+    pool.update(camera, sun)
+    expect(crowns.castShadow).toBe(false)
+    expect(crowns.layers.mask).toBe(1 << treePooling.mirrorLayer)
+    expect(pool.meshes('shade')).toHaveLength(before)
+    expect(drawn(pool, 'view')).toHaveLength(views + 3)
+    const pooled = drawn(pool, 'shade')
+    expect(pooled).toHaveLength(roadside + 3)
+    for (const tree of planted([crowns])) {
+      const match = found(pooled, tree.world)
+      expect(match).toBeDefined()
+      expect((match?.local.x ?? 0) + (match?.shift.x ?? 0)).toBeCloseTo(tree.local.x, 3)
+      expect((match?.local.z ?? 0) + (match?.shift.y ?? 0)).toBeCloseTo(tree.local.z, 3)
+    }
+    outer.visible = false
+    pool.update(camera, sun)
+    expect(drawn(pool, 'shade')).toHaveLength(roadside)
+    outer.visible = true
+    crowns.dispose()
+    pool.update(camera, sun)
+    expect(drawn(pool, 'shade')).toHaveLength(roadside)
   })
 
   test('wind sway and leaf tint keep reading the position inside the section', () => {
@@ -846,14 +943,15 @@ describe('woodland crowns in the pool', () => {
     node.add(crowns)
     scenery.add(node)
     let slices = 0
-    const steps = gridSteps(mesh, placeOf(mesh, true), 80)
+    const at = placeOf(mesh, true)
+    const steps = gridSteps(mesh, at, 80)
     let step = steps.next()
     while (!step.done) {
       slices++
       step = steps.next()
     }
     expect(slices).toBe(4)
-    pool.adoptCrown(mesh, step.value)
+    pool.adoptCrown(mesh, step.value, finished(shadeSteps(mesh, at, 80)))
     scene.add(scenery)
     const camera = new THREE.PerspectiveCamera(68, 1.7, 0.1, 3600)
     camera.position.set(0, 3, 1000 - 880)
@@ -881,16 +979,41 @@ describe('woodland crowns in the pool', () => {
     expect(pooled.length).toBeLessThan(trees.length)
   })
 
-  test('the grove keeps its own shadow and reflection and leaves only the picture', () => {
+  test('the grove keeps only its reflection and the pool draws its picture and its shadow', () => {
     const { pool, mesh, camera, sun } = grove()
+    sun.position.set(-90, 110, 1000 - 945)
+    sun.target.position.set(0, 0, 1000 - 880)
+    const { camera: light } = sun.shadow
+    light.left = light.bottom = -75
+    light.right = light.top = 75
+    light.near = 1
+    light.far = 350
+    light.updateProjectionMatrix()
+    sun.updateMatrixWorld(true)
+    sun.target.updateMatrixWorld(true)
     pool.update(camera, sun)
     const sees = (layer: number) => (mesh.layers.mask & (1 << layer)) !== 0
-    expect(sees(shadowLayer)).toBe(true)
+    expect(sees(shadowLayer)).toBe(false)
+    expect(mesh.castShadow).toBe(false)
     expect(sees(treePooling.mirrorLayer)).toBe(true)
     expect(sees(0)).toBe(false)
     expect(sees(treePooling.viewLayer)).toBe(false)
-    expect(drawn(pool, 'shade')).toHaveLength(0)
     expect(drawn(pool, 'mirror')).toHaveLength(0)
+    const pooled = drawn(pool, 'shade')
+    const area = frustumOf(light)
+    const seen = frustumOf(camera)
+    let shading = 0
+    for (const tree of planted([mesh])) {
+      if (!area.containsPoint(tree.sphere.center) || !shades(tree, sun, seen)) continue
+      shading++
+      expect(found(pooled, tree.world)).toBeDefined()
+    }
+    expect(shading).toBeGreaterThan(20)
+    expect(pooled.length).toBeLessThan(mesh.count)
+    mesh.material = fadedMaterial(mesh.material as THREE.Material, 0.5)
+    pool.update(camera, sun)
+    expect(drawn(pool, 'view')).toHaveLength(0)
+    expect(drawn(pool, 'shade')).toHaveLength(pooled.length)
   })
 
   test('a fading or hidden grove leaves the pool at once and comes back whole', () => {

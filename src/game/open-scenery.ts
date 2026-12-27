@@ -48,7 +48,7 @@ import {
 import { leavesOnly } from './shrub-stems'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, type Steps, sift } from './steps'
-import { gridSteps, type PlantCells, placeOf, type TreePool } from './tree-pool'
+import { gridSteps, type PlantCells, placeOf, shadeSteps, type TreePool } from './tree-pool'
 import { trunkSpan } from './trunk-index'
 import { uploads } from './upload-desk'
 import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
@@ -386,11 +386,14 @@ export class OpenScenery {
       crowns.add(mesh)
     }
     grove.group.add(crowns)
-    const cells: PlantCells[] = []
+    const cells: [PlantCells, PlantCells][] = []
     if (this.trees)
       for (const mesh of crowns.children as THREE.InstancedMesh[]) {
         yield
-        cells.push(yield* gridSteps(mesh, placeOf(mesh, true), scenerySlices.placed))
+        const at = placeOf(mesh, true)
+        const seen = yield* gridSteps(mesh, at, scenerySlices.placed)
+        yield
+        cells.push([seen, yield* shadeSteps(mesh, at, scenerySlices.placed)])
       }
     yield
     for (const tree of trees) {
@@ -405,8 +408,8 @@ export class OpenScenery {
     }
     yield
     grove.crowns = crowns
-    for (const [index, held] of cells.entries())
-      this.trees?.adoptCrown(crowns.children[index] as THREE.InstancedMesh, held)
+    for (const [index, [seen, shades]] of cells.entries())
+      this.trees?.adoptCrown(crowns.children[index] as THREE.InstancedMesh, seen, shades)
     return grove
   }
 

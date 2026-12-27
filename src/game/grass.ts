@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { sharpness } from './graphics'
+import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
 import { stockTurf } from './leafage'
 import type { Leafage } from './scenes/scene'
 import { random, type Season } from './world'
@@ -87,8 +88,11 @@ export function slopeHeight(level: number) {
 }
 
 export const grassLighting = `#if NUM_DIR_LIGHTS > 0
-float grassBacklight = pow(max(dot(-normal, directionalLights[0].direction), 0.0), 2.0);
-float grassThrough = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 4.0) * grassHeight;
+float grassBacklight = max(dot(-normal, directionalLights[0].direction), 0.0);
+grassBacklight *= grassBacklight;
+float grassThrough = max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0);
+grassThrough *= grassThrough;
+grassThrough *= grassThrough * grassHeight;
 float grassCloud = cloudLight(-vViewPosition);
 float grassReach = dot(diffuseColor.rgb * directionalLights[0].color, vec3(1.0)) * RECIPROCAL_PI * 0.3 * grassCloud;
 float grassSunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(grassReach, 0.0001), 0.0, 1.0);
@@ -100,12 +104,20 @@ outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunli
 export const grassVertexHead = `uniform float windTime;
 uniform vec2 groveWind;
 uniform float fieldFrost;
-varying vec3 fieldGrassField;
-varying float fieldGrassVariation;
+uniform vec3 diffuse;
+uniform float fieldDryness;
+uniform vec3 fieldMeadowShade;
+uniform vec3 turfTone;
+uniform vec4 turfLook;
+varying vec4 grassTuft;
 varying vec3 fieldGrassNormal;
-varying float grassLush;
 varying float grassHeight;
-varying float grassKind;
+varying float grassBlur;
+vec3 fieldGrassField;
+float fieldGrassVariation;
+float grassLush;
+const vec3 grassTint[4] = vec3[4](${grassKinds.tint.map(vector).join(', ')});
+const float grassDrier[4] = ${floats(grassKinds.drier)};
 const float grassRise[4] = ${floats(grassKinds.rise)};
 const float grassSpread[4] = ${floats(grassKinds.spread)};
 float grassCell(vec2 p) {
@@ -123,7 +135,18 @@ float grassPatch(vec2 p, vec2 perMetre) {
 export const grassVertexNormal = `mat3 grassInstance = mat3(instanceMatrix);
 mat3 grassNormal = mat3(cross(grassInstance[1], grassInstance[2]), cross(grassInstance[2], grassInstance[0]), cross(grassInstance[0], grassInstance[1]));
 transformedNormal = normalMatrix * grassNormal * objectNormal;
-fieldGrassNormal = normalMatrix * grassNormal * vec3(0.0, 1.0, 0.0);`
+fieldGrassNormal = normalize(normalMatrix * grassNormal[1]);`
+
+export const grassTuftColor = `vec3 tuftGreen = diffuse * vColor.rgb;
+tuftGreen *= grassTint[grassForm];
+tuftGreen *= mix(vec3(1.0), fieldMeadowShade, fieldGrassField.y);
+tuftGreen *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldGrassField.z) * turfTone;
+tuftGreen *= mix(vec3(1.12, 1.03, 0.8), vec3(0.78, 0.93, 0.84), grassLush);
+tuftGreen *= mix(vec3(0.93, 1.0, 0.92), vec3(1.08, 1.0, 0.84), fract(fieldGrassVariation * 7.31));
+tuftGreen = mix(vec3(dot(tuftGreen, vec3(0.3, 0.59, 0.11))), tuftGreen, turfLook.w);
+float tuftDry = clamp(grassDrier[grassForm] + turfLook.x + smoothstep(0.35, 0.7, fieldGrassField.x) * fieldDryness * ${grassLook.dry.field.toFixed(2)} + (1.0 - grassLush) * turfLook.y * (0.4 + fieldDryness), 0.0, 0.94);
+grassTuft = vec4(tuftGreen, tuftDry);
+grassBlur = 0.07 + smoothstep(6.0, 34.0, grassDistance) * 0.5;`
 
 export function grassVertexBody(full: number, end: number) {
   return `vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -138,7 +161,7 @@ float grassPick = fract(fieldGrassVariation * 13.7);
 float grassWeeds = step(grassPick, smoothstep(${grassKinds.weeds.from.toFixed(2)}, ${grassKinds.weeds.to.toFixed(2)}, grassWide) * ${grassKinds.weeds.share.toFixed(2)}) * grassMown;
 float grassForbs = step(grassPick, smoothstep(${grassKinds.forbs.from.toFixed(2)}, ${grassKinds.forbs.to.toFixed(2)}, grassTight) * ${grassKinds.forbs.share.toFixed(2)} * (0.4 + 0.6 * fieldGrassField.y)) * (1.0 - grassWeeds);
 float grassTussock = step(grassPick, smoothstep(${grassKinds.tussock.from.toFixed(2)}, ${grassKinds.tussock.to.toFixed(2)}, 1.0 - grassLush + grassTight * 0.3) * ${grassKinds.tussock.share.toFixed(2)}) * (1.0 - grassWeeds) * (1.0 - grassForbs);
-grassKind = grassWeeds + grassForbs * 2.0 + grassTussock * 3.0;
+float grassKind = grassWeeds + grassForbs * 2.0 + grassTussock * 3.0;
 int grassForm = int(grassKind + 0.5);
 vMapUv = vMapUv * 0.5 + vec2(mod(float(grassForm), 2.0), 1.0 - floor(float(grassForm) / 2.0)) * 0.5;
 transformed.y *= grassRise[grassForm];
@@ -149,47 +172,44 @@ float wind = sin(root.x * 0.3 + root.z * 0.15 + originPhase(0.15) + windTime * 1
 float flutter=sin(root.z*1.43+originPhase(1.43)+windTime*3.7+fieldGrassVariation*4.0);
 transformed.xz += vec2(wind + flutter*0.36, wind * 0.6) * position.y * position.y * 0.15 * groveWind.y;
 float grassDistance = length((viewMatrix * vec4(root, 1.0)).xyz);
-transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);`
+transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);
+${grassTuftColor}`
 }
 
-export const grassFragmentHead = `varying vec3 fieldGrassField;
-varying float fieldGrassVariation;
+export const grassFragmentHead = `varying vec4 grassTuft;
 varying vec3 fieldGrassNormal;
-varying float grassLush;
 varying float grassHeight;
-varying float grassKind;
-const vec3 grassTint[4] = vec3[4](${grassKinds.tint.map(vector).join(', ')});
-const float grassDrier[4] = ${floats(grassKinds.drier)};
+varying float grassBlur;
 uniform float grassBloom;
 uniform vec3 fieldDryGrass;
-uniform float fieldDryness;
-uniform vec3 fieldMeadowShade;
 uniform vec3 grassDead;
-uniform vec3 turfTone;
 uniform vec4 turfLook;
 uniform float fieldFrost;`
 
 export const grassFragmentNormal =
-  'normal = normalize(mix(normal, normalize(fieldGrassNormal), 0.7));\nnonPerturbedNormal = normal;'
+  'normal = normalize(mix(normal, fieldGrassNormal, 0.7));\nnonPerturbedNormal = normal;'
+
+export const bladeRise = [0.1668, 1.12586, -0.29556] as const
 
 export const grassFragmentColor = `float bladeTone = sampledDiffuseColor.r;
 float bladeId = sampledDiffuseColor.b;
 float bladePetal = smoothstep(0.03, 0.12, sampledDiffuseColor.g - sampledDiffuseColor.r);
-int bladeForm = int(grassKind + 0.5);
-vec3 tuftGreen = diffuse * vColor.rgb;
-tuftGreen *= grassTint[bladeForm];
-tuftGreen *= mix(vec3(1.0), fieldMeadowShade, fieldGrassField.y);
-tuftGreen *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldGrassField.z) * turfTone;
-tuftGreen *= mix(vec3(1.12, 1.03, 0.8), vec3(0.78, 0.93, 0.84), grassLush);
-tuftGreen *= mix(vec3(0.93, 1.0, 0.92), vec3(1.08, 1.0, 0.84), fract(fieldGrassVariation * 7.31));
-tuftGreen = mix(vec3(dot(tuftGreen, vec3(0.3, 0.59, 0.11))), tuftGreen, turfLook.w);
-float tuftDry = clamp(grassDrier[bladeForm] + turfLook.x + smoothstep(0.35, 0.7, fieldGrassField.x) * fieldDryness * ${grassLook.dry.field.toFixed(2)} + (1.0 - grassLush) * turfLook.y * (0.4 + fieldDryness), 0.0, 0.94);
-float bladeBlur = 0.07 + smoothstep(6.0, 34.0, length(vViewPosition)) * 0.5;
-float bladeDry = smoothstep(-bladeBlur, bladeBlur, bladeId - (1.0 - tuftDry));
+float bladeDry = smoothstep(-grassBlur, grassBlur, bladeId - (1.0 - grassTuft.w));
 vec3 tuftStraw = mix(fieldDryGrass * ${grassLook.straw.toFixed(2)}, grassDead, smoothstep(0.86, 1.0, bladeId));
-diffuseColor.rgb = mix(tuftGreen, tuftStraw, bladeDry * (1.0 - bladePetal)) * bladeTone * mix(${grassLook.root.toFixed(2)}, ${grassLook.tip.toFixed(2)}, pow(clamp(grassHeight, 0.0, 1.0), 0.8));
+float bladeRoot = sqrt(clamp(grassHeight, 0.0, 1.0));
+bladeRoot *= ${bladeRise[0].toFixed(5)} + bladeRoot * (${bladeRise[1].toFixed(5)} + bladeRoot * (${bladeRise[2].toFixed(5)}));
+diffuseColor.rgb = mix(grassTuft.rgb, tuftStraw, bladeDry * (1.0 - bladePetal)) * bladeTone * mix(${grassLook.root.toFixed(2)}, ${grassLook.tip.toFixed(2)}, bladeRoot);
+if (bladePetal > 0.0) {
 vec3 petalTone = mix(${vector(petalLook.yellow)}, ${vector(petalLook.white)}, step(0.5, bladeId)) * (0.55 + bladeTone * 0.6);
-diffuseColor.rgb = mix(diffuseColor.rgb, petalTone, bladePetal * grassBloom * (1.0 - fieldFrost));`
+diffuseColor.rgb = mix(diffuseColor.rgb, petalTone, bladePetal * grassBloom * (1.0 - fieldFrost));
+}`
+
+export function lightGrass(shader: Parameters<typeof lightMatte>[0]) {
+  shadeByVertex(shader)
+  lightMatte(shader)
+  skipSun(shader)
+  hazeByVertex(shader)
+}
 
 export const grassAtlas = { cell: 512, columns: 2 } as const
 
