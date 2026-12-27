@@ -189,7 +189,7 @@ class Reader {
   private outer(): string {
     const first = this.peek()
     if (first.startsWith('#')) return this.directive()
-    if (/^(?:uniform|varying|attribute|precision)$/.test(first)) return this.input()
+    if (/^(?:uniform|centroid|varying|attribute|precision)$/.test(first)) return this.input()
     return this.peek(2) === '(' ? this.definition() : this.statement()
   }
 

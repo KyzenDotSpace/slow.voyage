@@ -475,6 +475,13 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
 - Shadows fade out over the outer three fifths of the shadow map, and the soft far shadows
   take over exactly what it lets go of, on hillsides too, where the edge of the map
   meets the ground sooner.
+- Squares of ground and woodland more than about 300 m away swap detail over 2.4 s, nearer ones
+  over 0.4 s, so a distant cliff never changes shape at once.
+- Power poles more than about 100 m away swell to one and a half pixels, so they stay whole
+  (`src/game/slender.ts`). Grass away from the road shrinks to nothing 48 m from the car,
+  inside the squares it is laid in, and grass tips finer than a pixel are left out.
+- Colours that a surface blends by are read inside the covered part of a pixel, and light that
+  is negative, endless or not a number is written as black (`src/game/covered-colour.ts`).
 - Ground near the end of the view is lowered toward eye level, with the trees on
   it, so a distant peak rises over about 600 m of driving instead of appearing
   whole. `src/game/far-ground.ts` holds the distances.

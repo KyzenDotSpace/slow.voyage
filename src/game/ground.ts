@@ -819,12 +819,14 @@ const sheerRead = `float sheerAt(vec2 q, vec2 perMetre) {
   return texture2D(fieldNoiseMap, q / ${fieldNoiseLayout.size.toFixed(1)} + originCarry(perMetre / ${fieldNoiseLayout.size.toFixed(1)})).r;
 }`
 
-const wideVaryings = `varying vec4 fieldWideNear;
-varying vec4 fieldWideRock;
-varying vec4 fieldWideBroad;
-varying vec4 fieldWideCover;
-varying vec4 fieldWideFace;
-varying vec4 fieldWideSheer;
+export const nearestSight = 0.1
+
+const wideVaryings = `centroid varying vec4 fieldWideNear;
+centroid varying vec4 fieldWideRock;
+centroid varying vec4 fieldWideBroad;
+centroid varying vec4 fieldWideCover;
+centroid varying vec4 fieldWideFace;
+centroid varying vec4 fieldWideSheer;
 varying float fieldWideChannel;`
 
 const wideVariation = 'fieldPosition, vec2(0.0, 1.0)'
@@ -1013,9 +1015,9 @@ varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
 varying float fieldBankHeight;
-varying float fieldRoadDistance;
-varying float fieldGroveCover;
-varying float fieldSlope;
+centroid varying float fieldRoadDistance;
+centroid varying float fieldGroveCover;
+centroid varying float fieldSlope;
 ${wideVaryings}
 uniform sampler2D fieldNoiseMap;
 uniform float fieldSand;
@@ -1050,9 +1052,9 @@ varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
 varying float fieldBankHeight;
-varying float fieldRoadDistance;
-varying float fieldGroveCover;
-varying float fieldSlope;
+centroid varying float fieldRoadDistance;
+centroid varying float fieldGroveCover;
+centroid varying float fieldSlope;
 ${wideVaryings}
 #ifdef FIELD_OPEN
 varying float fieldCorridorOffset;
@@ -1120,7 +1122,7 @@ vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre, vec3 mean, float fr
       '#include <color_fragment>',
       `#include <color_fragment>
 #ifdef FIELD_OPEN
-if (abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
+if (abs(gl_FragCoord.w - ${(0.5 / nearestSight).toFixed(1)}) > ${(0.5 / nearestSight).toFixed(1)} || abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
 #endif
 float fieldReach = length(vViewPosition);
 float fieldAway = ${smoothed(nearGround.handover, 'fieldReach')};
@@ -1664,7 +1666,7 @@ if (sandRelief > 0.0) {
   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
   normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(sandHeight), dFdy(sandHeight)), faceDirection);
 }
-float farHeight = farFace <= 0.0 && crag <= 0.0 ? 0.0 : (farRidge * ${farRelief.depth.toFixed(1)} * farFace - (cragValue - 0.5) * ${farCrag.depth.toFixed(1)} * crag) * (1.0 - smoothstep(${farRelief.bumpFade[0].toFixed(1)}, ${farRelief.bumpFade[1].toFixed(1)}, length(vViewPosition)));
+float farHeight = farFace <= 0.0 && crag <= 0.0 ? 0.0 : (farRidge * ${farRelief.depth.toFixed(1)} * farFace - (cragValue - 0.5) * ${farCrag.depth.toFixed(1)} * crag) * (1.0 - smoothstep(${farRelief.bumpFade[0].toFixed(1)}, ${farRelief.bumpFade[1].toFixed(1)}, fieldReach));
 vec2 farSlope = vec2(dFdx(farHeight), dFdy(farHeight));
 float farBumped = farFace + crag;
 farBumped += abs(dFdx(farBumped));

@@ -111,7 +111,8 @@ function installCounter(reference: { width: number; height: number }) {
       return [geometry === terrain.fern ? 'jungle ferns' : 'palms', `x${corners(geometry) / 3}`]
     if (inside(object, terrain.farShadows?.group)) return ['far shadows', 'far-shadows']
     if (object.name === 'shade') return ['contact shade', 'shade']
-    if (name === 'bladeMaterial') return ['grass', object.name || 'blade']
+    if (name === 'bladeMaterial' || name === 'roamingMaterial')
+      return ['grass', object.name || 'blade']
     if (object.isBatchedMesh) return ['sections', `${name}/${object.name}`]
     return ['other', `${chain.slice(0, 4).join('<')}|${label}`]
   }
