@@ -1,0 +1,296 @@
+diff --git a/src/game/known-place.test.ts b/src/game/known-place.test.ts
+index cd44f00..2f9f261 100644
+--- a/src/game/known-place.test.ts
++++ b/src/game/known-place.test.ts
+@@ -1,6 +1,6 @@
+ import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
+-import { lightFromPlace, placedLight, skyTurns, turnSkyOnce } from './known-place'
++import { lightFromCorners, lightFromPlace, placedLight, skyTurns, turnSkyOnce } from './known-place'
+ import { plainLight } from './plain-light'
+ import { shadeTerrain, terrainLightShader } from './terrain-light'
+ 
+@@ -29,6 +29,12 @@ test('ground and road look up the light of the land at the place they already kn
+     '#define terrainLightAt(away) terrainLightOver(fieldPosition)\nvoid main',
+   )
+   expect(plainLight(standard)).not.toContain('terrainLightOver')
++  const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: standard }
++  lightFromCorners(shader, 'roadPosition')
++  expect(shader.vertexShader).toContain('cornerLight = terrainLightOver(roadPosition);')
++  expect(shader.vertexShader).toContain('uniform sampler2D terrainLightMap;')
++  expect(shader.fragmentShader).toContain('#define terrainLightAt(away) cornerLight\nvoid main')
++  expect(shader.fragmentShader).not.toContain('terrainLightOver')
+   Object.assign(THREE.ShaderChunk, {
+     lights_pars_begin: kept.begin,
+     lights_fragment_begin: kept.lit,
+diff --git a/src/game/known-place.ts b/src/game/known-place.ts
+index 9e86a32..82325fd 100644
+--- a/src/game/known-place.ts
++++ b/src/game/known-place.ts
+@@ -12,6 +12,27 @@ export const placedLight = terrainLightShader
+   .replaceAll('lightPlace.x', 'place.x')
+   .replaceAll('lightPlace.z', 'place.y')
+ 
++const carried = `varying vec2 cornerLight;
++`
++const uniforms = terrainLightShader.slice(0, terrainLightShader.indexOf(asked))
++
++export function lightFromCorners(
++  shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'vertexShader' | 'fragmentShader'>,
++  place: string,
++) {
++  if (!THREE.ShaderChunk.lights_pars_begin.includes(asked)) return
++  shader.vertexShader = shader.vertexShader
++    .replace('void main() {', `${uniforms}${carried}${placedLight}\nvoid main() {`)
++    .replace(
++      '#include <project_vertex>',
++      `#include <project_vertex>\ncornerLight = terrainLightOver(${place});`,
++    )
++  shader.fragmentShader = shader.fragmentShader.replace(
++    'void main() {',
++    `${carried}#define terrainLightAt(away) cornerLight\nvoid main() {`,
++  )
++}
++
+ export function lightFromPlace(fragmentShader: string, place: string) {
+   if (!THREE.ShaderChunk.lights_pars_begin.includes(asked)) return fragmentShader
+   return fragmentShader.replace(
+diff --git a/src/game/road-reads.test.ts b/src/game/road-reads.test.ts
+index 8f7a952..102e18f 100644
+--- a/src/game/road-reads.test.ts
++++ b/src/game/road-reads.test.ts
+@@ -66,7 +66,7 @@ function pixelParts(fragment: string) {
+     .replace(/#include.*/g, '')
+   const macros = [...own.matchAll(/#define (\w+) (.*)/g)]
+   const body = without(
+-    main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('normal = perturbNormalArb')),
++    main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('vec2 roadTilt = ')),
+     'for (int tap',
+   )
+     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.98;')
+diff --git a/src/game/road-surface.ts b/src/game/road-surface.ts
+index 55142e9..c999ebd 100644
+--- a/src/game/road-surface.ts
++++ b/src/game/road-surface.ts
+@@ -2,6 +2,7 @@ import * as THREE from 'three'
+ import { fieldGrain, fieldNoiseShader, fieldPartsShader, fieldVariation } from './field-noise'
+ import { meadowNoise } from './ground'
+ import { roadBlocks } from './ground-blocks'
++import { lightFromCorners } from './known-place'
+ import { dippedPattern, headBeam } from './lamps'
+ import { type Landscape, landscapeProfiles } from './landscapes'
+ import { originSteps } from './origin'
+@@ -11,6 +12,7 @@ import { ConditionWindow, type RoadBed, type RoadWear, roadConditionLayout } fro
+ import type { Scene } from './scenes/scene'
+ import { blocksKey, chooseBlocks } from './shader-choice'
+ import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
++import { slightTilts } from './slight-tilt'
+ import { slowClouds } from './slow-clouds'
+ import { pathSpan, WheelPaths } from './wheel-paths'
+ import type { Season } from './world'
+@@ -463,9 +465,11 @@ export const roadSettle = { grit: [3, 0.6] } as const
+ const beamPlace = new THREE.Vector3()
+ 
+ const roadSlowVaryings = `varying vec4 roadSlow;
+-varying vec4 roadSides;`
++varying vec4 roadSides;
++varying float roadBroad;`
+ 
+ const roadSlowVertex = `float slowAlong = -roadPosition.y;
++roadBroad = fieldBroadAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
+ roadSlow = vec4(
+   fieldGrainAt(vec2(slowAlong * ${asphaltLook.cracking.hairline.run.toFixed(3)}, 40.0), vec2(-${asphaltLook.cracking.hairline.run.toFixed(3)}, 0.0)),
+   fieldBroadAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9)),
+@@ -614,6 +618,7 @@ float roadLine(float offset, float width) {
+   return (1.0 - smoothstep(reach * 0.5, reach, abs(offset))) * min(1.0, width / reach * 1.6);
+ }
+ ${fieldPartsShader}
++${slightTilts()}
+ ${software ? '' : `${cells}${ripples}`}`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+@@ -681,7 +686,7 @@ if (roadSurfaceNoise == 0.5) roadSurfaceNoise = fieldVariationAt(roadPosition *
+ roadJoint = roadLine(roadJointAt + roadJointRag * 0.35, ${(joint.overband * 0.75).toFixed(3)}) * roadAged * (0.55 + 0.45 * smoothstep(0.3, 0.7, roadSurfaceNoise));
+ } else roadSectionTone = fract(sin(mod(roadJointIndex + step(roadJointOff, 0.0) * 1023.0, 1024.0) * 91.7) * 43758.5453);
+ diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.85, 0.87), vec3(1.1, 1.08, 1.03), roadSectionTone), roadAged * (1.0 - roadPatch));
+-float roadPatchy = fieldVariationAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
++float roadPatchy = roadBroad + fieldFineAt(roadPosition * 1.7 + vec2(5.0, 11.0), vec2(0.0, 1.7));
+ float laneWander=((roadFrame.x > 0.0 ? roadSides.x : roadSides.y)-0.5)*0.44;
+ float trackSpan=${asphaltLook.trackWidth.toFixed(2)}*(0.9+roadPatchy*0.2);
+ float roadTrackInner = (roadAcross - roadSpan.y + ${asphaltLook.trackOffset.toFixed(2)}+laneWander) / trackSpan;
+@@ -698,7 +703,9 @@ roadOil = exp(-roadLaneMid * roadLaneMid) * (0.45 + smoothstep(0.38, 0.7, roadOi
+ }
+ diffuseColor.rgb *= 1.0 - min(roadOil, 1.2) * ${asphaltLook.oil.toFixed(2)};
+ if (roadSlow.y > 0.57) diffuseColor.rgb *= 1.0 - smoothstep(0.69, 0.72, roadSlow.y + fieldFineAt(roadPosition * 0.9 + vec2(31.0, 7.0), vec2(0.0, 0.9))) * 0.1;
+-float roadMidJoint = roadLine(roadFrame.x + (roadPatchy - 0.5) * 0.12, 0.009) * roadAged * smoothstep(0.41,0.72,roadPatchy);
++float roadMidJoint = 0.0;
++float roadMidOff = roadFrame.x + (roadPatchy - 0.5) * 0.12;
++if (abs(roadMidOff) < max(0.009, roadFoot * 7.8)) roadMidJoint = roadLine(roadMidOff, 0.009) * roadAged * smoothstep(0.41,0.72,roadPatchy);
+ float roadSealSide = sign(roadFrame.x + 0.25);
+ float roadSealZone = smoothstep(${asphaltLook.sealZone[0].toFixed(2)}, ${asphaltLook.sealZone[1].toFixed(2)}, roadSealSide > 0.0 ? roadSides.z : roadSides.w) * roadWear.z;
+ float roadSeal = 0.0;
+@@ -891,7 +898,8 @@ ${
+ if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * ${wetLook.puddleImage.ripple.toFixed(4)};`
+ }
+ roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 - roadPath*roadWetness*0.002;
+-normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(roadRelief)), faceDirection);`,
++vec2 roadTilt = vec2(dFdx(roadRelief), dFdy(roadRelief));
++normal = slightTilt(normal, roadTilt, faceDirection);`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <lights_fragment_end>',
+@@ -900,7 +908,12 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <opaque_fragment>',
+         `#include <opaque_fragment>
+-float roadGlance = 0.05 + 0.95 * pow4(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0));
++bool roadDamp = roadPuddle > 0.0 || roadWetness > 0.0;
++bool roadLit = false;
++#if NUM_DIR_LIGHTS > 0
++roadLit = directLight.color.r + directLight.color.g + directLight.color.b > 0.0;
++#endif
++float roadGlance = roadDamp || roadLit ? 0.05 + 0.95 * pow4(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0)) : 0.0;
+ float roadSheen = roadPuddle * (1.0 - roadProbeLive) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
+ float roadSkySide = 1.0;
+ #if NUM_DIR_LIGHTS > 0
+@@ -909,19 +922,23 @@ float roadSunward = 0.0;
+ vec3 roadSunToward = directionalLights[0].direction;
+ vec3 roadSunUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
+ float roadSunLow = 1.0 - smoothstep(0.2, 0.75, dot(roadSunToward, roadSunUp));
+-if (roadSunLow > 0.0) {
++if (roadSunLow > 0.0 && (roadDamp || roadLit)) {
+ roadSunMirror = reflect(normalize(-vViewPosition), normal);
++if (roadDamp) {
+ vec3 roadMirrorFlat = roadSunMirror - roadSunUp * dot(roadSunMirror, roadSunUp);
+ vec3 roadSunFlat = roadSunToward - roadSunUp * dot(roadSunToward, roadSunUp);
+ roadSunward = dot(roadMirrorFlat, roadSunFlat) / max(length(roadMirrorFlat) * length(roadSunFlat), 1e-3);
+ roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)}, roadSunward * 0.5 + 0.5), roadSunLow);
+ gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
++}
++if (roadLit) {
+ float roadDryGlow = pow3(pow3(max(dot(roadSunMirror, roadSunToward), 0.0))) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
+ gl_FragColor.rgb += directLight.color * roadDryGlow * ${fixed(drySheen.gain)};
+ }
++}
+ #endif
+ gl_FragColor.a = 1.0;
+-if (roadPuddle > 0.0 || roadWetness > 0.0) {
++if (roadDamp) {
+ gl_FragColor.rgb += roadSky * roadSkySide * roadGlance * roadSheen * ${fixed(wetLook.puddleSheen)} * (1.0-0.63*roadPath);
+ float roadRippled = clamp(length(normal - nonPerturbedNormal) * ${fixed(wetLook.puddleImage.tilt, 1)}, 0.0, 1.0) * roadRain;
+ float roadPuddleFresnel = ${fixed(wetLook.puddleImage.base, 2)} + ${fixed(1 - wetLook.puddleImage.base, 2)} * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+@@ -1015,10 +1032,8 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
+         `#include <lights_physical_fragment>
+ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
+       )
+-      shader.fragmentShader = plainLight(
+-        steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')),
+-        'roadPosition',
+-      )
++      shader.fragmentShader = plainLight(steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')))
++      lightFromCorners(shader, 'roadPosition')
+       slowClouds(shader)
+       chooseBlocks(shader, roadBlocks(this.land.landscape, this.land.season))
+     }
+diff --git a/src/game/slight-tilt.test.ts b/src/game/slight-tilt.test.ts
+new file mode 100644
+index 0000000..2a478ab
+--- /dev/null
++++ b/src/game/slight-tilt.test.ts
+@@ -0,0 +1,56 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { shaderProbe } from './shader-probe'
++import { leastTilt, slightTilts, tiltShader } from './slight-tilt'
++import { steadyPerturb } from './steady-bump'
++import { random } from './world'
++
++const held = (text: string, place: string) =>
++  text.replace(`dFdx( ${place} )`, 'across').replace(`dFdy( ${place} )`, 'down')
++
++test('a tilt turns the surface as before, and the turns that are left out are too small to see', async () => {
++  const probe = await shaderProbe(
++    `uniform vec3 across; uniform vec3 down; uniform vec3 facing; uniform vec2 rise;
++${held(steadyPerturb, 'surf_pos.xyz')}
++${held(tiltShader, '-vViewPosition')}`,
++    'vec3 was = perturbNormalArb(across, facing, rise, 1.0); vec3 now = slightTilt(facing, rise, 1.0);',
++    ['was', 'now'],
++  )
++  const rng = random(8)
++  const sided = () => rng() * 2 - 1
++  for (let index = 0; index < 200; index++) {
++    const facing = new THREE.Vector3(sided() * 0.3, 1, sided() * 0.3).normalize()
++    const [across, down] = [
++      new THREE.Vector3(1, sided() * 0.1, sided() * 0.2),
++      new THREE.Vector3(sided() * 0.2, sided() * 0.1, -8),
++    ].map((way) => way.projectOnPlane(facing).multiplyScalar(0.01))
++    for (const size of [0.2, leastTilt * 0.999]) {
++      const turn = rng() * Math.PI * 2
++      const part = size / (Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn)))
++      const { values } = probe.run({
++        across: across?.toArray(),
++        down: down?.toArray(),
++        facing: facing.toArray(),
++        rise: [Math.cos(turn) * part, Math.sin(turn) * part],
++      })
++      const [was, now] = [values.was, values.now].map((value) =>
++        new THREE.Vector3().fromArray(value as number[]),
++      ) as [THREE.Vector3, THREE.Vector3]
++      if (size > leastTilt) expect(now.distanceTo(was)).toBe(0)
++      else {
++        expect(now.distanceTo(facing)).toBe(0)
++        expect(was.distanceTo(facing) * 255).toBeLessThan(0.5)
++      }
++    }
++  }
++})
++
++test('slopes are read before the choice, so no pixel reads a neighbour that left it out', () => {
++  expect(tiltShader).not.toContain('surf_pos')
++  const [slopes = '', chosen = ''] = tiltShader.split('if ( abs( dHdxy.x )')
++  expect(slopes.match(/dFd[xy]\( -vViewPosition \)/g)).toHaveLength(2)
++  expect(chosen).toContain('return surf_norm;')
++  expect(chosen).not.toMatch(/dFd|fwidth/)
++  expect(slightTilts()).toBe('#include <slight_tilt>')
++  expect(Reflect.get(THREE.ShaderChunk, 'slight_tilt')).toBe(tiltShader)
++})
+diff --git a/src/game/slight-tilt.ts b/src/game/slight-tilt.ts
+new file mode 100644
+index 0000000..61ddf97
+--- /dev/null
++++ b/src/game/slight-tilt.ts
+@@ -0,0 +1,21 @@
++import { ShaderChunk } from 'three'
++import { steadyPerturb } from './steady-bump'
++
++export const leastTilt = 0.001
++
++export const tiltShader = steadyPerturb
++  .replace(
++    'vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection )',
++    'vec3 slightTilt( vec3 surf_norm, vec2 dHdxy, float faceDirection )',
++  )
++  .replace('dFdx( surf_pos.xyz )', 'dFdx( -vViewPosition )')
++  .replace(
++    'dFdy( surf_pos.xyz );',
++    `dFdy( -vViewPosition );
++		if ( abs( dHdxy.x ) + abs( dHdxy.y ) <= ${leastTilt.toFixed(4)} ) return surf_norm;`,
++  )
++
++export function slightTilts() {
++  Object.assign(ShaderChunk, { slight_tilt: tiltShader })
++  return '#include <slight_tilt>'
++}
+diff --git a/src/game/steady-bump.ts b/src/game/steady-bump.ts
+index cc25be0..dd72ca3 100644
+--- a/src/game/steady-bump.ts
++++ b/src/game/steady-bump.ts
+@@ -4,7 +4,7 @@ type Triple = readonly [number, number, number]
+ 
+ export const bumpFloor = 1e-24
+ 
+-const steadyPerturb = /* glsl */ `vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection ) {
++export const steadyPerturb = /* glsl */ `vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection ) {
+ 
+ 		vec3 vSigmaX = dFdx( surf_pos.xyz );
+ 		vec3 vSigmaY = dFdy( surf_pos.xyz );

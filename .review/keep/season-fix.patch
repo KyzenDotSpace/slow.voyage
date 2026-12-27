@@ -1,0 +1,233 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 4fc4a1d..f78aeff 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -215,6 +215,7 @@ import {
+ const paintBudget = 30
+ const retireDelay = 90
+ const compileGrace = 1.5
++const landGrace = 8
+ const linkPoll = 8
+ 
+ function texturesIn(root: THREE.Object3D, visibleOnly = false) {
+@@ -1078,13 +1079,9 @@ export class RoadEngine {
+       .then(idle)
+       .then(() => waiting() && this.audio.prepare(this.settings.volume))
+   }
+-  sceneSpecimens() {
++  sceneSpecimens(parts = this.landSpecimens()) {
+     const p = this.physics
+-    const warming = specimens([
+-      ...this.terrain.specimens(),
+-      ...(this.terrain.boulders?.specimens() ?? []),
+-      ...this.sectionSpecimens(),
+-    ])
++    const warming = specimens(parts)
+     const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
+     bare.receiveShadow = true
+     warming.group.add(bare)
+@@ -1098,6 +1095,13 @@ export class RoadEngine {
+       },
+     }
+   }
++  landSpecimens() {
++    return [
++      ...this.terrain.specimens(),
++      ...(this.terrain.boulders?.specimens() ?? []),
++      ...this.sectionSpecimens(),
++    ]
++  }
+   async warmAhead(laid: Promise<unknown>) {
+     await Promise.race([this.ultraPending, laid])
+     const warming = this.sceneSpecimens()
+@@ -1756,8 +1760,9 @@ export class RoadEngine {
+       this.physics.steeringControl.releaseInput()
+       this.cancelLook()
+     }
++    let renewed = false
+     if (refresh || (budget.detail === 'high' && this.terrain.quality === 'low'))
+-      this.terrain.refresh(this.settings, budget.detail)
++      renewed = this.terrain.refresh(this.settings, budget.detail)
+     else if (budget.detail !== this.terrain.quality) this.terrain.setDetail(budget.detail)
+     this.dressGround(refresh, budget.detail)
+     if (refresh && this.rendered) void this.terrain.open.far.warm((far) => this.compileAside(far))
+@@ -1772,14 +1777,15 @@ export class RoadEngine {
+     this.applyLighting()
+     if (assistanceChange && this.assistance !== 'off') this.setAssistance(settings.autodriveMode)
+     if (landChange && this.rendered) void this.warmLand()
++    else if (renewed && this.rendered) void this.warmLand(this.terrain.groundSpecimens())
+     else if (chosenQuality && this.rendered) this.precompile()
+   }
+-  async warmLand() {
++  async warmLand(parts?: ReturnType<RoadEngine['landSpecimens']>) {
+     if (this.software) return
+     await this.compiling
+     if (this.disposed) return
+-    const warming = this.sceneSpecimens()
+-    this.precompile()
++    const warming = this.sceneSpecimens(parts)
++    this.precompile(true)
+     await this.compiling
+     warming.group.removeFromParent()
+     await this.warmLowered(warming.group)
+@@ -1957,15 +1963,20 @@ export class RoadEngine {
+     this.scaleApplied = applied
+     this.applyRenderScale(graphicsBudget(this.renderer, this.settings.quality))
+   }
+-  precompile() {
++  precompile(land = false) {
+     if (this.software || this.compiling) return
+     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
+     const previous = this.renderer.getRenderTarget()
+     this.renderer.setRenderTarget(pipeline?.scene ?? null)
+     const compiled = this.renderer.compileAsync(this.scene, this.camera)
+     this.renderer.setRenderTarget(previous)
+-    const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
+-    const compiling = Promise.race([compiled, patience]).catch(() => {})
++    const patience = new Promise((done) =>
++      setTimeout(done, (land ? landGrace : compileGrace) * 1000),
++    )
++    const ready = land
++      ? compiled.then(() => this.linkPrograms()).then(() => this.readyPrograms())
++      : compiled
++    const compiling = Promise.race([ready, patience]).catch(() => {})
+     this.compiling = compiling
+     compiling.then(() => {
+       if (this.compiling === compiling) this.compiling = null
+diff --git a/src/game/season-change.test.ts b/src/game/season-change.test.ts
+new file mode 100644
+index 0000000..6186fbe
+--- /dev/null
++++ b/src/game/season-change.test.ts
+@@ -0,0 +1,94 @@
++import { afterAll, beforeAll, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { bareSeason } from './ground-blocks'
++import { landscapeIds } from './landscapes'
++import { Terrain } from './terrain'
++import { uploads } from './upload-desk'
++import { defaults, type Settings, World } from './world'
++
++const page = globalThis as { document?: unknown }
++const { document: held } = page
++
++function paper() {
++  const blank: unknown = new Proxy(() => blank, {
++    get: (_, name) => (name === Symbol.toPrimitive ? () => 0 : blank),
++    set: () => true,
++    apply: () => blank,
++  })
++  const idle = () => {}
++  return {
++    width: 0,
++    height: 0,
++    style: {},
++    getContext: () => blank,
++    addEventListener: idle,
++    removeEventListener: idle,
++  }
++}
++
++beforeAll(() => {
++  page.document = { createElement: paper, createElementNS: paper }
++})
++
++afterAll(async () => {
++  await new Promise((settle) => setTimeout(settle, 50))
++  page.document = held
++  uploads.clear()
++})
++
++test('the land says when its ground and road need new programs, and only then', () => {
++  const snowy = landscapeIds.filter((landscape) => bareSeason(landscape, 'summer'))
++  expect(snowy.length).toBeGreaterThan(0)
++  expect(snowy.length).toBeLessThan(landscapeIds.length)
++  const world = new World({ ...defaults, landscape: 'desert', season: 'summer' })
++  const terrain = new Terrain(new THREE.Scene(), world, 'high', false)
++  const ground = [
++    terrain.grassMaterial,
++    terrain.openMaterial,
++    terrain.roadMaterial,
++    terrain.edgeMaterial,
++  ]
++  const shown = terrain.groundSpecimens().map(({ material }) => material as THREE.Material)
++  expect(new Set(shown)).toEqual(new Set<THREE.Material>(ground))
++  const turn = (change: Partial<Settings>) => {
++    const settings = { ...world.settings, ...change }
++    world.settings = settings
++    const versions = ground.map((material) => material.version)
++    const keys = ground.map((material) => material.customProgramCacheKey())
++    const renewed = terrain.refresh(settings, 'high')
++    for (const [at, material] of ground.entries()) {
++      const changed = material.customProgramCacheKey() !== keys[at]
++      if (changed) expect(material.version).toBeGreaterThan(versions[at] ?? 0)
++      if (changed) expect(renewed).toBe(true)
++    }
++    return renewed
++  }
++  for (const landscape of landscapeIds) {
++    if (landscape !== world.settings.landscape) expect(turn({ landscape })).toBe(true)
++    const snows = snowy.includes(landscape)
++    expect([landscape, turn({ season: 'autumn' })]).toEqual([landscape, false])
++    expect([landscape, turn({ season: 'winter' })]).toEqual([landscape, snows])
++    expect([landscape, turn({ season: 'winter', rocks: false })]).toEqual([landscape, false])
++    expect([landscape, turn({ season: 'summer', rocks: true })]).toEqual([landscape, snows])
++  }
++  terrain.dispose()
++})
++
++test('new programs of the land are made ready before the scene is drawn again', async () => {
++  const engine = await Bun.file(new URL('./engine.ts', import.meta.url)).text()
++  const change = engine.slice(engine.indexOf('  setSettings('), engine.indexOf('  async warmLand('))
++  expect(change).toContain('renewed = this.terrain.refresh(')
++  expect(change).toContain('if (landChange && this.rendered) void this.warmLand()')
++  expect(change).toContain(
++    'else if (renewed && this.rendered) void this.warmLand(this.terrain.groundSpecimens())',
++  )
++  const warm = engine.slice(engine.indexOf('  async warmLand('), engine.indexOf('  dressGround('))
++  expect(warm.indexOf('this.precompile(true)')).toBeGreaterThan(
++    warm.indexOf('this.sceneSpecimens(parts)'),
++  )
++  const ready = engine.slice(engine.indexOf('  precompile('), engine.indexOf('  frameBudget()'))
++  expect(ready).toContain(
++    'compiled.then(() => this.linkPrograms()).then(() => this.readyPrograms())',
++  )
++  expect(engine).toContain('if (!this.compiling) this.drawScene()')
++})
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index fd7d48a..2b5d3e8 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -732,6 +732,15 @@ export class Terrain {
+       )
+     return group.userData.sampler as GroundSampler
+   }
++  groundSpecimens() {
++    const ground: THREE.Material[] = [
++      this.grassMaterial,
++      this.openMaterial,
++      this.roadMaterial,
++      this.edgeMaterial,
++    ]
++    return this.specimens().filter(({ material }) => ground.includes(material))
++  }
+   specimens(): Specimen[] {
+     const plain = [
+       this.grassMaterial,
+@@ -2024,6 +2033,8 @@ export class Terrain {
+     }
+   }
+   refresh(settings: Settings, quality: Settings['quality']) {
++    const texts = () => this.grassMaterial.version + this.roadMaterial.version
++    const before = texts()
+     this.clear()
+     this.setDetail(quality)
+     this.rebuilding = true
+@@ -2042,6 +2053,7 @@ export class Terrain {
+       this.meadow.palette = terrainColors(settings)
+       this.meadow.reset()
+     }
++    return texts() !== before
+   }
+   coverEdges(sampled: boolean) {
+     this.boulders?.coverEdges(sampled)

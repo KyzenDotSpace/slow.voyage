@@ -1,0 +1,979 @@
+[38;2;56;56;56m╭─────────────────────────────────────────╮[m
+[38;2;56;56;56m│[m 🥊 lefthook  v2.2.2   hook:  [1mpre-commit[m [38;2;56;56;56m│[m
+[38;2;56;56;56m╰─────────────────────────────────────────╯[m
+┃  validate ❯ 
+$ bun run lint && bun run yaml && bun run check && bun run test && bun run test:offline
+$ biome check .
+Checked 850 files in 1387ms. No fixes applied.
+$ bun scripts/yaml.ts && prettier --check lefthook.yml .github/workflows
+YAML files passed strict YAML 1.2 validation
+Checking formatting...
+All matched files use Prettier code style!
+$ bun run --bun tsr generate && bun run --bun tsc --noEmit && bun run --bun tsc --project tsconfig.worker.json
+$ bun test --parallel=2 --max-concurrency=2 --timeout 60000 src scripts
+bun test v1.4.5 (a7733435c) 2x PARALLEL
+
+src/game/audio-aim.test.ts:
+AIMS PER SECOND 31.4 VALUES PER SECOND 140.7
+
+src/game/roadside-solids.test.ts:
+THREE.GLTFLoader: Couldn't load texture blob:93d2f73e-7d68-4296-ab15-15edbaf209a2
+THREE.GLTFLoader: Couldn't load texture blob:e1414ab1-fc47-4a46-ac77-0976840cc60d
+THREE.GLTFLoader: Couldn't load texture blob:d5d31a2f-53f1-4758-859a-926c7700986c
+THREE.GLTFLoader: Couldn't load texture blob:b1b7d19d-eeba-4d1e-a74a-be0a5b43aa72
+THREE.GLTFLoader: Couldn't load texture blob:731d2e2f-102a-4afb-9e4d-514b059e60e6
+THREE.GLTFLoader: Couldn't load texture blob:5f5b9f68-67c6-45ae-bff8-6a7f052d07de
+THREE.GLTFLoader: Couldn't load texture blob:6c6043a6-c79b-443b-99f1-6b46194f8c47
+THREE.GLTFLoader: Couldn't load texture blob:a71a8929-64a1-42bb-9bb5-05d2a10e4f5d
+THREE.GLTFLoader: Couldn't load texture blob:c8b95c86-9c86-4afd-ba7c-2ec3bb8fd8e7
+THREE.GLTFLoader: Couldn't load texture blob:24e0f8ad-96ae-45b7-b5b1-ad46f2969392
+THREE.GLTFLoader: Couldn't load texture blob:99895449-d8c0-40d6-80af-86ffa15dcfac
+THREE.GLTFLoader: Couldn't load texture blob:dcc4fa2b-51c7-4146-a703-61cabbe646f0
+THREE.GLTFLoader: Couldn't load texture blob:bee8307d-23fa-4b37-aa3c-bf573eaf37ce
+THREE.GLTFLoader: Couldn't load texture blob:3b80fabe-91bc-46af-b23e-21524f7392d2
+THREE.GLTFLoader: Couldn't load texture blob:72c700e6-be01-4b6e-8766-8b2d3d6f9148
+THREE.GLTFLoader: Couldn't load texture blob:ff67beba-562e-4fb9-877b-658b03a113ba
+THREE.GLTFLoader: Couldn't load texture blob:da765328-beaa-4cb5-8851-7d284c2f4989
+THREE.GLTFLoader: Couldn't load texture blob:3260efa1-c037-4113-8cdb-b90a41b29731
+THREE.GLTFLoader: Couldn't load texture blob:c4d5593f-7ccd-47c3-94a0-407dacbfcf98
+THREE.GLTFLoader: Couldn't load texture blob:37ad2525-2656-4fac-9a2e-0cd938f619ce
+THREE.GLTFLoader: Couldn't load texture blob:7758d6a3-0328-4b31-8d07-ab39b0f0563e
+THREE.GLTFLoader: Couldn't load texture blob:c87e5134-41f9-41d0-9315-ea0c311e1eb4
+THREE.GLTFLoader: Couldn't load texture blob:10faba5c-c8ee-4320-9a1b-095ee06c2937
+THREE.GLTFLoader: Couldn't load texture blob:6e04d6e3-5ff6-4597-aba4-4077f4aecaf4
+THREE.GLTFLoader: Couldn't load texture blob:ad0707bf-d8f0-4a07-99ad-7e3ef49af739
+THREE.GLTFLoader: Couldn't load texture blob:7d458cd7-ac14-4f52-9251-db9cb3ed4d16
+THREE.GLTFLoader: Couldn't load texture blob:474562f2-6cde-4a9d-8bad-38c4c15f8504
+THREE.GLTFLoader: Couldn't load texture blob:3b448323-c2ff-429b-844e-4f0c0cc0dc76
+THREE.GLTFLoader: Couldn't load texture blob:647eb857-2569-42c4-b32c-d7b1ce79170b
+THREE.GLTFLoader: Couldn't load texture blob:2d547ff3-707a-4fdc-8f74-3e9c1d42e7d7
+THREE.GLTFLoader: Couldn't load texture blob:c10bf7f5-11cf-457d-9644-e1daba944925
+THREE.GLTFLoader: Couldn't load texture blob:4b5b0f4b-57b6-4332-828a-44e43969de8f
+THREE.GLTFLoader: Couldn't load texture blob:d349c809-6bb4-499b-a828-a5a56dd899d0
+THREE.GLTFLoader: Couldn't load texture blob:6ce9445d-cdc0-494a-9c20-14800e43e6e5
+THREE.GLTFLoader: Couldn't load texture blob:ffb95ccc-20f3-488d-bf20-8196fbbcd4cf
+THREE.GLTFLoader: Couldn't load texture blob:784a0c12-d833-47bd-9652-9a9c5ea2ba9f
+THREE.GLTFLoader: Couldn't load texture blob:5010781e-6058-4307-9c3b-c1c3ba273ebd
+THREE.GLTFLoader: Couldn't load texture blob:b56b2391-9f3e-452f-8442-814069cb1fb7
+THREE.GLTFLoader: Couldn't load texture blob:f4b855e6-0391-4f4f-8dc8-10cd5aee6e41
+THREE.GLTFLoader: Couldn't load texture blob:9d51d762-9a29-4e1b-8388-e6c259102b4f
+THREE.GLTFLoader: Couldn't load texture blob:ae86780c-0b42-413e-b31c-50ebf9353080
+THREE.GLTFLoader: Couldn't load texture blob:5e57805b-9cc9-41a1-ac23-c81aa3e3db23
+THREE.GLTFLoader: Couldn't load texture blob:dadf4438-01ae-4c5a-b4cc-780ecda0bc47
+THREE.GLTFLoader: Couldn't load texture blob:cb99dde8-e8a9-4e49-bd69-43293a46da70
+THREE.GLTFLoader: Couldn't load texture blob:516fc2be-829c-45fa-97d7-b8eb805ca969
+THREE.GLTFLoader: Couldn't load texture blob:316a6f02-1130-485c-9cde-e5d7834c8089
+THREE.GLTFLoader: Couldn't load texture blob:ebdaa511-b813-46c8-89de-e7e1832b3ec0
+THREE.GLTFLoader: Couldn't load texture blob:82358433-793b-4f3a-8cec-987b1c2f4079
+THREE.GLTFLoader: Couldn't load texture blob:509c1252-5c2f-4c2e-925c-0bbb5d28679d
+THREE.GLTFLoader: Couldn't load texture blob:2fb43a98-73be-4b66-8f9c-93f6b4a5b528
+THREE.GLTFLoader: Couldn't load texture blob:6ae0c2cf-a2e7-467c-938c-6b1f60ba744d
+THREE.GLTFLoader: Couldn't load texture blob:56847147-1048-4204-96eb-6251487195c4
+THREE.GLTFLoader: Couldn't load texture blob:863aec4b-257d-4c21-b6a5-78fa02d4f587
+THREE.GLTFLoader: Couldn't load texture blob:954d739c-e5fb-46a8-a26b-0f71fff6979b
+THREE.GLTFLoader: Couldn't load texture blob:b25ed564-2613-4eea-92a1-70533456eb4b
+THREE.GLTFLoader: Couldn't load texture blob:c7cf210c-1635-47cb-8dc5-aa750023dac9
+THREE.GLTFLoader: Couldn't load texture blob:7df24a7d-35e9-4cc0-882e-18832584c962
+THREE.GLTFLoader: Couldn't load texture blob:3a0a6539-c7d7-4f62-b6ef-e4f280d35612
+THREE.GLTFLoader: Couldn't load texture blob:dd8f3edc-1d6d-4d57-bab6-246b4873f855
+THREE.GLTFLoader: Couldn't load texture blob:d5c0e742-c56b-419e-9f51-f16522eceb61
+THREE.GLTFLoader: Couldn't load texture blob:986181fe-0807-4887-bd76-82412cfe79d2
+THREE.GLTFLoader: Couldn't load texture blob:608ab48c-f5db-48d5-8661-dc2bed6ac7fe
+THREE.GLTFLoader: Couldn't load texture blob:b7cfb805-bfc7-4854-b066-be85a6f13ae3
+THREE.GLTFLoader: Couldn't load texture blob:bb227e40-98fa-4c0a-9bf5-cec25902c5cc
+THREE.GLTFLoader: Couldn't load texture blob:ea9a2c5e-8c3b-402e-b82d-1a44017435d2
+THREE.GLTFLoader: Couldn't load texture blob:0135f1ba-7d3f-46c3-996a-58c51e8c072f
+THREE.GLTFLoader: Couldn't load texture blob:8125cd85-95b9-472f-9519-824c3bdc2996
+THREE.GLTFLoader: Couldn't load texture blob:d678ff72-2d8b-48bf-bb04-c33bb81fb25b
+THREE.GLTFLoader: Couldn't load texture blob:31762804-372e-45ae-aa01-b662ac599ef7
+THREE.GLTFLoader: Couldn't load texture blob:d8e0c77c-7ee9-4116-ba50-0f3bd668e62a
+THREE.GLTFLoader: Couldn't load texture blob:9ee2433e-fa48-4b28-873e-4eea3d9172e2
+
+src/game/rock-shapes.test.ts:
+THREE.GLTFLoader: Couldn't load texture blob:a7597124-a717-41e6-a89c-396575e50ba1
+THREE.GLTFLoader: Couldn't load texture blob:94ee0bff-abd0-45bf-8cca-cb70b1f88059
+THREE.GLTFLoader: Couldn't load texture blob:3e82f9d6-9cd8-4b0c-90a2-1e81bb492ed1
+THREE.GLTFLoader: Couldn't load texture blob:f938f952-ee7a-408c-9bf4-9ea4d2dd3673
+THREE.GLTFLoader: Couldn't load texture blob:0914a5bc-38c5-4ac8-abf1-6fa3284b37da
+THREE.GLTFLoader: Couldn't load texture blob:137f11ae-7d83-457d-a106-24bd6e74f6c6
+THREE.GLTFLoader: Couldn't load texture blob:529dfb51-5fd1-481c-8a70-12415f4fa53c
+THREE.GLTFLoader: Couldn't load texture blob:609ec1e1-362b-44ce-b912-7b2e673930c7
+THREE.GLTFLoader: Couldn't load texture blob:7482f0a2-cef6-419e-a190-d1ab4d7748c0
+THREE.GLTFLoader: Couldn't load texture blob:59ad8066-bb4f-4f05-b08e-253495550791
+THREE.GLTFLoader: Couldn't load texture blob:2ea3e8aa-0391-4561-833a-2dbbbbbdc282
+THREE.GLTFLoader: Couldn't load texture blob:39229b11-a3c9-40ff-9fe6-27fbcb17350e
+THREE.GLTFLoader: Couldn't load texture blob:1ebc6a5e-63ba-43a6-a017-4b161f63890e
+THREE.GLTFLoader: Couldn't load texture blob:d12eb9d7-aa15-460d-a34f-35d4c4d54e31
+THREE.GLTFLoader: Couldn't load texture blob:fde70ea4-1882-43b1-8bed-ad4505611e0a
+THREE.GLTFLoader: Couldn't load texture blob:8c446318-cbb3-4786-a71b-48a143701a8f
+THREE.GLTFLoader: Couldn't load texture blob:5834c41d-d2cb-4e28-90aa-ac4d918ac64e
+THREE.GLTFLoader: Couldn't load texture blob:1bd03d4c-76c1-41f7-aa88-440aaa3642b3
+THREE.GLTFLoader: Couldn't load texture blob:c3ff3c20-5a98-4b31-b9f1-c6f3e440ec8e
+THREE.GLTFLoader: Couldn't load texture blob:2fddb2df-f603-4685-8fab-6d30c664e8a0
+THREE.GLTFLoader: Couldn't load texture blob:ae07d966-ebe1-44c4-a0da-7de97c533751
+THREE.GLTFLoader: Couldn't load texture blob:093d8202-52c8-471a-9b24-4fc3f935792b
+THREE.GLTFLoader: Couldn't load texture blob:765f0192-dc4c-4f50-9134-02bcca419ece
+THREE.GLTFLoader: Couldn't load texture blob:b7a2c133-85cd-40bb-9783-9cc61bc7b172
+THREE.GLTFLoader: Couldn't load texture blob:1a96c305-9ca1-400d-9d71-409a784902de
+THREE.GLTFLoader: Couldn't load texture blob:0747a310-4624-4dcf-b31a-e97d9fd05a9e
+THREE.GLTFLoader: Couldn't load texture blob:79792bb8-a732-4421-8c57-6a68cc977a38
+THREE.GLTFLoader: Couldn't load texture blob:bb4d2874-e8a2-45c7-b40a-4feb80a74f01
+THREE.GLTFLoader: Couldn't load texture blob:c5e1fde6-b909-47ed-8fe4-37de4718cd29
+THREE.GLTFLoader: Couldn't load texture blob:5e2d1e54-ee3d-4811-9676-fd35817f32fa
+THREE.GLTFLoader: Couldn't load texture blob:2d9d84a8-2d04-4d24-a0be-a5719e78d565
+THREE.GLTFLoader: Couldn't load texture blob:45cd15f4-d4f6-4e31-a3d5-a723d5c4ae92
+THREE.GLTFLoader: Couldn't load texture blob:08cbf8b5-9967-4d4e-b8c1-0c2ec4489e61
+THREE.GLTFLoader: Couldn't load texture blob:88ba9996-4e01-4cb9-b34c-c7013e86f1ea
+THREE.GLTFLoader: Couldn't load texture blob:0538c2f2-9b27-4b12-b44a-0111253a503f
+THREE.GLTFLoader: Couldn't load texture blob:11f45799-6119-4e1b-bc4e-6746007bba83
+THREE.GLTFLoader: Couldn't load texture blob:6fcb762f-12e5-4815-ab27-0f33da704328
+THREE.GLTFLoader: Couldn't load texture blob:cffa4133-0029-41ce-b80d-4b7b8fa753c8
+THREE.GLTFLoader: Couldn't load texture blob:93b21946-7d2d-4c0c-8381-e27af3301857
+THREE.GLTFLoader: Couldn't load texture blob:46172a89-d2a5-4624-a437-d7024e224bae
+THREE.GLTFLoader: Couldn't load texture blob:10a13fc6-f2ee-4940-ba6d-0cf6251120d2
+THREE.GLTFLoader: Couldn't load texture blob:c01cc8c8-78f1-49be-8092-bf913d6710fc
+THREE.GLTFLoader: Couldn't load texture blob:8340be25-f795-4c98-a3dc-98ed0c9b0912
+THREE.GLTFLoader: Couldn't load texture blob:6b113b38-a25e-4d87-9b71-38ed3436a682
+THREE.GLTFLoader: Couldn't load texture blob:7c92366a-ef6c-4e31-ae3e-2ed23d2dc4be
+THREE.GLTFLoader: Couldn't load texture blob:67bf479a-7684-4340-94a6-93ff850caf20
+THREE.GLTFLoader: Couldn't load texture blob:befb3199-fd19-4c12-a8ee-6637f110bf8c
+THREE.GLTFLoader: Couldn't load texture blob:1c717576-c804-4535-aefa-aa1e4c386f40
+THREE.GLTFLoader: Couldn't load texture blob:3b6b3d51-6899-4aa8-beba-2f5cb21c975f
+THREE.GLTFLoader: Couldn't load texture blob:1fbbe972-19cf-43fc-874d-1f398d9ff61f
+THREE.GLTFLoader: Couldn't load texture blob:48fc3ff0-d5dc-40e4-bba3-2ca2a7ad91f0
+THREE.GLTFLoader: Couldn't load texture blob:4f269516-7ea4-424a-9b89-f70cb4000247
+THREE.GLTFLoader: Couldn't load texture blob:5f536dd6-8d6c-4d60-9127-ce64621a931c
+THREE.GLTFLoader: Couldn't load texture blob:2a632e59-e0a8-4e2b-badb-79ac2ad944a2
+THREE.GLTFLoader: Couldn't load texture blob:01aac61e-1c5f-4d1d-bbf5-9e18ce4a07c1
+THREE.GLTFLoader: Couldn't load texture blob:94ad66a7-4fea-414d-8435-257100b16b13
+THREE.GLTFLoader: Couldn't load texture blob:29e4d4f6-b195-4022-8949-4b145852655b
+THREE.GLTFLoader: Couldn't load texture blob:7edbafbb-9d73-417a-b98b-6d0dcfc5a562
+THREE.GLTFLoader: Couldn't load texture blob:9c85cde9-12af-45ca-88cf-8071391a3e30
+THREE.GLTFLoader: Couldn't load texture blob:fc2818d4-937b-4e21-bf6b-118a1c8bf652
+THREE.GLTFLoader: Couldn't load texture blob:cfbac344-3a9a-4a9f-b9fb-4d1f1a4b4b33
+THREE.GLTFLoader: Couldn't load texture blob:bc61d204-0cde-41c9-89b5-7089024779d9
+THREE.GLTFLoader: Couldn't load texture blob:08f39cbb-4c14-47cf-a41a-dfca1cb1fb1f
+THREE.GLTFLoader: Couldn't load texture blob:2a9e0063-98af-487e-b8f0-30a12b967cf6
+THREE.GLTFLoader: Couldn't load texture blob:6cb29419-71bf-4b70-9248-328dc1e1bd8a
+THREE.GLTFLoader: Couldn't load texture blob:114b98cb-8262-4323-9513-f91692c8e8b1
+THREE.GLTFLoader: Couldn't load texture blob:13cc9e71-ef56-479b-a705-adfd53ee5fe7
+THREE.GLTFLoader: Couldn't load texture blob:92e9de89-e781-437e-b9e7-6b85c9e9b762
+THREE.GLTFLoader: Couldn't load texture blob:225e5440-65f7-4878-a4be-d51f8b5cd46d
+THREE.GLTFLoader: Couldn't load texture blob:121889f9-9e2d-4b9a-88ad-187b5c168766
+THREE.GLTFLoader: Couldn't load texture blob:a8ed752d-bc58-4511-a62a-df77499faa33
+THREE.GLTFLoader: Couldn't load texture blob:49d619a2-0205-43ce-8c1b-3ef3a928b108
+THREE.GLTFLoader: Couldn't load texture blob:51f07507-ee25-43ce-9630-f2d0c69a4171
+THREE.GLTFLoader: Couldn't load texture blob:8ce0e851-8300-408f-9106-3fe4ec501098
+THREE.GLTFLoader: Couldn't load texture blob:a9c64286-7d5a-4d87-8e2e-b1c5c93a89a8
+THREE.GLTFLoader: Couldn't load texture blob:3ad65e2d-794b-4c5c-94e3-80961d99708d
+THREE.GLTFLoader: Couldn't load texture blob:fcd6c436-d576-4821-a300-debf16be5c89
+THREE.GLTFLoader: Couldn't load texture blob:d04dc768-1584-4ac7-a3a5-f63f47d019ba
+THREE.GLTFLoader: Couldn't load texture blob:2d619644-0366-4d34-aa00-89ac57337f2c
+THREE.GLTFLoader: Couldn't load texture blob:879886bc-acd1-4ef6-a2a8-a60b8d20fea9
+THREE.GLTFLoader: Couldn't load texture blob:13372a02-5c97-411e-a1ee-7a5af123415c
+THREE.GLTFLoader: Couldn't load texture blob:6833f062-9841-4afc-ab44-3ab90ddf9b48
+THREE.GLTFLoader: Couldn't load texture blob:61116bd4-a78b-4701-8e29-51fee336ff43
+THREE.GLTFLoader: Couldn't load texture blob:7048343c-db88-4e17-a345-09c331462910
+THREE.GLTFLoader: Couldn't load texture blob:03c17e18-4905-4ef4-a1ad-3cffa56ca5a1
+THREE.GLTFLoader: Couldn't load texture blob:38bf45a1-0f62-41cd-9782-ab57b0de2d3b
+THREE.GLTFLoader: Couldn't load texture blob:29128f7d-36a3-497e-942e-66b6d1f8d917
+THREE.GLTFLoader: Couldn't load texture blob:8fb4016a-385a-4378-82b3-45d1d1f6ffdf
+THREE.GLTFLoader: Couldn't load texture blob:bfb8f738-0207-4a8f-8d67-d7d505738ae7
+THREE.GLTFLoader: Couldn't load texture blob:34312f02-133a-4c2f-9d15-c9a9579142f5
+THREE.GLTFLoader: Couldn't load texture blob:c3cba366-0c00-48d0-b439-f949d0f42164
+THREE.GLTFLoader: Couldn't load texture blob:77b26198-053a-41e1-b0b2-34af492d482b
+THREE.GLTFLoader: Couldn't load texture blob:b60c5c0c-144f-4fc0-a452-4809da28d61a
+THREE.GLTFLoader: Couldn't load texture blob:61b5864f-9878-432c-ae8b-dc04b17b9a19
+THREE.GLTFLoader: Couldn't load texture blob:fbc3c43b-c4b4-4822-83cb-11a555219247
+THREE.GLTFLoader: Couldn't load texture blob:01eb593f-ad0c-49a0-9de2-ce3f196c7e3f
+THREE.GLTFLoader: Couldn't load texture blob:2e7c4ba2-2bd7-4856-b82a-0cc1ae24b1e8
+THREE.GLTFLoader: Couldn't load texture blob:45518247-98c3-4e4a-b538-bce09fa3dd84
+THREE.GLTFLoader: Couldn't load texture blob:9a1f6758-3d58-4dbd-885a-b1c87e8dd930
+THREE.GLTFLoader: Couldn't load texture blob:d43b6a09-8d39-411b-856f-e587096497d2
+THREE.GLTFLoader: Couldn't load texture blob:10224891-1c00-4123-8107-9b25c87f3035
+THREE.GLTFLoader: Couldn't load texture blob:dc16d668-2dab-4836-850d-590e337fc852
+THREE.GLTFLoader: Couldn't load texture blob:4dd81f4b-43c9-4bea-937c-2825a7d532f0
+THREE.GLTFLoader: Couldn't load texture blob:e436b48e-351e-45cb-bedf-a7971bf209a2
+THREE.GLTFLoader: Couldn't load texture blob:d7902ea9-da0a-43f0-b5c3-73ecf724ae70
+THREE.GLTFLoader: Couldn't load texture blob:f4e7cc8e-2b6c-4894-92f1-26463c92c63c
+THREE.GLTFLoader: Couldn't load texture blob:b3ed35af-6875-4ed5-bd51-538ade888362
+THREE.GLTFLoader: Couldn't load texture blob:0a29ed96-0cb3-4592-a87e-b67fc2a7e9aa
+THREE.GLTFLoader: Couldn't load texture blob:313d4c53-e06d-4a2d-a7a3-6d510b3dc2be
+THREE.GLTFLoader: Couldn't load texture blob:51066b93-bce7-4f86-8008-6a074765228c
+THREE.GLTFLoader: Couldn't load texture blob:a3d2dcdf-e299-4237-98db-43ef14d83971
+THREE.GLTFLoader: Couldn't load texture blob:333f133a-8f13-4b2a-9618-99234b20c59a
+THREE.GLTFLoader: Couldn't load texture blob:88dcc334-1946-4b67-b26f-ed9f47758c4a
+THREE.GLTFLoader: Couldn't load texture blob:3fe7848f-3dc5-44cb-867d-b36e73f4adf7
+THREE.GLTFLoader: Couldn't load texture blob:5257df86-c793-40a3-a47a-a534a17ffaea
+THREE.GLTFLoader: Couldn't load texture blob:8dc85bd1-8375-4c9f-b512-39d79c8c85ec
+THREE.GLTFLoader: Couldn't load texture blob:83504eb8-0edc-4ac4-908c-fa5fd1d4e16d
+THREE.GLTFLoader: Couldn't load texture blob:f0c3dc84-722d-45d9-b613-6ccb86cbae59
+THREE.GLTFLoader: Couldn't load texture blob:a4242cde-7eae-414e-9f59-ac7cebd7e9ac
+THREE.GLTFLoader: Couldn't load texture blob:4e6377a0-9769-46b1-a910-aced4b22167f
+THREE.GLTFLoader: Couldn't load texture blob:e82c5cf3-289e-4874-916c-f9d58abb4284
+THREE.GLTFLoader: Couldn't load texture blob:c92fa964-9229-4b38-8f81-673c14a722b7
+THREE.GLTFLoader: Couldn't load texture blob:57cf07f4-26fa-45b8-bbca-ac713e90b09c
+THREE.GLTFLoader: Couldn't load texture blob:1c047264-52af-492b-a28b-568fe2fbf2d5
+THREE.GLTFLoader: Couldn't load texture blob:3628285c-e1c0-41bd-8bf4-cc9d722de2bd
+THREE.GLTFLoader: Couldn't load texture blob:e72357e1-d684-499a-9cd2-9ce2b5822574
+THREE.GLTFLoader: Couldn't load texture blob:86f24671-abb4-4f59-97bf-1b2599c0c8a2
+THREE.GLTFLoader: Couldn't load texture blob:3ead10aa-8fa9-46ac-844e-26f0e177b416
+
+src/game/solid-heights.test.ts:
+THREE.GLTFLoader: Couldn't load texture blob:5b546fc2-289a-498c-8444-cc9886579169
+THREE.GLTFLoader: Couldn't load texture blob:f2abb1a7-8813-4e52-b4ca-1f14fb2790de
+THREE.GLTFLoader: Couldn't load texture blob:2d1d0180-449b-463b-b162-2c36dab6bf02
+THREE.GLTFLoader: Couldn't load texture blob:325bce5d-c90e-43b8-965c-3a23116cce17
+THREE.GLTFLoader: Couldn't load texture blob:c693efcc-6ad8-4f84-94fd-3905835f201e
+THREE.GLTFLoader: Couldn't load texture blob:f808f94e-7ba2-471d-a499-033a25e34f32
+THREE.GLTFLoader: Couldn't load texture blob:e1cc9e91-1c27-4fb7-a97b-48e2cd2e8378
+THREE.GLTFLoader: Couldn't load texture blob:0d8cfa15-e43d-494d-ac67-2a810e7f0308
+THREE.GLTFLoader: Couldn't load texture blob:4691143d-136b-4246-9778-adc5000b5c1b
+THREE.GLTFLoader: Couldn't load texture blob:2b257aa6-3e80-4be4-a521-af9b9652d82a
+THREE.GLTFLoader: Couldn't load texture blob:1d9fab20-a5c7-48a3-811c-40ac8b666cc9
+THREE.GLTFLoader: Couldn't load texture blob:a690d4c5-be19-4921-92c8-59bfd3f6fdc9
+THREE.GLTFLoader: Couldn't load texture blob:bf891d0e-f4e4-4f59-9b66-9f150a18040c
+THREE.GLTFLoader: Couldn't load texture blob:66144754-84bd-4e8e-8804-2b19902e4fff
+THREE.GLTFLoader: Couldn't load texture blob:37a56f70-84bd-4c7b-b974-fc20549206ac
+THREE.GLTFLoader: Couldn't load texture blob:a2b596e4-42cc-46ce-82ae-5539e2e8373d
+THREE.GLTFLoader: Couldn't load texture blob:6cb1249f-0216-4939-b510-403520aee922
+THREE.GLTFLoader: Couldn't load texture blob:b22669b0-332a-49f9-872b-a7f4caa20f3c
+THREE.GLTFLoader: Couldn't load texture blob:53afbbc2-85d2-4ecb-92cc-380c1d7d15dc
+THREE.GLTFLoader: Couldn't load texture blob:34a6fcf8-2949-4c39-b2ed-2293c5c00a8a
+THREE.GLTFLoader: Couldn't load texture blob:7a7c407f-2644-48b3-9463-bed5d3dee9ce
+THREE.GLTFLoader: Couldn't load texture blob:d83dfae4-1ac0-43c6-a8e6-53d453ae51f1
+THREE.GLTFLoader: Couldn't load texture blob:b8c2d3e5-167e-4c3c-a128-ef704617008b
+THREE.GLTFLoader: Couldn't load texture blob:ce9e5436-2a21-4087-b2a2-52c197875f6c
+THREE.GLTFLoader: Couldn't load texture blob:71027b71-9182-4cf3-b82c-554d141cb9da
+THREE.GLTFLoader: Couldn't load texture blob:050d7532-6141-4f6d-979e-3834622bf2dc
+THREE.GLTFLoader: Couldn't load texture blob:390c7363-8ed7-46e1-9e3e-544ed461a679
+THREE.GLTFLoader: Couldn't load texture blob:7be480b0-b4a3-41a9-be97-d53ec7902bd7
+THREE.GLTFLoader: Couldn't load texture blob:9da769f2-25d2-42a0-9dc4-82b9415dba84
+THREE.GLTFLoader: Couldn't load texture blob:b8a1de35-1c14-4ed8-8fc4-a90252035833
+
+src/game/footing.test.ts:
+THREE.GLTFLoader: Couldn't load texture blob:4f058ed1-eb0c-4db4-b190-a8bafcff2937
+THREE.GLTFLoader: Couldn't load texture blob:24d96bbd-fa08-43de-b729-d5a8c9f5905f
+THREE.GLTFLoader: Couldn't load texture blob:7957753d-7736-4c68-8a31-fd7adf0ca357
+THREE.GLTFLoader: Couldn't load texture blob:d1409659-4dad-44db-882a-9964c182dd26
+THREE.GLTFLoader: Couldn't load texture blob:d3f9c465-062c-45e9-88fa-1f1d07b4073b
+THREE.GLTFLoader: Couldn't load texture blob:894a1cdb-2b3e-4a0d-bf70-36dc56fa3409
+THREE.GLTFLoader: Couldn't load texture blob:4fab6e35-b0e8-4446-bac6-33b8e1ca2bbf
+THREE.GLTFLoader: Couldn't load texture blob:4ad29e65-78cf-4bf5-a5a7-6c7185a65aca
+THREE.GLTFLoader: Couldn't load texture blob:27836649-4edc-4c9e-9565-f8754b03144a
+THREE.GLTFLoader: Couldn't load texture blob:aac56e82-e3ff-4bcf-8b5a-f1cbcc49190e
+THREE.GLTFLoader: Couldn't load texture blob:37224c39-fc40-4a9f-b878-614218b5ad74
+THREE.GLTFLoader: Couldn't load texture blob:9aa708c0-48c3-4c27-aa55-d681b3f50f5d
+THREE.GLTFLoader: Couldn't load texture blob:e2aaa1e2-dbf1-44ff-83fa-0df57411fc64
+THREE.GLTFLoader: Couldn't load texture blob:43030812-1407-429e-8879-b589a83da3d1
+THREE.GLTFLoader: Couldn't load texture blob:dd7bba51-c4ab-4554-8b48-a9afbaf212db
+THREE.GLTFLoader: Couldn't load texture blob:26e8364f-05e7-4323-a747-7b556c39f340
+THREE.GLTFLoader: Couldn't load texture blob:16bc7d6a-2cba-4c91-bfad-540536c67a60
+THREE.GLTFLoader: Couldn't load texture blob:f6ce4afb-a664-49fc-96af-e9d49f24891b
+THREE.GLTFLoader: Couldn't load texture blob:5d5e975f-2ecd-4cd6-9dcc-c16e869027c0
+THREE.GLTFLoader: Couldn't load texture blob:dbfdd313-82d3-42f1-86b7-c5407a7b8c75
+THREE.GLTFLoader: Couldn't load texture blob:40eb68e7-e6fc-436f-9696-d01216e412a4
+THREE.GLTFLoader: Couldn't load texture blob:99b5dd55-e8e1-400c-afd8-619d994a87bd
+THREE.GLTFLoader: Couldn't load texture blob:dc0b77b3-8d56-4d9d-a5be-49df9738efdc
+THREE.GLTFLoader: Couldn't load texture blob:abb56b55-ebee-4ea1-a2a8-f6e8eabc8301
+THREE.GLTFLoader: Couldn't load texture blob:087ee0eb-7902-4b44-8ee2-5a19eaf72a04
+THREE.GLTFLoader: Couldn't load texture blob:864a7f1c-d766-45ad-9363-88aa4604ad9a
+THREE.GLTFLoader: Couldn't load texture blob:0ba78a66-0ed5-4eb5-9c31-580c945fb26e
+THREE.GLTFLoader: Couldn't load texture blob:af610c47-8547-4faa-ad98-562345650a3f
+THREE.GLTFLoader: Couldn't load texture blob:e7efc4d0-03a4-4dc1-ba53-f9d85e2a5f0c
+THREE.GLTFLoader: Couldn't load texture blob:6220948a-e8ec-4dcd-8560-074e9593341a
+THREE.GLTFLoader: Couldn't load texture blob:860acaaf-e6c3-441c-8994-334bea3b64c4
+THREE.GLTFLoader: Couldn't load texture blob:e7338255-43e4-43e4-9c77-ecdf09c51f32
+THREE.GLTFLoader: Couldn't load texture blob:39cc125f-5fc5-4a98-88e0-15f8554c9f1c
+THREE.GLTFLoader: Couldn't load texture blob:ffabb2c9-8705-4aab-a0f3-ef53a5fd03bb
+THREE.GLTFLoader: Couldn't load texture blob:ebf2290d-48e1-474e-8b1b-f04455659180
+THREE.GLTFLoader: Couldn't load texture blob:c838db85-4fb9-4a0d-a3e0-142acc2cdb2c
+THREE.GLTFLoader: Couldn't load texture blob:82b03c0c-4f10-4752-a7b5-85752cba150a
+THREE.GLTFLoader: Couldn't load texture blob:f132dd77-bd6c-4011-858c-ecfcbcd0d685
+THREE.GLTFLoader: Couldn't load texture blob:8e008cde-5071-42b8-8590-ae6ac38d1924
+THREE.GLTFLoader: Couldn't load texture blob:abf6d388-1914-40b1-a72b-2b919cebd4e9
+THREE.GLTFLoader: Couldn't load texture blob:8d80d85a-274d-43eb-8edd-1306d2972212
+THREE.GLTFLoader: Couldn't load texture blob:bce7b15a-cb7a-42ca-b59a-c221af6dd6e1
+THREE.GLTFLoader: Couldn't load texture blob:b71479ec-d2c4-41a6-b7e9-81ab9e37f83e
+THREE.GLTFLoader: Couldn't load texture blob:26f6375a-14ec-4e9b-933d-5b2dd833bdff
+THREE.GLTFLoader: Couldn't load texture blob:012875c3-ff0d-4ab4-99a4-041e804d5775
+THREE.GLTFLoader: Couldn't load texture blob:30befba9-9772-4648-80ef-39b6df014d88
+THREE.GLTFLoader: Couldn't load texture blob:4c0d404d-ae70-4a0f-9fcb-627020db9b4c
+THREE.GLTFLoader: Couldn't load texture blob:4db3a510-bcf5-4765-b0d1-bb1bc1860b4e
+THREE.GLTFLoader: Couldn't load texture blob:be07e0c0-9f46-4f54-872a-d0c0a9d268a1
+THREE.GLTFLoader: Couldn't load texture blob:3dedc5b1-3b1b-485f-b2d9-7b9c23aa6936
+THREE.GLTFLoader: Couldn't load texture blob:632ecfa1-c24c-4690-8975-f28231dcba42
+THREE.GLTFLoader: Couldn't load texture blob:fe2596cf-371d-4a90-a9b5-bb7cad32cdf2
+THREE.GLTFLoader: Couldn't load texture blob:34d3a981-8c1c-4bbb-bba2-6b813fb3fcad
+THREE.GLTFLoader: Couldn't load texture blob:22f26461-4b7e-4cc3-971f-316217c93fd6
+THREE.GLTFLoader: Couldn't load texture blob:cf8baa14-10c0-4e55-9d7f-2e99047b7f3a
+THREE.GLTFLoader: Couldn't load texture blob:c1bcbc17-a9fc-48b0-9e52-67e2e6768a4c
+THREE.GLTFLoader: Couldn't load texture blob:c024ca52-c04f-45f3-b57c-7a39318a7916
+THREE.GLTFLoader: Couldn't load texture blob:e3a38265-8e6b-42af-b4ea-63964ffca743
+THREE.GLTFLoader: Couldn't load texture blob:a9b8c302-721d-410b-aee5-41594dec5e37
+THREE.GLTFLoader: Couldn't load texture blob:df89672b-fc14-4966-b94f-c5fa18defd9c
+THREE.GLTFLoader: Couldn't load texture blob:3ee16a2f-8b60-4b37-85ba-1021aadba2d6
+THREE.GLTFLoader: Couldn't load texture blob:b18dfe03-f6a3-470a-848d-6d9d15d3a75b
+THREE.GLTFLoader: Couldn't load texture blob:5f8ec322-e6be-43be-a1a8-544d5b19f394
+THREE.GLTFLoader: Couldn't load texture blob:d56bc5c5-950e-4f38-94bc-67a5eed56ec9
+THREE.GLTFLoader: Couldn't load texture blob:4cc7721d-6bb6-4109-9fee-b09ff16e5f72
+THREE.GLTFLoader: Couldn't load texture blob:a431e2ec-7d5f-4f67-9cab-da17f8f07416
+THREE.GLTFLoader: Couldn't load texture blob:785f51a7-db4a-420b-902b-00408aaf823c
+THREE.GLTFLoader: Couldn't load texture blob:f174e66a-73ee-4607-b6f8-380dc8145a83
+THREE.GLTFLoader: Couldn't load texture blob:87149bb0-6651-4198-88c2-4161189c735c
+THREE.GLTFLoader: Couldn't load texture blob:50f11e85-b34a-4121-875c-6aaddae2046f
+THREE.GLTFLoader: Couldn't load texture blob:7b5d1fc0-1af0-4ce4-a238-7d4adf955955
+THREE.GLTFLoader: Couldn't load texture blob:d337e62e-9f9e-45f4-912a-c5728d08031f
+THREE.GLTFLoader: Couldn't load texture blob:298f0cb5-e22c-4758-86b3-65fe84be8599
+THREE.GLTFLoader: Couldn't load texture blob:4215db52-7501-45ab-8347-9e05af0bd2c5
+THREE.GLTFLoader: Couldn't load texture blob:064ecb6d-64ae-4468-a86f-7c3b0e8adc78
+THREE.GLTFLoader: Couldn't load texture blob:6f2e69ec-9dd6-4c5c-bc3a-a97b4bfa70ca
+THREE.GLTFLoader: Couldn't load texture blob:a22987bb-ae64-41c0-9302-d51322983d24
+THREE.GLTFLoader: Couldn't load texture blob:c8a3a88e-1cea-4f0e-b893-da938f904288
+
+src/game/director.test.ts:
+SPAN alpine 1013 0 
+SPAN forest 1105 0 
+SPAN jungle 854 0 
+
+ 5494 pass
+ 0 fail
+ 79917010 expect() calls
+Ran 5494 tests across 351 files. [1566.58s]
+$ bun run build && bun test tests/offline.test.ts
+$ bun run --bun vite build && bun scripts/preload-scene.ts && bun scripts/seo.ts && bun scripts/offline.ts
+vite v8.3.5 building client environment for production...
+transforming...
+✓ 3167 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/client/assets/bike-interceptor650-mask-BhbIcckR.webp                 0.65 kB
+dist/client/assets/bike-continental650-mask-CEENJZ9T.webp                 0.68 kB
+dist/client/assets/bike-guerrilla450-mask-Cn-now4E.webp                   0.70 kB
+dist/client/assets/bike-hunter350-mask-BYTZaYSm.webp                      0.92 kB
+dist/client/assets/bike-rx100-mask-CNGKuzzI.webp                          1.00 kB
+dist/client/assets/bike-r1300gs-mask-BEirGaFH.webp                        1.25 kB
+dist/client/assets/bike-duke390-mask-CQWgPLiX.webp                        1.40 kB
+dist/client/assets/bike-bear650-mask-C6t50XEe.webp                        1.43 kB
+dist/client/assets/bike-shotgun650-mask-Cn0BuD6U.webp                     1.45 kB
+dist/client/assets/bike-fatboy114-mask-DnwY1xnP.webp                      1.59 kB
+dist/client/assets/bike-himalayan450-mask-D2wgcL8-.webp                   1.59 kB
+dist/client/assets/bike-streettriple765-mask-CuixBLSI.webp                1.72 kB
+dist/client/assets/bike-cb350-mask-CJZ9jtwu.webp                          1.77 kB
+dist/client/assets/bike-meteor350-mask-BxWPj0pj.webp                      1.80 kB
+dist/client/assets/bike-bullet350-mask-CaSjjYxp.webp                      1.88 kB
+dist/client/assets/bike-supermeteor650-mask-CNaFtfGk.webp                 2.06 kB
+dist/client/assets/bike-goan350-mask-Cko7Wo3K.webp                        2.11 kB
+dist/client/assets/bike-scram440-mask-DrSQLrC_.webp                       2.14 kB
+dist/client/assets/bike-ninjazx10r-mask-Dp4FQ55I.webp                     2.21 kB
+dist/client/assets/bike-panigalev4-mask-C5lmhFMX.webp                     2.44 kB
+dist/client/assets/bike-bullet500-mask-DQAAoQkr.webp                      2.48 kB
+dist/client/assets/williams-fw26-bmw-mask-y0aJeWo2.webp                   2.57 kB
+dist/client/assets/bike-bullet350ci-mask-yxx49SaK.webp                    2.67 kB
+dist/client/assets/bike-classic350-mask-BQmpgYJ-.webp                     2.68 kB
+dist/client/assets/mclaren-mp4-20-mercedes-mask-2ClQiPx3.webp             2.82 kB
+dist/client/assets/ferrari-f2004-mask-T0TUzSRQ.webp                       3.56 kB
+dist/client/assets/bike-classic650-mask-DbMXiELn.webp                     3.56 kB
+dist/client/assets/roadster-mask-DjcZkgX8.webp                            4.25 kB
+dist/client/assets/bugatti-chiron-mask-C-g5uJAr.webp                      4.32 kB
+dist/client/assets/bugatti-divo-mask-B1xlwCaS.webp                        4.33 kB
+dist/client/assets/porsche-911-speedster-mask-BwyBzvDt.webp               4.55 kB
+dist/client/assets/touring-mask-CqInWfvR.webp                             4.57 kB
+dist/client/assets/bugatti-veyron-mask-DOZAY_JI.webp                      4.82 kB
+dist/client/assets/mazda-787b-mask-CX5Hv68x.webp                          4.83 kB
+dist/client/assets/mazda-rx-8-mask-DiaqzJSe.webp                          5.25 kB
+dist/client/assets/bmw-m4-mask-DKALynVQ.webp                              5.32 kB
+dist/client/assets/mercedes-amg-gt-mask-DPiDXCnK.webp                     5.44 kB
+dist/client/assets/mercedes-amg-gt-r-mask-BQTy8IOr.webp                   5.46 kB
+dist/client/assets/aston-martin-vantage-mask-1oJZKX5Q.webp                5.49 kB
+dist/client/assets/honda-s2000-mask-ClRfoEiL.webp                         5.49 kB
+dist/client/assets/ford-f-150-5-0-mask-IuvnPfAy.webp                      5.51 kB
+dist/client/assets/ford-mustang-gt-mask-Cdfy5PpB.webp                     5.60 kB
+dist/client/assets/ram-1500-trx-mask-DrmPcd5l.webp                        5.66 kB
+dist/client/assets/ford-mustang-bullitt-mask-DrhTwFWM.webp                5.71 kB
+dist/client/assets/aston-martin-db11-v8-mask-Dhfdk_oL.webp                5.72 kB
+dist/client/assets/bmw-m3-mask-CCytxZ8Q.webp                              5.77 kB
+dist/client/assets/ferrari-458-spider-mask-CNRoEcqA.webp                  5.78 kB
+dist/client/assets/bugatti-centodieci-mask-ChaCrbwk.webp                  5.78 kB
+dist/client/assets/pickup-mask-Ck3shR5G.webp                              5.81 kB
+dist/client/assets/mercedes-amg-c-63-mask-BuaI7oAB.webp                   5.82 kB
+dist/client/assets/lamborghini-aventador-s-mask-C5_pxWo4.webp             5.87 kB
+dist/client/assets/ferrari-458-italia-mask-54c9Afoa.webp                  5.91 kB
+dist/client/assets/porsche-718-spyder-rs-mask-GS4Skq-r.webp               5.91 kB
+dist/client/assets/ferrari-roma-mask-LuiVe5W-.webp                        5.92 kB
+dist/client/assets/porsche-911-gt3-touring-mask-CrW7Pade.webp             5.93 kB
+dist/client/assets/supercar-longtail-mask-DLhLUUhm.webp                   5.94 kB
+dist/client/assets/chevrolet-corvette-z06-c6-mask-59rLW_3L.webp           5.94 kB
+dist/client/assets/bmw-m2-mask-CcZHzyat.webp                              5.95 kB
+dist/client/assets/cupra-formentor-vz5-mask-DllbOkeH.webp                 5.98 kB
+dist/client/assets/ferrari-portofino-mask-BauCoXTl.webp                   5.98 kB
+dist/client/assets/chevrolet-camaro-z-28-mask-Cc-YOvjU.webp               5.99 kB
+dist/client/assets/lamborghini-huracan-mask-BT8BV5QT.webp                 6.00 kB
+dist/client/assets/ford-puma-mask-IHC7Donj.webp                           6.02 kB
+dist/client/assets/audi-a6-3-0-tdi-mask-8cKERnua.webp                     6.04 kB
+dist/client/assets/audi-rs-q3-mask-BWBLmD9D.webp                          6.07 kB
+dist/client/assets/ford-ecosport-mask-DVOucUxo.webp                       6.08 kB
+dist/client/assets/lamborghini-aventador-svj-mask-Da6EJwmO.webp           6.09 kB
+dist/client/assets/supercar-grand-mask--9ESIx_V.webp                      6.09 kB
+dist/client/assets/mclaren-f1-mask-CaM4t8dT.webp                          6.14 kB
+dist/client/assets/bugatti-chiron-super-sport-300-mask-CtonGlrq.webp      6.15 kB
+dist/client/assets/dodge-charger-srt-hellcat-mask-b1Ky4-N5.webp           6.15 kB
+dist/client/assets/ferrari-488-gtb-mask-D7JEsIkt.webp                     6.18 kB
+dist/client/assets/lamborghini-sian-mask-DtstJTvL.webp                    6.19 kB
+dist/client/assets/mercedes-amg-e-63-mask-DJr3b6PM.webp                   6.23 kB
+dist/client/assets/mazda-787-mask-PF0-VFC7.webp                           6.24 kB
+dist/client/assets/audi-rs-3-mask-3-TBWR_r.webp                           6.25 kB
+dist/client/assets/dodge-challenger-srt-hellcat-mask-CH6itkMI.webp        6.27 kB
+dist/client/assets/ferrari-f8-tributo-mask-fdwhO2bG.webp                  6.28 kB
+dist/client/assets/volkswagen-touareg-v6-tdi-mask-Qb-HSuyd.webp           6.29 kB
+dist/client/assets/dodge-durango-srt-hellcat-mask-C2h7o0Al.webp           6.30 kB
+dist/client/assets/bmw-x4-m-mask-B0_Mu6Y0.webp                            6.32 kB
+dist/client/assets/mclaren-f1-lm-mask-RZZSYUwo.webp                       6.35 kB
+dist/client/assets/lamborghini-countach-lpi-800-4-mask-BgqsiKji.webp      6.35 kB
+dist/client/assets/audi-a8-3-0-tdi-mask-ViK-BKsz.webp                     6.36 kB
+dist/client/assets/audi-tt-rs-mask-_qU8GV7d.webp                          6.37 kB
+dist/client/assets/audi-q7-3-0-tdi-mask-lB0jOIDB.webp                     6.38 kB
+dist/client/assets/audi-a3-2-0-tfsi-mask-DXSly2sE.webp                    6.40 kB
+dist/client/assets/mclaren-f1-gtr-mask-COf3kcyP.webp                      6.40 kB
+dist/client/assets/nissan-skyline-gt-r-r33-mask-B12NVo14.webp             6.41 kB
+dist/client/assets/audi-r8-v10-mask-DG9IFd7C.webp                         6.42 kB
+dist/client/assets/rock-albedo-light-0K1AdWXB.webp                        6.44 kB
+dist/client/assets/supercar-mask-DYZvGw-o.webp                            6.44 kB
+dist/client/assets/volkswagen-tiguan-2-0-tsi-mask-BOCXUh6m.webp           6.46 kB
+dist/client/assets/lamp-lens-CRhFp4sM.avif                                6.46 kB
+dist/client/assets/skoda-octavia-rs-mask-ByYWHyRM.webp                    6.47 kB
+dist/client/assets/porsche-911-gt3-mask-D2r9mx27.webp                     6.48 kB
+dist/client/assets/bmw-x3-m-mask-BFLLl-xq.webp                            6.52 kB
+dist/client/assets/nissan-skyline-gt-r-r34-mask-ChV3Qqvh.webp             6.52 kB
+dist/client/assets/supercar-track-mask-cjgz6V3D.webp                      6.57 kB
+dist/client/assets/nissan-gt-r-r35-mask-ndy8XLgZ.webp                     6.60 kB
+dist/client/assets/ferrari-458-speciale-mask-D3DLRe9r.webp                6.61 kB
+dist/client/assets/ford-mustang-mach-1-mask-cqipBvzs.webp                 6.61 kB
+dist/client/assets/porsche-718-cayman-gt4-rs-mask-80y8OyvP.webp           6.61 kB
+dist/client/assets/ford-fiesta-ecoboost-mask-DHPAm7DU.webp                6.61 kB
+dist/client/assets/ford-mondeo-tdci-mask-C2XFHlYP.webp                    6.62 kB
+dist/client/assets/ford-focus-ecoboost-mask-CgHyW4Gn.webp                 6.66 kB
+dist/client/assets/nissan-gt-r-nismo-mask-CLvP4N6D.webp                   6.70 kB
+dist/client/assets/ferrari-488-pista-mask-DZotOuDy.webp                   6.77 kB
+dist/client/assets/asphalt-orm-light-zx-u-7Bi.webp                        6.79 kB
+dist/client/assets/ford-transit-connect-mask-qyzgZeFG.webp                6.80 kB
+dist/client/assets/nissan-skyline-gt-r-r32-mask-DkUvBMFc.webp             6.84 kB
+dist/client/assets/porsche-cayenne-diesel-mask-CYK98WvZ.webp              6.85 kB
+dist/client/assets/seat-leon-cupra-mask-C96gZb6a.webp                     6.92 kB
+dist/client/assets/hatchback-mask-DwlT2NuN.webp                           7.01 kB
+dist/client/assets/volkswagen-golf-gti-mask-DM6NAxi9.webp                 7.07 kB
+dist/client/assets/subaru-wrx-sti-mask-BPoooJWU.webp                      7.24 kB
+dist/client/assets/subaru-impreza-wrx-sti-mask-B9cWjP2r.webp              7.27 kB
+dist/client/assets/ford-focus-tdci-mask-DBXUOABM.webp                     7.33 kB
+dist/client/assets/ford-galaxy-tdci-mask-cxWj3JuD.webp                    7.34 kB
+dist/client/assets/lamborghini-huracan-sto-mask-mEXZlVSJ.webp             7.57 kB
+dist/client/assets/jeep-grand-cherokee-trackhawk-mask-xoOqwi_4.webp       7.57 kB
+dist/client/assets/shepherd-light-DjxCBKyz.webp                           7.63 kB
+dist/client/assets/ford-c-max-tdci-mask-CCB7mr8Y.webp                     7.74 kB
+dist/client/assets/shepherd-dry-light-CLURME6n.webp                       8.38 kB
+dist/client/assets/barn-D8IBz6Dg.glb                                      8.59 kB
+dist/client/assets/slender-light-D0rwSjH4.webp                            8.79 kB
+dist/client/assets/slender-bare-light-B_m7338Q.webp                       8.96 kB
+dist/client/assets/alder-light-DM1O9KKC.webp                              9.01 kB
+dist/client/assets/alder-bare-light-BaqIvZai.webp                         9.56 kB
+dist/client/assets/silver-birch-bare-light-DfEQAnx-.webp                  9.74 kB
+dist/client/assets/camelthorn-light-DMSdMi4y.webp                        10.21 kB
+dist/client/assets/church-DRTUl1Hi.glb                                   10.46 kB
+dist/client/assets/dm-sans-600-DXI6R4uO.woff2                            10.47 kB
+dist/client/assets/dm-sans-400-kXykQjWW.woff2                            10.48 kB
+dist/client/assets/manrope-300-BL2VCRy3.woff2                            10.60 kB
+dist/client/assets/dm-sans-500-0SGXXpMM.woff2                            10.61 kB
+dist/client/assets/manrope-600-DXaBA_Vi.woff2                            10.62 kB
+dist/client/assets/manrope-400-BBsv9sa7.woff2                            10.63 kB
+dist/client/assets/birch-light-BDRs6I7b.webp                             10.71 kB
+dist/client/assets/camelthorn-dry-light-BkhX1hwC.webp                    10.88 kB
+dist/client/assets/broadleaf-a-light-B6kg2OuF.webp                       11.29 kB
+dist/client/assets/pricklypear-D4RHIH0C.glb                              11.35 kB
+dist/client/assets/cottonwood-light-m7Mm4fvU.webp                        11.42 kB
+dist/client/assets/silver-birch-light-BACv0j2K.webp                      11.72 kB
+dist/client/assets/conifer-light-I9fFoTOD.webp                           11.72 kB
+dist/client/assets/snag-DeBv4_aL.glb                                     11.77 kB
+dist/client/assets/hemlock-light-WAuEuUrk.webp                           11.99 kB
+dist/client/assets/larch-bare-light-BI3qJ_LP.webp                        12.02 kB
+dist/client/assets/maple-tall-light-uWt-r5GA.webp                        12.03 kB
+dist/client/assets/juniper-old-light-B_6GA6dn.webp                       12.09 kB
+dist/client/assets/salal-light-BOh1VqVA.webp                             12.11 kB
+dist/client/assets/spruce-light-CefCRLkj.webp                            12.12 kB
+dist/client/assets/pinyon-light-CUr5qpdv.webp                            12.21 kB
+dist/client/assets/windpump-CJPai7Yp.glb                                 12.22 kB
+dist/client/assets/cottonwood-tall-light-BedlFbXs.webp                   12.60 kB
+dist/client/assets/chalet-D-w2CXIq.glb                                   12.62 kB
+dist/client/assets/downy-birch-bare-light-DT7emfbF.webp                  12.78 kB
+dist/client/assets/maple-light-qKH3Qcad.webp                             13.27 kB
+dist/client/assets/birch-bare-light-DzBO2nwt.webp                        13.28 kB
+dist/client/assets/bush-a-light-D18WxSjR.webp                            13.58 kB
+dist/client/assets/snag-9NE7M8oL.glb                                     13.73 kB
+dist/client/assets/salmonberry-light-CWjjKN-S.webp                       14.30 kB
+dist/client/assets/downy-birch-light-d4XrUfcz.webp                       14.33 kB
+dist/client/assets/deadvlei-B1ia41DD.glb                                 14.37 kB
+dist/client/assets/broadleaf-b-light-3AyQW-uX.webp                       14.57 kB
+dist/client/assets/bush-b-light-s1vn-Vsx.webp                            14.58 kB
+dist/client/assets/birch-scrub-light-BTkMac3t.webp                       14.71 kB
+dist/client/assets/broadleaf-a-bare-light-DksNNSBN.webp                  14.77 kB
+dist/client/assets/birch-scrub-light-CQg-yKn0.webp                       14.82 kB
+dist/client/assets/birch-slim-light-6h6YUKJq.webp                        14.95 kB
+dist/client/assets/saltbush-light-hSL4e2gk.webp                          14.98 kB
+dist/client/assets/willow-light-CscM8EWu.webp                            15.01 kB
+dist/client/assets/rowan-light-DgrEgVS3.webp                             15.31 kB
+dist/client/assets/dollarbush-Catec1WW.glb                               15.54 kB
+dist/client/assets/willow-light-Cxtqpzdn.webp                            15.61 kB
+dist/client/assets/larch-light-CfKyLMZw.webp                             15.69 kB
+dist/client/assets/maple-tall-bare-light-BcmTgE12.webp                   15.71 kB
+dist/client/assets/yucca-DjDNTq2t.glb                                    15.86 kB
+dist/client/assets/cottonwood-bare-light-DhpBhM6C.webp                   16.01 kB
+dist/client/assets/birch-scrub-bare-light-DAS5j78u.webp                  16.07 kB
+dist/client/assets/rock-normal-light-Bli1Ytgy.webp                       16.10 kB
+dist/client/assets/hoodia-BIhV1BXL.glb                                   16.23 kB
+dist/client/assets/juniper-light-Xs9_xjvz.webp                           16.66 kB
+dist/client/assets/saltbush-dry-light-BvkzkTgi.webp                      16.71 kB
+dist/client/assets/birch-slim-bare-light-CiTr-l6w.webp                   16.86 kB
+dist/client/assets/willow-bare-light-mwrmedxX.webp                       16.89 kB
+dist/client/assets/cottonwood-tall-bare-light-DspEW5ur.webp              16.95 kB
+dist/client/assets/milkbush-light-C-dmt3Q_.webp                          17.06 kB
+dist/client/assets/welwitschia-DOP5-MUj.glb                              17.16 kB
+dist/client/assets/rowan-bare-light-DWlIecmE.webp                        17.34 kB
+dist/client/assets/calathea-BVAO_UHa.glb                                 17.49 kB
+dist/client/assets/maple-bare-light-DZIQhGLB.webp                        17.66 kB
+dist/client/assets/bush-a-bare-light-DwXVpFyG.webp                       17.76 kB
+dist/client/assets/milkbush-dry-light-D8aOqdpn.webp                      17.81 kB
+dist/client/assets/supercar-longtail-BySsjdJ-.webp                       18.01 kB
+dist/client/assets/kokerboom-CxSNKSfc.glb                                18.08 kB
+dist/client/assets/mclaren-f1-PtSJuKEf.webp                              18.51 kB
+dist/client/assets/aston-martin-vantage-BcBnB3cx.webp                    18.61 kB
+dist/client/assets/salmonberry-bare-light-CcajUtWs.webp                  18.78 kB
+dist/client/assets/touring-Ds6M1VkI.webp                                 18.79 kB
+dist/client/assets/chevrolet-corvette-z06-c6-Bccwfkfn.webp               18.80 kB
+dist/client/assets/ferrari-roma-DNbotpXR.webp                            18.81 kB
+dist/client/assets/mercedes-amg-gt-Ch-RbRCC.webp                         18.89 kB
+dist/client/assets/ferrari-458-spider-Cpvpm1gq.webp                      18.91 kB
+dist/client/assets/lamborghini-aventador-s-BLD9-9vF.webp                 18.94 kB
+dist/client/assets/porsche-911-speedster-xoASCaD_.webp                   18.94 kB
+dist/client/assets/bush-b-bare-light-BUaA3ViJ.webp                       19.02 kB
+dist/client/assets/mazda-rx-8-DjDI2yeT.webp                              19.03 kB
+dist/client/assets/broadleaf-b-bare-light-DfEEbrlh.webp                  19.09 kB
+dist/client/assets/nissan-skyline-gt-r-r33-BwsARshc.webp                 19.13 kB
+dist/client/assets/aston-martin-db11-v8-DJ7rQF-P.webp                    19.16 kB
+dist/client/assets/supercar-grand--eHHCQyn.webp                          19.21 kB
+dist/client/assets/honda-s2000-CwAuajyP.webp                             19.22 kB
+dist/client/assets/hogan-D41341lm.glb                                    19.25 kB
+dist/client/assets/birch-scrub-bare-light-WWIjO82c.webp                  19.26 kB
+dist/client/assets/roadster-BeaJ_uAA.webp                                19.32 kB
+dist/client/assets/ferrari-f8-tributo-CEhY1DVO.webp                      19.32 kB
+dist/client/assets/ferrari-458-italia-CJi0FE9n.webp                      19.33 kB
+dist/client/assets/ferrari-488-gtb-D432liKO.webp                         19.38 kB
+dist/client/assets/willow-bare-light-RL5WM2K6.webp                       19.46 kB
+dist/client/assets/ferrari-portofino-B0bUVKPE.webp                       19.50 kB
+dist/client/assets/ford-mustang-gt-ClCiBj6n.webp                         19.51 kB
+dist/client/assets/bike-panigalev4-fcCi7Dcv.webp                         19.53 kB
+dist/client/assets/nissan-skyline-gt-r-r32-C2AETnwS.webp                 19.58 kB
+dist/client/assets/ford-mustang-bullitt-Dhib1BJa.webp                    19.59 kB
+dist/client/assets/lamborghini-countach-lpi-800-4-GnfbcUF1.webp          19.67 kB
+dist/client/assets/bugatti-chiron-super-sport-300-X6evqZHM.webp          19.69 kB
+dist/client/assets/porsche-911-gt3-touring-CMpLLwZp.webp                 19.69 kB
+dist/client/assets/dodge-charger-srt-hellcat-CuZMzNN-.webp               19.79 kB
+dist/client/assets/supercar-B1w5wkfM.webp                                19.82 kB
+dist/client/assets/ford-transit-connect-nE0bt0YV.webp                    19.84 kB
+dist/client/assets/chevrolet-camaro-z-28-DFhEDp2L.webp                   19.85 kB
+dist/client/assets/ferrari-488-pista-DYGJF_qG.webp                       19.86 kB
+dist/client/assets/mercedes-amg-gt-r-CHdm905X.webp                       19.88 kB
+dist/client/assets/ford-mondeo-tdci-h9MVE8Wy.webp                        19.96 kB
+dist/client/assets/nissan-skyline-gt-r-r34-DQuPHcx7.webp                 19.97 kB
+dist/client/assets/ford-mustang-mach-1-h8o29FBc.webp                     19.97 kB
+dist/client/assets/lamborghini-huracan-CtrBSG7L.webp                     19.97 kB
+dist/client/assets/mazda-787b-CWE_f59K.webp                              20.05 kB
+dist/client/assets/mercedes-amg-c-63-Dcr3lJvi.webp                       20.08 kB
+dist/client/assets/audi-a8-3-0-tdi-BN3nz7xp.webp                         20.11 kB
+dist/client/assets/ferrari-458-speciale-BZg8va6T.webp                    20.13 kB
+dist/client/assets/bmw-m2-CsQMzaSh.webp                                  20.18 kB
+dist/client/assets/bmw-m4-BXUgh1k7.webp                                  20.21 kB
+dist/client/assets/audi-a6-3-0-tdi-C_tcGbgW.webp                         20.21 kB
+dist/client/assets/dodge-challenger-srt-hellcat-CgPrmpi0.webp            20.21 kB
+dist/client/assets/bugatti-chiron-B_gcVDYh.webp                          20.26 kB
+dist/client/assets/mercedes-amg-e-63-BnR_Di8W.webp                       20.29 kB
+dist/client/assets/audi-r8-v10-gZBfVscL.webp                             20.36 kB
+dist/client/assets/lamborghini-sian-BsX8yDgl.webp                        20.45 kB
+dist/client/assets/mazda-787-nO5YNR4U.webp                               20.52 kB
+dist/client/assets/bmw-m3-RbeHl7tz.webp                                  20.69 kB
+dist/client/assets/ferrari-f2004-DVEz9k_M.webp                           20.71 kB
+dist/client/assets/mclaren-f1-lm-FVwN_cVa.webp                           20.72 kB
+dist/client/assets/bugatti-centodieci-C1GtSSGh.webp                      20.76 kB
+dist/client/assets/bugatti-veyron-utgJB-AP.webp                          20.90 kB
+dist/client/assets/porsche-718-spyder-rs-x1Q2SqAQ.webp                   20.93 kB
+dist/client/assets/mclaren-f1-gtr-D49lKkqM.webp                          21.07 kB
+dist/client/assets/skoda-octavia-rs-C772szgW.webp                        21.09 kB
+dist/client/assets/pickup--G5fgqvU.webp                                  21.12 kB
+dist/client/assets/porsche-911-gt3-4FqWl667.webp                         21.14 kB
+dist/client/assets/ford-focus-tdci-w2Y5QYgl.webp                         21.18 kB
+dist/client/assets/audi-a3-2-0-tfsi-BkIquc2k.webp                        21.19 kB
+dist/client/assets/lamborghini-aventador-svj-D73setyu.webp               21.20 kB
+dist/client/assets/ford-focus-ecoboost-D5CsBCmj.webp                     21.30 kB
+dist/client/assets/ford-fiesta-ecoboost-CDmDdoGD.webp                    21.31 kB
+dist/client/assets/nissan-gt-r-r35-DFGOQL4R.webp                         21.41 kB
+dist/client/assets/audi-tt-rs-OlwLyP8u.webp                              21.46 kB
+dist/client/assets/bmw-x4-m-Ca071FL7.webp                                21.51 kB
+dist/client/assets/ford-c-max-tdci-BC00rh77.webp                         21.52 kB
+dist/client/assets/seat-leon-cupra-C0atFHK3.webp                         21.53 kB
+dist/client/assets/supercar-track-snDyXHBy.webp                          21.55 kB
+dist/client/assets/ford-puma-CtjpSzrs.webp                               21.56 kB
+dist/client/assets/bike-streettriple765-BOnxniaJ.webp                    21.74 kB
+dist/client/assets/subaru-impreza-wrx-sti-DYEfdHI8.webp                  21.76 kB
+dist/client/assets/hatchback-DdPJTU6A.webp                               21.82 kB
+dist/client/assets/bugatti-divo-BScnvFm8.webp                            21.86 kB
+dist/client/assets/bike-guerrilla450-BcJC7gEw.webp                       21.89 kB
+dist/client/assets/bike-rx100-BvtHJfva.webp                              21.97 kB
+dist/client/assets/volkswagen-golf-gti-C9s1A5oM.webp                     21.97 kB
+dist/client/assets/ford-galaxy-tdci-CCpgzTMy.webp                        22.02 kB
+dist/client/assets/bike-bullet350ci-Brojmwt5.webp                        22.07 kB
+dist/client/assets/ford-f-150-5-0-DbUIZ6RX.webp                          22.11 kB
+dist/client/assets/audi-q7-3-0-tdi-Bm7PjNTB.webp                         22.12 kB
+dist/client/assets/bike-hunter350-BhYQYC-5.webp                          22.21 kB
+dist/client/assets/bike-ninjazx10r-BR11QyII.webp                         22.22 kB
+dist/client/assets/subaru-wrx-sti-DICZZzuK.webp                          22.27 kB
+dist/client/assets/porsche-cayenne-diesel-FExDcLfv.webp                  22.28 kB
+dist/client/assets/nissan-gt-r-nismo-Cc46k3ij.webp                       22.29 kB
+dist/client/assets/porsche-718-cayman-gt4-rs-CyOWp9sT.webp               22.32 kB
+dist/client/assets/dodge-durango-srt-hellcat-0iJYMX0Q.webp               22.38 kB
+dist/client/assets/audi-rs-3-BOxcZt1W.webp                               22.42 kB
+dist/client/assets/mclaren-mp4-20-mercedes-Br2mdQPB.webp                 22.42 kB
+dist/client/assets/bike-classic650-CWDY19HQ.webp                         22.44 kB
+dist/client/assets/settlement-Dxvp5Rec.glb                               22.57 kB
+dist/client/assets/cupra-formentor-vz5-CKJjNqKw.webp                     22.57 kB
+dist/client/assets/bike-fatboy114-VLPRU_zp.webp                          22.59 kB
+dist/client/assets/volkswagen-touareg-v6-tdi-CUQN-l3e.webp               22.61 kB
+dist/client/assets/bike-duke390-C4jILAIA.webp                            22.63 kB
+dist/client/assets/ram-1500-trx-BW5f2uE1.webp                            22.66 kB
+dist/client/assets/bike-r1300gs-4qxOPADh.webp                            22.78 kB
+dist/client/assets/bike-classic350-DPYF4WLp.webp                         22.90 kB
+dist/client/assets/bmw-x3-m-BQcfrs6g.webp                                22.95 kB
+dist/client/assets/nurse-log-biJaXTRM.glb                                22.95 kB
+dist/client/assets/lamborghini-huracan-sto-CWUGXzk6.webp                 22.99 kB
+dist/client/assets/volkswagen-tiguan-2-0-tsi-BRPSjm88.webp               23.04 kB
+dist/client/assets/audi-rs-q3-BnXLZWjG.webp                              23.14 kB
+dist/client/assets/bike-shotgun650-BCEcKiMX.webp                         23.16 kB
+dist/client/assets/bike-goan350-DyeIphZk.webp                            23.16 kB
+dist/client/assets/ford-ecosport-12uRS9rI.webp                           23.36 kB
+dist/client/assets/jeep-grand-cherokee-trackhawk-DPUKtjo1.webp           23.38 kB
+dist/client/assets/bike-continental650-D2C12Ckh.webp                     23.38 kB
+dist/client/assets/bike-interceptor650-Ih1HD4Il.webp                     23.53 kB
+dist/client/assets/bike-bullet500-D_TL1ihq.webp                          23.58 kB
+dist/client/assets/bike-supermeteor650-Ch9JbsQ6.webp                     23.61 kB
+dist/client/assets/williams-fw26-bmw-BFfljr8D.webp                       23.63 kB
+dist/client/assets/devilthorn-a2Z4v-_B.glb                               23.68 kB
+dist/client/assets/bike-bullet350-B5NWb-aS.webp                          24.03 kB
+dist/client/assets/bike-cb350-Dmv4MAoK.webp                              24.14 kB
+dist/client/assets/bike-himalayan450-lPQirMjB.webp                       24.15 kB
+dist/client/assets/bike-scram440-BWabowZr.webp                           24.17 kB
+dist/client/assets/ground-detail-light-CQUAn4UH.webp                     24.21 kB
+dist/client/assets/nurse-log-snow-d6hdxAax.glb                           24.25 kB
+dist/client/assets/bike-meteor350-CARilbzA.webp                          24.32 kB
+dist/client/assets/bike-bear650-Bcans7p2.webp                            24.34 kB
+dist/client/assets/flagstone-iY8o_CV2.glb                                26.35 kB
+dist/client/assets/cobble-F7NbL4jL.glb                                   26.86 kB
+dist/client/assets/brush-cLQ1EGl7.glb                                    28.08 kB
+dist/client/assets/flowers-B-LTkUsr.glb                                  28.46 kB
+dist/client/assets/bracken-CjxF9v_7.glb                                  28.56 kB
+dist/client/assets/sword-fern-B1T3Bl2t.glb                               29.02 kB
+dist/client/assets/alpenrose-CuPcVC6q.glb                                30.09 kB
+dist/client/assets/erratic-C_nlTqC0.glb                                  31.20 kB
+dist/client/assets/asphalt-orm-N9gwfA6y.webp                             31.22 kB
+dist/client/assets/dolerite-D8eaPwEZ.glb                                 31.48 kB
+dist/client/assets/silver-birch-bare-DcWtcgDk.avif                       32.47 kB
+dist/client/assets/slender-bare-C-jGCPOo.avif                            33.53 kB
+dist/client/assets/alder-bare-quOzIEWs.avif                              34.22 kB
+dist/client/assets/peat-hag-CVBUwPo9.glb                                 34.50 kB
+dist/client/assets/larch-bare-SKz2Cvgl.avif                              34.98 kB
+dist/client/assets/rabbitbrush-C7WDEYjj.glb                              35.28 kB
+dist/client/assets/fern-kLxIiC5_.glb                                     35.97 kB
+dist/client/assets/arve-Dh8bckf3.glb                                     36.72 kB
+dist/client/assets/bush-small-COiO3wjU.glb                               36.94 kB
+dist/client/assets/shepherd-CkbTqVij.avif                                37.22 kB
+dist/client/assets/shrub-CuA5ge5b.glb                                    38.27 kB
+dist/client/assets/slender-BB1BL_PS.avif                                 38.47 kB
+dist/client/assets/peat-hag-snow-DQksSq_0.glb                            38.59 kB
+dist/client/assets/rock-crag-DQQvesqj.glb                                39.01 kB
+dist/client/assets/rock-block-DBeKBD8k.glb                               39.36 kB
+dist/client/assets/stump-BWGdPHrf.glb                                    39.49 kB
+dist/client/assets/alder-DP68nQ1K.avif                                   39.50 kB
+dist/client/assets/rock-ledge-B-l7l9kH.glb                               39.78 kB
+dist/client/assets/pachira-MZlmWx74.glb                                  39.88 kB
+dist/client/assets/shepherd-dry-D2CtUtPY.avif                            40.53 kB
+dist/client/assets/sandstone-slab-CkxLOOr5.glb                           41.05 kB
+dist/client/assets/heather-Babt7b4Y.glb                                  42.09 kB
+dist/client/assets/rock-erratic-Caz63Vbd.glb                             42.25 kB
+dist/client/assets/fank-Bd6kC9t1.glb                                     43.46 kB
+dist/client/assets/sandstone-block-CM61cWbP.glb                          43.77 kB
+dist/client/assets/tussock-DzP65-39.glb                                  44.19 kB
+dist/client/assets/hoodoo-tvmEo3jk.glb                                   44.74 kB
+dist/client/assets/shrub-wide-Dp48MCDY.glb                               46.85 kB
+dist/client/assets/camelthorn-DAzJb9iB.avif                              47.14 kB
+dist/client/assets/birch-j-3JDrAR.avif                                   47.81 kB
+dist/client/assets/tussock-BM-zIwUH.glb                                  48.00 kB
+dist/client/assets/camelthorn-dry-CwVNlkA6.avif                          48.41 kB
+dist/client/assets/cottonwood-BbLjNSQB.avif                              49.02 kB
+dist/client/assets/silver-birch-_tHM-O-G.avif                            50.57 kB
+dist/client/assets/rock-b-DcUQ4BCR.glb                                   50.72 kB
+dist/client/assets/maple-tall-oq-6srbc.avif                              51.01 kB
+dist/client/assets/rock-a-DDJz9LjP.glb                                   51.18 kB
+dist/client/assets/quiver-CO0vNZW-.glb                                   51.38 kB
+dist/client/assets/rock-c-Cq0MSRtY.glb                                   51.73 kB
+dist/client/assets/juniper-old-DGSCF-Rj.avif                             51.73 kB
+dist/client/assets/rock-albedo-BL4MaV8n.avif                             51.99 kB
+dist/client/assets/arch-D1StweLh.glb                                     52.06 kB
+dist/client/assets/bush-KTlYcFHX.glb                                     53.71 kB
+dist/client/assets/cottonwood-tall-Dfda0IzB.avif                         54.23 kB
+dist/client/assets/kopje-DF-6pIkt.glb                                    55.06 kB
+dist/client/assets/broadleaf-a-BxqzR32k.avif                             55.68 kB
+dist/client/assets/downy-birch-bare-Dzefcw7g.avif                        56.44 kB
+dist/client/assets/willow-bare-v_RPt2Xn.avif                             58.00 kB
+dist/client/assets/birch-bare-BZsV36NI.avif                              58.18 kB
+dist/client/assets/salal-D7SL7Hk4.avif                                   58.43 kB
+dist/client/assets/birch-scrub-BtnmBx3U.avif                             60.80 kB
+dist/client/assets/downy-birch-NLJy4fDY.avif                             61.17 kB
+dist/client/assets/maple-BYFU-qNY.avif                                   61.98 kB
+dist/client/assets/pinyon-B0j4dkUs.avif                                  63.22 kB
+dist/client/assets/bush-a-BR1DSI5_.avif                                  63.69 kB
+dist/client/assets/birch-scrub-_qI_pa_0.avif                             64.31 kB
+dist/client/assets/salmonberry-Bkp54_YL.avif                             64.77 kB
+dist/client/assets/broadleaf-a-bare-BSSNQ_Zc.avif                        65.15 kB
+dist/client/assets/birch-slim-bare-DdwamckD.avif                         65.35 kB
+dist/client/assets/rowan-bare-CC_xElYV.avif                              66.07 kB
+dist/client/assets/saltbush-DqolCrZD.avif                                66.11 kB
+dist/client/assets/bush-a-bare-C6eqD3vx.avif                             66.77 kB
+dist/client/assets/hemlock-BpOIeI3e.avif                                 67.30 kB
+dist/client/assets/birch-slim-BnpsZYsB.avif                              67.31 kB
+dist/client/assets/birch-scrub-bare-CpNzDIJF.avif                        68.72 kB
+dist/client/assets/salmonberry-bare-D6H3VEOf.avif                        68.87 kB
+dist/client/assets/spruce-B2Cd1ytj.avif                                  70.47 kB
+dist/client/assets/maple-bare-CH9VcRJ7.avif                              70.83 kB
+dist/client/assets/rowan-DlXy6rm8.avif                                   70.89 kB
+dist/client/assets/willow-bare-W0Ksv8Bw.avif                             70.98 kB
+dist/client/assets/maple-tall-bare-L9CV1AZw.avif                         71.07 kB
+dist/client/assets/willow-BL_VKrf8.avif                                  71.33 kB
+dist/client/assets/tundra-HXs13yFB.glb                                   72.57 kB
+dist/client/assets/bush-b-CBfaHkL9.avif                                  72.58 kB
+dist/client/assets/juniper-bbde0fsd.avif                                 73.73 kB
+dist/client/assets/asphalt-normal-light-DA2Kj4oU.webp                    73.99 kB
+dist/client/assets/broadleaf-b-DlTsluLx.avif                             74.03 kB
+dist/client/assets/bush-b-bare-bpJmoJwS.avif                             74.28 kB
+dist/client/assets/larch-CXjnJjdl.avif                                   75.06 kB
+dist/client/assets/saltbush-dry-oDLFyK71.avif                            75.08 kB
+dist/client/assets/conifer-u3GqbYvc.avif                                 75.66 kB
+dist/client/assets/willow-DIN3jARb.avif                                  76.37 kB
+dist/client/assets/scrub-CFTa9PTo.glb                                    76.48 kB
+dist/client/assets/horse-B-8anIUU.glb                                    77.85 kB
+dist/client/assets/cottonwood-bare-DeEWYaG3.avif                         78.71 kB
+dist/client/assets/deer-BNe5Shd2.glb                                     79.83 kB
+dist/client/assets/broadleaf-b-bare-CXrqvIlC.avif                        80.67 kB
+dist/client/assets/sheep-BKWouCY6.glb                                    80.90 kB
+dist/client/assets/cottonwood-tall-bare-eJU0SI7z.avif                    82.04 kB
+dist/client/assets/birch-scrub-bare-PeqgizQc.avif                        84.42 kB
+dist/client/assets/milkbush-DEWCmucb.avif                                87.54 kB
+dist/client/assets/cattle-B8_LR2gf.glb                                   88.04 kB
+dist/client/assets/man-DOdLpkxA.glb                                      89.48 kB
+dist/client/assets/woman-ZswGb2rC.glb                                    89.68 kB
+dist/client/assets/bull-CJE8pzG4.glb                                     92.12 kB
+dist/client/assets/elephant-CvTgOd6O.glb                                 96.96 kB
+dist/client/assets/ford-transit-connect-a5x70aLa.glb                     98.17 kB
+dist/client/assets/ford-fiesta-ecoboost-CY2up9qo.glb                     98.26 kB
+dist/client/assets/porsche-911-gt3-DxE1Vbck.glb                          98.39 kB
+dist/client/assets/asphalt-albedo-light-GQJ6E6-l.webp                    98.75 kB
+dist/client/assets/ford-focus-tdci-CbhdggvG.glb                          99.86 kB
+dist/client/assets/milkbush-dry-C1MoSGNb.avif                           100.55 kB
+dist/client/assets/ford-mondeo-tdci-DB2Qw79I.glb                        103.55 kB
+dist/client/assets/volkswagen-golf-gti-BnkVcA35.glb                     108.49 kB
+dist/client/assets/skoda-octavia-rs-BMdCKjyd.glb                        109.91 kB
+dist/client/assets/volkswagen-tiguan-2-0-tsi-wvCCgb_W.glb               112.63 kB
+dist/client/assets/rock-normal-CgKqDgRv.avif                            114.40 kB
+dist/client/assets/audi-a6-3-0-tdi-C4HYspcC.glb                         117.07 kB
+dist/client/assets/sound-worklet-BzgFYqxE.js                            117.73 kB
+dist/client/assets/ford-f-150-5-0-DQySMBWI.glb                          120.86 kB
+dist/client/assets/asphalt-normal-B4-Al0Hj.avif                         129.22 kB
+dist/client/assets/supercar-track-DonKXCN2.glb                          135.19 kB
+dist/client/assets/supercar-longtail-Ke2mA_Q4.glb                       138.57 kB
+dist/client/assets/supercar-grand-BcIsorDV.glb                          144.03 kB
+dist/client/assets/williams-fw26-bmw-DzgjQf_o.glb                       155.02 kB
+dist/client/assets/mclaren-mp4-20-mercedes-CauoTTOc.glb                 155.17 kB
+dist/client/assets/ferrari-f2004-uDpCbY95.glb                           156.10 kB
+dist/client/assets/ground-detail-DqBMUUr1.avif                          191.69 kB
+dist/client/assets/asphalt-albedo-CCTQ4Fk9.avif                         202.04 kB
+dist/client/assets/roadster-Cev_ZHYr.glb                                203.93 kB
+dist/client/assets/hatchback-uxGoOLb-.glb                               233.88 kB
+dist/client/assets/pickup-DOJkdEyA.glb                                  247.01 kB
+dist/client/assets/honda-s2000-CDwhY4C0.glb                             263.77 kB
+dist/client/assets/porsche-911-speedster-ClFSdx13.glb                   266.46 kB
+dist/client/assets/porsche-718-spyder-rs-nCgYlCH8.glb                   278.49 kB
+dist/client/assets/nissan-skyline-gt-r-r32-DL1KXEoT.glb                 280.94 kB
+dist/client/assets/nissan-skyline-gt-r-r33-Bq1ScaRA.glb                 283.52 kB
+dist/client/assets/ford-fiesta-ecoboost-7d0WTqWH.glb                    284.44 kB
+dist/client/assets/mazda-rx-8-BRz1MyTE.glb                              284.93 kB
+dist/client/assets/mazda-787-qQzs-bAV.glb                               288.52 kB
+dist/client/assets/ford-focus-tdci-CrN7DcYH.glb                         288.66 kB
+dist/client/assets/nissan-skyline-gt-r-r34-BsWAITHk.glb                 290.31 kB
+dist/client/assets/chevrolet-camaro-z-28-BHdP0BfS.glb                   290.73 kB
+dist/client/assets/ford-focus-ecoboost-B5381VnA.glb                     292.04 kB
+dist/client/assets/ford-transit-connect-BUJ31u_q.glb                    292.33 kB
+dist/client/assets/audi-tt-rs-CW9FSWHi.glb                              292.51 kB
+dist/client/assets/ford-ecosport-BI2cExHU.glb                           293.31 kB
+dist/client/assets/ford-puma-x4juwmqT.glb                               294.23 kB
+dist/client/assets/ford-c-max-tdci-Dd2yagXP.glb                         296.87 kB
+dist/client/assets/ford-mondeo-tdci-BASrIFmq.glb                        297.62 kB
+dist/client/assets/seat-leon-cupra-Bt8Powd2.glb                         297.76 kB
+dist/client/assets/mazda-787b-DxK97v7b.glb                              298.07 kB
+dist/client/assets/dodge-challenger-srt-hellcat-B1XQYm-C.glb            298.70 kB
+dist/client/assets/mercedes-amg-gt-K9GCjAcn.glb                         301.30 kB
+dist/client/assets/audi-a3-2-0-tfsi-DlZJZN68.glb                        301.39 kB
+dist/client/assets/volkswagen-golf-gti-By_dxtA1.glb                     304.93 kB
+dist/client/assets/skoda-octavia-rs-CKTNG-MI.glb                        305.04 kB
+dist/client/assets/ram-1500-trx-DYokoX6M.glb                            306.68 kB
+dist/client/assets/aston-martin-vantage-YAbfcs7t.glb                    306.68 kB
+dist/client/assets/supercar-BXEjzA--.glb                                309.16 kB
+dist/client/assets/porsche-cayenne-diesel-BqksUHfP.glb                  310.62 kB
+dist/client/assets/ford-galaxy-tdci-B-b_o559.glb                        311.42 kB
+dist/client/assets/mercedes-amg-gt-r-j3OW_JRb.glb                       312.25 kB
+dist/client/assets/dodge-charger-srt-hellcat-Vdi4vNuH.glb               312.72 kB
+dist/client/assets/cupra-formentor-vz5-imDFFEML.glb                     313.66 kB
+dist/client/assets/volkswagen-tiguan-2-0-tsi-CIoyampC.glb               314.12 kB
+dist/client/assets/audi-a6-3-0-tdi-3ACmVLna.glb                         315.56 kB
+dist/client/assets/audi-rs-q3-DGQ4yXl9.glb                              317.19 kB
+dist/client/assets/aston-martin-db11-v8-im37VcPJ.glb                    317.75 kB
+dist/client/assets/ferrari-roma-Cgsdfv1I.glb                            319.46 kB
+dist/client/assets/mclaren-f1-gtr-coDbm6Vo.glb                          319.68 kB
+dist/client/assets/jeep-grand-cherokee-trackhawk-B5vaP9he.glb           320.41 kB
+dist/client/assets/ferrari-portofino-Gb_4D5BJ.glb                       320.68 kB
+dist/client/assets/audi-q7-3-0-tdi-D3iRH9Xh.glb                         320.96 kB
+dist/client/assets/bmw-m2-CGP7un9a.glb                                  321.72 kB
+dist/client/assets/dodge-durango-srt-hellcat-DAfw3QlG.glb               321.79 kB
+dist/client/assets/mclaren-f1-lm-CqHLUhee.glb                           321.79 kB
+dist/client/assets/ferrari-458-spider-BmTGb1i-.glb                      322.79 kB
+dist/client/assets/mclaren-f1-DsJ40tcJ.glb                              323.02 kB
+dist/client/assets/volkswagen-touareg-v6-tdi-D5b_k-ir.glb               323.04 kB
+dist/client/assets/audi-a8-3-0-tdi-PjqEqmys.glb                         323.09 kB
+dist/client/assets/subaru-impreza-wrx-sti-Cy9KFWG1.glb                  323.76 kB
+dist/client/assets/ford-mustang-gt-DIu-rF-I.glb                         325.48 kB
+dist/client/assets/bugatti-centodieci-C5w9UC7f.glb                      325.69 kB
+dist/client/assets/porsche-911-gt3-CftT6x-e.glb                         325.81 kB
+dist/client/assets/bugatti-divo-DalpinZM.glb                            325.81 kB
+dist/client/assets/ford-mustang-mach-1-DYNHX4Wu.glb                     326.32 kB
+dist/client/assets/porsche-718-cayman-gt4-rs-CH1SAZgf.glb               327.35 kB
+dist/client/assets/ford-mustang-bullitt-CEiPfb7c.glb                    327.54 kB
+dist/client/assets/bmw-m4-DbrrEoGt.glb                                  328.02 kB
+dist/client/assets/mercedes-amg-c-63-BuKUVSlf.glb                       328.45 kB
+dist/client/assets/subaru-wrx-sti-EoOdrEF0.glb                          328.96 kB
+dist/client/assets/bugatti-chiron-BfczoSGo.glb                          330.18 kB
+dist/client/assets/ferrari-458-speciale-KCCHehdY.glb                    330.56 kB
+dist/client/assets/ferrari-458-italia-C6NfW1-5.glb                      330.61 kB
+dist/client/assets/bugatti-chiron-super-sport-300-CIxyW01e.glb          331.00 kB
+dist/client/assets/audi-r8-v10-Cf5rK0aq.glb                             331.41 kB
+dist/client/assets/bmw-m3-B2yhQP3Y.glb                                  332.18 kB
+dist/client/assets/mercedes-amg-e-63-BGq9JXAs.glb                       334.02 kB
+dist/client/assets/porsche-911-gt3-touring-S5EopRYb.glb                 334.04 kB
+dist/client/assets/lamborghini-countach-lpi-800-4-BtH8B5tD.glb          334.52 kB
+dist/client/assets/ferrari-488-gtb-_vlrzrWf.glb                         334.66 kB
+dist/client/assets/bugatti-veyron-BEKncq5-.glb                          334.81 kB
+dist/client/assets/bmw-x4-m-Bj0lCxk5.glb                                336.66 kB
+dist/client/assets/ford-f-150-5-0-Bt8mw00h.glb                          336.72 kB
+dist/client/assets/chevrolet-corvette-z06-c6-DPrLawUr.glb               338.05 kB
+dist/client/assets/ferrari-488-pista-D8Q10EOQ.glb                       340.04 kB
+dist/client/assets/nissan-gt-r-r35-Gg-YIp9Z.glb                         340.10 kB
+dist/client/assets/lamborghini-huracan-BPeTY7s2.glb                     340.30 kB
+dist/client/assets/bmw-x3-m-1tM6qi4D.glb                                340.38 kB
+dist/client/assets/ferrari-f8-tributo-DftYPXWt.glb                      341.56 kB
+dist/client/assets/lamborghini-sian-DNqFuBF8.glb                        343.97 kB
+dist/client/assets/lamborghini-huracan-sto-_FrSOnhm.glb                 347.93 kB
+dist/client/assets/audi-rs-3-DAApl3DU.glb                               348.62 kB
+dist/client/assets/nissan-gt-r-nismo-JjgcU4Av.glb                       348.94 kB
+dist/client/assets/lamborghini-aventador-s-DoA35YOO.glb                 359.84 kB
+dist/client/assets/lamborghini-aventador-svj-BixH-OxY.glb               362.34 kB
+dist/client/assets/r1300gs-DtZmhgy0.glb                                 371.27 kB
+dist/client/assets/bullet350ci-B9FYGRNB.glb                             382.66 kB
+dist/client/assets/panigalev4-B-J-08lb.glb                              399.28 kB
+dist/client/assets/duke390-D9YVp6R8.glb                                 404.14 kB
+dist/client/assets/touring-Z07IEp0K.glb                                 405.95 kB
+dist/client/assets/fatboy114-BfLZ3sM4.glb                               407.98 kB
+dist/client/assets/rx100-DsjhR-m-.glb                                   408.58 kB
+dist/client/assets/streettriple765-EMefbnui.glb                         410.08 kB
+dist/client/assets/cb350-C4_r545H.glb                                   411.67 kB
+dist/client/assets/hunter350-MFj7iG3O.glb                               411.85 kB
+dist/client/assets/ninjazx10r-NNJVa6B5.glb                              414.60 kB
+dist/client/assets/supermeteor650-DjKnGHE-.glb                          414.90 kB
+dist/client/assets/bullet500-ByewdrIu.glb                               416.34 kB
+dist/client/assets/meteor350-BPum-hGd.glb                               417.92 kB
+dist/client/assets/shotgun650-B3j8ln8-.glb                              422.14 kB
+dist/client/assets/himalayan450-xPVIDQX6.glb                            425.33 kB
+dist/client/assets/classic350-CeUJ7AGx.glb                              425.70 kB
+dist/client/assets/continental650-D18lp8D8.glb                          429.18 kB
+dist/client/assets/interceptor650-DG8rrqJd.glb                          430.90 kB
+dist/client/assets/bullet350-BwKrlI_H.glb                               441.57 kB
+dist/client/assets/goan350-CNb2qjjY.glb                                 442.35 kB
+dist/client/assets/classic650-BpUQgaeu.glb                              447.72 kB
+dist/client/assets/guerrilla450-C9tlNoR9.glb                            464.36 kB
+dist/client/assets/bear650-BV5zVbxz.glb                                 464.72 kB
+dist/client/assets/scram440-CGy2yph0.glb                                476.12 kB
+dist/client/assets/styles-DL7nlKkf.css                                   43.13 kB │ gzip:  10.04 kB
+dist/client/assets/ground-scout-worker-D-UrMmHv.js                        0.22 kB │ gzip:   0.19 kB
+dist/client/assets/rolldown-runtime-XKyaHtl9.js                           0.72 kB │ gzip:   0.42 kB
+dist/client/assets/ultra-Dcb2NNuB.js                                    259.63 kB │ gzip: 109.50 kB
+dist/client/assets/index-hdJjO_5x.js                                    344.08 kB │ gzip: 111.55 kB
+dist/client/assets/ground-DPQurjEe.js                                   501.79 kB │ gzip: 175.50 kB
+dist/client/assets/three-Bmg4nGoL.js                                    820.80 kB │ gzip: 210.20 kB
+dist/client/assets/routes-BumjUApk.js                                 1,658.98 kB │ gzip: 573.96 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 4.61s
+vite v8.3.5 building ssr environment for production...
+transforming...
+✓ 1046 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/server/assets/start-COmmreO7.js                           0.12 kB │ gzip:   0.12 kB
+dist/server/assets/empty-plugin-adapters-CeyhLWeJ.js           0.20 kB │ gzip:   0.14 kB
+dist/server/assets/ground-scout-worker-KDCDGCzR.js             0.40 kB │ gzip:   0.26 kB
+dist/server/assets/_tanstack-start-manifest_v-EEvn7lFJ.js      0.59 kB │ gzip:   0.34 kB
+dist/server/assets/router-8CtJ7AHw.js                          6.28 kB │ gzip:   2.50 kB
+dist/server/assets/ultra-BBIrpGxt.js                          15.79 kB │ gzip:   4.69 kB
+dist/server/server.js                                         92.38 kB │ gzip:  23.42 kB
+dist/server/assets/ground-BelL5Clh.js                        842.73 kB │ gzip: 222.25 kB
+dist/server/assets/routes-DpFIWFAS.js                      2,613.28 kB │ gzip: 699.96 kB
+
+✓ built in 3.38s
+[33m[PLUGIN_TIMINGS] [0mJavaScript callbacks ran for 2.9s of this 3.4s build (88%).
+4 callbacks are listed without a time. Their calls overlapped, so the time inside one call includes work from other calls. To find their cost, profile the build with `node --cpu-prof`:
+  - plugin tanstack-start-core:import-protection resolveId (2300 calls)
+  - plugin vite:asset load (560 calls)
+  - plugin light-textures load (1045 calls)
+  … and 1 more
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+
+[prerender] Prerendering pages...
+[prerender] Concurrency: 4
+[prerender] Crawling: /
+[prerender] Prerendered 1 pages:
+[prerender] - /
+First scene preloads prepared: 21 landscape seasons, 1.5 to 2.1 MB each
+Local preview metadata prepared
+Offline cache prepared: 21 shell files (3.7 MB) installed, 203 scenery files (9.3 MB) and 357 vehicle files (39.5 MB) filled later, 2 cached on first use
+bun test v1.4.5 (a7733435c)
+
+ 14 pass
+ 0 fail
+ 66 expect() calls
+Ran 14 tests across 1 file. [189.00ms]
+
+│  browser (skip) name
+[38;2;56;56;56m  ────────────────────────────────────[m
+summary: (done in 1589.93 seconds)
+✔️ validate (1589.93 seconds)
+[work/ground-3 aa210ac] Road works out slow noise and land light at its corners
+ 7 files changed, 133 insertions(+), 14 deletions(-)
+ create mode 100644 src/game/slight-tilt.test.ts
+ create mode 100644 src/game/slight-tilt.ts
+exit 0

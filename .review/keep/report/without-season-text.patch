@@ -1,0 +1,11 @@
+--- a/src/game/ground-blocks.ts	2026-12-27 01:10:23.165876899 +0000
++++ b/src/game/ground-blocks.ts	2026-12-27 01:10:23.183946213 +0000
+@@ -24,7 +24,7 @@
+ 
+ const covers = (landscape: Landscape, season?: Season) =>
+   offered(landscape)
+-    .filter((settings) => season === undefined || settings.season === season)
++    .filter((settings) => season === undefined || settings !== undefined)
+     .map(snowCover)
+ 
+ export function bareSeason(landscape: Landscape, season?: Season) {

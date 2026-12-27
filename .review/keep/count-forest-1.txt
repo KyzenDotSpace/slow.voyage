@@ -1,0 +1,8 @@
+== forest chase km 2 programs 166 twins corridor road corridor road corridor open open fading
+road: 43.9% of the picture, 1 draws 17k tris, per px work 1715 reads 25.2, weighted 2118, frame 931/px
+   start 4+1.0, state 54+5.1, patch 95+0.0, joints 75+0.0, tracks 152+4.3, seal 101+0.5, crack 165+2.2, grit 81+3.0, edge 26+0.9, wet 44+0.9, rough 212+1.0, lamps 114+1.0, sun 262+3.4, sky 157+2.0, end 171+0.0
+corridor: 13.9% of the picture, 1 draws 92k tris, per px work 1451 reads 17.5, weighted 1732, frame 242/px
+   start 110+2.0, cut 51+0.0, tint 213+4.1, folds 194+1.9, worn 62+0.4, rock 37+0.5, verge 23+0.5, snow 21+0.0, grove 22+0.0, sward 61+0.9, normal 72+2.1, lamps 83+1.0, sun 281+3.1, sky 133+1.0, end 90+0.0
+open: 1.9% of the picture, 67 draws 154k tris, per px work 1969 reads 25.3, weighted 2374, frame 46/px
+   start 114+2.0, cut 104+0.0, tint 209+3.0, folds 217+2.0, worn 90+1.5, rock 314+6.7, verge 3+0.0, snow 21+0.0, grove 68+2.4, sward 68+1.0, normal 218+4.2, lamps 83+1.0, sun 237+0.4, sky 135+1.0, end 90+0.0
+all 1218/px
