@@ -105,7 +105,7 @@ class Translator {
     let out = ''
     while (this.at < this.tokens.length) {
       const word = this.peek()
-      if (word === ';') this.at++
+      if (word === ';' || word === 'centroid') this.at++
       else if (word === 'uniform' || word === 'varying' || word === 'attribute') {
         while (this.peek() !== ';') {
           if (/^[;,]$/.test(this.peek(1))) this.globals.push(this.peek())

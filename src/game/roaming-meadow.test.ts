@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test'
 import * as THREE from 'three'
 import { BufferSwap, swapReach } from './buffer-swap'
-import { grassGeometry } from './grass'
+import { grassGeometry, grassVertexBody, grassVertexHead } from './grass'
 import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
@@ -355,4 +355,12 @@ test('only the cells of the roaming meadow in the picture are drawn, and none of
   meadow.mesh.count = capacity
   expect(blades().map(key).sort()).toEqual(moved)
   dispose()
+})
+
+test('open country grass has shrunk away before the edge of the squares it is laid in', () => {
+  const { cell, span, fade } = roamingLayout
+  expect(fade.end).toBeLessThan(Math.floor(span / 2) * cell)
+  expect(fade.end - fade.full).toBeGreaterThan(cell * 2)
+  expect(grassVertexHead).toContain('uniform vec2 grassReach;')
+  expect(grassVertexBody).toContain('smoothstep(grassReach.x, grassReach.y, grassDistance)')
 })
