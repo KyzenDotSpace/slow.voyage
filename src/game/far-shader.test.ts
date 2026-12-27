@@ -167,6 +167,19 @@ test('far tiles sink at the end of the view exactly as the ground they replace',
     }
 })
 
+test('what far ground blends by is read inside the covered part of a pixel in both shaders', () => {
+  const blends = /^(centroid )?varying \w+ (fieldRoad|fieldWide\w+|fieldGroveCover);$/gm
+  for (const landscape of peaked) {
+    const made = farMaterial({ ...defaults, landscape })
+    if (!made) throw new Error(`No far ground in ${landscape}`)
+    const { vertexShader, fragmentShader } = compiledText(made.far)
+    const read = (text: string) => text.match(blends) ?? []
+    expect(read(fragmentShader).length).toBeGreaterThan(2)
+    for (const line of read(fragmentShader)) expect(line).toStartWith('centroid ')
+    expect(read(vertexShader)).toEqual(read(fragmentShader))
+  }
+})
+
 test('shadows and lamps end before the far shader starts', () => {
   expect(shadowReach.span).toBeLessThan(farSplit.at)
   const lamp = farSplit.at / headBeam.reach
