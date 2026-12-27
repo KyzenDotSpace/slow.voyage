@@ -39,6 +39,7 @@ import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
 import { LightShafts, shaftChunk, shaftLook } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyUniforms } from './sky'
+import { leanBlur, wideGrow, wideShrink } from './wide-glow'
 
 export const ultraLook = {
   samples: 4,
@@ -85,6 +86,7 @@ void main() {
 }
 
 type MipLevels = 'downsamplingMipmaps' | 'upsamplingMipmaps'
+type MipMaterials = 'downsamplingMaterial' | 'upsamplingMaterial'
 
 class GlowEffect extends BloomEffect {
   active = true
@@ -101,6 +103,9 @@ class GlowEffect extends BloomEffect {
     this.luminancePass.fullscreenMaterial.dispose()
     this.luminancePass.fullscreenMaterial = this.bright
     this.luminancePass.resolution.scale = 0.5
+    const blur = this.mipmapBlurPass as unknown as Record<MipMaterials, THREE.ShaderMaterial>
+    leanBlur(blur.downsamplingMaterial, wideShrink)
+    leanBlur(blur.upsamplingMaterial, wideGrow)
   }
 
   override update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget) {
