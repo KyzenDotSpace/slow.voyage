@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { CinematicPipeline, passLayout } from './cinema'
+import type { ShaftMarch } from './shafts'
 
 const drawing = { width: 2937, height: 1700 }
 
@@ -22,9 +23,13 @@ function renderer() {
 }
 
 function passTargets(cinema: CinematicPipeline) {
-  return ['bloom', 'rise', 'occlusion'].flatMap(
-    (name) => Reflect.get(cinema, name) as THREE.WebGLRenderTarget[],
-  )
+  const rays = Reflect.get(cinema, 'rays') as ShaftMarch
+  return [
+    ...['bloom', 'rise', 'occlusion'].flatMap(
+      (name) => Reflect.get(cinema, name) as THREE.WebGLRenderTarget[],
+    ),
+    ...(Reflect.get(rays, 'layers') as THREE.WebGLRenderTarget[]),
+  ]
 }
 
 function drawn(scale: number) {
@@ -49,7 +54,8 @@ function mainLayout(scale: number) {
     bloom.push([w, h])
   }
   const half = [Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))]
-  return [...bloom, ...bloom.slice(0, 4), half, half]
+  const quarter = [Math.max(1, Math.round(width * 0.25)), Math.max(1, Math.round(height * 0.25))]
+  return [...bloom, ...bloom.slice(0, 4), half, half, quarter]
 }
 
 function settle(cinema: CinematicPipeline) {
