@@ -1,0 +1,35 @@
+diff --git a/src/game/draw-order.test.ts b/src/game/draw-order.test.ts
+index 66c7330..6bb6faf 100644
+--- a/src/game/draw-order.test.ts
++++ b/src/game/draw-order.test.ts
+@@ -75,8 +75,8 @@ describe('draw order', () => {
+       'beside',
+       'tufts',
+       'verge',
+-      'plants',
+       'open ground',
++      'plants',
+       'blades',
+       'herbs',
+       'water',
+diff --git a/src/game/draw-order.ts b/src/game/draw-order.ts
+index 665a116..5d99d7b 100644
+--- a/src/game/draw-order.ts
++++ b/src/game/draw-order.ts
+@@ -13,7 +13,6 @@ export const drawRank = {
+   strewn: 9,
+   plants: 10,
+   wood: 11,
+-  open: 11.7,
+   blades: 12,
+   herbs: 13,
+   distant: 14,
+@@ -86,7 +85,7 @@ export function rankScene(land: Landed, water: THREE.Material, sky: THREE.Materi
+   rankMaterial(land.roadMaterial, drawRank.road)
+   rankMaterial(land.edgeMaterial, drawRank.marking)
+   rankMaterial(land.grassMaterial, drawRank.verge)
+-  rankMaterial(land.openMaterial, drawRank.open)
++  rankMaterial(land.openMaterial, drawRank.ground)
+   rankMaterial(land.bladeMaterial, drawRank.blades)
+   rankMaterial(land.foliage.treeMaterial, drawRank.plants)
+   rankMaterial(land.foliage.dustMaterial, drawRank.plants)
