@@ -34,11 +34,12 @@ export function shadowTwins(root: THREE.Object3D) {
   root.traverse((part) => {
     if (!(part instanceof THREE.Mesh)) return
     for (const material of [part.material].flat()) {
-      const depth = depthFor(material)
+      const depth = part.customDepthMaterial ?? depthFor(material)
       let twin: THREE.Mesh
       if (part instanceof THREE.SkinnedMesh) {
         const skinned = new THREE.SkinnedMesh(part.geometry, depth)
         skinned.bind(part.skeleton, part.bindMatrix)
+        skinned.boundingSphere = part.boundingSphere
         twin = skinned
       } else if (part instanceof THREE.InstancedMesh) {
         const many = new THREE.InstancedMesh(part.geometry, depth, 1)

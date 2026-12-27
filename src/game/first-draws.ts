@@ -150,12 +150,15 @@ function readied(part: Drawn) {
   const many = part instanceof THREE.InstancedMesh ? part : null
   const batch = part instanceof THREE.BatchedMesh ? part : null
   const placed = many?.count ?? 0
+  const herd = geometry instanceof THREE.InstancedBufferGeometry ? geometry : null
+  const members = herd?.instanceCount ?? 0
   const sorted = batch?.perObjectFrustumCulled ?? false
   const shown = batch?.instanceCount ? batch.getVisibleAt(0) : true
   part.frustumCulled = false
   part.layers.enable(introduction.layer)
   if (!count) geometry.drawRange.count = 1
   if (many && !placed && many.instanceMatrix.count) many.count = 1
+  if (herd && !members) herd.instanceCount = 1
   if (batch) batch.perObjectFrustumCulled = false
   if (batch && !shown) batch.setVisibleAt(0, true)
   return () => {
@@ -163,6 +166,7 @@ function readied(part: Drawn) {
     part.layers.disable(introduction.layer)
     geometry.drawRange.count = count
     if (many) many.count = placed
+    if (herd) herd.instanceCount = members
     if (batch) batch.perObjectFrustumCulled = sorted
     if (batch && !shown) batch.setVisibleAt(0, false)
   }

@@ -143,10 +143,7 @@ test('an actor takes the lean body when the camera is far, at once and without a
   const actor = Reflect.get(cast, 'actor') as (
     template: object,
     index: number,
-  ) => {
-    root: THREE.Object3D
-    meshes: THREE.Mesh[]
-  }
+  ) => { root: THREE.Object3D }
   const template = {
     scene,
     clips: [],
@@ -157,17 +154,22 @@ test('an actor takes the lean body when the camera is far, at once and without a
     share: 1,
     order: 0,
   }
-  const { root, meshes } = actor.call(cast, template, 0)
+  const { root } = actor.call(cast, template, 0)
   Reflect.set(cast, 'used', new Map([[template, 1]]))
-  const [shown] = meshes
-  const material = shown?.material
+  const [crowd] = cast.crowded
   const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 2000)
   const sun = new THREE.DirectionalLight()
+  const materials = new Set<unknown>()
   const look = (distance: number) => {
     root.position.set(0, 0, -distance)
     cast.cull(camera, sun)
-    return steps.indexOf(shown?.geometry as THREE.BufferGeometry)
+    const shown = (crowd?.children ?? []).filter(
+      (part) => part.visible && part.name === 'crowd',
+    ) as THREE.Mesh[]
+    expect(shown.length).toBe(1)
+    materials.add(shown[0]?.material)
+    return steps.findIndex((step) => step.index === shown[0]?.geometry.index)
   }
   expect([10, 62, 70, 58, 50, 200, 118, 110, 5].map(look)).toEqual([0, 0, 1, 1, 0, 2, 2, 1, 0])
-  expect(shown?.material).toBe(material as THREE.Material)
+  expect(materials.size).toBe(1)
 })

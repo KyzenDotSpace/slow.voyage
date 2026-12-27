@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { Crowd, crowdDepth } from './crowd'
 import {
   drawAlone,
   drawables,
@@ -89,6 +90,40 @@ test('a part drawn alone leaves everything as it was', () => {
   expect(camera.layers.mask).toBe(mask)
   expect(renderer.autoClear).toBe(true)
   expect(renderer.shadowMap.autoUpdate).toBe(true)
+})
+
+test('a crowd nobody stands in yet is drawn once ahead, in the picture and in the shadow', () => {
+  const shape = new THREE.BufferGeometry()
+  const corners = (size: number) => new THREE.BufferAttribute(new Float32Array(3 * size), size)
+  shape.setAttribute('position', corners(3))
+  shape.setAttribute('skinIndex', corners(4))
+  const weights = corners(4)
+  shape.setAttribute('skinWeight', weights)
+  for (let corner = 0; corner < 3; corner++) weights.setX(corner, 1)
+  shape.setIndex([0, 1, 2])
+  const source = new THREE.SkinnedMesh(shape, new THREE.MeshStandardMaterial())
+  source.bind(new THREE.Skeleton([new THREE.Bone()]), new THREE.Matrix4())
+  const crowd = new Crowd(source as never, crowdDepth())
+  crowd.begin()
+  crowd.end()
+  const scene = new THREE.Scene()
+  for (const group of [crowd.group, shadowTwins(crowd.group)]) {
+    const parts = drawables(group)
+    const counts = () =>
+      parts.map(({ geometry }) => (geometry as THREE.InstancedBufferGeometry).instanceCount)
+    expect(counts()).toEqual([0, 0])
+    scene.add(group)
+    let drawn: number[] = []
+    const renderer = stage(() => {
+      for (const part of parts as THREE.SkinnedMesh[])
+        if (part.boundingSphere === null) part.computeBoundingSphere()
+      drawn = counts()
+    })
+    unveiled(group, () => drawAlone(renderer as never, scene, new THREE.PerspectiveCamera(), parts))
+    expect(drawn).toEqual([1, 1])
+    expect(counts()).toEqual([0, 0])
+  }
+  crowd.dispose()
 })
 
 test('hidden parts are shown for one drawing only', () => {

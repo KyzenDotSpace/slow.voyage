@@ -4,7 +4,6 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import {
   Cast,
-  CastBones,
   castGait,
   castLight,
   castPace,
@@ -243,10 +242,10 @@ test('models for company ahead are copied one a frame and stay unseen until they
   let frames = 0
   while (!cast.rehearse(herd)) {
     frames++
-    expect(cast.group.children.length).toBe(frames)
+    expect(cast.stage.children.length).toBe(frames)
   }
   expect(frames).toBe(herd.length)
-  expect(cast.group.children.every((root) => !root.visible)).toBe(true)
+  expect(cast.stage.children.every((root) => !root.visible)).toBe(true)
   cast.begin()
   for (const member of herd)
     cast.place(
@@ -269,32 +268,7 @@ test('models for company ahead are copied one a frame and stay unseen until they
       200,
     )
   cast.end()
-  expect(cast.group.children.length).toBe(herd.length)
-  expect(cast.group.children.every((root) => root.visible)).toBe(true)
+  expect(cast.stage.children.length).toBe(herd.length)
+  expect(cast.stage.children.every((root) => root.visible)).toBe(true)
   expect(cast.rehearse(herd)).toBe(true)
-})
-
-test('the bones of everyone in view go out before the picture, and only when they moved', () => {
-  const cast = new Cast()
-  const bone = new THREE.Bone()
-  const mesh = new THREE.SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())
-  mesh.bind(new THREE.Skeleton([bone]))
-  const bones = new CastBones(mesh.skeleton)
-  const root = new THREE.Group().add(bone, mesh)
-  Reflect.get(cast, 'actors').set({}, [{ root, bones: [bones] }])
-  const sent: THREE.Texture[] = []
-  const renderer = { initTexture: (texture: THREE.Texture) => void sent.push(texture) }
-  bone.position.x = 3
-  root.updateMatrixWorld(true)
-  root.visible = false
-  cast.send(renderer)
-  expect(sent.length).toBe(0)
-  root.visible = true
-  cast.send(renderer)
-  cast.send(renderer)
-  expect(sent).toEqual([mesh.skeleton.boneTexture as THREE.Texture])
-  expect(mesh.skeleton.boneMatrices?.[12]).toBe(3)
-  const { version } = sent[0] as THREE.Texture
-  mesh.skeleton.update()
-  expect(sent[0]?.version).toBe(version)
 })
