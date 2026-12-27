@@ -124,6 +124,21 @@ export class ReflectionProbe {
       this.ready = true
     }
   }
+  meetAll(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    hidden: readonly THREE.Object3D[],
+    before: (camera: THREE.PerspectiveCamera) => void = untouched,
+  ) {
+    const camera = this.rig.children[0]
+    if (!this.meeting || !(camera instanceof THREE.PerspectiveCamera)) return
+    this.hide(hidden)
+    before(camera)
+    const parts = this.meeting.fresh(renderer, scene, camera, Number.POSITIVE_INFINITY)
+    if (parts.length) this.introduce(renderer, scene, parts)
+    this.meeting = null
+    this.show(hidden)
+  }
   introduce(renderer: THREE.WebGLRenderer, scene: THREE.Scene, parts: readonly Drawn[]) {
     const camera = this.rig.children[0]
     if (!(camera instanceof THREE.PerspectiveCamera)) return

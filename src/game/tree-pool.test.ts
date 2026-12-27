@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import * as THREE from 'three'
+import { BufferSwap } from './buffer-swap'
 import { drawRank, rankOf } from './draw-order'
 import { atlasShift, plantPose } from './foliage'
 import { groundLayout } from './ground-grid'
@@ -1101,6 +1102,9 @@ test('the reflection moves its anchor over a long drive without sending its tree
     ).sort()
   }
   const anchors = new Set<number>()
+  const swapped = spyOn(BufferSwap.prototype, 'swap')
+  const taken = spyOn(BufferSwap.prototype, 'take')
+  const renewed = spyOn(BufferSwap.prototype, 'renew')
   let most = 0
   for (let frame = 0; frame < 60 * 60; frame++) {
     if (frame % 60 === 0) {
@@ -1150,6 +1154,12 @@ test('the reflection moves its anchor over a long drive without sending its tree
     }
   }
   expect(anchors.size).toBeGreaterThan(2)
+  expect(swapped).not.toHaveBeenCalled()
+  expect(taken.mock.results.every(({ value }) => value)).toBe(true)
+  expect(taken.mock.calls).toHaveLength(2 * (anchors.size - 1))
+  const laid = renewed.mock.calls.map(([rows]) => rows.reduce((sum, [, count]) => sum + count, 0))
+  expect(Math.max(...laid)).toBe(treePooling.lay)
+  for (const spy of [swapped, taken, renewed]) spy.mockRestore()
   expect(most).toBeLessThan(uploadPace.driving + 300 * 64)
   pool.dispose()
   uploads.clear()

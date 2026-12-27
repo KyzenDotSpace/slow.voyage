@@ -344,7 +344,7 @@ export async function driveStream(options: StreamOptions): Promise<StreamResult>
   const renderer = voyage.renderer as Bag
   const nativeRender = renderer.render as Call
   renderer.render = (...values: unknown[]) => {
-    if (options.every && metering && frame % 4) return
+    if (options.every && metering && frame % 5) return
     const draw = () => nativeRender.apply(renderer, values)
     if (!metering) return draw()
     const pass =

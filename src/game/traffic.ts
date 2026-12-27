@@ -3,7 +3,7 @@ import type { Footprint, ObstacleMaterial, Trunk } from './collision'
 import { layShade, underbodyShadows } from './contact-shadow'
 import { underRoof } from './crossings'
 import { fitCar } from './engines'
-import { farBody } from './far-body'
+import { farBodiesReady, leanBody } from './far-body'
 import type { Leader } from './following'
 import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
 import { lampThreshold, lampWarm } from './lamps'
@@ -597,19 +597,23 @@ export class Traffic {
 
   async load(read: (id: string) => Promise<THREE.Object3D> = fetchBody) {
     this.requested = true
-    const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
-    const bodies: Body[] = []
-    for (const scene of scenes) {
-      const body = await paced(bodySteps(scene))
-      const far = body.geometries[4]
-      await new Promise((settle) => setTimeout(settle))
-      if (far) body.geometries.push(await farBody(far))
-      bodies.push(body)
-    }
-    return paced(this.assemble(bodies))
+    const [scenes] = await Promise.all([
+      Promise.all(trafficModels.map((model) => read(model.id))),
+      farBodiesReady(),
+    ])
+    return paced(this.assemble(scenes))
   }
 
-  private *assemble(bodies: readonly Body[]) {
+  private *assemble(scenes: readonly THREE.Object3D[]) {
+    const bodies: Body[] = []
+    for (const scene of scenes) {
+      const body = yield* bodySteps(scene)
+      yield
+      const far = body.geometries[4]
+      if (far) body.geometries.push(leanBody(far))
+      bodies.push(body)
+      yield
+    }
     let vertices = 0
     let indices = 0
     for (const { geometries } of bodies)

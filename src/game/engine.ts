@@ -135,7 +135,7 @@ import {
   type LinkingProgram,
   MirrorWarmup,
   reflectiveParts,
-  warmthPace,
+  sendInSlices,
 } from './mirror-warmup'
 import {
   arrivalPose,
@@ -1051,11 +1051,6 @@ export class RoadEngine {
     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
     const opened = await openDrive({
       compile: async () => {
-        this.advance(performance.now())
-        this.lastTime = 0
-        await new Promise((resolve) => setTimeout(resolve))
-        if (this.disposed) return
-        this.renderer.setRenderTarget(pipeline?.scene ?? null)
         const compiled = this.renderer.compileAsync(this.scene, this.camera)
         this.renderer.setRenderTarget(null)
         await compiled
@@ -1073,6 +1068,7 @@ export class RoadEngine {
         this.onProgress?.(1, 'light')
         if (!this.software) {
           this.drawScene()
+          this.mirrorScene(true)
           unveiled(this.car.group, () => this.drawFirst(drawables(this.car.group)))
         }
         glowing()
@@ -1338,16 +1334,12 @@ export class RoadEngine {
       warming.dispose()
     }
   }
-  async uploadInSlices(textures: Iterable<THREE.Texture>) {
-    const waiting = [...textures]
-    while (waiting.length && !this.disposed) {
-      await idle()
-      const deadline = performance.now() + warmthPace.slice
-      while (waiting.length && !this.disposed && performance.now() < deadline) {
-        const texture = waiting.shift()
-        if (texture) this.renderer.initTexture(texture)
-      }
-    }
+  uploadInSlices(textures: Iterable<THREE.Texture>) {
+    return sendInSlices(
+      textures,
+      (texture) => this.renderer.initTexture(texture),
+      () => !this.disposed,
+    )
   }
   lowered() {
     return !this.disposed && this.settings.quality !== 'low' && (this.ultra ?? this.cinema) !== null
@@ -3433,12 +3425,12 @@ export class RoadEngine {
       ? probeDetail.frames * 3
       : probeDetail.frames + 2 * Math.round((1 - this.scaleTarget) / holdPlan.step)
   }
-  mirrorScene() {
+  mirrorScene(opening = false) {
     const { mirror, warmth } = this
     this.water.reflect(null)
     this.terrain.roadSurface.reflect(null)
     if (!mirror || !warmth || this.software || this.settings.quality === 'low') return
-    if (!warmth.drawing) return
+    if (!opening && !warmth.drawing) return
     const hidden = this.mirrorHidden
     hidden.length = 0
     hideUnlit(hidden, this.car.group)
@@ -3460,14 +3452,16 @@ export class RoadEngine {
       this.tailHeld[index] = light.intensity
       light.intensity = 0
     }
-    mirror.update(
-      this.renderer,
-      this.scene,
-      centre,
-      hidden,
-      this.mirrorCadence(),
-      this.reflectPlants,
-    )
+    if (opening) mirror.meetAll(this.renderer, this.scene, hidden, this.reflectPlants)
+    else
+      mirror.update(
+        this.renderer,
+        this.scene,
+        centre,
+        hidden,
+        this.mirrorCadence(),
+        this.reflectPlants,
+      )
     for (const [index, light] of this.tailGlow.entries())
       light.intensity = this.tailHeld[index] ?? 0
     if (plants) plants.mirrored.visible = false

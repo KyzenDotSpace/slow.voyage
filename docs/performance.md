@@ -526,13 +526,18 @@ program with its layout of corners, so a frame can take 60 ms with little script
 
 - The shore map reads two lines ahead of the car, 128 heights a frame, and is only moved when it steps.
 - The shore map waits one frame when the origin steps, so that it does not meet the tyre marks.
-- The mirror takes on two new kinds of drawing a frame.
+- The mirror takes on everything it will show in the last frame behind the loading screen, so its first
+  picture brings nothing new and it is live on the same frame as before. A mirror made later takes on two
+  new kinds a frame.
+- Interior pictures are sent by bytes as well as by time, at most about half a megabyte a turn.
 - Models of people, animals and cars are taken apart in slices after the first frames.
 - What is drawn for the first time after the start is spread over frames, two kinds a frame. All callers
   share one line, and it rests in a frame in which the mirror takes on something new.
 - Traffic goes to the head of that line, the mirror waits for it, and its models are fetched and taken
   apart while the programs link, so the first cars come no later for being spread.
 - After an origin step only living particles and visible tyre marks are sent again.
+- The trees of the reflection are laid around their next anchor 1024 a frame, long before it is needed,
+  so moving the anchor only changes two buffers over.
 - The grass around the car keeps its twin up to date with every cell it fills, so an origin step only
   changes the two over and neither moves nor compares a blade.
 - The trees of a tile are sorted into their cells while the tile is built, for the picture and for the
