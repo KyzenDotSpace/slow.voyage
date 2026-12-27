@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { BufferSwap, originAhead, swapReach } from './buffer-swap'
+import { BufferSwap, changedRows, originAhead, swapReach } from './buffer-swap'
 import { originLayout } from './origin'
 import { uploads } from './upload-desk'
 
@@ -63,4 +63,37 @@ test('a twin can be made early with almost nothing sent, and is filled before th
     { start: 0, count: 400 },
   ])
   uploads.clear()
+})
+
+test('the rows that changed are found the same as by comparing every number', () => {
+  const plain = (array: THREE.TypedArray, held: THREE.TypedArray, rows: number, size: number) => {
+    const spans: number[] = []
+    let from = -1
+    for (let row = 0; row <= rows; row++) {
+      const same =
+        row === rows ||
+        Array.from({ length: size }, (_, at) => row * size + at).every((at) =>
+          Object.is(array[at], held[at]),
+        )
+      if (same && from >= 0) spans.push(from, row - from)
+      if (same) from = -1
+      else if (from < 0) from = row
+    }
+    return spans
+  }
+  let seed = 7
+  const roll = () => {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  for (const Kind of [Float32Array, Uint16Array, Uint8Array])
+    for (const size of [1, 2, 3, 16])
+      for (const share of [0, 0.02, 0.5, 1]) {
+        const rows = 61
+        const held = new Kind(rows * size).map(() => Math.floor(roll() * 200))
+        const array = held.map((value) => (roll() < share ? value + 1 : value))
+        for (const count of [0, 1, 60, 61])
+          expect(changedRows(array, held, count, size)).toEqual(plain(array, held, count, size))
+      }
+  expect(changedRows(new Float32Array([0, 1]), new Float32Array([-0, 1]), 2, 1)).toEqual([0, 1])
 })

@@ -9,6 +9,39 @@ export function originAhead(origin: number, s: number) {
   return forward === origin ? nextOrigin(origin, s - swapReach) : forward
 }
 
+function wordsOf({ buffer, byteOffset, byteLength }: THREE.TypedArray) {
+  return byteOffset % 4 || byteLength % 4
+    ? new Uint8Array(buffer, byteOffset, byteLength)
+    : new Uint32Array(buffer, byteOffset, byteLength / 4)
+}
+
+export function changedRows(
+  array: THREE.TypedArray,
+  held: THREE.TypedArray,
+  rows: number,
+  size: number,
+) {
+  const next = wordsOf(array)
+  const last = wordsOf(held)
+  const row = (size * array.BYTES_PER_ELEMENT) / next.BYTES_PER_ELEMENT
+  const end = Math.min(next.length, rows * row)
+  const spans: number[] = []
+  let from = -1
+  for (let start = 0; start < end; start += row) {
+    const stop = Math.min(end, start + row)
+    let at = start
+    while (at < stop && next[at] === last[at]) at++
+    if (at < stop) {
+      if (from < 0) from = start / row
+    } else if (from >= 0) {
+      spans.push(from, start / row - from)
+      from = -1
+    }
+  }
+  if (from >= 0) spans.push(from, Math.ceil(end / row) - from)
+  return spans
+}
+
 export class BufferSwap<Attribute extends THREE.InstancedBufferAttribute> {
   private spare: Attribute | null = null
   private key = Number.NaN
@@ -51,20 +84,11 @@ export class BufferSwap<Attribute extends THREE.InstancedBufferAttribute> {
     this.key = Number.NaN
     uploads.settle(spare)
     const { array } = live
-    const end = Math.min(array.length, count * size)
-    const held = spare.array
-    let from = -1
-    for (let start = 0; start <= end; start += size) {
-      let same = true
-      for (let at = start; same && at < Math.min(end, start + size); at++)
-        same = Object.is(array[at], held[at])
-      if (same) {
-        if (from >= 0) spare.addUpdateRange(from, start - from)
-        from = -1
-      } else if (from < 0) from = start
-    }
+    const spans = changedRows(array, spare.array, count, size)
+    for (let at = 0; at < spans.length; at += 2)
+      spare.addUpdateRange((spans[at] ?? 0) * size, (spans[at + 1] ?? 0) * size)
     if (spare.updateRanges.length) spare.needsUpdate = true
-    held.set(array)
+    spare.array.set(array)
     live.clearUpdateRanges()
     this.spare = live
     return spare

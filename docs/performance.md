@@ -539,6 +539,7 @@ program with its layout of corners, so a frame can take 60 ms with little script
 - The shore map reads two lines ahead of the car, 128 heights a frame, and is only moved when it steps.
 - The mirror takes on two new kinds of drawing a frame.
 - Models of people, animals and cars are taken apart in slices after the first frames.
+- The twin of a buffer is compared as whole words with what was sent before (`changedRows`).
 - After an origin step only living particles and visible tyre marks are sent again.
 - Garages, tunnel portals and the far houses are built in steps that pause.
 - The shore map waits one frame when the origin steps, so that it does not meet the tyre marks.
