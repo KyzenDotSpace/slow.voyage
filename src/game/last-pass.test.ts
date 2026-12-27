@@ -221,5 +221,7 @@ test('the spare stages are asked for together, each for the target it is drawn i
   })
   cinema.ask()
   expect(target).toBe('before')
-  expect(asked).toEqual(drawn)
+  for (const pair of drawn) expect(asked).toContainEqual(pair)
+  expect(asked.map(([material]) => material)).toContain(cinema.exposure.material)
+  expect(asked).toHaveLength(drawn.length + 1)
 })

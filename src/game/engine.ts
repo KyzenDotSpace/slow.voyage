@@ -1140,7 +1140,8 @@ export class RoadEngine {
     pipeline?.resize()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
     this.renderer.compile(drawnParts(this.scene, this.hiddenCabin()), this.camera, this.scene)
-    if (this.ultra) this.cinema?.ask()
+    this.ultra?.ask()
+    this.cinema?.ask()
     this.renderer.setRenderTarget(null)
     this.renderer.getContext().flush()
     return warming

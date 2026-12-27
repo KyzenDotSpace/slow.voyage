@@ -959,7 +959,11 @@ void main() {
   }
 
   ask() {
-    askPasses(this.renderer, [...this.stages(), [this.develop, null]])
+    askPasses(this.renderer, [
+      ...this.stages(),
+      [this.exposure.material, this.occlusion[0] ?? null],
+      [this.develop, null],
+    ])
   }
 
   warm() {

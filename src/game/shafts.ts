@@ -253,6 +253,10 @@ export class LightShafts extends ShaftMarch {
     return this.smooth.texture
   }
 
+  get stages() {
+    return [this.march, this.resolve]
+  }
+
   override dispose() {
     super.dispose()
     this.resolve.dispose()

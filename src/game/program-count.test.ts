@@ -8,6 +8,7 @@ import { drawnParts } from './start-order'
 import { StaticGroup } from './static-group'
 import { finished } from './steps'
 import { Terrain } from './terrain'
+import { UltraPipeline } from './ultra'
 import { uploads } from './upload-desk'
 import { defaults, World } from './world'
 
@@ -142,3 +143,22 @@ test.each([probeDetail.size, probeDetail.ultra])(
     expect(keys?.filter((key) => key.startsWith('physical,'))).toEqual(asked)
   },
 )
+
+test('every pass of ultra is asked for before the first picture and none is asked for twice', () => {
+  const renderer = new THREE.WebGLRenderer({
+    canvas: paper() as unknown as HTMLCanvasElement,
+    context: context([]) as WebGL2RenderingContext,
+  })
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera()
+  const ultra = new UltraPipeline(renderer, scene, camera)
+  ultra.air.sunDirection.set(0, 0.5, 0)
+  ultra.resize()
+  ultra.ask()
+  const keys = () => (renderer.info.programs ?? []).map(({ cacheKey }) => cacheKey)
+  const asked = keys()
+  expect(asked).toHaveLength(15)
+  expect(new Set(asked).size).toBe(asked.length)
+  ultra.render(scene, camera)
+  expect(keys()).toEqual(asked)
+})
