@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import * as THREE from 'three'
 import { bayRoom, liftGeometry, liftReach } from './garage-plan'
 import {
+  bayRigSteps,
   buildBayRig,
   disposeBayRig,
   GarageProps,
@@ -12,6 +13,7 @@ import {
   shadeLayout,
 } from './garage-rig'
 import { garageLayout } from './garages'
+import { finished } from './steps'
 
 const { bay } = garageLayout
 
@@ -26,6 +28,23 @@ const car = {
 }
 
 describe('garage rig', () => {
+  it('pauses between the door, the posts and the arms', () => {
+    const material = new THREE.MeshStandardMaterial()
+    const steps = bayRigSteps(1, material)
+    let pauses = 0
+    let step = steps.next()
+    for (; !step.done; step = steps.next()) pauses++
+    expect(pauses).toBe(2)
+    const whole = finished(bayRigSteps(1, material))
+    const count = (group: THREE.Object3D) => {
+      let parts = 0
+      group.traverse(() => parts++)
+      return parts
+    }
+    expect(count(step.value.group)).toBe(count(whole.group))
+    disposeBayRig(step.value)
+    disposeBayRig(whole)
+  })
   it('stands a post either side of the bay centre with two arms each', () => {
     for (const side of [1, -1] as const) {
       const rig = buildBayRig(side, new THREE.MeshStandardMaterial())

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { liveSpans } from './live-spans'
 import { pinToWorld } from './origin'
 import type { WheelState } from './suspension'
 
@@ -168,8 +169,12 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     const values = this.position.array
     for (let at = 2; at < values.length; at += 3) values[at] = (values[at] ?? 0) + shift
     this.position.clearUpdateRanges()
-    this.position.addUpdateRange(0, values.length)
-    this.position.needsUpdate = true
+    const drawn = Math.ceil(this.mesh.geometry.drawRange.count / 6)
+    const born = this.born.array
+    const oldest = this.clock.value - trailLayout.fadeTo
+    const spans = liveSpans(drawn, (quad) => (born[quad * 4] as number) >= oldest)
+    for (const [quad, count] of spans) this.position.addUpdateRange(quad * 12, count * 12)
+    if (spans.length) this.position.needsUpdate = true
     for (const track of this.tracks) if (track) track.z += shift
   }
 

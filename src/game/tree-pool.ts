@@ -202,6 +202,11 @@ export function placeOf(
 
 export type PlantCells = Map<string, { box: THREE.Box3; members: number[] }>
 
+export interface ReadCells {
+  cells: PlantCells
+  shades: PlantCells
+}
+
 function crownLayers(mesh: THREE.InstancedMesh, whole: boolean) {
   mesh.layers.set(treePooling.mirrorLayer)
   if (whole) mesh.layers.enable(0)
@@ -262,6 +267,13 @@ export function* shadeSteps(
     cell.box.union(bounds.copy(shape).applyMatrix4(instance).translate(place))
   }
   return cells
+}
+
+export function* readSteps(mesh: THREE.InstancedMesh, batch: number): Steps<ReadCells> {
+  const place = placeOf(mesh)
+  const cells = yield* gridSteps(mesh, place, batch)
+  yield
+  return { cells, shades: yield* shadeSteps(mesh, place, batch) }
 }
 
 export function depthOf(box: THREE.Box3, eye: THREE.Vector3, forward: THREE.Vector3) {
@@ -374,20 +386,25 @@ export class TreePool {
   coverEdges() {
     this.cores?.refresh()
   }
-  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null) {
+  adopt(mesh: THREE.InstancedMesh, far: FarPlant | null = null, read: ReadCells | null = null) {
     if (this.sources.has(mesh)) return
     mesh.layers.disableAll()
-    this.enter(mesh, far, false)
+    const source = this.enter(mesh, far, false)
+    if (read) this.know(source, read)
   }
   adoptCrown(mesh: THREE.InstancedMesh, cells: PlantCells, shades: PlantCells) {
     if (this.sources.has(mesh)) return
     const source = this.enter(mesh, null, true)
     mesh.castShadow = false
     crownLayers(mesh, false)
+    this.know(source, { cells, shades })
+  }
+  private know(source: Source, { cells, shades }: ReadCells) {
+    const { mesh } = source
     source.count = source.shade.count = mesh.count
     source.matrices = source.shade.matrices = mesh.instanceMatrix.version
     source.colors = mesh.instanceColor?.version ?? -1
-    placeOf(mesh, true, source.place)
+    placeOf(mesh, source.crown, source.place)
     source.cells = this.cellsOf(source, source.cells, cells)
     this.keepShades(source, shades)
   }
