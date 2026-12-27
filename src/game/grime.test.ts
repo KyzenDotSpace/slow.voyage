@@ -354,6 +354,59 @@ test('the body and glass shaders fall back to the clean finish when a grime term
   glass.dispose()
 })
 
+test('the body shader steps over the dirt of a clean car and the coats of an untouched one', () => {
+  const grime = new GrimeUniforms()
+  const body = new THREE.MeshPhysicalMaterial({ clearcoat: 1 })
+  applyGrime(body, grime)
+  const shader = compiled(body)
+  const paint = shader.fragmentShader
+  expect(shader.uniforms.grimeCovers).toBe(grime.cover.touched)
+  const worn = paint.indexOf('if (grimeLayered) {')
+  const coated = paint.indexOf('if (grimeCoated) {')
+  expect(worn).toBeGreaterThan(0)
+  expect(coated).toBeGreaterThan(worn)
+  for (const part of ['float grimeRag = (grimeCloud(', 'grimeDrift = grimeCloud('])
+    expect(paint.indexOf(part)).toBeGreaterThan(worn)
+  for (const part of ['texture2D(grimeCoats', 'grimeBubbles = grimeNoise('])
+    expect(paint.indexOf(part)).toBeGreaterThan(coated)
+  expect(paint.match(/if \(grimeWorn\) \{/g)).toHaveLength(2)
+  expect(paint.indexOf('grimeDots(vGrimePosition * vec3(18.0')).toBeGreaterThan(
+    paint.indexOf('if (grimeThrown > 0.02) {'),
+  )
+  expect(paint.indexOf('grimePlate = grimeCloud(')).toBeGreaterThan(
+    paint.indexOf('if (grimeCaked > 0.0) {'),
+  )
+  body.dispose()
+})
+
+test('a coat counts as touched from the first drop until every coat is gone', () => {
+  const cover = new Coverage()
+  expect(cover.touched.value).toBe(0)
+  for (const kind of coverKinds) cover.fill(kind, 0)
+  expect(cover.touched.value).toBe(0)
+  cover.stamp('foam', 'left', 0.5, 0.5, 0.1)
+  expect(cover.touched.value).toBe(1)
+  cover.fill('paint', 0)
+  expect(cover.touched.value).toBe(1)
+  cover.fill('foam', 0)
+  expect(cover.touched.value).toBe(0)
+  cover.raise('rinse', 0)
+  expect(cover.touched.value).toBe(0)
+  cover.raise('rinse', 0.4)
+  expect(cover.touched.value).toBe(1)
+})
+
+test('one look at the dirt noise works out each side of its cell once', () => {
+  const body = new THREE.MeshPhysicalMaterial()
+  applyGrime(body, new GrimeUniforms())
+  const paint = compiled(body).fragmentShader
+  const from = paint.indexOf('float grimeNoise(')
+  const noise = paint.slice(from, paint.indexOf('float grimeCloud('))
+  expect(noise).not.toContain('grimeHash(')
+  expect(noise.match(/fract\(/g)).toHaveLength(5)
+  body.dispose()
+})
+
 test('settled snow on the glass melts within a few seconds, and faster once the car is moving', () => {
   expect(meltSeconds(0)).toBeGreaterThanOrEqual(4)
   expect(meltSeconds(0)).toBeLessThanOrEqual(8)

@@ -164,15 +164,20 @@ float paintNoise(vec3 p) {
   vec3 cell = floor(p);
   vec3 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = paintHash(cell).x;
-  float b = paintHash(cell + vec3(1.0, 0.0, 0.0)).x;
-  float c = paintHash(cell + vec3(0.0, 1.0, 0.0)).x;
-  float d = paintHash(cell + vec3(1.0, 1.0, 0.0)).x;
-  float e = paintHash(cell + vec3(0.0, 0.0, 1.0)).x;
-  float g = paintHash(cell + vec3(1.0, 0.0, 1.0)).x;
-  float h = paintHash(cell + vec3(0.0, 1.0, 1.0)).x;
-  float k = paintHash(cell + vec3(1.0, 1.0, 1.0)).x;
-  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
+  vec3 low = fract(cell * vec3(0.1031, 0.1030, 0.0973));
+  vec3 high = fract((cell + 1.0) * vec3(0.1031, 0.1030, 0.0973));
+  vec4 across = vec4(low.x, high.x, low.x, high.x);
+  vec4 up = vec4(low.yy, high.yy);
+  vec4 level = across * (up + 33.33) + up * (across + 33.33);
+  vec4 near = level + low.z * (low.z + 33.33);
+  vec4 far = level + high.z * (high.z + 33.33);
+  vec4 corners = mix(
+    fract((across + near + up + near) * (low.z + near)),
+    fract((across + far + up + far) * (high.z + far)),
+    f.z
+  );
+  vec2 edge = mix(corners.xz, corners.yw, f.x);
+  return mix(edge.x, edge.y, f.y);
 }
 vec3 paintBump(vec3 surface, vec3 n, float height) {
   vec3 across = dFdx(surface);
@@ -199,11 +204,13 @@ void RE_Direct_Flaked(const in IncidentLight directLight, const in vec3 geometry
 #define RE_Direct RE_Direct_Flaked`
 
 const flakeSurface = `
+if (paintFlakes > 0.0) {
 vec3 paintCell = floor(paintSpot * ${paintFlakes.scale.toFixed(1)});
 vec3 paintRoll = paintHash(paintCell + 17.0);
 float paintFoot = length(fwidth(paintSpot)) * ${paintFlakes.scale.toFixed(1)};
 paintFlakeShare = paintFlakes * step(${(1 - paintFlakes.coverage).toFixed(2)}, paintRoll.z) * (1.0 - smoothstep(0.7, 2.2, paintFoot));
-paintFlakeNormal = normalize(normal + paintTurn * ((paintHash(paintCell) - 0.5) * ${(paintFlakes.spread * 2).toFixed(2)}));`
+paintFlakeNormal = normalize(normal + paintTurn * ((paintHash(paintCell) - 0.5) * ${(paintFlakes.spread * 2).toFixed(2)}));
+}`
 
 const peelSurface = `
 #ifdef USE_CLEARCOAT
