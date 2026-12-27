@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { dressCanyon } from './canyon-rock'
 import { boreReach, type Crossing, crossingAt, crossingLayout, crossingSpan } from './crossings'
 import { farGround, farGroundShader } from './far-ground'
 import {
@@ -989,6 +990,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.setAppearance(settings)
     this.onBeforeCompile = (shader) => {
       this.write(shader)
+      dressCanyon(this.land.landscape, shader)
       chooseBlocks(shader, groundBlocks(this.land.landscape, software))
     }
   }

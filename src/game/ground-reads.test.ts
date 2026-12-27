@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { canyonGround } from './canyon-rock'
 import { fieldNoiseLayout, fieldNoisePixels, fieldVariation } from './field-noise'
 import { groundSettle, type MeadowMaterial, nearGround } from './ground'
 import {
@@ -32,8 +33,9 @@ afterAll(() => {
   Reflect.deleteProperty(globalThis, 'document')
 })
 
-async function reference() {
-  const source = await Bun.file(new URL('./ground-reference.glsl', import.meta.url)).text()
+async function reference(canyon: boolean) {
+  const kind = await Bun.file(new URL('./ground-reference.glsl', import.meta.url)).text()
+  const source = canyon ? canyonGround(kind) : kind
   const [head = '', rest = ''] = source.split('void main() {')
   return shaderProbe(
     pixelInputs + preprocessed(chunked(head, kept), defines),
@@ -54,11 +56,13 @@ interface Sample {
   shownBefore: number[]
 }
 
-let ready: ReturnType<typeof reference> | null = null
+const ready = new Map<boolean, ReturnType<typeof reference>>()
 
-function probes() {
-  ready ??= reference()
-  return ready
+function probes(landscape: Settings['landscape']) {
+  const canyon = landscape === 'canyon'
+  const known = ready.get(canyon) ?? reference(canyon)
+  ready.set(canyon, known)
+  return known
 }
 
 async function sampled(
@@ -67,7 +71,7 @@ async function sampled(
   count = 6,
   distances: readonly number[] = reaches,
 ) {
-  const old = await probes()
+  const old = await probes(settings.landscape)
   const { near } = programsFor(settings.landscape)
   const samples: Sample[] = []
   for (const spot of spotsOf(settings, name, count, distances)) {
