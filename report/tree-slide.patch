@@ -1,0 +1,119 @@
+diff --git a/src/game/tree-pool.test.ts b/src/game/tree-pool.test.ts
+index 07c2f9a..03ff103 100644
+--- a/src/game/tree-pool.test.ts
++++ b/src/game/tree-pool.test.ts
+@@ -584,6 +584,43 @@ describe('far roadside trees', () => {
+     expect(swapped).toBe(0)
+   })
+ 
++  test('trees moved to a new anchor hold the same numbers as trees laid there anew', () => {
++    const { pool, camera, sun } = stand(11)
++    pool.update(camera, sun)
++    interface Laid {
++      mesh: THREE.InstancedMesh
++      shift: THREE.InstancedBufferAttribute
++      owners: unknown[]
++    }
++    type Lists = { matrices?: THREE.TypedArray; shifts?: THREE.TypedArray }
++    const inner = pool as unknown as {
++      kinds: Map<string, { pools: Record<string, Laid | null> }>
++      lie(pool: Laid, slot: number, anchor: THREE.Vector3, lists: Lists): void
++      slide(
++        pool: Laid,
++        anchor: THREE.Vector3,
++        matrices: THREE.TypedArray,
++        shifts: THREE.TypedArray,
++      ): void
++    }
++    let compared = 0
++    for (const { pools } of inner.kinds.values())
++      for (const laid of Object.values(pools)) {
++        if (!laid?.mesh.count) continue
++        const anchor = laid.mesh.position.clone().add(new THREE.Vector3(3, -2, 1024))
++        const matrices = laid.mesh.instanceMatrix.array.slice()
++        const shifts = laid.shift.array.slice()
++        const anew = { matrices: matrices.slice(), shifts: shifts.slice() }
++        for (let slot = 0; slot < laid.owners.length; slot++) inner.lie(laid, slot, anchor, anew)
++        inner.slide(laid, anchor, matrices, shifts)
++        expect(matrices).toEqual(anew.matrices)
++        expect(shifts).toEqual(anew.shifts)
++        expect(matrices).not.toEqual(laid.mesh.instanceMatrix.array.slice())
++        compared += laid.mesh.count
++      }
++    expect(compared).toBeGreaterThan(100)
++  })
++
+   test('far trees send only what came, went or crossed the changeover', () => {
+     const { pool, camera, sun } = forest()
+     const receive = receiver()
+diff --git a/src/game/tree-pool.ts b/src/game/tree-pool.ts
+index d092018..47f53fa 100644
+--- a/src/game/tree-pool.ts
++++ b/src/game/tree-pool.ts
+@@ -604,10 +604,10 @@ export class TreePool {
+     const next = cell.source.place.clone()
+     pool.next = next
+     pool.ahead.matrices.prepare(instanceMatrix, cell.id, (matrices) => {
+-      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { matrices })
++      this.slide(pool, next, matrices, null)
+     })
+     pool.ahead.shift.prepare(pool.shift, cell.id, (shifts) => {
+-      for (let slot = 0; slot < pool.owners.length; slot++) this.lie(pool, slot, next, { shifts })
++      this.slide(pool, next, null, shifts)
+     })
+   }
+   private lie(
+@@ -637,6 +637,43 @@ export class TreePool {
+       shifts[slot * 2 + 1] = -dz
+     }
+   }
++  private slide(
++    { owners, seats }: Pool,
++    anchor: THREE.Vector3,
++    matrices: THREE.TypedArray | null,
++    shifts: THREE.TypedArray | null,
++  ) {
++    let cell: Cell | null = null
++    let from: ArrayLike<number> = []
++    let dx = 0
++    let dy = 0
++    let dz = 0
++    for (let slot = 0; slot < owners.length; slot++) {
++      const held = owners[slot]
++      if (!held) continue
++      if (held.cell !== cell) {
++        cell = held.cell
++        const { mesh, place } = cell.source
++        from = mesh.instanceMatrix.array
++        dx = place.x - anchor.x
++        dy = place.y - anchor.y
++        dz = place.z - anchor.z
++      }
++      const index = cell.members[seats[slot] as number]
++      if (index === undefined) continue
++      if (matrices) {
++        const read = index * 16
++        const write = slot * 16
++        matrices[write + 12] = (from[read + 12] as number) + dx
++        matrices[write + 13] = (from[read + 13] as number) + dy
++        matrices[write + 14] = (from[read + 14] as number) + dz
++      }
++      if (shifts) {
++        shifts[slot * 2] = -dx
++        shifts[slot * 2 + 1] = -dz
++      }
++    }
++  }
+   private rebase(pool: Pool, anchor: THREE.Vector3) {
+     const { mesh, ahead, owners } = pool
+     pool.next = null
+@@ -645,8 +682,7 @@ export class TreePool {
+     mesh.updateMatrixWorld()
+     const matrices = mesh.instanceMatrix
+     const { shift } = pool
+-    for (let slot = 0; slot < owners.length; slot++)
+-      this.lie(pool, slot, anchor, { matrices: matrices.array, shifts: shift.array })
++    this.slide(pool, anchor, matrices.array, shift.array)
+     mesh.instanceMatrix = ahead.matrices.swap(matrices, owners.length)
+     pool.shift = ahead.shift.swap(shift, owners.length)
+     mesh.geometry.setAttribute('treeShift', pool.shift)
