@@ -119,7 +119,7 @@ import {
   roadsideLayout,
 } from './roadside'
 import { fernKind, plantingSteps, treeVariants } from './roadside-planting'
-import { RoamingMeadow } from './roaming-meadow'
+import { RoamingMeadow, roamingLayout } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
 import { rootLayout, rootLevel } from './rooting'
 import { rubbleSteps, scrubSteps } from './scrub'
@@ -127,6 +127,7 @@ import { prepareBatching, SectionBatch } from './section-batch'
 import { receiveUnbiasedShadows } from './shadow-receiver'
 import { shelteredMaterial } from './shelter'
 import { readyVillages, shoreMaterial, villageClearing } from './shores'
+import { furnitureMaterial, pictureLines } from './slender'
 import { type Specimen, withFades } from './specimens'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, mergeSteps, type Steps, sift } from './steps'
@@ -386,7 +387,7 @@ export class Terrain {
   roadMaterial: THREE.MeshStandardMaterial
   edgeMaterial: THREE.MeshStandardMaterial
   railMaterial: THREE.MeshStandardMaterial
-  furnitureMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
+  furnitureMaterial = furnitureMaterial()
   wireMaterial = wireMaterial()
   reflectorMaterial = new THREE.MeshStandardMaterial({
     color: '#ffd27a',
@@ -419,6 +420,7 @@ export class Terrain {
   signBackMaterial: THREE.MeshStandardMaterial
   foliage: Foliage
   bladeMaterial: THREE.MeshStandardMaterial
+  roamingMaterial: THREE.MeshStandardMaterial
   private fullBlade = grassGeometry()
   private lightBlade = grassGeometry(1)
   get blade() {
@@ -561,51 +563,8 @@ export class Terrain {
     if (this.farShores) scene.add(this.farShores.group)
     this.bladeTexture = grassTexture()
     this.dressGrass(world.settings)
-    this.bladeMaterial = new THREE.MeshStandardMaterial({
-      map: this.bladeTexture,
-      alphaTest: 0.4,
-      color: '#ffffff',
-      vertexColors: true,
-      side: THREE.DoubleSide,
-      roughness: 1,
-    })
-    this.bladeMaterial.onBeforeCompile = (shader) => {
-      shader.uniforms.windTime = this.windTime
-      shader.uniforms.groveWind = this.foliage.wind
-      shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
-      shader.uniforms.grassDead = this.grassDead
-      shader.uniforms.grassBloom = this.grassBloom
-      Object.assign(shader.uniforms, this.turf)
-      shader.uniforms.fieldDryGrass = this.straw
-      shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
-      shader.uniforms.fieldMeadowShade = this.grassMaterial.fieldUniforms.fieldMeadowShade
-      shader.uniforms.fieldNoiseMap = this.grassMaterial.fieldUniforms.fieldNoiseMap
-      shader.uniforms.originSteps = originSteps
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${meadowNoise}\n${grassVertexHead}`)
-        .replace(
-          '#include <defaultnormal_vertex>',
-          `#include <defaultnormal_vertex>\n${grassVertexNormal}`,
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>\n${grassVertexBody(grassViewDistance.full, grassViewDistance.end)}`,
-        )
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${grassFragmentHead}`)
-        .replace(
-          '#include <normal_fragment_begin>',
-          `#include <normal_fragment_begin>\n${grassFragmentNormal}`,
-        )
-        .replace(
-          '#include <alphatest_fragment>',
-          `#include <alphatest_fragment>\n${grassFragmentColor}`,
-        )
-        .replace('#include <opaque_fragment>', grassLighting)
-      lightGrass(shader)
-    }
-    this.bladeMaterial.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
-    this.bladeMaterial.userData.fadeEnd = grassViewDistance.end
+    this.bladeMaterial = this.blades(grassViewDistance)
+    this.roamingMaterial = this.blades(roamingLayout.fade)
     this.asphalt = asphaltTexture()
     this.fallMaterial = waterfallMaterial(
       this.grassMaterial.fieldUniforms.fieldNoiseMap,
@@ -663,6 +622,7 @@ export class Terrain {
       this.signMaterial,
       this.signBackMaterial,
       this.bladeMaterial,
+      this.roamingMaterial,
     ]
     for (const material of this.materials) receiveUnbiasedShadows(material)
     for (const material of [
@@ -685,7 +645,7 @@ export class Terrain {
     if (!software) {
       this.meadow = new RoamingMeadow(
         this.blade,
-        this.bladeMaterial,
+        this.roamingMaterial,
         quality === 'low' ? 3600 : 12000,
         world,
         (s) => this.samplerAt(s),
@@ -715,6 +675,54 @@ export class Terrain {
   thin(camera: THREE.PerspectiveCamera) {
     this.meadow?.cull(camera)
     this.stepped.choose(camera)
+  }
+  private blades(reach: { full: number; end: number }) {
+    const material = new THREE.MeshStandardMaterial({
+      map: this.bladeTexture,
+      alphaTest: 0.4,
+      color: '#ffffff',
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 1,
+    })
+    const lines = pictureLines(material)
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.windTime = this.windTime
+      shader.uniforms.slenderLines = lines
+      shader.uniforms.grassReach = { value: new THREE.Vector2(reach.full, reach.end) }
+      shader.uniforms.groveWind = this.foliage.wind
+      shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
+      shader.uniforms.grassDead = this.grassDead
+      shader.uniforms.grassBloom = this.grassBloom
+      Object.assign(shader.uniforms, this.turf)
+      shader.uniforms.fieldDryGrass = this.straw
+      shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
+      shader.uniforms.fieldMeadowShade = this.grassMaterial.fieldUniforms.fieldMeadowShade
+      shader.uniforms.fieldNoiseMap = this.grassMaterial.fieldUniforms.fieldNoiseMap
+      shader.uniforms.originSteps = originSteps
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${meadowNoise}\n${grassVertexHead}`)
+        .replace(
+          '#include <defaultnormal_vertex>',
+          `#include <defaultnormal_vertex>\n${grassVertexNormal}`,
+        )
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grassVertexBody}`)
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${grassFragmentHead}`)
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>\n${grassFragmentNormal}`,
+        )
+        .replace(
+          '#include <alphatest_fragment>',
+          `diffuseColor.a *= grassKeep;\n#include <alphatest_fragment>\n${grassFragmentColor}`,
+        )
+        .replace('#include <opaque_fragment>', grassLighting)
+      lightGrass(shader)
+    }
+    material.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
+    material.userData.fadeEnd = reach.end
+    return material
   }
   openAt = (x: number, s: number) => openSurface(this.world, x, s)
   samplerAt(s: number) {
@@ -758,6 +766,7 @@ export class Terrain {
       { material: this.palmMaterial, instanced: true, shadowed: true },
       { material: this.palmMaterial, instanced: true },
       { material: this.bladeMaterial, instanced: true, tinted: true },
+      { material: this.roamingMaterial, instanced: true, tinted: true },
       ...withFades([
         { material: this.openMaterial },
         { material: shoreMaterial(), shadowed: true },
@@ -1671,6 +1680,7 @@ export class Terrain {
       material.roughness = 1 - gloss.leaf * step
     this.palmMaterial.color.setScalar(soaked(step, 'leaf'))
     this.bladeMaterial.color.setScalar(soaked(step, 'grass'))
+    this.roamingMaterial.color.copy(this.bladeMaterial.color)
     for (const material of [this.grassMaterial, this.openMaterial, this.cragMaterial]) {
       material.color.setScalar(soaked(step, 'ground'))
       material.roughness = 1 - gloss.ground * step
@@ -2048,6 +2058,7 @@ export class Terrain {
       this.foliage.treeMaterial,
       this.foliage.dustMaterial,
       this.bladeMaterial,
+      this.roamingMaterial,
     ]) {
       if (material.alphaToCoverage === sampled) continue
       material.alphaToCoverage = sampled

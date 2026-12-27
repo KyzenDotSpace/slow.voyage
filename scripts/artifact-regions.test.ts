@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test'
-import { changedRegions, crawlingRegions, nearness, stillAhead } from './artifact-regions'
+import {
+  changedRegions,
+  crawlingRegions,
+  nearness,
+  stillAhead,
+  strayPixels,
+} from './artifact-regions'
 
 const width = 96
 const height = 64
@@ -76,4 +82,18 @@ test('what the moving camera has already passed is left out of the comparison', 
   })
   const seen = stillAhead(look(90, [20, 20, 400, 400], 0), look(200, [20, 900, 30, 400], 43))
   expect([...seen].filter((_, index) => index % 3 === 0)).toEqual([90, 90, 90, 200])
+})
+
+test('a pixel that is negative, not a number or far too bright is a stray, at its place from the top', () => {
+  const halves = new Uint16Array(8 * 4 * 4).fill(0x3c00)
+  expect(strayPixels(halves, 8)).toEqual([])
+  halves[(1 * 8 + 2) * 4] = 0xc000
+  halves[(2 * 8 + 5) * 4 + 1] = 0x7e00
+  halves[(3 * 8 + 7) * 4 + 2] = 0x77ff
+  halves[(0 * 8 + 1) * 4] = 0x8400
+  expect(strayPixels(halves, 8).map(({ left, top }) => [left, top])).toEqual([
+    [2, 2],
+    [5, 1],
+    [7, 0],
+  ])
 })

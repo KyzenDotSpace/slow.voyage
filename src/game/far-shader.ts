@@ -74,10 +74,10 @@ const isSheer = ({ sheer }: FarTraits) => sheer < 1
 const farVaryings = (traits: FarTraits) => `varying vec2 fieldPosition;
 varying vec3 fieldNormal;
 varying float fieldHeight;
-varying vec2 fieldRoad;
-varying vec4 fieldWideNear;
-varying vec4 fieldWideBroad;
-${traits.wooded ? 'varying float fieldGroveCover;\n' : ''}${traits.snowy || traits.sanded || isSheer(traits) ? 'varying vec3 fieldWideCover;\n' : ''}${isSheer(traits) ? 'varying vec4 fieldWideSheer;\n' : ''}`
+centroid varying vec2 fieldRoad;
+centroid varying vec4 fieldWideNear;
+centroid varying vec4 fieldWideBroad;
+${traits.wooded ? 'centroid varying float fieldGroveCover;\n' : ''}${traits.snowy || traits.sanded || isSheer(traits) ? 'centroid varying vec3 fieldWideCover;\n' : ''}${isSheer(traits) ? 'centroid varying vec4 fieldWideSheer;\n' : ''}`
 
 const sheerFront = ([wide = 0, tall = 0]: readonly number[], offset: string) =>
   `sheerAt(vec2(fieldPosition.x, fieldHeight) * vec2(${sized(wide)}, ${sized(tall)}) + ${offset}, vec2(0.0))`

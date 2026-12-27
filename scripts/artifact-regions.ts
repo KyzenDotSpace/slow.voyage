@@ -41,6 +41,26 @@ export function stillAhead(before: Look, after: Look) {
   return image
 }
 
+export const strayRule = { below: 0x211f, above: 0x63d0 }
+
+export function strayPixels(halves: Uint16Array, width: number): Region[] {
+  const strays: Region[] = []
+  for (let at = 0; at * 4 < halves.length; at++) {
+    let strength = 0
+    for (let channel = 0; channel < 3; channel++) {
+      const bits = halves[at * 4 + channel] as number
+      const size = bits & 0x7fff
+      if (size > (bits & 0x8000 ? strayRule.below : strayRule.above))
+        strength = Math.max(strength, size)
+    }
+    if (!strength) continue
+    const row = Math.floor(at / width)
+    const top = halves.length / 4 / width - 1 - row
+    strays.push({ left: at % width, top, width: 1, height: 1, pixels: 1, strength })
+  }
+  return strays
+}
+
 export const crawlRule = { cell: 8, channel: 40, share: 0.2, cells: 2 }
 
 export function crawlingRegions(

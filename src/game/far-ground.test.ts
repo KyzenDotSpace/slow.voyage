@@ -47,7 +47,9 @@ test('only ground and trees beyond the last road tiles are lowered', () => {
 
 test('the view ends before the far plane of the camera', async () => {
   const engine = await Bun.file(new URL('./engine.ts', import.meta.url)).text()
-  const far = Number(engine.match(/new THREE\.PerspectiveCamera\(68, 1, 0\.1, (\d+)\)/)?.[1])
+  const far = Number(
+    engine.match(/new THREE\.PerspectiveCamera\(68, 1, nearestSight, (\d+)\)/)?.[1],
+  )
   expect(far).toBeGreaterThan(openLayout.reach)
 })
 
