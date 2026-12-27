@@ -16,14 +16,16 @@
 | 29 land/29-glow | eb464849c817 | af8a76d9a8c3d285e1932baba2c76f266f77d58c | 5493 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 | 24 land/24-old-browser | 8906bdfde2a4 | 08b577cc00e0e41f4044d700bef51c3800b96b7e | 5145 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
 | 25 land/25-hold | da19068cc0a3 | 604047e6afc10964b9e117a00a22b007e3bfe86b | 5245 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 26 land/26-ground | 0a2b0f893476 | 412f8c40d589d733389bf1c95f62dce9936c4524 | 5392 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 
 A count stands in the table only when that run has ended.
 
-- The stack was put into another order twice while the checks ran. So some steps stand in the table under an old and a new name. Rows with the same tree hold the same files.
+- The stack was put into another order several times while the checks ran. So some steps stand in the table under an old and a new name. Rows with the same tree hold the same files.
 - A branch that was only moved onto a newer main, with the same tree as a row here, is not checked again. land/23-long-drive moved to 0d712632ab62 in this way.
 - On main now with the tree that was checked here: land/21-blur as #461, land/22-corner as #462 and land/23-long-drive as #463.
 - land/24-old-browser went to main as #464 before its check here had ended. The check then passed, and the tree on main is the same.
-- The steps after it are new trees, because that change is in them now. So they are checked again, as land/25-hold, land/26-ground and so on.
+- The steps after it are new trees, because that change is in them now. So they are checked again, as land/25-hold and land/26-ground.
+- Then the stack came without the step hold: land/25-ground, land/26-woods, land/27-last-pass, land/28-sun-shafts and land/29-fewer-passes. These are new trees too and are checked in this order. This is the newest order.
 - The branches are checked one after the other as they come. A line is added when its check has ended.
 
 ## Failures
