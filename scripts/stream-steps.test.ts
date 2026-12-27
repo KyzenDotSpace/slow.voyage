@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { countOver, nameSteps, quietSteps } from './stream-steps'
+import { collectionsIn, countOver, nameSteps, quietSteps, withoutCollections } from './stream-steps'
 
 test('every pause is named after the builder it sits in', () => {
   const source = [
@@ -21,7 +21,7 @@ test('every pause is named after the builder it sits in', () => {
 test('the quickest round of each step is kept', () => {
   const round = (spent: number[], names = ['a', 'b']) => ({
     names,
-    log: { names: [0, 1, 0], spent },
+    log: { names: [0, 1, 0], spent, frames: [0, 0, 0] },
   })
   const table = quietSteps([round([5000, 900, 300]), round([1500, 2500, 400])])
   expect(table).toEqual([
@@ -33,4 +33,34 @@ test('the quickest round of each step is kept', () => {
 
 test('frames over a limit are counted', () => {
   expect(countOver([10, 16.7, 16.8, 51], 16.7)).toBe(2)
+})
+
+test('a collection of memory is taken off the innermost step it fell into', () => {
+  const event = (name: string, ph: string, at: number, dur?: number, tid = 7) => ({
+    name,
+    ph,
+    ts: 1000 + at,
+    tid,
+    ...(dur === undefined ? {} : { dur }),
+  })
+  const collections = collectionsIn([
+    event('MinorGC', 'X', 9000, 3000),
+    event('MajorGC', 'E', 26000),
+    event('MajorGC', 'B', 21000),
+    event('MinorGC', 'X', 9000, 3000, 8),
+    event('drive', 'I', 0),
+  ])
+  expect(collections).toEqual([
+    { began: 9, spent: 3 },
+    { began: 21, spent: 5 },
+  ])
+  const noticed = [
+    { index: 0, began: 8, whole: 10 },
+    { index: 1, began: 8.5, whole: 4 },
+    { index: 2, began: 20, whole: 7 },
+  ]
+  expect(withoutCollections([6000, 4000, 7000, 900], noticed, collections)).toEqual([
+    6000, 1000, 2000, 900,
+  ])
+  expect(collectionsIn([event('MinorGC', 'X', 9000, 3000)])).toEqual([])
 })

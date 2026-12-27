@@ -130,6 +130,7 @@ export class RoamingMeadow {
     this.rows.fill(Number.NaN)
     this.filled.fill(0)
     this.part = null
+    this.ahead.drop()
     this.sendWhole()
     for (let index = 0; index < this.capacity; index++) this.mesh.setMatrixAt(index, this.hidden)
     this.mesh.instanceMatrix.needsUpdate = true
@@ -177,9 +178,12 @@ export class RoamingMeadow {
     this.anchor = next
     this.mesh.position.z = -next
     const live = this.mesh.instanceMatrix
+    const twin = this.ahead.take(live, next)
+    if (twin) {
+      this.mesh.instanceMatrix = twin
+      return this.listen(twin)
+    }
     this.shift(live.array, shift)
-    this.mesh.instanceMatrix = this.ahead.swap(live, this.capacity)
-    if (this.mesh.instanceMatrix !== live) return this.listen(this.mesh.instanceMatrix)
     this.sendWhole()
     live.needsUpdate = true
   }

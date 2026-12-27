@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { atmosphereProfile } from './atmosphere'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { originLayout, originSteps } from './origin'
-import { bedDepth, ShoreDepth, shoreMap, touchesShore, waterEdge } from './shore-depth'
+import { bedDepth, ShoreDepth, shoreAhead, shoreMap, touchesShore, waterEdge } from './shore-depth'
 import { uploads } from './upload-desk'
 import {
   bankTone,
@@ -790,4 +790,60 @@ test('a shore map that moves sideways takes its bytes out of the budget of that 
   expect(sentBeside(1 + cell, 1 + cell)).toBeLessThan(150_000)
   shore.dispose()
   uploads.clear()
+})
+
+test('the shore map looks ahead so that a new line is read before it is needed', () => {
+  let calls = 0
+  const height = (x: number, s: number) => {
+    calls++
+    return Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
+  }
+  const seen = new ShoreDepth(height)
+  const plain = new ShoreDepth(height)
+  const drive = (shore: ShoreDepth, frame: number) =>
+    shore.update(Math.sin(frame / 90) * 60, frame * 1.16)
+  let late = 0
+  let all = 0
+  for (let frame = 0; frame < 900; frame++) {
+    calls = 0
+    drive(seen, frame)
+    if (frame) late += calls
+    calls = 0
+    seen.foresee()
+    expect(calls).toBeLessThanOrEqual(shoreAhead.cells)
+    calls = 0
+    drive(plain, frame)
+    if (frame) all += calls
+  }
+  expect(late).toBeLessThan(all / 5)
+  expect(seen.baked()).toEqual(plain.baked())
+  seen.dispose()
+  plain.dispose()
+})
+
+test('the shore map waits one frame when the origin steps, and shows the same afterwards', () => {
+  const height = (x: number, s: number) => Math.sin(x * 0.03) * 0.25 + Math.cos(s * 0.023) * 0.2
+  const steps = originSteps.value
+  const water = new Water(new THREE.Scene(), height)
+  const shore = water.shore as ShoreDepth
+  try {
+    water.update(0, 1000, 0)
+    const center = shore.center.clone()
+    originSteps.value += 1
+    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
+    expect(shore.center).toEqual(center)
+    water.update(shoreMap.cell, 1000 + shoreMap.cell, 0)
+    const plain = new ShoreDepth(height)
+    plain.update(shoreMap.cell, 1000 + shoreMap.cell)
+    expect(shore.center).toEqual(plain.center)
+    expect(shore.baked().data).toEqual(plain.baked().data)
+    originSteps.value += 1
+    water.update(500, 9000, 0)
+    plain.update(500, 9000)
+    expect(shore.center).toEqual(plain.center)
+    plain.dispose()
+  } finally {
+    originSteps.value = steps
+    water.dispose()
+  }
 })

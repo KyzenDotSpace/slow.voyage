@@ -13,6 +13,7 @@ import { CastSight } from './cast-sight'
 import type { Creature } from './creatures'
 import { castShapes, castStep, leanSoon } from './far-cast'
 import type { Member, Placed, Stage } from './life'
+import { paced } from './paced'
 import { shadowLayer } from './shadow-layer'
 import { modelLoader } from './steady-load'
 
@@ -104,7 +105,7 @@ export function stridePace(root: THREE.Object3D, clip: THREE.AnimationClip, samp
     mixer.setTime((clip.duration * index) / samples)
     root.updateMatrixWorld(true)
     for (const [bone, path] of paths.entries())
-      path.push((bones[bone] as THREE.Bone).getWorldPosition(new THREE.Vector3()))
+      path.push(new THREE.Vector3().setFromMatrixPosition((bones[bone] as THREE.Bone).matrixWorld))
   }
   mixer.stopAllAction()
   mixer.uncacheRoot(root)
@@ -448,52 +449,71 @@ export class Cast implements Stage {
   }
   private load(source: (typeof sources)[number]) {
     modelLoader().load(source.url, (file) => {
-      if (this.disposed) return
-      const { height: tall, base } = standing(file.scene)
-      const clips = file.animations.some((clip) => clip.name === 'Idle')
-        ? file.animations
-        : [...file.animations, restClip(file.scene, 'Idle')]
-      file.scene.traverse((part) => {
-        if (!(part instanceof THREE.Mesh)) return
-        part.castShadow = true
-        part.receiveShadow = true
-        part.frustumCulled = false
-        for (const material of Array.isArray(part.material) ? part.material : [part.material])
-          if (material instanceof THREE.MeshStandardMaterial) {
-            material.metalness = 0
-            material.roughness = 0.88
-            material.color.multiplyScalar(source.glow ?? 1)
-          }
-      })
-      fuseParts(file.scene)
-      const list = this.templates.get(source.kind) ?? []
-      const scale = tall > 0 ? source.height / tall : 1
-      const span = Math.max(...boundsOf(file.scene).getSize(new THREE.Vector3()).toArray())
-      file.scene.traverse((part) => {
-        if (part instanceof THREE.SkinnedMesh)
-          leanSoon(part.geometry, span * scale, () => !this.disposed)
-      })
-      const pace = new Map<string, number>()
-      for (const clip of clips)
-        if (clip.name === 'Walk' || clip.name === 'Run')
-          pace.set(clip.name, stridePace(file.scene, clip) * scale)
-      const template: Template = {
-        scene: file.scene,
-        clips,
-        scale,
-        reach: reachOf(file.scene),
-        pace,
-        base,
-        share: source.share ?? 1,
-        order: sources.indexOf(source),
-      }
-      list.push(template)
-      list.sort((a, b) => a.order - b.order)
-      this.templates.set(source.kind, list)
-      const rehearsal = this.actor(template, 0).root
-      this.warm?.(rehearsal)
-      rehearsal.visible = false
+      void paced(this.prepare(source, file))
     })
+  }
+  private *prepare(
+    source: (typeof sources)[number],
+    file: { scene: THREE.Group; animations: THREE.AnimationClip[] },
+  ) {
+    if (this.disposed) return
+    const { scene, animations } = file
+    const { height: tall, base } = standing(scene)
+    yield
+    const clips = animations.some((clip) => clip.name === 'Idle')
+      ? animations
+      : [...animations, restClip(scene, 'Idle')]
+    scene.traverse((part) => {
+      if (!(part instanceof THREE.Mesh)) return
+      part.castShadow = true
+      part.receiveShadow = true
+      part.frustumCulled = false
+      for (const material of Array.isArray(part.material) ? part.material : [part.material])
+        if (material instanceof THREE.MeshStandardMaterial) {
+          material.metalness = 0
+          material.roughness = 0.88
+          material.color.multiplyScalar(source.glow ?? 1)
+        }
+    })
+    fuseParts(scene)
+    yield
+    const scale = tall > 0 ? source.height / tall : 1
+    const span = Math.max(...boundsOf(scene).getSize(new THREE.Vector3()).toArray())
+    const geometries: THREE.BufferGeometry[] = []
+    scene.traverse((part) => {
+      if (part instanceof THREE.SkinnedMesh) geometries.push(part.geometry)
+    })
+    for (const geometry of geometries) {
+      yield
+      leanSoon(geometry, span * scale, () => !this.disposed)
+    }
+    yield
+    const pace = new Map<string, number>()
+    for (const clip of clips)
+      if (clip.name === 'Walk' || clip.name === 'Run') {
+        pace.set(clip.name, stridePace(scene, clip) * scale)
+        yield
+      }
+    const reach = reachOf(scene)
+    yield
+    if (this.disposed) return
+    const template: Template = {
+      scene,
+      clips,
+      scale,
+      reach,
+      pace,
+      base,
+      share: source.share ?? 1,
+      order: sources.indexOf(source),
+    }
+    const rehearsal = this.actor(template, 0).root
+    const list = this.templates.get(source.kind) ?? []
+    list.push(template)
+    list.sort((a, b) => a.order - b.order)
+    this.templates.set(source.kind, list)
+    this.warm?.(rehearsal)
+    rehearsal.visible = false
   }
   has(kind: Creature) {
     this.request(kind)
