@@ -1,4 +1,5 @@
 import { type Boulder, boulderLayout, clump, dressed, openStones, thicket } from './boulders'
+import { canyonTalusSteps } from './canyon-talus'
 import { latticeValue } from './field'
 import { landscapeProfiles } from './landscapes'
 import { roadCoordinates, roadLayout, roadPoint } from './road'
@@ -102,7 +103,9 @@ export function* cuttingSteps(
     }
   }
   yield
-  return yield* openStones(world, [...list, ...dressed(world, covered)])
+  const beside = yield* openStones(world, [...list, ...dressed(world, covered)])
+  if (world.settings.landscape !== 'canyon') return beside
+  return [...beside, ...(yield* canyonTalusSteps(world, start, length))]
 }
 
 function footScree(world: World, s: number, side: number, base: number, rng: () => number) {
