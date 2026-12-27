@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { atmosphereProfile, dayCycle } from './atmosphere'
 import { plantGrade, shadePlant } from './boulders'
 import {
+  barkLight,
   barkTone,
   eveningTone,
   groundLightLeft,
@@ -156,7 +157,21 @@ test('only a landscape that uses the extra leaf sums has them in its shader text
       ...compiled(material),
     }))
   }
-  const shared = [foliage.treeMaterial, foliage.dustMaterial].map(compiled)
+  const restore = (source: string, look: keyof typeof leafLooks) => {
+    let restored = source
+    for (const [from, to] of [...leafLooks[look]].reverse()) {
+      const before = to.endsWith(from)
+      const added = before ? to.slice(0, -from.length) : to
+      expect(restored.split(added)).toHaveLength(2)
+      restored = restored.replace(added, () => (before ? '' : from))
+    }
+    return restored
+  }
+  const wood = [foliage.treeMaterial, foliage.dustMaterial].map(compiled)
+  const shared = wood.map((shader) => ({
+    ...shader,
+    fragmentShader: restore(shader.fragmentShader, 'shared'),
+  }))
   for (const { fragmentShader } of shared) {
     expect(fragmentShader).toContain('uniform vec3 leafTone;')
     expect(fragmentShader).toContain('uniform vec3 leafTurned;')
@@ -174,16 +189,9 @@ test('only a landscape that uses the extra leaf sums has them in its shader text
           : 'open',
     )
     for (const [index, own] of read(id).entries()) {
-      let restored = own.fragmentShader
-      for (const [from, to] of [...leafLooks[look]].reverse()) {
-        const before = to.endsWith(from)
-        const added = before ? to.slice(0, -from.length) : to
-        expect(restored.split(added)).toHaveLength(2)
-        restored = restored.replace(added, () => (before ? '' : from))
-      }
-      expect(restored).toBe(shared[index]?.fragmentShader ?? '')
+      expect(restore(own.fragmentShader, look)).toBe(shared[index]?.fragmentShader ?? '')
       expect(own.vertexShader).toBe(shared[index]?.vertexShader ?? '')
-      if (look === 'shared') expect(own.fragmentShader).toBe(shared[index]?.fragmentShader ?? '')
+      if (look === 'shared') expect(own.fragmentShader).toBe(wood[index]?.fragmentShader ?? '')
       if (look === 'open') expect(own.fragmentShader).not.toContain('leafTone.')
       expect(keys.get(own.key) ?? own.fragmentShader).toBe(own.fragmentShader)
       keys.set(own.key, own.fragmentShader)
@@ -437,4 +445,32 @@ test('at dusk a dry plant gives up the lift that was chosen for noon, and the wi
       expect(plantHigh.value.toArray()).toEqual(high.toArray())
     }
   }
+})
+
+test('sky and ground light the shaded bark of the forest and the jungle and of nothing else', () => {
+  const foliage = new Foliage('summer')
+  for (const id of landscapeIds) {
+    foliage.grade(leafageOf(landscapeProfiles[id]))
+    for (const material of [foliage.treeMaterial, foliage.dustMaterial]) {
+      const { fragmentShader } = compiled(material)
+      const lit = fragmentShader.indexOf('outgoingLight += max(reflectedLight.indirectDiffuse *')
+      expect(lit > 0).toBe(id === 'forest' || id === 'jungle')
+      if (lit < 0) continue
+      const line = fragmentShader.slice(lit, fragmentShader.indexOf('\n', lit))
+      expect(line).toContain('- reflectedLight.directDiffuse, vec3(0.0))')
+      expect(line).toContain('(1.0 - max(foliageLeaf, foliageTurned)) * barkRidge')
+      expect(line).not.toContain('texture')
+      expect(lit).toBeGreaterThan(
+        fragmentShader.indexOf('outgoingLight = mix(outgoingLight, foliageDirect'),
+      )
+    }
+  }
+  foliage.dispose()
+  const lift = (albedo: number) => {
+    const ridge = albedo / barkLight.ridge
+    return (barkLight.gain * ridge) / (1 + ridge ** 4)
+  }
+  expect(lift(0.06)).toBeGreaterThan(1.5)
+  expect(lift(0.06)).toBeGreaterThan(lift(0.03) * 1.5)
+  expect(lift(0.25)).toBeLessThan(0.3)
 })

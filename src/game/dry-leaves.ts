@@ -31,8 +31,20 @@ export const oliveSwaps: Swaps = [
   [` * ${barkTone.toFixed(2)} * mix(vec3(`, ' * stemTone.a * mix(vec3('],
 ]
 
+export const barkLight = { gain: 2.8, ridge: 0.08, tone: [1.1, 1, 0.85] } as const
+
+export const barkSwaps: Swaps = [
+  [
+    'float foliageDim =',
+    `float barkRidge = diffuseColor.g * ${(1 / barkLight.ridge).toFixed(1)};
+float barkPale = barkRidge * barkRidge;
+outgoingLight += max(reflectedLight.indirectDiffuse * ${barkLight.gain.toFixed(2)} - reflectedLight.directDiffuse, vec3(0.0)) * vec3(${barkLight.tone.map((value) => value.toFixed(2)).join(', ')}) * ((1.0 - max(foliageLeaf, foliageTurned)) * barkRidge / (1.0 + barkPale * barkPale));
+float foliageDim =`,
+  ],
+]
+
 export const leafLooks = {
-  shared: [],
+  shared: barkSwaps,
   open: groundSwaps,
   dry: [...groundSwaps, ...oliveSwaps],
 } as const satisfies Record<string, Swaps>

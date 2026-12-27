@@ -143,6 +143,7 @@ import type { TrunkIndex } from './trunk-index'
 import { poleSolid, utilitySteps, wireMaterial } from './utility'
 import {
   cragSteps,
+  fallsBarPlants,
   prepareWaterfalls,
   readyWaterfalls,
   waterfallClearing,
@@ -955,6 +956,7 @@ export class Terrain {
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
     yield
     const spared = (x: number, s: number) => waterfallClearing(falls, x, s)
+    const wet = (x: number, s: number) => fallsBarPlants(falls, x, s)
     const unbuilt = (x: number, s: number) =>
       !keptClear(this.world, x, s) &&
       !farmClearing(this.world, x, s) &&
@@ -1119,7 +1121,7 @@ export class Terrain {
       const planted = yield* sift(
         flora,
         (plant) =>
-          !spared(plant.x, plant.s) &&
+          !wet(plant.x, plant.s) &&
           unbuilt(plant.x, plant.s) &&
           !scattered.some(
             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
@@ -1161,7 +1163,7 @@ export class Terrain {
         canopyReach * 2,
         groundLayout.tileLength,
       ),
-      (tree) => !spared(tree.x, tree.s) && unbuilt(tree.x, tree.s),
+      (tree) => !wet(tree.x, tree.s) && unbuilt(tree.x, tree.s),
       tileStreaming.clearBatch,
     )
     yield
@@ -1209,7 +1211,7 @@ export class Terrain {
     yield
     const thicket = yield* sift(
       [...hedges, ...scrubs],
-      (shrub) => !spared(shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
+      (shrub) => !wet(shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
       tileStreaming.treeBatch,
     )
     yield

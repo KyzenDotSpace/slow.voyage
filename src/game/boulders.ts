@@ -17,6 +17,7 @@ import {
 } from './lean-plants'
 import { lightened, simplifierReady } from './light-model'
 import { nextOrigin } from './origin'
+import { roundCrown } from './plant-crown'
 import { roadCoordinates, roadPoint } from './road'
 import { clearOfRoad, stoneReach } from './road-clearance'
 import {
@@ -1376,6 +1377,10 @@ export class Boulders {
       part.geometry.translate(-(box.min.x + box.max.x) / 2, 0, -(box.min.z + box.max.z) / 2)
       if (!rock) {
         part.geometry.computeVertexNormals()
+        if (kind.crown && part.material.alphaTest > 0) {
+          roundCrown(part.geometry, kind.crown)
+          part.material.alphaTest = kind.crown.cut
+        }
         part.light = lightened(part.geometry, kind.size[1])
       }
     }

@@ -1,12 +1,12 @@
 {
   "alpine": {
-    "waterfalls": "d9e5faf8",
+    "waterfalls": "5cfa8097",
     "open tile 3": "494e1a3b",
     "tunnel tile 71": "fe8cfb92",
     "bridge tile 108": "fa119435",
-    "landmark tile 7": "3937915a",
+    "landmark tile 7": "06eb07ef",
     "farm tile 79": "5d52281c",
-    "waterfall tile 62": "411efd86",
+    "waterfall tile 62": "26e0479f",
     "ground node": "f769c155",
     "scenery node": "ed259b81",
     "garage": "83e28fc5"
@@ -32,24 +32,24 @@
     "garage": "eec2ba93"
   },
   "fjord": {
-    "waterfalls": "e23e8d19",
+    "waterfalls": "dcd56acb",
     "open tile 3": "e8acbc0e",
     "bridge tile 66": "9bd41a55",
     "tunnel tile 314": "0aa4b8e3",
     "landmark tile 8": "3531e4df",
     "farm tile 13": "7691e197",
-    "waterfall tile 22": "8c8d8943",
+    "waterfall tile 22": "5cdb862c",
     "ground node": "825b717e",
     "scenery node": "cd9eb9ec",
     "garage": "2b37fea1"
   },
   "forest": {
-    "waterfalls": "8e4b15a8",
+    "waterfalls": "b3753627",
     "open tile 3": "7bcbb15d",
     "tunnel tile 104": "50ef10b3",
     "bridge tile 189": "c76ab378",
     "landmark tile 6": "22d5e55c",
-    "waterfall tile 17": "f7238af0",
+    "waterfall tile 17": "5a671b6b",
     "ground node": "a6801932",
     "scenery node": "3d8f8792",
     "garage": "35f51403"
@@ -65,12 +65,12 @@
     "garage": "e9000c81"
   },
   "jungle": {
-    "waterfalls": "913dcd36",
-    "open tile 3": "da792ca8",
+    "waterfalls": "a7a5f004",
+    "open tile 3": "856ecf26",
     "bridge tile 65": "aacea9bf",
     "tunnel tile 143": "c859e568",
     "landmark tile 8": "f94f15cf",
-    "waterfall tile 77": "76226568",
+    "waterfall tile 77": "2c86afe5",
     "ground node": "8071f471",
     "scenery node": "cd3de46b",
     "garage": "2e4f5583"
