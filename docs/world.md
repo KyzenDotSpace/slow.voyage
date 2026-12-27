@@ -869,6 +869,10 @@ landscape still loads the same number of programs:
   Noon and sunset are untouched. `kinds` and `olive` are off unless set. A landscape
   with its own `leafage` but no `fill` gets `openGroundLight`, so the middle of an
   open crown is not black at noon; the forest and the jungle get none.
+- `calm` is the share of the hue between single plants that a tree picture keeps
+  outside autumn. The leaf shader squares that hue on leaves it takes for turned
+  ones, and dull olive leaves are among them, so without it one tree is yellow and
+  the next one pink.
 - `variety` spreads single plants from yellow olive to blue grey, with most near
   the middle. `crowded` darkens a crown by how closely its neighbours stand.
   Autumn leaves drop the blue side of the spread, so rust never turns mauve.

@@ -292,6 +292,71 @@ test('each tree kind of a dry landscape has a colour of its own, and conifers st
   }
 })
 
+const share = (from: number, to: number, value: number) => {
+  const reach = Math.min(1, Math.max(0, (value - from) / (to - from)))
+  return reach * reach * (3 - 2 * reach)
+}
+
+const photos = {
+  desert: [
+    [0.065, 0.054, 0.015],
+    [0.11, 0.089, 0.058],
+    [0.07, 0.06, 0.012],
+    [0.084, 0.072, 0.012],
+  ],
+  canyon: [
+    [0.108, 0.131, 0.039],
+    [0.12, 0.135, 0.047],
+    [0.078, 0.067, 0.03],
+    [0.079, 0.066, 0.035],
+  ],
+} as const
+
+test.each(dry)(
+  'no dry tree of the %s is pink beside a yellow one, and each kind keeps its middle colour',
+  (id) => {
+    const leafage = leafageIn(id)
+    const relief = evergreenRelief(null)
+    const { tone, turned } = paleTones(leafage)
+    for (const [variant, [red, green, blue]] of photos[id].entries()) {
+      const leaf = share(0, 0.2, (green - Math.max(red * 0.98, blue * 1.15)) / green)
+      const taken = share(0.7, 0.88, 1 - blue / red + tone[3]) * (1 - leaf)
+      const redness = (look: typeof leafage) =>
+        Array.from({ length: 2000 }, (_, index) => {
+          const plant = { variant, x: (index * 37.7) % 900, s: index * 13.1 }
+          const tint = sownTint(new THREE.Color(), plant, 1, 0, look, relief, 'summer')
+          const [r, g, b] = [red * tint.r, green * tint.g, blue * tint.b]
+          const grey = 0.3 * r + 0.59 * g + 0.11 * b
+          const kept = (value: number) => grey + (value - grey) * look.keep
+          const own = (channel: 0 | 1) => tone[channel] + (turned[channel] - tone[channel]) * taken
+          const squared = 1 + ((tint.r / tint.g) ** 2 - 1) * taken
+          return ((kept(r) * own(0)) / (kept(g) * own(1))) * squared
+        }).sort((a, b) => a - b)
+      const now = redness(leafage)
+      const loose = redness({ ...leafage, calm: undefined })
+      const at = (values: number[], part: number) => values[Math.floor(part * 1999)] ?? 0
+      expect(at(now, 0.95)).toBeLessThan(1.75)
+      expect(at(now, 0.95) / at(now, 0.05)).toBeLessThan(1.8)
+      expect(at(now, 0.95) / at(now, 0.05)).toBeGreaterThan(1.2)
+      expect(Math.abs(at(now, 0.5) / at(loose, 0.5) - 1)).toBeLessThan(0.04)
+    }
+  },
+)
+
+test('autumn keeps the whole spread of a turned tree, and no other landscape is calmed', () => {
+  const relief = evergreenRelief(null)
+  for (const id of dry) {
+    const leafage = leafageIn(id)
+    for (let index = 0; index < 50; index++) {
+      const plant = { variant: 0, x: index * 37.7, s: index * 13.1 }
+      const tint = (look: typeof leafage) =>
+        sownTint(new THREE.Color(), plant, 1, 0, look, relief, 'autumn').toArray()
+      expect(tint(leafage)).toEqual(tint({ ...leafage, calm: undefined }))
+    }
+  }
+  for (const id of open) expect(leafageIn(id).calm).toBeUndefined()
+})
+
 const leftAt = (daylight: Settings['daylight'], clock = 0) =>
   groundLightLeft(atmosphereProfile({ ...defaults, daylight }, clock).dim)
 

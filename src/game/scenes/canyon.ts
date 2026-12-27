@@ -556,6 +556,7 @@ export const canyon: Scene = {
       leafyBush: [1.42, 1.34, 1.26],
       conifer: [2.6, 2.1, 1.75],
     },
+    calm: { bush: 0.35, leafyBush: 0.35 },
     olive: 0.3,
     fill: 1,
     variety: [0.12, 0.2],

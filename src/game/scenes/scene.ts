@@ -29,6 +29,7 @@ export interface Leafage {
   shrub: Tone
   stem?: Tone
   kinds?: Partial<Record<TreeSlot, Tone>>
+  calm?: Partial<Record<TreeSlot, number>>
   olive?: number
   fill?: number
   variety: readonly [warm: number, cool: number]
