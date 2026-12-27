@@ -206,6 +206,17 @@ export function standIn(part: THREE.Mesh, material: THREE.Material) {
   return twin as THREE.Mesh
 }
 
+export function cabinParts(cabin: THREE.Object3D, mirrored: boolean) {
+  const parts = new Map<THREE.Material, THREE.Mesh>()
+  cabin.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return
+    for (const material of [part.material].flat() as THREE.Material[])
+      if (!parts.has(material) && !(mirrored && mirrorsLive(material)))
+        parts.set(material, standIn(part, material))
+  })
+  return parts.values()
+}
+
 export function reflectiveParts(root: THREE.Object3D) {
   const parts = new Map<THREE.MeshStandardMaterial, THREE.Group>()
   root.traverse((part) => {

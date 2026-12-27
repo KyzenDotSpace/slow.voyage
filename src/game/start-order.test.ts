@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
+import * as THREE from 'three'
 import { MirrorWarmup, warmthPace } from './mirror-warmup'
-import { openDrive } from './start-order'
+import { SectionBatch } from './section-batch'
+import { drawnParts, oneEachIdle, openDrive } from './start-order'
 
 function deferred() {
   let release = () => {}
@@ -85,4 +87,62 @@ test('a drive closed while loading neither draws nor opens', async () => {
   expect(await openDrive(recorded(log, () => true))).toBe(false)
   expect(log).not.toContain('draw')
   expect(log).not.toContain('open')
+})
+
+function visited(parts: THREE.Object3D) {
+  const seen: THREE.Object3D[] = []
+  parts.traverse((part) => seen.push(part))
+  return seen
+}
+
+test('a road section asks for the program of its batch and never for one of its own', () => {
+  const scene = new THREE.Scene()
+  const material = new THREE.MeshStandardMaterial()
+  const section = new THREE.Group()
+  const shape = new THREE.BoxGeometry()
+  shape.clearGroups()
+  const mesh = new THREE.Mesh(shape, material)
+  section.add(mesh)
+  scene.add(section)
+  const sections = new SectionBatch(scene)
+  sections.adopt(mesh)
+  sections.update()
+  const asked = visited(drawnParts(scene))
+  expect(asked).not.toContain(mesh)
+  for (const batch of sections.drawn) expect(asked).toContain(batch)
+  expect(sections.drawn).toHaveLength(1)
+  sections.dispose()
+  expect(visited(drawnParts(scene))).toContain(mesh)
+})
+
+test('hidden parts are asked for ahead, the parts for later and the lamps are not', () => {
+  const scene = new THREE.Scene()
+  const cabin = new THREE.Group()
+  const seat = new THREE.Mesh()
+  const signal = new THREE.Mesh()
+  signal.visible = false
+  cabin.add(seat)
+  scene.add(cabin, signal, new THREE.PointLight())
+  expect(visited(drawnParts(scene, cabin))).toContain(signal)
+  expect(visited(drawnParts(scene, cabin))).not.toContain(seat)
+  expect(visited(drawnParts(scene))).toContain(seat)
+  const lamps: THREE.Object3D[] = []
+  drawnParts(scene).traverseVisible((part) => lamps.push(part))
+  expect(lamps).toHaveLength(0)
+})
+
+test('late programs are asked for one in each idle turn and stop with the game', async () => {
+  const log: string[] = []
+  let going = true
+  const jobs = ['a', 'b', 'c'].map((name) => () => {
+    log.push(name)
+    if (name === 'b') going = false
+  })
+  const rest = async () => {
+    log.push('rest')
+  }
+  expect(await oneEachIdle(jobs, () => going, rest)).toBe(false)
+  expect(log).toEqual(['rest', 'a', 'rest', 'b', 'rest'])
+  going = true
+  expect(await oneEachIdle(jobs.slice(0, 1), () => going, rest)).toBe(true)
 })

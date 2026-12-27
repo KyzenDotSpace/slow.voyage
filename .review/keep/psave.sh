@@ -1,0 +1,2 @@
+cd "$1/pdev" && git add -A src && mkdir -p .review/keep && cp $1/keep/programs.ts $1/keep/list.ts $1/keep/near.ts $1/keep/psave.sh .review/keep/ && git add -f .review/keep && tree=$(git write-tree) && git reset -q -- .review && rm -rf .review
+id=$(git commit-tree $tree -p origin/land/29-fewer-passes -m "Safety copy") && timeout 100 git push -qf origin "$id:refs/heads/work/program-share-save" && echo saved $id

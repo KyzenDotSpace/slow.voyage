@@ -1053,16 +1053,42 @@ void main() {
     material.uniforms.texel?.value.set(1 / source.width, 1 / source.height)
   }
 
+  private stages(): [THREE.ShaderMaterial, THREE.WebGLRenderTarget][] {
+    return [
+      [this.shrink, this.quarter],
+      [this.gather, this.quarter],
+      [this.blur, this.shade],
+      [this.rays.march, this.shade],
+      [this.veil, this.rough.target],
+      [this.soften, this.rough.target],
+      [this.table.material, this.table.target],
+      [this.clouds.material, this.clouds.target],
+    ]
+  }
+
+  askSteps(): (() => void)[] {
+    const shape = new THREE.BufferGeometry()
+    shape.setAttribute('position', new THREE.Float32BufferAttribute(new Array(9).fill(0), 3))
+    shape.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(6).fill(0), 2))
+    const ask = (part: THREE.Object3D, target: THREE.WebGLRenderTarget | null) => () => {
+      const held = this.renderer.getRenderTarget()
+      this.renderer.setRenderTarget(target)
+      this.renderer.compile(part, this.flat)
+      this.renderer.setRenderTarget(held)
+    }
+    return [
+      ...this.stages().map(([material, target]) => ask(new THREE.Mesh(shape, material), target)),
+      ask(this.patches, this.levels),
+      ask(new THREE.Mesh(shape, this.develop), null),
+    ]
+  }
+
   warm() {
     const renderer = this.renderer
     const reset = renderer.info.autoReset
     renderer.info.autoReset = false
-    for (const material of [this.shrink, this.gather]) this.draw(material, this.quarter)
-    for (const material of [this.blur, this.rays.march]) this.draw(material, this.shade)
-    for (const material of [this.veil, this.soften]) this.draw(material, this.rough.target)
+    for (const [material, target] of this.stages()) this.draw(material, target)
     this.scatter()
-    this.draw(this.table.material, this.table.target)
-    this.draw(this.clouds.material, this.clouds.target)
     this.develop.colorWrite = false
     this.draw(this.develop, null)
     this.develop.colorWrite = true

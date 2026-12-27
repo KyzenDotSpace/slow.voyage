@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import {
+  cabinParts,
   type LinkingProgram,
   MirrorWarmup,
   mirrorsLive,
@@ -200,4 +201,16 @@ test('only surfaces that show the mirror are compiled, each once, without their 
   expect(body.children).toHaveLength(2)
   expect(body.material).toEqual([paint, chrome])
   expect(badge.parent).toBe(body)
+})
+
+test('a cabin asks once for each material and leaves the mirrored ones to the mirror', () => {
+  const cabin = new THREE.Group()
+  const cloth = new THREE.MeshStandardMaterial()
+  const chrome = new THREE.MeshStandardMaterial({ metalness: 1 })
+  cabin.add(new THREE.Mesh(undefined, cloth), new THREE.Mesh(undefined, cloth))
+  cabin.add(new THREE.Mesh(undefined, chrome))
+  const asked = (mirrored: boolean) =>
+    [...cabinParts(cabin, mirrored)].map(({ material }) => material as THREE.Material)
+  expect(asked(true)).toEqual([cloth])
+  expect(asked(false)).toEqual([cloth, chrome])
 })

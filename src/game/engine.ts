@@ -129,6 +129,7 @@ import { noCallers, noFlyers } from './life-sound'
 import { Minimap, rasterAim, roadGuide } from './minimap'
 import { mapCorner } from './minimap-survey'
 import {
+  cabinParts,
   inSlices,
   type LinkingProgram,
   MirrorWarmup,
@@ -190,7 +191,7 @@ import { chooseTextures, slowLink } from './slow-link'
 import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
-import { openDrive } from './start-order'
+import { drawnParts, oneEachIdle, openDrive } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
 import { shadeTerrain } from './terrain-light'
@@ -369,6 +370,7 @@ export class RoadEngine {
   skids = new SkidMarks()
   discGlow = new DiscGlow()
   calipers = new Calipers()
+  errand: (() => unknown) | null = null
   wake: Wake | null = null
   debris = new FenceDebris()
   horizon = new HorizonTracer()
@@ -1038,10 +1040,12 @@ export class RoadEngine {
       this.renderer.setRenderTarget(pipeline.scene)
     }
     this.onProgress?.(0.9, 'light')
+    const cabin = this.hiddenCabin()
     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
     const opened = await openDrive({
       compile: async () => {
-        const compiled = this.renderer.compileAsync(this.scene, this.camera)
+        const parts = drawnParts(this.scene, this.hiddenCabin())
+        const compiled = this.renderer.compileAsync(parts, this.camera, this.scene)
         this.renderer.setRenderTarget(null)
         await compiled
       },
@@ -1075,7 +1079,10 @@ export class RoadEngine {
     if (this.warmth)
       void this.warmth.settled.then(() => this.warmLowered(warming.group)).finally(warming.dispose)
     else warming.dispose()
-    void this.warmBikes().then(() => this.warmCabins())
+    void this.warmCabin(cabin)
+      .then(() => this.warmSpare())
+      .then(() => this.warmBikes())
+      .then(() => this.warmCabins())
     this.startPrefetch()
     const waiting = () => !this.disposed && !this.started
     void idle()
@@ -1083,25 +1090,34 @@ export class RoadEngine {
       .then(idle)
       .then(() => waiting() && this.audio.prepare(this.settings.volume))
   }
+  hiddenCabin() {
+    if (this.viewMode() === 'cockpit') return null
+    return this.car.group.getObjectByName('cockpit') ?? null
+  }
+  async warmCabin(cabin: THREE.Object3D | null) {
+    if (!cabin || this.software) return
+    const jobs = [...cabinParts(cabin, this.warmth?.busy === true)].map((part) => () => {
+      const target = this.renderer.getRenderTarget()
+      this.renderer.setRenderTarget((this.ultra ?? this.cinema)?.scene ?? null)
+      this.renderer.compile(part, this.camera, this.scene)
+      this.renderer.setRenderTarget(target)
+    })
+    if (!(await oneEachIdle(jobs, () => !this.disposed))) return
+    await this.linkPrograms()
+    this.readyPrograms()
+  }
   sceneSpecimens() {
     const p = this.physics
+    shelterLit(this.calipers.material)
     const warming = specimens([
       ...this.terrain.specimens(),
       ...(this.terrain.boulders?.specimens() ?? []),
       ...this.sectionSpecimens(),
+      { material: this.calipers.material },
     ])
-    const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
-    bare.receiveShadow = true
-    warming.group.add(bare)
     warming.group.position.set(p.x, p.y, -p.s)
     this.scene.add(warming.group)
-    return {
-      group: warming.group,
-      dispose: () => {
-        warming.dispose()
-        bare.geometry.dispose()
-      },
-    }
+    return warming
   }
   async warmAhead(laid: Promise<unknown>) {
     await Promise.race([this.ultraPending, laid])
@@ -1110,7 +1126,7 @@ export class RoadEngine {
     const pipeline = this.ultra ?? this.cinema
     pipeline?.resize()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
-    this.renderer.compile(this.scene, this.camera)
+    this.renderer.compile(drawnParts(this.scene, this.hiddenCabin()), this.camera, this.scene)
     this.renderer.setRenderTarget(null)
     this.renderer.getContext().flush()
     return warming
@@ -1132,9 +1148,7 @@ export class RoadEngine {
     for (const material of [fallMaterial, crossingMaterial, crossingGlow]) prepareBatching(material)
     return [
       { material: fallMaterial, batched: true },
-      { material: crossingGlow },
       { material: crossingGlow, batched: true },
-      { material: crossingMaterial, shadowed: true },
       { material: crossingMaterial, shadowed: true, batched: true },
     ]
   }
@@ -1197,13 +1211,22 @@ export class RoadEngine {
       : null
   }
   judgeUltra() {
-    this.cinema?.warm()
     if (this.qualityChosen) return
     const shown = this.scaleApplied
     this.ultra?.tune(holdPlan.floor)
     const slow = this.probe() > holdPlan.slow
     this.ultra?.tune(shown)
-    if (slow) this.easeQuality('high')
+    if (!slow) return
+    this.cinema?.warm()
+    this.easeQuality('high')
+  }
+  async warmSpare() {
+    const { cinema } = this
+    if (!cinema || !this.ultra) return
+    const going = () => !this.disposed && this.cinema === cinema && this.ultra !== null
+    if (!(await oneEachIdle(cinema.askSteps(), going))) return
+    await this.linkPrograms()
+    this.errand = () => going() && cinema.warm()
   }
   compileAside(group: THREE.Object3D, plain = false) {
     const target = this.renderer.getRenderTarget()
@@ -1874,6 +1897,7 @@ export class RoadEngine {
           if (!this.ultraLate || !this.ultra) return
           this.ultraLate = false
           this.judgeUltra()
+          void this.warmSpare()
         })
         .catch(() => {})
         .finally(() => {
@@ -1982,7 +2006,7 @@ export class RoadEngine {
     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
     const previous = this.renderer.getRenderTarget()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
-    const compiled = this.renderer.compileAsync(this.scene, this.camera)
+    const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
     this.renderer.setRenderTarget(previous)
     const patience = new Promise((done) => setTimeout(done, compileGrace * 1000))
     const compiling = Promise.race([compiled, patience]).catch(() => {})
@@ -2667,7 +2691,11 @@ export class RoadEngine {
         throw error
       })
     }
-    if (!this.compiling) this.drawScene()
+    if (!this.compiling) {
+      this.errand?.()
+      this.errand = null
+      this.drawScene()
+    }
     if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
     if (!this.rendered) {
       this.canvas.style.visibility = ''
@@ -3314,7 +3342,7 @@ export class RoadEngine {
         if (this.disposed) return
         const group = traffic.group
         group.visible = true
-        const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
+        const compiled = this.compileAside(group)
         group.visible = false
         return compiled.then(() => {
           if (!this.disposed) traffic.reveal()
