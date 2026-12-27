@@ -13,6 +13,7 @@
 | 26 land/26-forest | 8ae8d377134f | 7413b445af5aec353de7b7579c21369868a343b5 | 5467 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 27 land/27-picture | 46dce731628c | 47b27eea30c57a4b5beeffd20f27f76520db11c6 | 5476 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 28 land/28-shafts | bcdaedfc07a4 | 855ae37c452ae47f127d4cba284c79c95bff6953 | 5485 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
+| 29 land/29-glow | eb464849c817 | af8a76d9a8c3d285e1932baba2c76f266f77d58c | 5493 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 
 A count stands in the table only when that run has ended.
 
