@@ -1,7 +1,15 @@
-import { expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
 import { actionHint, CardDeck, cardDeck, stackCards, stackHint } from './hud-cards'
 
-const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const settle = (ms: number) => jest.advanceTimersByTime(ms)
+
+beforeEach(() => {
+  jest.useFakeTimers()
+})
+
+afterEach(() => {
+  jest.useRealTimers()
+})
 
 test('a card with the same id replaces the one shown and moves to the top', () => {
   const deck = new CardDeck()
@@ -24,16 +32,16 @@ test('only the newest cards stay on screen', () => {
   expect(deck.cards).toEqual([])
 })
 
-test('a card fades out over the end of its hold, then leaves', async () => {
+test('a card fades out over the end of its hold, then leaves', () => {
   const deck = new CardDeck()
   let changes = 0
   const stop = deck.subscribe(() => changes++)
   deck.push({ id: 'note', title: 'Link to this spot copied.', hold: cardDeck.fade + 100 })
-  await settle(50)
+  settle(50)
   expect(deck.cards[0]?.leaving).toBe(false)
-  await settle(150)
+  settle(150)
   expect(deck.cards[0]?.leaving).toBe(true)
-  await settle(cardDeck.fade)
+  settle(cardDeck.fade)
   expect(deck.cards).toEqual([])
   expect(changes).toBe(3)
   stop()
@@ -49,14 +57,14 @@ test('a lesson is taught once per session, even after the deck clears', () => {
   deck.clear()
 })
 
-test('pushing the same card again restarts its hold', async () => {
+test('pushing the same card again restarts its hold', () => {
   const deck = new CardDeck()
   deck.push({ id: 'note', title: 'One', hold: 50 })
-  await settle(30)
+  settle(30)
   deck.push({ id: 'note', title: 'Two', hold: 50 })
-  await settle(35)
+  settle(35)
   expect(deck.cards.map((card) => card.title)).toEqual(['Two'])
-  await settle(40)
+  settle(40)
   expect(deck.cards).toEqual([])
 })
 

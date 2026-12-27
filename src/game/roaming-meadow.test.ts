@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test'
 import * as THREE from 'three'
 import { BufferSwap } from './buffer-swap'
+import { tickingClock } from './clock-fixture'
 import { grassGeometry } from './grass'
 import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
@@ -31,10 +32,9 @@ function fixture() {
   }
   const blade = grassGeometry()
   const material = new THREE.MeshBasicMaterial()
-  const meadow = new RoamingMeadow(blade, material, 6000, world, sampler, {
-    base: new THREE.Color('#7b9145'),
-    light: new THREE.Color('#afbd70'),
-  })
+  const palette = { base: new THREE.Color('#7b9145'), light: new THREE.Color('#afbd70') }
+  const clock = tickingClock(0.1)
+  const meadow = new RoamingMeadow(blade, material, 6000, world, sampler, palette, clock)
   const settle = (x: number, s: number) => {
     for (let frame = 0; frame < 5000 && meadow.update(x, s); frame++);
   }

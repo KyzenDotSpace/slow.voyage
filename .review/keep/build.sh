@@ -1,0 +1,1 @@
+cd $1 && VITE_EXPOSE_VOYAGE=yes timeout 500 bun run --bun vite build --minify false --logLevel error && rm -rf /home/user/slow.voyage/.review/$2 && mkdir -p /home/user/slow.voyage/.review/$2 && cp -r dist/client /home/user/slow.voyage/.review/$2/client && echo built $2
