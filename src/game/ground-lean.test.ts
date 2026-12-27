@@ -19,7 +19,11 @@ function pixel(whole = false, season = defaults.season) {
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season }, false)
+  const material = new MeadowMaterial(
+    new THREE.Texture(),
+    { ...defaults, landscape: 'fjord', season },
+    false,
+  )
   if (whole) material.write(shader)
   else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   return shader.fragmentShader

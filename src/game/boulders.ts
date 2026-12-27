@@ -16,6 +16,7 @@ import {
   shapeStep,
 } from './lean-plants'
 import { lightened, simplifierReady } from './light-model'
+import { moorKind } from './moor'
 import { nextOrigin } from './origin'
 import { roadCoordinates, roadPoint } from './road'
 import { clearOfRoad, stoneReach } from './road-clearance'
@@ -630,6 +631,7 @@ function rooted(
     return null
   const surface = world.surface(point.x, point.s)
   if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) return null
+  if (group.patch && moorKind(world, point.x, point.s, surface) !== group.patch) return null
   if (!shaded(world, group, point.x, point.s, rng)) return null
   return {
     kind,

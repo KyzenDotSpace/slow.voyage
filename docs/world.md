@@ -955,6 +955,15 @@ dusk, so a landscape with a cool daytime tint can keep a warm evening glow:
 air: { fog: 0.36, haze: '#d3dde6', low: { fog: 0.6, haze: '#fff0e8', sun: '#fbe6d8' } },
 ```
 
+### Moor
+
+The bare highlands grow in patches of grass, heather, bracken, moss and bare
+rock. `MoorField` in `src/game/moor.ts` works out the shares at each corner of
+the ground and writes them into its colour attribute. `src/game/moor-surface.ts`
+turns them into colour. It rewrites the ground text of the highlands only, so
+no other landscape compiles any of it, and winter keeps the shared text. A
+flora group with a `patch` plants only where the ground shows that patch.
+
 ### Flora beyond the road
 
 Road sections plant their flora out to the far edge of each group's band.

@@ -31,6 +31,7 @@ export function cragMaterial(
 ) {
   const material = new MeadowMaterial(texture, settings, software, ground)
   delete material.defines?.FIELD_OPEN
+  material.dress = () => {}
   const write = material.write
   const key = programKey(material)
   material.write = (shader) => {

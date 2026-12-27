@@ -131,7 +131,8 @@ test('a chosen text names nothing it does not declare and passes on only what it
   const own = words(THREE.ShaderLib.standard.fragmentShader)
   for (const landscape of landscapeIds) {
     const { shader } = compiled({ ...defaults, landscape })
-    const { shader: whole } = compiled(defaults, false, undefined, true)
+    const { shader: whole, material } = compiled({ ...defaults, landscape }, false, undefined, true)
+    material.dress(whole)
     const known = words(whole.fragmentShader)
     for (const word of words(shader.fragmentShader)) expect(known.has(word), word).toBe(true)
     const given = passed(shader.vertexShader)

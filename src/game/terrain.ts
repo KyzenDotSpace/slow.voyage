@@ -83,6 +83,7 @@ import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { buildLead, lodGuard } from './lod-field'
 import { MeadowOrder, MeadowRows, meadowRowSteps } from './meadow-rows'
 import { type ShapeStep, SteppedMeshes } from './mesh-steps'
+import { tintTuft } from './moor'
 import {
   easyOpenLayout,
   fogHiding,
@@ -1406,6 +1407,7 @@ export class Terrain {
         .copy(base)
         .lerp(light, 0.12 + rng() * 0.7)
         .multiplyScalar(0.88 + rng() * 0.2)
+      tintTuft(color, this.world, x, s, elevation, groundSurface.normal.y)
       if (canopy) color.multiplyScalar(tuftLight(canopy.cover(x, s)))
       grass.setColorAt(placedGrass++, color)
     }

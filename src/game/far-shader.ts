@@ -7,6 +7,7 @@ import {
   peakFog,
   peakGate,
   peakHead,
+  peakLooks,
   peakSeen,
   peakShape,
   peakTone,
@@ -29,6 +30,7 @@ import {
 } from './ground'
 import { groundLayout } from './ground-grid'
 import { ditherShader } from './lod-fade'
+import { moorFar, moorHead } from './moor-surface'
 import { nodeSize, openLayout } from './open-grid'
 
 export const farSplit = {
@@ -78,6 +80,7 @@ const orPatched = (traits: FarTraits) =>
   isFrosted(traits)
     ? ` || fieldSlope < ${sized(snowPatches.slope[1])} && fieldHeight < fieldSnowLine + ${sized(snowPatches.rise[1], 1)}`
     : ''
+const isMoor = ({ look, snowy }: FarTraits) => look === peakLooks.highlands && !snowy
 
 const farVaryings = (traits: FarTraits) => `varying vec2 fieldPosition;
 varying vec3 fieldNormal;
@@ -487,7 +490,7 @@ uniform sampler2D fieldNoiseMap;
 uniform sampler2D fieldDetailMap;
 uniform sampler2D fieldRockMap;
 uniform sampler2D fieldRockColorMap;
-uniform vec3 fieldDryGrass;
+${isMoor(traits) ? moorHead : ''}uniform vec3 fieldDryGrass;
 uniform float fieldDryness;
 uniform float fieldPatchwork;
 uniform vec3 fieldMeadowShade;
@@ -514,7 +517,9 @@ ${fieldNoiseShader}${fieldPartsShader}${fieldKeptShader}${isSheer(traits) ? shee
     '#include <fog_pars_fragment>',
     chunks.fog_pars_fragment.replace(/varying float vFogDepth;/, ''),
   )
-  .replace('#include <color_fragment>', farSurface(traits))
+  .replace('#include <color_fragment>', () =>
+    isMoor(traits) ? moorFar(farSurface({ ...traits, patched: false })) : farSurface(traits),
+  )
   .replace(
     '#include <normal_fragment_begin>',
     `vec3 normal = normalize((viewMatrix * vec4(fieldNormal, 0.0)).xyz);
