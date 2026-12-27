@@ -355,6 +355,14 @@ export class CastBones {
     }
     if (boneTexture) boneTexture.needsUpdate = true
   }
+
+  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
+    if (!this.stale) return
+    this.settle()
+    const { skeleton } = this
+    if (!skeleton.boneTexture) skeleton.computeBoneTexture()
+    if (skeleton.boneTexture) renderer.initTexture(skeleton.boneTexture)
+  }
 }
 
 class CastGroup extends THREE.Group {
@@ -400,6 +408,12 @@ export class Cast implements Stage {
         for (const mesh of actor.meshes) mesh.layers.mask = mask
       }
     }
+  }
+  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
+    if (!this.group.visible) return
+    for (const pool of this.actors.values())
+      for (const actor of pool)
+        if (actor.root.visible) for (const bones of actor.bones) bones.send(renderer)
   }
   private settle(force: boolean) {
     for (const pool of this.actors.values())

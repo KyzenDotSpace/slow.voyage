@@ -6,6 +6,7 @@ import { fitCar } from './engines'
 import type { Leader } from './following'
 import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
 import { lampThreshold, lampWarm } from './lamps'
+import { ListedBatch } from './listed-batch'
 import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
 import { type RoadSample, roadCoordinates, roadPoint } from './road'
 import { type RoadBeam, roadBeamLook } from './road-surface'
@@ -511,7 +512,7 @@ export class Traffic {
   cars: TrafficCar[] = []
   shapes: TrafficShape[] = []
   voices: TrafficVoice[] = []
-  batch: THREE.BatchedMesh | null = null
+  batch: ListedBatch | null = null
   requested = false
   revealed = false
   private halos = haloPoints(trafficLayout.capacity * 8)
@@ -574,7 +575,7 @@ export class Traffic {
       }
     const { parts } = trafficLayout
     const capacity = trafficLayout.capacity + parkedLayout.capacity + trafficLayout.ghosts
-    const batch = new THREE.BatchedMesh(capacity * parts, vertices, indices, this.look.material)
+    const batch = new ListedBatch(capacity * parts, vertices, indices, this.look.material)
     batch.castShadow = true
     batch.receiveShadow = true
     batch.frustumCulled = false
@@ -1141,7 +1142,7 @@ export class Traffic {
   }
 
   private dressCar(
-    batch: THREE.BatchedMesh,
+    batch: ListedBatch,
     first: number,
     shape: TrafficShape,
     detail: Detail,
@@ -1178,7 +1179,7 @@ export class Traffic {
   }
 
   private layCar(
-    batch: THREE.BatchedMesh,
+    batch: ListedBatch,
     first: number,
     shape: TrafficShape,
     lod: number,
@@ -1217,7 +1218,7 @@ export class Traffic {
     }
   }
 
-  private hideGhosts(batch: THREE.BatchedMesh) {
+  private hideGhosts(batch: ListedBatch) {
     const { capacity, parts } = trafficLayout
     for (let ghost = this.ghosts; ghost < this.ghostsShown; ghost++)
       for (let item = 0; item < parts; item++)
@@ -1230,7 +1231,7 @@ export class Traffic {
     return car.dress
   }
 
-  private drawParked(batch: THREE.BatchedMesh, view: TrafficView, anchor: number, shaded: number) {
+  private drawParked(batch: ListedBatch, view: TrafficView, anchor: number, shaded: number) {
     const { parts, capacity } = trafficLayout
     const { eye } = view
     let shown = 0
