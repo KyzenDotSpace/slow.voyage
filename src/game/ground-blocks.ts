@@ -22,7 +22,20 @@ export function sheerSlope(degrees?: number) {
   return degrees === undefined ? 2 : (1 - Math.cos((degrees * Math.PI) / 180)) * 2
 }
 
-export function groundBlocks(landscape: Landscape, software: boolean): Settled {
+const covers = (landscape: Landscape, season?: Season) =>
+  offered(landscape)
+    .filter((settings) => season === undefined || settings.season === season)
+    .map(snowCover)
+
+export function bareSeason(landscape: Landscape, season?: Season) {
+  return (
+    season !== undefined &&
+    covers(landscape).some((cover) => cover > 0) &&
+    covers(landscape, season).every((cover) => cover === 0)
+  )
+}
+
+export function groundBlocks(landscape: Landscape, software: boolean, season?: Season): Settled {
   const scene: Scene = landscapeProfiles[landscape]
   const every = offered(landscape)
   const fields = every.map(
@@ -33,7 +46,7 @@ export function groundBlocks(landscape: Landscape, software: boolean): Settled {
     fieldPatchwork: fields.map((field) => field?.patchwork ?? 0),
     fieldPatchGrit: fields.map((field) => field?.grit ?? 0),
     fieldSand: fields.map((field) => (scene.sand ? 1 : (field?.sandy ?? 0))),
-    fieldFrost: every.map(snowCover),
+    fieldFrost: covers(landscape, season),
     fieldUndergrowth: [scene.woodland?.undergrowth ?? 0],
     fieldCrag: [scene.crags ? 1 : 0],
     fieldSheer: [sheerSlope(scene.sheer)],
@@ -44,7 +57,7 @@ export function groundBlocks(landscape: Landscape, software: boolean): Settled {
   })
 }
 
-export function roadBlocks(landscape?: Landscape): Settled {
-  const snow = landscape ? offered(landscape).map(snowCover) : []
+export function roadBlocks(landscape?: Landscape, season?: Season): Settled {
+  const snow = landscape ? covers(landscape, season) : []
   return settledWhere({ roadSnowField: snow, markSnow: snow })
 }
