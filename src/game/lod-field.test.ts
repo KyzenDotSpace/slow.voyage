@@ -10,7 +10,7 @@ import {
   lodGuard,
   lodLead,
   lodView,
-  swapLevel,
+  swapOuter,
   swapsFar,
 } from './lod-field'
 import {
@@ -473,13 +473,13 @@ test('far squares swap detail slowly together and near ones quickly', () => {
   const whole = { level: 3, column: 0, row: 0 }
   const parts = new Set(['2/0/0', '2/1/0', '2/0/1', '1/2/2'])
   const levels = openLayout.levels
-  expect(swapLevel(whole, parts, levels)).toBe(3)
+  expect(swapOuter(whole, parts, levels).level).toBe(3)
   for (const node of [
     { level: 2, column: 0, row: 0 },
     { level: 1, column: 2, row: 2 },
   ])
-    expect(swapLevel(node, new Set([nodeKey(whole)]), levels)).toBe(3)
-  expect(swapLevel({ level: 0, column: 3, row: 5 }, new Set(['1/1/2']), levels)).toBe(1)
+    expect(swapOuter(node, new Set([nodeKey(whole)]), levels).level).toBe(3)
+  expect(swapOuter({ level: 0, column: 3, row: 5 }, new Set(['1/1/2']), levels).level).toBe(1)
   expect(lodFade.farSeconds).toBeGreaterThan(2)
   expect([0, 1, 2, 3].map((level) => swapsFar(level, openLayout))).toEqual([
     false,
@@ -489,3 +489,70 @@ test('far squares swap detail slowly together and near ones quickly', () => {
   ])
   expect([0, 1].map((level) => swapsFar(level, sceneryLayout))).toEqual([false, true])
 })
+
+test('ground that is built late never lets the sky through while it changes detail', () => {
+  const holes = (speed: number, pause: number, seconds: number) => {
+    const amounts = new Map<string, number>()
+    let time = 0
+    const lod = new LodField<string>(
+      openLayout,
+      function* (node) {
+        yield
+        return nodeKey(node)
+      },
+      (key, amount) => {
+        amounts.set(key, amount)
+      },
+      (key) => {
+        amounts.delete(key)
+      },
+    )
+    lod.guard = lodGuard.reach
+    lod.rear = 2
+    lod.clock = () => time
+    let s = 0
+    let x = 0
+    const look = () =>
+      lod.update(x, s, Number.NEGATIVE_INFINITY, {
+        x,
+        s: s + buildLead(speed),
+        reach: buildLead(speed),
+      })
+    look()
+    lod.work(Number.POSITIVE_INFINITY)
+    look()
+    time += lodFade.farSeconds * 2
+    look()
+    let worst = 0
+    let slow = 0
+    for (let frame = 0; frame < seconds * 60; frame++) {
+      time += 1 / 60
+      s += speed / 60
+      x = Math.sin(s / 300) * 150
+      look()
+      if (frame % pause === 0) lod.work(performance.now() - 1)
+      if (frame % 6) continue
+      if (lod.fading) slow++
+      for (let ahead = -290; ahead <= 700; ahead += 62)
+        for (let side = -500; side <= 500; side += 62) {
+          let rising = 0
+          let falling = 0
+          for (let level = 0; level < openLayout.levels; level++) {
+            const size = nodeSize(level)
+            const column = Math.floor((x + side) / size)
+            const row = Math.floor((s + ahead) / size)
+            const amount = amounts.get(nodeKey({ level, column, row })) ?? 0
+            rising = Math.max(rising, amount)
+            falling = Math.max(falling, -amount)
+          }
+          worst = Math.max(worst, 1 - rising - falling)
+        }
+    }
+    expect(slow).toBeGreaterThan(20)
+    return worst
+  }
+  expect(holes(28, 6, 20)).toBeLessThan(1e-6)
+  expect(holes(45, 6, 20)).toBeLessThan(1e-6)
+  expect(holes(60, 12, 20)).toBeLessThan(1e-6)
+  expect(lodFade.farRoom).toBeGreaterThan(45 * lodFade.farSeconds)
+}, 60000)
