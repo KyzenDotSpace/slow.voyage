@@ -130,10 +130,26 @@ test('hard layers lean out over soft ones that fall back, and the wall never sho
 
 test('a layer seen edge on never divides nothing by nothing', () => {
   const text = compiled({ ...defaults, landscape: 'canyon' }).shader.fragmentShader
-  expect(text).toMatch(/float wallEdge=fwidth\(wallRow\)\*2\.0\+0\.001;/)
+  expect(text).toMatch(/float wallEdge=fwidth\(wallRow\)\*2\.0\+\.001;/)
   expect(text.match(/\/wall[A-Z]\w*/g)).toEqual(['/wallEdge'])
 })
 
 test('a ground text without the known rock lines is refused, not half dressed', () => {
   expect(() => canyonGround('void main() {}')).toThrow('Canyon rock found no')
+})
+
+test('a joint between two layers never flashes where the texture lookup jumps', () => {
+  const text = compiled({ ...defaults, landscape: 'canyon' }).shader.fragmentShader
+  expect(text).toContain('float wallSeam=step(.001,fwidth(wallDie));')
+  expect(text).toContain('*(1.0-wallSeam);')
+  expect(text).toContain('wallSeam*.6')
+})
+
+test('only the canyon gives its stones a tone of their own', () => {
+  const toned = landscapeIds.filter((landscape) =>
+    Object.values(landscapeProfiles[landscape].kinds).some((kind) => kind.tint),
+  )
+  expect(toned).toEqual(['canyon'])
+  for (const kind of Object.values(landscapeProfiles.canyon.kinds))
+    expect(kind.tint !== undefined).toBe(kind.rock === true)
 })

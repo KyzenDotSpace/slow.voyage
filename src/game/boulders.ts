@@ -1460,12 +1460,13 @@ export class Boulders {
   }
   tint(rock: THREE.ColorRepresentation) {
     this.tone.set(rock)
-    for (const model of this.models.values())
+    for (const [{ tint: [red, green, blue] = [1, 1, 1] }, model] of this.models)
       for (const part of model?.rock ? model.parts : [])
         if (part.material instanceof THREE.MeshStandardMaterial)
           part.material.color
             .copy(this.tone)
             .lerp(this.plain, 0.35)
+            .multiply(new THREE.Color(red, green, blue))
             .multiplyScalar(1.9 * (1 - plantLook.soaked * this.wet))
   }
   specimens(): Specimen[] {

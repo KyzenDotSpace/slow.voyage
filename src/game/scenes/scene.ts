@@ -53,6 +53,7 @@ export interface RoadsideKind {
   rock?: boolean
   glow?: number
   grade?: PlantGrade
+  tint?: readonly [red: number, green: number, blue: number]
   leafy?: boolean
   stemmed?: boolean
   buried?: boolean
