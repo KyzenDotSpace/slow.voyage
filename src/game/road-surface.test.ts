@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { unshaded } from './cinema'
 import { fieldNoisePixels } from './field-noise'
 import { roadLayout, roadways } from './road'
 import { roadConditionLayout } from './road-condition'
@@ -14,6 +15,7 @@ import {
   steadyLamps,
   wetLook,
 } from './road-surface'
+import { shaderProbe } from './shader-probe'
 
 function compiled(material: THREE.MeshStandardMaterial) {
   const shader = {
@@ -383,4 +385,21 @@ test('lamp reflections use wetness averaged along the road so they hold steady a
   expect(loop).toBeGreaterThan(before)
   expect(after).toBeGreaterThan(loop)
   expect(lit.indexOf('i < NUM_DIR_LIGHTS')).toBeGreaterThan(after)
+})
+
+test('no strength of a wet reflection is mistaken for the mark that switches the ambient shade off', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  const from = source.indexOf('gl_FragColor.a = 1.0 + roadMirrored')
+  expect(from).toBeGreaterThan(source.indexOf('float roadMirrored = clamp('))
+  const probe = shaderProbe(
+    'uniform float roadMirrored; uniform vec4 gl_FragColor;',
+    source.slice(from, source.indexOf(';', from) + 1),
+    ['gl_FragColor'],
+  )
+  for (let strength = 0; strength <= 1; strength += 0.0005) {
+    const { values } = probe.run({ roadMirrored: strength, gl_FragColor: [0, 0, 0, 0] })
+    const written = (values.gl_FragColor as number[])[3] ?? 0
+    expect(Math.abs(written - unshaded.mark)).toBeGreaterThan(unshaded.band + 2 ** -11)
+    if (strength > 0.0105) expect(written).toBeCloseTo(1 + strength, 9)
+  }
 })

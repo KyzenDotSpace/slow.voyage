@@ -124,6 +124,7 @@ export const wetLook = {
     base: 0.02,
     mirror: 2.2,
     trace: 0.1,
+    least: 0.01,
     broken: 0.5,
     ripple: 0.005,
     reach: 40,
@@ -934,7 +935,8 @@ if (roadProbeLive > 0.0 && roadPuddle > 0.0) {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage * ${fixed(wetLook.puddleImage.exposure, 2)}, roadPuddleShine * roadProbeLive);
 }
 float roadFilm = (1.0 - roadProbeLive) * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * roadPuddle * (${fixed(wetLook.puddleMirror[0])} + ${fixed(wetLook.puddleMirror[1])} * roadVariation) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * (${fixed(wetLook.filmMirror[0])} + ${fixed(wetLook.filmMirror[1] - wetLook.filmMirror[0])} * surfaceWetness) * (1.0 - roadPath) * roadFilmGain;
-gl_FragColor.a = 1.0 + clamp((roadGlance * 1.5 + 0.3) * roadFilm + roadPuddle * roadPuddleDeep * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * min(1.0, roadPuddleFresnel * ${fixed(wetLook.puddleImage.mirror, 2)} + ${fixed(wetLook.puddleImage.trace, 2)}) * roadProbeLive, 0.0, 1.0);
+float roadMirrored = clamp((roadGlance * 1.5 + 0.3) * roadFilm + roadPuddle * roadPuddleDeep * (1.0 - roadRippled * ${fixed(wetLook.puddleImage.broken, 2)}) * min(1.0, roadPuddleFresnel * ${fixed(wetLook.puddleImage.mirror, 2)} + ${fixed(wetLook.puddleImage.trace, 2)}) * roadProbeLive, 0.0, 1.0);
+gl_FragColor.a = 1.0 + roadMirrored * step(${fixed(wetLook.puddleImage.least, 2)}, roadMirrored);
 }
 if (roadRain > 0.0) {
   float roadAway = length(vViewPosition);
