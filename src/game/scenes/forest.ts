@@ -41,7 +41,7 @@ const kinds: Record<string, RoadsideKind> = {
     rise: 0.25,
     glow: 1.8,
   },
-  snag: { url: snagUrl, size: [1.9, 3], solid: 0.31, rise: 4.12, glow: 1.8 },
+  snag: { url: snagUrl, size: [1.9, 3], solid: 0.31, rise: 4.12, glow: 2.7 },
 }
 
 const ferns = [

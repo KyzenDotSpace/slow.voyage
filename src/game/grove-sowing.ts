@@ -4,7 +4,7 @@ import { nodeSize, type OpenNode } from './open-grid'
 import { rooted } from './rooting'
 import { readyVillages, villageClearing } from './shores'
 import { type Steps, sift } from './steps'
-import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
+import { fallsBarPlants, readyWaterfalls, waterfallsNear } from './waterfalls'
 import {
   hedgerowSteps,
   type OpenShrub,
@@ -42,7 +42,7 @@ export function* sowSteps(world: World, node: OpenNode, light: boolean): Steps<S
   const falls = waterfallsNear(world, near + size / 2, size)
   yield* readyVillages(world, left, near, size)
   const open = ({ x, s }: { x: number; s: number }) =>
-    !waterfallClearing(falls, x, s) &&
+    !fallsBarPlants(falls, x, s) &&
     !farmClearing(world, x, s) &&
     !villageClearing(world, x, s) &&
     !crossingClearing(world, x, s)

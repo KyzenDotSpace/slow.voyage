@@ -10,6 +10,7 @@ import {
   waterfallGeometry,
   waterfallLayout,
   waterfallLook,
+  waterfallMaterial,
 } from './waterfalls'
 import { defaults, shoreHeight, World } from './world'
 
@@ -248,6 +249,8 @@ const poured = (landscape: 'alpine' | 'jungle' | 'fjord', cliff: boolean) => {
     }
   })
   return {
+    world,
+    geometry,
     fall,
     falling: points.filter((point) => point.kind < 0.5 && point.u >= waterfallLook.sheet),
     mist: points.filter((point) => point.kind === 1),
@@ -308,8 +311,9 @@ test('spray hangs across the foot of a fall, facing the way the water faces', ()
   ] as const) {
     const { fall, mist } = poured(landscape, cliff)
     const curtain = mist.filter((point) => point.u >= waterfallLook.sheet)
-    expect(mist).toHaveLength(16)
-    expect(curtain).toHaveLength(4)
+    const { columns, rows } = waterfallLook.mist
+    expect(curtain).toHaveLength((columns + 1) * (rows + 1))
+    expect(mist).toHaveLength(curtain.length * 4)
     const { near, ahead } = waterfallLook.spray
     for (const point of curtain) expect(point.ahead).toBeCloseTo(cliff ? near : ahead, 2)
     const wide = Math.max(...curtain.map((point) => Math.abs(point.aside))) * 2
@@ -318,4 +322,44 @@ test('spray hangs across the foot of a fall, facing the way the water faces', ()
       fall.height * 0.7,
     )
   }
+})
+
+test('mist thins out to nothing at its edges and where it meets rock or ground', () => {
+  for (const [landscape, cliff] of [
+    ['alpine', false],
+    ['jungle', false],
+    ['fjord', true],
+  ] as const) {
+    const { world, geometry } = poured(landscape, cliff)
+    const position = geometry.getAttribute('position')
+    const flow = geometry.getAttribute('fallFlow')
+    const uv = geometry.getAttribute('uv')
+    const seen: number[] = []
+    for (let index = 0; index < position.count; index++) {
+      if (flow.getZ(index) !== 1) continue
+      const u = uv.getX(index) % waterfallLook.sheet
+      const body = flow.getY(index)
+      const ground = world.height(position.getX(index), -position.getZ(index))
+      const edge = u < 0.001 || u > 0.999 || uv.getY(index) > 0.999
+      if (edge || position.getY(index) <= ground) expect(body).toBeCloseTo(0, 5)
+      seen.push(body)
+    }
+    expect(Math.max(...seen)).toBeGreaterThan(0.8)
+  }
+  const { near, facing } = waterfallLook.mist
+  expect(near[0]).toBeGreaterThan(0)
+  expect(facing[0]).toBeGreaterThan(0.2)
+})
+
+test('the mist shader fades sheets seen from the side or right in front of the eye', () => {
+  const shader = {
+    vertexShader: '#include <begin_vertex>',
+    fragmentShader: '#include <color_fragment>',
+    uniforms: {},
+  }
+  const spare = { value: 0 }
+  Reflect.apply(waterfallMaterial(spare, spare, spare).onBeforeCompile, null, [shader, null])
+  expect(shader.fragmentShader).toContain('float mistAway = length(vViewPosition);')
+  expect(shader.fragmentShader).toContain('smoothstep(3.0, 14.0, mistAway)')
+  expect(shader.fragmentShader).toContain('plume * across * fallShape.y')
 })

@@ -120,3 +120,19 @@ test('palm fronds seen from below carry sunlight through the leaf and trunks do 
   for (let vertex = 0; vertex < Number(geometry.userData.trunk); vertex++)
     expect(frond.getX(vertex)).toBe(0)
 })
+
+test('sky and ground light the shaded trunk of a palm and leave its fronds and the ferns alone', () => {
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms
+  palmMaterial({ value: new THREE.Vector2() }).onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  const { fragmentShader } = shader
+  const at = fragmentShader.indexOf('if (palmLeaf.x == 0.0 && palmLeaf.z < 0.5) outgoingLight +=')
+  expect(at).toBeGreaterThan(fragmentShader.indexOf('#include <lights_fragment_end>'))
+  expect(at).toBeLessThan(fragmentShader.indexOf('#include <opaque_fragment>'))
+  expect(fragmentShader.slice(at, fragmentShader.indexOf('\n', at))).toContain(
+    'max(reflectedLight.indirectDiffuse * vec3(1.56, 1.30, 1.04) - reflectedLight.directDiffuse, vec3(0.0))',
+  )
+})

@@ -58,6 +58,7 @@ export interface RoadsideKind {
   stemmed?: boolean
   buried?: boolean
   drooping?: boolean
+  crown?: { heart: number; own: number; cut: number }
   lying?: boolean
   footing?: readonly Footing[]
   looks?: Partial<Record<Season, string>>
