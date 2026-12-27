@@ -153,3 +153,52 @@ test('stitching in one thread becomes one draw with every stitch where it was', 
   expect(root.children).toHaveLength(2)
   expect(stitches()).toEqual(before)
 })
+
+test('a hidden part stays apart from the merged ones and keeps its own switch', () => {
+  for (const material of [
+    new THREE.MeshStandardMaterial(),
+    new THREE.MeshStandardMaterial({ map: new THREE.Texture() }),
+  ]) {
+    const root = new THREE.Group()
+    root.visible = false
+    const add = (x: number, parent: THREE.Object3D = root) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material)
+      mesh.position.x = x
+      parent.add(mesh)
+      return mesh
+    }
+    add(0)
+    add(2)
+    const spare = add(4)
+    spare.visible = false
+    const folded = new THREE.Group()
+    folded.visible = false
+    root.add(folded)
+    const inside = add(6, folded)
+    batchMeshes(root)
+    expect(spare.parent).toBe(root)
+    expect(inside.parent).toBe(folded)
+    const [merged, ...rest] = root.children.filter(
+      (part) => part instanceof THREE.Mesh && part.visible,
+    )
+    expect(rest).toEqual([])
+    expect(new THREE.Box3().setFromObject(merged as THREE.Mesh).max.x).toBe(2.5)
+    spare.visible = true
+    expect(spare.geometry.getAttribute('position').count).toBe(24)
+  }
+})
+
+test('a hidden stitched seam stays apart from the merged ones', () => {
+  const root = new THREE.Group()
+  root.visible = false
+  const thread = new THREE.MeshStandardMaterial()
+  const line = (y: number) =>
+    stitchLine([new THREE.Vector3(0, y, 0), new THREE.Vector3(1, y, 0)], thread)
+  const seams = [line(0), line(1), line(2)]
+  root.add(...seams)
+  const [, , spare] = seams
+  if (spare) spare.visible = false
+  batchInstances(root)
+  expect(root.children).toHaveLength(2)
+  expect(root.children).toContain(spare as THREE.InstancedMesh)
+})

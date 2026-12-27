@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { type BodyLean, wheelDrop } from './body-lean'
 import { createBonnet } from './bonnet'
-import { createBusBody } from './bus-body'
+import { busTail, createBusBody } from './bus-body'
 import { busLayout } from './bus-layout'
 import { createBusWheel } from './bus-wheel'
 import { type CarBody, wheelGeometry } from './car-bodies'
@@ -43,6 +43,7 @@ export class CarModel {
   wheelRadius: number
   wheelRadii: number[] = []
   headlightPositions: [number, number, number][]
+  tailLightPositions?: [number, number, number][]
   cabinSteering: THREE.Object3D | undefined
   constructor(settings: Settings, software = false, body: CarBody | null = null) {
     const dimensions = vehicleMetrics[settings.vehicle]
@@ -100,6 +101,7 @@ export class CarModel {
         : [side * 0.553, 0.77, carFrontDepth(0.77, side * 0.553) - 0.025],
     )
     if (isBus) {
+      this.tailLightPositions = [-1, 1].map((side) => [side * busTail.x, busTail.y, busTail.z])
       const mirror = doorGlassMaterial()
       this.materials.push(mirror)
       this.exterior.add(

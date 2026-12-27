@@ -45,6 +45,30 @@ function depth(profile: readonly (readonly [number, number])[], y: number) {
   return profile.at(-1)?.[1] ?? 0
 }
 
+export const busPillars = [-3.48, -2.15, -0.81, 0.53, 1.87, 3.21]
+
+function keepBeyond(outline: [number, number][], cut: number, way: number) {
+  return outline.flatMap((from, at): [number, number][] => {
+    const to = outline[(at + 1) % outline.length] ?? from
+    const here = (from[0] - cut) * way
+    const next = (to[0] - cut) * way
+    const kept: [number, number][] = here >= 0 ? [from] : []
+    if (here * next < 0) kept.push([cut, from[1] + ((to[1] - from[1]) * here) / (here - next)])
+    return kept
+  })
+}
+
+export function windowBays(outline: [number, number][], pillars: readonly number[]) {
+  const cuts = [Number.NEGATIVE_INFINITY, ...pillars, Number.POSITIVE_INFINITY]
+  return cuts.slice(1).map((end, at) => {
+    const start = cuts[at] ?? end
+    const from = Number.isFinite(start) ? keepBeyond(outline, start, 1) : outline
+    return Number.isFinite(end) ? keepBeyond(from, end, -1) : from
+  })
+}
+
+export const busTail = { x: 0.91, y: 1.02, z: 4.86 } as const
+
 export function createBusBody(materials: BusMaterials) {
   const group = new THREE.Group()
   const { paint, glass, trim, metal, mirror, well, brake, lights, plate } = materials
@@ -213,8 +237,11 @@ export function createBusBody(materials: BusMaterials) {
     points: [number, number][],
     material: THREE.Material,
     offset: number,
+    opening: [number, number][] = [],
   ) => {
-    const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)))
+    const ring = (corners: [number, number][]) => corners.map(([z, y]) => new THREE.Vector2(z, y))
+    const shape = new THREE.Shape(ring(points))
+    if (opening.length) shape.holes.push(new THREE.Path(ring(opening)))
     const geometry = new THREE.ShapeGeometry(shape)
     geometry.rotateY(-Math.PI / 2)
     geometry.translate(sign * (halfWidth + offset), 0, 0)
@@ -228,35 +255,30 @@ export function createBusBody(materials: BusMaterials) {
     geometry.computeVertexNormals()
     group.add(new THREE.Mesh(geometry, material))
   }
+  const surround: [number, number][] = [
+    [-4.34, 0.94],
+    [-3.5, 0.9],
+    [-3.07, 1.32],
+    [-1.94, 1.74],
+    [4.7, 1.74],
+    [4.64, 2.73],
+    [-3.9, 2.73],
+  ]
+  const window: [number, number][] = [
+    [-4.29, 0.99],
+    [-3.53, 0.95],
+    [-3.1, 1.36],
+    [-1.96, 1.78],
+    [4.66, 1.78],
+    [4.6, 2.69],
+    [-3.88, 2.69],
+  ]
   for (const sign of [-1, 1]) {
-    sidePane(
-      sign,
-      [
-        [-4.34, 0.94],
-        [-3.5, 0.9],
-        [-3.07, 1.32],
-        [-1.94, 1.74],
-        [4.7, 1.74],
-        [4.64, 2.73],
-        [-3.9, 2.73],
-      ],
-      trim,
-      0.006,
-    )
-    sidePane(
-      sign,
-      [
-        [-4.29, 0.99],
-        [-3.53, 0.95],
-        [-3.1, 1.36],
-        [-1.96, 1.78],
-        [4.66, 1.78],
-        [4.6, 2.69],
-        [-3.88, 2.69],
-      ],
-      glass,
-      0.012,
-    )
+    sidePane(sign, surround, trim, 0.006, window)
+    for (const bay of windowBays(window, busPillars)) {
+      sidePane(sign, bay, trim, 0.006)
+      sidePane(sign, bay, glass, 0.012)
+    }
   }
   const rearWindowRows = [1.75, 2.45, 2.68]
   const rearWindowPoint = (y: number, sign: number): [number, number, number] => [
@@ -292,7 +314,7 @@ export function createBusBody(materials: BusMaterials) {
     return mesh
   }
   for (const sign of [-1, 1]) {
-    for (const z of [-3.48, -2.15, -0.81, 0.53, 1.87, 3.21]) {
+    for (const z of busPillars) {
       const sill = z === -3.48 ? 1.02 : z === -2.15 ? 1.68 : 1.74
       box([0.045, 2.73 - sill, 0.075], [sign * (halfWidth + 0.019), (2.73 + sill) / 2, z], trim)
     }
@@ -325,7 +347,7 @@ export function createBusBody(materials: BusMaterials) {
     frontPane(sign * 0.51, sign * 0.99, 0.65, 0.85, trim, 0.027)
     frontPane(sign * 0.55, sign * 0.95, 0.69, 0.81, lights, 0.04)
     box([0.32, 0.32, 0.024], [sign * 0.91, 0.95, 4.845], trim)
-    box([0.28, 0.12, 0.028], [sign * 0.91, 1.02, 4.86], brake)
+    box([0.28, 0.12, 0.028], [sign * busTail.x, busTail.y, busTail.z], brake)
     box([0.28, 0.1, 0.028], [sign * 0.91, 0.87, 4.86], metal)
   }
   for (let i = 0; i < 8; i++) {

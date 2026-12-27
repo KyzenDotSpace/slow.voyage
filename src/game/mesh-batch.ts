@@ -14,13 +14,23 @@ function moving(object: THREE.Object3D, root: THREE.Object3D, animated: readonly
   return false
 }
 
+function hidden(object: THREE.Object3D, root: THREE.Object3D) {
+  let ancestor: THREE.Object3D | null = object
+  while (ancestor && ancestor !== root) {
+    if (!ancestor.visible) return true
+    ancestor = ancestor.parent
+  }
+  return false
+}
+
 export function batchInstances(root: THREE.Object3D, animated: readonly THREE.Object3D[] = []) {
   root.updateMatrixWorld(true)
   const inverse = root.matrixWorld.clone().invert()
   const lines = new Map<string, THREE.InstancedMesh[]>()
   root.traverse((object) => {
     if (!(object instanceof THREE.InstancedMesh) || object.instanceColor) return
-    if (Array.isArray(object.material) || moving(object, root, animated)) return
+    if (Array.isArray(object.material) || moving(object, root, animated) || hidden(object, root))
+      return
     const { type, parameters } = object.geometry
     if (!parameters) return
     const key = [object.material.uuid, type, JSON.stringify(parameters)].join()
@@ -62,7 +72,8 @@ export function batchMeshes(root: THREE.Object3D, animated: readonly THREE.Objec
       object instanceof THREE.InstancedMesh ||
       Array.isArray(object.material) ||
       (patterned(object.material) && !object.geometry.hasAttribute('uv')) ||
-      moving(object, root, animated)
+      moving(object, root, animated) ||
+      hidden(object, root)
     )
       return
     const meshes = materials.get(object.material) ?? []

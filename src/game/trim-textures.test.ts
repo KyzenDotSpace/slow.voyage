@@ -39,3 +39,16 @@ describe('trim textures', () => {
     cloth.dispose()
   })
 })
+
+test('brushed metal carries fine lines along its length instead of glitter', () => {
+  const data = trimTextures('brushed').normal.image.data as Uint8Array
+  let across = 0
+  let along = 0
+  for (let index = 0; index < data.length; index += 4) {
+    along = Math.max(along, Math.abs((data[index] ?? 0) - 127.5))
+    across = Math.max(across, Math.abs((data[index + 1] ?? 0) - 127.5))
+  }
+  expect(along).toBeLessThan(6)
+  expect(across).toBeGreaterThan(along * 3)
+  expect(across).toBeLessThan(42)
+})

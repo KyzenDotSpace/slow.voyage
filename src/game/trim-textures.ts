@@ -65,7 +65,13 @@ function height(grain: TrimGrain, x: number, y: number) {
     const round = warp ? across * (0.6 + 0.4 * along) : along * (0.6 + 0.4 * across)
     return round * (0.75 + 0.25 * (warp ? hash(u, 0, 13) : hash(0, v, 14)))
   }
-  if (grain === 'brushed') return smooth(x, y * 0.02, 1, 9) * 0.7 + hash(x, y, 10) * 0.3
+  if (grain === 'brushed') {
+    const stroke = 32
+    const start = Math.floor(x / stroke)
+    const from = hash(start, y, 10)
+    const to = hash((start + 1) % (size / stroke), y, 10)
+    return hash(0, y, 9) * 0.6 + (from + ((to - from) * (x % stroke)) / stroke) * 0.4
+  }
   return smooth(x, y, 2, 11) * 0.6 + hash(x, y, 12) * 0.4
 }
 
@@ -88,7 +94,7 @@ export function trimTextures(grain: TrimGrain) {
     for (let x = 0; x < size; x++) heights[y * size + x] = height(grain, x, y)
   const colour = new Uint8Array(size * size * 4)
   const normal = new Uint8Array(size * size * 4)
-  const strength = grain === 'carbon' ? 2.2 : grain === 'leather' ? 3 : grain === 'wood' ? 1 : 1.4
+  const strength = { carbon: 2.2, leather: 3, wood: 1, brushed: 0.3 }[grain as string] ?? 1.4
   const sample = (x: number, y: number) =>
     heights[(((y + size) % size) * size + ((x + size) % size)) | 0] ?? 0
   for (let y = 0; y < size; y++)
