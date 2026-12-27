@@ -391,8 +391,15 @@ The frame loop keeps to a few rules that this script guards:
 - Ground and road leave out work that ends up weighed with zero, and take slow noise and near cloud
   shade from the corners of the mesh (`slow-clouds.ts`, `plain-light.ts`). Ground tiles beyond 256 m
   use a shorter shader of their own (`far-shader.ts`), and a test keeps the near one from growing.
+- The road, and the ground beside it, read the baked light of the land at the corners of the mesh
+  (`known-place.ts`) and leave a bump alone when it would tilt the surface by less than a thousandth
+  (`slight-tilt.ts`).
 - The text of ground, road and paint is folded for the loaded landscape (`shader-choice.ts`,
-  `ground-blocks.ts`): what no season, weather or hour of it can show is left out.
+  `ground-blocks.ts`): what no season, weather or hour of it can show is left out. Snow is in the
+  text of ground and road only in a season that has it, so a change into or out of winter links new
+  programs.
+- Open ground is drawn after the trees and before the blades of grass (`draw-order.ts`), so ground
+  behind trunks and leaves is not shaded.
 - Two-sided and shadow materials keep one settled copy per use, so no shader is looked up again
   between draws (`draw-variants.ts`).
 - People and animals that neither the camera nor the shadow box can see are not posed or drawn

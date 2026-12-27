@@ -11,6 +11,7 @@ import {
 import { sharpness } from './graphics'
 import { bareSeason, groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
 import { groundLayout, groundOffsets } from './ground-grid'
+import { lightFromCorners } from './known-place'
 import { type Landscape, landscapeProfiles, seasonLook } from './landscapes'
 import { openLayout } from './open-grid'
 import { originSteps } from './origin'
@@ -18,6 +19,7 @@ import { plainLight } from './plain-light'
 import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
 import { loadGroundDetail, loadRockSurface } from './rock'
 import { chooseBlocks } from './shader-choice'
+import { slightTilts } from './slight-tilt'
 import { slowClouds } from './slow-clouds'
 import { finished, type Steps } from './steps'
 import { woodlandCoverage } from './woodland'
@@ -1108,6 +1110,7 @@ float sheerOn(vec3 point, vec2 scale, vec2 offset, float side) {
   return value;
 }
 float pow5(float x) { return pow4(x) * x; }
+${slightTilts()}
 float farReliefAt(vec2 p, vec2 perMetre, float from) {
   return fieldBroadAt(p, perMetre) + fieldFineKept(p, perMetre, from);
 }
@@ -1675,8 +1678,8 @@ reflectedLight.indirectDiffuse *= farSky;`,
       `#ifdef USE_BUMPMAP
 float bumpKept = fieldKept(fieldSharp, ${groundSettle.bump.toFixed(3)});
 if (bumpKept > 0.0 && rockBlend * (1.0 - sheerFar) < 1.0) {
-  vec2 bumpRise = vec2(texture2D(bumpMap, vBumpMapUv + dFdx(vBumpMapUv)).x, texture2D(bumpMap, vBumpMapUv + dFdy(vBumpMapUv)).x) - sampledDiffuseColor.x;
-  normal = perturbNormalArb(-vViewPosition, normal, bumpRise * bumpScale * bumpKept, faceDirection);
+  vec2 bumpRise = vec2(texture2D(bumpMap, vMapUv + dFdx(vMapUv)).x, texture2D(bumpMap, vMapUv + dFdy(vMapUv)).x) - sampledDiffuseColor.x;
+  normal = slightTilt(normal, bumpRise * bumpScale * bumpKept, faceDirection);
 }
 if (sandRelief > 0.0) {
   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
@@ -1701,7 +1704,11 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
 }
 #endif`,
     )
-    shader.fragmentShader = plainLight(shader.fragmentShader, 'fieldPosition')
+    shader.fragmentShader = plainLight(
+      shader.fragmentShader,
+      this.open ? 'fieldPosition' : undefined,
+    )
+    if (!this.open) lightFromCorners(shader, 'fieldPosition')
     slowClouds(shader, { name: 'fieldWideChannel', when: 'fieldSheer >= 1.0' })
   }
   setAppearance(settings: Settings) {

@@ -30,6 +30,7 @@ export const kept = [
   'map_fragment',
   'normal_fragment_begin',
   'bumpmap_pars_fragment',
+  'slight_tilt',
   'normalmap_pars_fragment',
 ]
 
