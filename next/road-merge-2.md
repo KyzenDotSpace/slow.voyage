@@ -1,12 +1,12 @@
-# Follow-up for road-merge-2: white glare with black bars on far water
+# Next task: the canyon must look like a photograph
 
-Do this after your report. Start from the last code commit of work/road-merge-2 and push to the same branch, as one commit of its own plus an updated report.
+The road and both causes of the white glare are reviewed and good. The repair for the desert goes live on its own, another session joins the road. Do not change work/road-merge-2 any more. New work branch: work/canyon-real, started from the newest origin/main (dry plants and far mountains are in it), with its own report. All rules of your first task still hold.
 
-The fault is live on main and older than the last ten steps: fjord, rain, chase camera, high, seed 42, software renderer. Along the horizon the far water shows black bars and dashes, 4,207 black pixels at 1280 by 720, with a wide white glow around them. The picture and the scripts are on origin/work/stack-look (report/fjord-rain-old-glare.jpg) and origin/work/stack-look-save.
+The task: Your part: the canyon must look like a photograph. First take stills at noon, low sun, dusk and in rain, chase and cockpit, at six places, and write down what gives it away. Likely: walls like smooth red clay in one saturated colour, layers painted on instead of standing out, no rubble at the foot, no dark streaks under ledges, rock and ground meeting in a clean line. Real canyon walls have hard layers that stick out and soft ones that fall back, vertical cracks that break them into blocks, fallen blocks and a slope of rubble at the foot, dark mineral streaks running down from ledges, paler broken faces, and colours from cream to rust with much less saturation than now. Judge every picture as a photograph, not as a game: light, scale, colour, wear, joints between things. Costs count: no new shader program, at most 5 percent more triangles in the frame, no longer building step per road section than today plus 0.2 ms, no larger first download, and no line of your shader code in the text of any other landscape. Other sessions own ground.ts, road-surface.ts, foliage.ts, tree-pool.ts, grass.ts, engine.ts, sky.ts and the final passes. Files you own: scenes/canyon.ts, cuttings.ts and rock.ts for the canyon only, a new canyon rock file whose text is used by the canyon only, talus.ts for the canyon only (another session does the desert part of it: keep yours in separate functions), and their tests. The driven ground and collisions stay the same, except that every new block a car can reach must stop it, with a test. Branch: work/canyon-real, with the report in its last commit.
 
-The likely cause: the water reads the reflection cube (probeSoft in src/game/water.ts), and far road pixels at the horizon are not a number in it. You repair those in your second commit.
-
-1. Draw the same frame before and after that repair. Count pixels that are not a number, infinite or black, in the scene target before the glow.
-2. If the fault is gone, write a check that draws or computes this case and would have found it.
-3. If it stays, find the term that makes it and mend it where it arises. No clamp at the end that only hides it.
-4. Look for the same kind of fault in the other landscapes, in rain, at sunset and at night: count such pixels in the scene target and in the cube over 60 frames each.
+New since this task was written:
+- Speed was won with much work: at most 3 percent more weighted sums for each canyon pixel than now, by your own count, and no more texture reads. Put slow changes on the corners of the mesh.
+- Name the three largest things that give the canyon away first, repair those, and stop there. Small things go into a list at the end of the report.
+- Another session does the same for the desert (work/desert-real). Keep to the canyon.
+- Beside every picture put the same view of the start build. Judge both on a scale of 1 to 10 as photographs, with one sentence of reason, and be strict.
+- Commit 1 with the largest repair within the first 90 minutes.
