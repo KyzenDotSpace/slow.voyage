@@ -2,7 +2,7 @@ import type { Landscape } from './landscapes'
 
 export const slopeCover = {
   tuft: { gain: 2.4, mean: 0.6129 },
-  grass: [0.98, 0.92, 0.72],
+  grass: [0.87, 0.8, 0.66],
   heath: { edge: [0.52, 0.6], lean: 0.03, tone: [1.34, 1.2, 0.68], share: 0.78 },
   fern: { edge: [0.53, 0.59], tone: [0.52, 0.7, 0.5] },
   slab: {
@@ -69,7 +69,7 @@ function turf(text: string, mixed: string) {
   return swapped(
     text,
     `${mixed}, rockBlend);`,
-    `${mixed}, rockBlend * (1.0 - ${ramp(edge, 'fieldClump * 0.55 + fieldHearth * 0.2 + fieldFold * 0.25')} * (1.0 - ${ramp(steep, 'fieldSlope')})));`,
+    `${mixed}, rockBlend * (1.0 - ${ramp(edge, 'fieldClump * 0.55 + fieldHearth * 0.2 + fieldFold * 0.25')} * (1.0 - ${ramp(steep, 'fieldSlope')}) * (1.0 - fieldFrost)));`,
   )
 }
 
@@ -81,11 +81,11 @@ float coverLean = ${ramp(slab.lean, 'fieldSlope')};
 float coverSlabs = fieldClump * 0.5 + fieldHearth * 0.22 + fieldFold * 0.2 + coverTuft * 0.08 + coverLean * 0.03;
 float coverSlab = ${ramp(slab.edge, 'coverSlabs')} * coverLean;
 float coverFoot = ${ramp([slab.edge[0] - slab.foot, slab.edge[0]], 'coverSlabs')} * coverLean;
-float coverHeath = ${ramp(heath.edge, `fieldClump * 0.4 + (1.0 - fieldHearth) * 0.25 + coverFine * 0.35 + coverLean * ${number(heath.lean)}`)};
+float coverHeath = max(fieldFrost, ${ramp(heath.edge, `fieldClump * 0.4 + (1.0 - fieldHearth) * 0.25 + coverFine * 0.35 + coverLean * ${number(heath.lean)}`)});
 float coverFern = ${ramp(fern.edge, 'fieldHearth * 0.4 + fieldDrift * 0.35 + coverFine * 0.25')} * (1.0 - coverHeath);
 diffuseColor.rgb = mix(diffuseColor.rgb * ${vector(grass)}, fieldDryGrass * ${grain}, smoothstep(0.5, 0.8, coverFine) * ${number(straw)} * fieldDryness);
 diffuseColor.rgb *= mix(vec3(1.0), ${vector(fern.tone)}, coverFern);
-diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * ${vector(heath.tone)} * ${grain}, coverHeath * ${number(heath.share)}) * (0.5 + coverFine);
+diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * ${vector(heath.tone)} * ${grain}, coverHeath * (${number(heath.share)} + 0.2 * fieldFrost)) * (0.5 + coverFine);
 diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - coverFoot * ${number(slab.shade)}), fieldRock * ${vector(slab.tone)} * ${grain} * (0.5 + coverFine), coverSlab);
 `
 }
