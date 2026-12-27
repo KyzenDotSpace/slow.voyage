@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { lightFromPlace, turnSkyOnce } from './known-place'
 
 const scatterSum = 'computeMultiscattering( material.dfg, material.'
 const skyRead = 'getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )'
@@ -92,14 +93,16 @@ export function plainSky(chunk: string) {
   )
 }
 
-export function plainLight(fragmentShader: string) {
+export function plainLight(fragmentShader: string, place?: string) {
   const chunks = THREE.ShaderChunk
   Object.assign(chunks, {
     plain_physical_pars: plainScatter(chunks.lights_physical_pars_fragment),
     plain_light_maps: plainSky(chunks.lights_fragment_maps),
+    plain_sky_pars: turnSkyOnce(chunks.envmap_physical_pars_fragment),
   })
-  return fragmentShader
+  return (place ? lightFromPlace(fragmentShader, place) : fragmentShader)
     .replace('#include <metalnessmap_fragment>', 'const float metalnessFactor = 0.0;')
     .replace('#include <lights_physical_pars_fragment>', '#include <plain_physical_pars>')
     .replace('#include <lights_fragment_maps>', '#include <plain_light_maps>')
+    .replace('#include <envmap_physical_pars_fragment>', '#include <plain_sky_pars>')
 }

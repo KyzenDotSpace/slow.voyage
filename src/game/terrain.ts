@@ -631,6 +631,7 @@ export class Terrain {
       software,
       world.roadway,
       world.settings.landscape,
+      world.settings.season,
     )
     this.sections = new SectionBatch(scene)
     this.roadMaterial = this.roadSurface.material
@@ -2034,7 +2035,7 @@ export class Terrain {
     this.foliage.repaint(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
-    this.roadSurface.dress(settings.landscape)
+    this.roadSurface.dress(settings.landscape, settings.season)
     this.dressGrass(settings)
     this.birds?.reset()
     if (this.meadow) {

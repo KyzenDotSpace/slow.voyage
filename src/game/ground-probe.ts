@@ -207,11 +207,15 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
 
 const made = new Map<string, ReturnType<typeof programsOf>>()
 
-export function programsFor(landscape: Landscape, whole = false) {
-  const key = whole ? 'whole' : landscape
+export function programsFor(
+  landscape: Landscape,
+  whole = false,
+  season: Settings['season'] = defaults.season,
+) {
+  const key = whole ? 'whole' : `${landscape} ${season}`
   const programs =
     made.get(key) ??
-    programsOf(compiled({ ...defaults, landscape }, false, undefined, whole).shader)
+    programsOf(compiled({ ...defaults, landscape, season }, false, undefined, whole).shader)
   made.set(key, programs)
   return programs
 }
@@ -274,7 +278,7 @@ export function spotsOf(
   changed: Varied = {},
 ) {
   const whole = programsFor(settings.landscape, true)
-  const own = programsFor(settings.landscape)
+  const own = programsFor(settings.landscape, false, settings.season)
   const { material } = compiled(settings)
   const uniforms: Record<string, unknown> = {
     originSteps: 0,

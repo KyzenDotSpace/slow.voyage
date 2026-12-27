@@ -13,6 +13,7 @@ import { blocksKey, chooseBlocks } from './shader-choice'
 import { litUnder, shareShelter, shelterLit, shelterShader } from './shelter'
 import { slowClouds } from './slow-clouds'
 import { pathSpan, WheelPaths } from './wheel-paths'
+import type { Season } from './world'
 
 export const asphaltLook = {
   albedo: 0.68,
@@ -350,7 +351,7 @@ ${boardReach()}
 export function roadMarkingMaterial(
   noise: THREE.IUniform,
   snow: THREE.IUniform = { value: 0 },
-  land: { landscape?: Landscape } = {},
+  land: { landscape?: Landscape; season?: Season } = {},
 ) {
   const wear = { value: markingWear.worn }
   const lamp = {
@@ -434,12 +435,12 @@ if (markLevel > 0.0) {
   totalEmissiveRadiance += diffuseColor.rgb * markLevel * markCone * markReturn * ${(markingLook.retro / Math.PI).toFixed(4)} / pow(max(markReach, 2.0), ${headBeam.decay.toFixed(2)});
 }`,
     )
-    shader.fragmentShader = plainLight(shader.fragmentShader)
+    shader.fragmentShader = plainLight(shader.fragmentShader, 'markPosition')
     slowClouds(shader)
-    chooseBlocks(shader, roadBlocks(land.landscape))
+    chooseBlocks(shader, roadBlocks(land.landscape, land.season))
   }
   material.customProgramCacheKey = () =>
-    `road-marking-worn-chipped-ragged-retroreflective-${blocksKey(roadBlocks(land.landscape))}`
+    `road-marking-worn-chipped-ragged-retroreflective-${blocksKey(roadBlocks(land.landscape, land.season))}`
   shelterLit(material)
   return { material, wear, lamp }
 }
@@ -511,7 +512,7 @@ export class RoadSurface {
   material: THREE.MeshStandardMaterial
   marking: ReturnType<typeof roadMarkingMaterial>
   streakGain = 1
-  private land: { landscape?: Landscape } = {}
+  private land: { landscape?: Landscape; season?: Season } = {}
   constructor(
     private asphalt: THREE.Texture,
     private photo: { albedo: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture } | null,
@@ -520,8 +521,10 @@ export class RoadSurface {
     software: boolean,
     roadway: Roadway,
     landscape?: Landscape,
+    season?: Season,
   ) {
     this.land.landscape = landscape
+    this.land.season = season
     this.marking = roadMarkingMaterial(noise, this.uniforms.roadSnow, this.land)
     this.condition.onUpdate = () => {
       this.uploaded = true
@@ -897,7 +900,7 @@ normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(roadRelief), dFdy(ro
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
-float roadGlance = 0.05 + 0.95 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+float roadGlance = 0.05 + 0.95 * pow4(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0));
 float roadSheen = roadPuddle * (1.0 - roadProbeLive) + roadWetness * (1.0 - roadPuddle) * (1.0 - roadDirt) * ${fixed(wetLook.filmSheen)} * (1.0 - surfaceWetness * 0.6);
 float roadSkySide = 1.0;
 #if NUM_DIR_LIGHTS > 0
@@ -913,7 +916,7 @@ vec3 roadSunFlat = roadSunToward - roadSunUp * dot(roadSunToward, roadSunUp);
 roadSunward = dot(roadMirrorFlat, roadSunFlat) / max(length(roadMirrorFlat) * length(roadSunFlat), 1e-3);
 roadSkySide = mix(1.0, mix(${fixed(wetLook.skyAway)}, ${fixed(wetLook.skyToward)}, roadSunward * 0.5 + 0.5), roadSunLow);
 gl_FragColor.rgb *= mix(1.0, ${fixed(wetLook.shadeAway)}, roadWetness * (1.0 - roadDirt) * roadSunLow * smoothstep(0.0, -0.8, roadSunward));
-float roadDryGlow = pow(max(dot(roadSunMirror, roadSunToward), 0.0), ${fixed(drySheen.power, 1)}) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
+float roadDryGlow = pow3(pow3(max(dot(roadSunMirror, roadSunToward), 0.0))) * roadGlance * roadSunLow * (1.0 - roadPuddle) * (1.0 - roadWetness * ${fixed(1 - drySheen.wetKeep, 2)});
 gl_FragColor.rgb += directLight.color * roadDryGlow * ${fixed(drySheen.gain)};
 }
 #endif
@@ -1012,18 +1015,23 @@ for (int beam = 0; beam < ${roadBeamLook.count}; beam++) {
         `#include <lights_physical_fragment>
 material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
       )
-      shader.fragmentShader = plainLight(steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')))
+      shader.fragmentShader = plainLight(
+        steadyLamps(litUnder(shader.fragmentShader, 'roadOpen')),
+        'roadPosition',
+      )
       slowClouds(shader)
-      chooseBlocks(shader, roadBlocks(this.land.landscape))
+      chooseBlocks(shader, roadBlocks(this.land.landscape, this.land.season))
     }
     this.material.customProgramCacheKey = () =>
-      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered-${blocksKey(roadBlocks(this.land.landscape))}`
+      `asphalt-orm-banded-patched-ragged-joints-tracks-oil-seals-block-cracks-crumbling-edge-spanned-${software ? 'plain' : 'full'}-${photo ? 'photo' : 'painted'}-sheltered-${blocksKey(roadBlocks(this.land.landscape, this.land.season))}`
     this.roadway = roadway
     this.span(roadway)
   }
-  dress(landscape: Landscape) {
-    if (this.land.landscape === landscape) return
+  dress(landscape: Landscape, season?: Season) {
+    const worn = this.material.customProgramCacheKey()
     this.land.landscape = landscape
+    this.land.season = season
+    if (this.material.customProgramCacheKey() === worn) return
     this.material.needsUpdate = this.marking.material.needsUpdate = true
   }
   private span(roadway: Roadway) {

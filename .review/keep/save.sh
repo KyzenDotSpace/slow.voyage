@@ -1,0 +1,1 @@
+git add -A src scripts docs && git add -f .review/keep && id=$(git stash create snapshot) && [ -n "$id" ] && timeout 120 git push -f origin "$id:refs/heads/work/ground-3-save" 2>&1 | tail -1; git reset -q .review/keep; git status --short | head -30

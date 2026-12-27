@@ -50,7 +50,7 @@ test('the meadow shader wears bare earth into the grass, darkens a wet shore ban
     shader.fragmentShader.indexOf('vec3 sheerGround = diffuseColor.rgb'),
   )
   expect(material.customProgramCacheKey()).toBe(
-    'triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-highlands',
+    'triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-bare-highlands',
   )
   Reflect.deleteProperty(globalThis, 'document')
 })
@@ -115,7 +115,7 @@ test('rock, bank, gravel and shore lookups run only where they can show', () => 
   Reflect.set(globalThis, 'document', {
     createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
   })
-  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season: 'winter' }, false)
   const shader = {
     uniforms: {},
     vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -323,7 +323,7 @@ test('summer ground just below the snow line stays snow free while winter and hi
   Reflect.set(globalThis, 'document', {
     createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
   })
-  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season: 'winter' }, false)
   const shader = {
     uniforms: {},
     vertexShader: THREE.ShaderLib.standard.vertexShader,

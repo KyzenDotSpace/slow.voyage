@@ -9,7 +9,7 @@ import {
   fieldPartsShader,
 } from './field-noise'
 import { sharpness } from './graphics'
-import { groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
+import { bareSeason, groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
 import { groundLayout, groundOffsets } from './ground-grid'
 import { type Landscape, landscapeProfiles, seasonLook } from './landscapes'
 import { openLayout } from './open-grid'
@@ -21,7 +21,15 @@ import { chooseBlocks } from './shader-choice'
 import { slowClouds } from './slow-clouds'
 import { finished, type Steps } from './steps'
 import { woodlandCoverage } from './woodland'
-import { clamp, random, type Settings, shoreHeight, type Weather, type World } from './world'
+import {
+  clamp,
+  random,
+  type Season,
+  type Settings,
+  shoreHeight,
+  type Weather,
+  type World,
+} from './world'
 
 export { sheerSlope }
 
@@ -962,7 +970,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
   fieldUniforms: ReturnType<typeof fieldUniforms>
   corridorSpan = { value: new THREE.Vector2(1, 0) }
   private open: boolean
-  private land: { landscape: Landscape; worn: MeadowMaterial[] }
+  private land: { landscape: Landscape; season: Season; worn: MeadowMaterial[] }
   constructor(
     texture: THREE.Texture,
     settings: Settings,
@@ -977,7 +985,11 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
       roughness: 1,
     })
     this.open = corridor !== undefined
-    this.land = corridor?.land ?? { landscape: settings.landscape, worn: [] }
+    this.land = corridor?.land ?? {
+      landscape: settings.landscape,
+      season: settings.season,
+      worn: [],
+    }
     this.land.worn.push(this)
     this.rock = corridor?.rock ?? loadRockSurface()
     this.fieldUniforms = corridor?.fieldUniforms ?? fieldUniforms(this.rock)
@@ -989,7 +1001,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.setAppearance(settings)
     this.onBeforeCompile = (shader) => {
       this.write(shader)
-      chooseBlocks(shader, groundBlocks(this.land.landscape, software))
+      chooseBlocks(shader, groundBlocks(this.land.landscape, software, this.land.season))
     }
   }
   write(shader: THREE.WebGLProgramParametersWithUniforms) {
@@ -1093,6 +1105,7 @@ float sheerOn(vec3 point, vec2 scale, vec2 offset, float side) {
   if (side < 1.0) value += sheerAt(point.xy * scale + offset, vec2(0.0)) * (1.0 - side);
   return value;
 }
+float pow5(float x) { return pow4(x) * x; }
 float farReliefAt(vec2 p, vec2 perMetre, float from) {
   return fieldBroadAt(p, perMetre) + fieldFineKept(p, perMetre, from);
 }
@@ -1129,8 +1142,10 @@ vec3 footPlace = vec3(fieldPosition.x, fieldHeight, fieldPosition.y);
 vec3 footAcross = dFdx(footPlace);
 vec3 footDown = dFdy(footPlace);
 float footLeast = fieldReach * ${groundSettle.pixel.toFixed(4)};
-fieldFoot = max(footLeast, max(length(footAcross.xz), length(footDown.xz)));
-fieldSharp = max(footLeast, max(min(length(footAcross), length(footDown)), max(length(footAcross), length(footDown)) / 8.0));
+vec2 flats = vec2(dot(footAcross.xz, footAcross.xz), dot(footDown.xz, footDown.xz));
+vec2 spans = flats + vec2(footAcross.y * footAcross.y, footDown.y * footDown.y);
+fieldFoot = max(footLeast, sqrt(max(flats.x, flats.y)));
+fieldSharp = max(footLeast, sqrt(max(min(spans.x, spans.y), max(spans.x, spans.y) / 64.0)));
 float fieldLate = fieldSheer < 1.0 ? 1.0 : ${smoothed(nearGround.fineHandover, 'fieldReach')};
 float fieldVariationFine = ${kept('Fine', wideVariation, groundSettle.variation)};
 float fieldVariation = ${regained('fieldWideNear.x', kept('Middle', wideVariation, groundSettle.variationMiddle), 'fieldOut')} + fieldVariationFine;
@@ -1621,7 +1636,7 @@ float fieldSwardFar = 0.0;
 #ifndef FIELD_PLAIN
 fieldSwardFar = smoothstep(${meadowSward.from[0].toFixed(1)}, ${meadowSward.from[1].toFixed(1)}, fieldReach) * (1.0 - smoothstep(${meadowSward.to[0].toFixed(1)}, ${meadowSward.to[1].toFixed(1)}, fieldReach)) * fieldSward;
 if (fieldSwardFar > 0.0) {
-  vec3 swardEye = normalize(cameraPosition - vec3(fieldPosition.x, fieldHeight, fieldPosition.y));
+  vec3 swardEye = normalize(cameraPosition - footPlace);
   float swardGraze = 1.0 - clamp(dot(swardEye, fieldNormal), 0.0, 1.0);
   float swardClump = ${kept('Grain', 'fieldPosition * 0.55 + vec2(9.0, 3.0), vec2(0.0, 0.55)', groundSettle.sward)} * 0.5 + fieldVariation * 0.5;
   diffuseColor.rgb *= mix(1.0, (${(1 - meadowSward.clump / 2).toFixed(2)} + swardClump * ${meadowSward.clump.toFixed(2)}) * (1.0 - swardGraze * swardGraze * ${meadowSward.graze.toFixed(2)}), fieldSwardFar);
@@ -1632,7 +1647,7 @@ if (fieldSwardFar > 0.0) {
       '#include <lights_fragment_end>',
       `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS > 0
-if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= 1.0 + pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 5.0) * ${meadowSward.sheen.toFixed(2)} * fieldSwardFar;
+if (fieldSwardFar > 0.0) reflectedLight.directDiffuse *= 1.0 + pow5(max(dot(vViewPosition, directionalLights[0].direction) / -fieldReach, 0.0)) * ${meadowSward.sheen.toFixed(2)} * fieldSwardFar;
 #endif
 #if NUM_HEMI_LIGHTS > 0
 if (sheerFace > 0.0) reflectedLight.indirectDiffuse += sheerFace * ${sheerLook.fill.toFixed(2)} * BRDF_Lambert(diffuseColor.rgb) * hemisphereLights[0].skyColor * terrainLit.x;
@@ -1683,12 +1698,14 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
 }
 #endif`,
     )
-    shader.fragmentShader = plainLight(shader.fragmentShader)
+    shader.fragmentShader = plainLight(shader.fragmentShader, 'fieldPosition')
     slowClouds(shader, { name: 'fieldWideChannel', when: 'fieldSheer >= 1.0' })
   }
   setAppearance(settings: Settings) {
-    if (this.land.landscape !== settings.landscape) {
-      this.land.landscape = settings.landscape
+    const worn = this.customProgramCacheKey()
+    this.land.landscape = settings.landscape
+    this.land.season = settings.season
+    if (this.customProgramCacheKey() !== worn) {
       for (const material of this.land.worn) material.needsUpdate = true
     }
     const noise = this.fieldUniforms.fieldNoiseMap.value
@@ -1746,7 +1763,7 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
       : shoreFoam.open
   }
   override customProgramCacheKey() {
-    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-${this.land.landscape}${this.open ? '-open' : ''}`
+    return `triplanar-rock-road-cuts-varied-shore-drift-patched-scree-stony-gravel-verge-far-rock-rippled-sand-${bareSeason(this.land.landscape, this.land.season) ? 'bare-' : ''}${this.land.landscape}${this.open ? '-open' : ''}`
   }
   override dispose() {
     super.dispose()
