@@ -589,3 +589,27 @@ test('braking lights the brake lamps and dips the nose, bends lean the body outw
   }
   expect(bends).toBeGreaterThan(5)
 })
+
+test('by day no lamp glow is drawn or sent, at night every lit lamp has one', async () => {
+  const { world, traffic } = await running()
+  const player = driver(world, 900, 0)
+  const day = { ...view(world, player, 0), dim: 0, forced: false }
+  traffic.update(day, true)
+  for (const car of traffic.cars) car.brake = 0
+  traffic.update(day, true)
+  const points = traffic.group.children.find((child) => child instanceof THREE.Points)
+  if (!(points instanceof THREE.Points)) throw new Error('Traffic did not load')
+  const { geometry } = points
+  expect(traffic.cars.length).toBeGreaterThan(0)
+  expect(geometry.drawRange.count).toBe(0)
+  const glow = geometry.getAttribute('position') as THREE.BufferAttribute
+  const sent = glow.version
+  traffic.update(day, true)
+  expect(glow.version).toBe(sent)
+  const night = { ...day, dim: 1, forced: true, dt: 1 }
+  for (let step = 0; step < 4; step++) traffic.update(night, true)
+  expect(geometry.drawRange.count).toBeGreaterThanOrEqual(traffic.cars.length * 4)
+  const level = geometry.getAttribute('level')
+  for (let index = 0; index < geometry.drawRange.count; index++)
+    expect(level.getX(index)).toBeGreaterThan(0)
+})
