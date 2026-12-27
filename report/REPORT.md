@@ -21,6 +21,7 @@
 | 26 land/26-woods | b9d25d774b41 | 15b4926ffcf84a80f685849437999c5ebb38915d | 5376 passed, 0 failed | 14 passed, 0 failed | 15 | passed |
 | 27 land/27-last-pass | 9f3ca15700fd | e1836db886dcfe695069b8650719dc55f7ee9e2f | 5385 passed, 0 failed | 14 passed, 0 failed | 15 | passed |
 | 28 land/28-sun-shafts | b0d66bac1f3f | 6b7198052a1fdf4c29440dc1ed7c67251fa07906 | 5394 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
+| 29 land/29-fewer-passes | 9e8b0478e286 | c4cc0500830b6755c15cc98b85670eaa918a5af4 | 5402 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 
 A count stands in the table only when that run has ended.
 
