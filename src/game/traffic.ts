@@ -650,6 +650,10 @@ export class Traffic {
     this.oncomingHold = seconds
   }
 
+  specimen() {
+    return { material: this.look.material, batched: true, tinted: true, shadowed: true }
+  }
+
   reveal() {
     this.revealed = true
     this.reset(trafficLayout.revealGap)

@@ -33,9 +33,10 @@ export interface MirrorWork {
 export interface Pacing {
   idle: () => Promise<void>
   now: () => number
+  slice?: () => number
 }
 
-const browserPacing: Pacing = { idle, now: () => performance.now() }
+export const browserPacing: Pacing = { idle, now: () => performance.now() }
 
 export async function inSlices(
   jobs: readonly (() => void)[],
@@ -46,7 +47,7 @@ export async function inSlices(
   while (next < jobs.length) {
     await pacing.idle()
     if (!going()) return false
-    const deadline = pacing.now() + warmthPace.slice
+    const deadline = pacing.now() + (pacing.slice?.() ?? warmthPace.slice)
     do jobs[next++]?.()
     while (next < jobs.length && pacing.now() < deadline)
   }

@@ -11,6 +11,8 @@ import {
   VignetteEffect,
 } from 'postprocessing'
 import * as THREE from 'three'
+import type { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { askPasses } from './ask-passes'
 import {
   airChunk,
   brightFragment,
@@ -84,6 +86,7 @@ void main() {
   }
 }
 
+type MipSteps = 'downsamplingMaterial' | 'upsamplingMaterial'
 type MipLevels = 'downsamplingMipmaps' | 'upsamplingMipmaps'
 
 class GlowEffect extends BloomEffect {
@@ -107,6 +110,11 @@ class GlowEffect extends BloomEffect {
     if (!this.active) return
     this.bright.uniforms.texel?.value.set(1 / inputBuffer.width, 1 / inputBuffer.height)
     super.update(renderer, inputBuffer)
+  }
+
+  get stages() {
+    const blur = this.mipmapBlurPass as unknown as Record<MipSteps, THREE.ShaderMaterial>
+    return [this.bright, blur.downsamplingMaterial, blur.upsamplingMaterial]
   }
 
   lighten(renderer: THREE.WebGLRenderer) {
@@ -314,6 +322,15 @@ void mainSupport(const in vec2 uv) {
   }
 }
 
+const occlusionQuads = [
+  'depthDownsampleQuad',
+  'effectShaderQuad',
+  'poissonBlurQuad',
+  'effectCompositerQuad',
+] as const
+
+type OcclusionQuad = (typeof occlusionQuads)[number]
+
 const occlusionFade = 'finalAo = mix(finalAo, 1.0, fogFactor);'
 
 export function spareGlass(material: THREE.ShaderMaterial) {
@@ -383,6 +400,10 @@ export class UltraPipeline {
   private glow = new GlowEffect()
   private develop: EffectPass
   private smooth: EffectPass
+  private edges = new SMAAEffect({
+    preset: SMAAPreset.HIGH,
+    edgeDetectionMode: EdgeDetectionMode.COLOR,
+  })
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -413,10 +434,7 @@ export class UltraPipeline {
         darkness: ultraLook.vignetteDarkness,
       }),
     )
-    this.smooth = new EffectPass(
-      camera,
-      new SMAAEffect({ preset: SMAAPreset.HIGH, edgeDetectionMode: EdgeDetectionMode.COLOR }),
-    )
+    this.smooth = new EffectPass(camera, this.edges)
     this.smooth.renderToScreen = true
     this.smooth.dithering = true
     const alpha = renderer.getContext().getContextAttributes()?.alpha ?? false
@@ -426,6 +444,23 @@ export class UltraPipeline {
       if (depth) pass.setDepthTexture(depth)
     }
     this.glow.lighten(renderer)
+  }
+
+  ask() {
+    const quads = this.occlusion as unknown as Record<OcclusionQuad, FullScreenQuad>
+    const mips = this.occlusion.depthMipAtlas as unknown as { quad: FullScreenQuad }
+    askPasses(this.renderer, [
+      ...[mips.quad, ...occlusionQuads.map((name) => quads[name])].map(
+        ({ material }) => [material as THREE.Material, this.shaded] as const,
+      ),
+      ...[...this.shafts.stages, this.exposure.material, ...this.glow.stages].map(
+        (material) => [material, this.shaded] as const,
+      ),
+      [this.develop.fullscreenMaterial, this.graded],
+      [this.edges.edgeDetectionMaterial, this.shaded],
+      [this.edges.weightsMaterial, this.shaded],
+      [this.smooth.fullscreenMaterial, null],
+    ])
   }
 
   tune(scale: number) {

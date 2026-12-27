@@ -8,6 +8,7 @@ export const probeDetail = {
   lift: 1.05,
   bands: 2,
   frames: 4,
+  blurred: 8,
 }
 
 const slots = 6 * probeDetail.bands
@@ -53,6 +54,19 @@ export class ReflectionProbe {
   }
   get texture() {
     return this.target.texture
+  }
+  standIn() {
+    const { width } = this.target
+    const faces = Array.from({ length: 6 }, () => ({ width, height: width }))
+    const texture = new THREE.CubeTexture(faces)
+    const mipmaps = Array.from(
+      { length: Math.log2(width / probeDetail.blurred) + 1 },
+      (_, lod) => ({
+        width: width >> lod,
+        height: width >> lod,
+      }),
+    )
+    return Object.assign(texture, { isPMREMTexture: true, mipmaps }) as THREE.CubeTexture
   }
   get centre() {
     return this.rig.position
