@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { swapReach } from './buffer-swap'
 import { grassGeometry } from './grass'
 import { groundGeometry } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundSampler } from './ground-sample'
+import { originLayout } from './origin'
 import { RoamingMeadow, roamingLayout } from './roaming-meadow'
 import { uploads } from './upload-desk'
 import { defaults, World } from './world'
@@ -226,6 +228,77 @@ test('no step of the origin sends the meadow whole while driving, and the card a
   expect(buffers.size).toBe(2)
   expect(most).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength)
   expect(atSteps).toBeLessThan(meadow.mesh.instanceMatrix.array.byteLength / 8)
+  dispose()
+  uploads.clear()
+})
+
+test('a block that changes its place or its blades in the last metres before an origin step is in the copy', () => {
+  uploads.clear()
+  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
+  const { world, meadow, settle, dispose } = fixture()
+  const card = new Map<THREE.BufferAttribute, Float32Array>()
+  const upload = (attribute: THREE.BufferAttribute) => {
+    const { array, updateRanges } = attribute
+    const held = card.get(attribute) ?? new Float32Array(array.length)
+    const ranges = updateRanges.length ? [...updateRanges] : [{ start: 0, count: array.length }]
+    card.set(attribute, held)
+    for (const { start, count } of ranges)
+      held.set(array.subarray(start, start + count) as Float32Array, start)
+    attribute.clearUpdateRanges()
+    attribute.onUploadCallback()
+  }
+  const send = () => {
+    uploads.flush(Number.POSITIVE_INFINITY)
+    for (const attribute of Object.values(uploads.courier.geometry.attributes))
+      upload(attribute as THREE.BufferAttribute)
+    if (meadow.mesh.instanceMatrix.updateRanges.length) upload(meadow.mesh.instanceMatrix)
+  }
+  const step = originLayout.step
+  const s = step - 3
+  const x = world.road(s).x - 205
+  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
+  const look = (yaw: number) => {
+    camera.position.set(x, 40, -s)
+    camera.rotation.set(-0.2, yaw, 0)
+    camera.updateMatrixWorld()
+    meadow.cull(camera)
+  }
+  settle(x, step - swapReach - 12)
+  upload(meadow.mesh.instanceMatrix)
+  meadow.update(x, step - swapReach + 1)
+  send()
+  const first = meadow.mesh.instanceMatrix
+  const copy = [...card.keys()].find((attribute) => attribute !== first)
+  if (!copy) throw new Error('No copy was made for the next origin')
+  const matches = () => {
+    const ahead = Float32Array.from(first.array)
+    for (let at = 14; at < ahead.length; at += 16) ahead[at] = (ahead[at] as number) + step
+    const held = card.get(copy) as Float32Array
+    return ahead.findIndex((value, at) => value !== held[at])
+  }
+  expect(matches()).toBe(-1)
+  const changes = [
+    () => settle(x, s),
+    () => look(0),
+    () => look(Math.PI),
+    () => settle(x + roamingLayout.cell, s),
+    () => look(1.1),
+  ]
+  for (const change of changes) {
+    const before = Float32Array.from(first.array)
+    change()
+    expect(first.array.some((value, at) => value !== before[at])).toBe(true)
+    send()
+    expect(matches()).toBe(-1)
+  }
+  expect(meadow.anchor).toBe(0)
+  const last = s + 4
+  expect(Math.floor(last / roamingLayout.cell)).toBe(Math.floor(s / roamingLayout.cell))
+  meadow.update(x + roamingLayout.cell, last)
+  expect(meadow.anchor).toBe(step)
+  expect(meadow.mesh.instanceMatrix).toBe(copy as THREE.InstancedBufferAttribute)
+  expect(copy.updateRanges).toEqual([])
+  expect(card.get(copy)).toEqual(copy.array as Float32Array)
   dispose()
   uploads.clear()
 })

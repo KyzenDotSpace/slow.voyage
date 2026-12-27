@@ -171,7 +171,7 @@ const atlasColumns = 2
 const atlasRows = 3
 const edgeBlend = 1 / (1 / crownEdge.blend[0] - 1 / crownEdge.blend[1])
 export const crownGrainChunk = `if (clusterRim > ${crownLayers.rim.toFixed(2)}) {
-float clusterNear = clamp(${(edgeBlend / crownEdge.blend[0]).toFixed(2)} - foliageStep.y * ${((edgeBlend * crownGrain.cells) / atlasRows).toFixed(1)}, 0.0, 1.0);
+float clusterNear = clamp(${(edgeBlend / crownEdge.blend[0]).toFixed(2)} - foliageStep.y * ${((edgeBlend * crownGrain.cells) / atlasRows).toFixed(1)}, 0.0, 1.0) * max(max(foliageLeaf, foliageTurned), foliageSnow);
 float clusterGrain = 0.0;
 if (clusterNear < 1.0) {
 vec2 clusterSpot = vMapUv * ${crownGrain.cells.toFixed(1)};
@@ -182,7 +182,7 @@ clusterGrain = mix(${grainOf('clusterFine')}, ${grainOf('clusterFine * 0.5')}, f
 }
 if (clusterNear > 0.0) {
 vec2 clusterWave = sin(foliageCluster / clusterRim * vec2(${crownEdge.lobe.map((value) => value.toFixed(1)).join(', ')}));
-clusterGrain = mix(clusterGrain, (${crownEdge.middle.toFixed(3)} + ${crownEdge.swing.toFixed(3)} * clusterWave.x * clusterWave.y - ${crownEdge.leaf.toFixed(3)} * sqrt(sampledDiffuseColor.g)) * max(max(foliageLeaf, foliageTurned), foliageSnow), clusterNear);
+clusterGrain = mix(clusterGrain, ${crownEdge.middle.toFixed(3)} + ${crownEdge.swing.toFixed(3)} * clusterWave.x * clusterWave.y - ${crownEdge.leaf.toFixed(3)} * sqrt(sampledDiffuseColor.g), clusterNear);
 }
 if (clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;
 }`
