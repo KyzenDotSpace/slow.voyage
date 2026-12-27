@@ -1,0 +1,100 @@
+import { describe, expect, test } from 'bun:test'
+import { type Friend, randomTrial, step, trial } from './friend-trials'
+import { Flat } from './traffic-trials'
+
+function passes({ car, users, seen }: ReturnType<typeof trial>) {
+  expect(seen.touches).toBe(0)
+  expect(car.hits).toBe(0)
+  expect(seen.longest).toBeLessThan(2)
+  for (const user of users) if (user.direction > 0) expect(car.s).toBeGreaterThan(user.s + 10)
+}
+
+describe('autodrive gets round a friend without touching or waiting', () => {
+  const places: Record<string, Friend[]> = {
+    'stopped in its lane': [{ ahead: 220 }],
+    'stopped across the centre line': [{ ahead: 220, offset: 0 }],
+    'stopped a little over the centre line': [{ ahead: 220, offset: -0.25 }],
+    'stopped at the edge': [{ ahead: 220, offset: 1.4 }],
+    'stopped on the other side': [{ ahead: 220, offset: -1 }],
+    'stopped and facing it': [{ ahead: 220, direction: -1 }],
+    'crawling along': [{ ahead: 150, speed: 5 }],
+    'driving at half its pace': [{ ahead: 120, speed: 16 }],
+    'parked with another right behind': [{ ahead: 220 }, { ahead: 229 }],
+    'stopped with a second further on': [{ ahead: 220 }, { ahead: 330, offset: -1 }],
+    'three stopped in a zigzag': [
+      { ahead: 220 },
+      { ahead: 300, offset: -1 },
+      { ahead: 380, offset: 1 },
+    ],
+  }
+  for (const [name, friends] of Object.entries(places)) {
+    test(`${name}, on a flat straight`, () => passes(trial(friends, { make: Flat })))
+    test.each(['highlands', 'forest', 'canyon'] as const)(`${name}, in the %s`, (landscape) =>
+      passes(trial(friends, { settings: { landscape } })),
+    )
+  }
+  test.each(['motorcycle', 'bus', 'pickup', 'supercar'] as const)('in a %s', (vehicle) =>
+    passes(trial([{ ahead: 260 }], { settings: { vehicle }, speed: 22 })),
+  )
+  test.each(['rain', 'fog', 'storm'] as const)('in %s', (weather) =>
+    passes(trial([{ ahead: 220 }], { settings: { weather }, speed: 20 })),
+  )
+})
+
+test('autodrive moves off again when it starts right behind a parked friend', () =>
+  passes(trial([{ ahead: 9 }], { speed: 0 })))
+
+test('autodrive at 290 km/h gets round a stopped friend it first sees 700 m ahead', () =>
+  passes(trial([{ ahead: 700 }], { make: Flat, settings: { vehicle: 'supercar' }, speed: 80 })))
+
+test('autodrive does not run into a friend who brakes hard in front of it', () => {
+  const { seen, car } = trial(
+    [
+      {
+        ahead: 45,
+        speed: 30,
+        move: (friend, time) => {
+          if (time > 4) friend.speed = Math.max(0, friend.speed - 9 * step)
+        },
+      },
+    ],
+    { make: Flat, speed: 30 },
+  )
+  expect(seen.touches).toBe(0)
+  expect(car.hits).toBe(0)
+  expect(seen.longest).toBeLessThan(2)
+})
+
+test('autodrive waits for a friend coming the other way before it passes a parked one', () => {
+  const run = trial([{ ahead: 220 }, { ahead: 620, offset: -1, speed: 28, direction: -1 }], {
+    make: Flat,
+  })
+  expect(run.seen.touches).toBe(0)
+  expect(run.car.s).toBeGreaterThan((run.users[0]?.s ?? 0) + 10)
+})
+
+test('autodrive keeps clear of a friend who weaves across the road', () => {
+  const { seen } = trial(
+    [
+      {
+        ahead: 90,
+        speed: 14,
+        move: (friend, time) => {
+          friend.offset = Math.sin(time * 0.7) * 2
+        },
+      },
+    ],
+    { make: Flat },
+  )
+  expect(seen.touches).toBe(0)
+})
+
+test.each([
+  14, 29, 60, 62, 80, 117, 142, 152, 184, 464, 470, 593, 640, 725, 769, 810, 825, 201, 1111, 1134,
+  1615, 1655, 3359,
+])('autodrive gets through a road with friends who park, weave and stop (%i)', (seed) => {
+  const { seen, car } = randomTrial(seed)
+  expect(seen.touches).toBe(0)
+  expect(car.hits).toBe(0)
+  expect(seen.longest).toBeLessThan(6)
+})
