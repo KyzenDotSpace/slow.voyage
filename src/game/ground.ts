@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { dressCanyon } from './canyon-rock'
 import { boreReach, type Crossing, crossingAt, crossingLayout, crossingSpan } from './crossings'
+import { desertGround } from './desert-surface'
 import { farGround, farGroundShader } from './far-ground'
 import {
   fieldKeptShader,
@@ -1007,6 +1008,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.onBeforeCompile = (shader) => {
       this.write(shader)
       dressCanyon(this.land.landscape, shader)
+      if (this.land.landscape === 'desert') desertGround(shader)
       chooseBlocks(shader, groundBlocks(this.land.landscape, software, this.land.season))
     }
   }

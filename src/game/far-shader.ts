@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { desertFar, duneTurn } from './desert-surface'
 import { farGroundShader } from './far-ground'
 import {
   farPeaks,
@@ -7,6 +8,7 @@ import {
   peakFog,
   peakGate,
   peakHead,
+  peakLooks,
   peakSeen,
   peakShape,
   peakTone,
@@ -514,7 +516,9 @@ ${fieldNoiseShader}${fieldPartsShader}${fieldKeptShader}${isSheer(traits) ? shee
     '#include <fog_pars_fragment>',
     chunks.fog_pars_fragment.replace(/varying float vFogDepth;/, ''),
   )
-  .replace('#include <color_fragment>', farSurface(traits))
+  .replace('#include <color_fragment>', () =>
+    traits.look === peakLooks.desert ? desertFar(farSurface(traits)) : farSurface(traits),
+  )
   .replace(
     '#include <normal_fragment_begin>',
     `vec3 normal = normalize((viewMatrix * vec4(fieldNormal, 0.0)).xyz);
@@ -522,7 +526,7 @@ vec3 nonPerturbedNormal = normal;`,
   )
   .replace(
     '#include <normal_fragment_maps>',
-    `if (rockBlend > 0.0 && dot(farTurn, farTurn) > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(farTurn, 0.0)).xyz), rockBlend));\n${traits.mountains ? peakTurn : ''}`,
+    `if (rockBlend > 0.0 && dot(farTurn, farTurn) > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(farTurn, 0.0)).xyz), rockBlend));\n${traits.mountains ? peakTurn : ''}${traits.look === peakLooks.desert ? duneTurn : ''}`,
   )
   .replace('#include <lights_fragment_begin>', farLights(chunks.lights_fragment_begin))
   .replace(
