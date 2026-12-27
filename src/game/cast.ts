@@ -11,8 +11,9 @@ import sheepUrl from '../assets/models/sheep.glb?url'
 import womanUrl from '../assets/models/woman.glb?url'
 import { CastSight } from './cast-sight'
 import type { Creature } from './creatures'
+import { Crowd, crowdDepth } from './crowd'
+import { castShapes, castStep, leanSoon } from './far-cast'
 import type { Member, Placed, Stage } from './life'
-import { shadowLayer } from './shadow-layer'
 import { modelLoader } from './steady-load'
 
 export const castSources: {
@@ -71,6 +72,13 @@ export function restClip(root: THREE.Object3D, name: string) {
 }
 
 export function standing(root: THREE.Object3D) {
+  const bounds = boundsOf(root)
+  return bounds.isEmpty()
+    ? { height: 0, base: 0 }
+    : { height: bounds.max.y - bounds.min.y, base: bounds.min.y }
+}
+
+function boundsOf(root: THREE.Object3D) {
   root.updateMatrixWorld(true)
   const bounds = new THREE.Box3()
   root.traverse((part) => {
@@ -79,9 +87,7 @@ export function standing(root: THREE.Object3D) {
       if (part.boundingBox) bounds.union(part.boundingBox.clone().applyMatrix4(part.matrixWorld))
     } else if (part instanceof THREE.Mesh) bounds.expandByObject(part)
   })
-  return bounds.isEmpty()
-    ? { height: 0, base: 0 }
-    : { height: bounds.max.y - bounds.min.y, base: bounds.min.y }
+  return bounds
 }
 
 export function stridePace(root: THREE.Object3D, clip: THREE.AnimationClip, samples = 48) {
@@ -155,14 +161,14 @@ export function partsMaterial(source: THREE.MeshStandardMaterial, tones: THREE.C
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nflat varying vec3 vCastTone;`,
+        `#include <common>\nattribute float castPart;\nuniform vec3 castTones[${tones.length}];\nvarying vec3 vCastTone;`,
       )
       .replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvCastTone = castTones[int(castPart)];',
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nflat varying vec3 vCastTone;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCastTone;')
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
         'vec4 diffuseColor = vec4( vCastTone, opacity );',
@@ -278,6 +284,16 @@ interface Template {
   pace: Map<string, number>
 }
 
+type Skinned = THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+
+function skinnedPart(root: THREE.Object3D) {
+  const found: Skinned[] = []
+  root.traverse((part) => {
+    if (part instanceof THREE.SkinnedMesh) found.push(part as Skinned)
+  })
+  return found[0] ?? null
+}
+
 interface Tone {
   color: THREE.Color
   base: THREE.Color
@@ -292,14 +308,14 @@ interface Actor {
   dyed: (Tone | undefined)[]
   tones: Tone[]
   shade: number
-  owned: THREE.Material[]
-  meshes: THREE.Mesh[]
+  step: number
   shaded: boolean
   owed: number
   idle: number
-  bones: CastBones[]
+  skeleton: THREE.Skeleton | null
   size: number
   posed: boolean
+  stale: boolean
 }
 
 export const castReach = { swing: 1.5, spare: 0.5 }
@@ -325,35 +341,27 @@ export function reachOf(root: THREE.Object3D) {
   return far * castReach.swing
 }
 
-export class CastBones {
-  stale = true
-
-  constructor(private skeleton: THREE.Skeleton) {
-    skeleton.update = () => this.settle()
-  }
-
-  settle() {
-    const { bones, boneInverses, boneMatrices, boneTexture } = this.skeleton
-    if (!this.stale || !boneMatrices) return
-    this.stale = false
-    for (let index = 0; index < bones.length; index++) {
-      const a = (bones[index] as THREE.Bone).matrixWorld.elements
-      const b = (boneInverses[index] as THREE.Matrix4).elements
-      const at = index * 16
-      for (let row = 0; row < 4; row++) {
-        const a1 = a[row] as number
-        const a2 = a[row + 4] as number
-        const a3 = a[row + 8] as number
-        const a4 = a[row + 12] as number
-        for (let column = 0; column < 16; column += 4)
-          boneMatrices[at + column + row] =
-            a1 * (b[column] as number) +
-            a2 * (b[column + 1] as number) +
-            a3 * (b[column + 2] as number) +
-            a4 * (b[column + 3] as number)
-      }
+export function poseBones(
+  { bones, boneInverses }: THREE.Skeleton,
+  into: Float32Array,
+  from: number,
+) {
+  for (let index = 0; index < bones.length; index++) {
+    const a = (bones[index] as THREE.Bone).matrixWorld.elements
+    const b = (boneInverses[index] as THREE.Matrix4).elements
+    const at = from + index * 16
+    for (let row = 0; row < 4; row++) {
+      const a1 = a[row] as number
+      const a2 = a[row + 4] as number
+      const a3 = a[row + 8] as number
+      const a4 = a[row + 12] as number
+      for (let column = 0; column < 16; column += 4)
+        into[at + column + row] =
+          a1 * (b[column] as number) +
+          a2 * (b[column + 1] as number) +
+          a3 * (b[column + 2] as number) +
+          a4 * (b[column + 3] as number)
     }
-    if (boneTexture) boneTexture.needsUpdate = true
   }
 }
 
@@ -374,6 +382,9 @@ class CastGroup extends THREE.Group {
 
 export class Cast implements Stage {
   group = new CastGroup()
+  readonly stage = new THREE.Group()
+  private crowds = new Map<Template, Crowd>()
+  private depth = crowdDepth()
   private sight = new CastSight()
   private templates = new Map<Creature, Template[]>()
   private actors = new Map<Template, Actor[]>()
@@ -384,32 +395,62 @@ export class Cast implements Stage {
   warm?: (actor: THREE.Object3D) => void
   constructor() {
     this.group.settle = (force) => this.settle(force)
+    this.stage.name = 'cast-stage'
+    this.stage.visible = false
+    this.group.add(this.stage)
   }
   cull(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) {
     this.sight.aim(camera, sun)
     for (const [template, pool] of this.actors) {
       const used = this.used.get(template) ?? 0
+      const crowd = this.crowds.get(template)
+      crowd?.begin()
       for (let index = 0; index < used; index++) {
         const actor = pool[index]
         if (!actor) continue
         const { root } = actor
         const reach = template.reach * actor.size + castReach.spare
         const seen = this.sight.sees(root.position, reach)
-        root.visible = seen || (actor.shaded && this.sight.shades(root.position, reach))
-        const mask = seen ? 1 : 1 << shadowLayer
-        for (const mesh of actor.meshes) mesh.layers.mask = mask
+        const shaded = actor.shaded && this.sight.shades(root.position, reach)
+        root.visible = seen || shaded
+        const distance = root.position.distanceTo(camera.position)
+        actor.step = castStep(distance, actor.step)
+        if (root.visible) crowd?.add(index, actor.step, root.position, distance, seen, shaded)
       }
+      crowd?.end()
     }
   }
+  send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
+    if (!this.group.visible) return
+    for (const [template, crowd] of this.crowds)
+      if (this.write(template)) renderer.initTexture(crowd.texture)
+  }
+  get crowded() {
+    return [...this.crowds.values()].map(({ group }) => group)
+  }
+  private write(template: Template) {
+    const crowd = this.crowds.get(template)
+    let fresh = false
+    for (const [row, actor] of (this.actors.get(template) ?? []).entries()) {
+      const { skeleton } = actor
+      if (!crowd || !skeleton || !actor.stale || !actor.root.visible) continue
+      actor.stale = false
+      fresh = true
+      crowd.write(row, actor.tones, (into, at) => poseBones(skeleton, into, at))
+    }
+    return fresh
+  }
   private settle(force: boolean) {
+    this.stage.matrixWorld.copy(this.group.matrixWorld)
     for (const pool of this.actors.values())
       for (const actor of pool) {
         if (force) actor.posed = false
         if (actor.posed || !actor.root.visible) continue
         actor.root.updateMatrixWorld(true)
-        for (const bones of actor.bones) bones.stale = true
+        actor.stale = true
         actor.posed = true
       }
+    for (const crowd of this.crowds.values()) crowd.group.updateMatrixWorld(true)
   }
   expect(kinds: Iterable<Creature>) {
     for (const kind of kinds) this.request(kind)
@@ -441,6 +482,11 @@ export class Cast implements Stage {
       fuseParts(file.scene)
       const list = this.templates.get(source.kind) ?? []
       const scale = tall > 0 ? source.height / tall : 1
+      const span = Math.max(...boundsOf(file.scene).getSize(new THREE.Vector3()).toArray())
+      file.scene.traverse((part) => {
+        if (part instanceof THREE.SkinnedMesh)
+          leanSoon(part.geometry, span * scale, () => !this.disposed)
+      })
       const pace = new Map<string, number>()
       for (const clip of clips)
         if (clip.name === 'Walk' || clip.name === 'Run')
@@ -458,9 +504,9 @@ export class Cast implements Stage {
       list.push(template)
       list.sort((a, b) => a.order - b.order)
       this.templates.set(source.kind, list)
-      const rehearsal = this.actor(template, 0).root
-      this.warm?.(rehearsal)
-      rehearsal.visible = false
+      this.actor(template, 0).root.visible = false
+      const crowd = this.crowds.get(template)
+      if (crowd) this.warm?.(crowd.group)
     })
   }
   has(kind: Creature) {
@@ -477,43 +523,21 @@ export class Cast implements Stage {
     let actor = pool[index]
     if (actor) return actor
     const root = clone(template.scene)
-    const owned: THREE.Material[] = []
     const dyed: Actor['dyed'] = []
     const tones: Tone[] = []
-    const copies = new Map<THREE.Material, THREE.Material>()
-    const meshes: THREE.Mesh[] = []
-    root.traverse((part) => {
-      if (!(part instanceof THREE.Mesh)) return
-      meshes.push(part)
-      const swap = (material: THREE.Material) => {
-        if (!(material instanceof THREE.MeshStandardMaterial)) return material
-        let copy = copies.get(material)
-        if (copy) return copy
-        const fused = fusedParts.get(material)
-        const dye = (tone: Tone, name: string) => {
-          tones.push(tone)
-          const slot = dyes[name]
-          if (slot !== undefined) dyed[slot] = tone
-        }
-        if (fused) {
-          const colors = fused.tones.map((tone) => tone.clone())
-          copy = partsMaterial(material, colors)
-          for (const [index, name] of fused.names.entries()) {
-            const color = colors[index]
-            const base = fused.tones[index]
-            if (color && base) dye({ color, base: base.clone() }, name)
-          }
-        } else {
-          const single = material.clone()
-          copy = single
-          dye({ color: single.color, base: material.color.clone() }, material.name)
-        }
-        copies.set(material, copy)
-        owned.push(copy)
-        return copy
+    const mesh = skinnedPart(root)
+    this.crowdFor(template)
+    if (mesh) {
+      const { material } = mesh
+      const fused = fusedParts.get(material) ?? { names: [material.name], tones: [material.color] }
+      for (const [part, base] of fused.tones.entries()) {
+        const tone = { color: base.clone(), base: base.clone() }
+        tones.push(tone)
+        const slot = dyes[fused.names[part] ?? '']
+        if (slot !== undefined) dyed[slot] = tone
       }
-      part.material = Array.isArray(part.material) ? part.material.map(swap) : swap(part.material)
-    })
+      mesh.removeFromParent()
+    }
     const mixer = new THREE.AnimationMixer(root)
     const actions = new Map<string, THREE.AnimationAction>()
     for (const clip of template.clips) actions.set(clip.name, mixer.clipAction(clip))
@@ -526,20 +550,26 @@ export class Cast implements Stage {
       dyed,
       tones,
       shade: -1,
-      owned,
-      meshes,
+      step: 0,
       shaded: true,
       owed: 0,
       idle: 0,
-      bones: meshes.flatMap((mesh) =>
-        mesh instanceof THREE.SkinnedMesh ? [new CastBones(mesh.skeleton)] : [],
-      ),
+      skeleton: mesh?.skeleton ?? null,
       size: 1,
       posed: false,
+      stale: true,
     }
     pool[index] = actor
-    this.group.add(root)
+    this.stage.add(root)
     return actor
+  }
+  private crowdFor(template: Template) {
+    const source = this.crowds.has(template) ? null : skinnedPart(template.scene)
+    if (!source) return
+    const crowd = new Crowd(source, this.depth)
+    crowd.settle = () => void this.write(template)
+    this.crowds.set(template, crowd)
+    this.group.add(crowd.group)
   }
   private templateFor(kind: Creature, phase: number) {
     const options = this.templates.get(kind)
@@ -610,6 +640,7 @@ export class Cast implements Stage {
       actor.shade = shade
       const light = castLight(shade)
       for (const tone of actor.tones) tone.color.copy(tone.base).multiplyScalar(light)
+      actor.stale = true
     }
     const walker = spot.kind === 'person'
     const strides = {
@@ -652,10 +683,7 @@ export class Cast implements Stage {
     }
     if (next && gait && !felled) next.timeScale = gait.rate
     const shaded = near < castPace.shadows
-    if (shaded !== actor.shaded) {
-      actor.shaded = shaded
-      for (const mesh of actor.meshes) mesh.castShadow = shaded
-    }
+    actor.shaded = shaded
     actor.owed += dt
     const turn = near < castPace.detail ? 1 : near < castPace.detail * 2.5 ? 2 : 4
     if (fresh || (this.beat + index) % turn === 0) {
@@ -684,20 +712,19 @@ export class Cast implements Stage {
     actor.mixer.stopAllAction()
     actor.mixer.uncacheRoot(actor.root)
     actor.root.removeFromParent()
-    actor.root.traverse((part) => {
-      if (part instanceof THREE.SkinnedMesh) part.skeleton.dispose()
-    })
-    for (const material of actor.owned) material.dispose()
   }
   dispose() {
     this.disposed = true
     this.group.removeFromParent()
     for (const pool of this.actors.values()) for (const actor of pool) this.retire(actor)
+    for (const crowd of this.crowds.values()) crowd.dispose()
+    this.crowds.clear()
+    this.depth.dispose()
     for (const list of this.templates.values())
       for (const template of list)
         template.scene.traverse((part) => {
           if (!(part instanceof THREE.Mesh)) return
-          part.geometry.dispose()
+          for (const shape of castShapes(part.geometry)) shape.dispose()
           for (const material of Array.isArray(part.material) ? part.material : [part.material])
             material.dispose()
         })

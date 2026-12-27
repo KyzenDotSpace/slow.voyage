@@ -161,6 +161,7 @@ import { AntilockRumble, ShuntRumble } from './rumble'
 import { dispatchScout } from './scout-link'
 import { SeatedDriver } from './seated'
 import { prepareBatching } from './section-batch'
+import { SendAhead } from './send-ahead'
 import { fitShadowsToSurfaces } from './shadow-filter'
 import { holdShadowMap, shadowLayer } from './shadow-layer'
 import { readShadowsLean } from './shadow-receiver'
@@ -186,7 +187,7 @@ import { specimens } from './specimens'
 import { openDrive } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
-import { shadeTerrain } from './terrain-light'
+import { shadeTerrain, terrainLightMap } from './terrain-light'
 import { Traffic, trafficLayout } from './traffic'
 import type { TrafficVoice } from './traffic-sound'
 import { treePooling } from './tree-pool'
@@ -407,6 +408,7 @@ export class RoadEngine {
   settings: Settings
   world: World
   physics: CarPhysics
+  private ahead: SendAhead
   frontier = new Frontier()
   closure: RoadClosure
   minimap: Minimap
@@ -819,6 +821,8 @@ export class RoadEngine {
     this.renderer.toneMappingExposure = 1.1
     this.scene.fog = new THREE.FogExp2('#d3ddd2', 0.00095)
     this.scene.add(this.ambient, this.sun, this.sun.target)
+    this.ahead = new SendAhead(this.renderer)
+    this.scene.add(this.ahead.courier)
     this.sun.castShadow = true
     this.sun.shadow.camera.layers.enable(shadowLayer)
     this.camera.layers.enable(treePooling.viewLayer)
@@ -3372,6 +3376,21 @@ export class RoadEngine {
       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre, warmth.share)
     }
   }
+  private sendAhead() {
+    const { sections, roadSurface, boulders, trees } = this.terrain
+    const cars = this.traffic?.batch
+    this.ahead.update(this.camera, {
+      batches: cars ? [...sections.drawn, cars] : sections.drawn,
+      textures: [
+        roadSurface.condition,
+        roadSurface.paths.texture,
+        this.water.shore?.texture,
+        terrainLightMap.value,
+      ],
+      shaded: [boulders?.group, trees.group, ...(this.cast?.crowded ?? [])],
+    })
+    this.cast?.send(this.renderer)
+  }
   drawScene() {
     this.terrain.boulders?.sort(this.camera, this.sun, this.car.group.position)
     this.cast?.cull(this.camera, this.sun)
@@ -3382,6 +3401,7 @@ export class RoadEngine {
     const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.density : 0
     this.terrain.trees.update(this.camera, this.sun, fogReach(fog))
     this.scene.updateMatrixWorld()
+    this.sendAhead()
     this.mirrorScene()
     holdShadowMap(this.sun.shadow)
     const pipeline = this.ultra ?? this.cinema
