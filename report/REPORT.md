@@ -50,6 +50,7 @@ A count stands in the table only when that run has ended.
 - Then two new steps came in between: land/30-dry-colours and land/31-finite-normals. The road users and the ground corners came again on top of them, as land/32-road-users and land/33-ground-corners, and then land/34-short-start.
 - land/35-far-snow came on top of land/34-short-start. Then both branches were taken away from origin, and the snow came again directly on main as land/36-winter-hills. The run of land/35-far-snow was stopped after about 7 minutes, with no failure until then. It has no row. land/34-short-start had passed before it was taken away.
 - On land/36-winter-hills came land/37-short-start, land/38-long-steps, land/39-far-detail and land/40-road-look, one on the other. This is the newest order. land/37-short-start is a new tree, not the one of land/34-short-start.
+- land/38-long-steps came a second time under the same name, with one commit more, about the programs of the roadside garage. So it has two rows. The one with commit 2742e3d4e4ce is the newer. land/39-far-detail and land/40-road-look were checked on the older one, without that commit.
 - The branches are checked one after the other as they come. A line is added when its check has ended.
 
 ## Failures
