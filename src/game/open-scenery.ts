@@ -32,7 +32,7 @@ import { type SownGrove, sceneryLayout, scenerySlices, sowSteps } from './grove-
 import { instances } from './instances'
 import { landscapeProfiles, leafSeason } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
-import { fadeObject, releaseFade } from './lod-fade'
+import { fadeObject, fadeStep, releaseFade } from './lod-fade'
 import { LodField } from './lod-field'
 import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
 import { rootDepth, rootLayout } from './rooting'
@@ -115,6 +115,7 @@ interface Grove {
   floraCasters: Float64Array | null
   shore: THREE.Mesh | null
   amount: number
+  step: number
   crowned: boolean
   crownShare: number
 }
@@ -156,6 +157,9 @@ export class OpenScenery {
       (node) => this.plant(node),
       (grove, amount) => {
         grove.amount = amount
+        const step = fadeStep(amount)
+        if (step === grove.step) return
+        grove.step = step
         fadeObject(grove.group, amount)
       },
       (grove) => {
@@ -207,6 +211,7 @@ export class OpenScenery {
       floraCasters: null,
       shore: null,
       amount: 0,
+      step: Number.NaN,
       crowned: false,
       crownShare: 0,
     }
@@ -433,6 +438,7 @@ export class OpenScenery {
         for (const mesh of this.flora.stand(grove.far, -grove.group.position.z)) {
           grove.group.add(mesh)
           uploads.deliver(mesh)
+          grove.step = Number.NaN
         }
       this.undressed.clear()
       this.group.refresh()

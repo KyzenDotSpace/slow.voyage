@@ -131,6 +131,7 @@ import { shelteredMaterial } from './shelter'
 import { readyVillages, shoreMaterial, villageClearing } from './shores'
 import { furnitureMaterial, pixelSpan } from './slender'
 import { type Specimen, withFades } from './specimens'
+import { watchSquares } from './square-sight'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, mergeSteps, type Steps, sift } from './steps'
 import { leapt, StreamPace, StreamPurse, tilesUnder } from './stream-pace'
@@ -546,6 +547,7 @@ export class Terrain {
     this.scenery.group.userData.label = 'open-scenery'
     this.scenery.roadside = () => this.roadsideCasters()
     scene.add(this.scenery.group)
+    watchSquares(scene, [this.open.group, this.scenery.group])
     this.farShores =
       landscapeProfiles[world.settings.landscape].harbours && !software
         ? new FarShores(world)

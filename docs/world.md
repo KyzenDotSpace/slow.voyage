@@ -478,6 +478,8 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
 - Squares of ground and woodland more than about 300 m away swap detail over 2.4 s, nearer ones
   over 0.4 s, so a distant cliff never changes shape at once. Ground that is built
   late and is already near swaps quickly, and no swap ever shows the sky through.
+- Every camera leaves out the squares whose box lies outside its view (`src/game/square-sight.ts`),
+  which saves more draw calls than the slow swap adds.
 - Power poles more than about 100 m away swell to one and a half pixels, so they stay whole
   (`src/game/slender.ts`). Grass away from the road shrinks to nothing 48 m from the car,
   inside the squares it is laid in, and grass tips finer than a pixel are left out.
