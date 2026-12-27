@@ -1,0 +1,73 @@
+diff --git a/src/game/door-glass.ts b/src/game/door-glass.ts
+index 7a9897c..e5e1777 100644
+--- a/src/game/door-glass.ts
++++ b/src/game/door-glass.ts
+@@ -2,7 +2,7 @@ import * as THREE from 'three'
+ import { unshaded } from './cinema'
+ import type { DriverEye } from './driver-eye'
+ import { convexGlass } from './motorcycle-cabin'
+-import { reflectSkyline, skylineGain } from './skyline'
++import { reflectSkyline, skylineGain, skylineShown } from './skyline'
+ 
+ export const doorGlass = {
+   color: '#aab4bb',
+@@ -50,6 +50,7 @@ export function keepClear(material: THREE.Material) {
+         '#include <dithering_fragment>',
+         `#include <dithering_fragment>\ngl_FragColor.a = ${unshaded.mark.toFixed(4)};`,
+       )
++      .replace(skylineShown, 'true')
+       .replace(skylineLook, mirrorLook)
+   }
+   material.customProgramCacheKey = () => `${key}-clear-glass`
+diff --git a/src/game/skyline.test.ts b/src/game/skyline.test.ts
+index 77c71d9..30090cb 100644
+--- a/src/game/skyline.test.ts
++++ b/src/game/skyline.test.ts
+@@ -115,6 +115,17 @@ test('the skyline reflection reaches the shader finite and drops out rather than
+   paint.dispose()
+ })
+ 
++test('a skyline at zero strength is stepped over', () => {
++  const paint = new THREE.MeshPhysicalMaterial()
++  reflectSkyline(paint)
++  const { fragmentShader } = compiled(paint)
++  const open = fragmentShader.indexOf('if (skylineStrength * skylineGain > 0.0) {')
++  expect(open).toBeGreaterThan(0)
++  expect(fragmentShader.indexOf('vec3 skylineView')).toBeGreaterThan(open)
++  expect(fragmentShader.indexOf('outgoingLight += skylineSettled')).toBeGreaterThan(open)
++  paint.dispose()
++})
++
+ test('the reflected ridge rises where real ground climbs above the car and stays flat on open land', () => {
+   const flat = () => 0
+   const valley = (x: number) => Math.abs(x) * 0.6
+diff --git a/src/game/skyline.ts b/src/game/skyline.ts
+index f864323..5246392 100644
+--- a/src/game/skyline.ts
++++ b/src/game/skyline.ts
+@@ -84,6 +84,7 @@ export function cloudCover(clouds: number, billow: number) {
+ }
+ 
+ export const skylineShade = 'float skylineShade = 1.0;'
++export const skylineShown = 'skylineStrength * skylineGain > 0.0'
+ 
+ const skylineSteady = new SteadyValues()
+   .keep(skyline.horizon, 'value', 0, 64)
+@@ -176,7 +177,8 @@ float skylineNoise(vec2 p) {
+       )
+       .replace(
+         '#include <opaque_fragment>',
+-        `vec3 skylineView = normalize(vViewPosition);
++        `if (${skylineShown}) {
++vec3 skylineView = normalize(vViewPosition);
+ vec3 skylineBounce = inverseTransformDirection(reflect(-skylineView, normal), viewMatrix);
+ float skylineRise = skylineBounce.y;
+ vec3 skylineAbove = mix(skylineHorizon, skylineZenith, pow(clamp(skylineRise, 0.0, 1.0), 0.45));
+@@ -198,6 +200,7 @@ float skylineGlance = skylineFloor + (1.0 - skylineFloor) * pow(1.0 - clamp(dot(
+ vec3 skylineLight = skylineSeen * skylineGlance * skylineStrength * skylineGain;
+ ${skylineShade}
+ outgoingLight += skylineSettled(skylineLight, skylineShade);
++}
+ #include <opaque_fragment>`,
+       )
+   }

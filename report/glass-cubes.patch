@@ -1,0 +1,73 @@
+diff --git a/src/game/glass-cubes.test.ts b/src/game/glass-cubes.test.ts
+index 0c80037..d66339c 100644
+--- a/src/game/glass-cubes.test.ts
++++ b/src/game/glass-cubes.test.ts
+@@ -59,6 +59,30 @@ describe('glass cubes', () => {
+     cubes.dispose()
+   })
+ 
++  test('no cube is drawn before a pane breaks or after the cubes are cleared', () => {
++    const cubes = new GlassCubes()
++    const car = new THREE.Group()
++    const road = cubes.group.children[0] as THREE.InstancedMesh
++    const drawn = () => [road.count, cubes.cabin.count]
++    const kept = [road.instanceMatrix.count, cubes.cabin.instanceMatrix.count]
++    const seat = { floor: 0.5, halfWidth: 0.6, front: 0.6, rear: 1.2 }
++    cubes.fit(car, seat)
++    cubes.update(1 / 60, flat, null)
++    expect(drawn()).toEqual([0, 0])
++    expect(kept).toEqual([cubeLayout.outside, cubeLayout.inside])
++    cubes.burst(
++      { points: scatter(pane(), 20), inward: new THREE.Vector3(-1, 0, 0), share: 0.5 },
++      new THREE.Matrix4(),
++      { velocityX: 0, velocityS: 0 },
++    )
++    expect(drawn()).toEqual(kept)
++    cubes.sync('another road')
++    expect(drawn()).toEqual([0, cubeLayout.inside])
++    cubes.fit(car, seat)
++    expect(drawn()).toEqual([0, 0])
++    cubes.dispose()
++  })
++
+   test('a resting cube on the road is pushed by a tyre', () => {
+     const cubes = new GlassCubes()
+     cubes.burst(
+diff --git a/src/game/glass-cubes.ts b/src/game/glass-cubes.ts
+index 59633bc..50432f6 100644
+--- a/src/game/glass-cubes.ts
++++ b/src/game/glass-cubes.ts
+@@ -135,6 +135,7 @@ export class GlassCubes {
+       mesh.receiveShadow = true
+       for (let slot = 0; slot < mesh.count; slot++) mesh.setMatrixAt(slot, hidden)
+       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
++      mesh.count = 0
+     }
+     this.road.name = 'glass-cubes-road'
+     this.cabin.name = 'glass-cubes-cabin'
+@@ -155,6 +156,10 @@ export class GlassCubes {
+ 
+   burst(burst: CubeBurst, frame: THREE.Matrix4, car: { velocityX: number; velocityS: number }) {
+     const world = new THREE.Vector3()
++    if (burst.points.length) {
++      this.road.count = cubeLayout.outside
++      this.cabin.count = cubeLayout.inside
++    }
+     for (const point of burst.points) {
+       const size = between(cubeLayout.size, Math.random())
+       const inward = Math.random() < burst.share
+@@ -292,12 +297,14 @@ export class GlassCubes {
+   private clearRoad() {
+     for (const cube of this.outside) this.road.setMatrixAt(cube.slot, hidden)
+     this.outside = []
++    this.road.count = 0
+     this.road.instanceMatrix.needsUpdate = true
+   }
+ 
+   private clearCabin() {
+     for (const cube of this.inside) this.cabin.setMatrixAt(cube.slot, hidden)
+     this.inside = []
++    this.cabin.count = 0
+     this.cabin.instanceMatrix.needsUpdate = true
+   }
+ }
