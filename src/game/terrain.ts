@@ -631,6 +631,7 @@ export class Terrain {
       software,
       world.roadway,
       world.settings.landscape,
+      world.settings.season,
     )
     this.sections = new SectionBatch(scene)
     this.roadMaterial = this.roadSurface.material
@@ -730,6 +731,15 @@ export class Terrain {
         this.openAt,
       )
     return group.userData.sampler as GroundSampler
+  }
+  groundSpecimens() {
+    const ground: THREE.Material[] = [
+      this.grassMaterial,
+      this.openMaterial,
+      this.roadMaterial,
+      this.edgeMaterial,
+    ]
+    return this.specimens().filter(({ material }) => ground.includes(material))
   }
   specimens(): Specimen[] {
     const plain = [
@@ -2023,6 +2033,8 @@ export class Terrain {
     }
   }
   refresh(settings: Settings, quality: Settings['quality']) {
+    const texts = () => this.grassMaterial.version + this.roadMaterial.version
+    const before = texts()
     this.clear()
     this.setDetail(quality)
     this.rebuilding = true
@@ -2034,13 +2046,14 @@ export class Terrain {
     this.foliage.repaint(leafSeason(settings))
     this.tintFoliage(settings)
     this.grassMaterial.setAppearance(settings)
-    this.roadSurface.dress(settings.landscape)
+    this.roadSurface.dress(settings.landscape, settings.season)
     this.dressGrass(settings)
     this.birds?.reset()
     if (this.meadow) {
       this.meadow.palette = terrainColors(settings)
       this.meadow.reset()
     }
+    return texts() !== before
   }
   coverEdges(sampled: boolean) {
     this.boulders?.coverEdges(sampled)

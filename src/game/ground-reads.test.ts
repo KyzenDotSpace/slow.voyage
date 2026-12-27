@@ -68,7 +68,7 @@ async function sampled(
   distances: readonly number[] = reaches,
 ) {
   const old = await probes()
-  const { near } = programsFor(settings.landscape)
+  const { near } = programsFor(settings.landscape, false, settings.season)
   const samples: Sample[] = []
   for (const spot of spotsOf(settings, name, count, distances)) {
     const previous = old.quad(spot.whole)
