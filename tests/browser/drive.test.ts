@@ -7,6 +7,25 @@ function loseFocus(page: Page) {
   return page.evaluate(() => window.dispatchEvent(new Event('blur')))
 }
 
+function refuseAvif() {
+  const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
+  Object.defineProperty(HTMLImageElement.prototype, 'src', {
+    ...source,
+    set(url: string) {
+      source?.set?.call(
+        this,
+        url.startsWith('data:image/avif') ? 'data:image/avif,unreadable' : url,
+      )
+    },
+  })
+  const decode = window.createImageBitmap
+  Reflect.set(window, 'createImageBitmap', (image: ImageBitmapSource, ...rest: []) =>
+    image instanceof Blob && image.type === 'image/avif'
+      ? Promise.reject(new DOMException('The source image could not be decoded.'))
+      : decode(image, ...rest),
+  )
+}
+
 async function reachGarage(page: Page) {
   for (let s = 600; s < 9600; s += 1200) {
     await page.evaluate((s) => Reflect.get(window, 'voyage').travelTo(s), s)
@@ -132,6 +151,24 @@ check('a failed terrain image shows a recoverable error', 90000, async (run) => 
   run.phase('page load')
   await page.reload()
   await run.start(session)
+})
+
+check('a browser that cannot read AVIF is told to update', 90000, async (run) => {
+  const { page, fixture } = await run.session({
+    prepare: async (page) => {
+      await page.route(/\.avif$/, (route) =>
+        route.fulfill({ contentType: 'image/avif', body: 'unreadable' }),
+      )
+      await page.addInitScript(refuseAvif)
+    },
+  })
+  run.phase('failed page load')
+  await page.goto(fixture.url)
+  await page
+    .getByText('This browser is too old for the game. Update it and come back.')
+    .waitFor({ timeout: 60000 })
+  expect(await page.getByText('Reload to try again.').count()).toBe(0)
+  expect(await page.locator('.intro .primary-button').isDisabled()).toBe(true)
 })
 
 const landscapeHalves = [
