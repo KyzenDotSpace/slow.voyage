@@ -1,0 +1,340 @@
+diff --git a/docs/world.md b/docs/world.md
+index 8d0428e..b857e43 100644
+--- a/docs/world.md
++++ b/docs/world.md
+@@ -707,6 +707,9 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
+ - Generated shrubs, bushes, desert scrub and jungle plants grow beside the
+   road in the landscapes they belong to, close to their real size. They can be
+   driven through, leafy ones turn in autumn and are left out in winter.
++- No tree, bush, palm or undergrowth stands in the pool or the stream of a
++  waterfall: every kind of planting asks `inFallWater`
++  (`src/game/waterfalls.ts`) before it takes a spot.
+ - Generated boulders are scattered beside the road in every landscape, most
+   thickly in the canyon, alpine and fjord country. They are solid. The
+   Roadside rocks setting, on by default, removes them all when switched off.
+diff --git a/src/game/fall-water.test.ts b/src/game/fall-water.test.ts
+new file mode 100644
+index 0000000..7885595
+--- /dev/null
++++ b/src/game/fall-water.test.ts
+@@ -0,0 +1,88 @@
++import { expect, test } from 'bun:test'
++import { groundLayout } from './ground-grid'
++import { sceneryLayout, sowSteps } from './grove-sowing'
++import { isShrub, roadsidePlanting } from './roadside-planting'
++import { finished } from './steps'
++import {
++  fallsBarPlants,
++  inFallWater,
++  stretchWaterfalls,
++  type Waterfall,
++  waterfallClearing,
++  waterfallGeometry,
++} from './waterfalls'
++import { defaults, type Landscape, random, World } from './world'
++
++const watered: Landscape[] = ['forest', 'jungle', 'fjord', 'alpine']
++
++function course(landscape: Landscape, seed = defaults.seed) {
++  const world = new World({ ...defaults, landscape, seed })
++  return { world, falls: [...stretchWaterfalls(world, 0), ...stretchWaterfalls(world, 1)] }
++}
++
++test('no tree, bush or palm beside the road stands in the pool or the stream of a fall', () => {
++  let planted = 0
++  for (const landscape of watered) {
++    const { world, falls } = course(landscape)
++    const tiles = new Set(
++      falls.flatMap(({ foot }) => {
++        const tile = Math.floor(foot.s / groundLayout.tileLength)
++        return tile > 0 ? [tile - 1, tile, tile + 1] : [tile]
++      }),
++    )
++    for (const id of tiles) {
++      const { palms, plants } = roadsidePlanting(world, id, random(id * 743 + 13), false)
++      planted += palms.length + plants.length
++      for (const { x, s } of palms) expect(inFallWater(falls, x, s)).toBe(false)
++      for (const { x, s, width, variant } of plants)
++        expect(inFallWater(falls, x, s, isShrub(variant) ? width / 2 : 0)).toBe(false)
++    }
++  }
++  expect(planted).toBeGreaterThan(4000)
++})
++
++test('groves keep out of a stream that bends away from the ground cleared before its fall', () => {
++  let bent = 0
++  for (const landscape of watered)
++    for (const seed of [42, 1234]) {
++      const { world, falls } = course(landscape, seed)
++      for (const fall of falls) {
++        for (const { x, s } of fall.path) {
++          if (!waterfallClearing(falls, x, s)) bent++
++          expect(fallsBarPlants(falls, x, s)).toBe(true)
++        }
++        const leaf = sceneryLayout.leaf
++        const node = {
++          level: 0,
++          column: Math.floor(fall.foot.x / leaf),
++          row: Math.floor(fall.foot.s / leaf),
++        }
++        const { trees, shrubs } = finished(sowSteps(world, node, false))
++        for (const { x, s } of [...trees, ...shrubs]) expect(inFallWater(falls, x, s)).toBe(false)
++      }
++    }
++  expect(bent).toBeGreaterThan(0)
++})
++
++test('the water that keeps plants out is the water that is drawn', () => {
++  const pooled = (fall: Waterfall, world: World) => {
++    const geometry = waterfallGeometry(world, fall, 0)
++    const position = geometry.getAttribute('position')
++    const flow = geometry.getAttribute('fallFlow')
++    const uv = geometry.getAttribute('uv')
++    for (let index = 0; index < position.count; index++) {
++      const kind = flow.getZ(index)
++      const pool = kind > 1.5 && Math.hypot(uv.getX(index) - 0.5, uv.getY(index) - 0.5) < 0.4
++      const stream = kind === 0 && uv.getX(index) <= 1
++      if (!pool && !stream) continue
++      const x = position.getX(index)
++      const s = -position.getZ(index)
++      if (stream && !fall.path.some((spot) => Math.hypot(spot.x - x, spot.s - s) < 4)) continue
++      expect(inFallWater([fall], x, s, 0.2)).toBe(true)
++    }
++  }
++  for (const landscape of watered) {
++    const { world, falls } = course(landscape)
++    for (const fall of falls.slice(0, 4)) pooled(fall, world)
++  }
++})
+diff --git a/src/game/grove-sowing.ts b/src/game/grove-sowing.ts
+index bb44416..ad276f1 100644
+--- a/src/game/grove-sowing.ts
++++ b/src/game/grove-sowing.ts
+@@ -4,7 +4,7 @@ import { nodeSize, type OpenNode } from './open-grid'
+ import { rooted } from './rooting'
+ import { readyVillages, villageClearing } from './shores'
+ import { type Steps, sift } from './steps'
+-import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
++import { fallsBarPlants, readyWaterfalls, waterfallsNear } from './waterfalls'
+ import {
+   hedgerowSteps,
+   type OpenShrub,
+@@ -42,7 +42,7 @@ export function* sowSteps(world: World, node: OpenNode, light: boolean): Steps<S
+   const falls = waterfallsNear(world, near + size / 2, size)
+   yield* readyVillages(world, left, near, size)
+   const open = ({ x, s }: { x: number; s: number }) =>
+-    !waterfallClearing(falls, x, s) &&
++    !fallsBarPlants(falls, x, s) &&
+     !farmClearing(world, x, s) &&
+     !villageClearing(world, x, s) &&
+     !crossingClearing(world, x, s)
+diff --git a/src/game/open-scenery.ts b/src/game/open-scenery.ts
+index 4c8471e..dd14cc8 100644
+--- a/src/game/open-scenery.ts
++++ b/src/game/open-scenery.ts
+@@ -51,7 +51,7 @@ import { boundSteps, finished, type Steps, sift } from './steps'
+ import { gridSteps, type PlantCells, placeOf, shadeSteps, type TreePool } from './tree-pool'
+ import { trunkSpan } from './trunk-index'
+ import { uploads } from './upload-desk'
+-import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
++import { fallsBarPlants, readyWaterfalls, waterfallsNear } from './waterfalls'
+ import type { OpenShrub } from './woodland'
+ import type { Settings, World } from './world'
+ 
+@@ -192,7 +192,7 @@ export class OpenScenery {
+     yield* readyWaterfalls(this.world, near + size / 2, size)
+     const falls = waterfallsNear(this.world, near + size / 2, size)
+     const clear = (x: number, s: number) =>
+-      !waterfallClearing(falls, x, s) &&
++      !fallsBarPlants(falls, x, s) &&
+       !farmClearing(this.world, x, s) &&
+       !villageClearing(this.world, x, s) &&
+       !crossingClearing(this.world, x, s)
+diff --git a/src/game/roadside-planting.ts b/src/game/roadside-planting.ts
+index 9ed39f7..83cdd90 100644
+--- a/src/game/roadside-planting.ts
++++ b/src/game/roadside-planting.ts
+@@ -7,7 +7,7 @@ import { roadPoint } from './road'
+ import { clearOfRoad, crownReach, roadClearance, roadsideNearest } from './road-clearance'
+ import { villageClearing } from './shores'
+ import { finished, type Steps } from './steps'
+-import { waterfallClearing, waterfallsNear } from './waterfalls'
++import { fallsBarPlants, inFallWater, waterfallLayout, waterfallsNear } from './waterfalls'
+ import { coniferBuild, onDryLand, roadsidePlantHeight, underLayout } from './woodland'
+ import { clamp, random, type World } from './world'
+ 
+@@ -71,6 +71,10 @@ export function isShrub(variant: number) {
+   return variant >= 2 && variant < 4
+ }
+ 
++function footing(plant: RoadsidePlant) {
++  return isShrub(plant.variant) ? plant.width / 2 : waterfallLayout.splash.edge
++}
++
+ export function plantReach(plant: RoadsidePlant) {
+   return isShrub(plant.variant) ? plant.width / 2 : crownReach(plant.width, plant.height)
+ }
+@@ -136,7 +140,7 @@ export function* plantingSteps(
+         const ground = roadsidePlantHeight(world, point.x, point.s)
+         if (
+           ground === null ||
+-          waterfallClearing(falls, point.x, point.s) ||
++          fallsBarPlants(falls, point.x, point.s) ||
+           keptClear(world, point.x, point.s)
+         )
+           continue
+@@ -196,10 +200,12 @@ export function* plantingSteps(
+       rng()
+       rng()
+       const plant = { variant, x, s, height, width, yaw, tone }
+-      if (clearOfRoad(world, x, s, plantReach(plant)) && onDryLand(world, x, s, plant.width / 2))
+-        plants.push(plant)
+-      else continue
+-      if (!shrub && under) plants.push(...underShrubs(world, plant, under, underRng))
++      if (!clearOfRoad(world, x, s, plantReach(plant)) || !onDryLand(world, x, s, plant.width / 2))
++        continue
++      const grown = [plant]
++      if (!shrub && under) grown.push(...underShrubs(world, plant, under, underRng))
++      for (const each of grown)
++        if (!inFallWater(falls, each.x, each.s, footing(each))) plants.push(each)
+     }
+   }
+   return { palms, plants }
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index 67443b8..edcedbe 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -143,6 +143,7 @@ import type { TrunkIndex } from './trunk-index'
+ import { poleSolid, utilitySteps, wireMaterial } from './utility'
+ import {
+   cragSteps,
++  fallsBarPlants,
+   prepareWaterfalls,
+   readyWaterfalls,
+   waterfallClearing,
+@@ -955,6 +956,7 @@ export class Terrain {
+     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
+     yield
+     const spared = (x: number, s: number) => waterfallClearing(falls, x, s)
++    const wet = (x: number, s: number) => fallsBarPlants(falls, x, s)
+     const unbuilt = (x: number, s: number) =>
+       !keptClear(this.world, x, s) &&
+       !farmClearing(this.world, x, s) &&
+@@ -1119,7 +1121,7 @@ export class Terrain {
+       const planted = yield* sift(
+         flora,
+         (plant) =>
+-          !spared(plant.x, plant.s) &&
++          !wet(plant.x, plant.s) &&
+           unbuilt(plant.x, plant.s) &&
+           !scattered.some(
+             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
+@@ -1161,7 +1163,7 @@ export class Terrain {
+         canopyReach * 2,
+         groundLayout.tileLength,
+       ),
+-      (tree) => !spared(tree.x, tree.s) && unbuilt(tree.x, tree.s),
++      (tree) => !wet(tree.x, tree.s) && unbuilt(tree.x, tree.s),
+       tileStreaming.clearBatch,
+     )
+     yield
+@@ -1209,7 +1211,7 @@ export class Terrain {
+     yield
+     const thicket = yield* sift(
+       [...hedges, ...scrubs],
+-      (shrub) => !spared(shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
++      (shrub) => !wet(shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
+       tileStreaming.treeBatch,
+     )
+     yield
+diff --git a/src/game/waterfalls.ts b/src/game/waterfalls.ts
+index a030c76..43b97d0 100644
+--- a/src/game/waterfalls.ts
++++ b/src/game/waterfalls.ts
+@@ -44,6 +44,7 @@ export const waterfallLayout = {
+   calm: 0.6,
+   rowHeight: 2.5,
+   nightShade: 0.3,
++  splash: { ahead: 3.4, bank: 0.625, edge: 0.4, near: 110 },
+ } as const
+ 
+ export const waterfallLook = {
+@@ -75,6 +76,7 @@ export interface Waterfall {
+   span: number
+   foot: { x: number; y: number; s: number }
+   facing: { x: number; s: number }
++  pool: { x: number; s: number; reach: number }
+   cliff: boolean
+   lip: number
+   path: { x: number; y: number; s: number; steep: number }[]
+@@ -400,6 +402,7 @@ function* searchWaterfalls(
+       span,
+       foot: { x: foot.x, y: foot.y, s: foot.s },
+       facing,
++      pool: fallPool({ foot, facing, width: size, cliff }, !!sheer),
+       path: course,
+     })
+   }
+@@ -411,6 +414,37 @@ function wobble(a: number, b: number, salt: number) {
+   return value - Math.floor(value)
+ }
+ 
++export function fallPool(
++  fall: Pick<Waterfall, 'foot' | 'facing' | 'width' | 'cliff'>,
++  sheer: boolean,
++) {
++  const reach = poolReach(fall, sheer)
++  if (fall.cliff) return { ...plungeCentre(fall, reach, sheer), reach }
++  const { foot, facing } = fall
++  const { ahead } = waterfallLayout.splash
++  return { x: foot.x + facing.x * ahead, s: foot.s + facing.s * ahead, reach }
++}
++
++export function inFallWater(falls: readonly Waterfall[], x: number, s: number, room = 0) {
++  const { bank, near } = waterfallLayout.splash
++  for (const { foot, pool, path, width } of falls) {
++    if (Math.abs(x - foot.x) > near || Math.abs(s - foot.s) > near) continue
++    if (Math.hypot(x - pool.x, s - pool.s) < pool.reach + room) return true
++    const reach = width * bank + room
++    for (let index = 1; index < path.length; index++) {
++      const from = path[index - 1] as Waterfall['path'][number]
++      const to = path[index] as Waterfall['path'][number]
++      const alongX = to.x - from.x
++      const alongS = to.s - from.s
++      const length = alongX * alongX + alongS * alongS
++      const share = length ? ((x - from.x) * alongX + (s - from.s) * alongS) / length : 0
++      const at = Math.min(1, Math.max(0, share))
++      if (Math.hypot(x - from.x - alongX * at, s - from.s - alongS * at) < reach) return true
++    }
++  }
++  return false
++}
++
+ export function waterfallClearing(
+   falls: Waterfall[],
+   x: number,
+@@ -433,6 +467,10 @@ export function waterfallClearing(
+   return false
+ }
+ 
++export function fallsBarPlants(falls: Waterfall[], x: number, s: number) {
++  return waterfallClearing(falls, x, s) || inFallWater(falls, x, s, waterfallLayout.splash.edge)
++}
++
+ function* faceBackSteps(
+   world: World,
+   fall: Waterfall,
+@@ -524,12 +562,7 @@ export function* waterfallSteps(
+   }
+   yield
+   const pool = positions.length / 3
+-  const reach = poolReach(fall, sheer)
+-  const centre = cliff
+-    ? plungeCentre(fall, reach, sheer)
+-    : { x: foot.x + facing.x * 3.4, s: foot.s + facing.s * 3.4 }
+-  const centreX = centre.x
+-  const centreS = centre.s
++  const { reach, x: centreX, s: centreS } = fallPool(fall, sheer)
+   const plunge = cliff ? 1 : 0
+   const still = Math.max(0, world.height(centreX, centreS)) + waterfallLayout.lift
+   const level = (x: number, s: number) => {

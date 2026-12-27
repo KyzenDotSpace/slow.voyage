@@ -1,0 +1,161 @@
+diff --git a/docs/world.md b/docs/world.md
+index 3a52e7a..29d2194 100644
+--- a/docs/world.md
++++ b/docs/world.md
+@@ -794,7 +794,11 @@ rock tone and sunk a little into the ground. `glow` scales the painted
+ brightness of a plant. `leafy: true` turns the leaves in autumn and leaves the
+ plant out in winter. A modelled bush is seated by the foot of its stems, and
+ `drooping: true` seats a plant whose stems are part of its leaf cards by its
+-own ground line instead of its lowest hanging leaf. The optional `stem` tone of a
++own ground line instead of its lowest hanging leaf. `crown` is for a plant whose
++crown is many small leaf cards that would flicker while driving: `cut` is the
++share of cover from which a leaf is drawn, `heart` the height of the middle of
++the crown, and `own` how much of its own direction each leaf keeps; the rest
++points out from that middle, so neighbours catch the same light. The optional `stem` tone of a
+ landscape's foliage colours the stems of its drawn shrubs. `looks` names another kind to draw in its place for a
+ season, such as `{ winter: 'snowyBarn' }`: the swap keeps the spot, turn and size
+ and takes the solid share and `rise` of the kind it shows. Only the kinds of the
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 3da0fe7..d9931ef 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -17,6 +17,7 @@ import {
+ } from './lean-plants'
+ import { lightened, simplifierReady } from './light-model'
+ import { nextOrigin } from './origin'
++import { roundCrown } from './plant-crown'
+ import { roadCoordinates, roadPoint } from './road'
+ import { clearOfRoad, stoneReach } from './road-clearance'
+ import {
+@@ -1376,6 +1377,10 @@ export class Boulders {
+       part.geometry.translate(-(box.min.x + box.max.x) / 2, 0, -(box.min.z + box.max.z) / 2)
+       if (!rock) {
+         part.geometry.computeVertexNormals()
++        if (kind.crown && part.material.alphaTest > 0) {
++          roundCrown(part.geometry, kind.crown)
++          part.material.alphaTest = kind.crown.cut
++        }
+         part.light = lightened(part.geometry, kind.size[1])
+       }
+     }
+diff --git a/src/game/plant-crown.test.ts b/src/game/plant-crown.test.ts
+new file mode 100644
+index 0000000..ffff767
+--- /dev/null
++++ b/src/game/plant-crown.test.ts
+@@ -0,0 +1,59 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { roundCrown } from './plant-crown'
++import { jungle } from './scenes/jungle'
++import { random } from './world'
++
++function crownOfCards(count: number) {
++  const rng = random(7)
++  const points: number[] = []
++  const middle = new THREE.Vector3(0, 1, 0)
++  const spots: THREE.Vector3[] = []
++  const turn = new THREE.Euler()
++  for (let card = 0; card < count; card++) {
++    const out = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).setLength(0.4)
++    const spot = middle.clone().add(out)
++    turn.set(rng() * 6, rng() * 6, rng() * 6)
++    for (const [x, y] of [
++      [-1, -1],
++      [1, -1],
++      [0, 1],
++    ] as const) {
++      const corner = new THREE.Vector3(x, y, 0).multiplyScalar(0.03).applyEuler(turn).add(spot)
++      points.push(corner.x, corner.y, corner.z)
++      spots.push(spot)
++    }
++  }
++  const geometry = new THREE.BufferGeometry()
++  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
++  geometry.computeVertexNormals()
++  return { geometry, spots }
++}
++
++function unevenness(geometry: THREE.BufferGeometry, spots: THREE.Vector3[]) {
++  const normal = geometry.getAttribute('normal')
++  const sun = new THREE.Vector3(0.4, 0.8, 0.3).normalize()
++  const lit = (index: number) =>
++    Math.max(0, new THREE.Vector3().fromBufferAttribute(normal, index).dot(sun))
++  let sum = 0
++  let pairs = 0
++  for (let first = 0; first < spots.length; first += 3)
++    for (let other = first + 3; other < spots.length; other += 3) {
++      if ((spots[first] as THREE.Vector3).distanceTo(spots[other] as THREE.Vector3) > 0.12) continue
++      sum += Math.abs(lit(first) - lit(other))
++      pairs++
++    }
++  return sum / pairs
++}
++
++test('leaves that hang side by side in one crown catch the same light', () => {
++  const { crown } = jungle.kinds.pachira ?? {}
++  if (!crown) throw new Error('The pachira has no crown.')
++  const { geometry, spots } = crownOfCards(300)
++  const before = unevenness(geometry, spots)
++  roundCrown(geometry, { ...crown, heart: 0.5 })
++  expect(unevenness(geometry, spots)).toBeLessThan(before * 0.5)
++  const normal = geometry.getAttribute('normal')
++  for (let index = 0; index < normal.count; index++)
++    expect(new THREE.Vector3().fromBufferAttribute(normal, index).length()).toBeCloseTo(1, 5)
++})
+diff --git a/src/game/plant-crown.ts b/src/game/plant-crown.ts
+new file mode 100644
+index 0000000..88e8a2c
+--- /dev/null
++++ b/src/game/plant-crown.ts
+@@ -0,0 +1,26 @@
++import * as THREE from 'three'
++import type { RoadsideKind } from './scenes/scene'
++
++export function roundCrown(
++  geometry: THREE.BufferGeometry,
++  { heart, own }: Pick<NonNullable<RoadsideKind['crown']>, 'heart' | 'own'>,
++) {
++  const position = geometry.getAttribute('position')
++  const normal = geometry.getAttribute('normal')
++  geometry.computeBoundingBox()
++  const box = geometry.boundingBox as THREE.Box3
++  const middle = box.getCenter(new THREE.Vector3())
++  middle.y = THREE.MathUtils.lerp(box.min.y, box.max.y, heart)
++  const outward = new THREE.Vector3()
++  const leaf = new THREE.Vector3()
++  for (let vertex = 0; vertex < position.count; vertex++) {
++    outward.fromBufferAttribute(position, vertex).sub(middle)
++    if (outward.lengthSq() < 1e-8) outward.set(0, 1, 0)
++    outward.normalize()
++    leaf.fromBufferAttribute(normal, vertex)
++    if (leaf.dot(outward) < 0) leaf.negate()
++    outward.addScaledVector(leaf, own).normalize()
++    normal.setXYZ(vertex, outward.x, outward.y, outward.z)
++  }
++  normal.needsUpdate = true
++}
+diff --git a/src/game/scenes/jungle.ts b/src/game/scenes/jungle.ts
+index b50ca82..419134a 100644
+--- a/src/game/scenes/jungle.ts
++++ b/src/game/scenes/jungle.ts
+@@ -19,6 +19,7 @@ const pachira: RoadsideKind = {
+   glow: 1.4,
+   footing: [{ x: 0, z: -0.045, radius: 0.08 }],
+   stemmed: true,
++  crown: { heart: 0.45, own: 0.25, cut: 0.2 },
+ }
+ const calathea: RoadsideKind = { url: calatheaUrl, size: [0.7, 1.2], solid: 0, glow: 1.8 }
+ 
+diff --git a/src/game/scenes/scene.ts b/src/game/scenes/scene.ts
+index a4220b0..9140de5 100644
+--- a/src/game/scenes/scene.ts
++++ b/src/game/scenes/scene.ts
+@@ -58,6 +58,7 @@ export interface RoadsideKind {
+   stemmed?: boolean
+   buried?: boolean
+   drooping?: boolean
++  crown?: { heart: number; own: number; cut: number }
+   lying?: boolean
+   footing?: readonly Footing[]
+   looks?: Partial<Record<Season, string>>

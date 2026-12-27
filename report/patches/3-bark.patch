@@ -1,0 +1,194 @@
+diff --git a/docs/world.md b/docs/world.md
+index 4a3ae1e..3a52e7a 100644
+--- a/docs/world.md
++++ b/docs/world.md
+@@ -700,7 +700,10 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
+   white sheet.
+ - Palm trunks are round columns with ring scars and a flared foot instead of
+   flat facets, and the tint that colours a landscape's leaves leaves bark its
+-  own brown, so jungle trunks no longer turn leaf green.
++  own brown, so jungle trunks no longer turn leaf green. In the forest and the
++  jungle sky and ground light the shaded side of dark bark (`barkSwaps` in
++  `dry-leaves.ts`), so trunks in the shade keep their colour and furrows. The
++  other landscapes do not have this sum in their shader text.
+ - Firs stand at the proportions of the photographed tree instead of being
+   squeezed into narrow cones, and they keep their own dark green in landscapes
+   that warm the colour of their leaves.
+diff --git a/src/game/dry-leaves.test.ts b/src/game/dry-leaves.test.ts
+index 958f1be..f44b077 100644
+--- a/src/game/dry-leaves.test.ts
++++ b/src/game/dry-leaves.test.ts
+@@ -3,6 +3,7 @@ import * as THREE from 'three'
+ import { atmosphereProfile, dayCycle } from './atmosphere'
+ import { plantGrade, shadePlant } from './boulders'
+ import {
++  barkLight,
+   barkTone,
+   eveningTone,
+   groundLightLeft,
+@@ -156,7 +157,21 @@ test('only a landscape that uses the extra leaf sums has them in its shader text
+       ...compiled(material),
+     }))
+   }
+-  const shared = [foliage.treeMaterial, foliage.dustMaterial].map(compiled)
++  const restore = (source: string, look: keyof typeof leafLooks) => {
++    let restored = source
++    for (const [from, to] of [...leafLooks[look]].reverse()) {
++      const before = to.endsWith(from)
++      const added = before ? to.slice(0, -from.length) : to
++      expect(restored.split(added)).toHaveLength(2)
++      restored = restored.replace(added, () => (before ? '' : from))
++    }
++    return restored
++  }
++  const wood = [foliage.treeMaterial, foliage.dustMaterial].map(compiled)
++  const shared = wood.map((shader) => ({
++    ...shader,
++    fragmentShader: restore(shader.fragmentShader, 'shared'),
++  }))
+   for (const { fragmentShader } of shared) {
+     expect(fragmentShader).toContain('uniform vec3 leafTone;')
+     expect(fragmentShader).toContain('uniform vec3 leafTurned;')
+@@ -174,16 +189,9 @@ test('only a landscape that uses the extra leaf sums has them in its shader text
+           : 'open',
+     )
+     for (const [index, own] of read(id).entries()) {
+-      let restored = own.fragmentShader
+-      for (const [from, to] of [...leafLooks[look]].reverse()) {
+-        const before = to.endsWith(from)
+-        const added = before ? to.slice(0, -from.length) : to
+-        expect(restored.split(added)).toHaveLength(2)
+-        restored = restored.replace(added, () => (before ? '' : from))
+-      }
+-      expect(restored).toBe(shared[index]?.fragmentShader ?? '')
++      expect(restore(own.fragmentShader, look)).toBe(shared[index]?.fragmentShader ?? '')
+       expect(own.vertexShader).toBe(shared[index]?.vertexShader ?? '')
+-      if (look === 'shared') expect(own.fragmentShader).toBe(shared[index]?.fragmentShader ?? '')
++      if (look === 'shared') expect(own.fragmentShader).toBe(wood[index]?.fragmentShader ?? '')
+       if (look === 'open') expect(own.fragmentShader).not.toContain('leafTone.')
+       expect(keys.get(own.key) ?? own.fragmentShader).toBe(own.fragmentShader)
+       keys.set(own.key, own.fragmentShader)
+@@ -438,3 +446,31 @@ test('at dusk a dry plant gives up the lift that was chosen for noon, and the wi
+     }
+   }
+ })
++
++test('sky and ground light the shaded bark of the forest and the jungle and of nothing else', () => {
++  const foliage = new Foliage('summer')
++  for (const id of landscapeIds) {
++    foliage.grade(leafageOf(landscapeProfiles[id]))
++    for (const material of [foliage.treeMaterial, foliage.dustMaterial]) {
++      const { fragmentShader } = compiled(material)
++      const lit = fragmentShader.indexOf('outgoingLight += max(reflectedLight.indirectDiffuse *')
++      expect(lit > 0).toBe(id === 'forest' || id === 'jungle')
++      if (lit < 0) continue
++      const line = fragmentShader.slice(lit, fragmentShader.indexOf('\n', lit))
++      expect(line).toContain('- reflectedLight.directDiffuse, vec3(0.0))')
++      expect(line).toContain('(1.0 - max(foliageLeaf, foliageTurned)) * barkRidge')
++      expect(line).not.toContain('texture')
++      expect(lit).toBeGreaterThan(
++        fragmentShader.indexOf('outgoingLight = mix(outgoingLight, foliageDirect'),
++      )
++    }
++  }
++  foliage.dispose()
++  const lift = (albedo: number) => {
++    const ridge = albedo / barkLight.ridge
++    return (barkLight.gain * ridge) / (1 + ridge ** 4)
++  }
++  expect(lift(0.06)).toBeGreaterThan(1.5)
++  expect(lift(0.06)).toBeGreaterThan(lift(0.03) * 1.5)
++  expect(lift(0.25)).toBeLessThan(0.3)
++})
+diff --git a/src/game/dry-leaves.ts b/src/game/dry-leaves.ts
+index 5f93139..ed08c04 100644
+--- a/src/game/dry-leaves.ts
++++ b/src/game/dry-leaves.ts
+@@ -31,8 +31,20 @@ export const oliveSwaps: Swaps = [
+   [` * ${barkTone.toFixed(2)} * mix(vec3(`, ' * stemTone.a * mix(vec3('],
+ ]
+ 
++export const barkLight = { gain: 2.8, ridge: 0.08, tone: [1.1, 1, 0.85] } as const
++
++export const barkSwaps: Swaps = [
++  [
++    'float foliageDim =',
++    `float barkRidge = diffuseColor.g * ${(1 / barkLight.ridge).toFixed(1)};
++float barkPale = barkRidge * barkRidge;
++outgoingLight += max(reflectedLight.indirectDiffuse * ${barkLight.gain.toFixed(2)} - reflectedLight.directDiffuse, vec3(0.0)) * vec3(${barkLight.tone.map((value) => value.toFixed(2)).join(', ')}) * ((1.0 - max(foliageLeaf, foliageTurned)) * barkRidge / (1.0 + barkPale * barkPale));
++float foliageDim =`,
++  ],
++]
++
+ export const leafLooks = {
+-  shared: [],
++  shared: barkSwaps,
+   open: groundSwaps,
+   dry: [...groundSwaps, ...oliveSwaps],
+ } as const satisfies Record<string, Swaps>
+diff --git a/src/game/palms.test.ts b/src/game/palms.test.ts
+index aa9a734..c75c146 100644
+--- a/src/game/palms.test.ts
++++ b/src/game/palms.test.ts
+@@ -120,3 +120,19 @@ test('palm fronds seen from below carry sunlight through the leaf and trunks do
+   for (let vertex = 0; vertex < Number(geometry.userData.trunk); vertex++)
+     expect(frond.getX(vertex)).toBe(0)
+ })
++
++test('sky and ground light the shaded trunk of a palm and leave its fronds and the ferns alone', () => {
++  const shader = {
++    uniforms: {},
++    vertexShader: THREE.ShaderLib.standard.vertexShader,
++    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
++  } as unknown as THREE.WebGLProgramParametersWithUniforms
++  palmMaterial({ value: new THREE.Vector2() }).onBeforeCompile(shader, {} as THREE.WebGLRenderer)
++  const { fragmentShader } = shader
++  const at = fragmentShader.indexOf('if (palmLeaf.x == 0.0 && palmLeaf.z < 0.5) outgoingLight +=')
++  expect(at).toBeGreaterThan(fragmentShader.indexOf('#include <lights_fragment_end>'))
++  expect(at).toBeLessThan(fragmentShader.indexOf('#include <opaque_fragment>'))
++  expect(fragmentShader.slice(at, fragmentShader.indexOf('\n', at))).toContain(
++    'max(reflectedLight.indirectDiffuse * vec3(1.56, 1.30, 1.04) - reflectedLight.directDiffuse, vec3(0.0))',
++  )
++})
+diff --git a/src/game/palms.ts b/src/game/palms.ts
+index 19ab326..9c84142 100644
+--- a/src/game/palms.ts
++++ b/src/game/palms.ts
+@@ -4,7 +4,13 @@ import { random } from './world'
+ export const palmLayout = { nearest: 7, farthest: 85, trunk: 0.22, ferns: 3.4 } as const
+ export const fernLight = { skyward: 0.6, under: 0.45 } as const
+ export const frondLight = { through: 0.5, glow: [1.15, 1, 0.45] } as const
+-export const palmTrunk = { rings: 22, sides: 10, flare: 0.9, scar: 0.8 }
++export const palmTrunk = {
++  rings: 22,
++  sides: 10,
++  flare: 0.9,
++  scar: 0.8,
++  shaded: { gain: 1.3, tone: [1.2, 1, 0.8] },
++}
+ 
+ export function palmDepth(size: number, slope: number) {
+   return 0.05 + slope * palmLayout.trunk * (1 + palmTrunk.flare) * 1.07 * size
+@@ -263,7 +269,8 @@ diffuseColor.rgb *= 1.0 - ${fernLight.under.toFixed(2)} * smoothstep(0.0, 0.5, f
+         )
+         .replace(
+           '#include <opaque_fragment>',
+-          `#if NUM_DIR_LIGHTS > 0
++          `if (palmLeaf.x == 0.0 && palmLeaf.z < 0.5) outgoingLight += max(reflectedLight.indirectDiffuse * vec3(${palmTrunk.shaded.tone.map((value) => (value * palmTrunk.shaded.gain).toFixed(2)).join(', ')}) - reflectedLight.directDiffuse, vec3(0.0));
++#if NUM_DIR_LIGHTS > 0
+ float frondBehind = palmLeaf.x > 0.0 ? max(-dot(normal, directionalLights[0].direction), 0.0) : 0.0;
+ if (frondBehind > 0.0) outgoingLight += diffuseColor.rgb * directionalLights[0].color * cloudLight(-vViewPosition) * terrainLit.y * RECIPROCAL_PI * vec3(${frondLight.glow.map((value) => value.toFixed(2)).join(', ')}) * (frondBehind * frondThrough);
+ #endif
+diff --git a/src/game/scenes/forest.ts b/src/game/scenes/forest.ts
+index 3f3b357..f5202b5 100644
+--- a/src/game/scenes/forest.ts
++++ b/src/game/scenes/forest.ts
+@@ -41,7 +41,7 @@ const kinds: Record<string, RoadsideKind> = {
+     rise: 0.25,
+     glow: 1.8,
+   },
+-  snag: { url: snagUrl, size: [1.9, 3], solid: 0.31, rise: 4.12, glow: 1.8 },
++  snag: { url: snagUrl, size: [1.9, 3], solid: 0.31, rise: 4.12, glow: 2.7 },
+ }
+ 
+ const ferns = [
