@@ -32,7 +32,7 @@ export const cragLayout = {
   gravel: 40,
   corners: 45,
   clear: { aside: 0.7, size: 1.7 },
-  solid: { radius: 0.75, pitch: 0.55, low: 0.35, high: 1.1, seen: 0.45 },
+  solid: { radius: 0.75, pitch: 0.55, split: 0.62, low: 0.35, high: 1.1, seen: 0.45 },
 } as const
 
 export const cragLook = {
@@ -512,15 +512,19 @@ function* solidSteps(
   yield
   line('back', pitch * 2)
   for (const stone of stones)
-    if (stone.size > 0.45)
-      solids.push({
-        x: stone.x,
-        s: stone.s,
-        radius: stone.size * 0.9,
-        rise: stone.size * stone.flat * 1.35,
-        top: stone.y + stone.size * stone.flat,
-        material: 'rock',
-      })
+    if (stone.size > 0.45) {
+      const rise = stone.size * stone.flat * 1.35
+      const apart = rise > cragLayout.solid.split ? stone.size * 0.35 : 0
+      for (const step of apart ? [-apart, apart] : [0])
+        solids.push({
+          x: stone.x + Math.cos(stone.yaw) * step,
+          s: stone.s + Math.sin(stone.yaw) * step,
+          radius: stone.size * 0.95,
+          rise,
+          top: stone.y + stone.size * stone.flat,
+          material: 'rock',
+        })
+    }
   return solids
 }
 

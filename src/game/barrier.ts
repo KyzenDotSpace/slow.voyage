@@ -36,14 +36,18 @@ export function leadingContact(
 
 export const barrierResponse = { restitution: 0.15, bounceLimit: 1.5, friction: 0.3 }
 
+export const climbLost = 1.5
+
 export function resolveBarrierImpulse(
-  pose: Pick<ChassisPose, 'yaw' | 'speed' | 'lateralSpeed' | 'yawRate'>,
+  pose: Pick<ChassisPose, 'yaw' | 'speed' | 'lateralSpeed' | 'yawRate'> &
+    Partial<Pick<ChassisPose, 'verticalSpeed'>>,
   contacts: BarrierContact[],
   metrics: VehicleMetrics,
   friction = barrierResponse.friction,
   restitution = barrierResponse.restitution,
   bounceLimit = barrierResponse.bounceLimit,
 ) {
+  const pace = Math.hypot(pose.speed, pose.lateralSpeed)
   const inverseMass = 1 / metrics.mass
   const inverseInertia = 1 / yawInertia(metrics)
   let approach = 0
@@ -96,6 +100,8 @@ export function resolveBarrierImpulse(
     }
     if (maximum < 0.00000001) break
   }
+  if (approach > climbLost && pose.verticalSpeed !== undefined && pose.verticalSpeed > 0)
+    pose.verticalSpeed *= Math.min(1, Math.hypot(pose.speed, pose.lateralSpeed) / pace)
   return approach
 }
 

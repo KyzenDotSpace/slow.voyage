@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { type LandmarkKind, landmarkGeometry, landmarkHeights, landmarkSolid } from './landmarks'
+import { type LandmarkKind, landmarkGeometry, landmarkHeights, landmarkSolids } from './landmarks'
 import { landscapeProfiles } from './landscapes'
 import type { RoadsideKind } from './scenes/scene'
 
@@ -80,7 +80,9 @@ test.each(Object.keys(landmarkHeights) as LandmarkKind[])(
         return [geometry.boundingBox?.max.y ?? 0]
       }),
     )
-    expect(landmarkSolid(landmark).top).toBeGreaterThanOrEqual(top)
-    expect(landmarkSolid(landmark).top).toBeLessThan(top + 0.1)
+    for (const solid of landmarkSolids(landmark)) {
+      expect(solid.top).toBeGreaterThanOrEqual(top)
+      expect(solid.top).toBeLessThan(top + 0.1)
+    }
   },
 )
