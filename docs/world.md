@@ -1020,6 +1020,11 @@ winter its high shoulders take snow. Woodland keeps off ground within 4 m of suc
 the foam line along a steep shore fades with how much of a pixel it covers
 instead of breaking into dashes.
 
+In winter a far hill below the snow line keeps the same patches of snow the ground
+shows up close, so no hill loses its snow as the car comes nearer. Only faces
+too steep for those patches, and high ground, carry the ledges and gullies of
+snow that belong to a distant mountain.
+
 ### Known issue: tall roadside shrubs
 
 The roadside shrubs drawn from the `bush` and `leafyBush` pictures are soft: a
