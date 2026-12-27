@@ -17,6 +17,7 @@
 | 24 land/24-old-browser | 8906bdfde2a4 | 08b577cc00e0e41f4044d700bef51c3800b96b7e | 5145 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
 | 25 land/25-hold | da19068cc0a3 | 604047e6afc10964b9e117a00a22b007e3bfe86b | 5245 passed, 0 failed | 14 passed, 0 failed | 14 | passed |
 | 26 land/26-ground | 0a2b0f893476 | 412f8c40d589d733389bf1c95f62dce9936c4524 | 5392 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
+| 25 land/25-ground | 4fab2133f250 | e300028872d16242079bd4ccab44d05d90e93b28 | 5292 passed, 0 failed | 14 passed, 0 failed | 16 | passed |
 
 A count stands in the table only when that run has ended.
 
