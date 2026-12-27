@@ -1,12 +1,25 @@
-# Next task: the canyon must look like a photograph
+# Next task: finish the desert, then put canyon and desert on the newest version
 
-The road and both causes of the white glare are reviewed and good. The repair for the desert goes live on its own, another session joins the road. Do not change work/road-merge-2 any more. New work branch: work/canyon-real, started from the newest origin/main (dry plants and far mountains are in it), with its own report. All rules of your first task still hold.
+Your canyon is reviewed, pictures included, and accepted. Do not change work/canyon-real any more. Your limit on the first download: 2.1 kB of script is fine. All rules of your first task still hold.
 
-The task: Your part: the canyon must look like a photograph. First take stills at noon, low sun, dusk and in rain, chase and cockpit, at six places, and write down what gives it away. Likely: walls like smooth red clay in one saturated colour, layers painted on instead of standing out, no rubble at the foot, no dark streaks under ledges, rock and ground meeting in a clean line. Real canyon walls have hard layers that stick out and soft ones that fall back, vertical cracks that break them into blocks, fallen blocks and a slope of rubble at the foot, dark mineral streaks running down from ledges, paler broken faces, and colours from cream to rust with much less saturation than now. Judge every picture as a photograph, not as a game: light, scale, colour, wear, joints between things. Costs count: no new shader program, at most 5 percent more triangles in the frame, no longer building step per road section than today plus 0.2 ms, no larger first download, and no line of your shader code in the text of any other landscape. Other sessions own ground.ts, road-surface.ts, foliage.ts, tree-pool.ts, grass.ts, engine.ts, sky.ts and the final passes. Files you own: scenes/canyon.ts, cuttings.ts and rock.ts for the canyon only, a new canyon rock file whose text is used by the canyon only, talus.ts for the canyon only (another session does the desert part of it: keep yours in separate functions), and their tests. The driven ground and collisions stay the same, except that every new block a car can reach must stop it, with a test. Branch: work/canyon-real, with the report in its last commit.
+New work branch: work/dry-lands, started from origin/land/40-road-look (newest main, long steps, calmer far detail, the new look of the road). If that branch is gone, its work is in main: start from main. Every commit has to pass the full check by itself.
 
-New since this task was written:
-- Speed was won with much work: at most 3 percent more weighted sums for each canyon pixel than now, by your own count, and no more texture reads. Put slow changes on the corners of the mesh.
-- Name the three largest things that give the canyon away first, repair those, and stop there. Small things go into a list at the end of the report.
-- Another session does the same for the desert (work/desert-real). Keep to the canyon.
-- Beside every picture put the same view of the start build. Judge both on a scale of 1 to 10 as photographs, with one sentence of reason, and be strict.
-- Commit 1 with the largest repair within the first 90 minutes.
+## 1. The canyon on the new start
+
+Bring your two canyon commits over as ONE commit. Ground, road and far detail changed since your start: canyon-rock.ts replaces exact pieces of the ground text and stops when a piece is missing, so check each piece against the new text and take over what the new text saves, instead of bringing old, dearer lines back. Work out the stored checksums new. Take six stills again (noon at 7750, 8050 and 14700 m, on the start and on yours) and look at them: they must match your own pictures.
+
+## 2. The desert, which another session could not finish
+
+That session stopped answering. Its first commit is on origin/work/desert-real (05edf468: sand sheets, gravel plains and dry crust). Its second step is in the last snapshot on origin/work/desert-real-save (9c0ee778, four files: desert-surface.ts and its test, far-shader.ts, ground-probe.ts). By its own notes that second step passed the full check (5404 and 14), all kinds of ground were within 2.6 percent of the old sums with no more texture reads, and the pictures of four hours matched. Its task is still at the place where its brief lies on work/tasks (ground-3 or desert-real); read it first.
+
+What is missing: the proof that no other landscape changes a letter of its shader text, the size of the download, pictures, and the report. Read the code critically, as if a stranger had written it. Bring it over as ONE second commit on top of the canyon. Both landscapes cut into the same ground text, so look for places where one takes away what the other looks for.
+
+Judge the desert as strictly as you judged the canyon: 48 stills at noon, low sun, dusk and rain, outside and cockpit, old beside new, 1 to 10 with a reason each. If an average lies under 6, name the largest fault and repair it if the limits allow it, as a third commit.
+
+## 3. Motion
+
+Thin layers, cracks and gravel can shimmer while driving. Run the artifact check for canyon and desert, 60 s each by day, at low sun and in rain, old against new: no more stray pixels, sudden changes or crawling regions than before. Repair what fails by fading detail that is finer than a pixel.
+
+Limits against your start: at most 3 percent more sums per ground pixel in these two landscapes, no more texture reads, nothing at all in the other five, no new program, no longer building step.
+
+Report: as before, one table for each landscape, and say clearly which of the two could go live alone if the other had to wait. Commit part 1 within the first 60 minutes.
