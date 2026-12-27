@@ -43,6 +43,7 @@ export const cragLook = {
   hollow: 0.62,
   moss: 0.85,
   gloss: 0.32,
+  glint: 0.05,
 } as const
 
 export function fallRise(world: World, foot: Waterfall['foot'], facing: Waterfall['facing']) {

@@ -692,6 +692,9 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   than a smear.
 - Rock layers on roadside cuttings show only on bare rock. Where moss, earth or
   grass covers the bank there are no layer lines and no colour bands.
+- Sunlight that shines back from the wet rock around falling water is held to a
+  soft sheen (`cragLook.glint`), so its fine relief never breaks up into white
+  specks.
 - Water far from the car mirrors sky from a little above the horizon and keeps
   part of its own colour, so distant lakes read as blue water instead of a
   white sheet.
