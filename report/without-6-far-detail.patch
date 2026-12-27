@@ -1,0 +1,1920 @@
+diff --git a/docs/performance.md b/docs/performance.md
+index 3d8e5e8..9ae2329 100644
+--- a/docs/performance.md
++++ b/docs/performance.md
+@@ -47,8 +47,7 @@ the chase view every 0.25 s and the cockpit every second, and once a second draw
+ twice, a second apart, so that whatever differs is a change in the world and not the car moving.
+ Each second that shows a difference is driven again and compared every 0.25 s, which tells a change
+ that happens at once from a slow fade. Every 5 s it also moves the camera by half a pixel and lists
+-detail that appears or vanishes between pixels, and counts stray pixels, which are negative, not a
+-number or far too bright before grading:
++detail that appears or vanishes between pixels:
+ 
+ ```sh
+ bun scripts/artifacts.ts --url http://127.0.0.1:3002/ --landscape alpine --condition rain --seconds 90 --out .review/artifacts
+diff --git a/docs/world.md b/docs/world.md
+index 13bee2c..7a09168 100644
+--- a/docs/world.md
++++ b/docs/world.md
+@@ -475,14 +475,6 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
+ - Shadows fade out over the outer three fifths of the shadow map, and the soft far shadows
+   take over exactly what it lets go of, on hillsides too, where the edge of the map
+   meets the ground sooner.
+-- Squares of ground and woodland more than about 300 m away swap detail over 2.4 s, nearer ones
+-  over 0.4 s, so a distant cliff never changes shape at once. Ground that is built
+-  late and is already near swaps quickly, and no swap ever shows the sky through.
+-- Power poles more than about 100 m away swell to one and a half pixels, so they stay whole
+-  (`src/game/slender.ts`). Grass away from the road shrinks to nothing 48 m from the car,
+-  inside the squares it is laid in, and grass tips finer than a pixel are left out.
+-- Colours that a surface blends by are read inside the covered part of a pixel, and light that
+-  is negative, endless or not a number is written as black (`src/game/covered-colour.ts`).
+ - Ground near the end of the view is lowered toward eye level, with the trees on
+   it, so a distant peak rises over about 600 m of driving instead of appearing
+   whole. `src/game/far-ground.ts` holds the distances.
+diff --git a/scripts/artifact-regions.test.ts b/scripts/artifact-regions.test.ts
+index a48fe31..7a54fd4 100644
+--- a/scripts/artifact-regions.test.ts
++++ b/scripts/artifact-regions.test.ts
+@@ -1,11 +1,5 @@
+ import { expect, test } from 'bun:test'
+-import {
+-  changedRegions,
+-  crawlingRegions,
+-  nearness,
+-  stillAhead,
+-  strayPixels,
+-} from './artifact-regions'
++import { changedRegions, crawlingRegions, nearness, stillAhead } from './artifact-regions'
+ 
+ const width = 96
+ const height = 64
+@@ -83,17 +77,3 @@ test('what the moving camera has already passed is left out of the comparison',
+   const seen = stillAhead(look(90, [20, 20, 400, 400], 0), look(200, [20, 900, 30, 400], 43))
+   expect([...seen].filter((_, index) => index % 3 === 0)).toEqual([90, 90, 90, 200])
+ })
+-
+-test('a pixel that is negative, not a number or far too bright is a stray, at its place from the top', () => {
+-  const halves = new Uint16Array(8 * 4 * 4).fill(0x3c00)
+-  expect(strayPixels(halves, 8)).toEqual([])
+-  halves[(1 * 8 + 2) * 4] = 0xc000
+-  halves[(2 * 8 + 5) * 4 + 1] = 0x7e00
+-  halves[(3 * 8 + 7) * 4 + 2] = 0x77ff
+-  halves[(0 * 8 + 1) * 4] = 0x8400
+-  expect(strayPixels(halves, 8).map(({ left, top }) => [left, top])).toEqual([
+-    [2, 2],
+-    [5, 1],
+-    [7, 0],
+-  ])
+-})
+diff --git a/scripts/artifact-regions.ts b/scripts/artifact-regions.ts
+index bebe1cd..1f284c2 100644
+--- a/scripts/artifact-regions.ts
++++ b/scripts/artifact-regions.ts
+@@ -41,26 +41,6 @@ export function stillAhead(before: Look, after: Look) {
+   return image
+ }
+ 
+-export const strayRule = { below: 0x211f, above: 0x63d0 }
+-
+-export function strayPixels(halves: Uint16Array, width: number): Region[] {
+-  const strays: Region[] = []
+-  for (let at = 0; at * 4 < halves.length; at++) {
+-    let strength = 0
+-    for (let channel = 0; channel < 3; channel++) {
+-      const bits = halves[at * 4 + channel] as number
+-      const size = bits & 0x7fff
+-      if (size > (bits & 0x8000 ? strayRule.below : strayRule.above))
+-        strength = Math.max(strength, size)
+-    }
+-    if (!strength) continue
+-    const row = Math.floor(at / width)
+-    const top = halves.length / 4 / width - 1 - row
+-    strays.push({ left: at % width, top, width: 1, height: 1, pixels: 1, strength })
+-  }
+-  return strays
+-}
+-
+ export const crawlRule = { cell: 8, channel: 40, share: 0.2, cells: 2 }
+ 
+ export function crawlingRegions(
+diff --git a/scripts/artifacts.ts b/scripts/artifacts.ts
+index 6e8ef75..9ac6e0f 100644
+--- a/scripts/artifacts.ts
++++ b/scripts/artifacts.ts
+@@ -11,7 +11,6 @@ import {
+   nearness,
+   type Region,
+   stillAhead,
+-  strayPixels,
+ } from './artifact-regions'
+ import { browserExecutable } from './browser'
+ import { option } from './media-capture'
+@@ -39,7 +38,7 @@ interface Sample {
+ }
+ 
+ export interface Finding extends Region {
+-  kind: 'change' | 'crawl' | 'stray' | 'sudden'
++  kind: 'change' | 'crawl' | 'sudden'
+   away?: number
+   time: number
+   s: number
+@@ -90,7 +89,7 @@ function takeOver(size: { width: number; height: number }) {
+   const Depth = voyage.cinema.scene.depthTexture.constructor
+   const target = new Target(size.width, size.height, { type, depthTexture: new Depth(1, 1) })
+   const ranges = new Target(size.width, size.height, { type, depthBuffer: false })
+-  const ranger = voyage.cinema.shrink.clone()
++  const ranger = voyage.cinema.bright.clone()
+   ranger.uniforms = {
+     depth: { value: target.depthTexture },
+     unprojection: { value: lens.projectionMatrixInverse },
+@@ -179,17 +178,12 @@ void main() {
+       for (const restore of kept) restore()
+     }
+   }
+-  const thinned = () => {
+-    voyage.terrain.thin(lens)
+-    voyage.terrain.orderMeadow(lens)
+-  }
+   const sorted = () => {
+     const eye = lens.position.z
+     voyage.terrain.boulders?.sort(lens, voyage.sun, voyage.car.group.position)
+     lens.position.z = eye + world.position.z
+     voyage.terrain.trees.update(lens, voyage.sun)
+     lens.position.z = eye
+-    thinned()
+     world.updateMatrixWorld()
+   }
+   const upright = (read: Uint8Array) => {
+@@ -274,7 +268,6 @@ void main() {
+       const read = new Uint16Array(width * height * 4)
+       const far = new Uint16Array(width * height * 4)
+       stage.steady(() => {
+-        thinned()
+         const eye = lens.position.z
+         voyage.terrain.boulders?.sort(lens, voyage.sun, voyage.car.group.position)
+         lens.position.z = eye + world.position.z
+@@ -311,26 +304,16 @@ void main() {
+         shift,
+         read: new Uint8Array(width * height * 4),
+       }))
+-      const { scene } = voyage.cinema
+-      const raws: Uint16Array[] = []
+       stage.steady(() => {
+         shade('still')
+         for (const { shift, read } of shots) {
+           lens.setViewOffset(width, height, shift, 0, width, height)
+           stage.draw()
+           context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, read)
+-          const raw = new Uint16Array(scene.width * scene.height * 4)
+-          renderer.readRenderTargetPixels(scene, 0, 0, scene.width, scene.height, raw)
+-          renderer.setRenderTarget(null)
+-          raws.push(raw)
+         }
+         lens.clearViewOffset()
+       })
+-      return {
+-        images: shots.map(({ read }) => encoded(upright(read))),
+-        raws: raws.map((raw) => encoded(new Uint8Array(raw.buffer))),
+-        across: scene.width as number,
+-      }
++      return shots.map(({ read }) => encoded(upright(read)))
+     },
+     cockpit() {
+       const { settings } = voyage
+@@ -360,7 +343,6 @@ type Stage = {
+   picture(): string
+   probe(): { image: string; far: string; passed: number }
+   cockpit(): string
+-  crawl(): { images: string[]; raws: string[]; across: number }
+   where(): { s: number; x: number; speed: number }
+ }
+ 
+@@ -422,22 +404,16 @@ async function hunt(
+     }
+   }
+   const crawl = async (name: string) => {
+-    const { images, raws, across } = await staged<{
+-      images: string[]
+-      raws: string[]
+-      across: number
+-    }>(page, 'crawl')
++    const images = await page.evaluate(() =>
++      (Reflect.get(window, 'stage') as { crawl(): string[] }).crawl(),
++    )
+     const [still = new Uint8Array(), half = new Uint8Array()] = images.map(
+       (image) => new Uint8Array(Buffer.from(image, 'base64')),
+     )
+     await sharp(still, { raw: { ...size, channels: 3 } })
+       .webp({ lossless: true })
+       .toFile(`${out}/crawl/${name}.webp`)
+-    const strays = raws.flatMap((raw) => {
+-      const bytes = new Uint8Array(Buffer.from(raw, 'base64'))
+-      return strayPixels(new Uint16Array(bytes.buffer), across)
+-    })
+-    return { crawls: crawlingRegions(still, half, size.width, size.height), strays }
++    return crawlingRegions(still, half, size.width, size.height)
+   }
+   const compare = async (
+     before: Look,
+@@ -512,12 +488,9 @@ async function hunt(
+     await staged(page, 'hold')
+     before = await probe()
+     await keep(`${name}-held`, before.image)
+-    if (frame % crawlEvery === 0) {
+-      const { crawls, strays } = await crawl(name)
+-      const place = { time, s: at.s, x: at.x }
+-      for (const region of crawls) findings.push({ kind: 'crawl', ...place, ...region })
+-      for (const region of strays) findings.push({ kind: 'stray', ...place, ...region })
+-    }
++    if (frame % crawlEvery === 0)
++      for (const region of await crawl(name))
++        findings.push({ kind: 'crawl', time, s: at.s, x: at.x, ...region })
+     if (frame % (fps * 5) === 0) {
+       const spent = ((performance.now() - began) / 1000).toFixed(0)
+       console.log(`${out} ${name}s s=${at.s.toFixed(0)} ${findings.length} regions, ${spent} s`)
+@@ -576,13 +549,12 @@ if (import.meta.main) {
+         }
+         const findings = await drive(folder, null)
+         const crawls = findings.filter(({ kind }) => kind === 'crawl')
+-        const strays = findings.filter(({ kind }) => kind === 'stray')
+         const doubts = new Set(
+           findings.filter(({ kind }) => kind === 'change').map(({ time }) => time),
+         )
+         const sudden = doubts.size ? await drive(`${folder}/again`, doubts) : []
+         console.log(
+-          `${landscape} ${condition}: ${sudden.length} sudden changes, ${doubts.size} seconds with slower ones, ${crawls.length} crawling regions, ${strays.length} stray pixels`,
++          `${landscape} ${condition}: ${sudden.length} sudden changes, ${doubts.size} seconds with slower ones, ${crawls.length} crawling regions`,
+         )
+       } finally {
+         await browser.close()
+diff --git a/scripts/dark-patches.ts b/scripts/dark-patches.ts
+index 4dde079..8f016be 100644
+--- a/scripts/dark-patches.ts
++++ b/scripts/dark-patches.ts
+@@ -44,7 +44,6 @@ interface Voyage {
+     fern: Shape
+     palms: Shape[]
+     bladeMaterial: Surface
+-    roamingMaterial: Surface
+     grassMaterial: Surface
+     openMaterial: Surface
+     landmarkMaterial: Surface
+@@ -203,7 +202,7 @@ async function light(target: Page, kind: string, on: boolean) {
+         trees: [terrain.foliage.treeMaterial, terrain.foliage.dustMaterial],
+         palms: [terrain.palmMaterial],
+         ferns: [terrain.palmMaterial],
+-        blades: [terrain.bladeMaterial, terrain.roamingMaterial],
++        blades: [terrain.bladeMaterial],
+         ground: [terrain.grassMaterial, terrain.openMaterial],
+         tunnel: [terrain.crossingMaterial],
+         crags: [terrain.landmarkMaterial],
+diff --git a/scripts/stream-proof.json b/scripts/stream-proof.json
+index 8e384ae..c98267f 100644
+--- a/scripts/stream-proof.json
++++ b/scripts/stream-proof.json
+@@ -1,22 +1,22 @@
+ {
+   "alpine": {
+     "waterfalls": "d9e5faf8",
+-    "open tile 3": "494e1a3b",
++    "open tile 3": "439d54c9",
+     "tunnel tile 71": "fe8cfb92",
+-    "bridge tile 108": "fa119435",
+-    "landmark tile 7": "3937915a",
+-    "farm tile 79": "5d52281c",
+-    "waterfall tile 62": "411efd86",
++    "bridge tile 108": "bccff0f7",
++    "landmark tile 7": "b5846828",
++    "farm tile 79": "4d07d732",
++    "waterfall tile 62": "61c6fdf2",
+     "ground node": "f769c155",
+     "scenery node": "ed259b81",
+     "garage": "83e28fc5"
+   },
+   "canyon": {
+     "waterfalls": "0400064c",
+-    "open tile 3": "e3e966d2",
++    "open tile 3": "73a9843c",
+     "bridge tile 79": "142d0e62",
+     "tunnel tile 229": "a9a31fb5",
+-    "landmark tile 5": "cadf7228",
++    "landmark tile 5": "552aed1a",
+     "farm tile 49": "a156a220",
+     "ground node": "02d99831",
+     "scenery node": "5963916d",
+@@ -24,31 +24,31 @@
+   },
+   "desert": {
+     "waterfalls": "0400064c",
+-    "open tile 3": "fefcd8a7",
+-    "landmark tile 3": "fefcd8a7",
+-    "farm tile 49": "11de0ea0",
++    "open tile 3": "b2b00483",
++    "landmark tile 3": "b2b00483",
++    "farm tile 49": "f830528e",
+     "ground node": "dbd1ef13",
+     "scenery node": "c73ca055",
+     "garage": "eec2ba93"
+   },
+   "fjord": {
+     "waterfalls": "e23e8d19",
+-    "open tile 3": "e8acbc0e",
++    "open tile 3": "700656b6",
+     "bridge tile 66": "9bd41a55",
+     "tunnel tile 314": "0aa4b8e3",
+-    "landmark tile 8": "3531e4df",
+-    "farm tile 13": "7691e197",
+-    "waterfall tile 22": "8c8d8943",
++    "landmark tile 8": "335ea977",
++    "farm tile 13": "3d85f621",
++    "waterfall tile 22": "911bb915",
+     "ground node": "825b717e",
+     "scenery node": "cd9eb9ec",
+     "garage": "2b37fea1"
+   },
+   "forest": {
+     "waterfalls": "8e4b15a8",
+-    "open tile 3": "7bcbb15d",
++    "open tile 3": "ee810109",
+     "tunnel tile 104": "50ef10b3",
+     "bridge tile 189": "c76ab378",
+-    "landmark tile 6": "22d5e55c",
++    "landmark tile 6": "ed86711a",
+     "waterfall tile 17": "f7238af0",
+     "ground node": "a6801932",
+     "scenery node": "3d8f8792",
+@@ -56,20 +56,20 @@
+   },
+   "highlands": {
+     "waterfalls": "0400064c",
+-    "open tile 3": "6af50f34",
++    "open tile 3": "5d379df2",
+     "bridge tile 113": "4e1d5ef7",
+-    "landmark tile 5": "0f508b12",
+-    "farm tile 5": "0f508b12",
++    "landmark tile 5": "ac16b9ba",
++    "farm tile 5": "ac16b9ba",
+     "ground node": "4adc74a5",
+     "scenery node": "965edc49",
+     "garage": "e9000c81"
+   },
+   "jungle": {
+     "waterfalls": "913dcd36",
+-    "open tile 3": "da792ca8",
++    "open tile 3": "0d5ed0ee",
+     "bridge tile 65": "aacea9bf",
+     "tunnel tile 143": "c859e568",
+-    "landmark tile 8": "f94f15cf",
++    "landmark tile 8": "1bccc1fb",
+     "waterfall tile 77": "76226568",
+     "ground node": "8071f471",
+     "scenery node": "cd3de46b",
+diff --git a/scripts/triangle-count.ts b/scripts/triangle-count.ts
+index ad27201..6681971 100644
+--- a/scripts/triangle-count.ts
++++ b/scripts/triangle-count.ts
+@@ -111,8 +111,7 @@ function installCounter(reference: { width: number; height: number }) {
+       return [geometry === terrain.fern ? 'jungle ferns' : 'palms', `x${corners(geometry) / 3}`]
+     if (inside(object, terrain.farShadows?.group)) return ['far shadows', 'far-shadows']
+     if (object.name === 'shade') return ['contact shade', 'shade']
+-    if (name === 'bladeMaterial' || name === 'roamingMaterial')
+-      return ['grass', object.name || 'blade']
++    if (name === 'bladeMaterial') return ['grass', object.name || 'blade']
+     if (object.isBatchedMesh) return ['sections', `${name}/${object.name}`]
+     return ['other', `${chain.slice(0, 4).join('<')}|${label}`]
+   }
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 3da0fe7..cb198f3 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -303,7 +303,7 @@ export function shadePlant(
+     shader.vertexShader = shader.vertexShader
+       .replace(
+         '#include <common>',
+-        '#include <common>\nuniform vec2 plantSpan;\ncentroid varying float plantLift;\nvarying float plantCast;',
++        '#include <common>\nuniform vec2 plantSpan;\nvarying float plantLift;\nvarying float plantCast;',
+       )
+       .replace(
+         '#include <begin_vertex>',
+@@ -318,7 +318,7 @@ plantCast = 0.5;
+     shader.fragmentShader = shader.fragmentShader
+       .replace(
+         '#include <common>',
+-        '#include <common>\nuniform vec3 plantLow;\nuniform vec3 plantHigh;\nuniform float plantKeep;\nuniform float plantBacklight;\ncentroid varying float plantLift;\nvarying float plantCast;',
++        '#include <common>\nuniform vec3 plantLow;\nuniform vec3 plantHigh;\nuniform float plantKeep;\nuniform float plantBacklight;\nvarying float plantLift;\nvarying float plantCast;',
+       )
+       .replace(
+         '#include <normal_fragment_begin>',
+diff --git a/src/game/covered-colour.test.ts b/src/game/covered-colour.test.ts
+deleted file mode 100644
+index 172ae22..0000000
+--- a/src/game/covered-colour.test.ts
++++ /dev/null
+@@ -1,91 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { shadePlant } from './boulders'
+-import { applyCoveredColours, brightestLight, coveredColour, settledLight } from './covered-colour'
+-import { MeadowMaterial, nearestSight } from './ground'
+-import { defaults } from './world'
+-
+-test('vertex colour is read inside the covered part of a pixel, so edges never run past its range', () => {
+-  applyCoveredColours()
+-  for (const chunk of [THREE.ShaderChunk.color_pars_vertex, THREE.ShaderChunk.color_pars_fragment])
+-    expect(chunk).toContain('centroid varying vec4 vColor;')
+-})
+-
+-test('applying it twice changes nothing and a moved varying is reported', () => {
+-  const once = coveredColour(THREE.ShaderChunk.color_pars_fragment)
+-  expect(coveredColour(once)).toBe(once)
+-  expect(() => coveredColour('varying vec3 vTone;')).toThrow()
+-})
+-
+-test('what the ground blends by is read inside the covered part of a pixel in both shaders', () => {
+-  Reflect.set(globalThis, 'document', {
+-    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+-  })
+-  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season: 'winter' }, false)
+-  const shader = {
+-    uniforms: {} as Record<string, THREE.IUniform>,
+-    vertexShader: THREE.ShaderLib.standard.vertexShader,
+-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+-  }
+-  material.onBeforeCompile(shader as never, null as never)
+-  const read = (text: string) => text.match(/centroid varying \w+ field\w+/g) ?? []
+-  expect(read(shader.fragmentShader).length).toBe(9)
+-  const loose = shader.fragmentShader
+-    .split('\n')
+-    .filter((line) => /\b(fieldBankHeight|fieldWideChannel|sheerChannel)\b/.test(line))
+-    .filter((line) => !/^varying float \w+;$|\bsheerChannel = mix\(/.test(line))
+-  expect(loose.length).toBeGreaterThan(2)
+-  for (const line of loose)
+-    expect(line).toMatch(
+-      /(smoothstep|clamp)\([^()]*\b(fieldBankHeight|fieldWideChannel|sheerChannel)\b/,
+-    )
+-  expect(read(shader.vertexShader)).toEqual(read(shader.fragmentShader))
+-  material.dispose()
+-  Reflect.deleteProperty(globalThis, 'document')
+-})
+-
+-test('the height a plant is lit by is read inside the covered part of a pixel', () => {
+-  const material = new THREE.MeshStandardMaterial()
+-  shadePlant(material, 0, 1)
+-  const { vertexShader, fragmentShader } = THREE.ShaderLib.standard
+-  const shader = { uniforms: {}, vertexShader, fragmentShader }
+-  material.onBeforeCompile(shader as never, null as never)
+-  for (const text of [shader.vertexShader, shader.fragmentShader])
+-    expect(text).toContain('centroid varying float plantLift;')
+-  material.dispose()
+-})
+-
+-test('a sliver of far ground closer than anything can be seen is not drawn', () => {
+-  Reflect.set(globalThis, 'document', {
+-    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
+-  })
+-  const material = new MeadowMaterial(new THREE.Texture(), defaults, false)
+-  const { vertexShader, fragmentShader } = THREE.ShaderLib.standard
+-  const shader = { uniforms: {}, vertexShader, fragmentShader }
+-  material.onBeforeCompile(shader as never, null as never)
+-  expect(shader.fragmentShader).toContain(
+-    '#ifdef FIELD_OPEN\nif (abs(gl_FragCoord.w - 5.0) > 5.0 || abs(fieldCorridorOffset) < ',
+-  )
+-  const drawn = (distance: number) => Math.abs(1 / distance - 5) <= 5
+-  for (const distance of [nearestSight, 1, 50, 3500]) expect(drawn(distance)).toBe(true)
+-  for (const distance of [-0.07, -300, 0.05]) expect(drawn(distance)).toBe(false)
+-  material.dispose()
+-  Reflect.deleteProperty(globalThis, 'document')
+-})
+-
+-test('light that is negative, endless or not a number never reaches the picture', () => {
+-  const chunk = settledLight('gl_FragColor = vec4( outgoingLight, diffuseColor.a );')
+-  expect(settledLight(chunk)).toBe(chunk)
+-  expect(() => settledLight('gl_FragColor = vec4( 1.0 );')).toThrow()
+-  expect(chunk.indexOf('? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );')).toBeLessThan(
+-    chunk.indexOf('gl_FragColor'),
+-  )
+-  expect(chunk).toMatch(/^#if defined\( STANDARD \)[^\n]*\n[^\n]*\n#endif\ngl_FragColor/)
+-  expect(THREE.ShaderLib.basic.fragmentShader).not.toMatch(/#define (STANDARD|LAMBERT|PHONG)/)
+-  for (const name of ['standard', 'lambert', 'phong'] as const)
+-    expect(THREE.ShaderLib[name].fragmentShader).toContain(`#define ${name.toUpperCase()}`)
+-  const kept = (light: number) => (Math.abs(light) < brightestLight ? Math.max(light, 0) : 0)
+-  expect([Number.NaN, Number.POSITIVE_INFINITY, -65504, -0.5, 0.4, 64].map(kept)).toEqual([
+-    0, 0, 0, 0, 0.4, 64,
+-  ])
+-})
+diff --git a/src/game/covered-colour.ts b/src/game/covered-colour.ts
+deleted file mode 100644
+index 94f1364..0000000
+--- a/src/game/covered-colour.ts
++++ /dev/null
+@@ -1,29 +0,0 @@
+-import { ShaderChunk } from 'three'
+-
+-const plain = 'varying vec4 vColor;'
+-const covered = `centroid ${plain}`
+-
+-export function coveredColour(chunk: string) {
+-  if (chunk.includes(covered)) return chunk
+-  if (!chunk.includes(plain)) throw new Error('The vertex colour varying has moved')
+-  return chunk.replace(plain, covered)
+-}
+-
+-const written = 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );'
+-export const brightestLight = 4096
+-const lit = 'defined( STANDARD ) || defined( LAMBERT ) || defined( PHONG )'
+-const settled = `#if ${lit}
+-outgoingLight = all( lessThan( abs( outgoingLight ), vec3( ${brightestLight.toFixed(1)} ) ) ) ? max( outgoingLight, vec3( 0.0 ) ) : vec3( 0.0 );
+-#endif`
+-
+-export function settledLight(chunk: string) {
+-  if (chunk.includes(settled)) return chunk
+-  if (!chunk.includes(written)) throw new Error('The written light has moved')
+-  return chunk.replace(written, `${settled}\n${written}`)
+-}
+-
+-export function applyCoveredColours() {
+-  ShaderChunk.opaque_fragment = settledLight(ShaderChunk.opaque_fragment)
+-  ShaderChunk.color_pars_vertex = coveredColour(ShaderChunk.color_pars_vertex)
+-  ShaderChunk.color_pars_fragment = coveredColour(ShaderChunk.color_pars_fragment)
+-}
+diff --git a/src/game/draw-order.test.ts b/src/game/draw-order.test.ts
+index 7e4f63d..66c7330 100644
+--- a/src/game/draw-order.test.ts
++++ b/src/game/draw-order.test.ts
+@@ -21,7 +21,6 @@ function land() {
+     grassMaterial: plain(),
+     openMaterial: plain(),
+     bladeMaterial: plain(),
+-    roamingMaterial: plain(),
+     foliage: { treeMaterial: plain(), dustMaterial: plain() },
+   }
+ }
+@@ -60,7 +59,6 @@ describe('draw order', () => {
+       ['blades', item(mesh(), scene.bladeMaterial, 0.99)],
+       ['herbs', item(ranked(drawRank.herbs), plain(), 0.98)],
+       ['tufts', item(ranked(drawRank.tufts), scene.bladeMaterial, 0.99)],
+-      ['roaming blades', item(mesh(), scene.roamingMaterial, 0.99)],
+       ['rail', item(mesh(), plain(), 0.995)],
+       ['beside', item(beside, scene.foliage.treeMaterial, 0.99)],
+       ['marking', item(mesh(), scene.edgeMaterial, 0.99)],
+@@ -80,7 +78,6 @@ describe('draw order', () => {
+       'plants',
+       'open ground',
+       'blades',
+-      'roaming blades',
+       'herbs',
+       'water',
+       'sky',
+diff --git a/src/game/draw-order.ts b/src/game/draw-order.ts
+index 72cfd30..3be275a 100644
+--- a/src/game/draw-order.ts
++++ b/src/game/draw-order.ts
+@@ -81,7 +81,6 @@ export interface Landed {
+   grassMaterial: THREE.Material
+   openMaterial: THREE.Material
+   bladeMaterial: THREE.Material
+-  roamingMaterial: THREE.Material
+   foliage: { treeMaterial: THREE.Material; dustMaterial: THREE.Material }
+ }
+ 
+@@ -91,7 +90,6 @@ export function rankScene(land: Landed, water: THREE.Material, sky: THREE.Materi
+   rankMaterial(land.grassMaterial, drawRank.verge)
+   rankMaterial(land.openMaterial, drawRank.open)
+   rankMaterial(land.bladeMaterial, drawRank.blades)
+-  rankMaterial(land.roamingMaterial, drawRank.blades)
+   rankMaterial(land.foliage.treeMaterial, drawRank.plants)
+   rankMaterial(land.foliage.dustMaterial, drawRank.plants)
+   rankMaterial(water, drawRank.water)
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 5fda2f8..7562c4b 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -47,7 +47,6 @@ import {
+   SteeringHandover,
+   steers,
+ } from './controls'
+-import { applyCoveredColours } from './covered-colour'
+ import { Crash, resetPlan, tipped, turnedAcross } from './crash'
+ import { SceneCrossfade } from './crossfade'
+ import { crossingSnow } from './crossing-build'
+@@ -103,7 +102,7 @@ import {
+   textureDetail,
+ } from './graphics'
+ import { dropLight, meltSeconds, wiperLayout } from './grime'
+-import { farMurk, farThin, farVeil, nearestSight } from './ground'
++import { farMurk, farThin, farVeil } from './ground'
+ import { groundLayout } from './ground-grid'
+ import { GroundScatter } from './ground-scatter'
+ import { railLook } from './guard-rail'
+@@ -418,7 +417,7 @@ export class RoadEngine {
+     gpu: 0,
+   }
+   scene = Object.assign(new THREE.Scene(), { matrixWorldAutoUpdate: false })
+-  camera = new THREE.PerspectiveCamera(68, 1, nearestSight, 3600)
++  camera = new THREE.PerspectiveCamera(68, 1, 0.1, 3600)
+   settings: Settings
+   world: World
+   physics: CarPhysics
+@@ -804,7 +803,6 @@ export class RoadEngine {
+     shadeTerrain()
+     skipDarkLamps()
+     keepBumpsFinite()
+-    applyCoveredColours()
+     developOnFilm()
+     scatterAir()
+     this.renderer = createGraphicsRenderer(canvas)
+diff --git a/src/game/far-ground.test.ts b/src/game/far-ground.test.ts
+index 7c4fbe1..53051b3 100644
+--- a/src/game/far-ground.test.ts
++++ b/src/game/far-ground.test.ts
+@@ -47,9 +47,7 @@ test('only ground and trees beyond the last road tiles are lowered', () => {
+ 
+ test('the view ends before the far plane of the camera', async () => {
+   const engine = await Bun.file(new URL('./engine.ts', import.meta.url)).text()
+-  const far = Number(
+-    engine.match(/new THREE\.PerspectiveCamera\(68, 1, nearestSight, (\d+)\)/)?.[1],
+-  )
++  const far = Number(engine.match(/new THREE\.PerspectiveCamera\(68, 1, 0\.1, (\d+)\)/)?.[1])
+   expect(far).toBeGreaterThan(openLayout.reach)
+ })
+ 
+diff --git a/src/game/far-probe.ts b/src/game/far-probe.ts
+index 8652a26..f4f0d19 100644
+--- a/src/game/far-probe.ts
++++ b/src/game/far-probe.ts
+@@ -10,7 +10,7 @@ import { defaults, type Settings } from './world'
+ 
+ const defines = { USE_MAP: '', USE_BUMPMAP: '', USE_NORMALMAP: '', USE_NORMALMAP_TANGENTSPACE: '' }
+ const inputs =
+-  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame; uniform mat4 viewMatrix; uniform vec4 gl_FragCoord;\n'
++  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame; uniform mat4 viewMatrix;\n'
+ const kept = [
+   'map_fragment',
+   'normal_fragment_begin',
+@@ -231,7 +231,6 @@ export function shaded(spot: Spot) {
+       ...uniforms,
+       ...samplers,
+       viewMatrix: upright,
+-      gl_FragCoord: [0, 0, 0, 1 / reach],
+       originSteps: steps,
+       corridorSpan: [1, 0],
+       farWhole: whole,
+diff --git a/src/game/far-shader.test.ts b/src/game/far-shader.test.ts
+index 7524c24..6ebaee9 100644
+--- a/src/game/far-shader.test.ts
++++ b/src/game/far-shader.test.ts
+@@ -167,19 +167,6 @@ test('far tiles sink at the end of the view exactly as the ground they replace',
+     }
+ })
+ 
+-test('what far ground blends by is read inside the covered part of a pixel in both shaders', () => {
+-  const blends = /^(centroid )?varying \w+ (fieldRoad|fieldWide\w+|fieldGroveCover);$/gm
+-  for (const landscape of peaked) {
+-    const made = farMaterial({ ...defaults, landscape })
+-    if (!made) throw new Error(`No far ground in ${landscape}`)
+-    const { vertexShader, fragmentShader } = compiledText(made.far)
+-    const read = (text: string) => text.match(blends) ?? []
+-    expect(read(fragmentShader).length).toBeGreaterThan(2)
+-    for (const line of read(fragmentShader)) expect(line).toStartWith('centroid ')
+-    expect(read(vertexShader)).toEqual(read(fragmentShader))
+-  }
+-})
+-
+ test('shadows and lamps end before the far shader starts', () => {
+   expect(shadowReach.span).toBeLessThan(farSplit.at)
+   const lamp = farSplit.at / headBeam.reach
+diff --git a/src/game/far-shader.ts b/src/game/far-shader.ts
+index 06b9961..0afd8cb 100644
+--- a/src/game/far-shader.ts
++++ b/src/game/far-shader.ts
+@@ -74,10 +74,10 @@ const isSheer = ({ sheer }: FarTraits) => sheer < 1
+ const farVaryings = (traits: FarTraits) => `varying vec2 fieldPosition;
+ varying vec3 fieldNormal;
+ varying float fieldHeight;
+-centroid varying vec2 fieldRoad;
+-centroid varying vec4 fieldWideNear;
+-centroid varying vec4 fieldWideBroad;
+-${traits.wooded ? 'centroid varying float fieldGroveCover;\n' : ''}${traits.snowy || traits.sanded || isSheer(traits) ? 'centroid varying vec3 fieldWideCover;\n' : ''}${isSheer(traits) ? 'centroid varying vec4 fieldWideSheer;\n' : ''}`
++varying vec2 fieldRoad;
++varying vec4 fieldWideNear;
++varying vec4 fieldWideBroad;
++${traits.wooded ? 'varying float fieldGroveCover;\n' : ''}${traits.snowy || traits.sanded || isSheer(traits) ? 'varying vec3 fieldWideCover;\n' : ''}${isSheer(traits) ? 'varying vec4 fieldWideSheer;\n' : ''}`
+ 
+ const sheerFront = ([wide = 0, tall = 0]: readonly number[], offset: string) =>
+   `sheerAt(vec2(fieldPosition.x, fieldHeight) * vec2(${sized(wide)}, ${sized(tall)}) + ${offset}, vec2(0.0))`
+diff --git a/src/game/foliage.test.ts b/src/game/foliage.test.ts
+index 5766463..def4313 100644
+--- a/src/game/foliage.test.ts
++++ b/src/game/foliage.test.ts
+@@ -12,7 +12,6 @@ import {
+   crownClearance,
+   crownClusters,
+   crownEdge,
+-  crownForms,
+   crownGrain,
+   crownGrainChunk,
+   crownGrainOctaves,
+@@ -459,134 +458,6 @@ test('bark on a near crown layer frays like the far rim and never ends on a circ
+   expect(share(rim + ragged * 0.95, 1, 0.0004)).toBe(0)
+ })
+ 
+-test('the lobes at the rim of a crown leave no closed holes and no floating pieces', () => {
+-  const probe = shaderProbe(
+-    'uniform float clusterRim, foliageKind, foliageDistance, foliageWide; uniform vec2 vMapUv, foliagePhase; uniform vec3 foliageUnit; uniform vec4 diffuseColor, sampledDiffuseColor; uniform float cut;',
+-    crownRagChunk.replace('discard;', 'cut = 1.0;'),
+-    ['cut'],
+-  )
+-  const size = 72
+-  const cutAt = (index: number, phase: readonly number[], kind: number) => {
+-    const u = ((index % size) + 0.5) / size
+-    const v = (Math.floor(index / size) + 0.5) / size
+-    const [heart, high, wide] = kind ? crownForms.spreading : crownForms.broad
+-    const { values } = probe.run({
+-      clusterRim: 0,
+-      foliageKind: kind,
+-      foliageDistance: 60,
+-      foliageWide: 0,
+-      sampledDiffuseColor: [0, crownRag.leaf / 2, 0, 1],
+-      vMapUv: [u / 2, v / 3],
+-      foliagePhase: phase,
+-      foliageUnit: [(u - 0.5) / wide, (v - heart) / high, 0],
+-      diffuseColor: [0, 0, 0, 1],
+-      cut: 0,
+-    })
+-    return values.cut === 1
+-  }
+-  const reached = (from: readonly number[], open: (index: number) => boolean) => {
+-    const seen = new Set(from.filter(open))
+-    for (const index of seen)
+-      for (const [x, y] of [
+-        [1, 0],
+-        [-1, 0],
+-        [0, 1],
+-        [0, -1],
+-      ] as const) {
+-        const column = (index % size) + x
+-        const row = Math.floor(index / size) + y
+-        if (column < 0 || row < 0 || column >= size || row >= size) continue
+-        if (open(row * size + column)) seen.add(row * size + column)
+-      }
+-    return seen.size
+-  }
+-  const cells = Array.from({ length: size * size }, (_, index) => index)
+-  const rim = cells.filter(
+-    (index) =>
+-      index % size === 0 || index % size === size - 1 || index < size || index >= size * (size - 1),
+-  )
+-  for (const kind of [0, 1])
+-    for (const phase of [
+-      [0, 0],
+-      [0.31, 0.72],
+-      [0.84, 0.13],
+-      [0.55, 0.45],
+-    ]) {
+-      const cut = cells.map((index) => cutAt(index, phase, kind))
+-      const removed = cut.filter(Boolean).length
+-      expect(removed).toBeGreaterThan(size * size * 0.03)
+-      expect(removed - reached(rim, (index) => cut[index] === true)).toBeLessThanOrEqual(2)
+-      const heart = Math.floor(size * 0.6) * size + size / 2
+-      const kept = size * size - removed
+-      expect(kept - reached([heart], (index) => cut[index] === false)).toBeLessThanOrEqual(2)
+-    }
+-})
+-
+-test('the short form of the crown cut decides like the long one', () => {
+-  const inputs =
+-    'uniform float clusterRim, foliageKind, foliageDistance, foliageWide, wide; uniform vec2 vMapUv, foliagePhase; uniform vec3 foliageUnit; uniform vec4 diffuseColor, sampledDiffuseColor; uniform float cut, margin;'
+-  const long = `vec2 heart = vec2(0.5, foliageKind < 0.5 ? 0.6 : 0.66);
+-float outer = length(vec3(foliageUnit.x, max(foliageUnit.y, 0.0), foliageUnit.z));
+-vec2 ray = heart + (fract(vMapUv * vec2(2.0, 3.0)) - heart) * min(1.0, 0.6 / max(outer, 0.001));
+-vec2 at = ray * 7.0 + foliagePhase * 6.2832;
+-float lobe = 0.5 + 0.25 * sin(at.x * 6.2832 + sin(at.y * 4.7) * 1.8) + 0.25 * sin(at.y * 6.2832 + sin(at.x * 5.3) * 1.8);
+-float holes = (1.0 - smoothstep(120.0, 150.0, foliageDistance)) * smoothstep(0.72, 0.85, wide);
+-float ragged = (1.0 - smoothstep(220.0, 420.0, foliageDistance)) * smoothstep(0.32, 0.46, ray.y);
+-margin = lobe + (min(sampledDiffuseColor.g * 4.0, 1.0) - 0.5) * 0.4 - (smoothstep(0.6, 1.05, outer) * 0.85 + 0.07 * holes) * ragged;`
+-  const first = shaderProbe(inputs, long, ['margin'])
+-  const second = shaderProbe(inputs, crownRagChunk.replace('discard;', 'cut = 1.0;'), ['cut'])
+-  const smooth = (value: number) => {
+-    const share = Math.min(1, Math.max(0, (value - 0.72) / 0.13))
+-    return share * share * (3 - 2 * share)
+-  }
+-  let seed = 7
+-  const roll = () => {
+-    seed = (seed * 16807) % 2147483647
+-    return seed / 2147483647
+-  }
+-  let cuts = 0
+-  let judged = 0
+-  for (let round = 0; round < 4000; round++) {
+-    const wide = 0.5 + roll() * 0.6
+-    const given = {
+-      clusterRim: 0,
+-      foliageKind: round % 2,
+-      foliageDistance: roll() * 440,
+-      foliageWide: smooth(wide) * crownRag.hole,
+-      sampledDiffuseColor: [0, roll() * 0.5, 0, 1],
+-      wide,
+-      vMapUv: [roll() / 2, roll() / 3],
+-      foliagePhase: [roll(), roll()],
+-      foliageUnit: [roll() * 2 - 1, roll() * 2 - 1, roll() - 0.5],
+-      diffuseColor: [0, 0, 0, 1],
+-      cut: 0,
+-      margin: 0,
+-    }
+-    if (given.foliageDistance >= crownRag.fade[1]) continue
+-    const margin = first.run(given).values.margin as number
+-    if (Math.abs(margin) < 0.002) continue
+-    judged++
+-    const cut = second.run(given).values.cut === 1
+-    if (cut) cuts++
+-    expect(cut).toBe(margin < 0)
+-  }
+-  expect(judged).toBeGreaterThan(3500)
+-  expect(cuts).toBeGreaterThan(200)
+-})
+-
+-test('the cut at the rim follows the leaves of the picture', () => {
+-  expect(crownRagChunk).toContain('crownLobe + min(sampledDiffuseColor.g * 1.6, 0.40) <')
+-  expect(crownRag.fray / 2).toBeLessThan(crownRag.notch / 2)
+-})
+-
+-test('the crown cut reads nothing that rain or the tint of a tree changes, so both passes over a crown agree', () => {
+-  const deciding = crownRagChunk.slice(0, crownRagChunk.indexOf('discard;'))
+-  expect(deciding).toContain('sampledDiffuseColor.g')
+-  for (const tinted of ['foliageLevel', 'vColor', 'diffuse,'])
+-    expect(deciding).not.toContain(tinted)
+-  expect(deciding.replaceAll('sampledDiffuseColor', '')).not.toMatch(/diffuseColor|outgoingLight/)
+-})
+-
+ test('far stand stems fill with dark wood only past the crown hand-over, under broadleaf and slender crowns', () => {
+   expect(woodFill.reach[0]).toBeGreaterThanOrEqual(150)
+   expect(woodFill.foot).toBeLessThan(woodFill.width)
+diff --git a/src/game/foliage.ts b/src/game/foliage.ts
+index 047ce83..5033524 100644
+--- a/src/game/foliage.ts
++++ b/src/game/foliage.ts
+@@ -123,8 +123,6 @@ export const crownRag = {
+   crown: [0.32, 0.46],
+   holeReach: [120, 150],
+   holeWide: [0.72, 0.85],
+-  fray: 0.4,
+-  leaf: 0.25,
+ } as const
+ export const edgeOn = { hidden: 0.1, shown: 0.32 }
+ export const woodFill = {
+@@ -159,15 +157,14 @@ const grainOf = (scale: string) =>
+   `fract(sin(dot(floor(clusterSpot * ${scale}), vec2(12.9898, 78.233))) * 43758.5453)`
+ 
+ export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001 && foliageDistance < ${crownRag.fade[1].toFixed(1)}) {
++vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;
++float crownLobe = 0.5 + 0.25 * sin(lobeUv.x * 6.2832 + sin(lobeUv.y * 4.7) * 1.8) + 0.25 * sin(lobeUv.y * 6.2832 + sin(lobeUv.x * 5.3) * 1.8);
++float crownRagged = 1.0 - smoothstep(${crownRag.fade[0].toFixed(1)}, ${crownRag.fade[1].toFixed(1)}, foliageDistance);
++float crownHoles = (1.0 - smoothstep(${crownRag.holeReach[0].toFixed(1)}, ${crownRag.holeReach[1].toFixed(1)}, foliageDistance)) * smoothstep(${crownRag.holeWide[0].toFixed(2)}, ${crownRag.holeWide[1].toFixed(2)}, foliageWide);
+ float crownOuter = length(vec3(foliageUnit.x, max(foliageUnit.y, 0.0), foliageUnit.z));
+-vec2 crownHeart = vec2(0.5, foliageKind < 0.5 ? ${crownForms.broad[0].toFixed(2)} : ${crownForms.spreading[0].toFixed(2)});
+-vec2 crownRay = crownHeart + (fract(vMapUv * vec2(2.0, 3.0)) - crownHeart) * (${crownRag.edge[0].toFixed(2)} / max(crownOuter, ${crownRag.edge[0].toFixed(2)}));
+-vec2 lobeUv = crownRay * ${(crownRag.lobes * 6.2832).toFixed(4)} + foliagePhase * ${(6.2832 * 6.2832).toFixed(4)};
+-float crownLobe = (sin(lobeUv.x + sin(lobeUv.y * ${(4.7 / 6.2832).toFixed(5)}) * 1.8) + sin(lobeUv.y + sin(lobeUv.x * ${(5.3 / 6.2832).toFixed(5)}) * 1.8)) * 0.25;
+-float crownRagged = (1.0 - smoothstep(${crownRag.fade[0].toFixed(1)}, ${crownRag.fade[1].toFixed(1)}, foliageDistance)) * smoothstep(${crownRag.crown[0].toFixed(2)}, ${crownRag.crown[1].toFixed(2)}, crownRay.y);
+-float crownHoles = (1.0 - smoothstep(${crownRag.holeReach[0].toFixed(1)}, ${crownRag.holeReach[1].toFixed(1)}, foliageDistance)) * foliageWide;
+-if (crownLobe + min(sampledDiffuseColor.g * ${(crownRag.fray / crownRag.leaf).toFixed(1)}, ${crownRag.fray.toFixed(2)}) < (smoothstep(${crownRag.edge[0].toFixed(2)}, ${crownRag.edge[1].toFixed(2)}, crownOuter) * ${crownRag.notch.toFixed(2)} + crownHoles) * crownRagged - ${(0.5 - crownRag.fray / 2).toFixed(2)}) discard;
+-diffuseColor.rgb *= 1.0 + crownLobe * ${(crownRag.shade * 2).toFixed(2)} * crownRagged;
++crownRagged *= smoothstep(${crownRag.crown[0].toFixed(2)}, ${crownRag.crown[1].toFixed(2)}, fract(vMapUv.y * 3.0));
++if (crownLobe < (smoothstep(${crownRag.edge[0].toFixed(2)}, ${crownRag.edge[1].toFixed(2)}, crownOuter) * ${crownRag.notch.toFixed(2)} + ${crownRag.hole.toFixed(2)} * crownHoles) * crownRagged) discard;
++diffuseColor.rgb *= 1.0 + (crownLobe - 0.5) * ${(crownRag.shade * 2).toFixed(2)} * crownRagged;
+ }`
+ 
+ const atlasColumns = 2
+@@ -963,10 +960,10 @@ foliageKind = crownKind;
+ foliageStand = standWood;
+ #ifdef USE_INSTANCING
+ foliagePhase = fract((instanceMatrix[3].xz + treeShift) * vec2(0.137, 0.291));
+-foliageWide = smoothstep(${crownRag.holeWide[0].toFixed(2)}, ${crownRag.holeWide[1].toFixed(2)}, crownScale.x / crownScale.y) * ${crownRag.hole.toFixed(2)};
++foliageWide = crownScale.x / crownScale.y;
+ #else
+ foliagePhase = vec2(0.0);
+-foliageWide = ${crownRag.hole.toFixed(2)};
++foliageWide = 1.0;
+ #endif`,
+       )
+       shader.vertexShader = shader.vertexShader.replace(
+diff --git a/src/game/grass.test.ts b/src/game/grass.test.ts
+index 94d854f..b5e1726 100644
+--- a/src/game/grass.test.ts
++++ b/src/game/grass.test.ts
+@@ -1,21 +1,15 @@
+ import { expect, test } from 'bun:test'
+ import {
+   bladeRise,
+-  grassAtlas,
+   grassAtlasCell,
+   grassBloom,
+   grassDead,
+   grassFragmentColor,
+-  grassFragmentHead,
+-  grassGeometry,
+   grassKinds,
+   grassLighting,
+   grassLook,
+-  grassTexelsPerMetre,
+-  grassTips,
+   grassTuftColor,
+   grassVertexBody,
+-  grassVertexHead,
+   slopeHeight,
+   tintClear,
+   vergeBand,
+@@ -74,7 +68,7 @@ test('each grass kind reads its own atlas cell, matching the vertex remap', () =
+     expect(u).toBe((kind % 2) * 0.5)
+     expect(v).toBe((1 - Math.floor(kind / 2)) * 0.5)
+   }
+-  const body = grassVertexBody
++  const body = grassVertexBody(40, 60)
+   expect(body).toContain(
+     'vMapUv = vMapUv * 0.5 + vec2(mod(float(grassForm), 2.0), 1.0 - floor(float(grassForm) / 2.0)) * 0.5;',
+   )
+@@ -90,7 +84,7 @@ test('meadow flowers bloom in summer and are gone under winter frost', () => {
+ })
+ 
+ test('weeds only grow where the grass is left unmown', () => {
+-  expect(grassVertexBody).toMatch(/float grassWeeds = .*\* grassMown;/)
++  expect(grassVertexBody(40, 60)).toMatch(/float grassWeeds = .*\* grassMown;/)
+ })
+ 
+ test('a band of taller, uneven grass runs a few metres out from the verge and settles beyond it', () => {
+@@ -113,7 +107,7 @@ test('only the clear pixels of the grass picture take the straw tint, and stay c
+ })
+ 
+ test('the tint of a tuft is worked out at its corners and the blade only blends it', () => {
+-  const body = grassVertexBody
++  const body = grassVertexBody(40, 60)
+   expect(body).toContain(grassTuftColor)
+   expect(body.indexOf('int grassForm')).toBeLessThan(body.indexOf(grassTuftColor))
+   expect(grassFragmentColor).not.toContain('grassTint')
+@@ -129,22 +123,3 @@ test('the cheap curve from root to tip stays close to the power it replaces', ()
+     expect(Math.abs(cheap - height ** 0.8)).toBeLessThan(0.004)
+   }
+ })
+-
+-test('grass tips finer than a pixel are left out instead of breaking into dashes', () => {
+-  expect(grassTexelsPerMetre).toBeCloseTo(
+-    grassAtlas.cell / ((grassGeometry().boundingBox?.max.x ?? 0) * 2),
+-    3,
+-  )
+-  expect(grassTips.coarse).toBeGreaterThan(grassTips.fine)
+-  expect(1 - grassTips.loss).toBeGreaterThan(0.4)
+-  expect(grassVertexBody).toContain('smoothstep(4.0, 24.0, grassTexels)')
+-  expect(grassVertexBody).toContain('smoothstep(0.30, 1.0, grassHeight)')
+-  expect(grassVertexHead).toContain('centroid varying float grassKeep;')
+-  expect(grassFragmentHead).toContain('centroid varying float grassKeep;')
+-})
+-
+-test('what grass blends by is read inside the covered part of a pixel in both shaders', () => {
+-  const read = (text: string) => text.match(/centroid varying \w+ \w+/g)?.sort() ?? []
+-  expect(read(grassVertexHead).length).toBe(3)
+-  expect(read(grassVertexHead)).toEqual(read(grassFragmentHead))
+-})
+diff --git a/src/game/grass.ts b/src/game/grass.ts
+index 1ddffec..fc04a27 100644
+--- a/src/game/grass.ts
++++ b/src/game/grass.ts
+@@ -101,24 +101,17 @@ outgoingLight += reflectedLight.indirectDiffuse * 0.7 * mix(0.4, 1.0, grassSunli
+ #endif
+ #include <opaque_fragment>`
+ 
+-export const grassTexelsPerMetre = 512 / 0.75
+-
+-export const grassTips = { fine: 4, coarse: 24, from: 0.3, loss: 0.5 } as const
+-
+ export const grassVertexHead = `uniform float windTime;
+ uniform vec2 groveWind;
+-uniform vec2 grassReach;
+-uniform float grassPixel;
+-centroid varying float grassKeep;
+ uniform float fieldFrost;
+ uniform vec3 diffuse;
+ uniform float fieldDryness;
+ uniform vec3 fieldMeadowShade;
+ uniform vec3 turfTone;
+ uniform vec4 turfLook;
+-centroid varying vec4 grassTuft;
++varying vec4 grassTuft;
+ varying vec3 fieldGrassNormal;
+-centroid varying float grassHeight;
++varying float grassHeight;
+ varying float grassBlur;
+ vec3 fieldGrassField;
+ float fieldGrassVariation;
+@@ -155,7 +148,8 @@ float tuftDry = clamp(grassDrier[grassForm] + turfLook.x + smoothstep(0.35, 0.7,
+ grassTuft = vec4(tuftGreen, tuftDry);
+ grassBlur = 0.07 + smoothstep(6.0, 34.0, grassDistance) * 0.5;`
+ 
+-export const grassVertexBody = `vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
++export function grassVertexBody(full: number, end: number) {
++  return `vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+ fieldGrassField = vec3(fieldVariationAt(root.xz, vec2(0.0, 1.0)), fieldMeadowAt(root.xz, vec2(0.0, 1.0)), fieldVariationAt(root.xz * 0.13 + vec2(17.3, 61.9), vec2(0.0, 0.13)));
+ fieldGrassVariation = fract(sin(dot(instanceMatrix[0].xz, vec2(12.9898, 78.233)) * 61.7) * 43758.5453);
+ grassLush = clamp(grassPatch(root.xz * 0.29, vec2(0.0, 0.29)) * 0.6 + grassPatch(root.xz * 0.073 + vec2(13.7, 4.1), vec2(0.0, 0.073)) * 0.6 - 0.1, 0.0, 1.0);
+@@ -178,15 +172,13 @@ float wind = sin(root.x * 0.3 + root.z * 0.15 + originPhase(0.15) + windTime * 1
+ float flutter=sin(root.z*1.43+originPhase(1.43)+windTime*3.7+fieldGrassVariation*4.0);
+ transformed.xz += vec2(wind + flutter*0.36, wind * 0.6) * position.y * position.y * 0.15 * groveWind.y;
+ float grassDistance = length((viewMatrix * vec4(root, 1.0)).xyz);
+-transformed *= 1.0 - smoothstep(grassReach.x, grassReach.y, grassDistance);
+-float grassTexels = grassDistance * grassPixel;
+-grassKeep = 1.0 - ${grassTips.loss.toFixed(2)} * smoothstep(${grassTips.fine.toFixed(1)}, ${grassTips.coarse.toFixed(1)}, grassTexels) * smoothstep(${grassTips.from.toFixed(2)}, 1.0, grassHeight);
++transformed *= 1.0 - smoothstep(${full.toFixed(1)}, ${end.toFixed(1)}, grassDistance);
+ ${grassTuftColor}`
++}
+ 
+-export const grassFragmentHead = `centroid varying float grassKeep;
+-centroid varying vec4 grassTuft;
++export const grassFragmentHead = `varying vec4 grassTuft;
+ varying vec3 fieldGrassNormal;
+-centroid varying float grassHeight;
++varying float grassHeight;
+ varying float grassBlur;
+ uniform float grassBloom;
+ uniform vec3 fieldDryGrass;
+diff --git a/src/game/ground.ts b/src/game/ground.ts
+index 5f1a0ea..d91402b 100644
+--- a/src/game/ground.ts
++++ b/src/game/ground.ts
+@@ -829,14 +829,12 @@ const sheerRead = `float sheerAt(vec2 q, vec2 perMetre) {
+   return texture2D(fieldNoiseMap, q / ${fieldNoiseLayout.size.toFixed(1)} + originCarry(perMetre / ${fieldNoiseLayout.size.toFixed(1)})).r;
+ }`
+ 
+-export const nearestSight = 0.1
+-
+-const wideVaryings = `centroid varying vec4 fieldWideNear;
+-centroid varying vec4 fieldWideRock;
+-centroid varying vec4 fieldWideBroad;
+-centroid varying vec4 fieldWideCover;
+-centroid varying vec4 fieldWideFace;
+-centroid varying vec4 fieldWideSheer;
++const wideVaryings = `varying vec4 fieldWideNear;
++varying vec4 fieldWideRock;
++varying vec4 fieldWideBroad;
++varying vec4 fieldWideCover;
++varying vec4 fieldWideFace;
++varying vec4 fieldWideSheer;
+ varying float fieldWideChannel;`
+ 
+ const wideVariation = 'fieldPosition, vec2(0.0, 1.0)'
+@@ -1029,9 +1027,9 @@ varying vec2 fieldPosition;
+ varying vec3 fieldNormal;
+ varying float fieldHeight;
+ varying float fieldBankHeight;
+-centroid varying float fieldRoadDistance;
+-centroid varying float fieldGroveCover;
+-centroid varying float fieldSlope;
++varying float fieldRoadDistance;
++varying float fieldGroveCover;
++varying float fieldSlope;
+ ${wideVaryings}
+ uniform sampler2D fieldNoiseMap;
+ uniform float fieldSand;
+@@ -1066,9 +1064,9 @@ varying vec2 fieldPosition;
+ varying vec3 fieldNormal;
+ varying float fieldHeight;
+ varying float fieldBankHeight;
+-centroid varying float fieldRoadDistance;
+-centroid varying float fieldGroveCover;
+-centroid varying float fieldSlope;
++varying float fieldRoadDistance;
++varying float fieldGroveCover;
++varying float fieldSlope;
+ ${wideVaryings}
+ #ifdef FIELD_OPEN
+ varying float fieldCorridorOffset;
+@@ -1138,7 +1136,7 @@ vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre, vec3 mean, float fr
+       '#include <color_fragment>',
+       `#include <color_fragment>
+ #ifdef FIELD_OPEN
+-if (abs(gl_FragCoord.w - ${(0.5 / nearestSight).toFixed(1)}) > ${(0.5 / nearestSight).toFixed(1)} || abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
++if (abs(fieldCorridorOffset) < ${(groundLayout.reach - openLayout.overlap).toFixed(1)} && -fieldPosition.y > corridorSpan.x && -fieldPosition.y < corridorSpan.y) discard;
+ #endif
+ float fieldReach = length(vViewPosition);
+ float fieldAway = ${smoothed(nearGround.handover, 'fieldReach')};
+@@ -1161,11 +1159,10 @@ float cutFace = smoothstep(0.06, 0.32, fieldSlope)
+   * (1.0 - smoothstep(6.0, 13.0, fieldRoadDistance))
+   * smoothstep(0.15, 1.8, fieldBankHeight);
+ float bankPatch = 0.0;
+-float cutSoft = 1.0 - smoothstep(0.3, 0.75, fieldSlope);
+ float grassPocket = 0.0;
+ if (cutFace > 0.0) {
+   bankPatch = ${handedOver('fieldWideCover.w', `fieldBroadAt(${wideBank})`)} + ${kept('Fine', wideBank, 5)};
+-  grassPocket = cutSoft * smoothstep(0.25, 0.55, bankPatch);
++  grassPocket = (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * smoothstep(0.25, 0.55, bankPatch);
+   cutFace *= 1.0 - grassPocket * 0.88;
+ }
+ rockBlend = max(rockBlend, cutFace);
+@@ -1206,7 +1203,7 @@ if (sheerFace > 0.0) {
+   if (sheerLow > 0.0 || fieldFrost > 0.0) sheerTuft = sheerOn(sheerPoint, vec2(0.09), vec2(71.0, 5.0), sheerSide) * 0.7 + sheerClump * 0.3;
+   sheerGreen = smoothstep(0.52, 0.64, sheerTuft + sheerGully * 0.25) * mix(${sheerLook.cliffGreen.toFixed(2)}, 1.0, 1.0 - smoothstep(0.86, 1.0, fieldSlope)) * sheerLow;
+ }
+-float earthBlend = cutFace * cutSoft * bankPatch;
++float earthBlend = cutFace * (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * bankPatch;
+ float cutRock = cutFace * (1.0 - sheerFace) * (1.0 - earthBlend) * (1.0 - smoothstep(${cutLook.detail[0].toFixed(1)}, ${cutLook.detail[1].toFixed(1)}, fieldReach));
+ float cutMoss = 0.0;
+ vec3 cutLayers = vec3(1.0);
+@@ -1227,7 +1224,7 @@ if (cutRock > 0.0) {
+     float cutLip = smoothstep(1.0 - ${cutLook.lip.toFixed(2)}, 1.0, cutInside);
+     vec2 cutAlong = vec2((fieldPosition.x + fieldPosition.y) * ${cutLook.joint.toFixed(2)}, cutIndex * 1.37 + cutHash * 5.0);
+     float cutJointNoise = cutHash >= 0.35 && cutFade > 0.0 ? fieldVariationAt(cutAlong, vec2(${cutLook.joint.toFixed(2)}, 0.0)) : 0.0;
+-    float cutJoint = (1.0 - smoothstep(0.0, ${cutLook.jointWidth.toFixed(3)}, abs(cutJointNoise - 0.5))) * cutFade;
++    float cutJoint = (1.0 - smoothstep(0.0, ${cutLook.jointWidth.toFixed(3)}, abs(cutJointNoise - 0.5))) * step(0.35, cutHash) * cutFade;
+     vec3 cutTint = mix(vec3(${strataLook.cool}), vec3(${strataLook.warm}), cutHash * 0.6 + fieldDrift * 0.4) * (0.9 + cutHash * 0.2);
+     vec3 cutShade = cutTint * (1.0 - ${cutLook.partingShade.toFixed(2)} * cutParting) * (1.0 - ${cutLook.jointShade.toFixed(2)} * cutJoint) * (1.0 + ${cutLook.under.toFixed(2)} * cutLip);
+     cutLayers = mix(vec3(1.0), cutShade, cutRock * cutFade * cutBare);
+@@ -1279,9 +1276,10 @@ if (middleGround > 0.0) {
+ float fieldRough = smoothstep(0.38,0.74,fieldHearth*0.51+fieldClump*0.24+fieldFold*0.25);
+ diffuseColor.rgb *= mix(vec3(1.0),mix(vec3(0.64,0.67,0.61),vec3(1.21,1.14,1.03),fieldRough),middleGround);
+ }
+-float fieldScrub = smoothstep(0.5, 0.6, fieldPatch * 0.5 + fieldClump * 0.4 + fieldVariation * 0.1);
++float fieldTuft = fieldVariation;
++float fieldScrub = smoothstep(0.5, 0.6, fieldPatch * 0.5 + fieldClump * 0.4 + fieldTuft * 0.1);
+ diffuseColor.rgb *= mix(vec3(1.0), fieldScrubTint, fieldScrub * fieldBreakup);
+-float fieldStraw = smoothstep(0.52, 0.64, fieldDrift * 0.45 + fieldClump * 0.4 + (1.0 - fieldVariation) * 0.15);
++float fieldStraw = smoothstep(0.52, 0.64, (1.0 - fieldPatch) * 0.45 + fieldClump * 0.4 + (1.0 - fieldTuft) * 0.15);
+ if (fieldStraw > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, fieldDryGrass * sampledDiffuseColor.rgb * 0.92, fieldStraw * (0.2 + fieldDryness * 0.5) * fieldBreakup);
+ float fieldAltitude = smoothstep(30.0, 150.0, fieldHeight + (fieldPatch - 0.5) * 60.0);
+ if (fieldAltitude > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, mix(fieldDryGrass, fieldSoil, 0.35) * sampledDiffuseColor.rgb * 0.85, fieldAltitude * 0.4 * fieldBreakup);
+@@ -1549,7 +1547,6 @@ if (fieldSnowy) {
+ float farFace = 0.0;
+ float farSnowCover = 0.0;
+ float farRidge = 0.5;
+-float farGully = 0.0;
+ #ifndef FIELD_PLAIN
+ farFace = smoothstep(${farRelief.from.toFixed(1)}, ${farRelief.to.toFixed(1)}, fieldReach) * smoothstep(${farRelief.steep[0].toFixed(2)}, ${farRelief.steep[1].toFixed(2)}, fieldSlope);
+ if (farFace > 0.0) {
+@@ -1570,7 +1567,7 @@ if (farFace > 0.0) {
+     'farSideShare',
+   )};
+   farRidge = smoothstep(0.34, 0.66, farBroad * 0.6 + farFine * 0.4);
+-  farGully = 1.0 - smoothstep(0.25, 0.6, farRidge);
++  float farGully = 1.0 - smoothstep(0.25, 0.6, farRidge);
+   diffuseColor.rgb *= mix(1.0, (1.0 - farGully * ${farRelief.shade.toFixed(2)}) * (1.0 + smoothstep(0.6, 0.9, farRidge) * ${farRelief.lift.toFixed(2)}), farFace);
+   if (fieldSnowLine < ${noSnowLine.toFixed(1)}) {
+   float farAbove = smoothstep(fieldSnowLine, fieldSnowLine + ${farRelief.snowSpread.toFixed(1)}, fieldHeight + (farBroad - 0.5) * ${(farRelief.snowRise * 2).toFixed(1)});
+@@ -1590,7 +1587,7 @@ float farVeiled = smoothstep(${farRange.from.toFixed(1)}, ${farRange.to.toFixed(
+ float farUnshaded = farVeiled * (1.0 - terrainLightFrame.z);
+ float farSky = 1.0;
+ if (farVeiled > 0.0) {
+-float farHollow = mix(farFace * farGully, smoothstep(0.48, 0.62, cragValue), crag);
++float farHollow = mix(farFace * (1.0 - smoothstep(0.25, 0.6, farRidge)), smoothstep(0.48, 0.62, cragValue), crag);
+ float farRib = smoothstep(${farRange.rib.steep[0].toFixed(2)}, ${farRange.rib.steep[1].toFixed(2)}, fieldSlope) * smoothstep(${farRange.rib.crest[0].toFixed(2)}, ${farRange.rib.crest[1].toFixed(2)}, farRidge) * farFace;
+ float farWhite = smoothstep(${farRange.rib.white[0].toFixed(2)}, ${farRange.rib.white[1].toFixed(2)}, dot(diffuseColor.rgb, vec3(0.3333)));
+ diffuseColor.rgb = mix(diffuseColor.rgb, fieldRock * ${farRange.rib.tone.toFixed(2)}, farRib * farWhite * farVeiled * ${farRange.rib.share.toFixed(2)});
+@@ -1632,7 +1629,7 @@ if (fieldHeight < 1.4) {
+   diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * sampledDiffuseColor.rgb * 0.55, shoreWet * 0.7);
+   if (fieldHeight > -0.018 && fieldHeight < 0.053) {
+     float foamWidth = min(0.035, max(fieldHeightWidth * 1.5, 0.004) * (1.0 + fieldVariationAt(fieldPosition * 6.0 + vec2(2.9, 7.3), vec2(0.0, 6.0))));
+-    float foamLine = (1.0 - smoothstep(0.0, foamWidth, abs(fieldHeight - foamWidth * 0.5)));
++    float foamLine = (1.0 - smoothstep(0.0, foamWidth, abs(fieldHeight - foamWidth * 0.5))) * step(-0.4, fieldHeight);
+     if (fieldSheer < 1.0) foamLine *= min(1.0, foamWidth / max(fieldHeightWidth * 1.5, 0.0001)) * (1.0 - 0.6 * smoothstep(0.3, 0.8, fieldSlope));
+     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.9), foamLine * fieldFoam);
+   }
+@@ -1685,7 +1682,7 @@ if (sandRelief > 0.0) {
+   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
+   normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(sandHeight), dFdy(sandHeight)), faceDirection);
+ }
+-float farHeight = farFace <= 0.0 && crag <= 0.0 ? 0.0 : (farRidge * ${farRelief.depth.toFixed(1)} * farFace - (cragValue - 0.5) * ${farCrag.depth.toFixed(1)} * crag) * (1.0 - smoothstep(${farRelief.bumpFade[0].toFixed(1)}, ${farRelief.bumpFade[1].toFixed(1)}, fieldReach));
++float farHeight = farFace <= 0.0 && crag <= 0.0 ? 0.0 : (farRidge * ${farRelief.depth.toFixed(1)} * farFace - (cragValue - 0.5) * ${farCrag.depth.toFixed(1)} * crag) * (1.0 - smoothstep(${farRelief.bumpFade[0].toFixed(1)}, ${farRelief.bumpFade[1].toFixed(1)}, length(vViewPosition)));
+ vec2 farSlope = vec2(dFdx(farHeight), dFdy(farHeight));
+ float farBumped = farFace + crag;
+ farBumped += abs(dFdx(farBumped));
+diff --git a/src/game/lod-field.test.ts b/src/game/lod-field.test.ts
+index 2bf1eb4..aa0f228 100644
+--- a/src/game/lod-field.test.ts
++++ b/src/game/lod-field.test.ts
+@@ -1,5 +1,4 @@
+ import { expect, test } from 'bun:test'
+-import { sceneryLayout } from './grove-sowing'
+ import {
+   buildLead,
+   buildUrgency,
+@@ -10,8 +9,6 @@ import {
+   lodGuard,
+   lodLead,
+   lodView,
+-  swapOuter,
+-  swapsFar,
+ } from './lod-field'
+ import {
+   nodeContains,
+@@ -253,7 +250,7 @@ function drive(speed: number, lead: boolean, seconds: number, builds = 4) {
+   lod.update(x, s)
+   lod.work(Number.POSITIVE_INFINITY)
+   lod.update(x, s)
+-  time += lodFade.farSeconds * 2
++  time += lodFade.seconds * 2
+   lod.update(x, s)
+   const covered = (px: number, ps: number) =>
+     [...amounts.values()].filter((entry) => {
+@@ -468,91 +465,3 @@ test('where the road section covers the ground, the square under the car is spre
+   expect(builds()).toBeGreaterThanOrEqual(live.size)
+   lod.guard = 0
+ })
+-
+-test('far squares swap detail slowly together and near ones quickly', () => {
+-  const whole = { level: 3, column: 0, row: 0 }
+-  const parts = new Set(['2/0/0', '2/1/0', '2/0/1', '1/2/2'])
+-  const levels = openLayout.levels
+-  expect(swapOuter(whole, parts, levels).level).toBe(3)
+-  for (const node of [
+-    { level: 2, column: 0, row: 0 },
+-    { level: 1, column: 2, row: 2 },
+-  ])
+-    expect(swapOuter(node, new Set([nodeKey(whole)]), levels).level).toBe(3)
+-  expect(swapOuter({ level: 0, column: 3, row: 5 }, new Set(['1/1/2']), levels).level).toBe(1)
+-  expect(lodFade.farSeconds).toBeGreaterThan(2)
+-  expect([0, 1, 2, 3].map((level) => swapsFar(level, openLayout))).toEqual([
+-    false,
+-    false,
+-    true,
+-    true,
+-  ])
+-  expect([0, 1].map((level) => swapsFar(level, sceneryLayout))).toEqual([false, true])
+-})
+-
+-test('ground that is built late never lets the sky through while it changes detail', () => {
+-  const holes = (speed: number, pause: number, seconds: number) => {
+-    const amounts = new Map<string, number>()
+-    let time = 0
+-    const lod = new LodField<string>(
+-      openLayout,
+-      function* (node) {
+-        yield
+-        return nodeKey(node)
+-      },
+-      (key, amount) => {
+-        amounts.set(key, amount)
+-      },
+-      (key) => {
+-        amounts.delete(key)
+-      },
+-    )
+-    lod.guard = lodGuard.reach
+-    lod.rear = 2
+-    lod.clock = () => time
+-    let s = 0
+-    let x = 0
+-    const look = () =>
+-      lod.update(x, s, Number.NEGATIVE_INFINITY, {
+-        x,
+-        s: s + buildLead(speed),
+-        reach: buildLead(speed),
+-      })
+-    look()
+-    lod.work(Number.POSITIVE_INFINITY)
+-    look()
+-    time += lodFade.farSeconds * 2
+-    look()
+-    let worst = 0
+-    let slow = 0
+-    for (let frame = 0; frame < seconds * 60; frame++) {
+-      time += 1 / 60
+-      s += speed / 60
+-      x = Math.sin(s / 300) * 150
+-      look()
+-      if (frame % pause === 0) lod.work(performance.now() - 1)
+-      if (frame % 6) continue
+-      if (lod.fading) slow++
+-      for (let ahead = -290; ahead <= 700; ahead += 62)
+-        for (let side = -500; side <= 500; side += 62) {
+-          let rising = 0
+-          let falling = 0
+-          for (let level = 0; level < openLayout.levels; level++) {
+-            const size = nodeSize(level)
+-            const column = Math.floor((x + side) / size)
+-            const row = Math.floor((s + ahead) / size)
+-            const amount = amounts.get(nodeKey({ level, column, row })) ?? 0
+-            rising = Math.max(rising, amount)
+-            falling = Math.max(falling, -amount)
+-          }
+-          worst = Math.max(worst, 1 - rising - falling)
+-        }
+-    }
+-    expect(slow).toBeGreaterThan(20)
+-    return worst
+-  }
+-  expect(holes(28, 6, 20)).toBeLessThan(1e-6)
+-  expect(holes(45, 6, 20)).toBeLessThan(1e-6)
+-  expect(holes(60, 12, 20)).toBeLessThan(1e-6)
+-  expect(lodFade.farRoom).toBeGreaterThan(45 * lodFade.farSeconds)
+-}, 60000)
+diff --git a/src/game/lod-field.ts b/src/game/lod-field.ts
+index 6745b9c..6b9dcf4 100644
+--- a/src/game/lod-field.ts
++++ b/src/game/lod-field.ts
+@@ -2,7 +2,6 @@ import {
+   chooseShown,
+   type GridLayout,
+   GridMemory,
+-  nodeContains,
+   nodeDistance,
+   nodeKey,
+   nodeSize,
+@@ -18,7 +17,6 @@ interface Tile<T> {
+   item: T
+   idle: number
+   amount: number
+-  far: boolean
+ }
+ 
+ interface Build<T> {
+@@ -28,7 +26,7 @@ interface Build<T> {
+ 
+ export const lodBias = { behind: 2.5 }
+ 
+-export const lodFade = { seconds: 0.4, farSeconds: 2.4, farFrom: 300, farRoom: 160 }
++export const lodFade = { seconds: 0.4 }
+ 
+ export const lodLead = { seconds: 6, least: 60, most: 420 }
+ 
+@@ -48,20 +46,6 @@ export function fadeToward(amount: number, shown: boolean, step: number) {
+   return left <= 0 ? 0 : -left
+ }
+ 
+-export function swapOuter(node: OpenNode, others: ReadonlySet<string>, levels: number) {
+-  for (let outer = parentNode(node); outer.level < levels; outer = parentNode(outer))
+-    if (others.has(nodeKey(outer))) return outer
+-  return node
+-}
+-
+-export function swapsFar(level: number, { leaf, detail }: GridLayout) {
+-  return nodeSize(level, leaf) * detail >= lodFade.farFrom
+-}
+-
+-function nodesMeet(a: OpenNode, b: OpenNode) {
+-  return nodeContains(a, b) || nodeContains(b, a)
+-}
+-
+ export function buildUrgency(node: OpenNode, x: number, s: number, leaf: number) {
+   const size = nodeSize(node.level, leaf)
+   const passed = (node.row + 1) * size <= s ? lodBias.behind : 1
+@@ -164,7 +148,6 @@ export class LodField<T> {
+     const elapsed = Number.isFinite(this.lastFrame) ? Math.max(0, now - this.lastFrame) : 0
+     this.lastFrame = now
+     const step = this.fade > 0 ? elapsed / this.fade : 1
+-    const farStep = this.fade > 0 ? (step * lodFade.seconds) / lodFade.farSeconds : 1
+     const leaf = this.layout.leaf
+     if (this.arranged !== this.layout) {
+       this.arranged = this.layout
+@@ -184,23 +167,15 @@ export class LodField<T> {
+     const { show, build, cover } = showing
+     this.lead(floor, ahead)
+     const { early, earlyKeys, coverKeys } = this
+-    if (show !== this.shown) this.part(show, x, s)
+-    let freed: OpenNode[] | null = null
+     for (const [key, tile] of this.tiles) {
+       const shown = show.has(key)
+       const close = this.guard > 0 && nodeDistance(tile.node, x, s, leaf) <= this.guard
+-      const pace = tile.far ? farStep : step
+-      const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, pace)
+-      if (close && !shown && tile.amount !== 0) {
+-        freed ??= []
+-        freed.push(tile.node)
+-      }
++      const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, step)
+       if (amount !== tile.amount || amount !== 0) this.show(tile.item, amount)
+       tile.amount = amount
+       if (shown || amount !== 0 || wantedKeys.has(key) || earlyKeys.has(key)) tile.idle = 0
+       else if (++tile.idle > this.linger) this.remove(key, tile)
+     }
+-    if (freed) this.fill(freed, show)
+     for (const [key, build] of this.builds) {
+       if (wantedKeys.has(key) || coverKeys.has(key) || earlyKeys.has(key)) continue
+       if (this.securing.has(key) && nodeDistance(build.node, x, s, leaf) <= this.guard * 2) continue
+@@ -230,33 +205,6 @@ export class LodField<T> {
+     ]
+   }
+ 
+-  private part(show: ReadonlySet<string>, x: number, s: number) {
+-    const { layout } = this
+-    const room = this.guard > 0 ? this.guard + lodFade.farRoom : 0
+-    const arriving: OpenNode[] = []
+-    const leaving: Tile<T>[] = []
+-    for (const [key, tile] of this.tiles) {
+-      const shown = show.has(key)
+-      if (shown === this.shown.has(key)) continue
+-      const outer = swapOuter(tile.node, shown ? this.shown : show, layout.levels)
+-      tile.far = swapsFar(outer.level, layout) && nodeDistance(outer, x, s, layout.leaf) >= room
+-      if (!shown) leaving.push(tile)
+-      else if (tile.amount === 0) arriving.push(tile.node)
+-    }
+-    for (const tile of leaving)
+-      if (Math.abs(tile.amount) < 1 && arriving.some((node) => nodesMeet(node, tile.node)))
+-        tile.amount = 1
+-  }
+-
+-  private fill(freed: readonly OpenNode[], show: ReadonlySet<string>) {
+-    for (const key of show) {
+-      const tile = this.tiles.get(key)
+-      if (!tile || tile.amount === 1 || !freed.some((node) => nodesMeet(node, tile.node))) continue
+-      tile.amount = 1
+-      this.show(tile.item, 1)
+-    }
+-  }
+-
+   private want(fresh: OpenNode[]) {
+     if (sameNodes(fresh, this.wanted)) return
+     this.fresh = this.wanted === none ? [] : this.wanted
+@@ -313,7 +261,7 @@ export class LodField<T> {
+   }
+ 
+   private settle(key: string, node: OpenNode, item: T) {
+-    this.tiles.set(key, { node, item, idle: 0, amount: 0, far: false })
++    this.tiles.set(key, { node, item, idle: 0, amount: 0 })
+     this.nodes.set(key, node)
+     this.settled = null
+     this.builds.delete(key)
+diff --git a/src/game/roaming-meadow.test.ts b/src/game/roaming-meadow.test.ts
+index 73cca47..39918fa 100644
+--- a/src/game/roaming-meadow.test.ts
++++ b/src/game/roaming-meadow.test.ts
+@@ -1,7 +1,7 @@
+ import { expect, spyOn, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { BufferSwap, swapReach } from './buffer-swap'
+-import { grassGeometry, grassVertexBody, grassVertexHead } from './grass'
++import { grassGeometry } from './grass'
+ import { groundGeometry } from './ground'
+ import { groundLayout } from './ground-grid'
+ import { GroundSampler } from './ground-sample'
+@@ -356,11 +356,3 @@ test('only the cells of the roaming meadow in the picture are drawn, and none of
+   expect(blades().map(key).sort()).toEqual(moved)
+   dispose()
+ })
+-
+-test('open country grass has shrunk away before the edge of the squares it is laid in', () => {
+-  const { cell, span, fade } = roamingLayout
+-  expect(fade.end).toBeLessThan(Math.floor(span / 2) * cell)
+-  expect(fade.end - fade.full).toBeGreaterThan(cell * 2)
+-  expect(grassVertexHead).toContain('uniform vec2 grassReach;')
+-  expect(grassVertexBody).toContain('smoothstep(grassReach.x, grassReach.y, grassDistance)')
+-})
+diff --git a/src/game/roaming-meadow.ts b/src/game/roaming-meadow.ts
+index 4e4adee..74dd65f 100644
+--- a/src/game/roaming-meadow.ts
++++ b/src/game/roaming-meadow.ts
+@@ -14,7 +14,6 @@ export const roamingLayout = {
+   budget: 1,
+   check: 8,
+   margin: 2,
+-  fade: { full: 26, end: 48 },
+ }
+ 
+ export interface MeadowPalette {
+diff --git a/src/game/shader-choice.ts b/src/game/shader-choice.ts
+index 235c7a9..a45a19d 100644
+--- a/src/game/shader-choice.ts
++++ b/src/game/shader-choice.ts
+@@ -195,7 +195,7 @@ class Reader {
+   private outer(): string {
+     const first = this.peek()
+     if (first.startsWith('#')) return this.directive()
+-    if (/^(?:uniform|centroid|varying|attribute|precision)$/.test(first)) return this.input()
++    if (/^(?:uniform|varying|attribute|precision)$/.test(first)) return this.input()
+     return this.peek(2) === '(' ? this.definition() : this.statement()
+   }
+ 
+diff --git a/src/game/shader-probe.ts b/src/game/shader-probe.ts
+index 76d21c9..244742a 100644
+--- a/src/game/shader-probe.ts
++++ b/src/game/shader-probe.ts
+@@ -105,7 +105,7 @@ class Translator {
+     let out = ''
+     while (this.at < this.tokens.length) {
+       const word = this.peek()
+-      if (word === ';' || word === 'centroid') this.at++
++      if (word === ';') this.at++
+       else if (word === 'uniform' || word === 'varying' || word === 'attribute') {
+         while (this.peek() !== ';') {
+           if (/^[;,]$/.test(this.peek(1))) this.globals.push(this.peek())
+diff --git a/src/game/slender.test.ts b/src/game/slender.test.ts
+deleted file mode 100644
+index 564364c..0000000
+--- a/src/game/slender.test.ts
++++ /dev/null
+@@ -1,100 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { batchedVertex } from './section-batch'
+-import { furnitureMaterial, pixelSpan, slenderGrowth, slenderLook } from './slender'
+-import { poleGeometries, type UtilityPole, utilityLayout } from './utility'
+-
+-const focal = 1 / Math.tan((55 * Math.PI) / 360)
+-
+-test('a far pole draws one and a half pixels wide, so it covers a steady three samples at any distance', () => {
+-  for (const lines of [360, 720, 1080, 2160])
+-    for (let distance = 1; distance < 900; distance += 7) {
+-      const pixel = (2 * distance) / (focal * lines)
+-      const wide = 2 * (utilityLayout.crown + slenderGrowth(distance, lines, focal))
+-      expect(wide / pixel).toBeCloseTo(Math.max(1.5, (2 * utilityLayout.crown) / pixel), 5)
+-    }
+-})
+-
+-test('roadside furniture keeps its true size up close and grows by less than a pixel far away', () => {
+-  expect(slenderGrowth(100, 1080, focal)).toBe(0)
+-  expect(slenderGrowth(30, 360, focal)).toBe(0)
+-  for (let distance = 1; distance < 900; distance += 7) {
+-    const pixel = (2 * distance) / (focal * 1080)
+-    expect(slenderGrowth(distance, 1080, focal)).toBeLessThan(pixel)
+-  }
+-})
+-
+-test('the width of a pixel follows the picture and the lens it is drawn with', () => {
+-  const material = new THREE.MeshStandardMaterial()
+-  const span = pixelSpan(material, 2 * slenderLook.half)
+-  const drawn = (target: { height: number } | null, lens: THREE.Camera) => {
+-    const renderer = {
+-      getRenderTarget: () => target,
+-      getDrawingBufferSize: (size: THREE.Vector2) => size.set(1280, 720),
+-    }
+-    Reflect.apply(material.onBeforeRender, material, [renderer, null, lens])
+-    return span.value
+-  }
+-  for (const degrees of [40, 55, 90]) {
+-    const lens = new THREE.PerspectiveCamera(degrees, 2, 0.1, 100)
+-    const wide = 1 / Math.tan((degrees * Math.PI) / 360)
+-    for (const [target, lines] of [
+-      [{ height: 1080 }, 1080],
+-      [null, 720],
+-    ] as const) {
+-      const grown = Math.max(0, 300 * drawn(target, lens) - slenderLook.spared)
+-      expect(grown).toBeCloseTo(slenderGrowth(300, lines, wide), 9)
+-    }
+-  }
+-  material.dispose()
+-})
+-
+-test('the growth follows furniture that is drawn in a batch', () => {
+-  const material = furnitureMaterial()
+-  const shader = {
+-    uniforms: {} as Record<string, THREE.IUniform>,
+-    vertexShader: THREE.ShaderLib.standard.vertexShader,
+-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+-  }
+-  material.onBeforeCompile(shader as never, null as never)
+-  expect(shader.uniforms.slenderPixel).toBeDefined()
+-  expect(shader.vertexShader).toContain('* step(1.50, length(objectNormal)) * max(0.0, slenderAway')
+-  expect(batchedVertex(shader.vertexShader)).toContain(
+-    '(batchedModelView * vec4(transformed, 1.0)).z',
+-  )
+-  material.dispose()
+-})
+-
+-test('only utility poles are marked to grow, and their crossarm grows up and down as well', () => {
+-  const pole: UtilityPole = {
+-    station: 42,
+-    x: 3,
+-    y: 1,
+-    s: 42,
+-    yaw: 0,
+-    side: 1,
+-    lean: 0,
+-    tilt: 0,
+-    old: false,
+-  }
+-  const [geometry] = poleGeometries([pole], 0)
+-  const normal = geometry?.getAttribute('normal')
+-  const position = geometry?.getAttribute('position')
+-  if (!geometry || !normal || !position) throw new Error('The pole has no shape')
+-  const direction = new THREE.Vector3()
+-  const arm = pole.y + utilityLayout.height - utilityLayout.arm.below
+-  let lifted = 0
+-  for (let index = 0; index < normal.count; index++) {
+-    direction.fromBufferAttribute(normal, index)
+-    expect(direction.length()).toBeCloseTo(2, 4)
+-    if (Math.abs(position.getX(index) - pole.x) < utilityLayout.arm.width / 2 - 0.01) continue
+-    const above = position.getY(index) - arm
+-    if (Math.abs(above) > utilityLayout.arm.height) continue
+-    expect(direction.y * above).toBeGreaterThan(0)
+-    lifted++
+-  }
+-  expect(lifted).toBe(24)
+-  const fence = new THREE.BoxGeometry(0.1, 1, 0.1).getAttribute('normal')
+-  expect(direction.fromBufferAttribute(fence, 0).length()).toBe(1)
+-  geometry.dispose()
+-})
+diff --git a/src/game/slender.ts b/src/game/slender.ts
+deleted file mode 100644
+index 120a44c..0000000
+--- a/src/game/slender.ts
++++ /dev/null
+@@ -1,71 +0,0 @@
+-import * as THREE from 'three'
+-
+-export const slenderLook = { half: 0.75, spared: 0.1, mark: 2 } as const
+-
+-export function markSlender(geometry: THREE.BufferGeometry) {
+-  const normal = geometry.getAttribute('normal')
+-  for (let index = 0; index < normal.count; index++)
+-    for (let axis = 0; axis < 3; axis++)
+-      normal.setComponent(index, axis, normal.getComponent(index, axis) * slenderLook.mark)
+-  return geometry
+-}
+-
+-export function roundedAcross(geometry: THREE.BufferGeometry, along: 0 | 1 | 2) {
+-  const position = geometry.getAttribute('position')
+-  const normal = geometry.getAttribute('normal')
+-  for (let index = 0; index < normal.count; index++)
+-    for (let axis = 0; axis < 3; axis++)
+-      normal.setComponent(
+-        index,
+-        axis,
+-        axis === along ? 0 : Math.sign(position.getComponent(index, axis)) * Math.SQRT1_2,
+-      )
+-  return geometry
+-}
+-
+-export function slenderGrowth(distance: number, lines: number, focal: number) {
+-  const pixel = (2 * distance) / (focal * lines)
+-  return Math.max(0, pixel * slenderLook.half - slenderLook.spared)
+-}
+-
+-export function pictureLines(material: THREE.Material) {
+-  const lines = { value: 1080 }
+-  const canvas = new THREE.Vector2()
+-  material.onBeforeRender = (renderer) => {
+-    const target = renderer.getRenderTarget()
+-    lines.value = target?.height ?? renderer.getDrawingBufferSize(canvas).y
+-  }
+-  return lines
+-}
+-
+-export function pixelAt(lens: THREE.Camera, lines: number, size: number) {
+-  return size / ((lens.projectionMatrix.elements[5] ?? 1) * lines)
+-}
+-
+-export function pixelSpan(material: THREE.Material, size: number) {
+-  const span = { value: 0 }
+-  const canvas = new THREE.Vector2()
+-  material.onBeforeRender = (renderer, _scene, lens) => {
+-    const lines = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(canvas).y
+-    span.value = pixelAt(lens, lines, size)
+-  }
+-  return span
+-}
+-
+-export function furnitureMaterial() {
+-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
+-  const pixel = pixelSpan(material, 2 * slenderLook.half)
+-  material.onBeforeCompile = (shader) => {
+-    shader.uniforms.slenderPixel = pixel
+-    shader.vertexShader = shader.vertexShader
+-      .replace('#include <common>', '#include <common>\nuniform float slenderPixel;')
+-      .replace(
+-        '#include <project_vertex>',
+-        `float slenderAway = max(0.0, -(modelViewMatrix * vec4(transformed, 1.0)).z);
+-transformed += objectNormal * ${(1 / slenderLook.mark).toFixed(2)} * step(${((1 + slenderLook.mark) / 2).toFixed(2)}, length(objectNormal)) * max(0.0, slenderAway * slenderPixel - ${slenderLook.spared.toFixed(2)});
+-#include <project_vertex>`,
+-      )
+-  }
+-  material.customProgramCacheKey = () => 'slender-furniture'
+-  return material
+-}
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index 7e21baf..1aed2ea 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -49,7 +49,6 @@ import {
+   grassFragmentNormal,
+   grassGeometry,
+   grassLighting,
+-  grassTexelsPerMetre,
+   grassTexture,
+   grassVertexBody,
+   grassVertexHead,
+@@ -121,7 +120,7 @@ import {
+   roadsideLayout,
+ } from './roadside'
+ import { fernKind, plantingSteps, treeVariants } from './roadside-planting'
+-import { RoamingMeadow, roamingLayout } from './roaming-meadow'
++import { RoamingMeadow } from './roaming-meadow'
+ import { loadRoadSurface } from './rock'
+ import { rootLayout, rootLevel } from './rooting'
+ import { rubbleSteps, scrubSteps } from './scrub'
+@@ -129,7 +128,6 @@ import { prepareBatching, SectionBatch } from './section-batch'
+ import { receiveUnbiasedShadows } from './shadow-receiver'
+ import { shelteredMaterial } from './shelter'
+ import { readyVillages, shoreMaterial, villageClearing } from './shores'
+-import { furnitureMaterial, pixelSpan } from './slender'
+ import { type Specimen, withFades } from './specimens'
+ import { StaticGroup } from './static-group'
+ import { boundSteps, finished, mergeSteps, type Steps, sift } from './steps'
+@@ -377,7 +375,7 @@ export class Terrain {
+   roadMaterial: THREE.MeshStandardMaterial
+   edgeMaterial: THREE.MeshStandardMaterial
+   railMaterial: THREE.MeshStandardMaterial
+-  furnitureMaterial = furnitureMaterial()
++  furnitureMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
+   wireMaterial = wireMaterial()
+   reflectorMaterial = new THREE.MeshStandardMaterial({
+     color: '#ffd27a',
+@@ -410,7 +408,6 @@ export class Terrain {
+   signBackMaterial: THREE.MeshStandardMaterial
+   foliage: Foliage
+   bladeMaterial: THREE.MeshStandardMaterial
+-  roamingMaterial: THREE.MeshStandardMaterial
+   private fullBlade = grassGeometry()
+   private lightBlade = grassGeometry(1)
+   get blade() {
+@@ -553,8 +550,51 @@ export class Terrain {
+     if (this.farShores) scene.add(this.farShores.group)
+     this.bladeTexture = grassTexture()
+     this.dressGrass(world.settings)
+-    this.bladeMaterial = this.blades(grassViewDistance)
+-    this.roamingMaterial = this.blades(roamingLayout.fade)
++    this.bladeMaterial = new THREE.MeshStandardMaterial({
++      map: this.bladeTexture,
++      alphaTest: 0.4,
++      color: '#ffffff',
++      vertexColors: true,
++      side: THREE.DoubleSide,
++      roughness: 1,
++    })
++    this.bladeMaterial.onBeforeCompile = (shader) => {
++      shader.uniforms.windTime = this.windTime
++      shader.uniforms.groveWind = this.foliage.wind
++      shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
++      shader.uniforms.grassDead = this.grassDead
++      shader.uniforms.grassBloom = this.grassBloom
++      Object.assign(shader.uniforms, this.turf)
++      shader.uniforms.fieldDryGrass = this.straw
++      shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
++      shader.uniforms.fieldMeadowShade = this.grassMaterial.fieldUniforms.fieldMeadowShade
++      shader.uniforms.fieldNoiseMap = this.grassMaterial.fieldUniforms.fieldNoiseMap
++      shader.uniforms.originSteps = originSteps
++      shader.vertexShader = shader.vertexShader
++        .replace('#include <common>', `#include <common>\n${meadowNoise}\n${grassVertexHead}`)
++        .replace(
++          '#include <defaultnormal_vertex>',
++          `#include <defaultnormal_vertex>\n${grassVertexNormal}`,
++        )
++        .replace(
++          '#include <begin_vertex>',
++          `#include <begin_vertex>\n${grassVertexBody(grassViewDistance.full, grassViewDistance.end)}`,
++        )
++      shader.fragmentShader = shader.fragmentShader
++        .replace('#include <common>', `#include <common>\n${grassFragmentHead}`)
++        .replace(
++          '#include <normal_fragment_begin>',
++          `#include <normal_fragment_begin>\n${grassFragmentNormal}`,
++        )
++        .replace(
++          '#include <alphatest_fragment>',
++          `#include <alphatest_fragment>\n${grassFragmentColor}`,
++        )
++        .replace('#include <opaque_fragment>', grassLighting)
++      lightGrass(shader)
++    }
++    this.bladeMaterial.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
++    this.bladeMaterial.userData.fadeEnd = grassViewDistance.end
+     this.asphalt = asphaltTexture()
+     this.fallMaterial = waterfallMaterial(
+       this.grassMaterial.fieldUniforms.fieldNoiseMap,
+@@ -614,7 +654,6 @@ export class Terrain {
+       this.signMaterial,
+       this.signBackMaterial,
+       this.bladeMaterial,
+-      this.roamingMaterial,
+     ]
+     for (const material of this.materials) receiveUnbiasedShadows(material)
+     for (const material of [this.chevronMaterial, this.signMaterial, this.reflectorMaterial])
+@@ -639,7 +678,7 @@ export class Terrain {
+     if (!software) {
+       this.meadow = new RoamingMeadow(
+         this.blade,
+-        this.roamingMaterial,
++        this.bladeMaterial,
+         quality === 'low' ? 3600 : 12000,
+         world,
+         (s) => this.samplerAt(s),
+@@ -670,54 +709,6 @@ export class Terrain {
+     this.meadow?.cull(camera)
+     this.stepped.choose(camera)
+   }
+-  private blades(reach: { full: number; end: number }) {
+-    const material = new THREE.MeshStandardMaterial({
+-      map: this.bladeTexture,
+-      alphaTest: 0.4,
+-      color: '#ffffff',
+-      vertexColors: true,
+-      side: THREE.DoubleSide,
+-      roughness: 1,
+-    })
+-    const pixel = pixelSpan(material, 2 * grassTexelsPerMetre)
+-    material.onBeforeCompile = (shader) => {
+-      shader.uniforms.windTime = this.windTime
+-      shader.uniforms.grassPixel = pixel
+-      shader.uniforms.grassReach = { value: new THREE.Vector2(reach.full, reach.end) }
+-      shader.uniforms.groveWind = this.foliage.wind
+-      shader.uniforms.fieldFrost = this.grassMaterial.fieldUniforms.fieldFrost
+-      shader.uniforms.grassDead = this.grassDead
+-      shader.uniforms.grassBloom = this.grassBloom
+-      Object.assign(shader.uniforms, this.turf)
+-      shader.uniforms.fieldDryGrass = this.straw
+-      shader.uniforms.fieldDryness = this.grassMaterial.fieldUniforms.fieldDryness
+-      shader.uniforms.fieldMeadowShade = this.grassMaterial.fieldUniforms.fieldMeadowShade
+-      shader.uniforms.fieldNoiseMap = this.grassMaterial.fieldUniforms.fieldNoiseMap
+-      shader.uniforms.originSteps = originSteps
+-      shader.vertexShader = shader.vertexShader
+-        .replace('#include <common>', `#include <common>\n${meadowNoise}\n${grassVertexHead}`)
+-        .replace(
+-          '#include <defaultnormal_vertex>',
+-          `#include <defaultnormal_vertex>\n${grassVertexNormal}`,
+-        )
+-        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grassVertexBody}`)
+-      shader.fragmentShader = shader.fragmentShader
+-        .replace('#include <common>', `#include <common>\n${grassFragmentHead}`)
+-        .replace(
+-          '#include <normal_fragment_begin>',
+-          `#include <normal_fragment_begin>\n${grassFragmentNormal}`,
+-        )
+-        .replace(
+-          '#include <alphatest_fragment>',
+-          `diffuseColor.a *= grassKeep;\n#include <alphatest_fragment>\n${grassFragmentColor}`,
+-        )
+-        .replace('#include <opaque_fragment>', grassLighting)
+-      lightGrass(shader)
+-    }
+-    material.customProgramCacheKey = () => 'grounded-distance-faded-varied-meadow-blades'
+-    material.userData.fadeEnd = reach.end
+-    return material
+-  }
+   openAt = (x: number, s: number) => openSurface(this.world, x, s)
+   samplerAt(s: number) {
+     const id = Math.floor(s / groundLayout.tileLength)
+@@ -769,7 +760,6 @@ export class Terrain {
+       { material: this.palmMaterial, instanced: true, shadowed: true },
+       { material: this.palmMaterial, instanced: true },
+       { material: this.bladeMaterial, instanced: true, tinted: true },
+-      { material: this.roamingMaterial, instanced: true, tinted: true },
+       ...withFades([
+         { material: this.openMaterial },
+         { material: shoreMaterial(), shadowed: true },
+@@ -1687,7 +1677,6 @@ export class Terrain {
+       material.roughness = 1 - gloss.leaf * step
+     this.palmMaterial.color.setScalar(soaked(step, 'leaf'))
+     this.bladeMaterial.color.setScalar(soaked(step, 'grass'))
+-    this.roamingMaterial.color.copy(this.bladeMaterial.color)
+     for (const material of [this.grassMaterial, this.openMaterial, this.cragMaterial]) {
+       material.color.setScalar(soaked(step, 'ground'))
+       material.roughness = 1 - gloss.ground * step
+@@ -2068,7 +2057,6 @@ export class Terrain {
+       this.foliage.treeMaterial,
+       this.foliage.dustMaterial,
+       this.bladeMaterial,
+-      this.roamingMaterial,
+     ]) {
+       if (material.alphaToCoverage === sampled) continue
+       material.alphaToCoverage = sampled
+diff --git a/src/game/utility.ts b/src/game/utility.ts
+index 3c19293..9c5d9e2 100644
+--- a/src/game/utility.ts
++++ b/src/game/utility.ts
+@@ -4,7 +4,6 @@ import type { Trunk } from './collision'
+ import { keptClear } from './garages'
+ import type { Landscape } from './landscapes'
+ import { roadPoint } from './road'
+-import { markSlender, pictureLines, roundedAcross } from './slender'
+ import { finished, type Steps } from './steps'
+ import type { World } from './world'
+ 
+@@ -174,10 +173,7 @@ function poleGeometry() {
+   shaft.translate(0, (height - buried) / 2, 0)
+   const parts = [shaft]
+   const armY = height - arm.below
+-  const beam = painted(
+-    roundedAcross(new THREE.BoxGeometry(arm.width, arm.height, arm.depth), 0),
+-    utilityLook.wood,
+-  )
++  const beam = painted(new THREE.BoxGeometry(arm.width, arm.height, arm.depth), utilityLook.wood)
+   beam.translate(0, armY, 0)
+   parts.push(beam)
+   for (const side of [-1, 1]) {
+@@ -207,7 +203,7 @@ export function poleGeometries(poles: UtilityPole[], anchor: number) {
+   const pose = new THREE.Matrix4()
+   return poles.map((pole) => {
+     const geometry = poleShape?.clone() ?? poleGeometry()
+-    markSlender(geometry.applyMatrix4(polePose(pole, anchor, pose)))
++    geometry.applyMatrix4(polePose(pole, anchor, pose))
+     const color = geometry.getAttribute('color')
+     const tone = 0.86 + mix(Math.round(pole.station) * 131 + 17) * 0.28
+     for (let index = 0; index < color.count; index++)
+@@ -359,7 +355,12 @@ export function wireMaterial() {
+     transparent: true,
+     depthWrite: false,
+   })
+-  const lines = pictureLines(material)
++  const lines = { value: 1080 }
++  const canvas = new THREE.Vector2()
++  material.onBeforeRender = (renderer) => {
++    const target = renderer.getRenderTarget()
++    lines.value = target?.height ?? renderer.getDrawingBufferSize(canvas).y
++  }
+   material.onBeforeCompile = (shader) => {
+     shader.uniforms.wireLines = lines
+     const radius = utilityLayout.wireRadius.toFixed(4)
