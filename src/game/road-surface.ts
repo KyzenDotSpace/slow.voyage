@@ -120,6 +120,7 @@ export const wetLook = {
     power: 4.4,
     reach: 40,
     trace: 1.15,
+    least: 0.01,
   },
   rings: { cells: 3.4, relief: 0.0075, film: 0.3, near: [5, 17], crown: 0.22 },
   mist: 0.2,
@@ -1197,7 +1198,8 @@ if (roadWater > 0.0) {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage, roadMirrored * mix(1.0, roadFilmGain, 0.5));
   gl_FragColor.rgb += roadSky * roadCrown * ${fixed(wetLook.rings.crown)};
   gl_FragColor.rgb = mix(gl_FragColor.rgb, roadSky, pow(roadGrazing, 14.0) * roadRain * smoothstep(8.0, 60.0, length(vViewPosition)) * (0.6 + roadPatchy * 0.8) * ${fixed(wetLook.mist)});
-  gl_FragColor.a = 1.0 + clamp(roadMirrored * ${fixed(wetLook.mirror.trace)} * roadFilmGain, 0.0, 1.0);
+  float roadTrace = clamp(roadMirrored * ${fixed(wetLook.mirror.trace)} * roadFilmGain, 0.0, 1.0);
+  gl_FragColor.a = 1.0 + roadTrace * step(${fixed(wetLook.mirror.least)}, roadTrace);
 } else gl_FragColor.a = 1.0;
 float roadLampWet = clamp(roadPuddle + roadSheet * roadBare * ${fixed(wetLook.glintFilm)}, 0.0, 1.0);
 #if NUM_DIR_LIGHTS > 0

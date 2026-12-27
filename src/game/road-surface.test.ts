@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { cinemaLook } from './cinema'
+import { cinemaLook, unshaded } from './cinema'
 import { fieldGrain, fieldNoisePixels, fieldVariation } from './field-noise'
 import { terrainColors } from './ground-tones'
 import { headBeam, nightMain } from './lamps'
@@ -32,6 +32,7 @@ import {
   steadyLamps,
   wetLook,
 } from './road-surface'
+import { shaderProbe } from './shader-probe'
 import { defaults } from './world'
 
 const seasons = ['summer', 'autumn', 'winter'] as const
@@ -388,7 +389,7 @@ test('a wet road mirrors the scene toward the horizon and hardly at all straight
   expect(source).toContain(`(roadGrit - 0.5) * ${grain.toFixed(3)})`)
   expect(grain / 2).toBeLessThan(0.3)
   expect(source).toContain('gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage, roadMirrored')
-  expect(source).toContain('gl_FragColor.a = 1.0 + clamp(roadMirrored')
+  expect(source).toContain('float roadTrace = clamp(roadMirrored')
   const road = surface(false)
   expect(road.uniforms.roadProbeLive.value).toBe(0)
   road.reflect(new THREE.CubeTexture(), new THREE.Vector3(1, 2, 3))
@@ -883,4 +884,21 @@ test('oncoming lamps throw a warm white with no green in it', () => {
   expect(shown[1]).toBeGreaterThan(shown[2])
   expect(shown[1]).toBeLessThan((shown[0] + shown[2]) / 2)
   expect(shown[2]).toBeGreaterThan(shown[0] * 0.85)
+})
+
+test('no strength of a wet reflection is mistaken for the mark that switches the ambient shade off', () => {
+  const source = compiled(surface(false).material).fragmentShader
+  const from = source.indexOf('gl_FragColor.a = 1.0 + roadTrace')
+  expect(from).toBeGreaterThan(source.indexOf('float roadTrace = clamp('))
+  const probe = shaderProbe(
+    'uniform float roadTrace; uniform vec4 gl_FragColor;',
+    source.slice(from, source.indexOf(';', from) + 1),
+    ['gl_FragColor'],
+  )
+  for (let strength = 0; strength <= 1; strength += 0.0005) {
+    const { values } = probe.run({ roadTrace: strength, gl_FragColor: [0, 0, 0, 0] })
+    const written = (values.gl_FragColor as number[])[3] ?? 0
+    expect(Math.abs(written - unshaded.mark)).toBeGreaterThan(unshaded.band + 2 ** -11)
+    if (strength > 0.0105) expect(written).toBeCloseTo(1 + strength, 9)
+  }
 })
