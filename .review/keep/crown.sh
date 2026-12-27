@@ -1,0 +1,2 @@
+# crown.sh port name js
+curl -s "localhost:$1/?shot=$2" -d "const f=v.terrain.foliage; const m=f.treeMaterial; window.kept??=m.onBeforeCompile; window.n=(window.n??0)+1; const id=window.n; m.onBeforeCompile=function(sh,r){window.kept.call(this,sh,r); let t=sh.fragmentShader; const q=(a,b)=>{ if(!t.includes(a)) throw new Error('missing '+a); t=t.replace(a,b)}; $3; sh.fragmentShader=t}; const k='crown'+id; m.customProgramCacheKey=()=>k; m.needsUpdate=true; v.camera.setViewOffset(960,540,${BOX:-490,0,260,146}); return id" | cut -c1-500
