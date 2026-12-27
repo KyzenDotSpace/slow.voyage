@@ -1,5 +1,6 @@
 import { type Connection, Server, type WSMessage } from 'partyserver'
 import { carFrameBytes, passFrame } from '../src/rooms/car-frame'
+import { hitFrameBytes } from '../src/rooms/hit-frame'
 import {
   type Choices,
   type FromRoom,
@@ -10,6 +11,7 @@ import {
   type ToRoom,
   usualRules,
 } from '../src/rooms/protocol'
+import { clockSpan } from '../src/rooms/room-clock'
 import { readMessage } from './messages'
 
 type Seat = Player & { since: number }
@@ -52,6 +54,14 @@ export class Room extends Server<Env> {
     if (this.floods(link)) return link.close(roomClosings.flooding, 'Too many messages')
     if (typeof raw !== 'string') return this.pass(link, raw)
     const message = readMessage(raw)
+    if (message?.type === 'clock')
+      return link.send(
+        JSON.stringify({
+          type: 'clock',
+          asked: message.asked,
+          room: Date.now() % clockSpan,
+        } satisfies FromRoom),
+      )
     if (message?.type === 'hello') return this.seat(link, message)
     const seat = seatOf(link)
     if (message && seat) this.answer(link, seat, message)
@@ -73,12 +83,17 @@ export class Room extends Server<Env> {
 
   private pass(link: Link, raw: ArrayBuffer | ArrayBufferView) {
     const seat = seatOf(link)
-    if (!seat || raw.byteLength !== carFrameBytes) return
+    if (!seat || (raw.byteLength !== carFrameBytes && raw.byteLength !== hitFrameBytes)) return
     const frame =
       raw instanceof ArrayBuffer
         ? new Uint8Array(raw)
         : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
-    this.send(passFrame(seat.seat, frame), link)
+    if (frame.byteLength === carFrameBytes) return this.send(passFrame(seat.seat, frame), link)
+    const target = this.seated().find((other) => seatOf(other)?.seat === frame[0])
+    if (!target || target === link) return
+    const hit = frame.slice()
+    hit[0] = seat.seat
+    target.send(hit)
   }
 
   private answer(link: Link, seat: Seat, message: ToRoom) {

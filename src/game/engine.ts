@@ -23,6 +23,7 @@ import { rockSnow } from './boulders'
 import { Calipers } from './calipers'
 import { type CameraFraming, DrivingCamera, roadShake } from './camera'
 import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
+import { fitLamps } from './car-lamps'
 import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
 import { Cast } from './cast'
 import { type AerialAir, CinematicPipeline, cinemaLook, mistFor, thickenAir } from './cinema'
@@ -68,6 +69,7 @@ import { layFallenSigns } from './fallen-signs'
 import { developOnFilm, undevelop } from './film'
 import { type Drawn, drawAlone, drawables, drawInto, introductions, unveiled } from './first-draws'
 import type { RoadUser } from './following'
+import type { FriendCall } from './friend-sound'
 import type { Friends } from './friends'
 import { Frontier } from './frontier'
 import {
@@ -124,7 +126,6 @@ import {
   lampWarm,
   lampWeather,
   noseDive,
-  roundGlows,
 } from './lamps'
 import { landmarkLayout, landmarksBetween } from './landmarks'
 import { fieldTone, landscapeProfiles } from './landscapes'
@@ -279,6 +280,7 @@ export interface DriveState extends Telemetry {
   beam: HeadlightMode | 'high'
 }
 const quietRoad: readonly TrafficVoice[] = []
+const quietFriends: readonly FriendCall[] = []
 const noCars: readonly RoadUser[] = []
 const noWakes: readonly WakeSource[] = []
 
@@ -464,6 +466,7 @@ export class RoadEngine {
   paused = false
   idle = 0
   assistance: AssistanceMode = 'off'
+  private manualOnly = false
   controlsBlocked = false
   keys = new Set<string>()
   touch: Input = { ...neutralInput }
@@ -531,6 +534,7 @@ export class RoadEngine {
       | 'autoMode'
       | 'stalled'
       | 'driveMode'
+      | 'manualOnly'
       | 'cruiseUp'
       | 'cruiseDown'
       | 'mouse'
@@ -1558,7 +1562,8 @@ export class RoadEngine {
       stroke()
     })
   }
-  start(assistance: AssistanceMode = 'off') {
+  start(wanted: AssistanceMode = 'off') {
+    const assistance = this.permitted(wanted)
     this.started = true
     this.traffic?.holdOncoming(trafficLayout.quietStart)
     this.physics.chillTyres(this.settings)
@@ -1571,7 +1576,26 @@ export class RoadEngine {
     if (assistance === 'off' || assistance === 'steer') this.physics.speed = 0
     this.emitState()
   }
-  setAssistance(mode: AssistanceMode) {
+  get moving() {
+    return (
+      !this.paused &&
+      !this.photo &&
+      !document.hidden &&
+      !this.workshop.session.active &&
+      (!this.controlsBlocked || !this.started || this.assistance === 'full')
+    )
+  }
+  private permitted(mode: AssistanceMode) {
+    if (mode === 'off' || !this.manualOnly) return mode
+    this.onAction?.('manualOnly')
+    return 'off'
+  }
+  setManualOnly(manualOnly: boolean) {
+    this.manualOnly = manualOnly
+    if (this.started && this.assistance !== 'off') this.setAssistance(this.assistance)
+  }
+  setAssistance(wanted: AssistanceMode) {
+    const mode = this.permitted(wanted)
     if (!this.started && mode !== 'off') this.start(mode)
     else {
       if (steers(this.assistance) && !steers(mode)) this.handover.begin()
@@ -1596,6 +1620,12 @@ export class RoadEngine {
     this.redraw = true
     this.controlsBlocked = blocked
     if (blocked) this.blur()
+  }
+  sound(held: boolean) {
+    this.audio.hornHeld = held && this.started
+  }
+  flash(held: boolean) {
+    this.signals.flashing = held && this.started
   }
   setTouch(key: 'throttle' | 'brake' | 'steer' | 'boost', value: number) {
     if (this.controlsBlocked) return
@@ -2289,17 +2319,8 @@ export class RoadEngine {
     for (const light of this.tailGlow) this.car.group.add(light, light.target)
     this.terrain.roadSurface.glintFrom(this.tailGlow)
     this.terrain.roadSurface.beamSource = () =>
-      this.traffic ? { group: this.traffic.group, beams: this.traffic.beams } : null
-    const heads = this.car.headlightPositions
-    const tails =
-      this.car.tailLightPositions ??
-      heads.map(([x, y]) => [x * 0.92, y + 0.06, reach.rear - 0.06] as [number, number, number])
-    const turns = this.signalLamps.fit(
-      this.car,
-      fitCar(this.settings).brakes,
-      this.settings.vehicle !== 'motorcycle',
-    )
-    this.lamps.fit(heads, tails, this.car.lampGlows ?? roundGlows(heads, tails, turns))
+      this.friends?.roadLights(this.traffic) ?? this.traffic
+    const tails = fitLamps(this.car, this.settings, this.lamps, this.signalLamps)
     for (const [index, light] of this.tailGlow.entries()) {
       const spot = tails[index] ?? tails[0]
       if (spot) light.position.set(spot[0], spot[1] - tailSpill.lower, spot[2] + tailSpill.back)
@@ -2504,6 +2525,25 @@ export class RoadEngine {
     flash.flash = Math.max(0, flash.flash - dt * stormFlash.decay * (0.4 + Math.random()))
     this.ambient.intensity = flash.base * (1 + flash.flash * stormFlash.strength)
   }
+  private carFlags(braking: boolean, lamps: boolean, high: boolean, away: boolean) {
+    const { hazards, side } = this.signals
+    const { gear, neutral } = this.physics.gearbox
+    const states: Record<keyof typeof carFlags, boolean> = {
+      braking,
+      lamps,
+      away,
+      high: lamps && high,
+      left: hazards || side > 0,
+      right: hazards || side < 0,
+      horn: this.audio.hornHeld && this.started && !this.paused,
+      boost: this.physics.boosting,
+      reverse: gear < 0 && !neutral,
+    }
+    return (Object.keys(carFlags) as (keyof typeof carFlags)[]).reduce(
+      (flags, name) => flags | (states[name] ? carFlags[name] : 0),
+      0,
+    )
+  }
   coveredHaze() {
     return this.beamHaze + (this.beamHazeDry - this.beamHaze) * this.physics.shelter
   }
@@ -2654,7 +2694,7 @@ export class RoadEngine {
       this.wake.follow(
         this.traffic && this.settings.traffic !== 'off' && !this.workshop.session.active
           ? this.traffic.cars
-          : noWakes,
+          : (this.friends?.wakes ?? noWakes),
         p.x,
         p.s,
         this.world.film.water,
@@ -2894,13 +2934,7 @@ export class RoadEngine {
     this.inputHeld = held
     let input = controls
     let simulated = 0
-    if (
-      !this.paused &&
-      !this.photo &&
-      !document.hidden &&
-      !this.workshop.session.active &&
-      (!this.controlsBlocked || !this.started || this.assistance === 'full')
-    ) {
+    if (this.moving) {
       simulated =
         this.simulation.step *
         this.simulation.advance(elapsed, (step) => {
@@ -2955,7 +2989,7 @@ export class RoadEngine {
             }
           this.physics.update(step, input, this.settings)
           this.traffic?.collide(this.physics, bodyFootprint(this.settings))
-          this.friends?.collide(this.physics, bodyFootprint(this.settings))
+          this.friends?.collide(this.physics, bodyFootprint(this.settings), step, time / 1000)
           this.crash.sense(this.physics, step, this.started)
           body.wall = this.frontier.reach(body.s)
         })
@@ -3353,9 +3387,8 @@ export class RoadEngine {
     this.friends?.frame(
       dt,
       elapsed,
-      (braking ? carFlags.braking : 0) |
-        (lamps > 0.05 ? carFlags.lamps : 0) |
-        (garaged ? carFlags.away : 0),
+      this.carFlags(braking, lamps > 0.05, beam.high > 0.5, garaged),
+      time / 1000,
     )
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
     this.shelterFrame(this.paused || this.photo ? 0 : dt)
@@ -3385,6 +3418,7 @@ export class RoadEngine {
     grime.blades.value = (this.wiperBlades.group.visible ? 1 : 0) + (this.behindGlass() ? 1 : 0)
     const drawn = (this.ultra ?? this.cinema)?.scene
     this.lamps.soften(this.renderer, drawn)
+    this.friends?.soften(this.renderer, drawn)
     if (this.effects) {
       const light = this.effects.particles.light
       light.drift.value.copy(this.travel)
@@ -3411,6 +3445,9 @@ export class RoadEngine {
     )
     const passing = this.friends?.voices.length ? this.friends.voices : this.traffic?.voices
     this.audio.traffic(this.paused || this.photo || garaged ? quietRoad : (passing ?? quietRoad))
+    this.audio.friends(
+      this.paused || this.photo || garaged ? quietFriends : (this.friends?.calls ?? quietFriends),
+    )
     this.audio.wildlife(
       p,
       this.paused || this.photo || garaged || !this.started,

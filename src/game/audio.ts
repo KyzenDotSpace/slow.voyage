@@ -1,5 +1,6 @@
 import { aim, aimLayout, strayed } from './audio-aim'
 import type { ObstacleMaterial } from './collision'
+import { type FriendCall, FriendVoices } from './friend-sound'
 import { renderImpact } from './impact-sound'
 import { type Caller, type Flyer, LifeSounds, type Listener } from './life-sound'
 import type { CarPhysics, Input } from './physics'
@@ -352,6 +353,14 @@ export class DriveAudio {
     if (!rig || !this.tuning || (!this.passers && !voices.length)) return
     this.passers ??= new TrafficVoices(rig.context, rig.noise, rig.outside, rig.echo, 2)
     this.passers.update(voices)
+  }
+
+  private friendVoices?: FriendVoices
+  friends(calls: readonly FriendCall[]) {
+    const rig = this.playing
+    if (!rig || !this.tuning || (!this.friendVoices && !calls.length)) return
+    this.friendVoices ??= new FriendVoices(rig.context, rig.noise, rig.outside, rig.echo)
+    this.friendVoices.update(calls)
   }
 
   private calls?: LifeSounds

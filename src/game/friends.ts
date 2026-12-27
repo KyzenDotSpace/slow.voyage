@@ -1,26 +1,40 @@
 import * as THREE from 'three'
 import { type CarState, carFlags, samePose, writeCarFrame } from '../rooms/car-frame'
+import { type Shock, writeHitFrame } from '../rooms/hit-frame'
 import type { Player } from '../rooms/protocol'
 import { gapWords } from '../rooms/room-words'
 import { bodyFootprint, bodyFor } from './car-bodies'
+import { fitLamps } from './car-lamps'
 import { dressVehicle } from './coachwork'
 import type { Footprint } from './collision'
 import { contactPatch, contactShade, contactShadow } from './contact-shadow'
 import type { RoadEngine } from './engine'
+import { fitCar } from './engines'
 import type { RoadUser } from './following'
+import { type CrashCar, CrashLedger, clash, crashLaw, push, recoil } from './friend-crash'
 import { FriendMotion } from './friend-motion'
+import { type FriendCall, friendMix, sounding } from './friend-sound'
+import { trafficMainBeam } from './high-beam'
+import { Lamps, lampWarm } from './lamps'
 import { createVehicleModel, positionVehicle, type VehicleModel } from './model'
+import { worldZ } from './origin'
 import { finishPaint, paintFinish } from './paint'
+import { particleKind } from './particles'
 import { roadCoordinates } from './road'
-import { Suspension } from './suspension'
-import { type CarBox, leaderAmong, strikeCar, type TrafficBody } from './traffic'
-import type { TrafficVoice } from './traffic-sound'
+import { type RoadBeam, roadBeamLook } from './road-surface'
+import { SignalLamps } from './signal-lamps'
+import { highBeam, relay } from './signals'
+import { Suspension, type WheelState } from './suspension'
+import { leaderAmong, type TrafficBody } from './traffic'
+import { type TrafficVoice, trafficMix } from './traffic-sound'
+import { trackSurface } from './tyre-trail'
 import { vehicleMetrics } from './vehicles'
 import { styleWheels } from './wheel-styling'
 import { angleDifference, clamp, type Settings } from './world'
 
 export const friendLayout = {
-  every: { near: 0.05, far: 0.2 },
+  every: { close: 1 / 30, near: 0.05, far: 0.2 },
+  close: 40,
   near: 200,
   far: 60,
   seen: 900,
@@ -30,9 +44,33 @@ export const friendLayout = {
   voices: 2,
   tagLift: 0.6,
   gap: 14,
+  lit: 160,
+  marked: 90,
+  marks: 8,
+  mark: 0.42,
+  skidding: 0.08,
+  smoke: { from: 0.45, rate: 38 },
+  idle: 850,
+  redline: 8000,
 } as const
 
-type FriendUser = RoadUser & CarBox & { lane: number }
+type CrashBody = TrafficBody & { yawRate: number }
+type FriendUser = RoadUser & CrashCar & { lane: number; y: number; slot: number; brake: number }
+
+const whole = [1, 1] as const
+const standing = { speed: 0, lateralSpeed: 0, yawRate: 0 } as const
+const smokeTone = new THREE.Color('#d7dbdd')
+
+export function tyreScrub(wheels: readonly WheelState[], speed: number) {
+  if (Math.abs(speed) < 1) return 0
+  return wheels.reduce(
+    (most, { contact, onRoad, locked, spinning, slip }) =>
+      contact && onRoad
+        ? Math.max(most, locked || spinning ? 1 : THREE.MathUtils.smoothstep(slip, 0.12, 0.45))
+        : most,
+    0,
+  )
+}
 
 const lookFields = [
   'vehicle',
@@ -46,6 +84,7 @@ const lookFields = [
 
 class FriendCar {
   readonly motion = new FriendMotion()
+  readonly ledger = new CrashLedger()
   readonly shade = contactShadow()
   readonly tag = document.createElement('span')
   readonly user: FriendUser = {
@@ -59,11 +98,28 @@ class FriendCar {
     x: 0,
     along: 0,
     yaw: 0,
+    lateralSpeed: 0,
+    yawRate: 0,
+    y: 0,
+    slot: 0,
+    brake: 0,
   }
+  readonly beam = { position: new THREE.Vector3(), aim: new THREE.Vector3(), level: 0 }
+  readonly blink: [number, number] = [0, 0]
+  lamps: Lamps | null = null
+  signals: SignalLamps | null = null
+  clock = 0
+  lamp = -1
+  boosting = 0
+  smoke = 0
   model: VehicleModel | null = null
   chassis: Suspension
   footprint: Footprint
   wanted = 0
+
+  get cylinders() {
+    return fitCar(this.settings).sound.cylinders
+  }
 
   constructor(
     readonly seat: number,
@@ -77,14 +133,34 @@ class FriendCar {
     this.footprint = bodyFootprint(settings)
   }
 
+  has(flag: keyof typeof carFlags) {
+    return (this.motion.flags & carFlags[flag]) !== 0
+  }
+
+  signal(dt: number) {
+    const { blink } = this
+    const left = this.has('left')
+    const right = this.has('right')
+    this.clock = left || right ? this.clock + dt : 0
+    const lit = this.clock % relay.period < relay.period * relay.lit
+    blink[0] = left && lit ? 1 : 0
+    blink[1] = right && lit ? 1 : 0
+  }
+
   get present() {
-    return this.model !== null && this.motion.known && !this.motion.away
+    return this.motion.known && !this.motion.away
   }
 }
 
 export class Friends {
   readonly group = new THREE.Group()
   readonly voices: TrafficVoice[] = []
+  readonly calls: FriendCall[] = []
+  readonly beams: RoadBeam[] = Array.from({ length: roadBeamLook.count }, () => ({
+    position: new THREE.Vector3(),
+    aim: new THREE.Vector3(),
+    level: 0,
+  }))
   readonly marks: { x: number; s: number; color: string }[] = []
   onFrame: ((frame: Uint8Array<ArrayBuffer>) => void) | null = null
   contact = true
@@ -97,8 +173,12 @@ export class Friends {
   private wait = 0
   private nearest = Number.POSITIVE_INFINITY
   private flags = 0
+  private pace = { at: 0, speed: 0, accel: 0 }
 
-  constructor(private readonly engine: RoadEngine) {
+  constructor(
+    private readonly engine: RoadEngine,
+    private readonly clock: (at?: number) => number | null,
+  ) {
     this.tags.className = 'friend-tags'
     this.tags.setAttribute('aria-hidden', 'true')
     engine.canvas.after(this.tags)
@@ -117,7 +197,7 @@ export class Friends {
 
   announce() {
     this.sent = null
-    this.send()
+    this.wait = 0
   }
 
   standing(seat: number) {
@@ -145,7 +225,7 @@ export class Friends {
   }
 
   receive(seat: number, state: CarState) {
-    this.cars.get(seat)?.motion.receive(state, performance.now() / 1000)
+    this.cars.get(seat)?.motion.receive(state, this.clock() ?? state.time)
   }
 
   leave(seat: number) {
@@ -161,16 +241,121 @@ export class Friends {
     car.shade.material.dispose()
   }
 
-  collide(body: TrafficBody, footprint: Footprint) {
-    if (!this.contact) return
+  collide(body: CrashBody, footprint: Footprint, step: number, seconds: number) {
+    const now = this.clock(seconds * 1000)
+    if (!this.contact || now === null) return
     const mass = vehicleMetrics[this.engine.settings.vehicle].mass
-    for (const car of this.cars.values())
-      if (car.present)
-        strikeCar(body, footprint, car.user, mass, vehicleMetrics[car.settings.vehicle].mass)
+    const centre = (footprint.front - footprint.rear) / 2
+    for (const car of this.cars.values()) {
+      if (!car.present) continue
+      const { user } = car
+      const [sin, cos] = [Math.sin(user.yaw), Math.cos(user.yaw)]
+      user.x += (cos * user.lateralSpeed - sin * user.speed) * step
+      user.along += (cos * user.speed + sin * user.lateralSpeed) * step
+      user.yaw += user.yawRate * step
+      const theirMass = vehicleMetrics[car.settings.vehicle].mass
+      const mine: CrashCar = {
+        x: body.x - Math.sin(body.yaw) * centre,
+        along: body.s + Math.cos(body.yaw) * centre,
+        yaw: body.yaw,
+        speed: body.speed,
+        lateralSpeed: body.lateralSpeed,
+        yawRate: body.yawRate,
+        halfLength: (footprint.front + footprint.rear) / 2,
+        halfWidth: footprint.halfWidth,
+      }
+      const hit = clash(mine, user, mass, theirMass)
+      if (!hit) continue
+      const { depth, normal, point, approach } = hit
+      const share = theirMass / (mass + theirMass)
+      const [mineAway, theirsAway] = [depth * share, depth * (1 - share)]
+      body.x += normal[0] * mineAway
+      body.s += normal[1] * mineAway
+      user.x -= normal[0] * theirsAway
+      user.along -= normal[1] * theirsAway
+      car.motion.shown.x -= normal[0] * theirsAway
+      car.motion.shown.s -= normal[1] * theirsAway
+      if (!approach) continue
+      push(body, hit.mine)
+      push(user, hit.theirs)
+      car.motion.strike(hit.theirs, now)
+      car.ledger.struck(hit.mine, hit.theirs, now)
+      this.jolt(body, point, normal, approach, theirMass)
+    }
+  }
+
+  feel(seat: number, shock: Shock) {
+    const { physics } = this.engine
+    const car = this.cars.get(seat)
+    const now = this.clock()
+    if (!this.contact || !car?.present || now === null) return
+    if (Math.hypot(car.user.x - physics.x, car.user.along - physics.s) > crashLaw.reach * 2) return
+    const rest = car.ledger.hear(shock, now)
+    if (!rest) return
+    push(physics, rest)
+    const { mass } = vehicleMetrics[this.engine.settings.vehicle]
+    const theirMass = vehicleMetrics[car.settings.vehicle].mass
+    const back = recoil(rest, mass, theirMass)
+    push(car.user, back)
+    car.motion.strike(back, now)
+    const size = Math.hypot(rest.x, rest.s)
+    const normal = [rest.x / size, rest.s / size] as const
+    const { halfWidth } = bodyFootprint(this.engine.settings)
+    this.jolt(
+      physics,
+      [physics.x - normal[0] * halfWidth, physics.s - normal[1] * halfWidth],
+      normal,
+      size,
+      theirMass,
+    )
+  }
+
+  private jolt(
+    body: CrashBody,
+    point: readonly [number, number],
+    normal: readonly [number, number],
+    strength: number,
+    mass: number,
+  ) {
+    body.impact = Math.max(body.impact, clamp(strength / 8, 0, 1))
+    if (strength <= 0.8) return
+    body.hits++
+    body.hitStrength = clamp(strength / 10, 0, 1)
+    body.hitMaterial = 'car'
+    body.hitMass = mass
+    body.hitBroke = false
+    body.strike?.(point[0], point[1], -normal[0], -normal[1], strength)
+  }
+
+  get wakes(): readonly FriendUser[] {
+    return this.users
   }
 
   roadUsers(): readonly FriendUser[] {
     return this.users
+  }
+
+  roadLights(traffic: { group: THREE.Object3D; beams: readonly RoadBeam[] } | null) {
+    const { physics } = this.engine
+    const away = ({ x, along }: FriendUser) => Math.hypot(x - physics.x, along - physics.s)
+    const lit = [...this.cars.values()]
+      .filter((car) => car.present && car.beam.level > 0.05 && away(car.user) < friendLayout.lit)
+      .sort((one, other) => away(one.user) - away(other.user))
+    for (const [index, beam] of this.beams.entries()) {
+      const car = lit[index]
+      const passer = traffic?.beams[index - lit.length]
+      const from = car?.beam ?? passer
+      beam.level = from?.level ?? 0
+      if (!from) continue
+      beam.position.copy(from.position)
+      beam.aim.copy(from.aim)
+      if (!car && traffic) beam.position.add(traffic.group.position)
+    }
+    return this
+  }
+
+  soften(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null | undefined) {
+    for (const { lamps } of this.cars.values()) lamps?.soften(renderer, target)
   }
 
   leaderFor(body: TrafficBody, footprint: Footprint) {
@@ -182,19 +367,32 @@ export class Friends {
       if (model) this.engine.reflect(model.group, this.engine.scene.environment, null)
   }
 
-  frame(dt: number, elapsed: number, flags: number) {
-    const now = performance.now() / 1000
+  frame(dt: number, elapsed: number, flags: number, seconds: number) {
+    const now = this.clock(seconds * 1000)
+    if (now === null) return
     this.users.length = this.marks.length = 0
     this.nearest = Number.POSITIVE_INFINITY
+    if (flags !== this.flags) this.wait = 0
     this.flags = flags
-    for (const car of this.cars.values()) this.place(car, dt, now)
+    for (const car of this.cars.values()) {
+      this.place(car, dt, now)
+      this.scrub(car, dt, seconds)
+    }
     this.group.updateMatrixWorld(true)
     this.listen()
+    for (const car of this.cars.values()) {
+      const shock = car.ledger.due(now)
+      if (!shock) continue
+      this.onFrame?.(writeHitFrame(car.seat, shock))
+      this.wait = 0
+    }
     this.wait -= elapsed
     if (this.wait <= 0) {
-      const { near, far } = friendLayout.every
-      this.wait = Math.max(0, this.wait + (this.nearest < friendLayout.near ? near : far))
-      this.send()
+      const { close, near, far } = friendLayout.every
+      const pace =
+        this.nearest < friendLayout.close ? close : this.nearest < friendLayout.near ? near : far
+      this.wait = Math.max(0, this.wait + pace)
+      this.send(now)
     }
   }
 
@@ -202,7 +400,7 @@ export class Friends {
     for (const seat of [...this.cars.keys()]) this.leave(seat)
     this.group.removeFromParent()
     this.tags.remove()
-    this.users.length = this.marks.length = this.voices.length = 0
+    this.users.length = this.marks.length = this.voices.length = this.calls.length = 0
   }
 
   private async build(car: FriendCar) {
@@ -210,6 +408,8 @@ export class Friends {
     const { settings } = car
     const wanted = ++car.wanted
     const model = createVehicleModel(settings, engine.software)
+    const lamps = new Lamps()
+    const signals = new SignalLamps()
     const dressed = await new Promise<boolean>((resolve) => {
       const waiting =
         !engine.software &&
@@ -226,19 +426,35 @@ export class Friends {
       finishPaint(model.body, settings.color)
       model.setExteriorVisible(true)
       engine.reflect(model.group, engine.scene.environment, null)
-      if (!engine.software) await engine.compileAside(model.group).catch(() => {})
+      lamps.setLevel(engine.lamps.level)
+      fitLamps(model, settings, lamps, signals)
+      model.group.add(lamps.group)
+      if (!engine.software)
+        await Promise.all([
+          engine.compileAside(model.group).then(() => engine.drawInSlices(model.group)),
+          engine.compileShadows(model.group),
+        ]).catch(() => {})
     }
-    if (car.wanted !== wanted || engine.disposed) return model.dispose()
+    if (car.wanted !== wanted || engine.disposed) {
+      lamps.dispose()
+      signals.dispose()
+      return model.dispose()
+    }
     this.drop(car)
     const body = dressed ? bodyFor(settings) : null
     car.chassis = new Suspension(engine.world, settings.vehicle, body)
     car.footprint = bodyFootprint(settings)
     car.model = model
+    car.lamps = lamps
+    car.signals = signals
     finishPaint(model.body, car.settings.color)
     this.group.add(model.group)
   }
 
   private drop(car: FriendCar) {
+    car.lamps?.dispose()
+    car.signals?.dispose()
+    car.lamps = car.signals = null
     car.model?.group.removeFromParent()
     car.model?.dispose()
     car.model = null
@@ -255,13 +471,18 @@ export class Friends {
     if (model) model.group.visible = seen
     shade.visible = seen && distance < friendLayout.shaded
     this.label(car, seen && distance < friendLayout.named, distance)
-    if (!model || !car.present) return
+    if (!car.present) return
     const centre = (footprint.front - footprint.rear) / 2
     const user = car.user
     user.x = pose.x - Math.sin(pose.yaw) * centre
     user.along = pose.s + Math.cos(pose.yaw) * centre
     user.yaw = pose.yaw
     user.speed = pose.speed
+    user.lateralSpeed = pose.lateralSpeed
+    user.yawRate = pose.yawRate
+    user.y = pose.y
+    user.slot = car.seat
+    user.brake = car.has('braking') ? 1 : 0
     user.halfWidth = footprint.halfWidth
     user.halfLength = (footprint.front + footprint.rear) / 2
     const road = roadCoordinates(engine.world, user.x, user.along)
@@ -270,10 +491,8 @@ export class Friends {
     user.direction = Math.abs(angleDifference(pose.yaw, road.road.yaw)) < Math.PI / 2 ? 1 : -1
     this.users.push(user)
     this.marks.push({ x: pose.x, s: pose.s, color: settings.color })
-    if (!seen) {
-      tag.hidden = true
-      return
-    }
+    if (!seen) tag.hidden = true
+    if (!seen || !model) return
     for (const wheel of car.chassis.wheels) {
       wheel.steering = wheel.front ? pose.steering : 0
       wheel.rotation -=
@@ -281,16 +500,18 @@ export class Friends {
         (car.chassis.dimensions(wheel.front)?.radius ?? car.chassis.metrics.wheelRadius)
     }
     model.body.envMapIntensity = engine.shadedPaint(paintFinish.chase)
+    this.light(car, dt)
     positionVehicle(model, pose, settings.vehicle, dt, 0, 0, car.chassis.metrics)
     model.update(
       car.chassis.wheels,
-      (motion.flags & carFlags.braking) !== 0,
-      (motion.flags & carFlags.lamps) !== 0,
+      car.has('braking'),
+      car.has('lamps'),
       pose.speed,
-      0,
+      motion.rpm,
       1,
       dt,
     )
+    this.shine(car, dt)
     if (!shade.visible) return
     const outline = shade.geometry.getAttribute('position')
     const patch = contactPatch(engine.world, pose, footprint, outline.array as Float32Array)
@@ -325,12 +546,14 @@ export class Friends {
     const player = this.engine.physics
     const sin = Math.sin(player.yaw)
     const cos = Math.cos(player.yaw)
-    this.voices.length = 0
-    for (const [id, car] of this.users.entries()) {
+    this.voices.length = this.calls.length = 0
+    for (const friend of this.cars.values()) {
+      if (!friend.present) continue
+      const car = friend.user
+      const id = friend.seat
       const dx = car.x - player.x
       const ds = car.along - player.s
       const distance = Math.hypot(dx, ds)
-      if (distance > friendLayout.heard) continue
       const closing =
         -(
           (sin * player.speed - Math.sin(car.yaw) * car.speed) * dx +
@@ -338,25 +561,152 @@ export class Friends {
         ) / Math.max(1, distance)
       const ahead = -sin * dx + cos * ds
       const aside = cos * dx + sin * ds
+      const pan = clamp(aside / (Math.abs(ahead) + 4), -1, 1)
+      const { vehicle } = friend.settings
+      const call: FriendCall = {
+        id,
+        vehicle,
+        distance,
+        closing,
+        pan,
+        horn: friend.has('horn'),
+        boosting: friend.boosting,
+        skid: friend.motion.slip,
+      }
+      if (sounding(call)) this.calls.push(call)
+      if (distance > friendLayout.heard) continue
+      const speed = Math.abs(car.speed)
+      const rpm = friend.motion.rpm || friendLayout.idle
+      const firing = (rpm / 120) * friend.cylinders
       this.voices.push({
         id,
         distance,
         closing,
-        pan: clamp(aside / (Math.abs(ahead) + 4), -1, 1),
-        speed: Math.abs(car.speed),
-        pitch: 1,
-        load: 0,
+        pan,
+        speed,
+        pitch: firing / (trafficMix.idle + speed * trafficMix.rise),
+        load: rpm / friendLayout.redline,
       })
     }
     this.voices.sort((a, b) => a.distance - b.distance)
     this.voices.length = Math.min(this.voices.length, friendLayout.voices)
+    this.calls.sort((a, b) => a.distance - b.distance)
+    this.calls.length = Math.min(this.calls.length, friendMix.voices)
   }
 
-  private send() {
+  private light(car: FriendCar, dt: number) {
+    car.signal(dt)
+    car.lamp = lampWarm(car.lamp, car.has('lamps') ? 1 : 0, dt)
+    car.boosting = car.has('boost') ? car.boosting + dt : 0
+  }
+
+  private shine(car: FriendCar, dt: number) {
+    const { engine } = this
+    const { model, lamps, signals, blink, beam, motion } = car
+    if (!model || !lamps || !signals) return
+    const high = car.has('high') ? 1 : 0
+    const stop = model.brakeGlow ?? (car.has('braking') ? 1 : 0)
+    if (lamps.level !== engine.lamps.level) lamps.setLevel(engine.lamps.level)
+    lamps.update(
+      car.lamp * (1 + (highBeam.glow - 1) * high),
+      car.lamp * 0.4 + stop * (0.5 + car.lamp * 0.1),
+      engine.coveredHaze(),
+      motion.shown.y,
+      engine.canvas.height,
+      true,
+      blink,
+      high,
+    )
+    signals.update(blink, car.has('reverse'), whole, whole, dt)
+    const heads = model.headlightPositions
+    beam.level = heads.length ? car.lamp * (1 + trafficMainBeam.road * high) : 0
+    if (!beam.level) return
+    model.group.updateMatrix()
+    beam.position.set(0, 0, 0)
+    for (const [x, y, z] of heads) beam.position.add(this.point.set(x, y, z))
+    beam.position.divideScalar(heads.length).applyMatrix4(model.group.matrix)
+    beam.aim.set(0, 0, -1).transformDirection(model.group.matrix)
+  }
+
+  private scrub(car: FriendCar, dt: number, seconds: number) {
+    const { engine } = this
+    const { motion, user } = car
+    const { smoke, marked, marks, mark, skidding } = friendLayout
+    const pose = motion.shown
+    const near =
+      car.present &&
+      dt > 0 &&
+      Math.hypot(pose.x - engine.physics.x, pose.s - engine.physics.s) < marked
+    const slip = near ? motion.slip : 0
+    const cos = Math.cos(pose.yaw)
+    const sin = Math.sin(pose.yaw)
+    const particles = engine.effects?.particles
+    const dry = engine.world.film.here < 0.32
+    car.smoke += slip > smoke.from && dry && particles ? slip * smoke.rate * dt : 0
+    for (const [index, wheel] of car.chassis.wheels.entries()) {
+      const slot = marks + car.seat * marks + index
+      if (slip < skidding) {
+        engine.skids.trace(slot, false, 0, 0, 0)
+        continue
+      }
+      const x = pose.x + cos * wheel.localX - sin * wheel.localS
+      const s = pose.s + sin * wheel.localX + cos * wheel.localS
+      const ground = engine.world.surface(x, s, pose.y)
+      const surface = trackSurface({
+        onRoad: Math.abs(user.offset) < engine.world.roadway.halfWidth,
+        snow: engine.settings.season === 'winter',
+        sand: false,
+        damp: engine.world.film.dampHere,
+        verge: true,
+      })
+      engine.skids.trace(
+        slot,
+        true,
+        x,
+        ground.height + 0.008,
+        worldZ(s),
+        undefined,
+        surface,
+        slip * mark * (dry ? 1 : 0.24),
+      )
+      if (wheel.front || car.smoke < 1 || !particles) continue
+      car.smoke -= 1
+      const [r1, r2, r3] = [Math.random() - 0.5, Math.random() - 0.5, Math.random()]
+      particles.emit(
+        particleKind.smoke,
+        x + r1 * 0.3,
+        ground.height + 0.22,
+        worldZ(s) + r2 * 0.3,
+        -sin * pose.speed * 0.28 + r1 * 1.6,
+        0.25 + r3 * 0.6,
+        -cos * pose.speed * 0.28 + r2 * 1.6,
+        2.6 + r3 * 1.8,
+        0.6,
+        3.8,
+        0.22,
+        smokeTone,
+        0.36 + slip * 0.24,
+        seconds,
+      )
+    }
+  }
+
+  private pull(speed: number, now: number) {
+    const { pace } = this
+    const since = now - pace.at
+    if (since < 0.02) return pace.accel
+    const accel = since > 0.5 ? 0 : clamp((speed - pace.speed) / since, -14, 14)
+    this.pace = { at: now, speed, accel }
+    return accel
+  }
+
+  private send(now: number) {
     if (!this.onFrame || !this.cars.size) return
-    const { x, s, y, yaw, pitch, roll, speed, steering, yawRate } = this.engine.physics
+    const { x, s, y, yaw, pitch, roll, steering, gearbox, suspension } = this.engine.physics
+    const { speed, lateralSpeed, yawRate } = this.engine.moving ? this.engine.physics : standing
+    const resting = Math.abs(speed) < 0.1 && gearbox.load < 0.05
     const frame = writeCarFrame({
-      time: performance.now() / 1000,
+      time: now,
       x,
       s,
       y,
@@ -364,8 +714,12 @@ export class Friends {
       pitch,
       roll,
       speed,
+      accel: this.pull(speed, now),
+      lateralSpeed,
       steering,
       yawRate,
+      rpm: resting ? 0 : gearbox.rpm,
+      slip: tyreScrub(suspension.wheels, speed),
       flags: this.flags,
     })
     if (this.sent && samePose(this.sent, frame)) return

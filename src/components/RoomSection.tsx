@@ -93,6 +93,14 @@ function HostChoices({ rules, rule }: { rules: RoomRules; rule: RoomControls['ru
         />
         Cars can crash into each other
       </label>
+      <label className="check-option">
+        <input
+          type="checkbox"
+          checked={rules.autodrive}
+          onChange={(event) => rule({ autodrive: event.target.checked })}
+        />
+        Drivers can use autodrive
+      </label>
     </>
   )
 }
@@ -202,7 +210,10 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
       {view.host ? (
         <HostChoices rules={view.rules} rule={room.rule} />
       ) : (
-        view.rules.journey === 'host' && <p>The host picks the journey.</p>
+        <>
+          {view.rules.journey === 'host' && <p>The host picks the journey.</p>}
+          {!view.rules.autodrive && <p>Autodrive is off in this room.</p>}
+        </>
       )}
       <button type="button" className="secondary-button" onClick={room.leave}>
         <LogOut size={15} /> Leave the room

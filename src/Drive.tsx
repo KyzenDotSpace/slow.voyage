@@ -9,6 +9,8 @@ import {
   CircleHelp,
   Clapperboard,
   Expand,
+  Lightbulb,
+  Megaphone,
   Motorbike,
   Mountain,
   Pause,
@@ -88,6 +90,8 @@ export function Drive() {
     copyLink,
     fullscreen,
     touch,
+    horn,
+    flash,
     enterGarage,
     leaveGarage,
     skipGarage,
@@ -359,6 +363,29 @@ export function Drive() {
             />
           </section>
           <div className="touch-controls">
+            {room.view && (
+              <div className="touch-signals">
+                {[
+                  { label: 'Horn', hold: horn, icon: Megaphone },
+                  { label: 'Flash the headlights', hold: flash, icon: Lightbulb },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    aria-label={item.label}
+                    onPointerDown={(event) => {
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                      item.hold(true)
+                    }}
+                    onPointerUp={() => item.hold(false)}
+                    onPointerCancel={() => item.hold(false)}
+                    onLostPointerCapture={() => item.hold(false)}
+                  >
+                    <item.icon />
+                  </button>
+                ))}
+              </div>
+            )}
             <div>
               {[
                 { label: 'Steer left', key: 'steer' as const, value: 1, icon: ArrowLeft },
