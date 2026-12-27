@@ -110,6 +110,51 @@ test('where a tile changes over, the far shader draws the same ground as the nea
     }
 })
 
+test('snow on a far hill lies in the same patches as on the ground it becomes', () => {
+  const lying = [
+    { landscape: 'highlands', frost: 0.4, high: 150 },
+    { landscape: 'canyon', frost: 0.4, high: 150 },
+    { landscape: 'fjord', frost: 0.5, high: 60 },
+    { landscape: 'alpine', frost: 0.8, high: 60 },
+  ] as const
+  for (const { landscape, frost, high } of lying) {
+    const rng = random(7)
+    const tones: number[] = []
+    const gaps: number[] = []
+    for (let at = 0; at < 80; at++) {
+      const spot: Spot = {
+        landscape,
+        season: 'winter',
+        reach: 1000,
+        x: (rng() - 0.5) * 3000,
+        z: -rng() * 6000,
+        facing: rng() * Math.PI * 2,
+        height: 5 + rng() * (high - 5),
+        angle: 6 + rng() * 22,
+        given: { fieldFrost: frost },
+      }
+      const near = mean(shaded({ ...spot, shader: 'near' }).colour)
+      tones.push(near)
+      gaps.push(mean(shaded(spot).colour) - near)
+    }
+    expect(Math.max(...tones) - Math.min(...tones)).toBeGreaterThan(0.4)
+    expect(Math.abs(mean(gaps))).toBeLessThan(0.02)
+    expect(mean(gaps.map(Math.abs))).toBeLessThan(0.02)
+  }
+})
+
+test('only winter carries the lines that keep snow in its patches', () => {
+  for (const landscape of peaked)
+    for (const season of ['summer', 'autumn', 'winter'] as const) {
+      const made = farMaterial(settingsFor(landscape, season))
+      if (!made) throw new Error(`No far ground in ${landscape}`)
+      const text = compiledText(made.far).fragmentShader
+      const winter = season === 'winter'
+      expect(text.includes('patchHeld')).toBe(winter)
+      expect(made.far.customProgramCacheKey().includes('frosted')).toBe(winter)
+    }
+})
+
 test('every block the far shader leaves out has no weight where it starts', () => {
   const edge = groundLayout.reach
   const rough: Sampler = {

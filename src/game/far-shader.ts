@@ -45,6 +45,7 @@ export interface FarTraits extends PeakGround {
   crags: boolean
   sanded: boolean
   patched: boolean
+  frosted: boolean
   mountains: boolean
 }
 
@@ -70,6 +71,13 @@ const coarse = (scale: number, x: number, y: number) =>
   `fieldCoarseAt(fieldPosition * ${sized(scale)} + vec2(${sized(x, 1)}, ${sized(y, 1)}), vec2(0.0, ${sized(scale)}))`
 
 const isSheer = ({ sheer }: FarTraits) => sheer < 1
+
+const snowPatches = { slope: [0.36, 0.72], rise: [-30, 78], tone: 0.55 } as const
+const isFrosted = ({ frosted, mountains }: FarTraits) => frosted && mountains
+const orPatched = (traits: FarTraits) =>
+  isFrosted(traits)
+    ? ` || fieldSlope < ${sized(snowPatches.slope[1])} && fieldHeight < fieldSnowLine + ${sized(snowPatches.rise[1], 1)}`
+    : ''
 
 const farVaryings = (traits: FarTraits) => `varying vec2 fieldPosition;
 varying vec3 fieldNormal;
@@ -163,7 +171,7 @@ fieldWideSheer = vec4(
 
 function farMeadowGround(traits: FarTraits) {
   const { snowy, sanded, patched } = traits
-  return `if (farBare > 0.0 || peakShare < 1.0) {
+  return `if (farBare > 0.0 || peakShare < 1.0${orPatched(traits)}) {
   vec3 fieldStrawTone = fieldDryGrass * ${sized(farSplit.grain)};
   float fieldVariationFine = ${kept('Fine', 1, 0, 0, groundSettle.variation)};
   fieldVariation = fieldWideNear.x + ${kept('Middle', 1, 0, 0, groundSettle.variationMiddle)} + fieldVariationFine;
@@ -322,22 +330,31 @@ function farSand() {
 `
 }
 
-function farSnow({ wooded }: FarTraits) {
-  return `  if (peakShare < 1.0) {
+function farSnow(traits: FarTraits) {
+  const { wooded } = traits
+  return `  if (peakShare < 1.0${orPatched(traits)}) {
     vec2 scudWarp = (vec2(fieldWideCover.z, fieldWorn) - 0.5) * ${sized(snowScour.warp, 1)};
     float scud = fieldGrainKept((fieldPosition + scudWarp) * 0.089 + vec2(13.0, 41.0), vec2(0.0, 0.089), ${sized(groundSettle.scud, 3)});
     float crust = ${kept('Grain', 0.92, 0, 0, groundSettle.crust)};
     float drift = ((fieldDrift - 0.5) * 0.46 + (scud - 0.5) * 0.48) * mix(${sized(snowScour.calm)}, ${sized(snowScour.exposed)}, smoothstep(0.2, 0.8, fieldWideCover.y)) + (crust - 0.5) * 0.22 + (fieldWorn - 0.5) * 0.38;
     float shelter = ${wooded ? 'fieldGroveCover * 0.13 + ' : ''}dot(fieldNormal.xz, vec2(-0.84, 0.34)) * 0.23;
     float retention = 1.0 - smoothstep(0.16, 0.61, fieldSlope - drift * 0.38 - shelter * 0.26);
-    float alpine = smoothstep(fieldSnowLine - 30.0, fieldSnowLine + 78.0, fieldHeight);
+    float alpine = smoothstep(fieldSnowLine - ${sized(-snowPatches.rise[0], 1)}, fieldSnowLine + ${sized(snowPatches.rise[1], 1)}, fieldHeight);
     float cover = max(alpine, fieldFrost * 0.66 + 0.15 * smoothstep(5.0, 165.0, fieldHeight));
     fieldPack = smoothstep(0.29, 0.56, cover + drift + shelter - fieldSlope * 0.68 - 0.14 * fieldBare) * retention * ${ramp([snowHold.from, snowHold.to], 'cover')} * smoothstep(0.25, 2.3, fieldHeight);
     vec3 bare = fieldThaw * (${sized(farSplit.grain)} * (0.48 + fieldLush * 0.55 + scud * 0.48 + crust * 0.26));
     bare = mix(bare, fieldRock * (${sized(farSplit.grain)} * (0.55 + fieldVariation)), rockBlend);
     vec3 snow = mix(vec3(0.37, 0.45, 0.54), vec3(0.76, 0.81, 0.85), clamp(cover + drift, 0.0, 1.0)) * ((0.82 + crust * 0.17 + fieldVariation * 0.09) * (1.0 - 0.16 * fieldSlope));
     diffuseColor.rgb = mix(mix(diffuseColor.rgb, bare, max(step(0.001, fieldFrost), alpine) * (1.0 - rockBlend * 0.86)), snow, fieldPack);
-    fieldSward *= 1.0 - fieldPack;
+${
+  isFrosted(traits)
+    ? `    float patchHeld = (1.0 - alpine) * (1.0 - ${ramp(snowPatches.slope, 'fieldSlope')});
+    peakSnow = mix(peakSnow, fieldPack, patchHeld);
+    peakFrost = mix(peakFrost, mix(${sized(snowPatches.tone)}, 1.0, clamp(cover + drift, 0.0, 1.0)) * ((0.82 + crust * 0.17 + fieldVariation * 0.09) * (1.0 - 0.16 * fieldSlope)), patchHeld);
+    farMeadow = mix(farMeadow, bare, step(0.001, fieldFrost) * (1.0 - rockBlend * 0.86) * patchHeld);
+`
+    : ''
+}    fieldSward *= 1.0 - fieldPack;
   }
 `
 }

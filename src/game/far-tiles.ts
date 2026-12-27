@@ -22,6 +22,7 @@ export function farTraits(settings: Settings, uniforms: Uniforms): FarTraits | n
   return {
     look,
     snowy: profile.snowLine !== null || settings.season === 'winter',
+    frosted: settings.season === 'winter',
     wooded: !!profile.woodland,
     sheer: uniforms.fieldSheer.value,
     crags: !!profile.crags,
@@ -32,10 +33,11 @@ export function farTraits(settings: Settings, uniforms: Uniforms): FarTraits | n
 }
 
 export function farKey(settings: Settings, traits: FarTraits) {
-  const { snowy, sanded, patched, mountains } = traits
+  const { snowy, frosted, sanded, patched, mountains } = traits
   return [
     settings.landscape,
     snowy ? 'snowy' : 'bare',
+    ...(frosted ? ['frosted'] : []),
     ...(sanded ? ['sanded'] : []),
     ...(patched ? ['patched'] : []),
     ...(mountains ? [] : ['empty']),
