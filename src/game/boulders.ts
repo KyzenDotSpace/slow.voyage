@@ -30,6 +30,7 @@ import {
 import { shadowLayer } from './shadow-layer'
 import { flareStems } from './shrub-stems'
 import { snowLies } from './snow'
+import { type SolidCircle, solidForms } from './solid-forms'
 import { type Specimen, withFades } from './specimens'
 import {
   type GroundRing,
@@ -73,7 +74,7 @@ export const plantLook = {
   soaked: 0.24,
 }
 
-export const plantLean = { share: 0.8, reach: 0.6 } as const
+export const plantLean = { share: 0.8, reach: 0.6, chest: 0.7 } as const
 
 export const rockSnow = { value: 0 }
 
@@ -430,6 +431,18 @@ function footingSolids(plant: Boulder, footing: readonly Footing[]) {
   })
 }
 
+const solidFormFrom = { one: 0.41, many: 0.62 } as const
+
+function formSolids(plant: Boulder, form: readonly SolidCircle[]) {
+  const cos = Math.cos(plant.yaw) * plant.size
+  const sin = Math.sin(plant.yaw) * plant.size
+  return form.map(([x, z, radius]) => ({
+    x: plant.x + x * cos + z * sin,
+    s: plant.s + x * sin - z * cos,
+    radius: radius * plant.size,
+  }))
+}
+
 export interface StoneSeat {
   ground: number
   slope: { x: number; s: number } | null
@@ -486,10 +499,28 @@ function farSeat(boulder: Boulder, rock: boolean): StoneSeat {
   }
 }
 
+export function leaningSolids(
+  landscape: Landscape,
+  plant: Boulder,
+  ground: (x: number, s: number) => number,
+) {
+  const solids = plantSolids(landscape, plant)
+  if (landscapeProfiles[landscape].kinds[plant.kind]?.rock) return solids
+  const { reach, share, chest } = plantLean
+  const { x, s } = plant
+  const level = ground(x, s)
+  const leanX = ((level - ground(x + reach, s)) / reach) * share * chest
+  const leanS = ((level - ground(x, s + reach)) / reach) * share * chest
+  return solids.map((solid) => ({ ...solid, x: solid.x + leanX, s: solid.s + leanS }))
+}
+
 export function plantSolids(landscape: Landscape, plant: Boulder) {
   const centre = { x: plant.x, s: plant.s, radius: plant.radius }
   const kind = landscapeProfiles[landscape].kinds[plant.kind]
   if (plant.radius > 0 && kind?.footing) return footingSolids(plant, kind.footing)
+  const form = plant.rise > solidFormFrom.one ? solidForms[landscape]?.[plant.kind] : undefined
+  if (plant.radius > 0 && form)
+    return formSolids(plant, plant.rise > solidFormFrom.many ? form.high : [form.low])
   if (plant.radius <= 0 || !kind?.lying) return [centre]
   const reach = Math.max(0, plant.size / 2 - plant.radius)
   const steps = Math.ceil(reach / plant.radius)

@@ -224,7 +224,19 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
   const site = crossingAt(world, pose.s, 8)
   const wall = site ? crossingWall(world, site) : null
   const outline = outlineOf(footprint)
+  const least = Math.min(rails.inner, wall ? wall.offset - 0.02 : rails.inner)
+  const most = Math.max(
+    rails.outer + railTerminal.flare,
+    wall ? wall.offset + wall.thickness : rails.outer,
+  )
   for (let side = -1; side <= 1; side += 2) {
+    if (center * side > least && center * side < most) {
+      const head = railHeadOn(world, pose, footprint, center, side, site, wall)
+      if (head) {
+        obstacles.push(head)
+        continue
+      }
+    }
     let deepest: Obstacle | null = null
     let contacts: BarrierContact[] | null = null
     for (const point of outline) {
@@ -269,6 +281,111 @@ export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
     if (deepest) obstacles.push(deepest)
   }
   return obstacles
+}
+
+function railHeadOn(
+  world: World,
+  pose: Pose,
+  footprint: Footprint,
+  center: number,
+  side: number,
+  site: ReturnType<typeof crossingAt>,
+  wall: ReturnType<typeof crossingWall> | null,
+): Obstacle | null {
+  const rails = railFaces(world.roadway)
+  let struck: Obstacle | null = null
+  for (let end = 1; end >= -1; end -= 2) {
+    const localS = end > 0 ? footprint.front : -footprint.rear
+    const position = toWorld(pose, 0, localS, cornerSpot)
+    const frame = roadCoordinates(world, position.x, position.s, undefined, cornerFrame)
+    const spanned = site && wall && crossingSpan(site, frame.s)
+    const past = spanned ? 0 : railEnd(world, frame.s, side)
+    if (past === null) continue
+    const taper = past / railTerminal.reach
+    const flare = railTerminal.flare * taper
+    const inner = spanned ? wall.offset - 0.02 : rails.inner + flare
+    const outer = spanned ? wall.offset + wall.thickness : rails.outer + flare
+    const across = frame.distance * side
+    if (across < inner || across > outer) continue
+    const top = spanned
+      ? frame.road.y + wall.height
+      : roadLevel(frame.road, side * world.roadway.railOffset, world.roadway) +
+        roadLayout.railHeight -
+        railTerminal.sink * taper
+    if (bodyHeight(pose, 0, localS) > top) continue
+    if (struck) {
+      const direction = center * side < (inner + outer) / 2 ? side : -side
+      const normalX = direction * Math.cos(frame.road.yaw)
+      const normalS = direction * Math.sin(frame.road.yaw)
+      return {
+        ...struck,
+        contacts: [{ localX: 0, localS: 0, normalX, normalS }],
+        penetration: clearance.railStep,
+        normalX,
+        normalS,
+      }
+    }
+    const normalX = -Math.sin(pose.yaw) * end
+    const normalS = Math.cos(pose.yaw) * end
+    struck = {
+      material: spanned ? wall.material : 'rail',
+      contacts: [{ localX: 0, localS, normalX, normalS }],
+      penetration: spanned
+        ? clearance.railStep
+        : Math.min(railTerminal.reach - past, clearance.railStep),
+      normalX,
+      normalS,
+      glances: false,
+      top,
+    }
+  }
+  return struck
+}
+
+export function separate(pose: { x: number; s: number }, obstacles: readonly Obstacle[]) {
+  let movedX = 0
+  let movedS = 0
+  for (const { normalX, normalS, penetration, glances } of obstacles) {
+    const clear = glances ? 0 : Math.min(0, movedX * normalX + movedS * normalS)
+    const push = Math.max(0, clear + penetration + 0.001)
+    pose.x -= normalX * push
+    pose.s -= normalS * push
+    if (glances) continue
+    movedX -= normalX * push
+    movedS -= normalS * push
+  }
+}
+
+export const boxSolidity = { radius: 0.35, pitch: 0.55 } as const
+
+export function boxCircles(width: number, depth: number, x = 0, z = 0) {
+  const radius = Math.min(boxSolidity.radius, width / 2, depth / 2)
+  const across = width / 2 - radius
+  const along = depth / 2 - radius
+  const columns = Math.max(1, Math.ceil((across * 2) / boxSolidity.pitch))
+  const rows = Math.max(1, Math.ceil((along * 2) / boxSolidity.pitch))
+  const circles: { x: number; z: number; radius: number }[] = []
+  if (Math.min(across, along) > radius) {
+    const core = Math.min(width, depth) / 2
+    const reachX = width / 2 - core
+    const reachZ = depth / 2 - core
+    const count = Math.ceil(Math.max(reachX, reachZ) / core)
+    for (let step = 0; step <= count; step++) {
+      const share = count ? (step / count) * 2 - 1 : 0
+      circles.push({ x: x + reachX * share, z: z + reachZ * share, radius: core })
+    }
+  }
+  for (let column = 0; column <= columns; column++) {
+    const at = x - across + (column / columns) * across * 2
+    circles.push({ x: at, z: z - along, radius })
+    if (along > 0) circles.push({ x: at, z: z + along, radius })
+  }
+  for (let row = 1; row < rows; row++) {
+    const at = z - along + (row / rows) * along * 2
+    circles.push({ x: x - across, z: at, radius })
+    if (across > 0) circles.push({ x: x + across, z: at, radius })
+  }
+  return circles
 }
 
 function localTo(place: Place, x: number, s: number) {

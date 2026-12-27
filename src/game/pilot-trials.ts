@@ -5,7 +5,7 @@ import { fenceSpans } from './fences'
 import { garageFrame, garageSolids, garagesNear, keptClear } from './garages'
 import { surfaceGrip } from './grip'
 import { groundLayout } from './ground-grid'
-import { landmarkSolid, landmarksBetween } from './landmarks'
+import { landmarkSolids, landmarksBetween } from './landmarks'
 import { type Landscape, landscapeIds } from './landscapes'
 import { CarPhysics } from './physics'
 import { fenceSolids, Pilot, roaming } from './pilot'
@@ -34,7 +34,8 @@ export function obstacleField(world: World) {
     const falls = waterfallsNear(world, start + groundLayout.tileLength / 2)
     for (const fall of falls)
       if (fall.s >= start && fall.s < end && !fall.cliff) trunks.push(...cragFootprint(fall, world))
-    for (const landmark of landmarksBetween(world, start, end)) trunks.push(landmarkSolid(landmark))
+    for (const landmark of landmarksBetween(world, start, end))
+      trunks.push(...landmarkSolids(landmark))
     const clear = (x: number, s: number) =>
       !waterfallClearing(falls, x, s) && !keptClear(world, x, s)
     const scattered = planBoulders(
@@ -48,13 +49,12 @@ export function obstacleField(world: World) {
       top: world.height(solid.x, solid.s) + solid.rise,
     })
     for (const boulder of scattered)
-      trunks.push({
-        x: boulder.x,
-        s: boulder.s,
-        radius: boulder.radius,
-        material: boulderMaterial(world.settings.landscape, boulder.kind),
-        ...standing(boulder),
-      })
+      for (const solid of plantSolids(world.settings.landscape, boulder))
+        trunks.push({
+          ...solid,
+          material: boulderMaterial(world.settings.landscape, boulder.kind),
+          ...standing(boulder),
+        })
     for (const plant of planFlora(world, start, groundLayout.tileLength, id))
       if (plant.radius > 0 && clear(plant.x, plant.s))
         for (const solid of plantSolids(world.settings.landscape, plant))

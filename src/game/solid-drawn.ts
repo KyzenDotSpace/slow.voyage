@@ -47,7 +47,7 @@ export const drawnLayout = {
   cell: 0.14,
   low: 0.4,
   high: 1.25,
-  shown: [0.04, 1.7],
+  shown: [0.04, 3],
   chunk: 9,
   stem: 0.62,
 } as const

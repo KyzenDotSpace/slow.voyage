@@ -12,6 +12,7 @@ import {
   type Place,
   railObstacles,
   rideable,
+  separate,
   signObstacle,
   type Trunk,
   terrainBounds,
@@ -749,10 +750,7 @@ export class CarPhysics {
     const closed = wallObstacle(this.wall, this, footprint)
     if (closed) obstacles.push(closed)
     if (obstacles.length) {
-      for (const obstacle of obstacles) {
-        this.x -= obstacle.normalX * (obstacle.penetration + 0.001)
-        this.s -= obstacle.normalS * (obstacle.penetration + 0.001)
-      }
+      separate(this, obstacles)
       const deepest = obstacles.reduce((a, b) => (b.penetration > a.penetration ? b : a))
       const share = impactShare(this, deepest.normalX, deepest.normalS)
       const springy = deepest.material === 'wire'
@@ -1008,6 +1006,7 @@ export class CarPhysics {
     const nextS = alongS * Math.max(keep, fenceDrag) + obstacle.normalS * left
     this.speed = -sin * nextX + cos * nextS
     this.lateralSpeed = cos * nextX + sin * nextS
+    if (keep < 0.5 && this.verticalSpeed > 0) this.verticalSpeed *= keep
     const touch = fenceContact(this, obstacle)
     fell(touch, velocityX, velocityS, into)
     this.hits++
