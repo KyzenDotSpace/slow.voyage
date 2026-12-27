@@ -30,6 +30,7 @@
 | 32 land/32-road-users | d893ae5014af | 89d74c37f518ae9fd4ca63f7e382a98f250cc93e | 5438 passed, 0 failed | 14 passed, 0 failed | 12 | passed |
 | 33 land/33-ground-corners | c489f687afe3 | 3ce3cb9caf47363c0e6305ded907d2bff2ac415d | 5449 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
 | 34 land/34-short-start | 86c7d3c51b87 | 5f416e50c81a34b33bed79953acf76ca7075c6bb | 5463 passed, 0 failed | 14 passed, 0 failed | 13 | passed |
+| 36 land/36-winter-hills | 81bc969aad2a | 7dbd7eb8ca7ba6cb2b9bdab058a8840303653b50 | 5451 passed, 0 failed | 14 passed, 0 failed | 12 | passed |
 
 A count stands in the table only when that run has ended.
 
