@@ -32,7 +32,7 @@ Up to land/25 none. Those full checks all passed at the first run. No file had t
 - Cause: land/24 brought this test. It expects the meadow of a tile to be one mesh with a count of blades. land/26 splits the meadow into rows of 30 m (src/game/meadow-rows.ts), so the meadow is now a group and has no count. The test was not brought along.
 - The game itself looks right here. A tunnel tile without a blade now gets no row at all, so there is nothing to compile or to send.
 - meadow-rows-test.patch brings the test along. It asks the same of the new form: every row of the open tile has blades, colours and is drawn, and the tunnel tile has no row and no mesh. With it all 9 cases of the file pass, three times out of three. Lint and types pass. The full check was not run with it.
-- The branches came again with this patch in them, as land/26-forest, land/27-picture, land/28-shafts and land/29-glow. All four differ from their old versions only by it. They are being checked. The run of the old land/27-lean-picture was stopped after 7 minutes, with the same failure and no other until then. The old land/28-lean-shafts and land/29-lean-glow were not checked.
+- The branches came again with this patch in them, as land/26-forest, land/27-picture, land/28-shafts and land/29-glow. All four differ from their old versions only by it. All four passed. The run of the old land/27-lean-picture was stopped after 7 minutes, with the same failure and no other until then. The old land/28-lean-shafts and land/29-lean-glow were not checked.
 
 ## a. Browser tests on land/21, software renderer
 
