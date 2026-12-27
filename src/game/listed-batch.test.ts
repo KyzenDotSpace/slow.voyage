@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { drawAlone } from './first-draws'
 import { ListedBatch } from './listed-batch'
 import { SendAhead } from './send-ahead'
 import { random } from './world'
@@ -221,3 +222,33 @@ describe('listed batch', () => {
     expect(carried()).toEqual([])
   })
 })
+
+test.each(['fresh', 'arranged'] as const)(
+  'a %s batch behind the view is still drawn once when it is drawn alone',
+  (state) => {
+    const batch = field(5).listed
+    const scene = new THREE.Scene()
+    scene.add(batch)
+    for (let id = 0; id < 60; id++) {
+      batch.setMatrixAt(id, new THREE.Matrix4().makeTranslation(0, 0, 500 + id))
+      batch.setVisibleAt(id, state === 'arranged' && id === 0)
+    }
+    const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 400)
+    camera.updateMatrixWorld()
+    if (state === 'arranged') batch.arrange(camera)
+    expect(draws(batch, camera)).toEqual([])
+    let alone: ReturnType<typeof draws> = []
+    const renderer = {
+      autoClear: true,
+      shadowMap: { autoUpdate: true },
+      render: () => {
+        alone = draws(batch, camera)
+      },
+    }
+    drawAlone(renderer as never, scene, camera, [batch])
+    expect(alone.map(({ id }) => id)).toEqual([0])
+    expect(batch.perObjectFrustumCulled).toBe(true)
+    batch.arrange(camera)
+    expect(draws(batch, camera)).toEqual([])
+  },
+)

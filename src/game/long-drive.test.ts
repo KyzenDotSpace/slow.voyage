@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { tickingClock } from './clock-fixture'
 import { crossingLayout, crossingOn } from './crossings'
 import { FarShores, farCells, farShoreLayout } from './far-shores'
 import { groundLayout } from './ground-grid'
@@ -127,7 +128,7 @@ test('a shape that is thrown away before it was ever shown leaves the batch too'
 
 test('far villages that lie far behind are forgotten, and those in reach stay', () => {
   const world = new World({ ...defaults, landscape: 'alpine' })
-  const far = new FarShores(world)
+  const far = new FarShores(world, tickingClock(0.1))
   const villages = listed<string, unknown>(far, 'villages')
   const houses = listed<string, unknown>(far, 'houses')
   const { cell } = shoreLayout

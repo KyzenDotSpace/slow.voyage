@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { Boulders } from './boulders'
+import { tickingClock } from './clock-fixture'
 import { farmGeometry, farmsteadsBetween } from './farmsteads'
 import { ClutterKit } from './fences'
 import { grassGeometry } from './grass'
@@ -240,10 +241,10 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
       return found
     }
     const blade = grassGeometry()
-    const meadow = new RoamingMeadow(blade, new THREE.MeshBasicMaterial(), 3000, world, sampler, {
-      base: new THREE.Color(),
-      light: new THREE.Color(),
-    })
+    const material = new THREE.MeshBasicMaterial()
+    const palette = { base: new THREE.Color(), light: new THREE.Color() }
+    const clock = tickingClock(0.1)
+    const meadow = new RoamingMeadow(blade, material, 3000, world, sampler, palette, clock)
     const reach = (roamingLayout.span / 2 + 1) * roamingLayout.cell
     const matrix = new THREE.Matrix4()
     for (let s = 0; s < 4000; s += 37) {

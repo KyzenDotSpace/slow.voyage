@@ -3,16 +3,18 @@ import type { Footprint, ObstacleMaterial, Trunk } from './collision'
 import { layShade, underbodyShadows } from './contact-shadow'
 import { underRoof } from './crossings'
 import { fitCar } from './engines'
-import { farBody } from './far-body'
+import { farBodiesReady, leanBody } from './far-body'
 import type { Leader } from './following'
 import { AutoBeam, beamBlocked, beamWanted, type Lane, trafficMainBeam } from './high-beam'
 import { lampThreshold, lampWarm } from './lamps'
 import { ListedBatch } from './listed-batch'
+import { paced } from './paced'
 import { type ParkedCar, parkedCars, parkedLayout, parkedSolids } from './parked'
 import { type RoadSample, roadCoordinates, roadPoint } from './road'
 import { type RoadBeam, roadBeamLook } from './road-surface'
 import { sendFirst } from './send-first'
 import { modelLoader } from './steady-load'
+import { finished } from './steps'
 import { pickModel, pickPaint, trafficModels, trafficPace, trafficRates } from './traffic-fleet'
 import {
   type CarDress,
@@ -403,13 +405,30 @@ function spots(value: unknown, count: number): Spot[] {
   })
 }
 
+interface Body {
+  geometries: THREE.BufferGeometry[]
+  hubs: Spot[]
+  heads: Spot[]
+  tails: Spot[]
+  radius: number
+  halfWidth: number
+  halfLength: number
+  ground: number
+}
+
 export function readBody(scene: THREE.Object3D) {
+  return finished(bodySteps(scene))
+}
+
+export function* bodySteps(scene: THREE.Object3D): Generator<undefined, Body, undefined> {
   scene.updateMatrixWorld(true)
-  const geometries = partNames.map((name) => {
+  const geometries: THREE.BufferGeometry[] = []
+  for (const name of partNames) {
     const mesh = scene.getObjectByName(name)
     if (!(mesh instanceof THREE.Mesh)) throw new Error(`Traffic body lost ${name}`)
-    return flattened(mesh)
-  })
+    geometries.push(flattened(mesh))
+    yield
+  }
   const far = geometries[4]
   far?.computeBoundingBox()
   const box = far?.boundingBox ?? new THREE.Box3(new THREE.Vector3(-0.9), new THREE.Vector3(0.9))
@@ -422,7 +441,9 @@ export function readBody(scene: THREE.Object3D) {
     const cabin = readCabin(near, hubs[0]?.[2] ?? -1.3)
     for (const geometry of geometries) {
       flattenPanels(geometry)
+      yield
       sortSurfaces(geometry, cabin, heads, tails)
+      yield
     }
   }
   return {
@@ -525,7 +546,6 @@ export class Traffic {
   shapes: TrafficShape[] = []
   voices: TrafficVoice[] = []
   batch: ListedBatch | null = null
-  requested = false
   revealed = false
   private halos = haloPoints(trafficLayout.capacity * 8)
   beams: RoadBeam[] = Array.from({ length: roadBeamLook.count }, () => ({
@@ -575,15 +595,22 @@ export class Traffic {
   }
 
   async load(read: (id: string) => Promise<THREE.Object3D> = fetchBody) {
-    this.requested = true
-    const scenes = await Promise.all(trafficModels.map((model) => read(model.id)))
-    const bodies: ReturnType<typeof readBody>[] = []
+    const [scenes] = await Promise.all([
+      Promise.all(trafficModels.map((model) => read(model.id))),
+      farBodiesReady(),
+    ])
+    return paced(this.assemble(scenes))
+  }
+
+  private *assemble(scenes: readonly THREE.Object3D[]) {
+    const bodies: Body[] = []
     for (const scene of scenes) {
-      const body = readBody(scene)
+      const body = yield* bodySteps(scene)
+      yield
       const far = body.geometries[4]
-      if (far) body.geometries.push(await farBody(far))
+      if (far) body.geometries.push(leanBody(far))
       bodies.push(body)
-      await new Promise((settle) => setTimeout(settle))
+      yield
     }
     let vertices = 0
     let indices = 0
@@ -598,14 +625,18 @@ export class Traffic {
     batch.castShadow = true
     batch.receiveShadow = true
     this.drawOnlyInView(batch)
-    this.shapes = bodies.map(({ geometries, ...shape }) => {
+    const shapes: TrafficShape[] = []
+    for (const { geometries, ...shape } of bodies) {
+      yield
       const ids = geometries.map((geometry) => batch.addGeometry(geometry))
       for (const geometry of geometries) geometry.dispose()
-      return {
+      shapes.push({
         ...shape,
         parts: [ids[0] ?? 0, ids[1] ?? 0, ids[2] ?? 0, ids[3] ?? 0, ids[4] ?? 0, ids[5] ?? 0],
-      }
-    })
+      })
+    }
+    this.shapes = shapes
+    yield
     packTone(tone, {
       ...calmTone,
       paint: paint.set(1, 1, 1),

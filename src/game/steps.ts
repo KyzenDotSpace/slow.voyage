@@ -9,7 +9,7 @@ export const sliceSize = {
   parts: 48,
   indices: 6000,
   values: 30000,
-  corners: 9000,
+  corners: 6000,
 } as const
 
 export function remember<Key, Value>(
@@ -126,7 +126,7 @@ export function* mergeSteps(
       const source = (parts[index] as THREE.BufferGeometry).attributes[
         name
       ] as THREE.BufferAttribute
-      if (copied > sliceSize.values || (index && index % (sliceSize.parts * 4) === 0)) {
+      if (copied > sliceSize.values || (index && index % sliceSize.parts === 0)) {
         copied = 0
         yield
       }

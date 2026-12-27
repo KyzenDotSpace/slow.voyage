@@ -39,9 +39,17 @@ export function shadowTwins(root: THREE.Object3D) {
       if (part instanceof THREE.SkinnedMesh) {
         const skinned = new THREE.SkinnedMesh(part.geometry, depth)
         skinned.bind(part.skeleton, part.bindMatrix)
+        skinned.boundingSphere = part.boundingSphere
         twin = skinned
       } else if (part instanceof THREE.InstancedMesh) {
         twin = new THREE.InstancedMesh(part.geometry, depth, 1)
+      } else if (part instanceof THREE.BatchedMesh) {
+        twin = Object.create(part, {
+          children: { value: [] },
+          parent: { value: null, writable: true },
+          material: { value: depth },
+          _colorsTexture: { value: null },
+        }) as THREE.BatchedMesh
       } else twin = new THREE.Mesh(part.geometry, depth)
       twin.frustumCulled = false
       group.add(twin)

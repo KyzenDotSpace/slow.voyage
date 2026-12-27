@@ -68,6 +68,7 @@ export class RoamingMeadow {
     private world: World,
     private sampler: (s: number) => GroundSampler | null,
     public palette: MeadowPalette,
+    private now = () => performance.now(),
   ) {
     const cells = roamingLayout.span * roamingLayout.span
     this.perCell = Math.max(1, Math.floor(count / cells))
@@ -130,6 +131,7 @@ export class RoamingMeadow {
     this.rows.fill(Number.NaN)
     this.filled.fill(0)
     this.part = null
+    this.ahead.drop()
     this.sendWhole()
     for (let index = 0; index < this.capacity; index++) this.mesh.setMatrixAt(index, this.hidden)
     this.mesh.instanceMatrix.needsUpdate = true
@@ -141,7 +143,7 @@ export class RoamingMeadow {
     const half = Math.floor(span / 2)
     const centerColumn = Math.floor(x / cell)
     const centerRow = Math.floor(s / cell)
-    const deadline = immediate ? Number.POSITIVE_INFINITY : performance.now() + roamingLayout.budget
+    const deadline = immediate ? Number.POSITIVE_INFINITY : this.now() + roamingLayout.budget
     let changed = false
     for (let ring = 0; ring <= half; ring++)
       for (let row = centerRow - ring; row <= centerRow + ring; row++)
@@ -150,7 +152,7 @@ export class RoamingMeadow {
             continue
           const slot = (((row % span) + span) % span) * span + (((column % span) + span) % span)
           if (this.columns[slot] === column && this.rows[slot] === row) continue
-          if (changed && performance.now() >= deadline) return this.finish(changed)
+          if (changed && this.now() >= deadline) return this.finish(changed)
           changed = true
           const filled = this.fill(slot, column, row, deadline)
           this.columns[slot] = filled ? column : Number.NaN
@@ -177,9 +179,12 @@ export class RoamingMeadow {
     this.anchor = next
     this.mesh.position.z = -next
     const live = this.mesh.instanceMatrix
+    const twin = this.ahead.take(live, next)
+    if (twin) {
+      this.mesh.instanceMatrix = twin
+      return this.listen(twin)
+    }
     this.shift(live.array, shift)
-    this.mesh.instanceMatrix = this.ahead.swap(live, this.capacity)
-    if (this.mesh.instanceMatrix !== live) return this.listen(this.mesh.instanceMatrix)
     this.sendWhole()
     live.needsUpdate = true
   }
@@ -282,7 +287,7 @@ export class RoamingMeadow {
     if (!resumed) this.filled[slot] = 0
     this.part = null
     for (let index = resumed?.index ?? 0; index < this.perCell; index++) {
-      if (index && index % roamingLayout.check === 0 && performance.now() >= deadline) {
+      if (index && index % roamingLayout.check === 0 && this.now() >= deadline) {
         this.part = { slot, column, row, index, complete }
         return false
       }

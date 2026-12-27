@@ -185,7 +185,10 @@ export class FarShores {
   private opening: { mesh: THREE.Mesh<THREE.BufferGeometry>; load: Load } | null = null
   private search: Steps<Village | null> | null = null
 
-  constructor(private world: World) {
+  constructor(
+    private world: World,
+    private now = () => performance.now(),
+  ) {
     this.group.userData.label = 'far-shores'
   }
 
@@ -206,7 +209,7 @@ export class FarShores {
       this.lastShown = [...shown]
       this.dirty = true
     }
-    const deadline = performance.now() + farShoreLayout.budget
+    const deadline = this.now() + farShoreLayout.budget
     while (this.queue.length) {
       const [column, row] = this.queue.at(-1) as [number, number]
       this.search ??= villageSteps(this.world, column, row)
@@ -216,13 +219,13 @@ export class FarShores {
         this.search = null
         this.queue.pop()
       }
-      if (performance.now() >= deadline) return
+      if (this.now() >= deadline) return
     }
     if (this.dirty && !this.rebuild) this.rebuild = this.rebuildSteps([...shown], leaf)
     if (this.opening?.load.pieces.length) return
     while (this.rebuild && !uploads.crowded && !this.opening?.load.pieces.length) {
       if (this.rebuild.next().done) this.rebuild = null
-      if (performance.now() >= deadline) return
+      if (this.now() >= deadline) return
     }
   }
 

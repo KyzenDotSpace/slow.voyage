@@ -9,6 +9,10 @@ export function originAhead(origin: number, s: number) {
   return forward === origin ? nextOrigin(origin, s - swapReach) : forward
 }
 
+function wordsOf({ buffer, byteOffset, byteLength }: THREE.TypedArray) {
+  return new Uint32Array(buffer, byteOffset, byteLength / 4)
+}
+
 export class BufferSwap<Attribute extends THREE.InstancedBufferAttribute> {
   private spare: Attribute | null = null
   private key = Number.NaN
@@ -70,12 +74,14 @@ export class BufferSwap<Attribute extends THREE.InstancedBufferAttribute> {
     const { array } = live
     const end = Math.min(array.length, count * size)
     const held = spare.array
+    const wanted = wordsOf(array)
+    const found = wordsOf(held)
     let from = -1
     for (let start = 0; start <= end; start += size) {
-      let same = true
-      for (let at = start; same && at < Math.min(end, start + size); at++)
-        same = Object.is(array[at], held[at])
-      if (same) {
+      const stop = Math.min(end, start + size)
+      let apart = 0
+      for (let at = start; at < stop; at++) apart |= (wanted[at] as number) ^ (found[at] as number)
+      if (!apart) {
         if (from >= 0) spare.addUpdateRange(from, start - from)
         from = -1
       } else if (from < 0) from = start

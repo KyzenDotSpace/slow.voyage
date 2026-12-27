@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, expect, jest, test } from 'bun:test'
 import * as THREE from 'three'
 import {
   atlasShift,
@@ -45,6 +45,10 @@ afterAll(() => {
   for (const key of stubbed)
     if (saved.has(key)) Reflect.set(globalThis, key, saved.get(key))
     else Reflect.deleteProperty(globalThis, key)
+})
+
+afterEach(() => {
+  jest.useRealTimers()
 })
 
 test('a landscape without its own tree pictures still fetches the stock trees', () => {
@@ -109,7 +113,8 @@ test('green moss on a trunk below its crown takes the bark shading, not the leaf
   expect(leafGrade.root).toBeLessThan(0.5)
 })
 
-test('a new landscape keeps its old tree atlas until its own pictures arrive, and paints anyway after a short wait', async () => {
+test('a new landscape keeps its old tree atlas until its own pictures arrive, and paints anyway after a short wait', () => {
+  jest.useFakeTimers()
   const own = landscapeIds.find((id) => landscapeProfiles[id].trees)
   if (!own) throw new Error('No landscape has its own tree pictures')
   const foliage = new Foliage('summer')
@@ -127,7 +132,9 @@ test('a new landscape keeps its old tree atlas until its own pictures arrive, an
   foliage.repaint('summer')
   expect(painted).toBe(1)
   expect(foliage.stale).toBe(true)
-  await Bun.sleep(pictureWait + 50)
+  jest.advanceTimersByTime(pictureWait - 1)
+  expect(painted).toBe(1)
+  jest.advanceTimersByTime(1)
   expect(painted).toBe(2)
   expect(foliage.stale).toBe(false)
   foliage.dispose()
