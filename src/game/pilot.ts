@@ -395,7 +395,7 @@ export class Pilot {
       this.line.count = 0
       return car.autoInput(settings.cruiseSpeed, car.lane)
     }
-    this.overtake.update(car, settings.traffic === 'off' ? [] : car.traffic(), dt)
+    this.overtake.update(car, car.traffic(), dt)
     if (this.overtake.replan) {
       this.overtake.replan = false
       this.wait = 0

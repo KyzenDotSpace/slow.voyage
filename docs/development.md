@@ -21,13 +21,53 @@ bun run preview
 
 Stop the development server before starting the production preview on port 3002.
 The production build is a static site in `dist/client` and can be served over
-HTTPS or localhost. No application server is required.
+HTTPS or localhost. Driving alone needs no application server.
 
 Development and verification stay local. Checkpoint commits are published to
-GitHub through Pukbot. The `Pages` GitHub Actions workflow builds every push to
-main with Bun and publishes `dist/client` to GitHub Pages at
-<https://slow.voyage>.
+GitHub through Pukbot. The `Deploy` GitHub Actions workflow builds every push to
+main with Bun and runs `wrangler deploy`, which publishes `dist/client` and the room
+server to Cloudflare Workers at <https://slow.voyage>. It needs the repository secrets
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 Local pre-commit checks remain mandatory.
+
+## Rooms
+
+Friends drive together in a room. `Drive with friends` on the start screen starts a drive,
+opens a room and copies its link, `#room-` and an eight character code. While driving, the
+friends button at the top and the Friends tab in the settings lead there too. Whoever opens
+the link, or types the code in the Friends tab, joins.
+
+```sh
+bun run rooms
+bun run test:rooms
+```
+
+`bun run rooms` serves the last production build and the rooms on port 8787. The
+development server on port 3002 forwards `/rooms` there, so run both to work on rooms.
+
+- `server/room.ts` is one Durable Object per room. It keeps the world and the rules the room
+  shares and passes messages on. It hibernates while nobody sends, and forgets everything an
+  hour after the last driver left.
+- `src/rooms/protocol.ts` holds the messages, rules and limits both sides use.
+- `src/rooms/car-frame.ts` packs a moving car into 29 bytes. The server adds one byte for the
+  seat and passes the frame on without reading it. Rare messages, such as a new driver or a
+  change of weather, are JSON text.
+- `src/rooms/room-session.ts` links the page to the room. It is only loaded for a room, so a
+  solo drive opens no socket and works offline.
+- `src/game/friends.ts` draws the other cars, and `src/game/friend-motion.ts` predicts them
+  between frames. Each browser drives its own car and sends it twenty times a second while a
+  friend is within 200 metres and five times a second otherwise, only while something changes
+  and only when somebody else is there. Each driver works out their own half of a crash.
+
+The room shares landscape, seed, road, season, time of day, weather and road surface.
+Traffic starts switched off in a room because every browser drives its own, and people and
+animals differ between drivers. Changes made in a room do not replace the journey a driver
+had saved.
+
+Whoever opens a room is its host. The host sets how many drivers fit (two to eight, six at
+first), who picks the journey, whether new drivers can join and whether cars can crash into
+each other, and can remove a driver. The server checks all of it. While the host is away the
+driver who has been there longest is the host.
 
 ## Controls
 

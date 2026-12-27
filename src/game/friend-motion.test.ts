@@ -1,0 +1,68 @@
+import { expect, test } from 'bun:test'
+import type { CarState } from '../rooms/car-frame'
+import { FriendMotion, type FriendPose, friendMotion } from './friend-motion'
+
+const still: FriendPose = {
+  x: 0,
+  s: 100,
+  y: 4,
+  yaw: 0,
+  pitch: 0,
+  roll: 0,
+  speed: 0,
+  steering: 0,
+  yawRate: 0,
+}
+
+const packState = (time: number, pose: FriendPose, flags: number): CarState => ({
+  ...pose,
+  time,
+  flags,
+})
+
+function follow(seconds: number, ahead: (time: number) => FriendPose, delay = () => 0.06) {
+  const motion = new FriendMotion()
+  const pending: { at: number; state: CarState }[] = []
+  let largestJump = 0
+  for (let frame = 0; frame < seconds * 60; frame++) {
+    const now = frame / 60
+    if (frame % 6 === 0) pending.push({ at: now + delay(), state: packState(now, ahead(now), 0) })
+    while (pending[0] && pending[0].at <= now)
+      motion.receive((pending.shift() as { state: CarState }).state, now)
+    const before = motion.shown.s
+    motion.step(1 / 60, now)
+    if (now > 1) largestJump = Math.max(largestJump, Math.abs(motion.shown.s - before))
+  }
+  return { motion, largestJump }
+}
+
+test('a friend at 40 m/s stays near where they really are and never jumps', () => {
+  const uneven = (() => {
+    let turn = 0
+    return () => [0.05, 0.09, 0.06, 0.12][turn++ % 4] ?? 0.05
+  })()
+  const { motion, largestJump } = follow(
+    4,
+    (time) => ({ ...still, s: 100 + 40 * time, speed: 40 }),
+    uneven,
+  )
+  expect(Math.abs(motion.shown.s - (100 + 40 * (4 - 1 / 60)))).toBeLessThan(4)
+  expect(largestJump).toBeLessThan((40 / 60) * 1.6)
+})
+
+test('a friend who falls silent stops instead of driving on', () => {
+  const motion = new FriendMotion()
+  motion.receive(packState(0, { ...still, speed: 30 }, 0), 0)
+  for (let frame = 0; frame < 300; frame++) motion.step(1 / 60, frame / 60)
+  expect(motion.shown.s).toBeLessThanOrEqual(100 + 30 * friendMotion.reach + 0.01)
+  expect(motion.shown.speed).toBe(0)
+})
+
+test('a friend who is put back on the road appears there at once', () => {
+  const motion = new FriendMotion()
+  motion.receive(packState(0, still, 0), 0)
+  motion.step(1 / 60, 0)
+  motion.receive(packState(0.1, { ...still, s: 900 }, 0), 0.1)
+  motion.step(1 / 60, 0.1)
+  expect(motion.shown.s).toBe(900)
+})

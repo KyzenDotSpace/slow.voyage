@@ -60,7 +60,7 @@ export function arrivalPose(elapsed: number) {
 
 export function positionVehicle(
   model: VehicleModel,
-  pose: ChassisPose,
+  pose: Pick<ChassisPose, 'x' | 'y' | 's' | 'yaw' | 'pitch' | 'roll' | 'yawRate' | 'speed'>,
   vehicle: Vehicle,
   dt: number,
   forwardLoad = 0,

@@ -53,6 +53,7 @@ import {
   vehicles,
   weather,
 } from './options'
+import { type RoomControls, RoomSection } from './RoomSection'
 
 const assistanceNotes = {
   full: null,
@@ -60,7 +61,7 @@ const assistanceNotes = {
   speed: 'Holds your cruise speed while you steer.',
 } as const
 
-export type SettingsTab = 'journey' | 'vehicle' | 'controls' | 'display'
+export type SettingsTab = 'journey' | 'vehicle' | 'controls' | 'display' | 'friends'
 interface Props {
   settings: Settings
   update: <K extends keyof Settings>(key: K, value: Settings[K]) => void
@@ -72,6 +73,7 @@ interface Props {
   onNewJourney: () => void
   onShare: () => void
   onCapture: () => void
+  room: RoomControls
 }
 export function SettingsPanel({
   settings,
@@ -84,6 +86,7 @@ export function SettingsPanel({
   onNewJourney,
   onShare,
   onCapture,
+  room,
 }: Props) {
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -113,7 +116,7 @@ export function SettingsPanel({
         </IconButton>
       </div>
       <div className="panel-tabs" role="tablist" aria-label="Settings categories">
-        {(['journey', 'vehicle', 'controls', 'display'] as const).map((item) => (
+        {(['journey', 'vehicle', 'controls', 'display', 'friends'] as const).map((item) => (
           <button
             key={item}
             type="button"
@@ -312,6 +315,7 @@ export function SettingsPanel({
             </section>
           </>
         )}
+        {tab === 'friends' && <RoomSection room={room} settings={settings} />}
         {tab === 'vehicle' && (
           <>
             <CarChoice settings={settings} apply={apply} />
