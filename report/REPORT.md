@@ -34,13 +34,14 @@
 A count stands in the table only when that run has ended.
 
 - The stack was put into another order several times while the checks ran. So some steps stand in the table under an old and a new name. Rows with the same tree hold the same files.
-- A branch that was only moved onto a newer main, with the same tree as a row here, is not checked again. Before they went to main, land/23-long-drive, land/25-ground, land/26-woods, land/27-last-pass and land/28-sun-shafts moved in this way. The table names the commit that was checked.
-- On main now with the tree that was checked here: land/21-blur as #461, land/22-corner as #462, land/23-long-drive as #463, land/25-ground as #465, land/26-woods as #466, land/27-last-pass as #467 and land/28-sun-shafts as #468.
+- A branch that was only moved onto a newer main, with the same tree as a row here, is not checked again. Before they went to main, land/23-long-drive, land/25-ground, land/26-woods, land/27-last-pass, land/28-sun-shafts and land/31-finite-normals moved in this way. The table names the commit that was checked.
+- On main now with the tree that was checked here: land/21-blur as #461, land/22-corner as #462, land/23-long-drive as #463, land/25-ground as #465, land/26-woods as #466, land/27-last-pass as #467, land/28-sun-shafts as #468, land/29-own-car as #469, land/30-dry-colours as #470, land/31-finite-normals as #471, land/32-road-users as #472 and land/33-ground-corners as #473.
 - land/24-old-browser went to main as #464 before its check here had ended. The check then passed, and the tree on main is the same.
 - The steps after it are new trees, because that change is in them now. So they are checked again, as land/25-hold and land/26-ground.
 - Then the stack came without the step hold: land/25-ground, land/26-woods, land/27-last-pass, land/28-sun-shafts and land/29-fewer-passes. These are new trees too and were checked in this order.
-- After #468 came land/29-own-car, land/30-road-users and land/31-ground-corners, one on the other. This is the newest order. land/30-road-users was checked before land/29-own-car, because its commit was fetched first.
-- The first run of land/30-road-users was cut off when the machine restarted. It counts for nothing. The row is from a new run, from the start. The machine was slower after the restart, so the minutes of the last three rows do not compare with the others.
+- After #468 came land/29-own-car, land/30-road-users and land/31-ground-corners, one on the other. land/30-road-users was checked before land/29-own-car, because its commit was fetched first.
+- The first run of land/30-road-users was cut off when the machine restarted. It counts for nothing. The row is from a new run, from the start. The machine was slower after the restart, so the minutes of land/29-own-car, land/30-road-users and land/31-ground-corners do not compare with the others.
+- Then two new steps came in between: land/30-dry-colours and land/31-finite-normals. The road users and the ground corners came again on top of them, as land/32-road-users and land/33-ground-corners, and then land/34-short-start. This is the newest order.
 - The branches are checked one after the other as they come. A line is added when its check has ended.
 
 ## Failures
