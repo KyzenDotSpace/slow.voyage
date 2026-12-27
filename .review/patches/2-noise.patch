@@ -1,0 +1,61 @@
+diff --git a/src/game/grime.ts b/src/game/grime.ts
+index 213268e..d95a839 100644
+--- a/src/game/grime.ts
++++ b/src/game/grime.ts
+@@ -278,13 +278,15 @@ float grimeNoise(vec3 p) {
+   vec3 cell = floor(p);
+   vec3 f = fract(p);
+   f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+-  return mix(
+-    mix(mix(grimeHash(cell), grimeHash(cell + vec3(1.0, 0.0, 0.0)), f.x),
+-        mix(grimeHash(cell + vec3(0.0, 1.0, 0.0)), grimeHash(cell + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+-    mix(mix(grimeHash(cell + vec3(0.0, 0.0, 1.0)), grimeHash(cell + vec3(1.0, 0.0, 1.0)), f.x),
+-        mix(grimeHash(cell + vec3(0.0, 1.0, 1.0)), grimeHash(cell + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+-    f.z
+-  );
++  vec3 low = fract(cell * 0.3183099 + vec3(0.71, 0.113, 0.419)) * 17.0;
++  vec3 high = fract((cell + 1.0) * 0.3183099 + vec3(0.71, 0.113, 0.419)) * 17.0;
++  vec4 across = vec4(low.x, high.x, low.x, high.x);
++  vec4 up = vec4(low.yy, high.yy);
++  vec4 area = across * up;
++  vec4 sum = across + up;
++  vec4 corners = mix(fract(area * low.z * (sum + low.z)), fract(area * high.z * (sum + high.z)), f.z);
++  vec2 edge = mix(corners.xz, corners.yw, f.x);
++  return mix(edge.x, edge.y, f.y);
+ }
+ float grimeCloud(vec3 p) {
+   float sum = 0.5 * grimeNoise(p);
+diff --git a/src/game/paint.ts b/src/game/paint.ts
+index 06aa852..f7247fe 100644
+--- a/src/game/paint.ts
++++ b/src/game/paint.ts
+@@ -164,15 +164,20 @@ float paintNoise(vec3 p) {
+   vec3 cell = floor(p);
+   vec3 f = fract(p);
+   f = f * f * (3.0 - 2.0 * f);
+-  float a = paintHash(cell).x;
+-  float b = paintHash(cell + vec3(1.0, 0.0, 0.0)).x;
+-  float c = paintHash(cell + vec3(0.0, 1.0, 0.0)).x;
+-  float d = paintHash(cell + vec3(1.0, 1.0, 0.0)).x;
+-  float e = paintHash(cell + vec3(0.0, 0.0, 1.0)).x;
+-  float g = paintHash(cell + vec3(1.0, 0.0, 1.0)).x;
+-  float h = paintHash(cell + vec3(0.0, 1.0, 1.0)).x;
+-  float k = paintHash(cell + vec3(1.0, 1.0, 1.0)).x;
+-  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
++  vec3 low = fract(cell * vec3(0.1031, 0.1030, 0.0973));
++  vec3 high = fract((cell + 1.0) * vec3(0.1031, 0.1030, 0.0973));
++  vec4 across = vec4(low.x, high.x, low.x, high.x);
++  vec4 up = vec4(low.yy, high.yy);
++  vec4 level = across * (up + 33.33) + up * (across + 33.33);
++  vec4 near = level + low.z * (low.z + 33.33);
++  vec4 far = level + high.z * (high.z + 33.33);
++  vec4 corners = mix(
++    fract((across + near + up + near) * (low.z + near)),
++    fract((across + far + up + far) * (high.z + far)),
++    f.z
++  );
++  vec2 edge = mix(corners.xz, corners.yw, f.x);
++  return mix(edge.x, edge.y, f.y);
+ }
+ vec3 paintBump(vec3 surface, vec3 n, float height) {
+   vec3 across = dFdx(surface);
