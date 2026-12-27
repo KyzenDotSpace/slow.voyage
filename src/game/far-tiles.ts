@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { canyonDistance } from './canyon-rock'
 import { drawRank, rankMaterial } from './draw-order'
 import { farGround } from './far-ground'
 import { type PeakLook, peakLooks } from './far-peaks'
@@ -100,7 +101,10 @@ export class FarMaterial extends THREE.MeshStandardMaterial {
       })
       const text = texts.get(traits) ?? {
         vertex: farVertex(shader.vertexShader, traits),
-        fragment: farFragment(shader.fragmentShader, traits),
+        fragment:
+          traits.look === peakLooks.canyon
+            ? canyonDistance(farFragment(shader.fragmentShader, traits))
+            : farFragment(shader.fragmentShader, traits),
       }
       texts.set(traits, text)
       shader.vertexShader = text.vertex

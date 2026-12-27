@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { dressCanyon } from './canyon-rock'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
 import { groundSettle, MeadowMaterial } from './ground'
 import { type Landscape, landscapeProfiles } from './landscapes'
@@ -25,7 +26,7 @@ export const wideNames = [
 const vertexInputs =
   'uniform mat4 modelMatrix; uniform vec3 cameraPosition; attribute vec3 position; attribute vec3 normal;\n'
 export const pixelInputs =
-  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame;\n'
+  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame; uniform mat4 viewMatrix;\n'
 export const kept = [
   'map_fragment',
   'normal_fragment_begin',
@@ -208,15 +209,20 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
 
 const made = new Map<string, ReturnType<typeof programsOf>>()
 
+function textFor(landscape: Landscape, whole: boolean, season: Settings['season']) {
+  const { shader } = compiled({ ...defaults, landscape, season }, false, undefined, whole)
+  if (whole) dressCanyon(landscape, shader)
+  return shader
+}
+
 export function programsFor(
   landscape: Landscape,
   whole = false,
   season: Settings['season'] = defaults.season,
 ) {
-  const key = whole ? 'whole' : `${landscape} ${season}`
-  const programs =
-    made.get(key) ??
-    programsOf(compiled({ ...defaults, landscape, season }, false, undefined, whole).shader)
+  const dressed = whole && landscape === 'canyon'
+  const key = whole ? `whole${dressed}` : `${landscape} ${season}`
+  const programs = made.get(key) ?? programsOf(textFor(landscape, whole, season))
   made.set(key, programs)
   return programs
 }
@@ -285,6 +291,7 @@ export function spotsOf(
     originSteps: 0,
     bumpScale: 0.02,
     terrainLightFrame: [0, 0, 0, 0],
+    viewMatrix: identity,
   }
   for (const [key, uniform] of Object.entries(material.fieldUniforms)) {
     const value: unknown = uniform.value

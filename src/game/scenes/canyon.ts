@@ -299,11 +299,20 @@ export function canyonLand(relief: number, x: number, s: number, distance: numbe
   return height
 }
 
-const block: RoadsideKind = { url: blockUrl, size: [1.3, 3.2], rock: true, solid: 0.4, rise: 0.6 }
+const sandstone = [1.05, 1.4, 1.66] as const
+const block: RoadsideKind = {
+  url: blockUrl,
+  size: [1.3, 3.2],
+  rock: true,
+  tint: sandstone,
+  solid: 0.4,
+  rise: 0.6,
+}
 const slabstone: RoadsideKind = {
   url: slabstoneUrl,
   size: [0.5, 1.6],
   rock: true,
+  tint: sandstone,
   solid: 0.42,
   rise: 0.32,
 }
@@ -358,8 +367,22 @@ const pricklypear: RoadsideKind = {
   glow: 1.6,
   grade: { ...dryPlant, tone: [1.45, 1.35, 1.2], fill: 1.8, dusk: 0.47 },
 }
-const hoodoo: RoadsideKind = { url: hoodooUrl, size: [4, 9], rock: true, solid: 0.3, rise: 1.03 }
-const arch: RoadsideKind = { url: archUrl, size: [14, 24], rock: true, solid: 0.46, rise: 0.66 }
+const hoodoo: RoadsideKind = {
+  url: hoodooUrl,
+  size: [4, 9],
+  rock: true,
+  tint: sandstone,
+  solid: 0.3,
+  rise: 1.03,
+}
+const arch: RoadsideKind = {
+  url: archUrl,
+  size: [14, 24],
+  rock: true,
+  tint: sandstone,
+  solid: 0.46,
+  rise: 0.66,
+}
 const hogan: RoadsideKind = {
   url: hoganUrl,
   size: [6.5, 8.5],
@@ -429,8 +452,8 @@ const field: FieldTones = {
   dry: '#c6b092',
   dryness: 0.36,
   shade: [0.95, 0.9, 0.86],
-  rock: '#a9502f',
-  soil: '#8e4a32',
+  rock: '#a56a4e',
+  soil: '#8a5a44',
   gravel: '#ac9684',
   patchwork: 0.7,
   grit: 1.2,
@@ -490,7 +513,7 @@ export const canyon: Scene = {
         dry: '#e2ddd8',
         dryness: 0.2,
         shade: [0.92, 0.93, 0.97],
-        rock: '#a04c30',
+        rock: '#9c664c',
         soil: '#9c7a6c',
         gravel: '#b6a8a2',
       },
@@ -573,7 +596,7 @@ export const canyon: Scene = {
   },
   herds: { species: ['horse', 'sheep', 'horse', 'goat'] },
   landmarks: ['cairn', 'cabin', 'tower'],
-  dust: '#c97a50',
+  dust: '#bf855a',
   grime: '#b47d5e',
   mud: '#6b4535',
   damp: 0,
