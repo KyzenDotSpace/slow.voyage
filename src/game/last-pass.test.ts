@@ -201,3 +201,27 @@ test('the air of ultra is letter for letter what it was', () => {
   expect(leanAirChunk).not.toBe(airChunk)
   expect(airChunk).toContain(cloudFieldChunk.trim().split('\n').at(-2) ?? '')
 })
+
+test('the spare stages are asked for together, each for the target it is drawn into', () => {
+  const { cinema } = stage()
+  const drawn: [unknown, unknown][] = []
+  Reflect.set(cinema, 'draw', (material: unknown, target: unknown) =>
+    drawn.push([material, target]),
+  )
+  cinema.warm()
+  const asked: [unknown, unknown][] = []
+  const renderer = Reflect.get(cinema, 'renderer') as THREE.WebGLRenderer
+  let target: unknown = 'before'
+  Object.assign(renderer, {
+    getRenderTarget: () => target,
+    setRenderTarget: (next: unknown) => {
+      target = next
+    },
+    compile: (part: THREE.Mesh) => asked.push([part.material, target]),
+  })
+  cinema.ask()
+  expect(target).toBe('before')
+  for (const pair of drawn) expect(asked).toContainEqual(pair)
+  expect(asked.map(([material]) => material)).toContain(cinema.exposure.material)
+  expect(asked).toHaveLength(drawn.length + 1)
+})
