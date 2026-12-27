@@ -13,6 +13,7 @@ import {
   pictureWait,
 } from './foliage'
 import { landscapeIds, landscapeProfiles } from './landscapes'
+import { stepFrom } from './tree-cards'
 
 const requested: string[] = []
 const stubbed = ['document', 'Image'] as const
@@ -145,14 +146,17 @@ test('far trees share one light card and far bushes keep five of their eight', (
       geometry: foliage.farCard,
       tile: atlasShift(variant) as [number, number],
       low: false,
+      from: stepFrom(variant),
     })
   }
   for (const variant of [2, 3]) {
-    const { geometry, tile, low } = foliage.farPlant(variant, false)
+    const { geometry, tile, low, from } = foliage.farPlant(variant, false)
     expect(geometry.index?.count).toBe(30)
     expect(geometry.getAttribute('position').count).toBe(20)
     expect(tile).toBeUndefined()
     expect(low).toBe(true)
+    expect(from).toBe(stepFrom(variant))
+    expect(foliage.farPlant(variant, true).from).toBeUndefined()
     expect(foliage.farPlant(variant, true).geometry).toBe(foliage.farCard)
   }
   foliage.dispose()

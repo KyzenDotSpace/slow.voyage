@@ -47,6 +47,8 @@ describe('draw order', () => {
       1,
     )
     rankObject(beside, drawRank.beside)
+    const ranked = (rank: Parameters<typeof rankObject>[1]) =>
+      rankObject(new THREE.InstancedMesh(new THREE.BufferGeometry(), scene.bladeMaterial, 1), rank)
     const mesh = () => new THREE.Mesh()
     const named: [string, Drawable][] = [
       ['sky', item(mesh(), sky, 0.2)],
@@ -55,6 +57,8 @@ describe('draw order', () => {
       ['open ground', item(mesh(), scene.openMaterial, 0.99)],
       ['verge', item(mesh(), scene.grassMaterial, 0.99)],
       ['blades', item(mesh(), scene.bladeMaterial, 0.99)],
+      ['herbs', item(ranked(drawRank.herbs), plain(), 0.98)],
+      ['tufts', item(ranked(drawRank.tufts), scene.bladeMaterial, 0.99)],
       ['rail', item(mesh(), plain(), 0.995)],
       ['beside', item(beside, scene.foliage.treeMaterial, 0.99)],
       ['marking', item(mesh(), scene.edgeMaterial, 0.99)],
@@ -69,10 +73,12 @@ describe('draw order', () => {
       'marking',
       'rail',
       'beside',
+      'tufts',
       'verge',
       'open ground',
-      'blades',
       'plants',
+      'blades',
+      'herbs',
       'water',
       'sky',
     ])

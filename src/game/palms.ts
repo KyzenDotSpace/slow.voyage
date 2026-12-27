@@ -10,6 +10,38 @@ export function palmDepth(size: number, slope: number) {
   return 0.05 + slope * palmLayout.trunk * (1 + palmTrunk.flare) * 1.07 * size
 }
 
+export interface FrondDetail {
+  segments: number
+  levels?: readonly number[]
+  sides?: number
+  error: number
+}
+
+const fullFronds: FrondDetail = { segments: 7, error: 0 }
+
+export const palmDetails: readonly FrondDetail[] = [
+  fullFronds,
+  { segments: 4, levels: [0, 1, 2, 4, 9, 15, 22], sides: 6, error: 0.08 },
+  { segments: 3, levels: [0, 2, 11, 22], sides: 4, error: 0.14 },
+  { segments: 2, levels: [0, 2, 22], sides: 3, error: 0.3 },
+]
+
+export const fernDetails: readonly FrondDetail[] = [
+  fullFronds,
+  { segments: 4, error: 0.022 },
+  { segments: 3, error: 0.04 },
+  { segments: 2, error: 0.09 },
+]
+
+const spreadAt = (along: number) =>
+  Math.sin(Math.PI * Math.min(1, along * 1.08)) ** 0.7 * (1 - along * 0.35)
+
+function areaOf(segments: number) {
+  let sum = 0
+  for (let index = 1; index < segments; index++) sum += spreadAt(index / segments)
+  return sum / segments
+}
+
 function leaf(
   positions: number[],
   colors: number[],
@@ -20,8 +52,9 @@ function leaf(
   droop: number,
   width: number,
   tone: THREE.Color,
+  segments: number,
 ) {
-  const segments = 7
+  const fill = areaOf(fullFronds.segments) / areaOf(segments)
   const outX = Math.sin(yaw)
   const outZ = Math.cos(yaw)
   const rows: [THREE.Vector3, THREE.Vector3, number][] = []
@@ -29,7 +62,7 @@ function leaf(
     const along = index / segments
     const reach = length * along
     const lift = rise * along - droop * along * along
-    const spread = width * Math.sin(Math.PI * Math.min(1, along * 1.08)) ** 0.7 * (1 - along * 0.35)
+    const spread = width * fill * spreadAt(along)
     const centreX = root.x + outX * reach
     const centreZ = root.z + outZ * reach
     const y = root.y + lift
@@ -69,7 +102,13 @@ function leaf(
   }
 }
 
-function finish(positions: number[], colors: number[], trunk: number, ground: 0 | 1) {
+function finish(
+  positions: number[],
+  colors: number[],
+  trunk: number,
+  ground: 0 | 1,
+  segments: number,
+) {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
@@ -78,7 +117,7 @@ function finish(positions: number[], colors: number[], trunk: number, ground: 0 
     const n = vertex - trunk
     const corner = n % 6
     const tip = corner === 2 || corner === 4 || corner === 5
-    blades[vertex * 3] = ((Math.floor(n / 12) % 7) + Number(tip)) / 7
+    blades[vertex * 3] = ((Math.floor(n / 12) % segments) + Number(tip)) / segments
     blades[vertex * 3 + 1] =
       corner === 0 || corner === 2 || corner === 5 ? (n % 12 < 6 ? -1 : 1) : 0
     blades[vertex * 3 + 2] = ground
@@ -88,7 +127,7 @@ function finish(positions: number[], colors: number[], trunk: number, ground: 0 
   return geometry
 }
 
-export function palmGeometry(seed: number) {
+export function palmGeometry(seed: number, detail: FrondDetail = fullFronds) {
   const rng = random(seed * 613 + 41)
   const positions: number[] = []
   const colors: number[] = []
@@ -96,7 +135,9 @@ export function palmGeometry(seed: number) {
   const lean = 0.6 + rng() * 1.4
   const heading = rng() * Math.PI * 2
   const bark = new THREE.Color('#6f6253')
-  const { rings, sides, flare, scar } = palmTrunk
+  const { rings, flare, scar } = palmTrunk
+  const { segments, levels, sides = palmTrunk.sides } = detail
+  const stops = levels ?? Array.from({ length: rings + 1 }, (_, index) => index)
   const core = (along: number) => {
     const bend = lean * along * along
     return new THREE.Vector3(Math.sin(heading) * bend, height * along, Math.cos(heading) * bend)
@@ -105,13 +146,19 @@ export function palmGeometry(seed: number) {
     const along = index / rings
     const root = Math.max(0, 1 - along * 9)
     return (
-      palmLayout.trunk * (1 - along * 0.45) * (1 + flare * root * root) * (index % 2 ? 1 : 1.07)
+      palmLayout.trunk *
+      (1 - along * 0.45) *
+      (1 + flare * root * root) *
+      (levels ? 1.035 : index % 2 ? 1 : 1.07)
     )
   }
   const outward: THREE.Vector3[] = []
-  for (let index = 0; index < rings; index++) {
-    const shade = (index % 2 ? 1 : scar) * (0.8 + 0.2 * (index / rings))
-    const ends = [index, index + 1].map((level) => ({
+  for (let stop = 1; stop < stops.length; stop++) {
+    const index = stops[stop - 1] as number
+    const next = stops[stop] as number
+    const mark = levels ? (1 + scar) / 2 : index % 2 ? 1 : scar
+    const shade = mark * (0.8 + 0.2 * ((index + next - 1) / 2 / rings))
+    const ends = [index, next].map((level) => ({
       centre: core(level / rings),
       radius: girth(level),
     }))
@@ -148,9 +195,10 @@ export function palmGeometry(seed: number) {
       upright ? 2.6 + rng() : 2.8 + rng() * 1.8,
       0.55 + rng() * 0.2,
       tone,
+      segments,
     )
   }
-  const geometry = finish(positions, colors, outward.length, 0)
+  const geometry = finish(positions, colors, outward.length, 0, segments)
   const normals = geometry.getAttribute('normal')
   for (const [index, facing] of outward.entries())
     normals.setXYZ(index, facing.x, facing.y, facing.z)
@@ -158,7 +206,7 @@ export function palmGeometry(seed: number) {
   return geometry
 }
 
-export function fernGeometry(seed: number) {
+export function fernGeometry(seed: number, { segments }: FrondDetail = fullFronds) {
   const rng = random(seed * 271 + 7)
   const positions: number[] = []
   const colors: number[] = []
@@ -174,8 +222,9 @@ export function fernGeometry(seed: number) {
       0.55 + rng() * 0.4,
       0.2 + rng() * 0.08,
       new THREE.Color().setHSL(0.26 + rng() * 0.06, 0.45, 0.1 + rng() * 0.07),
+      segments,
     )
-  return finish(positions, colors, 0, 1)
+  return finish(positions, colors, 0, 1, segments)
 }
 
 export function palmMaterial(wind: THREE.IUniform) {
