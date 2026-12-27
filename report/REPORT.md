@@ -42,7 +42,8 @@ A count stands in the table only when that run has ended.
 - Then the stack came without the step hold: land/25-ground, land/26-woods, land/27-last-pass, land/28-sun-shafts and land/29-fewer-passes. These are new trees too and were checked in this order.
 - After #468 came land/29-own-car, land/30-road-users and land/31-ground-corners, one on the other. land/30-road-users was checked before land/29-own-car, because its commit was fetched first.
 - The first run of land/30-road-users was cut off when the machine restarted. It counts for nothing. The row is from a new run, from the start. The machine was slower after the restart, so the minutes of land/29-own-car, land/30-road-users and land/31-ground-corners do not compare with the others.
-- Then two new steps came in between: land/30-dry-colours and land/31-finite-normals. The road users and the ground corners came again on top of them, as land/32-road-users and land/33-ground-corners, and then land/34-short-start. This is the newest order.
+- Then two new steps came in between: land/30-dry-colours and land/31-finite-normals. The road users and the ground corners came again on top of them, as land/32-road-users and land/33-ground-corners, and then land/34-short-start.
+- land/35-far-snow came on top of land/34-short-start. Then both branches were taken away from origin, and the snow came again directly on main as land/36-winter-hills. The run of land/35-far-snow was stopped after about 7 minutes, with no failure until then. It has no row. land/34-short-start had passed before it was taken away. land/36-winter-hills is the newest step.
 - The branches are checked one after the other as they come. A line is added when its check has ended.
 
 ## Failures
