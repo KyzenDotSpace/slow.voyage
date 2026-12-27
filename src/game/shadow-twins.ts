@@ -41,9 +41,7 @@ export function shadowTwins(root: THREE.Object3D) {
         skinned.bind(part.skeleton, part.bindMatrix)
         twin = skinned
       } else if (part instanceof THREE.InstancedMesh) {
-        const many = new THREE.InstancedMesh(part.geometry, depth, 1)
-        many.instanceColor = part.instanceColor
-        twin = many
+        twin = new THREE.InstancedMesh(part.geometry, depth, 1)
       } else twin = new THREE.Mesh(part.geometry, depth)
       twin.frustumCulled = false
       group.add(twin)

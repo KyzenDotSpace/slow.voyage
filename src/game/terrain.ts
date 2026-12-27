@@ -758,12 +758,8 @@ export class Terrain {
     const shadowed = [this.furnitureMaterial, this.landmarkMaterial]
     for (const material of [...plain, ...shadowed]) prepareBatching(material)
     return [
-      ...plain.map((material) => ({ material })),
       ...plain.map((material) => ({ material, batched: true })),
-      ...shadowed.flatMap((material) => [
-        { material, shadowed: true },
-        { material, shadowed: true, batched: true },
-      ]),
+      ...shadowed.map((material) => ({ material, shadowed: true, batched: true })),
       ...(cragged(this.world) ? [{ material: this.cragMaterial, shadowed: true }] : []),
       { material: this.palmMaterial, instanced: true, shadowed: true },
       { material: this.palmMaterial, instanced: true },
@@ -772,13 +768,13 @@ export class Terrain {
         { material: this.openMaterial },
         { material: shoreMaterial(), shadowed: true },
         { material: shoreMaterial() },
-        ...[true, false].map((tinted) => ({
+        {
           material: this.foliage.treeMaterial,
           instanced: true,
-          tinted,
+          tinted: true,
           shadowed: true,
           depth: this.foliage.shadowMaterial,
-        })),
+        },
         ...(this.shadeMaterial ? [{ material: this.shadeMaterial, instanced: true }] : []),
       ]),
       ...this.open.far.specimens(),

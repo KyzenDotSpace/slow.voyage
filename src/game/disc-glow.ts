@@ -107,6 +107,7 @@ function glowMaterial() {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   })
   material.name = glowName
   return material

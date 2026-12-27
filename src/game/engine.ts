@@ -129,9 +129,11 @@ import { noCallers, noFlyers } from './life-sound'
 import { Minimap, rasterAim, roadGuide } from './minimap'
 import { mapCorner } from './minimap-survey'
 import {
+  browserPacing,
   inSlices,
   type LinkingProgram,
   MirrorWarmup,
+  type Pacing,
   reflectiveParts,
   warmthPace,
 } from './mirror-warmup'
@@ -191,7 +193,7 @@ import { chooseTextures, slowLink } from './slow-link'
 import { snowCover, snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
-import { openDrive } from './start-order'
+import { drawnParts, openDrive, SpareTime, sparePlan } from './start-order'
 import { keepBumpsFinite } from './steady-bump'
 import { brushKept, primedGround, Terrain, terrainColors } from './terrain'
 import { shadeTerrain, terrainLightMap } from './terrain-light'
@@ -1046,7 +1048,8 @@ export class RoadEngine {
     const glowing = this.discGlow.warm(this.car.wheels, p.suspension.wheels)
     const opened = await openDrive({
       compile: async () => {
-        const compiled = this.renderer.compileAsync(this.scene, this.camera)
+        const parts = drawnParts(this.scene, this.hiddenCabin())
+        const compiled = this.renderer.compileAsync(parts, this.camera, this.scene)
         this.renderer.setRenderTarget(null)
         await compiled
       },
@@ -1071,6 +1074,7 @@ export class RoadEngine {
           this.settings,
           atmosphereProfile(this.settings, this.dayClock),
         )
+        this.askAhead()
       },
       open: () => {
         this.frame = requestAnimationFrame(this.render)
@@ -1088,21 +1092,39 @@ export class RoadEngine {
       .then(idle)
       .then(() => waiting() && this.audio.prepare(this.settings.volume))
   }
+  hiddenCabin() {
+    if (this.settings.camera === 'cockpit') return null
+    return this.car.group.getObjectByName('cockpit') ?? null
+  }
+  askAhead() {
+    if (this.software) return
+    const target = this.renderer.getRenderTarget()
+    const scene = (this.ultra ?? this.cinema)?.scene ?? null
+    if (this.mirror) this.askMirror(this.mirror)
+    this.renderer.setRenderTarget(scene)
+    const cabin = this.hiddenCabin()
+    if (cabin) this.renderer.compile(drawnParts(cabin), this.camera, this.scene)
+    if (this.wantsTraffic() && this.traffic) {
+      const cars = specimens([this.traffic.specimen()])
+      this.renderer.compile(cars.group, this.camera, this.scene)
+      cars.dispose()
+    }
+    this.renderer.setRenderTarget(target)
+  }
+  askMirror(mirror: ReflectionProbe) {
+    this.prepareMirror(mirror)
+    const live = mirror.standIn()
+    for (const [material, group] of reflectiveParts(this.car.group))
+      this.compileMirrored(material, group, live)
+    live.dispose()
+  }
   sceneSpecimens(parts = this.landSpecimens()) {
     const p = this.physics
-    const warming = specimens(parts)
-    const bare = new THREE.Mesh(new THREE.BufferGeometry(), this.terrain.furnitureMaterial)
-    bare.receiveShadow = true
-    warming.group.add(bare)
+    shelterLit(this.calipers.material)
+    const warming = specimens([...parts, { material: this.calipers.material }])
     warming.group.position.set(p.x, p.y, -p.s)
     this.scene.add(warming.group)
-    return {
-      group: warming.group,
-      dispose: () => {
-        warming.dispose()
-        bare.geometry.dispose()
-      },
-    }
+    return warming
   }
   landSpecimens() {
     return [
@@ -1118,7 +1140,9 @@ export class RoadEngine {
     const pipeline = this.ultra ?? this.cinema
     pipeline?.resize()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
-    this.renderer.compile(this.scene, this.camera)
+    this.renderer.compile(drawnParts(this.scene, this.hiddenCabin()), this.camera, this.scene)
+    this.ultra?.ask()
+    this.cinema?.ask()
     this.renderer.setRenderTarget(null)
     this.renderer.getContext().flush()
     return warming
@@ -1126,7 +1150,9 @@ export class RoadEngine {
   async linkPrograms() {
     const waiting = new Set((this.renderer.info.programs ?? []) as unknown as LinkingProgram[])
     while (waiting.size && !this.disposed) {
-      for (const program of waiting) if (program.isReady()) waiting.delete(program)
+      const held = new Set<unknown>(this.renderer.info.programs)
+      for (const program of waiting)
+        if (!held.has(program) || program.isReady()) waiting.delete(program)
       if (waiting.size) await new Promise((resolve) => setTimeout(resolve, linkPoll))
     }
   }
@@ -1140,20 +1166,13 @@ export class RoadEngine {
     for (const material of [fallMaterial, crossingMaterial, crossingGlow]) prepareBatching(material)
     return [
       { material: fallMaterial, batched: true },
-      { material: crossingGlow },
       { material: crossingGlow, batched: true },
-      { material: crossingMaterial, shadowed: true },
       { material: crossingMaterial, shadowed: true, batched: true },
     ]
   }
   warmMirror(mirror: ReflectionProbe) {
     this.warmth = new MirrorWarmup({
-      prepare: () => {
-        const target = this.renderer.getRenderTarget()
-        this.renderer.setRenderTarget(mirror.target)
-        this.atmosphere.generator.compileCubemapShader()
-        this.renderer.setRenderTarget(target)
-      },
+      prepare: () => this.prepareMirror(mirror),
       parts: () =>
         [...reflectiveParts(this.car.group)].map(
           ([material, group]) =>
@@ -1161,6 +1180,12 @@ export class RoadEngine {
               this.compileMirrored(material, group, mirror.texture),
         ),
     })
+  }
+  prepareMirror(mirror: ReflectionProbe) {
+    const target = this.renderer.getRenderTarget()
+    this.renderer.setRenderTarget(mirror.target)
+    this.atmosphere.generator.compileCubemapShader()
+    this.renderer.setRenderTarget(target)
   }
   compileMirrored(
     material: THREE.MeshStandardMaterial,
@@ -1182,6 +1207,11 @@ export class RoadEngine {
     }
     return [...(record.programs?.values() ?? [])]
   }
+  spare = new SpareTime()
+  still = this.spare.pacing()
+  falling = this.spare.pacing(
+    () => !this.ultra && !this.qualityChosen && this.quality.strain >= garagePace.strain,
+  )
   async warmLowered(group: THREE.Object3D) {
     const jobs = [...group.children].map((part) => () => {
       if (!this.lowered()) return
@@ -1190,7 +1220,7 @@ export class RoadEngine {
       this.renderer.compile(part, this.camera, this.scene)
       this.renderer.setRenderTarget(target)
     })
-    if (await inSlices(jobs, () => this.lowered())) this.readyPrograms()
+    if (await inSlices(jobs, () => this.lowered(), this.falling)) this.readyPrograms()
   }
   turnMirror(seconds: number) {
     const { mirror, warmth } = this
@@ -1232,15 +1262,19 @@ export class RoadEngine {
     this.renderer.setRenderTarget(target)
     return compiled.then(() => this.readyPrograms())
   }
-  async compileInSlices(group: THREE.Object3D, plain = false) {
-    const going = () => !this.disposed
+  async compileInSlices(
+    group: THREE.Object3D,
+    plain = false,
+    pacing: Pacing = this.still,
+    going = () => !this.disposed,
+  ) {
     const jobs = [...group.children].map((part) => () => {
       const target = this.renderer.getRenderTarget()
       this.renderer.setRenderTarget(plain ? null : ((this.ultra ?? this.cinema)?.scene ?? null))
       this.renderer.compile(part, this.camera, this.scene)
       this.renderer.setRenderTarget(target)
     })
-    if (!(await inSlices(jobs, going))) return
+    if (!(await inSlices(jobs, going, pacing))) return
     await this.linkPrograms()
     const held = () => (this.renderer.info.programs ?? []) as unknown as LinkingProgram[]
     await inSlices(
@@ -1248,6 +1282,7 @@ export class RoadEngine {
         if (held().includes(program) && program.isReady()) program.getUniforms()
       }),
       going,
+      pacing,
     )
   }
   async warmBikes() {
@@ -1262,7 +1297,7 @@ export class RoadEngine {
   }
   async warmCabins() {
     if (!this.limited || this.software) {
-      if (!(await idleSteps(allTrimSteps(), () => !this.disposed))) return
+      if (!(await idleSteps(allTrimSteps(), () => !this.disposed, this.still))) return
       this.cockpitLooks ??= cockpitLooks(this.workshop.grime)
     }
     const warming = specimens([
@@ -1282,7 +1317,7 @@ export class RoadEngine {
   async uploadInSlices(textures: Iterable<THREE.Texture>) {
     const waiting = [...textures]
     while (waiting.length && !this.disposed) {
-      await idle()
+      await this.still.idle()
       const deadline = performance.now() + warmthPace.slice
       while (waiting.length && !this.disposed && performance.now() < deadline) {
         const texture = waiting.shift()
@@ -1350,13 +1385,7 @@ export class RoadEngine {
       if (!dressed || this.disposed) return
       await this.steadyHands()
       if (this.disposed) return
-      this.workshop.finish(model, settings)
-      this.crash.view.patch(model)
-      this.reflect(model.group, this.scene.environment)
-      const exhaust = specimens(
-        settings.vehicle === 'supercar' ? this.workshop.exhaustSpecimens() : [],
-      )
-      model.group.add(exhaust.group)
+      const exhaust = this.readyVehicle(model, settings)
       try {
         await this.compileAside(model.group)
         if (this.lowered()) {
@@ -1369,6 +1398,27 @@ export class RoadEngine {
       if (!this.disposed) this.keeper.hold(model.group)
     } finally {
       model.dispose()
+    }
+  }
+  readyVehicle(model: VehicleModel, settings: Settings) {
+    this.workshop.finish(model, settings)
+    this.crash.view.patch(model)
+    this.reflect(model.group, this.scene.environment)
+    const exhaust = specimens(
+      settings.vehicle === 'supercar' ? this.workshop.exhaustSpecimens() : [],
+    )
+    model.group.add(exhaust.group)
+    return exhaust
+  }
+  async compileIncoming(model: VehicleModel) {
+    if (this.software || !this.rendered) return
+    const exhaust = this.readyVehicle(model, this.settings)
+    try {
+      const going = () => !this.disposed && this.incoming === model
+      await this.compileInSlices(model.group, false, browserPacing, going)
+    } finally {
+      exhaust.group.removeFromParent()
+      exhaust.dispose()
     }
   }
   async steadyHands() {
@@ -1822,7 +1872,9 @@ export class RoadEngine {
     const next = createVehicleModel(settings, this.software)
     this.workshop.outfit(next)
     this.incoming = next
-    const ready = () => {
+    const ready = async () => {
+      if (this.disposed || this.incoming !== next) return
+      await this.compileIncoming(next).catch(() => {})
       if (this.disposed || this.incoming !== next) return
       this.incoming = null
       this.workshop.dressed(next)
@@ -1932,7 +1984,8 @@ export class RoadEngine {
       this.automatic = false
     }
     this.onQuality?.(quality, lasting)
-    this.precompile()
+    if (quality === 'low' && this.rendered) void this.warmLand()
+    else this.precompile()
   }
   relieveProcessor(quality: Settings['quality']) {
     if (quality === this.settings.quality) return
@@ -1968,6 +2021,7 @@ export class RoadEngine {
       this.crossfade.capture()
       this.cinemaBlocked = true
       this.configureCinema(graphicsBudget(this.renderer, this.settings.quality))
+      this.precompile()
       return true
     }
     return false
@@ -1992,7 +2046,7 @@ export class RoadEngine {
     const pipeline = this.ultra ?? (this.cinema && !this.cinemaBlocked ? this.cinema : null)
     const previous = this.renderer.getRenderTarget()
     this.renderer.setRenderTarget(pipeline?.scene ?? null)
-    const compiled = this.renderer.compileAsync(this.scene, this.camera)
+    const compiled = this.renderer.compileAsync(drawnParts(this.scene), this.camera, this.scene)
     this.renderer.setRenderTarget(previous)
     const patience = new Promise((done) =>
       setTimeout(done, (land ? landGrace : compileGrace) * 1000),
@@ -2704,6 +2758,8 @@ export class RoadEngine {
     this.frameJitter += (Math.abs(elapsed - this.framePace) - this.frameJitter) * 0.05
     const strained = frameStrained(elapsed, this.framePace, this.frameJitter)
     const running = !this.paused && !this.photo
+    const driving = this.started && running && !this.workshop.session.active
+    this.spare.frame(elapsed, driving && Math.abs(this.physics.speed) > sparePlan.speed)
     const changing = this.terrain.rebuilding || this.crossfade.active || this.incoming !== null
     const warming = this.warmth?.busy ?? false
     const busy = changing || warming || (this.prefetch?.working ?? false)
@@ -3319,17 +3375,19 @@ export class RoadEngine {
       !garaged && !this.workshop.session.active,
     )
   }
+  wantsTraffic() {
+    return this.settings.traffic !== 'off' || this.settings.life !== 'none'
+  }
   requestTraffic() {
     const traffic = this.traffic
-    if (!traffic || traffic.requested) return
-    if (this.settings.traffic === 'off' && this.settings.life === 'none') return
+    if (!traffic || traffic.requested || !this.wantsTraffic()) return
     void traffic
       .load()
       .then(() => {
         if (this.disposed) return
         const group = traffic.group
         group.visible = true
-        const compiled = this.renderer.compileAsync(group, this.camera, this.scene)
+        const compiled = this.compileAside(group)
         group.visible = false
         return compiled.then(() => {
           if (!this.disposed) traffic.reveal()
@@ -3529,6 +3587,7 @@ export class RoadEngine {
   }
   dispose() {
     this.disposed = true
+    this.spare.close()
     this.bodyArrived()
     this.prefetch?.stop()
     originSteps.value = 0
