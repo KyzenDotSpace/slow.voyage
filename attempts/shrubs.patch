@@ -1,0 +1,118 @@
+diff --git a/src/game/collision.test.ts b/src/game/collision.test.ts
+index 903ab3f3..fdb55cf7 100644
+--- a/src/game/collision.test.ts
++++ b/src/game/collision.test.ts
+@@ -8,6 +8,8 @@ import {
+   railFaces,
+   railObstacles,
+   railTerminal,
++  shrubStem,
++  stemOf,
+   type Trunk,
+   terrainBounds,
+   trunkObstacle,
+@@ -105,6 +107,21 @@ describe('vehicle footprints', () => {
+ })
+ 
+ describe('tree trunks', () => {
++  test('a shrub from 2.5 m tall has a woody stem that stops the car, a smaller one stays soft', () => {
++    expect(stemOf(0, 0, 3, 1.8)).toBeNull()
++    expect(stemOf(0, 0, 3, shrubStem.from - 0.01)).toBeNull()
++    const small = stemOf(4, 9, 3, shrubStem.from)
++    const big = stemOf(4, 9, 3, 6)
++    expect(small?.material).toBe('tree')
++    expect(small?.radius).toBeCloseTo(0.1175, 6)
++    expect(big?.radius).toBeCloseTo(0.17, 6)
++    expect(big?.top).toBeCloseTo(3 + 6 * shrubStem.top, 6)
++    const footprint = footprints.touring
++    const pose = { x: 0, s: 0, yaw: 0 }
++    const struck = trunkObstacle(pose, footprint, { ...(big as Trunk), x: 0, s: footprint.front })
++    expect(struck?.material).toBe('tree')
++  })
++
+   test('trunk size follows the drawn canopy width', () => {
+     expect(trunkRadius(4)).toBeCloseTo(0.33, 6)
+     expect(trunkRadius(9)).toBeGreaterThan(trunkRadius(4))
+diff --git a/src/game/collision.ts b/src/game/collision.ts
+index 6c9b4f65..f6db254c 100644
+--- a/src/game/collision.ts
++++ b/src/game/collision.ts
+@@ -90,6 +90,19 @@ export function trunkRadius(canopyWidth: number) {
+   return trunkSize.base + canopyWidth * trunkSize.canopyShare
+ }
+ 
++export const shrubStem = { from: 2.5, base: 0.08, perMetre: 0.015, top: 0.6 }
++
++export function stemOf(x: number, s: number, ground: number, height: number): Trunk | null {
++  if (height < shrubStem.from) return null
++  return {
++    x,
++    s,
++    radius: shrubStem.base + shrubStem.perMetre * height,
++    top: ground + height * shrubStem.top,
++    material: 'tree',
++  }
++}
++
+ const outlines = new WeakMap<Footprint, { localX: number; localS: number }[]>()
+ 
+ export function outlineOf(footprint: Footprint) {
+diff --git a/src/game/open-scenery.ts b/src/game/open-scenery.ts
+index cce2706d..6d81cba4 100644
+--- a/src/game/open-scenery.ts
++++ b/src/game/open-scenery.ts
+@@ -1,7 +1,7 @@
+ import * as THREE from 'three'
+ import { type Boulder, type Boulders, boulderMaterial, planFarFlora, plantSolids } from './boulders'
+ import { CanopyIndex, canopyShade } from './canopy'
+-import { type Trunk, trunkRadius } from './collision'
++import { stemOf, type Trunk, trunkRadius } from './collision'
+ import { crossingClearing } from './crossings'
+ import { farmClearing } from './farmsteads'
+ import {
+@@ -365,6 +365,10 @@ export class OpenScenery {
+       })
+       grove.pools.push(tree.x, tree.s, tree.width)
+     }
++    for (const shrub of shrubs) {
++      const stem = stemOf(shrub.x, shrub.s, shrub.ground - sceneryLayout.rootRecess, shrub.height)
++      if (stem) grove.trunks.push(stem)
++    }
+     yield
+     grove.crowns = crowns
+     grove.group.add(crowns)
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index bc129bcb..77672222 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -13,7 +13,7 @@ import {
+ } from './boulders'
+ import { CanopyIndex, canopyShade, shadeStops, shadeTone, tuftLight } from './canopy'
+ import { driftClouds, shadeClouds } from './cloud-shade'
+-import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
++import { clearance, type FenceSpan, stemOf, type Trunk, trunkRadius } from './collision'
+ import { crossingGlow, crossingMaterial, crossingParts } from './crossing-build'
+ import { crossingsIn } from './crossings'
+ import { planCuttings } from './cuttings'
+@@ -958,6 +958,8 @@ export class Terrain {
+         softs.push(
+           bush(mesh, index, plant.x, plant.s, plant.width, ground + plant.height * bushBody),
+         )
++        const stem = stemOf(plant.x, plant.s, ground, plant.height)
++        if (stem) trunks.push(stem)
+         shades.push(plant.x, plant.s, plant.width)
+         mesh.setMatrixAt(
+           index,
+@@ -989,7 +991,11 @@ export class Terrain {
+             top: matrix.position.y + height,
+             material: 'tree',
+           })
+-        else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
++        else {
++          softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
++          const stem = stemOf(x, s, matrix.position.y, height)
++          if (stem) trunks.push(stem)
++        }
+         shades.push(x, s, width)
+         trees.setMatrixAt(placed, plantPose(matrix, x, s, plant.yaw, width, height))
+         plantTint(color, plant.tone, x, s)

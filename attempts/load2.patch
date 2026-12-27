@@ -1,0 +1,159 @@
+diff --git a/src/game/cookie-bake.test.ts b/src/game/cookie-bake.test.ts
+new file mode 100644
+index 00000000..6aed571e
+--- /dev/null
++++ b/src/game/cookie-bake.test.ts
+@@ -0,0 +1,32 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { bakeCookie } from './cookie-bake'
++import { headBeam, headlightCookiePixels } from './lamps'
++
++test('a baked cookie holds the same beam as one worked out on the spot', async () => {
++  for (const kerb of [1, -1] as const)
++    for (const high of [false, true]) {
++      const texture = await bakeCookie(kerb, high)
++      expect(texture.image.width).toBe(headBeam.cookie.width)
++      expect(texture.image.height).toBe(headBeam.cookie.height)
++      expect(texture.type).toBe(THREE.HalfFloatType)
++      expect(texture.magFilter).toBe(THREE.LinearFilter)
++      expect(Buffer.from((texture.image.data as Uint16Array).buffer)).toEqual(
++        Buffer.from(headlightCookiePixels(kerb, high).buffer),
++      )
++      texture.dispose()
++    }
++})
++
++test('without workers the cookie is still baked', async () => {
++  const kept = globalThis.Worker
++  Reflect.deleteProperty(globalThis, 'Worker')
++  try {
++    const texture = await bakeCookie(1)
++    expect(Buffer.from((texture.image.data as Uint16Array).buffer)).toEqual(
++      Buffer.from(headlightCookiePixels(1).buffer),
++    )
++  } finally {
++    globalThis.Worker = kept
++  }
++})
+diff --git a/src/game/cookie-bake.ts b/src/game/cookie-bake.ts
+new file mode 100644
+index 00000000..beb41f79
+--- /dev/null
++++ b/src/game/cookie-bake.ts
+@@ -0,0 +1,27 @@
++import { cookieTexture, headlightCookiePixels } from './lamps'
++
++function pixelsFor(kerb: 1 | -1, high: boolean) {
++  if (typeof Worker === 'undefined') return Promise.resolve(headlightCookiePixels(kerb, high))
++  return new Promise<Uint16Array>((resolve) => {
++    let worker: Worker
++    try {
++      worker = new Worker(new URL('./cookie-worker.ts', import.meta.url), { type: 'module' })
++    } catch {
++      return resolve(headlightCookiePixels(kerb, high))
++    }
++    const finish = (pixels: Uint16Array) => {
++      worker.terminate()
++      resolve(pixels)
++    }
++    worker.onmessage = (event: MessageEvent<Uint16Array>) => finish(event.data)
++    worker.onerror = (event) => {
++      event.preventDefault()
++      finish(headlightCookiePixels(kerb, high))
++    }
++    worker.postMessage({ kerb, high })
++  })
++}
++
++export async function bakeCookie(kerb: 1 | -1, high = false) {
++  return cookieTexture(await pixelsFor(kerb, high))
++}
+diff --git a/src/game/cookie-worker.ts b/src/game/cookie-worker.ts
+new file mode 100644
+index 00000000..8940b6f8
+--- /dev/null
++++ b/src/game/cookie-worker.ts
+@@ -0,0 +1,6 @@
++import { headlightCookiePixels } from './lamps'
++
++addEventListener('message', (event: MessageEvent<{ kerb: 1 | -1; high: boolean }>) => {
++  const pixels = headlightCookiePixels(event.data.kerb, event.data.high)
++  postMessage(pixels, { transfer: [pixels.buffer] })
++})
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index ea434ca6..9fe6842d 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -46,6 +46,7 @@ import {
+   SteeringHandover,
+   steers,
+ } from './controls'
++import { bakeCookie } from './cookie-bake'
+ import { Crash, resetPlan, tipped, turnedAcross } from './crash'
+ import { SceneCrossfade } from './crossfade'
+ import { crossingSnow } from './crossing-build'
+@@ -103,7 +104,6 @@ import {
+   beamGloom,
+   beamHaze,
+   headBeam,
+-  headlightCookie,
+   insideBeams,
+   Lamps,
+   lampDemand,
+@@ -389,6 +389,7 @@ export class RoadEngine {
+   wipers = new Wipers()
+   wiperBlades = new WiperBlades()
+   private stallsHeard = 0
++  private cookieKerb = 0
+   private dippedCookie: THREE.DataTexture | null = null
+   private mainCookie: THREE.DataTexture | null = null
+   spill = new THREE.SpotLight('#ffe6c2', 0, 60, 0.4, 1, 0)
+@@ -1743,14 +1744,22 @@ export class RoadEngine {
+       )
+     for (const light of this.headlights) light.shadow.camera.near = headBeam.near
+     const kerb = this.settings.rightHandDrive ? -1 : 1
+-    if (this.dippedCookie?.userData.kerb !== kerb) {
+-      const cookie = headlightCookie(kerb)
+-      cookie.userData.kerb = kerb
+-      this.dippedCookie?.dispose()
+-      this.dippedCookie = cookie
+-      this.mainCookie?.dispose()
+-      this.mainCookie = headlightCookie(kerb, true)
+-      for (const light of this.headlights) light.map = cookie
++    if (this.cookieKerb !== kerb) {
++      this.cookieKerb = kerb
++      void expectArrival(Promise.all([bakeCookie(kerb), bakeCookie(kerb, true)])).then(
++        ([dipped, main]) => {
++          if (this.disposed || this.cookieKerb !== kerb) {
++            dipped.dispose()
++            main.dispose()
++            return
++          }
++          this.dippedCookie?.dispose()
++          this.dippedCookie = dipped
++          this.mainCookie?.dispose()
++          this.mainCookie = main
++          for (const light of this.headlights) light.map = dipped
++        },
++      )
+     }
+     for (const [index, light] of this.headlights.entries()) {
+       const position = this.car.headlightPositions[index] ??
+diff --git a/src/game/lamps.ts b/src/game/lamps.ts
+index 541ebbd8..0bd916e0 100644
+--- a/src/game/lamps.ts
++++ b/src/game/lamps.ts
+@@ -193,10 +193,10 @@ export function headlightCookiePixels(kerb: 1 | -1, high = false) {
+   return pixels
+ }
+ 
+-export function headlightCookie(kerb: 1 | -1, high = false) {
++export function cookieTexture(pixels: Uint16Array) {
+   const { width, height } = headBeam.cookie
+   const texture = new THREE.DataTexture(
+-    headlightCookiePixels(kerb, high),
++    pixels,
+     width,
+     height,
+     THREE.RGBAFormat,

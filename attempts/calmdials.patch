@@ -1,0 +1,81 @@
+diff --git a/src/components/Dashboard.tsx b/src/components/Dashboard.tsx
+index 0fd1194e..868b98ef 100644
+--- a/src/components/Dashboard.tsx
++++ b/src/components/Dashboard.tsx
+@@ -136,7 +136,7 @@ export function Gauge({
+ }) {
+   const max = tachScale(redline).max
+   const face = useMemo(() => <GaugeFace redline={redline} />, [redline])
+-  const pointer = useRef<SVGGElement>(null)
++  const pointer = useRef<SVGSVGElement>(null)
+   const reading = useRef({ redline, max, live })
+   reading.current = { redline, max, live }
+   useLayoutEffect(() => {
+@@ -151,10 +151,10 @@ export function Gauge({
+     let shown = ''
+     const draw = () => {
+       const angle = tachAngle(state.position * reading.current.max, reading.current.max)
+-      const transform = `rotate(${angle.toFixed(2)} ${gauge.center} ${gauge.center})`
++      const transform = `rotate(${angle.toFixed(2)}deg)`
+       if (transform === shown) return
+       shown = transform
+-      hand.setAttribute('transform', transform)
++      hand.style.transform = transform
+     }
+     draw()
+     let last = performance.now()
+@@ -182,16 +182,23 @@ export function Gauge({
+     <div className="gauge" data-strain={strain} data-revs={revs}>
+       <svg viewBox={`0 0 ${gauge.size} ${gauge.size}`} aria-hidden="true">
+         {face}
+-        <g ref={pointer} className="gauge-pointer">
++        <BoostMeter store={store} />
++      </svg>
++      <div className="gauge-hand">
++        <svg
++          ref={pointer}
++          className="gauge-pointer"
++          viewBox={`0 0 ${gauge.size} ${gauge.size}`}
++          aria-hidden="true"
++        >
+           <line
+             x1={gauge.center}
+             y1={gauge.center - gauge.rim + 13}
+             x2={gauge.center}
+             y2={gauge.center - gauge.rim - 4}
+           />
+-        </g>
+-        <BoostMeter store={store} />
+-      </svg>
++        </svg>
++      </div>
+       <div className="gauge-readout">
+         <button
+           type="button"
+diff --git a/src/styles.css b/src/styles.css
+index 760608a6..0dd810ad 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -441,14 +441,21 @@ svg {
+   color: var(--hud-ink);
+   text-shadow: var(--hud-shadow);
+ }
+-.gauge svg {
++.gauge svg,
++.gauge-hand {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+   overflow: visible;
++}
++.gauge > svg,
++.gauge-hand {
+   filter: drop-shadow(0 1px 3px #000000a0);
+ }
++.gauge-pointer {
++  will-change: transform;
++}
+ .gauge-rim {
+   fill: none;
+   stroke: var(--hud-ink);

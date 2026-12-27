@@ -1,0 +1,669 @@
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 66b5509d..7f1e9199 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -780,6 +780,10 @@ interface Pool {
+   nearby: number[]
+   gathered: boolean
+   mirror: Drawn | null
++  whole: boolean
++  range: { start: number; count: number }
++  partner: Pool | null
++  triangles: number
+ }
+ 
+ interface Drawn {
+@@ -788,6 +792,7 @@ interface Drawn {
+   matrices: THREE.InstancedBufferAttribute
+   meshes: THREE.InstancedMesh[]
+   range: { start: number; count: number }
++  changed: number
+ }
+ 
+ export const plantDetail = {
+@@ -797,6 +802,8 @@ export const plantDetail = {
+   shade: 75,
+   mirror: { small: 40, large: 300, car: 2.5 },
+   lens: Math.tan(Math.PI / 6),
++  lensSlack: 0.02,
++  fold: 16000,
+ }
+ 
+ class PlantSight {
+@@ -826,7 +833,7 @@ class PlantSight {
+     const lens = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2)
+     const shade = Math.max(sun.shadow.camera.right, plantDetail.shade)
+     if (
+-      this.lens === lens &&
++      Math.abs(lens - this.lens) <= this.lens * plantDetail.lensSlack &&
+       this.aspect === camera.aspect &&
+       this.shade === shade &&
+       this.eye.distanceTo(camera.position) < step &&
+@@ -872,6 +879,37 @@ function girthAt(pool: Pool, at: number) {
+   return pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
+ }
+ 
++function copyInto(drawn: Drawn, from: ArrayLike<number>, at: number) {
++  const to = drawn.matrices.array
++  const start = drawn.count++ * 16
++  for (let value = 0; value < 16; value++) {
++    const next = from[at + value] ?? 0
++    if (to[start + value] === next) continue
++    to[start + value] = next
++    if (start < drawn.changed) drawn.changed = start
++  }
++}
++
++function sendChanged(drawn: Drawn) {
++  const end = drawn.count * 16
++  const changed = drawn.changed
++  drawn.changed = Number.POSITIVE_INFINITY
++  if (changed >= end) return
++  const range = drawn.range
++  const ranges = drawn.matrices.updateRanges
++  if (ranges.length === 1 && ranges[0] === range) {
++    const last = Math.max(range.start + range.count, end)
++    range.start = Math.min(range.start, changed)
++    range.count = last - range.start
++  } else {
++    ranges.length = 0
++    range.start = changed
++    range.count = end - changed
++    ranges.push(range)
++  }
++  drawn.matrices.needsUpdate = true
++}
++
+ function matricesFor(capacity: number) {
+   const matrices = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 16), 16)
+   return matrices.setUsage(THREE.DynamicDrawUsage)
+@@ -888,6 +926,7 @@ export class Boulders {
+   private poolList: Pool[] = []
+   private looseLooks = new Map<THREE.Material, THREE.Material>()
+   private models = new Map<RoadsideKind, PlantModel | null>()
++  private shapes = new Map<string, PlantModel | null>()
+   private files = new Map<string, Promise<THREE.Object3D>>()
+   private kinds: Record<string, RoadsideKind> = {}
+   private pose = new THREE.Object3D()
+@@ -957,6 +996,20 @@ export class Boulders {
+     if (this.models.has(kind)) return
+     const rock = kind.rock === true
+     const glow = kind.glow ?? 1
++    const shape = [
++      kind.url,
++      kind.part,
++      rock,
++      glow,
++      kind.solid,
++      kind.leafy,
++      rock || kind.size[1],
++    ].join('|')
++    const shared = this.shapes.get(shape)
++    if (shared !== undefined) {
++      this.models.set(kind, shared)
++      return
++    }
+     const root = kind.part ? scene.getObjectByName(kind.part) : scene
+     const parts: PlantModel['parts'] = []
+     const box = new THREE.Box3()
+@@ -993,6 +1046,7 @@ export class Boulders {
+     })
+     if (!parts.length) {
+       this.models.set(kind, null)
++      this.shapes.set(shape, null)
+       return
+     }
+     for (const part of parts) {
+@@ -1012,14 +1066,16 @@ export class Boulders {
+       for (const part of parts)
+         if (part.material instanceof THREE.MeshStandardMaterial)
+           shadePlant(part.material, box.min.y, box.max.y - box.min.y)
+-    this.models.set(kind, {
++    const model = {
+       parts,
+       rock,
+       leafy: kind.leafy === true,
+       glow,
+       span: Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 0.001),
+       base: box.min.y,
+-    })
++    }
++    this.models.set(kind, model)
++    this.shapes.set(shape, model)
+   }
+   dress(season: Season) {
+     this.season = season
+@@ -1043,7 +1099,7 @@ export class Boulders {
+   }
+   specimens(): Specimen[] {
+     const list: Specimen[] = []
+-    for (const model of this.models.values())
++    for (const model of this.shapes.values())
+       for (const part of model?.parts ?? [])
+         for (const shadowed of [true, false])
+           list.push({ material: part.material, instanced: true, shadowed })
+@@ -1069,15 +1125,39 @@ export class Boulders {
+   private *everyPool() {
+     for (const pair of this.pools.values()) yield* pair.values()
+   }
+-  private touch(pool: Pool) {
++  private touch(pool: Pool, slot = -1) {
+     pool.sorted = false
+     pool.gathered = false
+-    pool.matrices.needsUpdate = true
+     for (const { share, meshes } of pool.drawn)
+       for (const mesh of meshes) {
+         mesh.boundingSphere = null
+         if (share === 'all') mesh.count = pool.slots.length
+       }
++    if (pool.band === 'loose' && pool.partner) {
++      pool.partner.sorted = false
++      pool.partner.gathered = false
++    }
++    if (pool.band === 'standing' || !pool.model.rock) return
++    const matrices = pool.matrices
++    matrices.needsUpdate = true
++    if (slot < 0 || pool.whole) {
++      pool.whole = true
++      matrices.clearUpdateRanges()
++      return
++    }
++    const range = pool.range
++    const ranges = matrices.updateRanges
++    const start = slot * 16
++    if (ranges.length === 1 && ranges[0] === range) {
++      const end = Math.max(range.start + range.count, start + 16)
++      range.start = Math.min(range.start, start)
++      range.count = end - range.start
++    } else {
++      ranges.length = 0
++      range.start = start
++      range.count = 16
++      ranges.push(range)
++    }
+   }
+   sort(
+     camera: THREE.PerspectiveCamera,
+@@ -1090,37 +1170,46 @@ export class Boulders {
+   }
+   private share(pool: Pool) {
+     pool.sorted = true
+-    const from = pool.matrices.array
+     const share = (name: Drawn['share']) => pool.drawn.find((drawn) => drawn.share === name)
+     const close = share('close')
+     const apart = share('apart') ?? close
+     const shadow = share('shadow')
+-    for (const drawn of pool.drawn) if (drawn.share !== 'mirrored') drawn.count = 0
+-    const put = (drawn: Drawn | undefined, at: number) => {
+-      if (!drawn) return
+-      const to = drawn.matrices.array
+-      const start = drawn.count++ * 16
+-      for (let value = 0; value < 16; value++) to[start + value] = from[at + value] ?? 0
++    for (const drawn of pool.drawn)
++      if (drawn.share !== 'mirrored') {
++        drawn.count = 0
++        drawn.changed = Number.POSITIVE_INFINITY
++      }
++    for (let pass = 0; pass < 2; pass++) {
++      const source = pass ? pool.partner : pool
++      if (!source) continue
++      const from = source.matrices.array
++      for (let slot = 0; slot < source.slots.length; slot++) {
++        const at = slot * 16
++        const x = from[at + 12] ?? 0
++        const y = from[at + 13] ?? 0
++        const z = (from[at + 14] ?? 0) - this.anchor
++        const girth = girthAt(source, at)
++        const seen = this.sight.sees(x, y, z, girth)
++          ? this.sight.near(x, z)
++            ? close
++            : apart
++          : null
++        if (seen) copyInto(seen, from, at)
++        if (!pass && shadow && this.sight.shades(x, y, z, girth)) copyInto(shadow, from, at)
++      }
+     }
+-    for (let slot = 0; slot < pool.slots.length; slot++) {
+-      const at = slot * 16
+-      const x = from[at + 12] ?? 0
+-      const y = from[at + 13] ?? 0
+-      const z = (from[at + 14] ?? 0) - this.anchor
+-      const girth = pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
+-      if (this.sight.sees(x, y, z, girth)) put(this.sight.near(x, z) ? close : apart, at)
+-      if (this.sight.shades(x, y, z, girth)) put(shadow, at)
++    if (close && apart && apart !== close && apart.count * pool.triangles <= plantDetail.fold) {
++      const far = apart.matrices.array
++      for (let copy = 0; copy < apart.count; copy++) copyInto(close, far, copy * 16)
++      apart.count = 0
+     }
+-    for (const { share, count, matrices, meshes } of pool.drawn) {
+-      if (share === 'mirrored') continue
+-      for (const mesh of meshes) {
+-        mesh.count = count
+-        mesh.visible = count > 0
++    for (const drawn of pool.drawn) {
++      if (drawn.share === 'mirrored') continue
++      for (const mesh of drawn.meshes) {
++        mesh.count = drawn.count
++        mesh.visible = drawn.count > 0
+       }
+-      if (!count) continue
+-      matrices.clearUpdateRanges()
+-      matrices.addUpdateRange(0, count * 16)
+-      matrices.needsUpdate = true
++      sendChanged(drawn)
+     }
+   }
+   reflect(camera: THREE.Camera, along: number) {
+@@ -1143,49 +1232,46 @@ export class Boulders {
+       const pool = this.poolList[index] as Pool
+       const mirrored = pool.mirror
+       if (!mirrored) continue
+-      const from = pool.matrices.array
+-      if (moved || !pool.gathered) {
+-        pool.gathered = true
+-        pool.nearby.length = 0
+-        for (let slot = 0; slot < pool.slots.length; slot++) {
+-          const at = slot * 16
+-          const girth = girthAt(pool, at)
+-          const away = Math.hypot(
+-            (from[at + 12] ?? 0) - this.mirrorEye.x,
+-            (from[at + 13] ?? 0) - this.mirrorEye.y,
+-            (from[at + 14] ?? 0) - this.anchor - this.mirrorEye.z,
+-          )
+-          if (away < (girth < car ? small : large) + girth + plantDetail.step) pool.nearby.push(at)
++      const gather = moved || !pool.gathered
++      pool.gathered = true
++      mirrored.count = 0
++      mirrored.changed = Number.POSITIVE_INFINITY
++      for (let pass = 0; pass < 2; pass++) {
++        const source = pass ? pool.partner : pool
++        if (!source) continue
++        const from = source.matrices.array
++        if (gather) {
++          source.nearby.length = 0
++          for (let slot = 0; slot < source.slots.length; slot++) {
++            const at = slot * 16
++            const girth = girthAt(source, at)
++            const away = Math.hypot(
++              (from[at + 12] ?? 0) - this.mirrorEye.x,
++              (from[at + 13] ?? 0) - this.mirrorEye.y,
++              (from[at + 14] ?? 0) - this.anchor - this.mirrorEye.z,
++            )
++            if (away < (girth < car ? small : large) + girth + plantDetail.step)
++              source.nearby.push(at)
++          }
++        }
++        for (let near = 0; near < source.nearby.length; near++) {
++          const at = source.nearby[near] ?? 0
++          const x = (from[at + 12] ?? 0) - eye.x
++          const y = (from[at + 13] ?? 0) - eye.y
++          const z = (from[at + 14] ?? 0) - this.anchor - eye.z
++          const edge = girthAt(source, at) * Math.SQRT2
++          const ahead = -(x * bx + y * by + z * bz)
++          if (Math.abs(x * rx + y * ry + z * rz) - ahead > edge) continue
++          if (Math.abs(x * ux + y * uy + z * uz) - ahead > edge) continue
++          copyInto(mirrored, from, at)
+         }
+       }
+-      const to = mirrored.matrices.array
+-      let count = 0
+-      for (let near = 0; near < pool.nearby.length; near++) {
+-        const at = pool.nearby[near] ?? 0
+-        const x = (from[at + 12] ?? 0) - eye.x
+-        const y = (from[at + 13] ?? 0) - eye.y
+-        const z = (from[at + 14] ?? 0) - this.anchor - eye.z
+-        const edge = girthAt(pool, at) * Math.SQRT2
+-        const ahead = -(x * bx + y * by + z * bz)
+-        if (Math.abs(x * rx + y * ry + z * rz) - ahead > edge) continue
+-        if (Math.abs(x * ux + y * uy + z * uz) - ahead > edge) continue
+-        const start = count++ * 16
+-        for (let value = 0; value < 16; value++) to[start + value] = from[at + value] ?? 0
+-      }
+-      mirrored.count = count
+       for (let part = 0; part < mirrored.meshes.length; part++) {
+         const mesh = mirrored.meshes[part] as THREE.InstancedMesh
+-        mesh.count = count
+-        mesh.visible = count > 0
+-      }
+-      if (!count) continue
+-      const ranges = mirrored.matrices.updateRanges
+-      mirrored.range.count = count * 16
+-      if (ranges.length !== 1 || ranges[0] !== mirrored.range) {
+-        ranges.length = 0
+-        ranges.push(mirrored.range)
++        mesh.count = mirrored.count
++        mesh.visible = mirrored.count > 0
+       }
+-      mirrored.matrices.needsUpdate = true
++      sendChanged(mirrored)
+     }
+   }
+   private placed(
+@@ -1224,8 +1310,11 @@ export class Boulders {
+       const slot = { index: pool.slots.length }
+       if (slot.index >= pool.capacity) this.grow(pool)
+       pool.slots.push(slot)
++      const lists = pool.band === 'loose' ? pool.partner : pool
++      if (lists?.partner && lists.slots.length + lists.partner.slots.length > lists.capacity)
++        this.grow(lists)
+       matrix.toArray(pool.matrices.array, slot.index * 16)
+-      this.touch(pool)
++      this.touch(pool, slot.index)
+       held.push([pool, slot])
+     }
+     return () => {
+@@ -1238,7 +1327,7 @@ export class Boulders {
+         const count = pool.slots.length
+         if (slot.index < count)
+           pool.matrices.array.copyWithin(slot.index * 16, count * 16, (count + 1) * 16)
+-        this.touch(pool)
++        this.touch(pool, Math.min(slot.index, count))
+       }
+     }
+   }
+@@ -1290,9 +1379,22 @@ export class Boulders {
+         nearby: [],
+         gathered: false,
+         mirror: null,
++        whole: true,
++        range: { start: 0, count: 0 },
++        partner: null,
++        triangles: model.parts.reduce(
++          (sum, { geometry }) =>
++            sum + (geometry.index ?? geometry.getAttribute('position')).count / 3,
++          0,
++        ),
+       }
+       pair.set(band, pool)
+       this.poolList.push(pool)
++      if (band === 'loose' && !model.rock) {
++        const standing = this.pool(model, 'standing')
++        pool.partner = standing
++        standing.partner = pool
++      }
+       this.grow(pool)
+     }
+     return pool
+@@ -1304,6 +1406,9 @@ export class Boulders {
+     this.clear(pool)
+     pool.matrices = matrices
+     pool.capacity = capacity
++    matrices.onUploadCallback = () => {
++      pool.whole = false
++    }
+     const standing = pool.band === 'standing'
+     const draw = (
+       home: THREE.Group,
+@@ -1317,6 +1422,7 @@ export class Boulders {
+         matrices: own,
+         meshes: [],
+         range: { start: 0, count: 0 },
++        changed: 0,
+       }
+       for (const part of pool.model.parts) {
+         const material =
+@@ -1339,7 +1445,7 @@ export class Boulders {
+         draw(this.pictured, 'apart', matricesFor(capacity), true)
+       draw(this.group, 'shadow', matricesFor(capacity), true)
+       draw(this.mirrored, 'mirrored', matricesFor(capacity), true)
+-    } else draw(this.group, 'all', matrices, false)
++    } else if (pool.model.rock) draw(this.group, 'all', matrices, false)
+     this.group.refresh()
+     this.touch(pool)
+   }
+@@ -1369,7 +1475,7 @@ export class Boulders {
+     this.pools.clear()
+     this.poolList.length = 0
+     this.group.clear()
+-    for (const model of this.models.values())
++    for (const model of this.shapes.values())
+       for (const part of model?.parts ?? []) {
+         part.geometry.dispose()
+         part.light.dispose()
+diff --git a/src/game/light-model.test.ts b/src/game/light-model.test.ts
+index 6fe51479..dd285da2 100644
+--- a/src/game/light-model.test.ts
++++ b/src/game/light-model.test.ts
+@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { Boulders, plantDetail } from './boulders'
+ import { lightened, simplifierReady } from './light-model'
++import type { RoadsideKind } from './scenes/scene'
+ 
+ await simplifierReady
+ 
+@@ -93,6 +94,29 @@ describe('plants near the road', () => {
+     }
+   })
+ 
++  test('the lists are not sent again while the lens only eases a little', () => {
++    const { boulders } = plant()
++    boulders.add(row, flat, 'near')
++    look(boulders, 100)
++    const sent = () =>
++      (boulders.pictured.children as THREE.InstancedMesh[]).map(
++        (mesh) => mesh.instanceMatrix.version,
++      )
++    const before = sent()
++    for (const fov of [60.2, 60.4, 60.6]) {
++      camera.fov = fov
++      camera.updateProjectionMatrix()
++      boulders.sort(camera, sun)
++    }
++    expect(sent()).toEqual(before)
++    camera.fov = 40
++    camera.updateProjectionMatrix()
++    boulders.sort(camera, sun)
++    expect(sent()).not.toEqual(before)
++    camera.fov = 60
++    camera.updateProjectionMatrix()
++  })
++
+   test('nothing in the picture is missing after a short way or a small turn', () => {
+     const { boulders } = plant()
+     const field = Array.from({ length: 900 }, (_, index) => ({
+@@ -132,13 +156,13 @@ describe('plants near the road', () => {
+     expect(shadowing(boulders).map((s) => s + boulders.anchor)).toEqual([3010, 3030])
+   })
+ 
+-  test('plants near and far along the road share one draw call for each look', () => {
++  test('a few plants near and far along the road share one draw call', () => {
+     const { boulders } = plant()
+     for (const [index, band] of (['near', 'ahead', 'behind'] as const).entries())
+       boulders.add([at(20 + index * 120), at(90 + index * 120)], flat, band)
+     look(boulders, 0)
+     expect(pictured(boulders)).toEqual([20, 90, 140, 210, 260, 330])
+-    expect(boulders.pictured.children.filter((mesh) => mesh.visible)).toHaveLength(2)
++    expect(boulders.pictured.children.filter((mesh) => mesh.visible)).toHaveLength(1)
+   })
+ 
+   test('a plant too small to have a light copy is drawn in one list', () => {
+@@ -262,6 +286,187 @@ describe('plants near the road', () => {
+     expect((reflecting - idle) / 300).toBeLessThan(0.1)
+   })
+ 
++  test('lists are sent less often than every frame, and what was sent always matches them', () => {
++    const { boulders } = plant()
++    const field = Array.from({ length: 900 }, (_, index) => ({
++      ...at(Math.floor(index / 30) * 14),
++      x: (index % 30) * 6 - 87,
++    }))
++    boulders.add(field, flat, 'near')
++    const sent = new Map<THREE.InstancedBufferAttribute, { copy: Float32Array; version: number }>()
++    const meshes = () =>
++      [
++        ...boulders.pictured.children,
++        ...boulders.mirrored.children,
++        ...casting(boulders),
++      ] as THREE.InstancedMesh[]
++    let bytes = 0
++    let whole = 0
++    const upload = () => {
++      for (const mesh of meshes()) {
++        if (!mesh.visible) continue
++        whole += mesh.count * 64
++        const matrices = mesh.instanceMatrix
++        const known = sent.get(matrices)
++        if (!known) {
++          sent.set(matrices, { copy: Float32Array.from(matrices.array), version: matrices.version })
++          matrices.clearUpdateRanges()
++          continue
++        }
++        if (known.version === matrices.version) continue
++        known.version = matrices.version
++        if (matrices.updateRanges.length === 0) {
++          known.copy.set(matrices.array)
++          bytes += matrices.array.length * 4
++        }
++        for (const { start, count } of matrices.updateRanges) {
++          known.copy.set(matrices.array.subarray(start, start + count), start)
++          bytes += count * 4
++        }
++        matrices.clearUpdateRanges()
++      }
++    }
++    for (let step = 0; step < 160; step++) {
++      const s = step * 2.5
++      camera.fov = 60 + Math.sin(step * 0.3) * 0.4
++      camera.updateProjectionMatrix()
++      look(boulders, s, Math.sin(step * 0.05) * 0.6)
++      around(s)
++      for (const face of faces) boulders.reflect(face, 0)
++      upload()
++      for (const mesh of meshes()) {
++        if (!mesh.visible) continue
++        const end = mesh.count * 16
++        const known = sent.get(mesh.instanceMatrix)
++        expect(Array.from(known?.copy.subarray(0, end) ?? [])).toEqual(
++          Array.from(mesh.instanceMatrix.array.subarray(0, end)),
++        )
++      }
++    }
++    camera.fov = 60
++    camera.updateProjectionMatrix()
++    expect(bytes).toBeLessThan(whole * 0.5)
++  })
++
++  test('loose stones send only the slots that change as tiles come and go', () => {
++    const { boulders, model } = plant()
++    model.rock = true
++    const tile = (from: number) => Array.from({ length: 40 }, (_, index) => at(from + index * 2))
++    const releases: (() => void)[] = []
++    for (let index = 0; index < 6; index++)
++      releases.push(boulders.add(tile(index * 80), flat, 'loose'))
++    const loose = () =>
++      (boulders.group.children as THREE.InstancedMesh[]).filter(
++        (mesh) => mesh.isInstancedMesh && mesh.layers.isEnabled(0),
++      )
++    const [mesh] = loose()
++    expect(mesh).toBeDefined()
++    if (!mesh) return
++    const matrices = () => mesh.instanceMatrix
++    let copy = Float32Array.from(matrices().array)
++    let version = matrices().version
++    let bytes = 0
++    let whole = 0
++    const upload = () => {
++      const attribute = matrices()
++      if (attribute.array.length !== copy.length) {
++        copy = Float32Array.from(attribute.array)
++        version = attribute.version
++        attribute.clearUpdateRanges()
++        attribute.onUploadCallback()
++        return
++      }
++      if (attribute.version === version) return
++      version = attribute.version
++      whole += attribute.array.length * 4
++      if (attribute.updateRanges.length === 0) {
++        copy.set(attribute.array)
++        bytes += attribute.array.length * 4
++      }
++      for (const { start, count } of attribute.updateRanges) {
++        copy.set(attribute.array.subarray(start, start + count), start)
++        bytes += count * 4
++      }
++      attribute.clearUpdateRanges()
++      attribute.onUploadCallback()
++    }
++    upload()
++    for (let step = 0; step < 12; step++) {
++      releases.shift()?.()
++      upload()
++      releases.push(boulders.add(tile(480 + step * 80), flat, 'loose'))
++      upload()
++      const end = mesh.count * 16
++      expect(Array.from(copy.subarray(0, end))).toEqual(
++        Array.from(matrices().array.subarray(0, end)),
++      )
++    }
++    expect(bytes).toBeLessThan(whole * 0.5)
++  })
++
++  test('a few far copies are drawn in full with the near ones, many stay light', () => {
++    const { boulders, model } = plant()
++    const [part] = model.parts
++    boulders.add([at(80), at(84), at(88)], flat, 'near')
++    look(boulders, 0)
++    expect(pictured(boulders, part?.geometry)).toEqual([80, 84, 88])
++    boulders.add(row, flat, 'near')
++    look(boulders, 0)
++    const light = listed(boulders.pictured.children, part?.light)
++    expect(light.length).toBeGreaterThan(20)
++    for (const spot of light) expect(spot).toBeGreaterThan(plantDetail.reach - plantDetail.step)
++  })
++
++  test('loose plants are drawn in the lists of their kind and cast no shadow', () => {
++    const { boulders } = plant()
++    const scattered = [at(30), at(34), at(220)]
++    boulders.add([at(10)], flat, 'near')
++    const release = boulders.add(scattered, flat, 'loose')
++    look(boulders, 0)
++    expect(pictured(boulders)).toEqual([10, 30, 34, 220])
++    expect(shadowing(boulders)).toEqual([10])
++    around(0)
++    expect(faces.flatMap((face) => mirroredIn(boulders, face))).toEqual(
++      expect.arrayContaining([10, 30, 34]),
++    )
++    const meshes = boulders.group.children.filter(
++      (child) => (child as THREE.InstancedMesh).isInstancedMesh,
++    ) as THREE.InstancedMesh[]
++    expect(meshes.filter((mesh) => mesh.layers.isEnabled(0))).toHaveLength(0)
++    release()
++    look(boulders, 0)
++    expect(pictured(boulders)).toEqual([10])
++    const many = Array.from({ length: 300 }, (_, index) => ({
++      ...at(20 + (index % 30) * 3),
++      x: 6 + Math.floor(index / 30),
++    }))
++    boulders.add(many, flat, 'loose')
++    look(boulders, 0)
++    expect(pictured(boulders)).toEqual([10, ...many.map(({ s }) => s)].sort((a, b) => a - b))
++  })
++
++  test('kinds that differ only in size share one model, so they share their lists', async () => {
++    await simplifierReady
++    const boulders = new Boulders('highlands', 'summer')
++    const scene = new THREE.Group()
++    scene.add(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial()))
++    scene.updateMatrixWorld(true)
++    const internal = boulders as unknown as {
++      fetched: () => Promise<THREE.Object3D>
++      load: (kind: RoadsideKind) => Promise<void>
++      models: Map<RoadsideKind, unknown>
++    }
++    internal.fetched = () => Promise.resolve(scene)
++    const slab: RoadsideKind = { url: 'slab.glb', size: [1, 2], solid: 0.4, rock: true }
++    const bedrock: RoadsideKind = { ...slab, size: [3.5, 8] }
++    const fern: RoadsideKind = { url: 'fern.glb', size: [0.6, 1], solid: 0 }
++    const tallFern: RoadsideKind = { ...fern, size: [0.6, 1.6] }
++    await Promise.all([slab, bedrock, fern, tallFern].map((kind) => internal.load(kind)))
++    expect(internal.models.get(bedrock)).toBe(internal.models.get(slab))
++    expect(internal.models.get(tallFern)).not.toBe(internal.models.get(fern))
++    boulders.dispose()
++  })
++
+   test('shadows come from light copies, behind the camera too, but not from outside the shadow map', () => {
+     const { boulders, model } = plant()
+     boulders.add(row, flat, 'near')

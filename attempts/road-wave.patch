@@ -1,0 +1,326 @@
+diff --git a/src/game/road-waves.test.ts b/src/game/road-waves.test.ts
+new file mode 100644
+index 00000000..daf0e9b3
+--- /dev/null
++++ b/src/game/road-waves.test.ts
+@@ -0,0 +1,76 @@
++import { expect, mock, test } from 'bun:test'
++import * as live from './field'
++
++const field = { ...live }
++const asked = { fresh: false, waves: 0, hills: 0, allocated: 0 }
++
++mock.module('./field', () => ({
++  ...field,
++  roadCurve(s: number, length: number, seed: number, into?: live.Wave) {
++    if (!into) asked.allocated++
++    return field.roadCurve(s, length, seed, asked.fresh ? undefined : into)
++  },
++  roadWave(s: number, length: number, seed: number) {
++    asked.waves++
++    return asked.fresh ? field.roadCurve(s, length, seed).value : field.roadWave(s, length, seed)
++  },
++  roadHills(s: number, seed: number, into?: live.Wave) {
++    asked.hills++
++    if (!into) asked.allocated++
++    return field.roadHills(s, seed, asked.fresh ? undefined : into)
++  },
++}))
++
++const { landscapeIds } = await import('./landscapes')
++const { CarPhysics } = await import('./physics')
++const { defaults, World } = await import('./world')
++
++const rate = 120
++const minute = 60
++const sights = [-420, -160, -60, 60, 160, 420]
++
++function drive(
++  landscape: (typeof landscapeIds)[number],
++  seed: number,
++  fresh: boolean,
++  seconds: number,
++) {
++  Object.assign(asked, { fresh, waves: 0, hills: 0, allocated: 0 })
++  const settings = { ...defaults, landscape, seed }
++  const world = new World(settings)
++  const car = new CarPhysics(world)
++  const start = car.s
++  const steps = rate * seconds
++  const width = 5 + sights.length
++  const trace = new Float64Array(steps * width)
++  for (let step = 0; step < steps; step++) {
++    car.update(1 / rate, car.autoInput(settings.cruiseSpeed), settings)
++    const at = step * width
++    trace.set([car.x, car.y, car.s, car.yaw, car.speed], at)
++    for (const [index, sight] of sights.entries())
++      trace[at + 5 + index] = world.height(car.x + sight, car.s + 80)
++  }
++  const { waves, hills, allocated } = asked
++  return {
++    bits: new BigUint64Array(trace.buffer),
++    travelled: car.s - start,
++    waves,
++    hills,
++    allocated,
++  }
++}
++
++test.each(landscapeIds)(
++  'a minute through %s lands on the same bits with shared waves as with fresh ones',
++  (landscape) => {
++    const before = drive(landscape, 42, true, minute)
++    drive(landscape, 43, false, 2)
++    const after = drive(landscape, 42, false, minute)
++    expect(after.travelled).toBeGreaterThan(600)
++    expect(after.bits.findIndex((bits, index) => bits !== before.bits[index])).toBe(-1)
++    expect(after.bits.length).toBe(before.bits.length)
++    expect(after.waves).toBeGreaterThan(before.waves / 2)
++    expect(after.hills).toBeGreaterThan(before.hills / 2)
++    expect(after.allocated).toBe(0)
++  },
++)
+diff --git a/src/game/scenes/canyon.ts b/src/game/scenes/canyon.ts
+index 160ff902..3ac2e9de 100644
+--- a/src/game/scenes/canyon.ts
++++ b/src/game/scenes/canyon.ts
+@@ -14,7 +14,7 @@ import rabbitbrushUrl from '../../assets/scenes/canyon/rabbitbrush.glb?url'
+ import blockUrl from '../../assets/scenes/canyon/sandstone-block.glb?url'
+ import slabstoneUrl from '../../assets/scenes/canyon/sandstone-slab.glb?url'
+ import yuccaUrl from '../../assets/scenes/canyon/yucca.glb?url'
+-import { latticeValue, roadCurve, roadHills, smoothStep, swellLayout } from '../field'
++import { latticeValue, roadHills, roadWave, smoothStep, swellLayout, type Wave } from '../field'
+ import type { FieldTones, FloraGroup, RoadsideKind, Scene } from './scene'
+ 
+ const share = (value: number) => smoothStep(Math.min(1, Math.max(0, value)))
+@@ -60,7 +60,7 @@ export function hummocks(x: number, s: number, away: number, seed: number) {
+ }
+ 
+ export function rimCountry(s: number, seed: number) {
+-  return share(0.44 + roadCurve(s, 3400, seed + 311).value * 0.8)
++  return share(0.44 + roadWave(s, 3400, seed + 311) * 0.8)
+ }
+ 
+ interface Monuments {
+@@ -243,12 +243,14 @@ function standing(known: Survey, x: number, s: number, seed: number, ground: num
+ 
+ const canyonRoad = [46, 6, 13.5] as const
+ 
++const hillWave: Wave = { value: 0, derivative: 0 }
++
+ export function canyonRoadLevel(s: number, seed: number) {
+   const [base, swell, hills] = canyonRoad
+   return (
+     base +
+-    roadCurve(s, swellLayout.span, seed + 499).value * swell +
+-    roadHills(s + 129, seed + 951).value * hills
++    roadWave(s, swellLayout.span, seed + 499) * swell +
++    roadHills(s + 129, seed + 951, hillWave).value * hills
+   )
+ }
+ 
+@@ -270,7 +272,7 @@ export function canyonLand(relief: number, x: number, s: number, distance: numbe
+   const waterline = hold > 0 ? canyonRoadLevel(s, seed) + 20 : 0
+   const drowned = stepped(depth + waterline, 30, 0.55, hold) - waterline
+   const ground = swell + (walls - swell) * walled + drowned + hummocks(x, s, away, seed)
+-  const clear = 235 - 140 * rim + 40 * roadCurve(s, 900, seed + 77).value
++  const clear = 235 - 140 * rim + 40 * roadWave(s, 900, seed + 77)
+   const room = away - clear + 16 * Math.sin(s * 0.047 + 2 * Math.sin(x * 0.031))
+   if (room <= 0) return ground
+   const fade = share(room / 90)
+diff --git a/src/game/scenes/fjord.ts b/src/game/scenes/fjord.ts
+index 342c78cc..36a99dde 100644
+--- a/src/game/scenes/fjord.ts
++++ b/src/game/scenes/fjord.ts
+@@ -10,7 +10,7 @@ import settlementUrl from '../../assets/scenes/fjord/settlement.glb?url'
+ import tundraUrl from '../../assets/scenes/fjord/tundra.glb?url'
+ import willowUrl from '../../assets/scenes/fjord/willow.webp'
+ import bareWillowUrl from '../../assets/scenes/fjord/willow-bare.webp'
+-import { roadCurve, roadHills, smoothStep, swellLayout, terrainField } from '../field'
++import { roadHills, roadWave, smoothStep, swellLayout, terrainField, type Wave } from '../field'
+ import type { FieldTones, Footing, Landform, RoadsideKind, Scene } from './scene'
+ import {
+   bush,
+@@ -104,10 +104,12 @@ const road = [17.5, 2, 12.5] as const
+ 
+ export const fjordDatum = 9
+ 
++const hillWave: Wave = { value: 0, derivative: 0 }
++
+ const roadLevel = (s: number, seed: number) =>
+   road[0] +
+-  roadCurve(s, swellLayout.span, seed + 499).value * road[1] +
+-  roadHills(s + 129, seed + 951).value * road[2]
++  roadWave(s, swellLayout.span, seed + 499) * road[1] +
++  roadHills(s + 129, seed + 951, hillWave).value * road[2]
+ 
+ export const fjordShore = {
+   from: 120,
+@@ -223,7 +225,7 @@ const alongRoad = (s: number, side: number, seed: number): Along => {
+   const cliffs = fjordBluffs
+   const range = fjordRange
+   const bluffStanding = share(
+-    (roadCurve(s + 61, cliffs.length, seed + 9001 + side * 41).value - cliffs.gate) / cliffs.soft,
++    (roadWave(s + 61, cliffs.length, seed + 9001 + side * 41) - cliffs.gate) / cliffs.soft,
+   )
+   const along: Along = {
+     s,
+@@ -231,46 +233,41 @@ const alongRoad = (s: number, side: number, seed: number): Along => {
+     bluff: bluffStanding,
+     edge:
+       cliffs.near +
+-      cliffs.spread * (0.5 + 0.5 * roadCurve(s + 5, 300, seed + 9109 + side * 7).value) +
+-      cliffs.ragged * roadCurve(s, cliffs.notch, seed + 9157 + side * 5).value +
++      cliffs.spread * (0.5 + 0.5 * roadWave(s + 5, 300, seed + 9109 + side * 7)) +
++      cliffs.ragged * roadWave(s, cliffs.notch, seed + 9157 + side * 5) +
+       cliffs.buttress *
+-        (0.6 * roadCurve(s + 11, 34, seed + 9511 + side * 3).value +
+-          0.4 * roadCurve(s + 5, 21, seed + 9533 + side * 7).value),
++        (0.6 * roadWave(s + 11, 34, seed + 9511 + side * 3) +
++          0.4 * roadWave(s + 5, 21, seed + 9533 + side * 7)),
+     cliff:
+       bluffStanding *
+       (cliffs.low +
+-        (cliffs.high - cliffs.low) *
+-          (0.5 + 0.5 * roadCurve(s + 19, 230, seed + 9203 + side).value)),
++        (cliffs.high - cliffs.low) * (0.5 + 0.5 * roadWave(s + 19, 230, seed + 9203 + side))),
+     datum: fjordDatum - roadLevel(s, seed),
+-    standing: share(
+-      (roadCurve(s + 300, 800, seed + 3301 + side * 577).value - range.gap) / range.soft,
+-    ),
++    standing: share((roadWave(s + 300, 800, seed + 3301 + side * 577) - range.gap) / range.soft),
+     line:
+       range.line +
+-      range.wander * roadCurve(s, 1700, seed + 2203 + side * 911).value +
+-      range.ribs * roadCurve(s + 13, 170, seed + 5501 + side * 71).value +
+-      range.flutes * roadCurve(s + 7, 64, seed + 5903 + side * 37).value,
+-    tall: 0.75 + 0.45 * roadCurve(s + 90, 620, seed + 4409 + side * 353).value,
+-    strand: share((roadCurve(s + 170, 520, seed + 7741 + side * 19).value + 0.25) / 0.3),
++      range.wander * roadWave(s, 1700, seed + 2203 + side * 911) +
++      range.ribs * roadWave(s + 13, 170, seed + 5501 + side * 71) +
++      range.flutes * roadWave(s + 7, 64, seed + 5903 + side * 37),
++    tall: 0.75 + 0.45 * roadWave(s + 90, 620, seed + 4409 + side * 353),
++    strand: share((roadWave(s + 170, 520, seed + 7741 + side * 19) + 0.25) / 0.3),
+     wooded:
+       range.wooded +
+-      (1 - range.wooded) * (0.5 + 0.5 * roadCurve(s + 41, 380, seed + 6607 + side * 29).value),
+-    ledged: range.ledges * share(0.5 + 0.8 * roadCurve(s + 23, 260, seed + 8123 + side * 13).value),
++      (1 - range.wooded) * (0.5 + 0.5 * roadWave(s + 41, 380, seed + 6607 + side * 29)),
++    ledged: range.ledges * share(0.5 + 0.8 * roadWave(s + 23, 260, seed + 8123 + side * 13)),
+     lip:
+-      0.7 * roadCurve(s + 31, cliffs.crest, seed + 9377 + side * 3).value +
+-      0.3 * roadCurve(s + 3, cliffs.crest * 0.4, seed + 9413 + side * 11).value,
++      0.7 * roadWave(s + 31, cliffs.crest, seed + 9377 + side * 3) +
++      0.3 * roadWave(s + 3, cliffs.crest * 0.4, seed + 9413 + side * 11),
+     broken:
+       cliffs.ramp +
+       (1 - cliffs.ramp) *
+-        share((roadCurve(s + 57, cliffs.breaks, seed + 9467 + side * 17).value + 0.15) / 0.35),
++        share((roadWave(s + 57, cliffs.breaks, seed + 9467 + side * 17) + 0.15) / 0.35),
+     ledge: 0,
+     ledgeAt: 0,
+   }
+-  along.ledge = share(
+-    (roadCurve(s + 83, 110, seed + 9601 + side * 23).value - cliffs.ledgeGate) / 0.3,
+-  )
++  along.ledge = share((roadWave(s + 83, 110, seed + 9601 + side * 23) - cliffs.ledgeGate) / 0.3)
+   along.ledgeAt =
+-    cliffs.ledgeAt + cliffs.ledgeWander * roadCurve(s + 29, 60, seed + 9643 + side * 31).value
++    cliffs.ledgeAt + cliffs.ledgeWander * roadWave(s + 29, 60, seed + 9643 + side * 31)
+   remembered[side] = along
+   return along
+ }
+diff --git a/src/game/scenes/highlands.ts b/src/game/scenes/highlands.ts
+index dbe0c54b..63c27c09 100644
+--- a/src/game/scenes/highlands.ts
++++ b/src/game/scenes/highlands.ts
+@@ -13,7 +13,15 @@ import bareSilverBirchUrl from '../../assets/scenes/highlands/silver-birch-bare.
+ import tussockUrl from '../../assets/scenes/highlands/tussock.glb?url'
+ import willowUrl from '../../assets/scenes/highlands/willow.webp'
+ import bareWillowUrl from '../../assets/scenes/highlands/willow-bare.webp'
+-import { latticeValue, roadCurve, roadHills, smoothStep, swellLayout, terrainField } from '../field'
++import {
++  latticeValue,
++  roadHills,
++  roadWave,
++  smoothStep,
++  swellLayout,
++  terrainField,
++  type Wave,
++} from '../field'
+ import type { FieldTones, FloraGroup, Landform, RoadsideKind, Scene } from './scene'
+ import { smallBush, stockRocks } from './stock'
+ 
+@@ -172,10 +180,12 @@ interface Along {
+ 
+ const remembered: (Along | null)[] = [null, null]
+ 
++const hillWave: Wave = { value: 0, derivative: 0 }
++
+ const roadLevel = (s: number, seed: number) =>
+   road[0] +
+-  roadCurve(s, swellLayout.span, seed + 499).value * road[1] +
+-  roadHills(s + 129, seed + 951).value * road[2]
++  roadWave(s, swellLayout.span, seed + 499) * road[1] +
++  roadHills(s + 129, seed + 951, hillWave).value * road[2]
+ 
+ const lattice = (x: number, s: number, seed: number) => {
+   const column = Math.floor(x)
+@@ -211,45 +221,42 @@ const alongGlen = (s: number, side: number, seed: number): Along => {
+   const known = remembered[side]
+   if (known && known.s === s && known.seed === seed) return known
+   const sign = side === 0 ? -1 : 1
+-  const coastward = Math.min(1, Math.max(0, 0.5 + roadCurve(s, 2600, seed + 1029).value * sign))
++  const coastward = Math.min(1, Math.max(0, 0.5 + roadWave(s, 2600, seed + 1029) * sign))
+   const across = share((coastward - glen.coastFrom) / glen.coastSpan)
+   const open = share(
+-    (roadCurve(s + 900, 3400, seed + 3307 + side * 59).value - glen.openGate) / glen.openSoft,
++    (roadWave(s + 900, 3400, seed + 3307 + side * 59) - glen.openGate) / glen.openSoft,
+   )
+-  const spur = roadCurve(s + 5, glen.spurLength, seed + 3203 + side * 7).value
++  const spur = roadWave(s + 5, glen.spurLength, seed + 3203 + side * 7)
+   const near =
+     glen.foot +
+-    glen.footWander * (0.5 + 0.5 * roadCurve(s + 17, 900, seed + 3101 + side * 13).value) -
++    glen.footWander * (0.5 + 0.5 * roadWave(s + 17, 900, seed + 3101 + side * 13)) -
+     glen.spur * spur +
+     glen.open * open
+-  const far = glen.far + glen.farWander * roadCurve(s + 41, 1300, seed + 3401 + side * 17).value
++  const far = glen.far + glen.farWander * roadWave(s + 41, 1300, seed + 3401 + side * 17)
+   const standing = share(
+-    (roadCurve(s + 300, 1100, seed + 3511 + side * 23).value - glen.gap) / glen.gapSoft,
++    (roadWave(s + 300, 1100, seed + 3511 + side * 23) - glen.gap) / glen.gapSoft,
+   )
+-  const peak = Math.max(0, roadCurve(s + 50, glen.peakLength, seed + 3607 + side * 31).value)
++  const peak = Math.max(0, roadWave(s + 50, glen.peakLength, seed + 3607 + side * 31))
+   const crest =
+     (glen.height +
+-      glen.heightWander * roadCurve(s + 300, 1500, seed + 3701 + side * 37).value +
++      glen.heightWander * roadWave(s + 300, 1500, seed + 3701 + side * 37) +
+       glen.peak * peak * peak +
+-      glen.shoulder * roadCurve(s + 70, glen.shoulderLength, seed + 3709 + side * 41).value +
++      glen.shoulder * roadWave(s + 70, glen.shoulderLength, seed + 3709 + side * 41) +
+       glen.across * across) *
+     (0.08 + 0.92 * standing) *
+     (1 - glen.moor * open) *
+-    (1 - glen.notch * notch(roadCurve(s + 23, glen.notchLength, seed + 3803 + side).value, 0.1))
++    (1 - glen.notch * notch(roadWave(s + 23, glen.notchLength, seed + 3803 + side), 0.1))
+   const crag =
+     glen.cragLeast +
+     (glen.crag - glen.cragLeast) *
+-      share((roadCurve(s + 130, glen.cragLength, seed + 3851 + side * 43).value + 0.15) / 0.6)
++      share((roadWave(s + 130, glen.cragLength, seed + 3851 + side * 43) + 0.15) / 0.6)
+   const along: Along = {
+     s,
+     seed,
+     foot: near + (far - near) * across,
+     top: roadLevel(s, seed) + crest,
+     crag: crag * (0.4 + 0.6 * standing),
+-    gully: notch(
+-      roadCurve(s + 11, glen.gullyLength, seed + 3907 + side * 3).value,
+-      glen.gullyWidth,
+-    ),
++    gully: notch(roadWave(s + 11, glen.gullyLength, seed + 3907 + side * 3), glen.gullyWidth),
+   }
+   remembered[side] = along
+   return along

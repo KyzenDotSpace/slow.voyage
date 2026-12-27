@@ -1,0 +1,107 @@
+diff --git a/src/game/physics.ts b/src/game/physics.ts
+index f22c7899..74222939 100644
+--- a/src/game/physics.ts
++++ b/src/game/physics.ts
+@@ -526,7 +526,13 @@ export class CarPhysics {
+       gripSteering,
+       this.offroad || this.speed < 0 ? null : this.world.road(this.s).yaw,
+     )
+-    this.trim = selfAligning ? alignment : held
++    const trailShare = Number(process.env.BIKE_TRAIL ?? 0)
++    const trail =
++      settings.vehicle === 'motorcycle' && !sliding && trailShare > 0
++        ? clamp(frontAlignment(this, frontAxle) * trailShare, -gripSteering, gripSteering) *
++          clamp((Math.abs(this.speed) - 8) / 12, 0, 1)
++        : 0
++    this.trim = (selfAligning ? alignment : held) + trail
+     this.suspension.updateSteering(this.steering)
+     const acceleration = solveTires(
+       dt,
+@@ -581,6 +587,7 @@ export class CarPhysics {
+             : settings.steeringAssist,
+         sport:
+           tuning.stability === 'sport' || this.suspension.wheels.some((wheel) => wheel.spinning),
++        rider: settings.vehicle === 'motorcycle',
+       })
+     } else this.stability = 0
+     this.feather = this.suspension.wheels.some((wheel) => wheel.spinning)
+diff --git a/src/game/pilot.ts b/src/game/pilot.ts
+index ba0f2adb..712ba44c 100644
+--- a/src/game/pilot.ts
++++ b/src/game/pilot.ts
+@@ -7,6 +7,7 @@ import { followBraking, following, followLimit } from './following'
+ import { surfaceGrip } from './grip'
+ import { nitroLayout } from './nitro'
+ import { Overtaker, overtaking, turnLength, visibilitySpeed } from './overtake'
++import { visibilityPolicy } from './visibility-policy'
+ import type { CarPhysics, Input } from './physics'
+ import { roadCoordinates } from './road'
+ import { steeringLimit } from './steering'
+@@ -1077,7 +1078,11 @@ export class Pilot {
+     const ceiling = Math.min(
+       reachableSpeed(car.world.settings) *
+         (1 + (charged ? nitroLayout.overspeed * racecraft.boost.headroom : 0)),
+-      this.overtake.watching ? visibilitySpeed(settings.weather) : Number.POSITIVE_INFINITY,
++      visibilityPolicy.ceiling
++        ? visibilityPolicy.ceiling(car, this.overtake.watching)
++        : this.overtake.watching
++          ? visibilitySpeed(settings.weather)
++          : Number.POSITIVE_INFINITY,
+     )
+     this.profile(car, count, ceiling, metrics.brake)
+     for (let i = from; i <= to; i++) line.speed[i] = Math.min(line.speed[i] as number, crawl)
+@@ -1469,7 +1474,9 @@ export class Pilot {
+     offset: number,
+   ) {
+     const rules = racecraft.pursuit
+-    const reach = clamp(rules.base + rules.perSpeed * v, rules.least, rules.most)
++    const preview = Number(process.env.BIKE_PREVIEW ?? 0)
++    const base = clamp(rules.base + rules.perSpeed * v, rules.least, rules.most)
++    const reach = car.world.settings.vehicle === 'motorcycle' && preview ? Math.max(base, v * preview) : base
+     const aim = this.pointAt(travelled + reach)
+     const line = this.line
+     const index = clamp(
+@@ -1496,6 +1503,7 @@ export class Pilot {
+       const limit = this.line.limit / (v * v)
+       curvature = clamp(curvature, -limit, limit)
+     }
++    Reflect.set(this, 'debug', { planned, right, drift, wobble, reach, curvature, offset, count: line.count, aimRight: aimX * Math.cos(car.yaw) + aimS * Math.sin(car.yaw) })
+     return Math.atan(wheelbase * curvature) / steeringLimit(car.speed, car.world.settings.vehicle)
+   }
+ 
+diff --git a/src/game/stability.ts b/src/game/stability.ts
+index 1d8348cd..c98dd5a6 100644
+--- a/src/game/stability.ts
++++ b/src/game/stability.ts
+@@ -46,6 +46,7 @@ export interface StabilityMode {
+   braking?: boolean
+   sport?: boolean
+   assist?: SteeringAssist
++  rider?: boolean
+ }
+ 
+ function loosest(
+@@ -71,7 +72,13 @@ export function stabilize(
+ ) {
+   const speed = Math.abs(state.speed)
+   const tuned = tunedLimits(mode.assist ?? 'strong', speed)
+-  const limits = mode.sport ? loosest(tuned, sportLimits) : tuned
++  const base = mode.sport ? loosest(tuned, sportLimits) : tuned
++  const rider = process.env.RIDER ? JSON.parse(process.env.RIDER) : null
++  const firm = rider && mode.rider ? clamp((speed - rider.from) / rider.span, 0, 1) : 0
++  const limits = { ...base }
++  if (firm > 0)
++    for (const key of ['yawDeadband', 'yawDeadbandShare', 'yawResponse', 'slipAngle', 'slipResponse'] as const)
++      if (rider[key] !== undefined) limits[key] = base[key] + (rider[key] - base[key]) * firm
+   if (speed < limits.minimumSpeed || traction <= 0) return 0
+   const blend = clamp((speed - limits.minimumSpeed) / 4, 0, 1)
+   const yawLimit = (traction * limits.yawMargin) / speed
+diff --git a/src/game/visibility-policy.ts b/src/game/visibility-policy.ts
+new file mode 100644
+index 00000000..a2a7fff9
+--- /dev/null
++++ b/src/game/visibility-policy.ts
+@@ -0,0 +1,3 @@
++import type { CarPhysics } from './physics'
++
++export const visibilityPolicy: { ceiling?: (car: CarPhysics, watching: boolean) => number } = {}

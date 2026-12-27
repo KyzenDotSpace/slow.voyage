@@ -1,0 +1,215 @@
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index b8fa1549..1d479361 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -671,6 +671,7 @@ interface PlantModel {
+   glow: number
+   span: number
+   base: number
++  tallest: number
+ }
+ 
+ export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
+@@ -807,13 +808,15 @@ export class Boulders {
+       for (const part of parts)
+         if (part.material instanceof THREE.MeshStandardMaterial)
+           shadePlant(part.material, box.min.y, box.max.y - box.min.y)
++    const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 0.001)
+     this.models.set(kind, {
+       parts,
+       rock,
+       leafy: kind.leafy === true,
+       glow,
+-      span: Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 0.001),
++      span,
+       base: box.min.y,
++      tallest: (kind.size[1] * (box.max.y - box.min.y)) / span,
+     })
+   }
+   dress(season: Season) {
+@@ -962,6 +965,13 @@ export class Boulders {
+       }
+     return meshes
+   }
++  distantUndergrowth(height: number) {
++    return [...this.pools].flatMap(([model, pair]) =>
++      (model.rock || model.tallest >= height ? [] : [...pair.values()])
++        .filter(({ band }) => band === 'ahead' || band === 'behind')
++        .flatMap(({ meshes }) => meshes),
++    )
++  }
+   private pool(model: PlantModel, band: StoneBand) {
+     let pair = this.pools.get(model)
+     if (!pair) {
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 77c33169..6b230a08 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -2841,7 +2841,7 @@ export class RoadEngine {
+     if (!mirror || this.software || this.settings.quality === 'low') return
+     const unlit = (group: THREE.Object3D) =>
+       group.children.filter((part) => !(part instanceof THREE.Light))
+-    const hidden: THREE.Object3D[] = [...unlit(this.car.group), ...this.terrain.grassCover()]
++    const hidden: THREE.Object3D[] = [...unlit(this.car.group), ...this.terrain.unreflected()]
+     if (this.incoming) hidden.push(...unlit(this.incoming.group))
+     if (this.effects) hidden.push(this.effects.particles.mesh)
+     if (this.life) hidden.push(this.life.group)
+diff --git a/src/game/reflection-probe.test.ts b/src/game/reflection-probe.test.ts
+new file mode 100644
+index 00000000..7b7db80c
+--- /dev/null
++++ b/src/game/reflection-probe.test.ts
+@@ -0,0 +1,109 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { Boulders, type StoneBand } from './boulders'
++import { probeDetail, ReflectionProbe } from './reflection-probe'
++
++const plants = {
++  fern: { rock: false, tallest: 0.6 },
++  bush: { rock: false, tallest: probeDetail.undergrowth - 0.01 },
++  shrub: { rock: false, tallest: probeDetail.undergrowth },
++  snag: { rock: false, tallest: 12 },
++  stone: { rock: true, tallest: 0.7 },
++}
++
++function planted() {
++  const boulders = new Boulders('forest', 'summer')
++  const internal = boulders as unknown as {
++    loaded: boolean
++    models: Map<unknown, unknown>
++    kinds: Record<string, unknown>
++  }
++  internal.loaded = true
++  internal.kinds = {}
++  const add = (kind: string, band: StoneBand) => {
++    const before = new Set(boulders.group.children)
++    boulders.add([{ kind, x: 6, s: 10, yaw: 0, size: 1, radius: 0, rise: 0 }], () => 0, band)
++    const [mesh] = boulders.group.children.filter((child) => !before.has(child))
++    if (!mesh) throw new Error(`${kind} was not planted`)
++    return mesh
++  }
++  for (const [name, look] of Object.entries(plants)) {
++    const model = {
++      ...look,
++      parts: [{ geometry: new THREE.BoxGeometry(), material: new THREE.MeshStandardMaterial() }],
++      leafy: false,
++      glow: 1,
++      span: 1,
++      base: 0,
++    }
++    internal.kinds[name] = model
++    internal.models.set(model, model)
++  }
++  const away = ['ahead', 'behind'] as const
++  const each = (kind: string) => away.map((band) => add(kind, band))
++  return {
++    boulders,
++    low: [...each('fern'), ...each('bush')],
++    kept: [
++      ...each('shrub'),
++      ...each('snag'),
++      ...each('stone'),
++      ...Object.keys(plants).map((kind) => add(kind, 'near')),
++      add('stone', 'loose'),
++    ],
++  }
++}
++
++function stage(watch: () => void) {
++  return {
++    coordinateSystem: THREE.WebGLCoordinateSystem,
++    shadowMap: { autoUpdate: true },
++    xr: { enabled: false },
++    toneMapping: THREE.ACESFilmicToneMapping,
++    getRenderTarget: () => null,
++    setRenderTarget: () => {},
++    render: watch,
++  } as unknown as THREE.WebGLRenderer
++}
++
++test('only undergrowth in the far tiles is listed, never the plants and stones near the car', () => {
++  const { boulders, low, kept } = planted()
++  const listed = boulders.distantUndergrowth(probeDetail.undergrowth)
++  expect(new Set(listed)).toEqual(new Set(low as THREE.InstancedMesh[]))
++  for (const mesh of kept) expect(listed).not.toContain(mesh as THREE.InstancedMesh)
++  boulders.dispose()
++})
++
++test('the listed groups are hidden only while a side of the reflection is drawn', () => {
++  const { boulders, low, kept } = planted()
++  const scene = new THREE.Scene()
++  const ground = new THREE.Mesh()
++  const trees = new THREE.Mesh()
++  const lamp = new THREE.PointLight()
++  scene.add(boulders.group, ground, trees, lamp)
++  const [asleep, ...awake] = low
++  if (!asleep) throw new Error('nothing was planted')
++  asleep.visible = false
++  const probe = new ReflectionProbe(16)
++  let drawn = 0
++  const renderer = stage(() => {
++    drawn++
++    for (const mesh of low) expect(mesh.visible).toBe(false)
++    for (const object of [...kept, ground, trees, lamp]) expect(object.visible).toBe(true)
++  })
++  for (let frame = 0; frame < 12; frame++) {
++    probe.update(
++      renderer,
++      scene,
++      new THREE.Vector3(),
++      boulders.distantUndergrowth(probeDetail.undergrowth),
++      2,
++    )
++    expect(drawn).toBe(Math.floor(frame / 2) + 1)
++    for (const mesh of [...awake, ...kept]) expect(mesh.visible).toBe(true)
++    expect(asleep.visible).toBe(false)
++  }
++  expect(drawn).toBe(6)
++  probe.dispose()
++  boulders.dispose()
++})
+diff --git a/src/game/reflection-probe.ts b/src/game/reflection-probe.ts
+index 208f4c8c..839ac3a9 100644
+--- a/src/game/reflection-probe.ts
++++ b/src/game/reflection-probe.ts
+@@ -1,6 +1,13 @@
+ import * as THREE from 'three'
+ 
+-export const probeDetail = { size: 256, ultra: 512, near: 0.4, far: 1400, lift: 1.05 }
++export const probeDetail = {
++  size: 256,
++  ultra: 512,
++  near: 0.4,
++  far: 1400,
++  lift: 1.05,
++  undergrowth: 1.5,
++}
+ 
+ export function probeFace(frame: number, cadence: number) {
+   return frame % cadence === 0 ? Math.floor(frame / cadence) % 6 : -1
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index bc129bcb..e2890f38 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -65,6 +65,7 @@ import { originAlong, originSteps } from './origin'
+ import { fernGeometry, palmGeometry, palmLayout, palmMaterial } from './palms'
+ import { homesteads } from './parked'
+ import { carFrame, type Driver } from './reactions'
++import { probeDetail } from './reflection-probe'
+ import { roadCoordinates, roadLayout, roadPoint } from './road'
+ import { roadStrip } from './road-mesh'
+ import { fieldDiscs, signAtlas, signBoards, signSilhouette } from './road-signs'
+@@ -1335,6 +1336,12 @@ export class Terrain {
+       if (group.userData.grass instanceof THREE.Object3D) cover.push(group.userData.grass)
+     return cover
+   }
++  unreflected() {
++    return [
++      ...this.grassCover(),
++      ...(this.boulders?.distantUndergrowth(probeDetail.undergrowth) ?? []),
++    ]
++  }
+   shadeAt(x: number, s: number) {
+     const tile = Math.floor(s / groundLayout.tileLength)
+     let open = 1

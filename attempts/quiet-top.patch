@@ -1,0 +1,112 @@
+diff --git a/src/Drive.tsx b/src/Drive.tsx
+index 6d898a54..9b2604b9 100644
+--- a/src/Drive.tsx
++++ b/src/Drive.tsx
+@@ -188,7 +188,7 @@ export function Drive() {
+   return (
+     <main
+       ref={root}
+-      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${panel ? 'panel-open' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''}`}
++      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${panel ? 'panel-open' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''} ${started && state.paused ? 'is-paused' : ''}`}
+       data-controller={state.controller}
+       data-landscape={settings.landscape}
+       data-season={settings.season}
+diff --git a/src/components/Dashboard.tsx b/src/components/Dashboard.tsx
+index b8dddefe..9c64ce01 100644
+--- a/src/components/Dashboard.tsx
++++ b/src/components/Dashboard.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
++import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+ import type { Landscape } from '../game/landscapes'
+ import { type LifetimeStore, odometerFigure, unitLength } from '../game/odometer'
+ import { placeAt } from '../game/places'
+@@ -173,8 +173,6 @@ export function Gauge({
+   )
+ }
+ 
+-export const placeSign = { hold: 5000 }
+-
+ export function PlaceCard({
+   store,
+   units,
+@@ -190,16 +188,8 @@ export function PlaceCard({
+     Math.floor(state.distance / (unitLength(units) / 10)),
+   )
+   const place = placeAt(seed, landscape, (travelled * unitLength(units)) / 10)
+-  const sign = `${place.region}/${place.name}`
+-  const [shown, setShown] = useState(true)
+-  useEffect(() => {
+-    if (!sign) return
+-    setShown(true)
+-    const timer = setTimeout(() => setShown(false), placeSign.hold)
+-    return () => clearTimeout(timer)
+-  }, [sign])
+   return (
+-    <section className="place" aria-label="Where you are" data-shown={shown}>
++    <section className="place" aria-label="Where you are">
+       <span className="place-region">{place.region}</span>
+       <span className="place-row">
+         <span className="place-mark" aria-hidden="true" />
+diff --git a/src/styles.css b/src/styles.css
+index 46d27a52..0d627c1e 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -417,7 +417,10 @@ svg {
+   background: #ffffff59;
+   box-shadow: 0 0 3px #0008;
+ }
+-.drive[data-idle="true"]:not(.panel-open) .hud-actions:not(:focus-within) {
++.hud-tools {
++  transition: opacity 0.6s ease;
++}
++.drive[data-idle="true"]:not(.panel-open) .hud-actions:not(:focus-within) .hud-tools {
+   opacity: 0;
+   pointer-events: none;
+ }
+@@ -430,6 +433,10 @@ svg {
+   opacity: 0;
+   pointer-events: none;
+ }
++.drive[data-directing="true"][data-idle="true"]:not(.panel-open) .hud-actions:not(:focus-within) {
++  opacity: 0;
++  pointer-events: none;
++}
+ :root[data-cursor="hidden"],
+ :root[data-cursor="hidden"] * {
+   cursor: none;
+@@ -442,10 +449,6 @@ svg {
+   color: var(--hud-ink);
+   text-shadow: var(--hud-shadow);
+   pointer-events: none;
+-  transition: opacity 1.2s ease;
+-}
+-.drive .place[data-shown="false"] {
+-  opacity: 0;
+ }
+ .place-region {
+   display: flex;
+@@ -681,6 +684,10 @@ svg {
+ .panel-open .place {
+   opacity: 0.25;
+ }
++.drive.is-paused :is(.place, .minimap, .touch-controls) {
++  opacity: 0;
++  pointer-events: none;
++}
+ .is-garage .place,
+ .is-garage .telemetry,
+ .is-garage .minimap {
+@@ -959,8 +966,10 @@ button.hud-card:active {
+ }
+ @media (max-width: 640px) {
+   .is-driving .hud-cards {
+-    top: auto;
+-    bottom: calc(max(30px, env(safe-area-inset-bottom)) + 250px);
++    top: calc(max(24px, env(safe-area-inset-top)) + 196px);
++  }
++  .hud-card {
++    max-width: calc(100vw - 120px);
+   }
+ }
+ @keyframes card-in {

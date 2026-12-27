@@ -1,0 +1,504 @@
+diff --git a/src/game/field-noise.ts b/src/game/field-noise.ts
+index 78b924cf..488dd0e4 100644
+--- a/src/game/field-noise.ts
++++ b/src/game/field-noise.ts
+@@ -61,6 +61,10 @@ const size = fieldNoiseLayout.size.toFixed(1)
+ const cos = Math.cos(fieldNoiseLayout.turn).toFixed(6)
+ const sin = Math.sin(fieldNoiseLayout.turn).toFixed(6)
+ 
++export function octaveRead(scale: number) {
++  return `texture2D(fieldNoiseMap, (turned * ${scale} + 0.5) / ${size} + originCarry(drift * ${scale})).r`
++}
++
+ export const fieldNoiseShader = `${originShader}
+ const mat2 fieldTurn = mat2(${cos}, ${sin}, -${sin}, ${cos});
+ float fieldGrainAt(vec2 p, vec2 perMetre) {
+@@ -70,10 +74,24 @@ float fieldVariationAt(vec2 p, vec2 perMetre) {
+   vec2 turned = fieldTurn * p;
+   vec2 drift = fieldTurn * perMetre / ${size};
+   return ${fieldNoiseLayout.octaves
+-    .map(
+-      ([scale, weight]) =>
+-        `texture2D(fieldNoiseMap, (turned * ${scale} + 0.5) / ${size} + originCarry(drift * ${scale})).r * ${weight}`,
+-    )
++    .map(([scale, weight]) => `${octaveRead(scale)} * ${weight}`)
+     .join('\n    + ')};
+ }
+ `
++
++export function fieldKeptShader(middle: string, fine: string) {
++  const [coarse, second, third] = fieldNoiseLayout.octaves
++  return `float fieldVariationKept(vec2 p, vec2 perMetre) {
++  vec2 turned = fieldTurn * p;
++  vec2 drift = fieldTurn * perMetre / ${size};
++  float total = ${octaveRead(coarse[0])} * ${coarse[1]};
++  total += ${settled(octaveRead(second[0]), 0.5, middle)} * ${second[1]};
++  total += ${settled(octaveRead(third[0]), 0.5, fine)} * ${third[1]};
++  return total;
++}
++`
++}
++
++export function settled(read: string, mean: number, kept: string) {
++  return `(${kept} > 0.0 ? ${read} * ${kept} + ${mean.toFixed(4)} * (1.0 - ${kept}) : ${mean.toFixed(4)})`
++}
+diff --git a/src/game/ground-settle.test.ts b/src/game/ground-settle.test.ts
+new file mode 100644
+index 00000000..8705da05
+--- /dev/null
++++ b/src/game/ground-settle.test.ts
+@@ -0,0 +1,190 @@
++import { afterAll, beforeAll, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { fieldNoisePixels, fieldNoiseShader, settled } from './field-noise'
++import { groundSettle, MeadowMaterial, rockShares, settledAxes, settleKept } from './ground'
++import { landscapeIds } from './landscapes'
++import { defaults } from './world'
++
++beforeAll(() => {
++  Reflect.set(globalThis, 'document', {
++    createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
++  })
++})
++
++afterAll(() => {
++  Reflect.deleteProperty(globalThis, 'document')
++})
++
++function compiled(settings = defaults, software = false, corridor?: MeadowMaterial) {
++  const material = new MeadowMaterial(new THREE.Texture(), settings, software, corridor)
++  const shader = {
++    uniforms: {} as Record<string, THREE.IUniform>,
++    vertexShader: THREE.ShaderLib.standard.vertexShader,
++    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
++  } as unknown as THREE.WebGLProgramParametersWithUniforms
++  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
++  return { material, shader, source: shader.fragmentShader }
++}
++
++function balanced(source: string) {
++  const open: string[] = []
++  const pairs: Record<string, string> = { ')': '(', '}': '{', ']': '[' }
++  for (const letter of source) {
++    if ('({['.includes(letter)) open.push(letter)
++    else if (letter in pairs && open.pop() !== pairs[letter]) return false
++  }
++  return open.length === 0
++}
++
++const bands = [groundSettle.fine, groundSettle.broad, groundSettle.rubble]
++
++test('settling keeps everything up close, nothing far away and has no step or corner between', () => {
++  for (const band of bands) {
++    const [from, to] = band
++    for (let reach = 0; reach <= from; reach++) expect(settleKept(reach, band)).toBe(1)
++    for (let reach = to; reach < 4000; reach += 10) expect(settleKept(reach, band)).toBe(0)
++    expect(settleKept((from + to) / 2, band)).toBeCloseTo(0.5, 9)
++    const step = (to - from) / 200
++    let last = 1
++    let slope = 0
++    for (let reach = from; reach <= to + step; reach += step) {
++      const kept = settleKept(reach, band)
++      expect(kept).toBeLessThanOrEqual(last)
++      const next = last - kept
++      expect(next).toBeLessThan(0.008)
++      expect(Math.abs(next - slope)).toBeLessThan(0.0003)
++      last = kept
++      slope = next
++    }
++  }
++})
++
++test('every band is wide enough that a car at speed crosses it in more than half a second', () => {
++  for (const [from, to] of bands) expect(to - from).toBeGreaterThanOrEqual(60)
++  expect(groundSettle.fine[1]).toBeLessThan(groundSettle.broad[0])
++  expect(groundSettle.fine[0]).toBeGreaterThan(80)
++})
++
++test('a settled lookup returns the lookup itself near and its mean far away', () => {
++  const run = (kept: number, read: number) =>
++    new Function('kept', 'read', `return ${settled('read', 0.5, 'kept')}`)(kept, read)
++  for (const read of [0, 0.1, 1 / 3, 0.7, 1]) {
++    expect(run(1, read)).toBe(read)
++    expect(run(0, read)).toBe(0.5)
++    expect(run(1e-6, read)).toBeCloseTo(0.5, 5)
++  }
++})
++
++test('noise settles on the mean its own smallest mip holds', () => {
++  for (const seed of [1, 42, 99]) {
++    const pixels = fieldNoisePixels(seed)
++    const mean = pixels.reduce((sum, value) => sum + value, 0) / pixels.length / 255
++    expect(Math.abs(mean - 0.5)).toBeLessThan(0.01)
++  }
++})
++
++test('rock keeps every facing near and narrows to one far away without a seam', () => {
++  const directions: [number, number, number][] = []
++  for (let pitch = 0; pitch <= 90; pitch++)
++    for (let yaw = 0; yaw <= 90; yaw++) {
++      const up = (pitch * Math.PI) / 180
++      const turn = (yaw * Math.PI) / 180
++      directions.push([Math.cos(up) * Math.cos(turn), Math.sin(up), Math.cos(up) * Math.sin(turn)])
++    }
++  let single = 0
++  for (const direction of directions) {
++    const shares = rockShares(...direction)
++    expect(settledAxes(shares, 1)).toEqual(shares)
++    const far = settledAxes(shares, 0)
++    expect(far.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 9)
++    for (const [axis, share] of far.entries())
++      expect(Math.abs(share - (shares[axis] ?? 0))).toBeLessThan(0.15)
++    if (far.filter((share) => share > 0).length === 1) single++
++  }
++  expect(single / directions.length).toBeGreaterThan(0.7)
++  expect(settledAxes([1 / 3, 1 / 3, 1 / 3], 0)[0]).toBeCloseTo(1 / 3, 9)
++  let last = settledAxes(rockShares(1, 0, 0), 0)
++  for (let turn = 0; turn <= Math.PI / 2; turn += 0.001) {
++    const next = settledAxes(rockShares(Math.cos(turn), 0, Math.sin(turn)), 0)
++    for (const [axis, share] of next.entries())
++      expect(Math.abs(share - (last[axis] ?? 0))).toBeLessThan(0.02)
++    last = next
++  }
++})
++
++test('the shader uses the same bands and axis cut as the tested functions', () => {
++  const { source } = compiled()
++  const band = ([from, to]: readonly [number, number]) =>
++    `1.0 - smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, fieldReach);`
++  expect(source).toContain(`fieldFineKept = ${band(groundSettle.fine)}`)
++  expect(source).toContain(`fieldBroadKept = ${band(groundSettle.broad)}`)
++  expect(source).toContain(`float screeKept = ${band(groundSettle.rubble)}`)
++  expect(source).toContain(
++    `rockAxes = max(rockWeights - ${groundSettle.axis.toFixed(2)} * (1.0 - fieldFineKept), vec3(0.0));`,
++  )
++})
++
++test('near ground makes the same lookups at the same scales with untouched rock weights', () => {
++  const { source } = compiled()
++  expect(source).toContain('vec3 rockAxes = rockWeights;\nif (fieldFineKept < 1.0) {')
++  for (const axis of ['X', 'Y', 'Z']) {
++    const part = axis.toLowerCase()
++    expect(source).toContain(
++      `if (rockAxes.${part} > 0.0) rockTexture += rockMapAt(fieldRockColorMap, rockUv${axis}, rockRate${axis}) * rockAxes.${part};`,
++    )
++    expect(source).toContain(
++      `if (rockAxes.${part} > 0.0) rockNormal += getTangentFrame(-vViewPosition, nonPerturbedNormal, rockUv${axis}) * (rockReliefAt(rockUv${axis}, rockRate${axis}) * 2.0 - 1.0) * rockAxes.${part};`,
++    )
++  }
++  for (const lookup of [
++    'fieldDetailMap, fieldPosition * 0.42 +',
++    'fieldDetailMap, fieldPosition * 0.11 +',
++    'fieldDetailMap, fieldPosition * 0.031 +',
++    'fieldDetailMap, fieldPosition * 0.19 +',
++    'fieldDetailMap, fieldPosition * 1.90 +',
++    'fieldVariationKept(fieldPosition * 11.0 +',
++    'fieldVariationKept(fieldPosition * 80.0,',
++    'fieldVariationAt(fieldPosition * 4.0,',
++    'fieldGrainAt(fieldPosition * 3.70,',
++    'fieldGrainAt(fieldPosition * 13.0,',
++    'fieldGrainAt(fieldPosition * 9.0,',
++    'fieldGrainAt(fieldPosition * 2.9 +',
++    'fieldGrainAt(fieldPosition*2.65,',
++  ])
++    expect(source.split(lookup).length - 1).toBe(1)
++  const plain = fieldNoiseShader.slice(fieldNoiseShader.indexOf('float fieldVariationAt'))
++  const kept = source.slice(source.indexOf('float fieldVariationKept'))
++  for (const read of plain.match(/texture2D\(fieldNoiseMap, .*\)\.r/g) ?? [])
++    expect(kept.slice(0, kept.indexOf('\n}'))).toContain(read)
++})
++
++test('distances are known before anything asks how much detail to keep', () => {
++  const { source } = compiled()
++  const body = source.slice(source.indexOf('void main()'))
++  const set = body.indexOf('fieldBroadKept = 1.0 - smoothstep')
++  expect(set).toBeGreaterThan(-1)
++  for (const use of ['fieldVariationKept(', 'fieldFineKept >', 'fieldBroadKept >', 'rockMapAt('])
++    expect(body.indexOf(use)).toBeGreaterThan(set)
++})
++
++test('settling adds no program, define or uniform and leaves every shader well formed', () => {
++  const summer = compiled()
++  const software = compiled(defaults, true)
++  const open = compiled(defaults, false, summer.material)
++  expect(software.source).toBe(summer.source)
++  expect(open.source).toBe(summer.source)
++  expect(Object.keys(summer.material.defines ?? {})).toEqual(['STANDARD'])
++  expect(Object.keys(open.material.defines ?? {}).sort()).toEqual(['FIELD_OPEN', 'STANDARD'])
++  expect(Object.keys(summer.shader.uniforms).some((name) => /settle|kept/i.test(name))).toBe(false)
++  for (const landscape of landscapeIds)
++    for (const season of ['summer', 'winter'] as const)
++      expect(compiled({ ...defaults, landscape, season }).source).toBe(summer.source)
++  expect(balanced(summer.source)).toBe(true)
++  expect(summer.source).not.toMatch(/undefined|NaN|\$\{/)
++})
++
++test('the ragged edge of sheer rock is only looked up while distance leaves it any weight', () => {
++  const { source } = compiled()
++  expect(source).toContain('float sheerRag = sheerDistant < 1.0 ? fieldVariationAt(')
++  expect(source).toMatch(/sheerRag \* [\d.]+ \* \(1\.0 - sheerDistant\)/)
++})
+diff --git a/src/game/ground.ts b/src/game/ground.ts
+index 69870ca8..780911d8 100644
+--- a/src/game/ground.ts
++++ b/src/game/ground.ts
+@@ -1,6 +1,12 @@
+ import * as THREE from 'three'
+ import { boreReach, type Crossing, crossingAt, crossingLayout, crossingSpan } from './crossings'
+-import { fieldNoiseLayout, fieldNoisePixels, fieldNoiseShader } from './field-noise'
++import {
++  fieldKeptShader,
++  fieldNoiseLayout,
++  fieldNoisePixels,
++  fieldNoiseShader,
++  settled,
++} from './field-noise'
+ import { sharpness } from './graphics'
+ import { groundLayout, groundOffsets } from './ground-grid'
+ import { landscapeProfiles, seasonLook } from './landscapes'
+@@ -278,6 +284,32 @@ export function rockShares(x: number, y: number, z: number) {
+   return shares.map((share) => share / total)
+ }
+ 
++export const groundSettle = {
++  fine: [90, 150],
++  broad: [320, 520],
++  rubble: [160, 220],
++  axis: 0.02,
++  grain: 0.6129,
++  stone: 0.5214,
++  relief: [0.4998, 0.502, 0.9752],
++} as const
++
++export function settleKept(reach: number, [from, to]: readonly [number, number]) {
++  const along = clamp((reach - from) / (to - from), 0, 1)
++  return 1 - along * along * (3 - 2 * along)
++}
++
++export function settledAxes(shares: readonly number[], kept: number) {
++  if (kept >= 1) return [...shares]
++  const trimmed = shares.map((share) => Math.max(share - groundSettle.axis * (1 - kept), 0))
++  const total = trimmed.reduce((sum, share) => sum + share, 0)
++  return trimmed.map((share) => share / total)
++}
++
++function keptShader([from, to]: readonly [number, number]) {
++  return `1.0 - smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, fieldReach)`
++}
++
+ export function groundTexture() {
+   const canvas = document.createElement('canvas')
+   canvas.width = canvas.height = 256
+@@ -676,13 +708,24 @@ float stoneAt(vec2 uv) {
+   return clamp(texture2D(fieldStoneMap, uv).g * ${(1 / stoneMean / 2).toFixed(3)}, 0.0, 1.0);
+ }
+ float fieldRockFar = 0.0;
+-vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre) {
+-  vec3 surface = texture2D(surfaceMap, uv + originCarry(perMetre)).rgb;
++float fieldFineKept = 1.0;
++float fieldBroadKept = 1.0;
++${fieldKeptShader('fieldBroadKept', 'fieldFineKept')}
++vec3 rockLayersAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre, vec3 surface) {
+   if (fieldRockLayers > 1.0) {
+     if (fieldRockFar < 1.0) surface = mix(surface, texture2D(surfaceMap, uv * 2.13 + vec2(0.27, 0.69) + originCarry(perMetre * 2.13)).rgb, 0.35 * (1.0 - fieldRockFar));
+     if (fieldRockFar > 0.0) surface = mix(surface, texture2D(surfaceMap, uv * ${rockFacing.farScale.toFixed(2)} + vec2(0.61, 0.13) + originCarry(perMetre * ${rockFacing.farScale.toFixed(2)})).rgb, ${rockFacing.farShare.toFixed(2)} * fieldRockFar);
+   }
+   return surface;
++}
++vec3 rockMapAt(sampler2D surfaceMap, vec2 uv, vec2 perMetre) {
++  return rockLayersAt(surfaceMap, uv, perMetre, texture2D(surfaceMap, uv + originCarry(perMetre)).rgb);
++}
++vec3 rockReliefAt(vec2 uv, vec2 perMetre) {
++  float kept = fieldRockLayers > 1.0 ? fieldBroadKept : 1.0;
++  vec3 surface = ${vector(groundSettle.relief)} * (1.0 - kept);
++  if (kept > 0.0) surface += texture2D(fieldRockMap, uv + originCarry(perMetre)).rgb * kept;
++  return rockLayersAt(fieldRockMap, uv, perMetre, surface);
+ }`,
+       )
+       shader.fragmentShader = shader.fragmentShader.replace(
+@@ -697,6 +740,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, fieldDryGrass * sampledDiffuseColor.rgb
+ diffuseColor.rgb *= mix(vec3(1.0), fieldMeadowShade, fieldMeadowAt(fieldPosition, vec2(0.0, 1.0)));
+ diffuseColor.rgb *= 0.78 + fieldVariation * 0.4;
+ float fieldReach = length(vViewPosition);
++fieldFineKept = ${keptShader(groundSettle.fine)};
++fieldBroadKept = ${keptShader(groundSettle.broad)};
+ float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;
+ float fieldFar = smoothstep(30.0, 90.0, fieldReach) * (1.0 - smoothstep(260.0, 520.0, fieldReach)) * fieldDetail;
+ #ifndef FIELD_PLAIN
+@@ -710,7 +755,7 @@ if (fieldFar > 0.0) {
+ #endif
+ float fieldDrift = fieldVariationAt(fieldPosition * 0.13 + vec2(17.3, 61.9), vec2(0.0, 0.13));
+ diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldDrift);
+-diffuseColor.rgb *= 0.93 + fieldVariationAt(fieldPosition * 11.0 + vec2(3.1, 8.7), vec2(0.0, 11.0)) * 0.14;
++diffuseColor.rgb *= 0.93 + fieldVariationKept(fieldPosition * 11.0 + vec2(3.1, 8.7), vec2(0.0, 11.0)) * 0.14;
+ float fieldLush = smoothstep(0.3, 0.7, fieldVariationAt(fieldPosition * 0.021 + vec2(140.2, 9.4), vec2(0.0, 0.021)));
+ diffuseColor.rgb *= mix(vec3(1.08, 0.98, 0.8), vec3(0.9, 1.0, 0.93), fieldLush);
+ float fieldAfar = smoothstep(${meadowSpread.afar[0].toFixed(1)}, ${meadowSpread.afar[1].toFixed(1)}, fieldReach);
+@@ -752,13 +797,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * sampledDiffuseColor.rgb * 1
+ #ifndef FIELD_PLAIN
+ if (fieldSand > 0.0) {
+   float sandNear = 1.0 - smoothstep(${sandLook.rippleNear.toFixed(1)}, ${sandLook.rippleFar.toFixed(1)}, fieldReach);
+-  float sandPhase = dot(fieldPosition, vec2(0.8, 0.6)) * ${sandLook.rippleFrequency.toFixed(1)} + originPhase(0.6 * ${sandLook.rippleFrequency.toFixed(1)})
+-    + fieldVariationAt(fieldPosition * 9.0 + vec2(3.0, 77.0), vec2(0.0, 9.0)) * 6.0 + fieldClump * 9.0;
+-  float sandOpen = sandNear * (1.0 - fieldScrub) * (1.0 - smoothstep(0.2, 0.45, fieldSlope))
+-    * (1.0 - smoothstep(0.5, 1.8, fwidth(sandPhase))) * fieldSand;
+-  float sandCrest = sin(sandPhase) * 0.5 + 0.5;
+-  sandRelief = sandCrest * sandCrest * sandOpen;
+-  diffuseColor.rgb *= 1.0 - (1.0 - sandCrest) * sandOpen * 0.09;
++  if (sandNear > 0.0) {
++    float sandPhase = dot(fieldPosition, vec2(0.8, 0.6)) * ${sandLook.rippleFrequency.toFixed(1)} + originPhase(0.6 * ${sandLook.rippleFrequency.toFixed(1)})
++      + fieldVariationAt(fieldPosition * 9.0 + vec2(3.0, 77.0), vec2(0.0, 9.0)) * 6.0 + fieldClump * 9.0;
++    float sandOpen = sandNear * (1.0 - fieldScrub) * (1.0 - smoothstep(0.2, 0.45, fieldSlope))
++      * (1.0 - smoothstep(0.5, 1.8, fwidth(sandPhase))) * fieldSand;
++    float sandCrest = sin(sandPhase) * 0.5 + 0.5;
++    sandRelief = sandCrest * sandCrest * sandOpen;
++    diffuseColor.rgb *= 1.0 - (1.0 - sandCrest) * sandOpen * 0.09;
++  }
+   float sandLee = dot(normalize(fieldNormal.xz + vec2(1e-4)), vec2(0.8, 0.6)) * smoothstep(0.02, 0.2, fieldSlope);
+   diffuseColor.rgb *= 1.0 + sandLee * 0.07 * fieldSand;
+   float sandLitter = fieldScrub * (1.0 - smoothstep(60.0, 240.0, fieldReach)) * fieldSand;
+@@ -767,9 +814,10 @@ if (fieldSand > 0.0) {
+   diffuseColor.rgb *= mix(vec3(0.93, 0.91, 0.88), vec3(1.07, 1.05, 1.0), sandDrift) * fieldSand + (1.0 - fieldSand);
+ }
+ if (fieldScree > 0.0) {
+-  float screeGrain = texture2D(fieldDetailMap, fieldPosition * 0.19 + vec2(0.71, 0.23) + originCarry(vec2(0.0, 0.19))).g;
+-  float screeStone = fieldGrainAt(fieldPosition * 2.9 + vec2(3.0, 41.0), vec2(0.0, 2.9));
+-  float screeRubble = fieldReach < 220.0 ? stoneAt(fieldPosition * 0.07 + originCarry(vec2(0.0, 0.07))) : 0.5;
++  float screeGrain = ${settled(`texture2D(fieldDetailMap, fieldPosition * 0.19 + vec2(0.71, 0.23) + originCarry(vec2(0.0, 0.19))).g`, groundSettle.grain, 'fieldBroadKept')};
++  float screeStone = ${settled(`fieldGrainAt(fieldPosition * 2.9 + vec2(3.0, 41.0), vec2(0.0, 2.9))`, 0.5, 'fieldBroadKept')};
++  float screeKept = ${keptShader(groundSettle.rubble)};
++  float screeRubble = ${settled('stoneAt(fieldPosition * 0.07 + originCarry(vec2(0.0, 0.07)))', groundSettle.stone, 'screeKept')};
+   vec3 screeTone = mix(fieldSoil, fieldRock, smoothstep(0.35, 0.75, screeStone) * 0.6) * sampledDiffuseColor.rgb * (0.5 + screeGrain * 0.45 + screeRubble * 0.5);
+   diffuseColor.rgb = mix(diffuseColor.rgb, screeTone, fieldScree * (0.45 + screeGrain * 0.5));
+ }
+@@ -794,13 +842,18 @@ vec3 sheerGround = diffuseColor.rgb;
+ if (fieldSheer < 1.0) {
+   float sheerDistant = smoothstep(${sheerLook.near.toFixed(1)}, ${sheerLook.far.toFixed(1)}, fieldReach);
+   float sheerEdge = fieldSheer - ${sheerLook.farDrop.toFixed(2)} * sheerDistant;
+-  float sheerRag = fieldVariationAt(fieldPosition * ${sheerLook.ragScale.toFixed(2)} + vec2(fieldHeight * 0.7, 5.3), vec2(0.0, ${sheerLook.ragScale.toFixed(2)})) - 0.5;
++  float sheerRag = sheerDistant < 1.0 ? fieldVariationAt(fieldPosition * ${sheerLook.ragScale.toFixed(2)} + vec2(fieldHeight * 0.7, 5.3), vec2(0.0, ${sheerLook.ragScale.toFixed(2)})) - 0.5 : 0.0;
+   sheerFace = smoothstep(sheerEdge - ${sheerLook.soft.toFixed(2)}, sheerEdge, fieldSlope + sheerRag * ${sheerLook.rag.toFixed(2)} * (1.0 - sheerDistant));
+   sheerFar = sheerFace * sheerDistant;
+ }
+ rockBlend = max(rockBlend, sheerFace);
+ vec3 rockWeights = pow(abs(normalize(fieldNormal)), vec3(${rockFacing.sharpness.toFixed(1)}));
+ rockWeights /= dot(rockWeights, vec3(1.0));
++vec3 rockAxes = rockWeights;
++if (fieldFineKept < 1.0) {
++  rockAxes = max(rockWeights - ${groundSettle.axis.toFixed(2)} * (1.0 - fieldFineKept), vec3(0.0));
++  rockAxes /= dot(rockAxes, vec3(1.0));
++}
+ vec2 rockUvX = vec2(0.0);
+ vec2 rockUvY = vec2(0.0);
+ vec2 rockUvZ = vec2(0.0);
+@@ -809,7 +862,7 @@ const vec2 rockRateY = vec2(0.0, 1.0 / 3.6);
+ const vec2 rockRateZ = vec2(0.0);
+ if (rockBlend > 0.0) {
+   fieldRockFar = smoothstep(${rockFacing.farFrom.toFixed(1)}, ${rockFacing.farTo.toFixed(1)}, fieldReach);
+-  float rockGrain = fieldVariationAt(fieldPosition * 80.0, vec2(0.0, 80.0));
++  float rockGrain = fieldVariationKept(fieldPosition * 80.0, vec2(0.0, 80.0));
+   float rockWarp = (fieldVariationAt(fieldPosition * 4.0, vec2(0.0, 4.0)) - 0.5) * 0.2;
+   rockUvX = vec2(fieldPosition.y, fieldHeight) / 3.6 + rockWarp;
+   rockUvY = fieldPosition / 3.6 + rockWarp;
+@@ -825,9 +878,10 @@ if (rockBlend > 0.0) {
+   }
+   vec3 rockAlbedo = vec3(0.2314, 0.1465, 0.0838);
+   if (sheerFar < ${sheerLook.bare.toFixed(3)}) {
+-    vec3 rockTexture = rockMapAt(fieldRockColorMap, rockUvX, rockRateX) * rockWeights.x
+-      + rockMapAt(fieldRockColorMap, rockUvY, rockRateY) * rockWeights.y
+-      + rockMapAt(fieldRockColorMap, rockUvZ, rockRateZ) * rockWeights.z;
++    vec3 rockTexture = vec3(0.0);
++    if (rockAxes.x > 0.0) rockTexture += rockMapAt(fieldRockColorMap, rockUvX, rockRateX) * rockAxes.x;
++    if (rockAxes.y > 0.0) rockTexture += rockMapAt(fieldRockColorMap, rockUvY, rockRateY) * rockAxes.y;
++    if (rockAxes.z > 0.0) rockTexture += rockMapAt(fieldRockColorMap, rockUvZ, rockRateZ) * rockAxes.z;
+     rockAlbedo = mix(rockTexture, rockAlbedo, sheerFar);
+   }
+   float earthBlend = cutFace * (1.0 - smoothstep(0.3, 0.75, fieldSlope)) * bankPatch;
+@@ -918,13 +972,13 @@ if (fieldRoadDistance < ${vergeReach.toFixed(2)}) {
+   float gravelAlong = -fieldPosition.y;
+   float gravelWidth = ${verge.width.toFixed(2)} + ${verge.wander.toFixed(2)} * (0.5 + 0.5 * sin(gravelAlong * 0.9 + originPhase(-0.9) + sin(gravelAlong * 0.23 + originPhase(-0.23)) * 2.0));
+   float gravelRag = fieldGrainAt(fieldPosition * ${verge.ragScale.toFixed(2)}, vec2(0.0, ${verge.ragScale.toFixed(2)})) - 0.5;
+-  float gravelFray = fieldGrainAt(fieldPosition * ${verge.frayScale.toFixed(2)}, vec2(0.0, ${verge.frayScale.toFixed(2)})) - 0.5;
+-  float gravelTuft = fieldGrainAt(fieldPosition * ${verge.tuftScale.toFixed(1)}, vec2(0.0, ${verge.tuftScale.toFixed(1)})) - 0.5;
++  float gravelFray = ${settled(`fieldGrainAt(fieldPosition * ${verge.frayScale.toFixed(2)}, vec2(0.0, ${verge.frayScale.toFixed(2)}))`, 0.5, 'fieldBroadKept')} - 0.5;
++  float gravelTuft = ${settled(`fieldGrainAt(fieldPosition * ${verge.tuftScale.toFixed(1)}, vec2(0.0, ${verge.tuftScale.toFixed(1)}))`, 0.5, 'fieldFineKept')} - 0.5;
+   float gravelEdge = fieldRoadDistance + gravelRag * ${verge.rag.toFixed(2)} + gravelFray * ${verge.fray.toFixed(2)} + gravelTuft * ${verge.tuft.toFixed(2)} - gravelWidth;
+   float gravelBlend = 1.0 - smoothstep(-0.07, 0.09, gravelEdge);
+-  float gravelGrain = texture2D(fieldDetailMap, fieldPosition * ${verge.grainScale.toFixed(2)} + originCarry(vec2(0.0, ${verge.grainScale.toFixed(2)}))).g;
+-  float gravelStone = fieldGrainAt(fieldPosition * ${verge.stoneScale.toFixed(1)}, vec2(0.0, ${verge.stoneScale.toFixed(1)}));
+-  float gravelPebble = stoneAt(fieldPosition * ${verge.pebbleScale.toFixed(2)} + originCarry(vec2(0.0, ${verge.pebbleScale.toFixed(2)})));
++  float gravelGrain = ${settled(`texture2D(fieldDetailMap, fieldPosition * ${verge.grainScale.toFixed(2)} + originCarry(vec2(0.0, ${verge.grainScale.toFixed(2)}))).g`, groundSettle.grain, 'fieldFineKept')};
++  float gravelStone = ${settled(`fieldGrainAt(fieldPosition * ${verge.stoneScale.toFixed(1)}, vec2(0.0, ${verge.stoneScale.toFixed(1)}))`, 0.5, 'fieldFineKept')};
++  float gravelPebble = ${settled(`stoneAt(fieldPosition * ${verge.pebbleScale.toFixed(2)} + originCarry(vec2(0.0, ${verge.pebbleScale.toFixed(2)})))`, groundSettle.stone, 'fieldBroadKept')};
+   float gravelDirt = smoothstep(0.35, 0.7, fieldVariationAt(fieldPosition * 3.1 + vec2(23.0, 5.0), vec2(0.0, 3.1)));
+   vec3 gravelTone = mix(fieldGravel * ${verge.tone.toFixed(2)}, fieldSoil * 0.8, 0.12 + gravelDirt * 0.55) * (1.0 + fieldSand * ${verge.sandLift.toFixed(2)}) * sampledDiffuseColor.rgb
+     * (${(1 - verge.grain / 2).toFixed(2)} + gravelGrain * ${verge.grain.toFixed(2)})
+@@ -1070,7 +1124,7 @@ if (fieldUndergrowth > 0.0) {
+ }
+ float fieldHeightWidth = fwidth(fieldHeight);
+ if (fieldHeight < 1.4) {
+-  float bankPebble=fieldGrainAt(fieldPosition*2.65,vec2(0.0,2.65));
++  float bankPebble=${settled(`fieldGrainAt(fieldPosition*2.65,vec2(0.0,2.65))`, 0.5, 'fieldBroadKept')};
+   float silt=(1.0-smoothstep(0.08,0.75,fieldHeight+(fieldVariation-0.5)*0.89+(bankPebble-0.5)*0.23));
+   diffuseColor.rgb=mix(diffuseColor.rgb,mix(fieldSoil,fieldRock,bankPebble)*(0.63+bankPebble*0.54),silt*0.8);
+   float shoreWet = (1.0 - smoothstep(0.04, 0.85 + fieldVariation * 0.5, fieldHeight)) * step(-0.4, fieldHeight);
+@@ -1117,7 +1171,7 @@ reflectedLight.indirectDiffuse *= farSky;`,
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <normal_fragment_maps>',
+         `#ifdef USE_BUMPMAP
+-normal = perturbNormalArb(-vViewPosition, normal, dHdxy_fwd(), faceDirection);
++if (fieldFineKept > 0.0) normal = perturbNormalArb(-vViewPosition, normal, dHdxy_fwd() * fieldFineKept, faceDirection);
+ if (sandRelief > 0.0) {
+   float sandHeight = sandRelief * ${sandLook.rippleHeight.toFixed(4)};
+   normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(sandHeight), dFdy(sandHeight)), faceDirection);
+@@ -1128,10 +1182,11 @@ if (fieldFarBump > 0.5) normal = perturbNormalArb(-vViewPosition, normal, farSlo
+ #endif
+ #ifdef USE_NORMALMAP_TANGENTSPACE
+ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
+-  vec3 rockNormalX = getTangentFrame(-vViewPosition, nonPerturbedNormal, rockUvX) * (rockMapAt(fieldRockMap, rockUvX, rockRateX) * 2.0 - 1.0);
+-  vec3 rockNormalY = getTangentFrame(-vViewPosition, nonPerturbedNormal, rockUvY) * (rockMapAt(fieldRockMap, rockUvY, rockRateY) * 2.0 - 1.0);
+-  vec3 rockNormalZ = getTangentFrame(-vViewPosition, nonPerturbedNormal, rockUvZ) * (rockMapAt(fieldRockMap, rockUvZ, rockRateZ) * 2.0 - 1.0);
+-  vec3 rockNormal = normalize(rockNormalX * rockWeights.x + rockNormalY * rockWeights.y + rockNormalZ * rockWeights.z);
++  vec3 rockNormal = vec3(0.0);
++  if (rockAxes.x > 0.0) rockNormal += getTangentFrame(-vViewPosition, nonPerturbedNormal, rockUvX) * (rockReliefAt(rockUvX, rockRateX) * 2.0 - 1.0) * rockAxes.x;
++  if (rockAxes.y > 0.0) rockNormal += getTangentFrame(-vViewPosition, nonPerturbedNormal, rockUvY) * (rockReliefAt(rockUvY, rockRateY) * 2.0 - 1.0) * rockAxes.y;
++  if (rockAxes.z > 0.0) rockNormal += getTangentFrame(-vViewPosition, nonPerturbedNormal, rockUvZ) * (rockReliefAt(rockUvZ, rockRateZ) * 2.0 - 1.0) * rockAxes.z;
++  rockNormal = normalize(rockNormal);
+   normal = normalize(mix(normal, rockNormal, rockBlend * (1.0 - sheerFar)));
+ }
+ #endif`,
+diff --git a/src/game/shore.test.ts b/src/game/shore.test.ts
+index 0ac4ef24..af66ab09 100644
+--- a/src/game/shore.test.ts
++++ b/src/game/shore.test.ts
+@@ -101,7 +101,9 @@ test('the software ground skips its bump and close detail lookups without changi
+   expect(plain.shader.fragmentShader).toMatch(
+     /#ifndef FIELD_PLAIN\nif \(fieldClose > 0\.0\) \{\n {2}float fieldGrain/,
+   )
+-  expect(plain.shader.fragmentShader).toMatch(/#ifdef USE_BUMPMAP\nnormal = perturbNormalArb/)
++  expect(plain.shader.fragmentShader).toMatch(
++    /#ifdef USE_BUMPMAP\nif \(fieldFineKept > 0\.0\) normal = perturbNormalArb/,
++  )
+   Reflect.deleteProperty(globalThis, 'document')
+ })
+ 
+@@ -128,8 +130,8 @@ test('rock, bank, gravel and shore lookups run only where they can show', () =>
+   inside('if (cutFace > 0.0) {', 'bankPatch = fieldVariationAt')
+   inside('if (rockBlend > 0.0) {', 'rockMapAt(fieldRockColorMap, rockUvX, rockRateX)')
+   inside(
+-    `if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {\n  vec3 rockNormalX`,
+-    'rockMapAt(fieldRockMap, rockUvX, rockRateX)',
++    `if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {\n  vec3 rockNormal`,
++    'rockReliefAt(rockUvX, rockRateX)',
+   )
+   inside(
+     `if (sheerFar < ${sheerLook.bare.toFixed(3)}) {`,
+@@ -184,7 +186,7 @@ test('the gravel shoulder ends where the roadside grass begins and is stony rath
+   expect(source).toContain(
+     `float gravelWidth = ${verge.width.toFixed(2)} + ${verge.wander.toFixed(2)} * (0.5 + 0.5 * sin(gravelAlong * 0.9 + originPhase(-0.9) + sin(gravelAlong * 0.23 + originPhase(-0.23)) * 2.0))`,
+   )
+-  expect(source).toContain('float gravelPebble = stoneAt(')
++  expect(source).toMatch(/float gravelPebble = .*stoneAt\(/)
+   expect(source).toContain('float gravelApron')
+   expect(verge.tone).toBeLessThan(0.85)
+   expect(source.indexOf('float gravelApron')).toBeLessThan(

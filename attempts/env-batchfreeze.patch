@@ -1,0 +1,96 @@
+diff --git a/src/game/section-batch.test.ts b/src/game/section-batch.test.ts
+index ec82a3f4..ace52464 100644
+--- a/src/game/section-batch.test.ts
++++ b/src/game/section-batch.test.ts
+@@ -290,3 +290,34 @@ test('far along the road the batch sits near the car, so each section keeps a sm
+     expect(world.elements[14]).toBeCloseTo(must(meshes[0]).matrixWorld.elements[14] ?? 0, 6)
+   }
+ })
++
++test('a section that stays put is placed once, and placed again only when it or the anchor moves', () => {
++  const scene = new THREE.Scene()
++  const batch = new SectionBatch(scene)
++  const road = new THREE.MeshStandardMaterial({ name: 'road' })
++  const sections = [0, 120, 240].map((start) => section(scene, batch, start, [road]))
++  batch.update()
++  const drawn = must(batch.drawn[0])
++  let placed = 0
++  const setMatrixAt = drawn.setMatrixAt.bind(drawn)
++  drawn.setMatrixAt = (id, matrix) => {
++    placed++
++    return setMatrixAt(id, matrix)
++  }
++  const composed = sections.flatMap(({ meshes }) => meshes).map((mesh) => mesh.matrixAutoUpdate)
++  expect(composed).toEqual([false, false, false])
++  for (let frame = 0; frame < 5; frame++) batch.update()
++  expect(placed).toBe(0)
++  must(sections[1]).group.anchorAlong(360)
++  batch.update()
++  expect(placed).toBe(1)
++  expect(shownPlaces(batch)).toEqual([
++    'sections-road@-240',
++    'sections-road@-360',
++    'sections-road@0',
++  ])
++  scene.position.z = 240
++  batch.update()
++  expect(placed).toBe(4)
++  expect(shownPlaces(batch)).toEqual(['sections-road@-120', 'sections-road@0', 'sections-road@240'])
++})
+diff --git a/src/game/section-batch.ts b/src/game/section-batch.ts
+index 6625e1fd..9fca1137 100644
+--- a/src/game/section-batch.ts
++++ b/src/game/section-batch.ts
+@@ -80,6 +80,8 @@ type Slot = {
+   stamp: number
+   shown: boolean
+   matrix: THREE.Matrix4
++  section: THREE.Matrix4
++  anchor: number
+ }
+ 
+ function stampOf(geometry: THREE.BufferGeometry) {
+@@ -102,6 +104,7 @@ export class SectionBatch {
+   private gone = new WeakSet<THREE.BufferGeometry>()
+   private placing = new THREE.Matrix4()
+   private shift = new THREE.Matrix4()
++  private anchor = 0
+   constructor(private parent: THREE.Object3D) {
+     this.group.name = 'section-batch'
+     this.group.matrixAutoUpdate = false
+@@ -126,6 +129,7 @@ export class SectionBatch {
+       this.group.position.z = -anchor
+       this.group.updateMatrix()
+       this.shift.makeTranslation(0, 0, anchor)
++      this.anchor = anchor
+     }
+     for (const [mesh, held] of this.slots) {
+       let slot = held
+@@ -157,6 +161,8 @@ export class SectionBatch {
+         slot = this.place(mesh)
+         if (!slot) continue
+         this.slots.set(mesh, slot)
++        mesh.updateMatrix()
++        mesh.matrixAutoUpdate = false
+       }
+       if (slot.shown !== live) {
+         slot.batch.setVisibleAt(slot.instanceId, live)
+@@ -175,6 +181,9 @@ export class SectionBatch {
+         }
+       }
+       if (mesh.matrixAutoUpdate) mesh.updateMatrix()
++      else if (slot.anchor === this.anchor && slot.section.equals(section.matrix)) continue
++      slot.section.copy(section.matrix)
++      slot.anchor = this.anchor
+       this.placing.multiplyMatrices(section.matrix, mesh.matrix).premultiply(this.shift)
+       if (!this.placing.equals(slot.matrix)) {
+         slot.matrix.copy(this.placing)
+@@ -260,6 +269,8 @@ export class SectionBatch {
+         stamp: stampOf(geometry),
+         shown: false,
+         matrix: new THREE.Matrix4().set(NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
++        section: new THREE.Matrix4().set(NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
++        anchor: Number.NaN,
+       }
+     } catch (error) {
+       console.error('Section stays unbatched', error)

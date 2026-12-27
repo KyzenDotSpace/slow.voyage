@@ -1,0 +1,1350 @@
+diff --git a/scripts/preload-scene.ts b/scripts/preload-scene.ts
+index e49b4690..711c72bf 100644
+--- a/scripts/preload-scene.ts
++++ b/scripts/preload-scene.ts
+@@ -18,9 +18,12 @@ const built = new Map<string, string>()
+ for (const path of new Bun.Glob('assets/*').scanSync({ cwd: root, onlyFiles: true }))
+   built.set(await digest(`${root}/${path}`), `/${path}`)
+ 
++const unpacked: Record<string, number> = {}
+ const weight = async (href: string) => {
+   const bytes = new Uint8Array(await Bun.file(`${root}${href}`).arrayBuffer())
+-  return compressible.test(href) ? gzipSync(bytes, { level: 6 }).length : bytes.length
++  if (!compressible.test(href)) return bytes.length
++  unpacked[href] = bytes.length
++  return gzipSync(bytes, { level: 6 }).length
+ }
+ const served = new Map<string, string>()
+ const hrefFor = async (source: string) => {
+@@ -92,6 +95,7 @@ const manifest = {
+   files,
+   shell,
+   ultra: [ultraPath, await weight(ultraPath)],
++  unpacked,
+   lands: landscapeIds,
+   land: defaults.landscape,
+   seasons,
+@@ -99,7 +103,7 @@ const manifest = {
+   car: defaults.vehicle,
+   lanes: 4,
+ }
+-const script = `(()=>{try{const m=${JSON.stringify(manifest)};const read=k=>{try{return JSON.parse(localStorage.getItem(k)||"null")}catch{return null}};const s=read("slow-voyage-settings")||{};const h=/^#([a-z]+)-\\d/.exec(location.hash);const land=h&&m.lands.includes(h[1])?h[1]:m.lands.includes(s.landscape)?s.landscape:m.land;const season=m.seasons.includes(s.season)?s.season:m.season;const chosen=localStorage.getItem("slow-voyage-quality-chosen")==="yes";const tier=chosen?s.quality:(read("slow-voyage-device")||{}).tier;const car=s.vehicle||m.car;const c=navigator.connection||{};const light=c.saveData===true||/^(slow-2g|2g|3g)$/.test(c.effectiveType||"")||tier==="low";const list=(m.files[land+"/"+season]||[]).filter(e=>!e[4]||car===m.car).map(e=>light&&e[5]?[e[5],e[1],e[2],e[6],e[4]]:e);const weights=new Map(m.shell);const add=(rel,href,as,cors)=>{const l=document.createElement("link");l.rel=rel;l.href=href;if(as)l.as=as;if(cors)l.crossOrigin="anonymous";l.fetchPriority="high";document.head.appendChild(l);return l};const n=navigator;const mobile=n.userAgentData?n.userAgentData.mobile:matchMedia("(pointer: coarse)").matches&&n.maxTouchPoints>0;const capable=!mobile&&(n.hardwareConcurrency||0)>4&&!((n.deviceMemory||8)<=4);if(tier==="ultra"||(!tier&&capable)){add("modulepreload",m.ultra[0]);weights.set(m.ultra[0],m.ultra[1])}const rank=e=>e[4]?0:e[1]==="fetch"?1:e[2]?2:3;const queue=list.slice().sort((a,b)=>rank(a)-rank(b));for(const e of queue)weights.set(e[0],e[3]);let active=0;const pump=()=>{while(active<m.lanes&&queue.length){const e=queue.shift();active++;const l=add("preload",e[0],e[1],e[2]);l.onload=l.onerror=()=>{active--;pump()}}};pump();let total=0;for(const w of weights.values())total+=w;let done=0;const root=document.documentElement;const seen=entries=>{for(const e of entries){const path=new URL(e.name).pathname;const w=weights.get(path);if(w===undefined)continue;weights.delete(path);done+=w}root.style.setProperty("--fetched",String(Math.min(1,done/total)));if(!weights.size)watch.disconnect()};const watch=new PerformanceObserver(l=>seen(l.getEntries()));watch.observe({type:"resource",buffered:true})}catch{}})()`
++const script = `(()=>{try{const m=${JSON.stringify(manifest)};const read=k=>{try{return JSON.parse(localStorage.getItem(k)||"null")}catch{return null}};const s=read("slow-voyage-settings")||{};const h=/^#([a-z]+)-\\d/.exec(location.hash);const land=h&&m.lands.includes(h[1])?h[1]:m.lands.includes(s.landscape)?s.landscape:m.land;const season=m.seasons.includes(s.season)?s.season:m.season;const chosen=localStorage.getItem("slow-voyage-quality-chosen")==="yes";const tier=chosen?s.quality:(read("slow-voyage-device")||{}).tier;const car=s.vehicle||m.car;const c=navigator.connection||{};const light=c.saveData===true||/^(slow-2g|2g|3g)$/.test(c.effectiveType||"")||tier==="low";const list=(m.files[land+"/"+season]||[]).filter(e=>!e[4]||car===m.car).map(e=>light&&e[5]?[e[5],e[1],e[2],e[6],e[4]]:e);const weights=new Map(m.shell);const add=(rel,href,as,cors)=>{const l=document.createElement("link");l.rel=rel;l.href=href;if(as)l.as=as;if(cors)l.crossOrigin="anonymous";l.fetchPriority="high";document.head.appendChild(l);return l};const n=navigator;const mobile=n.userAgentData?n.userAgentData.mobile:matchMedia("(pointer: coarse)").matches&&n.maxTouchPoints>0;const capable=!mobile&&(n.hardwareConcurrency||0)>4&&!((n.deviceMemory||8)<=4);if(tier==="ultra"||(!tier&&capable)){add("modulepreload",m.ultra[0]);weights.set(m.ultra[0],m.ultra[1])}const rank=e=>e[4]?0:e[1]==="fetch"?1:e[2]?2:3;const queue=list.slice().sort((a,b)=>rank(a)-rank(b));for(const e of queue)weights.set(e[0],e[3]);const root=document.documentElement;const parts=new Map();let asked=0;const paint=()=>{asked=0;let done=0,total=0;for(const [path,w] of weights){total+=w;done+=w*(parts.get(path)||0)}root.style.setProperty("--fetched",String(done/total))};const arrive=(path,part)=>{if(!weights.has(path)||parts.get(path)===1)return;parts.set(path,part);asked=asked||requestAnimationFrame(paint)};const shared=!!n.userAgentData&&!(n.serviceWorker&&n.serviceWorker.controller);const follow=async path=>{if(!shared)return;try{const whole=m.unpacked[path]||weights.get(path);const reader=(await fetch(path,{priority:"low"})).body.getReader();let got=0;for(;;){const {done,value}=await reader.read();if(done)return;got+=value.length;arrive(path,Math.min(.99,got/whole))}}catch{}};let active=0;const pump=()=>{while(active<m.lanes&&queue.length){const e=queue.shift();active++;const l=add("preload",e[0],e[1],e[2]);follow(e[0]);l.onload=l.onerror=()=>{active--;pump()}}};pump();for(const [path] of m.shell)follow(path);if(weights.has(m.ultra[0]))follow(m.ultra[0]);const seen=entries=>{for(const e of entries)arrive(new URL(e.name).pathname,1);if([...weights.keys()].every(path=>parts.get(path)===1))watch.disconnect()};const watch=new PerformanceObserver(l=>seen(l.getEntries()));watch.observe({type:"resource",buffered:true})}catch{}})()`
+ const marker = '<link rel="icon"'
+ if (!html.includes(marker))
+   throw new Error('The page head has no icon link to place the scene preloads before')
+diff --git a/src/Drive.tsx b/src/Drive.tsx
+index b1499c89..a8eacf82 100644
+--- a/src/Drive.tsx
++++ b/src/Drive.tsx
+@@ -72,7 +72,6 @@ export function Drive() {
+     setTab,
+     error,
+     setError,
+-    announce,
+     update,
+     apply,
+     start,
+@@ -82,6 +81,7 @@ export function Drive() {
+     toggleDirector,
+     cycleVehicle,
+     togglePhoto,
++    savePhoto,
+     toggleMute,
+     copyLink,
+     fullscreen,
+@@ -396,29 +396,28 @@ export function Drive() {
+             engine.current?.reset()
+           }}
+           onShare={copyLink}
+-          onCapture={() => {
+-            engine.current?.screenshot()
+-            announce('Photo saved')
+-          }}
++          onCapture={savePhoto}
+         />
+       )}
+       {started && state.paused && (
+         <Modal titleId="pause-title" onClose={pause} closeKey="KeyP" variant="is-menu">
+           <section className="pause-dialog" aria-labelledby="pause-title">
+             <h2 id="pause-title">Paused</h2>
+-            <nav className="pause-menu" aria-label="Paused">
++            <nav className="pause-menu" aria-label="Paused" data-pad={!!state.padButtons}>
+               <button type="button" onClick={pause}>
+                 <Play size={18} /> Resume
+               </button>
+-              <button
+-                type="button"
+-                onClick={() => {
+-                  pause()
+-                  setPanel(true)
+-                }}
+-              >
+-                <Settings2 size={18} /> Settings
+-              </button>
++              {!garaged && (
++                <button
++                  type="button"
++                  onClick={() => {
++                    pause()
++                    setPanel(true)
++                  }}
++                >
++                  <Settings2 size={18} /> Settings
++                </button>
++              )}
+               <button
+                 type="button"
+                 onClick={() => {
+@@ -428,15 +427,17 @@ export function Drive() {
+               >
+                 <CircleHelp size={18} /> Driving controls
+               </button>
+-              <button
+-                type="button"
+-                onClick={() => {
+-                  pause()
+-                  togglePhoto()
+-                }}
+-              >
+-                <Camera size={18} /> Photo mode
+-              </button>
++              {!garaged && (
++                <button
++                  type="button"
++                  onClick={() => {
++                    pause()
++                    togglePhoto()
++                  }}
++                >
++                  <Camera size={18} /> Photo mode
++                </button>
++              )}
+             </nav>
+             <Trip store={lifetime} units={settings.units} />
+           </section>
+@@ -451,14 +452,7 @@ export function Drive() {
+             <i />
+           </div>
+           <div className="photo-hint" role="status">
+-            <button
+-              type="button"
+-              className="photo-shutter"
+-              onClick={() => {
+-                engine.current?.screenshot()
+-                announce('Photo saved')
+-              }}
+-            >
++            <button type="button" className="photo-shutter" onClick={savePhoto}>
+               Save photo
+             </button>
+             <button type="button" className="photo-back" onClick={togglePhoto}>
+@@ -471,7 +465,7 @@ export function Drive() {
+         <button type="button" className="garage-prompt" onClick={enterGarage}>
+           <Warehouse size={16} />
+           Roadside garage
+-          <kbd>O</kbd>
++          {!(state.padButtons && state.stalled) && <kbd>{state.padButtons?.start ?? 'O'}</kbd>}
+         </button>
+       )}
+       {started && garaged && (
+@@ -484,7 +478,7 @@ export function Drive() {
+           onSkip={skipGarage}
+         />
+       )}
+-      {help && <Help onClose={() => setHelp(false)} />}
++      {help && !state.paused && <Help onClose={() => setHelp(false)} />}
+       {error && (
+         <Modal onClose={() => setError('')}>
+           <section className="dialog" role="alert">
+@@ -498,7 +492,7 @@ export function Drive() {
+         </Modal>
+       )}
+       {started && settings.callouts && <CalloutBanner callouts={callouts} />}
+-      <HudCards />
++      <HudCards pad={state.padButtons} />
+     </main>
+   )
+ }
+diff --git a/src/components/HudCards.tsx b/src/components/HudCards.tsx
+index efc431f8..72abb02d 100644
+--- a/src/components/HudCards.tsx
++++ b/src/components/HudCards.tsx
+@@ -7,6 +7,7 @@ import {
+   type DrivingCallouts,
+   holdFor,
+ } from '../game/callouts'
++import type { PadButtons } from '../game/gamepad'
+ import {
+   actionHint,
+   type CardDeck,
+@@ -80,7 +81,13 @@ const watchPointer = (change: () => void) => {
+ }
+ const touchPointer = () => matchMedia(coarse).matches
+ 
+-export function HudCards({ deck = hudCards }: { deck?: CardDeck }) {
++export function HudCards({
++  deck = hudCards,
++  pad = null,
++}: {
++  deck?: CardDeck
++  pad?: PadButtons | null
++}) {
+   const cards = useSyncExternalStore(
+     deck.subscribe,
+     () => deck.cards,
+@@ -92,7 +99,7 @@ export function HudCards({ deck = hudCards }: { deck?: CardDeck }) {
+       {stackCards(cards).map(({ card, more }) => {
+         const Icon = card.icon === 'wheels' ? null : icons[card.icon]
+         const acts = deck.handles(card.action)
+-        const hint = stackHint(more, card.action ? actionHint(card.action, touch) : card.hint)
++        const hint = stackHint(more, card.action ? actionHint(card.action, touch, pad) : card.hint)
+         const face = (
+           <>
+             <span className="hud-card-icon">
+diff --git a/src/components/SettingsPanel.tsx b/src/components/SettingsPanel.tsx
+index afe8671e..c96819b9 100644
+--- a/src/components/SettingsPanel.tsx
++++ b/src/components/SettingsPanel.tsx
+@@ -95,6 +95,8 @@ export function SettingsPanel({
+     window.addEventListener('keydown', close)
+     return () => window.removeEventListener('keydown', close)
+   }, [onClose])
++  const panel = useRef<HTMLElement>(null)
++  useEffect(() => panel.current?.focus({ preventScroll: true }), [])
+   const cruiseFactor = settings.units === 'km' ? 3.6 : 2.23694
+   const cruiseReverse = settings.cruiseSpeed < 0
+   const cruiseLimit = cruiseReverse ? cruiseLimits.reverse : reachableSpeed(settings)
+@@ -103,7 +105,7 @@ export function SettingsPanel({
+     ? Math.floor(cruiseLimit * cruiseFactor)
+     : Math.round(cruiseLimit * cruiseFactor)
+   return (
+-    <aside className="settings-panel" aria-label="Drive settings">
++    <aside ref={panel} tabIndex={-1} className="settings-panel" aria-label="Drive settings">
+       <div className="panel-heading">
+         <h2>Settings</h2>
+         <IconButton label="Close settings" onClick={onClose}>
+diff --git a/src/drive-state.ts b/src/drive-state.ts
+index fbb94597..3a32924f 100644
+--- a/src/drive-state.ts
++++ b/src/drive-state.ts
+@@ -30,6 +30,7 @@ export const initial: DriveState = {
+   roadBearing: 0,
+   photo: false,
+   garageNear: false,
++  padButtons: null,
+   garage: { phase: 'idle', job: null, progress: 0, step: '', done: '', settling: false },
+   grime: 0,
+ }
+diff --git a/src/early-presses.ts b/src/early-presses.ts
+new file mode 100644
+index 00000000..7431ade9
+--- /dev/null
++++ b/src/early-presses.ts
+@@ -0,0 +1,25 @@
++declare global {
++  interface Window {
++    takeEarlyPresses?: () => string[]
++  }
++}
++
++export const earlyPressScript = `(() => {
++  const presses = new Set()
++  const hold = (event) => {
++    const button = event.target.closest('.top-actions button')
++    if (!button) return
++    event.stopImmediatePropagation()
++    const label = button.getAttribute('aria-label')
++    if (label !== 'Fullscreen') presses.add(label)
++    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
++    else document.documentElement.requestFullscreen?.().catch(() => {})
++  }
++  addEventListener('click', hold, true)
++  window.takeEarlyPresses = () => {
++    removeEventListener('click', hold, true)
++    const held = [...presses]
++    presses.clear()
++    return held
++  }
++})()`
+diff --git a/src/game/camera.test.ts b/src/game/camera.test.ts
+index 2f82c661..cfe4e661 100644
+--- a/src/game/camera.test.ts
++++ b/src/game/camera.test.ts
+@@ -345,6 +345,38 @@ test.each(vehicles)('%s follow views look past the car up and down steep slopes'
+   }
+ })
+ 
++test.each(vehicles)('the cinematic view keeps the whole %s in an upright picture', (vehicle) => {
++  const model = createVehicleModel({ ...defaults, vehicle })
++  const { min, max } = new THREE.Box3().setFromObject(model.exterior ?? model.group)
++  model.dispose()
++  const world = new World({ ...defaults, vehicle })
++  world.surface = () => ({ height: 0, slopeX: 0, slopeS: 0, onRoad: true, sand: false })
++  for (const aspect of [360 / 800, 390 / 844, 360 / 640, 0.75, 0.95]) {
++    const camera = new THREE.PerspectiveCamera(68, aspect, 0.1, 3600)
++    new DrivingCamera(camera).update({ x: 0, y: 0, s: 0, yaw: 0, speed: 0 }, world, 'cinematic', 0)
++    camera.updateMatrixWorld()
++    for (const x of [min.x, max.x])
++      for (const y of [min.y, max.y])
++        for (const z of [min.z, max.z]) {
++          const corner = new THREE.Vector3(x, y, z).project(camera)
++          expect(Math.abs(corner.x)).toBeLessThan(0.98)
++          expect(Math.abs(corner.y)).toBeLessThan(0.6)
++        }
++  }
++})
++
++test('the cinematic view is the same in every picture that is not upright', () => {
++  for (const aspect of [1, 844 / 390, 16 / 9, 21 / 9]) {
++    const world = new World({ ...defaults })
++    world.surface = () => ({ height: 0, slopeX: 0, slopeS: 0, onRoad: true, sand: false })
++    const camera = new THREE.PerspectiveCamera(68, aspect, 0.1, 3600)
++    const view = new DrivingCamera(camera)
++    view.update({ x: 0, y: 0, s: 0, yaw: 0, speed: 0 }, world, 'cinematic', 0)
++    expect(camera.position.distanceTo(new THREE.Vector3(-8, 5.5, 12))).toBeLessThan(1e-9)
++    expect(view.target.distanceTo(new THREE.Vector3(0, 1, -15))).toBeLessThan(1e-9)
++  }
++})
++
+ test.each(landscapeIds)(
+   'the %s road never reaches the grade that lays the view along a slope',
+   (landscape) => {
+diff --git a/src/game/camera.ts b/src/game/camera.ts
+index 1dd22fb3..28f0a19b 100644
+--- a/src/game/camera.ts
++++ b/src/game/camera.ts
+@@ -46,6 +46,12 @@ export const cameraSlope = { road: 0.1 }
+ export const cockpitWidening = 0.35
+ export const hoodView = { fov: 56 }
+ export const doorView = { fov: 92 }
++export const cinematicFraming = {
++  upright: 0.4,
++  lead: 2,
++  fits: 4.6,
++  retreat: 0.14,
++} as const
+ export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
+ export const cameraSwing = { share: 0.6, most: 0.8, slowest: 3 }
+ export const impactShake = { pitch: 0.025, roll: 0.035 }
+@@ -334,9 +340,13 @@ export class DrivingCamera {
+       camera.rotation.set(pitch, yaw, roll, 'YXZ')
+       this.anchor.set(subject.x, subject.y, -subject.s)
+     } else if (mode === 'cinematic') {
+-      position.addScaledVector(forward, -12).addScaledVector(side, -8)
+-      position.y += 5.5
+-      target.addScaledVector(forward, 15)
++      const upright = clamp((1 - camera.aspect) / cinematicFraming.upright, 0, 1)
++      const { front, rear } = bodyFootprint(world.settings)
++      const away =
++        1 + upright * cinematicFraming.retreat * Math.max(0, front + rear - cinematicFraming.fits)
++      position.addScaledVector(forward, -12 * away).addScaledVector(side, -8 * away)
++      position.y += 5.5 * away
++      target.addScaledVector(forward, 15 + (cinematicFraming.lead - 15) * upright)
+       target.y += 1
+     } else {
+       const baseDistance = bus
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index a33cb06e..ba0a5bd8 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -59,7 +59,15 @@ import { effectsLevel, RoadEffects } from './effects'
+ import { fitCar } from './engines'
+ import { developOnFilm, undevelop } from './film'
+ import { Frontier } from './frontier'
+-import { type ControllerLook, type ControllerStatus, GamepadControls } from './gamepad'
++import {
++  type ControllerLook,
++  type ControllerStatus,
++  GamepadControls,
++  type PadButtons,
++  type PadScreen,
++  type ScreenAction,
++  screenActions,
++} from './gamepad'
+ import {
+   choiceKey,
+   type GarageChoice,
+@@ -212,6 +220,7 @@ export interface DriveState extends Telemetry {
+   roadBearing: number
+   photo: boolean
+   garageNear: boolean
++  padButtons: PadButtons | null
+   garage: GarageStatus
+   grime: number
+   signal: 'off' | 'left' | 'right' | 'hazard'
+@@ -377,6 +386,7 @@ export class RoadEngine {
+   idle = 0
+   assistance: AssistanceMode = 'off'
+   controlsBlocked = false
++  padButtons: PadButtons | null = null
+   keys = new Set<string>()
+   touch: Input = { ...neutralInput }
+   controller = new GamepadControls()
+@@ -435,7 +445,7 @@ export class RoadEngine {
+   onError?: () => void
+   onAction?: (
+     action:
+-      | 'pause'
++      | ScreenAction
+       | 'auto'
+       | 'camera'
+       | 'help'
+@@ -450,10 +460,7 @@ export class RoadEngine {
+       | 'journeyPrevious'
+       | 'vehicleNext'
+       | 'vehiclePrevious'
+-      | 'photo'
+       | 'garage'
+-      | 'garageLeave'
+-      | 'garageSkip'
+       | 'director',
+   ) => void
+   resize = () => {
+@@ -468,7 +475,17 @@ export class RoadEngine {
+     this.camera.aspect = width / height
+     this.camera.updateProjectionMatrix()
+   }
++  leavePad = () => this.markPad(false)
++  markPad(used: boolean) {
++    const next = used
++      ? { start: this.controller.buttonName('start'), reset: this.controller.buttonName('reset') }
++      : null
++    if (next?.start === this.padButtons?.start && next?.reset === this.padButtons?.reset) return
++    this.padButtons = next
++    this.emitState()
++  }
+   keyDown = (event: KeyboardEvent) => {
++    this.leavePad()
+     if (!this.rendered) return
+     if (this.workshop.session.active) {
+       if (this.controlsBlocked && event.code !== 'Escape') return
+@@ -485,8 +502,10 @@ export class RoadEngine {
+     }
+     if (this.photo) {
+       if (['Escape', 'KeyT'].includes(event.code)) this.onAction?.('photo')
+-      if (['Enter', 'Space'].includes(event.code)) this.screenshot()
+-      if (['Escape', 'Space', 'Enter'].includes(event.code)) event.preventDefault()
++      const pressing = event.target instanceof HTMLButtonElement
++      if (['Enter', 'Space'].includes(event.code) && !pressing) this.onAction?.('photoSave')
++      if (event.code === 'Escape' || (['Space', 'Enter'].includes(event.code) && !pressing))
++        event.preventDefault()
+       return
+     }
+     if (this.controlsBlocked || document.querySelector('dialog[open]')) return
+@@ -835,6 +854,7 @@ export class RoadEngine {
+     window.addEventListener('keydown', this.keyDown)
+     this.releaseRepair = hudCards.handle('repair', () => this.reset())
+     window.addEventListener('keyup', this.keyUp)
++    window.addEventListener('pointerdown', this.leavePad)
+     window.addEventListener('blur', this.leave)
+     document.addEventListener('visibilitychange', this.visibility)
+     canvas.addEventListener('pointermove', this.pointerMove)
+@@ -1120,6 +1140,7 @@ export class RoadEngine {
+     this.redraw = true
+     this.controlsBlocked = blocked
+     if (blocked) this.blur()
++    else this.controller.suspend()
+   }
+   setTouch(key: 'throttle' | 'brake' | 'steer' | 'boost', value: number) {
+     if (this.controlsBlocked) return
+@@ -1155,6 +1176,7 @@ export class RoadEngine {
+       controller: this.controllerStatus,
+       mouseSteering: this.mouse.steer,
+       garageNear: this.started && this.workshop.near,
++      padButtons: this.padButtons,
+       garage: this.workshop.session.status(),
+       grime: this.workshop.grimeLevel,
+       signal: this.signals.hazards
+@@ -2125,6 +2147,12 @@ export class RoadEngine {
+       this.settings.mouseEnabled ? this.mouse.input() : null,
+     )
+   }
++  padScreen(): PadScreen | null {
++    if (this.paused) return 'pause'
++    if (this.controlsBlocked) return 'panel'
++    if (this.photo) return 'photo'
++    return this.workshop.session.active ? 'garage' : null
++  }
+   pollController() {
+     this.controllerInput = { ...neutralInput }
+     this.controllerLook = { x: 0, y: 0, zoom: 0 }
+@@ -2138,8 +2166,8 @@ export class RoadEngine {
+         this.controllerStatus = 'unavailable'
+         return
+       }
+-      const blocked = this.controlsBlocked || document.hidden || !document.hasFocus()
+-      if (blocked) this.controller.suspend()
++      const away = document.hidden || !document.hasFocus()
++      if (away) this.controller.suspend()
+       const pads = navigator.getGamepads()
+       const frame = this.controller.read(
+         pads,
+@@ -2147,14 +2175,35 @@ export class RoadEngine {
+         this.settings.controllerMode === 'custom' ? this.settings.controllerBindings : null,
+       )
+       this.controllerStatus = frame.status
+-      if (blocked) return
+-      this.controllerInput = frame.input
+-      if (frame.status === 'connected' && !this.paused) {
++      if (away) return
++      if (
++        frame.actions.length ||
++        frame.stickStep ||
++        frame.steerActive ||
++        frame.pedalsActive ||
++        frame.handbrakeActive
++      )
++        this.markPad(true)
++      else if (frame.status !== 'connected') this.markPad(false)
++      const screen = this.padScreen()
++      const covered = screen === 'pause' || screen === 'panel'
++      if (frame.status === 'connected' && !covered) {
+         this.rumble.update(pads, this.physics.antilockPhase, this.physics.speed)
+         this.shuntRumble.update(pads, this.physics.driveline)
+       }
+-      if (!this.paused) this.controllerLook = frame.look
+-      if (!this.paused && !this.settings.mouseEnabled) {
++      if (!covered) this.controllerLook = frame.look
++      if (screen) {
++        for (const action of frame.actions) {
++          const offered = screenActions[screen][action]
++          if (offered) this.onAction?.(offered)
++          else if (action === 'cameraCenter' && screen === 'photo') this.view.center()
++        }
++        if (frame.stickStep && this.paused)
++          this.onAction?.(frame.stickStep < 0 ? 'pauseUp' : 'pauseDown')
++        return
++      }
++      this.controllerInput = frame.input
++      if (!this.settings.mouseEnabled) {
+         if (frame.steerActive) this.manualOverride('steer')
+         if (frame.pedalsActive) this.manualOverride('speed')
+         if (frame.handbrakeActive) this.manualOverride('all')
+@@ -2162,7 +2211,8 @@ export class RoadEngine {
+       for (const action of frame.actions) {
+         if (action === 'start') {
+           if (!this.started) this.start()
+-          else if (this.paused) this.onAction?.('pause')
++          else if (this.stickDriven() && this.physics.gearbox.stalled) this.physics.gearbox.crank()
++          else if (this.workshop.near) this.onAction?.('garage')
+         } else if (action === 'reset') this.reset()
+         else if (action === 'cameraCenter') this.view.center()
+         else if (action === 'neutral') this.toggleNeutral()
+@@ -2178,6 +2228,7 @@ export class RoadEngine {
+   render = (time: number) => {
+     if (this.disposed) return
+     this.frame = requestAnimationFrame(this.render)
++    this.pollController()
+     const settled = this.arrival >= vehicleArrival.duration && this.incoming === null
+     if (
+       this.software &&
+@@ -2245,7 +2296,6 @@ export class RoadEngine {
+       this.retired = null
+     }
+     this.lastTime = time
+-    this.pollController()
+     const controls = this.manualInput()
+     const held = inputShape(controls)
+     this.inputSteady = held === this.inputHeld ? this.inputSteady + elapsed : 0
+@@ -2954,6 +3004,7 @@ export class RoadEngine {
+     window.removeEventListener('keydown', this.keyDown)
+     this.releaseRepair()
+     window.removeEventListener('keyup', this.keyUp)
++    window.removeEventListener('pointerdown', this.leavePad)
+     window.removeEventListener('blur', this.leave)
+     document.removeEventListener('visibilitychange', this.visibility)
+     this.canvas.removeEventListener('pointermove', this.pointerMove)
+diff --git a/src/game/gamepad.ts b/src/game/gamepad.ts
+index 80620dc1..3b48a4fa 100644
+--- a/src/game/gamepad.ts
++++ b/src/game/gamepad.ts
+@@ -7,6 +7,7 @@ import {
+   standardBindings,
+ } from './controller-bindings'
+ import { neutralInput } from './controls'
++import { padButtonName } from './pad-buttons'
+ import type { Input } from './physics'
+ import { clamp } from './world'
+ 
+@@ -21,6 +22,27 @@ export interface ControllerLook {
+   y: number
+   zoom: number
+ }
++export type PadScreen = 'pause' | 'panel' | 'photo' | 'garage'
++export type ScreenAction =
++  | 'pause'
++  | 'pausePick'
++  | 'pauseUp'
++  | 'pauseDown'
++  | 'panelClose'
++  | 'photo'
++  | 'photoSave'
++  | 'garageLeave'
++  | 'garageSkip'
++export const screenActions: Record<PadScreen, Partial<Record<GamepadAction, ScreenAction>>> = {
++  pause: { start: 'pausePick', pause: 'pause', cruiseUp: 'pauseUp', cruiseDown: 'pauseDown' },
++  panel: { pause: 'panelClose' },
++  photo: { start: 'photoSave', pause: 'photo' },
++  garage: { start: 'garageSkip', pause: 'garageLeave' },
++}
++export interface PadButtons {
++  start: string | null
++  reset: string | null
++}
+ const actionChannels: GamepadAction[] = [
+   ...(Object.keys(controllerGroups.Shortcuts) as GamepadAction[]),
+   'cameraCenter',
+@@ -94,7 +116,19 @@ export class GamepadControls {
+   private standardMap: ControllerBindings = {}
+   private standardIndex: number | null = null
+   private hasDevice = false
++  private stick = 0
+ 
++  buttonName(channel: ControllerChannel) {
++    const binding = (this.bindings ?? this.standardMap)[channel]
++    return padButtonName(binding, binding?.deviceId === this.standardId)
++  }
++  private stickStep(pad: PadSnapshot | undefined) {
++    const level = pad?.axes[1] ?? 0
++    const held = Math.abs(level) >= (this.stick ? 0.35 : 0.55) ? Math.sign(level) : 0
++    const step = held === this.stick ? 0 : held
++    this.stick = held
++    return step
++  }
+   suspend() {
+     this.waitingForRelease = true
+     this.previous = { ...neutralInput }
+@@ -151,6 +185,7 @@ export class GamepadControls {
+       steerActive: false,
+       pedalsActive: false,
+       handbrakeActive: false,
++      stickStep: 0,
+       status,
+     }
+     if (!active.length) {
+@@ -167,6 +202,7 @@ export class GamepadControls {
+       this.previous.handbrake,
+       this.previous.boost,
+     )
++    const stickStep = this.stickStep(standard)
+     if (this.waitingForRelease) {
+       if (frame.neutral) this.waitingForRelease = false
+       this.actions = frame.actions
+@@ -191,6 +227,15 @@ export class GamepadControls {
+     if (pedalsActive || !input.brake) this.activity.brake = input.brake
+     this.actions = actions
+     this.previous = input
+-    return { input, look, actions: pressed, steerActive, pedalsActive, handbrakeActive, status }
++    return {
++      input,
++      look,
++      actions: pressed,
++      steerActive,
++      pedalsActive,
++      handbrakeActive,
++      stickStep,
++      status,
++    }
+   }
+ }
+diff --git a/src/game/hud-cards.ts b/src/game/hud-cards.ts
+index 9f78f50d..f5737d90 100644
+--- a/src/game/hud-cards.ts
++++ b/src/game/hud-cards.ts
+@@ -1,16 +1,21 @@
++import type { PadButtons } from './gamepad'
++
+ export type CardTone = 'info' | 'warning' | 'danger'
+ export type Wheel = 'fl' | 'fr' | 'rl' | 'rr'
+ export type WheelPlan = 'car' | 'bike'
+ export type CardIcon = 'wheels' | 'engine' | 'body' | 'lamp' | 'glass' | 'note'
+ 
+ export const cardActions = {
+-  repair: { key: 'R', verb: 'repair' },
++  repair: { key: 'R', pad: 'reset', verb: 'repair' },
+ } as const
+ 
+ export type CardAction = keyof typeof cardActions
+ 
+-export const actionHint = (action: CardAction, touch: boolean) =>
+-  `${touch ? 'Tap' : `Press ${cardActions[action].key}`} to ${cardActions[action].verb}`
++export const actionHint = (action: CardAction, touch: boolean, pad: PadButtons | null = null) => {
++  const { key, pad: button, verb } = cardActions[action]
++  if (pad) return `Press ${pad[button] ?? key} to ${verb}`
++  return `${touch ? 'Tap' : `Press ${key}`} to ${verb}`
++}
+ 
+ export interface CardInput {
+   id: string
+diff --git a/src/game/pad-buttons.test.ts b/src/game/pad-buttons.test.ts
+new file mode 100644
+index 00000000..ccdfd403
+--- /dev/null
++++ b/src/game/pad-buttons.test.ts
+@@ -0,0 +1,59 @@
++import { expect, test } from 'bun:test'
++import { standardBindings } from './controller-bindings'
++import { GamepadControls, type PadSnapshot } from './gamepad'
++import { actionHint } from './hud-cards'
++import { padButtonName } from './pad-buttons'
++
++const pad = (id: string): PadSnapshot => ({
++  id,
++  index: 0,
++  connected: true,
++  mapping: 'standard',
++  axes: [0, 0, 0, 0],
++  buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false, touched: false })),
++})
++
++test('buttons carry the names printed on the controller in use', () => {
++  for (const [id, start, reset] of [
++    ['Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'A', 'Back'],
++    ['DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', 'Cross', 'Create'],
++    ['054c-09cc-Wireless Controller', 'Cross', 'Share'],
++    ['Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)', 'B', 'Minus'],
++  ] as const) {
++    const reader = new GamepadControls()
++    reader.read([pad(id)], 0.12)
++    expect([reader.buttonName('start'), reader.buttonName('reset')]).toEqual([start, reset])
++  }
++})
++
++test('a mapped button is named by what it was mapped to, and an axis or nothing has no name', () => {
++  const reader = new GamepadControls()
++  const button = standardBindings('Test pad').camera
++  reader.read([pad('Test pad')], 0.12, button ? { reset: button } : {})
++  expect(reader.buttonName('reset')).toBe('Y')
++  expect(reader.buttonName('start')).toBeNull()
++  expect(padButtonName(button, false)).toBe('button 4')
++  expect(padButtonName(standardBindings('Test pad').steerLeft, true)).toBeNull()
++})
++
++test('a hint names the controller button in use and the key when that button is not mapped', () => {
++  expect(actionHint('repair', false, { start: 'A', reset: 'Back' })).toBe('Press Back to repair')
++  expect(actionHint('repair', true, { start: 'A', reset: 'Back' })).toBe('Press Back to repair')
++  expect(actionHint('repair', false, { start: 'A', reset: null })).toBe('Press R to repair')
++})
++
++test('the stick steps once per push and not for one already held when the controls wake', () => {
++  const reader = new GamepadControls()
++  const device = pad('Test pad')
++  const push = (level: number) => {
++    return reader.read([{ ...device, axes: [0, level, 0, 0] }], 0.12).stickStep
++  }
++  expect([0, 0.4, 0.7, 0.9, 0.5, 0.1, -0.8, -0.8, 0].map(push)).toEqual([
++    0, 0, 1, 0, 0, 0, -1, 0, 0,
++  ])
++  reader.suspend()
++  expect(push(0.9)).toBe(0)
++  expect(push(0.9)).toBe(0)
++  push(0)
++  expect(push(0.9)).toBe(1)
++})
+diff --git a/src/game/pad-buttons.ts b/src/game/pad-buttons.ts
+new file mode 100644
+index 00000000..5432b98c
+--- /dev/null
++++ b/src/game/pad-buttons.ts
+@@ -0,0 +1,21 @@
++import type { ControllerBinding } from './controller-bindings'
++
++const layouts = {
++  xbox: 'A B X Y LB RB LT RT Back Start L3 R3 Up Down Left Right',
++  playstation: 'Cross Circle Square Triangle L1 R1 L2 R2 Share Options L3 R3 Up Down Left Right',
++  dualsense: 'Cross Circle Square Triangle L1 R1 L2 R2 Create Options L3 R3 Up Down Left Right',
++  nintendo: 'B A Y X L R ZL ZR Minus Plus L3 R3 Up Down Left Right',
++}
++
++function layoutOf(id: string) {
++  if (/dualsense|0ce6|0df2/i.test(id)) return layouts.dualsense
++  if (/054c|dualshock|playstation/i.test(id)) return layouts.playstation
++  if (/057e|nintendo|switch pro/i.test(id)) return layouts.nintendo
++  return layouts.xbox
++}
++
++export function padButtonName(binding: ControllerBinding | undefined, standard: boolean) {
++  if (binding?.kind !== 'button') return null
++  const named = standard ? layoutOf(binding.deviceId).split(' ')[binding.index] : undefined
++  return named ?? `button ${binding.index + 1}`
++}
+diff --git a/src/routes/__root.tsx b/src/routes/__root.tsx
+index fe67a0f2..2fffb6d0 100644
+--- a/src/routes/__root.tsx
++++ b/src/routes/__root.tsx
+@@ -1,5 +1,6 @@
+ import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
+ import type { ReactNode } from 'react'
++import { earlyPressScript } from '../early-presses'
+ import { createSiteSeo } from '../seo'
+ import styles from '../styles.css?url'
+ 
+@@ -22,6 +23,7 @@ export const Route = createRootRoute({
+       ...seo.links,
+     ],
+     scripts: [
++      { children: earlyPressScript },
+       {
+         type: 'application/ld+json',
+         children: JSON.stringify(seo.structuredData).replaceAll('<', '\\u003c'),
+diff --git a/src/styles.css b/src/styles.css
+index 263debe7..16e01c53 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -1835,8 +1835,9 @@ input[type="range"] {
+   stroke-width: 1.5;
+   opacity: 0.85;
+ }
+-.pause-menu button:hover,
+-.pause-menu button:focus-visible {
++.pause-menu[data-pad="false"] button:hover,
++.pause-menu button:focus-visible,
++.pause-menu[data-pad="true"] button:focus {
+   color: var(--hud-amber);
+   outline: none;
+ }
+@@ -1854,6 +1855,9 @@ input[type="range"] {
+   .is-paused .telemetry {
+     opacity: 0;
+   }
++  .is-paused .settings-panel {
++    visibility: hidden;
++  }
+   .pause-dialog {
+     padding-right: 28px;
+     padding-left: max(28px, env(safe-area-inset-left));
+@@ -1867,6 +1871,10 @@ input[type="range"] {
+   max-height: calc(100dvh / var(--ui) - 32px);
+   overflow: auto;
+ }
++.help-dialog:focus-visible,
++.settings-panel:focus-visible {
++  outline: none;
++}
+ .help-dialog > .icon-button {
+   position: absolute;
+   right: 18px;
+@@ -2164,6 +2172,16 @@ input[type="range"] {
+   box-shadow: inset 0 0 0 1px transparent;
+   transition: box-shadow 0.2s;
+ }
++.garage-swatches > button {
++  position: relative;
++}
++.garage-swatches > button::after {
++  content: "";
++  position: absolute;
++  inset: 6px;
++  border: 1px solid #ffffff2e;
++  border-radius: 50%;
++}
+ .garage-swatches > button:hover,
+ .garage-swatches > .custom-paint:hover {
+   box-shadow: inset 0 0 0 1px #ffffff40;
+diff --git a/src/useDrive.ts b/src/useDrive.ts
+index 29f5197e..c46f50ca 100644
+--- a/src/useDrive.ts
++++ b/src/useDrive.ts
+@@ -52,6 +52,19 @@ async function keepLoaded(worker: ServiceWorker) {
+ 
+ const noteCard = 'note'
+ 
++const pauseMenu = {
++  entries: () => [...document.querySelectorAll<HTMLButtonElement>('.pause-menu button')],
++  at: (entries: Element[]) => Math.max(0, entries.indexOf(document.activeElement ?? document.body)),
++  move(step: number) {
++    const entries = this.entries()
++    entries[(this.at(entries) + step + entries.length) % entries.length]?.focus()
++  },
++  pick() {
++    const entries = this.entries()
++    entries[this.at(entries)]?.click()
++  },
++}
++
+ export function useDrive() {
+   const canvas = useRef<HTMLCanvasElement>(null)
+   const engine = useRef<RoadEngine | null>(null)
+@@ -145,7 +158,8 @@ export function useDrive() {
+     update('autodriveMode', next)
+   }
+   const cycleDriveMode = () => update('driveMode', nextDriveMode(settingsRef.current.driveMode))
+-  const teachStall = () => teach('stall', 'Engine stalled. Press I to restart')
++  const teachStall = () =>
++    teach('stall', `Engine stalled. Press ${engine.current?.padButtons?.start ?? 'I'} to restart`)
+   const adjustCruise = (direction: number) => {
+     const speed = adjustCruiseSpeed(
+       settingsRef.current.cruiseSpeed,
+@@ -172,6 +186,7 @@ export function useDrive() {
+     const enabled = !settingsRef.current.mouseEnabled
+     update('mouseEnabled', enabled)
+     if (enabled) teach('mouse', 'Move the mouse to steer, click to accelerate')
++    else hudCards.dismiss('teach-mouse')
+   }
+   const loudness = useRef(defaults.volume)
+   const toggleMute = () => {
+@@ -205,6 +220,10 @@ export function useDrive() {
+       setHelp(false)
+     }
+   }
++  const savePhoto = () => {
++    engine.current?.screenshot()
++    announce('Photo saved')
++  }
+   const copyLink = () => {
+     const instance = engine.current
+     if (!instance) return
+@@ -222,6 +241,7 @@ export function useDrive() {
+   }
+   const handlers = useRef({
+     togglePhoto,
++    savePhoto,
+     pause,
+     toggleAuto,
+     cycleCamera,
+@@ -242,6 +262,7 @@ export function useDrive() {
+   })
+   handlers.current = {
+     togglePhoto,
++    savePhoto,
+     pause,
+     toggleAuto,
+     cycleCamera,
+@@ -273,6 +294,11 @@ export function useDrive() {
+     }
+     setSettings(loaded)
+     settingsRef.current = loaded
++    for (const press of window.takeEarlyPresses?.() ?? []) {
++      if (press === 'Open settings') setPanel(true)
++      if (press === 'Driving controls') setHelp(true)
++      if (press === 'Mute sound' && loaded.volume) handlers.current.toggleMute()
++    }
+   }, [])
+   useEffect(() => {
+     if (!canvas.current) return
+@@ -311,7 +337,7 @@ export function useDrive() {
+           setReady(true)
+         }
+         telemetry.set(state)
+-        const steady = `${state.paused}/${state.photo}/${state.assistance}/${state.controller}/${state.garageNear}/${state.garage.phase}/${state.garage.job}/${state.garage.step}/${state.garage.done}/${state.garage.progress.toFixed(2)}/${state.grime.toFixed(2)}`
++        const steady = `${state.paused}/${state.photo}/${state.assistance}/${state.controller}/${state.garageNear}/${state.stalled}/${state.padButtons?.start}/${state.padButtons?.reset}/${state.garage.phase}/${state.garage.job}/${state.garage.step}/${state.garage.done}/${state.garage.progress.toFixed(2)}/${state.grime.toFixed(2)}`
+         if (steady !== shown) {
+           shown = steady
+           setState(state)
+@@ -321,6 +347,13 @@ export function useDrive() {
+       }
+       instance.onAction = (action) => {
+         if (action === 'pause') handlers.current.pause()
++        if (action === 'pausePick') pauseMenu.pick()
++        if (action === 'pauseUp') pauseMenu.move(-1)
++        if (action === 'pauseDown') pauseMenu.move(1)
++        if (action === 'panelClose' && !document.querySelector('.controller-mapping')) {
++          setPanel(false)
++          setHelp(false)
++        }
+         if (action === 'auto') handlers.current.toggleAuto()
+         if (action === 'autoMode') handlers.current.cycleAssistance()
+         if (action === 'driveMode') handlers.current.cycleDriveMode()
+@@ -337,6 +370,7 @@ export function useDrive() {
+         if (action === 'vehiclePrevious') handlers.current.cycleVehicle(-1)
+         if (action === 'help') setHelp((current) => !current)
+         if (action === 'photo') handlers.current.togglePhoto()
++        if (action === 'photoSave') handlers.current.savePhoto()
+         if (action === 'garage') handlers.current.enterGarage()
+         if (action === 'garageLeave') handlers.current.leaveGarage()
+         if (action === 'garageSkip') handlers.current.skipGarage()
+@@ -477,7 +511,6 @@ export function useDrive() {
+     setTab,
+     error,
+     setError,
+-    announce,
+     update,
+     apply: applySettings,
+     start,
+@@ -487,6 +520,7 @@ export function useDrive() {
+     toggleDirector,
+     cycleVehicle,
+     togglePhoto,
++    savePhoto,
+     toggleMute,
+     copyLink,
+     fullscreen,
+diff --git a/tests/browser/controller-fixture.ts b/tests/browser/controller-fixture.ts
+index c8f27023..4334b415 100644
+--- a/tests/browser/controller-fixture.ts
++++ b/tests/browser/controller-fixture.ts
+@@ -7,6 +7,7 @@ const virtualPad = {
+   axes: [0, 0, 0, 0],
+   buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false, touched: false })),
+ };
++window.virtualPad = virtualPad;
+ Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => {
+   document.documentElement.dataset.fixturePadNeutral = virtualPad.axes.every(value => value === 0) && virtualPad.buttons.every(button => button.value === 0) ? 'yes' : 'no';
+   return virtualPad.connected ? [virtualPad] : [];
+diff --git a/tests/browser/drive.test.ts b/tests/browser/drive.test.ts
+index 3f83e3dc..c9d0745e 100644
+--- a/tests/browser/drive.test.ts
++++ b/tests/browser/drive.test.ts
+@@ -63,6 +63,44 @@ async function openSettings(page: Page) {
+   await page.getByRole('tabpanel').waitFor()
+ }
+ 
++function loseFocus(page: Page) {
++  return page.evaluate(() => window.dispatchEvent(new Event('blur')))
++}
++
++function reachGarage(page: Page) {
++  return page.evaluate(async () => {
++    const voyage = Reflect.get(window, 'voyage')
++    const frame = () =>
++      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
++    for (let s = 600; s < 9600; s += 1200) {
++      voyage.travelTo(s)
++      for (let wait = 0; wait < 60 && voyage.workshop.sites.built.size === 0; wait++) await frame()
++      const [site] = voyage.workshop.sites.built.values()
++      if (site) {
++        voyage.travelTo(site.garage.s)
++        return true
++      }
++    }
++    return false
++  })
++}
++
++async function tapPad(page: Page, index: number) {
++  const hold = (value: number) =>
++    page.evaluate(
++      ([at, amount]) => {
++        const button = Reflect.get(window, 'virtualPad').buttons[at ?? 0]
++        button.value = amount
++        button.pressed = amount === 1
++      },
++      [index, value],
++    )
++  await hold(1)
++  await rendersOn(page)
++  await hold(0)
++  await rendersOn(page)
++}
++
+ async function settle(page: Page) {
+   await until(page, '!voyage.terrain.rebuilding && voyage.incoming === null', 45000)
+   await rendersOn(page)
+@@ -156,25 +194,24 @@ test('stops at a roadside garage, opens it and drives on', async () => {
+   try {
+     await page.goto(fixture.url)
+     await start(page)
+-    const reached = await page.evaluate(async () => {
+-      const voyage = Reflect.get(window, 'voyage')
+-      const frame = () =>
+-        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+-      for (let s = 600; s < 9600; s += 1200) {
+-        voyage.travelTo(s)
+-        for (let wait = 0; wait < 60 && voyage.workshop.sites.built.size === 0; wait++)
+-          await frame()
+-        const [site] = voyage.workshop.sites.built.values()
+-        if (site) {
+-          voyage.travelTo(site.garage.s)
+-          return true
+-        }
+-      }
+-      return false
+-    })
+-    expect(reached).toBe(true)
++    expect(await reachGarage(page)).toBe(true)
+     await page.locator('.garage-prompt').click({ timeout: 30000 })
+     await page.locator('[aria-label="Roadside garage"]').waitFor({ timeout: 30000 })
++    await page.locator('[aria-label="Paint Midnight black"]').waitFor({ timeout: 30000 })
++    expect(
++      await page.evaluate(() => {
++        const swatch = document.querySelector('[aria-label="Paint Midnight black"]')
++        return swatch && getComputedStyle(swatch, '::after').borderTopWidth
++      }),
++    ).toBe('1px')
++    await loseFocus(page)
++    await page.waitForSelector('.pause-dialog')
++    expect(await page.locator('.pause-menu button').allInnerTexts()).toEqual([
++      'Resume',
++      'Driving controls',
++    ])
++    await page.keyboard.press('Escape')
++    await page.waitForSelector('.pause-dialog', { state: 'detached' })
+     await page.locator('[aria-label="Roadside garage"] .primary-button').click({ timeout: 30000 })
+     await page.waitForSelector('main[data-garage="idle"]', { timeout: 45000 })
+     await page.keyboard.down('ArrowUp')
+@@ -234,6 +271,201 @@ test('drives with a standard controller and no keyboard input', async () => {
+   }
+ }, 90000)
+ 
++test('a controller only does what pause, photo mode and the garage offer', async () => {
++  const { page, errors, fixture, close } = await session({ controller: true })
++  const pad = { a: 0, x: 2, y: 3, leftBumper: 4, rightTrigger: 7, back: 8, start: 9, stick: 10 }
++  const state = () =>
++    page.evaluate(() => {
++      const { assistance, neutral, settings, physics } = Reflect.get(window, 'voyage')
++      const { camera, autodriveMode } = settings
++      return { assistance, neutral, camera, autodriveMode, s: physics.s }
++    })
++  const pressUnoffered = async () => {
++    const before = await state()
++    for (const button of [pad.x, pad.y, pad.leftBumper, pad.rightTrigger, pad.back, pad.stick])
++      await tapPad(page, button)
++    expect(await state()).toEqual(before)
++  }
++  try {
++    await page.goto(fixture.url)
++    await start(page)
++    await tapPad(page, pad.x)
++    await until(page, "voyage.assistance === 'full'")
++    await page.keyboard.press('t')
++    await page.waitForSelector('.photo-hint')
++    await pressUnoffered()
++    await tapPad(page, pad.a)
++    expect(await page.getByText('Photo saved').count()).toBe(1)
++    await tapPad(page, pad.start)
++    await page.waitForSelector('.photo-hint', { state: 'detached' })
++    expect(await page.locator('.pause-dialog').count()).toBe(0)
++    await tapPad(page, pad.x)
++    await until(page, "voyage.assistance === 'off'")
++
++    await tapPad(page, pad.start)
++    await page.waitForSelector('.pause-dialog')
++    await pressUnoffered()
++    await tapPad(page, pad.a)
++    await page.waitForSelector('.pause-dialog', { state: 'detached' })
++
++    expect(await reachGarage(page)).toBe(true)
++    await page.locator('.garage-prompt').click({ timeout: 30000 })
++    await page.locator('.garage-skip').waitFor()
++    await tapPad(page, pad.a)
++    await page.waitForSelector('main[data-garage="ready"]')
++    await pressUnoffered()
++    await tapPad(page, pad.start)
++    await page.waitForSelector('main[data-garage="leaving"]')
++    expect(errors).toEqual([])
++  } finally {
++    await close()
++  }
++}, 120000)
++
++test('a controller walks the Pause menu and messages name its buttons', async () => {
++  const { page, errors, fixture, close } = await session({ controller: true })
++  const pad = { a: 0, back: 8, start: 9, up: 12, down: 13 }
++  const chosen = async () => (await page.locator('.pause-menu button:focus').textContent())?.trim()
++  const hint = page.locator('.hud-card small')
++  const key = page.locator('.garage-prompt kbd')
++  try {
++    await page.goto(fixture.url)
++    await start(page)
++    await tapPad(page, pad.start)
++    await page.waitForSelector('.pause-menu[data-pad="true"]')
++    expect(await chosen()).toBe('Resume')
++    await tapPad(page, pad.down)
++    expect(await chosen()).toBe('Settings')
++    await tapPad(page, pad.up)
++    await tapPad(page, pad.up)
++    expect(await chosen()).toBe('Photo mode')
++    const [plain, lit] = await page.evaluate(() =>
++      ['.pause-menu button', '.pause-menu button:focus'].map((name) => {
++        const entry = document.querySelector(name)
++        return entry && getComputedStyle(entry).color
++      }),
++    )
++    expect(lit).not.toBe(plain)
++    await page.evaluate(async (index) => {
++      const frame = () => new Promise(requestAnimationFrame)
++      const button = Reflect.get(window, 'virtualPad').buttons[index]
++      for (const value of [1, 0]) {
++        button.value = value
++        for (let wait = 0; wait < 3; wait++) await frame()
++      }
++    }, pad.up)
++    expect(await chosen()).toBe('Driving controls')
++    await tapPad(page, pad.a)
++    await page.waitForSelector('.help-dialog')
++    await tapPad(page, pad.start)
++    await page.waitForSelector('.help-dialog', { state: 'detached' })
++    expect(await page.locator('.pause-dialog').count()).toBe(0)
++
++    expect(await reachGarage(page)).toBe(true)
++    await key.waitFor({ timeout: 30000 })
++    const damage = () =>
++      page.evaluate(() =>
++        Reflect.get(window, 'voyageCards').push({
++          id: 'damage-body',
++          title: 'Heavy impact',
++          action: 'repair',
++          hold: 60000,
++        }),
++      )
++    await damage()
++    expect([await hint.textContent(), await key.textContent()]).toEqual([
++      'Press Back to repair',
++      'A',
++    ])
++    await page.keyboard.press('x')
++    await page.waitForFunction(
++      () => document.querySelector('.garage-prompt kbd')?.textContent === 'O',
++    )
++    expect(await hint.textContent()).toBe('Press R to repair')
++    await tapPad(page, pad.a)
++    await page.waitForSelector('main[data-garage="entering"]')
++    expect(errors).toEqual([])
++  } finally {
++    await close()
++  }
++}, 120000)
++
++test('at a garage the controller restarts a stalled engine first and opens the garage after', async () => {
++  const { page, errors, fixture, close } = await session({ controller: true })
++  const pad = { a: 0, rightTrigger: 7 }
++  const key = page.locator('.garage-prompt kbd')
++  const gearbox = (check: string) =>
++    until(page, `(() => { const box = voyage.physics.gearbox; return ${check} })()`)
++  const squeeze = (value: number) =>
++    page.evaluate(
++      ([index, value]) => {
++        Reflect.get(window, 'virtualPad').buttons[index ?? 0].value = value
++      },
++      [pad.rightTrigger, value],
++    )
++  try {
++    await page.goto(fixture.url)
++    await start(page)
++    await page.evaluate(() =>
++      Reflect.get(window, 'voyage').workshop.onCustomize({ transmission: 'manual' }),
++    )
++    await gearbox('box.manual')
++    expect(await reachGarage(page)).toBe(true)
++    await key.waitFor({ timeout: 30000 })
++    for (const gear of [2, 3]) {
++      await page.keyboard.press('e')
++      await gearbox(`box.gear === ${gear} && box.shifting === 0`)
++    }
++    await squeeze(0.6)
++    await gearbox('box.stalled')
++    await squeeze(0)
++    await page.getByText('Engine stalled. Press A to restart').waitFor()
++    await key.waitFor({ state: 'detached' })
++    expect(await page.locator('.garage-prompt').count()).toBe(1)
++    await tapPad(page, pad.a)
++    await tapPad(page, pad.a)
++    await gearbox('!box.stalled && box.starts === 1 && box.rpm > 0')
++    expect(await page.locator('main').getAttribute('data-garage')).toBe('idle')
++    await page.waitForFunction(
++      () => document.querySelector('.garage-prompt kbd')?.textContent === 'A',
++    )
++    await tapPad(page, pad.a)
++    await page.waitForSelector('main[data-garage="entering"]')
++    expect(errors).toEqual([])
++  } finally {
++    await close()
++  }
++}, 120000)
++
++test('presses on the top icons before the scripts arrive are carried out afterwards', async () => {
++  const held = Promise.withResolvers<void>()
++  const { page, errors, fixture, close } = await session({
++    prepare: (page) =>
++      page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
++        await held.promise
++        await route.continue()
++      }),
++  })
++  try {
++    await page.goto(fixture.url, { waitUntil: 'commit' })
++    const press = (label: string) =>
++      page.locator(`.top-actions [aria-label="${label}"]`).click({ timeout: 20000 })
++    await press('Mute sound')
++    await press('Open settings')
++    await press('Open settings')
++    expect(await page.locator('.settings-panel').count()).toBe(0)
++    held.resolve()
++    await page.locator('.settings-panel').waitFor({ timeout: 30000 })
++    await page.locator('.top-actions [aria-label="Unmute sound"]').waitFor()
++    await ready(page)
++    expect(await page.locator('.settings-panel').count()).toBe(1)
++    expect(errors).toEqual([])
++  } finally {
++    held.resolve()
++    await close()
++  }
++}, 90000)
++
+ test('reloads and drives from the offline cache after the origin shuts down', async () => {
+   const { page, errors, fixture, close } = await session()
+   try {
+@@ -355,3 +587,72 @@ test('a failed terrain image shows a recoverable error', async () => {
+     await close()
+   }
+ }, 90000)
++
++test('pause, open panels, photo keys and messages keep out of each other', async () => {
++  const { page, errors, fixture, close } = await session()
++  const visible = (selector: string) => page.locator(selector).isVisible()
++  const pauseOver = async (selector: string) => {
++    await loseFocus(page)
++    await page.waitForSelector('.pause-dialog')
++    const covered = await visible(selector)
++    await page.keyboard.press('Escape')
++    await page.waitForSelector('.pause-dialog', { state: 'detached' })
++    return { covered, back: await visible(selector) }
++  }
++  try {
++    await page.goto(fixture.url)
++    await start(page)
++    const seen: Record<string, unknown> = {}
++
++    await page.keyboard.press('h')
++    await page.waitForSelector('.help-dialog')
++    seen.outline = await page.evaluate(() => {
++      const list = document.querySelector('.help-dialog')
++      return list && getComputedStyle(list).outlineStyle
++    })
++    seen.help = await pauseOver('.help-dialog')
++    await page.keyboard.press('Escape')
++    await page.waitForSelector('.help-dialog', { state: 'detached' })
++
++    await openSettings(page)
++    await page.keyboard.press('Tab')
++    seen.tab = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
++    await page.setViewportSize({ width: 390, height: 844 })
++    seen.settings = await pauseOver('.settings-panel')
++    await page.getByRole('button', { name: 'Close settings' }).click()
++    await page.setViewportSize({ width: 1280, height: 720 })
++
++    await page.keyboard.press('t')
++    await page.locator('.photo-back').focus()
++    await page.keyboard.press('Enter')
++    await rendersOn(page)
++    seen.photoAfterBack = await visible('.photo-hint')
++    if (!seen.photoAfterBack) await page.keyboard.press('t')
++    await page.waitForSelector('.photo-hint')
++    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
++    await page.keyboard.press('Enter')
++    await rendersOn(page)
++    seen.photoSaved = await page.getByText('Photo saved').count()
++    await page.keyboard.press('Escape')
++    await page.waitForSelector('.photo-hint', { state: 'detached' })
++
++    await page.keyboard.press('u')
++    await page.getByText('Move the mouse to steer').waitFor()
++    await page.keyboard.press('u')
++    await rendersOn(page)
++    seen.mouseMessage = await page.getByText('Move the mouse to steer').count()
++
++    expect(seen).toEqual({
++      outline: 'none',
++      help: { covered: false, back: true },
++      tab: 'Close settings',
++      settings: { covered: false, back: true },
++      photoAfterBack: false,
++      photoSaved: 1,
++      mouseMessage: 0,
++    })
++    expect(errors).toEqual([])
++  } finally {
++    await close()
++  }
++}, 90000)

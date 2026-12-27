@@ -1,0 +1,1701 @@
+diff --git a/src/game/driver-aids.test.ts b/src/game/driver-aids.test.ts
+index c07f81a4..ed199ce9 100644
+--- a/src/game/driver-aids.test.ts
++++ b/src/game/driver-aids.test.ts
+@@ -211,7 +211,7 @@ describe('traction control', () => {
+   test.each(['touring', 'roadster', 'motorcycle'] as Vehicle[])(
+     '%s swings its tail wide under power in a bend without traction control, and is still caught',
+     (vehicle) => {
+-      const settings = { ...defaults, vehicle }
++      const settings: Settings = { ...defaults, vehicle, bike: 'panigalev4' }
+       const power = { throttle: 1, steer: 0.5 }
+       const controlled = corner(settings, 12, power, 3)
+       const loose = corner({ ...settings, tractionControl: false }, 12, power, 3)
+@@ -308,7 +308,13 @@ describe('brake force distribution', () => {
+   test.each(overpoweredBrakes)(
+     '%s locks the front wheels first on the fixed split when antilock is off too',
+     (vehicle) => {
+-      const fixed = stop({ ...defaults, vehicle, antilock: false, brakeDistribution: false })
++      const fixed = stop({
++        ...defaults,
++        vehicle,
++        bike: 'panigalev4',
++        antilock: false,
++        brakeDistribution: false,
++      })
+       expect(fixed.skidding).toBeGreaterThan(60)
+       expect(fixed.rearSkidding).toBe(0)
+     },
+diff --git a/src/game/engine-sound.test.ts b/src/game/engine-sound.test.ts
+index d1a3fc75..4aa432a5 100644
+--- a/src/game/engine-sound.test.ts
++++ b/src/game/engine-sound.test.ts
+@@ -8,6 +8,7 @@ import {
+   spoolTurbo,
+   turboSpool,
+ } from './engine-sound'
++import { type BikeId, bikeIds, bikes } from './motorcycles'
+ import { engineProfiles } from './powertrain'
+ import { type Vehicle, vehicles } from './world'
+ 
+@@ -24,10 +25,11 @@ interface Run {
+   step?(engine: EngineVoice, time: number): void
+ }
+ 
+-function render(vehicle: Vehicle, run: Run) {
+-  const profile = engineProfiles[vehicle]
++function render(vehicle: Vehicle | BikeId, run: Run) {
++  const bike = vehicle in bikes ? bikes[vehicle as BikeId] : null
++  const profile = bike ? bike.profile : engineProfiles[vehicle as Vehicle]
+   const engine = new EngineVoice(rate, 1)
+-  engine.configure(engineSounds[vehicle])
++  engine.configure(bike ? bike.sound : engineSounds[vehicle as Vehicle])
+   engine.steady = run.steady ?? true
+   engine.idle = profile.idle
+   engine.redline = profile.redline
+@@ -95,7 +97,7 @@ describe('engine layouts', () => {
+     expect(engineSounds.hatchback.cylinders).toBe(4)
+     expect(engineSounds.supercar.cylinders).toBe(12)
+     expect(engineSounds.bus.cylinders).toBe(6)
+-    expect(engineSounds.motorcycle.cylinders).toBe(2)
++    expect(engineSounds.motorcycle.cylinders).toBe(1)
+   })
+ 
+   it.each(vehicles)('%s fires every cylinder once in two turns of the crank', (vehicle) => {
+@@ -125,26 +127,78 @@ describe('engine layouts', () => {
+     expect(engineSounds.bus.clatter).toBeGreaterThan(0)
+     expect(engineSounds.bus.turbo).not.toBeNull()
+     expect(engineSounds.hatchback.turbo?.flutter).toBeGreaterThan(0)
+-    for (const vehicle of vehicles.filter((name) => name !== 'bus'))
++    for (const vehicle of vehicles.filter((name) => name !== 'bus' && name !== 'motorcycle'))
+       expect(engineSounds[vehicle].clatter).toBe(0)
++    expect(bikes.bullet350ci.sound.clatter).toBeGreaterThan(bikes.bullet350.sound.clatter)
++    expect(bikes.cb350.sound.clatter).toBe(0)
+     for (const vehicle of ['supercar', 'roadster', 'motorcycle', 'touring', 'pickup'] as const)
+       expect(engineSounds[vehicle].turbo).toBeNull()
+   })
+ })
+ 
+ describe('rendered exhaust', () => {
+-  it.each(vehicles)('%s fires at exactly the combustion rate', (vehicle) => {
+-    const sound = engineSounds[vehicle]
+-    for (const revs of [0.2, 0.55, 0.9]) {
+-      const { left, rpm } = render(vehicle, { revs, load: 0.8 })
+-      const expected = firingFrequency(sound, rpm)
+-      expect(expected).toBeCloseTo((rpm / 60) * (sound.cylinders / 2), 9)
+-      const on = line(left, expected)
+-      expect(on).toBeGreaterThan(line(left, expected * 1.03) * 6)
+-      expect(on).toBeGreaterThan(line(left, expected * 0.97) * 6)
++  it.each(bikeIds)('the %s beats at its own firing rate, however slow', (id) => {
++    const sound = bikes[id].sound
++    for (const revs of [0, 0.5]) {
++      const { left, rpm } = render(id, { revs, load: 0.6, seconds: 3 })
++      const cycle = rpm / 120
++      let on = 0
++      let between = 0
++      for (let harmonic = 1; harmonic <= 8; harmonic++) {
++        on += line(left, cycle * harmonic)
++        between += line(left, cycle * (harmonic + 0.5))
++      }
++      expect(on).toBeGreaterThan(between * 6)
++      expect(firingFrequency(sound, rpm)).toBeCloseTo((rpm / 60) * (sound.cylinders / 2), 9)
+     }
+   })
+ 
++  it('thumps the Bullet slower and deeper than a twin or a screaming four', () => {
++    const idleBeat = (id: BikeId) =>
++      firingFrequency(bikes[id].sound, bikes[id].profile.idle) / bikes[id].sound.cylinders
++    expect(firingFrequency(bikes.bullet350.sound, bikes.bullet350.profile.idle)).toBeLessThan(9)
++    expect(firingFrequency(bikes.bullet350ci.sound, bikes.bullet350ci.profile.idle)).toBeLessThan(
++      firingFrequency(bikes.bullet350.sound, bikes.bullet350.profile.idle),
++    )
++    expect(idleBeat('bullet500')).toBeLessThan(idleBeat('himalayan450'))
++    const brightness = (id: BikeId) => {
++      const { left } = render(id, { revs: 0.5, load: 0.8 })
++      const slope = new Float32Array(left.length - 1)
++      for (let i = 1; i < left.length; i++)
++        slope[i - 1] = (left[i] as number) - (left[i - 1] as number)
++      return loudness(slope) / loudness(left)
++    }
++    expect(brightness('bullet350')).toBeLessThan(brightness('ninjazx10r'))
++    expect(brightness('bullet500')).toBeLessThan(brightness('interceptor650'))
++  })
++
++  it.each(bikeIds)('the %s stays finite and grows louder with load', (id) => {
++    const coasting = render(id, { revs: 0.5, load: 0 })
++    const pulling = render(id, { revs: 0.5, load: 1 })
++    expect(loudness(pulling.left)).toBeGreaterThan(loudness(coasting.left) * 2.5)
++    for (const out of [pulling, render(id, { revs: 1, load: 1 })])
++      for (const signal of [out.left, out.right, out.bay]) {
++        let peak = 0
++        for (const value of signal) peak = Math.max(peak, Math.abs(value))
++        expect(peak).toBeLessThan(8)
++      }
++  })
++
++  it.each(vehicles.filter((vehicle) => vehicle !== 'motorcycle'))(
++    '%s fires at exactly the combustion rate',
++    (vehicle) => {
++      const sound = engineSounds[vehicle]
++      for (const revs of [0.2, 0.55, 0.9]) {
++        const { left, rpm } = render(vehicle, { revs, load: 0.8 })
++        const expected = firingFrequency(sound, rpm)
++        expect(expected).toBeCloseTo((rpm / 60) * (sound.cylinders / 2), 9)
++        const on = line(left, expected)
++        expect(on).toBeGreaterThan(line(left, expected * 1.03) * 6)
++        expect(on).toBeGreaterThan(line(left, expected * 0.97) * 6)
++      }
++    },
++  )
++
+   it.each(vehicles)('%s grows louder and brighter with load', (vehicle) => {
+     const coasting = render(vehicle, { revs: 0.5, load: 0 })
+     const pulling = render(vehicle, { revs: 0.5, load: 1 })
+diff --git a/src/game/engine-sound.ts b/src/game/engine-sound.ts
+index 8c29adbe..0cd9f1ff 100644
+--- a/src/game/engine-sound.ts
++++ b/src/game/engine-sound.ts
+@@ -1,4 +1,5 @@
+ import { Biquad, Blocker, Drift, glide, limit, Noise, Pipe, Ringer } from './dsp'
++import { bikeIds, bikes, defaultBike } from './motorcycles'
+ import type { SupercarModel } from './supercars'
+ import type { Settings, Vehicle } from './world'
+ 
+@@ -197,38 +198,7 @@ export const engineSounds: Record<Vehicle, EngineSound> = {
+     pops: 0.2,
+     volume: 1.5,
+   },
+-  motorcycle: {
+-    layout: 'parallel twin with a 270 degree crank',
+-    cylinders: 2,
+-    firing: [0, 270],
+-    banks: [0, 0],
+-    pulse: [0.0046, 0.0021],
+-    duration: 0.1,
+-    imbalance: 0.15,
+-    roughness: 0.12,
+-    lope: 0.05,
+-    header: [290, 290],
+-    tail: [104, 104],
+-    reflection: [0.45, 0.4],
+-    damping: 6000,
+-    body: [
+-      [215, 2.4, 4],
+-      [1150, 3, 6],
+-      [2900, 2, 4],
+-    ],
+-    muffler: [2000, 8500],
+-    rasp: 2,
+-    flow: 0.5,
+-    crossover: 1,
+-    intake: { runner: 520, throat: 980, level: 0.9, hiss: 0.5 },
+-    valvetrain: 0.6,
+-    clatter: 0,
+-    whine: 0.55,
+-    rumble: 0.2,
+-    turbo: null,
+-    pops: 0.4,
+-    volume: 1.6,
+-  },
++  motorcycle: bikes[defaultBike].sound,
+   bus: {
+     layout: 'turbo-diesel inline-six',
+     cylinders: 6,
+@@ -377,15 +347,19 @@ export const engineVoices: readonly EngineSound[] = [
+   supercarSounds.grand,
+   supercarSounds.longtail,
+   supercarSounds.track,
++  ...bikeIds.map((id) => bikes[id].sound),
+ ]
+ 
+-export function engineSoundFor(settings: Pick<Settings, 'vehicle' | 'supercarModel'>) {
++type VoiceChoice = Pick<Settings, 'vehicle' | 'supercarModel' | 'bike'>
++
++export function engineSoundFor(settings: VoiceChoice) {
++  if (settings.vehicle === 'motorcycle') return bikes[settings.bike].sound
+   return settings.vehicle === 'supercar' && settings.supercarModel !== 'classic'
+     ? supercarSounds[settings.supercarModel]
+     : engineSounds[settings.vehicle]
+ }
+ 
+-export function engineVoiceIndex(settings: Pick<Settings, 'vehicle' | 'supercarModel'>) {
++export function engineVoiceIndex(settings: VoiceChoice) {
+   return Math.max(0, engineVoices.indexOf(engineSoundFor(settings)))
+ }
+ 
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index c2ed2ff2..e28f90aa 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -926,7 +926,8 @@ export class RoadEngine {
+     const vehicleChange =
+       settings.vehicle !== this.settings.vehicle ||
+       bodyFor(settings) !== bodyFor(this.settings) ||
+-      (settings.vehicle === 'supercar' && settings.supercarModel !== this.settings.supercarModel)
++      (settings.vehicle === 'supercar' && settings.supercarModel !== this.settings.supercarModel) ||
++      (settings.vehicle === 'motorcycle' && settings.bike !== this.settings.bike)
+     const wheelChange =
+       settings.wheelStyle !== this.settings.wheelStyle ||
+       settings.rimFinish !== this.settings.rimFinish
+diff --git a/src/game/engines.test.ts b/src/game/engines.test.ts
+index 301755b0..c15f185b 100644
+--- a/src/game/engines.test.ts
++++ b/src/game/engines.test.ts
+@@ -2,14 +2,17 @@ import { describe, expect, it } from 'bun:test'
+ import { carName, engineCars } from './engine-catalog'
+ import { EngineVoice, engineSounds, soundVehicles } from './engine-sound'
+ import {
++  bikeTune,
+   boostPull,
+   engineCatalog,
++  fitCar,
+   fitEngine,
+   horsepower,
+   spoolBoost,
+   swapEngines,
+   swappable,
+ } from './engines'
++import { bikeIds, bikes } from './motorcycles'
+ import { CarPhysics, type Input } from './physics'
+ import { engineProfiles } from './powertrain'
+ import { decodeSettings } from './settings'
+@@ -92,17 +95,37 @@ describe('engine catalog', () => {
+ })
+ 
+ describe('fitting an engine', () => {
+-  it.each(soundVehicles)('the stock choice leaves the %s exactly as built', (vehicle) => {
+-    const fitted = fitEngine(vehicle, 'stock')
+-    expect(fitted.engine).toBeNull()
+-    expect(fitted.metrics).toBe(vehicleMetrics[vehicle])
+-    expect(fitted.profile).toBe(engineProfiles[vehicle])
+-    expect(fitted.sound).toBe(engineSounds[vehicle])
+-    expect(fitted.boost).toBeNull()
+-  })
+-  it('keeps the motorcycle on its own twin', () => {
++  it.each(soundVehicles.filter((vehicle) => vehicle !== 'motorcycle'))(
++    'the stock choice leaves the %s exactly as built',
++    (vehicle) => {
++      const fitted = fitEngine(vehicle, 'stock')
++      expect(fitted.engine).toBeNull()
++      expect(fitted.metrics).toBe(vehicleMetrics[vehicle])
++      expect(fitted.profile).toBe(engineProfiles[vehicle])
++      expect(fitted.sound).toBe(engineSounds[vehicle])
++      expect(fitted.boost).toBeNull()
++    },
++  )
++  it('keeps every motorcycle on its own engine', () => {
+     expect(swappable('motorcycle')).toBe(false)
+     expect(fitEngine('motorcycle', 'w1680')).toBe(fitEngine('motorcycle', 'stock'))
++    for (const bike of bikeIds) {
++      const fitted = fitCar({ ...defaults, vehicle: 'motorcycle', engine: 'w1680', bike })
++      expect(fitted.engine).toBeNull()
++      expect(fitted.sound).toBe(bikes[bike].sound)
++      expect(fitted.profile).toBe(bikes[bike].profile)
++      expect(fitted.brakes).toBe(bikes[bike].brakes)
++      expect(fitCar({ ...defaults, vehicle: 'motorcycle', bike })).toBe(fitted)
++    }
++  })
++
++  it('pulls harder on bikes with more power for their weight', () => {
++    const pull = (bike: (typeof bikeIds)[number]) =>
++      fitCar({ ...defaults, vehicle: 'motorcycle', bike }).metrics.acceleration
++    expect(pull('bullet350')).toBeLessThan(pull('interceptor650'))
++    expect(pull('interceptor650')).toBeLessThan(pull('panigalev4'))
++    expect(pull('panigalev4')).toBeLessThanOrEqual(bikeTune.wheelie)
++    expect(pull('bullet500')).toBeGreaterThan(pull('bullet350'))
+   })
+   it('returns the same fitting for the same choice so the gearbox is not reset', () => {
+     expect(fitEngine('touring', 'v1265')).toBe(fitEngine('touring', 'v1265'))
+diff --git a/src/game/engines.ts b/src/game/engines.ts
+index 622e74b7..be3f3fe1 100644
+--- a/src/game/engines.ts
++++ b/src/game/engines.ts
+@@ -4,6 +4,7 @@ import { forwardDriveForce } from './drive'
+ import { type Boost, engineCatalog, horsepower, type SwapEngine, swappable } from './engine-catalog'
+ import type { EngineSound } from './engine-sound'
+ import { engineSounds, supercarSounds } from './engine-sound'
++import { type BikeId, type BikeSpec, bikes, defaultBike } from './motorcycles'
+ import { type EngineProfile, engineProfiles, supercarProfiles } from './powertrain'
+ import type { SupercarModel } from './supercars'
+ import { type VehicleMetrics, vehicleMetrics } from './vehicles'
+@@ -26,7 +27,7 @@ export const stockPower: Record<Vehicle, number> = {
+   hatchback: 180,
+   supercar: 566,
+   pickup: 300,
+-  motorcycle: 70,
++  motorcycle: bikes[defaultBike].power,
+   bus: 220,
+ }
+ 
+@@ -170,6 +171,40 @@ function fitBody(vehicle: Vehicle, engine: SwapEngine | null, body: CarBody): Fi
+   }
+ }
+ 
++export const bikeTune = { power: 70, mass: 300, rider: 80, wheelie: 11.5 } as const
++
++function fitBike(bike: BikeSpec): Fitted {
++  const stock = vehicleMetrics.motorcycle
++  const perMass = bike.power / (bike.mass + bikeTune.rider) / (bikeTune.power / bikeTune.mass)
++  const share = Math.min(
++    engineSwap.most,
++    Math.max(engineSwap.least, perMass ** engineSwap.exponent),
++  )
++  const acceleration = Math.min(bikeTune.wheelie, stock.acceleration * share)
++  const top = bike.topSpeed / 3.6
++  const push = forwardDriveForce(top, 1, false, { acceleration, maxSpeed: top }, 1) - 0.1
++  const rollingResistance = Math.min(stock.rollingResistance, (carTune.rolling * push) / top)
++  const drag = Math.max(0.00005, (push - rollingResistance * top) / (top * top))
++  const grip = brakeSpecs[bike.brakes].grip / brakeSpecs[vehicleBrakes.motorcycle].grip
++  return {
++    engine: null,
++    metrics: {
++      ...stock,
++      acceleration,
++      rollingResistance,
++      drag,
++      maxSpeed: top,
++      brake: stock.brake * grip,
++      brakeReach: Math.sqrt(grip),
++    },
++    profile: bike.profile,
++    sound: bike.sound,
++    boost: null,
++    nitro: classNitro,
++    brakes: bike.brakes,
++  }
++}
++
+ const fittings = new Map<string, Fitted>()
+ 
+ export function fitEngine(
+@@ -177,7 +212,16 @@ export function fitEngine(
+   choice: EngineId,
+   body: CarBody | null = null,
+   model: SupercarModel = 'classic',
++  bike: BikeId = defaultBike,
+ ): Fitted {
++  if (vehicle === 'motorcycle') {
++    const key = `motorcycle:${bike}`
++    const known = fittings.get(key)
++    if (known) return known
++    const fitted = fitBike(bikes[bike])
++    fittings.set(key, fitted)
++    return fitted
++  }
+   const engine = choice !== 'stock' && swappable(vehicle) ? choice : null
+   const variant = vehicle === 'supercar' && !body ? model : 'classic'
+   const key = `${vehicle}:${engine ?? 'stock'}:${body?.id ?? ''}:${variant}`
+@@ -230,8 +274,14 @@ export function fitEngine(
+   return fitted
+ }
+ 
+-export function fitCar(settings: BodyChoice & Partial<Pick<Settings, 'supercarModel'>>) {
+-  return fitEngine(settings.vehicle, settings.engine, bodyFor(settings), settings.supercarModel)
++export function fitCar(settings: BodyChoice & Partial<Pick<Settings, 'supercarModel' | 'bike'>>) {
++  return fitEngine(
++    settings.vehicle,
++    settings.engine,
++    bodyFor(settings),
++    settings.supercarModel,
++    settings.bike,
++  )
+ }
+ 
+ export function boostTarget(boost: Boost, throttle: number, revs: number) {
+diff --git a/src/game/exhaust-crackle.test.ts b/src/game/exhaust-crackle.test.ts
+index d15fc61e..91a5246c 100644
+--- a/src/game/exhaust-crackle.test.ts
++++ b/src/game/exhaust-crackle.test.ts
+@@ -82,20 +82,20 @@ describe('exhaust crackle', () => {
+ describe('supercar models', () => {
+   it('gives every model its own engine voice and profile', () => {
+     const voices = supercarModels.map((model) =>
+-      engineSoundFor({ vehicle: 'supercar', supercarModel: model }),
++      engineSoundFor({ vehicle: 'supercar', supercarModel: model, bike: defaults.bike }),
+     )
+     expect(new Set(voices.map((voice) => voice.layout)).size).toBe(supercarModels.length)
+     const indices = supercarModels.map((model) =>
+-      engineVoiceIndex({ vehicle: 'supercar', supercarModel: model }),
++      engineVoiceIndex({ vehicle: 'supercar', supercarModel: model, bike: defaults.bike }),
+     )
+     expect(new Set(indices).size).toBe(supercarModels.length)
+     for (const index of indices) expect(engineVoices[index]).toBeDefined()
+-    expect(engineProfileFor({ vehicle: 'supercar', supercarModel: 'classic' })).toBe(
+-      engineProfiles.supercar,
+-    )
+-    expect(engineProfileFor({ vehicle: 'touring', supercarModel: 'track' })).toBe(
+-      engineProfiles.touring,
+-    )
++    expect(
++      engineProfileFor({ vehicle: 'supercar', supercarModel: 'classic', bike: defaults.bike }),
++    ).toBe(engineProfiles.supercar)
++    expect(
++      engineProfileFor({ vehicle: 'touring', supercarModel: 'track', bike: defaults.bike }),
++    ).toBe(engineProfiles.touring)
+     expect(supercarProfiles.track.redline).toBeGreaterThan(supercarProfiles.grand.redline)
+     expect(engineVoiceIndex(defaults)).toBe(0)
+   })
+diff --git a/src/game/high-speed.test.ts b/src/game/high-speed.test.ts
+index 4215fa6a..46614a18 100644
+--- a/src/game/high-speed.test.ts
++++ b/src/game/high-speed.test.ts
+@@ -1,5 +1,6 @@
+ import { describe, expect, test } from 'bun:test'
+ import { automaticTarget, neutralInput, resolveInput } from './controls'
++import { fitCar } from './engines'
+ import { CarPhysics, type Input } from './physics'
+ import { roadCoordinates, roadLayout } from './road'
+ import { SimulationClock } from './simulation-clock'
+@@ -243,8 +244,9 @@ describe('high-speed manual handling', () => {
+       const car = new CarPhysics(new FlatWorld(settings))
+       let reached = Number.POSITIVE_INFINITY
+       let hardest = 0
++      const speed = Math.min(33, fitCar(settings).metrics.maxSpeed * 0.95)
+       for (let step = 0; step < 240 && !car.offroad; step++) {
+-        car.speed = 33
++        car.speed = speed
+         car.update(1 / 120, { ...neutralInput, steer: 1, steeringSource: 'digital' }, settings)
+         const cornering = Math.abs(car.yawRate * car.speed) / 9.81
+         hardest = Math.max(hardest, cornering)
+diff --git a/src/game/motorcycles.ts b/src/game/motorcycles.ts
+new file mode 100644
+index 00000000..7e6ec46c
+--- /dev/null
++++ b/src/game/motorcycles.ts
+@@ -0,0 +1,1057 @@
++import type { BrakeType } from './brakes'
++import type { EngineSound } from './engine-sound'
++import type { EngineProfile, TorqueCurve } from './powertrain'
++
++export const bikeIds = [
++  'bullet350',
++  'bullet350ci',
++  'bullet500',
++  'classic350',
++  'goan350',
++  'hunter350',
++  'meteor350',
++  'scram440',
++  'himalayan450',
++  'guerrilla450',
++  'interceptor650',
++  'continental650',
++  'bear650',
++  'supermeteor650',
++  'shotgun650',
++  'classic650',
++  'fatboy114',
++  'panigalev4',
++  'ninjazx10r',
++  'streettriple765',
++  'r1300gs',
++  'duke390',
++  'rx100',
++  'cb350',
++] as const
++export type BikeId = (typeof bikeIds)[number]
++
++export const royalEnfield = 'Royal Enfield'
++
++export interface BikeSpec {
++  maker: string
++  name: string
++  engine: string
++  tagline: string
++  paint: string
++  power: number
++  mass: number
++  topSpeed: number
++  brakes: BrakeType
++  profile: EngineProfile
++  sound: EngineSound
++}
++
++const curves = {
++  thumper: [
++    [0, 0.6],
++    [0.2, 0.88],
++    [0.45, 1.04],
++    [0.6, 1.05],
++    [0.8, 0.95],
++    [0.95, 0.82],
++    [1, 0.75],
++    [1.02, 0],
++  ],
++  sherpa: [
++    [0, 0.45],
++    [0.25, 0.7],
++    [0.5, 0.9],
++    [0.7, 1.04],
++    [0.85, 1.03],
++    [1, 0.88],
++    [1.02, 0],
++  ],
++  twin: [
++    [0, 0.55],
++    [0.2, 0.82],
++    [0.4, 0.98],
++    [0.6, 1.04],
++    [0.8, 1],
++    [1, 0.86],
++    [1.02, 0],
++  ],
++  vtwin: [
++    [0, 0.62],
++    [0.15, 0.86],
++    [0.35, 1.06],
++    [0.6, 1.02],
++    [0.85, 0.85],
++    [1, 0.72],
++    [1.02, 0],
++  ],
++  superbike: [
++    [0, 0.25],
++    [0.2, 0.45],
++    [0.45, 0.72],
++    [0.65, 0.92],
++    [0.85, 1.08],
++    [0.95, 1.04],
++    [1, 0.92],
++    [1.02, 0],
++  ],
++  twoStroke: [
++    [0, 0.2],
++    [0.3, 0.35],
++    [0.55, 0.7],
++    [0.75, 1.05],
++    [0.9, 1],
++    [1, 0.8],
++    [1.02, 0],
++  ],
++} as const satisfies Record<string, TorqueCurve>
++
++const thump: EngineSound = {
++  layout: 'long-stroke single',
++  cylinders: 1,
++  firing: [0],
++  banks: [0],
++  pulse: [0.0095, 0.0048],
++  duration: 0.22,
++  imbalance: 0,
++  roughness: 0.14,
++  lope: 0.06,
++  header: [130, 130],
++  tail: [68, 68],
++  reflection: [0.5, 0.45],
++  damping: 2400,
++  body: [
++    [78, 1.5, 8],
++    [290, 2.2, 4],
++    [1400, 1.4, -5],
++  ],
++  muffler: [700, 2700],
++  rasp: 1.1,
++  flow: 0.35,
++  crossover: 1,
++  intake: { runner: 260, throat: 470, level: 0.45, hiss: 0.3 },
++  valvetrain: 0.6,
++  clatter: 0.1,
++  whine: 0.2,
++  rumble: 0.9,
++  turbo: null,
++  pops: 0.45,
++  volume: 1.95,
++}
++
++const sherpa: EngineSound = {
++  ...thump,
++  layout: 'liquid-cooled overhead-cam single',
++  pulse: [0.0068, 0.0032],
++  roughness: 0.08,
++  lope: 0.02,
++  header: [175, 175],
++  tail: [88, 88],
++  damping: 3400,
++  body: [
++    [105, 1.6, 6],
++    [420, 2.4, 5],
++    [1900, 1.6, -2],
++  ],
++  muffler: [900, 3800],
++  rasp: 1.5,
++  flow: 0.4,
++  intake: { runner: 380, throat: 700, level: 0.6, hiss: 0.4 },
++  valvetrain: 0.35,
++  clatter: 0,
++  whine: 0.35,
++  rumble: 0.6,
++  pops: 0.5,
++  volume: 1.99,
++}
++
++const parallelTwin: EngineSound = {
++  layout: 'parallel twin with a 270 degree crank',
++  cylinders: 2,
++  firing: [0, 270],
++  banks: [0, 1],
++  pulse: [0.0062, 0.0028],
++  duration: 0.16,
++  imbalance: 0.12,
++  roughness: 0.1,
++  lope: 0.04,
++  header: [165, 168],
++  tail: [62, 64],
++  reflection: [0.46, 0.42],
++  damping: 3000,
++  body: [
++    [95, 1.6, 6],
++    [380, 2.4, 4],
++    [1500, 1.6, -3],
++  ],
++  muffler: [800, 3400],
++  rasp: 1.4,
++  flow: 0.4,
++  crossover: 0.85,
++  intake: { runner: 330, throat: 620, level: 0.6, hiss: 0.4 },
++  valvetrain: 0.4,
++  clatter: 0,
++  whine: 0.3,
++  rumble: 0.6,
++  turbo: null,
++  pops: 0.55,
++  volume: 2.95,
++}
++
++const thumperProfile = {
++  idle: 950,
++  redline: 6100,
++  cruiseShift: 2600,
++  upshift: 5600,
++  downshift: 1500,
++  gearTops: [12.5, 19, 25, 30, 35],
++  shiftSeconds: 0.16,
++  launch: 0.32,
++  revRate: 6,
++  curve: curves.thumper,
++} satisfies EngineProfile
++
++const sherpaProfile = {
++  idle: 1350,
++  redline: 9000,
++  cruiseShift: 3600,
++  upshift: 8500,
++  downshift: 2300,
++  gearTops: [13, 20, 26.5, 32.5, 38.5, 45],
++  shiftSeconds: 0.12,
++  launch: 0.32,
++  revRate: 12,
++  curve: curves.sherpa,
++} satisfies EngineProfile
++
++const twinProfile = {
++  idle: 1100,
++  redline: 7500,
++  cruiseShift: 3000,
++  upshift: 7100,
++  downshift: 1800,
++  gearTops: [15, 23, 30, 37, 43, 50],
++  shiftSeconds: 0.12,
++  launch: 0.3,
++  revRate: 10,
++  curve: curves.twin,
++} satisfies EngineProfile
++
++const catalog: Record<BikeId, BikeSpec> = {
++  bullet350: {
++    maker: royalEnfield,
++    name: 'Bullet 350',
++    engine: '349 cc long-stroke single',
++    tagline: 'The original thump, with hand-painted pinstripes.',
++    paint: '#14161a',
++    power: 15.1,
++    mass: 195,
++    topSpeed: 114,
++    brakes: 'disc',
++    profile: thumperProfile,
++    sound: { ...thump, layout: 'long-stroke single with a peashooter silencer', volume: 2.1 },
++  },
++  bullet350ci: {
++    maker: royalEnfield,
++    name: 'Bullet 350 Cast Iron',
++    engine: '346 cc cast-iron pushrod single',
++    tagline: 'The old iron engine. Slow idle, loud tappets, endless dug-dug.',
++    paint: '#1d2a22',
++    power: 13.4,
++    mass: 170,
++    topSpeed: 110,
++    brakes: 'drum',
++    profile: {
++      ...thumperProfile,
++      idle: 700,
++      redline: 5600,
++      cruiseShift: 2300,
++      upshift: 5200,
++      downshift: 1300,
++      gearTops: [11.5, 18.5, 25.5, 33],
++      shiftSeconds: 0.2,
++      revRate: 5,
++    },
++    sound: {
++      ...thump,
++      layout: 'cast-iron pushrod single',
++      pulse: [0.011, 0.0055],
++      roughness: 0.22,
++      lope: 0.12,
++      header: [118, 118],
++      tail: [60, 60],
++      body: [
++        [70, 1.5, 9],
++        [270, 2.2, 4],
++        [1300, 1.4, -5],
++      ],
++      muffler: [600, 2300],
++      valvetrain: 0.8,
++      clatter: 0.3,
++      pops: 0.5,
++      volume: 2.02,
++    },
++  },
++  bullet500: {
++    maker: royalEnfield,
++    name: 'Bullet 500',
++    engine: '499 cc long-stroke single',
++    tagline: 'The big thumper. Deep, slow beats and torque from nothing.',
++    paint: '#2b2f33',
++    power: 20.3,
++    mass: 195,
++    topSpeed: 130,
++    brakes: 'disc',
++    profile: {
++      ...thumperProfile,
++      idle: 850,
++      redline: 5600,
++      cruiseShift: 2300,
++      upshift: 5200,
++      downshift: 1300,
++      gearTops: [13.5, 21, 28, 34.5, 40],
++      launch: 0.3,
++      revRate: 5.5,
++    },
++    sound: {
++      ...thump,
++      layout: 'big-bore long-stroke single',
++      pulse: [0.012, 0.006],
++      roughness: 0.16,
++      lope: 0.08,
++      header: [115, 115],
++      tail: [58, 58],
++      body: [
++        [66, 1.5, 9],
++        [260, 2, 5],
++        [1300, 1.4, -5],
++      ],
++      muffler: [600, 2500],
++      rasp: 1.2,
++      clatter: 0.15,
++      pops: 0.55,
++      volume: 1.85,
++    },
++  },
++  classic350: {
++    maker: royalEnfield,
++    name: 'Classic 350',
++    engine: '349 cc long-stroke single',
++    tagline: 'Valanced mudguards, a sprung saddle and a softer beat.',
++    paint: '#5b1f1c',
++    power: 15.1,
++    mass: 195,
++    topSpeed: 115,
++    brakes: 'disc',
++    profile: thumperProfile,
++    sound: {
++      ...thump,
++      layout: 'long-stroke single with a classic silencer',
++      roughness: 0.1,
++      lope: 0.04,
++      body: [
++        [80, 1.5, 7],
++        [290, 2.2, 4],
++        [1400, 1.4, -5],
++      ],
++      muffler: [620, 2400],
++      clatter: 0.06,
++      pops: 0.35,
++      volume: 2.03,
++    },
++  },
++  goan350: {
++    maker: royalEnfield,
++    name: 'Goan Classic 350',
++    engine: '349 cc long-stroke single',
++    tagline: 'A low bobber with whitewall tyres and a slash-cut pipe.',
++    paint: '#2f7f86',
++    power: 15.1,
++    mass: 197,
++    topSpeed: 113,
++    brakes: 'disc',
++    profile: thumperProfile,
++    sound: {
++      ...thump,
++      layout: 'long-stroke single with a slash-cut pipe',
++      tail: [72, 72],
++      muffler: [740, 3000],
++      rasp: 1.25,
++      pops: 0.6,
++      volume: 1.81,
++    },
++  },
++  hunter350: {
++    maker: royalEnfield,
++    name: 'Hunter 350',
++    engine: '349 cc long-stroke single',
++    tagline: 'Short, light and quick to turn. Made for city streets.',
++    paint: '#c7452c',
++    power: 15.1,
++    mass: 181,
++    topSpeed: 114,
++    brakes: 'disc',
++    profile: { ...thumperProfile, gearTops: [12, 18.5, 24.5, 30, 35] },
++    sound: {
++      ...thump,
++      layout: 'long-stroke single with a short stubby muffler',
++      tail: [82, 82],
++      muffler: [800, 3200],
++      rasp: 1.3,
++      pops: 0.55,
++      volume: 1.6,
++    },
++  },
++  meteor350: {
++    maker: royalEnfield,
++    name: 'Meteor 350',
++    engine: '349 cc long-stroke single',
++    tagline: 'Low seat, feet forward, an easy cruiser for the highway.',
++    paint: '#6f1d2a',
++    power: 15.1,
++    mass: 191,
++    topSpeed: 115,
++    brakes: 'disc',
++    profile: thumperProfile,
++    sound: {
++      ...thump,
++      layout: 'long-stroke single with a cruiser silencer',
++      tail: [60, 60],
++      body: [
++        [72, 1.4, 9],
++        [290, 2.2, 4],
++        [1400, 1.4, -5],
++      ],
++      muffler: [560, 2200],
++      rasp: 0.9,
++      pops: 0.35,
++      volume: 1.91,
++    },
++  },
++  scram440: {
++    maker: royalEnfield,
++    name: 'Scram 440',
++    engine: '443 cc air-oil cooled single',
++    tagline: 'A street scrambler with an upswept pipe and long legs.',
++    paint: '#3c4f3a',
++    power: 18.7,
++    mass: 187,
++    topSpeed: 135,
++    brakes: 'disc',
++    profile: {
++      ...thumperProfile,
++      idle: 1000,
++      redline: 6800,
++      cruiseShift: 2800,
++      upshift: 6300,
++      downshift: 1600,
++      gearTops: [12.5, 20, 27, 34, 41],
++      revRate: 7,
++    },
++    sound: {
++      ...thump,
++      layout: 'air-oil cooled single with an upswept pipe',
++      pulse: [0.0088, 0.0044],
++      header: [140, 140],
++      tail: [74, 74],
++      muffler: [720, 2900],
++      rasp: 1.3,
++      pops: 0.55,
++      volume: 1.85,
++    },
++  },
++  himalayan450: {
++    maker: royalEnfield,
++    name: 'Himalayan 450',
++    engine: '452 cc liquid-cooled single',
++    tagline: 'Tall, tough and happy anywhere the road runs out.',
++    paint: '#8a8a7e',
++    power: 29.4,
++    mass: 196,
++    topSpeed: 150,
++    brakes: 'disc',
++    profile: sherpaProfile,
++    sound: { ...sherpa, volume: 1.99 },
++  },
++  guerrilla450: {
++    maker: royalEnfield,
++    name: 'Guerrilla 450',
++    engine: '452 cc liquid-cooled single',
++    tagline: 'The Himalayan engine in a light, sharp roadster.',
++    paint: '#d9a21b',
++    power: 29.4,
++    mass: 185,
++    topSpeed: 155,
++    brakes: 'disc',
++    profile: { ...sherpaProfile, gearTops: [13.5, 20.5, 27, 33.5, 39.5, 46] },
++    sound: {
++      ...sherpa,
++      layout: 'liquid-cooled single with a short side pipe',
++      tail: [96, 96],
++      muffler: [1000, 4200],
++      rasp: 1.7,
++      pops: 0.65,
++      volume: 1.92,
++    },
++  },
++  interceptor650: {
++    maker: royalEnfield,
++    name: 'Interceptor 650',
++    engine: '648 cc parallel twin',
++    tagline: 'Twin peashooters, a flat bench and a lazy, lilting twin.',
++    paint: '#b8202a',
++    power: 34.6,
++    mass: 218,
++    topSpeed: 165,
++    brakes: 'disc',
++    profile: twinProfile,
++    sound: { ...parallelTwin, volume: 2.96 },
++  },
++  continental650: {
++    maker: royalEnfield,
++    name: 'Continental GT 650',
++    engine: '648 cc parallel twin',
++    tagline: 'A cafe racer with clip-ons, rear sets and a long tank.',
++    paint: '#1b3e6b',
++    power: 34.6,
++    mass: 214,
++    topSpeed: 170,
++    brakes: 'disc',
++    profile: { ...twinProfile, gearTops: [15.5, 23.5, 31, 38, 44, 51] },
++    sound: {
++      ...parallelTwin,
++      layout: 'parallel twin with cafe racer pipes',
++      muffler: [850, 3700],
++      rasp: 1.5,
++      pops: 0.65,
++      volume: 2.93,
++    },
++  },
++  bear650: {
++    maker: royalEnfield,
++    name: 'Bear 650',
++    engine: '648 cc parallel twin',
++    tagline: 'A desert scrambler with one big two-into-one pipe.',
++    paint: '#e7e1d3',
++    power: 34.9,
++    mass: 216,
++    topSpeed: 165,
++    brakes: 'disc',
++    profile: twinProfile,
++    sound: {
++      ...parallelTwin,
++      layout: 'parallel twin with a two-into-one pipe',
++      banks: [0, 0],
++      header: [150, 150],
++      tail: [70, 70],
++      muffler: [900, 4000],
++      rasp: 1.7,
++      pops: 0.75,
++      volume: 1.75,
++    },
++  },
++  supermeteor650: {
++    maker: royalEnfield,
++    name: 'Super Meteor 650',
++    engine: '648 cc parallel twin',
++    tagline: 'A long, low cruiser with a deep and easy beat.',
++    paint: '#26343f',
++    power: 34.1,
++    mass: 241,
++    topSpeed: 160,
++    brakes: 'disc',
++    profile: { ...twinProfile, gearTops: [14.5, 22.5, 29.5, 36, 42, 49] },
++    sound: {
++      ...parallelTwin,
++      layout: 'parallel twin with cruiser silencers',
++      tail: [56, 58],
++      body: [
++        [88, 1.5, 7],
++        [380, 2.4, 4],
++        [1500, 1.6, -3],
++      ],
++      muffler: [700, 3000],
++      rasp: 1.3,
++      volume: 2.98,
++    },
++  },
++  shotgun650: {
++    maker: royalEnfield,
++    name: 'Shotgun 650',
++    engine: '648 cc parallel twin',
++    tagline: 'A custom bobber with a floating seat and slash-cut pipes.',
++    paint: '#4a4d50',
++    power: 34.1,
++    mass: 240,
++    topSpeed: 160,
++    brakes: 'disc',
++    profile: { ...twinProfile, gearTops: [14.5, 22.5, 29.5, 36, 42, 49] },
++    sound: {
++      ...parallelTwin,
++      layout: 'parallel twin with slash-cut pipes',
++      muffler: [760, 3200],
++      rasp: 1.45,
++      pops: 0.65,
++      volume: 2.95,
++    },
++  },
++  classic650: {
++    maker: royalEnfield,
++    name: 'Classic 650',
++    engine: '648 cc parallel twin',
++    tagline: 'The Classic look with the twin from the 650s.',
++    paint: '#0f4a3a',
++    power: 34.1,
++    mass: 243,
++    topSpeed: 160,
++    brakes: 'disc',
++    profile: { ...twinProfile, gearTops: [14.5, 22.5, 29.5, 36, 42, 49] },
++    sound: {
++      ...parallelTwin,
++      layout: 'parallel twin with classic silencers',
++      tail: [58, 60],
++      muffler: [720, 3000],
++      rasp: 1.3,
++      pops: 0.45,
++      volume: 2.95,
++    },
++  },
++  fatboy114: {
++    maker: 'Harley-Davidson',
++    name: 'Fat Boy 114',
++    engine: '1868 cc 45 degree V-twin',
++    tagline: 'Solid disc wheels and a potato-potato idle.',
++    paint: '#1a1a1c',
++    power: 69.3,
++    mass: 317,
++    topSpeed: 180,
++    brakes: 'disc',
++    profile: {
++      idle: 900,
++      redline: 5500,
++      cruiseShift: 2200,
++      upshift: 5100,
++      downshift: 1300,
++      gearTops: [17, 26, 35, 43, 51, 58],
++      shiftSeconds: 0.2,
++      launch: 0.32,
++      revRate: 6,
++      curve: curves.vtwin,
++    },
++    sound: {
++      layout: '45 degree V-twin',
++      cylinders: 2,
++      firing: [0, 405],
++      banks: [0, 1],
++      pulse: [0.012, 0.006],
++      duration: 0.2,
++      imbalance: 0.14,
++      roughness: 0.18,
++      lope: 0.12,
++      header: [118, 124],
++      tail: [44, 46],
++      reflection: [0.48, 0.44],
++      damping: 2200,
++      body: [
++        [62, 1.4, 9],
++        [240, 2, 5],
++        [1100, 1.4, -4],
++      ],
++      muffler: [520, 2200],
++      rasp: 1.2,
++      flow: 0.4,
++      crossover: 0.9,
++      intake: { runner: 230, throat: 420, level: 0.6, hiss: 0.35 },
++      valvetrain: 0.55,
++      clatter: 0.15,
++      whine: 0.2,
++      rumble: 1,
++      turbo: null,
++      pops: 0.5,
++      volume: 2.22,
++    },
++  },
++  panigalev4: {
++    maker: 'Ducati',
++    name: 'Panigale V4 S',
++    engine: '1103 cc Desmosedici V4',
++    tagline: 'A twin-pulse V4 from MotoGP. Rips to 14,500 rpm.',
++    paint: '#c4161c',
++    power: 158,
++    mass: 195,
++    topSpeed: 299,
++    brakes: 'sport',
++    profile: {
++      idle: 1300,
++      redline: 14500,
++      cruiseShift: 5500,
++      upshift: 14000,
++      downshift: 3800,
++      gearTops: [36, 48, 59, 69, 78, 86],
++      shiftSeconds: 0.05,
++      launch: 0.42,
++      revRate: 22,
++      curve: curves.superbike,
++    },
++    sound: {
++      layout: 'twin-pulse V4',
++      cylinders: 4,
++      firing: [0, 90, 290, 380],
++      banks: [0, 0, 1, 1],
++      pulse: [0.0042, 0.0018],
++      duration: 0.12,
++      imbalance: 0.12,
++      roughness: 0.08,
++      lope: 0.02,
++      header: [300, 320],
++      tail: [92, 96],
++      reflection: [0.46, 0.42],
++      damping: 6500,
++      body: [
++        [180, 2.4, 4],
++        [900, 3, 6],
++        [2900, 2, 5],
++      ],
++      muffler: [2200, 9500],
++      rasp: 2.3,
++      flow: 0.55,
++      crossover: 0.6,
++      intake: { runner: 620, throat: 1250, level: 0.85, hiss: 0.55 },
++      valvetrain: 0.6,
++      clatter: 0,
++      whine: 0.6,
++      rumble: 0.25,
++      turbo: null,
++      pops: 0.85,
++      volume: 3.28,
++    },
++  },
++  ninjazx10r: {
++    maker: 'Kawasaki',
++    name: 'Ninja ZX-10R',
++    engine: '998 cc inline-four',
++    tagline: 'A screaming superbike four with a howling airbox.',
++    paint: '#4fae2b',
++    power: 149,
++    mass: 207,
++    topSpeed: 299,
++    brakes: 'sport',
++    profile: {
++      idle: 1100,
++      redline: 14000,
++      cruiseShift: 5200,
++      upshift: 13500,
++      downshift: 3600,
++      gearTops: [35, 47, 58, 68, 77, 85],
++      shiftSeconds: 0.05,
++      launch: 0.42,
++      revRate: 22,
++      curve: curves.superbike,
++    },
++    sound: {
++      layout: 'inline-four superbike',
++      cylinders: 4,
++      firing: [0, 180, 360, 540],
++      banks: [0, 0, 0, 0],
++      pulse: [0.004, 0.0017],
++      duration: 0.12,
++      imbalance: 0.1,
++      roughness: 0.07,
++      lope: 0.01,
++      header: [340, 340],
++      tail: [100, 100],
++      reflection: [0.46, 0.4],
++      damping: 7000,
++      body: [
++        [230, 2.4, 3],
++        [1100, 3, 6],
++        [3300, 2.2, 5],
++      ],
++      muffler: [2400, 10000],
++      rasp: 2.1,
++      flow: 0.5,
++      crossover: 1,
++      intake: { runner: 700, throat: 1400, level: 1, hiss: 0.6 },
++      valvetrain: 0.6,
++      clatter: 0,
++      whine: 0.6,
++      rumble: 0.2,
++      turbo: null,
++      pops: 0.6,
++      volume: 1.51,
++    },
++  },
++  streettriple765: {
++    maker: 'Triumph',
++    name: 'Street Triple 765 RS',
++    engine: '765 cc inline-triple',
++    tagline: 'A naked triple with that unmistakable howl.',
++    paint: '#5a5f66',
++    power: 95.6,
++    mass: 188,
++    topSpeed: 250,
++    brakes: 'sport',
++    profile: {
++      idle: 1200,
++      redline: 12650,
++      cruiseShift: 4800,
++      upshift: 12200,
++      downshift: 3200,
++      gearTops: [27, 38, 48, 57, 65, 72],
++      shiftSeconds: 0.06,
++      launch: 0.4,
++      revRate: 18,
++      curve: curves.superbike,
++    },
++    sound: {
++      layout: 'inline-triple',
++      cylinders: 3,
++      firing: [0, 240, 480],
++      banks: [0, 0, 0],
++      pulse: [0.0046, 0.002],
++      duration: 0.12,
++      imbalance: 0.12,
++      roughness: 0.08,
++      lope: 0.02,
++      header: [280, 280],
++      tail: [86, 86],
++      reflection: [0.46, 0.42],
++      damping: 5800,
++      body: [
++        [200, 2.4, 4],
++        [880, 3, 6],
++        [2600, 2, 4],
++      ],
++      muffler: [1900, 8200],
++      rasp: 2,
++      flow: 0.5,
++      crossover: 1,
++      intake: { runner: 560, throat: 1100, level: 1, hiss: 0.55 },
++      valvetrain: 0.5,
++      clatter: 0,
++      whine: 0.55,
++      rumble: 0.3,
++      turbo: null,
++      pops: 0.75,
++      volume: 2.15,
++    },
++  },
++  r1300gs: {
++    maker: 'BMW',
++    name: 'R 1300 GS',
++    engine: '1300 cc boxer twin',
++    tagline: 'The big adventure boxer. Smooth, tall and unstoppable.',
++    paint: '#e6e6e2',
++    power: 107,
++    mass: 237,
++    topSpeed: 225,
++    brakes: 'sport',
++    profile: {
++      idle: 1000,
++      redline: 9000,
++      cruiseShift: 3400,
++      upshift: 8600,
++      downshift: 2200,
++      gearTops: [20, 30, 40, 49, 57, 66],
++      shiftSeconds: 0.08,
++      launch: 0.36,
++      revRate: 11,
++      curve: curves.twin,
++    },
++    sound: {
++      layout: 'boxer twin',
++      cylinders: 2,
++      firing: [0, 360],
++      banks: [0, 1],
++      pulse: [0.0065, 0.003],
++      duration: 0.16,
++      imbalance: 0.1,
++      roughness: 0.08,
++      lope: 0.03,
++      header: [170, 176],
++      tail: [58, 60],
++      reflection: [0.46, 0.42],
++      damping: 3200,
++      body: [
++        [96, 1.6, 6],
++        [400, 2.4, 4],
++        [1600, 1.6, -2],
++      ],
++      muffler: [900, 3800],
++      rasp: 1.3,
++      flow: 0.4,
++      crossover: 0.95,
++      intake: { runner: 340, throat: 640, level: 0.7, hiss: 0.45 },
++      valvetrain: 0.45,
++      clatter: 0,
++      whine: 0.35,
++      rumble: 0.6,
++      turbo: null,
++      pops: 0.4,
++      volume: 2.45,
++    },
++  },
++  duke390: {
++    maker: 'KTM',
++    name: '390 Duke',
++    engine: '399 cc liquid-cooled single',
++    tagline: 'A light, angry single that loves to rev.',
++    paint: '#f26b0f',
++    power: 33,
++    mass: 165,
++    topSpeed: 170,
++    brakes: 'disc',
++    profile: {
++      idle: 1500,
++      redline: 10500,
++      cruiseShift: 4200,
++      upshift: 10000,
++      downshift: 2700,
++      gearTops: [17, 24.5, 31, 37, 43, 49],
++      shiftSeconds: 0.08,
++      launch: 0.36,
++      revRate: 15,
++      curve: curves.sherpa,
++    },
++    sound: {
++      ...sherpa,
++      layout: 'short-stroke single',
++      pulse: [0.0062, 0.0028],
++      header: [190, 190],
++      tail: [96, 96],
++      damping: 3800,
++      body: [
++        [115, 1.7, 5],
++        [460, 2.4, 5],
++        [2100, 1.8, -1],
++      ],
++      muffler: [1050, 4400],
++      rasp: 1.7,
++      flow: 0.45,
++      intake: { runner: 420, throat: 780, level: 0.7, hiss: 0.45 },
++      valvetrain: 0.4,
++      whine: 0.4,
++      rumble: 0.5,
++      pops: 0.7,
++      volume: 2.02,
++    },
++  },
++  rx100: {
++    maker: 'Yamaha',
++    name: 'RX100',
++    engine: '98 cc two-stroke single',
++    tagline: 'The little two-stroke legend. Ring-ding-ding and a trail of blue.',
++    paint: '#2a3d8f',
++    power: 8.2,
++    mass: 103,
++    topSpeed: 100,
++    brakes: 'drum',
++    profile: {
++      idle: 1300,
++      redline: 9000,
++      cruiseShift: 4500,
++      upshift: 8600,
++      downshift: 3000,
++      gearTops: [10, 16.5, 23, 29],
++      shiftSeconds: 0.12,
++      launch: 0.45,
++      revRate: 16,
++      curve: curves.twoStroke,
++    },
++    sound: {
++      layout: 'two-stroke single with an expansion chamber',
++      cylinders: 2,
++      firing: [0, 360],
++      banks: [0, 0],
++      pulse: [0.0035, 0.0016],
++      duration: 0.2,
++      imbalance: 0,
++      roughness: 0.2,
++      lope: 0.18,
++      header: [260, 260],
++      tail: [140, 140],
++      reflection: [0.55, 0.35],
++      damping: 6000,
++      body: [
++        [210, 2, 3],
++        [1300, 3, 7],
++        [3600, 2, 4],
++      ],
++      muffler: [1800, 7000],
++      rasp: 2.4,
++      flow: 0.7,
++      crossover: 1,
++      intake: { runner: 500, throat: 950, level: 0.6, hiss: 0.7 },
++      valvetrain: 0,
++      clatter: 0,
++      whine: 0.3,
++      rumble: 0.25,
++      turbo: null,
++      pops: 0.3,
++      volume: 1.95,
++    },
++  },
++  cb350: {
++    maker: 'Honda',
++    name: "H'ness CB350",
++    engine: '348 cc long-stroke single',
++    tagline: 'A refined retro single with a soft, rounded thump.',
++    paint: '#6b1e24',
++    power: 15.5,
++    mass: 181,
++    topSpeed: 130,
++    brakes: 'disc',
++    profile: {
++      ...thumperProfile,
++      idle: 1000,
++      redline: 6500,
++      cruiseShift: 2700,
++      upshift: 6000,
++      downshift: 1600,
++      gearTops: [13, 20, 27, 33, 39],
++      revRate: 7,
++    },
++    sound: {
++      ...thump,
++      layout: 'refined long-stroke single',
++      roughness: 0.09,
++      lope: 0.03,
++      header: [135, 135],
++      tail: [70, 70],
++      body: [
++        [82, 1.5, 7],
++        [300, 2.2, 3],
++        [1400, 1.4, -5],
++      ],
++      muffler: [620, 2400],
++      rasp: 1,
++      valvetrain: 0.35,
++      clatter: 0,
++      pops: 0.3,
++      volume: 2.03,
++    },
++  },
++}
++
++function geared(profile: EngineProfile): EngineProfile {
++  const tops = profile.gearTops
++  const narrowest = tops
++    .slice(1)
++    .reduce((least, top, index) => Math.min(least, (tops[index] ?? top) / top), 1)
++  return {
++    ...profile,
++    downshift: Math.min(profile.downshift, profile.cruiseShift * narrowest * 0.86),
++  }
++}
++
++export const bikes = Object.fromEntries(
++  bikeIds.map((id) => [id, { ...catalog[id], profile: geared(catalog[id].profile) }]),
++) as Record<BikeId, BikeSpec>
++
++export const defaultBike: BikeId = 'bullet350'
++
++export const bikeMakers = [...new Set(bikeIds.map((id) => bikes[id].maker))]
++
++export function bikeName(id: BikeId) {
++  const bike = bikes[id]
++  return `${bike.maker} ${bike.name}`
++}
+diff --git a/src/game/powertrain.test.ts b/src/game/powertrain.test.ts
+index d47ad9a4..f18353cc 100644
+--- a/src/game/powertrain.test.ts
++++ b/src/game/powertrain.test.ts
+@@ -1,5 +1,7 @@
+ import { describe, expect, it, test } from 'bun:test'
+ import { neutralInput } from './controls'
++import { fitEngine } from './engines'
++import { bikeIds, bikes } from './motorcycles'
+ import { CarPhysics, type Input } from './physics'
+ import { engineProfiles, Gearbox, torqueShare } from './powertrain'
+ import { vehicleMetrics } from './vehicles'
+@@ -19,8 +21,11 @@ function hold(gearbox: Gearbox, speed: number, throttle: number, seconds: number
+ }
+ 
+ describe('engine profiles', () => {
+-  it.each(vehicles)('%s never hunts between gears at any throttle', (vehicle) => {
+-    const profile = engineProfiles[vehicle]
++  it.each([...vehicles, ...bikeIds])('%s never hunts between gears at any throttle', (vehicle) => {
++    const profile =
++      vehicle in bikes
++        ? bikes[vehicle as (typeof bikeIds)[number]].profile
++        : engineProfiles[vehicle as Vehicle]
+     for (let gear = 1; gear < profile.gearTops.length; gear++) {
+       const ratio = (profile.gearTops[gear - 1] ?? 0) / (profile.gearTops[gear] ?? 1)
+       expect(profile.cruiseShift * ratio).toBeGreaterThan(profile.downshift * 1.1)
+@@ -28,17 +33,30 @@ describe('engine profiles', () => {
+     }
+   })
+ 
+-  it.each(vehicles)('%s stays below redline in top gear at top speed', (vehicle) => {
+-    const profile = engineProfiles[vehicle]
+-    const top = profile.gearTops.at(-1) ?? 0
+-    expect(vehicleMetrics[vehicle].maxSpeed).toBeLessThan(top)
++  it.each(vehicles.filter((vehicle) => vehicle !== 'motorcycle'))(
++    '%s stays below redline in top gear at top speed',
++    (vehicle) => {
++      const profile = engineProfiles[vehicle]
++      const top = profile.gearTops.at(-1) ?? 0
++      expect(vehicleMetrics[vehicle].maxSpeed).toBeLessThan(top)
++    },
++  )
++
++  it.each(bikeIds)('the %s stays below redline in top gear at top speed', (bike) => {
++    const fitted = fitEngine('motorcycle', 'stock', null, 'classic', bike)
++    expect(fitted.profile).toBe(bikes[bike].profile)
++    expect(fitted.metrics.maxSpeed).toBeCloseTo(bikes[bike].topSpeed / 3.6, 6)
++    expect(fitted.metrics.maxSpeed).toBeLessThan(fitted.profile.gearTops.at(-1) ?? 0)
+   })
+ 
+   it('gives each vehicle its own rev range', () => {
+     const redlines = new Set(vehicles.map((vehicle) => engineProfiles[vehicle].redline))
+     expect(redlines.size).toBe(vehicles.length)
+     expect(engineProfiles.bus.redline).toBeLessThan(engineProfiles.touring.redline)
+-    expect(engineProfiles.motorcycle.redline).toBeGreaterThan(engineProfiles.roadster.redline)
++    expect(engineProfiles.motorcycle).toBe(bikes.bullet350.profile)
++    expect(bikes.bullet350.profile.redline).toBeLessThan(engineProfiles.roadster.redline)
++    expect(bikes.panigalev4.profile.redline).toBeGreaterThan(engineProfiles.supercar.redline)
++    expect(bikes.bullet350ci.profile.idle).toBeLessThan(bikes.bullet350.profile.idle)
+   })
+ })
+ 
+diff --git a/src/game/powertrain.ts b/src/game/powertrain.ts
+index 929a2209..ca48feaa 100644
+--- a/src/game/powertrain.ts
++++ b/src/game/powertrain.ts
+@@ -1,3 +1,4 @@
++import { bikes, defaultBike } from './motorcycles'
+ import type { SupercarModel } from './supercars'
+ import { clamp, damp, type Settings, type Vehicle } from './world'
+ 
+@@ -39,17 +40,7 @@ export const engineProfiles: Record<Vehicle, EngineProfile> = {
+     launch: 0.34,
+     revRate: 12,
+   },
+-  motorcycle: {
+-    idle: 1300,
+-    redline: 11500,
+-    cruiseShift: 4800,
+-    upshift: 11000,
+-    downshift: 2700,
+-    gearTops: [14, 22, 30, 38, 47, 57],
+-    shiftSeconds: 0.1,
+-    launch: 0.3,
+-    revRate: 18,
+-  },
++  motorcycle: bikes[defaultBike].profile,
+   bus: {
+     idle: 620,
+     redline: 2500,
+@@ -133,7 +124,8 @@ export const supercarProfiles: Record<SupercarModel, EngineProfile> = {
+   },
+ }
+ 
+-export function engineProfileFor(settings: Pick<Settings, 'vehicle' | 'supercarModel'>) {
++export function engineProfileFor(settings: Pick<Settings, 'vehicle' | 'supercarModel' | 'bike'>) {
++  if (settings.vehicle === 'motorcycle') return bikes[settings.bike].profile
+   return settings.vehicle === 'supercar'
+     ? supercarProfiles[settings.supercarModel]
+     : engineProfiles[settings.vehicle]
+diff --git a/src/game/settings.ts b/src/game/settings.ts
+index 5670c5b8..1293a245 100644
+--- a/src/game/settings.ts
++++ b/src/game/settings.ts
+@@ -2,6 +2,7 @@ import { decodeBindings } from './controller-bindings'
+ import { cruiseLimits } from './cruise'
+ import { engineCars } from './engine-catalog'
+ import { landscapeIds } from './landscapes'
++import { bikeIds } from './motorcycles'
+ import { roadWidths } from './road'
+ import { roadWears } from './road-condition'
+ import { exhausts, rimFinishes, wheelStyles } from './styling'
+@@ -44,6 +45,7 @@ export function decodeSettings(stored: unknown): Settings {
+       'life',
+       'vehicle',
+       'supercarModel',
++      'bike',
+       'wheelStyle',
+       'rimFinish',
+       'exhaust',
+@@ -69,6 +71,7 @@ export function decodeSettings(stored: unknown): Settings {
+         life: lifeLevels,
+         vehicle: vehicles,
+         supercarModel: supercarModels,
++        bike: bikeIds,
+         wheelStyle: wheelStyles,
+         rimFinish: rimFinishes,
+         exhaust: exhausts,
+diff --git a/src/game/world.ts b/src/game/world.ts
+index 8498ca2b..275bca48 100644
+--- a/src/game/world.ts
++++ b/src/game/world.ts
+@@ -4,6 +4,7 @@ import { roadCurve, roadHills, smoothStep, swellLayout, terrainField } from './f
+ import { levelled } from './garages'
+ import { groundSurface } from './ground-grid'
+ import { type Landscape, landscapeProfiles, passEasing, terraced } from './landscapes'
++import { type BikeId, defaultBike } from './motorcycles'
+ import { openSurface } from './open-grid'
+ import { type RoadWidth, roadCoordinates, roadLayout, roadways } from './road'
+ import { potholeDepth, type RoadWear } from './road-condition'
+@@ -56,6 +57,7 @@ export interface Settings {
+   rocks: boolean
+   vehicle: Vehicle
+   supercarModel: SupercarModel
++  bike: BikeId
+   wheelStyle: WheelStyle
+   rimFinish: RimFinish
+   exhaust: Exhaust
+@@ -100,6 +102,7 @@ export const defaults: Settings = {
+   rocks: true,
+   vehicle: 'touring',
+   supercarModel: 'classic',
++  bike: defaultBike,
+   wheelStyle: 'factory',
+   rimFinish: 'silver',
+   exhaust: 'sport',
+diff --git a/src/useDrive.ts b/src/useDrive.ts
+index 5894af42..6245f21b 100644
+--- a/src/useDrive.ts
++++ b/src/useDrive.ts
+@@ -7,6 +7,7 @@ import { type DriveState, RoadEngine } from './game/engine'
+ import type { GarageJob } from './game/garage-session'
+ import { nextJourney } from './game/journeys'
+ import { landmarkNames } from './game/landmarks'
++import { bikeName } from './game/motorcycles'
+ import { Odometer } from './game/odometer'
+ import { cameras, loadSettings } from './game/settings'
+ import { decodeSpot, encodeSpot } from './game/share'
+@@ -103,7 +104,9 @@ export function useDrive() {
+       bodyFor(settingsRef.current)?.name ??
+         (next === 'supercar'
+           ? `${vehicleNames[next]}: ${supercarModelName(settingsRef.current.supercarModel)}`
+-          : vehicleNames[next]),
++          : next === 'motorcycle'
++            ? bikeName(settingsRef.current.bike)
++            : vehicleNames[next]),
+     )
+   }
+   const start = (auto = false) => {

@@ -1,0 +1,1250 @@
+diff --git a/src/game/bus-body.ts b/src/game/bus-body.ts
+index c4e071bb..8a96b665 100644
+--- a/src/game/bus-body.ts
++++ b/src/game/bus-body.ts
+@@ -303,18 +303,6 @@ export function createBusBody(materials: BusMaterials) {
+     box([0.05, 0.45, 0.05], [sign * 1.09, 2.24, -4.44], trim)
+     box([0.19, 0.4, 0.085], [sign * 1.12, 1.97, -4.44], trim)
+     box([0.16, 0.36, 0.015], [sign * 1.12, 1.97, -4.39], metal)
+-    const blade = box(
+-      [0.88, 0.024, 0.025],
+-      [sign * 0.52, 1.13, depth(frontProfile, 1.13) - 0.049],
+-      trim,
+-    )
+-    blade.rotation.x = -0.245
+-    const arm = box(
+-      [0.018, 0.29, 0.022],
+-      [sign * 0.64, 1.035, depth(frontProfile, 1.035) - 0.066],
+-      trim,
+-    )
+-    arm.rotation.set(0.243, 0, sign * 0.51)
+     frontPane(sign * 0.51, sign * 0.99, 0.65, 0.85, trim, 0.027)
+     frontPane(sign * 0.55, sign * 0.95, 0.69, 0.81, lights, 0.04)
+     box([0.32, 0.32, 0.024], [sign * 0.91, 0.95, 4.845], trim)
+diff --git a/src/game/bus-cabin.ts b/src/game/bus-cabin.ts
+index 8bd9ed23..0b41dd71 100644
+--- a/src/game/bus-cabin.ts
++++ b/src/game/bus-cabin.ts
+@@ -13,6 +13,7 @@ import {
+ import { batchUntexturedMeshes } from './mesh-batch'
+ import { engineProfiles } from './powertrain'
+ import { createSteeringWheel } from './steering-wheel'
++import { cockpitWindscreen } from './trim'
+ 
+ type Point = readonly [number, number, number]
+ 
+@@ -74,8 +75,6 @@ export function createBusCabin(trim: THREE.Material, rasterInstruments = false,
+   beam([centre, -0.36, -1.22], [centre, 0.95, -1.34], 0.07, pillar)
+   box([2.2, 0.16, 0.1], [centre, 1.0, -1.3], pillar)
+   box([2.2, 0.03, 1.2], [centre, 1.08, -0.7], pillar)
+-  for (const x of [-0.75, 0.3])
+-    beam([centre + x, -0.35, -1.21], [centre + x + 0.55, -0.32, -1.24], 0.022, trim)
+   for (const x of [-0.94, 0.64]) {
+     box([0.18, 0.075, 0.015], [x + centre, -0.45, -0.838], face)
+     for (let row = 0; row < 4; row++)
+@@ -141,12 +140,19 @@ export function createBusCabin(trim: THREE.Material, rasterInstruments = false,
+   const animated: THREE.Object3D[] = [steering.group]
+   for (const { dial } of gauges) animated.push(dial.needle, ...(dial.overlay ? [dial.overlay] : []))
+   batchUntexturedMeshes(group, animated)
++  const { screen, glazing } = cockpitWindscreen([
++    [centre - 1.04, -0.36, -1.28],
++    [centre + 1.04, -0.36, -1.28],
++    [centre + 1.04, 0.95, -1.4],
++    [centre - 1.04, 0.95, -1.4],
++  ])
++  group.add(screen)
+   group.traverse((object) => {
+     if (object instanceof THREE.Mesh) object.receiveShadow = true
+   })
+   return {
+     group,
+-    materials: [pad, pillar, mirror, ...theme.materials, ...steering.materials],
++    materials: [pad, pillar, mirror, glazing, ...theme.materials, ...steering.materials],
+     update(reading: CockpitReading) {
+       for (const { dial, kind } of gauges)
+         dial.update(
+diff --git a/src/game/car-cockpit.ts b/src/game/car-cockpit.ts
+index e23447f5..dc0c503c 100644
+--- a/src/game/car-cockpit.ts
++++ b/src/game/car-cockpit.ts
+@@ -14,7 +14,7 @@ import {
+ import { batchUntexturedMeshes } from './mesh-batch'
+ import { convexGlass } from './motorcycle-cabin'
+ import { createSteeringWheel, steeringRatio } from './steering-wheel'
+-import { cockpitGlass, cockpitGlazing, stitchLine, trimMaterial } from './trim'
++import { cockpitGlass, cockpitWindscreen, stitchLine, trimMaterial } from './trim'
+ import { boxUv } from './trim-textures'
+ 
+ type Point = readonly [number, number, number]
+@@ -526,14 +526,6 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
+       )
+     }
+   }
+-  for (const start of [-0.6, -0.04])
+-    beam(
+-      [start, base.y - 0.004, base.z - 0.05],
+-      [start + 0.5, base.y + 0.012, base.z - 0.03],
+-      0.012,
+-      0.008,
+-      black,
+-    )
+   if (frame.roof) {
+     beam(
+       [-top.half + 0.03, top.y - 0.016, top.z + 0.04],
+@@ -665,35 +657,13 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
+   })
+   batchUntexturedMeshes(group, animated)
+   const inset = cockpitGlass.inset
+-  const pane = new THREE.BufferGeometry()
+-  pane.setAttribute(
+-    'position',
+-    new THREE.Float32BufferAttribute(
+-      [
+-        -base.half + inset,
+-        base.y,
+-        base.z,
+-        base.half - inset,
+-        base.y,
+-        base.z,
+-        top.half - inset,
+-        top.y,
+-        top.z,
+-        -top.half + inset,
+-        top.y,
+-        top.z,
+-      ],
+-      3,
+-    ),
+-  )
+-  pane.setIndex([0, 2, 1, 0, 3, 2])
+-  pane.computeVertexNormals()
+-  const glazing = cockpitGlazing()
++  const { screen, glazing } = cockpitWindscreen([
++    [-base.half + inset, base.y, base.z],
++    [base.half - inset, base.y, base.z],
++    [top.half - inset, top.y, top.z],
++    [-top.half + inset, top.y, top.z],
++  ])
+   materials.push(glazing)
+-  const screen = new THREE.Mesh(pane, glazing)
+-  screen.name = 'cockpit-windscreen'
+-  screen.renderOrder = 2
+-  screen.raycast = () => {}
+   group.add(screen)
+   group.traverse((object) => {
+     if (object instanceof THREE.Mesh) object.receiveShadow = true
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 87a17a99..64369adc 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -2546,10 +2546,10 @@ export class RoadEngine {
+     const cameraMode = this.viewMode()
+     this.car.setExteriorVisible(cameraMode !== 'cockpit' || garaged)
+     this.car.setRiderVisible?.(cameraMode !== 'bonnet' || garaged)
+-    this.wiperBlades.group.visible =
+-      !garaged &&
+-      this.settings.vehicle !== 'motorcycle' &&
+-      (cameraMode === 'cockpit' || cameraMode === 'bonnet' || cameraMode === 'door')
++    const { outside, cabin } = this.workshop.screens
++    const screen = cameraMode === 'cockpit' && !garaged ? cabin : outside
++    this.wiperBlades.fit(screen)
++    this.workshop.grime.glaze(screen)
+     this.seated.update(
+       this.car.group,
+       this.settings,
+@@ -2714,9 +2714,7 @@ export class RoadEngine {
+       Math.min(wipers.age, wiperLayout.settled),
+       wipers.rate,
+     )
+-    this.wiperBlades.fit(grime.screen.value, grime.screenHalf.value)
+-    this.wiperBlades.sweep(wipers.angle)
+-    grime.blades.value = this.wiperBlades.group.visible ? 1 : 0
++    this.wiperBlades.sweep(garaged ? 0 : wipers.swept)
+     if (this.effects) {
+       const light = this.effects.particles.light
+       light.drift.value.copy(this.travel)
+diff --git a/src/game/grime.test.ts b/src/game/grime.test.ts
+index 000841b5..ecc63d3a 100644
+--- a/src/game/grime.test.ts
++++ b/src/game/grime.test.ts
+@@ -12,7 +12,6 @@ import {
+   grimeReach,
+   grimeSeat,
+   meltSeconds,
+-  ScreenSpan,
+   takesGrime,
+ } from './grime'
+ import { reflectSkyline, skylineShade } from './skyline'
+@@ -176,14 +175,15 @@ describe('grime', () => {
+     expect(shader.uniforms.grimeSnow).toBe(grime.snow)
+     expect(shader.uniforms.grimeThaw).toBe(grime.thaw)
+     expect(shader.uniforms.grimeWipe).toBe(grime.wipe)
+-    expect(shader.uniforms.grimeBlades).toBe(grime.blades)
++    expect(shader.uniforms.grimeArmFirst).toBe(grime.armFirst)
++    expect(shader.uniforms.grimeArmSecond).toBe(grime.armSecond)
++    expect(shader.uniforms.grimeArmSwing).toBe(grime.armSwing)
+     for (const part of [
+       'float grimePane',
+       'float grimeSwept',
+       'grimeBlade',
+       'float grimeBead',
+       'grimeFresh',
+-      'grimeWiper',
+       'float grimeCrystal',
+       'grimeFrost',
+       'grimeMelted',
+@@ -192,16 +192,18 @@ describe('grime', () => {
+     ])
+       expect(shader.fragmentShader).toContain(part)
+     expect(shader.fragmentShader).not.toContain('grimeCoats')
+-    const screen = new ScreenSpan()
+-    screen.settle(grime)
+-    expect(grime.screenHalf.value).toBe(0)
+-    screen.add({ x: -0.7, y: 0.9, z: -0.9, facing: -0.6, leaning: 0.7 })
+-    screen.add({ x: 0.68, y: 1.25, z: -0.3, facing: -0.6, leaning: 0.7 })
+-    screen.add({ x: 0.9, y: 1.4, z: 1.2, facing: 0.6, leaning: 0.7 })
+-    screen.add({ x: 1.1, y: 0.5, z: -0.5, facing: 0, leaning: 0 })
+-    screen.settle(grime)
++    grime.glaze({
++      span: new THREE.Vector4(0.9, -0.9, 1.25, -0.3),
++      half: 0.7,
++      relief: () => 0,
++      arms: [{ x: -0.5, up: 0.1, length: 0.4, turn: 1, rest: 0.05, reach: 1.7 }],
++    })
+     expect(grime.screenHalf.value).toBe(0.7)
+     expect(grime.screen.value.toArray()).toEqual([0.9, -0.9, 1.25, -0.3])
++    expect(grime.armFirst.value.toArray()).toEqual([-0.5, 0.1, 0.4, 1])
++    expect(grime.armSecond.value.z).toBe(0)
++    grime.glaze(null)
++    expect(grime.screenHalf.value).toBe(0)
+     glass.dispose()
+   })
+   it('marks paint, foam, rinse and drying only where the tool lands', () => {
+diff --git a/src/game/grime.ts b/src/game/grime.ts
+index a0f5c194..71d62651 100644
+--- a/src/game/grime.ts
++++ b/src/game/grime.ts
+@@ -3,6 +3,7 @@ import type { DirtState } from './dirt'
+ import { landscapeProfiles } from './landscapes'
+ import { skylineShade } from './skyline'
+ import { SteadyValues, steadyBeforeRender, steadySurface } from './steady'
++import type { Windscreen } from './windscreen'
+ 
+ export const coverLayout = { columns: 96, rows: 32, tall: 1.9, wide: 1.25 } as const
+ 
+@@ -157,8 +158,6 @@ export const dropLight = { night: 0.12, full: 1.35 }
+ 
+ export const wiperLayout = {
+   period: 1.3,
+-  rest: 0.05,
+-  reach: 1.78,
+   cover: 0.55,
+   fine: 52,
+   coarse: 27,
+@@ -207,7 +206,9 @@ export class GrimeUniforms {
+   thaw = { value: 0 }
+   light = { value: 1 }
+   wipe = { value: new THREE.Vector4(0, 1, wiperLayout.settled, 1) }
+-  blades = { value: 0 }
++  armFirst = { value: new THREE.Vector4() }
++  armSecond = { value: new THREE.Vector4() }
++  armSwing = { value: new THREE.Vector4() }
+   paintNext = { value: new THREE.Color() }
+   cover = new Coverage()
+   coverMap = { value: this.cover.texture }
+@@ -233,10 +234,28 @@ export class GrimeUniforms {
+     .keep(this.thaw, 'value', 0, 1)
+     .keep(this.light, 'value', 0, 1)
+     .keep(this.wipe, 'value', 0, wiperLayout.settled)
+-    .keep(this.blades, 'value', 0, 1)
++    .keep(this.armFirst, 'value', -grimeBounds.reach, grimeBounds.reach)
++    .keep(this.armSecond, 'value', -grimeBounds.reach, grimeBounds.reach)
++    .keep(this.armSwing, 'value', -Math.PI, Math.PI)
+     .keep(this.paintNext, 'value', 0, 1)
+     .keep(this.slide, 'value', 0, 1)
+     .keep(this.scrub, 'value', 0, 1)
++  glaze(screen: Windscreen | null) {
++    this.screenHalf.value = screen?.half ?? 0
++    if (screen) this.screen.value.copy(screen.span)
++    const [first, second] = screen?.arms ?? []
++    for (const [arm, value] of [
++      [first, this.armFirst.value],
++      [second, this.armSecond.value],
++    ] as const)
++      value.set(arm?.x ?? 0, arm?.up ?? 0, arm?.length ?? 0, arm?.turn ?? 1)
++    this.armSwing.value.set(
++      first?.rest ?? 0,
++      first?.reach ?? 1,
++      second?.rest ?? 0,
++      second?.reach ?? 1,
++    )
++  }
+   stamp(kind: CoverKind, x: number, y: number, z: number, radius: number, top: boolean, gain = 1) {
+     const along = this.along(z)
+     const span = this.span.value
+@@ -311,7 +330,9 @@ uniform float grimeSnow;
+ uniform float grimeThaw;
+ uniform float grimeLight;
+ uniform vec4 grimeWipe;
+-uniform float grimeBlades;
++uniform vec4 grimeArmFirst;
++uniform vec4 grimeArmSecond;
++uniform vec4 grimeArmSwing;
+ float grimeBead(vec2 face, float scale, float salt, float fill, out float shine) {
+   vec2 grid = face * scale;
+   vec2 cell = floor(grid);
+@@ -488,41 +509,37 @@ float grimeSoil = min(1.0, grimeLayers.x * 1.0 + (grimeLayers.z + grimeLayers.w)
+ float grimeRearward = smoothstep(0.2, 0.7, grimeFacing.z);
+ float grimePane = min(${f(grimeSeat.pane)}, grimeSoil * 1.4 * (0.6 + 0.5 * grimeBlotch) * (0.75 + 0.5 * grimeRearward));
+ float grimeFresh = 1.0;
+-float grimeWiper = 0.0;
+ float grimeRim = 0.0;
+ if (grimeScreenHalf > 0.05) {
+   vec2 grimeLean = grimeScreen.zw - grimeScreen.xy;
+   float grimeTall = max(0.05, length(grimeLean));
+   float grimeUp = dot(vec2(vGrimePosition.y, vGrimePosition.z) - grimeScreen.xy, grimeLean) / grimeTall;
+-  float grimeBlade = min(grimeTall * 0.8, grimeScreenHalf * 0.78);
+   float grimeSwept = 0.0;
+-  float grimeSweep = 0.5 - 0.5 * cos(3.1415927 * grimeWipe.x);
+-  float grimeAt = mix(${f(wiperLayout.rest)}, ${f(wiperLayout.reach)}, grimeSweep);
+   bool grimeRising = grimeWipe.y > 0.5;
+   for (int arm = 0; arm < 2; arm++) {
+-    vec2 grimeArm = vec2(vGrimePosition.x - (arm == 0 ? -0.84 : -0.06) * grimeScreenHalf, grimeUp + 0.04);
++    vec4 grimeMount = arm == 0 ? grimeArmFirst : grimeArmSecond;
++    vec2 grimeArc = arm == 0 ? grimeArmSwing.xy : grimeArmSwing.zw;
++    float grimeBlade = grimeMount.z;
++    if (grimeBlade < 0.05) continue;
++    vec2 grimeArm = vec2((vGrimePosition.x - grimeMount.x) * grimeMount.w, grimeUp - grimeMount.y);
+     float grimeOut = length(grimeArm);
+     float grimeSwing = atan(grimeArm.y, grimeArm.x);
+-    float grimeSector = smoothstep(0.08, 0.2, grimeOut / grimeBlade) * (1.0 - smoothstep(0.82, 1.08, grimeOut / grimeBlade)) * smoothstep(0.02, 0.3, grimeSwing) * (1.0 - smoothstep(1.6, 2.0, grimeSwing));
++    float grimeSector = smoothstep(0.08, 0.2, grimeOut / grimeBlade) * (1.0 - smoothstep(0.82, 1.08, grimeOut / grimeBlade)) * smoothstep(grimeArc.x - 0.03, grimeArc.x + 0.25, grimeSwing) * (1.0 - smoothstep(grimeArc.y - 0.18, grimeArc.y + 0.22, grimeSwing));
+     grimeSwept = max(grimeSwept, grimeSector);
+     grimeRim = max(grimeRim, grimeSector * (1.0 - grimeSector) * 4.0);
+     if (grimeRain + grimeSnow > 0.01 && grimeSector > 0.5) {
+-      float grimeTrack = clamp((grimeSwing - ${f(wiperLayout.rest)}) / ${f(wiperLayout.reach - wiperLayout.rest)}, 0.0, 1.0);
++      float grimeTrack = clamp((grimeSwing - grimeArc.x) / (grimeArc.y - grimeArc.x), 0.0, 1.0);
+       float grimePlace = acos(1.0 - 2.0 * grimeTrack) / 3.1415927;
+       bool grimePassed = grimeRising ? grimePlace <= grimeWipe.x : grimePlace >= grimeWipe.x;
+       float grimeSince = grimePassed
+         ? abs(grimeWipe.x - grimePlace) / grimeWipe.w
+         : (grimeRising ? grimePlace : 1.0 - grimePlace) / grimeWipe.w + grimeWipe.z;
+       grimeFresh = min(grimeFresh, smoothstep(0.0, ${f(wiperLayout.period * wiperLayout.refill)}, grimeSince));
+-      float grimeEdge = abs(grimeSwing - grimeAt) * grimeOut;
+-      float grimeOnBlade = step(0.1, grimeOut / grimeBlade) * (1.0 - step(1.0, grimeOut / grimeBlade));
+-      grimeWiper = max(grimeWiper, (1.0 - smoothstep(0.006, 0.011, grimeEdge)) * grimeOnBlade);
+     }
+   }
+   float grimeAhead = smoothstep(0.15, 0.5, -grimeFacing.z) * (1.0 - step(0.0, vGrimePosition.z - grimeScreen.w - 0.3));
+   grimePane *= 1.0 - 0.85 * grimeSwept * grimeAhead;
+   grimeFresh = mix(1.0, grimeFresh, grimeAhead);
+-  grimeWiper *= grimeAhead * (1.0 - grimeBlades);
+   grimeRim *= grimeAhead;
+ }
+ if (grimeBroken(vec4(grimePane))) grimePane = 0.0;
+@@ -559,8 +576,6 @@ if (grimeSnow > 0.01) {
+   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.97) * (0.85 + 0.15 * grimeBlotch), grimeWhite);
+   diffuseColor.a = max(diffuseColor.a, grimeWhite);
+ }
+-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.037, 0.04), grimeWiper);
+-diffuseColor.a = max(diffuseColor.a, grimeWiper);
+ if (grimeBroken(diffuseColor)) diffuseColor = grimeGlassBase;`
+ 
+ function bindShared(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: GrimeUniforms) {
+@@ -690,7 +705,9 @@ export function applyGlassFilm(material: THREE.MeshStandardMaterial, uniforms: G
+     shader.uniforms.grimeThaw = uniforms.thaw
+     shader.uniforms.grimeLight = uniforms.light
+     shader.uniforms.grimeWipe = uniforms.wipe
+-    shader.uniforms.grimeBlades = uniforms.blades
++    shader.uniforms.grimeArmFirst = uniforms.armFirst
++    shader.uniforms.grimeArmSecond = uniforms.armSecond
++    shader.uniforms.grimeArmSwing = uniforms.armSwing
+     shader.fragmentShader = shader.fragmentShader
+       .replace('#include <common>', `#include <common>${glassCommon}`)
+       .replace(
+@@ -719,39 +736,3 @@ if (grimeBroken(vec4(material.clearcoat))) material.clearcoat = grimeCoatBase;
+   material.customProgramCacheKey = () => `${key}-grime-pane`
+   material.needsUpdate = true
+ }
+-
+-export interface PaneVertex {
+-  x: number
+-  y: number
+-  z: number
+-  facing: number
+-  leaning: number
+-}
+-
+-export const windscreen = { facing: -0.25, leaning: -0.2 } as const
+-
+-export class ScreenSpan {
+-  private low = Number.POSITIVE_INFINITY
+-  private lowZ = 0
+-  private high = Number.NEGATIVE_INFINITY
+-  private highZ = 0
+-  private half = 0
+-  add(vertex: PaneVertex) {
+-    if (vertex.z >= 0 || vertex.facing > windscreen.facing || vertex.leaning < windscreen.leaning)
+-      return
+-    if (vertex.y < this.low) {
+-      this.low = vertex.y
+-      this.lowZ = vertex.z
+-    }
+-    if (vertex.y > this.high) {
+-      this.high = vertex.y
+-      this.highZ = vertex.z
+-    }
+-    this.half = Math.max(this.half, Math.abs(vertex.x))
+-  }
+-  settle(uniforms: GrimeUniforms) {
+-    const found = this.high > this.low
+-    uniforms.screenHalf.value = found ? this.half : 0
+-    if (found) uniforms.screen.value.set(this.low, this.lowZ, this.high, this.highZ)
+-  }
+-}
+diff --git a/src/game/trim.ts b/src/game/trim.ts
+index 639bdf28..3f5c5947 100644
+--- a/src/game/trim.ts
++++ b/src/game/trim.ts
+@@ -105,6 +105,19 @@ export function cockpitGlazing() {
+   return glazing
+ }
+ 
++export function cockpitWindscreen(corners: readonly (readonly [number, number, number])[]) {
++  const pane = new THREE.BufferGeometry()
++  pane.setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3))
++  pane.setIndex([0, 2, 1, 0, 3, 2])
++  pane.computeVertexNormals()
++  const glazing = cockpitGlazing()
++  const screen = new THREE.Mesh(pane, glazing)
++  screen.name = 'cockpit-windscreen'
++  screen.renderOrder = 2
++  screen.raycast = () => {}
++  return { screen, glazing }
++}
++
+ export function cockpitLooks(grime: GrimeUniforms) {
+   const grains: TrimGrain[] = ['leather', 'suede', 'carbon', 'wood', 'brushed', 'plastic']
+   const trims = grains.flatMap((grain) =>
+diff --git a/src/game/windscreen.test.ts b/src/game/windscreen.test.ts
+new file mode 100644
+index 00000000..4949f4e8
+--- /dev/null
++++ b/src/game/windscreen.test.ts
+@@ -0,0 +1,122 @@
++import { describe, expect, test } from 'bun:test'
++import { readdirSync } from 'node:fs'
++import { join } from 'node:path'
++import * as THREE from 'three'
++import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
++import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
++import { createVehicleModel } from './model'
++import { vehicleMetrics } from './vehicles'
++import { matchingArms, measureWindscreen, paneAxes, type Windscreen } from './windscreen'
++import { WiperBlades } from './wipers'
++import { defaults, type Vehicle } from './world'
++
++const folder = join(import.meta.dir, '../assets/models/cars')
++const files = [folder, join(folder, 'bodies')].flatMap((place) =>
++  readdirSync(place)
++    .filter((name) => name.endsWith('.glb'))
++    .map((name) => join(place, name)),
++)
++const nameOf = (file: string) => file.slice(file.lastIndexOf('/') + 1, -4)
++
++const single = ['mclaren-f1', 'mclaren-f1-gtr', 'mclaren-f1-lm']
++const bare = [
++  'roadster',
++  'porsche-911-speedster',
++  'porsche-718-spyder-rs',
++  'honda-s2000',
++  'mazda-787',
++  'mazda-787b',
++]
++const open = ['williams-fw26-bmw', 'ferrari-f2004', 'mclaren-mp4-20-mercedes']
++
++async function shellOf(file: string) {
++  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
++  const { scene } = await loader.parseAsync(await Bun.file(file).arrayBuffer(), '')
++  scene.rotation.y = Math.PI
++  scene.traverse((part) => {
++    if (part instanceof THREE.Mesh && part.material.name === 'glass')
++      part.material.userData.glass = true
++  })
++  const group = new THREE.Group()
++  group.add(scene)
++  group.updateMatrixWorld(true)
++  return group
++}
++
++function closest(screen: Windscreen) {
++  const blades = new WiperBlades()
++  blades.fit(screen)
++  const { origin, up, normal } = paneAxes(screen.span)
++  const point = new THREE.Vector3()
++  let gap = Number.POSITIVE_INFINITY
++  for (let step = 0; step <= 50; step++) {
++    blades.sweep(step / 50)
++    blades.group.updateMatrixWorld(true)
++    const frame = blades.group.children[0] as THREE.Object3D
++    for (const [index, arm] of screen.arms.entries())
++      for (let out = 0; out <= 10; out++) {
++        point
++          .set((arm.length * out) / 10, 0, 0)
++          .applyMatrix4((frame.children[index] as THREE.Object3D).matrixWorld)
++          .sub(origin)
++        const height = point.dot(normal)
++        gap = Math.min(gap, height - screen.relief(point.x, point.dot(up)))
++      }
++  }
++  blades.dispose()
++  return gap
++}
++
++describe('the wipers on every car', () => {
++  for (const file of files) {
++    const name = nameOf(file)
++    test(`${name} has one set, on the outside of its windscreen`, async () => {
++      const shell = await shellOf(file)
++      const screen = measureWindscreen(shell, new THREE.Matrix4())
++      if (open.includes(name)) {
++        expect(screen).toBeNull()
++        return
++      }
++      if (!screen) throw new Error(`${name} has no windscreen`)
++      expect(screen.arms.length).toBe(single.includes(name) ? 1 : 2)
++      const taken = shell.userData.wipers
++      expect(taken?.length ?? 0).toBe(bare.includes(name) ? 0 : screen.arms.length)
++      delete shell.userData.wipers
++      measureWindscreen(shell, new THREE.Matrix4())
++      expect(shell.userData.wipers).toBeUndefined()
++      for (const arm of screen.arms) {
++        expect(Math.abs(arm.x)).toBeLessThan(screen.half)
++        expect(arm.up).toBeLessThan(paneAxes(screen.span).tall * 0.4)
++        expect(arm.rest).toBeLessThan(0.6)
++        expect(arm.reach).toBeGreaterThan(arm.rest + 0.7)
++      }
++      expect(closest(screen)).toBeGreaterThan(0)
++    })
++  }
++})
++
++describe('the wipers seen from the driver seat', () => {
++  const enclosed = (Object.keys(vehicleMetrics) as Vehicle[]).filter(
++    (vehicle) => vehicle !== 'motorcycle',
++  )
++  for (const vehicle of enclosed)
++    test(`${vehicle} sweeps the glass in front of the driver`, () => {
++      const model = createVehicleModel({ ...defaults, vehicle })
++      model.group.updateMatrixWorld(true)
++      const inverse = model.group.matrixWorld.clone().invert()
++      const pane = model.firstPerson.getObjectByName('cockpit-windscreen')
++      const outside = model.exterior && measureWindscreen(model.exterior, inverse)
++      if (!pane || !outside) throw new Error(`${vehicle} has no windscreen`)
++      const cabin = measureWindscreen(pane, inverse, matchingArms(outside))
++      if (!cabin) throw new Error(`${vehicle} has no cabin windscreen`)
++      expect(outside.arms.length).toBe(2)
++      expect(cabin.arms.length).toBe(2)
++      for (const arm of cabin.arms) {
++        expect(arm.up).toBeGreaterThan(0)
++        expect(arm.up).toBeLessThan(0.05)
++      }
++      expect(closest(outside)).toBeGreaterThan(0)
++      expect(closest(cabin)).toBeGreaterThan(0)
++      model.dispose()
++    })
++})
+diff --git a/src/game/windscreen.ts b/src/game/windscreen.ts
+new file mode 100644
+index 00000000..7b0c4c2a
+--- /dev/null
++++ b/src/game/windscreen.ts
+@@ -0,0 +1,334 @@
++import * as THREE from 'three'
++
++export interface WiperArm {
++  x: number
++  up: number
++  length: number
++  turn: 1 | -1
++  rest: number
++  reach: number
++}
++
++export interface Windscreen {
++  span: THREE.Vector4
++  half: number
++  arms: WiperArm[]
++  relief(x: number, up: number): number
++}
++
++export interface Glass {
++  span: THREE.Vector4
++  half: number
++  foot(x: number): number
++  covers(x: number, up: number): boolean
++}
++
++export const windscreen = { facing: -0.25, leaning: -0.2, rearmost: 0.6 } as const
++
++export const wiperFit = {
++  rest: { least: 0.05, lowest: -0.6 },
++  reach: { most: 1.78, least: 1.2, step: 0.04 },
++  narrowest: 0.3,
++  tall: 0.8,
++  wide: 0.78,
++  above: 0.012,
++  pivots: [-0.84, -0.06],
++  bar: { shortest: 0.28, longest: 0.7, thick: 0.04, level: 0.75 },
++  foot: { below: 0.2, above: 0.35, off: 0.16 },
++  taper: 1.12,
++} as const
++
++export function paneAxes(span: THREE.Vector4) {
++  const rise = new THREE.Vector2(span.z - span.x, span.w - span.y)
++  const tall = Math.max(0.05, rise.length())
++  rise.divideScalar(tall)
++  return {
++    tall,
++    origin: new THREE.Vector3(0, span.x, span.y),
++    up: new THREE.Vector3(0, rise.x, rise.y),
++    normal: new THREE.Vector3(0, rise.y, -rise.x),
++  }
++}
++
++function seated(glass: Glass, x: number, length: number, turn: 1 | -1): WiperArm {
++  const up = glass.foot(x) + wiperFit.above
++  const tip = glass.foot(x + turn * length) + wiperFit.above
++  return {
++    x,
++    up,
++    length,
++    turn,
++    rest: Math.max(wiperFit.rest.least, Math.atan2(tip - up, length)),
++    reach: wiperFit.reach.most,
++  }
++}
++
++export function usualArms(glass: Glass): WiperArm[] {
++  if (glass.half < wiperFit.narrowest) return []
++  const length = Math.min(paneAxes(glass.span).tall * wiperFit.tall, glass.half * wiperFit.wide)
++  return wiperFit.pivots.map((share) => seated(glass, share * glass.half, length, 1))
++}
++
++export function matchingArms(outside: Windscreen) {
++  return (glass: Glass): WiperArm[] => {
++    const share = glass.half / outside.half
++    const longest = paneAxes(glass.span).tall * wiperFit.tall
++    return outside.arms.map((arm) =>
++      seated(glass, arm.x * share, Math.min(arm.length * share, longest), arm.turn),
++    )
++  }
++}
++
++function kept(arm: WiperArm, glass: Glass): WiperArm {
++  const { most, least, step } = wiperFit.reach
++  let reach: number = most
++  while (reach > least) {
++    const x = arm.x + arm.turn * Math.cos(reach) * arm.length
++    if (glass.covers(x, arm.up + Math.sin(reach) * arm.length)) break
++    reach -= step
++  }
++  return { ...arm, reach: Math.max(least, reach) }
++}
++
++function pieces(geometry: THREE.BufferGeometry) {
++  const positions = geometry.getAttribute('position')
++  const index = geometry.getIndex()
++  if (!index) return []
++  const ids = new Map<string, number>()
++  const place = Array.from({ length: positions.count }, (_, corner) => {
++    const key = `${positions.getX(corner)},${positions.getY(corner)},${positions.getZ(corner)}`
++    const id = ids.get(key) ?? ids.size
++    ids.set(key, id)
++    return id
++  })
++  const parent = Array.from({ length: ids.size }, (_, id) => id)
++  const root = (id: number) => {
++    let at = id
++    while (parent[at] !== at) {
++      parent[at] = parent[parent[at] as number] as number
++      at = parent[at] as number
++    }
++    return at
++  }
++  for (let at = 0; at < index.count; at += 3) {
++    const first = root(place[index.getX(at)] as number)
++    for (const corner of [1, 2]) parent[root(place[index.getX(at + corner)] as number)] = first
++  }
++  const found = new Map<number, number[]>()
++  for (let at = 0; at < index.count; at += 3) {
++    const key = root(place[index.getX(at)] as number)
++    const list = found.get(key)
++    if (list) list.push(at)
++    else found.set(key, [at])
++  }
++  return [...found.values()]
++}
++
++function barArm(points: THREE.Vector3[]): WiperArm | null {
++  const { bar, foot } = wiperFit
++  const farthest = (from: THREE.Vector3) =>
++    points.reduce((far, point) =>
++      point.distanceToSquared(from) > far.distanceToSquared(from) ? point : far,
++    )
++  const a = farthest(points[0] as THREE.Vector3)
++  const b = farthest(a)
++  const length = a.distanceTo(b)
++  if (length < bar.shortest || length > bar.longest) return null
++  if (Math.abs(b.x - a.x) < bar.level * length) return null
++  const line = new THREE.Line3(a, b)
++  const nearest = new THREE.Vector3()
++  const girth = [0, 0]
++  for (const point of points) {
++    const share = line.closestPointToPointParameter(point, true)
++    const away = line.at(share, nearest).distanceTo(point)
++    if (away > bar.thick) return null
++    if (point.z > foot.off || point.z < -foot.off * 2) return null
++    if (point.y < -foot.below || point.y > foot.above) return null
++    if (share < 0.15) girth[0] = Math.max(girth[0] as number, away)
++    if (share > 0.85) girth[1] = Math.max(girth[1] as number, away)
++  }
++  const [first = 0, last = 0] = girth
++  const tapered = Math.max(first, last) > Math.min(first, last) * wiperFit.taper
++  const fromFirst = tapered ? first > last : Math.abs(a.x) > Math.abs(b.x)
++  const [pivot, tip] = fromFirst ? [a, b] : [b, a]
++  return {
++    x: pivot.x,
++    up: pivot.y,
++    length: Math.hypot(tip.x - pivot.x, tip.y - pivot.y),
++    turn: tip.x > pivot.x ? 1 : -1,
++    rest: Math.max(wiperFit.rest.lowest, Math.atan2(tip.y - pivot.y, Math.abs(tip.x - pivot.x))),
++    reach: wiperFit.reach.most,
++  }
++}
++
++function takeWipers(
++  target: THREE.Object3D,
++  inverse: THREE.Matrix4,
++  span: THREE.Vector4,
++): WiperArm[] {
++  const taken: WiperArm[] | undefined = target.userData.wipers
++  if (taken) return taken
++  const { origin, up, normal } = paneAxes(span)
++  const pane = new THREE.Matrix4()
++    .makeBasis(new THREE.Vector3(1, 0, 0), up, normal)
++    .setPosition(origin)
++    .invert()
++    .multiply(inverse)
++  const arms: WiperArm[] = []
++  target.traverse((part) => {
++    if (!(part instanceof THREE.Mesh) || Array.isArray(part.material)) return
++    if (part.material.name !== 'trim_black') return
++    const geometry = part.geometry as THREE.BufferGeometry
++    const positions = geometry.getAttribute('position')
++    const index = geometry.getIndex()
++    if (!index) return
++    const placement = pane.clone().multiply(part.matrixWorld)
++    const gone = new Set<number>()
++    for (const piece of pieces(geometry)) {
++      const corners = new Set(piece.flatMap((at) => [0, 1, 2].map((k) => index.getX(at + k))))
++      const arm = barArm(
++        [...corners].map((corner) =>
++          new THREE.Vector3().fromBufferAttribute(positions, corner).applyMatrix4(placement),
++        ),
++      )
++      if (!arm) continue
++      arms.push(arm)
++      for (const at of piece) gone.add(at)
++    }
++    if (!gone.size) return
++    const rest: number[] = []
++    for (let at = 0; at < index.count; at += 3)
++      if (!gone.has(at)) rest.push(index.getX(at), index.getX(at + 1), index.getX(at + 2))
++    geometry.setIndex(rest)
++  })
++  arms.sort((a, b) => a.x - b.x)
++  if (arms.length) target.userData.wipers = arms
++  return arms
++}
++
++type Triangle = readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3]
++
++function crossings([a, b, c]: Triangle, x: number) {
++  const met: THREE.Vector3[] = []
++  for (const [from, to] of [
++    [a, b],
++    [b, c],
++    [c, a],
++  ] as const) {
++    if (from.x === x) met.push(from)
++    else if ((from.x - x) * (to.x - x) < 0)
++      met.push(from.clone().lerp(to, (x - from.x) / (to.x - from.x)))
++  }
++  return met
++}
++
++function nearest(points: readonly THREE.Vector3[], away: (point: THREE.Vector3) => number) {
++  return points.reduce((best, point) => (away(point) < away(best) ? point : best))
++}
++
++function touching(triangles: readonly Triangle[], x: number, up: number) {
++  let highest: number | null = null
++  for (const [a, b, c] of triangles) {
++    const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
++    if (Math.abs(area) < 1e-9) continue
++    const v = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (up - a.y)) / area
++    const w = ((b.x - a.x) * (up - a.y) - (x - a.x) * (b.y - a.y)) / area
++    if (v < -0.001 || w < -0.001 || v + w > 1.001) continue
++    highest = Math.max(highest ?? Number.NEGATIVE_INFINITY, a.z + (b.z - a.z) * v + (c.z - a.z) * w)
++  }
++  return highest
++}
++
++function shown(object: THREE.Object3D, root: THREE.Object3D) {
++  for (let at: THREE.Object3D | null = object; at && at !== root; at = at.parent)
++    if (!at.visible) return false
++  return true
++}
++
++function frontGlass(root: THREE.Object3D, inverse: THREE.Matrix4) {
++  const triangles: Triangle[] = []
++  const placement = new THREE.Matrix4()
++  const turned = new THREE.Matrix3()
++  const normal = new THREE.Vector3()
++  root.traverse((part) => {
++    if (!(part instanceof THREE.Mesh) || !shown(part, root)) return
++    const looks: THREE.Material[] = Array.isArray(part.material) ? part.material : [part.material]
++    const geometry = part.geometry as THREE.BufferGeometry
++    const positions = geometry.getAttribute('position')
++    const normals = geometry.getAttribute('normal')
++    if (!positions || !normals) return
++    const index = geometry.getIndex()
++    const total = index ? index.count : positions.count
++    placement.multiplyMatrices(inverse, part.matrixWorld)
++    turned.getNormalMatrix(placement)
++    for (const [slot, look] of looks.entries()) {
++      if (look.userData.glass !== true) continue
++      const ranges = Array.isArray(part.material)
++        ? geometry.groups.filter((group) => (group.materialIndex ?? 0) === slot)
++        : [{ start: 0, count: total }]
++      for (const range of ranges)
++        for (let at = range.start; at + 2 < Math.min(total, range.start + range.count); at += 3) {
++          const facing = new THREE.Vector3()
++          const [a, b, c] = [0, 1, 2].map((step) => {
++            const corner = index ? index.getX(at + step) : at + step
++            facing.add(normal.fromBufferAttribute(normals, corner).applyMatrix3(turned).normalize())
++            return new THREE.Vector3()
++              .fromBufferAttribute(positions, corner)
++              .applyMatrix4(placement)
++          })
++          if (!a || !b || !c || Math.min(a.z, b.z, c.z) > windscreen.rearmost) continue
++          facing.normalize()
++          if (facing.z > windscreen.facing || facing.y < windscreen.leaning) continue
++          triangles.push([a, b, c])
++        }
++    }
++  })
++  return triangles
++}
++
++export function measureWindscreen(
++  root: THREE.Object3D,
++  inverse: THREE.Matrix4,
++  fitted?: (glass: Glass) => WiperArm[],
++): Windscreen | null {
++  const triangles = frontGlass(root, inverse)
++  if (!triangles.length) return null
++  const corners = triangles.flat()
++  const crossed = triangles.flatMap((triangle) => crossings(triangle, 0))
++  const inner = Math.min(...corners.map((corner) => Math.abs(corner.x)))
++  const middle = crossed.length
++    ? crossed
++    : corners.filter((corner) => Math.abs(corner.x) < inner + 0.02)
++  const low = nearest(middle, (point) => point.y)
++  const high = nearest(middle, (point) => -point.y)
++  if (high.y <= low.y) return null
++  const span = new THREE.Vector4(low.y, low.z, high.y, high.z)
++  const { origin, up, normal } = paneAxes(span)
++  const pane = triangles.map(
++    (triangle) =>
++      triangle.map((corner) => {
++        const from = corner.clone().sub(origin)
++        return new THREE.Vector3(from.x, from.dot(up), from.dot(normal))
++      }) as unknown as Triangle,
++  )
++  const flat = pane.flat()
++  const glass: Glass = {
++    span,
++    half: Math.max(...corners.map((corner) => Math.abs(corner.x))),
++    foot(x) {
++      const met = pane.flatMap((triangle) => crossings(triangle, x))
++      if (met.length) return Math.min(...met.map((point) => point.y))
++      return nearest(flat, (point) => Math.abs(point.x - x) + point.y * 0.01).y
++    },
++    covers: (x, height) => touching(pane, x, height) !== null,
++  }
++  const own = fitted?.(glass) ?? takeWipers(root, inverse, span)
++  return {
++    span,
++    half: glass.half,
++    arms: (own.length || fitted ? own : usualArms(glass)).map((arm) => kept(arm, glass)),
++    relief: (x, height) =>
++      touching(pane, x, height) ??
++      nearest(flat, (point) => Math.hypot(point.x - x, point.y - height)).z,
++  }
++}
+diff --git a/src/game/wipers.test.ts b/src/game/wipers.test.ts
+index 143c9642..384e371c 100644
+--- a/src/game/wipers.test.ts
++++ b/src/game/wipers.test.ts
+@@ -76,25 +76,33 @@ describe('wiper speeds', () => {
+ describe('wiper blades', () => {
+   it('pivot at the foot of the windscreen and sweep up across it', () => {
+     const blades = new WiperBlades()
+-    const screen = new THREE.Vector4(0.9, -0.95, 1.27, -0.3)
+-    blades.fit(screen, 0.69)
+-    const tip = new THREE.Vector3()
+-    const reachOf = (angle: number) => {
+-      blades.sweep(angle)
++    const arm = { x: -0.58, up: 0.01, length: 0.5, rest: 0.05, reach: 1.7 }
++    blades.fit({
++      span: new THREE.Vector4(0.9, -0.95, 1.27, -0.3),
++      half: 0.69,
++      relief: () => 0,
++      arms: [
++        { ...arm, turn: 1 },
++        { ...arm, x: 0.58, turn: -1 },
++      ],
++    })
++    const tips = (swept: number) => {
++      blades.sweep(swept)
+       blades.group.updateMatrixWorld(true)
+-      const blade = blades.group.children[0]?.children[0]?.children[1] as THREE.Mesh
+-      blade.geometry.computeBoundingBox()
+-      const box = blade.geometry.boundingBox as THREE.Box3
+-      return tip.set(box.max.x, 0, 0).applyMatrix4(blade.matrixWorld).clone()
++      return (blades.group.children[0]?.children ?? []).map((blade) =>
++        new THREE.Vector3(arm.length, 0, 0).applyMatrix4(blade.matrixWorld),
++      )
+     }
+-    expect(blades.group.children.length).toBe(2)
+-    const parked = reachOf(wiperLayout.rest)
+-    const raised = reachOf(wiperLayout.reach)
+-    expect(parked.y).toBeLessThan(screen.x + 0.05)
+-    expect(parked.x).toBeGreaterThan(-0.84 * 0.69)
+-    expect(raised.y).toBeGreaterThan(screen.x + 0.2)
+-    expect(raised.z).toBeGreaterThan(screen.y)
+-    expect(raised.x).toBeLessThan(parked.x)
++    const [left, right] = tips(0) as [THREE.Vector3, THREE.Vector3]
++    expect(left.y).toBeLessThan(0.95)
++    expect(left.x).toBeCloseTo(-0.08, 2)
++    expect(right.x).toBeCloseTo(0.08, 2)
++    const [raised] = tips(1) as [THREE.Vector3]
++    expect(raised.y).toBeGreaterThan(1.1)
++    expect(raised.z).toBeGreaterThan(-0.95)
++    expect(raised.x).toBeLessThan(left.x)
++    blades.fit(null)
++    expect(blades.group.children[0]?.children.length).toBe(0)
+     blades.dispose()
+   })
+ })
+diff --git a/src/game/wipers.ts b/src/game/wipers.ts
+index 4811930c..03d48d1a 100644
+--- a/src/game/wipers.ts
++++ b/src/game/wipers.ts
+@@ -1,5 +1,6 @@
+ import * as THREE from 'three'
+-import { wiperLayout } from './grime'
++import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
++import { paneAxes, type Windscreen, type WiperArm } from './windscreen'
+ 
+ export const wiperSpeeds = {
+   sense: 2,
+@@ -87,9 +88,8 @@ export class Wipers {
+     }
+   }
+ 
+-  get angle() {
+-    const eased = 0.5 - 0.5 * Math.cos(Math.PI * this.at)
+-    return wiperLayout.rest + (wiperLayout.reach - wiperLayout.rest) * eased
++  get swept() {
++    return 0.5 - 0.5 * Math.cos(Math.PI * this.at)
+   }
+ 
+   private turn() {
+@@ -105,99 +105,106 @@ export class Wipers {
+ }
+ 
+ export const bladeLook = {
+-  pivots: [-0.84, -0.06],
+   lift: 0.012,
+   inner: 0.1,
+   arm: 0.006,
+   blade: 0.011,
++  poses: 24,
++  touches: 12,
++} as const
++
++function bladeGeometry(length: number) {
++  const { arm, blade, inner } = bladeLook
++  const centre = length * (1 + inner) * 0.5
++  const parts = [
++    new THREE.BoxGeometry(length * 0.45, arm * 1.6, arm).translate(length * 0.225, 0, arm),
++    new THREE.BoxGeometry(length * (1 - inner), blade, blade * 0.8).translate(centre, 0, 0),
++    new THREE.BoxGeometry(length * (1 - inner) * 0.94, arm, arm).translate(centre, 0, blade * 0.7),
++    new THREE.CylinderGeometry(0.014, 0.016, 0.02, 14).rotateX(Math.PI / 2),
++  ]
++  const merged = mergeGeometries(parts)
++  for (const part of parts) part.dispose()
++  return merged
++}
++
++interface FittedArm {
++  arm: WiperArm
++  blade: THREE.Mesh
++  tilts: number[]
++}
++
++function tiltOver(screen: Windscreen, arm: WiperArm, angle: number) {
++  const foot = screen.relief(arm.x, arm.up)
++  let tilt = -Math.PI / 4
++  for (let touch = 1; touch <= bladeLook.touches; touch++) {
++    const out = (arm.length * touch) / bladeLook.touches
++    const x = arm.x + arm.turn * Math.cos(angle) * out
++    const height = screen.relief(x, arm.up + Math.sin(angle) * out)
++    tilt = Math.max(tilt, Math.atan2(height - foot, out))
++  }
++  return tilt
+ }
+ 
+ export class WiperBlades {
+   group = new THREE.Group()
+-  private arms: THREE.Group[] = []
++  private frame = new THREE.Group()
++  private fitted: FittedArm[] = []
++  private screen: Windscreen | null = null
+   private material = new THREE.MeshStandardMaterial({
+-    color: '#0c0c0d',
+-    roughness: 0.55,
+-    metalness: 0.3,
++    color: '#0a0a0b',
++    roughness: 0.7,
++    metalness: 0.15,
+   })
+-  private rubber = new THREE.MeshStandardMaterial({ color: '#050505', roughness: 0.9 })
+-  private fitted = ''
+ 
+   constructor() {
+     this.group.name = 'wiper-blades'
+-    this.group.visible = false
++    this.group.add(this.frame)
+   }
+ 
+-  fit(screen: THREE.Vector4, half: number) {
+-    const key = `${screen.toArray().map((value) => value.toFixed(3))}|${half.toFixed(3)}`
+-    if (key === this.fitted) return
+-    this.fitted = key
+-    for (const arm of this.arms) {
+-      arm.removeFromParent()
+-      arm.traverse((object) => {
+-        if (object instanceof THREE.Mesh) object.geometry.dispose()
+-      })
+-    }
+-    this.arms = []
+-    if (half <= 0.05) return
+-    const rise = new THREE.Vector2(screen.z - screen.x, screen.w - screen.y)
+-    const tall = Math.max(0.05, rise.length())
+-    rise.divideScalar(tall)
+-    const reach = Math.min(tall * 0.8, half * 0.78)
+-    const normal = new THREE.Vector3(0, rise.y, -rise.x)
+-    const up = new THREE.Vector3(0, rise.x, rise.y)
+-    const across = new THREE.Vector3(-1, 0, 0)
+-    const basis = new THREE.Matrix4().makeBasis(across, up, normal)
+-    for (const share of bladeLook.pivots) {
+-      const pivot = new THREE.Group()
+-      pivot.position
+-        .set(share * half, screen.x, screen.y)
+-        .addScaledVector(up, -0.04)
+-        .addScaledVector(normal, bladeLook.lift)
+-      pivot.quaternion.setFromRotationMatrix(basis)
+-      const swing = new THREE.Group()
+-      pivot.add(swing)
+-      const arm = new THREE.Mesh(
+-        new THREE.BoxGeometry(reach * 0.45, bladeLook.arm * 1.6, bladeLook.arm),
+-        this.material,
+-      )
+-      arm.position.set(reach * 0.225, 0, bladeLook.arm)
+-      const blade = new THREE.Mesh(
+-        new THREE.BoxGeometry(
+-          reach * (1 - bladeLook.inner),
+-          bladeLook.blade,
+-          bladeLook.blade * 0.8,
+-        ),
+-        this.rubber,
+-      )
+-      blade.position.set(reach * (1 + bladeLook.inner) * 0.5, 0, 0)
+-      const spine = new THREE.Mesh(
+-        new THREE.BoxGeometry(reach * (1 - bladeLook.inner) * 0.94, bladeLook.arm, bladeLook.arm),
+-        this.material,
++  fit(screen: Windscreen | null) {
++    if (screen === this.screen) return
++    this.screen = screen
++    this.clear()
++    if (!screen) return
++    const { origin, up, normal } = paneAxes(screen.span)
++    this.frame.position.copy(origin)
++    this.frame.quaternion.setFromRotationMatrix(
++      new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), up, normal),
++    )
++    for (const arm of screen.arms) {
++      const blade = new THREE.Mesh(bladeGeometry(arm.length), this.material)
++      blade.position.set(-arm.x, arm.up, screen.relief(arm.x, arm.up) + bladeLook.lift)
++      blade.rotation.order = 'ZYX'
++      const tilts = Array.from({ length: bladeLook.poses + 1 }, (_, pose) =>
++        tiltOver(screen, arm, arm.rest + ((arm.reach - arm.rest) * pose) / bladeLook.poses),
+       )
+-      spine.position.set(reach * (1 + bladeLook.inner) * 0.5, 0, bladeLook.blade * 0.7)
+-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.02, 14), this.material)
+-      hub.rotation.x = Math.PI / 2
+-      swing.add(arm, blade, spine, hub)
+-      this.arms.push(pivot)
+-      this.group.add(pivot)
++      this.fitted.push({ arm, blade, tilts })
++      this.frame.add(blade)
++    }
++  }
++
++  sweep(swept: number) {
++    const pose = swept * bladeLook.poses
++    const from = Math.min(bladeLook.poses - 1, Math.floor(pose))
++    for (const { arm, blade, tilts } of this.fitted) {
++      const angle = arm.rest + (arm.reach - arm.rest) * swept
++      const tilt = THREE.MathUtils.lerp(tilts[from] ?? 0, tilts[from + 1] ?? 0, pose - from)
++      blade.rotation.z = arm.turn < 0 ? angle : Math.PI - angle
++      blade.rotation.y = -tilt
+     }
+   }
+ 
+-  sweep(angle: number) {
+-    for (const pivot of this.arms) {
+-      const swing = pivot.children[0]
+-      if (swing) swing.rotation.z = Math.PI - angle
++  private clear() {
++    for (const { blade } of this.fitted) {
++      blade.removeFromParent()
++      blade.geometry.dispose()
+     }
++    this.fitted = []
+   }
+ 
+   dispose() {
+     this.group.removeFromParent()
+-    for (const arm of this.arms)
+-      arm.traverse((object) => {
+-        if (object instanceof THREE.Mesh) object.geometry.dispose()
+-      })
++    this.clear()
+     this.material.dispose()
+-    this.rubber.dispose()
+   }
+ }
+diff --git a/src/game/workshop.ts b/src/game/workshop.ts
+index fc4c1ef5..fc1061cc 100644
+--- a/src/game/workshop.ts
++++ b/src/game/workshop.ts
+@@ -30,14 +30,7 @@ import {
+ } from './garage-session'
+ import { GarageSites } from './garage-sites'
+ import { type Garage, garageFrame, garageLayout, garageSpot, nearestGarage } from './garages'
+-import {
+-  applyGlassFilm,
+-  applyGrime,
+-  coverKinds,
+-  GrimeUniforms,
+-  grimeVehicle,
+-  ScreenSpan,
+-} from './grime'
++import { applyGlassFilm, applyGrime, coverKinds, GrimeUniforms, grimeVehicle } from './grime'
+ import { groundSurface } from './ground-grid'
+ import { landscapeProfiles } from './landscapes'
+ import type { VehicleModel } from './model'
+@@ -49,6 +42,7 @@ import type { Specimen } from './specimens'
+ import type { SupercarModel } from './supercars'
+ import { vehicleMetrics } from './vehicles'
+ import { restyles, styleSpin, styleWheel, styleWheels } from './wheel-styling'
++import { matchingArms, measureWindscreen, type Windscreen } from './windscreen'
+ import type { Settings, Vehicle, World } from './world'
+ 
+ export const tailpipes: Record<SupercarModel, [number, number, number][]> = {
+@@ -338,6 +332,7 @@ export class Workshop {
+       calm: () => this.settings().motion === 'calm' || this.reduced?.matches === true,
+     })
+   }
++  screens: { outside: Windscreen | null; cabin: Windscreen | null } = { outside: null, cabin: null }
+   private caster = new THREE.Raycaster()
+   private aimed = new THREE.Vector3()
+   private probe(from: THREE.Vector3, toward: THREE.Vector3, hit: SurfaceHit) {
+@@ -462,46 +457,22 @@ export class Workshop {
+     this.matchVehicle()
+   }
+   private glaze(model: VehicleModel, inverse: THREE.Matrix4) {
+-    const screen = new ScreenSpan()
+-    const placement = new THREE.Matrix4()
+-    const turned = new THREE.Matrix3()
+-    const point = new THREE.Vector3()
+-    const normal = new THREE.Vector3()
+-    const vertex = { x: 0, y: 0, z: 0, facing: 0, leaning: 0 }
+-    const target = model.exterior ?? model.group
+-    target.traverse((part) => {
+-      if (!(part instanceof THREE.Mesh)) return
+-      const looks: THREE.Material[] = Array.isArray(part.material) ? part.material : [part.material]
+-      const geometry = part.geometry as THREE.BufferGeometry
+-      const positions = geometry.getAttribute('position')
+-      const normals = geometry.getAttribute('normal')
+-      const index = geometry.getIndex()
+-      const total = index ? index.count : (positions?.count ?? 0)
+-      placement.copy(inverse).multiply(part.matrixWorld)
+-      turned.setFromMatrix4(placement)
+-      for (const [slot, look] of looks.entries()) {
+-        if (look.userData.glass !== true || !(look instanceof THREE.MeshStandardMaterial)) continue
+-        if (!positions || !normals) continue
+-        const ranges = Array.isArray(part.material)
+-          ? geometry.groups.filter((group) => (group.materialIndex ?? 0) === slot)
+-          : [{ start: 0, count: total }]
+-        for (const range of ranges) {
+-          const end = Math.min(total, range.start + range.count)
+-          for (let at = range.start; at < end; at++) {
+-            const corner = index ? index.getX(at) : at
+-            point.fromBufferAttribute(positions, corner).applyMatrix4(placement)
+-            normal.fromBufferAttribute(normals, corner).applyMatrix3(turned).normalize()
+-            vertex.x = point.x
+-            vertex.y = point.y
+-            vertex.z = point.z
+-            vertex.facing = normal.z
+-            vertex.leaning = normal.y
+-            screen.add(vertex)
+-          }
+-        }
+-      }
+-    })
+-    screen.settle(this.grime)
++    const outside =
++      model.exterior && this.settings().vehicle !== 'motorcycle'
++        ? measureWindscreen(model.exterior, inverse)
++        : null
++    const cabin = model.firstPerson.getObjectByName('cockpit-windscreen')
++    this.screens = {
++      outside,
++      cabin: cabin
++        ? measureWindscreen(
++            cabin,
++            inverse,
++            outside?.arms.length ? matchingArms(outside) : undefined,
++          )
++        : null,
++    }
++    this.grime.glaze(outside)
+   }
+   private sill(model: VehicleModel, inverse: THREE.Matrix4) {
+     const reach = liftReach(this.bayCar)

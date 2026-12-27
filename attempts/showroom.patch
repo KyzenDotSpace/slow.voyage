@@ -1,0 +1,2143 @@
+diff --git a/docs/assets.md b/docs/assets.md
+index ac975527..0c70eda3 100644
+--- a/docs/assets.md
++++ b/docs/assets.md
+@@ -14,6 +14,7 @@ textures, Python with numpy and Pillow.
+ | Cars             | `src/assets/models/cars/*.glb`                                    | `python3 tools/assets/cars/generate.py`                                                               |
+ | Car bodies       | `src/assets/models/cars/bodies/*.glb`                             | `python3 tools/assets/cars/bodies/generate.py`                                                        |
+ | Car pictures     | `src/assets/models/cars/thumbs/*.webp`                            | `python3 tools/assets/cars/thumbs.py`                                                                 |
++| Bus picture      | `src/assets/models/cars/thumbs/bus*.webp`                         | `bun tools/assets/cars/bus.ts`                                                                        |
+ | People           | `src/assets/models/man.glb`, `woman.glb`                          | `python3 tools/assets/people/generate.py`                                                             |
+ | Animals          | `src/assets/models/{sheep,horse,deer,cattle,bull,elephant}.glb`   | `python3 tools/assets/animals/generate.py`                                                            |
+ | Rocks and plants | `src/assets/models/rocks/*.glb`, `src/assets/models/plants/*.glb` | `python3 tools/assets/vegetation/build.py`                                                            |
+diff --git a/src/Drive.tsx b/src/Drive.tsx
+index 6d898a54..4b157763 100644
+--- a/src/Drive.tsx
++++ b/src/Drive.tsx
+@@ -34,12 +34,14 @@ import { IconButton } from './components/IconButton'
+ import { LoadingCover } from './components/LoadingCover'
+ import { Modal } from './components/Modal'
+ import { SettingsPanel } from './components/SettingsPanel'
++import { Showroom } from './components/Showroom'
+ import { bodyFor } from './game/car-bodies'
+ import { carPictureFor, warmCarPicture } from './game/car-pictures'
+ import { assistanceLabels } from './game/controls'
+ import { fitCar } from './game/engines'
+ import { calmDrive, IdlePointer, interactiveControls } from './game/idle-pointer'
+ import { freshSeed } from './game/settings'
++import { rosterEntry, rosterKey } from './game/vehicle-roster'
+ import { vehicleNames } from './game/vehicles'
+ import type { Vehicle } from './game/world'
+ import { useDrive } from './useDrive'
+@@ -79,6 +81,10 @@ export function Drive() {
+     setHelp,
+     tab,
+     setTab,
++    showroom,
++    openShowroom,
++    closeShowroom,
++    driveFromShowroom,
+     offline,
+     error,
+     setError,
+@@ -90,7 +96,6 @@ export function Drive() {
+     toggleAuto,
+     cycleCamera,
+     toggleDirector,
+-    cycleVehicle,
+     togglePhoto,
+     toggleMute,
+     copyLink,
+@@ -188,7 +193,7 @@ export function Drive() {
+   return (
+     <main
+       ref={root}
+-      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${panel ? 'panel-open' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''}`}
++      className={`drive ${started ? 'is-driving' : 'is-welcome'} ${panel ? 'panel-open' : ''} ${state.photo ? 'is-photo' : ''} ${garaged ? 'is-garage' : ''} ${showroom ? 'is-showroom' : ''}`}
+       data-controller={state.controller}
+       data-landscape={settings.landscape}
+       data-season={settings.season}
+@@ -235,8 +240,8 @@ export function Drive() {
+                 <Aperture />
+               </IconButton>
+               <IconButton
+-                label={`Switch vehicle (${bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]})`}
+-                onClick={() => cycleVehicle(1)}
++                label={`Choose your vehicle (${bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]})`}
++                onClick={openShowroom}
+               >
+                 <VehicleIcon />
+               </IconButton>
+@@ -333,6 +338,15 @@ export function Drive() {
+                 Autodrive <ChevronRight size={15} />
+               </button>
+             </div>
++            <div className="intro-picks">
++              <button type="button" disabled={!ready} onClick={openShowroom}>
++                <span>
++                  <small>Your ride</small>
++                  {rosterEntry(rosterKey(settings))?.name ?? vehicleNames[settings.vehicle]}
++                </span>
++                <ChevronRight size={16} />
++              </button>
++            </div>
+             {!ready && (
+               <div
+                 className="visually-hidden"
+@@ -438,6 +452,16 @@ export function Drive() {
+           }}
+         />
+       )}
++      {showroom && (
++        <Showroom
++          settings={settings}
++          apply={apply}
++          driving={started}
++          onTurn={(across, down) => engine.current?.stage.drag(across, down)}
++          onClose={closeShowroom}
++          onDrive={driveFromShowroom}
++        />
++      )}
+       {started && state.paused && (
+         <Modal titleId="pause-title" onClose={pause} closeKey="KeyP" variant="is-menu">
+           <section className="pause-dialog" aria-labelledby="pause-title">
+diff --git a/src/assets/models/cars/thumbs/bus-mask.webp b/src/assets/models/cars/thumbs/bus-mask.webp
+new file mode 100644
+index 00000000..32a92605
+Binary files /dev/null and b/src/assets/models/cars/thumbs/bus-mask.webp differ
+diff --git a/src/assets/models/cars/thumbs/bus.webp b/src/assets/models/cars/thumbs/bus.webp
+new file mode 100644
+index 00000000..315f0389
+Binary files /dev/null and b/src/assets/models/cars/thumbs/bus.webp differ
+diff --git a/src/components/Showroom.tsx b/src/components/Showroom.tsx
+new file mode 100644
+index 00000000..e11e0bc9
+--- /dev/null
++++ b/src/components/Showroom.tsx
+@@ -0,0 +1,230 @@
++import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Search } from 'lucide-react'
++import { useCallback, useEffect, useRef, useState } from 'react'
++import {
++  findPieces,
++  type ShowroomHall,
++  type ShowroomPiece,
++  showroomFigures,
++  showroomHalls,
++  showroomPieces,
++} from '../game/showroom'
++import { rosterKey } from '../game/vehicle-roster'
++import type { Settings } from '../game/world'
++import { CarPicture } from './CarPicture'
++import { colors } from './options'
++import { useMenuInput } from './useMenuInput'
++
++const hallNames: Record<ShowroomHall, string> = {
++  originals: 'Originals',
++  cars: 'Road cars',
++  bikes: 'Two wheels',
++}
++const settle = 160
++const most = { power: 1200, mass: 3200, speed: 120 }
++
++export function Showroom({
++  settings,
++  apply,
++  driving,
++  onTurn,
++  onClose,
++  onDrive,
++}: {
++  settings: Settings
++  apply: (changes: Partial<Settings>) => void
++  driving: boolean
++  onTurn: (across: number, down: number) => void
++  onClose: () => void
++  onDrive: () => void
++}) {
++  const worn = rosterKey(settings)
++  const [picked, setPicked] = useState(worn)
++  const chosen = showroomPieces.find((item) => item.key === picked) ?? showroomPieces[0]
++  const [hall, setHall] = useState<ShowroomHall>(chosen?.hall ?? 'originals')
++  const [search, setSearch] = useState('')
++  const pieces = findPieces(hall, search)
++  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
++  const strip = useRef<HTMLDivElement>(null)
++  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
++  const pick = useCallback(
++    (item: ShowroomPiece, wait = 0) => {
++      setPicked(item.key)
++      clearTimeout(pending.current)
++      pending.current = setTimeout(() => apply(item.entry.patch), wait)
++    },
++    [apply],
++  )
++  const step = (way: number) => {
++    if (!pieces.length) return
++    const at = pieces.findIndex((item) => item.key === picked)
++    const next = pieces[at < 0 ? 0 : (at + way + pieces.length) % pieces.length]
++    if (next) pick(next, settle)
++  }
++  const turnHall = (way: number) => {
++    const at = showroomHalls.indexOf(hall)
++    setHall(showroomHalls[(at + way + showroomHalls.length) % showroomHalls.length] ?? 'originals')
++    setSearch('')
++  }
++  useMenuInput({
++    left: () => step(-1),
++    right: () => step(1),
++    previous: () => turnHall(-1),
++    next: () => turnHall(1),
++    confirm: onDrive,
++    back: onClose,
++    turn: onTurn,
++  })
++  useEffect(() => () => clearTimeout(pending.current), [])
++  useEffect(() => {
++    const tile = strip.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(picked)}"]`)
++    const row = strip.current
++    if (row) row.dataset.hall = hall
++    if (!tile || !row) return
++    row.scrollTo({
++      left: tile.offsetLeft - (row.clientWidth - tile.offsetWidth) / 2,
++      behavior: 'smooth',
++    })
++  }, [picked, hall])
++  if (!chosen) return null
++  const shown = picked === worn ? settings : { ...settings, ...chosen.entry.patch }
++  const figures = showroomFigures(shown)
++  const metric = settings.units === 'km'
++  return (
++    <section className="showroom" aria-label="Choose your vehicle">
++      <div
++        className="showroom-turntable"
++        aria-hidden="true"
++        onPointerDown={(event) => {
++          event.currentTarget.setPointerCapture(event.pointerId)
++          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
++        }}
++        onPointerMove={(event) => {
++          const from = drag.current
++          if (from?.id !== event.pointerId) return
++          onTurn(
++            (event.clientX - from.x) / window.innerWidth,
++            (event.clientY - from.y) / window.innerHeight,
++          )
++          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
++        }}
++        onPointerUp={() => {
++          drag.current = null
++        }}
++        onPointerCancel={() => {
++          drag.current = null
++        }}
++      />
++      <header className="showroom-top">
++        <button type="button" className="showroom-back" onClick={onClose}>
++          <ArrowLeft size={18} /> Back
++        </button>
++      </header>
++      <div className="showroom-story" key={chosen.key}>
++        <span className="showroom-maker">{chosen.maker}</span>
++        <h2>{chosen.title}</h2>
++        <p>{chosen.line}</p>
++      </div>
++      <dl className="showroom-figures">
++        {[
++          { label: 'Power', value: figures.power, unit: 'hp', share: figures.power / most.power },
++          {
++            label: 'Top speed',
++            value: Math.round(figures.speed * (metric ? 3.6 : 2.23694)),
++            unit: metric ? 'km/h' : 'mph',
++            share: figures.speed / most.speed,
++          },
++          {
++            label: 'Weight',
++            value: figures.mass.toLocaleString('en'),
++            unit: 'kg',
++            share: figures.mass / most.mass,
++          },
++        ].map((item) => (
++          <div key={item.label}>
++            <dt>{item.label}</dt>
++            <dd>
++              {item.value} <small>{item.unit}</small>
++            </dd>
++            <i style={{ transform: `scaleX(${Math.min(1, item.share)})` }} />
++          </div>
++        ))}
++      </dl>
++      <fieldset className="showroom-paint" aria-label="Paint">
++        {[...new Set([chosen.paint, ...colors])].slice(0, 8).map((color) => (
++          <button
++            type="button"
++            key={color}
++            aria-label={`Paint ${color}`}
++            aria-pressed={settings.color === color}
++            style={{ backgroundColor: color }}
++            onClick={() => apply({ color })}
++          />
++        ))}
++      </fieldset>
++      <button type="button" className="primary-button showroom-drive" onClick={onDrive}>
++        <span>{driving ? 'Back to the road' : 'Start driving'}</span>
++        <ArrowUpRight size={18} />
++      </button>
++      <footer className="showroom-floor">
++        <div className="showroom-halls">
++          {showroomHalls.map((item) => (
++            <button
++              type="button"
++              key={item}
++              aria-pressed={!search && hall === item}
++              onClick={() => {
++                setHall(item)
++                setSearch('')
++              }}
++            >
++              {hallNames[item]}
++            </button>
++          ))}
++          <label className="showroom-search">
++            <Search size={15} />
++            <input
++              type="search"
++              value={search}
++              placeholder="Find a car"
++              aria-label="Find a car or bike"
++              onChange={(event) => setSearch(event.target.value)}
++            />
++          </label>
++        </div>
++        <div className="showroom-row">
++          <button
++            type="button"
++            className="showroom-step"
++            aria-label="Previous"
++            onClick={() => step(-1)}
++          >
++            <ChevronLeft size={20} />
++          </button>
++          <div className="showroom-strip" ref={strip}>
++            {pieces.map((item, index) => (
++              <button
++                type="button"
++                key={item.key}
++                data-key={item.key}
++                aria-pressed={picked === item.key}
++                data-first={index === 0 || pieces[index - 1]?.maker !== item.maker}
++                onClick={() => pick(item)}
++              >
++                <CarPicture
++                  id={item.picture}
++                  paint={picked === item.key ? settings.color : item.paint}
++                />
++                <small>{item.hall === 'originals' ? '' : item.maker}</small>
++                <strong>{item.title}</strong>
++              </button>
++            ))}
++            {!pieces.length && <p>Nothing by that name. Try a maker or an engine.</p>}
++          </div>
++          <button type="button" className="showroom-step" aria-label="Next" onClick={() => step(1)}>
++            <ChevronRight size={20} />
++          </button>
++        </div>
++      </footer>
++    </section>
++  )
++}
+diff --git a/src/components/useMenuInput.ts b/src/components/useMenuInput.ts
+new file mode 100644
+index 00000000..24f63b48
+--- /dev/null
++++ b/src/components/useMenuInput.ts
+@@ -0,0 +1,77 @@
++import { useEffect, useRef } from 'react'
++
++interface MenuInput {
++  left: () => void
++  right: () => void
++  previous?: () => void
++  next?: () => void
++  confirm: () => void
++  back: () => void
++  turn?: (across: number, down: number) => void
++}
++
++const buttons = [
++  [14, 'left'],
++  [15, 'right'],
++  [4, 'previous'],
++  [5, 'next'],
++  [0, 'confirm'],
++  [1, 'back'],
++] as const
++const stick = { rest: 0.22, step: 0.6, turn: 0.45, tilt: 0.3 }
++
++const keys: Record<string, keyof MenuInput> = {
++  ArrowLeft: 'left',
++  ArrowRight: 'right',
++  ArrowUp: 'previous',
++  ArrowDown: 'next',
++  Enter: 'confirm',
++  Escape: 'back',
++}
++
++export function useMenuInput(actions: MenuInput) {
++  const live = useRef(actions)
++  live.current = actions
++  useEffect(() => {
++    let frame = 0
++    let last = performance.now()
++    let held = new Set<string>()
++    let first = true
++    const read = (now: number) => {
++      frame = requestAnimationFrame(read)
++      const dt = Math.min(0.05, (now - last) / 1000)
++      last = now
++      const pad = navigator.getGamepads?.().find((item) => item?.connected)
++      if (!pad) return
++      const down = new Set<string>()
++      for (const [index, name] of buttons) if (pad.buttons[index]?.pressed) down.add(name)
++      const [x = 0, , turn = 0, tilt = 0] = pad.axes
++      if (x < -stick.step) down.add('left')
++      if (x > stick.step) down.add('right')
++      if (!first)
++        for (const [, name] of buttons)
++          if (down.has(name) && !held.has(name)) live.current[name]?.()
++      if (Math.hypot(turn, tilt) > stick.rest)
++        live.current.turn?.(turn * dt * stick.turn, tilt * dt * stick.tilt)
++      held = down
++      first = false
++    }
++    frame = requestAnimationFrame(read)
++    return () => cancelAnimationFrame(frame)
++  }, [])
++  useEffect(() => {
++    const press = (event: KeyboardEvent) => {
++      const name = keys[event.key]
++      if (!name || name === 'turn') return
++      if (event.target instanceof HTMLInputElement && event.key.startsWith('Arrow')) return
++      if (event.target instanceof HTMLButtonElement && name === 'confirm') return
++      const act = live.current[name]
++      if (!act) return
++      act()
++      event.preventDefault()
++      event.stopPropagation()
++    }
++    window.addEventListener('keydown', press, true)
++    return () => window.removeEventListener('keydown', press, true)
++  }, [])
++}
+diff --git a/src/game/backdrop.test.ts b/src/game/backdrop.test.ts
+new file mode 100644
+index 00000000..65e3656d
+--- /dev/null
++++ b/src/game/backdrop.test.ts
+@@ -0,0 +1,21 @@
++import { expect, test } from 'bun:test'
++import { backdropLayout, calmMiddle, skyline } from './backdrop'
++
++const car = { x: 0, y: 0, s: 0, yaw: 0 }
++const wallAt = (heading: number) => ({
++  height: (x: number, s: number) =>
++    Math.cos(Math.atan2(-x, s) - heading) > 0.9 && Math.hypot(x, s) > 300 ? 900 : 0,
++})
++
++test('the skyline rises toward a mountain and stays flat away from it', () => {
++  expect(skyline(wallAt(1), 0, 0, 0, 1)).toBeGreaterThan(1)
++  expect(skyline(wallAt(1), 0, 0, 0, 1 + Math.PI)).toBe(0)
++})
++
++test('an open horizon keeps the usual view and a wall behind the car turns it away', () => {
++  const usual = backdropLayout.middles[1] as number
++  expect(calmMiddle({ height: () => 0 }, car, 1)).toBe(usual)
++  expect(calmMiddle(wallAt(0.3 * Math.PI), car, 1)).toBeGreaterThan(usual)
++  expect(calmMiddle(wallAt(1.12 * Math.PI), car, 1)).toBeLessThan(usual)
++  expect(calmMiddle(wallAt(-0.3 * Math.PI), car, -1)).toBeGreaterThan(usual)
++})
+diff --git a/src/game/backdrop.ts b/src/game/backdrop.ts
+new file mode 100644
+index 00000000..6d33f0d4
+--- /dev/null
++++ b/src/game/backdrop.ts
+@@ -0,0 +1,50 @@
++import { clamp } from './world'
++
++export const backdropLayout = {
++  middles: [0.56, 0.62, 0.68, 0.74, 0.8].map((share) => share * Math.PI),
++  sweep: 0.62,
++  half: 0.55,
++  rays: 9,
++  near: 40,
++  far: 2600,
++  stretch: 1.3,
++  calm: 0.13,
++  habit: 0.05,
++}
++
++interface Ground {
++  height: (x: number, s: number) => number
++}
++
++export function skyline(ground: Ground, x: number, y: number, s: number, heading: number) {
++  let top = 0
++  for (let away = backdropLayout.near; away < backdropLayout.far; away *= backdropLayout.stretch) {
++    const height = ground.height(x - Math.sin(heading) * away, s + Math.cos(heading) * away)
++    top = Math.max(top, (height - y) / away)
++  }
++  return top
++}
++
++export function calmMiddle(
++  ground: Ground,
++  car: { x: number; y: number; s: number; yaw: number },
++  side: 1 | -1,
++) {
++  const { middles, sweep, half, rays, calm, habit } = backdropLayout
++  const reach = sweep + half
++  let best = middles[1] ?? 0.62 * Math.PI
++  let least = Number.POSITIVE_INFINITY
++  for (const [index, middle] of middles.entries()) {
++    let wall = Math.abs(index - 1) * habit
++    for (let ray = 0; ray < rays; ray++) {
++      const turn = side * middle + (ray / (rays - 1) - 0.5) * 2 * reach
++      const top = skyline(ground, car.x, car.y + 1.5, car.s, car.yaw + turn)
++      wall += clamp(top - calm, 0, 1)
++    }
++    if (wall < least) {
++      least = wall
++      best = middle
++    }
++  }
++  return best
++}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 2f89944e..7272e5cb 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -16,9 +16,10 @@ import {
+ } from './atmosphere'
+ import { DriveAudio } from './audio'
+ import { away, idleTime, untouched } from './away'
++import { calmMiddle } from './backdrop'
+ import { rockSnow } from './boulders'
+ import { Calipers } from './calipers'
+-import { type CameraFraming, DrivingCamera, roadShake } from './camera'
++import { type CameraFraming, DrivingCamera, roadShake, seated } from './camera'
+ import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
+ import { rearView } from './car-cockpit'
+ import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
+@@ -141,6 +142,7 @@ import { chooseTextures, slowLink } from './slow-link'
+ import { snowCover, snowLies } from './snow'
+ import { SoftwareAntialias } from './software-antialias'
+ import { specimens } from './specimens'
++import { type Stage, StageCamera, type StageSubject, stageHeights } from './stage-camera'
+ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, Terrain } from './terrain'
+ import { Traffic, trafficLayout } from './traffic'
+@@ -370,6 +372,9 @@ export class RoadEngine {
+   arrival = vehicleArrival.duration
+   sunHeight = 110
+   started = false
++  readonly stage = new StageCamera()
++  private stageSubject: StageSubject = { x: 0, y: 0, z: 0, yaw: 0, length: 4.6, height: 1.4 }
++  private stageFov = 60
+   paused = false
+   idle = 0
+   assistance: AssistanceMode = 'off'
+@@ -565,7 +570,7 @@ export class RoadEngine {
+   }
+   rest() {
+     this.idle = 0
+-    if (this.started && !this.paused && !this.photo) this.setPaused(true)
++    if (this.started && !this.paused && !this.still) this.setPaused(true)
+   }
+   leave = () => {
+     this.blur()
+@@ -664,7 +669,7 @@ export class RoadEngine {
+     if (this.started && !this.controlsBlocked) event.preventDefault()
+   }
+   viewMode(): CameraMode {
+-    if (this.photo || this.crash.spill.active) return 'chase'
++    if (this.photo || this.crash.spill.active || this.stage.stage === 'showroom') return 'chase'
+     if (!this.started) return 'cinematic'
+     return this.directing() ? 'director' : this.settings.camera
+   }
+@@ -1089,7 +1094,8 @@ export class RoadEngine {
+     this.quality.begin()
+     this.audio.start(this.settings.volume)
+     this.physics.distance = 0
+-    if (assistance === 'off' || assistance === 'steer') this.physics.speed = 0
++    this.physics.speed = 0
++    this.direct('drive', seated(this.settings.camera))
+     this.emitState()
+   }
+   setAssistance(mode: AssistanceMode) {
+@@ -1165,6 +1171,37 @@ export class RoadEngine {
+       beam: this.signals.beam(this.lampLevel).high > 0.5 ? 'high' : this.signals.headlights,
+     })
+   }
++  get still() {
++    return this.photo || this.stage.stage === 'showroom'
++  }
++  private placeStage() {
++    const { x, y, s, yaw } = this.physics
++    const { front, rear } = bodyFootprint(this.settings)
++    const height = bodyFor(this.settings)?.height ?? stageHeights[this.settings.vehicle]
++    return Object.assign(this.stageSubject, { x, y, z: -s, yaw, length: front + rear, height })
++  }
++  private direct(stage: Stage, cut = false) {
++    if (!this.stage.active) this.holdView()
++    this.stage.side = this.physics.drivingOffset > 0 ? -1 : 1
++    if (stage === 'showroom')
++      this.stage.middle = calmMiddle(this.world, this.physics, this.stage.side)
++    this.stage.go(stage, this.camera, this.placeStage(), cut)
++  }
++  private holdView() {
++    this.chaseEye.copy(this.camera.position)
++    this.chaseTurn.copy(this.camera.quaternion)
++    this.stageFov = this.camera.fov
++  }
++  setShowroom(open: boolean) {
++    if (!this.rendered || this.photo || this.workshop.session.active) return false
++    if (open === (this.stage.stage === 'showroom')) return open
++    if (open && this.paused) this.setPaused(false)
++    if (open) this.direct('showroom')
++    else if (this.started) this.direct('drive', seated(this.settings.camera))
++    else this.direct('opening')
++    this.blur()
++    return open
++  }
+   setPhoto(photo: boolean) {
+     if (!this.started || this.paused || photo === this.photo) return
+     if (photo) this.photoReturn = this.view.framing()
+@@ -1192,7 +1229,7 @@ export class RoadEngine {
+     this.view.snap()
+   }
+   enterGarage() {
+-    if (!this.started || this.paused || this.photo) return false
++    if (!this.started || this.paused || this.still) return false
+     this.camera.getWorldDirection(this.handLook).multiplyScalar(12).add(this.camera.position)
+     const entered = this.workshop.enter(this.camera.position, this.handLook)
+     if (entered) {
+@@ -1265,7 +1302,12 @@ export class RoadEngine {
+     const open =
+       garaged && this.workshop.session.phase === 'ready' && !this.workshop.session.status().settling
+     const aside = garaged ? (wide ? (open ? garageFraming.side : garageFraming.busy) : 0) : 0
+-    const above = garaged && !wide ? height * (open ? garageFraming.lift : garageFraming.low) : 0
++    const above =
++      garaged && !wide
++        ? height * (open ? garageFraming.lift : garageFraming.low)
++        : !garaged && this.stage.active
++          ? height * this.stage.lift
++          : 0
+     const first = this.viewShift.x < 0
+     const shift = first || dt <= 0 ? aside : damp(this.viewShift.x, aside, 3, dt)
+     const lift = first || dt <= 0 ? above : damp(this.viewShift.y, above, 3, dt)
+@@ -1948,7 +1990,7 @@ export class RoadEngine {
+   trailTyres(dt: number, seconds: number) {
+     const p = this.physics
+     const speed = Math.abs(p.speed)
+-    const active = this.started && !this.paused && !this.photo
++    const active = this.started && !this.paused && !this.still
+     const road = this.terrain.roadSurface
+     const snow = road.uniforms.roadSnow.value > 0.15
+     const pressing =
+@@ -2052,7 +2094,7 @@ export class RoadEngine {
+         dt,
+       )
+     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
+-    this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.photo ? 0 : dt)
++    this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.still ? 0 : dt)
+     this.wake?.hide(spray)
+   }
+   breakFences(dt: number, seconds: number) {
+@@ -2068,7 +2110,7 @@ export class RoadEngine {
+       pending.length = 0
+     }
+     debris.update(
+-      this.paused || this.photo ? 0 : dt,
++      this.paused || this.still ? 0 : dt,
+       this.debrisGround,
+       this.crash.contact(this.physics),
+     )
+@@ -2082,7 +2124,7 @@ export class RoadEngine {
+     )
+   }
+   toggleNeutral() {
+-    if (!this.started || this.paused || this.photo) return false
++    if (!this.started || this.paused || this.still) return false
+     this.neutral = !this.neutral
+     if (this.neutral) this.manualOverride('speed')
+     this.shiftQueue = 0
+@@ -2090,7 +2132,7 @@ export class RoadEngine {
+     return true
+   }
+   shiftBy(direction: number) {
+-    if (!this.stickDriven() || this.paused || this.photo) return false
++    if (!this.stickDriven() || this.paused || this.still) return false
+     if (this.neutral) {
+       this.neutral = false
+       this.shiftQueue = 0
+@@ -2180,7 +2222,7 @@ export class RoadEngine {
+       !this.redraw &&
+       !this.terrain.rebuilding &&
+       !this.workshop.session.active &&
+-      !this.photo &&
++      !this.still &&
+       this.assistance === 'off' &&
+       Math.abs(this.physics.speed) < 0.01
+     ) {
+@@ -2190,7 +2232,7 @@ export class RoadEngine {
+     }
+     const wait = renderWait(this.paused, this.software && this.controlsBlocked && settled)
+     this.terrain.unhurried = wait > 0 && !this.paused
+-    if (wait > 0 && !this.photo && !this.redraw && this.rendered && time - this.lastTime < wait)
++    if (wait > 0 && !this.still && !this.redraw && this.rendered && time - this.lastTime < wait)
+       return
+     this.redraw = false
+     const elapsed = this.lastTime ? (time - this.lastTime) / 1000 : 1 / 60
+@@ -2199,7 +2241,7 @@ export class RoadEngine {
+     this.framePace += (elapsed - this.framePace) * 0.05
+     this.frameJitter += (Math.abs(elapsed - this.framePace) - this.frameJitter) * 0.05
+     const strained = frameStrained(elapsed, this.framePace, this.frameJitter)
+-    const running = !this.paused && !this.photo
++    const running = !this.paused && !this.still
+     const changing = this.terrain.rebuilding || this.crossfade.active || this.incoming !== null
+     const busy = changing || (this.prefetch?.working ?? false)
+     if (!this.prefetch?.working && this.lookKey() !== this.prefetchLook) this.startPrefetch()
+@@ -2246,7 +2288,7 @@ export class RoadEngine {
+     let simulated = 0
+     if (
+       !this.paused &&
+-      !this.photo &&
++      !this.still &&
+       !document.hidden &&
+       !this.workshop.session.active &&
+       (!this.controlsBlocked || !this.started || this.assistance === 'full')
+@@ -2273,7 +2315,7 @@ export class RoadEngine {
+                         this.settings.vehicle,
+                         this.settings.engine,
+                       )
+-                    : 10,
++                    : 0,
+                   body.drivingOffset,
+                 )
+           const manual = this.manualInput()
+@@ -2319,14 +2361,14 @@ export class RoadEngine {
+       Math.min(elapsed, 0.25),
+       this.started &&
+         !this.paused &&
+-        !this.photo &&
++        !this.still &&
+         !this.controlsBlocked &&
+         !this.workshop.session.active &&
+         this.assistance !== 'full' &&
+         untouched(controls),
+     )
+     if (this.idle > away.idle) this.rest()
+-    if (this.started && !this.paused && !this.photo && !document.hidden) this.advanceSky(dt)
++    if (this.started && !this.paused && !this.still && !document.hidden) this.advanceSky(dt)
+     if (this.cinema && !this.ultra && this.scene.fog instanceof THREE.FogExp2)
+       this.scene.fog.density = this.skyDensity
+     const p = this.present()
+@@ -2402,7 +2444,7 @@ export class RoadEngine {
+       },
+       -roadCoordinates(this.world, p.x, p.s).distance,
+       this.assistance === 'full' ? (-this.pilot.overtake.indicator as Side) : null,
+-      this.paused || this.photo || !this.started ? 0 : dt,
++      this.paused || this.still || !this.started ? 0 : dt,
+     )
+     if (relay) this.audio.relay(relay === 'on')
+     const box = p.gearbox
+@@ -2426,13 +2468,13 @@ export class RoadEngine {
+     const wrecked = this.crash.frame(
+       p,
+       time / 1000,
+-      this.paused || this.photo ? 0 : dt,
++      this.paused || this.still ? 0 : dt,
+       this.effects?.particles ?? null,
+       this.audio.bus,
+-      this.paused || this.photo || !this.started || this.workshop.session.active,
++      this.paused || this.still || !this.started || this.workshop.session.active,
+       this.debrisGround,
+     )
+-    if (this.crash.spill.ready && !this.paused && !this.photo) this.reset()
++    if (this.crash.spill.ready && !this.paused && !this.still) this.reset()
+     const notices = this.crash.drain()
+     if (notices.length) showDamage(notices)
+     this.discGlow.update(
+@@ -2476,9 +2518,9 @@ export class RoadEngine {
+       },
+     )
+     this.workshop.drive(
+-      this.paused || this.photo ? 0 : dt,
++      this.paused || this.still ? 0 : dt,
+       input,
+-      this.started && !this.paused && !this.photo && !garaged,
++      this.started && !this.paused && !this.still && !garaged,
+     )
+     const beams = (this.headlights[0]?.intensity ?? 0) / (headBeam.intensity * 1.4)
+     const headsLit = (wrecked.heads[0] + wrecked.heads[1]) / 2
+@@ -2505,7 +2547,7 @@ export class RoadEngine {
+       this.coveredHaze(),
+       p.y,
+       this.canvas.height,
+-      !insideBeams.includes(this.viewMode()) || this.photo,
++      !insideBeams.includes(this.viewMode()) || this.still,
+       this.signals.blinkers,
+     )
+     this.lamps.damage(wrecked.heads, wrecked.tails)
+@@ -2568,12 +2610,18 @@ export class RoadEngine {
+     this.view.controllerLook(this.controllerLook, cameraMode, dt)
+     this.view.impact = p.impact
+     this.view.roughness = roadShake.wear[this.settings.roadWear]
+-    this.view.frozen = this.paused || this.photo
++    this.view.frozen = this.paused || this.still
+     const handing = !garaged && this.departing < 1
+     if (handing) {
+       this.camera.position.copy(this.chaseEye)
+       this.camera.quaternion.copy(this.chaseTurn)
+     }
++    const staged = !garaged && this.stage.active
++    if (staged) {
++      this.camera.position.copy(this.chaseEye)
++      this.camera.quaternion.copy(this.chaseTurn)
++      this.camera.fov = this.stageFov
++    }
+     this.view.mount = this.car.group
+     if (cameraMode === 'bonnet') this.view.hood = this.hood.measure(this.car, this.settings.vehicle)
+     if (cameraMode === 'director')
+@@ -2605,7 +2653,15 @@ export class RoadEngine {
+       this.camera.updateProjectionMatrix()
+     } else {
+       this.garageFov = 0
+-      if (handing) {
++      if (staged) {
++        this.holdView()
++        this.stage.frame(
++          this.camera,
++          this.placeStage(),
++          (x, z) => this.world.surface(x, -z).height,
++          dt,
++        )
++      } else if (handing) {
+         this.chaseEye.copy(this.camera.position)
+         this.chaseTurn.copy(this.camera.quaternion)
+         this.departing = Math.min(1, this.departing + dt / garageFraming.handover)
+@@ -2618,7 +2674,7 @@ export class RoadEngine {
+     }
+     this.frameAround(garaged, dt)
+     this.shineCracks()
+-    if (!this.paused && !this.photo) this.lifeClock += dt
++    if (!this.paused && !this.still) this.lifeClock += dt
+     if (this.life) {
+       const driver = this.driver
+       driver.x = p.x
+@@ -2678,7 +2734,7 @@ export class RoadEngine {
+     }
+     this.driveTraffic(p, footprint, garaged, simulated)
+     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
+-    this.shelterFrame(this.paused || this.photo ? 0 : dt)
++    this.shelterFrame(this.paused || this.still ? 0 : dt)
+     this.precipitation.cover(garaged)
+     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel, this.world)
+     this.lightRain()
+@@ -2690,9 +2746,9 @@ export class RoadEngine {
+     grime.rain.value = filmless ? 0 : falling
+     grime.snow.value = filmless ? 0 : flurry
+     grime.thaw.value =
+-      (grime.thaw.value + (this.paused || this.photo ? 0 : dt) / meltSeconds(p.speed)) % 1
++      (grime.thaw.value + (this.paused || this.still ? 0 : dt) / meltSeconds(p.speed)) % 1
+     const wipers = this.wipers
+-    wipers.update(falling + flurry * wiperSpeeds.snow, p.speed, this.paused || this.photo ? 0 : dt)
++    wipers.update(falling + flurry * wiperSpeeds.snow, p.speed, this.paused || this.still ? 0 : dt)
+     grime.wipe.value.set(
+       wipers.at,
+       wipers.rising ? 1 : 0,
+@@ -2716,17 +2772,17 @@ export class RoadEngine {
+       p,
+       input,
+       this.settings,
+-      this.paused || this.photo || !this.started,
++      this.paused || this.still || !this.started,
+       dt,
+       this.dayClock,
+       this.viewMode(),
+     )
+     this.audio.traffic(
+-      this.paused || this.photo || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
++      this.paused || this.still || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
+     )
+     this.audio.wildlife(
+       p,
+-      this.paused || this.photo || garaged || !this.started,
++      this.paused || this.still || garaged || !this.started,
+       this.life?.placed ?? noCallers,
+       this.terrain.birds?.airborne ?? noFlyers,
+     )
+@@ -2766,7 +2822,7 @@ export class RoadEngine {
+     driver.rear = footprint.rear
+     traffic.update(
+       {
+-        dt: this.paused || this.photo ? 0 : dt,
++        dt: this.paused || this.still ? 0 : dt,
+         clock: this.dayClock,
+         player: driver,
+         eye: this.camera.position,
+@@ -2894,7 +2950,7 @@ export class RoadEngine {
+       pipeline.rush =
+         this.started &&
+         this.view.motion &&
+-        !this.photo &&
++        !this.still &&
+         !this.paused &&
+         !this.workshop.session.active
+           ? clamp(
+diff --git a/src/game/opening.ts b/src/game/opening.ts
+new file mode 100644
+index 00000000..ca0565ac
+--- /dev/null
++++ b/src/game/opening.ts
+@@ -0,0 +1,24 @@
++export interface OpeningPose {
++  azimuth: number
++  radius: number
++  rise: number
++  gaze: number
++  tilt: number
++  fov: number
++}
++
++export interface OpeningView extends OpeningPose {
++  narrow: Partial<OpeningPose>
++}
++
++export const openingViews = {
++  lakeside: {
++    azimuth: -0.58,
++    radius: 8.2,
++    rise: 1.65,
++    gaze: 0.29,
++    tilt: 0.085,
++    fov: 46,
++    narrow: { azimuth: -0.46, radius: 9.2, rise: 1.8, gaze: 0.24, tilt: 0.0, fov: 58 },
++  },
++} satisfies Record<string, OpeningView>
+diff --git a/src/game/showroom.test.ts b/src/game/showroom.test.ts
+new file mode 100644
+index 00000000..268370cf
+--- /dev/null
++++ b/src/game/showroom.test.ts
+@@ -0,0 +1,39 @@
++import { expect, test } from 'bun:test'
++import { existsSync } from 'node:fs'
++import { findPieces, showroomFigures, showroomHalls, showroomPieces } from './showroom'
++import { rosterKey, vehicleRoster } from './vehicle-roster'
++import { defaults } from './world'
++
++test('every vehicle in the roster is on show once', () => {
++  expect(showroomPieces.length).toBe(vehicleRoster.length)
++  expect(new Set(showroomPieces.map((item) => item.key)).size).toBe(vehicleRoster.length)
++  for (const hall of showroomHalls) expect(findPieces(hall, '').length).toBeGreaterThan(3)
++})
++
++test('picking a piece drives that vehicle and shows believable figures', () => {
++  for (const item of showroomPieces) {
++    const settings = { ...defaults, ...item.entry.patch }
++    expect(rosterKey(settings)).toBe(item.key)
++    const { power, mass, speed, engine } = showroomFigures(settings)
++    expect(power).toBeGreaterThan(5)
++    expect(mass).toBeGreaterThan(80)
++    expect(speed).toBeGreaterThan(20)
++    expect(engine.length).toBeGreaterThan(2)
++  }
++})
++
++test('search reaches every hall and ignores case', () => {
++  expect(findPieces('originals', 'CORSA v12').map((item) => item.title)).toEqual(['Corsa V12'])
++  expect(findPieces('originals', 'royal').every((item) => item.hall === 'bikes')).toBe(true)
++  expect(findPieces('cars', 'zzzz')).toEqual([])
++})
++
++test('every vehicle on show has a picture and a paint mask', () => {
++  const thumbs = new URL('../assets/models/cars/thumbs/', import.meta.url)
++  const missing = showroomPieces.filter(
++    ({ picture }) =>
++      !existsSync(new URL(`${picture}.webp`, thumbs)) ||
++      !existsSync(new URL(`${picture}-mask.webp`, thumbs)),
++  )
++  expect(missing.map((item) => item.title)).toEqual([])
++})
+diff --git a/src/game/showroom.ts b/src/game/showroom.ts
+new file mode 100644
+index 00000000..dc1ebcc6
+--- /dev/null
++++ b/src/game/showroom.ts
+@@ -0,0 +1,118 @@
++import { bodyNamed, carSlug } from './car-bodies'
++import { supercarPicture } from './car-pictures'
++import { engineSounds } from './engine-sound'
++import { engineCatalog, fitCar, horsepower, reachableSpeed, stockPower } from './engines'
++import { bikes } from './motorcycles'
++import { supercarModels, supercarTrims } from './supercars'
++import { type RosterEntry, supercarKey, vehicleRoster } from './vehicle-roster'
++import { vehicleNames } from './vehicles'
++import { defaults, type Settings, type Vehicle } from './world'
++
++export const showroomHalls = ['originals', 'cars', 'bikes'] as const
++export type ShowroomHall = (typeof showroomHalls)[number]
++
++export interface ShowroomPiece {
++  key: string
++  hall: ShowroomHall
++  maker: string
++  title: string
++  line: string
++  picture: string
++  paint: string
++  entry: RosterEntry
++}
++
++export const vehicleLines: Record<Vehicle, string> = {
++  touring: 'A long bonnet, a warm V8 and nowhere to be.',
++  roadster: 'Open top, two seats, light on its feet.',
++  hatchback: 'Small, nimble and easy to drive.',
++  supercar: 'Low, wide and very fast.',
++  pickup: 'Rides high and shrugs off rough ground.',
++  motorcycle: 'Two wheels, leaning into every bend.',
++  bus: 'Big, slow and relaxed.',
++}
++
++function piece(entry: RosterEntry): ShowroomPiece {
++  const { patch, key, name } = entry
++  const vehicle = patch.vehicle ?? 'touring'
++  const paint = patch.color ?? defaults.color
++  const body = patch.engineCar ? bodyNamed(patch.engineCar) : null
++  if (body)
++    return {
++      key,
++      hall: 'cars',
++      maker: body.maker,
++      title: body.model,
++      line: engineCatalog[body.engine].name,
++      picture: carSlug(body.name),
++      paint,
++      entry,
++    }
++  if (vehicle === 'motorcycle' && patch.bike) {
++    const bike = bikes[patch.bike]
++    return {
++      key,
++      hall: 'bikes',
++      maker: bike.maker,
++      title: bike.name,
++      line: bike.tagline,
++      picture: `bike-${patch.bike}`,
++      paint,
++      entry,
++    }
++  }
++  const model = supercarModels.find((id) => supercarKey(id) === key)
++  return {
++    key,
++    hall: 'originals',
++    maker: 'slow.voyage',
++    title: model ? supercarTrims[model].name : vehicleNames[vehicle],
++    line: model ? supercarTrims[model].tagline : vehicleLines[vehicle],
++    picture: model ? supercarPicture(model) : vehicle,
++    paint,
++    entry: { ...entry, name },
++  }
++}
++
++export const showroomPieces: readonly ShowroomPiece[] = vehicleRoster
++  .map(piece)
++  .sort(
++    (a, b) =>
++      showroomHalls.indexOf(a.hall) - showroomHalls.indexOf(b.hall) ||
++      (a.hall === 'originals' ? 0 : a.maker.localeCompare(b.maker)),
++  )
++
++export function showroomFigures(settings: Settings) {
++  const fitted = fitCar(settings)
++  const riding = settings.vehicle === 'motorcycle'
++  const kilowatts = riding
++    ? bikes[settings.bike].power
++    : fitted.engine
++      ? engineCatalog[fitted.engine].power
++      : stockPower[settings.vehicle]
++  return {
++    power: Math.round(horsepower(kilowatts) * settings.power),
++    mass: Math.round(fitted.metrics.mass),
++    speed: reachableSpeed(settings),
++    engine: riding
++      ? bikes[settings.bike].engine
++      : fitted.engine
++        ? engineCatalog[fitted.engine].name
++        : engineSounds[settings.vehicle].layout,
++  }
++}
++
++const plain = (text: string) =>
++  text
++    .normalize('NFD')
++    .replace(/[^\w ]/g, '')
++    .toLowerCase()
++
++export function findPieces(hall: ShowroomHall, search: string) {
++  const words = plain(search).split(' ').filter(Boolean)
++  if (!words.length) return showroomPieces.filter((item) => item.hall === hall)
++  return showroomPieces.filter((item) => {
++    const text = plain(`${item.maker} ${item.title} ${item.line}`)
++    return words.every((word) => text.includes(word))
++  })
++}
+diff --git a/src/game/stage-camera.test.ts b/src/game/stage-camera.test.ts
+new file mode 100644
+index 00000000..2ea63a94
+--- /dev/null
++++ b/src/game/stage-camera.test.ts
+@@ -0,0 +1,129 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { openingViews } from './opening'
++import { StageCamera, type StageSubject, showroomRadius, stageLayout } from './stage-camera'
++
++const subject: StageSubject = { x: 40, y: 12, z: -900, yaw: 0.4, length: 4.6, height: 1.36 }
++const level = () => 12
++const chase = () => {
++  const camera = new THREE.PerspectiveCamera(60, 16 / 9)
++  camera.position.set(
++    subject.x + Math.sin(subject.yaw) * 5,
++    subject.y + 2,
++    subject.z + Math.cos(subject.yaw) * 5,
++  )
++  camera.lookAt(subject.x, subject.y + 1, subject.z)
++  return camera
++}
++const away = (camera: THREE.PerspectiveCamera) =>
++  Math.hypot(camera.position.x - subject.x, camera.position.z - subject.z)
++
++function play(stage: StageCamera, camera: THREE.PerspectiveCamera, seconds: number) {
++  let nearest = Number.POSITIVE_INFINITY
++  let jump = 0
++  let widest = 0
++  const before = camera.position.clone()
++  for (let t = 0; t < seconds; t += 1 / 60) {
++    stage.frame(camera, subject, level, 1 / 60)
++    nearest = Math.min(nearest, away(camera))
++    jump = Math.max(jump, before.distanceTo(camera.position))
++    before.copy(camera.position)
++    if (t > 0.35) {
++      const spot = new THREE.Vector3(subject.x, subject.y + 0.6, subject.z)
++      camera.updateMatrixWorld()
++      widest = Math.max(widest, Math.abs(spot.project(camera).x))
++    }
++  }
++  return { nearest, jump, widest }
++}
++
++test('the move into the showroom circles the car without passing through it or jumping', () => {
++  const stage = new StageCamera()
++  const camera = chase()
++  stage.frame(camera, subject, level, 1 / 60)
++  stage.go('showroom', camera, subject)
++  const { nearest, jump, widest } = play(stage, camera, 3)
++  expect(widest).toBeLessThan(0.8)
++  expect(nearest).toBeGreaterThan(subject.length / 2 + 1)
++  expect(jump).toBeLessThan(0.5)
++  expect(away(camera)).toBeCloseTo(showroomRadius(subject.length, camera.aspect), 1)
++})
++
++test('leaving hands the driving camera back exactly', () => {
++  const stage = new StageCamera()
++  const camera = chase()
++  stage.go('showroom', camera, subject)
++  play(stage, camera, 3)
++  const live = chase()
++  camera.copy(live)
++  stage.go('drive', camera, subject)
++  for (let t = 0; t < stageLayout.glide.drive + 0.1; t += 1 / 60) {
++    camera.position.copy(live.position)
++    camera.quaternion.copy(live.quaternion)
++    camera.fov = live.fov
++    stage.frame(camera, subject, level, 1 / 60)
++  }
++  expect(stage.active).toBe(false)
++  expect(camera.position.distanceTo(live.position)).toBeLessThan(0.001)
++  expect(camera.quaternion.angleTo(live.quaternion)).toBeLessThan(0.001)
++})
++
++test('dragging turns the view and it stays above the ground', () => {
++  const stage = new StageCamera()
++  const camera = chase()
++  stage.go('showroom', camera, subject)
++  play(stage, camera, 2)
++  const before = Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z)
++  stage.drag(0.25, -5)
++  stage.frame(camera, subject, level, 1 / 60)
++  const after = Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z)
++  expect(Math.abs(after - before)).toBeGreaterThan(0.5)
++  expect(camera.position.y).toBeGreaterThanOrEqual(12 + stageLayout.clearance - 1e-6)
++})
++
++test('a longer vehicle is viewed from further away, and a phone steps back too', () => {
++  expect(showroomRadius(11, 16 / 9)).toBeGreaterThan(showroomRadius(4.6, 16 / 9) + 3)
++  expect(showroomRadius(4.6, 0.46)).toBeGreaterThan(showroomRadius(4.6, 16 / 9))
++})
++
++function across(camera: THREE.PerspectiveCamera) {
++  camera.updateMatrixWorld()
++  const forward = new THREE.Vector3(-Math.sin(subject.yaw), 0, -Math.cos(subject.yaw))
++  const right = new THREE.Vector3(Math.cos(subject.yaw), 0, -Math.sin(subject.yaw))
++  let low = Number.POSITIVE_INFINITY
++  let high = Number.NEGATIVE_INFINITY
++  for (const along of [-0.5, 0.5])
++    for (const beside of [-0.9, 0.9])
++      for (const up of [0.2, subject.height]) {
++        const corner = new THREE.Vector3(subject.x, subject.y + up, subject.z)
++          .addScaledVector(forward, along * subject.length)
++          .addScaledVector(right, beside)
++          .project(camera)
++        low = Math.min(low, corner.x)
++        high = Math.max(high, corner.x)
++      }
++  return { low: (low + 1) / 2, high: (high + 1) / 2 }
++}
++
++test('the car is clear of the figures from the first frame the words appear, and fills the stage', () => {
++  for (const middle of [0.56, 0.62, 0.8]) {
++    const stage = new StageCamera()
++    const camera = chase()
++    stage.view = openingViews.lakeside
++    stage.frame(camera, subject, level, 1 / 60)
++    stage.middle = middle * Math.PI
++    stage.go('showroom', camera, subject)
++    const shares: number[] = []
++    for (let t = 0; t < stageLayout.spin.period; t += 1 / 60) {
++      stage.frame(camera, subject, level, 1 / 60)
++      if (t < 0.6) continue
++      const { low, high } = across(camera)
++      expect(low).toBeGreaterThan(0.12)
++      expect(high).toBeLessThan(0.81)
++      if (t > 1.5) shares.push(high - low)
++    }
++    const mean = shares.reduce((sum, share) => sum + share, 0) / shares.length
++    expect(mean).toBeGreaterThan(0.42)
++    expect(mean).toBeLessThan(0.58)
++  }
++})
+diff --git a/src/game/stage-camera.ts b/src/game/stage-camera.ts
+new file mode 100644
+index 00000000..1b5129c8
+--- /dev/null
++++ b/src/game/stage-camera.ts
+@@ -0,0 +1,250 @@
++import * as THREE from 'three'
++import { backdropLayout } from './backdrop'
++import { type OpeningView, openingViews } from './opening'
++import { angleDifference, clamp, type Vehicle } from './world'
++
++export type Stage = 'drive' | 'opening' | 'showroom'
++
++export interface StageSubject {
++  x: number
++  y: number
++  z: number
++  yaw: number
++  length: number
++  height: number
++}
++
++export interface StageShot {
++  azimuth: number
++  radius: number
++  rise: number
++  along: number
++  across: number
++  up: number
++  fov: number
++  lift: number
++}
++
++export const stageLayout = {
++  glide: { opening: 0, showroom: 1.25, drive: 1.7 },
++  spin: { sweep: backdropLayout.sweep, middle: Math.PI * 0.62, period: 30 },
++  drag: { turn: Math.PI * 1.2, tilt: 2.4, rest: 3.5, ease: 2.2 },
++  showroom: { fov: 38, narrowFov: 46, share: 0.6, narrowShare: 0.88, least: 3.7, rise: 1.05 },
++  opening: { sight: 14, drift: 0.05, period: 38 },
++  gaze: 1.9,
++  clearance: 0.45,
++}
++
++export const stageHeights: Record<Vehicle, number> = {
++  touring: 1.36,
++  roadster: 1.2,
++  hatchback: 1.46,
++  supercar: 1.16,
++  pickup: 1.85,
++  motorcycle: 1.25,
++  bus: 3.1,
++}
++
++export const smoother = (t: number) => {
++  const n = clamp(t, 0, 1)
++  return n * n * n * (n * (n * 6 - 15) + 10)
++}
++
++export function showroomRadius(length: number, aspect: number) {
++  const { fov, narrowFov, share, narrowShare, least } = stageLayout.showroom
++  const narrow = aspect < 1
++  const half = Math.tan(((narrow ? narrowFov : fov) * Math.PI) / 360) * aspect
++  return Math.max(least, length / (2 * half * (narrow ? narrowShare : share)) + length * 0.18)
++}
++
++export function showroomShot(
++  subject: StageSubject,
++  aspect: number,
++  clock: number,
++  look: { turn: number; tilt: number },
++  side: 1 | -1,
++  middle = stageLayout.spin.middle,
++): StageShot {
++  const { spin, showroom } = stageLayout
++  const narrow = aspect < 1
++  const swing = Math.sin((clock / spin.period) * Math.PI * 2)
++  return {
++    azimuth: side * (middle + swing * spin.sweep) + look.turn,
++    radius: showroomRadius(subject.length, aspect),
++    rise: showroom.rise + look.tilt,
++    along: 0,
++    across: 0,
++    up: subject.height * 0.42,
++    fov: narrow ? showroom.narrowFov : showroom.fov,
++    lift: narrow ? 0.13 : 0.09,
++  }
++}
++
++export function openingShot(view: OpeningView, aspect: number, clock: number): StageShot {
++  const { opening } = stageLayout
++  const narrow = aspect < 1
++  const wave = Math.sin((clock / opening.period) * Math.PI * 2)
++  const pose = narrow ? { ...view, ...view.narrow } : view
++  const azimuth = pose.azimuth + wave * opening.drift
++  const { radius, rise, gaze, tilt, fov } = pose
++  return {
++    azimuth,
++    radius,
++    rise: rise + wave * 0.1,
++    along: opening.sight * Math.cos(gaze) - radius * Math.cos(azimuth),
++    across: opening.sight * Math.sin(gaze) + radius * Math.sin(azimuth),
++    up: rise + opening.sight * Math.tan(tilt),
++    fov,
++    lift: 0,
++  }
++}
++
++interface Pose {
++  azimuth: number
++  radius: number
++  rise: number
++  look: THREE.Vector3
++  fov: number
++  lift: number
++}
++
++const pose = (): Pose => ({
++  azimuth: 0,
++  radius: 8,
++  rise: 2,
++  look: new THREE.Vector3(),
++  fov: 60,
++  lift: 0,
++})
++
++export class StageCamera {
++  stage: Stage = 'opening'
++  side: 1 | -1 = -1
++  middle = stageLayout.spin.middle
++  view: OpeningView = openingViews.lakeside
++  lift = 0
++  turn = 0
++  tilt = 0
++  private clock = 0
++  private rested = Number.POSITIVE_INFINITY
++  private mix = 1
++  private seconds = 0
++  private from = pose()
++  private to = pose()
++  private shown = pose()
++  private forward = new THREE.Vector3()
++  private right = new THREE.Vector3()
++  private centre = new THREE.Vector3()
++  private aim = new THREE.Quaternion()
++
++  get active() {
++    return this.stage !== 'drive' || this.mix < 1
++  }
++
++  go(stage: Stage, camera: THREE.PerspectiveCamera, subject: StageSubject, cut = false) {
++    if (stage === this.stage) return
++    const still = !this.active
++    this.stage = stage
++    if (still) this.read(camera, subject, this.shown)
++    this.copy(this.shown, this.from)
++    this.seconds = cut ? 0 : stageLayout.glide[stage] || stageLayout.glide.showroom
++    this.mix = this.seconds ? 0 : 1
++    this.clock = 0
++    this.turn = this.tilt = 0
++    this.rested = Number.POSITIVE_INFINITY
++  }
++
++  drag(across: number, down: number) {
++    if (this.stage !== 'showroom') return
++    const { turn, tilt } = stageLayout.drag
++    this.turn = angleDifference(this.turn - across * turn, 0)
++    this.tilt = clamp(this.tilt + down * tilt, -0.6, 1.9)
++    this.rested = 0
++  }
++
++  frame(
++    camera: THREE.PerspectiveCamera,
++    subject: StageSubject,
++    ground: (x: number, z: number) => number,
++    dt: number,
++  ) {
++    const { drag, clearance } = stageLayout
++    this.rested += dt
++    if (this.rested > drag.rest) {
++      this.clock += dt * clamp((this.rested - drag.rest) / 2, 0, 1)
++      this.tilt *= Math.exp(-dt / drag.ease)
++    }
++    if (this.seconds) this.mix = Math.min(1, this.mix + dt / this.seconds)
++    const { to, from, shown, centre, forward, right } = this
++    if (this.stage === 'drive') this.read(camera, subject, to)
++    else {
++      const shot =
++        this.stage === 'showroom'
++          ? showroomShot(subject, camera.aspect, this.clock, this, this.side, this.middle)
++          : openingShot(this.view, camera.aspect, this.clock)
++      to.azimuth = shot.azimuth
++      to.radius = shot.radius
++      to.rise = shot.rise
++      to.look.set(shot.across, shot.up, shot.along)
++      to.fov = shot.fov
++      to.lift = shot.lift
++    }
++    const share = smoother(this.mix)
++    shown.azimuth = from.azimuth + angleDifference(to.azimuth, from.azimuth) * share
++    shown.radius = from.radius + (to.radius - from.radius) * share
++    shown.rise = from.rise + (to.rise - from.rise) * share
++    const gaze = this.stage === 'showroom' ? smoother(this.mix * stageLayout.gaze) : share
++    shown.look.lerpVectors(from.look, to.look, gaze)
++    shown.fov = from.fov + (to.fov - from.fov) * share
++    shown.lift = from.lift + (to.lift - from.lift) * share
++    this.lift = shown.lift
++    this.aim.copy(camera.quaternion)
++    this.basis(subject)
++    camera.position
++      .copy(centre)
++      .addScaledVector(forward, -Math.cos(shown.azimuth) * shown.radius)
++      .addScaledVector(right, Math.sin(shown.azimuth) * shown.radius)
++    camera.position.y += shown.rise
++    camera.position.y = Math.max(
++      camera.position.y,
++      ground(camera.position.x, camera.position.z) + clearance,
++    )
++    camera.lookAt(
++      centre.x + forward.x * shown.look.z + right.x * shown.look.x,
++      centre.y + shown.look.y,
++      centre.z + forward.z * shown.look.z + right.z * shown.look.x,
++    )
++    if (this.stage === 'drive') camera.quaternion.slerp(this.aim, share ** 3)
++    camera.fov = shown.fov
++    camera.updateProjectionMatrix()
++  }
++
++  private basis(subject: StageSubject) {
++    this.forward.set(-Math.sin(subject.yaw), 0, -Math.cos(subject.yaw))
++    this.right.set(Math.cos(subject.yaw), 0, -Math.sin(subject.yaw))
++    this.centre.set(subject.x, subject.y, subject.z)
++  }
++
++  private read(camera: THREE.PerspectiveCamera, subject: StageSubject, into: Pose) {
++    this.basis(subject)
++    const away = this.reach.subVectors(camera.position, this.centre)
++    const back = -away.dot(this.forward)
++    const across = away.dot(this.right)
++    into.radius = Math.max(0.5, Math.hypot(back, across))
++    into.azimuth = Math.atan2(across, back)
++    into.rise = away.y
++    camera.getWorldDirection(this.sight).multiplyScalar(into.radius).add(away)
++    into.look.set(this.sight.dot(this.right), this.sight.y, this.sight.dot(this.forward))
++    into.fov = camera.fov
++    into.lift = 0
++  }
++
++  private reach = new THREE.Vector3()
++  private sight = new THREE.Vector3()
++
++  private copy(from: Pose, into: Pose) {
++    const { look, ...rest } = from
++    Object.assign(into, rest)
++    into.look.copy(look)
++  }
++}
+diff --git a/src/styles.css b/src/styles.css
+index 46d27a52..d949538d 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -121,9 +121,9 @@ svg {
+ }
+ .is-welcome .scene-shade {
+   background:
+-    linear-gradient(90deg, #070908b8, #0709084d 42%, transparent 66%),
+-    linear-gradient(0deg, #070908b3, transparent 58%),
+-    linear-gradient(180deg, #0709085c, transparent 18%);
++    linear-gradient(90deg, #070908a8, #0709086b 20%, transparent 44%),
++    linear-gradient(0deg, #07090880, transparent 26%),
++    linear-gradient(180deg, #07090838, transparent 12%);
+ }
+ .visually-hidden {
+   position: absolute;
+@@ -2864,3 +2864,469 @@ input[type="range"] {
+     bottom: auto;
+   }
+ }
++.is-showroom .scene-shade {
++  background:
++    linear-gradient(0deg, #060807f0 0%, #060807c7 19%, #0608073d 38%, transparent 52%),
++    linear-gradient(270deg, #060807d1 0%, #060807a6 14%, #06080740 24%, transparent 34%),
++    linear-gradient(90deg, #060807b3 0%, #0608078c 12%, #06080733 26%, transparent 36%),
++    linear-gradient(180deg, #0608074d, transparent 16%);
++}
++.is-showroom
++  :is(
++    .topbar,
++    .intro,
++    .place,
++    .minimap,
++    .telemetry,
++    .touch-controls,
++    .hud-cards,
++    .callouts,
++    .mouse-steering
++  ) {
++  opacity: 0;
++  visibility: hidden;
++  pointer-events: none;
++}
++.intro-picks {
++  display: flex;
++  gap: 28px;
++  margin-top: 28px;
++}
++.intro-picks button {
++  display: flex;
++  flex: 0 1 300px;
++  align-items: center;
++  gap: 12px;
++  min-width: 0;
++  min-height: 60px;
++  padding: 12px 0;
++  border: 0;
++  border-top: 1px solid #ffffff3d;
++  background: none;
++  color: var(--hud-ink);
++  font-size: 16px;
++  text-align: left;
++  white-space: nowrap;
++  text-shadow: var(--hud-shadow);
++  transition: border-color 0.25s;
++}
++.intro-picks button:not(:disabled):hover {
++  border-color: var(--hud-amber);
++}
++.intro-picks span {
++  flex: 1;
++  min-width: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++.intro-picks small {
++  display: block;
++  margin-bottom: 3px;
++  font-size: 13px;
++  color: #ecebe4c4;
++}
++.intro-picks svg {
++  flex: none;
++  transition: transform 0.25s;
++}
++.intro-picks button:hover svg {
++  transform: translateX(4px);
++}
++.showroom {
++  --edge: clamp(20px, 4.4vw, 76px);
++  position: absolute;
++  inset: 0;
++  z-index: 30;
++  display: grid;
++  grid-template:
++    "top top" auto
++    "story spec" 1fr
++    "story paint" auto
++    "story drive" auto
++    "floor floor" auto / 1fr minmax(240px, 300px);
++  color: var(--hud-ink);
++  pointer-events: none;
++  animation: appear 0.6s 0.6s both;
++}
++.showroom button,
++.showroom input,
++.showroom-turntable,
++.showroom-strip {
++  pointer-events: auto;
++}
++.showroom-turntable {
++  position: absolute;
++  inset: 0;
++  z-index: -1;
++  cursor: grab;
++  touch-action: none;
++}
++.showroom-turntable:active {
++  cursor: grabbing;
++}
++.showroom-top {
++  grid-area: top;
++  padding: max(24px, env(safe-area-inset-top)) var(--edge) 0;
++}
++.showroom-back {
++  display: inline-flex;
++  align-items: center;
++  gap: 10px;
++  min-height: 44px;
++  padding: 0;
++  border: 0;
++  background: none;
++  color: var(--hud-ink);
++  font-size: 15px;
++  text-shadow: var(--hud-shadow);
++}
++.showroom-story {
++  grid-area: story;
++  align-self: end;
++  padding: 0 0 22px var(--edge);
++  animation: showroom-name 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
++}
++@keyframes showroom-name {
++  from {
++    opacity: 0;
++    transform: translateY(14px);
++  }
++}
++.showroom-maker {
++  font-size: 15px;
++  color: var(--hud-amber);
++  text-shadow: var(--hud-shadow);
++}
++.showroom-story h2 {
++  margin: 8px 0 12px;
++  max-width: 12ch;
++  font:
++    250 clamp(40px, 5.6vw, 92px) / 0.98 "Manrope",
++    sans-serif;
++  letter-spacing: -0.035em;
++  text-shadow: 0 2px 34px #0009;
++}
++.showroom-story p {
++  margin: 0;
++  max-width: 40ch;
++  font-size: 16px;
++  line-height: 1.5;
++  color: #f3f1ead9;
++  text-shadow: var(--hud-shadow);
++}
++.showroom-figures {
++  grid-area: spec;
++  align-self: end;
++  display: grid;
++  gap: 16px;
++  margin: 0 var(--edge) 22px 0;
++}
++.showroom-figures > div {
++  position: relative;
++  display: flex;
++  align-items: baseline;
++  justify-content: space-between;
++  padding-bottom: 9px;
++  border-bottom: 1px solid #ffffff2b;
++}
++.showroom-figures dt {
++  font-size: 14px;
++  color: #f3f1eac4;
++}
++.showroom-figures dd {
++  margin: 0;
++  font:
++    300 25px "Manrope",
++    sans-serif;
++  font-variant-numeric: tabular-nums;
++}
++.showroom-figures small {
++  font-size: 13px;
++  color: #f3f1eab0;
++}
++.showroom-figures i {
++  position: absolute;
++  inset: auto 0 -1px;
++  height: 1px;
++  background: var(--hud-amber);
++  transform-origin: left;
++  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
++}
++.showroom-paint {
++  grid-area: paint;
++  display: flex;
++  padding: 0;
++  border: 0;
++  min-width: 0;
++  justify-content: space-between;
++  margin: 0 var(--edge) 20px 0;
++}
++.showroom-paint button {
++  width: 26px;
++  height: 26px;
++  padding: 0;
++  border: 0;
++  border-radius: 50%;
++  box-shadow:
++    inset 0 2px 5px #ffffff47,
++    inset 0 -4px 7px #00000059;
++  outline: 1px solid #ffffff40;
++  outline-offset: 0;
++  transition:
++    outline-offset 0.2s,
++    transform 0.2s;
++}
++.showroom-paint button[aria-pressed="true"] {
++  transform: scale(0.78);
++  outline: 2px solid var(--hud-amber);
++  outline-offset: 4px;
++}
++.showroom-drive {
++  grid-area: drive;
++  min-width: 0;
++  margin: 0 var(--edge) 22px 0;
++  font-size: 15px;
++  letter-spacing: 0.01em;
++  text-transform: none;
++}
++.showroom-floor {
++  grid-area: floor;
++  min-width: 0;
++  padding: 0 0 max(22px, env(safe-area-inset-bottom));
++}
++.showroom-halls {
++  display: flex;
++  align-items: center;
++  gap: 28px;
++  padding: 0 var(--edge);
++}
++.showroom-halls > button {
++  min-height: 44px;
++  padding: 0;
++  border: 0;
++  border-bottom: 2px solid transparent;
++  background: none;
++  color: #f3f1eab8;
++  font-size: 16px;
++  transition: color 0.2s;
++}
++.showroom-halls > button[aria-pressed="true"] {
++  color: var(--hud-ink);
++  border-color: var(--hud-amber);
++}
++.showroom-search {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  margin-left: auto;
++  color: #f3f1eab8;
++}
++.showroom-search input {
++  width: 170px;
++  height: 40px;
++  padding: 0;
++  border: 0;
++  border-bottom: 1px solid #ffffff2b;
++  outline: none;
++  background: none;
++  color: var(--hud-ink);
++  font: inherit;
++  font-size: 16px;
++}
++.showroom-search:focus-within input {
++  border-color: var(--hud-amber);
++}
++.showroom-row {
++  display: flex;
++  align-items: center;
++  margin-top: 10px;
++}
++.showroom-step {
++  flex: none;
++  display: grid;
++  place-items: center;
++  width: var(--edge);
++  height: 96px;
++  padding: 0;
++  border: 0;
++  background: none;
++  color: var(--hud-ink);
++}
++.showroom-strip {
++  position: relative;
++  flex: 1;
++  display: flex;
++  gap: 6px;
++  min-width: 0;
++  overflow-x: auto;
++  scrollbar-width: none;
++  mask-image: linear-gradient(90deg, transparent, #000 28px calc(100% - 28px), transparent);
++  padding: 0 28px;
++}
++.showroom-strip > button {
++  position: relative;
++  flex: none;
++  display: grid;
++  width: 164px;
++  padding: 4px 10px 12px;
++  border: 0;
++  background: none;
++  color: #f3f1eac4;
++  text-align: left;
++  transition: color 0.2s;
++}
++.showroom-strip > button::after {
++  content: "";
++  position: absolute;
++  inset: auto 10px 4px;
++  height: 2px;
++  background: var(--hud-amber);
++  transform: scaleX(0);
++  transform-origin: left;
++  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
++}
++.showroom-strip > button[aria-pressed="true"] {
++  color: var(--hud-ink);
++}
++.showroom-strip > button[aria-pressed="true"]::after {
++  transform: none;
++}
++.showroom-strip .car-picture {
++  width: 144px;
++  height: 78px;
++  background: none;
++  opacity: 0.72;
++  transition:
++    opacity 0.25s,
++    transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
++}
++.showroom-strip > button:is([aria-pressed="true"], :hover) .car-picture {
++  opacity: 1;
++  transform: scale(1.06);
++}
++.showroom-strip small {
++  min-height: 17px;
++  font-size: 12px;
++  color: #f3f1ea9c;
++}
++.showroom-strip strong {
++  overflow: hidden;
++  font-size: 14px;
++  font-weight: 500;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++.showroom-strip > p {
++  margin: 0;
++  padding: 34px 0 48px;
++  font-size: 15px;
++}
++.showroom :is(button, input):focus-visible {
++  outline: 2px solid var(--hud-amber);
++  outline-offset: 3px;
++}
++@media (max-width: 760px) {
++  .showroom {
++    grid-template:
++      "top" auto
++      "story" auto
++      "gap" 1fr
++      "spec" auto
++      "paint" auto
++      "floor" auto
++      "drive" auto / minmax(0, 1fr);
++  }
++  .showroom-story {
++    padding: 4px var(--edge) 0;
++  }
++  .showroom-story h2 {
++    margin: 4px 0 6px;
++    max-width: none;
++    font-size: clamp(32px, 10.4vw, 46px);
++  }
++  .showroom-story p {
++    font-size: 15px;
++  }
++  .showroom-figures {
++    grid-template-columns: repeat(3, 1fr);
++    gap: 14px;
++    margin: 0 var(--edge) 18px;
++  }
++  .showroom-figures > div {
++    display: block;
++    padding-bottom: 8px;
++  }
++  .showroom-figures dt {
++    font-size: 13px;
++  }
++  .showroom-figures dd {
++    margin-top: 2px;
++    font-size: 21px;
++  }
++  .showroom-paint {
++    margin: 0 var(--edge) 8px;
++  }
++  .showroom-paint button {
++    width: 32px;
++    height: 32px;
++  }
++  .showroom-halls {
++    gap: 20px;
++  }
++  .showroom-halls > button {
++    font-size: 15px;
++  }
++  .showroom-search {
++    display: none;
++  }
++  .showroom-step {
++    display: none;
++  }
++  .showroom-row {
++    margin-top: 4px;
++  }
++  .showroom-strip {
++    padding: 0 calc(var(--edge) - 8px);
++    mask-image: none;
++  }
++  .showroom-strip > button {
++    width: 128px;
++    padding: 4px 8px 10px;
++  }
++  .showroom-strip .car-picture {
++    width: 112px;
++    height: 62px;
++  }
++  .showroom-floor {
++    padding-bottom: 8px;
++  }
++  .showroom-drive {
++    margin: 0 var(--edge) max(18px, env(safe-area-inset-bottom));
++  }
++  .is-showroom .scene-shade {
++    background:
++      linear-gradient(0deg, #060807f2 0%, #060807d9 34%, #06080740 52%, transparent 62%),
++      linear-gradient(180deg, #060807b3, #06080740 18%, transparent 30%);
++  }
++}
++@media (max-height: 500px) {
++  .showroom-story p,
++  .showroom-figures {
++    display: none;
++  }
++  .showroom-story h2 {
++    font-size: 34px;
++  }
++  .showroom-strip .car-picture {
++    height: 46px;
++  }
++  .showroom-top {
++    padding-top: 8px;
++  }
++}
++@media (prefers-reduced-motion: reduce) {
++  .showroom,
++  .showroom-story {
++    animation: none;
++  }
++}
+diff --git a/src/useDrive.ts b/src/useDrive.ts
+index cfea7e9c..c347a817 100644
+--- a/src/useDrive.ts
++++ b/src/useDrive.ts
+@@ -98,6 +98,7 @@ export function useDrive() {
+   const [loading, setLoading] = useState({ fraction: 0, stage: 'stone' })
+   const [panel, setPanel] = useState(false)
+   const [help, setHelp] = useState(false)
++  const [showroom, setShowroom] = useState(false)
+   const [tab, setTab] = useState<SettingsTab>('journey')
+   const [lifetime] = useState(() => new LifetimeStore())
+   const [offline, setOffline] = useState(false)
+@@ -159,7 +160,19 @@ export function useDrive() {
+     instance.start(auto ? settingsRef.current.autodriveMode : 'off')
+     setStarted(true)
+     setPanel(false)
++    setShowroom(false)
+   }
++  const openShowroom = () => {
++    if (!engine.current?.setShowroom(true)) return
++    setShowroom(true)
++    setPanel(false)
++    setHelp(false)
++  }
++  const closeShowroom = () => {
++    engine.current?.setShowroom(false)
++    setShowroom(false)
++  }
++  const driveFromShowroom = () => (engine.current?.started ? closeShowroom() : start())
+   const pause = () => {
+     if (!engine.current?.started) return
+     engine.current.setPaused(!engine.current.paused)
+@@ -432,8 +445,8 @@ export function useDrive() {
+     }
+   }, [ready])
+   useEffect(() => {
+-    engine.current?.setControlsBlocked(panel || help)
+-  }, [panel, help])
++    engine.current?.setControlsBlocked(panel || help || showroom)
++  }, [panel, help, showroom])
+   useEffect(() => {
+     if (!started) return
+     let frame = 0
+@@ -515,6 +528,10 @@ export function useDrive() {
+     setHelp,
+     tab,
+     setTab,
++    showroom,
++    openShowroom,
++    closeShowroom,
++    driveFromShowroom,
+     offline,
+     online,
+     error,
+diff --git a/tools/assets/cars/bus.py b/tools/assets/cars/bus.py
+new file mode 100644
+index 00000000..e1356968
+--- /dev/null
++++ b/tools/assets/cars/bus.py
+@@ -0,0 +1,21 @@
++import os
++import sys
++
++import bpy
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, HERE)
++
++from shading import thumbnail
++
++
++def main():
++    source, target = sys.argv[sys.argv.index("--") + 1 :]
++    bpy.ops.wm.read_factory_settings(use_empty=True)
++    bpy.ops.import_scene.gltf(filepath=source)
++    objects = [item for item in bpy.context.scene.objects if item.type == "MESH"]
++    bpy.context.view_layer.update()
++    thumbnail(objects, os.path.join(target, "bus.webp"), os.path.join(target, "bus-mask.webp"), heading=142)
++
++
++main()
+diff --git a/tools/assets/cars/bus.ts b/tools/assets/cars/bus.ts
+new file mode 100644
+index 00000000..4bdf10bb
+--- /dev/null
++++ b/tools/assets/cars/bus.ts
+@@ -0,0 +1,83 @@
++import { mkdtemp, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join, resolve } from 'node:path'
++import * as THREE from 'three'
++import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
++import { CarModel } from '../../../src/game/car'
++import { defaults } from '../../../src/game/world'
++
++const root = resolve(import.meta.dir, '..', '..', '..')
++const blender = process.env.BLENDER ?? 'blender'
++const target = join(root, 'src', 'assets', 'models', 'cars', 'thumbs')
++
++class DataUrlReader {
++  result = ''
++  onloadend: (() => void) | null = null
++  async readAsDataURL(blob: Blob) {
++    const bytes = Buffer.from(await blob.arrayBuffer())
++    this.result = `data:application/octet-stream;base64,${bytes.toString('base64')}`
++    this.onloadend?.()
++  }
++}
++Reflect.set(globalThis, 'FileReader', DataUrlReader)
++
++const model = new CarModel({ ...defaults, vehicle: 'bus' })
++model.group.updateMatrixWorld(true)
++const plain = new Map<THREE.Material, THREE.MeshStandardMaterial>()
++const stripped = (source: THREE.Material) => {
++  const known = plain.get(source)
++  if (known) return known
++  const from = source as THREE.MeshStandardMaterial
++  const material = new THREE.MeshStandardMaterial({
++    color: source.userData.glass ? new THREE.Color(0.012, 0.014, 0.016) : from.color,
++    roughness: from.roughness,
++    metalness: source.userData.glass ? 0 : from.metalness,
++  })
++  material.name = source === model.body ? 'body' : `part${plain.size}`
++  plain.set(source, material)
++  return material
++}
++const scene = new THREE.Scene()
++model.group.traverseVisible((part) => {
++  if (!(part instanceof THREE.Mesh)) return
++  const { index } = part.geometry
++  const geometry = new THREE.BufferGeometry()
++  geometry.setAttribute('position', part.geometry.getAttribute('position'))
++  geometry.setAttribute('normal', part.geometry.getAttribute('normal'))
++  if (index) geometry.setIndex(index)
++  for (const group of part.geometry.groups)
++    geometry.addGroup(group.start, group.count, group.materialIndex)
++  const material = Array.isArray(part.material)
++    ? part.material.map(stripped)
++    : stripped(part.material)
++  const copies = part instanceof THREE.InstancedMesh ? part.count : 1
++  for (let copy = 0; copy < copies; copy++) {
++    const mesh = new THREE.Mesh(geometry, material)
++    if (part instanceof THREE.InstancedMesh) part.getMatrixAt(copy, mesh.matrix)
++    mesh.matrix.premultiply(part.matrixWorld)
++    mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale)
++    scene.add(mesh)
++  }
++})
++const gltf = await new GLTFExporter().parseAsync(scene, { binary: false })
++const scratch = await mkdtemp(join(tmpdir(), 'bus-'))
++try {
++  const path = join(scratch, 'bus.gltf')
++  await Bun.write(path, JSON.stringify(gltf))
++  const run = Bun.spawn(
++    [
++      blender,
++      '-b',
++      '--factory-startup',
++      '--python',
++      join(import.meta.dir, 'bus.py'),
++      '--',
++      path,
++      target,
++    ],
++    { stdout: 'inherit', stderr: 'inherit' },
++  )
++  if (await run.exited) throw new Error('Blender could not draw the bus')
++} finally {
++  await rm(scratch, { recursive: true, force: true })
++}

@@ -1,0 +1,3499 @@
+diff --git a/src/assets/ground-detail.webp b/src/assets/ground-detail.webp
+index 63134d99..6271b93e 100644
+Binary files a/src/assets/ground-detail.webp and b/src/assets/ground-detail.webp differ
+diff --git a/src/assets/scenes/forest/verge-plants.glb b/src/assets/scenes/forest/verge-plants.glb
+new file mode 100644
+index 00000000..f9fe0254
+Binary files /dev/null and b/src/assets/scenes/forest/verge-plants.glb differ
+diff --git a/src/assets/trees/SOURCES.md b/src/assets/trees/SOURCES.md
+new file mode 100644
+index 00000000..b95da5a6
+--- /dev/null
++++ b/src/assets/trees/SOURCES.md
+@@ -0,0 +1,12 @@
++# Tree texture sources
++
++`leaves.webp`, `leaves-relief.webp`, `bark.webp` and `bark-relief.webp` are built by `scripts/tree-atlas.ts` from the scans below. The scans are not in the repository. Every one is published under CC0 1.0, as stated on the licence pages of both sites (checked 2026-12-22): <https://docs.ambientcg.com/license/> and <https://polyhaven.com/license>.
++
++| Used for | Asset | Page |
++| --- | --- | --- |
++| Beech leaves | LeafSet024 | <https://ambientcg.com/a/LeafSet024> |
++| Maple leaves | LeafSet010 | <https://ambientcg.com/a/LeafSet010> |
++| Birch leaves | LeafSet014 | <https://ambientcg.com/a/LeafSet014> |
++| Fir twigs | Fir Tree 01 | <https://polyhaven.com/a/fir_tree_01> |
++| Rough bark | Bark001 | <https://ambientcg.com/a/Bark001> |
++| Pale bark | Japanese Sycamore | <https://polyhaven.com/a/japanese_sycamore> |
+diff --git a/src/assets/trees/bark-relief.webp b/src/assets/trees/bark-relief.webp
+new file mode 100644
+index 00000000..9a4e2941
+Binary files /dev/null and b/src/assets/trees/bark-relief.webp differ
+diff --git a/src/assets/trees/bark.webp b/src/assets/trees/bark.webp
+new file mode 100644
+index 00000000..b8239b8f
+Binary files /dev/null and b/src/assets/trees/bark.webp differ
+diff --git a/src/assets/trees/leaves-relief.webp b/src/assets/trees/leaves-relief.webp
+new file mode 100644
+index 00000000..32063159
+Binary files /dev/null and b/src/assets/trees/leaves-relief.webp differ
+diff --git a/src/assets/trees/leaves.webp b/src/assets/trees/leaves.webp
+new file mode 100644
+index 00000000..da873648
+Binary files /dev/null and b/src/assets/trees/leaves.webp differ
+diff --git a/src/game/distant-cards.ts b/src/game/distant-cards.ts
+new file mode 100644
+index 00000000..0f1a17c2
+--- /dev/null
++++ b/src/game/distant-cards.ts
+@@ -0,0 +1,25 @@
++import * as THREE from 'three'
++
++let copyId = 2 ** 29
++
++export const cardLead = 0.92
++
++export function cardsBeyond<T extends THREE.Material>(base: T, edge: number): T {
++  const copy: T = Object.assign(Object.create(Object.getPrototypeOf(base)), base)
++  Object.defineProperty(copy, 'id', { value: copyId++ })
++  Object.assign(copy, { uuid: THREE.MathUtils.generateUUID(), _listeners: undefined })
++  copy.onBeforeCompile = (shader, renderer) => {
++    base.onBeforeCompile.call(copy, shader, renderer)
++    shader.vertexShader = shader.vertexShader.replace(
++      '#include <project_vertex>',
++      `#ifdef USE_INSTANCING
++vec2 cardRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
++if (distance(cardRoot, cameraPosition.xz) < ${(edge * cardLead).toFixed(2)}) transformed = vec3(0.0);
++#endif
++#include <project_vertex>`,
++    )
++  }
++  const key = base.customProgramCacheKey()
++  copy.customProgramCacheKey = () => `${key}-beyond-${edge}`
++  return copy
++}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 2f89944e..8c591b8f 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -736,6 +736,7 @@ export class RoadEngine {
+     this.water = new Water(this.scene, (x, s) => this.world.height(x, s))
+     this.terrain = new Terrain(this.scene, this.world, budget.detail, budget.software, this.limited)
+     this.terrain.wallAt = () => this.physics.wall
++    this.terrain.raiseTrees(this.renderer)
+     if (!budget.software) {
+       this.life = new Life(this.world)
+       this.cast = new Cast()
+@@ -858,6 +859,7 @@ export class RoadEngine {
+       this.terrain.grassMaterial.rock.ready,
+       this.terrain.boulders?.ready,
+       this.terrain.foliage.ready,
++      this.terrain.kit?.ready,
+       this.paint(),
+       allArrived(),
+     ])
+@@ -2861,6 +2863,7 @@ export class RoadEngine {
+   drawScene() {
+     const eye = this.camera.position.z
+     this.camera.position.z = eye + originAlong()
++    this.terrain.kit?.stand.update(this.camera, this.physics.x, this.physics.s, originAlong())
+     this.mirrorScene()
+     const pipeline = this.ultra ?? this.cinema
+     if (pipeline) {
+diff --git a/src/game/ground.ts b/src/game/ground.ts
+index f385e898..3293ab00 100644
+--- a/src/game/ground.ts
++++ b/src/game/ground.ts
+@@ -369,6 +369,19 @@ export const undergrowthLook = {
+   leaf: [0.92, 1.12, 0.82],
+ } as const
+ 
++export const leafLitter = {
++  scale: 0.4,
++  patch: 0.31,
++  verge: [0.1, 0.9],
++  spread: [3, 12],
++  floor: 0.75,
++  steep: [0.75, 1],
++  tones: ['#2b251b', '#574631', '#8b7d55'],
++  strength: 0.85,
++  moss: '#4a5826',
++  mossy: 0.85,
++} as const
++
+ export const farRelief = {
+   from: 320,
+   to: 900,
+@@ -496,6 +509,10 @@ function vector(values: readonly number[]) {
+   return `vec3(${values.map((value) => value.toFixed(3)).join(', ')})`
+ }
+ 
++function tone(hex: string) {
++  return vector(new THREE.Color(hex).toArray())
++}
++
+ export function sheerSlope(degrees?: number) {
+   return degrees === undefined ? 2 : (1 - Math.cos((degrees * Math.PI) / 180)) * 2
+ }
+@@ -988,6 +1005,23 @@ if (fieldUndergrowth > 0.0) {
+   vec3 growthTint = mix(vec3(${undergrowthLook.litter.map((v) => v.toFixed(2)).join(', ')}), vec3(${undergrowthLook.leaf.map((v) => v.toFixed(2)).join(', ')}), growth);
+   diffuseColor.rgb *= mix(vec3(1.0), growthTint, groveFloor * fieldUndergrowth * (1.0 - fieldFrost));
+ }
++#ifndef FIELD_PLAIN
++float litterNear = smoothstep(${leafLitter.verge[0].toFixed(2)}, ${leafLitter.verge[1].toFixed(2)}, fieldRoadDistance) * (1.0 - smoothstep(${leafLitter.spread[0].toFixed(1)}, ${leafLitter.spread[1].toFixed(1)}, fieldRoadDistance));
++float litterShare = fieldUndergrowth * (1.0 - fieldFrost) * max(litterNear, groveFloor * ${leafLitter.floor.toFixed(2)}) * (1.0 - smoothstep(${leafLitter.steep[0].toFixed(2)}, ${leafLitter.steep[1].toFixed(2)}, fieldSlope));
++if (litterShare > 0.01) {
++  vec3 litterLeaf = texture2D(fieldDetailMap, fieldPosition * ${leafLitter.scale.toFixed(2)} + originCarry(vec2(0.0, ${leafLitter.scale.toFixed(2)}))).rgb;
++  float litterPatch = fieldVariationAt(fieldPosition * ${leafLitter.patch.toFixed(2)} + vec2(27.1, 44.3), vec2(0.0, ${leafLitter.patch.toFixed(2)}));
++  float litterCover = smoothstep(0.35, 0.65, litterLeaf.b) * smoothstep(0.78, 1.0, litterShare * 0.55 + litterPatch * 0.7 + litterLeaf.r * 0.16);
++  vec3 litterTone = litterLeaf.r < 0.5
++    ? mix(${tone(leafLitter.tones[0])}, ${tone(leafLitter.tones[1])}, litterLeaf.r * 2.0)
++    : mix(${tone(leafLitter.tones[1])}, ${tone(leafLitter.tones[2])}, litterLeaf.r * 2.0 - 1.0);
++  float mossGrain = fieldVariationAt(fieldPosition * 2.3 + vec2(11.9, 63.1), vec2(0.0, 2.3));
++  float mossCover = smoothstep(0.38, 0.62, litterPatch * 0.45 + mossGrain * 0.35 + (1.0 - litterLeaf.g) * 0.35) * smoothstep(0.15, 0.55, litterShare);
++  diffuseColor.rgb = mix(diffuseColor.rgb, ${tone(leafLitter.moss)} * (0.55 + mossGrain * 0.5 + litterLeaf.g * 0.4), mossCover * ${leafLitter.mossy.toFixed(2)});
++  diffuseColor.rgb = mix(diffuseColor.rgb, litterTone, litterCover * ${leafLitter.strength.toFixed(2)});
++  fieldSward *= 1.0 - litterCover * 0.6;
++}
++#endif
+ float fieldHeightWidth = fwidth(fieldHeight);
+ if (fieldHeight < 1.4) {
+   float bankPebble=fieldGrainAt(fieldPosition*2.65,vec2(0.0,2.65));
+diff --git a/src/game/leaf-mips.test.ts b/src/game/leaf-mips.test.ts
+new file mode 100644
+index 00000000..a26a6158
+--- /dev/null
++++ b/src/game/leaf-mips.test.ts
+@@ -0,0 +1,25 @@
++import { expect, test } from 'bun:test'
++import { coverage, type Level, leafMips } from './leaf-mips'
++
++function speckled(size: number): Level {
++  const data = new Uint8Array(size * size * 4)
++  for (let y = 0; y < size; y++)
++    for (let x = 0; x < size; x++) {
++      const at = (y * size + x) * 4
++      data.set([60, 110, 40, Math.hypot((x % 19) - 9, (y % 23) - 11) < 7 ? 255 : 0], at)
++    }
++  return { data, width: size, height: size }
++}
++
++test('leaves cover as much of the card at every distance as they do up close', () => {
++  const levels = leafMips(speckled(128), 0.5)
++  const wanted = coverage(levels[0] as Level, 0.5)
++  expect(levels.at(-1)?.width).toBe(1)
++  for (const level of levels.slice(1, 4))
++    expect(Math.abs(coverage(level, 0.5) - wanted)).toBeLessThan(0.12)
++})
++
++test('the colour of a leaf does not darken towards the empty background', () => {
++  for (const level of leafMips(speckled(64), 0.5).slice(1, 4))
++    expect(level.data[1]).toBeGreaterThan(100)
++})
+diff --git a/src/game/leaf-mips.ts b/src/game/leaf-mips.ts
+new file mode 100644
+index 00000000..cd4304aa
+--- /dev/null
++++ b/src/game/leaf-mips.ts
+@@ -0,0 +1,87 @@
++import * as THREE from 'three'
++
++export interface Level {
++  data: Uint8Array
++  width: number
++  height: number
++}
++
++export function coverage(level: Level, cutoff: number, scale = 1) {
++  const limit = cutoff * 255
++  let kept = 0
++  for (let index = 3; index < level.data.length; index += 4)
++    if ((level.data[index] ?? 0) * scale >= limit) kept++
++  return kept / (level.width * level.height)
++}
++
++function halved(from: Level): Level {
++  const width = Math.max(1, from.width >> 1)
++  const height = Math.max(1, from.height >> 1)
++  const data = new Uint8Array(width * height * 4)
++  for (let y = 0; y < height; y++)
++    for (let x = 0; x < width; x++) {
++      let red = 0
++      let green = 0
++      let blue = 0
++      let alpha = 0
++      let weight = 0
++      for (let dy = 0; dy < 2; dy++)
++        for (let dx = 0; dx < 2; dx++) {
++          const at =
++            (Math.min(from.height - 1, y * 2 + dy) * from.width +
++              Math.min(from.width - 1, x * 2 + dx)) *
++            4
++          const a = from.data[at + 3] ?? 0
++          const share = a + 1
++          red += (from.data[at] ?? 0) * share
++          green += (from.data[at + 1] ?? 0) * share
++          blue += (from.data[at + 2] ?? 0) * share
++          alpha += a
++          weight += share
++        }
++      const to = (y * width + x) * 4
++      data[to] = red / weight
++      data[to + 1] = green / weight
++      data[to + 2] = blue / weight
++      data[to + 3] = alpha / 4
++    }
++  return { data, width, height }
++}
++
++export function coverageScale(level: Level, cutoff: number, wanted: number) {
++  let low = 0.25
++  let high = 8
++  for (let step = 0; step < 12; step++) {
++    const middle = (low + high) / 2
++    if (coverage(level, cutoff, middle) < wanted) low = middle
++    else high = middle
++  }
++  return (low + high) / 2
++}
++
++export function leafMips(base: Level, cutoff: number) {
++  const wanted = coverage(base, cutoff)
++  const levels = [base]
++  let raw = base
++  while (raw.width > 1 || raw.height > 1) {
++    raw = halved(raw)
++    const scale = coverageScale(raw, cutoff, wanted)
++    const data = raw.data.slice()
++    for (let index = 3; index < data.length; index += 4)
++      data[index] = Math.min(255, (data[index] ?? 0) * scale)
++    levels.push({ data, width: raw.width, height: raw.height })
++  }
++  return levels
++}
++
++export function leafTexture(base: Level, cutoff: number, colorSpace = THREE.SRGBColorSpace) {
++  const texture = new THREE.DataTexture(base.data, base.width, base.height, THREE.RGBAFormat)
++  texture.mipmaps = leafMips(base, cutoff) as unknown as typeof texture.mipmaps
++  texture.colorSpace = colorSpace
++  texture.generateMipmaps = false
++  texture.minFilter = THREE.LinearMipmapLinearFilter
++  texture.magFilter = THREE.LinearFilter
++  texture.anisotropy = 4
++  texture.needsUpdate = true
++  return texture
++}
+diff --git a/src/game/open-scenery.ts b/src/game/open-scenery.ts
+index cce2706d..2729c503 100644
+--- a/src/game/open-scenery.ts
++++ b/src/game/open-scenery.ts
+@@ -27,6 +27,8 @@ import {
+   villageClearing,
+ } from './shores'
+ import { StaticGroup } from './static-group'
++import type { TreeKit } from './tree-kit'
++import type { StandTree } from './tree-stand'
+ import { waterfallClearing, waterfallsNear } from './waterfalls'
+ import {
+   hedgerowPlants,
+@@ -88,6 +90,9 @@ export const lightSceneryLayout: GridLayout = { ...sceneryLayout, reach: 600 }
+ export const easySceneryLayout: GridLayout = { ...sceneryLayout, reach: 900 }
+ 
+ interface Grove {
++  standing: StandTree[]
++  undergrown: StandTree[]
++  far3d: THREE.Mesh | null
+   node: OpenNode
+   group: THREE.Group
+   cards: THREE.InstancedMesh | null
+@@ -117,6 +122,7 @@ export class OpenScenery {
+   field: LodField<Grove>
+   private undressed = new Set<Grove>()
+   private crownFrame = Number.NaN
++  kit: TreeKit | null = null
+ 
+   constructor(
+     private world: World,
+@@ -131,12 +137,17 @@ export class OpenScenery {
+       (node) => this.plant(node),
+       (grove, amount) => {
+         grove.amount = amount
++        this.stock('grove', grove, grove.standing, amount > 0)
++        this.stock('brush', grove, grove.undergrown, amount > 0)
+         fadeObject(grove.group, amount)
+       },
+       (grove) => {
+         releaseFade(grove.group)
+         this.undressed.delete(grove)
+         this.group.remove(grove.group)
++        this.stock('grove', grove, grove.standing, false)
++        this.stock('brush', grove, grove.undergrown, false)
++        grove.far3d?.geometry.dispose()
+         grove.cards?.geometry.dispose()
+         grove.brush?.geometry.dispose()
+         grove.shore?.geometry.dispose()
+@@ -147,6 +158,13 @@ export class OpenScenery {
+     )
+   }
+ 
++  private stock(kind: string, { node }: Grove, trees: readonly StandTree[], shown: boolean) {
++    if (!trees.length) return
++    const key = `${kind}-${node.column}/${node.row}`
++    if (shown) this.kit?.stand.put(key, trees)
++    else this.kit?.stand.drop(key)
++  }
++
+   private *plant(node: OpenNode): Generator<undefined, Grove, undefined> {
+     const grove = yield* this.grow(node)
+     this.group.add(grove.group)
+@@ -168,6 +186,9 @@ export class OpenScenery {
+       !crossingClearing(this.world, x, s)
+     const grove: Grove = {
+       node,
++      standing: [],
++      undergrown: [],
++      far3d: null,
+       group: new THREE.Group(),
+       cards: null,
+       brush: null,
+@@ -290,8 +311,15 @@ export class OpenScenery {
+       leafSeason(settings) === 'winter'
+         ? this.foliage.winterShrubGeometries[0]
+         : this.foliage.treeGeometries[2]
++    const kit = this.quality === 'low' ? null : this.kit
+     if (shrubs.length && shrubGeometry) {
+-      const brush = instances(shrubGeometry, this.foliage.treeMaterial, shrubs.length)
++      const drawn = close ? kit : null
++      if (drawn) grove.undergrown = shrubs.map((shrub) => drawn.fitShrub(shrub, tint(shrub)))
++      const brush = instances(
++        shrubGeometry,
++        drawn ? drawn.shrubCards : this.foliage.treeMaterial,
++        shrubs.length,
++      )
+       const shifts = new Float32Array(shrubs.length * 2)
+       const [shiftX = 0, shiftY = 0] = atlasShift(3)
+       const [baseX = 0, baseY = 0] = atlasShift(2)
+@@ -307,6 +335,25 @@ export class OpenScenery {
+       grove.group.add(brush)
+     }
+     if (!trees.length || !cardGeometry) return grove
++    if (kit) {
++      const standing = trees.map((tree) => kit.fit(tree, tint(tree)))
++      grove.far3d = kit.far(standing, near)
++      grove.group.add(grove.far3d)
++      yield
++      if (!close) return grove
++      grove.standing = standing
++      for (const tree of standing) {
++        grove.trunks.push({
++          x: tree.x,
++          s: tree.s,
++          radius: kit.trunk(tree),
++          top: tree.ground + tree.height,
++          material: 'tree',
++        })
++        grove.pools.push(tree.x, tree.s, kit.spread(tree))
++      }
++      return grove
++    }
+     const cards = instances(cardGeometry, this.foliage.treeMaterial, trees.length)
+     const shifts = new Float32Array(trees.length * 2)
+     const stands = standingTrees(trees)
+diff --git a/src/game/scenes/forest.ts b/src/game/scenes/forest.ts
+index 3cf5a9fa..0dd6c751 100644
+--- a/src/game/scenes/forest.ts
++++ b/src/game/scenes/forest.ts
+@@ -12,11 +12,14 @@ import salmonberryUrl from '../../assets/scenes/forest/salmonberry.webp'
+ import bareSalmonberryUrl from '../../assets/scenes/forest/salmonberry-bare.webp'
+ import snagUrl from '../../assets/scenes/forest/snag.glb?url'
+ import swordFernUrl from '../../assets/scenes/forest/sword-fern.glb?url'
++import vergePlantsUrl from '../../assets/scenes/forest/verge-plants.glb?url'
+ import type { FieldTones, RoadsideKind, Scene } from './scene'
+ import { scatteredRocks, smallBush, stockRocks, stump } from './stock'
+ 
+ const fern = { url: swordFernUrl, solid: 0, glow: 3.2, buried: true } as const
+ 
++const verge = { url: vergePlantsUrl, solid: 0, glow: 3.3, buried: true, leafy: true } as const
++
+ const kinds: Record<string, RoadsideKind> = {
+   ...stockRocks,
+   stump,
+@@ -24,6 +27,11 @@ const kinds: Record<string, RoadsideKind> = {
+   swordLarge: { ...fern, part: 'sword_large', size: [1.8, 2.6] },
+   swordWide: { ...fern, part: 'sword_wide', size: [1.6, 2.3] },
+   swordSmall: { ...fern, part: 'sword_small', size: [1.0, 1.6] },
++  dock: { ...verge, part: 'dock', size: [0.6, 1.1] },
++  lowFern: { ...verge, part: 'lowFern', size: [0.7, 1.5] },
++  bracken: { ...verge, part: 'bracken', size: [0.8, 1.7] },
++  yellowMat: { ...verge, part: 'yellowMat', size: [0.7, 1.3] },
++  pinkMat: { ...verge, part: 'pinkMat', size: [0.7, 1.3] },
+   nurseLog: {
+     url: nurseLogUrl,
+     size: [3.4, 5.2],
+@@ -55,6 +63,21 @@ const ferns = [
+   'swordSmall',
+ ]
+ 
++const vergePlants = [
++  'bracken',
++  'bracken',
++  'lowFern',
++  'lowFern',
++  'lowFern',
++  'lowFern',
++  'dock',
++  'dock',
++  'yellowMat',
++  'yellowMat',
++  'pinkMat',
++  'pinkMat',
++]
++
+ const field: FieldTones = {
+   dry: '#5f6a36',
+   dryness: 0.06,
+@@ -79,8 +102,11 @@ export const forest: Scene = {
+   treeLine: null,
+   woodland: {
+     threshold: -0.58,
+-    evergreen: 0.72,
++    evergreen: 0.46,
+     start: 10.5,
++    cell: 5.66,
++    overhang: 0.62,
++    edge: { reach: [13, 34], evergreen: 0.18, keep: 0.45 },
+     gather: 1.6,
+     under: 0.5,
+     underFade: [40, 70],
+@@ -91,8 +117,8 @@ export const forest: Scene = {
+   roadside: {
+     trees: 52,
+     shrubs: 220,
+-    conifers: 0.7,
+-    narrow: 0.12,
++    conifers: 0.16,
++    narrow: 0.4,
+     stature: 2.1,
+     thicket: 0.45,
+     under: 1.5,
+@@ -139,22 +165,33 @@ export const forest: Scene = {
+   flora: [
+     { kinds: ['swordLarge', 'swordWide', 'smallBush', 'stump'], count: 8 },
+     {
+-      kinds: [...ferns, 'smallBush', 'smallBush'],
++      kinds: vergePlants,
++      count: 1300,
++      band: [4.25, 11],
++      bias: 1.35,
++      slope: 0.95,
++      understorey: true,
++      seasons: ['summer', 'autumn'],
++    },
++    {
++      kinds: ['swordLarge', 'swordWide', 'swordSmall', 'lowFern', 'lowFern', 'bracken'],
+       count: 420,
+       band: [4.3, 12],
+       bias: 1.7,
+       slope: 0.7,
++      clumped: true,
+     },
+     {
+-      kinds: [...ferns, 'smallBush'],
++      kinds: ['swordLarge', 'swordWide', 'swordSmall', 'lowFern', 'lowFern', 'bracken'],
+       count: 420,
+       band: [4.3, 30],
+       bias: 1.3,
++      clumped: true,
+       climb: 0.55,
+       slope: 1.3,
+     },
+     {
+-      kinds: [...ferns, ...ferns, 'smallBush', 'smallBush', 'stump'],
++      kinds: [...ferns, 'lowFern', 'lowFern', 'lowFern', 'bracken', 'bracken', 'dock', 'stump'],
+       count: 1600,
+       band: [12, 44],
+       bias: 1,
+@@ -178,7 +215,7 @@ export const forest: Scene = {
+       slope: 0.9,
+     },
+     {
+-      kinds: ['smallBush', 'smallBush', 'swordWide'],
++      kinds: ['bracken', 'dock', 'swordWide'],
+       count: 90,
+       band: [4.6, 12],
+       bias: 1.4,
+diff --git a/src/game/scenes/scene.ts b/src/game/scenes/scene.ts
+index 10f87e5d..f6e5c354 100644
+--- a/src/game/scenes/scene.ts
++++ b/src/game/scenes/scene.ts
+@@ -111,6 +111,9 @@ export interface Scene {
+     undergrowth?: number
+     emergent?: number
+     young?: number
++    cell?: number
++    overhang?: number
++    edge?: { reach: readonly [from: number, to: number]; evergreen: number; keep: number }
+   } | null
+   roadside: {
+     trees: number
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index bc129bcb..b7ceecfa 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -88,6 +88,9 @@ import { StaticGroup } from './static-group'
+ import { StreamPace } from './stream-pace'
+ import { screeApron } from './talus'
+ import { vergeThicket } from './thicket'
++import { TreeKit } from './tree-kit'
++import { shrubModels, treeModels } from './tree-models'
++import type { StandTree } from './tree-stand'
+ import { poleSolid, utilityLine, wireMaterial } from './utility'
+ import {
+   cragFootprint,
+@@ -230,6 +233,7 @@ function bush(
+   s: number,
+   width: number,
+   top: number,
++  drawn: StandTree | null = null,
+ ): Soft {
+   return {
+     kind: 'bush',
+@@ -239,6 +243,7 @@ function bush(
+     radius: Math.max(0.35, width * 0.32),
+     down: false,
+     flatten: () => {
++      if (drawn) drawn.crushed = true
+       const matrix = new THREE.Matrix4()
+       const position = new THREE.Vector3()
+       const turn = new THREE.Quaternion()
+@@ -322,6 +327,8 @@ export class Terrain {
+   boulders: Boulders | null = null
+   groundTexture: THREE.CanvasTexture
+   meadow: RoamingMeadow | null = null
++  kit: TreeKit | null = null
++  private renderer: THREE.WebGLRenderer | null = null
+   rebuilding = false
+   fogFloor: number
+   private current = 0
+@@ -555,6 +562,25 @@ export class Terrain {
+       scene.add(this.birds.mesh)
+     }
+   }
++  raiseTrees(renderer: THREE.WebGLRenderer) {
++    this.renderer = renderer
++    this.tendTrees()
++  }
++  private tendTrees() {
++    if (this.software || !this.renderer || this.quality === 'low') return
++    const bare = leafSeason(this.world.settings) === 'winter'
++    if (this.kit?.bare === bare) return
++    this.kit?.dispose()
++    this.kit = new TreeKit(
++      this.renderer,
++      this.scene,
++      [...treeModels(), ...shrubModels()],
++      this.foliage.wind,
++      bare,
++      this.foliage.treeMaterial,
++    )
++    this.scenery.kit = this.kit
++  }
+   openAt = (x: number, s: number) => openSurface(this.world, x, s)
+   samplerAt(s: number) {
+     const id = Math.floor(s / groundLayout.tileLength)
+@@ -940,6 +966,9 @@ export class Terrain {
+         !waterfallClearing(falls, shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
+     )
+     const shades: number[] = []
++    const kit = low ? null : this.kit
++    const standing: StandTree[] = []
++    const undergrown: StandTree[] = []
+     const relief = evergreenRelief(profile.foliage)
+     for (let variant = 0; variant < treeVariants; variant++) {
+       const geometry =
+@@ -948,6 +977,26 @@ export class Terrain {
+           : this.foliage.treeGeometries[variant]
+       if (!geometry) continue
+       const shrub = variant >= 2 && variant < 4
++      if (kit && !shrub) {
++        for (const plant of planting.plants) {
++          if (plant.variant !== variant) continue
++          const ground = groundSurface.sample(plant.x, plant.s) - plantRootRecess
++          plantTint(color, plant.tone, plant.x, plant.s)
++          if (variant === evergreenTile) color.multiply(relief)
++          const tree = kit.fit({ ...plant, ground }, color)
++          standing.push(tree)
++          trunks.push({
++            x: tree.x,
++            s: tree.s,
++            radius: kit.trunk(tree),
++            top: ground + tree.height,
++            material: 'tree',
++          })
++          shades.push(tree.x, tree.s, kit.spread(tree))
++        }
++        yield
++        continue
++      }
+       const sown = planting.plants.filter((plant) => plant.variant === variant)
+       const count = sown.length
+       const hedge = shrub ? thicket.filter((plant) => plant.variant === variant && !plant.dust) : []
+@@ -955,15 +1004,17 @@ export class Terrain {
+       const sow = (mesh: THREE.InstancedMesh, index: number, plant: (typeof thicket)[number]) => {
+         const ground = groundSurface.sample(plant.x, plant.s) - plantRootRecess
+         matrix.position.set(plant.x, ground, start - plant.s)
++        plantTint(color, plant.shade, plant.x, plant.s)
++        const drawn = kit && !plant.dust ? kit.fitShrub({ ...plant, ground }, color) : null
++        if (drawn) undergrown.push(drawn)
+         softs.push(
+-          bush(mesh, index, plant.x, plant.s, plant.width, ground + plant.height * bushBody),
++          bush(mesh, index, plant.x, plant.s, plant.width, ground + plant.height * bushBody, drawn),
+         )
+         shades.push(plant.x, plant.s, plant.width)
+         mesh.setMatrixAt(
+           index,
+           plantPose(matrix, plant.x, plant.s, plant.yaw, plant.width, plant.height),
+         )
+-        plantTint(color, plant.shade, plant.x, plant.s)
+         mesh.setColorAt(index, color)
+       }
+       if (dusty.length) {
+@@ -975,7 +1026,11 @@ export class Terrain {
+         group.add(scrub)
+       }
+       if (!count && !hedge.length) continue
+-      const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
++      const trees = instances(
++        geometry,
++        kit ? kit.shrubCards : this.foliage.treeMaterial,
++        count + hedge.length,
++      )
+       let placed = 0
+       for (const [i, plant] of sown.entries()) {
+         if (i && i % tileStreaming.treeBatch === 0) yield
+@@ -989,20 +1044,36 @@ export class Terrain {
+             top: matrix.position.y + height,
+             material: 'tree',
+           })
+-        else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
++        plantTint(color, plant.tone, x, s)
++        if (shrub) {
++          const ground = matrix.position.y
++          const drawn = kit?.fitShrub({ ...plant, ground }, color) ?? null
++          if (drawn) undergrown.push(drawn)
++          softs.push(bush(trees, placed, x, s, width, ground + height * bushBody, drawn))
++        }
+         shades.push(x, s, width)
+         trees.setMatrixAt(placed, plantPose(matrix, x, s, plant.yaw, width, height))
+-        plantTint(color, plant.tone, x, s)
+         if (variant === evergreenTile) color.multiply(relief)
+         trees.setColorAt(placed++, color)
+       }
+       for (const plant of hedge) sow(trees, placed++, plant)
+       trees.count = placed
+-      trees.castShadow = true
+-      trees.customDepthMaterial = this.foliage.shadowMaterial
++      if (!kit) {
++        trees.castShadow = true
++        trees.customDepthMaterial = this.foliage.shadowMaterial
++      }
+       group.add(trees)
+       yield
+     }
++    if (kit && undergrown.length) {
++      kit.stand.put(`brush-${id}`, undergrown)
++      group.userData.undergrown = undergrown
++    }
++    if (kit && standing.length) {
++      kit.stand.put(`tile-${id}`, standing)
++      group.add(kit.far(standing, start))
++      group.userData.standing = standing
++    }
+     if (this.shadeMaterial && shades.length) {
+       this.pools.set(id, new CanopyIndex(shades))
+       const pools = instances(this.shadeDisc, this.shadeMaterial, shades.length / 3)
+@@ -1240,10 +1311,24 @@ export class Terrain {
+             }
+             grass.instanceMatrix.needsUpdate = true
+           }
++          const undergrown: StandTree[] = group.userData.undergrown ?? []
++          for (const shrub of undergrown)
++            shrub.ground = sampler.sample(shrub.x, shrub.s) - plantRootRecess
++          if (undergrown.length) this.kit?.stand.put(`brush-${id}`, undergrown)
++          const standing: StandTree[] | undefined = group.userData.standing
++          const far = group.getObjectByName('tree-impostors')
++          if (standing && this.kit && far instanceof THREE.InstancedMesh) {
++            for (const tree of standing)
++              tree.ground = sampler.sample(tree.x, tree.s) - plantRootRecess
++            this.kit.stand.put(`tile-${id}`, standing)
++            this.disposeGroup(new THREE.Group().add(far))
++            group.add(this.kit.far(standing, id * groundLayout.tileLength))
++          }
+           for (const plant of group.children) {
+             if (
+               !(plant instanceof THREE.InstancedMesh) ||
+               (plant.material !== this.foliage.treeMaterial &&
++                plant.material !== this.kit?.shrubCards &&
+                 plant.material !== this.foliage.dustMaterial)
+             )
+               continue
+@@ -1477,6 +1562,8 @@ export class Terrain {
+   }
+   removeTile(id: number, group: THREE.Group) {
+     this.scene.remove(group)
++    this.kit?.stand.drop(`tile-${id}`)
++    this.kit?.stand.drop(`brush-${id}`)
+     group.userData.release?.()
+     group.userData.release = undefined
+     this.retired.push(group)
+@@ -1507,6 +1594,7 @@ export class Terrain {
+       }
+     }
+     this.scenery.quality = quality
++    if (!this.rebuilding) this.tendTrees()
+     this.birds?.setDetail(quality === 'low')
+     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
+     this.grassMaterial.fieldUniforms.fieldFarBump.value = farReliefBump(quality)
+@@ -1523,8 +1611,8 @@ export class Terrain {
+   }
+   refresh(settings: Settings, quality: Settings['quality']) {
+     this.clear()
+-    this.setDetail(quality)
+     this.rebuilding = true
++    this.setDetail(quality)
+     this.boulders?.use(settings.landscape, settings.season)
+     this.foliage.use(
+       landscapeProfiles[settings.landscape].trees,
+@@ -1532,6 +1620,7 @@ export class Terrain {
+     )
+     this.foliage.repaint(leafSeason(settings))
+     this.tintFoliage(settings)
++    this.tendTrees()
+     this.grassMaterial.setAppearance(settings)
+     this.grassDead.value.set(grassDead(settings.season))
+     this.grassBloom.value = grassBloom[settings.season]
+@@ -1554,6 +1643,7 @@ export class Terrain {
+   }
+   dispose() {
+     this.clear()
++    this.kit?.dispose()
+     if (this.meadow) {
+       this.scene.remove(this.meadow.mesh)
+       this.meadow.dispose()
+diff --git a/src/game/tree-format.ts b/src/game/tree-format.ts
+new file mode 100644
+index 00000000..2c36833e
+--- /dev/null
++++ b/src/game/tree-format.ts
+@@ -0,0 +1,16 @@
++import type * as THREE from 'three'
++
++export interface TreeLevel {
++  wood: THREE.BufferGeometry | null
++  leaves: THREE.BufferGeometry
++}
++
++export interface TreeModel {
++  id: string
++  family: 'broadleaf' | 'slender' | 'conifer' | 'shrub'
++  evergreen: boolean
++  height: number
++  crown: number
++  trunk: number
++  levels: [TreeLevel, TreeLevel, TreeLevel]
++}
+diff --git a/src/game/tree-impostor.ts b/src/game/tree-impostor.ts
+new file mode 100644
+index 00000000..a27598a9
+--- /dev/null
++++ b/src/game/tree-impostor.ts
+@@ -0,0 +1,366 @@
++import * as THREE from 'three'
++import type { TreeModel } from './tree-format'
++import { crownLight, crownOpen } from './tree-materials'
++import { type FarRank, type StandLook, type StandTree, standFade, standPlan } from './tree-stand'
++
++export const impostorPlan = { views: 8, width: 128, height: 192, margin: 1.06 } as const
++
++const leafThinness = { broadleaf: 0.85, slender: 0.85, conifer: 0.4, shrub: 0.85 } as const
++
++export interface TreeImpostors {
++  target: THREE.WebGLRenderTarget
++  material: THREE.MeshStandardMaterial
++  reach: number[]
++  top: number[]
++  dispose(): void
++}
++
++export function modelReach(model: TreeModel) {
++  let reach = 0
++  for (const { leaves, wood } of model.levels.slice(0, 2))
++    for (const geometry of [leaves, wood]) {
++      const at = geometry?.getAttribute('position')
++      if (!at) continue
++      for (let index = 0; index < at.count; index++)
++        reach = Math.max(reach, Math.hypot(at.getX(index), at.getZ(index)))
++    }
++  return reach * impostorPlan.margin
++}
++
++export function modelTop(model: TreeModel) {
++  const { leaves } = model.levels[0]
++  leaves.computeBoundingBox()
++  return Math.max(model.height, leaves.boundingBox?.max.y ?? 0) * impostorPlan.margin
++}
++
++function bakeMaterial(source: THREE.Material, leafy: boolean) {
++  const from = source as THREE.MeshStandardMaterial
++  return new THREE.ShaderMaterial({
++    glslVersion: THREE.GLSL3,
++    side: leafy ? THREE.DoubleSide : THREE.FrontSide,
++    vertexColors: from.vertexColors,
++    uniforms: {
++      map: { value: from.map },
++      tone: { value: from.color },
++      cutoff: { value: leafy ? from.alphaTest : 0 },
++    },
++    vertexShader: `
++${leafy ? 'in float depth;' : ''}
++out vec2 vUvs;
++out vec3 vFacing;
++out float vOpen;
++out vec3 vPaint;
++void main() {
++  vPaint = vec3(1.0);
++#ifdef USE_COLOR
++  vPaint = color;
++#endif
++  vUvs = uv;
++  vFacing = normal;
++  vOpen = ${leafy ? crownOpen : '0.7'};
++  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
++}`,
++    fragmentShader: `
++layout(location = 0) out vec4 tint;
++layout(location = 1) out vec4 facing;
++uniform sampler2D map;
++uniform vec3 tone;
++uniform float cutoff;
++in vec2 vUvs;
++in vec3 vFacing;
++in float vOpen;
++in vec3 vPaint;
++void main() {
++  vec4 texel = texture(map, vUvs);
++  if (texel.a < cutoff) discard;
++  tint = vec4(sqrt(texel.rgb * tone * vPaint), 1.0);
++  facing = vec4(normalize(vFacing) * 0.5 + 0.5, vOpen);
++}`,
++  })
++}
++
++function impostorMaterial(target: THREE.WebGLRenderTarget, models: readonly TreeModel[]) {
++  const rows = models.length
++  const material = new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide })
++  const [tint, facing] = target.textures
++  material.onBeforeCompile = (shader) => {
++    shader.uniforms.standTint = { value: tint }
++    shader.uniforms.standFacing = { value: facing }
++    shader.uniforms.standThin = { value: models.map(({ family }) => leafThinness[family]) }
++    shader.vertexShader = shader.vertexShader
++      .replace(
++        '#include <common>',
++        `#include <common>
++attribute vec4 standCard;
++${standFade.attribute}
++${standFade.clump}
++varying vec2 vStandUv;
++varying vec3 vStandView;
++varying vec2 vStandTurn;
++varying float leafThin;
++uniform float standThin[${rows}];`,
++      )
++      .replace(
++        '#include <begin_vertex>',
++        `leafThin = standThin[int(standCard.z + 0.5)];
++vec3 standRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
++vec2 standToward = cameraPosition.xz - standRoot.xz;
++float standAway = length(standToward);
++standToward /= max(standAway, 0.001);
++vStandFade = standFade != 0.0 ? standFade : step(${standPlan.cards.toFixed(1)}, standAway);
++vec3 transformed = vec3(standToward.y * position.x * standCard.x, position.y * standCard.y, -standToward.x * position.x * standCard.x);
++vStandSpot = vec3(position.x * standCard.x, position.y * standCard.y, 0.0) / standClump(standAway);
++if (vStandFade == 0.0) transformed = vec3(0.0);
++vStandUv = vec2(position.x * 0.5 + 0.5, position.y);
++vStandTurn = vec2(cos(standCard.w), sin(standCard.w));
++float standAngle = (atan(standToward.x, standToward.y) - standCard.w) / 6.2831853 * ${impostorPlan.views.toFixed(1)};
++standAngle = mod(standAngle, ${impostorPlan.views.toFixed(1)});
++vStandView = vec3(floor(standAngle), fract(standAngle), standCard.z);`,
++      )
++    shader.fragmentShader = shader.fragmentShader
++      .replace(
++        '#include <common>',
++        `#include <common>
++uniform sampler2D standTint;
++uniform sampler2D standFacing;
++${standFade.varying}
++varying vec2 vStandUv;
++varying vec3 vStandView;
++varying vec2 vStandTurn;
++varying float leafThin;
++vec3 standNormal;
++float leafOpen;`,
++      )
++      .replace(
++        '#include <clipping_planes_fragment>',
++        `#include <clipping_planes_fragment>\n${standFade.test}`,
++      )
++      .replace(
++        '#include <map_fragment>',
++        `vec2 standCells = vec2(${impostorPlan.views.toFixed(1)}, ${rows.toFixed(1)});
++vec2 standIn = clamp(vStandUv, vec2(0.01, 0.005), vec2(0.99, 0.995));
++float standRow = floor(vStandView.z + 0.5);
++float standLeft = floor(vStandView.x + 0.5);
++vec2 standAt = vec2(standLeft + standIn.x, standRow + standIn.y) / standCells;
++vec2 standNext = vec2(mod(standLeft + 1.0, ${impostorPlan.views.toFixed(1)}) + standIn.x, standRow + standIn.y) / standCells;
++vec2 standDx = dFdx(vStandUv) / standCells;
++vec2 standDy = dFdy(vStandUv) / standCells;
++float standMix = smoothstep(0.3, 0.7, vStandView.y);
++vec4 standTexel = mix(textureGrad(standTint, standAt, standDx, standDy), textureGrad(standTint, standNext, standDx, standDy), standMix);
++if (standTexel.a < 0.36) discard;
++vec3 standColor = standTexel.rgb / standTexel.a;
++diffuseColor.rgb *= standColor * standColor;
++vec4 standWay = mix(textureGrad(standFacing, standAt, standDx, standDy), textureGrad(standFacing, standNext, standDx, standDy), standMix);
++standNormal = standWay.rgb / standTexel.a * 2.0 - 1.0;
++leafOpen = clamp(standWay.a / standTexel.a, 0.0, 1.0);
++standNormal = vec3(standNormal.x * vStandTurn.x + standNormal.z * vStandTurn.y, standNormal.y, standNormal.z * vStandTurn.x - standNormal.x * vStandTurn.y);`,
++      )
++      .replace(
++        '#include <normal_fragment_begin>',
++        '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(standNormal, 0.0)).xyz);\nnonPerturbedNormal = normal;',
++      )
++      .replace(
++        '#include <opaque_fragment>',
++        `#if NUM_DIR_LIGHTS > 0
++vec3 leafSun = directionalLights[0].direction;
++float leafLit = 1.0;
++${crownLight}
++#endif
++#include <opaque_fragment>`,
++      )
++  }
++  material.customProgramCacheKey = () => `tree-impostor-${rows}`
++  return material
++}
++
++export function createImpostors(models: readonly TreeModel[]): TreeImpostors {
++  const { views, width, height } = impostorPlan
++  const target = new THREE.WebGLRenderTarget(views * width, models.length * height, {
++    count: 2,
++    generateMipmaps: true,
++    minFilter: THREE.LinearMipmapLinearFilter,
++    magFilter: THREE.LinearFilter,
++  })
++  const material = impostorMaterial(target, models)
++  return {
++    target,
++    material,
++    reach: models.map(modelReach),
++    top: models.map(modelTop),
++    dispose() {
++      target.dispose()
++      material.dispose()
++    },
++  }
++}
++
++export function bakeImpostors(
++  renderer: THREE.WebGLRenderer,
++  { target, reach, top }: TreeImpostors,
++  models: readonly TreeModel[],
++  look: StandLook,
++  bare = false,
++) {
++  const { views, width, height } = impostorPlan
++  const wood = bakeMaterial(look.wood, false)
++  const leaves = bakeMaterial(look.leaves, true)
++  const camera = new THREE.OrthographicCamera(-1, 1, 1, 0, 0.1, 200)
++  const scene = new THREE.Scene()
++  const held = {
++    target: renderer.getRenderTarget(),
++    clear: renderer.getClearColor(new THREE.Color()),
++    alpha: renderer.getClearAlpha(),
++    auto: renderer.autoClear,
++    shadows: renderer.shadowMap.autoUpdate,
++  }
++  renderer.autoClear = false
++  renderer.shadowMap.autoUpdate = false
++  renderer.setClearColor(0x000000, 0)
++  target.viewport.set(0, 0, target.width, target.height)
++  target.scissorTest = false
++  renderer.setRenderTarget(target)
++  renderer.clear()
++  for (const [row, model] of models.entries()) {
++    const level = model.levels[1]
++    scene.clear()
++    if (level.wood) scene.add(new THREE.Mesh(level.wood, wood))
++    if (!bare || model.evergreen) scene.add(new THREE.Mesh(level.leaves, leaves))
++    const half = reach[row] ?? 1
++    camera.left = -half
++    camera.right = half
++    camera.top = top[row] ?? 1
++    camera.bottom = 0
++    camera.updateProjectionMatrix()
++    for (let view = 0; view < views; view++) {
++      const turn = (view / views) * Math.PI * 2
++      camera.position.set(Math.sin(turn) * 60, 0, Math.cos(turn) * 60)
++      camera.lookAt(0, 0, 0)
++      target.viewport.set(view * width, row * height, width, height)
++      target.scissor.set(view * width, row * height, width, height)
++      target.scissorTest = true
++      renderer.setRenderTarget(target)
++      renderer.render(scene, camera)
++    }
++  }
++  target.scissorTest = false
++  target.viewport.set(0, 0, target.width, target.height)
++  renderer.setRenderTarget(held.target)
++  renderer.setClearColor(held.clear, held.alpha)
++  renderer.autoClear = held.auto
++  renderer.shadowMap.autoUpdate = held.shadows
++  wood.dispose()
++  leaves.dispose()
++}
++
++const card = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0)
++
++function cardSize(impostors: TreeImpostors, models: readonly TreeModel[], tree: StandTree) {
++  const scale = tree.height / (models[tree.model]?.height ?? tree.height)
++  const half = (impostors.reach[tree.model] ?? 1) * scale
++  return [half, (impostors.top[tree.model] ?? 1) * scale, tree.model, tree.yaw] as const
++}
++
++export class ImpostorRank implements FarRank {
++  mesh: THREE.InstancedMesh
++  private room = 512
++  private pose = new THREE.Matrix4()
++  private color = new THREE.Color()
++  private cards = new THREE.InstancedBufferAttribute(new Float32Array(0), 4)
++  private fades = new THREE.InstancedBufferAttribute(new Float32Array(0), 1)
++
++  constructor(
++    private impostors: TreeImpostors,
++    private models: readonly TreeModel[],
++  ) {
++    this.mesh = new THREE.InstancedMesh(card.clone(), impostors.material, 0)
++    this.mesh.frustumCulled = false
++    this.mesh.name = 'tree-cards'
++    this.make()
++  }
++
++  private make() {
++    const { mesh, room } = this
++    const grown = (from: THREE.BufferAttribute | null, size: number) => {
++      const array = new Float32Array(room * size)
++      if (from) array.set(from.array)
++      return new THREE.InstancedBufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage)
++    }
++    const { instanceMatrix, instanceColor } = mesh
++    if (instanceMatrix.count) mesh.dispose()
++    mesh.instanceMatrix = grown(instanceMatrix, 16)
++    mesh.instanceColor = grown(instanceColor, 3)
++    this.cards = grown(this.cards, 4)
++    this.fades = grown(this.fades, 1)
++    mesh.geometry.setAttribute('standCard', this.cards)
++    mesh.geometry.setAttribute('standFade', this.fades)
++  }
++
++  begin() {
++    this.mesh.count = 0
++  }
++
++  push(tree: StandTree, z: number, fade: number) {
++    const { mesh } = this
++    if (mesh.count >= this.room) {
++      this.room *= 2
++      this.make()
++    }
++    const at = mesh.count++
++    mesh.setMatrixAt(at, this.pose.makeTranslation(tree.x, tree.ground - standPlan.recess, z))
++    mesh.setColorAt(at, this.color.setRGB(tree.red, tree.green, tree.blue))
++    this.cards.array.set(cardSize(this.impostors, this.models, tree), at * 4)
++    this.fades.array[at] = fade
++  }
++
++  settle() {
++    const { mesh } = this
++    mesh.visible = mesh.count > 0
++    if (!mesh.visible) return
++    for (const attribute of [mesh.instanceMatrix, mesh.instanceColor, this.cards, this.fades]) {
++      if (!attribute) continue
++      attribute.clearUpdateRanges()
++      attribute.addUpdateRange(0, mesh.count * attribute.itemSize)
++      attribute.needsUpdate = true
++    }
++  }
++
++  dispose() {
++    this.mesh.removeFromParent()
++    this.mesh.dispose()
++    this.mesh.geometry.dispose()
++  }
++}
++
++export function impostorMesh(
++  impostors: TreeImpostors,
++  models: readonly TreeModel[],
++  trees: readonly StandTree[],
++  anchor: number,
++) {
++  const geometry = card.clone()
++  const cards = new Float32Array(trees.length * 4)
++  const mesh = new THREE.InstancedMesh(geometry, impostors.material, trees.length)
++  const pose = new THREE.Matrix4()
++  const color = new THREE.Color()
++  const box = new THREE.Box3()
++  const corner = new THREE.Vector3()
++  for (const [index, tree] of trees.entries()) {
++    const model = models[tree.model]
++    if (!model) continue
++    const size = cardSize(impostors, models, tree)
++    const [half] = size
++    pose.makeTranslation(tree.x, tree.ground - standPlan.recess, anchor - tree.s)
++    mesh.setMatrixAt(index, pose)
++    mesh.setColorAt(index, color.setRGB(tree.red, tree.green, tree.blue))
++    cards.set(size, index * 4)
++    box.expandByPoint(corner.set(tree.x - half, tree.ground - 1, anchor - tree.s - half))
++    box.expandByPoint(
++      corner.set(tree.x + half, tree.ground + tree.height * 1.1, anchor - tree.s + half),
++    )
++  }
++  geometry.setAttribute('standCard', new THREE.InstancedBufferAttribute(cards, 4))
++  mesh.boundingBox = box
++  mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere())
++  mesh.name = 'tree-impostors'
++  return mesh
++}
+diff --git a/src/game/tree-kit.ts b/src/game/tree-kit.ts
+new file mode 100644
+index 00000000..5a64037f
+--- /dev/null
++++ b/src/game/tree-kit.ts
+@@ -0,0 +1,134 @@
++import * as THREE from 'three'
++import { cardsBeyond } from './distant-cards'
++import type { TreeModel } from './tree-format'
++import {
++  bakeImpostors,
++  createImpostors,
++  ImpostorRank,
++  impostorMesh,
++  type TreeImpostors,
++} from './tree-impostor'
++import { loadTreePictures, type TreeLook, type TreePictures, treeLook } from './tree-materials'
++import { leafTone } from './tree-models'
++import {
++  fadeByInstance,
++  modelFor,
++  type StandTree,
++  standPlan,
++  TreeStand,
++  trunkOf,
++} from './tree-stand'
++import { clamp } from './world'
++
++export interface PlacedTree {
++  variant: number
++  x: number
++  s: number
++  ground: number
++  yaw: number
++  height: number
++  width: number
++  length?: number
++}
++
++const shrubBuild = { slim: 0.75, stout: 1.4 } as const
++
++let pictures: Promise<TreePictures> | null = null
++
++function blankPictures(): TreePictures {
++  const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1)
++  blank.colorSpace = THREE.SRGBColorSpace
++  const flat = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1)
++  blank.needsUpdate = flat.needsUpdate = true
++  return { bark: blank, barkRelief: flat, leaves: blank, leavesRelief: flat }
++}
++
++export class TreeKit {
++  stand: TreeStand
++  shrubCards: THREE.Material
++  private impostors: TreeImpostors
++  private look: TreeLook
++  private disposed = false
++  ready: Promise<void>
++
++  constructor(
++    renderer: THREE.WebGLRenderer,
++    parent: THREE.Object3D,
++    public models: readonly TreeModel[],
++    wind: { value: THREE.Vector2 },
++    public bare: boolean,
++    cards: THREE.Material,
++  ) {
++    const tall = models.filter(({ family }) => family !== 'shrub')
++    this.shrubCards = cardsBeyond(cards, standPlan.shrub.edges[2])
++    this.look = treeLook(blankPictures(), wind)
++    this.impostors = createImpostors(tall)
++    fadeByInstance(this.look.wood)
++    fadeByInstance(this.look.leaves)
++    this.stand = new TreeStand(models, this.look, bare, new ImpostorRank(this.impostors, tall))
++    parent.add(this.stand.group)
++    pictures ??= loadTreePictures()
++    this.ready = pictures.then((loaded) => {
++      if (this.disposed) return
++      const { wood, leaves, leavesDepth } = this.look
++      wood.map = loaded.bark
++      wood.normalMap = loaded.barkRelief
++      leaves.map = leavesDepth.map = loaded.leaves
++      leaves.normalMap = loaded.leavesRelief
++      bakeImpostors(renderer, this.impostors, tall, this.look, bare)
++    })
++  }
++
++  fit(tree: PlacedTree, tint: THREE.Color): StandTree {
++    const pick = Math.abs(Math.sin(tree.x * 12.9898 + tree.s * 78.233) * 43758.5453) % 1
++    const model = modelFor(this.models, tree.variant, tree.height, pick)
++    const [red, green, blue] = leafTone(this.models[model]?.family ?? 'broadleaf', tree.x, tree.s)
++    return {
++      x: tree.x,
++      s: tree.s,
++      ground: tree.ground,
++      yaw: tree.yaw * 2 + pick,
++      height: tree.height,
++      wide: 1,
++      deep: 1,
++      model,
++      red: tint.r * red,
++      green: tint.g * green,
++      blue: tint.b * blue,
++    }
++  }
++
++  fitShrub(shrub: PlacedTree, tint: THREE.Color): StandTree {
++    const fitted = this.fit(shrub, tint)
++    const natural = this.spread(fitted)
++    const deep = clamp(shrub.width / natural, shrubBuild.slim, shrubBuild.stout)
++    const stretch = shrub.length ? shrub.length / shrub.width : 1
++    return {
++      ...fitted,
++      yaw: shrub.length ? shrub.yaw : fitted.yaw,
++      wide: deep * stretch,
++      deep,
++    }
++  }
++
++  trunk(tree: StandTree) {
++    return trunkOf(this.models, tree)
++  }
++
++  spread(tree: StandTree) {
++    const model = this.models[tree.model]
++    return model ? (model.crown * tree.height) / model.height : 0
++  }
++
++  far(trees: readonly StandTree[], anchor: number) {
++    return impostorMesh(this.impostors, this.models, trees, anchor)
++  }
++
++  dispose() {
++    this.stand.group.removeFromParent()
++    this.stand.dispose()
++    this.impostors.dispose()
++    for (const material of Object.values(this.look)) material.dispose()
++    this.disposed = true
++  }
++}
+diff --git a/src/game/tree-materials.test.ts b/src/game/tree-materials.test.ts
+new file mode 100644
+index 00000000..1cd6743b
+--- /dev/null
++++ b/src/game/tree-materials.test.ts
+@@ -0,0 +1,55 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { fillClear, treeLook } from './tree-materials'
++
++function shaderOf(
++  material: THREE.Material,
++  source: { vertexShader: string; fragmentShader: string },
++) {
++  const shader = {
++    uniforms: {},
++    vertexShader: source.vertexShader,
++    fragmentShader: source.fragmentShader,
++  } as THREE.WebGLProgramParametersWithUniforms
++  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
++  return shader
++}
++
++const look = () => {
++  const blank = new THREE.Texture()
++  return treeLook(
++    { bark: blank, barkRelief: blank, leaves: blank, leavesRelief: blank },
++    { value: new THREE.Vector2() },
++  )
++}
++
++test('the shader hooks the stand patches its fades into stay in place', () => {
++  const { wood, leaves } = look()
++  for (const material of [wood, leaves]) {
++    const shader = shaderOf(material, THREE.ShaderLib.standard)
++    expect(shader.vertexShader).toContain('#include <common>')
++    expect(shader.vertexShader).toContain('#include <begin_vertex>')
++    expect(shader.fragmentShader).toContain('#include <common>')
++    expect(shader.fragmentShader).toContain('#include <clipping_planes_fragment>')
++    expect(shader.vertexShader).toContain('groveWind')
++  }
++})
++
++test('leaves let sunlight through and the shadow sways with the tree', () => {
++  const { leaves, leavesDepth } = look()
++  expect(shaderOf(leaves, THREE.ShaderLib.standard).fragmentShader).toContain('leafThrough')
++  expect(shaderOf(leavesDepth, THREE.ShaderLib.depth).vertexShader).toContain('treeBreeze')
++})
++
++test('every look is a fresh set of materials', () => {
++  expect(look().leaves).not.toBe(look().leaves)
++})
++
++test('clear texels take the mean colour of their own tile so edges do not go dark', () => {
++  const data = new Uint8Array(4 * 4 * 4)
++  data.set([100, 160, 40, 255], 0)
++  data.set([20, 60, 30, 255], 2 * 4)
++  fillClear(data, 4)
++  expect([...data.slice(4, 8)]).toEqual([100, 160, 40, 0])
++  expect([...data.slice(3 * 4, 3 * 4 + 4)]).toEqual([20, 60, 30, 0])
++})
+diff --git a/src/game/tree-materials.ts b/src/game/tree-materials.ts
+new file mode 100644
+index 00000000..fdf7c529
+--- /dev/null
++++ b/src/game/tree-materials.ts
+@@ -0,0 +1,235 @@
++import * as THREE from 'three'
++import barkUrl from '../assets/trees/bark.webp'
++import barkReliefUrl from '../assets/trees/bark-relief.webp'
++import leavesUrl from '../assets/trees/leaves.webp'
++import leavesReliefUrl from '../assets/trees/leaves-relief.webp'
++import { shadeClouds } from './cloud-shade'
++import { sharpness } from './graphics'
++import { leafTexture } from './leaf-mips'
++import { loadImage } from './steady-load'
++
++export const treeLight = {
++  wrap: 0.35,
++  inside: 0.3,
++  shaded: 0.42,
++  through: 0.95,
++  glow: [1.25, 1.12, 0.38],
++  relief: 0.55,
++  cut: 0.42,
++  sway: 0.3,
++  flutter: 0.045,
++} as const
++
++export interface TreeLook {
++  wood: THREE.MeshStandardMaterial
++  leaves: THREE.MeshStandardMaterial
++  woodDepth: THREE.MeshDepthMaterial
++  leavesDepth: THREE.MeshDepthMaterial
++}
++
++export interface TreePictures {
++  bark: THREE.Texture
++  barkRelief: THREE.Texture
++  leaves: THREE.Texture
++  leavesRelief: THREE.Texture
++}
++
++const breeze = `#ifdef USE_INSTANCING
++float treePhase = dot(instanceMatrix[3].xz, vec2(0.21, 0.13));
++float treeGust = sin(groveWind.x * 1.12 + treePhase) * 0.53 + sin(groveWind.x * 2.31 + treePhase * 1.42) * 0.29;
++float treeReach = sway * sway * ${treeLight.sway.toFixed(3)};
++vec3 treeBreeze = vec3(0.94, 0.0, 0.33) * (0.35 + treeGust) * groveWind.y * treeReach;
++transformed += vec3(dot(normalize(instanceMatrix[0].xyz), treeBreeze), 0.0, dot(normalize(instanceMatrix[2].xyz), treeBreeze));
++#endif`
++
++const flutter = `float leafPhase = dot(position, vec3(3.1, 4.7, 2.3));
++transformed += normal * sin(groveWind.x * 5.3 + leafPhase) * groveWind.y * sway * ${treeLight.flutter.toFixed(3)};`
++
++function plain(image: HTMLImageElement, colour: boolean) {
++  const texture = new THREE.Texture(image)
++  texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace
++  texture.wrapT = THREE.RepeatWrapping
++  texture.anisotropy = sharpness(8)
++  texture.needsUpdate = true
++  return texture
++}
++
++export function fillClear(data: Uint8Array | Uint8ClampedArray, size: number, tiles = 2) {
++  const tile = size / tiles
++  for (let row = 0; row < tiles; row++)
++    for (let column = 0; column < tiles; column++) {
++      const sum = [0, 0, 0]
++      let count = 0
++      const spots = function* () {
++        for (let y = row * tile; y < (row + 1) * tile; y++)
++          for (let x = column * tile; x < (column + 1) * tile; x++) yield (y * size + x) * 4
++      }
++      for (const at of spots())
++        if ((data[at + 3] ?? 0) > 200) {
++          count++
++          for (let channel = 0; channel < 3; channel++)
++            sum[channel] = (sum[channel] ?? 0) + (data[at + channel] ?? 0)
++        }
++      if (!count) continue
++      for (const at of spots())
++        if ((data[at + 3] ?? 0) < 24)
++          for (let channel = 0; channel < 3; channel++)
++            data[at + channel] = Math.round((sum[channel] ?? 0) / count)
++    }
++  return data
++}
++
++function cutout(image: HTMLImageElement) {
++  const size = image.naturalWidth
++  const canvas = document.createElement('canvas')
++  canvas.width = canvas.height = size
++  const context = canvas.getContext('2d', { willReadFrequently: true })
++  if (!context) throw new Error('Leaf canvas is unavailable')
++  context.translate(0, size)
++  context.scale(1, -1)
++  context.drawImage(image, 0, 0)
++  const { data } = context.getImageData(0, 0, size, size)
++  fillClear(data, size)
++  const texture = leafTexture(
++    { data: new Uint8Array(data.buffer), width: size, height: size },
++    treeLight.cut,
++  )
++  texture.anisotropy = sharpness(8)
++  return texture
++}
++
++export async function loadTreePictures(): Promise<TreePictures> {
++  const [bark, barkRelief, leaves, leavesRelief] = await Promise.all([
++    loadImage(barkUrl),
++    loadImage(barkReliefUrl),
++    loadImage(leavesUrl),
++    loadImage(leavesReliefUrl),
++  ])
++  return {
++    bark: plain(bark, true),
++    barkRelief: plain(barkRelief, false),
++    leaves: cutout(leaves),
++    leavesRelief: plain(leavesRelief, false),
++  }
++}
++
++function vector(values: readonly number[]) {
++  return `vec3(${values.map((value) => value.toFixed(3)).join(', ')})`
++}
++
++export const crownOpen = `mix(${treeLight.inside.toFixed(2)}, 1.0, smoothstep(0.1, 0.95, depth))`
++
++export const crownLight = `float leafFacing = dot(normal, leafSun);
++float leafWrap = clamp((leafFacing + ${treeLight.wrap.toFixed(2)}) / ${(1 + treeLight.wrap).toFixed(2)}, 0.0, 1.0);
++float leafCloud = cloudLight(-vViewPosition);
++vec3 leafSunlight = directionalLights[0].color * leafCloud * RECIPROCAL_PI;
++float leafAgainst = pow(clamp(dot(-normalize(vViewPosition), leafSun) * 0.5 + 0.5, 0.0, 1.0), 4.0);
++float leafThrough = (0.25 + 0.75 * leafAgainst) * clamp(0.65 - leafFacing * 0.5, 0.0, 1.0) * leafThin * leafOpen;
++vec3 leafDirect = diffuseColor.rgb * leafSunlight * leafLit * (leafWrap * mix(${treeLight.shaded.toFixed(2)}, 1.0, leafOpen) + leafThrough * ${treeLight.through.toFixed(2)} * ${vector(treeLight.glow)});
++vec3 leafLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * leafSunlight * leafLit * max(leafFacing, 0.0), vec3(0.0));
++outgoingLight = leafDirect + leafLamps + reflectedLight.indirectDiffuse * leafOpen + (reflectedLight.directSpecular * leafLit + reflectedLight.indirectSpecular) * leafOpen * 0.5 + totalEmissiveRadiance;`
++
++export function treeLook(pictures: TreePictures, wind: { value: THREE.Vector2 }): TreeLook {
++  shadeClouds()
++  const wood = new THREE.MeshStandardMaterial({
++    map: pictures.bark,
++    normalMap: pictures.barkRelief,
++    normalScale: new THREE.Vector2(1.3, 1.3),
++    vertexColors: true,
++    roughness: 0.94,
++  })
++  wood.onBeforeCompile = (shader) => {
++    shader.uniforms.groveWind = wind
++    shader.vertexShader = shader.vertexShader
++      .replace(
++        '#include <common>',
++        '#include <common>\nuniform vec2 groveWind;\nattribute float sway;',
++      )
++      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${breeze}`)
++      .replace(
++        '#include <color_vertex>',
++        `#include <color_vertex>
++#if defined(USE_COLOR) && defined(USE_INSTANCING_COLOR)
++vColor.rgb = color * mix(1.0, dot(instanceColor, vec3(0.3, 0.59, 0.11)), 0.6);
++#endif`,
++      )
++  }
++  wood.customProgramCacheKey = () => 'tree-wood'
++  const leaves = new THREE.MeshStandardMaterial({
++    map: pictures.leaves,
++    normalMap: pictures.leavesRelief,
++    alphaTest: treeLight.cut,
++    side: THREE.DoubleSide,
++    roughness: 0.72,
++  })
++  leaves.onBeforeCompile = (shader) => {
++    shader.uniforms.groveWind = wind
++    shader.vertexShader = shader.vertexShader
++      .replace(
++        '#include <common>',
++        '#include <common>\nuniform vec2 groveWind;\nattribute float sway;\nattribute float depth;\nvarying float leafDepth;',
++      )
++      .replace(
++        '#include <begin_vertex>',
++        `#include <begin_vertex>\nleafDepth = depth;\n${breeze}\n${flutter}`,
++      )
++    shader.fragmentShader = shader.fragmentShader
++      .replace('#include <common>', '#include <common>\nvarying float leafDepth;')
++      .replace(
++        '#include <normal_fragment_begin>',
++        `vec3 normal = normalize(vNormal);
++vec3 nonPerturbedNormal = normal;`,
++      )
++      .replace(
++        '#include <normal_fragment_maps>',
++        `vec3 leafRelief = texture2D(normalMap, vNormalMapUv).xyz;
++vec2 leafTilt = (leafRelief.xy * 2.0 - 1.0) * ${treeLight.relief.toFixed(2)};
++vec3 leafRight = normalize(cross(vec3(0.0, 1.0, 0.0), normal) + vec3(1e-4, 0.0, 0.0));
++normal = normalize(normal + leafRight * leafTilt.x + cross(normal, leafRight) * leafTilt.y);`,
++      )
++      .replace(
++        '#include <opaque_fragment>',
++        `#if NUM_DIR_LIGHTS > 0
++vec3 leafSun = directionalLights[0].direction;
++float leafOpen = mix(${treeLight.inside.toFixed(2)}, 1.0, smoothstep(0.1, 0.95, leafDepth));
++float leafLit = 1.0;
++#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
++DirectionalLightShadow leafShade = directionalLightShadows[0];
++leafLit = receiveShadow ? getShadow(directionalShadowMap[0], leafShade.shadowMapSize, leafShade.shadowIntensity, leafShade.shadowBias, leafShade.shadowRadius, vDirectionalShadowCoord[0]) : 1.0;
++#endif
++float leafThin = leafRelief.z;
++${crownLight}
++#endif
++#include <opaque_fragment>`,
++      )
++  }
++  leaves.customProgramCacheKey = () => 'tree-leaves'
++  const swaying = (material: THREE.MeshDepthMaterial, key: string) => {
++    material.onBeforeCompile = (shader) => {
++      shader.uniforms.groveWind = wind
++      shader.vertexShader = shader.vertexShader
++        .replace(
++          '#include <common>',
++          '#include <common>\nuniform vec2 groveWind;\nattribute float sway;',
++        )
++        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${breeze}`)
++    }
++    material.customProgramCacheKey = () => key
++    return material
++  }
++  const depthPacking = THREE.RGBADepthPacking
++  return {
++    wood,
++    leaves,
++    woodDepth: swaying(new THREE.MeshDepthMaterial({ depthPacking }), 'tree-wood-depth'),
++    leavesDepth: swaying(
++      new THREE.MeshDepthMaterial({
++        depthPacking,
++        map: pictures.leaves,
++        alphaTest: treeLight.cut,
++        side: THREE.DoubleSide,
++      }),
++      'tree-leaves-depth',
++    ),
++  }
++}
+diff --git a/src/game/tree-models.test.ts b/src/game/tree-models.test.ts
+new file mode 100644
+index 00000000..1f9652f1
+--- /dev/null
++++ b/src/game/tree-models.test.ts
+@@ -0,0 +1,154 @@
++import { describe, expect, test } from 'bun:test'
++import { roadClearance } from './road-clearance'
++import {
++  barkHalves,
++  leafTiles,
++  shrubBudget,
++  shrubModels,
++  shrubSpecies,
++  treeBudget,
++  treeModel,
++  treeModels,
++  treeSpecies,
++} from './tree-models'
++
++describe('tree models', () => {
++  const models = treeModels()
++
++  test('every level stays inside its triangle budget and has both wood and leaves', () => {
++    for (const model of models)
++      for (const [step, level] of model.levels.entries()) {
++        const wood = (level.wood?.index?.count ?? 0) / 3
++        const leaves = (level.leaves.index?.count ?? 0) / 3
++        expect(wood).toBeGreaterThan(0)
++        expect(leaves).toBeGreaterThan(0)
++        expect(wood + leaves).toBeLessThanOrEqual(treeBudget[step] ?? 0)
++      }
++  })
++
++  test('each family offers a small and a tall tree that covers old forest heights', () => {
++    for (const family of ['broadleaf', 'slender', 'conifer'] as const) {
++      const heights = models.filter((model) => model.family === family).map((model) => model.height)
++      expect(Math.min(...heights)).toBeLessThanOrEqual(11)
++      expect(Math.max(...heights) * 1.4).toBeGreaterThanOrEqual(23)
++    }
++  })
++
++  test('the drawn trunk is as thick as the solid a car hits', () => {
++    for (const model of models) {
++      const fine = model.levels[0].wood?.getAttribute('position')
++      if (!fine) throw new Error('tree without wood')
++      const ring = (model.trunk > 0.25 ? 12 : 8) + 1
++      const widths: { y: number; radius: number }[] = []
++      for (let first = 0; first < ring * 12; first += ring) {
++        const centre = [0, 0, 0]
++        for (let edge = 0; edge < ring - 1; edge++)
++          for (let axis = 0; axis < 3; axis++)
++            centre[axis] = (centre[axis] ?? 0) + fine.getComponent(first + edge, axis) / (ring - 1)
++        const [x = 0, y = 0, z = 0] = centre
++        let radius = 0
++        for (let edge = 0; edge < ring - 1; edge++)
++          radius +=
++            Math.hypot(fine.getX(first + edge) - x, fine.getZ(first + edge) - z) / (ring - 1)
++        widths.push({ y, radius })
++      }
++      const above = widths.findIndex((width) => width.y > 1.3)
++      const [low, high] = [widths[above - 1], widths[above]]
++      if (!low || !high) throw new Error('trunk does not pass bumper height')
++      const drawn = low.radius + ((high.radius - low.radius) * (1.3 - low.y)) / (high.y - low.y)
++      expect(drawn).toBeGreaterThan(model.trunk * 0.85)
++      expect(drawn).toBeLessThan(model.trunk * 1.25)
++    }
++  })
++
++  test('the crown keeps its width from one level to the next, so trees do not shrink away', () => {
++    for (const model of models) {
++      const spread = model.levels.map((level) => {
++        const box = level.leaves.boundingBox
++        return box ? box.max.x - box.min.x : 0
++      })
++      for (const wide of spread) {
++        expect(wide).toBeGreaterThan((spread[0] ?? 0) * 0.78)
++        expect(wide).toBeLessThan((spread[0] ?? 0) * 1.35)
++      }
++    }
++  })
++
++  test('attributes are finite, normals are unit length and shares stay between 0 and 1', () => {
++    for (const model of models)
++      for (const level of model.levels)
++        for (const geometry of [level.wood, level.leaves]) {
++          if (!geometry) continue
++          for (const attribute of Object.values(geometry.attributes))
++            expect(Array.from(attribute.array).every(Number.isFinite)).toBe(true)
++          const normal = geometry.getAttribute('normal')
++          for (let index = 0; index < normal.count; index += 7)
++            expect(
++              Math.hypot(normal.getX(index), normal.getY(index), normal.getZ(index)),
++            ).toBeCloseTo(1, 3)
++          for (const name of ['sway', 'depth']) {
++            const share = geometry.getAttribute(name)
++            if (!share) continue
++            for (const value of share.array) {
++              expect(value).toBeGreaterThanOrEqual(0)
++              expect(value).toBeLessThanOrEqual(1)
++            }
++          }
++        }
++  })
++
++  test('leaf cards stay on their own tile and bark on its own half', () => {
++    for (const [index, model] of models.entries()) {
++      const species = treeSpecies[index]
++      if (!species) throw new Error('model without a species')
++      const { column, row } = leafTiles[species.tile]
++      const half = barkHalves[species.bark]
++      const leaves = model.levels[0].leaves.getAttribute('uv')
++      for (let at = 0; at < leaves.count; at++) {
++        expect(Math.floor(leaves.getX(at) * 2 - 1e-6)).toBe(column)
++        expect(Math.floor((1 - leaves.getY(at)) * 2 - 1e-6)).toBe(row)
++      }
++      const wood = model.levels[0].wood?.getAttribute('uv')
++      for (let at = 0; at < (wood?.count ?? 0); at++) {
++        expect(wood?.getX(at)).toBeGreaterThanOrEqual(half[0] - 1e-4)
++        expect(wood?.getX(at)).toBeLessThanOrEqual(half[1] + 1e-4)
++      }
++    }
++  })
++
++  test('the same species always grows the same tree', () => {
++    const [species] = treeSpecies
++    if (!species) throw new Error('no species')
++    const again = treeModel(species)
++    expect(Array.from(again.levels[1].leaves.getAttribute('position').array)).toEqual(
++      Array.from(models[0]?.levels[1].leaves.getAttribute('position').array ?? []),
++    )
++  })
++
++  test('shrubs stay cheap, reach the ground and do not outgrow the height they are scaled by', () => {
++    for (const [index, model] of shrubModels().entries()) {
++      for (const [step, level] of model.levels.entries()) {
++        const wood = (level.wood?.index?.count ?? 0) / 3
++        const leaves = (level.leaves.index?.count ?? 0) / 3
++        expect(wood + leaves).toBeLessThanOrEqual(shrubBudget[step] ?? 0)
++      }
++      const tall = shrubSpecies[index]?.height ?? 0
++      const box = model.levels[0].leaves.boundingBox
++      expect(box?.min.y).toBeLessThan(tall * 0.25)
++      expect(box?.max.y).toBeLessThan(tall * 1.35)
++      expect(box?.max.y).toBeGreaterThan(tall * 0.75)
++    }
++  })
++
++  test('branches over the road stay above the headroom at every distance a car can pass under', () => {
++    for (const model of treeModels())
++      for (const { wood, leaves } of model.levels.slice(0, 2))
++        for (const part of [wood, leaves]) {
++          const position = part?.getAttribute('position')
++          for (let index = 0; index < (position?.count ?? 0); index++) {
++            const out = Math.hypot(position?.getX(index) ?? 0, position?.getZ(index) ?? 0)
++            if (out > 5.5) expect(position?.getY(index)).toBeGreaterThan(roadClearance.headroom)
++          }
++        }
++  })
++})
+diff --git a/src/game/tree-models.ts b/src/game/tree-models.ts
+new file mode 100644
+index 00000000..a8c283a5
+--- /dev/null
++++ b/src/game/tree-models.ts
+@@ -0,0 +1,921 @@
++import * as THREE from 'three'
++import type { TreeLevel, TreeModel } from './tree-format'
++import { clamp, random } from './world'
++
++type Tone = readonly [number, number, number]
++type Bark = 'rough' | 'pale'
++type Rng = () => number
++
++export const leafTiles = {
++  beech: { column: 0, row: 0, box: [0.06, 0.1, 0.9, 1] },
++  maple: { column: 1, row: 0, box: [0.01, 0.03, 0.99, 1] },
++  birch: { column: 0, row: 1, box: [0.05, 0.16, 0.92, 1] },
++  fir: { column: 1, row: 1, box: [0.12, 0.01, 0.88, 1] },
++} as const
++export type LeafTile = keyof typeof leafTiles
++
++export const barkHalves: Record<Bark, readonly [number, number]> = {
++  rough: [0.008, 0.492],
++  pale: [0.508, 0.992],
++}
++
++interface Limb {
++  points: THREE.Vector3[]
++  radii: number[]
++  order: 0 | 1 | 2
++  sway: readonly [number, number]
++  stub?: boolean
++}
++
++interface Spray {
++  at: THREE.Vector3
++  along: THREE.Vector3
++  face: THREE.Vector3
++  size: number
++  sway: number
++  heart: THREE.Vector3
++}
++
++interface Skeleton {
++  limbs: Limb[]
++  sprays: Spray[]
++}
++
++interface Species {
++  id: string
++  family: TreeModel['family']
++  evergreen: boolean
++  seed: number
++  height: number
++  crown: number
++  trunk: number
++  bare: number
++  tile: LeafTile
++  bark: Bark
++  tone: Tone
++  limbs: number
++  rise: readonly [number, number]
++  spray: number
++  widest: number
++  wander: number
++}
++
++export const treeSpecies: readonly Species[] = [
++  {
++    id: 'beech-high',
++    family: 'broadleaf',
++    evergreen: false,
++    seed: 4021,
++    height: 19,
++    crown: 13,
++    trunk: 0.36,
++    bare: 0.27,
++    tile: 'beech',
++    bark: 'pale',
++    tone: [0.86, 0.84, 0.78],
++    limbs: 23,
++    rise: [0.12, 1.15],
++    spray: 1.15,
++    widest: 0.38,
++    wander: 0.5,
++  },
++  {
++    id: 'maple-wide',
++    family: 'broadleaf',
++    evergreen: false,
++    seed: 1187,
++    height: 15,
++    crown: 12.5,
++    trunk: 0.33,
++    bare: 0.3,
++    tile: 'maple',
++    bark: 'rough',
++    tone: [0.62, 0.56, 0.46],
++    limbs: 20,
++    rise: [0.2, 1.15],
++    spray: 1.25,
++    widest: 0.34,
++    wander: 0.8,
++  },
++  {
++    id: 'beech-young',
++    family: 'broadleaf',
++    evergreen: false,
++    seed: 7703,
++    height: 10,
++    crown: 7,
++    trunk: 0.16,
++    bare: 0.24,
++    tile: 'beech',
++    bark: 'pale',
++    tone: [0.7, 0.68, 0.6],
++    limbs: 18,
++    rise: [0.2, 1.15],
++    spray: 0.95,
++    widest: 0.36,
++    wander: 0.45,
++  },
++  {
++    id: 'birch-tall',
++    family: 'slender',
++    evergreen: false,
++    seed: 911,
++    height: 17,
++    crown: 6,
++    trunk: 0.19,
++    bare: 0.36,
++    tile: 'birch',
++    bark: 'pale',
++    tone: [1.18, 1.16, 1.1],
++    limbs: 26,
++    rise: [0.6, 1.2],
++    spray: 1,
++    widest: 0.3,
++    wander: 0.7,
++  },
++  {
++    id: 'birch-young',
++    family: 'slender',
++    evergreen: false,
++    seed: 2659,
++    height: 11,
++    crown: 4.4,
++    trunk: 0.12,
++    bare: 0.28,
++    tile: 'birch',
++    bark: 'pale',
++    tone: [1.05, 1.02, 0.94],
++    limbs: 20,
++    rise: [0.6, 1.2],
++    spray: 0.85,
++    widest: 0.32,
++    wander: 0.6,
++  },
++  {
++    id: 'fir-tall',
++    family: 'conifer',
++    evergreen: true,
++    seed: 5501,
++    height: 24,
++    crown: 8.2,
++    trunk: 0.42,
++    bare: 0.3,
++    tile: 'fir',
++    bark: 'rough',
++    tone: [0.52, 0.42, 0.34],
++    limbs: 150,
++    rise: [-0.12, 0.7],
++    spray: 1.75,
++    widest: 0.12,
++    wander: 0.2,
++  },
++  {
++    id: 'fir-full',
++    family: 'conifer',
++    evergreen: true,
++    seed: 3307,
++    height: 18,
++    crown: 7,
++    trunk: 0.32,
++    bare: 0.12,
++    tile: 'fir',
++    bark: 'rough',
++    tone: [0.56, 0.47, 0.38],
++    limbs: 146,
++    rise: [-0.1, 0.75],
++    spray: 1.6,
++    widest: 0.08,
++    wander: 0.16,
++  },
++  {
++    id: 'fir-young',
++    family: 'conifer',
++    evergreen: true,
++    seed: 8111,
++    height: 9.5,
++    crown: 4.4,
++    trunk: 0.14,
++    bare: 0.05,
++    tile: 'fir',
++    bark: 'rough',
++    tone: [0.58, 0.5, 0.4],
++    limbs: 112,
++    rise: [0, 0.85],
++    spray: 1.2,
++    widest: 0.06,
++    wander: 0.1,
++  },
++]
++
++export const treeBudget = [6000, 1800, 400] as const
++export const shrubBudget = [1100, 340, 90] as const
++
++export const shrubSpecies: readonly Species[] = [
++  {
++    id: 'hazel',
++    family: 'shrub',
++    evergreen: false,
++    seed: 6151,
++    height: 2.6,
++    crown: 3,
++    trunk: 0.035,
++    bare: 0,
++    tile: 'beech',
++    bark: 'rough',
++    tone: [0.5, 0.42, 0.34],
++    limbs: 11,
++    rise: [0.5, 1.25],
++    spray: 0.62,
++    widest: 0.4,
++    wander: 0.2,
++  },
++  {
++    id: 'thorn',
++    family: 'shrub',
++    evergreen: false,
++    seed: 3089,
++    height: 1.7,
++    crown: 2.6,
++    trunk: 0.026,
++    bare: 0,
++    tile: 'birch',
++    bark: 'rough',
++    tone: [0.46, 0.36, 0.3],
++    limbs: 12,
++    rise: [0.3, 1.2],
++    spray: 0.5,
++    widest: 0.4,
++    wander: 0.2,
++  },
++  {
++    id: 'sapling',
++    family: 'shrub',
++    evergreen: false,
++    seed: 947,
++    height: 3.4,
++    crown: 2.2,
++    trunk: 0.032,
++    bare: 0,
++    tile: 'maple',
++    bark: 'rough',
++    tone: [0.5, 0.42, 0.34],
++    limbs: 9,
++    rise: [0.8, 1.35],
++    spray: 0.6,
++    widest: 0.4,
++    wander: 0.2,
++  },
++  {
++    id: 'hazel-tall',
++    family: 'shrub',
++    evergreen: false,
++    seed: 5227,
++    height: 4.4,
++    crown: 4.2,
++    trunk: 0.05,
++    bare: 0,
++    tile: 'beech',
++    bark: 'rough',
++    tone: [0.5, 0.42, 0.34],
++    limbs: 13,
++    rise: [0.6, 1.3],
++    spray: 0.8,
++    widest: 0.4,
++    wander: 0.2,
++  },
++]
++
++const golden = 2.399963
++const whorled = 6
++const up = new THREE.Vector3(0, 1, 0)
++
++function between(range: readonly [number, number], share: number) {
++  return range[0] + (range[1] - range[0]) * share
++}
++
++function pointAt(points: readonly THREE.Vector3[], share: number) {
++  const along = clamp(share, 0, 1) * (points.length - 1)
++  const index = Math.min(points.length - 2, Math.floor(along))
++  const from = points[index] ?? up
++  return from.clone().lerp(points[index + 1] ?? from, along - index)
++}
++
++function headingAt(points: readonly THREE.Vector3[], share: number) {
++  const index = Math.min(points.length - 2, Math.floor(clamp(share, 0, 1) * (points.length - 1)))
++  return (points[index + 1] ?? up)
++    .clone()
++    .sub(points[index] ?? new THREE.Vector3())
++    .normalize()
++}
++
++function curve(
++  from: THREE.Vector3,
++  heading: THREE.Vector3,
++  length: number,
++  steps: number,
++  lift: number,
++  rough: number,
++  rng: Rng,
++) {
++  const points = [from.clone()]
++  const way = heading.clone().normalize()
++  for (let step = 0; step < steps; step++) {
++    way.x += (rng() - 0.5) * rough
++    way.y += lift / steps + (rng() - 0.5) * rough * 0.7
++    way.z += (rng() - 0.5) * rough
++    way.normalize()
++    points.push((points[step] ?? from).clone().addScaledVector(way, length / steps))
++  }
++  return points
++}
++
++function trunkOf(species: Species, rng: Rng): Limb {
++  const steps = 11
++  const turn = rng() * Math.PI * 2
++  const points: THREE.Vector3[] = []
++  const radii: number[] = []
++  for (let step = 0; step <= steps; step++) {
++    const share = step / steps
++    const high = step === 0 ? -0.7 : species.height * 0.965 * share ** 1.25
++    const drift = Math.sin(share * 5.1 + turn) * species.wander * share
++    points.push(
++      new THREE.Vector3(
++        Math.cos(turn) * drift + (rng() - 0.5) * species.wander * 0.25 * share,
++        high,
++        Math.sin(turn * 1.7 + share * 3.4) * species.wander * 0.7 * share,
++      ),
++    )
++    const level = Math.max(0, high) / species.height
++    radii.push(species.trunk * Math.max(0.05, 1.08 - level * 1.06))
++  }
++  return { points, radii, order: 0, sway: [0, 0.5] }
++}
++
++function trunkShare(species: Species, height: number) {
++  return clamp(height / (species.height * 0.965), 0, 1) ** (1 / 1.25)
++}
++
++function radiusAt(limb: Limb, share: number) {
++  const along = clamp(share, 0, 1) * (limb.radii.length - 1)
++  const index = Math.min(limb.radii.length - 2, Math.floor(along))
++  const from = limb.radii[index] ?? 0
++  return from + ((limb.radii[index + 1] ?? from) - from) * (along - index)
++}
++
++function sprayAt(
++  at: THREE.Vector3,
++  along: THREE.Vector3,
++  roll: number,
++  size: number,
++  sway: number,
++  heart: THREE.Vector3,
++): Spray {
++  const side = along.clone().cross(up)
++  if (side.lengthSq() < 0.01) side.set(1, 0, 0)
++  side.normalize()
++  const face = side.clone().cross(along).normalize().applyAxisAngle(along, roll)
++  return { at, along, face, size, sway, heart }
++}
++
++function leafySkeleton(species: Species): Skeleton {
++  const rng = random(species.seed)
++  const trunk = trunkOf(species, rng)
++  const limbs: Limb[] = [trunk]
++  const sprays: Spray[] = []
++  const low = species.bare * species.height
++  const start = rng() * Math.PI * 2
++  for (let index = 0; index < species.limbs; index++) {
++    const share = (index + rng() * 0.6) / species.limbs
++    const height = low + (species.height * 0.93 - low) * share ** 0.9
++    const along = trunkShare(species, height)
++    const turn = start + index * golden + (rng() - 0.5) * 0.7
++    const rise = between(species.rise, share) + (rng() - 0.5) * 0.24
++    const bulge =
++      share < species.widest
++        ? 0.72 + 0.28 * (share / species.widest)
++        : Math.sqrt(Math.max(0.03, 1 - ((share - species.widest) / (1 - species.widest)) ** 1.7))
++    const length = Math.min(
++      ((species.crown / 2) * bulge * (0.62 + rng() * 0.52)) / Math.cos(rise * 0.8),
++      (species.height * 1.01 - height) / Math.max(0.15, Math.sin(rise + 0.12)),
++    )
++    const thick = Math.min(
++      radiusAt(trunk, along) * 0.62,
++      species.trunk * (0.16 + 0.34 * (length / species.crown)),
++    )
++    const heading = new THREE.Vector3(
++      Math.cos(turn) * Math.cos(rise),
++      Math.sin(rise),
++      Math.sin(turn) * Math.cos(rise),
++    )
++    const points = curve(
++      pointAt(trunk.points, along),
++      heading,
++      length,
++      6,
++      0.22 - 0.5 * (1 - share) ** 2,
++      0.36,
++      rng,
++    )
++    const sway = [0.12 + 0.3 * (height / species.height), 0.62] as const
++    limbs.push({
++      points,
++      radii: points.map((_, step) => thick * (1 - 0.86 * (step / 6))),
++      order: 1,
++      sway,
++    })
++    const twigs = Math.max(3, Math.round(length * 1.25))
++    for (let twig = 0; twig < twigs; twig++) {
++      const spot = 0.24 + ((twig + rng() * 0.8) / twigs) * 0.76
++      const from = pointAt(points, spot)
++      const parent = headingAt(points, spot)
++      const last = twig === twigs - 1
++      const side = (twig % 2 ? 1 : -1) * (last ? 0.25 : 0.75 + rng() * 0.6)
++      const aim = parent
++        .clone()
++        .applyAxisAngle(up, side)
++        .add(new THREE.Vector3(0, (rng() - 0.35) * 0.95, 0))
++        .normalize()
++      const reach = clamp(length * (0.58 - spot * 0.3) * (0.6 + rng() * 0.7), 0.6, 3.1)
++      const branch = curve(from, aim, reach, 3, -0.12, 0.42, rng)
++      const end = sway[0] + (sway[1] - sway[0]) * spot
++      limbs.push({
++        points: branch,
++        radii: branch.map(
++          (_, step) => Math.max(0.008, thick * 0.34 * (1 - spot * 0.5)) * (1 - 0.8 * (step / 3)),
++        ),
++        order: 2,
++        sway: [end, end + 0.14],
++      })
++      const heart = pointAt(branch, 0.55)
++      const count = Math.max(3, Math.round(reach * 4.4))
++      for (let leaf = 0; leaf < count; leaf++) {
++        const place = 0.2 + (leaf / count) * 0.8
++        const tip = leaf === count - 1
++        const swing = tip ? (rng() - 0.5) * 0.5 : (leaf % 2 ? 1 : -1) * (0.5 + rng() * 0.8)
++        const out = headingAt(branch, place)
++          .applyAxisAngle(up, swing)
++          .add(new THREE.Vector3(0, (rng() - 0.55) * 1.1, 0))
++          .normalize()
++        sprays.push(
++          sprayAt(
++            pointAt(branch, place),
++            out,
++            (rng() - 0.5) * 2.1,
++            species.spray * (0.72 + rng() * 0.5),
++            end + 0.14 * place,
++            heart,
++          ),
++        )
++      }
++    }
++  }
++  return { limbs, sprays }
++}
++
++function needleSkeleton(species: Species): Skeleton {
++  const rng = random(species.seed)
++  const trunk = trunkOf(species, rng)
++  const limbs: Limb[] = [trunk]
++  const sprays: Spray[] = []
++  const low = species.bare * species.height
++  const start = rng() * Math.PI * 2
++  for (let index = 0; index < species.limbs; index++) {
++    const whorl = Math.floor(index / whorled)
++    const share = ((whorl + 0.5 + (rng() - 0.5) * 0.42) * whorled) / species.limbs
++    if (rng() < 0.14) continue
++    const height = low + (species.height * 0.955 - low) * share ** 0.86
++    const along = trunkShare(species, height)
++    const turn =
++      start + whorl * golden + ((index % whorled) / whorled) * Math.PI * 2 + (rng() - 0.5) * 0.6
++    const level = (height - low) / (species.height - low)
++    const shape =
++      Math.min(1, 0.55 + level / species.widest / 2.2) * Math.max(0.05, (1 - level) ** 0.78)
++    const length = Math.max(0.35, (species.crown / 2) * shape * (0.56 + rng() ** 0.7 * 0.6))
++    const rise = between(species.rise, level ** 1.4) + (rng() - 0.5) * 0.2
++    const heading = new THREE.Vector3(
++      Math.cos(turn) * Math.cos(rise),
++      Math.sin(rise),
++      Math.sin(turn) * Math.cos(rise),
++    )
++    const points = curve(
++      pointAt(trunk.points, along),
++      heading,
++      length,
++      3,
++      -0.42 * (1 - level) - 0.05,
++      0.12,
++      rng,
++    )
++    const thick = Math.min(radiusAt(trunk, along) * 0.5, 0.014 + length * 0.011)
++    const sway = [0.1 + 0.34 * (height / species.height), 0.66] as const
++    limbs.push({
++      points,
++      radii: points.map((_, step) => thick * (1 - 0.78 * (step / 3))),
++      order: 1,
++      sway,
++    })
++    const heart = pointAt(trunk.points, along).lerp(pointAt(points, 0.5), 0.6)
++    const size = Math.min(species.spray, length * 0.95)
++    const stations = Math.max(1, Math.round((length / size) * 1.9))
++    for (let station = 0; station < stations; station++) {
++      const place = stations === 1 ? 0.12 : 0.16 + (station / (stations - 1)) * 0.52
++      for (const side of [-1, 1]) {
++        const out = headingAt(points, place)
++          .applyAxisAngle(up, side * (0.34 + rng() * 0.3) * (1 - place * 0.4))
++          .add(new THREE.Vector3(0, -0.1 - rng() * 0.22 * (1 - level), 0))
++          .normalize()
++        sprays.push(
++          sprayAt(
++            pointAt(points, place),
++            out,
++            side * (0.42 + rng() * 0.5),
++            size * (0.8 + rng() * 0.34) * (1 - place * 0.2),
++            sway[0] + (sway[1] - sway[0]) * place,
++            heart,
++          ),
++        )
++      }
++    }
++  }
++  const crest = trunk.points[trunk.points.length - 1] ?? up
++  for (let side = 0; side < 3; side++)
++    sprays.push({
++      at: crest.clone().addScaledVector(up, -0.75),
++      along: up.clone(),
++      face: new THREE.Vector3(Math.cos((side * Math.PI) / 3), 0, Math.sin((side * Math.PI) / 3)),
++      size: 1.2,
++      sway: 0.5,
++      heart: crest.clone().addScaledVector(up, -1.2),
++    })
++  const stubs = species.bare > 0.2 ? 14 : 0
++  for (let index = 0; index < stubs; index++) {
++    const height = low * (0.4 + 0.6 * ((index + rng()) / stubs))
++    const turn = rng() * Math.PI * 2
++    const heading = new THREE.Vector3(Math.cos(turn), -0.12 + rng() * 0.3, Math.sin(turn))
++    const points = curve(
++      pointAt(trunk.points, trunkShare(species, height)),
++      heading,
++      0.8 + rng() * 1.3,
++      3,
++      -0.2,
++      0.35,
++      rng,
++    )
++    limbs.push({
++      points,
++      radii: points.map((_, step) => 0.028 * (1 - 0.8 * (step / 3))),
++      order: 2,
++      sway: [0.05, 0.12],
++      stub: true,
++    })
++  }
++  return { limbs, sprays }
++}
++
++function shrubSkeleton(species: Species): Skeleton {
++  const rng = random(species.seed)
++  const limbs: Limb[] = []
++  const sprays: Spray[] = []
++  const heart = new THREE.Vector3(0, species.height * 0.4, 0)
++  for (let index = 0; index < species.limbs; index++) {
++    const turn = index * golden + (rng() - 0.5) * 0.8
++    const rise = between(species.rise, 1 - ((index + 0.5) / species.limbs) ** 0.8)
++    const reach =
++      Math.min(
++        species.height / Math.max(0.2, Math.sin(rise)),
++        species.crown / 2 / Math.max(0.2, Math.cos(rise)),
++      ) *
++      (0.62 + rng() * 0.42)
++    const heading = new THREE.Vector3(
++      Math.cos(turn) * Math.cos(rise),
++      Math.sin(rise),
++      Math.sin(turn) * Math.cos(rise),
++    )
++    const root = new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn)).multiplyScalar(
++      0.06 + rng() * 0.16,
++    )
++    root.y = -0.12
++    const points = curve(root, heading, Math.min(reach, species.height * 1.05), 4, -0.35, 0.34, rng)
++    limbs.push({
++      points,
++      radii: points.map((_, step) => species.trunk * (1 - 0.18 * step)),
++      order: 1,
++      sway: [0, 0.4],
++    })
++    const count = Math.max(6, Math.round((reach / species.spray) * 6.4))
++    for (let leaf = 0; leaf < count; leaf++) {
++      const place = 0.12 + (leaf / count) * 0.88
++      const tip = leaf >= count - 2
++      const out = headingAt(points, place)
++        .applyAxisAngle(up, tip ? (rng() - 0.5) * 0.7 : (leaf % 2 ? 1 : -1) * (0.5 + rng()))
++        .add(new THREE.Vector3(0, (rng() - 0.5) * 0.9, 0))
++        .normalize()
++      sprays.push(
++        sprayAt(
++          pointAt(points, place),
++          out,
++          (rng() - 0.5) * 2.2,
++          species.spray * (0.7 + rng() * 0.6),
++          0.4 * place,
++          heart,
++        ),
++      )
++    }
++  }
++  return { limbs, sprays }
++}
++
++class Mesh {
++  position: number[] = []
++  normal: number[] = []
++  uv: number[] = []
++  sway: number[] = []
++  extra: number[] = []
++  index: number[] = []
++  get count() {
++    return this.position.length / 3
++  }
++  build(name: 'color' | 'depth') {
++    const geometry = new THREE.BufferGeometry()
++    const add = (key: string, values: number[], size: number) =>
++      geometry.setAttribute(key, new THREE.BufferAttribute(new Float32Array(values), size))
++    add('position', this.position, 3)
++    add('normal', this.normal, 3)
++    add('uv', this.uv, 2)
++    add('sway', this.sway, 1)
++    add(name, this.extra, name === 'color' ? 3 : 1)
++    geometry.setIndex(
++      new THREE.BufferAttribute(
++        this.count < 65536 ? new Uint16Array(this.index) : new Uint32Array(this.index),
++        1,
++      ),
++    )
++    geometry.computeBoundingBox()
++    geometry.computeBoundingSphere()
++    return geometry
++  }
++}
++
++function tube(
++  mesh: Mesh,
++  species: Species,
++  limb: Limb,
++  sides: number,
++  steps: number,
++  laps: number,
++) {
++  const half = barkHalves[species.bark]
++  const thick = limb.radii[0] ?? 0.01
++  const repeat = (thick * Math.PI * 2 * 2) / laps
++  const total = limb.points.reduce(
++    (sum, point, index) => sum + (index ? point.distanceTo(limb.points[index - 1] ?? point) : 0),
++    0,
++  )
++  const first = mesh.count
++  const side = new THREE.Vector3(1, 0, 0)
++  const root = limb.order === 0
++  for (let step = 0; step <= steps; step++) {
++    const share = root ? (step / steps) ** 1.9 : step / steps
++    const centre = pointAt(limb.points, share)
++    const heading = headingAt(limb.points, share)
++    side.addScaledVector(heading, -side.dot(heading))
++    if (side.lengthSq() < 1e-4) side.set(0, 0, 1).addScaledVector(heading, -heading.z)
++    side.normalize()
++    const other = heading.clone().cross(side)
++    const flare = root ? Math.exp(-Math.max(0, centre.y) / 0.55) : 0
++    const radius = radiusAt(limb, share) * (1 + flare * 0.75)
++    for (let edge = 0; edge <= sides; edge++) {
++      const angle = (edge / sides) * Math.PI * 2
++      const lobe = 1 + flare * 0.24 * Math.cos(angle * 5 + species.seed)
++      const out = side
++        .clone()
++        .multiplyScalar(Math.cos(angle))
++        .addScaledVector(other, Math.sin(angle))
++      mesh.position.push(
++        ...centre
++          .clone()
++          .addScaledVector(out, radius * lobe)
++          .toArray(),
++      )
++      mesh.normal.push(...out.toArray())
++      const lap = ((edge / sides) * laps) % 2
++      mesh.uv.push(
++        between(half, lap <= 1 ? lap : 2 - lap),
++        (share * total) / Math.max(0.12, repeat),
++      )
++      mesh.sway.push(between(limb.sway, root ? share ** 1.6 : share))
++      const moss = root ? Math.max(0, 1 - Math.max(0, centre.y) / 2.4) : 0
++      const damp = root
++        ? 0.62 + 0.38 * clamp(centre.y / 1.6, 0, 1)
++        : limb.stub
++          ? 0.7
++          : species.family === 'conifer'
++            ? 0.42
++            : 0.72
++      const patch = 0.5 + 0.5 * Math.sin(angle * 2 + centre.y * 1.7 + species.seed)
++      const green = moss * patch * 0.6
++      mesh.extra.push(
++        species.tone[0] * damp * (1 - green * 0.45),
++        species.tone[1] * damp * (1 + green * 0.1),
++        species.tone[2] * damp * (1 - green * 0.6),
++      )
++    }
++  }
++  const ring = sides + 1
++  for (let step = 0; step < steps; step++)
++    for (let edge = 0; edge < sides; edge++) {
++      const a = first + step * ring + edge
++      mesh.index.push(a, a + ring, a + 1, a + 1, a + ring, a + ring + 1)
++    }
++}
++
++function woodOf(species: Species, limbs: readonly Limb[], level: 0 | 1 | 2) {
++  const mesh = new Mesh()
++  const needles = species.family === 'conifer'
++  const branches = limbs.filter((limb) => limb.order === 1)
++  const kept = needles ? [1, 4, Infinity][level] : [1, 1, 2][level]
++  for (const limb of limbs) {
++    if (limb.order === 0) {
++      const thick = species.trunk > 0.25
++      tube(
++        mesh,
++        species,
++        limb,
++        [thick ? 12 : 8, 6, 4][level] ?? 4,
++        [11, 7, 4][level] ?? 4,
++        level === 0 && thick ? 4 : 2,
++      )
++    } else if (limb.order === 1) {
++      if (branches.indexOf(limb) % (kept ?? 1) !== 0) continue
++      if (needles) tube(mesh, species, limb, level ? 2 : 3, level ? 1 : 2, 2)
++      else
++        tube(
++          mesh,
++          species,
++          limb,
++          [species.height < 5 ? 3 : 6, species.height < 5 ? 2 : 4, species.height < 5 ? 2 : 3][
++            level
++          ] ?? 3,
++          [species.height < 5 ? 3 : 6, 3, 1][level] ?? 1,
++          2,
++        )
++    } else if (level === 0) tube(mesh, species, limb, 3, limb.stub ? 2 : 2, 2)
++  }
++  return mesh
++}
++
++function crownEdge(species: Species, y: number) {
++  const low = species.bare * species.height
++  const level = clamp((y - low) / (species.height - low), 0, 1)
++  const round =
++    species.family === 'conifer' ? 1 - level * 0.9 : Math.sqrt(1 - (level * 2 - 0.9) ** 2 * 0.7)
++  return Math.max(0.5, (species.crown / 2) * round)
++}
++
++function leavesOf(species: Species, sprays: readonly Spray[], count: number, area: number) {
++  const mesh = new Mesh()
++  const total = sprays.length
++  const wanted = Math.min(total, Math.floor(count))
++  const grow = Math.sqrt((total / wanted) * area)
++  const { column, row, box } = leafTiles[species.tile]
++  const [left, top, right, bottom] = box
++  const middle = species.height * (species.bare + 1) * 0.5
++  for (let pick = 0; pick < wanted; pick++) {
++    const spray = sprays[Math.floor(((pick + 0.5) * total) / wanted)]
++    if (!spray) continue
++    const size = spray.size * grow
++    const across = spray.along.clone().cross(spray.face).normalize()
++    const base = spray.at.clone().addScaledVector(spray.along, -size * 0.06 - (grow - 1) * 0.12)
++    const first = mesh.count
++    for (const [u, v] of [
++      [left, bottom],
++      [right, bottom],
++      [right, top],
++      [left, top],
++    ] as const) {
++      const rise = 1 - v
++      const point = base
++        .clone()
++        .addScaledVector(across, (u - 0.5) * size)
++        .addScaledVector(spray.along, rise * size)
++        .addScaledVector(up, -rise * rise * size * 0.1)
++      const crown = new THREE.Vector3(point.x, (point.y - middle) * 0.55, point.z).normalize()
++      const clump = point.clone().sub(spray.heart).normalize()
++      const facing = spray.face.clone()
++      if (facing.dot(crown) < 0) facing.negate()
++      const normal = crown
++        .multiplyScalar(0.55)
++        .addScaledVector(clump, 0.4)
++        .addScaledVector(facing, 0.35)
++        .addScaledVector(up, 0.22)
++        .normalize()
++      mesh.position.push(...point.toArray())
++      mesh.normal.push(...normal.toArray())
++      mesh.uv.push((column + u) / 2, 1 - (row + v) / 2)
++      mesh.sway.push(Math.min(1, spray.sway + rise * 0.22))
++      mesh.extra.push(
++        clamp(
++          (Math.hypot(point.x, point.z) / crownEdge(species, point.y)) * 0.85 + rise * 0.15,
++          0,
++          1,
++        ),
++      )
++    }
++    mesh.index.push(first, first + 1, first + 2, first, first + 2, first + 3)
++  }
++  return mesh
++}
++
++function scatter(sprays: readonly Spray[], seed: number) {
++  const rng = random(seed)
++  const kept = [...sprays]
++  for (let index = kept.length - 1; index > 0; index--) {
++    const other = Math.floor(rng() * (index + 1))
++    const held = kept[index]
++    const swap = kept[other]
++    if (!held || !swap) continue
++    kept[index] = swap
++    kept[other] = held
++  }
++  return kept
++}
++
++export function treeModel(
++  species: Species,
++  budget: readonly [number, number, number] = treeBudget,
++  grow: (species: Species) => Skeleton = species.family === 'conifer'
++    ? needleSkeleton
++    : leafySkeleton,
++): TreeModel {
++  const { limbs, sprays } = grow(species)
++  const mixed = scatter(sprays, species.seed + 17)
++  const level = (step: 0 | 1 | 2): TreeLevel => {
++    const wood = woodOf(species, limbs, step)
++    const room = (budget[step] - wood.index.length / 3) / 2
++    const leaves = leavesOf(species, mixed, room, [1, 0.9, 0.8][step] ?? 1)
++    return { wood: wood.build('color'), leaves: leaves.build('depth') }
++  }
++  return {
++    id: species.id,
++    family: species.family,
++    evergreen: species.evergreen,
++    height: species.height,
++    crown: species.crown,
++    trunk: species.trunk,
++    levels: [level(0), level(1), level(2)],
++  }
++}
++
++let shared: TreeModel[] | null = null
++
++export function treeModels() {
++  shared ??= treeSpecies.map((species) => treeModel(species))
++  return shared
++}
++
++let bushes: TreeModel[] | null = null
++
++export function shrubModels() {
++  bushes ??= shrubSpecies.map((species) => treeModel(species, shrubBudget, shrubSkeleton))
++  return bushes
++}
++
++const leafTones = {
++  broadleaf: [
++    [0.3, 1, 1, 1],
++    [0.56, 1.45, 1.1, 0.62],
++    [0.74, 1.35, 0.94, 0.66],
++    [0.87, 0.8, 0.96, 0.95],
++    [0.985, 1.7, 1.15, 0.45],
++    [1, 1.8, 0.95, 0.5],
++  ],
++  slender: [
++    [0.35, 1.1, 1.05, 0.8],
++    [0.75, 1.55, 1.12, 0.55],
++    [0.92, 1.65, 1.15, 0.5],
++    [1, 1.3, 0.95, 0.7],
++  ],
++  conifer: [
++    [0.45, 1, 1, 1],
++    [0.7, 0.86, 0.98, 1.08],
++    [0.985, 1.2, 1.02, 0.74],
++    [1, 1.55, 0.95, 0.6],
++  ],
++  shrub: [
++    [0.3, 1, 1, 1],
++    [0.6, 1.5, 1.1, 0.58],
++    [0.82, 1.35, 0.94, 0.66],
++    [0.97, 1.7, 1.12, 0.45],
++    [1, 1.8, 0.95, 0.5],
++  ],
++} as const satisfies Record<
++  TreeModel['family'],
++  readonly (readonly [number, number, number, number])[]
++>
++
++export function leafTone(family: TreeModel['family'], x: number, s: number) {
++  const pick = Math.abs(Math.sin(x * 41.17 + s * 17.93) * 24634.6345) % 1
++  const [, red, green, blue] = leafTones[family].find(([upTo]) => pick < upTo) ?? [1, 1, 1, 1]
++  const weight = 0.36 * red + 0.55 * green + 0.09 * blue
++  return [red / weight, green / weight, blue / weight] as const
++}
+diff --git a/src/game/tree-stand.test.ts b/src/game/tree-stand.test.ts
+new file mode 100644
+index 00000000..7f58c707
+--- /dev/null
++++ b/src/game/tree-stand.test.ts
+@@ -0,0 +1,197 @@
++import { describe, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { crownReach } from './road-clearance'
++import { shrubModels, treeModels } from './tree-models'
++import {
++  type FarRank,
++  levelAt,
++  modelFor,
++  modelScale,
++  type StandTree,
++  standPlan,
++  swapShare,
++  TreeStand,
++  trunkOf,
++} from './tree-stand'
++import { woodlandTrees } from './woodland'
++import { defaults, World } from './world'
++
++const models = [...treeModels(), ...shrubModels()]
++
++const tree = (x: number, s: number): StandTree => ({
++  x,
++  s,
++  ground: 0,
++  yaw: 0,
++  height: 15,
++  wide: 1,
++  deep: 1,
++  model: 0,
++  red: 1,
++  green: 1,
++  blue: 1,
++})
++
++describe('levels of detail', () => {
++  const { edges } = standPlan.tree
++
++  test('the level follows the distance and holds steady around an edge', () => {
++    expect([10, 50, 120, 190].map((distance) => levelAt(distance, edges))).toEqual([0, 1, 2, 3])
++    expect(levelAt(30.5, edges, 0)).toBe(0)
++    expect(levelAt(29.5, edges, 1)).toBe(1)
++    expect(levelAt(33, edges, 0)).toBe(1)
++    expect(levelAt(120, edges, 0)).toBe(2)
++  })
++
++  test('a parked view never stays half faded, whatever the distance', () => {
++    for (let distance = 1; distance < 250; distance += 0.7) {
++      const parked = { ...tree(0, distance) }
++      const share = [0, 0.1, 0.5, 1].map((now, beat) =>
++        swapShare(parked, (held) => levelAt(distance, edges, held), now, beat + 1),
++      )
++      expect(share).toEqual([1, 1, 1, 1])
++    }
++  })
++
++  test('a change of level fades over a moment and ends solid', () => {
++    const passed = tree(0, 0)
++    const look = (level: number, now: number, beat: number) =>
++      swapShare(passed, () => level, now, beat)
++    expect(look(1, 0, 1)).toBe(1)
++    expect(look(0, 1, 2)).toBe(0)
++    expect(passed.leaving).toBe(1)
++    expect(look(0, 1 + standPlan.swap / 2, 3)).toBeCloseTo(0.5)
++    expect(look(0, 1 + standPlan.swap, 4)).toBe(1)
++    expect(passed.leaving).toBeUndefined()
++  })
++
++  test('each level costs well under the one before it', () => {
++    for (const { levels } of models) {
++      const cost = levels.map(
++        ({ wood, leaves }) => ((wood?.index?.count ?? 0) + (leaves.index?.count ?? 0)) / 3,
++      )
++      expect(cost[0]).toBeLessThanOrEqual(6000)
++      expect(cost[1]).toBeLessThanOrEqual(1800)
++      expect(cost[2]).toBeLessThanOrEqual(400)
++    }
++  })
++})
++
++test('a tree gets a shape of its own family that needs little scaling', () => {
++  for (const [variant, family] of [
++    [0, 'broadleaf'],
++    [1, 'broadleaf'],
++    [4, 'conifer'],
++    [5, 'slender'],
++  ] as const)
++    for (const height of [14, 16, 18])
++      for (const pick of [0, 0.5, 0.99]) {
++        const model = models[modelFor(models, variant, height, pick)]
++        expect(model?.family).toBe(family)
++        const scale = height / (model?.height ?? 1)
++        expect(scale).toBeGreaterThanOrEqual(modelScale.least)
++        expect(scale).toBeLessThanOrEqual(modelScale.most)
++      }
++})
++
++describe('the stand', () => {
++  const raise = (trees: StandTree[], cards: FarRank | null = null) => {
++    const material = new THREE.MeshBasicMaterial()
++    const look = { wood: material, leaves: material, woodDepth: material, leavesDepth: material }
++    const stand = new TreeStand(models, look, false, cards)
++    stand.put('here', trees)
++    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000)
++    camera.position.set(0, 2, 0)
++    camera.updateMatrixWorld()
++    stand.update(camera, 0, 0, 0)
++    return stand
++  }
++
++  test('trees far behind the camera are skipped, those just behind stay for their shadows and reflections', () => {
++    expect(raise([tree(3, 60)]).tally.trees).toBe(1)
++    expect(raise([tree(3, -120)]).tally.trees).toBe(0)
++    expect(raise([tree(3, -20)]).tally.trees).toBe(1)
++  })
++
++  test('the same trees are drawn wherever the floating origin sits', () => {
++    const origin = 1024
++    const s = 1300
++    const stand = raise([])
++    stand.put('here', [tree(3, s + 40), tree(-6, s + 90), tree(3, s - 120)])
++    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000)
++    camera.position.set(0, 2, origin - s)
++    stand.update(camera, 0, s, origin)
++    expect(stand.tally.trees).toBe(2)
++    const drawn = stand.group.children.find((mesh) => mesh.visible) as THREE.InstancedMesh
++    const pose = new THREE.Matrix4()
++    drawn.getMatrixAt(0, pose)
++    expect(stand.group.position.z + (pose.elements[14] ?? 0)).toBeCloseTo(-(s + 40), 3)
++  })
++
++  test('shadows never use the full-detail tree', () => {
++    const { tally } = raise([tree(3, 10)])
++    expect(tally.shadows).toBe(1)
++    expect(tally.shadowTriangles).toBeLessThan(tally.triangles / 2)
++  })
++
++  test('the draw count does not grow with the number of trees', () => {
++    const spread = (count: number) =>
++      Array.from({ length: count }, (_, i) => tree(((i * 7) % 60) - 30, 5 + ((i * 13) % 150)))
++    const draws = (stand: TreeStand) => stand.group.children.filter((mesh) => mesh.visible).length
++    expect(draws(raise(spread(900)))).toBe(draws(raise(spread(300))))
++    expect(raise(spread(900)).tally.trees).toBeGreaterThan(500)
++  })
++
++  test('far trees pass to the picture cards and no further than their reach', () => {
++    const pushed: number[] = []
++    const cards = {
++      mesh: new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.Material(), 0),
++      begin() {},
++      push: (_: StandTree, __: number, fade: number) => pushed.push(fade),
++      settle() {},
++      dispose() {},
++    }
++    const stand = raise([], cards)
++    stand.put('far', [tree(0, 185), tree(0, standPlan.cards + 5)])
++    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000)
++    stand.update(camera, 0, 0, 0, 1)
++    expect(pushed).toEqual([1])
++    expect(stand.tally.trees).toBe(0)
++  })
++
++  test('bushes leave the stand sooner than trees and lie flat once driven over', () => {
++    const model = models.findIndex(({ family }) => family === 'shrub')
++    const shrub = (s: number) => ({ ...tree(2, s), height: 2.5, model })
++    expect(raise([shrub(60)]).tally.trees).toBe(1)
++    expect(raise([shrub(120)]).tally.trees).toBe(0)
++    const tall = (stand: TreeStand) => {
++      const pose = new THREE.Matrix4()
++      const mesh = stand.group.children.find((child) => child.visible) as THREE.InstancedMesh
++      mesh.getMatrixAt(0, pose)
++      return new THREE.Vector3().setFromMatrixScale(pose).y
++    }
++    expect(tall(raise([{ ...shrub(8), crushed: true }]))).toBeLessThan(
++      tall(raise([shrub(8)])) * 0.2,
++    )
++  })
++
++  test('a dropped tile takes its trees along', () => {
++    const stand = raise([tree(3, 40)])
++    stand.drop('here')
++    stand.update(new THREE.PerspectiveCamera(), 0, 0, 0)
++    expect(stand.tally.trees).toBe(0)
++  })
++})
++
++test('the solid trunk of every planted tree stays inside the footprint that keeps it off the road', () => {
++  for (const landscape of ['forest', 'alpine', 'highlands'] as const) {
++    const world = new World({ ...defaults, landscape, seed: 7 })
++    const trees = woodlandTrees(world, world.road(1300).x - 200, 1200, 400, 240)
++    expect(trees.length).toBeGreaterThan(20)
++    for (const { variant, height, width } of trees)
++      for (const pick of [0, 0.5, 0.99]) {
++        const model = modelFor(models, variant, height, pick)
++        expect(trunkOf(models, { model, height })).toBeLessThanOrEqual(crownReach(width, height))
++      }
++  }
++})
+diff --git a/src/game/tree-stand.ts b/src/game/tree-stand.ts
+new file mode 100644
+index 00000000..8a7be62e
+--- /dev/null
++++ b/src/game/tree-stand.ts
+@@ -0,0 +1,461 @@
++import * as THREE from 'three'
++import type { TreeModel } from './tree-format'
++
++export const standPlan = {
++  cell: 32,
++  tree: { edges: [30, 80, 170], shadow: { reach: 82, fine: 26 } },
++  shrub: { edges: [15, 40, 90], shadow: { reach: 30, fine: 10 } },
++  cards: 200,
++  hold: 0.04,
++  swap: 0.3,
++  around: 36,
++  pad: 6,
++  room: 64,
++  recess: 0.1,
++  crushed: { spread: 1.2, rise: 0.16 },
++} as const
++
++export const planOf = (model: Pick<TreeModel, 'family'>) =>
++  model.family === 'shrub' ? standPlan.shrub : standPlan.tree
++
++export interface StandTree {
++  x: number
++  s: number
++  ground: number
++  yaw: number
++  height: number
++  wide: number
++  deep: number
++  crushed?: boolean
++  level?: number
++  leaving?: number | undefined
++  since?: number
++  beat?: number
++  model: number
++  red: number
++  green: number
++  blue: number
++}
++
++export function levelAt(distance: number, edges: readonly number[], held?: number) {
++  const past = edges.findIndex((edge) => distance < edge)
++  const level = past < 0 ? edges.length : past
++  if (held === undefined || Math.abs(held - level) !== 1) return level
++  const edge = edges[Math.min(held, level)] ?? 0
++  return Math.abs(distance - edge) < edge * standPlan.hold ? held : level
++}
++
++export function swapShare(
++  tree: StandTree,
++  wanted: (held?: number) => number,
++  now: number,
++  beat: number,
++) {
++  const watched = tree.beat === beat - 1
++  tree.beat = beat
++  if (!watched || tree.level === undefined) {
++    tree.level = wanted()
++    tree.leaving = undefined
++    return 1
++  }
++  if (tree.leaving === undefined) {
++    const level = wanted(tree.level)
++    if (level === tree.level) return 1
++    tree.leaving = tree.level
++    tree.level = level
++    tree.since = now
++  }
++  const share = (now - (tree.since ?? now)) / standPlan.swap
++  if (share >= 0 && share < 1) return share
++  tree.leaving = undefined
++  return 1
++}
++
++export const reachOf = (model: Pick<TreeModel, 'family'>) =>
++  model.family === 'shrub' ? standPlan.shrub.edges[2] * 1.3 : standPlan.cards
++
++export const standFade = {
++  attribute: 'attribute float standFade;\nvarying float vStandFade;\nvarying vec3 vStandSpot;',
++  carry: `vStandFade = standFade;
++#ifdef USE_INSTANCING
++vec3 standFoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
++vStandSpot = position / standClump(distance(standFoot.xz, cameraPosition.xz));
++#endif`,
++  clump: `float standClump(float away) {
++  return exp2(floor(log2(max(away, 8.0) * 0.014)));
++}`,
++  varying: `varying float vStandFade;
++varying vec3 vStandSpot;
++float standHash(vec3 cell) {
++  vec3 mixed = fract(cell * 0.1031);
++  mixed += dot(mixed, mixed.zyx + 31.32);
++  return fract((mixed.x + mixed.y) * mixed.z);
++}
++float standNoise(vec3 spot) {
++  vec3 cell = floor(spot);
++  vec3 way = smoothstep(0.0, 1.0, fract(spot));
++  vec2 unit = vec2(0.0, 1.0);
++  vec4 low = vec4(standHash(cell), standHash(cell + unit.yxx), standHash(cell + unit.xyx), standHash(cell + unit.yyx));
++  vec4 high = vec4(standHash(cell + unit.xxy), standHash(cell + unit.yxy), standHash(cell + unit.xyy), standHash(cell + unit.yyy));
++  vec4 near = mix(low, high, way.z);
++  return mix(mix(near.x, near.y, way.x), mix(near.z, near.w, way.x), way.y);
++}`,
++  test: `if (vStandFade < 1.0) {
++  float standOrder = clamp(standNoise(vStandSpot), 0.001, 0.999);
++  if (vStandFade >= 0.0 ? standOrder >= vStandFade : standOrder < 1.0 + vStandFade) discard;
++}`,
++}
++
++export function fadeByInstance<T extends THREE.Material>(material: T) {
++  const compile = material.onBeforeCompile
++  const key = material.customProgramCacheKey()
++  material.onBeforeCompile = (shader, renderer) => {
++    compile.call(material, shader, renderer)
++    shader.vertexShader = shader.vertexShader
++      .replace('#include <common>', `#include <common>\n${standFade.attribute}\n${standFade.clump}`)
++      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${standFade.carry}`)
++    shader.fragmentShader = shader.fragmentShader
++      .replace('#include <common>', `#include <common>\n${standFade.varying}`)
++      .replace(
++        '#include <clipping_planes_fragment>',
++        `#include <clipping_planes_fragment>\n${standFade.test}`,
++      )
++  }
++  material.customProgramCacheKey = () => `${key}-stand`
++  return material
++}
++
++export const modelScale = { least: 0.7, most: 1.4 } as const
++
++const families = ['broadleaf', 'broadleaf', 'shrub', 'shrub', 'conifer', 'slender'] as const
++
++export function modelFor(
++  models: readonly TreeModel[],
++  variant: number,
++  height: number,
++  pick: number,
++) {
++  const family = families[variant] ?? 'broadleaf'
++  const fits: number[] = []
++  let best = 0
++  let miss = Number.POSITIVE_INFINITY
++  for (const [index, model] of models.entries()) {
++    if (model.family !== family) continue
++    const scale = height / model.height
++    if (scale >= modelScale.least && scale <= modelScale.most) fits.push(index)
++    const off = Math.abs(Math.log(scale))
++    if (off < miss) {
++      miss = off
++      best = index
++    }
++  }
++  return fits[Math.min(fits.length - 1, Math.floor(pick * fits.length))] ?? best
++}
++
++export function trunkOf(models: readonly TreeModel[], tree: { model: number; height: number }) {
++  const model = models[tree.model]
++  return model ? (model.trunk * tree.height) / model.height : 0
++}
++
++interface Stock {
++  far: number
++  cells: Cell[]
++}
++
++interface Cell {
++  x: number
++  s: number
++  low: number
++  high: number
++  trees: StandTree[]
++}
++
++export function cellsOf(trees: readonly StandTree[]) {
++  const cells = new Map<string, Cell>()
++  for (const tree of trees) {
++    const column = Math.floor(tree.x / standPlan.cell)
++    const row = Math.floor(tree.s / standPlan.cell)
++    const key = `${column}/${row}`
++    let cell = cells.get(key)
++    if (!cell) {
++      cell = {
++        x: (column + 0.5) * standPlan.cell,
++        s: (row + 0.5) * standPlan.cell,
++        low: Number.POSITIVE_INFINITY,
++        high: Number.NEGATIVE_INFINITY,
++        trees: [],
++      }
++      cells.set(key, cell)
++    }
++    cell.trees.push(tree)
++    cell.low = Math.min(cell.low, tree.ground)
++    cell.high = Math.max(cell.high, tree.ground + tree.height)
++  }
++  return [...cells.values()]
++}
++
++class Rank {
++  matrices = new THREE.InstancedBufferAttribute(new Float32Array(standPlan.room * 16), 16)
++  colors = new THREE.InstancedBufferAttribute(new Float32Array(standPlan.room * 3), 3)
++  fades = new THREE.InstancedBufferAttribute(new Float32Array(standPlan.room), 1)
++  meshes: THREE.InstancedMesh[] = []
++  count = 0
++
++  constructor(
++    parent: THREE.Object3D,
++    parts: readonly { geometry: THREE.BufferGeometry; material: THREE.Material }[],
++    private depth: readonly THREE.Material[] | null,
++  ) {
++    for (const [index, { geometry, material }] of parts.entries()) {
++      const shape = new THREE.BufferGeometry()
++      for (const [name, attribute] of Object.entries(geometry.attributes))
++        shape.setAttribute(name, attribute)
++      shape.setIndex(geometry.index)
++      const mesh = new THREE.InstancedMesh(shape, material, 0)
++      mesh.frustumCulled = false
++      mesh.receiveShadow = !depth
++      mesh.castShadow = depth !== null
++      if (depth) {
++        mesh.customDepthMaterial = depth[index]
++        mesh.onBeforeShadow = () => {
++          mesh.count = this.count
++        }
++        mesh.onAfterShadow = () => {
++          mesh.count = 0
++        }
++      }
++      this.meshes.push(mesh)
++      parent.add(mesh)
++    }
++    this.share()
++  }
++
++  private share() {
++    for (const attribute of [this.matrices, this.colors, this.fades])
++      attribute.setUsage(THREE.DynamicDrawUsage)
++    for (const mesh of this.meshes) {
++      mesh.instanceMatrix = this.matrices
++      mesh.instanceColor = this.colors
++      mesh.geometry.setAttribute('standFade', this.fades)
++    }
++  }
++
++  private widen() {
++    const held = [this.matrices, this.colors, this.fades]
++    const [matrices, colors, fades] = held.map((attribute) => {
++      const array = new Float32Array(attribute.array.length * 2)
++      array.set(attribute.array)
++      return new THREE.InstancedBufferAttribute(array, attribute.itemSize)
++    })
++    if (!matrices || !colors || !fades) return
++    for (const mesh of this.meshes) mesh.dispose()
++    this.matrices = matrices
++    this.colors = colors
++    this.fades = fades
++    this.share()
++  }
++
++  push(tree: StandTree, scale: number, z: number, fade: number) {
++    if (this.count >= this.fades.count) this.widen()
++    const at = this.count++
++    const m = this.matrices.array
++    const o = at * 16
++    const { spread, rise } = standPlan.crushed
++    const flat = tree.crushed ? scale * spread : scale
++    const wide = flat * tree.wide
++    const deep = flat * tree.deep
++    const cos = Math.cos(tree.yaw)
++    const sin = Math.sin(tree.yaw)
++    m[o] = cos * wide
++    m[o + 1] = 0
++    m[o + 2] = -sin * wide
++    m[o + 3] = 0
++    m[o + 4] = 0
++    m[o + 5] = tree.crushed ? scale * rise : scale
++    m[o + 6] = 0
++    m[o + 7] = 0
++    m[o + 8] = sin * deep
++    m[o + 9] = 0
++    m[o + 10] = cos * deep
++    m[o + 11] = 0
++    m[o + 12] = tree.x
++    m[o + 13] = tree.ground - standPlan.recess
++    m[o + 14] = z
++    m[o + 15] = 1
++    const c = this.colors.array
++    c[at * 3] = tree.red
++    c[at * 3 + 1] = tree.green
++    c[at * 3 + 2] = tree.blue
++    this.fades.array[at] = fade
++  }
++
++  settle() {
++    for (const attribute of [this.matrices, this.colors, this.fades]) {
++      attribute.clearUpdateRanges()
++      if (!this.count) continue
++      attribute.addUpdateRange(0, this.count * attribute.itemSize)
++      attribute.needsUpdate = true
++    }
++    for (const mesh of this.meshes) {
++      mesh.count = this.depth ? 0 : this.count
++      mesh.visible = this.count > 0
++    }
++  }
++
++  dispose() {
++    for (const mesh of this.meshes) {
++      mesh.removeFromParent()
++      mesh.dispose()
++      mesh.geometry.dispose()
++    }
++  }
++}
++
++export interface FarRank {
++  mesh: THREE.InstancedMesh
++  begin(): void
++  push(tree: StandTree, z: number, fade: number): void
++  settle(): void
++  dispose(): void
++}
++
++export interface StandLook {
++  wood: THREE.Material
++  leaves: THREE.Material
++  woodDepth: THREE.Material
++  leavesDepth: THREE.Material
++}
++
++export class TreeStand {
++  group = new THREE.Group()
++  private stocks = new Map<string, Stock>()
++  private ranks: Rank[][] = []
++  private shades: Rank[][] = []
++  private frustum = new THREE.Frustum()
++  private view = new THREE.Matrix4()
++  private box = new THREE.Box3()
++  private anchor = 0
++  private beat = 0
++  tally = { trees: 0, shadows: 0, triangles: 0, shadowTriangles: 0 }
++
++  constructor(
++    public models: readonly TreeModel[],
++    look: StandLook,
++    bare = false,
++    private cards: FarRank | null = null,
++  ) {
++    this.group.name = 'tree-stand'
++    if (cards) this.group.add(cards.mesh)
++    for (const model of models) {
++      const leafless = bare && !model.evergreen
++      const parts = (level: number) => {
++        const made = model.levels[level]
++        if (!made) return []
++        return [
++          ...(made.wood ? [{ geometry: made.wood, material: look.wood }] : []),
++          ...(leafless ? [] : [{ geometry: made.leaves, material: look.leaves }]),
++        ]
++      }
++      const depths = (level: number) => [
++        ...(model.levels[level]?.wood ? [look.woodDepth] : []),
++        look.leavesDepth,
++      ]
++      this.ranks.push(model.levels.map((_, level) => new Rank(this.group, parts(level), null)))
++      this.shades.push([1, 2].map((level) => new Rank(this.group, parts(level), depths(level))))
++    }
++  }
++
++  put(key: string, trees: readonly StandTree[]) {
++    let far = 0
++    for (const { model } of trees) {
++      const made = this.models[model]
++      if (made) far = Math.max(far, reachOf(made))
++    }
++    this.stocks.set(key, { far, cells: cellsOf(trees) })
++  }
++
++  drop(key: string) {
++    this.stocks.delete(key)
++  }
++
++  update(
++    camera: THREE.Camera,
++    x: number,
++    s: number,
++    origin: number,
++    now = performance.now() / 1000,
++  ) {
++    this.beat++
++    this.cards?.begin()
++    camera.updateMatrixWorld()
++    this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
++    this.frustum.setFromProjectionMatrix(this.view)
++    const eyeX = camera.matrixWorld.elements[12] ?? 0
++    const eyeS = origin - (camera.matrixWorld.elements[14] ?? 0)
++    this.anchor = Math.round(eyeS / 256) * 256
++    this.group.position.z = -this.anchor
++    for (const ranks of [...this.ranks, ...this.shades]) for (const rank of ranks) rank.count = 0
++    const half = standPlan.cell / 2 + standPlan.pad
++    const { reach } = standPlan.tree.shadow
++    for (const { far, cells } of this.stocks.values())
++      for (const cell of cells) {
++        const away = Math.hypot(cell.x - eyeX, cell.s - eyeS) - half * Math.SQRT2
++        if (away > far) continue
++        const shaded = Math.hypot(cell.x - x, cell.s - s) - half * Math.SQRT2 < reach
++        this.box.min.set(cell.x - half, cell.low - 1, origin - cell.s - half)
++        this.box.max.set(cell.x + half, cell.high + 1, origin - cell.s + half)
++        const seen = away < standPlan.around || this.frustum.intersectsBox(this.box)
++        if (!seen && !shaded) continue
++        for (const tree of cell.trees) {
++          const model = this.models[tree.model]
++          if (!model) continue
++          const { edges, shadow } = planOf(model)
++          const scale = tree.height / model.height
++          const z = this.anchor - tree.s
++          if (seen) {
++            const distance = Math.hypot(tree.x - eyeX, tree.s - eyeS)
++            const share = swapShare(tree, (held) => levelAt(distance, edges, held), now, this.beat)
++            if (distance < reachOf(model)) {
++              if (share > 0) this.draw(tree, tree.level ?? 0, scale, z, share)
++              if (tree.leaving !== undefined) this.draw(tree, tree.leaving, scale, z, share - 1)
++            }
++          }
++          if (!shaded) continue
++          const near = Math.hypot(tree.x - x, tree.s - s)
++          if (near < shadow.reach)
++            this.shades[tree.model]?.[near < shadow.fine ? 0 : 1]?.push(tree, scale, z, 1)
++        }
++      }
++    this.settle()
++  }
++
++  private draw(tree: StandTree, level: number, scale: number, z: number, fade: number) {
++    const rank = this.ranks[tree.model]?.[level]
++    if (rank) rank.push(tree, scale, z, fade)
++    else if (this.models[tree.model]?.family !== 'shrub') this.cards?.push(tree, z, fade)
++  }
++
++  private settle() {
++    this.cards?.settle()
++    const { tally } = this
++    tally.trees = tally.shadows = tally.triangles = tally.shadowTriangles = 0
++    const size = (rank: Rank) =>
++      rank.meshes.reduce((sum, mesh) => sum + (mesh.geometry.index?.count ?? 0) / 3, 0) * rank.count
++    for (const rank of this.ranks.flat()) {
++      rank.settle()
++      tally.trees += rank.count
++      tally.triangles += size(rank)
++    }
++    for (const rank of this.shades.flat()) {
++      rank.settle()
++      tally.shadows += rank.count
++      tally.shadowTriangles += size(rank)
++    }
++  }
++
++  dispose() {
++    this.cards?.dispose()
++    for (const rank of [...this.ranks.flat(), ...this.shades.flat()]) rank.dispose()
++    this.stocks.clear()
++  }
++}
+diff --git a/src/game/woodland.ts b/src/game/woodland.ts
+index 3f6f5189..53fdbc12 100644
+--- a/src/game/woodland.ts
++++ b/src/game/woodland.ts
+@@ -1,6 +1,7 @@
+ import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
+ import { keptClear } from './garages'
+ import { landscapeProfiles } from './landscapes'
++import { roadPoint } from './road'
+ import { clearBushes, clearCrowns } from './road-clearance'
+ import { shrubFormAt, shrubForms } from './shrub-forms'
+ import { clamp, type Landscape, random, shoreHeight, type World } from './world'
+@@ -161,7 +162,8 @@ export function woodlandTrees(
+   if (!woodland) return trees
+   const seed = world.settings.seed
+   const crowns = woodland.crowns ?? stockCrowns
+-  const { cell, jitter } = woodlandLattice
++  const cell = woodland.cell ?? woodlandLattice.cell
++  const jitter = (cell * woodlandLattice.jitter) / woodlandLattice.cell
+   const lastRow = Math.ceil((near + length) / cell)
+   const lastColumn = Math.ceil((left + width) / cell)
+   for (let row = Math.floor(near / cell); row < lastRow; row++) {
+@@ -174,7 +176,16 @@ export function woodlandTrees(
+       const coverage = woodlandCoverage(x, s, seed, world.settings.landscape)
+       const clump = gathered(standClump(x, s, seed), woodland.gather)
+       const stand = coverage * standClearing(x, s, seed)
+-      if (rng() > stand * Math.min(1, clump)) continue
++      const inland = woodland.edge
++        ? clamp(
++            (Math.abs(x - world.road(s).x) - woodland.edge.reach[0]) /
++              (woodland.edge.reach[1] - woodland.edge.reach[0]),
++            0,
++            1,
++          )
++        : 1
++      const open = (least = 1) => least + (1 - least) * inland
++      if (rng() > stand * Math.min(1, clump) * open(woodland.edge?.keep)) continue
+       const surface = world.surface(x, s)
+       if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > 1.1) continue
+       if (besideSheer(world, x, s, surface.height)) continue
+@@ -183,7 +194,9 @@ export function woodlandTrees(
+         rng() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
+       )
+         continue
+-      const evergreen = clamp(woodland.evergreen + noise(x, s, 74, seed + 317) * 0.24, 0, 1)
++      const evergreen =
++        clamp(woodland.evergreen + noise(x, s, 74, seed + 317) * 0.24, 0, 1) *
++        open(woodland.edge?.evergreen)
+       const exposure =
+         profile.treeLine === null ? 1 : clamp((profile.treeLine - surface.height) / 80, 0.62, 1)
+       const age = standAge(x, s, seed)
+@@ -237,7 +250,73 @@ export function woodlandTrees(
+       plant(beside, under, grown(thicket.under * age), rng())
+     }
+   }
+-  return clearCrowns(world, trees)
++  const over = overhangTrees(world, left, near, width, length)
++  const { apart } = overhangLayout
++  const behind = over.length
++    ? trees.filter((tree) =>
++        over.every((tall) => Math.hypot(tall.x - tree.x, tall.s - tree.s) > apart),
++      )
++    : trees
++  return clearCrowns(world, [...over, ...behind])
++}
++
++export const overhangLayout = {
++  every: 9.5,
++  jitter: 5,
++  deep: [0.15, 1.7],
++  height: [17, 24],
++  slender: 0.42,
++  apart: 3.4,
++  wood: 0.35,
++  slope: 1.1,
++} as const
++
++export function overhangTrees(
++  world: World,
++  left: number,
++  near: number,
++  width: number,
++  length: number,
++) {
++  const trees: WoodlandTree[] = []
++  const { landscape, seed } = world.settings
++  const woodland = landscapeProfiles[landscape].woodland
++  if (!woodland?.overhang) return trees
++  const { every, jitter, deep, height, slender, wood, slope } = overhangLayout
++  const crowns = woodland.crowns ?? stockCrowns
++  for (let slot = Math.floor(near / every) - 1; slot <= Math.ceil((near + length) / every); slot++)
++    for (const side of [-1, 1]) {
++      const rng = random(Math.imul(slot, 73856093) ^ Math.imul(side + 2, 19349663) ^ (seed + 4481))
++      const along = (slot + 0.5 + side * 0.25) * every + (rng() - 0.5) * jitter
++      const away = woodland.start + deep[0] + rng() * (deep[1] - deep[0])
++      const point = roadPoint(world.road(along), along, side * away)
++      const kept = rng() < woodland.overhang
++      const tall = height[0] + rng() * (height[1] - height[0])
++      const slim = rng() < slender
++      const variant = slim ? 5 : rng() < 0.6 ? 0 : 1
++      const spread = slim ? 0.42 + rng() * 0.13 : crowns[0] + rng() * (crowns[1] - crowns[0])
++      const yaw = rng() * Math.PI
++      const shade = 0.86 + rng() * 0.24
++      const { x, s } = point
++      if (!kept || x < left || x >= left + width || s < near || s >= near + length) continue
++      if (woodlandCoverage(x, s, seed, landscape, true) < wood) continue
++      const surface = world.surface(x, s)
++      if (surface.height < 0.7 || Math.hypot(surface.slopeX, surface.slopeS) > slope) continue
++      if (besideSheer(world, x, s, surface.height)) continue
++      trees.push({
++        variant,
++        x,
++        s,
++        ground: surface.height,
++        height: tall,
++        width: tall * spread,
++        yaw,
++        shade,
++        slopeX: surface.slopeX,
++        slopeS: surface.slopeS,
++      })
++    }
++  return trees
+ }
+ 
+ export function woodlandUnderstory(

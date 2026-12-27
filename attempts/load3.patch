@@ -1,0 +1,382 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 0c70bbd6..a4517513 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -95,6 +95,8 @@ import {
+ } from './graphics'
+ import { dropLight, meltSeconds, wiperLayout } from './grime'
+ import { farMurk, farThin, farVeil } from './ground'
++import { GroundDrafts } from './ground-drafts'
++import { groundLayout } from './ground-grid'
+ import { railLook } from './guard-rail'
+ import { beamBlocked, beamWanted } from './high-beam'
+ import { HoodGauge } from './hood'
+@@ -169,7 +171,7 @@ import { snowCover, snowLies } from './snow'
+ import { SoftwareAntialias } from './software-antialias'
+ import { specimens } from './specimens'
+ import { keepBumpsFinite } from './steady-bump'
+-import { brushKept, Terrain } from './terrain'
++import { brushKept, primedTiles, Terrain, terrainColors } from './terrain'
+ import { Traffic, trafficLayout } from './traffic'
+ import type { TrafficVoice } from './traffic-sound'
+ import { treePooling } from './tree-pool'
+@@ -741,6 +743,14 @@ export class RoadEngine {
+     this.physics = new CarPhysics(this.world)
+     if (this.physics.drivingOffset) this.physics.reset(this.physics.s, this.physics.drivingOffset)
+     this.physics.wall = this.frontier.restart(this.physics.s)
++    const tones = terrainColors(this.settings)
++    const drafts = new GroundDrafts(
++      this.settings,
++      primedTiles(this.physics.s),
++      groundLayout.fullRows,
++      tones.base,
++      tones.light,
++    )
+     this.closure = new RoadClosure(this.world)
+     this.scene.add(this.closure.group)
+     this.minimap = new Minimap(this.world)
+@@ -777,6 +787,7 @@ export class RoadEngine {
+     this.water = new Water(this.scene, (x, s) => this.world.height(x, s))
+     this.terrain = new Terrain(this.scene, this.world, budget.detail, budget.software, this.limited)
+     this.terrain.wallAt = () => this.physics.wall
++    this.terrain.drafts = drafts
+     if (!budget.software) {
+       this.life = new Life(this.world)
+       this.cast = new Cast()
+diff --git a/src/game/ground-draft.ts b/src/game/ground-draft.ts
+new file mode 100644
+index 00000000..634fc1d0
+--- /dev/null
++++ b/src/game/ground-draft.ts
+@@ -0,0 +1,64 @@
++import * as THREE from 'three'
++import type { Settings } from './world'
++
++const groundShape = [
++  'landscape',
++  'season',
++  'seed',
++  'roadMode',
++  'roadWidth',
++  'roadWear',
++  'weather',
++  'daylight',
++] as const
++export type GroundShape = Pick<Settings, (typeof groundShape)[number]>
++
++export function shapeOf(settings: Settings): GroundShape {
++  return Object.fromEntries(groundShape.map((key) => [key, settings[key]])) as GroundShape
++}
++
++export function sameShape(shape: GroundShape, settings: Settings) {
++  return groundShape.every((key) => shape[key] === settings[key])
++}
++
++export interface GroundDraft {
++  id: number
++  rows: number
++  attributes: [name: string, values: Float32Array, size: number][]
++  index: Uint16Array | Uint32Array
++}
++
++export interface GroundOrder {
++  settings: Settings
++  ids: number[]
++  rows: number
++  base: number[]
++  light: number[]
++}
++
++export function packGround(id: number, rows: number, geometry: THREE.BufferGeometry): GroundDraft {
++  const index = geometry.getIndex()
++  if (!index) throw new Error('Ground geometry has no index')
++  return {
++    id,
++    rows,
++    attributes: Object.entries(geometry.attributes).map(([name, attribute]) => [
++      name,
++      attribute.array as Float32Array,
++      attribute.itemSize,
++    ]),
++    index: index.array as Uint16Array | Uint32Array,
++  }
++}
++
++export function draftBuffers(draft: GroundDraft) {
++  return [draft.index.buffer, ...draft.attributes.map(([, values]) => values.buffer)]
++}
++
++export function unpackGround(draft: GroundDraft) {
++  const geometry = new THREE.BufferGeometry()
++  for (const [name, values, size] of draft.attributes)
++    geometry.setAttribute(name, new THREE.BufferAttribute(values, size))
++  geometry.setIndex(new THREE.BufferAttribute(draft.index, 1))
++  return geometry
++}
+diff --git a/src/game/ground-drafts.test.ts b/src/game/ground-drafts.test.ts
+new file mode 100644
+index 00000000..3db40610
+--- /dev/null
++++ b/src/game/ground-drafts.test.ts
+@@ -0,0 +1,56 @@
++import { describe, expect, test } from 'bun:test'
++import { groundGeometry } from './ground'
++import { GroundDrafts } from './ground-drafts'
++import { groundLayout } from './ground-grid'
++import { primedTiles, terrainColors } from './terrain'
++import { defaults, type Settings, World } from './world'
++
++const scenes: Partial<Settings>[] = [
++  { landscape: 'alpine' },
++  { landscape: 'fjord' },
++  { landscape: 'alpine', season: 'winter' },
++]
++
++const bits = (array: ArrayLike<number> & { buffer: ArrayBufferLike }) =>
++  Array.from(new Uint8Array(array.buffer))
++
++describe('ground drafts', () => {
++  for (const scene of scenes)
++    test(`the worker builds the same ground as the main thread in ${scene.landscape} ${scene.season ?? 'summer'}`, async () => {
++      const settings = { ...defaults, ...scene }
++      const ids = primedTiles(4417)
++      const { base, light } = terrainColors(settings)
++      const drafts = new GroundDrafts(settings, ids, groundLayout.fullRows, base, light)
++      const world = new World(settings)
++      for (const id of ids) {
++        let drafted = drafts.take(id, groundLayout.fullRows, settings)
++        for (let wait = 0; !drafted && wait < 400; wait++) {
++          await Bun.sleep(25)
++          drafted = drafts.take(id, groundLayout.fullRows, settings)
++        }
++        if (!drafted) throw new Error(`No draft for tile ${id}`)
++        const built = groundGeometry(world, id * groundLayout.tileLength, base, light)
++        expect(Object.keys(drafted.attributes)).toEqual(Object.keys(built.attributes))
++        for (const name of Object.keys(built.attributes)) {
++          const ours = drafted.getAttribute(name)
++          const theirs = built.getAttribute(name)
++          expect(ours.itemSize).toBe(theirs.itemSize)
++          expect(ours.array.constructor).toBe(theirs.array.constructor)
++          expect(bits(ours.array as Float32Array)).toEqual(bits(theirs.array as Float32Array))
++        }
++        expect(drafted.index?.array.constructor).toBe(built.index?.array.constructor)
++        expect(Array.from(drafted.index?.array ?? [])).toEqual(Array.from(built.index?.array ?? []))
++      }
++      drafts.dispose()
++    }, 60000)
++
++  test('a draft is dropped when the ground settings changed', async () => {
++    const settings = { ...defaults, landscape: 'alpine' as const }
++    const { base, light } = terrainColors(settings)
++    const [id = 0] = primedTiles(4417)
++    const drafts = new GroundDrafts(settings, [id], groundLayout.fullRows, base, light)
++    await Bun.sleep(3000)
++    expect(drafts.take(id, groundLayout.fullRows, { ...settings, season: 'winter' })).toBeNull()
++    drafts.dispose()
++  }, 60000)
++})
+diff --git a/src/game/ground-drafts.ts b/src/game/ground-drafts.ts
+new file mode 100644
+index 00000000..015b31b1
+--- /dev/null
++++ b/src/game/ground-drafts.ts
+@@ -0,0 +1,87 @@
++import type * as THREE from 'three'
++import {
++  type GroundDraft,
++  type GroundOrder,
++  type GroundShape,
++  sameShape,
++  shapeOf,
++  unpackGround,
++} from './ground-draft'
++import type { Settings } from './world'
++
++let warm: Worker | null = null
++
++function groundWorker() {
++  return new Worker(new URL('./ground-worker.ts', import.meta.url), { type: 'module' })
++}
++
++export function warmGround() {
++  if (warm || typeof Worker === 'undefined') return
++  try {
++    warm = groundWorker()
++  } catch {
++    warm = null
++  }
++}
++
++export class GroundDrafts {
++  private drafts = new Map<number, GroundDraft>()
++  private worker: Worker | null = null
++  private shape: GroundShape
++
++  constructor(
++    settings: Settings,
++    ids: number[],
++    rows: number,
++    base: THREE.Color,
++    light: THREE.Color,
++  ) {
++    this.shape = shapeOf(settings)
++    if (typeof Worker === 'undefined') return
++    let worker: Worker
++    try {
++      worker = warm ?? groundWorker()
++    } catch {
++      return
++    } finally {
++      warm = null
++    }
++    let waiting = ids.length
++    worker.onmessage = (event: MessageEvent<GroundDraft>) => {
++      if (this.worker !== worker) return
++      this.drafts.set(event.data.id, event.data)
++      if (--waiting === 0) this.stop()
++    }
++    worker.onerror = (event) => {
++      event.preventDefault()
++      this.stop()
++    }
++    this.worker = worker
++    const order: GroundOrder = {
++      settings: { ...settings },
++      ids,
++      rows,
++      base: base.toArray(),
++      light: light.toArray(),
++    }
++    worker.postMessage(order)
++  }
++
++  take(id: number, rows: number, settings: Settings) {
++    const draft = this.drafts.get(id)
++    if (!draft) return null
++    this.drafts.delete(id)
++    if (draft.rows !== rows || !sameShape(this.shape, settings)) return null
++    return unpackGround(draft)
++  }
++
++  private stop() {
++    this.worker?.terminate()
++    this.worker = null
++  }
++
++  dispose() {
++    this.stop()
++    this.drafts.clear()
++  }
++}
+diff --git a/src/game/ground-worker.ts b/src/game/ground-worker.ts
+new file mode 100644
+index 00000000..862935ad
+--- /dev/null
++++ b/src/game/ground-worker.ts
+@@ -0,0 +1,20 @@
++import * as THREE from 'three'
++import { groundGeometry } from './ground'
++import { draftBuffers, type GroundOrder, packGround } from './ground-draft'
++import { groundLayout } from './ground-grid'
++import { World } from './world'
++
++addEventListener('message', (event: MessageEvent<GroundOrder>) => {
++  const { settings, ids, rows } = event.data
++  const world = new World(settings)
++  const base = new THREE.Color().fromArray(event.data.base)
++  const light = new THREE.Color().fromArray(event.data.light)
++  for (const id of ids) {
++    const draft = packGround(
++      id,
++      rows,
++      groundGeometry(world, id * groundLayout.tileLength, base, light, rows),
++    )
++    postMessage(draft, { transfer: draftBuffers(draft) })
++  }
++})
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index 241c9e86..84cc2050 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -51,6 +51,7 @@ import {
+   meadowNoise,
+   vergeStart,
+ } from './ground'
++import type { GroundDrafts } from './ground-drafts'
+ import { groundLayout } from './ground-grid'
+ import { GroundSampler } from './ground-sample'
+ import { guardRailMaterial, guardRails } from './guard-rail'
+@@ -151,7 +152,7 @@ export const palettes = {
+   autumn: { grass: '#a69a64', light: '#c9b77a', tree: '#ad703b', shrub: '#b58d43' },
+   winter: { grass: '#d7dfdc', light: '#edf0e7', tree: '#6f8176', shrub: '#9bada2' },
+ }
+-function terrainColors(settings: Settings) {
++export function terrainColors(settings: Settings) {
+   const palette = palettes[settings.season]
+   const ground = groundTones(settings)
+   return {
+@@ -186,6 +187,13 @@ function viewLayouts(quality: Settings['quality'], software: boolean) {
+ 
+ export const foresight = { reach: 6000, budget: 1.5 }
+ 
++export function primedTiles(s: number) {
++  const current = Math.floor(s / groundLayout.tileLength)
++  const ids: number[] = []
++  for (let id = current - 2; id <= current + 1 + tileStreaming.lead; id++) ids.push(id)
++  return ids
++}
++
+ export const tileStreaming = {
+   lead: 2,
+   budget: 3,
+@@ -276,6 +284,7 @@ export class Terrain {
+   unhurried = false
+   private softs = new Map<number, Soft[]>()
+   builds = new Map<number, TileBuild>()
++  drafts: GroundDrafts | null = null
+   retired: THREE.Group[] = []
+   materials: THREE.Material[] = []
+   sharedGeometries: THREE.BufferGeometry[] = []
+@@ -666,9 +675,11 @@ export class Terrain {
+     const { base, light } = terrainColors(settings)
+     this.roadSurface.uniforms.roadVerge.value.copy(base)
+     const color = new THREE.Color()
++    const drafted = this.drafts?.take(id, rows, settings) ?? null
+     const ground = this.addMesh(
+       group,
+-      yield* groundRows(this.world, start, base, light, rows, tileStreaming.groundBatch),
++      drafted ??
++        (yield* groundRows(this.world, start, base, light, rows, tileStreaming.groundBatch)),
+       this.grassMaterial,
+     )
+     ground.name = 'ground'
+@@ -1608,6 +1619,8 @@ export class Terrain {
+     }
+   }
+   dispose() {
++    this.drafts?.dispose()
++    this.drafts = null
+     this.clear()
+     if (this.meadow) {
+       this.scene.remove(this.meadow.mesh)
+diff --git a/src/useDrive.ts b/src/useDrive.ts
+index 6dea41b0..f5e6d860 100644
+--- a/src/useDrive.ts
++++ b/src/useDrive.ts
+@@ -16,6 +16,7 @@ import { nextDriveMode } from './game/drive-modes'
+ import { RoadEngine } from './game/engine'
+ import { reachableSpeed } from './game/engines'
+ import type { GarageJob } from './game/garage-session'
++import { warmGround } from './game/ground-drafts'
+ import { hudCards } from './game/hud-cards'
+ import { nextJourney } from './game/journeys'
+ import { LifetimeStore, Odometer } from './game/odometer'
+@@ -26,6 +27,8 @@ import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
+ import { defaults, type Settings } from './game/world'
+ import { TelemetryStore } from './telemetry'
+ 
++if (typeof window !== 'undefined') warmGround()
++
+ const cacheFill = { delay: 20000, patience: 30000 }
+ 
+ function ask(worker: ServiceWorker, message: object) {

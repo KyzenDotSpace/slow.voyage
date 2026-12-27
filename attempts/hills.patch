@@ -1,0 +1,1227 @@
+diff --git a/bun.lock b/bun.lock
+index 1087edae..fdf3a723 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -10,6 +10,7 @@
+         "@tanstack/react-router": "^1.170.46",
+         "@tanstack/react-start": "^1.169.4",
+         "lucide-react": "^1.66.0",
++        "meshoptimizer": "1.1.1",
+         "n8ao": "^2.1.0",
+         "postprocessing": "^6.39.6",
+         "react": "^19.3.1",
+diff --git a/src/game/anchoring.test.ts b/src/game/anchoring.test.ts
+index bc83a3e5..8f0fdc14 100644
+--- a/src/game/anchoring.test.ts
++++ b/src/game/anchoring.test.ts
+@@ -172,7 +172,7 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
+     const geometry = new THREE.BoxGeometry()
+     const material = new THREE.MeshStandardMaterial()
+     const model = {
+-      parts: [{ geometry, material }],
++      parts: [{ geometry, light: geometry, material }],
+       rock: true,
+       leafy: false,
+       glow: 1,
+@@ -194,16 +194,24 @@ describe('long-lived instance pools re-anchor without moving anything', () => {
+       { kind: 'stone', x: -6, s: 1300.25, yaw: 1.1, size: 2, radius: 1, rise: 0.8 },
+     ]
+     boulders.add(placed, () => 0, 'near')
+-    const where = () => {
+-      scene.updateMatrixWorld()
+-      const mesh = boulders.group.children[0] as THREE.InstancedMesh
+-      const matrix = new THREE.Matrix4()
+-      return placed.map((_, index) => {
+-        mesh.getMatrixAt(index, matrix)
+-        matrix.premultiply(mesh.matrixWorld)
+-        return -matrix.elements[14]
++    const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
++    const sun = new THREE.DirectionalLight()
++    const matrix = new THREE.Matrix4()
++    const where = () =>
++      placed.map(({ x, s }) => {
++        camera.position.set(x, 1, 10 - s)
++        sun.target.position.set(x, 0, -s)
++        sun.position.set(x - 90, 110, -s - 80)
++        boulders.sort(camera, sun)
++        scene.updateMatrixWorld()
++        const [mesh] = boulders.pictured.children as THREE.InstancedMesh[]
++        const found = Array.from({ length: mesh?.count ?? 0 }, (_, index) => {
++          mesh?.getMatrixAt(index, matrix)
++          if (mesh) matrix.premultiply(mesh.matrixWorld)
++          return -matrix.elements[14]
++        })
++        return found.find((at) => Math.abs(at - s) < 1) ?? Number.NaN
+       })
+-    }
+     expect(where()).toEqual([900, 1300.25])
+     for (const s of [3000, 70_000, far]) {
+       boulders.follow(s)
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index b8fa1549..c26214d2 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -1,11 +1,14 @@
+ import * as THREE from 'three'
+ import type { ObstacleMaterial } from './collision'
+ import { fault, latticeValue } from './field'
++import type { Horizon } from './horizon'
+ import { type Landscape, landscapeProfiles } from './landscapes'
++import { lightened, simplifierReady } from './light-model'
+ import { nextOrigin } from './origin'
+ import { roadCoordinates, roadPoint } from './road'
+ import { clearStones } from './road-clearance'
+ import type { FloraGroup, RoadsideKind } from './scenes/scene'
++import { shadowLayer } from './shadow-layer'
+ import { snowLies } from './snow'
+ import { type Specimen, withFades } from './specimens'
+ import { StaticGroup } from './static-group'
+@@ -665,7 +668,7 @@ export function planBoulders(world: World, start: number, length: number, rng: (
+ }
+ 
+ interface PlantModel {
+-  parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[]
++  parts: { geometry: THREE.BufferGeometry; light: THREE.BufferGeometry; material: THREE.Material }[]
+   rock: boolean
+   leafy: boolean
+   glow: number
+@@ -677,15 +680,109 @@ export type StoneBand = 'near' | 'loose' | 'ahead' | 'behind'
+ 
+ interface Pool {
+   model: PlantModel
+-  band: StoneBand
+-  meshes: THREE.InstancedMesh[]
++  band: 'standing' | 'loose'
++  matrices: THREE.InstancedBufferAttribute
++  drawn: Drawn[]
+   slots: { index: number }[]
+   capacity: number
++  girth: number
++  sorted: boolean
++}
++
++interface Drawn {
++  share: 'all' | 'close' | 'apart' | 'shadow' | 'mirrored'
++  count: number
++  matrices: THREE.InstancedBufferAttribute
++  meshes: THREE.InstancedMesh[]
++}
++
++export const plantDetail = {
++  reach: 45,
++  step: 6,
++  turn: 0.14,
++  shade: 75,
++  mirror: 120,
++  lens: Math.tan(Math.PI / 6),
++}
++
++class PlantSight {
++  eye = new THREE.Vector3()
++  ahead = new THREE.Vector3()
++  centre = new THREE.Vector3()
++  toward = new THREE.Vector3()
++  across = new THREE.Vector3()
++  upward = new THREE.Vector3()
++  lens = 0
++  aspect = 0
++  shade = 0
++  private look = new THREE.Vector3()
++  private ray = new THREE.Vector3()
++  private at = new THREE.Vector3()
++  private sin = 0
++  private cos = 1
++  aim(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) {
++    const { step, turn } = plantDetail
++    const look = this.look.set(0, 0, -1).applyQuaternion(camera.quaternion)
++    const ray = this.ray.copy(sun.position).sub(sun.target.position).normalize()
++    const lens = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2)
++    const shade = Math.max(sun.shadow.camera.right, plantDetail.shade)
++    if (
++      this.lens === lens &&
++      this.aspect === camera.aspect &&
++      this.shade === shade &&
++      this.eye.distanceTo(camera.position) < step &&
++      this.centre.distanceTo(sun.target.position) < step &&
++      this.ahead.dot(look) > Math.cos(turn) &&
++      this.toward.dot(ray) > Math.cos(step / (shade * 4))
++    )
++      return false
++    this.lens = lens
++    this.aspect = camera.aspect
++    this.shade = shade
++    this.eye.copy(camera.position)
++    this.centre.copy(sun.target.position)
++    this.ahead.copy(look)
++    this.toward.copy(ray)
++    this.across.set(ray.z, 0, -ray.x).normalize()
++    this.upward.crossVectors(ray, this.across)
++    const half = Math.min(Math.PI / 2, Math.atan(lens * Math.hypot(1, camera.aspect)) + turn)
++    this.sin = Math.sin(half)
++    this.cos = Math.cos(half)
++    return true
++  }
++  sees(x: number, y: number, z: number, girth: number) {
++    const at = this.at.set(x, y, z).sub(this.eye)
++    const along = at.dot(this.ahead)
++    const aside = Math.sqrt(Math.max(0, at.lengthSq() - along * along))
++    return aside * this.cos - along * this.sin < girth + plantDetail.step
++  }
++  near() {
++    return this.at.length() < (plantDetail.reach * plantDetail.lens) / this.lens
++  }
++  shades(x: number, y: number, z: number, girth: number) {
++    const at = this.at.set(x, y, z).sub(this.centre)
++    const reach = this.shade + girth + plantDetail.step * 2
++    return Math.abs(at.dot(this.across)) < reach && Math.abs(at.dot(this.upward)) < reach
++  }
++  mirrors() {
++    return this.at.length() < plantDetail.mirror
++  }
++}
++
++function matricesFor(capacity: number) {
++  const matrices = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 16), 16)
++  return matrices.setUsage(THREE.DynamicDrawUsage)
+ }
+ 
+ export class Boulders {
++  private sight = new PlantSight()
++  private hills: Horizon | null = null
++  private hillsSeen = 0
++  private along = 0
+   group = new StaticGroup()
+-  private pools = new Map<PlantModel, Map<StoneBand, Pool>>()
++  pictured = new THREE.Group()
++  mirrored = new THREE.Group()
++  private pools = new Map<PlantModel, Map<Pool['band'], Pool>>()
+   private looseLooks = new Map<THREE.Material, THREE.Material>()
+   private models = new Map<RoadsideKind, PlantModel | null>()
+   private files = new Map<string, Promise<THREE.Object3D>>()
+@@ -705,6 +802,8 @@ export class Boulders {
+   anchor = 0
+   ready: Promise<void> = Promise.resolve()
+   constructor(landscape: Landscape, season: Season) {
++    this.group.add(this.pictured, this.mirrored)
++    this.mirrored.visible = false
+     this.use(landscape, season)
+   }
+   use(landscape: Landscape, season: Season) {
+@@ -751,7 +850,7 @@ export class Boulders {
+     return file
+   }
+   private async load(kind: RoadsideKind) {
+-    const scene = await this.fetched(kind.url)
++    const [scene] = await Promise.all([this.fetched(kind.url), simplifierReady])
+     if (this.models.has(kind)) return
+     const rock = kind.rock === true
+     const glow = kind.glow ?? 1
+@@ -787,7 +886,7 @@ export class Boulders {
+           material.color.setScalar(glow * plantLook.level)
+         }
+       }
+-      parts.push({ geometry, material })
++      parts.push({ geometry, light: geometry, material })
+     })
+     if (!parts.length) {
+       this.models.set(kind, null)
+@@ -801,7 +900,10 @@ export class Boulders {
+           kind.url,
+           kind.solid * Math.max(box.max.x - box.min.x, box.max.z - box.min.z),
+         )
+-      else part.geometry.computeVertexNormals()
++      else {
++        part.geometry.computeVertexNormals()
++        part.light = lightened(part.geometry, kind.size[1])
++      }
+     }
+     if (!rock)
+       for (const part of parts)
+@@ -854,15 +956,75 @@ export class Boulders {
+     const shift = next - this.anchor
+     this.anchor = next
+     this.group.anchorAlong(next)
+-    for (const pair of this.pools.values())
+-      for (const pool of pair.values())
+-        for (const mesh of pool.meshes) {
+-          const values = mesh.instanceMatrix.array
+-          for (let slot = 0; slot < pool.slots.length; slot++)
+-            values[slot * 16 + 14] = (values[slot * 16 + 14] ?? 0) + shift
+-          mesh.instanceMatrix.needsUpdate = true
+-          mesh.boundingSphere = null
+-        }
++    for (const pool of this.everyPool()) {
++      const values = pool.matrices.array
++      for (let slot = 0; slot < pool.slots.length; slot++)
++        values[slot * 16 + 14] = (values[slot * 16 + 14] ?? 0) + shift
++      this.touch(pool)
++    }
++  }
++  private *everyPool() {
++    for (const pair of this.pools.values()) yield* pair.values()
++  }
++  private touch(pool: Pool) {
++    pool.sorted = false
++    pool.matrices.needsUpdate = true
++    for (const { share, meshes } of pool.drawn)
++      for (const mesh of meshes) {
++        mesh.boundingSphere = null
++        if (share === 'all') mesh.count = pool.slots.length
++      }
++  }
++  sort(
++    camera: THREE.PerspectiveCamera,
++    sun: THREE.DirectionalLight,
++    hills: Horizon | null = null,
++    along = 0,
++  ) {
++    const aimed = this.sight.aim(camera, sun)
++    const moved = aimed || (hills !== null && hills.revision !== this.hillsSeen)
++    this.hills = hills
++    this.along = along
++    this.hillsSeen = hills?.revision ?? 0
++    for (const pool of this.everyPool())
++      if (pool.band === 'standing' && (moved || !pool.sorted)) this.share(pool)
++  }
++  private share(pool: Pool) {
++    pool.sorted = true
++    const from = pool.matrices.array
++    const share = (name: Drawn['share']) => pool.drawn.find((drawn) => drawn.share === name)
++    const close = share('close')
++    const apart = share('apart') ?? close
++    const shadow = share('shadow')
++    const mirrored = share('mirrored')
++    for (const drawn of pool.drawn) drawn.count = 0
++    const put = (drawn: Drawn | undefined, at: number) => {
++      if (!drawn) return
++      const to = drawn.matrices.array
++      const start = drawn.count++ * 16
++      for (let value = 0; value < 16; value++) to[start + value] = from[at + value] ?? 0
++    }
++    for (let slot = 0; slot < pool.slots.length; slot++) {
++      const at = slot * 16
++      const x = from[at + 12] ?? 0
++      const y = from[at + 13] ?? 0
++      const z = (from[at + 14] ?? 0) - this.anchor
++      const girth = pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
++      if (this.sight.sees(x, y, z, girth) && !this.hills?.hidden(x, y, z + this.along, girth))
++        put(this.sight.near() ? close : apart, at)
++      if (this.sight.shades(x, y, z, girth)) put(shadow, at)
++      if (this.sight.mirrors()) put(mirrored, at)
++    }
++    for (const { count, matrices, meshes } of pool.drawn) {
++      for (const mesh of meshes) {
++        mesh.count = count
++        mesh.visible = count > 0
++      }
++      if (!count) continue
++      matrices.clearUpdateRanges()
++      matrices.addUpdateRange(0, count * 16)
++      matrices.needsUpdate = true
++    }
+   }
+   private placed(
+     boulder: Boulder,
+@@ -906,16 +1068,12 @@ export class Boulders {
+               (reach * 2),
+           }
+       const matrix = this.placed(boulder, model, ground(boulder.x, boulder.s), this.anchor, slope)
+-      const pool = this.pool(model, band)
++      const pool = this.pool(model, band === 'loose' ? 'loose' : 'standing')
+       const slot = { index: pool.slots.length }
+       if (slot.index >= pool.capacity) this.grow(pool)
+       pool.slots.push(slot)
+-      for (const mesh of pool.meshes) {
+-        mesh.setMatrixAt(slot.index, matrix)
+-        mesh.count = pool.slots.length
+-        mesh.instanceMatrix.needsUpdate = true
+-        mesh.boundingSphere = null
+-      }
++      matrix.toArray(pool.matrices.array, slot.index * 16)
++      this.touch(pool)
+       held.push([pool, slot])
+     }
+     return () => {
+@@ -925,18 +1083,10 @@ export class Boulders {
+           pool.slots[slot.index] = last
+           last.index = slot.index
+         }
+-        for (const mesh of pool.meshes) {
+-          mesh.count = pool.slots.length
+-          if (slot.index < mesh.count) {
+-            mesh.instanceMatrix.array.copyWithin(
+-              slot.index * 16,
+-              mesh.count * 16,
+-              (mesh.count + 1) * 16,
+-            )
+-            mesh.instanceMatrix.needsUpdate = true
+-            mesh.boundingSphere = null
+-          }
+-        }
++        const count = pool.slots.length
++        if (slot.index < count)
++          pool.matrices.array.copyWithin(slot.index * 16, count * 16, (count + 1) * 16)
++        this.touch(pool)
+       }
+     }
+   }
+@@ -962,7 +1112,7 @@ export class Boulders {
+       }
+     return meshes
+   }
+-  private pool(model: PlantModel, band: StoneBand) {
++  private pool(model: PlantModel, band: Pool['band']) {
+     let pair = this.pools.get(model)
+     if (!pair) {
+       pair = new Map()
+@@ -970,7 +1120,22 @@ export class Boulders {
+     }
+     let pool = pair.get(band)
+     if (!pool) {
+-      pool = { model, band, meshes: [], slots: [], capacity: 0 }
++      pool = {
++        model,
++        band,
++        matrices: matricesFor(0),
++        drawn: [],
++        slots: [],
++        capacity: 0,
++        girth: Math.max(
++          ...model.parts.map(({ geometry }) => {
++            if (!geometry.boundingSphere) geometry.computeBoundingSphere()
++            const ball = geometry.boundingSphere
++            return ball ? ball.radius + ball.center.length() : 0
++          }),
++        ),
++        sorted: false,
++      }
+       pair.set(band, pool)
+       this.grow(pool)
+     }
+@@ -978,25 +1143,49 @@ export class Boulders {
+   }
+   private grow(pool: Pool) {
+     const capacity = Math.max(32, pool.capacity * 2)
+-    const meshes = pool.model.parts.map((part, index) => {
+-      const material =
+-        pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
+-      const mesh = new THREE.InstancedMesh(part.geometry, material, capacity)
+-      const before = pool.meshes[index]
+-      if (before) {
+-        mesh.instanceMatrix.array.set(before.instanceMatrix.array)
+-        this.group.remove(before)
+-        before.dispose()
+-      }
+-      mesh.count = pool.slots.length
+-      mesh.castShadow = pool.band === 'near'
+-      mesh.receiveShadow = true
+-      mesh.frustumCulled = pool.band !== 'near'
+-      this.group.add(mesh)
+-      return mesh
+-    })
+-    pool.meshes = meshes
++    const matrices = matricesFor(capacity)
++    matrices.array.set(pool.matrices.array)
++    this.clear(pool)
++    pool.matrices = matrices
+     pool.capacity = capacity
++    const standing = pool.band === 'standing'
++    const draw = (
++      home: THREE.Group,
++      share: Drawn['share'],
++      own: THREE.InstancedBufferAttribute,
++      light: boolean,
++    ) => {
++      const drawn: Drawn = { share, count: 0, matrices: own, meshes: [] }
++      for (const part of pool.model.parts) {
++        const material =
++          pool.band === 'loose' && pool.model.rock ? this.looseLook(part.material) : part.material
++        const mesh = new THREE.InstancedMesh(light ? part.light : part.geometry, material, 0)
++        mesh.instanceMatrix = own
++        mesh.castShadow = share === 'shadow'
++        mesh.receiveShadow = share !== 'shadow'
++        mesh.frustumCulled = !standing
++        if (share === 'shadow') mesh.layers.set(shadowLayer)
++        home.add(mesh)
++        drawn.meshes.push(mesh)
++      }
++      pool.drawn.push(drawn)
++    }
++    if (standing) {
++      draw(this.pictured, 'close', matricesFor(capacity), false)
++      if (pool.model.parts.some(({ geometry, light }) => geometry !== light))
++        draw(this.pictured, 'apart', matricesFor(capacity), true)
++      draw(this.group, 'shadow', matricesFor(capacity), true)
++      draw(this.mirrored, 'mirrored', matricesFor(capacity), true)
++    } else draw(this.group, 'all', matrices, false)
++    this.group.refresh()
++    this.touch(pool)
++  }
++  private clear(pool: Pool) {
++    for (const { meshes } of pool.drawn.splice(0))
++      for (const mesh of meshes) {
++        mesh.removeFromParent()
++        mesh.dispose()
++      }
+   }
+   private looseLook(material: THREE.Material) {
+     let look = this.looseLooks.get(material)
+@@ -1012,13 +1201,13 @@ export class Boulders {
+     this.disposed = true
+     for (const look of this.looseLooks.values()) look.dispose()
+     this.looseLooks.clear()
+-    for (const pair of this.pools.values())
+-      for (const pool of pair.values()) for (const mesh of pool.meshes) mesh.dispose()
++    for (const pool of this.everyPool()) this.clear(pool)
+     this.pools.clear()
+     this.group.clear()
+     for (const model of this.models.values())
+       for (const part of model?.parts ?? []) {
+         part.geometry.dispose()
++        part.light.dispose()
+         for (const value of Object.values(part.material))
+           if (value instanceof THREE.Texture) value.dispose()
+         part.material.dispose()
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 6b7105b6..3f82274b 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -91,6 +91,7 @@ import { farMurk, farThin, farVeil } from './ground'
+ import { railLook } from './guard-rail'
+ import { beamBlocked, beamWanted } from './high-beam'
+ import { HoodGauge } from './hood'
++import { Horizon } from './horizon'
+ import { hudCards } from './hud-cards'
+ import {
+   beamGloom,
+@@ -142,6 +143,7 @@ import { AntilockRumble, ShuntRumble } from './rumble'
+ import { SeatedDriver } from './seated'
+ import { storage } from './settings'
+ import { fitShadowsToSurfaces } from './shadow-filter'
++import { shadowLayer } from './shadow-layer'
+ import { coveredLight, placeShelter, shelterLight, shelterLit, tunnelLamps } from './shelter'
+ import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
+ import { SimulationClock } from './simulation-clock'
+@@ -357,6 +359,7 @@ export class RoadEngine {
+   minimap: Minimap
+   water: Water
+   terrain: Terrain
++  hills: Horizon
+   car: VehicleModel
+   incoming: VehicleModel | null = null
+   audio = new DriveAudio()
+@@ -743,6 +746,7 @@ export class RoadEngine {
+     this.scene.fog = new THREE.FogExp2('#d3ddd2', 0.00095)
+     this.scene.add(this.ambient, this.sun, this.sun.target)
+     this.sun.castShadow = true
++    this.sun.shadow.camera.layers.enable(shadowLayer)
+     this.sun.shadow.camera.near = 1
+     this.sun.shadow.camera.far = 350
+     this.configureShadows(budget)
+@@ -751,6 +755,7 @@ export class RoadEngine {
+     this.water = new Water(this.scene, (x, s) => this.world.height(x, s))
+     this.terrain = new Terrain(this.scene, this.world, budget.detail, budget.software, this.limited)
+     this.terrain.wallAt = () => this.physics.wall
++    this.hills = new Horizon(this.world, (x, s) => this.terrain.groundNear(x, s))
+     if (!budget.software) {
+       this.life = new Life(this.world)
+       this.cast = new Cast()
+@@ -1402,6 +1407,7 @@ export class RoadEngine {
+     if (roadChange) this.world.film.reset(this.settings)
+     else this.world.film.advance(this.settings, 0)
+     if (roadChange) this.minimap.found.clear()
++    if (roadChange || groundChange) this.hills.reset()
+     if (roadChange || groundChange || vehicleChange) {
+       this.skids.clear()
+       this.terrain.roadSurface.paths.clear()
+@@ -2870,6 +2876,11 @@ export class RoadEngine {
+     const unlit = (group: THREE.Object3D) =>
+       group.children.filter((part) => !(part instanceof THREE.Light))
+     const hidden: THREE.Object3D[] = [...unlit(this.car.group), ...this.terrain.grassCover()]
++    const plants = this.terrain.boulders
++    if (plants) {
++      hidden.push(plants.pictured)
++      plants.mirrored.visible = true
++    }
+     if (this.incoming) hidden.push(...unlit(this.incoming.group))
+     if (this.effects) hidden.push(this.effects.particles.mesh)
+     if (this.life) hidden.push(this.life.group)
+@@ -2883,6 +2894,7 @@ export class RoadEngine {
+       hidden,
+       this.cinemaBlocked ? 6 : 2 + Math.round((1 - this.scaleTarget) / holdPlan.step),
+     )
++    if (plants) plants.mirrored.visible = false
+     if (mirror.ready) {
+       this.water.reflect(mirror.texture)
+       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre)
+@@ -2893,6 +2905,8 @@ export class RoadEngine {
+     }
+   }
+   drawScene() {
++    this.hills.refresh(this.camera, originAlong())
++    this.terrain.boulders?.sort(this.camera, this.sun, this.hills, originAlong())
+     const eye = this.camera.position.z
+     this.camera.position.z = eye + originAlong()
+     this.mirrorScene()
+diff --git a/src/game/horizon.test.ts b/src/game/horizon.test.ts
+new file mode 100644
+index 00000000..e2e14a43
+--- /dev/null
++++ b/src/game/horizon.test.ts
+@@ -0,0 +1,139 @@
++import { describe, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { Horizon, horizonLayout } from './horizon'
++import { defaults, World } from './world'
++
++const ridge = {
++  height: (x: number, s: number): number => (Math.abs(x) < 400 && s > 190 && s < 210 ? 30 : 0),
++  road: () => ({ x: 0 }),
++}
++const cut = (x: number, s: number) =>
++  s > 180 && s < 220 && Math.abs(x) < 12 ? 0 : ridge.height(x, s)
++const eye = (s: number, height = 2, along = 0) => {
++  const camera = new THREE.PerspectiveCamera()
++  camera.position.set(0, height, -s)
++  return { camera, along }
++}
++const settle = (horizon: Horizon, camera: THREE.Camera, along = 0) => {
++  const before = horizon.revision
++  horizon.refresh(camera, along)
++  while (horizon.rebuilding) horizon.refresh(camera, along)
++  return horizon.revision !== before
++}
++const looking = (s: number, height = 2, along = 0, corridor = cut) => {
++  const horizon = new Horizon(ridge, corridor)
++  const { camera } = eye(s, height, along)
++  settle(horizon, camera, along)
++  return horizon
++}
++
++describe('the horizon hides what lies behind hills', () => {
++  test('a bush behind the ridge is hidden, one in front of it or tall enough to look over is not', () => {
++    const horizon = looking(0)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(true)
++    expect(horizon.hidden(150, 1, -150, 1)).toBe(false)
++    expect(horizon.hidden(150, 30, -400, 30)).toBe(false)
++    expect(horizon.hidden(1200, 1, -400, 1)).toBe(false)
++  })
++
++  test('the road cut through the ridge lets the view through along the road', () => {
++    expect(looking(0).hidden(0, 1, -300, 1)).toBe(false)
++    expect(looking(0, 2, 0, () => Number.NaN).hidden(0, 1, -300, 1)).toBe(false)
++    expect(looking(0, 2, 0, ridge.height).hidden(0, 1, -300, 1)).toBe(true)
++  })
++
++  test('things close to the car are never hidden, and the margin grows with distance', () => {
++    const horizon = looking(0)
++    expect(horizon.hidden(0, -50, -horizonLayout.near + 1, 1)).toBe(false)
++    const line = (reach: number) =>
++      (30 - 2 - horizonLayout.lift) * (reach / 200) + 2 + horizonLayout.lift
++    for (const reach of [300, 600, 1200]) {
++      const under = line(reach) - 2 - horizonLayout.slack * reach * 0.5
++      expect(horizon.hidden(150, under, -reach, 1)).toBe(false)
++    }
++  })
++
++  test('a higher eye sees over the ridge, and the horizon is rebuilt only after a real move', () => {
++    const horizon = new Horizon(ridge, cut)
++    const { camera } = eye(0)
++    expect(settle(horizon, camera)).toBe(true)
++    expect(horizon.revision).toBe(1)
++    camera.position.z -= horizonLayout.move / 2
++    expect(settle(horizon, camera)).toBe(false)
++    camera.position.y += horizonLayout.rise
++    expect(settle(horizon, camera)).toBe(true)
++    expect(horizon.revision).toBe(2)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(true)
++    camera.position.y = 80
++    settle(horizon, camera)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(false)
++  })
++
++  test('a rebuild is spread over frames and the old horizon answers until it is done', () => {
++    const horizon = new Horizon(ridge, cut)
++    const { camera } = eye(0)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(false)
++    settle(horizon, camera)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(true)
++    camera.position.y = 80
++    const budget = horizonLayout.budget
++    horizonLayout.budget = 0
++    for (let frame = 1; frame < horizonLayout.bins; frame++) {
++      expect(horizon.refresh(camera, 0)).toBe(false)
++      expect(horizon.hidden(150, 1, -400, 1)).toBe(true)
++    }
++    horizonLayout.budget = budget
++    expect(horizon.refresh(camera, 0)).toBe(true)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(false)
++  })
++
++  test('after a reset the horizon reads the new land', () => {
++    const land = { ...ridge, height: ridge.height }
++    const horizon = new Horizon(land, cut)
++    const { camera } = eye(0)
++    settle(horizon, camera)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(true)
++    land.height = () => 0
++    horizon.reset()
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(false)
++    settle(horizon, camera)
++    expect(horizon.hidden(150, 1, -400, 1)).toBe(false)
++  })
++
++  test('things are asked in world space, with the scene origin included', () => {
++    const along = 2048
++    const horizon = looking(0, 2, along)
++    expect(horizon.hidden(150, 1, along - 400, 1)).toBe(true)
++    expect(horizon.hidden(150, 1, along - 150, 1)).toBe(false)
++  })
++
++  test('on real land it hides only what a straight look along the ground confirms', () => {
++    for (const landscape of ['alpine', 'fjord', 'canyon'] as const) {
++      const world = new World({ ...defaults, landscape, seed: 42 })
++      const horizon = new Horizon(world, (x, s) => world.height(x, s))
++      const s = 2000
++      const road = world.road(s)
++      const camera = new THREE.PerspectiveCamera()
++      camera.position.set(road.x, world.height(road.x, s) + 1.5, -s)
++      settle(horizon, camera)
++      let hidden = 0
++      for (let index = 0; index < 600; index++) {
++        const turn = index * 2.39996
++        const reach = 40 + (index % 60) * 15
++        const x = road.x + Math.sin(turn) * reach
++        const at = s + Math.cos(turn) * reach
++        const y = world.height(x, at)
++        if (!horizon.hidden(x, y + 1, -at, 1)) continue
++        hidden++
++        let blocked = false
++        for (let step = 1; step < 48 && !blocked; step++) {
++          const share = step / 48
++          const line = camera.position.y + (y + 2 - camera.position.y) * share
++          blocked = world.height(road.x + (x - road.x) * share, s + (at - s) * share) > line
++        }
++        expect(blocked).toBe(true)
++      }
++      expect(hidden).toBeGreaterThan(landscape === 'canyon' ? 0 : 20)
++    }
++  })
++})
+diff --git a/src/game/horizon.ts b/src/game/horizon.ts
+new file mode 100644
+index 00000000..490cca99
+--- /dev/null
++++ b/src/game/horizon.ts
+@@ -0,0 +1,226 @@
++import type * as THREE from 'three'
++
++export const horizonLayout = {
++  bins: 120,
++  first: 6,
++  growth: 1.1,
++  far: 1600,
++  fine: { cell: 16, reach: 320 },
++  coarse: { cell: 64 },
++  corridor: 26,
++  lift: 2,
++  slack: 0.01,
++  near: 20,
++  move: 6,
++  budget: 0.5,
++  rise: 1,
++  roadStep: 4,
++  roadSpan: 1024,
++}
++
++export interface HorizonGround {
++  height(x: number, s: number): number
++  road(s: number): { x: number }
++}
++
++class HeightGrid {
++  private size: number
++  private heights: Float32Array
++  private columns: Int32Array
++  private rows: Int32Array
++  constructor(
++    readonly cell: number,
++    reach: number,
++    private fill: (x: number, s: number, cell: number) => number,
++  ) {
++    this.size = Math.ceil((reach * 2) / cell) + 4
++    this.heights = new Float32Array(this.size * this.size)
++    this.columns = new Int32Array(this.size * this.size).fill(-(2 ** 31))
++    this.rows = new Int32Array(this.size * this.size)
++  }
++  at(column: number, row: number) {
++    const size = this.size
++    const index = (((column % size) + size) % size) * size + (((row % size) + size) % size)
++    if (this.columns[index] === column && this.rows[index] === row)
++      return this.heights[index] ?? Number.NEGATIVE_INFINITY
++    const height = this.fill(column * this.cell, row * this.cell, this.cell)
++    this.columns[index] = column
++    this.rows[index] = row
++    this.heights[index] = height
++    return height
++  }
++}
++
++const reaches = (() => {
++  const list: number[] = []
++  for (let reach = horizonLayout.first; reach < horizonLayout.far; reach *= horizonLayout.growth)
++    list.push(reach)
++  return Float32Array.from(list)
++})()
++
++const stepBefore = (reach: number) =>
++  Math.min(
++    reaches.length - 1,
++    Math.floor(Math.log(reach / horizonLayout.first) / Math.log(horizonLayout.growth)),
++  )
++
++const unknown = Number.NEGATIVE_INFINITY
++
++export class Horizon {
++  revision = 0
++  private ready = false
++  private x = 0
++  private y = 0
++  private s = 0
++  private along = 0
++  private peaks = new Float32Array(horizonLayout.bins * reaches.length)
++  private next = new Float32Array(horizonLayout.bins * reaches.length)
++  private nextBin = -1
++  private nextX = 0
++  private nextY = 0
++  private nextS = 0
++  private roadKeys = new Int32Array(horizonLayout.roadSpan).fill(-(2 ** 31))
++  private roadXs = new Float32Array(horizonLayout.roadSpan)
++  private fine: HeightGrid
++  private coarse: HeightGrid
++
++  constructor(
++    private world: HorizonGround,
++    private corridor: (x: number, s: number) => number,
++  ) {
++    const { fine, coarse } = this.grids()
++    this.fine = fine
++    this.coarse = coarse
++  }
++
++  get rebuilding() {
++    return this.nextBin >= 0
++  }
++
++  reset() {
++    const { fine, coarse } = this.grids()
++    this.fine = fine
++    this.coarse = coarse
++    this.roadKeys.fill(-(2 ** 31))
++    this.ready = false
++    this.nextBin = -1
++  }
++
++  private grids() {
++    const fill = (x: number, s: number, cell: number) =>
++      Math.abs(x - this.roadX(s)) < horizonLayout.corridor + cell
++        ? unknown
++        : this.world.height(x, s)
++    const { fine, coarse, far } = horizonLayout
++    return {
++      fine: new HeightGrid(fine.cell, fine.reach + fine.cell * 2, fill),
++      coarse: new HeightGrid(coarse.cell, far + coarse.cell * 2, fill),
++    }
++  }
++
++  refresh(camera: THREE.Camera, along: number) {
++    this.along = along
++    if (this.nextBin < 0) {
++      const { x, y } = camera.position
++      const s = -camera.position.z
++      if (
++        this.ready &&
++        Math.hypot(x - this.x, s - this.s) < horizonLayout.move &&
++        Math.abs(y - this.y) < horizonLayout.rise
++      )
++        return false
++      this.nextBin = 0
++      this.nextX = x
++      this.nextY = y
++      this.nextS = s
++    }
++    const { bins, budget } = horizonLayout
++    const start = performance.now()
++    do this.trace(this.nextBin++)
++    while (this.nextBin < bins && performance.now() - start < budget)
++    if (this.nextBin < bins) return false
++    const done = this.next
++    this.next = this.peaks
++    this.peaks = done
++    this.x = this.nextX
++    this.y = this.nextY
++    this.s = this.nextS
++    this.nextBin = -1
++    this.ready = true
++    this.revision++
++    return true
++  }
++
++  private trace(bin: number) {
++    const turn = ((bin + 0.5) / horizonLayout.bins) * Math.PI * 2
++    const across = Math.sin(turn)
++    const ahead = Math.cos(turn)
++    const eye = this.nextY + horizonLayout.lift
++    let peak = unknown
++    for (let step = 0; step < reaches.length; step++) {
++      const reach = reaches[step] ?? 0
++      const grid = reach < horizonLayout.fine.reach ? this.fine : this.coarse
++      const height = this.ground(grid, this.nextX + across * reach, this.nextS + ahead * reach)
++      const slope = (height - eye) / reach
++      if (slope > peak) peak = slope
++      this.next[bin * reaches.length + step] = peak
++    }
++  }
++
++  hidden(x: number, y: number, z: number, size: number) {
++    if (!this.ready) return false
++    const across = x - this.x
++    const ahead = this.along - z - this.s
++    const reach = Math.hypot(across, ahead)
++    const cell =
++      reach < horizonLayout.fine.reach ? horizonLayout.fine.cell : horizonLayout.coarse.cell
++    const front = reach - size - cell
++    if (reach < horizonLayout.near + size || front < horizonLayout.first) return false
++    const step = stepBefore(front)
++    const top = y + size * 2 + horizonLayout.slack * reach
++    const slope = (top - this.y - horizonLayout.lift) / reach
++    const { bins } = horizonLayout
++    const width = (Math.PI * 2) / bins
++    const turn = Math.atan2(across, ahead)
++    const spread = (size + cell) / reach
++    const from = Math.floor((turn - spread) / width - 0.5)
++    const to = Math.ceil((turn + spread) / width - 0.5)
++    for (let bin = from; bin <= to; bin++) {
++      const wrapped = ((bin % bins) + bins) % bins
++      if ((this.peaks[wrapped * reaches.length + step] ?? unknown) <= slope) return false
++    }
++    return true
++  }
++
++  private roadX(s: number) {
++    const key = Math.round(s / horizonLayout.roadStep)
++    const span = horizonLayout.roadSpan
++    const index = ((key % span) + span) % span
++    if (this.roadKeys[index] !== key) {
++      this.roadKeys[index] = key
++      this.roadXs[index] = this.world.road(key * horizonLayout.roadStep).x
++    }
++    return this.roadXs[index] ?? 0
++  }
++
++  private ground(grid: HeightGrid, x: number, s: number) {
++    const { cell } = grid
++    const column = Math.floor(x / cell)
++    const row = Math.floor(s / cell)
++    const u = x / cell - column
++    const v = s / cell - row
++    const a = grid.at(column, row)
++    const b = grid.at(column + 1, row)
++    const c = grid.at(column, row + 1)
++    const d = grid.at(column + 1, row + 1)
++    if (a > unknown && b > unknown && c > unknown && d > unknown)
++      return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
++    if (Math.abs(x - this.roadX(s)) < horizonLayout.corridor) {
++      const near = this.corridor(x, s)
++      if (!Number.isNaN(near)) return near
++    }
++    let lowest = Number.POSITIVE_INFINITY
++    for (const height of [a, b, c, d]) if (height > unknown && height < lowest) lowest = height
++    return lowest === Number.POSITIVE_INFINITY ? unknown : lowest
++  }
++}
+diff --git a/src/game/light-model.test.ts b/src/game/light-model.test.ts
+new file mode 100644
+index 00000000..a26630aa
+--- /dev/null
++++ b/src/game/light-model.test.ts
+@@ -0,0 +1,218 @@
++import { describe, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { Boulders, plantDetail } from './boulders'
++import type { Horizon } from './horizon'
++import { lightened, simplifierReady } from './light-model'
++
++await simplifierReady
++
++const count = (geometry: THREE.BufferGeometry) => (geometry.index?.count ?? 0) / 3
++
++test('the light copy of a plant keeps its size with under half the triangles', () => {
++  const full = new THREE.IcosahedronGeometry(1, 0)
++  const round = new THREE.SphereGeometry(1, 32, 24)
++  const light = lightened(round)
++  expect(count(light)).toBeLessThan(count(round) / 2)
++  const used = new THREE.Box3()
++  const at = light.getAttribute('position')
++  for (const vertex of light.index?.array ?? [])
++    used.expandByPoint(new THREE.Vector3().fromBufferAttribute(at, vertex))
++  expect(used.getSize(new THREE.Vector3()).y).toBeGreaterThan(1.9)
++  expect(lightened(full)).toBe(full)
++})
++
++test('big things lose less shape than small ones, so none moves by more than a hand', () => {
++  const round = new THREE.SphereGeometry(1, 32, 24)
++  expect(count(lightened(round, 15))).toBeGreaterThan(count(lightened(round, 2)))
++})
++
++describe('plants near the road', () => {
++  const plant = () => {
++    const boulders = new Boulders('highlands', 'summer')
++    const geometry = new THREE.SphereGeometry(1, 32, 24)
++    const model = {
++      parts: [{ geometry, light: lightened(geometry), material: new THREE.MeshStandardMaterial() }],
++      rock: false,
++      leafy: true,
++      glow: 1,
++      span: 1,
++      base: 0,
++    }
++    const internal = boulders as unknown as {
++      loaded: boolean
++      models: Map<unknown, unknown>
++      kinds: Record<string, unknown>
++    }
++    internal.loaded = true
++    internal.kinds = { bush: model }
++    internal.models.set(model, model)
++    return { boulders, model }
++  }
++  const at = (s: number) => ({ kind: 'bush', x: 4, s, yaw: 0, size: 1, radius: 0, rise: 1 })
++  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
++  const sun = new THREE.DirectionalLight()
++  sun.shadow.camera.right = 75
++  const look = (boulders: Boulders, s: number, yaw = 0) => {
++    camera.position.set(0, 2, -s)
++    camera.rotation.set(0, yaw, 0)
++    camera.updateMatrixWorld()
++    sun.target.position.set(0, 0, -s)
++    sun.position.set(-90, 110, -s - 65)
++    boulders.sort(camera, sun)
++  }
++  const places = (mesh: THREE.InstancedMesh) =>
++    Array.from(
++      { length: mesh.count },
++      (_, index) => -(mesh.instanceMatrix.array[index * 16 + 14] ?? 0),
++    )
++  const listed = (meshes: THREE.Object3D[], geometry?: THREE.BufferGeometry) =>
++    (meshes as THREE.InstancedMesh[])
++      .filter((mesh) => mesh.visible && (!geometry || mesh.geometry === geometry))
++      .flatMap(places)
++      .sort((a, b) => a - b)
++  const pictured = (boulders: Boulders, geometry?: THREE.BufferGeometry) =>
++    listed(boulders.pictured.children, geometry)
++  const casting = (boulders: Boulders) =>
++    boulders.group.children.filter((mesh) => mesh.castShadow) as THREE.InstancedMesh[]
++  const shadowing = (boulders: Boulders) => listed(casting(boulders))
++  const row = Array.from({ length: 80 }, (_, index) => at(index * 4))
++
++  test('every plant ahead is drawn once, in full close to the camera and light further away', () => {
++    const { boulders, model } = plant()
++    boulders.add(row, () => 0, 'near')
++    const [part] = model.parts
++    for (const s of [0, 100, 101, 200]) {
++      look(boulders, s)
++      const all = pictured(boulders)
++      expect(new Set(all).size).toBe(all.length)
++      for (const spot of row) if (spot.s > s + 8) expect(all).toContain(spot.s)
++      for (const spot of all) expect(spot).toBeGreaterThan(s - 20)
++      for (const spot of pictured(boulders, part?.geometry))
++        expect(spot - s).toBeLessThan(plantDetail.reach + plantDetail.step)
++    }
++  })
++
++  test('nothing in the picture is missing after a short way or a small turn', () => {
++    const { boulders } = plant()
++    const field = Array.from({ length: 900 }, (_, index) => ({
++      ...at(Math.floor(index / 30) * 10),
++      x: (index % 30) * 6 - 87,
++    }))
++    boulders.add(field, () => 0, 'near')
++    const seen = new THREE.Frustum()
++    for (const yaw of [0, 0.7, 2.1, Math.PI]) {
++      look(boulders, 150, yaw)
++      look(boulders, 155, yaw + 0.12)
++      const all = new Map<number, number>()
++      for (const s of pictured(boulders)) all.set(s, (all.get(s) ?? 0) + 1)
++      seen.setFromProjectionMatrix(
++        new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
++      )
++      const wanted = new Map<number, number>()
++      for (const { x, s } of field)
++        if (seen.intersectsSphere(new THREE.Sphere(new THREE.Vector3(x, 0, -s), 0.5)))
++          wanted.set(s, (wanted.get(s) ?? 0) + 1)
++      expect(wanted.size).toBeGreaterThan(0)
++      for (const [s, count] of wanted) expect(all.get(s) ?? 0).toBeGreaterThanOrEqual(count)
++    }
++  })
++
++  test('plants in the picture and in the shadows stay in place when the origin moves', () => {
++    const { boulders } = plant()
++    boulders.follow(2000)
++    boulders.add([at(3010), at(3030)], () => 0, 'near')
++    const before = boulders.anchor
++    look(boulders, 3000)
++    expect(pictured(boulders).map((s) => s + before)).toEqual([3010, 3030])
++    boulders.follow(4000)
++    expect(boulders.anchor).not.toBe(before)
++    look(boulders, 3000)
++    expect(pictured(boulders).map((s) => s + boulders.anchor)).toEqual([3010, 3030])
++    expect(shadowing(boulders).map((s) => s + boulders.anchor)).toEqual([3010, 3030])
++  })
++
++  test('plants near and far along the road share one draw call for each look', () => {
++    const { boulders } = plant()
++    for (const [index, band] of (['near', 'ahead', 'behind'] as const).entries())
++      boulders.add([at(20 + index * 120), at(90 + index * 120)], () => 0, band)
++    look(boulders, 0)
++    expect(pictured(boulders)).toEqual([20, 90, 140, 210, 260, 330])
++    expect(boulders.pictured.children.filter((mesh) => mesh.visible)).toHaveLength(2)
++  })
++
++  test('a plant too small to have a light copy is drawn in one list', () => {
++    const { boulders, model } = plant()
++    const [part] = model.parts
++    if (part) part.light = part.geometry
++    boulders.add(row, () => 0, 'near')
++    look(boulders, 0)
++    expect(boulders.pictured.children).toHaveLength(1)
++    expect(pictured(boulders).length).toBeGreaterThan(20)
++  })
++
++  test('plants behind a hill leave the picture but keep their shadows', () => {
++    const { boulders } = plant()
++    boulders.add(row, () => 0, 'near')
++    const hills = {
++      revision: 1,
++      hidden: (_x: number, _y: number, z: number) => z - 2048 < -100,
++    } as unknown as Horizon
++    camera.position.set(0, 2, 0)
++    camera.rotation.set(0, 0, 0)
++    camera.updateMatrixWorld()
++    sun.target.position.set(0, 0, -60)
++    sun.position.set(-90, 110, -125)
++    boulders.sort(camera, sun, hills, 2048)
++    const seen = pictured(boulders)
++    expect(seen.length).toBeGreaterThan(5)
++    for (const s of seen) expect(s).toBeLessThanOrEqual(100)
++    expect(shadowing(boulders)).toContain(120)
++    hills.revision = 2
++    ;(hills as unknown as { hidden: () => boolean }).hidden = () => false
++    boulders.sort(camera, sun, hills, 2048)
++    expect(pictured(boulders)).toContain(200)
++  })
++
++  test('a long lens keeps the full plants further out', () => {
++    const { boulders, model } = plant()
++    boulders.add(row, () => 0, 'near')
++    look(boulders, 0)
++    const wide = pictured(boulders, model.parts[0]?.geometry).length
++    camera.zoom = 3
++    look(boulders, 0)
++    expect(pictured(boulders, model.parts[0]?.geometry).length).toBeGreaterThan(wide * 2)
++    camera.zoom = 1
++  })
++
++  test('taking a tile away leaves the plants of the other tiles in place', () => {
++    const { boulders } = plant()
++    const release = boulders.add([at(10), at(14)], () => 0, 'near')
++    boulders.add([at(20)], () => 0, 'near')
++    release()
++    look(boulders, 0)
++    expect(pictured(boulders)).toEqual([20])
++  })
++
++  test('the reflection has the plants on every side of the car, in their light copies', () => {
++    const { boulders, model } = plant()
++    boulders.add(row, () => 0, 'near')
++    look(boulders, 160)
++    const mirrored = listed(boulders.mirrored.children)
++    for (const { s } of row) if (Math.abs(s - 160) < 110) expect(mirrored).toContain(s)
++    expect(listed(boulders.mirrored.children, model.parts[0]?.geometry)).toHaveLength(0)
++    expect(boulders.mirrored.visible).toBe(false)
++  })
++
++  test('shadows come from light copies, behind the camera too, but not from outside the shadow map', () => {
++    const { boulders, model } = plant()
++    boulders.add(row, () => 0, 'near')
++    look(boulders, 160)
++    const cast = shadowing(boulders)
++    for (const { s } of row) if (Math.abs(s - 160) < 75) expect(cast).toContain(s)
++    expect(cast.length).toBeLessThan(row.length * 0.8)
++    for (const mesh of casting(boulders)) {
++      expect(mesh.geometry).toBe(model.parts[0]?.light as THREE.BufferGeometry)
++      expect(mesh.layers.test(camera.layers)).toBe(false)
++    }
++  })
++})
+diff --git a/src/game/light-model.ts b/src/game/light-model.ts
+new file mode 100644
+index 00000000..cd4055a9
+--- /dev/null
++++ b/src/game/light-model.ts
+@@ -0,0 +1,24 @@
++import { MeshoptSimplifier } from 'meshoptimizer'
++import * as THREE from 'three'
++
++export const lightModel = { share: 0.25, error: 0.05, metres: 0.1, least: 200 } as const
++
++export const simplifierReady = MeshoptSimplifier.ready
++
++export function lightened(geometry: THREE.BufferGeometry, size = 1) {
++  const position = geometry.getAttribute('position')
++  const index = geometry.index
++  if (!index || index.count / 3 < lightModel.least) return geometry
++  const [kept] = MeshoptSimplifier.simplify(
++    Uint32Array.from(index.array),
++    position.array as Float32Array,
++    3,
++    Math.floor((index.count / 3) * lightModel.share) * 3,
++    Math.min(lightModel.error, lightModel.metres / size),
++  )
++  const light = new THREE.BufferGeometry()
++  for (const [name, attribute] of Object.entries(geometry.attributes))
++    light.setAttribute(name, attribute)
++  light.setIndex(new THREE.BufferAttribute(kept, 1))
++  return light
++}
+diff --git a/src/game/shadow-layer.ts b/src/game/shadow-layer.ts
+new file mode 100644
+index 00000000..053d6905
+--- /dev/null
++++ b/src/game/shadow-layer.ts
+@@ -0,0 +1 @@
++export const shadowLayer = 1
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index c88befe6..a78ded98 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -660,6 +660,7 @@ export class Terrain {
+     this.addMesh(group, edgeSkirt(ground.geometry, rows), this.grassMaterial).name = 'ground-skirt'
+     group.userData.groundRows = rows
+     const groundSurface = new GroundSampler(ground.geometry, start, rows, this.openAt)
++    group.userData.surface = groundSurface
+     yield
+     const { halfWidth, edgeInset, widening } = this.world.roadway
+     const road = roadStrip(this.world, start, start, groundLayout.tileLength, -halfWidth, halfWidth)
+@@ -1469,6 +1470,11 @@ export class Terrain {
+       for (const release of releases) release()
+     }
+   }
++  groundNear(x: number, s: number) {
++    const tile = this.tiles.get(Math.floor(s / groundLayout.tileLength))
++    const surface = tile?.userData.surface as GroundSampler | undefined
++    return surface ? surface.sample(x, s) : Number.NaN
++  }
+   disposeGroup(group: THREE.Group) {
+     group.userData.release?.()
+     group.userData.release = undefined

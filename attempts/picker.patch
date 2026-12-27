@@ -1,0 +1,3073 @@
+diff --git a/scripts/launch-video.ts b/scripts/launch-video.ts
+index 2c92ecec..e5705c10 100644
+--- a/scripts/launch-video.ts
++++ b/scripts/launch-video.ts
+@@ -35,7 +35,6 @@ interface Action {
+   at: number
+   click?: string
+   nth?: number
+-  type?: string
+ }
+ 
+ const shots: Shot[] = [
+@@ -274,13 +273,10 @@ const shots: Shot[] = [
+     actions: [
+       { at: 0.3, click: '.pause-button' },
+       { at: 1, click: '.fork [aria-label="Garage"]' },
+-      { at: 1.9, click: '.engine-pickers .engine-dropdown:first-child .engine-current' },
+-      { at: 3, click: '.engine-search input' },
+-      { at: 3.2, type: 'lambo' },
+-      { at: 4.8, click: '.engine-popover .engine-option:has-text("Aventador SVJ")' },
+-      { at: 5.9, click: '.swatches button', nth: 3 },
+-      { at: 6.8, click: '.swatches button', nth: 6 },
+-      { at: 7.7, click: '.engine-pickers .engine-dropdown:first-child .engine-current' },
++      { at: 2.6, click: '.showroom-road [aria-label="Lamborghini Countach"]' },
++      { at: 4.6, click: '.showroom-road [aria-label="Porsche 911 GT3"]' },
++      { at: 6.2, click: '.showroom-paints button', nth: 2 },
++      { at: 7.4, click: '.showroom-paints button', nth: 4 },
+     ],
+   },
+   {
+@@ -473,7 +469,6 @@ async function renderClip(shot: Shot, path: string) {
+             .locator(action.click)
+             .nth(action.nth ?? 0)
+             .click({ timeout: 10000 })
+-        if (action.type) await page.keyboard.type(action.type, { delay: 40 })
+       }
+       await cue(page, frame / (count - 1))
+       await advance(page, 1)
+diff --git a/scripts/offline.ts b/scripts/offline.ts
+index 70a831d6..b18d5e4b 100644
+--- a/scripts/offline.ts
++++ b/scripts/offline.ts
+@@ -1,23 +1,21 @@
+ import { createHash } from 'node:crypto'
+-import { carPictureFor } from '../src/game/car-pictures'
+-import { defaults } from '../src/game/world'
++import { carSlug } from '../src/game/car-bodies'
++import { showroomPieces } from '../src/game/showroom'
+ 
+ const root = 'dist/client'
+ const paths = Array.from(new Bun.Glob('**/*').scanSync({ cwd: root, onlyFiles: true }))
+   .filter((path) => path !== 'sw.js' && !path.endsWith('.woff'))
+   .sort()
+-const sources = (folder: string, extension: string) =>
++const sources = (folder: string) =>
+   Array.from(
+-    new Bun.Glob(`*.${extension}`).scanSync({
+-      cwd: `src/assets/models/${folder}`,
+-      onlyFiles: true,
+-    }),
+-  ).map((file) => file.slice(0, -extension.length - 1))
+-const bodies = sources('cars/bodies', 'glb')
+-const bikes = sources('bikes', 'glb')
+-const startingPicture = carPictureFor(defaults)
+-const pictures = sources('cars/thumbs', 'webp').filter(
+-  (name) => !name.endsWith('-mask') && name !== startingPicture,
++    new Bun.Glob('*.glb').scanSync({ cwd: `src/assets/models/${folder}`, onlyFiles: true }),
++  ).map((file) => file.slice(0, -'.glb'.length))
++const bodies = sources('cars/bodies')
++const bikes = sources('bikes')
++const offered = new Set(
++  showroomPieces.flatMap(({ patch }) =>
++    patch.engineCar ? [carSlug(patch.engineCar)] : patch.bike ? [patch.bike] : [],
++  ),
+ )
+ const builtFrom = (path: string, id: string, pattern: RegExp) =>
+   path.startsWith(`assets/${id}-`) && pattern.test(path.slice(8 + id.length))
+@@ -28,14 +26,12 @@ const shell = paths.filter(
+       path,
+     ),
+ )
+-const vehicles = paths.filter(
+-  (path) =>
+-    bodies.some((id) => builtFrom(path, id, /^[A-Za-z0-9_-]+\.glb$/)) ||
+-    bikes.some((id) => builtFrom(path, id, /^[A-Za-z0-9_-]{8}\.glb$/)) ||
+-    pictures.some((id) => builtFrom(path, id, /^(mask-)?[A-Za-z0-9_-]+\.webp$/)),
+-)
++const models = (ids: readonly string[]) =>
++  paths.filter((path) => ids.some((id) => builtFrom(path, id, /^[A-Za-z0-9_-]{8}\.glb$/)))
++const everyModel = models([...bodies, ...bikes])
++const vehicles = models([...offered])
+ const scenery = paths.filter(
+-  (path) => path.startsWith('assets/') && !shell.includes(path) && !vehicles.includes(path),
++  (path) => path.startsWith('assets/') && !shell.includes(path) && !everyModel.includes(path),
+ )
+ const lazy = paths.filter(
+   (path) => !shell.includes(path) && !scenery.includes(path) && !vehicles.includes(path),
+diff --git a/src/Drive.tsx b/src/Drive.tsx
+index 40100315..e811b82a 100644
+--- a/src/Drive.tsx
++++ b/src/Drive.tsx
+@@ -9,11 +9,8 @@ import { Modal } from './components/Modal'
+ import { MouseBar } from './components/MouseBar'
+ import { lights, Places, placeTitle } from './components/Places'
+ import { SettingsScreen } from './components/SettingsScreen'
+-import { VehiclePanel } from './components/VehiclePanel'
+-import { bodyFor } from './game/car-bodies'
+-import { carPictureFor, warmCarPicture } from './game/car-pictures'
++import { Showroom, vehicleTitle } from './components/Showroom'
+ import { calmDrive, IdlePointer, interactiveControls } from './game/idle-pointer'
+-import { vehicleNames } from './game/vehicles'
+ import { useTelemetry } from './telemetry'
+ import { useDrive } from './useDrive'
+ 
+@@ -131,10 +128,6 @@ export function Drive() {
+     watcher.settle(calm, calm && firstCalm.current)
+     if (calm) firstCalm.current = false
+   }, [calm])
+-  const shownPicture = carPictureFor(settings)
+-  useEffect(() => {
+-    if (started) void warmCarPicture(shownPicture)
+-  }, [started, shownPicture])
+   return (
+     <main
+       ref={root}
+@@ -192,7 +185,7 @@ export function Drive() {
+                 Drive
+               </button>
+               <button type="button" disabled={!ready} onClick={() => setScreen('garage')}>
+-                {bodyFor(settings)?.name ?? vehicleNames[settings.vehicle]}
++                {vehicleTitle(settings)}
+               </button>
+             </div>
+             {!ready && (
+@@ -218,7 +211,17 @@ export function Drive() {
+         />
+       )}
+       {screen === 'garage' && (
+-        <VehiclePanel settings={settings} apply={apply} onClose={() => setScreen(null)} />
++        <Showroom
++          settings={settings}
++          apply={apply}
++          onTurn={(across, down) => engine.current?.stage.drag(across, down)}
++          onDrive={() => {
++            if (!started) return start()
++            setScreen(null)
++            pause()
++          }}
++          onClose={() => setScreen(null)}
++        />
+       )}
+       {screen === 'places' && (
+         <Places
+diff --git a/src/components/CarPicture.tsx b/src/components/CarPicture.tsx
+deleted file mode 100644
+index 8deddefa..00000000
+--- a/src/components/CarPicture.tsx
++++ /dev/null
+@@ -1,53 +0,0 @@
+-import { CarFront, type LucideIcon } from 'lucide-react'
+-import { useState } from 'react'
+-import { carPicture, warmedPictures } from '../game/car-pictures'
+-
+-export function CarPicture({
+-  id,
+-  paint,
+-  icon: Icon,
+-}: {
+-  id: string
+-  paint: string
+-  icon?: LucideIcon
+-}) {
+-  const [shown, setShown] = useState('')
+-  const picture = carPicture(id)
+-  const Placeholder = Icon ?? CarFront
+-  if (!picture)
+-    return (
+-      <span className="car-picture is-icon">
+-        <Placeholder size={34} />
+-      </span>
+-    )
+-  const mask = `url(${picture.mask})`
+-  const ready = warmedPictures.has(picture.base)
+-  const loaded = ready || shown === picture.base
+-  return (
+-    <span className="car-picture" data-loaded={loaded}>
+-      {!loaded && <Placeholder size={34} className="car-picture-wait" />}
+-      <img
+-        src={picture.base}
+-        alt=""
+-        loading={ready ? 'eager' : 'lazy'}
+-        decoding={ready ? 'sync' : 'async'}
+-        draggable={false}
+-        onLoad={() => {
+-          const mask = new Image()
+-          mask.src = picture.mask
+-          void mask
+-            .decode()
+-            .catch(() => {})
+-            .finally(() => {
+-              warmedPictures.add(picture.base)
+-              setShown(picture.base)
+-            })
+-        }}
+-      />
+-      <span
+-        className="car-picture-paint"
+-        style={{ backgroundColor: paint, maskImage: mask, WebkitMaskImage: mask }}
+-      />
+-    </span>
+-  )
+-}
+diff --git a/src/components/Showroom.tsx b/src/components/Showroom.tsx
+new file mode 100644
+index 00000000..62b904d1
+--- /dev/null
++++ b/src/components/Showroom.tsx
+@@ -0,0 +1,147 @@
++import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'react'
++import { bodyFor } from '../game/car-bodies'
++import {
++  type ShowroomPiece,
++  showroomBikes,
++  showroomCars,
++  showroomPaints,
++  showroomPieces,
++} from '../game/showroom'
++import { rosterEntry, rosterKey } from '../game/vehicle-roster'
++import type { Settings } from '../game/world'
++import { useMenuInput } from './useMenuInput'
++
++const settle = 180
++
++export const vehicleTitle = (settings: Settings) =>
++  showroomPieces.find((piece) => piece.key === rosterKey(settings))?.name ??
++  bodyFor(settings)?.name ??
++  rosterEntry(rosterKey(settings))?.name ??
++  ''
++
++export function Showroom({
++  settings,
++  apply,
++  onTurn,
++  onDrive,
++  onClose,
++}: {
++  settings: Settings
++  apply: (changes: Partial<Settings>) => void
++  onTurn: (across: number, down: number) => void
++  onDrive: () => void
++  onClose: () => void
++}) {
++  const worn = rosterKey(settings)
++  const [picked, setPicked] = useState(worn)
++  const chosen = showroomPieces.find((piece) => piece.key === picked)
++  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
++  const from = useRef({ x: 0, y: 0 })
++  const pick = useCallback(
++    (piece: ShowroomPiece | undefined) => {
++      if (!piece || piece.key === picked) return
++      setPicked(piece.key)
++      clearTimeout(pending.current)
++      pending.current = setTimeout(() => apply(piece.patch), settle)
++    },
++    [apply, picked],
++  )
++  useEffect(() => () => clearTimeout(pending.current), [])
++  const drive = () => {
++    if (chosen && chosen.key !== worn) {
++      clearTimeout(pending.current)
++      apply(chosen.patch)
++    }
++    onDrive()
++  }
++  const step = (way: number) => {
++    const count = showroomPieces.length
++    const at = showroomPieces.findIndex((piece) => piece.key === picked)
++    pick(showroomPieces[at < 0 ? 0 : (at + way + count) % count])
++  }
++  const own = chosen?.paint ?? settings.color
++  const paints = [own, ...showroomPaints.filter((paint) => paint !== own)].slice(0, 6)
++  const repaint = (way: number) => {
++    const at = paints.indexOf(settings.color)
++    const color = paints[(at + way + paints.length) % paints.length]
++    if (color) apply({ color })
++  }
++  useMenuInput({
++    left: () => step(-1),
++    right: () => step(1),
++    up: () => repaint(-1),
++    down: () => repaint(1),
++    confirm: drive,
++    back: onClose,
++  })
++  const held = (event: PointerEvent) => event.currentTarget.hasPointerCapture(event.pointerId)
++  const slide = (event: PointerEvent<HTMLDivElement>) => {
++    const dash = [...event.currentTarget.querySelectorAll('button')].find(
++      (button) => event.clientX <= button.getBoundingClientRect().right,
++    )
++    pick(showroomPieces.find((piece) => piece.name === dash?.ariaLabel))
++  }
++  return (
++    <section className="screen showroom" aria-label="Garage">
++      <div
++        className="showroom-turn"
++        aria-hidden="true"
++        onPointerDown={(event) => {
++          event.currentTarget.setPointerCapture(event.pointerId)
++          from.current = { x: event.clientX, y: event.clientY }
++        }}
++        onPointerMove={(event) => {
++          if (!held(event)) return
++          onTurn(
++            (event.clientX - from.current.x) / window.innerWidth,
++            (event.clientY - from.current.y) / window.innerHeight,
++          )
++          from.current = { x: event.clientX, y: event.clientY }
++        }}
++      />
++      <button type="button" className="screen-back" onClick={onClose}>
++        Back
++      </button>
++      <div className="showroom-stand">
++        <h2>{chosen?.name ?? vehicleTitle(settings)}</h2>
++        <div className="showroom-paints">
++          {paints.map((paint) => (
++            <button
++              key={paint}
++              type="button"
++              aria-label={`Paint ${paint}`}
++              aria-pressed={settings.color === paint}
++              style={{ color: paint }}
++              onClick={() => apply({ color: paint })}
++            />
++          ))}
++        </div>
++        <button type="button" className="showroom-drive" onClick={drive}>
++          Drive
++        </button>
++        <div
++          className="showroom-road"
++          onPointerDown={(event) => {
++            event.currentTarget.setPointerCapture(event.pointerId)
++            slide(event)
++          }}
++          onPointerMove={(event) => held(event) && slide(event)}
++        >
++          {[showroomCars, showroomBikes].map((group) => (
++            <div key={group[0]?.key} style={{ flexGrow: group.length }}>
++              {group.map((piece) => (
++                <button
++                  key={piece.key}
++                  type="button"
++                  aria-label={piece.name}
++                  aria-pressed={piece.key === picked}
++                  onClick={() => pick(piece)}
++                />
++              ))}
++            </div>
++          ))}
++        </div>
++      </div>
++    </section>
++  )
++}
+diff --git a/src/components/VehiclePanel.tsx b/src/components/VehiclePanel.tsx
+deleted file mode 100644
+index e491cf54..00000000
+--- a/src/components/VehiclePanel.tsx
++++ /dev/null
+@@ -1,515 +0,0 @@
+-import type { LucideIcon } from 'lucide-react'
+-import { CarFront, Check, ChevronDown, Motorbike, Search, X } from 'lucide-react'
+-import { useEffect, useId, useRef, useState } from 'react'
+-import { type BikeExhaust, bikeExhaustCatalog, exhaustsFor } from '../game/bike-exhausts'
+-import { bodyFor, bodyNamed, carSlug } from '../game/car-bodies'
+-import { supercarPicture } from '../game/car-pictures'
+-import { carName, type EngineFamily, engineCars, engineFamilies } from '../game/engine-catalog'
+-import { engineSounds } from '../game/engine-sound'
+-import { engineCatalog, horsepower, stockPower, swapEngines, swappable } from '../game/engines'
+-import { type BikeId, bikeIds, bikeName, bikes, royalEnfield } from '../game/motorcycles'
+-import { supercarModels, supercarTrims } from '../game/supercars'
+-import { bikeKey, classKey, supercarKey } from '../game/vehicle-roster'
+-import { vehicleNames } from '../game/vehicles'
+-import type { EngineId, Settings } from '../game/world'
+-import { CarPicture } from './CarPicture'
+-import { IconButton } from './IconButton'
+-import { colors, vehicles } from './options'
+-import { useMenuInput } from './useMenuInput'
+-
+-export function VehiclePanel({
+-  settings,
+-  apply,
+-  onClose,
+-}: {
+-  settings: Settings
+-  apply: (changes: Partial<Settings>) => void
+-  onClose: () => void
+-}) {
+-  useMenuInput({ back: onClose })
+-  return (
+-    <aside className="settings-panel" aria-label="Garage">
+-      <div className="panel-heading">
+-        <h2>Garage</h2>
+-        <IconButton label="Close" onClick={onClose}>
+-          <X />
+-        </IconButton>
+-      </div>
+-      <div className="panel-content">
+-        <CarChoice settings={settings} apply={apply} />
+-        <section className="setting-section">
+-          <div className="swatches">
+-            {colors.map((color) => (
+-              <button
+-                key={color}
+-                type="button"
+-                aria-label={`Paint ${color}`}
+-                aria-pressed={settings.color === color}
+-                className={settings.color === color ? 'selected' : ''}
+-                style={{ backgroundColor: color }}
+-                onClick={() => apply({ color })}
+-              >
+-                {settings.color === color && <Check size={15} />}
+-              </button>
+-            ))}
+-          </div>
+-        </section>
+-      </div>
+-    </aside>
+-  )
+-}
+-
+-const plain = (text: string) =>
+-  text
+-    .normalize('NFD')
+-    .replace(/[\u0300-\u036f]/g, '')
+-    .toLowerCase()
+-
+-interface Choice {
+-  key: string
+-  title: string
+-  picture?: string
+-  icon?: LucideIcon
+-  badge?: string
+-  detail?: string
+-  note?: string
+-  search: string
+-}
+-interface ChoiceGroup {
+-  label: string
+-  choices: Choice[]
+-}
+-
+-function Dropdown({
+-  label,
+-  groups,
+-  selected,
+-  onSelect,
+-  disabled = false,
+-  placeholder,
+-  paint,
+-}: {
+-  label: string
+-  groups: ChoiceGroup[]
+-  selected: string | null
+-  onSelect: (key: string) => void
+-  paint?: string
+-  disabled?: boolean
+-  placeholder: string
+-}) {
+-  const id = useId()
+-  const [expanded, setExpanded] = useState(false)
+-  const [query, setQuery] = useState('')
+-  const holder = useRef<HTMLDivElement>(null)
+-  const trigger = useRef<HTMLButtonElement>(null)
+-  const search = useRef<HTMLInputElement>(null)
+-  const menu = useRef<HTMLDivElement>(null)
+-  const total = groups.reduce((sum, group) => sum + group.choices.length, 0)
+-  const searchable = total > 8
+-  const close = (refocus = true) => {
+-    setExpanded(false)
+-    setQuery('')
+-    if (refocus) trigger.current?.focus()
+-  }
+-  const closer = useRef(close)
+-  closer.current = close
+-  useEffect(() => {
+-    if (!expanded) return
+-    const frame = requestAnimationFrame(() => {
+-      holder.current?.scrollIntoView({ block: 'nearest' })
+-      const list = menu.current
+-      const picked = list?.querySelector<HTMLElement>('.engine-option.selected')
+-      if (list && picked) {
+-        const offset = picked.getBoundingClientRect().top - list.getBoundingClientRect().top
+-        list.scrollTop += offset - (list.clientHeight - picked.offsetHeight) / 2
+-      }
+-      if (search.current && matchMedia('(pointer: fine)').matches) search.current.focus()
+-      else (picked ?? list?.querySelector<HTMLElement>('.engine-option'))?.focus()
+-    })
+-    const options = () =>
+-      Array.from(menu.current?.querySelectorAll<HTMLElement>('.engine-option') ?? [])
+-    const away = (event: Event) => {
+-      if (holder.current && !holder.current.contains(event.target as Node)) closer.current(false)
+-    }
+-    const keys = (event: KeyboardEvent) => {
+-      if (event.defaultPrevented || !holder.current) return
+-      const focused = document.activeElement
+-      if (event.key === 'Escape') {
+-        event.preventDefault()
+-        if (search.current?.value) setQuery('')
+-        else closer.current()
+-        return
+-      }
+-      if (!holder.current.contains(focused)) return
+-      const list = options()
+-      const at = list.indexOf(focused as HTMLElement)
+-      const move = (index: number) => {
+-        event.preventDefault()
+-        list[Math.max(0, Math.min(list.length - 1, index))]?.focus()
+-      }
+-      if (event.key === 'ArrowDown') {
+-        if (at < 0) {
+-          const picked = list.findIndex((item) => item.classList.contains('selected'))
+-          move(search.current?.value || picked < 0 ? 0 : picked)
+-        } else move(at + 1)
+-      } else if (event.key === 'ArrowUp') {
+-        if (at === 0 && search.current) {
+-          event.preventDefault()
+-          search.current.focus()
+-        } else if (at > 0) move(at - 1)
+-      } else if (event.key === 'Home' && at >= 0) move(0)
+-      else if (event.key === 'End' && at >= 0) move(list.length - 1)
+-      else if (
+-        at >= 0 &&
+-        search.current &&
+-        event.key.length === 1 &&
+-        event.key !== ' ' &&
+-        !event.metaKey &&
+-        !event.ctrlKey &&
+-        !event.altKey
+-      )
+-        search.current.focus()
+-    }
+-    document.addEventListener('pointerdown', away)
+-    document.addEventListener('focusin', away)
+-    document.addEventListener('keydown', keys, true)
+-    return () => {
+-      cancelAnimationFrame(frame)
+-      document.removeEventListener('pointerdown', away)
+-      document.removeEventListener('focusin', away)
+-      document.removeEventListener('keydown', keys, true)
+-    }
+-  }, [expanded])
+-  useEffect(() => {
+-    if (menu.current && query) menu.current.scrollTop = 0
+-  }, [query])
+-  const every = groups.flatMap((group) => group.choices)
+-  const current = every.find((choice) => choice.key === selected) ?? null
+-  const words = plain(query).split(/\s+/).filter(Boolean)
+-  const shown = groups
+-    .map((group) => ({
+-      ...group,
+-      choices: group.choices.filter((choice) =>
+-        words.every((word) => choice.search.includes(word)),
+-      ),
+-    }))
+-    .filter((group) => group.choices.length)
+-  const found = shown.reduce((sum, group) => sum + group.choices.length, 0)
+-  const choose = (key: string) => {
+-    onSelect(key)
+-    close()
+-  }
+-  const face = (choice: Choice) => (
+-    <>
+-      {paint && (choice.picture || choice.icon) && (
+-        <CarPicture id={choice.picture ?? ''} paint={paint} icon={choice.icon} />
+-      )}
+-      {choice.badge && <span className="engine-badge">{choice.badge}</span>}
+-      <span>
+-        <strong>{choice.title}</strong>
+-        {choice.detail && <small>{choice.detail}</small>}
+-        {choice.note && <small className="engine-note">{choice.note}</small>}
+-      </span>
+-    </>
+-  )
+-  return (
+-    <div className="engine-dropdown" ref={holder}>
+-      <span className="engine-label" id={`${id}-label`}>
+-        {label}
+-      </span>
+-      <button
+-        type="button"
+-        ref={trigger}
+-        className="landscape-option engine-option engine-current"
+-        aria-expanded={expanded}
+-        aria-controls={`${id}-menu`}
+-        aria-labelledby={`${id}-label ${id}-value`}
+-        disabled={disabled || total === 0}
+-        onClick={() => (expanded ? close() : setExpanded(true))}
+-      >
+-        <span id={`${id}-value`} className="engine-face">
+-          {current ? face(current) : <span className="engine-placeholder">{placeholder}</span>}
+-        </span>
+-        <ChevronDown size={16} className={expanded ? 'engine-chevron open' : 'engine-chevron'} />
+-      </button>
+-      {expanded && (
+-        <div className="engine-popover" id={`${id}-menu`}>
+-          {searchable && (
+-            <label className="engine-search">
+-              <Search size={14} />
+-              <input
+-                ref={search}
+-                type="search"
+-                value={query}
+-                placeholder={`Search ${label.toLowerCase()}s`}
+-                aria-label={`Search ${label.toLowerCase()}s`}
+-                onChange={(event) => setQuery(event.target.value)}
+-                onKeyDown={(event) => {
+-                  if (event.key !== 'Enter') return
+-                  const first = menu.current?.querySelector<HTMLElement>('.engine-option')
+-                  if (!first) return
+-                  event.preventDefault()
+-                  first.click()
+-                }}
+-              />
+-              <span className="engine-count" aria-live="polite">
+-                {found} {found === 1 ? 'match' : 'matches'}
+-              </span>
+-            </label>
+-          )}
+-          <div className={`engine-menu ${paint ? 'is-gallery' : ''}`} ref={menu}>
+-            {shown.map((group) => (
+-              <div key={group.label} className="engine-family">
+-                {group.label && <h4>{group.label}</h4>}
+-                <div className="engine-choices">
+-                  {group.choices.map((choice) => (
+-                    <button
+-                      type="button"
+-                      key={choice.key}
+-                      aria-pressed={choice.key === selected}
+-                      className={`landscape-option engine-option ${choice.key === selected ? 'selected' : ''}`}
+-                      onClick={() => choose(choice.key)}
+-                    >
+-                      {face(choice)}
+-                      {choice.key === selected && <Check size={15} />}
+-                    </button>
+-                  ))}
+-                </div>
+-              </div>
+-            ))}
+-            {!found && <p className="engine-empty">No match</p>}
+-          </div>
+-        </div>
+-      )}
+-    </div>
+-  )
+-}
+-
+-const ownEngine = 'own'
+-
+-type Wheels = 'two' | 'four'
+-const wheelTabs: { id: Wheels; label: string; icon: LucideIcon }[] = [
+-  { id: 'four', label: 'Cars', icon: CarFront },
+-  { id: 'two', label: 'Bikes', icon: Motorbike },
+-]
+-const bikeChoice = (id: BikeId, icon?: LucideIcon) => {
+-  const bike = bikes[id]
+-  return {
+-    key: bikeKey(id),
+-    picture: `bike-${id}`,
+-    icon,
+-    title: bike.maker === royalEnfield ? bike.name : bikeName(id),
+-    detail: `${horsepower(bike.power)} hp`,
+-    search: plain(`motorcycle bike ${bikeName(id)} ${bike.engine}`),
+-  }
+-}
+-
+-function CarChoice({
+-  settings,
+-  apply,
+-}: {
+-  settings: Settings
+-  apply: (changes: Partial<Settings>) => void
+-}) {
+-  const vehicle = settings.vehicle
+-  const riding = vehicle === 'motorcycle'
+-  const [wheels, setWheels] = useState<Wheels>(riding ? 'two' : 'four')
+-  useEffect(() => setWheels(riding ? 'two' : 'four'), [riding])
+-  const body = bodyFor(settings)
+-  const chosenCar = body ? engineCars.find((car) => car.name === body.name) : undefined
+-  const swaps = swappable(vehicle)
+-  const native: EngineId = chosenCar ? chosenCar.id : 'stock'
+-  const engine = swaps ? settings.engine : 'stock'
+-  const power = (id: EngineId) =>
+-    id === 'stock' ? horsepower(stockPower[vehicle]) : horsepower(engineCatalog[id].power)
+-  const makers = [...new Set(engineCars.map((car) => car.maker))].sort((a, b) => a.localeCompare(b))
+-  const motorcycleIcon = vehicles.find((item) => item.id === 'motorcycle')?.icon
+-  const bikeGroups: ChoiceGroup[] = [
+-    {
+-      label: `${royalEnfield} motorcycles`,
+-      choices: bikeIds
+-        .filter((id) => bikes[id].maker === royalEnfield)
+-        .map((id) => bikeChoice(id, motorcycleIcon)),
+-    },
+-    {
+-      label: 'Other motorcycles',
+-      choices: bikeIds
+-        .filter((id) => bikes[id].maker !== royalEnfield)
+-        .map((id) => bikeChoice(id, motorcycleIcon)),
+-    },
+-  ]
+-  const carGroups: ChoiceGroup[] = [
+-    {
+-      label: '',
+-      choices: vehicles.flatMap((item): Choice[] =>
+-        item.id === 'motorcycle'
+-          ? []
+-          : item.id === 'supercar'
+-            ? supercarModels.map((model) => ({
+-                key: supercarKey(model),
+-                picture: supercarPicture(model),
+-                icon: item.icon,
+-                title: supercarTrims[model].name,
+-                detail: supercarTrims[model].engine,
+-                search: plain(
+-                  `supercar ${supercarTrims[model].name} ${supercarTrims[model].engine}`,
+-                ),
+-              }))
+-            : [
+-                {
+-                  key: classKey(item.id),
+-                  picture: item.id,
+-                  icon: item.icon,
+-                  title: vehicleNames[item.id],
+-                  search: plain(vehicleNames[item.id]),
+-                },
+-              ],
+-      ),
+-    },
+-    ...makers.map((maker) => ({
+-      label: maker,
+-      choices: engineCars
+-        .filter((car) => car.maker === maker)
+-        .map((car) => ({
+-          key: car.name,
+-          picture: carSlug(car.name),
+-          title: car.model,
+-          detail: `${horsepower(engineCatalog[car.id].power)} hp`,
+-          search: plain(`${car.name} ${engineCatalog[car.id].name}`),
+-        })),
+-    })),
+-  ]
+-  const pickCar = (key: string) => {
+-    const bike = bikeIds.find((id) => bikeKey(id) === key)
+-    if (bike)
+-      return apply({
+-        vehicle: 'motorcycle',
+-        bike,
+-        engine: 'stock',
+-        engineCar: '',
+-        color: bikes[bike].paint,
+-      })
+-    const supercar = supercarModels.find((model) => supercarKey(model) === key)
+-    if (supercar)
+-      return apply({
+-        vehicle: 'supercar',
+-        supercarModel: supercar,
+-        engine: 'stock',
+-        engineCar: '',
+-        color: supercarTrims[supercar].paint,
+-      })
+-    const plainVehicle = vehicles.find((item) => classKey(item.id) === key)
+-    if (plainVehicle) return apply({ vehicle: plainVehicle.id, engine: 'stock', engineCar: '' })
+-    const car = engineCars.find((each) => each.name === key)
+-    const chosen = car && bodyNamed(car.name)
+-    if (!car || !chosen) return
+-    apply({
+-      vehicle: chosen.chassis,
+-      engine: car.id,
+-      engineCar: car.name,
+-      engineView: 'car',
+-      ...(chosen.paint ? { color: chosen.paint } : {}),
+-    })
+-  }
+-  const engineGroups: ChoiceGroup[] = [
+-    {
+-      label: '',
+-      choices: [
+-        {
+-          key: ownEngine,
+-          title: 'Original',
+-          detail: chosenCar
+-            ? `${engineCatalog[chosenCar.id].name} · ${power(chosenCar.id)} hp`
+-            : vehicle === 'motorcycle'
+-              ? `${bikes[settings.bike].engine} · ${horsepower(bikes[settings.bike].power)} hp`
+-              : `${engineSounds[vehicle].layout} · ${power('stock')} hp`,
+-          search: 'own original stock',
+-        },
+-      ],
+-    },
+-    ...(Object.keys(engineFamilies) as EngineFamily[]).map((family) => ({
+-      label: engineFamilies[family],
+-      choices: swapEngines
+-        .filter((id) => engineCatalog[id].family === family && id !== native)
+-        .map((id) => ({
+-          key: id,
+-          title: engineCatalog[id].name,
+-          detail: `${power(id)} hp`,
+-          search: plain(
+-            `${engineCatalog[id].name} ${engineCatalog[id].layout} ${engineCatalog[id].cars.map(carName).join(' ')}`,
+-          ),
+-        })),
+-    })),
+-  ]
+-  const bikeExhaustChoices = exhaustsFor(settings.bike)
+-  const fittedExhaust = bikeExhaustChoices.includes(settings.bikeExhaust)
+-    ? settings.bikeExhaust
+-    : 'stock'
+-  const exhaustGroups: ChoiceGroup[] = [
+-    {
+-      label: '',
+-      choices: bikeExhaustChoices.map((id) => ({
+-        key: id,
+-        title: bikeExhaustCatalog[id].name,
+-        search: plain(bikeExhaustCatalog[id].name),
+-      })),
+-    },
+-  ]
+-  const pickEngine = (key: string) =>
+-    apply({ engine: key === ownEngine ? native : (key as EngineId) })
+-  const swapped = swaps && engine !== native
+-  return (
+-    <section className="setting-section">
+-      <div className="segmented wheel-tabs" role="tablist" aria-label="Vehicle type">
+-        {wheelTabs.map((tab) => (
+-          <button
+-            type="button"
+-            key={tab.id}
+-            role="tab"
+-            aria-selected={wheels === tab.id}
+-            className={wheels === tab.id ? 'selected' : ''}
+-            onClick={() => setWheels(tab.id)}
+-          >
+-            <tab.icon size={15} /> {tab.label}
+-          </button>
+-        ))}
+-      </div>
+-      <div className="engine-pickers">
+-        <Dropdown
+-          label={wheels === 'two' ? 'Bike' : 'Car'}
+-          groups={wheels === 'two' ? bikeGroups : carGroups}
+-          selected={
+-            body
+-              ? body.name
+-              : vehicle === 'motorcycle'
+-                ? bikeKey(settings.bike)
+-                : vehicle === 'supercar'
+-                  ? supercarKey(settings.supercarModel)
+-                  : classKey(vehicle)
+-          }
+-          placeholder={wheels === 'two' ? 'Choose a bike' : 'Choose a car'}
+-          paint={settings.color}
+-          onSelect={pickCar}
+-        />
+-        {riding ? (
+-          <Dropdown
+-            label="Exhaust"
+-            groups={exhaustGroups}
+-            selected={fittedExhaust}
+-            placeholder="Stock"
+-            onSelect={(key) => apply({ bikeExhaust: key as BikeExhaust })}
+-          />
+-        ) : (
+-          <Dropdown
+-            label="Engine"
+-            groups={engineGroups}
+-            selected={swapped ? engine : ownEngine}
+-            disabled={!swaps}
+-            placeholder="Original"
+-            onSelect={pickEngine}
+-          />
+-        )}
+-      </div>
+-    </section>
+-  )
+-}
+diff --git a/src/components/options.ts b/src/components/options.ts
+deleted file mode 100644
+index fc989b3f..00000000
+--- a/src/components/options.ts
++++ /dev/null
+@@ -1,21 +0,0 @@
+-import { BusFront, CarFront, CarTaxiFront, Gauge, Motorbike, Truck, Zap } from 'lucide-react'
+-
+-export const vehicles = [
+-  { id: 'touring', icon: CarFront },
+-  { id: 'roadster', icon: Gauge },
+-  { id: 'hatchback', icon: CarTaxiFront },
+-  { id: 'supercar', icon: Zap },
+-  { id: 'pickup', icon: Truck },
+-  { id: 'motorcycle', icon: Motorbike },
+-  { id: 'bus', icon: BusFront },
+-] as const
+-export const colors = [
+-  '#a3211b',
+-  '#f8f8f8',
+-  '#1f4f8f',
+-  '#6f8a77',
+-  '#b65a44',
+-  '#3b515c',
+-  '#c8aa66',
+-  '#343b39',
+-]
+diff --git a/src/game/backdrop.test.ts b/src/game/backdrop.test.ts
+new file mode 100644
+index 00000000..4579b7b6
+--- /dev/null
++++ b/src/game/backdrop.test.ts
+@@ -0,0 +1,21 @@
++import { expect, test } from 'bun:test'
++import { backdropLayout, calmMiddle, skyline } from './backdrop'
++
++const car = { x: 0, y: 0, s: 0, yaw: 0 }
++const wallAt = (heading: number) => ({
++  height: (x: number, s: number) =>
++    Math.cos(Math.atan2(-x, s) - heading) > 0.9 && Math.hypot(x, s) > 300 ? 900 : 0,
++})
++
++test('the skyline rises toward a mountain and stays flat away from it', () => {
++  expect(skyline(wallAt(1), 0, 0, 0, 1)).toBeGreaterThan(1)
++  expect(skyline(wallAt(1), 0, 0, 0, 1 + Math.PI)).toBe(0)
++})
++
++test('an open horizon keeps the usual view and a wall behind the car turns it away', () => {
++  const usual = backdropLayout.middles[1] as number
++  expect(calmMiddle({ height: () => 0 }, car, 1)).toBe(usual)
++  expect(calmMiddle(wallAt(0.5 * Math.PI), car, 1)).toBeGreaterThan(usual)
++  expect(calmMiddle(wallAt(Math.PI), car, 1)).toBeLessThan(usual)
++  expect(calmMiddle(wallAt(-0.5 * Math.PI), car, -1)).toBeGreaterThan(usual)
++})
+diff --git a/src/game/backdrop.ts b/src/game/backdrop.ts
+new file mode 100644
+index 00000000..ac27e296
+--- /dev/null
++++ b/src/game/backdrop.ts
+@@ -0,0 +1,50 @@
++import { clamp } from './world'
++
++export const backdropLayout = {
++  middles: [0.68, 0.74, 0.8].map((share) => share * Math.PI),
++  sweep: 0.14,
++  half: 0.55,
++  rays: 9,
++  near: 40,
++  far: 2600,
++  stretch: 1.3,
++  calm: 0.13,
++  habit: 0.05,
++}
++
++interface Ground {
++  height: (x: number, s: number) => number
++}
++
++export function skyline(ground: Ground, x: number, y: number, s: number, heading: number) {
++  let top = 0
++  for (let away = backdropLayout.near; away < backdropLayout.far; away *= backdropLayout.stretch) {
++    const height = ground.height(x - Math.sin(heading) * away, s + Math.cos(heading) * away)
++    top = Math.max(top, (height - y) / away)
++  }
++  return top
++}
++
++export function calmMiddle(
++  ground: Ground,
++  car: { x: number; y: number; s: number; yaw: number },
++  side: 1 | -1,
++) {
++  const { middles, sweep, half, rays, calm, habit } = backdropLayout
++  const reach = sweep + half
++  let best = middles[1] ?? 0.74 * Math.PI
++  let least = Number.POSITIVE_INFINITY
++  for (const [index, middle] of middles.entries()) {
++    let wall = Math.abs(index - 1) * habit
++    for (let ray = 0; ray < rays; ray++) {
++      const turn = side * middle + (ray / (rays - 1) - 0.5) * 2 * reach
++      const top = skyline(ground, car.x, car.y + 1.5, car.s, car.yaw + turn)
++      wall += clamp(top - calm, 0, 1)
++    }
++    if (wall < least) {
++      least = wall
++      best = middle
++    }
++  }
++  return best
++}
+diff --git a/src/game/car-pictures.test.ts b/src/game/car-pictures.test.ts
+deleted file mode 100644
+index 041e7cc2..00000000
+--- a/src/game/car-pictures.test.ts
++++ /dev/null
+@@ -1,30 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import { existsSync } from 'node:fs'
+-import { bodyNamed } from './car-bodies'
+-import { carPictureFor } from './car-pictures'
+-import { engineCars } from './engine-catalog'
+-import { supercarModels } from './supercars'
+-import { defaults, vehicles } from './world'
+-
+-const thumbs = new URL('../assets/models/cars/thumbs/', import.meta.url)
+-const pictured = (id: string) =>
+-  existsSync(new URL(`${id}.webp`, thumbs)) && existsSync(new URL(`${id}-mask.webp`, thumbs))
+-
+-test('every car the picker can show has a picture and a paint mask to warm up', () => {
+-  const missing: string[] = []
+-  for (const vehicle of vehicles.filter((each) => each !== 'motorcycle' && each !== 'bus')) {
+-    const id = carPictureFor({ ...defaults, vehicle, engineCar: '' })
+-    if (!pictured(id)) missing.push(id)
+-  }
+-  for (const supercarModel of supercarModels) {
+-    const id = carPictureFor({ ...defaults, vehicle: 'supercar', supercarModel, engineCar: '' })
+-    if (!pictured(id)) missing.push(id)
+-  }
+-  for (const car of engineCars) {
+-    const body = bodyNamed(car.name)
+-    if (!body) continue
+-    const id = carPictureFor({ ...defaults, vehicle: body.chassis, engineCar: car.name })
+-    if (!pictured(id)) missing.push(id)
+-  }
+-  expect(missing).toEqual([])
+-})
+diff --git a/src/game/car-pictures.ts b/src/game/car-pictures.ts
+deleted file mode 100644
+index 09e9bf71..00000000
+--- a/src/game/car-pictures.ts
++++ /dev/null
+@@ -1,62 +0,0 @@
+-import { type BodyChoice, bodyFor, carSlug } from './car-bodies'
+-import type { SupercarModel } from './supercars'
+-import type { Settings } from './world'
+-
+-const folder = '../assets/models/cars/thumbs/'
+-let pictures: Record<string, string> | null = null
+-
+-function pictureFiles() {
+-  if (!pictures) {
+-    try {
+-      pictures = import.meta.glob<string>('../assets/models/cars/thumbs/*.webp', {
+-        query: '?url',
+-        import: 'default',
+-        eager: true,
+-      })
+-    } catch {
+-      pictures = {}
+-    }
+-  }
+-  return pictures
+-}
+-
+-export function carPicture(id: string) {
+-  const files = pictureFiles()
+-  const base = files[`${folder}${id}.webp`]
+-  const mask = files[`${folder}${id}-mask.webp`]
+-  return base && mask ? { base, mask } : null
+-}
+-
+-export function carPictureIds() {
+-  return Object.keys(pictureFiles())
+-    .map((path) => path.slice(folder.length, -'.webp'.length))
+-    .filter((id) => !id.endsWith('-mask'))
+-    .sort()
+-}
+-
+-export const warmedPictures = new Set<string>()
+-
+-export function warmCarPicture(id: string) {
+-  const picture = carPicture(id)
+-  if (!picture || warmedPictures.has(picture.base)) return Promise.resolve()
+-  const mask = new Image()
+-  mask.src = picture.mask
+-  const base = new Image()
+-  base.src = picture.base
+-  return Promise.all([base.decode(), mask.decode()])
+-    .then(() => {
+-      warmedPictures.add(picture.base)
+-    })
+-    .catch(() => {})
+-}
+-
+-export const supercarPicture = (model: SupercarModel) =>
+-  model === 'classic' ? 'supercar' : `supercar-${model}`
+-
+-export function carPictureFor(settings: BodyChoice & Pick<Settings, 'supercarModel'>) {
+-  const body = bodyFor(settings)
+-  if (body) return carSlug(body.name)
+-  return settings.vehicle === 'supercar'
+-    ? supercarPicture(settings.supercarModel)
+-    : settings.vehicle
+-}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 238fa2ce..28fdfa69 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -16,12 +16,12 @@ import {
+ } from './atmosphere'
+ import { DriveAudio } from './audio'
+ import { away, idleTime, untouched } from './away'
++import { calmMiddle } from './backdrop'
+ import { rockSnow } from './boulders'
+ import { Calipers } from './calipers'
+-import { type CameraFraming, DrivingCamera, roadShake } from './camera'
++import { type CameraFraming, DrivingCamera, roadShake, seated } from './camera'
+ import { bodyFootprint, bodyFor, type CarBody, retireBody, withholdBodies } from './car-bodies'
+ import { rearView } from './car-cockpit'
+-import { carPicture, carPictureIds, warmCarPicture } from './car-pictures'
+ import { Cast } from './cast'
+ import { CinematicPipeline, cinemaLook, mistFor } from './cinema'
+ import { cloudShade, setCloudSky } from './cloud-shade'
+@@ -64,9 +64,8 @@ import {
+   choiceKey,
+   type GarageChoice,
+   GaragePrefetch,
+-  type GarageStep,
++  garageChoices,
+   garagePace,
+-  garagePlan,
+   idle,
+   inputShape,
+   stored,
+@@ -141,6 +140,7 @@ import { chooseTextures, slowLink } from './slow-link'
+ import { snowCover, snowLies } from './snow'
+ import { SoftwareAntialias } from './software-antialias'
+ import { specimens } from './specimens'
++import { type Stage, StageCamera, type StageSubject, stageHeights } from './stage-camera'
+ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, Terrain } from './terrain'
+ import { Traffic, trafficLayout } from './traffic'
+@@ -371,6 +371,9 @@ export class RoadEngine {
+   sunHeight = 110
+   started = false
+   flow = 0
++  readonly stage = new StageCamera()
++  private stageSubject: StageSubject = { x: 0, y: 0, z: 0, yaw: 0, length: 4.6, height: 1.4 }
++  private stageFov = 60
+   paused = false
+   idle = 0
+   assistance: AssistanceMode = 'off'
+@@ -398,7 +401,7 @@ export class RoadEngine {
+   private readonly limited = limitedHardware()
+   bikeLooks: ReturnType<typeof bikeLooks> | null = null
+   keeper: ProgramKeeper
+-  prefetch: GaragePrefetch<GarageStep> | null = null
++  prefetch: GaragePrefetch<GarageChoice> | null = null
+   prefetchOpen = false
+   private prefetchShown = -1
+   private prefetchLook = ''
+@@ -567,7 +570,7 @@ export class RoadEngine {
+   }
+   rest() {
+     this.idle = 0
+-    if (this.started && !this.paused && !this.photo) this.setPaused(true)
++    if (this.started && !this.paused && !this.still) this.setPaused(true)
+   }
+   leave = () => {
+     this.blur()
+@@ -666,7 +669,7 @@ export class RoadEngine {
+     if (this.started && !this.controlsBlocked) event.preventDefault()
+   }
+   viewMode(): CameraMode {
+-    if (this.photo || this.crash.spill.active) return 'chase'
++    if (this.photo || this.crash.spill.active || this.stage.stage === 'showroom') return 'chase'
+     if (!this.started) return 'cinematic'
+     return this.directing() ? 'director' : this.settings.camera
+   }
+@@ -976,17 +979,10 @@ export class RoadEngine {
+     delete this.canvas.dataset.garagePrefetch
+     if (this.software || this.limited || this.settings.quality === 'low' || slowLink()) return
+     this.prefetchShown = -1
+-    this.prefetch = new GaragePrefetch(garagePlan(this.settings, carPictureIds()), (step) =>
+-      step.kind === 'picture' ? this.warmPicture(step.picture) : this.warmVehicle(step.choice),
++    this.prefetch = new GaragePrefetch(garageChoices(this.settings), (choice) =>
++      this.warmVehicle(choice),
+     )
+   }
+-  async warmPicture(id: string) {
+-    const picture = carPicture(id)
+-    if (!picture) return true
+-    if (!(await stored(picture.base)) || !(await stored(picture.mask))) return false
+-    await warmCarPicture(id)
+-    return true
+-  }
+   async warmVehicle(choice: GarageChoice) {
+     const settings = { ...this.settings, ...choice }
+     if (this.disposed || choiceKey(settings) === choiceKey(this.settings)) return
+@@ -1091,6 +1087,7 @@ export class RoadEngine {
+     this.audio.start(this.settings.volume)
+     this.physics.distance = 0
+     if (assistance === 'off' || assistance === 'steer') this.physics.speed = 0
++    this.direct('drive', seated(this.settings.camera))
+     this.emitState()
+   }
+   setAssistance(mode: AssistanceMode) {
+@@ -1165,6 +1162,35 @@ export class RoadEngine {
+       road: () => roadAhead(this.world, s, yaw),
+     }
+   }
++  get still() {
++    return this.photo || this.stage.stage === 'showroom'
++  }
++  private placeStage() {
++    const { x, y, s, yaw } = this.physics
++    const { front, rear } = bodyFootprint(this.settings)
++    const height = bodyFor(this.settings)?.height ?? stageHeights[this.settings.vehicle]
++    return Object.assign(this.stageSubject, { x, y, z: -s, yaw, length: front + rear, height })
++  }
++  private direct(stage: Stage, cut = false) {
++    if (!this.stage.active) this.holdView()
++    this.stage.side = this.physics.drivingOffset > 0 ? -1 : 1
++    if (stage === 'showroom')
++      this.stage.middle = calmMiddle(this.world, this.physics, this.stage.side)
++    this.stage.go(stage, this.camera, this.placeStage(), cut)
++  }
++  private holdView() {
++    this.chaseEye.copy(this.camera.position)
++    this.chaseTurn.copy(this.camera.quaternion)
++    this.stageFov = this.camera.fov
++  }
++  setShowroom(open: boolean) {
++    if (!this.rendered || this.photo || this.workshop.session.active) return false
++    if (open === (this.stage.stage === 'showroom')) return open
++    if (open) this.direct('showroom')
++    else this.direct('drive', this.started && seated(this.settings.camera))
++    this.blur()
++    return open
++  }
+   setPhoto(photo: boolean) {
+     if (!this.started || this.paused || photo === this.photo) return
+     if (photo) this.photoReturn = this.view.framing()
+@@ -1192,7 +1218,7 @@ export class RoadEngine {
+     this.view.snap()
+   }
+   enterGarage() {
+-    if (!this.started || this.paused || this.photo) return false
++    if (!this.started || this.paused || this.still) return false
+     this.camera.getWorldDirection(this.handLook).multiplyScalar(12).add(this.camera.position)
+     const entered = this.workshop.enter(this.camera.position, this.handLook)
+     if (entered) {
+@@ -1265,7 +1291,12 @@ export class RoadEngine {
+     const open =
+       garaged && this.workshop.session.phase === 'ready' && !this.workshop.session.status().settling
+     const aside = garaged ? (wide ? (open ? garageFraming.side : garageFraming.busy) : 0) : 0
+-    const above = garaged && !wide ? height * (open ? garageFraming.lift : garageFraming.low) : 0
++    const above =
++      garaged && !wide
++        ? height * (open ? garageFraming.lift : garageFraming.low)
++        : !garaged && this.stage.active
++          ? height * this.stage.lift
++          : 0
+     const first = this.viewShift.x < 0
+     const shift = first || dt <= 0 ? aside : damp(this.viewShift.x, aside, 3, dt)
+     const lift = first || dt <= 0 ? above : damp(this.viewShift.y, above, 3, dt)
+@@ -1948,7 +1979,7 @@ export class RoadEngine {
+   trailTyres(dt: number, seconds: number) {
+     const p = this.physics
+     const speed = Math.abs(p.speed)
+-    const active = this.started && !this.paused && !this.photo
++    const active = this.started && !this.paused && !this.still
+     const road = this.terrain.roadSurface
+     const snow = road.uniforms.roadSnow.value > 0.15
+     const pressing =
+@@ -2052,7 +2083,7 @@ export class RoadEngine {
+         dt,
+       )
+     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
+-    this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.photo ? 0 : dt)
++    this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.still ? 0 : dt)
+     this.wake?.hide(spray)
+   }
+   breakFences(dt: number, seconds: number) {
+@@ -2068,7 +2099,7 @@ export class RoadEngine {
+       pending.length = 0
+     }
+     debris.update(
+-      this.paused || this.photo ? 0 : dt,
++      this.paused || this.still ? 0 : dt,
+       this.debrisGround,
+       this.crash.contact(this.physics),
+     )
+@@ -2082,7 +2113,7 @@ export class RoadEngine {
+     )
+   }
+   toggleNeutral() {
+-    if (!this.started || this.paused || this.photo) return false
++    if (!this.started || this.paused || this.still) return false
+     this.neutral = !this.neutral
+     if (this.neutral) this.manualOverride('speed')
+     this.shiftQueue = 0
+@@ -2090,7 +2121,7 @@ export class RoadEngine {
+     return true
+   }
+   shiftBy(direction: number) {
+-    if (!this.stickDriven() || this.paused || this.photo) return false
++    if (!this.stickDriven() || this.paused || this.still) return false
+     if (this.neutral) {
+       this.neutral = false
+       this.shiftQueue = 0
+@@ -2180,7 +2211,7 @@ export class RoadEngine {
+       !this.redraw &&
+       !this.terrain.rebuilding &&
+       !this.workshop.session.active &&
+-      !this.photo &&
++      !this.still &&
+       this.assistance === 'off' &&
+       Math.abs(this.physics.speed) < 0.01
+     ) {
+@@ -2190,7 +2221,14 @@ export class RoadEngine {
+     }
+     const wait = renderWait(this.paused, this.software && this.controlsBlocked && settled)
+     this.terrain.unhurried = wait > 0 && !this.paused
+-    if (wait > 0 && !this.photo && !this.redraw && this.rendered && time - this.lastTime < wait)
++    if (
++      wait > 0 &&
++      !this.still &&
++      !this.stage.active &&
++      !this.redraw &&
++      this.rendered &&
++      time - this.lastTime < wait
++    )
+       return
+     this.redraw = false
+     const elapsed = this.lastTime ? (time - this.lastTime) / 1000 : 1 / 60
+@@ -2199,7 +2237,7 @@ export class RoadEngine {
+     this.framePace += (elapsed - this.framePace) * 0.05
+     this.frameJitter += (Math.abs(elapsed - this.framePace) - this.frameJitter) * 0.05
+     const strained = frameStrained(elapsed, this.framePace, this.frameJitter)
+-    const running = !this.paused && !this.photo
++    const running = !this.paused && !this.still
+     const changing = this.terrain.rebuilding || this.crossfade.active || this.incoming !== null
+     const busy = changing || (this.prefetch?.working ?? false)
+     if (!this.prefetch?.working && this.lookKey() !== this.prefetchLook) this.startPrefetch()
+@@ -2213,8 +2251,8 @@ export class RoadEngine {
+           !arriving &&
+           calm &&
+           !document.hidden &&
+-          (!running || !strained),
+-        this.inputSteady >= garagePace.steady &&
++          (!running || !strained) &&
++          this.inputSteady >= garagePace.steady &&
+           this.started &&
+           (!running || Math.abs(this.physics.speed) < garagePace.still),
+       )
+@@ -2246,7 +2284,7 @@ export class RoadEngine {
+     let simulated = 0
+     if (
+       !this.paused &&
+-      !this.photo &&
++      !this.still &&
+       !document.hidden &&
+       !this.workshop.session.active &&
+       (!this.controlsBlocked || !this.started || this.assistance === 'full')
+@@ -2319,14 +2357,14 @@ export class RoadEngine {
+       Math.min(elapsed, 0.25),
+       this.started &&
+         !this.paused &&
+-        !this.photo &&
++        !this.still &&
+         !this.controlsBlocked &&
+         !this.workshop.session.active &&
+         this.assistance !== 'full' &&
+         untouched(controls),
+     )
+     if (this.idle > away.idle) this.rest()
+-    if (this.started && !this.paused && !this.photo && !document.hidden) this.advanceSky(dt)
++    if (this.started && !this.paused && !this.still && !document.hidden) this.advanceSky(dt)
+     if (this.cinema && !this.ultra && this.scene.fog instanceof THREE.FogExp2)
+       this.scene.fog.density = this.skyDensity
+     const p = this.present()
+@@ -2402,7 +2440,7 @@ export class RoadEngine {
+       },
+       -roadCoordinates(this.world, p.x, p.s).distance,
+       this.assistance === 'full' ? (-this.pilot.overtake.indicator as Side) : null,
+-      this.paused || this.photo || !this.started ? 0 : dt,
++      this.paused || this.still || !this.started ? 0 : dt,
+     )
+     if (relay) this.audio.relay(relay === 'on')
+     const box = p.gearbox
+@@ -2426,13 +2464,13 @@ export class RoadEngine {
+     const wrecked = this.crash.frame(
+       p,
+       time / 1000,
+-      this.paused || this.photo ? 0 : dt,
++      this.paused || this.still ? 0 : dt,
+       this.effects?.particles ?? null,
+       this.audio.bus,
+-      this.paused || this.photo || !this.started || this.workshop.session.active,
++      this.paused || this.still || !this.started || this.workshop.session.active,
+       this.debrisGround,
+     )
+-    if (this.crash.spill.ready && !this.paused && !this.photo) this.reset()
++    if (this.crash.spill.ready && !this.paused && !this.still) this.reset()
+     const notices = this.crash.drain()
+     if (notices.length) showDamage(notices)
+     this.discGlow.update(
+@@ -2476,9 +2514,9 @@ export class RoadEngine {
+       },
+     )
+     this.workshop.drive(
+-      this.paused || this.photo ? 0 : dt,
++      this.paused || this.still ? 0 : dt,
+       input,
+-      this.started && !this.paused && !this.photo && !garaged,
++      this.started && !this.paused && !this.still && !garaged,
+     )
+     const beams = (this.headlights[0]?.intensity ?? 0) / (headBeam.intensity * 1.4)
+     const headsLit = (wrecked.heads[0] + wrecked.heads[1]) / 2
+@@ -2508,7 +2546,7 @@ export class RoadEngine {
+       this.coveredHaze(),
+       p.y,
+       this.canvas.height,
+-      !insideBeams.includes(this.viewMode()) || this.photo,
++      !insideBeams.includes(this.viewMode()) || this.still,
+       this.signals.blinkers,
+     )
+     this.lamps.damage(wrecked.heads, wrecked.tails)
+@@ -2571,12 +2609,18 @@ export class RoadEngine {
+     this.view.controllerLook(this.controllerLook, cameraMode, dt)
+     this.view.impact = p.impact
+     this.view.roughness = roadShake.wear[this.settings.roadWear]
+-    this.view.frozen = this.paused || this.photo
++    this.view.frozen = this.paused || this.still
+     const handing = !garaged && this.departing < 1
+     if (handing) {
+       this.camera.position.copy(this.chaseEye)
+       this.camera.quaternion.copy(this.chaseTurn)
+     }
++    const staged = !garaged && this.stage.active
++    if (staged) {
++      this.camera.position.copy(this.chaseEye)
++      this.camera.quaternion.copy(this.chaseTurn)
++      this.camera.fov = this.stageFov
++    }
+     this.view.mount = this.car.group
+     if (cameraMode === 'bonnet') this.view.hood = this.hood.measure(this.car, this.settings.vehicle)
+     if (cameraMode === 'director')
+@@ -2608,7 +2652,15 @@ export class RoadEngine {
+       this.camera.updateProjectionMatrix()
+     } else {
+       this.garageFov = 0
+-      if (handing) {
++      if (staged) {
++        this.holdView()
++        this.stage.frame(
++          this.camera,
++          this.placeStage(),
++          (x, z) => this.world.surface(x, -z).height,
++          dt,
++        )
++      } else if (handing) {
+         this.chaseEye.copy(this.camera.position)
+         this.chaseTurn.copy(this.camera.quaternion)
+         this.departing = Math.min(1, this.departing + dt / garageFraming.handover)
+@@ -2621,7 +2673,7 @@ export class RoadEngine {
+     }
+     this.frameAround(garaged, dt)
+     this.shineCracks()
+-    if (!this.paused && !this.photo) this.lifeClock += dt
++    if (!this.paused && !this.still) this.lifeClock += dt
+     if (this.life) {
+       const driver = this.driver
+       driver.x = p.x
+@@ -2681,7 +2733,7 @@ export class RoadEngine {
+     }
+     this.driveTraffic(p, footprint, garaged, simulated)
+     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
+-    this.shelterFrame(this.paused || this.photo ? 0 : dt)
++    this.shelterFrame(this.paused || this.still ? 0 : dt)
+     this.precipitation.cover(garaged)
+     this.precipitation.update(this.camera, this.canvas.height, time / 1000, this.travel, this.world)
+     this.lightRain()
+@@ -2693,9 +2745,9 @@ export class RoadEngine {
+     grime.rain.value = filmless ? 0 : falling
+     grime.snow.value = filmless ? 0 : flurry
+     grime.thaw.value =
+-      (grime.thaw.value + (this.paused || this.photo ? 0 : dt) / meltSeconds(p.speed)) % 1
++      (grime.thaw.value + (this.paused || this.still ? 0 : dt) / meltSeconds(p.speed)) % 1
+     const wipers = this.wipers
+-    wipers.update(falling + flurry * wiperSpeeds.snow, p.speed, this.paused || this.photo ? 0 : dt)
++    wipers.update(falling + flurry * wiperSpeeds.snow, p.speed, this.paused || this.still ? 0 : dt)
+     grime.wipe.value.set(
+       wipers.at,
+       wipers.rising ? 1 : 0,
+@@ -2719,17 +2771,17 @@ export class RoadEngine {
+       p,
+       input,
+       this.settings,
+-      this.paused || this.photo || !this.started,
++      this.paused || this.still || !this.started,
+       dt,
+       this.dayClock,
+       this.viewMode(),
+     )
+     this.audio.traffic(
+-      this.paused || this.photo || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
++      this.paused || this.still || garaged ? quietRoad : (this.traffic?.voices ?? quietRoad),
+     )
+     this.audio.wildlife(
+       p,
+-      this.paused || this.photo || garaged || !this.started,
++      this.paused || this.still || garaged || !this.started,
+       this.life?.placed ?? noCallers,
+       this.terrain.birds?.airborne ?? noFlyers,
+     )
+@@ -2767,7 +2819,7 @@ export class RoadEngine {
+     driver.rear = footprint.rear
+     traffic.update(
+       {
+-        dt: this.paused || this.photo ? 0 : dt,
++        dt: this.paused || this.still ? 0 : dt,
+         clock: this.dayClock,
+         player: driver,
+         eye: this.camera.position,
+@@ -2895,7 +2947,7 @@ export class RoadEngine {
+       pipeline.rush =
+         this.started &&
+         this.view.motion &&
+-        !this.photo &&
++        !this.still &&
+         !this.paused &&
+         !this.workshop.session.active
+           ? clamp(
+diff --git a/src/game/garage-prefetch.test.ts b/src/game/garage-prefetch.test.ts
+index 1b774ffc..d6c98fc2 100644
+--- a/src/game/garage-prefetch.test.ts
++++ b/src/game/garage-prefetch.test.ts
+@@ -1,116 +1,53 @@
+ import { expect, test } from 'bun:test'
+-import { carBodies } from './car-bodies'
+ import {
+   choiceKey,
+-  choicePicture,
+   type GarageChoice,
+   GaragePrefetch,
+   garageChoices,
+   garagePace,
+-  garagePlan,
+   inputShape,
+   stored,
+ } from './garage-prefetch'
+-import { bikeIds } from './motorcycles'
+-import { supercarModels } from './supercars'
++import { showroomPieces } from './showroom'
+ import { defaults } from './world'
+ 
+ const touring: GarageChoice = { ...defaults, vehicle: 'touring', engineCar: '' }
+ 
+-test('lists every vehicle the picker offers once, skipping the one already driven', () => {
+-  const choices = garageChoices(touring)
+-  const keys = choices.map(choiceKey)
++test('warms only what the garage offers, in its order, skipping the one already driven', () => {
++  const keys = garageChoices(touring).map(choiceKey)
+   expect(new Set(keys).size).toBe(keys.length)
++  expect(keys.length).toBe(showroomPieces.length - 1)
+   expect(keys).not.toContain('touring')
+-  for (const vehicle of ['roadster', 'hatchback', 'pickup', 'bus']) expect(keys).toContain(vehicle)
+-  for (const model of supercarModels) expect(keys).toContain(`supercar:${model}`)
+-  for (const bike of bikeIds) expect(keys).toContain(`bike:${bike}`)
+-  for (const body of carBodies) expect(keys).toContain(`body:${body.id}`)
+-  expect(choices.length).toBe(4 + supercarModels.length + bikeIds.length + carBodies.length)
+-})
+-
+-test('orders the easy picks first, then the bikes, then every body', () => {
+-  const keys = garageChoices(touring).map(choiceKey)
+-  const firstBike = keys.findIndex((key) => key.startsWith('bike:'))
+-  const firstBody = keys.findIndex((key) => key.startsWith('body:'))
+-  expect(keys.slice(0, firstBike)).toEqual([
+-    'roadster',
+-    'hatchback',
+-    ...supercarModels.map((model) => `supercar:${model}`),
+-    'pickup',
+-    'bus',
+-  ])
+-  expect(keys.slice(firstBike, firstBody).every((key) => key.startsWith('bike:'))).toBe(true)
+-  expect(keys.slice(firstBody).every((key) => key.startsWith('body:'))).toBe(true)
++  expect(keys.at(-1)).toStartWith('bike:')
++  const driving = garageChoices({ ...touring, vehicle: 'pickup' }).map(choiceKey)
++  expect(driving.length).toBe(showroomPieces.length)
+ })
+ 
+-test('builds each choice the way the picker applies it', () => {
++test('builds each choice the way the garage applies it', () => {
+   const choices = garageChoices({ ...touring, engineView: 'engine' })
+-  const body = carBodies[0]
+-  if (!body) throw new Error('No bodies')
+-  const dressed = choices.find((choice) => choiceKey(choice) === `body:${body.id}`)
+-  expect(dressed).toMatchObject({
+-    vehicle: body.chassis,
+-    engine: body.engine,
+-    engineCar: body.name,
+-    engineView: 'car',
+-  })
+-  const bike = choices.find((choice) => choiceKey(choice) === 'bike:hunter350')
+-  expect(bike).toMatchObject({ vehicle: 'motorcycle', bike: 'hunter350', engineCar: '' })
+-  const grand = choices.find((choice) => choiceKey(choice) === 'supercar:grand')
+-  expect(grand).toMatchObject({ vehicle: 'supercar', supercarModel: 'grand', engine: 'stock' })
++  for (const [index, piece] of showroomPieces.slice(1).entries())
++    expect(choices[index]).toMatchObject(piece.patch)
+ })
+ 
+-test('skips the body being driven but keeps its plain chassis', () => {
+-  const body = carBodies.find((each) => each.chassis === 'supercar')
+-  if (!body) throw new Error('No supercar body')
+-  const driving = { ...touring, vehicle: body.chassis, engineCar: body.name }
+-  const keys = garageChoices(driving).map(choiceKey)
+-  expect(keys).not.toContain(`body:${body.id}`)
+-  expect(keys).toContain('touring')
+-  expect(keys).toContain(`supercar:${driving.supercarModel}`)
+-})
+-
+-test('fetches each picture just before its vehicle and the rest afterwards', () => {
+-  const hunter = choicePicture({ ...touring, vehicle: 'motorcycle', bike: 'hunter350' })
+-  expect(hunter).toBe('bike-hunter350')
+-  const steps = garagePlan(touring, ['roadster', 'bike-hunter350', 'touring', 'unlisted'])
+-  const named = steps.map((step) =>
+-    step.kind === 'picture' ? `picture:${step.picture}` : step.key,
+-  )
+-  expect(named.slice(0, 2)).toEqual(['picture:roadster', 'roadster'])
+-  expect(named.indexOf('picture:bike-hunter350')).toBe(named.indexOf('bike:hunter350') - 1)
+-  expect(named.slice(-2)).toEqual(['picture:touring', 'picture:unlisted'])
+-  expect(steps.filter((step) => step.kind === 'vehicle').length).toBe(garageChoices(touring).length)
+-})
+-
+-function harness(kinds: ('picture' | 'vehicle')[]) {
++function harness(count: number) {
+   const started: number[] = []
+-  const finishers: (() => void)[] = []
+   const queued: (() => void)[] = []
+-  const steps = kinds.map((kind, index) => ({ kind, index }))
+   const prefetch = new GaragePrefetch(
+-    steps,
++    Array.from({ length: count }, (_, index) => ({ index })),
+     (step) => {
+       started.push(step.index)
+-      return new Promise<void>((resolve) => finishers.push(resolve))
++      return new Promise<void>(() => {})
+     },
+     (start) => queued.push(start),
+   )
+   const flush = () => {
+     for (const start of queued.splice(0)) start()
+   }
+-  const finish = async () => {
+-    finishers.shift()?.()
+-    await Promise.resolve()
+-    await Promise.resolve()
+-    await Promise.resolve()
+-  }
+-  return { prefetch, started, queued, flush, finish }
++  return { prefetch, started, queued, flush }
+ }
+ 
+ test('waits for a calm spell before each step and yields to idle time', () => {
+-  const { prefetch, started, queued, flush } = harness(['vehicle'])
++  const { prefetch, started, queued, flush } = harness(1)
+   prefetch.frame(garagePace.vehicle * 0.6, true)
+   expect(queued.length).toBe(0)
+   prefetch.frame(garagePace.vehicle * 0.6, false)
+@@ -124,18 +61,6 @@ test('waits for a calm spell before each step and yields to idle time', () => {
+   expect(started).toEqual([0])
+ })
+ 
+-test('holds vehicle builds while the player is changing the controls but keeps fetching pictures', () => {
+-  const { prefetch, queued, flush, started } = harness(['vehicle', 'picture'])
+-  prefetch.frame(garagePace.vehicle * 2, true, false)
+-  expect(queued.length).toBe(1)
+-  flush()
+-  expect(started).toEqual([1])
+-  prefetch.frame(garagePace.vehicle * 2, true, true)
+-  expect(queued.length).toBe(1)
+-  flush()
+-  expect(started).toEqual([1, 0])
+-})
+-
+ test('reads the held controls coarsely so small wobbles count as steady', () => {
+   const held = { throttle: 1, brake: 0, steer: 0.02, handbrake: false, boost: false }
+   expect(inputShape(held)).toBe(inputShape({ ...held, steer: -0.05 }))
+@@ -145,7 +70,7 @@ test('reads the held controls coarsely so small wobbles count as steady', () =>
+ })
+ 
+ test('runs one vehicle at a time, in order, and goes on after a failure', async () => {
+-  const steps = [{ kind: 'vehicle' as const }, { kind: 'vehicle' as const }]
++  const steps = [{ id: 0 }, { id: 1 }]
+   const order: number[] = []
+   const prefetch = new GaragePrefetch(
+     steps,
+@@ -169,27 +94,8 @@ test('runs one vehicle at a time, in order, and goes on after a failure', async
+   expect(order).toEqual([0, 1])
+ })
+ 
+-test('fetches pictures alongside the vehicle being warmed, with a shorter pause', async () => {
+-  const { prefetch, started, flush, finish } = harness(['vehicle', 'picture', 'picture'])
+-  prefetch.frame(garagePace.picture, true)
+-  flush()
+-  expect(started).toEqual([1])
+-  expect(prefetch.working).toBe(false)
+-  prefetch.frame(garagePace.vehicle, true)
+-  flush()
+-  expect(started).toEqual([1, 0])
+-  expect(prefetch.working).toBe(true)
+-  prefetch.frame(1, true)
+-  flush()
+-  expect(started).toEqual([1, 0])
+-  await finish()
+-  prefetch.frame(garagePace.picture, true)
+-  flush()
+-  expect(started).toEqual([1, 0, 2])
+-})
+-
+ test('stops for good once stopped, even with a step already queued', () => {
+-  const { prefetch, started, flush } = harness(['vehicle', 'vehicle'])
++  const { prefetch, started, flush } = harness(2)
+   prefetch.frame(1, true)
+   prefetch.stop()
+   flush()
+@@ -199,7 +105,7 @@ test('stops for good once stopped, even with a step already queued', () => {
+ })
+ 
+ test('gives up for good once a step reports the network is gone', async () => {
+-  const steps = [{ kind: 'vehicle' as const }, { kind: 'vehicle' as const }]
++  const steps = [{ id: 0 }, { id: 1 }]
+   const ran: number[] = []
+   const prefetch = new GaragePrefetch(
+     steps,
+diff --git a/src/game/garage-prefetch.ts b/src/game/garage-prefetch.ts
+index 9f076f0b..93a4b206 100644
+--- a/src/game/garage-prefetch.ts
++++ b/src/game/garage-prefetch.ts
+@@ -1,21 +1,14 @@
+ import type { Presence } from './away'
+-import { bodyNamed, carBodies } from './car-bodies'
+-import { carPictureFor } from './car-pictures'
+-import { bikeIds } from './motorcycles'
+-import { supercarModels } from './supercars'
+-import { type Settings, vehicles } from './world'
++import { bodyNamed } from './car-bodies'
++import { showroomPieces } from './showroom'
++import type { Settings } from './world'
+ 
+ export type GarageChoice = Pick<
+   Settings,
+   'vehicle' | 'supercarModel' | 'bike' | 'engine' | 'engineCar' | 'engineView'
+ >
+ 
+-export type GarageStep =
+-  | { kind: 'picture'; picture: string }
+-  | { kind: 'vehicle'; key: string; choice: GarageChoice }
+-
+ export const garagePace = {
+-  picture: 0.05,
+   vehicle: 0.25,
+   steady: 1.5,
+   still: 0.5,
+@@ -39,43 +32,11 @@ export function choiceKey(choice: GarageChoice) {
+   return choice.vehicle
+ }
+ 
+-export function choicePicture(choice: GarageChoice) {
+-  return choice.vehicle === 'motorcycle' ? `bike-${choice.bike}` : carPictureFor(choice)
+-}
+-
+ export function garageChoices(current: GarageChoice): GarageChoice[] {
+-  const stock = { ...current, engine: 'stock', engineCar: '' } satisfies GarageChoice
+-  const easy = vehicles.flatMap((vehicle): GarageChoice[] =>
+-    vehicle === 'motorcycle'
+-      ? []
+-      : vehicle === 'supercar'
+-        ? supercarModels.map((supercarModel) => ({ ...stock, vehicle, supercarModel }))
+-        : [{ ...stock, vehicle }],
+-  )
+-  const bikes = bikeIds.map((bike): GarageChoice => ({ ...stock, vehicle: 'motorcycle', bike }))
+-  const bodies = carBodies.map(
+-    (body): GarageChoice => ({
+-      ...stock,
+-      vehicle: body.chassis,
+-      engine: body.engine,
+-      engineCar: body.name,
+-      engineView: 'car',
+-    }),
+-  )
+   const held = choiceKey(current)
+-  return [...easy, ...bikes, ...bodies].filter((choice) => choiceKey(choice) !== held)
+-}
+-
+-export function garagePlan(current: GarageChoice, pictures: readonly string[]): GarageStep[] {
+-  const left = new Set(pictures)
+-  const steps: GarageStep[] = []
+-  for (const choice of garageChoices(current)) {
+-    const picture = choicePicture(choice)
+-    if (left.delete(picture)) steps.push({ kind: 'picture', picture })
+-    steps.push({ kind: 'vehicle', key: choiceKey(choice), choice })
+-  }
+-  for (const picture of left) steps.push({ kind: 'picture', picture })
+-  return steps
++  return showroomPieces
++    .map(({ patch }): GarageChoice => ({ ...current, ...patch }))
++    .filter((choice) => choiceKey(choice) !== held)
+ }
+ 
+ export function stored(url: string, workers = navigator.serviceWorker) {
+@@ -103,11 +64,11 @@ export function idle() {
+   return new Promise<void>((resolve) => whenIdle(resolve))
+ }
+ 
+-type Lane = 'picture' | 'vehicle'
+-
+-export class GaragePrefetch<Step extends { kind: Lane }> {
++export class GaragePrefetch<Step> {
+   done = 0
+-  private readonly lanes: Record<Lane, { queue: Step[]; calm: number; running: boolean }>
++  working = false
++  private readonly queue: Step[]
++  private calm = 0
+   private stopped = false
+ 
+   constructor(
+@@ -115,16 +76,7 @@ export class GaragePrefetch<Step extends { kind: Lane }> {
+     private readonly run: (step: Step) => Promise<unknown>,
+     private readonly later: (start: () => void) => void = whenIdle,
+   ) {
+-    const lane = (kind: Lane) => ({
+-      queue: steps.filter((step) => step.kind === kind),
+-      calm: 0,
+-      running: false,
+-    })
+-    this.lanes = { picture: lane('picture'), vehicle: lane('vehicle') }
+-  }
+-
+-  get working() {
+-    return this.lanes.vehicle.running
++    this.queue = [...steps]
+   }
+ 
+   get finished() {
+@@ -135,31 +87,26 @@ export class GaragePrefetch<Step extends { kind: Lane }> {
+     return `${this.done}/${this.steps.length}`
+   }
+ 
+-  frame(elapsed: number, quiet: boolean, steady = true) {
+-    if (this.stopped) return
+-    for (const kind of ['vehicle', 'picture'] as const) {
+-      const lane = this.lanes[kind]
+-      if (lane.running || !lane.queue.length) continue
+-      const ready = kind === 'vehicle' ? quiet && steady : quiet
+-      lane.calm = ready ? lane.calm + elapsed : 0
+-      if (lane.calm < garagePace[kind]) continue
+-      const step = lane.queue.shift()
+-      if (!step) continue
+-      lane.calm = 0
+-      lane.running = true
+-      this.later(() => {
+-        if (this.stopped) return
+-        void this.run(step)
+-          .then((result) => {
+-            if (result === false) this.stop()
+-          })
+-          .catch(() => {})
+-          .finally(() => {
+-            this.done++
+-            lane.running = false
+-          })
+-      })
+-    }
++  frame(elapsed: number, quiet: boolean) {
++    if (this.stopped || this.working || !this.queue.length) return
++    this.calm = quiet ? this.calm + elapsed : 0
++    if (this.calm < garagePace.vehicle) return
++    const step = this.queue.shift()
++    if (!step) return
++    this.calm = 0
++    this.working = true
++    this.later(() => {
++      if (this.stopped) return
++      void this.run(step)
++        .then((result) => {
++          if (result === false) this.stop()
++        })
++        .catch(() => {})
++        .finally(() => {
++          this.done++
++          this.working = false
++        })
++    })
+   }
+ 
+   stop() {
+diff --git a/src/game/showroom.test.ts b/src/game/showroom.test.ts
+new file mode 100644
+index 00000000..94d96ce5
+--- /dev/null
++++ b/src/game/showroom.test.ts
+@@ -0,0 +1,26 @@
++import { expect, test } from 'bun:test'
++import { bodyFor } from './car-bodies'
++import { showroomBikes, showroomCars, showroomPieces } from './showroom'
++import { drivable, rosterKey } from './vehicle-roster'
++import { defaults } from './world'
++
++test('the garage offers eight cars and four bikes at most, and opens on the default car', () => {
++  expect(showroomCars.length).toBe(8)
++  expect(showroomBikes.length).toBe(4)
++  expect(new Set(showroomPieces.map((piece) => piece.name)).size).toBe(12)
++  expect(showroomCars[0]?.key).toBe(rosterKey(defaults))
++})
++
++test('every vehicle in the garage can be driven and wears its own paint', () => {
++  for (const piece of showroomPieces) {
++    expect(drivable(piece)).toBe(true)
++    const settings = { ...defaults, ...piece.patch }
++    expect(rosterKey(settings)).toBe(piece.key)
++    expect(settings.color).toMatch(/^#[0-9a-f]{6}$/i)
++    if (piece.patch.engineCar) expect(bodyFor(settings)?.name).toBe(piece.key)
++  }
++})
++
++test('names carry no figures or specifications', () => {
++  for (const { name } of showroomPieces) expect(name).not.toMatch(/\b(hp|kg|km\/h|V\d+ engine)\b/)
++})
+diff --git a/src/game/showroom.ts b/src/game/showroom.ts
+new file mode 100644
+index 00000000..57a3ec73
+--- /dev/null
++++ b/src/game/showroom.ts
+@@ -0,0 +1,41 @@
++import { type RosterEntry, rosterEntry } from './vehicle-roster'
++
++export interface ShowroomPiece {
++  key: string
++  name: string
++  paint: string
++  patch: RosterEntry['patch']
++}
++
++type Listed = readonly [key: string, name: string, paint: string]
++
++const cars: readonly Listed[] = [
++  ['class:touring', 'Grand tourer', '#a3211b'],
++  ['Porsche 911 GT3 Touring', 'Porsche 911 GT3', '#3b515c'],
++  ['Ferrari F8 Tributo', 'Ferrari F8 Tributo', '#b3140f'],
++  ['Lamborghini Countach LPI 800-4', 'Lamborghini Countach', '#e9ebea'],
++  ['Nissan Skyline GT-R (R34)', 'Nissan Skyline GT-R', '#1f4f8f'],
++  ['Dodge Challenger SRT Hellcat', 'Dodge Challenger', '#c8641e'],
++  ['Honda S2000', 'Honda S2000', '#c9a227'],
++  ['Ram 1500 TRX', 'Ram 1500 TRX', '#6f8a77'],
++]
++const bikes: readonly Listed[] = [
++  ['bike:classic350', 'Royal Enfield Classic', ''],
++  ['bike:panigalev4', 'Ducati Panigale V4', ''],
++  ['bike:r1300gs', 'BMW R 1300 GS', ''],
++  ['bike:fatboy114', 'Harley-Davidson Fat Boy', ''],
++]
++
++const pieces = (list: typeof cars): ShowroomPiece[] =>
++  list.flatMap(([key, name, paint]) => {
++    const entry = rosterEntry(key)
++    if (!entry) return []
++    const color = paint || (entry.patch.color ?? '')
++    return [{ key, name, paint: color, patch: { ...entry.patch, color } }]
++  })
++
++export const showroomCars = pieces(cars)
++export const showroomBikes = pieces(bikes)
++export const showroomPieces: readonly ShowroomPiece[] = [...showroomCars, ...showroomBikes]
++export const showroomRoster: readonly RosterEntry[] = showroomPieces
++export const showroomPaints = ['#e9ebea', '#a3211b', '#1f4f8f', '#6f8a77', '#c9a227', '#1c1f20']
+diff --git a/src/game/stage-camera.test.ts b/src/game/stage-camera.test.ts
+new file mode 100644
+index 00000000..567f4c47
+--- /dev/null
++++ b/src/game/stage-camera.test.ts
+@@ -0,0 +1,176 @@
++import { expect, test } from 'bun:test'
++import * as THREE from 'three'
++import {
++  StageCamera,
++  type StageSubject,
++  showroomRadius,
++  showroomShot,
++  stageLayout,
++} from './stage-camera'
++
++const subject: StageSubject = { x: 40, y: 12, z: -900, yaw: 0.4, length: 4.6, height: 1.36 }
++const level = () => 12
++const chase = () => {
++  const camera = new THREE.PerspectiveCamera(60, 16 / 9)
++  camera.position.set(
++    subject.x + Math.sin(subject.yaw) * 5,
++    subject.y + 2,
++    subject.z + Math.cos(subject.yaw) * 5,
++  )
++  camera.lookAt(subject.x, subject.y + 1, subject.z)
++  return camera
++}
++const away = (camera: THREE.PerspectiveCamera) =>
++  Math.hypot(camera.position.x - subject.x, camera.position.z - subject.z)
++
++function play(stage: StageCamera, camera: THREE.PerspectiveCamera, seconds: number) {
++  let nearest = Number.POSITIVE_INFINITY
++  let jump = 0
++  let widest = 0
++  const before = camera.position.clone()
++  for (let t = 0; t < seconds; t += 1 / 60) {
++    stage.frame(camera, subject, level, 1 / 60)
++    nearest = Math.min(nearest, away(camera))
++    jump = Math.max(jump, before.distanceTo(camera.position))
++    before.copy(camera.position)
++    if (t > 0.35) {
++      const spot = new THREE.Vector3(subject.x, subject.y + 0.6, subject.z)
++      camera.updateMatrixWorld()
++      widest = Math.max(widest, Math.abs(spot.project(camera).x))
++    }
++  }
++  return { nearest, jump, widest }
++}
++
++test('the move into the showroom circles the car without passing through it or jumping', () => {
++  const stage = new StageCamera()
++  const camera = chase()
++  stage.frame(camera, subject, level, 1 / 60)
++  stage.go('showroom', camera, subject)
++  const { nearest, jump, widest } = play(stage, camera, 3)
++  expect(widest).toBeLessThan(0.8)
++  expect(nearest).toBeGreaterThan(subject.length / 2 + 1)
++  expect(jump).toBeLessThan(0.5)
++  expect(away(camera)).toBeCloseTo(showroomRadius(subject.length, camera.aspect), 1)
++})
++
++test('leaving hands the driving camera back exactly', () => {
++  const stage = new StageCamera()
++  const camera = chase()
++  stage.go('showroom', camera, subject)
++  play(stage, camera, 3)
++  const live = chase()
++  camera.copy(live)
++  stage.go('drive', camera, subject)
++  for (let t = 0; t < stageLayout.glide.drive + 0.1; t += 1 / 60) {
++    camera.position.copy(live.position)
++    camera.quaternion.copy(live.quaternion)
++    camera.fov = live.fov
++    stage.frame(camera, subject, level, 1 / 60)
++  }
++  expect(stage.active).toBe(false)
++  expect(camera.position.distanceTo(live.position)).toBeLessThan(0.001)
++  expect(camera.quaternion.angleTo(live.quaternion)).toBeLessThan(0.001)
++})
++
++test('dragging turns the view and it stays above the ground', () => {
++  const stage = new StageCamera()
++  const camera = chase()
++  stage.go('showroom', camera, subject)
++  play(stage, camera, 2)
++  const before = Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z)
++  stage.drag(0.25, -5)
++  stage.frame(camera, subject, level, 1 / 60)
++  const after = Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z)
++  expect(Math.abs(after - before)).toBeGreaterThan(0.5)
++  expect(camera.position.y).toBeGreaterThanOrEqual(12 + stageLayout.clearance - 1e-6)
++})
++
++test('a longer vehicle is viewed from further away, and a phone steps back too', () => {
++  expect(showroomRadius(11, 16 / 9)).toBeGreaterThan(showroomRadius(4.6, 16 / 9) + 3)
++  expect(showroomRadius(4.6, 0.46)).toBeGreaterThan(showroomRadius(4.6, 16 / 9))
++})
++
++function across(camera: THREE.PerspectiveCamera) {
++  camera.updateMatrixWorld()
++  const forward = new THREE.Vector3(-Math.sin(subject.yaw), 0, -Math.cos(subject.yaw))
++  const right = new THREE.Vector3(Math.cos(subject.yaw), 0, -Math.sin(subject.yaw))
++  let low = Number.POSITIVE_INFINITY
++  let high = Number.NEGATIVE_INFINITY
++  for (const along of [-0.5, 0.5])
++    for (const beside of [-0.9, 0.9])
++      for (const up of [0.2, subject.height]) {
++        const corner = new THREE.Vector3(subject.x, subject.y + up, subject.z)
++          .addScaledVector(forward, along * subject.length)
++          .addScaledVector(right, beside)
++          .project(camera)
++        low = Math.min(low, corner.x)
++        high = Math.max(high, corner.x)
++      }
++  return { low: (low + 1) / 2, high: (high + 1) / 2 }
++}
++
++test('the whole car stays inside the picture with room on both sides, and fills the stage', () => {
++  for (const middle of [0.68, 0.74, 0.8]) {
++    const stage = new StageCamera()
++    const camera = chase()
++    stage.frame(camera, subject, level, 1 / 60)
++    stage.middle = middle * Math.PI
++    stage.go('showroom', camera, subject)
++    const shares: number[] = []
++    for (let t = 0; t < stageLayout.spin.period; t += 1 / 60) {
++      stage.frame(camera, subject, level, 1 / 60)
++      if (t < 0.6) continue
++      const { low, high } = across(camera)
++      expect(low).toBeGreaterThan(0.12)
++      expect(high).toBeLessThan(0.81)
++      if (t > 1.5) shares.push(high - low)
++    }
++    const mean = shares.reduce((sum, share) => sum + share, 0) / shares.length
++    expect(mean).toBeGreaterThan(0.42)
++    expect(mean).toBeLessThan(0.58)
++  }
++})
++
++test('the camera stays on the road beside every vehicle, however long it is', () => {
++  for (const length of [2.2, 4.6, 5.9, 12])
++    for (const aspect of [0.46, 16 / 9])
++      for (let clock = 0; clock < stageLayout.spin.period; clock += 1) {
++        const { azimuth, radius } = showroomShot(
++          { ...subject, length },
++          aspect,
++          clock,
++          { turn: 0, tilt: 0 },
++          1,
++        )
++        expect(Math.sin(azimuth) * radius).toBeLessThan(stageLayout.roadside + 0.8)
++        expect(Math.cos(azimuth)).toBeLessThan(0)
++      }
++})
++
++test('driving off keeps the car in the picture and the camera over the road, on a phone too', () => {
++  for (const aspect of [0.46, 16 / 9]) {
++    const stage = new StageCamera()
++    const camera = chase()
++    camera.aspect = aspect
++    stage.go('showroom', camera, subject)
++    play(stage, camera, 3)
++    const live = chase()
++    live.aspect = aspect
++    stage.go('drive', live, subject)
++    const middle = new THREE.Vector3()
++    for (let t = 0; t < stageLayout.glide.drive; t += 1 / 60) {
++      camera.position.copy(live.position)
++      camera.quaternion.copy(live.quaternion)
++      camera.fov = live.fov
++      stage.frame(camera, subject, level, 1 / 60)
++      camera.updateMatrixWorld()
++      middle.set(subject.x, subject.y + 0.6, subject.z).project(camera)
++      expect(Math.abs(middle.x)).toBeLessThan(0.55)
++      const beside =
++        (camera.position.x - subject.x) * Math.cos(subject.yaw) -
++        (camera.position.z - subject.z) * Math.sin(subject.yaw)
++      expect(Math.abs(beside)).toBeLessThan(stageLayout.roadside + 0.01)
++    }
++  }
++})
+diff --git a/src/game/stage-camera.ts b/src/game/stage-camera.ts
+new file mode 100644
+index 00000000..ca9e27d9
+--- /dev/null
++++ b/src/game/stage-camera.ts
+@@ -0,0 +1,232 @@
++import * as THREE from 'three'
++import { backdropLayout } from './backdrop'
++import { angleDifference, clamp, type Vehicle } from './world'
++
++export type Stage = 'drive' | 'showroom'
++
++export interface StageSubject {
++  x: number
++  y: number
++  z: number
++  yaw: number
++  length: number
++  height: number
++}
++
++export interface StageShot {
++  azimuth: number
++  radius: number
++  rise: number
++  along: number
++  across: number
++  up: number
++  fov: number
++  lift: number
++}
++
++export const stageLayout = {
++  glide: { showroom: 1.25, drive: 1.7 },
++  spin: { sweep: backdropLayout.sweep, middle: Math.PI * 0.74, period: 30 },
++  drag: { turn: Math.PI * 1.2, tilt: 2.4, rest: 3.5, ease: 2.2 },
++  showroom: { fov: 38, narrowFov: 46, share: 0.6, narrowShare: 0.88, least: 3.7, rise: 1.05 },
++  gaze: 1.9,
++  roadside: 4.8,
++  clearance: 0.45,
++}
++
++export const stageHeights: Record<Vehicle, number> = {
++  touring: 1.36,
++  roadster: 1.2,
++  hatchback: 1.46,
++  supercar: 1.16,
++  pickup: 1.85,
++  motorcycle: 1.8,
++  bus: 3.1,
++}
++
++export const smoother = (t: number) => {
++  const n = clamp(t, 0, 1)
++  return n * n * n * (n * (n * 6 - 15) + 10)
++}
++
++export function showroomRadius(length: number, aspect: number) {
++  const { fov, narrowFov, share, narrowShare, least } = stageLayout.showroom
++  const narrow = aspect < 1
++  const half = Math.tan(((narrow ? narrowFov : fov) * Math.PI) / 360) * aspect
++  return Math.max(least, length / (2 * half * (narrow ? narrowShare : share)) + length * 0.18)
++}
++
++export function showroomShot(
++  subject: StageSubject,
++  aspect: number,
++  clock: number,
++  look: { turn: number; tilt: number },
++  side: 1 | -1,
++  middle = stageLayout.spin.middle,
++): StageShot {
++  const { spin, showroom } = stageLayout
++  const narrow = aspect < 1
++  const swing = Math.sin((clock / spin.period) * Math.PI * 2)
++  const radius = showroomRadius(subject.length, aspect)
++  const ahead = Math.PI - Math.asin(Math.min(1, stageLayout.roadside / radius))
++  return {
++    azimuth: side * Math.max(ahead, middle + swing * spin.sweep) + look.turn,
++    radius,
++    rise: showroom.rise + look.tilt,
++    along: 0,
++    across: 0,
++    up: subject.height * 0.42,
++    fov: narrow ? showroom.narrowFov : showroom.fov,
++    lift: narrow ? 0.13 : 0.09,
++  }
++}
++
++interface Pose {
++  azimuth: number
++  radius: number
++  rise: number
++  look: THREE.Vector3
++  fov: number
++  lift: number
++}
++
++const pose = (): Pose => ({
++  azimuth: 0,
++  radius: 8,
++  rise: 2,
++  look: new THREE.Vector3(),
++  fov: 60,
++  lift: 0,
++})
++
++export class StageCamera {
++  stage: Stage = 'drive'
++  side: 1 | -1 = -1
++  middle = stageLayout.spin.middle
++  lift = 0
++  turn = 0
++  tilt = 0
++  private clock = 0
++  private rested = Number.POSITIVE_INFINITY
++  private mix = 1
++  private seconds = 0
++  private from = pose()
++  private to = pose()
++  private shown = pose()
++  private forward = new THREE.Vector3()
++  private right = new THREE.Vector3()
++  private centre = new THREE.Vector3()
++  private aim = new THREE.Quaternion()
++
++  get active() {
++    return this.stage !== 'drive' || this.mix < 1
++  }
++
++  go(stage: Stage, camera: THREE.PerspectiveCamera, subject: StageSubject, cut = false) {
++    if (stage === this.stage) return
++    const still = !this.active
++    this.stage = stage
++    if (still) this.read(camera, subject, this.shown)
++    this.copy(this.shown, this.from)
++    this.seconds = cut ? 0 : stageLayout.glide[stage]
++    this.mix = this.seconds ? 0 : 1
++    this.clock = 0
++    this.turn = this.tilt = 0
++    this.rested = Number.POSITIVE_INFINITY
++  }
++
++  drag(across: number, down: number) {
++    if (this.stage !== 'showroom') return
++    const { turn, tilt } = stageLayout.drag
++    this.turn = angleDifference(this.turn - across * turn, 0)
++    this.tilt = clamp(this.tilt + down * tilt, -0.6, 1.9)
++    this.rested = 0
++  }
++
++  frame(
++    camera: THREE.PerspectiveCamera,
++    subject: StageSubject,
++    ground: (x: number, z: number) => number,
++    dt: number,
++  ) {
++    const { drag, clearance } = stageLayout
++    this.rested += dt
++    if (this.rested > drag.rest) {
++      this.clock += dt * clamp((this.rested - drag.rest) / 2, 0, 1)
++      this.tilt *= Math.exp(-dt / drag.ease)
++    }
++    if (this.seconds) this.mix = Math.min(1, this.mix + dt / this.seconds)
++    const { to, from, shown, centre, forward, right } = this
++    if (this.stage === 'drive') this.read(camera, subject, to)
++    else {
++      const shot = showroomShot(subject, camera.aspect, this.clock, this, this.side, this.middle)
++      to.azimuth = shot.azimuth
++      to.radius = shot.radius
++      to.rise = shot.rise
++      to.look.set(shot.across, shot.up, shot.along)
++      to.fov = shot.fov
++      to.lift = shot.lift
++    }
++    const share = smoother(this.mix)
++    shown.azimuth = from.azimuth + angleDifference(to.azimuth, from.azimuth) * share
++    shown.radius = from.radius + (to.radius - from.radius) * share
++    shown.rise = from.rise + (to.rise - from.rise) * share
++    const gaze = this.stage === 'showroom' ? smoother(this.mix * stageLayout.gaze) : share
++    shown.look.lerpVectors(from.look, to.look, gaze)
++    shown.fov = from.fov + (to.fov - from.fov) * share
++    shown.lift = from.lift + (to.lift - from.lift) * share
++    this.lift = shown.lift
++    this.aim.copy(camera.quaternion)
++    this.basis(subject)
++    const beside = Math.abs(Math.sin(shown.azimuth))
++    const widest =
++      this.stage === 'drive' ? stageLayout.roadside / Math.max(beside, 0.01) : shown.radius
++    const radius = Math.min(shown.radius, widest)
++    camera.position
++      .copy(centre)
++      .addScaledVector(forward, -Math.cos(shown.azimuth) * radius)
++      .addScaledVector(right, Math.sin(shown.azimuth) * radius)
++    camera.position.y += shown.rise
++    camera.position.y = Math.max(
++      camera.position.y,
++      ground(camera.position.x, camera.position.z) + clearance,
++    )
++    camera.lookAt(
++      centre.x + forward.x * shown.look.z + right.x * shown.look.x,
++      centre.y + shown.look.y,
++      centre.z + forward.z * shown.look.z + right.z * shown.look.x,
++    )
++    if (this.stage === 'drive') camera.quaternion.slerp(this.aim, share ** 10)
++    camera.fov = shown.fov
++    camera.updateProjectionMatrix()
++  }
++
++  private basis(subject: StageSubject) {
++    this.forward.set(-Math.sin(subject.yaw), 0, -Math.cos(subject.yaw))
++    this.right.set(Math.cos(subject.yaw), 0, -Math.sin(subject.yaw))
++    this.centre.set(subject.x, subject.y, subject.z)
++  }
++
++  private read(camera: THREE.PerspectiveCamera, subject: StageSubject, into: Pose) {
++    this.basis(subject)
++    const away = this.reach.subVectors(camera.position, this.centre)
++    const back = -away.dot(this.forward)
++    const across = away.dot(this.right)
++    into.radius = Math.max(0.5, Math.hypot(back, across))
++    into.azimuth = Math.atan2(across, back)
++    into.rise = away.y
++    camera.getWorldDirection(this.sight).multiplyScalar(into.radius).add(away)
++    into.look.set(this.sight.dot(this.right), this.sight.y, this.sight.dot(this.forward))
++    into.fov = camera.fov
++    into.lift = 0
++  }
++
++  private reach = new THREE.Vector3()
++  private sight = new THREE.Vector3()
++
++  private copy(from: Pose, into: Pose) {
++    const { look, ...rest } = from
++    Object.assign(into, rest)
++    into.look.copy(look)
++  }
++}
+diff --git a/src/styles.css b/src/styles.css
+index fdb31540..4ea1ac65 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -231,26 +231,6 @@ svg {
+ :root[data-cursor="hidden"] * {
+   cursor: none;
+ }
+-.odometer {
+-  margin: calc(var(--map) * 0.05) 0 0;
+-  width: var(--map);
+-  text-align: center;
+-  font-family: "Overpass", sans-serif;
+-  font-size: clamp(11px, calc(var(--map) * 0.072), 32px);
+-  font-weight: 500;
+-  letter-spacing: 0.06em;
+-  font-variant-numeric: tabular-nums;
+-  line-height: 1;
+-  white-space: nowrap;
+-  color: var(--hud-ink);
+-  text-shadow: var(--hud-shadow);
+-  opacity: 0.86;
+-}
+-.odometer small {
+-  font-size: 0.78em;
+-  letter-spacing: 0.08em;
+-  opacity: 0.75;
+-}
+ .callout {
+   --tone: #fff3df;
+   position: absolute;
+@@ -530,240 +510,12 @@ kbd {
+   color: var(--muted);
+   margin: 9px 0 13px;
+ }
+-.landscape-option {
+-  background: transparent;
+-  border: 1px solid var(--line);
+-  border-radius: 6px;
+-  padding: 7px;
+-  text-align: left;
+-  display: flex;
+-  align-items: center;
+-  gap: 12px;
+-  color: var(--ink);
+-}
+-.landscape-option.selected {
+-  border-color: var(--live);
+-  background: var(--selected);
+-}
+-.landscape-option > span {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 5px;
+-}
+-.landscape-option strong {
+-  font-size: 13px;
+-  font-weight: 500;
+-}
+-.landscape-option small {
+-  font-size: 13px;
+-  color: var(--muted);
+-}
+-.engine-dropdown {
+-  margin-top: 10px;
+-  display: flex;
+-  flex-direction: column;
+-  gap: 7px;
+-}
+-.engine-current {
+-  width: 100%;
+-  cursor: pointer;
+-}
+-.engine-current > .engine-chevron {
+-  margin-left: auto;
+-  margin-right: 4px;
+-  flex: none;
+-  color: var(--live);
+-  transition: transform 0.2s ease;
+-}
+-.engine-current > .engine-chevron.open {
+-  transform: rotate(180deg);
+-}
+-.engine-pickers {
+-  margin-top: 10px;
+-  display: flex;
+-  flex-direction: column;
+-  gap: 10px;
+-}
+-.engine-pickers .engine-dropdown {
+-  margin-top: 0;
+-}
+-.engine-label {
+-  font-size: 13px;
+-  font-weight: 500;
+-  letter-spacing: 0.6px;
+-  text-transform: uppercase;
+-  color: var(--soft);
+-}
+-.engine-current > .engine-face {
+-  display: flex;
+-  flex-direction: row;
+-  align-items: center;
+-  gap: 12px;
+-  min-width: 0;
+-  flex: 1;
+-  overflow: hidden;
+-  text-align: left;
+-}
+-.engine-current {
+-  overflow: hidden;
+-}
+-.engine-face > span:not(.engine-badge) {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 4px;
+-  min-width: 0;
+-}
+-.engine-face strong {
+-  font-size: 13px;
+-  font-weight: 500;
+-}
+-.engine-face small {
+-  font-size: 13px;
+-  color: var(--muted);
+-}
+-.engine-placeholder {
+-  font-size: 13px;
+-  color: var(--muted);
+-}
+-.engine-current:disabled {
+-  cursor: default;
+-}
+-.engine-popover {
+-  border: 1px solid var(--line);
+-  border-radius: 7px;
+-  background: var(--field);
+-  padding: 7px;
+-  display: flex;
+-  flex-direction: column;
+-  gap: 7px;
+-  animation: engine-open 0.16s ease-out;
+-}
+ @keyframes engine-open {
+   from {
+     opacity: 0;
+     transform: translateY(-4px);
+   }
+ }
+-.engine-search {
+-  display: flex;
+-  align-items: center;
+-  gap: 7px;
+-  border: 1px solid var(--line);
+-  border-radius: 5px;
+-  padding: 0 9px;
+-  color: var(--soft);
+-  background: var(--input);
+-}
+-.engine-search:focus-within {
+-  border-color: var(--live);
+-}
+-.engine-search input {
+-  flex: 1;
+-  min-width: 0;
+-  border: 0;
+-  outline: none;
+-  background: transparent;
+-  font: inherit;
+-  font-size: 13px;
+-  padding: 9px 0;
+-  color: var(--ink);
+-}
+-.engine-count {
+-  font-size: 13px;
+-  white-space: nowrap;
+-}
+-.engine-menu {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 5px;
+-  max-height: min(340px, 46vh);
+-  overflow-y: auto;
+-  overscroll-behavior: contain;
+-  scroll-padding: 6px;
+-  padding-right: 3px;
+-}
+-.engine-menu .engine-family h4 {
+-  margin-top: 6px;
+-}
+-.engine-menu .engine-family:first-child h4 {
+-  margin-top: 0;
+-}
+-.engine-menu .engine-option {
+-  padding: 5px 7px;
+-}
+-.engine-menu .engine-option .engine-badge {
+-  flex-basis: 44px;
+-  height: 30px;
+-  font-size: 13px;
+-}
+-.engine-menu .engine-option:hover,
+-.engine-menu .engine-option:focus-visible {
+-  border-color: var(--live);
+-  background: var(--hover);
+-  outline: none;
+-}
+-.engine-menu .engine-option.selected {
+-  background: var(--selected);
+-}
+-.engine-option > span:not(.engine-badge) {
+-  min-width: 0;
+-}
+-.engine-note {
+-  overflow: hidden;
+-  text-overflow: ellipsis;
+-  white-space: nowrap;
+-}
+-.engine-empty {
+-  font-size: 13px;
+-  color: var(--muted);
+-  margin: 8px 2px;
+-}
+-.engine-option:disabled {
+-  opacity: 0.45;
+-  cursor: not-allowed;
+-}
+-.engine-option > span:not(.engine-badge) {
+-  gap: 4px;
+-}
+-.engine-family {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 7px;
+-}
+-.engine-choices {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 7px;
+-}
+-.engine-family h4 {
+-  font-size: 13px;
+-  font-weight: 500;
+-  letter-spacing: 0.6px;
+-  text-transform: uppercase;
+-  color: var(--soft);
+-  margin: 10px 0 2px;
+-}
+-.engine-badge {
+-  flex: 0 0 52px;
+-  height: 36px;
+-  border-radius: 5px;
+-  background: var(--badge);
+-  color: var(--control-text);
+-  display: flex;
+-  align-items: center;
+-  justify-content: center;
+-  font-size: 13px;
+-  font-weight: 600;
+-  letter-spacing: 0.4px;
+-}
+-.engine-option.selected .engine-badge {
+-  background: var(--badge-selected);
+-}
+-.landscape-option > svg {
+-  margin-left: auto;
+-  margin-right: 5px;
+-  color: var(--live);
+-}
+ .segmented {
+   display: flex;
+   background: var(--control);
+@@ -1034,25 +786,13 @@ input[type="range"] {
+   background: #fff;
+   transform: translateX(-50%);
+ }
+-.drive > .scene-veil {
+-  position: absolute;
+-  inset: 0;
+-  width: 100%;
+-  height: 100%;
+-  z-index: -2;
+-  pointer-events: none;
+-  opacity: 1;
+-}
+ .settings-panel,
+ .dialog,
+-.landscape-option,
+ .segmented,
+ .segmented > button,
+ .mapping-preset select,
+ .mapping-clear,
+-.mapping-capture,
+-.engine-popover,
+-.engine-search {
++.mapping-capture {
+   transition:
+     background-color 0.6s ease,
+     border-color 0.6s ease,
+@@ -1255,116 +995,6 @@ input[type="range"] {
+     bottom: 10px;
+   }
+ }
+-.car-picture {
+-  position: relative;
+-  isolation: isolate;
+-  display: block;
+-  flex: none;
+-  aspect-ratio: 16 / 9;
+-  border-radius: 5px;
+-  background: linear-gradient(180deg, #ffffff, #eceee4);
+-  overflow: hidden;
+-}
+-.car-picture > img {
+-  display: block;
+-  width: 100%;
+-  height: 100%;
+-  object-fit: cover;
+-  user-select: none;
+-}
+-.car-picture-paint {
+-  position: absolute;
+-  inset: 0;
+-  mix-blend-mode: multiply;
+-  mask-mode: luminance;
+-  mask-size: cover;
+-  mask-position: center;
+-  mask-repeat: no-repeat;
+-  -webkit-mask-size: cover;
+-  -webkit-mask-position: center;
+-  -webkit-mask-repeat: no-repeat;
+-  pointer-events: none;
+-}
+-.car-picture-wait {
+-  position: absolute;
+-  inset: 0;
+-  margin: auto;
+-  color: var(--live);
+-  opacity: 0.55;
+-}
+-.car-picture[data-loaded="false"] > img,
+-.car-picture[data-loaded="false"] > .car-picture-paint {
+-  opacity: 0;
+-}
+-.car-picture.is-icon {
+-  display: grid;
+-  place-items: center;
+-  color: var(--live);
+-}
+-.engine-face > .car-picture {
+-  width: 108px;
+-  display: block;
+-}
+-.engine-menu.is-gallery {
+-  max-height: min(560px, 62vh);
+-}
+-.engine-menu.is-gallery .engine-choices {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 8px;
+-}
+-.engine-menu.is-gallery .engine-option {
+-  position: relative;
+-  flex-direction: column;
+-  align-items: stretch;
+-  gap: 7px;
+-  padding: 6px;
+-}
+-.engine-menu.is-gallery .engine-option > .car-picture {
+-  width: 100%;
+-}
+-.engine-menu.is-gallery .engine-option > span:not(.car-picture) {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 3px;
+-  padding: 0 3px 3px;
+-}
+-.engine-menu.is-gallery .engine-option strong {
+-  font-size: 14px;
+-  font-weight: 500;
+-}
+-.engine-menu.is-gallery .engine-option small {
+-  font-size: 13px;
+-  color: var(--muted);
+-  line-height: 1.35;
+-}
+-.engine-menu.is-gallery .engine-option > svg {
+-  position: absolute;
+-  top: 10px;
+-  right: 10px;
+-  color: var(--control-text);
+-  background: var(--control);
+-  border-radius: 50%;
+-  padding: 2px;
+-}
+-.engine-menu.is-gallery .engine-family h4 {
+-  margin-top: 12px;
+-  margin-bottom: 6px;
+-}
+-.engine-menu.is-gallery .engine-family:first-child h4 {
+-  margin-top: 0;
+-}
+-.wheel-tabs {
+-  margin: 0 0 16px;
+-}
+-.wheel-tabs > button {
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  gap: 7px;
+-  text-transform: none;
+-  font-size: 13px;
+-}
+ .drive > :not(canvas, .scene-shade, .loading-cover),
+ .loading-meter {
+   zoom: var(--ui);
+@@ -1862,6 +1492,140 @@ input[type="range"] {
+ .stops [aria-pressed="true"]::after {
+   background: var(--live);
+ }
++.showroom {
++  display: flex;
++  flex-direction: column;
++  justify-content: space-between;
++  overflow: hidden;
++  background: linear-gradient(0deg, #070908b3, transparent 36%);
++  text-shadow: var(--hud-shadow);
++}
++.showroom-turn {
++  position: absolute;
++  inset: 0;
++  cursor: grab;
++  touch-action: none;
++}
++.showroom-turn:active {
++  cursor: grabbing;
++}
++.showroom .screen-back,
++.showroom-stand {
++  position: relative;
++}
++.showroom-stand {
++  display: grid;
++  grid-template-columns: 1fr auto auto;
++  align-items: end;
++  gap: 0 clamp(28px, 4vw, 72px);
++  pointer-events: none;
++}
++.showroom-stand button,
++.showroom-road {
++  pointer-events: auto;
++}
++.showroom h2 {
++  margin: 0;
++  font-size: clamp(34px, 4.4vw, 76px);
++  font-weight: 700;
++  line-height: 1;
++  letter-spacing: -0.03em;
++}
++.showroom-drive {
++  padding: 0;
++  font-size: clamp(34px, 4.4vw, 76px);
++  font-weight: 700;
++  line-height: 1;
++  letter-spacing: -0.03em;
++  text-shadow: inherit;
++}
++.showroom .showroom-drive:hover {
++  color: var(--live);
++}
++.showroom-paints {
++  display: flex;
++}
++.showroom-paints button {
++  position: relative;
++  width: 44px;
++  height: 48px;
++  padding: 0;
++}
++.showroom-paints button::after {
++  content: "";
++  position: absolute;
++  inset: 13px 11px;
++  border-radius: 50%;
++  background: currentColor;
++  box-shadow: 0 0 0 1px #ffffff4d;
++}
++.showroom-paints [aria-pressed="true"]::after {
++  box-shadow: 0 0 0 4px #fff;
++}
++.showroom-road {
++  grid-column: 1 / -1;
++  display: flex;
++  gap: clamp(26px, 4vw, 72px);
++  touch-action: none;
++  cursor: pointer;
++}
++.showroom-road > div {
++  display: flex;
++  flex-basis: 0;
++  gap: clamp(6px, 1vw, 18px);
++}
++.showroom-road button {
++  position: relative;
++  flex: 1 1 0;
++  height: 56px;
++  padding: 0;
++  transition: flex-grow 0.35s cubic-bezier(0.3, 0.1, 0.2, 1);
++}
++.showroom-road button::after {
++  content: "";
++  position: absolute;
++  inset: 16px 0 auto;
++  height: 5px;
++  background: #fff;
++  opacity: 0.45;
++}
++.showroom-road button:hover::after {
++  opacity: 1;
++}
++.showroom-road [aria-pressed="true"] {
++  flex-grow: 2.2;
++}
++.showroom-road [aria-pressed="true"]::after {
++  top: 13px;
++  height: 11px;
++  background: var(--live);
++  opacity: 1;
++}
++@media (max-aspect-ratio: 1 / 1) {
++  .showroom-stand {
++    grid-template-columns: 1fr auto;
++  }
++  .showroom h2 {
++    grid-column: 1 / -1;
++    margin-bottom: 14px;
++    font-size: 38px;
++  }
++  .showroom-road {
++    grid-row: 2;
++  }
++  .showroom-paints button {
++    width: 38px;
++  }
++  .showroom-paints button::after {
++    inset: 13px 8px;
++  }
++  .showroom-paints button:first-child {
++    margin-left: -8px;
++  }
++  .showroom-drive {
++    font-size: 44px;
++  }
++}
+ .keys {
+   margin: 0;
+   padding: 34px 44px;
+diff --git a/src/useDrive.ts b/src/useDrive.ts
+index 700a5b8f..193517b0 100644
+--- a/src/useDrive.ts
++++ b/src/useDrive.ts
+@@ -20,8 +20,9 @@ import { nextJourney } from './game/journeys'
+ import { LifetimeStore, Odometer } from './game/odometer'
+ import { cameras, loadSettings, rebuildsScene, storage } from './game/settings'
+ import { decodeSpot, encodeSpot } from './game/share'
++import { showroomRoster } from './game/showroom'
+ import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
+-import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
++import { rosterKey, VehicleHistory } from './game/vehicle-roster'
+ import { defaults, type Settings } from './game/world'
+ import { TelemetryStore } from './telemetry'
+ 
+@@ -112,7 +113,7 @@ export function useDrive() {
+   const cycleVehicle = (direction: number) => {
+     const history = vehicleHistory.current
+     history.settle(rosterKey(settingsRef.current))
+-    const entry = direction < 0 ? history.back() : history.forward(vehicleRoster, Math.random())
++    const entry = direction < 0 ? history.back() : history.forward(showroomRoster, Math.random())
+     if (entry) applySettings(entry.patch)
+   }
+   const start = (auto = false) => {
+@@ -385,6 +386,7 @@ export function useDrive() {
+   }, [ready])
+   useEffect(() => {
+     engine.current?.setControlsBlocked(screen !== null || help)
++    engine.current?.setShowroom(screen === 'garage')
+   }, [screen, help])
+   useEffect(() => {
+     if (!started) return
+diff --git a/tests/browser/drive.test.ts b/tests/browser/drive.test.ts
+index 4fd6dad2..b70a1d76 100644
+--- a/tests/browser/drive.test.ts
++++ b/tests/browser/drive.test.ts
+@@ -232,6 +232,44 @@ test('drives with a standard controller and no keyboard input', async () => {
+   }
+ }, 90000)
+ 
++test('picks a car in the garage and drives off in it', async () => {
++  const { page, errors, fixture, close } = await session()
++  try {
++    await page.goto(fixture.url)
++    await ready(page)
++    await page.locator('.intro-line button').last().click()
++    await until(page, "voyage.stage.stage === 'showroom'")
++    const dash = page.locator('.showroom-road button').nth(3)
++    const box = await dash.boundingBox()
++    if (!box) throw new Error('No dash to press')
++    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
++    await page.locator('.showroom h2', { hasText: 'Lamborghini Countach' }).waitFor()
++    await until(page, "voyage.canvas.dataset.bodyShown === 'lamborghini-countach-lpi-800-4'")
++    await page.keyboard.press('ArrowRight')
++    await until(page, "voyage.canvas.dataset.bodyShown.startsWith('nissan-skyline')")
++    await page.keyboard.press('ArrowDown')
++    expect(await page.evaluate('voyage.settings.color')).not.toBe('#1f4f8f')
++    await page.locator('.showroom-drive').click()
++    await page.waitForSelector('main.is-driving')
++    await until(page, '!voyage.stage.active')
++    await page.keyboard.down('ArrowUp')
++    await until(page, 'voyage.physics.speed > 5', 20000)
++    await page.keyboard.up('ArrowUp')
++    await page.keyboard.press('p')
++    await page.waitForSelector('.fork')
++    const s = await page.evaluate('voyage.physics.s')
++    await page.getByRole('button', { name: 'Garage', exact: true }).click()
++    await until(page, "voyage.stage.stage === 'showroom'")
++    await page.keyboard.press('Escape')
++    await page.waitForSelector('.fork')
++    expect(await page.evaluate('voyage.paused')).toBe(true)
++    expect((await page.evaluate('voyage.physics.s')) as number).toBeCloseTo(s as number, 1)
++    expect(errors).toEqual([])
++  } finally {
++    await close()
++  }
++}, 90000)
++
+ test('reloads and drives from the offline cache after the origin shuts down', async () => {
+   const { page, errors, fixture, close } = await session()
+   try {
+diff --git a/tests/offline.test.ts b/tests/offline.test.ts
+index e70ceb71..07b8aaa8 100644
+--- a/tests/offline.test.ts
++++ b/tests/offline.test.ts
+@@ -215,7 +215,7 @@ test('a fill on a metered link keeps the scenery and leaves the vehicles for lat
+   const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+   const scenery = names.filter((name) => name.startsWith('assets/fank-'))
+   const vehicles = names.filter((name) =>
+-    ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
++    ['porsche-911-gt3-touring-', 'classic350-', 'honda-s2000-'].some((prefix) =>
+       name.startsWith(`assets/${prefix}`),
+     ),
+   )
+@@ -230,7 +230,7 @@ test('a fill on a metered link keeps the scenery and leaves the vehicles for lat
+   for (const name of scenery) expect(cache.has(`/${name}`)).toBe(true)
+   for (const name of vehicles) expect(cache.has(`/${name}`)).toBe(false)
+ })
+-test('fills the scenery, its light textures and every vehicle later', async () => {
++test('fills the scenery, its light textures and every vehicle in the garage later', async () => {
+   const cache = gameCache()
+   const names = Array.from(new Bun.Glob('assets/*.{glb,webp}').scanSync({ cwd: 'dist/client' }))
+   const pictured = names.filter((name) =>
+@@ -241,7 +241,7 @@ test('fills the scenery, its light textures and every vehicle later', async () =
+   const light = pictured.filter((name) => name.includes('-light-'))
+   const scenery = pictured.filter((name) => !light.includes(name))
+   const vehicles = names.filter((name) =>
+-    ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
++    ['porsche-911-gt3-touring-', 'classic350-', 'honda-s2000-'].some((prefix) =>
+       name.startsWith(`assets/${prefix}`),
+     ),
+   )
+@@ -255,6 +255,9 @@ test('fills the scenery, its light textures and every vehicle later', async () =
+     online = false
+   }
+   for (const name of [...scenery, ...light, ...vehicles]) expect(cache.has(`/${name}`)).toBe(true)
++  const elsewhere = names.filter((name) => name.startsWith('assets/bugatti-divo-'))
++  expect(elsewhere.length).toBe(1)
++  for (const name of elsewhere) expect(cache.has(`/${name}`)).toBe(false)
+ })
+ test('downloads and keeps a car body on request without a page fetch', async () => {
+   const cache = gameCache()

@@ -1,0 +1,639 @@
+diff --git a/scripts/media-capture.ts b/scripts/media-capture.ts
+index 9f3b708f..5dc3dc30 100644
+--- a/scripts/media-capture.ts
++++ b/scripts/media-capture.ts
+@@ -82,6 +82,17 @@ export async function stage(page: Page, base: string, scene: Scene) {
+     if (await page.locator('.intro .primary-button:not([disabled])').count()) break
+     await Bun.sleep(50)
+   }
++  const refused = await page.evaluate((wanted) => {
++    const voyage = Reflect.get(window, 'voyage')
++    if (!voyage) return ['no voyage in this build']
++    voyage.setSettings({ ...voyage.settings, ...wanted })
++    return Object.entries(wanted).flatMap(([key, value]) =>
++      voyage.settings[key] === value ? [] : [`${key} is ${voyage.settings[key]}, not ${value}`],
++    )
++  }, settings)
++  if (refused.length) throw new Error(`settings refused: ${refused.join('; ')}`)
++  await soak(page)
++  await advance(page, 30)
+   await page.locator('.intro .primary-button').click()
+   if (scene.park) {
+     await advance(page, 60)
+@@ -101,6 +112,15 @@ export async function stage(page: Page, base: string, scene: Scene) {
+   if (!scene.ui) await page.addStyleTag({ content: overlayCss })
+ }
+ 
++export async function soak(page: Page) {
++  await page.evaluate(() => {
++    const { world, settings, terrain } = Reflect.get(window, 'voyage')
++    world.film.reset(settings)
++    terrain.roadWetness.value = world.film.look
++    terrain.roadSurface.uniforms.roadPuddleLevel.value = world.film.level
++  })
++}
++
+ export async function aim(page: Page, view: View) {
+   await page.evaluate(([yaw, pitch, zoom]) => {
+     const camera = (window as unknown as { voyage: Voyage }).voyage.view
+diff --git a/scripts/patrol-detect.test.ts b/scripts/patrol-detect.test.ts
+new file mode 100644
+index 00000000..4ff694e0
+--- /dev/null
++++ b/scripts/patrol-detect.test.ts
+@@ -0,0 +1,28 @@
++import { expect, test } from 'bun:test'
++import { detect } from './patrol-detect'
++
++const frames = (value: (cell: number, frame: number) => number) =>
++  Array.from({ length: 40 }, (_, frame) =>
++    Float32Array.from({ length: 80 * 45 }, (_, cell) => value(cell, frame)),
++  )
++const patch = (cell: number) => cell % 80 > 9 && cell % 80 < 14 && cell > 800 && cell < 1120
++
++test('a patch that jumps every frame is flicker, a steady or drifting picture is not', () => {
++  const found = detect(frames((cell, frame) => 90 + (patch(cell) && frame % 2 ? 30 : 0)))
++  expect(found.flicker).toHaveLength(1)
++  expect(found.flicker[0]?.size).toBe(16)
++  expect(found.pops).toHaveLength(0)
++  expect(detect(frames((cell, frame) => 40 + cell / 80 + frame * 2)).flicker).toHaveLength(0)
++})
++
++test('a patch that appears once and stays is a pop, not flicker', () => {
++  const found = detect(frames((cell, frame) => 90 + (patch(cell) && frame >= 20 ? 60 : 0)))
++  expect(found.flicker).toHaveLength(0)
++  expect(found.pops[0]?.frame).toBe(20)
++  expect(found.pops[0]?.size).toBe(16)
++})
++
++test('an edge that slides across the picture is not a pop', () => {
++  const edge = frames((cell, frame) => (cell % 80 < 20 + Math.floor(frame / 3) ? 150 : 40))
++  expect(detect(edge).pops).toHaveLength(0)
++})
+diff --git a/scripts/patrol-detect.ts b/scripts/patrol-detect.ts
+new file mode 100644
+index 00000000..d31ae8cf
+--- /dev/null
++++ b/scripts/patrol-detect.ts
+@@ -0,0 +1,178 @@
++import { readdir } from 'node:fs/promises'
++
++const wide = 640
++const tall = 360
++const block = 8
++const columns = wide / block
++const rows = tall / block
++
++export const detectRule = {
++  jump: 5,
++  turns: 10,
++  pop: 22,
++  still: 3,
++  cluster: 6,
++  white: 250,
++  black: 5,
++} as const
++
++export interface Spot {
++  x: number
++  y: number
++  size: number
++  strength: number
++  frame?: number
++}
++
++export function clusters(marked: Float32Array, least: number) {
++  const seen = new Uint8Array(marked.length)
++  const found: Spot[] = []
++  for (let from = 0; from < marked.length; from++) {
++    if (seen[from] || !marked[from]) continue
++    const stack = [from]
++    seen[from] = 1
++    let size = 0
++    let x = 0
++    let y = 0
++    let strength = 0
++    while (stack.length) {
++      const at = stack.pop() as number
++      const column = at % columns
++      const row = Math.floor(at / columns)
++      size++
++      x += column
++      y += row
++      strength += marked[at] ?? 0
++      for (const [dx, dy] of [
++        [1, 0],
++        [-1, 0],
++        [0, 1],
++        [0, -1],
++      ] as const) {
++        const next = (row + dy) * columns + column + dx
++        if (column + dx < 0 || column + dx >= columns || row + dy < 0 || row + dy >= rows) continue
++        if (seen[next] || !marked[next]) continue
++        seen[next] = 1
++        stack.push(next)
++      }
++    }
++    if (size >= least)
++      found.push({
++        x: Math.round(((x / size + 0.5) / columns) * 100),
++        y: Math.round(((y / size + 0.5) / rows) * 100),
++        size,
++        strength: Math.round((strength / size) * 10) / 10,
++      })
++  }
++  return found.sort((a, b) => b.size * b.strength - a.size * a.strength)
++}
++
++export function detect(frames: readonly Float32Array[]) {
++  const cells = columns * rows
++  const flicker = new Float32Array(cells)
++  for (let cell = 0; cell < cells; cell++) {
++    let turns = 0
++    for (let at = 1; at < frames.length - 1; at++) {
++      const before = (frames[at]?.[cell] ?? 0) - (frames[at - 1]?.[cell] ?? 0)
++      const after = (frames[at + 1]?.[cell] ?? 0) - (frames[at]?.[cell] ?? 0)
++      if (before * after < 0 && Math.min(Math.abs(before), Math.abs(after)) > detectRule.jump)
++        turns++
++    }
++    if (turns >= detectRule.turns) flicker[cell] = turns
++  }
++  const pops: Spot[] = []
++  const changes = new Map<number, Float32Array>()
++  for (let at = 4; at < frames.length - 4; at++) {
++    const marked = new Float32Array(cells)
++    for (let cell = 0; cell < cells; cell++) {
++      const value = (frame: number) => frames[frame]?.[cell] ?? 0
++      const old = (value(at - 1) + value(at - 2) + value(at - 3)) / 3
++      const fresh = (value(at) + value(at + 1) + value(at + 2)) / 3
++      const steady = (middle: number, from: number) =>
++        [0, 1, 2].every((step) => Math.abs(value(from + step) - middle) < detectRule.still)
++      if (Math.abs(fresh - old) > detectRule.pop && steady(old, at - 3) && steady(fresh, at))
++        marked[cell] = Math.abs(fresh - old)
++    }
++    changes.set(at, marked)
++  }
++  const sliding = (cell: number, frame: number) => {
++    for (let near = frame - 5; near <= frame + 5; near++) {
++      if (Math.abs(near - frame) < 2) continue
++      const marked = changes.get(near)
++      if (!marked) continue
++      for (let dy = -1; dy <= 1; dy++)
++        for (let dx = -3; dx <= 3; dx++) if (marked[cell + dy * columns + dx]) return true
++    }
++    return false
++  }
++  for (const [at, marked] of changes) {
++    const lone = marked.map((value, cell) => (value && !sliding(cell, at) ? value : 0))
++    pops.push(...clusters(lone, detectRule.cluster).map((spot) => ({ ...spot, frame: at })))
++  }
++  return {
++    flicker: clusters(flicker, 2).slice(0, 4),
++    pops: pops.sort((a, b) => b.size - a.size).slice(0, 3),
++  }
++}
++
++async function read(path: string) {
++  const child = Bun.spawn(
++    [
++      'ffmpeg',
++      '-v',
++      'error',
++      '-i',
++      path,
++      '-vf',
++      `scale=${wide}:${tall}:flags=area,format=gray`,
++      '-fps_mode',
++      'passthrough',
++      '-f',
++      'rawvideo',
++      '-',
++    ],
++    { stdout: 'pipe', stderr: 'inherit' },
++  )
++  const raw = new Uint8Array(await new Response(child.stdout).arrayBuffer())
++  const frames: Float32Array[] = []
++  let white = 0
++  let black = 0
++  for (let base = 0; base + wide * tall <= raw.length; base += wide * tall) {
++    const cells = new Float32Array(columns * rows)
++    let bright = 0
++    let dark = 0
++    for (let y = 0; y < tall; y++)
++      for (let x = 0; x < wide; x++) {
++        const value = raw[base + y * wide + x] ?? 0
++        if (value >= detectRule.white) bright++
++        if (value <= detectRule.black) dark++
++        const cell = Math.floor(y / block) * columns + Math.floor(x / block)
++        cells[cell] = (cells[cell] ?? 0) + value / (block * block)
++      }
++    frames.push(cells)
++    white = Math.max(white, bright / (wide * tall))
++    black = Math.max(black, dark / (wide * tall))
++  }
++  return { frames, white: Math.round(white * 1000) / 10, black: Math.round(black * 1000) / 10 }
++}
++
++if (import.meta.main) {
++  const [folder = '.review/patrol', only = ''] = process.argv.slice(2)
++  const files = (await readdir(folder))
++    .filter((name) => name.endsWith('.mp4') && name.includes(only))
++    .sort()
++  for (const file of files) {
++    const { frames, white, black } = await read(`${folder}/${file}`)
++    const { flicker, pops } = detect(frames)
++    const say = (spots: Spot[]) =>
++      spots
++        .map(
++          ({ x, y, size, strength, frame }) =>
++            `${x},${y} size ${size} by ${strength}${frame === undefined ? '' : ` at ${frame}`}`,
++        )
++        .join('; ') || 'none'
++    console.log(
++      `${file.slice(0, -4)} | ${frames.length} frames | flicker ${say(flicker)} | pop ${say(pops)} | white ${white}% black ${black}%`,
++    )
++  }
++}
+diff --git a/scripts/patrol-record.ts b/scripts/patrol-record.ts
+new file mode 100644
+index 00000000..134f5769
+--- /dev/null
++++ b/scripts/patrol-record.ts
+@@ -0,0 +1,377 @@
++import { mkdir, rename } from 'node:fs/promises'
++import type { Page } from 'playwright-core'
++import { crossingOn, crossingsIn } from '../src/game/crossings'
++import { cuttingRise } from '../src/game/cuttings'
++import { garagesNear, keptClear } from '../src/game/garages'
++import { type Landscape, landscapeIds } from '../src/game/landscapes'
++import { roadCurvature } from '../src/game/roadside'
++import { defaults, shoreHeight, vehicles, World } from '../src/game/world'
++import { advance, openCapture, stage } from './media-capture'
++import { servePages } from './pages-serve'
++
++const factors = {
++  place: [
++    'tunnel in',
++    'tunnel out',
++    'bridge',
++    'garage',
++    'coast',
++    'cutting',
++    'bend',
++    'crest',
++    'traffic',
++  ],
++  landscape: landscapeIds as readonly Landscape[],
++  light: ['day', 'dusk', 'night', 'rain'],
++  camera: [
++    'chase',
++    'front',
++    'bonnet',
++    'cockpit',
++    'side',
++    'look-behind',
++    'above',
++    'above front',
++    'above side',
++  ],
++  speed: [0, 60, 300],
++  width: ['narrow', 'normal', 'wide'],
++  vehicle: vehicles,
++} as const
++
++type Factor = keyof typeof factors
++type Clip = { [Key in Factor]: (typeof factors)[Key][number] }
++
++const names = Object.keys(factors) as Factor[]
++const seed = 7
++const worlds = new Map<string, World>()
++
++function worldFor(landscape: Landscape, width: Clip['width']) {
++  const key = `${landscape} ${width}`
++  const known = worlds.get(key) ?? new World({ ...defaults, landscape, seed, roadWidth: width })
++  worlds.set(key, known)
++  return known
++}
++
++const spots = new Map<string, number | null>()
++
++function spotFor({ place, landscape, width }: Pick<Clip, 'place' | 'landscape' | 'width'>) {
++  const key = `${place} ${landscape} ${width}`
++  if (!spots.has(key)) spots.set(key, findSpot(place, worldFor(landscape, width)))
++  return spots.get(key) ?? null
++}
++
++function findSpot(place: Clip['place'], world: World) {
++  if (place === 'garage') return garagesNear(world, 12000, 11000)[0]?.s ?? null
++  if (place === 'tunnel in' || place === 'tunnel out' || place === 'bridge') {
++    const kind = place === 'bridge' ? 'bridge' : 'tunnel'
++    for (let stretch = 1; stretch < 16; stretch++) {
++      const site = crossingOn(world, stretch)
++      if (site?.kind === kind) return place === 'tunnel out' ? site.end : site.start
++    }
++    return null
++  }
++  let best: number | null = null
++  let most = { coast: 3, cutting: 5, bend: 0.006, crest: 0.012, traffic: -1 }[place]
++  for (let s = 600; s < 16000; s += 12) {
++    if (crossingsIn(world, s - 80, 160).length || keptClear(world, world.road(s).x, s)) continue
++    const road = world.road(s)
++    const value =
++      place === 'bend'
++        ? Math.abs(roadCurvature(world, s))
++        : place === 'crest'
++          ? world.road(s - 25).dy - world.road(s + 25).dy
++          : place === 'cutting'
++            ? Math.max(cuttingRise(world, s, -1), cuttingRise(world, s, 1))
++            : place === 'coast'
++              ? [-40, 40].filter((x) => world.height(road.x + x, s) < shoreHeight - 1).length * 4
++              : 0
++    if (value > most) {
++      most = value
++      best = s
++    }
++  }
++  return best
++}
++
++const seen = `alpine-tunnel in-day-chase-0-narrow
++forest-tunnel out-dusk-front-60-normal
++highlands-bridge-night-bonnet-300-wide
++desert-garage-rain-cockpit-60-narrow
++alpine-traffic-night-side-60-wide
++canyon-tunnel out-rain-look-behind-300-narrow
++fjord-tunnel in-rain-front-0-wide
++fjord-tunnel in-night-look-behind-60-normal
++jungle-bridge-day-front-300-normal
++alpine-bridge-rain-look-behind-300-narrow
++highlands-garage-day-look-behind-0-wide
++forest-tunnel out-night-chase-0-normal
++jungle-tunnel in-rain-side-60-normal
++canyon-garage-night-front-300-wide
++alpine-tunnel out-rain-cockpit-0-narrow
++forest-traffic-night-look-behind-60-normal
++forest-tunnel in-rain-cockpit-300-wide
++highlands-traffic-night-front-0-narrow
++jungle-tunnel out-dusk-chase-300-wide
++fjord-bridge-rain-front-0-narrow
++canyon-traffic-night-side-60-normal`
++
++function driven(): Clip[] {
++  return seen.split('\n').map((line) => {
++    const behind = line.includes('look-behind')
++    const [landscape, place, light, camera, speed, width] = line
++      .replace('look-behind', 'behind')
++      .split('-')
++    return {
++      place,
++      landscape,
++      light,
++      camera: behind ? 'look-behind' : camera,
++      speed: Number(speed),
++      width,
++      vehicle: 'touring',
++    } as Clip
++  })
++}
++
++const share: Partial<Record<string, number>> = {
++  'place=coast': 7,
++  'place=cutting': 7,
++  'place=bend': 7,
++  'place=crest': 7,
++  'place=traffic': 3,
++  'camera=above': 7,
++  'camera=above front': 6,
++  'camera=above side': 6,
++  'light=day': 11,
++  'light=night': 10,
++  'light=rain': 8,
++  'light=dusk': 7,
++  'vehicle=touring': 24,
++  'speed=0': 7,
++  'speed=60': 11,
++  'speed=300': 18,
++}
++
++function plan(count = 36) {
++  const pair = (one: Factor, two: Factor, clip: Clip) => `${one}=${clip[one]}|${two}=${clip[two]}`
++  const pairs = names.flatMap((one, at) => names.slice(at + 1).map((two) => [one, two] as const))
++  const covered = new Set<string>()
++  for (const clip of driven()) for (const [one, two] of pairs) covered.add(pair(one, two, clip))
++  const all: Clip[] = []
++  for (const place of factors.place)
++    for (const landscape of factors.landscape)
++      for (const width of factors.width) {
++        if (spotFor({ place, landscape, width }) === null) continue
++        for (const light of factors.light)
++          for (const camera of factors.camera)
++            for (const speed of factors.speed)
++              for (const vehicle of factors.vehicle)
++                all.push({ place, landscape, light, camera, speed, width, vehicle })
++      }
++  const chosen: Clip[] = []
++  const used = new Map<string, number>()
++  while (chosen.length < count) {
++    let best = all[0] as Clip
++    let most = Number.NEGATIVE_INFINITY
++    for (const clip of all) {
++      if ((clip.vehicle === 'touring') === (chosen.length % 3 === 2)) continue
++      let gain = 0
++      for (const [one, two] of pairs) if (!covered.has(pair(one, two, clip))) gain++
++      for (const name of names) {
++        const key = `${name}=${clip[name]}`
++        const fair = share[key] ?? (name === 'place' ? 1.7 : count / factors[name].length)
++        gain -= ((used.get(key) ?? 0) / fair) * 7
++      }
++      if (gain > most) {
++        most = gain
++        best = clip
++      }
++    }
++    chosen.push(best)
++    for (const name of names) {
++      const key = `${name}=${best[name]}`
++      used.set(key, (used.get(key) ?? 0) + 1)
++    }
++    for (const [one, two] of pairs) covered.add(pair(one, two, best))
++  }
++  return chosen
++}
++
++export const patrolFrames = 72
++
++function drawings(page: Page): Promise<number> {
++  return page.evaluate(() => Reflect.get(window, 'voyage').renderer.info.render.frame)
++}
++
++async function record(clip: Clip, number: number, base: string, folder: string) {
++  const spot = spotFor(clip) ?? 1000
++  const metres = clip.speed / 3.6
++  const from = Math.max(20, spot - metres * (patrolFrames / 120) - (clip.speed ? 6 : 14))
++  const name = `${String(number).padStart(2, '0')}-${clip.landscape}-${clip.place.replace(' ', '-')}-${clip.light}-${clip.camera.replace(' ', '-')}-${clip.speed}-${clip.width}-${clip.vehicle}`
++  const video = `${folder}/${name}.mp4`
++  if (await Bun.file(video).exists()) return
++  const partial = `${folder}/partial.mp4`
++  const { browser, page } = await openCapture(1280, 720, 1)
++  const began = performance.now()
++  const errors: string[] = []
++  page.on('pageerror', (error) => errors.push(error.message))
++  try {
++    const seat = clip.camera === 'bonnet' || clip.camera === 'cockpit' ? clip.camera : 'chase'
++    await stage(page, base, {
++      name: 'patrol',
++      hash: `${clip.landscape}-${seed}@${(from / 1000).toFixed(1)}`,
++      settings: {
++        quality: 'high',
++        roadWidth: clip.width,
++        vehicle: clip.vehicle,
++        daylight: clip.light === 'rain' ? 'day' : clip.light,
++        weather: clip.light === 'rain' ? 'rain' : 'clear',
++        traffic: clip.place === 'traffic' ? 'normal' : 'off',
++        assistance: 'off',
++      },
++      camera: seat,
++      lead: 20,
++      ui: true,
++    })
++    await page.addStyleTag({
++      content: '.drive > :not(canvas) { visibility: hidden !important; }',
++    })
++    await page.evaluate(
++      ({ from, metres, camera, hold }) => {
++        const voyage = Reflect.get(window, 'voyage')
++        voyage.lowerQuality = () => false
++        voyage.setAssistance('off')
++        const { physics, world, view } = voyage
++        const lane = physics.lane
++        let at = from
++        let held = hold
++        const place = () => {
++          const road = world.road(at)
++          physics.x = road.x + lane * Math.cos(road.yaw)
++          physics.s = at - lane * Math.sin(road.yaw)
++          physics.yaw = road.yaw
++          physics.speed = metres
++          physics.lateralSpeed = 0
++          physics.yawRate = 0
++        }
++        const step = physics.update.bind(physics)
++        physics.reset(from, lane)
++        view.snap()
++        physics.update = (dt: number, ...rest: unknown[]) => {
++          voyage.idle = 0
++          step(dt, ...rest)
++          if (held > 0) held -= dt
++          else at += metres * dt
++          place()
++        }
++        const turn = view.update.bind(view)
++        view.update = (...rest: unknown[]) => {
++          if (camera === 'front') {
++            view.yaw = Math.PI
++            view.zoom = 0.8
++          } else if (camera === 'side') view.yaw = Math.PI / 2
++          else if (camera.startsWith('above')) {
++            view.pitch = 1.05
++            view.yaw = camera === 'above front' ? 2.6 : camera === 'above side' ? Math.PI / 2 : 0
++          } else if (camera === 'look-behind') view.rear = true
++          turn(...rest)
++        }
++      },
++      { from, metres, camera: clip.camera, hold: 1.6 },
++    )
++    await advance(page, 110)
++    const encoder = Bun.spawn(
++      [
++        'ffmpeg',
++        '-loglevel',
++        'error',
++        '-y',
++        '-f',
++        'image2pipe',
++        '-framerate',
++        '60',
++        '-c:v',
++        'mjpeg',
++        '-i',
++        '-',
++        '-c:v',
++        'libx264',
++        '-preset',
++        'veryfast',
++        '-crf',
++        '17',
++        '-pix_fmt',
++        'yuv420p',
++        partial,
++      ],
++      { stdin: 'pipe', stderr: 'inherit' },
++    )
++    let drawn = await drawings(page)
++    for (let frame = 0; frame < patrolFrames; frame++) {
++      await advance(page, 1)
++      const now = await drawings(page)
++      if (now === drawn) throw new Error(`${name} drew nothing in frame ${frame}`)
++      drawn = now
++      encoder.stdin.write(await page.screenshot({ type: 'jpeg', quality: 94 }))
++    }
++    await encoder.stdin.end()
++    if ((await encoder.exited) !== 0) throw new Error('ffmpeg failed')
++    const end = await page.evaluate(() => {
++      const { physics, settings, assistance } = Reflect.get(window, 'voyage')
++      return {
++        weather: settings.weather,
++        daylight: settings.daylight,
++        width: settings.roadWidth,
++        vehicle: settings.vehicle,
++        assistance,
++        heat: physics.brakeHeat,
++        steering: physics.steering,
++        s: Math.round(physics.s),
++        kmh: Math.round(physics.speed * 3.6),
++      }
++    })
++    if (
++      end.weather !== (clip.light === 'rain' ? 'rain' : 'clear') ||
++      end.width !== clip.width ||
++      end.vehicle !== clip.vehicle ||
++      end.assistance !== 'off' ||
++      end.heat > 0.01 ||
++      Math.abs(end.steering) > 0.02
++    )
++      throw new Error(`${name} ended with ${JSON.stringify(end)}`)
++    await rename(partial, video)
++    console.log(
++      `CLIP ${JSON.stringify({ name, ...clip, spot: Math.round(spot), from: Math.round(from), end, took: Math.round((performance.now() - began) / 1000), errors: errors.slice(0, 2) })}`,
++    )
++  } finally {
++    await browser.close()
++  }
++}
++
++if (import.meta.main) {
++  const [root = '', folder = '.review/patrol', first = '0', count = '0'] = process.argv.slice(2)
++  const kept = Bun.file(`${folder}/plan.json`)
++  const clips: Clip[] = (await kept.exists()) ? await kept.json() : plan()
++  await mkdir(folder, { recursive: true })
++  await Bun.write(kept, JSON.stringify(clips))
++  const order = clips.map((_, at) => at)
++  if (!Number(count)) {
++    for (const at of order) {
++      const clip = clips[at] as Clip
++      console.log(
++        at,
++        Object.values(clip).join(', '),
++        `km ${((spotFor(clip) ?? 0) / 1000).toFixed(2)}`,
++      )
++    }
++  } else {
++    const server = servePages(root, 3067)
++    try {
++      for (const at of order.slice(Number(first), Number(first) + Number(count)))
++        await record(clips[at] as Clip, at, 'http://127.0.0.1:3067/', folder)
++    } finally {
++      server.stop(true)
++    }
++  }
++}

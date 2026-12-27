@@ -1,0 +1,53 @@
+diff --git a/src/game/foliage-pictures.test.ts b/src/game/foliage-pictures.test.ts
+index 52fa9dcd..a780a61e 100644
+--- a/src/game/foliage-pictures.test.ts
++++ b/src/game/foliage-pictures.test.ts
+@@ -97,6 +97,23 @@ test('green moss on a trunk below its crown takes the bark shading, not the leaf
+   expect(leafGrade.root).toBeLessThan(0.5)
+ })
+ 
++test('the underside of a crown takes the ground light of its landscape and leaves the bark alone', () => {
++  const foliage = new Foliage('summer')
++  const shader = {
++    uniforms: {},
++    vertexShader: THREE.ShaderLib.standard.vertexShader,
++    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
++  } as unknown as THREE.WebGLProgramParametersWithUniforms
++  foliage.treeMaterial.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
++  const { fragmentShader } = shader
++  const below = fragmentShader.indexOf('float foliageBelow')
++  expect(below).toBeGreaterThan(fragmentShader.indexOf('outgoingLight = mix(outgoingLight'))
++  expect(below).toBeLessThan(fragmentShader.indexOf('#include <opaque_fragment>'))
++  expect(fragmentShader).toMatch(/float foliageBelow = smoothstep\([^;]*\) \* crownWeight;/)
++  expect(fragmentShader).toContain('hemisphereLights[0].groundColor *')
++  foliage.dispose()
++})
++
+ test('a new landscape keeps its old tree atlas until its own pictures arrive, and paints anyway after a short wait', async () => {
+   const own = landscapeIds.find((id) => landscapeProfiles[id].trees)
+   if (!own) throw new Error('No landscape has its own tree pictures')
+diff --git a/src/game/foliage.ts b/src/game/foliage.ts
+index 733a891c..0948d200 100644
+--- a/src/game/foliage.ts
++++ b/src/game/foliage.ts
+@@ -60,6 +60,9 @@ export const crownLight = {
+   inside: 0.85,
+   through: 0.8,
+   glow: [1.15, 1, 0.45],
++  below: [0, 0.8] as const,
++  ground: 4,
++  sky: 0.4,
+ }
+ export const crownClearance = { hidden: 2.6, shown: 3 }
+ export const pictureWait = 1000
+@@ -802,6 +805,10 @@ vec3 foliageDirect = diffuseColor.rgb * directionalLights[0].color * foliageClou
+ vec3 foliageLamps = max(reflectedLight.directDiffuse - diffuseColor.rgb * directionalLights[0].color * foliageCloud * RECIPROCAL_PI * max(dot(normal, foliageSun), 0.0), vec3(0.0));
+ outgoingLight = mix(outgoingLight, foliageDirect + foliageLamps + reflectedLight.indirectDiffuse * foliageOpen + totalEmissiveRadiance, crownWeight);
+ #endif
++#if NUM_HEMI_LIGHTS > 0
++float foliageBelow = smoothstep(${crownLight.below[0].toFixed(2)}, ${crownLight.below[1].toFixed(2)}, -dot(normal, hemisphereLights[0].direction)) * crownWeight;
++outgoingLight += foliageBelow * diffuseColor.rgb * RECIPROCAL_PI * (hemisphereLights[0].groundColor * ${crownLight.ground.toFixed(2)} + hemisphereLights[0].skyColor * ${crownLight.sky.toFixed(2)});
++#endif
+ #include <opaque_fragment>`,
+       )
+     }

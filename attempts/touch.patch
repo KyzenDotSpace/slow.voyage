@@ -1,0 +1,262 @@
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index 78a540c6..10902eb5 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -787,8 +787,13 @@ interface Drawn {
+   count: number
+   matrices: THREE.InstancedBufferAttribute
+   meshes: THREE.InstancedMesh[]
+-  range: { start: number; count: number }
+-  changed: number
++  holder: Int32Array
++  mark: Int32Array
++  stamp: number
++  wanted: number[]
++  spans: { start: number; count: number }[]
++  used: number
++  whole: boolean
+ }
+ 
+ export const plantDetail = {
+@@ -874,35 +879,96 @@ function girthAt(pool: Pool, at: number) {
+   return pool.girth * Math.hypot(from[at] ?? 0, from[at + 1] ?? 0, from[at + 2] ?? 0)
+ }
+ 
+-function copyInto(drawn: Drawn, from: ArrayLike<number>, at: number) {
+-  const to = drawn.matrices.array
+-  const start = drawn.count++ * 16
+-  for (let value = 0; value < 16; value++) {
+-    const next = from[at + value] ?? 0
+-    if (to[start + value] === next) continue
+-    to[start + value] = next
+-    if (start < drawn.changed) drawn.changed = start
++const listGap = 8 * 16
++const listSpans = 32
++const holes: number[] = []
++
++function same(to: ArrayLike<number>, start: number, from: ArrayLike<number>, at: number) {
++  for (let value = 0; value < 16; value++) if (to[start + value] !== from[at + value]) return false
++  return true
++}
++
++function mark(drawn: Drawn, place: number, first: number) {
++  if (drawn.whole) return
++  const start = place * 16
++  const open = drawn.used - 1 >= first ? drawn.spans[drawn.used - 1] : undefined
++  if (open && start <= open.start + open.count + listGap) {
++    open.count = start + 16 - open.start
++    return
+   }
++  let span = drawn.spans[drawn.used]
++  if (!span) {
++    span = { start: 0, count: 0 }
++    drawn.spans.push(span)
++  }
++  drawn.used++
++  span.start = start
++  span.count = 16
++  drawn.matrices.updateRanges.push(span)
+ }
+ 
+-function sendChanged(drawn: Drawn) {
+-  const end = drawn.count * 16
+-  const changed = drawn.changed
+-  drawn.changed = Number.POSITIVE_INFINITY
+-  if (changed >= end) return
+-  const range = drawn.range
++function settle(drawn: Drawn, from: ArrayLike<number>) {
++  const to = drawn.matrices.array
++  const { holder, wanted } = drawn
++  const marks = drawn.mark
++  const stamp = ++drawn.stamp
+   const ranges = drawn.matrices.updateRanges
+-  if (ranges.length === 1 && ranges[0] === range) {
+-    const last = Math.max(range.start + range.count, end)
+-    range.start = Math.min(range.start, changed)
+-    range.count = last - range.start
+-  } else {
++  if (ranges.length === 0) drawn.used = 0
++  if (drawn.used > listSpans * 4) {
+     ranges.length = 0
+-    range.start = changed
+-    range.count = end - changed
+-    ranges.push(range)
++    drawn.used = 0
++    drawn.whole = true
++    drawn.matrices.needsUpdate = true
++  }
++  const first = drawn.used
++  for (let index = 0; index < wanted.length; index++) marks[(wanted[index] ?? 0) >> 4] = stamp
++  holes.length = 0
++  for (let place = 0; place < drawn.count; place++) {
++    const at = holder[place] ?? -1
++    if (at >= 0 && marks[at >> 4] === stamp && same(to, place * 16, from, at))
++      marks[at >> 4] = -stamp
++    else holes.push(place)
+   }
++  let filled = 0
++  let wrote = false
++  let end = drawn.count
++  for (let index = 0; index < wanted.length; index++) {
++    const at = wanted[index] ?? 0
++    if (marks[at >> 4] !== stamp) continue
++    const place = filled < holes.length ? (holes[filled++] ?? 0) : end++
++    for (let value = 0; value < 16; value++) to[place * 16 + value] = from[at + value] ?? 0
++    holder[place] = at
++    mark(drawn, place, first)
++    wrote = true
++  }
++  const count = end - (holes.length - filled)
++  let top = holes.length - 1
++  let last = end - 1
++  for (let index = filled; index < holes.length; index++) {
++    const place = holes[index] ?? 0
++    if (place >= count) break
++    while (top > index && holes[top] === last) {
++      top--
++      last--
++    }
++    to.copyWithin(place * 16, last * 16, last * 16 + 16)
++    holder[place] = holder[last] ?? -1
++    mark(drawn, place, first)
++    wrote = true
++    last--
++  }
++  drawn.count = count
++  wanted.length = 0
++  if (!wrote) return
+   drawn.matrices.needsUpdate = true
++  const opened = drawn.used - first
++  if (opened > listSpans) {
++    const head = drawn.spans[first] as { start: number; count: number }
++    const tail = drawn.spans[drawn.used - 1] as { start: number; count: number }
++    head.count = tail.start + tail.count - head.start
++    ranges.length -= opened - 1
++    drawn.used = first + 1
++  }
+ }
+ 
+ function matricesFor(capacity: number) {
+@@ -1128,13 +1194,8 @@ export class Boulders {
+     const close = share('close')
+     const apart = share('apart') ?? close
+     const shadow = share('shadow')
+-    for (const drawn of pool.drawn)
+-      if (drawn.share !== 'mirrored') {
+-        drawn.count = 0
+-        drawn.changed = Number.POSITIVE_INFINITY
+-      }
+     const put = (drawn: Drawn | undefined, at: number) => {
+-      if (drawn) copyInto(drawn, from, at)
++      drawn?.wanted.push(at)
+     }
+     for (let slot = 0; slot < pool.slots.length; slot++) {
+       const at = slot * 16
+@@ -1147,11 +1208,11 @@ export class Boulders {
+     }
+     for (const drawn of pool.drawn) {
+       if (drawn.share === 'mirrored') continue
++      settle(drawn, from)
+       for (const mesh of drawn.meshes) {
+         mesh.count = drawn.count
+         mesh.visible = drawn.count > 0
+       }
+-      sendChanged(drawn)
+     }
+   }
+   reflect(camera: THREE.Camera, along: number) {
+@@ -1189,8 +1250,6 @@ export class Boulders {
+           if (away < (girth < car ? small : large) + girth + plantDetail.step) pool.nearby.push(at)
+         }
+       }
+-      mirrored.count = 0
+-      mirrored.changed = Number.POSITIVE_INFINITY
+       for (let near = 0; near < pool.nearby.length; near++) {
+         const at = pool.nearby[near] ?? 0
+         const x = (from[at + 12] ?? 0) - eye.x
+@@ -1200,14 +1259,14 @@ export class Boulders {
+         const ahead = -(x * bx + y * by + z * bz)
+         if (Math.abs(x * rx + y * ry + z * rz) - ahead > edge) continue
+         if (Math.abs(x * ux + y * uy + z * uz) - ahead > edge) continue
+-        copyInto(mirrored, from, at)
++        mirrored.wanted.push(at)
+       }
++      settle(mirrored, from)
+       for (let part = 0; part < mirrored.meshes.length; part++) {
+         const mesh = mirrored.meshes[part] as THREE.InstancedMesh
+         mesh.count = mirrored.count
+         mesh.visible = mirrored.count > 0
+       }
+-      sendChanged(mirrored)
+     }
+   }
+   private placed(
+@@ -1338,8 +1397,17 @@ export class Boulders {
+         count: 0,
+         matrices: own,
+         meshes: [],
+-        range: { start: 0, count: 0 },
+-        changed: 0,
++        holder: new Int32Array(capacity).fill(-1),
++        mark: new Int32Array(capacity),
++        stamp: 0,
++        wanted: [],
++        spans: [],
++        used: 0,
++        whole: true,
++      }
++      own.onUploadCallback = () => {
++        drawn.used = 0
++        drawn.whole = false
+       }
+       for (const part of pool.model.parts) {
+         const material =
+diff --git a/src/game/light-model.test.ts b/src/game/light-model.test.ts
+index 89be1232..0d1c54ed 100644
+--- a/src/game/light-model.test.ts
++++ b/src/game/light-model.test.ts
+@@ -285,7 +285,7 @@ describe('plants near the road', () => {
+     expect((reflecting - idle) / 300).toBeLessThan(0.1)
+   })
+ 
+-  test('lists are sent less often than every frame, and what was sent always matches them', () => {
++  test('a re-sort sends only the plants that came or went, and the lists match lists made afresh', () => {
+     const { boulders } = plant()
+     const field = Array.from({ length: 900 }, (_, index) => ({
+       ...at(Math.floor(index / 30) * 14),
+@@ -310,6 +310,7 @@ describe('plants near the road', () => {
+         if (!known) {
+           sent.set(matrices, { copy: Float32Array.from(matrices.array), version: matrices.version })
+           matrices.clearUpdateRanges()
++          matrices.onUploadCallback()
+           continue
+         }
+         if (known.version === matrices.version) continue
+@@ -323,6 +324,7 @@ describe('plants near the road', () => {
+           bytes += count * 4
+         }
+         matrices.clearUpdateRanges()
++        matrices.onUploadCallback()
+       }
+     }
+     for (let step = 0; step < 160; step++) {
+@@ -344,7 +346,18 @@ describe('plants near the road', () => {
+     }
+     camera.fov = 60
+     camera.updateProjectionMatrix()
+-    expect(bytes).toBeLessThan(whole * 0.5)
++    expect(bytes).toBeLessThan(whole * 0.2)
++    const fresh = plant().boulders
++    fresh.add(field, flat, 'near')
++    for (const lists of [boulders, fresh]) {
++      look(lists, 200, 0.3)
++      around(200)
++    }
++    const face = faces[2] as THREE.PerspectiveCamera
++    expect(pictured(boulders)).toEqual(pictured(fresh))
++    expect(shadowing(boulders)).toEqual(shadowing(fresh))
++    expect(mirroredIn(boulders, face)).toEqual(mirroredIn(fresh, face))
++    expect(pictured(boulders).length).toBeGreaterThan(0)
+   })
+ 
+   test('shadows come from light copies, behind the camera too, but not from outside the shadow map', () => {

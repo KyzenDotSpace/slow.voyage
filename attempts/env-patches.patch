@@ -1,0 +1,902 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 3309b176..0aabd613 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -143,6 +143,7 @@ import { AntilockRumble, ShuntRumble } from './rumble'
+ import { SeatedDriver } from './seated'
+ import { storage } from './settings'
+ import { fitShadowsToSurfaces } from './shadow-filter'
++import { shadowLayer } from './shadow-layer'
+ import { coveredLight, placeShelter, shelterLight, shelterLit, tunnelLamps } from './shelter'
+ import { CrashHazards, type HeadlightMode, highBeam, type Side, Signals } from './signals'
+ import { SimulationClock } from './simulation-clock'
+@@ -156,6 +157,7 @@ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, Terrain } from './terrain'
+ import { Traffic, trafficLayout } from './traffic'
+ import type { TrafficVoice } from './traffic-sound'
++import { treePooling } from './tree-pool'
+ import { cockpitLooks } from './trim'
+ import { allTrimTextures } from './trim-textures'
+ import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
+@@ -744,6 +746,8 @@ export class RoadEngine {
+     this.scene.fog = new THREE.FogExp2('#d3ddd2', 0.00095)
+     this.scene.add(this.ambient, this.sun, this.sun.target)
+     this.sun.castShadow = true
++    this.sun.shadow.camera.layers.enable(shadowLayer)
++    this.camera.layers.enable(treePooling.viewLayer)
+     this.sun.shadow.camera.near = 1
+     this.sun.shadow.camera.far = 350
+     this.configureShadows(budget)
+@@ -1484,7 +1488,10 @@ export class RoadEngine {
+       this.mirror = null
+       this.mirrored = false
+     }
+-    if (budget.cinematic && !this.mirror) this.mirror = new ReflectionProbe(probeSize)
++    if (budget.cinematic && !this.mirror) {
++      this.mirror = new ReflectionProbe(probeSize)
++      for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
++    }
+     if (budget.ultra && !this.ultra && this.ultraKit) {
+       this.ultra = new this.ultraKit.UltraPipeline(this.renderer, this.scene, this.camera)
+     }
+@@ -2897,6 +2904,7 @@ export class RoadEngine {
+   drawScene() {
+     const eye = this.camera.position.z
+     this.camera.position.z = eye + originAlong()
++    this.terrain.trees.update(this.camera, this.sun)
+     this.mirrorScene()
+     const pipeline = this.ultra ?? this.cinema
+     if (pipeline) {
+diff --git a/src/game/foliage.ts b/src/game/foliage.ts
+index 733a891c..c9546ec9 100644
+--- a/src/game/foliage.ts
++++ b/src/game/foliage.ts
+@@ -633,7 +633,7 @@ export class Foliage {
+     shader.uniforms.groveBoles = this.boles
+     shader.uniforms.groveLift = this.lift
+     shader.vertexShader =
+-      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\nvarying float foliageBole;\n${shader.vertexShader}`.replace(
++      `uniform vec2 groveWind;\nuniform vec4 groveBoles;\nuniform float groveLift;\nattribute vec2 treeShift;\nvarying float foliageBole;\n${shader.vertexShader}`.replace(
+         '#include <begin_vertex>',
+         `#include <begin_vertex>
+ float boleKind = kind + atlasShift.x * 2.0 + atlasShift.y * 6.0;
+@@ -656,7 +656,7 @@ if (boleBase > 0.0 && groveLift > 0.0) {
+   else if (transformed.y > boleRoot) transformed.y = boleRoot + (transformed.y - boleRoot) * (boleBase + groveLift - boleRoot) / (boleBase - boleRoot);
+ }
+ #ifdef USE_INSTANCING
+-float phase = dot(instanceMatrix[3].xz,vec2(0.21,0.13));
++float phase = dot(instanceMatrix[3].xz + treeShift,vec2(0.21,0.13));
+ float gust = sin(groveWind.x*1.12+phase)*0.53 + sin(groveWind.x*2.31+phase*1.42)*0.29;
+ vec3 breeze=vec3(0.94,0.0,0.33)*(0.35+gust)*groveWind.y;
+ float flex=clamp(position.y,0.0,1.0);
+@@ -716,7 +716,7 @@ foliageUnit = crownUnit;
+ foliageKind = crownKind;
+ foliageStand = standWood;
+ #ifdef USE_INSTANCING
+-foliagePhase = fract(instanceMatrix[3].xz * vec2(0.137, 0.291));
++foliagePhase = fract((instanceMatrix[3].xz + treeShift) * vec2(0.137, 0.291));
+ foliageWide = crownScale.x / crownScale.y;
+ #else
+ foliagePhase = vec2(0.0);
+diff --git a/src/game/open-scenery.ts b/src/game/open-scenery.ts
+index cce2706d..ddf75fb2 100644
+--- a/src/game/open-scenery.ts
++++ b/src/game/open-scenery.ts
+@@ -114,6 +114,7 @@ const variants = [0, 1, 4, 5] as const
+ 
+ export class OpenScenery {
+   group = new StaticGroup()
++  trees: { adopt(mesh: THREE.InstancedMesh): void } | null = null
+   field: LodField<Grove>
+   private undressed = new Set<Grove>()
+   private crownFrame = Number.NaN
+@@ -301,10 +302,12 @@ export class OpenScenery {
+         if (shrub.variant === 3) shifts.set([shiftX - baseX, shiftY - baseY], index * 2)
+       }
+       brush.geometry = shrubGeometry.clone()
++      brush.geometry.userData.poolBase = shrubGeometry
+       brush.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
+       brush.computeBoundingSphere()
+       grove.brush = brush
+       grove.group.add(brush)
++      this.trees?.adopt(brush)
+     }
+     if (!trees.length || !cardGeometry) return grove
+     const cards = instances(cardGeometry, this.foliage.treeMaterial, trees.length)
+@@ -316,11 +319,13 @@ export class OpenScenery {
+       shifts.set(atlasShift(tree.variant), index * 2)
+     }
+     cards.geometry = cardGeometry.clone()
++    cards.geometry.userData.poolBase = cardGeometry
+     cards.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
+     cards.geometry.setAttribute('standWood', new THREE.InstancedBufferAttribute(stands, 1))
+     cards.computeBoundingSphere()
+     grove.cards = cards
+     grove.group.add(cards)
++    this.trees?.adopt(cards)
+     yield
+     if (this.shade && node.level < 2 && (close || this.quality !== 'low')) {
+       const pools = instances(this.shade.disc, this.shade.material, trees.length)
+@@ -354,6 +359,7 @@ export class OpenScenery {
+       mesh.customDepthMaterial = this.foliage.shadowMaterial
+       mesh.computeBoundingSphere()
+       crowns.add(mesh)
++      this.trees?.adopt(mesh)
+     }
+     for (const tree of trees) {
+       grove.trunks.push({
+diff --git a/src/game/shadow-layer.ts b/src/game/shadow-layer.ts
+new file mode 100644
+index 00000000..053d6905
+--- /dev/null
++++ b/src/game/shadow-layer.ts
+@@ -0,0 +1 @@
++export const shadowLayer = 1
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index c88befe6..01c88518 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -88,6 +88,7 @@ import { StaticGroup } from './static-group'
+ import { StreamPace } from './stream-pace'
+ import { screeApron } from './talus'
+ import { vergeThicket } from './thicket'
++import { TreePool } from './tree-pool'
+ import { poleSolid, utilityLine, wireMaterial } from './utility'
+ import {
+   cragFootprint,
+@@ -267,6 +268,7 @@ export class Terrain {
+   fences = new Map<number, FenceSpan[]>()
+   private clutters = new Map<number, { mesh: THREE.Mesh; rebuild: () => Clutter }>()
+   pools = new Map<number, CanopyIndex>()
++  trees: TreePool
+   unhurried = false
+   private softs = new Map<number, Soft[]>()
+   builds = new Map<number, TileBuild>()
+@@ -394,6 +396,7 @@ export class Terrain {
+     this.open.field.rear = quality === 'low' ? lightReach.rearDetail : tileStreaming.rearDetail
+     this.grassMaterial.fieldUniforms.fieldFarBump.value = farReliefBump(quality)
+     this.open.group.userData.label = 'open-ground'
++    this.trees = new TreePool(scene)
+     scene.add(this.open.group)
+     this.foliage = new Foliage(leafSeason(world.settings), software || limited)
+     this.palmMaterial = palmMaterial(this.foliage.wind)
+@@ -411,6 +414,7 @@ export class Terrain {
+       view.scenery,
+       this.boulders,
+     )
++    this.scenery.trees = this.trees
+     if (limited) {
+       this.open.field.linger = 20
+       this.scenery.field.linger = 20
+@@ -976,6 +980,7 @@ export class Terrain {
+         scrub.castShadow = true
+         scrub.customDepthMaterial = this.foliage.shadowMaterial
+         group.add(scrub)
++        this.trees.adopt(scrub)
+       }
+       if (!count && !hedge.length) continue
+       const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
+@@ -1004,6 +1009,7 @@ export class Terrain {
+       trees.castShadow = true
+       trees.customDepthMaterial = this.foliage.shadowMaterial
+       group.add(trees)
++      this.trees.adopt(trees)
+       yield
+     }
+     if (this.shadeMaterial && shades.length) {
+@@ -1571,6 +1577,7 @@ export class Terrain {
+     this.fullBlade.dispose()
+     this.lightBlade.dispose()
+     this.bladeTexture.dispose()
++    this.trees.dispose()
+     this.foliage.dispose()
+     this.asphalt.dispose()
+     if (this.boulders) this.scene.remove(this.boulders.group)
+diff --git a/src/game/tree-pool.test.ts b/src/game/tree-pool.test.ts
+new file mode 100644
+index 00000000..c225c556
+--- /dev/null
++++ b/src/game/tree-pool.test.ts
+@@ -0,0 +1,333 @@
++import { describe, expect, test } from 'bun:test'
++import * as THREE from 'three'
++import { type PoolPass, passLayer, TreePool, treePooling } from './tree-pool'
++import { random } from './world'
++
++const tileLength = 120
++
++function must<T>(value: T | null | undefined): T {
++  if (value === null || value === undefined) throw new Error('missing')
++  return value
++}
++
++function same(a: THREE.Matrix4, b: THREE.Matrix4) {
++  return a.elements.every((value, index) => Math.abs(value - (b.elements[index] ?? 0)) < 1e-3)
++}
++
++function stand(seed: number) {
++  const scene = new THREE.Scene()
++  scene.position.z = 3000
++  const shapes = [new THREE.ConeGeometry(2, 9, 6), new THREE.SphereGeometry(1.6, 6, 4)]
++  const leaves = new THREE.MeshStandardMaterial()
++  const depth = new THREE.MeshDepthMaterial()
++  const pool = new TreePool(scene)
++  const rng = random(seed)
++  const tiles: THREE.Group[] = []
++  const sources: THREE.InstancedMesh[] = []
++  const pose = new THREE.Object3D()
++  for (let id = 20; id < 30; id++) {
++    const group = new THREE.Group()
++    group.position.z = -id * tileLength
++    for (const shape of shapes) {
++      const mesh = new THREE.InstancedMesh(shape, leaves, 40)
++      for (let index = 0; index < 40; index++) {
++        pose.position.set((rng() - 0.5) * 300, rng() * 6, -rng() * tileLength)
++        pose.rotation.set(0, rng() * 6.28, 0)
++        pose.scale.set(0.6 + rng(), 0.6 + rng() * 1.4, 0.6 + rng())
++        pose.updateMatrix()
++        mesh.setMatrixAt(index, pose.matrix)
++        mesh.setColorAt(index, new THREE.Color(rng(), rng(), rng()))
++      }
++      mesh.castShadow = id === 24 || id === 25
++      mesh.customDepthMaterial = depth
++      group.add(mesh)
++      pool.adopt(mesh)
++      sources.push(mesh)
++    }
++    scene.add(group)
++    tiles.push(group)
++  }
++  const camera = new THREE.PerspectiveCamera(68, 1.7, 0.1, 3600)
++  camera.position.set(4, 3, -24.5 * tileLength + 3000)
++  camera.lookAt(10, 2, -27 * tileLength + 3000)
++  const sun = new THREE.DirectionalLight()
++  sun.castShadow = true
++  sun.shadow.camera.left = sun.shadow.camera.bottom = -75
++  sun.shadow.camera.right = sun.shadow.camera.top = 75
++  sun.shadow.camera.near = 1
++  sun.shadow.camera.far = 350
++  sun.shadow.camera.updateProjectionMatrix()
++  sun.target.position.set(4, 0, -24.5 * tileLength)
++  sun.position.copy(sun.target.position).add(new THREE.Vector3(60, 180, 40))
++  scene.add(sun, sun.target)
++  scene.updateMatrixWorld(true)
++  return { scene, pool, sources, tiles, camera, sun, shapes }
++}
++
++interface Placed {
++  world: THREE.Matrix4
++  local: THREE.Vector3
++  shift: THREE.Vector2
++  color: THREE.Color | null
++}
++
++function drawn(pool: TreePool, pass: PoolPass) {
++  const out: Placed[] = []
++  for (const mesh of pool.meshes(pass)) {
++    mesh.updateMatrixWorld(true)
++    const shift = mesh.geometry.getAttribute('treeShift') as THREE.InstancedBufferAttribute
++    for (let index = 0; index < mesh.count; index++) {
++      const matrix = new THREE.Matrix4()
++      mesh.getMatrixAt(index, matrix)
++      const color = mesh.instanceColor ? new THREE.Color() : null
++      if (color) mesh.getColorAt(index, color)
++      out.push({
++        world: matrix.clone().premultiply(mesh.matrixWorld),
++        local: new THREE.Vector3().setFromMatrixPosition(matrix),
++        shift: new THREE.Vector2(shift.getX(index), shift.getY(index)),
++        color,
++      })
++    }
++  }
++  return out
++}
++
++function planted(sources: THREE.InstancedMesh[]) {
++  return sources.flatMap((mesh) => {
++    mesh.updateMatrixWorld(true)
++    return Array.from({ length: mesh.count }, (_, index) => {
++      const matrix = new THREE.Matrix4()
++      mesh.getMatrixAt(index, matrix)
++      const color = new THREE.Color()
++      mesh.getColorAt(index, color)
++      const sphere = (mesh.geometry.boundingSphere as THREE.Sphere).clone()
++      return {
++        mesh,
++        world: matrix.clone().premultiply(mesh.matrixWorld),
++        local: new THREE.Vector3().setFromMatrixPosition(matrix),
++        color,
++        sphere: sphere.applyMatrix4(matrix.clone().premultiply(mesh.matrixWorld)),
++      }
++    })
++  })
++}
++
++function found(list: Placed[], world: THREE.Matrix4) {
++  return list.find((item) =>
++    item.world.elements.every(
++      (value, index) => Math.abs(value - (world.elements[index] ?? 0)) < 1e-3,
++    ),
++  )
++}
++
++function frustumOf(camera: THREE.Camera) {
++  camera.updateMatrixWorld()
++  return new THREE.Frustum().setFromProjectionMatrix(
++    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
++  )
++}
++
++describe('pooled roadside trees', () => {
++  test('each tree kind is drawn once per pass instead of once per section', () => {
++    const { pool, camera, sun, shapes } = stand(11)
++    pool.update(camera, sun)
++    for (const pass of ['view', 'mirror', 'shade'] as const) {
++      expect(pool.meshes(pass)).toHaveLength(shapes.length)
++      for (const mesh of pool.meshes(pass)) expect(mesh.layers.mask).toBe(1 << passLayer[pass])
++    }
++    for (const mesh of pool.meshes('shade')) expect(mesh.castShadow).toBe(true)
++    for (const mesh of [...pool.meshes('view'), ...pool.meshes('mirror')])
++      expect(mesh.castShadow).toBe(false)
++  })
++
++  test('the sections stop drawing their own trees in every pass', () => {
++    const { pool, sources, camera, sun } = stand(12)
++    pool.update(camera, sun)
++    for (const mesh of sources) expect(mesh.layers.mask).toBe(0)
++    expect(treePooling.viewLayer).not.toBe(treePooling.mirrorLayer)
++  })
++
++  test('the reflection keeps every tree in the same place with the same colour', () => {
++    const { pool, sources, camera, sun } = stand(13)
++    pool.update(camera, sun)
++    const pooled = drawn(pool, 'mirror')
++    const trees = planted(sources)
++    expect(pooled).toHaveLength(trees.length)
++    for (const tree of trees) {
++      const match = found(pooled, tree.world)
++      expect(match).toBeDefined()
++      expect(match?.color?.getHex()).toBe(tree.color.getHex())
++    }
++  })
++
++  test('no tree the camera can see is missing from the picture', () => {
++    for (const seed of [14, 15, 16]) {
++      const { pool, sources, camera, sun } = stand(seed)
++      pool.update(camera, sun)
++      const pooled = drawn(pool, 'view')
++      const seen = frustumOf(camera)
++      const trees = planted(sources)
++      const wanted = trees.filter((tree) => seen.intersectsSphere(tree.sphere))
++      expect(wanted.length).toBeGreaterThan(20)
++      for (const tree of wanted) expect(found(pooled, tree.world)).toBeDefined()
++      expect(pooled.length).toBeLessThan(trees.length * 0.75)
++    }
++  })
++
++  test('only the sections that cast shadows today reach the shadow map, and only inside its area', () => {
++    const { pool, sources, camera, sun } = stand(17)
++    pool.update(camera, sun)
++    const pooled = drawn(pool, 'shade')
++    const area = frustumOf(sun.shadow.camera)
++    const trees = planted(sources)
++    for (const tree of trees) {
++      const present = found(pooled, tree.world) !== undefined
++      if (!tree.mesh.castShadow) expect(present).toBe(false)
++      else if (area.intersectsSphere(tree.sphere)) expect(present).toBe(true)
++    }
++    const casting = trees.filter((tree) => tree.mesh.castShadow).length
++    expect(pooled.length).toBeGreaterThan(0)
++    expect(pooled.length).toBeLessThan(casting)
++  })
++
++  test('wind sway and leaf tint keep reading the position inside the section', () => {
++    const { pool, sources, camera, sun } = stand(18)
++    pool.update(camera, sun)
++    for (const pass of ['view', 'mirror', 'shade'] as const) {
++      const pooled = drawn(pool, pass)
++      for (const tree of planted(sources)) {
++        const match = found(pooled, tree.world)
++        if (!match) continue
++        expect(match.local.x + match.shift.x).toBeCloseTo(tree.local.x, 3)
++        expect(match.local.z + match.shift.y).toBeCloseTo(tree.local.z, 3)
++      }
++    }
++  })
++
++  test('a flattened bush, a section leaving and a section returning all reach the pools', () => {
++    const { scene, pool, sources, tiles, camera, sun } = stand(19)
++    pool.update(camera, sun)
++    const mesh = sources[0] as THREE.InstancedMesh
++    const matrix = new THREE.Matrix4()
++    mesh.getMatrixAt(3, matrix)
++    matrix.scale(new THREE.Vector3(1.2, 0.16, 1.2))
++    mesh.setMatrixAt(3, matrix)
++    mesh.instanceMatrix.needsUpdate = true
++    pool.update(camera, sun)
++    mesh.updateMatrixWorld(true)
++    expect(found(drawn(pool, 'mirror'), matrix.clone().premultiply(mesh.matrixWorld))).toBeDefined()
++    const total = planted(sources).length
++    const gone = tiles[0] as THREE.Group
++    scene.remove(gone)
++    pool.update(camera, sun)
++    expect(drawn(pool, 'mirror')).toHaveLength(total - 80)
++    scene.add(gone)
++    pool.update(camera, sun)
++    expect(drawn(pool, 'mirror')).toHaveLength(total)
++    for (const child of gone.children) (child as THREE.InstancedMesh).dispose()
++    scene.remove(gone)
++    pool.update(camera, sun)
++    expect(pool.adopted).toBe(sources.length - 2)
++  })
++
++  test('without a sun shadow nothing is drawn into the shadow map', () => {
++    const { pool, camera, sun } = stand(20)
++    sun.castShadow = false
++    pool.update(camera, sun)
++    expect(drawn(pool, 'shade')).toHaveLength(0)
++  })
++})
++
++function groves(seed: number) {
++  const scene = new THREE.Scene()
++  scene.position.z = 3000
++  const card = new THREE.PlaneGeometry(4, 8)
++  const leaves = new THREE.MeshStandardMaterial()
++  const pool = new TreePool(scene)
++  const rng = random(seed)
++  const scenery = new THREE.Group()
++  scenery.position.x = 7
++  scene.add(scenery)
++  const cards: THREE.InstancedMesh[] = []
++  const pose = new THREE.Object3D()
++  for (let id = 0; id < 6; id++) {
++    const grove = new THREE.Group()
++    grove.position.z = -id * 200 - 2600
++    const mesh = new THREE.InstancedMesh(card.clone(), leaves, 30)
++    mesh.geometry.userData.poolBase = card
++    const shifts = new Float32Array(60)
++    for (let index = 0; index < 30; index++) {
++      pose.position.set((rng() - 0.5) * 400, rng() * 4, -rng() * 200)
++      pose.updateMatrix()
++      mesh.setMatrixAt(index, pose.matrix)
++      mesh.setColorAt(index, new THREE.Color(rng(), rng(), rng()))
++      shifts.set([id, index], index * 2)
++    }
++    mesh.geometry.setAttribute('atlasShift', new THREE.InstancedBufferAttribute(shifts, 2))
++    mesh.geometry.computeBoundingSphere()
++    const crowns = new THREE.Group()
++    crowns.add(mesh)
++    grove.add(crowns)
++    scenery.add(grove)
++    pool.adopt(mesh)
++    cards.push(mesh)
++  }
++  const camera = new THREE.PerspectiveCamera(68, 1.7, 0.1, 3600)
++  camera.position.set(0, 3, 3000)
++  camera.lookAt(0, 2, 0)
++  const sun = new THREE.DirectionalLight()
++  scene.updateMatrixWorld(true)
++  return { scene, pool, cards, camera, sun, leaves, scenery }
++}
++
++describe('pooled scenery patch trees', () => {
++  test('patches nested in groups share one pool per base shape and keep their place and atlas cell', () => {
++    const { pool, cards, camera, sun } = groves(31)
++    pool.update(camera, sun)
++    expect(pool.meshes('mirror')).toHaveLength(1)
++    const mirror = drawn(pool, 'mirror')
++    expect(mirror).toHaveLength(180)
++    const pooled = must(pool.meshes('mirror')[0])
++    const atlas = pooled.geometry.getAttribute('atlasShift')
++    expect(atlas).toBeInstanceOf(THREE.InstancedBufferAttribute)
++    for (const tree of planted(cards)) {
++      const at = mirror.findIndex((item) => same(item.world, tree.world))
++      expect(at).toBeGreaterThanOrEqual(0)
++      const own = tree.mesh.geometry.getAttribute('atlasShift')
++      const index = Array.from({ length: tree.mesh.count }, (_, i) => i).find((i) => {
++        const m = new THREE.Matrix4()
++        tree.mesh.getMatrixAt(i, m)
++        return same(m.premultiply(tree.mesh.matrixWorld), tree.world)
++      })
++      expect([atlas.getX(at), atlas.getY(at)]).toEqual([
++        own.getX(must(index)),
++        own.getY(must(index)),
++      ])
++    }
++    for (const mesh of pool.meshes('mirror'))
++      expect(mesh.geometry.getAttribute('position')).toBe(
++        (must(cards[0]).geometry.userData.poolBase as THREE.BufferGeometry).getAttribute(
++          'position',
++        ),
++      )
++  })
++
++  test('a fading patch moves to its own pool with the faded material, and hidden patches leave', () => {
++    const { pool, cards, camera, sun, leaves } = groves(32)
++    const faded = leaves.clone()
++    const fading = must(cards[2])
++    fading.material = faded
++    must(cards[4]?.parent).visible = false
++    pool.update(camera, sun)
++    const mirror = pool.meshes('mirror')
++    expect(mirror).toHaveLength(2)
++    const counts = new Map(mirror.map((mesh) => [mesh.material, mesh.count]))
++    expect(counts.get(faded)).toBe(30)
++    expect(counts.get(leaves)).toBe(120)
++    fading.material = leaves
++    pool.update(camera, sun)
++    const settled = pool.meshes('mirror').filter((mesh) => mesh.visible)
++    expect(settled).toHaveLength(1)
++    expect(must(settled[0]).count).toBe(150)
++  })
++})
+diff --git a/src/game/tree-pool.ts b/src/game/tree-pool.ts
+new file mode 100644
+index 00000000..6e7efbca
+--- /dev/null
++++ b/src/game/tree-pool.ts
+@@ -0,0 +1,363 @@
++import * as THREE from 'three'
++import { shadowLayer } from './shadow-layer'
++
++export const treePooling = { cell: 30, viewLayer: 5, mirrorLayer: 6, least: 64 } as const
++
++export type PoolPass = 'view' | 'mirror' | 'shade'
++
++const passes: readonly PoolPass[] = ['view', 'mirror', 'shade']
++
++export const passLayer: Record<PoolPass, number> = {
++  view: treePooling.viewLayer,
++  mirror: treePooling.mirrorLayer,
++  shade: shadowLayer,
++}
++
++interface Cell {
++  box: THREE.Box3
++  members: number[]
++  order: number
++}
++
++interface Source {
++  mesh: THREE.InstancedMesh
++  id: number
++  key: string
++  material: THREE.Material | THREE.Material[]
++  stamp: string
++  revision: number
++  place: THREE.Vector3
++  cells: Cell[]
++}
++
++interface Carried {
++  name: string
++  size: number
++  attribute: THREE.InstancedBufferAttribute
++}
++
++interface Pool {
++  mesh: THREE.InstancedMesh
++  shift: THREE.InstancedBufferAttribute
++  carried: Carried[]
++  sign: number
++}
++
++interface Kind {
++  source: THREE.InstancedMesh
++  pools: Partial<Record<PoolPass, Pool>>
++  picks: Record<PoolPass, [Source, Cell][]>
++}
++
++const sphere = new THREE.Sphere()
++const instance = new THREE.Matrix4()
++const corner = new THREE.Vector3()
++
++function stampOf(mesh: THREE.InstancedMesh) {
++  return `${mesh.count}/${mesh.instanceMatrix.version}/${mesh.instanceColor?.version ?? -1}`
++}
++
++export function baseOf(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
++  return (geometry.userData.poolBase as THREE.BufferGeometry | undefined) ?? geometry
++}
++
++function carriedNames(geometry: THREE.BufferGeometry) {
++  return Object.entries(geometry.attributes)
++    .filter(([, attribute]) => attribute instanceof THREE.InstancedBufferAttribute)
++    .map(([name, attribute]) => `${name}:${attribute.itemSize}`)
++    .sort()
++}
++
++function keyOf(mesh: THREE.InstancedMesh) {
++  const material = mesh.material as THREE.Material
++  return `${baseOf(mesh.geometry).id}/${material.id}/${mesh.customDepthMaterial?.id ?? -1}/${carriedNames(mesh.geometry).join(',')}`
++}
++
++export function placeOf(
++  mesh: THREE.InstancedMesh,
++  root: THREE.Object3D,
++  into = new THREE.Vector3(),
++) {
++  into.set(0, 0, 0)
++  let node: THREE.Object3D | null = mesh
++  while (node && node !== root) {
++    into.add(node.position)
++    node = node.parent
++  }
++  return into
++}
++
++export function cellsOf(mesh: THREE.InstancedMesh, place: THREE.Vector3) {
++  const geometry = mesh.geometry
++  if (!geometry.boundingSphere) geometry.computeBoundingSphere()
++  const shape = geometry.boundingSphere as THREE.Sphere
++  const cells = new Map<string, Cell>()
++  for (let index = 0; index < mesh.count; index++) {
++    mesh.getMatrixAt(index, instance)
++    sphere.copy(shape).applyMatrix4(instance)
++    sphere.center.add(place)
++    const key = `${Math.floor(sphere.center.x / treePooling.cell)}/${Math.floor(sphere.center.z / treePooling.cell)}`
++    let cell = cells.get(key)
++    if (!cell) {
++      cell = { box: new THREE.Box3(), members: [], order: cells.size }
++      cells.set(key, cell)
++    }
++    cell.members.push(index)
++    cell.box.expandByPoint(corner.copy(sphere.center).subScalar(sphere.radius))
++    cell.box.expandByPoint(corner.copy(sphere.center).addScalar(sphere.radius))
++  }
++  return [...cells.values()]
++}
++
++function mix(sign: number, value: number) {
++  return Math.imul(sign ^ value, 16777619)
++}
++
++export class TreePool {
++  group = new THREE.Group()
++  private sources = new Map<THREE.InstancedMesh, Source>()
++  private kinds = new Map<string, Kind>()
++  private next = 0
++  private eye = new THREE.Frustum()
++  private sun = new THREE.Frustum()
++  private seen = new THREE.Matrix4()
++  private where = new THREE.Vector3()
++  constructor(public parent: THREE.Object3D) {
++    this.group.name = 'tree-pool'
++    this.group.matrixAutoUpdate = false
++    parent.add(this.group)
++  }
++  adopt(mesh: THREE.InstancedMesh) {
++    if (this.sources.has(mesh)) return
++    mesh.layers.disableAll()
++    const source: Source = {
++      mesh,
++      id: this.next++,
++      key: keyOf(mesh),
++      material: mesh.material,
++      stamp: '',
++      revision: 0,
++      place: new THREE.Vector3(),
++      cells: [],
++    }
++    this.sources.set(mesh, source)
++    mesh.addEventListener('dispose', () => this.sources.delete(mesh))
++  }
++  get adopted() {
++    return this.sources.size
++  }
++  meshes(pass: PoolPass) {
++    return [...this.kinds.values()].flatMap((kind) => {
++      const pool = kind.pools[pass]
++      return pool ? [pool.mesh] : []
++    })
++  }
++  private live(source: Source) {
++    const { mesh } = source
++    if (!mesh.count) return false
++    let node: THREE.Object3D | null = mesh
++    while (node && node !== this.parent) {
++      if (!node.visible) return false
++      node = node.parent
++    }
++    return node === this.parent
++  }
++  update(camera: THREE.Camera, light: THREE.DirectionalLight) {
++    this.parent.updateWorldMatrix(true, false)
++    camera.updateMatrixWorld()
++    this.seen
++      .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
++      .multiply(this.parent.matrixWorld)
++    this.eye.setFromProjectionMatrix(this.seen, camera.coordinateSystem)
++    const shading = light.castShadow
++    if (shading) {
++      light.updateWorldMatrix(true, false)
++      light.target.updateWorldMatrix(true, false)
++      light.shadow.updateMatrices(light)
++      const shadowCamera = light.shadow.camera
++      this.seen
++        .multiplyMatrices(shadowCamera.projectionMatrix, shadowCamera.matrixWorldInverse)
++        .multiply(this.parent.matrixWorld)
++      this.sun.setFromProjectionMatrix(this.seen, shadowCamera.coordinateSystem)
++    }
++    for (const kind of this.kinds.values()) for (const pass of passes) kind.picks[pass].length = 0
++    for (const source of this.sources.values()) {
++      if (!this.live(source)) continue
++      if (source.material !== source.mesh.material) {
++        source.material = source.mesh.material
++        source.key = keyOf(source.mesh)
++      }
++      const stamp = stampOf(source.mesh)
++      placeOf(source.mesh, this.parent, this.where)
++      if (stamp !== source.stamp || !this.where.equals(source.place)) {
++        source.place.copy(this.where)
++        source.cells = cellsOf(source.mesh, source.place)
++        source.stamp = stamp
++        source.revision++
++      }
++      const kind = this.kindOf(source)
++      for (const cell of source.cells) {
++        kind.picks.mirror.push([source, cell])
++        if (this.eye.intersectsBox(cell.box)) kind.picks.view.push([source, cell])
++        if (shading && source.mesh.castShadow && this.sun.intersectsBox(cell.box))
++          kind.picks.shade.push([source, cell])
++      }
++    }
++    for (const kind of this.kinds.values())
++      for (const pass of passes) this.fill(kind, pass, kind.picks[pass])
++  }
++  private kindOf(source: Source) {
++    let kind = this.kinds.get(source.key)
++    if (!kind) {
++      kind = { source: source.mesh, pools: {}, picks: { view: [], mirror: [], shade: [] } }
++      this.kinds.set(source.key, kind)
++    }
++    return kind
++  }
++  private fill(kind: Kind, pass: PoolPass, picks: [Source, Cell][]) {
++    let sign = mix(2166136261, picks.length)
++    let total = 0
++    for (const [source, cell] of picks) {
++      sign = mix(mix(mix(sign, source.id), source.revision), cell.order)
++      total += cell.members.length
++    }
++    let pool = kind.pools[pass]
++    if (!pool) {
++      if (!total) return
++      pool = this.open(kind.source, pass, total)
++      kind.pools[pass] = pool
++    }
++    if (pool.sign === sign) return
++    pool.sign = sign
++    if (total > pool.shift.count) this.grow(pool, pass, total)
++    const first = picks[0]?.[0].place
++    const anchor = pool.mesh.position.copy(first ?? pool.mesh.position)
++    pool.mesh.updateMatrix()
++    pool.mesh.updateMatrixWorld()
++    const matrices = pool.mesh.instanceMatrix.array as Float32Array
++    const colors = pool.mesh.instanceColor?.array as Float32Array | undefined
++    const shifts = pool.shift.array as Float32Array
++    let at = 0
++    for (const [source, cell] of picks) {
++      const from = source.mesh.instanceMatrix.array as Float32Array
++      const tint = source.mesh.instanceColor?.array as Float32Array | undefined
++      for (const { name, size, attribute } of pool.carried) {
++        const own = source.mesh.geometry.getAttribute(name)
++        const into = attribute.array as Float32Array
++        let row = at
++        for (const index of cell.members) {
++          for (let k = 0; k < size; k++)
++            into[row * size + k] = own ? (own.array[index * size + k] as number) : 0
++          row++
++        }
++      }
++      const dx = source.place.x - anchor.x
++      const dy = source.place.y - anchor.y
++      const dz = source.place.z - anchor.z
++      for (const index of cell.members) {
++        const read = index * 16
++        const write = at * 16
++        for (let k = 0; k < 16; k++) matrices[write + k] = from[read + k] as number
++        matrices[write + 12] = (matrices[write + 12] as number) + dx
++        matrices[write + 13] = (matrices[write + 13] as number) + dy
++        matrices[write + 14] = (matrices[write + 14] as number) + dz
++        shifts[at * 2] = -dx
++        shifts[at * 2 + 1] = -dz
++        if (colors)
++          for (let k = 0; k < 3; k++)
++            colors[at * 3 + k] = tint ? (tint[index * 3 + k] as number) : 1
++        at++
++      }
++    }
++    pool.mesh.count = at
++    pool.mesh.visible = at > 0
++    for (const [attribute, size] of [
++      [pool.mesh.instanceMatrix, 16],
++      [pool.shift, 2],
++      [pool.mesh.instanceColor, 3],
++      ...pool.carried.map(({ attribute, size }) => [attribute, size] as const),
++    ] as const) {
++      if (!attribute) continue
++      attribute.clearUpdateRanges()
++      attribute.addUpdateRange(0, Math.max(1, at) * size)
++      attribute.needsUpdate = true
++    }
++  }
++  private open(source: THREE.InstancedMesh, pass: PoolPass, total: number): Pool {
++    const base = baseOf(source.geometry)
++    const geometry = new THREE.BufferGeometry()
++    geometry.setIndex(base.index)
++    for (const [name, attribute] of Object.entries(base.attributes))
++      if (!(attribute instanceof THREE.InstancedBufferAttribute))
++        geometry.setAttribute(name, attribute)
++    if (!base.boundingSphere) base.computeBoundingSphere()
++    geometry.boundingSphere = base.boundingSphere
++    const mesh = new THREE.InstancedMesh(geometry, source.material, 0)
++    mesh.name = `tree-pool-${pass}`
++    mesh.frustumCulled = false
++    mesh.layers.set(passLayer[pass])
++    mesh.castShadow = pass === 'shade'
++    mesh.receiveShadow = pass !== 'shade' && source.receiveShadow
++    if (pass === 'shade') mesh.customDepthMaterial = source.customDepthMaterial
++    mesh.renderOrder = source.renderOrder
++    mesh.matrixAutoUpdate = false
++    const pool: Pool = {
++      mesh,
++      shift: new THREE.InstancedBufferAttribute(new Float32Array(0), 2),
++      carried: carriedNames(source.geometry).map((entry) => {
++        const [name = '', size = '1'] = entry.split(':')
++        return {
++          name,
++          size: Number(size),
++          attribute: new THREE.InstancedBufferAttribute(new Float32Array(0), Number(size)),
++        }
++      }),
++      sign: 0,
++    }
++    this.grow(pool, pass, total)
++    this.group.add(mesh)
++    return pool
++  }
++  private grow(pool: Pool, pass: PoolPass, total: number) {
++    const capacity = Math.max(treePooling.least, 2 ** Math.ceil(Math.log2(total)))
++    const { mesh } = pool
++    if (pool.shift.count) mesh.dispose()
++    mesh.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 16), 16)
++    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
++    if (pass !== 'shade') {
++      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
++      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage)
++    }
++    pool.shift = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2)
++    pool.shift.setUsage(THREE.DynamicDrawUsage)
++    mesh.geometry.setAttribute('treeShift', pool.shift)
++    for (const carried of pool.carried) {
++      carried.attribute = new THREE.InstancedBufferAttribute(
++        new Float32Array(capacity * carried.size),
++        carried.size,
++      )
++      carried.attribute.setUsage(THREE.DynamicDrawUsage)
++      mesh.geometry.setAttribute(carried.name, carried.attribute)
++    }
++    pool.sign = 0
++  }
++  clear() {
++    for (const kind of this.kinds.values())
++      for (const pass of passes) {
++        const pool = kind.pools[pass]
++        if (!pool) continue
++        pool.mesh.count = 0
++        pool.sign = 0
++      }
++  }
++  dispose() {
++    for (const kind of this.kinds.values())
++      for (const pool of Object.values(kind.pools)) {
++        pool.mesh.dispose()
++        this.group.remove(pool.mesh)
++      }
++    this.kinds.clear()
++    this.sources.clear()
++    this.parent.remove(this.group)
++  }
++}

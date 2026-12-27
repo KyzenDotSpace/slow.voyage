@@ -1,0 +1,973 @@
+diff --git a/scripts/preload-scene.ts b/scripts/preload-scene.ts
+index cd26f56e..2d82e668 100644
+--- a/scripts/preload-scene.ts
++++ b/scripts/preload-scene.ts
+@@ -19,9 +19,12 @@ const built = new Map<string, string>()
+ for (const path of new Bun.Glob('assets/*').scanSync({ cwd: root, onlyFiles: true }))
+   built.set(await digest(`${root}/${path}`), `/${path}`)
+ 
++const unpacked: Record<string, number> = {}
+ const weight = async (href: string) => {
+   const bytes = new Uint8Array(await Bun.file(`${root}${href}`).arrayBuffer())
+-  return compressible.test(href) ? gzipSync(bytes, { level: 6 }).length : bytes.length
++  if (!compressible.test(href)) return bytes.length
++  unpacked[href] = bytes.length
++  return gzipSync(bytes, { level: 6 }).length
+ }
+ const served = new Map<string, string>()
+ const hrefFor = async (source: string) => {
+@@ -93,6 +96,7 @@ const manifest = {
+   files,
+   shell,
+   ultra: [ultraPath, await weight(ultraPath)],
++  unpacked,
+   lands: landscapeIds,
+   land: defaults.landscape,
+   seasons,
+@@ -100,7 +104,7 @@ const manifest = {
+   car: defaults.vehicle,
+   lanes: 4,
+ }
+-const script = `(()=>{try{const m=${JSON.stringify(manifest)};const read=k=>{try{return JSON.parse(localStorage.getItem(k)||"null")}catch{return null}};const s=read("slow-voyage-settings")||{};const h=/^#([a-z]+)-\\d/.exec(location.hash);const land=h&&m.lands.includes(h[1])?h[1]:m.lands.includes(s.landscape)?s.landscape:m.land;const season=m.seasons.includes(s.season)?s.season:m.season;const chosen=localStorage.getItem("slow-voyage-quality-chosen")==="yes";const d=read(${JSON.stringify(tierPlan.storageKey)})||{};const age=Date.now()-d.measured;const tier=chosen?s.quality:d.version===${tierPlan.version}&&age>=0&&age<${tierPlan.remembered}?d.tier:undefined;const car=s.vehicle||m.car;const c=navigator.connection||{};const light=c.saveData===true||/^(slow-2g|2g|3g)$/.test(c.effectiveType||"")||tier==="low";const list=(m.files[land+"/"+season]||[]).filter(e=>!e[4]||car===m.car).map(e=>light&&e[5]?[e[5],e[1],e[2],e[6],e[4]]:e);const weights=new Map(m.shell);const add=(rel,href,as,cors)=>{const l=document.createElement("link");l.rel=rel;l.href=href;if(as)l.as=as;if(cors)l.crossOrigin="anonymous";l.fetchPriority="high";document.head.appendChild(l);return l};const n=navigator;const mobile=n.userAgentData?n.userAgentData.mobile:matchMedia("(pointer: coarse)").matches&&n.maxTouchPoints>0;const capable=!mobile&&(n.hardwareConcurrency||0)>4&&!((n.deviceMemory||8)<=4);if(tier==="ultra"||(!tier&&capable)){add("modulepreload",m.ultra[0]);weights.set(m.ultra[0],m.ultra[1])}const rank=e=>e[4]?0:e[1]==="fetch"?1:e[2]?2:3;const queue=list.slice().sort((a,b)=>rank(a)-rank(b));for(const e of queue)weights.set(e[0],e[3]);let active=0;const pump=()=>{while(active<m.lanes&&queue.length){const e=queue.shift();active++;const l=add("preload",e[0],e[1],e[2]);l.onload=l.onerror=()=>{active--;pump()}}};pump();let total=0;for(const w of weights.values())total+=w;let done=0;const root=document.documentElement;const seen=entries=>{for(const e of entries){const path=new URL(e.name).pathname;const w=weights.get(path);if(w===undefined)continue;weights.delete(path);done+=w}root.style.setProperty("--fetched",String(Math.min(1,done/total)));if(!weights.size)watch.disconnect()};const watch=new PerformanceObserver(l=>seen(l.getEntries()));watch.observe({type:"resource",buffered:true})}catch{}})()`
++const script = `(()=>{try{const m=${JSON.stringify(manifest)};const read=k=>{try{return JSON.parse(localStorage.getItem(k)||"null")}catch{return null}};const s=read("slow-voyage-settings")||{};const h=/^#([a-z]+)-\\d/.exec(location.hash);const land=h&&m.lands.includes(h[1])?h[1]:m.lands.includes(s.landscape)?s.landscape:m.land;const season=m.seasons.includes(s.season)?s.season:m.season;const chosen=localStorage.getItem("slow-voyage-quality-chosen")==="yes";const d=read(${JSON.stringify(tierPlan.storageKey)})||{};const age=Date.now()-d.measured;const tier=chosen?s.quality:d.version===${tierPlan.version}&&age>=0&&age<${tierPlan.remembered}?d.tier:undefined;const car=s.vehicle||m.car;const c=navigator.connection||{};const light=c.saveData===true||/^(slow-2g|2g|3g)$/.test(c.effectiveType||"")||tier==="low";const list=(m.files[land+"/"+season]||[]).filter(e=>!e[4]||car===m.car).map(e=>light&&e[5]?[e[5],e[1],e[2],e[6],e[4]]:e);const weights=new Map(m.shell);const add=(rel,href,as,cors)=>{const l=document.createElement("link");l.rel=rel;l.href=href;if(as)l.as=as;if(cors)l.crossOrigin="anonymous";l.fetchPriority="high";document.head.appendChild(l);return l};const n=navigator;const mobile=n.userAgentData?n.userAgentData.mobile:matchMedia("(pointer: coarse)").matches&&n.maxTouchPoints>0;const capable=!mobile&&(n.hardwareConcurrency||0)>4&&!((n.deviceMemory||8)<=4);if(tier==="ultra"||(!tier&&capable)){add("modulepreload",m.ultra[0]);weights.set(m.ultra[0],m.ultra[1])}const rank=e=>e[4]?0:e[1]==="fetch"?1:e[2]?2:3;const queue=list.slice().sort((a,b)=>rank(a)-rank(b));for(const e of queue)weights.set(e[0],e[3]);const root=document.documentElement;const parts=new Map();let asked=0;const paint=()=>{asked=0;let done=0,total=0;for(const [path,w] of weights){total+=w;done+=w*(parts.get(path)||0)}root.style.setProperty("--fetched",String(done/total))};const arrive=(path,part)=>{if(!weights.has(path)||parts.get(path)===1)return;parts.set(path,part);asked=asked||requestAnimationFrame(paint)};const shared=!!n.userAgentData&&!(n.serviceWorker&&n.serviceWorker.controller);const follow=async path=>{if(!shared)return;try{const whole=m.unpacked[path]||weights.get(path);const reader=(await fetch(path,{priority:"low"})).body.getReader();let got=0;for(;;){const {done,value}=await reader.read();if(done)return;got+=value.length;arrive(path,Math.min(.99,got/whole))}}catch{}};let active=0;const pump=()=>{while(active<m.lanes&&queue.length){const e=queue.shift();active++;const l=add("preload",e[0],e[1],e[2]);follow(e[0]);l.onload=l.onerror=()=>{active--;pump()}}};pump();for(const [path] of m.shell)follow(path);if(weights.has(m.ultra[0]))follow(m.ultra[0]);const seen=entries=>{for(const e of entries)arrive(new URL(e.name).pathname,1);if([...weights.keys()].every(path=>parts.get(path)===1))watch.disconnect()};const watch=new PerformanceObserver(l=>seen(l.getEntries()));watch.observe({type:"resource",buffered:true})}catch{}})()`
+ const marker = '<link rel="icon"'
+ if (!html.includes(marker))
+   throw new Error('The page head has no icon link to place the scene preloads before')
+diff --git a/src/early-presses.ts b/src/early-presses.ts
+new file mode 100644
+index 00000000..7431ade9
+--- /dev/null
++++ b/src/early-presses.ts
+@@ -0,0 +1,25 @@
++declare global {
++  interface Window {
++    takeEarlyPresses?: () => string[]
++  }
++}
++
++export const earlyPressScript = `(() => {
++  const presses = new Set()
++  const hold = (event) => {
++    const button = event.target.closest('.top-actions button')
++    if (!button) return
++    event.stopImmediatePropagation()
++    const label = button.getAttribute('aria-label')
++    if (label !== 'Fullscreen') presses.add(label)
++    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
++    else document.documentElement.requestFullscreen?.().catch(() => {})
++  }
++  addEventListener('click', hold, true)
++  window.takeEarlyPresses = () => {
++    removeEventListener('click', hold, true)
++    const held = [...presses]
++    presses.clear()
++    return held
++  }
++})()`
+diff --git a/src/fresh-tab.test.ts b/src/fresh-tab.test.ts
+new file mode 100644
+index 00000000..75c8ed71
+--- /dev/null
++++ b/src/fresh-tab.test.ts
+@@ -0,0 +1,135 @@
++import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
++import { freshTab, keepFresh, leaveMark, type Mark, rested, takeMark } from './fresh-tab'
++import { defaults } from './game/world'
++
++beforeEach(() => jest.useFakeTimers())
++afterEach(() => jest.useRealTimers())
++
++function tab({ controller = {} as unknown, active = {} as unknown, resting = true } = {}) {
++  const workers = Object.assign(new EventTarget(), { controller })
++  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
++  const live = { resting, updates: 0, reloads: 0 }
++  const fresh = keepFresh({
++    registration: {
++      active,
++      update: async () => {
++        live.updates += 1
++        if (live.updates > 1) throw new Error('Offline')
++      },
++    },
++    workers,
++    page,
++    resting: () => live.resting,
++    reload: () => {
++      live.reloads += 1
++    },
++  })
++  return {
++    live,
++    fresh,
++    takeOver: () => workers.dispatchEvent(new Event('controllerchange')),
++    show(visibilityState: string) {
++      page.visibilityState = visibilityState
++      page.dispatchEvent(new Event('visibilitychange'))
++    },
++  }
++}
++
++test('looks for a new version when the tab comes back and every 15 minutes', () => {
++  const { live, show, fresh } = tab()
++  show('hidden')
++  expect(live.updates).toBe(0)
++  show('visible')
++  expect(live.updates).toBe(1)
++  jest.advanceTimersByTime(30 * 60 * 1000)
++  expect(live.updates).toBe(3)
++  fresh.stop()
++  show('visible')
++  jest.advanceTimersByTime(30 * 60 * 1000)
++  expect(live.updates).toBe(3)
++})
++
++test('never reloads while driving, then reloads in the next pause', () => {
++  const { live, takeOver, fresh, show } = tab({ resting: false })
++  takeOver()
++  show('visible')
++  jest.advanceTimersByTime(60 * 60 * 1000)
++  expect(live.reloads).toBe(0)
++  live.resting = true
++  fresh.settle()
++  jest.advanceTimersByTime(freshTab.untouched - 1)
++  expect(live.reloads).toBe(0)
++  jest.advanceTimersByTime(1)
++  expect(live.reloads).toBe(1)
++})
++
++test('driving off before the reload keeps the tab as it is', () => {
++  const { live, takeOver } = tab()
++  takeOver()
++  live.resting = false
++  jest.advanceTimersByTime(freshTab.untouched)
++  expect(live.reloads).toBe(0)
++})
++
++test('a paused tab in the background reloads at once', () => {
++  const { live, takeOver, show } = tab()
++  show('hidden')
++  takeOver()
++  jest.advanceTimersByTime(0)
++  expect(live.reloads).toBe(1)
++})
++
++test('the first install is not an update, and the one after it is', () => {
++  const { live, takeOver } = tab({ controller: null, active: null })
++  takeOver()
++  jest.advanceTimersByTime(freshTab.untouched)
++  expect(live.reloads).toBe(0)
++  takeOver()
++  jest.advanceTimersByTime(freshTab.untouched)
++  expect(live.reloads).toBe(1)
++})
++
++test('a worker that takes over twice reloads the tab once', () => {
++  const { live, takeOver, show } = tab()
++  takeOver()
++  takeOver()
++  jest.advanceTimersByTime(freshTab.untouched)
++  show('hidden')
++  jest.advanceTimersByTime(60 * 60 * 1000)
++  expect(live.reloads).toBe(1)
++})
++
++function shelf() {
++  const kept = new Map<string, string>()
++  return {
++    getItem: (key: string) => kept.get(key) ?? null,
++    setItem: (key: string, value: string) => void kept.set(key, value),
++    removeItem: (key: string) => void kept.delete(key),
++  }
++}
++const mark: Mark = {
++  settings: { ...defaults, landscape: 'fjord', daylight: 'cycle', weather: 'rain', seed: 63 },
++  distance: 2741.3,
++  clock: 512.25,
++  assistance: 'full',
++}
++
++test('a drive is picked up once, exactly as it was left', () => {
++  const store = shelf()
++  leaveMark(store, mark)
++  expect(takeMark(store)).toEqual(mark)
++  expect(takeMark(store)).toBeNull()
++  leaveMark(store, { ...mark, assistance: null })
++  expect(takeMark(store)?.assistance).toBeNull()
++  store.setItem('slow-voyage-return', '{broken')
++  expect(takeMark(store)).toBeNull()
++  expect(takeMark(null)).toBeNull()
++})
++
++test('a tab that has just reloaded waits before it may do so again', () => {
++  const store = shelf()
++  expect(rested(store, 1000)).toBe(true)
++  leaveMark(store, mark, 1000)
++  expect(rested(store, 1000 + freshTab.every - 1)).toBe(false)
++  expect(rested(store, 1000 + freshTab.every)).toBe(true)
++})
+diff --git a/src/fresh-tab.ts b/src/fresh-tab.ts
+new file mode 100644
+index 00000000..3f4e45fc
+--- /dev/null
++++ b/src/fresh-tab.ts
+@@ -0,0 +1,101 @@
++import { decodeSettings } from './game/settings'
++import type { AssistanceMode, Settings } from './game/world'
++
++export const freshTab = { every: 15 * 60 * 1000, untouched: 4000 }
++const markKey = 'slow-voyage-return'
++const lastKey = 'slow-voyage-refreshed'
++
++type Listener = () => void
++interface Source {
++  addEventListener: (type: string, listener: Listener) => void
++  removeEventListener: (type: string, listener: Listener) => void
++}
++
++export interface FreshTab {
++  registration: { active: unknown; update: () => Promise<unknown> }
++  workers: Source & { controller: unknown }
++  page: Source & { visibilityState: string }
++  resting: () => boolean
++  reload: () => void
++}
++
++export function keepFresh({ registration, workers, page, resting, reload }: FreshTab) {
++  let known = Boolean(workers.controller ?? registration.active)
++  let stale = false
++  let waiting: ReturnType<typeof setTimeout> | undefined
++  const swap = () => {
++    if (!stale || !resting()) return
++    stale = false
++    reload()
++  }
++  const settle = () => {
++    clearTimeout(waiting)
++    if (stale && resting())
++      waiting = setTimeout(swap, page.visibilityState === 'hidden' ? 0 : freshTab.untouched)
++  }
++  const look = () => {
++    void registration.update().catch(() => {})
++    settle()
++  }
++  const taken = () => {
++    stale ||= known
++    known = true
++    settle()
++  }
++  const turned = () => {
++    if (page.visibilityState === 'visible') look()
++    else settle()
++  }
++  workers.addEventListener('controllerchange', taken)
++  page.addEventListener('visibilitychange', turned)
++  const checking = setInterval(look, freshTab.every)
++  return {
++    settle,
++    stop() {
++      clearTimeout(waiting)
++      clearInterval(checking)
++      workers.removeEventListener('controllerchange', taken)
++      page.removeEventListener('visibilitychange', turned)
++    },
++  }
++}
++
++export interface Mark {
++  settings: Settings
++  distance: number
++  clock: number
++  assistance: AssistanceMode | null
++}
++type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
++
++export function leaveMark(store: Store | null, mark: Mark, now = Date.now()) {
++  try {
++    store?.setItem(markKey, JSON.stringify(mark))
++    store?.setItem(lastKey, String(now))
++  } catch {}
++}
++
++export function rested(store: Store | null, now = Date.now()) {
++  try {
++    return now - Number(store?.getItem(lastKey) ?? Number.NEGATIVE_INFINITY) >= freshTab.every
++  } catch {
++    return false
++  }
++}
++
++export function takeMark(store: Store | null): Mark | null {
++  try {
++    const kept = JSON.parse(store?.getItem(markKey) ?? 'null')
++    store?.removeItem(markKey)
++    if (!kept?.settings || !Number.isFinite(kept.distance)) return null
++    const driving = ['off', 'full', 'steer', 'speed'].includes(kept.assistance)
++    return {
++      settings: decodeSettings(kept.settings),
++      distance: kept.distance,
++      clock: Number.isFinite(kept.clock) ? kept.clock : 0,
++      assistance: driving ? kept.assistance : null,
++    }
++  } catch {
++    return null
++  }
++}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 87a17a99..26d782f4 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -59,7 +59,13 @@ import { effectsLevel, RoadEffects } from './effects'
+ import { fitCar } from './engines'
+ import { developOnFilm, undevelop } from './film'
+ import { Frontier } from './frontier'
+-import { type ControllerLook, type ControllerStatus, GamepadControls } from './gamepad'
++import {
++  type ControllerLook,
++  type ControllerStatus,
++  GamepadControls,
++  type PadScreen,
++  screenAction,
++} from './gamepad'
+ import {
+   choiceKey,
+   type GarageChoice,
+@@ -1085,15 +1091,15 @@ export class RoadEngine {
+       stroke()
+     })
+   }
+-  start(assistance: AssistanceMode = 'off') {
++  start(assistance: AssistanceMode = 'off', paused = false) {
+     this.started = true
+     this.traffic?.holdOncoming(trafficLayout.quietStart)
+     this.physics.chillTyres(this.settings)
+     this.assistance = assistance
+     this.pilot.reset()
+-    this.paused = false
++    this.paused = paused
+     this.quality.begin()
+-    this.audio.start(this.settings.volume)
++    if (!paused) this.audio.start(this.settings.volume)
+     this.physics.distance = 0
+     if (assistance === 'off' || assistance === 'steer') this.physics.speed = 0
+     this.emitState()
+@@ -1114,7 +1120,10 @@ export class RoadEngine {
+   }
+   setPaused(paused: boolean) {
+     if (!this.started) return
+-    if (this.paused && !paused) this.quality.pause(1)
++    if (this.paused && !paused) {
++      this.quality.pause(1)
++      this.audio.start(this.settings.volume)
++    }
+     this.paused = paused
+     this.blur()
+     this.emitState()
+@@ -2128,6 +2137,11 @@ export class RoadEngine {
+       this.settings.mouseEnabled ? this.mouse.input() : null,
+     )
+   }
++  padScreen(): PadScreen | null {
++    if (this.paused) return 'pause'
++    if (this.photo) return 'photo'
++    return this.workshop.session.active ? 'garage' : null
++  }
+   pollController() {
+     this.controllerInput = { ...neutralInput }
+     this.controllerLook = { x: 0, y: 0, zoom: 0 }
+@@ -2151,13 +2165,22 @@ export class RoadEngine {
+       )
+       this.controllerStatus = frame.status
+       if (blocked) return
+-      this.controllerInput = frame.input
+       if (frame.status === 'connected' && !this.paused) {
+         this.rumble.update(pads, this.physics.antilockPhase, this.physics.speed)
+         this.shuntRumble.update(pads, this.physics.driveline)
+       }
+       if (!this.paused) this.controllerLook = frame.look
+-      if (!this.paused && !this.settings.mouseEnabled) {
++      const screen = this.padScreen()
++      if (screen) {
++        for (const action of frame.actions) {
++          const offered = screenAction(screen, action)
++          if (offered) this.onAction?.(offered)
++          else if (action === 'cameraCenter' && screen === 'photo') this.view.center()
++        }
++        return
++      }
++      this.controllerInput = frame.input
++      if (!this.settings.mouseEnabled) {
+         if (frame.steerActive) this.manualOverride('steer')
+         if (frame.pedalsActive) this.manualOverride('speed')
+         if (frame.handbrakeActive) this.manualOverride('all')
+@@ -2165,7 +2188,6 @@ export class RoadEngine {
+       for (const action of frame.actions) {
+         if (action === 'start') {
+           if (!this.started) this.start()
+-          else if (this.paused) this.onAction?.('pause')
+         } else if (action === 'reset') this.reset()
+         else if (action === 'cameraCenter') this.view.center()
+         else if (action === 'neutral') this.toggleNeutral()
+diff --git a/src/game/gamepad.ts b/src/game/gamepad.ts
+index 80620dc1..3cd55cbf 100644
+--- a/src/game/gamepad.ts
++++ b/src/game/gamepad.ts
+@@ -21,6 +21,15 @@ export interface ControllerLook {
+   y: number
+   zoom: number
+ }
++export type PadScreen = 'pause' | 'photo' | 'garage'
++export const screenActions = {
++  pause: { start: 'pause', pause: 'pause' },
++  photo: { start: 'photoSave', pause: 'photo' },
++  garage: { start: 'garageSkip', pause: 'garageLeave' },
++} as const
++export function screenAction(screen: PadScreen, action: GamepadAction) {
++  return action === 'start' || action === 'pause' ? screenActions[screen][action] : null
++}
+ const actionChannels: GamepadAction[] = [
+   ...(Object.keys(controllerGroups.Shortcuts) as GamepadAction[]),
+   'cameraCenter',
+diff --git a/src/routes/__root.tsx b/src/routes/__root.tsx
+index fe67a0f2..2fffb6d0 100644
+--- a/src/routes/__root.tsx
++++ b/src/routes/__root.tsx
+@@ -1,5 +1,6 @@
+ import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
+ import type { ReactNode } from 'react'
++import { earlyPressScript } from '../early-presses'
+ import { createSiteSeo } from '../seo'
+ import styles from '../styles.css?url'
+ 
+@@ -22,6 +23,7 @@ export const Route = createRootRoute({
+       ...seo.links,
+     ],
+     scripts: [
++      { children: earlyPressScript },
+       {
+         type: 'application/ld+json',
+         children: JSON.stringify(seo.structuredData).replaceAll('<', '\\u003c'),
+diff --git a/src/useDrive.ts b/src/useDrive.ts
+index 9aa9a5aa..1d3e3700 100644
+--- a/src/useDrive.ts
++++ b/src/useDrive.ts
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+ import type { SettingsTab } from './components/SettingsPanel'
+ import { initial } from './drive-state'
++import { keepFresh, leaveMark, type Mark, rested, takeMark } from './fresh-tab'
+ import { calloutTick } from './game/callout-sound'
+ import { DrivingCallouts } from './game/callouts'
+ import { findCalmStart } from './game/calm-start'
+@@ -50,6 +51,28 @@ async function keepLoaded(worker: ServiceWorker) {
+   return (await ask(worker, { keep: [...new Set(loaded)] })) === true
+ }
+ 
++function tabStorage() {
++  try {
++    return window.sessionStorage
++  } catch {
++    return null
++  }
++}
++
++function firstPlace(): Pick<Mark, 'settings' | 'distance'> {
++  const spot = decodeSpot(location.hash)
++  const stored = loadSettings()
++  const start = spot ?? findCalmStart(stored)
++  return {
++    distance: start.distance,
++    settings: {
++      ...stored,
++      ...(spot && { landscape: spot.landscape, roadMode: spot.roadMode ?? 'winding' }),
++      seed: start.seed,
++    },
++  }
++}
++
+ const noteCard = 'note'
+ 
+ export function useDrive() {
+@@ -268,18 +291,19 @@ export function useDrive() {
+     applySettings,
+   }
+   const startingDistance = useRef(0)
++  const returning = useRef<Mark | null>(null)
++  const fresh = useRef<ReturnType<typeof keepFresh> | null>(null)
+   useLayoutEffect(() => {
+-    const spot = decodeSpot(location.hash)
+-    const stored = loadSettings()
+-    const start = spot ?? findCalmStart(stored)
+-    startingDistance.current = start.distance
+-    const loaded = {
+-      ...stored,
+-      ...(spot && { landscape: spot.landscape, roadMode: spot.roadMode ?? 'winding' }),
+-      seed: start.seed,
+-    }
++    returning.current ??= takeMark(tabStorage())
++    const { settings: loaded, distance } = returning.current ?? firstPlace()
++    startingDistance.current = distance
+     setSettings(loaded)
+     settingsRef.current = loaded
++    for (const press of window.takeEarlyPresses?.() ?? []) {
++      if (press === 'Open settings') setPanel(true)
++      if (press === 'Driving controls') setHelp(true)
++      if (press === 'Mute sound' && loaded.volume) handlers.current.toggleMute()
++    }
+   }, [])
+   useEffect(() => {
+     if (!canvas.current) return
+@@ -299,6 +323,7 @@ export function useDrive() {
+         Reflect.set(window, 'voyageCards', hudCards)
+       }
+       instance.travelTo(startingDistance.current)
++      instance.dayClock = returning.current?.clock ?? 0
+       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
+       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
+       instance.qualityChosen = playerChoseQuality(storage())
+@@ -316,6 +341,9 @@ export function useDrive() {
+         if (!rendered) {
+           rendered = true
+           setReady(true)
++          const drove = returning.current?.assistance
++          returning.current = null
++          if (drove) return instance.start(drove, true)
+         }
+         telemetry.set(state)
+         const steady = `${state.paused}/${state.photo}/${state.assistance}/${state.controller}/${state.garageNear}/${state.garage.phase}/${state.garage.job}/${state.garage.step}/${state.garage.done}/${state.garage.progress.toFixed(2)}/${state.grime.toFixed(2)}`
+@@ -363,8 +391,22 @@ export function useDrive() {
+       hudCards.clear()
+     }
+   }, [telemetry.set, lifetime.set])
++  const resting =
++    ready &&
++    (!started || state.paused) &&
++    !panel &&
++    !help &&
++    !error &&
++    !state.photo &&
++    state.garage.phase === 'idle'
++  const restingNow = useRef(resting)
++  restingNow.current = resting
++  useEffect(() => {
++    if (resting) fresh.current?.settle()
++  }, [resting])
+   useEffect(() => {
+     if (!ready) return
++    let gone = false
+     let filling: ReturnType<typeof setTimeout> | undefined
+     let waiting = () => {}
+     const prefetch = () => engine.current?.openPrefetch()
+@@ -384,6 +426,33 @@ export function useDrive() {
+       void navigator.serviceWorker
+         .register('/sw.js')
+         .then(async (registration) => {
++          if (gone) return
++          fresh.current = keepFresh({
++            registration,
++            workers: navigator.serviceWorker,
++            page: document,
++            resting: () => {
++              const instance = engine.current
++              return (
++                restingNow.current &&
++                !!instance &&
++                (!instance.started || instance.paused) &&
++                navigator.onLine &&
++                rested(tabStorage())
++              )
++            },
++            reload: () => {
++              const instance = engine.current
++              if (!instance) return
++              leaveMark(tabStorage(), {
++                settings: settingsRef.current,
++                distance: instance.physics.s,
++                clock: instance.dayClock,
++                assistance: instance.started ? instance.assistance : null,
++              })
++              location.reload()
++            },
++          })
+           await navigator.serviceWorker.ready
+           const worker = registration.installing ?? registration.waiting
+           if (!worker) return settle(registration.active)
+@@ -395,6 +464,9 @@ export function useDrive() {
+         .catch(prefetch)
+     } else prefetch()
+     return () => {
++      gone = true
++      fresh.current?.stop()
++      fresh.current = null
+       clearTimeout(filling)
+       waiting()
+     }
+diff --git a/tests/browser/controller-fixture.ts b/tests/browser/controller-fixture.ts
+index c8f27023..4334b415 100644
+--- a/tests/browser/controller-fixture.ts
++++ b/tests/browser/controller-fixture.ts
+@@ -7,6 +7,7 @@ const virtualPad = {
+   axes: [0, 0, 0, 0],
+   buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false, touched: false })),
+ };
++window.virtualPad = virtualPad;
+ Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => {
+   document.documentElement.dataset.fixturePadNeutral = virtualPad.axes.every(value => value === 0) && virtualPad.buttons.every(button => button.value === 0) ? 'yes' : 'no';
+   return virtualPad.connected ? [virtualPad] : [];
+diff --git a/tests/browser/drive.test.ts b/tests/browser/drive.test.ts
+index 1d2fca64..564236ba 100644
+--- a/tests/browser/drive.test.ts
++++ b/tests/browser/drive.test.ts
+@@ -67,6 +67,40 @@ function loseFocus(page: Page) {
+   return page.evaluate(() => window.dispatchEvent(new Event('blur')))
+ }
+ 
++function reachGarage(page: Page) {
++  return page.evaluate(async () => {
++    const voyage = Reflect.get(window, 'voyage')
++    const frame = () =>
++      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
++    for (let s = 600; s < 9600; s += 1200) {
++      voyage.travelTo(s)
++      for (let wait = 0; wait < 60 && voyage.workshop.sites.built.size === 0; wait++) await frame()
++      const [site] = voyage.workshop.sites.built.values()
++      if (site) {
++        voyage.travelTo(site.garage.s)
++        return true
++      }
++    }
++    return false
++  })
++}
++
++async function tapPad(page: Page, index: number) {
++  const hold = (value: number) =>
++    page.evaluate(
++      ([at, amount]) => {
++        const button = Reflect.get(window, 'virtualPad').buttons[at ?? 0]
++        button.value = amount
++        button.pressed = amount === 1
++      },
++      [index, value],
++    )
++  await hold(1)
++  await rendersOn(page)
++  await hold(0)
++  await rendersOn(page)
++}
++
+ async function settle(page: Page) {
+   await until(page, '!voyage.terrain.rebuilding && voyage.incoming === null', 45000)
+   await rendersOn(page)
+@@ -160,23 +194,7 @@ test('stops at a roadside garage, opens it and drives on', async () => {
+   try {
+     await page.goto(fixture.url)
+     await start(page)
+-    const reached = await page.evaluate(async () => {
+-      const voyage = Reflect.get(window, 'voyage')
+-      const frame = () =>
+-        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+-      for (let s = 600; s < 9600; s += 1200) {
+-        voyage.travelTo(s)
+-        for (let wait = 0; wait < 60 && voyage.workshop.sites.built.size === 0; wait++)
+-          await frame()
+-        const [site] = voyage.workshop.sites.built.values()
+-        if (site) {
+-          voyage.travelTo(site.garage.s)
+-          return true
+-        }
+-      }
+-      return false
+-    })
+-    expect(reached).toBe(true)
++    expect(await reachGarage(page)).toBe(true)
+     await page.locator('.garage-prompt').click({ timeout: 30000 })
+     await page.locator('[aria-label="Roadside garage"]').waitFor({ timeout: 30000 })
+     await page.locator('[aria-label="Paint Midnight black"]').waitFor({ timeout: 30000 })
+@@ -253,6 +271,234 @@ test('drives with a standard controller and no keyboard input', async () => {
+   }
+ }, 90000)
+ 
++test('a controller only does what pause, photo mode and the garage offer', async () => {
++  const { page, errors, fixture, close } = await session({ controller: true })
++  const pad = { a: 0, x: 2, y: 3, leftBumper: 4, rightTrigger: 7, back: 8, start: 9, stick: 10 }
++  const state = () =>
++    page.evaluate(() => {
++      const { assistance, neutral, settings, physics } = Reflect.get(window, 'voyage')
++      const { camera, autodriveMode } = settings
++      return { assistance, neutral, camera, autodriveMode, s: physics.s }
++    })
++  const pressUnoffered = async () => {
++    const before = await state()
++    for (const button of [pad.x, pad.y, pad.leftBumper, pad.rightTrigger, pad.back, pad.stick])
++      await tapPad(page, button)
++    expect(await state()).toEqual(before)
++  }
++  try {
++    await page.goto(fixture.url)
++    await start(page)
++    await tapPad(page, pad.x)
++    await until(page, "voyage.assistance === 'full'")
++    await page.keyboard.press('t')
++    await page.waitForSelector('.photo-hint')
++    await pressUnoffered()
++    await tapPad(page, pad.a)
++    expect(await page.getByText('Photo saved').count()).toBe(1)
++    await tapPad(page, pad.start)
++    await page.waitForSelector('.photo-hint', { state: 'detached' })
++    expect(await page.locator('.pause-dialog').count()).toBe(0)
++    await tapPad(page, pad.x)
++    await until(page, "voyage.assistance === 'off'")
++
++    await tapPad(page, pad.start)
++    await page.waitForSelector('.pause-dialog')
++    await pressUnoffered()
++    await tapPad(page, pad.a)
++    await page.waitForSelector('.pause-dialog', { state: 'detached' })
++
++    expect(await reachGarage(page)).toBe(true)
++    await page.locator('.garage-prompt').click({ timeout: 30000 })
++    await page.locator('.garage-skip').waitFor()
++    await tapPad(page, pad.a)
++    await page.waitForSelector('main[data-garage="ready"]')
++    await pressUnoffered()
++    await tapPad(page, pad.start)
++    await page.waitForSelector('main[data-garage="leaving"]')
++    expect(errors).toEqual([])
++  } finally {
++    await close()
++  }
++}, 120000)
++
++test('presses on the top icons before the scripts arrive are carried out afterwards', async () => {
++  const held = Promise.withResolvers<void>()
++  const { page, errors, fixture, close } = await session({
++    prepare: (page) =>
++      page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
++        await held.promise
++        await route.continue()
++      }),
++  })
++  try {
++    await page.goto(fixture.url, { waitUntil: 'commit' })
++    const press = (label: string) =>
++      page.locator(`.top-actions [aria-label="${label}"]`).click({ timeout: 20000 })
++    await press('Mute sound')
++    await press('Open settings')
++    await press('Open settings')
++    expect(await page.locator('.settings-panel').count()).toBe(0)
++    held.resolve()
++    await page.locator('.settings-panel').waitFor({ timeout: 30000 })
++    await page.locator('.top-actions [aria-label="Unmute sound"]').waitFor()
++    await ready(page)
++    expect(await page.locator('.settings-panel').count()).toBe(1)
++    expect(errors).toEqual([])
++  } finally {
++    held.resolve()
++    await close()
++  }
++}, 90000)
++
++async function openTab() {
++  const live = await session()
++  const { page, fixture } = live
++  let loads = 0
++  page.on('load', () => {
++    loads += 1
++  })
++  await page.clock.install()
++  await page.addInitScript(() => {
++    const hidden = () => Reflect.get(window, 'tabHidden') === true
++    Object.defineProperty(document, 'hidden', { get: hidden })
++    Object.defineProperty(document, 'visibilityState', {
++      get: () => (hidden() ? 'hidden' : 'visible'),
++    })
++  })
++  await page.goto(fixture.url)
++  await ready(page)
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
++  return {
++    ...live,
++    loads: () => loads,
++    turn: (away: boolean) =>
++      page.evaluate((next) => {
++        Reflect.set(window, 'tabHidden', next)
++        document.dispatchEvent(new Event('visibilitychange'))
++      }, away),
++    updated: () =>
++      page.waitForFunction(
++        async () => {
++          const registration = await navigator.serviceWorker.getRegistration()
++          const names = await caches.keys()
++          return (
++            names.some((name) => name.startsWith('slow-voyage-next')) &&
++            !registration?.installing &&
++            registration?.active?.state === 'activated'
++          )
++        },
++        null,
++        { timeout: 30000 },
++      ),
++  }
++}
++
++test('a drive left in a hidden tab moves to the new version and waits there paused', async () => {
++  const { page, errors, fixture, close, loads, turn, updated } = await openTab()
++  try {
++    await start(page)
++    await page.evaluate(() =>
++      Reflect.get(window, 'voyage').workshop.onCustomize({
++        landscape: 'highlands',
++        daylight: 'cycle',
++        weather: 'rain',
++        season: 'autumn',
++        vehicle: 'roadster',
++        color: '#1f4f8f',
++      }),
++    )
++    await settle(page)
++    await page.keyboard.down('ArrowUp')
++    await until(page, 'voyage.physics.speed > 5', 20000)
++    fixture.deploy()
++    await turn(false)
++    await updated()
++    for (let minutes = 0; minutes < 40; minutes += 10) {
++      await page.clock.fastForward('10:00')
++      await rendersOn(page)
++    }
++    await page.waitForTimeout(5000)
++    expect(await page.evaluate('voyage.paused')).toBe(false)
++    expect(loads()).toBe(1)
++    const drive = () =>
++      page.evaluate(() => {
++        const { physics, settings, dayClock, paused, canvas } = Reflect.get(window, 'voyage')
++        return { s: physics.s, clock: dayClock, paused, settings, car: canvas.dataset.vehicleShown }
++      })
++    const leaving = page.evaluate(
++      () =>
++        new Promise((resolve) => {
++          window.addEventListener('pagehide', () => {
++            const { physics, settings, dayClock, canvas } = Reflect.get(window, 'voyage')
++            sessionStorage.setItem(
++              'left',
++              JSON.stringify({
++                s: physics.s,
++                clock: dayClock,
++                paused: true,
++                settings,
++                car: canvas.dataset.vehicleShown,
++              }),
++            )
++          })
++          resolve(true)
++        }),
++    )
++    await leaving
++    await turn(true)
++    await page.waitForEvent('load', { timeout: 20000 })
++    await page.waitForSelector('.pause-dialog', { timeout: 60000 })
++    const back = await drive()
++    const left = JSON.parse(await page.evaluate(() => sessionStorage.getItem('left') ?? ''))
++    expect(left.s).toBeGreaterThan(5)
++    expect(back.s).toBeCloseTo(left.s, 1)
++    expect(back.clock).toBeCloseTo(left.clock, 1)
++    expect(back).toEqual({ ...left, s: back.s, clock: back.clock })
++    expect(back.settings.weather).toBe('rain')
++    expect(back.car).toBe('roadster')
++    await page.keyboard.up('ArrowUp')
++    await page.keyboard.press('p')
++    await page.keyboard.down('ArrowUp')
++    await until(page, 'voyage.physics.speed > 3', 20000)
++    expect(await page.evaluate('voyage.audio.rig.context.state')).toBe('running')
++    await page.keyboard.up('ArrowUp')
++    expect(errors).toEqual([])
++  } finally {
++    await close()
++  }
++}, 150000)
++
++test('an open tab never reloads in a loop', async () => {
++  const { page, errors, fixture, close, loads, turn, updated } = await openTab()
++  try {
++    fixture.failUpdates(true)
++    await turn(false)
++    await page.waitForTimeout(1000)
++    await page.clock.fastForward('16:00')
++    await page.waitForTimeout(1000)
++    expect(loads()).toBe(1)
++    fixture.failUpdates(false)
++    fixture.deployOnEveryRequest()
++    await turn(false)
++    await updated()
++    await page.waitForEvent('load', { timeout: 20000 })
++    await ready(page)
++    for (let look = 0; look < 3; look++) {
++      await turn(true)
++      await turn(false)
++      await page.waitForTimeout(2500)
++    }
++    await page.clock.fastForward('00:10')
++    await page.waitForTimeout(1500)
++    expect(loads()).toBe(2)
++    await openSettings(page)
++    expect(errors.filter((error) => !error.includes('503'))).toEqual([])
++  } finally {
++    await close()
++  }
++}, 120000)
++
+ test('reloads and drives from the offline cache after the origin shuts down', async () => {
+   const { page, errors, fixture, close } = await session()
+   try {
+diff --git a/tests/browser/fixture.ts b/tests/browser/fixture.ts
+index a22fcd8f..2e03f913 100644
+--- a/tests/browser/fixture.ts
++++ b/tests/browser/fixture.ts
+@@ -5,6 +5,9 @@ export function productionFixture(controller = false) {
+   for (const path of new Bun.Glob('**/*').scanSync({ cwd: 'dist/client', onlyFiles: true }))
+     assets.set(`/${path}`, Bun.file(`dist/client/${path}`))
+   let originStopped = false
++  let deployed = 0
++  let restless = false
++  let failing = false
+   const server = Bun.serve({
+     hostname: '127.0.0.1',
+     port: 0,
+@@ -20,12 +23,21 @@ export function productionFixture(controller = false) {
+           { headers: { 'content-type': 'text/html' } },
+         )
+       }
++      if (path === '/sw.js') {
++        if (failing) return new Response('Unavailable', { status: 503 })
++        if (restless) deployed += 1
++      }
+       const file = assets.get(path === '/' ? '/index.html' : path)
+       if (!file) return new Response('Not found', { status: 404 })
+       const body =
+         controller && (path === '/' || path === '/index.html')
+           ? (await file.text()).replace('<head>', `<head><script>${controllerFixture}</script>`)
+-          : file
++          : path === '/sw.js' && deployed
++            ? (await file.text()).replace(
++                /slow-voyage-[0-9a-f]{12}/g,
++                `slow-voyage-next-${deployed}`,
++              )
++            : file
+       return new Response(body, {
+         headers: { 'cache-control': 'no-store', 'content-type': file.type },
+       })
+@@ -36,6 +48,15 @@ export function productionFixture(controller = false) {
+     get originStopped() {
+       return originStopped
+     },
++    deploy() {
++      deployed += 1
++    },
++    deployOnEveryRequest() {
++      restless = true
++    },
++    failUpdates(value: boolean) {
++      failing = value
++    },
+     stop: () => server.stop(true),
+   }
+ }

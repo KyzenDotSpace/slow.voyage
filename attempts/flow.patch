@@ -1,0 +1,707 @@
+diff --git a/src/drive-state.ts b/src/drive-state.ts
+index fbb94597..5c797158 100644
+--- a/src/drive-state.ts
++++ b/src/drive-state.ts
+@@ -4,6 +4,10 @@ export const initial: DriveState = {
+   speed: 0,
+   boost: false,
+   nitro: 1,
++  flow: 0,
++  flowBest: 0,
++  flowReason: null,
++  flowBeat: 0,
+   distance: 0,
+   altitude: 0,
+   steering: 0,
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 30b0a85a..9ae59b17 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -58,6 +58,7 @@ import { DiscGlow } from './disc-glow'
+ import { effectsLevel, RoadEffects } from './effects'
+ import { fitCar } from './engines'
+ import { developOnFilm, undevelop } from './film'
++import { flowNeighbour } from './flow'
+ import { Frontier } from './frontier'
+ import { type ControllerLook, type ControllerStatus, GamepadControls } from './gamepad'
+ import {
+@@ -145,7 +146,7 @@ import { SoftwareAntialias } from './software-antialias'
+ import { specimens } from './specimens'
+ import { keepBumpsFinite } from './steady-bump'
+ import { brushKept, Terrain } from './terrain'
+-import { Traffic, trafficLayout } from './traffic'
++import { signedCurvature, Traffic, trafficLayout } from './traffic'
+ import type { TrafficVoice } from './traffic-sound'
+ import { cockpitLooks } from './trim'
+ import { allTrimTextures } from './trim-textures'
+@@ -1092,6 +1093,7 @@ export class RoadEngine {
+     this.quality.begin()
+     this.audio.start(this.settings.volume)
+     this.physics.distance = 0
++    this.physics.flow.reset()
+     if (assistance === 'off' || assistance === 'steer') this.physics.speed = 0
+     this.emitState()
+   }
+@@ -2314,6 +2316,7 @@ export class RoadEngine {
+           this.physics.update(step, input, this.settings)
+           this.traffic?.collide(this.physics, bodyFootprint(this.settings))
+           this.crash.sense(this.physics, step, this.started)
++          this.feelFlow(step)
+           body.wall = this.frontier.reach(body.s)
+         })
+       if (this.pilot.rescues !== this.towed) {
+@@ -2793,6 +2796,24 @@ export class RoadEngine {
+       !garaged && !this.workshop.session.active,
+     )
+   }
++  private feelFlow(step: number) {
++    const p = this.physics
++    const footprint = bodyFootprint(this.settings)
++    p.flow.step(
++      {
++        driving: this.started && this.assistance === 'off' && !this.crash.spill.active,
++        speed: p.speed,
++        curvature: signedCurvature(this.world, p.s),
++        drifting: p.drift.active,
++        slide: p.drift.angle,
++        offroad: p.offroad,
++        scraping: p.scrape > 0,
++        hits: p.hits,
++        neighbours: (this.traffic?.cars ?? []).map((car) => flowNeighbour(p, footprint, car)),
++      },
++      step,
++    )
++  }
+   requestTraffic() {
+     const traffic = this.traffic
+     if (!traffic || traffic.requested) return
+diff --git a/src/game/flow.test.ts b/src/game/flow.test.ts
+new file mode 100644
+index 00000000..f6fb29c9
+--- /dev/null
++++ b/src/game/flow.test.ts
+@@ -0,0 +1,292 @@
++import { describe, expect, test } from 'bun:test'
++import {
++  Flow,
++  type FlowMoment,
++  type FlowNeighbour,
++  flowLayout,
++  flowNeighbour,
++  flowRefill,
++} from './flow'
++import { NitroTank } from './nitro'
++
++const step = 1 / 120
++const cruising: FlowMoment = {
++  driving: true,
++  speed: 28,
++  curvature: 0,
++  drifting: false,
++  slide: 0,
++  offroad: false,
++  scraping: false,
++  hits: 0,
++  neighbours: [],
++}
++
++function run(flow: Flow, seconds: number, change: Partial<FlowMoment> = {}) {
++  for (let i = 0; i < Math.round(seconds / step); i++) flow.step({ ...cruising, ...change }, step)
++}
++
++function meet(
++  flow: Flow,
++  gap: number,
++  change: Partial<FlowMoment> = {},
++  relative = 50,
++  id = 1,
++  oncoming = true,
++) {
++  for (let ahead = 60; ahead > -60; ahead -= relative * step) {
++    const car: FlowNeighbour = {
++      id,
++      ahead,
++      aside: gap + 1.75,
++      gap,
++      reach: 4.4,
++      relative,
++      oncoming,
++      moving: true,
++    }
++    flow.step({ ...cruising, ...change, neighbours: [car] }, step)
++  }
++}
++
++function corner(flow: Flow, change: Partial<FlowMoment> = {}) {
++  run(flow, 0.2)
++  run(flow, 2.5, { curvature: 0.008, ...change })
++  run(flow, 0.2)
++}
++
++function tuck(flow: Flow, seconds: number, change: Partial<FlowMoment> = {}) {
++  const car = {
++    id: 7,
++    ahead: 14,
++    aside: 0.2,
++    gap: -1.5,
++    reach: 4.4,
++    relative: 0,
++    oncoming: false,
++    moving: true,
++  }
++  run(flow, seconds, { neighbours: [car], ...change })
++}
++
++describe('what builds flow', () => {
++  test('a close pass counts once, and a closer one is worth more', () => {
++    const wide = new Flow()
++    meet(wide, 1.6)
++    expect(wide.value).toBe(0)
++    const near = new Flow()
++    meet(near, 0.8)
++    const nearer = new Flow()
++    meet(nearer, 0.2)
++    expect(near.reason).toBe('close')
++    expect(near.beat).toBe(1)
++    expect(nearer.best).toBeGreaterThan(near.best)
++  })
++
++  test('creeping past a car going the same way is not a close pass', () => {
++    const flow = new Flow()
++    meet(flow, 0.5, {}, 4, 1, false)
++    expect(flow.beat).toBe(0)
++  })
++
++  test('weaving back and forth beside one car earns a single pass', () => {
++    const flow = new Flow()
++    for (let lap = 0; lap < 4; lap++) meet(flow, 0.5)
++    expect(flow.beat).toBe(1)
++  })
++
++  test('a fast bend taken cleanly counts, but not slow, sliding or off the road', () => {
++    const clean = new Flow()
++    corner(clean)
++    expect(clean.reason).toBe('clean')
++    expect(clean.beat).toBe(1)
++    for (const spoiled of [
++      { speed: 12 },
++      { offroad: true },
++      { drifting: true, slide: 0.05 },
++    ] satisfies Partial<FlowMoment>[]) {
++      const flow = new Flow()
++      corner(flow, spoiled)
++      expect(flow.beat).toBe(0)
++    }
++  })
++
++  test('a short fast sweep pays a little, a harder bend pays more, up to a limit', () => {
++    const paid = (seconds: number, speed: number) => {
++      const flow = new Flow()
++      run(flow, 0.2, { speed })
++      run(flow, seconds, { speed, curvature: 0.008 })
++      run(flow, 0.2, { speed })
++      return flow.value
++    }
++    expect(paid(0.5, 30)).toBe(0)
++    const sweep = paid(1.2, 35)
++    expect(sweep).toBeGreaterThan(0.1)
++    expect(paid(1.2, 38)).toBeGreaterThan(sweep)
++    expect(paid(6, 38)).toBeCloseTo(flowLayout.bend.most, 5)
++  })
++
++  test('a held drift builds and then stops paying', () => {
++    const flow = new Flow()
++    run(flow, 0.4, { drifting: true, slide: 0.4 })
++    expect(flow.beat).toBe(0)
++    run(flow, 4, { drifting: true, slide: 0.4 })
++    expect(flow.reason).toBe('drift')
++    expect(flow.beat).toBe(1)
++    const best = flow.best
++    run(flow, 20, { drifting: true, slide: 0.4 })
++    expect(flow.best).toBe(best)
++  })
++
++  test('a slipstream pays for a few seconds behind each car, not forever', () => {
++    const flow = new Flow()
++    tuck(flow, 5)
++    expect(flow.reason).toBe('slipstream')
++    const best = flow.best
++    expect(best).toBeGreaterThan(0.1)
++    tuck(flow, 60)
++    expect(flow.best).toBe(best)
++    expect(flow.beat).toBe(1)
++  })
++
++  test('the value never leaves 0 to 1', () => {
++    const flow = new Flow()
++    for (let i = 0; i < 40; i++) corner(flow)
++    expect(flow.value).toBeLessThanOrEqual(1)
++    expect(flow.best).toBe(1)
++    run(flow, 200)
++    expect(flow.value).toBe(0)
++  })
++})
++
++describe('what ends flow', () => {
++  test('any hit or scrape ends it and keeps the best of the drive', () => {
++    for (const blow of [{ hits: 1 }, { scraping: true }] satisfies Partial<FlowMoment>[]) {
++      const flow = new Flow()
++      corner(flow)
++      corner(flow)
++      const best = flow.best
++      expect(flow.value).toBeGreaterThan(0)
++      flow.step({ ...cruising, ...blow }, step)
++      expect(flow.value).toBe(0)
++      expect(flow.best).toBe(best)
++    }
++  })
++
++  test('a pass that ends in a hit earns nothing', () => {
++    const flow = new Flow()
++    const car = {
++      id: 1,
++      aside: 2,
++      gap: 0.3,
++      reach: 4.4,
++      relative: 40,
++      oncoming: true,
++      moving: true,
++    }
++    flow.step({ ...cruising, neighbours: [{ ...car, ahead: 20 }] }, step)
++    flow.step({ ...cruising, neighbours: [{ ...car, ahead: 0 }] }, step)
++    flow.step({ ...cruising, hits: 1, neighbours: [{ ...car, ahead: -2 }] }, step)
++    flow.step({ ...cruising, hits: 1, neighbours: [{ ...car, ahead: -10 }] }, step)
++    expect(flow.best).toBe(0)
++  })
++
++  test('a new drive starts from nothing, with old hits forgiven', () => {
++    const flow = new Flow()
++    corner(flow)
++    flow.reset()
++    expect([flow.value, flow.best, flow.beat, flow.reason]).toEqual([0, 0, 0, null])
++    corner(flow, { hits: 0 })
++    expect(flow.beat).toBe(1)
++  })
++})
++
++describe('autodrive', () => {
++  test('earns nothing from passes, bends, drifts or slipstream', () => {
++    const flow = new Flow()
++    meet(flow, 0.4, { driving: false })
++    corner(flow, { driving: false })
++    run(flow, 3, { driving: false, drifting: true, slide: 0.5 })
++    tuck(flow, 5, { driving: false })
++    expect(flow.best).toBe(0)
++    expect(flow.beat).toBe(0)
++  })
++
++  test('cannot hand a half finished pass to the driver', () => {
++    const flow = new Flow()
++    const car = {
++      id: 1,
++      aside: 2,
++      gap: 0.3,
++      reach: 4.4,
++      relative: 40,
++      oncoming: true,
++      moving: true,
++    }
++    flow.step({ ...cruising, driving: false, neighbours: [{ ...car, ahead: 20 }] }, step)
++    flow.step({ ...cruising, driving: false, neighbours: [{ ...car, ahead: 0 }] }, step)
++    flow.step({ ...cruising, neighbours: [{ ...car, ahead: -1 }] }, step)
++    flow.step({ ...cruising, neighbours: [{ ...car, ahead: -10 }] }, step)
++    expect(flow.beat).toBe(0)
++  })
++
++  test('switched on and off does not make the same car pay twice', () => {
++    const flow = new Flow()
++    tuck(flow, 6)
++    meet(flow, 0.5)
++    const { beat, best } = flow
++    for (let i = 0; i < 5; i++) {
++      tuck(flow, 0.1, { driving: false })
++      tuck(flow, 6)
++    }
++    expect(beat).toBe(2)
++    expect(flow.beat).toBe(beat + 1)
++    expect(flow.best).toBeLessThan(best + 0.2)
++  })
++
++  test('lets earned flow fade while it drives', () => {
++    const flow = new Flow()
++    corner(flow)
++    const earned = flow.value
++    run(flow, 12, { driving: false })
++    expect(flow.value).toBeLessThan(earned)
++  })
++})
++
++test('full flow refills the boost two and a half times as fast, and none leaves it alone', () => {
++  const seconds = (pace: number) => {
++    const tank = new NitroTank()
++    tank.level = 0
++    let time = 0
++    while (tank.level < 1) {
++      tank.step(false, step, undefined, pace)
++      time += step
++    }
++    return time
++  }
++  expect(seconds(flowRefill(0))).toBeCloseTo(22, 0)
++  expect(seconds(flowRefill(1))).toBeCloseTo(22 / 2.5, 0)
++})
++
++test('a neighbour is measured from the car, on any heading', () => {
++  const footprint = { front: 2.1, rear: 2, halfWidth: 0.85 }
++  for (const yaw of [0, 0.7, -2]) {
++    const forward = [-Math.sin(yaw), Math.cos(yaw)] as const
++    const side = [Math.cos(yaw), Math.sin(yaw)] as const
++    const seen = flowNeighbour({ x: 5, s: 100, yaw, speed: 30 }, footprint, {
++      slot: 3,
++      x: 5 + forward[0] * 20 + side[0] * 2.4,
++      along: 100 + forward[1] * 20 + side[1] * 2.4,
++      yaw: yaw + Math.PI,
++      speed: 20,
++      halfWidth: 0.9,
++      halfLength: 2.3,
++    })
++    expect(seen.ahead).toBeCloseTo(20, 5)
++    expect(seen.aside).toBeCloseTo(2.4, 5)
++    expect(seen.gap).toBeCloseTo(0.65, 5)
++    expect(seen.relative).toBeCloseTo(50, 5)
++    expect(seen.oncoming).toBe(true)
++    expect(seen.moving).toBe(true)
++  }
++})
+diff --git a/src/game/flow.ts b/src/game/flow.ts
+new file mode 100644
+index 00000000..48ce3922
+--- /dev/null
++++ b/src/game/flow.ts
+@@ -0,0 +1,247 @@
++import { calloutRules, classifyPass } from './callouts'
++
++export type FlowReason = 'close' | 'clean' | 'drift' | 'slipstream'
++
++export const flowLayout = {
++  close: { gains: [0.12, 0.16, 0.22], rearm: 100 },
++  bend: { enter: 4, leave: 2.5, speed: 14, effort: 5, rate: 0.016, most: 0.2 },
++  drift: { angle: 0.2, speed: 10, proven: 0.6, rate: 0.07, longest: 4 },
++  slipstream: { near: 3, far: 22, aside: 0.9, speed: 22, proven: 0.8, rate: 0.04, longest: 5 },
++  rest: 5,
++  fade: 0.02,
++  lost: 3,
++  refill: 1.5,
++} as const
++
++export interface FlowNeighbour {
++  id: number
++  ahead: number
++  aside: number
++  gap: number
++  reach: number
++  relative: number
++  oncoming: boolean
++  moving: boolean
++}
++
++export interface FlowMoment {
++  driving: boolean
++  speed: number
++  curvature: number
++  drifting: boolean
++  slide: number
++  offroad: boolean
++  scraping: boolean
++  hits: number
++  neighbours: readonly FlowNeighbour[]
++}
++
++interface FlowBody {
++  x: number
++  s: number
++  yaw: number
++  speed: number
++}
++
++interface FlowCar {
++  slot: number
++  x: number
++  along: number
++  yaw: number
++  speed: number
++  halfWidth: number
++  halfLength: number
++}
++
++export function flowNeighbour(
++  body: FlowBody,
++  footprint: { front: number; rear: number; halfWidth: number },
++  car: FlowCar,
++): FlowNeighbour {
++  const forwardX = -Math.sin(body.yaw)
++  const forwardS = Math.cos(body.yaw)
++  const x = car.x - body.x
++  const s = car.along - body.s
++  const aside = Math.abs(x * forwardS - s * forwardX)
++  const heading = Math.cos(car.yaw - body.yaw)
++  return {
++    id: car.slot,
++    ahead: x * forwardX + s * forwardS,
++    aside,
++    gap: aside - footprint.halfWidth - car.halfWidth,
++    reach: car.halfLength + Math.max(footprint.front, footprint.rear),
++    relative: body.speed - car.speed * heading,
++    oncoming: heading < 0,
++    moving: car.speed > calloutRules.moving,
++  }
++}
++
++interface Encounter {
++  seen: boolean
++  gap: number
++  relative: number
++  counted: boolean
++}
++
++export class Flow {
++  value = 0
++  best = 0
++  reason: FlowReason | null = null
++  beat = 0
++  private still = 0
++  private hits: number | null = null
++  private effort = 0
++  private cornering = false
++  private spoiled = false
++  private sliding = 0
++  private tucked = 0
++  private leader: number | null = null
++  private spent = new Set<number>()
++  private encounters = new Map<number, Encounter>()
++
++  reset() {
++    this.stop()
++    this.encounters.clear()
++    this.spent.clear()
++    this.best = 0
++    this.reason = null
++    this.beat = 0
++    this.hits = null
++  }
++
++  stop() {
++    this.value = this.still = 0
++    this.forget()
++  }
++
++  step(moment: FlowMoment, dt: number) {
++    if (dt <= 0) return
++    const struck = this.hits !== null && moment.hits !== this.hits
++    this.hits = moment.hits
++    if (struck || moment.scraping) {
++      this.stop()
++      return
++    }
++    if (moment.driving) {
++      this.pass(moment)
++      this.bend(moment, dt)
++      this.slide(moment, dt)
++      this.tuck(moment, dt)
++    } else this.forget()
++    this.still += dt
++    const fade = moment.offroad ? 1 / flowLayout.lost : flowLayout.fade
++    if (this.still > flowLayout.rest || moment.offroad)
++      this.value = Math.max(0, this.value - fade * dt)
++  }
++
++  private forget() {
++    this.effort = this.sliding = this.tucked = 0
++    this.cornering = this.spoiled = false
++    this.leader = null
++    for (const [id, known] of this.encounters) if (!known.counted) this.encounters.delete(id)
++  }
++
++  private earn(reason: FlowReason, gain: number, fresh: boolean) {
++    this.value = Math.min(1, this.value + gain)
++    this.best = Math.max(this.best, this.value)
++    this.still = 0
++    if (!fresh) return
++    this.reason = reason
++    this.beat++
++  }
++
++  private pass(moment: FlowMoment) {
++    const { gains, rearm } = flowLayout.close
++    const present = new Set<number>()
++    for (const car of moment.neighbours) {
++      if (Math.abs(car.ahead) > rearm) continue
++      present.add(car.id)
++      const known = this.encounters.get(car.id)
++      if (!known) {
++        this.encounters.set(car.id, {
++          seen: car.ahead > car.reach,
++          gap: Number.POSITIVE_INFINITY,
++          relative: 0,
++          counted: false,
++        })
++        continue
++      }
++      if (known.counted) continue
++      if (car.ahead > car.reach) {
++        known.seen = true
++        known.gap = Number.POSITIVE_INFINITY
++        known.relative = 0
++      } else if (known.seen && car.ahead >= -car.reach) {
++        known.gap = Math.min(known.gap, car.gap)
++        known.relative = Math.max(known.relative, car.relative)
++      }
++      if (!known.seen || car.ahead >= -car.reach) continue
++      known.counted = true
++      if (known.gap <= 0) continue
++      const event = classifyPass(
++        { clear: known.gap, closing: known.relative, oncoming: car.oncoming, moving: car.moving },
++        moment.speed,
++      )
++      if (event && event.kind !== 'speed') this.earn('close', gains[event.tier], true)
++    }
++    for (const id of this.encounters.keys()) if (!present.has(id)) this.encounters.delete(id)
++    for (const id of this.spent) if (!present.has(id)) this.spent.delete(id)
++  }
++
++  private bend(moment: FlowMoment, dt: number) {
++    const { enter, leave, speed, effort, rate, most } = flowLayout.bend
++    const pull = moment.speed * moment.speed * Math.abs(moment.curvature)
++    if (!this.cornering) {
++      if (pull < enter || moment.speed < speed) return
++      this.cornering = true
++      this.effort = 0
++      this.spoiled = false
++    }
++    this.effort += pull * dt
++    this.spoiled ||= moment.offroad || moment.drifting || moment.speed < speed
++    if (pull > leave) return
++    this.cornering = false
++    if (!this.spoiled && this.effort >= effort)
++      this.earn('clean', Math.min(most, this.effort * rate), true)
++  }
++
++  private slide(moment: FlowMoment, dt: number) {
++    const { angle, speed, proven, rate, longest } = flowLayout.drift
++    if (!moment.drifting) {
++      this.sliding = 0
++      return
++    }
++    if (moment.offroad || moment.speed < speed || Math.abs(moment.slide) < angle) return
++    const before = this.sliding
++    this.sliding += dt
++    if (this.sliding < proven || before >= longest) return
++    this.earn('drift', rate * dt, before < proven)
++  }
++
++  private tuck(moment: FlowMoment, dt: number) {
++    const { near, far, aside, speed, proven, rate, longest } = flowLayout.slipstream
++    const leader = moment.neighbours.find(
++      (car) =>
++        !car.oncoming &&
++        car.moving &&
++        car.aside < aside &&
++        car.ahead - car.reach > near &&
++        car.ahead - car.reach < far,
++    )
++    if (!leader || moment.speed < speed || this.spent.has(leader.id)) {
++      this.tucked = 0
++      this.leader = null
++      return
++    }
++    if (leader.id !== this.leader) this.tucked = 0
++    this.leader = leader.id
++    const before = this.tucked
++    this.tucked += dt
++    if (this.tucked >= longest) this.spent.add(leader.id)
++    if (this.tucked >= proven) this.earn('slipstream', rate * dt, before < proven)
++  }
++}
++
++export function flowRefill(value: number) {
++  return 1 + flowLayout.refill * Math.min(1, Math.max(0, value))
++}
+diff --git a/src/game/nitro.ts b/src/game/nitro.ts
+index 507be869..6db6f44f 100644
+--- a/src/game/nitro.ts
++++ b/src/game/nitro.ts
+@@ -19,10 +19,14 @@ export class NitroTank {
+     this.active = this.spent = false
+   }
+ 
+-  step(requested: boolean, dt: number, burn: number = nitroLayout.burn) {
++  step(requested: boolean, dt: number, burn: number = nitroLayout.burn, pace = 1) {
+     if (this.spent && this.level >= nitroLayout.restart) this.spent = false
+     this.active = requested && !this.spent && this.level > 0
+-    this.level = clamp(this.level + (this.active ? -dt / burn : dt / nitroLayout.refill), 0, 1)
++    this.level = clamp(
++      this.level + (this.active ? -dt / burn : (dt * pace) / nitroLayout.refill),
++      0,
++      1,
++    )
+     if (this.level === 0) this.spent = true
+     return this.active
+   }
+diff --git a/src/game/physics.ts b/src/game/physics.ts
+index 8763ea07..54ec7b5c 100644
+--- a/src/game/physics.ts
++++ b/src/game/physics.ts
+@@ -40,6 +40,7 @@ import {
+   terminalSpeed,
+ } from './engines'
+ import { fenceSpring, remainingSpeed, spanStrength } from './fence-damage'
++import { Flow, type FlowReason, flowRefill } from './flow'
+ import { followLimit, type Leader, type RoadUser } from './following'
+ import { wallObstacle } from './frontier'
+ import { surfaceGrip } from './grip'
+@@ -78,6 +79,10 @@ export interface Telemetry {
+   speed: number
+   boost: boolean
+   nitro: number
++  flow: number
++  flowBest: number
++  flowReason: FlowReason | null
++  flowBeat: number
+   distance: number
+   altitude: number
+   steering: number
+@@ -159,6 +164,7 @@ export class CarPhysics {
+   spool = 0
+   boosting = false
+   nitro = new NitroTank()
++  flow = new Flow()
+   brakeForce = 0
+   brakeHeat = 0
+   offroad = false
+@@ -215,6 +221,7 @@ export class CarPhysics {
+     this.spool = 0
+     this.boosting = false
+     this.nitro.reset()
++    this.flow.stop()
+     const road = this.world.road(s)
+     const position = roadPoint(road, s, offset)
+     this.x = position.x
+@@ -435,6 +442,7 @@ export class CarPhysics {
+       input.boost && input.throttle > 0 && !brake && !neutral && this.speed >= 0,
+       dt,
+       fitted.nitro.burn,
++      flowRefill(this.flow.value),
+     )
+     const overrun =
+       manual || neutral || reverseCommand || brake || this.boosting
+@@ -982,6 +990,10 @@ export class CarPhysics {
+       speed: Math.hypot(this.speed, this.lateralSpeed),
+       boost: this.boosting,
+       nitro: this.nitro.level,
++      flow: this.flow.value,
++      flowBest: this.flow.best,
++      flowReason: this.flow.reason,
++      flowBeat: this.flow.beat,
+       distance: this.distance,
+       altitude: this.y,
+       steering: this.steering,

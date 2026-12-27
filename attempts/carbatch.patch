@@ -1,0 +1,85 @@
+diff --git a/src/game/traffic.ts b/src/game/traffic.ts
+index b005a709..c9274b54 100644
+--- a/src/game/traffic.ts
++++ b/src/game/traffic.ts
+@@ -478,6 +478,23 @@ const lift = new THREE.Matrix4()
+ const wheelTurn = new THREE.Matrix4()
+ const flip = new THREE.Matrix4().makeRotationY(Math.PI)
+ const tone = new THREE.Vector4()
++const heldTone = new THREE.Vector4()
++
++function paintAt(batch: THREE.BatchedMesh, id: number, color: THREE.Vector4) {
++  batch.getColorAt(id, heldTone)
++  if (
++    heldTone.x === Math.fround(color.x) &&
++    heldTone.y === Math.fround(color.y) &&
++    heldTone.z === Math.fround(color.z) &&
++    heldTone.w === Math.fround(color.w)
++  )
++    return
++  batch.setColorAt(id, color)
++}
++
++function shapeAt(batch: THREE.BatchedMesh, id: number, geometry: number) {
++  if (batch.getGeometryIdAt(id) !== geometry) batch.setGeometryIdAt(id, geometry)
++}
+ const lampPoint = new THREE.Vector3()
+ const lampAim = new THREE.Vector3()
+ const lie = new THREE.Matrix4()
+@@ -549,6 +566,8 @@ export class Traffic {
+     batch.castShadow = true
+     batch.receiveShadow = true
+     batch.frustumCulled = false
++    batch.perObjectFrustumCulled = false
++    batch.sortObjects = false
+     this.shapes = bodies.map(({ geometries, ...shape }) => {
+       const ids = geometries.map((geometry) => batch.addGeometry(geometry))
+       for (const geometry of geometries) geometry.dispose()
+@@ -1003,9 +1022,9 @@ export class Traffic {
+       const first = car.slot * trafficLayout.parts
+       const [near, nearWheel, mid, midWheel, far] = shape.parts
+       const wheel = car.lod === 0 ? nearWheel : car.lod === 1 ? midWheel : -1
+-      batch.setGeometryIdAt(first, car.lod === 0 ? near : car.lod === 1 ? mid : far)
++      shapeAt(batch, first, car.lod === 0 ? near : car.lod === 1 ? mid : far)
+       batch.setMatrixAt(first, car.lod === 2 ? chassis : body)
+-      batch.setColorAt(first, tone)
++      paintAt(batch, first, tone)
+       batch.setVisibleAt(first, true)
+       for (let index = 0; index < 4; index++) {
+         const id = first + 1 + index
+@@ -1021,9 +1040,9 @@ export class Traffic {
+         if (right) part.multiply(flip)
+         part.multiply(wheelTurn.makeRotationX(right ? -spin : spin))
+         if (size !== 1) part.multiply(wheelTurn.makeScale(size, size, size))
+-        batch.setGeometryIdAt(id, wheel)
++        shapeAt(batch, id, wheel)
+         batch.setMatrixAt(id, part)
+-        batch.setColorAt(id, tone)
++        paintAt(batch, id, tone)
+         batch.setVisibleAt(id, true)
+       }
+       const road = this.world.road(car.s)
+@@ -1109,9 +1128,9 @@ export class Traffic {
+       const first = (capacity + shown) * parts
+       const [near, nearWheel, mid, midWheel, far] = shape.parts
+       const wheel = lod === 0 ? nearWheel : lod === 1 ? midWheel : -1
+-      batch.setGeometryIdAt(first, lod === 0 ? near : lod === 1 ? mid : far)
++      shapeAt(batch, first, lod === 0 ? near : lod === 1 ? mid : far)
+       batch.setMatrixAt(first, chassis)
+-      batch.setColorAt(first, tone)
++      paintAt(batch, first, tone)
+       batch.setVisibleAt(first, true)
+       for (let item = 0; item < 4; item++) {
+         const id = first + 1 + item
+@@ -1124,9 +1143,9 @@ export class Traffic {
+         part.copy(chassis).multiply(lift.makeTranslation(hub[0], hub[1], hub[2]))
+         if (item % 2 === 1) part.multiply(flip)
+         if (size !== 1) part.multiply(wheelTurn.makeScale(size, size, size))
+-        batch.setGeometryIdAt(id, wheel)
++        shapeAt(batch, id, wheel)
+         batch.setMatrixAt(id, part)
+-        batch.setColorAt(id, tone)
++        paintAt(batch, id, tone)
+         batch.setVisibleAt(id, true)
+       }
+       if (shaded < this.shade.instanceMatrix.count && distance < trafficLayout.mid * 2)

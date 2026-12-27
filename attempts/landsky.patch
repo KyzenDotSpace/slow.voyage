@@ -1,0 +1,32 @@
+diff --git a/src/game/cinema.ts b/src/game/cinema.ts
+index ce6e9cb6..2a69ba05 100644
+--- a/src/game/cinema.ts
++++ b/src/game/cinema.ts
+@@ -214,13 +214,14 @@ float airLobe(float cosine) {
+ vec3 airTint(vec3 ray) {
+   return hazeColor * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * airLobe(dot(ray, sunDirection)) * ${airLook.sunGlow.toFixed(2)};
+ }
++float closureGone(vec3 view) {
++  float along = (cameraWorld * vec4(view, 1.0)).z - closureMist.x;
++  return smoothstep(${closureFade.onset.toFixed(1)}, ${closureFade.full.toFixed(1)}, along) * closureMist.z;
++}
+ vec3 closureLight(vec3 color, vec3 view) {
+-  if (closureMist.z <= 0.0) return color;
+-  vec3 eye = cameraWorld[3].xyz;
+-  vec3 point = (cameraWorld * vec4(view, 1.0)).xyz;
+-  float gone = smoothstep(${closureFade.onset.toFixed(1)}, ${closureFade.full.toFixed(1)}, point.z - closureMist.x) * closureMist.z;
++  float gone = closureGone(view);
+   if (gone <= 0.0) return color;
+-  return mix(color, skyColor(normalize(point - eye)), gone);
++  return mix(color, skyColor(normalize((cameraWorld * vec4(view, 0.0)).xyz)), gone);
+ }
+ vec3 mistLight(vec3 color, vec3 world, vec3 eye, float reach, vec3 airColor, float amount, float sea) {
+   if (mistBank <= 0.0 || amount <= 0.0) return color;
+@@ -585,6 +586,7 @@ void main() {
+     if (depthValue < 1.0) {
+       color = airLight(color, view.xyz / view.w, solid * haze, scene.a);
+       color = mix(color, closureLight(color, view.xyz / view.w), haze);
++      solid *= 1.0 - closureGone(view.xyz / view.w) * haze;
+     } else color = mix(color, skyMist(color, view.xyz / view.w), haze);
+   }
+   color += shaftLight(sight);
