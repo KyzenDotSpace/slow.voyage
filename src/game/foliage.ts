@@ -123,6 +123,8 @@ export const crownRag = {
   crown: [0.32, 0.46],
   holeReach: [120, 150],
   holeWide: [0.72, 0.85],
+  fray: 0.4,
+  leaf: 0.25,
 } as const
 export const edgeOn = { hidden: 0.1, shown: 0.32 }
 export const woodFill = {
@@ -157,14 +159,15 @@ const grainOf = (scale: string) =>
   `fract(sin(dot(floor(clusterSpot * ${scale}), vec2(12.9898, 78.233))) * 43758.5453)`
 
 export const crownRagChunk = `if (foliageKind < 1.5 && clusterRim < 0.001 && foliageDistance < ${crownRag.fade[1].toFixed(1)}) {
-vec2 lobeUv = fract(vMapUv * vec2(2.0, 3.0)) * ${crownRag.lobes.toFixed(1)} + foliagePhase * 6.2832;
-float crownLobe = 0.5 + 0.25 * sin(lobeUv.x * 6.2832 + sin(lobeUv.y * 4.7) * 1.8) + 0.25 * sin(lobeUv.y * 6.2832 + sin(lobeUv.x * 5.3) * 1.8);
-float crownRagged = 1.0 - smoothstep(${crownRag.fade[0].toFixed(1)}, ${crownRag.fade[1].toFixed(1)}, foliageDistance);
-float crownHoles = (1.0 - smoothstep(${crownRag.holeReach[0].toFixed(1)}, ${crownRag.holeReach[1].toFixed(1)}, foliageDistance)) * smoothstep(${crownRag.holeWide[0].toFixed(2)}, ${crownRag.holeWide[1].toFixed(2)}, foliageWide);
 float crownOuter = length(vec3(foliageUnit.x, max(foliageUnit.y, 0.0), foliageUnit.z));
-crownRagged *= smoothstep(${crownRag.crown[0].toFixed(2)}, ${crownRag.crown[1].toFixed(2)}, fract(vMapUv.y * 3.0));
-if (crownLobe < (smoothstep(${crownRag.edge[0].toFixed(2)}, ${crownRag.edge[1].toFixed(2)}, crownOuter) * ${crownRag.notch.toFixed(2)} + ${crownRag.hole.toFixed(2)} * crownHoles) * crownRagged) discard;
-diffuseColor.rgb *= 1.0 + (crownLobe - 0.5) * ${(crownRag.shade * 2).toFixed(2)} * crownRagged;
+vec2 crownHeart = vec2(0.5, foliageKind < 0.5 ? ${crownForms.broad[0].toFixed(2)} : ${crownForms.spreading[0].toFixed(2)});
+vec2 crownRay = crownHeart + (fract(vMapUv * vec2(2.0, 3.0)) - crownHeart) * (${crownRag.edge[0].toFixed(2)} / max(crownOuter, ${crownRag.edge[0].toFixed(2)}));
+vec2 lobeUv = crownRay * ${(crownRag.lobes * 6.2832).toFixed(4)} + foliagePhase * ${(6.2832 * 6.2832).toFixed(4)};
+float crownLobe = (sin(lobeUv.x + sin(lobeUv.y * ${(4.7 / 6.2832).toFixed(5)}) * 1.8) + sin(lobeUv.y + sin(lobeUv.x * ${(5.3 / 6.2832).toFixed(5)}) * 1.8)) * 0.25;
+float crownRagged = (1.0 - smoothstep(${crownRag.fade[0].toFixed(1)}, ${crownRag.fade[1].toFixed(1)}, foliageDistance)) * smoothstep(${crownRag.crown[0].toFixed(2)}, ${crownRag.crown[1].toFixed(2)}, crownRay.y);
+float crownHoles = (1.0 - smoothstep(${crownRag.holeReach[0].toFixed(1)}, ${crownRag.holeReach[1].toFixed(1)}, foliageDistance)) * foliageWide;
+if (crownLobe + min(sampledDiffuseColor.g * ${(crownRag.fray / crownRag.leaf).toFixed(1)}, ${crownRag.fray.toFixed(2)}) < (smoothstep(${crownRag.edge[0].toFixed(2)}, ${crownRag.edge[1].toFixed(2)}, crownOuter) * ${crownRag.notch.toFixed(2)} + crownHoles) * crownRagged - ${(0.5 - crownRag.fray / 2).toFixed(2)}) discard;
+diffuseColor.rgb *= 1.0 + crownLobe * ${(crownRag.shade * 2).toFixed(2)} * crownRagged;
 }`
 
 const atlasColumns = 2
@@ -962,10 +965,10 @@ foliageKind = crownKind;
 foliageStand = standWood;
 #ifdef USE_INSTANCING
 foliagePhase = fract((instanceMatrix[3].xz + treeShift) * vec2(0.137, 0.291));
-foliageWide = crownScale.x / crownScale.y;
+foliageWide = smoothstep(${crownRag.holeWide[0].toFixed(2)}, ${crownRag.holeWide[1].toFixed(2)}, crownScale.x / crownScale.y) * ${crownRag.hole.toFixed(2)};
 #else
 foliagePhase = vec2(0.0);
-foliageWide = 1.0;
+foliageWide = ${crownRag.hole.toFixed(2)};
 #endif`,
       )
       shader.vertexShader = shader.vertexShader.replace(
