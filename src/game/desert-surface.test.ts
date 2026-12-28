@@ -29,7 +29,9 @@ test('the text of every other landscape stays letter for letter the same', () =>
       const same = shader.fragmentShader === shared.fragmentShader
       expect([landscape, same]).toEqual([
         landscape,
-        !(dressedLands.includes(landscape) && !(software && landscape === 'fjord')),
+        !(
+          dressedLands.includes(landscape) && !(software && ['alpine', 'fjord'].includes(landscape))
+        ),
       ])
       if (same) expect(shader.vertexShader).toBe(shared.vertexShader)
       expect(own.test(shader.fragmentShader)).toBe(landscape === 'desert')

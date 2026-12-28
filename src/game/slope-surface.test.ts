@@ -82,7 +82,7 @@ test('the ground text of every other landscape stays letter for letter the same'
         }
 })
 
-test('only the far ground of the fjord is dressed', () => {
+test('only the far ground of the fjord and the alpine pass is dressed', () => {
   for (const landscape of landscapeIds)
     for (const season of seasons) {
       const text = farText(landscape, season)

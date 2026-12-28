@@ -207,7 +207,7 @@ test('fields break into scrub, straw, terraces and scree, and rock stops tiling 
   const shaders = [false, true].map((software) => {
     const material = new MeadowMaterial(
       new THREE.Texture(),
-      { ...defaults, landscape: 'alpine' },
+      { ...defaults, landscape: 'forest' },
       software,
     )
     const shader = {

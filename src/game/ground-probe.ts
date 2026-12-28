@@ -213,7 +213,13 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
 
 const made = new Map<string, ReturnType<typeof programsOf>>()
 
-export const dressedLands: readonly Landscape[] = ['canyon', 'desert', 'fjord', 'highlands']
+export const dressedLands: readonly Landscape[] = [
+  'alpine',
+  'canyon',
+  'desert',
+  'fjord',
+  'highlands',
+]
 
 function textFor(
   landscape: Landscape,

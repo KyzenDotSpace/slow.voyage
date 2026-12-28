@@ -19,7 +19,7 @@ export const slopeLook = {
   foot: 0.035,
   shade: 0.4,
   relief: 40,
-  reach: [22, 40, 70, 150],
+  reach: [22, 40, 50, 90],
   shore: { weed: [0.35, 0.65], stone: [0.7, 1.1], tone: [0.03, 0.029, 0.011] },
 } as const
 
@@ -31,6 +31,14 @@ export const slopeCovers = {
     slab: { edge: [0.64, 0.665], lean: [0.06, 0.4], tone: [1.3, 1.27, 1.18] },
     straw: 0.6,
     turf: { edge: [0.41, 0.54], steep: [0.52, 0.67] },
+  },
+  alpine: {
+    grass: [1.0, 0.95, 0.64],
+    heath: { edge: [0.52, 0.66], tone: [0.32, 0.56, 0.27], share: 0.8 },
+    fern: { edge: [0.53, 0.59], tone: [0.68, 0.84, 0.55] },
+    slab: { edge: [0.56, 0.7], lean: [0.16, 0.5], tone: [1.5, 1.46, 1.34] },
+    straw: 0.4,
+    turf: { edge: [0.4, 0.52], steep: [0.46, 0.62] },
   },
 } satisfies Partial<Record<Landscape, SlopeCover>>
 
@@ -104,6 +112,7 @@ float coverFine = coverTuft * 0.5 + fieldFold * 0.3 + fieldVariationFine * 1.666
 float coverLean = ${ramp(slab.lean, 'fieldSlope')};
 float coverSlabs = fieldClump * 0.5 + fieldHearth * 0.22 + fieldFold * 0.2 + coverTuft * 0.08 + coverLean * 0.03;
 float coverSlab = ${ramp(slab.edge, 'coverSlabs')} * coverLean;
+coverTurf *= 1.0 - coverSlab;
 float coverFoot = ${ramp([slab.edge[0] - foot, slab.edge[0]], 'coverSlabs')} * coverLean;
 float coverHeath = max(fieldFrost, ${ramp(heath.edge, `fieldClump * 0.4 + (1.0 - fieldHearth) * 0.25 + coverFine * 0.35 + coverLean * ${number(lean)}`)});
 float coverFern = ${ramp(fern.edge, 'fieldHearth * 0.4 + fieldDrift * 0.35 + coverFine * 0.25')} * (1.0 - coverHeath);
