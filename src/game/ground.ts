@@ -315,11 +315,11 @@ export class GroundWriter {
     sheet.color[at + 2] = color.b
     let forest = 0
     if (profile.woodland && elevation > 0.7) {
-      const grove = woodlandCoverage(x, s, settings.seed, settings.landscape)
       const verge = clamp((Math.abs(distance) - 45) / 30, 0, 1)
       const treeLine =
         profile.treeLine === null ? 1 : clamp((profile.treeLine - elevation) / 60, 0, 1)
-      forest = grove * verge * treeLine
+      if (verge && treeLine)
+        forest = woodlandCoverage(x, s, settings.seed, settings.landscape) * verge * treeLine
     }
     sheet.groveCover[index] = forest
   }

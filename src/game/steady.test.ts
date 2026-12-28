@@ -99,7 +99,7 @@ describe('steady values', () => {
     paint.dispose()
     glass.dispose()
   })
-  it('steadies values just before the material draws and keeps any earlier hook', () => {
+  it('steadies values before the first draw of each picture and keeps any earlier hook', () => {
     const material = new THREE.MeshStandardMaterial()
     const level = { value: 0.3 }
     const order: string[] = []
@@ -108,9 +108,17 @@ describe('steady values', () => {
     }
     steadyBeforeRender(material, new SteadyValues().keep(level, 'value', 0, 1))
     level.value = Number.NaN
-    const call = material.onBeforeRender as (...args: unknown[]) => void
-    call.call(material, null, null, null, null, null, null)
-    expect(order).toEqual(['earlier 0.3'])
+    const renderer = { info: { render: { frame: 1 } } }
+    const draw = () => {
+      const call = material.onBeforeRender as (...args: unknown[]) => void
+      call.call(material, renderer, null, null, null, null, null)
+    }
+    draw()
+    level.value = 7
+    draw()
+    renderer.info.render.frame++
+    draw()
+    expect(order).toEqual(['earlier 0.3', 'earlier 7', 'earlier 1'])
     material.dispose()
   })
 })

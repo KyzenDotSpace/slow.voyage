@@ -28,7 +28,7 @@ import { landscapeProfiles, leafSeason } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { fadeObject, releaseFade } from './lod-fade'
 import { LodField } from './lod-field'
-import { type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
+import { cellKey, type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
 import { rootDepth, rootLayout } from './rooting'
 import {
   boatSteps,
@@ -46,7 +46,7 @@ import { gridSteps, type PlantCells, placeOf, shadeSteps, type TreePool } from '
 import { trunkSpan } from './trunk-index'
 import { uploads } from './upload-desk'
 import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
-import type { OpenShrub } from './woodland'
+import type { OpenShrub, WoodlandTree } from './woodland'
 import type { Settings, World } from './world'
 
 type Standing = readonly { x: number; s: number; width: number }[]
@@ -59,20 +59,20 @@ export function* standingSteps(trees: Standing): Steps<Float32Array> {
   const stands = new Float32Array(trees.length)
   const cell = 16
   const cells = new Map<number, number[]>()
-  const key = (column: number, row: number) => column * 65536 + row
-  for (const [index, tree] of trees.entries()) {
-    const at = key(Math.floor(tree.x / cell), Math.floor(tree.s / cell))
+  trees.forEach((tree, index) => {
+    const at = cellKey(Math.floor(tree.x / cell), Math.floor(tree.s / cell))
     const bucket = cells.get(at)
     if (bucket) bucket.push(index)
     else cells.set(at, [index])
-  }
-  for (const [index, tree] of trees.entries()) {
+  })
+  for (let index = 0; index < trees.length; index++) {
     if (index % scenerySlices.stood === 0) yield
+    const tree = trees[index] as Standing[number]
     const column = Math.floor(tree.x / cell)
     const row = Math.floor(tree.s / cell)
     for (let x = column - 1; x <= column + 1 && !stands[index]; x++)
       for (let s = row - 1; s <= row + 1 && !stands[index]; s++)
-        for (const other of cells.get(key(x, s)) ?? []) {
+        for (const other of cells.get(cellKey(x, s)) ?? []) {
           const near = trees[other]
           if (other === index || !near) continue
           const reach = (tree.width + near.width) * 0.5 * woodFill.neighbour
@@ -122,10 +122,6 @@ export function cardShare(crownShare: number) {
 const noCasters = new Float64Array(0)
 
 const variants = [0, 1, 4, 5] as const
-
-function bucketKey(column: number, row: number) {
-  return column * 2 ** 24 + row
-}
 
 export class OpenScenery {
   group = new StaticGroup()
@@ -294,8 +290,9 @@ export class OpenScenery {
       const shifts = new Float32Array(shrubs.length * 2)
       const [shiftX = 0, shiftY = 0] = atlasShift(3)
       const [baseX = 0, baseY = 0] = atlasShift(2)
-      for (const [index, shrub] of shrubs.entries()) {
+      for (let index = 0; index < shrubs.length; index++) {
         if (index % scenerySlices.placed === 0) yield
+        const shrub = shrubs[index] as OpenShrub
         brush.setMatrixAt(index, placeShrub(shrub))
         brush.setColorAt(index, tint(shrub, crowd, index))
         if (shrub.variant === 3) shifts.set([shiftX - baseX, shiftY - baseY], index * 2)
@@ -315,8 +312,9 @@ export class OpenScenery {
     const stands = crowd ? crowd.map(Math.ceil) : yield* standingSteps(trees)
     if (crowd) yield* unevenSteps(trees, crowd)
     const casts = new Float32Array(trees.length * 3)
-    for (const [index, tree] of trees.entries()) {
+    for (let index = 0; index < trees.length; index++) {
       if (index % scenerySlices.placed === 0) yield
+      const tree = trees[index] as WoodlandTree
       cards.setMatrixAt(index, place(tree))
       cards.setColorAt(index, tint(tree, crowd, index))
       color.toArray(casts, index * 3)
@@ -462,7 +460,7 @@ export class OpenScenery {
     const cell = sceneryLayout.bucket
     const buckets = new Map<number, Trunk[]>()
     for (const trunk of grove.trunks) {
-      const key = bucketKey(Math.floor(trunk.x / cell), Math.floor(trunk.s / cell))
+      const key = cellKey(Math.floor(trunk.x / cell), Math.floor(trunk.s / cell))
       const bucket = buckets.get(key)
       if (bucket) bucket.push(trunk)
       else buckets.set(key, [trunk])
@@ -480,7 +478,7 @@ export class OpenScenery {
     )
       for (let row = Math.floor((s - reach) / cell); row <= Math.floor((s + reach) / cell); row++) {
         const grove = this.field.at((column + 0.5) * cell, (row + 0.5) * cell)
-        if (grove) yield* this.bucketsOf(grove).get(bucketKey(column, row)) ?? []
+        if (grove) yield* this.bucketsOf(grove).get(cellKey(column, row)) ?? []
       }
   }
 
@@ -492,12 +490,12 @@ export class OpenScenery {
     let known = Number.NaN
     for (let column = Math.floor((x - reach) / cell); column <= lastColumn; column++)
       for (let row = Math.floor((s - reach) / cell); row <= lastRow; row++) {
-        const tile = bucketKey(Math.floor((column * cell) / leaf), Math.floor((row * cell) / leaf))
+        const tile = cellKey(Math.floor((column * cell) / leaf), Math.floor((row * cell) / leaf))
         if (tile !== known) {
           known = tile
           grove = this.field.at((column + 0.5) * cell, (row + 0.5) * cell)
         }
-        const bucket = grove && this.bucketsOf(grove).get(bucketKey(column, row))
+        const bucket = grove && this.bucketsOf(grove).get(cellKey(column, row))
         if (!bucket) continue
         for (const trunk of bucket) {
           const span = trunkSpan(trunk) + margin

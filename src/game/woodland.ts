@@ -114,6 +114,7 @@ export const underLayout = {
 export const standLayout = {
   edge: 0.085,
   rag: { scale: 26, depth: 0.14 },
+  settled: 0.23,
   clearing: { scale: 46, from: 0.6, to: 0.72, depth: 0.9 },
   clump: { scale: 15, floor: 0.5, gain: 1.35 },
   thicket: { from: 1, share: 0.75, under: 0.62 },
@@ -138,10 +139,13 @@ export function woodlandCoverage(
 ) {
   const woodland = landscapeProfiles[landscape].woodland
   if (!woodland) return 0
-  const { edge } = standLayout
-  const reach = woodlandDensity(x, s, seed) - woodland.threshold + standEdge(x, s, seed)
-  const coverage = smoothStep(clamp((reach + edge) / (edge * 2), 0, 1))
-  return cleared ? coverage * standClearing(x, s, seed) : coverage
+  const { edge, settled } = standLayout
+  const reach = woodlandDensity(x, s, seed) - woodland.threshold
+  const coverage =
+    Math.abs(reach) > settled
+      ? Number(reach > 0)
+      : smoothStep(clamp((reach + standEdge(x, s, seed) + edge) / (edge * 2), 0, 1))
+  return cleared && coverage ? coverage * standClearing(x, s, seed) : coverage
 }
 
 export function standClearing(x: number, s: number, seed: number) {
@@ -196,6 +200,40 @@ export function* woodlandTreeSteps(
   const { cell, jitter } = woodlandLattice
   const lastRow = Math.ceil((near + length) / cell)
   const lastColumn = Math.ceil((left + width) / cell)
+  const stature = profile.roadside.stature ?? 1
+  const grown = (exposure: number, lift: number) =>
+    (4.1 + draws.next() ** 0.82 * 9.8) * exposure * lift * stature
+  const plant = (
+    x: number,
+    s: number,
+    evergreen: number,
+    grown: number,
+    choice: number,
+    lift = 1,
+  ) => {
+    const variant =
+      choice < evergreen ? 4 : choice < evergreen + 0.15 ? 5 : draws.next() < 0.5 ? 0 : 1
+    const height = woodland.emergent !== undefined && variant !== 4 ? grown : grown * lift
+    const width =
+      height *
+      (variant === 4
+        ? coniferBuild.slim + draws.next() * coniferBuild.spread
+        : variant === 5
+          ? 0.42 + draws.next() * 0.13
+          : crowns[0] + draws.next() * (crowns[1] - crowns[0]))
+    trees.push({
+      variant,
+      x,
+      s,
+      ground: found.height,
+      height,
+      width,
+      yaw: draws.next() * Math.PI,
+      shade: 0.82 + draws.next() * 0.28,
+      slopeX: found.slopeX,
+      slopeS: found.slopeS,
+    })
+  }
   for (let row = Math.floor(near / cell); row < lastRow; row++) {
     for (let column = Math.floor(left / cell); column < lastColumn; column++) {
       if (thin > 1 && (latticeValue(column, row, seed + 7717) + 1) * thin >= 2) continue
@@ -206,7 +244,7 @@ export function* woodlandTreeSteps(
       if (Math.abs(x - world.lateral(s).x) < woodland.start) continue
       const coverage = woodlandCoverage(x, s, seed, world.settings.landscape)
       const clump = gathered(standClump(x, s, seed), woodland.gather)
-      const stand = coverage * standClearing(x, s, seed)
+      const stand = coverage && coverage * standClearing(x, s, seed)
       if (draws.next() > stand * Math.min(1, clump)) continue
       const surface = world.surface(x, s, undefined, found)
       if (surface.height < 0.7 || reachOf(surface.slopeX, surface.slopeS) > 1.1) continue
@@ -220,47 +258,16 @@ export function* woodlandTreeSteps(
       const exposure =
         profile.treeLine === null ? 1 : clamp((profile.treeLine - surface.height) / 80, 0.62, 1)
       const age = standAge(x, s, seed)
-      const stature = profile.roadside.stature ?? 1
-      const grown = (lift: number) => (4.1 + draws.next() ** 0.82 * 9.8) * exposure * lift * stature
-      const plant = (
-        at: { x: number; s: number },
-        ground: { height: number; slopeX: number; slopeS: number },
-        grown: number,
-        choice: number,
-        lift = 1,
-      ) => {
-        const variant =
-          choice < evergreen ? 4 : choice < evergreen + 0.15 ? 5 : draws.next() < 0.5 ? 0 : 1
-        const height = woodland.emergent !== undefined && variant !== 4 ? grown : grown * lift
-        const width =
-          height *
-          (variant === 4
-            ? coniferBuild.slim + draws.next() * coniferBuild.spread
-            : variant === 5
-              ? 0.42 + draws.next() * 0.13
-              : crowns[0] + draws.next() * (crowns[1] - crowns[0]))
-        trees.push({
-          variant,
-          x: at.x,
-          s: at.s,
-          ground: ground.height,
-          height,
-          width,
-          yaw: draws.next() * Math.PI,
-          shade: 0.82 + draws.next() * 0.28,
-          slopeX: ground.slopeX,
-          slopeS: ground.slopeS,
-        })
-      }
       const emergent =
         draws.next() < (woodland.emergent ?? standLayout.emergent.share)
           ? standLayout.emergent.lift
           : 1
       const young = woodland.young && draws.next() < woodland.young ? standLayout.young : 1
       plant(
-        { x, s },
-        surface,
-        grown((0.62 + coverage * 0.45) * age * young),
+        x,
+        s,
+        evergreen,
+        grown(exposure, (0.62 + coverage * 0.45) * age * young),
         draws.next(),
         emergent,
       )
@@ -273,14 +280,15 @@ export function* woodlandTreeSteps(
         continue
       const turn = draws.next() * Math.PI * 2
       const reach = cell * (0.32 + draws.next() * 0.12)
-      const beside = { x: x + Math.cos(turn) * reach, s: s + Math.sin(turn) * reach }
-      if (beside.s < near || beside.s >= near + length) continue
-      if (beside.x < left || beside.x >= left + width) continue
-      if (Math.abs(beside.x - world.lateral(beside.s).x) < woodland.start) continue
-      const under = world.surface(beside.x, beside.s, undefined, found)
+      const besideX = x + Math.cos(turn) * reach
+      const besideS = s + Math.sin(turn) * reach
+      if (besideS < near || besideS >= near + length) continue
+      if (besideX < left || besideX >= left + width) continue
+      if (Math.abs(besideX - world.lateral(besideS).x) < woodland.start) continue
+      const under = world.surface(besideX, besideS, undefined, found)
       if (under.height < 0.7 || reachOf(under.slopeX, under.slopeS) > 1.1) continue
-      if (besideSheer(world, beside.x, beside.s, under.height)) continue
-      plant(beside, under, grown(thicket.under * age), draws.next())
+      if (besideSheer(world, besideX, besideS, under.height)) continue
+      plant(besideX, besideS, evergreen, grown(exposure, thicket.under * age), draws.next())
     }
   }
   return yield* openCrowns(world, trees)
@@ -324,7 +332,7 @@ export function* understorySteps(
       const x = (column + 0.5) * cell + (draws.next() - 0.5) * cell * 0.9
       const s = (row + 0.5) * cell + (draws.next() - 0.5) * cell * 0.9
       if (x < left || x >= left + width || s < near || s >= near + length) continue
-      const coverage = woodlandCoverage(x, s, seed, landscape) * standClearing(x, s, seed)
+      const coverage = woodlandCoverage(x, s, seed, landscape, true)
       const inside = coverage > to
       if (coverage < from || (inside && !under) || (thin > 1 && !under)) continue
       if (thin > 1 && (latticeValue(column, row, seed + 3907) + 1) * thin >= 2) continue

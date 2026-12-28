@@ -1,3 +1,4 @@
+import { cellKey } from './open-grid'
 import type { Leafage, Scene, Tone } from './scenes/scene'
 import { finished, type Steps } from './steps'
 import type { Season } from './world'
@@ -98,10 +99,6 @@ export const crowdSlices = { crowded: 24, evened: 400 }
 
 export function crowding(plants: Crowded) {
   return finished(crowdSteps(plants))
-}
-
-function cellKey(column: number, row: number) {
-  return (Math.imul(column, 65536) + row) | 0
 }
 
 function crowdAt(

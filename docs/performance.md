@@ -408,6 +408,20 @@ The frame loop keeps to a few rules that this script guards:
   (`trunk-index.ts`).
 - The parts of the car are placed once per frame, just before drawing.
 
+### Memory left behind
+
+The browser stops the page to clear memory that is no longer used. `scripts/drive-garbage.ts` drives
+with the same stand-in and clock, lists how many KB a frame each function leaves behind, by file and
+line, and then counts every clean-up of a longer drive with its length. The build needs source maps:
+
+```sh
+VITE_EXPOSE_VOYAGE=yes bun run --bun vite build --sourcemap
+bun scripts/drive-garbage.ts --root=dist/client --landscape=forest,jungle --warm=20 --seconds=30 --drive=180
+```
+
+`--whole` adds everything a function calls to its own share, and `--arrays` lists the typed arrays and
+where they are made. New land is built without a time limit here, so all of it is counted.
+
 ## Streaming while driving
 
 `scripts/stream-steps.ts` drives at 200 km/h with the same stand-in for WebGL and records every single

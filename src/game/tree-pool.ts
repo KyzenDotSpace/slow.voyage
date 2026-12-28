@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { BufferSwap } from './buffer-swap'
 import { type CrownCores, coredBands } from './crown-core'
 import { drawRank } from './draw-order'
+import { cellKey } from './open-grid'
 import { crownRun, ShadowCover, ShadowReach, shadowLayer } from './shadow-layer'
 import { leavesOnly } from './shrub-stems'
 import { finished, type Steps } from './steps'
@@ -57,7 +58,7 @@ const shelfRank = {
 export function passRank(pass: Shelf, bush: boolean): number {
   const rank = shelfRank[pass]
   if (pass === 'mirror' || pass === 'shade') return rank
-  return bush === (pass === 'far') ? rank + 0.5 : rank
+  return bush === (pass === 'far') ? rank + 5 : rank
 }
 
 export interface FarPlant {
@@ -80,7 +81,7 @@ export const passLayer: Record<Shelf, number> = {
 interface Cell {
   id: number
   source: Source
-  key: string
+  key: number
   box: THREE.Box3
   members: number[]
   revision: number
@@ -172,6 +173,19 @@ const lifted = {
   seats: [] as number[],
 }
 
+const laid = new Float32Array(16)
+
+function settle(into: THREE.TypedArray, slot: number, size: number) {
+  const at = slot * size
+  let changed = false
+  for (let k = 0; k < size; k++) {
+    if (Object.is(into[at + k], laid[k])) continue
+    into[at + k] = laid[k] as number
+    changed = true
+  }
+  return changed
+}
+
 function makeRoom(count: number) {
   if (lifted.keys.length >= count) return
   const size = 2 ** Math.ceil(Math.log2(count))
@@ -203,7 +217,7 @@ export function placeOf(
   return into
 }
 
-export type PlantCells = Map<string, { box: THREE.Box3; members: number[] }>
+export type PlantCells = Map<number, { box: THREE.Box3; members: number[] }>
 
 export interface ReadCells {
   cells: PlantCells
@@ -233,7 +247,10 @@ export function* gridSteps(
     mesh.getMatrixAt(index, instance)
     sphere.copy(shape).applyMatrix4(instance)
     sphere.center.add(place)
-    const key = `${Math.floor(sphere.center.x / treePooling.cell)}/${Math.floor(sphere.center.z / treePooling.cell)}`
+    const key = cellKey(
+      Math.floor(sphere.center.x / treePooling.cell),
+      Math.floor(sphere.center.z / treePooling.cell),
+    )
     let cell = cells.get(key)
     if (!cell) {
       cell = { box: new THREE.Box3(), members: [] }
@@ -260,7 +277,10 @@ export function* shadeSteps(
     mesh.getMatrixAt(index, instance)
     const x = (instance.elements[12] as number) + place.x
     const z = (instance.elements[14] as number) + place.z
-    const key = `${Math.floor(x / treePooling.shadeCell)}/${Math.floor(z / treePooling.shadeCell)}`
+    const key = cellKey(
+      Math.floor(x / treePooling.shadeCell),
+      Math.floor(z / treePooling.shadeCell),
+    )
     let cell = cells.get(key)
     if (!cell) {
       cell = { box: new THREE.Box3(), members: [] }
@@ -861,7 +881,7 @@ export class TreePool {
       const held = pool.held.get(cell)
       if (held) held.round = round
     }
-    for (const [cell, held] of pool.held) {
+    pool.held.forEach((held, cell) => {
       const kept = held.round === round ? cell.members.length : 0
       while (held.slots.length > kept) {
         const slot = held.slots.pop() as number
@@ -869,8 +889,8 @@ export class TreePool {
         pool.free.push(slot)
       }
       if (held.round !== round) pool.held.delete(cell)
-    }
-    pool.free.sort((a, b) => b - a)
+    })
+    if (pool.free.length > 1) pool.free.sort((a, b) => b - a)
   }
   private place(pool: Pool, cell: Cell) {
     let held = pool.held.get(cell)
@@ -892,36 +912,33 @@ export class TreePool {
     const dx = place.x - anchor.x
     const dy = place.y - anchor.y
     const dz = place.z - anchor.z
-    let changed = false
-    const put = (into: THREE.TypedArray, at: number, value: number) => {
-      const next = Math.fround(value)
-      if (Object.is(into[at], next)) return
-      into[at] = next
-      changed = true
-    }
-    for (const [seat, index] of cell.members.entries()) {
+    const { members } = cell
+    for (let seat = 0; seat < members.length; seat++) {
+      const index = members[seat] as number
       const known = held.slots[seat]
       const slot = known ?? pool.free.pop() ?? pool.owners.length
-      changed = known === undefined
+      let changed = known === undefined
       pool.owners[slot] = held
       pool.seats[slot] = seat
       held.slots[seat] = slot
       const read = index * 16
-      const write = slot * 16
-      for (let k = 0; k < 12; k++) put(matrices, write + k, from[read + k] as number)
-      put(matrices, write + 12, (from[read + 12] as number) + dx)
-      put(matrices, write + 13, (from[read + 13] as number) + dy)
-      put(matrices, write + 14, (from[read + 14] as number) + dz)
-      put(matrices, write + 15, from[read + 15] as number)
-      put(shifts, slot * 2, -dx)
-      put(shifts, slot * 2 + 1, -dz)
+      for (let k = 0; k < 16; k++) laid[k] = from[read + k] as number
+      laid[12] = (from[read + 12] as number) + dx
+      laid[13] = (from[read + 13] as number) + dy
+      laid[14] = (from[read + 14] as number) + dz
+      changed = settle(matrices, slot, 16) || changed
+      laid[0] = -dx
+      laid[1] = -dz
+      changed = settle(shifts, slot, 2) || changed
       if (tiles) {
-        put(tiles, slot * 2, across)
-        put(tiles, slot * 2 + 1, up)
+        laid[0] = across
+        laid[1] = up
+        changed = settle(tiles, slot, 2) || changed
       }
-      if (colors)
-        for (let k = 0; k < 3; k++)
-          put(colors, slot * 3 + k, tint ? (tint[index * 3 + k] as number) : 1)
+      if (colors) {
+        for (let k = 0; k < 3; k++) laid[k] = tint ? (tint[index * 3 + k] as number) : 1
+        changed = settle(colors, slot, 3) || changed
+      }
       if (changed) pool.dirty.push(slot)
     }
   }

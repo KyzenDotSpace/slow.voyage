@@ -4,7 +4,7 @@ import { type CrossingWorld, underRoof } from './crossings'
 import type { RoadUser } from './following'
 import { groundLayout } from './ground-grid'
 import type { OvertakePhase } from './overtake'
-import { guardrailAt, roadCoordinates, roadPoint } from './road'
+import { guardrailAt, roadCoordinates, roadDistance, roadPoint } from './road'
 import { type SceneryFootprint, tileFootprints } from './scenery-footprints'
 import { angleDifference, clamp, type World } from './world'
 
@@ -573,7 +573,7 @@ export function shotView(
   if (shot.kind === 'bumper') {
     const { bumper } = directing
     const spot = shotSpot(shot, car, world, body, later)
-    const offset = roadCoordinates(world, car.x, car.s).distance
+    const offset = roadDistance(world, car.x, car.s)
     const ahead = car.s + bumper.look * Math.sign(car.speed || 1)
     const point = roadPoint(world.road(ahead), ahead, offset)
     return { ...spot, tx: point.x, ty: point.y + 0.9, ts: point.s, fov: widen(bumper.fov, reach) }
@@ -896,7 +896,7 @@ export class Director {
     body: Footprint,
     aspect: number,
   ) {
-    const offset = roadCoordinates(world, subject.x, subject.s).distance
+    const offset = roadDistance(world, subject.x, subject.s)
     const want = this.want(shot.kind, aspect)
     const { cover } = directing
     let last: View | null = null
@@ -1053,7 +1053,7 @@ export class Director {
       const night = this.random() < 0.5 ? [track.front, track.rear] : [track.rear, track.front]
       const bearings = portrait ? [track.rear] : this.dark ? night : [track.side]
       const nearest = portrait || this.dark ? track.far : track.out
-      const offset = roadCoordinates(world, subject.x, subject.s).distance
+      const offset = roadDistance(world, subject.x, subject.s)
       const inward = (offset > 0 ? -1 : 1) as 1 | -1
       for (const bearing of bearings)
         for (const side of [inward, -inward as 1 | -1])
@@ -1127,7 +1127,7 @@ export class Director {
   ) {
     const anchor = shot.anchor
     if (!anchor) return false
-    const offset = roadCoordinates(world, subject.x, subject.s).distance
+    const offset = roadDistance(world, subject.x, subject.s)
     const want = this.want(shot.kind, aspect)
     const { cover } = directing
     let index = 0

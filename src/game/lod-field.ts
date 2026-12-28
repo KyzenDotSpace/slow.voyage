@@ -167,7 +167,7 @@ export class LodField<T> {
     const { show, build, cover } = showing
     this.lead(floor, ahead)
     const { early, earlyKeys, coverKeys } = this
-    for (const [key, tile] of this.tiles) {
+    this.tiles.forEach((tile, key) => {
       const shown = show.has(key)
       const close = this.guard > 0 && nodeDistance(tile.node, x, s, leaf) <= this.guard
       const amount = close ? (shown ? 1 : 0) : fadeToward(tile.amount, shown, step)
@@ -175,7 +175,7 @@ export class LodField<T> {
       tile.amount = amount
       if (shown || amount !== 0 || wantedKeys.has(key) || earlyKeys.has(key)) tile.idle = 0
       else if (++tile.idle > this.linger) this.remove(key, tile)
-    }
+    })
     for (const [key, build] of this.builds) {
       if (wantedKeys.has(key) || coverKeys.has(key) || earlyKeys.has(key)) continue
       if (this.securing.has(key) && nodeDistance(build.node, x, s, leaf) <= this.guard * 2) continue
@@ -326,11 +326,13 @@ export class LodField<T> {
     }
   }
 
-  *visible(level?: number) {
-    for (const key of this.shown) {
+  visible(level?: number) {
+    const tiles: Tile<T>[] = []
+    this.shown.forEach((key) => {
       const tile = this.tiles.get(key)
-      if (tile && (level === undefined || tile.node.level === level)) yield tile
-    }
+      if (tile && (level === undefined || tile.node.level === level)) tiles.push(tile)
+    })
+    return tiles
   }
 
   at(x: number, s: number, level = 0) {

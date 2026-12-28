@@ -87,8 +87,13 @@ test('the skyline reflection reaches the shader finite and drops out rather than
   expect(shader.fragmentShader).toContain(
     'outgoingLight += skylineSettled(skylineLight, skylineShade);',
   )
-  const draw = paint.onBeforeRender as (...args: unknown[]) => void
-  draw.call(paint, null, null, null, null, null, null)
+  const renderer = { info: { render: { frame: 0 } } }
+  const draw = () => {
+    renderer.info.render.frame++
+    const call = paint.onBeforeRender as (...args: unknown[]) => void
+    call.call(paint, renderer, null, null, null, null, null)
+  }
+  draw()
   const kept = Object.fromEntries(
     Object.entries(shader.uniforms)
       .filter(([name, uniform]) => name.startsWith('skyline') && !Array.isArray(uniform.value))
@@ -104,7 +109,7 @@ test('the skyline reflection reaches the shader finite and drops out rather than
       if (typeof uniform.value === 'number') uniform.value = bad
       else (uniform.value as THREE.Color).setRGB(bad, 0, bad)
     }
-    draw.call(paint, null, null, null, null, null, null)
+    draw()
     for (const [name, value] of Object.entries(kept)) {
       const now = shader.uniforms[name]?.value
       if (typeof value === 'number') expect(now).toBe(value)

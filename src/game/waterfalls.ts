@@ -3,7 +3,7 @@ import { fallRise, waterDrop } from './crag'
 import { garageAsked, garageResolved } from './garages'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { anchored } from './origin'
-import { roadCoordinates, roadPoint } from './road'
+import { roadCoordinates, roadDistance, roadPoint } from './road'
 import { finished, remember, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
@@ -116,7 +116,7 @@ function* traceSteps(
     const y = world.height(headX, headS)
     const slope = slopeAt(world, headX, headS)
     const grade = Math.hypot(slope.x, slope.s)
-    const offset = Math.abs(roadCoordinates(world, headX, headS).distance)
+    const offset = Math.abs(roadDistance(world, headX, headS))
     if (y < shoreHeight + 0.2 || offset < world.roadway.halfWidth + 10) break
     path.push({ x: headX, y, s: headS, steep: grade })
     gentle = grade < 0.16 ? gentle + 1 : 0
@@ -200,8 +200,7 @@ function* runoffSteps(
   for (let index = 0; index <= reach / step; index++) {
     if (index && index % probes === 0) yield
     if (headY < shoreHeight + 0.2) break
-    if (Math.abs(roadCoordinates(world, headX, headS).distance) < world.roadway.halfWidth + 10)
-      break
+    if (Math.abs(roadDistance(world, headX, headS)) < world.roadway.halfWidth + 10) break
     const slope = slopeAt(world, headX, headS)
     const grade = Math.hypot(slope.x, slope.s)
     path.push({ x: headX, y: headY, s: headS, steep: grade })

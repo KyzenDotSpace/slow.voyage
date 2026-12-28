@@ -125,8 +125,11 @@ export function steadySurface(material: THREE.Material) {
 
 export function steadyBeforeRender(material: THREE.Material, ...values: SteadyValues[]) {
   const before = material.onBeforeRender
-  material.onBeforeRender = function (...args) {
-    for (const value of values) value.steady()
-    before.apply(this, args)
+  let steadied = Number.NaN
+  material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+    const { frame } = renderer.info.render
+    if (frame !== steadied) for (const value of values) value.steady()
+    steadied = frame
+    before.call(this, renderer, scene, camera, geometry, object, group)
   }
 }

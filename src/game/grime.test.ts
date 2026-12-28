@@ -268,9 +268,12 @@ function compiled(material: THREE.MeshStandardMaterial) {
   return shader
 }
 
+const renderer = { info: { render: { frame: 0 } } }
+
 function draw(material: THREE.Material) {
+  renderer.info.render.frame++
   const call = material.onBeforeRender as (...args: unknown[]) => void
-  call.call(material, null, null, null, null, null, null)
+  call.call(material, renderer, null, null, null, null, null)
 }
 
 function finite(value: unknown) {

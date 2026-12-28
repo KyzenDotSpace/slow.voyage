@@ -181,3 +181,9 @@ export function roadCoordinates(
   into.distance = distance
   return into
 }
+
+const measured = new RoadFrame()
+
+export function roadDistance(world: Parameters<typeof roadCoordinates>[0], x: number, s: number) {
+  return roadCoordinates(world, x, s, undefined, measured).distance
+}

@@ -4,7 +4,8 @@ import { farmClearing } from './farmsteads'
 import { garageClearing } from './garages'
 import { landmarksBetween } from './landmarks'
 import { landscapeProfiles } from './landscapes'
-import { roadCoordinates } from './road'
+import { cellKey } from './open-grid'
+import { roadCoordinates, roadDistance } from './road'
 import { finished, mergeSteps, remember, type Steps } from './steps'
 import { random, shoreHeight, type World } from './world'
 
@@ -84,7 +85,7 @@ export interface Boat {
 
 const hulls = ['#f3f1ea', '#f3f1ea', '#20324a', '#8c2f2a', '#e4dccb'] as const
 
-let cached: { key: string; cells: Map<string, Village | null> } | null = null
+let cached: { key: string; cells: Map<number, Village | null> } | null = null
 
 function palette(world: World): ShorePalette | undefined {
   return landscapeProfiles[world.settings.landscape].harbours
@@ -297,15 +298,15 @@ function villageCells(world: World) {
 
 export function* villageSteps(world: World, column: number, row: number): Steps<Village | null> {
   const cells = villageCells(world)
-  const id = `${column}/${row}`
-  const known = cells.get(id)
+  const key = cellKey(column, row)
+  const known = cells.get(key)
   if (known !== undefined) return known
   const village = yield* plotSteps(world, column, row)
-  return remember(cells, id, village, shoreLayout.remembered)
+  return remember(cells, key, village, shoreLayout.remembered)
 }
 
 export function villageAt(world: World, column: number, row: number) {
-  const known = villageCells(world).get(`${column}/${row}`)
+  const known = villageCells(world).get(cellKey(column, row))
   return known === undefined ? finished(villageSteps(world, column, row)) : known
 }
 
@@ -410,7 +411,7 @@ export function* boatSteps(
       const s = (row + rng()) * boatCell
       if (x < left || x >= left + width || s < near || s >= near + length) continue
       if (!deep(world, x, s, shoreLayout.swing)) continue
-      if (Math.abs(roadCoordinates(world, x, s).distance) < boatNear) continue
+      if (Math.abs(roadDistance(world, x, s)) < boatNear) continue
       boats.push(makeBoat(x, s, rng))
     }
   for (const village of villagesIn(world, left - 200, near - 200, width + 400, length + 400))

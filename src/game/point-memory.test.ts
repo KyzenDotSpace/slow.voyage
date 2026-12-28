@@ -8,6 +8,7 @@ describe('road points are worked out once', () => {
     expect(memory.find(12.5, 'a')).toBe(-1)
     memory.numbers.set([3, 4], memory.claim(12.5))
     const known = memory.find(12.5, 'a')
+    expect(memory.place(known)).toBe(12.5)
     expect([...memory.numbers.subarray(known, known + 2)]).toEqual([3, 4])
     expect(memory.find(12.5, 'b')).toBe(-1)
   })

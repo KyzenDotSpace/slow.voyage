@@ -32,7 +32,7 @@ import {
   type Trail,
   threatened,
 } from './reactions'
-import { guardrailAt, roadPoint } from './road'
+import { guardrailAt, RoadPose, roadPoint } from './road'
 import { chevronPanel, chevronSpots, roadsideLayout } from './roadside'
 import { sendFirst } from './send-first'
 import { villageClearing } from './shores'
@@ -689,6 +689,8 @@ export function stroll(travelled: number) {
   }
 }
 
+const underfoot = new RoadPose()
+
 export function placeMember(
   world: World,
   plan: Plan,
@@ -733,7 +735,7 @@ export function placeMember(
     const travelled = time * member.pace + member.phase + surge
     const walk = stroll(travelled - member.along)
     const s = plan.base + 8 + walk.along
-    const road = world.road(s)
+    const road = world.road(s, underfoot)
     const out =
       member.across +
       walk.out +
@@ -774,8 +776,7 @@ export function placeMember(
     }
   }
   const s = plan.base + member.along
-  const road = world.road(s)
-  const home = roadPoint(road, s, plan.side * member.across)
+  const home = roadPoint(world.road(s, underfoot), s, plan.side * member.across)
   const path = wander(member, time)
   const x = home.x + path.x
   const along = home.s + path.s
@@ -1023,14 +1024,14 @@ export class Life {
         Math.ceil(this.wall / lifeLayout.slot),
       )
       const last = Math.floor((car.s + lifeLayout.ahead) / lifeLayout.slot)
-      for (const [slot, plan] of this.plans) {
-        if (slot >= first - 4 && slot <= last + 4) continue
+      this.plans.forEach((plan, slot) => {
+        if (slot >= first - 4 && slot <= last + 4) return
         this.plans.delete(slot)
         for (const member of plan?.members ?? []) {
           this.fates.delete(member)
           this.trails.delete(member)
         }
-      }
+      })
       for (let slot = first; slot <= last; slot++) {
         let plan = this.plans.get(slot)
         if (plan === undefined) plan = this.settlePlan(slot, settings.life)
@@ -1065,16 +1066,16 @@ export class Life {
               radius: reach,
               top: spot.y + creatureStature[member.kind] * member.scale,
             }
-            const ensure = () => {
-              if (!fate) {
-                fate = freshFate()
-                this.fates.set(member, fate)
-              }
-              return fate
-            }
             const wits = reactionLayout.notice * (0.5 + hashed(Math.floor(member.phase * 53), 5))
             if (struck(car, who)) {
-              ensure().fallen = fall(car, spot.x, spot.s, spot.yaw, time, bulky(member.kind))
+              this.fateOf(member).fallen = fall(
+                car,
+                spot.x,
+                spot.s,
+                spot.yaw,
+                time,
+                bulky(member.kind),
+              )
               this.knocks.push({
                 kind: member.kind,
                 x: spot.x,
@@ -1086,10 +1087,13 @@ export class Life {
             } else {
               let fresh = false
               if (horn && near < reactionLayout.horn)
-                fresh = alarm(ensure(), time, reactionLayout.fleeTime, wits * 1.6) || fresh
+                fresh =
+                  alarm(this.fateOf(member), time, reactionLayout.fleeTime, wits * 1.6) || fresh
               if (scare && Math.hypot(spot.x - scare.x, spot.s - scare.s) < reactionLayout.alarm)
-                fresh = alarm(ensure(), time, reactionLayout.alarmTime, wits * 2.2) || fresh
-              if (threatened(car, who)) alarm(ensure(), time, reactionLayout.dodgeTime, wits)
+                fresh =
+                  alarm(this.fateOf(member), time, reactionLayout.alarmTime, wits * 2.2) || fresh
+              if (threatened(car, who))
+                alarm(this.fateOf(member), time, reactionLayout.dodgeTime, wits)
               if (fresh && member.kind === 'person')
                 this.startled.push({
                   voice: voiceOf(member.phase),
@@ -1098,6 +1102,7 @@ export class Life {
                   s: spot.s,
                 })
             }
+            fate = this.fates.get(member)
           }
           if (fate?.fallen) {
             const down = fallenPose(fate.fallen, time)
@@ -1208,8 +1213,10 @@ export class Life {
             )
           }
           troupe.gait.setXYZW(index, spot.step, spot.stride, spot.graze * 0.95, 0)
-          for (const [slotIndex, tint] of member.tints.entries())
-            troupe.tints[slotIndex]?.setXYZ(index, tint.r, tint.g, tint.b)
+          for (let at = 0; at < member.tints.length; at++) {
+            const { r, g, b } = member.tints[at] as THREE.Color
+            troupe.tints[at]?.setXYZ(index, r, g, b)
+          }
         }
       }
       this.foresee(first, last, settings.life, daytime && calm)
@@ -1219,16 +1226,23 @@ export class Life {
     sendFirst(this.shade.instanceMatrix, this.shade.count)
     this.stain.count = stained
     sendFirst(this.stain.instanceMatrix, stained)
-    for (const [kind, troupe] of this.troupes) {
+    this.troupes.forEach((troupe, kind) => {
       const count = counts.get(kind) ?? 0
       troupe.mesh.count = count
       sendFirst(troupe.mesh.instanceMatrix, count)
       sendFirst(troupe.gait, count)
       for (const tint of troupe.tints) sendFirst(tint, count)
-    }
+    })
   }
   private outside(plan: Plan, fair: boolean) {
     return fair || !(plan.walkers || plan.activity === 'tend')
+  }
+  private fateOf(member: Member) {
+    const known = this.fates.get(member)
+    if (known) return known
+    const fate = freshFate()
+    this.fates.set(member, fate)
+    return fate
   }
   private settlePlan(slot: number, level: LifeLevel) {
     const steps = this.ahead?.slot === slot ? this.ahead.steps : planSteps(this.world, slot, level)

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { ascending } from './draw-order'
 
 interface Held {
   visible: boolean
@@ -25,11 +26,6 @@ interface Inner {
   _colorsTexture: THREE.DataTexture | null
 }
 
-interface Entry {
-  id: number
-  depth: number
-}
-
 const local = new THREE.Matrix4()
 const pose = new THREE.Matrix4()
 const clip = new THREE.Matrix4()
@@ -39,8 +35,11 @@ const eye = new THREE.Vector3()
 const forward = new THREE.Vector3()
 const values = new Float32Array(16)
 
-const nearest = (a: Entry, b: Entry) => a.depth - b.depth
-const farthest = (a: Entry, b: Entry) => b.depth - a.depth
+const depths: number[] = []
+
+const depthOf = (id: number) => depths[id] as number
+const nearest = (a: number, b: number) => ascending(depthOf(a), depthOf(b))
+const farthest = (a: number, b: number) => nearest(b, a)
 
 function kept(array: ArrayLike<number>, start: number, count: number) {
   for (let index = 0; index < count; index++)
@@ -54,8 +53,7 @@ export class ListedBatch extends THREE.BatchedMesh {
   private seen = 0
   private moved = true
   private aimed = new THREE.Matrix4()
-  private pool: Entry[] = []
-  private shown: Entry[] = []
+  private shown: number[] = []
   private balls: number[] = []
   private known: (THREE.Sphere | null)[] = []
   private turn = 0
@@ -129,12 +127,12 @@ export class ListedBatch extends THREE.BatchedMesh {
     this.aim(camera)
     this.aimed.copy(clip)
     this.moved = false
-    const { inner, pool, shown } = this
+    const { inner, shown } = this
     const held = inner._instanceInfo
     local.copy(this.matrixWorld).invert()
     eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(local)
     forward.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(local)
-    shown.length = 0
+    let seen = 0
     const { balls, turns } = this
     const turn = ++this.turn
     let apart = 0
@@ -145,19 +143,14 @@ export class ListedBatch extends THREE.BatchedMesh {
         apart++
         continue
       }
-      let entry = pool[shown.length]
-      if (!entry) {
-        entry = { id, depth: 0 }
-        pool.push(entry)
-      }
-      entry.id = id
-      entry.depth =
+      depths[id] =
         ((balls[id * 4] as number) - eye.x) * forward.x +
         ((balls[id * 4 + 1] as number) - eye.y) * forward.y +
         ((balls[id * 4 + 2] as number) - eye.z) * forward.z
       turns[id] = turn
-      shown.push(entry)
+      shown[seen++] = id
     }
+    shown.length = seen
     shown.sort(transparent ? farthest : nearest)
     const texture = inner._indirectTexture
     const list = texture.image.data as Uint32Array
@@ -167,11 +160,11 @@ export class ListedBatch extends THREE.BatchedMesh {
       list[at] = id
       changed = true
     }
-    for (let at = 0; at < shown.length; at++) put(at, (shown[at] as Entry).id)
-    this.seen = shown.length
-    this.listed = shown.length + apart
+    for (let at = 0; at < seen; at++) put(at, shown[at] as number)
+    this.seen = seen
+    this.listed = seen + apart
     if (apart) {
-      let at = shown.length
+      let at = seen
       for (let id = 0; id < held.length; id++) {
         const { visible, active } = held[id] as Held
         if (visible && active && turns[id] !== turn) put(at++, id)

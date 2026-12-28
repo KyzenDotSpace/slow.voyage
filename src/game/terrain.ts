@@ -108,7 +108,7 @@ import {
 } from './palms'
 import { homesteadSteps } from './parked'
 import { carFrame, type Driver } from './reactions'
-import { roadCoordinates, roadLayout, roadPoint } from './road'
+import { RoadPose, roadDistance, roadLayout, roadPoint } from './road'
 import { roadStrip, roadStripSteps } from './road-mesh'
 import { fieldDiscs, signAtlas, signBack, signBoards, signSilhouette } from './road-signs'
 import { creepLook, RoadSurface, retroreflective } from './road-surface'
@@ -288,7 +288,7 @@ export const tileStreaming = {
 interface PlacedStones {
   list: Boulder[]
   seats: Map<Boulder, StoneSeat>
-  shown?: string
+  shown?: 'none' | 'fixed' | 'all'
   ready?: { fixed: PreparedStones; loose: PreparedStones }
   held: { fixed?: () => void; loose?: () => void }
 }
@@ -317,6 +317,7 @@ export function brushKept(soft: Pick<Soft, 'kind' | 'radius'>, carMass: number) 
 }
 
 const pressed = new THREE.Vector3(1.2, 0.16, 1.2)
+const grassRoad = new RoadPose()
 
 function bush(
   mesh: THREE.InstancedMesh,
@@ -1379,11 +1380,11 @@ export class Terrain {
         d =
           (rng() > 0.5 ? 1 : -1) *
           (halfWidth + roadLayout.shoulder + 0.15 + vergeStart(s) + rng() ** 2.2 * (23 - widening))
-      const road = this.world.road(s)
+      const road = this.world.road(s, grassRoad)
       const x = road.x + d
       if (keptClear(this.world, x, s)) continue
       if (patches && rng() > patchiness(this.world, x, s, patches)) continue
-      const roadsideDistance = Math.abs(roadCoordinates(this.world, x, s).distance)
+      const roadsideDistance = Math.abs(roadDistance(this.world, x, s))
       if (roadsideDistance < halfWidth + roadLayout.shoulder) continue
       const elevation = groundSurface.sample(x, s)
       if (elevation < 0.3 || groundSurface.normal.y < 0.65) continue
@@ -1485,12 +1486,14 @@ export class Terrain {
     const rowsFor = (id: number) =>
       this.software && (id < near || id > far) ? groundLayout.distantRows : groundLayout.fullRows
     const outside = (id: number) => id < first || id > current + ahead
-    for (const [id, group] of this.tiles) if (outside(id)) this.removeTile(id, group)
-    for (const [id, build] of this.builds)
-      if (outside(id)) {
-        this.disposeGroup(build.group)
-        this.builds.delete(id)
-      }
+    this.tiles.forEach((group, id) => {
+      if (outside(id)) this.removeTile(id, group)
+    })
+    this.builds.forEach((build, id) => {
+      if (!outside(id)) return
+      this.disposeGroup(build.group)
+      this.builds.delete(id)
+    })
     let missing = 0
     for (let id = first; id <= current + ahead; id++)
       if (!this.tiles.has(id) && !this.builds.has(id)) missing++
@@ -1546,7 +1549,7 @@ export class Terrain {
     const settling =
       moved || this.rebuilding ? Number.POSITIVE_INFINITY : tileStreaming.settleBudget
     const settleBy = performance.now() + settling
-    for (const [id, group] of this.tiles) {
+    this.tiles.forEach((group, id) => {
       if (performance.now() <= settleBy)
         this.settleStones(id, group, s - current * groundLayout.tileLength)
       const gap = id - current
@@ -1627,7 +1630,7 @@ export class Terrain {
         grass.visible =
           id * groundLayout.tileLength < cameraS + grassViewDistance.end &&
           (id + 1) * groundLayout.tileLength > cameraS - grassViewDistance.end
-    }
+    })
     this.meadow?.update(x, s)
     this.boulders?.follow(s)
     let from = current
@@ -1832,7 +1835,7 @@ export class Terrain {
   private carpeted(x: number, s: number) {
     const { from, to } = tilesUnder(s, s, groundLayout.tileLength)
     for (let id = from; id <= to; id++) if (!this.tiles.has(id)) return false
-    return Math.abs(roadCoordinates(this.world, x, s).distance) < groundLayout.reach / 2
+    return Math.abs(roadDistance(this.world, x, s)) < groundLayout.reach / 2
   }
   urgentAt() {
     const at: number[] = []
@@ -1925,7 +1928,8 @@ export class Terrain {
     if (!stones || !this.boulders) return null
     const gap = id - this.current
     const low = this.quality === 'low'
-    const shown = `${stoneShowing(gap, low) !== null}/${looseShowing(gap, low, into)}`
+    const shown =
+      stoneShowing(gap, low) === null ? 'none' : looseShowing(gap, low, into) ? 'all' : 'fixed'
     return stones.shown === shown && group.userData.loaded === this.boulders.revision ? null : shown
   }
   *stoneSteps(id: number, group: THREE.Group, into: number = looseTrail): Steps<void> {

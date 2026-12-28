@@ -1,5 +1,5 @@
 import { trunkRadius } from './collision'
-import { type RoadSample, type Roadway, roadCoordinates, roadLayout } from './road'
+import { type RoadSample, type Roadway, roadDistance, roadLayout } from './road'
 
 export const roadClearance = { margin: 0.3, headroom: 4.5, crownBase: 0.3 } as const
 
@@ -17,7 +17,7 @@ export function roadsideNearest(roadway: Roadway, reach: number) {
 }
 
 export function roadGap(world: RoadWorld, x: number, s: number, reach: number) {
-  return Math.abs(roadCoordinates(world, x, s).distance) - reach - drivableEdge(world.roadway)
+  return Math.abs(roadDistance(world, x, s)) - reach - drivableEdge(world.roadway)
 }
 
 export function clearOfRoad(world: RoadWorld, x: number, s: number, reach: number) {

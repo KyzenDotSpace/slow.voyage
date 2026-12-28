@@ -402,7 +402,7 @@ export class Cast implements Stage {
   }
   cull(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) {
     this.sight.aim(camera, sun)
-    for (const [template, pool] of this.actors) {
+    this.actors.forEach((pool, template) => {
       const used = this.used.get(template) ?? 0
       const crowd = this.crowds.get(template)
       crowd?.begin()
@@ -419,22 +419,24 @@ export class Cast implements Stage {
         if (root.visible) crowd?.add(index, actor.step, root.position, distance, seen, shaded)
       }
       crowd?.end()
-    }
+    })
   }
   send(renderer: Pick<THREE.WebGLRenderer, 'initTexture'>) {
     if (!this.group.visible) return
-    for (const [template, crowd] of this.crowds)
-      if (this.write(template)) renderer.initTexture(crowd.texture)
+    this.crowds.forEach((crowd, template) => {
+      if (this.write(template, crowd)) renderer.initTexture(crowd.texture)
+    })
   }
   get crowded() {
     return [...this.crowds.values()].map(({ group }) => group)
   }
-  private write(template: Template) {
-    const crowd = this.crowds.get(template)
+  private write(template: Template, crowd: Crowd) {
+    const pool = this.actors.get(template) ?? []
     let fresh = false
-    for (const [row, actor] of (this.actors.get(template) ?? []).entries()) {
+    for (let row = 0; row < pool.length; row++) {
+      const actor = pool[row] as Actor
       const { skeleton } = actor
-      if (!crowd || !skeleton || !actor.stale || !actor.root.visible) continue
+      if (!skeleton || !actor.stale || !actor.root.visible) continue
       actor.stale = false
       fresh = true
       crowd.write(row, actor.tones, (into, at) => poseBones(skeleton, into, at))
@@ -587,7 +589,7 @@ export class Cast implements Stage {
     const source = this.crowds.has(template) ? null : skinnedPart(template.scene)
     if (!source) return
     const crowd = new Crowd(source, this.depth)
-    crowd.settle = () => void this.write(template)
+    crowd.settle = () => void this.write(template, crowd)
     this.crowds.set(template, crowd)
     this.group.add(crowd.group)
   }
@@ -713,7 +715,7 @@ export class Cast implements Stage {
     }
   }
   end() {
-    for (const [template, pool] of this.actors) {
+    this.actors.forEach((pool, template) => {
       const used = this.used.get(template) ?? 0
       for (let index = used; index < pool.length; index++) {
         const actor = pool[index]
@@ -726,7 +728,7 @@ export class Cast implements Stage {
         pool.pop()
         this.retire(last)
       }
-    }
+    })
   }
   private retire(actor: Actor) {
     actor.mixer.stopAllAction()

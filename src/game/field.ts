@@ -19,20 +19,25 @@ export function smoothStep(value: number) {
   return value * value * value * (value * (value * 6 - 15) + 10)
 }
 
-export function fault(x: number, s: number, seed: number) {
+const spot = new Float64Array(3)
+
+function faultAtSpot(seed: number) {
+  const x = spot[0] as number
+  const s = spot[1] as number
   const i = Math.floor(x)
   const j = Math.floor(s)
   const u = smoothStep(x - i)
   const v = smoothStep(s - j)
   const a = latticeValue(i, j, seed) * (1 - u) + latticeValue(i + 1, j, seed) * u
   const b = latticeValue(i, j + 1, seed) * (1 - u) + latticeValue(i + 1, j + 1, seed) * u
-  return a + (b - a) * v
+  spot[2] = a + (b - a) * v
 }
 
-const spot = new Float64Array(3)
-
-function faultAtSpot(seed: number) {
-  spot[2] = fault(spot[0] as number, spot[1] as number, seed)
+export function fault(x: number, s: number, seed: number) {
+  spot[0] = x
+  spot[1] = s
+  faultAtSpot(seed)
+  return spot[2] as number
 }
 
 export function drainage(x: number, s: number, seed: number) {

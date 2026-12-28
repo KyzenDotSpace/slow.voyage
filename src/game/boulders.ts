@@ -17,7 +17,7 @@ import {
 } from './lean-plants'
 import { lightened, simplifierReady } from './light-model'
 import { nextOrigin } from './origin'
-import { roadCoordinates, roadPoint } from './road'
+import { RoadPose, roadDistance, roadPoint } from './road'
 import { clearOfRoad, stoneReach } from './road-clearance'
 import {
   type FloraGroup,
@@ -703,6 +703,8 @@ function rooted(
   }
 }
 
+const beside = new RoadPose()
+
 function* sitePlants(
   world: World,
   start: number,
@@ -729,7 +731,7 @@ function* sitePlants(
     const side = rng() > 0.5 ? 1 : -1
     const reach = nearest + rng() ** bias * (farthest - nearest)
     if (group.clumped) {
-      const centre = roadPoint(world.road(s), s, side * reach)
+      const centre = roadPoint(world.road(s, beside), s, side * reach)
       const favour = thicket(world, centre.x, centre.s)
       if (rng() > favour) continue
       for (const member of clump(rng, favour)) {
@@ -739,7 +741,7 @@ function* sitePlants(
         if (!spec) continue
         const along = s + member.along
         const across = Math.min(farthest, Math.max(nearest, reach + member.across))
-        const point = roadPoint(world.road(along), along, side * across)
+        const point = roadPoint(world.road(along, beside), along, side * across)
         const size = spec.size[0] + member.growth * (spec.size[1] - spec.size[0])
         const plant = rooted(world, group, kind, spec, point, size, rng)
         if (plant) list.push(plant)
@@ -753,7 +755,7 @@ function* sitePlants(
     const [least, most] = spec?.size ?? [1, 1]
     const growth = rng()
     if (!spec) continue
-    const point = roadPoint(world.road(s), s, side * reach)
+    const point = roadPoint(world.road(s, beside), s, side * reach)
     let vigor = 1
     if (group.patchSize) {
       const across = point.x / group.patchSize
@@ -859,7 +861,7 @@ function* farSites(
       const growth = rng()
       const yaw = rng() * Math.PI * 2
       const spec = kinds[kind]
-      if (!spec || Math.abs(x - world.road(s).x) < clear) continue
+      if (!spec || Math.abs(x - world.lateral(s).x) < clear) continue
       const surface = world.surface(x, s)
       const size = spec.size[0] + growth * (spec.size[1] - spec.size[0])
       if (!onDryLand(world, x, s, spec.rock ? 0 : size * boulderLayout.plantReach)) continue
@@ -954,7 +956,7 @@ export function* boulderSteps(
     const spec = kinds[kind]
     const [least, most] = spec?.size ?? [1, 1]
     const size = least + rng() ** 1.5 * (most - least)
-    const point = roadPoint(world.road(s), s, side * reach)
+    const point = roadPoint(world.road(s, beside), s, side * reach)
     if (world.height(point.x, point.s) < shoreHeight + 0.3) continue
     if (world.surface(point.x, point.s).onRoad) continue
     list.push({
@@ -976,7 +978,7 @@ export function* boulderSteps(
       const x = point.x + Math.cos(angle) * apart
       const along = point.s + Math.sin(angle) * apart
       if (world.height(x, along) < shoreHeight + 0.3 || world.surface(x, along).onRoad) continue
-      if (Math.abs(roadCoordinates(world, x, along).distance) < nearest - 1) continue
+      if (Math.abs(roadDistance(world, x, along)) < nearest - 1) continue
       list.push({
         kind: pebble,
         x,
