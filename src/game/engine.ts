@@ -158,7 +158,14 @@ import { CarPhysics, type Input, type Telemetry } from './physics'
 import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
 import { ProgramKeeper } from './program-keeper'
-import { holdPlan, type Level, QualityHold, quantizedScale, rampScale } from './quality-hold'
+import {
+  holdPlan,
+  type Level,
+  probesOn,
+  QualityHold,
+  quantizedScale,
+  rampScale,
+} from './quality-hold'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { hideUnlit, probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
@@ -2102,15 +2109,11 @@ export class RoadEngine {
   probe() {
     const context = this.renderer.getContext()
     const pixel = new Uint8Array(4)
-    const best = { total: Number.POSITIVE_INFINITY, waited: 0 }
+    const best = { total: Number.POSITIVE_INFINITY, waited: 0, frames: 0 }
     const opened = performance.now()
-    for (
-      let frame = 0;
-      frame < holdPlan.probes && best.total > holdPlan.slow * holdPlan.sure;
-      frame++
-    ) {
+    while (probesOn(best.frames, performance.now() - opened, best.total)) {
       const before = performance.now()
-      if (frame > 1 && before - opened > holdPlan.probeCap) break
+      best.frames++
       this.drawScene()
       const drawn = performance.now()
       this.renderer.setRenderTarget(null)
