@@ -1,0 +1,1396 @@
+diff --git a/src/game/cinema.ts b/src/game/cinema.ts
+index ec8cc7c..c5d0629 100644
+--- a/src/game/cinema.ts
++++ b/src/game/cinema.ts
+@@ -2,22 +2,21 @@ import * as THREE from 'three'
+ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+ import { type AtmosphereProfile, openAir } from './atmosphere'
+ import { ExposureMeter, exposureChunk } from './exposure'
+-import { dayLook, goldenAmount, gradeLut, rainShare } from './grade'
+ import {
+-  CloudField,
+-  type Draw,
+-  filmStripChunk,
+-  filmStripTexture,
+-  leanRainChunk,
+-  screenChunk,
+-  ToneTable,
+-  toneTableChunk,
+-} from './last-pass'
++  dayChunk,
++  dayLook,
++  goldenAmount,
++  goldenChunk,
++  gradeChunk,
++  gradeLut,
++  nightChunk,
++  rainShare,
++} from './grade'
+ import { lensChunk, lensLook, lensVertex, sunOnScreen } from './lens'
+-import { lensBendAt, RainPane } from './rain-pane'
++import { lensBendAt, lensRainChunk, RainPane } from './rain-pane'
+ import { ShaftMarch, shaftLook, shaftRise } from './shafts'
+ import { expose, Shutter, shutterUniforms } from './shutter'
+-import { skyChunk, skyLook, skyUniforms } from './sky'
++import { skyChunk, skyUniforms } from './sky'
+ 
+ export const mirrorTrace = {
+   steps: 24,
+@@ -75,16 +74,15 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
+     float distant = smoothstep(36.0, 180.0, reach);
+     float stride = clamp(reach * 0.016, 0.18, 9.0);
+     float travelled = stride * (0.35 + 0.3 * grain(gl_FragCoord.xy));
+-    vec4 clipFrom = projection * vec4(origin, 1.0);
+-    vec4 clipAlong = projection * vec4(bounce, 0.0);
+     for (int index = 0; index < ${mirrorTrace.steps}; index++) {
+       float last = travelled;
+       travelled += stride;
+-      vec4 clip = clipFrom + clipAlong * travelled;
++      vec3 point = origin + bounce * travelled;
++      vec4 clip = projection * vec4(point, 1.0);
+       if (clip.w <= 0.0) break;
+       vec2 spot = clip.xy / clip.w * 0.5 + 0.5;
+       if (spot.x < 0.0 || spot.x > 1.0 || spot.y < 0.0 || spot.y > 1.0) break;
+-      float gap = viewDepth(${sceneDepth('spot')}) - (origin.z + bounce.z * travelled);
++      float gap = viewDepth(${sceneDepth('spot')}) - point.z;
+       float span = stride;
+       stride *= ${mirrorTrace.growth.toFixed(2)};
+       if (gap <= 0.0) continue;
+@@ -94,9 +92,10 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
+       float hitGap = gap;
+       for (int refine = 0; refine < ${mirrorTrace.refine}; refine++) {
+         float middle = (near + far) * 0.5;
+-        vec4 probeClip = clipFrom + clipAlong * middle;
++        vec3 probe = origin + bounce * middle;
++        vec4 probeClip = projection * vec4(probe, 1.0);
+         vec2 probeSpot = probeClip.xy / probeClip.w * 0.5 + 0.5;
+-        float probeGap = viewDepth(${sceneDepth('probeSpot')}) - (origin.z + bounce.z * middle);
++        float probeGap = viewDepth(${sceneDepth('probeSpot')}) - probe.z;
+         if (probeGap > 0.0) {
+           far = middle;
+           hitSpot = probeSpot;
+@@ -117,7 +116,7 @@ export function reflectionTrace(buffer: string, depth: string, uv: string, sampl
+       if (dot(face, hitPoint) > 0.0) face = -face;
+       if (dot(face, bounce) > ${mirrorTrace.facing.toFixed(2)}) break;
+       vec2 border = smoothstep(vec2(0.0), vec2(0.08), hitSpot) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), hitSpot));
+-      vec4 aheadClip = clipFrom + clipAlong * (travelled + 1.0);
++      vec4 aheadClip = projection * vec4(origin + bounce * (travelled + 1.0), 1.0);
+       vec2 along = aheadClip.w > 0.0 ? aheadClip.xy / aheadClip.w * 0.5 + 0.5 - hitSpot : vec2(0.0, 1.0);
+       along = normalize(along + vec2(0.0, 1e-5));
+       float rough = 1.0 - mirror * 0.85;
+@@ -181,50 +180,12 @@ export function mistFor(amount: number, landscape: string) {
+   return (mistLook.dry as readonly string[]).includes(landscape) ? 0 : amount
+ }
+ 
+-function lobeFall(g: number) {
+-  return (1 + g * g).toFixed(4)
+-}
+-
+-function lobeShare(g: number, share: number) {
+-  return (Number(((share * (1 - g) ** 3) / (1 - g * g)).toFixed(5)) * (1 - g * g)).toFixed(9)
+-}
+-
+ function lobe(g: number, share: number) {
+   const scale = (share * (1 - g) ** 3) / (1 - g * g)
+   return `${scale.toFixed(5)} * ${(1 - g * g).toFixed(4)} / pow(${(1 + g * g).toFixed(4)} - ${(2 * g).toFixed(3)} * cosine, 1.5)`
+ }
+ 
+-export const cloudOctaves = `  float total = airNoise(p) * 0.5;
+-  p = turn * p * 2.03;
+-  total += airNoise(p) * 0.25;
+-  p = turn * p * 2.01;
+-  total += airNoise(p) * 0.125;
+-  total /= 0.875;`
+-
+-const cloudTurn = '  const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);'
+-
+-const airNoiseChunk = `float airHash(vec2 p) {
+-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+-}
+-float airNoise(vec2 p) {
+-  vec2 cell = floor(p);
+-  vec2 fraction = fract(p);
+-  fraction = fraction * fraction * (3.0 - 2.0 * fraction);
+-  return mix(
+-    mix(airHash(cell), airHash(cell + vec2(1.0, 0.0)), fraction.x),
+-    mix(airHash(cell + vec2(0.0, 1.0)), airHash(cell + vec2(1.0, 1.0)), fraction.x),
+-    fraction.y
+-  );
+-}`
+-
+-export const cloudFieldChunk = `${airNoiseChunk}
+-float cloudMass(vec2 p) {
+-${cloudTurn}
+-${cloudOctaves}
+-  return total;
+-}`
+-
+-const airUniforms = `
++export const airChunk = `
+ uniform vec3 sunDirection;
+ uniform vec3 sunColor;
+ uniform vec3 hazeColor;
+@@ -237,26 +198,29 @@ uniform float airDensity;
+ uniform float airFalloff;
+ uniform float valleyHaze;
+ ${skyChunk}
+-uniform vec3 cloudShadow;`
+-
+-const mistChunk = `vec3 mistLight(vec3 color, vec3 world, vec3 eye, float reach, vec3 airColor, float amount, float sea) {
+-  if (mistBank <= 0.0 || amount <= 0.0) return color;
+-  float mistFrom = max(eye.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
+-  float mistTo = max(world.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
+-  float mistRise = mistTo - mistFrom;
+-  float mistLayer = abs(mistRise) > 1e-3 ? (exp(-mistFrom) - exp(-mistTo)) / mistRise : exp(-mistFrom);
+-  float mistPatch = mix(1.0 - ${mistLook.patchShare.toFixed(2)}, 1.0, airNoise(world.xz * ${mistLook.patch.toFixed(6)} + vec2(cloudShadow.z * 0.004, 0.0)));
+-  float mistReach = smoothstep(${mistLook.near.toFixed(1)}, ${(mistLook.near + mistLook.ramp).toFixed(1)}, reach) * max(reach - ${mistLook.near.toFixed(1)}, 0.0);
+-  float mist = 1.0 - exp(-${mistLook.density.toFixed(5)} * mistBank * mistReach * mistLayer * mistPatch);
+-  return mix(color, airColor * mix(${mistLook.lift.toFixed(2)}, ${mistLook.seaLift.toFixed(2)}, sea), min(mist, mix(${mistLook.ceiling.toFixed(2)}, ${mistLook.seaCeiling.toFixed(2)}, sea)) * amount);
+-}`
+-
+-export const airChunk = `${airUniforms}
+-${airNoiseChunk}
++uniform vec3 cloudShadow;
++float airHash(vec2 p) {
++  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
++}
++float airNoise(vec2 p) {
++  vec2 cell = floor(p);
++  vec2 fraction = fract(p);
++  fraction = fraction * fraction * (3.0 - 2.0 * fraction);
++  return mix(
++    mix(airHash(cell), airHash(cell + vec2(1.0, 0.0)), fraction.x),
++    mix(airHash(cell + vec2(0.0, 1.0)), airHash(cell + vec2(1.0, 1.0)), fraction.x),
++    fraction.y
++  );
++}
+ float cloudCover(vec2 ground) {
+   vec2 p = ground * ${airLook.cloudScale.toFixed(6)} + vec2(cloudShadow.z * 0.0016, cloudShadow.z * 0.0006) * 0.6;
+-${cloudTurn}
+-${cloudOctaves}
++  const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
++  float total = airNoise(p) * 0.5;
++  p = turn * p * 2.03;
++  total += airNoise(p) * 0.25;
++  p = turn * p * 2.01;
++  total += airNoise(p) * 0.125;
++  total /= 0.875;
+   float cut = mix(0.79, 0.28, cloudShadow.x);
+   return smoothstep(cut - 0.04, cut + ${airLook.cloudSoft.toFixed(2)}, total);
+ }
+@@ -274,7 +238,17 @@ vec3 closureLight(vec3 color, vec3 view) {
+   if (gone <= 0.0) return color;
+   return mix(color, skyColor(normalize(point - eye)), gone);
+ }
+-${mistChunk}
++vec3 mistLight(vec3 color, vec3 world, vec3 eye, float reach, vec3 airColor, float amount, float sea) {
++  if (mistBank <= 0.0 || amount <= 0.0) return color;
++  float mistFrom = max(eye.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
++  float mistTo = max(world.y - ${mistLook.top.toFixed(1)}, 0.0) / ${mistLook.fall.toFixed(1)};
++  float mistRise = mistTo - mistFrom;
++  float mistLayer = abs(mistRise) > 1e-3 ? (exp(-mistFrom) - exp(-mistTo)) / mistRise : exp(-mistFrom);
++  float mistPatch = mix(1.0 - ${mistLook.patchShare.toFixed(2)}, 1.0, airNoise(world.xz * ${mistLook.patch.toFixed(6)} + vec2(cloudShadow.z * 0.004, 0.0)));
++  float mistReach = smoothstep(${mistLook.near.toFixed(1)}, ${(mistLook.near + mistLook.ramp).toFixed(1)}, reach) * max(reach - ${mistLook.near.toFixed(1)}, 0.0);
++  float mist = 1.0 - exp(-${mistLook.density.toFixed(5)} * mistBank * mistReach * mistLayer * mistPatch);
++  return mix(color, airColor * mix(${mistLook.lift.toFixed(2)}, ${mistLook.seaLift.toFixed(2)}, sea), min(mist, mix(${mistLook.ceiling.toFixed(2)}, ${mistLook.seaCeiling.toFixed(2)}, sea)) * amount);
++}
+ float airThickness(float eyeRise, float worldRise, float climb, float reach) {
+   float rise = climb * airFalloff;
+   float layer = abs(rise) > 1e-3 ? (1.0 - exp(-rise)) / rise : 1.0;
+@@ -312,102 +286,6 @@ vec3 skyMist(vec3 color, vec3 view) {
+ }
+ `
+ 
+-export const cloudAloft = 1500
+-
+-export const leanAirChunk = `${airUniforms}
+-uniform sampler2D cloudField;
+-uniform vec3 cloudPlace;
+-uniform vec4 skyHalo;
+-uniform float airBase;
+-${airNoiseChunk}
+-float cloudCover(vec2 across) {
+-  float cut = mix(0.79, 0.28, cloudShadow.x);
+-  return smoothstep(cut - 0.04, cut + ${airLook.cloudSoft.toFixed(2)}, texture2D(cloudField, across * cloudPlace.z + cloudPlace.xy).r);
+-}
+-float airLobe(float cosine) {
+-  vec2 falls = inversesqrt(vec2(${lobeFall(airLook.mie)}, ${lobeFall(airLook.broad)}) - vec2(${(2 * airLook.mie).toFixed(3)}, ${(2 * airLook.broad).toFixed(3)}) * cosine);
+-  return dot(falls * falls * falls, vec2(${lobeShare(airLook.mie, airLook.sharpShare)}, ${lobeShare(airLook.broad, 1 - airLook.sharpShare)}));
+-}
+-vec3 airTint(float lobe) {
+-  return hazeColor * vec3(${airLook.warmth.map((share) => share.toFixed(2)).join(', ')}) + sunColor * (lobe * ${airLook.sunGlow.toFixed(2)});
+-}
+-vec3 skyBehind(vec3 ray) {
+-  float across = dot(ray.xz, ray.xz);
+-  if (ray.y < 0.0 || ray.y * ray.y < ${(airLook.skyRise ** 2).toFixed(9)} * across)
+-    ray = vec3(${(1 / Math.hypot(1, airLook.skyRise)).toFixed(9)} * inversesqrt(max(across, 1e-12)) * ray.xz, ${(airLook.skyRise / Math.hypot(1, airLook.skyRise)).toFixed(9)}).xzy;
+-  float facing = max(dot(ray, skySun), 0.0);
+-  if (facing > ${Math.min(skyLook.sunReach, skyLook.moonReach).toFixed(5)}) return skySample(ray, 0.0);
+-  float height = ray.y;
+-  float rise = 1.0 - height;
+-  float squared = rise * rise;
+-  float low = squared * squared * rise;
+-  float sunLow = 1.0 - clamp(skySun.y * 2.4, 0.0, 1.0);
+-  vec3 rim = skyHorizon;
+-  float band = 0.0;
+-  if (sunLow > 0.0) {
+-    float along = dot(normalize(ray.xz + vec2(1e-5)), normalize(skySun.xz + vec2(1e-5)));
+-    rim = mix(skyHorizon, skyTop, (0.5 - 0.5 * along) * sunLow * (1.0 - skyMoon) * smoothstep(0.02, 0.2, height) * 0.6);
+-    along = max(along, 0.0);
+-    band = along * along * along * exp(-height * 7.0) * sunLow;
+-  }
+-  vec3 color = mix(skyTop, rim, low + (0.5 - low) * squared * 0.3);
+-  float close = facing * facing;
+-  close *= close;
+-  float eighth = close * close;
+-  float sixteenth = eighth * eighth;
+-  float half32 = sixteenth * sixteenth;
+-  float near = half32 * sixteenth;
+-  float far = half32 * half32;
+-  far *= far;
+-  float tight = far * far * far * half32 * close;
+-  color += skySunColor * dot(vec4(close * facing, near, tight, band), skyHalo);
+-  if (skyHaze > 0.0) color = mix(color, skyHorizon, skyHaze * mix(1.0 - smoothstep(0.25, 0.9, height), 1.0, skyShroud));
+-  return color;
+-}
+-${mistChunk}
+-float airThickness(float climb, float reach) {
+-  float rise = climb * airFalloff;
+-  float layer = abs(rise) > 1e-3 ? (1.0 - exp(-rise)) / rise : 1.0;
+-  float span = reach * reach / (reach + ${airLook.clear.toFixed(1)});
+-  float thickness = span * airBase * max(layer, ${airLook.floor.toFixed(2)});
+-  if (valleyHaze > 0.0) {
+-    float sunk = max(-climb - ${airLook.valleyClear.toFixed(1)}, 0.0);
+-    thickness += span * airDensity * valleyHaze * sunk / (sunk + ${airLook.valleyDeep.toFixed(1)});
+-  }
+-  if (airThin > 0.0)
+-    thickness *= mix(1.0, exp(-max(climb - ${airAloft.from.toFixed(1)}, 0.0) / ${airAloft.scale.toFixed(1)}), airThin * smoothstep(${airAloft.near.toFixed(1)}, ${airAloft.far.toFixed(1)}, reach));
+-  return thickness;
+-}
+-vec3 airLight(vec3 color, vec3 view, float share, float mirrored) {
+-  vec3 eye = cameraWorld[3].xyz;
+-  vec3 offset = mat3(cameraWorld) * view;
+-  float squared = max(dot(offset, offset), 1e-8);
+-  float nearness = inversesqrt(squared);
+-  float reach = squared * nearness;
+-  vec3 ray = offset * nearness;
+-  if (cloudShadow.y > 0.0 && sunDirection.y > 0.02)
+-    color *= 1.0 - cloudCover(offset.xz) * cloudShadow.y * share;
+-  float lobe = airLobe(dot(ray, sunDirection));
+-  vec3 thick = 1.0 - exp(scatter * (-airThickness(offset.y, reach) * (1.0 + lobe * ${airLook.mieShare.toFixed(2)})));
+-  vec3 airColor = min(airTint(lobe), skyBehind(ray));
+-  color = mix(color, airColor, min(thick, ${airLook.ceiling.toFixed(2)}) * share);
+-  if (mistBank > 0.0 && reach > ${mistLook.near.toFixed(1)}) {
+-    float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, eye.y + offset.y));
+-    color = mistLight(color, eye + offset, eye, reach, airColor, share, sea);
+-  }
+-  if (closureMist.z > 0.0) {
+-    float gone = smoothstep(${closureFade.onset.toFixed(1)}, ${closureFade.full.toFixed(1)}, eye.z + offset.z - closureMist.x) * closureMist.z;
+-    if (gone > 0.0) color = mix(color, skyColor(ray), gone * share);
+-  }
+-  return color;
+-}
+-vec3 skyMist(vec3 color, vec3 view) {
+-  vec3 eye = cameraWorld[3].xyz;
+-  vec3 ray = normalize(mat3(cameraWorld) * view);
+-  return mistLight(color, eye + ray * ${airAloft.sky.toFixed(1)}, eye, ${airAloft.sky.toFixed(1)}, min(airTint(airLobe(dot(ray, sunDirection))), color), airAloft, 0.0);
+-}
+-`
+-
+ export const passLayout = { settleFrames: 24 }
+ 
+ export const hazeLayer = {
+@@ -561,11 +439,6 @@ export class CinematicPipeline {
+   air = skyAir()
+   exposure = new ExposureMeter()
+   private lut = gradeLut()
+-  private table = new ToneTable(this.lut)
+-  private strip = filmStripTexture()
+-  private clouds = new CloudField(airLook.cloudScale, cloudFieldChunk)
+-  private tones = { white: 0, day: 0, toe: 0, golden: 0, night: 0 }
+-  private eye = new THREE.Vector3()
+   private frame = 0
+   private bright = pass(brightFragment('source'), {
+     source: { value: null },
+@@ -704,6 +577,11 @@ uniform float glowStrength;
+ uniform float shadeStrength;
+ uniform float contrast;
+ uniform float noon;
++uniform float day;
++uniform float white;
++uniform float toe;
++uniform float night;
++uniform float golden;
+ uniform float saturation;
+ uniform float vignette;
+ uniform float aspect;
+@@ -718,23 +596,21 @@ uniform mat4 projection;
+ uniform vec3 viewUp;
+ varying vec2 vUv;
+ uniform float shaftStrength;
+-${leanAirChunk}
++${airChunk}
+ ${packChunk}
+-${toneTableChunk}
+-${filmStripChunk}
+-${screenChunk}
++${gradeChunk}
++${dayChunk}
++${nightChunk}
++${goldenChunk}
+ ${lensChunk}
+ float grain(vec2 pixel) {
+   return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+ }
+-vec3 viewPlace(vec2 spot, float value) {
+-  vec2 across = vec2(unprojection[0].x, unprojection[1].y) * (spot * 2.0 - 1.0) + unprojection[3].xy;
+-  return vec3(across, -1.0) / (unprojection[2].w * (value * 2.0 - 1.0) + unprojection[3].w);
+-}
+ float viewDepth(float value) {
+-  return -1.0 / (unprojection[2].w * (value * 2.0 - 1.0) + unprojection[3].w);
++  float clip = value * 2.0 - 1.0;
++  return (unprojection[2][2] * clip + unprojection[3][2]) / (unprojection[2][3] * clip + unprojection[3][3]);
+ }
+-${leanRainChunk}
++${lensRainChunk}
+ void main() {
+   vec3 lensBend = ${lensBendAt('vUv', (spot) => `texture2D(depth, ${spot}).x`)};
+   vec2 sight = vUv + lensBend.xy;
+@@ -742,62 +618,64 @@ void main() {
+   float depthValue = texture2D(depth, sight).x;
+   float solid = depthValue < 1.0 ? 1.0 : clamp(scene.a, 0.0, 1.0);
+   vec3 color = scene.rgb;
+-  vec3 seat = viewPlace(sight, depthValue);
+-  ${expose('source', 'sight', 'depthValue', 'seat')}
++  ${expose('source', 'sight', 'depthValue')}
+   ${reflectionTrace('source', 'depthValue', 'sight', 'scene')}
++  float shadeKey = depthValue < 1.0 ? min(1.0, -viewDepth(depthValue) / ${shaftLook.reach.toFixed(1)}) : 1.0;
++  vec2 shadeSpot = sight / shadeTexel - 0.5;
++  vec2 shadeCell = floor(shadeSpot);
++  vec2 shadeMix = shadeSpot - shadeCell;
+   float beam = 0.0;
+-  if (shaftStrength > 0.0 || solid > 0.0) {
+-    vec2 shadeSpot = sight * vec2(textureSize(shade, 0)) - 0.5;
+-    vec2 shadeCell = (floor(shadeSpot) + 0.5) * shadeTexel;
+-    vec2 shadeMix = fract(shadeSpot);
+-    vec4 first = texture2D(shade, shadeCell);
+-    vec4 second = textureOffset(shade, shadeCell, ivec2(1, 0));
+-    vec4 third = textureOffset(shade, shadeCell, ivec2(0, 1));
+-    vec4 fourth = textureOffset(shade, shadeCell, ivec2(1, 1));
+-    vec4 share = vec4(1.0 - shadeMix.x, shadeMix.x, 1.0 - shadeMix.x, shadeMix.x) * vec4(vec2(1.0 - shadeMix.y), vec2(shadeMix.y));
+-    vec4 opened = vec4(first.r, second.r, third.r, fourth.r);
+-    if (solid > 0.0 && dot(opened, vec4(1.0)) < 4.0) {
+-      float shadeKey = depthValue < 1.0 ? min(1.0, -seat.z * ${(1 / shaftLook.reach).toFixed(9)}) : 1.0;
+-      vec4 gap = clamp(abs(vec4(first.g, second.g, third.g, fourth.g) - shadeKey) * ${(shaftLook.reach / (cinemaLook.shadeMatch * cinemaLook.occlusionFade[1])).toFixed(6)}, 0.0, 1.0);
+-      vec4 weight = share * (1.0 - gap * gap * (3.0 - 2.0 * gap)) + 0.0001;
+-      float open = dot(opened, weight) / dot(weight, vec4(1.0));
+-      float bare = step(abs(scene.a - ${unshaded.mark.toFixed(4)}), ${unshaded.band.toFixed(4)});
+-      color *= mix(1.0, pow(open, shadeStrength), solid * (1.0 - bare));
++  float shadeTotal = 0.0;
++  float shadeWeight = 0.0;
++  for (int row = 0; row < 2; row++) {
++    for (int column = 0; column < 2; column++) {
++      vec2 corner = vec2(float(column), float(row));
++      vec4 tap = texture2D(shade, (shadeCell + corner + 0.5) * shadeTexel);
++      vec2 share = mix(1.0 - shadeMix, shadeMix, corner);
++      float weight = share.x * share.y * (1.0 - smoothstep(0.0, ${((cinemaLook.shadeMatch * cinemaLook.occlusionFade[1]) / shaftLook.reach).toFixed(5)}, abs(tap.g - shadeKey))) + 0.0001;
++      beam += unpacked(tap.ba) * share.x * share.y;
++      shadeTotal += tap.r * weight;
++      shadeWeight += weight;
+     }
+-    if (shaftStrength > 0.0) beam = unpacked(first.ba * share.x + second.ba * share.y + third.ba * share.z + fourth.ba * share.w);
+   }
++  float open = shadeTotal / shadeWeight;
++  float bare = step(abs(scene.a - ${unshaded.mark.toFixed(4)}), ${unshaded.band.toFixed(4)});
++  color *= mix(1.0, pow(open, shadeStrength), solid * (1.0 - bare));
+   if (haze > 0.0) {
+-    if (depthValue < 1.0) color = airLight(color, seat, haze, scene.a);
+-    else if (mistBank > 0.0 && airAloft > 0.0) color = mix(color, skyMist(color, seat), haze);
++    vec4 view = unprojection * vec4(sight * 2.0 - 1.0, depthValue * 2.0 - 1.0, 1.0);
++    if (depthValue < 1.0) {
++      color = airLight(color, view.xyz / view.w, solid * haze, scene.a);
++      color = mix(color, closureLight(color, view.xyz / view.w), haze);
++    } else color = mix(color, skyMist(color, view.xyz / view.w), haze);
+   }
+-  color += sunColor * (beam * shaftStrength);
++  color += sunColor * beam * shaftStrength;
+   color += texture2D(glow, sight).rgb * glowStrength;
+   color += sunFlare(sight) * haze;
+   color *= (1.0 + lensBend.z) * mix(1.0, exposed, haze);
+-  vec3 display = developed(color);
+-  float punch = contrast + noon * ${noonGrade.contrast.toFixed(3)};
+-  display *= 1.0 - punch + display * (3.0 * punch - 2.0 * punch * display);
+-  if (saturation != 1.0) display = mix(vec3(dot(display, vec3(0.2126, 0.7152, 0.0722))), display, saturation);
++  vec3 mapped = color;
++  #ifdef TONE_MAPPING
++  mapped = toneMapping(color);
++  #endif
++  color = clamp(mapped, 0.0, 1.0);
++  vec3 display = pow(color, vec3(0.4545));
++  display = mix(display, display * display * (3.0 - 2.0 * display), contrast + noon * ${noonGrade.contrast.toFixed(3)});
++  float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
++  display = mix(vec3(luma), display, saturation);
+   if (noon > 0.0) {
+     float noonLuma = dot(display, vec3(0.2126, 0.7152, 0.0722));
+     float leafChroma = display.g - display.b;
+-    if (leafChroma > ${noonGrade.leafFloor.toFixed(3)} && display.g > ${noonGrade.leafLead[0].toFixed(3)} * display.r) {
+-      float leaf = smoothstep(${noonGrade.leafFloor.toFixed(3)}, ${noonGrade.leafEdge.toFixed(3)}, leafChroma) * smoothstep(${noonGrade.leafLead[0].toFixed(3)}, ${noonGrade.leafLead[1].toFixed(3)}, display.g / max(display.r, 1e-3)) * solid;
+-      vec3 deep = mix(vec3(noonLuma), display * vec3(${noonGrade.leafTint.map((value) => value.toFixed(3)).join(', ')}), 1.0 + ${noonGrade.leafSaturation.toFixed(3)}) * ${noonGrade.leafDepth.toFixed(3)};
+-      display = mix(display, deep, leaf * noon);
+-    }
+-    if (solid < 1.0) {
+-      vec3 crisp = mix(vec3(noonLuma), display, 1.0 + ${noonGrade.skySaturation.toFixed(3)});
+-      crisp = mix(crisp, crisp * crisp * (3.0 - 2.0 * crisp), ${noonGrade.skyContrast.toFixed(3)}) * ${noonGrade.skyDepth.toFixed(3)};
+-      display = mix(display, crisp, (1.0 - solid) * noon);
+-    }
++    float leaf = smoothstep(${noonGrade.leafFloor.toFixed(3)}, ${noonGrade.leafEdge.toFixed(3)}, leafChroma) * smoothstep(${noonGrade.leafLead[0].toFixed(3)}, ${noonGrade.leafLead[1].toFixed(3)}, display.g / max(display.r, 1e-3)) * solid;
++    vec3 deep = mix(vec3(noonLuma), display * vec3(${noonGrade.leafTint.map((value) => value.toFixed(3)).join(', ')}), 1.0 + ${noonGrade.leafSaturation.toFixed(3)}) * ${noonGrade.leafDepth.toFixed(3)};
++    display = mix(display, deep, leaf * noon);
++    vec3 crisp = mix(vec3(noonLuma), display, 1.0 + ${noonGrade.skySaturation.toFixed(3)});
++    crisp = mix(crisp, crisp * crisp * (3.0 - 2.0 * crisp), ${noonGrade.skyContrast.toFixed(3)}) * ${noonGrade.skyDepth.toFixed(3)};
++    display = mix(display, crisp, (1.0 - solid) * noon);
+     display = mix(display, max(display, vec3(${noonGrade.floor.toFixed(3)})), noon);
+   }
+-  if (haze >= 1.0) display = toned(display);
+-  else if (haze > 0.0) display = mix(display, toned(display), haze);
+-  if (noon > 0.0 && solid < 1.0) {
+-    vec3 skyRay = normalize(vec3(viewPlace(vUv, 1.0)));
+-    float skyRise = dot(skyRay, viewUp);
++  display = mix(display, nightTone(goldenTone(dayPunch(graded(display, white), day, toe), golden), night), haze);
++  if (noon > 0.0) {
++    vec4 skyRay = unprojection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
++    float skyRise = dot(normalize(skyRay.xyz / skyRay.w), viewUp);
+     float skyBlue = smoothstep(${noonGrade.skyBlue[0].toFixed(3)}, ${noonGrade.skyBlue[1].toFixed(3)}, display.b - display.r);
+     float zenith = smoothstep(${noonGrade.zenith[0].toFixed(3)}, ${noonGrade.zenith[1].toFixed(3)}, skyRise) * skyBlue * (1.0 - solid);
+     vec3 deepSky = vec3(${noonGrade.deepSky.map((value) => value.toFixed(3)).join(', ')});
+@@ -805,11 +683,10 @@ void main() {
+     display = mix(display, zenithColor, zenith * noon * ${noonGrade.zenithShare.toFixed(3)});
+   }
+   vec2 lens = (vUv - 0.5) * vec2(aspect, 1.0);
+-  float rim = dot(lens, lens);
+-  if (rim > ${(0.42 ** 2).toFixed(4)}) display *= 1.0 - vignette * smoothstep(0.42, 1.05, sqrt(rim));
+-  if (haze < 1.0) display = mix(display + (grain(gl_FragCoord.xy) - 0.5) / 255.0, grained(display, lensFrame), haze);
+-  else display = grained(display, lensFrame);
+-  gl_FragColor = vec4(encoded(clamp(display, 0.0, 1.0)), 1.0);
++  display *= 1.0 - vignette * smoothstep(0.42, 1.05, length(lens));
++  display = mix(display + (grain(gl_FragCoord.xy) - 0.5) / 255.0, grained(display, lensFrame), haze);
++  gl_FragColor = vec4(pow(clamp(display, 0.0, 1.0), vec3(2.2)), 1.0);
++  #include <colorspace_fragment>
+ }`,
+     {
+       source: { value: null },
+@@ -820,6 +697,11 @@ void main() {
+       shadeTexel: { value: new THREE.Vector2(1, 1) },
+       contrast: { value: cinemaLook.contrast },
+       noon: { value: 0 },
++      day: { value: 0 },
++      white: { value: 0 },
++      toe: { value: 0 },
++      night: { value: 0 },
++      golden: { value: 0 },
+       saturation: { value: cinemaLook.saturation },
+       vignette: { value: cinemaLook.vignette },
+       aspect: { value: 1 },
+@@ -849,12 +731,7 @@ void main() {
+       airFalloff: { value: openAir.falloff },
+       valleyHaze: { value: openAir.valley },
+       exposureMap: this.exposure.uniform,
+-      toneTable: { value: this.table.target.texture },
+-      filmStrip: { value: this.strip },
+-      cloudField: { value: this.clouds.target.texture },
+-      cloudPlace: { value: this.clouds.place },
+-      skyHalo: { value: new THREE.Vector4() },
+-      airBase: { value: 0 },
++      gradeLut: { value: this.lut },
+       sunSpot: { value: new THREE.Vector3() },
+       flareColor: { value: new THREE.Color() },
+       lensFrame: { value: 0 },
+@@ -876,13 +753,6 @@ void main() {
+ 
+   constructor(private renderer: THREE.WebGLRenderer) {
+     for (const { texture } of [...this.bloom, ...this.rise]) lightFormat(texture, renderer)
+-    this.clouds.fit(renderer)
+-    renderer.domElement?.addEventListener('webglcontextrestored', this.unbake)
+-  }
+-
+-  private unbake = () => {
+-    this.table.forget()
+-    this.clouds.forget()
+   }
+ 
+   resize() {
+@@ -927,7 +797,7 @@ void main() {
+     this.laid.width = this.laid.height = 0
+   }
+ 
+-  private draw: Draw = (material, target) => {
++  private draw(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
+     this.quad.material = material
+     this.renderer.setRenderTarget(target)
+     this.quad.render(this.renderer)
+@@ -957,8 +827,6 @@ void main() {
+     ]) {
+       this.draw(material, this.occlusion[0] ?? null)
+     }
+-    this.draw(this.table.material, this.table.target)
+-    this.draw(this.clouds.material, this.clouds.target)
+     this.develop.colorWrite = false
+     this.draw(this.develop, null)
+     this.develop.colorWrite = true
+@@ -1058,13 +926,15 @@ void main() {
+         cinemaLook.saturation * rainShare('saturation', this.air.gloom * this.finish)
+     if (develop.noon)
+       develop.noon.value = this.air.noon * this.finish * rainShare('noon', this.air.gloom)
+-    const { tones, air } = this
+-    tones.day = air.day * this.finish * rainShare('day', air.gloom)
+-    tones.toe = dayToe(air) * this.finish * rainShare('toe', air.gloom)
+-    tones.white = air.white * this.finish
+-    tones.night = air.night
+-    tones.golden = goldenAmount(air.sunDirection.y, air.veil, air.day) * this.finish
+-    if (this.finish > 0) this.table.set(tones, this.draw)
++    if (develop.day)
++      develop.day.value = this.air.day * this.finish * rainShare('day', this.air.gloom)
++    if (develop.toe)
++      develop.toe.value = dayToe(this.air) * this.finish * rainShare('toe', this.air.gloom)
++    if (develop.white) develop.white.value = this.air.white * this.finish
++    if (develop.night) develop.night.value = this.air.night
++    if (develop.golden)
++      develop.golden.value =
++        goldenAmount(this.air.sunDirection.y, this.air.veil, this.air.day) * this.finish
+     this.bind(this.develop, 'depth', this.scene.depthTexture)
+     develop.unprojection?.value.copy(camera.projectionMatrixInverse)
+     develop.projection?.value.copy(camera.projectionMatrix)
+@@ -1077,23 +947,13 @@ void main() {
+     develop.hazeColor?.value.copy(this.air.hazeColor)
+     develop.closureMist?.value.copy(this.air.closure)
+     develop.scatter?.value.copy(this.air.scatter)
+-    const cover = cloudShading(this.air)
+-    develop.cloudShadow?.value.copy(cover)
+-    if (this.finish > 0 && cover.y > 0 && air.sunDirection.y > 0.02)
+-      this.clouds.aim(
+-        this.eye.setFromMatrixPosition(camera.matrixWorld),
+-        air.sunDirection,
+-        cover.z,
+-        cloudAloft,
+-        this.draw,
+-      )
++    develop.cloudShadow?.value.copy(cloudShading(this.air))
+     if (develop.mistBank) develop.mistBank.value = this.air.mist
+     if (develop.airAloft) develop.airAloft.value = this.air.aloft
+     if (develop.airThin) develop.airThin.value = this.air.thin
+     if (develop.airDensity) develop.airDensity.value = this.air.density
+     if (develop.airFalloff) develop.airFalloff.value = this.air.falloff
+     if (develop.valleyHaze) develop.valleyHaze.value = this.air.valley
+-    this.derive()
+     sunOnScreen(develop.sunSpot?.value, camera, skyUniforms.skySun.value)
+     develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
+     if (develop.lensFrame) develop.lensFrame.value = this.frame++ % 64
+@@ -1102,28 +962,7 @@ void main() {
+     this.draw(this.develop, null)
+   }
+ 
+-  private derive() {
+-    const { skyHalo, airBase, airDensity, airFalloff, cameraWorld } = this.develop.uniforms
+-    const moon = skyUniforms.skyMoon.value
+-    const { sun, moon: pale } = skyLook.wideGlow
+-    const glow = skyUniforms.skySunGlow.value * (1 - moon * 0.6)
+-    const shown =
+-      Math.max(
+-        1 - THREE.MathUtils.smoothstep(moon, 0, 0.3),
+-        THREE.MathUtils.smoothstep(moon, 0.7, 1),
+-      ) *
+-      (1 - skyUniforms.skyVeil.value)
+-    skyHalo?.value
+-      .set(sun + (pale - sun) * moon, shown * 0.55, shown * 2.4, 0.75)
+-      .multiplyScalar(glow)
+-    if (airBase)
+-      airBase.value =
+-        airDensity?.value *
+-        Math.exp(-Math.max(cameraWorld?.value.elements[13], 0) * airFalloff?.value)
+-  }
+-
+   dispose() {
+-    this.renderer.domElement?.removeEventListener('webglcontextrestored', this.unbake)
+     this.scene.depthTexture?.dispose()
+     this.scene.dispose()
+     for (const target of [...this.bloom, ...this.rise, ...this.occlusion]) target.dispose()
+@@ -1140,9 +979,6 @@ void main() {
+     this.quad.dispose()
+     this.exposure.dispose()
+     this.lut.dispose()
+-    this.table.dispose()
+-    this.strip.dispose()
+-    this.clouds.dispose()
+     this.dark.dispose()
+     this.clear.dispose()
+   }
+diff --git a/src/game/last-pass.test.ts b/src/game/last-pass.test.ts
+deleted file mode 100644
+index a921d02..0000000
+--- a/src/game/last-pass.test.ts
++++ /dev/null
+@@ -1,203 +0,0 @@
+-import { expect, test } from 'bun:test'
+-import * as THREE from 'three'
+-import { airChunk, CinematicPipeline, cloudAloft, cloudFieldChunk, leanAirChunk } from './cinema'
+-import { filmCurve } from './film'
+-import { gradeLut } from './grade'
+-import {
+-  CloudField,
+-  cloudFieldLook,
+-  filmStrip,
+-  filmStripPixels,
+-  screenCurve,
+-  screenLevel,
+-  ToneTable,
+-  toneTableLook,
+-} from './last-pass'
+-
+-const pixel = 255
+-
+-function stage() {
+-  const draws: THREE.Material[] = []
+-  const renderer = {
+-    info: { autoReset: true },
+-    shadowMap: { autoUpdate: true },
+-    xr: { enabled: false },
+-    extensions: { has: () => true },
+-    toneMapping: THREE.NoToneMapping,
+-    coordinateSystem: THREE.WebGLCoordinateSystem,
+-    getDrawingBufferSize: (size: THREE.Vector2) => size.set(1280, 720),
+-    setRenderTarget: () => {},
+-    getRenderTarget: () => null,
+-    render: (scene: THREE.Object3D) => {
+-      if (scene instanceof THREE.Mesh) draws.push(scene.material as THREE.Material)
+-    },
+-  } as unknown as THREE.WebGLRenderer
+-  const cinema = new CinematicPipeline(renderer)
+-  cinema.air.sunColor.setRGB(1, 0.9, 0.8)
+-  cinema.air.sunDirection.set(0.3, 0.6, 0.2).normalize()
+-  cinema.air.clouds = 0.6
+-  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 2000)
+-  const frame = () => {
+-    camera.updateMatrixWorld()
+-    draws.length = 0
+-    cinema.render(new THREE.Scene(), camera)
+-    return draws
+-  }
+-  const develop = Reflect.get(cinema, 'develop') as THREE.ShaderMaterial
+-  const table = Reflect.get(cinema, 'table') as ToneTable
+-  const clouds = Reflect.get(cinema, 'clouds') as CloudField
+-  return { cinema, camera, frame, develop, table, clouds }
+-}
+-
+-test('the film strip gives the film curve and its display level within a quarter of a step', () => {
+-  const { cells, from, to, gamma } = filmStrip
+-  const pixels = filmStripPixels()
+-  const read = (cell: number, channel: number) =>
+-    THREE.DataUtils.fromHalfFloat(pixels[cell * 2 + channel] as number)
+-  let display = 0
+-  let light = 0
+-  for (let index = 0; index < 20000; index++) {
+-    const stop = from + ((to - from) * index) / 20000
+-    const at = ((stop - from) / (to - from)) * (cells - 1)
+-    const cell = Math.floor(at)
+-    const share = at - cell
+-    const real = Math.min(1, Math.max(0, filmCurve(2 ** stop)))
+-    const shown = read(cell, 0) * (1 - share) + read(cell + 1, 0) * share
+-    const lit = read(cell, 1) * (1 - share) + read(cell + 1, 1) * share
+-    display = Math.max(display, Math.abs(shown - real ** gamma) * pixel)
+-    light = Math.max(light, Math.abs(lit - real) * pixel)
+-  }
+-  expect(display).toBeLessThan(0.25)
+-  expect(light).toBeLessThan(0.25)
+-})
+-
+-test('the screen curve stays within a quarter of a step, never turns back and has no edge at its knee', () => {
+-  const real = (display: number) => {
+-    const light = display ** 2.2
+-    return light <= 0.0031308 ? light * 12.92 : 1.055 * light ** 0.41666 - 0.055
+-  }
+-  let worst = 0
+-  let last = -1
+-  for (let index = 0; index <= 65536; index++) {
+-    const display = index / 65536
+-    const shown = screenLevel(display)
+-    worst = Math.max(worst, Math.abs(shown - real(display)) * pixel)
+-    expect(shown).toBeGreaterThanOrEqual(last)
+-    last = shown
+-  }
+-  expect(worst).toBeLessThan(0.25)
+-  const { knee } = screenCurve
+-  expect(Math.abs(screenLevel(knee) - screenLevel(knee - 1e-9)) * pixel).toBeLessThan(0.001)
+-})
+-
+-test('the cloud field is looked up at the very point the clouds were worked out at before', () => {
+-  const field = new CloudField(1 / 900, '')
+-  const { span, slack } = cloudFieldLook
+-  const sun = new THREE.Vector3(0.5, 0.4, -0.3).normalize()
+-  const eye = new THREE.Vector3(5200, 12, -8100)
+-  const centre = field.material.uniforms.centre?.value as THREE.Vector2
+-  for (let step = 0; step < 400; step++) {
+-    eye.z -= 28
+-    eye.x += Math.sin(step / 9) * 11
+-    field.aim(eye, sun, 0, cloudAloft, () => {})
+-    for (const [x, z] of [
+-      [0, 0],
+-      [2600, -900],
+-      [-1800, 2400],
+-    ] as const) {
+-      const place = [
+-        (eye.x + x + (sun.x / sun.y) * cloudAloft) / 900,
+-        (eye.z + z + (sun.z / sun.y) * cloudAloft) / 900,
+-      ] as const
+-      const spot = [x * field.place.z + field.place.x, z * field.place.z + field.place.y] as const
+-      expect((spot[0] - 0.5) * span + centre.x).toBeCloseTo(place[0], 6)
+-      expect((spot[1] - 0.5) * span + centre.y).toBeCloseTo(place[1], 6)
+-      for (const side of spot) expect(Math.abs(side - 0.5)).toBeLessThan(0.5)
+-    }
+-  }
+-  const driven = (400 * 28) / 900
+-  expect(field.bakes).toBeLessThanOrEqual(Math.ceil(driven / slack) + 1)
+-  field.dispose()
+-})
+-
+-test('the tone table is made again only when the light has moved, and always when a tone goes to nothing', () => {
+-  const table = new ToneTable(gradeLut())
+-  const made: number[] = []
+-  const draw = () => made.push(table.bakes)
+-  const tones = { white: 0.1, day: 1, toe: 0.5, golden: 0.001, night: 0 }
+-  for (let frame = 0; frame < 100; frame++) table.set(tones, draw)
+-  expect(made).toHaveLength(1)
+-  table.set({ ...tones, day: 1 - toneTableLook.drift * 0.9 }, draw)
+-  expect(made).toHaveLength(1)
+-  table.set({ ...tones, day: 1 - toneTableLook.drift * 1.1 }, draw)
+-  expect(made).toHaveLength(2)
+-  expect(table.material.uniforms.day?.value).toBeCloseTo(1 - toneTableLook.drift * 1.1, 9)
+-  table.set({ ...tones, day: 1 - toneTableLook.drift * 1.1, golden: 0 }, draw)
+-  expect(made).toHaveLength(3)
+-  table.forget()
+-  table.set({ ...tones, golden: 0 }, draw)
+-  expect(made).toHaveLength(4)
+-  expect(table.material.fragmentShader).toContain(
+-    'nightTone(goldenTone(dayPunch(graded(display, white), day, toe), golden), night)',
+-  )
+-  table.dispose()
+-})
+-
+-test('a steady drive draws neither table again, and a new sky never makes a new program', () => {
+-  const { cinema, camera, frame, develop, table, clouds } = stage()
+-  const programs = [develop, table.material, clouds.material]
+-  const texts = programs.map(({ fragmentShader, version }) => [fragmentShader, version])
+-  expect(frame()).toContain(table.material)
+-  camera.position.z -= 28
+-  for (let index = 0; index < 5; index++) {
+-    camera.position.z -= 0.5
+-    const draws = frame()
+-    expect(draws).not.toContain(table.material)
+-    expect(draws).not.toContain(clouds.material)
+-  }
+-  cinema.air.night = 1
+-  cinema.air.gloom = 1
+-  cinema.air.sunColor.setRGB(0, 0, 0)
+-  expect(frame()).toContain(table.material)
+-  cinema.finish = 0
+-  expect(frame()).not.toContain(table.material)
+-  expect(programs.map(({ fragmentShader, version }) => [fragmentShader, version])).toEqual(texts)
+-  expect(develop.defines ?? {}).toEqual({})
+-})
+-
+-test('the warm-up draws both table programs before the first drive', () => {
+-  const { cinema, table, clouds } = stage()
+-  const seen: THREE.Material[] = []
+-  Reflect.set(cinema, 'draw', (material: THREE.Material) => seen.push(material))
+-  cinema.warm()
+-  expect(seen).toContain(table.material)
+-  expect(seen).toContain(clouds.material)
+-})
+-
+-test('parts whose strength is zero are stepped over', () => {
+-  const { develop } = stage()
+-  for (const gate of [
+-    'if (rush > 0.002 && depthValue < 1.0) {',
+-    'if (mirror > 0.01 && depthValue < 1.0) {',
+-    'if (shaftStrength > 0.0) beam = ',
+-    'if (saturation != 1.0) display = ',
+-    'if (noon > 0.0) {',
+-    'if (noon > 0.0 && solid < 1.0) {',
+-    'else if (lensRain > 0.0) lensBend = ',
+-    'if (cloudShadow.y > 0.0 && sunDirection.y > 0.02)',
+-    'if (valleyHaze > 0.0) {',
+-    'if (airThin > 0.0)',
+-    'if (closureMist.z > 0.0) {',
+-    'if (skyHaze > 0.0) color = ',
+-  ])
+-    expect(develop.fragmentShader).toContain(gate)
+-  for (const old of ['gradeLut', 'dayPunch(', 'pow(color', '#include <colorspace_fragment>'])
+-    expect(develop.fragmentShader).not.toContain(old)
+-})
+-
+-test('the air of ultra is letter for letter what it was', () => {
+-  expect(airChunk).toHaveLength(10352)
+-  expect(Bun.hash(airChunk).toString()).toBe('2199844515199304995')
+-  expect(leanAirChunk).not.toBe(airChunk)
+-  expect(airChunk).toContain(cloudFieldChunk.trim().split('\n').at(-2) ?? '')
+-})
+diff --git a/src/game/last-pass.ts b/src/game/last-pass.ts
+deleted file mode 100644
+index bc9a1d4..0000000
+--- a/src/game/last-pass.ts
++++ /dev/null
+@@ -1,277 +0,0 @@
+-import * as THREE from 'three'
+-import { filmCurve, filmLook } from './film'
+-import { dayChunk, goldenChunk, gradeChunk, nightChunk } from './grade'
+-import { paneChunk } from './rain-pane'
+-
+-const weights = 'vec3(0.2126, 0.7152, 0.0722)'
+-
+-const quadVertex = `
+-varying vec2 vUv;
+-void main() {
+-  vUv = uv;
+-  gl_Position = vec4(position.xy, 0.0, 1.0);
+-}`
+-
+-function bakePass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>) {
+-  return new THREE.ShaderMaterial({
+-    vertexShader: quadVertex,
+-    fragmentShader,
+-    uniforms,
+-    depthTest: false,
+-    depthWrite: false,
+-    toneMapped: false,
+-  })
+-}
+-
+-export type Draw = (material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) => void
+-
+-export const cloudFieldLook = { cells: 640, span: 12.8, step: 0.5, slack: 0.5 } as const
+-
+-export class CloudField {
+-  place = new THREE.Vector3()
+-  target: THREE.WebGLRenderTarget
+-  material: THREE.ShaderMaterial
+-  bakes = 0
+-  private centre = new THREE.Vector2(Number.NaN, Number.NaN)
+-
+-  constructor(
+-    private scale: number,
+-    field: string,
+-  ) {
+-    const { cells, span } = cloudFieldLook
+-    this.target = new THREE.WebGLRenderTarget(cells, cells, {
+-      type: THREE.HalfFloatType,
+-      format: THREE.RedFormat,
+-      minFilter: THREE.LinearFilter,
+-      magFilter: THREE.LinearFilter,
+-      depthBuffer: false,
+-      generateMipmaps: false,
+-    })
+-    this.material = bakePass(
+-      `
+-uniform vec2 centre;
+-varying vec2 vUv;
+-${field}
+-void main() {
+-  gl_FragColor = vec4(cloudMass(centre + (vUv - 0.5) * ${span.toFixed(2)}));
+-}`,
+-      { centre: { value: this.centre } },
+-    )
+-  }
+-
+-  fit(renderer: THREE.WebGLRenderer) {
+-    if (renderer.extensions?.has('EXT_color_buffer_float') === false)
+-      this.target.texture.format = THREE.RGBAFormat
+-  }
+-
+-  aim(eye: THREE.Vector3, sun: THREE.Vector3, time: number, lift: number, draw: Draw) {
+-    const { span, step, slack } = cloudFieldLook
+-    const x = (eye.x + (sun.x / sun.y) * lift) * this.scale + time * 0.0016 * 0.6
+-    const z = (eye.z + (sun.z / sun.y) * lift) * this.scale + time * 0.0006 * 0.6
+-    const { centre } = this
+-    if (!(Math.abs(x - centre.x) <= slack && Math.abs(z - centre.y) <= slack)) {
+-      centre.set(Math.round(x / step) * step, Math.round(z / step) * step)
+-      draw(this.material, this.target)
+-      this.bakes++
+-    }
+-    this.place.set((x - centre.x) / span + 0.5, (z - centre.y) / span + 0.5, this.scale / span)
+-  }
+-
+-  forget() {
+-    this.centre.x = Number.NaN
+-  }
+-
+-  dispose() {
+-    this.target.dispose()
+-    this.material.dispose()
+-  }
+-}
+-
+-export const toneTableLook = { nodes: 63, tile: 64, drift: 0.002 } as const
+-
+-const dials = ['white', 'day', 'toe', 'golden', 'night'] as const
+-
+-export class ToneTable {
+-  target: THREE.WebGLRenderTarget
+-  material: THREE.ShaderMaterial
+-  bakes = 0
+-  private shown = new Float64Array(dials.length).fill(Number.NaN)
+-
+-  constructor(lut: THREE.Data3DTexture) {
+-    const { nodes, tile } = toneTableLook
+-    this.target = new THREE.WebGLRenderTarget(nodes * tile, nodes, {
+-      type: THREE.HalfFloatType,
+-      format: THREE.RGBAFormat,
+-      minFilter: THREE.LinearFilter,
+-      magFilter: THREE.LinearFilter,
+-      depthBuffer: false,
+-      generateMipmaps: false,
+-    })
+-    this.material = bakePass(
+-      `
+-uniform float white;
+-uniform float day;
+-uniform float toe;
+-uniform float golden;
+-uniform float night;
+-${gradeChunk}
+-${dayChunk}
+-${nightChunk}
+-${goldenChunk}
+-void main() {
+-  vec2 cell = floor(gl_FragCoord.xy);
+-  float slice = floor(cell.x / ${tile.toFixed(1)});
+-  vec3 display = min(vec3(cell.x - slice * ${tile.toFixed(1)}, cell.y, slice) / ${(nodes - 1).toFixed(1)}, 1.0);
+-  vec3 shown = nightTone(goldenTone(dayPunch(graded(display, white), day, toe), golden), night);
+-  gl_FragColor = vec4(shown, 1.0);
+-}`,
+-      {
+-        gradeLut: { value: lut },
+-        ...Object.fromEntries(dials.map((name) => [name, { value: 0 }])),
+-      },
+-    )
+-  }
+-
+-  set(wanted: Record<(typeof dials)[number], number>, draw: Draw) {
+-    const { shown } = this
+-    let stale = false
+-    for (let at = 0; at < dials.length; at++)
+-      stale ||= !settled(wanted[dials[at] as (typeof dials)[number]], shown[at] as number)
+-    if (!stale) return
+-    for (const [at, name] of dials.entries()) {
+-      const uniform = this.material.uniforms[name]
+-      shown[at] = wanted[name]
+-      if (uniform) uniform.value = wanted[name]
+-    }
+-    draw(this.material, this.target)
+-    this.bakes++
+-  }
+-
+-  forget() {
+-    this.shown.fill(Number.NaN)
+-  }
+-
+-  dispose() {
+-    this.target.dispose()
+-    this.material.dispose()
+-  }
+-}
+-
+-function settled(wanted: number, shown: number) {
+-  return wanted === shown || (wanted !== 0 && Math.abs(wanted - shown) <= toneTableLook.drift)
+-}
+-
+-const { nodes, tile } = toneTableLook
+-
+-export const toneTableChunk = `
+-uniform sampler2D toneTable;
+-vec3 toned(vec3 display) {
+-  vec3 at = clamp(display, 0.0, 1.0) * ${(nodes - 1).toFixed(1)};
+-  float slice = min(floor(at.b), ${(nodes - 2).toFixed(1)});
+-  vec2 spot = vec2((slice * ${tile.toFixed(1)} + at.r + 0.5) * ${(1 / (nodes * tile)).toFixed(12)}, (at.g + 0.5) * ${(1 / nodes).toFixed(10)});
+-  vec3 low = texture2D(toneTable, spot).rgb;
+-  vec3 high = texture2D(toneTable, vec2(spot.x + ${(1 / nodes).toFixed(10)}, spot.y)).rgb;
+-  return mix(low, high, at.b - slice);
+-}`
+-
+-export const filmStrip = { cells: 1024, from: -17, to: 5, gamma: 0.4545 } as const
+-
+-export function filmStripPixels() {
+-  const { cells, from, to, gamma } = filmStrip
+-  const pixels = new Uint16Array(cells * 2)
+-  for (let cell = 0; cell < cells; cell++) {
+-    const level = 2 ** (from + ((to - from) * cell) / (cells - 1))
+-    const light = Math.min(1, Math.max(0, filmCurve(level)))
+-    pixels[cell * 2] = THREE.DataUtils.toHalfFloat(light ** gamma)
+-    pixels[cell * 2 + 1] = THREE.DataUtils.toHalfFloat(light)
+-  }
+-  return pixels
+-}
+-
+-export function filmStripTexture() {
+-  const texture = new THREE.DataTexture(
+-    filmStripPixels(),
+-    filmStrip.cells,
+-    1,
+-    THREE.RGFormat,
+-    THREE.HalfFloatType,
+-  )
+-  texture.minFilter = texture.magFilter = THREE.LinearFilter
+-  texture.needsUpdate = true
+-  return texture
+-}
+-
+-const stripScale = (filmStrip.cells - 1) / filmStrip.cells / (filmStrip.to - filmStrip.from)
+-const stripOffset = 0.5 / filmStrip.cells - filmStrip.from * stripScale
+-
+-export const filmStripChunk = `
+-uniform sampler2D filmStrip;
+-vec3 developed(vec3 color) {
+-  #ifdef TONE_MAPPING
+-  color *= toneMappingExposure * ${filmLook.exposure.toFixed(4)};
+-  color = mix(vec3(dot(color, ${weights})), color, ${filmLook.inset.toFixed(4)});
+-  vec3 at = log2(max(color, 1e-9)) * ${stripScale.toFixed(9)} + ${stripOffset.toFixed(9)};
+-  vec2 red = texture2D(filmStrip, vec2(at.r, 0.5)).rg;
+-  vec2 green = texture2D(filmStrip, vec2(at.g, 0.5)).rg;
+-  vec2 blue = texture2D(filmStrip, vec2(at.b, 0.5)).rg;
+-  vec3 display = vec3(red.x, green.x, blue.x);
+-  vec3 mapped = vec3(red.y, green.y, blue.y);
+-  float tone = dot(mapped, ${weights});
+-  if (tone < ${filmLook.shadowReach.toFixed(4)}) {
+-    float keep = mix(${filmLook.shadowSaturation.toFixed(4)}, 1.0, smoothstep(0.0, ${filmLook.shadowReach.toFixed(4)}, tone));
+-    display = pow(mix(vec3(tone), mapped, keep), vec3(${filmStrip.gamma}));
+-  }
+-  return display;
+-  #else
+-  return pow(clamp(color, 0.0, 1.0), vec3(${filmStrip.gamma}));
+-  #endif
+-}`
+-
+-export const screenCurve = {
+-  knee: 0.085,
+-  low: [6.57703184, 13.3293166],
+-  high: [-0.0439526092, 1.19156258, -0.232191863, 0.085157689],
+-} as const
+-
+-export function screenLevel(display: number) {
+-  const { knee, low, high } = screenCurve
+-  return display < knee
+-    ? display * display * (low[0] + low[1] * display)
+-    : high[0] + display * (high[1] + display * (high[2] + display * high[3]))
+-}
+-
+-export const screenChunk = `
+-vec3 encoded(vec3 display) {
+-  vec3 high = ${screenCurve.high[0].toFixed(9)} + display * (${screenCurve.high[1].toFixed(9)} + display * (${screenCurve.high[2].toFixed(9)} + display * ${screenCurve.high[3].toFixed(9)}));
+-  if (min(display.r, min(display.g, display.b)) >= ${screenCurve.knee.toFixed(7)}) return high;
+-  vec3 low = display * display * (${screenCurve.low[0].toFixed(9)} + ${screenCurve.low[1].toFixed(9)} * display);
+-  return mix(low, high, step(vec3(${screenCurve.knee.toFixed(7)}), display));
+-}`
+-
+-export const leanRainChunk = `
+-uniform float lensRain;
+-uniform float lensTime;
+-${paneChunk}
+-vec3 lensDrops(vec2 place) {
+-  vec3 bend = vec3(0.0);
+-  for (int layer = 0; layer < 2; layer++) {
+-    float scale = layer == 0 ? 7.0 : 13.0;
+-    vec2 grid = place * vec2(aspect, 1.0) * scale + float(layer) * 19.7;
+-    vec2 id = floor(grid);
+-    vec3 seed;
+-    seed.y = fract(sin(dot(id, vec2(269.5, 183.3))) * 43758.5453);
+-    if (seed.y > 0.22 * lensRain) continue;
+-    seed.xz = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(419.2, 371.9)))) * 43758.5453);
+-    float life = fract(lensTime * (0.05 + seed.z * 0.09) + seed.x * 13.0);
+-    vec2 centre = (seed.xy - 0.5) * 0.5;
+-    centre.y -= life * life * life * 0.35;
+-    float radius = (0.045 + seed.z * 0.075) * smoothstep(0.0, 0.03, life) * (1.0 - smoothstep(0.7, 1.0, life));
+-    vec2 delta = fract(grid) - 0.5 - centre;
+-    delta.y *= 0.82;
+-    float drop = 1.0 - smoothstep(radius * 0.2, radius, length(delta));
+-    bend.xy -= delta / scale * drop * 1.5 / vec2(aspect, 1.0);
+-    bend.z += drop * 0.06;
+-  }
+-  return bend;
+-}
+-`
+diff --git a/src/game/lens.ts b/src/game/lens.ts
+index 45dabef..72850d5 100644
+--- a/src/game/lens.ts
++++ b/src/game/lens.ts
+@@ -84,9 +84,7 @@ float filmNoise(vec2 pixel, float frame) {
+ float ghost(vec2 uv, vec2 sun, float place, float size) {
+   vec2 centre = mix(sun, vec2(0.5), place);
+   vec2 offset = (uv - centre) * vec2(aspect, 1.0);
+-  float spread = dot(offset, offset);
+-  if (spread >= size * size) return 0.0;
+-  float reach = sqrt(spread) / size;
++  float reach = length(offset) / size;
+   float ring = smoothstep(1.0, 0.45, reach);
+   return ring * (0.35 + 0.65 * smoothstep(0.2, 0.95, reach));
+ }
+diff --git a/src/game/post-lean.test.ts b/src/game/post-lean.test.ts
+index dc37dcc..7e783bb 100644
+--- a/src/game/post-lean.test.ts
++++ b/src/game/post-lean.test.ts
+@@ -60,8 +60,6 @@ function material(cinema: CinematicPipeline, name: string) {
+ 
+ test('high finishes a frame in 14 passes and a quarter size march while the sun shines, and writes 10 bytes a pixel', () => {
+   const { cinema, frame } = stage()
+-  const baked = frame().filter(({ width }) => width === 640 || width === 4032)
+-  expect(baked).toHaveLength(2)
+   cinema.air.sunColor.setRGB(0, 0, 0)
+   expect(frame()).toHaveLength(14)
+   cinema.air.sunColor.setRGB(1, 0.9, 0.8)
+@@ -189,9 +187,8 @@ test('motion blur reads its own depth for every second tap only at an edge', ()
+     expose('source', 'sight', 'depthValue'),
+     expose('inputBuffer', 'uv', 'depth'),
+   ]) {
+-    expect(source).toContain('bool keep = ahead;')
+-    expect(source).toContain('if (left == 2 || keep != ahead) {')
+-    expect(source.split('probe = ')).toHaveLength(4)
++    expect(source).toContain('if (i % 2 == 0) keep = ahead;')
++    expect(source).toContain('if (last || keep != ahead)')
+   }
+   for (let count = 4; count <= 24; count++) {
+     let reads = 1
+diff --git a/src/game/shutter.test.ts b/src/game/shutter.test.ts
+index c1079ea..e7bf1b0 100644
+--- a/src/game/shutter.test.ts
++++ b/src/game/shutter.test.ts
+@@ -37,8 +37,7 @@ test('the smear spreads its taps by its length in pixels, jitters them per pixel
+     expose('inputBuffer', 'uv', 'depth'),
+   ]) {
+     expect(source).toContain('textureSize(')
+-    expect(source).toContain('for (int left = count; left > 0; left -= 2) {')
+-    expect(source).toContain('vec2 stride = smear / float(count);')
++    expect(source).toContain('if (i >= count) break;')
+     expect(source).toContain('grain(gl_FragCoord.xy)')
+     expect(source).toContain('if (travel > 0.00055) {')
+     expect(source).not.toContain('travel < 0.60')
+@@ -51,12 +50,10 @@ test('beside the car, road blur ignores anything standing higher than the road i
+     expose('source', 'sight', 'depthValue'),
+     expose('inputBuffer', 'uv', 'depth'),
+   ]) {
+-    expect(source).toContain('float overhead = aside < 2.0 ? local.y + 0.11 : 1000.0;')
+-    const tests = source.split('probe >= gate && probe * fall + ').length - 1
+-    expect(tests).toBe(3)
+-    expect(source.indexOf('ahead = probe >= gate')).toBeLessThan(source.indexOf('gathered += '))
+-    for (const part of source.split('gathered += ').slice(0, -1))
+-      expect(part.trimEnd().endsWith('if (keep) {')).toBe(true)
++    expect(source).toContain('float overhead = beside ? local.y + 0.11 : 1000.0;')
++    const rejected = source.indexOf('step(dot(rise, seen) / dot(away, seen), overhead)')
++    expect(rejected).toBeGreaterThan(-1)
++    expect(rejected).toBeLessThan(source.indexOf('gathered += '))
+   }
+ })
+ 
+@@ -117,66 +114,3 @@ test('the blur runs on through a step of the origin as if the origin had stayed'
+     expect(after.distanceTo(before)).toBeLessThan(1e-6)
+   }
+ })
+-
+-test('the straight line test for a tap agrees with the real depth and height it stands for', () => {
+-  const source = expose('source', 'sight', 'depthValue')
+-  for (const line of [
+-    'float brink = slope.x + slope.y;',
+-    'vec2 edge = vec2(-brink, 1.0) * (0.5 / slope.x);',
+-    'float gate = reach > 0.0 ? edge.y / reach + edge.x : -1.0;',
+-    'vec2 across = 2.0 * rise.xy * vec2(unprojection[0].x, unprojection[1].y);',
+-    'float level = dot(rise.xy, unprojection[3].xy) - rise.z - 0.5 * (across.x + across.y);',
+-    'float under = subjectFrame[3].y - overhead;',
+-    'float fall = under * (2.0 * slope.x);',
+-    'float lift = dot(across, spot) + (level + under * brink);',
+-    'probe = texture2D(depth, spot).x - 1.0;',
+-    'probe = texture2D(depth, middle).x - 1.0;',
+-    'float climb = dot(across, stride);',
+-    'float between = lift + climb;',
+-    'float hop = climb * 2.0;',
+-  ])
+-    expect(source).toContain(line)
+-  const camera = new THREE.PerspectiveCamera(58, 1.7, 0.1, 2600)
+-  camera.setViewOffset(1000, 600, 13, -7, 1000, 600)
+-  camera.position.set(3, 4, 9)
+-  camera.lookAt(0, 1, -20)
+-  camera.updateMatrixWorld()
+-  const subject = new THREE.Matrix4().makeRotationY(0.3).setPosition(1, 0.4, -2).invert()
+-  const frame = new THREE.Matrix4().multiplyMatrices(subject, camera.matrixWorld)
+-  const u = camera.projectionMatrixInverse.elements as number[]
+-  const f = frame.elements as number[]
+-  const at = (list: number[], index: number) => list[index] as number
+-  const slope = [at(u, 11), at(u, 15)] as const
+-  const brink = slope[0] + slope[1]
+-  const edge = [(-brink * 0.5) / slope[0], 0.5 / slope[0]] as const
+-  const rise = [at(f, 1), at(f, 5), at(f, 9)] as const
+-  const across = [2 * rise[0] * at(u, 0), 2 * rise[1] * at(u, 5)] as const
+-  const level = rise[0] * at(u, 12) + rise[1] * at(u, 13) - rise[2] - 0.5 * (across[0] + across[1])
+-  let near = 0
+-  let high = 0
+-  for (let index = 0; index < 4000; index++) {
+-    const spot = [(index * 0.6180339) % 1, (index * 0.7548777) % 1] as const
+-    const metres = 0.4 + 900 * ((index * 0.5698403) % 1) ** 4
+-    const probe =
+-      new THREE.Vector3(0, 0, -metres).applyMatrix4(camera.projectionMatrix).z * 0.5 - 0.5
+-    const seen = new THREE.Vector3(spot[0] * 2 - 1, spot[1] * 2 - 1, probe * 2 + 1).applyMatrix4(
+-      camera.projectionMatrixInverse,
+-    )
+-    const height = seen.clone().applyMatrix4(frame).y
+-    for (const reach of [0.5, 3, 40]) {
+-      if (Math.abs(metres - reach) < 0.01) continue
+-      const gate = edge[1] / reach + edge[0]
+-      expect(probe >= gate).toBe(metres >= reach)
+-      if (metres >= reach) near++
+-    }
+-    for (const overhead of [0.11, 1.4, shutterLook.ceiling]) {
+-      if (Math.abs(height - overhead) < 0.02) continue
+-      const under = at(f, 13) - overhead
+-      const lift = across[0] * spot[0] + across[1] * spot[1] + level + under * brink
+-      expect(probe * under * 2 * slope[0] + lift <= 0).toBe(height <= overhead)
+-      if (height <= overhead) high++
+-    }
+-  }
+-  expect(near).toBeGreaterThan(1000)
+-  expect(high).toBeGreaterThan(1000)
+-})
+diff --git a/src/game/shutter.ts b/src/game/shutter.ts
+index a78d7a1..6986fc2 100644
+--- a/src/game/shutter.ts
++++ b/src/game/shutter.ts
+@@ -12,7 +12,6 @@ export const shutterLook = {
+   nearer: 0.8,
+   slack: 0.5,
+   beside: 2,
+-  ceiling: 1000,
+   ground: 0.11,
+   margin: { side: 0.35, end: 0.42 },
+   rim: [0.2, 0.62],
+@@ -120,7 +119,7 @@ uniform vec4 spin;
+ uniform vec3 subjectBounds;
+ uniform float rushEdge;`
+ 
+-export function expose(texture: string, uv: string, depth: string, seat?: string) {
++export function expose(texture: string, uv: string, depth: string) {
+   const {
+     spacing,
+     fewest,
+@@ -131,7 +130,6 @@ export function expose(texture: string, uv: string, depth: string, seat?: string
+     nearer,
+     slack,
+     beside,
+-    ceiling,
+     ground,
+     rim,
+     centre,
+@@ -139,76 +137,58 @@ export function expose(texture: string, uv: string, depth: string, seat?: string
+   } = shutterLook
+   const depthAt = (spot: string) =>
+     texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
+-  const clear = (name: string, spot: string, height: string) => `probe = ${depthAt(spot)} - 1.0;
+-            ${name} = probe >= gate && probe * fall + ${height} <= 0.0;`
+-  const point = seat
+-    ? `vec4 point = vec4(${seat}, 1.0);`
+-    : `vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth} * 2.0 - 1.0, 1.0);
+-    point /= point.w;`
++  const kept = (name: string, spot: string) => `probe = ${depthAt(spot)};
++        seen = vec4(${spot} * 2.0 - 1.0, probe * 2.0 - 1.0, 1.0);
++        ${name} = step(reach, -viewDepth(probe)) * step(dot(rise, seen) / dot(away, seen), overhead);`
+   return `
+   if (rush > 0.002 && ${depth} < 1.0) {
+-    ${point}
+-    vec3 local = mat3(subjectFrame) * point.xyz + subjectFrame[3].xyz;
++    vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth}*2.0 - 1.0, 1.0);
++    point /= point.w;
++    vec3 local = (subjectFrame * point).xyz;
++    vec4 last = previousClip * point;
+     vec3 beyond = abs(local) - subjectBounds;
+-    float aside = max(max(beyond.x,beyond.y),beyond.z);
+-    float outside = smoothstep(-0.12,0.08,aside);
++    float outside = smoothstep(-0.12,0.08,max(max(beyond.x,beyond.y),beyond.z));
+     float pavement = 1.0 - smoothstep(0.018,${ground.toFixed(2)},local.y);
+     float moving = max(pavement,outside);
+-    vec3 last = mat3(previousClip[0].xyw, previousClip[1].xyw, previousClip[2].xyw) * point.xyz + previousClip[3].xyw;
+-    if (last.z > 0.0 && moving > 0.01) {
+-      vec2 flow = (last.xy/last.z * 0.5 + 0.5 - ${uv}) * rush;
++    if (last.w > 0.0 && moving > 0.01) {
++      vec2 flow = (last.xy/last.w * 0.5 + 0.5 - ${uv}) * rush;
+       float travel = length(flow);
+       if (travel > 0.00055) {
+         float rim = smoothstep(${rim[0].toFixed(2)}, ${rim[1].toFixed(2)}, length((${uv} - 0.5) * vec2(aspect, 1.0)));
+         float gain = mix(mix(1.0, ${centre.toFixed(2)}, rushEdge), 1.0 + ${boost.toFixed(2)} * rushEdge, rim);
+-        vec2 smear = flow * (min(gain, rushReach * max(gain, 1.0) / travel) * moving);
++        vec2 smear = flow * gain * min(1.0, rushReach * max(gain, 1.0) / (travel * gain)) * moving;
+         float pixels = length(smear * vec2(textureSize(${texture}, 0)));
+         int count = int(clamp(ceil(pixels / ${spacing.toFixed(1)}), ${fewest.toFixed(1)}, ${most.toFixed(1)}));
+         vec2 stride = smear / float(count);
+-        float base = grain(gl_FragCoord.xy) - float(count) * 0.5;
+-        vec2 slope = vec2(unprojection[2].w, unprojection[3].w);
+-        float brink = slope.x + slope.y;
+-        vec2 edge = vec2(-brink, 1.0) * (0.5 / slope.x);
+-        float reach = -point.z * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
+-        float gate = reach > 0.0 ? edge.y / reach + edge.x : -1.0;
+-        float overhead = aside < ${beside.toFixed(1)} ? local.y + ${ground.toFixed(2)} : ${ceiling.toFixed(1)};
+-        vec3 rise = vec3(subjectFrame[0].y, subjectFrame[1].y, subjectFrame[2].y);
+-        vec2 across = 2.0 * rise.xy * vec2(unprojection[0].x, unprojection[1].y);
+-        float level = dot(rise.xy, unprojection[3].xy) - rise.z - 0.5 * (across.x + across.y);
+-        float under = subjectFrame[3].y - overhead;
+-        float fall = under * (2.0 * slope.x);
+-        float climb = dot(across, stride);
+-        vec2 spot = ${uv} + stride * base;
+-        float lift = dot(across, spot) + (level + under * brink);
+-        vec2 leap = stride * 2.0;
+-        float hop = climb * 2.0;
++        float jitter = grain(gl_FragCoord.xy);
++        float reach = -viewDepth(${depth}) * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
+         vec3 gathered = vec3(0.0);
+         float weight = 0.0;
++        bool beside = max(max(beyond.x,beyond.y),beyond.z) < ${beside.toFixed(1)};
++        float overhead = beside ? local.y + ${ground.toFixed(2)} : 1000.0;
++        vec4 rise = vec4(subjectFrame[0].y, subjectFrame[1].y, subjectFrame[2].y, subjectFrame[3].y) * unprojection;
++        vec4 away = vec4(unprojection[0].w, unprojection[1].w, unprojection[2].w, unprojection[3].w);
++        float base = jitter - float(count) * 0.5;
+         float probe;
+-        bool ahead;
+-        ${clear('ahead', 'spot', 'lift')}
+-        for (int left = count; left > 0; left -= 2) {
+-          bool keep = ahead;
+-          if (keep) {
+-            gathered += texture2D(${texture}, spot).rgb;
+-            weight += 1.0;
+-          }
+-          if (left > 1) {
+-            vec2 middle = spot + stride;
+-            float between = lift + climb;
+-            spot += leap;
+-            lift += hop;
+-            if (left > 2) {
+-              ${clear('ahead', 'spot', 'lift')}
+-            }
+-            if (left == 2 || keep != ahead) {
+-              ${clear('keep', 'middle', 'between')}
++        vec4 seen;
++        float ahead;
++        float keep = 1.0;
++        ${kept('ahead', `(${uv} + stride * base)`)}
++        for(int i=0;i<${most};i++) {
++          if (i >= count) break;
++          vec2 spot = ${uv} + stride * (float(i) + base);
++          if (i % 2 == 0) keep = ahead;
++          else {
++            bool last = i + 1 >= count;
++            if (!last) {
++              ${kept('ahead', '(spot + stride)')}
+             }
+-            if (keep) {
+-              gathered += texture2D(${texture}, middle).rgb;
+-              weight += 1.0;
++            if (last || keep != ahead) {
++              ${kept('keep', 'spot')}
+             }
+           }
++          gathered += texture2D(${texture},spot).rgb * keep;
++          weight += keep;
+         }
+         if (weight > 0.5) color = mix(color, gathered / weight, min(1.0, weight / max(1.0, float(count) * 0.25)));
+       }
