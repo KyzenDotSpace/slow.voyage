@@ -1,0 +1,273 @@
+diff --git a/src/game/boulders.ts b/src/game/boulders.ts
+index f751864..51dcafd 100644
+--- a/src/game/boulders.ts
++++ b/src/game/boulders.ts
+@@ -1391,7 +1391,7 @@ export class Boulders {
+     }
+     const steps = bestSteps(parts, tried)
+     await breath()
+-    for (const part of parts) part.cast = coarseCopy(part.geometry, span, kind.size[1], part.solid)
++    if (rock) for (const part of parts) part.cast = coarseCopy(part.geometry, span, kind.size[1])
+     if (this.models.has(kind) || this.disposed) return
+     if (!rock)
+       for (const part of parts)
+diff --git a/src/game/foliage.test.ts b/src/game/foliage.test.ts
+index abca697..def4313 100644
+--- a/src/game/foliage.test.ts
++++ b/src/game/foliage.test.ts
+@@ -41,6 +41,7 @@ import {
+   woodFillChunk,
+ } from './foliage'
+ import { landscapeIds, landscapeProfiles } from './landscapes'
++import { shaderProbe } from './shader-probe'
+ 
+ const light = (colour: readonly number[]) =>
+   0.3 * (colour[0] ?? 0) + 0.59 * (colour[1] ?? 0) + 0.11 * (colour[2] ?? 0)
+@@ -420,6 +421,43 @@ test('the leafy rim reads no further picture, adds no variant and works on rim p
+   expect(crownGrainChunk.match(/sin\(/g)).toHaveLength(3)
+ })
+ 
++test('bark on a near crown layer frays like the far rim and never ends on a circle', () => {
++  const probe = shaderProbe(
++    'varying vec2 vMapUv; varying vec2 foliageCluster; uniform float clusterRim; uniform vec2 foliageStep; uniform vec4 sampledDiffuseColor; uniform float foliageLeaf; uniform float foliageTurned; uniform float foliageSnow; float kept;',
++    `kept = 1.0;\n${crownGrainChunk.replace('discard;', 'kept = 0.0;').replace('exp2(', 'pow(2.0, ')}`,
++    ['kept'],
++  )
++  const { rim, ragged } = crownLayers
++  const share = (reach: number, leaf: number, step: number) => {
++    const steps = 720
++    let kept = 0
++    for (let at = 0; at < steps; at++) {
++      const turn = (at / steps) * Math.PI * 2
++      const cluster = [Math.cos(turn) * reach, Math.sin(turn) * reach]
++      kept += probe.run({
++        vMapUv: [0.25 + 0.2 * (cluster[0] as number), 0.17 + 0.14 * (cluster[1] as number)],
++        foliageCluster: cluster,
++        clusterRim: reach,
++        foliageStep: [step, step],
++        sampledDiffuseColor: [0.09, 0.09, 0.05, 1],
++        foliageLeaf: leaf,
++        foliageTurned: 0,
++        foliageSnow: 0,
++      }).values.kept as number
++    }
++    return kept / steps
++  }
++  for (const step of [0.0004, 0.002, 0.02]) {
++    expect(share(rim + 0.02, 0, step)).toBeGreaterThan(0.8)
++    const half = share(rim + ragged / 2, 0, step)
++    expect(half).toBeGreaterThan(0.3)
++    expect(half).toBeLessThan(0.7)
++    expect(share(rim + ragged - 0.01, 0, step)).toBeLessThan(0.2)
++  }
++  expect(share(rim + 0.02, 1, 0.0004)).toBe(1)
++  expect(share(rim + ragged * 0.95, 1, 0.0004)).toBe(0)
++})
++
+ test('far stand stems fill with dark wood only past the crown hand-over, under broadleaf and slender crowns', () => {
+   expect(woodFill.reach[0]).toBeGreaterThanOrEqual(150)
+   expect(woodFill.foot).toBeLessThan(woodFill.width)
+diff --git a/src/game/foliage.ts b/src/game/foliage.ts
+index 2212c36..5033524 100644
+--- a/src/game/foliage.ts
++++ b/src/game/foliage.ts
+@@ -171,7 +171,7 @@ const atlasColumns = 2
+ const atlasRows = 3
+ const edgeBlend = 1 / (1 / crownEdge.blend[0] - 1 / crownEdge.blend[1])
+ export const crownGrainChunk = `if (clusterRim > ${crownLayers.rim.toFixed(2)}) {
+-float clusterNear = clamp(${(edgeBlend / crownEdge.blend[0]).toFixed(2)} - foliageStep.y * ${((edgeBlend * crownGrain.cells) / atlasRows).toFixed(1)}, 0.0, 1.0);
++float clusterNear = clamp(${(edgeBlend / crownEdge.blend[0]).toFixed(2)} - foliageStep.y * ${((edgeBlend * crownGrain.cells) / atlasRows).toFixed(1)}, 0.0, 1.0) * max(max(foliageLeaf, foliageTurned), foliageSnow);
+ float clusterGrain = 0.0;
+ if (clusterNear < 1.0) {
+ vec2 clusterSpot = vMapUv * ${crownGrain.cells.toFixed(1)};
+@@ -182,7 +182,7 @@ clusterGrain = mix(${grainOf('clusterFine')}, ${grainOf('clusterFine * 0.5')}, f
+ }
+ if (clusterNear > 0.0) {
+ vec2 clusterWave = sin(foliageCluster / clusterRim * vec2(${crownEdge.lobe.map((value) => value.toFixed(1)).join(', ')}));
+-clusterGrain = mix(clusterGrain, (${crownEdge.middle.toFixed(3)} + ${crownEdge.swing.toFixed(3)} * clusterWave.x * clusterWave.y - ${crownEdge.leaf.toFixed(3)} * sqrt(sampledDiffuseColor.g)) * max(max(foliageLeaf, foliageTurned), foliageSnow), clusterNear);
++clusterGrain = mix(clusterGrain, ${crownEdge.middle.toFixed(3)} + ${crownEdge.swing.toFixed(3)} * clusterWave.x * clusterWave.y - ${crownEdge.leaf.toFixed(3)} * sqrt(sampledDiffuseColor.g), clusterNear);
+ }
+ if (clusterRim > ${crownLayers.rim.toFixed(2)} + ${crownLayers.ragged.toFixed(2)} * clusterGrain) discard;
+ }`
+diff --git a/src/game/lean-plants.test.ts b/src/game/lean-plants.test.ts
+index 242d3e2..1e66685 100644
+--- a/src/game/lean-plants.test.ts
++++ b/src/game/lean-plants.test.ts
+@@ -91,7 +91,7 @@ test('a hut of loose boards keeps every board in its place, in the picture and i
+   const hut = mergeGeometries(boards)
+   const wide = bounds(hut).getSize(new THREE.Vector3()).x
+   const shapes = [
+-    [coarseCopy(hut, wide, size, true), (0.02 / size) * wide],
++    [coarseCopy(hut, wide, size), (0.02 / size) * wide],
+     ...leanSteps.sizes.map((pixels) => [leaner(hut, wide, pixels, true), wide / pixels] as const),
+   ] as const
+   for (const [lean, slack] of shapes) {
+@@ -292,7 +292,7 @@ describe('plants chosen by their size in the picture', () => {
+     rock.deleteAttribute('uv')
+     const solid = mergeVertices(rock)
+     const size = 3.4
+-    const cast = coarseCopy(solid, span, size, true)
++    const cast = coarseCopy(solid, span, size)
+     expect(triangles(cast)).toBeLessThan(triangles(solid))
+     const corners = cast.getAttribute('position')
+     const index = cast.index as THREE.BufferAttribute
+@@ -324,4 +324,38 @@ describe('plants chosen by their size in the picture', () => {
+     expect(casting.map((mesh) => mesh.geometry)).toEqual([cast])
+     expect(triangles(cast)).toBeLessThan(triangles(geometry))
+   })
++
++  test('a plant casts its light shape, and only rocks cast a coarse copy', async () => {
++    const boulders = new Boulders('highlands', 'summer')
++    const internal = boulders as unknown as {
++      files: Map<string, Promise<THREE.Group>>
++      models: Map<unknown, { parts: Record<'geometry' | 'light' | 'cast', THREE.BufferGeometry>[] }>
++      load(kind: object): Promise<void>
++    }
++    const partsOf = async (name: string, geometry: THREE.BufferGeometry, look: object) => {
++      const scene = new THREE.Group()
++      scene.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial()))
++      internal.files.set(name, Promise.resolve(scene))
++      const kind = { url: name, size: [0.6, 1.2], solid: 0, ...look }
++      await internal.load(kind)
++      return internal.models.get(kind)?.parts ?? []
++    }
++    const cards = Array.from({ length: 120 }, (_, index) =>
++      new THREE.PlaneGeometry(0.2, 0.5, 2, 3)
++        .rotateX(index)
++        .translate(Math.sin(index) * 0.8, 0.5 + (index % 7) * 0.1, Math.cos(index) * 0.8),
++    )
++    const [fern] = await partsOf('fern', mergeGeometries(cards), {})
++    expect(fern?.light).toBeDefined()
++    expect(fern?.cast).toBeUndefined()
++    const ball = () => new THREE.SphereGeometry(1, 40, 30)
++    const [stump] = await partsOf('stump', ball(), { solid: 1 })
++    expect(stump?.light).toBeDefined()
++    expect(stump?.cast).toBeUndefined()
++    const [rock] = await partsOf('rock', ball(), { solid: 1, rock: true })
++    expect(rock?.light).toBe(rock?.geometry as THREE.BufferGeometry)
++    expect(triangles(rock?.cast as THREE.BufferGeometry)).toBeLessThan(
++      triangles(rock?.geometry as THREE.BufferGeometry),
++    )
++  })
+ })
+diff --git a/src/game/lean-plants.ts b/src/game/lean-plants.ts
+index 91286b2..b9afc42 100644
+--- a/src/game/lean-plants.ts
++++ b/src/game/lean-plants.ts
+@@ -12,7 +12,7 @@ export const leanSteps = {
+   least: 24,
+   spread: 0.5,
+   gain: 0.85,
+-  dot: { solid: 0.02, plant: 0.1 },
++  dot: 0.02,
+ } as const
+ 
+ export const leanFocal = leanSteps.lines / 2
+@@ -238,11 +238,6 @@ export function bestSteps(
+   return kept
+ }
+ 
+-export function coarseCopy(
+-  geometry: THREE.BufferGeometry,
+-  span: number,
+-  size: number,
+-  solid = false,
+-) {
+-  return leaner(geometry, span, size / leanSteps.dot[solid ? 'solid' : 'plant'], solid)
++export function coarseCopy(geometry: THREE.BufferGeometry, span: number, size: number) {
++  return leaner(geometry, span, size / leanSteps.dot, true)
+ }
+diff --git a/src/game/roaming-meadow.test.ts b/src/game/roaming-meadow.test.ts
+index f05c204..ed83860 100644
+--- a/src/game/roaming-meadow.test.ts
++++ b/src/game/roaming-meadow.test.ts
+@@ -1,9 +1,11 @@
+ import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
++import { swapReach } from './buffer-swap'
+ import { grassGeometry } from './grass'
+ import { groundGeometry } from './ground'
+ import { groundLayout } from './ground-grid'
+ import { GroundSampler } from './ground-sample'
++import { originLayout } from './origin'
+ import { RoamingMeadow, roamingLayout } from './roaming-meadow'
+ import { uploads } from './upload-desk'
+ import { defaults, World } from './world'
+@@ -230,6 +232,77 @@ test('no step of the origin sends the meadow whole while driving, and the card a
+   uploads.clear()
+ })
+ 
++test('a block that changes its place or its blades in the last metres before an origin step is in the copy', () => {
++  uploads.clear()
++  uploads.watch({ bufferData: () => {}, bufferSubData: () => {} } as never)
++  const { world, meadow, settle, dispose } = fixture()
++  const card = new Map<THREE.BufferAttribute, Float32Array>()
++  const upload = (attribute: THREE.BufferAttribute) => {
++    const { array, updateRanges } = attribute
++    const held = card.get(attribute) ?? new Float32Array(array.length)
++    const ranges = updateRanges.length ? [...updateRanges] : [{ start: 0, count: array.length }]
++    card.set(attribute, held)
++    for (const { start, count } of ranges)
++      held.set(array.subarray(start, start + count) as Float32Array, start)
++    attribute.clearUpdateRanges()
++    attribute.onUploadCallback()
++  }
++  const send = () => {
++    uploads.flush(Number.POSITIVE_INFINITY)
++    for (const attribute of Object.values(uploads.courier.geometry.attributes))
++      upload(attribute as THREE.BufferAttribute)
++    if (meadow.mesh.instanceMatrix.updateRanges.length) upload(meadow.mesh.instanceMatrix)
++  }
++  const step = originLayout.step
++  const s = step - 3
++  const x = world.road(s).x - 205
++  const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 3000)
++  const look = (yaw: number) => {
++    camera.position.set(x, 40, -s)
++    camera.rotation.set(-0.2, yaw, 0)
++    camera.updateMatrixWorld()
++    meadow.cull(camera)
++  }
++  settle(x, step - swapReach - 12)
++  upload(meadow.mesh.instanceMatrix)
++  meadow.update(x, step - swapReach + 1)
++  send()
++  const first = meadow.mesh.instanceMatrix
++  const copy = [...card.keys()].find((attribute) => attribute !== first)
++  if (!copy) throw new Error('No copy was made for the next origin')
++  const matches = () => {
++    const ahead = Float32Array.from(first.array)
++    for (let at = 14; at < ahead.length; at += 16) ahead[at] = (ahead[at] as number) + step
++    const held = card.get(copy) as Float32Array
++    return ahead.findIndex((value, at) => value !== held[at])
++  }
++  expect(matches()).toBe(-1)
++  const changes = [
++    () => settle(x, s),
++    () => look(0),
++    () => look(Math.PI),
++    () => settle(x + roamingLayout.cell, s),
++    () => look(1.1),
++  ]
++  for (const change of changes) {
++    const before = Float32Array.from(first.array)
++    change()
++    expect(first.array.some((value, at) => value !== before[at])).toBe(true)
++    send()
++    expect(matches()).toBe(-1)
++  }
++  expect(meadow.anchor).toBe(0)
++  const last = s + 4
++  expect(Math.floor(last / roamingLayout.cell)).toBe(Math.floor(s / roamingLayout.cell))
++  meadow.update(x + roamingLayout.cell, last)
++  expect(meadow.anchor).toBe(step)
++  expect(meadow.mesh.instanceMatrix).toBe(copy as THREE.InstancedBufferAttribute)
++  expect(copy.updateRanges).toEqual([])
++  expect(card.get(copy)).toEqual(copy.array as Float32Array)
++  dispose()
++  uploads.clear()
++})
++
+ test('only the cells of the roaming meadow in the picture are drawn, and none of their blades is missing', () => {
+   const { world, meadow, settle, blades, dispose } = fixture()
+   const s = 900

@@ -1,0 +1,4 @@
+cd /tmp/claude-0/s/382470775476/scratchpad/wt/m26
+timeout 1500 bun scripts/stream-steps.ts --root=/tmp/claude-0/s/382470775476/scratchpad/wt/m25/dist/client,/tmp/claude-0/s/382470775476/scratchpad/wt/m26/dist/client --landscape=forest,jungle --rounds=7 --seconds=30 --warm=5 --speed=200 --lanes=1 --out=/home/user/slow.voyage/.review/stream/longm.json > /home/user/slow.voyage/.review/logs/longm.log 2>&1
+timeout 900 bun scripts/stream-steps.ts --root=/tmp/claude-0/s/382470775476/scratchpad/wt/m25/dist/client,/tmp/claude-0/s/382470775476/scratchpad/wt/m26/dist/client --landscape=forest,jungle --rounds=7 --seconds=3 --warm=0 --speed=200 --lanes=1 --out=/home/user/slow.voyage/.review/stream/longm0.json > /home/user/slow.voyage/.review/logs/longm0.log 2>&1
+echo longm done >> /home/user/slow.voyage/.review/logs/longm0.log
