@@ -3,6 +3,7 @@ import { brakeShare, heatBrakes } from './brakes'
 import { bodyFootprint, bodyFor } from './car-bodies'
 import {
   boundaryObstacle,
+  branchReach,
   type FenceSpan,
   fenceContact,
   fenceObstacle,
@@ -720,6 +721,7 @@ export class CarPhysics {
         continue
       }
       if (trunk.sign && damage.signDown(trunk)) continue
+      if (trunk.under !== undefined && trunk.under > this.y + branchReach) continue
       const obstacle = trunkObstacle(this, footprint, trunk)
       if (trunk.sign) {
         const fell: Felled = (_touch, vx, vs) => damage.fellSign(trunk, vx, vs)

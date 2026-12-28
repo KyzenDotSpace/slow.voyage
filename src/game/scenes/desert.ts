@@ -315,6 +315,17 @@ const snag: RoadsideKind = {
   size: [3.2, 5.5],
   solid: 0.06,
   rise: 0.93,
+  footing: [
+    { x: 0, z: 0.03, radius: 0.055 },
+    { x: 0.1, z: -0.06, radius: 0.05, under: 0.3 },
+    { x: 0.2, z: -0.12, radius: 0.04, under: 0.375 },
+    { x: 0.33, z: -0.2, radius: 0.04, under: 0.372 },
+    { x: 0.44, z: -0.25, radius: 0.04, under: 0.38 },
+    { x: -0.12, z: -0.1, radius: 0.05, under: 0.37 },
+    { x: -0.24, z: -0.28, radius: 0.05, under: 0.36 },
+    { x: -0.28, z: -0.36, radius: 0.05, under: 0.35 },
+    { x: -0.27, z: -0.42, radius: 0.05, under: 0.31 },
+  ],
   glow: 1.3,
   grade: { ...paleWood, tone: [3.8, 3.1, 2.3], dusk: 1 },
 }

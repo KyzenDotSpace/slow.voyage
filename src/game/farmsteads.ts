@@ -1155,21 +1155,37 @@ function* barn(kit: ClutterKit, base: THREE.Matrix4, building: Building): Steps<
   downpipes(kit, base, building, [1])
 }
 
+const hayPost = 0.2
+
+function hayPosts({ length, width }: Building) {
+  const bays = Math.max(2, Math.round(length / 4))
+  return Array.from(
+    { length: bays + 1 },
+    (_, index) => -length / 2 + (index * length) / bays,
+  ).flatMap((x) => [-width / 2, width / 2].map((z) => ({ x, z })))
+}
+
+function hayStack({ length, width, wall }: Building) {
+  return { z: 0.3, length: length - 0.8, width: width - 1.4, height: wall * 0.6 }
+}
+
 function hayShed(kit: ClutterKit, base: THREE.Matrix4, building: Building) {
   const { length, width, wall, floor, roof } = building
-  const posts = Math.max(2, Math.round(length / 4))
-  for (let index = 0; index <= posts; index++) {
-    const x = -length / 2 + (index * length) / posts
-    for (const z of [-width / 2, width / 2]) {
-      const tall = wall + (z > 0 ? 0 : building.rise) - building.base + floor
-      kit.box(at(base, x, building.base + tall / 2, z), 0.2, tall, 0.2, steel)
-    }
+  for (const { x, z } of hayPosts(building)) {
+    const tall = wall + (z > 0 ? 0 : building.rise) - building.base + floor
+    kit.box(at(base, x, building.base + tall / 2, z), hayPost, tall, hayPost, steel)
   }
   const angle = Math.atan2(building.rise, width)
   at(base, 0, floor + wall + building.rise / 2 + 0.08, 0).multiply(step.makeRotationX(angle))
   kit.box(piece, length + 0.6, 0.1, Math.hypot(width, building.rise) + 0.6, roof)
-  const fill = wall * 0.6
-  kit.box(at(base, 0, floor + fill / 2, 0.3), length - 0.8, fill, width - 1.4, straw)
+  const stack = hayStack(building)
+  kit.box(
+    at(base, 0, floor + stack.height / 2, stack.z),
+    stack.length,
+    stack.height,
+    stack.width,
+    straw,
+  )
 }
 
 export function machineFrame(machine: Machine, anchor: number, target = frame) {
@@ -1277,16 +1293,38 @@ export const farmSolidity = {
   machine: { tractor: 4200, trailer: 2600 },
 }
 
+function buildingCircles(building: Building) {
+  const top = building.floor + building.wall + building.rise
+  if (building.kind !== 'hay')
+    return boxCircles(building.length, building.width).map((circle) => ({
+      ...circle,
+      top,
+      material: 'masonry' as const,
+    }))
+  const stack = hayStack(building)
+  return [
+    ...hayPosts(building).map((post) => ({
+      ...post,
+      radius: hayPost / 2,
+      top,
+      material: 'pole' as const,
+    })),
+    ...boxCircles(stack.length, stack.width, 0, stack.z).map((circle) => ({
+      ...circle,
+      top: building.floor + stack.height,
+      material: 'bale' as const,
+    })),
+  ]
+}
+
 export function farmSolids(farm: Farmstead): Trunk[] {
   const solids: Trunk[] = []
-  for (const building of farm.buildings) {
-    const top = building.floor + building.wall + building.rise
-    for (const { x, z, radius } of boxCircles(building.length, building.width)) {
+  for (const building of farm.buildings)
+    for (const { x, z, radius, top, material } of buildingCircles(building)) {
       const { lx, lz } = localPoint(building, x, z)
       const point = framePoint(farm.x, farm.s, farm.yaw, lx, lz)
-      solids.push({ x: point.x, s: point.s, radius, top, material: 'masonry' })
+      solids.push({ x: point.x, s: point.s, radius, top, material })
     }
-  }
   if (farm.silo) {
     const point = framePoint(farm.x, farm.s, farm.yaw, farm.silo.x, farm.silo.z)
     solids.push({

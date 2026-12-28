@@ -311,7 +311,7 @@ export class Spill {
     const pose = { x: rider.x, s: rider.s, yaw: rider.heading }
     const obstacles: Obstacle[] = railObstacles(body.world, pose, footprint)
     for (const trunk of body.trunks(rider.s, rider.x)) {
-      if (rideable(trunk, 0.3)) continue
+      if (rideable(trunk, 0.3) || trunk.under !== undefined) continue
       const obstacle = trunkObstacle(pose, footprint, trunk)
       if (obstacle) obstacles.push(obstacle)
     }

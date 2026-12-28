@@ -437,6 +437,7 @@ interface Stone {
   size: number
   yaw: number
   flat: number
+  proud: number
 }
 
 export function* stoneSteps(shape: CragShape, columns: readonly CragColumn[], world: World) {
@@ -474,8 +475,9 @@ export function* stoneSteps(shape: CragShape, columns: readonly CragColumn[], wo
     if (path.some((point) => Math.hypot(point.x - x, point.s - s) < fall.width * 0.65 + size))
       continue
     const downhill = world.height(x + facing.x * size, s + facing.s * size)
-    const ground = (world.height(x, s) + Math.min(downhill, world.height(x, s))) / 2
-    stones.push({ x, s, y: ground + size * flat * 0.45, size, yaw, flat })
+    const lowest = Math.min(downhill, world.height(x, s))
+    const y = (world.height(x, s) + lowest) / 2 + size * flat * 0.45
+    stones.push({ x, s, y, size, yaw, flat, proud: y + size * flat - lowest })
   }
   return stones
 }
@@ -512,7 +514,7 @@ function* solidSteps(
   yield
   line('back', pitch * 2)
   for (const stone of stones)
-    if (stone.size > 0.45) {
+    if (stone.size > 0.45 || stone.proud > cragLayout.solid.seen) {
       const rise = stone.size * stone.flat * 1.35
       const apart = rise > cragLayout.solid.split ? stone.size * 0.35 : 0
       for (const step of apart ? [-apart, apart] : [0])
