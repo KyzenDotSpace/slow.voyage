@@ -129,6 +129,11 @@ Only the render scale moves in between, and only when it has to (`src/game/quali
   size never keep the picture small. When it loses more than one frame in four seconds, the next step
   waits until the minute is over. So a card at the edge of 60 frames a second that was lowered once,
   by a burst or because it was slow, stays smaller for as long as that loses fewer frames.
+- **Just over the limit.** At full size, one step is taken when more than one frame a second was lost
+  over a minute in which the graphics timer shows the card busy for more than 98 percent of the
+  time. Hitches make the frames longer than the card needs, so they do not cause this step. If the
+  next minute still loses more than half as much, the full size comes back and is left alone for 400
+  seconds. Without a graphics timer this step is never taken.
 - **Level.** It falls by one after 45 slow seconds at the lowest scale. A drive that the processor
   holds back below 32 frames a second moves one tier down after the same time. From plain it goes to
   low only below 40 frames a second. A level that fell does not rise again in that visit.
@@ -176,11 +181,12 @@ Now the starting tier is picked before the first frame and stored per device in
    desktop. A score of 9 or more allows ultra, 4.5 or more allows high; a strong desktop GPU
    reaches ultra from 4.5.
 3. A probe at the end of loading, for ultra and high. It draws the scene at the lowest scale, one
-   frame if that is quick and up to three if not, and starts no new frame after 100 ms once two are
-   done. Ultra needs a frame of 16.4 ms or less, high needs 22.5 ms or less or starts as plain, and
-   a processor that alone needs more than 22.5 ms starts on low, or on high with a strong desktop
-   GPU. A level that the last visit had may take a tenth more: 18.2 and 25 ms. So a machine at the
-   edge starts every visit on the same level instead of changing with the noise of the probe.
+   frame if that is quick and up to three if not, and the quickest one counts. After 100 ms the third
+   is drawn only when the best so far took less than 25 ms, so a busy start does not decide alone.
+   Ultra needs a frame of 16.4 ms or less, high needs 22.5 ms or less or starts as plain, and a
+   processor that alone needs more than 22.5 ms starts on low, or on high with a strong desktop GPU.
+   A level that the last visit had may take a tenth more: 18.2 and 25 ms. So a machine at the edge
+   mostly starts on the same level instead of changing with the noise of the probe.
 4. Every visit runs the warm-up and the probe again, and a remembered drop only caps what they
    allow. A visit that was held back lowers the start of later visits only when the next visit is
    held back too. A visit with 25 calm seconds and no strain in between clears it. The memory lasts
