@@ -44,6 +44,35 @@ describe('autodrive gets round a friend without touching or waiting', () => {
 test('autodrive moves off again when it starts right behind a parked friend', () =>
   passes(trial([{ ahead: 9 }], { speed: 0 })))
 
+test.each([
+  [0.2, 1.4],
+  [0.3, 1.35],
+  [1.3, 0.3],
+  [1.7, 0.6],
+  [1.7, 0.2],
+  [0.2, -0.85],
+])(
+  'autodrive moves off with its nose beside a friend at %d while it stands at %d',
+  (theirs, mine) => {
+    for (const speed of [0, 0.7]) {
+      const { car, users } = trial(
+        [
+          {
+            ahead: 3.1,
+            offset: theirs,
+            speed,
+            move: (friend, time) => {
+              if (time > 2) friend.speed = 0
+            },
+          },
+        ],
+        { settings: { landscape: 'forest' }, start: 5766, speed: 0, seconds: 30, offset: mine },
+      )
+      expect(car.s).toBeGreaterThan((users[0]?.s ?? 0) + 10)
+    }
+  },
+)
+
 test('autodrive at 290 km/h gets round a stopped friend it first sees 700 m ahead', () =>
   passes(trial([{ ahead: 700 }], { make: Flat, settings: { vehicle: 'supercar' }, speed: 80 })))
 

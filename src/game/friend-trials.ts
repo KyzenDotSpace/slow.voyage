@@ -36,6 +36,7 @@ export function trial(
     seconds = 40,
     make = World,
     start = 300,
+    offset = 1,
     watch,
   }: {
     settings?: Partial<Settings>
@@ -43,12 +44,13 @@ export function trial(
     seconds?: number
     make?: Make
     start?: number
+    offset?: number
     watch?: Watch
   } = {},
 ) {
   const world = new make({ ...defaults, seed: 5, ...settings, traffic: 'off' })
   const car = new CarPhysics(world)
-  car.reset(start, car.lane)
+  car.reset(start, offset * car.lane)
   car.speed = speed
   const users = friends.map(({ ahead, offset = 1, speed = 0, direction = 1 }) => ({
     s: start + ahead,
