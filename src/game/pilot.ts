@@ -136,7 +136,16 @@ export const roaming = {
   leanGrace: 0.4,
   window: 3,
   moved: 1.2,
-  rescue: { wayless: 8, stalled: 30, overturned: 2, still: 0.5, gained: 2, clearOfWall: 12 },
+  rescue: {
+    wayless: 8,
+    stalled: 30,
+    overturned: 2,
+    still: 0.5,
+    spot: 2,
+    held: 15,
+    gained: 2,
+    clearOfWall: 12,
+  },
   fenceDetour: { distance: 80, mass: 1500, heavy: 4000 },
   fenceSight: 30,
   escape: {
@@ -307,6 +316,7 @@ export class Pilot {
   private leanGap = 0
   private closest = Number.POSITIVE_INFINITY
   private sinceCloser = 0
+  private spot = { x: 0, s: 0, since: 0 }
   private overturned = 0
   rescues = 0
   overtake = new Overtaker()
@@ -374,6 +384,7 @@ export class Pilot {
     this.fenced = true
     this.closest = Number.POSITIVE_INFINITY
     this.sinceCloser = 0
+    this.spot.since = Number.NaN
   }
 
   private rescue(car: CarPhysics): Input {
@@ -579,6 +590,12 @@ export class Pilot {
     this.roamHits = car.hits
     this.sinceCloser += dt
     if (
+      !(this.clock >= this.spot.since) ||
+      Math.hypot(car.x - this.spot.x, car.s - this.spot.s) > roaming.rescue.spot
+    )
+      this.spot = { x: car.x, s: car.s, since: this.clock }
+    if (
+      this.clock - this.spot.since > roaming.rescue.held ||
       this.clock - this.routed > roaming.rescue.wayless ||
       this.sinceCloser > roaming.rescue.stalled
     )
