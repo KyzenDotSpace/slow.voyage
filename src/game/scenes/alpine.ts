@@ -94,7 +94,7 @@ const church: RoadsideKind = {
   ],
 }
 
-const limestone = { rock: '#656c72', soil: '#665c4a', gravel: '#8e8778' }
+const limestone = { rock: '#74736d', soil: '#665c4a', gravel: '#8e8778' }
 const meadow: FieldTones = {
   dry: '#8c9a56',
   dryness: 0.22,
@@ -377,7 +377,7 @@ export const alpine: Scene = {
     sun: '#fff9ee',
     sunlight: 1.1,
     ambient: 0.94,
-    aerial: 1.25,
+    aerial: 0.8,
     falloff: 900,
     valley: 0.6,
   },

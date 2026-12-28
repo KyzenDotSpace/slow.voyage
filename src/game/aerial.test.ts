@@ -72,13 +72,13 @@ function renderer() {
   } as unknown as THREE.WebGLRenderer
 }
 
-test('alpine air at 3 km has an optical thickness between 0.9 and 1.3, so far ridges fade but stay readable', () => {
+test('alpine air at 3 km has an optical thickness between 0.55 and 0.8, so far ridges fade but show their rock', () => {
   const alpine = airOver('alpine')
   for (const eye of [0, 60, 110, 140])
     for (const climb of [0, 100, 200]) {
       const depth = thickness(alpine, 3000, eye, eye + climb)
-      expect(depth).toBeGreaterThan(0.9)
-      expect(depth).toBeLessThan(1.3)
+      expect(depth).toBeGreaterThan(0.55)
+      expect(depth).toBeLessThan(0.8)
     }
 })
 

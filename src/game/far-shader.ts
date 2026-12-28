@@ -478,6 +478,7 @@ function dressedSurface(traits: FarTraits) {
   const surface = farSurface(traits)
   if (traits.look === peakLooks.desert) return desertFar(surface)
   if (traits.look === peakLooks.fjord) return slopeFar(surface, 'fjord')
+  if (traits.look === peakLooks.alpine) return slopeFar(surface, 'alpine')
   if (isMoor(traits)) return moorFar(farSurface({ ...traits, patched: false }))
   return surface
 }
