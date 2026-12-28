@@ -41,7 +41,7 @@ export const overtaking = {
   longest: 14,
   advantage: 3,
   platoon: 3,
-  rest: { abort: 3, cancel: 0.8, done: 0.3 },
+  rest: { abort: 3, cancel: 0.8, done: 0.3, parked: 1 },
   garage: 40,
   radius: 100,
   pull: 0.92,
@@ -69,7 +69,16 @@ export const overtaking = {
   still: 0.5,
   parked: 1.5,
   jam: 3,
-  berth: { side: 0.35, spare: 0.8, crawl: 2, rest: 1.5, most: 8, behind: 6 },
+  berth: {
+    side: 0.35,
+    spare: 0.8,
+    crawl: 2,
+    rest: 1.5,
+    most: 8,
+    behind: 6,
+    back: 4,
+    straighten: 2.5,
+  },
   habit: { settle: 0.3, foresee: 1.4, fade: 0.15, moved: 0.25, least: 0.15 },
   tight: { gap: 0.5, room: 0.8, pace: 7, perMetre: 14 },
   dropped: 1,
@@ -634,7 +643,8 @@ export class Overtaker {
             this.signalFor >= overtaking.signal &&
             gap <= launch &&
             this.prospect &&
-            !this.backing
+            !this.backing &&
+            car.speed > -overtaking.still
           ) {
             this.phase = 'out'
             this.committed = false
@@ -719,13 +729,28 @@ export class Overtaker {
           front < first.rear - overtaking.dropped &&
           v <= first.car.speed + overtaking.nudge
         ) {
-          this.phase = 'abort'
-          this.tucking = false
-          this.committed = false
-          this.aborts++
-          this.strikes += overtaking.nerve.abort
-          this.indicator = this.inward
-          this.hold = this.shift?.to ?? own
+          const back = v * timing.back + (v * v) / (2 * this.brake) + overtaking.rear.least
+          const parked = ahead.find((seen) => isParked(seen.car) && seen.rear - front < back)
+          if (
+            parked &&
+            this.assess(
+              [parked],
+              context,
+              overtaking.slack,
+              { signal: 0, gap: 0, opening: true, out: true },
+              first,
+            )
+          )
+            this.group = [parked.car]
+          else {
+            this.phase = 'abort'
+            this.tucking = false
+            this.committed = false
+            this.aborts++
+            this.strikes += overtaking.nerve.abort
+            this.indicator = this.inward
+            this.hold = this.shift?.to ?? own
+          }
         }
         if (this.phase === 'pass') {
           const late = this.committed
@@ -1020,7 +1045,13 @@ export class Overtaker {
     const reach = footprint.halfWidth + overtaking.berth.side
     const aside = this.seen.find(
       (seen) =>
-        this.standsAside(seen) && seen.rear > footprint.front && this.aside(seen, own, reach) > 0,
+        this.standsAside(seen) &&
+        this.aside(
+          seen,
+          own,
+          seen.rear > footprint.front || this.backing ? reach : footprint.halfWidth,
+        ) > 0 &&
+        (seen.rear > footprint.front || v < overtaking.still),
     )
     const next = lead && waiting && isParked(lead.car) ? lead : undefined
     const nearest = next && aside ? (aside.rear < next.rear ? aside : next) : (next ?? aside)
@@ -1028,6 +1059,8 @@ export class Overtaker {
       this.backing = false
       return
     }
+    if (v < overtaking.still && isParked(nearest.car))
+      this.rest = Math.min(this.rest, overtaking.rest.parked)
     const shortfall =
       nearest === aside
         ? this.aside(nearest, own, reach)

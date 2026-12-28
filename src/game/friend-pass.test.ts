@@ -73,6 +73,31 @@ test.each([
   },
 )
 
+test.each([
+  [2369, -0.61, 0.29, 2.76, -0.08],
+  [8252, -0.4, 0.5, 3.43, -0.01],
+  [1552, -0.24, 0.63, 2.97, -0.01],
+  [5696.64, 0.056, 1.235, 3.064, 0.134],
+  [537.714, 0.059, 1.23, 3.691, 0.147],
+  [5074.268, -0.148, 0.98, 3.658, 0.099],
+  [5054.855, -0.275, 0.842, 2.924, 0.129],
+])(
+  'autodrive at %d m backs up gently and gets round a friend beside its nose at %d of the lane',
+  (start, theirs, mine, ahead, turned) => {
+    const { car, users, seen } = trial([{ ahead, offset: theirs }], {
+      settings: { landscape: 'forest' },
+      start,
+      speed: 0,
+      seconds: 20,
+      offset: mine,
+      turned,
+    })
+    expect(car.s).toBeGreaterThan((users[0]?.s ?? 0) + 10)
+    expect(seen.longest).toBeLessThan(3)
+    expect(car.hits).toBe(0)
+  },
+)
+
 test('autodrive at 290 km/h gets round a stopped friend it first sees 700 m ahead', () =>
   passes(trial([{ ahead: 700 }], { make: Flat, settings: { vehicle: 'supercar' }, speed: 80 })))
 
@@ -120,7 +145,7 @@ test('autodrive keeps clear of a friend who weaves across the road', () => {
 
 test.each([
   14, 29, 60, 62, 80, 117, 142, 152, 184, 464, 470, 593, 640, 725, 769, 810, 825, 201, 1111, 1134,
-  1615, 1655, 3359,
+  1615, 1617, 1655, 3359,
 ])('autodrive gets through a road with friends who park, weave and stop (%i)', (seed) => {
   const { seen, car } = randomTrial(seed)
   expect(seen.touches).toBe(0)
