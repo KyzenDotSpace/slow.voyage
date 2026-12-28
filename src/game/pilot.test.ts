@@ -492,3 +492,26 @@ describe('a car that lies on its side or roof', () => {
     expect(car.speed).toBeGreaterThan(5)
   })
 })
+
+test('a car that cannot leave one spot beside the road is set back on it before long', () => {
+  const settings: Settings = { ...defaults, vehicle: 'pickup', landscape: 'desert' }
+  const car = new CarPhysics(new World(settings))
+  const pilot = new Pilot(1)
+  car.reset(300, 25)
+  const { x, s } = car
+  let back = Number.NaN
+  for (let i = 0; i < 25 / step && !pilot.rescues; i++) {
+    car.update(step, pilot.drive(car, step), settings)
+    if (pilot.rescues) back = i * step
+    else if (Math.hypot(car.x - x, car.s - s) > 1) {
+      car.x = x
+      car.s = s
+      car.speed = 0
+    }
+  }
+  expect(back).toBeGreaterThan(14)
+  expect(back).toBeLessThan(17)
+  expect(Math.abs(roadCoordinates(car.world, car.x, car.s).distance)).toBeLessThan(
+    car.world.roadway.halfWidth,
+  )
+})
