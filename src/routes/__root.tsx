@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { earlyPressScript } from '../early-presses'
+import { lateFileScript } from '../late-files'
 import { createSiteSeo } from '../seo'
 import styles from '../styles.css?url'
 
@@ -23,6 +24,7 @@ export const Route = createRootRoute({
       ...seo.links,
     ],
     scripts: [
+      { children: lateFileScript },
       { children: earlyPressScript },
       {
         type: 'application/ld+json',
