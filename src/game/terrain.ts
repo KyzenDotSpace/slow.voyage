@@ -241,7 +241,7 @@ function rearDetail(quality: Settings['quality']) {
 
 export function primedTiles(s: number) {
   const current = Math.floor(s / groundLayout.tileLength)
-  return Array.from({ length: 4 + tileStreaming.lead }, (_, index) => current - 2 + index)
+  return Array.from({ length: 3 + tileStreaming.lead }, (_, index) => current - 1 + index)
 }
 
 export function primedGround(quality: Settings['quality'], x: number, s: number, wall: number) {
@@ -1502,7 +1502,7 @@ export class Terrain {
     const under = tilesUnder(s, cameraS, groundLayout.tileLength)
     const urgent = (id: number) => {
       if (this.software) return jump || id <= far + tileStreaming.lead
-      if (moved) return id >= near - 1 && id <= far + tileStreaming.lead
+      if (moved) return id >= near && id <= far + tileStreaming.lead
       return id >= under.from && id <= under.to
     }
     this.current = current
