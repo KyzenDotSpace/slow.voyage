@@ -3,16 +3,21 @@ import { climbLost, resolveBarrierImpulse } from './barrier'
 import { plantSolids, plantTrunks } from './boulders'
 import {
   boxCircles,
+  fenceObstacle,
   footprints,
   type Obstacle,
   railFaces,
   railObstacles,
+  railTerminal,
   separate,
+  slideOff,
+  type Trunk,
+  trunkObstacle,
 } from './collision'
 import { neutralInput } from './controls'
 import { type Landmark, landmarkFeet, landmarkSolids } from './landmarks'
 import { CarPhysics } from './physics'
-import { guardrailAt, roadPoint } from './road'
+import { guardrailAt, roadLayout, roadPoint } from './road'
 import { solidForms } from './solid-forms'
 import { vehicleMetrics } from './vehicles'
 import { defaults, World } from './world'
@@ -45,17 +50,25 @@ test('a light touch and a fall keep the vertical speed', () => {
 })
 
 test('overlapping circles push the car out once, while two sides both push', () => {
-  const push = (normalX: number, normalS: number, penetration: number): Obstacle => ({
+  const push = (
+    normalX: number,
+    normalS: number,
+    penetration: number,
+    glances = false,
+  ): Obstacle => ({
     material: 'rock',
     contacts: [],
     penetration,
     normalX,
     normalS,
-    glances: false,
+    glances,
   })
   const wall = { x: 0, s: 0 }
   separate(wall, [push(0, 1, 0.2), push(0, 1, 0.25), push(0, 1, 0.1)])
   expect(wall.s).toBeCloseTo(-0.251, 5)
+  const bays = { x: 0, s: 0 }
+  separate(bays, [push(0, 1, 0.2, true), push(0, 1, 0.2, true)])
+  expect(bays.s).toBeCloseTo(-0.201, 5)
   const corner = { x: 0, s: 0 }
   separate(corner, [push(0, 1, 0.2), push(1, 0, 0.3)])
   expect(corner.s).toBeCloseTo(-0.201, 5)
@@ -149,6 +162,148 @@ test('a high rock is met on its shape and a low one stays a single circle', () =
       for (const [x, z, radius] of [one, ...many])
         expect(Math.hypot(x, z) + radius).toBeLessThan(0.66)
 })
+
+test('a car that meets a rock from the side is pushed out whole, one that comes from above slides off', () => {
+  const rock: Trunk = { x: 0, s: 3.2, radius: 1.5, top: 2, material: 'rock' }
+  const footprint = footprints.touring
+  const before = { x: 0, s: -0.7, yaw: 0 }
+  const side = trunkObstacle({ x: 0, s: -0.4, yaw: 0, before }, footprint, rock)
+  expect(side?.penetration).toBeCloseTo(0.02, 5)
+  const above = trunkObstacle(
+    { x: 0, s: 1, yaw: 0, before: { x: 0, s: 0.9, yaw: 0 } },
+    footprint,
+    rock,
+  )
+  expect(above?.penetration).toBeCloseTo(0.1 + slideOff, 5)
+})
+
+test('a car that drops onto a rock comes down beside it without a jump to the side', () => {
+  const world = new World({ ...defaults, landscape: 'desert' })
+  const flat = { height: 0, slopeX: 0, slopeS: 0, onRoad: false, sand: false }
+  world.surface = () => flat
+  world.guardrail = () => false
+  const rocks: Trunk[] = [
+    { x: 61, s: 21, radius: 1.7, top: 1.9, rise: 1.9, material: 'rock' },
+    { x: 61.5, s: 22.5, radius: 1.4, top: 1.9, rise: 1.9, material: 'rock' },
+  ]
+  for (const roll of [0, 1.4]) {
+    const car = new CarPhysics(world)
+    car.trunks = () => rocks
+    car.fences = () => {}
+    car.reset(20)
+    Object.assign(car, { x: 60, s: 20, y: 3.5, yaw: 0.4, roll, speed: 2 })
+    let farthest = 0
+    for (let time = 0; time < 4; time += 1 / 120) {
+      const { x, s } = car
+      car.update(1 / 120, neutralInput, world.settings)
+      farthest = Math.max(farthest, Math.hypot(car.x - x, car.s - s))
+      expect(car.verticalSpeed).toBeLessThan(3)
+    }
+    expect(farthest).toBeLessThan(0.2)
+    expect(car.y).toBeLessThan(roll ? 1.8 : 0.2)
+    for (const rock of rocks)
+      expect(
+        trunkObstacle({ x: car.x, s: car.s, yaw: car.yaw }, footprints.touring, rock)
+          ?.penetration ?? 0,
+      ).toBeLessThan(0.05)
+  }
+})
+
+test.each(['touring', 'bus', 'motorcycle'] as const)(
+  'a %s that comes down on a guard rail slides off it instead of being thrown aside',
+  (vehicle) => {
+    const world = new World({ ...defaults, landscape: 'highlands', vehicle })
+    world.guardrail = (_, side) => side === 1
+    const road = world.road(1500)
+    const rail = roadPoint(road, 1500, world.roadway.railOffset)
+    for (const turn of [0, Math.PI / 4, Math.PI / 2]) {
+      const car = new CarPhysics(world)
+      car.trunks = () => []
+      car.fences = () => {}
+      car.reset(1500)
+      Object.assign(car, { x: rail.x, s: rail.s, yaw: road.yaw - turn })
+      car.suspension.reset(car)
+      car.y += 1.5
+      let farthest = 0
+      for (let time = 0; time < 3; time += 1 / 120) {
+        const { x, s } = car
+        car.update(1 / 120, neutralInput, world.settings)
+        farthest = Math.max(farthest, Math.hypot(car.x - x, car.s - s))
+      }
+      expect(farthest).toBeGreaterThan(0.01)
+      expect(farthest).toBeLessThan(0.1)
+      expect(railObstacles(world, car, footprints[vehicle])).toEqual([])
+    }
+  },
+)
+
+test('a car that drives onto the end of a guard rail at speed is off it again at once', () => {
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  const start = Math.ceil(1500 / roadLayout.railSegmentLength) * roadLayout.railSegmentLength
+  world.guardrail = (s, side) => side === 1 && s > start
+  const { inner, outer } = railFaces(world.roadway)
+  const from = start - railTerminal.reach - footprints.touring.front - 1
+  for (const across of [inner - 0.3, inner - 0.1, inner, outer, outer + 0.3]) {
+    const road = world.road(from)
+    const car = new CarPhysics(world)
+    car.trunks = () => []
+    car.fences = () => {}
+    car.reset(from)
+    Object.assign(car, roadPoint(road, from, across), { yaw: road.yaw, speed: 33 })
+    car.suspension.reset(car)
+    let touched = 0
+    for (let time = 0; time < 1; time += 1 / 120) {
+      car.update(1 / 120, neutralInput, world.settings)
+      const { x, s, yaw, y, pitch, roll } = car
+      const [left] = railObstacles(world, { x, s, yaw, y, pitch, roll }, footprints.touring)
+      if (left && left.penetration > 0.1) touched++
+    }
+    expect(touched).toBeLessThan(6)
+  }
+})
+
+test.each(['fence', 'wire', 'gate'] as const)(
+  'a car that comes down on a %s slides off it instead of being thrown aside',
+  (material) => {
+    const world = new World({ ...defaults })
+    const flat = { height: 0, slopeX: 0, slopeS: 0, onRoad: false, sand: false }
+    world.surface = () => flat
+    world.guardrail = () => false
+    const spans = [-2, -1, 0, 1].map((bay) => ({
+      key: bay,
+      side: 1,
+      bay,
+      ax: bay * 3,
+      as: 60,
+      bx: bay * 3 + 3,
+      bs: 60,
+      length: 3,
+      top: 1.2,
+      ground: 0,
+      material,
+      gate: material === 'gate',
+      timber: material !== 'wire',
+    }))
+    for (const turn of [0, Math.PI / 4]) {
+      const car = new CarPhysics(world)
+      car.trunks = () => []
+      car.fences = (_, out) => {
+        out.push(...spans)
+      }
+      car.reset(60)
+      Object.assign(car, { x: 0.4, s: 60.3, y: 1.55, yaw: turn })
+      let farthest = 0
+      for (let time = 0; time < 3; time += 1 / 120) {
+        const { x, s } = car
+        car.update(1 / 120, neutralInput, world.settings)
+        farthest = Math.max(farthest, Math.hypot(car.x - x, car.s - s))
+      }
+      expect(farthest).toBeGreaterThan(0.01)
+      expect(farthest).toBeLessThan(0.1)
+      for (const span of spans) expect(fenceObstacle(car, footprints.touring, span)).toBeNull()
+    }
+  },
+)
 
 test('a low branch stops a car and one above it does not', () => {
   const world = new World({ ...defaults, landscape: 'desert' })
