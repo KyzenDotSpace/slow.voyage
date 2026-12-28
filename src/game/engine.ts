@@ -133,6 +133,7 @@ import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
 import { Minimap, rasterAim, roadGuide } from './minimap'
 import { mapCorner } from './minimap-survey'
+import { MirrorTrees } from './mirror-trees'
 import {
   browserPacing,
   inSlices,
@@ -319,10 +320,25 @@ export class RoadEngine {
   ultra: UltraPipeline | null = null
   mirror: ReflectionProbe | null = null
   private mirrorHidden: THREE.Object3D[] = []
+  mirrorTrees: MirrorTrees | null = null
   private tailHeld: number[] = []
   private signalLamps: SignalLamps
-  private reflectPlants = (camera: THREE.Camera) =>
+  private reflectPlants = (camera: THREE.PerspectiveCamera) => {
     this.terrain.boulders?.reflect(camera, originAlong())
+    const { mirror } = this
+    if (mirror) this.mirrorTrees?.aim(camera, mirror.target.width, mirror.introducing)
+  }
+  private eachLoosePlant = (visit: (plant: THREE.Object3D | null) => void) => {
+    const { scenery, tiles, palmMaterial, boulders } = this.terrain
+    for (const { item } of scenery.field.visible()) {
+      visit(item.cards)
+      visit(item.brush)
+    }
+    for (const tile of tiles.values())
+      for (const plant of tile.children)
+        if (plant instanceof THREE.Mesh && plant.material === palmMaterial) visit(plant)
+    for (const stones of boulders?.group.children ?? []) if (stones.layers.mask === 1) visit(stones)
+  }
   warmth: MirrorWarmup | null = null
   ultraKit: typeof import('./ultra') | null = null
   ultraPending: Promise<void> | null = null
@@ -1155,10 +1171,8 @@ export class RoadEngine {
   }
   askMirror(mirror: ReflectionProbe) {
     this.prepareMirror(mirror)
-    const live = mirror.standIn()
     for (const [material, group] of reflectiveParts(this.car.group))
-      this.compileMirrored(material, group, live)
-    live.dispose()
+      this.compileMirrored(material, group, mirror.glossy)
   }
   sceneSpecimens(parts = this.landSpecimens()) {
     const p = this.physics
@@ -1226,7 +1240,7 @@ export class RoadEngine {
         [...reflectiveParts(this.car.group)].map(
           ([material, group]) =>
             () =>
-              this.compileMirrored(material, group, mirror.texture),
+              this.compileMirrored(material, group, mirror.glossy),
         ),
     })
   }
@@ -1281,7 +1295,7 @@ export class RoadEngine {
   }
   get liveMirror() {
     return this.mirror && this.warmth?.showing && this.settings.quality !== 'low'
-      ? this.mirror.texture
+      ? this.mirror.glossy
       : null
   }
   judgeUltra() {
@@ -2027,9 +2041,12 @@ export class RoadEngine {
       if (this.incoming) this.reflect(this.incoming.group, this.scene.environment, null)
       this.mirror.dispose()
       this.mirror = null
+      this.mirrorTrees?.dispose()
+      this.mirrorTrees = null
     }
     if (budget.cinematic && !this.mirror) {
-      this.mirror = new ReflectionProbe(probeSize)
+      this.mirrorTrees = new MirrorTrees(this.terrain.trees, this.eachLoosePlant)
+      this.mirror = new ReflectionProbe(this.renderer, probeSize)
       for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
       this.warmMirror(this.mirror)
     }
@@ -2231,7 +2248,7 @@ export class RoadEngine {
     )
   }
   reflect(group: THREE.Object3D, environment: THREE.Texture | null, live = this.liveMirror) {
-    const stale = this.mirror?.texture ?? null
+    const stale = this.mirror?.glossy ?? null
     const level = live ? 1 : this.atmosphere.level
     const share = live ? (this.warmth?.share ?? 1) : 0
     const fallback = this.warmth?.fallback ?? 1
@@ -3586,8 +3603,14 @@ export class RoadEngine {
       hidden.push(plants.pictured)
       plants.mirrored.visible = true
     }
+    const trees = mirror.due(this.mirrorCadence()) ? this.mirrorTrees : null
+    if (trees) {
+      trees.gather(hidden)
+      trees.group.visible = true
+    }
     if (this.incoming) hideUnlit(hidden, this.incoming.group)
     if (this.effects) hidden.push(this.effects.particles.mesh)
+    hidden.push(this.crash.cubes.group)
     if (this.life) hidden.push(this.life.group)
     if (this.cast) hidden.push(this.cast.group)
     const centre = this.mirrorCentre.copy(this.car.group.position)
@@ -3609,6 +3632,7 @@ export class RoadEngine {
     for (const [index, light] of this.tailGlow.entries())
       light.intensity = this.tailHeld[index] ?? 0
     if (plants) plants.mirrored.visible = false
+    if (trees) trees.group.visible = false
     if (warmth.showing) {
       this.water.reflect(mirror.texture, mirror.target.width, warmth.share)
       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre, warmth.share)
@@ -3798,6 +3822,7 @@ export class RoadEngine {
     this.plain.dispose()
     this.cinema?.dispose()
     this.warmth?.drop()
+    this.mirrorTrees?.dispose()
     this.mirror?.dispose()
     this.ultra?.dispose()
     this.retired?.dispose()
