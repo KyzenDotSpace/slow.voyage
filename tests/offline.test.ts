@@ -27,6 +27,8 @@ const shellScript = Array.from(
 )[0]
 const carried = `/${shellScript}`
 const oldOnly = '/assets/routes-retired0.js'
+const redirected = (response: Response) =>
+  Object.defineProperty(response, 'redirected', { value: true })
 async function lifecycle(type: string) {
   let pending: Promise<unknown> | undefined
   const handler = handlers.get(type)
@@ -104,7 +106,10 @@ beforeAll(async () => {
           },
           keys: async () => Array.from(cache.keys()).map((path) => ({ url: `${origin}${path}` })),
           delete: async (value: string | RequestLike) => cache.delete(key(value)),
-          match: async (value: string | RequestLike) => cache.get(key(value))?.clone(),
+          match: async (value: string | RequestLike) => {
+            const found = cache.get(key(value))?.clone()
+            return found && key(value) === '/index.html' ? redirected(found) : found
+          },
           put: async (value: string | RequestLike, response: Response) => {
             if (full) throw new Error('Cache quota exceeded')
             cache.set(key(value), response)
@@ -166,6 +171,7 @@ test('installs only the application shell before taking control', () => {
 test('reloads the application shell while the origin is offline', async () => {
   const response = await request('/', 'navigate')
   expect(response?.status).toBe(200)
+  expect(response?.redirected).toBe(false)
   expect(await response?.text()).toContain('slow.voyage')
 })
 test('serves a cached script without a network connection', async () => {

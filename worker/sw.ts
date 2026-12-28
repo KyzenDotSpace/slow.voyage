@@ -108,9 +108,8 @@ worker.addEventListener('fetch', (event) => {
           await cache.put(request, response.clone()).catch(() => {})
         return response
       } catch {
-        return request.mode === 'navigate'
-          ? ((await cache?.match('/index.html')) ?? Response.error())
-          : Response.error()
+        const page = request.mode === 'navigate' ? await cache?.match('/index.html') : null
+        return page ? new Response(page.body, page) : Response.error()
       }
     })(),
   )
