@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { climbLost, resolveBarrierImpulse } from './barrier'
-import { plantSolids } from './boulders'
+import { plantSolids, plantTrunks } from './boulders'
 import {
   boxCircles,
   footprints,
@@ -9,7 +9,9 @@ import {
   railObstacles,
   separate,
 } from './collision'
+import { neutralInput } from './controls'
 import { type Landmark, landmarkFeet, landmarkSolids } from './landmarks'
+import { CarPhysics } from './physics'
 import { guardrailAt, roadPoint } from './road'
 import { solidForms } from './solid-forms'
 import { vehicleMetrics } from './vehicles'
@@ -146,4 +148,39 @@ test('a high rock is met on its shape and a low one stays a single circle', () =
     for (const { low: one, high: many } of Object.values(forms))
       for (const [x, z, radius] of [one, ...many])
         expect(Math.hypot(x, z) + radius).toBeLessThan(0.66)
+})
+
+test('a low branch stops a car and one above it does not', () => {
+  const world = new World({ ...defaults, landscape: 'desert' })
+  world.surface = () => ({ height: 0, slopeX: 0, slopeS: 0, onRoad: false, sand: false })
+  world.guardrail = () => false
+  const reached = (under: number) => {
+    const car = new CarPhysics(world)
+    car.trunks = () => [{ x: 60, s: 28, radius: 0.2, top: 4, rise: 4, under, material: 'tree' }]
+    car.fences = () => {}
+    car.reset(20)
+    Object.assign(car, { x: 60, s: 20, y: 0, yaw: 0, speed: 10 })
+    for (let time = 0; time < 1.5; time += 1 / 120)
+      car.update(1 / 120, neutralInput, world.settings)
+    return car.s
+  }
+  expect(reached(0.8)).toBeLessThan(26.2)
+  expect(reached(1.6)).toBeGreaterThan(29)
+})
+
+test('a pachira and a snag are solid along their low branches as well as at the stem', () => {
+  for (const [landscape, kind, size] of [
+    ['jungle', 'pachira', 1.2],
+    ['desert', 'snag', 3.2],
+  ] as const) {
+    const plant = { kind, x: 5, s: 9, yaw: 0.4, size, radius: size * 0.06, rise: size }
+    const trunks = plantTrunks(landscape, plant, plantSolids(landscape, plant), 2)
+    const [stem, ...branches] = trunks
+    expect(stem?.under).toBeUndefined()
+    expect(branches.length).toBeGreaterThan(2)
+    for (const branch of branches) {
+      expect(branch.under).toBeGreaterThan(2.4)
+      expect(branch.under).toBeLessThan(2 + 1.3)
+    }
+  }
 })

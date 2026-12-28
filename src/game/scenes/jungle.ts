@@ -17,7 +17,13 @@ const pachira: RoadsideKind = {
   solid: 0.08,
   rise: 1.49,
   glow: 1.4,
-  footing: [{ x: 0, z: -0.045, radius: 0.08 }],
+  footing: [
+    { x: 0, z: -0.045, radius: 0.08 },
+    { x: -0.02, z: 0.1, radius: 0.06, under: 0.56 },
+    { x: -0.05, z: 0.18, radius: 0.06, under: 0.64 },
+    { x: -0.13, z: -0.1, radius: 0.06, under: 0.75 },
+    { x: -0.23, z: -0.13, radius: 0.07, under: 0.86 },
+  ],
   stemmed: true,
 }
 const calathea: RoadsideKind = { url: calatheaUrl, size: [0.7, 1.2], solid: 0, glow: 1.8 }

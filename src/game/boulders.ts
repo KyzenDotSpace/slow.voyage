@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { BufferSwap, originAhead } from './buffer-swap'
-import type { ObstacleMaterial } from './collision'
+import type { ObstacleMaterial, Trunk } from './collision'
 import { drawRank, rankObject } from './draw-order'
 import { litPlant } from './dry-leaves'
 import { fault, latticeValue } from './field'
@@ -399,9 +399,17 @@ export interface Boulder {
   detail?: boolean
 }
 
+export interface PlantSolid {
+  x: number
+  s: number
+  radius: number
+  tall?: number
+  under?: number
+}
+
 export const wallSolidity = { radius: 0.45, pitch: 0.8 } as const
 
-function footingSolids(plant: Boulder, footing: readonly Footing[]) {
+function footingSolids(plant: Boulder, footing: readonly Footing[]): PlantSolid[] {
   const cos = Math.cos(plant.yaw)
   const sin = Math.sin(plant.yaw)
   const at = (x: number, z: number, radius: number) => ({
@@ -412,7 +420,10 @@ function footingSolids(plant: Boulder, footing: readonly Footing[]) {
   return footing.flatMap((piece) => {
     const x = piece.x * plant.size
     const z = piece.z * plant.size
-    if ('radius' in piece) return [at(x, z, piece.radius * plant.size)]
+    if ('radius' in piece) {
+      const post = at(x, z, piece.radius * plant.size)
+      return [piece.under === undefined ? post : { ...post, under: piece.under * plant.size }]
+    }
     const width = piece.width * plant.size
     const depth = piece.depth * plant.size
     const radius = Math.min(wallSolidity.radius, width / 2, depth / 2)
@@ -433,13 +444,32 @@ function footingSolids(plant: Boulder, footing: readonly Footing[]) {
 
 const solidFormFrom = { one: 0.41, many: 0.62 } as const
 
-function formSolids(plant: Boulder, form: readonly SolidCircle[]) {
+function formSolids(plant: Boulder, form: readonly SolidCircle[]): PlantSolid[] {
   const cos = Math.cos(plant.yaw) * plant.size
   const sin = Math.sin(plant.yaw) * plant.size
-  return form.map(([x, z, radius]) => ({
+  return form.map(([x, z, radius, tall]) => ({
     x: plant.x + x * cos + z * sin,
     s: plant.s + x * sin - z * cos,
     radius: radius * plant.size,
+    ...(tall === undefined ? {} : { tall: tall * plant.size }),
+  }))
+}
+
+export function plantTrunks(
+  landscape: Landscape,
+  plant: Boulder,
+  solids: readonly PlantSolid[],
+  ground: number,
+): Trunk[] {
+  const material = boulderMaterial(landscape, plant.kind)
+  return solids.map(({ x, s, radius, tall = plant.rise, under }) => ({
+    x,
+    s,
+    radius,
+    material,
+    rise: plant.rise,
+    top: ground + tall,
+    ...(under === undefined ? {} : { under: ground + under }),
   }))
 }
 
@@ -514,7 +544,7 @@ export function leaningSolids(
   return solids.map((solid) => ({ ...solid, x: solid.x + leanX, s: solid.s + leanS }))
 }
 
-export function plantSolids(landscape: Landscape, plant: Boulder) {
+export function plantSolids(landscape: Landscape, plant: Boulder): PlantSolid[] {
   const centre = { x: plant.x, s: plant.s, radius: plant.radius }
   const kind = landscapeProfiles[landscape].kinds[plant.kind]
   if (plant.radius > 0 && kind?.footing) return footingSolids(plant, kind.footing)

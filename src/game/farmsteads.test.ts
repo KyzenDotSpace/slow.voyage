@@ -6,6 +6,7 @@ import {
   farmLayout,
   farmSolids,
   farmsteadsBetween,
+  framePoint,
 } from './farmsteads'
 import { groundLayout } from './ground-grid'
 import { roadCoordinates } from './road'
@@ -50,6 +51,24 @@ describe('farmsteads', () => {
       expect(farmClearing(world, farm.x, farm.s)).toBe(true)
       expect(farmClearing(world, farm.x + 400, farm.s)).toBe(false)
     }
+  })
+
+  test('a hay barn is open between its posts and stops a car at the hay', () => {
+    const farm = farms.find(({ buildings }) => buildings.some(({ kind }) => kind === 'hay'))
+    const shed = farm?.buildings.find(({ kind }) => kind === 'hay')
+    if (!farm || !shed) throw new Error('No farm has a hay barn')
+    const solids = farmSolids({ ...farm, buildings: [shed], silo: null, bales: [], machines: [] })
+    const touches = (x: number, z: number) => {
+      const lx = shed.x + Math.cos(shed.yaw) * x + Math.sin(shed.yaw) * z
+      const lz = shed.z - Math.sin(shed.yaw) * x + Math.cos(shed.yaw) * z
+      const at = framePoint(farm.x, farm.s, farm.yaw, lx, lz)
+      return solids.some((solid) => Math.hypot(solid.x - at.x, solid.s - at.s) < solid.radius)
+    }
+    expect(touches(-shed.length / 2, -shed.width / 2)).toBe(true)
+    expect(touches(-shed.length / 2 + 0.3, -shed.width / 2 + 0.6)).toBe(false)
+    expect(touches(shed.length / 2 - 0.2, 0)).toBe(false)
+    expect(touches(shed.length / 2 - 0.6, 0)).toBe(true)
+    expect(touches(0, -shed.width / 2 + 1.3)).toBe(true)
   })
 
   test('chimneys smoke more often in the cold months', () => {

@@ -6,7 +6,7 @@ import type { Season } from '../world'
 export type Tone = readonly [number, number, number]
 
 export type Footing =
-  | { x: number; z: number; radius: number }
+  | { x: number; z: number; radius: number; under?: number }
   | { x: number; z: number; width: number; depth: number }
 
 export interface PlantGrade {

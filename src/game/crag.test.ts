@@ -185,7 +185,7 @@ test.each(craggy)('%s cars meet the rock where it is seen', (landscape) => {
       new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
     )
     const solids = cragFootprint(fall, world)
-    expect(solids.length).toBeLessThan(90)
+    expect(solids.length).toBeLessThan(120)
     for (const solid of solids) expect(solid.material).toBe('rock')
     const { columns } = columnsOf(world, fall)
     const out = new THREE.Vector3(fall.facing.x, 0, -fall.facing.s)

@@ -51,7 +51,10 @@ export interface Trunk {
   sign?: SignPlate
   mass?: number
   rise?: number
+  under?: number
 }
+
+export const branchReach = 1.25
 
 export interface Obstacle {
   material: ObstacleMaterial

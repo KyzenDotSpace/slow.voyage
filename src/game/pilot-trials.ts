@@ -1,4 +1,4 @@
-import { boulderMaterial, planBoulders, planFlora, plantSolids } from './boulders'
+import { type Boulder, planBoulders, planFlora, plantSolids, plantTrunks } from './boulders'
 import { bodyFootprint } from './car-bodies'
 import { type FenceSpan, fenceSamples, type Trunk, terrainBounds, trunkRadius } from './collision'
 import { fenceSpans } from './fences'
@@ -44,25 +44,19 @@ export function obstacleField(world: World) {
       groundLayout.tileLength,
       random(Math.imul(id, 613) + seed * 211 + 5),
     ).filter((boulder) => clear(boulder.x, boulder.s))
-    const standing = (solid: { x: number; s: number; rise: number }) => ({
-      rise: solid.rise,
-      top: world.height(solid.x, solid.s) + solid.rise,
-    })
-    for (const boulder of scattered)
-      for (const solid of plantSolids(world.settings.landscape, boulder))
-        trunks.push({
-          ...solid,
-          material: boulderMaterial(world.settings.landscape, boulder.kind),
-          ...standing(boulder),
-        })
+    const { landscape } = world.settings
+    const stand = (plant: Boulder) =>
+      trunks.push(
+        ...plantTrunks(
+          landscape,
+          plant,
+          plantSolids(landscape, plant),
+          world.height(plant.x, plant.s),
+        ),
+      )
+    scattered.forEach(stand)
     for (const plant of planFlora(world, start, groundLayout.tileLength, id))
-      if (plant.radius > 0 && clear(plant.x, plant.s))
-        for (const solid of plantSolids(world.settings.landscape, plant))
-          trunks.push({
-            ...solid,
-            material: boulderMaterial(world.settings.landscape, plant.kind),
-            ...standing(plant),
-          })
+      if (plant.radius > 0 && clear(plant.x, plant.s)) stand(plant)
     const rng = random(Math.imul(id, 7351) + seed * 977 + 11)
     for (let cluster = 0; cluster < 6; cluster++) {
       const centreS = start + rng() * groundLayout.tileLength

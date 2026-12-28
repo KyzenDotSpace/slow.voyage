@@ -1,6 +1,6 @@
 import type { Landscape } from './landscapes'
 
-export type SolidCircle = readonly [x: number, z: number, radius: number]
+export type SolidCircle = readonly [x: number, z: number, radius: number, tall?: number]
 
 export interface SolidForm {
   low: SolidCircle
@@ -97,7 +97,6 @@ export const solidForms: Partial<Record<Landscape, Record<string, SolidForm>>> =
     },
     quiver: { low: [0.026, -0.042, 0.074], high: [[0.026, -0.042, 0.073]] },
     kokerboom: { low: [0.031, -0.018, 0.078], high: [[0.028, -0.017, 0.077]] },
-    snag: { low: [-0.005, 0.035, 0.051], high: [[-0.006, 0.035, 0.051]] },
   },
   forest: {
     stone: { low: [0.058, 0.011, 0.341], high: [[0.061, 0.013, 0.342]] },

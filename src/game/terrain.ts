@@ -4,13 +4,13 @@ import { Birds } from './birds'
 import {
   type Boulder,
   Boulders,
-  boulderMaterial,
   boulderSteps,
   floraSteps,
   leaningSolids,
   type PreparedStones,
   patchiness,
   plantSolids,
+  plantTrunks,
   type StoneSeat,
   stoneSeat,
 } from './boulders'
@@ -1098,18 +1098,18 @@ export class Terrain {
         clearBatch,
       )
       yield
-      const standing = (solid: Boulder) => ({
-        rise: solid.rise,
-        top: groundSurface.sample(solid.x, solid.s) + solid.rise,
-      })
+      const { landscape } = settings
+      const level = (x: number, s: number) => groundSurface.sample(x, s)
       for (const boulder of scattered)
         if (boulder.radius > 0)
-          for (const solid of plantSolids(settings.landscape, boulder))
-            trunks.push({
-              ...solid,
-              material: boulderMaterial(settings.landscape, boulder.kind),
-              ...standing(boulder),
-            })
+          trunks.push(
+            ...plantTrunks(
+              landscape,
+              boulder,
+              plantSolids(landscape, boulder),
+              level(boulder.x, boulder.s),
+            ),
+          )
       yield
       const flora = yield* floraSteps(this.world, start, groundLayout.tileLength, id)
       const planted = yield* sift(
@@ -1125,14 +1125,14 @@ export class Terrain {
       yield
       for (const plant of planted)
         if (plant.radius > 0)
-          for (const solid of leaningSolids(settings.landscape, plant, (x, s) =>
-            groundSurface.sample(x, s),
-          ))
-            trunks.push({
-              ...solid,
-              material: boulderMaterial(settings.landscape, plant.kind),
-              ...standing(plant),
-            })
+          trunks.push(
+            ...plantTrunks(
+              landscape,
+              plant,
+              leaningSolids(landscape, plant, level),
+              level(plant.x, plant.s),
+            ),
+          )
       yield
       for (const plant of planted) {
         const kind = profile.kinds[plant.kind]
@@ -1142,10 +1142,7 @@ export class Terrain {
       const seats = new Map<Boulder, StoneSeat>()
       for (const [index, stone] of list.entries()) {
         if (index && index % tileStreaming.stoneBatch === 0) yield
-        seats.set(
-          stone,
-          stoneSeat(stone, settings.landscape, (x, s) => groundSurface.sample(x, s)),
-        )
+        seats.set(stone, stoneSeat(stone, landscape, level))
       }
       group.userData.stones = { list, seats, held: {} } satisfies PlacedStones
     }

@@ -8,7 +8,7 @@ export const knownMisses: Record<Landscape, Record<string, number>> = {
     'passes rock erratic': 2,
   },
   canyon: {},
-  desert: { 'passes plant snag': 6, 'unseen fence and field sign': 1, 'unseen utility pole': 1 },
+  desert: { 'unseen fence and field sign': 1, 'unseen utility pole': 1 },
   fjord: {
     'passes fence and field sign': 2,
     'passes rock stone': 1,
