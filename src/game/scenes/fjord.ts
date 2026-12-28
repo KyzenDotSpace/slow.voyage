@@ -507,7 +507,7 @@ export const fjord: Scene = {
     sun: '#fff7ec',
     sunlight: 1.12,
     ambient: 0.94,
-    aerial: 1,
+    aerial: 0.75,
     falloff: 800,
     valley: 0.5,
     low: { fog: 0.6, haze: '#fff3e4', sky: '#f0f6ff', sun: '#fcecd8', sunlight: 1.02 },

@@ -95,15 +95,16 @@ test('alpine and fjord ridges grow steadily paler with distance and never reach 
   }
 })
 
-test('highland haze lies low, so the glen is thicker and the tops are thinner in proportion', () => {
+test('highland haze lies low, so the glen stays hazy and the tops stand clear of it', () => {
   const share = (landscape: Landscape) => {
     const air = airOver(landscape)
     return thickness(air, 2000, 15, 315) / thickness(air, 2000, 15, 15)
   }
   expect(share('highlands')).toBeLessThan(share('alpine') * 0.75)
-  expect(thickness(airOver('highlands'), 2000, 15, 15)).toBeGreaterThan(
-    thickness(airOver('forest'), 2000, 15, 15),
-  )
+  expect(share('highlands')).toBeLessThan(0.62)
+  const glen = thickness(airOver('highlands'), 2000, 15, 15)
+  expect(glen).toBeGreaterThan(0.45)
+  expect(glen).toBeLessThan(0.55)
 })
 
 test('canyon and desert dust is warmer than the plain horizon', () => {

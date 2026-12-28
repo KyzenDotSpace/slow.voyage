@@ -23,6 +23,7 @@ export const moorLook = {
   hollow: 34,
   streak: { across: [15, 5.5], fall: [46, 17], slope: [0.05, 0.22], share: 1.3, calm: 0.7 },
   bank: { reach: [13, 22], rise: [0.15, 0.9], tongue: [5, 2.6], tear: 0.95, bare: 0.24 },
+  stone: { edge: [0.3, 0.8], tear: 0.8 },
   path: { spacing: 0.013, width: 0.011, share: 0.55, slope: [0.015, 0.05] },
 } as const
 

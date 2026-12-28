@@ -10,7 +10,6 @@ import {
   fieldNoiseShader,
   fieldPartsShader,
 } from './field-noise'
-import { dressFjord } from './fjord-surface'
 import { sharpness } from './graphics'
 import { bareSeason, groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
 import { groundLayout, groundOffsets } from './ground-grid'
@@ -25,6 +24,7 @@ import { RoadFrame, type RoadSample, roadCoordinates, roadLevel } from './road'
 import { loadGroundDetail, loadRockSurface } from './rock'
 import { chooseBlocks } from './shader-choice'
 import { slightTilts } from './slight-tilt'
+import { dressSlope } from './slope-surface'
 import { slowClouds } from './slow-clouds'
 import { finished, type Steps } from './steps'
 import { woodlandCoverage } from './woodland'
@@ -1020,7 +1020,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     const { landscape } = this.land
     dressCanyon(landscape, shader)
     if (landscape === 'desert') desertGround(shader)
-    dressFjord(landscape, shader, software)
+    dressSlope(landscape, shader, software)
     if (moorTones(this.land)) moorGround(shader)
   }
   write(shader: THREE.WebGLProgramParametersWithUniforms) {

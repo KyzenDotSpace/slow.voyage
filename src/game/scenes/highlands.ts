@@ -316,13 +316,13 @@ const mountains: Landform = (ground, x, s, distance, seed) => {
 }
 
 const moor: MoorTones = {
-  grass: '#958c74',
+  grass: '#8b8263',
   heather: '#30363a',
-  bloom: '#7560a6',
-  bracken: '#6a4d33',
-  moss: '#4d5533',
+  bloom: '#5e4c62',
+  bracken: '#5f4b37',
+  moss: '#505933',
   peat: '#2c231a',
-  crag: '#959ba2',
+  crag: '#97958d',
   path: '#94825f',
   breakup: 0.25,
 }
@@ -415,13 +415,13 @@ export const highlands: Scene = {
     },
   },
   air: {
-    fog: 0.26,
+    fog: 0.2,
     haze: '#d6dde2',
     sky: '#dde6ee',
     sun: '#f6f2ea',
     sunlight: 0.95,
     ambient: 1.06,
-    aerial: 1.2,
+    aerial: 0.85,
     falloff: 260,
     valley: 0.6,
     low: {

@@ -2,11 +2,11 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { peakLooks } from './far-peaks'
 import { type FarTraits, farFragment } from './far-shader'
-import { fjordFar, fjordGround, fjordWall } from './fjord-surface'
 import { MeadowMaterial } from './ground'
 import { compiled, dressedLands, programsFor, spotsOf, surfaceNames } from './ground-probe'
 import { landscapeIds } from './landscapes'
 import { included, resolved, shaderWeight } from './shader-weight'
+import { fjordWall, type Sloped, slopeCovers, slopeFar, slopeGround } from './slope-surface'
 import { defaults, type Season } from './world'
 
 beforeAll(() => {
@@ -21,6 +21,8 @@ afterAll(() => {
 
 const seasons: Season[] = ['summer', 'autumn', 'winter']
 const own = /cover[A-Z]|wall[A-Z]/
+const sloped = Object.keys(slopeCovers) as Sloped[]
+const isSloped = (landscape: string) => sloped.some((name) => name === landscape)
 const mapped = {
   STANDARD: '',
   OPAQUE: '',
@@ -71,9 +73,9 @@ test('the ground text of every other landscape stays letter for letter the same'
             : undefined
           const { shader } = compiled(settings, software, corridor)
           const { shader: shared } = compiled(settings, software, corridor, false, true)
-          const dressed = landscape === 'fjord' && !software
+          const dressed = isSloped(landscape) && !software
           const same = shader.fragmentShader === shared.fragmentShader
-          if (landscape === 'fjord' || !dressedLands.includes(landscape))
+          if (isSloped(landscape) || !dressedLands.includes(landscape))
             expect([landscape, same]).toEqual([landscape, !dressed])
           expect(shader.vertexShader === shared.vertexShader || !same).toBe(true)
           expect(own.test(shader.fragmentShader)).toBe(dressed)
@@ -85,51 +87,54 @@ test('only the far ground of the fjord is dressed', () => {
     for (const season of seasons) {
       const text = farText(landscape, season)
       if (!text) continue
-      if (landscape === 'fjord' || !dressedLands.includes(landscape))
-        expect([landscape, text.dressed === text.shared]).toEqual([
-          landscape,
-          landscape !== 'fjord',
-        ])
-      expect(own.test(text.dressed)).toBe(landscape === 'fjord')
+      if (isSloped(landscape) || !dressedLands.includes(landscape))
+        expect([landscape, text.dressed === text.shared]).toEqual([landscape, !isSloped(landscape)])
+      expect(own.test(text.dressed)).toBe(isSloped(landscape))
     }
 })
 
-test('the ground of the fjord costs at most three percent more sums and no more reads', () => {
-  for (const season of seasons) {
-    const settings = { ...defaults, landscape: 'fjord' as const, season }
-    const shared = weight(compiled(settings, false, undefined, false, true).shader.fragmentShader)
-    const dressed = weight(compiled(settings).shader.fragmentShader)
-    expect(shared.sums).toBeGreaterThan(1000)
-    expect(dressed.sums).toBeLessThanOrEqual(shared.sums * 1.03)
-    expect(dressed.reads).toBeLessThanOrEqual(shared.reads)
-    expect(dressed.samplers).toBeLessThanOrEqual(shared.samplers)
-    expect(dressed.passed).toBeLessThanOrEqual(shared.passed)
-    const far = farText('fjord', season)
-    if (!far) throw new Error('No far ground in the fjord')
-    const [before, after] = [weight(far.shared), weight(far.dressed)]
-    expect(after.sums).toBeLessThanOrEqual(before.sums * 1.03)
-    expect(after.reads).toBeLessThanOrEqual(before.reads)
-    if (process.env.SHOW) console.log(season, shared, dressed, before, after)
-  }
-})
+test.each(sloped)(
+  'the ground of %s costs at most three percent more sums and no more reads',
+  (landscape) => {
+    for (const season of seasons) {
+      const settings = { ...defaults, landscape, season }
+      const shared = weight(compiled(settings, false, undefined, false, true).shader.fragmentShader)
+      const dressed = weight(compiled(settings).shader.fragmentShader)
+      expect(shared.sums).toBeGreaterThan(1000)
+      expect(dressed.sums).toBeLessThanOrEqual(shared.sums * 1.03)
+      expect(dressed.reads).toBeLessThanOrEqual(shared.reads)
+      expect(dressed.samplers).toBeLessThanOrEqual(shared.samplers)
+      expect(dressed.passed).toBeLessThanOrEqual(shared.passed)
+      const far = farText(landscape, season)
+      if (!far) throw new Error(`No far ground in ${landscape}`)
+      const [before, after] = [weight(far.shared), weight(far.dressed)]
+      expect(after.sums).toBeLessThanOrEqual(before.sums * 1.03)
+      expect(after.reads).toBeLessThanOrEqual(before.reads)
+      if (process.env.SHOW) console.log(landscape, season, shared, dressed, before, after)
+    }
+  },
+)
 
-test('a pixel of the fjord reads no more textures than the shared ground does', () => {
-  for (const season of seasons) {
-    const settings = { ...defaults, landscape: 'fjord' as const, season }
-    const [shared, dressed] = [
-      programsFor('fjord', false, season, true),
-      programsFor('fjord', false, season),
-    ]
-    for (const name of surfaceNames) {
-      let [before, after] = [0, 0]
-      for (const spot of spotsOf(settings, name, 6, [10, 22, 45, 70, 140, 230, 400])) {
-        before += shared.near.quad(spot.own).total
-        after += dressed.near.quad(spot.own).total
+test.each(sloped)(
+  'a pixel of %s reads no more textures than the shared ground does',
+  (landscape) => {
+    for (const season of seasons) {
+      const settings = { ...defaults, landscape, season }
+      const [shared, dressed] = [
+        programsFor(landscape, false, season, true),
+        programsFor(landscape, false, season),
+      ]
+      for (const name of surfaceNames) {
+        let [before, after] = [0, 0]
+        for (const spot of spotsOf(settings, name, 6, [10, 22, 45, 70, 140, 230, 400])) {
+          before += shared.near.quad(spot.own).total
+          after += dressed.near.quad(spot.own).total
+        }
+        expect([season, name, after <= before]).toEqual([season, name, true])
       }
-      expect([season, name, after <= before]).toEqual([season, name, true])
     }
-  }
-})
+  },
+)
 
 test('a slope of the fjord carries grass, heath and bare slabs instead of one tone', () => {
   const settings = { ...defaults, landscape: 'fjord' as const }
@@ -182,7 +187,7 @@ test('the mountains of the fjord are green at the foot and bare above', () => {
   expect(Math.max(...fjordWall.wood.tone)).toBeLessThan(green)
 })
 
-test('the fjord refuses a ground text it does not fit', () => {
-  expect(() => fjordGround('void main() {}')).toThrow('The fjord has no')
-  expect(() => fjordFar('void main() {}')).toThrow('The fjord has no')
+test('a slope refuses a ground text it does not fit', () => {
+  expect(() => slopeGround('void main() {}', 'fjord')).toThrow('The slope has no')
+  expect(() => slopeFar('void main() {}', 'fjord')).toThrow('The slope has no')
 })
