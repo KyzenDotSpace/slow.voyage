@@ -183,8 +183,11 @@ export function CalloutBanner({ callouts }: { callouts: DrivingCallouts }) {
       {callout && <CalloutWord key={callout.id} callout={callout} />}
       {chain.count > 1 && (
         <div className="callout-chain" aria-hidden="true">
-          <i key={chain.count}>×{chain.count}</i>
-          <b key={chain.mark} style={{ animationDuration: `${calloutRules.chain.calm}s` }} />
+          <i key={`count ${chain.count}`}>×{chain.count}</i>
+          <b
+            key={`mark ${chain.mark}`}
+            style={{ animationDuration: `${calloutRules.chain.calm}s` }}
+          />
         </div>
       )}
     </div>
