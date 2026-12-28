@@ -54,6 +54,7 @@ export interface RoadsideKind {
   rock?: boolean
   glow?: number
   grade?: PlantGrade
+  tint?: readonly [red: number, green: number, blue: number]
   leafy?: boolean
   stemmed?: boolean
   buried?: boolean
@@ -78,6 +79,7 @@ export interface FloraGroup {
   woodland?: number
   light?: number
   understorey?: boolean
+  patch?: MoorKind
 }
 
 export type ScatterShape = 'stone' | 'twig' | 'cone'
@@ -103,7 +105,22 @@ export interface GroundTones {
   light: string
 }
 
+export type MoorKind = 'heather' | 'bracken' | 'moss' | 'grass' | 'crag'
+
+export interface MoorTones {
+  grass: string
+  heather: string
+  bloom: string
+  bracken: string
+  moss: string
+  peat: string
+  crag: string
+  path: string
+  breakup: number
+}
+
 export interface FieldTones {
+  moor?: MoorTones
   dry: string
   dryness: number
   shade: Tone

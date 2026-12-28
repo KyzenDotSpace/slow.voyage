@@ -22,7 +22,7 @@ import {
   terrainField,
   type Wave,
 } from '../field'
-import type { FieldTones, FloraGroup, Landform, RoadsideKind, Scene } from './scene'
+import type { FieldTones, FloraGroup, Landform, MoorTones, RoadsideKind, Scene } from './scene'
 import { hillBrush, smallBush, stockRocks } from './stock'
 
 type Span = RoadsideKind['size']
@@ -86,19 +86,20 @@ const flora: FloraGroup[] = [
   },
   {
     ...dry,
-    kinds: ['heather', 'heather', 'heatherDark', 'heatherDark', 'deerGrass', 'deerGrass'],
-    count: 300,
-    patchSize: 16,
+    kinds: ['heather', 'heather', 'heatherDark', 'heatherDark', 'heatherDark'],
+    count: 215,
+    patch: 'heather',
     band: [4.6, 50],
     bias: 1.8,
   },
-  { ...dry, kinds: ['deerGrass'], count: 30, band: [6, 50], bias: 1.2, slope: 0.4, patchSize: 8 },
+  { ...dry, kinds: ['deerGrass'], count: 160, band: [4.6, 50], bias: 1.6, patch: 'grass' },
   {
     kinds: ['bracken'],
-    count: 24,
-    band: [9, 56],
+    count: 50,
+    band: [6, 56],
     bias: 1.3,
     slope: 0.6,
+    patch: 'bracken',
     altitude: [3, 90],
     seasons: ['summer', 'autumn'],
   },
@@ -314,12 +315,25 @@ const mountains: Landform = (ground, x, s, distance, seed) => {
   return relief + lift * crumpled + behind * glen.plateau * rise * (rough / 160)
 }
 
+const moor: MoorTones = {
+  grass: '#958c74',
+  heather: '#30363a',
+  bloom: '#7560a6',
+  bracken: '#6a4d33',
+  moss: '#4d5533',
+  peat: '#2c231a',
+  crag: '#959ba2',
+  path: '#94825f',
+  breakup: 0.25,
+}
+
 const field: FieldTones = {
+  moor,
   dry: '#7a6e48',
   dryness: 0.42,
-  shade: [0.74, 0.74, 0.62],
-  rock: '#4f5254',
-  soil: '#4a3a2c',
+  shade: [0.85, 0.86, 0.82],
+  rock: '#5c5f60',
+  soil: '#4a402c',
   gravel: '#6b5f4c',
   patchwork: 0.8,
   grit: 0.5,
@@ -372,6 +386,14 @@ export const highlands: Scene = {
       ground: { base: '#3e4a2e', light: '#6e7442' },
       field: {
         ...field,
+        moor: {
+          ...moor,
+          grass: '#927a48',
+          heather: '#43352a',
+          bloom: '#5c4038',
+          bracken: '#83441f',
+          moss: '#4f5228',
+        },
         dry: '#5c3624',
         dryness: 0.38,
         shade: [0.72, 0.82, 0.7],

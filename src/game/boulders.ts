@@ -16,6 +16,7 @@ import {
   shapeStep,
 } from './lean-plants'
 import { lightened, simplifierReady } from './light-model'
+import { moorKind } from './moor'
 import { nextOrigin } from './origin'
 import { RoadPose, roadDistance, roadPoint } from './road'
 import { clearOfRoad, stoneReach } from './road-clearance'
@@ -691,6 +692,7 @@ function rooted(
     return null
   const surface = world.surface(point.x, point.s)
   if (surface.onRoad || !suits(group, surface.height, surface.slopeX, surface.slopeS)) return null
+  if (group.patch && moorKind(world, point.x, point.s, surface) !== group.patch) return null
   if (!shaded(world, group, point.x, point.s, rng)) return null
   return {
     kind,
@@ -1523,12 +1525,13 @@ export class Boulders {
   }
   tint(rock: THREE.ColorRepresentation) {
     this.tone.set(rock)
-    for (const model of this.models.values())
+    for (const [{ tint: [red, green, blue] = [1, 1, 1] }, model] of this.models)
       for (const part of model?.rock ? model.parts : [])
         if (part.material instanceof THREE.MeshStandardMaterial)
           part.material.color
             .copy(this.tone)
             .lerp(this.plain, 0.35)
+            .multiply(new THREE.Color(red, green, blue))
             .multiplyScalar(1.9 * (1 - plantLook.soaked * this.wet))
   }
   specimens(): Specimen[] {

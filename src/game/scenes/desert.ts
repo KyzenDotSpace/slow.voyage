@@ -363,7 +363,7 @@ const scrub: RoadsideKind = {
   size: [0.7, 1.5],
   solid: 0,
   glow: 1.7,
-  grade: { ...dryPlant, tone: [1.5, 1.28, 1.2], keep: 0.55, fill: 1.5, dusk: 0.52 },
+  grade: { ...dryPlant, tone: [1.1, 0.97, 0.7], keep: 0.55, fill: 1.3, dusk: 0.52 },
 }
 const windpump: RoadsideKind = {
   url: windpumpUrl,
@@ -430,10 +430,10 @@ export const desert: Scene = {
       {
         shape: 'stone',
         share: 0.82,
-        size: [0.03, 0.12],
-        tall: 0.85,
-        dark: '#6e5038',
-        light: '#b8946e',
+        size: [0.02, 0.1],
+        tall: 0.7,
+        dark: '#6b5a4b',
+        light: '#b9a588',
       },
       { shape: 'twig', share: 0.18, size: [0.09, 0.2], tall: 1, dark: '#6e553a', light: '#b09468' },
     ],
@@ -584,7 +584,7 @@ export const desert: Scene = {
     fill: 1,
     variety: [0.12, 0.2],
     crowded: 0.16,
-    dust: { tone: [0.66, 0.64, 0.44], cover: 0.4 },
+    dust: { tone: [0.5, 0.42, 0.25], cover: 0.28 },
     turf: {
       tone: [0.75, 0.82, 0.6],
       keep: 0.42,

@@ -86,6 +86,7 @@ import { crowdSteps, leafageOf, unevenSteps } from './leafage'
 import { buildLead, lodGuard } from './lod-field'
 import { MeadowOrder, MeadowRows, meadowRowSteps } from './meadow-rows'
 import { type ShapeStep, SteppedMeshes } from './mesh-steps'
+import { tintTuft } from './moor'
 import {
   easyOpenLayout,
   fogHiding,
@@ -132,6 +133,7 @@ import { shelteredMaterial } from './shelter'
 import { readyVillages, shoreMaterial, villageClearing } from './shores'
 import { furnitureMaterial, pixelSpan } from './slender'
 import { type Specimen, withFades } from './specimens'
+import { watchSquares } from './square-sight'
 import { StaticGroup } from './static-group'
 import { boundSteps, finished, mergeSteps, type Steps, sift } from './steps'
 import { leapt, StreamPace, StreamPurse, tilesUnder } from './stream-pace'
@@ -143,6 +145,7 @@ import type { TrunkIndex } from './trunk-index'
 import { poleSolid, utilitySteps, wireMaterial } from './utility'
 import {
   cragSteps,
+  fallsBarPlants,
   prepareWaterfalls,
   readyWaterfalls,
   waterfallClearing,
@@ -548,6 +551,7 @@ export class Terrain {
     this.scenery.group.userData.label = 'open-scenery'
     this.scenery.roadside = () => this.roadsideCasters()
     scene.add(this.scenery.group)
+    watchSquares(scene, [this.open.group, this.scenery.group])
     this.farShores =
       landscapeProfiles[world.settings.landscape].harbours && !software
         ? new FarShores(world)
@@ -955,6 +959,7 @@ export class Terrain {
     const falls = waterfallsNear(this.world, start + groundLayout.tileLength / 2)
     yield
     const spared = (x: number, s: number) => waterfallClearing(falls, x, s)
+    const wet = (x: number, s: number) => fallsBarPlants(falls, x, s)
     const unbuilt = (x: number, s: number) =>
       !keptClear(this.world, x, s) &&
       !farmClearing(this.world, x, s) &&
@@ -1118,7 +1123,7 @@ export class Terrain {
       const planted = yield* sift(
         flora,
         (plant) =>
-          !spared(plant.x, plant.s) &&
+          !wet(plant.x, plant.s) &&
           unbuilt(plant.x, plant.s) &&
           !scattered.some(
             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
@@ -1159,7 +1164,7 @@ export class Terrain {
         canopyReach * 2,
         groundLayout.tileLength,
       ),
-      (tree) => !spared(tree.x, tree.s) && unbuilt(tree.x, tree.s),
+      (tree) => !wet(tree.x, tree.s) && unbuilt(tree.x, tree.s),
       tileStreaming.clearBatch,
     )
     yield
@@ -1207,7 +1212,7 @@ export class Terrain {
     yield
     const thicket = yield* sift(
       [...hedges, ...scrubs],
-      (shrub) => !spared(shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
+      (shrub) => !wet(shrub.x, shrub.s) && !farmClearing(this.world, shrub.x, shrub.s),
       tileStreaming.treeBatch,
     )
     yield
@@ -1412,6 +1417,7 @@ export class Terrain {
         .copy(base)
         .lerp(light, 0.12 + rng() * 0.7)
         .multiplyScalar(0.88 + rng() * 0.2)
+      tintTuft(color, this.world, x, s, elevation, groundSurface.normal.y)
       if (canopy) color.multiplyScalar(tuftLight(canopy.cover(x, s)))
       grass.setColorAt(placedGrass++, color)
     }

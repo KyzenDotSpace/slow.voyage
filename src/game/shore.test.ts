@@ -205,7 +205,11 @@ test('fields break into scrub, straw, terraces and scree, and rock stops tiling 
     createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }),
   })
   const shaders = [false, true].map((software) => {
-    const material = new MeadowMaterial(new THREE.Texture(), defaults, software)
+    const material = new MeadowMaterial(
+      new THREE.Texture(),
+      { ...defaults, landscape: 'alpine' },
+      software,
+    )
     const shader = {
       uniforms: {} as Record<string, THREE.IUniform>,
       vertexShader: THREE.ShaderLib.standard.vertexShader,

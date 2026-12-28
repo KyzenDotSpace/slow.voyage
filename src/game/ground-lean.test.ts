@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import * as THREE from 'three'
-import { MeadowMaterial, nearGround, verge } from './ground'
+import { nearGround, verge } from './ground'
+import { compiled } from './ground-probe'
 import { defaults } from './world'
 
 beforeAll(() => {
@@ -14,15 +14,8 @@ afterAll(() => {
 })
 
 function pixel(whole = false, season = defaults.season) {
-  const shader = {
-    uniforms: {},
-    vertexShader: THREE.ShaderLib.standard.vertexShader,
-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
-  } as unknown as THREE.WebGLProgramParametersWithUniforms
-  const material = new MeadowMaterial(new THREE.Texture(), { ...defaults, season }, false)
-  if (whole) material.write(shader)
-  else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
-  return shader.fragmentShader
+  const settings = { ...defaults, landscape: 'fjord' as const, season }
+  return compiled(settings, false, undefined, whole, true).shader.fragmentShader
 }
 
 function guarded(source: string, opening: string) {

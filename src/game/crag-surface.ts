@@ -20,6 +20,10 @@ export function cragTones(
   return { ...tones, grove }
 }
 
+export function softGlint(shine: number) {
+  return (shine * cragLook.glint) / (cragLook.glint + shine)
+}
+
 const vector = (values: readonly number[]) =>
   `vec3(${values.map((value) => value.toFixed(3)).join(', ')})`
 
@@ -46,6 +50,11 @@ float cragMoss = cragDamp * smoothstep(0.5, 0.74, (cragTooth - 1.0) * 0.16 + fie
 diffuseColor.rgb = mix(diffuseColor.rgb, sheerGround * vec3(0.42, 0.46, 0.34) * (0.35 + cragTooth * 0.65), cragMoss * rockBlend * ${cragLook.moss.toFixed(2)});
 diffuseColor.rgb *= mix(vec3(mix(1.0, ${cragLook.bleached.toFixed(2)}, rockBlend)), ${vector(cragLook.soaked)}, cragStain) * (1.0 - ${cragLook.hollow.toFixed(2)} * clamp(fieldBankHeight, 0.0, 1.0));
 roughnessFactor *= 1.0 - ${cragLook.gloss.toFixed(2)} * cragStain;`,
+    )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'vec3 totalSpecular =',
+      `reflectedLight.directSpecular *= ${cragLook.glint.toFixed(2)} / (${cragLook.glint.toFixed(2)} + dot(reflectedLight.directSpecular, vec3(0.333)));
+vec3 totalSpecular =`,
     )
   }
   material.customProgramCacheKey = () => `${key()}-waterfall-crag`

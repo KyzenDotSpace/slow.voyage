@@ -478,6 +478,8 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
 - Squares of ground and woodland more than about 300 m away swap detail over 2.4 s, nearer ones
   over 0.4 s, so a distant cliff never changes shape at once. Ground that is built
   late and is already near swaps quickly, and no swap ever shows the sky through.
+- Every camera leaves out the squares whose box lies outside its view (`src/game/square-sight.ts`),
+  which saves more draw calls than the slow swap adds.
 - Power poles more than about 100 m away swell to one and a half pixels, so they stay whole
   (`src/game/slender.ts`). Grass away from the road shrinks to nothing 48 m from the car,
   inside the squares it is laid in, and grass tips finer than a pixel are left out.
@@ -690,18 +692,27 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   than a smear.
 - Rock layers on roadside cuttings show only on bare rock. Where moss, earth or
   grass covers the bank there are no layer lines and no colour bands.
+- Sunlight that shines back from the wet rock around falling water is held to a
+  soft sheen (`cragLook.glint`), so its fine relief never breaks up into white
+  specks.
 - Water far from the car mirrors sky from a little above the horizon and keeps
   part of its own colour, so distant lakes read as blue water instead of a
   white sheet.
 - Palm trunks are round columns with ring scars and a flared foot instead of
   flat facets, and the tint that colours a landscape's leaves leaves bark its
-  own brown, so jungle trunks no longer turn leaf green.
+  own brown, so jungle trunks no longer turn leaf green. In the forest and the
+  jungle sky and ground light the shaded side of dark bark (`barkSwaps` in
+  `dry-leaves.ts`), so trunks in the shade keep their colour and furrows. The
+  other landscapes do not have this sum in their shader text.
 - Firs stand at the proportions of the photographed tree instead of being
   squeezed into narrow cones, and they keep their own dark green in landscapes
   that warm the colour of their leaves.
 - Generated shrubs, bushes, desert scrub and jungle plants grow beside the
   road in the landscapes they belong to, close to their real size. They can be
   driven through, leafy ones turn in autumn and are left out in winter.
+- No tree, bush, palm or undergrowth stands in the pool or the stream of a
+  waterfall: every kind of planting asks `inFallWater`
+  (`src/game/waterfalls.ts`) before it takes a spot.
 - Generated boulders are scattered beside the road in every landscape, most
   thickly in the canyon, alpine and fjord country. They are solid. The
   Roadside rocks setting, on by default, removes them all when switched off.
@@ -709,7 +720,10 @@ away. Ground steeper than 95 percent is a rock face that pushes the car back.
   Where the hillside is already a sheer face they pour down the rock itself with
   no ledge added, over a short brink at the lip at the top of the face, into a
   frothing plunge pool that lies flat on any water below, and run off from the
-  pool as a calm stream down the ground in front.
+  pool as a calm stream down the ground in front. The mist at the foot thins out
+  towards the edges of its sheets and where they meet rock or ground, and a sheet
+  seen from the side or right in front of the camera fades away, so no flat card
+  shows when the car passes close by.
   Monsoon Jungle is a seventh landscape of dense broadleaf canopy, leaning palms,
   and ferns.
 - Switching vehicle keeps the current one on screen until the next is loaded
@@ -780,7 +794,11 @@ rock tone and sunk a little into the ground. `glow` scales the painted
 brightness of a plant. `leafy: true` turns the leaves in autumn and leaves the
 plant out in winter. A modelled bush is seated by the foot of its stems, and
 `drooping: true` seats a plant whose stems are part of its leaf cards by its
-own ground line instead of its lowest hanging leaf. The optional `stem` tone of a
+own ground line instead of its lowest hanging leaf. `crown` is for a plant whose
+crown is many small leaf cards that would flicker while driving: `cut` is the
+share of cover from which a leaf is drawn, `heart` the height of the middle of
+the crown, and `own` how much of its own direction each leaf keeps; the rest
+points out from that middle, so neighbours catch the same light. The optional `stem` tone of a
 landscape's foliage colours the stems of its drawn shrubs. `looks` names another kind to draw in its place for a
 season, such as `{ winter: 'snowyBarn' }`: the swap keeps the spot, turn and size
 and takes the solid share and `rise` of the kind it shows. Only the kinds of the
@@ -964,6 +982,15 @@ dusk, so a landscape with a cool daytime tint can keep a warm evening glow:
 ```ts
 air: { fog: 0.36, haze: '#d3dde6', low: { fog: 0.6, haze: '#fff0e8', sun: '#fbe6d8' } },
 ```
+
+### Moor
+
+The bare highlands grow in patches of grass, heather, bracken, moss and bare
+rock. `MoorField` in `src/game/moor.ts` works out the shares at each corner of
+the ground and writes them into its colour attribute. `src/game/moor-surface.ts`
+turns them into colour. It rewrites the ground text of the highlands only, so
+no other landscape compiles any of it, and winter keeps the shared text. A
+flora group with a `patch` plants only where the ground shows that patch.
 
 ### Flora beyond the road
 

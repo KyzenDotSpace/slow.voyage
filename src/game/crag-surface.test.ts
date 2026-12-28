@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { cragMaterial, cragTones } from './crag-surface'
+import { cragMaterial, cragTones, softGlint } from './crag-surface'
 import { drawRank, rankOf } from './draw-order'
 import { MeadowMaterial } from './ground'
 import { stretchWaterfalls, type Waterfall } from './waterfalls'
@@ -78,4 +78,14 @@ test('the rock behind a fall takes the short text of its landscape and follows a
   expect(jungle.length).toBeLessThan(alpine.length)
   for (const text of [jungle, alpine]) expect(text).toContain('float cragMoss =')
   expect(jungle).not.toContain('fieldFrost')
+})
+
+test('the sun on wet rock leaves a quiet sheen and never a white speck in the falling water', () => {
+  const { fragmentShader } = compiled(cragMaterial(ground, texture, defaults, false))
+  const soften = fragmentShader.indexOf('reflectedLight.directSpecular *= 0.05 / (0.05 +')
+  expect(soften).toBeGreaterThan(fragmentShader.indexOf('#include <lights_fragment_end>'))
+  expect(soften).toBeLessThan(fragmentShader.indexOf('vec3 totalSpecular ='))
+  expect(compiled(ground).fragmentShader).not.toContain('reflectedLight.directSpecular *= 0.05')
+  expect(softGlint(0.005)).toBeGreaterThan(0.004)
+  for (const shine of [0.5, 5, 500]) expect(softGlint(shine)).toBeLessThan(0.05)
 })
