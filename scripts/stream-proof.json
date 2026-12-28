@@ -33,12 +33,12 @@
   },
   "fjord": {
     "waterfalls": "e23e8d19",
-    "open tile 3": "15c70837",
+    "open tile 3": "cefe25a9",
     "bridge tile 66": "9bd41a55",
-    "tunnel tile 314": "c7ae129c",
-    "landmark tile 8": "2f90329e",
-    "farm tile 13": "b63fb6a1",
-    "waterfall tile 22": "b1245d50",
+    "tunnel tile 314": "712b8550",
+    "landmark tile 8": "b08b0ec9",
+    "farm tile 13": "877af51c",
+    "waterfall tile 22": "a359fbea",
     "ground node": "825b717e",
     "scenery node": "cd9eb9ec",
     "garage": "dfa72692"

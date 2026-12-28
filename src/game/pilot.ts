@@ -114,6 +114,7 @@ export const roaming = {
   turnBack: 1.9,
   turned: 0.8,
   turnLongest: 14,
+  wedge: { longest: 5, tries: 2, still: 0.5, patience: 8 },
   eitherWay: 2.6,
   sweep: 6,
   turnGrade: 0.15,
@@ -138,7 +139,16 @@ export const roaming = {
   rescue: { wayless: 8, stalled: 30, overturned: 2, still: 0.5, gained: 2, clearOfWall: 12 },
   fenceDetour: { distance: 80, mass: 1500, heavy: 4000 },
   fenceSight: 30,
-  escape: { time: 1.2, perLength: 0.15, distance: 3, lengths: 0.45 },
+  escape: {
+    time: 1.2,
+    perLength: 0.15,
+    distance: 3,
+    lengths: 0.45,
+    swing: 0.6,
+    climb: 0.4,
+    steep: 0.6,
+    longer: 3,
+  },
   shed: { decel: 3, margin: 2 },
   mark: { radius: 1.4, life: 45, most: 24, hit: 1.2 },
 }
@@ -281,6 +291,10 @@ export class Pilot {
   private escapeSteer = 0
   private escapeFrom = { x: 0, s: 0 }
   private escapeReach = 0
+  private tried = new Set<string>()
+  private wedged = false
+  private wedges = 0
+  private wedgedAt = 0
   private stillFor = 0
   private trail: { t: number; x: number; s: number }[] = []
   private clock = 0
@@ -807,19 +821,23 @@ export class Pilot {
       this.legTime > rules.settle && Math.abs(car.speed) < 0.3 && this.straining(car, this.leg)
         ? this.legStill + dt
         : 0
-    if (Math.abs(bearing) < roaming.turned) {
+    const freed = this.wedged
+      ? this.clear(car, 1) || this.clear(car, 1, 1) || this.clear(car, 1, -1)
+      : Math.abs(bearing) < roaming.turned
+    if (freed) {
+      this.wedged = false
       this.turning = 0
       this.trail = []
       this.stillFor = 0
     }
-    if (this.turning <= 0 && Math.abs(bearing) >= roaming.turned) return this.startEscape(car, dt)
+    if (this.turning <= 0 && !freed) return this.startEscape(car, dt)
     const travelled = Math.hypot(car.x - this.legFrom.x, car.s - this.legFrom.s)
     let flip = false
     if (this.legCheck <= 0 && this.legTime > rules.settle * 0.5) {
       this.legCheck = rules.check
       const other = -this.leg
       const otherSteer = other < 0 ? this.turnSide : -this.turnSide
-      if (!this.clear(car, this.leg, this.legSteer))
+      if (!this.wedged && !this.clear(car, this.leg, this.legSteer))
         flip = this.clear(car, other, otherSteer) || !this.clear(car, this.leg, this.legSteer, true)
     }
     if (
@@ -912,14 +930,48 @@ export class Pilot {
       { direction: preferred, steer: preferred < 0 ? -side : side },
       { direction: -preferred, steer: -preferred < 0 ? side : -side },
       { direction: -preferred, steer: 0 },
+      { direction: -preferred, steer: -preferred < 0 ? -side : side },
     ]
-    const chosen = options.find((option) => this.clear(car, option.direction, option.steer))
+    const name = (option: { direction: number; steer: number }) =>
+      `${option.direction} ${option.steer}`
+    if (Math.hypot(car.x - this.escapeFrom.x, car.s - this.escapeFrom.s) > roaming.escape.distance)
+      this.tried.clear()
+    const ground = car.world.surface(car.x, car.s, car.y)
+    const climb = ({ direction, steer }: { direction: number; steer: number }) => {
+      const yaw = car.yaw + direction * steer * roaming.escape.swing
+      return direction * (Math.cos(yaw) * ground.slopeS - Math.sin(yaw) * ground.slopeX)
+    }
+    const tooSteep = (option: { direction: number; steer: number }) =>
+      Math.max(0, climb(option) - roaming.escape.climb)
+    const roomy = options.filter((option) => this.clear(car, option.direction, option.steer))
+    const stopped = Math.abs(car.speed) < roaming.wedge.still
+    this.wedged = stopped && roomy.length === 0
+    this.wedges = this.wedged ? this.wedges + 1 : 0
+    if (this.wedges === 1) this.wedgedAt = this.clock
+    if (this.wedges > roaming.wedge.tries && this.clock - this.wedgedAt > roaming.wedge.patience)
+      return this.rescue(car)
+    if (this.wedged) {
+      this.turnSide = this.failures % 2 ? side : -side
+      this.turning = roaming.wedge.longest
+      this.startLeg(car, preferred, preferred < 0 ? this.turnSide : -this.turnSide)
+      this.stillFor = 0
+      this.trail = []
+      return this.turn(car, dt, 0)
+    }
+    const open = roomy.sort((one, other) => tooSteep(one) - tooSteep(other))
+    if (open.every((option) => this.tried.has(name(option)))) this.tried.clear()
+    const chosen = open.find((option) => !this.tried.has(name(option)))
+    if (chosen) this.tried.add(name(chosen))
     this.escapeDirection = chosen?.direction ?? 0
     this.escapeSteer = chosen?.steer ?? 0
     const footprint = bodyFootprint(car.world.settings)
     const length = footprint.front + footprint.rear
     this.escape = roaming.escape.time + roaming.escape.perLength * length
     this.escapeReach = Math.max(roaming.escape.distance, length * roaming.escape.lengths)
+    if (stopped && Math.hypot(ground.slopeX, ground.slopeS) > roaming.escape.steep) {
+      this.escape *= roaming.escape.longer
+      this.escapeReach *= roaming.escape.longer
+    }
     this.escapeFrom = { x: car.x, s: car.s }
     this.way = null
     this.turning = 0
