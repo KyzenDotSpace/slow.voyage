@@ -3,7 +3,7 @@ import { crossingAt, crossingWall, rainHeard, shelterAt } from './crossings'
 import { Noise } from './dsp'
 import { smoothStep } from './field'
 import { iced, landscapeProfiles } from './landscapes'
-import { guardrailAt, roadCoordinates } from './road'
+import { guardrailAt, roadDistance } from './road'
 import { insectWarmth } from './snow'
 import { soundSpeed } from './sound-design'
 import { waterfallsNear } from './waterfalls'
@@ -90,7 +90,7 @@ export function surveySurroundings(
     0,
     1,
   )
-  const across = roadCoordinates(world, x, s).distance
+  const across = roadDistance(world, x, s)
   const site = crossingAt(world, s, 0)
   out.shelter = shelterAt(world, s, across, rise)
   out.rain = rainHeard(world, s, across, rise)

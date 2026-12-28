@@ -1,3 +1,4 @@
+import { cellKey } from './open-grid'
 import type { Steps } from './steps'
 
 export const canopyShade = { opacity: 0.34, spread: 0.62, lift: 0.07 }
@@ -28,12 +29,6 @@ export function canopyCover(pools: ArrayLike<number>, x: number, s: number) {
 }
 
 export const tuftShade = { depth: 1.5, cell: 8 }
-
-const cellColumns = 2 ** 26
-
-function cellKey(column: number, row: number) {
-  return column * cellColumns + row
-}
 
 export class CanopyIndex {
   private cells = new Map<number, number[]>()

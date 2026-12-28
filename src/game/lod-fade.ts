@@ -73,20 +73,22 @@ function fadeMesh(mesh: THREE.Mesh, step: number) {
   mesh.material = fadedMaterial(base, step)
 }
 
+function fadeParts(part: THREE.Object3D, step: number) {
+  if (part instanceof THREE.Mesh) fadeMesh(part, step)
+  for (const child of part.children) fadeParts(child, step)
+}
+
 export function fadeObject(root: THREE.Object3D, amount: number) {
   const step = fadeStep(amount)
   root.visible = step !== 0
-  root.traverse((child) => {
-    if (child instanceof THREE.Mesh) fadeMesh(child, step)
-  })
+  fadeParts(root, step)
 }
 
 export function releaseFade(root: THREE.Object3D) {
-  root.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return
-    const base = bases.get(child)
-    if (!base) return
-    child.material = base
-    bases.delete(child)
-  })
+  if (root instanceof THREE.Mesh) {
+    const base = bases.get(root)
+    if (base) root.material = base
+    bases.delete(root)
+  }
+  for (const child of root.children) releaseFade(child)
 }

@@ -2,23 +2,23 @@ import type * as THREE from 'three'
 
 export const drawRank = {
   subject: 0,
-  road: 1,
-  marking: 2,
-  solid: 3,
-  beside: 4,
-  near: 5,
-  tufts: 6,
-  verge: 7,
-  ground: 8,
-  strewn: 9,
-  plants: 10,
-  wood: 11,
-  open: 11.7,
-  blades: 12,
-  herbs: 13,
-  distant: 14,
-  water: 15,
-  sky: 16,
+  road: 10,
+  marking: 20,
+  solid: 30,
+  beside: 40,
+  near: 50,
+  tufts: 60,
+  verge: 70,
+  ground: 80,
+  strewn: 90,
+  plants: 100,
+  wood: 110,
+  open: 117,
+  blades: 120,
+  herbs: 130,
+  distant: 140,
+  water: 150,
+  sky: 160,
 } as const
 
 export type DrawRank = (typeof drawRank)[keyof typeof drawRank]
@@ -62,17 +62,20 @@ export function rankOf(drawn: Pick<Drawable, 'object' | 'material' | 'z'>) {
   return drawn.z < subjectWithin || drawn.z > 1 ? drawRank.subject : drawRank.solid
 }
 
+export function ascending(a: number, b: number) {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 export function nearFirst(a: Drawable, b: Drawable) {
-  const settled =
-    a.groupOrder - b.groupOrder ||
-    a.renderOrder - b.renderOrder ||
-    rankOf(a) - rankOf(b) ||
-    a.material.id - b.material.id ||
-    a.materialVariant - b.materialVariant
-  if (settled) return settled
-  if (a.z < b.z) return -1
-  if (a.z > b.z) return 1
-  return a.id - b.id
+  return (
+    ascending(a.groupOrder, b.groupOrder) ||
+    ascending(a.renderOrder, b.renderOrder) ||
+    ascending(rankOf(a), rankOf(b)) ||
+    ascending(a.material.id, b.material.id) ||
+    ascending(a.materialVariant, b.materialVariant) ||
+    ascending(a.z, b.z) ||
+    ascending(a.id, b.id)
+  )
 }
 
 export interface Landed {

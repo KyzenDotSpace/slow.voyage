@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Foliage } from './foliage'
 
-export const coreRank = { beside: 3.5, near: 3.6, view: 3.7 } as const
+export const coreRank = { beside: 35, near: 36, view: 37 } as const
 
 export type CoredBand = keyof typeof coreRank
 

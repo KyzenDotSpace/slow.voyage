@@ -28,6 +28,10 @@ export class PointMemory {
     return this.places[slot] === s ? slot * this.width : -1
   }
 
+  place(at: number) {
+    return this.places[at / this.width] as number
+  }
+
   claim(s: number) {
     const slot = slotOf(s)
     this.places[slot] = s

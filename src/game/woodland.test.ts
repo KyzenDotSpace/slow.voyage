@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { smoothStep } from './field'
 import { landscapeProfiles } from './landscapes'
 import { roadsidePlanting } from './roadside-planting'
 import {
@@ -15,6 +16,7 @@ import {
   sheerReach,
   standAge,
   standClearing,
+  standEdge,
   standLayout,
   stockCrowns,
   woodlandCoverage,
@@ -22,7 +24,7 @@ import {
   woodlandTrees,
   woodlandUnderstory,
 } from './woodland'
-import { defaults, random, World } from './world'
+import { clamp, defaults, random, World } from './world'
 
 test.each([
   ['highlands', 450],
@@ -480,4 +482,23 @@ test('forest understory under the canopy fades out with distance instead of stop
   expect(late).toBeLessThan(early * 0.7)
   expect(late).toBeGreaterThan(beyond)
   expect(beyond).toBeLessThan(close * 0.15)
+})
+
+test('the ragged edge of a wood is only left out where it cannot matter', () => {
+  const { edge, rag, settled } = standLayout
+  expect(settled).toBeGreaterThan(edge + rag.depth)
+  const seed = defaults.seed
+  const threshold = landscapeProfiles.forest.woodland?.threshold ?? 0
+  let left = 0
+  for (let index = 0; index < 40000; index++) {
+    const x = (index % 200) * 9.7 - 970
+    const s = Math.floor(index / 200) * 11.3
+    const reach = woodlandDensity(x, s, seed) - threshold
+    const ragged = reach + standEdge(x, s, seed)
+    if (Math.abs(reach) > settled) left++
+    expect(woodlandCoverage(x, s, seed, 'forest')).toBe(
+      smoothStep(clamp((ragged + edge) / (edge * 2), 0, 1)),
+    )
+  }
+  expect(left).toBeGreaterThan(10000)
 })

@@ -355,7 +355,7 @@ export class SectionBatch {
       this.group.updateMatrix()
       this.shift.makeTranslation(0, 0, anchor)
     }
-    for (const [mesh, held] of this.slots) {
+    this.slots.forEach((held, mesh) => {
       let slot = held
       const geometry = mesh.geometry
       if (
@@ -371,7 +371,7 @@ export class SectionBatch {
       if (this.gone.has(geometry)) {
         this.slots.delete(mesh)
         this.masks.delete(mesh)
-        continue
+        return
       }
       const section = mesh.parent
       const live =
@@ -383,10 +383,10 @@ export class SectionBatch {
       if (!slot) {
         if (!live) {
           this.heed(geometry)
-          continue
+          return
         }
         slot = this.place(mesh)
-        if (!slot) continue
+        if (!slot) return
         this.slots.set(mesh, slot)
       }
       if (live && slot.load) {
@@ -397,7 +397,7 @@ export class SectionBatch {
         slot.batch.setVisibleAt(slot.instanceId, live)
         slot.shown = live
       }
-      if (!live) continue
+      if (!live) return
       const stamp = stampOf(geometry)
       if (stamp !== slot.stamp) {
         if (this.fits(slot, geometry)) {
@@ -406,7 +406,7 @@ export class SectionBatch {
         } else {
           this.release(slot)
           this.slots.set(mesh, null)
-          continue
+          return
         }
       }
       if (mesh.matrixAutoUpdate) mesh.updateMatrix()
@@ -415,7 +415,7 @@ export class SectionBatch {
         slot.matrix.copy(this.placing)
         slot.batch.setMatrixAt(slot.instanceId, slot.matrix)
       }
-    }
+    })
     this.started ||= moving
     uploads.flush(moving ? uploads.pace : uploadPace.waiting)
   }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { coreRank } from './crown-core'
 import {
   type Drawable,
   drawRank,
@@ -11,6 +12,7 @@ import {
   subjectDepth,
 } from './draw-order'
 import { fadedMaterial } from './lod-fade'
+import { passLayer, passRank } from './tree-pool'
 
 const plain = () => new THREE.MeshStandardMaterial()
 
@@ -82,6 +84,16 @@ describe('draw order', () => {
       'water',
       'sky',
     ])
+  })
+
+  test('ranks are whole numbers, so reading one leaves nothing behind', () => {
+    const passes = [true, false].flatMap((bush) =>
+      (Object.keys(passLayer) as Parameters<typeof passRank>[0][]).map((pass) =>
+        passRank(pass, bush),
+      ),
+    )
+    for (const rank of [...Object.values(drawRank), ...Object.values(coreRank), ...passes])
+      expect(Number.isInteger(rank)).toBe(true)
   })
 
   test('a set render order still comes before the rank', () => {

@@ -104,6 +104,10 @@ export function nodeKey(node: OpenNode) {
   return `${node.level}/${node.column}/${node.row}`
 }
 
+export function cellKey(column: number, row: number) {
+  return (Math.imul(column, 65536) + row) | 0
+}
+
 export function nodeDistance(node: OpenNode, x: number, s: number, leaf: number = openLayout.leaf) {
   const size = nodeSize(node.level, leaf)
   const left = node.column * size

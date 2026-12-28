@@ -40,6 +40,7 @@ import {
   type RoadSample,
   type RoadWidth,
   roadCoordinates,
+  roadDistance,
   roadLayout,
   roadLevel,
   roadProfile,
@@ -350,15 +351,14 @@ export class World {
     const known = this.curves.find(s, this.course)
     if (known >= 0) return known
     const at = this.curves.claim(s)
-    this.bendAt(s, this.curves.numbers, at)
+    this.bendAt(at)
     return at
   }
   road(s: number, into: RoadSample = new RoadPose()): RoadSample {
     let at = this.roads.find(s, this.course)
     if (at < 0) {
-      this.layRoad(s)
       at = this.roads.claim(s)
-      this.roads.numbers.set(this.laying, at)
+      this.layRoad(at)
     }
     const { numbers } = this.roads
     into.x = numbers[at] as number
@@ -371,7 +371,9 @@ export class World {
   }
   private swellWave = new Wave()
   private hillWave = new Wave()
-  private bendAt(s: number, into: Float64Array, at: number) {
+  private bendAt(at: number) {
+    const s = this.curves.place(at)
+    const into = this.curves.numbers
     const seed = this.shapeSeed
     const shape = roadShapes[this.settings.roadMode]
     for (let part = 0; part < 3; part++) {
@@ -389,8 +391,9 @@ export class World {
       into[at + 1] = part ? (into[at + 1] as number) + dx : dx
     }
   }
-  private laying = new Float64Array(6)
-  private layRoad(s: number) {
+  private layRoad(place: number) {
+    const s = this.roads.place(place)
+    const { numbers } = this.roads
     const seed = this.shapeSeed
     const at = this.bent(s)
     const x = this.curves.numbers[at] as number
@@ -398,15 +401,14 @@ export class World {
     const swell = roadCurve(s, swellLayout.span, seed + 499, this.swellWave),
       hills = roadHills(s + 129, seed + 951, this.hillWave)
     const [base, swellScale, hillScale] = landscapeProfiles[this.settings.landscape].road
-    const { laying } = this
     const run = roadProfile.bankRun
     const turn = Math.atan(this.heading(s + run)) - Math.atan(this.heading(s - run))
-    laying[0] = x
-    laying[1] = base + swell.value * swellScale + hills.value * hillScale
-    laying[2] = dx
-    laying[3] = swell.derivative * swellScale + hills.derivative * hillScale
-    laying[4] = Math.atan2(-dx, 1)
-    laying[5] = superelevation(turn / (2 * run * Math.sqrt(1 + dx * dx)))
+    numbers[place] = x
+    numbers[place + 1] = base + swell.value * swellScale + hills.value * hillScale
+    numbers[place + 2] = dx
+    numbers[place + 3] = swell.derivative * swellScale + hills.derivative * hillScale
+    numbers[place + 4] = Math.atan2(-dx, 1)
+    numbers[place + 5] = superelevation(turn / (2 * run * Math.sqrt(1 + dx * dx)))
   }
   private heights = new PlaceMemory()
   height(position: number, s: number) {
@@ -417,7 +419,7 @@ export class World {
     return height
   }
   restingHeight(position: number, s: number) {
-    const paved = Math.abs(roadCoordinates(this, position, s).distance) <= this.roadway.halfWidth
+    const paved = Math.abs(roadDistance(this, position, s)) <= this.roadway.halfWidth
     return this.height(position, s) + (paved ? roadLayout.surfaceRecess : 0)
   }
   natural(position: number, s: number) {
@@ -508,7 +510,7 @@ export class World {
     const d = offset + ((frame?.distance ?? offset) - offset) * corridor
     const distance = Math.abs(d)
     const level = center.y + (road.y - center.y) * corridor
-    const fall = (roadLevel(road, d, this.roadway) - road.y) * corridor
+    const fall = corridor && (roadLevel(road, d, this.roadway) - road.y) * corridor
     if (!wild && distance <= halfWidth + roadLayout.verge)
       return level + fall - roadLayout.surfaceRecess
     const profile = landscapeProfiles[this.settings.landscape]
