@@ -145,7 +145,7 @@ test('autodrive keeps clear of a friend who weaves across the road', () => {
 
 test.each([
   14, 29, 60, 62, 80, 117, 142, 152, 184, 464, 470, 593, 640, 725, 769, 810, 825, 201, 1111, 1134,
-  1615, 1655, 3359,
+  1615, 1617, 1655, 3359,
 ])('autodrive gets through a road with friends who park, weave and stop (%i)', (seed) => {
   const { seen, car } = randomTrial(seed)
   expect(seen.touches).toBe(0)
