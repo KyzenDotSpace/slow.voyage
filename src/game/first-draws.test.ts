@@ -11,6 +11,7 @@ import {
   introductions,
   unveiled,
 } from './first-draws'
+import { filterPace } from './mirror-filter'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
 import { shadowTwins } from './shadow-twins'
 
@@ -33,6 +34,9 @@ function stage(render: (scene: THREE.Scene, camera: THREE.Camera) => void = () =
         return held
       },
     },
+    initRenderTarget: () => {},
+    getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0,
     getRenderTarget: () => target,
     setRenderTarget: (next: THREE.WebGLRenderTarget | null) => {
       target = next
@@ -155,7 +159,7 @@ test('the mirror meets the world a few parts a frame before it is filled', () =>
     scene.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
   const layers: number[] = []
   const renderer = stage((_, camera) => layers.push(camera.layers.mask))
-  const probe = new ReflectionProbe()
+  const probe = new ReflectionProbe(renderer as never)
   const introduced = 1 << introduction.layer
   for (let frame = 0; frame < 4; frame++)
     probe.update(renderer as never, scene, new THREE.Vector3(), [])
@@ -174,11 +178,11 @@ test('the mirror meets the whole world behind the loading screen and then fills 
   const sky = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
   scene.add(sky)
   const layers: number[] = []
-  const renderer = stage((_, camera) => {
+  const renderer = stage((shown, camera) => {
     layers.push(camera.layers.mask)
-    expect(sky.visible).toBe(false)
+    if (shown === scene) expect(sky.visible).toBe(false)
   })
-  const probe = new ReflectionProbe()
+  const probe = new ReflectionProbe(renderer as never)
   probe.meetAll(renderer as never, scene, [sky])
   probe.meetAll(renderer as never, scene, [sky])
   expect(layers).toEqual([1 << introduction.layer])
@@ -188,7 +192,7 @@ test('the mirror meets the whole world behind the loading screen and then fills 
     probe.update(renderer as never, scene, new THREE.Vector3(), [sky])
     frames++
   }
-  expect(frames).toBe(6 * probeDetail.bands)
+  expect(frames).toBe(6 * probeDetail.bands + filterPace.frames - 1)
   expect(layers.slice(1)).not.toContain(1 << introduction.layer)
 })
 
@@ -254,7 +258,7 @@ test('the mirror waits while traffic is drawn for the first time', async () => {
   const scene = new THREE.Scene().add(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))
   let drawn = 0
   const renderer = stage(() => drawn++)
-  const probe = new ReflectionProbe()
+  const probe = new ReflectionProbe(renderer as never)
   const meet = () => probe.update(renderer as never, scene, new THREE.Vector3(), [])
   const native = globalThis.requestAnimationFrame
   globalThis.requestAnimationFrame = ((run: FrameRequestCallback) =>
