@@ -464,3 +464,31 @@ describe('solid things beside the road', () => {
     expect(first).toBeLessThanOrEqual(watched.flat().length * 2)
   })
 })
+
+describe('a car that lies on its side or roof', () => {
+  function lie(roll: number, offset: number) {
+    const settings: Settings = { ...defaults, vehicle: 'pickup', landscape: 'desert' }
+    const car = new CarPhysics(new World(settings))
+    const pilot = new Pilot(1)
+    car.reset(300, offset)
+    car.roll = roll
+    let back = Number.NaN
+    for (let i = 0; i < 11 / step; i++) {
+      car.update(step, pilot.drive(car, step), settings)
+      if (pilot.rescues && Number.isNaN(back)) back = i * step
+    }
+    return { car, pilot, back }
+  }
+
+  test.each([
+    ['its side on the road', Math.PI / 2, 0],
+    ['its roof on the road', Math.PI, 2],
+    ['its side in the field', -Math.PI / 2, 25],
+  ])('is set upright on the road after a moment, on %s', (_, roll, offset) => {
+    const { car, pilot, back } = lie(roll, offset)
+    expect(pilot.rescues).toBe(1)
+    expect(back).toBeLessThan(7)
+    expect(Math.abs(car.roll)).toBeLessThan(0.3)
+    expect(car.speed).toBeGreaterThan(5)
+  })
+})
