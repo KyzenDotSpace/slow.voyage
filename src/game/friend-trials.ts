@@ -37,6 +37,7 @@ export function trial(
     make = World,
     start = 300,
     offset = 1,
+    turned = 0,
     watch,
   }: {
     settings?: Partial<Settings>
@@ -45,6 +46,7 @@ export function trial(
     make?: Make
     start?: number
     offset?: number
+    turned?: number
     watch?: Watch
   } = {},
 ) {
@@ -52,6 +54,7 @@ export function trial(
   const car = new CarPhysics(world)
   car.reset(start, offset * car.lane)
   car.speed = speed
+  car.yaw += turned
   const users = friends.map(({ ahead, offset = 1, speed = 0, direction = 1 }) => ({
     s: start + ahead,
     offset: offset * car.lane,
