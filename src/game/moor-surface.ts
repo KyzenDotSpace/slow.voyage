@@ -1,4 +1,5 @@
 import { moorLook } from './moor'
+import { coloured } from './slope-surface'
 
 const number = (value: number) =>
   Number.isInteger(value) ? value.toFixed(1) : String(+value.toFixed(4))
@@ -40,7 +41,10 @@ moorTone = mix(moorTone, moorPeat, (moorEdge.z - moorEdge.z * moorEdge.z) * ${nu
 diffuseColor.rgb *= mix(moorTone, moorCrag, moorEdge.w) * (${number(moorLook.clump[0])} + moorRag * ${number(moorLook.clump[1])});
 `
 
-const { path } = moorLook
+const { path, stone } = moorLook
+
+const torn = `if (rockBlend < 1.0) rockBlend *= ${ramp(stone.edge, `rockBlend + (moorRag - ${number(moorLook.mean)}) * ${number(stone.tear)}`)};
+`
 
 const paths = (base: string) => `if (fieldSlope > ${number(path.slope[0])}) {
   float fieldStep = fieldHeight * 5.5 + fieldClump * 7.0;
@@ -97,7 +101,7 @@ float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;`,
     text,
     'float fieldScrub =',
     'if (fieldSlope > 0.2) {',
-    paths('sampledDiffuseColor.rgb'),
+    torn + paths('sampledDiffuseColor.rgb'),
   )
   text = between(
     text,
@@ -110,7 +114,7 @@ float fieldClose = (1.0 - smoothstep(18.0, 80.0, fieldReach)) * fieldDetail;`,
     ' / max(sampledDiffuseColor.rgb, vec3(0.05)), sheerGreen);',
     ` / max(sampledDiffuseColor.rgb, vec3(0.05)), sheerGreen * ${ramp(moorLook.ledge.face, 'sheerFace')} * ${ramp(moorLook.ledge.torn, 'moorRag * 0.8 + fieldVariation * 0.6')});`,
   )
-  shader.fragmentShader = text
+  shader.fragmentShader = coloured(text)
 }
 
 export function moorFar(text: string) {
@@ -133,5 +137,5 @@ export function moorFar(text: string) {
     '  diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldDrift)',
     `${patches}  diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.8), vec3(1.12, 1.07, 0.94), fieldDrift)`,
   )
-  return between(far, 'float fieldScrub = ', '  float fieldLoose = ', paths(plain))
+  return coloured(between(far, 'float fieldScrub = ', '  float fieldLoose = ', torn + paths(plain)))
 }

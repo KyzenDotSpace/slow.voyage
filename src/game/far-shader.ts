@@ -15,7 +15,6 @@ import {
   peakTurn,
 } from './far-peaks'
 import { fieldKeptShader, fieldNoiseShader, fieldPartsShader } from './field-noise'
-import { fjordFar } from './fjord-surface'
 import {
   farCrag,
   farRange,
@@ -34,6 +33,7 @@ import { groundLayout } from './ground-grid'
 import { ditherShader } from './lod-fade'
 import { moorFar, moorHead } from './moor-surface'
 import { nodeSize, openLayout } from './open-grid'
+import { slopeFar } from './slope-surface'
 
 export const farSplit = {
   at: nodeSize(2),
@@ -477,7 +477,7 @@ export function farAir(chunk: string) {
 function dressedSurface(traits: FarTraits) {
   const surface = farSurface(traits)
   if (traits.look === peakLooks.desert) return desertFar(surface)
-  if (traits.look === peakLooks.fjord) return fjordFar(surface)
+  if (traits.look === peakLooks.fjord) return slopeFar(surface, 'fjord')
   if (isMoor(traits)) return moorFar(farSurface({ ...traits, patched: false }))
   return surface
 }
