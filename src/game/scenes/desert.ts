@@ -461,7 +461,7 @@ export const desert: Scene = {
       },
     },
   },
-  asphalt: '#9c9a95',
+  asphalt: '#e8e5de',
   reflection: '#b58c5e',
   foliage: '#f4ecdc',
   map: { low: [196, 168, 120], high: [226, 201, 152] },

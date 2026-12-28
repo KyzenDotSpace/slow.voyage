@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { MeadowMaterial, patchwork } from './ground'
 import { groundTones, landscapeProfiles, seasonLook } from './landscapes'
-import { dryTarmac, tarmacRatio, tarmacTone } from './road-surface'
+import { asphaltLook, dryTarmac, tarmacRatio, tarmacTone } from './road-surface'
 import type { Season } from './world'
 import { defaults } from './world'
 
@@ -197,7 +197,7 @@ test('forest and jungle hand the ground exactly the tones the owner signed off i
   Reflect.deleteProperty(globalThis, 'document')
 })
 
-test('forest and jungle keep their asphalt while open scenes drive on a darker grey at noon', () => {
+test('forest and jungle keep their asphalt, dry lands have it bleached and the other open scenes darker at noon', () => {
   const pale = new THREE.Color(tarmacTone.dry)
   const shown = new THREE.Color()
   for (const landscape of ['forest', 'jungle'] as const) {
@@ -207,8 +207,10 @@ test('forest and jungle keep their asphalt while open scenes drive on a darker g
   }
   for (const landscape of open) {
     dryTarmac(shown, landscape, 1)
-    expect(shown.g / pale.g).toBeGreaterThan(0.55)
-    expect(shown.g / pale.g).toBeLessThan(0.8)
+    const reflected = shown.g * asphaltLook.albedo * 0.25
+    const bleached = landscape === 'canyon' || landscape === 'desert'
+    expect(reflected).toBeGreaterThan(bleached ? 0.12 : 0.05)
+    expect(reflected).toBeLessThan(bleached ? 0.17 : 0.07)
     const srgb = shown.clone().convertLinearToSRGB()
     expect(Math.max(srgb.r, srgb.g, srgb.b) - Math.min(srgb.r, srgb.g, srgb.b)).toBeLessThan(0.04)
     expect(dryTarmac(shown, landscape, 0).getHex()).toBe(pale.getHex())

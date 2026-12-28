@@ -918,8 +918,10 @@ keeps the tones in `map`.
 
 `asphalt` is the tone of the dry road under a high sun. It fades back to the
 shared tone of `tarmacTone` in `src/game/road-surface.ts` as `noonWeight` falls,
-so dawn, sunset and night keep their road. The open scenes use a darker grey.
-The forest and the jungle leave it out and keep the shared tone.
+so dawn, sunset and night keep their road. The alps, the fjord and the highlands
+use a darker grey, about 5 percent of the light as on fresh asphalt. The canyon
+and the desert use a pale grey of about 13 percent, as on old asphalt bleached by
+the sun. The forest and the jungle leave it out and keep the shared tone.
 
 `scatter` lays stones, twigs and cones of 3 to 20 cm on the ground within 24 m of
 the car (`src/game/ground-scatter.ts`), or nothing when it is `null`. `near` and
