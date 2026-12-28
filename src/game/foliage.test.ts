@@ -12,6 +12,7 @@ import {
   crownClearance,
   crownClusters,
   crownEdge,
+  crownForms,
   crownGrain,
   crownGrainChunk,
   crownGrainOctaves,
@@ -456,6 +457,134 @@ test('bark on a near crown layer frays like the far rim and never ends on a circ
   }
   expect(share(rim + 0.02, 1, 0.0004)).toBe(1)
   expect(share(rim + ragged * 0.95, 1, 0.0004)).toBe(0)
+})
+
+test('the lobes at the rim of a crown leave no closed holes and no floating pieces', () => {
+  const probe = shaderProbe(
+    'uniform float clusterRim, foliageKind, foliageDistance, foliageWide; uniform vec2 vMapUv, foliagePhase; uniform vec3 foliageUnit; uniform vec4 diffuseColor, sampledDiffuseColor; uniform float cut;',
+    crownRagChunk.replace('discard;', 'cut = 1.0;'),
+    ['cut'],
+  )
+  const size = 72
+  const cutAt = (index: number, phase: readonly number[], kind: number) => {
+    const u = ((index % size) + 0.5) / size
+    const v = (Math.floor(index / size) + 0.5) / size
+    const [heart, high, wide] = kind ? crownForms.spreading : crownForms.broad
+    const { values } = probe.run({
+      clusterRim: 0,
+      foliageKind: kind,
+      foliageDistance: 60,
+      foliageWide: 0,
+      sampledDiffuseColor: [0, crownRag.leaf / 2, 0, 1],
+      vMapUv: [u / 2, v / 3],
+      foliagePhase: phase,
+      foliageUnit: [(u - 0.5) / wide, (v - heart) / high, 0],
+      diffuseColor: [0, 0, 0, 1],
+      cut: 0,
+    })
+    return values.cut === 1
+  }
+  const reached = (from: readonly number[], open: (index: number) => boolean) => {
+    const seen = new Set(from.filter(open))
+    for (const index of seen)
+      for (const [x, y] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const column = (index % size) + x
+        const row = Math.floor(index / size) + y
+        if (column < 0 || row < 0 || column >= size || row >= size) continue
+        if (open(row * size + column)) seen.add(row * size + column)
+      }
+    return seen.size
+  }
+  const cells = Array.from({ length: size * size }, (_, index) => index)
+  const rim = cells.filter(
+    (index) =>
+      index % size === 0 || index % size === size - 1 || index < size || index >= size * (size - 1),
+  )
+  for (const kind of [0, 1])
+    for (const phase of [
+      [0, 0],
+      [0.31, 0.72],
+      [0.84, 0.13],
+      [0.55, 0.45],
+    ]) {
+      const cut = cells.map((index) => cutAt(index, phase, kind))
+      const removed = cut.filter(Boolean).length
+      expect(removed).toBeGreaterThan(size * size * 0.03)
+      expect(removed - reached(rim, (index) => cut[index] === true)).toBeLessThanOrEqual(2)
+      const heart = Math.floor(size * 0.6) * size + size / 2
+      const kept = size * size - removed
+      expect(kept - reached([heart], (index) => cut[index] === false)).toBeLessThanOrEqual(2)
+    }
+})
+
+test('the short form of the crown cut decides like the long one', () => {
+  const inputs =
+    'uniform float clusterRim, foliageKind, foliageDistance, foliageWide, wide; uniform vec2 vMapUv, foliagePhase; uniform vec3 foliageUnit; uniform vec4 diffuseColor, sampledDiffuseColor; uniform float cut, margin;'
+  const long = `vec2 heart = vec2(0.5, foliageKind < 0.5 ? 0.6 : 0.66);
+float outer = length(vec3(foliageUnit.x, max(foliageUnit.y, 0.0), foliageUnit.z));
+vec2 ray = heart + (fract(vMapUv * vec2(2.0, 3.0)) - heart) * min(1.0, 0.6 / max(outer, 0.001));
+vec2 at = ray * 7.0 + foliagePhase * 6.2832;
+float lobe = 0.5 + 0.25 * sin(at.x * 6.2832 + sin(at.y * 4.7) * 1.8) + 0.25 * sin(at.y * 6.2832 + sin(at.x * 5.3) * 1.8);
+float holes = (1.0 - smoothstep(120.0, 150.0, foliageDistance)) * smoothstep(0.72, 0.85, wide);
+float ragged = (1.0 - smoothstep(220.0, 420.0, foliageDistance)) * smoothstep(0.32, 0.46, ray.y);
+margin = lobe + (min(sampledDiffuseColor.g * 4.0, 1.0) - 0.5) * 0.4 - (smoothstep(0.6, 1.05, outer) * 0.85 + 0.07 * holes) * ragged;`
+  const first = shaderProbe(inputs, long, ['margin'])
+  const second = shaderProbe(inputs, crownRagChunk.replace('discard;', 'cut = 1.0;'), ['cut'])
+  const smooth = (value: number) => {
+    const share = Math.min(1, Math.max(0, (value - 0.72) / 0.13))
+    return share * share * (3 - 2 * share)
+  }
+  let seed = 7
+  const roll = () => {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  let cuts = 0
+  let judged = 0
+  for (let round = 0; round < 4000; round++) {
+    const wide = 0.5 + roll() * 0.6
+    const given = {
+      clusterRim: 0,
+      foliageKind: round % 2,
+      foliageDistance: roll() * 440,
+      foliageWide: smooth(wide) * crownRag.hole,
+      sampledDiffuseColor: [0, roll() * 0.5, 0, 1],
+      wide,
+      vMapUv: [roll() / 2, roll() / 3],
+      foliagePhase: [roll(), roll()],
+      foliageUnit: [roll() * 2 - 1, roll() * 2 - 1, roll() - 0.5],
+      diffuseColor: [0, 0, 0, 1],
+      cut: 0,
+      margin: 0,
+    }
+    if (given.foliageDistance >= crownRag.fade[1]) continue
+    const margin = first.run(given).values.margin as number
+    if (Math.abs(margin) < 0.002) continue
+    judged++
+    const cut = second.run(given).values.cut === 1
+    if (cut) cuts++
+    expect(cut).toBe(margin < 0)
+  }
+  expect(judged).toBeGreaterThan(3500)
+  expect(cuts).toBeGreaterThan(200)
+})
+
+test('the cut at the rim follows the leaves of the picture', () => {
+  expect(crownRagChunk).toContain('crownLobe + min(sampledDiffuseColor.g * 1.6, 0.40) <')
+  expect(crownRag.fray / 2).toBeLessThan(crownRag.notch / 2)
+})
+
+test('the crown cut reads nothing that rain or the tint of a tree changes, so both passes over a crown agree', () => {
+  const deciding = crownRagChunk.slice(0, crownRagChunk.indexOf('discard;'))
+  expect(deciding).toContain('sampledDiffuseColor.g')
+  for (const tinted of ['foliageLevel', 'vColor', 'diffuse,'])
+    expect(deciding).not.toContain(tinted)
+  expect(deciding.replaceAll('sampledDiffuseColor', '')).not.toMatch(/diffuseColor|outgoingLight/)
 })
 
 test('far stand stems fill with dark wood only past the crown hand-over, under broadleaf and slender crowns', () => {
