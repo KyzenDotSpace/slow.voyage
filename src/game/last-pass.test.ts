@@ -188,6 +188,7 @@ test('parts whose strength is zero are stepped over', () => {
     'if (valleyHaze > 0.0) {',
     'if (airThin > 0.0)',
     'if (closureMist.z > 0.0) {',
+    'if (valleyDeck.y > 0.0 && reach > ',
     'if (skyHaze > 0.0) color = ',
   ])
     expect(develop.fragmentShader).toContain(gate)
@@ -195,9 +196,9 @@ test('parts whose strength is zero are stepped over', () => {
     expect(develop.fragmentShader).not.toContain(old)
 })
 
-test('the air of ultra is letter for letter what it was', () => {
-  expect(airChunk).toHaveLength(10352)
-  expect(Bun.hash(airChunk).toString()).toBe('2199844515199304995')
+test('the air of ultra is letter for letter the same', () => {
+  expect(airChunk).toHaveLength(13758)
+  expect(Bun.hash(airChunk).toString()).toBe('15693633528286341133')
   expect(leanAirChunk).not.toBe(airChunk)
   expect(airChunk).toContain(cloudFieldChunk.trim().split('\n').at(-2) ?? '')
 })

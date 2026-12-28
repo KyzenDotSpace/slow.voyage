@@ -510,6 +510,7 @@ export const fjord: Scene = {
     aerial: 0.75,
     falloff: 800,
     valley: 0.5,
+    deck: { top: 10, floor: 3, swell: 4 },
     low: { fog: 0.6, haze: '#fff3e4', sky: '#f0f6ff', sun: '#fcecd8', sunlight: 1.02 },
   },
   landform: walls,

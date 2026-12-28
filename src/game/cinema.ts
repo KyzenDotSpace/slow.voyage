@@ -19,6 +19,7 @@ import { lensBendAt, RainPane } from './rain-pane'
 import { ShaftMarch, shaftLook, shaftRise } from './shafts'
 import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyChunk, skyLook, skyUniforms } from './sky'
+import { deckChunk, deckLook } from './valley-deck'
 
 export const mirrorTrace = {
   steps: 24,
@@ -261,6 +262,7 @@ ${cloudOctaves}
   float cut = mix(0.79, 0.28, cloudShadow.x);
   return smoothstep(cut - 0.04, cut + ${airLook.cloudSoft.toFixed(2)}, total);
 }
+${deckChunk}
 float airLobe(float cosine) {
   return ${lobe(airLook.mie, airLook.sharpShare)} + ${lobe(airLook.broad, 1 - airLook.sharpShare)};
 }
@@ -285,7 +287,7 @@ float airThickness(float eyeRise, float worldRise, float climb, float reach) {
   thickness += span * valleyHaze * sunk / (sunk + ${airLook.valleyDeep.toFixed(1)});
   return thickness * mix(1.0, exp(-max(worldRise - eyeRise - ${airAloft.from.toFixed(1)}, 0.0) / ${airAloft.scale.toFixed(1)}), airThin * smoothstep(${airAloft.near.toFixed(1)}, ${airAloft.far.toFixed(1)}, reach));
 }
-vec3 airLight(vec3 color, vec3 view, float solid, float mirrored) {
+vec3 airLight(vec3 color, vec3 view, float solid, float mirrored, float deck) {
   vec3 world = (cameraWorld * vec4(view, 1.0)).xyz;
   vec3 eye = cameraWorld[3].xyz;
   vec3 offset = world - eye;
@@ -303,7 +305,8 @@ vec3 airLight(vec3 color, vec3 view, float solid, float mirrored) {
   vec3 airColor = min(airTint(ray), behind);
   color = mix(color, airColor, clamp(thick, 0.0, ${airLook.ceiling.toFixed(2)}) * solid);
   float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, world.y));
-  return mistLight(color, world, eye, reach, airColor, solid, sea);
+  color = mistLight(color, world, eye, reach, airColor, solid, sea);
+  return deckOver(color, world, eye, reach, airColor, deck);
 }
 vec3 skyMist(vec3 color, vec3 view) {
   vec3 eye = cameraWorld[3].xyz;
@@ -325,6 +328,7 @@ float cloudCover(vec2 across) {
   float cut = mix(0.79, 0.28, cloudShadow.x);
   return smoothstep(cut - 0.04, cut + ${airLook.cloudSoft.toFixed(2)}, texture2D(cloudField, across * cloudPlace.z + cloudPlace.xy).r);
 }
+${deckChunk}
 float airLobe(float cosine) {
   vec2 falls = inversesqrt(vec2(${lobeFall(airLook.mie)}, ${lobeFall(airLook.broad)}) - vec2(${(2 * airLook.mie).toFixed(3)}, ${(2 * airLook.broad).toFixed(3)}) * cosine);
   return dot(falls * falls * falls, vec2(${lobeShare(airLook.mie, airLook.sharpShare)}, ${lobeShare(airLook.broad, 1 - airLook.sharpShare)}));
@@ -396,6 +400,7 @@ vec3 airLight(vec3 color, vec3 view, float share, float mirrored) {
     float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, eye.y + offset.y));
     color = mistLight(color, eye + offset, eye, reach, airColor, share, sea);
   }
+  if (valleyDeck.y > 0.0 && reach > ${deckLook.near.toFixed(1)}) color = deckOver(color, eye + offset, eye, reach, airColor, share);
   if (closureMist.z > 0.0) {
     float gone = smoothstep(${closureFade.onset.toFixed(1)}, ${closureFade.full.toFixed(1)}, eye.z + offset.z - closureMist.x) * closureMist.z;
     if (gone > 0.0) color = mix(color, skyColor(ray), gone * share);
@@ -849,6 +854,9 @@ void main() {
       airDensity: { value: openAir.density },
       airFalloff: { value: openAir.falloff },
       valleyHaze: { value: openAir.valley },
+      valleyDeck: { value: new THREE.Vector4() },
+      valleyCourse: { value: new THREE.Matrix4() },
+      valleyLine: { value: new THREE.Matrix4() },
       exposureMap: this.exposure.uniform,
       toneTable: { value: this.table.target.texture },
       filmStrip: { value: this.strip },
@@ -1105,6 +1113,9 @@ void main() {
     if (develop.airDensity) develop.airDensity.value = this.air.density
     if (develop.airFalloff) develop.airFalloff.value = this.air.falloff
     if (develop.valleyHaze) develop.valleyHaze.value = this.air.valley
+    develop.valleyDeck?.value.copy(this.air.deck)
+    develop.valleyCourse?.value.copy(this.air.course)
+    develop.valleyLine?.value.copy(this.air.line)
     this.derive()
     sunOnScreen(develop.sunSpot?.value, camera, skyUniforms.skySun.value)
     develop.flareColor?.value.copy(this.air.sunColor).multiplyScalar(1 - this.air.veil)
@@ -1175,6 +1186,9 @@ export function skyAir() {
     density: openAir.density as number,
     falloff: openAir.falloff as number,
     valley: openAir.valley as number,
+    deck: new THREE.Vector4(),
+    course: new THREE.Matrix4(),
+    line: new THREE.Matrix4(),
     veil: 0,
     noon: 0,
     day: 0,

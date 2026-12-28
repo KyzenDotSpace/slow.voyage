@@ -166,6 +166,9 @@ class LensEffect extends Effect {
   airDensity = new THREE.Uniform(0)
   airFalloff = new THREE.Uniform(0)
   valleyHaze = new THREE.Uniform(0)
+  valleyDeck = new THREE.Uniform(new THREE.Vector4())
+  valleyCourse = new THREE.Uniform(new THREE.Matrix4())
+  valleyLine = new THREE.Uniform(new THREE.Matrix4())
   shafts = new THREE.Uniform<THREE.Texture | null>(null)
   shaftStrength = new THREE.Uniform(0)
 
@@ -202,7 +205,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   ${reflectionTrace('inputBuffer', 'depth', 'uv', 'inputColor')}
   if (depth < 1.0) {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    color = closureLight(airLight(color, view.xyz / view.w, solid, inputColor.a), view.xyz / view.w);
+    color = closureLight(airLight(color, view.xyz / view.w, solid, inputColor.a, 1.0), view.xyz / view.w);
   } else {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
     color = skyMist(color, view.xyz / view.w);
@@ -240,6 +243,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       'airDensity',
       'airFalloff',
       'valleyHaze',
+      'valleyDeck',
+      'valleyCourse',
+      'valleyLine',
       'shafts',
       'shaftStrength',
     ] as const)
@@ -519,6 +525,9 @@ export class UltraPipeline {
       lens.airDensity.value = this.air.density
       lens.airFalloff.value = this.air.falloff
       lens.valleyHaze.value = this.air.valley
+      lens.valleyDeck.value.copy(this.air.deck)
+      lens.valleyCourse.value.copy(this.air.course)
+      lens.valleyLine.value.copy(this.air.line)
       lens.shafts.value = shaftsGlow(this.air)
         ? this.shafts.render(
             renderer,

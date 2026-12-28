@@ -212,7 +212,7 @@ test('under cloud far air thins aloft so peaks keep dark faces while mist still 
   expect(airAloft.from).toBeGreaterThan(0)
   expect(airAloft.sky).toBeGreaterThan(2000)
   expect(airChunk).toContain('uniform float airAloft;')
-  expect(airChunk).toContain('return mistLight(color, world, eye, reach, airColor, solid, sea);')
+  expect(airChunk).toContain('color = mistLight(color, world, eye, reach, airColor, solid, sea);')
   expect(airChunk).toContain('vec3 skyMist(vec3 color, vec3 view)')
 })
 

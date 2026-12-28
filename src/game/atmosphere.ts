@@ -92,6 +92,27 @@ export const mistBanks = {
   night: 0.4,
   cycle: 0,
 } as const
+export const valleyDecks = {
+  dawn: 1,
+  sunset: 0.8,
+  dusk: 0.6,
+  day: 0,
+  night: 0,
+  cycle: 0,
+  clear: 0,
+  overcast: 0,
+  fog: 0,
+  rain: 0.9,
+  storm: 0.5,
+  nightShare: 0.4,
+} as const
+export const deckLifts: Record<DayPhase, number> = {
+  dawn: 1,
+  day: 0.85,
+  sunset: 0.88,
+  dusk: 0.92,
+  night: 1,
+}
 const exposures: Record<DayPhase, number> = {
   dawn: 1.05,
   day: 1,
@@ -199,6 +220,13 @@ function phaseProfile(phase: DayPhase, weather: Weather, season: Settings['seaso
     ),
     clouds: night ? (covered ? 0.8 : 0.05) : covered ? 1 : phase === 'dusk' ? 0.4 : 0.5,
     mist: (covered ? mistBanks[weather] : mistBanks[phase]) * (night ? mistBanks.night : 1),
+    deck: covered
+      ? valleyDecks[weather] * (night ? valleyDecks.nightShare : 1)
+      : valleyDecks[phase],
+    deckRain: valleyDecks.rain * (night ? valleyDecks.nightShare : 1),
+    deckTop: deckLifts[phase],
+    deckFloor: 0,
+    deckSwell: 0,
     wet: raining && season !== 'winter',
     snow: raining && season === 'winter',
     airDensity: openAir.density as number,
@@ -263,6 +291,11 @@ export function aired(profile: AtmosphereProfile, air: Air | undefined): Atmosph
     airDensity: profile.airDensity * (air.aerial ?? 1),
     airFalloff: air.falloff ? 1 / air.falloff : profile.airFalloff,
     valleyHaze: air.valley ?? profile.valleyHaze,
+    deck: air.deck ? profile.deck * (1 - (1 - (air.deck.clear ?? 1)) * (1 - profile.veil)) : 0,
+    deckRain: air.deck ? profile.deckRain : 0,
+    deckTop: profile.deckTop * (air.deck?.top ?? 0),
+    deckFloor: air.deck?.floor ?? 0,
+    deckSwell: air.deck?.swell ?? 0,
   })
 }
 
