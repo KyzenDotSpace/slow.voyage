@@ -80,6 +80,22 @@ test.each(['forest', 'jungle'] as const)(
   },
 )
 
+test('the opening leaves the tile far behind the car for the first seconds of the drive', () => {
+  const s = 5820
+  const world = new World({ ...defaults, landscape: 'highlands' })
+  const terrain = new Terrain(new THREE.Scene(), world, 'high', false)
+  if (terrain.boulders) terrain.boulders.failed = false
+  const current = Math.floor(s / groundLayout.tileLength)
+  while (terrain.prime(s, 1000) < 1);
+  const opened = [...terrain.tiles.keys()].sort((a, b) => a - b)
+  expect(opened).toEqual([-1, 0, 1, 2, 3].map((ahead) => current + ahead))
+  terrain.update(s, 0, s)
+  expect(terrain.tiles.has(current - 2)).toBe(false)
+  let frames = 0
+  while (!terrain.tiles.has(current - 2) && frames < 300) terrain.update(s, ++frames / 60, s)
+  expect(frames).toBeLessThan(300)
+})
+
 test('the meadow of a tunnel tile without a blade asks for no shader program and no upload', () => {
   const world = new World({ ...defaults, landscape: 'forest' })
   const terrain = new Terrain(new THREE.Scene(), world, 'high', false)

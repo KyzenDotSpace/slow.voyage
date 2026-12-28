@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { type Drawn, drawAlone, drawInto, FirstDraws, introductions } from './first-draws'
+import { MirrorFilter } from './mirror-filter'
 
 export const probeDetail = {
   size: 256,
@@ -9,7 +10,6 @@ export const probeDetail = {
   lift: 1.05,
   bands: 2,
   frames: 4,
-  blurred: 8,
 }
 
 const slots = 6 * probeDetail.bands
@@ -40,35 +40,30 @@ export function hideUnlit(hidden: THREE.Object3D[], group: THREE.Object3D) {
 export class ReflectionProbe {
   target: THREE.WebGLCubeRenderTarget
   rig: THREE.CubeCamera
+  filter: MirrorFilter
   ready = false
   private frame = 0
   private slot = 0
   private drawn = 0
   private shown: boolean[] = []
   private meeting: FirstDraws | null = new FirstDraws()
-  constructor(size = probeDetail.size) {
+  constructor(renderer: THREE.WebGLRenderer, size = probeDetail.size) {
     this.target = new THREE.WebGLCubeRenderTarget(size, {
       type: THREE.HalfFloatType,
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
     })
     this.rig = new THREE.CubeCamera(probeDetail.near, probeDetail.far, this.target)
+    this.filter = new MirrorFilter(renderer, size)
   }
   get texture() {
     return this.target.texture
   }
-  standIn() {
-    const { width } = this.target
-    const faces = Array.from({ length: 6 }, () => ({ width, height: width }))
-    const texture = new THREE.CubeTexture(faces)
-    const mipmaps = Array.from(
-      { length: Math.log2(width / probeDetail.blurred) + 1 },
-      (_, lod) => ({
-        width: width >> lod,
-        height: width >> lod,
-      }),
-    )
-    return Object.assign(texture, { isPMREMTexture: true, mipmaps }) as THREE.CubeTexture
+  get glossy() {
+    return this.filter.texture
+  }
+  get introducing() {
+    return this.meeting !== null
   }
   get centre() {
     return this.rig.position
@@ -88,7 +83,16 @@ export class ReflectionProbe {
       this.meet(this.meeting, renderer, scene, hidden, before)
       return
     }
-    if (!probeDue(this.frame++, cadence)) return
+    if (probeDue(this.frame++, cadence)) this.draw(renderer, scene, centre, hidden, before)
+    if (this.filter.step(renderer, this.target.texture)) this.ready = true
+  }
+  private draw(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    centre: THREE.Vector3,
+    hidden: readonly THREE.Object3D[],
+    before: (camera: THREE.PerspectiveCamera) => void,
+  ) {
     const face = probeFace(this.slot)
     const band = probeBand(this.slot++)
     const rig = this.rig
@@ -133,10 +137,7 @@ export class ReflectionProbe {
     renderer.toneMapping = tone
     this.show(hidden)
     this.drawn++
-    if (last && this.drawn >= slots) {
-      texture.needsPMREMUpdate = true
-      this.ready = true
-    }
+    if (last && this.drawn >= slots) this.filter.start(renderer)
   }
   meetAll(
     renderer: THREE.WebGLRenderer,
@@ -198,5 +199,6 @@ export class ReflectionProbe {
   }
   dispose() {
     this.target.dispose()
+    this.filter.dispose()
   }
 }

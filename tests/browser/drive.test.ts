@@ -10,6 +10,7 @@ function loseFocus(page: Page) {
 function refuseAvif() {
   localStorage.setItem('slow-voyage-quality-chosen', 'yes')
   localStorage.setItem('slow-voyage-settings', JSON.stringify({ quality: 'high' }))
+  Object.defineProperty(navigator, 'connection', { value: { effectiveType: '4g' } })
   const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     ...source,

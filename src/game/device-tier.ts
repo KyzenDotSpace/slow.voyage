@@ -1,3 +1,4 @@
+import type { Level } from './quality-hold'
 import type { Settings } from './world'
 
 export type Tier = Settings['quality']
@@ -19,6 +20,7 @@ export interface TierMemory {
   measured: number
   strained?: Tier
   full?: Tier
+  dropped?: Tier
 }
 
 export const tierPlan = {
@@ -26,6 +28,7 @@ export const tierPlan = {
   remembered: 12 * 60 * 60 * 1000,
   storageKey: 'slow-voyage-device',
   chosenKey: 'slow-voyage-quality-chosen',
+  levelKey: 'slow-voyage-level',
   benchmarkUnits: 160,
   burstUnits: 32,
   benchmarkCap: 250,
@@ -177,6 +180,10 @@ function flooredTier(tier: Tier, traits: DeviceTraits): Tier {
   return strongDesktop(traits) ? higherOf(tier, lowerOf('high', deviceCeiling(traits))) : tier
 }
 
+export function strainedTier(quality: Tier, traits = readTraits()): Tier {
+  return lowerOf(quality, flooredTier(weakerTier(quality), traits))
+}
+
 export function lowerRememberedTier(
   store: Store | null,
   tier: Tier,
@@ -196,6 +203,7 @@ export function lowerRememberedTier(
 
 export class StrainVisit {
   private busy = false
+  private overloaded = false
   private earlier: Tier | null | undefined
 
   constructor(private store: Store | null) {}
@@ -217,7 +225,18 @@ export class StrainVisit {
     return lowerOf(quality, eased)
   }
 
+  dropped(tier: Tier, traits = readTraits(), now = Date.now()) {
+    if (this.overloaded) return
+    this.overloaded = true
+    const key = deviceKey(traits)
+    const memory = recallTier(this.store, key, now)
+    if (memory?.dropped) return lowerRememberedTier(this.store, memory.dropped, traits, now)
+    const fresh = { key, tier: 'ultra' as const, score: 0, measured: now }
+    rememberTier(this.store, { ...(memory ?? fresh), dropped: flooredTier(tier, traits) })
+  }
+
   calm(now = Date.now()) {
+    this.recovered(now)
     if (this.busy || this.earlier !== undefined) return
     const memory = storedTier(this.store, now)
     if (!memory) return
@@ -228,6 +247,12 @@ export class StrainVisit {
       strained: undefined,
       full: undefined,
     })
+  }
+
+  private recovered(now: number) {
+    if (this.overloaded) return
+    const memory = storedTier(this.store, now)
+    if (memory?.dropped) rememberTier(this.store, { ...memory, dropped: undefined })
   }
 
   private recallEarlier(memory: TierMemory) {
@@ -247,6 +272,23 @@ export function playerChoseQuality(store: Store | null) {
 export function markQualityChosen(store: Store | null) {
   try {
     store?.setItem(tierPlan.chosenKey, 'yes')
+  } catch {}
+}
+
+const levels: readonly string[] = ['low', 'plain', 'high', 'ultra'] satisfies Level[]
+
+export function recallLevel(store: Store | null): Level | null {
+  try {
+    const level = store?.getItem(tierPlan.levelKey) ?? ''
+    return levels.includes(level) ? (level as Level) : null
+  } catch {
+    return null
+  }
+}
+
+export function rememberLevel(store: Store | null, level: Level) {
+  try {
+    store?.setItem(tierPlan.levelKey, level)
   } catch {}
 }
 

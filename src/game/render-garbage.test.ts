@@ -28,6 +28,7 @@ function made(frame: () => void) {
 
 function renderer() {
   let target: THREE.WebGLRenderTarget | null = null
+  const records = new WeakMap<object, object>()
   return {
     info: { autoReset: true },
     shadowMap: { autoUpdate: true },
@@ -39,6 +40,14 @@ function renderer() {
       target = next
     },
     getRenderTarget: () => target,
+    initRenderTarget: () => {},
+    properties: {
+      get: (object: object) => {
+        const record = records.get(object) ?? {}
+        records.set(object, record)
+        return record
+      },
+    },
     render: () => {},
   } as unknown as THREE.WebGLRenderer
 }
@@ -58,7 +67,7 @@ test('600 drawn frames make no new objects in the picture passes, the mirror or 
   const car = new THREE.Group()
   car.add(new THREE.Mesh(), new THREE.Mesh(), new THREE.PointLight())
   const suspension = new Suspension(new World({ ...defaults }))
-  const probe = new ReflectionProbe(256)
+  const probe = new ReflectionProbe(gl, 256)
   const hidden: THREE.Object3D[] = []
   const centre = new THREE.Vector3()
   const spot = new THREE.Vector3()

@@ -133,6 +133,7 @@ import { castKinds, Life } from './life'
 import { noCallers, noFlyers } from './life-sound'
 import { Minimap, rasterAim, roadGuide } from './minimap'
 import { mapCorner } from './minimap-survey'
+import { MirrorTrees } from './mirror-trees'
 import {
   browserPacing,
   inSlices,
@@ -157,14 +158,7 @@ import { CarPhysics, type Input, type Telemetry } from './physics'
 import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
 import { ProgramKeeper } from './program-keeper'
-import {
-  holdPlan,
-  loweredScale,
-  QualityHold,
-  quantizedScale,
-  rampScale,
-  scaleFloor,
-} from './quality-hold'
+import { holdPlan, type Level, QualityHold, quantizedScale, rampScale } from './quality-hold'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { hideUnlit, probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
@@ -319,24 +313,39 @@ export class RoadEngine {
   ultra: UltraPipeline | null = null
   mirror: ReflectionProbe | null = null
   private mirrorHidden: THREE.Object3D[] = []
+  mirrorTrees: MirrorTrees | null = null
   private tailHeld: number[] = []
   private signalLamps: SignalLamps
-  private reflectPlants = (camera: THREE.Camera) =>
+  private reflectPlants = (camera: THREE.PerspectiveCamera) => {
     this.terrain.boulders?.reflect(camera, originAlong())
+    const { mirror } = this
+    if (mirror) this.mirrorTrees?.aim(camera, mirror.target.width, mirror.introducing)
+  }
+  private eachLoosePlant = (visit: (plant: THREE.Object3D | null) => void) => {
+    const { scenery, tiles, palmMaterial, boulders } = this.terrain
+    for (const { item } of scenery.field.visible()) {
+      visit(item.cards)
+      visit(item.brush)
+    }
+    for (const tile of tiles.values())
+      for (const plant of tile.children)
+        if (plant instanceof THREE.Mesh && plant.material === palmMaterial) visit(plant)
+    for (const stones of boulders?.group.children ?? []) if (stones.layers.mask === 1) visit(stones)
+  }
   warmth: MirrorWarmup | null = null
   ultraKit: typeof import('./ultra') | null = null
   ultraPending: Promise<void> | null = null
   ultraLate = false
   quality = new QualityHold()
   gpuClock: GpuClock | null = null
-  scaleTarget = 1
   scaleShown = 1
-  scaleBefore = 1
   scaleApplied = 1
   shadowQuality: Settings['quality']
   automatic = false
   qualityChosen = false
-  onStrain?: () => void
+  earlier: Level | null = null
+  onLevel?: (level: Level) => void
+  onStrain?: (driven: boolean) => Settings['quality']
   onCalm?: () => void
   handover = new SteeringHandover()
   pilot = new Pilot((Math.random() * 2 ** 31) | 0)
@@ -555,8 +564,10 @@ export class RoadEngine {
     this.viewShift.x = this.viewShift.y = -1
     const width = Math.max(1, window.innerWidth)
     const height = Math.max(1, window.innerHeight)
-    const ratio = this.pixelRatio(graphicsBudget(this.renderer, this.settings.quality))
+    const budget = graphicsBudget(this.renderer, this.settings.quality)
+    const ratio = this.pixelRatio(budget)
     this.renderer.setDrawingBufferSize(width, height, ratio)
+    this.fitFloor(budget)
     this.canvas.style.width = `${width}px`
     this.canvas.style.height = `${height}px`
     this.camera.aspect = width / height
@@ -674,6 +685,7 @@ export class RoadEngine {
   visibility = () => {
     this.lastTime = 0
     this.simulation.reset()
+    this.quality.pause(holdPlan.warmup)
     if (document.hidden) this.leave()
   }
   pointerMove = (event: PointerEvent) => {
@@ -824,6 +836,7 @@ export class RoadEngine {
     this.plain = new PlainFrame(this.renderer, !budget.software && !this.limited)
     this.shadowQuality = this.settings.quality
     this.quality.reset(budget.software ? holdPlan.softwareSlow : holdPlan.slow)
+    this.quality.ladder = budget.software ? softwareRelief.scales : null
     if (!budget.software) {
       const { x, s, wall } = this.physics
       const { base, light } = terrainColors(this.settings)
@@ -1093,12 +1106,12 @@ export class RoadEngine {
         glowing()
         warming.group.removeFromParent()
         if (!this.software) this.renderer.getContext().finish()
-        if (this.ultra) this.judgeUltra()
-        else this.ultraLate = this.ultraPending !== null
         this.precipitation.setAppearance(
           this.settings,
           atmosphereProfile(this.settings, this.dayClock),
         )
+        this.ultraLate = !this.ultra && this.ultraPending !== null
+        if (!this.ultraLate) this.judgeUltra()
         this.askAhead()
       },
       open: () => {
@@ -1155,10 +1168,8 @@ export class RoadEngine {
   }
   askMirror(mirror: ReflectionProbe) {
     this.prepareMirror(mirror)
-    const live = mirror.standIn()
     for (const [material, group] of reflectiveParts(this.car.group))
-      this.compileMirrored(material, group, live)
-    live.dispose()
+      this.compileMirrored(material, group, mirror.glossy)
   }
   sceneSpecimens(parts = this.landSpecimens()) {
     const p = this.physics
@@ -1226,7 +1237,7 @@ export class RoadEngine {
         [...reflectiveParts(this.car.group)].map(
           ([material, group]) =>
             () =>
-              this.compileMirrored(material, group, mirror.texture),
+              this.compileMirrored(material, group, mirror.glossy),
         ),
     })
   }
@@ -1281,17 +1292,17 @@ export class RoadEngine {
   }
   get liveMirror() {
     return this.mirror && this.warmth?.showing && this.settings.quality !== 'low'
-      ? this.mirror.texture
+      ? this.mirror.glossy
       : null
   }
   judgeUltra() {
-    this.cinema?.warm()
-    if (this.qualityChosen) return
-    const shown = this.scaleApplied
-    this.ultra?.tune(holdPlan.floor)
-    const slow = this.probe() > holdPlan.slow
-    this.ultra?.tune(shown)
-    if (slow) this.easeQuality('high')
+    if (this.ultra) this.cinema?.warm()
+    if (this.qualityChosen || this.software || !(this.ultra ?? this.cinema)) return
+    this.showScale(this.quality.floor)
+    const probed = this.probe()
+    this.showScale(this.scaleApplied)
+    this.quality.open(this, probed)
+    this.onLevel?.(this.level)
   }
   drawFirst(parts: readonly Drawn[]) {
     const pipeline = this.ultra ?? this.cinema
@@ -1570,6 +1581,7 @@ export class RoadEngine {
     this.assistance = assistance
     this.pilot.reset()
     this.paused = false
+    this.fitFloor(graphicsBudget(this.renderer, this.settings.quality))
     this.quality.begin()
     this.audio.start(this.settings.volume)
     this.physics.distance = 0
@@ -1902,11 +1914,11 @@ export class RoadEngine {
     if ((environmentChange || chosenQuality) && this.rendered) this.crossfade.capture()
     this.quality.pause(2)
     if (chosenQuality) {
-      this.scaleTarget = this.scaleShown = this.scaleApplied = this.scaleBefore = 1
+      this.scaleShown = this.scaleApplied = 1
       this.cinemaBlocked = false
       this.shadowQuality = settings.quality
       this.quality.reset()
-    }
+    } else if (environmentChange || cameraChange) this.quality.rejudge()
     if (environmentChange) this.minimap.invalidate()
     this.cast?.expect(castKinds(settings))
     this.settings = { ...settings }
@@ -2014,8 +2026,14 @@ export class RoadEngine {
   applyRenderScale(budget: ReturnType<typeof graphicsBudget>) {
     const ratio = this.pixelRatio(budget)
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
-    if (this.cinema) this.cinema.scale = this.scaleApplied
-    this.ultra?.tune(this.scaleApplied)
+    this.showScale(this.scaleApplied)
+  }
+  private showScale(scale: number) {
+    if (this.cinema) this.cinema.scale = scale
+    this.ultra?.tune(scale)
+  }
+  private fitFloor(budget: ReturnType<typeof graphicsBudget>) {
+    this.quality.fit(this.level, this.qualityChosen, budget.pixelRatio)
   }
   configureCinema(budget: ReturnType<typeof graphicsBudget>) {
     const probeSize = budget.ultra ? probeDetail.ultra : probeDetail.size
@@ -2027,9 +2045,12 @@ export class RoadEngine {
       if (this.incoming) this.reflect(this.incoming.group, this.scene.environment, null)
       this.mirror.dispose()
       this.mirror = null
+      this.mirrorTrees?.dispose()
+      this.mirrorTrees = null
     }
     if (budget.cinematic && !this.mirror) {
-      this.mirror = new ReflectionProbe(probeSize)
+      this.mirrorTrees = new MirrorTrees(this.terrain.trees, this.eachLoosePlant)
+      this.mirror = new ReflectionProbe(this.renderer, probeSize)
       for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
       this.warmMirror(this.mirror)
     }
@@ -2061,6 +2082,7 @@ export class RoadEngine {
       this.ultra = null
     }
     this.ultra?.tune(this.scaleApplied)
+    this.fitFloor(budget)
     if (this.ultra) this.cinema?.rest()
     const cinematic = budget.cinematic
     if (cinematic && !this.cinema) this.cinema = new CinematicPipeline(this.renderer)
@@ -2080,15 +2102,25 @@ export class RoadEngine {
   probe() {
     const context = this.renderer.getContext()
     const pixel = new Uint8Array(4)
-    let quickest = Number.POSITIVE_INFINITY
-    for (let frame = 0; frame < 3; frame++) {
+    const best = { total: Number.POSITIVE_INFINITY, waited: 0 }
+    const opened = performance.now()
+    for (
+      let frame = 0;
+      frame < holdPlan.probes && best.total > holdPlan.slow * holdPlan.sure;
+      frame++
+    ) {
       const before = performance.now()
+      if (frame > 1 && before - opened > holdPlan.probeCap) break
       this.drawScene()
+      const drawn = performance.now()
       this.renderer.setRenderTarget(null)
       context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel)
-      quickest = Math.min(quickest, performance.now() - before)
+      const ended = performance.now()
+      if ((ended - before) / 1000 >= best.total) continue
+      best.total = (ended - before) / 1000
+      best.waited = (ended - drawn) / 1000
     }
-    return quickest / 1000
+    return best
   }
   easeQuality(quality: Settings['quality'], lasting = true) {
     this.automatic = true
@@ -2101,55 +2133,29 @@ export class RoadEngine {
     if (quality === 'low' && this.rendered) void this.warmLand()
     else this.precompile()
   }
-  relieveProcessor(quality: Settings['quality']) {
-    if (quality === this.settings.quality) return
-    this.crossfade.capture()
-    this.easeQuality(quality, false)
+  get level(): Level {
+    if (this.ultra) return 'ultra'
+    if (!this.cinema) return 'low'
+    return this.cinemaBlocked ? 'plain' : 'high'
   }
-  lowerQuality() {
-    if (this.software) {
-      const next = softwareRelief.scales.find((scale) => scale < this.scaleTarget - 0.001)
-      if (next === undefined) return false
-      this.scaleBefore = this.scaleTarget
-      this.scaleTarget = next
-      return true
-    }
-    const stepsDown = this.ultra && !this.qualityChosen
-    const floor = stepsDown
-      ? holdPlan.floor
-      : scaleFloor(graphicsBudget(this.renderer, this.settings.quality).pixelRatio)
-    if (this.scaleTarget > floor + 0.001) {
-      this.scaleBefore = this.scaleTarget
-      this.scaleTarget = loweredScale(this.scaleTarget, this.quality.median, floor)
-      return true
-    }
-    this.scaleBefore = this.scaleTarget
-    if (this.qualityChosen) return false
-    if (this.ultra) {
-      this.crossfade.capture()
-      this.easeQuality('high')
-      this.scaleBefore = this.scaleTarget = holdPlan.afterUltra
-      return true
-    }
-    if (this.cinema && !this.cinemaBlocked) {
-      this.crossfade.capture()
+  strained(driven: boolean) {
+    const quality = this.onStrain?.(driven) ?? this.settings.quality
+    return quality === this.settings.quality ? null : quality
+  }
+  show(level: Level, lasting: boolean) {
+    if (this.rendered) this.crossfade.capture()
+    if (level === 'plain') {
       this.cinemaBlocked = true
       this.configureCinema(graphicsBudget(this.renderer, this.settings.quality))
       this.precompile()
-      return true
-    }
-    return false
-  }
-  raiseQuality() {
-    if (this.software || this.scaleTarget >= 1) return
-    this.scaleBefore = this.scaleTarget
-    this.scaleTarget = Math.min(1, this.scaleTarget + holdPlan.raise)
+    } else this.easeQuality(level, lasting)
+    this.onLevel?.(level)
   }
   easeScale(seconds: number) {
-    if (this.scaleShown === this.scaleTarget) return
+    if (this.scaleShown === this.quality.scale) return
     this.scaleShown = this.software
-      ? this.scaleTarget
-      : rampScale(this.scaleShown, this.scaleTarget, seconds)
+      ? this.quality.scale
+      : rampScale(this.scaleShown, this.quality.scale, seconds)
     const applied = this.software ? this.scaleShown : quantizedScale(this.scaleShown)
     if (applied === this.scaleApplied) return
     this.scaleApplied = applied
@@ -2231,7 +2237,7 @@ export class RoadEngine {
     )
   }
   reflect(group: THREE.Object3D, environment: THREE.Texture | null, live = this.liveMirror) {
-    const stale = this.mirror?.texture ?? null
+    const stale = this.mirror?.glossy ?? null
     const level = live ? 1 : this.atmosphere.level
     const share = live ? (this.warmth?.share ?? 1) : 0
     const fallback = this.warmth?.fallback ?? 1
@@ -2910,6 +2916,7 @@ export class RoadEngine {
         this.canvas.dataset.garagePrefetch = this.prefetch.progress
       }
     }
+    if (this.workshop.session.active) this.quality.pause(holdPlan.garage)
     const verdict = this.quality.step(
       elapsed,
       busy || !running || !this.started || document.hidden,
@@ -2917,13 +2924,8 @@ export class RoadEngine {
       this.gpuClock?.read(),
       Math.abs(this.physics.speed),
     )
-    if (verdict === 'lower' && !this.lowerQuality() && this.software) this.quality.settle()
-    if (verdict === 'raise') {
-      this.raiseQuality()
-      this.onCalm?.()
-    }
-    if (verdict === 'revert') this.scaleTarget = this.scaleBefore
-    if (verdict === 'strained') this.onStrain?.()
+    this.quality.answer(verdict, this)
+    if (verdict === 'raise' || verdict === 'calm') this.onCalm?.()
     this.easeScale(dt)
     if (this.retired && this.retiredFrames > 0 && --this.retiredFrames === 0) this.retired.rest()
     this.lastTime = time
@@ -3567,7 +3569,7 @@ export class RoadEngine {
   private mirrorCadence() {
     return this.cinemaBlocked
       ? probeDetail.frames * 3
-      : probeDetail.frames + 2 * Math.round((1 - this.scaleTarget) / holdPlan.step)
+      : probeDetail.frames + 2 * Math.round((1 - this.quality.scale) / holdPlan.step)
   }
   mirrorScene(opening = false) {
     const { mirror, warmth } = this
@@ -3586,8 +3588,14 @@ export class RoadEngine {
       hidden.push(plants.pictured)
       plants.mirrored.visible = true
     }
+    const trees = mirror.due(this.mirrorCadence()) ? this.mirrorTrees : null
+    if (trees) {
+      trees.gather(hidden)
+      trees.group.visible = true
+    }
     if (this.incoming) hideUnlit(hidden, this.incoming.group)
     if (this.effects) hidden.push(this.effects.particles.mesh)
+    hidden.push(this.crash.cubes.group)
     if (this.life) hidden.push(this.life.group)
     if (this.cast) hidden.push(this.cast.group)
     const centre = this.mirrorCentre.copy(this.car.group.position)
@@ -3609,6 +3617,7 @@ export class RoadEngine {
     for (const [index, light] of this.tailGlow.entries())
       light.intensity = this.tailHeld[index] ?? 0
     if (plants) plants.mirrored.visible = false
+    if (trees) trees.group.visible = false
     if (warmth.showing) {
       this.water.reflect(mirror.texture, mirror.target.width, warmth.share)
       this.terrain.roadSurface.reflect(mirror.texture, mirror.centre, warmth.share)
@@ -3798,6 +3807,7 @@ export class RoadEngine {
     this.plain.dispose()
     this.cinema?.dispose()
     this.warmth?.drop()
+    this.mirrorTrees?.dispose()
     this.mirror?.dispose()
     this.ultra?.dispose()
     this.retired?.dispose()

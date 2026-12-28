@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { GarageSites, garageStreaming } from './garage-sites'
 import { garagesNear } from './garages'
+import { glContext, paper } from './gl-fixture'
 import { groundLayout } from './ground-grid'
 import type { Landscape } from './landscapes'
 import { probeDetail, ReflectionProbe } from './reflection-probe'
@@ -17,55 +18,6 @@ import { defaults, World } from './world'
 const page = globalThis as { document?: unknown }
 const { document: held } = page
 
-function answers(known: Record<string, unknown> = {}) {
-  const blank: unknown = new Proxy(() => blank, {
-    get: (_, name) => {
-      if (typeof name === 'string' && name in known) return known[name]
-      if (typeof name === 'string' && /^[A-Z][A-Z0-9_]+$/.test(name)) return name
-      return name === Symbol.toPrimitive ? () => 0 : blank
-    },
-    set: () => true,
-    apply: () => blank,
-  })
-  return blank
-}
-
-const limits: Record<string, unknown> = {
-  VERSION: 'WebGL 2.0',
-  SCISSOR_BOX: new Int32Array(4),
-  VIEWPORT: new Int32Array(4),
-}
-
-function context(texts: string[]) {
-  return answers({
-    getContextAttributes: () => ({ alpha: true }),
-    getParameter: (name: string) => limits[name] ?? 4096,
-    getExtension: () => answers(),
-    getSupportedExtensions: () => [],
-    getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
-    shaderSource: (_: unknown, text: string) => texts.push(text),
-    createProgram: () => ({}),
-    createShader: () => ({}),
-    createTexture: () => ({}),
-    createBuffer: () => ({}),
-    createFramebuffer: () => ({}),
-    createVertexArray: () => ({}),
-    isContextLost: () => false,
-  })
-}
-
-function paper() {
-  const idle = () => {}
-  return {
-    width: 0,
-    height: 0,
-    style: {},
-    getContext: () => answers(),
-    addEventListener: idle,
-    removeEventListener: idle,
-  }
-}
-
 beforeAll(() => {
   page.document = { createElement: paper, createElementNS: paper }
 })
@@ -80,7 +32,7 @@ function land(landscape: Landscape) {
   const texts: string[] = []
   const renderer = new THREE.WebGLRenderer({
     canvas: paper() as unknown as HTMLCanvasElement,
-    context: context(texts) as WebGL2RenderingContext,
+    context: glContext({ shaderSource: (_: unknown, text: string) => texts.push(text) }),
   })
   const scene = new THREE.Scene()
   const terrain = new Terrain(scene, new World({ ...defaults, landscape }), 'high', false)
@@ -126,20 +78,24 @@ test.each([probeDetail.size, probeDetail.ultra])(
     const texts: string[] = []
     const renderer = new THREE.WebGLRenderer({
       canvas: paper() as unknown as HTMLCanvasElement,
-      context: context(texts) as WebGL2RenderingContext,
+      context: glContext({ shaderSource: (_: unknown, text: string) => texts.push(text) }),
     })
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera()
-    const probe = new ReflectionProbe(size)
+    const probe = new ReflectionProbe(renderer, size)
     const paint = new THREE.MeshStandardMaterial({ metalness: 1 })
     const body = new THREE.Mesh(new THREE.BoxGeometry(), paint)
-    const standIn = probe.standIn()
-    paint.envMap = standIn
+    paint.envMap = probe.glossy
     renderer.compile(body, camera, scene)
     const asked = renderer.info.programs?.map(({ cacheKey }) => cacheKey) ?? []
     expect(asked).toHaveLength(1)
     expect(texts.join()).toContain(`#define ENVMAP_SIZE ${size}.0`)
-    paint.envMap = probe.texture
+    const { version } = paint
+    for (let frame = 0; frame < 100 && !probe.ready; frame++)
+      probe.update(renderer, scene, camera.position, [])
+    expect(probe.ready).toBe(true)
+    paint.needsUpdate = true
+    expect(paint.version).toBeGreaterThan(version)
     renderer.compile(body, camera, scene)
     const keys = renderer.info.programs?.map(({ cacheKey }) => cacheKey)
     expect(keys?.filter((key) => key.startsWith('physical,'))).toEqual(asked)
@@ -149,7 +105,7 @@ test.each([probeDetail.size, probeDetail.ultra])(
 test('every pass of ultra is asked for before the first picture and none is asked for twice', () => {
   const renderer = new THREE.WebGLRenderer({
     canvas: paper() as unknown as HTMLCanvasElement,
-    context: context([]) as WebGL2RenderingContext,
+    context: glContext(),
   })
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera()
