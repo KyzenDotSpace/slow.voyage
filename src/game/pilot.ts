@@ -16,6 +16,7 @@ import { nitroLayout } from './nitro'
 import { Overtaker, overtaking, turnLength } from './overtake'
 import type { CarPhysics, Input } from './physics'
 import { roadCoordinates } from './road'
+import { tumble } from './rollover'
 import { steeringLimit } from './steering'
 import { slipFor } from './tires'
 import { type Mark, type Way, Wayfinder, type WayRequest, wayfinding } from './wayfinder'
@@ -134,7 +135,7 @@ export const roaming = {
   leanGrace: 0.4,
   window: 3,
   moved: 1.2,
-  rescue: { wayless: 8, stalled: 30, gained: 2, clearOfWall: 12 },
+  rescue: { wayless: 8, stalled: 30, overturned: 2, still: 0.5, gained: 2, clearOfWall: 12 },
   fenceDetour: { distance: 80, mass: 1500, heavy: 4000 },
   fenceSight: 30,
   escape: { time: 1.2, perLength: 0.15, distance: 3, lengths: 0.45 },
@@ -292,6 +293,7 @@ export class Pilot {
   private leanGap = 0
   private closest = Number.POSITIVE_INFINITY
   private sinceCloser = 0
+  private overturned = 0
   rescues = 0
   overtake = new Overtaker()
   hazards: { s: number; offset: number; radius: number; wide: boolean }[] = []
@@ -364,6 +366,7 @@ export class Pilot {
     const frame = roadCoordinates(car.world, car.x, car.s)
     car.reset(Math.max(frame.s, car.wall + roaming.rescue.clearOfWall))
     this.rescues++
+    this.overturned = 0
     this.roaming = false
     this.marks = []
     this.leaveRoam()
@@ -387,6 +390,11 @@ export class Pilot {
     this.lastS = car.s
     this.watchClock += dt
     this.feel(car, dt)
+    this.overturned =
+      Math.cos(car.roll) < Math.cos(tumble.tipped) && Math.abs(car.speed) < roaming.rescue.still
+        ? this.overturned + dt
+        : 0
+    if (this.overturned > roaming.rescue.overturned) return this.rescue(car)
     const frame = roadCoordinates(car.world, car.x, car.s)
     const heading = angleDifference(car.yaw, frame.road.yaw)
     this.mode = 'race'
