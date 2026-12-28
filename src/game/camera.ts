@@ -8,7 +8,7 @@ import type { ControllerLook } from './gamepad'
 import { isLoftVehicle, loftVehicles } from './loft-vehicles'
 import { antilockDump } from './tires'
 import { vehicleMetrics } from './vehicles'
-import { angleDifference, type CameraMode, clamp, damp, type World } from './world'
+import { angleDifference, type CameraMode, clamp, damp, type Vehicle, type World } from './world'
 
 export function seated(mode: CameraMode) {
   return mode === 'bonnet' || mode === 'door' || mode === 'cockpit'
@@ -30,6 +30,7 @@ interface CameraSubject {
   lateralSpeed?: number
   antilockPhase?: number
   driveline?: { surge: number }
+  suspension?: { wheels: readonly { contact: boolean; onRoad: boolean }[] }
 }
 
 export const shuntNod = { pitch: 0.003, outside: 0.6 }
@@ -52,7 +53,33 @@ export const cinematicFraming = {
   fits: 4.6,
   retreat: 0.14,
 } as const
-export const chaseFraming = { fov: 60, widening: 6, reach: 1.17 }
+export const chaseFraming = {
+  fov: 60,
+  widening: 9,
+  reach: 1.12,
+  fallback: { calm: 0.003, moving: 0.004 },
+  dropping: { from: 8, full: 58 },
+}
+export const chaseStance: Record<Vehicle, { low: number; drop: number }> = {
+  touring: { low: 0.96, drop: 0.1 },
+  roadster: { low: 0.95, drop: 0.14 },
+  hatchback: { low: 1, drop: 0.05 },
+  supercar: { low: 0.97, drop: 0.1 },
+  pickup: { low: 1, drop: 0.05 },
+  motorcycle: { low: 1, drop: 0.06 },
+  bus: { low: 1, drop: 0.05 },
+}
+export const cameraSway = {
+  side: 0.035,
+  sideLimit: 0.3,
+  sideEase: 3.5,
+  rise: 0.06,
+  riseLimit: 0.25,
+  sinkLimit: 0.12,
+  riseEase: 6,
+  climbEase: 1.4,
+  fastestClimb: 20,
+}
 export const cameraSwing = { share: 0.6, most: 0.8, slowest: 3, span: 3 }
 export const cameraReverse = { from: 0.5, follow: 3, backing: 1.3, ease: 2.5 }
 export const impactShake = { pitch: 0.025, roll: 0.035 }
@@ -65,7 +92,6 @@ export const cameraFeel = {
   poiseFrom: 25,
   poiseSpan: 45,
   poiseShare: 0.2,
-  tremor: 0.0005,
   settle: 5,
 }
 
@@ -111,6 +137,76 @@ export class RoadShake {
   }
 }
 
+export const roadGrain = {
+  tarmac: 0.00022,
+  wearing: 3.2,
+  dirt: 0.0013,
+  buildup: 25,
+  slowest: 7,
+  fastest: 12,
+  second: 1.4,
+  roll: 0.6,
+  ease: 6,
+  seated: 0.7,
+} as const
+
+export function grainStrength(speed: number, tarmac: number, dirt: number, roughness: number) {
+  return (
+    (tarmac * roadGrain.tarmac * roughness ** roadGrain.wearing + dirt * roadGrain.dirt) *
+    (1 - Math.exp(-Math.abs(speed) / roadGrain.buildup))
+  )
+}
+
+export class RoadGrain {
+  private tarmac = 0
+  private dirt = 0
+  private phase = 0
+  private fresh = true
+  pitch = 0
+  roll = 0
+
+  reset() {
+    this.phase = this.tarmac = this.dirt = 0
+    this.pitch = this.roll = 0
+    this.fresh = true
+  }
+
+  update(subject: CameraSubject, dt: number, roughness: number) {
+    if (dt <= 0) return
+    let tarmac = subject.offroad ? 0 : 1
+    let dirt = 1 - tarmac
+    const wheels = subject.suspension?.wheels
+    if (wheels?.length) {
+      tarmac = dirt = 0
+      for (const wheel of wheels) {
+        if (!wheel.contact) continue
+        if (wheel.onRoad) tarmac += 1 / wheels.length
+        else dirt += 1 / wheels.length
+      }
+    }
+    this.tarmac = this.fresh ? tarmac : damp(this.tarmac, tarmac, roadGrain.ease, dt)
+    this.dirt = this.fresh ? dirt : damp(this.dirt, dirt, roadGrain.ease, dt)
+    this.fresh = false
+    const strength = grainStrength(subject.speed, this.tarmac, this.dirt, roughness)
+    const pace = 1 - Math.exp(-Math.abs(subject.speed) / roadGrain.buildup)
+    const beat = roadGrain.slowest + (roadGrain.fastest - roadGrain.slowest) * pace
+    this.phase = (this.phase + beat * dt) % 1000
+    const turn = this.phase * Math.PI * 2
+    this.pitch = (strength * (Math.sin(turn) + Math.sin(turn * roadGrain.second + 1.7))) / 2
+    this.roll =
+      (strength *
+        roadGrain.roll *
+        (Math.sin(turn * 0.83 + 0.6) + Math.sin(turn * roadGrain.second * 0.91 + 2.9))) /
+      2
+  }
+}
+
+export function chaseDrop(speed: number, vehicle: Vehicle) {
+  const { from, full } = chaseFraming.dropping
+  const fast = clamp((Math.abs(speed) - from) / (full - from), 0, 1)
+  return chaseStance[vehicle].drop * fast * fast * (3 - 2 * fast)
+}
+
 export function poise(speed: number) {
   const fast = clamp((Math.abs(speed) - cameraFeel.poiseFrom) / cameraFeel.poiseSpan, 0, 1)
   return 1 - (1 - cameraFeel.poiseShare) * fast * fast * (3 - 2 * fast)
@@ -129,6 +225,7 @@ export class DrivingCamera {
   frozen = false
   roughness = 1
   readonly shake = new RoadShake()
+  readonly grain = new RoadGrain()
   mount: THREE.Object3D | null = null
   hood: { x: number; y: number; z: number } | null = null
   director: Director | null = null
@@ -138,6 +235,12 @@ export class DrivingCamera {
   private clock = 0
   private lastYaw = 0
   private lastSpeed = 0
+  private lastHeight = 0
+  private sway = 0
+  private float = 0
+  private climb = 0
+  private climbing = 0
+  private rising = false
   private heading = 0
   private grade = 0
   private backing = 0
@@ -306,6 +409,10 @@ export class DrivingCamera {
       subject.boosting ? cameraRush.rise : cameraRush.fall,
       dt,
     )
+    const turning = this.ready && dt > 0 ? angleDifference(subject.yaw, this.lastYaw) / dt : 0
+    const pushing = this.ready && dt > 0 ? (subject.speed - this.lastSpeed) / dt : 0
+    const settle = this.frozen ? 0 : dt
+    this.swing(subject, turning, settle)
     forward.set(-Math.sin(heading), 0, -Math.cos(heading))
     side.set(Math.cos(heading), 0, -Math.sin(heading))
     position.set(subject.x, subject.y, -subject.s)
@@ -362,10 +469,14 @@ export class DrivingCamera {
         : bike
           ? 3.5 + clamp(Math.abs(subject.speed) / 50, 0, 1)
           : (loft?.chase.distance ?? 4.2) * chaseFraming.reach +
-            Math.min(Math.abs(subject.speed), cameraReach.fastest) * (0.01 + 0.02 * this.motion)
+            Math.min(Math.abs(subject.speed), cameraReach.fastest) *
+              (chaseFraming.fallback.calm + chaseFraming.fallback.moving * this.motion)
       const distance =
         (baseDistance + cameraRush.distance * this.rush) * Math.max(1, 0.9 / camera.aspect)
-      const height = bus ? 4.7 : bike ? 1.8 : (loft?.chase.height ?? 2)
+      const height =
+        (bus ? 4.7 : bike ? 1.8 : (loft?.chase.height ?? 2)) *
+        chaseStance[vehicle].low *
+        (1 - chaseDrop(subject.speed, vehicle) * this.motion)
       const pitch = 0.3 - clamp(Math.abs(subject.speed) / metrics.maxSpeed, 0, 1) * 0.1
       const slope = (roadGrade * 2) / 3
       target.y += bus
@@ -380,6 +491,14 @@ export class DrivingCamera {
         target.y + radius * Math.sin(elevation),
         target.z + Math.cos(yaw) * radius * Math.cos(elevation),
       )
+    }
+    if (mode === 'chase' && this.motion) {
+      const across = this.sway * this.motion
+      const lift = this.float * this.motion
+      position.addScaledVector(side, across)
+      position.y += lift
+      target.addScaledVector(side, across)
+      target.y += lift
     }
     if (!seated(mode)) {
       if (tilt) {
@@ -417,14 +536,16 @@ export class DrivingCamera {
       camera.lookAt(target)
     }
     const fraction = clamp(Math.abs(subject.speed) / metrics.maxSpeed, 0, 1)
-    const turning = this.ready && dt > 0 ? angleDifference(subject.yaw, this.lastYaw) / dt : 0
-    const pushing = this.ready && dt > 0 ? (subject.speed - this.lastSpeed) / dt : 0
     this.lastYaw = subject.yaw
     this.lastSpeed = subject.speed
-    const settle = this.frozen ? 0 : dt
     this.clock += settle
-    if (this.ready) this.shake.update(subject, settle, this.roughness)
-    else this.shake.reset()
+    if (this.ready) {
+      this.shake.update(subject, settle, this.roughness)
+      this.grain.update(subject, settle, this.roughness)
+    } else {
+      this.shake.reset()
+      this.grain.reset()
+    }
     const riding = mode === 'cinematic' ? 0 : this.motion
     this.lean = damp(
       this.lean,
@@ -442,13 +563,16 @@ export class DrivingCamera {
     )
     if (riding) {
       const cabin = seated(mode) ? 1 : 0.7
-      const tremor = fraction * fraction * fraction * cameraFeel.tremor * cabin * riding
       camera.rotateZ(-this.lean * cabin * riding)
-      camera.rotateX(-this.dive * cabin * riding + Math.sin(this.clock * 37) * tremor)
-      camera.rotateY(Math.sin(this.clock * 29 + 1.7) * tremor * 0.7)
+      camera.rotateX(-this.dive * cabin * riding)
       const jolt = (seated(mode) ? roadShake.seated : 1) * riding
-      camera.rotateX(this.shake.pitch * jolt)
-      camera.rotateZ(this.shake.roll * jolt)
+      const buzz = (seated(mode) ? roadGrain.seated : 1) * riding
+      const most =
+        roadShake.limit *
+        Math.max(1, this.roughness * (subject.offroad ? roadShake.offroad : 1)) *
+        riding
+      camera.rotateX(clamp(this.shake.pitch * jolt + this.grain.pitch * buzz, -most, most))
+      camera.rotateZ(clamp(this.shake.roll * jolt + this.grain.roll * buzz, -most, most))
       const pulse =
         judder(subject.antilockPhase, subject.speed) *
         (seated(mode) ? 1 : antilockJudder.outside) *
@@ -491,6 +615,32 @@ export class DrivingCamera {
     this.ready = true
   }
 
+  private swing(subject: CameraSubject, turning: number, dt: number) {
+    if (!this.ready) {
+      this.sway = this.float = this.climb = this.climbing = 0
+      this.rising = false
+    } else if (dt > 0) {
+      const { sideLimit, sinkLimit, riseLimit, fastestClimb } = cameraSway
+      const climb = clamp((subject.y - this.lastHeight) / dt, -fastestClimb, fastestClimb)
+      if (!this.rising) this.climb = this.climbing = climb
+      this.rising = true
+      this.climb = damp(this.climb, climb, cameraSway.riseEase, dt)
+      this.climbing = damp(this.climbing, climb, cameraSway.climbEase, dt)
+      this.float = clamp(
+        (this.climbing - this.climb) * cameraSway.rise * clamp(Math.abs(subject.speed) / 5, 0, 1),
+        -sinkLimit,
+        riseLimit,
+      )
+      this.sway = damp(
+        this.sway,
+        clamp(turning * subject.speed * cameraSway.side, -sideLimit, sideLimit),
+        cameraSway.sideEase,
+        dt,
+      )
+    }
+    this.lastHeight = subject.y
+  }
+
   private directed(subject: CameraSubject, world: World, director: Director, dt: number) {
     const { camera } = this
     camera.position.copy(director.position)
@@ -516,6 +666,7 @@ export class DrivingCamera {
     this.heading = subject.yaw
     this.lastYaw = subject.yaw
     this.lastSpeed = subject.speed
+    this.lastHeight = subject.y
     this.anchor.set(subject.x, subject.y, -subject.s)
     this.ready = true
   }

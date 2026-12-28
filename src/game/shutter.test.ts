@@ -1,9 +1,20 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { DrivingCamera } from './camera'
 import { cinemaLook } from './cinema'
-import { expose, Shutter, shutterLook, shutterTaps } from './shutter'
+import {
+  bodySmear,
+  expose,
+  Shutter,
+  shutterLook,
+  shutterTaps,
+  smearGain,
+  speedSmear,
+} from './shutter'
 import { Suspension } from './suspension'
 import { defaults, World } from './world'
+
+const kmh = (value: number) => value / 3.6
 
 test('the shutter never stays open longer than half a frame, like a 180 degree film shutter', () => {
   const shutter = new Shutter()
@@ -52,11 +63,35 @@ test('beside the car, road blur ignores anything standing higher than the road i
     expose('inputBuffer', 'uv', 'depth'),
   ]) {
     expect(source).toContain('float overhead = aside < 2.0 ? local.y + 0.11 : 1000.0;')
-    const tests = source.split('probe >= gate && probe * fall + ').length - 1
+    const tests = source.split('probe >= gate && probe <= brim && probe * fall + ').length - 1
     expect(tests).toBe(3)
     expect(source.indexOf('ahead = probe >= gate')).toBeLessThan(source.indexOf('gathered += '))
     for (const part of source.split('gathered += ').slice(0, -1))
       expect(part.trimEnd().endsWith('if (keep) {')).toBe(true)
+  }
+})
+
+test('a pole keeps the sea and sky far behind it out of its blur, while the ground and rails still streak', () => {
+  const { nearer, farther, slack } = shutterLook
+  const kept = (pixel: number, point: number) =>
+    point >= pixel * nearer - slack && point <= pixel * farther + slack
+  for (const pole of [4, 12, 30]) {
+    for (const behind of [pole * 2 + 1, 120, 900, 3600]) {
+      expect(kept(pole, behind)).toBe(false)
+      expect(kept(behind, pole)).toBe(false)
+    }
+  }
+  const passed = ((kmh(200) / 60) * shutterLook.angle * smearGain(1, 1)) / 2
+  for (let distance = 1.5; distance < 200; distance *= 1.2) {
+    expect(kept(distance, distance + passed)).toBe(true)
+    expect(kept(distance, distance - passed)).toBe(true)
+  }
+  for (const source of [
+    expose('source', 'sight', 'depthValue'),
+    expose('inputBuffer', 'uv', 'depth'),
+  ]) {
+    expect(source).toContain('float brim = edge.y / (0.50 - point.z * 1.75) + edge.x;')
+    expect(source.split('probe >= gate && probe <= brim')).toHaveLength(4)
   }
 })
 
@@ -167,6 +202,7 @@ test('the straight line test for a tap agrees with the real depth and height it 
       if (Math.abs(metres - reach) < 0.01) continue
       const gate = edge[1] / reach + edge[0]
       expect(probe >= gate).toBe(metres >= reach)
+      expect(probe <= gate).toBe(metres <= reach)
       if (metres >= reach) near++
     }
     for (const overhead of [0.11, 1.4, shutterLook.ceiling]) {
@@ -179,4 +215,76 @@ test('the straight line test for a tap agrees with the real depth and height it 
   }
   expect(near).toBeGreaterThan(1000)
   expect(high).toBeGreaterThan(1000)
+})
+
+function exposed(speed: number, offroad: boolean) {
+  const world = new World({ ...defaults })
+  world.road = () => ({ x: 0, y: 0, dx: 0, dy: 0, yaw: 0, bank: 0 })
+  world.surface = () => ({ height: 0, slopeX: 0, slopeS: 0, onRoad: !offroad, sand: false })
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 3600)
+  const view = new DrivingCamera(camera)
+  const shutter = new Shutter()
+  const suspension = new Suspension(world)
+  const car = new THREE.Group()
+  const subject = { x: 0, y: 0, s: 0, yaw: 0, speed: kmh(speed), offroad }
+  const edge = speedSmear(subject.speed, shutterLook.angle)
+  const flow = (matrix: THREE.Matrix4, spot: THREE.Vector3) => {
+    const seen = spot.clone().applyMatrix4(camera.matrixWorldInverse)
+    const now = spot.clone().project(camera)
+    const last = seen.applyMatrix4(matrix)
+    return (Math.hypot(last.x - now.x, last.y - now.y) / 2) * shutterLook.angle
+  }
+  let body = 0
+  let ground = Number.POSITIVE_INFINITY
+  for (let step = 0; step < 240; step++) {
+    subject.s += subject.speed / 60
+    view.update(subject, world, 'chase', 1 / 60)
+    camera.updateMatrixWorld()
+    car.position.set(0, 0, -subject.s)
+    car.updateMatrixWorld()
+    shutter.track(car, 0, 0.95, 2.3, 2.2, 2, suspension)
+    shutter.sample(camera, shutterLook.angle)
+    if (step < 120) continue
+    for (const x of [-0.9, 0.9])
+      for (const y of [0.4, 1.3])
+        for (const z of [-2, 2]) {
+          const smear =
+            flow(shutter.subjectClip, new THREE.Vector3(x, y, z - subject.s)) * bodySmear(edge)
+          body = Math.max(
+            body,
+            smear > 0.0004 ? Math.min(smear, cinemaLook.rushReach * shutterLook.bodyReach) : 0,
+          )
+        }
+    ground = Math.min(
+      ground,
+      flow(shutter.previousClip, new THREE.Vector3(5, 0, -4 - subject.s)) * smearGain(1, edge),
+    )
+  }
+  return { body: body * 1920, ground: Math.min(ground, 0.1) * 1920 }
+}
+
+test.each([60, 130, 200])(
+  'at %i km/h the car stays sharp on tarmac and dirt while the roadside streaks',
+  (speed) => {
+    for (const offroad of [false, true]) {
+      const { body, ground } = exposed(speed, offroad)
+      expect(body).toBeLessThan(1)
+      expect(ground).toBeGreaterThan(speed * 0.14)
+    }
+  },
+)
+
+test('the roadside streak grows with speed and the blur of the car itself is gone by highway speed', () => {
+  expect(exposed(130, false).ground).toBeGreaterThan(exposed(60, false).ground * 1.5)
+  expect(exposed(200, false).ground).toBeGreaterThan(exposed(130, false).ground)
+  expect(bodySmear(0)).toBe(1)
+  expect(bodySmear(speedSmear(kmh(130), 0.5))).toBe(0)
+  expect(bodySmear(speedSmear(kmh(200), 0.5))).toBe(0)
+  for (const source of [
+    expose('source', 'sight', 'depthValue'),
+    expose('inputBuffer', 'uv', 'depth'),
+  ]) {
+    expect(source).toContain('float loose = clamp(1.0 - rushEdge / 0.30, 0.0, 1.0);')
+    expect(source).toContain('if (!spun && loose > 0.0 && drift.w > 0.0)')
+  }
 })

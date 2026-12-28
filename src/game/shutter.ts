@@ -9,16 +9,18 @@ export const shutterLook = {
   bodyTaps: 5,
   bodyReach: 0.15,
   bodyLongest: 0.08,
+  bodyStill: 0.3,
   nearer: 0.8,
+  farther: 1.75,
   slack: 0.5,
   beside: 2,
   ceiling: 1000,
   ground: 0.11,
   margin: { side: 0.35, end: 0.42 },
-  rim: [0.2, 0.62],
-  centre: 0.35,
-  boost: 0.4,
-  fast: [20, 62],
+  rim: [0.18, 0.58],
+  centre: 0.3,
+  boost: 0.42,
+  fast: [16, 58],
 } as const
 
 export function speedSmear(speed: number, rush: number) {
@@ -32,6 +34,10 @@ export function smearGain(rim: number, edge: number) {
   const keep = 1 + (shutterLook.centre - 1) * edge
   const reach = 1 + shutterLook.boost * edge
   return keep + (reach - keep) * rim
+}
+
+export function bodySmear(edge: number) {
+  return Math.min(1, Math.max(0, 1 - edge / shutterLook.bodyStill))
 }
 
 export function shutterTaps(pixels: number) {
@@ -128,7 +134,9 @@ export function expose(texture: string, uv: string, depth: string, seat?: string
     bodyTaps,
     bodyReach,
     bodyLongest,
+    bodyStill,
     nearer,
+    farther,
     slack,
     beside,
     ceiling,
@@ -140,7 +148,7 @@ export function expose(texture: string, uv: string, depth: string, seat?: string
   const depthAt = (spot: string) =>
     texture === 'source' ? `texture2D(depth, ${spot}).x` : `readDepth(${spot})`
   const clear = (name: string, spot: string, height: string) => `probe = ${depthAt(spot)} - 1.0;
-            ${name} = probe >= gate && probe * fall + ${height} <= 0.0;`
+            ${name} = probe >= gate && probe <= brim && probe * fall + ${height} <= 0.0;`
   const point = seat
     ? `vec4 point = vec4(${seat}, 1.0);`
     : `vec4 point = unprojection * vec4(${uv} * 2.0 - 1.0, ${depth} * 2.0 - 1.0, 1.0);
@@ -171,6 +179,7 @@ export function expose(texture: string, uv: string, depth: string, seat?: string
         vec2 edge = vec2(-brink, 1.0) * (0.5 / slope.x);
         float reach = -point.z * ${nearer.toFixed(2)} - ${slack.toFixed(2)};
         float gate = reach > 0.0 ? edge.y / reach + edge.x : -1.0;
+        float brim = edge.y / (${slack.toFixed(2)} - point.z * ${farther.toFixed(2)}) + edge.x;
         float overhead = aside < ${beside.toFixed(1)} ? local.y + ${ground.toFixed(2)} : ${ceiling.toFixed(1)};
         vec3 rise = vec3(subjectFrame[0].y, subjectFrame[1].y, subjectFrame[2].y);
         vec2 across = 2.0 * rise.xy * vec2(unprojection[0].x, unprojection[1].y);
@@ -234,8 +243,9 @@ export function expose(texture: string, uv: string, depth: string, seat?: string
         }
       }
       vec4 drift = subjectClip * point;
-      if (!spun && drift.w > 0.0) {
-        vec2 flow = (drift.xy/drift.w * 0.5 + 0.5 - ${uv}) * rush;
+      float loose = clamp(1.0 - rushEdge / ${bodyStill.toFixed(2)}, 0.0, 1.0);
+      if (!spun && loose > 0.0 && drift.w > 0.0) {
+        vec2 flow = (drift.xy/drift.w * 0.5 + 0.5 - ${uv}) * rush * loose;
         float travel = length(flow);
         if (travel > 0.0004 && travel < ${bodyLongest.toFixed(2)}) {
           vec2 stride = flow * min(1.0, rushReach * ${bodyReach.toFixed(2)} / travel) / ${bodyTaps.toFixed(1)};
