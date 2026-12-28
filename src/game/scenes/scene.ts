@@ -144,6 +144,7 @@ export interface Air {
   aerial?: number
   falloff?: number
   valley?: number
+  deck?: { top: number; floor: number; swell: number; clear?: number }
   low?: Omit<Air, 'low' | 'night'>
   night?: Omit<Air, 'low' | 'night'>
 }
