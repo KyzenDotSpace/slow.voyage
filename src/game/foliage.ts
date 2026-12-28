@@ -1459,7 +1459,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
         context.restore()
       }
       const slot = boleLayout.kinds.indexOf(variant as (typeof boleLayout.kinds)[number])
-      if (slot < 0 && hangsLow(this.outlines[variant] ?? null, leafCut))
+      if (slot < 0 && season !== 'winter' && hangsLow(this.outlines[variant] ?? null, leafCut))
         hangLeaves(context, left, top, tileSize, hemLine(random(8111 + variant), leafCut))
       if (slot < 0) continue
       const measure = () => this.measureBole(left, top, tileSize)

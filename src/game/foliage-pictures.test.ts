@@ -211,3 +211,42 @@ test('the far card covers the same three upright pictures as the full tree', () 
   expect(area(foliage.treeGeometries[0] as THREE.BufferGeometry, 108)).toBeCloseTo(3, 6)
   foliage.dispose()
 })
+
+test('a winter bush shows its whole picture down to the ground, and only summer and autumn cut a hem', () => {
+  const { trees } = landscapeProfiles.forest
+  const leafed = trees?.bush?.leafed
+  if (!leafed) throw new Error('The forest has its own picture of a bush')
+  const cuts = (['summer', 'autumn', 'winter'] as const).map((season) => {
+    const foliage = new Foliage(season)
+    foliage.use(trees)
+    const own = Reflect.get(foliage, 'own') as Map<string, object>
+    own.set(leafed, new StubImage())
+    let mode = ''
+    let strands = 0
+    const recorder = new Proxy(
+      {},
+      {
+        get: (_, key) => () => {
+          if (key === 'restore') mode = ''
+          if (key === 'quadraticCurveTo' && mode === 'destination-out') strands++
+          return { data: new Uint8ClampedArray(4) }
+        },
+        set: (_, key, value) => {
+          if (key === 'globalCompositeOperation') mode = value
+          return true
+        },
+      },
+    )
+    Object.assign(foliage.canvas, { getContext: () => recorder })
+    foliage.update(season)
+    return strands
+  })
+  expect(cuts[0]).toBeGreaterThan(20)
+  expect(cuts[1]).toBe(cuts[0] ?? 0)
+  expect(cuts[2]).toBe(0)
+  for (const geometry of new Foliage('winter').winterShrubGeometries) {
+    const uv = geometry.getAttribute('uv')
+    const rows = Array.from({ length: uv.count }, (_, at) => uv.getY(at) * 3)
+    expect(Math.min(...rows)).toBeCloseTo(1, 6)
+  }
+})
