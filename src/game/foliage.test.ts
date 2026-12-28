@@ -7,6 +7,8 @@ import {
   bareTreePhotos,
   boleHeight,
   boleLayout,
+  boleNormalShader,
+  boleRound,
   boleVertex,
   crownBase,
   crownClearance,
@@ -249,6 +251,56 @@ test('a card seen edge on is hidden while the other two of a crossed tree stay w
     expect(facing.filter((value) => value >= 0.5 - 1e-9).length).toBeGreaterThanOrEqual(2)
     if (hidden.length) expect(facing.filter((value) => value > 0.6).length).toBe(2)
   }
+})
+
+test('the three cards of a trunk are lit as one round trunk, so none of them shows as bright dots', () => {
+  const probe = shaderProbe(
+    `uniform vec3 outward; uniform vec3 view; uniform vec3 up; uniform float round;\n${boleNormalShader}`,
+    'vec3 lit = boleNormal(outward, view, up, round);',
+    ['lit'],
+  )
+  const up = new THREE.Vector3(0, 1, 0)
+  const sun = new THREE.Vector3(0.8, 0.5, -0.33).normalize()
+  let flatGap = 0
+  for (const shape of [
+    crownForms.broad,
+    crownForms.spreading,
+    crownForms.conifer,
+    crownForms.slender,
+  ])
+    for (let turn = 0; turn < 24; turn++)
+      for (const rise of [-0.5, 0, 0.6])
+        for (const across of [-0.05, -0.02, 0, 0.03, 0.05]) {
+          const yaw = (turn * Math.PI) / 24 + 0.01
+          const ahead = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw))
+          const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw))
+          const view = ahead.clone().addScaledVector(up, rise).normalize()
+          const lit: THREE.Vector3[] = []
+          const flat: number[] = []
+          for (let side = 0; side < 3; side++) {
+            const angle = (side * Math.PI) / 3
+            const card = new THREE.Vector3(Math.cos(angle), 0, -Math.sin(angle))
+            const face = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle))
+            if (Math.abs(face.dot(view)) < edgeOn.hidden) continue
+            const spot = card.multiplyScalar((across / card.dot(right)) * (1 / shape[2]))
+            const { values } = probe.run({
+              outward: [spot.x, -0.8, spot.z],
+              view: view.toArray(),
+              up: up.toArray(),
+              round: boleRound,
+            })
+            lit.push(new THREE.Vector3(...(values.lit as [number, number, number])))
+            flat.push(Math.max(0, face.multiplyScalar(Math.sign(face.dot(view))).dot(sun)))
+          }
+          expect(lit.length).toBeGreaterThanOrEqual(2)
+          for (const normal of lit) {
+            expect(normal.length()).toBeCloseTo(1, 6)
+            expect(normal.distanceTo(lit[0] as THREE.Vector3)).toBeLessThan(1e-6)
+            if (across) expect(normal.dot(right) * across).toBeGreaterThan(0)
+          }
+          flatGap = Math.max(flatGap, Math.max(...flat) - Math.min(...flat))
+        }
+  expect(flatGap).toBeGreaterThan(0.6)
 })
 
 test('every leaf shedding tree has a bare winter photo of its own and the conifer keeps its needles', () => {
