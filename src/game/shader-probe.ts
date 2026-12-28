@@ -277,8 +277,31 @@ const perPart: Record<string, (...parts: number[]) => number> = {
   },
 }
 
+const weights: Record<string, number> = {
+  '/': 6,
+  read: 16,
+  root: 8,
+  clamp: 2,
+  mix: 3,
+  smoothstep: 9,
+  pow: 14,
+  sin: 14,
+  cos: 14,
+  exp: 14,
+  log2: 14,
+  sqrt: 8,
+  inversesqrt: 8,
+  dFdx: 1,
+  dFdy: 1,
+  fwidth: 4,
+}
+
+const wide = (values: Value[]) =>
+  Math.max(1, ...values.map((value) => (Array.isArray(value) ? value.length : 1)))
+
 class Machine {
   reads: Record<string, number> = {}
+  weight = 0
   seen = new Map<string, Value>()
   beside: [Machine, Machine] | null = null
   private path = ''
@@ -292,8 +315,10 @@ class Machine {
   }
 
   op(kind: string, left: Value, right: Value): Value {
+    this.weight += (weights[kind] ?? 1) * wide([left, right])
     if (left && typeof left === 'object' && 'columns' in left) {
       const vector = right as number[]
+      this.weight += vector.length * vector.length * 2
       return (left.columns[0] ?? []).map((_, row) =>
         left.columns.reduce(
           (sum, column, index) => sum + (column[row] ?? 0) * (vector[index] ?? 0),
@@ -326,11 +351,13 @@ class Machine {
   private along(key: string, value: Value, axis: 0 | 1) {
     this.seen.set(key, value)
     const other = this.beside?.[axis].seen.get(key)
-    return other === undefined ? this.op('*', value, 0) : this.op('-', other, value)
+    return each([other ?? value, value], (a = 0, b = 0) => a - b)
   }
 
   builtin(site: number, name: string, values: Value[]): Value {
     const plain = perPart[name]
+    if (plain || name.startsWith('dF') || name === 'fwidth')
+      this.weight += (weights[name] ?? 1) * wide(values)
     if (plain) return each(values, plain)
     const [first, second] = values as number[][]
     const key = `${this.path}/${site}`
@@ -338,6 +365,7 @@ class Machine {
       case 'texture2D': {
         const sampler = values[0] as unknown as Sampler
         this.reads[sampler.name] = (this.reads[sampler.name] ?? 0) + 1
+        this.weight += weights.read ?? 0
         const across = this.along(key, values[1], 0) as number[]
         const down = this.along(key, values[1], 1) as number[]
         return sampler.read(second?.[0] ?? 0, second?.[1] ?? 0, across, down)
@@ -355,6 +383,7 @@ class Machine {
       case 'textureLod': {
         const sampler = values[0] as unknown as Sampler
         this.reads[sampler.name] = (this.reads[sampler.name] ?? 0) + 1
+        this.weight += weights.read ?? 0
         const width = 2 ** Number(values[2]) / 128
         return sampler.read(second?.[0] ?? 0, second?.[1] ?? 0, [width, 0], [0, width])
       }
@@ -370,14 +399,18 @@ class Machine {
       case 'float':
         return Number(Array.isArray(first) ? first[0] : first)
       case 'length':
+        this.weight += wide(values) * 2 + (weights.root ?? 0)
         return Math.hypot(...(first ?? []))
       case 'dot':
+        this.weight += wide(values) * 2
         return (first ?? []).reduce((sum, part, index) => sum + part * (second?.[index] ?? 0), 0)
       case 'normalize': {
+        this.weight += wide(values) * 3 + (weights.root ?? 0)
         const length = Math.hypot(...(first ?? [])) || 1
         return (first ?? []).map((part) => part / length)
       }
       case 'cross': {
+        this.weight += 9
         const [a = 0, b = 0, c = 0] = first ?? []
         const [d = 0, e = 0, f = 0] = second ?? []
         return [b * f - c * e, c * d - a * f, a * e - b * d]
@@ -402,6 +435,7 @@ export interface Probe {
     values: Record<string, Value>
     reads: Record<string, number>
     total: number
+    weight: number
   }
 }
 
@@ -433,6 +467,7 @@ return $probed();`,
       return {
         values,
         reads: machine.reads,
+        weight: machine.weight,
         total: Object.values(machine.reads).reduce((sum, count) => sum + count, 0),
       }
     },

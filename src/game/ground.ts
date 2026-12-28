@@ -1,5 +1,7 @@
 import * as THREE from 'three'
+import { dressCanyon } from './canyon-rock'
 import { boreReach, type Crossing, crossingAt, crossingLayout, crossingSpan } from './crossings'
+import { desertGround } from './desert-surface'
 import { farGround, farGroundShader } from './far-ground'
 import {
   fieldKeptShader,
@@ -8,11 +10,14 @@ import {
   fieldNoiseShader,
   fieldPartsShader,
 } from './field-noise'
+import { dressFjord } from './fjord-surface'
 import { sharpness } from './graphics'
 import { bareSeason, groundBlocks, noSnowLine, sheerSlope } from './ground-blocks'
 import { groundLayout, groundOffsets } from './ground-grid'
 import { lightFromCorners } from './known-place'
 import { type Landscape, landscapeProfiles, seasonLook } from './landscapes'
+import { dressMoor, MoorField, moorTones, moorUniforms } from './moor'
+import { moorGround } from './moor-surface'
 import { openLayout } from './open-grid'
 import { originSteps } from './origin'
 import { plainLight } from './plain-light'
@@ -176,6 +181,7 @@ export class GroundWriter {
   private sheet: Sheet
   private rough: Rough
   private frame = new RoadFrame()
+  private moor: MoorField | null
 
   constructor(
     private world: World,
@@ -187,6 +193,7 @@ export class GroundWriter {
     this.shore = new THREE.Color(world.settings.season === 'winter' ? '#dde3dc' : '#c5c1a3')
     this.sheet = spareSheets.get(vertices)?.pop() ?? new Sheet(vertices)
     this.rough = takeRough(vertices)
+    this.moor = moorTones(world.settings) ? MoorField.of(world) : null
   }
 
   private forward: number[] = []
@@ -310,9 +317,8 @@ export class GroundWriter {
         clamp((elevation - profile.snowLine) / 80, 0, 1) *
           clamp((normal.y - snowHold.steep[0]) / (snowHold.steep[1] - snowHold.steep[0]), 0, 1),
       )
-    sheet.color[at] = color.r
-    sheet.color[at + 1] = color.g
-    sheet.color[at + 2] = color.b
+    if (this.moor) this.moor.write(sheet.color, at, x, s, elevation, normal.y, this.span, road)
+    else color.toArray(sheet.color, at)
     let forest = 0
     if (profile.woodland && elevation > 0.7) {
       const verge = clamp((Math.abs(distance) - 45) / 30, 0, 1)
@@ -966,6 +972,7 @@ function fieldUniforms(rock: ReturnType<typeof loadRockSurface>) {
     fieldRockColorMap: { value: rock.albedo },
     fieldRockLayers: { value: 2 },
     fieldStoneMap: { value: null as THREE.Texture | null },
+    ...moorUniforms(),
   }
 }
 
@@ -1005,8 +1012,16 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
     this.setAppearance(settings)
     this.onBeforeCompile = (shader) => {
       this.write(shader)
+      this.dress(shader, software)
       chooseBlocks(shader, groundBlocks(this.land.landscape, software, this.land.season))
     }
+  }
+  dress(shader: { fragmentShader: string }, software = false) {
+    const { landscape } = this.land
+    dressCanyon(landscape, shader)
+    if (landscape === 'desert') desertGround(shader)
+    dressFjord(landscape, shader, software)
+    if (moorTones(this.land)) moorGround(shader)
   }
   write(shader: THREE.WebGLProgramParametersWithUniforms) {
     Object.assign(shader.uniforms, this.fieldUniforms, {
@@ -1757,7 +1772,10 @@ if (rockBlend > 0.0 && sheerFar < ${sheerLook.bare.toFixed(3)}) {
     this.fieldUniforms.fieldScrubTint.value.fromArray(
       winter ? groundBreakup.frost : sand ? groundBreakup.pavement : groundBreakup.scrub,
     )
-    this.fieldUniforms.fieldBreakup.value = winter ? groundBreakup.winter : 1
+    this.fieldUniforms.fieldBreakup.value = winter
+      ? groundBreakup.winter
+      : (moorTones(settings)?.breakup ?? 1)
+    dressMoor(this.fieldUniforms, settings)
     this.fieldUniforms.fieldSand.value = sand ? 1 : (field?.sandy ?? 0)
     this.fieldUniforms.fieldCrag.value = landscapeProfiles[settings.landscape].crags ? 1 : 0
     this.fieldUniforms.fieldSheer.value = sheerSlope(landscapeProfiles[settings.landscape].sheer)

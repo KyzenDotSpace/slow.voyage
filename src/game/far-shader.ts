@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { desertFar, duneTurn } from './desert-surface'
 import { farGroundShader } from './far-ground'
 import {
   farPeaks,
@@ -7,12 +8,14 @@ import {
   peakFog,
   peakGate,
   peakHead,
+  peakLooks,
   peakSeen,
   peakShape,
   peakTone,
   peakTurn,
 } from './far-peaks'
 import { fieldKeptShader, fieldNoiseShader, fieldPartsShader } from './field-noise'
+import { fjordFar } from './fjord-surface'
 import {
   farCrag,
   farRange,
@@ -29,6 +32,7 @@ import {
 } from './ground'
 import { groundLayout } from './ground-grid'
 import { ditherShader } from './lod-fade'
+import { moorFar, moorHead } from './moor-surface'
 import { nodeSize, openLayout } from './open-grid'
 
 export const farSplit = {
@@ -78,6 +82,7 @@ const orPatched = (traits: FarTraits) =>
   isFrosted(traits)
     ? ` || fieldSlope < ${sized(snowPatches.slope[1])} && fieldHeight < fieldSnowLine + ${sized(snowPatches.rise[1], 1)}`
     : ''
+const isMoor = ({ look, snowy }: FarTraits) => look === peakLooks.highlands && !snowy
 
 const farVaryings = (traits: FarTraits) => `varying vec2 fieldPosition;
 varying vec3 fieldNormal;
@@ -469,6 +474,14 @@ export function farAir(chunk: string) {
   )
 }
 
+function dressedSurface(traits: FarTraits) {
+  const surface = farSurface(traits)
+  if (traits.look === peakLooks.desert) return desertFar(surface)
+  if (traits.look === peakLooks.fjord) return fjordFar(surface)
+  if (isMoor(traits)) return moorFar(farSurface({ ...traits, patched: false }))
+  return surface
+}
+
 export function farFragment(source: string, traits: FarTraits) {
   const { sheer, snowy } = traits
   const { ShaderChunk: chunks } = THREE
@@ -487,7 +500,7 @@ uniform sampler2D fieldNoiseMap;
 uniform sampler2D fieldDetailMap;
 uniform sampler2D fieldRockMap;
 uniform sampler2D fieldRockColorMap;
-uniform vec3 fieldDryGrass;
+${isMoor(traits) ? moorHead : ''}uniform vec3 fieldDryGrass;
 uniform float fieldDryness;
 uniform float fieldPatchwork;
 uniform vec3 fieldMeadowShade;
@@ -514,7 +527,7 @@ ${fieldNoiseShader}${fieldPartsShader}${fieldKeptShader}${isSheer(traits) ? shee
     '#include <fog_pars_fragment>',
     chunks.fog_pars_fragment.replace(/varying float vFogDepth;/, ''),
   )
-  .replace('#include <color_fragment>', farSurface(traits))
+  .replace('#include <color_fragment>', () => dressedSurface(traits))
   .replace(
     '#include <normal_fragment_begin>',
     `vec3 normal = normalize((viewMatrix * vec4(fieldNormal, 0.0)).xyz);
@@ -522,7 +535,7 @@ vec3 nonPerturbedNormal = normal;`,
   )
   .replace(
     '#include <normal_fragment_maps>',
-    `if (rockBlend > 0.0 && dot(farTurn, farTurn) > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(farTurn, 0.0)).xyz), rockBlend));\n${traits.mountains ? peakTurn : ''}`,
+    `if (rockBlend > 0.0 && dot(farTurn, farTurn) > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(farTurn, 0.0)).xyz), rockBlend));\n${traits.mountains ? peakTurn : ''}${traits.look === peakLooks.desert ? duneTurn : ''}`,
   )
   .replace('#include <lights_fragment_begin>', farLights(chunks.lights_fragment_begin))
   .replace(

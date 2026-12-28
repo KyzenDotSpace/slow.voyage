@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { type AtmosphereProfile, sunDirection, sunElevation } from './atmosphere'
+import { fjordWater } from './fjord-water'
 import { iced, type Landscape, landscapeProfiles } from './landscapes'
 import { originAlong, originShader, originSteps } from './origin'
 import { ShoreDepth, shoreMap, waterEdge } from './shore-depth'
@@ -438,6 +439,12 @@ void main() {
   #endif
 }`
 
+const seas = new Map<Landscape, string>([['fjord', fjordWater(waterSurface)]])
+
+export function seaText(landscape: Landscape) {
+  return seas.get(landscape) ?? waterSurface
+}
+
 function shoreSheet() {
   const geometry = new THREE.BufferGeometry()
   const corners = new THREE.BufferAttribute(new Float32Array(waterEdge.most * 2), 2)
@@ -560,6 +567,12 @@ void main() {
   }
   setAppearance(settings: Pick<Settings, 'landscape' | 'season'>, profile: AtmosphereProfile) {
     const { landscape } = settings
+    const text = seaText(landscape)
+    for (const { material } of [this.mesh, this.film])
+      if (material.fragmentShader !== text) {
+        material.fragmentShader = text
+        material.needsUpdate = true
+      }
     const winter = settings.season === 'winter'
     const frozen = iced(settings)
     const light =

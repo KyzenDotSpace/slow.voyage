@@ -45,18 +45,22 @@ export function* sift<T>(
 
 const placed = new THREE.Matrix4()
 const reached = new THREE.Sphere()
+const around = new THREE.Box3()
 
 export function* boundSteps(mesh: THREE.InstancedMesh): Steps<void> {
   const { geometry } = mesh
   if (!geometry.boundingSphere) geometry.computeBoundingSphere()
   const shape = geometry.boundingSphere as THREE.Sphere
   const bound = new THREE.Sphere().makeEmpty()
+  const box = new THREE.Box3()
   for (let index = 0; index < mesh.count; index++) {
     if (index && index % sliceSize.spheres === 0) yield
     mesh.getMatrixAt(index, placed)
     bound.union(reached.copy(shape).applyMatrix4(placed))
+    box.union(reached.getBoundingBox(around))
   }
   mesh.boundingSphere = bound
+  mesh.boundingBox = box
 }
 
 function alike(first: THREE.BufferGeometry, other: THREE.BufferGeometry) {

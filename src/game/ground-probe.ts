@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
 import { groundSettle, MeadowMaterial } from './ground'
+import { groundBlocks } from './ground-blocks'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
+import { chooseBlocks } from './shader-choice'
 import { chunked, type Probe, preprocessed, type Sampler, shaderProbe } from './shader-probe'
 import { snowCover } from './snow'
 import { defaults, random, type Settings } from './world'
@@ -25,7 +27,7 @@ export const wideNames = [
 const vertexInputs =
   'uniform mat4 modelMatrix; uniform vec3 cameraPosition; attribute vec3 position; attribute vec3 normal;\n'
 export const pixelInputs =
-  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame;\n'
+  'varying vec3 vViewPosition; varying vec3 vNormal; varying vec3 vColor; varying vec2 vMapUv; varying vec2 vBumpMapUv; varying vec2 vNormalMapUv; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec4 diffuseColor; uniform bool gl_FrontFacing; uniform vec4 terrainLightFrame; uniform mat4 viewMatrix;\n'
 export const kept = [
   'map_fragment',
   'normal_fragment_begin',
@@ -39,6 +41,7 @@ export function compiled(
   software = false,
   corridor?: MeadowMaterial,
   whole = false,
+  shared = false,
 ) {
   const material = new MeadowMaterial(new THREE.Texture(), settings, software, corridor)
   const shader = {
@@ -46,8 +49,10 @@ export function compiled(
     vertexShader: THREE.ShaderLib.standard.vertexShader,
     fragmentShader: THREE.ShaderLib.standard.fragmentShader,
   } as unknown as THREE.WebGLProgramParametersWithUniforms
-  if (whole) material.write(shader)
-  else material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+  if (whole || shared) material.write(shader)
+  if (shared && !whole)
+    chooseBlocks(shader, groundBlocks(settings.landscape, software, settings.season))
+  if (!whole && !shared) material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   return { material, shader }
 }
 
@@ -208,15 +213,29 @@ export function programsOf({ vertexShader: vertex, fragmentShader }: Text) {
 
 const made = new Map<string, ReturnType<typeof programsOf>>()
 
+export const dressedLands: readonly Landscape[] = ['canyon', 'desert', 'fjord', 'highlands']
+
+function textFor(
+  landscape: Landscape,
+  whole: boolean,
+  season: Settings['season'],
+  shared: boolean,
+) {
+  const settings = { ...defaults, landscape, season }
+  const { material, shader } = compiled(settings, false, undefined, whole, shared)
+  if (whole && !shared) material.dress(shader)
+  return shader
+}
+
 export function programsFor(
   landscape: Landscape,
   whole = false,
   season: Settings['season'] = defaults.season,
+  shared = false,
 ) {
-  const key = whole ? 'whole' : `${landscape} ${season}`
-  const programs =
-    made.get(key) ??
-    programsOf(compiled({ ...defaults, landscape, season }, false, undefined, whole).shader)
+  const land = whole && !(dressedLands.includes(landscape) && !shared) ? 'any' : landscape
+  const key = [land, whole, land === 'any' || season, shared].join(' ')
+  const programs = made.get(key) ?? programsOf(textFor(landscape, whole, season, shared))
   made.set(key, programs)
   return programs
 }
@@ -277,14 +296,16 @@ export function spotsOf(
   count: number,
   distances: readonly number[],
   changed: Varied = {},
+  shared = false,
 ) {
-  const whole = programsFor(settings.landscape, true)
-  const own = programsFor(settings.landscape, false, settings.season)
+  const whole = programsFor(settings.landscape, true, settings.season, shared)
+  const own = programsFor(settings.landscape, false, settings.season, shared)
   const { material } = compiled(settings)
   const uniforms: Record<string, unknown> = {
     originSteps: 0,
     bumpScale: 0.02,
     terrainLightFrame: [0, 0, 0, 0],
+    viewMatrix: identity,
   }
   for (const [key, uniform] of Object.entries(material.fieldUniforms)) {
     const value: unknown = uniform.value
@@ -363,6 +384,7 @@ export function spotsOf(
           cameraPosition: away.map((part, at) => part + ([originX + x, y, originZ + z][at] ?? 0)),
           vViewPosition: away,
           vNormal: normal,
+          vColor: [0.4, 0.2, 0.1],
           vMapUv: uv,
           vBumpMapUv: uv,
           vNormalMapUv: uv,

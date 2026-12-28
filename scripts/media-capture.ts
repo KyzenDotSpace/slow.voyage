@@ -203,15 +203,15 @@ export async function direct(page: Page, rig: Rig | null) {
         view: {
           camera: Camera
           update(subject: Subject, world: Ground, mode: string, elapsed: number): void
-          directed?: boolean
+          rigged?: boolean
         }
       }
       rig: Live | null
     }
     stage.rig = value ? { ...value, t: 0 } : null
     const view = stage.voyage.view
-    if (view.directed) return
-    view.directed = true
+    if (view.rigged) return
+    view.rigged = true
     const original = view.update.bind(view)
     const at = (span: Span, t: number) =>
       typeof span === 'number' ? span : span[0] + (span[1] - span[0]) * t

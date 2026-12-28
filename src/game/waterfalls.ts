@@ -44,6 +44,7 @@ export const waterfallLayout = {
   calm: 0.6,
   rowHeight: 2.5,
   nightShade: 0.3,
+  splash: { ahead: 3.4, bank: 0.625, edge: 0.4, near: 110 },
 } as const
 
 export const waterfallLook = {
@@ -57,6 +58,16 @@ export const waterfallLook = {
   veil: 0.34,
   lip: { back: -0.9, leap: 2.6, rim: 0.97, notch: 0.55 },
   spray: { wide: 3.4, tall: 0.62, near: 1.6, ahead: 4.6 },
+  mist: {
+    columns: 8,
+    rows: 6,
+    brim: 0.25,
+    top: 0.4,
+    clear: 1.8,
+    facing: [0.5, 0.95],
+    near: [3, 14],
+    body: 1.45,
+  },
   wet: [0.2, 0.27, 0.28],
   body: [0.5, 0.58, 0.6],
   crest: 0.94,
@@ -75,6 +86,7 @@ export interface Waterfall {
   span: number
   foot: { x: number; y: number; s: number }
   facing: { x: number; s: number }
+  pool: { x: number; s: number; reach: number }
   cliff: boolean
   lip: number
   path: { x: number; y: number; s: number; steep: number }[]
@@ -399,6 +411,7 @@ function* searchWaterfalls(
       span,
       foot: { x: foot.x, y: foot.y, s: foot.s },
       facing,
+      pool: fallPool({ foot, facing, width: size, cliff }, !!sheer),
       path: course,
     })
   }
@@ -408,6 +421,37 @@ function* searchWaterfalls(
 function wobble(a: number, b: number, salt: number) {
   const value = Math.sin(a * 127.1 + b * 311.7 + salt * 74.7) * 43758.5453
   return value - Math.floor(value)
+}
+
+export function fallPool(
+  fall: Pick<Waterfall, 'foot' | 'facing' | 'width' | 'cliff'>,
+  sheer: boolean,
+) {
+  const reach = poolReach(fall, sheer)
+  if (fall.cliff) return { ...plungeCentre(fall, reach, sheer), reach }
+  const { foot, facing } = fall
+  const { ahead } = waterfallLayout.splash
+  return { x: foot.x + facing.x * ahead, s: foot.s + facing.s * ahead, reach }
+}
+
+export function inFallWater(falls: readonly Waterfall[], x: number, s: number, room = 0) {
+  const { bank, near } = waterfallLayout.splash
+  for (const { foot, pool, path, width } of falls) {
+    if (Math.abs(x - foot.x) > near || Math.abs(s - foot.s) > near) continue
+    if (Math.hypot(x - pool.x, s - pool.s) < pool.reach + room) return true
+    const reach = width * bank + room
+    for (let index = 1; index < path.length; index++) {
+      const from = path[index - 1] as Waterfall['path'][number]
+      const to = path[index] as Waterfall['path'][number]
+      const alongX = to.x - from.x
+      const alongS = to.s - from.s
+      const length = alongX * alongX + alongS * alongS
+      const share = length ? ((x - from.x) * alongX + (s - from.s) * alongS) / length : 0
+      const at = Math.min(1, Math.max(0, share))
+      if (Math.hypot(x - from.x - alongX * at, s - from.s - alongS * at) < reach) return true
+    }
+  }
+  return false
 }
 
 export function waterfallClearing(
@@ -430,6 +474,10 @@ export function waterfallClearing(
       return true
   }
   return false
+}
+
+export function fallsBarPlants(falls: Waterfall[], x: number, s: number) {
+  return waterfallClearing(falls, x, s) || inFallWater(falls, x, s, waterfallLayout.splash.edge)
 }
 
 function* faceBackSteps(
@@ -462,6 +510,16 @@ function sourcePath(world: World, fall: Waterfall) {
     path.push({ x, y: world.height(x, s), s, steep: 0.2 })
   }
   return path
+}
+
+export function mistBody(u: number, v: number, clearance: number) {
+  const { brim, top, clear } = waterfallLook.mist
+  const { smoothstep } = THREE.MathUtils
+  return (
+    smoothstep(Math.min(u, 1 - u), 0, brim) *
+    smoothstep(1 - v, 0, top) *
+    smoothstep(clearance, 0, clear)
+  )
 }
 
 export function* waterfallSteps(
@@ -523,12 +581,7 @@ export function* waterfallSteps(
   }
   yield
   const pool = positions.length / 3
-  const reach = poolReach(fall, sheer)
-  const centre = cliff
-    ? plungeCentre(fall, reach, sheer)
-    : { x: foot.x + facing.x * 3.4, s: foot.s + facing.s * 3.4 }
-  const centreX = centre.x
-  const centreS = centre.s
+  const { reach, x: centreX, s: centreS } = fallPool(fall, sheer)
   const plunge = cliff ? 1 : 0
   const still = Math.max(0, world.height(centreX, centreS)) + waterfallLayout.lift
   const level = (x: number, s: number) => {
@@ -597,51 +650,51 @@ export function* waterfallSteps(
         }
     }
   }
-  const base = positions.length / 3
   const sunk = cliff ? 0 : waterDrop(world, fall) - 0.3
   const size = Math.min(8, Math.max(fall.width * 2, height * 0.5))
+  const { columns, rows } = waterfallLook.mist
+  const hang = function* (
+    from: { x: number; s: number },
+    along: { x: number; s: number },
+    low: number,
+    rise: number,
+    shift: number,
+  ): Steps<void> {
+    const corner = positions.length / 3
+    for (let column = 0; column <= columns; column++) {
+      yield
+      const u = column / columns
+      const x = from.x + (u - 0.5) * along.x
+      const s = from.s + (u - 0.5) * along.s
+      const ground = world.height(x, s)
+      const bottom = cliff ? low : Math.min(low, ground - 0.2)
+      for (let row = 0; row <= rows; row++) {
+        const v = row / rows
+        const y = bottom + v * (low + rise - bottom)
+        positions.push(x, y, -s)
+        uvs.push(u + shift, v)
+        flow.push(plunge, mistBody(u, v, y - ground), 1)
+        side()
+        if (column === columns || row === rows) continue
+        const a = corner + column * (rows + 1) + row
+        indices.push(a, a + rows + 1, a + 1, a + rows + 1, a + rows + 2, a + 1)
+      }
+    }
+  }
   for (let blade = 0; blade < 3; blade++) {
     const angle = (blade / 3) * Math.PI + fall.id
-    const dx = Math.cos(angle) * size
-    const ds = Math.sin(angle) * size
-    const corner = base + blade * 4
-    for (const [u, v] of [
-      [0, 0],
-      [1, 0],
-      [0, 1],
-      [1, 1],
-    ] as const) {
-      const x = centreX + (u - 0.5) * dx
-      const s = centreS + (u - 0.5) * ds
-      const low = foot.y - 0.6 - sunk
-      const ground = cliff || v ? low : world.height(x, s) - 0.2
-      positions.push(x, Math.min(low, ground) + v * size * 0.9, -s)
-      uvs.push(u, v)
-      flow.push(plunge, 1, 1)
-      side()
-    }
-    indices.push(corner, corner + 1, corner + 2, corner + 1, corner + 3, corner + 2)
+    const along = { x: Math.cos(angle) * size, s: Math.sin(angle) * size }
+    yield* hang({ x: centreX, s: centreS }, along, foot.y - 0.6 - sunk, size * 0.9, 0)
   }
   const { wide, tall } = waterfallLook.spray
   const ahead = cliff ? waterfallLook.spray.near : waterfallLook.spray.ahead
-  const low = foot.y - 0.2 - (cliff ? 0.3 : waterDrop(world, fall, ahead))
-  const curtain = positions.length / 3
-  for (const [u, v] of [
-    [0, 0],
-    [1, 0],
-    [0, 1],
-    [1, 1],
-  ] as const) {
-    const aside = (u - 0.5) * fall.width * wide
-    const x = foot.x + sideX * aside + facing.x * ahead
-    const s = foot.s + sideS * aside + facing.s * ahead
-    const ground = cliff || v ? low : world.height(x, s) - 0.2
-    positions.push(x, Math.min(low, ground) + v * size * tall, -s)
-    uvs.push(u + waterfallLook.sheet, v)
-    flow.push(plunge, 1, 1)
-    side()
-  }
-  indices.push(curtain, curtain + 1, curtain + 2, curtain + 1, curtain + 3, curtain + 2)
+  yield* hang(
+    { x: foot.x + facing.x * ahead, s: foot.s + facing.s * ahead },
+    { x: sideX * fall.width * wide, s: sideS * fall.width * wide },
+    foot.y - 0.2 - (cliff ? 0.3 : waterDrop(world, fall, ahead)),
+    size * tall,
+    waterfallLook.sheet,
+  )
   yield
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute(
@@ -745,9 +798,10 @@ if (fallShape.z > 1.5 && dot(fallSide, fallSide) > 0.25) {
   float cloud = puff * 0.5 + haze * 0.34 + fine * 0.16;
   vec2 centred = (mistUv - vec2(0.5 + (puff - 0.5) * 0.18, 0.18)) * vec2(2.1, mistUv.y > 0.18 ? 1.35 : 4.5);
   float plume = 1.0 - smoothstep(0.1, 1.0, length(centred) + (0.5 - haze) * 0.5);
-  float across = smoothstep(0.08, 0.5, abs(dot(normalize(vNormal), normalize(vViewPosition))));
+  float mistAway = length(vViewPosition);
+  float across = smoothstep(${fixed(waterfallLook.mist.facing[0])}, ${fixed(waterfallLook.mist.facing[1])}, abs(dot(normalize(vNormal), vViewPosition)) / mistAway) * smoothstep(${fixed(waterfallLook.mist.near[0], 1)}, ${fixed(waterfallLook.mist.near[1], 1)}, mistAway);
   diffuseColor.rgb = vec3(0.86, 0.89, 0.91);
-  diffuseColor.a = plume * across * smoothstep(0.16, 0.86, cloud) * ${fixed(waterfallLook.veil)} * mix(1.0, 1.25, curtain);
+  diffuseColor.a = plume * across * fallShape.y * smoothstep(0.16, 0.86, cloud) * ${fixed(waterfallLook.veil * waterfallLook.mist.body)} * mix(1.0, 1.25, curtain);
   diffuseColor.rgb *= mix(1.0, fallShade, fallShape.x);
 } else if (fallUv.x > 1.5) {
   float layer = step(3.5, fallUv.x);

@@ -7,7 +7,7 @@ import { roadPoint } from './road'
 import { clearOfRoad, crownReach, roadClearance, roadsideNearest } from './road-clearance'
 import { villageClearing } from './shores'
 import { finished, type Steps } from './steps'
-import { waterfallClearing, waterfallsNear } from './waterfalls'
+import { fallsBarPlants, inFallWater, waterfallLayout, waterfallsNear } from './waterfalls'
 import { coniferBuild, onDryLand, roadsidePlantHeight, underLayout } from './woodland'
 import { clamp, random, type World } from './world'
 
@@ -69,6 +69,10 @@ function underShrubs(
 
 export function isShrub(variant: number) {
   return variant >= 2 && variant < 4
+}
+
+function footing(plant: RoadsidePlant) {
+  return isShrub(plant.variant) ? plant.width / 2 : waterfallLayout.splash.edge
 }
 
 export function plantReach(plant: RoadsidePlant) {
@@ -136,7 +140,7 @@ export function* plantingSteps(
         const ground = roadsidePlantHeight(world, point.x, point.s)
         if (
           ground === null ||
-          waterfallClearing(falls, point.x, point.s) ||
+          fallsBarPlants(falls, point.x, point.s) ||
           keptClear(world, point.x, point.s)
         )
           continue
@@ -196,10 +200,12 @@ export function* plantingSteps(
       rng()
       rng()
       const plant = { variant, x, s, height, width, yaw, tone }
-      if (clearOfRoad(world, x, s, plantReach(plant)) && onDryLand(world, x, s, plant.width / 2))
-        plants.push(plant)
-      else continue
-      if (!shrub && under) plants.push(...underShrubs(world, plant, under, underRng))
+      if (!clearOfRoad(world, x, s, plantReach(plant)) || !onDryLand(world, x, s, plant.width / 2))
+        continue
+      const grown = [plant]
+      if (!shrub && under) grown.push(...underShrubs(world, plant, under, underRng))
+      for (const each of grown)
+        if (!inFallWater(falls, each.x, each.s, footing(each))) plants.push(each)
     }
   }
   return { palms, plants }

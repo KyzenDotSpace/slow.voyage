@@ -80,10 +80,10 @@ const distances = [10, 45, 90, 180, 600, 1800]
 
 for (const landscape of landscapeIds)
   test(`the ${landscape} ground gives every pixel the same picture without the blocks it never uses`, () => {
-    const whole = programsFor(landscape, true)
     const rng = random(landscape.length * 71)
     let compared = 0
     for (const season of seasons) {
+      const whole = programsFor(landscape, true, season)
       const own = programsFor(landscape, false, season)
       const settled = groundBlocks(landscape, false, season)
       const idle = new Map<string, number>()
@@ -138,7 +138,8 @@ test('a chosen text names nothing it does not declare and passes on only what it
   const own = words(THREE.ShaderLib.standard.fragmentShader)
   for (const landscape of landscapeIds) {
     const { shader } = compiled({ ...defaults, landscape })
-    const { shader: whole } = compiled(defaults, false, undefined, true)
+    const { shader: whole, material } = compiled({ ...defaults, landscape }, false, undefined, true)
+    material.dress(whole)
     const known = words(whole.fragmentShader)
     for (const word of words(shader.fragmentShader)) expect(known.has(word), word).toBe(true)
     const given = passed(shader.vertexShader)
@@ -170,7 +171,9 @@ test('each landscape carries a shorter text of its own, and snow only in the sea
     const [summer, autumn, winter] = made
     expect(autumn?.fragmentShader).toBe(summer?.fragmentShader)
     expect(autumn?.vertexShader).toBe(summer?.vertexShader)
-    const { shader: every } = compiled({ ...defaults, landscape }, false, undefined, true)
+    const settings = { ...defaults, landscape, season: 'winter' as const }
+    const { shader: every, material } = compiled(settings, false, undefined, true)
+    material.dress(every)
     chooseBlocks(every, groundBlocks(landscape, false))
     expect(winter?.fragmentShader).toBe(every.fragmentShader)
     expect(winter?.vertexShader).toBe(every.vertexShader)

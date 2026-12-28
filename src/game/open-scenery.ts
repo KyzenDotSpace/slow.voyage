@@ -26,7 +26,7 @@ import { type SownGrove, sceneryLayout, scenerySlices, sowSteps } from './grove-
 import { instances } from './instances'
 import { landscapeProfiles, leafSeason } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
-import { fadeObject, releaseFade } from './lod-fade'
+import { fadeObject, fadeStep, releaseFade } from './lod-fade'
 import { LodField } from './lod-field'
 import { cellKey, type GridLayout, nodeDistance, nodeSize, type OpenNode } from './open-grid'
 import { rootDepth, rootLayout } from './rooting'
@@ -45,7 +45,7 @@ import { boundSteps, finished, type Steps, sift } from './steps'
 import { gridSteps, type PlantCells, placeOf, shadeSteps, type TreePool } from './tree-pool'
 import { trunkSpan } from './trunk-index'
 import { uploads } from './upload-desk'
-import { readyWaterfalls, waterfallClearing, waterfallsNear } from './waterfalls'
+import { fallsBarPlants, readyWaterfalls, waterfallsNear } from './waterfalls'
 import type { OpenShrub, WoodlandTree } from './woodland'
 import type { Settings, World } from './world'
 
@@ -109,6 +109,7 @@ interface Grove {
   floraCasters: Float64Array | null
   shore: THREE.Mesh | null
   amount: number
+  step: number
   crowned: boolean
   crownShare: number
 }
@@ -146,6 +147,9 @@ export class OpenScenery {
       (node) => this.plant(node),
       (grove, amount) => {
         grove.amount = amount
+        const step = fadeStep(amount)
+        if (step === grove.step) return
+        grove.step = step
         fadeObject(grove.group, amount)
       },
       (grove) => {
@@ -178,7 +182,7 @@ export class OpenScenery {
     yield* readyWaterfalls(this.world, near + size / 2, size)
     const falls = waterfallsNear(this.world, near + size / 2, size)
     const clear = (x: number, s: number) =>
-      !waterfallClearing(falls, x, s) &&
+      !fallsBarPlants(falls, x, s) &&
       !farmClearing(this.world, x, s) &&
       !villageClearing(this.world, x, s) &&
       !crossingClearing(this.world, x, s)
@@ -197,6 +201,7 @@ export class OpenScenery {
       floraCasters: null,
       shore: null,
       amount: 0,
+      step: Number.NaN,
       crowned: false,
       crownShare: 0,
     }
@@ -422,6 +427,7 @@ export class OpenScenery {
         for (const mesh of this.flora.stand(grove.far, -grove.group.position.z)) {
           grove.group.add(mesh)
           uploads.deliver(mesh)
+          grove.step = Number.NaN
         }
       this.undressed.clear()
       this.group.refresh()
