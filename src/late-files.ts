@@ -1,23 +1,33 @@
-export const lateFiles = { wait: 3000, tries: 3, key: 'slow-voyage-late-files' } as const
+export const lateFiles = {
+  wait: 3000,
+  growth: 0.5,
+  patience: 90_000,
+  forgotten: 600_000,
+  key: 'slow-voyage-late-files',
+} as const
 
 export const lateFileScript = `(() => {
   const playable = () => document.querySelector('.intro.is-ready, .is-driving')
   const driving = () => document.querySelector('.is-driving')
   let waiting = false
-  const reload = (tooLate) => {
-    waiting = false
-    if (tooLate()) return
-    try {
-      const tries = Number(sessionStorage.getItem('${lateFiles.key}'))
-      if (tries >= ${lateFiles.tries}) return
-      sessionStorage.setItem('${lateFiles.key}', tries + 1)
-      location.reload()
-    } catch {}
+  const missingFor = () => {
+    const now = Date.now()
+    const since = Number(sessionStorage.getItem('${lateFiles.key}'))
+    if (now - since < ${lateFiles.forgotten}) return now - since
+    sessionStorage.setItem('${lateFiles.key}', now)
+    return 0
   }
   const missing = (tooLate) => {
     if (waiting || tooLate()) return
-    waiting = true
-    setTimeout(() => reload(tooLate), ${lateFiles.wait})
+    try {
+      const time = missingFor()
+      if (time > ${lateFiles.patience}) return
+      waiting = true
+      setTimeout(() => {
+        waiting = false
+        if (!tooLate()) location.reload()
+      }, Math.max(${lateFiles.wait}, time * ${lateFiles.growth}))
+    } catch {}
   }
   addEventListener('error', ({ target }) => {
     if (target.tagName === 'SCRIPT') missing(playable)
