@@ -31,10 +31,7 @@ test('every landscape lists each file once with a loader that matches how the ga
     for (const season of ['summer', 'autumn', 'winter'] as const) {
       const files = firstSceneFiles(landscape, season)
       expect(new Set(files.map((file) => file.url)).size).toBe(files.length)
-      for (const file of files) {
-        expect(file.as).toBe(file.url.endsWith('.glb') ? 'fetch' : 'image')
-        if (file.as === 'fetch') expect(file.cors).toBe(true)
-      }
+      for (const file of files) expect(file.as).toBe(file.url.endsWith('.glb') ? 'fetch' : 'image')
       expect(files.filter((file) => file.car)).toHaveLength(1)
     }
 })

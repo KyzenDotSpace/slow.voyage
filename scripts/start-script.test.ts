@@ -15,7 +15,7 @@ const manifest: StartManifest = {
     ['ultra.js', 40000],
     ['light.webp', 8000],
   ],
-  scenes: [[5, 0, 10, 6, 0, -1, 7, 0, -1, 8, 2, -1, 4, 1, -1, 3, 5, -1]],
+  scenes: [[8, 0, -1, 5, 0, 10, 6, 0, -1, 7, 0, -1, 4, 1, -1, 3, 5, -1]],
   files: { 'alpine/summer': 0 },
   shell: [0, 1, 2],
   ultra: 9,
@@ -35,6 +35,7 @@ interface Link {
   rel: string
   href: string
   as?: string
+  crossOrigin?: string
   fetchPriority: string
   onload: () => void
 }
@@ -130,6 +131,14 @@ test('models and code go before pictures on a fast link', () => {
   page.land('ground.js', 'index.js', 'routes.js')
   const rushed = page.asked.filter(({ fetchPriority }) => fetchPriority === 'high')
   expect(names(rushed)).toEqual(['ultra.js', 'car.glb', 'boulder.glb'])
+})
+
+test('every scene file is asked for the way the game loads it, so the early copy can be used', () => {
+  const page = visit()
+  page.land('ground.js', 'index.js', 'routes.js')
+  const scene = page.asked.filter(({ rel }) => rel === 'preload')
+  expect(scene).toHaveLength(6)
+  for (const link of scene) expect(link.crossOrigin).toBe('anonymous')
 })
 
 test('a slow link waits for the code, keeps four lanes and takes the light pictures', () => {

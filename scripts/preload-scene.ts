@@ -70,7 +70,7 @@ const place = async (href: string) => {
   listed[at] = [href.slice(assetRoot.length), bytes, ...(whole ? [whole] : [])] as [string, number]
   return at
 }
-const marks = { fetch: 1, cors: 2, car: 4 }
+const marks = { fetch: 1, car: 4 }
 const scenes: number[][] = []
 const scened = new Map<string, number>()
 const files: Record<string, number> = {}
@@ -82,10 +82,7 @@ for (const landscape of landscapeIds)
     for (const file of firstSceneFiles(landscape, season)) {
       const at = await place(await hrefFor(file.url))
       const light = file.light ? await place(await lightHrefFor(file.url)) : -1
-      const kind =
-        (file.as === 'fetch' ? marks.fetch : 0) |
-        (file.cors ? marks.cors : 0) |
-        (file.car ? marks.car : 0)
+      const kind = (file.as === 'fetch' ? marks.fetch : 0) | (file.car ? marks.car : 0)
       scene.push(at, kind, light)
       size += listed[at]?.[1] ?? 0
     }

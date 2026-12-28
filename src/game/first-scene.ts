@@ -10,7 +10,6 @@ import { defaults, type Season } from './world'
 export interface FirstFile {
   url: string
   as: 'image' | 'fetch'
-  cors: boolean
   light: boolean
   car?: boolean
 }
@@ -30,19 +29,17 @@ export function firstSceneFiles(landscape: Landscape, season: Season): FirstFile
   const once = (urls: (string | null | undefined)[]) =>
     [...new Set(urls)].filter((url): url is string => Boolean(url))
   return [
-    ...surfaceUrls.map((url) => ({ url, as: 'image' as const, cors: true, light: true })),
-    { url: lampLensUrl, as: 'image' as const, cors: true, light: false },
-    ...(car ? [{ url: car, as: 'fetch' as const, cors: true, light: false, car: true }] : []),
+    ...surfaceUrls.map((url) => ({ url, as: 'image' as const, light: true })),
+    { url: lampLensUrl, as: 'image' as const, light: false },
+    ...(car ? [{ url: car, as: 'fetch' as const, light: false, car: true }] : []),
     ...once(seasonKinds(scene.kinds, season).map((kind) => kind.url)).map((url) => ({
       url,
       as: 'fetch' as const,
-      cors: true,
       light: false,
     })),
     ...once([...pictures, ...stock, ...bare]).map((url) => ({
       url,
       as: 'image' as const,
-      cors: false,
       light: true,
     })),
   ]
