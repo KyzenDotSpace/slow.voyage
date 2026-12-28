@@ -47,7 +47,8 @@ the chase view every 0.25 s and the cockpit every second, and once a second draw
 twice, a second apart, so that whatever differs is a change in the world and not the car moving.
 Each second that shows a difference is driven again and compared every 0.25 s, which tells a change
 that happens at once from a slow fade. Every 5 s it also moves the camera by half a pixel and lists
-detail that appears or vanishes between pixels:
+detail that appears or vanishes between pixels, and counts stray pixels, which are negative, not a
+number or far too bright before grading:
 
 ```sh
 bun scripts/artifacts.ts --url http://127.0.0.1:3002/ --landscape alpine --condition rain --seconds 90 --out .review/artifacts
