@@ -496,7 +496,7 @@ export const canyon: Scene = {
       },
     },
   },
-  asphalt: '#9c9a95',
+  asphalt: '#e8e5de',
   reflection: '#8a5236',
   foliage: '#ebe6d8',
   map: { low: [176, 104, 68], high: [222, 158, 108] },

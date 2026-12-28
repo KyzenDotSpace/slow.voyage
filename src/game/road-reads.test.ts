@@ -1,20 +1,31 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
+import { terrainColors } from './ground-tones'
 import { type Landscape, landscapeIds } from './landscapes'
-import { roadProfile, roadways } from './road'
-import { RoadSurface, roadWearLook } from './road-surface'
+import { type RoadWidth, roadLayout, roadProfile, roadWidths, roadways } from './road'
+import { levelBed, type RoadWear, roadConditionAt, roadWears } from './road-condition'
+import {
+  asphaltLook,
+  crumbleBand,
+  longestStep,
+  markingWear,
+  RoadSurface,
+  roadWearLook,
+} from './road-surface'
 import { chunked, type Probe, type Sampler, shaderProbe } from './shader-probe'
 import { defaults, random } from './world'
 
-const outputs = ['diffuseColor', 'roughnessFactor', 'roadRelief', 'roadPuddle']
+const water = ['roadPuddle', 'roadSheet', 'roadRun', 'roadDamp', 'roadStreakWet'] as const
+const outputs = ['diffuseColor', 'roughnessFactor', 'roadRelief', ...water]
 const kept = ['map_fragment']
 const helpers = `float mod(float a, float b) { return a - b * floor(a / b); }
 float radians(float angle) { return angle * 0.017453292; }
 float tan(float angle) { return sin(angle) / cos(angle); }
-vec4 textureGrad(sampler2D held, vec2 place, vec2 across, vec2 down) { return texture2D(held, place); }
 vec4 textureLod(sampler2D held, vec2 place, float level) { return texture2D(held, place); }
 float shelterAt(vec3 place) { return 0.0; }
+float roadCells(vec2 p) { return abs(fract(p.x) - 0.5) + abs(fract(p.y) - 0.5); }
+vec2 roadRipple(vec2 p, float time) { return vec2(sin(p.x), sin(p.y)); }
 `
 
 function closing(source: string, start: number) {
@@ -33,6 +44,16 @@ function without(source: string, opening: string) {
   return text
 }
 
+function unrolled(source: string) {
+  const start = source.indexOf('for (int tap')
+  if (start < 0) return source
+  const end = closing(source, start)
+  const count = Number(/tap < (\d+)/.exec(source.slice(start, end))?.[1])
+  const body = source.slice(source.indexOf('{', start), end)
+  const turns = Array.from({ length: count }, (_, tap) => body.replace(/\btap\b/g, tap.toFixed(1)))
+  return source.slice(0, start) + turns.join('\n') + source.slice(end)
+}
+
 function compiled(landscape?: Landscape) {
   const flat = new THREE.Texture()
   const road = new RoadSurface(
@@ -40,7 +61,7 @@ function compiled(landscape?: Landscape) {
     { albedo: flat, normal: flat, orm: flat },
     { value: null },
     { value: 0 },
-    true,
+    false,
     roadways.normal,
     landscape,
   )
@@ -59,15 +80,20 @@ function compiled(landscape?: Landscape) {
 function pixelParts(fragment: string) {
   const [head = '', main = ''] = fragment.split('void main() {')
   const own = head.slice(head.indexOf('varying vec2 roadPosition;'))
-  const plain = ['float shelterAt(', 'float shelterPool(', 'float dippedBeam(']
+  const plain = [
+    'float shelterAt(',
+    'float shelterPool(',
+    'float dippedBeam(',
+    'float roadCells(',
+    'vec2 roadRipple(',
+  ]
     .reduce(without, own)
     .replace(/#define .*/g, '')
     .replace(/uniform [^;]*\[[^;]*;/g, '')
     .replace(/#include.*/g, '')
   const macros = [...own.matchAll(/#define (\w+) (.*)/g)]
-  const body = without(
+  const body = unrolled(
     main.slice(main.indexOf('#include <map_fragment>'), main.indexOf('vec2 roadTilt = ')),
-    'for (int tap',
   )
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.98;')
     .replace('#include <normal_fragment_maps>', '')
@@ -82,11 +108,11 @@ function pixelParts(fragment: string) {
 const inputs = `varying vec2 vMapUv; varying vec3 vViewPosition; uniform sampler2D map; uniform vec3 cameraPosition; uniform vec3 diffuse; uniform vec4 diffuseColor; uniform vec3 normal; uniform vec3 nonPerturbedNormal;
 ${helpers}`
 
-function pixelProbe({ head, body }: { head: string; body: string }) {
+function pixelProbe({ head, body }: { head: string; body: string }, wanted = outputs) {
   return shaderProbe(
     inputs + head,
     chunked(body, kept).replace(/#ifdef USE_MAP|#ifdef DECODE_VIDEO[\s\S]*?#endif|#endif/g, ''),
-    outputs,
+    wanted,
   )
 }
 
@@ -166,6 +192,7 @@ interface Case {
   wet: number
   level: number
   snow?: number
+  sand?: boolean
 }
 
 const cases = {
@@ -174,6 +201,8 @@ const cases = {
   broken: { wear: 'broken', wet: 0, level: 2 },
   rain: { wear: 'worn', wet: 1, level: 0.46 },
   snow: { wear: 'worn', wet: 0.4, level: 2, snow: 1 },
+  sand: { wear: 'worn', wet: 0, level: 2, sand: true },
+  wetSand: { wear: 'worn', wet: 1, level: 0.46, sand: true },
 } satisfies Record<string, Case>
 
 const reaches = [5, 9, 16, 30, 70, 160] as const
@@ -202,9 +231,20 @@ async function probes() {
     now: pixelProbe(pixelParts(compiled().fragmentShader)),
     was: pixelProbe({ head, body }),
     vertex: vertexProbe(),
-    bare: pixelProbe(pixelParts(compiled('jungle').fragmentShader)),
-    bareVertex: vertexProbe('jungle'),
   }
+}
+
+const owns = new Map<Landscape, { pixel: Probe; vertex: Probe }>()
+
+function ownProbe(landscape: Landscape) {
+  const known = owns.get(landscape)
+  if (known) return known
+  const made = {
+    pixel: pixelProbe(pixelParts(compiled(landscape).fragmentShader)),
+    vertex: vertexProbe(landscape),
+  }
+  owns.set(landscape, made)
+  return made
 }
 
 let ready: ReturnType<typeof probes> | null = null
@@ -225,8 +265,8 @@ async function sampled(name: keyof typeof cases, count: number, landscape?: Land
   ready ??= probes()
   const held = await ready
   const was = landscape ? held.now : held.was
-  const now = landscape ? held.bare : held.now
-  const { wear, wet, level, snow = 0 }: Case = cases[name]
+  const now = landscape ? ownProbe(landscape).pixel : held.now
+  const { wear, wet, level, snow = 0, sand = false }: Case = cases[name]
   const rng = random(name.length * 977 + count)
   const shared = {
     originSteps: 0,
@@ -242,11 +282,14 @@ async function sampled(name: keyof typeof cases, count: number, landscape?: Land
     roadWear: roadWearLook[wear],
     roadDirtColor: [0.27, 0.21, 0.12],
     roadGravelColor: [0.27, 0.26, 0.22],
-    roadVerge: [0.2, 0.28, 0.06],
+    roadVerge: sand ? [0.62, 0.4, 0.22] : [0.2, 0.28, 0.06],
     roadDryTint: [1, 1, 1],
-    roadSpan: [width, roadways.normal.lane],
+    roadSpan: [width, roadways.normal.lane, crumbleBand(roadways.normal)],
     roadPathCenter: 1e6,
     roadProbeLive: 0,
+    roadLamplight: 0,
+    roadTime: 0,
+    roadSandy: sand ? 1 : 0,
     diffuse: [0.55, 0.6, 0.63],
     diffuseColor: [0.55, 0.6, 0.63, 1],
     normal: [0, 1, 0],
@@ -299,7 +342,7 @@ async function sampled(name: keyof typeof cases, count: number, landscape?: Land
       }
       const [old, lean] = [
         was.quad(spot(cornersOf(held.vertex))),
-        now.quad(spot(cornersOf(landscape ? held.bareVertex : held.vertex))),
+        now.quad(spot(cornersOf(landscape ? ownProbe(landscape).vertex : held.vertex))),
       ]
       const [from, to] = [old, lean].map(({ values }) => values.diffuseColor as number[])
       samples.push({
@@ -320,11 +363,13 @@ async function sampled(name: keyof typeof cases, count: number, landscape?: Land
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 
 const roadCeilings: Record<keyof typeof cases, { before: number; after: number }> = {
-  dry: { before: 60, after: 23 },
-  fresh: { before: 60, after: 19 },
-  broken: { before: 60, after: 29 },
-  rain: { before: 60, after: 35 },
-  snow: { before: 60, after: 28 },
+  dry: { before: 50, after: 23 },
+  fresh: { before: 50, after: 19 },
+  broken: { before: 60, after: 31 },
+  rain: { before: 57, after: 42 },
+  snow: { before: 60, after: 38 },
+  sand: { before: 50, after: 23 },
+  wetSand: { before: 57, after: 42 },
 }
 
 for (const name of Object.keys(cases) as (keyof typeof cases)[])
@@ -337,34 +382,66 @@ for (const name of Object.keys(cases) as (keyof typeof cases)[])
     expect(mean(samples.map((sample) => sample.rough))).toBeLessThan(0.002)
   })
 
-for (const name of ['dry', 'fresh', 'broken', 'rain'] as const)
-  test(`the ${name} road of a landscape without winter is the same picture without its snow`, async () => {
-    const samples = await sampled(name, 20, 'jungle')
-    expect(samples.length).toBe(20 * reaches.length)
-    for (const sample of samples) {
-      expect(sample.after).toBeLessThanOrEqual(sample.before)
-      expect(sample.colour).toBeLessThan(1e-4)
-      expect(sample.rough).toBeLessThan(1e-6)
-    }
-  })
+const shared = {
+  jungle: ['dry', 'fresh', 'broken', 'rain'],
+  desert: ['sand', 'wetSand'],
+  forest: ['dry', 'broken', 'rain', 'snow'],
+} as const
 
-test('road and paint leave out snow only where it never lies and stay as they were elsewhere', () => {
+for (const landscape of ['jungle', 'desert', 'forest'] as const)
+  for (const name of shared[landscape])
+    test(`the ${name} road of the ${landscape} is the same picture without what never lies there`, async () => {
+      const samples = await sampled(name, 20, landscape)
+      expect(samples.length).toBe(20 * reaches.length)
+      for (const sample of samples) {
+        expect(sample.after).toBeLessThanOrEqual(sample.before)
+        expect(sample.colour).toBeLessThan(1e-4)
+        expect(sample.rough).toBeLessThan(1e-6)
+      }
+    })
+
+const twins: Record<Landscape, Landscape> = {
+  highlands: 'forest',
+  alpine: 'forest',
+  forest: 'forest',
+  fjord: 'forest',
+  jungle: 'jungle',
+  desert: 'desert',
+  canyon: 'canyon',
+}
+
+test('road and paint leave out snow and sand only where they never lie', () => {
   const whole = compiled()
-  const bare = compiled('jungle')
   for (const landscape of landscapeIds) {
     const own = compiled(landscape)
-    const same = landscape === 'jungle' || landscape === 'desert' ? bare : whole
+    const same = landscape === 'canyon' ? whole : compiled(twins[landscape])
     expect(own.fragmentShader, landscape).toBe(same.fragmentShader)
     expect(own.vertexShader, landscape).toBe(same.vertexShader)
     expect(own.marking.fragmentShader, landscape).toBe(same.marking.fragmentShader)
     expect(own.marking.vertexShader, landscape).toBe(same.marking.vertexShader)
     expect(own.keys).toEqual(same.keys)
+    for (const text of [own.fragmentShader, own.marking.fragmentShader])
+      if (landscape === 'jungle' || landscape === 'desert')
+        expect(text).not.toMatch(/roadSnow|markSnow|markDrift|roadSlush|roadIce/)
+    if (landscape !== 'desert' && landscape !== 'canyon')
+      expect(own.fragmentShader).not.toMatch(/roadSandy|roadSettle|roadBetween|roadCreepBand/)
+    else expect(own.fragmentShader).toContain('roadSettled')
   }
-  expect(bare.keys[0]).not.toBe(whole.keys[0])
-  expect(bare.keys[1]).not.toBe(whole.keys[1])
-  for (const text of [bare.fragmentShader, bare.marking.fragmentShader])
-    expect(text).not.toMatch(/roadSnow|markSnow|markDrift|roadSlush|roadIce/)
+  const kinds = [whole, ...(['forest', 'jungle', 'desert'] as const).map((id) => compiled(id))]
+  for (const part of [0, 1])
+    expect(new Set(kinds.map(({ keys }) => keys[part])).size).toBe(kinds.length)
+  expect(new Set(kinds.map(({ fragmentShader }) => fragmentShader)).size).toBe(kinds.length)
   expect(whole.fragmentShader).toContain('roadSnow')
+  expect(whole.fragmentShader).toContain('roadSandy')
+})
+
+test('paint keeps its hold on lamp light in every landscape', () => {
+  for (const landscape of landscapeIds) {
+    const { fragmentShader } = compiled(landscape).marking
+    expect(fragmentShader).toContain('float lampsHeld = min(1.0, markMost / max(')
+    for (const name of ['markMost', 'markLit'])
+      expect(fragmentShader, landscape).toContain(`float ${name} = `)
+  }
 })
 
 test('the paint of a road without winter loses nothing but its snow test', () => {
@@ -393,4 +470,178 @@ test('road and paint are renewed when the landscape changes and left alone other
   road.dress('desert')
   for (const [at, version] of versions().entries()) expect(version).toBeGreaterThan(first[at] ?? 0)
   for (const [at, key] of keys().entries()) expect(key).not.toBe(before[at] ?? '')
+})
+
+test('a pixel beside the horizon keeps finite lines, whatever the step to its neighbour', () => {
+  const { fragmentShader, marking } = compiled()
+  for (const text of [fragmentShader, marking.fragmentShader]) {
+    const main = text.slice(text.indexOf('void main() {'))
+    const steps = [...main.matchAll(/[\w(]*\((?:fwidth|dFdx|dFdy)\(\w+/g)].map(([step]) => step)
+    expect(steps.length).toBeGreaterThan(1)
+    for (const step of steps)
+      expect(step).toMatch(/roadStep(?:Pair)?\((?:fwidth|dFdx|dFdy)\(|vec2\(dFdx\(roadRelief/)
+  }
+  const head = fragmentShader.slice(
+    fragmentShader.indexOf('float roadStep('),
+    fragmentShader.indexOf('float roadSurfaceNoise'),
+  )
+  const from = head.indexOf('float roadFoot')
+  const lines = head.slice(from, closing(head, head.indexOf('float roadLine(')))
+  const probe = shaderProbe(
+    `varying vec2 place;\n${head.slice(0, from)}\n${lines}`,
+    'mat2 steps = mat2(roadStepPair(dFdx(place)), roadStepPair(dFdy(place)));\nroadFoot = length(abs(steps[0]) + abs(steps[1]));\nfloat line = roadLine(place.x, 0.03);',
+    ['line', 'roadFoot'],
+  )
+  const line = (far: number) =>
+    probe.quad((x, y) => ({ place: y ? [far, far] : [0.4 + x * 0.02, 7] })).values
+  for (const far of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e30]) {
+    const { line: shown, roadFoot } = line(far)
+    expect(Number(shown)).toBeGreaterThanOrEqual(0)
+    expect(Number(shown)).toBeLessThan(1e-4)
+    expect(Number.isFinite(Number(roadFoot))).toBe(true)
+  }
+  expect(Number(line(0.41).roadFoot)).toBeLessThan(longestStep)
+})
+
+function paintProbe(landscape: Landscape) {
+  const { fragmentShader } = compiled(landscape).marking
+  const [head = '', main = ''] = fragmentShader.split('void main() {')
+  const own = ['float dippedBeam(', 'float mainBeam('].reduce(
+    without,
+    head.slice(head.indexOf('varying vec2 markPosition;')),
+  )
+  return shaderProbe(
+    `varying vec3 vViewPosition;\n${own.replace(/#(?:include|define).*/g, '').replace(/uniform [^;]*\[[^;]*;/g, '')}`,
+    main.slice(main.indexOf('float markFoot ='), main.indexOf('if (markKept <')),
+    ['markKept'],
+  )
+}
+
+const edges = new Map<Landscape, ReturnType<typeof newEdgeProbes>>()
+
+function newEdgeProbes(landscape: Landscape) {
+  const { road, fragmentShader } = compiled(landscape)
+  road.verge(terrainColors({ ...defaults, landscape }).base)
+  return {
+    surface: pixelProbe(pixelParts(fragmentShader), ['roadCrumble', 'roadCreep']),
+    vertex: vertexProbe(landscape),
+    paint: paintProbe(landscape),
+    sandy: road.uniforms.roadSandy.value,
+  }
+}
+
+function edgeProbes(landscape: Landscape) {
+  const made = edges.get(landscape) ?? newEdgeProbes(landscape)
+  edges.set(landscape, made)
+  return made
+}
+
+function edgeOf(landscape: Landscape, size: RoadWidth, wear: RoadWear, seed: number) {
+  const roadway = roadways[size]
+  const across = roadway.halfWidth * 2
+  const { surface, vertex, paint, sandy } = edgeProbes(landscape)
+  const bed = levelBed(seed, roadway)
+  const held = {
+    originSteps: 0,
+    fieldNoiseMap: noise,
+    map: grain('asphalt', 64, 5, 0.1, 0.4),
+    roadOrmMap: grain('orm', 64, 9, 0.2, 0.9),
+    roadPaths: grain('paths', 16, 3, 0, 0),
+    roadWetnessField: 0,
+    roadPuddleLevelField: 2,
+    roadRainField: 0,
+    roadSnowField: 0,
+    roadWear: roadWearLook[wear],
+    roadDirtColor: [0.27, 0.21, 0.12],
+    roadGravelColor: [0.27, 0.26, 0.22],
+    roadVerge: [0.2, 0.28, 0.06],
+    roadDryTint: [1, 1, 1],
+    roadSpan: [across, roadway.lane, crumbleBand(roadway)],
+    roadPathCenter: 1e6,
+    roadProbeLive: 0,
+    roadLamplight: 0,
+    roadTime: 0,
+    roadSandy: sandy,
+    diffuse: [0.55, 0.6, 0.63],
+    diffuseColor: [0.55, 0.6, 0.63, 1],
+    normal: [0, 1, 0],
+    nonPerturbedNormal: [0, 1, 0],
+    markWear: markingWear[wear],
+    vViewPosition: [0, 2, 8],
+  }
+  const pixel = 0.005
+  return {
+    bare(x: number, s: number) {
+      const { dirt, damage, water, patch } = roadConditionAt(bed, s, x)
+      const spot = (dx: number, dy: number) => {
+        const [px, pz] = [x + dx * pixel, -s - dy * pixel]
+        const { values } = vertex.run({
+          ...held,
+          modelMatrix: identity,
+          position: [px, 20, pz],
+          uv: [px / across + 0.5, 0],
+        })
+        return {
+          ...held,
+          ...values,
+          roadConditionMap: { name: 'condition', read: () => [water, dirt, damage, patch] },
+          vMapUv: [px / 3, -pz / 3],
+          cameraPosition: [x, 22, -s + 8],
+        }
+      }
+      const { roadCrumble, roadCreep } = surface.quad(spot).values
+      return 1 - Math.max(Number(roadCrumble), Number(roadCreep))
+    },
+    paint(share: number, side: number, s: number, reach: number) {
+      const middle = side * (roadway.halfWidth - roadway.edgeInset)
+      const step = [reach / 1400, (reach * reach) / 2.5 / 1400]
+      const spot = (dx: number, dy: number) => ({
+        ...held,
+        vViewPosition: [0, 2.5, reach],
+        markPosition: [
+          middle + (share - 0.5) * roadLayout.edgeWidth + dx * (step[0] ?? 0),
+          -s - dy * (step[1] ?? 0),
+        ],
+        markAcross: share + (dx * (step[0] ?? 0)) / roadLayout.edgeWidth,
+      })
+      return Number(paint.quad(spot).values.markKept)
+    },
+  }
+}
+
+for (const landscape of landscapeIds)
+  test(`the edge line in the ${landscape} lies on whole asphalt, with asphalt on both sides`, () => {
+    for (const size of roadWidths)
+      for (const wear of roadWears) {
+        const { halfWidth, edgeInset } = roadways[size]
+        const middle = halfWidth - edgeInset
+        const reach = roadLayout.edgeWidth / 2 + asphaltLook.whole - 0.002
+        const edge = edgeOf(landscape, size, wear, defaults.seed)
+        let broken = 0
+        for (let s = 0; s < 600; s += 47.3)
+          for (const side of [-1, 1]) {
+            for (const aside of [-0.4, -reach, 0, reach])
+              expect(edge.bare(side * (middle + aside), s), `${size} ${wear} ${s}`).toBeGreaterThan(
+                0.99,
+              )
+            broken = Math.max(broken, 1 - edge.bare(side * (halfWidth - 0.002), s))
+          }
+        expect(broken, `${size} ${wear}`).toBeGreaterThan(0.5)
+      }
+  })
+
+test('the edge line is whole at every distance and only broken roads wear it', () => {
+  for (const landscape of landscapeIds)
+    for (const wear of roadWears) {
+      const edge = edgeOf(landscape, 'normal', wear, defaults.seed)
+      for (const reach of [5, 10, 16, 22, 30, 45]) {
+        const kept = Array.from({ length: 200 }, (_, index) =>
+          edge.paint([0.15, 0.5, 0.85][index % 3] ?? 0.5, index % 2 ? 1 : -1, index * 7.3, reach),
+        )
+        const place = `${landscape} ${wear} ${reach}`
+        if (wear !== 'broken') expect(Math.min(...kept), place).toBeGreaterThan(0.95)
+        else expect(Math.min(...kept), place).toBeLessThan(0.5)
+        expect(mean(kept), place).toBeGreaterThan(0.75)
+      }
+    }
 })
