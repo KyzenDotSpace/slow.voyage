@@ -535,7 +535,10 @@ export class Overtaker {
     const front = footprint.front
     const rear = footprint.rear
     const queue = this.seen.filter((seen) => seen.side > 0)
-    const ahead = queue.filter((seen) => seen.rear > front - 0.5)
+    const ahead = queue.filter(
+      (seen) =>
+        seen.rear > front - 0.5 || (v < overtaking.still && this.boxedIn(seen, own, footprint)),
+    )
     const lead = ahead[0]
     const trigger = bike ? overtaking.rider.trigger : overtaking.trigger
     const wanted = (seen: Seen | undefined) =>
@@ -650,7 +653,8 @@ export class Overtaker {
         if ((this.phase === 'signal' && this.prospect) || this.eager) this.press = true
       }
     }
-    this.jammed = (this.passing || this.phase === 'abort') && v < 0.5 ? this.jammed + dt : 0
+    this.jammed =
+      (this.passing || this.phase === 'abort') && Math.abs(car.speed) < 0.5 ? this.jammed + dt : 0
     if (this.jammed > overtaking.jam) this.giveUp()
     if (this.phase === 'out' || this.phase === 'pass') {
       this.press = true
@@ -1041,6 +1045,11 @@ export class Overtaker {
     )
     this.backing =
       !blocked && v < 1 && shortfall > 0 && gap < need + (this.backing ? rest : 0) && this.rest <= 0
+  }
+
+  private boxedIn(seen: Seen, own: number, footprint: { halfWidth: number }) {
+    const past = this.side * seen.car.offset - seen.car.halfWidth - footprint.halfWidth
+    return seen.centre > 0 && (own > 0 || own > past - overtaking.berth.side)
   }
 
   private standsAside(seen: Seen) {
