@@ -103,12 +103,48 @@ was the bottleneck.
 
 ## Quality stability
 
-Quality is now judged once, in the first seconds of a drive, and then held. Later steps need
-ten seconds of sustained slow frames, stay twenty seconds apart, never go back up, and stop for
-good when a step did not help or the processor is the bottleneck. Resolution steps ease over a
-second and a half; pipeline steps cross-fade. Shadows are chosen once per session, terrain
-detail never changes on its own, and fog, the grade, bloom, ambient occlusion and motion blur no
-longer follow frame strain.
+The level is chosen before the drive and stays for the whole drive, unless the machine really is
+too slow for it. The levels are ultra, high, high without the cinema effects ("plain") and low.
+Only the render scale moves in between, and only when it has to (`src/game/quality-hold.ts`):
+
+- **Too slow.** Two seconds after the start are not judged. After that, at any time in the drive,
+  three seconds of slow frames bring a step, which goes straight to the scale that fits. A hitch of
+  up to two seconds changes nothing. Good seconds take back half of what slow seconds add, so a drive
+  that is slow for almost half of the time is helped as well.
+- **Useless steps.** A step has to bring two fifths of what fewer pixels promise, or it is taken back,
+  also when it only spares the card while the processor holds the frames back. The next one needs ten
+  good seconds first. Known limit: when frames jump between 17 and 100 ms and there is no graphics
+  timer, most of the simulated drives (34 of 40) still end at a small size that does not help.
+- **Graphics timer.** Some timers count overlapping work more than once. On an M4 Pro the reading was
+  1.4 to 2.6 times the real card time. A card cannot work longer than the frames last, so a timer
+  that reads over 1.1 times the frame in two half seconds in a row is not used again in that visit.
+- **Sharper again.** After 25 calm seconds the scale rises by 0.05, and by another 0.05 every
+  12 seconds while that goes well. A sound graphics timer or a display faster than 60 Hz can show
+  that more fits at once, or that nothing does. Only the last 25 calm seconds count for that. A
+  size that failed is tried again only after 50 calm seconds, then after 100, 200 and 400 each time.
+  A new landscape, season, weather, time of day or view starts this afresh.
+- **Smooth before sharp.** A larger size is on trial for its first minute, against the size before it.
+  Only the frame time lost to late frames counts. When it loses clearly more than one frame a second
+  and also more than twice what the smaller size lost, it goes back. So hitches that come at every
+  size never keep the picture small. When it loses more than one frame in four seconds, the next step
+  waits until the minute is over. So a card at the edge of 60 frames a second that was lowered once,
+  by a burst or because it was slow, stays smaller for as long as that loses fewer frames.
+- **Level.** It falls by one after 45 slow seconds at the lowest scale. A drive that the processor
+  holds back below 32 frames a second moves one tier down after the same time. From plain it goes to
+  low only below 40 frames a second. A level that fell does not rise again in that visit.
+- **Displays at 30 Hz.** Steady frames of 33 ms with no quicker or uneven frame among them are taken
+  for the pace of the display. They never cost a level.
+- **Not judged.** The garage and the three seconds after it, two seconds after a hidden tab, a
+  pause, photo mode, and frames in which the world is rebuilt or fades.
+
+Scale steps ease in, about 0.3 a second; level changes cross-fade. Shadows stay as they were at the
+start of the visit until a quality is picked in Settings.
+
+`bun scripts/quality-series.ts` drives the real controller through simulated machines, loads and
+displays and prints one line for each drive. The machines are models, so it shows how the
+controller reacts, not how fast a real card is.
+
+The tables below were measured with an earlier version of these rules.
 
 | Run                              | Quality changes                                    | Shadow and terrain changes |
 | -------------------------------- | -------------------------------------------------- | -------------------------- |
@@ -139,13 +175,19 @@ Now the starting tier is picked before the first frame and stored per device in
 2. A processor warm-up during the loading screen, capped at 250 ms and about 12 ms on a fast
    desktop. A score of 9 or more allows ultra, 4.5 or more allows high; a strong desktop GPU
    reaches ultra from 4.5.
-3. Every visit runs the warm-up again, and a remembered drop only caps what it allows. If a
-   drive is held back by the processor, that visit moves one tier lower. The lower start is
-   remembered only when a later visit is held back too, and a later visit with 25 calm seconds
-   of driving and no strain restores the higher start for the visit after it. The memory lasts
-   12 hours from the first busy visit.
-4. A quality picked in Settings always wins: it is stored as the player's choice and is never
-   eased down.
+3. A probe at the end of loading, for ultra and high. It draws the scene at the lowest scale, one
+   frame if that is quick and up to three if not, and starts no new frame after 100 ms once two are
+   done. Ultra needs a frame of 16.4 ms or less, high needs 22.5 ms or less or starts as plain, and
+   a processor that alone needs more than 22.5 ms starts on low, or on high with a strong desktop
+   GPU. A level that the last visit had may take a tenth more: 18.2 and 25 ms. So a machine at the
+   edge starts every visit on the same level instead of changing with the noise of the probe.
+4. Every visit runs the warm-up and the probe again, and a remembered drop only caps what they
+   allow. A visit that was held back lowers the start of later visits only when the next visit is
+   held back too. A visit with 25 calm seconds and no strain in between clears it. The memory lasts
+   12 hours from the first of the two. A slow processor counts only when it was seen while driving,
+   never when only the probe saw it.
+5. A quality picked in Settings always wins: it is stored as the player's choice and its level is
+   never lowered. Only its render scale may drop.
 
 Warm-up scores from fresh pages: 13 at 1x CPU, 5.2 at 3x, 4 at 4x and 2.6 at 6x.
 
