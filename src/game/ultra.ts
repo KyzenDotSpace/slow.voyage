@@ -43,7 +43,7 @@ import { expose, Shutter, shutterUniforms } from './shutter'
 import { skyUniforms } from './sky'
 
 export const ultraLook = {
-  samples: 4,
+  samples: 2,
   occlusionRadius: 1.5,
   occlusionFalloff: 1,
   occlusionStrength: 2.6,
