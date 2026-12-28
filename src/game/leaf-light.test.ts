@@ -3,7 +3,9 @@ import * as THREE from 'three'
 import { shadePlant, snowOnRock } from './boulders'
 import { Foliage } from './foliage'
 import { lightGrass } from './grass'
+import { landscapeIds, landscapeProfiles } from './landscapes'
 import { matteFit } from './leaf-light'
+import { leafageOf } from './leafage'
 import { soakLook } from './terrain'
 
 const stubbed = ['document', 'Image'] as const
@@ -233,4 +235,19 @@ test('rocks skip a hidden sun and leave out weathering that weighs nothing', () 
     ['rockSnow', 'float rockCover ='],
   ])
     expect(fragmentShader).toContain(`if (${gate} > 0.0) {\n${part}`)
+})
+
+test('the trunks of every land are lit round after the depth pass has made its cuts', () => {
+  for (const id of landscapeIds) {
+    const foliage = new Foliage('summer')
+    foliage.use(null as never, landscapeProfiles[id].boles)
+    foliage.grade(leafageOf(landscapeProfiles[id]))
+    for (const material of [foliage.treeMaterial, foliage.dustMaterial]) {
+      const { fragmentShader } = compiled(material)
+      const round = fragmentShader.indexOf('mix(boleNormal(foliageNormal')
+      expect(round).toBeGreaterThan(fragmentShader.lastIndexOf('foliageDither)) discard;'))
+      expect(round).toBeLessThan(fragmentShader.indexOf('#include <lights_fragment_begin>'))
+      expect(fragmentShader).toContain('crownRise)), normal, boleLeaf));')
+    }
+  }
 })

@@ -127,6 +127,14 @@ export const crownRag = {
   leaf: 0.25,
 } as const
 export const edgeOn = { hidden: 0.1, shown: 0.32 }
+export const boleRound = 4
+export const boleNormalShader = `vec3 boleNormal(vec3 outward, vec3 view, vec3 up, float round) {
+vec3 ahead = normalize(view - up * dot(view, up));
+vec3 side = outward * round;
+side -= up * dot(side, up);
+side -= ahead * dot(side, ahead);
+return normalize(side + ahead * sqrt(max(1.0 - dot(side, side), 0.0)));
+}`
 export const woodFill = {
   reach: [170, 240],
   rise: 0.08,
@@ -994,18 +1002,23 @@ gl_Position -= projectionMatrix * vec4(foliageSunk, 0.0);
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nuniform vec3 stemTone;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageShown;\nvarying float foliageFar;\nvarying float foliageFull;\nvarying vec3 foliageNormal;\nvarying float foliageSquash;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;',
+        `#include <common>\nuniform vec3 leafTone;\nuniform vec3 leafTurned;\nuniform float leafKeep;\nuniform float leafFlatten;\nuniform float leafUnder;\nuniform float leafThrough;\nuniform float leafFill;\nuniform vec3 stemTone;\nvarying float foliageBole;\nvarying vec2 foliageCluster;\nvarying float foliageDistance;\nvarying float foliageShown;\nvarying float foliageFar;\nvarying float foliageFull;\nvarying vec3 foliageNormal;\nvarying float foliageSquash;\nvarying vec3 foliageUnit;\nvarying float foliageKind;\nvarying vec2 foliagePhase;\nvarying float foliageWide;\nvarying float foliageStand;\n${boleNormalShader}`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
 if (abs(dot(normal, normalize(vViewPosition))) < mix(${edgeOn.hidden.toFixed(2)}, ${edgeOn.shown.toFixed(2)}, foliageDither)) discard;
 vec2 foliageUv = fract(vMapUv * vec2(2.0, 3.0));
-float crownWeight = smoothstep(0.24, 0.48, foliageUv.y) * foliageFull;
+float crownRise = smoothstep(0.24, 0.48, foliageUv.y);
+float crownWeight = crownRise * foliageFull;
 float crownRim = clamp(dot(foliageNormal, foliageNormal) - foliageUnit.y * foliageUnit.y * foliageSquash, 0.0, 1.0);
 vec3 crownNormal = foliageNormal + normalize(vViewPosition) * (sqrt(1.0 - crownRim) + 0.05);
 crownNormal = normalize(crownNormal);
-normal = crownWeight < 0.999 ? normalize(mix(normal, crownNormal, crownWeight)) : crownNormal;
+if (crownWeight < 0.999) {
+float boleLeaf = max(foliageLeaf, foliageTurned);
+if (boleLeaf < 1.0 && (foliageKind < 1.5 || foliageKind > 3.5)) normal = normalize(mix(boleNormal(foliageNormal, normalize(vViewPosition), viewMatrix[1].xyz, mix(${boleRound.toFixed(1)}, 1.0, crownRise)), normal, boleLeaf));
+normal = normalize(mix(normal, crownNormal, crownWeight));
+} else normal = crownNormal;
 nonPerturbedNormal = normal;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
