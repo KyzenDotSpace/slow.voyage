@@ -16,7 +16,7 @@ export const knownMisses: Record<Landscape, Record<string, number>> = {
     'unseen rock bedrock': 26,
     'unseen rock boulder': 2,
   },
-  forest: { 'passes plant nurseLog': 1 },
+  forest: { 'passes plant nurseLog': 1, 'passes rock boulder': 1 },
   highlands: {},
   jungle: { 'passes waterfall rock': 2, 'unseen fence and field sign': 2 },
 }

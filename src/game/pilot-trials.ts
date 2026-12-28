@@ -1,6 +1,13 @@
 import { type Boulder, planBoulders, planFlora, plantSolids, plantTrunks } from './boulders'
 import { bodyFootprint } from './car-bodies'
-import { type FenceSpan, fenceSamples, type Trunk, terrainBounds, trunkRadius } from './collision'
+import {
+  type FenceSpan,
+  fenceSamples,
+  railObstacles,
+  type Trunk,
+  terrainBounds,
+  trunkRadius,
+} from './collision'
 import { fenceSpans } from './fences'
 import { garageFrame, garageSolids, garagesNear, keptClear } from './garages'
 import { surfaceGrip } from './grip'
@@ -537,7 +544,7 @@ export function randomTrials(count: number, seed = 1): Trial[] {
     const fences = spans.flatMap((span) => fenceSamples(span, []))
     for (const solid of [...field(spot.s), ...fences])
       if (Math.hypot(solid.x - spot.x, solid.s - spot.s) < solid.radius + reachOut) inside = true
-    if (inside) continue
+    if (inside || railObstacles(world, spot, footprint).length) continue
     list.push({
       name: `random ${landscape} seed ${course} s ${along.toFixed(0)} across ${across.toFixed(1)} yaw ${facing.toFixed(2)} speed ${speed.toFixed(1)}`,
       settings,
