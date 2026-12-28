@@ -2070,7 +2070,7 @@ export class RoadEngine {
     }
     if (budget.cinematic && !this.mirror) {
       this.mirrorTrees = new MirrorTrees(this.terrain.trees, this.eachLoosePlant)
-      this.mirror = new ReflectionProbe(this.renderer, probeSize)
+      this.mirror = new ReflectionProbe(this.renderer, probeSize, this.detachMirror)
       for (const face of this.mirror.rig.children) face.layers.enable(treePooling.mirrorLayer)
       this.warmMirror(this.mirror)
     }
@@ -3593,10 +3593,13 @@ export class RoadEngine {
       ? probeDetail.frames * 3
       : probeDetail.frames + 2 * Math.round((1 - this.quality.scale) / holdPlan.step)
   }
-  mirrorScene(opening = false) {
-    const { mirror, warmth } = this
+  private detachMirror = () => {
     this.water.reflect(null)
     this.terrain.roadSurface.reflect(null)
+  }
+  mirrorScene(opening = false) {
+    const { mirror, warmth } = this
+    this.detachMirror()
     if (!mirror || !warmth || this.software || this.settings.quality === 'low') return
     if (!opening && !warmth.drawing) return
     const hidden = this.mirrorHidden

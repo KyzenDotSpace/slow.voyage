@@ -196,6 +196,15 @@ test('the mirror meets the whole world behind the loading screen and then fills 
   expect(layers.slice(1)).not.toContain(1 << introduction.layer)
 })
 
+test('a late part is drawn into the mirror only after the scene has let go of it', () => {
+  const calls: string[] = []
+  const renderer = stage(() => calls.push('drawn'))
+  const probe = new ReflectionProbe(renderer as never, probeDetail.size, () => calls.push('let go'))
+  const late = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
+  probe.introduce(renderer as never, new THREE.Scene().add(late), [late])
+  expect(calls).toEqual(['let go', 'drawn'])
+})
+
 test('a batch casts its first shadow through a twin that shares its parts', () => {
   const batch = new THREE.BatchedMesh(1, 24, 36, new THREE.MeshStandardMaterial())
   batch.addInstance(batch.addGeometry(box))

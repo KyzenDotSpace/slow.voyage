@@ -47,7 +47,11 @@ export class ReflectionProbe {
   private drawn = 0
   private shown: boolean[] = []
   private meeting: FirstDraws | null = new FirstDraws()
-  constructor(renderer: THREE.WebGLRenderer, size = probeDetail.size) {
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    size = probeDetail.size,
+    private readonly detach: () => void = untouched,
+  ) {
     this.target = new THREE.WebGLCubeRenderTarget(size, {
       type: THREE.HalfFloatType,
       generateMipmaps: true,
@@ -157,6 +161,7 @@ export class ReflectionProbe {
   introduce(renderer: THREE.WebGLRenderer, scene: THREE.Scene, parts: readonly Drawn[]) {
     const camera = this.rig.children[0]
     if (!(camera instanceof THREE.PerspectiveCamera)) return
+    this.detach()
     const { texture } = this.target
     const { generateMipmaps } = texture
     const tone = renderer.toneMapping
