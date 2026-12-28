@@ -4,6 +4,7 @@ import type { Trunk } from './collision'
 import { keptClear } from './garages'
 import type { Landscape } from './landscapes'
 import { roadPoint } from './road'
+import { markSlender, pictureLines, roundedAcross } from './slender'
 import { finished, type Steps } from './steps'
 import type { World } from './world'
 
@@ -173,7 +174,10 @@ function poleGeometry() {
   shaft.translate(0, (height - buried) / 2, 0)
   const parts = [shaft]
   const armY = height - arm.below
-  const beam = painted(new THREE.BoxGeometry(arm.width, arm.height, arm.depth), utilityLook.wood)
+  const beam = painted(
+    roundedAcross(new THREE.BoxGeometry(arm.width, arm.height, arm.depth), 0),
+    utilityLook.wood,
+  )
   beam.translate(0, armY, 0)
   parts.push(beam)
   for (const side of [-1, 1]) {
@@ -203,7 +207,7 @@ export function poleGeometries(poles: UtilityPole[], anchor: number) {
   const pose = new THREE.Matrix4()
   return poles.map((pole) => {
     const geometry = poleShape?.clone() ?? poleGeometry()
-    geometry.applyMatrix4(polePose(pole, anchor, pose))
+    markSlender(geometry.applyMatrix4(polePose(pole, anchor, pose)))
     const color = geometry.getAttribute('color')
     const tone = 0.86 + mix(Math.round(pole.station) * 131 + 17) * 0.28
     for (let index = 0; index < color.count; index++)
@@ -355,12 +359,7 @@ export function wireMaterial() {
     transparent: true,
     depthWrite: false,
   })
-  const lines = { value: 1080 }
-  const canvas = new THREE.Vector2()
-  material.onBeforeRender = (renderer) => {
-    const target = renderer.getRenderTarget()
-    lines.value = target?.height ?? renderer.getDrawingBufferSize(canvas).y
-  }
+  const lines = pictureLines(material)
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wireLines = lines
     const radius = utilityLayout.wireRadius.toFixed(4)

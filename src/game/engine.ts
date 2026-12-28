@@ -49,6 +49,7 @@ import {
   SteeringHandover,
   steers,
 } from './controls'
+import { applyCoveredColours } from './covered-colour'
 import { Crash, resetPlan, tipped, turnedAcross } from './crash'
 import { SceneCrossfade } from './crossfade'
 import { crossingSnow } from './crossing-build'
@@ -107,7 +108,7 @@ import {
   textureDetail,
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
-import { farMurk, farThin, farVeil } from './ground'
+import { farMurk, farThin, farVeil, nearestSight } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundScatter } from './ground-scatter'
 import { railLook } from './guard-rail'
@@ -442,7 +443,7 @@ export class RoadEngine {
     gpu: 0,
   }
   scene = Object.assign(new THREE.Scene(), { matrixWorldAutoUpdate: false })
-  camera = new THREE.PerspectiveCamera(68, 1, 0.1, 3600)
+  camera = new THREE.PerspectiveCamera(68, 1, nearestSight, 3600)
   settings: Settings
   world: World
   physics: CarPhysics
@@ -833,6 +834,7 @@ export class RoadEngine {
     shadeTerrain()
     skipDarkLamps()
     keepBumpsFinite()
+    applyCoveredColours()
     developOnFilm()
     scatterAir()
     this.renderer = createGraphicsRenderer(canvas)
