@@ -4,6 +4,7 @@ import {
   type HoldVerdict,
   holdPlan,
   type Level,
+  probesOn,
   QualityHold,
   quantizedScale,
   rampScale,
@@ -313,6 +314,17 @@ test('the loading probe settles the start level', () => {
   expect(verdict('high', 0.022, 0.015)).toMatchObject(steady)
   expect(verdict('high', 0.03, 0.02)).toMatchObject({ ...steady, plain: true })
   expect(verdict('high', 0.04, 0.01)).toMatchObject({ ...steady, weak: true })
+})
+
+test('the loading probe draws a third frame after a busy start only when the machine is near the limit', () => {
+  const busy = holdPlan.probeCap * 3
+  expect(probesOn(0, 0, Number.POSITIVE_INFINITY)).toBe(true)
+  expect(probesOn(1, busy, 0.3)).toBe(true)
+  expect(probesOn(2, busy, 0.0192)).toBe(true)
+  expect(probesOn(2, busy, 0.03)).toBe(false)
+  expect(probesOn(2, 60, 0.03)).toBe(true)
+  expect(probesOn(1, 15, 0.015)).toBe(false)
+  expect(probesOn(3, 60, 0.0192)).toBe(false)
 })
 
 test('a machine at the edge between two levels starts every visit on the same one', () => {
@@ -692,4 +704,42 @@ test('steady hitches alone never lower the picture', () => {
     const { frame } = hitching(16, 0.5, length)
     expect(drive(begun(), 300, { frame }).lowered).toEqual([])
   }
+})
+
+function queued(card: number) {
+  let done = 0
+  const own = (scale: number) => (card / 1000) * (0.25 + 0.75 * scale * scale)
+  const frame = (time: number, scale: number) => {
+    done = Math.max(done, time - 1 / 60) + own(scale)
+    return Math.max(1, Math.ceil((done - time) * 60 - 1e-6)) / 60
+  }
+  return { frame, clock: (_: number, _time: number, scale: number) => own(scale) }
+}
+
+test('a card just too slow for the full size goes one step down and stays there', () => {
+  for (const card of [17, 17.3]) {
+    const { frame, clock } = queued(card)
+    const { events, lowered, scale } = drive(begun(), 900, { frame, gpu: clock })
+    expect(lowered).toHaveLength(1)
+    expect(lowered[0]?.time).toBeLessThan(150)
+    expect(events.map(({ verdict }) => verdict)).not.toContain('raise')
+    expect(scale).toBe(0.95)
+  }
+})
+
+test('without a card clock a few late frames never cost sharpness', () => {
+  const { frame } = queued(17)
+  expect(drive(begun(), 900, { frame }).lowered).toEqual([])
+})
+
+test('a step at full size that removes no late frame is taken back and rarely tried again', () => {
+  let count = 0
+  const frame = () => (++count % 20 === 0 ? 2 : 1) / 60
+  const { events, scale } = drive(begun(), 900, { frame, gpu: () => 0.0176 })
+  const lowered = events.filter(({ verdict }) => verdict === 'lower')
+  const back = events.find(({ verdict, scale }) => verdict === 'revert' && scale === 1)
+  expect(lowered.length).toBeGreaterThan(0)
+  expect((lowered[1]?.time ?? 900) - (back?.time ?? 0)).toBeGreaterThan(holdPlan.longestCalm)
+  expect((back?.time ?? 900) - (lowered[0]?.time ?? 0)).toBeLessThan(120)
+  expect(scale).toBe(1)
 })

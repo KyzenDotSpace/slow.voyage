@@ -39,6 +39,8 @@ export const holdPlan = {
   rough: 10,
   clean: 0.25,
   worse: 2,
+  filled: 0.98,
+  removed: 0.5,
   room: 0.85,
   relief: 45,
   trusted: 10,
@@ -139,6 +141,8 @@ export class QualityHold {
   private lost = 0
   private rough = 0
   private usual = 0
+  private rested = 0
+  private spared = 0
   private raised = false
   private climbing = false
   private refused = Number.POSITIVE_INFINITY
@@ -248,7 +252,7 @@ export class QualityHold {
     this.gpu = load
     const real = !this.fixed || this.known > holdPlan.strain || this.quick >= holdPlan.quickFrames
     const late = real && (median > this.slow || cost > this.slow * holdPlan.dropped)
-    return this.judge(stretch, span, late, lost, load > 0 && load < mean * holdPlan.gpuShare)
+    return this.judge(stretch, span, late, lost, load / mean)
   }
 
   private judge(
@@ -256,10 +260,10 @@ export class QualityHold {
     span: number,
     late: boolean,
     lost: number,
-    resting: boolean,
+    share: number,
   ): HoldVerdict {
     const { cost } = stretch
-    const idle = resting || this.futile
+    const idle = (share > 0 && share < holdPlan.gpuShare) || this.futile
     const held = late && idle
     const bad = late && !held
     const drain = (total: number, grows: boolean, share = 1) =>
@@ -281,6 +285,9 @@ export class QualityHold {
       if (late && this.useless(held)) return this.giveUp()
     }
     if (this.fails(lost, span, idle)) return this.stepBack()
+    const filled = share > holdPlan.filled && !late && !this.fixed
+    if (this.overfull(filled ? lost : 0, span)) return this.spare()
+    if (this.wasted()) return this.restore()
     if (this.short >= holdPlan.relief) {
       this.short = 0
       if (this.ladder || cost <= holdPlan.strain || this.reported) return 'relief'
@@ -307,7 +314,7 @@ export class QualityHold {
       this.calm = Math.max(0, this.calm - span * 4)
       this.told = Math.max(0, this.told - span * 4)
       if (this.told === 0) this.peakLoad = this.peakCost = 0
-      if (this.told === 0 && !this.proving) this.tried = this.lost = 0
+      if (this.told === 0 && !this.proving) this.tried = this.lost = this.rough = 0
       return
     }
     this.proven += span
@@ -434,6 +441,39 @@ export class QualityHold {
     return false
   }
 
+  private overfull(lost: number, span: number) {
+    this.rested = Math.max(0, this.rested - span)
+    if (this.ladder || this.scale < 1 || this.proving || this.rested > 0) return false
+    this.rough += Math.min(lost, holdPlan.crowded)
+    if (this.tried < holdPlan.trial) return false
+    if (this.rough > this.tried) return true
+    this.tried = this.lost = this.rough = 0
+    return false
+  }
+
+  private spare(): HoldVerdict {
+    const spared = this.lost / this.tried
+    this.steps++
+    this.move(quantizedScale(1 - holdPlan.smallestStep))
+    this.sound = this.scale
+    this.spared = spared
+    return 'lower'
+  }
+
+  private wasted() {
+    if (this.spared === 0 || this.tried < holdPlan.trial) return false
+    const allowed = this.spared * holdPlan.removed * this.tried
+    this.spared = 0
+    return this.lost > allowed
+  }
+
+  private restore(): HoldVerdict {
+    this.move(1)
+    this.sound = 1
+    this.rested = holdPlan.longestCalm
+    return 'revert'
+  }
+
   private stepBack(): HoldVerdict {
     this.refuse()
     this.move(Math.max(this.sound, quantizedScale(this.scale - holdPlan.smallestStep)))
@@ -451,14 +491,14 @@ export class QualityHold {
     this.beforeScale = this.scale
     this.scale = scale
     this.calm = this.told = this.peakLoad = this.peakCost = 0
-    this.tried = this.lost = this.rough = 0
+    this.tried = this.lost = this.rough = this.spared = 0
     this.pause(holdPlan.ramp * Math.max(1, far))
   }
 
   private forget() {
     this.bad = this.held = this.short = this.strain = 0
     this.proven = this.told = this.calm = 0
-    this.tried = this.lost = this.rough = this.usual = 0
+    this.tried = this.lost = this.rough = this.usual = this.rested = this.spared = 0
     this.peakLoad = this.peakCost = 0
     this.raised = this.climbing = this.futile = false
     this.refused = Number.POSITIVE_INFINITY
@@ -502,6 +542,11 @@ export function startVerdict(
     expected: weak ? 0 : waited * share + processor,
     processor: weak ? 0 : processor,
   }
+}
+
+export function probesOn(frames: number, spent: number, best: number) {
+  if (frames >= holdPlan.probes || best <= holdPlan.slow * holdPlan.sure) return false
+  return frames < 2 || spent <= holdPlan.probeCap || best < holdPlan.hopeless
 }
 
 export function scaleFloor(ratio: number) {

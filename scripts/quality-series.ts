@@ -3,6 +3,7 @@ import {
   holdPlan,
   type Level,
   type Probed,
+  probesOn,
   QualityHold,
   quantizedScale,
   rampScale,
@@ -276,12 +277,7 @@ export function simulate(
   controller.judge((level, scale) => {
     const best = { total: Number.POSITIVE_INFINITY, waited: 0 }
     let clock = 0
-    for (
-      let frame = 0;
-      frame < holdPlan.probes && best.total > holdPlan.slow * holdPlan.sure;
-      frame++
-    ) {
-      if (frame > 1 && clock > holdPlan.probeCap * milli) break
+    for (let frames = 0; probesOn(frames, clock / milli, best.total); frames++) {
       const load = plan.at(clock - probeLead)
       const waited = card(level, scale) * (load.card ?? 1)
       const total = waited + machine.processor[level] * milli * (load.processor ?? 1)
