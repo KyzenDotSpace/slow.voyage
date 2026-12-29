@@ -3,6 +3,7 @@ import { climbLost, resolveBarrierImpulse } from './barrier'
 import { plantSolids, plantTrunks } from './boulders'
 import {
   boxCircles,
+  type FenceSpan,
   fenceObstacle,
   footprints,
   type Obstacle,
@@ -12,7 +13,9 @@ import {
   separate,
   slideOff,
   type Trunk,
+  terrainBounds,
   trunkObstacle,
+  wayOut,
 } from './collision'
 import { neutralInput } from './controls'
 import { type Landmark, landmarkFeet, landmarkSolids } from './landmarks'
@@ -207,6 +210,154 @@ test('a car that drops onto a rock comes down beside it without a jump to the si
           ?.penetration ?? 0,
       ).toBeLessThan(0.05)
   }
+})
+
+test.each([
+  [
+    'motorcycle',
+    'two stones',
+    [
+      [0.15, 0.39, 0.41],
+      [-0.78, -0.52, 0.44],
+    ],
+    null,
+  ],
+  [
+    'touring',
+    'three stumps',
+    [
+      [1.56, 1.82, 0.75],
+      [1.23, 2.63, 0.66],
+      [-0.65, 0.25, 0.51],
+    ],
+    null,
+  ],
+  [
+    'touring',
+    'a boulder and a wall',
+    [
+      [-0.82, 0.28, 0.53],
+      [-0.65, -0.23, 0.53],
+      [1.32, -0.22, 0.51],
+    ],
+    null,
+  ],
+  ['touring', 'a fence and a tree', [[1.36, -0.99, 0.53]], [-3.17, 0.12, -0.3, -1.29]],
+] as const)(
+  'a %s that stands wedged between %s comes free by itself',
+  (vehicle, _, spots, line) => {
+    const world = new World({ ...defaults, landscape: 'desert', vehicle })
+    const flat = { height: 0, slopeX: 0, slopeS: 0, onRoad: false, sand: false }
+    world.surface = () => flat
+    world.guardrail = () => false
+    const posts = spots.map(
+      ([x, s, radius]): Trunk => ({
+        x: 60 + x,
+        s: 20 + s,
+        radius,
+        top: 2,
+        material: 'rock',
+      }),
+    )
+    const spans: FenceSpan[] = line
+      ? [
+          {
+            key: 1,
+            side: 1,
+            bay: 0,
+            ax: 60 + line[0],
+            as: 20 + line[1],
+            bx: 60 + line[2],
+            bs: 20 + line[3],
+            length: Math.hypot(line[2] - line[0], line[3] - line[1]),
+            top: 1,
+            ground: 0,
+            material: 'fence',
+            gate: false,
+            timber: true,
+          },
+        ]
+      : []
+    const car = new CarPhysics(world)
+    car.trunks = () => posts
+    car.fences = (_s, out) => out.push(...spans)
+    car.reset(20)
+    Object.assign(car, { x: 60, s: 20, yaw: 0, speed: 0 })
+    car.suspension.reset(car)
+    for (let time = 0; time < 1; time += 1 / 120) {
+      const { x, s } = car
+      car.update(1 / 120, neutralInput, world.settings)
+      expect(Math.hypot(car.x - x, car.s - s)).toBeLessThan(slideOff * 1.5)
+    }
+    for (const post of posts)
+      expect(
+        trunkObstacle({ x: car.x, s: car.s, yaw: car.yaw }, footprints[vehicle], post)
+          ?.penetration ?? 0,
+      ).toBeLessThan(slideOff)
+    for (const span of spans)
+      expect(fenceObstacle(car, footprints[vehicle], span)?.penetration ?? 0).toBeLessThan(slideOff)
+  },
+)
+
+test.each(['motorcycle', 'touring'] as const)(
+  'a %s that comes free uphill from between two rocks stays on the ground',
+  (vehicle) => {
+    const world = new World({ ...defaults, landscape: 'desert', vehicle })
+    const steepness = 0.5
+    world.surface = (_x, s) => ({
+      height: (s - 20) * steepness,
+      slopeX: 0,
+      slopeS: steepness,
+      onRoad: false,
+      sand: false,
+    })
+    world.guardrail = () => false
+    const { rear, halfWidth } = footprints[vehicle]
+    const parked = { ...neutralInput, handbrake: true }
+    const car = new CarPhysics(world)
+    car.reset(20)
+    Object.assign(car, { x: 60, s: 20, y: 0, yaw: 0, speed: 0 })
+    car.suspension.reset(car)
+    for (let time = 0; time < 2; time += 1 / 120) car.update(1 / 120, parked, world.settings)
+    const start = car.s
+    const rocks = [-1, 1].map(
+      (side): Trunk => ({
+        x: car.x + side * (halfWidth + 0.7),
+        s: car.s - rear + 0.6,
+        radius: 0.8,
+        top: 3,
+        material: 'rock',
+      }),
+    )
+    car.trunks = () => rocks
+    let highest = 0
+    for (let time = 0; time < 2; time += 1 / 120) {
+      car.update(1 / 120, parked, world.settings)
+      highest = Math.max(highest, car.y - world.surface(car.x, car.s, car.y).height)
+    }
+    expect(car.s).toBeGreaterThan(start + 0.5)
+    expect(highest).toBeLessThan(0.2)
+  },
+)
+
+test('a car that has picked its way out keeps it when it grazes something new', () => {
+  const pose = { x: 0, s: 0, yaw: 0 }
+  const rock: Trunk = { x: -0.5, s: 0, radius: 0.5, top: 2, material: 'rock' }
+  const steep: Obstacle = {
+    material: 'rock',
+    contacts: [],
+    penetration: terrainBounds.slide,
+    normalX: 1,
+    normalS: 0,
+    glances: true,
+  }
+  expect(wayOut(pose, footprints.touring, [], [rock], null)?.x).toBe(1)
+  expect(wayOut(pose, footprints.touring, [steep], [rock], null)?.x).toBe(-1)
+  const kept = wayOut(pose, footprints.touring, [], [rock], null)
+  expect(wayOut(pose, footprints.touring, [steep], [rock], kept)?.x).toBe(1)
+  const grazed: Trunk = { x: 1.5, s: 2.9, radius: 0.8, top: 2, material: 'rock' }
+  expect(wayOut(pose, footprints.touring, [], [rock, grazed], null)?.x).toBe(-1)
+  expect(wayOut(pose, footprints.touring, [], [rock, grazed], kept)?.x).toBe(1)
 })
 
 test.each(['touring', 'bus', 'motorcycle'] as const)(

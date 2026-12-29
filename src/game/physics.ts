@@ -5,9 +5,12 @@ import {
   boundaryObstacle,
   branchReach,
   type FenceSpan,
+  type Footprint,
   fenceContact,
   fenceObstacle,
+  fenceSamples,
   floorClearance,
+  freeing,
   type Obstacle,
   type ObstacleMaterial,
   type Place,
@@ -15,12 +18,15 @@ import {
   rideable,
   separate,
   signObstacle,
+  slideOff,
   type Trunk,
   terrainBounds,
   trunkObstacle,
   underbody,
   underbodyExcess,
+  type WayOut,
   wadingDrag,
+  wayOut,
 } from './collision'
 import { Crosswind } from './crosswind'
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
@@ -202,6 +208,9 @@ export class CarPhysics {
   close: ((s: number, x: number) => Iterable<Trunk>) | null = null
   fences: (s: number, out: FenceSpan[], reach?: number) => void = () => {}
   private spans: FenceSpan[] = []
+  private posts: Trunk[] = []
+  private leaving: WayOut | null = null
+  private held = 0
   private pressed = 0
   private released = 0
   private selecting = 0
@@ -711,6 +720,8 @@ export class CarPhysics {
     const wheelRadius = this.suspension.metrics.wheelRadius
     const within = Math.max(footprint.front, footprint.rear) + footprint.halfWidth + 1
     mounds.length = 0
+    const posts = this.posts
+    posts.length = 0
     let pressing = false
     this.pressed *= Math.exp(-dt / fencePush.memory)
     const damage = this.world.fences
@@ -723,6 +734,7 @@ export class CarPhysics {
       if (trunk.sign && damage.signDown(trunk)) continue
       if (trunk.under !== undefined && trunk.under > this.y + branchReach) continue
       const obstacle = trunkObstacle(this, footprint, trunk)
+      if (!trunk.sign && (obstacle || trunk.top > this.y)) posts.push(trunk)
       if (trunk.sign) {
         const fell: Felled = (_touch, vx, vs) => damage.fellSign(trunk, vx, vs)
         const struck = obstacle ?? signObstacle(this, footprint, trunk, this.suspension.roof)
@@ -751,8 +763,21 @@ export class CarPhysics {
     if (boundary) obstacles.push(boundary)
     const closed = wallObstacle(this.wall, this, footprint)
     if (closed) obstacles.push(closed)
+    const way = this.wayOut(obstacles, footprint, dt)
+    this.leaving = way
     if (obstacles.length) {
-      separate(this, obstacles)
+      if (way) {
+        const step = Math.min(way.length, slideOff)
+        way.length -= step
+        const ground = this.world.surface(this.x, this.s, this.y).height
+        this.x += way.x * step
+        this.s += way.s * step
+        this.suspension.lift(this, this.world.surface(this.x, this.s, this.y).height - ground)
+        separate(
+          this,
+          obstacles.filter((held) => !held.around),
+        )
+      } else separate(this, obstacles)
       const deepest = obstacles.reduce((a, b) => (b.penetration > a.penetration ? b : a))
       const share = impactShare(this, deepest.normalX, deepest.normalS)
       const springy = deepest.material === 'wire'
@@ -961,6 +986,18 @@ export class CarPhysics {
         input.brake > stickShift.stall.clutch,
       )
     this.world.film.shelter(this.shelter, dt)
+  }
+  private wayOut(obstacles: readonly Obstacle[], footprint: Footprint, dt: number) {
+    const least = this.leaving ? 0 : slideOff
+    const inside = obstacles.some((held) => held.around && held.penetration >= least)
+    const falling = this.leaving ? 0 : Math.hypot(this.verticalSpeed, this.rollRate, this.pitchRate)
+    const slow = Math.hypot(this.speed, this.lateralSpeed, falling) < freeing.slower
+    this.held = inside && slow ? this.held + dt : 0
+    if (this.held < freeing.after) return null
+    for (const span of this.spans)
+      if (!this.world.fences.broken(span.key)) fenceSamples(span, this.posts)
+    const way = wayOut(this, footprint, obstacles, this.posts, this.leaving)
+    return way?.length ? way : null
   }
   private pushOver(obstacle: Obstacle, mass: number, dt: number, strength: Strength, fell: Felled) {
     const sin = Math.sin(this.yaw)

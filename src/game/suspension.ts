@@ -508,6 +508,10 @@ export class Suspension {
         Math.min(Math.abs(pose.yawRate), (carried.friction / metrics.mass) * tumble.spin * dt)
     return carried
   }
+  lift(pose: ChassisPose, height: number) {
+    pose.y += height
+    for (const wheel of this.wheels) wheel.ground += height
+  }
   updateSteering(steering: number) {
     const metrics = this.metrics
     const radius = Math.abs(steering) < 1e-9 ? Infinity : metrics.wheelbase / Math.tan(steering)
