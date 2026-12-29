@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { atmosphereProfile } from './atmosphere'
 import { cinemaLook, unshaded } from './cinema'
 import { fieldGrain, fieldNoisePixels, fieldVariation } from './field-noise'
 import { terrainColors } from './ground-tones'
@@ -31,6 +32,7 @@ import {
   roadBeamLook,
   roadWearLook,
   steadyLamps,
+  wetBeams,
   wetLook,
 } from './road-surface'
 import { shaderProbe } from './shader-probe'
@@ -697,6 +699,7 @@ test('a dry road takes no part of the wet look', () => {
     'if (roadWetnessField > 0.0 || roadPuddleLevelField < 2.0) {',
     'step(0.001, roadWetness)',
     'roadCrown = roadDrops.y * roadSheet;',
+    'if (roadBeamWet * max(roadDamp, roadPuddle) > 0.0) {',
   ])
     expect(source).toContain(part)
   expect(source).not.toContain('roadSpeck')
@@ -874,6 +877,109 @@ test('with the lamps off signs and paint take no part in any of it', () => {
     THREE.ShaderChunk.lights_fragment_begin,
   )
   expect(textureReads(shader.fragmentShader, [])).toBe(textureReads(plain, []))
+  road.dispose()
+})
+
+test.each(landscapeIds)(
+  'a wet road in the %s gives back most of the headlamp light and never more than a dry one',
+  (land) => {
+    const source = compiled(surface(false).material).fragmentShader
+    const from = source.indexOf('float roadBeamWet = ')
+    expect(from).toBeGreaterThan(
+      source.indexOf('gl_FragColor.rgb = mix(gl_FragColor.rgb, roadImage'),
+    )
+    const probe = shaderProbe(
+      'uniform float roadDamp; uniform float roadPuddle; uniform vec3 roadBeamKept; uniform float roadSoak; uniform vec3 beamSpread; uniform vec3 roadDry; uniform float RECIPROCAL_PI; uniform vec4 gl_FragColor;',
+      source.slice(from, source.indexOf('float roadLampWet = ', from)),
+      ['gl_FragColor'],
+    )
+    const dry = [0.2, 0.19, 0.18]
+    const seen = (held: number, wet: number, puddle = 0, soak = 0, light = 2) => {
+      const full = dry.map((part) => (part * light) / Math.PI)
+      const { values } = probe.run({
+        roadDamp: wet,
+        roadPuddle: puddle,
+        roadSoak: soak,
+        roadBeamKept: [...wetBeams[land]],
+        beamSpread: [light, light, light],
+        roadDry: dry,
+        RECIPROCAL_PI: 1 / Math.PI,
+        gl_FragColor: [...full.map((part) => part * held), 1],
+      })
+      return (values.gl_FragColor as number[]).slice(0, 3).map((part, at) => part / (full[at] ?? 1))
+    }
+    const [film, pool, rim] = wetBeams[land]
+    const [filmMost, poolMost] = wetLook.beamMost
+    expect(Math.max(filmMost, poolMost)).toBeLessThan(1)
+    expect(pool).toBeLessThanOrEqual(film)
+    expect(seen(0, 1, 0, 1)[0]).toBeCloseTo(film * (1 - rim), 9)
+    for (const [puddle, kept, most] of [
+      [0, film, filmMost],
+      [1, pool, poolMost],
+    ] as const) {
+      let last = 0
+      for (let held = 0; held <= 1; held += 0.05)
+        for (const share of seen(held, 1, puddle)) {
+          expect(share).toBeCloseTo(Math.max(held, Math.min(held + kept, most)), 9)
+          expect(share).toBeGreaterThanOrEqual(last - 1e-9)
+          last = share
+        }
+    }
+    const mirrored = poolMost - pool
+    expect(mirrored).toBeGreaterThan(0.15)
+    expect((seen(mirrored, 1, 1)[0] ?? 0) - (seen(0, 1, 1)[0] ?? 0)).toBeCloseTo(mirrored, 9)
+    for (const held of [1, 1.4, 3]) expect(seen(held, 1)[0]).toBeCloseTo(held, 9)
+    for (const held of [0, 0.3, 1]) expect(seen(held, 0)[0]).toBeCloseTo(held, 9)
+    expect(source).toContain(
+      'vec3 roadDry = diffuseColor.rgb * mix(vec3(1.0), roadDryTint, roadOpen * (1.0 - roadStrewn));',
+    )
+  },
+)
+
+test('the picture the wet road mirrors is taken without the added headlamp light', () => {
+  const road = surface(false)
+  road.glintFrom([])
+  const drawnBy = (camera: THREE.Camera) => {
+    road.material.onBeforeRender(
+      {} as THREE.WebGLRenderer,
+      new THREE.Scene(),
+      camera,
+      new THREE.BufferGeometry(),
+      new THREE.Mesh(),
+      null as unknown as THREE.Group,
+    )
+    return road.uniforms.roadBeamKept.value.toArray()
+  }
+  const rig = new THREE.CubeCamera(1, 10, new THREE.WebGLCubeRenderTarget(4))
+  const eye = new THREE.PerspectiveCamera()
+  expect(drawnBy(eye)).toEqual([...wetBeams.fjord])
+  for (const face of rig.children) expect(drawnBy(face as THREE.Camera)).toEqual([0, 0, 0])
+  for (const land of landscapeIds) {
+    road.dress(land)
+    expect(drawnBy(eye)).toEqual([...wetBeams[land]])
+    const under = (daylight: 'night' | 'dusk' | 'sunset', weather: 'rain' | 'clear') => {
+      const { horizon, ambient } = atmosphereProfile({
+        daylight,
+        weather,
+        season: 'summer',
+        landscape: land,
+      })
+      const strength = THREE.MathUtils.clamp(ambient / 2.6, 0.12, 1) * 0.9
+      const sky = new THREE.Color(horizon).multiplyScalar(strength)
+      road.setCondition('worn', 0.4, weather === 'rain', '#7d6a4f', sky)
+      return drawnBy(eye)
+    }
+    const [film, pool, rim] = wetBeams[land]
+    const dusk = under('dusk', 'rain')
+    const sunset = under('sunset', 'rain')
+    expect(dusk[0]).toBeLessThan(film)
+    expect(sunset[0]).toBeLessThan(dusk[0] ?? 0)
+    expect(sunset[0]).toBeLessThan(film / 2)
+    expect(sunset[1]).toBeLessThan(pool / 2)
+    expect(sunset[2]).toBe(rim)
+    expect(under('night', 'clear')).toEqual([film, pool, rim])
+    expect(under('night', 'rain')).toEqual([film, pool, rim])
+  }
   road.dispose()
 })
 

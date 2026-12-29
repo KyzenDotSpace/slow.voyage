@@ -9,7 +9,7 @@ import {
 import { meadowNoise } from './ground'
 import { roadBlocks } from './ground-blocks'
 import { lightFromCorners } from './known-place'
-import { dippedPattern, headBeam } from './lamps'
+import { beamSpread, dippedPattern, headBeam } from './lamps'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { originSteps } from './origin'
 import { plainLight } from './plain-light'
@@ -89,6 +89,18 @@ export const asphaltGrain = { painted: 1, photo: 5 / 6 }
 
 export const moonGloss = 0.2
 
+export const wetBeams: Record<Landscape, readonly [film: number, pool: number, rim: number]> = {
+  fjord: [0.8, 0.8, 0.25],
+  canyon: [0.8, 0.8, 0.25],
+  highlands: [0.8, 0.8, 0.25],
+  alpine: [0.68, 0.55, 0.25],
+  desert: [0.8, 0.8, 0.25],
+  forest: [0.45, 0.35, 0.25],
+  jungle: [0.6, 0.45, 0.25],
+}
+
+export const wetBeamSky = { night: 0.02, day: 0.3, share: 0.45 } as const
+
 export const wetLook = {
   damp: { full: 0.5, spread: 1.1, soft: 0.34 },
   sheet: [0.46, 0.96],
@@ -101,6 +113,7 @@ export const wetLook = {
   puddleDiffuse: 0.42,
   soak: 0.72,
   soakReach: 0.2,
+  beamMost: [0.92, 0.98],
   filmRough: [0.66, 0.4],
   dampRough: 0.86,
   puddleSheen: 0.62,
@@ -654,6 +667,7 @@ export class RoadSurface {
     roadLamps: { value: [new THREE.Vector3(), new THREE.Vector3()] },
     roadLampGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
     roadLamplight: { value: 0 },
+    roadBeamKept: { value: new THREE.Vector3(...wetBeams.fjord) },
     roadBeams: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector4()) },
     roadBeamAims: { value: Array.from({ length: roadBeamLook.count }, () => new THREE.Vector3()) },
     roadProbe: { value: null as THREE.CubeTexture | null },
@@ -664,6 +678,7 @@ export class RoadSurface {
   material: THREE.MeshStandardMaterial
   marking: ReturnType<typeof roadMarkingMaterial>
   streakGain = 1
+  private beamShare = 1
   private land: { landscape?: Landscape; season?: Season } = {}
   constructor(
     private asphalt: THREE.Texture,
@@ -763,6 +778,7 @@ uniform vec3 roadSky;
 uniform vec3 roadLamps[2];
 uniform vec3 roadLampGlow[2];
 uniform float roadLamplight;
+uniform vec3 roadBeamKept;
 uniform vec4 roadBeams[${roadBeamLook.count}];
 ${dippedBeam}
 uniform vec3 roadBeamAims[${roadBeamLook.count}];
@@ -1095,6 +1111,9 @@ if (roadSnow > 0.0) {
   diffuseColor.rgb *= 1.0-roadIce*0.36;
   diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.48,0.54,0.6)*(0.61+roadGrit*0.56),roadSlush);
 }
+${beamSpread}
+float roadStrewn = max(roadDirt * 0.7, max(roadCrumble, roadCreep) * 0.9);
+vec3 roadDry = diffuseColor.rgb * mix(vec3(1.0), roadDryTint, roadOpen * (1.0 - roadStrewn));
 if (roadWetness > 0.0 || roadPuddle > 0.0) {
   float roadWetted = max(roadDamp, roadPuddle);
   float roadPlain = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -1202,6 +1221,13 @@ if (roadWater > 0.0) {
   float roadTrace = clamp(roadMirrored * ${fixed(wetLook.mirror.trace)} * roadFilmGain, 0.0, 1.0);
   gl_FragColor.a = 1.0 + roadTrace * step(${fixed(wetLook.mirror.least)}, roadTrace);
 } else gl_FragColor.a = 1.0;
+float roadBeamWet = mix(roadBeamKept.x, roadBeamKept.y, roadPuddle);
+if (roadBeamWet * max(roadDamp, roadPuddle) > 0.0) {
+  vec3 roadBeamDry = beamSpread * RECIPROCAL_PI * roadDry;
+  float roadBeamFull = dot(roadBeamDry, vec3(0.2126, 0.7152, 0.0722));
+  float roadBeamHeld = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  gl_FragColor.rgb += roadBeamDry * clamp(mix(${fixed(wetLook.beamMost[0])}, ${fixed(wetLook.beamMost[1])}, roadPuddle) - roadBeamHeld / max(roadBeamFull, 1e-5), 0.0, roadBeamWet) * (1.0 - roadBeamKept.z * roadSoak) * max(roadDamp, roadPuddle);
+}
 float roadLampWet = clamp(roadPuddle + roadSheet * roadBare * ${fixed(wetLook.glintFilm)}, 0.0, 1.0);
 #if NUM_DIR_LIGHTS > 0
 if (roadLampWet * roadSunLow > 0.0) {
@@ -1307,6 +1333,9 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
     const eye = new THREE.Vector3()
     this.material.onBeforeRender = (_renderer, _scene, camera) => {
       this.placeBeams(camera)
+      const [film, pool, rim] = wetBeams[this.land.landscape ?? 'fjord']
+      if (camera.parent instanceof THREE.CubeCamera) this.uniforms.roadBeamKept.value.set(0, 0, 0)
+      else this.uniforms.roadBeamKept.value.set(film * this.beamShare, pool * this.beamShare, rim)
       for (const [index, glow] of this.uniforms.roadLampGlow.value.entries()) {
         const light = lights[index]
         const spot = this.uniforms.roadLamps.value[index]
@@ -1373,6 +1402,15 @@ material.specularColor = mix(material.specularColor, vec3(0.035), roadPuddle);`,
     this.uniforms.roadGravelColor.value.set(gravel)
     this.marking.wear.value = markingWear[wear]
     this.uniforms.roadSky.value.copy(sky)
+    this.beamShare = THREE.MathUtils.lerp(
+      1,
+      wetBeamSky.share,
+      THREE.MathUtils.smoothstep(
+        0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b,
+        wetBeamSky.night,
+        wetBeamSky.day,
+      ),
+    )
     this.uniforms.roadWear.value.set(...roadWearLook[wear])
     this.uniforms.roadPuddleLevel.value = puddleLevel
     this.uniforms.roadRain.value = raining ? 1 : 0

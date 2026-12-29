@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { shadeClouds } from './cloud-shade'
 import { lampIsLit, skipDarkLamps } from './dark-lamps'
 import { MeadowMaterial } from './ground'
-import { spotBackscatter } from './lamps'
+import { beamSpread, spotBackscatter } from './lamps'
 import { createPaint } from './paint'
 import { steadyLamps } from './road-surface'
 import { chunked } from './shader-probe'
@@ -108,6 +108,16 @@ test('light thrown back to the driver stays inside the lit part of the loop', ()
   const part = spots.slice(from, spots.indexOf('beamReturn - beamFlat'))
   expect(from).toBeGreaterThan(0)
   expect(count(part, '{') - count(part, '}')).toBe(2)
+})
+
+test('only the road adds up the headlamp light, only from the headlamps, and every other text stays as it was', () => {
+  const added =
+    /\n\t{3}#if UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_MAPS\s+beamSpread \+= [^;]+;\s+#endif/
+  const road = spotBackscatter(`${beamSpread}\n${lit}`)
+  const other = spotBackscatter(lit)
+  expect(road).toMatch(added)
+  expect(other).not.toContain('beamSpread')
+  expect(road.replace(added, '')).toBe(`${beamSpread}\n${other}`)
 })
 
 test('the place in a beam is worked out only on lit pixels, not carried from every vertex', () => {

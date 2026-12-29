@@ -116,6 +116,8 @@ function spreadOver(distance: number, side: number) {
 const directCall =
   'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );'
 
+export const beamSpread = 'vec3 beamSpread = vec3(0.0);'
+
 export function spotBackscatter(fragmentShader: string) {
   const { near, far, from, to } = headBeam.groundReturn
   const chunk = fragmentShader.replace(
@@ -126,11 +128,17 @@ export function spotBackscatter(fragmentShader: string) {
   const call = chunk.indexOf(directCall, spots)
   if (spots < 0 || call < 0) return chunk
   const at = call + directCall.length
+  const spread = fragmentShader.includes(beamSpread)
+    ? `
+			#if UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_MAPS
+			beamSpread += directLight.color * saturate( dot( beamBent, directLight.direction ) ) * beamReturn;
+			#endif`
+    : ''
   const scatter = `
 		{
 			float beamFlat = saturate( dot( geometryNormal, directLight.direction ) );
 			vec3 beamBent = normalize( mix( geometryNormal, directLight.direction, ${headBeam.backscatter.toFixed(2)} ) );
-			float beamReturn = mix( ${near.toFixed(2)}, ${far.toFixed(2)}, smoothstep( ${from.toFixed(1)}, ${to.toFixed(1)}, distance( spotLight.position, geometryPosition ) ) );
+			float beamReturn = mix( ${near.toFixed(2)}, ${far.toFixed(2)}, smoothstep( ${from.toFixed(1)}, ${to.toFixed(1)}, distance( spotLight.position, geometryPosition ) ) );${spread}
 			reflectedLight.directDiffuse += directLight.color * ( saturate( dot( beamBent, directLight.direction ) ) * beamReturn - beamFlat ) * BRDF_Lambert( material.diffuseColor );
 		}`
   return chunk.slice(0, at) + scatter + chunk.slice(at)
