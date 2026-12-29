@@ -1,0 +1,5 @@
+{
+  "root": false,
+  "linter": { "enabled": false },
+  "assist": { "enabled": false }
+}

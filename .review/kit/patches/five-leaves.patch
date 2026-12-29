@@ -1,0 +1,1071 @@
+diff --git a/src/game/crossings.ts b/src/game/crossings.ts
+index e9cba2d9..f290f20d 100644
+--- a/src/game/crossings.ts
++++ b/src/game/crossings.ts
+@@ -103,7 +103,8 @@ export const crossingLayout = {
+     thickness: { stone: 0.5, steel: 0.18 },
+     bay: { stone: 19, steel: 30 },
+   },
+-  clearing: { tunnel: 40, bridge: 30, water: 52, ends: 24 },
++  clearing: { tunnel: 40, bridge: 30, water: 52, ends: 24, plants: 2 },
++  overgrown: ['jungle'] as readonly Landscape[],
+ } as const
+ 
+ const crossingPlans: Record<
+@@ -489,6 +490,20 @@ export function crossingClearing(world: CrossingWorld, x: number, s: number) {
+   )
+ }
+ 
++export function plantClearing(world: CrossingWorld, x: number, s: number) {
++  const site = crossingAt(world, s)
++  if (site?.kind !== 'tunnel' || !crossingLayout.overgrown.includes(world.settings.landscape))
++    return crossingClearing(world, x, s)
++  const { tunnel, clearing } = crossingLayout
++  const at = roadCoordinates(world, x, s, undefined, clearingFrame)
++  const away = Math.abs(at.distance) - clearing.plants
++  if (away < world.roadway.halfWidth + roadLayout.shoulder) return true
++  const inward = Math.min(at.s - site.start, site.end - at.s)
++  if (inward < -tunnel.thickness - clearing.plants) return false
++  const wall = crossingWall(world, site).offset
++  return away < wall + (inward < tunnel.back + clearing.plants ? tunnel.wing : tunnel.floor)
++}
++
+ export function crossingRail(world: CrossingWorld, s: number) {
+   const site = crossingAt(world, s, 0)
+   return !!site && s > site.start - roadLayout.railSegmentLength && s < site.end
+diff --git a/src/game/cut-face.test.ts b/src/game/cut-face.test.ts
+index ddf75e96..989b0727 100644
+--- a/src/game/cut-face.test.ts
++++ b/src/game/cut-face.test.ts
+@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
+ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+ import { lightBalance } from './atmosphere'
+-import { crossingAt } from './crossings'
++import { crossingAt, crossingLayout, crossingsIn } from './crossings'
+ import {
+   type CutColumn,
+   closedRows,
+@@ -180,12 +180,18 @@ test.each([...cutLands])('the rock of %s is solid where it is drawn', (landscape
+   expect(most(early, 0.96)).toBeLessThan(0.35)
+ })
+ 
++const roomAt = (world: World, s: number) =>
++  crossingLayout.overgrown.includes(world.settings.landscape) &&
++  crossingAt(world, s)?.kind === 'tunnel'
++    ? cutLayout.mouth
++    : cutLayout.crossing
++
+ test('faces keep clear of crossings and of chevron boards', () => {
+-  for (const landscape of ['alpine', 'fjord', 'forest'] as const) {
++  for (const landscape of ['alpine', 'fjord', 'forest', 'jungle'] as const) {
+     const world = seeded(landscape)
+     for (const side of [-1, 1])
+       for (const column of columns(world, side, 0, 8000))
+-        expect(crossingAt(world, column.s, cutLayout.crossing)).toBeNull()
++        expect(crossingAt(world, column.s, roomAt(world, column.s))).toBeNull()
+     for (const spot of chevronSpots(world, 0, 6000)) {
+       if (spot.railed) continue
+       const foot = cutFoot(world, spot.s, spot.side)
+@@ -196,6 +202,15 @@ test('faces keep clear of crossings and of chevron boards', () => {
+   }
+ })
+ 
++test('overgrown cuts reach the wall of a tunnel', () => {
++  const world = new World({ ...defaults, landscape: 'jungle', seed: 226 })
++  const site = crossingsIn(world, 7800, 200).find(({ kind }) => kind === 'tunnel')
++  if (!site) throw new Error('No tunnel')
++  const last = Math.floor((site.start - cutLayout.mouth) / cutLayout.column)
++  for (const side of [-1, 1])
++    expect(columns(world, side, last - 12, last + 4).at(-1)?.s).toBeGreaterThan(site.start - 3.5)
++})
++
+ test('steel, stone, earth and turf are told apart by the length of their normals', () => {
+   const world = seeded('jungle')
+   const code = growthOf(world)?.code ?? 0
+diff --git a/src/game/cut-face.ts b/src/game/cut-face.ts
+index b457dc0a..6d13998b 100644
+--- a/src/game/cut-face.ts
++++ b/src/game/cut-face.ts
+@@ -1,11 +1,11 @@
+ import * as THREE from 'three'
+ import type { Boulder } from './boulders'
+ import type { Trunk } from './collision'
+-import { crossingAt } from './crossings'
++import { crossingAt, crossingLayout } from './crossings'
+ import { growthOf, type Neighbour, strandsOf, wildNormal, wildPlants, wildRows } from './cut-growth'
+ import { farmClearing, farmLayout, farmstead } from './farmsteads'
+ import { latticeValue, smoothStep } from './field'
+-import { garageLayout, keptClear, prepareGarages } from './garages'
++import { garageClearing, garageLayout, keptClear, prepareGarages } from './garages'
+ import { fieldTone, groundTones, type Landscape } from './landscapes'
+ import { roadLayout, roadPoint } from './road'
+ import { readyVillages, villageClearing } from './shores'
+@@ -33,6 +33,7 @@ export const cutLayout = {
+   bury: 0.35,
+   pull: 0.4,
+   crossing: 14,
++  mouth: 1.5,
+   gap: { span: 22, below: -0.45, soft: 0.25, thin: 0.8 },
+   clear: 0.16,
+   chunk: 20,
+@@ -202,9 +203,12 @@ export function cutColumn(
+   }
+   const far = height(probe.to)
+   if (far < least) return null
+-  if (crossingAt(world, s, crossing)) return null
++  const mouth =
++    crossingLayout.overgrown.includes(world.settings.landscape) &&
++    crossingAt(world, s)?.kind === 'tunnel'
++  if (crossingAt(world, s, mouth ? cutLayout.mouth : crossing)) return null
+   const middle = at(base.far)
+-  if (keptClear(world, middle.x, middle.s)) return null
++  if ((mouth ? garageClearing : keptClear)(world, middle.x, middle.s)) return null
+   if (farmClearing(world, middle.x, middle.s)) return null
+   if (villageClearing(world, middle.x, middle.s)) return null
+   if (waterfallClearing(falls, middle.x, middle.s, waterfallLayout.cuttingView)) return null
+diff --git a/src/game/cuttings.ts b/src/game/cuttings.ts
+index aae7f571..ccb3d3c6 100644
+--- a/src/game/cuttings.ts
++++ b/src/game/cuttings.ts
+@@ -1,11 +1,13 @@
+ import { type Boulder, boulderLayout, clump, dressed, openStones, thicket } from './boulders'
+ import { canyonTalusSteps } from './canyon-talus'
+ import { cutFoot, cutPlantSteps, cutRock } from './cut-face'
++import { growthOf } from './cut-growth'
+ import { latticeValue } from './field'
+ import { landscapeProfiles } from './landscapes'
+ import { roadCoordinates, roadLayout, roadPoint } from './road'
+ import { snowLies } from './snow'
+ import { finished, type Steps } from './steps'
++import { hillFernSteps } from './tunnel-hill'
+ import { onDryLand } from './woodland'
+ import { shoreHeight, type World } from './world'
+ 
+@@ -119,7 +121,9 @@ export function* cuttingSteps(
+   }
+   yield
+   const stones = yield* openStones(world, [...list, ...dressed(world, covered)])
+-  return [...stones, ...(yield* cutPlantSteps(world, start, length))]
++  const cuts = yield* cutPlantSteps(world, start, length)
++  const ferns = snowLies(world.settings) ? [] : (growthOf(world)?.plants.lip ?? [])
++  return [...stones, ...cuts, ...(yield* hillFernSteps(world, ferns, start, length))]
+ }
+ 
+ function* pileSteps(
+diff --git a/src/game/desert-surface.test.ts b/src/game/desert-surface.test.ts
+index 95c1df1d..bc49b454 100644
+--- a/src/game/desert-surface.test.ts
++++ b/src/game/desert-surface.test.ts
+@@ -30,7 +30,8 @@ test('the text of every other landscape stays letter for letter the same', () =>
+       expect([landscape, same]).toEqual([
+         landscape,
+         !(
+-          dressedLands.includes(landscape) && !(software && ['alpine', 'fjord'].includes(landscape))
++          dressedLands.includes(landscape) &&
++          !(software && ['alpine', 'fjord', 'jungle'].includes(landscape))
+         ),
+       ])
+       if (same) expect(shader.vertexShader).toBe(shared.vertexShader)
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 7f54a37f..021a8655 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -99,7 +99,7 @@ import {
+   stored,
+ } from './garage-prefetch'
+ import type { GarageJob, GarageStatus } from './garage-session'
+-import { keptClear } from './garages'
++import { plantsBarred } from './garages'
+ import { nightfall } from './gauges'
+ import { nightWeight } from './grade'
+ import {
+@@ -897,7 +897,7 @@ export class RoadEngine {
+         {
+           sampler: (s) => this.terrain.samplerAt(s),
+           shade: (x, s) => this.terrain.shadeAt(x, s),
+-          kept: (x, s) => keptClear(this.world, x, s),
++          kept: (x, s) => plantsBarred(this.world, x, s),
+         },
+         this.terrain.grassMaterial.fieldUniforms.fieldFrost,
+       )
+diff --git a/src/game/garages.ts b/src/game/garages.ts
+index 0f4d4c58..4cc011e0 100644
+--- a/src/game/garages.ts
++++ b/src/game/garages.ts
+@@ -1,5 +1,5 @@
+ import type { Trunk } from './collision'
+-import { crossingClearing } from './crossings'
++import { crossingClearing, plantClearing } from './crossings'
+ import { smoothStep } from './field'
+ import { landscapeIds } from './landscapes'
+ import { guardrailAt, roadLayout, roadPoint, roadways } from './road'
+@@ -348,6 +348,10 @@ export function keptClear(world: World, x: number, s: number) {
+   return garageClearing(world, x, s) || crossingClearing(world, x, s)
+ }
+ 
++export function plantsBarred(world: World, x: number, s: number) {
++  return garageClearing(world, x, s) || plantClearing(world, x, s)
++}
++
+ export function garageClearing(world: World, x: number, s: number) {
+   const { clearing, stretch: length } = garageLayout
+   const last = Math.floor((s + clearing) / length)
+diff --git a/src/game/ground-probe.ts b/src/game/ground-probe.ts
+index e979c101..0d5ef4fb 100644
+--- a/src/game/ground-probe.ts
++++ b/src/game/ground-probe.ts
+@@ -219,6 +219,7 @@ export const dressedLands: readonly Landscape[] = [
+   'desert',
+   'fjord',
+   'highlands',
++  'jungle',
+ ]
+ 
+ function textFor(
+diff --git a/src/game/ground.ts b/src/game/ground.ts
+index 3beb1971..f9106e1e 100644
+--- a/src/game/ground.ts
++++ b/src/game/ground.ts
+@@ -27,6 +27,7 @@ import { slightTilts } from './slight-tilt'
+ import { dressSlope } from './slope-surface'
+ import { slowClouds } from './slow-clouds'
+ import { finished, type Steps } from './steps'
++import { dressTunnel, tunnelMark } from './tunnel-rock'
+ import { woodlandCoverage } from './woodland'
+ import {
+   clamp,
+@@ -301,7 +302,11 @@ export class GroundWriter {
+     const buried = !!this.tunnel && crossingSpan(this.tunnel, frame ? frame.s : s)
+     rough.buried[index] = buried ? 1 : 0
+     rough.besides[index] = away
+-    sheet.roadDistance[index] = buried ? Math.max(across, crossingLayout.clearing.tunnel) : across
++    sheet.roadDistance[index] = !buried
++      ? across
++      : crossingLayout.overgrown.includes(world.settings.landscape)
++        ? across + tunnelMark
++        : Math.max(across, 40)
+     sheet.bankHeight[index] =
+       elevation - (frame ? roadLevel(frame.road, frame.distance, world.roadway) : road.y)
+     sheet.uv[index * 2] = x / 7
+@@ -1021,6 +1026,7 @@ export class MeadowMaterial extends THREE.MeshStandardMaterial {
+     dressCanyon(landscape, shader)
+     if (landscape === 'desert') desertGround(shader)
+     dressSlope(landscape, shader, software)
++    dressTunnel(landscape, shader, software)
+     if (moorTones(this.land)) moorGround(shader)
+   }
+   write(shader: THREE.WebGLProgramParametersWithUniforms) {
+diff --git a/src/game/grove-sowing.ts b/src/game/grove-sowing.ts
+index ad276f16..f5c24997 100644
+--- a/src/game/grove-sowing.ts
++++ b/src/game/grove-sowing.ts
+@@ -1,9 +1,10 @@
+-import { crossingClearing } from './crossings'
++import { crossingClearing, plantClearing } from './crossings'
+ import { farmClearing } from './farmsteads'
+ import { nodeSize, type OpenNode } from './open-grid'
+ import { rooted } from './rooting'
+ import { readyVillages, villageClearing } from './shores'
+ import { type Steps, sift } from './steps'
++import { hillShrubSteps } from './tunnel-hill'
+ import { fallsBarPlants, readyWaterfalls, waterfallsNear } from './waterfalls'
+ import {
+   hedgerowSteps,
+@@ -42,20 +43,27 @@ export function* sowSteps(world: World, node: OpenNode, light: boolean): Steps<S
+   const falls = waterfallsNear(world, near + size / 2, size)
+   yield* readyVillages(world, left, near, size)
+   const open = ({ x, s }: { x: number; s: number }) =>
+-    !fallsBarPlants(falls, x, s) &&
+-    !farmClearing(world, x, s) &&
+-    !villageClearing(world, x, s) &&
+-    !crossingClearing(world, x, s)
++    !fallsBarPlants(falls, x, s) && !farmClearing(world, x, s) && !villageClearing(world, x, s)
++  const rooms = { tree: crossingClearing, shrub: plantClearing }
+   const bands = Math.max(1, Math.round(size / sceneryLayout.band))
+   const trees: WoodlandTree[] = []
+   const shrubs: OpenShrub[] = []
+-  const settle = function* <T extends { x: number; s: number }>(into: T[], plants: T[]) {
++  const settle = function* <T extends { x: number; s: number }>(
++    into: T[],
++    plants: T[],
++    kind: keyof typeof rooms,
++  ) {
+     yield
+-    for (const plant of yield* sift(plants, open, scenerySlices.cleared)) into.push(plant)
++    for (const plant of yield* sift(
++      plants,
++      (plant) => open(plant) && !rooms[kind](world, plant.x, plant.s),
++      scenerySlices.cleared,
++    ))
++      into.push(plant)
+   }
+   const root = function* (plants: WoodlandTree[]) {
+     const first = trees.length
+-    yield* settle(trees, plants)
++    yield* settle(trees, plants, 'tree')
+     if (node.level) return
+     for (let index = first; index < trees.length; index++) {
+       if ((index - first) % scenerySlices.rooted === 0) yield
+@@ -70,14 +78,16 @@ export function* sowSteps(world: World, node: OpenNode, light: boolean): Steps<S
+     yield
+     const scattered = yield* scatterSteps(world, left, from, size, length, thin)
+     yield* root(scattered.trees)
+-    yield* settle(shrubs, scattered.shrubs)
++    yield* settle(shrubs, scattered.shrubs, 'shrub')
+     yield
+     const hedges = yield* hedgerowSteps(world, left, from, size, length, thin)
+     yield* root(hedges.trees)
+-    yield* settle(shrubs, hedges.shrubs)
++    yield* settle(shrubs, hedges.shrubs, 'shrub')
+     if (thin === 1 || (!light && node.level === 1))
+-      yield* settle(shrubs, yield* understorySteps(world, left, from, size, length, thin))
++      yield* settle(shrubs, yield* understorySteps(world, left, from, size, length, thin), 'shrub')
+     yield
+   }
++  for (const shrub of yield* hillShrubSteps(world, left, near, size, node.level, light))
++    shrubs.push(shrub)
+   return { trees, shrubs }
+ }
+diff --git a/src/game/open-scenery.ts b/src/game/open-scenery.ts
+index b6ef1f2b..6d966d90 100644
+--- a/src/game/open-scenery.ts
++++ b/src/game/open-scenery.ts
+@@ -2,7 +2,7 @@ import * as THREE from 'three'
+ import { type Boulder, type Boulders, farFloraSteps, plantSolids, plantTrunks } from './boulders'
+ import { CanopyIndex, canopyShade, contactPool } from './canopy'
+ import { type Trunk, trunkRadius } from './collision'
+-import { crossingClearing } from './crossings'
++import { plantClearing } from './crossings'
+ import { drawRank, rankObject } from './draw-order'
+ import {
+   type FarShadows,
+@@ -185,7 +185,7 @@ export class OpenScenery {
+       !fallsBarPlants(falls, x, s) &&
+       !farmClearing(this.world, x, s) &&
+       !villageClearing(this.world, x, s) &&
+-      !crossingClearing(this.world, x, s)
++      !plantClearing(this.world, x, s)
+     const grove: Grove = {
+       node,
+       group: new THREE.Group(),
+diff --git a/src/game/roadside-planting.ts b/src/game/roadside-planting.ts
+index 83cdd900..569d244e 100644
+--- a/src/game/roadside-planting.ts
++++ b/src/game/roadside-planting.ts
+@@ -1,5 +1,5 @@
+ import { farmClearing } from './farmsteads'
+-import { keptClear } from './garages'
++import { keptClear, plantsBarred } from './garages'
+ import { groundLayout } from './ground-grid'
+ import { landscapeProfiles } from './landscapes'
+ import { palmLayout } from './palms'
+@@ -60,7 +60,7 @@ function underShrubs(
+       yaw: rng() * Math.PI,
+       tone: 0.8 + rng() * 0.2,
+     }
+-    if (roadsidePlantHeight(world, x, s) === null || keptClear(world, x, s)) continue
++    if (roadsidePlantHeight(world, x, s) === null || plantsBarred(world, x, s)) continue
+     if (clearOfRoad(world, x, s, plantReach(shrub)) && onDryLand(world, x, s, shrub.width / 2))
+       shrubs.push(shrub)
+   }
+@@ -141,7 +141,7 @@ export function* plantingSteps(
+         if (
+           ground === null ||
+           fallsBarPlants(falls, point.x, point.s) ||
+-          keptClear(world, point.x, point.s)
++          (palm ? keptClear : plantsBarred)(world, point.x, point.s)
+         )
+           continue
+         const placed = { kind, x: point.x, s: point.s, ground, size, yaw }
+@@ -180,7 +180,11 @@ export function* plantingSteps(
+         : (rng() > 0.5 ? 1 : -1) * (8 + rng() ** 1.6 * 350)
+       if (Math.abs(d) < (shrub ? 7 : (profile.roadside.reach ?? 12)) + widening) continue
+       const x = world.road(s).x + d
+-      if (keptClear(world, x, s) || farmClearing(world, x, s) || villageClearing(world, x, s))
++      if (
++        (shrub ? plantsBarred : keptClear)(world, x, s) ||
++        farmClearing(world, x, s) ||
++        villageClearing(world, x, s)
++      )
+         continue
+       if (roadsidePlantHeight(world, x, s) === null) continue
+       const height =
+diff --git a/src/game/terrain.ts b/src/game/terrain.ts
+index eadaafe5..a31e83bb 100644
+--- a/src/game/terrain.ts
++++ b/src/game/terrain.ts
+@@ -21,7 +21,7 @@ import { clearance, type FenceSpan, type Trunk, trunkRadius } from './collision'
+ import { cragFootprintSteps, cragged } from './crag'
+ import { cragMaterial, cragTones } from './crag-surface'
+ import { crossingGlow, crossingMaterial, crossingSteps } from './crossing-build'
+-import { crossingsIn, prepareCrossings } from './crossings'
++import { crossingLayout, crossingsIn, overBore, prepareCrossings } from './crossings'
+ import { CrownCores } from './crown-core'
+ import { cuttingSteps } from './cuttings'
+ import { groundLightLeft, lightPlants } from './dry-leaves'
+@@ -40,7 +40,7 @@ import { farmClearing, farmsAskUntil, prepareFarmsteads } from './farmsteads'
+ import { type Clutter, clutterSteps, noFence, noWires, roadsideClutter } from './fences'
+ import { evergreenRelief, Foliage, followSlope, plantPose, sownTint } from './foliage'
+ import { castsShadow, corridorTiles, lightReach, retireLine } from './frontier'
+-import { keptClear, prepareGarages } from './garages'
++import { garageClearing, keptClear, plantsBarred, prepareGarages } from './garages'
+ import {
+   gradeTurf,
+   grassBloom,
+@@ -142,6 +142,7 @@ import { shadesItself, TerrainLight, worldLand } from './terrain-light'
+ import { thicketSteps } from './thicket'
+ import { readSteps, TreePool } from './tree-pool'
+ import type { TrunkIndex } from './trunk-index'
++import { besideMouth, grownHill } from './tunnel-hill'
+ import { poleSolid, utilitySteps, wireMaterial } from './utility'
+ import {
+   cragSteps,
+@@ -337,6 +338,16 @@ function bush(
+   }
+ }
+ 
++function clearingFor(world: World, { kind, s, ground }: Boulder) {
++  const spec = landscapeProfiles[world.settings.landscape].kinds[kind]
++  if (!spec || spec.rock || spec.solid > 0) return keptClear
++  return crossingLayout.overgrown.includes(world.settings.landscape) &&
++    ground !== undefined &&
++    overBore(world, s, ground - world.road(s).y)
++    ? garageClearing
++    : plantsBarred
++}
++
+ export function creepSpot(world: World, along: number, side: number, share: number) {
+   const { halfWidth } = world.roadway
+   return roadPoint(
+@@ -960,8 +971,8 @@ export class Terrain {
+     yield
+     const spared = (x: number, s: number) => waterfallClearing(falls, x, s)
+     const wet = (x: number, s: number) => fallsBarPlants(falls, x, s)
+-    const unbuilt = (x: number, s: number) =>
+-      !keptClear(this.world, x, s) &&
++    const unbuilt = (x: number, s: number, barred = keptClear) =>
++      !barred(this.world, x, s) &&
+       !farmClearing(this.world, x, s) &&
+       !villageClearing(this.world, x, s)
+     const rebuild = () => roadsideClutter(this.world, start, groundLayout.tileLength, spared)
+@@ -1102,7 +1113,7 @@ export class Terrain {
+               !waterfallClearing(falls, boulder.x, boulder.s, waterfallLayout.cuttingView),
+           ),
+         ],
+-        (boulder) => unbuilt(boulder.x, boulder.s),
++        (boulder) => unbuilt(boulder.x, boulder.s, clearingFor(this.world, boulder)),
+         clearBatch,
+       )
+       yield
+@@ -1124,7 +1135,7 @@ export class Terrain {
+         flora,
+         (plant) =>
+           !wet(plant.x, plant.s) &&
+-          unbuilt(plant.x, plant.s) &&
++          unbuilt(plant.x, plant.s, clearingFor(this.world, plant)) &&
+           !scattered.some(
+             (rock) => Math.hypot(rock.x - plant.x, rock.s - plant.s) < rock.radius + 0.8,
+           ),
+@@ -1239,9 +1250,6 @@ export class Terrain {
+           : this.foliage.treeGeometries[variant]
+       if (!geometry) continue
+       const shrub = variant >= 2 && variant < 4
+-      const sown = planting.plants.filter((plant) => plant.variant === variant)
+-      const count = sown.length
+-      const hedge = shrub ? thicket.filter((plant) => plant.variant === variant && !plant.dust) : []
+       const dusty = shrub ? thicket.filter((plant) => plant.variant === variant && plant.dust) : []
+       const sow = (mesh: THREE.InstancedMesh, index: number, plant: (typeof thicket)[number]) => {
+         const ground = groundSurface.sample(plant.x, plant.s) - rootLayout.recess
+@@ -1281,54 +1289,64 @@ export class Terrain {
+         this.trees.adopt(scrub, this.foliage.farPlant(variant, winter), cells)
+         yield
+       }
+-      if (!count && !hedge.length) continue
+-      const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
+-      trees.userData.shrub = shrub
+-      let placed = 0
+-      for (const [i, plant] of sown.entries()) {
+-        if (i && i % tileStreaming.treeBatch === 0) yield
+-        const { x, s, width, height } = plant
+-        const surface = groundSurface.sample(x, s)
+-        const slope = groundSurface.slope()
+-        if (!shrub && this.farShadows)
+-          casters.push(groundCaster(plant, surface, groundSurface.normal))
+-        const { normal } = groundSurface
+-        const [slopeX, slopeS] = [-normal.x / normal.y, normal.z / normal.y]
+-        const root = shrub
+-          ? surface - rootLayout.recess
+-          : rootLevel(standing, x, s, width, surface, slope)
+-        matrix.position.set(x, root, start - s)
+-        if (!shrub)
+-          trunks.push({
+-            x,
+-            s,
+-            radius: trunkRadius(width),
+-            top: matrix.position.y + height,
+-            material: 'tree',
+-          })
+-        else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
+-        shades.push(x, s, width)
+-        if (shrub) feet.push(x, s, width)
+-        const pose = plantPose(matrix, x, s, plant.yaw, width, height)
+-        if (shrub) followSlope(pose, slopeX, slopeS)
+-        trees.setMatrixAt(placed, pose)
+-        trees.setColorAt(
+-          placed++,
+-          sownTint(color, plant, plant.tone, crowds.get(plant) ?? 0, leafage, relief, leaves),
+-        )
+-      }
+-      for (const [index, plant] of hedge.entries()) {
+-        if (index % tileStreaming.treeBatch === 0) yield
+-        sow(trees, placed++, plant)
++      for (const beside of shrub && grownHill(this.world) ? [false, true] : [false]) {
++        const own = ({ x, s }: { x: number; s: number }) =>
++          !shrub || besideMouth(this.world, x, s) === beside
++        const sown = planting.plants.filter((plant) => plant.variant === variant && own(plant))
++        const count = sown.length
++        const hedge = shrub
++          ? thicket.filter((plant) => plant.variant === variant && !plant.dust && own(plant))
++          : []
++        if (!count && !hedge.length) continue
++        const trees = instances(geometry, this.foliage.treeMaterial, count + hedge.length)
++        trees.userData.shrub = shrub
++        let placed = 0
++        for (const [i, plant] of sown.entries()) {
++          if (i && i % tileStreaming.treeBatch === 0) yield
++          const { x, s, width, height } = plant
++          const surface = groundSurface.sample(x, s)
++          const slope = groundSurface.slope()
++          if (!shrub && this.farShadows)
++            casters.push(groundCaster(plant, surface, groundSurface.normal))
++          const { normal } = groundSurface
++          const [slopeX, slopeS] = [-normal.x / normal.y, normal.z / normal.y]
++          const root = shrub
++            ? surface - rootLayout.recess
++            : rootLevel(standing, x, s, width, surface, slope)
++          matrix.position.set(x, root, start - s)
++          if (!shrub)
++            trunks.push({
++              x,
++              s,
++              radius: trunkRadius(width),
++              top: matrix.position.y + height,
++              material: 'tree',
++            })
++          else softs.push(bush(trees, placed, x, s, width, matrix.position.y + height * bushBody))
++          shades.push(x, s, width)
++          if (shrub) feet.push(x, s, width)
++          const pose = plantPose(matrix, x, s, plant.yaw, width, height)
++          if (shrub) followSlope(pose, slopeX, slopeS)
++          trees.setMatrixAt(placed, pose)
++          trees.setColorAt(
++            placed++,
++            sownTint(color, plant, plant.tone, crowds.get(plant) ?? 0, leafage, relief, leaves),
++          )
++        }
++        for (const [index, plant] of hedge.entries()) {
++          if (index % tileStreaming.treeBatch === 0) yield
++          sow(trees, placed++, plant)
++        }
++        trees.count = placed
++        trees.castShadow = true
++        trees.customDepthMaterial = this.foliage.shadowMaterial
++        group.add(trees)
++        yield
++        const cells = yield* readSteps(trees, tileStreaming.treeBatch)
++        const far = this.foliage.farPlant(variant, winter)
++        this.trees.adopt(trees, beside && !winter ? { ...far, from: 0 } : far, cells)
++        yield
+       }
+-      trees.count = placed
+-      trees.castShadow = true
+-      trees.customDepthMaterial = this.foliage.shadowMaterial
+-      group.add(trees)
+-      yield
+-      const cells = yield* readSteps(trees, tileStreaming.treeBatch)
+-      this.trees.adopt(trees, this.foliage.farPlant(variant, winter), cells)
+-      yield
+     }
+     if (casters.length) group.userData.casters = packCasters(spacedCasters(casters))
+     if (this.shadeMaterial && shades.length) {
+@@ -1389,7 +1407,7 @@ export class Terrain {
+           (halfWidth + roadLayout.shoulder + 0.15 + vergeStart(s) + rng() ** 2.2 * (23 - widening))
+       const road = this.world.road(s, grassRoad)
+       const x = road.x + d
+-      if (keptClear(this.world, x, s)) continue
++      if (plantsBarred(this.world, x, s)) continue
+       if (patches && rng() > patchiness(this.world, x, s, patches)) continue
+       const roadsideDistance = Math.abs(roadDistance(this.world, x, s))
+       if (roadsideDistance < halfWidth + roadLayout.shoulder) continue
+diff --git a/src/game/thicket.ts b/src/game/thicket.ts
+index 0e6c915c..1d34f97e 100644
+--- a/src/game/thicket.ts
++++ b/src/game/thicket.ts
+@@ -1,6 +1,6 @@
+ import { fenceStretch, signSpots } from './fences'
+ import { latticeValue, smoothStep } from './field'
+-import { keptClear } from './garages'
++import { plantsBarred } from './garages'
+ import { parkedLayout, parkedStretch } from './parked'
+ import { roadCoordinates, roadPoint } from './road'
+ import { bushReach, clearOfRoad } from './road-clearance'
+@@ -174,7 +174,7 @@ export function* thicketSteps(
+   const place = (s: number, side: number, distance: number, plant: Plant) => {
+     if (s < start || s >= start + length) return
+     const point = roadPoint(world.road(s), s, side * distance)
+-    if (keptClear(world, point.x, point.s)) return
++    if (plantsBarred(world, point.x, point.s)) return
+     if (fenced(world, s, side, distance, plant.width, plant.height)) return
+     if (blocked(point.x, point.s, s, distance, plant)) return
+     const surface = world.surface(point.x, point.s)
+diff --git a/src/game/tunnel-hill.test.ts b/src/game/tunnel-hill.test.ts
+new file mode 100644
+index 00000000..9da8b55a
+--- /dev/null
++++ b/src/game/tunnel-hill.test.ts
+@@ -0,0 +1,89 @@
++import { expect, test } from 'bun:test'
++import {
++  type Crossing,
++  crossingClearing,
++  crossingLayout,
++  crossingsIn,
++  crossingWall,
++  plantClearing,
++} from './crossings'
++import { growthOf } from './cut-growth'
++import type { Landscape } from './landscapes'
++import { reachOf } from './reach'
++import { roadCoordinates, roadPoint } from './road'
++import { finished } from './steps'
++import { hillFernSteps, hillLayout, hillShrubSteps } from './tunnel-hill'
++import { defaults, World } from './world'
++
++const places: [Landscape, number, number][] = [['jungle', 226, 7800]]
++
++function mouthOf(landscape: Landscape, seed: number, near: number) {
++  const world = new World({ ...defaults, landscape, seed })
++  const site = crossingsIn(world, near, 200).find(({ kind }) => kind === 'tunnel')
++  if (!site) throw new Error(`No tunnel near ${near} in ${landscape}`)
++  return { world, site }
++}
++
++function shrubsOn(world: World, site: Crossing) {
++  const left = world.road(site.s).x - 128
++  return finished(hillShrubSteps(world, left, site.start - 40, 256, 0, false))
++}
++
++test('hill plants stand on the hill and never in the bore or on the wall', () => {
++  for (const [landscape, seed, near] of places) {
++    const { world, site } = mouthOf(landscape, seed, near)
++    const names = growthOf(world)?.plants.lip ?? []
++    const ferns = finished(hillFernSteps(world, names, site.start - 40, 256))
++    const shrubs = shrubsOn(world, site)
++    expect(shrubs.length).toBeGreaterThan(200)
++    expect(ferns.length).toBeGreaterThan(200)
++    const { back, crown } = crossingLayout.tunnel
++    for (const { x, s, ground = 0, slopeX = 0, slopeS = 0 } of [...shrubs, ...ferns]) {
++      const at = roadCoordinates(world, x, s)
++      expect(at.s).toBeGreaterThan(site.start + back)
++      expect(at.s).toBeLessThan(site.end - back)
++      if (Math.abs(at.distance) < crossingWall(world, site).offset)
++        expect(ground - at.road.y).toBeGreaterThan(crown)
++      expect(reachOf(slopeX, slopeS)).toBeLessThanOrEqual(hillLayout.steepest)
++    }
++  }
++})
++
++test('the forest keeps its tunnels as they were', () => {
++  const { world, site } = mouthOf('forest', 7, 17700)
++  expect(shrubsOn(world, site)).toEqual([])
++  for (let along = site.start - 40; along < site.end + 40; along += 7)
++    for (const away of [-45, -20, -12, -6, 0, 6, 12, 20, 45]) {
++      const { x, s } = roadPoint(world.road(along), along, away)
++      expect(plantClearing(world, x, s)).toBe(crossingClearing(world, x, s))
++    }
++})
++
++test('hill shrubs differ in size', () => {
++  for (const [landscape, seed, near] of places) {
++    const { world, site } = mouthOf(landscape, seed, near)
++    const tall = shrubsOn(world, site)
++      .map(({ height }) => height)
++      .sort((a, b) => a - b)
++    const at = (share: number) => tall[Math.floor(tall.length * share)] ?? 0
++    expect(at(0.9)).toBeGreaterThan(at(0.1) * 2.5)
++  }
++})
++
++test('plants come back beside the mouth but not on the road, at the wall or in the bore', () => {
++  for (const [landscape, seed, near] of places) {
++    const { world, site } = mouthOf(landscape, seed, near)
++    const barred = (along: number, away: number) => {
++      const { x, s } = roadPoint(world.road(along), along, away)
++      return plantClearing(world, x, s)
++    }
++    for (const side of [-1, 1]) {
++      expect(barred(site.start - 15, side * 12)).toBe(false)
++      expect(barred(site.start - 15, side * 5)).toBe(true)
++      expect(barred(site.start - 1, side * 12)).toBe(true)
++      expect(barred(site.start - 1, side * 20)).toBe(false)
++      expect(barred(site.s, side * 6)).toBe(true)
++      expect(barred(site.s, side * 14)).toBe(false)
++    }
++  }
++})
+diff --git a/src/game/tunnel-hill.ts b/src/game/tunnel-hill.ts
+new file mode 100644
+index 00000000..b0c44200
+--- /dev/null
++++ b/src/game/tunnel-hill.ts
+@@ -0,0 +1,191 @@
++import type { Boulder } from './boulders'
++import { type Crossing, crossingAt, crossingLayout, crossingsIn } from './crossings'
++import { latticeValue, smoothStep } from './field'
++import { landscapeProfiles } from './landscapes'
++import { reachOf } from './reach'
++import { roadCoordinates, roadPoint } from './road'
++import { shrubFormAt } from './shrub-forms'
++import type { Steps } from './steps'
++import type { OpenShrub } from './woodland'
++import { clamp, Draws, SurfaceSample, shoreHeight, type World } from './world'
++
++export const hillLayout = {
++  reach: 48,
++  behind: 0.8,
++  steepest: Math.tan((58 * Math.PI) / 180),
++  clump: 9,
++  shrub: { cell: 2.2, share: [0, 0.94], height: [0.6, 3.3], sunk: 0.12, thin: 2 },
++  fern: { cell: 1.7, share: [0.25, 0.8], reach: 34 },
++  mouth: { along: 30, across: 40 },
++} as const
++
++export function grownHill(world: Pick<World, 'settings'>) {
++  return crossingLayout.overgrown.includes(world.settings.landscape)
++}
++
++export function besideMouth(world: World, x: number, s: number) {
++  if (!grownHill(world)) return false
++  const { along, across } = hillLayout.mouth
++  if (crossingAt(world, s, along)?.kind !== 'tunnel') return false
++  return Math.abs(roadCoordinates(world, x, s).distance) < across
++}
++
++interface Seat {
++  x: number
++  s: number
++  room: number
++  clump: number
++  ground: number
++  slopeX: number
++  slopeS: number
++  draws: Draws
++}
++
++function hillsIn(world: World, start: number, length: number) {
++  return crossingsIn(world, start, length).filter(({ kind }) => kind === 'tunnel')
++}
++
++function* seatsOn(
++  world: World,
++  site: Crossing,
++  cell: number,
++  share: readonly [number, number],
++  reach: number,
++  from: number,
++  to: number,
++  salt: number,
++): Generator<Seat | null> {
++  const seed = world.shapeSeed + salt
++  const draws = new Draws()
++  const found = new SurfaceSample()
++  const { back } = crossingLayout.tunnel
++  const first = site.start + back + hillLayout.behind
++  const last = site.end - back - hillLayout.behind
++  for (let row = Math.floor(first / cell); row <= Math.ceil(last / cell); row++) {
++    yield null
++    for (let column = -Math.ceil(reach / cell); column <= reach / cell; column++) {
++      draws.restart(Math.imul(row, 40503) ^ Math.imul(column, 92821) ^ seed)
++      const along = (row + 0.5 + (draws.next() - 0.5) * 0.9) * cell
++      const away = (column + 0.5 + (draws.next() - 0.5) * 0.9) * cell
++      if (along < first || along > last) continue
++      const { x, s } = roadPoint(world.road(along), along, away)
++      if (s < from || s >= to) continue
++      const clump = smoothStep(
++        clamp(latticeClump(x / hillLayout.clump, s / hillLayout.clump, seed) * 2.6 + 0.45, 0, 1),
++      )
++      const edge = 1 - smoothStep(clamp((Math.abs(away) / reach - 0.7) / 0.3, 0, 1))
++      if (draws.next() > (share[0] + (share[1] - share[0]) * clump) * edge) continue
++      const surface = world.surface(x, s, Number.POSITIVE_INFINITY, found)
++      if (surface.height < shoreHeight + 0.5) continue
++      if (reachOf(surface.slopeX, surface.slopeS) > hillLayout.steepest) continue
++      yield {
++        x,
++        s,
++        clump,
++        room: Math.min(along - first, last - along) + hillLayout.behind,
++        ground: surface.height,
++        slopeX: surface.slopeX,
++        slopeS: surface.slopeS,
++        draws,
++      }
++    }
++  }
++}
++
++function latticeClump(across: number, along: number, seed: number) {
++  const column = Math.floor(across)
++  const row = Math.floor(along)
++  const u = smoothStep(across - column)
++  const v = smoothStep(along - row)
++  const near = latticeValue(column, row, seed) * (1 - u) + latticeValue(column + 1, row, seed) * u
++  const far =
++    latticeValue(column, row + 1, seed) * (1 - u) + latticeValue(column + 1, row + 1, seed) * u
++  return near * (1 - v) + far * v
++}
++
++export function* hillShrubSteps(
++  world: World,
++  left: number,
++  near: number,
++  size: number,
++  level: number,
++  light: boolean,
++): Steps<OpenShrub[]> {
++  const shrubs: OpenShrub[] = []
++  if (!grownHill(world)) return shrubs
++  const { cell, share, height, sunk, thin } = hillLayout.shrub
++  const spread = cell * thin ** Math.min(1, level + (light ? 1 : 0))
++  for (const site of hillsIn(world, near, size))
++    for (const seat of seatsOn(
++      world,
++      site,
++      spread,
++      share,
++      hillLayout.reach,
++      near,
++      near + size,
++      6101,
++    )) {
++      if (!seat) {
++        yield
++        continue
++      }
++      const { x, s, room, clump, draws } = seat
++      if (x < left || x >= left + size) continue
++      const form = shrubFormAt(x, s)
++      const tall =
++        Math.min(
++          height[0] + (draws.next() ** 1.8 * 0.7 + clump * 0.3) * (height[1] - height[0]),
++          room * 1.1,
++        ) * form.tall
++      shrubs.push({
++        variant: draws.next() < 0.5 ? 2 : 3,
++        x,
++        s,
++        ground: seat.ground - tall * sunk,
++        slopeX: seat.slopeX,
++        slopeS: seat.slopeS,
++        height: tall,
++        width: tall * (form.spread[0] + draws.next() * (form.spread[1] - form.spread[0])),
++        yaw: draws.next() * Math.PI,
++        shade: (0.8 + draws.next() * 0.26) * form.shade,
++      })
++    }
++  return shrubs
++}
++
++export function* hillFernSteps(
++  world: World,
++  names: readonly string[],
++  start: number,
++  length: number,
++): Steps<Boulder[]> {
++  const list: Boulder[] = []
++  if (!grownHill(world) || !names.length) return list
++  const kinds = landscapeProfiles[world.settings.landscape].kinds
++  const { cell, share, reach } = hillLayout.fern
++  for (const site of hillsIn(world, start, length))
++    for (const seat of seatsOn(world, site, cell, share, reach, start, start + length, 6203)) {
++      if (!seat) {
++        yield
++        continue
++      }
++      const { x, s, draws, ground, slopeX, slopeS } = seat
++      const kind = names[Math.floor(draws.next() * names.length)] ?? ''
++      const spec = kinds[kind]
++      if (!spec || spec.solid > 0) continue
++      list.push({
++        kind,
++        x,
++        s,
++        yaw: draws.next() * Math.PI * 2,
++        size: spec.size[0] + draws.next() * (spec.size[1] - spec.size[0]),
++        radius: 0,
++        rise: 0,
++        ground: ground - 0.05,
++        slopeX,
++        slopeS,
++      })
++    }
++  return list
++}
+diff --git a/src/game/tunnel-rock.test.ts b/src/game/tunnel-rock.test.ts
+new file mode 100644
+index 00000000..59fc0dbe
+--- /dev/null
++++ b/src/game/tunnel-rock.test.ts
+@@ -0,0 +1,39 @@
++import { afterAll, beforeAll, expect, test } from 'bun:test'
++import { crossingLayout } from './crossings'
++import { standInPage } from './far-probe'
++import { compiled, programsFor, spotsOf } from './ground-probe'
++import { landscapeIds } from './landscapes'
++import { tunnelGround } from './tunnel-rock'
++import { defaults } from './world'
++
++beforeAll(standInPage)
++
++afterAll(() => {
++  Reflect.deleteProperty(globalThis, 'document')
++})
++
++test('only overgrown landscapes cover the rock over their tunnels', () => {
++  for (const landscape of landscapeIds) {
++    const { shader } = compiled({ ...defaults, landscape })
++    expect([landscape, shader.fragmentShader.includes('hillFace')]).toEqual([
++      landscape,
++      crossingLayout.overgrown.includes(landscape),
++    ])
++  }
++})
++
++test('meadows, cuttings and open rock keep their ground', () => {
++  const settings = { ...defaults, landscape: 'jungle' as const }
++  for (const name of ['rock', 'meadow', 'verge', 'cut', 'shore', 'grove'] as const)
++    for (const spot of spotsOf(settings, name, 6, [20, 60, 140])) {
++      const own = (across: number, down: number) => ({
++        ...spot.own(across, down),
++        fieldRoadDistance: Math.min(250, spot.own(across, down).fieldRoadDistance as number),
++      })
++      expect(Number(programsFor('jungle').near.quad(own).values.hillFace)).toBe(0)
++    }
++})
++
++test('tunnel rock refuses a ground text it does not fit', () => {
++  expect(() => tunnelGround('void main() {}')).toThrow('Tunnel rock has no single place')
++})
+diff --git a/src/game/tunnel-rock.ts b/src/game/tunnel-rock.ts
+new file mode 100644
+index 00000000..51ddf2b0
+--- /dev/null
++++ b/src/game/tunnel-rock.ts
+@@ -0,0 +1,87 @@
++import { crossingLayout } from './crossings'
++import { cutLook } from './cut-look'
++import type { Landscape } from './landscapes'
++
++export const tunnelMark = 400
++
++export const tunnelRock = {
++  seen: [260, 380],
++  fill: 2,
++  cover: [0.36, 0.5],
++  relief: 34,
++  smooth: 0.75,
++  reach: [40, 110],
++} as const
++
++const vector = (values: readonly number[]) =>
++  `vec3(${values.map((value) => value.toFixed(4)).join(', ')})`
++
++function placed(text: string, from: string, to: string) {
++  if (text.split(from).length !== 2) throw new Error(`Tunnel rock has no single place for: ${from}`)
++  return text.replace(from, () => to)
++}
++
++export function tunnelGround(text: string) {
++  const { seen, fill, cover, relief, smooth, reach } = tunnelRock
++  const [dark, pale] = cutLook.wild.leaf
++  const line =
++    '  diffuseColor.rgb = mix(diffuseColor.rgb, rockColor * sampledDiffuseColor.rgb, rockBlend);'
++  const sampled = placed(
++    text,
++    'float sheerOn(',
++    `float hillAt(vec3 point, float side, float scale, vec2 offset) {
++  float front = sheerAt(point.xy * scale + offset, vec2(0.0));
++  float flank = sheerAt(point.zy * scale + offset, vec2(scale, 0.0));
++  return mix(front, flank, side);
++}
++float sheerOn(`,
++  )
++  const marked = placed(
++    sampled,
++    'float sheerFace = 0.0;',
++    `float hillFace = smoothstep(${seen[0].toFixed(1)}, ${seen[1].toFixed(1)}, fieldRoadDistance);
++float hillCover = 0.0;
++float sheerFace = 0.0;`,
++  )
++  const covered = placed(
++    marked,
++    line,
++    `${line}
++  if (hillFace > 0.0) {
++    float hillFar = 1.0 - smoothstep(${reach[0].toFixed(1)}, ${reach[1].toFixed(1)}, fieldReach);
++    float hillLump = hillAt(sheerPoint, sheerSide, 0.33, vec2(17.0, 83.0));
++    float hillBush = hillAt(sheerPoint, sheerSide, 1.3, vec2(49.0, 7.0));
++    float hillTuft = hillFar > 0.0 ? mix(0.5, hillAt(sheerPoint, sheerSide, 4.7, vec2(5.0, 67.0)), hillFar) : 0.5;
++    hillCover = smoothstep(${cover[0].toFixed(2)}, ${cover[1].toFixed(2)}, hillLump * 0.55 + hillBush * 0.3 + hillTuft * 0.15) * hillFace;
++    vec3 hillEarth = fieldSoil * (0.45 + hillTuft * 0.5 + hillBush * 0.4);
++    vec3 hillLeaf = mix(${vector(dark)}, ${vector(pale)}, clamp((hillBush - 0.5) * 1.3 + (hillTuft - 0.5) * 1.1 + 0.5, 0.0, 1.0)) * (0.75 + hillLump * 0.6) * (0.4 + sampledDiffuseColor.g);
++    diffuseColor.rgb = mix(diffuseColor.rgb, mix(hillEarth, hillLeaf, hillCover), hillFace * rockBlend);
++    sandRelief += 0.001;
++    if (hillFar > 0.0) sandRelief += (hillLump + hillBush * 0.7 + hillTuft * 0.3) * hillFar * hillFace * rockBlend * ${relief.toFixed(1)};
++  }`,
++  )
++  const smoothed = placed(
++    covered,
++    'normal = normalize(mix(normal, rockNormal, rockBlend * ',
++    `normal = normalize(mix(normal, rockNormal, rockBlend * (1.0 - hillFace * ${smooth.toFixed(2)}) * `,
++  )
++  return placed(
++    smoothed,
++    '#include <lights_fragment_end>',
++    `#include <lights_fragment_end>
++#if NUM_HEMI_LIGHTS > 0
++if (hillFace > 0.0) {
++  reflectedLight.indirectDiffuse += hillFace * rockBlend * ${fill.toFixed(2)} * hemisphereLights[0].skyColor * BRDF_Lambert(diffuseColor.rgb) * terrainLit.x;
++}
++#endif`,
++  )
++}
++
++export function dressTunnel(
++  landscape: Landscape,
++  shader: { fragmentShader: string },
++  software = false,
++) {
++  if (!software && crossingLayout.overgrown.includes(landscape))
++    shader.fragmentShader = tunnelGround(shader.fragmentShader)
++}
+diff --git a/src/game/woodland.ts b/src/game/woodland.ts
+index 23324cd3..621d6db1 100644
+--- a/src/game/woodland.ts
++++ b/src/game/woodland.ts
+@@ -1,5 +1,5 @@
+ import { acrossSpan, alongSpan, latticeValue, smoothStep } from './field'
+-import { keptClear } from './garages'
++import { keptClear, plantsBarred } from './garages'
+ import { landscapeProfiles } from './landscapes'
+ import { reachOf } from './reach'
+ import { bushReach, clearOfRoad, crownReach } from './road-clearance'
+@@ -351,7 +351,7 @@ export function* understorySteps(
+         draws.next() > clamp((profile.treeLine - surface.height) / 60, 0, 1)
+       )
+         continue
+-      if (besideSheer(world, x, s, surface.height) || keptClear(world, x, s)) continue
++      if (besideSheer(world, x, s, surface.height) || plantsBarred(world, x, s)) continue
+       const form = inside ? shrubFormAt(x, s) : shrubForms[0]
+       const height =
+         (inside
