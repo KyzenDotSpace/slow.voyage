@@ -1,4 +1,5 @@
 import { crossingsIn } from './crossings'
+import { cutAt, cutLayout } from './cut-face'
 import { farmsteadsBetween } from './farmsteads'
 import { garagesNear } from './garages'
 import { groundLayout } from './ground-grid'
@@ -41,13 +42,25 @@ export interface SweepPlan {
   turns: number
   perKind?: number
   notable?: boolean
+  cuts?: boolean
 }
 
 const standsFar = /^(farm|house|landmark)/
 const notableReach = 24000
 
+function firstCutTile(world: World) {
+  const { column } = cutLayout
+  const length = groundLayout.tileLength
+  for (let s = length * 1.5; s < notableReach; s += length)
+    for (const side of [-1, 1])
+      if ((cutAt(world, Math.round(s / column), side)?.column.presence ?? 0) >= 1)
+        return Math.floor(s / length)
+  throw new Error('No road cut found')
+}
+
 export function sweepTiles(world: World, plan: SweepPlan) {
   const length = groundLayout.tileLength
+  if (plan.cuts) return [firstCutTile(world)]
   const last = Math.floor(plan.metres / length)
   const tiles = new Set<number>()
   for (let id = Math.ceil(plan.every / 2); id < last; id += plan.every) tiles.add(id)
@@ -123,7 +136,9 @@ export async function sweepLandscape(landscape: Landscape, plan: SweepPlan) {
     const sweep = new SolidSweep(world, beside, tile)
     const reached = tile.things.filter(
       (thing) =>
-        thing.solid.length && (thing.away <= drawnLayout.corridor || standsFar.test(thing.kind)),
+        thing.solid.length &&
+        (!plan.cuts || thing.kind === 'cut rock') &&
+        (thing.away <= drawnLayout.corridor || standsFar.test(thing.kind)),
     )
     for (const [index, thing] of chosen(reached, plan.perKind).entries()) {
       const known = counts[thing.kind] ?? { things: 0, missed: 0 }
@@ -159,11 +174,12 @@ export async function sweepLandscape(landscape: Landscape, plan: SweepPlan) {
 }
 
 export const sampledSweep = { metres: 6000, every: 20, turns: 1, perKind: 1, notable: true }
+export const cutSweep = { metres: 0, every: 20, turns: 1, perKind: 6, cuts: true }
 
-export async function sampleLandscape(landscape: Landscape) {
+export async function sampleLandscape(landscape: Landscape, plan: SweepPlan = sampledSweep) {
   const restore = headless()
   try {
-    return await sweepLandscape(landscape, sampledSweep)
+    return await sweepLandscape(landscape, plan)
   } finally {
     restore()
   }

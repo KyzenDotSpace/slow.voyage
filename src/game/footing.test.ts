@@ -249,17 +249,22 @@ test.each(worlds.map((world) => [world.settings.landscape, world] as const))(
     const point = new THREE.Vector3()
     const pose = new THREE.Matrix4()
     const faults: string[] = []
-    const check = (boulder: Boulder, matrix: THREE.Matrix4) => {
+    let onFaces = 0
+    const check = (boulder: Boulder, matrix: THREE.Matrix4, onFace = false) => {
       const kind = kinds[boulder.kind]
       const model = kind && internal.models.get(kind)
       if (!model) return
+      const { ground: level = 0, slopeX = 0, slopeS = 0 } = boulder
+      const face = (x: number, s: number) =>
+        level + (x - boulder.x) * slopeX + (s - boulder.s) * slopeS
+      const under = onFace ? face : ground
       let gap = Number.NEGATIVE_INFINITY
       for (const { x, y, z } of underside(model)) {
         point.set(x, y + model.base, z).applyMatrix4(matrix)
-        gap = Math.max(gap, point.y - ground(point.x, -point.z))
+        gap = Math.max(gap, point.y - under(point.x, -point.z))
       }
       point.set(0, model.base + model.height, 0).applyMatrix4(matrix)
-      const shown = point.y - ground(boulder.x, boulder.s)
+      const shown = point.y - under(boulder.x, boulder.s)
       const swallowed = shown < 0.05 * boulder.size + 0.05
       if (gap > floating && !swallowed)
         faults.push(`${boulder.kind} ${gap.toFixed(2)} at ${boulder.s.toFixed(0)}`)
@@ -276,8 +281,14 @@ test.each(worlds.map((world) => [world.settings.landscape, world] as const))(
       ]) {
         const kind = kinds[boulder.kind]
         const model = kind && internal.models.get(kind)
+        const onFace = boulder.ground !== undefined
+        if (onFace) onFaces++
         if (model)
-          check(boulder, internal.placed(boulder, model, stoneSeat(boulder, landscape, ground), 0))
+          check(
+            boulder,
+            internal.placed(boulder, model, stoneSeat(boulder, landscape, ground), 0),
+            onFace,
+          )
       }
     }
     for (let near = 0; near < 2048; near += 256)
@@ -291,6 +302,7 @@ test.each(worlds.map((world) => [world.settings.landscape, world] as const))(
         }
       }
     expect(faults).toEqual([])
+    expect(onFaces > 0).toBe(landscape === 'forest' || landscape === 'jungle')
   },
 )
 
@@ -324,7 +336,7 @@ test('rail posts and kerb stones reach the ground beside the road', () => {
     for (let tile = 0; tile < tiles; tile++) {
       const start = tile * length
       const uprights = guardRails(world, start, length).filter(
-        (part) => part.index?.count === 36 && part.getAttribute('position').count === 24,
+        (part) => part.index?.count === 54 && part.getAttribute('position').count === 24,
       )
       for (const part of [...uprights, ...kerbs(world, start, length).stones]) {
         checked++

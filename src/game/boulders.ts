@@ -498,10 +498,11 @@ export function stoneSeat(
   landscape: Landscape,
   ground: (x: number, s: number) => number,
 ): StoneSeat {
+  const rock = Boolean(landscapeProfiles[landscape].kinds[boulder.kind]?.rock)
+  if (boulder.ground !== undefined) return farSeat(boulder, rock)
   const { x, s, size } = boulder
   const centre = ground(x, s)
-  if (landscapeProfiles[landscape].kinds[boulder.kind]?.rock)
-    return { ground: centre, slope: null, ring: ringUnder(x, s, size, ground) }
+  if (rock) return { ground: centre, slope: null, ring: ringUnder(x, s, size, ground) }
   const { reach } = plantLean
   const east = ground(x + reach, s)
   const north = ground(x, s + reach)
