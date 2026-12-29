@@ -1,6 +1,7 @@
 import { type CarState, carFlags } from '../rooms/car-frame'
 import type { Shock } from '../rooms/hit-frame'
 import { push, velocityOf } from './friend-crash'
+import { tumble } from './rollover'
 import { angleDifference, clamp } from './world'
 
 export const friendMotion = { reach: 0.6, settle: 9, snap: 25, answer: 0.1, forget: 1 } as const
@@ -30,7 +31,8 @@ function carry(pose: FriendPose, seconds: number) {
   const slid = pose.lateralSpeed * seconds
   pose.x += Math.cos(heading) * slid - Math.sin(heading) * travelled
   pose.s += Math.cos(heading) * travelled + Math.sin(heading) * slid
-  pose.y += Math.tan(pose.pitch) * travelled
+  if (Math.max(Math.abs(pose.pitch), Math.abs(pose.roll)) < tumble.level)
+    pose.y += Math.tan(pose.pitch) * travelled
   pose.yaw += pose.yawRate * seconds
   pose.speed = speed + accel * pulled
 }
@@ -109,9 +111,10 @@ export class FriendMotion {
     shown.accel = 0
     carry(shown, dt)
     const share = 1 - Math.exp(-friendMotion.settle * dt)
-    for (const field of ['x', 's', 'y', 'pitch', 'roll', 'steering'] as const)
+    for (const field of ['x', 's', 'y', 'pitch', 'steering'] as const)
       shown[field] += (aim[field] - shown[field]) * share
-    shown.yaw += angleDifference(aim.yaw, shown.yaw) * share
+    for (const field of ['yaw', 'roll'] as const)
+      shown[field] += angleDifference(aim[field], shown[field]) * share
   }
 
   private shoved(now: number) {
