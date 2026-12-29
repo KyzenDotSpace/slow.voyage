@@ -65,6 +65,7 @@ export interface Obstacle {
   glances: boolean
   mass?: number
   top?: number
+  around?: boolean
 }
 
 export const footprints: Record<Vehicle, Footprint> = {
@@ -416,6 +417,67 @@ export function separate(pose: { x: number; s: number }, obstacles: readonly Obs
   }
 }
 
+export const freeing = { slower: 2, after: 0.25 } as const
+
+export interface WayOut {
+  side: number
+  x: number
+  s: number
+  length: number
+}
+
+export function wayOut(
+  pose: Pose,
+  footprint: Footprint,
+  obstacles: readonly Obstacle[],
+  trunks: readonly Trunk[],
+  kept: WayOut | null,
+): WayOut | null {
+  const cos = Math.cos(pose.yaw),
+    sin = Math.sin(pose.yaw)
+  const { front, rear, halfWidth } = footprint
+  const firm = obstacles.filter(
+    ({ around, material, penetration }) =>
+      !around && (material !== 'rock' || penetration >= terrainBounds.slide),
+  )
+  let way: WayOut | null = null
+  const sides = [
+    [1, 0, halfWidth, halfWidth],
+    [-1, 0, halfWidth, halfWidth],
+    [0, 1, front, rear],
+    [0, -1, rear, front],
+  ] as const
+  for (const [side, [right, forward, lead, trail]] of sides.entries()) {
+    const x = right * cos - forward * sin
+    const s = right * sin + forward * cos
+    const blocked = firm.some(
+      ({ material, normalX, normalS }) =>
+        !(side === kept?.side && material === 'rock') && x * normalX + s * normalS > 0.5,
+    )
+    if (blocked) continue
+    const stretches: { from: number; to: number }[] = []
+    for (const trunk of trunks) {
+      const dx = trunk.x - pose.x,
+        ds = trunk.s - pose.s
+      const across = dx * cos + ds * sin
+      const along = -dx * sin + ds * cos
+      const beside = right
+        ? Math.max(0, along - front, -rear - along)
+        : Math.max(0, Math.abs(across) - halfWidth)
+      if (beside >= trunk.radius) continue
+      const half = Math.sqrt(trunk.radius ** 2 - beside ** 2)
+      const ahead = right * across + forward * along
+      stretches.push({ from: ahead - half - lead, to: ahead + half + trail })
+    }
+    stretches.sort((a, b) => a.from - b.from)
+    let length = 0
+    for (const { from, to } of stretches) if (from <= length) length = Math.max(length, to)
+    if (side === kept?.side && kept.length > 0) length = Math.min(length, kept.length)
+    if (!way || length < way.length) way = { side, x, s, length }
+  }
+  return way
+}
+
 export const boxSolidity = { radius: 0.35, pitch: 0.55 } as const
 
 export function boxCircles(width: number, depth: number, x = 0, z = 0) {
@@ -526,6 +588,7 @@ export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): O
     glances: false,
     mass: trunk.mass,
     top: trunk.top,
+    around: true,
   }
 }
 
@@ -598,7 +661,15 @@ export function fenceObstacle(pose: Pose, footprint: Footprint, span: FenceSpan)
     penetration = Math.max(penetration, Math.min(depth, push))
   }
   if (!contacts) return null
-  return { material: span.material, contacts, penetration, normalX, normalS, glances: true }
+  return {
+    material: span.material,
+    contacts,
+    penetration,
+    normalX,
+    normalS,
+    glances: true,
+    around: true,
+  }
 }
 
 export const fenceSampling = { pitch: 0.7, pad: 0.12 }
