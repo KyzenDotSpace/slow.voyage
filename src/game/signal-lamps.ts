@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import type { BrakeType } from './brakes'
 import { lampKind, rampLamp } from './lamp-glow'
 import { lensSpots } from './lamp-glows'
+import { matte } from './matte'
 import type { VehicleModel } from './model'
-import { reflectSkyline } from './skyline'
 
 export const signalLook = {
   turn: { glass: '#c0540a', light: '#ff7a10', level: 7 },
@@ -163,8 +163,7 @@ function lens(look: { glass: string; light: string }) {
     emissive: look.light,
     emissiveIntensity: 0,
   })
-  reflectSkyline(material, 1.2, 0.08)
-  return material
+  return matte(material)
 }
 
 export class SignalLamps {

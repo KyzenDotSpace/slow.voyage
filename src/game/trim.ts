@@ -14,9 +14,9 @@ const surface: Record<
 > = {
   leather: { roughness: 0.55, metalness: 0, tile: 0.07, relief: 0.22 },
   suede: { roughness: 1, metalness: 0, tile: 0.09, relief: 0.6 },
-  carbon: { roughness: 0.28, metalness: 0.25, tile: 0.07, relief: 0.6 },
-  wood: { roughness: 0.22, metalness: 0, tile: 0.6, relief: 0.6 },
-  brushed: { roughness: 0.34, metalness: 0.85, tile: 0.35, relief: 0.6 },
+  carbon: { roughness: 0.72, metalness: 0.25, tile: 0.07, relief: 0.6 },
+  wood: { roughness: 0.72, metalness: 0, tile: 0.6, relief: 0.6 },
+  brushed: { roughness: 0.72, metalness: 0.85, tile: 0.35, relief: 0.6 },
   plastic: { roughness: 0.82, metalness: 0, tile: 0.1, relief: 0.6 },
   woven: { roughness: 1, metalness: 0, tile: 0.064, relief: 0.5 },
 }
@@ -36,10 +36,7 @@ export function trimMaterial(finish: TrimFinish, glow: number, side: THREE.Side 
     emissiveIntensity: glow * glowShare(finish.color),
     side,
   }
-  const material =
-    finish.grain === 'carbon' || finish.grain === 'wood'
-      ? new THREE.MeshPhysicalMaterial({ ...shared, clearcoat: 1, clearcoatRoughness: 0.08 })
-      : new THREE.MeshStandardMaterial(shared)
+  const material = new THREE.MeshStandardMaterial(shared)
   material.userData.tile = look.tile
   material.userData.glowShare = glowShare(finish.color)
   return material

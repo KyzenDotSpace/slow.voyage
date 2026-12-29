@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { contactShade } from './contact-shadow'
 import type { Landscape } from './landscapes'
+import { matteLook } from './matte'
 import { reflectSkyline } from './skyline'
 import type { PaintFinish } from './traffic-fleet'
 import { clamp } from './world'
@@ -502,8 +503,6 @@ float trafficTail = mod(trafficWhole.x, 64.0) / 63.0;
 float trafficHead = floor(trafficWhole.x / 64.0) / 63.0;
 float trafficRough = trafficSurface.z;
 float trafficMetal = trafficSurface.w;
-float trafficCoat = 0.0;
-float trafficFloor = 0.045;
 float trafficClear = 0.0;
 vec3 trafficThrough = vec3(0.0);
 float trafficGrain = skylineNoise(vec2(trafficSpot.z + trafficSpot.x * 0.8, trafficSpot.y * 1.4) * 5.0 + trafficTrait.g) * 0.65 + skylineNoise(vec2(trafficSpot.z - trafficSpot.x, trafficSpot.y) * 21.0 + trafficTrait.g) * 0.35;
@@ -516,12 +515,9 @@ if (trafficKind < 0.5) {
     trafficRough = mix(0.34, 0.36, trafficFlake);
     trafficMetal = 0.35 * trafficFlake;
     diffuseColor.rgb *= mix(1.0, 0.72 + 0.5 * trafficFacing, trafficFlake);
-    trafficCoat = 1.15 * smoothstep(0.1, 0.5, trafficSurface.x);
-    trafficFloor = 0.08;
   } else {
     diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.012));
     trafficRough = max(trafficRough, 0.5);
-    trafficCoat = trafficSurface.z < 0.6 ? 0.22 : 0.0;
   }
 } else if (trafficKind < 1.5) {
   float belt = vColor.r * ${cabinRange.height.toFixed(2)};
@@ -584,8 +580,6 @@ if (trafficKind < 0.5) {
   trafficThrough = mix(skylineGround, skylineHorizon, smoothstep(-0.08, 0.02, way.y)) * skylineStrength * 0.15 * open * (1.0 - solid);
   trafficRough = 0.06;
   trafficMetal = 0.0;
-  trafficCoat = 1.5;
-  trafficFloor = 0.075;
   trafficClear = 1.0;
   trafficSoil *= 0.4;
 } else if (trafficKind < 2.5) {
@@ -608,14 +602,11 @@ if (trafficKind < 0.5) {
   ground *= 0.35 + 0.65 * smoothstep(0.03, 0.07, min(rim.x, rim.y));
   diffuseColor.rgb = mix(ground, vec3(0.012), ink);
   trafficRough = 0.42;
-  trafficCoat = 0.3;
   trafficSoil *= 0.7;
 } else if (trafficKind < 4.5) {
   trafficRough = 0.12;
   trafficMetal = trafficKind < 3.5 ? 0.45 : 0.1;
   diffuseColor.rgb = trafficKind < 3.5 ? diffuseColor.rgb * 1.4 + 0.05 : max(diffuseColor.rgb, vec3(0.09, 0.003, 0.002));
-  trafficCoat = 1.2;
-  trafficFloor = 0.06;
   trafficSoil *= 0.5;
 } else if (trafficKind < 5.5) {
   diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.017)) * (0.85 + 0.5 * trafficGrain);
@@ -628,13 +619,9 @@ if (trafficKind < 0.5) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.105, 0.11) * (0.45 + 0.9 * smoothstep(0.04, 0.24, out2)), 0.92 * turned);
   trafficRough = 0.3;
   trafficMetal = 0.7;
-  trafficCoat = 0.5;
-  trafficFloor = 0.32;
   trafficSoil = 0.12 + 0.12 * trafficGrain;
 } else {
   trafficRough = 0.16;
-  trafficCoat = 1.0;
-  trafficFloor = 0.5;
   trafficSoil *= 0.6;
 }
 vec3 trafficMud = trafficDust * mix(1.0, 0.45, trafficWet);
@@ -643,7 +630,6 @@ diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.0));
 trafficThrough *= 1.0 - trafficSoil;
 trafficMetal = clamp(trafficMetal * (1.0 - trafficSoil), 0.0, 1.0);
 trafficRough = mix(trafficRough, mix(0.95, 0.45, trafficWet), trafficSoil);
-trafficCoat *= 1.0 - trafficSoil * mix(0.95, 0.6, trafficWet);
 `
 
 const lookNormal = `
@@ -757,12 +743,12 @@ export function trafficMaterial() {
     fragment = swap(
       fragment,
       '#include <roughnessmap_fragment>',
-      '#include <roughnessmap_fragment>\nroughnessFactor = max(0.05, trafficRough);',
+      `#include <roughnessmap_fragment>\nroughnessFactor = max(${matteLook.roughness.toFixed(2)}, trafficRough);`,
     )
     fragment = swap(
       fragment,
       '#include <metalnessmap_fragment>',
-      '#include <metalnessmap_fragment>\nmetalnessFactor = trafficMetal;',
+      `#include <metalnessmap_fragment>\nmetalnessFactor = trafficMetal;`,
     )
     fragment = swap(
       fragment,
@@ -780,21 +766,7 @@ export function trafficMaterial() {
       `#include <emissivemap_fragment>${lookLight}`,
     )
   }
-  reflectSkyline(material, 1, 0.045)
-  const mirrored = material.onBeforeCompile
-  material.onBeforeCompile = function (shader, renderer) {
-    mirrored.call(this, shader, renderer)
-    const fragment = swap(
-      shader.fragmentShader,
-      'float skylineGlance = skylineFloor + (1.0 - skylineFloor)',
-      'float skylineGlance = trafficFloor + (1.0 - trafficFloor)',
-    )
-    shader.fragmentShader = swap(
-      fragment,
-      '* skylineStrength * skylineGain;',
-      '* skylineStrength * skylineGain * trafficCoat;',
-    )
-  }
+  reflectSkyline(material, 0)
   material.customProgramCacheKey = () => 'traffic-body'
   return { material, uniforms }
 }

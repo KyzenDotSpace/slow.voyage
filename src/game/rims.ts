@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { matte } from './matte'
 import { type RimFinish, rimFinishLooks, type WheelStyle } from './styling'
 
 type FittedStyle = Exclude<WheelStyle, 'factory'>
@@ -238,20 +239,18 @@ export function rimParts(style: FittedStyle): RimParts {
 
 export function rimMaterial(finish: RimFinish) {
   const look = rimFinishLooks[finish]
-  return new THREE.MeshStandardMaterial({
-    color: look.color,
-    metalness: look.metalness,
-    roughness: look.roughness,
-    envMapIntensity: 1.2,
-  })
+  return matte(
+    new THREE.MeshStandardMaterial({
+      color: look.color,
+      metalness: look.metalness,
+      roughness: look.roughness,
+    }),
+  )
 }
 
-export const rimShade = new THREE.MeshStandardMaterial({
-  color: '#3d4145',
-  roughness: 0.55,
-  metalness: 0.6,
-  side: THREE.DoubleSide,
-})
+export const rimShade = matte(
+  new THREE.MeshStandardMaterial({ color: '#3d4145', metalness: 0.6, side: THREE.DoubleSide }),
+)
 
 export interface TyreFit {
   inner: number

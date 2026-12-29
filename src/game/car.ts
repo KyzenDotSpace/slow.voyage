@@ -9,9 +9,9 @@ import { carEndNormal, carFrontDepth, carRearDepth, carSurface, createCarBody } 
 import { createCarCabin } from './car-cabin'
 import { createCarWheel } from './car-wheel'
 import { doorGlassMaterial } from './door-glass'
+import { matte } from './matte'
 import { batchMeshes } from './mesh-batch'
 import { createPaint } from './paint'
-import { glassFace, reflectSkyline } from './skyline'
 import { subdividePlanarSurface } from './surface-subdivide'
 import type { WheelState } from './suspension'
 import { tireDimensions } from './tire-dimensions'
@@ -57,23 +57,23 @@ export class CarModel {
       color: '#3a3f44',
       metalness: 0.2,
       roughness: 0.06,
-      clearcoat: 1,
-      clearcoatRoughness: 0.04,
       envMapIntensity: 1.3,
       side: THREE.DoubleSide,
     })
     glass.userData.glass = true
-    reflectSkyline(glass, 1, glassFace.solid)
+    matte(glass)
     const black = new THREE.MeshStandardMaterial({ color: '#222724', roughness: 0.7 })
     const upholstery = new THREE.MeshStandardMaterial({ color: '#463e34', roughness: 0.94 })
     upholstery.name = 'seat'
     const diffuser = new THREE.MeshStandardMaterial({ color: '#303432', roughness: 0.88 })
-    const chrome = new THREE.MeshStandardMaterial({
-      color: '#bec5c0',
-      metalness: 1,
-      roughness: 0.16,
-      envMapIntensity: 1.4,
-    })
+    const chrome = matte(
+      new THREE.MeshStandardMaterial({
+        color: '#bec5c0',
+        metalness: 1,
+        roughness: 0.16,
+        envMapIntensity: 1.4,
+      }),
+    )
     const tire = new THREE.MeshStandardMaterial({ color: '#232422', roughness: 0.95 })
     tire.name = 'tyre'
     const wheelWell = new THREE.MeshStandardMaterial({

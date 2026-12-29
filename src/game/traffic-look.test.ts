@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { contactShade } from './contact-shadow'
 import { headBeam, lowBeam } from './lamps'
 import { landscapeIds } from './landscapes'
+import { matteLook } from './matte'
 import { readBody } from './traffic'
 import { trafficModels, trafficPaints } from './traffic-fleet'
 import {
@@ -213,7 +214,7 @@ test('the contact shadow is darkest under the tyres and gone at the edge of its 
   }
 })
 
-test('one shader program covers every surface and mirrors the sky', () => {
+test('one shader program covers every surface and none of them mirrors the sky', () => {
   const { material, uniforms } = trafficMaterial()
   const shader = {
     uniforms: {} as Record<string, THREE.IUniform>,
@@ -227,8 +228,8 @@ test('one shader program covers every surface and mirrors the sky', () => {
   expect(material.customProgramCacheKey()).toBe('traffic-body')
   expect(Object.keys(material.defines ?? {})).toEqual(['STANDARD'])
   for (const name of Object.keys(uniforms)) expect(shader.uniforms[name]).toBeDefined()
-  expect(shader.fragmentShader).toContain('* skylineGain * trafficCoat;')
-  expect(shader.fragmentShader).toContain('trafficFloor + (1.0 - trafficFloor)')
+  expect(shader.uniforms.skylineGain?.value).toBe(0)
+  expect(shader.fragmentShader).toContain(`roughnessFactor = max(${matteLook.roughness}`)
   expect(shader.fragmentShader).not.toContain('//')
   const lit = shader.fragmentShader.indexOf('<lights_fragment_begin>')
   for (const guard of [

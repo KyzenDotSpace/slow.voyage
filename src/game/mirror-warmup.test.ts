@@ -167,7 +167,7 @@ test('a shader that never links stops holding other work back after the grace ti
   run.warmth.drop()
 })
 
-test('only surfaces that show the mirror are compiled, each once, without their lights or children', () => {
+test('only mirror glass shows the live mirror and is compiled, each pane once, without their lights or children', () => {
   const paint = new THREE.MeshPhysicalMaterial()
   const chrome = new THREE.MeshStandardMaterial({ metalness: 1 })
   const window = new THREE.MeshStandardMaterial({ transparent: true })
@@ -176,30 +176,30 @@ test('only surfaces that show the mirror are compiled, each once, without their 
   pane.userData.sky = true
   const cloth = new THREE.MeshStandardMaterial({ metalness: 0.1 })
   expect([paint, chrome, window, lens, pane, cloth].map(mirrorsLive)).toEqual([
-    true,
-    true,
-    true,
-    true,
+    false,
+    false,
+    false,
+    false,
     true,
     false,
   ])
   const shape = new THREE.BoxGeometry()
   const car = new THREE.Group()
-  const body = new THREE.Mesh(shape, [paint, chrome])
-  const badge = new THREE.InstancedMesh(shape, chrome, 2)
+  const body = new THREE.Mesh(shape, [paint, pane])
+  const badge = new THREE.InstancedMesh(shape, pane, 2)
   body.add(badge, new THREE.SpotLight())
   car.add(body, new THREE.Mesh(shape, cloth))
   const parts = reflectiveParts(car)
-  expect([...parts.keys()]).toEqual([paint, chrome])
+  expect([...parts.keys()]).toEqual([pane])
   const drawn: THREE.Object3D[] = []
   for (const group of parts.values()) group.traverse((part) => drawn.push(part))
   expect(drawn.some((part) => part instanceof THREE.Light)).toBe(false)
-  const [onBody, onBadge] = (parts.get(chrome)?.children ?? []) as THREE.Mesh[]
-  expect(onBody?.material).toBe(chrome)
+  const [onBody, onBadge] = (parts.get(pane)?.children ?? []) as THREE.Mesh[]
+  expect(onBody?.material).toBe(pane)
   expect(onBody?.geometry).toBe(shape)
   expect(onBadge).toBeInstanceOf(THREE.InstancedMesh)
   expect(body.children).toHaveLength(2)
-  expect(body.material).toEqual([paint, chrome])
+  expect(body.material).toEqual([paint, pane])
   expect(badge.parent).toBe(body)
 })
 

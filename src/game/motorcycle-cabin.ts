@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { barGeometry, bikeCockpits } from './bike-cockpits'
 import type { CockpitReading } from './car-cockpit'
 import { gearLabel } from './car-cockpit'
+import { doorGlassMaterial } from './door-glass'
 import {
   createBarGauge,
   createDial,
@@ -14,6 +15,7 @@ import {
   speedMaximum,
   textGeometry,
 } from './gauges'
+import { matte } from './matte'
 import { batchMeshes } from './mesh-batch'
 import { bikes } from './motorcycles'
 import type { Settings } from './world'
@@ -49,28 +51,34 @@ export function createMotorcycleCabin(
   group.name = 'saddle'
   group.visible = false
   const theme = createInstrumentMaterials(instrumentPalettes[style.palette])
-  const chrome = new THREE.MeshStandardMaterial({
-    color: '#d6dbdd',
-    metalness: 1,
-    roughness: 0.16,
-  })
+  const chrome = matte(
+    new THREE.MeshStandardMaterial({
+      color: '#d6dbdd',
+      metalness: 1,
+      roughness: 0.16,
+    }),
+  )
   const black = new THREE.MeshStandardMaterial({ color: '#111213', roughness: 0.55 })
-  const satin = new THREE.MeshStandardMaterial({
-    color: '#8a9094',
-    metalness: 0.6,
-    roughness: 0.5,
-  })
+  const satin = matte(
+    new THREE.MeshStandardMaterial({
+      color: '#8a9094',
+      metalness: 0.6,
+      roughness: 0.5,
+    }),
+  )
   const rubber = new THREE.MeshStandardMaterial({ color: '#191a1b', roughness: 0.95 })
-  const mirror = new THREE.MeshStandardMaterial({ color: '#aab4bb', metalness: 1, roughness: 0.04 })
-  const tint = new THREE.MeshStandardMaterial({
-    color: '#1b2328',
-    roughness: 0.05,
-    metalness: 0.3,
-    transparent: true,
-    opacity: 0.42,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  })
+  const mirror = doorGlassMaterial()
+  const tint = matte(
+    new THREE.MeshStandardMaterial({
+      color: '#1b2328',
+      roughness: 0.05,
+      metalness: 0.3,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  )
   const materials: THREE.Material[] = [
     chrome,
     satin,

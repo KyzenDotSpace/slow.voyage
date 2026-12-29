@@ -35,7 +35,7 @@ import {
   thickenAir,
 } from './cinema'
 import { cloudShade, setCloudSky } from './cloud-shade'
-import { coachworkFor, dressVehicle, grandTourer } from './coachwork'
+import { coachworkFor, dressVehicle } from './coachwork'
 import type { Trunk } from './collision'
 import {
   contactPatch,
@@ -161,7 +161,7 @@ import {
 import { bikeLooks, bikeUrl } from './motorcycle'
 import { MouseControls } from './mouse'
 import { nextOrigin, originAlong, originLayout, originSteps, worldZ } from './origin'
-import { finishPaint, layerPaint, paintFinish } from './paint'
+import { finishPaint, paintFinish } from './paint'
 import { CarPhysics, type Input, type Telemetry } from './physics'
 import { Pilot } from './pilot'
 import { Precipitation } from './precipitation'
@@ -2253,11 +2253,6 @@ export class RoadEngine {
     )
   }
   reflect(group: THREE.Object3D, environment: THREE.Texture | null, live = this.liveMirror) {
-    const stale = this.mirror?.glossy ?? null
-    const level = live ? 1 : this.atmosphere.level
-    const share = live ? (this.warmth?.share ?? 1) : 0
-    const fallback = this.warmth?.fallback ?? 1
-    const rested = lightBalance.environment * this.atmosphere.level
     group.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       const materials = Array.isArray(object.material) ? object.material : [object.material]
@@ -2267,28 +2262,11 @@ export class RoadEngine {
           if (material instanceof THREE.MeshStandardMaterial)
             showMirror(material, live, environment, this.lampDim)
         } else if (material instanceof THREE.MeshPhysicalMaterial) {
-          material.envMap = live ?? environment
+          material.envMap = environment
           const base: number = material.userData.envBase ?? material.envMapIntensity
           material.userData.envBase = base
-          material.envMapIntensity =
-            base * level * (material.transparent ? (live ? share : fallback) : 1)
-        } else if (
-          live &&
-          material instanceof THREE.MeshStandardMaterial &&
-          (material.metalness >= 0.5 || material.transparent || /^lens/.test(material.name))
-        ) {
-          material.envMap = live
-          material.envMapIntensity = THREE.MathUtils.lerp(
-            rested,
-            material.transparent ? 1.6 : 1,
-            share,
-          )
-        } else if (
-          !live &&
-          material instanceof THREE.MeshStandardMaterial &&
-          material.envMap === stale
-        )
-          material.envMap = null
+          material.envMapIntensity = base * this.atmosphere.level
+        }
       }
     })
   }
@@ -3286,15 +3264,10 @@ export class RoadEngine {
       Math.min(elapsed, 0.25),
     )
     if (this.rendered) this.turnMirror(time / 1000)
-    const live = this.warmth?.share ?? 0
-    const mix = THREE.MathUtils.lerp
-    this.car.body.envMapIntensity = mix(
-      this.shadedPaint(cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase),
-      layerPaint(this.car.body, grandTourer(this.settings) ? live : 0),
-      live,
+    this.car.body.envMapIntensity = this.shadedPaint(
+      cameraMode === 'cockpit' ? paintFinish.bonnet : paintFinish.chase,
     )
-    skyline.strength.value =
-      mix(cameraMode === 'cockpit' ? 0.3 : 0.38, paintFinish.liveSkyline, live) * this.skyOpen
+    skyline.strength.value = 0.38 * this.skyOpen
     this.view.motion = this.settings.motion === 'calm' ? 0 : 1
     this.view.controllerLook(this.controllerLook, cameraMode, dt)
     this.view.impact = p.impact

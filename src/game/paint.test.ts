@@ -1,17 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import {
-  createPaint,
-  finishPaint,
-  layerPaint,
-  paintFinish,
-  paintKind,
-  paintLayers,
-  paintLooks,
-  paintTone,
-  tintPaint,
-} from './paint'
+import { matte, matteLook } from './matte'
+import { createPaint, paintTone, tintPaint } from './paint'
 import { probeBand, probeDetail, probeDue, probeFace } from './reflection-probe'
+import { skylineShare } from './skyline'
 
 describe('paint', () => {
   test('paint is toned below full saturation and never to a dead channel', () => {
@@ -34,63 +26,24 @@ describe('paint', () => {
     expect(green.g).toBeGreaterThan(green.b)
   })
 
-  test('gloss finishes sit under a hard clearcoat and matte paint does not', () => {
-    for (const kind of ['solid', 'metallic', 'pearl'] as const) {
-      expect(paintLooks[kind].clearcoat).toBe(1)
-      expect(paintLooks[kind].clearcoatRoughness).toBeLessThan(0.08)
+  test('every paint is matte, whatever its colour', () => {
+    for (const color of ['#c81e1e', '#9a9c9e', '#f8f8f8', '#0a0a0b']) {
+      const paint = createPaint(color)
+      expect(paint.roughness).toBe(matteLook.roughness)
+      expect(paint.metalness).toBe(0)
+      expect(skylineShare(paint)).toBeNull()
     }
-    expect(paintLooks.matte.clearcoat).toBeLessThan(0.3)
-    expect(paintLooks.matte.roughness).toBeGreaterThan(paintLooks.metallic.roughness)
-    expect(paintFinish.live).toBeGreaterThan(paintFinish.chase)
   })
 
-  test('the deep finish sharpens one paint and leaves every other paint alone', () => {
-    const chosen = createPaint('#a3211b')
-    const other = createPaint('#a3211b')
-    const uniforms = (paint: THREE.MeshPhysicalMaterial) => {
-      const shader = {
-        uniforms: {} as Record<string, THREE.IUniform>,
-        vertexShader: THREE.ShaderLib.physical.vertexShader,
-        fragmentShader: THREE.ShaderLib.physical.fragmentShader,
-      }
-      paint.onBeforeCompile(shader as never, {} as never)
-      return shader.uniforms
-    }
-    const deep = uniforms(chosen)
-    const plain = uniforms(other)
-    expect(layerPaint(chosen, 1)).toBe(paintLayers.deep.strength)
-    expect(deep.paintBase?.value).toBe(paintLayers.deep.base)
-    expect(deep.paintCoat?.value).toBe(paintLayers.deep.coat)
-    expect(deep.paintRipple?.value.toArray()).toEqual([0.2, 0.5])
-    expect(plain.paintRipple?.value.toArray()).toEqual([0.25, 0.9])
-    expect(plain.paintBase?.value).toBe(1)
-    expect(plain.paintCoat?.value).toBe(0.04)
-    expect(layerPaint(chosen, 0)).toBe(paintFinish.live)
-    expect(deep.paintBase?.value).toBe(1)
-    expect(deep.paintRipple?.value.toArray()).toEqual([0.25, 0.9])
-  })
-
-  test('only metallic and pearl paint carries flakes, and only pearl shifts colour', () => {
-    expect(paintLooks.solid.flakes).toBe(0)
-    expect(paintLooks.metallic.flakes).toBe(1)
-    expect(paintLooks.pearl.flakes).toBeGreaterThan(0)
-    expect(paintLooks.pearl.iridescence).toBeGreaterThan(0)
-    expect(paintLooks.metallic.iridescence).toBe(0)
-  })
-
-  test('named swatches keep their finish and custom colours get a plausible one', () => {
-    expect(paintKind('#c81e1e')).toBe('solid')
-    expect(paintKind('#9a9c9e')).toBe('metallic')
-    expect(paintKind('#f8f8f8')).toBe('pearl')
-    expect(paintKind('#fefefe')).toBe('solid')
-    expect(paintKind('#0a0a0b')).toBe('metallic')
-  })
-
-  test('finishing a paint applies its look to the material', () => {
-    const paint = new THREE.MeshPhysicalMaterial()
-    finishPaint(paint, '#343b39')
-    expect(paint.roughness).toBe(paintLooks.matte.roughness)
-    expect(paint.clearcoat).toBe(paintLooks.matte.clearcoat)
+  test('a shiny surface turns matte and a dull one stays as dull as it was', () => {
+    const chrome = matte(
+      new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 0.1, clearcoat: 1 }),
+    )
+    expect(chrome.roughness).toBe(matteLook.roughness)
+    expect(chrome.clearcoat).toBe(0)
+    expect(matte(new THREE.MeshStandardMaterial({ roughness: 0.95 })).roughness).toBe(0.95)
+    const pane = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.05 })
+    expect(matte(pane).roughness).toBe(matteLook.glass)
   })
 })
 

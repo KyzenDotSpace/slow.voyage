@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { bikeGeometry } from './bike-geometry'
 import { createBonnet } from './bonnet'
 import { applyGrime, type GrimeUniforms } from './grime'
+import { matte } from './matte'
 import type { BikeId } from './motorcycles'
-import { reflectSkyline } from './skyline'
 import type { Specimen } from './specimens'
 import { modelLoader } from './steady-load'
 import type { WheelState } from './suspension'
@@ -40,19 +40,17 @@ export function bikeLooks(grime: GrimeUniforms) {
     new THREE.MeshStandardMaterial({ vertexColors: true, ...options })
   const plain = shaded()
   const clear = shaded({ transparent: true })
-  const bare = shaded({ metalness: 1 })
   const plated = shaded({ metalness: 1 })
-  for (const metal of [bare, plated]) reflectSkyline(metal)
   const paint = shaded()
   const lamp = new THREE.MeshStandardMaterial()
   for (const grimy of [plated, paint, lamp]) applyGrime(grimy, grime, grimy === paint)
   const trim = new THREE.MeshStandardMaterial()
   const lens = new THREE.MeshStandardMaterial({ transparent: true })
   const screen = new THREE.MeshStandardMaterial({ transparent: true, side: THREE.DoubleSide })
-  const materials = [plain, clear, bare, plated, paint, lamp, trim, lens, screen]
+  const materials = [plain, clear, plated, paint, lamp, trim, lens, screen]
   return {
     specimens: (): Specimen[] => [
-      ...[plain, clear, bare, plated, paint].map((material) => ({ material, rgba: true })),
+      ...[plain, clear, plated, paint].map((material) => ({ material, rgba: true })),
       { material: paint },
       { material: lamp },
       { material: trim },
@@ -237,16 +235,7 @@ export class MotorcycleModel {
       )
         rubber(material)
       this.owned.add(material)
-      if (
-        material instanceof THREE.MeshStandardMaterial &&
-        material.metalness >= 0.5 &&
-        !material.transparent
-      ) {
-        const shine = material.color.getHSL({ h: 0, s: 0, l: 0 }).l
-        material.roughness = Math.max(material.roughness, 0.14)
-        reflectSkyline(material, 0.5 + 1.3 * shine, 0.25 + 0.5 * material.metalness)
-      }
-      return material
+      return material instanceof THREE.MeshStandardMaterial ? matte(material) : material
     }
     const parts: THREE.Mesh[] = []
     shell.traverse((part) => {
