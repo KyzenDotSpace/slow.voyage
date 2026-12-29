@@ -441,6 +441,14 @@ export class Pilot {
         clamp(heading * overtaking.berth.straighten, -1, 1),
       )
     }
+    if (this.overtake.swing !== null) {
+      const steer = clamp((this.overtake.swing - heading) * overtaking.berth.straighten, -1, 1)
+      if (this.clear(car, 1, steer)) {
+        this.stuck = 0
+        this.line.count = 0
+        return this.creep(car, 1, overtaking.berth.swing, steer)
+      }
+    }
     if (this.overtake.replan) {
       this.overtake.replan = false
       this.wait = 0

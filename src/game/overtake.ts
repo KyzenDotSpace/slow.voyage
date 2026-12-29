@@ -78,6 +78,12 @@ export const overtaking = {
     behind: 6,
     back: 4,
     straighten: 2.5,
+    swing: 3,
+    sharpest: 0.7,
+    near: 2,
+    grace: 0.6,
+    straight: 0.06,
+    relaxed: 1.6,
   },
   habit: { settle: 0.3, foresee: 1.4, fade: 0.15, moved: 0.25, least: 0.15 },
   tight: { gap: 0.5, room: 0.8, pace: 7, perMetre: 14 },
@@ -146,9 +152,14 @@ interface Context {
   frame: ReturnType<typeof roadCoordinates>
 }
 
-export function turnLength(shortfall: number, v: number, wheelbase: number) {
+export function turnLength(shortfall: number, v: number, wheelbase: number, toward = 0) {
   const { turn, lateral } = overtaking.swerve
-  return 2 * Math.sqrt(Math.max(0, shortfall) * Math.max(wheelbase * turn, (v * v) / lateral))
+  const radius = Math.max(wheelbase * turn, (v * v) / lateral)
+  const turned = radius * toward
+  return Math.max(
+    0,
+    2 * Math.sqrt(Math.max(0, shortfall) * radius + (turned * turned) / 2) - turned,
+  )
 }
 
 export function retreatTime(reach: number, closing: number, drop: number = overtaking.drop) {
@@ -399,6 +410,7 @@ export class Overtaker {
   private berth = 0
   private jammed = 0
   backing = false
+  swing: number | null = null
   private side = 1
   private lane = 2
   private desired = 0
@@ -484,6 +496,7 @@ export class Overtaker {
       }
       this.watching = false
       this.backing = false
+      this.swing = null
       this.leader = null
       return
     }
@@ -557,7 +570,15 @@ export class Overtaker {
     const context: Context = { car, v, metrics, footprint, grip, top, timing, settings, frame }
     this.press = false
     this.cap = Number.POSITIVE_INFINITY
-    this.settleBerth(lead, own, v, footprint, metrics.wheelbase, world.roadway.halfWidth)
+    this.settleBerth(
+      lead,
+      own,
+      v,
+      footprint,
+      metrics.wheelbase,
+      world.roadway.halfWidth,
+      -this.side * angleDifference(car.yaw, frame.road.yaw),
+    )
     if (this.phase === 'cruise' || this.phase === 'follow' || this.phase === 'signal') {
       const gap = lead ? lead.rear - front : Number.POSITIVE_INFINITY
       this.phase =
@@ -1038,9 +1059,13 @@ export class Overtaker {
     footprint: Context['footprint'],
     wheelbase: number,
     roadHalf: number,
+    toward: number,
   ) {
-    const { spare, crawl, rest, most, behind } = overtaking.berth
+    const { spare, crawl, rest, most, behind, sharpest, near, grace, straight, relaxed } =
+      overtaking.berth
     this.berth = 0
+    const swinging = this.swing !== null
+    this.swing = null
     const waiting = this.phase === 'follow' || this.phase === 'signal'
     const reach = footprint.halfWidth + overtaking.berth.side
     const aside = this.seen.find(
@@ -1061,13 +1086,12 @@ export class Overtaker {
     }
     if (v < overtaking.still && isParked(nearest.car))
       this.rest = Math.min(this.rest, overtaking.rest.parked)
-    const shortfall =
-      nearest === aside
-        ? this.aside(nearest, own, reach)
-        : this.clearLine([nearest.car], v, footprint.halfWidth, roadHalf).inside
-          ? this.aside(nearest, own, reach)
-          : own - this.side * nearest.car.offset + nearest.car.halfWidth + reach
-    const need = turnLength(shortfall, crawl, wheelbase) + spare
+    const homeward =
+      nearest === aside || this.clearLine([nearest.car], v, footprint.halfWidth, roadHalf).inside
+    const shortfall = homeward
+      ? this.aside(nearest, own, reach)
+      : own - this.side * nearest.car.offset + nearest.car.halfWidth + reach
+    const need = turnLength(shortfall, crawl, wheelbase, homeward ? toward : 0) + spare
     if (nearest === next) this.berth = clamp(need + rest / 2 - following.standstill, 0, most)
     const gap = nearest.rear - footprint.front
     const blocked = this.seen.some(
@@ -1078,6 +1102,12 @@ export class Overtaker {
     )
     this.backing =
       !blocked && v < 1 && shortfall > 0 && gap < need + (this.backing ? rest : 0) && this.rest <= 0
+    if (nearest !== aside || this.backing || v > overtaking.swingOut.crawl) return
+    if (shortfall <= 0 && !(swinging && toward > straight)) return
+    if (own + shortfall > roadHalf - footprint.halfWidth || gap > need * near) return
+    if (gap < need - (swinging ? grace : 0)) return
+    const radius = wheelbase * overtaking.swerve.turn * relaxed
+    this.swing = -this.side * Math.min(sharpest, Math.sqrt((2 * Math.max(0, shortfall)) / radius))
   }
 
   private boxedIn(seen: Seen, own: number, footprint: { halfWidth: number }) {
@@ -1449,6 +1479,7 @@ export class Overtaker {
     const shifting =
       this.phase === 'out' || this.phase === 'pass' || (this.phase === 'abort' && !this.tucking)
     const own = this.side * distance
+    const toward = -this.side * heading
     let slowest = Number.POSITIVE_INFINITY
     const look = Math.min(
       overtaking.ahead,
@@ -1493,11 +1524,7 @@ export class Overtaker {
       if (shifted === null && this.standsAside(seen)) {
         if (gap < overtaking.berth.spare && Math.abs(other - own) > reach) continue
         const shortfall = this.aside(seen, own, footprint.halfWidth + overtaking.berth.side)
-        const swing = turnLength(
-          Math.max(0, shortfall),
-          Math.max(v, overtaking.berth.crawl),
-          wheelbase,
-        )
+        const swing = turnLength(shortfall, Math.max(v, overtaking.berth.crawl), wheelbase, toward)
         if (swing + overtaking.berth.spare < gap) continue
       }
       if (!sharing && Math.abs(other - planned) > reach + 0.35) continue
