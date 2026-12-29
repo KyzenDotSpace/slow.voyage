@@ -12,6 +12,7 @@ import {
   type Species,
   species,
 } from './creatures'
+import { softEllipseTexture } from './far-shadows'
 import { farmClearing, farmLayout, farmstead, framePoint } from './farmsteads'
 import { fenceLayout, fencePost, fenceStretch } from './fences'
 import { heldAhead } from './frontier'
@@ -882,6 +883,8 @@ function stains() {
   canvas.width = canvas.height = 128
   const context = canvas.getContext('2d')
   if (context) {
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, 128, 128)
     const rng = random(907)
     for (let blot = 0; blot < 26; blot++) {
       const angle = rng() * Math.PI * 2
@@ -923,22 +926,11 @@ function stains() {
 }
 
 function contactShade() {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
-  const context = canvas.getContext('2d')
-  if (context) {
-    const fade = context.createRadialGradient(32, 32, 4, 32, 32, 32)
-    fade.addColorStop(0, 'rgba(255, 255, 255, 1)')
-    fade.addColorStop(0.6, 'rgba(255, 255, 255, 0.5)')
-    fade.addColorStop(1, 'rgba(255, 255, 255, 0)')
-    context.fillStyle = fade
-    context.fillRect(0, 0, 64, 64)
-  }
   const mesh = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({
       color: '#0a100a',
-      alphaMap: new THREE.CanvasTexture(canvas),
+      alphaMap: softEllipseTexture(),
       transparent: true,
       opacity: 0.42,
       depthWrite: false,
