@@ -4,6 +4,7 @@ import { plateOf, type Trunk } from './collision'
 import { keptClear } from './garages'
 import { sharpness } from './graphics'
 import type { Landscape } from './landscapes'
+import { wornMarker } from './marker-wear'
 import { guardrailAt, roadLevel, roadPoint } from './road'
 import { finished, type Steps } from './steps'
 import { angleDifference, type World } from './world'
@@ -152,6 +153,7 @@ export function* delineatorSteps(
           start,
         ),
       )
+      wornMarker([...posts.slice(-1), ...reflectors.slice(-1)], ground, postHeight, seed, s, side)
     }
   }
   return { posts, reflectors, spots }

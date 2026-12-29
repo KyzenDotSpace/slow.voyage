@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
+import { canyonTalusSteps } from './canyon-talus'
+import { cutFaces, cutLands } from './cut-face'
 import { cuttingLayout, planCuttings } from './cuttings'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { roadCoordinates } from './road'
+import { finished } from './steps'
 import { looseTrail, stonesFor } from './terrain'
 import { defaults, random, World } from './world'
 
@@ -26,6 +29,20 @@ test('alpine road cuttings face the road with rock on the uphill side only', () 
     expect(Math.abs(distance) - rock.radius).toBeGreaterThan(world.roadway.halfWidth + 0.6)
     expect(world.height(rock.x, rock.s)).toBeGreaterThan(road.y)
   }
+})
+
+test('canyon, desert and highlands have no rock face, and the highlands keep piled boulders', () => {
+  const kept = landscapeIds.filter((landscape) => !cutLands.includes(landscape))
+  expect(kept).toEqual(['highlands', 'desert', 'canyon'])
+  for (const landscape of kept)
+    for (let start = 0; start < 9600; start += 1200)
+      expect(cutFaces(stretch(landscape, start, 0).world, start, 1200)).toEqual([])
+  const { rocks } = stretch('highlands', 0, 9600)
+  const { least, most } = cuttingLayout.pile
+  expect(rocks.filter(({ size }) => size > least).length).toBeGreaterThan(20)
+  expect(Math.max(...rocks.map(({ size }) => size))).toBeLessThan(most * 1.4)
+  const canyon = stretch('canyon', 0, 9600)
+  expect(canyon.rocks).toEqual(finished(canyonTalusSteps(canyon.world, 0, 9600)))
 })
 
 test('gaps in an alpine cutting are grown over with shrubs instead of left bare', () => {

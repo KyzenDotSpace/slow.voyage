@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { plateOf, type Trunk } from './collision'
 import { keptClear } from './garages'
 import { guardrailAt, roadPoint } from './road'
-import { canvasTexture, delineatorLook, placed, roadCurvature, tinted } from './roadside'
+import { canvasTexture, delineatorLook, roadCurvature, tinted } from './roadside'
 import type { World } from './world'
 
 export const signLayout = {
@@ -25,6 +25,37 @@ export const signLayout = {
   limits: { under: [150, 185], km: [60, 70], mi: [35, 45] },
   open: { km: 80, mi: 50 },
 } as const
+
+export const signWear = { lean: 0.022, pivot: 1.6, sunk: 0.4, tone: [0.86, 1], foot: 0.8 } as const
+
+function wear(sign: { s: number }, salt: number) {
+  let value =
+    Math.imul(Math.round(sign.s * 4) ^ 0x2c1b3c6d, 0x9e3779b1) ^ Math.imul(salt, 0x85ebca77)
+  value = Math.imul(value ^ (value >>> 15), 0x27d4eb2f)
+  value = Math.imul(value ^ (value >>> 13), 0x165667b1)
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296
+}
+
+export function signLean(sign: { s: number }) {
+  return (wear(sign, 1) - 0.5) * 2 * signWear.lean
+}
+
+function weathered(geometry: THREE.BufferGeometry, sign: { s: number }, salt: number) {
+  const { tone, foot } = signWear
+  const position = geometry.getAttribute('position')
+  const color = geometry.getAttribute('color')
+  geometry.computeBoundingBox()
+  const low = geometry.boundingBox?.min.y ?? 0
+  const high = geometry.boundingBox?.max.y ?? 1
+  const age = tone[0] + (tone[1] - tone[0]) * wear(sign, 2)
+  const soiled = foot + (1 - foot) * wear(sign, salt + 3)
+  for (let index = 0; index < color.count; index++) {
+    const rise = (position.getY(index) - low) / Math.max(high - low, 1e-6)
+    const level = color.getX(index) * age * (soiled + (1 - soiled) * rise)
+    color.setXYZ(index, level, level * 0.995, level * (0.95 + 0.04 * rise))
+  }
+  return geometry
+}
 
 export const signBack = {
   color: '#bfbeb9',
@@ -243,12 +274,11 @@ function mount(
   start: number,
   proud: number,
 ) {
+  geometry.translate(0, height - signWear.pivot, proud)
+  geometry.rotateZ(signLean(sign))
+  geometry.translate(0, signWear.pivot, 0)
   geometry.rotateY(sign.yaw)
-  geometry.translate(
-    sign.x + Math.sin(sign.yaw) * proud,
-    sign.ground + height,
-    start - sign.s + Math.cos(sign.yaw) * proud,
-  )
+  geometry.translate(sign.x, sign.ground, start - sign.s)
   return geometry
 }
 
@@ -309,27 +339,42 @@ export function signBoards(world: World, start: number, length: number) {
     let lowest: number = top
     for (const board of boards) {
       const middle = height - board.height / 2
-      faces.push(mount(panel(board.width, board.height, board.cell, 1), sign, middle, start, proud))
-      backs.push(mount(panel(board.width, board.height, board.cell, -1), sign, middle, start, back))
+      faces.push(
+        mount(
+          weathered(panel(board.width, board.height, board.cell, 1), sign, faces.length % 3),
+          sign,
+          middle,
+          start,
+          proud,
+        ),
+      )
+      backs.push(
+        mount(
+          weathered(panel(board.width, board.height, board.cell, -1), sign, 4),
+          sign,
+          middle,
+          start,
+          back,
+        ),
+      )
       for (const part of fittings(board.shape, board.width, board.height, back, {
         middle: 0,
         size: post,
-      }))
-        braces.push(placed(part, sign.yaw, sign.x, sign.ground + middle, sign.s, start))
+      })) {
+        part.deleteAttribute('uv')
+        braces.push(mount(part, sign, middle, start, 0))
+      }
       height -= board.height + gap
       lowest = middle
     }
     const tall = Math.max(lowest, top - 0.4)
-    posts.push(
-      placed(
-        tinted(new THREE.CylinderGeometry(post / 2, post / 2, tall, 8), delineatorLook.steel),
-        sign.yaw,
-        sign.x,
-        sign.ground + tall / 2,
-        sign.s,
-        start,
-      ),
+    const pole = tinted(
+      new THREE.CylinderGeometry(post / 2, post / 2, tall + signWear.sunk, 8),
+      delineatorLook.steel,
+      delineatorLook.steel.map((value) => value * 0.55),
     )
+    pole.deleteAttribute('uv')
+    posts.push(mount(pole, sign, (tall - signWear.sunk) / 2, start, 0))
     const widest = Math.max(...boards.map((board) => board.width))
     feet.push({
       x: sign.x,
@@ -466,6 +511,47 @@ function paintAtlas(context: CanvasRenderingContext2D, silhouette: boolean) {
   }
 }
 
+function grime(context: CanvasRenderingContext2D) {
+  const cell = atlas.size / atlas.cells
+  const roll = (index: number, salt: number) => wear({ s: index }, salt + 20)
+  context.save()
+  context.globalCompositeOperation = 'source-atop'
+  for (let index = 0; index < atlas.cells * atlas.cells; index++) {
+    const x = (index % atlas.cells) * cell
+    const y = Math.floor(index / atlas.cells) * cell
+    context.beginPath()
+    context.save()
+    context.rect(x, y, cell, cell)
+    context.clip()
+    for (let streak = 0; streak < 9; streak++) {
+      const at = index * 16 + streak
+      const left = x + roll(at, 1) * cell
+      const top = y + roll(at, 2) * cell * 0.6
+      const long = cell * (0.2 + roll(at, 3) * 0.6)
+      const fade = context.createLinearGradient(0, top, 0, top + long)
+      fade.addColorStop(0, `rgba(70, 60, 44, ${0.1 + roll(at, 4) * 0.16})`)
+      fade.addColorStop(1, 'rgba(70, 60, 44, 0)')
+      context.fillStyle = fade
+      context.fillRect(left, top, 1.5 + roll(at, 5) * 6, long)
+    }
+    for (let speck = 0; speck < 26; speck++) {
+      const at = index * 64 + speck
+      context.fillStyle = `rgba(66, 54, 38, ${0.12 + roll(at, 6) * 0.24})`
+      context.beginPath()
+      context.arc(
+        x + roll(at, 7) * cell,
+        y + cell * (1 - roll(at, 8) ** 1.8),
+        0.5 + roll(at, 9) * 1.4,
+        0,
+        Math.PI * 2,
+      )
+      context.fill()
+    }
+    context.restore()
+  }
+  context.restore()
+}
+
 export function fieldDiscs(spots: readonly FieldSign[], start: number, units: SignUnits) {
   const faces: THREE.BufferGeometry[] = []
   const backs: THREE.BufferGeometry[] = []
@@ -489,7 +575,10 @@ export function fieldDiscs(spots: readonly FieldSign[], start: number, units: Si
 }
 
 export function signAtlas() {
-  return canvasTexture(atlas.size, atlas.size, (context) => paintAtlas(context, false))
+  return canvasTexture(atlas.size, atlas.size, (context) => {
+    paintAtlas(context, false)
+    grime(context)
+  })
 }
 
 export function signSilhouette() {

@@ -9,6 +9,7 @@ import { cragSteps } from './crag'
 import { cragTones } from './crag-surface'
 import { crossingParts } from './crossing-build'
 import { crossingsIn } from './crossings'
+import { cutFaces, stoneOnly } from './cut-face'
 import { farmGeometry, farmsteadsBetween, machineGeometry } from './farmsteads'
 import { ClutterKit, roadsideClutter } from './fences'
 import { buildGarage, garageMaterials } from './garage-building'
@@ -437,6 +438,9 @@ export class DrawnWorld {
     const rails = cloud()
     for (const rail of guardRails(world, start, length)) rails.geometry(rail, start)
     keep('guard rail', rails, true)
+    const rock = cloud()
+    for (const face of cutFaces(world, start, length)) rock.geometry(stoneOnly(face), start)
+    keep('cut rock', rock, true)
     const known = new Set<Trunk>()
     const size = nodeSize(0)
     const road = world.road(start + length / 2)
