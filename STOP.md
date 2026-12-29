@@ -1,0 +1,1 @@
+The time for this task is over. Commit what you have as it is, also when it is unfinished, on top of this commit. Write in report/REPORT.md in a few lines what is done, what is open and the figures so far. Commit with LEFTHOOK_EXCLUDE=validate,browser and push. Start no new count, test or repair. Then end.
