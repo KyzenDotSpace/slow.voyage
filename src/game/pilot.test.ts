@@ -472,6 +472,7 @@ describe('a car that lies on its side or roof', () => {
     const pilot = new Pilot(1)
     car.reset(300, offset)
     car.roll = roll
+    car.y += 2
     let back = Number.NaN
     for (let i = 0; i < 11 / step; i++) {
       car.update(step, pilot.drive(car, step), settings)
