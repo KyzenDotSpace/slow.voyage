@@ -118,7 +118,6 @@ export const aidLamps = { hold: 0.3, stability: 0.6 }
 export const feathering = { ease: 3, recover: 0.4, floor: 0.3 }
 export const standstill = { speed: 0.5 }
 export const reverseSelect = { dwell: 0.4 }
-const firmGround = 0.9
 export const reverseGear = { revs: 0.92 }
 export const rocks = { brisk: 12, loss: 1.5, felt: 0.4, shake: 0.8, toss: 2, buck: 1.2, grind: 3 }
 
@@ -664,7 +663,6 @@ export class CarPhysics {
             : settings.steeringAssist,
         sport:
           tuning.stability === 'sport' || this.suspension.wheels.some((wheel) => wheel.spinning),
-        loose: 1 - corneringGrip / firmGround,
       })
     } else this.stability = 0
     if (settings.vehicle === 'motorcycle' && !sliding && !handbrake && !skidding)

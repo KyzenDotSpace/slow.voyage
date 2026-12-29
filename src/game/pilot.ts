@@ -41,8 +41,7 @@ export const racecraft = {
   lengthWeight: 0.00002,
   biasWeight: 0.0000003,
   headingWeight: 0.004,
-  cornering: 1.01,
-  slippery: { below: 0.9, cornering: 1 },
+  cornering: 0.97,
   braking: 0.95,
   rider: { cornering: 0.82, braking: 0.75, margin: 0.55 },
   crest: 0.55,
@@ -55,7 +54,7 @@ export const racecraft = {
   judgementCell: 140,
   judgementSway: 0.05,
   confidence: { calm: 1, wander: 0.03, settle: 9, shaken: 0.84, regain: 0.012 },
-  pursuit: { base: 4, perSpeed: 0.36, least: 6, most: 36, track: 0.8, hold: 0.6 },
+  pursuit: { base: 4, perSpeed: 0.44, least: 6, most: 36, track: 0.8, hold: 0.6 },
   slip: { lead: 0.15, share: 0.6, wheelbase: 2.75 },
   wobble: { size: 0.12, settle: 0.7 },
   kerbward: { ahead: 6, tight: 0.9 },
@@ -1683,16 +1682,14 @@ export class Pilot {
     const tipping = chassis.trackWidth
       ? (chassis.trackWidth / (2 * chassis.centerOfMassHeight)) * racecraft.wary
       : Number.POSITIVE_INFINITY
-    const hold = car.corneringGrip(true) * car.tyreGrip
-    const grip = Math.min(hold, racecraft.ceiling, tipping) * gravity
+    const grip =
+      Math.min(car.corneringGrip(true) * car.tyreGrip, racecraft.ceiling, tipping) * gravity
     const limits = settings.vehicle === 'motorcycle' ? racecraft.rider : racecraft
     const confidence = this.confidence
     const bike = settings.vehicle === 'motorcycle'
-    const cornering =
-      !bike && hold < racecraft.slippery.below ? racecraft.slippery.cornering : limits.cornering
     for (let i = 0; i < count; i++) {
       const sure = judgement(this.seed, line.along[i] as number) * confidence
-      const lateral = grip * cornering * (bike ? Math.min(1, sure) : sure)
+      const lateral = grip * limits.cornering * (bike ? Math.min(1, sure) : sure)
       let k = Math.max(curvature[i] as number, 0.00001)
       if (bike && i > 0 && i < count - 1) {
         const bend =

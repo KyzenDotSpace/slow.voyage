@@ -6,7 +6,7 @@ import { scrubFling, stillPlume, wheelPlume } from './effects'
 import { groundGrip, surfaceGrip } from './grip'
 import { positionVehicle } from './model'
 import { CarPhysics, type Input } from './physics'
-import { loadedGrip, slipFor, slipReach, slipRise, tyreCurves } from './tires'
+import { slipFor, slipReach, slipRise, tyreCurves } from './tires'
 import { vehicleMetrics } from './vehicles'
 import { defaults, type Settings, type Vehicle, World } from './world'
 
@@ -65,19 +65,13 @@ function run(
 const slipOf = (car: CarPhysics) => bodySlip(car) * degrees
 
 describe('tyre grip', () => {
-  test('builds with slip angle up to the peak and stays there', () => {
-    const at = (angle: number, peak: number) =>
-      slipRise(12 * Math.sin(angle), 12 * Math.cos(angle), peak)
-    for (const { peak } of Object.values(tyreCurves)) {
-      let last = 0
-      for (let share = 0; share <= 1; share += 0.1) {
-        const grip = at(peak * share, peak)
-        expect(grip).toBeGreaterThan(last)
-        last = grip
-      }
-      expect(at(peak, peak)).toBeCloseTo(1, 9)
-      expect(at(peak * 2, peak)).toBe(1)
-    }
+  test('grips at full strength from the first degree of slip', () => {
+    for (const { peak } of Object.values(tyreCurves))
+      for (const pace of [4, 12, 30, 60])
+        for (const share of [0.02, 0.2, 0.5, 1, 2])
+          expect(slipRise(pace * Math.sin(peak * share), pace * Math.cos(peak * share), peak)).toBe(
+            1,
+          )
   })
 
   test('needs more slip on loose ground than on tarmac before it bites', () => {
@@ -100,18 +94,92 @@ describe('tyre grip', () => {
     expect(slipReach(0.1, 40)).toBeLessThan(0.05)
   })
 
-  test('gives the slip angle that carries a share of the grip', () => {
-    const angle = slipFor(defaults, 0.8, 30)
-    const reached = slipRise(30 * Math.sin(angle), 30 * Math.cos(angle), tyreCurves.dry.peak)
-    expect(reached).toBeCloseTo(0.8, 2)
-    expect(slipFor(defaults, 0, 30)).toBe(0)
+  test('carries no extra slip angle for autodrive to lead', () => {
+    for (const share of [0, 0.4, 0.8, 1]) expect(slipFor(defaults, share, 30)).toBe(0)
   })
+})
 
-  test('falls a little as weight piles onto one tyre', () => {
-    expect(loadedGrip(4000, 4000)).toBe(1)
-    expect(loadedGrip(7000, 4000)).toBeLessThan(1)
-    expect(loadedGrip(1000, 4000)).toBeGreaterThan(1)
-    expect(loadedGrip(7000, 4000) * 7000 + loadedGrip(1000, 4000) * 1000).toBeLessThan(8000)
+describe('steering answers the hands', () => {
+  const places = [0, 50, 137, 300, 412, 690, 1111, 2050]
+
+  function pressed(vehicle: Vehicle, weather: Settings['weather'], kmh: number, at: number) {
+    const drive = start({ vehicle, weather }, 0)
+    drive.car.reset(at)
+    run(drive, 2, () => ({}))
+    drive.car.speed = kmh / 3.6
+    const from = drive.car.x
+    let slip = 0
+    let settled = 0
+    let across = 0
+    run(
+      drive,
+      4,
+      (time, car) => {
+        car.speed = kmh / 3.6
+        return { steer: time < 1 ? 1 : 0, steeringSource: 'digital' }
+      },
+      (time) => {
+        const { car } = drive
+        slip = Math.max(slip, Math.abs(slipOf(car)))
+        if (time < 1) across = Math.abs(car.x - from)
+        else if (Math.abs(car.yawRate) > 0.03 || Math.abs(slipOf(car)) > 0.5) settled = time - 1
+      },
+    )
+    return { slip, settled, across }
+  }
+
+  function weave(vehicle: Vehicle, weather: Settings['weather'], at: number) {
+    const drive = start({ vehicle, weather }, 0)
+    drive.car.reset(at)
+    run(drive, 2, () => ({}))
+    let late = 0
+    const side = (time: number) => (Math.floor(time / 0.8) % 2 ? -1 : 1)
+    run(
+      drive,
+      6,
+      (time, car) => {
+        car.speed = 25
+        return { steer: side(time), steeringSource: 'digital' }
+      },
+      (time) => {
+        if (Math.sign(drive.car.yawRate) !== side(time)) late += step
+      },
+    )
+    return late
+  }
+
+  test.each([
+    ['touring', 'clear', 60, 2.8, 0.4, 4.05],
+    ['touring', 'clear', 90, 2.8, 0.42, 3.75],
+    ['touring', 'rain', 60, 2.8, 0.5, 2.95],
+    ['touring', 'rain', 90, 3.3, 0.62, 2.65],
+    ['hatchback', 'clear', 60, 2.5, 0.35, 4.15],
+    ['hatchback', 'rain', 60, 2.8, 0.45, 3],
+    ['supercar', 'clear', 90, 3.9, 0.43, 4.25],
+    ['supercar', 'rain', 60, 2.9, 0.44, 3.24],
+    ['pickup', 'rain', 60, 2.6, 0.55, 2.55],
+  ] as const)(
+    'the %s in %s at %i km/h turns in without sliding and settles once the key is let go',
+    (vehicle, weather, kmh, most, calm, least) => {
+      const runs = places.map((at) => pressed(vehicle, weather, kmh, at))
+      const mean = (of: (one: (typeof runs)[number]) => number) =>
+        runs.reduce((sum, one) => sum + of(one), 0) / runs.length
+      expect(mean((one) => one.slip)).toBeLessThan(most)
+      expect(mean((one) => one.settled)).toBeLessThan(calm)
+      expect(mean((one) => one.across)).toBeGreaterThan(least)
+    },
+  )
+
+  test.each([
+    ['touring', 'clear', 1.6],
+    ['hatchback', 'clear', 1.48],
+    ['supercar', 'clear', 1.54],
+    ['touring', 'rain', 1.95],
+    ['hatchback', 'rain', 1.7],
+    ['supercar', 'rain', 1.7],
+  ] as const)('the %s in %s follows quick changes of direction', (vehicle, weather, most) => {
+    const late = places.reduce((sum, at) => sum + weave(vehicle, weather, at), 0) / places.length
+    expect(late).toBeLessThan(most)
   })
 })
 
@@ -222,7 +290,7 @@ describe('surfaces', () => {
     expect(groundGrip.sand).toBeLessThan(groundGrip.gravel)
   })
 
-  test('a car slides wider in rain, on snow, on grass, on gravel and on sand than on dry road', () => {
+  test('a car pulls round a corner less in rain, on snow, on grass, on gravel and on sand', () => {
     const dry = cornered({})
     const loose = {
       rain: cornered({ weather: 'rain' }),
@@ -231,11 +299,7 @@ describe('surfaces', () => {
       gravel: cornered({}, gravel),
       sand: cornered({}, dunes),
     }
-    for (const { slip, pull } of Object.values(loose)) {
-      expect(slip).toBeGreaterThan(dry.slip * 1.15)
-      expect(pull).toBeLessThan(dry.pull)
-    }
-    expect(loose.sand.slip).toBeGreaterThan(loose.rain.slip)
+    for (const { pull } of Object.values(loose)) expect(pull).toBeLessThan(dry.pull)
   })
 
   test('dirt and spray thicken and are thrown out as a wheel is dragged sideways', () => {

@@ -465,13 +465,9 @@ function lagged(bend: number, crest: number, mode: CameraMode = 'chase') {
   return { aside, above, below, quickest }
 }
 
-test('in a bend the car drifts gently toward the inside of the picture and centres again on the straight', () => {
-  expect(Math.abs(lagged(0, 0).aside)).toBeLessThan(0.002)
-  const left = lagged(0.2, 0).aside
-  const right = lagged(-0.2, 0).aside
-  expect(left).toBeLessThan(-0.03)
-  expect(left).toBeGreaterThan(-0.12)
-  expect(right).toBeCloseTo(-left, 2)
+test('the car stays in the middle of the picture in a bend as well as on the straight', () => {
+  for (const bend of [0, 0.2, -0.2, 0.35, -0.35])
+    expect(Math.abs(lagged(bend, 0).aside)).toBeLessThan(0.01)
 })
 
 test('the chase camera floats over a crest and settles into a dip by a bounded, unhurried amount', () => {
