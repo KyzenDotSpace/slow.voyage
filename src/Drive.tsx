@@ -33,6 +33,7 @@ import { CalloutBanner, HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
+import { NameDialog } from './components/NameDialog'
 import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
@@ -99,6 +100,7 @@ export function Drive() {
     room,
     showFriends,
     driveWithFriends,
+    naming,
   } = useDrive()
   const company = companyWords(room.view?.drivers.map((driver) => driver.name) ?? [])
   const garaged = state.garage.phase !== 'idle'
@@ -134,6 +136,7 @@ export function Drive() {
     paused: state.paused,
     photo: state.photo,
     garage: garaged,
+    naming: naming !== null,
     error: Boolean(error),
   })
   const idlePointer = useRef<IdlePointer | null>(null)
@@ -432,6 +435,7 @@ export function Drive() {
           </div>
         </>
       )}
+      {naming && <NameDialog {...naming} />}
       {panel && (
         <SettingsPanel
           settings={settings}

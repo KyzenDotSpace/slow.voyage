@@ -95,6 +95,7 @@ export type DriveView = {
   started: boolean
   panel: boolean
   help: boolean
+  naming: boolean
   paused: boolean
   photo: boolean
   garage: boolean
@@ -106,6 +107,7 @@ export function calmDrive(view: DriveView) {
     view.started &&
     !view.panel &&
     !view.help &&
+    !view.naming &&
     !view.paused &&
     !view.photo &&
     !view.garage &&

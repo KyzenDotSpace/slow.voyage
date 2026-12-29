@@ -7,13 +7,22 @@ export function cleanName(name: string) {
   return name.replace(/\s+/g, ' ').trim().slice(0, roomLimits.name)
 }
 
-export function loadName(roll = Math.random) {
-  const kept = cleanName(storage()?.getItem(key) ?? '')
-  return kept || `Driver ${1 + Math.floor(roll() * 99)}`
+export function loadName() {
+  return cleanName(storage()?.getItem(key) ?? '')
+}
+
+const keyPlace = (code: string) => `slow-voyage-room-${code}`
+
+export function wasInRoom(code: string) {
+  try {
+    return sessionStorage.getItem(keyPlace(code)) !== null
+  } catch {
+    return false
+  }
 }
 
 export function driverKey(code: string) {
-  const place = `slow-voyage-room-${code}`
+  const place = keyPlace(code)
   try {
     const kept = sessionStorage.getItem(place)
     if (kept) return kept
