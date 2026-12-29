@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { neutralInput } from './controls'
 import { crossingParts, crossingSolids } from './crossing-build'
 import {
   type Crossing,
@@ -179,6 +180,31 @@ describe('crossings', () => {
       expect(deck.onRoad).toBe(true)
       expect(Math.abs(deck.height - edge.road.y)).toBeLessThan(0.3)
       expect(world.guardrail(site.s, 1)).toBe(false)
+    }
+  })
+
+  test('below a bridge the valley floor carries a car, and the deck never lifts it', () => {
+    for (const landscape of ['alpine', 'forest', 'canyon'] as const) {
+      const { world, site } = first(landscape, 'bridge')
+      const { road, point, height } = at(world, site.s, 0)
+      const floor = world.footing(point.x, point.s, height)
+      expect(floor.onRoad).toBe(false)
+      expect(Math.abs(floor.height - height)).toBeLessThan(0.5)
+      for (const y of [road.y + 2, road.y, road.y - 1.6])
+        expect(world.footing(point.x, point.s, y)).toEqual(world.surface(point.x, point.s, y))
+      expect(world.surface(point.x, point.s, height).onRoad).toBe(true)
+      const settings = { ...defaults, landscape }
+      const car = new CarPhysics(world)
+      car.trunks = () => []
+      car.reset(site.s)
+      car.y = floor.height + 1.8
+      car.roll = 2.2
+      let highest = 0
+      for (let step = 0; step < 240; step++) {
+        car.update(1 / 120, neutralInput, settings)
+        highest = Math.max(highest, car.y - floor.height)
+      }
+      expect(highest).toBeLessThan(2.2)
     }
   })
 
