@@ -33,7 +33,7 @@ import { CalloutBanner, HudCards } from './components/HudCards'
 import { IconButton } from './components/IconButton'
 import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
-import { NameDialog } from './components/NameDialog'
+import { NameForm } from './components/NameForm'
 import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
@@ -136,7 +136,6 @@ export function Drive() {
     paused: state.paused,
     photo: state.photo,
     garage: garaged,
-    naming: naming !== null,
     error: Boolean(error),
   })
   const idlePointer = useRef<IdlePointer | null>(null)
@@ -301,35 +300,51 @@ export function Drive() {
             aria-label="Welcome to slow.voyage"
           >
             <h1 className="wordmark">slow.voyage</h1>
-            <div className="start-actions">
-              <button
-                type="button"
-                className="primary-button"
-                disabled={!ready}
-                aria-busy={!ready}
-                onClick={() => start()}
+            {naming ? (
+              <NameForm
+                className="start-actions name-form"
+                focused
+                onName={naming.answer}
+                onCancel={() => naming.answer(null)}
               >
-                {ready ? (company ?? 'Start driving') : 'Preparing the road'}
-              </button>
-              <button
-                type="button"
-                className="text-button"
-                disabled={!ready}
-                onClick={() => start(true)}
-              >
-                Autodrive
-              </button>
-              {!room.view && (
+                <button type="submit" className="primary-button">
+                  {naming.joining ? 'Join the room' : 'Open a room'}
+                </button>
+                <button type="button" className="text-button" onClick={() => naming.answer(null)}>
+                  {naming.joining ? 'Drive alone' : 'Back'}
+                </button>
+              </NameForm>
+            ) : (
+              <div className="start-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={!ready}
+                  aria-busy={!ready}
+                  onClick={() => start()}
+                >
+                  {ready ? (company ?? 'Start driving') : 'Preparing the road'}
+                </button>
                 <button
                   type="button"
                   className="text-button"
                   disabled={!ready}
-                  onClick={driveWithFriends}
+                  onClick={() => start(true)}
                 >
-                  Drive with friends
+                  Autodrive
                 </button>
-              )}
-            </div>
+                {!room.view && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={!ready}
+                    onClick={driveWithFriends}
+                  >
+                    Drive with friends
+                  </button>
+                )}
+              </div>
+            )}
             {!ready && (
               <div
                 className="visually-hidden"
@@ -435,7 +450,6 @@ export function Drive() {
           </div>
         </>
       )}
-      {naming && <NameDialog {...naming} />}
       {panel && (
         <SettingsPanel
           settings={settings}

@@ -12,10 +12,12 @@ import {
 import type { RoomView } from '../rooms/room-session'
 import { standingWords } from '../rooms/room-words'
 import { IconButton } from './IconButton'
+import { NameForm } from './NameForm'
 
 export interface RoomControls {
   view: RoomView | null
-  open: () => void
+  joining: boolean
+  open: (name: string) => void
   join: (code: string) => void
   invite: () => void
   rename: (name: string) => void
@@ -143,9 +145,11 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
         <section className="setting-section">
           <h3>Drive with friends</h3>
           <p>Whoever opens your link lands on the road right behind you.</p>
-          <button type="button" className="secondary-button" onClick={room.open}>
-            <Users size={15} /> Invite friends
-          </button>
+          <NameForm className="room-join" onName={room.open}>
+            <button type="submit" className="secondary-button" disabled={room.joining}>
+              <Users size={15} /> Invite friends
+            </button>
+          </NameForm>
         </section>
         <JoinByCode join={room.join} />
       </>
