@@ -63,6 +63,8 @@ export function bikeLooks(grime: GrimeUniforms) {
   }
 }
 
+const bareMetal = 0.35
+
 export const bikeLamps = { head: 0.35, night: 2.6, tail: 0.3, tailNight: 0.9, brake: 3.2 }
 
 export const riderHelmet = { scale: 0.82 } as const
@@ -235,7 +237,9 @@ export class MotorcycleModel {
       )
         rubber(material)
       this.owned.add(material)
-      return material instanceof THREE.MeshStandardMaterial ? matte(material) : material
+      if (!(material instanceof THREE.MeshStandardMaterial)) return material
+      material.metalness = Math.min(material.metalness, bareMetal)
+      return matte(material)
     }
     const parts: THREE.Mesh[] = []
     shell.traverse((part) => {
