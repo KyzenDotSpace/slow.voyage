@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { reflectSkyline, skylineShare } from './skyline'
 
-export type FinishClass = 'metal' | 'trim' | 'cabin'
+export type FinishClass = 'metal' | 'trim' | 'cabin' | 'fitting'
 
 interface Finish {
   roughness: number
@@ -38,8 +38,9 @@ export function plainFinish(material: THREE.Material): material is THREE.MeshSta
 }
 
 export function finishClass(material: THREE.MeshStandardMaterial): FinishClass {
-  if (/interior|seat/i.test(material.name)) return 'cabin'
-  return material.metalness >= 0.5 || /^lens/.test(material.name) ? 'metal' : 'trim'
+  const bright = material.metalness >= 0.5
+  if (/interior|seat/i.test(material.name)) return bright ? 'fitting' : 'cabin'
+  return bright || /^lens/.test(material.name) ? 'metal' : 'trim'
 }
 
 function finishOf(material: THREE.MeshStandardMaterial): Finish {
@@ -98,14 +99,15 @@ float metalness = vSurface.y;${
 }
 
 function classMaterial(kind: FinishClass) {
+  const bright = kind === 'metal' || kind === 'fitting'
   const material = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     vertexColors: true,
     roughness: 1,
-    metalness: kind === 'metal' ? 1 : 0,
+    metalness: bright ? 1 : 0,
   })
-  material.name = kind === 'cabin' ? 'interior' : kind
-  if (kind === 'metal') reflectSkyline(material, 0, 0)
+  material.name = kind === 'cabin' || kind === 'fitting' ? 'interior' : kind
+  if (bright) reflectSkyline(material, 0, 0)
   readSurface(material)
   return material
 }
@@ -200,7 +202,7 @@ export function mergeFinishes(root: THREE.Object3D, plan: FinishPlan) {
   const replaced = new Set<THREE.BufferGeometry>()
   const whitened = new Set<THREE.MeshStandardMaterial>()
   const visit = (node: THREE.Object3D, frame: THREE.Object3D) => {
-    if (!node.visible) return
+    if (!node.visible && node !== root) return
     const own = frames.has(node) ? node : frame
     if (
       node instanceof THREE.Mesh &&

@@ -106,6 +106,27 @@ describe('detaching parts', () => {
     expect(loose.cut).toBe(false)
   })
 
+  test('the door stays closed where the mirror was bolted on', () => {
+    const { group, body, housing, face } = car()
+    const paint = body.material as THREE.Material
+    const door = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 0.8, 16, 8).rotateY(Math.PI / 2).translate(0.9, 0.9, -1),
+      paint,
+    )
+    const wing = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 2, 16, 32).rotateX(-Math.PI / 2).translate(0.9, 0.92, -1),
+      paint,
+    )
+    group.add(door, wing)
+    const meshes = [body, door, wing, housing, face]
+    const region = mirrorRegion(meshes, group, 1, 0.8)
+    const before = [door, wing].map(triangles)
+    new LooseParts().detach(group, meshes, region as NonNullable<typeof region>, false)
+    expect([door, wing].map(triangles)).toEqual(before)
+    expect(triangles(housing)).toBe(0)
+    expect(triangles(face)).toBe(0)
+  })
+
   test('a hub cap is cut from its own wheel copy so the other wheels keep theirs', () => {
     const group = new THREE.Group()
     const rim = new THREE.MeshStandardMaterial({ name: 'rim' })
