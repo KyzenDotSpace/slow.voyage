@@ -25,9 +25,12 @@ HTTPS or localhost. Driving alone needs no application server.
 
 Development and verification stay local. Checkpoint commits are published to
 GitHub through Pukbot. The `Deploy` GitHub Actions workflow builds every push to
-main with Bun and runs `wrangler deploy`, which publishes `dist/client` and the room
-server to Cloudflare Workers at <https://slow.voyage>. It needs the repository secrets
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+main with Bun. `wrangler deploy` publishes the room server as the Cloudflare Worker
+`slow-voyage`, then `wrangler pages deploy` publishes `dist/client` and the entrance to the
+rooms in `pages/functions` to the Cloudflare Pages project `slow-voyage`, which serves
+<https://slow.voyage>. Its DNS record is `DNS only`: measured from India, Pages answers in
+Delhi and a proxied record in Marseille. The workflow needs the repository secrets
+`CLOUDFLARE_API_TOKEN`, with the right to edit Workers and Pages, and `CLOUDFLARE_ACCOUNT_ID`.
 Local pre-commit checks remain mandatory.
 
 ## Rooms
