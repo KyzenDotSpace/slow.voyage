@@ -1,0 +1,1076 @@
+diff --git a/src/game/cinema.ts b/src/game/cinema.ts
+index be9ea05f..56e76303 100644
+--- a/src/game/cinema.ts
++++ b/src/game/cinema.ts
+@@ -774,7 +774,7 @@ void main() {
+   }
+   if (haze > 0.0) {
+     if (depthValue < 1.0) color = airLight(color, seat, haze, scene.a);
+-    else if (mistBank > 0.0 && airAloft > 0.0) color = mix(color, skyMist(color, seat), haze);
++    else if (mistBank > 0.0 && airAloft > 0.0) color = mix(color, skyMist(color, seat), haze * (1.0 - solid));
+   }
+   color += sunColor * (beam * shaftStrength);
+   color += texture2D(glow, sight).rgb * glowStrength;
+diff --git a/src/game/effects.test.ts b/src/game/effects.test.ts
+index e4e6330c..4969ac13 100644
+--- a/src/game/effects.test.ts
++++ b/src/game/effects.test.ts
+@@ -5,12 +5,14 @@ import {
+   dripLevel,
+   effectsLayout,
+   effectsLevel,
++  plumeRates,
+   RoadEffects,
+   stillPlume,
++  stoneShare,
+   wheelPlume,
+ } from './effects'
+ import { beamAir, beamHaze } from './lamps'
+-import { particleKind } from './particles'
++import { particleBudget, particleKind } from './particles'
+ import type { CarPhysics } from './physics'
+ import { roadways } from './road'
+ import { defaults, type World } from './world'
+@@ -97,7 +99,7 @@ test('dirty tyres trail a thin haze on dry tarmac that fades as they clean', ()
+   expect(plume({ slip: 0.7 }, 20, { ...dry, tyres: 0.9 }).kind).toBe('smoke')
+ })
+ 
+-function raised(onRoad: boolean, tyres: number, slip = 0) {
++function raised(onRoad: boolean, tyres: number, slip = 0, soil = 0) {
+   const effects = new RoadEffects({ value: null })
+   effects.setLevel('ultra')
+   effects.setScene({ ...defaults, landscape: 'desert', weather: 'clear' })
+@@ -119,15 +121,22 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
+   const world = {
+     road: () => ({ x: 0, y: 0, dx: 0, yaw: 0 }),
+     roadway: roadways.normal,
+-    film: { damp: false, wet: false, wetness: 0, waterHere: 0 },
++    film: { damp: false, wet: false, wetness: 0, waterHere: 0, here: soil },
+   } as unknown as World
+   for (let frame = 1; frame <= 60; frame++)
+     effects.update(physics, world, true, frame / 60, 1 / 60, tyres)
+   const data = (effects.particles as unknown as { data: Float32Array }).data
++  let stones = 0
+   const puffs: { life: number; size: number; opacity: number; back: number }[] = []
+   for (let at = 0; at < data.length; at += 16) {
+     if ((data[at + 3] ?? 0) < 0) continue
+-    expect(Math.floor(data[at + 14] ?? 0)).toBe(particleKind.dust)
++    const kind = Math.floor(data[at + 14] ?? 0)
++    if (kind === particleKind.stone) {
++      stones++
++      expect(data[at + 12]).toBeLessThanOrEqual(effectsLayout.stoneSize[1])
++      continue
++    }
++    expect(kind).toBe(particleKind.dust)
+     puffs.push({
+       life: data[at + 7] ?? 0,
+       size: (data[at + 12] ?? 0) * (0.45 + (data[at + 13] ?? 0)),
+@@ -140,6 +149,8 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
+     puffs.reduce((sum, puff) => sum + pick(puff), 0) / Math.max(1, puffs.length)
+   return {
+     count: puffs.length,
++    stones,
++    longest: Math.max(0, ...puffs.map((puff) => puff.life)),
+     life: mean((puff) => puff.life),
+     size: mean((puff) => puff.size),
+     opacity: mean((puff) => puff.opacity),
+@@ -147,24 +158,79 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
+   }
+ }
+ 
+-test('the plume off the road is bigger and denser than the haze on tarmac and settles within two seconds', () => {
++test('the plume off the road is bigger and denser than the haze on tarmac and hangs for seconds', () => {
+   const plumeOffRoad = raised(false, 0)
+   const hazeOnTarmac = raised(true, 0.9)
+   expect(raised(true, 0).count).toBe(0)
+   expect(hazeOnTarmac.count).toBeGreaterThan(10)
+   expect(plumeOffRoad.count).toBeGreaterThan(hazeOnTarmac.count * 2)
+   expect(plumeOffRoad.life).toBeGreaterThan(hazeOnTarmac.life)
+-  expect(plumeOffRoad.life).toBeGreaterThan(1)
+-  expect(plumeOffRoad.life).toBeLessThan(2)
++  expect(plumeOffRoad.life).toBeGreaterThan(2)
++  expect(plumeOffRoad.life).toBeLessThan(3.6)
++  expect(plumeOffRoad.longest).toBeGreaterThan(4)
++  expect(plumeOffRoad.longest).toBeLessThanOrEqual(
++    effectsLayout.hangLife[0] + effectsLayout.hangLife[1],
++  )
+   expect(hazeOnTarmac.life).toBeLessThan(1.5)
+   expect(hazeOnTarmac.size).toBeLessThan(1)
+-  expect(plumeOffRoad.size).toBeLessThan(2.4)
++  expect(plumeOffRoad.size).toBeLessThan(2.6)
+   expect(plumeOffRoad.size).toBeGreaterThan(hazeOnTarmac.size * 1.3)
+   expect(plumeOffRoad.opacity).toBeGreaterThan(hazeOnTarmac.opacity)
+   const roost = raised(false, 0, 0.9)
+   expect(roost.count).toBeGreaterThan(plumeOffRoad.count * 1.5)
+   expect(roost.opacity).toBeGreaterThan(plumeOffRoad.opacity)
+-  expect(roost.back).toBeGreaterThan(plumeOffRoad.back + 2)
++  expect(roost.back).toBeGreaterThan(plumeOffRoad.back + 1.5)
++  expect(plumeOffRoad.stones).toBeGreaterThan(20)
++  expect(roost.stones).toBeGreaterThan(plumeOffRoad.stones)
++  expect(hazeOnTarmac.stones).toBe(0)
++})
++
++test('ground still damp from rain gives no dust and no stones until it dries', () => {
++  const damp = raised(false, 0, 0.9, 0.5)
++  expect(damp.count).toBe(0)
++  expect(damp.stones).toBe(0)
++  expect(raised(false, 0, 0.9, effectsLayout.dustDry).count).toBe(0)
++  const drying = raised(false, 0, 0, effectsLayout.dustDry * 0.6)
++  expect(drying.count).toBeGreaterThan(0)
++  expect(drying.count).toBeLessThan(raised(false, 0).count * 0.6)
++  const dirty = { ...dry, tyres: 0.9 }
++  expect(plume({}, 24, dirty).kind).toBe('dust')
++  expect(wheelPlume(stillPlume(), wheel, 24, { ...dirty, soil: 0.5 }).kind).toBeNull()
++  const sprayed = wheelPlume(stillPlume(), { ...wheel, onRoad: false }, 24, { ...dry, wet: true })
++  expect(sprayed.kind).toBe('spray')
++  expect(stoneShare(sprayed, 1, 24, false)).toBe(0)
++})
++
++test('the plume keeps thickening past road speed but stays inside the pool of the high level', () => {
++  const steady = plume({ onRoad: false }, effectsLayout.dustGale[0])
++  const flatOut = plume({ onRoad: false }, 36)
++  expect(flatOut.strength).toBeGreaterThan(steady.strength * 1.2)
++  const wildest = wheelPlume(
++    stillPlume(),
++    { ...wheel, onRoad: false, slip: 1, lateralSpeed: 12 },
++    45,
++    { ...dry, cover: groundCovers.sand },
++  )
++  expect(wildest.strength).toBe(effectsLayout.dustMost)
++  const { hangShare, hangLife, dustLife, stoneRate } = effectsLayout
++  const life =
++    hangShare * (hangLife[0] + hangLife[1] / 2) + (1 - hangShare) * (dustLife[0] + dustLife[1] / 2)
++  const wheels = 2 + 2 * effectsLayout.frontDust
++  for (const level of ['high', 'ultra'] as const) {
++    const { capacity, rate } = particleBudget[level]
++    const puffs = plumeRates.dust * wildest.strength * life
++    const stones = stoneRate * stoneShare(wildest, groundCovers.sand, 45, false) * 1.25
++    expect((puffs + stones) * wheels * rate).toBeLessThan(capacity)
++  }
++})
++
++test('loose ground flicks stones, lush grass only under wheelspin and snow never', () => {
++  const rolling = plume({ onRoad: false }, 20)
++  expect(stoneShare(rolling, groundCovers.bare, 20, false)).toBeGreaterThan(0.5)
++  expect(stoneShare(rolling, groundCovers.lush, 20, false)).toBe(0)
++  expect(stoneShare(rolling, groundCovers.snow, 20, true)).toBe(0)
++  const spinning = plume({ onRoad: false, slip: 0.9 }, 8, { ...dry, cover: groundCovers.lush })
++  expect(stoneShare(spinning, groundCovers.lush, 8, false)).toBeGreaterThan(0)
+ })
+ 
+ test('wet roads throw spray that builds with speed and standing water', () => {
+@@ -189,8 +255,12 @@ test('a road still soaked after the rain throws spray and no dry smoke', () => {
+   )
+ })
+ 
+-const soaked = { film: { damp: true, wet: true, wetness: 1, waterHere: 1 } } as unknown as World
+-const parched = { film: { damp: false, wet: false, wetness: 0, waterHere: 0 } } as unknown as World
++const soaked = {
++  film: { damp: true, wet: true, wetness: 1, waterHere: 1, here: 1 },
++} as unknown as World
++const parched = {
++  film: { damp: false, wet: false, wetness: 0, waterHere: 0, here: 0 },
++} as unknown as World
+ 
+ function sprayed(speed: number, puddle = 0, shelter = 0, keep?: (effects: RoadEffects) => void) {
+   const effects = new RoadEffects({ value: null })
+diff --git a/src/game/effects.ts b/src/game/effects.ts
+index dd261b74..a1819f65 100644
+--- a/src/game/effects.ts
++++ b/src/game/effects.ts
+@@ -47,13 +47,27 @@ export const effectsLayout = {
+   wispOpacity: 0.75,
+   wispCarry: 0.15,
+   wispSunlit: 0.3,
+-  dustCarry: 0.55,
+-  dustOpacity: 0.65,
+-  dustLife: [1, 1],
+-  dustRise: [0.3, 1.1],
+-  dustGrowth: [0.9, 0.5],
++  dustCarry: 0.5,
++  dustOpacity: 0.92,
++  dustLife: [1.1, 1.1],
++  dustRise: [0.4, 1.5],
++  dustGrowth: [1.4, 0.8],
++  dustMost: 2.7,
++  dustDry: 0.1,
++  dustGale: [24, 40, 0.35],
++  hangShare: 0.38,
++  hangLife: [3.4, 2.6],
++  hangCarry: 0.22,
++  hangGrowth: [2, 1.3],
++  hangRise: [0.7, 1.9],
++  hangOpacity: 0.7,
++  stoneRate: 30,
++  stoneLoose: [0.3, 0.85],
++  stoneStart: 4,
++  stoneFull: 18,
++  stoneSize: [0.007, 0.02],
+   dustFling: [1.5, 3],
+-  dustSunlit: 0.18,
++  dustSunlit: 0.36,
+   shroud: 0.15,
+   waist: 0.85,
+   mist: 0.12,
+@@ -84,7 +98,7 @@ export const chimneyLayout = {
+   jitter: 0.12,
+ } as const
+ 
+-const plumeRates = { smoke: 70, dust: 80, spray: 300, splash: 340 } as const
++export const plumeRates = { smoke: 70, dust: 95, spray: 300, splash: 340 } as const
+ const dropRates = { spray: 420, splash: 640 } as const
+ 
+ const winds: Record<Settings['weather'], number> = {
+@@ -131,6 +145,7 @@ export function wheelPlume(
+     cover: number
+     tyres: number
+     damp?: number
++    soil?: number
+     raining?: boolean
+   },
+ ) {
+@@ -153,6 +168,7 @@ export function wheelPlume(
+   const scrub = clamp01(
+     (Math.abs(wheel.lateralSpeed ?? 0) - effectsLayout.scrubFrom) / effectsLayout.scrubSpan,
+   )
++  const dry = ground.snowy ? 1 : clamp01(1 - (ground.soil ?? 0) / effectsLayout.dustDry)
+   if (!wheel.onRoad) {
+     const roost = clamp01((wheel.slip - effectsLayout.roostSlip) / effectsLayout.roostSpan)
+     const drive = Math.max(pace, roost * effectsLayout.roostPace)
+@@ -164,10 +180,18 @@ export function wheelPlume(
+         drive ** 0.8 * effectsLayout.mireSpray * (1 + roost * 0.5 + scrub * effectsLayout.scrubMire)
+       return out
+     }
++    if (dry <= 0) return out
++    const [from, to, gale] = effectsLayout.dustGale
+     out.kind = 'dust'
+     out.roost = roost
+-    out.strength =
+-      drive * ground.cover * (1 + Math.min(1, wheel.slip) + scrub * effectsLayout.scrubDust)
++    out.strength = Math.min(
++      effectsLayout.dustMost,
++      drive *
++        ground.cover *
++        dry *
++        (1 + Math.min(1, wheel.slip) + scrub * effectsLayout.scrubDust) *
++        (1 + gale * clamp01((speed - from) / (to - from))),
++    )
+     return out
+   }
+   const spin = Math.max(
+@@ -194,7 +218,7 @@ export function wheelPlume(
+     out.strength += Math.max(0, spin) * 0.4 + scrub * effectsLayout.scrubSpray
+     return out
+   }
+-  const haze = ground.tyres * pace
++  const haze = ground.tyres * pace * dry
+   if (haze <= effectsLayout.hazeFloor) return out
+   out.kind = 'dust'
+   out.strength = haze * effectsLayout.hazeShare
+@@ -202,6 +226,14 @@ export function wheelPlume(
+   return out
+ }
+ 
++export function stoneShare(plume: Plume, cover: number, speed: number, snowy: boolean) {
++  if (plume.kind !== 'dust' || plume.reach < 1 || snowy) return 0
++  const { stoneLoose, stoneStart, stoneFull } = effectsLayout
++  const loose = clamp01((cover - stoneLoose[0]) / (stoneLoose[1] - stoneLoose[0]))
++  const pace = clamp01((speed - stoneStart) / (stoneFull - stoneStart))
++  return Math.max(loose * pace, plume.roost * (0.4 + 0.6 * loose)) * Math.min(1.6, plume.strength)
++}
++
+ export function scrubFling(lateral = 0) {
+   const { scrubFling: share, scrubMost: most } = effectsLayout
+   return Math.max(-most, Math.min(most, lateral * share))
+@@ -221,6 +253,7 @@ export class RoadEffects {
+   private body = { front: 2, rear: 2, halfWidth: 0.9 }
+   private carry = new Float32Array(16)
+   private dropCarry = new Float32Array(16)
++  private stoneCarry = new Float32Array(16)
+   private plume = stillPlume()
+   private ground = {
+     wet: false,
+@@ -229,6 +262,7 @@ export class RoadEffects {
+     cover: 0,
+     tyres: 0,
+     damp: 0,
++    soil: 0,
+     raining: true,
+   }
+   private dust = new THREE.Color()
+@@ -238,6 +272,7 @@ export class RoadEffects {
+   private wispTone = new THREE.Color()
+   private mist = new THREE.Color('#c2ccd2')
+   private mire = new THREE.Color()
++  private stone = new THREE.Color()
+   private drop = new THREE.Color('#c4d0d8')
+   private spark = new THREE.Color()
+   private emberRail = new THREE.Color(14, 6.5, 2)
+@@ -272,6 +307,7 @@ export class RoadEffects {
+     this.dust.set(tone.plume).lerp(this.sunlit, effectsLayout.dustSunlit)
+     this.wispTone.copy(this.dust).lerp(this.sunlit, effectsLayout.wispSunlit)
+     this.mire.set(tone.mud).lerp(this.mist, 0.45)
++    this.stone.set(tone.mud).lerp(this.dust, 0.35)
+     this.verge.set(fieldTone(settings, 'gravel', '#b3ab9c', '#e8ecee'))
+     this.verge.lerp(this.dust, 0.5)
+     const footprint = bodyFootprint(settings)
+@@ -301,6 +337,7 @@ export class RoadEffects {
+     const ground = this.ground
+     const wet = world.film.wet
+     ground.damp = world.film.waterHere
++    ground.soil = world.film.here
+     const shelter = p.shelter
+     if (wet && shelter >= dripLayout.enter && this.covered < dripLayout.enter)
+       this.dripping = dripLayout.seconds
+@@ -314,7 +351,7 @@ export class RoadEffects {
+       const wheel = wheels[index]
+       if (!wheel) continue
+       if (!active) {
+-        this.carry[index] = this.dropCarry[index] = 0
++        this.carry[index] = this.dropCarry[index] = this.stoneCarry[index] = 0
+         continue
+       }
+       ground.wet = wet && wheel.shelter < 0.5
+@@ -376,53 +413,159 @@ export class RoadEffects {
+             0.36 + plume.strength * 0.34,
+             seconds,
+           )
+-        } else if (plume.kind === 'dust') {
+-          const lift = Math.min(1, speed / effectsLayout.dustFull)
+-          const reach = plume.reach
+-          const fling =
+-            plume.roost *
+-            (effectsLayout.dustFling[0] + r3 * effectsLayout.dustFling[1]) *
+-            (p.speed < -0.5 ? -1 : 1)
+-          const fan = outward * (1.2 + r3 * 2.6 * lift) + push * (0.5 + r3)
+-          const wisp = reach < 1
+-          const lag = Math.random() * dt
+-          particles.emit(
+-            particleKind.dust,
+-            x + r1 * 0.4 - moveX * lag,
+-            y + (wisp ? effectsLayout.wispFloor : 0.2),
+-            z + r2 * 0.4 - moveZ * lag,
+-            wisp
+-              ? moveX * effectsLayout.wispCarry + r1 * 0.3
+-              : moveX * effectsLayout.dustCarry + r1 * 1.6 + rightX * fan - forwardX * fling,
+-            (effectsLayout.dustRise[0] + r3 * effectsLayout.dustRise[1] * lift) * reach +
+-              plume.roost * (0.3 + r3 * 0.8),
+-            wisp
+-              ? moveZ * effectsLayout.wispCarry + r2 * 0.3
+-              : moveZ * effectsLayout.dustCarry + r2 * 1.6 + rightZ * fan - forwardZ * fling,
+-            wisp
+-              ? (2.4 + r3 * 2.4) * reach
+-              : effectsLayout.dustLife[0] + r3 * effectsLayout.dustLife[1],
+-            (0.5 + lift * 0.25) * (0.35 + 0.65 * reach) * (wisp ? 0.45 + r3 * 1.1 : 1 + r1 * 0.5),
+-            wisp
+-              ? (1.8 + lift * 0.8) * (0.35 + 0.65 * reach) * 0.6
+-              : effectsLayout.dustGrowth[0] + lift * effectsLayout.dustGrowth[1],
+-            wisp ? effectsLayout.wispFloor : 0.2,
+-            wisp ? this.wispTone : this.tone,
+-            Math.min(
+-              effectsLayout.dustOpacity,
+-              (0.26 + plume.strength * 0.36 + plume.roost * 0.1) *
+-                (wisp ? effectsLayout.wispOpacity * (0.4 + Math.random() * 1.2) : 1),
+-            ),
+-            seconds,
+-          )
+-        }
++        } else if (plume.reach < 1) this.wisp(x, y, z, r1, r2, r3, moveX, moveZ, speed, seconds, dt)
++        else this.billow(plume, x, y, z, r1, r2, r3, outward, push, p, moveX, moveZ, seconds, dt)
+       }
+       this.carry[index] = carry
++      const thrown = stoneShare(plume, ground.cover, speed, this.snowy)
++      if (thrown > 0)
++        this.stones(index, thrown * share, x, y, z, outward, push, p, moveX, moveZ, seconds, dt)
++      else this.stoneCarry[index] = 0
+     }
+     this.sparks(p, active, moveX, moveZ, seconds, dt)
+     particles.update(seconds)
+   }
+ 
++  private wisp(
++    x: number,
++    y: number,
++    z: number,
++    r1: number,
++    r2: number,
++    r3: number,
++    moveX: number,
++    moveZ: number,
++    speed: number,
++    seconds: number,
++    dt: number,
++  ) {
++    const { dustFull, dustRise, dustOpacity, wispCarry, wispFloor, wispOpacity, hazeReach } =
++      effectsLayout
++    const lift = Math.min(1, speed / dustFull)
++    const lag = Math.random() * dt
++    const girth = 0.35 + 0.65 * hazeReach
++    this.particles.emit(
++      particleKind.dust,
++      x + r1 * 0.4 - moveX * lag,
++      y + wispFloor,
++      z + r2 * 0.4 - moveZ * lag,
++      moveX * wispCarry + r1 * 0.3,
++      (dustRise[0] + r3 * dustRise[1] * lift) * hazeReach,
++      moveZ * wispCarry + r2 * 0.3,
++      (2.4 + r3 * 2.4) * hazeReach,
++      (0.5 + lift * 0.25) * girth * (0.45 + r3 * 1.1),
++      (1.8 + lift * 0.8) * girth * 0.6,
++      wispFloor,
++      this.wispTone,
++      Math.min(
++        dustOpacity,
++        (0.26 + this.plume.strength * 0.36) * wispOpacity * (0.4 + Math.random() * 1.2),
++      ),
++      seconds,
++    )
++  }
++
++  private billow(
++    plume: Plume,
++    x: number,
++    y: number,
++    z: number,
++    r1: number,
++    r2: number,
++    r3: number,
++    outward: number,
++    push: number,
++    p: CarPhysics,
++    moveX: number,
++    moveZ: number,
++    seconds: number,
++    dt: number,
++  ) {
++    const layout = effectsLayout
++    const lift = Math.min(1, Math.hypot(moveX, moveZ) / layout.dustFull)
++    const hang = Math.random() < layout.hangShare
++    const life = hang ? layout.hangLife : layout.dustLife
++    const growth = hang ? layout.hangGrowth : layout.dustGrowth
++    const rise = hang ? layout.hangRise : layout.dustRise
++    const carry = (hang ? layout.hangCarry : layout.dustCarry) * (0.75 + r3 * 0.5)
++    const fling =
++      plume.roost * (layout.dustFling[0] + r3 * layout.dustFling[1]) * (p.speed < -0.5 ? -1 : 1)
++    const fan = outward * (0.8 + Math.random() * 2.6 * lift) + push * (0.5 + r3)
++    const sin = Math.sin(p.yaw)
++    const cos = Math.cos(p.yaw)
++    const lag = Math.random() * dt
++    const churn = 1 + lift * 1.4
++    const fill = this.particles.rate < 1 ? 1.2 : 1
++    this.particles.emit(
++      particleKind.dust,
++      x + r1 * 0.4 - moveX * lag,
++      y + 0.2,
++      z + r2 * 0.4 - moveZ * lag,
++      moveX * carry + r1 * churn + cos * fan + sin * fling,
++      rise[0] + Math.random() * rise[1] * lift + plume.roost * (0.4 + r3 * 1.1),
++      moveZ * carry + r2 * churn - sin * fan + cos * fling,
++      (life[0] + Math.random() * life[1]) * (0.55 + 0.45 * Math.max(lift, plume.roost)),
++      (0.5 + lift * 0.2) * (1 + r1 * 0.5),
++      growth[0] + lift * growth[1],
++      0.2,
++      this.tone,
++      Math.min(
++        layout.dustOpacity,
++        (0.46 + Math.min(1, plume.strength) * 0.38 + plume.roost * 0.1) *
++          fill *
++          (hang ? layout.hangOpacity : 1),
++      ),
++      seconds - lag,
++    )
++  }
++
++  private stones(
++    index: number,
++    share: number,
++    x: number,
++    y: number,
++    z: number,
++    outward: number,
++    push: number,
++    p: CarPhysics,
++    moveX: number,
++    moveZ: number,
++    seconds: number,
++    dt: number,
++  ) {
++    const { stoneRate, stoneSize } = effectsLayout
++    let carry = (this.stoneCarry[index] ?? 0) + stoneRate * share * this.particles.rate * dt
++    const sin = Math.sin(p.yaw)
++    const cos = Math.cos(p.yaw)
++    const back = p.speed < -0.5 ? -1 : 1
++    while (carry >= 1) {
++      carry -= 1
++      const r1 = Math.random()
++      const r2 = Math.random()
++      const lag = Math.random() * dt
++      const keep = 0.25 + Math.random() * 0.5
++      const fling = this.plume.roost * (3 + r1 * 6) * back
++      const fan = outward * (0.3 + r2 * 1.8) + (Math.random() - 0.5) * 1.4 + push * r2
++      this.particles.emit(
++        particleKind.stone,
++        x - moveX * lag,
++        y + 0.06,
++        z - moveZ * lag,
++        moveX * keep + cos * fan + sin * fling,
++        1.2 + r1 * r1 * 3.6 + this.plume.roost * r2 * 1.6,
++        moveZ * keep - sin * fan + cos * fling,
++        0.9 + r1 * 0.7,
++        stoneSize[0] + r2 * r2 * r2 * (stoneSize[1] - stoneSize[0]),
++        0,
++        0.05,
++        this.stone,
++        1,
++        seconds - lag,
++      )
++    }
++    this.stoneCarry[index] = carry
++  }
++
+   private spray(
+     index: number,
+     wheel: WheelState,
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 7f54a37f..620a3e7f 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -15,6 +15,7 @@ import {
+   noonWeight,
+   scatterAir,
+   scatterFor,
++  sunElevation,
+   sunOffset,
+ } from './atmosphere'
+ import { DriveAudio } from './audio'
+@@ -67,6 +68,7 @@ import { skipDarkLamps } from './dark-lamps'
+ import { FenceDebris } from './debris'
+ import { canvasRatio, limitedHardware } from './device'
+ import { type CollisionSet, Director, sceneryField } from './director'
++import { dirtTone, groundCover } from './dirt'
+ import { DiscGlow } from './disc-glow'
+ import { showMirror } from './door-glass'
+ import { nearFirst, rankScene } from './draw-order'
+@@ -409,6 +411,7 @@ export class RoadEngine {
+   rainfall = 0
+   snowfall = 0
+   skids = new SkidMarks()
++  bareGround = false
+   discGlow = new DiscGlow()
+   calipers = new Calipers()
+   wake: Wake | null = null
+@@ -2396,6 +2399,13 @@ export class RoadEngine {
+         1,
+       ) ** 1.4,
+     )
++    this.skids.setGround(
++      dirtTone(this.settings).mud,
++      (profile.sunlight * sunElevation(profile.sunHeight) + profile.fill) / Math.PI,
++    )
++    this.bareGround =
++      groundCover(false, false, false, landscapeProfiles[this.settings.landscape].grass) >
++      trailLayout.bareGround
+     if (this.effects) {
+       this.effects.setScene(this.settings)
+       const light = this.effects.particles.light
+@@ -2674,6 +2684,7 @@ export class RoadEngine {
+         verge:
+           Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
+           this.world.roadway.halfWidth + roadLayout.verge,
++        bare: this.bareGround,
+       })
+       const work =
+         Math.abs(p.yawRate * p.speed) /
+diff --git a/src/game/particles.test.ts b/src/game/particles.test.ts
+index 10575ed9..94e1b1ba 100644
+--- a/src/game/particles.test.ts
++++ b/src/game/particles.test.ts
+@@ -1,6 +1,6 @@
+ import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
+-import { Particles, particleBudget, particleKind, sprayNear } from './particles'
++import { dustLook, Particles, particleBudget, particleKind, sprayNear } from './particles'
+ 
+ test('particles reuse their slots once the pool for the quality level is full', () => {
+   const particles = new Particles({ value: null })
+@@ -59,3 +59,100 @@ test('a cleared pool is sent whole once and then only where particles are born',
+   particles.update(0)
+   expect(sent()).toBe(1)
+ })
++
++function shaded(name: string, stage: 'vertexShader' | 'fragmentShader', uniform: string) {
++  const particles = new Particles({ value: null })
++  const { material } = particles.mesh
++  const source = new RegExp(`float ${name}\\(([^)]*)\\) \\{([\\s\\S]*?)\\n\\}`).exec(
++    material[stage],
++  )
++  const names = (source?.[1] ?? '').split(',').map((part) => part.trim().split(' ')[1] ?? '')
++  const body = (source?.[2] ?? '')
++    .replaceAll('float ', 'const ')
++    .replace(/\b(pow|max|mix|smoothstep)\(/g, 'gl.$1(')
++  const clamp = (value: number) => Math.max(0, Math.min(1, value))
++  const gl = {
++    pow: Math.pow,
++    max: Math.max,
++    mix: (from: number, to: number, share: number) => from + (to - from) * share,
++    smoothstep: (from: number, to: number, value: number) => {
++      const t = clamp((value - from) / (to - from))
++      return t * t * (3 - 2 * t)
++    },
++  }
++  const run = new Function('gl', uniform, ...names, body)
++  const look = material.uniforms[uniform]?.value
++  particles.dispose()
++  return (...values: number[]): number => run(gl, look, ...values)
++}
++
++function dustSun() {
++  const lit = shaded('dustSun', 'fragmentShader', 'dustLight')
++  return (facing: number, toward: number, thin: number, hollow = 0) =>
++    lit(facing, toward, thin, hollow)
++}
++
++test('dust is bright on the sunny side and in shadow on the other', () => {
++  const lit = dustSun()
++  expect(lit(1, 0, 0)).toBeCloseTo(1, 6)
++  expect(lit(-1, 0, 0)).toBeCloseTo(dustLook.shade, 6)
++  expect(lit(0.3, 0, 0, 0.5)).toBeLessThan(lit(0.3, 0, 0) * 0.8)
++})
++
++test('a low sun behind the cloud lights a rim brighter than the core', () => {
++  const lit = dustSun()
++  const rim = lit(-0.2, 1, 0.9)
++  const core = lit(-0.2, 1, 0.1)
++  expect(rim).toBeGreaterThan(core * 1.8)
++  expect(rim).toBeGreaterThan(lit(-0.2, -1, 0.9) * 2)
++})
++
++test('dust counts as solid over the sky so it is graded like the ground it came from', () => {
++  const { material } = new Particles({ value: null }).mesh
++  expect(material.blendSrcAlpha).toBe(THREE.OneMinusDstAlphaFactor)
++  expect(material.blendDstAlpha).toBe(THREE.OneFactor)
++})
++
++test('puffs that would fill the view thin out smoothly instead of stacking up on the lens', () => {
++  const room = shaded('dustRoom', 'vertexShader', 'dustCrowd')
++  const [near, far] = dustLook.crowd
++  const turns = Array.from({ length: 50 }, (_, index) => index / 50)
++  const shown = (reach: number) =>
++    turns.reduce((sum, turn) => sum + (room(reach, turn) > 0.01 ? 1 : 0), 0) / turns.length
++  expect(shown(near)).toBe(0)
++  expect(shown((near + far) / 3)).toBeLessThan(0.6)
++  expect(shown(far)).toBe(1)
++  for (const turn of turns) {
++    expect(room(far, turn)).toBeCloseTo(1, 6)
++    for (let reach = 0; reach < far; reach += 0.02)
++      expect(Math.abs(room(reach + 0.02, turn) - room(reach, turn))).toBeLessThan(0.08)
++  }
++})
++
++test('dust lifts while it is young and sinks back before it is gone', () => {
++  const { vertexShader } = new Particles({ value: null }).mesh.material
++  const sink = Number(/dustSettle \* \(1\.0 - ([\d.]+) \* spent\)/.exec(vertexShader)?.[1])
++  const lift = (spent: number) => dustLook.settle * (1 - sink * spent) * spent
++  expect(lift(0.4)).toBeGreaterThan(0)
++  expect(lift(1)).toBeLessThan(0)
++})
++
++test('big puffs meet the ground over a deeper band than small ones, so no flat line shows under a cloud', () => {
++  const { fragmentShader } = new Particles({ value: null }).mesh.material
++  expect(fragmentShader).toContain('puffRest.y * step(0.5, kind) * step(kind, 1.5)')
++  expect(fragmentShader).toContain('kind > 0.5 ? 0.6 * clamp(puffRest.y, 1.0, 1.8) : 0.6')
++})
++
++test('puffs too faint to see are not drawn while visible ones keep their strength', () => {
++  const seen = shaded('dustSeen', 'vertexShader', 'dustFaint')
++  expect(seen(dustLook.faint)).toBe(0)
++  expect(seen(dustLook.faint * 3)).toBeCloseTo(dustLook.faint * 3, 6)
++  expect(seen(0.4)).toBeCloseTo(0.4, 6)
++})
++
++test('clear pixels of a puff stop before the lighting is worked out', () => {
++  const { fragmentShader } = new Particles({ value: null }).mesh.material
++  const stop = fragmentShader.indexOf('if (alpha < 0.003) discard;')
++  expect(stop).toBeGreaterThan(0)
++  expect(stop).toBeLessThan(fragmentShader.indexOf('vec3 normal = normalize('))
++})
+diff --git a/src/game/particles.ts b/src/game/particles.ts
+index 4c904f3b..2c0e6021 100644
+--- a/src/game/particles.ts
++++ b/src/game/particles.ts
+@@ -2,7 +2,15 @@ import * as THREE from 'three'
+ import { liveSpans } from './live-spans'
+ import { pinToWorld } from './origin'
+ 
+-export const particleKind = { smoke: 0, dust: 1, mist: 2, drop: 3, spark: 4, vapour: 5 } as const
++export const particleKind = {
++  smoke: 0,
++  dust: 1,
++  mist: 2,
++  drop: 3,
++  spark: 4,
++  vapour: 5,
++  stone: 6,
++} as const
+ 
+ export const sprayNear = [1.5, 4.5] as const
+ export type ParticleKind = (typeof particleKind)[keyof typeof particleKind]
+@@ -16,6 +24,17 @@ export const particleBudget: Record<EffectsLevel, { capacity: number; rate: numb
+ 
+ export const particleSoftness = 1
+ 
++export const dustLook = {
++  shade: 0.4,
++  rim: 2.4,
++  focus: 3.2,
++  dome: 1.35,
++  hollow: 4,
++  settle: 0.5,
++  crowd: [0.8, 5, 1.5],
++  faint: 0.02,
++} as const
++
+ const stride = 16
+ const vertexShader = `
+ #include <fog_pars_vertex>
+@@ -34,6 +53,9 @@ uniform vec3 tailAcross;
+ uniform float tailLevel;
+ uniform vec3 drift;
+ uniform float pixel;
++uniform float dustSettle;
++uniform vec3 dustCrowd;
++uniform float dustFaint;
+ varying vec4 puffTone;
+ varying vec4 puffShape;
+ varying vec3 puffLamp;
+@@ -43,6 +65,14 @@ varying vec3 puffWorld;
+ varying vec2 puffRest;
+ varying float puffSmear;
+ varying vec3 puffDepth;
++float dustRoom(float reach, float turn) {
++  float gate = dustCrowd.x + turn * (dustCrowd.y - dustCrowd.x) * 0.75;
++  float open = smoothstep(gate, gate + (dustCrowd.y - dustCrowd.x) * 0.25, reach);
++  return open * mix(dustCrowd.z, 1.0, smoothstep(dustCrowd.x, dustCrowd.y, reach));
++}
++float dustSeen(float strength) {
++  return strength * smoothstep(dustFaint, dustFaint * 3.0, strength);
++}
+ void main() {
+   float age = time - start.w;
+   float spent = age / motion.w;
+@@ -53,6 +83,8 @@ void main() {
+   float kind = floor(shape.z);
+   bool vapour = kind == ${particleKind.vapour.toFixed(1)};
+   if (vapour) kind = ${particleKind.mist.toFixed(1)};
++  bool stone = kind == ${particleKind.stone.toFixed(1)};
++  if (stone) kind = ${particleKind.drop.toFixed(1)};
+   float seed = fract(shape.z);
+   bool streak = kind > 2.5;
+   float drag = kind < 0.5 ? 1.4 : kind < 1.5 ? 1.3 : kind < 2.5 ? 4.5 : kind < 3.5 ? 0.9 : 0.35;
+@@ -70,7 +102,7 @@ void main() {
+     if (age < landing) {
+       place.y = start.y + rise * age - 4.905 * age * age;
+       velocity.y = rise - 9.81 * age;
+-    } else if (kind > 3.5) {
++    } else if (kind > 3.5 || stone) {
+       float bounce = (9.81 * landing - rise) * 0.32;
+       float after = age - landing;
+       place.y = ground + max(0.0, bounce * after - 4.905 * after * after);
+@@ -83,7 +115,7 @@ void main() {
+       fade = 0.0;
+     }
+   } else {
+-    float lift = vapour ? 0.16 : kind < 0.5 ? 0.7 : kind < 1.5 ? 0.22 : 0.35;
++    float lift = vapour ? 0.16 : kind < 0.5 ? 0.7 : kind < 1.5 ? dustSettle * (1.0 - 1.25 * spent) : 0.35;
+     place.y += lift * age;
+   }
+   vec4 centre = modelViewMatrix * vec4(place, 1.0);
+@@ -113,12 +145,13 @@ void main() {
+     radius = reach;
+   } else if (streak) {
+     float girth = max(shape.x, -centre.z * pixel * 0.75);
+-    float reach = clamp(pace * 0.011, girth, 0.2);
++    float reach = stone ? clamp(pace * 0.003, girth, girth * 2.2) : clamp(pace * 0.011, girth, 0.2);
+     fine = shape.x / girth;
+     offset = aim * (corner.y * reach) + vec2(aim.y, -aim.x) * (corner.x * girth);
+     radius = reach;
+   } else {
+-    radius = shape.x * (0.45 + shape.y * (kind < 0.5 ? sqrt(spent) : 1.0 - exp(-age * 2.2)));
++    float swell = kind < 0.5 ? sqrt(spent) : kind < 1.5 ? 1.0 - exp(-age * 1.6) + age * 0.16 : 1.0 - exp(-age * 2.2);
++    radius = shape.x * (0.45 + shape.y * swell);
+     if (vapour) {
+       float turn = seed * 6.2832 + age * (seed - 0.5) * 2.2;
+       float c = cos(turn);
+@@ -157,18 +190,22 @@ void main() {
+   }
+   puffDepth = vec3(wisp ? -centre.z : -mvPosition.z, projectionMatrix[3][2], projectionMatrix[2][2]);
+   float bloom = kind < 1.5
+-    ? smoothstep(0.0, kind < 0.5 ? 0.05 : 0.03, spent) * pow(1.0 - spent, kind < 0.5 ? 1.5 : 1.9)
++    ? (kind < 0.5 ? smoothstep(0.0, 0.05, spent) : smoothstep(0.0, 0.07, age)) * pow(1.0 - spent, 1.5)
+     : kind < 2.5
+       ? smoothstep(0.0, 0.03, spent) * pow(1.0 - spent, 1.2)
++      : stone ? 1.0 - smoothstep(0.7, 1.0, spent)
+       : kind < 3.5 ? (1.0 - spent) * (1.0 - spent) : (1.0 - spent);
+-  float near = streak ? 1.0 : kind > 1.5 ? smoothstep(0.6, 3.2, -centre.z) : smoothstep(0.4, 3.0, -centre.z - radius * 0.3);
++  float near = stone ? smoothstep(1.6, 3.6, -centre.z) : streak ? 1.0 : kind > 1.5 ? smoothstep(0.6, 3.2, -centre.z) : smoothstep(0.4, 3.0, -centre.z - radius * 0.3);
+   if (vapour) near = smoothstep(0.22, 1.1, -centre.z - radius);
+-  puffTone = vec4(tone.rgb, tone.a * bloom * fade * near * fine);
++  if (kind > 0.5 && kind < 1.5 && !wisp) near *= dustRoom(-centre.z / radius, fract(seed * 13.17));
++  float mottle = kind > 0.5 && kind < 1.5 ? 0.88 + 0.22 * fract(seed * 7.31) : 1.0;
++  puffTone = vec4(tone.rgb * mottle, tone.a * bloom * fade * near * fine);
++  if (kind > 0.5 && kind < 1.5 && !wisp) puffTone.a = dustSeen(puffTone.a);
+   if (puffTone.a < 0.003) {
+     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+     return;
+   }
+-  puffShape = vec4(corner, vapour ? ${particleKind.vapour.toFixed(1)} : kind, seed + age * 0.05);
++  puffShape = vec4(corner, vapour ? ${particleKind.vapour.toFixed(1)} : stone ? ${particleKind.stone.toFixed(1)} : kind, seed + age * 0.05);
+   vec3 fromLamp = place - lampOrigin;
+   float lampReach = length(fromLamp);
+   float beam = smoothstep(0.8, 0.96, dot(fromLamp / max(lampReach, 0.001), lampAim));
+@@ -196,6 +233,8 @@ uniform vec2 carSize;
+ uniform sampler2D softDepth;
+ uniform vec2 softSize;
+ uniform float softRange;
++uniform vec4 dustLight;
++uniform float dustHollow;
+ varying vec4 puffTone;
+ varying vec4 puffShape;
+ varying vec3 puffLamp;
+@@ -205,11 +244,19 @@ varying vec3 puffWorld;
+ varying vec2 puffRest;
+ varying float puffSmear;
+ varying vec3 puffDepth;
++float dustSun(float facing, float toward, float thin, float hollow) {
++  float side = smoothstep(-0.65, 0.85, facing - hollow);
++  float body = mix(dustLight.x, 1.0, side);
++  float rim = pow(max(toward, 0.0), dustLight.z) * dustLight.y * (0.12 + thin * thin);
++  return mix(body, 1.0, thin * 0.35) + rim;
++}
+ void main() {
+   vec2 corner = puffShape.xy;
+   float kind = puffShape.z;
+   bool vapour = kind == ${particleKind.vapour.toFixed(1)};
+   if (vapour) kind = ${particleKind.mist.toFixed(1)};
++  bool stone = kind == ${particleKind.stone.toFixed(1)};
++  if (stone) kind = ${particleKind.drop.toFixed(1)};
+   vec3 color;
+   float alpha;
+   float glow = 0.0;
+@@ -222,6 +269,11 @@ void main() {
+       alpha = puffTone.a * across * head * (1.0 - smoothstep(0.75, 1.0, corner.y));
+       color = puffTone.rgb * mix(vec3(0.7, 0.32, 0.12), vec3(1.0, 0.9, 0.75), head * head);
+       glow = 1.0;
++    } else if (stone) {
++      float round = 1.0 - smoothstep(0.55, 1.0, dot(corner, corner));
++      vec3 face = normalize(vec3(corner, 0.8));
++      alpha = puffTone.a * round;
++      color = puffTone.rgb * (sunColor * max(0.12, dot(face, puffSun)) + mix(groundColor, skyColor, face.y * 0.5 + 0.5) + puffLamp * 0.6);
+     } else {
+       color = puffTone.rgb * (hazeColor * 1.7 + puffLamp * 0.6);
+       alpha *= 0.85;
+@@ -231,15 +283,16 @@ void main() {
+     if (spread > 1.0) discard;
+     vec2 swirl = corner * 0.025 + vec2(puffShape.w * 1.7, puffShape.w * 0.9);
+     float grain = texture2D(noiseMap, kind > 1.5 && !vapour ? vec2(corner.x * 0.11, corner.y * 0.012) + swirl.yx * 3.0 : swirl * 2.7 + 0.31).r;
+-    float billow = texture2D(noiseMap, swirl).r * 0.62 + grain * 0.38;
++    float cloud = texture2D(noiseMap, swirl).r;
++    float billow = cloud * 0.62 + grain * 0.38;
+     float body = (1.0 - spread) * (0.2 + billow * 1.6);
+     float dense = kind > 1.5
+       ? (1.0 - spread) * (1.0 - spread) * mix(0.5 + billow, 0.35 + grain * grain * 1.9, puffSmear)
+-      : smoothstep(0.12 + 0.25 * puffSmear * step(0.5, kind), 0.85, body);
++      : smoothstep(0.12 + 0.2 * puffSmear * step(0.5, kind), 0.85 + 0.3 * puffSmear * step(0.5, kind), body);
+     if (vapour) dense *= smoothstep(0.13, 0.68, billow);
+     float rest = puffWorld.y - puffRest.x;
+     float settled = softRange > 0.0
+-      ? smoothstep(-0.1, 0.3, rest)
++      ? smoothstep(-0.1, 0.1 + 0.18 * max(1.12, puffRest.y * step(0.5, kind) * step(kind, 1.5)), rest)
+       : smoothstep(0.15 + 0.3 * fract(puffShape.w * 7.31), puffRest.y * (0.9 + 0.6 * fract(puffShape.w * 3.17)), rest);
+     alpha = puffTone.a * dense * settled;
+     if (kind > 1.5 && !vapour) alpha *= smoothstep(${sprayNear[0].toFixed(1)}, ${sprayNear[1].toFixed(1)}, length(puffWorld - cameraPosition));
+@@ -255,26 +308,33 @@ void main() {
+         vec3 behind = cameraPosition + ray * depth - carOrigin;
+         float hidden = length(behind - carAxis * clamp(dot(behind, carAxis), -carSize.x, carSize.x));
+         float front = smoothstep(0.3, 1.2, depth - gap);
+-        alpha *= 1.0 - 0.85 * front * (1.0 - smoothstep(carSize.y * 0.75, carSize.y * 1.15, hidden));
++        alpha *= 1.0 - 0.85 * front * (1.0 - smoothstep(carSize.y * 0.45, carSize.y * 1.45, hidden));
+       }
+     }
++    if (alpha < 0.003) discard;
+     vec3 normal = normalize(vec3(corner + (billow - 0.5) * 0.7, sqrt(1.0 - spread) + 0.15));
+     float facing = dot(normal, puffSun);
+     float sunlit = clamp(facing * 0.6 + 0.4, 0.0, 1.0) * (0.55 + 0.45 * billow);
+     float shaded = 0.6 + 0.4 * sunlit;
+     float scatter = pow(max(0.0, dot(puffView, puffSun)), 5.0) * (kind < 0.5 ? 0.9 : 0.5);
+     vec3 dome = mix(groundColor, skyColor, normal.y * 0.5 + 0.5);
+-    float soil = step(0.5, kind) * step(kind, 1.5);
+-    dome = mix(dome, vec3(dot(dome, vec3(0.333))), 0.6 * soil) * 1.8;
+     vec3 lit = kind > 1.5
+       ? hazeColor * (0.85 + 0.4 * sunlit) + sunColor * scatter
+-      : sunColor * (shaded + 0.1 * soil + scatter) + dome;
++      : sunColor * (shaded + scatter) + dome * 1.8;
++    if (kind > 0.5 && kind < 1.5) {
++      float beyond = texture2D(noiseMap, swirl + puffSun.xy * 0.006).r;
++      float hollow = clamp((beyond - cloud) * dustHollow, -0.35, 0.6);
++      float thin = clamp(1.0 - dense * puffTone.a * 1.6, 0.0, 1.0) * smoothstep(0.2, 0.75, billow);
++      dome = mix(dome, vec3(dot(dome, vec3(0.333))), 0.6) * dustLight.w * (0.8 + 0.35 * normal.y);
++      float buried = mix(0.74, 1.0, smoothstep(0.0, 1.8, rest));
++      lit = (sunColor * dustSun(facing, dot(puffView, puffSun), thin, hollow) + dome) * buried;
++    }
+     color = puffTone.rgb * (lit + puffLamp * (0.6 + 0.4 * billow));
+   }
+   if (softRange > 0.0 && kind < 3.5 && puffWorld.y - puffRest.x < 5.0) {
+     float sceneDepth = texture2D(softDepth, gl_FragCoord.xy / softSize).x * 2.0 - 1.0;
+     float sceneReach = puffDepth.y / (sceneDepth + puffDepth.z);
+-    float softness = softRange * (kind > 2.5 ? 0.12 : kind > 1.5 ? 0.35 : 0.6);
++    float softness = softRange * (kind > 2.5 ? 0.12 : kind > 1.5 ? 0.35 : kind > 0.5 ? 0.6 * clamp(puffRest.y, 1.0, 1.8) : 0.6);
+     alpha *= clamp((sceneReach - puffDepth.x) / softness, 0.0, 1.0);
+   }
+   if (alpha < 0.003) discard;
+@@ -359,6 +419,13 @@ export class Particles {
+         carSize: { value: new THREE.Vector2(2.2, 1.05) },
+         softSize: { value: new THREE.Vector2(1, 1) },
+         softRange: { value: 0 },
++        dustLight: {
++          value: new THREE.Vector4(dustLook.shade, dustLook.rim, dustLook.focus, dustLook.dome),
++        },
++        dustHollow: { value: dustLook.hollow },
++        dustSettle: { value: dustLook.settle },
++        dustCrowd: { value: new THREE.Vector3(...dustLook.crowd) },
++        dustFaint: { value: dustLook.faint },
+       },
+     ])
+     this.uniforms.noiseMap = noise
+@@ -370,7 +437,7 @@ export class Particles {
+       blending: THREE.CustomBlending,
+       blendSrc: THREE.OneFactor,
+       blendDst: THREE.OneMinusSrcAlphaFactor,
+-      blendSrcAlpha: THREE.ZeroFactor,
++      blendSrcAlpha: THREE.OneMinusDstAlphaFactor,
+       blendDstAlpha: THREE.OneFactor,
+       uniforms: this.uniforms,
+       vertexShader,
+diff --git a/src/game/photo-look.test.ts b/src/game/photo-look.test.ts
+index 1231ea5c..82f356a7 100644
+--- a/src/game/photo-look.test.ts
++++ b/src/game/photo-look.test.ts
+@@ -222,6 +222,15 @@ test('the ultra pipeline thins far air aloft and mists the sky line like the sta
+   expect(ultra).toContain('skyMist(color, view.xyz / view.w)')
+ })
+ 
++test('mist over the open sky leaves dust and spray in front of it alone', async () => {
++  for (const name of ['cinema', 'ultra']) {
++    const source = await Bun.file(new URL(`./${name}.ts`, import.meta.url)).text()
++    expect(source).toMatch(
++      /mix\(color, skyMist\(color, (seat|view\.xyz \/ view\.w)\), .*1\.0 - solid\)/,
++    )
++  }
++})
++
+ test('mist over open water is thinner and no brighter than the air, so the sea keeps a horizon line', () => {
+   expect(mistLook.seaCeiling).toBeLessThan(mistLook.ceiling)
+   expect(mistLook.seaLift).toBeLessThan(mistLook.lift)
+diff --git a/src/game/tyre-trail.test.ts b/src/game/tyre-trail.test.ts
+index 8e8835d8..e6260aa0 100644
+--- a/src/game/tyre-trail.test.ts
++++ b/src/game/tyre-trail.test.ts
+@@ -110,4 +110,18 @@ test('snow on the road leaves the pressing to the road surface, snow off it take
+   expect(trackSurface({ ...ground, onRoad: false, snow: false, damp: true })).toBe('mud')
+   expect(trackSurface({ ...ground, onRoad: false, snow: false, verge: true })).toBe('dirt')
+   expect(trackSurface({ ...ground, onRoad: false, snow: false })).toBe('grass')
++  expect(trackSurface({ ...ground, onRoad: false, snow: false, bare: true })).toBe('dirt')
++})
++
++test('ruts in dirt take the soil of the landscape and darken with the light', () => {
++  const marks = new SkidMarks()
++  marks.setGround('#6b4535', 0.3)
++  for (const z of [0, -1]) marks.trace(0, true, 0, 0, z, 0.2, 'dirt', 0.2)
++  const tint = marks.mesh.geometry.getAttribute('color')
++  expect(tint.getX(0)).toBeCloseTo(marks.soil.r, 2)
++  expect(tint.getX(0)).toBeGreaterThan(tint.getZ(0))
++  expect(marks.mesh.material.color.r).toBeCloseTo(0.3)
++  marks.setGround('#6b4535', 4)
++  expect(marks.mesh.material.color.r).toBe(1)
++  marks.dispose()
+ })
+diff --git a/src/game/tyre-trail.ts b/src/game/tyre-trail.ts
+index 743b770d..8eaac536 100644
+--- a/src/game/tyre-trail.ts
++++ b/src/game/tyre-trail.ts
+@@ -16,6 +16,8 @@ export const trailLayout = {
+   fadeFrom: 12,
+   fadeTo: 50,
+   sheltered: 0.5,
++  bareGround: 0.7,
++  depth: { grass: 0, dirt: 0.24, sand: 0.24, mud: 0.27, snow: 0.27 },
+ } as const
+ 
+ const deposits = {
+@@ -35,12 +37,13 @@ export function trackSurface(ground: {
+   sand: boolean
+   damp: boolean
+   verge: boolean
++  bare?: boolean
+ }): TrackSurface {
+   if (ground.onRoad) return 'asphalt'
+   if (ground.snow) return 'snow'
+   if (ground.sand) return 'sand'
+   if (ground.damp) return 'mud'
+-  return ground.verge ? 'dirt' : 'grass'
++  return ground.verge || ground.bare ? 'dirt' : 'grass'
+ }
+ 
+ export function impression(
+@@ -70,8 +73,7 @@ export function impression(
+     const heat = wheel.spinning ? 1 : THREE.MathUtils.smoothstep(speed, 2, 12)
+     return 0.46 * pressure * scrub * heat * (wet ? 0.24 : 1) * Math.max(0, 1 - wheel.puddle * 2)
+   }
+-  const depth =
+-    surface === 'grass' ? 0 : surface === 'dirt' ? 0.14 : surface === 'sand' ? 0.18 : 0.27
++  const depth = trailLayout.depth[surface]
+   return pressure * (depth + scrub * 0.16)
+ }
+ 
+@@ -93,6 +95,7 @@ export class SkidMarks {
+   private tracks: MarkTrack[] = []
+   clock = { value: 0 }
+   written = 0
++  soil = deposits.dirt.clone()
+ 
+   constructor() {
+     const quads = trailLayout.marks
+@@ -162,6 +165,11 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
+     pinToWorld(this.mesh)
+   }
+ 
++  setGround(mud: string, light: number) {
++    this.soil.set(mud)
++    this.mesh.material.color.setScalar(Math.max(0.02, Math.min(1, light)))
++  }
++
+   age(dt: number) {
+     this.clock.value += dt
+   }
+@@ -219,7 +227,7 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
+     this.position.setXYZ(base + 1, track.x + sideX, track.y + bank, track.z + sideZ)
+     this.position.setXYZ(base + 2, x - sideX, y - bank, z - sideZ)
+     this.position.setXYZ(base + 3, x + sideX, y + bank, z + sideZ)
+-    const tint = deposits[surface]
++    const tint = surface === 'dirt' ? this.soil : deposits[surface]
+     for (let i = 0; i < 4; i++)
+       this.color.setXYZW(base + i, tint.r, tint.g, tint.b, i < 2 ? track.alpha : alpha)
+     this.color.addUpdateRange(base * 4, 16)
+diff --git a/src/game/ultra.ts b/src/game/ultra.ts
+index e3e28204..73602d86 100644
+--- a/src/game/ultra.ts
++++ b/src/game/ultra.ts
+@@ -208,7 +208,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
+     color = closureLight(airLight(color, view.xyz / view.w, solid, inputColor.a, 1.0), view.xyz / view.w);
+   } else {
+     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+-    color = skyMist(color, view.xyz / view.w);
++    color = mix(color, skyMist(color, view.xyz / view.w), 1.0 - solid);
+   }
+   color += shaftLight(uv);
+   outputColor = vec4(color * (1.0 + lensBend.z), inputColor.a);
