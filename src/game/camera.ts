@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { bodyFootprint } from './car-bodies'
-import { insideBore } from './crossings'
+import { insideBore, overPortal } from './crossings'
 import type { Director } from './director'
 import { bodySlip } from './drift'
 import { doorEye, driverEye, hoodEye } from './driver-eye'
@@ -518,6 +518,13 @@ export class DrivingCamera {
           camera.position.y,
           world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
         )
+      camera.position.y = overPortal(
+        world,
+        camera.position.x,
+        camera.position.y,
+        -camera.position.z,
+        subject,
+      )
       const bore = insideBore(
         world,
         camera.position.x,

@@ -9,6 +9,7 @@ import {
   crossingOn,
   crossingWall,
   insideBore,
+  overPortal,
   rainHeard,
   shelterAt,
   shelterLayout,
@@ -212,6 +213,38 @@ describe('around the bore', () => {
       s,
     })
     expect(kept?.y ?? 99).toBeLessThan(behind.y + crossingLayout.tunnel.crown)
+  })
+
+  test('behind a car on the hill the camera stays above the wall over the opening', () => {
+    const { portal, thickness, back } = crossingLayout.tunnel
+    for (const [face, outward] of [
+      [site.start, -1],
+      [site.end, 1],
+    ] as const) {
+      const road = world.road(face)
+      const at = (out: number, across: number, height: number) => ({
+        x: road.x + Math.cos(road.yaw) * across - Math.sin(road.yaw) * out * outward,
+        y: road.y + height,
+        s: face + Math.sin(road.yaw) * across + Math.cos(road.yaw) * out * outward,
+      })
+      const raised = (out: number, across: number, height: number, car: number) => {
+        const eye = at(out, across, height)
+        return overPortal(world, eye.x, eye.y, eye.s, at(-back - 4, across, car)) - road.y
+      }
+      for (const out of [thickness, 0, -back])
+        for (const across of [-10, 0, 10]) {
+          expect(raised(out, across, portal, 9)).toBeGreaterThan(portal + 0.7)
+          expect(raised(out, across, 2, 0)).toBeCloseTo(2, 6)
+        }
+      expect(raised(-back - 3, 10, portal, 9)).toBeCloseTo(portal, 6)
+      let last: number = portal
+      for (let out = -back - 2; out <= -back; out += 0.1) {
+        const now = raised(out, 10, portal, 9)
+        expect(now).toBeGreaterThanOrEqual(last - 1e-9)
+        expect(now - last).toBeLessThan(0.1)
+        last = now
+      }
+    }
   })
 
   test('nothing falls inside the garage', () => {

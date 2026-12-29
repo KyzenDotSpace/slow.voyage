@@ -95,7 +95,7 @@ export function* openGeometry(
             const share = (edge - outside) / (inside - outside)
             const here = banks[row * corridorEdges.length + at] ?? 0
             const there = banks[otherRow * corridorEdges.length + at] ?? 0
-            const bank = crossed[otherRow] ? Math.min(here, there) : here
+            const bank = crossed[otherRow] ? there + (here - there) * share : here
             writer.lower(index, base + (bank - base) / share)
           }
         }

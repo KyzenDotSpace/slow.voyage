@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { groundLayout } from './ground-grid'
+import { crossingOn } from './crossings'
+import { groundLayout, groundSurface } from './ground-grid'
 import { landscapeIds, landscapeProfiles } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
 import { normalSpan, openGeometry, shareGrid } from './open-ground'
@@ -123,5 +124,47 @@ test('coarse ground never rises over the banks of the road corridor, so nothing 
           expect(crossings).toBeGreaterThan(0)
         }
     }
+  }
+})
+
+test('the open ground meets the edge of the road corridor beside every crossing and on steep land', () => {
+  const size = nodeSize(0)
+  const { cells } = openLayout
+  const line = cells + 1
+  const step = size / cells
+  for (const landscape of landscapeIds) {
+    const world = new World({ ...defaults, landscape, seed: 226 })
+    const made = new Map<string, THREE.BufferAttribute | THREE.InterleavedBufferAttribute>()
+    const drawn = (x: number, s: number) => {
+      const column = Math.floor(x / size)
+      const row = Math.floor(s / size)
+      const key = `${column}/${row}`
+      const position = made.get(key) ?? build(world, 0, column, row).getAttribute('position')
+      made.set(key, position)
+      const u = (x - column * size) / step
+      const v = (s - row * size) / step
+      const first = Math.floor(v) * line + Math.floor(u)
+      const a = u % 1
+      const b = v % 1
+      const [near, right, far, corner] = [first, first + 1, first + line, first + line + 1].map(
+        (index) => position.getY(index),
+      ) as [number, number, number, number]
+      return a + b <= 1
+        ? near + (right - near) * a + (far - near) * b
+        : corner + (far - corner) * (1 - a) + (right - corner) * (1 - b)
+    }
+    const spans = [1, 2, 3].flatMap((stretch) => {
+      const site = crossingOn(world, stretch)
+      return site ? [site.start, site.end].map((face) => [face - 40, face + 40] as const) : []
+    })
+    for (const [from, to] of [...spans, [2000, 2300] as const])
+      for (let s = from; s < to; s += 0.7)
+        for (const side of [-1, 1]) {
+          const { x } = world.road(s)
+          const bank = groundSurface(world, x + side * (groundLayout.reach - 0.02), s)
+          if (!bank) continue
+          const gap = bank.height - drawn(x + side * groundLayout.reach, s)
+          expect(Math.abs(gap)).toBeLessThan(0.6)
+        }
   }
 })

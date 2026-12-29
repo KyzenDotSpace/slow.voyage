@@ -1,7 +1,7 @@
 import { aero, downforce } from './aero'
 import { bikeGeometry } from './bike-geometry'
 import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
-import { moundAt, type Trunk } from './collision'
+import { moundAt, type Trunk, terrainBounds } from './collision'
 import { shelterAt, underRoof } from './crossings'
 import { bikeTune, fitEngine } from './engines'
 import { RoadFrame, roadCoordinates } from './road'
@@ -20,6 +20,7 @@ const airborneLeveling = 4.5
 const tireSupportRefinements = 3
 const supportBase = new Float64Array(tireSupportAngles.length * tireSupportWidths.length * 3)
 const supportEstimate = new Float64Array(tireSupportAngles.length * tireSupportWidths.length)
+const supportClear = new Float64Array(tireSupportAngles.length * tireSupportWidths.length)
 
 class RaisedSample extends SurfaceSample {
   lift = 0
@@ -261,6 +262,7 @@ export class Suspension {
           supportBase[sample * 3] = baseX
           supportBase[sample * 3 + 1] = baseY
           supportBase[sample * 3 + 2] = baseS
+          supportClear[sample] = baseY + start * upY - height
           supportEstimate[sample] = start - (baseY + start * upY - height) / rate
           sample++
         }
@@ -276,13 +278,22 @@ export class Suspension {
         const baseX = supportBase[best * 3] ?? 0,
           baseY = supportBase[best * 3 + 1] ?? 0,
           baseS = supportBase[best * 3 + 2] ?? 0
-        let travel = supportEstimate[best] ?? 0
+        const estimate = supportEstimate[best] ?? 0
+        const hover = supportClear[best] ?? 0
+        let below = dt && hover < 0 ? start : -Infinity
+        let above = dt ? start - Math.min(0, hover) : Infinity
+        let travel = estimate - start > wheelRadius ? Math.min(estimate, above) : estimate
         supportEstimate[best] = -Infinity
         const trial = this.touched
         const surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
         for (let iteration = 0; iteration < tireSupportIterations; iteration++) {
           const rate = Math.max(0.2, upY - surface.slopeX * upX + surface.slopeS * upZ)
-          const next = travel - (baseY + travel * upY - surface.height) / rate
+          const clear = baseY + travel * upY - surface.height
+          if (clear > 0) above = Math.min(above, travel)
+          else below = Math.max(below, travel)
+          const aim = travel - clear / rate
+          const leaps = Math.abs(aim - travel) > wheelRadius && (aim < below || aim > above)
+          const next = leaps ? (below + above) / 2 : aim
           if (Math.abs(next - travel) < 0.00001) break
           travel = next
           this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
@@ -620,18 +631,31 @@ export class Suspension {
     const eastward = -Math.sin(pose.yaw) * pose.speed + Math.cos(pose.yaw) * pose.lateralSpeed
     const onward = Math.cos(pose.yaw) * pose.speed + Math.sin(pose.yaw) * pose.lateralSpeed
     let penetration = 0
-    let seated: WheelState | null = null
+    let seat: { climb: number; slopeX: number; slopeS: number; onRoad: boolean } | null = null
     for (const wheel of standing ? this.wheels : []) {
       const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s, pose.y) : wheel
-      wheel.climb = (open.slopeX * eastward + open.slopeS * onward) * dt
+      const drivable = Math.min(1, terrainBounds.steep / Math.hypot(open.slopeX, open.slopeS))
+      const slopeX = open.slopeX * drivable
+      const slopeS = open.slopeS * drivable
+      wheel.climb = (slopeX * eastward + slopeS * onward) * dt
       const depth = wheel.climb - metrics.suspensionTravel - this.gap(pose, wheel)
       if (depth <= penetration) continue
       penetration = depth
-      seated = wheel
+      seat = { climb: wheel.climb, slopeX, slopeS, onRoad: open.onRoad }
     }
-    if (seated) {
+    if (seat) {
+      const { slopeX, slopeS, onRoad } = seat
+      const climb = seat.climb / dt
+      const absorbed = Math.sqrt(2 * aero.gravity * metrics.suspensionTravel)
       pose.y += penetration
-      pose.verticalSpeed = Math.max(seated.climb / dt, pose.verticalSpeed)
+      if (onRoad || climb <= Math.max(absorbed, pose.verticalSpeed))
+        pose.verticalSpeed = Math.max(climb, pose.verticalSpeed)
+      else {
+        const push = (climb - pose.verticalSpeed) / (1 + slopeX ** 2 + slopeS ** 2)
+        pose.verticalSpeed += push
+        pose.speed += (Math.sin(pose.yaw) * slopeX - Math.cos(pose.yaw) * slopeS) * push
+        pose.lateralSpeed -= (Math.cos(pose.yaw) * slopeX + Math.sin(pose.yaw) * slopeS) * push
+      }
     }
     this.updateOffsets(pose)
     this.updateSteering(pose.steering)

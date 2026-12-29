@@ -14,7 +14,7 @@ export const openLayout = {
   levels: 5,
   detail: 1.2,
   reach: 3200,
-  overlap: 3,
+  overlap: 0.5,
   skirt: 100,
 } as const
 
