@@ -1,0 +1,61 @@
+diff --git a/src/game/suspension.test.ts b/src/game/suspension.test.ts
+index c8fc56db..818e112f 100644
+--- a/src/game/suspension.test.ts
++++ b/src/game/suspension.test.ts
+@@ -101,3 +101,22 @@ test('front wheels steer independently and the outside wheel travels farther', (
+   expect(left?.steering).toBeGreaterThan(right?.steering ?? Infinity)
+   expect(Math.abs(right?.rotation ?? 0)).toBeGreaterThan(Math.abs(left?.rotation ?? 0))
+ })
++
++test('a car that meets a steep bank pays for the climb with its speed', () => {
++  for (const yaw of [0, 0.6]) {
++    const { world, suspension, pose } = fixture()
++    world.elevation = (_x, s) => 0.7 * Math.max(0, s - 3)
++    suspension.reset(pose)
++    pose.yaw = yaw
++    pose.speed = 20
++    let climbed = 0
++    for (let step = 0; step < 120; step++) {
++      suspension.update(1 / 120, pose, 0, 0, false)
++      pose.x += (Math.cos(yaw) * pose.lateralSpeed - Math.sin(yaw) * pose.speed) / 120
++      pose.s += (Math.sin(yaw) * pose.lateralSpeed + Math.cos(yaw) * pose.speed) / 120
++      climbed = Math.max(climbed, pose.verticalSpeed)
++      expect(Math.hypot(pose.speed, pose.lateralSpeed, pose.verticalSpeed)).toBeLessThan(20.1)
++    }
++    expect(climbed).toBeGreaterThan(3)
++  }
++})
+diff --git a/src/game/suspension.ts b/src/game/suspension.ts
+index 2eb3dd2a..d9a7825b 100644
+--- a/src/game/suspension.ts
++++ b/src/game/suspension.ts
+@@ -620,18 +620,24 @@ export class Suspension {
+     const eastward = -Math.sin(pose.yaw) * pose.speed + Math.cos(pose.yaw) * pose.lateralSpeed
+     const onward = Math.cos(pose.yaw) * pose.speed + Math.sin(pose.yaw) * pose.lateralSpeed
+     let penetration = 0
+-    let seated: WheelState | null = null
++    let seat: { climb: number; slopeX: number; slopeS: number } | null = null
+     for (const wheel of standing ? this.wheels : []) {
+       const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s, pose.y) : wheel
+-      wheel.climb = (open.slopeX * eastward + open.slopeS * onward) * dt
++      const { slopeX, slopeS } = open
++      const climb = slopeX * eastward + slopeS * onward
++      wheel.climb = climb * dt
+       const depth = wheel.climb - metrics.suspensionTravel - this.gap(pose, wheel)
+       if (depth <= penetration) continue
+       penetration = depth
+-      seated = wheel
++      seat = { climb, slopeX, slopeS }
+     }
+-    if (seated) {
++    if (seat) {
++      const { climb, slopeX, slopeS } = seat
++      const push = Math.max(0, climb - pose.verticalSpeed) / (1 + slopeX ** 2 + slopeS ** 2)
+       pose.y += penetration
+-      pose.verticalSpeed = Math.max(seated.climb / dt, pose.verticalSpeed)
++      pose.verticalSpeed += push
++      pose.speed += (Math.sin(pose.yaw) * slopeX - Math.cos(pose.yaw) * slopeS) * push
++      pose.lateralSpeed -= (Math.cos(pose.yaw) * slopeX + Math.sin(pose.yaw) * slopeS) * push
+     }
+     this.updateOffsets(pose)
+     this.updateSteering(pose.steering)
