@@ -70,9 +70,6 @@ export const chaseStance: Record<Vehicle, { low: number; drop: number }> = {
   bus: { low: 1, drop: 0.05 },
 }
 export const cameraSway = {
-  side: 0.035,
-  sideLimit: 0.3,
-  sideEase: 3.5,
   rise: 0.06,
   riseLimit: 0.25,
   sinkLimit: 0.12,
@@ -236,7 +233,6 @@ export class DrivingCamera {
   private lastYaw = 0
   private lastSpeed = 0
   private lastHeight = 0
-  private sway = 0
   private float = 0
   private climb = 0
   private climbing = 0
@@ -412,7 +408,7 @@ export class DrivingCamera {
     const turning = this.ready && dt > 0 ? angleDifference(subject.yaw, this.lastYaw) / dt : 0
     const pushing = this.ready && dt > 0 ? (subject.speed - this.lastSpeed) / dt : 0
     const settle = this.frozen ? 0 : dt
-    this.swing(subject, turning, settle)
+    this.swing(subject, settle)
     forward.set(-Math.sin(heading), 0, -Math.cos(heading))
     side.set(Math.cos(heading), 0, -Math.sin(heading))
     position.set(subject.x, subject.y, -subject.s)
@@ -493,11 +489,8 @@ export class DrivingCamera {
       )
     }
     if (mode === 'chase' && this.motion) {
-      const across = this.sway * this.motion
       const lift = this.float * this.motion
-      position.addScaledVector(side, across)
       position.y += lift
-      target.addScaledVector(side, across)
       target.y += lift
     }
     if (!seated(mode)) {
@@ -615,12 +608,12 @@ export class DrivingCamera {
     this.ready = true
   }
 
-  private swing(subject: CameraSubject, turning: number, dt: number) {
+  private swing(subject: CameraSubject, dt: number) {
     if (!this.ready) {
-      this.sway = this.float = this.climb = this.climbing = 0
+      this.float = this.climb = this.climbing = 0
       this.rising = false
     } else if (dt > 0) {
-      const { sideLimit, sinkLimit, riseLimit, fastestClimb } = cameraSway
+      const { sinkLimit, riseLimit, fastestClimb } = cameraSway
       const climb = clamp((subject.y - this.lastHeight) / dt, -fastestClimb, fastestClimb)
       if (!this.rising) this.climb = this.climbing = climb
       this.rising = true
@@ -630,12 +623,6 @@ export class DrivingCamera {
         (this.climbing - this.climb) * cameraSway.rise * clamp(Math.abs(subject.speed) / 5, 0, 1),
         -sinkLimit,
         riseLimit,
-      )
-      this.sway = damp(
-        this.sway,
-        clamp(turning * subject.speed * cameraSway.side, -sideLimit, sideLimit),
-        cameraSway.sideEase,
-        dt,
       )
     }
     this.lastHeight = subject.y

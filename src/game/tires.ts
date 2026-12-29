@@ -71,8 +71,8 @@ export const slipCurve = {
   moving: 3,
   steady: 14,
   rolling: { from: 2, span: 6 },
-  bite: 0.35,
-  fast: { from: 40, span: 50, bite: 0.8 },
+  bite: 1,
+  fast: { from: 40, span: 50, bite: 1 },
 }
 
 export interface TyreCurve {
@@ -88,13 +88,6 @@ export const tyreCurves = {
   grass: { peak: 0.16, slide: 0.86 },
   sand: { peak: 0.2, slide: 0.94 },
 } satisfies Record<string, TyreCurve>
-
-export const loadSensitivity = { share: 0.03, least: 0.86, most: 1.05 }
-
-export function loadedGrip(load: number, mean: number) {
-  const { share, least, most } = loadSensitivity
-  return mean > 0 ? clamp(1 - share * (load / mean - 1), least, most) : 1
-}
 
 export function slipReach(peak: number, pace: number) {
   return pace > slipCurve.steady ? (peak * slipCurve.steady) / pace : peak
@@ -313,14 +306,7 @@ export function solveTires(
   const pace = Math.hypot(pose.speed, pose.lateralSpeed)
   let slopeForward = 0,
     slopeLateral = 0,
-    rise = 0,
-    frontLoad = 0,
-    rearLoad = 0
-  for (const wheel of wheels) {
-    if (wheel.front) frontLoad += wheel.load
-    else rearLoad += wheel.load
-  }
-  const abreast = metrics.trackWidth ? 0.5 : 1
+    rise = 0
   for (const wheel of wheels) {
     const planing = clamp(Math.abs(pose.speed) / standingWater.planing, 0, 1)
     const surface = surfaceGrip(settings, wheel.onRoad, wheel.sand, wheel.shelter, wheel.verge)
@@ -329,7 +315,6 @@ export function solveTires(
       (wheel.onRoad ? residualGrip + (1 - residualGrip) * wheel.shelter : 1) *
       (wheel.grip ?? 1) *
       rubberGrip(wheel.heat, surface) *
-      (wheel.onRoad ? loadedGrip(wheel.load, (wheel.front ? frontLoad : rearLoad) * abreast) : 1) *
       (1 - standingWater.grip * wheel.puddle * planing)
     const capacity = wheel.contact ? friction * wheel.load * dt : 0
     capacities.push(capacity)
