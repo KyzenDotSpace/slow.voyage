@@ -4,6 +4,7 @@ import {
   buildLead,
   buildUrgency,
   fadeToward,
+  farFade,
   LodField,
   lodBias,
   lodFade,
@@ -631,4 +632,48 @@ test('trees that change late, close to the car, change as fast as near ones', ()
   expect(longest(1)).toBe(0)
   expect(longest(512)).toBeGreaterThan(0)
   expect(longest(512)).toBeLessThan(lodFade.seconds + 0.1)
+})
+
+test('the thinner woodland of low quality fills in more slowly, and still in time at high speed', () => {
+  for (const speed of [0, 28, 45, 90]) expect(farFade(false, speed)).toBe(lodFade.farSeconds)
+  expect(farFade(true, 0)).toBe(lodFade.lightSeconds)
+  expect(farFade(true, 28)).toBe(lodFade.lightSeconds)
+  expect(farFade(true, 50)).toBeCloseTo(lodFade.farRoom / 50)
+  expect(farFade(true, 90)).toBe(lodFade.farSeconds)
+  const longest = (far: number) => {
+    let now = 0
+    let slowest = 0
+    let since = 0
+    let worst = 0
+    const amounts = new Map<string, number>()
+    const lod = new LodField<string>(
+      sceneryLayout,
+      function* (node) {
+        yield
+        return nodeKey(node)
+      },
+      (key, amount) => amounts.set(key, amount),
+      (key) => amounts.delete(key),
+    )
+    lod.clock = () => now
+    lod.far = far
+    for (let frame = 0; frame < 1800; frame++) {
+      const s = (frame * 28) / 60
+      lod.update(0, s)
+      lod.work(Number.POSITIVE_INFINITY)
+      now += 1 / 60
+      lod.update(0, s)
+      const held = [...amounts.values()]
+      if (held.every((amount) => amount % 1 === 0)) since = now
+      slowest = Math.max(slowest, now - since)
+      const own = [0, 1, 2].map((level) => {
+        const size = nodeSize(level, sceneryLayout.leaf)
+        return amounts.get(nodeKey({ level, column: 0, row: Math.floor((s + 400) / size) })) ?? 0
+      })
+      worst = Math.max(worst, 1 - Math.max(0, ...own) - Math.max(0, ...own.map((one) => -one)))
+    }
+    expect(worst).toBeLessThan(1e-6)
+    return slowest
+  }
+  expect(longest(lodFade.lightSeconds)).toBeGreaterThan(longest(lodFade.farSeconds) + 1)
 })

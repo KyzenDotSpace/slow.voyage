@@ -426,7 +426,7 @@ test('fjord roadside trees carry low shrubs at their feet, and forest planting i
   }
   const fjord = planted('fjord', false)
   expect(fjord.feet).toBeGreaterThan(fjord.trees)
-  expect(planted('fjord', true).feet).toBeLessThan(fjord.feet)
+  expect(planted('fjord', true)).toEqual(fjord)
 })
 
 test('fjord and forest stands mix emergent and young trees so crown heights vary within a stand', () => {

@@ -28,7 +28,13 @@ interface Build<T> {
 
 export const lodBias = { behind: 2.5 }
 
-export const lodFade = { seconds: 0.4, farSeconds: 2.4, farFrom: 300, farRoom: 160 }
+export const lodFade = {
+  seconds: 0.4,
+  farSeconds: 2.4,
+  lightSeconds: 4,
+  farFrom: 300,
+  farRoom: 160,
+}
 
 export const lodLead = { seconds: 6, least: 60, most: 420 }
 
@@ -39,6 +45,12 @@ export const lodGuard = { reach: 96, under: 32, budget: 2 }
 export function buildLead(speed: number) {
   if (speed <= 0) return 0
   return Math.min(lodLead.most, Math.max(lodLead.least, speed * lodLead.seconds))
+}
+
+export function farFade(light: boolean, speed: number) {
+  const { farSeconds, lightSeconds, farRoom } = lodFade
+  if (!light) return farSeconds
+  return Math.max(farSeconds, Math.min(lightSeconds, farRoom / Math.max(1, Math.abs(speed))))
 }
 
 export function fadeToward(amount: number, shown: boolean, step: number) {
@@ -111,6 +123,7 @@ export class LodField<T> {
   guard = 0
   under: number = lodGuard.under
   fade: number = lodFade.seconds
+  far: number = lodFade.farSeconds
   clock = () => performance.now() / 1000
 
   constructor(
@@ -165,7 +178,7 @@ export class LodField<T> {
     const elapsed = Number.isFinite(this.lastFrame) ? Math.max(0, now - this.lastFrame) : 0
     this.lastFrame = now
     const step = this.fade > 0 ? elapsed / this.fade : 1
-    const farStep = this.fade > 0 ? (step * lodFade.seconds) / lodFade.farSeconds : 1
+    const farStep = this.fade > 0 ? (step * lodFade.seconds) / this.far : 1
     const leaf = this.layout.leaf
     if (this.arranged !== this.layout) {
       this.arranged = this.layout

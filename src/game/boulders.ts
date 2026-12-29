@@ -718,11 +718,10 @@ function* sitePlants(
   const list: Boulder[] = []
   const kinds = landscapeProfiles[world.settings.landscape].kinds
   const options = group.kinds
-  const wanted =
+  const wanted = group.count
+  const thinned =
     (group.woodland !== undefined || group.climb !== undefined || group.understorey) &&
     world.settings.quality === 'low'
-      ? Math.round(group.count * boulderLayout.lowUnderstorey)
-      : group.count
   const [nearest, farthest] = widened(
     world,
     group.band ?? [boulderLayout.plantNearest, boulderLayout.plantFarthest],
@@ -774,7 +773,9 @@ function* sitePlants(
     const plant = rooted(world, group, kind, spec, point, size, rng, yaw)
     if (plant) list.push(plant)
   }
-  return list
+  if (!thinned) return list
+  const soft = Math.round(wanted * boulderLayout.lowUnderstorey)
+  return list.filter(({ radius }, index) => radius > 0 || index < soft)
 }
 
 function* plantSteps(
