@@ -70,3 +70,32 @@ test('a friend who is put back on the road appears there at once', () => {
   motion.step(1 / 60, 0.1)
   expect(motion.shown.s).toBe(900)
 })
+
+const wrapped = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
+
+test('a friend who rolls over the roof is seen turning the same way all along', () => {
+  const motion = new FriendMotion()
+  for (let frame = 0; frame < 240; frame++) {
+    const now = frame / 60
+    if (frame % 2 === 0)
+      motion.receive(packState(now, { ...still, roll: wrapped(3 * now) }, 0), now)
+    const before = motion.shown.roll
+    motion.step(1 / 60, now)
+    if (now > 1) expect(Math.abs(wrapped(motion.shown.roll - 3 * now))).toBeLessThan(0.5)
+    if (now > 1) expect(Math.abs(motion.shown.roll - before)).toBeLessThan(0.1)
+  }
+})
+
+test.each([
+  { pitch: 1.1, roll: 0 },
+  { pitch: 0.5, roll: 2.6 },
+])('a friend who slides along tipped over at %p stays at their height', (tipped) => {
+  const motion = new FriendMotion()
+  for (let frame = 0; frame < 120; frame++) {
+    const now = frame / 60
+    const pose = { ...still, ...tipped, s: 100 + 8 * now, speed: 8 }
+    if (frame % 6 === 0) motion.receive(packState(now - 0.1, pose, 0), now)
+    motion.step(1 / 60, now)
+    expect(Math.abs(motion.shown.y - still.y)).toBeLessThan(0.05)
+  }
+})
