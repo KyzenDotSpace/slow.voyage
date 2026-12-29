@@ -9,6 +9,7 @@ import {
   crossingSpan,
   overBore,
   paved,
+  underDeck,
 } from './crossings'
 import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
@@ -605,6 +606,13 @@ export class World {
     into.sand = into.verge = false
     into.slopeX = grade * road.dx + fall * Math.cos(road.yaw)
     into.slopeS = grade + fall * Math.sin(road.yaw)
+    return into
+  }
+  footing(x: number, s: number, y: number, into: Surface = new SurfaceSample()) {
+    const found = this.surface(x, s, y, into)
+    if (!found.onRoad || !underDeck(this, s, y - found.height)) return found
+    groundSurface(this, x, s, into) ?? openSurface(this, x, s, into)
+    into.onRoad = into.sand = into.verge = false
     return into
   }
 }

@@ -839,7 +839,7 @@ export class CarPhysics {
     } else {
       this.scrape = 0
     }
-    const underfoot = this.world.surface(this.x, this.s, this.y)
+    const underfoot = this.world.footing(this.x, this.s, this.y)
     const depth = terrainBounds.waterLevel - underfoot.height
     this.wading = depth > 0 && !underfoot.onRoad ? depth : 0
     if (this.wading > 0) {

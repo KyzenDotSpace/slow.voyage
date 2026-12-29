@@ -384,13 +384,13 @@ export class DrivingCamera {
     const heading = seated(mode) ? subject.yaw : this.heading
     const lookahead = seated(mode) ? 25 : 20
     const aheadS = subject.s + Math.cos(subject.yaw) * lookahead
-    const aheadSurface = world.surface(
+    const aheadSurface = world.footing(
       subject.x - Math.sin(subject.yaw) * lookahead,
       aheadS,
       subject.y,
     )
     const ahead =
-      !aheadSurface.onRoad && world.surface(subject.x, subject.s, subject.y).onRoad
+      !aheadSurface.onRoad && world.footing(subject.x, subject.s, subject.y).onRoad
         ? world.road(aheadS).y
         : aheadSurface.height
     const grade = clamp((ahead - subject.y) / lookahead, -0.7, 0.7)
@@ -510,13 +510,13 @@ export class DrivingCamera {
           const x = target.x + (camera.position.x - target.x) * t
           const z = target.z + (camera.position.z - target.z) * t
           const y = target.y + (camera.position.y - target.y) * t
-          lift = Math.max(lift, (world.surface(x, -z, subject.y).height + 0.35 - y) / t)
+          lift = Math.max(lift, (world.footing(x, -z, subject.y).height + 0.35 - y) / t)
         }
         camera.position.y += lift
       } else
         camera.position.y = Math.max(
           camera.position.y,
-          world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
+          world.footing(camera.position.x, -camera.position.z, subject.y).height + 0.35,
         )
       const bore = insideBore(
         world,
@@ -633,7 +633,7 @@ export class DrivingCamera {
     camera.position.copy(director.position)
     camera.position.y = Math.max(
       camera.position.y,
-      world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
+      world.footing(camera.position.x, -camera.position.z, subject.y).height + 0.35,
     )
     const bore = insideBore(
       world,

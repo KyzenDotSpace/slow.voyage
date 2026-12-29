@@ -97,6 +97,7 @@ export const crossingLayout = {
     parapet: { stone: 1.05, steel: 1.1 },
     thickness: { stone: 0.5, steel: 0.18 },
     bay: { stone: 19, steel: 30 },
+    under: 3,
   },
   clearing: { tunnel: 40, bridge: 30, water: 52, ends: 24 },
 } as const
@@ -500,6 +501,11 @@ function portalDepth(site: Crossing, s: number) {
 export function overBore(world: CrossingWorld, s: number, rise: number) {
   if (rise <= crossingLayout.tunnel.crown) return false
   return crossingAt(world, s, crossingLayout.tunnel.thickness)?.kind === 'tunnel'
+}
+
+export function underDeck(world: CrossingWorld, s: number, rise: number) {
+  if (rise >= -crossingLayout.bridge.under) return false
+  return crossingAt(world, s, crossingLayout.bridge.under)?.kind === 'bridge'
 }
 
 export function underRoof(world: CrossingWorld, s: number) {
