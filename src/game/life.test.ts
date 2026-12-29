@@ -374,6 +374,62 @@ test('a slot planned in many small steps is the slot planned in one go', () => {
   }
 })
 
+test('the shade under a creature fades out from its middle instead of ending on a hard disc', () => {
+  const previousDocument = Reflect.get(globalThis, 'document')
+  Reflect.set(globalThis, 'document', {
+    createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+  })
+  try {
+    const life = new Life(new World({ ...defaults, landscape: 'desert' }))
+    const shade = Reflect.get(life, 'shade') as THREE.InstancedMesh<
+      THREE.BufferGeometry,
+      THREE.MeshBasicMaterial
+    >
+    const { data, width, height } = (shade.material.alphaMap as THREE.DataTexture).image as {
+      data: Uint8Array
+      width: number
+      height: number
+    }
+    const row = Array.from(
+      { length: width / 2 },
+      (_, at) => (data[((height / 2) * width + width / 2 + at) * 4 + 1] ?? 0) / 255,
+    )
+    expect(row[0]).toBeGreaterThan(0.95)
+    expect(row.at(-1)).toBeLessThan(0.05)
+    for (const [at, level] of row.entries()) {
+      const next = row[at + 1] ?? 0
+      expect(next).toBeLessThanOrEqual(level)
+      expect(level - next).toBeLessThan(0.1)
+    }
+    life.dispose()
+  } finally {
+    Reflect.set(globalThis, 'document', previousDocument)
+  }
+})
+
+test('the stain under a struck animal is painted on a dark ground, so its blots keep their soft edges', () => {
+  const previousDocument = Reflect.get(globalThis, 'document')
+  const painted: { ink: unknown; area: number[] }[] = []
+  const context = {
+    fillStyle: null as unknown,
+    createRadialGradient: () => ({ addColorStop() {} }),
+    fillRect(...area: number[]) {
+      painted.push({ ink: this.fillStyle, area })
+    },
+  }
+  Reflect.set(globalThis, 'document', {
+    createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+  })
+  try {
+    new Life(new World({ ...defaults, landscape: 'desert' })).dispose()
+    expect(painted[0]).toEqual({ ink: '#000000', area: [0, 0, 128, 128] })
+    expect(painted.length).toBeGreaterThan(20)
+    for (const { ink } of painted.slice(1)) expect(ink).toBeObject()
+  } finally {
+    Reflect.set(globalThis, 'document', previousDocument)
+  }
+})
+
 test('company is planned and rehearsed before the car comes near, never in the frame it appears', () => {
   const previousDocument = Reflect.get(globalThis, 'document')
   Reflect.set(globalThis, 'document', {
