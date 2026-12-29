@@ -15,6 +15,7 @@ import {
   noonWeight,
   scatterAir,
   scatterFor,
+  sunElevation,
   sunOffset,
 } from './atmosphere'
 import { DriveAudio } from './audio'
@@ -67,6 +68,7 @@ import { skipDarkLamps } from './dark-lamps'
 import { FenceDebris } from './debris'
 import { canvasRatio, limitedHardware } from './device'
 import { type CollisionSet, Director, sceneryField } from './director'
+import { dirtTone, groundCover } from './dirt'
 import { DiscGlow } from './disc-glow'
 import { showMirror } from './door-glass'
 import { nearFirst, rankScene } from './draw-order'
@@ -217,7 +219,7 @@ import { treePooling } from './tree-pool'
 import { cockpitLooks } from './trim'
 import { allTrimSteps, allTrimTextures } from './trim-textures'
 import { TrunkIndex, trunkReach } from './trunk-index'
-import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
+import { impression, printHold, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 import type { UltraPipeline } from './ultra'
 import { DeckCourse, deckAmount, deckLook, deckShown } from './valley-deck'
 import { vehicleMetrics } from './vehicles'
@@ -234,6 +236,7 @@ import {
   damp,
   defaults,
   type Settings,
+  SurfaceSample,
   World,
 } from './world'
 
@@ -409,6 +412,8 @@ export class RoadEngine {
   rainfall = 0
   snowfall = 0
   skids = new SkidMarks()
+  bareGround = false
+  private underTyre = new SurfaceSample()
   discGlow = new DiscGlow()
   calipers = new Calipers()
   wake: Wake | null = null
@@ -2396,6 +2401,13 @@ export class RoadEngine {
         1,
       ) ** 1.4,
     )
+    this.skids.setGround(
+      dirtTone(this.settings).mud,
+      (profile.sunlight * sunElevation(profile.sunHeight) + profile.fill) / Math.PI,
+    )
+    this.bareGround =
+      groundCover(false, false, false, landscapeProfiles[this.settings.landscape].grass) >
+      trailLayout.bareGround
     if (this.effects) {
       this.effects.setScene(this.settings)
       const light = this.effects.particles.light
@@ -2674,7 +2686,12 @@ export class RoadEngine {
         verge:
           Math.abs(roadCoordinates(this.world, wheel.x, wheel.s).distance) <
           this.world.roadway.halfWidth + roadLayout.verge,
+        bare: this.bareGround,
       })
+      const beneath =
+        active && !wheel.onRoad && surface !== 'grass'
+          ? this.world.surface(wheel.x, wheel.s, p.y, this.underTyre).height
+          : wheel.ground
       const work =
         Math.abs(p.yawRate * p.speed) /
         (9.81 * Math.max(0.05, p.drivingGrip(wheel.onRoad, wheel.sand)))
@@ -2687,7 +2704,7 @@ export class RoadEngine {
               this.world.film.here > 0.32,
               work,
               p.antilockPhase !== undefined,
-            )
+            ) * printHold(wheel, beneath)
           : 0
       this.skids.trace(
         index,
@@ -2714,6 +2731,7 @@ export class RoadEngine {
         seconds,
         dt,
       )
+    if (this.effects) this.effects.shade = this.canopyOver
     this.effects?.update(p, this.world, active, seconds, dt, this.workshop.dirt.tyres)
     this.effects?.chimneys(this.world, p.s, seconds, this.paused || this.photo ? 0 : dt)
     this.wake?.hide(spray, wakeLayout.wheels)

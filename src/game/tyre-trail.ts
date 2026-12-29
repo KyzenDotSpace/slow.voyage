@@ -16,12 +16,21 @@ export const trailLayout = {
   fadeFrom: 12,
   fadeTo: 50,
   sheltered: 0.5,
+  bareGround: 0.7,
+  rowFade: [0.45, 0.97],
+  ramp: 0.3,
+  packed: 0.28,
+  rejoin: 0.5,
+  rock: [0.12, 0.34],
+  stone: 0.02,
+  shore: [0.05, 0.3],
+  depth: { grass: 0, dirt: 0.24, sand: 0.24, mud: 0.27, snow: 0.27 },
 } as const
 
 const deposits = {
   asphalt: new THREE.Color('#161718'),
   snow: new THREE.Color('#54606b'),
-  sand: new THREE.Color('#816243'),
+  sand: new THREE.Color('#4d3a28'),
   mud: new THREE.Color('#31261d'),
   dirt: new THREE.Color('#574437'),
   grass: new THREE.Color('#373c1c'),
@@ -35,12 +44,27 @@ export function trackSurface(ground: {
   sand: boolean
   damp: boolean
   verge: boolean
+  bare?: boolean
 }): TrackSurface {
   if (ground.onRoad) return 'asphalt'
   if (ground.snow) return 'snow'
   if (ground.sand) return 'sand'
   if (ground.damp) return 'mud'
-  return ground.verge ? 'dirt' : 'grass'
+  return ground.verge || ground.bare ? 'dirt' : 'grass'
+}
+
+export function printHold(
+  wheel: Pick<WheelState, 'onRoad' | 'ground' | 'lift' | 'slopeX' | 'slopeS'>,
+  beneath = wheel.ground,
+) {
+  if (wheel.onRoad) return 1
+  if (Math.max(wheel.lift, Math.abs(wheel.ground - beneath)) > trailLayout.stone) return 0
+  const { rock, shore } = trailLayout
+  const lean = 2 - 2 / Math.sqrt(1 + wheel.slopeX ** 2 + wheel.slopeS ** 2)
+  return (
+    (1 - THREE.MathUtils.smoothstep(lean, rock[0], rock[1])) *
+    THREE.MathUtils.smoothstep(wheel.ground, shore[0], shore[1])
+  )
 }
 
 export function impression(
@@ -70,8 +94,7 @@ export function impression(
     const heat = wheel.spinning ? 1 : THREE.MathUtils.smoothstep(speed, 2, 12)
     return 0.46 * pressure * scrub * heat * (wet ? 0.24 : 1) * Math.max(0, 1 - wheel.puddle * 2)
   }
-  const depth =
-    surface === 'grass' ? 0 : surface === 'dirt' ? 0.14 : surface === 'sand' ? 0.18 : 0.27
+  const depth = trailLayout.depth[surface]
   return pressure * (depth + scrub * 0.16)
 }
 
@@ -82,6 +105,8 @@ interface MarkTrack {
   live: boolean
   surface: TrackSurface
   alpha: number
+  quad: number
+  serial: number
 }
 
 export class SkidMarks {
@@ -92,7 +117,9 @@ export class SkidMarks {
   private born: THREE.BufferAttribute
   private tracks: MarkTrack[] = []
   clock = { value: 0 }
+  head = { value: 0 }
   written = 0
+  soil = deposits.dirt.clone()
 
   constructor() {
     const quads = trailLayout.marks
@@ -131,15 +158,17 @@ export class SkidMarks {
     this.mesh.material.onBeforeCompile = (shader) => {
       shader.defines = { ...shader.defines, USE_UV: true }
       shader.uniforms.skidClock = this.clock
+      shader.uniforms.skidHead = this.head
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          '#include <common>\nattribute float born;\nuniform float skidClock;\nvarying float skidFade;',
+          '#include <common>\nattribute float born;\nuniform float skidClock;\nuniform float skidHead;\nvarying float skidFade;',
         )
         .replace(
           '#include <project_vertex>',
           `#include <project_vertex>
-skidFade = 1.0 - smoothstep(${trailLayout.fadeFrom.toFixed(1)}, ${trailLayout.fadeTo.toFixed(1)}, skidClock - born);
+float skidRow = mod(skidHead + ${(trailLayout.marks - 1).toFixed(1)} - float(gl_VertexID / 4), ${trailLayout.marks.toFixed(1)});
+skidFade = (1.0 - smoothstep(${trailLayout.fadeFrom.toFixed(1)}, ${trailLayout.fadeTo.toFixed(1)}, skidClock - born)) * (1.0 - smoothstep(${(trailLayout.marks * trailLayout.rowFade[0]).toFixed(1)}, ${(trailLayout.marks * trailLayout.rowFade[1]).toFixed(1)}, skidRow));
 if (skidFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`,
         )
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -162,6 +191,11 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     pinToWorld(this.mesh)
   }
 
+  setGround(mud: string, light: number) {
+    this.soil.set(mud).multiplyScalar(trailLayout.packed)
+    this.mesh.material.color.setScalar(Math.max(0.02, Math.min(1, light)))
+  }
+
   age(dt: number) {
     this.clock.value += dt
   }
@@ -179,6 +213,41 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     for (const track of this.tracks) if (track) track.z += shift
   }
 
+  private tint(surface: TrackSurface) {
+    return surface === 'dirt' ? this.soil : deposits[surface]
+  }
+
+  private end(track: MarkTrack, alpha: number) {
+    if (track.surface === 'asphalt' || this.written - track.serial >= trailLayout.marks)
+      return false
+    const base = track.quad * 4
+    this.color.setW(base + 2, alpha)
+    this.color.setW(base + 3, alpha)
+    this.color.addUpdateRange(base * 4, 16)
+    this.color.needsUpdate = true
+    return true
+  }
+
+  private join(track: MarkTrack, base: number, sideX: number, sideZ: number) {
+    if (this.written - track.serial >= trailLayout.marks) return false
+    const at = this.position.array
+    const near = (track.quad * 4 + 2) * 3
+    const acrossX = (at[near + 3] ?? 0) - (at[near] ?? 0)
+    const acrossZ = (at[near + 5] ?? 0) - (at[near + 2] ?? 0)
+    if (
+      acrossX * sideX + acrossZ * sideZ <=
+      Math.hypot(acrossX, acrossZ) * Math.hypot(sideX, sideZ) * 0.7
+    )
+      return false
+    for (let part = 0; part < 6; part++) at[base * 3 + part] = at[near + part] ?? 0
+    return true
+  }
+
+  private finish(track: MarkTrack) {
+    if (track.live) this.end(track, 0)
+    track.live = false
+  }
+
   trace(
     wheel: number,
     marking: boolean,
@@ -193,21 +262,32 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
   ) {
     let track = this.tracks[wheel]
     if (!track) {
-      track = { x, y, z, live: false, surface, alpha }
+      track = { x, y, z, live: false, surface, alpha, quad: 0, serial: Number.NEGATIVE_INFINITY }
       this.tracks[wheel] = track
     }
     if (!marking) {
-      track.live = false
+      this.finish(track)
       return false
     }
     const dx = x - track.x
     const dz = z - track.z
     const span = Math.hypot(dx, dz)
-    if (!track.live || span > trailLayout.markBreak || track.surface !== surface) {
-      Object.assign(track, { x, y, z, live: true, surface, alpha })
+    const soft = surface !== 'asphalt'
+    if (!track.live && soft && span < trailLayout.rejoin) track.live = this.end(track, track.alpha)
+    const turned = track.surface !== surface && !(soft && track.surface !== 'asphalt')
+    if (!track.live || span > trailLayout.markBreak || turned) {
+      this.finish(track)
+      track.x = x
+      track.y = y
+      track.z = z
+      track.live = true
+      track.surface = surface
+      track.alpha = soft ? 0 : alpha
+      track.serial = Number.NEGATIVE_INFINITY
       return false
     }
     if (span < trailLayout.markStep) return false
+    const pressed = soft ? Math.min(alpha, track.alpha + span * trailLayout.ramp) : alpha
     const half = width / 2
     const sideX = (-dz / span) * half
     const sideZ = (dx / span) * half
@@ -215,13 +295,18 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     const geometry = this.mesh.geometry
     geometry.setDrawRange(0, Math.max(geometry.drawRange.count, (this.cursor + 1) * 6))
     const bank = sideX * slopeX - sideZ * slopeS
-    this.position.setXYZ(base, track.x - sideX, track.y - bank, track.z - sideZ)
-    this.position.setXYZ(base + 1, track.x + sideX, track.y + bank, track.z + sideZ)
+    if (!soft || !this.join(track, base, sideX, sideZ)) {
+      this.position.setXYZ(base, track.x - sideX, track.y - bank, track.z - sideZ)
+      this.position.setXYZ(base + 1, track.x + sideX, track.y + bank, track.z + sideZ)
+    }
     this.position.setXYZ(base + 2, x - sideX, y - bank, z - sideZ)
     this.position.setXYZ(base + 3, x + sideX, y + bank, z + sideZ)
-    const tint = deposits[surface]
-    for (let i = 0; i < 4; i++)
-      this.color.setXYZW(base + i, tint.r, tint.g, tint.b, i < 2 ? track.alpha : alpha)
+    const from = this.tint(track.surface)
+    const to = this.tint(surface)
+    for (let i = 0; i < 2; i++) {
+      this.color.setXYZW(base + i, from.r, from.g, from.b, track.alpha)
+      this.color.setXYZW(base + 2 + i, to.r, to.g, to.b, pressed)
+    }
     this.color.addUpdateRange(base * 4, 16)
     this.color.needsUpdate = true
     for (let i = 0; i < 4; i++) this.born.setX(base + i, this.clock.value)
@@ -229,9 +314,15 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     this.born.needsUpdate = true
     this.position.addUpdateRange(base * 3, 12)
     this.position.needsUpdate = true
+    track.quad = this.cursor
+    track.serial = this.written++
     this.cursor = (this.cursor + 1) % trailLayout.marks
-    this.written++
-    Object.assign(track, { x, y, z, alpha })
+    this.head.value = this.cursor
+    track.x = x
+    track.y = y
+    track.z = z
+    track.surface = surface
+    track.alpha = pressed
     return true
   }
 
@@ -241,7 +332,7 @@ diffuseColor.a *= smoothstep(0.0,0.14,shoulder) * mix(0.9,0.45+grooves*0.55,deta
     this.mesh.geometry.setDrawRange(0, 0)
     this.position.needsUpdate = true
     this.tracks = []
-    this.cursor = 0
+    this.cursor = this.head.value = 0
   }
 
   dispose() {

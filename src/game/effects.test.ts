@@ -1,16 +1,20 @@
 import { expect, test } from 'bun:test'
-import { groundCovers } from './dirt'
+import * as THREE from 'three'
+import { dirtTone, groundCovers } from './dirt'
 import {
   dripLayout,
   dripLevel,
   effectsLayout,
   effectsLevel,
+  plumeRates,
   RoadEffects,
   stillPlume,
+  stoneShare,
   wheelPlume,
 } from './effects'
 import { beamAir, beamHaze } from './lamps'
-import { particleKind } from './particles'
+import type { Landscape } from './landscapes'
+import { particleBudget, particleKind } from './particles'
 import type { CarPhysics } from './physics'
 import { roadways } from './road'
 import { defaults, type World } from './world'
@@ -97,10 +101,18 @@ test('dirty tyres trail a thin haze on dry tarmac that fades as they clean', () 
   expect(plume({ slip: 0.7 }, 20, { ...dry, tyres: 0.9 }).kind).toBe('smoke')
 })
 
-function raised(onRoad: boolean, tyres: number, slip = 0) {
+function raised(
+  onRoad: boolean,
+  tyres: number,
+  slip = 0,
+  soil = 0,
+  landscape: Landscape = 'desert',
+  shade = 0,
+) {
   const effects = new RoadEffects({ value: null })
   effects.setLevel('ultra')
-  effects.setScene({ ...defaults, landscape: 'desert', weather: 'clear' })
+  effects.setScene({ ...defaults, landscape, weather: 'clear' })
+  effects.shade = shade
   const speed = 20
   const wheels = [-1, 1].flatMap((localX) =>
     [true, false].map((front) => ({
@@ -119,20 +131,36 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
   const world = {
     road: () => ({ x: 0, y: 0, dx: 0, yaw: 0 }),
     roadway: roadways.normal,
-    film: { damp: false, wet: false, wetness: 0, waterHere: 0 },
+    film: { damp: false, wet: false, wetness: 0, waterHere: 0, here: soil },
   } as unknown as World
   for (let frame = 1; frame <= 60; frame++)
     effects.update(physics, world, true, frame / 60, 1 / 60, tyres)
   const data = (effects.particles as unknown as { data: Float32Array }).data
-  const puffs: { life: number; size: number; opacity: number; back: number }[] = []
+  let stones = 0
+  const puffs: {
+    life: number
+    size: number
+    opacity: number
+    back: number
+    rise: number
+    light: number
+  }[] = []
   for (let at = 0; at < data.length; at += 16) {
     if ((data[at + 3] ?? 0) < 0) continue
-    expect(Math.floor(data[at + 14] ?? 0)).toBe(particleKind.dust)
+    const kind = Math.floor(data[at + 14] ?? 0)
+    if (kind === particleKind.stone) {
+      stones++
+      expect(data[at + 12]).toBeLessThanOrEqual(effectsLayout.stoneSize[1])
+      continue
+    }
+    expect(kind).toBe(particleKind.dust)
     puffs.push({
       life: data[at + 7] ?? 0,
       size: (data[at + 12] ?? 0) * (0.45 + (data[at + 13] ?? 0)),
       opacity: data[at + 11] ?? 0,
       back: data[at + 6] ?? 0,
+      rise: data[at + 5] ?? 0,
+      light: data[at + 9] ?? 0,
     })
   }
   effects.dispose()
@@ -140,31 +168,90 @@ function raised(onRoad: boolean, tyres: number, slip = 0) {
     puffs.reduce((sum, puff) => sum + pick(puff), 0) / Math.max(1, puffs.length)
   return {
     count: puffs.length,
+    stones,
+    longest: Math.max(0, ...puffs.map((puff) => puff.life)),
     life: mean((puff) => puff.life),
     size: mean((puff) => puff.size),
     opacity: mean((puff) => puff.opacity),
     back: mean((puff) => puff.back),
+    rise: mean((puff) => puff.rise),
+    light: mean((puff) => puff.light),
   }
 }
 
-test('the plume off the road is bigger and denser than the haze on tarmac and settles within two seconds', () => {
+test('the plume off the road is bigger and denser than the haze on tarmac and hangs for seconds', () => {
   const plumeOffRoad = raised(false, 0)
   const hazeOnTarmac = raised(true, 0.9)
   expect(raised(true, 0).count).toBe(0)
   expect(hazeOnTarmac.count).toBeGreaterThan(10)
   expect(plumeOffRoad.count).toBeGreaterThan(hazeOnTarmac.count * 2)
   expect(plumeOffRoad.life).toBeGreaterThan(hazeOnTarmac.life)
-  expect(plumeOffRoad.life).toBeGreaterThan(1)
-  expect(plumeOffRoad.life).toBeLessThan(2)
+  expect(plumeOffRoad.life).toBeGreaterThan(2)
+  expect(plumeOffRoad.life).toBeLessThan(3.6)
+  expect(plumeOffRoad.longest).toBeGreaterThan(4)
+  expect(plumeOffRoad.longest).toBeLessThanOrEqual(
+    effectsLayout.hangLife[0] + effectsLayout.hangLife[1],
+  )
   expect(hazeOnTarmac.life).toBeLessThan(1.5)
   expect(hazeOnTarmac.size).toBeLessThan(1)
-  expect(plumeOffRoad.size).toBeLessThan(2.4)
+  expect(plumeOffRoad.size).toBeLessThan(2.6)
   expect(plumeOffRoad.size).toBeGreaterThan(hazeOnTarmac.size * 1.3)
   expect(plumeOffRoad.opacity).toBeGreaterThan(hazeOnTarmac.opacity)
   const roost = raised(false, 0, 0.9)
   expect(roost.count).toBeGreaterThan(plumeOffRoad.count * 1.5)
   expect(roost.opacity).toBeGreaterThan(plumeOffRoad.opacity)
-  expect(roost.back).toBeGreaterThan(plumeOffRoad.back + 2)
+  expect(roost.back).toBeGreaterThan(plumeOffRoad.back + 1.5)
+  expect(plumeOffRoad.stones).toBeGreaterThan(20)
+  expect(roost.stones).toBeGreaterThan(plumeOffRoad.stones)
+  expect(hazeOnTarmac.stones).toBe(0)
+})
+
+test('ground still damp from rain gives no dust and no stones until it dries', () => {
+  const damp = raised(false, 0, 0.9, 0.5)
+  expect(damp.count).toBe(0)
+  expect(damp.stones).toBe(0)
+  expect(raised(false, 0, 0.9, effectsLayout.dustDry).count).toBe(0)
+  const drying = raised(false, 0, 0, effectsLayout.dustDry * 0.6)
+  expect(drying.count).toBeGreaterThan(0)
+  expect(drying.count).toBeLessThan(raised(false, 0).count * 0.6)
+  const dirty = { ...dry, tyres: 0.9 }
+  expect(plume({}, 24, dirty).kind).toBe('dust')
+  expect(wheelPlume(stillPlume(), wheel, 24, { ...dirty, soil: 0.5 }).kind).toBeNull()
+  const sprayed = wheelPlume(stillPlume(), { ...wheel, onRoad: false }, 24, { ...dry, wet: true })
+  expect(sprayed.kind).toBe('spray')
+  expect(stoneShare(sprayed, 1, 24, false)).toBe(0)
+})
+
+test('the plume keeps thickening past road speed but stays inside the pool of the high level', () => {
+  const steady = plume({ onRoad: false }, effectsLayout.dustGale[0])
+  const flatOut = plume({ onRoad: false }, 36)
+  expect(flatOut.strength).toBeGreaterThan(steady.strength * 1.2)
+  const wildest = wheelPlume(
+    stillPlume(),
+    { ...wheel, onRoad: false, slip: 1, lateralSpeed: 12 },
+    45,
+    { ...dry, cover: groundCovers.sand },
+  )
+  expect(wildest.strength).toBe(effectsLayout.dustMost)
+  const { hangShare, hangLife, dustLife, stoneRate } = effectsLayout
+  const life =
+    hangShare * (hangLife[0] + hangLife[1] / 2) + (1 - hangShare) * (dustLife[0] + dustLife[1] / 2)
+  const wheels = 2 + 2 * effectsLayout.frontDust
+  for (const level of ['high', 'ultra'] as const) {
+    const { capacity, rate } = particleBudget[level]
+    const puffs = plumeRates.dust * wildest.strength * life
+    const stones = stoneRate * stoneShare(wildest, groundCovers.sand, 45, false) * 1.25
+    expect((puffs + stones) * wheels * rate).toBeLessThan(capacity)
+  }
+})
+
+test('loose ground flicks stones, lush grass only under wheelspin and snow never', () => {
+  const rolling = plume({ onRoad: false }, 20)
+  expect(stoneShare(rolling, groundCovers.bare, 20, false)).toBeGreaterThan(0.5)
+  expect(stoneShare(rolling, groundCovers.lush, 20, false)).toBe(0)
+  expect(stoneShare(rolling, groundCovers.snow, 20, true)).toBe(0)
+  const spinning = plume({ onRoad: false, slip: 0.9 }, 8, { ...dry, cover: groundCovers.lush })
+  expect(stoneShare(spinning, groundCovers.lush, 8, false)).toBeGreaterThan(0)
 })
 
 test('wet roads throw spray that builds with speed and standing water', () => {
@@ -189,8 +276,12 @@ test('a road still soaked after the rain throws spray and no dry smoke', () => {
   )
 })
 
-const soaked = { film: { damp: true, wet: true, wetness: 1, waterHere: 1 } } as unknown as World
-const parched = { film: { damp: false, wet: false, wetness: 0, waterHere: 0 } } as unknown as World
+const soaked = {
+  film: { damp: true, wet: true, wetness: 1, waterHere: 1, here: 1 },
+} as unknown as World
+const parched = {
+  film: { damp: false, wet: false, wetness: 0, waterHere: 0, here: 0 },
+} as unknown as World
 
 function sprayed(speed: number, puddle = 0, shelter = 0, keep?: (effects: RoadEffects) => void) {
   const effects = new RoadEffects({ value: null })
@@ -328,4 +419,37 @@ test('a rail strike throws short lived white hot sparks', () => {
   }
   expect(sparks).toBeGreaterThan(40)
   effects.dispose()
+})
+
+test('dust stays behind a car that brakes as hard as it can', () => {
+  const { vertexShader } = new RoadEffects({ value: null }).particles.mesh.material
+  const drag = Number(/kind < 1\.5 \? ([\d.]+)/.exec(vertexShader)?.[1])
+  expect(drag).toBeGreaterThan(1)
+  const carry = Math.max(effectsLayout.dustCarry, effectsLayout.hangCarry) * 1.25
+  for (let speed = 0; speed <= 60; speed++) {
+    const drift = (speed * carry) / drag
+    const braking = speed ** 2 / (2 * 9)
+    expect(drift - braking).toBeLessThan(1.2)
+  }
+})
+
+test('dust in a damp forest is thinner and keeps the dark tone of its soil', () => {
+  const plain = raised(false, 0, 0, 0, 'canyon')
+  const forest = raised(false, 0, 0, 0, 'forest')
+  expect(forest.opacity).toBeLessThan(plain.opacity * 0.9)
+  const { dampSunlit, dustSunlit } = effectsLayout
+  expect(dampSunlit).toBe(0.18)
+  const { plume } = dirtTone({ ...defaults, landscape: 'forest' })
+  const pale = new THREE.Color('#fff4e2')
+  const tinted = (share: number) => new THREE.Color(plume).lerp(pale, share).g
+  expect(forest.light).toBeLessThan(tinted(dampSunlit + (dustSunlit - dampSunlit) * 0.3))
+})
+
+test('dust from a damp forest floor stays low and soon settles, and under trees it is darker', () => {
+  const plain = raised(false, 0, 0, 0, 'canyon')
+  const forest = raised(false, 0, 0, 0, 'forest')
+  expect(forest.life).toBeLessThan(plain.life * 0.85)
+  expect(forest.rise).toBeLessThan(plain.rise * 0.7)
+  const shaded = raised(false, 0, 0, 0, 'forest', 0.6)
+  expect(shaded.light).toBeCloseTo(forest.light * (1 - 0.6 * effectsLayout.shadeDeep), 4)
 })

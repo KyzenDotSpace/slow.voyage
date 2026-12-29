@@ -75,7 +75,11 @@ function prepare() {
   const car = voyage.physics
   const { world } = voyage
   shared.pin = null
-  const hold = () => {
+  shared.openWay = () => {
+    car.trunks = () => []
+    car.fences = () => {}
+  }
+  const hold = (dt = 0) => {
     if (!shared.pin) return
     const road = world.road(car.s)
     const offset = shared.pin.offsetAt ? shared.pin.offsetAt(car.s) : shared.pin.offset
@@ -84,6 +88,14 @@ function prepare() {
       : 0
     car.x = road.x + Math.cos(road.yaw) * offset
     car.yaw = road.yaw - Math.atan(slope)
+    if (shared.pin.speed) {
+      shared.due = Math.max(car.s, (shared.due ?? car.s) + shared.pin.speed * dt)
+      if (car.s < shared.due - 0.5) {
+        car.s = shared.due
+        car.y = world.surface(car.x, car.s).height
+        shared.nudged = (shared.nudged ?? 0) + 1
+      }
+    }
     car.speed = shared.pin.speed
     car.lateralSpeed = 0
     car.yawRate = 0
@@ -92,7 +104,7 @@ function prepare() {
   const update = car.update.bind(car)
   car.update = (...all: unknown[]) => {
     const result = update(...all)
-    hold()
+    hold(Number(all[0]) || 0)
     return result
   }
   const marks = { earth: 0, tarmac: 0, earthOnRoad: 0, heights: [] as number[], worst: [] as any[] }
@@ -132,6 +144,7 @@ function prepare() {
   }
   shared.start = (s: number, pin: any) => {
     shared.pin = null
+    shared.due = s
     voyage.travelTo(s)
     skids.clear()
     Object.assign(marks, { earth: 0, tarmac: 0, earthOnRoad: 0, heights: [], worst: [] })
@@ -151,20 +164,26 @@ function prepare() {
       (compiling ? 1 : 0)
     )
   }
-  shared.freeWay = (from: number, offset: number, length: number) => {
+  shared.wayBlocks = (from: number, offset: number, length: number) => {
+    const blocks = { road: 0, water: 0, steep: 0, trunk: 0 }
     for (let s = from - 4; s < from + length + 4; s += 1) {
       const road = world.road(s)
       const x = road.x + Math.cos(road.yaw) * offset
       const along = s + Math.sin(road.yaw) * offset
       const ground = world.surface(x, along)
-      if (ground.onRoad) return `road at ${s}`
-      if (ground.height < 1.4) return `water at ${s}`
-      if (Math.hypot(ground.slopeX, ground.slopeS) > 0.45) return `steep at ${s}`
-      for (const trunk of car.trunks(along, x))
-        if (Math.hypot(trunk.x - x, trunk.s - along) < 1.6 + trunk.radius)
-          return `${trunk.material} at ${s}`
+      if (ground.onRoad) blocks.road++
+      else if (ground.height < 1.4) blocks.water++
+      else if (Math.hypot(ground.slopeX, ground.slopeS) > 0.45) blocks.steep++
+      else if (
+        car
+          .trunks(along, x)
+          .some(
+            (trunk: any) => Math.hypot(trunk.x - x, trunk.s - along) < 1.6 + (trunk.radius ?? 0),
+          )
+      )
+        blocks.trunk++
     }
-    return 'free'
+    return blocks
   }
   const { view } = voyage
   const follow = view.update.bind(view)
@@ -273,6 +292,7 @@ export const pace = (page: Page, speed: number) =>
   page.evaluate((speed) => void Object.assign((window as any).pin, { speed }), speed)
 
 export async function freeRoute(page: Page, place: Place, length: number): Promise<Place> {
+  let best = { cost: Number.POSITIVE_INFINITY, at: place.at, offset: place.offset, text: '' }
   for (const move of [0, 40, 80, 120, 160, 200, 300, 400, 500, 600, 800, 1000]) {
     const at = place.at + move
     await begin(page, { ...place, at }, 0)
@@ -280,21 +300,27 @@ export async function freeRoute(page: Page, place: Place, length: number): Promi
     for (const extra of [0, 1, 2, 3, 4, 6])
       for (const turn of [1, -1]) {
         const offset = turn * (place.offset + Math.sign(place.offset) * extra)
-        const found = await page.evaluate(
-          ([at, offset, length]) => (window as any).freeWay(at, offset, length),
+        const blocks = await page.evaluate(
+          ([at, offset, length]) => (window as any).wayBlocks(at, offset, length),
           [at, offset, length] as const,
         )
-        if (found === 'free') return { ...place, at, offset }
+        const cost = blocks.road * 1000 + blocks.water * 100 + blocks.steep * 10 + blocks.trunk
+        if (cost < best.cost) best = { cost, at, offset, text: JSON.stringify(blocks) }
+        if (!cost) return { ...place, at, offset }
       }
   }
-  throw new Error(`No free way in ${place.land}`)
+  console.log(place.land, 'has no free way, best has blocked metres', best.text)
+  return { ...place, at: best.at, offset: best.offset }
 }
 
 export async function routes(names: Record<string, Place>, length: number) {
-  const file = Bun.file(`${out}/routes.json`)
-  const known: Record<string, Place> = (await file.exists()) ? await file.json() : {}
+  const known: Record<string, Place> = {}
   for (const [name, place] of Object.entries(names)) {
-    if (known[name]) continue
+    const file = Bun.file(`${out}/route-${name}.json`)
+    if (await file.exists()) {
+      known[name] = await file.json()
+      continue
+    }
     if (!place.offset) {
       known[name] = place
       continue
@@ -303,7 +329,7 @@ export async function routes(names: Record<string, Place>, length: number) {
     known[name] = await freeRoute(page, place, length)
     await close()
     console.log(name, 'drives from', known[name].at, 'm,', known[name].offset, 'm beside the road')
-    await Bun.write(file, JSON.stringify(known, null, 2))
+    await Bun.write(file, JSON.stringify(known[name], null, 2))
   }
   return known
 }

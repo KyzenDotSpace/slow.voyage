@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
-import { impression, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
+import { groundCover } from './dirt'
+import { type Landscape, landscapeProfiles } from './landscapes'
+import { impression, printHold, SkidMarks, trackSurface, trailLayout } from './tyre-trail'
 
 test('rubber needs slip, but soft ground compacts under load', () => {
   const wheel = {
@@ -110,4 +112,181 @@ test('snow on the road leaves the pressing to the road surface, snow off it take
   expect(trackSurface({ ...ground, onRoad: false, snow: false, damp: true })).toBe('mud')
   expect(trackSurface({ ...ground, onRoad: false, snow: false, verge: true })).toBe('dirt')
   expect(trackSurface({ ...ground, onRoad: false, snow: false })).toBe('grass')
+  expect(trackSurface({ ...ground, onRoad: false, snow: false, bare: true })).toBe('dirt')
+})
+
+test('ruts in dirt take the soil of the landscape and darken with the light', () => {
+  const marks = new SkidMarks()
+  marks.setGround('#6b4535', 0.3)
+  for (const z of [0, -1]) marks.trace(0, true, 0, 0, z, 0.2, 'dirt', 0.2)
+  const tint = marks.mesh.geometry.getAttribute('color')
+  expect(tint.getX(0)).toBeCloseTo(marks.soil.r, 2)
+  expect(tint.getX(0)).toBeGreaterThan(tint.getZ(0))
+  expect(marks.mesh.material.color.r).toBeCloseTo(0.3)
+  marks.setGround('#6b4535', 4)
+  expect(marks.mesh.material.color.r).toBe(1)
+  marks.dispose()
+})
+
+const alphas = (marks: SkidMarks) => {
+  const tint = marks.mesh.geometry.getAttribute('color')
+  return (quad: number) => [tint.getW(quad * 4), tint.getW(quad * 4 + 2)] as const
+}
+
+test('the oldest pieces thin out by their place in the row, so a fast track never ends hard', () => {
+  const marks = new SkidMarks()
+  const shader = {
+    uniforms: {} as Record<string, { value: number }>,
+    vertexShader: '#include <common>\n#include <project_vertex>',
+    fragmentShader: '#include <common>\n#include <color_fragment>',
+  }
+  marks.mesh.material.onBeforeCompile(shader as never, null as never)
+  const source = /float (skidRow = .*;)\n(skidFade = .*;)/.exec(shader.vertexShader)
+  const body = `${source?.[1]}${source?.[2]}return skidFade`
+    .replace('skidRow =', 'const skidRow =')
+    .replace('skidFade =', 'const skidFade =')
+    .replace('gl_VertexID / 4', 'Math.floor(vertex / 4)')
+    .replaceAll('smoothstep(', 'gl.smoothstep(')
+    .replaceAll('mod(', 'gl.mod(')
+  const gl = {
+    mod: (value: number, by: number) => value - by * Math.floor(value / by),
+    smoothstep: (from: number, to: number, value: number) => {
+      const t = Math.max(0, Math.min(1, (value - from) / (to - from)))
+      return t * t * (3 - 2 * t)
+    },
+  }
+  const run = new Function(
+    'gl',
+    'vertex',
+    'skidHead',
+    'skidClock',
+    'born',
+    'float',
+    `const ${body.replace(/^const /, '')}`,
+  )
+  const whole = (value: number) => value
+  for (const speed of [20, 40]) {
+    marks.clear()
+    for (let frame = 0; frame <= 860; frame++) {
+      marks.age(1 / 60)
+      for (let wheel = 0; wheel < 4; wheel++)
+        marks.trace(wheel, true, wheel, 0, (-frame * speed) / 60, 0.2, 'dirt', 0.3)
+    }
+    const born = marks.mesh.geometry.getAttribute('born')
+    const head = shader.uniforms.skidHead?.value ?? 0
+    const fades = Array.from({ length: trailLayout.marks }, (_, back) => {
+      const quad = (head - 1 - back + trailLayout.marks) % trailLayout.marks
+      return run(gl, quad * 4, head, marks.clock.value, born.getX(quad * 4), whole) as number
+    })
+    expect(fades[0]).toBe(1)
+    expect(fades[trailLayout.marks / 4]).toBe(1)
+    expect(fades.at(-1)).toBe(0)
+    for (let at = 4; at < fades.length; at++) {
+      const drop = (fades[at - 4] ?? 0) - (fades[at] ?? 0)
+      expect(drop).toBeGreaterThanOrEqual(0)
+      expect(drop).toBeLessThan(0.006)
+    }
+  }
+  marks.dispose()
+})
+
+test('a print in the ground begins and ends softly, joins over a short hop and passes from soil to mud', () => {
+  const marks = new SkidMarks()
+  const at = alphas(marks)
+  const drive = (from: number, to: number, surface: 'dirt' | 'mud' = 'dirt') => {
+    for (let z = from; z <= to; z++) marks.trace(0, true, 0, 0, -z * 0.3, 0.2, surface, 0.3)
+  }
+  drive(0, 8)
+  expect(at(0)[0]).toBe(0)
+  for (let quad = 0; quad < 8; quad++) {
+    const [near, far] = at(quad)
+    expect(far - near).toBeLessThanOrEqual(trailLayout.ramp * 0.3 + 0.005)
+    if (quad) expect(near).toBeCloseTo(at(quad - 1)[1], 6)
+  }
+  expect(at(7)[1]).toBeCloseTo(0.3, 2)
+  marks.trace(0, false, 0, 0, -2.5)
+  expect(at(7)[1]).toBe(0)
+  drive(9, 10)
+  expect(at(7)[1]).toBeCloseTo(0.3, 2)
+  expect(at(8)[0]).toBeCloseTo(0.3, 2)
+  drive(11, 12, 'mud')
+  expect(marks.written).toBe(12)
+  marks.trace(0, false, 0, 0, -3.6)
+  drive(20, 21)
+  expect(at(11)[1]).toBe(0)
+  expect(at(12)[0]).toBe(0)
+  marks.dispose()
+})
+
+test('rubber on tarmac keeps its full strength from the first piece to the last', () => {
+  const marks = new SkidMarks()
+  const at = alphas(marks)
+  for (let step = 0; step < 3; step++) marks.trace(0, true, 0, 0, -step, 0.2, 'asphalt', 0.4)
+  marks.trace(0, false, 0, 0, -3)
+  expect(at(0)[0]).toBeCloseTo(0.4, 2)
+  expect(at(1)[1]).toBeCloseTo(0.4, 2)
+  marks.dispose()
+})
+
+test('rock, raised stones and water take no print', () => {
+  const flat = { onRoad: false, ground: 5, lift: 0, slopeX: 0, slopeS: 0 }
+  expect(printHold(flat)).toBe(1)
+  expect(printHold({ ...flat, slopeX: 0.25 })).toBe(1)
+  expect(printHold({ ...flat, slopeX: 0.75 })).toBe(0)
+  expect(printHold({ ...flat, slopeS: -0.75 })).toBe(0)
+  expect(printHold({ ...flat, lift: 0.1 })).toBe(0)
+  expect(printHold(flat, flat.ground - 0.26)).toBe(0)
+  expect(printHold(flat, flat.ground - 0.01)).toBe(1)
+  expect(printHold({ ...flat, ground: -0.1 })).toBe(0)
+  expect(printHold({ ...flat, ground: 0.02 })).toBe(0)
+  expect(printHold({ ...flat, onRoad: true, ground: -1, slopeX: 1 })).toBe(1)
+  for (let slope = 0; slope < 1; slope += 0.02) {
+    const drop =
+      printHold({ ...flat, slopeX: slope }) - printHold({ ...flat, slopeX: slope + 0.02 })
+    expect(drop).toBeGreaterThanOrEqual(0)
+    expect(drop).toBeLessThan(0.12)
+  }
+})
+
+test('prints in the ground share their corners through a bend and start afresh on a turn back', () => {
+  const marks = new SkidMarks()
+  const place = (step: number) => [Math.cos(step * 0.1) * 4, Math.sin(step * 0.1) * 4] as const
+  for (let step = 0; step < 20; step++) {
+    const [x, z] = place(step)
+    marks.trace(0, true, x, step * 0.02, z, 0.3, 'dirt', 0.3, 0.1, 0.1)
+  }
+  const at = marks.mesh.geometry.getAttribute('position').array
+  for (let quad = 1; quad < 19; quad++)
+    for (let part = 0; part < 6; part++)
+      expect(at[quad * 12 + part]).toBe(at[quad * 12 - 6 + part] ?? Number.NaN)
+  const [x, z] = place(17)
+  marks.trace(0, true, x, 0, z, 0.3, 'dirt', 0.3)
+  expect(at[19 * 12]).not.toBe(at[19 * 12 - 6])
+  marks.dispose()
+})
+
+test('only the canyon, the desert and the old forest are bare enough for tracks far from the road', () => {
+  const bare = (Object.keys(landscapeProfiles) as Landscape[]).filter(
+    (name) =>
+      groundCover(false, false, false, landscapeProfiles[name].grass) > trailLayout.bareGround,
+  )
+  expect(bare.sort()).toEqual(['canyon', 'desert', 'forest'])
+})
+
+test('pressed soil and sand are darker than the ground in shade, so a track never glows in a shadow', () => {
+  const marks = new SkidMarks()
+  for (const name of ['canyon', 'desert', 'forest'] as const) {
+    marks.setGround(landscapeProfiles[name].mud, 4)
+    marks.clear()
+    for (const surface of ['dirt', 'sand'] as const) {
+      marks.trace(0, true, 0, 0, 0, 0.2, surface, 0.3)
+      marks.trace(0, true, 0, 0, -1, 0.2, surface, 0.3)
+      marks.trace(0, false, 0, 0, -1)
+      const tint = marks.mesh.geometry.getAttribute('color')
+      const quad = surface === 'dirt' ? 0 : 4
+      for (const part of [tint.getX(quad), tint.getY(quad), tint.getZ(quad)])
+        expect(part).toBeLessThan(0.09)
+    }
+  }
+  marks.dispose()
 })

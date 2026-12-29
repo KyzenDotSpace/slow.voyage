@@ -208,7 +208,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     color = closureLight(airLight(color, view.xyz / view.w, solid, inputColor.a, 1.0), view.xyz / view.w);
   } else {
     vec4 view = unprojection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
-    color = skyMist(color, view.xyz / view.w);
+    color = mix(color, skyMist(color, view.xyz / view.w), 1.0 - solid);
   }
   color += shaftLight(uv);
   outputColor = vec4(color * (1.0 + lensBend.z), inputColor.a);

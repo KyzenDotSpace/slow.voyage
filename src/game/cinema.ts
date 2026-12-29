@@ -774,7 +774,7 @@ void main() {
   }
   if (haze > 0.0) {
     if (depthValue < 1.0) color = airLight(color, seat, haze, scene.a);
-    else if (mistBank > 0.0 && airAloft > 0.0) color = mix(color, skyMist(color, seat), haze);
+    else if (mistBank > 0.0 && airAloft > 0.0) color = mix(color, skyMist(color, seat), haze * (1.0 - solid));
   }
   color += sunColor * (beam * shaftStrength);
   color += texture2D(glow, sight).rgb * glowStrength;

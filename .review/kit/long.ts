@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { openGame, out, paint, run, settle, sides } from './game'
 
-const [land = 'canyon', kilometres = '6'] = process.argv.slice(2)
+const [land = 'canyon', kilometres = '6', only] = process.argv.slice(2)
 const length = Number(kilometres) * 1000
 const from = 1000
 const speed = 30
@@ -29,6 +29,7 @@ function count() {
   const heights = marks.heights.map(Math.abs).sort((a: number, b: number) => a - b)
   return {
     s: Math.round(physics.s),
+    nudged: (window as any).nudged ?? 0,
     earth: marks.earth,
     tarmac: marks.tarmac,
     earthOnRoad: marks.earthOnRoad,
@@ -47,7 +48,7 @@ type Row = ReturnType<typeof count> & { heap: number }
 
 for (const side of sides) {
   const file = `${out}/long/${land}-${side}.json`
-  if (existsSync(file)) continue
+  if (existsSync(file) || (only && only !== side)) continue
   const { page, close } = await openGame(
     side,
     { land, at: from, offset: 0 },
@@ -72,6 +73,7 @@ for (const side of sides) {
   await Bun.write(file, JSON.stringify(rows))
 }
 
+if (only) process.exit(0)
 const [before, after] = await Promise.all(
   sides.map((side): Promise<Row[]> => Bun.file(`${out}/long/${land}-${side}.json`).json()),
 )

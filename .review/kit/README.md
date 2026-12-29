@@ -4,7 +4,7 @@
 
 Beside the road the tyres now leave earth tracks on bare ground: canyon, desert, old forest, wet earth and snow. Until now there were none further than 0.8 m beside the road in the canyon and the forest. Dust behind the car rolls, hangs in the air, settles again and throws small stones. Two lines in the picture code make sure that mist against the open sky no longer covers the dust.
 
-`tyre-tracks.patch` is the whole step, 10 files. It fits on commit 9fa662d9.
+`tyre-tracks.patch` is the whole finished step with its repairs, 10 files. It fits on commit 9fa662d9.
 
 ## What is already checked
 
@@ -13,7 +13,9 @@ Beside the road the tyres now leave earth tracks on bare ground: canyon, desert,
 - Types, lint and the closest tests (63) passed, on an older version of the game.
 - Pictures of tracks in canyon, desert, forest and snow by day were looked at and accepted, on an older version of the game. In the forest the tracks are only visible in the light, in the shade hardly at all.
 
-## What is open
+## What was open when the kit was packed
+
+`report/REPORT.md` on the branch says what became of each point.
 
 1. The whole test set was never run with this step.
 2. Processor time per frame was never measured.
@@ -54,6 +56,25 @@ bun compare.ts
 ```
 
 In the trial `before` must lay no earth tracks at 9 m beside the road in the canyon, and `after` must lay more than 2,000 per drive. If both show the same, the script measures nothing.
+
+Added while the step was finished:
+
+```
+bash sync.sh > out/sync.log 2>&1
+bun ends.ts canyon-day > out/ends.log 2>&1
+bun matrix.ts canyon,desert,forest,jungle,highlands > out/matrix.log 2>&1
+bash pair.sh canyon-day-clear-fast-side
+bun long.ts canyon 18 before > out/long-before.log 2>&1
+bun long.ts canyon 18 after > out/long-after.log 2>&1
+bun long.ts canyon 18
+```
+
+- `sync.sh` copies the working tree into `work/after` and builds it, or into another copy that is named. Do not run it while a drive of that copy is going on.
+- `ends.ts` drives at 20 and 40 m/s, stops and looks at the far end of the track, at its middle and back from the car.
+- `matrix.ts` takes the picture from the chase camera, from beside the car and back along the track, at 8 and at 30 m/s, for each land by day and at dusk, dry and in rain. It writes the counts beside the pictures.
+- `pair.sh` puts one picture before and after side by side.
+- `long.ts` takes one side as its third word, so both sides can run at the same time. 18 km are ten minutes of game time.
+- A car that gets stuck on a stone or in a hollow is moved on along the way and counted as `nudged`. The number is the same kind of help on both sides.
 
 Every script can be started again after a stop. Finished parts are kept in `out/` and not repeated. To repeat a part, delete its file first.
 

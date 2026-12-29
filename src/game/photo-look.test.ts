@@ -222,6 +222,15 @@ test('the ultra pipeline thins far air aloft and mists the sky line like the sta
   expect(ultra).toContain('skyMist(color, view.xyz / view.w)')
 })
 
+test('mist over the open sky leaves dust and spray in front of it alone', async () => {
+  for (const name of ['cinema', 'ultra']) {
+    const source = await Bun.file(new URL(`./${name}.ts`, import.meta.url)).text()
+    expect(source).toMatch(
+      /mix\(color, skyMist\(color, (seat|view\.xyz \/ view\.w)\), .*1\.0 - solid\)/,
+    )
+  }
+})
+
 test('mist over open water is thinner and no brighter than the air, so the sea keeps a horizon line', () => {
   expect(mistLook.seaCeiling).toBeLessThan(mistLook.ceiling)
   expect(mistLook.seaLift).toBeLessThan(mistLook.lift)
