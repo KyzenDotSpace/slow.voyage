@@ -22,6 +22,7 @@ import {
   type Trunk,
   terrainBounds,
   trunkObstacle,
+  underBridgeObstacles,
   underbody,
   underbodyExcess,
   type WayOut,
@@ -757,6 +758,8 @@ export class CarPhysics {
       if (!this.pushOver(obstacle, vehicle.mass, dt, strength, fell)) obstacles.push(obstacle)
     }
     this.released = pressing ? 0 : this.released + dt
+    if (this.suspension.beneath)
+      obstacles.push(...underBridgeObstacles(this.world, this, footprint))
     const boundary = boundaryObstacle(this.world, this, footprint)
     if (boundary) obstacles.push(boundary)
     const closed = wallObstacle(this.wall, this, footprint)
@@ -767,10 +770,11 @@ export class CarPhysics {
       if (way) {
         const step = Math.min(way.length, slideOff)
         way.length -= step
-        const ground = this.world.surface(this.x, this.s, this.y).height
+        const footing = this.suspension.footing(this)
+        const ground = this.world.surface(this.x, this.s, footing).height
         this.x += way.x * step
         this.s += way.s * step
-        this.suspension.lift(this, this.world.surface(this.x, this.s, this.y).height - ground)
+        this.suspension.lift(this, this.world.surface(this.x, this.s, footing).height - ground)
         separate(
           this,
           obstacles.filter((held) => !held.around),
@@ -839,7 +843,7 @@ export class CarPhysics {
     } else {
       this.scrape = 0
     }
-    const underfoot = this.world.surface(this.x, this.s, this.y)
+    const underfoot = this.world.surface(this.x, this.s, this.suspension.footing(this))
     const depth = terrainBounds.waterLevel - underfoot.height
     this.wading = depth > 0 && !underfoot.onRoad ? depth : 0
     if (this.wading > 0) {

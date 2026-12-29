@@ -2,7 +2,7 @@ import { aero, downforce } from './aero'
 import { bikeGeometry } from './bike-geometry'
 import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
 import { moundAt, type Trunk } from './collision'
-import { shelterAt, underRoof } from './crossings'
+import { crossingAt, crossingSpan, shelterAt, underRoof } from './crossings'
 import { bikeTune, fitEngine } from './engines'
 import { RoadFrame, roadCoordinates } from './road'
 import { puddleBreakAt, puddleDepth } from './road-condition'
@@ -11,9 +11,12 @@ import { supercarChassis } from './supercars'
 import { type TireDimensions, tireDimensions } from './tire-dimensions'
 import { tyreHeat } from './tyre-heat'
 import { type VehicleMetrics, vehicleMetrics } from './vehicles'
-import { clamp, SurfaceSample, type Vehicle, type World } from './world'
+import { clamp, type Surface, SurfaceSample, type Vehicle, type World } from './world'
 
 const tireSupportAngles = [-0.7, -0.4, -0.18, 0, 0.18, 0.4, 0.7]
+const softTouch = 0.5
+const deepReading = 0.5
+const deckRoom = { enter: 1, leave: 0.3, reach: 40, below: -1e6 }
 const tireSupportWidths = [-0.95, 0, 0.95]
 const tireSupportIterations = 3
 const airborneLeveling = 4.5
@@ -88,6 +91,7 @@ export class Suspension {
   grazed: Strike | null = null
   private touching: boolean[] = []
   private fallen = false
+  beneath = false
   vehicle: Vehicle
   body: CarBody | null = null
   metrics: VehicleMetrics
@@ -195,8 +199,24 @@ export class Suspension {
     }
     return raised
   }
+  footing(pose: ChassisPose) {
+    return this.beneath ? deckRoom.below : pose.y
+  }
+  private findDeck(pose: ChassisPose) {
+    const site = crossingAt(this.world, pose.s, deckRoom.reach)
+    const held = this.beneath
+    this.beneath = false
+    if (site?.kind !== 'bridge') return
+    const { road, s } = roadCoordinates(this.world, pose.x, pose.s, undefined, contactFrame)
+    const height = this.fallen
+      ? this.centreOfMass(pose).y - this.metrics.centerOfMassHeight / 2
+      : pose.y
+    this.beneath =
+      crossingSpan(site, s) && height < road.y - (held ? deckRoom.leave : deckRoom.enter)
+  }
   sample(pose: ChassisPose, dt = 0) {
     const metrics = this.metrics
+    const footing = this.footing(pose)
     const tire = this.tire
     const sy = Math.sin(pose.yaw),
       cy = Math.cos(pose.yaw),
@@ -213,6 +233,9 @@ export class Suspension {
     const backX = sy * cp,
       backY = -sp,
       backZ = cy * cp
+    const reachX = this.fallen ? 0 : upX,
+      reachY = this.fallen ? 1 : upY,
+      reachZ = this.fallen ? 0 : upZ
     for (const wheel of this.wheels) {
       const fitted = this.dimensions(wheel.front)
       const wheelRadius = fitted?.radius ?? metrics.wheelRadius
@@ -228,14 +251,14 @@ export class Suspension {
       const steerSin = Math.sin(wheel.steering),
         steerCos = Math.cos(wheel.steering)
       const start = clamp(wheel.ground - this.mountHeight(pose, wheel), -0.5, 0.5)
-      const centerX = wheel.x + start * upX,
-        centerS = wheel.s - start * upZ
+      const centerX = wheel.x + start * reachX,
+        centerS = wheel.s - start * reachZ
       const edgeX = (halfWidth + tire.inset) * steerCos * rightX,
         edgeS = (halfWidth + tire.inset) * steerCos * rightZ
       const pavement =
-        this.world.surface(centerX + edgeX, centerS - edgeS, pose.y, this.paved).onRoad &&
-        this.world.surface(centerX - edgeX, centerS + edgeS, pose.y, this.paved).onRoad
-          ? this.world.surface(centerX, centerS, pose.y, this.paved)
+        this.world.surface(centerX + edgeX, centerS - edgeS, footing, this.paved).onRoad &&
+        this.world.surface(centerX - edgeX, centerS + edgeS, footing, this.paved).onRoad
+          ? this.world.surface(centerX, centerS, footing, this.paved)
           : null
       let sample = 0
       for (const across of tireSupportWidths) {
@@ -249,19 +272,19 @@ export class Suspension {
           const baseX = pose.x + localX * rightX + localY * upX + localZ * backX
           const baseY = pose.y + localX * rightY + localY * upY + localZ * backY
           const baseS = pose.s - (localX * rightZ + localY * upZ + localZ * backZ)
-          const pointX = baseX + start * upX,
-            pointS = baseS - start * upZ
-          const surface = pavement ?? this.surface(pointX, pointS, pose.y, this.touched)
+          const pointX = baseX + start * reachX,
+            pointS = baseS - start * reachZ
+          const surface = pavement ?? this.surface(pointX, pointS, footing, this.touched)
           const height = pavement
             ? pavement.height +
               pavement.slopeX * (pointX - centerX) +
               pavement.slopeS * (pointS - centerS)
             : surface.height
-          const rate = Math.max(0.2, upY - surface.slopeX * upX + surface.slopeS * upZ)
+          const rate = Math.max(0.2, reachY - surface.slopeX * reachX + surface.slopeS * reachZ)
           supportBase[sample * 3] = baseX
           supportBase[sample * 3 + 1] = baseY
           supportBase[sample * 3 + 2] = baseS
-          supportEstimate[sample] = start - (baseY + start * upY - height) / rate
+          supportEstimate[sample] = start - (baseY + start * reachY - height) / rate
           sample++
         }
       }
@@ -279,21 +302,48 @@ export class Suspension {
         let travel = supportEstimate[best] ?? 0
         supportEstimate[best] = -Infinity
         const trial = this.touched
-        const surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
+        const surface = this.surface(
+          baseX + travel * reachX,
+          baseS - travel * reachZ,
+          footing,
+          trial,
+        )
         for (let iteration = 0; iteration < tireSupportIterations; iteration++) {
-          const rate = Math.max(0.2, upY - surface.slopeX * upX + surface.slopeS * upZ)
-          const next = travel - (baseY + travel * upY - surface.height) / rate
+          const rate = Math.max(0.2, reachY - surface.slopeX * reachX + surface.slopeS * reachZ)
+          const next = travel - (baseY + travel * reachY - surface.height) / rate
           if (Math.abs(next - travel) < 0.00001) break
           travel = next
-          this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
+          this.surface(baseX + travel * reachX, baseS - travel * reachZ, footing, trial)
         }
         if (travel > offset) {
           offset = travel
           governing = surface
           this.touched = this.landed
           this.landed = surface
-          contactX = baseX + travel * upX
-          contactS = baseS - travel * upZ
+          contactX = baseX + travel * reachX
+          contactS = baseS - travel * reachZ
+        }
+      }
+      if (offset > deepReading && !this.fallen) {
+        let straight = -Infinity
+        let lowest = 0
+        for (let index = 0; index < sample; index++) {
+          const below = this.surface(
+            supportBase[index * 3] ?? 0,
+            supportBase[index * 3 + 2] ?? 0,
+            footing,
+            this.touched,
+          )
+          const depth = below.height - (supportBase[index * 3 + 1] ?? 0)
+          if (depth <= straight) continue
+          straight = depth
+          lowest = index
+        }
+        if (straight < 0) {
+          offset = straight
+          contactX = supportBase[lowest * 3] ?? 0
+          contactS = supportBase[lowest * 3 + 2] ?? 0
+          governing = this.surface(contactX, contactS, footing, this.landed)
         }
       }
       if (!governing) continue
@@ -335,6 +385,7 @@ export class Suspension {
       rear = this.wheels.filter((wheel) => !wheel.front)
     const mean = (wheels: WheelState[]) =>
       wheels.reduce((sum, wheel) => sum + wheel.ground, 0) / wheels.length
+    this.fallen = this.beneath = false
     pose.roll = pose.pitch = 0
     for (let iteration = 0; iteration < 4; iteration++) {
       this.sample(pose)
@@ -357,7 +408,6 @@ export class Suspension {
       pose.y += penetration
     }
     pose.verticalSpeed = pose.pitchRate = pose.rollRate = 0
-    this.fallen = false
     for (const wheel of this.wheels) {
       wheel.rotation = wheel.rollingSpeed = wheel.lateralSpeed = wheel.slip = wheel.spin = 0
       wheel.climb = wheel.lift = 0
@@ -375,7 +425,8 @@ export class Suspension {
   }
   level(pose: ChassisPose, dt: number) {
     const metrics = this.metrics
-    const heights = this.wheels.map((wheel) => this.world.surface(wheel.x, wheel.s, pose.y).height)
+    const footing = this.footing(pose)
+    const heights = this.wheels.map((wheel) => this.world.surface(wheel.x, wheel.s, footing).height)
     const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
     const slope = (offsets: number[]) => {
       const center = mean(offsets)
@@ -434,11 +485,36 @@ export class Suspension {
     const metrics = this.metrics
     return metrics.mass * ((metrics.trackWidth * 1.25) ** 2 / 12 + metrics.centerOfMassHeight ** 2)
   }
+  private wayOut(from: HullPoint, to: HullPoint, below: Surface, y: number): Surface {
+    if (this.world.surface(from.x, from.s, y).height >= from.y) return below
+    let outside = 0,
+      inside = 1
+    let face = below
+    for (let halving = 0; halving < 10; halving++) {
+      const along = (outside + inside) / 2
+      const x = from.x + (to.x - from.x) * along
+      const s = from.s + (to.s - from.s) * along
+      const ground = this.world.surface(x, s, y)
+      if (ground.height <= from.y + (to.y - from.y) * along) {
+        outside = along
+        continue
+      }
+      inside = along
+      face = {
+        ...ground,
+        height: ground.height + ground.slopeX * (to.x - x) + ground.slopeS * (to.s - s),
+      }
+    }
+    const depth = (ground: Surface) =>
+      (ground.height - to.y) / Math.hypot(1, ground.slopeX, ground.slopeS)
+    return depth(face) < depth(below) ? face : below
+  }
   private carry(pose: ChassisPose, dt: number, rollInertia: number, pitchInertia: number) {
     const mass = this.metrics.mass
     const stiffness = (mass * aero.gravity) / tumble.sink
     const damping = 2 * tumble.damping * Math.sqrt(stiffness * mass)
     const middle = this.centreOfMass(pose)
+    const footing = this.footing(pose)
     const sy = Math.sin(pose.yaw),
       cy = Math.cos(pose.yaw),
       sp = Math.sin(pose.pitch),
@@ -458,7 +534,8 @@ export class Suspension {
       const x = middle.x + point.x * right.x + above * up.x + point.s * ahead.x
       const y = middle.y + point.x * right.y + above * up.y + point.s * ahead.y
       const s = middle.s + point.x * right.s + above * up.s + point.s * ahead.s
-      const ground = this.world.surface(x, s, pose.y)
+      const below = this.world.surface(x, s, footing)
+      const ground = below.height > y ? this.wayOut(middle, { x, y, s }, below, footing) : below
       const depth = ground.height - y
       const was = this.touching[index] ?? false
       this.touching[index] = depth > 0
@@ -552,6 +629,7 @@ export class Suspension {
     const weight = aero.gravity + downforce(pose.speed)
     const spring = (quarterMass * weight) / metrics.suspensionTravel
     const damper = 2 * metrics.suspensionDamping * Math.sqrt(spring * quarterMass)
+    this.findDeck(pose)
     this.sample(pose, dt)
     let verticalForce = -metrics.mass * weight
     let pitchTorque = metrics.mass * forwardAcceleration * metrics.centerOfMassHeight
@@ -620,18 +698,30 @@ export class Suspension {
     const eastward = -Math.sin(pose.yaw) * pose.speed + Math.cos(pose.yaw) * pose.lateralSpeed
     const onward = Math.cos(pose.yaw) * pose.speed + Math.sin(pose.yaw) * pose.lateralSpeed
     let penetration = 0
-    let seated: WheelState | null = null
+    let seat: WheelState | null = null
+    let slopeX = 0,
+      slopeS = 0
     for (const wheel of standing ? this.wheels : []) {
-      const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s, pose.y) : wheel
+      const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s, this.footing(pose)) : wheel
       wheel.climb = (open.slopeX * eastward + open.slopeS * onward) * dt
       const depth = wheel.climb - metrics.suspensionTravel - this.gap(pose, wheel)
       if (depth <= penetration) continue
       penetration = depth
-      seated = wheel
+      seat = wheel
+      slopeX = open.slopeX
+      slopeS = open.slopeS
     }
-    if (seated) {
+    if (seat) {
+      const climb = seat.climb / dt
+      const lift = climb - pose.verticalSpeed
       pose.y += penetration
-      pose.verticalSpeed = Math.max(seated.climb / dt, pose.verticalSpeed)
+      if (lift < softTouch) pose.verticalSpeed = Math.max(climb, pose.verticalSpeed)
+      else {
+        const push = lift / (1 + slopeX ** 2 + slopeS ** 2)
+        pose.verticalSpeed += push
+        pose.speed += (Math.sin(pose.yaw) * slopeX - Math.cos(pose.yaw) * slopeS) * push
+        pose.lateralSpeed -= (Math.cos(pose.yaw) * slopeX + Math.sin(pose.yaw) * slopeS) * push
+      }
     }
     this.updateOffsets(pose)
     this.updateSteering(pose.steering)

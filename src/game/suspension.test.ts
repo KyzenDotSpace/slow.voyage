@@ -101,3 +101,39 @@ test('front wheels steer independently and the outside wheel travels farther', (
   expect(left?.steering).toBeGreaterThan(right?.steering ?? Infinity)
   expect(Math.abs(right?.rotation ?? 0)).toBeGreaterThan(Math.abs(left?.rotation ?? 0))
 })
+
+test('a car that meets a steep bank pays for the climb with its speed', () => {
+  for (const yaw of [0, 0.6]) {
+    const { world, suspension, pose } = fixture()
+    world.elevation = (_x, s) => 0.7 * Math.max(0, s - 3)
+    suspension.reset(pose)
+    pose.yaw = yaw
+    pose.speed = 20
+    let climbed = 0
+    for (let step = 0; step < 120; step++) {
+      suspension.update(1 / 120, pose, 0, 0, false)
+      pose.x += (Math.cos(yaw) * pose.lateralSpeed - Math.sin(yaw) * pose.speed) / 120
+      pose.s += (Math.sin(yaw) * pose.lateralSpeed + Math.cos(yaw) * pose.speed) / 120
+      climbed = Math.max(climbed, pose.verticalSpeed)
+      expect(Math.hypot(pose.speed, pose.lateralSpeed, pose.verticalSpeed)).toBeLessThan(20.1)
+    }
+    expect(climbed).toBeGreaterThan(3)
+  }
+})
+
+test('a car rolling over in the air is not carried to the wall beside it', () => {
+  for (const vehicle of vehicles.filter((name) => vehicleMetrics[name].trackWidth))
+    for (const roll of [-1.24, -1.15, -1, 1, 1.15, 1.24]) {
+      const { world, suspension, pose } = fixture(vehicle)
+      suspension.reset(pose)
+      world.elevation = (x) => Math.min(80, 4 * Math.max(0, Math.abs(x) - 10))
+      pose.y = 30
+      pose.roll = roll
+      for (let step = 0; step < 60; step++) {
+        const before = pose.y
+        suspension.update(1 / 120, pose, 0, 0, false)
+        expect(pose.y).toBeLessThan(before + 0.05)
+      }
+      expect(pose.y).toBeLessThan(30)
+    }
+})

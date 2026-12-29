@@ -9,6 +9,7 @@ import {
   crossingSpan,
   overBore,
   paved,
+  underDeck,
 } from './crossings'
 import type { DriveMode } from './drive-modes'
 import type { EngineId } from './engine-catalog'
@@ -588,7 +589,8 @@ export class World {
     const { road, distance, s: along } = roadCoordinates(this, x, s, undefined, this.driven)
     const onRoad =
       (Math.abs(distance) <= this.roadway.halfWidth || paved(this, along, distance)) &&
-      !overBore(this, along, y - road.y)
+      !overBore(this, along, y - road.y) &&
+      !underDeck(this, along, y - road.y)
     into.onRoad = onRoad
     if (!onRoad) {
       groundSurface(this, x, s, into) ?? openSurface(this, x, s, into)

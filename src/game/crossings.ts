@@ -96,6 +96,11 @@ export const crossingLayout = {
     reach: 80,
     parapet: { stone: 1.05, steel: 1.1 },
     thickness: { stone: 0.5, steel: 0.18 },
+    under: 2,
+    deck: { stone: 1.3, steel: 0.4 },
+    pier: { stone: 2.6, steel: 1.6 },
+    column: 1.3,
+    arch: 9,
     bay: { stone: 19, steel: 30 },
   },
   clearing: { tunnel: 40, bridge: 30, water: 52, ends: 24 },
@@ -500,6 +505,71 @@ function portalDepth(site: Crossing, s: number) {
 export function overBore(world: CrossingWorld, s: number, rise: number) {
   if (rise <= crossingLayout.tunnel.crown) return false
   return crossingAt(world, s, crossingLayout.tunnel.thickness)?.kind === 'tunnel'
+}
+
+export function underDeck(world: CrossingWorld, s: number, rise: number) {
+  if (rise >= -crossingLayout.bridge.under || rise === Number.NEGATIVE_INFINITY) return false
+  return crossingAt(world, s, 0)?.kind === 'bridge'
+}
+
+export interface BridgePier {
+  s: number
+  spring: number
+  floor: number
+}
+
+const pierMemory = new WeakMap<Crossing, { width: number; piers: BridgePier[] }>()
+
+export function bridgeBays(site: Crossing) {
+  const span = site.end - site.start
+  return Math.max(2, Math.round(span / crossingLayout.bridge.bay[site.style]))
+}
+
+export function bridgeArch(site: Crossing, index: number) {
+  const { deck, pier, arch } = crossingLayout.bridge
+  const bays = bridgeBays(site)
+  const bay = (site.end - site.start) / bays
+  const from = site.start + index * bay + (index ? pier.stone / 2 : 0)
+  const to = site.start + (index + 1) * bay - (index < bays - 1 ? pier.stone / 2 : 0)
+  const rise = Math.min(bay / 2 - pier.stone / 2, arch)
+  const middle = (from + to) / 2
+  const open = (to - from) / 2
+  const underside = (s: number) => {
+    const t = Math.min(1, Math.abs(s - middle) / open)
+    return -deck.stone - (rise + 0.2) + rise * Math.sqrt(1 - t * t)
+  }
+  return { from, to, underside }
+}
+
+export function bridgePiers(
+  world: CrossingWorld & { height(x: number, s: number): number },
+  site: Crossing,
+) {
+  const barrier = crossingWall(world, site)
+  const width = barrier.offset + barrier.thickness
+  const known = pierMemory.get(site)
+  if (known?.width === width) return known.piers
+  const { deck, pier, arch } = crossingLayout.bridge
+  const bays = bridgeBays(site)
+  const bay = (site.end - site.start) / bays
+  const spring =
+    site.style === 'stone'
+      ? -deck.stone - Math.min(bay / 2 - pier.stone / 2, arch) - 0.2
+      : -deck.steel - 2.4
+  const piers: BridgePier[] = []
+  for (let index = 1; index < bays; index++) {
+    const s = site.start + index * bay
+    const road = world.road(s)
+    const floor =
+      Math.min(
+        ...[-width, 0, width].map((d) =>
+          world.height(road.x + Math.cos(road.yaw) * d, s + Math.sin(road.yaw) * d),
+        ),
+      ) - road.y
+    if (floor <= spring - 0.5) piers.push({ s, spring, floor })
+  }
+  pierMemory.set(site, { width, piers })
+  return piers
 }
 
 export function underRoof(world: CrossingWorld, s: number) {

@@ -1,8 +1,17 @@
 import type { BarrierContact } from './barrier'
-import { crossingAt, crossingSpan, crossingWall } from './crossings'
+import {
+  bridgeArch,
+  bridgeBays,
+  bridgePiers,
+  crossingAt,
+  crossingLayout,
+  crossingSpan,
+  crossingWall,
+} from './crossings'
 import {
   guardrailAt,
   RoadFrame,
+  type RoadSample,
   type Roadway,
   roadCoordinates,
   roadLayout,
@@ -538,6 +547,72 @@ export function entryFace(before: Place, now: Place, footprint: Footprint, x: nu
     entered = { right, forward, depth: -end }
   }
   return entered
+}
+
+const stonework = { round: 0.3, apart: 0.5, row: 0.3 }
+
+export function underBridgeObstacles(
+  world: World,
+  pose: Pose & { y: number },
+  footprint: Footprint,
+) {
+  const found: Obstacle[] = []
+  const reach = Math.max(footprint.front, footprint.rear) + footprint.halfWidth + 1
+  const site = crossingAt(world, pose.s, reach)
+  if (site?.kind !== 'bridge') return found
+  const { pier, column, deck } = crossingLayout.bridge
+  const { round, apart, row } = stonework
+  const add = (road: RoadSample, s: number, right: number, ahead: number) => {
+    const obstacle = trunkObstacle(pose, footprint, {
+      x: road.x + Math.cos(road.yaw) * right - Math.sin(road.yaw) * ahead,
+      s: s + Math.sin(road.yaw) * right + Math.cos(road.yaw) * ahead,
+      radius: round,
+      top: road.y - deck[site.style],
+      material: 'masonry',
+    })
+    if (obstacle) found.push(obstacle)
+  }
+  if (site.style === 'steel') {
+    const half = column / 2 - round
+    for (const { s } of bridgePiers(world, site)) {
+      if (Math.abs(s - pose.s) > reach + world.roadway.halfWidth) continue
+      const road = world.road(s)
+      for (const side of [-1, 1])
+        for (const right of [-half, 0, half])
+          for (const ahead of [-half, 0, half])
+            add(road, s, side * (world.roadway.halfWidth - 1) + right, ahead)
+    }
+    return found
+  }
+  const barrier = crossingWall(world, site)
+  const edge = barrier.offset + barrier.thickness
+  const wall = (s: number, half: number, open: boolean) => {
+    const road = world.road(s)
+    const posts = open ? 1 : Math.ceil((2 * (half - round)) / apart)
+    for (let post = 0; post <= posts; post++)
+      add(road, s, (half - round) * ((2 * post) / posts - 1), 0)
+  }
+  for (let index = 0; index < bridgeBays(site); index++) {
+    const { from, to, underside } = bridgeArch(site, index)
+    if (to < pose.s - reach || from > pose.s + reach) continue
+    const inner = to - from - 2 * round
+    const rows = Math.ceil(inner / row)
+    for (let step = 0; step <= rows; step++) {
+      const s = from + round + (inner * step) / rows
+      if (Math.abs(s - pose.s) > reach) continue
+      const road = world.road(s)
+      const lowest = road.y + underside(s)
+      if (lowest <= pose.y + branchReach) wall(s, edge, lowest < world.height(road.x, s))
+    }
+  }
+  const thick = pier.stone - 2 * round
+  const courses = Math.ceil(thick / apart)
+  for (const { s } of bridgePiers(world, site)) {
+    if (Math.abs(s - pose.s) > reach + pier.stone) continue
+    for (let course = 0; course <= courses; course++)
+      wall(s - thick / 2 + (thick * course) / courses, edge + 0.35, false)
+  }
+  return found
 }
 
 export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): Obstacle | null {

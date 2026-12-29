@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
+import { footprints, underBridgeObstacles } from './collision'
+import { neutralInput } from './controls'
 import { crossingParts, crossingSolids } from './crossing-build'
 import {
+  bridgePiers,
   type Crossing,
   channelPoint,
   crossingAt,
@@ -341,4 +344,90 @@ test('a dry gorge never cuts down to the sea', () => {
         lowest = Math.min(lowest, at(world, s, distance).height)
     expect(lowest).toBeGreaterThan(crossingLayout.bridge.dryFloor - 0.2)
   }
+})
+
+test('a bridge deck carries whatever is on it and leaves the gorge below to those who are under it', () => {
+  for (const landscape of landscapeIds.filter((id) => id !== 'desert')) {
+    const { world, site } = first(landscape, 'bridge')
+    for (let s = site.start + 1; s < site.end; s += 3)
+      for (const distance of [-3, 0, 3]) {
+        const { road, point } = at(world, s, distance)
+        for (const y of [Number.NEGATIVE_INFINITY, road.y - 1.6, road.y, road.y + 20])
+          expect(world.surface(point.x, point.s, y).onRoad).toBe(true)
+        const below = world.surface(point.x, point.s, road.y - 3)
+        expect(below.onRoad).toBe(false)
+        expect(below.height).toBeLessThan(road.y + 0.3)
+      }
+  }
+})
+
+test('a vehicle under a bridge is never lifted onto the deck', () => {
+  for (const vehicle of ['bus', 'supercar', 'pickup'] as const)
+    for (const [roll, speed] of [
+      [0, 24],
+      [0, 8],
+      [2.2, 24],
+      [-2.2, 14],
+    ] as const) {
+      const settings = { ...defaults, landscape: 'canyon' as const, vehicle }
+      const world = new World(settings)
+      const site = sitesIn(world, 60000).find((candidate) => candidate.kind === 'bridge')
+      if (!site) throw new Error('no bridge')
+      const { road, point } = at(world, site.s, 9)
+      const car = new CarPhysics(world)
+      car.trunks = () => []
+      car.reset(site.s)
+      Object.assign(car, { x: point.x, s: point.s, y: road.y - 6 })
+      Object.assign(car, { roll, yaw: road.yaw + 0.25, speed })
+      let height = car.y
+      let rise = 0
+      for (let time = 0; time < 8; time += 1 / 120) {
+        car.update(1 / 120, neutralInput, settings)
+        rise = Math.max(rise, car.y - height)
+        height = car.y
+      }
+      expect(rise).toBeLessThan(0.6)
+    }
+})
+
+test('the piers of a bridge stop a car in the gorge and never one on the deck', () => {
+  let tried = 0
+  for (const landscape of ['forest', 'canyon'] as const)
+    for (const seed of [1, 7]) {
+      const settings = { ...defaults, landscape, seed }
+      const world = new World(settings)
+      const sites = sitesIn(world, 80000).filter((site) => site.kind === 'bridge' && !site.water)
+      for (const site of sites.slice(0, 3))
+        for (const pier of bridgePiers(world, site)) {
+          const aside = site.style === 'stone' ? 0 : world.roadway.halfWidth - 1
+          const { road, point } = at(world, pier.s, aside)
+          const car = new CarPhysics(world)
+          car.trunks = () => []
+          car.reset(pier.s)
+          expect(
+            underBridgeObstacles(
+              world,
+              { x: car.x, s: car.s, yaw: car.yaw, y: car.y },
+              footprints.touring,
+            ),
+          ).toEqual([])
+          const start = {
+            x: point.x + Math.cos(road.yaw) * 14,
+            s: point.s + Math.sin(road.yaw) * 14,
+          }
+          Object.assign(car, start, { y: world.surface(start.x, start.s, road.y - 6).height })
+          Object.assign(car, { yaw: road.yaw + Math.PI / 2 })
+          car.suspension.reset(car)
+          car.speed = 15
+          let nearest = Number.POSITIVE_INFINITY
+          for (let time = 0; time < 2; time += 1 / 120) {
+            car.update(1 / 120, neutralInput, settings)
+            nearest = Math.min(nearest, Math.hypot(car.x - point.x, car.s - point.s))
+          }
+          expect(car.hits).toBeGreaterThan(0)
+          expect(nearest).toBeGreaterThan(2)
+          tried++
+        }
+    }
+  expect(tried).toBeGreaterThan(4)
 })
