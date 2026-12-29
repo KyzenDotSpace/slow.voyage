@@ -9,6 +9,7 @@ import supercarTrackUrl from '../assets/models/cars/supercar-track.glb?url'
 import touringUrl from '../assets/models/cars/touring.glb?url'
 import { type BodyChoice, bodyFootprint, bodyFor, type CarBody } from './car-bodies'
 import { mergeFinishes } from './car-finish'
+import { mendCreases } from './creases'
 import { aimDoorGlass, polishGlass } from './door-glass'
 import { doorEye } from './driver-eye'
 import { fitCar } from './engines'
@@ -152,6 +153,28 @@ export function plateText(id: string) {
   }
   const letter = () => letters[pick() % letters.length] ?? 'S'
   return `${letter()}${letter()} ${String(10 + (pick() % 90))} ${letter()}${letter()}${letter()}`
+}
+
+export function layPlates(part: THREE.Mesh, frame: THREE.Object3D) {
+  const place = frame.matrixWorld.clone().invert().multiply(part.matrixWorld)
+  const position = part.geometry.getAttribute('position')
+  const points = Array.from({ length: position.count }, (_, vertex) =>
+    new THREE.Vector3().fromBufferAttribute(position, vertex).applyMatrix4(place),
+  )
+  const uv = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2)
+  const size = new THREE.Vector3()
+  for (const front of [true, false]) {
+    const own = (point: THREE.Vector3) => point.z < 0 === front
+    const box = new THREE.Box3().setFromPoints(points.filter(own))
+    box.getSize(size)
+    for (const [vertex, point] of points.entries()) {
+      if (!own(point)) continue
+      const across = (point.x - box.min.x) / Math.max(0.001, size.x)
+      const up = (point.y - box.min.y) / Math.max(0.001, size.y)
+      uv.setXY(vertex, front ? 1 - across : across, 1 - up)
+    }
+  }
+  part.geometry.setAttribute('uv', uv)
 }
 
 function plateFace(text: string) {
@@ -342,6 +365,7 @@ export function dressVehicle(
         part.castShadow = !lean || Array.isArray(part.material) || !insets.test(part.material.name)
         part.receiveShadow = true
         if (lean && part.material.name === 'seam') shallowSeams(part, model.group)
+        else if (spec.paint.includes(part.material.name)) mendCreases(part.geometry)
         if (part.material.name === 'mirror') aimDoorGlass(part, model.group, viewer)
         const dress = (material: THREE.Material) => {
           if (spec.paint.includes(material.name)) return model.body
@@ -349,23 +373,7 @@ export function dressVehicle(
           owned.add(material)
           if (material instanceof THREE.MeshStandardMaterial) {
             if (/^Plate/.test(part.name) || material.name === 'plate') {
-              if (!part.geometry.hasAttribute('uv')) {
-                const geometry = part.geometry as THREE.BufferGeometry
-                const positions = geometry.getAttribute('position')
-                geometry.computeBoundingBox()
-                const box = geometry.boundingBox
-                if (box) {
-                  const uv = new THREE.BufferAttribute(new Float32Array(positions.count * 2), 2)
-                  for (let i = 0; i < positions.count; i++) {
-                    const x =
-                      (positions.getX(i) - box.min.x) / Math.max(0.001, box.max.x - box.min.x)
-                    const y =
-                      (positions.getY(i) - box.min.y) / Math.max(0.001, box.max.y - box.min.y)
-                    uv.setXY(i, positions.getZ(i) < 0 ? 1 - x : x, 1 - y)
-                  }
-                  geometry.setAttribute('uv', uv)
-                }
-              }
+              if (!part.geometry.hasAttribute('uv')) layPlates(part, model.group)
               plates.add(material)
               material.map = plateFace(plateText(spec.body?.id ?? vehicle))
               material.color.set('#ffffff')

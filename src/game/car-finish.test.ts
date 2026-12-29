@@ -7,7 +7,7 @@ import { finishRanges, mergeFinishes, plainFinish } from './car-finish'
 import { dressVehicle } from './coachwork'
 import { chassisFor } from './crash'
 import { DamageView } from './damage-view'
-import { applyGlassFilm, applyGrime, GrimeUniforms, grimeVehicle } from './grime'
+import { applyGlassFilm, applyGrime, GrimeUniforms, grimeVehicle, takesGrime } from './grime'
 import { mirrorsLive } from './mirror-warmup'
 import { createVehicleModel, type VehicleModel } from './model'
 import { shelterLit } from './shelter'
@@ -384,3 +384,76 @@ function owner(part: THREE.Object3D, owners: readonly THREE.Object3D[]) {
   while (node && !owners.includes(node)) node = node.parent
   return node ? owners.indexOf(node) : -1
 }
+
+function cube(name: string, metalness: number, gain = 0) {
+  const material = new THREE.MeshStandardMaterial({ metalness, roughness: 0.3 })
+  material.name = name
+  if (gain) reflectSkyline(material, gain, 0.4)
+  return new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material)
+}
+
+const loose = { frames: [], separate: /^lens/, skip: new Set<THREE.Material>() }
+
+test('bright cabin parts keep their sky reflection and stay out of the road dirt', () => {
+  const root = new THREE.Group()
+  root.add(
+    cube('seat', 0),
+    cube('interior', 0),
+    cube('seat', 0.9, 0.7),
+    cube('interior', 0.5, 0.6),
+    cube('steel', 0.9, 0.8),
+  )
+  mergeFinishes(root, loose)
+  const wearing = (pattern: RegExp) =>
+    meshesIn(root).filter((mesh) => finishRanges(mesh, pattern).length > 0)
+  const cabin = wearing(/seat|interior/)
+  expect(cabin).toHaveLength(2)
+  const bright = cabin.find((mesh) => materialOf(mesh).metalness >= 0.5)
+  expect(bright && skylineShare(materialOf(bright))).not.toBeNull()
+  const surface = bright?.geometry.getAttribute('surface')
+  expect(surface?.getY(0)).toBeCloseTo(0.9)
+  expect(surface?.getZ(0)).toBeCloseTo(0.7)
+  expect(surface?.getZ(24)).toBeCloseTo(0.6)
+  for (const mesh of cabin) expect(takesGrime(materialOf(mesh))).toBe(false)
+  expect(wearing(/steel/).map((mesh) => takesGrime(materialOf(mesh)))).toEqual([true])
+})
+
+test('a car that arrives while the driver view hides its outside is merged all the same', async () => {
+  const settings: Settings = { ...defaults, vehicle: 'pickup' }
+  const dressed = async (inside: boolean) => {
+    const model = createVehicleModel(settings)
+    if (inside) model.setExteriorVisible(false)
+    await new Promise<void>((resolve) => {
+      dressVehicle(model, settings, resolve)
+    })
+    const count = drawn(model.exterior ?? model.group).length
+    model.dispose()
+    return count
+  }
+  expect(await dressed(true)).toBe(await dressed(false))
+})
+
+test('a hidden part of the outside is left alone', () => {
+  const root = new THREE.Group()
+  const spare = cube('steel', 0.9)
+  spare.visible = false
+  root.add(cube('steel', 0.9), cube('steel', 0.9), spare)
+  mergeFinishes(root, loose)
+  expect(root.children).toHaveLength(2)
+  expect(root.children).toContain(spare)
+})
+
+test('the roadster steering wheel turns without its column', async () => {
+  const model = await driven({ vehicle: 'roadster' })
+  const column = model.group.getObjectByName('SteeringColumn')
+  if (!column) throw new Error('The roadster has no steering column')
+  const parts = column.children.filter((part): part is THREE.Mesh => part instanceof THREE.Mesh)
+  const share = (part: THREE.Mesh, name: RegExp) =>
+    finishRanges(part, name).reduce((sum, range) => sum + range.count, 0)
+  const wheel = parts.filter((part) => share(part, /^trim_black$/) > 0)
+  const fixed = parts.filter((part) => share(part, /^interior$/) > 0)
+  expect(wheel).toHaveLength(1)
+  expect(fixed).toHaveLength(1)
+  expect(wheel[0]).not.toBe(fixed[0])
+  expect(parts).toHaveLength(2)
+})

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { type Corner, corners, type PartName, partLayout } from './damage'
+import { onDoorSkin } from './door-skin'
 
 export const looseLook = {
   depth: 0.7,
@@ -303,6 +304,7 @@ export function mirrorRegion(
     inside(triangle.a) &&
     inside(triangle.b) &&
     inside(triangle.c) &&
+    !onDoorSkin(triangle, side, glass) &&
     Math.max(
       triangle.a.distanceTo(triangle.b),
       triangle.b.distanceTo(triangle.c),

@@ -23,7 +23,7 @@ describe('trim textures', () => {
       suede: 'c119f5e/661907a6',
       carbon: '41baa0e2/e0350066',
       wood: 'd4a4dd5c/c960f133',
-      brushed: '987102bc/c1508882',
+      brushed: '47db2336/c3ebcaea',
       plastic: 'c0cbc6bb/e587ccf1',
       woven: 'bc9f40f2/b2e776ab',
     })
@@ -56,4 +56,17 @@ describe('trim textures', () => {
     expect(Math.max(...shades) - Math.min(...shades)).toBeGreaterThan(40)
     cloth.dispose()
   })
+})
+
+test('brushed metal carries fine lines along its length instead of glitter', () => {
+  const data = trimTextures('brushed').normal.image.data as Uint8Array
+  let across = 0
+  let along = 0
+  for (let index = 0; index < data.length; index += 4) {
+    along = Math.max(along, Math.abs((data[index] ?? 0) - 127.5))
+    across = Math.max(across, Math.abs((data[index + 1] ?? 0) - 127.5))
+  }
+  expect(along).toBeLessThan(6)
+  expect(across).toBeGreaterThan(along * 3)
+  expect(across).toBeLessThan(42)
 })
