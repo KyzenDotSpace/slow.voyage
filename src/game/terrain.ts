@@ -83,7 +83,7 @@ import { backscatterLit } from './lamps'
 import { landmarkSolids, landmarkSteps, landmarksBetween } from './landmarks'
 import { landscapeProfiles, leafSeason, seasonLook } from './landscapes'
 import { crowdSteps, leafageOf, unevenSteps } from './leafage'
-import { buildLead, lodGuard } from './lod-field'
+import { buildLead, farFade, lodGuard } from './lod-field'
 import { MeadowOrder, MeadowRows, meadowRowSteps } from './meadow-rows'
 import { type ShapeStep, SteppedMeshes } from './mesh-steps'
 import { tintTuft } from './moor'
@@ -122,7 +122,7 @@ import {
   delineatorVertices,
   roadsideLayout,
 } from './roadside'
-import { fernKind, plantingSteps, treeVariants } from './roadside-planting'
+import { fernKind, plantingSteps, thinned, treeVariants } from './roadside-planting'
 import { RoamingMeadow, roamingLayout } from './roaming-meadow'
 import { loadRoadSurface } from './rock'
 import { rootLayout, rootLevel } from './rooting'
@@ -939,7 +939,7 @@ export class Terrain {
       village * 2,
       groundLayout.tileLength,
     )
-    const planting = yield* plantingSteps(this.world, id, rng, low)
+    const planting = yield* plantingSteps(this.world, id, rng)
     yield
     const matrix = new THREE.Object3D()
     const trunks: Trunk[] = [...crossingSolids]
@@ -1168,11 +1168,12 @@ export class Terrain {
       tileStreaming.clearBatch,
     )
     yield
-    if (planting.palms.length) {
+    const palms = low ? thinned(planting.palms) : planting.palms
+    if (palms.length) {
       const pose = new THREE.Object3D()
       for (const [kind, geometry] of [...this.palms, this.fern].entries()) {
         const palm = kind !== fernKind
-        const chosen = planting.palms.filter((spot) => spot.kind === kind)
+        const chosen = palms.filter((spot) => spot.kind === kind)
         if (!chosen.length) continue
         const mesh = instances(geometry, this.palmMaterial, chosen.length)
         if (!geometry.boundingBox) geometry.computeBoundingBox()
@@ -1204,11 +1205,10 @@ export class Terrain {
       }
     }
     yield
-    const share = low ? 0.5 : 1
     const { thicket: hedging = 0, scrub: scrubbing = 0 } = profile.roadside
-    const hedges = yield* thicketSteps(this.world, start, groundLayout.tileLength, hedging, share)
+    const hedges = yield* thicketSteps(this.world, start, groundLayout.tileLength, hedging)
     yield
-    const scrubs = yield* scrubSteps(this.world, start, groundLayout.tileLength, scrubbing, share)
+    const scrubs = yield* scrubSteps(this.world, start, groundLayout.tileLength, scrubbing)
     yield
     const thicket = yield* sift(
       [...hedges, ...scrubs],
@@ -1544,6 +1544,7 @@ export class Terrain {
     this.open.far.aim(x, s)
     this.open.field.update(x, s, floor, prefetch)
     setFarGround(this.open.field.layout.reach, this.world.road(s).y)
+    this.scenery.field.far = farFade(this.quality === 'low', this.pace.speed)
     this.scenery.update(x, s, floor, prefetch)
     if (this.farShores) {
       const nodes = this.shoreNodes

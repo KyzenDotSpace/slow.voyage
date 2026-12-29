@@ -14,6 +14,8 @@ import { clamp, random, type World } from './world'
 export const palmKinds = 3
 export const fernKind = palmKinds
 
+export const lowPlanting = { ferns: 1 / 2 } as const
+
 export const plantingBatch = { palms: 6, plants: 10, under: 2 } as const
 
 export const palmReach = { crown: 6.1, frondLow: 5.6, fern: 1.3 } as const
@@ -25,6 +27,7 @@ export interface RoadsidePalm {
   ground: number
   size: number
   yaw: number
+  lush?: boolean
 }
 
 export interface RoadsidePlant {
@@ -86,28 +89,25 @@ export function palmFootprint(palm: RoadsidePalm) {
     : palmReach.crown * palm.size
 }
 
+export function thinned(palms: RoadsidePalm[]) {
+  return palms.filter(({ lush }) => !lush)
+}
+
 export function roadsidePlanting(world: World, id: number, rng: () => number, low: boolean) {
-  return finished(plantingSteps(world, id, rng, low))
+  const { palms, plants } = finished(plantingSteps(world, id, rng))
+  return { palms: low ? thinned(palms) : palms, plants }
 }
 
 export function* plantingSteps(
   world: World,
   id: number,
   rng: () => number,
-  low: boolean,
 ): Steps<{ palms: RoadsidePalm[]; plants: RoadsidePlant[] }> {
   const start = id * groundLayout.tileLength
   const length = groundLayout.tileLength
   const profile = landscapeProfiles[world.settings.landscape]
   const { widening } = world.roadway
-  const treeCount =
-    low && profile.roadside.trees > 8
-      ? Math.round((profile.roadside.trees * 4) / 7)
-      : profile.roadside.trees
-  const shrubCount =
-    low && profile.roadside.shrubs > 20
-      ? Math.round((profile.roadside.shrubs * 7) / 18)
-      : profile.roadside.shrubs
+  const { trees: treeCount, shrubs: shrubCount } = profile.roadside
   const clusters = Array.from({ length: 6 }, () => ({
     s: start + rng() * length,
     d: (rng() > 0.5 ? 1 : -1) * (12 + rng() ** 1.5 * 250),
@@ -115,16 +115,16 @@ export function* plantingSteps(
   const falls = waterfallsNear(world, start + length / 2)
   const palms: RoadsidePalm[] = []
   if (profile.palms) {
-    const palmCount = low ? Math.round(profile.palms / 2) : profile.palms
     const counts = [
       ...Array.from(
         { length: palmKinds },
-        (_, kind) => Math.ceil(palmCount / palmKinds) + (kind ? 0 : 1),
+        (_, kind) => Math.ceil(profile.palms / palmKinds) + (kind ? 0 : 1),
       ),
-      Math.round(palmCount * palmLayout.ferns),
+      Math.round(profile.palms * palmLayout.ferns),
     ]
     for (const [kind, count] of counts.entries()) {
       const palm = kind !== fernKind
+      const kept = palm ? count : Math.round(count * lowPlanting.ferns)
       for (let index = 0; index < count; index++) {
         if (index % plantingBatch.palms === 0) yield
         const s = start + rng() * length
@@ -144,12 +144,13 @@ export function* plantingSteps(
           keptClear(world, point.x, point.s)
         )
           continue
-        const placed = { kind, x: point.x, s: point.s, ground, size, yaw }
+        const lush = index >= kept
+        const placed = { kind, x: point.x, s: point.s, ground, size, yaw, lush }
         if (clearOfRoad(world, placed.x, placed.s, palmFootprint(placed))) palms.push(placed)
       }
     }
   }
-  const under = low ? Math.floor((profile.roadside.under ?? 0) / 2) : (profile.roadside.under ?? 0)
+  const under = profile.roadside.under ?? 0
   const underRng = random(Math.imul(id, 48271) ^ (world.settings.seed + 7349))
   const crowns = profile.roadside.crowns ?? [0.9, 1.1]
   const conifers = Math.round(treeCount * profile.roadside.conifers)

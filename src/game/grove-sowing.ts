@@ -38,6 +38,7 @@ export function* sowSteps(world: World, node: OpenNode, light: boolean): Steps<S
   const left = node.column * size
   const near = node.row * size
   const thin = sceneryLayout.thinning ** node.level * (light ? 3 : 1)
+  const wood = node.level ? thin : 1
   yield* readyWaterfalls(world, near + size / 2, size)
   const falls = waterfallsNear(world, near + size / 2, size)
   yield* readyVillages(world, left, near, size)
@@ -66,13 +67,13 @@ export function* sowSteps(world: World, node: OpenNode, light: boolean): Steps<S
   const length = size / bands
   for (let band = 0; band < bands; band++) {
     const from = near + (band * size) / bands
-    yield* root(yield* woodlandTreeSteps(world, left, from, size, length, thin))
+    yield* root(yield* woodlandTreeSteps(world, left, from, size, length, wood))
     yield
-    const scattered = yield* scatterSteps(world, left, from, size, length, thin)
+    const scattered = yield* scatterSteps(world, left, from, size, length, thin, wood)
     yield* root(scattered.trees)
     yield* settle(shrubs, scattered.shrubs)
     yield
-    const hedges = yield* hedgerowSteps(world, left, from, size, length, thin)
+    const hedges = yield* hedgerowSteps(world, left, from, size, length, thin, wood)
     yield* root(hedges.trees)
     yield* settle(shrubs, hedges.shrubs)
     if (thin === 1 || (!light && node.level === 1))

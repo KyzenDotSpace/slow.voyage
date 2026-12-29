@@ -425,6 +425,7 @@ export function* hedgerowSteps(
   width: number,
   length: number,
   thin = 1,
+  wood = thin,
 ): Steps<{ trees: WoodlandTree[]; shrubs: OpenShrub[] }> {
   let tried = 0
   const trees: WoodlandTree[] = []
@@ -472,7 +473,7 @@ export function* hedgerowSteps(
           (slot + (1 - standard.reach) / 2 + slotDraws.next() * standard.reach) * standard.every
         const tree = Math.abs(v - slotAt) < step / 2 && slotDraws.next() < standard.share
         if (!tree && (thin > hedgeLayout.farthest || ((index % thin) + thin) % thin !== 0)) continue
-        if (tree && thin > 1 && (latticeValue(line * 2 + axis, slot, seed + 3359) + 1) * thin >= 2)
+        if (tree && wood > 1 && (latticeValue(line * 2 + axis, slot, seed + 3359) + 1) * wood >= 2)
           continue
         const u =
           base + noise(v, line * 37, 40, seed + axis * 131) * wobble + (draws.next() - 0.5) * 0.5
@@ -576,6 +577,7 @@ export function* scatterSteps(
   width: number,
   length: number,
   thin = 1,
+  wood = thin,
 ): Steps<{ trees: WoodlandTree[]; shrubs: OpenShrub[] }> {
   let tried = 0
   const trees: WoodlandTree[] = []
@@ -597,7 +599,7 @@ export function* scatterSteps(
       const pick = draws.next()
       const tree = pick < treeShare
       if (!tree && (thin > 1 || pick >= treeShare + shrubShare)) continue
-      if (tree && thin > 1 && (latticeValue(column, row, seed + 9941) + 1) * thin >= 2) continue
+      if (tree && wood > 1 && (latticeValue(column, row, seed + 9941) + 1) * wood >= 2) continue
       const x = (column + 0.5) * cell + (draws.next() - 0.5) * jitter
       const s = (row + 0.5) * cell + (draws.next() - 0.5) * jitter
       if (Math.abs(x - world.lateral(s).x) < openScatter.clear) continue
