@@ -4,7 +4,7 @@ import { defaults } from '../src/game/world'
 
 const root = 'dist/client'
 const paths = Array.from(new Bun.Glob('**/*').scanSync({ cwd: root, onlyFiles: true }))
-  .filter((path) => path !== 'sw.js' && path !== '_headers' && !path.endsWith('.woff'))
+  .filter((path) => !['sw.js', '_headers', '404.html'].includes(path) && !path.endsWith('.woff'))
   .sort()
 const sources = (folder: string, extension: string) =>
   Array.from(
