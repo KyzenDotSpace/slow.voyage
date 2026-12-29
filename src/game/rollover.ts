@@ -17,6 +17,7 @@ export const tumble = {
   damping: 0.5,
   friction: 0.55,
   spin: 1.2,
+  corner: Math.PI / 6,
   level: 0.6,
   settle: 0.8,
   tipped: 1,

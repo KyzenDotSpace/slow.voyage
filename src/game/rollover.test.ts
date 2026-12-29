@@ -69,6 +69,27 @@ function drive(vehicle: Vehicle, run: Run) {
   return { car, leaned, over, landing }
 }
 
+function tumbled(
+  vehicle: Vehicle,
+  start: Partial<CarPhysics>,
+  seconds: number,
+  slope: number,
+  seen: (car: CarPhysics, time: number) => void = () => {},
+) {
+  const settings: Settings = { ...defaults, vehicle }
+  const world = new Proving(settings)
+  world.tilt = Math.atan(slope)
+  const car = new CarPhysics(world)
+  car.trunks = () => []
+  car.reset(0)
+  Object.assign(car, start)
+  for (let time = step; time <= seconds; time += step) {
+    car.update(step, neutralInput, settings)
+    seen(car, time)
+  }
+  return car
+}
+
 const degrees = (value: number) => (value * Math.PI) / 180
 const tipAngle = (vehicle: Vehicle) => {
   for (let angle = 20; angle <= 60; angle += 2)
@@ -120,6 +141,50 @@ describe('rolling over', () => {
     expect(over).toBeGreaterThan(0)
     expect(landing).toBeGreaterThan(0.3)
     expect(car.scrapeMaterial).toBe('masonry')
+  })
+
+  test('a vehicle that lies on a steep slope slides down without a hop', () => {
+    for (const vehicle of ['bus', 'supercar', 'touring'] as const) {
+      let highest = 0
+      const car = tumbled(
+        vehicle,
+        { roll: Math.PI / 2, y: 3, yaw: Math.PI / 2 },
+        8,
+        0.8,
+        (car, time) => {
+          if (time > 3) highest = Math.max(highest, car.verticalSpeed)
+        },
+      )
+      expect(Math.hypot(car.speed, car.lateralSpeed)).toBeGreaterThan(5)
+      expect(highest).toBeLessThan(0.1)
+    }
+  })
+
+  test('an overturned vehicle that meets a sheer face is not thrown by it', () => {
+    for (const vehicle of ['bus', 'supercar', 'touring'] as const)
+      for (const slope of [2, 6, 20]) {
+        let gained = 0
+        const start = { roll: 2.2, x: -4, y: 4, lateralSpeed: 6, verticalSpeed: -5 }
+        tumbled(vehicle, start, 1.5, slope, (car, time) => {
+          const speed = Math.hypot(car.speed, car.lateralSpeed, car.verticalSpeed)
+          gained = Math.max(gained, speed - Math.hypot(6, 5 + 9.81 * time))
+        })
+        expect(gained).toBeLessThan(1)
+      }
+  })
+
+  test('a vehicle that turns over in the air falls like any other body', () => {
+    for (const vehicle of ['bus', 'supercar'] as const) {
+      const start = { roll: 2, y: 40, rollRate: 5 }
+      let astray = 0
+      tumbled(vehicle, start, 2, 0, (car, time) => {
+        const middle = car.suspension.metrics.centerOfMassHeight
+        const height = car.y + middle * Math.cos(car.roll) * Math.cos(car.pitch)
+        const fallen = start.y + middle * Math.cos(start.roll) - height
+        astray = Math.max(astray, Math.abs(fallen - (9.81 * time ** 2) / 2))
+      })
+      expect(astray).toBeLessThan(0.2)
+    }
   })
 
   test('a hard sideways slide into a low stone trips the car over it', () => {

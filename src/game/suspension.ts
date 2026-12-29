@@ -87,6 +87,7 @@ export class Suspension {
   struck: Strike | null = null
   grazed: Strike | null = null
   private touching: boolean[] = []
+  private fallen = false
   vehicle: Vehicle
   body: CarBody | null = null
   metrics: VehicleMetrics
@@ -356,6 +357,7 @@ export class Suspension {
       pose.y += penetration
     }
     pose.verticalSpeed = pose.pitchRate = pose.rollRate = 0
+    this.fallen = false
     for (const wheel of this.wheels) {
       wheel.rotation = wheel.rollingSpeed = wheel.lateralSpeed = wheel.slip = wheel.spin = 0
       wheel.climb = wheel.lift = 0
@@ -432,81 +434,101 @@ export class Suspension {
     const metrics = this.metrics
     return metrics.mass * ((metrics.trackWidth * 1.25) ** 2 / 12 + metrics.centerOfMassHeight ** 2)
   }
-  private carry(pose: ChassisPose, dt: number) {
-    const metrics = this.metrics
-    const centre = metrics.centerOfMassHeight
-    const stiffness = (metrics.mass * aero.gravity) / tumble.sink
-    const damping = 2 * tumble.damping * Math.sqrt(stiffness * metrics.mass)
+  private carry(pose: ChassisPose, dt: number, rollInertia: number, pitchInertia: number) {
+    const mass = this.metrics.mass
+    const stiffness = (mass * aero.gravity) / tumble.sink
+    const damping = 2 * tumble.damping * Math.sqrt(stiffness * mass)
+    const middle = this.centreOfMass(pose)
     const sy = Math.sin(pose.yaw),
       cy = Math.cos(pose.yaw),
       sp = Math.sin(pose.pitch),
       cp = Math.cos(pose.pitch),
       sr = Math.sin(pose.roll),
       cr = Math.cos(pose.roll)
-    const rightX = cy * cr + sy * sp * sr,
-      rightY = cp * sr,
-      rightZ = -sy * cr + cy * sp * sr
-    const upX = -cy * sr + sy * sp * cr,
-      upY = cp * cr,
-      upZ = sy * sr + cy * sp * cr
-    const backX = sy * cp,
-      backY = -sp,
-      backZ = cy * cp
-    const carried = { lift: 0, roll: 0, pitch: 0, friction: 0 }
+    const right = { x: cy * cr + sy * sp * sr, y: cp * sr, s: sy * cr - cy * sp * sr }
+    const up = { x: -cy * sr + sy * sp * cr, y: cp * cr, s: -sy * sr - cy * sp * cr }
+    const ahead = { x: -sy * cp, y: sp, s: cy * cp }
+    const rise = { x: sy * sp, y: cp, s: -cy * sp }
+    let load = 0
     this.struck = null
     this.grazed = null
     for (const [index, point] of this.hull.entries()) {
-      const back = -point.s
-      const x = pose.x + point.x * rightX + point.y * upX + back * backX
-      const y = pose.y + point.x * rightY + point.y * upY + back * backY
-      const s = pose.s - (point.x * rightZ + point.y * upZ + back * backZ)
+      const above = point.y - this.metrics.centerOfMassHeight
+      const swing = point.x * sr + above * cr
+      const x = middle.x + point.x * right.x + above * up.x + point.s * ahead.x
+      const y = middle.y + point.x * right.y + above * up.y + point.s * ahead.y
+      const s = middle.s + point.x * right.s + above * up.s + point.s * ahead.s
       const ground = this.world.surface(x, s, pose.y)
       const depth = ground.height - y
       const was = this.touching[index] ?? false
       this.touching[index] = depth > 0
       if (depth <= 0) continue
-      const above = point.y - centre
-      const sink =
-        pose.verticalSpeed +
-        pose.rollRate * (point.x * cp * cr - above * cp * sr) +
-        pose.pitchRate * (-point.x * sp * sr - above * sp * cr - back * cp)
-      if (!was && -sink > tumble.struck && -sink > (this.struck?.speed ?? 0))
-        this.struck = {
-          point,
-          x: pose.x + point.x * cy + point.s * -sy,
-          s: pose.s + point.x * sy + point.s * cy,
-          speed: -sink,
-          onRoad: ground.onRoad,
-        }
-      const push = Math.max(0, stiffness * depth - damping * sink)
-      if (depth > (this.grazed?.speed ?? 0))
-        this.grazed = {
-          point,
-          x: pose.x + point.x * cy + point.s * -sy,
-          s: pose.s + point.x * sy + point.s * cy,
-          speed: depth,
-          onRoad: ground.onRoad,
-        }
-      const drop = point.x * sr + (point.y - centre) * cr
-      const across = pose.lateralSpeed
-      const slide = Math.hypot(pose.speed, across)
-      const rub = slide > 1e-3 ? (tumble.friction * push * across) / slide : 0
-      carried.lift += push
-      carried.roll += push * rollLever(point.x, point.y, centre, pose.roll) + rub * drop
-      carried.pitch += push * (point.s * cp - (point.y - centre) * sp)
-      carried.friction += tumble.friction * push
+      const rolling = {
+        x: point.x * up.x - above * right.x,
+        y: point.x * up.y - above * right.y,
+        s: point.x * up.s - above * right.s,
+      }
+      const pitching = {
+        x: point.s * rise.x - swing * ahead.x,
+        y: point.s * rise.y - swing * ahead.y,
+        s: point.s * rise.s - swing * ahead.s,
+      }
+      const speedAlong = (way: { x: number; y: number; s: number }) =>
+        way.x * (cy * pose.lateralSpeed - sy * pose.speed) +
+        way.y * pose.verticalSpeed +
+        way.s * (sy * pose.lateralSpeed + cy * pose.speed) +
+        (way.x * rolling.x + way.y * rolling.y + way.s * rolling.s) * pose.rollRate +
+        (way.x * pitching.x + way.y * pitching.y + way.s * pitching.s) * pose.pitchRate
+      const shove = (way: { x: number; y: number; s: number }, impulse: number) => {
+        pose.speed += ((cy * way.s - sy * way.x) * impulse) / mass
+        pose.lateralSpeed += ((cy * way.x + sy * way.s) * impulse) / mass
+        pose.verticalSpeed += (way.y * impulse) / mass
+        pose.rollRate +=
+          ((way.x * rolling.x + way.y * rolling.y + way.s * rolling.s) * impulse) / rollInertia
+        pose.pitchRate +=
+          ((way.x * pitching.x + way.y * pitching.y + way.s * pitching.s) * impulse) / pitchInertia
+      }
+      const out = { x: -ground.slopeX, y: 1, s: -ground.slopeS }
+      const closing = -speedAlong(out)
+      const strike = {
+        point,
+        x: pose.x + point.x * cy + point.s * -sy,
+        s: pose.s + point.x * sy + point.s * cy,
+        onRoad: ground.onRoad,
+      }
+      if (!was && closing > tumble.struck && closing > (this.struck?.speed ?? 0))
+        this.struck = { ...strike, speed: closing }
+      if (depth > (this.grazed?.speed ?? 0)) this.grazed = { ...strike, speed: depth }
+      const steepness = out.x * out.x + 1 + out.s * out.s
+      const push = (Math.max(0, stiffness * depth + damping * closing) / steepness) * dt
+      shove(out, push)
+      const leaving = speedAlong(out) / steepness
+      const slip = {
+        x: speedAlong({ x: 1, y: 0, s: 0 }) - out.x * leaving,
+        y: speedAlong({ x: 0, y: 1, s: 0 }) - leaving,
+        s: speedAlong({ x: 0, y: 0, s: 1 }) - out.s * leaving,
+      }
+      const sliding = Math.hypot(slip.x, slip.y, slip.s)
+      const weight = push * Math.sqrt(steepness)
+      const grip = tumble.friction * weight
+      load += weight
+      if (sliding < 1e-6) continue
+      const way = { x: -slip.x / sliding, y: -slip.y / sliding, s: -slip.s / sliding }
+      const give =
+        1 / mass +
+        (way.x * rolling.x + way.y * rolling.y + way.s * rolling.s) ** 2 / rollInertia +
+        (way.x * pitching.x + way.y * pitching.y + way.s * pitching.s) ** 2 / pitchInertia
+      shove(way, Math.min(grip, sliding / give))
     }
-    const slide = Math.hypot(pose.speed, pose.lateralSpeed)
-    if (carried.friction > 0 && slide > 1e-3) {
-      const slowed = Math.min(slide, (carried.friction / metrics.mass) * dt)
-      pose.speed -= (pose.speed / slide) * slowed
-      pose.lateralSpeed -= (pose.lateralSpeed / slide) * slowed
+    const turning = Math.hypot(pose.rollRate, pose.pitchRate)
+    if (turning > 0) {
+      const crush = (load * tumble.sink) / Math.tan(tumble.corner) / turning
+      pose.rollRate -= pose.rollRate * Math.min(1, crush / rollInertia)
+      pose.pitchRate -= pose.pitchRate * Math.min(1, crush / pitchInertia)
     }
-    if (carried.friction > 0)
-      pose.yawRate -=
-        Math.sign(pose.yawRate) *
-        Math.min(Math.abs(pose.yawRate), (carried.friction / metrics.mass) * tumble.spin * dt)
-    return carried
+    pose.yawRate -=
+      Math.sign(pose.yawRate) *
+      Math.min(Math.abs(pose.yawRate), ((tumble.friction * load) / mass) * tumble.spin)
   }
   lift(pose: ChassisPose, height: number) {
     pose.y += height
@@ -538,12 +560,21 @@ export class Suspension {
       metrics.trackWidth && standing
         ? metrics.mass * lateralAcceleration * metrics.centerOfMassHeight * Math.cos(pose.roll)
         : 0
+    const tumbling = this.hull.length > 0 && !standing
+    if (tumbling) this.fallen = true
+    else if (
+      this.wheels.some((wheel) => wheel.load > 0) &&
+      Math.abs(pose.roll) < tumble.level &&
+      Math.hypot(pose.verticalSpeed, pose.rollRate, pose.pitchRate) < tumble.settle
+    )
+      this.fallen = false
     for (const wheel of this.wheels) {
       const compression = metrics.suspensionTravel - this.gap(pose, wheel)
+      const lever = rollLever(wheel.localX, 0, metrics.centerOfMassHeight, pose.roll)
       const mountSpeed =
         pose.verticalSpeed +
         wheel.localS * pose.pitchRate +
-        wheel.localX * pose.rollRate -
+        (this.fallen ? lever : wheel.localX) * pose.rollRate -
         wheel.groundSpeed
       const bumpStop = Math.max(0, compression - 2 * metrics.suspensionTravel) * spring * 4
       wheel.load =
@@ -556,30 +587,23 @@ export class Suspension {
           : 0
       verticalForce += wheel.load
       pitchTorque += wheel.load * wheel.localS
-      rollTorque += metrics.trackWidth
-        ? wheel.load * rollLever(wheel.localX, 0, metrics.centerOfMassHeight, pose.roll)
-        : 0
-    }
-    const tumbling = this.hull.length > 0 && !standing
-    if (tumbling) {
-      const carried = this.carry(pose, dt)
-      verticalForce += carried.lift
-      pitchTorque += carried.pitch
-      rollTorque += carried.roll
-    } else {
-      this.touching.fill(false)
-      this.struck = this.grazed = null
+      rollTorque += metrics.trackWidth ? wheel.load * lever : 0
     }
     const riderInertia = this.bike ? bikeTune.rider * (0.48 ** 2 + 0.72 ** 2 / 12) : 0
     const pitchInertia = (metrics.mass * (metrics.wheelbase * 1.5) ** 2) / 12 + riderInertia
     const rollInertia = this.rollInertia()
+    if (tumbling) this.carry(pose, dt, rollInertia, pitchInertia)
+    else {
+      this.touching.fill(false)
+      this.struck = this.grazed = null
+    }
     pose.verticalSpeed += (verticalForce / metrics.mass) * dt
     pose.pitchRate += (pitchTorque / pitchInertia) * dt
     pose.rollRate += metrics.trackWidth ? (rollTorque / rollInertia) * dt : 0
     if (!this.wheels.some((wheel) => wheel.load > 0) && !this.touching.some(Boolean))
       this.level(pose, dt)
     pose.y += pose.verticalSpeed * dt
-    const pivot = tumbling ? this.centreOfMass(pose) : null
+    const pivot = this.fallen ? this.centreOfMass(pose) : null
     pose.pitch = clamp(pose.pitch + pose.pitchRate * dt, -1.1, 1.1)
     pose.roll = metrics.trackWidth
       ? Math.atan2(
