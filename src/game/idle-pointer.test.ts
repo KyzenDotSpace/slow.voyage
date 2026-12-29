@@ -44,7 +44,6 @@ const driving: DriveView = {
   started: true,
   panel: false,
   help: false,
-  naming: false,
   paused: false,
   photo: false,
   garage: false,
@@ -167,7 +166,7 @@ describe('calm drive', () => {
   test('only a plain drive lets the pointer rest', () => {
     expect(calmDrive(driving)).toBe(true)
     expect(calmDrive({ ...driving, started: false })).toBe(false)
-    for (const open of ['panel', 'help', 'naming', 'paused', 'photo', 'garage', 'error'] as const)
+    for (const open of ['panel', 'help', 'paused', 'photo', 'garage', 'error'] as const)
       expect(calmDrive({ ...driving, [open]: true })).toBe(false)
   })
 })

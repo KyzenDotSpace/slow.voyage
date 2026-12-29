@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { NameQuestion } from './components/NameDialog'
 import type { RoomControls } from './components/RoomSection'
 import type { SettingsTab } from './components/SettingsPanel'
 import { initial } from './drive-state'
@@ -92,7 +91,10 @@ export function useDrive() {
   const [callouts] = useState(() => new DrivingCallouts())
   const room = useRef<RoomSession | null>(null)
   const [roomView, setRoomView] = useState<RoomView | null>(null)
-  const [naming, setNaming] = useState<NameQuestion | null>(null)
+  const [naming, setNaming] = useState<{
+    joining: boolean
+    answer: (name: string | null) => void
+  } | null>(null)
   const [placed, setPlaced] = useState(false)
   const openingRoom = useRef(false)
   const applySettings = (changes: Partial<Settings>) => {
@@ -337,10 +339,6 @@ export function useDrive() {
   const showFriends = () => {
     setTab('friends')
     setPanel(true)
-  }
-  const createRoom = async () => {
-    const name = await askName(false)
-    if (name) await openRoom(name)
   }
   const driveWithFriends = async () => {
     const name = await askName(false)
@@ -661,7 +659,12 @@ export function useDrive() {
   const flash = (held: boolean) => engine.current?.flash(held)
   const roomControls: RoomControls = {
     view: roomView,
-    open: () => void createRoom(),
+    joining: naming?.joining ?? false,
+    open: (name) => {
+      naming?.answer(null)
+      keepName(name)
+      void openRoom(name)
+    },
     join: (code) => {
       location.hash = roomHash(code)
     },
