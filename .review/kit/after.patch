@@ -1,0 +1,786 @@
+diff --git a/scripts/stream-proof.json b/scripts/stream-proof.json
+index 71962fbc..a6a43e2c 100644
+--- a/scripts/stream-proof.json
++++ b/scripts/stream-proof.json
+@@ -2,12 +2,12 @@
+   "alpine": {
+     "waterfalls": "5cfa8097",
+     "open tile 3": "3241085c",
+-    "tunnel tile 71": "6c2082fd",
++    "tunnel tile 71": "8e808757",
+     "bridge tile 108": "e0a6a55a",
+     "landmark tile 7": "b8116947",
+     "farm tile 79": "5595b2a2",
+     "waterfall tile 62": "f0d7c6ed",
+-    "ground node": "f769c155",
++    "ground node": "506ef3d6",
+     "scenery node": "ed259b81",
+     "garage": "90d47982"
+   },
+@@ -15,7 +15,7 @@
+     "waterfalls": "0400064c",
+     "open tile 3": "2a318a67",
+     "bridge tile 79": "3962ee04",
+-    "tunnel tile 229": "4a6bb4e7",
++    "tunnel tile 229": "3c66f05d",
+     "landmark tile 5": "4f66f9be",
+     "farm tile 49": "ea225199",
+     "ground node": "02d99831",
+@@ -35,7 +35,7 @@
+     "waterfalls": "dcd56acb",
+     "open tile 3": "79be9c4b",
+     "bridge tile 66": "0a4d5c52",
+-    "tunnel tile 314": "ccc4b46a",
++    "tunnel tile 314": "7c8805f7",
+     "landmark tile 8": "5db67aaa",
+     "farm tile 13": "568692f0",
+     "waterfall tile 22": "59075239",
+@@ -46,7 +46,7 @@
+   "forest": {
+     "waterfalls": "b3753627",
+     "open tile 3": "1106643f",
+-    "tunnel tile 104": "e6e866a9",
++    "tunnel tile 104": "1fd0586a",
+     "bridge tile 189": "9f3ad2b4",
+     "landmark tile 6": "621e7d45",
+     "waterfall tile 17": "46946874",
+@@ -68,7 +68,7 @@
+     "waterfalls": "a7a5f004",
+     "open tile 3": "ee425f02",
+     "bridge tile 65": "5221d72b",
+-    "tunnel tile 143": "5ee59328",
++    "tunnel tile 143": "b3551436",
+     "landmark tile 8": "924e721e",
+     "waterfall tile 77": "9f89891b",
+     "ground node": "8071f471",
+diff --git a/src/game/camera.ts b/src/game/camera.ts
+index 4e24b8ac..8e8311bc 100644
+--- a/src/game/camera.ts
++++ b/src/game/camera.ts
+@@ -1,6 +1,6 @@
+ import * as THREE from 'three'
+ import { bodyFootprint } from './car-bodies'
+-import { insideBore } from './crossings'
++import { insideBore, overPortal } from './crossings'
+ import type { Director } from './director'
+ import { bodySlip } from './drift'
+ import { doorEye, driverEye, hoodEye } from './driver-eye'
+@@ -518,6 +518,13 @@ export class DrivingCamera {
+           camera.position.y,
+           world.surface(camera.position.x, -camera.position.z, subject.y).height + 0.35,
+         )
++      camera.position.y = overPortal(
++        world,
++        camera.position.x,
++        camera.position.y,
++        -camera.position.z,
++        subject,
++      )
+       const bore = insideBore(
+         world,
+         camera.position.x,
+diff --git a/src/game/collision.ts b/src/game/collision.ts
+index a1ed959f..de11f36b 100644
+--- a/src/game/collision.ts
++++ b/src/game/collision.ts
+@@ -1,5 +1,5 @@
+ import type { BarrierContact } from './barrier'
+-import { crossingAt, crossingSpan, crossingWall } from './crossings'
++import { crossingAt, crossingLayout, crossingSpan, crossingWall } from './crossings'
+ import {
+   guardrailAt,
+   RoadFrame,
+@@ -540,6 +540,35 @@ export function entryFace(before: Place, now: Place, footprint: Footprint, x: nu
+   return entered
+ }
+ 
++export function archObstacles(world: World, pose: Pose & { y: number }, footprint: Footprint) {
++  const found: Obstacle[] = []
++  const site = crossingAt(world, pose.s, 8)
++  if (site?.kind !== 'tunnel') return found
++  const { crown, portal, coping, rows } = crossingLayout.tunnel
++  const wall = crossingWall(world, site).offset
++  const face = pose.s - site.start < site.end - pose.s ? site.start : site.end
++  const road = world.road(face)
++  if (road.y + crown > pose.y + branchReach) return found
++  const outward = face === site.end ? 1 : -1
++  const cos = Math.cos(road.yaw),
++    sin = Math.sin(road.yaw)
++  const posts = Math.ceil((wall + 0.7) / 0.55)
++  for (const row of rows)
++    for (let post = 1; post < posts; post++) {
++      const across = (wall + 0.7) * ((2 * post) / posts - 1)
++      const out = outward * row
++      const obstacle = trunkObstacle(pose, footprint, {
++        x: road.x + cos * across - sin * out,
++        s: face + sin * across + cos * out,
++        radius: 0.75,
++        top: road.y + portal + coping,
++        material: 'masonry',
++      })
++      if (obstacle) found.push(obstacle)
++    }
++  return found
++}
++
+ export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): Obstacle | null {
+   const cos = Math.cos(pose.yaw),
+     sin = Math.sin(pose.yaw)
+diff --git a/src/game/crossing-build.ts b/src/game/crossing-build.ts
+index 5353f089..23b7e0f0 100644
+--- a/src/game/crossing-build.ts
++++ b/src/game/crossing-build.ts
+@@ -40,6 +40,8 @@ export const crossingLook = {
+ 
+ const grains = { smooth: 0, blocks: 1, metal: 2 } as const
+ 
++const portalPost = 0.75
++
+ export const endPost = { size: 0.75, cap: 0.14, weather: 0.55 } as const
+ 
+ export function weathered(tone: Shade, amount: number): Shade {
+@@ -228,7 +230,8 @@ function* tunnelSteps(
+   const parts = new Parts()
+   const glow = new Parts()
+   const solids: Trunk[] = []
+-  const { thickness, portal, wing, lamp, spring, crown, lip } = crossingLayout.tunnel
++  const { thickness, back, portal, coping, wing, lamp, spring, crown, lip } = crossingLayout.tunnel
++  const deep = thickness + back
+   const wall = crossingWall(world, site).offset
+   const [from, to] = clip(start, length, site.start - thickness + 0.1, site.end + thickness - 0.1)
+   const arch = vault(wall)
+@@ -334,8 +337,8 @@ function* tunnelSteps(
+     hole.lineTo(-wall + lip, -0.25)
+     hole.closePath()
+     shape.holes.push(hole)
+-    const face3 = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
+-    face3.translate(0, 0, outward > 0 ? -0.1 : 0.1 - thickness)
++    const face3 = new THREE.ExtrudeGeometry(shape, { depth: deep, bevelEnabled: false })
++    face3.translate(0, 0, outward > 0 ? -0.1 - back : 0.1 - thickness)
+     yield
+     parts.add(placed(face3, road, face, start), crossingLook.stone, grains.blocks)
+     yield
+@@ -344,25 +347,24 @@ function* tunnelSteps(
+       road,
+       face,
+       start,
+-      [reach * 2 + 0.4, 0.45, thickness + 0.4],
+-      [0, portal + 0.2, outward * (thickness / 2 - 0.1)],
++      [reach * 2 + 0.4, 0.45, deep + 0.4],
++      [0, portal + 0.2, outward * ((thickness - back) / 2 - 0.1)],
+       crossingLook.coping,
+       grains.smooth,
+     )
+     for (const side of [-1, 1])
+-      for (let d = wall + 0.7; d < reach; d += 1.1) {
+-        const a = outward * (thickness / 2)
+-        const x = road.x + Math.cos(road.yaw) * side * d - Math.sin(road.yaw) * a
+-        const s = face + Math.sin(road.yaw) * side * d + Math.cos(road.yaw) * a
+-        solids.push({
+-          x,
+-          s,
+-          radius: 0.75,
+-          top: road.y + portal,
+-          material: 'masonry',
+-          rise: portal,
+-        })
+-      }
++      for (let d = wall + 0.7; d < reach; d += 1.1)
++        for (const deepness of crossingLayout.tunnel.rows) {
++          const a = outward * deepness
++          solids.push({
++            x: road.x + Math.cos(road.yaw) * side * d - Math.sin(road.yaw) * a,
++            s: face + Math.sin(road.yaw) * side * d + Math.cos(road.yaw) * a,
++            radius: portalPost,
++            top: road.y + portal + coping,
++            material: 'masonry',
++            rise: portal,
++          })
++        }
+   }
+   return { parts, glow, solids }
+ }
+diff --git a/src/game/crossings.test.ts b/src/game/crossings.test.ts
+index 806f131c..1dbb7523 100644
+--- a/src/game/crossings.test.ts
++++ b/src/game/crossings.test.ts
+@@ -1,5 +1,6 @@
+ import { beforeAll, describe, expect, test } from 'bun:test'
+ import * as THREE from 'three'
++import { neutralInput } from './controls'
+ import { crossingParts, crossingSolids } from './crossing-build'
+ import {
+   type Crossing,
+@@ -233,6 +234,24 @@ describe('crossings', () => {
+     }
+   })
+ 
++  test('a car on a hill as high as the wall over a tunnel does not drive across the wall', () => {
++    const settings = { ...defaults, landscape: 'jungle' as const, seed: 1, traffic: 'off' as const }
++    const world = new World(settings)
++    const face = sitesIn(world, 60000).find((site) => site.kind === 'tunnel')?.start ?? 0
++    const road = world.road(face)
++    const car = new CarPhysics(world)
++    car.reset(face)
++    car.x = road.x - Math.sin(road.yaw) * 12
++    car.s = face + Math.cos(road.yaw) * 12
++    car.y = world.height(car.x, car.s)
++    car.yaw = road.yaw + Math.PI
++    car.speed = 20
++    car.suspension.reset(car)
++    expect(car.y - road.y).toBeGreaterThan(crossingLayout.tunnel.portal - 0.5)
++    for (let step = 0; step < 240; step++) car.update(1 / 60, neutralInput, settings)
++    expect(car.y - road.y).toBeGreaterThan(crossingLayout.tunnel.crown)
++  })
++
+   test('tunnel walls and parapets are solid barriers', () => {
+     for (const kind of ['tunnel', 'bridge'] as const) {
+       const { world, site } = first(kind === 'tunnel' ? 'alpine' : 'highlands', kind)
+@@ -266,6 +285,79 @@ describe('crossings', () => {
+     }
+   })
+ 
++  test('the ground beside a tunnel mouth has no upright step that the wall does not hide', () => {
++    let mouths = 0
++    for (const landscape of ['alpine', 'fjord', 'forest', 'jungle', 'canyon'] as const)
++      for (const seed of [42, 226, 7, 2]) {
++        const world = new World({ ...defaults, landscape, seed })
++        for (const site of sitesIn(world, 32000).filter(({ kind }) => kind === 'tunnel')) {
++          const reach = crossingWall(world, site).offset + crossingLayout.tunnel.wing
++          for (const face of [site.start, site.end]) {
++            mouths++
++            const road = world.road(face)
++            const height = (distance: number, along: number) =>
++              world.height(
++                road.x + Math.cos(road.yaw) * distance - Math.sin(road.yaw) * along,
++                face + Math.sin(road.yaw) * distance + Math.cos(road.yaw) * along,
++              )
++            for (let distance = reach; distance <= 60; distance += 1)
++              for (const side of [-1, 1])
++                for (const along of [-20, -3, 0, 3, 20]) {
++                  const step =
++                    height(side * distance, along + 0.05) - height(side * distance, along - 0.05)
++                  expect(Math.abs(step)).toBeLessThan(0.6)
++                }
++          }
++        }
++      }
++    expect(mouths).toBeGreaterThan(60)
++  })
++
++  test.each(roadWidths)(
++    'the wall over a tunnel mouth stands in the hill, with no gap behind it, on a %s road',
++    (roadWidth) => {
++      for (const landscape of ['alpine', 'canyon', 'fjord', 'jungle', 'forest'] as const) {
++        const world = new World({ ...defaults, landscape, roadWidth })
++        const site = sitesIn(world, 60000).find(({ kind }) => kind === 'tunnel')
++        if (!site) throw new Error(`no tunnel in ${landscape}`)
++        const { tileLength } = groundLayout
++        const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
++        const reach = crossingWall(world, site).offset + crossingLayout.tunnel.wing
++        for (const [face, inward] of [
++          [site.start, 1],
++          [site.end, -1],
++        ] as const) {
++          const first = Math.floor((face - 6) / tileLength) * tileLength
++          const drawn = new THREE.Group()
++          for (const tile of new Set([first, Math.floor((face + 6) / tileLength) * tileLength])) {
++            const ground = groundGeometry(world, tile, new THREE.Color(), new THREE.Color())
++            const { body } = crossingParts(world, site, tile, tileLength)
++            for (const part of [ground, body]) {
++              if (!part) continue
++              const mesh = new THREE.Mesh(part, material)
++              mesh.position.z = first - tile
++              drawn.add(mesh)
++            }
++          }
++          drawn.updateMatrixWorld(true)
++          const road = world.road(face)
++          const top = (distance: number, along: number) => {
++            const x = road.x + Math.cos(road.yaw) * distance - Math.sin(road.yaw) * along
++            const s = face + Math.sin(road.yaw) * distance + Math.cos(road.yaw) * along
++            const from = new THREE.Vector3(x, road.y + 80, first - s)
++            const ray = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0))
++            return ray.intersectObject(drawn)[0]?.point.y ?? Number.NEGATIVE_INFINITY
++          }
++          for (let distance = 0.4 - reach; distance < reach; distance += 1.3) {
++            const hill = top(distance, inward * 3)
++            for (let along = 0; along < 3; along += 0.35)
++              expect(top(distance, inward * along)).toBeGreaterThan(hill - 1)
++          }
++        }
++      }
++    },
++  )
++
+   test('portals are solid either side of the opening', () => {
+     const { world, site } = first('alpine', 'tunnel')
+     const start = Math.floor(site.start / 120) * 120
+@@ -283,6 +375,28 @@ describe('crossings', () => {
+     }
+   })
+ 
++  test.each([-3, 0, 3])('the wall above an opening stops a car from the hill at %s m', (aside) => {
++    const { world, site } = first('canyon', 'tunnel')
++    for (const [face, outward] of [
++      [site.start, -1],
++      [site.end, 1],
++    ] as const) {
++      const car = new CarPhysics(world)
++      const from = face - outward * 6
++      const { road, point, height } = at(world, from, aside)
++      car.reset(from, aside)
++      car.x = point.x
++      car.s = point.s
++      car.y = height
++      car.yaw = road.yaw + (outward < 0 ? Math.PI : 0)
++      car.speed = 5
++      for (let i = 0; i < 180; i++) car.update(1 / 60, neutralInput, world.settings)
++      expect(car.hits).toBeGreaterThan(0)
++      expect((roadCoordinates(world, car.x, car.s).s - face) * outward).toBeLessThan(0)
++      expect(car.y - world.road(face).y).toBeGreaterThan(5)
++    }
++  })
++
+   test.each([
+     ['alpine', 'tunnel'],
+     ['fjord', 'bridge'],
+diff --git a/src/game/crossings.ts b/src/game/crossings.ts
+index abb41c3a..e9cba2d9 100644
+--- a/src/game/crossings.ts
++++ b/src/game/crossings.ts
+@@ -51,17 +51,22 @@ export const crossingLayout = {
+     length: [70, 150],
+     cover: [22, 32],
+     face: 9,
++    shelf: { length: 9, climb: 0.06 },
+     ramp: 24,
+     flank: 30,
+     cut: 0.7,
++    shoulder: 7,
+     slope: 1.35,
+     across: [70, 170],
+     wall: 1,
+     spring: 3.7,
+     crown: 6.5,
+     portal: 10.6,
++    coping: 0.4,
+     wing: 9,
+     thickness: 1.4,
++    back: 2.55,
++    rows: [0.55, -0.675, -1.9],
+     lip: 0.05,
+     floor: 2.5,
+     lamp: 7.5,
+@@ -378,9 +383,12 @@ export function crossingGround(
+   const reach = Math.abs(along - wobble(site, distance))
+   const rough = 0.84 + 0.32 * (fault(distance / 21, s / 21, seed + 4409) * 0.5 + 0.5)
+   if (site.kind === 'tunnel') {
+-    const { flank, slope, across } = crossingLayout.tunnel
++    const { flank, slope, across, shoulder } = crossingLayout.tunnel
+     const cut = halfWidth + crossingLayout.tunnel.wall + crossingLayout.tunnel.cut
+-    const { face, ramp, crest } = crossingLayout.tunnel
++    const { shelf, ramp, crest } = crossingLayout.tunnel
++    const into = half - reach
++    const face =
++      crossingLayout.tunnel.face + shelf.climb * Math.min(shelf.length, Math.max(0, into))
+     const ridge = distance - crest.offset * Math.sign(Math.sin(site.phase))
+     const peak =
+       site.height *
+@@ -389,15 +397,18 @@ export function crossingGround(
+       (1 - crest.sag + crest.sag * Math.cos((Math.PI * along) / Math.max(half, 1))) *
+       (1 + crest.lumps * fault(distance / 45, s / 45, seed + 911))
+     const rise =
+-      reach <= half
+-        ? face + (Math.max(peak, face) - face) * smoothStep(Math.min(1, (half - reach) / ramp))
++      into >= 0
++        ? face +
++          (Math.max(peak, face) - face) *
++            smoothStep(Math.min(1, Math.max(0, into - shelf.length) / ramp))
+         : face * (1 - smoothStep(Math.min(1, (reach - half) / flank)))
+     const cover = rise * fade(distance, across)
+     const blend = Math.min(1, cover / face)
+     const raised = ground + Math.max(0, level + cover * rough - ground) * blend
+     if (Math.abs(along) <= half) return raised
+-    const cap = ground + Math.max(0, Math.abs(distance) - cut) * slope
+-    return Math.max(ground, Math.min(raised, cap))
++    const beside = Math.max(0, Math.abs(distance) - cut)
++    const held = Math.min(raised, ground + beside * slope)
++    return held + (raised - held) * smoothStep(Math.min(1, beside / shoulder))
+   }
+   const { floor, bank, channel, slope, open, wash, dry, outlet } = crossingLayout.bridge
+   const away = Math.abs(distance)
+@@ -543,6 +554,36 @@ export function tunnelPath(world: CrossingWorld, s: number) {
+   }
+ }
+ 
++export const portalView = { above: 0.8, ramp: 2 } as const
++
++export function overPortal(
++  world: CrossingWorld,
++  x: number,
++  y: number,
++  s: number,
++  car: { x: number; y: number; s: number },
++) {
++  const { crown, portal, wing, thickness, back } = crossingLayout.tunnel
++  const site = crossingAt(world, s, thickness + portalView.ramp)
++  if (site?.kind !== 'tunnel') return y
++  const face = s < site.s ? site.start : site.end
++  const road = world.road(face)
++  if (car.y - road.y < crown) return y
++  const right = x - road.x
++  const ahead = s - face
++  const across = Math.abs(right * Math.cos(road.yaw) + ahead * Math.sin(road.yaw))
++  const along = ahead * Math.cos(road.yaw) - right * Math.sin(road.yaw)
++  const outward = face === site.start ? -along : along
++  const beside = Math.max(
++    0,
++    across - crossingWall(world, site).offset - wing,
++    outward - thickness,
++    -back - outward,
++  )
++  const share = 1 - smoothStep(Math.min(1, beside / portalView.ramp))
++  return y + Math.max(0, road.y + portal + portalView.above - y) * share
++}
++
+ export function insideBore(
+   world: CrossingWorld,
+   x: number,
+diff --git a/src/game/open-grid.ts b/src/game/open-grid.ts
+index 12b6667c..b009e0ad 100644
+--- a/src/game/open-grid.ts
++++ b/src/game/open-grid.ts
+@@ -14,7 +14,7 @@ export const openLayout = {
+   levels: 5,
+   detail: 1.2,
+   reach: 3200,
+-  overlap: 3,
++  overlap: 0.5,
+   skirt: 100,
+ } as const
+ 
+diff --git a/src/game/open-ground.test.ts b/src/game/open-ground.test.ts
+index cffac5f6..be421656 100644
+--- a/src/game/open-ground.test.ts
++++ b/src/game/open-ground.test.ts
+@@ -1,6 +1,7 @@
+ import { expect, test } from 'bun:test'
+ import * as THREE from 'three'
+-import { groundLayout } from './ground-grid'
++import { crossingOn } from './crossings'
++import { groundLayout, groundSurface } from './ground-grid'
+ import { landscapeIds, landscapeProfiles } from './landscapes'
+ import { nodeSize, openLayout } from './open-grid'
+ import { normalSpan, openGeometry, shareGrid } from './open-ground'
+@@ -125,3 +126,45 @@ test('coarse ground never rises over the banks of the road corridor, so nothing
+     }
+   }
+ })
++
++test('the open ground meets the edge of the road corridor beside every crossing and on steep land', () => {
++  const size = nodeSize(0)
++  const { cells } = openLayout
++  const line = cells + 1
++  const step = size / cells
++  for (const landscape of landscapeIds) {
++    const world = new World({ ...defaults, landscape, seed: 226 })
++    const made = new Map<string, THREE.BufferAttribute | THREE.InterleavedBufferAttribute>()
++    const drawn = (x: number, s: number) => {
++      const column = Math.floor(x / size)
++      const row = Math.floor(s / size)
++      const key = `${column}/${row}`
++      const position = made.get(key) ?? build(world, 0, column, row).getAttribute('position')
++      made.set(key, position)
++      const u = (x - column * size) / step
++      const v = (s - row * size) / step
++      const first = Math.floor(v) * line + Math.floor(u)
++      const a = u % 1
++      const b = v % 1
++      const [near, right, far, corner] = [first, first + 1, first + line, first + line + 1].map(
++        (index) => position.getY(index),
++      ) as [number, number, number, number]
++      return a + b <= 1
++        ? near + (right - near) * a + (far - near) * b
++        : corner + (far - corner) * (1 - a) + (right - corner) * (1 - b)
++    }
++    const spans = [1, 2, 3].flatMap((stretch) => {
++      const site = crossingOn(world, stretch)
++      return site ? [site.start, site.end].map((face) => [face - 40, face + 40] as const) : []
++    })
++    for (const [from, to] of [...spans, [2000, 2300] as const])
++      for (let s = from; s < to; s += 0.7)
++        for (const side of [-1, 1]) {
++          const { x } = world.road(s)
++          const bank = groundSurface(world, x + side * (groundLayout.reach - 0.02), s)
++          if (!bank) continue
++          const gap = bank.height - drawn(x + side * groundLayout.reach, s)
++          expect(Math.abs(gap)).toBeLessThan(0.6)
++        }
++  }
++})
+diff --git a/src/game/open-ground.ts b/src/game/open-ground.ts
+index faa48ea4..daf278c9 100644
+--- a/src/game/open-ground.ts
++++ b/src/game/open-ground.ts
+@@ -95,7 +95,7 @@ export function* openGeometry(
+             const share = (edge - outside) / (inside - outside)
+             const here = banks[row * corridorEdges.length + at] ?? 0
+             const there = banks[otherRow * corridorEdges.length + at] ?? 0
+-            const bank = crossed[otherRow] ? Math.min(here, there) : here
++            const bank = crossed[otherRow] ? there + (here - there) * share : here
+             writer.lower(index, base + (bank - base) / share)
+           }
+         }
+diff --git a/src/game/physics.ts b/src/game/physics.ts
+index f900b79e..8db1e20a 100644
+--- a/src/game/physics.ts
++++ b/src/game/physics.ts
+@@ -2,6 +2,7 @@ import { glance, impactShare, leadingContact, resolveBarrierImpulse, wallGlance
+ import { brakeShare, heatBrakes } from './brakes'
+ import { bodyFootprint, bodyFor } from './car-bodies'
+ import {
++  archObstacles,
+   boundaryObstacle,
+   branchReach,
+   type FenceSpan,
+@@ -757,6 +758,7 @@ export class CarPhysics {
+       if (!this.pushOver(obstacle, vehicle.mass, dt, strength, fell)) obstacles.push(obstacle)
+     }
+     this.released = pressing ? 0 : this.released + dt
++    obstacles.push(...archObstacles(this.world, this, footprint))
+     const boundary = boundaryObstacle(this.world, this, footprint)
+     if (boundary) obstacles.push(boundary)
+     const closed = wallObstacle(this.wall, this, footprint)
+diff --git a/src/game/shelter.test.ts b/src/game/shelter.test.ts
+index db710e69..5dee6795 100644
+--- a/src/game/shelter.test.ts
++++ b/src/game/shelter.test.ts
+@@ -9,6 +9,7 @@ import {
+   crossingOn,
+   crossingWall,
+   insideBore,
++  overPortal,
+   rainHeard,
+   shelterAt,
+   shelterLayout,
+@@ -214,6 +215,38 @@ describe('around the bore', () => {
+     expect(kept?.y ?? 99).toBeLessThan(behind.y + crossingLayout.tunnel.crown)
+   })
+ 
++  test('behind a car on the hill the camera stays above the wall over the opening', () => {
++    const { portal, thickness, back } = crossingLayout.tunnel
++    for (const [face, outward] of [
++      [site.start, -1],
++      [site.end, 1],
++    ] as const) {
++      const road = world.road(face)
++      const at = (out: number, across: number, height: number) => ({
++        x: road.x + Math.cos(road.yaw) * across - Math.sin(road.yaw) * out * outward,
++        y: road.y + height,
++        s: face + Math.sin(road.yaw) * across + Math.cos(road.yaw) * out * outward,
++      })
++      const raised = (out: number, across: number, height: number, car: number) => {
++        const eye = at(out, across, height)
++        return overPortal(world, eye.x, eye.y, eye.s, at(-back - 4, across, car)) - road.y
++      }
++      for (const out of [thickness, 0, -back])
++        for (const across of [-10, 0, 10]) {
++          expect(raised(out, across, portal, 9)).toBeGreaterThan(portal + 0.7)
++          expect(raised(out, across, 2, 0)).toBeCloseTo(2, 6)
++        }
++      expect(raised(-back - 3, 10, portal, 9)).toBeCloseTo(portal, 6)
++      let last: number = portal
++      for (let out = -back - 2; out <= -back; out += 0.1) {
++        const now = raised(out, 10, portal, 9)
++        expect(now).toBeGreaterThanOrEqual(last - 1e-9)
++        expect(now - last).toBeLessThan(0.1)
++        last = now
++      }
++    }
++  })
++
+   test('nothing falls inside the garage', () => {
+     const weather = new Precipitation(new THREE.Scene())
+     weather.setAppearance(rain, atmosphereProfile(rain, 0.45))
+diff --git a/src/game/suspension.test.ts b/src/game/suspension.test.ts
+index c8fc56db..f8336f37 100644
+--- a/src/game/suspension.test.ts
++++ b/src/game/suspension.test.ts
+@@ -1,14 +1,16 @@
+ import { expect, test } from 'bun:test'
++import { terrainBounds } from './collision'
+ import { type ChassisPose, Suspension } from './suspension'
+ import { vehicleMetrics } from './vehicles'
+ import { defaults, type Vehicle, vehicles, World } from './world'
+ 
+ class TestWorld extends World {
+   elevation = (_x: number, _s: number) => 0
++  paved = true
+   override surface(x: number, s: number) {
+     return {
+       height: this.elevation(x, s),
+-      onRoad: true,
++      onRoad: this.paved,
+       sand: false,
+       slopeX: (this.elevation(x + 0.2, s) - this.elevation(x - 0.2, s)) / 0.4,
+       slopeS: (this.elevation(x, s + 0.2) - this.elevation(x, s - 0.2)) / 0.4,
+@@ -101,3 +103,57 @@ test('front wheels steer independently and the outside wheel travels farther', (
+   expect(left?.steering).toBeGreaterThan(right?.steering ?? Infinity)
+   expect(Math.abs(right?.rotation ?? 0)).toBeGreaterThan(Math.abs(left?.rotation ?? 0))
+ })
++
++test('a tilted car beside a cliff never takes ground above its wheels for its support', () => {
++  const { world, suspension, pose } = fixture('supercar')
++  world.paved = false
++  world.elevation = (_x, s) => 95 + 27 * Math.min(1, Math.max(0, (-6 - s) / 3))
++  pose.y = 107
++  pose.yaw = Math.PI / 2
++  for (let roll = -1.4; roll <= 1.4; roll += 0.02) {
++    pose.roll = roll
++    suspension.sample(pose, 1 / 60)
++    for (const wheel of suspension.wheels)
++      expect(wheel.ground).toBeLessThan(suspension.mountHeight(pose, wheel) + 0.5)
++  }
++})
++
++test('a wheel sunk in a slope along its own axis is lifted out, not carried up the slope', () => {
++  const { world, suspension, pose } = fixture()
++  world.paved = false
++  world.elevation = (x) => 2 * x
++  for (let roll = -1.2; roll <= 1.2; roll += 0.02) {
++    pose.roll = roll
++    suspension.sample(pose, 1 / 60)
++    for (const wheel of suspension.wheels)
++      expect(wheel.ground).toBeLessThan(suspension.mountHeight(pose, wheel) + 3)
++  }
++})
++
++test('a wheel at the foot of a cliff is not thrown up by the wall beside it', () => {
++  const { world, suspension, pose } = fixture()
++  world.elevation = (x) => (x > 0.98 ? 9 : 0)
++  pose.yaw = -0.3
++  pose.speed = 12
++  suspension.update(1 / 60, pose, 0, 0, false)
++  expect(pose.verticalSpeed).toBeLessThan(terrainBounds.steep * pose.speed)
++})
++
++test('a car that meets a steep bank pays for the climb with its speed', () => {
++  for (const yaw of [0, 0.6]) {
++    const { world, suspension, pose } = fixture()
++    world.elevation = (_x, s) => 0.7 * Math.max(0, s - 3)
++    suspension.reset(pose)
++    pose.yaw = yaw
++    pose.speed = 20
++    let climbed = 0
++    for (let step = 0; step < 120; step++) {
++      suspension.update(1 / 120, pose, 0, 0, false)
++      pose.x += (Math.cos(yaw) * pose.lateralSpeed - Math.sin(yaw) * pose.speed) / 120
++      pose.s += (Math.sin(yaw) * pose.lateralSpeed + Math.cos(yaw) * pose.speed) / 120
++      climbed = Math.max(climbed, pose.verticalSpeed)
++      expect(Math.hypot(pose.speed, pose.lateralSpeed, pose.verticalSpeed)).toBeLessThan(20.1)
++    }
++    expect(climbed).toBeGreaterThan(3)
++  }
++})
+diff --git a/src/game/suspension.ts b/src/game/suspension.ts
+index 2eb3dd2a..0dbad929 100644
+--- a/src/game/suspension.ts
++++ b/src/game/suspension.ts
+@@ -1,7 +1,7 @@
+ import { aero, downforce } from './aero'
+ import { bikeGeometry } from './bike-geometry'
+ import { bodyFor, bodyMetrics, bodyTire, type CarBody } from './car-bodies'
+-import { moundAt, type Trunk } from './collision'
++import { moundAt, type Trunk, terrainBounds } from './collision'
+ import { shelterAt, underRoof } from './crossings'
+ import { bikeTune, fitEngine } from './engines'
+ import { RoadFrame, roadCoordinates } from './road'
+@@ -20,6 +20,7 @@ const airborneLeveling = 4.5
+ const tireSupportRefinements = 3
+ const supportBase = new Float64Array(tireSupportAngles.length * tireSupportWidths.length * 3)
+ const supportEstimate = new Float64Array(tireSupportAngles.length * tireSupportWidths.length)
++const supportClear = new Float64Array(tireSupportAngles.length * tireSupportWidths.length)
+ 
+ class RaisedSample extends SurfaceSample {
+   lift = 0
+@@ -261,6 +262,7 @@ export class Suspension {
+           supportBase[sample * 3] = baseX
+           supportBase[sample * 3 + 1] = baseY
+           supportBase[sample * 3 + 2] = baseS
++          supportClear[sample] = baseY + start * upY - height
+           supportEstimate[sample] = start - (baseY + start * upY - height) / rate
+           sample++
+         }
+@@ -276,13 +278,22 @@ export class Suspension {
+         const baseX = supportBase[best * 3] ?? 0,
+           baseY = supportBase[best * 3 + 1] ?? 0,
+           baseS = supportBase[best * 3 + 2] ?? 0
+-        let travel = supportEstimate[best] ?? 0
++        const estimate = supportEstimate[best] ?? 0
++        const hover = supportClear[best] ?? 0
++        let below = dt && hover < 0 ? start : -Infinity
++        let above = dt ? start - Math.min(0, hover) : Infinity
++        let travel = estimate - start > wheelRadius ? Math.min(estimate, above) : estimate
+         supportEstimate[best] = -Infinity
+         const trial = this.touched
+         const surface = this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
+         for (let iteration = 0; iteration < tireSupportIterations; iteration++) {
+           const rate = Math.max(0.2, upY - surface.slopeX * upX + surface.slopeS * upZ)
+-          const next = travel - (baseY + travel * upY - surface.height) / rate
++          const clear = baseY + travel * upY - surface.height
++          if (clear > 0) above = Math.min(above, travel)
++          else below = Math.max(below, travel)
++          const aim = travel - clear / rate
++          const leaps = Math.abs(aim - travel) > wheelRadius && (aim < below || aim > above)
++          const next = leaps ? (below + above) / 2 : aim
+           if (Math.abs(next - travel) < 0.00001) break
+           travel = next
+           this.surface(baseX + travel * upX, baseS - travel * upZ, pose.y, trial)
+@@ -620,18 +631,26 @@ export class Suspension {
+     const eastward = -Math.sin(pose.yaw) * pose.speed + Math.cos(pose.yaw) * pose.lateralSpeed
+     const onward = Math.cos(pose.yaw) * pose.speed + Math.sin(pose.yaw) * pose.lateralSpeed
+     let penetration = 0
+-    let seated: WheelState | null = null
++    let seat: { climb: number; slopeX: number; slopeS: number } | null = null
+     for (const wheel of standing ? this.wheels : []) {
+       const open = wheel.lift > 0 ? this.world.surface(wheel.x, wheel.s, pose.y) : wheel
+-      wheel.climb = (open.slopeX * eastward + open.slopeS * onward) * dt
++      const drivable = Math.min(1, terrainBounds.steep / Math.hypot(open.slopeX, open.slopeS))
++      const slopeX = open.slopeX * drivable
++      const slopeS = open.slopeS * drivable
++      const climb = slopeX * eastward + slopeS * onward
++      wheel.climb = climb * dt
+       const depth = wheel.climb - metrics.suspensionTravel - this.gap(pose, wheel)
+       if (depth <= penetration) continue
+       penetration = depth
+-      seated = wheel
++      seat = { climb, slopeX, slopeS }
+     }
+-    if (seated) {
++    if (seat) {
++      const { climb, slopeX, slopeS } = seat
++      const push = Math.max(0, climb - pose.verticalSpeed) / (1 + slopeX ** 2 + slopeS ** 2)
+       pose.y += penetration
+-      pose.verticalSpeed = Math.max(seated.climb / dt, pose.verticalSpeed)
++      pose.verticalSpeed += push
++      pose.speed += (Math.sin(pose.yaw) * slopeX - Math.cos(pose.yaw) * slopeS) * push
++      pose.lateralSpeed -= (Math.cos(pose.yaw) * slopeX + Math.sin(pose.yaw) * slopeS) * push
+     }
+     this.updateOffsets(pose)
+     this.updateSteering(pose.steering)
+diff --git a/src/game/world.ts b/src/game/world.ts
+index 265c4f6c..a09ac9cd 100644
+--- a/src/game/world.ts
++++ b/src/game/world.ts
+@@ -486,8 +486,8 @@ export class World {
+     return crossingGround(
+       site,
+       frame ? s + (frame.s - s) * square : s,
+-      frame?.distance ?? offset,
+-      frame?.road.y ?? center.y,
++      frame ? offset + (frame.distance - offset) * square : offset,
++      frame ? center.y + (frame.road.y - center.y) * square : center.y,
+       shaped,
+       this.shapeSeed,
+       this.roadway.halfWidth,
