@@ -11,9 +11,9 @@ import {
   type LoftVehicleId,
   loftVehicles,
 } from './loft-vehicles'
+import { matte } from './matte'
 import { batchMeshes } from './mesh-batch'
 import { createPaint } from './paint'
-import { glassFace, reflectSkyline } from './skyline'
 import type { WheelState } from './suspension'
 import { textured } from './trim'
 import { vehicleMetrics } from './vehicles'
@@ -90,18 +90,18 @@ export class LoftCarModel {
       color: '#33383d',
       metalness: 0.2,
       roughness: 0.06,
-      clearcoat: 1,
-      clearcoatRoughness: 0.04,
       envMapIntensity: 1.3,
     })
     glass.userData.glass = true
-    reflectSkyline(glass, 1, glassFace.solid)
+    matte(glass)
     const black = new THREE.MeshStandardMaterial({ color: '#222724', roughness: 0.7 })
-    const chrome = new THREE.MeshStandardMaterial({
-      color: '#bec5c0',
-      metalness: 0.8,
-      roughness: 0.3,
-    })
+    const chrome = matte(
+      new THREE.MeshStandardMaterial({
+        color: '#bec5c0',
+        metalness: 0.8,
+        roughness: 0.3,
+      }),
+    )
     const tire = new THREE.MeshStandardMaterial({ color: '#232422', roughness: 0.95 })
     tire.name = 'tyre'
     const wheelWell = new THREE.MeshStandardMaterial({ color: '#151a18', roughness: 1 })

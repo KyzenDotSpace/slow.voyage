@@ -1,13 +1,10 @@
 import * as THREE from 'three'
-import { reflectSkyline, skylineShare } from './skyline'
 
 export type FinishClass = 'metal' | 'trim' | 'cabin' | 'fitting'
 
 interface Finish {
   roughness: number
   metalness: number
-  gain: number
-  floor: number
 }
 
 interface FinishRange {
@@ -44,25 +41,17 @@ export function finishClass(material: THREE.MeshStandardMaterial): FinishClass {
 }
 
 function finishOf(material: THREE.MeshStandardMaterial): Finish {
-  const sky = skylineShare(material)
-  return {
-    roughness: material.roughness,
-    metalness: material.metalness,
-    gain: sky?.gain ?? 0,
-    floor: sky?.floor ?? 0,
-  }
+  return { roughness: material.roughness, metalness: material.metalness }
 }
 
 function laySurface(geometry: THREE.BufferGeometry, finish: Finish) {
   const { count } = geometry.getAttribute('position')
-  const surface = new Float32Array(count * 4)
-  for (let at = 0; at < surface.length; at += 4) {
+  const surface = new Float32Array(count * 2)
+  for (let at = 0; at < surface.length; at += 2) {
     surface[at] = finish.roughness
     surface[at + 1] = finish.metalness
-    surface[at + 2] = finish.gain
-    surface[at + 3] = finish.floor
   }
-  geometry.setAttribute('surface', new THREE.BufferAttribute(surface, 4))
+  geometry.setAttribute('surface', new THREE.BufferAttribute(surface, 2))
 }
 
 function whiten(geometry: THREE.BufferGeometry) {
@@ -78,21 +67,18 @@ export function readSurface(material: THREE.MeshStandardMaterial) {
   surfaced.add(material)
   const compile = material.onBeforeCompile
   const key = material.customProgramCacheKey()
-  const sky = skylineShare(material) !== null
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     shader.vertexShader =
-      `attribute vec4 surface;\nvarying vec4 vSurface;\n${shader.vertexShader}`.replace(
+      `attribute vec2 surface;\nvarying vec2 vSurface;\n${shader.vertexShader}`.replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nvSurface = surface;',
       )
-    shader.fragmentShader = `varying vec4 vSurface;\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `varying vec2 vSurface;\n${shader.fragmentShader}`.replace(
       'void main() {',
       `void main() {
 float roughness = vSurface.x;
-float metalness = vSurface.y;${
-        sky ? '\nfloat skylineGain = vSurface.z;\nfloat skylineFloor = vSurface.w;' : ''
-      }`,
+float metalness = vSurface.y;`,
     )
   }
   material.customProgramCacheKey = () => `${key}-surface`
@@ -107,7 +93,6 @@ function classMaterial(kind: FinishClass) {
     metalness: bright ? 1 : 0,
   })
   material.name = kind === 'cabin' || kind === 'fitting' ? 'interior' : kind
-  if (bright) reflectSkyline(material, 0, 0)
   readSurface(material)
   return material
 }
@@ -138,7 +123,7 @@ function gather(pieces: readonly Piece[], frame: THREE.Object3D) {
   const positions = new Float32Array(total * 3)
   const normals = new Float32Array(total * 3)
   const colors = new Float32Array(total * 4)
-  const surfaces = new Float32Array(total * 4)
+  const surfaces = new Float32Array(total * 2)
   const indices: number[] = []
   const ranges: FinishRange[] = []
   let from = 0
@@ -147,7 +132,7 @@ function gather(pieces: readonly Piece[], frame: THREE.Object3D) {
     const normal = mesh.geometry.getAttribute('normal')
     const shade = material.vertexColors ? mesh.geometry.getAttribute('color') : null
     const index = mesh.geometry.getIndex()
-    const { roughness, metalness, gain, floor } = finishOf(material)
+    const { roughness, metalness } = finishOf(material)
     const { r, g, b } = material.color
     place.multiplyMatrices(inverse, mesh.matrixWorld)
     turn.getNormalMatrix(place)
@@ -166,7 +151,7 @@ function gather(pieces: readonly Piece[], frame: THREE.Object3D) {
         [r * (shade?.getX(at) ?? 1), g * (shade?.getY(at) ?? 1), b * (shade?.getZ(at) ?? 1), 1],
         to * 4,
       )
-      surfaces.set([roughness, metalness, gain, floor], to * 4)
+      surfaces.set([roughness, metalness], to * 2)
     }
     const corners = index?.count ?? position.count
     const flipped = place.determinant() < 0
@@ -180,7 +165,7 @@ function gather(pieces: readonly Piece[], frame: THREE.Object3D) {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4))
-  geometry.setAttribute('surface', new THREE.BufferAttribute(surfaces, 4))
+  geometry.setAttribute('surface', new THREE.BufferAttribute(surfaces, 2))
   geometry.setIndex(indices)
   return { geometry, ranges }
 }

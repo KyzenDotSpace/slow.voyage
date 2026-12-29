@@ -15,9 +15,10 @@ import { doorEye } from './driver-eye'
 import { fitCar } from './engines'
 import { lampGlow, lampKind, rampLamp, tailGlow } from './lamp-glow'
 import { lampGlows } from './lamp-glows'
+import { matte } from './matte'
 import type { VehicleModel } from './model'
 import { MotorcycleModel } from './motorcycle'
-import { glassFace, reflectSkyline } from './skyline'
+import { glassFace } from './skyline'
 import { modelLoader } from './steady-load'
 import type { SupercarModel } from './supercars'
 import { lampLens, rubber } from './vehicle-finish'
@@ -382,18 +383,9 @@ export function dressVehicle(
               seams.push(material)
             } else if (material.name === 'mirror') {
               polishGlass(material)
-            } else if (material.metalness >= 0.5 && !material.transparent) {
-              const shine = material.color.getHSL({ h: 0, s: 0, l: 0 }).l
-              material.roughness = Math.max(material.roughness, 0.23)
-              reflectSkyline(material, 0.35 + 0.87 * shine, 0.18 + 0.38 * material.metalness)
             } else if (material.name === 'cover') {
               material.opacity = 0.22
-              material.roughness = 0.07
               material.depthWrite = false
-              reflectSkyline(material, 3, 0.16)
-            } else if (/^lens/.test(material.name)) {
-              material.roughness = Math.min(material.roughness, 0.12)
-              reflectSkyline(material, 1.2, 0.08)
             }
           }
           if (material instanceof THREE.MeshPhysicalMaterial && material.transmission > 0) {
@@ -401,24 +393,17 @@ export function dressVehicle(
             material.transparent = true
             material.opacity = 0.42
             material.color.set('#20262b')
-            material.roughness = 0.08
             material.userData.glass = true
-            reflectSkyline(material, 1 / material.opacity, glassFace.floor)
           } else if (
             material instanceof THREE.MeshStandardMaterial &&
             material.transparent &&
             /glass/i.test(material.name)
           ) {
             material.userData.glass = true
-            if (spec.body) {
-              material.opacity = 0.56
-              material.roughness = 0.07
-              reflectSkyline(material, 1.1, 0.07)
-            } else {
-              material.opacity = Math.max(material.opacity, glassFace.opacity)
-              reflectSkyline(material, 1 / material.opacity, glassFace.floor)
-            }
+            material.opacity = spec.body ? 0.56 : Math.max(material.opacity, glassFace.opacity)
           }
+          if (material instanceof THREE.MeshStandardMaterial && !material.userData.sky)
+            matte(material)
           return material
         }
         part.material = Array.isArray(part.material)
@@ -454,7 +439,7 @@ export function dressVehicle(
         glow.emissiveMap = glow.map
         glow.emissiveIntensity = 0
         lampLens(glow, rear, glow.name === 'lens_blade')
-        reflectSkyline(glow, 0.8, 0.06)
+        matte(glow)
         part.material = glow
         ;(rear ? tails : heads).push(glow)
       })

@@ -11,6 +11,7 @@ import {
   type InstrumentMaterials,
   instrumentPalettes,
 } from './gauges'
+import { matte } from './matte'
 import { batchInstances, batchMeshes } from './mesh-batch'
 import { convexGlass } from './motorcycle-cabin'
 import { createSteeringWheel, steeringRatio } from './steering-wheel'
@@ -170,16 +171,20 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     emissive: style.ambient ?? '#000000',
     emissiveIntensity: ambientGlow.day,
   })
-  const metal = new THREE.MeshStandardMaterial({
-    color: '#c4cacd',
-    metalness: 0.9,
-    roughness: 0.25,
-  })
-  const satin = new THREE.MeshStandardMaterial({
-    color: '#6d7377',
-    metalness: 0.7,
-    roughness: 0.45,
-  })
+  const metal = matte(
+    new THREE.MeshStandardMaterial({
+      color: '#c4cacd',
+      metalness: 0.9,
+      roughness: 0.25,
+    }),
+  )
+  const satin = matte(
+    new THREE.MeshStandardMaterial({
+      color: '#6d7377',
+      metalness: 0.7,
+      roughness: 0.45,
+    }),
+  )
   const mirror = doorGlassMaterial()
   const rearGlass = polishGlass(
     new THREE.MeshStandardMaterial({
@@ -188,15 +193,17 @@ export function createCarCockpit(frame: CockpitFrame, style: CockpitStyle, parts
     }),
   )
   const black = new THREE.MeshStandardMaterial({ color: '#0c0d0e', roughness: 0.6 })
-  const tint = new THREE.MeshStandardMaterial({
-    color: '#1f2a30',
-    metalness: 0.2,
-    roughness: 0.05,
-    transparent: true,
-    opacity: 0.12,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  })
+  const tint = matte(
+    new THREE.MeshStandardMaterial({
+      color: '#1f2a30',
+      metalness: 0.2,
+      roughness: 0.05,
+      transparent: true,
+      opacity: 0.12,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  )
   const materials: THREE.Material[] = [
     ...glowing,
     metal,

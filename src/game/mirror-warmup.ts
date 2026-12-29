@@ -220,14 +220,7 @@ export class MirrorWarmup {
 }
 
 export function mirrorsLive(material: THREE.Material): material is THREE.MeshStandardMaterial {
-  return (
-    material instanceof THREE.MeshStandardMaterial &&
-    (material.userData.sky === true ||
-      material instanceof THREE.MeshPhysicalMaterial ||
-      material.metalness >= 0.5 ||
-      material.transparent ||
-      /^lens/.test(material.name))
-  )
+  return material instanceof THREE.MeshStandardMaterial && material.userData.sky === true
 }
 
 export function standIn(part: THREE.Mesh, material: THREE.Material) {

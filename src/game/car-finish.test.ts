@@ -11,7 +11,6 @@ import { applyGlassFilm, applyGrime, GrimeUniforms, grimeVehicle, takesGrime } f
 import { mirrorsLive } from './mirror-warmup'
 import { createVehicleModel, type VehicleModel } from './model'
 import { shelterLit } from './shelter'
-import { reflectSkyline, skylineShare } from './skyline'
 import { defaults, type Settings } from './world'
 
 const folder = new URL('../assets/models/cars/', import.meta.url)
@@ -126,49 +125,49 @@ const counts: [string, Partial<Settings>, Census, Census][] = [
     'touring',
     { vehicle: 'touring' },
     { meshes: 121, outside: 41, inside: 59, programs: 31, shown: 24 },
-    { meshes: 62, outside: 28, inside: 34, programs: 22, shown: 22 },
+    { meshes: 62, outside: 28, inside: 34, programs: 19, shown: 19 },
   ],
   [
     'roadster',
     { vehicle: 'roadster' },
     { meshes: 108, outside: 40, inside: 47, programs: 30, shown: 23 },
-    { meshes: 53, outside: 23, inside: 30, programs: 21, shown: 21 },
+    { meshes: 53, outside: 23, inside: 30, programs: 18, shown: 18 },
   ],
   [
     'hatchback',
     { vehicle: 'hatchback' },
     { meshes: 110, outside: 33, inside: 57, programs: 28, shown: 22 },
-    { meshes: 59, outside: 21, inside: 38, programs: 20, shown: 20 },
+    { meshes: 59, outside: 21, inside: 38, programs: 17, shown: 17 },
   ],
   [
     'pickup',
     { vehicle: 'pickup' },
     { meshes: 110, outside: 38, inside: 52, programs: 28, shown: 22 },
-    { meshes: 58, outside: 24, inside: 34, programs: 20, shown: 20 },
+    { meshes: 58, outside: 24, inside: 34, programs: 17, shown: 17 },
   ],
   [
     'supercar classic',
     { vehicle: 'supercar' },
     { meshes: 110, outside: 31, inside: 60, programs: 28, shown: 22 },
-    { meshes: 53, outside: 18, inside: 35, programs: 20, shown: 20 },
+    { meshes: 53, outside: 18, inside: 35, programs: 17, shown: 17 },
   ],
   [
     'supercar grand',
     { vehicle: 'supercar', supercarModel: 'grand' },
     { meshes: 112, outside: 32, inside: 61, programs: 24, shown: 20 },
-    { meshes: 55, outside: 19, inside: 36, programs: 20, shown: 20 },
+    { meshes: 55, outside: 19, inside: 36, programs: 17, shown: 17 },
   ],
   [
     'supercar longtail',
     { vehicle: 'supercar', supercarModel: 'longtail' },
     { meshes: 135, outside: 29, inside: 87, programs: 24, shown: 20 },
-    { meshes: 78, outside: 17, inside: 61, programs: 20, shown: 20 },
+    { meshes: 78, outside: 17, inside: 61, programs: 16, shown: 16 },
   ],
   [
     'supercar track',
     { vehicle: 'supercar', supercarModel: 'track' },
     { meshes: 129, outside: 27, inside: 83, programs: 23, shown: 19 },
-    { meshes: 76, outside: 18, inside: 58, programs: 19, shown: 19 },
+    { meshes: 76, outside: 18, inside: 58, programs: 15, shown: 15 },
   ],
 ]
 
@@ -261,7 +260,6 @@ function corners(mesh: THREE.Mesh, from = 0, count = Number.POSITIVE_INFINITY): 
   const surface = geometry.getAttribute('surface')
   const index = geometry.getIndex()
   const turn = new THREE.Matrix3().getNormalMatrix(matrixWorld)
-  const sky = skylineShare(material)
   const found: Corner[] = []
   const order = matrixWorld.determinant() < 0 ? [0, 2, 1] : [0, 1, 2]
   for (let face = 0; face < (index?.count ?? position.count); face += 3)
@@ -276,8 +274,8 @@ function corners(mesh: THREE.Mesh, from = 0, count = Number.POSITIVE_INFINITY): 
           material.color.g * (color?.getY(at) ?? 1),
           material.color.b * (color?.getZ(at) ?? 1),
           ...(surface
-            ? [surface.getX(at), surface.getY(at), surface.getZ(at), surface.getW(at)]
-            : [material.roughness, material.metalness, sky?.gain ?? 0, sky?.floor ?? 0]),
+            ? [surface.getX(at), surface.getY(at)]
+            : [material.roughness, material.metalness]),
         ],
       })
     }
@@ -323,7 +321,6 @@ test.each(files)(
       mesh.receiveShadow = owner(mesh, wheels) < 0
       mesh.castShadow = !/^lens|interior/.test(material.name)
       if (/tyre|plate/.test(material.name)) skip.add(material)
-      else if (material.name === 'steel') reflectSkyline(material, 0.7, 0.4)
     }
     const wants = parts.flatMap((mesh) => {
       const material = materialOf(mesh)
@@ -385,23 +382,22 @@ function owner(part: THREE.Object3D, owners: readonly THREE.Object3D[]) {
   return node ? owners.indexOf(node) : -1
 }
 
-function cube(name: string, metalness: number, gain = 0) {
+function cube(name: string, metalness: number) {
   const material = new THREE.MeshStandardMaterial({ metalness, roughness: 0.3 })
   material.name = name
-  if (gain) reflectSkyline(material, gain, 0.4)
   return new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material)
 }
 
 const loose = { frames: [], separate: /^lens/, skip: new Set<THREE.Material>() }
 
-test('bright cabin parts keep their sky reflection and stay out of the road dirt', () => {
+test('bright cabin parts keep their own metal and stay out of the road dirt', () => {
   const root = new THREE.Group()
   root.add(
     cube('seat', 0),
     cube('interior', 0),
-    cube('seat', 0.9, 0.7),
-    cube('interior', 0.5, 0.6),
-    cube('steel', 0.9, 0.8),
+    cube('seat', 0.9),
+    cube('interior', 0.5),
+    cube('steel', 0.9),
   )
   mergeFinishes(root, loose)
   const wearing = (pattern: RegExp) =>
@@ -409,11 +405,9 @@ test('bright cabin parts keep their sky reflection and stay out of the road dirt
   const cabin = wearing(/seat|interior/)
   expect(cabin).toHaveLength(2)
   const bright = cabin.find((mesh) => materialOf(mesh).metalness >= 0.5)
-  expect(bright && skylineShare(materialOf(bright))).not.toBeNull()
   const surface = bright?.geometry.getAttribute('surface')
   expect(surface?.getY(0)).toBeCloseTo(0.9)
-  expect(surface?.getZ(0)).toBeCloseTo(0.7)
-  expect(surface?.getZ(24)).toBeCloseTo(0.6)
+  expect(surface?.getY(24)).toBeCloseTo(0.5)
   for (const mesh of cabin) expect(takesGrime(materialOf(mesh))).toBe(false)
   expect(wearing(/steel/).map((mesh) => takesGrime(materialOf(mesh)))).toEqual([true])
 })
