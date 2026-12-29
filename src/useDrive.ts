@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { NameQuestion } from './components/NameDialog'
 import type { RoomControls } from './components/RoomSection'
 import type { SettingsTab } from './components/SettingsPanel'
 import { initial } from './drive-state'
@@ -28,7 +29,7 @@ import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
-import { keepName, loadName } from './rooms/driver-name'
+import { keepName, loadName, wasInRoom } from './rooms/driver-name'
 import { newRoomCode, readRoomHash, roomHash } from './rooms/protocol'
 import type { RoomSession, RoomView } from './rooms/room-session'
 import { explainFailure, startWords } from './start-failure'
@@ -91,6 +92,7 @@ export function useDrive() {
   const [callouts] = useState(() => new DrivingCallouts())
   const room = useRef<RoomSession | null>(null)
   const [roomView, setRoomView] = useState<RoomView | null>(null)
+  const [naming, setNaming] = useState<NameQuestion | null>(null)
   const [placed, setPlaced] = useState(false)
   const openingRoom = useRef(false)
   const applySettings = (changes: Partial<Settings>) => {
@@ -251,9 +253,20 @@ export function useDrive() {
       .then(() => announce('Link to this spot copied.'))
       .catch(() => announce('The link is in your address bar.'))
   }
-  const enterRoom = async (code: string) => {
+  const askName = (joining: boolean) =>
+    new Promise<string | null>((resolve) =>
+      setNaming({
+        joining,
+        answer: (name) => {
+          setNaming(null)
+          if (name) keepName(name)
+          resolve(name)
+        },
+      }),
+    )
+  const enterRoom = async (code: string, name: string) => {
     const { RoomSession } = await import('./rooms/room-session')
-    const session = new RoomSession(code, loadName(), settingsRef.current, {
+    const session = new RoomSession(code, name, settingsRef.current, {
       onView: (view) => {
         if (room.current === session) setRoomView(view)
       },
@@ -291,22 +304,28 @@ export function useDrive() {
       ?.writeText(location.href)
       .then(() => announce('Invite link copied. Send it to your friends', 5000))
       .catch(() => announce('The invite link is in your address bar'))
-  const joinRoom = async (code: string) => {
-    const session = await enterRoom(code)
+  const joinRoom = async (code: string, name: string) => {
+    const session = await enterRoom(code, name)
     const arrival = await session.arrival
     if (room.current !== session) return null
     if (!arrival) throw new Error('The room did not answer')
     handlers.current.applySettings({ traffic: 'off' })
     return { session, spot: arrival.spot }
   }
-  const openRoom = async () => {
+  const acceptInvite = async (code: string) => {
+    const name = (wasInRoom(code) && loadName()) || (await askName(true))
+    if (name) return joinRoom(code, name)
+    leaveRoom()
+    return null
+  }
+  const openRoom = async (name: string) => {
     if (room.current || openingRoom.current) return
     openingRoom.current = true
     const code = newRoomCode()
     history.replaceState(null, '', roomHash(code))
     copyInvite()
     try {
-      const joined = await joinRoom(code)
+      const joined = await joinRoom(code, name)
       if (joined && engine.current) joined.session.attach(engine.current)
     } catch {
       leaveRoom()
@@ -319,10 +338,16 @@ export function useDrive() {
     setTab('friends')
     setPanel(true)
   }
-  const driveWithFriends = () => {
+  const createRoom = async () => {
+    const name = await askName(false)
+    if (name) await openRoom(name)
+  }
+  const driveWithFriends = async () => {
+    const name = await askName(false)
+    if (!name) return
     start()
     showFriends()
-    void openRoom()
+    await openRoom(name)
   }
   const renameDriver = (name: string) => {
     keepName(name)
@@ -365,7 +390,7 @@ export function useDrive() {
     leaveGarage,
     skipGarage,
     applySettings,
-    joinRoom,
+    acceptInvite,
     leaveRoom,
   })
   handlers.current = {
@@ -390,7 +415,7 @@ export function useDrive() {
     leaveGarage,
     skipGarage,
     applySettings,
-    joinRoom,
+    acceptInvite,
     leaveRoom,
   }
   const startingDistance = useRef(0)
@@ -418,7 +443,7 @@ export function useDrive() {
     }
     let gone = false
     void Promise.resolve()
-      .then(() => (gone ? null : handlers.current.joinRoom(code)))
+      .then(() => (gone ? null : handlers.current.acceptInvite(code)))
       .then((joined) => {
         if (joined && joined.spot !== null) startingDistance.current = joined.spot
       })
@@ -575,8 +600,8 @@ export function useDrive() {
     }
   }, [ready])
   useEffect(() => {
-    engine.current?.setControlsBlocked(panel || help)
-  }, [panel, help])
+    engine.current?.setControlsBlocked(panel || help || naming !== null)
+  }, [panel, help, naming])
   useEffect(() => {
     if (!started) return
     let frame = 0
@@ -636,7 +661,7 @@ export function useDrive() {
   const flash = (held: boolean) => engine.current?.flash(held)
   const roomControls: RoomControls = {
     view: roomView,
-    open: () => void openRoom(),
+    open: () => void createRoom(),
     join: (code) => {
       location.hash = roomHash(code)
     },
@@ -651,7 +676,8 @@ export function useDrive() {
   return {
     room: roomControls,
     showFriends,
-    driveWithFriends,
+    driveWithFriends: () => void driveWithFriends(),
+    naming,
     canvas,
     minimap,
     engine,

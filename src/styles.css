@@ -1769,6 +1769,27 @@ input[type="range"] {
 .dialog .primary-button:not(:disabled):hover {
   background: var(--primary-hover);
 }
+.name-dialog label {
+  display: block;
+  margin-top: 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.name-dialog input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 13px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--control);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.name-dialog .primary-button {
+  width: 100%;
+}
 .modal-shell.is-menu {
   margin: 0;
   inset: 0 auto 0 0;

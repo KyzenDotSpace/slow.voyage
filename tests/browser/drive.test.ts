@@ -531,6 +531,41 @@ check('the longest place name ends before the first button on small phones', 900
   expect(errors).toEqual([])
 })
 
+check('nobody joins or opens a room without a name', 90000, async (run) => {
+  const session = await run.session({ lowest: true })
+  const { page, fixture } = session
+  const calls: string[] = []
+  page.on('websocket', (socket) => calls.push(new URL(socket.url()).pathname))
+  const dialog = page.locator('.name-dialog')
+  const name = dialog.getByLabel('Your name')
+  run.phase('page load')
+  await page.goto(`${fixture.url}#room-k7m2qx9a`)
+  await dialog.getByText('Join the room').waitFor()
+  for (const empty of ['', '   ']) {
+    await name.fill(empty)
+    await name.press('Enter')
+    expect(await dialog.isVisible()).toBe(true)
+  }
+  expect(calls).toEqual([])
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  expect(new URL(page.url()).hash).toBe('')
+  await run.ready(session)
+  const friends = page.locator('.start-actions').getByRole('button', { name: 'Drive with friends' })
+  await friends.click()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  expect(await page.locator('main.is-driving').count()).toBe(0)
+  expect(calls).toEqual([])
+  await friends.click()
+  await name.fill('  Asha  ')
+  const called = page.waitForEvent('websocket')
+  await name.press('Enter')
+  await page.waitForSelector('main.is-driving')
+  expect(new URL((await called).url()).pathname).toStartWith('/rooms/')
+  expect(await page.evaluate(() => localStorage.getItem('slow-voyage-name'))).toBe('Asha')
+})
+
 check('drives with a standard controller and no keyboard input', 90000, async (run) => {
   const { page, errors } = await run.driving({ controller: true, lowest: true })
   await page.keyboard.press('Digit1')
