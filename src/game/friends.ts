@@ -49,6 +49,7 @@ export const friendLayout = {
   seen: 900,
   shaded: 120,
   named: 500,
+  tag: { height: 25, spare: 10, lead: 4, edge: 35, letter: 7.4 },
   heard: 90,
   voices: 2,
   tagLift: 0.6,
@@ -69,6 +70,31 @@ type FriendUser = RoadUser & CrashCar & { lane: number; y: number; slot: number;
 const whole = [1, 1] as const
 const standing = { speed: 0, lateralSpeed: 0, yawRate: 0 } as const
 const smokeTone = new THREE.Color('#d7dbdd')
+
+export interface TagSpot {
+  x: number
+  y: number
+  half: number
+  distance: number
+  covered: boolean
+}
+
+export function clearTags(spots: TagSpot[]) {
+  const { height, spare, lead } = friendLayout.tag
+  const rank = ({ distance, covered }: TagSpot) => distance - (covered ? 0 : lead)
+  spots.sort((one, other) => rank(one) - rank(other))
+  for (const [index, spot] of spots.entries()) {
+    const more = spot.covered ? spare : 0
+    spot.covered = spots
+      .slice(0, index)
+      .some(
+        ({ x, y, half, covered }) =>
+          !covered &&
+          Math.abs(x - spot.x) < half + spot.half + more &&
+          Math.abs(y - spot.y) < height + more,
+      )
+  }
+}
 
 export function tyreScrub(wheels: readonly WheelState[], speed: number) {
   if (Math.abs(speed) < 1) return 0
@@ -99,6 +125,7 @@ class FriendCar {
   current = true
   readonly shade = contactShadow()
   readonly tag = document.createElement('span')
+  readonly spot: TagSpot = { x: 0, y: 0, half: 0, distance: 0, covered: false }
   readonly user: FriendUser = {
     s: 0,
     offset: 0,
@@ -187,9 +214,11 @@ export class Friends {
   onFrame: ((frame: Uint8Array<ArrayBuffer>) => void) | null = null
   contact = true
   moved = false
+  pushes: (seat: number) => boolean = () => true
   private readonly cars = new Map<number, FriendCar>()
   private readonly tags = document.createElement('div')
   private readonly users: FriendUser[] = []
+  private readonly spots: TagSpot[] = []
   private readonly point = new THREE.Vector3()
   private readonly turn = new THREE.Quaternion()
   private sent: Uint8Array | null = null
@@ -218,6 +247,13 @@ export class Friends {
     this.announce()
   }
 
+  face(seat: number, picture: string) {
+    const tag = this.cars.get(seat)?.tag
+    if (!tag) return
+    tag.dataset.face = ''
+    tag.style.setProperty('--face', `url("${picture}")`)
+  }
+
   forget() {
     this.moved = true
     for (const car of this.cars.values()) car.forget()
@@ -231,6 +267,11 @@ export class Friends {
     for (const car of this.cars.values()) car.part()
     this.sent = null
     this.send(now)
+  }
+
+  crown(leader: number | null) {
+    for (const { seat, tag } of this.cars.values())
+      tag.toggleAttribute('data-leads', seat === leader)
   }
 
   announce() {
@@ -287,6 +328,10 @@ export class Friends {
     const centre = (footprint.front - footprint.rear) / 2
     for (const car of this.cars.values()) {
       if (!car.present || !this.shares(car)) continue
+      if (!this.pushes(car.seat)) {
+        car.solid = false
+        continue
+      }
       const { user } = car
       const [sin, cos] = [Math.sin(user.yaw), Math.cos(user.yaw)]
       user.x += (cos * user.lateralSpeed - sin * user.speed) * step
@@ -423,7 +468,7 @@ export class Friends {
   frame(dt: number, elapsed: number, flags: number, seconds: number) {
     const now = this.clock(seconds * 1000)
     if (now === null) return
-    this.users.length = this.marks.length = 0
+    this.users.length = this.marks.length = this.spots.length = 0
     this.nearest = Number.POSITIVE_INFINITY
     if (flags !== this.flags) this.wait = 0
     this.flags = flags
@@ -433,6 +478,9 @@ export class Friends {
       car.fresh = car.present
       this.scrub(car, dt, seconds)
     }
+    clearTags(this.spots)
+    for (const { tag, spot } of this.cars.values())
+      tag.toggleAttribute('data-covered', spot.covered)
     this.group.updateMatrixWorld(true)
     this.listen()
     for (const car of this.cars.values()) {
@@ -595,6 +643,10 @@ export class Friends {
     const x = ((point.x + 1) / 2) * canvas.clientWidth
     const y = ((1 - point.y) / 2) * canvas.clientHeight
     tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`
+    const { edge, letter } = friendLayout.tag
+    const letters = (tag.textContent?.length ?? 0) + (gap ? gap.length + 1 : 0)
+    Object.assign(car.spot, { x, y, distance, half: (edge + letters * letter) / 2 })
+    this.spots.push(car.spot)
   }
 
   private listen() {

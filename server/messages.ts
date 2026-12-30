@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { journeyPickers, roomLimits, roomSizes, type ToRoom } from '../src/rooms/protocol'
+import { raceLengths } from '../src/rooms/race'
 
 const choices = z
   .record(
@@ -30,6 +31,11 @@ const message = z.discriminatedUnion('type', [
   z.object({ type: z.literal('remove'), seat: z.number().int() }),
   z.object({ type: z.literal('clock'), asked: z.number() }),
   z.object({ type: z.literal('ready'), turn: z.number().int() }),
+  z.object({ type: z.literal('race'), length: z.literal(raceLengths) }),
+  z.object({ type: z.literal('finish'), time: z.number().positive() }),
+  z.object({ type: z.literal('stop') }),
+  z.object({ type: z.literal('gather') }),
+  z.object({ type: z.literal('host'), seat: z.number().int() }),
 ])
 
 export function readMessage(raw: string): ToRoom | null {

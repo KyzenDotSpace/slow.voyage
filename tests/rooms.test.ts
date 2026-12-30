@@ -1,101 +1,18 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { type CarState, readPassedFrame, writeCarFrame } from '../src/rooms/car-frame'
-import { readHitFrame, type Shock, writeHitFrame } from '../src/rooms/hit-frame'
-import {
-  type Choices,
-  edition,
-  type FromRoom,
-  newRoomCode,
-  roomClosings,
-  roomLimits,
-  usualRules,
-} from '../src/rooms/protocol'
+import { writeHitFrame } from '../src/rooms/hit-frame'
+import { edition, newRoomCode, roomClosings, roomLimits, usualRules } from '../src/rooms/protocol'
+import { car, Guest } from './room-guest'
 import { roomServer } from './room-server'
 
 const port = 8791
-const site = `http://localhost:${port}`
 let server: Awaited<ReturnType<typeof roomServer>>
 
 beforeAll(async () => {
   server = await roomServer(port, 'rooms-test')
+  Guest.site = server.site
 }, 25000)
 
 afterAll(() => server.stop())
-
-type Heard =
-  | FromRoom
-  | { type: 'car'; seat: number; state: CarState }
-  | { type: 'hit'; seat: number; shock: Shock }
-
-class Guest {
-  readonly heard: Heard[] = []
-  readonly closed: Promise<number>
-  private constructor(readonly socket: WebSocket) {
-    socket.binaryType = 'arraybuffer'
-    socket.addEventListener('message', ({ data }) => {
-      if (typeof data === 'string') {
-        this.heard.push(JSON.parse(data))
-        return
-      }
-      const hit = readHitFrame(data as ArrayBuffer)
-      if (hit) this.heard.push({ type: 'hit', ...hit })
-      const passed = readPassedFrame(data as ArrayBuffer)
-      if (passed) this.heard.push({ type: 'car', ...passed })
-    })
-    this.closed = new Promise((resolve) =>
-      socket.addEventListener('close', (event) => resolve(event.code)),
-    )
-  }
-  static async knock(code: string, name: string, world: Choices = {}, edition?: number) {
-    const socket = new WebSocket(`ws://localhost:${port}/rooms/room/${code}?_pk=${name}`, {
-      headers: { origin: site },
-    } as never)
-    const guest = new Guest(socket)
-    await new Promise((resolve, reject) => {
-      socket.addEventListener('open', resolve)
-      socket.addEventListener('error', reject)
-    })
-    guest.say({ type: 'hello', world, name, look: { vehicle: 'touring' }, edition })
-    return guest
-  }
-  static async enter(code: string, name: string, world?: Choices, edition?: number) {
-    const guest = await Guest.knock(code, name, world, edition)
-    return { guest, welcome: await guest.hear('welcome') }
-  }
-  say(message: object) {
-    this.socket.send(JSON.stringify(message))
-  }
-  drive(x: number, s = 200) {
-    this.socket.send(writeCarFrame(car(x, s)))
-  }
-  async hear<T extends Heard['type']>(type: T) {
-    const deadline = Date.now() + 5000
-    while (Date.now() < deadline) {
-      const index = this.heard.findIndex((message) => message.type === type)
-      if (index >= 0) return this.heard.splice(index, 1)[0] as Extract<Heard, { type: T }>
-      await Bun.sleep(5)
-    }
-    throw new Error(`Never heard ${type}`)
-  }
-}
-
-const car = (x: number, s = 200): CarState => ({
-  time: 1,
-  x,
-  s,
-  y: 5,
-  yaw: 0,
-  pitch: 0,
-  roll: 0,
-  speed: 20,
-  accel: 0,
-  lateralSpeed: 0,
-  steering: 0,
-  yawRate: 0,
-  rpm: 0,
-  slip: 0,
-  flags: 0,
-})
 
 test.concurrent('a friend arrives in the world of the room and sees who is there', async () => {
   const code = newRoomCode()
@@ -103,17 +20,20 @@ test.concurrent('a friend arrives in the world of the room and sees who is there
   expect(first).toEqual({
     type: 'welcome',
     seat: 1,
+    twin: 0,
     host: 1,
     world: { seed: 7 },
     rules: usualRules,
     players: [],
     turn: 0,
     lineUp: null,
+    race: null,
+    scores: [],
   })
   const { guest: friend, welcome } = await Guest.enter(code, 'friend', { seed: 9 })
   expect(welcome).toMatchObject({ seat: 2, host: 1, world: { seed: 7 } })
   expect(welcome.players).toEqual([
-    { seat: 1, name: 'host', look: { vehicle: 'touring' }, current: false },
+    { seat: 1, name: 'host', twin: 0, look: { vehicle: 'touring' }, current: false },
   ])
   expect((await host.hear('joined')).player.seat).toBe(2)
   friend.drive(4)
@@ -311,7 +231,7 @@ test.concurrent('a page that steadily sends more than the room allows is closed'
 
 test.concurrent('other sites and made up room names are refused', async () => {
   const ask = (path: string, origin: string) =>
-    fetch(`${site}${path}`, {
+    fetch(`${server.site}${path}`, {
       headers: {
         origin,
         connection: 'Upgrade',
@@ -321,7 +241,7 @@ test.concurrent('other sites and made up room names are refused', async () => {
       },
     }).then((answer) => answer.status)
   expect(await ask(`/rooms/room/${newRoomCode()}`, 'https://elsewhere.example')).toBe(403)
-  expect(await ask('/rooms/room/nope', site)).toBe(404)
+  expect(await ask('/rooms/room/nope', server.site)).toBe(404)
 }, 20000)
 
 async function steadyRoom(places: readonly number[]) {

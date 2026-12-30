@@ -192,6 +192,7 @@ export class Minimap {
   wall = Number.NEGATIVE_INFINITY
   found = new Set<number>()
   friends: readonly { x: number; s: number; color: string }[] = []
+  finish: number | null = null
   private scale = 1
   drawEvery = 2
   private drawn: {
@@ -437,6 +438,18 @@ export class Minimap {
       if (!known) {
         context.fillStyle = '#1d2822'
         context.fillRect(-1.1, -1.1, 2.2, 2.2)
+      }
+      context.restore()
+    }
+    if (this.finish !== null && Math.abs(this.finish - pose.s) < range * 1.5) {
+      const line = this.world.road(this.finish)
+      context.save()
+      context.translate((line.x - pose.x) * zoom, -(this.finish - pose.s) * zoom)
+      context.rotate(-line.yaw)
+      for (let square = 0; square < 12; square++) {
+        const row = Math.floor(square / 6)
+        context.fillStyle = (square + row) % 2 ? '#1d2822' : '#fbf8ec'
+        context.fillRect((square % 6) * 3 - 9, row * 3 - 3, 3, 3)
       }
       context.restore()
     }

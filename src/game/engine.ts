@@ -174,6 +174,7 @@ import {
   quantizedScale,
   rampScale,
 } from './quality-hold'
+import type { RaceRun } from './race-run'
 import { bulky, carFrame, heft, reactionLayout } from './reactions'
 import { hideUnlit, probeDetail, ReflectionProbe } from './reflection-probe'
 import { roadCoordinates, roadLayout } from './road'
@@ -376,6 +377,7 @@ export class RoadEngine {
   traffic: Traffic | null = null
   friends: Friends | null = null
   gate: { waiting: boolean; open(seconds: number): number } | null = null
+  race: RaceRun | null = null
   trafficFetched: Promise<unknown> | null = null
   trafficAsked = false
   private bodyArrived = () => {}
@@ -1737,8 +1739,8 @@ export class RoadEngine {
       [here, here + 1].every((tile) => tiles.has(tile))
     )
   }
-  travelTo(s: number) {
-    this.physics.reset(s, this.physics.drivingOffset)
+  travelTo(s: number, offset = this.physics.drivingOffset) {
+    this.physics.reset(s, offset)
     this.physics.wall = this.frontier.restart(s)
     this.view.center()
     this.view.snap()
@@ -1885,7 +1887,7 @@ export class RoadEngine {
     }
   }
   reset() {
-    if (this.workshop.session.active) return
+    if (this.workshop.session.active || this.gate?.waiting) return
     const plan = resetPlan({
       damaged: this.crash.damaged,
       offRoad: this.physics.offroad,
@@ -3004,6 +3006,7 @@ export class RoadEngine {
           this.physics.update(step, input, this.settings)
           this.traffic?.collide(this.physics, bodyFootprint(this.settings))
           this.friends?.collide(this.physics, bodyFootprint(this.settings), step, time / 1000)
+          this.race?.step(body, bodyFootprint(this.settings).front, step)
           this.crash.sense(this.physics, step, this.started)
           body.wall = this.frontier.reach(body.s)
         })
@@ -3400,6 +3403,7 @@ export class RoadEngine {
       this.carFlags(braking, lamps > 0.05, beam.high > 0.5, garaged),
       time / 1000,
     )
+    this.race?.frame(time / 1000, this.simulation.accumulator)
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)
     this.shelterFrame(this.paused || this.photo ? 0 : dt)
     this.precipitation.cover(garaged)
@@ -3799,6 +3803,7 @@ export class RoadEngine {
     this.life?.dispose()
     this.traffic?.dispose()
     this.friends?.dispose()
+    this.race?.dispose()
     this.cast?.dispose()
     this.atmosphere.dispose()
     this.seated.dispose()

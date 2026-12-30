@@ -206,10 +206,12 @@ export function check(
   limit: number,
   body: (run: Run) => Promise<void>,
   shares = false,
+  alone = false,
 ) {
+  const plan = alone ? test.serial : test
   record({ kind: 'listed', test: name })
   if (shares) wanted++
-  test(
+  plan(
     name,
     async () => {
       if (shares) wanted--
@@ -236,6 +238,9 @@ export function check(
     limit,
   )
 }
+
+export const checkAlone = (name: string, limit: number, body: (run: Run) => Promise<void>) =>
+  check(name, limit, body, false, true)
 
 function chooseLowest() {
   if (localStorage.getItem('slow-voyage-settings')) return

@@ -16,6 +16,7 @@ export function borrowPage(site: string) {
     style: { setProperty() {} },
     dataset: {},
     setAttribute() {},
+    toggleAttribute() {},
     append() {},
     remove() {},
   })
