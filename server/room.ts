@@ -30,7 +30,7 @@ interface RoomRecord {
 }
 
 interface Pace {
-  second: number
+  at: number
   count: number
 }
 
@@ -281,13 +281,11 @@ export class Room extends Server<Env> {
       if (link !== except && seatOf(link)) link.send(message)
   }
 
-  private floods(connection: Connection) {
-    const second = Math.floor(Date.now() / 1000)
-    const pace = this.paces.get(connection)
-    if (pace?.second !== second) {
-      this.paces.set(connection, { second, count: 1 })
-      return false
-    }
-    return ++pace.count > roomLimits.perSecond
+  private floods(link: Link) {
+    const now = Date.now()
+    const { at, count } = this.paces.get(link) ?? { at: now, count: 0 }
+    const open = Math.max(0, count - ((now - at) / 1000) * roomLimits.perSecond) + 1
+    this.paces.set(link, { at: now, count: open })
+    return open > roomLimits.atOnce
   }
 }
