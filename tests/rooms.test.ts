@@ -1,48 +1,26 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { basename, delimiter } from 'node:path'
 import { type CarState, readPassedFrame, writeCarFrame } from '../src/rooms/car-frame'
 import { readHitFrame, type Shock, writeHitFrame } from '../src/rooms/hit-frame'
 import {
   type Choices,
+  edition,
   type FromRoom,
   newRoomCode,
   roomClosings,
   roomLimits,
   usualRules,
 } from '../src/rooms/protocol'
+import { roomServer } from './room-server'
 
 const port = 8791
 const site = `http://localhost:${port}`
-const pathWithNode = (process.env.PATH ?? '')
-  .split(delimiter)
-  .filter((folder) => !basename(folder).startsWith('bun-node'))
-  .join(delimiter)
-let server: ReturnType<typeof Bun.spawn>
+let server: Awaited<ReturnType<typeof roomServer>>
 
 beforeAll(async () => {
-  server = Bun.spawn(
-    ['bun', 'run', 'rooms', '--port', String(port), '--persist-to', '.review/tmp/rooms-test'],
-    {
-      env: { ...process.env, PATH: pathWithNode },
-      stdout: 'ignore',
-      stderr: 'inherit',
-    },
-  )
-  const deadline = Date.now() + 20000
-  let last = 'nothing'
-  while (Date.now() < deadline && server.exitCode === null) {
-    const answer = await fetch(`${site}/rooms/room/nothing`).catch(() => null)
-    if (answer?.status === 404) return
-    if (answer) last = `${answer.status} ${await answer.text()}`
-    await Bun.sleep(200)
-  }
-  throw new Error(`The room server did not start, last answer: ${last}`)
+  server = await roomServer(port, 'rooms-test')
 }, 25000)
 
-afterAll(async () => {
-  server.kill('SIGINT')
-  await server.exited
-})
+afterAll(() => server.stop())
 
 type Heard =
   | FromRoom
@@ -68,7 +46,7 @@ class Guest {
       socket.addEventListener('close', (event) => resolve(event.code)),
     )
   }
-  static async knock(code: string, name: string, world: Choices = {}) {
+  static async knock(code: string, name: string, world: Choices = {}, edition?: number) {
     const socket = new WebSocket(`ws://localhost:${port}/rooms/room/${code}?_pk=${name}`, {
       headers: { origin: site },
     } as never)
@@ -77,18 +55,18 @@ class Guest {
       socket.addEventListener('open', resolve)
       socket.addEventListener('error', reject)
     })
-    guest.say({ type: 'hello', world, name, look: { vehicle: 'touring' } })
+    guest.say({ type: 'hello', world, name, look: { vehicle: 'touring' }, edition })
     return guest
   }
-  static async enter(code: string, name: string, world?: Choices) {
-    const guest = await Guest.knock(code, name, world)
+  static async enter(code: string, name: string, world?: Choices, edition?: number) {
+    const guest = await Guest.knock(code, name, world, edition)
     return { guest, welcome: await guest.hear('welcome') }
   }
   say(message: object) {
     this.socket.send(JSON.stringify(message))
   }
-  drive(x: number) {
-    this.socket.send(writeCarFrame(car(x)))
+  drive(x: number, s = 200) {
+    this.socket.send(writeCarFrame(car(x, s)))
   }
   async hear<T extends Heard['type']>(type: T) {
     const deadline = Date.now() + 5000
@@ -101,10 +79,10 @@ class Guest {
   }
 }
 
-const car = (x: number): CarState => ({
+const car = (x: number, s = 200): CarState => ({
   time: 1,
   x,
-  s: 200,
+  s,
   y: 5,
   yaw: 0,
   pitch: 0,
@@ -129,10 +107,14 @@ test.concurrent('a friend arrives in the world of the room and sees who is there
     world: { seed: 7 },
     rules: usualRules,
     players: [],
+    turn: 0,
+    lineUp: null,
   })
   const { guest: friend, welcome } = await Guest.enter(code, 'friend', { seed: 9 })
   expect(welcome).toMatchObject({ seat: 2, host: 1, world: { seed: 7 } })
-  expect(welcome.players).toEqual([{ seat: 1, name: 'host', look: { vehicle: 'touring' } }])
+  expect(welcome.players).toEqual([
+    { seat: 1, name: 'host', look: { vehicle: 'touring' }, current: false },
+  ])
   expect((await host.hear('joined')).player.seat).toBe(2)
   friend.drive(4)
   expect(await host.hear('car')).toEqual({ type: 'car', seat: 2, state: car(4) })
@@ -297,4 +279,109 @@ test.concurrent('other sites and made up room names are refused', async () => {
     }).then((answer) => answer.status)
   expect(await ask(`/rooms/room/${newRoomCode()}`, 'https://elsewhere.example')).toBe(403)
   expect(await ask('/rooms/room/nope', site)).toBe(404)
+}, 20000)
+
+async function steadyRoom(places: readonly number[]) {
+  const code = newRoomCode()
+  const guests: Guest[] = []
+  for (const [index, s] of places.entries()) {
+    const { guest } = await Guest.enter(code, `driver${index + 1}`, { seed: 1 }, edition)
+    guest.say({ type: 'ready', turn: 0 })
+    guest.drive(index, s)
+    guests.push(guest)
+  }
+  const [first, second] = guests as [Guest, Guest]
+  for (let index = 1; index < places.length; index++) await first.hear('car')
+  return { code, guests, first, second }
+}
+
+test.concurrent('a new road waits for every page and starts them at one moment', async () => {
+  const { guests, first, second } = await steadyRoom([320, 200, 260])
+  first.say({ type: 'world', world: { seed: 2 } })
+  const { turn, lineUp } = await second.hear('world')
+  expect(turn).toBe(1)
+  expect(lineUp?.cars.map(({ seat }) => seat)).toEqual([2, 3, 1])
+  expect(lineUp?.start).toBeNull()
+  second.heard.length = 0
+  first.drive(9, 777)
+  await Bun.sleep(200)
+  expect(second.heard).toEqual([])
+  for (const guest of guests) guest.say({ type: 'ready', turn })
+  first.drive(9, 321)
+  expect((await second.hear('car')).state.s).toBe(321)
+  await Bun.sleep(200)
+  const starts = guests.map((guest) => {
+    const last = guest.heard.filter((message) => message.type === 'lineUp').at(-1)
+    return last?.type === 'lineUp' ? last.lineUp.start : null
+  })
+  expect(starts[0]).toBeGreaterThan(0)
+  expect(new Set(starts).size).toBe(1)
+  for (const guest of guests) guest.socket.close()
+}, 20000)
+
+test.concurrent('a new weather keeps everybody driving', async () => {
+  const { guests, first, second } = await steadyRoom([200, 300])
+  first.say({ type: 'world', world: { seed: 1, weather: 'rain' } })
+  expect(await second.hear('world')).toMatchObject({ turn: 0, lineUp: null })
+  second.heard.length = 0
+  first.drive(3)
+  expect((await second.hear('car')).seat).toBe(1)
+  for (const guest of guests) guest.socket.close()
+}, 20000)
+
+test.concurrent('a page that leaves holds nobody up and a silent one 12 s at most', async () => {
+  const { guests, first, second } = await steadyRoom([200, 300, 400])
+  first.say({ type: 'world', world: { seed: 2 } })
+  const began = Date.now()
+  first.say({ type: 'ready', turn: 1 })
+  guests[2]?.socket.close()
+  const asking = setInterval(() => first.say({ type: 'clock', asked: 1 }), 500)
+  let start: number | null = null
+  while (start === null && Date.now() - began < 14000) {
+    await Bun.sleep(50)
+    const last = second.heard.filter((message) => message.type === 'lineUp').at(-1)
+    if (last?.type === 'lineUp') start = last.lineUp.start
+  }
+  clearInterval(asking)
+  expect(start).not.toBeNull()
+  expect(Date.now() - began).toBeGreaterThan(11000)
+  expect(Date.now() - began).toBeLessThan(13500)
+  for (const guest of guests) guest.socket.close()
+}, 30000)
+
+test.concurrent('a page from before the change of editions is heard and waited for by nobody', async () => {
+  const { code, guests, first, second } = await steadyRoom([200, 300])
+  const { guest: older } = await Guest.enter(code, 'older')
+  older.drive(1, 500)
+  await first.hear('car')
+  first.say({ type: 'world', world: { seed: 2 } })
+  const { lineUp } = await older.hear('world')
+  expect(lineUp?.cars.map(({ seat }) => seat)).toEqual([1, 2])
+  first.heard.length = 0
+  older.drive(2, 510)
+  expect((await first.hear('car')).seat).toBe(3)
+  first.say({ type: 'ready', turn: 1 })
+  second.say({ type: 'ready', turn: 1 })
+  let started = false
+  for (let turn = 0; turn < 40 && !started; turn++) {
+    await Bun.sleep(25)
+    started = first.heard.some(
+      (message) => message.type === 'lineUp' && message.lineUp.start !== null,
+    )
+  }
+  expect(started).toBe(true)
+  for (const guest of [...guests, older]) guest.socket.close()
+}, 20000)
+
+test.concurrent('of several quick changes only the last one is waited for', async () => {
+  const { guests, first, second } = await steadyRoom([200, 300])
+  for (const seed of [2, 3, 4]) first.say({ type: 'world', world: { seed } })
+  for (const turn of [1, 2, 3]) expect((await second.hear('world')).turn).toBe(turn)
+  for (const guest of guests) for (const turn of [1, 2]) guest.say({ type: 'ready', turn })
+  await Bun.sleep(300)
+  expect(second.heard.filter((message) => message.type === 'lineUp')).toEqual([])
+  for (const guest of guests) guest.say({ type: 'ready', turn: 3 })
+  await second.hear('lineUp')
+  expect((await second.hear('lineUp')).lineUp.start).toBeGreaterThan(0)
+  for (const guest of guests) guest.socket.close()
 }, 20000)

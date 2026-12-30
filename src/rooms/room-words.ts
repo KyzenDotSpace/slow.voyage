@@ -33,6 +33,10 @@ export function companyWords(names: readonly string[]) {
   return others.length ? `Drive with ${first} and ${others.length} more` : `Drive with ${first}`
 }
 
+export function waitingWords(names: readonly string[]) {
+  return `Waiting for ${names.length > 2 ? `${names.length} drivers` : names.join(' and ')}`
+}
+
 const journeyWords: Partial<Record<keyof Settings, string>> = {
   landscape: 'scenery',
   season: 'season',

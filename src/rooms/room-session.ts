@@ -1,6 +1,7 @@
 import PartySocket from 'partysocket'
 import type { RoadEngine } from '../game/engine'
 import { Friends, friendLayout } from '../game/friends'
+import { LineUpGate } from '../game/line-up'
 import { decodeSettings } from '../game/settings'
 import type { Settings } from '../game/world'
 import { type CarState, readPassedFrame } from './car-frame'
@@ -8,16 +9,19 @@ import { driverKey } from './driver-name'
 import { readHitFrame } from './hit-frame'
 import {
   type Choices,
+  edition,
   type FromRoom,
+  type LineUp,
   type Player,
   type RoomRules,
   roomClosings,
   roomPath,
+  sameRoad,
   type ToRoom,
   usualRules,
 } from './protocol'
 import { clockPace, RoomClock } from './room-clock'
-import { journeyNews } from './room-words'
+import { journeyNews, waitingWords } from './room-words'
 
 const worldFields = [
   'landscape',
@@ -73,7 +77,7 @@ export interface RoomView {
 export interface RoomEvents {
   onView: (view: RoomView) => void
   onWorld: (world: Partial<Settings>) => void
-  onNews: (words: string) => void
+  onNews: (words: string, hold: number) => void
   onEnd: (words: string) => void
 }
 
@@ -81,7 +85,8 @@ export interface Arrival {
   spot: number | null
 }
 
-const patience = { room: 6000, places: 1200 } as const
+const patience = { room: 6000, places: 1200, others: 2500, answer: 2000 } as const
+const newsHold = { usual: 2800, change: 6000 } as const
 
 const endings: Partial<Record<number, string>> = {
   [roomClosings.full]: 'This room is full',
@@ -103,10 +108,15 @@ export class RoomSession {
   private world: Pick<Settings, (typeof worldFields)[number]>
   private look: Pick<Settings, (typeof lookFields)[number]>
   private unanswered = 0
+  private askedUntil = 0
+  private there = -1
   private linked = false
   private seat = 0
   private host = 0
   private rules = usualRules
+  private turn = 0
+  private lineUp: LineUp | null = null
+  private gate: LineUpGate | null = null
   private placing: ReturnType<typeof setTimeout> | undefined
   private arrive: (arrival: Arrival | null) => void = () => {}
 
@@ -136,8 +146,8 @@ export class RoomSession {
     })
     this.socket.binaryType = 'arraybuffer'
     this.socket.addEventListener('open', () => {
-      this.unanswered = 0
-      this.say({ type: 'hello', world: this.world, name: this.name, look: this.look })
+      this.unanswered = this.askedUntil = 0
+      this.say({ type: 'hello', world: this.world, name: this.name, look: this.look, edition })
     })
     this.socket.addEventListener('message', (event) => {
       if (typeof event.data === 'string') this.hear(JSON.parse(event.data))
@@ -145,6 +155,7 @@ export class RoomSession {
     })
     this.socket.addEventListener('close', (event) => {
       this.linked = false
+      this.gate?.release()
       this.show()
       const ending = endings[event.code]
       if (ending) this.end(ending)
@@ -152,15 +163,27 @@ export class RoomSession {
   }
 
   attach(engine: RoadEngine) {
+    this.there = -1
     this.friends?.dispose()
     this.friends = new Friends(engine, (at) => this.clock.seconds(at))
-    this.friends.contact = this.rules.contact
+    this.keepContact()
     this.friends.onFrame = (frame) => {
-      if (this.socket.readyState === WebSocket.OPEN) this.socket.send(frame)
+      if (this.there === this.turn && this.socket.readyState === WebSocket.OPEN)
+        this.socket.send(frame)
     }
     this.friends.welcome([...this.players.values()].map((player) => this.dressed(player)))
+    this.friends.moved = this.turn > 0
     engine.friends = this.friends
     this.engine = engine
+    engine.gate = this.gate = new LineUpGate(engine, {
+      clock: (at) => this.clock.seconds(at),
+      asking: () => this.linked && this.unanswered > 0 && performance.now() < this.askedUntil,
+      settled: () => this.linked && !this.unanswered && sameRoad(engine.settings, this.world),
+      ready: (turn) => this.arrived(turn),
+    })
+    this.gate.take(this.turn, this.seat, this.lineUp)
+    engine.canvas.ownerDocument.addEventListener('visibilitychange', this.hide)
+    this.hide()
     engine.setManualOnly(!this.rules.autodrive)
     engine.minimap.friends = this.friends.marks
   }
@@ -169,8 +192,12 @@ export class RoomSession {
     this.friends?.dispose()
     this.friends = null
     this.engine = null
+    engine.canvas.ownerDocument.removeEventListener('visibilitychange', this.hide)
+    this.gate?.release()
+    this.gate = null
     engine.setManualOnly(false)
     engine.friends = null
+    engine.gate = null
     engine.minimap.friends = []
   }
 
@@ -214,8 +241,11 @@ export class RoomSession {
     }
     const world = pick(settings, worldFields)
     if (same(world, this.world)) return
+    const crosses = !sameRoad(world, this.world) && this.players.size > 0
     this.world = world
-    if (this.say({ type: 'world', world })) this.unanswered++
+    if (!this.say({ type: 'world', world })) return
+    this.unanswered++
+    if (crosses) this.askedUntil = performance.now() + patience.answer
   }
 
   close() {
@@ -244,8 +274,10 @@ export class RoomSession {
     clearInterval(this.asking)
     for (let turn = 0; turn < clockPace.burst; turn++)
       setTimeout(() => this.ask(), turn * clockPace.gap)
+    let turn = 0
     this.asking = setInterval(() => {
-      if (this.players.size) this.ask()
+      const due = ++turn % clockPace.rare === 0 && this.players.size
+      if (due || this.gate?.waiting) this.ask()
     }, clockPace.every)
   }
 
@@ -257,18 +289,27 @@ export class RoomSession {
     if (!player) return
     player.state = passed.state
     this.friends?.receive(passed.seat, passed.state)
-    if (this.placing && [...this.players.values()].every(({ state }) => state)) this.place()
+    if (this.placing && [...this.players.values()].every(({ state }) => state)) this.settle()
   }
 
   private hear(message: FromRoom) {
     if (message.type === 'clock')
       return this.clock.hear(message.asked, message.room, performance.now())
+    if (message.type === 'lineUp') return this.place(message.turn, message.lineUp)
     if (message.type === 'world') {
+      const moved = message.turn !== this.turn
+      this.place(message.turn, message.lineUp)
       if (message.by === this.seat) this.unanswered = Math.max(0, this.unanswered - 1)
       if (this.unanswered) return
       const changed = this.adopt(message.world)
       const player = this.players.get(message.by)
-      if (player && changed.length) this.events.onNews(journeyNews(player.name, changed))
+      if (player && changed.length)
+        this.tellNews(
+          journeyNews(player.name, changed),
+          moved && message.lineUp ? newsHold.change : newsHold.usual,
+        )
+      if (moved && message.lineUp && message.by === this.seat)
+        this.tellNews('Changing the road for everyone', newsHold.change)
       return
     }
     if (message.type === 'welcome') this.welcome(message)
@@ -279,7 +320,7 @@ export class RoomSession {
       this.players.set(player.seat, { ...player, state: before?.state ?? null })
       this.redress(player)
       this.friends?.announce()
-      if (!before) this.events.onNews(`${player.name} joined`)
+      if (!before) this.tellNews(`${player.name} joined`)
     }
     if (message.type === 'look') {
       const player = this.players.get(message.seat)
@@ -289,7 +330,7 @@ export class RoomSession {
     }
     if (message.type === 'rules') {
       this.obey(message.rules)
-      if (this.host !== this.seat) this.events.onNews('The host changed the room')
+      if (this.host !== this.seat) this.tellNews('The host changed the room')
     }
     if (message.type === 'left') {
       const player = this.players.get(message.seat)
@@ -298,12 +339,54 @@ export class RoomSession {
       this.players.delete(message.seat)
       this.friends?.leave(message.seat)
       const handed = !hosted && this.host === this.seat ? '. You are the host now' : ''
-      if (player) this.events.onNews(`${player.name} left${handed}`)
+      if (player) this.tellNews(`${player.name} left${handed}`)
     }
     this.show()
   }
 
-  private welcome({ seat, host, world, rules, players }: Extract<FromRoom, { type: 'welcome' }>) {
+  private tellNews(words: string, hold: number = newsHold.usual) {
+    this.events.onNews(words, hold)
+  }
+
+  private place(turn: number, lineUp: LineUp | null) {
+    this.lineUp = lineUp
+    if (turn !== this.turn) {
+      this.turn = turn
+      for (const player of this.players.values()) player.state = null
+      this.friends?.forget()
+      this.keepContact()
+      this.hide()
+    }
+    this.gate?.take(turn, this.seat, lineUp)
+  }
+
+  private keepContact() {
+    if (this.friends) this.friends.contact = this.rules.contact && this.there === this.turn
+  }
+
+  private readonly hide = () => {
+    if (!this.engine?.canvas.ownerDocument.hidden) return
+    if (this.there !== this.turn) this.say({ type: 'ready', turn: this.turn })
+    else if (this.gate?.waiting) this.friends?.park()
+  }
+
+  private arrived(turn: number) {
+    this.there = turn
+    this.keepContact()
+    this.say({ type: 'ready', turn })
+    this.friends?.announce()
+    if (this.lineUp?.start !== null) return
+    setTimeout(() => {
+      const { lineUp } = this
+      if (this.turn !== turn || lineUp?.start !== null) return
+      const late = lineUp.cars.filter((car) => !car.ready)
+      const names = late.flatMap(({ seat }) => this.players.get(seat)?.name ?? [])
+      if (names.length) this.tellNews(waitingWords(names), newsHold.change)
+    }, patience.others)
+  }
+
+  private welcome(message: Extract<FromRoom, { type: 'welcome' }>) {
+    const { seat, host, world, rules, players, turn, lineUp } = message
     this.linked = true
     this.keepTime()
     this.seat = seat
@@ -312,15 +395,19 @@ export class RoomSession {
     this.players.clear()
     for (const player of players) this.players.set(player.seat, { ...player, state: null })
     this.friends?.welcome([...this.players.values()].map((player) => this.dressed(player)))
+    this.gate?.greet()
+    this.place(turn, lineUp)
     this.adopt(world)
-    if (players.length) this.placing = setTimeout(() => this.place(), patience.places)
-    else this.place()
+    if (players.length) this.placing = setTimeout(() => this.settle(), patience.places)
+    else this.settle()
   }
 
-  private place() {
+  private settle() {
     clearTimeout(this.placing)
     this.placing = undefined
-    const along = [...this.players.values()].flatMap(({ state }) => state?.s ?? [])
+    const seen = [...this.players.values()].flatMap(({ state }) => state?.s ?? [])
+    const pending = this.lineUp?.start === null ? this.lineUp.cars.map(({ s }) => s) : []
+    const along = seen.length ? seen : pending
     this.arrive({
       spot: along.length ? Math.max(0, Math.min(...along) - friendLayout.gap) : null,
     })
@@ -328,7 +415,7 @@ export class RoomSession {
 
   private obey(rules: RoomRules) {
     this.rules = rules
-    if (this.friends) this.friends.contact = rules.contact
+    this.keepContact()
     this.engine?.setManualOnly(!rules.autodrive)
   }
 
@@ -347,7 +434,7 @@ export class RoomSession {
   }
 
   private redress(player: Player) {
-    this.friends?.look(player.seat, player.name, this.dressed(player).look)
+    this.friends?.look(player.seat, player.name, this.dressed(player).look, player.current)
   }
 
   private show() {

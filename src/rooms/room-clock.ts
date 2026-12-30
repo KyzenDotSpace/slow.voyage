@@ -1,4 +1,4 @@
-export const clockPace = { burst: 6, gap: 120, every: 4000, kept: 12 } as const
+export const clockPace = { burst: 6, gap: 120, every: 1000, rare: 4, kept: 12 } as const
 export const clockSpan = 2 ** 31
 
 export class RoomClock {

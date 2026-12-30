@@ -11,7 +11,15 @@ import { contactPatch, contactShade, contactShadow } from './contact-shadow'
 import type { RoadEngine } from './engine'
 import { fitCar } from './engines'
 import type { RoadUser } from './following'
-import { type CrashCar, CrashLedger, clash, crashLaw, push, recoil } from './friend-crash'
+import {
+  type CrashCar,
+  CrashLedger,
+  clash,
+  contactBetween,
+  crashLaw,
+  push,
+  recoil,
+} from './friend-crash'
 import { FriendMotion } from './friend-motion'
 import { type FriendCall, friendMix, sounding } from './friend-sound'
 import { trafficMainBeam } from './high-beam'
@@ -33,6 +41,7 @@ import { styleWheels } from './wheel-styling'
 import { angleDifference, clamp, type Settings } from './world'
 
 export const friendLayout = {
+  clear: 0.5,
   every: { close: 1 / 30, near: 0.05, far: 0.2 },
   close: 40,
   near: 200,
@@ -84,7 +93,10 @@ const lookFields = [
 
 class FriendCar {
   readonly motion = new FriendMotion()
-  readonly ledger = new CrashLedger()
+  ledger = new CrashLedger()
+  solid = false
+  fresh = false
+  current = true
   readonly shade = contactShadow()
   readonly tag = document.createElement('span')
   readonly user: FriendUser = {
@@ -150,6 +162,16 @@ class FriendCar {
   get present() {
     return this.motion.known && !this.motion.away
   }
+
+  forget() {
+    this.motion.forget()
+    this.ledger = new CrashLedger()
+    this.part()
+  }
+
+  part() {
+    this.solid = this.fresh = false
+  }
 }
 
 export class Friends {
@@ -164,6 +186,7 @@ export class Friends {
   readonly marks: { x: number; s: number; color: string }[] = []
   onFrame: ((frame: Uint8Array<ArrayBuffer>) => void) | null = null
   contact = true
+  moved = false
   private readonly cars = new Map<number, FriendCar>()
   private readonly tags = document.createElement('div')
   private readonly users: FriendUser[] = []
@@ -188,11 +211,26 @@ export class Friends {
   welcome(players: readonly (Omit<Player, 'look'> & { look: Settings; state: CarState | null })[]) {
     for (const seat of [...this.cars.keys()])
       if (!players.some((player) => player.seat === seat)) this.leave(seat)
-    for (const { seat, name, look, state } of players) {
-      this.look(seat, name, look)
+    for (const { seat, name, look, current, state } of players) {
+      this.look(seat, name, look, current)
       if (state) this.receive(seat, state)
     }
     this.announce()
+  }
+
+  forget() {
+    this.moved = true
+    for (const car of this.cars.values()) car.forget()
+    this.announce()
+  }
+
+  park() {
+    const now = this.clock()
+    if (now === null) return
+    this.flags |= carFlags.held
+    for (const car of this.cars.values()) car.part()
+    this.sent = null
+    this.send(now)
   }
 
   announce() {
@@ -207,7 +245,7 @@ export class Friends {
     return { ahead: s - this.engine.physics.s, speed }
   }
 
-  look(seat: number, name: string, settings: Settings) {
+  look(seat: number, name: string, settings: Settings, current: boolean) {
     let car = this.cars.get(seat)
     const before = car?.settings
     if (!car) {
@@ -216,6 +254,7 @@ export class Friends {
       this.group.add(car.shade)
       this.tags.append(car.tag)
     }
+    car.current = current
     car.name = car.tag.textContent = name
     car.settings = settings
     car.tag.style.setProperty('--paint', settings.color)
@@ -247,7 +286,7 @@ export class Friends {
     const mass = vehicleMetrics[this.engine.settings.vehicle].mass
     const centre = (footprint.front - footprint.rear) / 2
     for (const car of this.cars.values()) {
-      if (!car.present) continue
+      if (!car.present || !this.shares(car)) continue
       const { user } = car
       const [sin, cos] = [Math.sin(user.yaw), Math.cos(user.yaw)]
       user.x += (cos * user.lateralSpeed - sin * user.speed) * step
@@ -263,6 +302,12 @@ export class Friends {
         yawRate: body.yawRate,
         halfLength: (footprint.front + footprint.rear) / 2,
         halfWidth: footprint.halfWidth,
+      }
+      if (!car.solid) {
+        mine.halfLength += friendLayout.clear
+        mine.halfWidth += friendLayout.clear
+        car.solid = car.fresh && !this.yields(car) && !contactBetween(mine, user)
+        continue
       }
       const hit = clash(mine, user, mass, theirMass)
       if (!hit) continue
@@ -288,7 +333,7 @@ export class Friends {
     const { physics } = this.engine
     const car = this.cars.get(seat)
     const now = this.clock()
-    if (!this.contact || !car?.present || now === null) return
+    if (!this.contact || !car?.present || !car.solid || !this.shares(car) || now === null) return
     if (Math.hypot(car.user.x - physics.x, car.user.along - physics.s) > crashLaw.reach * 2) return
     const rest = car.ledger.hear(shock, now)
     if (!rest) return
@@ -308,6 +353,14 @@ export class Friends {
       size,
       theirMass,
     )
+  }
+
+  private yields(car: FriendCar) {
+    return (this.flags & carFlags.held) !== 0 || car.has('held')
+  }
+
+  private shares(car: FriendCar) {
+    return car.current || !this.moved
   }
 
   private jolt(
@@ -375,7 +428,9 @@ export class Friends {
     if (flags !== this.flags) this.wait = 0
     this.flags = flags
     for (const car of this.cars.values()) {
+      if (this.yields(car)) car.solid = false
       this.place(car, dt, now)
+      car.fresh = car.present
       this.scrub(car, dt, seconds)
     }
     this.group.updateMatrixWorld(true)

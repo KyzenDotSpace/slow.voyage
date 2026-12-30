@@ -17,12 +17,19 @@ const rules = z.object({
 })
 
 const message = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('hello'), world: choices, name, look: choices }),
+  z.object({
+    type: z.literal('hello'),
+    world: choices,
+    name,
+    look: choices,
+    edition: z.number().int().optional(),
+  }),
   z.object({ type: z.literal('world'), world: choices }),
   z.object({ type: z.literal('look'), name, look: choices }),
   z.object({ type: z.literal('rules'), rules }),
   z.object({ type: z.literal('remove'), seat: z.number().int() }),
   z.object({ type: z.literal('clock'), asked: z.number() }),
+  z.object({ type: z.literal('ready'), turn: z.number().int() }),
 ])
 
 export function readMessage(raw: string): ToRoom | null {

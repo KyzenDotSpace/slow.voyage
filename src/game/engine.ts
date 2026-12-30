@@ -375,6 +375,7 @@ export class RoadEngine {
   cast: Cast | null = null
   traffic: Traffic | null = null
   friends: Friends | null = null
+  gate: { waiting: boolean; open(seconds: number): number } | null = null
   trafficFetched: Promise<unknown> | null = null
   trafficAsked = false
   private bodyArrived = () => {}
@@ -1727,6 +1728,15 @@ export class RoadEngine {
     this.ultra?.shutter.rebase(shift)
     this.cinema?.shutter.rebase(shift)
   }
+  get roadDrawn() {
+    const { tiles, rebuilding } = this.terrain
+    const here = Math.floor(this.physics.s / groundLayout.tileLength)
+    return (
+      this.rendered &&
+      (!this.software || !rebuilding) &&
+      [here, here + 1].every((tile) => tiles.has(tile))
+    )
+  }
   travelTo(s: number) {
     this.physics.reset(s, this.physics.drivingOffset)
     this.physics.wall = this.frontier.restart(s)
@@ -2543,6 +2553,7 @@ export class RoadEngine {
       horn: this.audio.hornHeld && this.started && !this.paused,
       boost: this.physics.boosting,
       reverse: gear < 0 && !neutral,
+      held: this.controlsBlocked && !this.moving,
     }
     return (Object.keys(carFlags) as (keyof typeof carFlags)[]).reduce(
       (flags, name) => flags | (states[name] ? carFlags[name] : 0),
@@ -2845,6 +2856,7 @@ export class RoadEngine {
       settled &&
       this.rendered &&
       !this.redraw &&
+      !this.gate?.waiting &&
       !this.terrain.rebuilding &&
       !this.workshop.session.active &&
       !this.photo &&
@@ -2935,10 +2947,11 @@ export class RoadEngine {
     this.inputHeld = held
     let input = controls
     let simulated = 0
+    const free = Math.min(elapsed, this.gate?.open(time / 1000) ?? elapsed)
     if (this.moving) {
       simulated =
         this.simulation.step *
-        this.simulation.advance(elapsed, (step) => {
+        this.simulation.advance(free, (step) => {
           const body = this.physics
           const held = this.held
           held.x = body.x
