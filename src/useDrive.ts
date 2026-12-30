@@ -273,7 +273,7 @@ export function useDrive() {
         if (room.current === session) setRoomView(view)
       },
       onWorld: (world) => handlers.current.applySettings(world),
-      onNews: (words) => announce(words),
+      onNews: announce,
       onEnd: (words) => {
         if (room.current !== session) return
         handlers.current.leaveRoom()

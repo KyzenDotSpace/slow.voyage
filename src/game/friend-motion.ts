@@ -65,6 +65,11 @@ export class FriendMotion {
     return (this.flags & carFlags.away) !== 0
   }
 
+  forget() {
+    this.latest = this.shove = null
+    this.fresh = true
+  }
+
   receive(state: CarState, now: number) {
     this.latest = state
     this.flags = state.flags

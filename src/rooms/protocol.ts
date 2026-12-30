@@ -67,15 +67,32 @@ export interface Player {
   seat: number
   name: string
   look: Choices
+  current: boolean
+}
+
+export const edition = 1
+export const roadFields = ['landscape', 'seed', 'roadMode', 'roadWidth'] as const
+
+type Road = Partial<Record<(typeof roadFields)[number], Choice>>
+
+export function sameRoad(one: Road, other: Road) {
+  return roadFields.every((field) => one[field] === other[field])
+}
+
+export interface LineUp {
+  gap: number
+  cars: { seat: number; s: number; ready: boolean }[]
+  start: number | null
 }
 
 export type ToRoom =
-  | { type: 'hello'; world: Choices; name: string; look: Choices }
+  | { type: 'hello'; world: Choices; name: string; look: Choices; edition?: number }
   | { type: 'world'; world: Choices }
   | { type: 'look'; name: string; look: Choices }
   | { type: 'rules'; rules: RoomRules }
   | { type: 'remove'; seat: number }
   | { type: 'clock'; asked: number }
+  | { type: 'ready'; turn: number }
 
 export type FromRoom =
   | {
@@ -85,8 +102,11 @@ export type FromRoom =
       world: Choices
       rules: RoomRules
       players: Player[]
+      turn: number
+      lineUp: LineUp | null
     }
-  | { type: 'world'; by: number; world: Choices }
+  | { type: 'world'; by: number; world: Choices; turn: number; lineUp: LineUp | null }
+  | { type: 'lineUp'; turn: number; lineUp: LineUp }
   | { type: 'joined'; host: number; player: Player }
   | { type: 'look'; seat: number; name: string; look: Choices }
   | { type: 'rules'; rules: RoomRules }

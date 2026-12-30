@@ -1,5 +1,5 @@
 import { type Connection, Server, type WSMessage } from 'partyserver'
-import { carFrameBytes, passFrame } from '../src/rooms/car-frame'
+import { carFrameBytes, frameAlong, passFrame } from '../src/rooms/car-frame'
 import { hitFrameBytes } from '../src/rooms/hit-frame'
 import {
   type Choices,
@@ -8,13 +8,15 @@ import {
   type RoomRules,
   roomClosings,
   roomLimits,
+  sameRoad,
   type ToRoom,
   usualRules,
 } from '../src/rooms/protocol'
 import { clockSpan } from '../src/rooms/room-clock'
+import { changeCar, type LineUpRecord, lineUpView, newLineUp, settleLineUp } from './line-up'
 import { readMessage } from './messages'
 
-type Seat = Player & { since: number }
+type Seat = Omit<Player, 'current'> & { since: number; turn: number | null; s: number | null }
 type Link = Connection<Seat>
 
 interface RoomRecord {
@@ -23,6 +25,8 @@ interface RoomRecord {
   founder: string
   known: string[]
   removed: string[]
+  turn: number
+  lineUp: LineUpRecord | null
 }
 
 interface Pace {
@@ -35,7 +39,13 @@ export interface Env extends Cloudflare.Env {
 }
 
 const seatOf = (link: Link) => link.state as Seat | null
-const player = ({ seat, name, look }: Seat): Player => ({ seat, name, look })
+const player = ({ seat, name, look, turn }: Seat): Player => ({
+  seat,
+  name,
+  look,
+  current: turn !== null,
+})
+const unseen = -1
 
 export class Room extends Server<Env> {
   static override options = { hibernate: true }
@@ -43,7 +53,10 @@ export class Room extends Server<Env> {
   private record: RoomRecord | null = null
 
   override async onStart() {
-    this.record = (await this.ctx.storage.get<RoomRecord>('room')) ?? null
+    const record = await this.ctx.storage.get<RoomRecord>('room')
+    this.record = record
+      ? { ...record, turn: record.turn ?? 0, lineUp: record.lineUp ?? null }
+      : null
   }
 
   override async onConnect() {
@@ -52,6 +65,7 @@ export class Room extends Server<Env> {
 
   override onMessage(link: Link, raw: WSMessage) {
     if (this.floods(link)) return link.close(roomClosings.flooding, 'Too many messages')
+    this.settle()
     if (typeof raw !== 'string') return this.pass(link, raw)
     const message = readMessage(raw)
     if (message?.type === 'clock')
@@ -84,11 +98,15 @@ export class Room extends Server<Env> {
   private pass(link: Link, raw: ArrayBuffer | ArrayBufferView) {
     const seat = seatOf(link)
     if (!seat || (raw.byteLength !== carFrameBytes && raw.byteLength !== hitFrameBytes)) return
+    if (seat.turn !== null && seat.turn !== this.record?.turn) return
     const frame =
       raw instanceof ArrayBuffer
         ? new Uint8Array(raw)
         : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
-    if (frame.byteLength === carFrameBytes) return this.send(passFrame(seat.seat, frame), link)
+    if (frame.byteLength === carFrameBytes) {
+      link.setState({ ...seat, s: frameAlong(frame) })
+      return this.send(passFrame(seat.seat, frame), link)
+    }
     const target = this.seated().find((other) => seatOf(other)?.seat === frame[0])
     if (!target || target === link) return
     const hit = frame.slice()
@@ -104,14 +122,17 @@ export class Room extends Server<Env> {
       link.setState({ ...seat, name, look })
       return this.tell({ type: 'look', seat: seat.seat, name, look }, link)
     }
+    if (message.type === 'ready') {
+      if (message.turn !== record.turn) return
+      link.setState({ ...seat, turn: message.turn })
+      return this.arrange((lineUp) => changeCar(lineUp, link.id, { ready: true }))
+    }
     const hosting = this.host() === seat.seat
     if (message.type === 'world') {
-      if (!hosting && record.rules.journey === 'host')
-        return link.send(
-          JSON.stringify({ type: 'world', by: seat.seat, world: record.world } satisfies FromRoom),
-        )
-      this.keep({ ...record, world: message.world })
-      return this.tell({ type: 'world', by: seat.seat, world: message.world })
+      const allowed = hosting || record.rules.journey === 'everyone'
+      if (allowed) this.travel(record, message.world)
+      const words = this.worldWords(seat.seat)
+      return allowed ? this.tell(words) : link.send(JSON.stringify(words))
     }
     if (!hosting) return
     if (message.type === 'rules') {
@@ -128,10 +149,44 @@ export class Room extends Server<Env> {
       target.setState(null)
       target.close(roomClosings.removed, 'Removed by the host')
       this.tell({ type: 'left', host: this.host(), seat: message.seat })
+      this.arrange((lineUp) => changeCar(lineUp, target.id, { gone: true }))
     }
   }
 
-  private seat(link: Link, { world, name, look }: Extract<ToRoom, { type: 'hello' }>) {
+  private worldWords(by: number): FromRoom {
+    const { world = {}, turn = 0, lineUp = null } = this.record ?? {}
+    return { type: 'world', by, world, turn, lineUp: lineUp && lineUpView(lineUp) }
+  }
+
+  private travel(record: RoomRecord, world: Choices) {
+    if (sameRoad(world, record.world)) return this.keep({ ...record, world })
+    const settled = this.seated().flatMap((link) => {
+      const seat = seatOf(link)
+      return seat && seat.turn !== null && seat.s !== null
+        ? [{ id: link.id, ...seat, s: seat.s }]
+        : []
+    })
+    const long = settled.some(({ look }) => look.vehicle === 'bus')
+    const lineUp = newLineUp(settled, long, Date.now())
+    this.keep({ ...record, world, turn: record.turn + 1, lineUp })
+  }
+
+  private settle() {
+    const { record } = this
+    if (record?.lineUp?.start === null) this.arrange((lineUp) => lineUp)
+  }
+
+  private arrange(change: (lineUp: LineUpRecord) => LineUpRecord) {
+    const { record } = this
+    if (!record?.lineUp) return
+    const lineUp = settleLineUp(change(record.lineUp), Date.now())
+    if (lineUp === record.lineUp) return
+    this.keep({ ...record, lineUp })
+    this.tell({ type: 'lineUp', turn: record.turn, lineUp: lineUpView(lineUp) })
+  }
+
+  private seat(link: Link, hello: Extract<ToRoom, { type: 'hello' }>) {
+    const { world, name, look, edition } = hello
     if (seatOf(link)) return
     const { id } = link
     const { rules, known, removed, ...rest } = this.record ?? {
@@ -140,6 +195,8 @@ export class Room extends Server<Env> {
       founder: id,
       known: [],
       removed: [],
+      turn: 0,
+      lineUp: null,
     }
     if (removed.includes(id)) return link.close(roomClosings.removed, 'Removed by the host')
     const seated = this.seated()
@@ -157,6 +214,8 @@ export class Room extends Server<Env> {
     const seat: Seat = {
       seat: earlier?.seat ?? free,
       since: earlier?.since ?? Date.now(),
+      turn: edition === undefined ? null : unseen,
+      s: null,
       name,
       look,
     }
@@ -166,6 +225,8 @@ export class Room extends Server<Env> {
       rules,
       removed,
       known: [...known.filter((other) => other !== id), id].slice(-roomLimits.remembered),
+      lineUp:
+        rest.lineUp && changeCar(rest.lineUp, id, { seat: seat.seat, ready: false, gone: false }),
     }
     this.keep(record)
     const host = this.host()
@@ -176,6 +237,8 @@ export class Room extends Server<Env> {
       world: record.world,
       rules,
       players: others.map(player),
+      turn: record.turn,
+      lineUp: record.lineUp && lineUpView(record.lineUp),
     }
     link.send(JSON.stringify(welcome))
     this.tell({ type: 'joined', host, player: player(seat) }, link)
@@ -186,6 +249,7 @@ export class Room extends Server<Env> {
     if (seat) {
       link.setState(null)
       this.tell({ type: 'left', host: this.host(), seat: seat.seat }, link)
+      this.arrange((lineUp) => changeCar(lineUp, link.id, { gone: true }))
     }
     if (![...this.getConnections()].some((other) => other !== link))
       await this.ctx.storage.setAlarm(Date.now() + roomLimits.emptyMinutes * 60000)
