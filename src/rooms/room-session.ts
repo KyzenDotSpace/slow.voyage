@@ -118,6 +118,7 @@ export interface Arrival {
 }
 
 const patience = { room: 6000, places: 1200, others: 2500, answer: 2000 } as const
+export const comebacks = { pauses: [1000, 4000, 10000], calm: 60000 } as const
 const newsHold = { usual: 2800, change: 6000 } as const
 const resultHold = 15000
 
@@ -159,6 +160,9 @@ export class RoomSession {
   private count: Count | null = null
   private order: readonly number[] = []
   private placing: ReturnType<typeof setTimeout> | undefined
+  private returning: ReturnType<typeof setTimeout> | undefined
+  private left = false
+  private thrown = { times: 0, at: Number.NEGATIVE_INFINITY }
   private arrive: (arrival: Arrival | null) => void = () => {}
 
   constructor(
@@ -184,6 +188,7 @@ export class RoomSession {
       room: code,
       id: driverKey(code),
       maxEnqueuedMessages: 0,
+      shouldReconnectOnClose: ({ code }) => code !== roomClosings.flooding,
     })
     this.socket.binaryType = 'arraybuffer'
     this.socket.addEventListener('open', () => {
@@ -198,6 +203,8 @@ export class RoomSession {
       this.linked = false
       this.gate?.release()
       this.show()
+      if (this.left) return
+      if (event.code === roomClosings.flooding && this.comeBack()) return
       const ending = endings[event.code]
       if (ending) this.end(ending)
     })
@@ -357,11 +364,23 @@ export class RoomSession {
   }
 
   close() {
+    this.left = true
     clearTimeout(this.placing)
+    clearTimeout(this.returning)
     clearInterval(this.asking)
     clearTimeout(this.closing)
     this.arrive(null)
     this.socket.close()
+  }
+
+  private comeBack() {
+    const now = performance.now()
+    const times = now - this.thrown.at < comebacks.calm ? this.thrown.times : 0
+    const pause = comebacks.pauses[times]
+    if (pause === undefined) return false
+    this.thrown = { times: times + 1, at: now }
+    this.returning = setTimeout(() => this.socket.reconnect(), pause)
+    return true
   }
 
   private end(words: string) {
