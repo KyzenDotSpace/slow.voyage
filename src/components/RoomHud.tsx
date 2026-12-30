@@ -1,0 +1,157 @@
+import { Crown } from 'lucide-react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import type { Settings } from '../game/world'
+import { clockWords, type Race, shownRows } from '../rooms/race'
+import type { Board, BoardRow, RoomView } from '../rooms/room-session'
+import { gapWords } from '../rooms/room-words'
+import Face from './Face'
+import type { RoomControls } from './RoomSection'
+
+const boardEvery = 250
+const beside = 10
+const goneColor = '#6b7270'
+
+function rowWords(row: BoardRow, left: number | null, units: Settings['units']) {
+  if (row.time !== null) return clockWords(row.time)
+  if (row.me) return left === null ? '' : `${gapWords(left, units)} left`
+  if (row.away) return 'Away'
+  return Math.abs(row.ahead) < beside ? 'Beside' : gapWords(row.ahead, units)
+}
+
+function Standings({
+  room,
+  leader,
+  units,
+}: {
+  room: RoomControls
+  leader: number | null
+  units: Settings['units']
+}) {
+  const [board, setBoard] = useState<Board | null>(room.board)
+  const [folded, setFolded] = useState(false)
+  const read = useRef(room.board)
+  read.current = room.board
+  useEffect(() => {
+    const timer = setInterval(() => setBoard(read.current()), boardEvery)
+    return () => clearInterval(timer)
+  }, [])
+  if (!board || board.rows.length < 2) return null
+  const { rows, left } = board
+  const mine = rows.findIndex((row) => row.me)
+  return (
+    <button
+      type="button"
+      className="standings"
+      aria-expanded={!folded}
+      aria-label={folded ? 'Show the standings' : 'Fold the standings'}
+      onClick={() => setFolded(!folded)}
+    >
+      {folded ? (
+        <span>{mine < 0 ? `${rows.length} racing` : `${mine + 1} of ${rows.length}`}</span>
+      ) : (
+        shownRows(rows.length, mine).map((index) => {
+          const row = rows[index]
+          if (!row) return null
+          return (
+            <span key={row.seat} className="standings-row" data-me={row.me}>
+              <small>{index + 1}</small>
+              <Face name={row.name} twin={row.twin} color={row.color} />
+              <b>{row.name}</b>
+              {row.seat === leader && <Crown />}
+              <em>{rowWords(row, left, units)}</em>
+            </span>
+          )
+        })
+      )}
+    </button>
+  )
+}
+
+function Result({
+  race,
+  room,
+  view,
+  color,
+}: {
+  race: Race
+  room: RoomControls
+  view: RoomView
+  color: string
+}) {
+  const close = useRef(room.closeResult)
+  close.current = room.closeResult
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (event.code !== 'Escape') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      close.current()
+    }
+    window.addEventListener('keydown', press, true)
+    return () => window.removeEventListener('keydown', press, true)
+  }, [])
+  const colorOf = (seat: number) =>
+    seat === view.seat
+      ? color
+      : (view.drivers.find((driver) => driver.seat === seat)?.color ?? goneColor)
+  const near = shownRows(
+    race.runners.length,
+    race.runners.findIndex(({ seat }) => seat === view.seat),
+  )
+  const winners = race.runners.filter((runner) => runner.place === 1).map(({ name }) => name)
+  return (
+    <section className="race-result" aria-label="Result of the race">
+      <button type="button" className="race-places" onClick={room.closeResult}>
+        <strong>{winners.length ? `${winners.join(' and ')} won` : 'Nobody finished'}</strong>
+        {race.runners.map((runner, index) => (
+          <span
+            key={`${runner.seat} ${runner.name}`}
+            data-me={runner.seat === view.seat}
+            data-far={!near.includes(index)}
+          >
+            <small>{runner.place ?? ''}</small>
+            <Face name={runner.name} twin={runner.twin} color={colorOf(runner.seat)} />
+            <b>{runner.name}</b>
+            <em>{runner.time === null ? 'Not finished' : clockWords(runner.time)}</em>
+          </span>
+        ))}
+      </button>
+      {view.host && (
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => room.startRace(race.length)}
+        >
+          Again
+        </button>
+      )}
+    </section>
+  )
+}
+
+export default function RoomHud({
+  room,
+  view,
+  units,
+  color,
+}: {
+  room: RoomControls
+  view: RoomView
+  color: string
+  units: Settings['units']
+}) {
+  const { race, count, result, leader } = view
+  return (
+    <>
+      {!result && <Standings room={room} leader={leader} units={units} />}
+      {count !== null && (
+        <div className="callouts race-count" role="status">
+          <p key={count} className="callout" style={{ '--hold': '1s' } as CSSProperties}>
+            <b>{count || 'Go'}</b>
+          </p>
+        </div>
+      )}
+      {result && race && <Result race={race} room={room} view={view} color={color} />}
+    </>
+  )
+}

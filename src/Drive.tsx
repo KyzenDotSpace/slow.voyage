@@ -25,7 +25,7 @@ import {
   Warehouse,
   Zap,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { BoostButton, Gauge, MouseBar, PlaceCard, Trip } from './components/Dashboard'
 import { GaragePanel } from './components/GaragePanel'
 import { Help } from './components/Help'
@@ -45,6 +45,8 @@ import { vehicleNames } from './game/vehicles'
 import type { Vehicle } from './game/world'
 import { companyWords } from './rooms/room-words'
 import { useDrive } from './useDrive'
+
+const RoomHud = lazy(() => import('./components/RoomHud'))
 
 const vehicleIcons: Record<Vehicle, typeof Car> = {
   touring: Car,
@@ -561,6 +563,11 @@ export function Drive() {
         </Modal>
       )}
       {started && settings.callouts && <CalloutBanner callouts={callouts} />}
+      {started && room.view && (room.view.drivers.length > 0 || room.view.result) && (
+        <Suspense>
+          <RoomHud room={room} view={room.view} units={settings.units} color={settings.color} />
+        </Suspense>
+      )}
       <HudCards />
     </main>
   )

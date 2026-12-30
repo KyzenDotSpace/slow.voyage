@@ -121,7 +121,8 @@ export function useDrive() {
   }
   const choose = (changes: Partial<Settings>) => {
     const allowed = room.current?.permit(changes) ?? changes
-    if (allowed !== changes) announce('Only the host picks the journey here')
+    if (allowed !== changes)
+      announce(room.current?.racing ? 'Not during a race' : 'Only the host picks the journey here')
     applySettings(allowed)
   }
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -145,7 +146,7 @@ export function useDrive() {
     const history = vehicleHistory.current
     history.settle(rosterKey(settingsRef.current))
     const entry = direction < 0 ? history.back() : history.forward(vehicleRoster, Math.random())
-    if (entry) applySettings(entry.patch)
+    if (entry) choose(entry.patch)
   }
   const start = (auto = false) => {
     const instance = engine.current
@@ -173,7 +174,12 @@ export function useDrive() {
     update('autodriveMode', next)
   }
   const cycleDriveMode = () => update('driveMode', nextDriveMode(settingsRef.current.driveMode))
-  const refuseAuto = () => announce('The host turned autodrive off in this room')
+  const refuseAuto = () =>
+    announce(
+      room.current?.racing
+        ? 'No autodrive during a race'
+        : 'The host turned autodrive off in this room',
+    )
   const teachStall = () => teach('stall', 'Engine stalled. Press I to restart')
   const adjustCruise = (direction: number) => {
     const speed = adjustCruiseSpeed(
@@ -212,7 +218,17 @@ export function useDrive() {
     update('volume', next)
     engine.current?.audio.start(next)
   }
+  const answerCall = () => {
+    const instance = engine.current
+    if (!instance) return
+    if (instance.paused) instance.setPaused(false)
+    if (instance.photo) instance.setPhoto(false)
+    if (!instance.started) start()
+    setPanel(false)
+    setHelp(false)
+  }
   const enterGarage = () => {
+    if (room.current?.racing) return announce('Not during a race')
     if (engine.current?.enterGarage()) {
       setPanel(false)
       setHelp(false)
@@ -274,6 +290,7 @@ export function useDrive() {
       },
       onWorld: (world) => handlers.current.applySettings(world),
       onNews: announce,
+      onCall: () => handlers.current.answerCall(),
       onEnd: (words) => {
         if (room.current !== session) return
         handlers.current.leaveRoom()
@@ -354,7 +371,7 @@ export function useDrive() {
   const catchUp = (seat: number) => {
     const instance = engine.current
     const standing = room.current?.standing(seat)
-    if (!instance || !standing) return
+    if (!instance || !standing || room.current?.racing) return
     instance.travelTo(Math.max(0, instance.physics.s + standing.ahead - catchUpGap))
     setPanel(false)
   }
@@ -384,6 +401,7 @@ export function useDrive() {
     cycleJourney,
     cycleVehicle,
     update,
+    answerCall,
     enterGarage,
     leaveGarage,
     skipGarage,
@@ -409,6 +427,7 @@ export function useDrive() {
     cycleJourney,
     cycleVehicle,
     update,
+    answerCall,
     enterGarage,
     leaveGarage,
     skipGarage,
@@ -675,6 +694,12 @@ export function useDrive() {
     catchUp,
     rule: (change) => room.current?.rule(change),
     remove: (seat) => room.current?.remove(seat),
+    board: () => room.current?.board() ?? null,
+    startRace: (length) => room.current?.startRace(length),
+    stopRace: () => room.current?.stopRace(),
+    gather: () => room.current?.gather(),
+    handOver: (seat) => room.current?.handOver(seat),
+    closeResult: () => room.current?.closeResult(),
   }
   return {
     room: roomControls,

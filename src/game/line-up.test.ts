@@ -6,6 +6,7 @@ import { clearRoad, LineUpGate, linedUp, lineUpLook } from './line-up'
 import { defaults, World } from './world'
 
 const plan = (places: readonly number[], start: number | null = null): LineUp => ({
+  grid: false,
   gap: 14,
   cars: places.map((s, index) => ({ seat: index + 1, s, ready: false })),
   start,
@@ -39,10 +40,11 @@ test('nobody is set down in a tunnel or on a bridge', () => {
 
 function gated() {
   const log: string[] = []
-  const state = { now: 100, asking: false, settled: true, drawn: true, s: 1000 }
+  const state = { now: 100 as number | null, asking: false, settled: true, drawn: true, s: 1000 }
   const engine = {
     world: new World({ ...defaults, seed: 918 }),
     physics: { s: 1000 },
+    workshop: { session: { active: false } },
     rendered: true,
     get roadDrawn() {
       return state.drawn
@@ -91,6 +93,17 @@ test('whoever changes the road is held from that moment until the room has answe
   state.asking = false
   expect(gate.open(0)).toBe(0)
   expect(log).toEqual(['faded', 'placed', 'ready 1'])
+})
+
+test('a page that does not know the time yet is not put back to a start that was given', () => {
+  const { gate, state, log } = gated()
+  state.now = null
+  gate.take(1, 1, plan([1000, 1010], 40))
+  expect(gate.waiting).toBe(false)
+  expect(gate.open(0)).toBe(Number.POSITIVE_INFINITY)
+  expect(log).toEqual(['ready 1'])
+  gate.take(2, 1, plan([1000, 1010]))
+  expect(gate.waiting).toBe(true)
 })
 
 test('a page that is not part of the line only says when its road is there', () => {

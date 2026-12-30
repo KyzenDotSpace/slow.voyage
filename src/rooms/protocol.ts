@@ -1,3 +1,5 @@
+import type { Race, RaceLength, Score } from './race'
+
 export const roomLimits = {
   name: 16,
   text: 64,
@@ -67,11 +69,12 @@ export const usualRules: RoomRules = {
 export interface Player {
   seat: number
   name: string
+  twin: number
   look: Choices
   current: boolean
 }
 
-export const edition = 1
+export const edition = 2
 export const roadFields = ['landscape', 'seed', 'roadMode', 'roadWidth'] as const
 
 type Road = Partial<Record<(typeof roadFields)[number], Choice>>
@@ -81,6 +84,7 @@ export function sameRoad(one: Road, other: Road) {
 }
 
 export interface LineUp {
+  grid: boolean
   gap: number
   cars: { seat: number; s: number; ready: boolean }[]
   start: number | null
@@ -94,22 +98,34 @@ export type ToRoom =
   | { type: 'remove'; seat: number }
   | { type: 'clock'; asked: number }
   | { type: 'ready'; turn: number }
+  | { type: 'race'; length: RaceLength }
+  | { type: 'finish'; time: number }
+  | { type: 'stop' }
+  | { type: 'gather' }
+  | { type: 'host'; seat: number }
+
+export type RaceOff = 'stopped' | 'few'
 
 export type FromRoom =
   | {
       type: 'welcome'
       seat: number
+      twin: number
       host: number
       world: Choices
       rules: RoomRules
       players: Player[]
       turn: number
       lineUp: LineUp | null
+      race: Race | null
+      scores: Score[]
     }
   | { type: 'world'; by: number; world: Choices; turn: number; lineUp: LineUp | null }
   | { type: 'lineUp'; turn: number; lineUp: LineUp }
+  | { type: 'race'; race: Race | null; scores: Score[]; off?: RaceOff }
+  | { type: 'host'; host: number }
   | { type: 'joined'; host: number; player: Player }
-  | { type: 'look'; seat: number; name: string; look: Choices }
+  | { type: 'look'; seat: number; name: string; twin: number; look: Choices }
   | { type: 'rules'; rules: RoomRules }
   | { type: 'left'; host: number; seat: number }
   | { type: 'clock'; asked: number; room: number }

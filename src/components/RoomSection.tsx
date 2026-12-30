@@ -1,5 +1,5 @@
-import { FastForward, Link2, LogOut, UserMinus, Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { FastForward, Link2, LogOut, UserCheck, UserMinus, Users } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Settings } from '../game/world'
 import { cleanName } from '../rooms/driver-name'
 import {
@@ -9,8 +9,10 @@ import {
   roomLimits,
   roomSizes,
 } from '../rooms/protocol'
-import type { RoomView } from '../rooms/room-session'
+import { type RaceLength, raceLengths } from '../rooms/race'
+import type { Board, RoomView } from '../rooms/room-session'
 import { standingWords } from '../rooms/room-words'
+import type { FaceProps } from './Face'
 import { IconButton } from './IconButton'
 import { NameForm } from './NameForm'
 
@@ -26,9 +28,24 @@ export interface RoomControls {
   catchUp: (seat: number) => void
   rule: (change: Partial<RoomRules>) => void
   remove: (seat: number) => void
+  board: () => Board | null
+  startRace: (length: RaceLength) => void
+  stopRace: () => void
+  gather: () => void
+  handOver: (seat: number) => void
+  closeResult: () => void
 }
 
 const liveEvery = 500
+const Face = lazy(() => import('./Face'))
+
+function DriverFace(face: FaceProps) {
+  return (
+    <Suspense fallback={<i className="face" style={{ background: face.color }} />}>
+      <Face {...face} />
+    </Suspense>
+  )
+}
 
 function Standing({
   room,
@@ -46,6 +63,42 @@ function Standing({
   }, [])
   const standing = room.standing(seat)
   return <small>{standing ? standingWords(standing.ahead, standing.speed, units) : 'Away'}</small>
+}
+
+function RaceChoices({ room, racing }: { room: RoomControls; racing: boolean }) {
+  const [length, setLength] = useState<RaceLength>(raceLengths[0])
+  if (racing)
+    return (
+      <button type="button" className="secondary-button" onClick={room.stopRace}>
+        Stop the race
+      </button>
+    )
+  return (
+    <>
+      <h4>Race</h4>
+      <div className="room-race">
+        <div className="segmented">
+          {raceLengths.map((choice) => (
+            <button
+              type="button"
+              key={choice}
+              className={length === choice ? 'selected' : ''}
+              aria-pressed={length === choice}
+              onClick={() => setLength(choice)}
+            >
+              {choice} km
+            </button>
+          ))}
+        </div>
+        <button type="button" className="secondary-button" onClick={() => room.startRace(length)}>
+          Start
+        </button>
+      </div>
+      <button type="button" className="secondary-button" onClick={room.gather}>
+        Bring everyone to me
+      </button>
+    </>
+  )
 }
 
 function HostChoices({ rules, rule }: { rules: RoomRules; rule: RoomControls['rule'] }) {
@@ -170,7 +223,7 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
       </p>
       <ul className="room-drivers">
         <li>
-          <i style={{ background: settings.color }} />
+          <DriverFace name={view.name} twin={view.twin} color={settings.color} />
           <input
             key={view.name}
             aria-label="Your name"
@@ -191,18 +244,28 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
         </li>
         {view.drivers.map((driver) => (
           <li key={driver.seat}>
-            <i style={{ background: driver.color }} />
+            <DriverFace name={driver.name} twin={driver.twin} color={driver.color} />
             <div>
               <span>{driver.name}</span>
               {driver.host && <small> Host</small>}
               <Standing room={room} seat={driver.seat} units={settings.units} />
             </div>
-            <IconButton
-              label={`Catch up with ${driver.name}`}
-              onClick={() => room.catchUp(driver.seat)}
-            >
-              <FastForward />
-            </IconButton>
+            {!view.racing && (
+              <IconButton
+                label={`Catch up with ${driver.name}`}
+                onClick={() => room.catchUp(driver.seat)}
+              >
+                <FastForward />
+              </IconButton>
+            )}
+            {view.host && (
+              <IconButton
+                label={`Make ${driver.name} the host`}
+                onClick={() => room.handOver(driver.seat)}
+              >
+                <UserCheck />
+              </IconButton>
+            )}
             {view.host && (
               <IconButton label={`Remove ${driver.name}`} onClick={() => room.remove(driver.seat)}>
                 <UserMinus />
@@ -212,7 +275,10 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
         ))}
       </ul>
       {view.host ? (
-        <HostChoices rules={view.rules} rule={room.rule} />
+        <>
+          {view.drivers.length > 0 && <RaceChoices room={room} racing={view.racing} />}
+          <HostChoices rules={view.rules} rule={room.rule} />
+        </>
       ) : (
         <>
           {view.rules.journey === 'host' && <p>The host picks the journey.</p>}

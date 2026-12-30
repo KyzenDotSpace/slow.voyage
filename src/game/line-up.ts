@@ -1,9 +1,16 @@
 import type { LineUp } from '../rooms/protocol'
+import { bodyFootprint } from './car-bodies'
 import { crossingsIn } from './crossings'
 import type { RoadEngine } from './engine'
+import { gridFront, gridSlot } from './race-run'
 import type { World } from './world'
 
-export const lineUpLook = { margin: 40, step: 10, search: 200 } as const
+export const lineUpLook = {
+  margin: 40,
+  step: 10,
+  search: 200,
+  reveal: { road: 1.5, grid: 3.6 },
+} as const
 
 export function clearRoad(world: World, from: number) {
   const { margin, step, search } = lineUpLook
@@ -55,7 +62,7 @@ export class LineUpGate {
     }
     this.turn = turn
     this.placed = this.told = false
-    const now = this.links.clock(performance.now()) ?? 0
+    const now = this.links.clock(performance.now()) ?? Number.POSITIVE_INFINITY
     const joins = plan?.cars.some((car) => car.seat === seat)
     this.plan = joins && plan && (plan.start === null || now < plan.start) ? plan : null
   }
@@ -68,13 +75,26 @@ export class LineUpGate {
     this.plan = null
   }
 
+  private place(plan: LineUp) {
+    const { world, settings, physics } = this.engine
+    const index = plan.cars.findIndex((car) => car.seat === this.seat)
+    if (!plan.grid) return this.engine.travelTo(linedUp(world, plan).get(this.seat) ?? physics.s)
+    const front = gridFront(world, plan.cars[index]?.s ?? physics.s)
+    const slot = gridSlot(world, front, index, plan.gap, bodyFootprint(settings).front)
+    this.engine.travelTo(slot.s, slot.offset)
+  }
+
   open(seconds: number) {
     const { engine, links, plan } = this
     if (links.asking()) return 0
     if (!this.told && links.settled()) {
       if (plan && !this.placed) {
+        if (engine.workshop.session.active) {
+          if (!engine.skipGarage()) engine.leaveGarage()
+          return 0
+        }
         engine.crossfade.capture()
-        engine.travelTo(linedUp(engine.world, plan).get(this.seat) ?? engine.physics.s)
+        this.place(plan)
         this.placed = true
       }
       if (engine.roadDrawn) {

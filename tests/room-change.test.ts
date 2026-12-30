@@ -53,6 +53,7 @@ async function company(slowness: readonly number[], apart = 0) {
       onWorld: (world) => page.apply(world),
       onNews: (words: string) => page.news.push(words),
       onEnd: () => {},
+      onCall: () => {},
     })
     await page.session.arrival
     page.session.attach(page.engine)
