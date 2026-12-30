@@ -261,8 +261,51 @@ test.concurrent('nonsense is ignored and flooding ends the visit', async () => {
   friend.say({ type: 'look', name: 'x'.repeat(99), look: {} })
   await Bun.sleep(200)
   expect(host.heard).toEqual([])
-  for (let index = 0; index < roomLimits.perSecond * 3; index++) friend.drive(index)
+  for (let index = 0; index < roomLimits.atOnce * 4; index++) friend.drive(index)
   expect(await friend.closed).toBe(roomClosings.flooding)
+  host.socket.close()
+}, 20000)
+
+const seen = (guest: Guest) => guest.heard.filter(({ type }) => type === 'car').length
+
+test.concurrent('a stall that delivers 300 waiting messages at once keeps everybody in the room', async () => {
+  const code = newRoomCode()
+  const names = ['asha', 'ben', 'cara']
+  const guests: Guest[] = []
+  for (const name of names) guests.push((await Guest.enter(code, name)).guest)
+  const closed: number[] = []
+  for (const guest of guests) void guest.closed.then((reason) => closed.push(reason))
+  for (const guest of guests) guest.drive(0)
+  await Bun.sleep(4000)
+  const waiting = 300
+  for (let index = 1; index <= waiting; index++) for (const guest of guests) guest.drive(index)
+  const all = (waiting + 1) * (names.length - 1)
+  const deadline = Date.now() + 8000
+  while (guests.some((guest) => seen(guest) < all) && !closed.length && Date.now() < deadline)
+    await Bun.sleep(20)
+  expect(closed).toEqual([])
+  expect(guests.map(seen)).toEqual(names.map(() => all))
+  for (const guest of guests) guest.socket.close()
+}, 20000)
+
+test.concurrent('a page that steadily sends more than the room allows is closed', async () => {
+  const code = newRoomCode()
+  const { guest: host } = await Guest.enter(code, 'host')
+  const { guest: friend } = await Guest.enter(code, 'friend')
+  let reason = 0
+  void friend.closed.then((code) => {
+    reason = code
+  })
+  const rate = roomLimits.perSecond * 2
+  const start = Date.now()
+  let sent = 0
+  while (!reason && Date.now() < start + 12000) {
+    const behind = Math.floor(((Date.now() - start) / 1000) * rate) - sent
+    const due = Math.min(behind, roomLimits.perSecond)
+    for (let index = 0; index < due; index++) friend.drive(sent++)
+    await Bun.sleep(20)
+  }
+  expect(reason).toBe(roomClosings.flooding)
   host.socket.close()
 }, 20000)
 

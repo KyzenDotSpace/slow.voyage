@@ -3,6 +3,7 @@ export const roomLimits = {
   text: 64,
   message: 2048,
   perSecond: 90,
+  atOnce: 450,
   emptyMinutes: 60,
   remembered: 64,
 } as const
