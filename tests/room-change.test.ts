@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { linedUp } from '../src/game/line-up'
 import type { Settings } from '../src/game/world'
-import { type LineUp, newRoomCode } from '../src/rooms/protocol'
+import { type LineUp, newRoomCode, roomLimits } from '../src/rooms/protocol'
 import { borrowPage, Page } from './room-page'
 import { roomServer } from './room-server'
 
@@ -52,7 +52,7 @@ async function company(slowness: readonly number[], apart = 0) {
       },
       onWorld: (world) => page.apply(world),
       onNews: (words: string) => page.news.push(words),
-      onEnd: () => {},
+      onEnd: (words: string) => page.endings.push(words),
       onCall: () => {},
     })
     await page.session.arrival
@@ -281,3 +281,48 @@ test('alone in a room a new road comes at once', async () => {
   expect(page?.engine.gate?.waiting).not.toBe(true)
   expect(page?.physics.speed).toBeGreaterThan(1)
 }, 30000)
+
+const flood = (page: Page) => {
+  const socket = Reflect.get(page.session as object, 'socket') as WebSocket
+  for (let index = 0; index < roomLimits.atOnce * 4; index++) socket.send(new Uint8Array(1))
+}
+
+test('a page put out for too many messages comes back into its place, but not for ever', async () => {
+  const { comebacks } = await import('../src/rooms/room-session')
+  const { pages, close } = await company([600, 600])
+  const [asha, ben] = pages as [Page, Page]
+  const seat = () => asha.view?.drivers[0]?.seat
+  const first = seat()
+  expect(first).toBeNumber()
+  const s = ben.physics.s
+  const alone = () => asha.view?.drivers.length === 0
+  for (const pause of comebacks.pauses) {
+    flood(ben)
+    await until('Ben is out', alone)
+    const out = performance.now()
+    await until('Ben is back', () => !alone() && ben.view?.linked === true)
+    expect(performance.now() - out).toBeGreaterThan(pause * 0.8)
+    expect(seat()).toBe(first)
+    expect(ben.physics.s).toBeGreaterThanOrEqual(s)
+    expect(ben.endings).toEqual([])
+  }
+  flood(ben)
+  await until('the end for Ben', () => ben.endings.length > 0)
+  await Bun.sleep(3000)
+  expect(alone()).toBe(true)
+  close()
+}, 60000)
+
+test('a page removed by the host or left does not come back', async () => {
+  const { pages, close } = await company([600, 600, 600])
+  const [asha, ben, cara] = pages as [Page, Page, Page]
+  const seat = asha.view?.drivers.find(({ name }) => name === ben.name)?.seat
+  asha.session?.remove(seat as number)
+  await until('Ben is out', () => ben.endings.length > 0)
+  flood(cara)
+  await until('Cara is out', () => asha.view?.drivers.length === 0)
+  cara.session?.close()
+  await Bun.sleep(4000)
+  expect(asha.view?.drivers).toEqual([])
+  close()
+}, 60000)

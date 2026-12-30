@@ -120,7 +120,7 @@ checkAlone(
         }, [32, 31][index] as number)
       await Promise.all(pages.map((page) => until(page, '!voyage.gate.waiting', 30000)))
       run.phase('the race')
-      await until(friend, 'voyage.race.left < 1300', 90000)
+      await until(friend, 'voyage.race.left < 1850', 30000)
       const left = await friend.evaluate(() => Reflect.get(window, 'voyage').race.left as number)
       link.lose()
       await until(host, 'voyage.friends.roadUsers().length === 0', 15000)
@@ -138,6 +138,14 @@ checkAlone(
       const row = host.locator('.standings-row', { hasText: 'Ben' })
       await row.waitFor({ timeout: 5000 })
       run.phase('the finish')
+      for (const [index, page] of pages.entries())
+        await page.evaluate(
+          (behind) => {
+            const voyage = Reflect.get(window, 'voyage')
+            voyage.travelTo(voyage.race.line - behind)
+          },
+          150 + index * 40,
+        )
       for (const page of pages) await page.waitForSelector('.race-result', { timeout: 90000 })
       const cards = await Promise.all(
         pages.map((page) => page.locator('.race-places').textContent()),

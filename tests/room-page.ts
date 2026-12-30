@@ -58,6 +58,7 @@ export class Page {
   readonly document = Object.assign(new EventTarget(), { hidden: false })
   private overslept = false
   readonly news: string[] = []
+  readonly endings: string[] = []
   private last = performance.now()
   private spare = 0
   private rebuilding: ReturnType<typeof setTimeout> | undefined
