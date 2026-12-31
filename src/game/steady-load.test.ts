@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { backoff, fetchRetry, retrying, worthRetrying } from './steady-load'
+import { gzipSync } from 'node:zlib'
+import { backoff, fetchRetry, modelLoader, retrying, worthRetrying } from './steady-load'
 
 const httpError = (status: number) =>
   Object.assign(new Error(`responded with ${status}`), { response: new Response(null, { status }) })
@@ -51,5 +52,36 @@ describe('asset fetches retry with backoff', () => {
     })
     await expect(failure).rejects.toThrow('responded with 404')
     expect(calls).toBe(1)
+  })
+})
+
+describe('a model comes packed or plain', () => {
+  const model = () => {
+    const text = JSON.stringify({
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ name: 'post', translation: [1, 2, 3] }],
+    })
+    const json = new TextEncoder().encode(text.padEnd(Math.ceil(text.length / 4) * 4))
+    const file = new Uint8Array(20 + json.length)
+    const view = new DataView(file.buffer)
+    for (const [at, value] of [0x46546c67, 2, file.length, json.length, 0x4e4f534a].entries())
+      view.setUint32(at * 4, value, true)
+    file.set(json, 20)
+    return file
+  }
+  const names = async (bytes: Uint8Array) => {
+    const { scene } = await modelLoader().parseAsync(new Uint8Array(bytes).buffer, '')
+    return scene.children.map(({ name, position }) => [name, ...position.toArray()])
+  }
+  test('both give the same model', async () => {
+    expect(await names(model())).toEqual([['post', 1, 2, 3]])
+    expect(await names(gzipSync(model()))).toEqual([['post', 1, 2, 3]])
+  })
+  test('a damaged packed file is reported as an error', async () => {
+    const damaged = new Uint8Array(gzipSync(model()))
+    damaged.fill(0, 12, 60)
+    await expect(names(damaged)).rejects.toThrow()
   })
 })

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { isPacked, unpack } from './unpack'
 
 export const fetchRetry = { attempts: 3, delay: 400 }
 
@@ -38,6 +39,15 @@ class SteadyGLTFLoader extends GLTFLoader {
       if (onError) onError(error)
       else console.error(error)
     })
+  }
+  override parse(
+    data: string | ArrayBuffer,
+    path: string,
+    onLoad: (gltf: GLTF) => void,
+    onError?: (error: ErrorEvent) => void,
+  ) {
+    const packed = typeof data !== 'string' && isPacked(new Uint8Array(data, 0, 2))
+    super.parse(packed ? unpack(data) : data, path, onLoad, onError)
   }
 }
 

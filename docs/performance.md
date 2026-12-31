@@ -344,6 +344,15 @@ modes read, and the mesh decoder for browsers without wide instructions. All bro
 build targets have those instructions (Chrome 91, Firefox 89, Safari 16.4); older ones can no
 longer load the models. None of it changes a pixel.
 
+Cloudflare Pages compresses the code but sends `.glb` files as they are. `scripts/packed-models.ts`
+therefore packs every model with gzip while building, before its
+address is made, so a packed file never carries the address of a plain one. `steady-load.ts`
+recognises a packed file by its first two bytes and unpacks it in one go with the unpacker that
+comes with three.js, about 10 ms for a car. The `DecompressionStream` of the browser was slower:
+it needs many turns of a main thread that is busy while the game starts. All models together
+went from 42.8 to 20.2 MB, the first car from 406 to 207 KB. The local servers
+of `scripts/` leave models as they are too, so local numbers match the live site.
+
 ## Slow links
 
 A visitor on a slow link gets lighter road, ground, rock and tree pictures for the whole session:

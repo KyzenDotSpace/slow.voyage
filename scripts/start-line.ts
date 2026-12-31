@@ -17,7 +17,7 @@ import {
 
 const folder = '.review/start-line'
 const memoryFile = '.review/frame-cpu/reflections.json'
-const packed = /\.(html|js|css|json|svg|webmanifest|txt|glb)$/
+const packed = /\.(html|js|css|json|svg|webmanifest|txt)$/
 const types: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   js: 'application/javascript; charset=utf-8',

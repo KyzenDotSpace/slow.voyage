@@ -5,16 +5,17 @@ import { scoutPace } from '../src/game/ground-scout'
 import { landscapeIds } from '../src/game/landscapes'
 import { defaults } from '../src/game/world'
 import { lighten, lightScaleFor } from './light-textures'
+import { unpackModel } from './packed-models'
 import { startScript } from './start-script'
 
 const root = 'dist/client'
 const page = `${root}/index.html`
 const seasons = ['summer', 'autumn', 'winter'] as const
-const compressible = /\.(js|css|glb)$/
+const compressible = /\.(js|css)$/
 
 const digest = async (path: string) =>
   createHash('sha256')
-    .update(new Uint8Array(await Bun.file(path).arrayBuffer()))
+    .update(unpackModel(new Uint8Array(await Bun.file(path).arrayBuffer())))
     .digest('hex')
 const built = new Map<string, string>()
 for (const path of new Bun.Glob('assets/*').scanSync({ cwd: root, onlyFiles: true }))
