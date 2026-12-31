@@ -51,7 +51,15 @@ import {
   shotFrame,
   shotIndoors,
 } from './garage-plan'
-import { type BayRig, exhaustJoint, GarageProps, nutLayout, setDoor, setLift } from './garage-rig'
+import {
+  type BayRig,
+  exhaustJoint,
+  exhaustLayout,
+  GarageProps,
+  nutLayout,
+  setDoor,
+  setLift,
+} from './garage-rig'
 import {
   crewClear,
   exitLane,
@@ -211,8 +219,6 @@ export const workLayout = {
   flank: 0.6,
   aim: { car: 0.08, post: 0.12 },
 } as const
-
-export const exhaustLayout = { stand: 0.6, inset: 0.59 } as const
 
 export const partLayout = {
   pieces: [
@@ -383,6 +389,7 @@ export class GarageSession {
   guns = [toolMesh('wrench'), toolMesh('wrench')]
   stands = [standMesh(), standMesh()]
   standing: StandState[] = ['parked', 'parked']
+  sprays = new THREE.Group()
   mist: GarageSpray
   water: GarageSpray
   splash: GarageSpray
@@ -508,7 +515,8 @@ export class GarageSession {
     this.mist = new GarageSpray(1400, this.texture, 4411)
     this.water = new GarageSpray(900, this.texture, 977)
     this.splash = new GarageSpray(500, this.texture, 131)
-    scene.add(this.mist.points, this.water.points, this.splash.points)
+    this.sprays.add(this.mist.points, this.water.points, this.splash.points)
+    scene.add(this.sprays)
     for (const gun of this.guns) gun.rotation.set(0, 0.5, Math.PI / 2)
   }
   get legDirection() {
@@ -3440,6 +3448,6 @@ export class GarageSession {
         ;(part.material as THREE.Material).dispose()
       })
     for (const member of this.crew) member.dispose()
-    this.scene.remove(this.mist.points, this.water.points, this.splash.points)
+    this.scene.remove(this.sprays)
   }
 }

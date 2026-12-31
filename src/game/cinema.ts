@@ -36,9 +36,10 @@ export const mirrorTrace = {
 export const unshaded = { mark: 1.004, band: 0.002 }
 
 export const noonGrade = {
-  contrast: 0.2,
+  contrast: 0.08,
   leafFloor: 0.06,
   leafEdge: 0.12,
+  leafPale: [0.03, 0.08] as const,
   leafLead: [1, 1.1] as const,
   leafTint: [0.8, 1, 0.86],
   leafSaturation: 0.4,
@@ -175,6 +176,7 @@ export const mistLook = {
   seaLift: 1,
   seaCeiling: 0.65,
   seaLevel: [0.4, 1.6],
+  seaFar: [900, 2600],
   ceiling: 0.8,
   dry: ['canyon', 'desert'],
 } as const
@@ -304,7 +306,7 @@ vec3 airLight(vec3 color, vec3 view, float solid, float mirrored, float deck) {
   vec3 behind = skySample(normalize(vec3(ray.x, max(ray.y, ${airLook.skyRise.toFixed(3)} * length(ray.xz)), ray.z)), 0.0);
   vec3 airColor = min(airTint(ray), behind);
   color = mix(color, airColor, clamp(thick, 0.0, ${airLook.ceiling.toFixed(2)}) * solid);
-  float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, world.y));
+  float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, world.y)) * (1.0 - smoothstep(${mistLook.seaFar[0].toFixed(1)}, ${mistLook.seaFar[1].toFixed(1)}, reach));
   color = mistLight(color, world, eye, reach, airColor, solid, sea);
   return deckOver(color, world, eye, reach, airColor, deck);
 }
@@ -397,7 +399,7 @@ vec3 airLight(vec3 color, vec3 view, float share, float mirrored) {
   vec3 airColor = min(airTint(lobe), skyBehind(ray));
   color = mix(color, airColor, min(thick, ${airLook.ceiling.toFixed(2)}) * share);
   if (mistBank > 0.0 && reach > ${mistLook.near.toFixed(1)}) {
-    float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, eye.y + offset.y));
+    float sea = step(1.001, mirrored) * (1.0 - smoothstep(${mistLook.seaLevel[0].toFixed(1)}, ${mistLook.seaLevel[1].toFixed(1)}, eye.y + offset.y)) * (1.0 - smoothstep(${mistLook.seaFar[0].toFixed(1)}, ${mistLook.seaFar[1].toFixed(1)}, reach));
     color = mistLight(color, eye + offset, eye, reach, airColor, share, sea);
   }
   if (valleyDeck.y > 0.0 && reach > ${deckLook.near.toFixed(1)}) color = deckOver(color, eye + offset, eye, reach, airColor, share);
@@ -787,9 +789,10 @@ void main() {
   if (noon > 0.0) {
     float noonLuma = dot(display, vec3(0.2126, 0.7152, 0.0722));
     float leafChroma = display.g - display.b;
-    if (leafChroma > ${noonGrade.leafFloor.toFixed(3)} && display.g > ${noonGrade.leafLead[0].toFixed(3)} * display.r) {
-      float leaf = smoothstep(${noonGrade.leafFloor.toFixed(3)}, ${noonGrade.leafEdge.toFixed(3)}, leafChroma) * smoothstep(${noonGrade.leafLead[0].toFixed(3)}, ${noonGrade.leafLead[1].toFixed(3)}, display.g / max(display.r, 1e-3)) * solid;
-      vec3 deep = mix(vec3(noonLuma), display * vec3(${noonGrade.leafTint.map((value) => value.toFixed(3)).join(', ')}), 1.0 + ${noonGrade.leafSaturation.toFixed(3)}) * ${noonGrade.leafDepth.toFixed(3)};
+    if (leafChroma > ${noonGrade.leafPale[0].toFixed(3)} && display.g > ${noonGrade.leafLead[0].toFixed(3)} * display.r) {
+      float leaf = smoothstep(${noonGrade.leafPale[0].toFixed(3)}, ${noonGrade.leafPale[1].toFixed(3)}, leafChroma) * smoothstep(${noonGrade.leafLead[0].toFixed(3)}, ${noonGrade.leafLead[1].toFixed(3)}, display.g / max(display.r, 1e-3)) * solid;
+      vec3 leafTone = mix(vec3(1.0), vec3(${noonGrade.leafTint.map((value) => value.toFixed(3)).join(', ')}), smoothstep(${noonGrade.leafFloor.toFixed(3)}, ${noonGrade.leafEdge.toFixed(3)}, leafChroma));
+      vec3 deep = mix(vec3(noonLuma), display * leafTone, 1.0 + ${noonGrade.leafSaturation.toFixed(3)}) * ${noonGrade.leafDepth.toFixed(3)};
       display = mix(display, deep, leaf * noon);
     }
     if (solid < 1.0) {
@@ -1209,9 +1212,9 @@ export function thickenAir(air: ReturnType<typeof skyAir>, aerial: AerialAir) {
 }
 
 export function dayToe(air: Pick<ReturnType<typeof skyAir>, 'day' | 'veil' | 'noon'>) {
-  const { toe, lowSunToe, coverToe } = dayLook
-  const sunny = lowSunToe + (1 - lowSunToe) * air.noon
-  return air.day * toe * (sunny + (coverToe - sunny) * air.veil)
+  const { noon, low, cover } = dayLook.toe
+  const sunny = low + (noon - low) * air.noon
+  return air.day * (sunny + (cover - sunny) * air.veil)
 }
 
 export function shaftDaylight(air: ReturnType<typeof skyAir>) {

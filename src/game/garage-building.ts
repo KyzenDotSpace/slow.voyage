@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Trunk } from './collision'
 import { bayRoom } from './garage-plan'
 import { type BayRig, bayRigSteps } from './garage-rig'
@@ -233,20 +234,106 @@ roughnessFactor=mix(roughnessFactor,0.32+0.36*wear,slab);`,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       fog: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -12,
     }),
   }
 }
 
-function softPool(radius: number) {
-  const geometry = new THREE.RingGeometry(0, radius, 40, 8)
-  const { position } = geometry.attributes
+export const garageGlow = {
+  bay: 4.2,
+  window: { u: 5.3, y: 0.9, wide: 5.8, high: 2 },
+  room: { tone: 5, dim: 0.3, lamp: 1.4, lampWide: 0.7, lampHigh: 0.45, shelf: 0.62, cell: 0.1 },
+  spill: { tone: 3.2, reach: 3, wide: 1.4, from: 5, lift: 0.03, step: 0.45 },
+} as const
+
+type Shade = (across: number, up: number) => { point: readonly number[]; tone: number }
+
+function shadedSheet(columns: number, rows: number, turned: boolean, shade: Shade) {
+  const positions: number[] = []
   const tones: number[] = []
-  for (let index = 0; index < (position?.count ?? 0); index++) {
-    const out = Math.hypot(position?.getX(index) ?? 0, position?.getY(index) ?? 0) / radius
-    const level = Math.max(0, 1 - out * out) ** 2
-    tones.push(level, level, level)
-  }
-  return geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3))
+  const indices: number[] = []
+  for (let row = 0; row <= rows; row++)
+    for (let column = 0; column <= columns; column++) {
+      const { point, tone } = shade(column / columns, row / rows)
+      positions.push(...point)
+      tones.push(tone, tone, tone)
+      if (row === rows || column === columns) continue
+      const a = row * (columns + 1) + column
+      const [b, c, d] = [a + 1, a + columns + 1, a + columns + 2]
+      indices.push(...(turned ? [a, b, c, b, d, c] : [a, c, b, b, c, d]))
+    }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3))
+  geometry.setIndex(indices)
+  return geometry
+}
+
+function roomTone(u: number, y: number) {
+  const { tone, dim, lamp, lampWide, lampHigh, shelf } = garageGlow.room
+  const height = Math.min(1, Math.max(0, (y - 0.7) / 2.2))
+  let lamps = 0
+  for (const at of [3.7, 6.9])
+    lamps += Math.exp(-(((u - at) / lampWide) ** 2) - ((y - 2.75) / lampHigh) ** 2)
+  const place = Math.floor(u / 0.42)
+  const stock =
+    0.18 + 0.24 * Math.abs(Math.sin(place * 12.9898 + Math.floor((y + 0.1) / 0.55) * 4.1))
+  const above = (y + 0.1) % 0.55
+  const shelved = u > 2.9 && Math.abs(u - 5.4) > 0.55 && y < 2.3 && above < stock
+  return tone * (dim + (1 - dim) * height ** 1.5 + lamp * lamps) * (shelved ? 1 - shelf : 1)
+}
+
+function spillTone(u: number, v: number) {
+  const { tone, reach, wide, from } = garageGlow.spill
+  const { window } = garageGlow
+  const out = garageLayout.front - v
+  const past = Math.max(0, Math.abs(u - window.u) - window.wide / 2)
+  const level = Math.exp(-((past / (wide + out * 0.5)) ** 2)) * (1 + (out / reach) ** 2) ** -1.5
+  return tone * level * Math.min(1, (v - from) / 1.5)
+}
+
+function garageGlowGeometry(world: World, frame: GarageFrame) {
+  const { side } = frame
+  const { front, bay } = garageLayout
+  const { room, spill, window, bay: radius } = garageGlow
+  const turned = side < 0
+  const flat = shadedSheet(20, 20, turned, (across, up) => {
+    const u = bay.u + (across * 2 - 1) * radius
+    const v = bay.v + (up * 2 - 1) * radius
+    const out = Math.hypot(u - bay.u, v - bay.v) / radius
+    return { point: [side * v, 0.075, -u], tone: Math.max(0, 1 - out * out) ** 2 }
+  })
+  const [from, to] = [-2, 12]
+  const ground = shadedSheet(
+    Math.round((to - from) / spill.step),
+    Math.round((front - 0.2 - spill.from) / spill.step),
+    turned,
+    (across, up) => {
+      const u = from + (to - from) * across
+      const v = spill.from + (front - 0.2 - spill.from) * up
+      return {
+        point: [side * v, apronHeight(world, frame, u, v) - frame.y + spill.lift, -u],
+        tone: spillTone(u, v),
+      }
+    },
+  )
+  const lit = shadedSheet(
+    Math.round(window.wide / room.cell),
+    Math.round(window.high / room.cell),
+    turned,
+    (across, up) => {
+      const u = window.u + (across - 0.5) * window.wide
+      const y = window.y + lip + up * window.high
+      return { point: [side * (front - 0.05), y, -u], tone: roomTone(u, y) }
+    },
+  )
+  const parts = [flat, ground, lit]
+  const merged = mergeGeometries(parts)
+  for (const part of parts) part.dispose()
+  if (!merged) throw new Error('Garage light could not be assembled')
+  return merged
 }
 
 export interface BuiltGarage {
@@ -333,8 +420,9 @@ export function* garageSteps(
   kit.box(garagePalette.wall, 4.4, 2.9 + lip, front, 7.6, wallHeight - 2.9 - lip, 0.3)
   kit.box(garagePalette.wall, 2.2, 0.7, front, 0.5, 2.2 + 2 * lip, 0.3)
   yield
+  const { window } = garageGlow
   panes.box(garagePalette.glass, 1.15, 0.7 + lip, front, 1.6, 2.2, 0.08)
-  panes.box(garagePalette.glass, 5.3, 0.9 + lip, front, 5.8, 2.0, 0.08)
+  panes.box(garagePalette.glass, window.u, window.y + lip, front, window.wide, window.high, 0.08)
   kit.box(garagePalette.frame, 5.3, 0.7 - lip, front - 0.06 + lip / 2, 6.0, 0.22 + lip, 0.2 + lip)
   kit.box(garagePalette.frame, 5.3, 2.9, front - 0.06 + lip / 2, 6.0, 0.08, 0.2 + lip)
   for (const post of [2.4, 4.3, 6.3, 8.2])
@@ -507,9 +595,7 @@ export function* garageSteps(
   }
   roadSign.position.set(side * (garageLayout.apron.v + 0.6), 4.8, -(garageLayout.apron.u - 2.2))
   yield
-  const pool = new THREE.Mesh(softPool(4.2), materials.pool)
-  pool.rotation.x = -Math.PI / 2
-  pool.position.set(side * bay.v, 0.075, -bay.u)
+  const pool = new THREE.Mesh(garageGlowGeometry(world, frame), materials.pool)
   const group = new THREE.Group()
   yield
   const rig = yield* bayRigSteps(side, materials.body)

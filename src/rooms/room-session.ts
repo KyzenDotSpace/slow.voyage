@@ -751,7 +751,7 @@ export class RoomSession {
     const { behind } = this
     if (behind === null) return
     this.astray = false
-    const busy = this.racing || this.gate?.waiting || engine.workshop.session.active
+    const busy = this.racing || this.gate?.waiting || engine.workshop.active
     if (!busy) engine.travelTo(behind)
     this.friends?.announce()
   }

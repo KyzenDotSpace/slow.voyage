@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { Splashes, splashLayout } from './precipitation'
+import { Precipitation, Splashes, splashLayout } from './precipitation'
 import { roadCoordinates } from './road'
 import { defaults, World } from './world'
 
@@ -47,4 +47,19 @@ test('rain splashes stay tiny, brief, faint and close to the camera', () => {
   expect(splashLayout.reach).toBeLessThanOrEqual(splashLayout.fade + 3)
   expect(splashLayout.opacity).toBeLessThanOrEqual(0.3)
   expect(splashLayout.counts.ultra / (splashLayout.reach + splashLayout.behind)).toBeGreaterThan(40)
+})
+
+test('a drop thinner than a pixel is read inside its own edges and never darkens the picture behind it', () => {
+  const rain = new Precipitation(new THREE.Scene(), true)
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.basic.vertexShader,
+    fragmentShader: THREE.ShaderLib.basic.fragmentShader,
+  }
+  rain.rain.material.onBeforeCompile(shader as never, null as never)
+  for (const text of [shader.vertexShader, shader.fragmentShader])
+    expect(text).toContain('centroid varying vec3 rainShape;')
+  expect(shader.fragmentShader).toContain('max(0.0, 1.0 - rainShape.x * rainShape.x)')
+  expect(shader.fragmentShader).toContain('diffuseColor.a = min(1.0, ')
+  rain.dispose()
 })

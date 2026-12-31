@@ -226,7 +226,8 @@ test('a landscape can soften its air while the sun is low and keeps it otherwise
   expect(air?.low).toBeDefined()
   for (const phase of ['dawn', 'sunset', 'dusk'] as const)
     expect(phaseAir(air, phase)?.haze).toBe(air?.low?.haze)
-  for (const phase of ['day', 'night'] as const) expect(phaseAir(air, phase)).toBe(air)
+  expect(phaseAir(air, 'day')).toBe(air)
+  expect(air?.night).toEqual({ clearShade: 1 })
   for (const landscape of landscapeIds)
     if (!landscapeProfiles[landscape].air?.low)
       expect(phaseAir(landscapeProfiles[landscape].air, 'sunset')).toBe(
@@ -257,7 +258,7 @@ test('a landscape can lift its air at night only, and the night cycles in smooth
         landscapeProfiles[landscape].air,
       )
   const asking = landscapeIds.filter((landscape) => landscapeProfiles[landscape].air?.night)
-  expect([...asking].sort()).toEqual(['forest', 'highlands'])
+  expect([...asking].sort()).toEqual(['fjord', 'forest', 'highlands'])
   const night = atmosphereProfile({ ...stock, landscape: 'highlands', daylight: 'night' })
   const plain = atmosphereProfile({ ...stock, landscape: 'jungle', daylight: 'night' })
   expect(night.fill).toBeGreaterThan(plain.fill)

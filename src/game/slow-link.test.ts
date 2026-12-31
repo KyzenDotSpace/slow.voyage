@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
-import { lighter, meteredLink, slowLink, wantsLight, whenUnmetered } from './slow-link'
+import {
+  lighter,
+  lightScaleFor,
+  meteredLink,
+  slowLink,
+  wantsLight,
+  whenUnmetered,
+} from './slow-link'
 
 const on = (connection: object) => ({ connection }) as unknown as Navigator
 
@@ -51,4 +58,10 @@ test('waiting for an unmetered link fires once when the connection changes to on
   stop()
   expect(listeners.size).toBe(0)
   expect(whenUnmetered(() => fired++, {})).toBeInstanceOf(Function)
+})
+
+test('a road picture has the same light size by its source and its built name', () => {
+  expect(lightScaleFor('src/assets/asphalt-albedo.avif')).toBe(0.5)
+  expect(lightScaleFor('/assets/asphalt-albedo-first-abc.avif')).toBe(0.5)
+  expect(lightScaleFor('/assets/rock-albedo-abc.avif')).toBe(0.25)
 })

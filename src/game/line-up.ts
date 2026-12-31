@@ -89,7 +89,7 @@ export class LineUpGate {
     if (links.asking()) return 0
     if (!this.told && links.settled()) {
       if (plan && !this.placed) {
-        if (engine.workshop.session.active) {
+        if (engine.workshop.active) {
           if (!engine.skipGarage()) engine.leaveGarage()
           return 0
         }

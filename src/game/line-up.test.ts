@@ -44,7 +44,7 @@ function gated() {
   const engine = {
     world: new World({ ...defaults, seed: 918 }),
     physics: { s: 1000 },
-    workshop: { session: { active: false } },
+    workshop: { active: false },
     rendered: true,
     get roadDrawn() {
       return state.drawn

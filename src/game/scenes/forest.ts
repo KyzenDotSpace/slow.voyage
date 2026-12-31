@@ -128,7 +128,7 @@ export const forest: Scene = {
     sun: '#fbf5e6',
     sunlight: 0.86,
     ambient: 1.1,
-    clearShade: 0.55,
+    clearShade: 0.75,
     low: {
       fog: 1.5,
       ambient: 2.1,

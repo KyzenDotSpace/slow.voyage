@@ -316,7 +316,7 @@ float rainBeamAt(vec3 place) {
   float fall = 1.0 / (1.0 + (reach / ${rainBeam.reach.toFixed(1)}) * (reach / ${rainBeam.reach.toFixed(1)}));
   return rainLampLevel * cone * fall * smoothstep(${rainBeam.near.toFixed(1)}, ${(rainBeam.near * 2).toFixed(1)}, reach);
 }
-${snow ? '' : 'uniform vec3 rainStreak;\nuniform float rainPixel;\nattribute vec3 fallCorner;\nvarying vec3 rainShape;'} `,
+${snow ? '' : 'uniform vec3 rainStreak;\nuniform float rainPixel;\nattribute vec3 fallCorner;\ncentroid varying vec3 rainShape;'} `,
         )
         shader.vertexShader = shader.vertexShader.replace(
           '#include <begin_vertex>',
@@ -353,13 +353,13 @@ diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * rainLit * ${(rainBeam.gain * 0.4).to
           )
         else
           shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 rainShape;')
+            .replace('#include <common>', '#include <common>\ncentroid varying vec3 rainShape;')
             .replace(
               '#include <color_fragment>',
               `#include <color_fragment>
-diffuseColor.a *= (1.0 - rainShape.x * rainShape.x) * smoothstep(0.0, 0.22, rainShape.y) * (1.0 - smoothstep(0.55, 1.0, rainShape.y)) * rainShape.z * weatherOpen;
+diffuseColor.a *= max(0.0, 1.0 - rainShape.x * rainShape.x) * smoothstep(0.0, 0.22, rainShape.y) * (1.0 - smoothstep(0.55, 1.0, rainShape.y)) * rainShape.z * weatherOpen;
 diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * rainLit * ${rainBeam.gain.toFixed(2)};
-diffuseColor.a *= 1.0 + rainLit * ${rainBeam.thicken.toFixed(2)};`,
+diffuseColor.a = min(1.0, diffuseColor.a * (1.0 + rainLit * ${rainBeam.thicken.toFixed(2)}));`,
             )
       }
       material.customProgramCacheKey = () => (snow ? 'world-snowfall' : 'world-rain-streaks')

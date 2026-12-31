@@ -346,6 +346,7 @@ export const nutLayout = {
   grasp: 0.07,
   handoff: 0.12,
 } as const
+export const exhaustLayout = { stand: 0.6, inset: 0.59 } as const
 export const exhaustJoint = { side: 0.2, depth: 0.215, height: -0.02, radius: 0.043, strap: 0.166 }
 
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0)

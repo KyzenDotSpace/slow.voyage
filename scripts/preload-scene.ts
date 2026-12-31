@@ -3,8 +3,9 @@ import { gzipSync } from 'node:zlib'
 import { firstSceneFiles } from '../src/game/first-scene'
 import { scoutPace } from '../src/game/ground-scout'
 import { landscapeIds } from '../src/game/landscapes'
+import { lightScaleFor } from '../src/game/slow-link'
 import { defaults } from '../src/game/world'
-import { firstCopy, hasFirstCopy, lighten, lightScaleFor } from './light-textures'
+import { firstCopy, hasFirstCopy, lighten } from './light-textures'
 import { unpackModel } from './packed-models'
 import { startScript } from './start-script'
 
@@ -72,7 +73,7 @@ const place = async (href: string) => {
   listed[at] = [href.slice(assetRoot.length), bytes, ...(whole ? [whole] : [])] as [string, number]
   return at
 }
-const marks = { fetch: 1, car: 4 }
+const marks = { fetch: 1, land: 2, car: 4 }
 const scenes: number[][] = []
 const scened = new Map<string, number>()
 const files: Record<string, number> = {}
@@ -99,6 +100,14 @@ for (const landscape of landscapeIds)
     }
     files[`${landscape}/${season}`] = index
   }
+
+const stride = 4
+const everywhere = (at: number) =>
+  scenes.every((scene) => scene.some((other, slot) => slot % stride === 0 && other === at))
+const own = new Set(scenes.flat().filter((at, slot) => slot % stride === 0 && !everywhere(at)))
+for (const scene of scenes)
+  for (let slot = 0; slot < scene.length; slot += stride)
+    if (own.has(scene[slot] ?? -1)) scene[slot + 1] = (scene[slot + 1] ?? 0) | marks.land
 
 let html = await Bun.file(page).text()
 html = html.replaceAll(/(<link rel="modulepreload"[^>]*?) fetchPriority="low"/g, '$1')

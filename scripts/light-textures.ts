@@ -2,14 +2,10 @@ import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import sharp from 'sharp'
 import type { Plugin } from 'vite'
+import { firstScale, lightScaleFor } from '../src/game/slow-link'
 
-export const lightScale = { road: 0.5, other: 0.25 } as const
-export const firstPicture = { scale: 0.5, quality: 50 } as const
+const firstQuality = 50
 const wanted = /\.(avif|webp)\?(light|first)$/
-
-export function lightScaleFor(file: string) {
-  return basename(file).startsWith('asphalt-') ? lightScale.road : lightScale.other
-}
 
 export async function lighten(source: Uint8Array, scale: number) {
   const { width = 0 } = await sharp(source).metadata()
@@ -24,8 +20,8 @@ export const hasFirstCopy = (file: string) => file.endsWith('.avif')
 export async function firstCopy(source: Uint8Array) {
   const { width = 0 } = await sharp(source).metadata()
   return sharp(source)
-    .resize(Math.round(width * firstPicture.scale))
-    .avif({ quality: firstPicture.quality, effort: 6, chromaSubsampling: '4:4:4' })
+    .resize(Math.round(width * firstScale))
+    .avif({ quality: firstQuality, effort: 6, chromaSubsampling: '4:4:4' })
     .toBuffer()
 }
 

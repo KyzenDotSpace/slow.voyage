@@ -222,12 +222,14 @@ test('the ultra pipeline thins far air aloft and mists the sky line like the sta
   expect(ultra).toContain('skyMist(color, view.xyz / view.w)')
 })
 
-test('mist over open water is thinner and no brighter than the air, so the sea keeps a horizon line', () => {
+test('mist over open water is thinner and no brighter than the air, so the sea keeps its waves until it fades into the mist of the sky far out', () => {
   expect(mistLook.seaCeiling).toBeLessThan(mistLook.ceiling)
   expect(mistLook.seaLift).toBeLessThan(mistLook.lift)
   expect(mistLook.seaLift).toBeLessThanOrEqual(1)
   expect(mistLook.seaLevel[1]).toBeLessThan(mistLook.top)
   expect(airChunk).toContain('float sea = step(1.001, mirrored)')
+  expect(mistLook.seaFar[0]).toBeGreaterThan(mistLook.near * 5)
+  expect(airChunk.match(/float sea = [^;]+reach\)\);/g)).toHaveLength(1)
 })
 
 test('the beam pattern covers the road from where the lamp cone first touches it, so no raw strip shows in front of the car', () => {
@@ -302,16 +304,17 @@ test('by day greens gain colour and greys stay grey', () => {
   expect(saturation(punch(road, 1))).toBeLessThan(saturation(road) * 1.15)
 })
 
-test('day deepens shade most at noon, less at golden hour and never at night, without reaching black', () => {
+test('day keeps shade open at noon, deepens it at golden hour and never at night, without reaching black', () => {
   const noon = dayToe({ day: 1, veil: 0, noon: 1 })
   const golden = dayToe({ day: 1, veil: 0, noon: 0 })
-  expect(noon).toBeGreaterThan(golden)
-  expect(golden).toBeGreaterThan(0)
+  expect(golden).toBeGreaterThan(noon * 1.5)
+  expect(noon).toBeGreaterThan(0)
   expect(dayToe({ day: 0, veil: 0, noon: 1 })).toBe(0)
   const level = (color: number[]) => (color[0] ?? 0) + (color[1] ?? 0) + (color[2] ?? 0)
   const shade = [0.15, 0.15, 0.14]
   const sunlit = [0.4, 0.37, 0.28]
-  expect(level(punch(shade, 1, noon))).toBeLessThan(level(punch(shade, 1)) * 0.85)
+  expect(level(punch(shade, 1, golden))).toBeLessThan(level(punch(shade, 1)) * 0.9)
+  expect(level(punch(shade, 1, noon))).toBeGreaterThan(level(punch(shade, 1)) * 0.92)
   expect(level(punch(sunlit, 1, noon))).toBeCloseTo(level(punch(sunlit, 1)), 9)
   expect(Math.min(...punch(gradeColor([0, 0, 0]), 1, noon))).toBeGreaterThan(6 / 255)
   const steps = Array.from({ length: 40 }, (_, step) =>

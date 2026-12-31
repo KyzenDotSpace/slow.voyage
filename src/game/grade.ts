@@ -132,11 +132,9 @@ export const dayLook = {
   contrast: 0.14,
   color: 0.52,
   gray: [0.05, 0.24],
-  toe: 0.42,
+  toe: { noon: 0.1, low: 0.189, cover: 0.336 },
   toeFloor: [0.03, 0.12],
   toeReach: 0.32,
-  lowSunToe: 0.45,
-  coverToe: 0.8,
 } as const
 
 export const nightLook = {

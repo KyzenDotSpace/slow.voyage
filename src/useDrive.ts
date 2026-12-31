@@ -28,6 +28,7 @@ import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
+import { settingsPanel } from './late-parts'
 import { keepName, loadName, wasInRoom } from './rooms/driver-name'
 import { newRoomCode, readRoomHash, roomHash } from './rooms/protocol'
 import type { RoomSession, RoomView } from './rooms/room-session'
@@ -75,7 +76,16 @@ export function useDrive() {
   const [started, setStarted] = useState(false)
   const [ready, setReady] = useState(false)
   const [loading, setLoading] = useState({ fraction: 0, stage: 'stone' })
-  const [panel, setPanel] = useState(false)
+  const [panel, showPanel] = useState(false)
+  const panelWanted = useRef(false)
+  const setPanel = useCallback((open: boolean) => {
+    panelWanted.current = open
+    if (open) void settingsPanel().then(() => showPanel(panelWanted.current))
+    else showPanel(false)
+  }, [])
+  useEffect(() => {
+    if (ready) void settingsPanel()
+  }, [ready])
   const [help, setHelp] = useState(false)
   const [tab, setTab] = useState<SettingsTab>('journey')
   const [lifetime] = useState(() => new LifetimeStore())
@@ -478,7 +488,7 @@ export function useDrive() {
       room.current?.close()
       room.current = null
     }
-  }, [announce])
+  }, [announce, setPanel])
   useEffect(() => {
     const follow = () => {
       const code = readRoomHash(location.hash)
@@ -642,7 +652,7 @@ export function useDrive() {
         instance.started &&
         !instance.paused &&
         !instance.photo &&
-        !instance.workshop.session.active &&
+        !instance.workshop.active &&
         instance.assistance === 'off'
       const verge = physics.suspension.wheels.filter((wheel) => wheel.contact && !wheel.onRoad)
       callouts.update({

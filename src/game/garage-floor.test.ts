@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import * as THREE from 'three'
-import { apronHeight, buildGarage, type GarageMaterials } from './garage-building'
+import { apronHeight, buildGarage, type GarageMaterials, garageGlow } from './garage-building'
 import type { BayCar } from './garage-plan'
 import { buildBayRig } from './garage-rig'
 import { carryLayout, type GarageHooks, GarageSession } from './garage-session'
@@ -262,5 +262,51 @@ describe('garage floor', () => {
       }
       session.dispose()
     }
+  })
+})
+
+describe('garage light at night', () => {
+  it('shows a room behind the window and lights the forecourt in front of it', () => {
+    const seen = new Set<number>()
+    for (const { world, garage } of sites([defaults.seed, 7])) {
+      if (seen.has(garage.side)) continue
+      seen.add(garage.side)
+      const looks = materials()
+      const { group, frame } = buildGarage(world, garage, looks)
+      const pool = group.children.find(
+        (part) => part instanceof THREE.Mesh && part.material === looks.pool,
+      ) as THREE.Mesh
+      const place = pool.geometry.getAttribute('position')
+      const tone = pool.geometry.getAttribute('color')
+      const index = pool.geometry.getIndex()
+      const { window } = garageGlow
+      const room: number[] = []
+      const near: number[] = []
+      const far: number[] = []
+      for (let at = 0; at < place.count; at++) {
+        const [u, v] = [-place.getZ(at), place.getX(at) * garage.side]
+        const height = place.getY(at)
+        if (Math.abs(v - front + 0.05) < 1e-3) room.push(tone.getX(at))
+        else if (v < front && Math.abs(u - window.u) < window.wide / 2) {
+          const point = garagePoint(frame, u, v)
+          expect(height + frame.y - ground(world, point.x, point.s)).toBeGreaterThan(0.03)
+          if (v > front - 1.5) near.push(tone.getX(at))
+          if (v < front - 5) far.push(tone.getX(at))
+        }
+      }
+      const mean = (list: number[]) => list.reduce((sum, value) => sum + value, 0) / list.length
+      expect(Math.max(...room)).toBeGreaterThan(Math.min(...room) * 4)
+      expect(mean(near)).toBeGreaterThan(mean(room) * 0.2)
+      expect(mean(far)).toBeLessThan(mean(near) * 0.3)
+      const corner = (at: number) => new THREE.Vector3().fromBufferAttribute(place, at)
+      for (let at = 0; at < (index?.count ?? 0); at += 3) {
+        const [a, b, c] = [0, 1, 2].map((step) => corner(index?.getX(at + step) ?? 0))
+        if (!a || !b || !c) throw new Error('A corner is missing')
+        const normal = b.sub(a).cross(c.sub(a)).normalize()
+        expect(Math.max(normal.y, -normal.x * garage.side)).toBeGreaterThan(0.9)
+      }
+      pool.geometry.dispose()
+    }
+    expect(seen.size).toBe(2)
   })
 })

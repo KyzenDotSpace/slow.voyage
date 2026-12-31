@@ -307,7 +307,7 @@ export async function rendersOn(page: Page) {
   )
 }
 
-async function restPointerOn(page: Page, label: string) {
+export async function restPointerOn(page: Page, label: string) {
   const button = page.getByRole('button', { name: label, exact: true })
   const box = await button.boundingBox()
   if (!box) throw new Error(`The button "${label}" has no layout`)

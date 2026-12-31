@@ -34,7 +34,6 @@ import { IconButton } from './components/IconButton'
 import { LoadingCover } from './components/LoadingCover'
 import { Modal } from './components/Modal'
 import { NameForm } from './components/NameForm'
-import { SettingsPanel } from './components/SettingsPanel'
 import { bodyFor } from './game/car-bodies'
 import { carPictureFor, warmCarPicture } from './game/car-pictures'
 import { assistanceLabels } from './game/controls'
@@ -43,10 +42,14 @@ import { calmDrive, IdlePointer, restsOver } from './game/idle-pointer'
 import { freshSeed } from './game/settings'
 import { vehicleNames } from './game/vehicles'
 import type { Vehicle } from './game/world'
+import { settingsPanel } from './late-parts'
 import { companyWords } from './rooms/room-words'
 import { useDrive } from './useDrive'
 
 const RoomHud = lazy(() => import('./components/RoomHud'))
+const SettingsPanel = lazy(() =>
+  settingsPanel().then(({ SettingsPanel }) => ({ default: SettingsPanel })),
+)
 
 const vehicleIcons: Record<Vehicle, typeof Car> = {
   touring: Car,
@@ -289,11 +292,7 @@ export function Drive() {
             <IconButton label="Fullscreen" onClick={fullscreen}>
               <Expand />
             </IconButton>
-            <IconButton
-              label="Open settings"
-              active={panel}
-              onClick={() => setPanel((current) => !current)}
-            >
+            <IconButton label="Open settings" active={panel} onClick={() => setPanel(!panel)}>
               <Settings2 />
             </IconButton>
           </div>
@@ -462,22 +461,24 @@ export function Drive() {
         </>
       )}
       {panel && (
-        <SettingsPanel
-          settings={settings}
-          update={update}
-          apply={apply}
-          tab={tab}
-          setTab={setTab}
-          controller={state.controller}
-          onClose={() => setPanel(false)}
-          onNewJourney={() => {
-            update('seed', freshSeed())
-            engine.current?.reset()
-          }}
-          onShare={copyLink}
-          onCapture={savePhoto}
-          room={room}
-        />
+        <Suspense>
+          <SettingsPanel
+            settings={settings}
+            update={update}
+            apply={apply}
+            tab={tab}
+            setTab={setTab}
+            controller={state.controller}
+            onClose={() => setPanel(false)}
+            onNewJourney={() => {
+              update('seed', freshSeed())
+              engine.current?.reset()
+            }}
+            onShare={copyLink}
+            onCapture={savePhoto}
+            room={room}
+          />
+        </Suspense>
       )}
       {started && state.paused && !panel && (
         <Modal titleId="pause-title" onClose={pause} closeKey="KeyP" variant="is-menu">

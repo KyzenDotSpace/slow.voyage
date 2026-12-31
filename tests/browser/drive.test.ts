@@ -1,7 +1,7 @@
 import { expect } from 'bun:test'
 import type { Page } from 'playwright-core'
 import { landscapeIds } from '../../src/game/landscapes'
-import { check, openSettings, optionsUnder, rendersOn, until } from './harness'
+import { check, openSettings, optionsUnder, rendersOn, restPointerOn, until } from './harness'
 
 function loseFocus(page: Page) {
   return page.evaluate(() => window.dispatchEvent(new Event('blur')))
@@ -135,6 +135,74 @@ check(
     }
   },
 )
+
+function holdParts() {
+  const parts = /\/assets\/(SettingsPanel|garage-session)-[^/]+\.js$/
+  const { promise, resolve } = Promise.withResolvers<void>()
+  return {
+    arrive: resolve,
+    hold: async (page: Page) => {
+      await page.addInitScript(() => {
+        navigator.serviceWorker.register = () => new Promise(() => {})
+      })
+      await page.route(parts, (route) => promise.then(() => route.continue()))
+    },
+  }
+}
+
+check('a settings press before the panel has arrived is carried out', 120000, async (run) => {
+  const { arrive, hold } = holdParts()
+  const session = await run.session({ lowest: true, prepare: hold })
+  const { page, errors, fixture } = session
+  await page.goto(fixture.url)
+  await run.start(session)
+  await (await restPointerOn(page, 'Open settings')).click()
+  expect(await page.locator('.settings-panel').count()).toBe(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'voyage').controlsBlocked)).toBe(false)
+  arrive()
+  await page.getByRole('tabpanel').waitFor()
+  expect(errors).toEqual([])
+})
+
+check('a garage asked for before its crew has arrived still opens', 120000, async (run) => {
+  const { arrive, hold } = holdParts()
+  const session = await run.session({ lowest: true, prepare: hold })
+  const { page, errors, fixture } = session
+  await page.goto(fixture.url)
+  await run.start(session)
+  expect(await reachGarage(page)).toBe(true)
+  await page.locator('.garage-prompt').click({ timeout: 30000 })
+  expect(await page.evaluate(() => Reflect.get(window, 'voyage').workshop.active)).toBe(false)
+  arrive()
+  await page.locator('.garage-skip').waitFor()
+  expect(errors).toEqual([])
+})
+
+check('a crew that arrives on the road waits until the garage is opened', 120000, async (run) => {
+  const { arrive, hold } = holdParts()
+  const session = await run.session({ lowest: true, prepare: hold })
+  const { page, errors, fixture } = session
+  await page.goto(fixture.url)
+  await run.start(session)
+  await page.evaluate(() => Reflect.get(window, 'voyage').setAssistance('full'))
+  await until(page, 'voyage.physics.speed > 5')
+  const crew = page.waitForEvent('requestfinished', (request) =>
+    request.url().includes('/garage-session-'),
+  )
+  arrive()
+  await crew
+  await gameFrames(page, 60)
+  const road = await page.evaluate(() => {
+    const { physics, workshop } = Reflect.get(window, 'voyage')
+    return { driving: physics.speed > 5, crew: workshop.session !== null }
+  })
+  expect(road).toEqual({ driving: true, crew: false })
+  await page.evaluate(() => Reflect.get(window, 'voyage').setAssistance('off'))
+  expect(await reachGarage(page)).toBe(true)
+  await page.locator('.garage-prompt').click({ timeout: 30000 })
+  await page.locator('.garage-skip').waitFor()
+  expect(errors).toEqual([])
+})
 
 check('a failed terrain image shows a recoverable error', 90000, async (run) => {
   const pattern = /\/assets\/rock-normal[^/]*\.(avif|webp)$/
