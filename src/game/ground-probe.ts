@@ -4,6 +4,7 @@ import { groundSettle, MeadowMaterial } from './ground'
 import { groundBlocks } from './ground-blocks'
 import { type Landscape, landscapeProfiles } from './landscapes'
 import { nodeSize, openLayout } from './open-grid'
+import { packedLook } from './packed-ground'
 import { chooseBlocks } from './shader-choice'
 import { chunked, type Probe, preprocessed, type Sampler, shaderProbe } from './shader-probe'
 import { snowCover } from './snow'
@@ -164,7 +165,12 @@ export const samplers = {
   map: surface,
   bumpMap: surface,
   fieldNoiseMap: noise(defaults.seed),
-  fieldDetailMap: grain('detail', 128, 3, [around(groundSettle.detailMean, 0.3)]),
+  fieldDetailMap: grain(
+    'detail',
+    128,
+    3,
+    packedLook.mean.map((mean) => around(mean, 0.3)),
+  ),
   fieldRockMap: grain('rock normal', 64, 5, relief),
   fieldRockColorMap: grain('rock colour', 64, 7, rockTones),
   fieldStoneMap: grain('stone', 64, 11, [[0.05, 0.45]]),

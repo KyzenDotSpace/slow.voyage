@@ -38,18 +38,25 @@ export function wantsLight(quality: Settings['quality'], browser?: Partial<Navig
   return quality === 'low' || slowLink(browser)
 }
 
+export function knownVisitor(browser: Partial<Navigator> = navigator) {
+  return Boolean(browser.serviceWorker?.controller)
+}
+
 let light: boolean | null = null
-let files: Map<string, string> | null = null
+let known: boolean | null = null
+let files: Map<string, { light: string; first: string | null }> | null = null
 
 export function chooseTextures(quality: Settings['quality']) {
   light ??= wantsLight(quality)
+  known ??= knownVisitor()
   return light
 }
 
-function lightFiles() {
+function smallFiles() {
   if (files) return files
   let full: Record<string, string> = {}
-  let lighter: Record<string, string> = {}
+  let lights: Record<string, string> = {}
+  let firsts: Record<string, string> = {}
   try {
     full = import.meta.glob<string>(
       [
@@ -60,7 +67,7 @@ function lightFiles() {
       ],
       { query: '?url', import: 'default', eager: true },
     )
-    lighter = import.meta.glob<string>(
+    lights = import.meta.glob<string>(
       [
         '../assets/{asphalt-albedo,asphalt-normal,ground-detail,rock-albedo,rock-normal}.avif',
         '../assets/asphalt-orm.webp',
@@ -69,16 +76,28 @@ function lightFiles() {
       ],
       { query: '?light', import: 'default', eager: true },
     )
+    firsts = import.meta.glob<string>(
+      [
+        '../assets/{asphalt-albedo,asphalt-normal,ground-detail,rock-albedo,rock-normal}.avif',
+        '../assets/trees/*.avif',
+        '../assets/scenes/*/*.avif',
+      ],
+      { query: '?first', import: 'default', eager: true },
+    )
   } catch {}
   files = new Map(
     Object.entries(full).flatMap(([path, url]) => {
-      const small = lighter[path]
-      return small ? [[url, small] as const] : []
+      const light = lights[path]
+      return light ? [[url, { light, first: firsts[path] ?? null }] as const] : []
     }),
   )
   return files
 }
 
 export function lighter(url: string) {
-  return light ? (lightFiles().get(url) ?? url) : url
+  return light ? (smallFiles().get(url)?.light ?? url) : url
+}
+
+export function firstCopyOf(url: string) {
+  return light === false && known === false ? (smallFiles().get(url)?.first ?? null) : null
 }

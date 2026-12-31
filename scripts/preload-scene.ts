@@ -4,7 +4,7 @@ import { firstSceneFiles } from '../src/game/first-scene'
 import { scoutPace } from '../src/game/ground-scout'
 import { landscapeIds } from '../src/game/landscapes'
 import { defaults } from '../src/game/world'
-import { lighten, lightScaleFor } from './light-textures'
+import { firstCopy, hasFirstCopy, lighten, lightScaleFor } from './light-textures'
 import { unpackModel } from './packed-models'
 import { startScript } from './start-script'
 
@@ -38,23 +38,24 @@ const hrefFor = async (source: string) => {
   return href
 }
 
-const lightened = new Map<string, Promise<string>>()
-const lightHrefFor = (source: string) => {
-  let href = lightened.get(source)
-  if (!href) {
-    href = (async () => {
-      const light = await lighten(
-        new Uint8Array(await Bun.file(source).arrayBuffer()),
-        lightScaleFor(source),
-      )
-      const found = built.get(createHash('sha256').update(light).digest('hex'))
-      if (!found) throw new Error(`No built light texture matches ${source}`)
-      return found
-    })()
-    lightened.set(source, href)
+const smallHrefs = (make: (source: Uint8Array, file: string) => Promise<Uint8Array>) => {
+  const made = new Map<string, Promise<string>>()
+  return (source: string) => {
+    let href = made.get(source)
+    if (!href) {
+      href = (async () => {
+        const small = await make(new Uint8Array(await Bun.file(source).arrayBuffer()), source)
+        const found = built.get(createHash('sha256').update(small).digest('hex'))
+        if (!found) throw new Error(`No built small picture matches ${source}`)
+        return found
+      })()
+      made.set(source, href)
+    }
+    return href
   }
-  return href
 }
+const lightHrefFor = smallHrefs((source, file) => lighten(source, lightScaleFor(file)))
+const firstHrefFor = smallHrefs(firstCopy)
 
 const assetRoot = '/assets/'
 const listed: [name: string, bytes: number, unpacked?: number][] = []
@@ -83,9 +84,11 @@ for (const landscape of landscapeIds)
     for (const file of firstSceneFiles(landscape, season)) {
       const at = await place(await hrefFor(file.url))
       const light = file.light ? await place(await lightHrefFor(file.url)) : -1
+      const halved = file.light && hasFirstCopy(file.url)
+      const first = halved ? await place(await firstHrefFor(file.url)) : -1
       const kind = (file.as === 'fetch' ? marks.fetch : 0) | (file.car ? marks.car : 0)
-      scene.push(at, kind, light)
-      size += listed[at]?.[1] ?? 0
+      scene.push(at, kind, light, first)
+      size += listed[first < 0 ? at : first]?.[1] ?? 0
     }
     sizes.push(size)
     const key = scene.join()

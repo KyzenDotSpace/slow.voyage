@@ -353,6 +353,12 @@ it needs many turns of a main thread that is busy while the game starts. All mod
 went from 42.8 to 20.2 MB, the first car from 406 to 207 KB. The local servers
 of `scripts/` leave models as they are too, so local numbers match the live site.
 
+On a first visit Start waits only for half-size copies of the road, ground, rock and tree
+pictures (`?first` in `scripts/light-textures.ts`). The full pictures load once the car can
+drive. Each is sent to the graphics card once, limited to the detail of its half-size copy, and
+`first-look.ts` lifts that limit over 1.2 s, so nothing jumps. A visitor whose page is held by
+the service worker has the full pictures already and starts with them.
+
 ## Slow links
 
 A visitor on a slow link gets lighter road, ground, rock and tree pictures for the whole session:

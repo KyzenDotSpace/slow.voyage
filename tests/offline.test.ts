@@ -253,7 +253,8 @@ test('fills the scenery, its light textures and every vehicle later', async () =
     ),
   )
   const light = pictured.filter((name) => name.includes('-light-'))
-  const scenery = pictured.filter((name) => !light.includes(name))
+  const halved = pictured.filter((name) => name.includes('-first-'))
+  const scenery = pictured.filter((name) => !light.includes(name) && !halved.includes(name))
   const vehicles = names.filter((name) =>
     ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
       name.startsWith(`assets/${prefix}`),
@@ -271,6 +272,8 @@ test('fills the scenery, its light textures and every vehicle later', async () =
   for (const name of [...scenery, ...light, ...vehicles]) expect(cache.has(`/${name}`)).toBe(true)
   expect(laidAside.length).toBeGreaterThan(0)
   for (const name of laidAside) expect(cache.has(`/${name}`)).toBe(false)
+  expect(halved.length).toBeGreaterThan(0)
+  for (const name of halved) expect(cache.has(`/${name}`)).toBe(false)
 })
 test('downloads and keeps a car body on request without a page fetch', async () => {
   const cache = gameCache()
