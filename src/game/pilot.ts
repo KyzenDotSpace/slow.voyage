@@ -363,8 +363,55 @@ export class Pilot {
     this.confidence = racecraft.confidence.calm
     this.roaming = false
     this.marks = []
+    this.barriers.clear()
+    this.hazards.length = 0
+    this.gatheredAt = Number.NaN
     this.overtake.reset()
     this.leaveRoam()
+  }
+
+  carry(car: CarPhysics) {
+    this.reset()
+    const { world } = car
+    const { line } = this
+    const { brake } = fitCar(world.settings).metrics
+    const { spacing } = racecraft
+    const { s, distance } = roadCoordinates(world, car.x, car.s)
+    const count = this.sight(car.speed, brake)
+    for (let i = 0; i < count; i++) {
+      const along = s + i * spacing
+      const road = world.road(along)
+      line.along[i] = along
+      this.height[i] = road.y
+      this.normalS[i] = Math.sin(road.yaw)
+      line.x[i] = road.x + distance * Math.cos(road.yaw)
+      line.s[i] = along + distance * Math.sin(road.yaw)
+    }
+    this.measure(count)
+    this.profile(car, count, Number.POSITIVE_INFINITY, brake)
+    return Math.min(car.speed, line.speed[0] as number)
+  }
+
+  private sight(speed: number, brake: number) {
+    const v = Math.max(0, speed)
+    const reach = clamp(
+      (v * v) / (2 * 0.5 * brake) + 4 * v + 60,
+      racecraft.nearest,
+      racecraft.farthest,
+    )
+    return Math.min(capacity, Math.floor(reach / racecraft.spacing) + 1)
+  }
+
+  private measure(count: number) {
+    const { line } = this
+    line.distance[0] = 0
+    for (let i = 1; i < count; i++)
+      line.distance[i] =
+        (line.distance[i - 1] as number) +
+        Math.hypot(
+          (line.x[i] as number) - (line.x[i - 1] as number),
+          (line.s[i] as number) - (line.s[i - 1] as number),
+        )
   }
 
   private leaveRoam() {
@@ -1119,12 +1166,7 @@ export class Pilot {
     const v = Math.max(0, car.speed)
     const line = this.line
     const spacing = racecraft.spacing
-    const reach = clamp(
-      (v * v) / (2 * 0.5 * metrics.brake) + 4 * v + 60,
-      racecraft.nearest,
-      racecraft.farthest,
-    )
-    const count = Math.min(capacity, Math.floor(reach / spacing) + 1)
+    const count = this.sight(v, metrics.brake)
     line.count = count
     const rider = settings.vehicle === 'motorcycle' ? racecraft.rider.margin : 0
     const room = world.roadway.halfWidth - footprint.halfWidth - rider
@@ -1228,14 +1270,7 @@ export class Pilot {
       line.x[i] = (this.centerX[i] as number) + o * (this.normalX[i] as number)
       line.s[i] = (line.along[i] as number) + o * (this.normalS[i] as number)
     }
-    line.distance[0] = 0
-    for (let i = 1; i < count; i++)
-      line.distance[i] =
-        (line.distance[i - 1] as number) +
-        Math.hypot(
-          (line.x[i] as number) - (line.x[i - 1] as number),
-          (line.s[i] as number) - (line.s[i - 1] as number),
-        )
+    this.measure(count)
     const charged = car.nitro.level > 0 || car.boosting
     const fastest =
       reachableSpeed(car.world.settings) *
