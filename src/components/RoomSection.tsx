@@ -9,7 +9,7 @@ import {
   roomLimits,
   roomSizes,
 } from '../rooms/protocol'
-import { type RaceLength, raceLengths } from '../rooms/race'
+import { cupSizes, type RacePlan, raceGoals } from '../rooms/race'
 import type { Board, RoomView } from '../rooms/room-session'
 import { standingWords } from '../rooms/room-words'
 import type { FaceProps } from './Face'
@@ -29,7 +29,8 @@ export interface RoomControls {
   rule: (change: Partial<RoomRules>) => void
   remove: (seat: number) => void
   board: () => Board | null
-  startRace: (length: RaceLength) => void
+  startRace: (plan: RacePlan) => void
+  raceAgain: () => void
   stopRace: () => void
   gather: () => void
   handOver: (seat: number) => void
@@ -66,7 +67,7 @@ function Standing({
 }
 
 function RaceChoices({ room, racing }: { room: RoomControls; racing: boolean }) {
-  const [length, setLength] = useState<RaceLength>(raceLengths[0])
+  const [plan, setPlan] = useState<RacePlan>({ goal: raceGoals[0], races: 1, sameCar: false })
   if (racing)
     return (
       <button type="button" className="secondary-button" onClick={room.stopRace}>
@@ -76,24 +77,45 @@ function RaceChoices({ room, racing }: { room: RoomControls; racing: boolean }) 
   return (
     <>
       <h4>Race</h4>
+      <div className="segmented">
+        {raceGoals.map((goal) => (
+          <button
+            type="button"
+            key={goal}
+            className={plan.goal === goal ? 'selected' : ''}
+            aria-pressed={plan.goal === goal}
+            onClick={() => setPlan({ ...plan, goal })}
+          >
+            {typeof goal === 'number' ? `${goal} km` : goal}
+          </button>
+        ))}
+      </div>
       <div className="room-race">
         <div className="segmented">
-          {raceLengths.map((choice) => (
+          {cupSizes.map((races) => (
             <button
               type="button"
-              key={choice}
-              className={length === choice ? 'selected' : ''}
-              aria-pressed={length === choice}
-              onClick={() => setLength(choice)}
+              key={races}
+              className={plan.races === races ? 'selected' : ''}
+              aria-pressed={plan.races === races}
+              onClick={() => setPlan({ ...plan, races })}
             >
-              {choice} km
+              {races === 1 ? '1 race' : `Cup of ${races}`}
             </button>
           ))}
         </div>
-        <button type="button" className="secondary-button" onClick={() => room.startRace(length)}>
+        <button type="button" className="secondary-button" onClick={() => room.startRace(plan)}>
           Start
         </button>
       </div>
+      <label className="check-option">
+        <input
+          type="checkbox"
+          checked={plan.sameCar}
+          onChange={(event) => setPlan({ ...plan, sameCar: event.target.checked })}
+        />
+        Everyone drives my car
+      </label>
       <button type="button" className="secondary-button" onClick={room.gather}>
         Bring everyone to me
       </button>

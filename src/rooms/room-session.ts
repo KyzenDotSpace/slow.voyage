@@ -23,15 +23,16 @@ import {
 } from './protocol'
 import {
   type Contender,
+  inTheRunning,
   leaderOf,
   type Race,
-  type RaceLength,
+  type RacePlan,
   ranked,
   type Score,
   underway,
 } from './race'
 import { clockPace, RoomClock } from './room-clock'
-import { journeyNews, waitingWords } from './room-words'
+import { journeyNews, raceNews, waitingWords } from './room-words'
 
 const worldFields = [
   'landscape',
@@ -57,6 +58,16 @@ const lookFields = [
   'color',
   'rightHandDrive',
 ] as const satisfies readonly (keyof Settings)[]
+const carFields = [
+  'vehicle',
+  'supercarModel',
+  'bike',
+  'bikeExhaust',
+  'wheelStyle',
+  'rimFinish',
+  'engine',
+  'engineCar',
+] as const satisfies readonly (typeof lookFields)[number][]
 
 function pick<K extends keyof Settings>(settings: Settings, fields: readonly K[]) {
   return Object.fromEntries(fields.map((field) => [field, settings[field]])) as Pick<Settings, K>
@@ -90,6 +101,7 @@ export interface RoomView {
   result: boolean
   leader: number | null
   count: Count | null
+  front: number | null
 }
 
 export interface BoardRow extends Contender {
@@ -103,11 +115,13 @@ export interface BoardRow extends Contender {
 export interface Board {
   rows: readonly BoardRow[]
   left: number | null
+  timeLeft: number | null
 }
 
 export interface RoomEvents {
   onView: (view: RoomView) => void
   onWorld: (world: Partial<Settings>) => void
+  onCar: (car: Partial<Settings>) => void
   onNews: (words: string, hold: number) => void
   onEnd: (words: string) => void
   onCall: () => void
@@ -117,10 +131,12 @@ export interface Arrival {
   spot: number | null
 }
 
-const patience = { room: 6000, places: 1200, others: 2500, answer: 2000 } as const
+const patience = { room: 6000, places: 1200, first: 5000, others: 2500, answer: 2000 } as const
+const strayFor = { first: 12000, each: 3000 } as const
 export const comebacks = { pauses: [1000, 4000, 10000], calm: 60000 } as const
-const newsHold = { usual: 2800, change: 6000 } as const
+const newsHold = { usual: 2800, race: 4500, change: 6000 } as const
 const resultHold = 15000
+const linkWatch = { quiet: 2000, lost: 3000, hold: 2500 } as const
 
 const endings: Partial<Record<number, string>> = {
   [roomClosings.full]: 'This room is full',
@@ -131,7 +147,8 @@ const endings: Partial<Record<number, string>> = {
 }
 
 export class RoomSession {
-  readonly solo: Partial<Settings>
+  solo: Partial<Settings>
+  own: Partial<Settings> | null = null
   readonly arrival: Promise<Arrival | null>
   private readonly socket: PartySocket
   private readonly players = new Map<number, Friend>()
@@ -160,8 +177,17 @@ export class RoomSession {
   private count: Count | null = null
   private order: readonly number[] = []
   private placing: ReturnType<typeof setTimeout> | undefined
+  private placed = false
+  private waited = false
+  private astray = false
+  private strayUntil = 0
+  private readonly ahead = new Set<number>()
+  private answered = () => {}
   private returning: ReturnType<typeof setTimeout> | undefined
   private left = false
+  private heardAt = 0
+  private quietSince: number | null = null
+  private lost = false
   private thrown = { times: 0, at: Number.NEGATIVE_INFINITY }
   private arrive: (arrival: Arrival | null) => void = () => {}
 
@@ -176,6 +202,7 @@ export class RoomSession {
     this.look = pick(settings, lookFields)
     this.arrival = new Promise((resolve) => {
       const timer = setTimeout(() => resolve(null), patience.room)
+      this.answered = () => clearTimeout(timer)
       this.arrive = (arrival) => {
         clearTimeout(timer)
         resolve(arrival)
@@ -196,6 +223,7 @@ export class RoomSession {
       this.say({ type: 'hello', world: this.world, name: this.name, look: this.look, edition })
     })
     this.socket.addEventListener('message', (event) => {
+      this.heardAgain()
       if (typeof event.data === 'string') this.hear(JSON.parse(event.data))
       else this.follow(event.data)
     })
@@ -216,7 +244,7 @@ export class RoomSession {
     this.friends = new Friends(engine, (at) => this.clock.seconds(at))
     this.keepContact()
     this.friends.onFrame = (frame) => {
-      if (this.there === this.turn && this.socket.readyState === WebSocket.OPEN)
+      if (this.there === this.turn && !this.strays() && this.socket.readyState === WebSocket.OPEN)
         this.socket.send(frame)
     }
     this.friends.welcome([...this.players.values()].map((player) => this.dressed(player)))
@@ -229,7 +257,11 @@ export class RoomSession {
     engine.gate = this.gate = new LineUpGate(engine, {
       clock: (at) => this.clock.seconds(at),
       asking: () => this.linked && this.unanswered > 0 && performance.now() < this.askedUntil,
-      settled: () => this.linked && !this.unanswered && sameRoad(engine.settings, this.world),
+      settled: () =>
+        this.linked &&
+        !this.unanswered &&
+        sameRoad(engine.settings, this.world) &&
+        this.raceCarReady(engine.settings),
       ready: (turn) => this.arrived(turn),
     })
     this.gate.take(this.turn, this.seat, this.lineUp)
@@ -237,6 +269,7 @@ export class RoomSession {
     this.hide()
     engine.minimap.friends = this.friends.marks
     this.keepRace()
+    this.fetch()
   }
 
   detach(engine: RoadEngine) {
@@ -282,8 +315,12 @@ export class RoomSession {
     this.say({ type: 'remove', seat })
   }
 
-  startRace(length: RaceLength) {
-    this.say({ type: 'race', length })
+  startRace(plan: RacePlan) {
+    this.say({ type: 'race', plan })
+  }
+
+  raceAgain() {
+    this.say({ type: 'again' })
   }
 
   stopRace() {
@@ -298,9 +335,18 @@ export class RoomSession {
     this.say({ type: 'host', seat })
   }
 
+  private holdResult(race: Race) {
+    const goesOn = () => race.race < race.races && this.players.size > 0
+    this.closing = setTimeout(
+      () => (goesOn() ? this.holdResult(race) : this.closeResult()),
+      resultHold,
+    )
+  }
+
   closeResult() {
     clearTimeout(this.closing)
     this.result = false
+    this.keepCar()
     this.keepRace()
     this.show()
   }
@@ -328,12 +374,14 @@ export class RoomSession {
           away: ahead === undefined,
           ahead: ahead ?? Number.NEGATIVE_INFINITY,
           time: runner ? runner.time : null,
+          out: runner ? runner.out : null,
         },
       ]
     })
     const rows = ranked(cars, this.order)
     this.order = rows.map((row) => row.seat)
-    return { rows, left: racing && this.contends(seat) ? (this.run?.left ?? null) : null }
+    const run = racing && this.contends(seat) ? this.run : null
+    return { rows, left: run?.left ?? null, timeLeft: run?.timeLeft ?? null }
   }
 
   standing(seat: number) {
@@ -357,6 +405,7 @@ export class RoomSession {
     const world = pick(settings, worldFields)
     if (same(world, this.world)) return
     const crosses = !sameRoad(world, this.world) && this.players.size > 0
+    if (!sameRoad(world, this.world)) this.astray = false
     this.world = world
     if (!this.say({ type: 'world', world })) return
     this.unanswered++
@@ -405,8 +454,26 @@ export class RoomSession {
     let turn = 0
     this.asking = setInterval(() => {
       const due = ++turn % clockPace.rare === 0 && this.players.size
-      if (due || this.gate?.waiting) this.ask()
+      if (this.watchLink() || due || this.gate?.waiting) this.ask()
     }, clockPace.every)
+  }
+
+  private watchLink() {
+    const now = performance.now()
+    if (!this.players.size || now - this.heardAt < linkWatch.quiet) return false
+    this.quietSince ??= now
+    if (now - this.quietSince < linkWatch.lost) return true
+    this.lost = true
+    this.tellNews('Connection lost, reconnecting', linkWatch.hold)
+    return true
+  }
+
+  private heardAgain() {
+    this.heardAt = performance.now()
+    this.quietSince = null
+    if (!this.lost) return
+    this.lost = false
+    this.tellNews('Connection is back')
   }
 
   private follow(data: ArrayBuffer) {
@@ -417,7 +484,8 @@ export class RoomSession {
     if (!player) return
     player.state = passed.state
     this.friends?.receive(passed.seat, passed.state)
-    if (this.placing && [...this.players.values()].every(({ state }) => state)) this.settle()
+    if (this.placing && (this.waited || this.leaders.every(({ state }) => state))) this.settle()
+    this.fetch()
   }
 
   private hear(message: FromRoom) {
@@ -427,6 +495,7 @@ export class RoomSession {
       const called = message.turn !== this.turn
       this.place(message.turn, message.lineUp)
       if (!called) return
+      if (!message.lineUp.grid) this.keepCar()
       this.events.onCall()
       const host = this.players.get(this.host)?.name
       if (!message.lineUp.grid)
@@ -462,7 +531,7 @@ export class RoomSession {
       this.host = message.host
       this.players.set(player.seat, { ...player, state: before?.state ?? null })
       this.redress(player)
-      this.friends?.announce()
+      this.friends?.tell()
       if (!before) this.tellNews(`${player.name} joined`)
     }
     if (message.type === 'look') {
@@ -482,6 +551,8 @@ export class RoomSession {
       this.host = message.host
       this.players.delete(message.seat)
       this.friends?.leave(message.seat)
+      this.ahead.delete(message.seat)
+      if (this.placing && !this.ahead.size) this.settle()
       const handed = !hosted && this.host === this.seat ? '. You are the host now' : ''
       if (player) this.tellNews(`${player.name} left${handed}`)
     }
@@ -496,7 +567,9 @@ export class RoomSession {
     this.lineUp = lineUp
     if (turn !== this.turn) {
       this.turn = turn
-      if (this.result) this.closeResult()
+      clearTimeout(this.closing)
+      this.result = false
+      if (lineUp?.cars.some(({ seat }) => seat === this.seat)) this.astray = false
       for (const player of this.players.values()) player.state = null
       this.friends?.forget()
       this.keepContact()
@@ -517,23 +590,64 @@ export class RoomSession {
 
   private contends(seat: number) {
     return (
-      this.race?.runners.some((runner) => runner.seat === seat && runner.time === null) ?? false
+      this.race?.runners.some((runner) => runner.seat === seat && inTheRunning(runner)) ?? false
     )
   }
 
   private follows({ race, scores, off }: Extract<FromRoom, { type: 'race' }>) {
     const before = this.racing
+    if (race && this.race && race.phase !== 'grid') this.tellOuts(this.race, race)
     this.race = race
     this.scores = scores
     if (before && race?.phase === 'done') {
       this.result = true
       clearTimeout(this.closing)
-      this.closing = setTimeout(() => this.closeResult(), resultHold)
+      this.holdResult(race)
     }
-    if (!before && race?.phase === 'grid') this.tellNews(`A race over ${race.length} km`)
+    if (!before && race?.phase === 'grid') this.tellNews(raceNews(race), newsHold.race)
     if (off === 'stopped') this.tellNews('The host stopped the race')
     if (off === 'few') this.tellNews('The race is off, too few drivers')
+    if (!this.result) this.keepCar()
     this.keepRace()
+  }
+
+  private tellOuts(before: Race, race: Race) {
+    const out = race.runners.filter(
+      (runner) =>
+        runner.out !== null && before.runners.some(({ seat, out }) => seat === runner.seat && !out),
+    )
+    for (const { seat, name } of out)
+      this.tellNews(seat === this.seat ? 'You are out' : `${name} is out`)
+  }
+
+  private get raceCar() {
+    const { race } = this
+    if (!race?.car || !this.racing) return null
+    if (!race.runners.some(({ seat }) => seat === this.seat)) return null
+    return pick(decodeSettings({ ...this.settings, ...race.car }), carFields)
+  }
+
+  private raceCarReady(settings: Settings) {
+    if (this.lineUp?.grid && this.lineUp.start === null && !this.racing) return false
+    const car = this.raceCar
+    return !car || same(pick(settings, carFields), car)
+  }
+
+  private keepCar() {
+    const car = this.raceCar
+    if (car) {
+      if (!this.own) {
+        this.own = pick(this.settings, carFields)
+        this.solo = { ...this.solo, ...this.own }
+      }
+      if (!same(pick(this.settings, carFields), car)) this.events.onCar(car)
+      return
+    }
+    const { own } = this
+    if (!own) return
+    this.own = null
+    this.solo = pick({ ...this.settings, ...this.solo }, [...worldFields, 'traffic'])
+    this.events.onCar(own)
   }
 
   private keepRace() {
@@ -598,29 +712,68 @@ export class RoomSession {
     void this.drawFaces()
     this.race = race ?? null
     this.scores = scores ?? []
+    this.keepCar()
     this.gate?.greet()
     this.run?.greet()
     this.place(turn, lineUp)
     this.adopt(world)
-    if (players.length) this.placing = setTimeout(() => this.settle(), patience.places)
-    else this.settle()
+    this.answered()
+    clearTimeout(this.placing)
+    if (!this.placed) for (const { seat } of players) this.ahead.add(seat)
+    if (!this.ahead.size) return this.settle()
+    this.placing = setTimeout(() => {
+      if (this.placed || this.along.length) this.settle()
+      else {
+        this.waited = true
+        this.placing = setTimeout(() => this.settle(), patience.first - patience.places)
+      }
+    }, patience.places)
+  }
+
+  private get leaders() {
+    return [...this.players.values()].filter(({ seat }) => this.ahead.has(seat))
+  }
+
+  private get along() {
+    const seen = this.leaders.flatMap(({ state }) => state?.s ?? [])
+    if (seen.length) return seen
+    return this.lineUp?.start === null ? this.lineUp.cars.map(({ s }) => s) : []
+  }
+
+  private get behind() {
+    const { along } = this
+    return along.length ? Math.max(0, Math.min(...along) - friendLayout.gap) : null
+  }
+
+  private fetch() {
+    const { engine } = this
+    if (!engine || !this.strays()) return
+    const { behind } = this
+    if (behind === null) return
+    this.astray = false
+    const busy = this.racing || this.gate?.waiting || engine.workshop.session.active
+    if (!busy) engine.travelTo(behind)
+    this.friends?.announce()
+  }
+
+  private strays() {
+    this.astray &&=
+      !this.engine?.driven && this.ahead.size > 0 && performance.now() < this.strayUntil
+    return this.astray
   }
 
   private settle() {
     clearTimeout(this.placing)
     this.placing = undefined
-    const seen = [...this.players.values()].flatMap(({ state }) => state?.s ?? [])
-    const pending = this.lineUp?.start === null ? this.lineUp.cars.map(({ s }) => s) : []
-    const along = seen.length ? seen : pending
     const mine =
       this.race?.phase === 'run' && this.race.runners.find(({ seat }) => seat === this.seat)
-    this.arrive({
-      spot: mine
-        ? mine.s
-        : along.length
-          ? Math.max(0, Math.min(...along) - friendLayout.gap)
-          : null,
-    })
+    const spot = mine ? mine.s : this.behind
+    if (!this.placed && spot === null && this.ahead.size) {
+      this.astray = true
+      this.strayUntil = performance.now() + strayFor.first + strayFor.each * this.ahead.size
+    }
+    this.placed = true
+    this.arrive({ spot })
   }
 
   private obey(rules: RoomRules) {
@@ -678,6 +831,7 @@ export class RoomSession {
       result: this.result,
       leader: leaderOf(this.scores),
       count: this.count,
+      front: this.run?.front ?? null,
     })
   }
 }

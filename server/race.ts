@@ -1,5 +1,6 @@
-import type { Race, RaceLength, Runner, Score } from '../src/rooms/race'
-import { racePoints } from '../src/rooms/race'
+import type { Choices } from '../src/rooms/protocol'
+import type { Race, RacePlan, Runner, Score } from '../src/rooms/race'
+import { inTheRunning, racePoints, raceTimes } from '../src/rooms/race'
 import { clockSpan } from '../src/rooms/room-clock'
 
 export const raceRules = {
@@ -20,7 +21,12 @@ export interface Racer extends Runner {
 
 export interface RaceRecord {
   phase: Race['phase']
-  length: RaceLength
+  plan: RacePlan
+  race: number
+  car: Choices | null
+  round: number
+  cup: Record<string, number>
+  rounds: number
   front: number
   start: number | null
   until: number | null
@@ -42,12 +48,20 @@ export function gridOrder<R extends { id: string; seat: number }>(
 
 export function newRace(
   drivers: readonly { id: string; seat: number; name: string; twin: number }[],
-  length: RaceLength,
+  plan: RacePlan,
   front: number,
+  car: Choices | null = null,
+  earlier: RaceRecord | null = null,
 ): RaceRecord {
+  const cup = earlier?.cup ?? {}
   return {
     phase: 'grid',
-    length,
+    plan,
+    race: earlier ? earlier.race + 1 : 1,
+    car,
+    round: raceTimes.round,
+    cup,
+    rounds: 0,
     front,
     start: null,
     until: null,
@@ -58,8 +72,10 @@ export function newRace(
       twin,
       s: front,
       time: null,
+      out: null,
       place: null,
       points: 0,
+      cup: cup[id] ?? 0,
       ready: false,
       gone: null,
     })),
@@ -99,13 +115,54 @@ export function giveStart(race: RaceRecord, start: number): RaceRecord | null {
 }
 
 export function finish(race: RaceRecord, id: string, time: number, now: number): RaceRecord {
-  const { phase, start, runners } = race
+  const { phase, start, runners, plan } = race
+  if (typeof plan.goal !== 'number') return race
   const runner = runners.find((other) => other.id === id)
   if (phase !== 'run' || start === null || !runner || runner.time !== null) return race
   if (!(time > 0) || time * 1000 > now - start + raceRules.slack) return race
   return {
     ...changeRunner(race, id, { time: Math.round(time * 100) / 100 }),
     until: race.until ?? now + raceRules.close,
+  }
+}
+
+const present = ({ gone }: Racer) => gone === null
+const farther = (one: Racer, other: Racer) =>
+  Number(present(other)) - Number(present(one)) || other.s - one.s
+
+const placed = (runners: readonly Racer[]) =>
+  runners.map((runner, index) => ({
+    ...runner,
+    place: index + 1,
+    points: racePoints[index] ?? 0,
+  }))
+
+function knockOut(
+  race: RaceRecord,
+  now: number,
+  lost: (runner: Racer) => boolean,
+  runners: readonly Racer[],
+): RaceRecord {
+  const rounds = Math.floor((now - (race.start ?? now)) / 1000 / race.round)
+  const due = rounds - race.rounds
+  const left = runners.filter(inTheRunning)
+  const away = left.filter(lost)
+  if (!away.length && due <= 0) return race
+  const last = left
+    .filter((runner) => !lost(runner))
+    .sort(farther)
+    .slice(1)
+    .reverse()
+    .slice(0, Math.max(0, due))
+  const before = runners.length - left.length
+  const leaving = [...away, ...last].map(({ id }) => id)
+  return {
+    ...race,
+    rounds: Math.max(rounds, race.rounds),
+    runners: runners.map((runner) => {
+      const at = leaving.indexOf(runner.id)
+      return at < 0 ? runner : { ...runner, out: before + at + 1 }
+    }),
   }
 }
 
@@ -125,23 +182,42 @@ function awarded(runners: readonly Racer[]) {
   ]
 }
 
-const lastCall = ({ start, until, length }: RaceRecord) =>
-  until ?? (start ?? 0) + raceRules.wait + length * raceRules.perKilometre
+function conclude(race: RaceRecord, ranks: readonly Racer[]): RaceRecord | null {
+  if (!ranks.length) return null
+  const runners = ranks.map((runner) => ({ ...runner, cup: runner.cup + runner.points }))
+  const cup = { ...race.cup, ...Object.fromEntries(runners.map(({ id, cup }) => [id, cup])) }
+  return { ...race, phase: 'done', until: null, runners, cup }
+}
 
 export function settleRace(
   race: RaceRecord,
   now: number,
   along: (id: string) => number | null,
 ): RaceRecord | null {
-  const { phase, runners } = race
+  const { phase, until, start } = race
+  const { goal } = race.plan
   if (phase !== 'run') return race
-  const home = ({ time, gone }: Racer) =>
-    time !== null || (gone !== null && now - gone > raceRules.back)
-  const over = now >= lastCall(race)
-  if (!over && !runners.every(home)) return race
+  const lost = ({ gone }: Racer) => gone !== null && now - gone > raceRules.back
+  const runners = race.runners.map((runner) => ({ ...runner, s: along(runner.id) ?? runner.s }))
+  if (goal === 'knockout') {
+    const next = knockOut(race, now, lost, runners)
+    if (next.runners.filter(inTheRunning).length > 1) return next
+    const order = (runner: Racer) => runner.out ?? Number.POSITIVE_INFINITY
+    return conclude(
+      next,
+      placed(next.runners.filter(present).sort((one, other) => order(other) - order(one))),
+    )
+  }
+  const timed = goal === 'farthest'
+  const begun = start ?? 0
+  const end = timed
+    ? begun + raceTimes.farthest * 1000
+    : (until ?? begun + raceRules.wait + goal * raceRules.perKilometre)
+  const over = now >= end
+  if (!over && !runners.every((runner) => !inTheRunning(runner) || lost(runner))) return race
+  if (timed) return conclude(race, placed(runners.filter(present).sort(farther)))
   if (!over && runners.every(({ time }) => time === null)) return null
-  const placed = runners.map((runner) => ({ ...runner, s: along(runner.id) ?? runner.s }))
-  return { ...race, phase: 'done', until: null, runners: awarded(placed) }
+  return conclude(race, awarded(runners))
 }
 
 export function addScores(scores: Scores, race: RaceRecord): Scores {
@@ -153,20 +229,27 @@ export function addScores(scores: Scores, race: RaceRecord): Scores {
   return next
 }
 
-export function raceView({ phase, length, front, start, runners }: RaceRecord): Race {
+export function raceView(record: RaceRecord): Race {
+  const { phase, plan, race, car, round, front, start, runners } = record
   return {
     phase,
-    length,
+    goal: plan.goal,
+    race,
+    races: plan.races,
+    car,
+    round,
     front,
     start: start === null ? null : (start % clockSpan) / 1000,
-    runners: runners.map(({ seat, name, twin, s, time, place, points }) => ({
+    runners: runners.map(({ seat, name, twin, s, time, out, place, points, cup }) => ({
       seat,
       name,
       twin,
       s,
       time,
+      out,
       place,
       points,
+      cup,
     })),
   }
 }

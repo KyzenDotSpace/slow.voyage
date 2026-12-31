@@ -4,6 +4,7 @@ import {
   addScores,
   finish,
   giveStart,
+  leaveRace,
   newRace,
   type RaceRecord,
   raceRules,
@@ -12,7 +13,7 @@ import {
 } from '../server/race'
 import { writeCarFrame } from '../src/rooms/car-frame'
 import { edition, newRoomCode, roomClosings, roomLimits } from '../src/rooms/protocol'
-import { leaderOf, type Race, type Score } from '../src/rooms/race'
+import { leaderOf, type Race, type RacePlan, type Score } from '../src/rooms/race'
 import { clockSpan } from '../src/rooms/room-clock'
 import { car, Guest } from './room-guest'
 import { roomServer } from './room-server'
@@ -39,28 +40,40 @@ async function until(what: string, holds: () => boolean, patience = 5000) {
   }
 }
 
+const seen = (watcher: Guest, seat: number, s: number) =>
+  until(`the place of seat ${seat}`, () =>
+    watcher.heard.some(
+      (message) => message.type === 'car' && message.seat === seat && message.state.s === s,
+    ),
+  )
+
 async function company(names: readonly string[]) {
   const code = newRoomCode()
   const guests: Guest[] = []
-  for (const [index, name] of names.entries()) {
+  for (const name of names) {
     const { guest } = await Guest.enter(code, name, { seed: 1 }, edition)
     guest.say({ type: 'ready', turn: 0 })
-    guest.drive(0, 1000 + index * 50)
     guests.push(guest)
   }
-  await Bun.sleep(150)
+  const place = (index: number) => 1000 + index * 50
+  for (const [index, guest] of guests.entries()) guest.drive(0, place(index))
+  await Promise.all(
+    guests.map((_, index) => seen(guests[index ? 0 : 1] as Guest, index + 1, place(index))),
+  )
   return { code, guests, host: guests[0] as Guest }
 }
+
+const plain = { type: 'race', plan: { goal: 2, races: 1, sameCar: false } }
 
 const turnOf = (guest: Guest) => {
   const call = guest.heard.filter((message) => message.type === 'lineUp').at(-1)
   return call?.type === 'lineUp' ? call.turn : -1
 }
 
-async function started(guests: readonly Guest[]) {
+async function started(guests: readonly Guest[], call: object = plain) {
   const host = guests[0] as Guest
   const before = turnOf(host)
-  host.say({ type: 'race', length: 2 })
+  host.say(call)
   await until('the call to the grid', () => turnOf(host) > before)
   for (const guest of guests) guest.say({ type: 'ready', turn: turnOf(host) })
   await until('the start', () => last(host)?.race?.phase === 'run')
@@ -102,7 +115,11 @@ test.concurrent('the grid stands where the host was last heard, however fast tha
   const { guests, host } = await company(['asha', 'ben'])
   const time = ((Date.now() - 3000) % clockSpan) / 1000
   host.socket.send(writeCarFrame({ ...car(0, 1000), speed: 40, time }))
-  await Bun.sleep(150)
+  await until('the fast host', () =>
+    (guests[1] as Guest).heard.some(
+      (message) => message.type === 'car' && message.state.speed === 40,
+    ),
+  )
   expect((await started(guests)).front).toBe(1000)
   const call = host.heard.filter((message) => message.type === 'lineUp').at(-1)
   expect(call?.type === 'lineUp' && call.lineUp.cars.map(({ s }) => s)).toEqual([1000, 1000])
@@ -122,7 +139,7 @@ test.concurrent('equal times share the place', async () => {
 test.concurrent('only the host starts and stops, and the journey is locked meanwhile', async () => {
   const { guests, host } = await company(['asha', 'ben'])
   const friend = guests[1] as Guest
-  friend.say({ type: 'race', length: 2 })
+  friend.say({ type: 'race', plan: { goal: 2, races: 1, sameCar: false } })
   await Bun.sleep(200)
   expect(last(host)).toBeUndefined()
   await started(guests)
@@ -313,7 +330,7 @@ test.concurrent('who joins during the race drives along but does not count', asy
   expect(welcome.race?.runners).toHaveLength(2)
   late.say({ type: 'ready', turn: welcome.turn })
   late.drive(0, 900)
-  await host.hear('car')
+  await seen(host, welcome.seat, 900)
   late.say({ type: 'finish', time: 0.5 })
   for (const guest of guests) guest.say({ type: 'finish', time: 1.5 })
   await until('the end', () => last(host)?.race?.phase === 'done')
@@ -323,7 +340,7 @@ test.concurrent('who joins during the race drives along but does not count', asy
 
 test.concurrent('a page that never gets ready is left out after 12 s', async () => {
   const { guests, host } = await company(['asha', 'ben', 'cara'])
-  host.say({ type: 'race', length: 2 })
+  host.say({ type: 'race', plan: { goal: 2, races: 1, sameCar: false } })
   await until('the call to the grid', () => turnOf(host) > 0)
   for (const guest of guests.slice(0, 2)) guest.say({ type: 'ready', turn: turnOf(host) })
   const began = Date.now()
@@ -336,38 +353,39 @@ test.concurrent('a page that never gets ready is left out after 12 s', async () 
 }, 30000)
 
 test.concurrent('an older page is not called to the grid', async () => {
-  const { code, guests } = await company(['asha', 'ben'])
-  const { guest: older } = await Guest.enter(code, 'older', { seed: 1 })
+  const { code, guests, host } = await company(['asha', 'ben'])
+  const { guest: older, welcome } = await Guest.enter(code, 'older', { seed: 1 })
   older.drive(0, 1100)
-  await Bun.sleep(100)
+  await seen(host, welcome.seat, 1100)
   const race = await started(guests)
   expect(race.runners).toHaveLength(2)
   close([...guests, older])
 }, 30000)
 
-test.concurrent('a page from before the races drives on in sight while the others race', async () => {
-  const { code, guests, host } = await company(['asha', 'ben'])
-  const { guest: older } = await Guest.enter(code, 'older', { seed: 1 }, 1)
-  older.say({ type: 'ready', turn: 0 })
-  older.drive(0, 1100)
-  await host.hear('joined')
-  const race = await started(guests)
-  expect(race.runners.map(({ name }) => name)).toEqual(['asha', 'ben'])
-  await Bun.sleep(200)
-  host.heard.length = 0
-  older.drive(0, 1234)
-  expect((await host.hear('car')).state.s).toBe(1234)
-  host.drive(0, 1300)
-  await until('the host in the older page', () =>
-    older.heard.some((message) => message.type === 'car' && message.state.s === 1300),
-  )
-  const { welcome } = await Guest.enter(code, 'older', { seed: 1 }, 1)
-  expect(welcome.lineUp).toBeNull()
-  const told = older.heard.map(({ type }) => type)
-  expect(told).not.toContain('race')
-  expect(told).not.toContain('lineUp')
-  close([...guests, older])
-}, 30000)
+for (const earlier of [1, 2])
+  test.concurrent(`a page of edition ${earlier} drives on in sight while the others race`, async () => {
+    const { code, guests, host } = await company(['asha', 'ben'])
+    const { guest: older } = await Guest.enter(code, 'older', { seed: 1 }, earlier)
+    older.say({ type: 'ready', turn: 0 })
+    older.drive(0, 1100)
+    await seen(host, 3, 1100)
+    const race = await started(guests)
+    expect(race.runners.map(({ name }) => name)).toEqual(['asha', 'ben'])
+    await Bun.sleep(200)
+    host.heard.length = 0
+    older.drive(0, 1234)
+    expect((await host.hear('car')).state.s).toBe(1234)
+    host.drive(0, 1300)
+    await until('the host in the older page', () =>
+      older.heard.some((message) => message.type === 'car' && message.state.s === 1300),
+    )
+    const { welcome } = await Guest.enter(code, 'older', { seed: 1 }, earlier)
+    expect(welcome.lineUp).toBeNull()
+    const told = older.heard.map(({ type }) => type)
+    expect(told).not.toContain('race')
+    expect(told).not.toContain('lineUp')
+    close([...guests, older])
+  }, 30000)
 
 test.concurrent('everybody is brought behind the host, and the host role can be handed over', async () => {
   const { guests, host } = await company(['asha', 'ben', 'cara'])
@@ -388,8 +406,8 @@ const drivers = ['asha', 'ben', 'cara'].map((id, index) => ({
   name: id,
   twin: 0,
 }))
-const running = () => {
-  let race = newRace(drivers, 2, 1000)
+const running = (goal: RacePlan['goal'] = 2) => {
+  let race = newRace(drivers, { goal, races: 1, sameCar: false }, 1000)
   for (const { id } of drivers) race = readyFor(race, id)
   const begun = giveStart(race, 100000)
   if (!begun) throw new Error('No start')
@@ -433,5 +451,168 @@ test('a time that cannot be true is not taken', () => {
 })
 
 test('with fewer than two ready cars there is no race', () => {
-  expect(giveStart(readyFor(newRace(drivers, 2, 1000), 'asha'), 100000)).toBeNull()
+  expect(
+    giveStart(readyFor(newRace(drivers, plain.plan as RacePlan, 1000), 'asha'), 100000),
+  ).toBeNull()
 })
+
+const at =
+  (ways: Record<string, number>) =>
+  (id: string): number | null =>
+    ways[id] ?? null
+
+test('in a knockout the last one is out every 30 s until one is left', () => {
+  const race = running('knockout')
+  const early = settleRace(race, 129999, at({ asha: 1500, ben: 1400, cara: 1600 }))
+  expect(early).toBe(race)
+  const first = settleRace(race, 130000, at({ asha: 1500, ben: 1400, cara: 1600 }))
+  expect(first?.phase).toBe('run')
+  expect(first?.runners.map(({ id, out }) => [id, out])).toEqual([
+    ['asha', null],
+    ['ben', 1],
+    ['cara', null],
+  ])
+  const second = settleRace(first as never, 160000, at({ asha: 2500, ben: 9000, cara: 2400 }))
+  expect(second?.phase).toBe('done')
+  expect(second?.runners.map(({ id, place, points }) => [id, place, points])).toEqual([
+    ['asha', 1, 10],
+    ['cara', 2, 6],
+    ['ben', 3, 4],
+  ])
+})
+
+test('a knockout that slept too long makes up for it with a single winner', () => {
+  const done = settleRace(running('knockout'), 400000, at({ asha: 1500, ben: 1400, cara: 1600 }))
+  expect(done?.phase).toBe('done')
+  expect(done?.runners.map(({ id }) => id)).toEqual(['cara', 'asha', 'ben'])
+})
+
+test('somebody who left a knockout is out after 10 s and not listed', () => {
+  const gone = leaveRace(running('knockout'), 'cara', 1900, 105000)
+  const ways = at({ asha: 1500, ben: 1400 })
+  expect(settleRace(gone, 115000, ways)).toBe(gone)
+  const out = settleRace(gone, 115001, ways)
+  expect(out?.runners.find(({ id }) => id === 'cara')?.out).toBe(1)
+  const done = settleRace(out as never, 130000, ways)
+  expect(done?.runners.map(({ id }) => id)).toEqual(['asha', 'ben'])
+})
+
+test('after 3 minutes whoever got farthest wins', () => {
+  const race = running('farthest')
+  const ways = at({ asha: 7000, ben: 7200, cara: 6800 })
+  expect(settleRace(race, 279999, ways)).toBe(race)
+  const done = settleRace(race, 280000, ways)
+  expect(done?.runners.map(({ id, place, s }) => [id, place, s])).toEqual([
+    ['ben', 1, 7200],
+    ['asha', 2, 7000],
+    ['cara', 3, 6800],
+  ])
+  expect(finish(race, 'ben', 20, 130000)).toBe(race)
+})
+
+test.concurrent('a cup adds up its races, everybody in the car of the host', async () => {
+  const { guests, host } = await company(['asha', 'ben'])
+  const call = { type: 'race', plan: { goal: 2, races: 3, sameCar: true } }
+  const over = () => last(host)?.race?.phase === 'done'
+  const totals = () => last(host)?.race?.runners.map(({ name, cup }) => [name, cup])
+  const drive = async (times: readonly number[]) => {
+    await Bun.sleep(100)
+    for (const [index, time] of times.entries()) guests[index]?.say({ type: 'finish', time })
+    await until('the end', over)
+  }
+  const first = await started(guests, call)
+  expect(first).toMatchObject({ race: 1, races: 3, car: { vehicle: 'touring' } })
+  await drive([1.1, 1.2])
+  expect(totals()).toEqual([
+    ['asha', 10],
+    ['ben', 6],
+  ])
+  expect(await started(guests, { type: 'again' })).toMatchObject({ race: 2, races: 3 })
+  await drive([1.3, 1.2])
+  await started(guests, { type: 'again' })
+  await drive([1.3, 1.2])
+  expect(totals()).toEqual([
+    ['ben', 26],
+    ['asha', 22],
+  ])
+  expect(await started(guests, { type: 'again' })).toMatchObject({ race: 1, races: 3 })
+  expect(totals()?.map(([, cup]) => cup)).toEqual([0, 0])
+  close(guests)
+}, 45000)
+
+const cupOfThree = { type: 'race', plan: { goal: 2, races: 3, sameCar: false } }
+const arrive = async (guests: readonly Guest[], times: readonly number[], patience?: number) => {
+  await Bun.sleep(100)
+  for (const [index, time] of times.entries()) guests[index]?.say({ type: 'finish', time })
+  await ending(guests[0] as Guest, patience ?? 5000)
+  return last(guests[0] as Guest)?.race?.runners.map(({ name, cup }) => [name, cup])
+}
+
+test.concurrent('when the host leaves in the middle of a cup for good the next one drives it to its end', async () => {
+  const { guests, host } = await company(['asha', 'ben', 'cara'])
+  const left = guests.slice(1)
+  const next = left[0] as Guest
+  await started(guests, cupOfThree)
+  expect(await arrive(guests, [1.1, 1.2, 1.3])).toEqual([
+    ['asha', 10],
+    ['ben', 6],
+    ['cara', 4],
+  ])
+  await started(guests, { type: 'again' })
+  host.socket.close()
+  await next.hear('left')
+  expect(await arrive(left, [1.2, 1.1], raceRules.back + 3000)).toEqual([
+    ['cara', 14],
+    ['ben', 12],
+  ])
+  expect(await started(left, { type: 'again' })).toMatchObject({ race: 3, races: 3 })
+  expect(await arrive(left, [1.1, 1.2])).toEqual([
+    ['ben', 22],
+    ['cara', 20],
+  ])
+  close(guests)
+}, 60000)
+
+test.concurrent('a driver who leaves in the middle of a cup for good misses that race and keeps the points', async () => {
+  const { code, guests, host } = await company(['asha', 'ben', 'cara'])
+  const stayed = [host, guests[2] as Guest]
+  await started(guests, cupOfThree)
+  await arrive(guests, [1.2, 1.1, 1.3])
+  await started(guests, { type: 'again' })
+  guests[1]?.socket.close()
+  await host.hear('left')
+  expect(await arrive(stayed, [1.1, 1.2], raceRules.back + 3000)).toEqual([
+    ['asha', 16],
+    ['cara', 10],
+  ])
+  const { guest: back, welcome } = await Guest.enter(code, 'ben', { seed: 1 }, edition)
+  back.say({ type: 'ready', turn: welcome.turn })
+  back.drive(0, 1000)
+  await seen(host, welcome.seat, 1000)
+  const all = [...stayed, back]
+  expect(await started(all, { type: 'again' })).toMatchObject({ race: 3, races: 3 })
+  expect(await arrive(all, [1.2, 1.3, 1.1])).toEqual([
+    ['ben', 20],
+    ['asha', 22],
+    ['cara', 14],
+  ])
+  close(all)
+}, 60000)
+
+test.concurrent('a driver who leaves in the middle of a knockout for good is out, the others drive on', async () => {
+  const { guests, host } = await company(['asha', 'ben', 'cara'])
+  await started(guests, { type: 'race', plan: { goal: 'knockout', races: 1, sameCar: false } })
+  guests[1]?.socket.close()
+  await host.hear('left')
+  const outs = () => last(host)?.race?.runners.filter(({ out }) => out !== null)
+  const driving = setInterval(() => guests[2]?.drive(0, 2900), 200)
+  await until('ben is out', () => outs()?.length === 1, raceRules.back + 4000)
+  expect(outs()?.map(({ name }) => name)).toEqual(['ben'])
+  expect(last(host)?.race?.phase).toBe('run')
+  expect(await ending(host, 40000)).toEqual([
+    ['asha', 1],
+    ['cara', 2],
+  ])
+  clearInterval(driving)
+  close(guests)
+}, 90000)

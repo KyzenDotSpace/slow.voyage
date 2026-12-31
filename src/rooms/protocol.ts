@@ -1,4 +1,4 @@
-import type { Race, RaceLength, Score } from './race'
+import type { Race, RacePlan, Score } from './race'
 
 export const roomLimits = {
   name: 16,
@@ -74,7 +74,7 @@ export interface Player {
   current: boolean
 }
 
-export const edition = 2
+export const edition = 3
 export const roadFields = ['landscape', 'seed', 'roadMode', 'roadWidth'] as const
 
 type Road = Partial<Record<(typeof roadFields)[number], Choice>>
@@ -98,7 +98,8 @@ export type ToRoom =
   | { type: 'remove'; seat: number }
   | { type: 'clock'; asked: number }
   | { type: 'ready'; turn: number }
-  | { type: 'race'; length: RaceLength }
+  | { type: 'race'; plan: RacePlan }
+  | { type: 'again' }
   | { type: 'finish'; time: number }
   | { type: 'stop' }
   | { type: 'gather' }

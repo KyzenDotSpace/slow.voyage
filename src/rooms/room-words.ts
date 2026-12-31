@@ -1,4 +1,5 @@
 import type { Settings } from '../game/world'
+import type { Race } from './race'
 
 const measures = {
   km: { small: 1, smallUnit: 'm', large: 1000, largeUnit: 'km', pace: 3.6, paceUnit: 'km/h' },
@@ -35,6 +36,21 @@ export function companyWords(names: readonly string[]) {
 
 export function waitingWords(names: readonly string[]) {
   return `Waiting for ${names.length > 2 ? `${names.length} drivers` : names.join(' and ')}`
+}
+
+export function raceNews({
+  goal,
+  race,
+  races,
+  round,
+}: Pick<Race, 'goal' | 'race' | 'races' | 'round'>) {
+  const words =
+    goal === 'knockout'
+      ? `Knockout. Every ${round} s the last one is out`
+      : goal === 'farthest'
+        ? 'Who gets farthest in 3 minutes'
+        : `A race over ${goal} km`
+  return races > 1 ? `Race ${race} of ${races}. ${words}` : words
 }
 
 const journeyWords: Partial<Record<keyof Settings, string>> = {

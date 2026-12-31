@@ -13,7 +13,7 @@ import {
   type ToRoom,
   usualRules,
 } from '../src/rooms/protocol'
-import { type RaceLength, underway } from '../src/rooms/race'
+import { type RacePlan, underway } from '../src/rooms/race'
 import { clockSpan } from '../src/rooms/room-clock'
 import {
   carriedOn,
@@ -84,7 +84,7 @@ const player = ({ seat, name, twin, look, turn }: Seat): Player => ({
   current: turn !== null,
 })
 const unseen = -1
-const firstRacing = 2
+const firstRacing = 3
 const races = ({ edition }: Pick<Seat, 'edition'>) => edition >= firstRacing
 
 function withoutRaces(message: FromRoom): FromRoom | null {
@@ -118,7 +118,8 @@ export class Room extends Server<Env> {
 
   override async onStart() {
     const record = await this.ctx.storage.get<RoomRecord>('room')
-    this.record = record ? { ...fresh, ...record } : null
+    const race = record?.race?.plan ? record.race : null
+    this.record = record ? { ...fresh, ...record, race } : null
   }
 
   override async onConnect() {
@@ -213,7 +214,11 @@ export class Room extends Server<Env> {
       this.tell({ type: 'rules', rules: message.rules })
     }
     if (message.type === 'stop' && racing) this.run(() => null, 'stopped')
-    if (message.type === 'race' && !racing) this.beginRace(record, seat, message.length)
+    if (message.type === 'race' && !racing) this.beginRace(record, seat, message.plan)
+    if (message.type === 'again' && record.race && !racing) {
+      const { plan, race } = record.race
+      this.beginRace(record, seat, plan, race < plan.races ? record.race : null)
+    }
     if (message.type === 'gather' && !racing) this.gather(record, link, seat)
     if (message.type === 'host') {
       const target = this.seated().find((other) => seatOf(other)?.seat === message.seat)
@@ -285,15 +290,22 @@ export class Room extends Server<Env> {
     if (lineUp) this.callUp(record, lineUp)
   }
 
-  private beginRace(record: RoomRecord, { s: front }: Seat, length: RaceLength) {
+  private beginRace(
+    record: RoomRecord,
+    host: Seat,
+    plan: RacePlan,
+    earlier: RaceRecord | null = null,
+  ) {
+    const { s: front, look } = host
     if (front === null) return
     const grid = gridOrder(this.settled().filter(races), record.last).map((car) => ({
       ...car,
       s: front,
     }))
-    const lineUp = newLineUp(grid, holdsLong(grid), Date.now(), true)
+    const long = holdsLong(plan.sameCar ? [host] : grid)
+    const lineUp = newLineUp(grid, long, Date.now(), true)
     if (!lineUp) return
-    this.callUp(record, lineUp, newRace(grid, length, front))
+    this.callUp(record, lineUp, newRace(grid, plan, front, plan.sameCar ? look : null, earlier))
     this.tellRace()
   }
 

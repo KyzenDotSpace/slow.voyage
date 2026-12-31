@@ -1,4 +1,4 @@
-import type { Race } from '../rooms/race'
+import { type Race, timeLeft } from '../rooms/race'
 import { calloutTick } from './callout-sound'
 import { laneDrift } from './calm-start'
 import { crossingsIn } from './crossings'
@@ -93,9 +93,9 @@ interface RunLinks {
 }
 
 export class RaceRun {
-  readonly line: number
-  private readonly finish: FinishLine
-  private readonly watch: LineWatch
+  readonly line: number | null
+  private readonly finish: FinishLine | null = null
+  private readonly watch: LineWatch | null = null
   private counted: Count | null = null
   private reported = false
   private time: number | null = null
@@ -104,24 +104,34 @@ export class RaceRun {
     private readonly engine: RoadEngine,
     public race: Race,
     public racing: boolean,
-    front: number,
+    readonly front: number,
     private readonly links: RunLinks,
   ) {
-    this.line = front + race.length * 1000
-    this.finish = new FinishLine(engine.world, this.line)
+    const { goal } = race
+    this.line = typeof goal === 'number' ? front + goal * 1000 : null
+    if (this.line === null) return
+    const finish = new FinishLine(engine.world, this.line)
+    this.finish = finish
     this.watch = new LineWatch(engine.world, this.line)
     engine.minimap.finish = this.line
-    this.finish.light(engine.settings.daylight === 'night' || engine.settings.daylight === 'dusk')
+    finish.light(engine.settings.daylight === 'night' || engine.settings.daylight === 'dusk')
     void engine
-      .compileAside(this.finish.mesh)
+      .compileAside(finish.mesh)
       .catch(() => {})
       .then(() => {
-        if (engine.race === this) engine.scene.add(this.finish.mesh)
+        if (engine.race === this) engine.scene.add(finish.mesh)
       })
   }
 
   get left() {
-    return Math.max(0, this.line - this.engine.physics.s)
+    return this.line === null ? null : Math.max(0, this.line - this.engine.physics.s)
+  }
+
+  get timeLeft() {
+    const now = this.links.clock(performance.now())
+    const { race } = this
+    if (race.phase !== 'run' || race.start === null || now === null) return null
+    return timeLeft(race, now - race.start)
   }
 
   greet() {
@@ -129,11 +139,11 @@ export class RaceRun {
   }
 
   step(body: Body, nose: number, step: number) {
-    if (this.racing && this.race.phase === 'run') this.watch.step(body, nose, step)
+    if (this.racing && this.race.phase === 'run') this.watch?.step(body, nose, step)
   }
 
   frame(seconds: number, spare: number) {
-    this.finish.mesh.updateMatrixWorld(true)
+    this.finish?.mesh.updateMatrixWorld(true)
     const now = this.links.clock(seconds * 1000)
     const { start } = this.race
     if (!this.racing || start === null || now === null) return
@@ -144,7 +154,7 @@ export class RaceRun {
         calloutTick(this.engine.audio.chime, { kind: count ? 'pass' : 'bank', chain: 1 })
       this.links.count(count)
     }
-    const passed = this.watch.passed(now, spare)
+    const passed = this.watch?.passed(now, spare) ?? null
     if (passed === null || this.reported) return
     this.time ??= passed - start
     this.reported = true
@@ -152,7 +162,7 @@ export class RaceRun {
   }
 
   dispose() {
-    this.finish.dispose()
+    this.finish?.dispose()
     this.engine.minimap.finish = null
   }
 }
