@@ -297,3 +297,29 @@ test('a car rolling over in the air is not carried to the wall beside it', () =>
       expect(pose.y).toBeLessThan(30)
     }
 })
+
+test('a tilted car beside a cliff never takes ground above its wheels for its support', () => {
+  const { world, suspension, pose } = fixture('supercar')
+  world.paved = false
+  world.elevation = (_x, s) => 95 + 27 * Math.min(1, Math.max(0, (-6 - s) / 3))
+  pose.y = 107
+  pose.yaw = Math.PI / 2
+  for (let roll = -1.4; roll <= 1.4; roll += 0.02) {
+    pose.roll = roll
+    suspension.sample(pose, 1 / 60)
+    for (const wheel of suspension.wheels)
+      expect(wheel.ground).toBeLessThan(suspension.mountHeight(pose, wheel) + 0.5)
+  }
+})
+
+test('a wheel sunk in a slope along its own axis is lifted out, not carried up the slope', () => {
+  const { world, suspension, pose } = fixture()
+  world.paved = false
+  world.elevation = (x) => 2 * x
+  for (let roll = -1.2; roll <= 1.2; roll += 0.02) {
+    pose.roll = roll
+    suspension.sample(pose, 1 / 60)
+    for (const wheel of suspension.wheels)
+      expect(wheel.ground).toBeLessThan(suspension.mountHeight(pose, wheel) + 3)
+  }
+})

@@ -51,17 +51,25 @@ export const crossingLayout = {
     length: [70, 150],
     cover: [22, 32],
     face: 9,
+    shelf: { length: 9, climb: 0.06 },
     ramp: 24,
     flank: 30,
     cut: 0.7,
+    shoulder: 7,
     slope: 1.35,
     across: [70, 170],
     wall: 1,
     spring: 3.7,
     crown: 6.5,
     portal: 10.6,
+    coping: 0.4,
     wing: 9,
     thickness: 1.4,
+    back: 2.55,
+    rows: [0.7, -0.6, -1.9],
+    recess: 0.15,
+    post: 0.75,
+    spacing: 0.55,
     lip: 0.05,
     floor: 2.5,
     lamp: 7.5,
@@ -383,9 +391,12 @@ export function crossingGround(
   const reach = Math.abs(along - wobble(site, distance))
   const rough = 0.84 + 0.32 * (fault(distance / 21, s / 21, seed + 4409) * 0.5 + 0.5)
   if (site.kind === 'tunnel') {
-    const { flank, slope, across } = crossingLayout.tunnel
+    const { flank, slope, across, shoulder } = crossingLayout.tunnel
     const cut = halfWidth + crossingLayout.tunnel.wall + crossingLayout.tunnel.cut
-    const { face, ramp, crest } = crossingLayout.tunnel
+    const { shelf, ramp, crest } = crossingLayout.tunnel
+    const into = half - reach
+    const face =
+      crossingLayout.tunnel.face + shelf.climb * Math.min(shelf.length, Math.max(0, into))
     const ridge = distance - crest.offset * Math.sign(Math.sin(site.phase))
     const peak =
       site.height *
@@ -394,15 +405,18 @@ export function crossingGround(
       (1 - crest.sag + crest.sag * Math.cos((Math.PI * along) / Math.max(half, 1))) *
       (1 + crest.lumps * fault(distance / 45, s / 45, seed + 911))
     const rise =
-      reach <= half
-        ? face + (Math.max(peak, face) - face) * smoothStep(Math.min(1, (half - reach) / ramp))
+      into >= 0
+        ? face +
+          (Math.max(peak, face) - face) *
+            smoothStep(Math.min(1, Math.max(0, into - shelf.length) / ramp))
         : face * (1 - smoothStep(Math.min(1, (reach - half) / flank)))
     const cover = rise * fade(distance, across)
     const blend = Math.min(1, cover / face)
     const raised = ground + Math.max(0, level + cover * rough - ground) * blend
     if (Math.abs(along) <= half) return raised
-    const cap = ground + Math.max(0, Math.abs(distance) - cut) * slope
-    return Math.max(ground, Math.min(raised, cap))
+    const beside = Math.max(0, Math.abs(distance) - cut)
+    const held = Math.min(raised, ground + beside * slope)
+    return held + (raised - held) * smoothStep(Math.min(1, beside / shoulder))
   }
   const { floor, bank, channel, slope, open, wash, dry, outlet } = crossingLayout.bridge
   const away = Math.abs(distance)

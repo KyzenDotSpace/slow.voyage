@@ -81,6 +81,18 @@ export interface WheelState {
   grip?: number
 }
 
+function belowDeck(world: World, x: number, s: number, height: number, room: number) {
+  const site = crossingAt(world, s, deckRoom.reach)
+  if (site?.kind !== 'bridge') return false
+  const place = roadCoordinates(world, x, s, undefined, contactFrame)
+  if (!crossingSpan(site, place.s)) return false
+  return height < roadLevel(place.road, place.distance, world.roadway) - room
+}
+
+export function standingLevel(world: World, pose: Pick<ChassisPose, 'x' | 's' | 'y'>) {
+  return belowDeck(world, pose.x, pose.s, pose.y, deckRoom.enter) ? deckRoom.below : pose.y
+}
+
 export class Suspension {
   wheels: WheelState[] = []
   mounds: Trunk[] = []
@@ -203,16 +215,11 @@ export class Suspension {
     return this.beneath ? deckRoom.below : pose.y
   }
   private findDeck(pose: ChassisPose) {
-    const site = crossingAt(this.world, pose.s, deckRoom.reach)
     const room = this.beneath ? deckRoom.leave : deckRoom.enter
-    this.beneath = false
-    if (site?.kind !== 'bridge') return
-    const place = roadCoordinates(this.world, pose.x, pose.s, undefined, contactFrame)
-    if (!crossingSpan(site, place.s)) return
     const height = this.fallen
       ? this.centreOfMass(pose).y - this.metrics.centerOfMassHeight / 2
       : pose.y
-    this.beneath = height < roadLevel(place.road, place.distance, this.world.roadway) - room
+    this.beneath = belowDeck(this.world, pose.x, pose.s, height, room)
   }
   sample(pose: ChassisPose, dt = 0) {
     const metrics = this.metrics
