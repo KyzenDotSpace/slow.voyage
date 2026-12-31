@@ -104,6 +104,11 @@ export function Drive() {
     driveWithFriends,
     naming,
   } = useDrive()
+  const cameBack = useRef(false)
+  const turnBack = () => {
+    cameBack.current = !naming?.joining
+    naming?.answer(null)
+  }
   const company = companyWords(room.view?.drivers.map((driver) => driver.name) ?? [])
   const garaged = state.garage.phase !== 'idle'
   const named = (mode: typeof state.assistance) =>
@@ -307,12 +312,12 @@ export function Drive() {
                 className="start-actions name-form"
                 focused
                 onName={naming.answer}
-                onCancel={() => naming.answer(null)}
+                onCancel={turnBack}
               >
                 <button type="submit" className="primary-button">
                   {naming.joining ? 'Join the room' : 'Open a room'}
                 </button>
-                <button type="button" className="text-button" onClick={() => naming.answer(null)}>
+                <button type="button" className="text-button" onClick={turnBack}>
                   {naming.joining ? 'Drive alone' : 'Back'}
                 </button>
               </NameForm>
@@ -337,6 +342,10 @@ export function Drive() {
                 </button>
                 {!room.view && (
                   <button
+                    ref={(button) => {
+                      if (cameBack.current) button?.focus()
+                      cameBack.current = false
+                    }}
                     type="button"
                     className="text-button"
                     disabled={!ready}
