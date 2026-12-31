@@ -13,6 +13,7 @@ import {
   freeing,
   type Obstacle,
   type ObstacleMaterial,
+  onDeck,
   type Place,
   railObstacles,
   rideable,
@@ -22,6 +23,7 @@ import {
   type Trunk,
   terrainBounds,
   trunkObstacle,
+  underBridgeObstacles,
   underbody,
   underbodyExcess,
   type WayOut,
@@ -281,6 +283,9 @@ export class CarPhysics {
     this.gearbox.reset()
     this.suspension.reset(this)
   }
+  get beneath() {
+    return this.suspension.beneath
+  }
   get shelter() {
     const wheels = this.suspension.wheels
     return wheels.reduce((sum, wheel) => sum + wheel.shelter, 0) / Math.max(1, wheels.length)
@@ -314,7 +319,7 @@ export class CarPhysics {
     const direction = targetSpeed < 0 ? -1 : 1
     const settings = this.world.settings
     const metrics = fitCar(settings).metrics
-    const surface = this.world.surface(this.x, this.s, this.y, seated)
+    const surface = this.world.footing(this.x, this.s, this.suspension.footing(this), seated)
     const traction = this.drivingGrip(surface.onRoad, surface.sand) * 9.81
     const lateralAcceleration = cornerPull(this.corneringGrip(surface.onRoad, surface.sand))
     const speed = Math.abs(this.speed)
@@ -362,7 +367,7 @@ export class CarPhysics {
       steeringLimit(this.speed, this.world.settings.vehicle)
     const safeSpeed = this.routeSpeed(requested)
     const settings = this.world.settings
-    const surface = this.world.surface(this.x, this.s, this.y, seated)
+    const surface = this.world.footing(this.x, this.s, this.suspension.footing(this), seated)
     const totalLoad = metrics.mass * 9.81
     const traction = Math.min(
       this.drivingGrip(surface.onRoad, surface.sand) * 9.81,
@@ -731,6 +736,7 @@ export class CarPhysics {
       }
       if (trunk.sign && damage.signDown(trunk)) continue
       if (trunk.under !== undefined && trunk.under > this.y + branchReach) continue
+      if (this.beneath && onDeck(this.world, trunk)) continue
       const obstacle = trunkObstacle(this, footprint, trunk)
       if (!trunk.sign && (obstacle || trunk.top > this.y)) posts.push(trunk)
       if (trunk.sign) {
@@ -757,7 +763,9 @@ export class CarPhysics {
       if (!this.pushOver(obstacle, vehicle.mass, dt, strength, fell)) obstacles.push(obstacle)
     }
     this.released = pressing ? 0 : this.released + dt
-    const boundary = boundaryObstacle(this.world, this, footprint)
+    if (this.beneath) obstacles.push(...underBridgeObstacles(this.world, this, footprint))
+    const level = this.suspension.footing(this)
+    const boundary = boundaryObstacle(this.world, this, footprint, level)
     if (boundary) obstacles.push(boundary)
     const closed = wallObstacle(this.wall, this, footprint)
     if (closed) obstacles.push(closed)
@@ -767,10 +775,10 @@ export class CarPhysics {
       if (way) {
         const step = Math.min(way.length, slideOff)
         way.length -= step
-        const ground = this.world.surface(this.x, this.s, this.y).height
+        const ground = this.world.footing(this.x, this.s, level).height
         this.x += way.x * step
         this.s += way.s * step
-        this.suspension.lift(this, this.world.surface(this.x, this.s, this.y).height - ground)
+        this.suspension.lift(this, this.world.footing(this.x, this.s, level).height - ground)
         separate(
           this,
           obstacles.filter((held) => !held.around),
@@ -839,7 +847,7 @@ export class CarPhysics {
     } else {
       this.scrape = 0
     }
-    const underfoot = this.world.footing(this.x, this.s, this.y)
+    const underfoot = this.world.footing(this.x, this.s, level)
     const depth = terrainBounds.waterLevel - underfoot.height
     this.wading = depth > 0 && !underfoot.onRoad ? depth : 0
     if (this.wading > 0) {

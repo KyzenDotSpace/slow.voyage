@@ -5,7 +5,7 @@ import { CarDamage, damageLayout, severityOf } from './damage'
 import { CarPhysics } from './physics'
 import { tumble } from './rollover'
 import { vehicleMetrics } from './vehicles'
-import { defaults, type Settings, type Vehicle, World } from './world'
+import { clamp, defaults, type Settings, type Vehicle, World } from './world'
 
 const step = 1 / 120
 
@@ -171,6 +171,30 @@ describe('rolling over', () => {
         })
         expect(gained).toBeLessThan(1)
       }
+  })
+
+  test('an overturned vehicle that runs into a thin wall is not pushed up through it', () => {
+    for (const vehicle of ['bus', 'supercar', 'pickup'] as const)
+      for (const steep of [6, 20])
+        for (const roll of [2.2, -2.2]) {
+          const settings: Settings = { ...defaults, vehicle }
+          const world = new Proving(settings)
+          world.surface = (x) => {
+            const face = (x - 5) * steep
+            const slopeX = face > 0 && face < 8 ? steep : 0
+            return { height: clamp(face, 0, 8), onRoad: false, sand: false, slopeX, slopeS: 0 }
+          }
+          const car = new CarPhysics(world)
+          car.trunks = () => []
+          car.reset(0)
+          Object.assign(car, { roll, pitch: 0.4, y: 3, lateralSpeed: 15 })
+          let highest = 0
+          for (let time = 0; time < 6; time += step) {
+            car.update(step, neutralInput, settings)
+            highest = Math.max(highest, car.y)
+          }
+          expect(highest).toBeLessThan(6)
+        }
   })
 
   test('a vehicle that turns over in the air falls like any other body', () => {

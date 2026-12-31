@@ -5,6 +5,7 @@ export const crashLaw = {
   bounce: 0.15,
   grip: 0.45,
   reach: 14,
+  above: 3,
   window: 0.6,
   every: 0.05,
   least: 0.25,

@@ -145,6 +145,7 @@ export interface TrafficBody {
   hitMaterial: ObstacleMaterial
   hitMass: number
   hitBroke: boolean
+  beneath?: boolean
   strike?(x: number, s: number, normalX: number, normalS: number, speed: number): void
 }
 
@@ -1521,7 +1522,7 @@ export class Traffic {
   }
 
   collide(body: TrafficBody, footprint: Footprint) {
-    if (!this.ready || !this.group.visible) return
+    if (!this.ready || !this.group.visible || body.beneath) return
     for (const car of this.cars) {
       const pushed = strikeCar(body, footprint, car, this.mass, trafficMass)
       if (pushed === null) continue
