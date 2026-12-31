@@ -1,6 +1,14 @@
 import * as THREE from 'three'
 import type { Trunk } from './collision'
-import { type Crossing, type CrossingWorld, crossingLayout, crossingWall } from './crossings'
+import {
+  bridgeArch,
+  bridgeBays,
+  bridgePiers,
+  type Crossing,
+  type CrossingWorld,
+  crossingLayout,
+  crossingWall,
+} from './crossings'
 import { type RoadSample, roadLevel } from './road'
 import { shelterLit } from './shelter'
 import { finished, mergeSteps, normalSteps, type Steps } from './steps'
@@ -384,11 +392,10 @@ function* bridgeSteps(
   const barrier = crossingWall(world, site)
   const outer = railOffset + barrier.thickness
   const [from, to] = clip(start, length, site.start - 0.6, site.end + 0.6)
-  const span = site.end - site.start
-  const bays = Math.max(2, Math.round(span / crossingLayout.bridge.bay[site.style]))
-  const bay = span / bays
-  const pier = stone ? 2.6 : 1.6
-  const deck = stone ? 1.3 : 0.4
+  const bays = bridgeBays(site)
+  const pier = crossingLayout.bridge.pier[site.style]
+  const deck = crossingLayout.bridge.deck[site.style]
+  const { column } = crossingLayout.bridge
   const body = stone ? crossingLook.stone : crossingLook.concrete
   yield* sweepSteps(parts, world, from, to, start, (road) => {
     const left = deckFloor(world, road, -1)
@@ -438,12 +445,8 @@ function* bridgeSteps(
     ]
   })
   if (stone) {
-    const rise = Math.min(bay / 2 - pier / 2, 9)
     for (let index = 0; index < bays; index++) {
-      const a = site.start + index * bay + (index ? pier / 2 : 0)
-      const b = site.start + (index + 1) * bay - (index < bays - 1 ? pier / 2 : 0)
-      const middle = (a + b) / 2
-      const halfOpen = (b - a) / 2
+      const { from: a, to: b, underside } = bridgeArch(site, index)
       const [p, q] = clip(start, length, a, b)
       yield* sweepSteps(
         parts,
@@ -452,8 +455,7 @@ function* bridgeSteps(
         q,
         start,
         (_, s) => {
-          const t = Math.min(1, Math.abs(s - middle) / halfOpen)
-          const soffit = -deck - (rise + 0.2) + rise * Math.sqrt(1 - t * t)
+          const soffit = underside(s)
           return [
             quad(
               [
@@ -509,19 +511,10 @@ function* bridgeSteps(
       }),
     )
   }
-  const spring = stone ? -deck - Math.min(bay / 2 - pier / 2, 9) - 0.2 : -deck - 2.4
-  for (let index = 1; index < bays; index++) {
-    const s = site.start + index * bay
+  for (const { s, spring, floor } of bridgePiers(world, site)) {
     if (!inside(start, length, s)) continue
     yield
     const road = world.road(s)
-    const floor =
-      Math.min(
-        ...[-outer, 0, outer].map((d) =>
-          world.height(road.x + Math.cos(road.yaw) * d, s + Math.sin(road.yaw) * d),
-        ),
-      ) - road.y
-    if (floor > spring - 0.5) continue
     const bottom = floor - 2
     if (stone)
       block(
@@ -541,7 +534,7 @@ function* bridgeSteps(
           road,
           s,
           start,
-          [1.3, spring - 0.6 - bottom, 1.3],
+          [column, spring - 0.6 - bottom, column],
           [side * (halfWidth - 1), (spring - 0.6 + bottom) / 2, 0],
           crossingLook.concrete,
           grains.smooth,

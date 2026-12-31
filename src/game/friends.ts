@@ -65,7 +65,7 @@ export const friendLayout = {
   redline: 8000,
 } as const
 
-type CrashBody = TrafficBody & { yawRate: number }
+type CrashBody = TrafficBody & { y: number; yawRate: number }
 type FriendUser = RoadUser & CrashCar & { lane: number; y: number; slot: number; brake: number }
 
 const whole = [1, 1] as const
@@ -334,11 +334,12 @@ export class Friends {
         car.solid = false
         continue
       }
-      const { user } = car
+      const { user, motion } = car
       const [sin, cos] = [Math.sin(user.yaw), Math.cos(user.yaw)]
       user.x += (cos * user.lateralSpeed - sin * user.speed) * step
       user.along += (cos * user.speed + sin * user.lateralSpeed) * step
       user.yaw += user.yawRate * step
+      if (Math.abs(motion.shown.y - body.y) > crashLaw.above) continue
       const theirMass = vehicleMetrics[car.settings.vehicle].mass
       const mine: CrashCar = {
         x: body.x - Math.sin(body.yaw) * centre,

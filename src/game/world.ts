@@ -608,9 +608,9 @@ export class World {
     into.slopeS = grade + fall * Math.sin(road.yaw)
     return into
   }
-  footing(x: number, s: number, y: number, into: Surface = new SurfaceSample()) {
+  footing(x: number, s: number, y = Number.NEGATIVE_INFINITY, into: Surface = new SurfaceSample()) {
     const found = this.surface(x, s, y, into)
-    if (!found.onRoad || !underDeck(this, s, y - found.height)) return found
+    if (!found.onRoad || !underDeck(this, this.driven.s, y - found.height)) return found
     groundSurface(this, x, s, into) ?? openSurface(this, x, s, into)
     into.onRoad = into.sand = into.verge = false
     return into
