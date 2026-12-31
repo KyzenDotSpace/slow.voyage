@@ -122,16 +122,18 @@ checkAlone(
       run.phase('the race')
       await until(friend, 'voyage.race.left < 1850', 30000)
       const left = await friend.evaluate(() => Reflect.get(window, 'voyage').race.left as number)
-      link.lose()
-      await until(host, 'voyage.friends.roadUsers().length === 0', 15000)
-      await friend.waitForTimeout(3000)
-      const stood = await friend.evaluate(
-        () => Reflect.get(window, 'voyage').friends.roadUsers()[0]?.along as number,
+      const heard = await friend.evaluate(
+        () => Reflect.get(window, 'voyage').friends.roadUsers()[0].along as number,
       )
+      link.lose()
+      await Promise.all(
+        pages.map((page) => until(page, 'voyage.friends.roadUsers().length === 0', 15000)),
+      )
+      await friend.waitForTimeout(3000)
       link.regain()
       run.phase('the way back')
       await until(host, 'voyage.friends.roadUsers().length === 1', 15000)
-      await until(friend, `voyage.friends.roadUsers()[0]?.along > ${stood + 20}`, 15000)
+      await until(friend, `voyage.friends.roadUsers()[0]?.along > ${heard + 20}`, 15000)
       const after = await friend.evaluate(() => Reflect.get(window, 'voyage').race.left as number)
       expect(after).toBeLessThan(left - 50)
       expect(after).toBeGreaterThan(left - 600)

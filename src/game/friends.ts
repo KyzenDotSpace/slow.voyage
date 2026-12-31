@@ -43,6 +43,7 @@ import { angleDifference, clamp, type Settings } from './world'
 export const friendLayout = {
   clear: 0.5,
   every: { close: 1 / 30, near: 0.05, far: 0.2 },
+  repeat: 0.5,
   close: 40,
   near: 200,
   far: 60,
@@ -222,6 +223,7 @@ export class Friends {
   private readonly point = new THREE.Vector3()
   private readonly turn = new THREE.Quaternion()
   private sent: Uint8Array | null = null
+  private sentAt = 0
   private wait = 0
   private nearest = Number.POSITIVE_INFINITY
   private flags = 0
@@ -473,9 +475,10 @@ export class Friends {
     if (flags !== this.flags) this.wait = 0
     this.flags = flags
     for (const car of this.cars.values()) {
-      if (this.yields(car)) car.solid = false
+      const silent = car.motion.silent(now)
+      if (this.yields(car) || silent) car.solid = false
       this.place(car, dt, now)
-      car.fresh = car.present
+      car.fresh = car.present && !silent
       this.scrub(car, dt, seconds)
     }
     clearTags(this.spots)
@@ -592,7 +595,7 @@ export class Friends {
     user.s = road.s
     user.offset = user.lane = road.distance
     user.direction = Math.abs(angleDifference(pose.yaw, road.road.yaw)) < Math.PI / 2 ? 1 : -1
-    this.users.push(user)
+    if (!motion.silent(now)) this.users.push(user)
     this.marks.push({ x: pose.x, s: pose.s, color: settings.color })
     if (!seen) tag.hidden = true
     if (!seen || !model) return
@@ -829,8 +832,10 @@ export class Friends {
       slip: tyreScrub(suspension.wheels, speed),
       flags: this.flags,
     })
-    if (this.sent && samePose(this.sent, frame)) return
+    const recent = now - this.sentAt < friendLayout.repeat
+    if (this.sent && recent && samePose(this.sent, frame)) return
     this.sent = frame
+    this.sentAt = now
     this.onFrame(frame)
   }
 }
