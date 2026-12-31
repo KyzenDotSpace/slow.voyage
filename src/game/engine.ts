@@ -1968,6 +1968,7 @@ export class RoadEngine {
       const speed = this.physics.speed
       this.physics.reset(this.physics.s, this.physics.drivingOffset)
       this.physics.speed = speed
+      this.physics.speed = this.pilot.carry(this.physics)
       this.physics.wall = this.frontier.restart(this.physics.s)
       this.closure.invalidate()
       this.view.snap()

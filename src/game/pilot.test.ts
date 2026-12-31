@@ -516,3 +516,63 @@ test('a car that cannot leave one spot beside the road is set back on it before 
     car.world.roadway.halfWidth,
   )
 })
+
+function crossInto(settings: Settings, s: number, speed: number, capped: boolean) {
+  const car = new CarPhysics(new World(settings))
+  const pilot = new Pilot(1)
+  car.reset(s, car.drivingOffset)
+  car.speed = speed
+  if (capped) car.speed = pilot.carry(car)
+  const carried = car.speed
+  for (let tick = 0; tick < 5 / step; tick++) car.update(step, pilot.drive(car, step), settings)
+  return { carried, hits: car.hits }
+}
+
+test('a car that comes from another road enters a bend no faster than the bend allows', () => {
+  const canyon: Settings = { ...defaults, landscape: 'canyon', seed: 42, traffic: 'off' }
+  expect(crossInto(canyon, 2018, 50, false).hits).toBeGreaterThan(0)
+  const capped = crossInto(canyon, 2018, 50, true)
+  expect(capped.hits).toBe(0)
+  expect(capped.carried).toBeGreaterThan(25)
+  expect(capped.carried).toBeLessThan(50)
+})
+
+test('a car that comes onto a straight road keeps all of its speed, and a standing one stands', () => {
+  const straight: Settings = { ...defaults, roadMode: 'straight', traffic: 'off' }
+  expect(crossInto(straight, 2018, 50, true).carried).toBe(50)
+  const canyon: Settings = { ...defaults, landscape: 'canyon', seed: 42, traffic: 'off' }
+  expect(crossInto(canyon, 2018, 0, true).carried).toBe(0)
+  expect(crossInto(canyon, 2018, -3, true).carried).toBe(-3)
+})
+
+test('things that stood beside the old road do not slow a car on the new one', () => {
+  const settings: Settings = { ...defaults, roadMode: 'straight', traffic: 'off' }
+  const car = new CarPhysics(new World(settings))
+  const pilot = new Pilot(1)
+  car.reset(2018, car.drivingOffset)
+  car.speed = 50
+  const road = car.world.road(2040)
+  const lists = (_s: number, _x: number, _rows: (readonly Trunk[])[], loose: Trunk[]) => {
+    loose.push({ x: road.x, s: 2040, radius: 3, top: road.y + 5, material: 'rock' })
+  }
+  pilot.lists = lists
+  expect(pilot.carry(car)).toBe(50)
+  expect(pilot.lists).toBe(lists)
+})
+
+test('after a change of land the pilot has forgotten the barriers of the old road', () => {
+  const plan = (pilot: Pilot, world: World) => {
+    const car = new CarPhysics(world)
+    car.reset(2018, car.drivingOffset)
+    car.speed = 40
+    pilot.plan(car, 2018, 0, 0)
+    return [...pilot.line.offset.slice(0, pilot.line.count)]
+  }
+  const canyon: Settings = { ...defaults, landscape: 'canyon', seed: 42, traffic: 'off' }
+  const world = new World({ ...canyon, landscape: 'alpine' })
+  const pilot = new Pilot(1)
+  plan(pilot, world)
+  world.settings = canyon
+  pilot.reset()
+  expect(plan(pilot, world)).toEqual(plan(new Pilot(1), new World(canyon)))
+})
