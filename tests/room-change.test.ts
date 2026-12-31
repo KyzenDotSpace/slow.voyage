@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { carriedOn, courseOf, lineUpRules } from '../server/line-up'
 import { linedUp } from '../src/game/line-up'
 import type { Settings } from '../src/game/world'
 import { type LineUp, newRoomCode, roomLimits, usualRules } from '../src/rooms/protocol'
@@ -107,7 +108,7 @@ test('a new road for everybody makes no cars crash', async () => {
   await Bun.sleep(1500)
   pages[0]?.apply({ landscape: 'alpine' })
   await until('the first new road', () => pages.some((page) => page.rebuilds > 0))
-  const after = await watch(pages, 5)
+  const after = await watch(pages, 5, true)
   await until('the new road', arrived(pages, 'alpine'))
   console.log('after the change', after)
   expect(after).toMatchObject({ inside: 0, hits: 0 })
@@ -451,4 +452,43 @@ test('a page removed by the host or left does not come back', async () => {
   await Bun.sleep(4000)
   expect(asha.view?.drivers).toEqual([])
   close()
+}, 60000)
+
+test('the room carries a car on by its last speed, but only so far', () => {
+  const now = 5 * 2 ** 31 + 400
+  const state = { time: 0.4, s: 1000, speed: 40, yaw: 0 }
+  const along = (change: Partial<typeof state>, later: number) =>
+    carriedOn(courseOf({ ...state, ...change }, now), now + later) - state.s
+  expect(along({}, 2000)).toBeCloseTo(80)
+  expect(along({ time: (2 ** 31 - 600) / 1000 }, 0)).toBeCloseTo(40)
+  expect(along({ yaw: Math.PI }, 1000)).toBeCloseTo(-40)
+  expect(along({ speed: 0 }, 4000)).toBe(0)
+  expect(along({ time: 9 }, 0)).toBe(0)
+  const most = (40 * lineUpRules.carry) / 1000
+  expect(along({}, 60000)).toBeCloseTo(most)
+  expect(along({ time: 100000 }, 60000)).toBeCloseTo(most)
+})
+
+test('a car the room has not heard for 5 s keeps its place on a new road, also on a second one right after', async () => {
+  const { pages, close } = await company([600, 100, 750], 60)
+  const [host, silent] = pages as [Page, Page]
+  await until('a steady speed', () => silent.physics.speed > 19.5)
+  const socket = Reflect.get(silent.session as object, 'socket') as WebSocket
+  const send = socket.send
+  socket.send = (data) => {
+    if (typeof data === 'string') send.call(socket, data)
+  }
+  await Bun.sleep(5000)
+  const before = silent.physics.s
+  host.apply({ landscape: 'alpine' })
+  await until('the first new road', () => silent.rebuilds > 0)
+  await Bun.sleep(1500)
+  const first = silent.physics.s
+  host.apply({ landscape: 'desert' })
+  await until('the second new road', arrived(pages, 'desert'))
+  await until('the common start', opened(pages))
+  const second = silent.physics.s
+  close()
+  expect(Math.abs(first - before)).toBeLessThan(15)
+  expect(Math.abs(second - before)).toBeLessThan(25)
 }, 60000)
