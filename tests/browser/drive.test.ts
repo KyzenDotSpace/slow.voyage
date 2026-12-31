@@ -398,6 +398,40 @@ check('a controller only does what pause, photo mode and the garage offer', 1200
   expect(errors).toEqual([])
 })
 
+check('closing the settings never shows the pause menu', 60000, async (run) => {
+  const { page } = await run.driving()
+  const seen = { painted: 0, lost: 0 }
+  for (let round = 0; round < 5; round++) {
+    await openSettings(page)
+    await loseFocus(page)
+    await until(page, 'voyage.paused')
+    await rendersOn(page)
+    await page.evaluate(() => {
+      const watch = { painted: 0, on: true }
+      Reflect.set(window, 'watch', watch)
+      const step = () => {
+        if (document.querySelector('dialog[open] .pause-dialog')) watch.painted++
+        if (watch.on) requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    })
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await until(page, '!voyage.paused')
+    await page.keyboard.press('t')
+    await rendersOn(page)
+    const { painted, photo } = await page.evaluate(() => {
+      const watch = Reflect.get(window, 'watch')
+      watch.on = false
+      return { painted: watch.painted, photo: Reflect.get(window, 'voyage').photo }
+    })
+    seen.painted += painted
+    if (photo) await page.keyboard.press('t')
+    else seen.lost++
+    await rendersOn(page)
+  }
+  expect(seen).toEqual({ painted: 0, lost: 0 })
+})
+
 check(
   'pause, open panels, photo keys and messages keep out of each other',
   90000,
@@ -428,8 +462,15 @@ check(
     await page.keyboard.press('Tab')
     seen.tab = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
     await page.setViewportSize({ width: 390, height: 844 })
-    seen.settings = await pauseOver('.settings-panel')
+    await loseFocus(page)
+    await until(page, 'voyage.paused')
+    await rendersOn(page)
+    seen.menuOverPanel = await visible('.pause-dialog')
+    await page.getByRole('tab', { name: 'Vehicle' }).click({ timeout: 5000 })
+    seen.tapped = await page.getByRole('tab', { selected: true }).first().textContent()
     await page.getByRole('button', { name: 'Close settings' }).click()
+    await until(page, '!voyage.paused')
+    seen.menuAfterwards = await visible('.pause-dialog')
     await page.setViewportSize({ width: 960, height: 540 })
 
     await page.keyboard.press('t')
@@ -456,7 +497,9 @@ check(
       outline: 'none',
       help: { covered: false, back: true },
       tab: 'Close settings',
-      settings: { covered: false, back: true },
+      menuOverPanel: false,
+      tapped: 'vehicle',
+      menuAfterwards: false,
       photoAfterBack: false,
       photoSaved: 1,
       mouseMessage: 0,

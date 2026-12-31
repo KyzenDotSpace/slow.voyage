@@ -271,6 +271,12 @@ export class Friends {
     this.send(now)
   }
 
+  tell() {
+    this.announce()
+    const now = this.clock()
+    if (now !== null) this.send(now)
+  }
+
   crown(leader: number | null) {
     for (const { seat, tag } of this.cars.values())
       tag.toggleAttribute('data-leads', seat === leader)

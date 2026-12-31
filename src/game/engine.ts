@@ -494,6 +494,7 @@ export class RoadEngine {
   arrival = vehicleArrival.duration
   sunHeight = 110
   started = false
+  driven = false
   paused = false
   idle = 0
   assistance: AssistanceMode = 'off'
@@ -2246,6 +2247,7 @@ export class RoadEngine {
     this.car.dispose()
     this.car = next
     this.scene.add(next.group)
+    this.bodyArrived()
     this.warmth?.carChanged()
     this.shadeUnderside(next)
     this.configureHeadlights()
@@ -2948,6 +2950,12 @@ export class RoadEngine {
     const held = inputShape(controls)
     this.inputSteady = held === this.inputHeld ? this.inputSteady + elapsed : 0
     this.inputHeld = held
+    this.driven ||=
+      this.started &&
+      (this.assistance !== 'off' ||
+        controls.throttle > 0 ||
+        controls.brake > 0 ||
+        controls.steeringSource === 'digital')
     let input = controls
     let simulated = 0
     const free = Math.min(elapsed, this.gate?.open(time / 1000) ?? elapsed)

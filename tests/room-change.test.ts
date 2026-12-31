@@ -3,6 +3,7 @@ import { carriedOn, courseOf, lineUpRules } from '../server/line-up'
 import { linedUp } from '../src/game/line-up'
 import type { Settings } from '../src/game/world'
 import { type LineUp, newRoomCode, roomLimits, usualRules } from '../src/rooms/protocol'
+import { looseLink } from './loose-link'
 import { borrowPage, Page } from './room-page'
 import { roomServer } from './room-server'
 
@@ -53,6 +54,7 @@ async function company(slowness: readonly number[], apart = 0) {
         page.view = view
       },
       onWorld: (world) => page.apply(world),
+      onCar: (car) => page.apply(car),
       onNews: (words: string) => page.news.push(words),
       onEnd: (words: string) => page.endings.push(words),
       onCall: () => {},
@@ -156,6 +158,45 @@ test('a friend who falls silent while driving is no wall where they were last se
   expect(ahead.physics.s).toBeGreaterThan(behind.physics.s + 20)
   expect(behind.hits - hits).toBe(0)
   expect(left).toBe(0)
+}, 30000)
+
+test('a silent friend keeps the place in the standings, on a free drive and in a knockout', async () => {
+  const { pages, close } = await company([100, 100], 40)
+  const [ahead, behind] = pages as [Page, Page]
+  await Bun.sleep(3000)
+  const rows = () =>
+    behind.session?.board().rows.map(({ name, away, out }) => ({ name, away, out })) ?? []
+  const both = ['Asha', 'Ben'].map((name) => ({ name, away: false, out: null }))
+  expect(rows()).toEqual(both)
+  mute(ahead)
+  behind.pace = 0
+  await Bun.sleep(2500)
+  expect(behind.engine.friends?.roadUsers()).toHaveLength(0)
+  expect(rows()).toEqual(both)
+  const runners = [1, 2].map((seat, index) => ({
+    seat,
+    name: ['Asha', 'Ben'][index],
+    twin: 0,
+    s: 0,
+    time: null,
+    out: null,
+    place: null,
+    points: 0,
+    cup: 0,
+  }))
+  Reflect.set(behind.session as object, 'race', {
+    phase: 'run',
+    goal: 'knockout',
+    race: 1,
+    races: 1,
+    car: null,
+    front: 0,
+    start: 0,
+    runners,
+  })
+  const racing = rows()
+  close()
+  expect(racing).toEqual(both)
 }, 30000)
 
 test('two cars that overlap when the line comes back get no push and turn solid once they are apart', async () => {
@@ -492,3 +533,32 @@ test('a car the room has not heard for 5 s keeps its place on a new road, also o
   expect(Math.abs(first - before)).toBeLessThan(15)
   expect(Math.abs(second - before)).toBeLessThan(25)
 }, 60000)
+
+test('a dead line is told in the notice, a short gap is not', async () => {
+  giveBack()
+  const link = await looseLink(port + 1, port)
+  giveBack = borrowPage(link.site)
+  const { pages, close } = await company([100, 100])
+  const told = (words: string) => pages.map(({ news }) => news.some((line) => line.includes(words)))
+  link.stall()
+  await Bun.sleep(3000)
+  link.flow()
+  await Bun.sleep(2000)
+  expect(told('Connection')).toEqual([false, false])
+  link.stall()
+  await Bun.sleep(8000)
+  expect(told('Connection lost')).toEqual([true, true])
+  expect(told('Connection is back')).toEqual([false, false])
+  link.flow()
+  await Bun.sleep(1500)
+  const back = told('Connection is back')
+  const lost = pages.map(({ news }) => news.length)
+  await Bun.sleep(3000)
+  const after = pages.map(({ news }) => news.length)
+  close()
+  link.stop()
+  giveBack()
+  giveBack = borrowPage(server.site)
+  expect(back).toEqual([true, true])
+  expect(after).toEqual(lost)
+}, 40000)

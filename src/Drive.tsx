@@ -479,7 +479,7 @@ export function Drive() {
           room={room}
         />
       )}
-      {started && state.paused && (
+      {started && state.paused && !panel && (
         <Modal titleId="pause-title" onClose={pause} closeKey="KeyP" variant="is-menu">
           <section className="pause-dialog" aria-labelledby="pause-title">
             <h2 id="pause-title">Paused</h2>

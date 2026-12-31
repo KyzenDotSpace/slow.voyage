@@ -34,6 +34,12 @@ export async function looseLink(port: number, target: number) {
       cut = false
       for (const join of held.splice(0)) join()
     },
+    stall() {
+      for (const socket of open) socket.pause()
+    },
+    flow() {
+      for (const socket of open) socket.resume()
+    },
     stop() {
       for (const socket of open) socket.destroy()
       server.close()

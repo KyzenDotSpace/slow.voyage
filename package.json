@@ -25,7 +25,7 @@
     "validate": "bun run lint && bun run yaml && bun run check && bun run test && bun run test:offline && bun run test:rooms",
     "prepare": "lefthook install",
     "test:offline": "bun run build && bun test tests/offline.test.ts",
-    "test:rooms": "bun test tests/rooms.test.ts tests/room-change.test.ts tests/race.test.ts",
+    "test:rooms": "bun test tests/rooms.test.ts tests/room-arrival.test.ts tests/room-change.test.ts tests/race.test.ts",
     "test:browser": "bun scripts/browser-tests.ts tests/browser --concurrent --max-concurrency=2",
     "review:capture": "bun scripts/review.ts",
     "review:judge": "bun scripts/judge.ts",

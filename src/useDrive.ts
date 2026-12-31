@@ -289,6 +289,7 @@ export function useDrive() {
         if (room.current === session) setRoomView(view)
       },
       onWorld: (world) => handlers.current.applySettings(world),
+      onCar: (car) => handlers.current.applySettings(car),
       onNews: announce,
       onCall: () => handlers.current.answerCall(),
       onEnd: (words) => {
@@ -311,7 +312,7 @@ export function useDrive() {
     session.close()
     setRoomView(null)
     const { traffic } = session.solo
-    if (traffic) handlers.current.applySettings({ traffic })
+    handlers.current.applySettings({ ...(traffic && { traffic }), ...session.own })
   }
   const inviteFriends = () => {
     if (navigator.share && matchMedia('(pointer: coarse)').matches)
@@ -619,6 +620,9 @@ export function useDrive() {
   useEffect(() => {
     engine.current?.setControlsBlocked(panel || help || naming !== null)
   }, [panel, help, naming])
+  useLayoutEffect(() => {
+    if (!panel && engine.current?.paused) engine.current.setPaused(false)
+  }, [panel])
   useEffect(() => {
     if (!started) return
     let frame = 0
@@ -695,7 +699,8 @@ export function useDrive() {
     rule: (change) => room.current?.rule(change),
     remove: (seat) => room.current?.remove(seat),
     board: () => room.current?.board() ?? null,
-    startRace: (length) => room.current?.startRace(length),
+    startRace: (plan) => room.current?.startRace(plan),
+    raceAgain: () => room.current?.raceAgain(),
     stopRace: () => room.current?.stopRace(),
     gather: () => room.current?.gather(),
     handOver: (seat) => room.current?.handOver(seat),
