@@ -244,12 +244,31 @@ test('several groups share the two first draws of a frame and urgent ones go fir
     Array.from({ length: count }, () => () => done.push(`${name}${frame}`))
   const calm = line.add(jobs('calm', 3), () => true)
   const other = line.add(jobs('other', 1), () => true)
-  const urgent = line.add(jobs('urgent', 3), () => true, true)
+  const urgent = line.add(jobs('urgent', 3), () => true, 'urgent')
   line.hold()
   expect(line.pressing).toBe(true)
   expect(await Promise.all([calm, other, urgent])).toEqual([true, true, true])
   expect(line.pressing).toBe(false)
   expect(done).toEqual(['urgent1', 'urgent1', 'urgent2', 'calm2', 'calm3', 'calm3', 'other4'])
+})
+
+test('every friend is on the road before any of them is drawn for the mirror', async () => {
+  const done: string[] = []
+  const line = new Introductions(async () => {})
+  const jobs = (name: string) => Array.from({ length: 4 }, () => () => done.push(name))
+  const arrive = async (name: string) => {
+    await line.add(jobs(`${name} road`), () => true)
+    await line.add(jobs(`${name} mirror`), () => true, 'last')
+  }
+  const first = arrive('one')
+  while (!done.includes('one mirror')) await Promise.resolve()
+  await Promise.all([first, ...['two', 'three', 'nine'].map(arrive)])
+  const began = done.indexOf('two road')
+  const after = done.slice(began)
+  expect(done.slice(0, began).filter((name) => name === 'one mirror').length).toBeLessThan(4)
+  expect(after.slice(0, 12).every((name) => name.endsWith('road'))).toBe(true)
+  expect(after.slice(12).every((name) => name.endsWith('mirror'))).toBe(true)
+  expect(done).toHaveLength(32)
 })
 
 test('a frame in which the mirror meets something new draws nothing else for the first time', async () => {
@@ -273,7 +292,7 @@ test('the mirror waits while traffic is drawn for the first time', async () => {
   globalThis.requestAnimationFrame = ((run: FrameRequestCallback) =>
     setTimeout(() => run(0))) as never
   try {
-    const urgent = introductions.add([() => {}], () => true, true)
+    const urgent = introductions.add([() => {}], () => true, 'urgent')
     meet()
     expect(drawn).toBe(0)
     await urgent

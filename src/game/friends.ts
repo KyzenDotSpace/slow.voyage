@@ -204,6 +204,7 @@ class FriendCar {
 
 export class Friends {
   readonly group = new THREE.Group()
+  readonly unmirrored = new Set<THREE.Object3D>()
   readonly voices: TrafficVoice[] = []
   readonly calls: FriendCall[] = []
   readonly beams: RoadBeam[] = Array.from({ length: roadBeamLook.count }, () => ({
@@ -485,7 +486,7 @@ export class Friends {
       const silent = car.motion.silent(now)
       if (this.yields(car) || silent) car.solid = false
       this.place(car, dt, now)
-      car.fresh = car.present && !silent
+      car.fresh = car.present && !silent && car.model !== null
       this.scrub(car, dt, seconds)
     }
     clearTags(this.spots)
@@ -520,7 +521,7 @@ export class Friends {
     const { engine } = this
     const { settings } = car
     const wanted = ++car.wanted
-    const model = createVehicleModel(settings, engine.software)
+    const model = createVehicleModel(settings, engine.software, !engine.software, true)
     const lamps = new Lamps()
     const signals = new SignalLamps()
     const dressed = await new Promise<boolean>((resolve) => {
@@ -544,7 +545,9 @@ export class Friends {
       model.group.add(lamps.group)
       if (!engine.software)
         await Promise.all([
-          engine.compileAside(model.group).then(() => engine.drawInSlices(model.group)),
+          engine
+            .compileAside(model.group)
+            .then(() => engine.drawInSlices(model.group, true, false)),
           engine.compileShadows(model.group),
         ]).catch(() => {})
     }
@@ -562,6 +565,11 @@ export class Friends {
     car.signals = signals
     finishPaint(model.body, car.settings.color)
     this.group.add(model.group)
+    if (engine.software) return
+    this.unmirrored.add(model.group)
+    const going = () => car.model === model && !engine.disposed
+    await engine.drawInSlices(model.group, false, true, 'last', going)
+    this.unmirrored.delete(model.group)
   }
 
   private drop(car: FriendCar) {

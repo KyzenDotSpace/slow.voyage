@@ -40,11 +40,13 @@ export function createVehicleModel(
   settings: Settings,
   software = false,
   awaiting = false,
+  outside = false,
 ): VehicleModel {
-  if (settings.vehicle === 'motorcycle') return new MotorcycleModel(settings, software)
+  if (settings.vehicle === 'motorcycle') return new MotorcycleModel(settings, software, outside)
   const body = software ? null : bodyFor(settings)
-  if (isLoftVehicle(settings.vehicle)) return new LoftCarModel(settings, software, body)
-  return new CarModel(settings, software, body, awaiting)
+  if (isLoftVehicle(settings.vehicle))
+    return new LoftCarModel(settings, software, body, awaiting, outside)
+  return new CarModel(settings, software, body, awaiting, outside)
 }
 
 export const vehicleArrival = { duration: 0.55, lift: 0.12, shrink: 0.03 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { type BodyLean, wheelDrop } from './body-lean'
-import { createBonnet } from './bonnet'
+import { createBonnet, noCabin } from './bonnet'
 import { busTail, createBusBody } from './bus-body'
 import { busLayout } from './bus-layout'
 import { createBusWheel } from './bus-wheel'
@@ -47,7 +47,13 @@ export class CarModel {
   tailLightPositions?: [number, number, number][]
   cabinSteering: THREE.Object3D | undefined
   buildShell: (() => void) | null = null
-  constructor(settings: Settings, software = false, body: CarBody | null = null, awaiting = false) {
+  constructor(
+    settings: Settings,
+    software = false,
+    body: CarBody | null = null,
+    awaiting = false,
+    outside = false,
+  ) {
     const dimensions = vehicleMetrics[settings.vehicle]
     const geometry = wheelGeometry(settings.vehicle, body)
     this.wheelbase = dimensions.wheelbase
@@ -307,7 +313,7 @@ export class CarModel {
       shadows(this.exterior)
     }
     if (!awaiting) this.buildShell()
-    this.bonnet = createBonnet(settings, this.body, black, software)
+    this.bonnet = outside ? noCabin() : createBonnet(settings, this.body, black, software)
     this.materials.push(...this.bonnet.materials)
     this.firstPerson = this.bonnet.group
     this.group.add(this.exterior, this.firstPerson)

@@ -75,7 +75,15 @@ import { effectsLevel, RoadEffects } from './effects'
 import { fitCar } from './engines'
 import { layFallenSigns } from './fallen-signs'
 import { developOnFilm, undevelop } from './film'
-import { type Drawn, drawAlone, drawables, drawInto, introductions, unveiled } from './first-draws'
+import {
+  type Drawn,
+  drawAlone,
+  drawables,
+  drawInto,
+  introductions,
+  type Turn,
+  unveiled,
+} from './first-draws'
 import { lineFree, sharpenPictures } from './first-look'
 import type { RoadUser } from './following'
 import type { FriendCall } from './friend-sound'
@@ -368,6 +376,7 @@ export class RoadEngine {
   handover = new SteeringHandover()
   pilot = new Pilot((Math.random() * 2 ** 31) | 0)
   private towed = 0
+  private mended = 0
   redraw = false
   framePace = 1 / 60
   frameJitter = 0
@@ -1346,14 +1355,20 @@ export class RoadEngine {
     }
     return drawables(group).flatMap((part) => [
       ...(main ? [showing(() => this.drawFirst([part]))] : []),
-      ...(mirrored
+      ...(mirrored && this.mirror
         ? [showing(() => this.mirror?.introduce(this.renderer, this.scene, [part]))]
         : []),
     ])
   }
-  drawInSlices(group: THREE.Object3D, main = true, mirrored = true, urgent = false) {
+  drawInSlices(
+    group: THREE.Object3D,
+    main = true,
+    mirrored = true,
+    turn: Turn = 'calm',
+    going = () => !this.disposed,
+  ) {
     const jobs = this.firstDraws(group, main, mirrored)
-    return introductions.add(jobs, () => !this.disposed, urgent)
+    return introductions.add(jobs, going, turn)
   }
   async drawWhileStill(group: THREE.Object3D, mirrored: boolean) {
     for (const job of this.firstDraws(group, true, mirrored)) {
@@ -3026,6 +3041,11 @@ export class RoadEngine {
         this.view.center()
         this.view.snap()
       }
+      if (this.pilot.repairs !== this.mended) {
+        this.mended = this.pilot.repairs
+        if (this.crash.repair()) hideDamage()
+        this.crash.apply(this.physics)
+      }
     }
     this.idle = idleTime(
       this.idle,
@@ -3563,7 +3583,7 @@ export class RoadEngine {
         const shaded = this.compileShadows(group)
         group.visible = false
         return Promise.all([compiled, shaded])
-          .then(() => this.drawInSlices(group, true, true, true))
+          .then(() => this.drawInSlices(group, true, true, 'urgent'))
           .then(() => {
             if (!this.disposed) traffic.reveal()
           })
@@ -3629,6 +3649,7 @@ export class RoadEngine {
     if (this.incoming) hideUnlit(hidden, this.incoming.group)
     if (this.effects) hidden.push(this.effects.particles.mesh)
     hidden.push(this.crash.cubes.group)
+    if (this.friends?.unmirrored.size) hidden.push(...this.friends.unmirrored)
     if (this.life) hidden.push(this.life.group)
     if (this.cast) hidden.push(this.cast.group)
     const centre = this.mirrorCentre.copy(this.car.group.position)

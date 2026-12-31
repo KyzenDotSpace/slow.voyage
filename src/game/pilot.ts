@@ -10,7 +10,7 @@ import {
 import { cruisePedals, reverseDriveFactor } from './cruise'
 import { forwardDriveForce } from './drive'
 import { fitCar, reachableSpeed } from './engines'
-import { followBraking, following, followLimit } from './following'
+import { followBraking, following, followLimit, type Leader } from './following'
 import { surfaceGrip } from './grip'
 import { nitroLayout } from './nitro'
 import { Overtaker, overtaking, turnLength } from './overtake'
@@ -47,6 +47,7 @@ export const racecraft = {
   crest: 0.55,
   ceiling: 1.3,
   limp: { below: 0.8, speed: 17 },
+  lame: { slow: 5, room: 30, patience: 3 },
   wary: 0.65,
   brakeOnset: 0.9,
   followShare: 0.8,
@@ -318,6 +319,8 @@ export class Pilot {
   private spot = { x: 0, s: 0, since: 0 }
   private overturned = 0
   rescues = 0
+  repairs = 0
+  private lame = 0
   overtake = new Overtaker()
   hazards: { s: number; offset: number; radius: number; wide: boolean }[] = []
   lists: ((s: number, x: number, rows: (readonly Trunk[])[], loose: Trunk[]) => void) | null = null
@@ -356,6 +359,7 @@ export class Pilot {
     this.wait = 0
     this.recovering = 0
     this.stuck = 0
+    this.lame = 0
     this.wobble = 0
     this.boosting = false
     this.boostClock = 0
@@ -474,6 +478,16 @@ export class Pilot {
     if (recovery) return recovery
     if (settings.laneCruise) {
       this.line.count = 0
+      if (car.fault.drag > 0)
+        this.limp(
+          car,
+          dt,
+          frame.s,
+          car.routeSpeed(settings.cruiseSpeed),
+          car.leader(),
+          this.laneBlocked(car, frame.s, dt),
+        )
+      else this.lame = 0
       return car.autoInput(settings.cruiseSpeed, car.lane)
     }
     this.overtake.update(car, car.traffic(), dt)
@@ -508,7 +522,7 @@ export class Pilot {
     const v = Math.max(0, car.speed)
     const travelled = this.progress(frame.s)
     const steer = this.steer(car, v, metrics.wheelbase, travelled, frame.s, frame.distance)
-    const { nitro, ...pedals } = this.pedals(car, v, frame.s, travelled)
+    const { nitro, ...pedals } = this.pedals(car, dt, v, frame.s, travelled)
     return {
       ...pedals,
       boost: this.press(nitro, pedals.throttle, dt),
@@ -540,7 +554,9 @@ export class Pilot {
   }
 
   private shouldRoam(car: CarPhysics, distance: number, heading: number) {
-    const edge = Math.abs(distance) - car.world.roadway.halfWidth
+    const edge = car.suspension.beneath
+      ? roaming.enter + 1
+      : Math.abs(distance) - car.world.roadway.halfWidth
     if (this.roaming) {
       if (edge < -roaming.leave && Math.abs(heading) < roaming.aligned && this.escape <= 0) {
         this.roaming = false
@@ -589,6 +605,7 @@ export class Pilot {
       solids,
       wall: car.wall,
       climb: clamp(loose * roaming.climb * relax, 0.2, 0.75),
+      beneath: car.suspension.beneath,
       marks: this.marks,
     }
     this.way = this.route(open)
@@ -737,7 +754,7 @@ export class Pilot {
     if (boxed && Math.abs(bearing) <= roaming.boxed) return this.startEscape(car, dt)
     const behind = Math.abs(bearing) > roaming.turnBack
     if (behind && !this.backing && !this.retreating && car.s - way.joinS > roaming.backFarthest) {
-      const ground = car.world.surface(car.x, car.s, car.y)
+      const ground = car.world.footing(car.x, car.s, car.suspension.footing(car))
       this.retreating = Math.hypot(ground.slopeX, ground.slopeS) > roaming.steepDown
     }
     if (this.backing) {
@@ -839,7 +856,11 @@ export class Pilot {
       previous = yaw
       if (travelled < roaming.tight.ahead && (way.tight[i + 1] as number) > roaming.tight.penalty)
         target = Math.min(target, roaming.tight.speed)
-      const ground = car.world.surface(way.x[i + 1] as number, way.s[i + 1] as number)
+      const ground = car.world.footing(
+        way.x[i + 1] as number,
+        way.s[i + 1] as number,
+        car.suspension.beneath ? car.suspension.footing(car) : undefined,
+      )
       const fall = -(ground.slopeX * dx + ground.slopeS * ds) / span
       if (fall > roaming.steepDown) target = Math.min(target, roaming.descent)
     }
@@ -855,7 +876,11 @@ export class Pilot {
     for (const reach of [0, along]) {
       const x = car.x - Math.sin(car.yaw) * reach
       const s = car.s + Math.cos(car.yaw) * reach
-      const ground = car.world.surface(x, s)
+      const ground = car.world.footing(
+        x,
+        s,
+        car.suspension.beneath ? car.suspension.footing(car) : undefined,
+      )
       if (Math.sin(car.yaw) * ground.slopeX - Math.cos(car.yaw) * ground.slopeS > roaming.steepDown)
         return true
     }
@@ -867,7 +892,7 @@ export class Pilot {
     const footprint = bodyFootprint(car.world.settings)
     const sweep = Math.max(roaming.sweep, footprint.front + footprint.rear)
     if (this.retreating) {
-      const ground = car.world.surface(car.x, car.s, car.y)
+      const ground = car.world.footing(car.x, car.s, car.suspension.footing(car))
       if (Math.hypot(ground.slopeX, ground.slopeS) > roaming.turnGrade) return false
     }
     return this.room(car, -1, side, sweep) >= sweep && this.room(car, 1, -side, sweep) >= sweep
@@ -954,7 +979,7 @@ export class Pilot {
     const wheelRadius = car.suspension.metrics.wheelRadius
     const wheelbase = fitCar(settings).metrics.wheelbase
     const curvature = Math.tan(steer * steeringLimit(0, settings.vehicle)) / wheelbase
-    const here = car.world.surface(car.x, car.s, car.y).height
+    const here = car.world.footing(car.x, car.s, car.suspension.footing(car)).height
     const lead = direction > 0 ? footprint.front : -footprint.rear
     let x = car.x
     let s = car.s
@@ -970,14 +995,17 @@ export class Pilot {
         const px = x - sin * lead + cos * lateral
         const ps = s + cos * lead + sin * lateral
         if (ps < car.wall + 0.5) return travelled - step
-        if (!hazardsOnly && this.finder.blockedAt(car.world, px, ps, solids, wheelRadius))
+        if (
+          !hazardsOnly &&
+          this.finder.blockedAt(car.world, px, ps, solids, wheelRadius, car.suspension.beneath)
+        )
           return travelled - step
         if (
-          terrainBounds.waterLevel - car.world.surface(px, ps, car.y).height >
+          terrainBounds.waterLevel - car.world.footing(px, ps, car.suspension.footing(car)).height >
           terrainBounds.wadeDepth
         )
           return travelled - step
-        const ground = car.world.surface(px, ps, car.y)
+        const ground = car.world.footing(px, ps, car.suspension.footing(car))
         if (ground.onRoad) continue
         if (Math.hypot(ground.slopeX, ground.slopeS) > wayfinding.steep) return travelled - step
         const rise = (ground.height - here) / (Math.abs(lead) + travelled)
@@ -1007,7 +1035,7 @@ export class Pilot {
       `${option.direction} ${option.steer}`
     if (Math.hypot(car.x - this.escapeFrom.x, car.s - this.escapeFrom.s) > roaming.escape.distance)
       this.tried.clear()
-    const ground = car.world.surface(car.x, car.s, car.y)
+    const ground = car.world.footing(car.x, car.s, car.suspension.footing(car))
     const climb = ({ direction, steer }: { direction: number; steer: number }) => {
       const yaw = car.yaw + direction * steer * roaming.escape.swing
       return direction * (Math.cos(yaw) * ground.slopeS - Math.sin(yaw) * ground.slopeX)
@@ -1068,7 +1096,7 @@ export class Pilot {
 
   private creep(car: CarPhysics, direction: number, limit: number, steer: number): Input {
     const v = car.speed
-    const surface = car.world.surface(car.x, car.s, car.y)
+    const surface = car.world.footing(car.x, car.s, car.suspension.footing(car))
     const grade = -Math.sin(car.yaw) * surface.slopeX + Math.cos(car.yaw) * surface.slopeS
     let throttle = 0
     let brake = 0
@@ -1095,7 +1123,7 @@ export class Pilot {
   private pedalTo(car: CarPhysics, target: number, steer: number): Input {
     const settings = car.world.settings
     const metrics = fitCar(settings).metrics
-    const surface = car.world.surface(car.x, car.s, car.y)
+    const surface = car.world.footing(car.x, car.s, car.suspension.footing(car))
     const grip = car.drivingGrip(surface.onRoad, surface.sand) * car.tyreGrip * gravity
     const grade = -Math.sin(car.yaw) * surface.slopeX + Math.cos(car.yaw) * surface.slopeS
     const pedals = cruisePedals(
@@ -1128,13 +1156,14 @@ export class Pilot {
     const v = car.speed
     if (this.recovering <= 0) {
       this.stuck =
-        Math.abs(v) < 0.8 && !(!this.fenced && car.leaning)
+        Math.abs(v) < 0.8 && !(!this.fenced && car.leaning) && !this.lame
           ? this.stuck + dt * (this.holding ? rules.patient : 1)
           : 0
       const facingAway = Math.abs(heading) > rules.facing && Math.abs(v) < 4
       if (facingAway || this.stuck > rules.stuck) {
         this.recovering = rules.longest
         this.stuck = 0
+        this.lame = 0
       } else return null
     }
     this.recovering -= dt
@@ -1862,8 +1891,62 @@ export class Pilot {
     return this.boosting
   }
 
+  private limp(
+    car: CarPhysics,
+    dt: number,
+    along: number,
+    wish: number,
+    leader: Leader | null,
+    blocked: boolean,
+  ) {
+    const { slow, room, patience } = racecraft.lame
+    const lame =
+      car.fault.drag > 0 &&
+      car.speed < slow &&
+      wish > slow &&
+      !blocked &&
+      !(leader && leader.gap < room) &&
+      !car
+        .traffic()
+        .some((other) =>
+          this.inLane(car, along, other.s, other.offset, other.halfLength, other.halfWidth),
+        )
+    this.lame = lame ? this.lame + dt : 0
+    if (this.lame < patience) return
+    this.lame = 0
+    this.repairs++
+  }
+
+  private laneBlocked(car: CarPhysics, along: number, dt: number) {
+    this.wait -= dt
+    if (this.wait <= 0) {
+      this.gather(car, along, along + racecraft.lame.room)
+      this.wait = racecraft.replan
+    }
+    return this.hazards.some(({ s, offset, radius }) =>
+      this.inLane(car, along, s, offset, radius, radius),
+    )
+  }
+
+  private inLane(
+    car: CarPhysics,
+    along: number,
+    s: number,
+    offset: number,
+    halfLength: number,
+    halfWidth: number,
+  ) {
+    const own = bodyFootprint(car.world.settings).halfWidth
+    return (
+      s > along &&
+      s - halfLength < along + racecraft.lame.room &&
+      Math.abs(offset - car.lane) < halfWidth + own
+    )
+  }
+
   private pedals(
     car: CarPhysics,
+    dt: number,
     v: number,
     along: number,
     travelled: number,
@@ -1877,7 +1960,7 @@ export class Pilot {
     while (start < line.count - 1 && (line.distance[start + 1] as number) <= travelled) start++
     const overtake = this.overtake
     const leader = overtake.watching ? overtake.leader : car.leader()
-    const surface = car.world.surface(car.x, car.s, car.y)
+    const surface = car.world.footing(car.x, car.s, car.suspension.footing(car))
     const grip = car.drivingGrip(surface.onRoad, surface.sand) * car.tyreGrip * gravity
     const turning = Math.abs(car.yawRate * v)
     const bike = settings.vehicle === 'motorcycle'
@@ -1895,12 +1978,14 @@ export class Pilot {
       leader ? followLimit(leader, comfort) : Number.POSITIVE_INFINITY,
       overtake.cap,
     )
+    let blocked = false
     if (leader) needed = followBraking(v, leader)
     if (v > overtake.cap)
       needed = Math.max(needed, Math.min(overtaking.drop + 2, (v - overtake.cap) * 1.2))
     for (let i = start + 1; i < line.count; i++) {
       const ahead = (line.distance[i] as number) - travelled
       const allowed = line.speed[i] as number
+      if (allowed <= 0 && ahead < racecraft.lame.room) blocked = true
       if (allowed >= v) continue
       const room = Math.max(0.5, ahead - latency)
       needed = Math.max(needed, (v * v - allowed * allowed) / (2 * room))
@@ -1910,6 +1995,7 @@ export class Pilot {
     const full = forwardDriveForce(v, 1, false, metrics, settings.power)
     const { halt } = racecraft
     this.holding = target < halt.speed
+    this.limp(car, dt, along, target, leader, blocked)
     if (this.holding && v < halt.below)
       return {
         throttle: 0,

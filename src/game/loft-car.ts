@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { type BodyLean, wheelDrop } from './body-lean'
-import { bonnetGeometry, createBonnet } from './bonnet'
+import { bonnetGeometry, createBonnet, noCabin } from './bonnet'
 import { type CarBody, wheelGeometry } from './car-bodies'
 import { createCarWheel } from './car-wheel'
 import { createLoftBody, type LoftMaterial, projectOntoHull } from './loft-body'
@@ -79,7 +79,14 @@ export class LoftCarModel {
   wheelRadius: number
   wheelRadii: number[] = []
   headlightPositions: [number, number, number][]
-  constructor(settings: Settings, software = false, body: CarBody | null = null) {
+  buildShell: (() => void) | null = null
+  constructor(
+    settings: Settings,
+    software = false,
+    body: CarBody | null = null,
+    awaiting = false,
+    outside = false,
+  ) {
     const id = settings.vehicle
     if (!isLoftVehicle(id)) throw new Error(`${id} has no lofted body`)
     const spec = loftVehicles[id]
@@ -137,50 +144,62 @@ export class LoftCarModel {
       spec.headlights[1],
       spec.headlights[2],
     ])
-    const shell = loftShell(id)
-    this.cabin = createBonnet(settings, this.body, black, software, shell.cowl.clone())
+    this.cabin = outside
+      ? noCabin()
+      : createBonnet(settings, this.body, black, software, loftShell(id).cowl.clone())
     this.materials.push(...this.cabin.materials)
     this.firstPerson = this.cabin.group
-    for (const surface of shell.surfaces)
-      this.exterior.add(new THREE.Mesh(surface.geometry.clone(), surfaces[surface.material]))
-    for (const decal of shell.decals)
-      this.exterior.add(new THREE.Mesh(decal.geometry.clone(), details[decal.material]))
-    for (const part of spec.parts)
-      for (const side of part.mirror ? [1, -1] : [1]) {
-        const mesh = new THREE.Mesh(
-          part.shape === 'box'
-            ? new RoundedBoxGeometry(...part.size, 2, Math.min(...part.size) * 0.3)
-            : new THREE.CylinderGeometry(...part.size, 16),
-          details[part.material],
-        )
-        mesh.position.set(part.position[0] * side, part.position[1], part.position[2])
-        if (part.rotation)
-          mesh.rotation.set(part.rotation[0], part.rotation[1] * side, part.rotation[2] * side)
-        this.exterior.add(mesh)
-      }
     const geometry = wheelGeometry(id, body)
     for (const [axle, z] of [geometry.wheelbase / 2, -geometry.wheelbase / 2].entries())
       for (const side of [-1, 1]) {
         const pivot = new THREE.Group(),
-          spin = createCarWheel(id, tire, chrome, black, spec.spokes)
+          spin = new THREE.Group()
         const radius = geometry.radius[1 - axle] ?? this.wheelRadius
         const track = geometry.track[1 - axle] ?? dimensions.trackWidth
         pivot.position.set(side * track * 0.5, radius, z)
         pivot.add(spin)
-        batchMeshes(spin)
         this.wheels.push(spin)
         this.wheelPivots.push(pivot)
         this.wheelRadii.push(radius)
         this.exterior.add(pivot)
       }
-    batchMeshes(this.exterior, this.wheelPivots)
-    this.group.add(this.exterior, this.firstPerson)
-    this.group.traverse((object) => {
-      if (object instanceof THREE.Mesh) {
-        object.castShadow = object.material !== glass && !textured(object.material)
-        object.receiveShadow = true
+    const shadows = (root: THREE.Object3D) =>
+      root.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.castShadow = object.material !== glass && !textured(object.material)
+          object.receiveShadow = true
+        }
+      })
+    this.buildShell = () => {
+      this.buildShell = null
+      const shell = loftShell(id)
+      for (const surface of shell.surfaces)
+        this.exterior.add(new THREE.Mesh(surface.geometry.clone(), surfaces[surface.material]))
+      for (const decal of shell.decals)
+        this.exterior.add(new THREE.Mesh(decal.geometry.clone(), details[decal.material]))
+      for (const part of spec.parts)
+        for (const side of part.mirror ? [1, -1] : [1]) {
+          const mesh = new THREE.Mesh(
+            part.shape === 'box'
+              ? new RoundedBoxGeometry(...part.size, 2, Math.min(...part.size) * 0.3)
+              : new THREE.CylinderGeometry(...part.size, 16),
+            details[part.material],
+          )
+          mesh.position.set(part.position[0] * side, part.position[1], part.position[2])
+          if (part.rotation)
+            mesh.rotation.set(part.rotation[0], part.rotation[1] * side, part.rotation[2] * side)
+          this.exterior.add(mesh)
+        }
+      for (const spin of this.wheels) {
+        spin.add(...createCarWheel(id, tire, chrome, black, spec.spokes).children)
+        batchMeshes(spin)
       }
-    })
+      batchMeshes(this.exterior, this.wheelPivots)
+      shadows(this.exterior)
+    }
+    if (!(awaiting && outside)) this.buildShell()
+    this.group.add(this.exterior, this.firstPerson)
+    shadows(this.firstPerson)
   }
   setExteriorVisible(visible: boolean) {
     if (this.exteriorVisible === visible) return

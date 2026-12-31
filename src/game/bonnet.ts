@@ -85,6 +85,12 @@ export function cockpitFrame(vehicle: CarCockpitVehicle, rightHand = false): Coc
   }
 }
 
+type Cabin = ReturnType<typeof createBonnet>
+
+export function noCabin(): Cabin {
+  return { group: new THREE.Group(), materials: [], update() {} }
+}
+
 export function createBonnet(
   settings: Settings,
   paint: THREE.Material,

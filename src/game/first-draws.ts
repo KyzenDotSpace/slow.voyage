@@ -65,6 +65,8 @@ export class FirstDraws {
 
 const nextFrame = () => new Promise<unknown>((resolve) => requestAnimationFrame(resolve))
 
+export type Turn = 'urgent' | 'calm' | 'last'
+
 interface Introduction {
   jobs: readonly (() => void)[]
   next: number
@@ -73,39 +75,42 @@ interface Introduction {
 }
 
 export class Introductions {
-  private readonly urgent: Introduction[] = []
-  private readonly calm: Introduction[] = []
+  private readonly lines: Record<Turn, Introduction[]> = { urgent: [], calm: [], last: [] }
   private running = false
   private held = false
 
   constructor(private readonly frame: () => Promise<unknown> = nextFrame) {}
 
-  add(jobs: readonly (() => void)[], going: () => boolean, urgent = false) {
+  add(jobs: readonly (() => void)[], going: () => boolean, turn: Turn = 'calm') {
     return new Promise<boolean>((settle) => {
-      const line = urgent ? this.urgent : this.calm
-      line.push({ jobs, next: 0, going, settle })
+      this.lines[turn].push({ jobs, next: 0, going, settle })
       if (!this.running) void this.run()
     })
   }
 
   get pressing() {
-    return this.urgent.length > 0
+    return this.lines.urgent.length > 0
   }
 
   hold() {
     this.held = true
   }
 
+  private get line() {
+    const { urgent, calm, last } = this.lines
+    return [urgent, calm, last].find(({ length }) => length > 0)
+  }
+
   private async run() {
     this.running = true
-    while (this.urgent.length || this.calm.length) {
+    while (this.line) {
       await this.frame()
       const held = this.held && !this.pressing
       this.held = false
       for (let left = held ? 0 : introduction.parts; left > 0; ) {
-        const line = this.urgent.length ? this.urgent : this.calm
-        const first = line[0]
-        if (!first) break
+        const { line } = this
+        const first = line?.[0]
+        if (!line || !first) break
         const going = first.going()
         const job = going ? first.jobs[first.next++] : undefined
         if (job) {

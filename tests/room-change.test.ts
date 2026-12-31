@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { carriedOn, courseOf, lineUpRules } from '../server/line-up'
 import { linedUp } from '../src/game/line-up'
 import type { Settings } from '../src/game/world'
@@ -30,6 +31,30 @@ async function until(what: string, holds: () => boolean, patience = 20000) {
   while (!holds()) {
     if (Date.now() > deadline) throw new Error(`Never came: ${what}`)
     await Bun.sleep(10)
+  }
+}
+
+function lendCanvasLoseFiles() {
+  const { createElement } = document
+  const { load } = GLTFLoader.prototype
+  const pen = {
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4),
+    }),
+  }
+  const context = new Proxy(pen, {
+    get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+    set: () => true,
+  })
+  const canvas = { getContext: () => context }
+  Object.assign(document, {
+    createElement: (tag: string) => (tag === 'canvas' ? canvas : createElement(tag)),
+  })
+  GLTFLoader.prototype.load = (_url, _onLoad, _progress, onError) =>
+    queueMicrotask(() => onError?.(new Error('lost')))
+  return () => {
+    Object.assign(document, { createElement })
+    GLTFLoader.prototype.load = load
   }
 }
 
@@ -141,6 +166,44 @@ function cut(page: Page) {
     speak()
   }
 }
+
+test('a new car is on the road before the mirror has met it, and only then in the mirror', async () => {
+  const giveBackAll = lendCanvasLoseFiles()
+  const { pages, close } = await company([100, 100])
+  try {
+    const [, page] = pages as [Page, Page]
+    const friends = page.friends as NonNullable<Page['friends']>
+    const seat = page.view?.drivers.find(({ name }) => name === 'Asha')?.seat ?? -1
+    const cars = Reflect.get(friends, 'cars') as Map<number, { model: { group: object } | null }>
+    const model = () => cars.get(seat)?.model
+    await until('the first car', () => Boolean(model()))
+    const first = model()
+    const shown = friends.group.children.length
+    const turns: { main: boolean; mirrored: boolean; done: (kept: boolean) => void }[] = []
+    Object.assign(page.engine, {
+      software: false,
+      compileAside: async () => true,
+      compileShadows: async () => {},
+      drawInSlices: (_: unknown, main = true, mirrored = true) =>
+        new Promise<boolean>((done) => turns.push({ main, mirrored, done })),
+    })
+    friends.look(seat, 'Asha', { ...page.settings, vehicle: 'supercar' }, true)
+    await until('the turns for the road', () => turns.length === 1)
+    expect(turns[0]).toMatchObject({ main: true, mirrored: false })
+    expect(model()).toBe(first)
+    turns[0]?.done(true)
+    await until('the turns for the mirror', () => turns.length === 2)
+    expect(turns[1]).toMatchObject({ main: false, mirrored: true })
+    expect(model()).not.toBe(first)
+    expect(friends.group.children).toHaveLength(shown)
+    expect([...friends.unmirrored]).toEqual([model()?.group] as never)
+    turns[1]?.done(true)
+    await until('the mirror', () => !friends.unmirrored.size)
+  } finally {
+    close()
+    giveBackAll()
+  }
+}, 60000)
 
 test('a friend who falls silent while driving is no wall where they were last seen', async () => {
   const { pages, close } = await company([100, 100], 40)

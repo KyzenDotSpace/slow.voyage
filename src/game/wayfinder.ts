@@ -42,6 +42,7 @@ export interface WayRequest {
   solids: Iterable<Trunk>
   wall: number
   climb: number
+  beneath?: boolean
   marks: readonly Mark[]
   span?: number
 }
@@ -63,7 +64,10 @@ interface Ground {
   distance: number
   along: number
   railed: boolean
+  covered: boolean
 }
+
+const floor = -1e6
 
 const neighbours = [
   [1, 0],
@@ -137,16 +141,19 @@ export class Wayfinder {
   private ground = new Map<number, Ground>()
   private world: World | null = null
   private course = ''
+  private beneath = false
 
-  sample(world: World, i: number, j: number): Ground {
+  sample(world: World, i: number, j: number, beneath = false): Ground {
     if (
       this.world !== world ||
       this.course !== world.course ||
+      this.beneath !== beneath ||
       this.ground.size > wayfinding.remembered
     ) {
       this.ground.clear()
       this.world = world
       this.course = world.course
+      this.beneath = beneath
     }
     const key = (i + 1048576) * 2097152 + (j + 1048576)
     const known = this.ground.get(key)
@@ -154,7 +161,7 @@ export class Wayfinder {
     const distance = i * wayfinding.cell
     const along = j * wayfinding.cell
     const point = roadPoint(world.road(along), along, distance)
-    const surface = world.surface(point.x, point.s)
+    const surface = world.footing(point.x, point.s, beneath ? floor : undefined)
     const faces = railFaces(world.roadway)
     const side = Math.sign(distance) || 1
     const across = Math.abs(distance)
@@ -173,13 +180,21 @@ export class Wayfinder {
       distance,
       along,
       railed,
+      covered: beneath && !surface.onRoad && across < world.roadway.halfWidth,
     }
     this.ground.set(key, ground)
     return ground
   }
 
-  blockedAt(world: World, x: number, s: number, solids: readonly Trunk[], wheelRadius: number) {
-    const exact = world.surface(x, s)
+  blockedAt(
+    world: World,
+    x: number,
+    s: number,
+    solids: readonly Trunk[],
+    wheelRadius: number,
+    beneath = false,
+  ) {
+    const exact = world.footing(x, s, beneath ? floor : undefined)
     if (Math.hypot(exact.slopeX, exact.slopeS) > terrainBounds.steep) return true
     if (terrainBounds.waterLevel - exact.height > terrainBounds.wadeDepth) return true
     const frame = roadCoordinates(world, x, s)
@@ -230,7 +245,7 @@ export class Wayfinder {
         const index = a * rows + b
         const i = i0 + a
         const j = j0 + b
-        const ground = this.sample(world, i, j)
+        const ground = this.sample(world, i, j, request.beneath)
         grounds[index] = ground
         if (ground.along < wallLine) blocked[index] = 1
         if (Math.hypot(ground.slopeX, ground.slopeS) > wayfinding.steep) blocked[index] = 1
@@ -321,7 +336,7 @@ export class Wayfinder {
       const ground = grounds[index] as Ground
       const spent = cost[index] as number
       if (spent + guess(index) >= best) break
-      if (Math.abs(ground.distance) <= goalLimit && index !== start) {
+      if (!ground.covered && Math.abs(ground.distance) <= goalLimit && index !== start) {
         const behind = Math.max(0, here.s - ground.along)
         const total = spent + behind * wayfinding.behind
         if (total < best) {
@@ -355,7 +370,11 @@ export class Wayfinder {
         const slopeX = (ground.slopeX + there.slopeX) / 2
         const slopeS = (ground.slopeS + there.slopeS) / 2
         const roll = Math.abs(slopeX * ds - slopeS * dx) / length
-        const onRoad = Math.abs(there.distance) < halfWidth && Math.abs(ground.distance) < halfWidth
+        const onRoad =
+          !there.covered &&
+          !ground.covered &&
+          Math.abs(there.distance) < halfWidth &&
+          Math.abs(ground.distance) < halfWidth
         if (!onRoad && (rise > climb || -rise > wayfinding.steep || roll > wayfinding.roll))
           continue
         let factor = 1 + (onRoad ? 0 : 0.15)
@@ -397,7 +416,7 @@ export class Wayfinder {
           Math.round(p.a + (da * k) / samples) * rows + Math.round(p.b + (db * k) / samples)
         if (blocked[index] || (penalty[index] as number) > 2) return false
         const ground = grounds[index] as Ground
-        if (Math.abs(ground.distance) >= halfWidth) {
+        if (ground.covered || Math.abs(ground.distance) >= halfWidth) {
           const rise = ((ground.height - previous.height) * samples) / length
           const roll = Math.abs(ground.slopeX * us - ground.slopeS * ux)
           if (rise > climb * 0.85 || -rise > wayfinding.steep * 0.8 || roll > wayfinding.roll * 0.8)
