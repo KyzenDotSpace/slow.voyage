@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { linedUp } from '../src/game/line-up'
 import type { Settings } from '../src/game/world'
-import { type LineUp, newRoomCode, roomLimits } from '../src/rooms/protocol'
+import { type LineUp, newRoomCode, roomLimits, usualRules } from '../src/rooms/protocol'
 import { borrowPage, Page } from './room-page'
 import { roomServer } from './room-server'
 
@@ -21,6 +21,7 @@ afterAll(async () => {
 
 const forest = { landscape: 'forest', seed: 918 } as const
 const lanes = [-2, 2] as const
+const parkedFor = Number(process.env.PARKED_FOR ?? 15)
 
 async function until(what: string, holds: () => boolean, patience = 20000) {
   const deadline = Date.now() + patience
@@ -40,7 +41,7 @@ async function company(slowness: readonly number[], apart = 0) {
   for (const [index, slow] of slowness.entries()) {
     const row = Math.floor(index / 2)
     const page = new Page(
-      ['Asha', 'Ben', 'Cara', 'Dev'][index] ?? 'Eli',
+      ['Asha', 'Ben', 'Cara', 'Dev', 'Eli'][index] ?? 'Fay',
       forest,
       slow,
       3000 - row * 14 - index * apart,
@@ -117,6 +118,131 @@ test('a new road for everybody makes no cars crash', async () => {
   expect(driving).toMatchObject({ inside: 0, hits: 0 })
   expect(driving.jump).toBeLessThan(2)
 }, 60000)
+
+function mute(page: Page) {
+  const socket = Reflect.get(page.session as object, 'socket') as WebSocket
+  const send = socket.send
+  socket.send = (data) => {
+    if (typeof data === 'string') send.call(socket, data)
+  }
+  return () => {
+    socket.send = send
+  }
+}
+
+function cut(page: Page) {
+  const speak = mute(page)
+  Reflect.set(page.session as object, 'follow', () => {})
+  return () => {
+    Reflect.deleteProperty(page.session as object, 'follow')
+    speak()
+  }
+}
+
+test('a friend who falls silent while driving is no wall where they were last seen', async () => {
+  const { pages, close } = await company([100, 100], 40)
+  const [ahead, behind] = pages as [Page, Page]
+  for (const page of pages) page.lane = 0
+  await Bun.sleep(3000)
+  expect(behind.touches(ahead)).toBe(true)
+  const hits = behind.hits
+  mute(ahead)
+  const met = () => behind.engine.friends?.roadUsers().length
+  expect(met()).toBe(1)
+  await Bun.sleep(5000)
+  const left = met()
+  close()
+  expect(ahead.physics.s).toBeGreaterThan(behind.physics.s + 20)
+  expect(behind.hits - hits).toBe(0)
+  expect(left).toBe(0)
+}, 30000)
+
+test('two cars that overlap when the line comes back get no push and turn solid once they are apart', async () => {
+  const { pages, close } = await company([100, 100], 20)
+  const [ahead, behind] = pages as [Page, Page]
+  for (const page of pages) page.lane = 0
+  await Bun.sleep(1500)
+  for (const page of pages) page.pace = 0
+  await Bun.sleep(8000)
+  const solid = () => [ahead.touches(behind), behind.touches(ahead)]
+  expect(solid()).toEqual([true, true])
+  const heal = cut(ahead)
+  await Bun.sleep(2500)
+  expect(solid()).toEqual([false, false])
+  behind.physics.reset(ahead.physics.s - 1, ahead.physics.drivingOffset)
+  await Bun.sleep(1000)
+  const stand = () => pages.flatMap(({ physics }) => [physics.x, physics.s])
+  const [before, hits] = [stand(), pages.map((page) => page.hits)]
+  heal()
+  let touched = false
+  for (let turn = 0; turn < 120; turn++) {
+    await Bun.sleep(16)
+    touched ||= solid().includes(true)
+  }
+  const shoved = Math.max(...stand().map((place, index) => Math.abs(place - (before[index] ?? 0))))
+  behind.physics.reset(ahead.physics.s - 20, ahead.physics.drivingOffset)
+  await Bun.sleep(1500)
+  const apart = solid()
+  close()
+  expect(touched).toBe(false)
+  expect(shoved).toBeLessThan(0.05)
+  expect(pages.map((page) => page.hits)).toEqual(hits)
+  expect(apart).toEqual([true, true])
+}, 40000)
+
+test('cars parked side by side stay solid through the gaps of a phone line', async () => {
+  const { pages, close } = await company([100, 100])
+  const [one, other] = pages as [Page, Page]
+  await Bun.sleep(1500)
+  for (const page of pages) page.pace = 0
+  await Bun.sleep(6000)
+  for (const page of pages) {
+    const socket = Reflect.get(page.session as object, 'socket') as WebSocket
+    const send = socket.send
+    const line: Parameters<WebSocket['send']>[0][] = []
+    let due = 0
+    socket.send = (data) => {
+      const now = performance.now()
+      due = Math.max(due, now + 250 + Math.random() * 450)
+      line.push(data)
+      setTimeout(() => {
+        const next = line.shift()
+        if (next) send.call(socket, next)
+      }, due - now)
+    }
+  }
+  let loose = 0
+  const until = Date.now() + parkedFor * 1000
+  while (Date.now() < until) {
+    await Bun.sleep(8)
+    if (!one.touches(other) || !other.touches(one)) loose++
+  }
+  close()
+  expect(Math.abs(one.physics.s - other.physics.s)).toBeLessThan(3)
+  expect(loose).toBe(0)
+}, 90000)
+
+test('a full room of parked cars stays far below the message limit', async () => {
+  const { pages, close } = await company(Array.from({ length: usualRules.size }, () => 100))
+  for (const page of pages) page.pace = 0
+  await Bun.sleep(8000)
+  const sent = pages.map((page) => {
+    const socket = Reflect.get(page.session as object, 'socket') as WebSocket
+    const send = socket.send
+    const count = { all: 0 }
+    socket.send = (data) => {
+      count.all++
+      send.call(socket, data)
+    }
+    return count
+  })
+  await Bun.sleep(5000)
+  close()
+  for (const { all } of sent) {
+    expect(all / 5).toBeGreaterThan(1)
+    expect(all / 5).toBeLessThan(roomLimits.perSecond / 20)
+  }
+}, 40000)
 
 test('a host who leaves the panel open is no obstacle, and contact comes back afterwards', async () => {
   const { pages, close } = await company([600, 900, 750], 10)

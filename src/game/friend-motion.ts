@@ -4,7 +4,14 @@ import { push, velocityOf } from './friend-crash'
 import { tumble } from './rollover'
 import { angleDifference, clamp } from './world'
 
-export const friendMotion = { reach: 0.6, settle: 9, snap: 25, answer: 0.1, forget: 1 } as const
+export const friendMotion = {
+  reach: 0.6,
+  settle: 9,
+  snap: 25,
+  answer: 0.1,
+  forget: 1,
+  silence: 1.5,
+} as const
 
 export type FriendPose = Omit<CarState, 'time' | 'flags' | 'rpm' | 'slip'>
 
@@ -65,12 +72,17 @@ export class FriendMotion {
     return (this.flags & carFlags.away) !== 0
   }
 
+  silent(now: number) {
+    return this.latest !== null && now - this.latest.time > friendMotion.silence
+  }
+
   forget() {
     this.latest = this.shove = null
     this.fresh = true
   }
 
   receive(state: CarState, now: number) {
+    if (this.silent(now)) this.fresh = true
     this.latest = state
     this.flags = state.flags
     this.rpm = state.rpm

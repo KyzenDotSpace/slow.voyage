@@ -71,6 +71,17 @@ test('a friend who is put back on the road appears there at once', () => {
   expect(motion.shown.s).toBe(900)
 })
 
+test('a friend who is heard again after a silence does not slide across the road', () => {
+  const motion = new FriendMotion()
+  motion.receive(packState(0, still, 0), 0)
+  motion.step(1 / 60, 0)
+  expect([motion.silent(1.4), motion.silent(1.6)]).toEqual([false, true])
+  motion.receive(packState(2, { ...still, s: 118 }, 0), 2.1)
+  expect(motion.silent(2.1)).toBe(false)
+  motion.step(1 / 60, 2.1)
+  expect(motion.shown.s).toBe(118)
+})
+
 const wrapped = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 test('a friend who rolls over the roof is seen turning the same way all along', () => {
